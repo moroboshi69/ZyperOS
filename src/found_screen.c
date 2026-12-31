@@ -441,7 +441,7 @@ static mp4_exit tab_page(app *a, found *f, found_tab tab, const video_tabs *tabs
 {
 	found_page c = { f, tab };
 	mpage p = {
-		.ctx = &c, .a = a, .count = page_count, .name_of = page_name, .end_of = page_end, .lead = page_lead,
+		.ctx = &c, .a = a, .help = HELP_SEARCH, .count = page_count, .name_of = page_name, .end_of = page_end, .lead = page_lead,
 		.layout = tabs ? mpage_wide_tabs : mpage_wide, .hints = page_hints, .accept = page_accept, .x_key = page_x, .keys_on = page_keys,
 		.row_h = DS_LIST_ROW, .lead_w = DS_VIDEO_THUMB + DS_ROWS_LEAD_GAP, .empty = T(S_ALBUM_EMPTY),
 	};

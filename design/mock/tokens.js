@@ -257,6 +257,7 @@ window.ZYPER_TOKENS = {
     "bottom-row-size": 37,
     "bottom-fill-in": 26,
     "bottom-foot": 18,
+    "bottom-keys": 60,
     "bottom-rows": 6,
     "bottom-more-up": 1,
     "bottom-more-down": 3,

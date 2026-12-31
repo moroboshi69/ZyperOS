@@ -855,6 +855,7 @@ void mp4_locked(app *a)
 static int g_np_depth;                   /* Now Playing is open, under whatever is */
 /* Where the menu is open, for its rows (sys_menu_mp4_rows) */
 static sm_mp4_place g_menu_place = SMP_SHELF;
+static help_section g_menu_help = HELP_HOME;
 
 /* A panel of MP4's own over one of its screens: a video's Subtitles and
  * Episodes, the Lock panel. MENU inside it closes it, and only it, as
@@ -880,7 +881,9 @@ static bool np_video_up(void) { return g_np_depth > 0 && mp4c_video(); }
 
 sm_mp4_place mp4_menu_place(void) { return g_menu_place; }
 
-mp4_exit mp4_menu(app *a, sm_mp4_place place)
+help_section mp4_menu_help(void) { return g_menu_help; }
+
+mp4_exit mp4_menu(app *a, sm_mp4_place place, help_section help)
 {
 	unsigned gen = g_mp4_gen;
 	bool by_menu;
@@ -890,6 +893,7 @@ mp4_exit mp4_menu(app *a, sm_mp4_place place)
 	/* A video's stands over its picture, as its Details do */
 	if (np_video_up()) { g_base_page = np_video_under; g_base_ctx = NULL; }
 	g_menu_place = place;
+	g_menu_help = help;
 	zyperos_menu_for(a, SCREEN_GAMES);
 	g_menu_place = SMP_SHELF;
 	g_base_page = base_page;
@@ -1508,7 +1512,7 @@ static mp4_exit mp4_now_screen_run(app *a)
 		if (mp4_select()) { how = g_mp4_paged ? MP4_BACK : MP4_CLOSE; break; }
 		if (a->in.pressed[IN_MENU] && !vplay_side_on()) {
 			mp4c_video_show(false);
-			how = mp4_menu(a, SMP_NOW);
+			how = mp4_menu(a, SMP_NOW, video ? HELP_VIDEOS : music ? HELP_MUSIC : HELP_BOOKS);
 			if (how != MP4_BACK) break;
 			memset(&drawn, 0, sizeof drawn);     /* the menu drew over it */
 			continue;
@@ -1615,7 +1619,7 @@ static mp4_exit mp4_now_screen_run(app *a)
 		if (video && (a->in.pressed[IN_X] || (a->in.pressed[IN_MENU] && vplay_side_on()))) {
 			uisound_play(DS_SOUND_ACCEPT);
 			mp4c_video_show(false);
-			lock = vplay_more(a, np_video_under);
+			lock = vplay_more(a, np_video_under, a->in.pressed[IN_MENU]);
 			if (g_mp4_gone || !a->running) { how = MP4_CLOSE; break; }
 			plat_input_flush();
 			memset(&a->in, 0, sizeof a->in);

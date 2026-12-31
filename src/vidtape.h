@@ -32,6 +32,25 @@ typedef struct {
 bool vidtape_draw(SDL_Renderer *r, const vt_view *v);
 /* Details on the next frames, over the picture; NULL as it closes */
 void vidtape_menu(const ds_bottom_menu *m);
+/* A page of Help over all of it (src/mp4help.h), its lines from the top down:
+ * words in the player's language and the recorder's own letters for buttons,
+ * each from its letter `x` on, of VT_WIDE. NULL as it closes. */
+#define VT_WIDE 50
+#define VT_RUNS 12
+#define VT_LINES 16
+typedef struct { const char *s; bool key; int x; } vt_run;
+typedef struct { vt_run run[VT_RUNS]; int n; bool head; } vt_line;
+typedef struct {
+	const char *title;
+	char        place[12];
+	vt_line     line[VT_LINES];
+	int         n, sel;         /* the line under the cursor, -1 for none */
+	float       k;              /* how much of it is there, as one page turns to another */
+	const char *key[4][2];
+} vt_help;
+void vidtape_help(const vt_help *h);
+/* How many letters wide `s` is */
+int vidtape_width(const char *s);
 /* The player opens: nothing of the last one is on it. With `still`, a shot's:
  * all of it in its place */
 void vidtape_reset(bool still);

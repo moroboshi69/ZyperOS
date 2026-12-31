@@ -1866,6 +1866,18 @@ void ui_fit_mark(const SDL_Rect *q)
 	if (fit_marks < FIT_RECTS) fit_mark[fit_marks++] = *q;
 }
 
+/* A button's: where it is seen, as fit_box's */
+static void fit_key(SDL_Renderer *r, const SDL_Rect *q)
+{
+	SDL_Rect clip, seen = *q;
+
+	if (SDL_RenderIsClipEnabled(r)) {
+		SDL_RenderGetClipRect(r, &clip);
+		if (!SDL_IntersectRect(q, &clip, &seen)) return;
+	}
+	ui_fit_mark(&seen);
+}
+
 /* A string's ink against the keys and marks drawn before it, then kept for
  * the ones after */
 static void fit_ink_check(TTF_Font *f, const char *s, const SDL_Rect *dst, const SDL_Rect *ink)
@@ -1973,6 +1985,7 @@ void ui_fit_afresh(void) {}
 void ui_fit_drawn(const char *s) { (void)s; }
 void ui_fit_value(const char *s) { (void)s; }
 void ui_fit_mark(const SDL_Rect *q) { (void)q; }
+static void fit_key(SDL_Renderer *r, const SDL_Rect *q) { (void)r; (void)q; }
 #endif
 
 /* Texts drawn before the graphics are there (ui_texts_ahead): their pixels
@@ -3661,7 +3674,7 @@ void ui_button(SDL_Renderer *r, const char *label, int cx, int cy, int size,
 			dpad_key(r, (float)cx, (float)cy, ds, key_dpad(k), ui_col(t->edge, 255), ui_col(t->raised, 255),
 			         (SDL_Color){ (Uint8)(arm >> 16), (Uint8)(arm >> 8), (Uint8)arm, 255 }, ui_col(t->text, 255));
 		}
-		ui_fit_mark(&(SDL_Rect){ cx - dw / 2, cy - dw / 2, dw, dw });
+		fit_key(r, &(SDL_Rect){ cx - dw / 2, cy - dw / 2, dw, dw });
 		return;
 	}
 	f = key_letters(k, round, size);
@@ -3719,7 +3732,7 @@ void ui_button(SDL_Renderer *r, const char *label, int cx, int cy, int size,
 #ifdef I18N_PSEUDO
 	fit_quiet--;
 #endif
-	ui_fit_mark(&q);
+	fit_key(r, &q);
 }
 
 /* ---- the glyph pressed, and the glyphs that are no letter -------------------

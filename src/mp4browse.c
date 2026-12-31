@@ -52,6 +52,7 @@ static void title_of(mpage *p)
 {
 	browser *b = p->ctx;
 	p->videos = cinema(b->kind) || b->kind == MBR_CLIPS;
+	p->help = b->kind == MBR_CLIPS ? HELP_MUSIC : HELP_NONE;
 	snprintf(p->heading, sizeof p->heading, "MP4 / %s / %s",
 	         T(cinema(b->kind) ? S_SYSMENU_MP4_VIDEOS : S_SYSMENU_MP4_MUSIC), T(names[b->kind]));
 }
@@ -1004,6 +1005,7 @@ static mp4_exit clip_queue(app *a, mpage *p)
 	           .body = clip_body,
 	           .mark_of = clip_mark,
 	           .hints = clip_hints,
+	           .help = HELP_MUSIC,
 	           .accept = clip_accept,
 	           .y_open = clip_shuffle,
 	           .cursor = list.live ? mp4c_now()->index : p->cursor};
@@ -1045,6 +1047,7 @@ static bool details(app *a, mpage *p, mp4_exit *how)
 		ROW(MARK, all && all[track].watched && !begun ? S_MP4_MORE_UNWATCHED : S_MP4_MORE_WATCHED);
 	}
 #undef ROW
+	run.help = b->kind == MBR_CLIPS ? HELP_MUSIC : HELP_VIDEOS;
 	run.m.row = row;
 	run.m.nrows = n;
 	video_about(track, &words);

@@ -6,6 +6,7 @@
  * pictures as src/album.h read them, the ones in sight, where each sits
  * (src/albumgrid.h), and their textures. The page is src/album_screen.c's,
  * the viewer src/album_view.c's; nothing else includes this. */
+#include "mp4help.h"
 #include "album.h"
 #include "album_read.h"
 #include "albumgrid.h"
@@ -158,6 +159,8 @@ alb_sort album_sort_now(const album_state *st);
 bool album_has_pics(const album_state *st);
 /* The section's name */
 const char *album_section_name(const album_state *st);
+/* Whose Help the page's menus have */
+help_section album_help(const album_state *st);
 /* The one Sort By goes by: Immich's own list has the two by day alone */
 bool album_oldest(const album_state *st);
 /* What Select Several does to all that are picked, in one go: heard once and

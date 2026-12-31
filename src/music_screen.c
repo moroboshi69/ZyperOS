@@ -609,7 +609,7 @@ static mp4_exit more_run(app *a, const char *path, bool now, const char *in_list
                          void (*under)(app *, void *), void *under_ctx)
 {
 	more_ctx c = { .under = under, .under_ctx = under_ctx, .picked = -1, .in_list = in_list, .queue_at = queue_at };
-	bottom_run b = { .under = under, .under_ctx = under_ctx, .live = now, .rows = more_rows, .turn = more_turn, .ctx = &c };
+	bottom_run b = { .under = under, .under_ctx = under_ctx, .live = now, .rows = more_rows, .turn = more_turn, .ctx = &c, .help = HELP_MUSIC };
 	const ms_lib *m = music();
 	const unsigned gen = g_mp4_gen;
 	bool again = false;
@@ -1214,7 +1214,7 @@ mp4_exit music_artist_open(app *a, int artist, bool play)
 bool music_list_more(app *a, mpage *p, int album, int artist, mp4_exit *how)
 {
 	const ds_bottom_row rows[] = { { .word = T(S_MP4_HINT_PLAY) }, { .word = T(S_MP4_MODE_SHUFFLE) }, { .word = T(S_MP4_MORE_ADD) } };
-	bottom_run b = { .under = mpage_under, .under_ctx = p };
+	bottom_run b = { .under = mpage_under, .under_ctx = p, .help = HELP_MUSIC };
 	const unsigned gen = g_mp4_gen, index = mp4idx_gen();
 	const ms_lib *m = music();
 	char title[256], by[160] = "", words[64];
@@ -1688,7 +1688,7 @@ static bool lists_x(app *a, mpage *p, mp4_exit *how)
 	lists_ctx *c = p->ctx;
 	char name[PL_NAME], to[PL_NAME], q[PL_NAME + 200], *end;
 	const ds_bottom_row rows[2] = { { .word = T(S_MP4_PL_RENAME) }, { .word = T(S_MP4_PL_DELETE) } };
-	bottom_run b = { .under = mpage_under, .under_ctx = p };
+	bottom_run b = { .under = mpage_under, .under_ctx = p, .help = HELP_MUSIC };
 	struct { int picked; } x;
 
 	if (!lists_own(p)) return false;
@@ -2089,7 +2089,7 @@ mp4_exit music_lyrics(app *a)
 			continue;
 		}
 		if (a->in.pressed[IN_MENU]) {
-			got = mp4_menu(a, SMP_PAGE);
+			got = mp4_menu(a, SMP_PAGE, HELP_MUSIC);
 			if (got != MP4_BACK) { how = got; break; }
 			mp4_input_reset();
 			dirty = true;
@@ -2723,7 +2723,7 @@ static void more_shot(app *a, int kind, int turn)
 {
 	const ms_lib *m = music();
 	more_ctx c = { .picked = -1, .in_list = kind == 2 ? "Road Trip" : NULL, .queue_at = kind == 3 ? 1 : -1 };
-	bottom_run b = { .ctx = &c };
+	bottom_run b = { .ctx = &c, .help = HELP_MUSIC };
 	const char *path = kind == 1 ? mp4c_track(mp4c_now()->index) : m && m->nsongs ? g_mp4.tracks[m->songs[m->order[0]].track].path : NULL;
 
 	if (kind == 1) slp_set(&g_sleep, (slp_kind)(turn / MUQ_MODES % SLP_KINDS), plat_now_ms());
@@ -2737,8 +2737,7 @@ static void more_shot(app *a, int kind, int turn)
 	/* On a playlist's page `turn` is the cursor's row, so the rows past
 	 * the sixth (Move Down) come into sight */
 	b.m.sel = kind == 1 ? b.m.nrows - 1 : kind == 2 && turn < b.m.nrows ? turn : 0;
-	b.m.first = ds_bottom_menu_first(0, b.m.sel, b.m.nrows);
-	ds_bottom_menu_draw(a->r, &b.m, anim_now());
+	bottom_menu_shot(a, &b, true);
 }
 
 void music_shot(app *a, const char *page, int arg, int row)
@@ -2768,11 +2767,11 @@ void music_shot(app *a, const char *page, int arg, int row)
 		/* X on one of the card's own playlists: its Rename and Delete,
 		 * over the playlists */
 		const ds_bottom_row rows[2] = { { .word = T(S_MP4_PL_RENAME) }, { .word = T(S_MP4_PL_DELETE) } };
-		const ds_bottom_menu bm = { .title = "Road Trip", .row = rows, .nrows = 2 };
+		bottom_run b = { .m = { .title = "Road Trip", .row = rows, .nrows = 2 }, .help = HELP_MUSIC };
 
 		g_mpage_shot = KL_KEPT;
 		playlists_page(a);
-		ds_bottom_menu_draw(a->r, &bm, anim_now());
+		bottom_menu_shot(a, &b, true);
 	}
 	else if (!strcmp(page, "playlist") && m) {
 		/* A list ZyperOS keeps (0 the favorites ... 3 the most played), or
@@ -2793,6 +2792,9 @@ void music_shot(app *a, const char *page, int arg, int row)
 		music_album_page(a, 0);
 		mpage_say(text);
 		hometoast_shot(a->r);
+	} else if (!strcmp(page, "help")) {
+		/* Help of section `arg`: its list, or page `row` / 10 from part `row` % 10 */
+		help_shot(a, (help_section)arg, row < 0 ? -1 : row / 10, row < 0 ? 0 : row % 10);
 	} else if (!strcmp(page, "search")) {
 		/* What Search found for words typed: 0 all of it, 1 to 4 a tab */
 		g_mpage_shot = 0;

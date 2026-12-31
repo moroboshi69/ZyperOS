@@ -964,7 +964,7 @@ def main():
               'X: Details of both, and Delete')
         check(not (card / shot[0]).exists() and not (card / shot[1]).exists() and (card / shot[2]).is_file(), 'both are gone, and no other')
         check(w.step('menu', 'Captures') and w.to('down', 'Recently Deleted', 'Captures') and w.step('a', 'Captures Recently Deleted')
-              and w.step('menu', 'Captures', 'Select Several') and w.step('a', 'Captures Recently Deleted'), 'Recently Deleted, Select Several')
+              and w.step('menu', 'Captures', 'Captures Help') and w.to('down', 'Select Several', 'Captures') and w.step('a', 'Captures Recently Deleted'), 'Recently Deleted, Select Several')
         w.press('start')
         check(w.step('x', '2 selected', 'Restore') and w.step('a', 'Captures Recently Deleted', '') and all((card / f).is_file() for f in shot),
               'START selects both, and Restore puts them back')
@@ -1025,7 +1025,7 @@ def main():
         check(w.step('b', 'Album Viewer', shot[2]), 'B: the viewer, on the picture it was on')
         check(w.step('left', 'Album Viewer', shot[1]), 'Left: the one before')
         check(w.step('l2', 'Captures All', shot[1]), 'L2 there: the page')
-        check(w.step('menu', 'Captures', 'Play Slideshow') and w.step('a', 'Album Slideshow', shot[1]), 'Play Slideshow in the menu')
+        check(w.step('menu', 'Captures', 'Captures Help') and w.to('down', 'Play Slideshow', 'Captures') and w.step('a', 'Album Slideshow', shot[1]), 'Play Slideshow in the menu')
         check(w.step('b', 'Captures All', shot[1]), 'B: the page')
         check(w.step('menu', 'Captures') and w.to('down', 'Shortcuts', 'Captures') and w.step('a', 'Shortcuts', 'Zoom Out'), 'MENU: Shortcuts')
         w.press('a')

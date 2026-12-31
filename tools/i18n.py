@@ -41,7 +41,9 @@ A value is the text itself, to the end of the line; "\\n" is a line break,
 quotes ("  like this "). The order of the files and of the blocks in them is
 the order of the IDs. printf conversions (%s, %d, %.1f, %%) are allowed, and
 every language must have English's, in the same order, or %1$s style for
-another order.
+another order. "{mp4.sleep}" is another string of the same language, put in as
+the tables are written, for a text that names a row of the screen (help.txt):
+every language names the ones English does.
 
 Writes, from those files alone:
 
@@ -212,7 +214,26 @@ def conversions(s):
     return sorted(out)
 
 
+REF_RE = re.compile(r"\{([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)\}")
+
+
+def refs(t):
+    return sorted(REF_RE.findall(t))
+
+
+def put_in(strs):
+    """Each {id} as that string of the same language reads. A string named so
+    names none itself."""
+    by = {s.id: s for s in strs}
+    for s in strs:
+        for code, v in s.text.items():
+            if isinstance(v, str) and "{" in v:
+                s.text[code] = REF_RE.sub(lambda m: get(by[m.group(1)], code) if m.group(1) in by else m.group(0), v)
+    return strs
+
+
 def validate(strs, errors, allow_missing=False):
+    by = {s.id: s for s in strs}
     for s in strs:
         if "en" not in s.text:
             errors.append("%s:%d: %s has no English" % (s.file, s.line, s.id))
@@ -237,6 +258,12 @@ def validate(strs, errors, allow_missing=False):
                 if conversions(t) != conversions(ens[min(i, len(ens) - 1)] or ""):
                     errors.append("%s:%d: %s %s: %s has %s, English %s" % (
                         s.file, s.line, s.id, code, repr(t), conversions(t), conversions(ens[min(i, len(ens) - 1)] or "")))
+                if refs(t) != refs(ens[min(i, len(ens) - 1)] or ""):
+                    errors.append("%s:%d: %s %s names %s, English %s" % (
+                        s.file, s.line, s.id, code, refs(t), refs(ens[min(i, len(ens) - 1)] or "")))
+                for ref in refs(t):
+                    if ref not in by or by[ref].plural or refs(by[ref].text.get("en", "")):
+                        errors.append("%s:%d: %s %s: {%s} is no string it can name" % (s.file, s.line, s.id, code, ref))
                 # A text drawn as it is, with no printf: its percent sign is one
                 if "%%" in t and "%%" not in (ens[min(i, len(ens) - 1)] or ""):
                     errors.append("%s:%d: %s %s: %s has %%%% and English has not: two signs would show" % (
@@ -264,13 +291,17 @@ ACCENT = dict(zip("abcdeghiklnorstuyzABCDEGHIKLNORSTUYZ",
                   "àbçđéĝĥîķĺñöŕšţûýžÀßÇĐÉĜĤÎĶĹÑÖŘŠŢÛÝŽ"))
 
 
+# A conversion, or a button of Help's, "[START]"
+KEPT_RE = re.compile(FMT_RE.pattern + r"|\[[A-Z0-9]+\]")
+
+
 def pseudo(s):
     """Accented, 40% longer (at least three characters), in brackets; printf
     conversions and line breaks kept as they are"""
     if not s:
         return s
     parts, pos = [], 0
-    for m in FMT_RE.finditer(s):
+    for m in KEPT_RE.finditer(s):
         parts.append("".join(ACCENT.get(c, c) for c in s[pos:m.start()]))
         parts.append(m.group(0))
         pos = m.end()
@@ -757,7 +788,7 @@ def main():
         if check or "--strict" in args:
             print("i18n: %d problems" % len(errors), file=sys.stderr)
             return 1
-    outs = outputs(strs)
+    outs = outputs(put_in(strs))
     stale = []
     for path, text in outs.items():
         if check and path == OUT_C:

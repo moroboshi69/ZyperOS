@@ -484,7 +484,7 @@ static void more_fill(more_ctx *c, bottom_run *b, int al, int ep)
 bool video_item_more(app *a, mpage *p, int al, int ep, const int *films, int nfilms, mp4_exit *how)
 {
 	more_ctx c;
-	bottom_run b = { .under = mpage_under, .under_ctx = p };
+	bottom_run b = { .under = mpage_under, .under_ctx = p, .help = HELP_VIDEOS };
 	const unsigned gen = g_mp4_gen;
 	const int track = track_of(al, ep);
 	int picked;
@@ -1059,6 +1059,7 @@ static mp4_exit list_page(app *a, list_kind kind, const char *query, const video
 	}
 	snprintf(p.heading, sizeof p.heading, "MP4 / %s / %s", T(S_SYSMENU_MP4_VIDEOS), T(LIST_NAME[kind]));
 	if (tabs) {
+		p.help = HELP_SEARCH;
 		p.tabs = tabs->tabs;
 		p.turn = tabs->turn;
 		p.title = private_name(query);
@@ -1316,11 +1317,11 @@ void video_shot(app *a, const char *page, int arg, int row)
 	/* X on episode `row` of the first show */
 	else if (!strcmp(page, "more") && show >= 0) {
 		more_ctx c;
-		bottom_run b = { 0 };
+		bottom_run b = { .help = HELP_VIDEOS };
 
 		more_fill(&c, &b, show, row);
 		video_show_page(a, show, false);
-		ds_bottom_menu_draw(a->r, &b.m, anim_now());
+		bottom_menu_shot(a, &b, true);
 	}
 	/* The player on episode `row` of the first show (vplay_shot) */
 	else if (!strcmp(page, "player") && show >= 0) vplay_shot(a, show, row, arg);

@@ -683,11 +683,13 @@ static char d_clip_go[8], d_clip_why[16];
 /* How it goes round as it was paused: 0 not, 1 all of it, 2 a part */
 static int d_clip_loop;
 static int d_clip_speed = 100;
+static bool d_clip_menu;
 
 const char *plat_resident_clip_go(void) { return d_clip_go; }
 const char *plat_resident_clip_why(void) { return d_clip_why; }
 int plat_resident_clip_loop(void) { return d_clip_loop; }
 int plat_resident_clip_speed(void) { return d_clip_speed; }
+bool plat_resident_clip_menu(void) { return d_clip_menu; }
 /* The refusal of the game last sent, from Diatom's ERROR before RUNNING
  * (plat_resident_start_error): kept by plat_resident_wait and taken by the
  * launcher once the wait says the game never started */
@@ -1689,6 +1691,7 @@ static int diatom_wait(void)
 
 				d_clip_loop = (int)strtol(l + 10, NULL, 10);
 				if (x) d_clip_speed = (int)strtol(x + 7, NULL, 10);
+				d_clip_menu = strstr(l, "\tmenu=1") != NULL;
 			}
 			/* A recording of the game (src/record.h): begun, or held for in
 			 * a system that has none, or for the whole screen's, or that

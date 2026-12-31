@@ -97,7 +97,7 @@ def run(tmp, device, only=False, saved_song=False, case=None):
                            'video.' + paths[3]: '76.0', 'video.' + paths[4]: '77.0',
                            'videoseen.' + paths[3]: '9', 'videoseen.' + paths[4]: '10',
                            'book.Audiobooks/Eva Shaw/The Signal House': '75.0\t01 Signal.mp3'}, True)
-    if case == 'search':
+    if case in ('search', 'help'):
         # A name with a Q for each kind: the keyboard opens on it
         for name in ('Music/Mira Vale/Evening Mile/02 Quill.mp3', 'Audiobooks/Tim Bay/Quorum/01 One.mp3', 'Videos/Quartz.mp4'):
             path = card / name
@@ -415,6 +415,88 @@ def run(tmp, device, only=False, saved_song=False, case=None):
                 # B takes the letter out, and with none goes back
                 assert w.press('b')
                 step('b', HOME, 'Search')
+                return
+            if case == 'help':
+                def screen(name, focus=None):
+                    assert dw.until(lambda: w.state().get('screen') == name and focus in (None, w.state().get('focus'))), (name, focus, w.state())
+
+                def read(name, first, back):
+                    """The list, its first page, the next and the last, a scroll, and out: `back` again"""
+                    screen(name, first)
+                    assert w.press('a')
+                    screen(name + ' / ' + first)
+                    assert w.press('l1') and dw.until(lambda: w.state()['screen'] not in (name, name + ' / ' + first)), w.state()
+                    last = w.state()['screen']
+                    assert w.press('r1')
+                    screen(name + ' / ' + first)
+                    part = w.state()['focus']
+                    for _ in range(8):
+                        assert w.press('down')
+                    assert dw.until(lambda: w.state()['focus'] != part), (part, w.state())
+                    assert w.press('b')
+                    screen(name, first)
+                    assert last != name
+                    assert w.press('b')
+                    back()
+                step('a', HOME)
+                home = w.state()
+                # MENU is on Help, and that is the home's
+                assert w.press('menu') and dw.until(lambda: w.state().get('focus') == 'Help'), w.state()
+                assert w.press('a')
+                read('Help', 'Buttons', lambda: (screen('MP4', 'Help'), w.press('b'), screen(HOME)))
+                assert w.press('down') and w.to('left', 'Videos', HOME) or w.to('right', 'Videos', HOME), (home, w.state())
+                step('a', VIDEOS + ' / All')
+                assert w.press('menu') and dw.until(lambda: w.state().get('focus') == 'Videos Help'), w.state()
+                assert w.press('a')
+                read('Videos Help', 'Buttons', lambda: screen('MP4', 'Videos Help'))
+                assert w.press('b')
+                screen(VIDEOS + ' / All')
+                # A row's own page with Y, and Details again on the same row
+                assert w.press('x') and dw.until(lambda: w.state()['screen'] != VIDEOS + ' / All'), w.state()
+                details_of = w.state()['screen']
+                assert w.to('down', 'Mark Season as Watched') or w.to('down', 'Mark as Watched'), w.state()
+                row = w.state()['focus']
+                assert w.press('y')
+                screen('Videos Help / Continue and Watched')
+                assert w.press('b')
+                screen(details_of, row)
+                assert w.to('down', 'Help', details_of) and w.press('a')
+                screen('Videos Help', 'Buttons')
+                # MENU and X close all of it
+                assert w.press('x')
+                screen(details_of, 'Help')
+                step('b', VIDEOS + ' / All')
+                step('b', HOME, 'Videos')
+                assert w.to('right', 'Captures', HOME)
+                step('a', 'Captures All')
+                assert w.press('menu')
+                screen('Captures', 'Captures Help')
+                assert w.press('a')
+                read('Captures Help', 'Buttons', lambda: screen('Captures', 'Captures Help'))
+                # The rows under it are the ones they say
+                assert w.to('down', 'Sort By', 'Captures')
+                assert w.press('y')
+                screen('Captures Help / Find and Sort')
+                assert w.press('b')
+                screen('Captures', 'Sort By')
+                assert w.press('a')
+                screen('Sort By')
+                step('b', 'Captures All')
+                # A picture's own Details, on the page and open
+                assert w.press('a')
+                screen('Album Viewer')
+                assert w.press('menu') and w.press('a')
+                screen('Captures Help', 'Buttons')
+                assert w.press('b') and w.press('b')
+                screen('Album Viewer')
+                step('b', 'Captures All')
+                step('start', 'Album Slideshow')
+                assert w.press('menu')
+                screen('Slideshow', 'Help')
+                assert w.to('up', 'Each Picture', 'Slideshow') and w.press('y')
+                screen('Captures Help / Slideshow with Music')
+                assert w.press('b')
+                screen('Slideshow', 'Each Picture')
                 return
             if case == 'slideshow':
                 page, show = 'Captures All', 'Album Slideshow'
@@ -914,7 +996,7 @@ if __name__ == '__main__':
         with tempfile.TemporaryDirectory(prefix='mp4h-') as d:
             run(Path(d), 'r36s', case='entry-' + case)
             print('PASS entry', case, flush=True)
-    for case in ['book-break', 'slideshow', 'search', 'records', 'artist-queue', 'direct-resume', 'cinema', 'clip-ended', 'film-cancel', 'film-restart', 'pt-BR', 'follow', 'locked', 'missing', 'absent', 'held', 'parent', 'position', 'rules', 'playlist', 'quick', 'clip', 'boot']:
+    for case in ['book-break', 'slideshow', 'search', 'help', 'records', 'artist-queue', 'direct-resume', 'cinema', 'clip-ended', 'film-cancel', 'film-restart', 'pt-BR', 'follow', 'locked', 'missing', 'absent', 'held', 'parent', 'position', 'rules', 'playlist', 'quick', 'clip', 'boot']:
         with tempfile.TemporaryDirectory(prefix='mp4h-') as d:
             run(Path(d), 'pixel2', case=case)
             print('PASS', case, flush=True)

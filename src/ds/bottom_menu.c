@@ -29,7 +29,7 @@ int ds_bottom_menu_first(int first, int sel, int nrows)
 	return first > 0 ? first : 0;
 }
 
-ds_bottom_lay ds_bottom_menu_layout(int nlines, int nrows, int w, int h)
+ds_bottom_lay ds_bottom_menu_layout(int nlines, int nrows, bool keys, int w, int h)
 {
 	ds_bottom_lay l = { 0 };
 	int y = DS_BOTTOM_TOP;
@@ -41,6 +41,10 @@ ds_bottom_lay ds_bottom_menu_layout(int nlines, int nrows, int w, int h)
 	l.rule_y = y + DS_BOTTOM_RULE_AT;
 	l.row_y = y + DS_BOTTOM_ROWS_AT;
 	y = l.row_y + in_sight(nrows) * DS_BOTTOM_ROW + DS_BOTTOM_FOOT;
+	if (keys) {
+		l.keys_y = y + DS_BOTTOM_KEYS / 2 - DS_BOTTOM_FOOT / 4;
+		y += DS_BOTTOM_KEYS;
+	}
 	l.panel = (SDL_Rect){ DS_BOTTOM_SIDE, h - y, w - 2 * DS_BOTTOM_SIDE, y };
 	return l;
 }
@@ -49,7 +53,7 @@ void ds_bottom_menu_draw(SDL_Renderer *r, const ds_bottom_menu *m, unsigned now)
 {
 	TTF_Font *title = ui_face_at(DS_BOTTOM_TITLE_SIZE, true), *meta = page_font(PAGE_META);
 	TTF_Font *rowf = ui_face_at(DS_BOTTOM_ROW_SIZE, false);
-	ds_bottom_lay l = ds_bottom_menu_layout(m->nlines, m->nrows, ZYPEROS_SCREEN_W, ZYPEROS_SCREEN_H);
+	ds_bottom_lay l = ds_bottom_menu_layout(m->nlines, m->nrows, m->nkeys > 0, ZYPEROS_SCREEN_W, ZYPEROS_SCREEN_H);
 	float in = !m->at || now - m->at >= DS_MS_MOVE ? 1 : ds_out((float)(now - m->at) / (float)DS_MS_MOVE);
 	int x = l.panel.x, w = l.panel.w, y = l.panel.y + (int)lroundf((float)DS_BOTTOM_RISE * (1 - in));
 	int n = in_sight(m->nrows), first = ds_bottom_menu_first(m->first, m->sel, m->nrows);
@@ -89,5 +93,9 @@ void ds_bottom_menu_draw(SDL_Renderer *r, const ds_bottom_menu *m, unsigned now)
 		}
 		ui_fit_text(rowf, q->word, name, sizeof name, room);
 		ui_text(r, rowf, name, x + DS_BOTTOM_PAD, cy, -1, on ? over : q->dead ? UI_TEXT_DIM : UI_TEXT_SOFT);
+	}
+	for (int k = 0, at = x + DS_BOTTOM_PAD; k < m->nkeys; k++) {
+		page_hint(r, m->key[k].key, m->key[k].label, at, y + l.keys_y, false, false);
+		at += page_hint_width(m->key[k].key, m->key[k].label, false) + DS_HINTS_GAP;
 	}
 }

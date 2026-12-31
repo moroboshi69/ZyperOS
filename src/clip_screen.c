@@ -14,6 +14,7 @@
 #include "launch_screen.h"
 #include "levels.h"
 #include "mp4c.h"
+#include "mpage.h"
 #include "menukeys_screen.h"
 #include "music_screen.h"
 #include "mp4video.h"
@@ -69,7 +70,7 @@ void clip_saved(const char *path)
 /* ---- the menu over it ---------------------------------------------------- */
 
 /* As a recording's Details (src/video_player.c), and the two only a clip has */
-enum { ROW_HERE, ROW_SPEED, ROW_LOOP, ROW_VHS, ROW_FRAME, ROW_TRIM, ROW_NAME, ROW_VIDEO, ROW_SLEEP, ROW_LOCK, ROWS };
+enum { ROW_HERE, ROW_SPEED, ROW_LOOP, ROW_VHS, ROW_FRAME, ROW_TRIM, ROW_NAME, ROW_VIDEO, ROW_SLEEP, ROW_LOCK, ROW_HELP, ROWS };
 
 typedef struct {
 	app *a;
@@ -84,12 +85,13 @@ typedef struct {
 	double speed;
 	bool video;                /* this handheld makes videos */
 	unsigned at;
+	help help;                 /* over its Details, while help.s */
 } clip_menu;
 
 static const char *row_word(int row)
 {
 	static const str_id word[ROWS] = { S_ALBUM_CLIP_HERE, S_MP4_SPEED, S_ALBUM_CLIP_LOOP, S_SPEED_VHS, S_ALBUM_CLIP_FRAME, S_ALBUM_CLIP_TRIM,
-	                                   S_ALBUM_CLIP_NAME, S_ALBUM_CLIP_VIDEO, S_MP4_SLEEP, S_SYSMENU_MP4_LOCK };
+	                                   S_ALBUM_CLIP_NAME, S_ALBUM_CLIP_VIDEO, S_MP4_SLEEP, S_SYSMENU_MP4_LOCK, S_MP4_HINT_HELP };
 
 	return T(word[row]);
 }
@@ -98,7 +100,7 @@ static void clip_menu_draw(clip_menu *m, unsigned now)
 {
 	static const str_id loops[] = { S_MENU_OFF_TITLE, S_ALBUM_CLIP_WHOLE, S_ALBUM_CLIP_PART };
 	ds_bottom_row row[ROWS];
-	const ds_bottom_menu b = { .title = m->name, .line = { m->facts }, .nlines = 1, .row = row, .nrows = ROWS, .sel = m->sel, .first = m->first, .at = m->at };
+	ds_bottom_menu b = { .title = m->name, .line = { m->facts }, .nlines = 1, .row = row, .nrows = ROWS, .sel = m->sel, .first = m->first, .at = m->at };
 	char speed[16];
 
 	vplay_speed_word(m->speed, speed, sizeof speed);
@@ -108,6 +110,7 @@ static void clip_menu_draw(clip_menu *m, unsigned now)
 	row[ROW_LOOP].value = T(loops[m->loop]);
 	row[ROW_VHS].value = T(vidtape_on(true) ? S_MENU_ON_TITLE : S_MENU_OFF_TITLE);
 	row[ROW_SLEEP].value = music_sleep_text();
+	bottom_menu_keys(&b, help_has(HELP_CLIPS, row_word(m->sel)));
 	ds_bottom_menu_draw(m->a->r, &b, now);
 }
 
@@ -124,9 +127,10 @@ static const char *played_word(int row)
 static void played_draw(clip_menu *m, unsigned now)
 {
 	ds_bottom_row row[PLAYED_ROWS];
-	const ds_bottom_menu b = { .title = m->name, .line = { m->facts }, .nlines = 1, .row = row, .nrows = PLAYED_ROWS, .sel = m->sel, .at = m->at };
+	ds_bottom_menu b = { .title = m->name, .line = { m->facts }, .nlines = 1, .row = row, .nrows = PLAYED_ROWS, .sel = m->sel, .at = m->at };
 
 	for (int k = 0; k < PLAYED_ROWS; k++) row[k] = (ds_bottom_row){ .word = played_word(k) };
+	bottom_menu_keys(&b, false);
 	ds_bottom_menu_draw(m->a->r, &b, now);
 }
 
@@ -282,7 +286,10 @@ static void menu_over(app *a, void *ctx)
 	m->loop = plat_resident_clip_loop();
 	if (m->loop < 0 || m->loop > 2) m->loop = 0;
 	m->speed = plat_resident_clip_speed() / 100.0;
-	m->sel = m->first = 0;
+	/* MENU is their Help, X the Details */
+	m->sel = plat_resident_clip_menu() ? ROW_HELP : 0;
+	m->first = ds_bottom_menu_first(0, m->sel, ROWS);
+	m->help.s = HELP_NONE;
 	m->at = anim_now();
 	g_base_page = menu_base;
 	g_base_ctx = m;
@@ -300,6 +307,12 @@ static void menu_over(app *a, void *ctx)
 		if (plat_display_changed()) break;
 		if (in->pressed[IN_POWER] || idle_due(a)) { game_power_off(a); break; }
 		levels_keys(in, BOOST_HIDE);
+		if (m->help.s && help_gone(&m->help)) m->help.s = HELP_NONE;
+		/* As it goes down the keys are the menu's again */
+		if (m->help.s && !m->help.out_at) {
+			help_keys(&m->help, a);
+			goto drawn;
+		}
 		ud = in_repeat_axis(in, IN_UP, IN_DOWN);
 		side = (in->pressed[IN_RIGHT] != 0) - (in->pressed[IN_LEFT] != 0);
 		if (ud) {
@@ -308,6 +321,15 @@ static void menu_over(app *a, void *ctx)
 			step_sound(a, in->pressed[IN_UP] || in->held[IN_UP] ? IN_UP : IN_DOWN, m->sel, to);
 			m->sel = to;
 			m->first = ds_bottom_menu_first(m->first, m->sel, ROWS);
+		} else if (in->pressed[IN_Y] || (in->pressed[IN_ACCEPT] && m->sel == ROW_HELP)) {
+			const char *word = in->pressed[IN_Y] ? row_word(m->sel) : NULL;
+
+			if (word && !help_has(HELP_CLIPS, word)) {
+				uisound_play(DS_SOUND_DENY);
+			} else {
+				uisound_play(DS_SOUND_ACCEPT);
+				help_open(&m->help, HELP_CLIPS, word, false);
+			}
 		} else if (row_turns(m->sel) && (side || in->pressed[IN_ACCEPT])) {
 			const int d = side ? side : 1;
 
@@ -339,6 +361,7 @@ static void menu_over(app *a, void *ctx)
 			uisound_play(DS_SOUND_BACK);
 			on = false;
 		}
+	drawn:
 		if (plat_run_power_pressed()) break;
 		tick_theme(a);
 		paused_backdrop(a, m->bg, 0);
@@ -346,6 +369,7 @@ static void menu_over(app *a, void *ctx)
 #ifdef ZYPEROS_DESK
 		desk_note_focus("Clip", m->sel, row_word(m->sel));
 #endif
+		if (m->help.s) help_draw(&m->help, a);
 		panel_leave_draw(a, 0);
 		plat_draw_osd(a->r);
 		plat_present();

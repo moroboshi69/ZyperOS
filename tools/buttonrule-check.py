@@ -75,7 +75,7 @@ READS = {
     "src/boardtest_screen.c:run_keys": {"Y": "second"},                       # Again
     "src/bt_screen.c:bt_screen": {"X": "details", "Y": "second"},             # Search
     "src/cheats_screen.c:on_key": {"X": "quit", "Y": "second"},               # Search
-    "src/clip_screen.c:menu_over": {"X": "close"},                            # what X on the clip opened
+    "src/clip_screen.c:menu_over": {"X": "close", "Y": "second"},             # what X on the clip opened; Y: the row's Help
     "src/coreopts_page.c:cop_key": {"X": "quit"},
     "src/ctltab_screen.c:a table": {"X": "names", "Y": "names"},
     "src/outpad.c:a table": {"X": "names", "Y": "names"},    # a USB pad's buttons, by the launcher's own
@@ -102,7 +102,8 @@ READS = {
     "src/mesh_screen.c:card_key": {"X": "close"},
     "src/mesh_screen.c:pressed": {"X": "details", "Y": "second"},             # Type the Code
     "src/morelist.c:more_key": {"X": "close"},
-    "src/mpage.c:bottom_menu_run": {"X": "close"},
+    "src/mp4help.c:help_keys": {"X": "close"},                                # what X and then Help opened
+    "src/mpage.c:bottom_menu_run": {"X": "close", "Y": "second"},             # Y: the row's Help
     "src/mpage.c:mpage_run": {"X": "details", "Y": "second"},                 # the page's own, or deny
     "src/album_show.c:album_show": {"X": "details"},                          # its music, times and order
     "src/nowplaying_screen.c:mp4_now_screen_run": {"X": "details", "Y": "player"},

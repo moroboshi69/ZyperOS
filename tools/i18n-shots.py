@@ -1440,6 +1440,9 @@ for _name, _args, _files, _set in (
         ("video-tape-part", ["--music", "video-player", "23", "4"], _ALL, _SEEN),
         ("video-forward", ["--music", "video-player", "24", "4"], _ALL, _SEEN),
         ("video-part", ["--music", "video-player", "25", "4"], _ALL, _SEEN),
+        ("video-tape-help", ["--music", "video-player", "26", "4"], _ALL, _SEEN),
+        ("video-tape-help-buttons", ["--music", "video-player", "27", "4"], _ALL, _SEEN),
+        ("video-tape-help-subs", ["--music", "video-player", "30", "4"], _ALL, _SEEN),
         ("video-player-more", ["--music", "video-player", "2", "4"], _ALL, _SEEN),
         ("video-player-more-end", ["--music", "video-player", "3", "4"], _ALL, _SEEN),
         ("video-from", ["--music", "video-player", "4", "4"], _ALL, _SEEN),
@@ -1469,6 +1472,14 @@ for _name, _args, _files, _set in (
     SHOT_FILES[_name] = _files
     if _set:
         SHOT_SETTINGS[_name] = _set
+# Help (src/mp4help.c): each section's list, its buttons, and the longest
+# pages; its words wrap, so no line of them is too wide for the page
+for _word, _at, _pages in (("home", 1, (0, 10, 20)), ("search", 2, (0,)), ("videos", 3, (990, 0, 20, 30)),
+                           ("music", 4, (990, 0, 20, 40)), ("books", 5, (990, 0, 30)), ("captures", 6, (990, 1, 10)),
+                           ("photos", 7, (990, 10)), ("clips", 8, (990, 0, 60, 80))):
+    for _page in _pages:
+        EXTRA.setdefault("help-%s%s" % (_word, "" if _page == 990 else "-%d" % (_page // 10 + 1)),
+                         ("media", "MP4", ["--music", "help", str(_at), str(_page)]))
 # ...with a clip or a screenshot what was used last, and with nothing used
 # yet on a card with no music (its pictures are _ALBUM_CLIPS' own, below)
 _LAST = {"captures.last_name": "Super Metroid", "captures.last_on": "1"}

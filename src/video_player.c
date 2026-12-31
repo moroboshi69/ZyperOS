@@ -752,11 +752,14 @@ static void side_rename(void (*under)(app *a, void *ctx))
 	if (played && mp4c_now()->state == MU_PAUSED) mp4c_toggle();
 }
 
-bool vplay_more(app *a, void (*under)(app *a, void *ctx))
+bool vplay_more(app *a, void (*under)(app *a, void *ctx), bool help)
 {
 	vmore_ctx c;
-	bottom_run b = { .under = under, .live = true, .rows = vmore_rows, .turn = vmore_turn, .draw = vmore_draw, .ctx = &c };
-	int picked = vmore_picked(&c, bottom_menu_run(a, &b, true));
+	bottom_run b = { .under = under, .live = true, .rows = vmore_rows, .turn = vmore_turn, .draw = vmore_draw, .ctx = &c, .help = vplay_side_on() ? HELP_CLIPS : HELP_VIDEOS };
+	int picked;
+
+	if (help) b.m.sel = VM_ROWS;            /* the last, whichever rows there are */
+	picked = vmore_picked(&c, bottom_menu_run(a, &b, true));
 
 	/* The subtitles' own list, and Details again on the same row */
 	while (picked == VM_SUBS && a->running && !g_mp4_gone) {
@@ -918,15 +921,18 @@ void vplay_shot(app *a, int al, int ep, int what)
 	if (what == 3) while (!music_sleep_at_end()) music_sleep_turn(1);
 	if (what >= 19) {
 		vidtape_reset(true);
-		if ((what <= 23) != vidtape_on(false)) vidtape_turn(false);
+		if ((what <= 23 || what > 25) != vidtape_on(false)) vidtape_turn(false);
+		/* Help on it: its list, and page `what` - 27 */
+		if (what >= 26) help_shot_tape(a, HELP_VIDEOS, what - 27);
 		if (what == 21 || what == 24) mp4c_wind(what == 21 ? -8 : 16);
 		if (what == 23 || what == 25) part_choose(false);
 		if (what == 20) {
 			static vmore_ctx c;
-			bottom_run b = { .ctx = &c };
+			bottom_run b = { .ctx = &c, .help = HELP_VIDEOS };
 
 			b.m.sel = VM_VHS;
 			vmore_rows(&b);
+			bottom_menu_shot(a, &b, false);
 			vidtape_menu(&b.m);
 		}
 	}
@@ -961,9 +967,9 @@ void vplay_shot(app *a, int al, int ep, int what)
 	}
 	if (what == 2 || what == 3) {
 		vmore_ctx c;
-		bottom_run b = { .ctx = &c };
+		bottom_run b = { .ctx = &c, .help = HELP_VIDEOS };
 
 		vmore_rows(&b);
-		ds_bottom_menu_draw(a->r, &b.m, anim_now());
+		bottom_menu_shot(a, &b, true);
 	}
 }

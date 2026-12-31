@@ -57,7 +57,7 @@ void vidtape_turn(bool clip)
 
 /* ---- a line of words -------------------------------------------------------------- */
 
-#define DRAWN 48
+#define DRAWN 128
 #define WORD  96
 
 static struct { char s[WORD]; tape_word w; uint8_t *px; unsigned used; } g_drawn[DRAWN];
@@ -169,11 +169,14 @@ static struct {
 	vt_kind  kind;
 	bool     begun, still;
 	unsigned since, at;             /* the kind began; the last frame */
-	double   worn, show, rise;      /* eased */
+	double   worn, show, rise, up;  /* eased */
 	bool     menu;
 	char     head[WORD], row[24][2][WORD];
 	bool     dead[24];
 	int      rows, sel;
+	key_hint key[3];
+	bool     helps;
+	vt_help  help;
 } V;
 
 void vidtape_reset(bool still)
@@ -194,11 +197,60 @@ void vidtape_menu(const ds_bottom_menu *m)
 	snprintf(V.head, sizeof V.head, "%s", m->title ? m->title : "");
 	V.rows = m->nrows < 24 ? m->nrows : 24;
 	V.sel = m->sel;
+	for (int i = 0; i < 3; i++) V.key[i] = i < m->nkeys ? m->key[i] : (key_hint){ NULL, NULL };
 	for (int i = 0; i < V.rows; i++) {
 		snprintf(V.row[i][0], WORD, "%s", m->row[i].word ? m->row[i].word : "");
 		snprintf(V.row[i][1], WORD, "%s", m->row[i].value ? m->row[i].value : "");
 		V.dead[i] = m->row[i].dead;
 	}
+}
+
+void vidtape_help(const vt_help *h)
+{
+	V.helps = h != NULL;
+	if (h) V.help = *h;                /* its words stay as it goes down */
+}
+
+/* In the interface's face where the recorder's letters have not all of it: a
+ * language's whole page, so that its lines are alike */
+static bool plain(const char *s)
+{
+	for (; *s; s++)
+		if ((unsigned char)*s >= 128) return false;
+	return i18n_lang() == LANG_EN;
+}
+
+int vidtape_width(const char *s)
+{
+	TTF_Font *f;
+
+	/* One letter alone is the recorder's (src/mp4help.c, on_tape) */
+	if (plain(s) || ((unsigned char)s[0] < 128 && s[0] && !s[1]) || !(f = ui_face_at(32, true))) return (int)strlen(s);
+	return (int)ceil(ui_text_width(f, s) * 14.0 / ui_cap_height(f) / LETTER);
+}
+
+/* One line of Help, each of its runs from a place of its own */
+static void help_line(const vt_line *q, int y, uint64_t ms, double gone)
+{
+	static const char SPACE[] = "                                                    ";
+	char up[VT_RUNS][WORD];
+	run r[2 * VT_RUNS];
+	int n = 0, at = 0;
+
+	for (int i = 0; i < q->n; i++) {
+		const tape_word *m = NULL;
+		const int pad = q->run[i].x - (at + LETTER - 1) / LETTER;
+
+		if (!q->run[i].s) continue;
+		if (pad > 0) { r[n++] = (run){ SPACE, pad < VT_WIDE ? pad : VT_WIDE, NULL }; at += pad * LETTER; }
+		if (!q->run[i].key && !plain(q->run[i].s)) m = drawn(q->run[i].s);
+		if (m) r[n] = (run){ q->run[i].s, (int)strlen(q->run[i].s), m };
+		else r[n] = line_of(q->run[i].s, up[i], 0);
+		at += r[n].m ? drawn_w(r[n].m, 14.0) : r[n].n * LETTER;
+		n++;
+	}
+	small(r, n, false, y, ms, gone);
+	if (q->head) small(r, n, false, y, ms, gone);
 }
 
 static void box(int x0, int x1, int y0, int y1, int r, int g, int b, double a)
@@ -263,10 +315,12 @@ bool vidtape_draw(SDL_Renderer *r, const vt_view *v)
 		V.worn = v->kind == VT_REW ? .6 : 0;
 		V.show = 1;
 		V.rise = V.menu;
+		V.up = V.helps;
 	} else {
 		V.worn = nearer(V.worn, v->kind == VT_REW ? tape_worn(tape_speed((uint64_t)passed)) : 0, dt, 600);
 		V.show = nearer(V.show, winds || v->kind == VT_SLOW ? 1 : v->ctl, dt, DS_MS_QUICK);
 		V.rise = nearer(V.rise, V.menu, dt, DS_MS_MOVE);
+		V.up = nearer(V.up, V.helps, dt, DS_MS_MOVE);
 	}
 
 	/* The picture, black around it, every other line a little darker */
@@ -303,7 +357,8 @@ bool vidtape_draw(SDL_Renderer *r, const vt_view *v)
 	T.raw = g_px;
 
 	gone = winds || v->kind == VT_SLOW || sets ? 0 : v->kind == VT_JOG ? clamp((passed - STILL_NOISE) / FADE, 0, 1) : 1 - V.show;
-	ui_gone = winds || (v->kind == VT_JOG && v->ctl <= 0) ? 1 : fmax(1 - V.show, V.rise);
+	ui_gone = winds || (v->kind == VT_JOG && v->ctl <= 0) ? 1 : fmax(1 - V.show, fmax(V.rise, V.up));
+	gone = fmax(gone, fmin(1, V.up * 2));
 	small_line(v->title, false, 30, 36, ms, ui_gone);
 	if (ui_gone < 1) {
 		for (y = 0; y < 74; y++)
@@ -315,7 +370,7 @@ bool vidtape_draw(SDL_Renderer *r, const vt_view *v)
 		/* As many rows as there is room for under the counter, about the cursor */
 		const int most = V.rows < 10 ? V.rows : 10, first = V.sel < most ? 0 : V.sel - most + 1;
 		const int H = 100 + most * 31, y0 = HH - (int)(V.rise * H);
-		const char *const keys[4][2] = { { "B", T(S_CONTROLS_BACK) }, { "A", V.row[V.sel][1][0] ? T(S_KEYHINT_CHANGE) : T(S_KEYHINT_CHOOSE) } };
+		const char *const keys[4][2] = { { V.key[0].key, V.key[0].label }, { V.key[1].key, V.key[1].label }, { V.key[2].key, V.key[2].label } };
 
 		box(0, HW, y0, HH, 8, 14, 96, .97);
 		box(0, HW, y0, y0 + 3, 230, 230, 240, .9);
@@ -332,6 +387,21 @@ bool vidtape_draw(SDL_Renderer *r, const vt_view *v)
 			small_line(V.row[n][1], true, ry, 20, ms, V.dead[n] ? .55 : 0);
 		}
 		small_keys(keys, y0 + H - 32, ms, 0);
+	}
+	if (V.up > .01) {
+		const int y0 = HH - (int)lround(V.up * HH), pitch = V.help.sel >= 0 ? 31 : 23;
+		const double less = 1 - V.help.k;
+
+		box(0, HW, y0, HH, 8, 14, 96, .97);
+		small_line(V.help.title, false, y0 + 20, 0, ms, less);
+		if (V.help.place[0]) small_line(V.help.place, true, y0 + 20, 0, ms, less);
+		for (i = 0; i < V.help.n; i++) {
+			const int ry = y0 + 60 + i * pitch;
+
+			if (i == V.help.sel) box(8, HW - 8, ry - 8, ry + 21, 44, 74, 214, V.help.k);
+			help_line(&V.help.line[i], ry, ms, less);
+		}
+		small_keys(V.help.key, y0 + 446, ms, less);
 	}
 	memcpy(g_hi, g_px, HW * HH * sizeof *g_hi);
 	T.raw = raw;
@@ -375,7 +445,7 @@ bool vidtape_draw(SDL_Renderer *r, const vt_view *v)
 				for (x = 0; x < LW; x++) to[2 * x] = o[y * LW + x] | 0xff000000u;
 			}
 		}
-	lit_bar(g_out, HW, 450, 28, HW - 28, v->len > 0 ? v->at / v->len : 0, v->len > 0 ? v->from / v->len : 0, v->len > 0 ? v->to / v->len : 0, v->len > 0 ? fmax(0, 1 - V.rise * 3) * (winds || stands ? 1 : V.show) : 0, ms);
+	lit_bar(g_out, HW, 450, 28, HW - 28, v->len > 0 ? v->at / v->len : 0, v->len > 0 ? v->from / v->len : 0, v->len > 0 ? v->to / v->len : 0, v->len > 0 ? fmax(0, 1 - fmax(V.rise, V.up) * 3) * (winds || stands ? 1 : V.show) : 0, ms);
 	for (i = 0; i < HW * HH; i++) g_out[i] |= 0xff000000u;
 	SDL_UpdateTexture(g_tex, NULL, g_out, HW * 4);
 	plat_video_under(g_tex, NULL, &(SDL_Rect){ 0, 0, ZYPEROS_SCREEN_W, ZYPEROS_SCREEN_H }, (SDL_Color){ 0, 0, 0, 255 });

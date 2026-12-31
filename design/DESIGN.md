@@ -665,6 +665,7 @@ its own says why beside it.
 | **bottom-row-size** | 37 | ...its words' size |
 | **bottom-fill-in** | 26 | ...the focus fill from the panel's sides |
 | **bottom-foot** | 18 | ...the room under the last row |
+| **bottom-keys** | 60 | ...its buttons' line, under that |
 | **bottom-rows** | 6 | ...the most rows in sight; the more marks say there are others |
 | **bottom-more-up** | 1 | ...the more mark's top under the rule |
 | **bottom-more-down** | 3 | ...and the other's under the last row |
@@ -17256,6 +17257,25 @@ and a track say, and when), `check-vidname` (what a name says), `check-vidwatch`
 Continue Watching, too big), `check-mp4index` (the index's file), `check-mp4lib` (shows, seasons
 and films at any depth), and on the real launcher `check-video-pages`, the
 pages walked, and `check-film-next`, L1 and R1 on a film from each list.
+
+**Help** (*2026-12-31*, `src/mp4help.c`, `res/strings/help.txt`). Every
+section has its own, and there is no page for all of them: the first row of a
+section's MENU ("Videos Help"), where the cursor is, since the page's foot
+says MENU is Help, and the last row of every Details. **Y** on a row of either
+opens the page that tells of that row, at its heading, and the menu's keys
+line shows Y only on a row that has one. Help opens as a list of pages; **A**
+opens one, **L1** and **R1** turn them round, **Up** and **Down** scroll, and
+**B** goes back to the list, or, from a page Y opened, to the menu. MENU or X
+closes it. It rises from the foot in **move**, and a page fades into another.
+A page is up to four parts under headings in **accent-ink**. A part is steps,
+numbered, each saying what to press; sentences; or buttons, in a column of
+their own beside what they do, two that go together with a / between. A row of
+a screen is named by its own string, so Help never says a name the screen does
+not. Over a video with VHS Effect on, Help is on the tape too: the recorder's
+letters on its blue, the buttons as letters and arrows, the page's number at
+the top right as on the other. A bottom menu has its buttons on a line under its rows
+(**bottom-keys**).
+
 ### 11.95 Private screens
 
 A recording or a stream of the whole system never holds what lets somebody in,

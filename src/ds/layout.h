@@ -114,6 +114,7 @@
 #define DS_BOTTOM_ROW_SIZE      37
 #define DS_BOTTOM_FILL_IN       26
 #define DS_BOTTOM_FOOT          18
+#define DS_BOTTOM_KEYS          60
 #define DS_BOTTOM_ROWS          6
 #define DS_BOTTOM_MORE_UP       1
 #define DS_BOTTOM_MORE_DOWN     3

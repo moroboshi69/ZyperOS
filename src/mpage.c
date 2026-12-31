@@ -128,7 +128,11 @@ static void page_draw(app *a, mpage *p, uint32_t now, uint32_t *wait)
 		if (p->side) p->side(a, p, &sf, &b, wait);
 	}
 
+	int i;
+
 	nh = p->hints ? p->hints(p, h) : 0;
+	for (i = 0; i < nh && strcmp(h[i].key, "MENU"); i++) { }
+	if (i == nh && nh < KEYHINTS_MAX) h[nh++] = (key_hint){ "MENU", T(S_MP4_HINT_HELP) };
 	/* Over your PICO-8: anywhere else SELECT is Quick Settings, which no
 	 * page's foot names */
 	if (sheet_place() == SHEET_PORT && mpage_loaded() && !p->in_now && nh < KEYHINTS_MAX) h[nh++] = (key_hint){ "SELECT", T(S_MP4_LIB_NOW) };
@@ -371,7 +375,7 @@ mp4_exit mpage_run(app *a, mpage *p)
 			continue;
 		}
 		if (a->in.pressed[IN_MENU]) {
-			got = mp4_menu(a, p->videos ? SMP_VIDEOS : SMP_PAGE);
+			got = mp4_menu(a, p->videos ? SMP_VIDEOS : SMP_PAGE, p->help ? p->help : p->videos ? HELP_VIDEOS : HELP_MUSIC);
 			if (got == MP4_CLOSE) { how = MP4_CLOSE; break; }
 			if (mpage_after(a, got, &how)) break;
 			mp4_input_reset();
@@ -534,8 +538,48 @@ void mpage_queue_body(app *a, mpage *p, const shelf_frame *sf, uint32_t *wait, i
 
 /* ---- the bottom menu over a page ------------------------------------------------ */
 
+void bottom_menu_keys(ds_bottom_menu *m, bool help)
+{
+	m->nkeys = 0;
+	m->key[m->nkeys++] = (key_hint){ "B", T(S_CONTROLS_BACK) };
+	m->key[m->nkeys++] = (key_hint){ "A", T(m->row[m->sel].value ? S_KEYHINT_CHANGE : S_KEYHINT_CHOOSE) };
+	if (help) m->key[m->nkeys++] = (key_hint){ "Y", T(S_MP4_HINT_HELP) };
+}
+
+#define BOTTOM_MOST 80
+
+/* The caller's rows with Help's among them, and the buttons */
+static void rows_now(bottom_run *b, ds_bottom_row *all, bool same)
+{
+	const int first = b->help && b->help_first;
+
+	if (b->rows) b->rows(b);
+	if (b->help && b->m.nrows > 0 && b->m.nrows < BOTTOM_MOST && (b->rows || !same)) {
+		memcpy(all + first, b->m.row, (size_t)b->m.nrows * sizeof *all);
+		all[first ? 0 : b->m.nrows] = (ds_bottom_row){ .word = first ? help_name(b->help) : T(S_MP4_HINT_HELP) };
+		b->m.row = all;
+		b->m.nrows++;
+	}
+	if (b->m.nrows < 1) return;
+	if (b->m.sel >= b->m.nrows) b->m.sel = b->m.nrows - 1;
+	if (b->m.sel < 0) b->m.sel = 0;
+	bottom_menu_keys(&b->m, b->help && help_has(b->help, b->m.row[b->m.sel].word));
+}
+
+void bottom_menu_shot(app *a, bottom_run *b, bool draw)
+{
+	static ds_bottom_row all[BOTTOM_MOST + 1];
+
+	b->m.sel += b->help && b->help_first;
+	rows_now(b, all, false);
+	b->m.first = ds_bottom_menu_first(b->m.first, b->m.sel, b->m.nrows);
+	if (draw) ds_bottom_menu_draw(a->r, &b->m, anim_now());
+}
+
 int bottom_menu_run(app *a, bottom_run *b, bool rise)
 {
+	ds_bottom_row all[BOTTOM_MOST + 1];
+	const int first = b->help && b->help_first;
 	const unsigned gen = g_mp4_gen;
 	int picked = BOTTOM_CLOSED;
 	uint32_t due = 0;
@@ -546,9 +590,13 @@ int bottom_menu_run(app *a, bottom_run *b, bool rise)
 	 * under them both (mp4_quick) */
 	if (sheet_mp4_asks() != SHEET_ASKS_NOTHING) return BOTTOM_CLOSED;
 
-	if (b->rows) b->rows(b);
+	const ds_bottom_row *const own = b->m.row;
+	const int nown = b->m.nrows;
+
+	/* A section's menu opens on its Help, as the page's foot says MENU is */
+	b->m.sel = first && rise ? 0 : b->m.sel + first;
+	rows_now(b, all, false);
 	if (b->m.nrows < 1) return BOTTOM_CLOSED;
-	if (b->m.sel < 0 || b->m.sel >= b->m.nrows) b->m.sel = 0;
 	b->m.first = ds_bottom_menu_first(b->m.first, b->m.sel, b->m.nrows);
 	b->m.at = 0;
 	if (shot_path) {
@@ -596,12 +644,25 @@ int bottom_menu_run(app *a, bottom_run *b, bool rise)
 		if (in_repeat(&a->in, IN_DOWN)) b->m.sel = list_step_heard(a, IN_DOWN, b->m.nrows, b->m.sel);
 		b->m.first = ds_bottom_menu_first(b->m.first, b->m.sel, b->m.nrows);
 		d = a->in.pressed[IN_RIGHT] ? 1 : a->in.pressed[IN_LEFT] ? -1 : 0;
-		if (d && !b->m.row[b->m.sel].dead && b->turn && b->turn(b, b->m.sel, d)) uisound_play(DS_SOUND_MOVE);
+		const bool on_help = b->help && b->m.sel == (first ? 0 : b->m.nrows - 1);
+
+		if (b->help && ((a->in.pressed[IN_ACCEPT] && on_help) ||
+		                (a->in.pressed[IN_Y] && help_has(b->help, b->m.row[b->m.sel].word)))) {
+			const char *word = a->in.pressed[IN_Y] ? b->m.row[b->m.sel].word : NULL;
+
+			uisound_play(DS_SOUND_ACCEPT);
+			picked = help_run(a, b->help, word, b->under, b->under_ctx, b->draw && b->draw(b));
+			if (picked == BOTTOM_GONE || gen != g_mp4_gen || sheet_mp4_asks() != SHEET_ASKS_NOTHING) break;
+			dirty = true;
+			continue;
+		}
+		if (a->in.pressed[IN_Y]) uisound_play(DS_SOUND_DENY);
+		if (d && !on_help && !b->m.row[b->m.sel].dead && b->turn && b->turn(b, b->m.sel - first, d)) uisound_play(DS_SOUND_MOVE);
 		if (b->take) { b->take = false; picked = b->m.sel; break; }
 		if (a->in.pressed[IN_ACCEPT]) {
 			if (b->m.row[b->m.sel].dead) {
 				uisound_play(DS_SOUND_DENY);
-			} else if (b->turn && b->turn(b, b->m.sel, 1)) {
+			} else if (b->turn && b->turn(b, b->m.sel - first, 1)) {
 				uisound_play(DS_SOUND_MOVE);
 				if (b->take) { b->take = false; picked = b->m.sel; break; }
 			} else {
@@ -622,7 +683,7 @@ int bottom_menu_run(app *a, bottom_run *b, bool rise)
 		/* Coming up, and over a page that moves by itself: every frame */
 		if (b->live || (b->m.at && anim_now() - b->m.at < DS_MS_MOVE)) dirty = true;
 		if (dirty || (int32_t)(now - due) >= 0) {
-			if (b->rows) b->rows(b);
+			rows_now(b, all, true);
 			const bool drawn = b->draw && b->draw(b);
 
 			b->under(a, b->under_ctx);
@@ -641,5 +702,7 @@ int bottom_menu_run(app *a, bottom_run *b, bool rise)
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	mp4_input_reset();
-	return picked;
+	b->m.sel -= first;
+	if (!b->rows) b->m.row = own, b->m.nrows = nown;
+	return picked < 0 ? picked : picked - first;
 }

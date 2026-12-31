@@ -191,11 +191,17 @@ def main():
             on = v.up('systems')
             for _ in range(30):
                 name = v.state().get('focus')
-                if not on or name == 'SHOT':
+                if not on or name == 'MP4':
                     break
                 v.press('right')
                 on = until(lambda: v.state().get('focus') != name)
-            return on and v.at('systems', 'SHOT') and v.step('a', 'Album Library', rel)
+            if not (on and v.at('systems', 'MP4') and v.step('a', 'MP4 / Library')):
+                return False
+            # Down from what was used last is the sections; with nothing used
+            # yet the cursor is on them
+            if v.state().get('focus') not in ('Music', 'Videos', 'Captures') and not v.press('down'):
+                return False
+            return v.to('right', 'Captures', 'MP4 / Library') and v.step('a', 'Captures All', rel)
         v = launcher('album')
         rel = str(clip.relative_to(card))
         here = lambda: v.state().get('screen') == 'Album Viewer' and v.state().get('focus')

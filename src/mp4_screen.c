@@ -870,7 +870,7 @@ static bool book_details(app *a, mpage *p, mp4_exit *how)
 static mp4_exit book_rows(app *a, book_page *c, int cursor)
 {
 	mpage p = {
-		.ctx = c, .count = book_count, .name_of = book_name, .end_of = book_status,
+		.ctx = c, .help = HELP_BOOKS, .count = book_count, .name_of = book_name, .end_of = book_status,
 		.layout = book_layout, .side = book_side, .row_h = GL_ROW_H,
 		.hints = book_hints, .accept = book_accept, .x_key = book_details, .cursor = cursor,
 		.navigate = c->books ? NULL : book_navigate, .letter_of = c->books ? book_author : NULL,
@@ -930,7 +930,7 @@ mp4_exit mp4_book_more(app *a, int al, bool now, void (*under)(app *, void *), v
 {
 	const unsigned gen = g_mp4_gen;
 	book_more c = { .al = al, .now = now };
-	bottom_run b = { .under = under, .under_ctx = ctx, .rows = book_more_rows, .turn = book_more_turn, .ctx = &c };
+	bottom_run b = { .under = under, .under_ctx = ctx, .rows = book_more_rows, .turn = book_more_turn, .ctx = &c, .help = HELP_BOOKS };
 	const char *author;
 	int k;
 

@@ -702,6 +702,7 @@ mp4_exit mp4_home(app *a)
 	hub h = { 0 };
 	mpage p = {
 		.ctx = &h,
+		.help = HELP_HOME,
 		.count = build,
 		.name_of = name_of,
 		.body = body,

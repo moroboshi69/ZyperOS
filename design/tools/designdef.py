@@ -422,6 +422,7 @@ LAYOUT = [
     ("bottom-row-size", 37,  "...its words' size"),
     ("bottom-fill-in",  26,  "...the focus fill from the panel's sides"),
     ("bottom-foot",     18,  "...the room under the last row"),
+    ("bottom-keys",     60,  "...its buttons' line, under that"),
     ("bottom-rows",     6,   "...the most rows in sight; the more marks say there are others"),
     ("bottom-more-up",  1,   "...the more mark's top under the rule"),
     ("bottom-more-down", 3,  "...and the other's under the last row"),
@@ -937,7 +938,7 @@ SDK_LAYOUT = ("margin", "header", "section", "related", "foot-inset", "foot-gap"
               "confirm-glyph-gap", "confirm-press",
               "bottom-side", "bottom-pad", "bottom-top", "bottom-title", "bottom-title-size",
               "bottom-line", "bottom-rule-at", "bottom-rows-at", "bottom-row", "bottom-row-size",
-              "bottom-fill-in", "bottom-foot", "bottom-rows", "bottom-more-up", "bottom-more-down",
+              "bottom-fill-in", "bottom-foot", "bottom-keys", "bottom-rows", "bottom-more-up", "bottom-more-down",
               "bottom-value-gap", "bottom-bar-in", "bottom-rise",
               "more-w", "more-h")
 SDK_SHAPE = ("radius-card", "radius-panel", "radius-row", "radius-key", "radius-chip",

@@ -60,6 +60,7 @@
 #include "nowplaying_looks.h"
 #include "music_screen.h"
 #include "nowplaying_screen.h"
+#include "mpage.h"
 #include "osdbar.h"
 #include "panel.h"
 #include "ds/hover.h"
@@ -1308,6 +1309,7 @@ int menu_build(app *a, screen_id screen, int sys,
 		u.mp4_tape  = u.mp4 ? tape_style_name(np_tape()) : NULL;
 		u.mp4_tape_live = u.mp4 && np_look() == MP4L_CASSETTE;
 		u.mp4_repeat = u.mp4 ? T(REPEAT_TEXT[repeat_at()]) : NULL;
+		u.mp4_help   = u.mp4 ? help_name(mp4_menu_help()) : NULL;
 		u.mp4_sleep  = u.mp4 ? music_sleep_text() : NULL;
 		if (u.mp4) {
 			/* Over a song's Now Playing the two looks' rows say the keys
@@ -2838,6 +2840,10 @@ menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 				if (key == IN_X) uisound_play(DS_SOUND_ACCEPT);
 				mp4_ask_quit();
 				return MENU_DONE;
+			}
+			if (id == SMM_HELP) {
+				if (key != IN_ACCEPT) return MENU_STAY;
+				return help_run(a, mp4_menu_help(), NULL, g_base_page, g_base_ctx, false) == BOTTOM_GONE ? MENU_DONE : MENU_STAY;
 			}
 			if (id == SMM_SORT) {
 				sel = SM_SORT;

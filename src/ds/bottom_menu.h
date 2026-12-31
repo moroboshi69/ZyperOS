@@ -13,6 +13,8 @@
 #include <SDL.h>
 #include <stdbool.h>
 
+#include "keyhints.h"
+
 #define DS_BOTTOM_LINES 3
 
 typedef struct {
@@ -30,6 +32,8 @@ typedef struct {
 	int nrows, sel;           /* all of them, and the one under the cursor */
 	int first;                /* the first in sight (ds_bottom_menu_first) */
 	unsigned at;              /* when it opened (anim_now), which it rises from; 0 at rest */
+	key_hint key[3];          /* its buttons, on a line under the rows */
+	int nkeys;                /* 0: no such line */
 } ds_bottom_menu;
 
 typedef struct {
@@ -37,6 +41,7 @@ typedef struct {
 	int title_y;              /* the title's middle, then each line's and the rule's top, */
 	int line_y[DS_BOTTOM_LINES];
 	int rule_y, row_y;        /* and the first row's: from the panel's top */
+	int keys_y;               /* its buttons' middle, 0 with none */
 } ds_bottom_lay;
 
 /* The first row in sight after the cursor moved: `first` still, or as little
@@ -45,7 +50,7 @@ int ds_bottom_menu_first(int first, int sel, int nrows);
 
 /* Where everything goes on a canvas `w` by `h`, with `nrows` in all: six
  * are the most it is high for. No SDL call. */
-ds_bottom_lay ds_bottom_menu_layout(int nlines, int nrows, int w, int h);
+ds_bottom_lay ds_bottom_menu_layout(int nlines, int nrows, bool keys, int w, int h);
 
 /* The scrim over the page, and the menu on it at `now` (anim_now) */
 void ds_bottom_menu_draw(SDL_Renderer *r, const ds_bottom_menu *m, unsigned now);

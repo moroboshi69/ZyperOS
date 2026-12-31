@@ -13,6 +13,8 @@
 #include "aout_route.h"
 #include "biosfile.h"
 #include "clip_screen.h"
+#include "footline.h"
+#include "mpage.h"
 #include "corner.h"
 #include "device/desk.h"
 #include "ds/bottom_menu.h"
@@ -53,7 +55,7 @@
 /* How far a step's picture slides in */
 #define SLIDE 110
 
-enum { ROW_PLAY, ROW_COVER, ROW_ONLY, ROW_FAV, ROW_SHOW, ROW_DELETE, ROW_RESTORE, ROW_FOREVER, ROW_SAVE, ROW_AGAIN, ROW_LOST };
+enum { ROW_PLAY, ROW_COVER, ROW_ONLY, ROW_FAV, ROW_SHOW, ROW_DELETE, ROW_RESTORE, ROW_FOREVER, ROW_SAVE, ROW_AGAIN, ROW_LOST, ROW_HELP };
 
 typedef struct {
 	album_state *st;
@@ -79,8 +81,9 @@ typedef struct {
 	/* The picture's game, found once a picture (album_game_of) */
 	int game_for, shelf, game;
 	bool has_game;
-	int rows[7], nrows;
-	bool dead[7];
+	int rows[8], nrows;
+	bool dead[8];
+	help help;                    /* over the sheet, while help.s */
 	char name[192], facts[224], bytes[24];   /* the last for one that cannot be shown, which is all there is to say of it */
 	int words_for;
 	/* A recording playing (src/mp4c.h, mp4c_aside): it has been asked for,
@@ -396,7 +399,7 @@ static void pan(viewer *v)
 
 /* ---- the sheet's rows --------------------------------------------------- */
 
-static void rows_for(viewer *v)
+static void rows_own(viewer *v)
 {
 	album_state *st = v->st;
 	const alb_item *it = album_at(st, v->i);
@@ -440,6 +443,12 @@ static void rows_for(viewer *v)
 	v->rows[v->nrows++] = ROW_DELETE;
 }
 
+static void rows_for(viewer *v)
+{
+	rows_own(v);
+	if (v->nrows) v->rows[v->nrows++] = ROW_HELP;
+}
+
 static const char *row_word(const viewer *v, int row)
 {
 	switch (row) {
@@ -453,6 +462,7 @@ static const char *row_word(const viewer *v, int row)
 	case ROW_DELETE: return T(S_GAMEMENU_DELETE_YES);
 	case ROW_RESTORE: return T(S_ALBUM_RESTORE);
 	case ROW_SAVE: return T(S_IMMICH_SAVE);
+	case ROW_HELP: return T(S_MP4_HINT_HELP);
 	default: return T(S_ALBUM_FOREVER);
 	}
 }
@@ -556,10 +566,11 @@ static void draw_bars(viewer *v)
 	hints[nf++] = (key_hint){ "B", T(S_GAMES_BACK) };
 	snprintf(zoom, sizeof zoom, "%s/%s", abk_name(st->keys.key[ABK_OUT]), abk_name(st->keys.key[ABK_IN]));
 	if (it->kind != ALB_VIDEO) hints[nf++] = (key_hint){ zoom, T(S_ALBUM_ZOOM) };
+	if (it->lost != ALB_MENDING) hints[nf++] = (key_hint){ "MENU", T(S_MP4_HINT_HELP) };
 	if (it->lost != ALB_MENDING) hints[nf++] = (key_hint){ "X", T(S_GAMES_DETAILS) };
 	if (it->lost != ALB_MENDING)
 		hints[nf++] = (key_hint){ "A", T(it->lost ? S_UPDATE_TRY_AGAIN : is_clip(v) ? S_MP4_HINT_PLAY : it->kind != ALB_VIDEO ? S_ALBUM_HIDE_BARS : video_moves(v) ? S_MP4_HINT_PAUSE : S_MP4_HINT_PLAY) };
-	keyhints_draw(r, hints, nf, DS_ALBUM_SIDE, W - DS_ALBUM_SIDE, H - (768 - DS_FOOT_Y), KEYHINTS_SPREAD, true, 255);
+	footline_draw(r, hints, nf, H - (768 - DS_FOOT_Y), 255);
 }
 
 static void draw_sheet(viewer *v, unsigned now)
@@ -579,6 +590,7 @@ static void draw_sheet(viewer *v, unsigned now)
 	m.line[0] = size;
 	m.line[1] = where;
 	for (int k = 0; k < v->nrows; k++) row[k] = (ds_bottom_row){ .word = row_word(v, v->rows[k]), .dead = v->dead[k] };
+	if (v->nrows) bottom_menu_keys(&m, help_has(album_help(st), row[v->sel].word));
 	ds_bottom_menu_draw(st->a->r, &m, now);
 }
 
@@ -743,6 +755,7 @@ static void view_draw(viewer *v)
 	if (v->sheet) {
 		rows_for(v);
 		draw_sheet(v, now);
+		if (v->help.s) help_draw(&v->help, st->a);
 	}
 }
 
@@ -870,10 +883,12 @@ static int act(viewer *v, int row)
 	}
 }
 
-static void details_open(viewer *v)
+/* `help`: MENU, which is on its Help, the last of its rows */
+static void details_open(viewer *v, bool help)
 {
+	rows_for(v);
 	v->sheet = true;
-	v->sel = 0;
+	v->sel = help && v->nrows ? v->nrows - 1 : 0;
 	v->sheet_at = anim_now();
 	/* Deleting it may be next, and its question says whether Immich has it */
 	if (!v->st->list_imm) {
@@ -895,8 +910,22 @@ static int view_keys(viewer *v)
 	const abk_keys *k = &st->keys;
 	int n = st->nlist;
 
+	/* As it goes down the keys are the sheet's again */
+	if (v->help.s && help_gone(&v->help)) v->help.s = HELP_NONE;
+	if (v->sheet && v->help.s && !v->help.out_at) {
+		help_keys(&v->help, a);
+		return 1;
+	}
 	if (v->sheet) {
 		rows_for(v);
+		if (v->nrows && (in->pressed[IN_Y] || (in->pressed[IN_ACCEPT] && v->rows[v->sel] == ROW_HELP))) {
+			const char *word = in->pressed[IN_Y] ? row_word(v, v->rows[v->sel]) : NULL;
+
+			if (word && !help_has(album_help(st), word)) { uisound_play(DS_SOUND_DENY); return 1; }
+			uisound_play(DS_SOUND_ACCEPT);
+			help_open(&v->help, album_help(st), word, false);
+			return 1;
+		}
 		const int ud = in_repeat_axis(in, IN_UP, IN_DOWN);
 
 		if (ud) {
@@ -991,7 +1020,7 @@ static int view_keys(viewer *v)
 		uisound_play(DS_SOUND_ACCEPT);
 		/* The sheet is over a recording that waits */
 		if (video_moves(v)) video_hold(v);
-		details_open(v);
+		details_open(v, in->pressed[IN_MENU]);
 		return 1;
 	}
 	const int side = in_repeat_axis(in, IN_LEFT, IN_RIGHT);
@@ -1057,7 +1086,7 @@ int album_view(album_state *st, int at, SDL_Rect from, bool more)
 	v.open_at = anim_now();
 	if ((v.more = more)) {
 		v.bars_off = true;
-		details_open(&v);
+		details_open(&v, false);
 	}
 	g_base_page = view_base;
 	g_base_ctx = &v;
@@ -1122,7 +1151,7 @@ int album_view(album_state *st, int at, SDL_Rect from, bool more)
 #ifdef ZYPEROS_DESK
 		/* tools/desk's `state`: the viewer or its sheet, the place, and the
 		 * picture's path or the sheet's row (tools/album-walk-check.py) */
-		if (st->nlist && v.i < st->nlist && !v.close_at)
+		if (st->nlist && v.i < st->nlist && !v.close_at && (!v.help.s || v.help.out_at))
 			desk_note_focus(v.sheet ? "Album Sheet" : "Album Viewer", v.sheet ? v.sel : v.i,
 			                v.sheet ? row_word(&v, v.rows[v.sel]) : album_at(st, v.i)->path);
 #endif

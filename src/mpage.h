@@ -20,6 +20,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "mp4help.h"
 #include "app.h"
 #include "ds/bottom_menu.h"
 #include "ds/glyph.h"
@@ -85,6 +86,8 @@ struct mpage {
 	/* One of the Videos pages: MP4's menu over it has Repeat, and not the
 	 * songs' rows (sys_menu_mp4_rows) */
 	bool videos;
+	/* Whose Help its menu has; HELP_NONE: the videos', or the songs' */
+	help_section help;
 	/* Tabs in the heading's place (a show's seasons), which L1 and R1 turn:
 	 * `turn` with -1 or +1, false at an end. `title` then stands in the top
 	 * bar's middle: whose tabs they are. */
@@ -155,6 +158,12 @@ typedef struct bottom_run {
 	 * Effect), and the design system's is not. NULL for never. */
 	bool (*draw)(struct bottom_run *b);
 	void  *ctx;
+	/* The section whose Help its rows are told of in, with Y; and a row of
+	 * its own for that: Help, the last, or with `help_first` the section's
+	 * ("Videos Help"), before the others. The caller's rows keep their
+	 * numbers. HELP_NONE for a list to choose from. */
+	help_section help;
+	bool   help_first;
 } bottom_run;
 
 #define BOTTOM_CLOSED (-1)       /* B, X or MENU */
@@ -163,5 +172,9 @@ typedef struct bottom_run {
 /* The row A took, or one of the two above. `rise`: it comes up from the
  * foot (not when it is back from a list opened over it). */
 int bottom_menu_run(app *a, bottom_run *b, bool rise);
+/* One over a page drawn for a shot; or, not to `draw`, its rows alone made ready */
+void bottom_menu_shot(app *a, bottom_run *b, bool draw);
+/* A bottom menu's buttons for the row under the cursor; `help`: Y has some */
+void bottom_menu_keys(ds_bottom_menu *m, bool help);
 
 #endif

@@ -5397,9 +5397,10 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 			}
 		}
 		if ((down & X) || (menu && (up & MENU))) {
+			/* What its menu says of the loop, before the pause; MENU's
+			 * opens on its Help */
+			diatom_proto_send("CLIP\tloop=%d\tspeed=%d\tvhs=%d\tmenu=%d", (int)g_clip.loop, (int)lround(g_clip.speed * 100), g_clip.vhs, !(down & X));
 			menu = false;
-			/* What its menu says of the loop, before the pause */
-			diatom_proto_send("CLIP\tloop=%d\tspeed=%d\tvhs=%d", (int)g_clip.loop, (int)lround(g_clip.speed * 100), g_clip.vhs);
 			snprintf(g_pause_for, sizeof g_pause_for, "clip");
 			g_pause_requested = diatom_proto_active();
 		}

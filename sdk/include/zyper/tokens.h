@@ -147,6 +147,7 @@
 #define ZY_BOTTOM_ROW_SIZE         37    /* ...its words' size */
 #define ZY_BOTTOM_FILL_IN          26    /* ...the focus fill from the panel's sides */
 #define ZY_BOTTOM_FOOT             18    /* ...the room under the last row */
+#define ZY_BOTTOM_KEYS             60    /* ...its buttons' line, under that */
 #define ZY_BOTTOM_ROWS             6     /* ...the most rows in sight */
 #define ZY_BOTTOM_MORE_UP          1     /* ...the more mark's top under the rule */
 #define ZY_BOTTOM_MORE_DOWN        3     /* ...and the other's under the last row */

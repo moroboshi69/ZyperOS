@@ -96,8 +96,9 @@ const char *vplay_title(const mu_now *mn);
 double vplay_speed_after(double x, int d);
 void vplay_speed_word(double x, char *out, size_t n);
 
-/* X: the video's Details over `under`, which draws the player. True to lock. */
-bool vplay_more(app *a, void (*under)(app *a, void *ctx));
+/* X: the video's Details over `under`, which draws the player; `help`: on their
+ * Help, as MENU opens them on a clip. True to lock. */
+bool vplay_more(app *a, void (*under)(app *a, void *ctx), bool help);
 
 /* The player on episode `ep` of show `al`, for a shot: `what` 0 the card
  * alone, 1 the card over the controls, 2 Details, 3 Details with the Sleep Timer at

@@ -5,6 +5,7 @@
 /* MP4's Now Playing (DESIGN.md 11.21): the cover and the words, the
  * lock screen, and the video view. The screens are src/nowplaying_screen.c;
  * the player is src/mp4c.c, the lock's rule src/mp4lock.c. */
+#include "mp4help.h"
 #include "app.h"
 #include "menukeys_screen.h"
 #include "mp4lock.h"
@@ -72,7 +73,9 @@ bool mp4_up(void);
 const mk_live *mp4_live(void);
 /* MP4's menu over a library page or Now Playing, and
  * where it is open while it is (SMP_SHELF with none) */
-mp4_exit mp4_menu(app *a, sm_mp4_place place);
+mp4_exit mp4_menu(app *a, sm_mp4_place place, help_section help);
+/* Whose Help that has while it is open */
+help_section mp4_menu_help(void);
 sm_mp4_place mp4_menu_place(void);
 /* A panel of MP4's own over one of its screens (a video's Subtitles and
  * Episodes, the Lock panel): menu_run, and MENU inside it closes it alone,

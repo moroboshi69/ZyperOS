@@ -1913,6 +1913,11 @@ static bool menu_back(album_state *st, int picked)
 	return false;
 }
 
+help_section album_help(const album_state *st)
+{
+	return st->section == ALB_PHOTOS ? HELP_PHOTOS : st->tab == ALBUM_TAB_CLIPS ? HELP_CLIPS : HELP_CAPTURES;
+}
+
 /* Sort By: the order that is on has a check. False when the page closes. */
 static bool sort_menu(album_state *st)
 {
@@ -2018,7 +2023,8 @@ static void pick_every(album_state *st, bool on)
 static bool page_menu(album_state *st)
 {
 	page_rows c = { .st = st };
-	bottom_run b = { .under = menu_under, .under_ctx = st, .live = true, .rows = page_rows_now, .turn = page_rows_turn, .ctx = &c };
+	bottom_run b = { .under = menu_under, .under_ctx = st, .live = true, .rows = page_rows_now, .turn = page_rows_turn, .ctx = &c,
+	                 .help = album_help(st), .help_first = true };
 	int k;
 
 	b.m.title = album_section_name(st);
@@ -2268,7 +2274,7 @@ static bool several_menu(album_state *st)
 	album_all what[2];
 	int n = 0, k;
 	char title[96];
-	bottom_run b = { .under = menu_under, .under_ctx = st };
+	bottom_run b = { .under = menu_under, .under_ctx = st, .help = album_help(st) };
 
 	if (st->list_imm) {
 		row[n++] = (ds_bottom_row){ .word = T(S_IMMICH_SAVE) };

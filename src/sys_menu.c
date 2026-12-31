@@ -400,6 +400,8 @@ int sys_menu_mp4_rows(sm_mp4_place place, bool music, bool videos, bool no_wifi,
 {
 	int n = 0;
 
+	out[n++] = SMM_HELP;
+	out[n++] = SMM_RULE;
 	if (place == SMP_SHELF) {
 		out[n++] = SMM_SORT;
 		out[n++] = SMM_VIEW;
@@ -624,6 +626,9 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 				for (k = 0; k < n; k++) b->choice[k] = u->smm_choice[ids[k]];
 			for (k = 0; k < n; k++)
 				switch (ids[k]) {
+				case SMM_HELP:
+					out[k] = (menu_row){ u->mp4_help ? u->mp4_help : T(S_MP4_HINT_HELP), NULL, true };
+					break;
 				case SMM_RULE:
 					out[k] = MENU_RULE;
 					break;

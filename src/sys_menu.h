@@ -321,8 +321,8 @@ int sys_menu_coll_rows(bool inside, sm_coll_row *out);
  * in-game menu's Quit leaves a game, and X does it from any row (its glyph
  * at the row's right, MENU_KEY_X). What plays keeps playing. */
 typedef enum { SMM_RULE, SMM_SORT, SMM_VIEW, SMM_LOOK, SMM_TAPE, SMM_SLEEP, SMM_REPEAT, SMM_EQ,
-               SMM_LOCK, SMM_ART, SMM_LYRICS, SMM_RESCAN, SMM_QUIT } sm_mp4_row;
-#define SM_MP4_ROWS 16
+               SMM_LOCK, SMM_ART, SMM_LYRICS, SMM_RESCAN, SMM_QUIT, SMM_HELP } sm_mp4_row;
+#define SM_MP4_ROWS 18
 
 /* Where MP4's menu opens: over a shelf of covers (Albums, Audiobooks,
  * Videos), over a page of the Library, over one of its Videos pages, or
@@ -437,6 +437,7 @@ typedef struct {
 	const char *mp4_tape;   /* Tape Style's value: the style that is on */
 	bool mp4_tape_live;     /* and the look is Cassette, so it does something */
 	const char *mp4_repeat; /* videos' Repeat, as its row says it */
+	const char *mp4_help;   /* Help's row, named after the section it is of */
 	const char *mp4_sleep;  /* the Sleep Timer's value: Off, the minutes left, End of Song */
 
 	/* What the device HAS, rather than what state it is in. A radio that is
@@ -842,7 +843,7 @@ typedef struct {
 	/* The card has a collection (src/collect.h): Collections has its row,
 	 * as a system has one only with games */
 	bool coll;
-	/* The card has a picture (shelf_shots_have): Album has its row */
+	/* The card has a picture (shelf_shots_have): MP4, which shows them, has its row */
 	bool shots;
 } homesys_ui;
 /* The groups' rows first: Favorites, Recents, Collections, Album and

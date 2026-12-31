@@ -20,6 +20,9 @@
  *     higher for the rest; the more marks are there exactly when there is a
  *     row above or below, between the rule and the first row and under the
  *     last, on the panel and the screen.
+ *   - Its buttons are on one line under the last row and the more mark, on
+ *     the panel and the screen, side by side from its padding; the rows and
+ *     the lines are as they are without them.
  *   - The page under it is not drawn, and the scrim over it is, first and
  *     once. */
 #include "../src/ds/bottom_menu.h"
@@ -35,7 +38,7 @@
 
 int canvas_w, canvas_h;
 
-enum { SCRIM, PANEL, RULE, FILL, WORDS, MORE_UP, MORE_DOWN };
+enum { SCRIM, PANEL, RULE, FILL, WORDS, MORE_UP, MORE_DOWN, KEYS };
 #define CHAR_W 20   /* every letter, here */
 static struct { int what; SDL_Rect at; SDL_Color c; char s[64]; } drawn[64];
 static int n, fails;
@@ -127,6 +130,29 @@ int ui_text(SDL_Renderer *r, TTF_Font *f, const char *t, int x, int y, int align
 	return w;
 }
 
+int ui_cap_height(TTF_Font *f)
+{
+	(void)f;
+	return CHAR_W;
+}
+
+void ui_glyph_draw(SDL_Renderer *r, ui_glyph g, int cx, int cy, int size, SDL_Color c)
+{
+	(void)r; (void)g; (void)cx; (void)cy; (void)size; (void)c;
+}
+
+int page_hint_width(const char *key, const char *label, bool active)
+{
+	(void)active;
+	return CHAR_W * (int)(strlen(key) + 1 + strlen(label));
+}
+
+void page_hint(SDL_Renderer *r, const char *key, const char *label, int x, int cy, bool active, bool right)
+{
+	(void)r; (void)right;
+	note(KEYS, (SDL_Rect){ x, cy, page_hint_width(key, label, active), 0 }, NONE);
+}
+
 static void check(int ok, const char *what, int lines, int rows)
 {
 	if (ok) return;
@@ -158,7 +184,7 @@ static void one(int lines, int rows)
 		check(p->x > 0 && p->x * 2 + p->w == canvas_w, "as far from both sides", lines, rows);
 		check(p->y > 0 && p->y + p->h >= canvas_h + DS_RADIUS_PANEL, "its corners under the screen's edge", lines, rows);
 		foot = canvas_h - p->y;
-		check(foot == ds_bottom_menu_layout(lines, rows, canvas_w, canvas_h).panel.h, "its foot is the screen's", lines, rows);
+		check(foot == ds_bottom_menu_layout(lines, rows, false, canvas_w, canvas_h).panel.h, "its foot is the screen's", lines, rows);
 		y = p->y;
 		for (int k = 2; k < n; k++) {
 			const SDL_Rect *q = &drawn[k].at;
@@ -249,11 +275,44 @@ static void windowed(int lines, int rows, int first, int sel)
 		}
 	}
 	check(shown == in, "six rows at the most", lines, rows);
-	check(drawn[1].at.y == canvas_h - ds_bottom_menu_layout(lines, in, canvas_w, canvas_h).panel.h, "no higher than its six rows", lines, rows);
+	check(drawn[1].at.y == canvas_h - ds_bottom_menu_layout(lines, in, false, canvas_w, canvas_h).panel.h, "no higher than its six rows", lines, rows);
 	check(sel >= from && sel < from + in, "the cursor's row in sight", lines, rows);
 	if (first >= 0 && first <= rows - in && sel >= first && sel < first + in)
 		check(from == first, "from the row the page says", lines, rows);
 	check(up == (from > 0) && down == (from + in < rows), "a more mark where there is more, and only there", lines, rows);
+}
+
+/* Its buttons, `keys` of them, under the rows of the same menu without them */
+static void keyed(int lines, int rows, int keys)
+{
+	static ds_bottom_row row[9];
+	ds_bottom_menu m = { .title = "title", .line = { "one", "two", "three" }, .nlines = lines, .row = row, .nrows = rows,
+	                     .key = { { "B", "Back" }, { "A", "Choose" }, { "Y", "Help" } } };
+	int last = 0, low = 0, x = 0, seen = 0, foot;
+
+	for (int k = 0; k < rows; k++) row[k] = (ds_bottom_row){ .word = "row" };
+	n = 0;
+	ds_bottom_menu_draw(NULL, &m, 5000);
+	for (int k = 2; k < n; k++)
+		if (drawn[k].what == WORDS) last = drawn[k].at.y;
+	foot = canvas_h - drawn[1].at.y;
+	m.nkeys = keys;
+	n = 0;
+	ds_bottom_menu_draw(NULL, &m, 5000);
+	check(canvas_h - drawn[1].at.y == foot + DS_BOTTOM_KEYS && drawn[1].at.y > 0, "higher by its buttons' line", lines, rows);
+	for (int k = 2; k < n; k++) {
+		const SDL_Rect *q = &drawn[k].at;
+
+		if (drawn[k].what == WORDS) check(q->y <= last - DS_BOTTOM_KEYS, "the rows above their line", lines, rows);
+		if (drawn[k].what == MORE_DOWN || drawn[k].what == FILL) low = SDL_max(low, q->y + q->h);
+		if (drawn[k].what != KEYS) continue;
+		check(seen ? q->x >= x + DS_HINTS_GAP : q->x == drawn[1].at.x + DS_BOTTOM_PAD, "side by side from the padding", lines, rows);
+		check(q->y - DS_HINT_GLYPH / 2 >= low && q->y + DS_HINT_GLYPH / 2 < canvas_h, "under the rows and on the screen", lines, rows);
+		check(q->x + q->w <= drawn[1].at.x + drawn[1].at.w - DS_BOTTOM_PAD, "in the panel", lines, rows);
+		x = q->x + q->w;
+		seen++;
+	}
+	check(seen == keys, "every button", lines, rows);
 }
 
 /* A row's value, beside a word of `len` letters */
@@ -295,6 +354,7 @@ int main(void)
 		for (int lines = 0; lines <= DS_BOTTOM_LINES; lines++)
 			for (int rows = 1; rows <= 9; rows++) {
 				if (rows <= DS_BOTTOM_ROWS) one(lines, rows);
+				for (int keys = 1; keys <= 3; keys++) keyed(lines, rows, keys);
 				for (int first = -1; first <= rows; first++)
 					for (int sel = 0; sel < rows; sel++) windowed(lines, rows, first, sel);
 			}

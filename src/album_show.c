@@ -12,6 +12,7 @@
 #include "ds/layout.h"
 #include "ds/bottom_menu.h"
 #include "footline.h"
+#include "mpage.h"
 #include "home.h"
 #include "levels.h"
 #include "mp4browse.h"
@@ -396,6 +397,7 @@ static void draw_keys(show *w)
 	}
 	hint[n++] = (key_hint){ "B", T(S_GAMES_BACK) };
 	hint[n++] = (key_hint){ "A", T(w->play ? S_MP4_HINT_PAUSE : S_MP4_HINT_PLAY) };
+	hint[n++] = (key_hint){ "MENU", T(S_MP4_HINT_HELP) };
 	hint[n++] = (key_hint){ "X", T(S_GAMES_DETAILS) };
 	footline_draw(r, hint, n, foot, 255);
 	SDL_RenderSetViewport(r, NULL);
@@ -560,16 +562,17 @@ static void details_under(app *a, void *ctx)
 	draw(ctx, anim_now());
 }
 
-/* False when MP4 is to close */
-static bool details(show *w)
+/* False when MP4 is to close; `help`: MENU, which is on their Help */
+static bool details(show *w, bool help)
 {
 	app *a = w->st->a;
 	show_rows c = { .w = w };
-	bottom_run b = { .under = details_under, .under_ctx = w, .rows = rows_now, .turn = rows_turn, .ctx = &c };
+	bottom_run b = { .under = details_under, .under_ctx = w, .rows = rows_now, .turn = rows_turn, .ctx = &c, .help = album_help(w->st) };
 	char src[SHOW_MUSIC];
 	bool rise = true;
 
 	b.m.title = T(S_ALBUM_HINT_SHOW);
+	if (help) b.m.sel = SR_N;
 	for (;;) {
 		const int k = bottom_menu_run(a, &b, rise);
 
@@ -735,13 +738,13 @@ int album_show(album_state *st, int at)
 		if (a->in.pressed[IN_ACCEPT]) {
 			uisound_play(DS_SOUND_ACCEPT);
 			pause_turn(&w);
-		} else if (a->in.pressed[IN_X]) {
+		} else if (a->in.pressed[IN_X] || a->in.pressed[IN_MENU]) {
 			const unsigned from_ms = anim_now();
 			bool on;
 
 			uisound_play(DS_SOUND_ACCEPT);
 			w.keys_until = from_ms;
-			on = details(&w);
+			on = details(&w, a->in.pressed[IN_MENU]);
 			/* The time under them is none of the picture's */
 			ashow_wait(&w.s, anim_now() - from_ms);
 			pass = anim_now();
@@ -985,7 +988,7 @@ void album_show_shot(album_state *st, const char *what)
 		w.names = true;
 		snprintf(w.music, sizeof w.music, "fav");
 		w.keys = keys ? 1 : 0;
-		if (menu) details(&w);
+		if (menu) details(&w, false);
 		if (music) music_show_pick(st->a, details_under, &w, true, w.music);
 		if (!keys) return;
 	}
