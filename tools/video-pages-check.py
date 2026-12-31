@@ -183,19 +183,18 @@ def run(desk, tmp, card):
                       waited(lambda: view.at('MP4 / Videos / Shows', 'Night Ferry'), 'A on Videos: Shows'))
             if ok:
                 key('down')
-                ok = waited(lambda: view.at('MP4 / Videos', 'Continue Watching') and drawn('Nothing started'),
+                ok = waited(lambda: view.at('MP4 / Videos / Library', 'Continue Watching') and drawn('0'),
                             'Down: the video library with nothing started')
             check(ok, 'Quick Settings, MP4, then Videos: a video-only card with nothing started')
             keep('front')
             if ok:
-                key('down')
-                key('a')
+                key('b')
                 ok = waited(lambda: view.at('MP4 / Videos / Shows', 'Night Ferry') and drawn('6 episodes'),
-                            'A on Shows: the one show')
+                            'B: the one show')
             check(ok, 'Shows has the show once, its seasons on one poster')
             if ok:
                 key('b')
-                ok = waited(lambda: view.at('MP4 / Library', 'Videos'), 'B after choosing Shows: MP4 Home')
+                ok = waited(lambda: view.at('MP4 / Library', 'Videos'), 'B on the posters: MP4 Home')
             if ok:
                 key('a')
                 ok = waited(lambda: view.at('MP4 / Videos / Shows', 'Night Ferry'), 'A on Videos: the poster again')
@@ -269,13 +268,13 @@ def run(desk, tmp, card):
             if ok:
                 view.afresh()
                 key('up')
-                ok = waited(lambda: view.at('MP4 / Videos', 'Continue Watching') and
-                            {'S2 E2', 'A New Bell', '1:40'} <= set(view.drawn_afresh()),
-                            'Up: Continue Watching shows the episode, title and saved position')
+                ok = waited(lambda: view.at('MP4 / Videos / Library', 'Continue Watching') and
+                            {'A New Bell', 'Night Ferry \u00b7 S2 E2', '1'} <= set(view.drawn_afresh()),
+                            'Up: Continue Watching shows what is started, by its title and episode')
             if ok:
-                key('x')
+                key('a')
                 ok = waited(lambda: view.at('MP4 / Videos / Continue Watching', 'Night Ferry'),
-                            'X on Continue Watching opens the full list')
+                            'A on Continue Watching opens its list')
             check(ok, 'Continue Watching has the show, with the episode that is started')
             keep('continue')
             if ok:
@@ -297,7 +296,7 @@ def run(desk, tmp, card):
                 ok = waited(lambda: seen(boat).startswith('100'), 'its place')
             if ok:
                 # Its page from the Videos page, and the season before it
-                for k in ('b', 'b', 'down', 'a', 'a', 'l1'):
+                for k in ('b', 'b', 'b', 'a', 'l1'):
                     key(k)
                 ok = waited(on_screen('season-2'), 'the show\'s page')
             if ok:
@@ -429,11 +428,16 @@ def run(desk, tmp, card):
             check(ok, 'A plays the one under the cursor, at the show\'s speed and with its subtitles')
             if ok:
                 key('menu')
-                ok = waited(lambda: drawn('Repeat') and drawn('Equalizer') and drawn('Quit'), 'MENU: the video\'s')
+                ok = waited(lambda: drawn('Videos Help') and drawn('Repeat') and drawn('Equalizer'), 'MENU: the video\'s')
                 keep('menu')
+                key('down')            # past Videos Help
                 key('right')
                 ok = ok and waited(lambda: seen('video.mode') == 'repeat one', 'Right on Repeat: One')
-            check(ok and not drawn('Sort By'), 'MENU on a video is Repeat, Equalizer, Lock Screen, Rescan Folder and Quit')
+                # The panel is a window on the list, which goes round: Up twice, past the first row, is its last
+                key('up')
+                key('up')
+                ok = ok and waited(lambda: view.at('MP4', 'Quit') and drawn('Quit'), 'Up past the first row: Quit')
+            check(ok and not drawn('Sort By'), 'MENU on a video is Videos Help, Repeat, Equalizer, Lock Screen, Rescan Folder and Quit')
             if ok:
                 # A file that came beside it since is there when it starts again, which Repeat One does at its end
                 (card / 'Videos/Night Ferry/Season 2/Night Ferry - S02E01 - Back Ashore.fr.srt').write_text(
@@ -452,21 +456,20 @@ def run(desk, tmp, card):
                 ok = waited(lambda: view.at('MP4 / Videos / Shows', 'Night Ferry'), 'B twice: the show poster')
             if ok:
                 key('down')
-                key('down')
-                # Left from Shows wraps to Search on the same row.
-                key('left')
-                ok = waited(lambda: view.at('MP4 / Videos', 'Search') and
-                            drawn('Shows, films, episodes, clips and artists'), 'the video library ends with Search')
-                # MENU here is the Videos pages': Repeat is its first row
+                # Up from the first row goes round to the last
+                key('up')
+                ok = waited(lambda: view.at('MP4 / Videos / Library', 'Search'), 'the video library ends with Search')
+                # MENU here is the Videos pages': Repeat is under Videos Help
                 page = quit_check.rows(shot('front-last'), *FOOT)
                 key('menu')
                 ok = ok and waited(lambda: quit_check.rows(shot('front-menu'), *FOOT) != page, 'MENU over the Videos page')
                 keep('front-menu')
+                key('down')
                 key('right')
                 ok = ok and waited(lambda: seen('video.mode') == 'repeat all', 'Right on Repeat there: All')
                 key('b')
                 ok = ok and waited(lambda: quit_check.rows(shot('front-last'), *FOOT) == page, 'B: the page again')
-                check(ok, 'MENU on the Videos page has Repeat, its first row')
+                check(ok, 'MENU on the Videos page has Repeat, under its Help')
                 key('a')
                 ok = ok and waited(lambda: 'fit: drawn: q\n' in log() or 'fit: drawn: Q\n' in log(), 'A: the keyboard')
                 for k in ('right', 'a', 'start'):                 # W, beside the Q it opens on
@@ -477,7 +480,7 @@ def run(desk, tmp, card):
             if ok:
                 for k in ('b', 'a', 'start'):                     # the keyboard again, on Q, after the W
                     key(k)
-                ok = waited(lambda: drawn('No videos match "wq"'), 'WQ: none has it')
+                ok = waited(lambda: drawn('Nothing matches "wq"'), 'WQ: none has it')
             check(ok, 'and says so when nothing matches')
             walk.ask(dsock, 'quit')
             p.wait(timeout=CEILING)

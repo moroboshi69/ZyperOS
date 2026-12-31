@@ -148,9 +148,10 @@ def mp4_category(sock, name):
         return until(lambda: state().get('screen') in
                      ('MP4 / Videos / All', 'MP4 / Videos / Shows', 'MP4 / Videos / Films', 'MP4 / Videos / Music Videos'))
     if name == 'Music':
-        # Music opens on the albums. The full library is one press below it.
+        # Music opens on the albums. Its Library is one press below them.
         if not until(lambda: state().get('screen') == 'MP4 / Music / Albums') or not tap(sock, 'down'):
             return False
+        return until(lambda: state().get('screen') == 'MP4 / Music / Library')
     return until(lambda: state().get('screen') == 'MP4 / ' + name)
 
 
