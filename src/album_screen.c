@@ -1653,6 +1653,7 @@ static void draw_cells(album_state *st, int top)
 
 /* The line under the grid: the picture's words, what kind of capture it is
  * before them, and how large its file is after them where they go by that */
+#define LINE_GAP 36                  /* between the name and the facts */
 static void line_words(album_state *st)
 {
 	alb_item *it = album_at(st, st->cur);
@@ -1660,20 +1661,27 @@ static void line_words(album_state *st)
 
 	const char *said = facts, *sys = sort_word(st, ALB_S_SYSTEM, it);
 	const alb_sort by = album_sort_now(st);
+	size_t said_kind = 0;
 
 	album_words(st, it, st->name, sizeof st->name, facts, sizeof facts);
 	/* The heading says the system already, and a size takes its room */
 	if (!st->list_imm && alb_of_game(it) && (by == ALB_S_SYSTEM || by == ALB_S_LARGEST) && !strncmp(facts, sys, strlen(sys)) &&
 	    !strncmp(facts + strlen(sys), " \xc2\xb7 ", 4)) said = facts + strlen(sys) + 4;
-	if (!st->list_imm && !it->days && alb_of_game(it))
-		snprintf(st->facts, sizeof st->facts, "%s \xc2\xb7 %s", T(is_a_clip(it) ? S_MP4_HINT_CLIP : S_MEDIA_KIND_SHOT), said);
-	else snprintf(st->facts, sizeof st->facts, "%s", said);
+	if (!st->list_imm && !it->days && alb_of_game(it)) {
+		const char *kind = T(is_a_clip(it) ? S_MP4_HINT_CLIP : S_MEDIA_KIND_SHOT);
+
+		snprintf(st->facts, sizeof st->facts, "%s \xc2\xb7 %s", kind, said);
+		said_kind = strlen(kind) + strlen(" \xc2\xb7 ");
+	} else snprintf(st->facts, sizeof st->facts, "%s", said);
 	if (!st->list_imm && !st->list_del && album_sort_now(st) == ALB_S_LARGEST) {
 		const size_t have = strlen(st->facts);
 
 		bios_size_text((unsigned long long)item_bytes(it), size, sizeof size);
 		snprintf(st->facts + have, sizeof st->facts - have, " \xc2\xb7 %s", size);
 	}
+	/* The name before the kind, which the picture says as well */
+	if (said_kind && ui_text_width(page_font(PAGE_GAME_TITLE), st->name) + LINE_GAP + ui_text_width(page_font(PAGE_META), st->facts) > ZYPEROS_SCREEN_W - 2 * DS_ALBUM_SIDE)
+		memmove(st->facts, st->facts + said_kind, strlen(st->facts + said_kind) + 1);
 }
 
 static bool sorts_here(const album_state *st) { return pictures(st) && st->nlist > 0 && !st->list_del; }
@@ -1809,7 +1817,7 @@ static void album_draw(album_state *st)
 			draw_heart(r, (float)x + hr, (float)info, hr, ui_col(theme()->favorite, 255));
 			x += (int)lroundf(hr * 2) + 16;
 		}
-		room = right - fw - 36 - x;
+		room = right - fw - LINE_GAP - x;
 		if (ui_text_width(title, st->name) > room) ui_text_marquee(r, title, st->name, x, ui_cap_y(title, info), room, now - st->name_at, UI_TEXT);
 		else ui_text(r, title, st->name, x, ui_cap_y(title, info), -1, UI_TEXT);
 	}
