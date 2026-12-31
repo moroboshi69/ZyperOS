@@ -24,7 +24,12 @@ mp4_exit music_artist_open(app *a, int artist, bool play);
 int video_show_next(int al);
 /* The Details of the song `path`, over a page: true to leave it, `how` said */
 bool music_song_more(app *a, mpage *p, const char *path, mp4_exit *how);
+/* The Details of an album (`artist` -1), or of an artist (`album` -1) */
+bool music_list_more(app *a, mpage *p, int album, int artist, mp4_exit *how);
 mp4_exit video_item_open(app *a, int al, int ep);
 bool video_item_more(app *a, mpage *p, int al, int ep, const int *films, int nfilms, mp4_exit *how);
 void video_mark_toggle(int track);
+/* A video from its start; and the whole season episode `ep` is in, watched */
+mp4_exit video_from_start(app *a, int al, int ep, const int *films, int nfilms);
+void video_season_watched(int al, int ep);
 #endif

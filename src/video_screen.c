@@ -429,7 +429,7 @@ static bool season_of(int al, int ep, int *season, int *first, int *n)
 }
 
 /* The video from its start: the one that plays goes back to it */
-static mp4_exit play_from_start(app *a, int al, int ep, const int *films, int nfilms)
+mp4_exit video_from_start(app *a, int al, int ep, const int *films, int nfilms)
 {
 	const char *track = g_mp4.tracks[track_of(al, ep)].path;
 
@@ -443,6 +443,18 @@ static mp4_exit play_from_start(app *a, int al, int ep, const int *films, int nf
 		return mp4_now_screen(a);
 	}
 	return video_item_open(a, al, ep);
+}
+
+void video_season_watched(int al, int ep)
+{
+	int season, first, n;
+	char name[32], said[96];
+
+	if (!season_of(al, ep, &season, &first, &n)) return;
+	vidstate_mark(track_of(al, first), n, true);
+	season_name(season, name, sizeof name);
+	snprintf(said, sizeof said, T(S_MP4_SAID_SEASON), name);
+	say(true, said);
 }
 
 /* The rows Details have for the video, and what they are of */
@@ -475,8 +487,7 @@ bool video_item_more(app *a, mpage *p, int al, int ep, const int *films, int nfi
 	bottom_run b = { .under = mpage_under, .under_ctx = p };
 	const unsigned gen = g_mp4_gen;
 	const int track = track_of(al, ep);
-	int season, first, n, picked;
-	char name[32], said[96];
+	int picked;
 
 	more_fill(&c, &b, al, ep);
 	picked = bottom_menu_run(a, &b, true);
@@ -485,17 +496,11 @@ bool video_item_more(app *a, mpage *p, int al, int ep, const int *films, int nfi
 	if (picked < 0) return false;
 	switch (c.row[picked]) {
 	case MORE_START:
-		*how = play_from_start(a, al, ep, films, nfilms);
+		*how = video_from_start(a, al, ep, films, nfilms);
 		/* From film details B returns to the poster row, as for A. */
 		return films || *how != MP4_BACK;
 	case MORE_MARK:  video_mark_toggle(track); break;
-	case MORE_SEASON:
-		if (!season_of(al, ep, &season, &first, &n)) break;
-		vidstate_mark(track_of(al, first), n, true);
-		season_name(season, name, sizeof name);
-		snprintf(said, sizeof said, T(S_MP4_SAID_SEASON), name);
-		say(true, said);
-		break;
+	case MORE_SEASON: video_season_watched(al, ep); break;
 	default: break;
 	}
 	return false;

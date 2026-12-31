@@ -197,6 +197,13 @@ def run(tmp, device, only=False, saved_song=False, case=None):
             step('a', VIDEOS + ' / All')
             step('down', VIDEOS, 'Shuffle Clips')
 
+        def details(row, screen, focus=None):
+            """X on a cover, and A on a row of its Details (None: the first,
+            Play or Resume)"""
+            assert w.press('x') and dw.until(lambda: w.state().get('focus') in ('Play', 'Resume')), w.state()
+            assert row is None or w.to('down', row), (row, w.state())
+            step('a', screen, focus)
+
         def folder(name):
             if not w.at(HOME, 'Videos'):
                 step('down', HOME, 'Videos')
@@ -315,7 +322,7 @@ def run(tmp, device, only=False, saved_song=False, case=None):
                 step('right', VIDEOS, 'Films')
                 step('a', films, 'Ferry Ride')
                 if case == 'film-cancel':
-                    step('x', 'Now Playing')
+                    details('Resume', 'Now Playing')
                     step('b', films, 'Ferry Ride')
                     step('right', films, 'Zulu')
                     step('a', VIDEOS + ' / Zulu')
@@ -341,7 +348,7 @@ def run(tmp, device, only=False, saved_song=False, case=None):
                 step('a', 'Now Playing')
                 assert dw.until(lambda: len(plays()) == 1 and setting('mp4.resume'))
                 step('b', clips, 'Violet Exit')
-                step('x', 'Music Videos / Up Next', 'Violet Exit')
+                details('Up Next', 'Music Videos / Up Next', 'Violet Exit')
                 daemon.end()
                 assert dw.until(lambda: setting('mp4.resume') is None)
                 step('a', 'Now Playing')
@@ -354,12 +361,12 @@ def run(tmp, device, only=False, saved_song=False, case=None):
                 step('a', VIDEOS + ' / All', SHOW)
                 for key, tab, focus in [('r1', 'Shows', SHOW), ('r1', 'Films', 'Ferry Ride')]:
                     step(key, VIDEOS + ' / ' + tab, focus)
-                    step('x', 'Now Playing')
+                    details(None, 'Now Playing')
                     assert dw.until(lambda: daemon.state == 'playing')
                     assert w.press('a') and dw.until(lambda: daemon.state == 'paused')
                     before = len(plays())
                     step('b', VIDEOS + ' / ' + tab, focus)
-                    step('x', 'Now Playing')
+                    details(None, 'Now Playing')
                     assert dw.until(lambda: daemon.state == 'playing'), daemon.got
                     assert len(plays()) == before, daemon.got
                     step('b', VIDEOS + ' / ' + tab, focus)
@@ -372,7 +379,7 @@ def run(tmp, device, only=False, saved_song=False, case=None):
                 step('a', albums, 'Evening Mile')
                 for tab, total in ((albums, 1), (artists, 2), (albums, 1)):
                     w.afresh()
-                    step('x', 'Now Playing')
+                    details('Play', 'Now Playing')
                     step('down', 'Now Playing / Up Next', 'Violet Exit')
                     assert dw.until(lambda: f'Up Next · 1 / {total}' in w.drawn_afresh()), (total, w.drawn_afresh())
                     if total == 2:
@@ -402,9 +409,9 @@ def run(tmp, device, only=False, saved_song=False, case=None):
                 assert plays()[0]['path'].endswith(paths[3]) and float(plays()[0]['at']) == 0
                 step('b', clips, 'Violet Exit')
                 step('left', clips, 'Static Bloom')
-                step('x', 'Music Videos / Up Next', 'Violet Exit')
+                details('Up Next', 'Music Videos / Up Next', 'Violet Exit')
                 step('b', clips, 'Static Bloom')
-                step('x', 'Music Videos / Up Next', 'Violet Exit')
+                details('Up Next', 'Music Videos / Up Next', 'Violet Exit')
                 step('up', 'Music Videos / Up Next', 'Static Bloom')
                 step('a', 'Now Playing')
                 assert dw.until(lambda: len(plays()) == 2)
@@ -418,14 +425,14 @@ def run(tmp, device, only=False, saved_song=False, case=None):
                 assert w.press('start') and dw.until(lambda: setting('mp4.look') == 'vinyl')
                 step('b', 'Mira Vale / Evening Mile', 'Violet Exit')
                 step('b', albums, 'Evening Mile')
-                step('x', 'Now Playing')
+                details('Play', 'Now Playing')
                 assert setting('mp4.look') == 'vinyl' and len(plays()) == 3
                 step('b', albums, 'Evening Mile')
                 step('down', MUSIC)
                 step('b', albums, 'Evening Mile')
                 # Previewing clips does not replace the song queue until Y.
                 step('l1', clips, 'Static Bloom')
-                step('x', 'Music Videos / Up Next', 'Static Bloom')
+                details('Up Next', 'Music Videos / Up Next', 'Static Bloom')
                 assert len(plays()) == 3
                 step('y', 'Now Playing')
                 assert dw.until(lambda: len(plays()) == 4)
@@ -454,7 +461,7 @@ def run(tmp, device, only=False, saved_song=False, case=None):
                 step('b', VIDEOS + ' / Films', 'Ferry Ride')
                 step('r1', VIDEOS + ' / All')
                 step('r1', VIDEOS + ' / Shows', SHOW)
-                step('x', 'Now Playing')
+                details('Resume', 'Now Playing')
                 assert dw.until(lambda: len(plays()) == 2)
                 assert plays()[1]['path'].endswith(EP) and float(plays()[1]['at']) == 81
                 step('b', VIDEOS + ' / Shows', SHOW)

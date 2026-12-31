@@ -1014,14 +1014,64 @@ static mp4_exit clip_queue(app *a, mpage *p)
 	return got;
 }
 
-static bool quick(app *a, mpage *p, mp4_exit *how)
+/* X: the Details of the cover, each kind's own */
+static bool details(app *a, mpage *p, mp4_exit *how)
 {
+	enum { PLAY, START, MARK, OPEN, SEASON, NEXT } id[4];
 	browser *b = p->ctx;
+	ds_bottom_row row[SDL_arraysize(id)];
+	bottom_run run = {.under = mpage_under, .under_ctx = p};
+	video_words words;
+	const unsigned gen = g_mp4_gen, index = mp4idx_gen();
+	int n = 0;
+
+	if (!p->n) return false;
+	const int al = b->ids[p->cursor];
+	if (b->kind == MBR_ARTISTS) return music_list_more(a, p, -1, al, how);
+	if (b->kind == MBR_ALBUMS) return music_list_more(a, p, al, -1, how);
+	const bool show = g_mp4.albums[al].show;
+	const int track = video_track(al), ep = track - g_mp4.albums[al].first;
+	const vw_state *all = vidstate_all();
+	const bool begun = all && all[track].at > 0;
+#define ROW(what, says) (id[n] = (what), row[n++] = (ds_bottom_row){.word = T(says)})
+	ROW(PLAY, begun ? S_GAMES_RESUME : S_MP4_HINT_PLAY);
 	if (b->kind == MBR_CLIPS) {
-		mp4_exit got = clip_queue(a, p);
+		ROW(NEXT, S_MP4_UP_NEXT);
+	} else if (show) {
+		ROW(OPEN, S_MP4_EPISODES);
+		ROW(SEASON, S_MP4_MORE_SEASON);
+	} else {
+		if (begun) ROW(START, S_MP4_MORE_START);
+		ROW(MARK, all && all[track].watched && !begun ? S_MP4_MORE_UNWATCHED : S_MP4_MORE_WATCHED);
+	}
+#undef ROW
+	run.m.row = row;
+	run.m.nrows = n;
+	video_about(track, &words);
+	video_about_head(&run.m, &words);
+	const int picked = bottom_menu_run(a, &run, true);
+	if (picked == BOTTOM_GONE || !a->running || g_mp4_gone) {
+		*how = MP4_CLOSE;
+		return true;
+	}
+	if (gen != g_mp4_gen) {
+		*how = MP4_REBUILT;
+		return true;
+	}
+	if (picked < 0 || index != mp4idx_gen()) return false;
+	switch (id[picked]) {
+	case PLAY: return open_item(a, p, how, true);
+	case OPEN: return open_item(a, p, how, false);
+	case NEXT: return mpage_after(a, clip_queue(a, p), how);
+	case SEASON: video_season_watched(al, ep); break;
+	case MARK: video_mark_toggle(track); break;
+	case START: {
+		const mp4_exit got = video_from_start(a, al, ep, b->ids, b->n);
+		follow_player(p);
 		return mpage_after(a, got, how);
 	}
-	return open_item(a, p, how, true);
+	}
+	return false;
 }
 
 static bool library(app *a, mpage *p, mp4_exit *how)
@@ -1070,8 +1120,8 @@ static int hints(mpage *p, key_hint *out)
 		int al = album_at(b, p->cursor);
 		if (cinema(b->kind)) {
 			const bool show = g_mp4.albums[al].show;
-			out[n++] = (key_hint){"A", T(show ? S_MP4_EPISODES : S_GAMES_DETAILS)};
-			out[n++] = (key_hint){"X", play_label(al)};
+			out[n++] = (key_hint){"A", T(show ? S_MP4_EPISODES : S_GAMES_OPEN)};
+			out[n++] = (key_hint){"X", T(S_GAMES_DETAILS)};
 			if (!show) {
 				const vw_state *v = vidstate_of(al);
 				out[n++] = (key_hint){
@@ -1079,9 +1129,9 @@ static int hints(mpage *p, key_hint *out)
 			}
 		} else {
 			const bool clip = b->kind == MBR_CLIPS;
-			out[n++] = (key_hint){"A", T(clip ? S_MP4_HINT_PLAY : S_GAMES_OPEN)};
-			out[n++] = (key_hint){"X", T(clip ? S_MP4_UP_NEXT : S_MP4_HINT_PLAY)};
-			out[n++] = (key_hint){"Y", T(clip ? S_MP4_SHUFFLE_CLIPS : S_MP4_MODE_SHUFFLE)};
+			out[n++] = (key_hint){"A", T(clip ? S_MP4_HINT_PLAY : b->kind == MBR_ALBUMS ? S_MP4_LIB_SONGS : S_GAMES_OPEN)};
+			out[n++] = (key_hint){"X", T(S_GAMES_DETAILS)};
+			out[n++] = (key_hint){"Y", T(S_MP4_MODE_SHUFFLE)};
 		}
 	}
 	out[n++] = (key_hint){"B", T(S_CONTROLS_BACK)};
@@ -1113,7 +1163,7 @@ mp4_exit mp4_browser(app *a, mb_kind initial)
 		           .navigate = navigate,
 		           .down_open = library,
 		           .accept = accept,
-		           .x_key = quick,
+		           .x_key = details,
 		           .y_open = secondary,
 		           .hints = hints};
 		mp4idx_open();

@@ -1201,6 +1201,61 @@ mp4_exit music_artist_open(app *a, int artist, bool play)
 	return how;
 }
 
+/* X on an album's or an artist's cover: its songs, played, shuffled, or put
+ * at the end of Up Next in their order */
+bool music_list_more(app *a, mpage *p, int album, int artist, mp4_exit *how)
+{
+	const ds_bottom_row rows[] = { { .word = T(S_MP4_HINT_PLAY) }, { .word = T(S_MP4_MODE_SHUFFLE) }, { .word = T(S_MP4_MORE_ADD) } };
+	bottom_run b = { .under = mpage_under, .under_ctx = p };
+	const unsigned gen = g_mp4_gen, index = mp4idx_gen();
+	const ms_lib *m = music();
+	char title[256], by[160] = "", words[64];
+	int *songs, n, picked;
+	bool left = false;
+
+	if (!m || (artist >= 0 ? artist >= m->nartists : album < 0 || album >= m->nalbums)) return false;
+	songs = calloc((size_t)m->nsongs + 1, sizeof *songs);
+	if (!songs) return false;
+	if (artist >= 0) {
+		n = ms_songs_by(&g_mp4, m, artist, songs, m->nsongs);
+		snprintf(title, sizeof title, "%s", m->artists[artist].name);
+	} else {
+		n = m->albums[album].n;
+		memcpy(songs, m->order + m->albums[album].first, (size_t)n * sizeof *songs);
+		snprintf(title, sizeof title, "%s", g_mp4.albums[album].name);
+		if (n) snprintf(by, sizeof by, "%s", m->songs[songs[0]].artist);
+	}
+	snprintf(words, sizeof words, TN(S_MP4_N_SONGS, n), n);
+	b.m = (ds_bottom_menu){ .title = title, .row = rows, .nrows = SDL_arraysize(rows) };
+	if (by[0]) b.m.line[b.m.nlines++] = by;
+	b.m.line[b.m.nlines++] = words;
+	picked = bottom_menu_run(a, &b, true);
+	if (picked == BOTTOM_GONE || !a->running || g_mp4_gone) {
+		*how = MP4_CLOSE;
+		left = true;
+	} else if (gen != g_mp4_gen) {
+		*how = MP4_REBUILT;
+		left = true;
+	} else if (picked >= 0 && n > 0 && index == mp4idx_gen()) {
+		m = music();
+		if (picked < 2) {
+			left = play_songs(a, m, songs, n, 0, NULL, NULL, picked ? SONG_SHUFFLE : SONG_PLAY_LIST, how);
+		} else {
+			/* With no songs playing to put them after, they play */
+			int i = 0;
+			while (i < n && mp4c_queue_put(g_mp4.tracks[m->songs[songs[i]].track].path, false)) i++;
+			if (i) {
+				mp4_queue_edited();
+				mpage_say(T(S_MP4_SAID_ADDED));
+			} else {
+				left = play_songs(a, m, songs, n, 0, NULL, NULL, SONG_PLAY_LIST, how);
+			}
+		}
+	}
+	free(songs);
+	return left;
+}
+
 /* ---- the songs ---------------------------------------------------------------------- */
 
 static mp4_exit all_songs_page(app *a)
