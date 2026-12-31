@@ -955,7 +955,7 @@ static int clip_hints(mpage *p, key_hint *h)
 	int n = 0;
 	if (p->n) {
 		h[n++] = (key_hint){"A", T(S_MP4_HINT_PLAY)};
-		h[n++] = (key_hint){"Y", T(S_MP4_SHUFFLE_CLIPS)};
+		h[n++] = (key_hint){"Y", T(S_MP4_MODE_SHUFFLE)};
 	}
 	h[n++] = (key_hint){"B", T(S_CONTROLS_BACK)};
 	return n;

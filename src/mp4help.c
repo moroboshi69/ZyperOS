@@ -798,6 +798,24 @@ static void shot(app *a, help_section s, int page, int part, bool tape)
 	help h;
 
 	help_open(&h, s, NULL, tape);
+	if (page < 0 || page >= pages_of(s)) {
+		/* The list's shot lays out every page of the section, for the host's
+		 * check: each text said whole, as it is drawn in lines, and one that has
+		 * a word or a button wider than the page, or is longer than there is
+		 * room for, as cut */
+		for (int i = 0; i < pages_of(s); i++) {
+			bool full;
+
+			lay_out(s, i, tape);
+			full = L.n >= LINES || L.np >= PIECES || L.used >= POOL - 1200;
+			for (int k = 0; k < L.np; k++) full |= L.piece[k].x + L.piece[k].w > L.w;
+			for (int k = 0; k < parts_of(&PAGE[s][i]); k++) {
+				ui_fit_drawn(T(PAGE[s][i].part[k].title));
+				ui_fit_drawn(T(PAGE[s][i].part[k].says));
+			}
+			if (full) fprintf(stderr, "i18n: cut: %s\n", T(PAGE[s][i].title));
+		}
+	}
 	if (page >= 0 && page < pages_of(s)) {
 		h.open = true;
 		h.page = page;

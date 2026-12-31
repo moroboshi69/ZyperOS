@@ -1440,6 +1440,8 @@ for _name, _args, _files, _set in (
         ("video-tape-part", ["--music", "video-player", "23", "4"], _ALL, _SEEN),
         ("video-forward", ["--music", "video-player", "24", "4"], _ALL, _SEEN),
         ("video-part", ["--music", "video-player", "25", "4"], _ALL, _SEEN),
+        ("video-part-end", ["--music", "video-player", "31", "4"], _ALL, _SEEN),
+        ("video-clip", ["--music", "video-player", "32", "4"], _ALL, _SEEN),
         ("video-tape-help", ["--music", "video-player", "26", "4"], _ALL, _SEEN),
         ("video-tape-help-buttons", ["--music", "video-player", "27", "4"], _ALL, _SEEN),
         ("video-tape-help-subs", ["--music", "video-player", "30", "4"], _ALL, _SEEN),
@@ -1472,9 +1474,9 @@ for _name, _args, _files, _set in (
     SHOT_FILES[_name] = _files
     if _set:
         SHOT_SETTINGS[_name] = _set
-# Help (src/mp4help.c): each section's list, its buttons, and the longest
-# pages; its words wrap, so no line of them is too wide for the page
-for _word, _at, _pages in (("home", 1, (0, 10, 20)), ("search", 2, (0,)), ("videos", 3, (990, 0, 20, 30)),
+# Help (src/mp4help.c): each section's list, whose shot lays out every page of
+# it and says what is too wide, and some of the pages as they are read
+for _word, _at, _pages in (("home", 1, (990, 0, 10, 20)), ("search", 2, (990, 0)), ("videos", 3, (990, 0, 20, 30)),
                            ("music", 4, (990, 0, 20, 40)), ("books", 5, (990, 0, 30)), ("captures", 6, (990, 1, 10)),
                            ("photos", 7, (990, 10)), ("clips", 8, (990, 0, 60, 80))):
     for _page in _pages:
@@ -2189,7 +2191,7 @@ _ALBUM["Pictures/trip/Lighthouse.png"] = scene_png(360, 480, (240, 170, 90), (40
 for _name, _arg in (("album-library", "library"), ("album-library-scrolled", "library-scrolled"),
                     ("album-open", "open"), ("album-deleted", "deleted"), ("album-shots", "shots"),
                     ("album-by-game", "by-game"), ("album-by-system", "by-system"), ("album-by-largest", "by-largest"),
-                    ("album-sort-by", "sort-by"), ("album-several", "several"), ("album-several-details", "several-details"),
+                    ("album-sort-by", "sort-by"), ("album-several", "several"), ("album-several-all", "several-all"), ("album-several-ask", "several-ask"), ("album-several-details", "several-details"),
                     ("photos", "photos"), ("photos-pictures", "photos-pictures"), ("photos-albums", "photos-albums"),
                     ("photos-open", "photos-open"), ("photos-empty", "photos-empty"), ("photos-menu", "photos-menu"),
                     ("album-deleted-empty", "deleted-empty"), ("album-empty", "empty"),
@@ -2198,9 +2200,10 @@ for _name, _arg in (("album-library", "library"), ("album-library-scrolled", "li
                     ("album-reading", "reading"), ("album-shortcuts", "shortcuts"),
                     ("album-shortcut-wait", "shortcut-wait"), ("album-slideshow", "slideshow"),
                     ("album-slideshow-fade", "slideshow-fade"), ("album-slideshow-keys", "slideshow-keys"),
-                    ("album-slideshow-details", "slideshow-details"), ("album-slideshow-music", "slideshow-music")):
+                    ("album-slideshow-details", "slideshow-details"), ("album-slideshow-shuffled", "slideshow-shuffled"), ("album-slideshow-music", "slideshow-music")):
     EXTRA.setdefault(_name, ("demo", "PS1", ["--album", _arg]))
     SHOT_TEXT[_name] = _ALBUM
+SHOT_SETTINGS["photos-menu"] = {"photos.zoom": "1"}
 # A game's details with Change Cover, and its page on the game's own
 # screenshots: as it opens, with one made the cover, and on Before then
 for _name, _args in (("info-cover", ["--info-cover"]), ("cover-own", ["--media", "own"]), ("cover-own-used", ["--media", "own-used"]),
@@ -2237,7 +2240,7 @@ for _k in ("done", "seen", "gone", "busy", "no-wifi", "no-server", "other-card",
 for _name, _arg, _album in (("tab", "tab-all", "immich"), ("sheet-waits", "tab-library-busy", "sheet"), ("sheet-both", "tab-library-done", "sheet"), ("sheet-seen", "tab-library-seen", "sheet"), ("sheet-gone", "tab-library-gone", "sheet"), ("viewer-waits", "tab-library-busy", "viewer"), ("tab-offline", "tab-offline", "immich"), ("all", "tab-all", "open-all"),
                             ("album", "tab-album", "open-one"), ("all-offline", "tab-offline-all", "open-all"),
                             ("nothing", "tab-offline-nothing", "open-all"), ("all-silent", "tab-silent", "open-all"), ("all-away", "tab-away", "open-all"), ("all-mesh", "tab-mesh", "open-all"), ("viewer", "tab-all", "viewer"), ("slideshow", "tab-all", "slideshow"), ("sheet", "tab-all", "sheet"),
-                            ("video", "tab-all", "viewer-video"), ("video-wait", "tab-all", "viewer-video-wait"), ("video-waits-away", "tab-all", "viewer-video-waits-away")):
+                            ("video", "tab-all", "viewer-video"), ("video-broken", "tab-all", "viewer-video-broken"), ("video-wait", "tab-all", "viewer-video-wait"), ("video-waits-away", "tab-all", "viewer-video-waits-away")):
     EXTRA.setdefault("immich-" + _name, ("demo", "PS1", ["--immich", _arg, "--album", _album]))
     SHOT_TEXT["immich-" + _name] = _IMM
 # ...its tabs and an open album's name with many icons in the top bar, whose row
@@ -2286,7 +2289,7 @@ _ALBUM_VIDEOS["Screenshots/SNES/Super Metroid (USA) %s 21.39.02.mp4" % _today] =
 _ALBUM_VIDEOS["Screenshots/PlayStation/Metal Gear Solid (USA) %s 18.10.00.mp4" % _before] = \
     rec_mp4(scene_png(320, 240, (50, 70, 90), (60, 70, 60), (200, 220, 230)), 300000, 320, 240)
 for _name, _arg in (("album-videos-library", "library"), ("album-videos-years", "zoom-3"), ("album-video", "viewer-video"),
-                    ("album-video-playing", "viewer-video-playing"), ("album-video-broken", "viewer-video-broken"), ("album-video-sheet", "sheet-video")):
+                    ("album-video-playing", "viewer-video-playing"), ("album-video-sheet", "sheet-video")):
     EXTRA.setdefault(_name, ("demo", "PS1", ["--album", _arg]))
     SHOT_TEXT[_name] = _ALBUM_VIDEOS
 # A clip of a rewind among them (diatom/src/clipfile.h: a PNG with two chunks

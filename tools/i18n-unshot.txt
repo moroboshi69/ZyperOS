@@ -33,6 +33,21 @@ album.zoom_days  # a step of the zoom the shots do not take
 album.zoom_months  # a step of the zoom the shots do not take
 album.zoom_years  # a step of the zoom the shots do not take
 album.video_count.one  # a plural's one form: the stand-in album has more videos
+album.count.one  # a plural's one form: each album of the stand-in card has more
+album.n_moved.one  # a toast after Delete on all that Select Several has, which a shot does not press; the same for the seven after it
+album.n_moved.other  # as album.n_moved.one
+album.n_restored.one  # as album.n_moved.one
+album.n_restored.other  # as album.n_moved.one
+album.n_faved.one  # as album.n_moved.one
+album.n_faved.other  # as album.n_moved.one
+album.n_unfaved.one  # as album.n_moved.one
+album.n_unfaved.other  # as album.n_moved.one
+album.n_saved.one  # as album.n_moved.one
+album.n_saved.other  # as album.n_moved.one
+album.n_forever_ask.one  # a plural's one form: the shot asks for twelve
+album.clip_saved  # the notice after Trim, which a shot does not press
+album.clip_not_saved  # as album.clip_saved
+album.frame_not_saved  # the notice after Save This Frame, on a card that takes no file
 
 # apps: no shot draws it yet
 apps.pick_heading  # the folder question an app asks for, over a running app
@@ -260,6 +275,7 @@ immich.photos.one  # drawn after the server's name in one line, so no drawn line
 immich.photos.other  # drawn after the server's name in one line, so no drawn line is the string
 immich.shows_some  # the page's last line with some albums chosen: the shots have all
 immich.shows_none  # the page's last line with no album chosen: the shots have all
+immich.saving  # a toast as Save to Handheld begins, which a shot does not press
 immich.gone_ask.one  # a plural's one form: the shot asks for more
 immich.gone_trash.one  # a sentence joined to the question before it, so no drawn line is the string
 immich.gone_trash.other  # a sentence joined to the question before it, so no drawn line is the string

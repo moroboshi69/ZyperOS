@@ -18,7 +18,7 @@ the search looks on this computer's loopback, at the stand-in's port. Then:
   - Some Albums, one ticked, and Back Up: connected, and every screenshot goes
     up;
   - Photos: the fourth tab has that album and no other, no All Photos and no
-    Favorites; it opens, its pictures come; X and Y do nothing there; Save to
+    Favorites; it opens, its pictures come; X is its Details; Save to
     Handheld puts a copy into Pictures/;
   - SELECT opens nothing while an account is being connected; on what a
     connected one shows it opens Quick Settings, and the albums ticked and not
@@ -742,14 +742,13 @@ def main():
         check(w.step('a', 'Photos Lisbon 2026', first), 'A opens it, on its newest photo')
         check(waits(lambda: w.text().count('album: in sight read') > read), 'its pictures come')
         n = len(fake.W.assets)
-        w.press('y')
         check(w.step('x', 'Album Sheet', 'Save to Handheld') and w.step('b', 'Photos Lisbon 2026', first), 'X opens its More, with no Delete first, and B is the album again')
         check(w.step('right', 'Photos Lisbon 2026', f'immich/{lisbon["assets"][1]}') and len(fake.W.assets) == n and not (card / '.album/deleted.txt').exists(), 'and nothing there has changed')
         check(w.step('a', 'Album Viewer', f'immich/{lisbon["assets"][1]}') and w.step('x', 'Album Sheet', 'Save to Handheld'), 'the viewer, and its More')
         w.press('a')
         saved = lambda: sorted(p.name for p in (card / 'Pictures').glob('Immich *.jpg'))
         check(waits(lambda: len(saved()) == 1) and saved() == ['Immich 2026-11-20 12.00.00.jpg'], f'Save to Handheld: {saved()}')
-        check(waits(lambda: w.at('Album Viewer')) and w.step('menu', 'Album Sheet'), 'again')
+        check(waits(lambda: w.at('Album Viewer')) and w.step('x', 'Album Sheet', 'Save to Handheld'), 'again')
         w.press('a')
         check(waits(lambda: len(saved()) == 2) and saved()[0].endswith('(2).jpg'), f'over nothing: {saved()}')
         check(w.step('b', 'Photos Lisbon 2026') and w.step('b', 'Photos Immich', 'Lisbon 2026'), 'B, B: the tab')
@@ -762,12 +761,12 @@ def main():
         check(w.step('select', dw.SHEET) and w.step('b', 'Immich Show', 'some'), 'SELECT opens Quick Settings over it, and B closes it')
         check(w.step('a', 'Immich Pick') and w.to('down', 'Lisbon 2026', 'Immich Pick') and w.press('a') and w.to('down', 'Family', 'Immich Pick') and w.press('a')
               and w.step('select', dw.SHEET) and w.step('b', 'Immich Pick', 'Family'), 'another album ticked for the one that was, SELECT, and B: the albums, on the same one')
-        check(w.step('start', 'Immich', 'Photos Here') and w.step('b', 'Photos') and w.step('b', 'Photos Immich', 'Family'), 'the ticks are as they were: the tab has that album')
+        check(w.step('start', 'Immich', 'Photos Here') and w.step('b', 'Photos Immich', 'Family'), 'the ticks are as they were: the tab has that album')
         check(w.step('menu', 'Photos') and w.to('down', 'Immich', 'Photos') and w.step('a', 'Immich', 'Account') and w.to('down', 'Photos Here', 'Immich')
               and w.step('a', 'Immich Show', 'some'), 'Photos Here again')
         check(w.step('left', 'Immich Show', 'all') and w.step('a', 'Immich', 'Photos Here'), 'All Photos')
         check(list(fake.W.keys) == kept, 'and the account\'s own key is as it was')
-        check(w.step('b', 'Photos') and w.step('b', 'Photos Immich', 'All Photos'), 'the tab has All Photos')
+        check(w.step('b', 'Photos Immich', 'All Photos'), 'the tab has All Photos')
         newest = max((a for a in fake.W.assets.values()), key=lambda a: a['at'])
         check(w.step('a', 'Photos All Photos') and waits(lambda: w.state().get('focus', '').startswith('immich/')), f'A opens it: {newest["name"]}')
         top = w.state().get('focus')
@@ -793,8 +792,8 @@ def main():
         w.press('a')
         check(waits(lambda: w.at('Disconnect')) and w.press('right') and w.press('a'), 'asked first')
         check(waits(lambda: not fake.W.keys), 'the key is off the server')
-        check(waits(lambda: w.at('Photos')) and w.step('b', 'Photos All'), 'and Photos is on All, its three tabs')
-        check(w.step('l1', 'Photos Albums') and w.step('l1', 'Photos All'), 'L1: Albums, and round again')
+        check(waits(lambda: w.at('Photos All')), 'and Photos is on All, its three tabs')
+        check(w.step('l1', 'Photos Albums') and w.step('l1', 'Photos Pictures') and w.step('l1', 'Photos All'), 'L1: Albums, and round again')
         check(not (card / 'userdata/album/immich').exists() and len(mine()) == 6, 'its pictures are off the handheld, and every one stays in Immich')
         check(aw.home(w), 'B, B: the home')
     finally:

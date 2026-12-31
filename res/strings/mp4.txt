@@ -2083,20 +2083,6 @@ vi = Còn %s
 ko = %s 남음
 ru = Ещё %s
 
-[mp4.shuffle_clips]
-note = Y on MP4 home and the first Videos shortcut. Play music videos in a random order.
-en = Shuffle Clips
-zh-Hans = 随机播放音乐视频
-es = Mezclar clips
-pt-BR = Clipes aleatórios
-fr = Clips en aléatoire
-de = Clips mischen
-ja = MVをシャッフル
-it = Videoclip casuali
-vi = Phát MV ngẫu nhiên
-ko = 뮤직비디오 셔플
-ru = Перемешать клипы
-
 [mp4.clips]
 note = Videos category and folder type for music videos.
 en = Music Videos

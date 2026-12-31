@@ -962,7 +962,7 @@ void album_saver_draw(app *a, unsigned now)
 
 void album_show_shot(album_state *st, const char *what)
 {
-	const bool fade = !strcmp(what, "-fade"), keys = !strcmp(what, "-keys"), menu = !strcmp(what, "-details"), music = !strcmp(what, "-music");
+	const bool fade = !strcmp(what, "-fade"), keys = !strcmp(what, "-keys"), shuffled = !strcmp(what, "-shuffled"), menu = shuffled || !strcmp(what, "-details"), music = !strcmp(what, "-music");
 	static show w;
 	static const alb_item **it;
 	static int *place;
@@ -986,6 +986,7 @@ void album_show_shot(album_state *st, const char *what)
 		w.page = true;
 		w.each = 1;
 		w.names = true;
+		w.shuffled = shuffled;
 		snprintf(w.music, sizeof w.music, "fav");
 		w.keys = keys ? 1 : 0;
 		if (menu) details(&w, false);

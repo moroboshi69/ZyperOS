@@ -115,18 +115,18 @@ ko = 시리즈를 시즌별로 보고, ‘%s’도 있어요. 홈 화면에서 M
 ru = Сериалы по сезонам, есть «%s». Откройте MP4 на главном, затем «%s».
 
 [whatsnew.album_line]
-note = Under Album (album.name), the page of the player's screenshots. At most three lines of 600 units, beside its picture.
-en = Your screenshots by day and by game, on the home.
-zh-Hans = 在主屏幕按日期和游戏查看你的截图。
-es = Tus capturas por día y por juego, en el inicio.
-pt-BR = Suas capturas por dia e por jogo, no início.
-fr = Vos captures par jour et par jeu, sur l'accueil.
-de = Deine Screenshots nach Tag und Spiel, auf dem Startbildschirm.
-ja = スクショを日付別、ゲーム別に。ホームから見られます。
-it = I tuoi screenshot per giorno e per gioco, nella Home.
-vi = Ảnh chụp của bạn theo ngày và theo trò chơi, ở màn hình chính.
-ko = 스크린샷을 날짜별, 게임별로 홈 화면에서 볼 수 있어요.
-ru = Ваши скриншоты по дням и играм, на главном.
+note = Under Captures (album.captures), the page of the player's screenshots and clips in MP4. At most three lines of 600 units, beside its picture.
+en = Your screenshots and clips by day and by game, in MP4.
+zh-Hans = 在 MP4 中按日期和游戏查看你的截图和片段。
+es = Tus capturas y clips por día y por juego, en MP4.
+pt-BR = Suas capturas e clipes por dia e por jogo, no MP4.
+fr = Vos captures et clips par jour et par jeu, dans MP4.
+de = Deine Screenshots und Clips nach Tag und Spiel, in MP4.
+ja = スクショとクリップを日付別、ゲーム別に。MP4で見られます。
+it = I tuoi screenshot e clip per giorno e per gioco, in MP4.
+vi = Ảnh chụp và clip của bạn theo ngày và theo trò chơi, trong MP4.
+ko = 스크린샷과 클립을 날짜별, 게임별로 MP4에서 볼 수 있어요.
+ru = Ваши скриншоты и клипы по дням и играм, в MP4.
 
 [whatsnew.immich_line]
 note = Under Immich, a photo server a player runs at home (a name, never translated): screenshots and recordings are copied to it by themselves. %s is MENU's tab, Connections. At most three lines, beside its picture.

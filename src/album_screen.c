@@ -2784,10 +2784,12 @@ void album_shot(app *a)
 				if (!strcmp(name + 3, BY[i])) st.sort = (alb_sort)i;
 			if (st.sort == ALB_S_TYPE) st.tab = ALBUM_TAB_CLIPS;
 			list_build(&st, 0, 0);
-		} else if (!strcmp(name, "several") || !strcmp(name, "several-details")) {
+		} else if (!strcmp(name, "several") || !strcmp(name, "several-all") || !strcmp(name, "several-details")) {
 			pick_start(&st);
 			for (int i = 0; i < st.nlist && i < 5; i += 2) pick_set(&st, i, true);
 			st.pick_at = 0;
+			/* START there takes all of them off again */
+			if (!strcmp(name, "several-all")) for (int i = 0; i < st.nlist; i++) pick_set(&st, i, true);
 		} else if (!strncmp(name, "zoom-", 5)) {
 			/* All at each of its zooms */
 			zoom_to(&st, atoi(name + 5) % ALB_ZOOMS);
@@ -2829,5 +2831,11 @@ void album_shot(app *a)
 	} else if (!strcmp(name, "lost-ask")) {
 		/* ...and for a recording that could not be made whole */
 		confirm_preview(a, CQ_ALBUM_FOREVER, T(S_ALBUM_BROKEN_ASK));
+	} else if (!strcmp(name, "several-ask")) {
+		/* ...and for all that Select Several has */
+		char s[320];
+
+		snprintf(s, sizeof s, TN(S_ALBUM_N_FOREVER_ASK, 12), 12);
+		confirm_preview(a, CQ_ALBUM_FOREVER, s);
 	}
 }
