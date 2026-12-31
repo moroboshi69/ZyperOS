@@ -61,6 +61,7 @@ r36h | * | seen | a tester says that its screen, its keys and its sound work | p
 rgb20s | * | seen | its porter saw its screen and tried every key | pull/800
 r36ultrax | * | seen | an owner played its games on a test card of 1.1.2, with photos | board/272
 r46h | * | work | 1.1.2 starts on it and its screen stays dark | board/229 pull/1177 pull/1215
+r36max | * | work | its card can be written, and nobody has started one on a real unit yet | board/230 pull/1359
 rg35xxsp | * | seen | an owner saw the start animation on two starts | pull/951
 
 # Connections
@@ -509,6 +510,7 @@ r36splus | Save states in ports | untried | nobody has saved and loaded a port o
 r36h | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80
 rgb20s | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80
 r46h | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80
+r36max | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80
 r36hpromax | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80
 r36ultrax | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80
 g350 | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80

@@ -46,6 +46,9 @@ rx6h zy_clone=rx6h zy_board_id=rx6h
 ultrav1 zy_clone=ultrav1 zy_board_id=ultrav1
 ultrav2 zy_clone=ultrav2 zy_board_id=ultrav2
 ultrax zy_clone=ultrax zy_board_id=ultrax
+r36maxt1 zy_clone=r36maxt1 zy_board_id=r36maxt1
+r36maxt2 zy_clone=r36maxt2 zy_board_id=r36maxt2
+r36maxt3 zy_clone=r36maxt3 zy_board_id=r36maxt3
 ss2551 zy_clone=ss2551 zy_board_id=ss2551
 ss2601 zy_clone=ss2601 zy_board_id=ss2601
 ssp1 zy_clone=ssp1 zy_board_id=ssp1

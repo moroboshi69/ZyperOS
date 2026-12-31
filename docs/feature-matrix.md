@@ -15,13 +15,14 @@ Every handheld in `config/handhelds`, one column each, and what it has, made by 
 
 The goal is every feature on every handheld, so only the hardware closes a cell: every Not built yet and Not tried yet is open work, and help with one is welcome. Each says why, and what it waits for, under the tables.
 
-**In work**, with no column yet: nobody is known to have seen a picture on it, so nothing here can say that a feature works there. The column comes with the report of an owner who saw one, named in `config/feature-gaps`.
+**In work**, with no column yet: nobody is known to have seen a picture on them, so nothing here can say that a feature works there. The column comes with the report of an owner who saw one, named in `config/feature-gaps`.
 
 - **R46H**: 1.1.2 starts on it and its screen stays dark. ([Board #229](https://zyperos.com/board/229)) ([pull request #1177](https://github.com/tarikbc/ZyperOS/pull/1177)) ([pull request #1215](https://github.com/tarikbc/ZyperOS/pull/1215))
+- **R36Max**: its card can be written, and nobody has started one on a real unit yet. ([Board #230](https://zyperos.com/board/230)) ([pull request #1359](https://github.com/tarikbc/ZyperOS/pull/1359))
 
 A handheld another's image carries (the R36S Plus on the R36S's, the R36H on the R36S's, the Powkiddy RGB20S on the R36S's, the TrimUI Brick Pro on the Brick's, the R36H Pro Max on the R36S's, the R36 Ultra X on the R36S's) has a column of its own: its profile is its own, its image's build and config the other's.
 
-The R36S's column holds for its clone boards too, which wear its profile: R36S-V12 Variant 1 · Panel 3 A, R36S-V12 Variant 1 · Panel 8 A, R36S-V12 Variant 2 · Panel 1, R36S-V12 Variant 2 · Panel 1 A, R36S-V12 Variant 3 · Panel 3, R36S-V12 Variant 3 · Panel A, G80C-MB or G80CA-MB · Panel 8, G80C-MB or G80CA-MB · Panel 9, R36S-V12 EE clone · Panel 1, K36 · Panel 1, R36S EE clone · Panel 4, K36 · Panel 4, XiFan R36 Pro (K36 · Panel 4 screen), RX6H, R36 Ultra · V1, R36 Ultra · V2, R36 Ultra X, Y3506_V05_20251215 · 2551 (Panel 3), Y3506_V05_20251215 · 2601 (Panel 5), Y3506 · Panel 1, Y3506 · Panel 2, Y3506 · Panel 4, Y3506_V04_20250529 · 2548 (Panel 2), Y3506_V06_20260120 (Panel 2).
+The R36S's column holds for its clone boards too, which wear its profile: R36S-V12 Variant 1 · Panel 3 A, R36S-V12 Variant 1 · Panel 8 A, R36S-V12 Variant 2 · Panel 1, R36S-V12 Variant 2 · Panel 1 A, R36S-V12 Variant 3 · Panel 3, R36S-V12 Variant 3 · Panel A, G80C-MB or G80CA-MB · Panel 8, G80C-MB or G80CA-MB · Panel 9, R36S-V12 EE clone · Panel 1, K36 · Panel 1, R36S EE clone · Panel 4, K36 · Panel 4, XiFan R36 Pro (K36 · Panel 4 screen), RX6H, R36 Ultra · V1, R36 Ultra · V2, R36 Ultra X, R36Max · Type 1, R36Max · Type 2, R36Max · Type 3, Y3506_V05_20251215 · 2551 (Panel 3), Y3506_V05_20251215 · 2601 (Panel 5), Y3506 · Panel 1, Y3506 · Panel 2, Y3506 · Panel 4, Y3506_V04_20250529 · 2548 (Panel 2), Y3506_V06_20260120 (Panel 2).
 
 ## Connections
 
