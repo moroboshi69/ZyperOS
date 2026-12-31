@@ -114,6 +114,11 @@ void mp4c_shot_now(const char *const *paths, int n, int index, muq_mode mode, co
 void mp4c_aside(const char *path);
 /* The same, standing at second `at` of it */
 void mp4c_aside_held(const char *path, double at);
+/* The same for the slideshow's music: a list of songs, round and round, or
+ * `shuffled`; the first of them again takes the place of the list before it */
+void mp4c_aside_songs(const char *const *paths, int n, bool shuffled);
+/* ...and for silence in place of what played */
+void mp4c_aside_quiet(void);
 void mp4c_aside_end(void);
 bool mp4c_aside_on(void);
 /* A PLAY or a RESUME on its way: asked for, and MP4 has not said yet what
@@ -223,6 +228,14 @@ void mp4c_drop_over(void);
  * stopped giving: the queue is still on it */
 bool mp4c_take_failed(void);
 
+/* What plays goes quiet over the next `ms`, and is whole again with 0: the
+ * Sleep Timer's last minute. Asked every pass, sent as it changes, and again
+ * as what was paused plays on. */
+void mp4c_fade(int ms);
+/* The next queue goes back this many seconds from its place, but not past the
+ * start of the chapter there; and what a book paused goes back as it plays on */
+void mp4c_back_next(double seconds);
+void mp4c_back_by(double (*fn)(void));
 void mp4c_toggle(void);       /* pause or resume */
 /* The next and previous track - or, in a book whose file has chapters, the
  * next chapter and the start of this one (or the one before, within three

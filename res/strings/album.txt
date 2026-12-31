@@ -1277,6 +1277,90 @@ vi = Trình chiếu ảnh
 ko = 슬라이드쇼 재생
 ru = Слайд-шоу
 
+[album.show_each]
+note = A row of the slideshow's Details: how long each picture stays. Its value is speed.seconds.
+en = Each Picture
+zh-Hans = 每张图片
+es = Cada imagen
+pt-BR = Cada imagem
+fr = Chaque image
+de = Jedes Bild
+ja = 画像ごとの時間
+it = Ogni immagine
+vi = Mỗi ảnh
+ko = 사진당 시간
+ru = Каждый снимок
+
+[album.show_order]
+note = A row of the slideshow's Details: the order the pictures come in. Its values are album.show_as_shown and album.show_shuffled.
+en = Order
+zh-Hans = 顺序
+es = Orden
+pt-BR = Ordem
+fr = Ordre
+de = Reihenfolge
+ja = 順番
+it = Ordine
+vi = Thứ tự
+ko = 순서
+ru = Порядок
+
+[album.show_as_shown]
+note = A value of album.show_order: the order the page shows them in.
+en = As Shown
+zh-Hans = 按页面顺序
+es = Como en la lista
+pt-BR = Como na lista
+fr = Comme affiché
+de = Wie angezeigt
+ja = 表示順
+it = Come mostrato
+vi = Như đang hiện
+ko = 표시된 순서
+ru = Как в списке
+
+[album.show_shuffled]
+note = A value of album.show_order: in a random order.
+en = Shuffled
+zh-Hans = 随机
+es = Aleatorio
+pt-BR = Aleatória
+fr = Aléatoire
+de = Zufällig
+ja = シャッフル
+it = Casuale
+vi = Ngẫu nhiên
+ko = 무작위
+ru = Случайный
+
+[album.show_names]
+note = A row of the slideshow's Details: whether each song's name is shown as the song begins. On or Off.
+en = Song Names
+zh-Hans = 歌曲名称
+es = Nombres de canciones
+pt-BR = Nomes das músicas
+fr = Titres des morceaux
+de = Songtitel
+ja = 曲名の表示
+it = Titoli dei brani
+vi = Tên bài hát
+ko = 곡 제목
+ru = Названия песен
+
+[album.show_silent]
+note = On the slideshow's controls, in the place of the song's name, when no music plays.
+en = No music
+zh-Hans = 无音乐
+es = Sin música
+pt-BR = Sem música
+fr = Pas de musique
+de = Keine Musik
+ja = 音楽なし
+it = Nessuna musica
+vi = Không có nhạc
+ko = 음악 없음
+ru = Без музыки
+
 [album.clip_here]
 note = A clip (the last seconds of a game, saved from its rewind) that is paused, its menu's first row: the player plays the game on from that moment, for practice. Title Case in English.
 en = Play from Here

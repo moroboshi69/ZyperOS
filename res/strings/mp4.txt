@@ -1159,6 +1159,34 @@ vi = MENU > Tải lời bài hát sẽ tìm qua Wi-Fi
 ko = MENU > 가사 가져오기로 Wi-Fi에서 찾을 수 있습니다
 ru = Найти по Wi-Fi: MENU > Скачать тексты
 
+[mp4.book_files]
+note = A row of an audiobook's Details: the files it is made of, in order; A on one plays the book from there. Title Case
+en = Files
+zh-Hans = 文件
+es = Archivos
+pt-BR = Arquivos
+fr = Fichiers
+de = Dateien
+ja = ファイル
+it = File
+vi = Tệp
+ko = 파일
+ru = Файлы
+
+[mp4.book_back]
+note = A row of an audiobook's Details, On or Off: a book played again after a break goes back a few seconds. Title Case
+en = Rewind After a Break
+zh-Hans = 中断后回退
+es = Retroceder tras una pausa
+pt-BR = Voltar após uma pausa
+fr = Reculer après une pause
+de = Nach Pause zurückspulen
+ja = 中断後に少し戻る
+it = Riavvolgi dopo una pausa
+vi = Tua lại sau khi nghỉ
+ko = 쉬었다 들을 때 되감기
+ru = Отмотка после перерыва
+
 [mp4.sleep]
 note = A row of MP4's menu and of Now Playing's details: the music pauses by itself after a time. Its value is Off, minutes left ("15 min") or "End of Song". tight: a menu row beside its value. Title Case
 en = Sleep Timer

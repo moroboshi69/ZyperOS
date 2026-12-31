@@ -10,8 +10,12 @@
 #include "device/desk.h"
 #include "ds/focus.h"
 #include "ds/layout.h"
+#include "ds/bottom_menu.h"
+#include "footline.h"
 #include "home.h"
 #include "levels.h"
+#include "mp4browse.h"
+#include "mp4c.h"
 #include "panel.h"
 #include "private.h"
 #include "randgame.h"
@@ -38,6 +42,20 @@
 /* The server's photos one can go through: more than half an hour of them,
  * which is when Auto Off ends it */
 #define SHOW_MOST 600
+/* How long its controls stay after a press */
+#define KEYS_MS 3000u
+/* The bands its controls are on: under the top bar's row, and over the foot
+ * with a line of its own */
+#define BAND_TOP 96
+#define BAND_FOOT 136
+
+/* What its Details set, kept on the handheld */
+#define KEY_MUSIC "album.show_music"
+#define KEY_EACH  "album.show_each"
+#define KEY_ORDER "album.show_shuffled"
+#define KEY_NAMES "album.show_names"
+static const unsigned EACH_MS[] = { 3000, DS_MS_HOLD_SHOW, 10000 };
+#define EACH_N ((int)(sizeof EACH_MS / sizeof *EACH_MS))
 
 /* One picture of it: its texture, and its words */
 typedef struct {
@@ -63,6 +81,17 @@ typedef struct {
 	bool came;            /* a picture came since the last frame, or he blinked */
 	bool whole;           /* the first one is on the screen */
 	saver_tell tell;      /* the words and the time over them */
+	/* The page's own, never the screensaver's: its controls, and its music */
+	bool page, play;
+	unsigned keys_until;  /* the controls go then */
+	float keys;           /* how much of them is there: 0 none, 1 all */
+	int each;
+	bool shuffled, names;
+	bool was_on;          /* MP4 was playing before it: Now Playing is a choice */
+	bool held;            /* what played before was paused with the pictures */
+	char music[SHOW_MUSIC];
+	saver_tell song;      /* the song's name, as it begins */
+	char song_said[256];
 } show;
 
 /* The one that runs, for a picture that comes back */
@@ -293,7 +322,268 @@ static void draw_words(show *w, const slide *d, unsigned now)
 		words.tag = sys->tag;
 		words.accent = sys->accent;
 	}
-	saver_card_draw(a->r, &w->card, &words, w->tell.at, w->still ? 1000 : now);
+	saver_card_draw(a->r, &w->card, &words, w->tell.at * (1 - w->keys), w->still ? 1000 : now);
+}
+
+/* ---- its controls, and its music ------------------------------------------- */
+
+/* The song that is on, "Name · Artist"; false with none */
+static bool song_line(const show *w, char *out, size_t n)
+{
+	const mu_now *mn = mp4c_now();
+
+	if (!strcmp(w->music, "off") || !mp4c_named() || (mn->state != MU_PLAYING && mn->state != MU_PAUSED)) return false;
+	snprintf(out, n, mn->artist[0] ? "%s \xc2\xb7 %s" : "%s", mn->title, mn->artist);
+	return mn->title[0] != 0;
+}
+
+/* The song's name as it begins, at the lower right: the picture's is at the left */
+static void draw_song(show *w)
+{
+	SDL_Renderer *r = w->st->a->r;
+	const float in = w->song.at * (1 - w->keys);
+	const int side = 40, h = 64;
+	TTF_Font *f = ui_font(UI_F_META);
+	char fit[256];
+	int tw;
+	SDL_Rect q;
+
+	if (in <= 0 || !w->song_said[0]) return;
+	ui_fit_text(f, w->song_said, fit, sizeof fit, ZYPEROS_SCREEN_W / 2 - side);
+	tw = ui_text_width(f, fit);
+	q = (SDL_Rect){ ZYPEROS_SCREEN_W - side - tw - 84, ZYPEROS_SCREEN_H - side - h + (int)lroundf((1 - in) * DS_GRID * 2), tw + 84, h };
+	ui_round_rect(r, &q, DS_RADIUS_CARD, ui_col(theme()->surface, (Uint8)(in * 237)));
+	ui_glyph_draw(r, UI_GLYPH_NOTE, q.x + 32, q.y + h / 2, 28, ui_col(theme()->accent_ink, (Uint8)(in * 255)));
+	ui_text(r, f, fit, q.x + 60, ui_cap_y(f, q.y + h / 2), -1, ui_col(theme()->ink, (Uint8)(in * 255)));
+}
+
+static void draw_keys(show *w)
+{
+	SDL_Renderer *r = w->st->a->r;
+	const slide *d = w->s.fading ? &w->next : &w->on;
+	const Uint8 al = (Uint8)lroundf(w->keys * 255);
+	const int W = ZYPEROS_SCREEN_W, H = ZYPEROS_SCREEN_H, foot = H - (768 - DS_FOOT_Y), line = H - BAND_FOOT + 38;
+	TTF_Font *f = ui_font(UI_F_META), *head = page_font(PAGE_ACTION);
+	const SDL_Rect up = { 0, -(int)lroundf((1 - w->keys) * BAND_TOP), W, H };
+	char fit[256], song[256], at[64], when[300];
+	key_hint hint[4];
+	int n = 0, room, x, tw;
+
+	if (!al) return;
+	if (d->i >= 0 && alb_from_immich(w->it[d->i])) private_mark();
+	SDL_RenderSetViewport(r, &up);
+	ui_round_rect(r, &(SDL_Rect){ 0, 0, W, BAND_TOP }, 0, ui_col(theme()->surface, 235));
+	draw_topbar(r, theme_index(), UI_TEXT_SOFT, true);
+	room = 2 * header_half() - page_hint_width(KEYHINT_LEFT_RIGHT, "", false);
+	ui_fit_text(head, d->i >= 0 ? d->name : "", fit, sizeof fit, room);
+	x = (W - page_hint_width(KEYHINT_LEFT_RIGHT, "", false) - ui_text_width(head, fit)) / 2;
+	page_hint(r, KEYHINT_LEFT_RIGHT, "", x, TOPBAR_MID, false, false);
+	ui_text(r, head, fit, x + page_hint_width(KEYHINT_LEFT_RIGHT, "", false), ui_cap_y(head, TOPBAR_MID), -1, UI_TEXT);
+	SDL_RenderSetViewport(r, &(SDL_Rect){ 0, (int)lroundf((1 - w->keys) * BAND_FOOT), W, H });
+	ui_round_rect(r, &(SDL_Rect){ 0, H - BAND_FOOT, W, BAND_FOOT }, 0, ui_col(theme()->surface, 235));
+	/* Its day and which one it is, at the right; the song in what is left */
+	snprintf(at, sizeof at, "%d / %d", w->s.fading ? w->s.next + 1 : w->s.at + 1, w->n);
+	if (d->i >= 0 && d->when[0]) snprintf(when, sizeof when, "%s \xc2\xb7 %s", d->when, at);
+	else snprintf(when, sizeof when, "%s", at);
+	ui_fit_text(f, when, fit, sizeof fit, W / 2 - DS_MARGIN);
+	tw = ui_text_width(f, fit);
+	ui_text(r, f, fit, W - DS_MARGIN - tw, ui_cap_y(f, line), -1, UI_TEXT_SOFT);
+	if (song_line(w, song, sizeof song)) {
+		ui_fit_text(page_font(PAGE_CHROME), song, fit, sizeof fit, W - 2 * DS_MARGIN - tw - DS_HINTS_GAP - page_hint_width("L1/R1", "", false));
+		page_hint(r, "L1/R1", fit, DS_MARGIN, line, false, false);
+	} else {
+		ui_text(r, f, T(S_ALBUM_SHOW_SILENT), DS_MARGIN, ui_cap_y(f, line), -1, UI_TEXT_DIM);
+	}
+	hint[n++] = (key_hint){ "B", T(S_GAMES_BACK) };
+	hint[n++] = (key_hint){ "A", T(w->play ? S_MP4_HINT_PAUSE : S_MP4_HINT_PLAY) };
+	hint[n++] = (key_hint){ "X", T(S_GAMES_DETAILS) };
+	footline_draw(r, hint, n, foot, 255);
+	SDL_RenderSetViewport(r, NULL);
+}
+
+/* The controls come and go, and a song's name as it begins */
+static void keys_step(show *w, unsigned now, unsigned ms)
+{
+	const float to = !w->play || (int)(w->keys_until - now) > 0 ? 1 : 0, by = (float)ms / DS_MS_MOVE;
+	const float was = w->keys;
+	char song[256];
+
+	w->keys = w->keys < to ? fminf(to, w->keys + by) : fmaxf(to, w->keys - by);
+	if (w->keys != was) w->came = true;
+	if (!song_line(w, song, sizeof song)) song[0] = 0;
+	if (strcmp(song, w->song_said)) {
+		snprintf(w->song_said, sizeof w->song_said, "%s", song);
+		w->came = true;
+		if (song[0] && w->names) saver_tell_next(&w->song, now + DS_MS_TELL);
+	}
+	if (w->names && saver_tell_step(&w->song, now)) w->came = true;
+}
+
+/* Its music is `src` from now on. One with no songs (a playlist deleted since,
+ * no favorites yet) is Favorites, then every song; with no music, none. */
+static void music_from(show *w, const char *src)
+{
+	char want[SHOW_MUSIC];
+
+	snprintf(want, sizeof want, "%s", src);
+	w->held = false;
+	if (!strcmp(want, "now")) {
+		mp4c_aside_end();
+	} else if (!strcmp(want, "off")) {
+		if (!mp4c_aside_on()) book_keep(true);
+		mp4c_aside_quiet();
+	} else if (!music_show_play(want)) {
+		if (music_show_play("fav")) snprintf(want, sizeof want, "fav");
+		else if (music_show_play("all")) snprintf(want, sizeof want, "all");
+		else snprintf(want, sizeof want, "off");
+	}
+	snprintf(w->music, sizeof w->music, "%s", want);
+}
+
+static void music_begin(show *w)
+{
+	char last[SHOW_MUSIC];
+
+	/* A song or a book that plays goes on; else what a slideshow had last */
+	w->was_on = mp4c_heard() && !mp4c_is_videos();
+	if (w->was_on) { snprintf(w->music, sizeof w->music, "now"); return; }
+	db_get_str(db_dev(), KEY_MUSIC, last, sizeof last, "fav");
+	if (music_show_any()) music_from(w, last);
+	else snprintf(w->music, sizeof w->music, "off");
+}
+
+/* What played before it goes on as it was; what it started stops */
+static void music_end(show *w)
+{
+	if (mp4c_aside_on()) mp4c_aside_end();
+	else if (w->held && mp4c_now()->state == MU_PAUSED) mp4c_toggle();
+}
+
+/* A: the pictures and the music wait, or go on */
+static void pause_turn(show *w)
+{
+	const mu_state is = mp4c_now()->state;
+
+	w->play = !w->play;
+	if (!strcmp(w->music, "off")) return;
+	if (w->play ? is == MU_PAUSED : is == MU_PLAYING) {
+		w->held = !w->play;
+		mp4c_toggle();
+	}
+}
+
+/* The pictures in another order, the one that is on first in it */
+static void order_set(show *w, bool shuffled)
+{
+	const alb_item **it = w->it;
+	int *place = (int *)w->place, at;
+	const int on = place[w->s.fading ? w->s.next : w->s.at];
+
+	/* As shown again, by their places */
+	for (int i = 1; i < w->n; i++)
+		for (int k = i; k > 0 && place[k - 1] > place[k]; k--) {
+			const alb_item *x = it[k];
+			const int y = place[k];
+
+			it[k] = it[k - 1], place[k] = place[k - 1];
+			it[k - 1] = x, place[k - 1] = y;
+		}
+	for (at = 0; at < w->n - 1 && place[at] != on; at++) { }
+	if (shuffled) {
+		for (int i = w->n - 1; i > 0; i--) {
+			const int j = (int)(rg_random() % (unsigned)(i + 1)), y = place[i];
+			const alb_item *x = it[i];
+
+			it[i] = it[j], place[i] = place[j];
+			it[j] = x, place[j] = y;
+		}
+		for (at = 0; at < w->n - 1 && place[at] != on; at++) { }
+	}
+	if (w->s.fading) { slide_drop(&w->on); w->on = w->next; memset(&w->next, 0, sizeof w->next); }
+	slide_drop(&w->next);
+	/* Asked for again under its new number, where it was not in yet */
+	if (w->on.x.t) w->on.i = at;
+	else slide_drop(&w->on);
+	{
+		const unsigned hold = w->s.hold;
+
+		ashow_begin(&w->s, w->n, at, anim_now());
+		w->s.hold = hold;
+	}
+	w->shuffled = shuffled;
+}
+
+/* ---- its Details ---- */
+
+enum { SR_MUSIC, SR_EACH, SR_ORDER, SR_NAMES, SR_N };
+typedef struct { show *w; ds_bottom_row row[SR_N]; char music[128], each[32]; } show_rows;
+
+static void rows_now(bottom_run *b)
+{
+	show_rows *c = b->ctx;
+	const show *w = c->w;
+
+	music_show_name(w->music, c->music, sizeof c->music);
+	snprintf(c->each, sizeof c->each, T(S_SPEED_SECONDS), (int)(EACH_MS[w->each] / 1000));
+	c->row[SR_MUSIC] = (ds_bottom_row){ .word = T(S_SYSMENU_MP4_MUSIC), .value = c->music, .dead = !w->was_on && !music_show_any() };
+	c->row[SR_EACH] = (ds_bottom_row){ .word = T(S_ALBUM_SHOW_EACH), .value = c->each };
+	c->row[SR_ORDER] = (ds_bottom_row){ .word = T(S_ALBUM_SHOW_ORDER), .value = T(w->shuffled ? S_ALBUM_SHOW_SHUFFLED : S_ALBUM_SHOW_AS_SHOWN) };
+	c->row[SR_NAMES] = (ds_bottom_row){ .word = T(S_ALBUM_SHOW_NAMES), .value = T(w->names ? S_MENU_ON_TITLE : S_MENU_OFF_TITLE) };
+	b->m.row = c->row;
+	b->m.nrows = SR_N;
+}
+
+static bool rows_turn(bottom_run *b, int row, int d)
+{
+	show *w = ((show_rows *)b->ctx)->w;
+
+	if (row == SR_EACH) {
+		w->each = (w->each + d + EACH_N) % EACH_N;
+		w->s.hold = EACH_MS[w->each];
+		db_set_int(db_dev(), KEY_EACH, w->each);
+	} else if (row == SR_ORDER) {
+		order_set(w, !w->shuffled);
+		db_set_int(db_dev(), KEY_ORDER, w->shuffled);
+	} else if (row == SR_NAMES) {
+		w->names = !w->names;
+		memset(&w->song, 0, sizeof w->song);
+		db_set_int(db_dev(), KEY_NAMES, w->names);
+	} else return false;
+	return true;
+}
+
+static void draw(show *w, unsigned now);
+
+static void details_under(app *a, void *ctx)
+{
+	(void)a;
+	draw(ctx, anim_now());
+}
+
+/* False when MP4 is to close */
+static bool details(show *w)
+{
+	app *a = w->st->a;
+	show_rows c = { .w = w };
+	bottom_run b = { .under = details_under, .under_ctx = w, .rows = rows_now, .turn = rows_turn, .ctx = &c };
+	char src[SHOW_MUSIC];
+	bool rise = true;
+
+	b.m.title = T(S_ALBUM_HINT_SHOW);
+	for (;;) {
+		const int k = bottom_menu_run(a, &b, rise);
+
+		if (k == BOTTOM_GONE || !a->running || g_mp4_gone || want_quit) return false;
+		if (k != SR_MUSIC) return true;
+		snprintf(src, sizeof src, "%s", w->music);
+		if (music_show_pick(a, details_under, w, w->was_on, src) && strcmp(src, w->music)) {
+			music_from(w, src);
+			w->play = true;
+			if (strcmp(w->music, "now")) db_set_str(db_dev(), KEY_MUSIC, w->music);
+		}
+		if (!a->running || g_mp4_gone || want_quit) return false;
+		rise = false;
+	}
 }
 
 static void draw(show *w, unsigned now)
@@ -309,6 +599,10 @@ static void draw(show *w, unsigned now)
 	draw_slide(w, &w->next, part);
 	/* The one before has said its own long since */
 	draw_words(w, w->s.fading ? &w->next : &w->on, now);
+	if (w->page) {
+		draw_song(w);
+		draw_keys(w);
+	}
 	w->came = false;
 }
 
@@ -321,6 +615,7 @@ static void begin(show *w, album_state *st, const alb_item **it, const int *plac
 	w->n = n;
 	w->on.i = w->next.i = -1;
 	ashow_begin(&w->s, n, at, anim_now());
+	w->play = true;
 	g_show = w;
 }
 
@@ -387,7 +682,7 @@ int album_show(album_state *st, int at)
 	int *place = malloc((size_t)(st->nlist > 0 ? st->nlist : 1) * sizeof *place);
 	alb_item *own = own_make(st);
 	int n = it && place && (own || !st->list_imm) ? gather(st, it, place, own, at) : 0, from = 0, out = at;
-	unsigned started = plat_now_ms(), last = 0;
+	unsigned started = plat_now_ms(), last = 0, pass;
 	void (*was_page)(app *, void *) = g_base_page;
 	void *was_ctx = g_base_ctx;
 	show w;
@@ -402,13 +697,22 @@ int album_show(album_state *st, int at)
 	while (from < n - 1 && place[from] < at) from++;
 	fprintf(stderr, "album: slideshow, %d pictures\n", n);
 	begin(&w, st, it, place, n, from);
+	w.page = true;
+	w.each = db_get_int(db_dev(), KEY_EACH, 1);
+	if (w.each < 0 || w.each >= EACH_N) w.each = 1;
+	w.names = db_get_int(db_dev(), KEY_NAMES, 1) != 0;
+	if (db_get_int(db_dev(), KEY_ORDER, 0)) order_set(&w, true);
+	w.s.hold = EACH_MS[w.each];
+	music_begin(&w);
+	pass = anim_now();
+	w.keys_until = pass + KEYS_MS;
 	g_base_page = base;
 	g_base_ctx = &w;
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	while (!want_quit && a->running) {
 		unsigned now;
-		bool press = false;
+		int press = -1, side;
 
 		plat_input_poll(&a->in);
 		mp4_poll();
@@ -419,15 +723,63 @@ int album_show(album_state *st, int at)
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { mp4_power(a); break; }
 		levels_keys(&a->in, BOOST_HIDE);
 		for (int b = 0; b < IN_COUNT; b++)
-			if (a->in.pressed[b] && b != IN_VOLUP && b != IN_VOLDN && b != IN_BRIGHTUP && b != IN_BRIGHTDN) press = true;
-		if (press) {
+			if (a->in.pressed[b] && b != IN_VOLUP && b != IN_VOLDN && b != IN_BRIGHTUP && b != IN_BRIGHTDN && b != IN_POWER) press = b;
+		if (a->in.pressed[IN_BACK]) {
 			uisound_play(DS_SOUND_BACK);
 			break;
+		}
+		if (press >= 0) {
+			started = plat_now_ms();
+			w.keys_until = anim_now() + KEYS_MS;
+		}
+		if (a->in.pressed[IN_ACCEPT]) {
+			uisound_play(DS_SOUND_ACCEPT);
+			pause_turn(&w);
+		} else if (a->in.pressed[IN_X]) {
+			const unsigned from_ms = anim_now();
+			bool on;
+
+			uisound_play(DS_SOUND_ACCEPT);
+			w.keys_until = from_ms;
+			on = details(&w);
+			/* The time under them is none of the picture's */
+			ashow_wait(&w.s, anim_now() - from_ms);
+			pass = anim_now();
+			started = plat_now_ms();
+			w.keys_until = pass + KEYS_MS;
+			w.came = true;
+			if (!on) break;
+			continue;
+		} else if (a->in.pressed[IN_L1] || a->in.pressed[IN_R1]) {
+			char song[256];
+
+			if (!song_line(&w, song, sizeof song)) {
+				uisound_play(DS_SOUND_DENY);
+			} else {
+				/* A song asked for is heard: the pictures go on with it */
+				w.play = true;
+				w.held = false;
+				if (a->in.pressed[IN_R1]) mp4c_next();
+				else mp4c_prev();
+			}
+		} else if ((side = in_repeat_axis(&a->in, IN_LEFT, IN_RIGHT)) != 0) {
+			if (w.n < 2) {
+				uisound_play(DS_SOUND_EDGE);
+			} else {
+				const int now_at = w.s.fading ? w.s.next : w.s.at;
+
+				uisound_play(DS_SOUND_MOVE);
+				ashow_go(&w.s, (now_at + side + w.n) % w.n, anim_now());
+			}
 		}
 		texload_deliver(theme_index(), got, NULL);
 		tick_tint(a);
 		tick_theme(a);
 		now = anim_now();
+		/* Paused, the picture stays; one asked for by hand still comes */
+		if (!w.play && !w.s.fading && !w.s.asked) ashow_wait(&w.s, now - pass);
+		keys_step(&w, now, now - pass);
+		pass = now;
 		step(&w, now);
 #ifdef ZYPEROS_DESK
 		desk_note_focus("Album Slideshow", w.s.at, w.it[w.s.at]->path);
@@ -440,12 +792,13 @@ int album_show(album_state *st, int at)
 			panel_leave_draw(a, 0);
 			plat_draw_osd(a->r);
 			plat_present();
-			if (w.s.fading || w.tell.moved) ui_frame_rest(16);
+			if (w.s.fading || w.tell.moved || w.song.moved || (w.keys > 0 && w.keys < 1)) ui_frame_rest(16);
 		} else {
 			plat_input_wait(16);
 		}
 	}
 	out = place[w.s.fading ? w.s.next : w.s.at];
+	music_end(&w);
 	end(&w);
 	g_base_page = was_page;
 	g_base_ctx = was_ctx;
@@ -604,8 +957,9 @@ void album_saver_draw(app *a, unsigned now)
 
 /* ---- a shot --------------------------------------------------------------- */
 
-void album_show_shot(album_state *st, bool fade)
+void album_show_shot(album_state *st, const char *what)
 {
+	const bool fade = !strcmp(what, "-fade"), keys = !strcmp(what, "-keys"), menu = !strcmp(what, "-details"), music = !strcmp(what, "-music");
 	static show w;
 	static const alb_item **it;
 	static int *place;
@@ -625,6 +979,16 @@ void album_show_shot(album_state *st, bool fade)
 	}
 	w.still = true;
 	w.tell.at = fade ? 0 : 1;
+	if (keys || menu || music) {
+		w.page = true;
+		w.each = 1;
+		w.names = true;
+		snprintf(w.music, sizeof w.music, "fav");
+		w.keys = keys ? 1 : 0;
+		if (menu) details(&w);
+		if (music) music_show_pick(st->a, details_under, &w, true, w.music);
+		if (!keys) return;
+	}
 	ui_fit_frame();
 	draw(&w, anim_now());
 }

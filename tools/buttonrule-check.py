@@ -104,8 +104,7 @@ READS = {
     "src/morelist.c:more_key": {"X": "close"},
     "src/mpage.c:bottom_menu_run": {"X": "close"},
     "src/mpage.c:mpage_run": {"X": "details", "Y": "second"},                 # the page's own, or deny
-    "src/nowplaying_screen.c:keys_more": {"X": "details"},                    # Lock Screen
-    "src/nowplaying_screen.c:lockmore_key": {"X": "details"},                 # closes it
+    "src/album_show.c:album_show": {"X": "details"},                          # its music, times and order
     "src/nowplaying_screen.c:mp4_now_screen_run": {"X": "details", "Y": "player"},
     "src/player2_screen.c:player2_page": {"X": "quit", "Y": "second"},        # Switch Wi-Fi
     "src/quick.c:keys": {"X": "details", "Y": "second"},                      # Play and Pause
@@ -187,7 +186,7 @@ STAYS = {
     },
     # A clip that Diatom holds paused: no game of the sheet's, and not the home
     "clip": {"src/clip_screen.c:menu_over", "src/clip_screen.c:played_over"},
-    # A slideshow: any press ends it
+    # A slideshow: A holds it and lets it go on
     "show": {"src/album_show.c:album_show"},
     # A lesson takes the button it teaches
     "lesson": {"src/tour_screen.c:tour_run"},

@@ -11,7 +11,10 @@ import shutil
 from contextlib import ExitStack, closing
 from pathlib import Path
 import subprocess
+import struct
 import tempfile
+import time
+import zlib
 
 import deskwalk as dw
 
@@ -36,6 +39,13 @@ video = module('video_walk', 'video-pages-check.py')
 desk = module('desk', 'desk')
 rs = module('rs', 'readme-shots.py')
 resume = module('mp4resume', 'mp4resume-start.py')
+
+
+def png(w, h):
+    def chunk(kind, data):
+        return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 0, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress((b'\0' + b'\x80' * w) * h)) + chunk(b'IEND', b''))
 
 
 class Player(video.Daemon):
@@ -76,7 +86,7 @@ def run(tmp, device, only=False, saved_song=False, case=None):
     if case in ('playlist', 'quick'):
         paths.append('Music/Other/Elsewhere/01 Road.mp3')
     media = paths[3:5] if case == 'clip' else paths[-1:] if case == 'entry-book' else paths
-    if case == 'books':
+    if case in ('books', 'book-break'):
         second_file = 'Audiobooks/Eva Shaw/The Signal House/02 Dawn.mp3'
         media = [paths[-1], second_file, 'Audiobooks/Tim Bay/North/01 North.mp3']
     for name in media:
@@ -87,7 +97,15 @@ def run(tmp, device, only=False, saved_song=False, case=None):
                            'video.' + paths[3]: '76.0', 'video.' + paths[4]: '77.0',
                            'videoseen.' + paths[3]: '9', 'videoseen.' + paths[4]: '10',
                            'book.Audiobooks/Eva Shaw/The Signal House': '75.0\t01 Signal.mp3'}, True)
-    if case == 'books':
+    if case == 'slideshow':
+        for at in ('08', '09'):
+            pic = card / f'Screenshots/ZyperOS/MP4 2026-11-21 {at}.00.00.png'
+            pic.parent.mkdir(exist_ok=True, parents=True)
+            pic.write_bytes(png(256, 224))
+    if case == 'book-break':
+        # Last heard two hours ago
+        rs.set_settings(card, {'bookwhen.Audiobooks/Eva Shaw/The Signal House': str(int(time.time()) - 7200)}, True)
+    if case in ('books', 'book-break'):
         rs.set_settings(card, {'book.Audiobooks/Eva Shaw/The Signal House': '75.0\t02 Dawn.mp3',
                                'bookspeed.Audiobooks/Eva Shaw/The Signal House': '1.25'}, True)
     if case in ('film-restart', 'film-cancel'):
@@ -295,13 +313,17 @@ def run(tmp, device, only=False, saved_song=False, case=None):
                 books = 'MP4 / Audiobooks'
                 chapters = 'Audiobooks / The Signal House'
                 step('a', HOME, 'The Signal House')
-                step('x', chapters, 'Dawn')
+                step('x', 'The Signal House', 'Resume')
+                step('down', 'The Signal House', 'Files')
+                step('a', chapters, 'Dawn')
                 step('b', HOME, 'The Signal House')
                 step('down', HOME, 'Audiobooks')
                 step('a', books, 'The Signal House')
                 step('down', books, 'North')
                 step('up', books, 'The Signal House')
-                step('x', chapters, 'Dawn')
+                step('x', 'The Signal House', 'Resume')
+                step('down', 'The Signal House', 'Files')
+                step('a', chapters, 'Dawn')
                 step('b', books, 'The Signal House')
                 assert not plays()
                 step('a', 'Now Playing')
@@ -321,6 +343,75 @@ def run(tmp, device, only=False, saved_song=False, case=None):
                 step('b', books, 'The Signal House')
                 step('b', HOME, 'Audiobooks')
                 step('b', 'systems', 'MP4')
+                return
+            if case == 'book-break':
+                book = 'The Signal House'
+
+                def sent(word):
+                    return [row for row in list(daemon.got) if row.split('\t')[0] == word]
+                step('a', HOME, book)
+                step('a', 'Now Playing')
+                assert dw.until(lambda: len(plays()) == 1)
+                # The player finds the chapter's start, with the file open
+                assert plays()[0].get('back') == '30.0' and float(plays()[0]['at']) == 75, plays()
+                assert w.press('a') and dw.until(lambda: sent('PAUSE'))
+                assert w.press('a') and dw.until(lambda: sent('RESUME'))
+                assert not sent('SEEK'), 'it went back after no break'
+                step('x', book, 'Rewind After a Break')
+                assert w.press('right') and dw.until(lambda: setting('mp4.book_back') == '0'), w.state()
+                assert w.to('down', 'Sleep Timer', book)
+                # Off, 15, 30, 60 and round: a book has no End of Song
+                for _ in range(4):
+                    assert w.press('right')
+                assert w.to('down', 'Files', book) and 'End of Song' not in w.drawn(), w.drawn()
+                step('a', 'Audiobooks / ' + book, 'Dawn')
+                return
+            if case == 'slideshow':
+                page, show = 'Captures All', 'Album Slideshow'
+                newest = 'Screenshots/ZyperOS/MP4 2026-11-21 09.00.00.png'
+
+                def music(row):
+                    """Its Details, and `row` in Music's list"""
+                    assert w.press('x') and dw.until(lambda: w.state().get('focus') == 'Music'), w.state()
+                    assert w.press('a') and dw.until(lambda: w.state().get('focus') != 'Music'), w.state()
+                    assert w.to('down', row), (row, w.state())
+                    assert w.press('a')
+                    expect('Slideshow', 'Music')
+                    step('b', show)
+                step('a', HOME)
+                assert w.to('right', 'Captures', HOME) or (w.press('down') and w.to('right', 'Captures', HOME)), w.state()
+                step('a', page, newest)
+                # Nothing plays: no favorites, so every song
+                step('start', show)
+                assert dw.until(lambda: len(plays()) == 1), daemon.got
+                assert '/Music/' in plays()[0]['path'], plays()
+                music('Off')
+                assert dw.until(lambda: daemon.state == 'stopped'), daemon.got
+                assert setting('album.show_music') == 'off'
+                step('b', page)
+                step('start', show)
+                assert len(plays()) == 1, 'it was Off'
+                music('Shuffle All')
+                assert dw.until(lambda: len(plays()) == 2), daemon.got
+                step('b', page)
+                assert dw.until(lambda: daemon.state == 'stopped'), 'the music it started plays on'
+                # A song of MP4's plays on in it, and is back after another
+                step('b', HOME, 'Captures')
+                assert w.to('left', 'Music', HOME)
+                step('a', MUSIC + ' / Albums', 'Evening Mile')
+                details('Play', 'Now Playing')
+                assert dw.until(lambda: len(plays()) == 3)
+                step('b', MUSIC + ' / Albums')
+                step('b', HOME, 'Music')
+                assert w.to('right', 'Captures', HOME)
+                step('a', page, newest)
+                step('start', show)
+                assert len(plays()) == 3, 'what plays is not begun again'
+                music('Shuffle All')
+                assert dw.until(lambda: len(plays()) == 4)
+                step('b', page)
+                assert dw.until(lambda: len(plays()) == 5), 'the song of before is not back'
+                assert plays()[4]['path'] == plays()[2]['path'], plays()
                 return
             if case in ('film-restart', 'film-cancel'):
                 films = VIDEOS + ' / Films'
@@ -773,7 +864,7 @@ if __name__ == '__main__':
         with tempfile.TemporaryDirectory(prefix='mp4h-') as d:
             run(Path(d), 'r36s', case='entry-' + case)
             print('PASS entry', case, flush=True)
-    for case in ['records', 'artist-queue', 'direct-resume', 'cinema', 'clip-ended', 'film-cancel', 'film-restart', 'pt-BR', 'follow', 'locked', 'missing', 'absent', 'held', 'parent', 'position', 'rules', 'playlist', 'quick', 'clip', 'boot']:
+    for case in ['book-break', 'slideshow', 'records', 'artist-queue', 'direct-resume', 'cinema', 'clip-ended', 'film-cancel', 'film-restart', 'pt-BR', 'follow', 'locked', 'missing', 'absent', 'held', 'parent', 'position', 'rules', 'playlist', 'quick', 'clip', 'boot']:
         with tempfile.TemporaryDirectory(prefix='mp4h-') as d:
             run(Path(d), 'pixel2', case=case)
             print('PASS', case, flush=True)

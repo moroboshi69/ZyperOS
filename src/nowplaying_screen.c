@@ -396,77 +396,6 @@ void mp4_input_reset(void)
 	g_mp4_said = MP4C_NONE;
 }
 
-/* X where a screen has nothing of a row's to offer but the lock (a book's Now
- * Playing, an album's old track list, MP4's cover shelves): its details, as X is
- * everywhere, with Lock Screen as its row. Over `under`'s picture, or the
- * screen the launcher is on with none. */
-typedef struct {
-	bool   picked;
-	void (*under)(app *a, void *ctx);
-} lockmore;
-
-static int lockmore_build(void *ctx, menu_row *rows, int max, const char **heading)
-{
-	(void)ctx; (void)max;
-	*heading = mp4c_now()->title;
-	rows[0] = (menu_row){ T(S_SYSMENU_MP4_LOCK), NULL, true };
-	return 1;
-}
-
-static menu_result lockmore_key(app *a, void *ctx, in_button key, int sel)
-{
-	lockmore *x = ctx;
-
-	(void)a; (void)sel;
-	if (key == IN_X) return MENU_DONE;
-	if (key != IN_ACCEPT) return MENU_STAY;
-	x->picked = true;
-	return MENU_DONE;
-}
-
-static void lockmore_backdrop(app *a, void *ctx, float scrim)
-{
-	lockmore *x = ctx;
-
-	x->under(a, NULL);
-	ui_scrim_k(a->r, 0, scrim);
-}
-
-/* A panel of mp4_keys' was up: the screen under it is to be drawn again */
-bool g_mp4_keys_panel;
-
-static bool keys_more(app *a, void (*under)(app *, void *))
-{
-	in_state *in = &a->in;
-
-	levels_keys(in, BOOST_OPEN);
-	if (in->pressed[IN_X]) {
-		lockmore x = { false, under };
-
-		if (!lock_allowed()) { uisound_play(DS_SOUND_DENY); return false; }   /* nothing playing to lock over */
-		uisound_play(DS_SOUND_ACCEPT);
-		mp4_panel_run(a, &(menu_style){ .accent = ZYPEROS_ACCENT, .fixed_w = menu_std_width(a),
-		                                .backdrop = under ? lockmore_backdrop : NULL }, lockmore_build, lockmore_key, &x);
-		plat_input_flush();
-		memset(&a->in, 0, sizeof a->in);
-		mp4_input_reset();
-		g_mp4_keys_panel = true;
-		return x.picked && a->running && !g_mp4_gone && lock_allowed();
-	}
-	if (g_mp4_said == MP4C_LOCK) {
-		if (lock_allowed()) { uisound_play(DS_SOUND_ACCEPT); return true; }
-		uisound_play(DS_SOUND_DENY);
-	}
-	return false;
-}
-
-/* The volume and brightness keys on an MP4 screen, X, and SELECT with START.
- * True when the screen should lock. */
-bool mp4_keys(app *a)
-{
-	return keys_more(a, NULL);
-}
-
 static void np_under(app *a, void *ctx);
 
 /* The same on a screen where X is the screen's own (MP4's music pages, where
@@ -1714,8 +1643,15 @@ static mp4_exit mp4_now_screen_run(app *a)
 		}
 		/* X: a song's and a video's Details above; a book's here, with the
 		 * lock in it */
-		if (lock || (music || video ? mp4_keys_chord(a) : keys_more(a, np_under))) {
-			g_mp4_keys_panel = false;
+		if (!music && !video && a->in.pressed[IN_X]) {
+			const int al = ml_album_of(&g_mp4, mp4c_track(mn->index));
+			const mp4_exit got = mp4_book_more(a, al, true, np_under, NULL);
+
+			if (got == MP4_REBUILT || (got == MP4_CLOSE && (g_mp4_gone || !a->running))) { how = got; break; }
+			memset(&drawn, 0, sizeof drawn);
+			continue;
+		}
+		if (lock || mp4_keys_chord(a)) {
 			mp4_locked(a);
 			if (!a->running || g_mp4_gone) { how = MP4_CLOSE; break; }
 			memset(&drawn, 0, sizeof drawn);   /* the screen is back: draw it */
@@ -1723,14 +1659,7 @@ static mp4_exit mp4_now_screen_run(app *a)
 			grow_drawn = -1;
 			continue;
 		}
-		if (g_mp4_keys_panel) {
-			g_mp4_keys_panel = false;
-			if (!a->running || g_mp4_gone) { how = MP4_CLOSE; break; }
-			memset(&drawn, 0, sizeof drawn);   /* the panel is gone: the screen again */
-			ctl_drawn = -1;
-			grow_drawn = -1;
-			continue;
-		}
+
 
 		for (b = 0; b < IN_COUNT && !touched; b++)
 			touched = a->in.pressed[b] || a->in.down[b];

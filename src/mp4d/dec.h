@@ -58,6 +58,20 @@ const char *dec_tag(const dec *d, const char *key);
 int         dec_chapters(const dec *d);
 double      dec_chapter_at(const dec *d, int i);
 const char *dec_chapter_title(const dec *d, int i);
+/* `back` seconds before `at`, never before the start of the chapter that has
+ * `at`, or of the file */
+static inline double dec_back(const dec *d, double at, double back)
+{
+	double from = 0;
+
+	if (!(back > 0)) return at;
+	for (int i = 0; i < dec_chapters(d); i++) {
+		const double c = dec_chapter_at(d, i);
+
+		if (c <= at && c > from) from = c;
+	}
+	return at - back > from ? at - back : from;
+}
 
 void dec_close(dec *d);
 

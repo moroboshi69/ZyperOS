@@ -27,6 +27,13 @@ bool slp_due(slp_timer *s, unsigned now_ms, bool playing, double at_s, double le
 	return playing;
 }
 
+int slp_fade_ms(const slp_timer *s, unsigned now_ms)
+{
+	const long long left = slp_left_ms(s, now_ms);
+
+	return left > 0 && left <= SLP_FADE_MS ? (int)left : 0;
+}
+
 int slp_left_min(const slp_timer *s, unsigned now_ms)
 {
 	int left;

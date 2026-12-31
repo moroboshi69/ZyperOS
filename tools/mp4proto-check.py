@@ -25,6 +25,8 @@ MEANS = [
     (9, 'SOUND and SUBS', 'SOUND'),
     (10, 'play=', 'play'),
     (11, 'GAME_HOLD', 'GAME_HOLD'),
+    (12, 'WIND and STEP', 'WIND'),
+    (13, "FADE and PLAY's back=", 'FADE'),
 ]
 
 
@@ -57,7 +59,8 @@ def read(daemon, client):
     # What it reads and what it lists are the same
     for n, (name, word) in means.items():
         reads = re.search(rf'(?:strncmp\(line, |arg\(line, )"{word}(?:\\t)?"', daemon) is not None
-        if reads != (n in [i for i, _ in listed]):
+        # A number given to a branch of its own: it keeps its place here
+        if reads != (n in [i for i, what in listed if 'not read here' not in what]):
             bad.append(f'src/mp4d/mp4d.c: {name} is {"read" if reads else "not read"}, '
                        f'and {n} is {"not " if reads else ""}in the list')
 

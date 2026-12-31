@@ -2126,6 +2126,35 @@ void book_key(int al, char *out, size_t n)
 
 /* A place is "<seconds>\t<file>", the file by its name rather than its number
  * so a file added to the folder later moves nothing, or "finished". */
+static void book_when_key(int al, char *out, size_t n)
+{
+	const char *p = g_mp4.tracks[g_mp4.albums[al].first].path;
+	const char *slash = strrchr(p, '/');
+
+	snprintf(out, n, "bookwhen.%.*s", slash ? (int)(slash - p) : 0, p);
+}
+
+bool book_backs(void) { return db_get_int(db_dev(), "mp4.book_back", 1) != 0; }
+void book_backs_set(bool on) { db_set_int(db_dev(), "mp4.book_back", on); }
+
+double book_back(int al)
+{
+	char key[LIB_PATH + 16], val[32];
+	long long away;
+
+	if (al < 0 || al >= g_mp4.nalbums || !g_mp4.albums[al].book || !book_backs()) return 0;
+	book_when_key(al, key, sizeof key);
+	if (!db_get_str(db_dev(), key, val, sizeof val, NULL)) return 0;
+	away = (long long)time(NULL) - atoll(val);
+	return away < 60 ? 0 : away < 3600 ? 5 : 30;
+}
+
+/* ...of the book that is on, as it plays on from a pause */
+static double book_back_now(void)
+{
+	return book_back(ml_album_of(&g_mp4, mp4c_track(mp4c_now()->index)));
+}
+
 static void book_write(int al, const char *track, double at)
 {
 	char key[LIB_PATH + 8], val[LIB_PATH + 32];
@@ -2306,6 +2335,14 @@ void book_keep(bool now)
 	if (now || al != g_bk.al || mn->index != g_bk.index || mn->state != g_bk.st ||
 	    fabs(mn->at - g_bk.at) >= 30) {
 		book_write(al, track, mn->at);
+		/* When it was last heard: not while it stays paused */
+		if (mn->state == MU_PLAYING || (al == g_bk.al && g_bk.st == MU_PLAYING)) {
+			char key[LIB_PATH + 16], val[32];
+
+			book_when_key(al, key, sizeof key);
+			snprintf(val, sizeof val, "%lld", (long long)time(NULL));
+			db_set_str(db_dev(), key, val);
+		}
 		g_bk.al = al;
 		g_bk.index = mn->index;
 		g_bk.st = mn->state;
@@ -2589,6 +2626,7 @@ static void mp4_setup(bool shot, bool route, const char *mode)
 	 * instead - see mp4_covers_settle. */
 	mp4c_init(shot ? "" : bin, P_CARD);
 	mp4c_on_before_heard(route ? aout_before_mp4 : NULL);
+	mp4c_back_by(book_back_now);
 	mp4c_names_by(mp4_track_names);
 	mp4c_places_by(vidstate_place_of);
 	mp4c_speeds_by(vplay_speed_of);

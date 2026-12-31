@@ -39,6 +39,10 @@ void slp_set(slp_timer *s, slp_kind k, unsigned now_ms);
  * timer is off from then on. A timed one due with nothing playing just
  * goes off. */
 bool slp_due(slp_timer *s, unsigned now_ms, bool playing, double at_s, double len_s);
+/* What plays goes quiet in a timed one's last minute: the milliseconds left
+ * of it, 0 before it, and for one that goes by the song */
+#define SLP_FADE_MS 60000
+int  slp_fade_ms(const slp_timer *s, unsigned now_ms);
 /* The whole minutes a timed one has left, rounded up; 0 for the others */
 int  slp_left_min(const slp_timer *s, unsigned now_ms);
 

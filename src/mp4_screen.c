@@ -9,6 +9,7 @@
 #include "menu.h"
 #include "theme.h"
 #include "mpage.h"
+#include "music_screen.h"
 #include "menukeys_screen.h"   /* mk_locked */
 
 #include "aout_route.h"
@@ -730,10 +731,13 @@ static mp4_exit book_play(app *a, int al, int file)
 	const int current = book_current(al);
 	if (current < 0 || (file >= 0 && current != file)) {
 		double at = 0;
-		if (file < 0) file = book_place(al, &at);
+		const bool resume = file < 0;
+
+		if (resume) file = book_place(al, &at);
 		const char **paths = calloc((size_t)b->n, sizeof *paths);
 		if (!paths) { uisound_play(DS_SOUND_DENY); return MP4_BACK; }
 		for (int i = 0; i < b->n; i++) paths[i] = g_mp4.tracks[b->first + i].path;
+		if (resume) mp4c_back_next(book_back(al));
 		mp4_play(paths, b->n, file, at, true, book_speed(al), g_mp4.artists[mp4_artist_of(al)].name, b->name);
 		free(paths);
 	}
@@ -830,7 +834,7 @@ static int book_hints(mpage *p, key_hint *h)
 	const book_page *c = p->ctx;
 	int n = 0;
 	h[n++] = (key_hint){ "A", T(S_MP4_HINT_PLAY) };
-	if (c->books || lock_allowed()) h[n++] = (key_hint){ "X", T(S_GAMES_DETAILS) };
+	if (c->books || book_current(c->al) >= 0) h[n++] = (key_hint){ "X", T(S_GAMES_DETAILS) };
 	if (!c->books && book_current(c->al) >= 0) {
 		h[n++] = (key_hint){ "L1/R1", T(mp4c_chapters() > 1 ? S_MP4_HINT_CHAPTER : S_MP4_HINT_FILE) };
 		h[n++] = (key_hint){ KEYHINT_LEFT_RIGHT, T(S_MP4_HINT_SEEK) };
@@ -854,8 +858,11 @@ static bool book_accept(app *a, mpage *p, mp4_exit *how)
 static bool book_details(app *a, mpage *p, mp4_exit *how)
 {
 	const book_page *c = p->ctx;
-	if (c->books) return mpage_after(a, mp4_home_book(a, c->books[p->cursor], true), how);
-	if (mp4_keys(a)) mp4_locked(a);
+	const int al = c->books ? c->books[p->cursor] : c->al;
+
+	/* Its files' own page has the book's Details only while it is on */
+	if (!c->books && book_current(al) < 0) { uisound_play(DS_SOUND_DENY); return false; }
+	if (mpage_after(a, mp4_book_more(a, al, !c->books, mpage_under, p), how)) return true;
 	if (!a->running || g_mp4_gone) { *how = MP4_CLOSE; return true; }
 	return false;
 }
@@ -883,6 +890,63 @@ mp4_exit mp4_home_book(app *a, int al, bool chapters)
 	double at;
 	if (file < 0) file = book_place(al, &at);
 	return book_rows(a, &c, file);
+}
+
+typedef struct { int al; bool now; int id[8]; ds_bottom_row row[8]; } book_more;
+enum { BM_PLAY, BM_BACK, BM_SLEEP, BM_FILES, BM_LOCK };
+
+static void book_more_rows(bottom_run *b)
+{
+	book_more *c = b->ctx;
+	int n = 0;
+
+#define ROW(what, ...) (c->id[n] = (what), c->row[n++] = (ds_bottom_row){ __VA_ARGS__ })
+	if (c->now) {
+		ROW(BM_BACK, .word = T(S_MP4_BOOK_BACK), .value = T(book_backs() ? S_MENU_ON_TITLE : S_MENU_OFF_TITLE));
+		ROW(BM_SLEEP, .word = T(S_MP4_SLEEP), .value = music_sleep_text());
+	} else {
+		double at;
+
+		ROW(BM_PLAY, .word = T(book_current(c->al) >= 0 || book_place(c->al, &at) > 0 || at > 0 ? S_GAMES_RESUME : S_MP4_HINT_PLAY));
+	}
+	ROW(BM_FILES, .word = T(S_MP4_BOOK_FILES));
+	if (c->now) ROW(BM_LOCK, .word = T(S_SYSMENU_MP4_LOCK), .dead = !lock_allowed());
+#undef ROW
+	b->m.row = c->row;
+	b->m.nrows = n;
+}
+
+static bool book_more_turn(bottom_run *b, int row, int d)
+{
+	const book_more *c = b->ctx;
+
+	if (c->id[row] == BM_BACK) book_backs_set(!book_backs());
+	else if (c->id[row] == BM_SLEEP) music_sleep_turn(d);
+	else return false;
+	return true;
+}
+
+mp4_exit mp4_book_more(app *a, int al, bool now, void (*under)(app *, void *), void *ctx)
+{
+	const unsigned gen = g_mp4_gen;
+	book_more c = { .al = al, .now = now };
+	bottom_run b = { .under = under, .under_ctx = ctx, .rows = book_more_rows, .turn = book_more_turn, .ctx = &c };
+	const char *author;
+	int k;
+
+	if (al < 0 || al >= g_mp4.nalbums || !g_mp4.albums[al].book) return MP4_BACK;
+	b.m.title = g_mp4.albums[al].name;
+	author = g_mp4.artists[mp4_artist_of(al)].name;
+	if (*author && strcmp(author, b.m.title)) b.m.line[b.m.nlines++] = author;
+	k = bottom_menu_run(a, &b, true);
+	if (k == BOTTOM_GONE || !a->running || g_mp4_gone) return MP4_CLOSE;
+	if (gen != g_mp4_gen) return MP4_REBUILT;
+	if (k < 0) return MP4_BACK;
+	if (c.id[k] == BM_LOCK) {
+		mp4_locked(a);
+		return !a->running || g_mp4_gone ? MP4_CLOSE : MP4_BACK;
+	}
+	return mp4_home_book(a, al, c.id[k] == BM_FILES);
 }
 
 mp4_exit mp4_books(app *a)

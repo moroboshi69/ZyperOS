@@ -64,6 +64,7 @@ static unsigned g_qleft;            /* mp4c_queue_left */
 static int     g_qn;
 static muq     g_order;             /* which of them plays when: the mode */
 static muq_mode g_mode = MUQ_IN_ORDER;
+static int      g_aside_mode = -1;     /* the mode of the songs beside the queue as they start, -1 none */
 static muq_mode g_video_mode = MUQ_IN_ORDER;   /* videos' own: no shuffle */
 static int     g_pending;           /* a PLAY waiting for the connection */
 static bool    g_advanced;          /* the next track is asked for; see event() */
@@ -119,6 +120,10 @@ static char     g_chan_sent[8];     /* the channels last asked for, "" none yet 
 /* The equalizer last asked for, as EQ carries it ("5,2,0,0,1 live=1"); ""
  * none yet */
 static char     g_eq_sent[40];
+static bool     g_fade_on;          /* FADE asked for, and the player told */
+static mu_state g_fade_state;       /* ...in this state */
+static double   g_back_next;        /* mp4c_back_next, for one PLAY */
+static double (*g_back_fn)(void);
 static int      g_gain_sent = -1;   /* the boost's gain last sent, dB */
 static bool     g_asked;            /* PLAY or RESUME sent, not yet answered */
 static void   (*g_before_heard)(void);
@@ -207,6 +212,7 @@ static void drop(const char *why, int err)
 	g_eq_sent[0] = '\0';
 	/* And with no boost */
 	g_gain_sent = -1;
+	g_fade_on = false;
 	/* And with nobody watching, or looking at bars. */
 	g_show = -1;
 	g_bands_sent = -1;
@@ -347,6 +353,7 @@ static void now_for(const char *q)
 static void play_current(void)
 {
 	int t = muq_current(&g_order), sound = -1, subs = -1;
+	char back[32] = "";
 	char tracks[48] = "";
 	const char *q;
 
@@ -373,10 +380,12 @@ static void play_current(void)
 	 * one the queue moved on to, from its beginning. */
 	if (g_videos && g_tracks_fn) g_tracks_fn(q, &sound, &subs);
 	if (sound >= 0 || subs >= 0) snprintf(tracks, sizeof tracks, "\tsound=%d\tsubs=%d", sound, subs);
+	if (g_back_next > 0) snprintf(back, sizeof back, "\tback=%.1f", g_back_next);
+	g_back_next = 0;
 	g_play_id = run_new();
 	g_wind = 0;                    /* a new file begins at its own pace */
-	sendf("PLAY\tpath=%s/%s\tat=%.1f\tspeed=%.2f%s%s\tplay=%u", g_root, q, g_start_at, g_speed,
-	      g_start_held ? "\tpaused=1" : "", tracks, g_play_id);
+	sendf("PLAY\tpath=%s/%s\tat=%.1f\tspeed=%.2f%s%s%s\tplay=%u", g_root, q, g_start_at, g_speed,
+	      g_start_held ? "\tpaused=1" : "", back, tracks, g_play_id);
 	snprintf(g_before, sizeof g_before, "%s", g_played);
 	snprintf(g_played, sizeof g_played, "%s", q);
 	g_sound_now = sound;
@@ -969,7 +978,7 @@ void mp4c_play(const char *const *paths, int n, int start, double at, bool book,
 	if (!g_videos_call) g_videos = false;
 	g_speed = speed >= 0.5 && speed <= 2.0 ? speed : 1.0;
 	muq_init(&g_order, k, start >= 0 && start < k ? start : 0,
-	         book ? MUQ_IN_ORDER : g_videos ? g_video_mode : g_mode, plat_now_ms() * 2654435761u + 1);
+	         book ? MUQ_IN_ORDER : g_videos ? g_video_mode : g_aside_mode >= 0 ? (muq_mode)g_aside_mode : g_mode, plat_now_ms() * 2654435761u + 1);
 	g_lost.live = false;
 	g_skips = 0;
 	g_start_at = at > 0 ? at : 0;
@@ -1103,12 +1112,17 @@ static mp4hand g_aside_queue;
 bool mp4c_aside_on(void) { return g_aside; }
 bool mp4c_waiting(void) { return g_pending || g_asked; }
 
+static void aside_begin(void)
+{
+	if (!g_aside) g_aside_had = mp4c_hand_out(&g_aside_queue);
+	g_aside = true;
+}
+
 static void aside(const char *path, double at, bool held)
 {
 	const muq_mode was = g_video_mode;
 
-	if (!g_aside) g_aside_had = mp4c_hand_out(&g_aside_queue);
-	g_aside = true;
+	aside_begin();
 	g_video_mode = MUQ_IN_ORDER;
 	g_start_held = held;
 	mp4c_play_videos(&path, 1, 0, at, 1.0, "", "");
@@ -1117,6 +1131,20 @@ static void aside(const char *path, double at, bool held)
 
 void mp4c_aside(const char *path) { aside(path, 0, false); }
 void mp4c_aside_held(const char *path, double at) { aside(path, at, true); }
+
+void mp4c_aside_songs(const char *const *paths, int n, bool shuffled)
+{
+	aside_begin();
+	g_aside_mode = shuffled ? MUQ_SHUFFLE : MUQ_REPEAT_ALL;
+	mp4c_play(paths, n, shuffled && n > 0 ? (int)((plat_now_ms() * 2654435761u >> 7) % (unsigned)n) : 0, 0, false, 1.0, NULL, NULL);
+	g_aside_mode = -1;
+}
+
+void mp4c_aside_quiet(void)
+{
+	aside_begin();
+	mp4c_stop();
+}
 
 void mp4c_aside_end(void)
 {
@@ -1232,10 +1260,31 @@ void mp4c_snap(const char *path, int vol, bool hold)
 	snap_send();
 }
 
+void mp4c_fade(int ms)
+{
+	const bool again = ms > 0 && g_now.state == MU_PLAYING && g_fade_state != MU_PLAYING;
+
+	g_fade_state = g_now.state;
+	if (g_fd < 0 || !g_sink_said[0] || ((ms > 0) == g_fade_on && !again)) return;
+	g_fade_on = ms > 0;
+	sendf("FADE\tms=%d", ms > 0 ? ms : 0);
+}
+
+void mp4c_back_next(double seconds) { g_back_next = seconds; }
+void mp4c_back_by(double (*fn)(void)) { g_back_fn = fn; }
+
 void mp4c_toggle(void)
 {
 	if (g_now.state == MU_PLAYING) sendf("PAUSE");
 	else if (g_now.state == MU_PAUSED) {
+		const double back = g_book && g_back_fn ? g_back_fn() : 0;
+
+		if (back > 0) {
+			const int c = mp4c_chapter_now();
+			const double from = c >= 0 ? g_ch_at[c] : 0;
+
+			seek_to(g_now.at - back > from ? g_now.at - back : from);
+		}
 		g_asked = true;
 		if (g_before_heard) g_before_heard();   /* see play_current */
 		sendf("RESUME");

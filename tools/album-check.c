@@ -165,6 +165,13 @@ static void slideshow(void)
 	ck(ashow_step(&s, t0 + DS_MS_HOLD_SHOW + 5000 + DS_MS_SHOW_FADE, true, false) && s.at == 0 && s.next == 1 && !s.fading, "and the next is on");
 	ck(ashow_step(&s, t0 + 20000, false, true) && s.at == 0 && s.next == 2, "one that cannot be read is passed over");
 	ck(ashow_step(&s, t0 + 20001, false, true) && s.next == 0 && !ashow_step(&s, t0 + 90000, true, false), "with none that reads, the one on stays");
+	ashow_begin(&s, 4, 0, t0);
+	ashow_go(&s, 3, t0 + 100);
+	ck(!ashow_step(&s, t0 + 200, false, false) && !s.fading && !ashow_step(&s, t0 + 300, true, false) && s.fading && s.next == 3, "one asked for comes as it is read");
+	ck(ashow_step(&s, t0 + 300 + DS_MS_SHOW_FADE, true, false) && s.at == 3 && s.next == 0 && !ashow_step(&s, t0 + 400 + DS_MS_SHOW_FADE, true, false) && !s.fading, "and has a whole time of its own");
+	ashow_begin(&s, 3, 0, t0);
+	ashow_wait(&s, 60000);
+	ck(!ashow_step(&s, t0 + 60000 + DS_MS_HOLD_SHOW - 1, true, false) && !s.fading && !ashow_step(&s, t0 + 60000 + DS_MS_HOLD_SHOW, true, false) && s.fading, "paused, its time waits");
 	ashow_begin(&s, 1, 0, t0);
 	ck(s.next == 0 && !ashow_step(&s, t0 + 60000, true, false), "one picture alone stays");
 }

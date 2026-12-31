@@ -62,8 +62,10 @@ double dec_len(const dec *d) { return d->len; }
 bool dec_video(const dec *d, int *w, int *h) { *w = d->song ? 0 : 640; *h = d->song ? 0 : 360; return !d->song; }
 int dec_sound(const dec *d) { return d->sound; }
 const char *dec_tag(const dec *d, const char *key) { (void)d; (void)key; return ""; }
-int dec_chapters(const dec *d) { (void)d; return 0; }
-double dec_chapter_at(const dec *d, int i) { (void)d; (void)i; return 0; }
+/* A file named "book..." has chapters at 0, 40 and 70 seconds */
+static int chaps;
+int dec_chapters(const dec *d) { (void)d; return chaps; }
+double dec_chapter_at(const dec *d, int i) { (void)d; return i * 30 + (i ? 10 : 0); }
 const char *dec_chapter_title(const dec *d, int i) { (void)d; (void)i; return ""; }
 void dec_close(dec *d) { free(d); }
 
@@ -102,6 +104,10 @@ void vid_close(void) {}
 void vid_clock(double at, bool playing, double speed) { (void)at; (void)playing; (void)speed; }
 void vid_show(bool on) { (void)on; }
 bool vid_ready(void) { return true; }
+void vid_wind(double rate, double at, double len) { (void)rate; (void)at; (void)len; }
+double vid_wind_at(void) { return 0; }
+void vid_step(int by) { (void)by; }
+bool vid_stepped(double *at) { (void)at; return false; }
 bool far_is(const char *path) { (void)path; return false; }
 bool far_waits(void) { return false; }
 bool (*dec_stop)(void *ctx);
@@ -156,9 +162,9 @@ static const char *until(bool paused)
 	return is;
 }
 
-static void begin(const char *path, double at, bool paused)
+static void begin(const char *path, double at, double back, bool paused)
 {
-	qcmd q = { .c = C_PLAY, .at = at, .speed = 1, .paused = paused, .sound = -1, .subs = -1 };
+	qcmd q = { .c = C_PLAY, .at = at, .back = back, .speed = 1, .paused = paused, .sound = -1, .subs = -1 };
 
 	pthread_mutex_lock(&S.mu);
 	S.ev_end = S.ev_state = S.ev_meta = 0;
@@ -190,15 +196,15 @@ int main(void)
 	S.speed = 1.0;
 	if (pthread_create(&th, NULL, player, NULL)) return 2;
 
-	begin("100", 0, false);
+	begin("100", 0, 0, false);
 	ends("from its start", "END", "0", 100);
-	begin("100", 50, false);
+	begin("100", 50, 0, false);
 	ends("from a place in it", "END", "50", 50);
-	begin("100", 5000, false);
+	begin("100", 5000, 0, false);
 	ends("a place past its end: from its start, once", "END", "5000 0", 100);
-	begin("0", 5000, false);
+	begin("0", 5000, 0, false);
 	ends("a file with nothing in it does not open for ever: it cannot be played", "ERROR", "5000 0", 0);
-	begin("broken", 5000, false);
+	begin("broken", 5000, 0, false);
 	ends("a card that cannot be read is an error, not a start over", "ERROR", "5000", 0);
 
 	/* Only the launcher knows whether another song follows a broken one.
@@ -206,7 +212,7 @@ int main(void)
 	pthread_mutex_lock(&S.mu);
 	S.client = true;
 	pthread_mutex_unlock(&S.mu);
-	begin("100-cut", 0, false);
+	begin("100-cut", 0, 0, false);
 	ends("a video fails after the first sound", "ERROR", "0", 10);
 	CHECK(!playing, "a broken video leaves the next game quiet");
 	/* No announce between the failure and the replacement local PLAY.
@@ -229,24 +235,24 @@ int main(void)
 	response[bytes] = 0;
 	CHECK(strstr(response, "STATE\tstate=paused\tpath=50\tplay=77") && !strstr(response, "ERROR"),
 	      "an old error followed a new local PLAY: %s", response);
-	begin("100-song-cut", 0, false);
+	begin("100-song-cut", 0, 0, false);
 	ends("a song fails after the first sound", "ERROR", "0", 10);
 	CHECK(playing, "a broken song lets the game through before the next track");
 	pthread_mutex_lock(&S.mu);
 	S.client = false;
 	pthread_mutex_unlock(&S.mu);
-	begin("100-song-cut", 0, false);
+	begin("100-song-cut", 0, 0, false);
 	ends("no launcher to advance the song", "ERROR", "0", 10);
 	CHECK(!playing, "a broken song with no listener leaves the next game quiet");
 
 	/* Held where it opened (after a power-off), and then let go */
-	begin("100", 5000, true);
+	begin("100", 5000, 0, true);
 	CHECK(!strcmp(until(true), "held"), "it never opened held");
 	send_cmd(&resume);
 	ends("held at a place past its end", "END", "5000 5000 0", 100);
 
 	/* Sent past the end by hand, it is over */
-	begin("100", 50, true);
+	begin("100", 50, 0, true);
 	CHECK(!strcmp(until(true), "held"), "it never opened held");
 	send_cmd(&past);
 	send_cmd(&resume);
@@ -254,7 +260,7 @@ int main(void)
 
 	/* Another language picked: META says the one that plays, not the one
 	 * the file was opened with */
-	begin("100", 50, true);
+	begin("100", 50, 0, true);
 	CHECK(!strcmp(until(true), "held"), "it never opened held");
 	pthread_mutex_lock(&S.mu);
 	CHECK(S.heard_si == 1, "opened with sound %d", S.heard_si);
@@ -266,13 +272,29 @@ int main(void)
 	CHECK(S.heard_si == 2, "another sound picked, and %d is said", S.heard_si);
 	pthread_mutex_unlock(&S.mu);
 
+	/* A book gone back to after a break: a little before its place, but not
+	 * before the chapter it is in. Its first open is only to know them. */
+	chaps = 3;
+	{
+		static const struct { double at, back; const char *opens; double secs; } B[] = {
+			{ 95, 5, "95 90", 10 }, { 75, 30, "75 70", 30 }, { 70, 30, "70", 30 }, { 20, 30, "20 0", 100 },
+			{ 95, 0, "95", 10 }, { 0, 30, "0", 100 },
+		};
+
+		for (size_t i = 0; i < sizeof B / sizeof *B; i++) {
+			begin("100-song", B[i].at, B[i].back, false);
+			ends("a book after a break", "END", B[i].opens, B[i].secs);
+		}
+	}
+	chaps = 0;
+
 	/* The next one asked for in a file's last half second: that file does
 	 * not end over it. Held in that time, it ends once let go */
 	{
 		const qcmd next = { .c = C_PLAY, .path = "50", .speed = 1, .paused = true, .sound = -1, .subs = -1 };
 		const qcmd hold = { .c = C_PAUSE };
 
-		begin("100", 0, true);
+		begin("100", 0, 0, true);
 		CHECK(!strcmp(until(true), "held"), "it never opened held");
 		late = &next;
 		send_cmd(&resume);
@@ -281,7 +303,7 @@ int main(void)
 		CHECK(!S.ev_end && !strcmp(S.path, "50"), "the next one asked for at the end: ended %d, on %s", S.ev_end, S.path);
 		pthread_mutex_unlock(&S.mu);
 		late = &hold;
-		begin("100", 0, false);
+		begin("100", 0, 0, false);
 		CHECK(!strcmp(until(true), "held"), "held at the end");
 		pthread_mutex_lock(&S.mu);
 		CHECK(!S.ev_end, "held at the end, and it ended");

@@ -692,6 +692,11 @@ void xfer_screen_way(app *a, int way);
 extern app *g_logs_app;
 const char *b_legend(str_id word);
 int book_place(int al, double *at);
+/* Rewind After a Break: how far a book goes back as it is played again, by
+ * how long it was away; and whether it does (kept, on) */
+double book_back(int al);
+bool book_backs(void);
+void book_backs_set(bool on);
 double book_speed(int al);
 void mp4_play_videos(const char *const *paths, int n, int start,
                       const char *artist, const char *album);

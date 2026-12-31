@@ -410,7 +410,7 @@ int sys_menu_mp4_rows(sm_mp4_place place, bool music, bool videos, bool no_wifi,
 		out[n++] = SMM_TAPE;
 		out[n++] = SMM_RULE;
 	}
-	if (music) out[n++] = SMM_SLEEP;
+	if (music || !videos) out[n++] = SMM_SLEEP;
 	if (videos) out[n++] = SMM_REPEAT;
 	out[n++] = SMM_EQ;
 	out[n++] = SMM_LOCK;

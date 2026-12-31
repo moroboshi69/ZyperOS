@@ -7,6 +7,7 @@
 #include <stdio.h>
 
 #include "../src/mp4sleep.h"
+#include "../src/mp4d/fade.h"
 
 static int fails;
 
@@ -52,6 +53,36 @@ int main(void)
 	CHECK(slp_due(&s, t0 + 6000, true, 180 - SLP_TAIL_S + 0.01, 180) && s.kind == SLP_OFF, "End of Song: not due in the song's last moments");
 	slp_set(&s, SLP_KINDS, t0);
 	CHECK(s.kind == SLP_OFF, "a kind that is none was kept");
+
+	/* The last minute goes quiet, and what plays is whole again as it is let go */
+	slp_set(&s, SLP_15, t0);
+	CHECK(!slp_fade_ms(&s, t0) && !slp_fade_ms(&s, t0 + 14 * 60000 - 1) && slp_fade_ms(&s, t0 + 14 * 60000) == 60000 &&
+	      slp_fade_ms(&s, t0 + 15 * 60000 - 500) == 500, "the last minute's fade");
+	slp_set(&s, SLP_SONG, t0);
+	CHECK(!slp_fade_ms(&s, t0), "End of Song fades");
+	{
+		static int16_t buf[2 * 1000];
+		fade f = FADE_WHOLE;
+		int last = 32767, up = 0, k, i;
+
+		for (i = 0; i < 2000; i++) buf[i] = -20000;
+		fade_run(&f, buf, 1000, 48000);
+		CHECK(buf[0] == -20000 && buf[1999] == -20000, "whole, and the samples are touched");
+		fade_to(&f, 1000);
+		for (k = 0; k < 48; k++) {
+			for (i = 0; i < 2000; i++) buf[i] = 20000;
+			fade_run(&f, buf, 1000, 48000);
+			for (i = 0; i < 2000; i++) { up += buf[i] > last; last = buf[i]; }
+			if (k == 23) CHECK(last > 4800 && last < 5200, "half way it is at a quarter, not %d", last);
+		}
+		CHECK(!up && last < 5, "it goes quiet evenly to nothing: %d up, %d left", up, last);
+		fade_to(&f, 0);
+		for (k = 0; k < 10; k++) {
+			for (i = 0; i < 2000; i++) buf[i] = 20000;
+			fade_run(&f, buf, 1000, 48000);
+		}
+		CHECK(buf[1999] == 20000 && f.x == 1, "whole again in %d ms: %d", FADE_BACK_MS, buf[1999]);
+	}
 
 	/* From one process to the next (MP4 over your PICO-8), each with a clock
 	 * of its own: a timed one is due at the same moment */

@@ -21,6 +21,11 @@
  *                [sound=]  [subs=]           the streams to hear and to read the
  *                                            words of, -1 or none said for the
  *                                            file's own first sound and no words
+ *                [back=]                     that many seconds before `at`, but not
+ *                                            before the chapter `at` is in: a
+ *                                            book gone back to after a break
+ *        FADE    ms=                         what plays goes quiet over ms of it
+ *                                            (fade.h); 0, and it is whole again
  *        SOUND   stream=                     another sound track of what is open,
  *        SUBS    stream=                     another text track, or -1
  *        PAUSE | RESUME | STOP
@@ -48,11 +53,13 @@
  *        INDEX   card=  run=                 read every song's tags (index.h);
  *                                            run is the asker's number for it
  *        INDEX   stop=1                      stop that run
- *   out  READY   proto=11                    3 added CHANNELS, 4 VIDEO, 5 EQ, 6 BANDS,
+ *   out  READY   proto=13                    3 added CHANNELS, 4 VIDEO, 5 EQ, 6 BANDS,
  *                                            7 PLAY paused=1, 8 INDEX's run,
  *                                            9 SOUND and SUBS, 10 PLAY's optional
  *                                            play= echoed in STATE, ERROR and END,
- *                                            11 WIND and STEP
+ *                                            11 GAME_HOLD (not read here),
+ *                                            12 WIND and STEP, 13 FADE and PLAY's
+ *                                            back=
  *        INDEX   done= n= songs= end= changed= run= videos=
  *                                            where the run stands; the last one
  *                                            again to each new connection
@@ -98,6 +105,7 @@
 #include "bands.h"
 #include "cover.h"
 #include "dec.h"
+#include "fade.h"
 #include "far.h"
 #include "index.h"
 #include "../eqdsp.h"
@@ -158,7 +166,7 @@ static struct {
  * So repeats of the SAME verb still merge, where the newest is the only one
  * that means anything - SEEK, SPEED, SINK, SOUND, SUBS - and everything else waits its turn. */
 #define QCAP 16
-typedef struct { cmd c; char path[PATH_MAX_]; char dev[128]; double at, speed; bool paused; int sound, subs; unsigned play; } qcmd;
+typedef struct { cmd c; char path[PATH_MAX_]; char dev[128]; double at, back, speed; bool paused; int sound, subs; unsigned play; } qcmd;
 static qcmd Q[QCAP];
 static int  q_head, q_len;               /* under S.mu */
 
@@ -243,6 +251,7 @@ static void mix_channels(int16_t *buf, int n)
  * written set: it reads the count, the bands, and the count again. */
 static int8_t g_eq_want[EQ_BANDS];
 static volatile unsigned g_eq_gen;
+static int g_fade_want;            /* FADE's ms, as g_gain_want */
 static int g_gain_want;            /* the volume boost's gain, dB: the socket writes, the player reads */
 /* While the Equalizer page is open the player keeps only about this much
  * queued, so a step is heard in under a tenth of a second (EQ live=1); the
@@ -275,6 +284,12 @@ static void eq_follow(eq_state *e, int16_t *buf, int n)
 		eq_gain(e, pcm_boost(db) ? 0 : db);
 	}
 	eq_run(e, buf, n);
+	{
+		static fade f = FADE_WHOLE;
+
+		fade_to(&f, __atomic_load_n(&g_fade_want, __ATOMIC_RELAXED));
+		fade_run(&f, buf, n, DEC_RATE);
+	}
 }
 
 /* The page open: no more than EQ_LIVE_FRAMES queued before the next chunk
@@ -505,10 +520,14 @@ static void handle(const qcmd *q)
 		drop();
 		g_first = true;
 		if (reopen(q->at)) {
+			const double from = dec_back(g_dec, q->at, q->back);
+
+			/* Where the chapter begins is known with the file open */
+			if (from < q->at && !reopen(from)) break;
 			g_first = false;
 			g_await = true;
 			snapshot();
-			S.at_place = q->at > 0;
+			S.at_place = from > 0;
 			/* Held where it opened, nothing written to the device: a
 			 * RESUME plays from S.heard, which reopen set to `at`, and a
 			 * video's first picture there goes out paused as after a
@@ -1006,6 +1025,16 @@ static void command(int fd, const char *line)
 		                 __ATOMIC_RELAXED);
 		return;
 	}
+	if (!strncmp(line, "FADE", 4) && (line[4] == '\t' || !line[4])) {
+		/* The Sleep Timer's last minute (the launcher's src/mp4sleep.h) */
+		char v[12];
+		long ms;
+
+		arg(line, "ms", v, sizeof v);
+		ms = strtol(v, NULL, 10);
+		__atomic_store_n(&g_fade_want, ms > 0 && ms <= FADE_MOST_MS ? (int)ms : 0, __ATOMIC_RELAXED);
+		return;
+	}
 	if (!strncmp(line, "EQ", 2) && (line[2] == '\t' || !line[2])) {
 		/* As CHANNELS: bytes the player takes at its next chunk, nothing
 		 * queued behind a seek. Anything but five whole numbers changes
@@ -1108,6 +1137,7 @@ static void command(int fd, const char *line)
 		arg(line, "play", v, sizeof v); q.play = (unsigned)strtoul(v, NULL, 10);
 		arg(line, "path", q.path, sizeof q.path);
 		arg(line, "at", v, sizeof v);    q.at = atof(v);
+		arg(line, "back", v, sizeof v);  q.back = atof(v);
 		arg(line, "speed", v, sizeof v); q.speed = atof(v);
 		arg(line, "paused", v, sizeof v); q.paused = v[0] == '1';
 		q.sound = arg_stream(line, "sound");
@@ -1370,7 +1400,7 @@ int main(void)
 				have = 0;
 				g_bands_on = 0;           /* until this one asks */
 				g_client_stuck = 0;       /* the one before it, if it was */
-				send_line(cfd, "READY\tproto=11");
+				send_line(cfd, "READY\tproto=13");
 				announce(cfd, 1);
 				index_say(cfd, 1);
 			}

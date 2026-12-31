@@ -30,6 +30,9 @@ extern bool g_mp4_paged;
 /* The list of books, and the home panel's direct play and chapter actions. */
 mp4_exit mp4_books(app *a);
 mp4_exit mp4_home_book(app *a, int al, bool chapters);
+/* X on a book: Play, and its files. Over Now Playing, on the book that is on:
+ * Rewind After a Break, the Sleep Timer, its files and Lock Screen. */
+mp4_exit mp4_book_more(app *a, int al, bool now, void (*under)(app *, void *), void *ctx);
 char *albums_wanted(size_t *len, char *why, size_t wn);
 char *album_pick(int id, const char *json, size_t n, size_t *len,
                  char *why, size_t wn);

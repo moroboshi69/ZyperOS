@@ -498,7 +498,7 @@ class Daemon:
                 self.conn, _ = self.sock.accept()
             except OSError:
                 return
-            self.say('READY\tproto=11')
+            self.say('READY\tproto=13')
             self.state('stopped')
             self.say('SINK\tdevice=default')
             for line in self.conn.makefile():

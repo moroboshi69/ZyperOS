@@ -9,7 +9,7 @@
 #include "mp4moved.h"
 
 const char *const PATHROWS_PLACES[] = {
-	"book.", "bookspeed.", VIDKEY_PLACE, VIDKEY_SEEN, VIDKEY_DELAY, "videospeed.", NULL,
+	"book.", "bookspeed.", "bookwhen.", VIDKEY_PLACE, VIDKEY_SEEN, VIDKEY_DELAY, "videospeed.", NULL,
 };
 
 typedef struct { char *key, *val, *to; } row_was;

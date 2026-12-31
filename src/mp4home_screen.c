@@ -592,7 +592,7 @@ static bool more(app *a, mpage *p, mp4_exit *how)
 	if (f->kind == MH_CAPTURES)
 		got = album_page_on(a, ALB_CAPTURES, f->path, true);
 	else if (f->kind == MH_BOOKS)
-		got = mp4_home_book(a, f->al, true);
+		got = mp4_book_more(a, f->al, false, mpage_under, p);
 	else if (f->kind == MH_MUSIC)
 		return music_song_more(a, p, g_mp4.tracks[f->track].path, how);
 	else

@@ -2183,7 +2183,8 @@ for _name, _arg in (("album-library", "library"), ("album-library-scrolled", "li
                     ("album-zoom-out", "zoom-1"), ("album-zoom-months", "zoom-2"), ("album-zoom-years", "zoom-3"),
                     ("album-reading", "reading"), ("album-shortcuts", "shortcuts"),
                     ("album-shortcut-wait", "shortcut-wait"), ("album-slideshow", "slideshow"),
-                    ("album-slideshow-fade", "slideshow-fade")):
+                    ("album-slideshow-fade", "slideshow-fade"), ("album-slideshow-keys", "slideshow-keys"),
+                    ("album-slideshow-details", "slideshow-details"), ("album-slideshow-music", "slideshow-music")):
     EXTRA.setdefault(_name, ("demo", "PS1", ["--album", _arg]))
     SHOT_TEXT[_name] = _ALBUM
 # A game's details with Change Cover, and its page on the game's own

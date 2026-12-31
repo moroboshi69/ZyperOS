@@ -2767,7 +2767,7 @@ void album_shot(app *a)
 		}
 	}
 	if (!strncmp(name, "slideshow", 9)) {
-		album_show_shot(&st, !strcmp(name, "slideshow-fade"));
+		album_show_shot(&st, name + 9);
 		return;
 	}
 	if (!strncmp(name, "viewer", 6) || !strncmp(name, "sheet", 5)) {
