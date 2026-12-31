@@ -567,6 +567,15 @@ def r36splus():
     slab_lessons("r36splus", R36S_LIT_SIDE)
 
 
+def r36max():
+    """The R36Max's own handheld, a first draft: the R36S's layout with its
+    ball FN, the sticks under SELECT and START, and four shoulders on the
+    ledge"""
+    print("on the R36Max: its own handheld beside each lesson, its key lit where it is, "
+          "the shoulders from the back")
+    slab_lessons("r36max", R36S_LIT_SIDE)
+
+
 def rgb20s():
     """The Powkiddy RGB20S's own handheld: the R36S's kind of body with its
     own layout (the sticks under the glass, FN a pill under SELECT and START,
@@ -1008,7 +1017,7 @@ def smartpros():
 
 
 HANDHELD = {"pixel2": lambda: (pixel2(), devices()), "brick": brick, "smartpro": smartpro, "r36s": r36s,
-            "g350": g350, "r36splus": r36splus, "r36h": r36h, "rgb20s": rgb20s, "brickpro": brickpro, "smartpros": smartpros,
+            "g350": g350, "r36splus": r36splus, "r36max": r36max, "r36h": r36h, "rgb20s": rgb20s, "brickpro": brickpro, "smartpros": smartpros,
             "r46h": r46h, "r36hpromax": r36hpromax, "r36ultrax": r36ultrax, "rg35xxsp": rg35xxsp}
 
 

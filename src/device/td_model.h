@@ -40,7 +40,7 @@ typedef enum { TD_FACE_FRONT, TD_FACE_LEFT, TD_FACE_RIGHT, TD_FACE_TOP, TD_FACE_
 typedef enum {
 	TD_ART_PIXEL2, TD_ART_BRICK, TD_ART_SMARTPRO, TD_ART_R36S, TD_ART_G350, TD_ART_R36SPLUS, TD_ART_R36H,
 	TD_ART_BRICKPRO, TD_ART_RGB20S, TD_ART_R46H, TD_ART_RG35XXSP,
-	TD_ART_R36HPROMAX, TD_ART_R36ULTRAX
+	TD_ART_R36HPROMAX, TD_ART_R36ULTRAX, TD_ART_R36MAX
 } td_art;
 
 /* A key: where on which face, and how big - a round key's radius, an
@@ -213,6 +213,7 @@ extern const td_model td_model_r36h;
 extern const td_model td_model_r46h;
 extern const td_model td_model_r36hpromax;
 extern const td_model td_model_r36ultrax;
+extern const td_model td_model_r36max;
 extern const td_model td_model_brickpro;
 extern const td_model td_model_smartpros;
 extern const td_model td_model_rgb20s;

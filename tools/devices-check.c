@@ -629,7 +629,7 @@ static void r36splus(void)
  * 4.0 in 720x720 panel and no built-in radio, which the R36S's image carries
  * (config/handhelds). Its three boards differ in the panel's lines and the
  * speaker, one profile for all; everything else is the R36S's, and its
- * drawing is still to come (docs/devices/r36max.md). */
+ * drawing is a first draft from the maker's sheet (docs/devices/r36max.md). */
 static void r36max(void)
 {
 	const device_profile *p = &device_profile_r36max, *r = &device_profile_r36s;
@@ -642,7 +642,8 @@ static void r36max(void)
 	   p->screen.aspect_h == 1 && near(p->screen.active_w_mm, 71.8f) && near(p->screen.active_h_mm, 71.8f) &&
 	   p->screen.still,
 	   "r36max: a 720x720 panel, not turned, 4.0 in of glass at 1:1");
-	ck(p->model == NULL, "r36max: no 3D drawing yet (docs/devices/r36max.md)");
+	ck(p->model == &td_model_r36max && !p->model_borrowed && p->model->art == TD_ART_R36MAX,
+	   "r36max: its own 3D drawing (r36max_model.c), a draft from the maker's sheet");
 	ck(!strcmp(p->kernel, r->kernel) &&
 	   !strcmp(p->userdata, r->userdata) && !strcmp(p->boot_label, r->boot_label),
 	   "r36max: the R36S's kernel, card folder and boot label: the R36S's image");

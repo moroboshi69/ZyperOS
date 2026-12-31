@@ -38,6 +38,7 @@
 #include "ui.h"
 #include "device/r36splus_measures.h"   /* SLAB_R36SPLUS */
 #include "device/r36ultrax_measures.h"  /* SLAB_R36ULTRAX */
+#include "device/r36max_measures.h"    /* SLAB_R36MAX */
 #include "device/brickpro_measures.h"   /* SLAB_BRICKPRO */
 #include "device/rgb20s_measures.h"   /* SLAB_RGB20S */
 #include "device/rg35xxsp_measures.h"   /* SLAB_RG35XXSP */
@@ -1278,7 +1279,16 @@ static void tourdev_pose(const tour *t, uint32_t now, float op, td_pose *out)
  * deep and the grip to 22.0, the ledge lower (z 5.3) and the shoulders
  * taller blocks on it; the Brick's pills, marks, grilles, slider over
  * POWER and light bar; two sticks with a light ring round each; HOME, a
- * pill under the volume keys; ribs across the grip's back. */
+ * pill under the volume keys; ribs across the grip's back.
+ *
+ * The R36Max, a FIRST DRAFT (src/device/r36max_measures.h: no unit
+ * measured): 83 x 153, the thin part 15.0 deep and its two back grips drawn
+ * as one to 35.0, the ledge at -6.0; the square glass from near the top
+ * edge, the d-pad and A B X Y either side of the speaker's slot grille (a
+ * sketch of the shell's football pitch), the round FN ball in the middle,
+ * SELECT and START under it, the sticks in the lower corners, POWER and the
+ * reset hole on the left and the volume rocker on the right, the four
+ * shoulders on the ledge. */
 typedef struct {
 	float w, top, rt, rb, rb_r;        /* the body, its half height, its corners (rb_r 0: same as rb) */
 	float front, thin, back, ledge;    /* depths from the middle; the ledge's z */
@@ -1419,6 +1429,39 @@ static const slab SLAB_R36SPLUS = {
 	.key_low = R36SP_KEY_LOW, .key_press = 1.2f, .key_out = R36SP_KEY_OUT,
 	.panel_w = R36SP_PANEL_W, .panel_h = R36SP_PANEL_H, .panel_z = R36SP_PANEL_Z,
 	.rib_z = R36SP_RIB_Z, .rib_gap = R36SP_RIB_GAP, .rib_w = R36SP_RIB_W, .rib_n = R36SP_RIB_N,
+};
+
+/* The R36Max's grille between its d-pad and A B X Y: a FIRST DRAFT in the
+ * R36S's pattern at its own rows and columns (r36max_measures.h) */
+#define R36MX_ROW(i)  (R36MX_GRILLE_Z + (1 - (i)) * R36MX_GRILLE_DZ)
+static const float R36MAX_SLOTS[9][3] = {
+	{ -R36MX_GRILLE_DX, R36MX_ROW(0), R36MX_SLOT_LONG },
+	{ 0.0f, R36MX_ROW(0), R36MX_SLOT_SHORT },
+	{ R36MX_GRILLE_DX, R36MX_ROW(0), R36MX_SLOT_LONG },
+	{ -R36MX_GRILLE_DX, R36MX_ROW(1), R36MX_SLOT_SHORT },
+	{ 0.0f, R36MX_ROW(1), R36MX_SLOT_LONG },
+	{ R36MX_GRILLE_DX, R36MX_ROW(1), R36MX_SLOT_SHORT },
+	{ -R36MX_GRILLE_DX, R36MX_ROW(2), R36MX_SLOT_LONG },
+	{ 0.0f, R36MX_ROW(2), R36MX_SLOT_SHORT },
+	{ R36MX_GRILLE_DX, R36MX_ROW(2), R36MX_SLOT_LONG },
+};
+
+/* Its measures, each with what it rests on, in src/device/r36max_measures.h:
+ * a first draft, the body from the maker's sheet and every place a GUESS */
+static const slab SLAB_R36MAX = {
+	.w = R36MX_BODY_W, .top = R36MX_BODY_H / 2.0f, .rt = R36MX_CORNER_TOP, .rb = R36MX_CORNER_BOT,
+	.front = -R36MX_DEPTH / 2.0f, .thin = -R36MX_DEPTH / 2.0f + R36MX_THIN, .back = R36MX_DEPTH / 2.0f,
+	.ledge = R36MX_LEDGE_Z,
+	.glass_w = R36MX_GLASS_W, .glass_h = R36MX_GLASS_H, .glass_x = 0.0f, .glass_z = R36MX_GLASS_Z,
+	.glass_r = 2.0f, .screen_w = R36MX_SCREEN, .screen_h = R36MX_SCREEN,
+	.arm = 3.75f,
+	.slots = R36MAX_SLOTS, .n_slots = 9, .slot_h = R36MX_SLOT_H,
+	.mic_z = R36MX_LED_Z, .mic_r = .45f,
+	.stick_x = R36MX_STICK_X, .stick_z = R36MX_STICK_Z, .stick_well = R36MX_STICK_WELL,
+	.stick_cap = R36MX_STICK_CAP, .stick_ring = R36MX_STICK_RING,
+	.vol_w = R36MX_SIDE_W, .power_pill = true,
+	.reset_z = R36MX_RESET_Z, .reset_r = R36MX_RESET_R,
+	.key_low = R36MX_KEY_LOW, .key_press = 1.2f, .key_out = R36MX_KEY_OUT,
 };
 
 /* Its measures, each with where it comes from, in
@@ -3137,13 +3180,14 @@ static void draw_view(SDL_Renderer *r, view *vp)
 	v.r = r;
 	if (v.m->art == TD_ART_BRICK || v.m->art == TD_ART_R36S || v.m->art == TD_ART_R36SPLUS ||
 	    v.m->art == TD_ART_BRICKPRO || v.m->art == TD_ART_G350 || v.m->art == TD_ART_RGB20S ||
-	    v.m->art == TD_ART_R36ULTRAX || v.m->art == TD_ART_RG35XXSP) {
+	    v.m->art == TD_ART_R36ULTRAX || v.m->art == TD_ART_RG35XXSP || v.m->art == TD_ART_R36MAX) {
 		slab_draw(&v, v.m->art == TD_ART_G350 ? &SLAB_G350 :
 			      v.m->art == TD_ART_RG35XXSP ? &SLAB_RG35XXSP :
 			      v.m->art == TD_ART_R36S ? &SLAB_R36S :
 			      v.m->art == TD_ART_R36SPLUS ? &SLAB_R36SPLUS :
 			      v.m->art == TD_ART_RGB20S ? &SLAB_RGB20S :
 			      v.m->art == TD_ART_R36ULTRAX ? &SLAB_R36ULTRAX :
+			      v.m->art == TD_ART_R36MAX ? &SLAB_R36MAX :
 			      v.m->art == TD_ART_BRICKPRO ? &SLAB_BRICKPRO : &SLAB_BRICK);
 		flush(r);
 		return;
@@ -3523,7 +3567,8 @@ bool td_key_spot(const td_pose *p, td_key k, SDL_FRect *out)
 		y = land_of(art)->front;
 	else
 		y = (art == TD_ART_G350 ? &SLAB_G350 : art == TD_ART_R36S ? &SLAB_R36S : art == TD_ART_R36SPLUS ? &SLAB_R36SPLUS
-		     : art == TD_ART_R36ULTRAX ? &SLAB_R36ULTRAX : art == TD_ART_BRICKPRO ? &SLAB_BRICKPRO : art == TD_ART_RG35XXSP ? &SLAB_RG35XXSP : &SLAB_BRICK)->front;
+		     : art == TD_ART_R36ULTRAX ? &SLAB_R36ULTRAX : art == TD_ART_R36MAX ? &SLAB_R36MAX
+		     : art == TD_ART_BRICKPRO ? &SLAB_BRICKPRO : art == TD_ART_RG35XXSP ? &SLAB_RG35XXSP : &SLAB_BRICK)->front;
 	c = at(&v, pa->x, y, pa->z);
 	rx = pa->r * v.s * v.cp;
 	ry = pa->r * v.s * v.cq;

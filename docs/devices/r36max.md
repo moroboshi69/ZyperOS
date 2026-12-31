@@ -98,7 +98,7 @@ with one overlay per type:
   (`r36max r36s` in `config/handhelds`). `boot-prelude.cmd` names
   `zy_handheld=r36max` for the three clone ids, so the launcher wears it
   (720 x 720, 1:1, 71.8 mm glass that is still an estimate; Wi-Fi adapter,
-  two card slots, no drawing yet).
+  two card slots, its own drawing as a first draft (below)).
 - The installer's Clone boards list offers `r36maxt1`, `r36maxt2` and
   `r36maxt3`; `genimage.cfg`, `r36s-boot.txt`, Android's installer data and
   the PortMaster case (720 x 720, aspect 1:1, no PortMaster board name) know
@@ -115,11 +115,26 @@ with one overlay per type:
    both speaker and headphones), sticks, card in TF2, Wi-Fi adapter, LEDs,
    battery percentage and charge cutoff. The maintainer looks for an owner
    of a unit (Board item 230).
-2. The drawing (`src/device/r36max_model.c`), the 3D model
-   (`design/handhelds/models/`, `tools/build-r36max-model.py`) and the site
-   page (`site/handhelds/r36max.html`), first as drafts before they are
-   finished; then the OG cards, the README row, `docs/guide.md`, a blog
-   post and `site/llms.txt`.
+2. The 3D model (`design/handhelds/models/`, `tools/build-r36max-model.py`)
+   and the site page (`site/handhelds/r36max.html`), first as drafts before
+   they are finished; then the OG cards, the README row, `docs/guide.md`, a
+   blog post and `site/llms.txt`.
+
+## The drawing: a first draft
+
+`src/device/r36max_model.c` and `src/device/r36max_measures.h` draw it in the
+launcher's tutorial, Controls tab, desk mode and Simulator, by the slab art
+(`src/tourdevice.c`, `SLAB_R36MAX`, `TD_ART_R36MAX`). It is a first draft:
+the body is the maker's sheet (83 x 153 x 35 mm), the glass is the 4.0 in
+panel's 71.8 mm as on the R36S Plus, and every key's place is a GUESS from
+the published layout (d-pad left and A B X Y right either side of the
+speaker's grille; the round FN ball in the middle; SELECT and START under
+it; the sticks in the lower corners; POWER and RESET on the left edge, the
+volume on the right; four shoulders on the back ledge). The grille is the
+R36S's slot pattern for now, not yet drawn as the shell's football pitch.
+The kept boxes (`keep_tour`, `keep_tab`) are the R36S Plus's numbers and
+were not measured with `--handheld-box` (no SDL2 host here). A unit's
+straight photos and calipers replace the numbers in `r36max_measures.h`.
 
 Unproven assumptions to check before claiming hardware support: the 71.8 mm
 glass size, 85 C Slow Down At default, red-only LED, `.no_charge_limit`, and

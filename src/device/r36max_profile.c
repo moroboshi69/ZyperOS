@@ -10,8 +10,8 @@
  * this one profile for all three; the boot names it from its clone board
  * (plastron's board/r36s/boot-prelude.cmd). Everything else is the R36S's
  * (src/device/r36s_profile.c says why each is so), and tools/devices-check.c
- * holds it to the R36S's. No drawing of its own yet: its model stays NULL
- * until photos and measures make one (docs/devices/r36max.md). */
+ * holds it to the R36S's. Its drawing is a first draft from the maker's
+ * sheet (r36max_model.c; docs/devices/r36max.md). */
 #include "profile.h"
 #include "pwron_chips.h"
 #include "r36s_buttons.h"
@@ -53,9 +53,9 @@ const device_profile device_profile_r36max = {
 	.sdl_pad = R36S_SDL_PAD,
 	.buttons = r36s_buttons,
 	.n_buttons = (int)(sizeof r36s_buttons / sizeof r36s_buttons[0]),
-	/* No drawing yet: the tutorial and Controls tab stay without one until
-	 * r36max_model.c is made (docs/devices/r36max.md) */
-	.model = NULL,
+	/* Its own drawing, a first draft from the maker's sheet (r36max_model.c,
+	 * r36max_measures.h): no unit measured, every place a GUESS */
+	.model = &td_model_r36max,
 	.bluetooth = false,
 	.gpu_shaders = true,
 	.gpu_frames = true,
