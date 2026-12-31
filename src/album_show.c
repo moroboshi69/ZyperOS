@@ -47,7 +47,7 @@
 #define KEYS_MS 3000u
 /* The bands its controls are on: under the top bar's row, and over the foot
  * with a line of its own */
-#define BAND_TOP 96
+#define BAND_TOP (DS_HEADER + DS_SECTION)
 #define BAND_FOOT 136
 
 /* What its Details set, kept on the handheld */

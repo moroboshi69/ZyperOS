@@ -84,7 +84,7 @@
 /* Each section's own */
 static const char *const SORT_KEY[2] = { "captures.sort", "photos.sort" }, *const ZOOM_KEY[2] = { "captures.zoom", "photos.zoom" };
 /* How much lower the grid is under an open album's name, below the tabs */
-#define OPEN_H 46
+#define OPEN_H (DS_LINE_META + DS_RELATED)
 /* A tile too small for words on it */
 #define SMALL_TILE 100
 
@@ -1653,7 +1653,7 @@ static void draw_cells(album_state *st, int top)
 
 /* The line under the grid: the picture's words, what kind of capture it is
  * before them, and how large its file is after them where they go by that */
-#define LINE_GAP 36                  /* between the name and the facts */
+#define LINE_GAP (DS_SECTION + DS_RELATED) /* between the name and the facts */
 static void line_words(album_state *st)
 {
 	alb_item *it = album_at(st, st->cur);

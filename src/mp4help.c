@@ -203,10 +203,10 @@ static struct {
 #define HEAD      31
 #define HEAD_LINE 40
 #define KEY       34
-#define PARA_GAP  14
-#define ROW_GAP   12
+#define PARA_GAP  (DS_GRID * 2)
+#define ROW_GAP   (DS_GRID * 3 / 2)
 #define HEAD_OVER 26
-#define HEAD_GAP  10
+#define HEAD_GAP  DS_RELATED
 #define STEP_IN   48
 #define KEYS_IN   140
 #define SIDE      64
