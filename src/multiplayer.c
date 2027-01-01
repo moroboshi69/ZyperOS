@@ -329,16 +329,9 @@ bool mp_command(const mp_session *s, const char *root, mp_launch *run)
 {
 	if (s->stage != MP_READY || !s->profile) return false;
 	int n = snprintf(run->game, sizeof run->game, "%s/%s", s->dir, s->profile->game);
-	if (n < 1 || (size_t)n >= sizeof run->game ||
-	    !path(run->executable, sizeof run->executable, root, "diatom") ||
-	    !core_path(run->core, sizeof run->core, root, s->profile) ||
-	    !path(run->socket, sizeof run->socket, s->dir, "play.sock")) return false;
-	if (s->profile->transport == MP_RADIO) { run->argv[0] = NULL; return true; }
-	char *args[] = { run->executable, "--core", run->core, "--rom", run->game,
-	                 "--zypernet", s->host ? "host" : "join", (char *)s->profile->system,
-	                 "delay", run->socket, NULL };
-	memcpy(run->argv, args, sizeof args);
-	return true;
+	return n > 0 && (size_t)n < sizeof run->game &&
+	       core_path(run->core, sizeof run->core, root, s->profile) &&
+	       path(run->socket, sizeof run->socket, s->dir, "play.sock");
 }
 
 void mp_end(mp_session *s)

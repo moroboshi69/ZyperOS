@@ -10,8 +10,7 @@ found here by what each has to do to be one:
   - a restart or a power-off asked of launch.sh
   - the panel's light turned off (plat_backlight(false, "why"))
   - a port named to launch.sh
-  - a program that has the display while the launcher waits (plat_run,
-    through plat_multiplayer_run for a standalone ZyperNet match)
+  - a program that has the display while the launcher waits (plat_run)
   - the card handed to a computer (usbdrive)
   - a lid that shuts, where src/lidrun.c is there
   - a capture that hangs and is given up, where a recording ends as well
@@ -52,7 +51,6 @@ MARKS = {
     "a power-off": r"\bplat_request_poweroff\(",
     "a port": r"\brename\(.*plat_flag\(PORT_REQUEST\)",
     "a program that has the display": r"\bplat_run\s*\(",
-    "a standalone match": r"\bplat_multiplayer_run\s*\(",
     "the card to a computer": r"\bfopen\(USB_DRIVE_ASK, \"w\"\)",
     "a capture given up": r"\bif \(sysrec_heard\(\)\)",
     # Every call that does not say `true` outright: a light turned off by a
@@ -77,7 +75,6 @@ WAYS = {
     ("lidrun.c", "lid_shut", "dark", "lid shut"): ("LID", "after"),
     ("usbdrive_screen.c", "usb_drive", "the card to a computer", ""): ("DRIVE", "after"),
     ("launch_screen.c", "launch_port_core", "a port", ""): ("PORT", "after"),
-    ("multiplayer_screen.c", "play", "a standalone match", ""): ("NO_SIGN", "before"),
     ("capjoin.c", "look", "a capture given up", ""): ("NO_ANSWER", "after"),
 }
 ELSEWHERE = {
@@ -228,8 +225,7 @@ def prove(real):
         ("clock_screen.c", "\nstatic void planted(void) { system(\"x\"); }\n", "a program started by system()"),
         ("clock_screen.c", "\nstatic void planted(void) { popen(\"x\", \"r\"); }\n", "a program started by popen()"),
         ("clock_screen.c", "\nstatic void planted(char **argv) { spawn_child(argv); }\n", "a program started by spawn.c's helper from a new file"),
-        ("clock_screen.c", "\nstatic void planted(char **argv) { plat_multiplayer_run(argv, \".\"); }\n", "a match started outside play"),
-        ("resident.c", "\nstatic void planted(char **argv) { diatom_spawn(argv, \".\"); }\n", "a new caller of diatom_spawn"),
+        ("resident.c", "\nstatic void planted(char **argv) { diatom_spawn(argv); }\n", "a new caller of diatom_spawn"),
         ("multiplayer.c", "\nstatic void planted(void) { system(\"x\"); }\n", "a second program in the broker's file"),
         ("clock_screen.c", "\nstatic void planted(void) { screenshare_stop(); }\n", "a share ended past screenshare_leave"),
         ("clock.h", "\nstatic inline void planted(void) { plat_backlight(false, \"in a header\"); }\n", "a way out in a header"),
@@ -268,13 +264,10 @@ def prove(real):
             jobs.append(("src/main.c", "\n".join(rows[:a] + part + rows[b + 1:]) if whole else None,
                          "src/main.c, %s, the look at Immich's backup %s: %s" % (fn, how, text)))
     for f, a, b, text in [
-            ("src/multiplayer_screen.c", "\tscreenshare_leave_finish();", "", "a match that leaves a sender running"),
-            ("src/multiplayer_screen.c", "if (!mp_command(s, P_ROOT, &run)) return -1;", "mp_command(s, P_ROOT, &run);", "a failed match command that stops a share"),
-            ("src/multiplayer_screen.c", "multiplayer_wireless(a, s);\n\t\treturn 0;", "multiplayer_wireless(a, s);", "DS falls through to standalone play"),
+            ("src/multiplayer_local.c", "\taout_before_launch();", "\tscreenshare_leave(SCREENSHARE_WAY_NO_SIGN);\n\taout_before_launch();", "a match that ends a share"),
             ("src/multiplayer_screen.c", "mp_end(&room->session);", "screenshare_leave(SCREENSHARE_WAY_NO_SIGN);\n\tmp_end(&room->session);", "a cancelled room ending a share"),
-            ("src/resident.c", "dir ? plat_run(argv, NULL, dir)", "true ? plat_run(argv, NULL, dir)", "a foreground restart without the mixer"),
-            ("src/resident.c", "dir ? plat_run(argv, extra, dir)", "true ? plat_run(argv, extra, dir)", "a foreground restart with the mixer"),
-            ("src/resident.c", "started = diatom_spawn(argv, NULL);", "started = diatom_spawn(argv, P_ROOT);", "a resident restart taking the display"),
+            ("src/resident.c", "return plat_spawn_detached_pid(argv, NULL, P_ROOT);", "return plat_run(argv, NULL, P_ROOT);", "a foreground restart without the mixer"),
+            ("src/resident.c", "return plat_spawn_detached_pid(argv, extra, P_ROOT);", "return plat_run(argv, extra, P_ROOT);", "a foreground restart with the mixer"),
             ("src/multiplayer.c", "if (!s->pid) {", "if (s->pid) {", "the launcher itself replaced by the broker"),
             ("src/multiplayer.c", "\t\texecv(exe, args);", "\t}\n\texecv(exe, args);\n\t{", "the broker started outside the child"),
             ("src/multiplayer.c", '!path(exe, sizeof exe, root, "zypernet")', '!path(exe, sizeof exe, root, "diatom")', "the broker replaced by a program with a display"),
@@ -410,7 +403,7 @@ for name, lines in sorted(files.items()):
             # A declaration says no more than a name: `void plat_run(...);`, and
             # so does the first line of the function itself
             if re.search(line, x) and not re.match(r"\s*(?:[\w*]+\s+)+\**\w+\s*\([^;{]*\)\s*;", x) and not x.lstrip().startswith(("PLAT_DEFAULT", "#")) \
-                    and not re.match(r"(?:[\w*]+\s+)+\**(plat_backlight|plat_run|plat_multiplayer_run|plat_request_reboot|plat_request_poweroff)\s*\(", x):
+                    and not re.match(r"(?:[\w*]+\s+)+\**(plat_backlight|plat_run|plat_request_reboot|plat_request_poweroff)\s*\(", x):
                 seen.setdefault((name, "(no function)", mark, "?"), []).append((i, i, i))
 
 
@@ -427,27 +420,19 @@ def at(lines, what):
     return next((i for i, x in enumerate(lines) if what in x), -1)
 
 
-# Follow both plat_run calls back to the display handoff. Only a standalone
-# match supplies a directory. An ordinary restart spawns the resident beside
-# the launcher and must not end a share.
-diatom = seen.pop(("resident.c", "diatom_spawn", "a program that has the display", ""), [])
-check([files["resident.c"][i].strip() for i, _, _ in diatom] == [
-    "if (!mix_pcm_enabled()) return dir ? plat_run(argv, NULL, dir) : plat_spawn_detached_pid(argv, NULL, P_ROOT);",
-    "return dir ? plat_run(argv, extra, dir) : plat_spawn_detached_pid(argv, extra, P_ROOT);"],
-    "diatom_spawn gives the display only to a match, with or without the mixer")
-run = body("resident.c", "plat_multiplayer_run")
+# Diatom is spawned beside the launcher, with or without the mixer, and only
+# as the resident: a match of two handhelds plays in it as any game does, its
+# own sign on the frame, so nothing of Multiplayer ends a share.
+spawn = body("resident.c", "diatom_spawn")
 restart = body("resident.c", "plat_resident_restart")
-check(len(re.findall(r"\bdiatom_spawn\s*\(", "\n".join(files["resident.c"]))) == 3 and
-      at(restart, "started = diatom_spawn(argv, NULL);") >= 0 and
-      -1 < at(run, "device_display_release();") < at(run, "diatom_spawn(argv, dir);") < at(run, "device_display_take();"),
-      "only plat_multiplayer_run starts Diatom in the foreground, between release and return of the display")
-play = body("multiplayer_screen.c", "play")
-check(-1 < at(play, "if (s->profile->transport == MP_RADIO) {") < at(play, "multiplayer_wireless(a, s);") <
-      at(play, "return 0;") < at(play, "if (!mp_command(s, P_ROOT, &run)) return -1;") <
-      at(play, "screenshare_leave(SCREENSHARE_WAY_NO_SIGN);") < at(play, "screenshare_leave_finish();") <
-      at(play, "plat_multiplayer_run(run.argv, s->dir);") and
-      len(re.findall(r"\bscreenshare_leave\s*\(", "\n".join(files["multiplayer_screen.c"]))) == 1,
-      "a standalone match ends both senders before launch, never during setup, on a bad command or for DS")
+check([x.strip() for x in spawn if re.search(r"\bplat_(run|spawn)\w*\s*\(", x)] == [
+    "if (!mix_pcm_enabled()) return plat_spawn_detached_pid(argv, NULL, P_ROOT);",
+    "return plat_spawn_detached_pid(argv, extra, P_ROOT);"] and
+      len(re.findall(r"\bdiatom_spawn\s*\(", "\n".join(files["resident.c"]))) == 2 and
+      at(restart, "started = diatom_spawn(argv);") >= 0,
+      "resident.c starts Diatom only as the resident, beside the launcher")
+check(not re.findall(r"\bscreenshare_leave\s*\(", "\n".join(files["multiplayer_screen.c"] + files["multiplayer_local.c"])),
+      "a match of two handhelds keeps a share, as any game does")
 
 # The broker serves the connection. Its child alone execs and the parent
 # keeps the display, including while the players may still cancel.

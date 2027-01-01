@@ -175,6 +175,9 @@ bool diatom_core_replays(const diatom_core *c);
  * the save folder since it was opened: the next game opens it anew. Before the
  * folder changes, as it may write to the one it heard of until it is closed */
 void diatom_core_close_heard(const char *path);
+/* The same for a core that may have heard nothing: what it keeps from one
+ * game to the next goes with its library */
+void diatom_core_close(const char *path);
 /* The save folder changed under a core that kept the pointer it was given (env.c) */
 void diatom_env_save_dir_now(void);
 /* How many cores the registry holds open now */
@@ -655,6 +658,11 @@ typedef struct {
 	int  paused;
 	int  temporary; /* RUN temporary=1: no save, state, achievement or cheat I/O */
 	char radio[108]; /* absolute path to the launcher's private SOCK_SEQPACKET */
+	/* A match with another handheld (netplay.h): the launcher's private
+	 * SOCK_STREAM, and the game's system ("nes", "n64"). temporary=1 and
+	 * seat= too, and no radio */
+	char match[108];
+	char system[8];
 	int seat;        /* 0 host, 1 guest, -1 absent, -2 malformed */
 	/* RUN novulkan=1: this game's Vulkan start crashed Diatom before
 	 * (crashline.h, draw=vulkan), so it draws with OpenGL ES */

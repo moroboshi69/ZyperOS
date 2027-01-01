@@ -411,6 +411,33 @@ static int tiles_rows(const link_view *v, menu_row *rows, link_bufs *b)
 	return 5;
 }
 
+/* The other one's menu is open: this game is held until that one goes on
+ * (link_held); X quits it meanwhile */
+static int held_rows(menu_row *rows, link_bufs *b)
+{
+	key_hint hh[1] = { { "X", T(S_GAMEMENU_QUIT) } };
+	int n = 0;
+
+	keyhints_pack(hh, 1, b->legend, sizeof b->legend);
+	rows[n++] = (menu_row){ b->big, NULL, false };
+	rows[n++] = (menu_row){ T(S_LINK_HELD_LINE), NULL, false };
+	while (n <= LINKPANEL_LINES) rows[n++] = (menu_row){ 0 };
+	rows[n++] = (menu_row){ "...", NULL, false };
+	rows[n++] = (menu_row){ 0 };
+	rows[n++] = MENU_NOTE(b->legend);
+	return n;
+}
+
+void link_held_match(app *a)
+{
+	menu_row rows[LINKPANEL_ROWS];
+	link_bufs b;
+
+	/* A match says no name of the other handheld's */
+	snprintf(b.big, sizeof b.big, "%s", T(S_MULTIPLAYER_HELD));
+	panel_show(a, PANEL_LINK, T(S_MULTIPLAYER_ROW), rows, held_rows(rows, &b), 0, 0, a->tint, NULL, false, 0, NULL);
+}
+
 /* The panel's rows (PANEL_LINK, link_panel reads them back): the large
  * line, LINKPANEL_LINES under it, the dots (any label for on), the host's code
  * (NULL for none), the hosts, and the legend last */
@@ -458,14 +485,8 @@ static int panel_rows(const link_view *v, menu_row *rows, link_bufs *b)
 		dots = true;
 		snprintf(b->legend, sizeof b->legend, "%s", b_legend(S_KEYHINT_STOP));
 	} else if (v->held) {
-		/* The other one's menu is open: this game is held until that one
-		 * goes on (link_held); X quits it meanwhile */
-		key_hint hh[1] = { { "X", T(S_GAMEMENU_QUIT) } };
-
 		snprintf(b->big, sizeof b->big, T(S_LINK_HELD), v->peer);
-		lines[0] = T(S_LINK_HELD_LINE);
-		dots = true;
-		keyhints_pack(hh, 1, b->legend, sizeof b->legend);
+		return held_rows(rows, b);
 	} else if (v->st == LINK_LINKED) {
 		key_hint hh[2] = { { "A", T(S_KEYHINT_STOP) }, { "B", T(S_KEYHINT_CLOSE) } };
 

@@ -2823,7 +2823,9 @@ static void launch_on_run(app *a, bool *clean_stop)
 	}
 
 	t_back0 = plat_now_ms();
-	present_ground(a);
+	/* The way to a match is no way back to the shelf: the page that said
+	 * Starting stays, over this game's end, until the match's first frame */
+	if (!multiplayer_next() || !resident || died) present_ground(a);
 	/* The language its auto state was just written in, if it was: before
 	 * Sync goes on, so the file is the game's whole as Syncthing sees it */
 	ds_resume_record(st, ds_lang, &ds_before, ds_had);
@@ -2953,7 +2955,7 @@ static void launch_on_run(app *a, bool *clean_stop)
 	g_ctl_shelf_pass = true;
 	tick_theme(a);
 	g_ctl_shelf_pass = false;
-	render(a);
+	if (!*clean_stop || !multiplayer_next()) render(a);
 	fprintf(stderr, "exit: back in %u ms\n", plat_now_ms() - t_back0);
 }
 

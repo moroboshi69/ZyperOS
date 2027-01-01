@@ -56,6 +56,9 @@ link_page_end link_page(app *a, SDL_Texture *bg);
  * game. */
 typedef enum { LINK_HELD_ON, LINK_HELD_QUIT, LINK_HELD_STOPPED } link_held_end;
 link_held_end link_held(app *a, SDL_Texture *bg);
+/* One frame of the same panel for a match between two handhelds, whose loop
+ * is src/multiplayer_local.c's */
+void link_held_match(app *a);
 
 /* The other handheld's game went while linked (the cable out, its game
  * ended, the link lost), and Diatom holds this one rather than let it read

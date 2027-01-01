@@ -59,8 +59,7 @@ void mp_end(mp_session *s);
 
 /* No resume path, library save or persistent options in a match. */
 typedef struct {
-	char executable[1024], core[1024], game[128], socket[128];
-	char *argv[11];
+	char core[1024], game[128], socket[128];
 } mp_launch;
 bool mp_command(const mp_session *s, const char *root, mp_launch *run);
 

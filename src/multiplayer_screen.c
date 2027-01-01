@@ -6,7 +6,6 @@
 #include "usbport.h"
 #include "mdns.h"
 #include "aout_route.h"
-#include "bgm.h"
 #include "card2_shelf.h"
 #include "devmode_screen.h"
 #include "ds/pixelmark.h"
@@ -373,7 +372,7 @@ static void status(app *a, SDL_Texture *bg, const mp_session *s, const mp_way *w
 		game = s->title;
 		if (!s->host && s->stage != MP_READY) tag = NULL;
 		if (s->phone && s->stage == MP_CHECK) one = T(S_MULTIPLAYER_TEMPORARY);
-		if (s->stage == MP_READY) one = T(s->profile->transport == MP_RADIO ? S_MULTIPLAYER_RADIO : S_MULTIPLAYER_LEAVE);
+		if (s->stage == MP_READY) one = T(s->profile->transport == MP_RADIO ? S_MULTIPLAYER_RADIO : S_MULTIPLAYER_TEMPORARY);
 		break;
 	case MP_ERROR:
 		sub = failure(s->error);
@@ -391,28 +390,6 @@ static void status(app *a, SDL_Texture *bg, const mp_session *s, const mp_way *w
 #ifdef ZYPEROS_DESK
 	desk_note_focus(heading, s->stage == MP_ROOMS ? (int)s->selected : -1, sub);
 #endif
-}
-
-static int play(app *a, const mp_session *s)
-{
-	if (s->profile->transport == MP_RADIO) {
-		multiplayer_wireless(a, s);
-		return 0; /* the resident reports errors and link loss */
-	}
-	mp_launch run;
-	if (!mp_command(s, P_ROOT, &run)) return -1;
-	/* Standalone --zypernet does not draw the share sign. End both
-	 * senders before it takes the display. DS uses the resident above. */
-	screenshare_leave(SCREENSHARE_WAY_NO_SIGN);
-	uisound_release();
-	bgm_hold(BGM_HOLD_GAME, true);
-	aout_before_launch();
-	screenshare_leave_finish();
-	int result = plat_multiplayer_run(run.argv, s->dir);
-	aout_on_shelf();
-	bgm_hold(BGM_HOLD_GAME, false);
-	present_ground(a);
-	return result;
 }
 
 /* Connections > Join has no selected cartridge. Give the helper only
@@ -462,15 +439,6 @@ static void room_close(mp_room *room)
 	if (room->cable.ops) sharecable_tick(&room->cable, false);
 	if (room->hot) hotspot_release(HOT_MULTIPLAYER);
 	*room = (mp_room){0};
-}
-
-static void play_result(app *a, int result)
-{
-	if (result && a->running && !plat_run_power_pressed() && !want_quit) {
-		const char *why = result == 5 ? T(S_LINK_LOST) : result == 6 ? T(S_MULTIPLAYER_SYNC)
-		                 : T(S_MULTIPLAYER_CONTENT);
-		result_message(a, T(S_MULTIPLAYER_ROW), why);
-	}
 }
 
 static void fresh_draw(app *a, SDL_Texture *bg, bool restart, mp_action mode,
@@ -526,7 +494,7 @@ static bool session(app *a, const mp_under *under, mp_room *keep, bool host, int
 	char self[16] = "", peer[16] = "";
 	bool launched = false, started = false, shown = false;
 	float k;
-	int lv = panel_open(), result = 0;
+	int lv = panel_open();
 	mp_consent consent = { .needed = keep != NULL };
 
 	bool usb = way == 1, hot = way == 2;
@@ -619,7 +587,10 @@ static bool session(app *a, const mp_under *under, mp_room *keep, bool host, int
 			mp_poll(&s);
 			if (s.stage != MP_READY) continue;
 			launched = true;
-			if (!keep) result = play(a, &s);
+			/* The page stays as it is until the match's first frame
+			 * is over it. With a solo game there, the game stops under
+			 * it first (multiplayer_next). */
+			if (!keep) multiplayer_wireless(a, &s);
 			break;
 		}
 	}
@@ -627,7 +598,6 @@ static bool session(app *a, const mp_under *under, mp_room *keep, bool host, int
 	if (launched && keep) *keep = room;  /* move the open session across STOP */
 	else room_close(&room);
 	panel_close(a, lv, !a->running || launched);
-	if (launched) play_result(a, result);
 	return launched;
 }
 
@@ -945,8 +915,8 @@ static const char *resources(const system_cfg *sys, mp_action action)
 	bool radio = p && p->transport == MP_RADIO;
 	bool network = action == MP_HANDHELDS || radio;
 	if (action == MP_PAD && plat_usb_pad() <= 0) return T(S_PLAYER2_USB_NONE);
-	if (!p || !core_ready(sys, p->core) || (network && !installed(P_ROOT, "zypernet", X_OK)) ||
-	    ((!network || radio) && !plat_resident_temporary()) || (radio && !plat_resident_radio()))
+	if (!p || !core_ready(sys, p->core) || !plat_resident_temporary() ||
+	    (network && (!installed(P_ROOT, "zypernet", X_OK) || !(radio ? plat_resident_radio() : plat_resident_match()))))
 		return T(S_MULTIPLAYER_UNAVAILABLE);
 	if (action == MP_WEB) {
 		if (!installed(P_WEB, "play/index.html", R_OK)) return T(S_MULTIPLAYER_UNAVAILABLE);
@@ -1193,6 +1163,11 @@ static bool open_mode(app *a, const system_cfg *s, const game_entry *g, mp_actio
 	return multiplayer_local(a, s, g, action == MP_WEB ? MP_PHONE : action == MP_PAD ? MP_USB : MP_TURNS, ready);
 }
 
+bool multiplayer_next(void)
+{
+	return next_game.mode != MP_BACK && next_game.room.session.stage == MP_READY;
+}
+
 void multiplayer_after_game(app *a, bool clean_stop)
 {
 	mp_action mode = next_game.mode;
@@ -1200,7 +1175,6 @@ void multiplayer_after_game(app *a, bool clean_stop)
 	if (mode == MP_BACK) return;
 	mp_room *room = &next_game.room;
 	bool connected = room->session.stage == MP_READY;
-	int result = 0;
 	if (!clean_stop || !a->running || want_quit || plat_run_power_pressed()) goto done;
 	int owner = sys_at_tag(a, next_game.tag);
 	if (owner < 0) goto done;
@@ -1209,15 +1183,17 @@ void multiplayer_after_game(app *a, bool clean_stop)
 	g_menu_closing = false;
 	if (connected) {
 		mp_poll(&room->session);
-		if (room->session.stage == MP_READY) result = play(a, &room->session);
+		if (room->session.stage == MP_READY) multiplayer_wireless(a, &room->session);
 		else result_message(a, T(S_MULTIPLAYER_ROW), T(S_MULTIPLAYER_CLOSED));
 	} else if (mode == MP_WEB && !stream_ready(&next_game.stream))
 		result_message(a, T(S_MULTIPLAYER_ROW), T(S_MULTIPLAYER_FAILED));
 	else open_mode(a, s, &next_game.game, mode, mode == MP_WEB ? &next_game.stream : NULL);
 done:
 	webway_close(&next_game.stream);
-	if (connected) room_close(room);
-	play_result(a, result);
+	if (connected) {
+		room_close(room);
+		present_ground(a);   /* launch_on left the shelf to the match */
+	}
 }
 
 bool multiplayer_page(app *a, const system_cfg *system, const game_entry *game)
@@ -1294,7 +1270,8 @@ void multiplayer_shot(app *a, const char *kind)
 		return;
 	}
 #ifdef ZYPEROS_DESK
-	if (!strcmp(kind, "paused")) { multiplayer_local_shot(a); return; }
+	if (!strncmp(kind, "paused", 6)) { multiplayer_local_shot(a, !kind[6], false); return; }
+	if (!strcmp(kind, "held")) { multiplayer_local_shot(a, false, true); return; }
 #endif
 	if (!strncmp(kind, "restart", 7) || !strcmp(kind, "fresh")) {
 		mp_action action = strstr(kind, "phone") ? MP_WEB : strstr(kind, "pad") ? MP_PAD : MP_HANDHELDS;

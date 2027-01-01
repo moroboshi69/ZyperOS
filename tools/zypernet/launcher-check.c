@@ -140,22 +140,17 @@ static void fixture(const char *path, unsigned char last, bool create)
 static void launch(mp_session *s, unsigned i, unsigned char last)
 {
 	mp_launch run;
-	char exe[128], game[160], sock[160];
-	snprintf(exe, sizeof exe, "%s/diatom", root);
+	char game[160], sock[160];
 	snprintf(game, sizeof game, "%s/game.%s", s->dir, systems[i].ext);
 	snprintf(sock, sizeof sock, "%s/play.sock", s->dir);
-	const char *expected[] = { exe, "--core", core, "--rom", game, "--zypernet",
-	                           s->host ? "host" : "join", systems[i].name, "delay", sock };
 	CHECK(mp_command(s, root, &run));
-	CHECK(!strcmp(s->profile->tag, systems[i].tag));
+	CHECK(!strcmp(s->profile->tag, systems[i].tag) && !strcmp(s->profile->system, systems[i].name));
+	CHECK(!strcmp(run.socket, sock) && !strcmp(run.game, game) && !strcmp(run.core, core));
 	if (s->profile->transport == MP_RADIO) {
-		CHECK(!run.argv[0] && !strcmp(run.socket, sock) && !strcmp(run.game, game) && !strcmp(run.core, core));
 		fixture(game, last, false);
 		return;
 	}
-	for (size_t k = 0; k < sizeof expected / sizeof *expected; k++)
-		CHECK(run.argv[k] && !strcmp(run.argv[k], expected[k]));
-	CHECK(!run.argv[10] && !mp_accept(s));
+	CHECK(!mp_accept(s));
 	struct stat st;
 	CHECK(!stat(sock, &st) && S_ISSOCK(st.st_mode));
 	CHECK(!stat(game, &st) && S_ISREG(st.st_mode) && !(st.st_mode & 077));

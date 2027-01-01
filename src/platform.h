@@ -555,8 +555,6 @@ bool plat_resident_ready(void);   /* shared: resident.c */
  * (MENU > Language): GET_LANGUAGE / intl core-option labels follow. Safe on
  * the shelf; not while a game is in plat_resident_wait. */
 void plat_resident_restart(void);   /* shared: resident.c */
-/* A fresh, save-isolated Diatom for Multiplayer. Only from the shelf. */
-int plat_multiplayer_run(char *const argv[], const char *dir);   /* shared: resident.c */
 /* plat_resident_ready, waiting up to max_ms for a Diatom that is running but
  * not answering yet, and for one that is still starting, this process's or
  * launch.sh's, as long as its start may take; false at once when none is
@@ -844,7 +842,11 @@ bool plat_resident_shown(void);                               /* shared: residen
  * it, beside this launcher in a folder whose copy was cut short, would answer
  * nothing */
 bool plat_resident_radio(void);                               /* shared: resident.c */
+/* Whether it plays a match with another handheld (RUN match=), READY's match=1;
+ * and how the last one ended: the link went, or the two games ran apart */
+bool plat_resident_match(void);                               /* shared: resident.c */
 bool plat_resident_linklost(void);                            /* shared: resident.c */
+bool plat_resident_differs(void);                             /* shared: resident.c */
 bool plat_resident_temporary(void);                           /* shared: resident.c */
 bool plat_resident_begins(void);                              /* shared: resident.c */
 /* How long the game's own recording had run as Diatom paused it, ms; -1 where
@@ -877,6 +879,9 @@ bool plat_resident_sync_screens(int timeout_ms);   /* shared: resident.c */
  * lines waiting already. Only while paused, as those: a game that is running
  * can send EXIT, and this would eat it. */
 bool plat_resident_sync_line(const char *prefix, char *out, size_t n, int timeout_ms);   /* shared: resident.c */
+/* Only while paused: whether the game is over under the menu, as a match
+ * is once the other handheld is gone. Its EXIT is left for the wait. */
+bool plat_resident_over(void);   /* shared: resident.c */
 /* Ask the resident core for its option table (Diatom's OPTIONS): each
  * OPTION line, and each OPTMORE line carrying on a long one's values, is
  * passed to `fn` until count is met, the last option's OPTMORE lines (its

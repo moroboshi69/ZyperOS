@@ -20,6 +20,9 @@ mp_action multiplayer_ingame(app *a, SDL_Texture *bg, const menu_style *style, v
 /* A fresh match on this handheld waits, paused, for its browser on the way
  * that `ready` holds, which is let go here. True when it plays. */
 bool multiplayer_stream(app *a, const system_cfg *system, const game_entry *game, const char *core, webway *ready);
+/* A match with the other handheld waits for this game's end, its page
+ * ("Starting") on the panel: the shelf is not drawn between the two */
+bool multiplayer_next(void);
 void multiplayer_after_game(app *a, bool clean_stop);
 void multiplayer_quick_clear(void);
 extern const char *multiplayer_preview;

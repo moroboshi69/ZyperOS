@@ -1041,14 +1041,12 @@ bool diatom_env_menu_let_go(void)
 #endif
 }
 
-static void cb_input_poll(void)
+/* The pad read and Diatom's keys judged on it, with no frame of a game's: a
+ * match that waits for the other handheld has none to ask from */
+void diatom_env_keys_poll(void)
 {
 	uint32_t pressed;
 
-	/* A frame run again has its own answers: the pad, and the hotkeys on
-	 * it, are the next one's */
-	if (g_polled || rw_replaying()) return;
-	g_polled = true;
 	diatom_env_input_poll();
 	pressed = env_input_pressed() | g_early;
 	g_early = 0;
@@ -1056,6 +1054,15 @@ static void cb_input_poll(void)
 	if (g_poll_hook)
 		g_hook_hide = g_poll_hook(diatom_env_input_state(), pressed,
 		                          &g_hook_give);
+}
+
+static void cb_input_poll(void)
+{
+	/* A frame run again has its own answers: the pad, and the hotkeys on
+	 * it, are the next one's */
+	if (g_polled || rw_replaying()) return;
+	g_polled = true;
+	diatom_env_keys_poll();
 	turbo_tick();
 	if (p2_on()) p2_pads((unsigned)(diatom_port_now_us() / 1000), g_p2_pad);
 }

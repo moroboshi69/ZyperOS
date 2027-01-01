@@ -26,19 +26,6 @@ vi = Bắt đầu trò chơi mới. Tiến độ chỉ là tạm thời.
 ko = 새 게임을 시작합니다. 진행 상황은 저장되지 않습니다.
 ru = Начните новую игру. Прогресс не сохранится.
 
-[multiplayer.leave]
-en = Hold MENU and START to leave.
-zh-Hans = 按住 MENU 和 START 退出。
-es = Mantén MENU y START para salir.
-pt-BR = Segure MENU e START para sair.
-fr = Maintenez MENU et START pour quitter.
-de = Zum Beenden MENU und START halten.
-ja = MENU と START の長押しで終了します。
-it = Tieni premuti MENU e START per uscire.
-vi = Giữ MENU và START để thoát.
-ko = MENU와 START를 길게 눌러 나가세요.
-ru = Для выхода удерживайте MENU и START.
-
 [multiplayer.network]
 en = Join the same Wi-Fi network.
 zh-Hans = 连接同一 Wi-Fi 网络。
@@ -220,6 +207,20 @@ it = L'altro giocatore è uscito.
 vi = Người chơi kia đã rời đi.
 ko = 상대방이 나갔습니다.
 ru = Другой игрок вышел.
+
+[multiplayer.held]
+note = The large line over this handheld's held game in a match of two handhelds while the other player's menu is open: a menu on one pauses both games. link.held_line stands under it. No full stop, one line, as short as link.held.
+en = The other player paused
+zh-Hans = 对方暂停了游戏
+es = El otro jugador pausó el juego
+pt-BR = O outro jogador pausou o jogo
+fr = L'autre joueur a mis en pause
+de = Der andere Spieler hat pausiert
+ja = 相手が一時停止しました
+it = L'altro giocatore ha messo in pausa
+vi = Người chơi kia đã tạm dừng
+ko = 상대방이 일시 정지했습니다
+ru = Другой игрок поставил на паузу
 
 [multiplayer.wait]
 en = On the other handheld

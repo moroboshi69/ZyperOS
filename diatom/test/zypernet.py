@@ -1,114 +1,523 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Two headless Diatom processes and a local stand-in for the authenticated broker.
+"""Two resident Diatoms in one match, each with a launcher of its own, and a
+stand-in for the two authenticated brokers that can be slow, silent or cut.
+
+What a match is: the same pads in the same frame on both, from the first one
+on. What it must keep from a game of one: MENU, the launcher's lines and the
+levels answer at any moment, a pause of one is told to the other, and each way
+to end it ends both and leaves two Diatoms that play on.
+
 Usage: zypernet.py DIATOM STUB"""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
+import mmap
 import os
+import select
 import socket
+import struct
 import subprocess as sp
 import sys
 import tempfile
 import threading
+import time
 
 binary, stub = (Path(p).resolve() for p in sys.argv[1:3])
 names = {'nes': 'FCEUmm', 'snes': 'Snes9x 2010', 'gba': 'mGBA ZyperNet', 'n64': 'ParaLLEl N64'}
+BUTTONS = {n: 1 << i for i, n in enumerate(
+    'up down left right a b x y l1 r1 l2 r2 select start menu l3 r3'.split())}
 
 
-def pump(src, dst):
-    try:
-        while chunk := src.recv(4096):
-            dst.sendall(chunk)
-    except ConnectionError:
-        pass
-    try:
-        dst.shutdown(socket.SHUT_WR)
-    except OSError:
-        pass  # both directions ended
+def until(test, what, seconds=12):
+    end = time.monotonic() + seconds
+    while not (got := test()):
+        assert time.monotonic() < end, f'timeout: {what}'
+        time.sleep(.002)
+    return got
 
 
-def run(system, mode, kind='match'):
-    with tempfile.TemporaryDirectory(prefix='diatom-net-') as tmp:
-        home = Path(tmp)
-        logs = [home / 'p1.log', home / 'p2.log']
-        original = (bytes.fromhex('80 37 12 40') + bytes(4092)) if system == 'n64' else b'netplay fixture'
-        procs, clients, pumps = [], [], []
-        save = home / 'host.srm'
-        save.write_bytes(b'local battery')
+class Side:
+    """One handheld: its Diatom, its launcher's pipe and its broker's socket"""
+
+    def __init__(self, home, seat, system='nes', rom=None, **env):
+        self.home, self.seat, self.system = home / f'p{seat + 1}', seat, system
+        self.home.mkdir(mode=0o700)
+        self.solo, self.saves, self.cards = (self.home / n for n in ('solo', 'match', 'card'))
+        for p in (self.solo, self.saves, self.cards):
+            p.mkdir(mode=0o700)
+        n64 = system == 'n64'
+        self.rom = self.home / ('game.z64' if n64 else 'game.nes')
+        self.rom.write_bytes(rom or (bytes.fromhex('80 37 12 40') + bytes(4092) if n64 else b'netplay fixture'))
+        self.sock, self.link, self.pad, self.fb = (self.home / n for n in ('d.sock', 'play.sock', 'pad.log', 'd.fb'))
+        self.log = self.home / 'log'
+        full = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_RENDER_DRIVER='software', SDL_AUDIODRIVER='dummy',
+                    DIATOM_DESKFB=str(self.fb), DIATOM_SURFACE='640x480', DIATOM_P2_SHARE=str(self.home / 'p2'),
+                    STUBCORE_NAME=names[system], STUBCORE_INPUT_LOG=str(self.pad), STUBCORE_PORTS='2',
+                    STUBCORE_SAVE='128', STUBCORE_SAVE_WRITE='8:42', STUBCORE_INIT_LOG=str(self.home / 'inits'))
+        if n64:
+            full['STUBCORE_INPUT_ANALOG'] = '1'
+        full.update((k, v[seat] if isinstance(v, tuple) else v) for k, v in env.items())
+        self.broker = socket.socket(socket.AF_UNIX)
+        self.broker.bind(str(self.link))
+        self.link.chmod(0o600)
+        self.broker.listen(1)
+        self.broker.settimeout(12)
+        with self.log.open('w') as out:
+            self.proc = sp.Popen([binary, '--socket', self.sock, '--save', self.cards, '--system', self.cards],
+                                 env=full, cwd=self.home, stdin=sp.DEVNULL, stdout=out, stderr=out)
+        until(self.sock.exists, 'the resident socket')
+        self.pipe = socket.socket(socket.AF_UNIX)
+        self.pipe.connect(str(self.sock))
+        self.buf, self.said = b'', []
+        assert '\tmatch=1' in self.hear('READY')
+
+    def say(self, line):
+        self.pipe.sendall((line + '\n').encode())
+
+    def hear(self, *starts, seconds=12, never=()):
+        """The next line that starts with one of them. ERROR and EXIT are never skipped"""
+        end = time.monotonic() + seconds
+        while True:
+            while b'\n' in self.buf:
+                line, self.buf = self.buf.split(b'\n', 1)
+                line = line.decode(errors='replace').strip()
+                self.said.append(line)
+                if line.startswith(starts):
+                    return line
+                assert not line.startswith(('ERROR', 'EXIT', *never)), (self.seat, starts, line)
+            left = end - time.monotonic()
+            assert left > 0 and select.select([self.pipe], [], [], left)[0], \
+                f'p{self.seat + 1}: no {starts} in {seconds} s, after {self.said[-4:]}'
+            data = self.pipe.recv(65536)
+            assert data, (self.seat, starts, 'the resident is gone')
+            self.buf += data
+
+    def ask(self, line, *starts, **more):
+        self.say(line)
+        return self.hear(*starts, **more)
+
+    def run(self, **keys):
+        fields = dict(core=stub, rom=self.rom, temporary=1, paused=1, saves=self.saves,
+                      stick='dpad' if self.system == 'n64' else None,
+                      match=self.link, system=self.system, seat=self.seat)
+        fields.update(keys)
+        return 'RUN' + ''.join(f'\t{k}={v}' for k, v in fields.items() if v is not None)
+
+    def begin(self):
+        """As the launcher starts one: its lines, PAUSE for their end, and on"""
+        self.hear('RUNNING')
+        if self.system == 'n64':
+            self.say('SETMAP\tmap=select:r2,r2:none,a:b,b:y,y:none,select+a:a,select+b:b,select+y:y,select+x:x')
+        assert self.ask('PAUSE', 'PAUSED') == 'PAUSED'
+        self.ask('RESUME', 'RUNNING')
+
+    def hold(self, *buttons):
+        with self.fb.open('r+b') as f, mmap.mmap(f.fileno(), 64) as m:
+            struct.pack_into('<I', m, 20, sum(BUTTONS[b] for b in buttons))
+
+    def rows(self):
+        rows = {}
+        for line in self.pad.read_text().splitlines(True) if self.pad.exists() else ():
+            if line.endswith('\n'):
+                tick, *row = map(int, line.split())
+                rows[tick] = row
+        return rows
+
+    def ran(self, n=20):
+        """The game goes on by n frames"""
+        at = len(self.rows())
+        until(lambda: len(self.rows()) >= at + n, f'p{self.seat + 1} runs')
+
+    def stands(self):
+        """No frame while the clock goes on by more than the two in hand"""
+        time.sleep(.15)
+        at = len(self.rows())
+        time.sleep(.25)
+        assert len(self.rows()) == at, f'p{self.seat + 1} ran on'
+
+    def quit(self):
+        self.say('QUIT')
+        assert self.proc.wait(timeout=8) == 0, self.proc.returncode
+
+    def close(self):
+        if self.proc.poll() is None:
+            self.proc.kill()
+        self.proc.wait()
+        self.pipe.close()
+        self.broker.close()
+
+
+class Wire:
+    """The bytes between the two, in order. `late` holds them for that long,
+    `silent` for good, and cut() ends both ways at once"""
+
+    def __init__(self, *sides):
+        self.ends = [s.broker.accept()[0] for s in sides]
+        self.late, self.silent, self.over = [0, 0], [False, False], False
+        self.threads = [threading.Thread(target=self.pump, args=(i,), daemon=True) for i in (0, 1)]
+        for t in self.threads:
+            t.start()
+
+    def pump(self, i):
+        src, dst = self.ends[i], self.ends[1 - i]
+        held = []
         try:
-            for i, role in enumerate(('host', 'join')):
-                link = home / f'{role}.sock'
-                data = home / (role + ('.z64' if system == 'n64' else '.nes'))
-                data.write_bytes(original + (b'!' if i and kind == 'different' else b''))
-                command = [binary, '--core', stub, '--rom', data, '--zypernet', role, system,
-                           mode, link, '--frames', '120' if kind == 'home' else '65']
-                script = ('6:a+x+l2', '6:b+y+r2')[i]
-                if system == 'n64':
-                    script = ('6:a+l2+right', '6:select;10:select+left;14:select+x+left+lx=-18300')[i]
-                if kind == 'home' and not i:
-                    script = '6:menu;10:menu+start'
-                env = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_RENDER_DRIVER='software',
-                           SDL_AUDIODRIVER='dummy', DIATOM_INPUT_SCRIPT=script,
-                           DIATOM_SOCKET=str(home / 'resident.sock'), DIATOM_P2_SHARE=str(home / 'p2'),
-                           STUBCORE_NAME=names[system], STUBCORE_INPUT_LOG=str(logs[i]),
-                           STUBCORE_SAVE='128', STUBCORE_SAVE_WRITE='8:42', STUBCORE_PORTS='2')
-                if system == 'n64':
-                    env['STUBCORE_INPUT_ANALOG'] = '1'
-                with socket.socket(socket.AF_UNIX) as listener:
-                    listener.settimeout(6)
-                    listener.bind(str(link))
-                    listener.listen(1)
-                    procs.append(sp.Popen(command, cwd=tmp, env=env, stdin=sp.DEVNULL,
-                                          # The stub prints four raw ROM bytes, including the N64's 0x80.
-                                          stdout=sp.PIPE, stderr=sp.STDOUT, text=True, errors='backslashreplace'))
-                    clients.append(listener.accept()[0])
-                if kind in ('disconnect', 'terminate'):
-                    if kind == 'disconnect':
-                        clients[0].close()
-                    else:
-                        procs[0].terminate()
-                    break
-            if len(clients) == 2:
-                for i in (0, 1):
-                    t = threading.Thread(target=pump, args=(clients[i], clients[1-i]))
-                    t.start()
-                    pumps.append(t)
-            output = [p.communicate(timeout=10)[0] for p in procs]
-            expected = {'different': [6, 6], 'disconnect': [5], 'terminate': [0], 'home': [0, 5]}
-            assert [p.returncode for p in procs] == expected.get(kind, [0, 0]), output
-            assert save.read_bytes() == b'local battery' and not (home / 'p2').exists()
-            assert not (home / 'resident.sock').exists()
-            if kind == 'match':
-                assert all('ZyperNet ticks=68' in out for out in output), output
-                def seen(p):
-                    rows = (list(map(int, line.split())) for line in p.read_text().splitlines())
-                    return {tick: mask for tick, *mask in rows}
-                a, b = map(seen, logs)
-                assert a == b and len(a) == 68, (a, b)
-                assert not any(any(row) for row in list(a.values())[:3])
-                end = [0x300, 3, 0, 0] if system == 'snes' else [0x100, 1, 0, 0]
-                if system == 'n64':
-                    # P1 A+Z and d-pad as stick. P2 C-Up with real D-left
-                    # and a partially deflected left stick.
-                    end = [0x1001, 0x2240, 0, 0, 32767, -18300]
-                assert list(a.values())[-1] == end, a
-            if kind == 'home':
-                rows = logs[0].read_text().splitlines()
-                assert len(rows) > 10 and not any(int(line.split()[1]) for line in rows), rows
-            print('diatom ZyperNet', system, mode, kind, 'passed')
+            while not self.over:
+                wait = .002 if held else .05
+                if select.select([src], [], [], wait)[0]:
+                    data = src.recv(4096)
+                    if not data:
+                        break
+                    held.append((time.monotonic() + self.late[i], data))
+                while held and not self.silent[i] and held[0][0] <= time.monotonic():
+                    dst.sendall(held.pop(0)[1])
+        except OSError:
+            pass
+        self.cut()
+
+    def cut(self):
+        self.over = True
+        for end in self.ends:
+            try:
+                end.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def close(self):
+        self.cut()
+        for t in self.threads:
+            t.join(timeout=3)
+        for end in self.ends:
+            end.close()
+
+
+@contextmanager
+def handhelds(system='nes', other=None, **env):
+    with tempfile.TemporaryDirectory(prefix='dnet-') as tmp:
+        sides = []
+        try:
+            for seat in (0, 1):
+                sides.append(Side(Path(tmp), seat, system, other if seat else None, **env))
+            yield sides
+        except BaseException:
+            for s in sides:
+                print(f'--- p{s.seat + 1}, said {s.said[-12:]}\n' + s.log.read_text(errors='replace')[-1500:], file=sys.stderr)
+            raise
         finally:
-            for p in procs:
-                if p.poll() is None:
-                    p.kill()
-                p.wait()
-            for t in pumps:
-                t.join(timeout=3)
-            for c in clients:
-                c.close()
+            for s in sides:
+                s.close()
 
 
-run('nes', 'delay')
-run('snes', 'rollback')
-run('gba', 'delay')
-run('n64', 'delay')
-for kind in ('different', 'disconnect', 'terminate', 'home'):
-    run('nes', 'delay', kind)
+@contextmanager
+def match(system='nes', **env):
+    with handhelds(system, **env) as sides:
+        for s in sides:
+            s.say(s.run())
+        wire = Wire(*sides)
+        try:
+            for s in sides:
+                s.begin()
+            yield *sides, wire
+        finally:
+            wire.close()
+
+
+def alike(a, b):
+    """Every frame that both ran had the same pads, and the warmup none"""
+    one, two = a.rows(), b.rows()
+    both = one.keys() & two.keys()
+    assert len(both) > 20 and abs(len(one) - len(two)) <= 4, (len(one), len(two))
+    wrong = [(t, one[t], two[t]) for t in sorted(both) if one[t] != two[t]]
+    assert not wrong, wrong[:4]
+    assert not any(any(row) for t, row in sorted(one.items())[:3])
+
+
+def ends(a, b, line='STOP'):
+    """`a`'s player leaves: clean there, and the link's end for the other"""
+    assert a.ask(line, 'EXIT') == 'EXIT\treason=user'
+    assert b.hear('EXIT') == 'EXIT\treason=linklost'
+
+
+def untouched(*sides):
+    for s in sides:
+        assert not any(s.cards.iterdir()) and not any(s.saves.iterdir()) and not (s.home / 'p2').exists()
+
+
+def plays(system, ours, theirs, expected):
+    with match(system) as (a, b, _):
+        a.ran()
+        a.hold(*ours)
+        b.hold(*theirs)
+        until(lambda: a.rows()[max(a.rows())] == expected, f'{expected} in {system}, {list(a.rows().values())[-1:]}')
+        b.ran()
+        # Nothing here alone may touch the game, and what is refused is said
+        for line in ('RESET', 'SETPLAYER2\ton=1\tbuttons=0x01FD\tplayers=2', 'SETUSB2\ton=1', 'SETSAME\ton=1'):
+            assert a.ask(line, 'ERROR') == 'ERROR\tcode=match', line
+        for line in (f'SAVE\tpath={a.cards}/s', f'LOAD\tpath={a.cards}/s', 'SETOPT\tkey=stubcore_probe\tvalue=no'):
+            assert a.ask(line, 'ERROR') == 'ERROR\tcode=temporary', line
+        # What is this handheld's own answers as in any game
+        a.ask('SETDISPLAY\tmode=integer\tfilter=nearest', 'DISPLAY\tmode=integer')
+        a.ask('SETMUTE\ton=1', 'MUTE\ton=1')
+        b.ran()
+        ends(a, b)
+        alike(a, b)
+        untouched(a, b)
+        for s in (a, b):
+            s.quit()
+
+
+def n64():
+    """P1: A, Z and the d-pad as the stick. P2: C-Up, the real d-pad left
+    and a stick part of the way"""
+    script = '6:a+l2+right', '6:select;10:select+left;14:select+x+left+lx=-18300'
+    with match('n64', DIATOM_INPUT_SCRIPT=script) as (a, b, _):
+        end = [0x1001, 0x2240, 0, 0, 32767, -18300]
+        until(lambda: a.rows() and a.rows()[max(a.rows())] == end, f'{end}')
+        b.ran()
+        ends(a, b)
+        alike(a, b)
+        untouched(a, b)
+
+
+def solo(s, **keys):
+    """A game of this handheld alone, with its own save, to its end"""
+    s.hold()
+    run = dict(temporary=None, paused=None, match=None, system=None, seat=None, saves=s.solo)
+    run.update(keys)
+    s.say(s.run(**run))
+    s.hear('RUNNING')
+    s.ran()
+    assert s.ask('STOP', 'EXIT') == 'EXIT\treason=user'
+
+
+def between():
+    """The same game alone, in a match, and alone again: the save and the
+    state are byte for byte what they were, and the core starts anew for both,
+    where the game alone opened the same file by another name too"""
+    with handhelds() as (a, b):
+        for s in (a, b):
+            (s.home / 'cores').symlink_to(stub.parent)
+            s.other = s.home / 'cores' / stub.name
+            solo(s, core=s.other, exit_state=s.solo / 'auto.state')
+        b_rows = len(b.rows())
+        kept = {p: p.read_bytes() for s in (a, b) for p in s.solo.iterdir()}
+        assert len(kept) == 4 and all(kept.values()), list(kept)
+        for s in (a, b):
+            s.pad.write_text('')
+            s.say(s.run())
+        wire = Wire(a, b)
+        for s in (a, b):
+            s.begin()
+        a.ran()
+        ends(a, b)
+        wire.close()
+        assert {p: p.read_bytes() for s in (a, b) for p in s.solo.iterdir()} == kept, 'a match wrote to a solo game'
+        untouched(a, b)
+        # loads=1 again and again: no library served two of the three
+        solo(a, core=a.other, resume=a.solo / 'auto.state')
+        assert (a.home / 'inits').read_text().split() == ['loads=1'] * 3, (a.home / 'inits').read_text()
+        assert f'no usable state' not in a.log.read_text(errors='replace'), b_rows
+        for s in (a, b):
+            s.quit()
+
+
+def pauses():
+    with match() as (a, b, _):
+        a.ran()
+        # MENU on one: its menu there, and why on the other
+        a.hold('menu')
+        time.sleep(.05)
+        a.hold()
+        assert a.hear('PAUSED') == 'PAUSED'
+        assert b.hear('PAUSED') == 'PAUSED\tfor=link'
+        for s in (a, b):
+            s.stands()
+            s.ask('SETDISPLAY\tmode=integer\tfilter=nearest', 'DISPLAY')
+            s.ask('SETMUTE\ton=0', 'MUTE')
+        a.ask('RESUME', 'RUNNING')
+        b.hear('LINKBACK')
+        b.ask('RESUME', 'RUNNING')
+        for s in (a, b):
+            s.ran()
+        # The one that waits has a menu of its own: it is paused by its own
+        # player from there, whatever the other one does
+        b.ask('PAUSE', 'PAUSED')
+        assert a.hear('PAUSED') == 'PAUSED\tfor=link'
+        a.say('PAUSE')
+        time.sleep(.2)
+        b.ask('RESUME', 'RUNNING')
+        assert b.hear('PAUSED') == 'PAUSED\tfor=link'
+        a.stands()
+        a.ask('RESUME', 'RUNNING', never=('LINKBACK',))
+        b.hear('LINKBACK')
+        b.ask('RESUME', 'RUNNING')
+        for s in (a, b):
+            s.ran()
+        # Both at once: neither is the other one's
+        a.say('PAUSE')
+        b.say('PAUSE')
+        for s in (a, b):
+            assert s.hear('PAUSED') == 'PAUSED'
+        b.ask('RESUME', 'RUNNING')
+        assert b.hear('PAUSED') == 'PAUSED\tfor=link'
+        a.ask('RESUME', 'RUNNING')
+        b.hear('LINKBACK')
+        b.ask('RESUME', 'RUNNING')
+        for s in (a, b):
+            s.ran()
+        # A pause longer than the silence that ends a match, and then Quit on
+        # the one that waits
+        a.ask('PAUSE', 'PAUSED')
+        b.hear('PAUSED')
+        time.sleep(6)
+        assert b.ask('STOP', 'EXIT') == 'EXIT\treason=user'
+        assert a.hear('EXIT') == 'EXIT\treason=linklost'
+        alike(a, b)
+        for s in (a, b):
+            s.quit()
+
+
+def keys_while_late():
+    """The other one's pad is late: this one's keys and lines are not"""
+    with match() as (a, b, wire):
+        a.ran()
+        wire.silent[0] = True
+        b.stands()
+        for line, said in (('SETDISPLAY\tmode=integer\tfilter=nearest', 'DISPLAY'), ('SETMUTE\ton=1', 'MUTE')):
+            b.ask(line, said, seconds=1)
+        b.hold('menu')
+        time.sleep(.05)
+        b.hold()
+        assert b.hear('PAUSED', seconds=1) == 'PAUSED'
+        b.ask('RESUME', 'RUNNING', seconds=1)
+        wire.silent[0] = False
+        for s in (a, b):
+            if s is a:
+                # It was told of that pause, which was over by then or is now
+                if 'PAUSED\tfor=link' in s.said or select.select([s.pipe], [], [], .3)[0]:
+                    s.hear('PAUSED\tfor=link')
+                    s.hear('LINKBACK')
+                    s.ask('RESUME', 'RUNNING')
+            s.ran()
+        # Every pad 45 ms late is a slower match, and the same one
+        wire.late = [.045, .045]
+        for s in (a, b):
+            s.hold('a')
+            s.ran(40)
+        ends(a, b)
+        alike(a, b)
+
+
+def home():
+    """MENU and START go home; the START of it is not the game's"""
+    with match() as (a, b, _):
+        a.hold('menu')
+        a.ran()
+        a.hold('menu', 'start')
+        a.ran(40)
+        a.hold()
+        ends(a, b)
+        assert not any(row[0] for row in a.rows().values()), a.rows()
+        assert 'PAUSED' not in a.said[a.said.index('PAUSED') + 1:]
+
+
+def silent():
+    with match() as (a, b, wire):
+        a.ran()
+        wire.silent = [True, True]
+        t0 = time.monotonic()
+        for s in (a, b):
+            assert s.hear('EXIT') == 'EXIT\treason=linklost'
+        assert 4 < time.monotonic() - t0 < 8
+
+
+def lost(paused):
+    with match() as (a, b, wire):
+        a.ran()
+        if paused:
+            a.ask('PAUSE', 'PAUSED')
+            b.hear('PAUSED')
+        wire.cut()
+        for s in (a, b):
+            assert s.hear('EXIT', seconds=3) == 'EXIT\treason=linklost'
+        solo(a)
+        a.quit()
+
+
+def launcher_gone():
+    with match() as (a, b, _):
+        a.ran()
+        a.pipe.close()
+        assert b.hear('EXIT') == 'EXIT\treason=linklost'
+        # It is there for the next launcher
+        a.pipe = socket.socket(socket.AF_UNIX)
+        a.pipe.connect(str(a.sock))
+        a.buf = b''
+        assert 'state=idle' in a.hear('READY')
+        a.quit()
+
+
+def refused():
+    with handhelds(other=b'netplay fixture, another one') as (a, b):
+        for bad in (dict(temporary=None), dict(temporary=0), dict(seat=None), dict(seat=2), dict(system='nds'),
+                    dict(system=None), dict(screens=2), dict(usbpad=2), dict(radio='/tmp/x'), dict(rom=None)):
+            assert a.ask(a.run(**bad), 'ERROR') == 'ERROR\tcode=match', bad
+        assert a.ask(a.run(saves=None), 'ERROR') == 'ERROR\tcode=temporary'
+        a.link.chmod(0o666)
+        assert a.ask(a.run(), 'ERROR') == 'ERROR\tcode=linklost'
+        a.link.chmod(0o600)
+        # Another game there: known before either is loaded
+        for s in (a, b):
+            s.say(s.run())
+        wire = Wire(a, b)
+        said = {s.hear('ERROR') for s in (a, b)}
+        assert 'ERROR\tcode=differs' in said and said <= {'ERROR\tcode=differs', 'ERROR\tcode=linklost'}, said
+        wire.close()
+        assert not a.rows() and not b.rows()
+        # The other one went before it was there; the player went
+        a.say(a.run())
+        a.broker.accept()[0].close()
+        assert a.hear('ERROR') == 'ERROR\tcode=linklost'
+        a.say(a.run())
+        with a.broker.accept()[0]:
+            time.sleep(.1)
+            assert a.ask('STOP', 'ERROR', seconds=2) == 'ERROR\tcode=left'
+        untouched(a, b)
+        solo(a)
+        # And a termination while it waits
+        b.say(b.run())
+        with b.broker.accept()[0]:
+            time.sleep(.1)
+            b.proc.terminate()
+            assert b.proc.wait(timeout=4) == 0
+        a.quit()
+
+
+CASES = {
+    'NES': lambda: plays('nes', ['a', 'x', 'l2'], ['b', 'y', 'r2'], [0x100, 1, 0, 0]),
+    'SNES': lambda: plays('snes', ['a', 'x', 'l2'], ['b', 'y', 'r2'], [0x300, 3, 0, 0]),
+    'GBA': lambda: plays('gba', ['a', 'x', 'l2'], ['b', 'y', 'r2'], [0x100, 1, 0, 0]),
+    'N64': n64,
+    'a solo game before and after': between,
+    'pauses': pauses,
+    'keys while the other one is late': keys_while_late,
+    'the way home': home,
+    'a silent link': silent,
+    'a lost link': lambda: lost(False),
+    'a lost link in a pause': lambda: lost(True),
+    'the launcher gone': launcher_gone,
+    'refusals': refused,
+}
+failed = []
+wanted = sys.argv[3:] or CASES
+with ThreadPoolExecutor(6) as pool:
+    jobs = {name: pool.submit(CASES[name]) for name in wanted}
+for name, job in jobs.items():
+    error = job.exception()
+    print('diatom match:', name, 'FAILED' if error else 'passed')
+    if error:
+        failed.append((name, error))
+for name, error in failed:
+    print(f'{name}: {type(error).__name__}: {error}', file=sys.stderr)
+sys.exit(bool(failed))

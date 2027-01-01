@@ -6,6 +6,8 @@
 #include "../covertile.h"  /* cover_tile_made: `state`'s tiles */
 #include "../device.h"
 #include "../db.h"         /* db_reads: `stats`' lib_reads */
+#include "../menumotion.h" /* mm_depth: `state`'s takes */
+#include "../panel.h"      /* snap_shown */
 #include "../startearly.h"
 #include "../texload.h"    /* texload_idle: `state`'s art */
 #include "../ui.h"         /* ui_fit_afresh */
@@ -325,6 +327,7 @@ static double g_lat[16];
 static unsigned g_nlat;
 
 static void deferred_frame(void);
+static void shown(void);
 
 static bool g_dirty;    /* desk mode's own picture changed: help, lights, zoom */
 
@@ -493,6 +496,7 @@ static void compose(SDL_Renderer *r, bool launcher)
 	if (launcher) {
 		double t = now_ms();
 
+		shown();
 		g_present_ms[g_presents++ % 128] = t;
 		if (g_press_t0 >= 0 && g_press_read) {
 			g_lat[g_nlat++ % 16] = t - g_press_t0;
@@ -1343,6 +1347,34 @@ void desk_note_grid(int cells, int empty, size_t bytes, size_t most)
 	g_grid.most = most;
 }
 
+/* ZYPEROS_DESK_SHOWN: a file of what the panel showed, a line each time it
+ * is something else: a screen and its focus as desk_note_focus said them for
+ * that frame, "-" for a frame that said none (the plain ground), "(game)" for
+ * Diatom's. For a check that a screen never comes between two others. */
+static bool g_noted;
+
+static void shown(void)
+{
+	static FILE *f;
+	static bool tried;
+	static char last[sizeof g_focus_screen + sizeof g_focus_name + 2];
+	char now[sizeof last] = "-";
+
+	if (!tried) {
+		const char *path = getenv("ZYPEROS_DESK_SHOWN");
+
+		tried = true;
+		if (path && *path) f = fopen(path, "w");
+	}
+	if (g_game) snprintf(now, sizeof now, "(game)");
+	else if (g_noted) snprintf(now, sizeof now, "%s|%s", g_focus_screen, g_focus_name);
+	g_noted = false;
+	if (!f || !strcmp(now, last)) return;
+	strcpy(last, now);
+	fprintf(f, "%s\n", now);
+	fflush(f);
+}
+
 void desk_note_focus(const char *screen, int cursor, const char *name)
 {
 	char was[sizeof g_focus_screen];
@@ -1353,6 +1385,7 @@ void desk_note_focus(const char *screen, int cursor, const char *name)
 		if (g_ntrail < TRAIL_MAX) g_trail[g_ntrail++] = cursor;
 		else g_trail_lost = true;
 	}
+	g_noted = true;
 	g_focus_cursor = cursor;
 	json_copy(g_focus_name, sizeof g_focus_name, private_plain(name));
 }
@@ -1412,14 +1445,16 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 		 * tiles: a list's covers scaled on the frame, and by the art
 		 * workers (src/covertile.h);
 		 * message, messages: a message that goes by itself is up, and how
-		 * many came since the start (desk_note_message) */
+		 * many came since the start (desk_note_message);
+		 * takes: the panel in front is its own on the screen, and no more
+		 * the one it came over, so it takes an A (src/panel.h) */
 		reply(fd, "{\"ok\":true,\"device\":\"%s\",\"panel\":[%d,%d],\"zoom\":%.2f,\"frame\":%s,"
 		          "\"hz\":%.0f,\"fps\":%.0f,\"held\":[%s],\"screen\":\"%s\",\"cursor\":%d,\"focus\":\"%s\","
 		          "\"colors\":%s,\"game\":%s,\"lit\":%s,\"dim\":%s,\"trail\":[%s],\"trail_lost\":%s,"
 		          "\"art\":%s,\"songpop\":%s,\"ram_slow\":%s,\"ram_slow_pressed\":%s,\"ram_changes\":%u,"
 		          "\"libpop\":{\"up\":%s,\"ms\":%u,\"head\":\"%s\",\"body\":\"%s\"},"
 		          "\"arrivals\":%u,\"came\":\"%s\",\"stick_gains\":%s,\"osd\":[%d,%d],\"osd_done\":%s,"
-		          "\"every\":[%u,%u],\"tiles\":[%u,%u],\"cover_looks\":%u,\"text_work\":%u,\"message\":%s,\"messages\":%u,\"multiplayer_hints\":%u}",
+		          "\"every\":[%u,%u],\"tiles\":[%u,%u],\"cover_looks\":%u,\"text_work\":%u,\"message\":%s,\"messages\":%u,\"takes\":%s,\"multiplayer_hints\":%u}",
 		      plat_profile()->id, g_pw, g_ph, g_zoom * g_ratio, face_on() ? "true" : "false", g_hz,
 		      fps_last_second(), held, g_focus_screen, g_focus_cursor, g_focus_name, colors,
 		      g_game ? "true" : "false", g_lit ? "true" : "false", g_dim ? "true" : "false", trail,
@@ -1429,7 +1464,8 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 		      gains, osd_kind, osd_level, plat_osd_is_done() ? "true" : "false",
 		      (unsigned)st->repeat_every[IN_UP], (unsigned)st->repeat_every[IN_DOWN],
 		      cover_tile_made(true), cover_tile_made(false), g_cover_looks, ui_text_work(),
-		      g_message_up ? "true" : "false", g_messages, g_multiplayer_hints);
+		      g_message_up ? "true" : "false", g_messages,
+		      snap_shown() && snap_shown() == mm_depth() ? "true" : "false", g_multiplayer_hints);
 	} else if (!strcmp(verb, "type")) {
 		/* The rest of the line as typed on a keyboard, spaces and all */
 		const char *text = line + strlen(verb);

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The real local match launcher with a fake resident and no display.
+/* The real match launcher, on one handheld and with another one, with a fake
+ * resident and no display.
  * Use real private save directories, including a battery file at exit. */
 #include "multiplayer_local.h"
 #include "multiplayer_screen.h"
@@ -30,29 +31,59 @@
 
 const char *P_ROOT = "/fake";
 static const uint32_t offsets[S_COUNT] = {
-	[S_MULTIPLAYER_PROGRESS] = 5, [S_MULTIPLAYER_RADIO_TIP] = 11, [S_MULTIPLAYER_TEMPORARY] = 15
+	[S_MULTIPLAYER_PROGRESS] = 5, [S_MULTIPLAYER_RADIO_TIP] = 11, [S_MULTIPLAYER_TEMPORARY] = 15,
+	[S_LINK_LOST] = 25, [S_MULTIPLAYER_SYNC] = 30, [S_MULTIPLAYER_CORE] = 35, [S_MULTIPLAYER_CONTENT] = 40
 };
 const uint32_t *i18n_off = offsets;
-const char *i18n_blob = "text\0radio\0tip\0temporary";
+const char *i18n_blob = "text\0radio\0tip\0temporary\0lost\0sync\0core\0content";
 noticeq g_nq;
 volatile sig_atomic_t want_quit;
 ctl_game_state g_ctl_game;
 bool g_ctl_close_menu;
 
 enum scenario { OK, NO_PAD, NO_SUPPORT, SEND_FAIL, CANCEL, POWER, CONTINUE, QUIT, CORE_LOST, CRASH_EXIT, DS_CONTROLS, DS_EARLY_EXIT };
+/* A match with another handheld: what each wait of the launcher's comes back
+ * with, the keys of each look at them (one letter: . none, M MENU, B, A, X,
+ * P POWER, v DOWN; b and o are no key: after the look before it the other one
+ * goes on, or the match is over), and what has to come of it: the lines sent, what is said, which
+ * panels were shown. */
+typedef struct {
+	const char *name;
+	struct { int result; const char *why; } wait[6];
+	const char *keys, *error;
+	bool crashed, lost, differs;
+	const char *sent;
+	int said, menus, held;
+} pair_case;
+
 static struct {
+	const pair_case *pair;
+	const mp_profile *system;
+	char sent[64];
+	const char *body;
+	int helds;
 	enum scenario test;
 	mp_local_mode mode;
 	int run, pause, resume, stop, waits, end, released, errors, setup;
 	bool cleared, idle, power, off, busy, held, paused, swapped, stylus;
 	bool host, picture;
-	int input, changes, tips, menus;
+	int input, changes, tips, menus, levels;
 	char keys[256], dir[128];
 } t;
 
 bool plat_resident_await(unsigned ms, unsigned *waited) { *waited = 0; return true; }
 bool plat_resident_start(void) { return false; }
-bool plat_resident_linklost(void) { return t.test == CORE_LOST; }
+bool plat_resident_linklost(void) { return t.pair ? t.pair->lost : t.test == CORE_LOST; }
+bool plat_resident_differs(void) { return t.pair && t.pair->differs; }
+const char *plat_resident_error(void) { return t.pair && t.pair->error ? t.pair->error : ""; }
+bool plat_resident_match(void) { return t.test != NO_SUPPORT; }
+bool plat_resident_over(void) { return t.pair && t.pair->keys[t.input] == 'o'; }
+bool plat_resident_sync_line(const char *prefix, char *out, size_t n, int timeout)
+{
+	CHECK(!strcmp(prefix, "LINKBACK") && !timeout && t.pair && t.paused);
+	return t.pair->keys[t.input] == 'b';
+}
+void link_held_match(app *a) { CHECK(t.pair && t.paused); t.helds++; }
 bool plat_resident_radio(void) { return t.test != NO_SUPPORT; }
 bool plat_resident_temporary(void) { return t.test != NO_SUPPORT; }
 void plat_resident_run_keys(const char *keys) { snprintf(t.keys, sizeof t.keys, "%s", keys); }
@@ -75,7 +106,15 @@ bool plat_resident_send(const plat_game_run *r)
 	CHECK(!r->console && !r->cheevos && !r->option_key && !r->option_value);
 	snprintf(name, sizeof name, "/fake/cores/%s_libretro.so", p->core);
 	CHECK(!strcmp(name, r->core));
-	if (t.mode == MP_WIRELESS) {
+	if (t.pair) {
+		char base[200];
+		snprintf(base, sizeof base, "paused=1\ttemporary=1%s\tmatch=/tmp/zn-test/play.sock\tsystem=%s\tseat=%d\tsaves=",
+		         mapped ? "\tstick=dpad" : "", p->system, t.host ? 0 : 1);
+		CHECK(p == t.system && !strncmp(t.keys, base, strlen(base)));
+		snprintf(name, sizeof name, "/tmp/zn-test/%s", p->game);
+		CHECK(!strcmp(r->rom, name));
+		strcpy(t.dir, t.keys + strlen(base));
+	} else if (t.mode == MP_WIRELESS) {
 		char base[128];
 		snprintf(base, sizeof base, "paused=1\ttemporary=1\tscreens=2\tradio=/tmp/zn-test/play.sock\tseat=%d\tsaves=",
 		         t.host ? 0 : 1);
@@ -104,13 +143,18 @@ void screens_get(const char *tag, int *layout, bool *swap)
 	*layout = 0;
 	*swap = false;
 }
-void uisound_play(ds_sound s) { CHECK(s == DS_SOUND_MOVE); }
+void uisound_play(ds_sound s) { CHECK(s == (t.pair ? DS_SOUND_ACCEPT : DS_SOUND_MOVE)); }
 bool plat_resident_sync_screens(int timeout) { CHECK(timeout == 300); return true; }
 bool plat_resident_swap(void) { return t.swapped; }
 bool plat_resident_stylus(void) { return t.stylus; }
 bool plat_resident_line(const char *fmt, ...)
 {
-	if (!strcmp(fmt, "PAUSE")) { CHECK(t.idle && !t.waits); t.pause++; }
+	if (t.pair && (!strcmp(fmt, "PAUSE") || !strcmp(fmt, "STOP") || !strcmp(fmt, "RESUME"))) {
+		CHECK(t.run && strlen(t.sent) + strlen(fmt) + 2 < sizeof t.sent);
+		strcat(strcat(t.sent, *t.sent ? " " : ""), fmt);
+		t.stop += !strcmp(fmt, "STOP");
+	}
+	else if (!strcmp(fmt, "PAUSE")) { CHECK(t.idle && !t.waits); t.pause++; }
 	else if (!strcmp(fmt, "STOP")) t.stop++;
 	else if (!strcmp(fmt, "RESUME")) { CHECK((t.setup || t.mode == MP_WIRELESS) && t.pause && !t.stop); t.resume++; }
 	else if (!strncmp(fmt, "SETSCREENS", 10) || !strncmp(fmt, "SETSTYLUS", 9)) {
@@ -143,6 +187,10 @@ void notice_queue_art(nq_kind kind, int ms, toastart_id art, toast_tone tone, co
 
 int plat_resident_wait(void)
 {
+	if (t.pair) {
+		CHECK(t.busy && t.run == 1 && !t.paused && g_ctl_game.on && !g_ctl_game.paused && t.waits < 6);
+		return t.pair->wait[t.waits++].result;
+	}
 	CHECK(t.busy && t.run == 1 && t.pause == 1 && !t.paused && g_ctl_game.on);
 	CHECK(t.waits < 3);
 	t.waits++;
@@ -167,8 +215,8 @@ int plat_resident_wait(void)
 		return RES_PAUSED;
 	return RES_EXIT;
 }
-const char *plat_resident_paused_for(void) { return ""; }
-bool plat_resident_crashed(void) { return t.test == CRASH_EXIT; }
+const char *plat_resident_paused_for(void) { return t.pair ? t.pair->wait[t.waits - 1].why : ""; }
+bool plat_resident_crashed(void) { return t.pair ? t.pair->crashed : t.test == CRASH_EXIT; }
 bool plat_resident_stop_asked(void) { return t.stop != 0; }
 void multiplayer_quick_clear(void) { t.cleared = true; }
 void game_idle_say(const app *a) { t.idle = true; }
@@ -199,7 +247,17 @@ void present_ground(app *a) {}
 void plat_input_flush(void) {}
 void plat_input_poll(in_state *in)
 {
-	if (t.test == DS_CONTROLS) {
+	if (t.pair) {
+		const char key = t.pair->keys[t.input++];
+		CHECK(key && t.paused);
+		memset(in, 0, sizeof *in);
+		in->pressed[IN_MENU] = key == 'M';
+		in->pressed[IN_BACK] = key == 'B';
+		in->pressed[IN_ACCEPT] = key == 'A';
+		in->pressed[IN_X] = key == 'X';
+		in->pressed[IN_POWER] = key == 'P';
+		in->pressed[IN_DOWN] = key == 'v';
+	} else if (t.test == DS_CONTROLS) {
 		static const in_button sequence[] = { IN_DOWN, IN_RIGHT, IN_DOWN, IN_ACCEPT, IN_DOWN, IN_ACCEPT, IN_BACK };
 		CHECK(t.input < 7);
 		memset(in, 0, sizeof *in);
@@ -212,11 +270,11 @@ void plat_input_poll(in_state *in)
 void plat_note_power_pressed(void) { t.power = true; }
 bool plat_run_power_pressed(void) { return t.power; }
 void power_off(app *a) { CHECK(!t.busy && t.end && access(t.dir, F_OK) != 0); t.off = true; }
-bool result_message(app *a, const char *h, const char *body) { t.errors++; return true; }
+bool result_message(app *a, const char *h, const char *body) { t.body = body; t.errors++; return true; }
 bool idle_due(app *a) { return false; }
 void levels_game_paused(bool on) { t.paused = on; }
 int levels_boost(int kind) { return 0; }
-bool levels_keys(in_state *in, int where) { return false; }
+bool levels_keys(in_state *in, int where) { t.levels++; return false; }
 void lid_game_held(bool on) {}
 bool plat_lid_shut(void) { return false; }
 bool plat_muted(void) { return false; }
@@ -228,7 +286,7 @@ void ui_sounds_follow(void) {}
 int panel_open(void) { return 1; }
 void panel_close(app *a, int lv, bool cut) {}
 int snap_shown(void) { return 1; }
-bool panel_frame(app *a, int lv, float *scrim) { *scrim = 1; return t.test == DS_CONTROLS || t.test == CONTINUE; }
+bool panel_frame(app *a, int lv, float *scrim) { *scrim = 1; return t.pair || t.test == DS_CONTROLS || t.test == CONTINUE; }
 int in_repeat_axis(in_state *in, in_button a, in_button b) { return in->pressed[b] - in->pressed[a]; }
 void step_sound(app *a, in_button b, int from, int to) {}
 bool tick_theme(app *a) { return true; }
@@ -240,7 +298,7 @@ void plat_present(void) {}
 int menu_std_width(app *a) { return 320; }
 void menu_draw_styled(app *a, const menu_style *st, const char *h, const menu_row *rows, int n, int sel)
 {
-	const bool ds = t.mode == MP_WIRELESS;
+	const bool ds = t.mode == MP_WIRELESS && !t.pair;
 	CHECK(n == (ds ? 7 : 3) && st->close == ds && rows[sel].live);
 	CHECK(ROW_IS_NOTE(rows[n - 1]) && rows[n - 1].label == T(ds ? S_MULTIPLAYER_PROGRESS : S_MULTIPLAYER_TEMPORARY));
 	if (ds) {
@@ -279,8 +337,71 @@ static void exercise(const char *tag, mp_local_mode mode, enum scenario test)
 	CHECK(!t.tips);
 }
 
+#define START { RES_PAUSED, "" }
+#define END   { RES_EXIT, "" }
+static const pair_case pairs[] = {
+	{ "played", { START, END }, "", NULL, .sent = "PAUSE RESUME" },
+	{ "MENU, Resume", { START, { RES_PAUSED, "" }, END }, ".B", NULL, .sent = "PAUSE RESUME RESUME", .menus = 1 },
+	{ "MENU, Quit's row", { START, { RES_PAUSED, "" }, END }, "..vA", NULL, .sent = "PAUSE RESUME STOP", .menus = 3 },
+	{ "MENU, X", { START, { RES_PAUSED, "" }, END }, ".X", NULL, .sent = "PAUSE RESUME STOP", .menus = 1 },
+	/* The other one's menu: held, its levels answering, until it goes on */
+	{ "held", { START, { RES_PAUSED, "link" }, END }, "....b", NULL, .sent = "PAUSE RESUME RESUME", .held = 3 },
+	{ "held, MENU, Resume", { START, { RES_PAUSED, "link" }, { RES_PAUSED, "link" }, END }, "..M.B.b", NULL,
+	  .sent = "PAUSE RESUME PAUSE RESUME RESUME", .menus = 1, .held = 2 },
+	{ "held, MENU, Quit", { START, { RES_PAUSED, "link" }, END }, ".M.X", NULL,
+	  .sent = "PAUSE RESUME PAUSE STOP", .menus = 1, .held = 1 },
+	{ "held, X", { START, { RES_PAUSED, "link" }, END }, "..X", NULL, .sent = "PAUSE RESUME STOP", .held = 2 },
+	{ "held, POWER", { START, { RES_PAUSED, "link" }, END }, ".P", NULL, .sent = "PAUSE RESUME STOP", .held = 1 },
+	/* The other one leaves, under each panel: no press is waited for, and
+	 * nothing is said to a Diatom whose game is over */
+	{ "gone in play", { START, END }, "", NULL, .lost = true, .sent = "PAUSE RESUME", .said = S_LINK_LOST },
+	{ "gone under the menu", { START, { RES_PAUSED, "" }, END }, "..o", NULL, .lost = true,
+	  .sent = "PAUSE RESUME", .said = S_LINK_LOST, .menus = 2 },
+	{ "gone while held", { START, { RES_PAUSED, "link" }, END }, "..o", NULL, .lost = true,
+	  .sent = "PAUSE RESUME", .said = S_LINK_LOST, .held = 1 },
+	{ "apart", { START, END }, "", NULL, .differs = true, .sent = "PAUSE RESUME", .said = S_MULTIPLAYER_SYNC },
+	{ "a crash", { START, END }, "", NULL, .crashed = true, .sent = "PAUSE RESUME", .said = S_MULTIPLAYER_CONTENT },
+	/* No match came of it */
+	{ "another core", { { RES_DEAD, "" } }, "", "differs", .sent = "PAUSE", .said = S_MULTIPLAYER_CORE },
+	{ "gone before it", { { RES_DEAD, "" } }, "", "linklost", .sent = "PAUSE", .said = S_LINK_LOST },
+	{ "left before it", { { RES_DEAD, "" } }, "", "left", .sent = "PAUSE" },
+	{ "a core that does not load", { { RES_DEAD, "" } }, "", "core_load", .sent = "PAUSE", .said = S_MULTIPLAYER_CONTENT },
+};
+
+static void with_another(const pair_case *c, const char *tag, bool host)
+{
+	static app a;
+	const mp_session s = { .stage = MP_READY, .host = host, .profile = mp_system(tag), .dir = "/tmp/zn-test" };
+
+	a.running = true;
+	memset(&t, 0, sizeof t);
+	t.pair = c;
+	t.system = s.profile;
+	t.mode = MP_WIRELESS;
+	t.host = host;
+	const bool played = multiplayer_wireless(&a, &s);
+	const bool ok = played == !c->error && !strcmp(t.sent, c->sent) && !c->keys[t.input + (c->keys[t.input] == 'b' || c->keys[t.input] == 'o')] &&
+	                t.menus == c->menus && t.helds == c->held && t.errors == (c->said != 0) &&
+	                (!c->said || t.body == T(c->said));
+	if (!ok)
+		fprintf(stderr, "%s, %s, seat %d: played %d, sent \"%s\", menus %d, held %d, said \"%s\"\n",
+		        c->name, tag, host ? 0 : 1, played, t.sent, t.menus, t.helds, t.body ? t.body : "");
+	CHECK(ok);
+	/* Each look at the keys is a look at the levels, and everything that the
+	 * game took is given back */
+	CHECK(t.levels == t.input && !t.setup && !t.end && !t.released && !t.off && !t.tips);
+	CHECK(!t.busy && !t.held && !t.paused && !g_ctl_game.on && !g_ctl_game.paused);
+	CHECK(*t.dir && access(t.dir, F_OK) != 0);
+}
+
 int main(void)
 {
+	static const char *const two[] = { "GB", "GBC", "GBA", "NES", "SFC", "N64" };
+	for (unsigned i = 0; i < sizeof two / sizeof two[0]; i++)
+		for (unsigned k = 0; k < sizeof pairs / sizeof pairs[0]; k++) {
+			with_another(&pairs[k], two[i], true);
+			with_another(&pairs[k], two[i], false);
+		}
 	static const char *const tags[] = { "GB", "GBC", "GBA", "NES", "SFC", "N64" };
 	for (unsigned i = 0; i < sizeof tags / sizeof tags[0]; i++) {
 		exercise(tags[i], MP_PHONE, OK);
@@ -316,6 +437,13 @@ int main(void)
 	t.mode = MP_WIRELESS;
 	t.test = DS_EARLY_EXIT;
 	CHECK(multiplayer_wireless(&a, &match) && !t.tips);
+	/* A Diatom from before the match is no start at all */
+	memset(&t, 0, sizeof t);
+	t.mode = MP_WIRELESS;
+	t.test = NO_SUPPORT;
+	match.phone = false;
+	match.profile = mp_system("NES");
+	CHECK(!multiplayer_wireless(&a, &match) && !t.run && t.errors == 1 && t.body == T(S_MULTIPLAYER_CORE));
 	exercise("NES", MP_PHONE, OK); /* no leftover tip from the DS */
 	puts("zypernet local: ok");
 	return 0;

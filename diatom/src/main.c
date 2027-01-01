@@ -235,6 +235,8 @@ typedef struct diatom_session {
 	bool          paused;
 	bool          temporary;
 	const char   *radio;      /* local DS radio broker */
+	const char   *match;      /* a match's broker (netplay.h), and its system */
+	const char   *system;
 	unsigned      seat;
 	bool          no_vulkan;    /* RUN novulkan=1, --no-vulkan: OpenGL ES (diatom_vk_allow) */
 	bool          first_disc;   /* RUN firstdisc=1: started over by the player (lastdisc.h) */
@@ -249,7 +251,9 @@ static void levels_forget(void);
 static void apply_display(int mode, diatom_filter filter);
 static void load_refused(void);
 
-static bool g_temporary, g_radio, g_radio_lost;
+/* g_pair: another handheld plays this game too, by radio or in a match
+ * (netplay.h). Nothing one alone does may change the game then. */
+static bool g_temporary, g_radio, g_match, g_pair, g_link_lost;
 /* Set for an ordinary resident game until its first local multiplayer
  * request. A reset, state load or rewind never re-arms the notice. */
 static bool (*g_multiplayer_event)(void);
@@ -405,11 +409,19 @@ static bool         g_dual;
 /* An unplugged radio should end a match even when the game is paused.
  * An active game checks the adapter once per frame. A paused one checks
  * at the same interval as the launcher's game loop. */
-static bool radio_lost(void)
+#define PAIR_LOOK_MS 100
+static bool pair_lost(void)
 {
-	if (g_radio && !g_radio_lost) g_radio_lost = !g_core->zn_radio_alive();
-	return g_radio_lost;
+	if (g_link_lost) return true;
+	if (g_radio) g_link_lost = !g_core->zn_radio_alive();
+	if (g_match) g_link_lost = !diatom_match_alive();
+	return g_link_lost;
 }
+
+/* A match: whether its frames go to the player already, so that a pause is
+ * one to say to the other handheld, and whether the pause now is that one's:
+ * the launcher shows why, and this game goes on as that one does. */
+static bool g_match_on, g_match_held;
 
 /* The pause preview's path while a game with two screens is paused, so a
  * layout changed from the launcher's menu can be shown there at once: the
@@ -1447,7 +1459,6 @@ static void usage(void)
 		"              [--border <file.dtov>|blur] [--border-rect WxH+X+Y]\n"
 		"              [--card-frame <file.png>]\n"
 		"              [--socket <path>]   launcher protocol\n"
-		"       diatom --core PATH --rom PATH --zypernet host|join nes|snes|gb|gbc|gba|n64 delay|rollback DIR/play.sock\n"
 		"              [--cores <dir>]     where the cores PREMAP names are\n"
 		"              [--core-option key=value] ...   repeatable\n"
 		"              [--list-options]    what this core offers, then exit\n"
@@ -2253,8 +2264,17 @@ static bool menu_pause_inner(const diatom_session *sn, bool in_frame, int link_f
 	 * termination means anyway. */
 	while (!g_terminate) {
 		diatom_msg m;
-		diatom_msg_kind k = diatom_proto_poll(&m, g_radio ? 100 : -1, false);
-		if (k != DIATOM_MSG_STOP && k != DIATOM_MSG_QUIT && radio_lost()) return false;
+		diatom_msg_kind k;
+
+		/* Anything of the other one's ends this wait, and pair_lost takes
+		 * it: watched afresh each time, as it is only ever noted once */
+		if (g_match) diatom_proto_watch_fd(diatom_match_fd());
+		k = diatom_proto_poll(&m, g_pair ? PAIR_LOOK_MS : -1, false);
+		if (k != DIATOM_MSG_STOP && k != DIATOM_MSG_QUIT && pair_lost()) return false;
+		if (g_match_held && !link_back && !diatom_match_away()) {
+			link_back = true;
+			diatom_proto_send("LINKBACK");
+		}
 
 		/* The other game goes on (its GO is there), or the link ended (its
 		 * socket cut, closed): once, and the launcher's RESUME follows */
@@ -2320,7 +2340,7 @@ static bool menu_pause_inner(const diatom_session *sn, bool in_frame, int link_f
 			break;
 		case DIATOM_MSG_HANGUP:
 			diatom_loading_end();
-			if (g_radio) return false;
+			if (g_pair) return false;
 			/* The launcher died while holding the menu open. Resuming is the
 			 * kinder failure: the alternative strands the player in a paused
 			 * game with nothing left to talk to. */
@@ -2328,6 +2348,13 @@ static bool menu_pause_inner(const diatom_session *sn, bool in_frame, int link_f
 			                "launcher vanished during menu; resuming the game");
 			rec_goes_on();
 			return true;
+		/* MENU over the other one's pause in a match: this one is paused by
+		 * its own player from here, and says so, until RESUME. */
+		case DIATOM_MSG_PAUSE:
+			if (!g_match_held) break;
+			g_match_held = false;
+			diatom_match_pause(true);
+			break;
 		/* The game's verbs and the whole state plane, by falling through
 		 * rather than by a list. This enumerated five of the seven, so
 		 * DISPLAY and SETDISPLAY sent from an open menu parsed correctly,
@@ -2368,8 +2395,14 @@ static bool menu_pause(const diatom_session *sn)
 	 * Gambatte tells the other one's core, which holds its game (link_hold
 	 * there) until this one goes on */
 	if (g_core->link_pause) g_core->link_pause(true);
+	/* The two games of a match need each other's pads, so a menu on one
+	 * holds the other; it is told, to say why (match_turn there) */
+	if (g_match_on && !g_match_held) diatom_match_pause(true);
 	resumed = menu_pause_inner(sn, false, -1);
 	if (resumed && g_core->link_pause) g_core->link_pause(false);
+	if (g_match) diatom_proto_watch_fd(-1);
+	if (resumed && g_match_on && !g_match_held) diatom_match_pause(false);
+	g_match_held = false;
 	g_paused = false;
 	return resumed;
 }
@@ -3462,9 +3495,9 @@ static void bg_report(bool wait, bool apply)
 
 static bool game_msg(const diatom_msg *m)
 {
-	if (g_radio && (m->kind == DIATOM_MSG_RESET || m->kind == DIATOM_MSG_SETPLAYER2 ||
+	if (g_pair && (m->kind == DIATOM_MSG_RESET || m->kind == DIATOM_MSG_SETPLAYER2 ||
 	    m->kind == DIATOM_MSG_SETUSB2 || m->kind == DIATOM_MSG_SETSAME)) {
-		diatom_proto_send("ERROR\tcode=radio");
+		diatom_proto_send("ERROR\tcode=%s", g_radio ? "radio" : "match");
 		return true;
 	}
 	if (g_temporary && (m->kind == DIATOM_MSG_SAVE || m->kind == DIATOM_MSG_LOAD ||
@@ -3582,10 +3615,11 @@ static int step_proto_msg(bool *stop, diatom_msg *notice)
 	switch (diatom_proto_poll(&m, 0, true)) {
 	case DIATOM_MSG_NONE:
 		return 0;
-	/* Only a radio match ends when the launcher's pipe closes.
-	 * Ordinary games still outlive the launcher. */
+	/* Only a game with another handheld ends when the launcher's pipe
+	 * closes: its broker is the launcher's. Ordinary games still outlive
+	 * the launcher. */
 	case DIATOM_MSG_HANGUP:
-		if (g_radio) *stop = true;
+		if (g_pair) *stop = true;
 		return 0;
 	case DIATOM_MSG_STOP:
 		*stop = true;
@@ -3928,7 +3962,7 @@ static void sel_live_update(void)
 	if (g_temporary) {
 		/* A DS microphone, screen toggle and local quit are safe. Never
 		 * rewind, reset, change speed or touch states during a link. */
-		g_sel_live = g_radio ? chord_key_of(&g_sel, CHORD_MIC) | chord_key_of(&g_sel, CHORD_DISPLAY) |
+		g_sel_live = g_pair ? chord_key_of(&g_sel, CHORD_MIC) | chord_key_of(&g_sel, CHORD_DISPLAY) |
 		                       chord_key_of(&g_sel, CHORD_SHADER) | chord_key_of(&g_sel, CHORD_QUIT) : 0;
 	}
 	if (!g_sel_states)
@@ -6200,15 +6234,15 @@ static bool start_paused(const diatom_session *sn)
 		diatom_msg_kind k;
 
 		if (g_terminate) return false;
-		k = diatom_proto_poll(&m, g_radio ? 100 : -1, true);
-		if (k != DIATOM_MSG_STOP && k != DIATOM_MSG_QUIT && radio_lost()) return false;
+		k = diatom_proto_poll(&m, g_pair ? PAIR_LOOK_MS : -1, true);
+		if (k != DIATOM_MSG_STOP && k != DIATOM_MSG_QUIT && pair_lost()) return false;
 		if (k == DIATOM_MSG_PAUSE) break;
 		if (k == DIATOM_MSG_STOP) return false;
 		if (k == DIATOM_MSG_QUIT) {
 			g_quit_requested = true;
 			return false;
 		}
-		if (k == DIATOM_MSG_HANGUP) return !g_radio;
+		if (k == DIATOM_MSG_HANGUP) return !g_pair;
 		game_msg(&m);
 	}
 	/* A software core's frame is the warmup's last, kept in g_frame_buf; a GPU
@@ -6229,6 +6263,44 @@ static void state_refused(const char *path)
 {
 	printf("diatom: no usable state at %s; starting the game normally\n", path);
 	diatom_proto_send("REFUSED\tpath=%s", path);
+}
+
+/* ---- a match with another handheld (netplay.h) ------------------------- */
+
+static bool match_leave(void) { return g_terminate || diatom_proto_stop_waiting(); }
+
+/* No game came of it, and the launcher still has the display */
+static int match_refused(void)
+{
+	static const char *const word[] = {
+		[MATCH_NONE] = "match", [MATCH_LOST] = "linklost", [MATCH_DIFFERS] = "differs",
+		[MATCH_REFUSED] = "match", [MATCH_LEFT] = "left",
+	};
+
+	load_refused();
+	if (g_core->game_loaded) diatom_core_stop(g_core);
+	diatom_proto_send("ERROR\tcode=%s", word[diatom_match_over()]);
+	return 4;
+}
+
+/* One turn of it: this handheld's pad for the next frame is on its way, once,
+ * and the frame runs when the other one's is here. While it is not, the turn
+ * is short and has no frame, and everything else a turn does goes on: the
+ * keys, the levels, MENU, the launcher's lines. `waited` is whether the frame
+ * was held up. */
+static diatom_match_turn match_turn(bool *waited)
+{
+	diatom_match_turn t;
+
+	if (!diatom_match_offered()) {
+		diatom_env_frame_begin();
+		diatom_match_offer();
+	}
+	t = diatom_match_look(false);
+	*waited = t != MATCH_RUN;
+	if (t == MATCH_WAIT) t = diatom_match_look(true);
+	if (t != MATCH_RUN) diatom_env_keys_poll();
+	return t;
 }
 
 static int run_session_inner(const diatom_session *sn)
@@ -6337,6 +6409,7 @@ static int run_session_inner(const diatom_session *sn)
 	const uint64_t card_after = card_frame_after();
 	size_t q_min = (size_t)-1, q_max = 0;
 	bool stop = false;
+	bool away = false;          /* a match: the other handheld is paused */
 	bool rewinds = false;       /* Rewind's key went down: at this turn's end */
 	bool rewinds_bare = false;  /* and it was L2 alone */
 	bool tapped_back = false, tapped_slow = false;   /* Rewind's chord was tapped */
@@ -6411,7 +6484,7 @@ static int run_session_inner(const diatom_session *sn)
 	/* Local phone and USB sessions keep hardware rendering. The desktop
 	 * port has no GPU frames. The two-console match keeps its own fixed
 	 * emulation profile in netplay.c. */
-	if (g_temporary && si.library_name && !strcmp(si.library_name, "ParaLLEl N64")) {
+	if (g_temporary && !g_match && si.library_name && !strcmp(si.library_name, "ParaLLEl N64")) {
 #define ZN_LOCAL_OPTION(key, value) if (!diatom_options_set(key, value)) { \
 			load_refused(); \
 			diatom_proto_send("ERROR\tcode=core_load\tmsg=unsupported N64 multiplayer options"); \
@@ -6437,7 +6510,7 @@ static int run_session_inner(const diatom_session *sn)
 		}
 	}
 	if (si.library_name && !strcmp(si.library_name, "mGBA ZyperNet") &&
-	    (!g_temporary || !g_core->zn_screen || !g_core->zn_audio)) {
+	    (!g_temporary || (!g_match && (!g_core->zn_screen || !g_core->zn_audio)))) {
 		load_refused();
 		diatom_proto_send("ERROR\tcode=core_load\tmsg=linked games require a temporary match and both screens");
 		return 4;
@@ -6491,7 +6564,12 @@ static int run_session_inner(const diatom_session *sn)
 
 	diatom_save_find(sn->saves ? sn->saves : g_policy.save_dir, g_temporary ? NULL : sn->rom);
 	diatom_lastdisc_find(sn->saves ? sn->saves : g_policy.save_dir, g_temporary ? NULL : sn->rom, sn->first_disc);
-	if (!(g_radio ? diatom_core_start_radio(g_core, sn->rom, sn->radio, sn->seat) :
+	if (g_match) {
+		/* The other handheld first, with the launcher's page still up: what
+		 * the two do not agree on is known before anything is loaded */
+		if (!diatom_match_open(sn->system, sn->seat, sn->match, sn->core, sn->rom, match_leave) ||
+		    !diatom_match_start(g_core)) return match_refused();
+	} else if (!(g_radio ? diatom_core_start_radio(g_core, sn->rom, sn->radio, sn->seat) :
 	               diatom_core_start(g_core, sn->rom))) {
 		load_refused();
 		if (g_radio && g_core->radio_failed) {
@@ -6560,7 +6638,7 @@ static int run_session_inner(const diatom_session *sn)
 	 * controller=. Digital-only input removes axes, not device types: the
 	 * DualShock's sticks read centered. */
 	g_port0_dev = sn->controller ? sn->controller : RETRO_DEVICE_JOYPAD;
-	g_core->set_controller_port_device(0, g_port0_dev);
+	if (!g_match) g_core->set_controller_port_device(0, g_port0_dev);
 	/* The guests' ports are set when player 2 first turns on (guest_ports),
 	 * port 1 for Same Buttons when it first turns on (same_set) */
 	memset(g_port_dev, 0, sizeof g_port_dev);
@@ -6604,6 +6682,9 @@ static int run_session_inner(const diatom_session *sn)
 	       av.geometry.max_width, av.geometry.max_height,
 	       (double)av.geometry.aspect_ratio,
 	       av.timing.fps, av.timing.sample_rate, g_caps.audio_rate);
+	/* Both games stand at the same place before the warmup, whose frames no
+	 * pad reaches, and before the launcher gives the display away */
+	if (g_match && !diatom_match_ready(av.timing.fps)) return match_refused();
 
 	/* The device opens here if the launcher has not had it opened yet: a
 	 * game resumed at power-on comes before the launcher draws. Capacity 0
@@ -6811,7 +6892,7 @@ static int run_session_inner(const diatom_session *sn)
 			if (w >= WARMUP_FRAMES) diatom_port_sleep_us(WARMUP_BOOT_POLL_US);
 			diatom_env_frame_begin();
 			g_core->run();
-			if (radio_lost()) { stop = true; break; }
+			if (pair_lost()) { stop = true; break; }
 			if (diatom_env_core_quit() || g_terminate) break;
 			/* Ended among the lines taken before the first frame: that
 			 * STOP is off the socket, where the look below is for one */
@@ -6927,7 +7008,8 @@ static int run_session_inner(const diatom_session *sn)
 	g_link_hold_stop = false;
 	diatom_env_link_hold(link_hold);
 	if (notice.kind == DIATOM_MSG_OVERLAY && !stop) game_msg(&notice);
-	while (!diatom_port_should_quit() && !g_terminate && !stop && !radio_lost() && !diatom_env_core_quit() &&
+	g_match_on = g_match;
+	while (!diatom_port_should_quit() && !g_terminate && !stop && !pair_lost() && !diatom_env_core_quit() &&
 	       (sn->limit <= 0 || frames < sn->limit)) {
 		uint64_t now;
 
@@ -7006,6 +7088,23 @@ static int run_session_inner(const diatom_session *sn)
 		}
 		if (rw_wanted() != g_rw_has) rewind_open(av.timing.fps);
 		g_frame_fresh = false;
+		if (g_match) {
+			bool waited;
+			const diatom_match_turn t = match_turn(&waited);
+
+			away = t == MATCH_AWAY;
+			if (t != MATCH_RUN) goto picture;
+			/* The other handheld's time is not this one's to win back: the
+			 * frames go on from when its pad came, so that the next ones
+			 * are here before they are due. Sound that ran out meanwhile
+			 * starts again at its depth, as after a menu. */
+			if (waited) {
+				const double at = (double)diatom_port_now_us();
+
+				if (next_us < at) next_us = at;
+				if (audio_cap > 0 && diatom_port_audio_queued() == 0) diatom_audio_prime();
+			}
+		}
 		if (fast && diatom_audio_tape_plays()) {
 			g_wound = 1.0;
 			diatom_audio_tape_stop();
@@ -7124,7 +7223,8 @@ static int run_session_inner(const diatom_session *sn)
 			diatom_env_frame_begin();
 			g_frame_pic = false;
 			g_frame_unseen = !shown;
-			g_core->run();
+			if (g_match) diatom_match_run();
+			else g_core->run();
 			/* Wait for live play. A request during warmup stays latched
 			 * until here, including for a game that starts paused. */
 			multiplayer_poll(true);
@@ -7291,6 +7391,7 @@ static int run_session_inner(const diatom_session *sn)
 			}
 		}
 
+picture:
 		/* Nothing over the launcher's screen once it ended the game in a
 		 * hold (link_hold) */
 		if (!g_link_hold_stop) {
@@ -7685,7 +7786,14 @@ keys:
 		const bool let_go = menu_armed && !menu_chorded &&
 		                    (((prev_buttons & ~buttons) & DIATOM_BIT(DIATOM_BTN_MENU)) || menu_up_us);
 
-		if (rewinds || g_link_held_us || let_go || take_pause_request()) {
+		const bool asked = rewinds || g_link_held_us || let_go || take_pause_request();
+
+		if (asked || away) {
+			/* A pause this player asked for is this player's, whatever the
+			 * other one of a match does */
+			g_match_held = away && !asked;
+			if (g_match_held) snprintf(g_pause_for, sizeof g_pause_for, "link");
+			away = false;
 			g_pause_up = let_go && !rewinds && !g_link_held_us ? menu_up_us : 0;
 			menu_armed = false;
 			if (!rewinds && !diatom_proto_active()) {
@@ -8197,14 +8305,16 @@ keys:
 	/* The game ran and stopped, which is EXIT rather than ERROR whatever the
 	 * reason. The launcher may take the display back now.
 	 *
-	 * A lost DS radio reports linklost. STOP, QUIT, standalone MENU,
+	 * A lost DS radio reports linklost, and so does a match whose other
+	 * handheld went. One whose two games ran apart reports differs. STOP, QUIT, standalone MENU,
 	 * closing the window and SIGTERM report user. The crash handler
 	 * above owns reason=crash.
 	 *
 	 * state=none: the game ended itself and left nothing to save, as a Java
 	 * game's Exit does, so what the state on exit's file has is from before
 	 * the player left the game. */
-	if (g_radio_lost) diatom_proto_send("EXIT\treason=linklost");
+	if (g_match && diatom_match_over() == MATCH_DIFFERS) diatom_proto_send("EXIT\treason=differs");
+	else if (g_link_lost) diatom_proto_send("EXIT\treason=linklost");
 	else diatom_proto_send("EXIT\treason=user%s", diatom_env_core_quit() && !saved && !state_lost ? "\tstate=none" : "");
 	return 0;
 }
@@ -8240,16 +8350,27 @@ static int run_session(const diatom_session *sn)
 	diatom_input_set_usb2(false);
 	const char *old_system = g_policy.system_dir, *old_save = g_policy.save_dir;
 	g_radio = sn->radio != NULL;
-	g_radio_lost = false;
+	g_match = sn->match != NULL;
+	g_pair = g_radio || g_match;
+	g_link_lost = g_match_on = g_match_held = false;
 	g_temporary = sn->temporary;
+	/* The two games of a match are the same from the first frame on, so the
+	 * core starts as on a handheld that has played nothing; and what the
+	 * match did to it is gone before the player's own game runs on it */
+	if (g_match) diatom_core_close(sn->core);
 	if (g_temporary) g_policy.system_dir = g_policy.save_dir = sn->saves;
 	diatom_env_save_dir_now();
 	rc = run_session_inner(sn);
 	g_multiplayer_event = NULL;
+	if (g_match) {
+		diatom_core_close(sn->core);
+		if (g_core && !g_core->handle) g_core = NULL;
+		diatom_match_close();
+	}
 	g_policy.system_dir = old_system;
 	g_policy.save_dir = old_save;
 	if (g_temporary) diatom_env_save_dir_now();
-	g_temporary = g_radio = g_radio_lost = false;
+	g_temporary = g_radio = g_match = g_pair = g_link_lost = false;
 	diatom_now_end();
 	rewind_close();
 	if (sn->clip) {
@@ -8268,35 +8389,6 @@ static int run_session(const diatom_session *sn)
 	memline_log(diatom_cores_open());
 	g_phase = PHASE_IDLE;
 	return rc;
-}
-
-/* The one-shot network path shares presentation, audio and controls with a
- * standalone game. It never enters the resident state or save machinery. */
-void diatom_net_display(diatom_core *core, const struct retro_system_av_info *av)
-{
-	g_core = core;
-	g_base_w = (int)av->geometry.base_width;
-	g_base_h = (int)av->geometry.base_height;
-	g_base_aspect = av->geometry.aspect_ratio;
-	apply_display(g_mode, g_filter);
-	int cap = diatom_port_audio_start() ? g_caps.audio_buffer_frames : 0;
-	diatom_audio_configure(av->timing.sample_rate, g_caps.audio_rate, cap);
-	diatom_audio_prime();
-	diatom_env_core_log_quiet(true);
-	g_phase = PHASE_RUNNING;
-}
-
-bool diatom_net_home(bool home)
-{
-	home_pill(home);
-	return home && diatom_port_now_us() / 1000 - g_home_at >= HOME_HOLD_MS;
-}
-
-void diatom_net_present(void)
-{
-	present_frame(g_frame_fresh);
-	g_frame_fresh = false;
-	diatom_audio_sync();
 }
 
 int main(int argc, char **argv)
@@ -8336,19 +8428,8 @@ int main(int argc, char **argv)
 	long limit = 0;
 	int i, start_mode = -1, console = 0;
 	bool no_vulkan = false;
-	char **match = NULL;
-	bool net_safe = true;
 
 	for (i = 1; i < argc; i++) {
-		if (!strcmp(argv[i], "--zypernet") && !match && i + 4 < argc) {
-			match = argv + i + 1;
-			i += 4;
-			continue;
-		}
-		if (strcmp(argv[i], "--core") && strcmp(argv[i], "--rom") && strcmp(argv[i], "--display") &&
-		    strcmp(argv[i], "--filter") && strcmp(argv[i], "--strength") && strcmp(argv[i], "--channels") &&
-		    strcmp(argv[i], "--lstick") && strcmp(argv[i], "--no-vulkan") && strcmp(argv[i], "--frames"))
-			net_safe = false;
 		if (!strcmp(argv[i], "--core") && i + 1 < argc) core_path = argv[++i];
 		else if (!strcmp(argv[i], "--rom") && i + 1 < argc) rom_path = argv[++i];
 		else if (!strcmp(argv[i], "--system") && i + 1 < argc) g_policy.system_dir = argv[++i];
@@ -8436,13 +8517,6 @@ int main(int argc, char **argv)
 	}
 	/* A core is required standalone, but under the protocol it arrives with
 	 * each RUN, so its absence is not an error at startup. */
-	if (match) {
-		if (!net_safe || !core_path || !rom_path || limit < 0 || (unsigned long)limit > UINT32_MAX - WARMUP_FRAMES - 2) {
-			usage();
-			return 4;
-		}
-		sock = NULL; /* never join a resident socket from the environment */
-	}
 	if (!core_path && !sock && !vk_check) { usage(); return 1; }
 
 	for (i = 0; i < diatom_mode_count; i++)
@@ -8504,7 +8578,7 @@ int main(int argc, char **argv)
 	 * gamezone-check, 2026-11-30). Installed first, SDL leaves it alone,
 	 * and a SIGTERM that comes before the loop ends the loop at its first
 	 * test. */
-	if (sock || match) terminate_init();
+	if (sock) terminate_init();
 
 	if (!diatom_port_init(&g_caps)) {
 		fprintf(stderr, "diatom: port init failed\n");
@@ -8528,19 +8602,6 @@ int main(int argc, char **argv)
 	 * session does is dlopen and start a core, and a core that dies there is
 	 * exactly the case worth reporting. */
 	install_crash_handlers();
-
-	if (match) {
-		g_phase = PHASE_LOADING;
-		diatom_input_reset_map();
-		diatom_input_set_lstick(lstick_dpad);
-		diatom_vk_allow(false);
-		int rc = diatom_netplay(match, core_path, rom_path, limit, &g_policy, &g_caps, &g_terminate);
-		home_pill(false);
-		if (g_phase == PHASE_RUNNING) present_stop(DIATOM_PARK_BLANK);
-		diatom_port_shutdown();
-		free(g_frame_buf);
-		return rc;
-	}
 
 	if (tap) {
 		char a[512], b[512];
@@ -8693,7 +8754,24 @@ int main(int argc, char **argv)
 			 * game, so a Diatom that has restarted has it again */
 			diatom_port_panel(m.panel_h_um);
 			sn.paused = m.paused != 0;
-			if (m.radio[0] || m.seat != -1) {
+			if (m.match[0]) {
+				/* What the two must have alike is not this player's to
+				 * choose (run_session_inner has the rest) */
+				if (m.temporary != 1 || m.radio[0] || m.seat < 0 || !sn.rom || m.screens == 2 ||
+				    sn.usb2 || !diatom_match_system(m.system)) {
+					load_refused();
+					diatom_proto_send("ERROR\tcode=match");
+					diatom_options_clear_pending();
+					continue;
+				}
+				sn.match = m.match;
+				sn.system = m.system;
+				sn.seat = (unsigned)m.seat;
+				sn.controller = 0;
+				sn.late_skip = sn.late_steady = sn.pace_smooth = false;
+				sn.framerate = 60;
+				diatom_sgb_set(diatom_sgb_parse(""));
+			} else if (m.radio[0] || m.seat != -1) {
 				if (m.temporary != 1 || !m.radio[0] || m.seat < 0 || m.screens != 2 || sn.usb2) {
 					load_refused();
 					diatom_proto_send("ERROR\tcode=radio");
@@ -8720,7 +8798,7 @@ int main(int argc, char **argv)
 				sn.rec_whole = false;
 				diatom_options_clear_pending();
 			}
-			sn.no_vulkan = m.novulkan != 0;
+			sn.no_vulkan = m.novulkan != 0 || sn.match;
 			sn.first_disc = m.firstdisc != 0;
 			/* The display mode, the shader and its strength, with RUN so
 			 * that the game's first frame has them however late the next

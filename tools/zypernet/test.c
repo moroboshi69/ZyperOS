@@ -275,6 +275,116 @@ static void n64(void)
 	TEST(zn_step_pad(session, (zn_pad){.x = 1}) == ZN_BAD_INPUT);
 }
 
+static void start(void);
+
+/* What arrives in bursts and in parts, up to the last byte of `here`. */
+static size_t here;
+static bool arrived(size_t n) { return n <= here - read_at; }
+
+/* A frame in its three calls: what is here is taken in any pieces, and the
+ * frame runs with exactly the samples of its own tick. */
+static void parts(bool host)
+{
+	const zn_link live_link = { transmit, receive_bytes, arrived, approve };
+	unsigned mine = !host, waits = 0;
+	machine ref = {0}, saved = {0};
+	zn_rom game;
+	fresh(host, ZN_DELAY);
+	TEST(zn_open(&session, &live_link, &cfg, (zn_rom){rom, sizeof rom}, &game) == ZN_OK);
+	TEST(zn_offer(session, (zn_pad){0}) == ZN_INVALID && zn_say(session, true) == ZN_INVALID);
+	checkpoint('R', RATE, ref);
+	TEST(zn_ready(session, &core, RATE) == ZN_OK);
+	here = read_at;
+	TEST(zn_frame(session) == ZN_INVALID);
+	for (unsigned i = 0; i < TICKS; i++) {
+		size_t start = sent;
+		uint16_t a = i < 2 ? 0 : pad(0, i - 2), b = i < 2 ? 0 : pad(1, i - 2);
+		advance(&ref, a, b);
+		if ((i + 1) % ZN_INTERVAL == 0) saved = ref;
+		TEST(zn_offer(session, (zn_pad){ .buttons = pad(mine, i) }) == ZN_OK);
+		TEST(zn_offer(session, (zn_pad){0}) == ZN_INVALID && zn_step(session, 0) == ZN_INVALID);
+		bool sum = i + 2 >= 62 && (i + 2) % ZN_INTERVAL == 2;
+		TEST(sent == start + (sum ? 40 : 8));
+		if (i >= 2) {
+			/* Nothing, then a pause there and its end, then the input in
+			 * two parts. The input of tick i was sent at tick i - 2. */
+			TEST(zn_turn(session) == ZN_WAITING && zn_frame(session) == ZN_INVALID);
+			rx[size++] = 'P'; here = size;
+			TEST(zn_turn(session) == ZN_AWAY && zn_frame(session) == ZN_INVALID);
+			if (i % 2) { rx[size++] = 'P'; rx[size++] = 'G'; here = size; }
+			TEST(zn_turn(session) == (i % 2 ? ZN_WAITING : ZN_AWAY));
+			if (!(i % 2)) rx[size++] = 'G';
+			input(1 - mine, i - 2, 2);
+			if (i >= 62 && i % ZN_INTERVAL == 2) {
+				cableid_sha256(&saved, sizeof saved, rx + size);
+				size += 32;
+			}
+			here = size - 1;
+			TEST(zn_turn(session) == ZN_WAITING);
+			here = size;
+			waits++;
+		}
+		TEST(zn_turn(session) == ZN_OK && zn_turn(session) == ZN_OK);
+		TEST(zn_frame(session) == ZN_OK && !memcmp(&live, &ref, sizeof live));
+		TEST(zn_frame(session) == ZN_INVALID);
+	}
+	TEST(waits == TICKS - 2 && read_at == size);
+	/* The two inputs that no frame has run yet, then the last check, whose
+	 * first byte is taken by a look that comes before zn_finish */
+	input(1 - mine, TICKS - 2, 2);
+	input(1 - mine, TICKS - 1, 2);
+	checkpoint('F', TICKS, ref);
+	here = size;
+	TEST(zn_turn(session) == ZN_OK && zn_finish(session) == ZN_OK && read_at == size);
+	TEST(zn_turn(session) == ZN_INVALID);
+}
+
+/* The other end runs as far as this one's input lets it, pauses, and this one
+ * is paused too: all of it waits here, and the frames before the pause run. */
+static void ahead(void)
+{
+	const zn_link live_link = { transmit, receive_bytes, arrived, approve };
+	for (int more = 0; more < 3; more++) {
+		zn_rom game;
+		size_t at;
+		fresh(true, ZN_DELAY);
+		TEST(zn_open(&session, &live_link, &cfg, (zn_rom){rom, sizeof rom}, &game) == ZN_OK);
+		checkpoint('R', RATE, live);
+		TEST(zn_ready(session, &core, RATE) == ZN_OK);
+		here = read_at;
+		TEST(zn_offer(session, (zn_pad){0}) == ZN_OK && zn_turn(session) == ZN_OK && zn_frame(session) == ZN_OK);
+		TEST(zn_offer(session, (zn_pad){0}) == ZN_OK && zn_turn(session) == ZN_OK && zn_frame(session) == ZN_OK);
+		TEST(zn_offer(session, (zn_pad){0}) == ZN_OK && zn_turn(session) == ZN_WAITING);
+		at = sent;
+		TEST(zn_say(session, true) == ZN_OK && zn_say(session, false) == ZN_OK);
+		TEST(sent == at + 2 && tx[at] == 'P' && tx[at + 1] == 'G');
+		/* This end stands at frame 2 with its input sent for 4: the other
+		 * one stands at 5, with its own sent for 7. */
+		for (unsigned i = 0; i < (more ? 7u : 6u); i++) input(1, i, 2);
+		if (more == 2) rx[size - 8] = 'X';
+		rx[size++] = 'P';
+		here = size;
+		if (more) {
+			TEST(zn_turn(session) == ZN_BAD_INPUT && zn_turn(session) == ZN_INVALID);
+			continue;
+		}
+		TEST(zn_turn(session) == ZN_OK && read_at == size);
+		for (unsigned i = 2; i < 8; i++) {
+			TEST(zn_turn(session) == ZN_OK && zn_frame(session) == ZN_OK);
+			TEST(live.tick == i + 1 && zn_offer(session, (zn_pad){0}) == ZN_OK);
+		}
+		TEST(zn_turn(session) == ZN_AWAY);
+		input(1, 6, 2);
+		rx[size - 1] ^= 2;                        /* a button no NES has */
+		here = size;
+		TEST(zn_turn(session) == ZN_BAD_INPUT && zn_say(session, true) == ZN_INVALID);
+	}
+	/* A rolled back match has no such frame, and a link that cannot say what
+	 * is here none either */
+	start();
+	TEST(zn_offer(session, (zn_pad){0}) == ZN_INVALID && zn_turn(session) == ZN_INVALID);
+}
+
 static void negotiation(void)
 {
 	for (unsigned i = 0; i < 72; i++) {
@@ -375,6 +485,9 @@ int main(void)
 	fresh(true, ZN_DELAY); open_game(false, ZN_OK); TEST(zn_step(session, 0) == ZN_INVALID);
 	timeline(true, ZN_DELAY, false);
 	timeline(false, ZN_DELAY, false);
+	parts(true);
+	parts(false);
+	ahead();
 	timeline(true, ZN_ROLLBACK, false);
 	timeline(false, ZN_ROLLBACK, false);
 	timeline(false, ZN_ROLLBACK, true);

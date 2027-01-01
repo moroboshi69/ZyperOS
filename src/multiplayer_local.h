@@ -12,13 +12,16 @@ typedef enum mp_local_mode { MP_PHONE, MP_USB, MP_TURNS, MP_WIRELESS } mp_local_
  * No existing save, state or persistent game option is selected here. */
 bool multiplayer_local(app *a, const system_cfg *s, const game_entry *g, mp_local_mode mode, webway *ready);
 
+/* The same with the other handheld of a session that is ready (MP_READY):
+ * the DS's over its own radio, every other one the same game on both. One
+ * menu, one way out. It says by itself what went wrong. */
 bool multiplayer_wireless(app *a, const mp_session *session);
 
 /* From the game tick while the resident owns the screen. */
 void multiplayer_local_tick(void);
 
 #ifdef ZYPEROS_DESK
-void multiplayer_local_shot(app *a);
+void multiplayer_local_shot(app *a, bool ds, bool held);
 #endif
 
 #endif
