@@ -49,6 +49,7 @@ static void queue(unsigned op, const void *body, size_t n)
 static void text(const char *word) { queue(1, word, strlen(word)); }
 
 static bool here(void) { return s.ws >= 0 || s.direct; }
+static bool taken(void) { return here() || s.away; }
 
 static void empty(void)
 {
@@ -102,7 +103,7 @@ static void arrived(void)
 static bool seat(int fd, struct in_addr from, const uint8_t *sent, size_t n)
 {
 	(void)from;
-	if (here() || s.away || n > sizeof s.in) return false;
+	if (taken() || n > sizeof s.in) return false;
 	s.ws = fd;
 	s.used = n;
 	if (n) memcpy(s.in, sent, n);
@@ -112,7 +113,7 @@ static bool seat(int fd, struct in_addr from, const uint8_t *sent, size_t n)
 
 static bool seat_direct(zn_direct *link)
 {
-	if (here() || s.away) return false;
+	if (taken()) return false;
 	s.direct = link;
 	arrived();
 	return true;
@@ -389,6 +390,7 @@ const char *ds_serve(web_page page, const ds_game *game)
 	page.ds = true;
 	page.seat = seat;
 	page.seat_direct = seat_direct;
+	page.taken = taken;
 	if (!web_open(&page)) return "network";
 	const char *error = loop();
 	drop(error);

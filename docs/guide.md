@@ -2931,6 +2931,8 @@ Read the new game prompt before you leave your current game.
 * For Nintendo DS, choose **Two Handhelds** or **Phone or Computer**.
   For a browser, use a trusted Wi-Fi network, a hotspot or a computer on the USB cable.
   Scan the QR code. Alternatively, open the address on the handheld. On Wi-Fi, enter the Game PIN.
+  On Wi-Fi, the code opens a page on `zyperos.com`. The handheld asks once whether it can reach that page.
+  Without internet, the code opens the handheld's own page.
   The usual address is `http://zyperos.local`. Press **Y** for the IP address.
   The host approves a temporary copy. The browser connection uses no encryption.
   The guest can keep the copy. The phone shows the game title, transfer progress and verification status.

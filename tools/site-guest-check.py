@@ -5,7 +5,8 @@
 The page is built as the site builds it (mk/site_guest.py) and served with its
 own rule of _headers. Chrome is given Safari's name where the page has to stay:
 the two differ in speed there, not in what the page does. No game of anybody,
-no network outside loopback.
+no network outside loopback. The site's page takes no code for loopback, so the
+copies that meet the broker here do.
 """
 import argparse
 import base64
@@ -62,6 +63,11 @@ class Site:
                 site.seen.append(self.requestline + '\n' + str(self.headers))
                 super().do_GET()
 
+            def send_header(self, name, value):
+                # The site tells a changed file by its content. By its time,
+                # two builds in one second would be the same file.
+                if name != 'Last-Modified': super().send_header(name, value)
+
             def end_headers(self):
                 for name, value in site.headers if self.path.startswith('/play/') else []:
                     self.send_header(name, value)
@@ -86,26 +92,33 @@ class Site:
     def url(self): return f'http://127.0.0.1:{self.port}/play/'
 
 
-def build(folder, version=1):
-    """The page as the site has it. A later version reads only its own code here."""
+def fresh(folder):
+    """The site again without the page, for one more build"""
     shutil.rmtree(folder / 'play', ignore_errors=True)
-    shutil.copytree(ROOT / 'design/fonts/web', folder / 'fonts', dirs_exist_ok=True)
     shutil.copyfile(ROOT / 'site/_headers', folder / '_headers')
+    return folder
+
+
+def build(folder, version=1):
+    """The page as the site has it, but that it takes loopback for a home's
+    network, and reads only its own version's code. Version 0: the very page."""
+    shutil.copytree(ROOT / 'design/fonts/web', fresh(folder) / 'fonts', dirs_exist_ok=True)
     own = ROOT / 'site/play'
-    if version != 1:
+    if version:
         own = folder.parent / f'own{version}'
-        shutil.copytree(own.parent / 'own1' if (own.parent / 'own1').is_dir() else ROOT / 'site/play', own)
+        shutil.copytree(ROOT / 'site/play', own, dirs_exist_ok=True)
         text = (own / 'start.js').read_text(encoding='utf-8')
-        for was in ('KNOWN = 1', 'code[0] !== 1'):
+        for was, here in (('LOCAL = [', "LOCAL = ['127.0.0.0/8', "), ('KNOWN = 1', f'KNOWN = {version}'),
+                          ('code[0] !== 1', f'code[0] !== {version}')):
             assert text.count(was) == 1, was
-            text = text.replace(was, was[:-1] + str(version))
+            text = text.replace(was, here)
         (own / 'start.js').write_text(text, encoding='utf-8')
     site_guest.OWN = own
     site_guest.build(folder)
 
 
-def code(port, direct, key, mark, version=1, system=6, way=0):
-    raw = bytes([version, system, way, 127, 0, 0, 1]) + struct.pack('!HH', port, direct) + bytes.fromhex(key + mark)
+def code(port, direct, key, mark, version=1, system=6, way=0, ip='127.0.0.1'):
+    raw = bytes([version, system, way]) + socket.inet_aton(ip) + struct.pack('!HH', port, direct) + bytes.fromhex(key + mark)
     return base64.urlsafe_b64encode(raw).decode().rstrip('=')
 
 
@@ -120,12 +133,12 @@ class Broker:
     """The handheld's side, with the synthetic cartridge of the DS guest's own check"""
     title = 'Zyper <A> & B'
 
-    def __init__(self, tmp, program, door=True):
+    def __init__(self, tmp, program, *more):
         self.room = Path(tempfile.mkdtemp(dir=tmp))
         rom = self.room / f'{self.title}.nds'
         rom.write_bytes(cartridge() + bytes(131072))
         self.p = subprocess.Popen([program, '--browser', '--bind', '127.0.0.1', '--port', '0', '--dir', self.room,
-                                   '--rom', rom, '--web', tmp / 'web', '--lang', 'en'] + ([] if door else ['--open', '1']),
+                                   '--rom', rom, '--web', tmp / 'web', '--lang', 'en', *more],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
         self.port = int(line(self.p, 'PORT ').split()[1])
         words = line(self.p).split()
@@ -133,8 +146,8 @@ class Broker:
         self.udp, self.mark, self.key = (int(words[1]), *words[2:]) if self.direct else (9, '5a' * 32, '12' * 16)
         if self.direct: words = line(self.p).split()
         # The handheld's own hotspot has no door, and the link has a key all the same
-        assert words[0] == ('DOOR' if door else 'OPEN')
-        if door: self.key = words[1]
+        assert words[0] == ('OPEN' if '--open' in more else 'DOOR')
+        if words[0] == 'DOOR': self.key = words[1]
 
     def code(self, **more): return code(self.port, self.udp, self.key, more.pop('mark', self.mark), **more)
     def say(self, prefix): return line(self.p, prefix)
@@ -146,8 +159,8 @@ class Broker:
 
 
 @contextlib.contextmanager
-def broker(tmp, program, door=True):
-    b = Broker(tmp, program, door)
+def broker(tmp, program, *more):
+    b = Broker(tmp, program, *more)
     try:
         yield b
     finally:
@@ -223,6 +236,46 @@ def nothing(site, browser):
     print('site guest: no code, or a broken one, asks for the scan')
 
 
+def ranges():
+    """The handheld's own rule for a local address (src/zypernet/broker.c), but for loopback"""
+    text = (ROOT / 'src/zypernet/broker.c').read_text(encoding='utf-8')
+    rule = re.search(r'static bool local_ip\(struct in_addr a\)\n\{.*?\n\}', text, re.S)[0]
+    nets = [(int(shift), int(value, 0)) for shift, value in re.findall(r'ip >> (\d+) == (\w+)', rule)]
+    assert len(nets) == rule.count('==') and (24, 127) in nets, rule
+    return [(value << shift, (value + 1 << shift) - 1) for shift, value in nets if (shift, value) != (24, 127)]
+
+
+def addresses(folder, browser):
+    """Anybody can make a code. It takes nobody to a server on the internet"""
+    build(folder, 0)
+    page = Site(folder)
+    name = lambda number: socket.inet_ntoa(struct.pack('!I', number))
+    nets = ranges()
+    good = {name(n) for net in nets for n in net}
+    bad = {name(n) for first, last in nets for n in (first - 1, last + 1)} | {
+        '0.0.0.0', '127.0.0.1', '8.8.8.8', '100.64.0.1', '100.127.255.254', '203.0.113.7', '224.0.0.1', '255.255.255.255'}
+    assert len(nets) == 4 and not good & bad
+    # Each way out of the page is written down, and goes nowhere
+    watch = """window.sent = []; window.peers = [];
+        navigation.addEventListener('navigate', e => {
+            if (!e.destination.sameDocument) { sent.push(e.destination.url); e.preventDefault(); } });
+        window.RTCPeerConnection = class extends RTCPeerConnection {
+            constructor(...all) { super(...all); this.at = peers.push('') - 1; }
+            setRemoteDescription(d) { peers[this.at] = / udp \\d+ ([\\d.]+) /.exec(d.sdp)[1]; return new Promise(() => {}); } };"""
+    for apple in (False, True):
+        with tab(browser, apple) as t:
+            t.dt.call('Page.addScriptToEvaluateOnNewDocument', source=watch)
+            for ip in sorted(good | bad):
+                go(t, page.url + '#' + code(8080, 9, '12' * 16, '34' * 32, ip=ip))
+                if ip in bad: assert t.until(f"{STAGE} === 'scan' && !location.hash", 20), (ip, t.js(STAGE), t.js('sent'), t.js('peers'))
+                elif apple: assert t.until('peers[0]', 20), (ip, t.js(STAGE))
+                else: assert t.until('sent.length', 20), (ip, t.js(STAGE))
+                want = [[], []] if ip in bad else [[], [ip]] if apple else [[f'http://{ip}:8080/play/#' + '12' * 16], []]
+                assert [t.js('sent'), t.js('peers')] == want, (ip, apple, t.js('sent'), t.js('peers'))
+    page.off()
+    print(f'site guest: a code for one of {len(bad)} other addresses opens nothing, as the handheld takes none of them')
+
+
 def kept(site, browser, tmp, program):
     """With the site off, a newer page, and a code of a later ZyperOS"""
     with tab(browser) as t:
@@ -266,6 +319,82 @@ def kept(site, browser, tmp, program):
         go(t, site.url)
         assert t.until('window.DSDirect', 20) and 'KNOWN = 3' in t.js("document.head.querySelector('script').textContent")
         print('site guest: a newer page is there for the next visit')
+
+
+def whole(folder, browser, tmp):
+    """Half a deployment, other headers alone, and a page that was kept broken"""
+    build(folder)
+    site = Site(folder)
+    start = "document.head.querySelector('script').textContent.includes('KNOWN = %d')"
+    alone = "caches.keys().then(k => k.length === 1 && (now => now !== %s)(k.join()))"
+    def names(t): return json.dumps(t.js('caches.keys().then(k => k.join())'))
+    def again():            # the site with its rule as it is now
+        site.off()
+        site.on()
+    def visit(t):
+        go(t, site.url)
+        assert t.until("document.readyState === 'complete' && window.DSDirect", 20)
+    def taken(t, was):      # the newer set is there, and the next visit has it
+        assert t.until(alone % was, 30), t.js('caches.keys()')
+        visit(t)
+    with tab(browser) as t:
+        visit(t)
+        assert t.until("navigator.serviceWorker.getRegistration().then(r => !!(r && r.active && r.active.state === 'activated'))", 30)
+        was = names(t)
+        old = (site.folder / 'play/direct.js').read_bytes()
+        build(site.folder, 2)
+        new = (site.folder / 'play/direct.js').read_bytes() + b'/* newer */\n'
+        (tmp / 'own2/direct.js').write_bytes(new)
+        site_guest.build(fresh(site.folder))
+        (site.folder / 'play/direct.js').write_bytes(old)       # one file is not there yet
+        again()
+        visit(t)
+        end = t.js("""navigator.serviceWorker.getRegistration().then(async r => {
+            await r.update();
+            const next = r.installing || r.waiting;
+            while (next && next.state === 'installing') await new Promise(done => next.addEventListener('statechange', done, { once: true }));
+            return next ? next.state : 'none';
+        })""")
+        assert end in ('redundant', 'none'), f'half a page is kept: {end}'      # none: it failed before we asked
+        full = t.js("caches.keys().then(async k => { const full = []; "
+                    "for (const n of k) if ((await (await caches.open(n)).keys()).length) full.push(n); return full.join(); })")
+        assert json.dumps(full) == was and t.js(start % 1), 'half a page is kept'
+        (site.folder / 'play/direct.js').write_bytes(new)
+        visit(t)
+        taken(t, was)
+        assert t.js(start % 2) and t.js("fetch('direct.js').then(r => r.text()).then(x => x.includes('newer'))")
+        print('site guest: half a deployment is not kept, and the whole one is')
+
+        was, rule = names(t), site_guest.RULE
+        site_guest.RULE = rule.replace("form-action 'none'", "form-action 'self'")
+        assert site_guest.RULE != rule
+        try: site_guest.build(fresh(site.folder))
+        finally: site_guest.RULE = rule
+        again()
+        visit(t)
+        taken(t, was)
+        assert "form-action 'self'" in t.js("fetch('./').then(r => r.headers.get('Content-Security-Policy'))")
+        print('site guest: the same files with another rule are a newer page')
+
+        was, core = names(t), site_guest.core
+        site_guest.core = lambda: None
+        try:
+            build(site.folder, 4)
+            (tmp / 'own4/ds.wasm').write_bytes(b'no emulator')
+            site_guest.build(fresh(site.folder))
+        finally: site_guest.core = core
+        again()
+        visit(t)
+        taken(t, was)
+        assert t.until(f"{STAGE} === 'error'", 30), t.js(STAGE)
+        was = names(t)
+        build(site.folder, 5)
+        again()
+        visit(t)
+        taken(t, was)
+        assert t.js(start % 5) and t.until(f"{STAGE} === 'scan'", 30), 'the broken page stays'
+        print('site guest: a page that was kept broken gets the next one')
+    site.off()
 
 
 def join(site, browser, tmp, program):
@@ -360,7 +489,7 @@ def hotspot(site, browser, tmp, program):
         c = http.client.HTTPConnection('127.0.0.1', b.port, timeout=5)
         c.request('GET', '/hotspot-detect.html', headers={'Host': 'captive.apple.com'})
         return c.getresponse().status
-    with broker(tmp, program, door=False) as b:
+    with broker(tmp, program, '--open', '1', '--hotspot', '1') as b:
         with far(b.udp) as (way, back), far(b.udp) as (never, _), tab(browser) as t, tab(browser) as u:
             go(t, site.url + '#' + code(b.port, way, b.key, b.mark, way=1))
             began = t.js('performance.timeOrigin')
@@ -446,6 +575,8 @@ if __name__ == '__main__':
         try:
             launcher_code(site, app)
             nothing(site, app)
+            (temp / 'real').mkdir()
+            addresses(temp / 'real', app)
             if opts.broker:
                 others(site, app, temp, opts.broker)
                 slow(app, temp, opts.broker)
@@ -457,6 +588,8 @@ if __name__ == '__main__':
                 kept(site, app, temp, opts.broker)
             else:
                 print('skipped: the page with a handheld, OpenSSL and liblzma required')
+            (temp / 'parts').mkdir()
+            whole(temp / 'parts', app, temp)
             private(site, secrets)
         finally:
             app.close()

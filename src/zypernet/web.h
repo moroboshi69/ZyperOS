@@ -22,8 +22,8 @@
  * key" where the direct link is open; and "DOOR key pin wrong" (door_line)
  * where a guest is asked for one of the two, or "OPEN" where not. After each
  * wrong PIN "WRONG n" says how many there were. "SECURE", once: a phone on
- * this page needs the other one. "KEPT address": that phone has the other page,
- * and is to join the hotspot again (web.c, kept).
+ * this page needs the other one. "KEPT address", on the hotspot while nobody is
+ * in: that phone has the other page, and is to join again (web.c, kept).
  *
  * Nothing here waits, but for the last words over the direct link (direct.h).
  * The caller's loop owns poll(). */
@@ -46,12 +46,17 @@ typedef struct {
 	const char *root, *lang;    /* res/web, and the language's code */
 	const char *theme;          /* the handheld's own look, read at each request; NULL for none */
 	bool ds;                    /* the page runs a DS of its own */
+	bool hotspot;               /* the network is the handheld's own */
+	bool local;                 /* the address is one that the page on zyperos.com takes */
 	/* A guest that may play, from that address: its socket, and the n bytes
 	 * it sent already. False when every seat is taken: it is told so. */
 	bool (*seat)(int fd, struct in_addr from, const uint8_t *sent, size_t n);
 	/* The same on the direct link, which stays web.c's to run. NULL for a
-	 * game that needs none: then none is opened. */
+	 * game that needs none: then none is opened, as on an address that the
+	 * page would refuse. */
 	bool (*seat_direct)(zn_direct *link);
+	/* Whether a guest has the seat; with seat_direct */
+	bool (*taken)(void);
 } web_page;
 
 /* Listens, as door.h now says. False with errno for no such address or port. */

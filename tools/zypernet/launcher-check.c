@@ -453,15 +453,34 @@ static void secure_code(void)
 	CHECK(s.stage == MP_SCAN && !s.asked);
 	CHECK(!strcmp(s.secure, "https://zyperos.com/play/#"
 	              "AQYBwKgBKgBQ3EwSNFZ4kKvN7xI0VniQq83vAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"));
+	/* The other page is the code where the network leads to it. On our own
+	 * and on the cable, and on one without the internet, it is ours. */
+	CHECK(mp_code(&s) == s.url);
+	s.way = ZN_WAY_CABLE;
+	CHECK(mp_code(&s) == s.url);
+	s.way = ZN_WAY_NETWORK;
+	CHECK(mp_code(&s) == s.url);
+	s.there = true;
+	CHECK(mp_code(&s) == s.secure && *s.pin && *s.url);
+	s.there = false;
 	CHECK(write(pair[1], "SECURE\n", 7) == 7);
 	mp_poll(&s);
+	CHECK(mp_code(&s) == s.secure);
 	CHECK(s.stage == MP_SCAN && s.asked && *s.pin && *s.url && !*s.again);
 	CHECK(write(pair[1], "KEPT 10.42.1.23\n", 16) == 16);
 	mp_poll(&s);
 	CHECK(s.stage == MP_SCAN && !strcmp(s.again, "10.42.1.23"));
+	/* A guest is here: nobody takes its network away, and a phone that was
+	 * late to join again is no broken broker. */
+	CHECK(write(pair[1], "JOINED\nSEND 1024\nKEPT 10.42.1.24\n", 33) == 33);
+	mp_poll(&s);
+	CHECK(s.stage == MP_SEND && !*s.again && *s.secure && mp_accept(&s)); /* it can still leave, and the next one come by this code */
+	CHECK(write(pair[1], "LEFT\nKEPT 10.42.1.24\n", 21) == 21);
+	mp_poll(&s);
+	CHECK(s.stage == MP_SCAN && !strcmp(s.again, "10.42.1.24") && mp_code(&s) == s.secure);
 	CHECK(write(pair[1], "JOINED\nSEND 1024\n", 17) == 17);
 	mp_poll(&s);
-	CHECK(*s.secure && mp_accept(&s)); /* it can still leave, and the next one come by this code */
+	CHECK(s.stage == MP_SEND && !*s.again && mp_accept(&s));
 	CHECK(write(pair[1], "LOBBY NDS\n", 10) == 10);
 	mp_poll(&s);
 	CHECK(s.stage == MP_LOBBY && !*s.secure && !*s.url && !*s.pin);

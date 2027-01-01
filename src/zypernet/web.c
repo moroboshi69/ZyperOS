@@ -107,9 +107,19 @@ void web_tell(int fd, const char *text, unsigned code)
 	close(fd);
 }
 
+/* A guest is in. A yes that another phone was given (kept) ends with that, as
+ * nobody waits for that one any more. */
+static void settle(struct in_addr guest)
+{
+	if (guest.s_addr == direct.kept.s_addr) return;
+	direct.kept.s_addr = 0;
+	direct.again = false;
+}
+
 static void seat(int fd, struct in_addr from, const uint8_t *sent, size_t n)
 {
-	if (!web.seat(fd, from, sent, n)) web_tell(fd, TAKEN, 1000);
+	if (web.seat(fd, from, sent, n)) settle(from);
+	else web_tell(fd, TAKEN, 1000);
 }
 
 static void on_taken(int fd, void *ctx)
@@ -251,8 +261,10 @@ static bool direct_poll(long now)
 		if (no) { web_direct_done(no); return true; }
 	}
 	direct.seated = web.seat_direct(direct.link);
-	if (direct.seated) zn_direct_hold(direct.link);
-	else web_direct_done(TAKEN);
+	if (direct.seated) {
+		zn_direct_hold(direct.link);
+		settle(zn_direct_guest(direct.link));
+	} else web_direct_done(TAKEN);
 	return true;
 }
 
@@ -264,7 +276,8 @@ static bool direct_poll(long now)
  * stay. 204 leaves the browser on that page. From then on this phone's check
  * gets the yes, and the launcher lets it join again, as a phone checks when it
  * joins. Every other phone's check, and every other check, leads to the page
- * as before. On any other network nobody's check comes to us. */
+ * as before. On somebody else's network such a check is not ours to answer,
+ * and with a guest in, nobody waits for another phone. */
 static void kept(httpd_req *r, const char *mark)
 {
 	char want[9];
@@ -272,7 +285,7 @@ static void kept(httpd_req *r, const char *mark)
 	struct in_addr phone;
 
 	httpd_reply(r, 204, "text/plain", "", 0, "Cache-Control: no-store\r\n");
-	if (!print || inet_pton(AF_INET, httpd_peer(r), &phone) != 1) return;
+	if (!web.hotspot || !print || web.taken() || inet_pton(AF_INET, httpd_peer(r), &phone) != 1) return;
 	/* The certificate's first digits, which are no secret */
 	snprintf(want, sizeof want, "%02x%02x%02x%02x", print[0], print[1], print[2], print[3]);
 	if (strcmp(mark, want)) return;
@@ -281,11 +294,12 @@ static void kept(httpd_req *r, const char *mark)
 	httpd_set_tag(r, 1);
 }
 
-/* Once the phone has the answer, and only once: Safari can ask twice */
+/* Once the phone has the answer, and only once: Safari can ask twice. Not when
+ * a guest came in meanwhile. */
 static void answered(httpd_req *r, bool whole, void *ctx)
 {
 	(void)ctx;
-	if (!whole || httpd_tag(r) != 1 || !direct.again) return;
+	if (!whole || httpd_tag(r) != 1 || !direct.again || web.taken()) return;
 	direct.again = false;
 	printf("KEPT %s\n", httpd_peer(r));
 }
@@ -459,7 +473,7 @@ bool web_open(const web_page *page)
 	         "object-src 'none'\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\n", authority);
 	httpd_always(policy);
 	printf("PORT %d\n", httpd_port());
-	if (web.seat_direct && door_key(key)) direct.link = zn_direct_open(web.own, 0, key);
+	if (web.seat_direct && web.local && door_key(key)) direct.link = zn_direct_open(web.own, 0, key);
 	if (direct.link) {
 		const uint8_t *print = zn_direct_print(direct.link);
 
