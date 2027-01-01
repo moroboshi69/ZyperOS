@@ -115,10 +115,8 @@ with one overlay per type:
    both speaker and headphones), sticks, card in TF2, Wi-Fi adapter, LEDs,
    battery percentage and charge cutoff. The maintainer looks for an owner
    of a unit (Board item 230).
-2. The 3D model (`design/handhelds/models/`, `tools/build-r36max-model.py`)
-   and the site page (`site/handhelds/r36max.html`), first as drafts before
-   they are finished; then the OG cards, the README row, `docs/guide.md`, a
-   blog post and `site/llms.txt`.
+2. The page's translations and OG cards once its text is settled, and the
+   README row once the page works (no README row while it is a work page).
 
 ## The drawing
 
@@ -136,3 +134,45 @@ bottom edge, and on the back two grips with a hollow between them under four
 curved levers. `--handheld-box` finds every pose of the tutorial and of the
 Controls tab inside its kept boxes. No unit has been measured with calipers:
 one's numbers replace those in `r36max_measures.h`.
+
+## What is unproven
+
+To check before claiming hardware support: the 71.8 mm glass size, the 85 C
+Slow Down At default, the red-only LED, `.no_charge_limit`, the Type2 PWM0
+backlight timing, and which of the bottom USB-C ports charges. No unit has
+been measured with calipers: the body's height is 149 mm in the pictures and
+153 on the box, the depth at the grips 32 mm in the pictures and 35 on the
+box, and how steeply the back rises from the hollow to the grips is a guess.
+
+## What to ask a tester (and what to send from the unit)
+
+- With calipers: the body's height, and its depth at the grips with the
+  sticks out of it.
+- Photos of the back and the two sides with a ruler beside them.
+- A photo of the board under the back cover, with the printed name.
+- The stock card's `.dtb` (from its boot partition) and `zyperos-setup.txt`
+  and `.userdata/r36s/logs/zyperos.log` after a test card boots.
+- Whether the speaker plays, whether the panel lights with the card, which
+  type (Type1/2/3) was picked, and whether the sticks move the right way.
+- Whether a card in TF2 mounts, and whether a USB Wi-Fi adapter joins a
+  network on the OTG port.
+- Which of the bottom USB-C ports charges, and whether RESET is a key on all
+  three boards.
+
+## Sources
+
+- ArkOS4Clone's 4.4 kernel trees, `lcdyk0517/arkos.bsp.4.4`:
+  `arch/arm64/boot/dts/rockchip/rk3326-r36max-type{1,2,3}-linux.dts`
+  (GPL-2.0+ OR MIT), commit
+  `7a02cb5edc3d58d16342d1788138270b0b1d7135`.
+- ArkOS4Clone issue #519 (R36MAX audio, factory `rf3536k4ka.dtb`),
+  issue #475 (Type-3 speaker, RTL8188EU adapter), issue #321 (R36S-V12
+  board), issue #442/#451/#452 (wrong type: sound or no boot).
+- Retro Handhelds, "Game Console R36MAX Hands-On: No Goal!", 3 Dec 2024,
+  <https://retrohandhelds.gg/game-console-r36max-first-impressions/>.
+- Retrocatalog, "Game Console R36 Max Handheld Full Specifications",
+  <https://retrocatalog.com/retro-handhelds/r36-max>.
+- Handheld Database (Miraheze mirror), "R36MAX",
+  <https://handhelds.miraheze.org/wiki/R36MAX>.
+- ZyperOS's R36S clone notes and overlays: `docs/devices/r36s.md`,
+  `plastron/buildroot/board/r36s/overlays/README`.

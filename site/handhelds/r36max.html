@@ -21,7 +21,7 @@ guides: zyperos-systems-and-folders, zyperos-controls-and-saves, zyperos-guide
     <tr><th scope="row">First release</th><td>ZyperOS 1.1.3</td></tr>
     <tr><th scope="row">Boards</th><td>R36Max Type 1, Type 2 and Type 3, on the R36S clone tree's hardware</td></tr>
     <tr><th scope="row">Screen</th><td>4.0 in, 720x720</td></tr>
-    <tr><th scope="row">Install</th><td>ZyperOS Installer: R36S, then Clone boards &gt; R36Max · Type 1, Type 2 or Type 3</td></tr>
+    <tr><th scope="row">Install</th><td>ZyperOS Installer: R36S, then Read my stock card, or Clone boards &gt; R36Max · Type 1, Type 2 or Type 3</td></tr>
     <tr><th scope="row">MENU</th><td>FN, the soccer-ball Function button</td></tr>
     <tr><th scope="row">Closed files</th><td>None</td></tr>
   </tbody>
@@ -42,7 +42,7 @@ guides: zyperos-systems-and-folders, zyperos-controls-and-saves, zyperos-guide
 <p>Nobody has started ZyperOS on an R36Max yet: these steps come from its boards' stock trees, and the first unit may need changes.</p>
 <ol class="steps">
   <li>Open ZyperOS Installer on your computer with a microSD card in it, pick R36S, then the card, and choose Erase and install.</li>
-  <li>At the Board step, open Clone boards and pick R36Max · Type 1. If the screen stays black, write the card again with R36Max · Type 2, then Type 3: the three types differ in their panel's lines and their speaker.</li>
+  <li>At the Board step, first put the R36Max's own stock card in a card reader, choose <strong>Read my stock card</strong>: it knows the three R36Max boards. Without that card, open Clone boards and pick R36Max · Type 1. If the screen stays black, write the card again with R36Max · Type 2. Type 1 and Type 3 have the same screen lines and differ only in the sound: if Type 1 gives a picture with no sound, write it with R36Max · Type 3.</li>
   <li>Put the card in the TF1-OS slot, turn the R36Max on, and follow the tutorial.</li>
 </ol>
 
@@ -50,7 +50,7 @@ guides: zyperos-systems-and-folders, zyperos-controls-and-saves, zyperos-guide
 <h3>Does ZyperOS run on the R36Max?</h3>
 <p>From ZyperOS 1.1.3 the R36S's card carries it, with the three R36Max rows in ZyperOS Installer. Nobody has started it on an R36Max yet.</p>
 <h3>How do I know which R36Max type I have?</h3>
-<p>Its stock card's device tree is named <code>rk3326-r36max-type1-linux.dtb</code>, <code>type2</code> or <code>type3</code> in its own folder. If you don't have the card, try ZyperOS Installer's R36Max · Type 1 first, then Type 2 and Type 3 if the screen stays black.</p>
+<p>In ZyperOS Installer's Board step, put the R36Max's stock card in a card reader and choose <strong>Read my stock card</strong>: it knows all three R36Max boards. The names <code>rk3326-r36max-type1-linux.dtb</code> and its kin come from another system's files, not from the maker, so you will not find them on the card itself. Without the card, open Clone boards and start with R36Max · Type 1: if the screen stays black, take R36Max · Type 2; if it gives a picture but no sound, take R36Max · Type 3.</p>
 <h3>Does the R36Max need a Wi-Fi adapter?</h3>
 <p>Yes. It has no Wi-Fi of its own, so it takes a USB adapter on its OTG port, as the R36S does.</p>
 <h3>What is the soccer-ball button?</h3>
