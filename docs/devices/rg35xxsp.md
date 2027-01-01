@@ -604,13 +604,15 @@ says what to see. Stop at the first one that fails and send the logs.
    Transfer**, point a phone's camera at the code and join. The page asks for
    the PIN on the phone. Leave the screen.
 2. **Player 2 on the hotspot.** Start an NES game for two players. MENU >
-   **Player 2** > **Phone**, and join with the phone's camera. The page says
-   `Connected`, and the phone shows the game. Play five minutes: the phone's
-   buttons move player 2, the picture keeps up, and the game's own speed and
-   sound stay as they were. The same in a Super Nintendo game.
-3. **Player 2 on your home Wi-Fi.** The same with both on that network.
-4. **Off again.** **Player 2** > **Off**, then quit the game: Wi-Fi is as it was
-   before, on or off.
+   **Multiplayer** > **Phone or Computer** > **Hotspot**, and join with the
+   phone's camera. The handheld goes back to the game, and the phone shows it.
+   Play five minutes: the phone's buttons move player 2, the picture keeps up,
+   and the game's own speed and sound stay as they were. The same in a Super
+   Nintendo game.
+3. **Player 2 on your home Wi-Fi.** The same with **Wi-Fi** and both on that
+   network.
+4. **Off again.** MENU > **Multiplayer** > **Phone or Computer**, B, then quit
+   the game: Wi-Fi is as it was before, on or off.
 5. **The Link Cable,** with a second ZyperOS handheld (each one with Wi-Fi) and
    a Game Boy game that links. Set **Core** to gambatte on both. The SP hosts and
    the other joins; then the other hosts and the SP joins. Both say

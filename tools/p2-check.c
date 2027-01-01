@@ -1716,7 +1716,7 @@ static void hint_only_fetch(void)
 	CHECK(p2_hint_is(name));
 	name[5] = 'E';
 	CHECK(!p2_hint_is(name) && !p2_hint_is("ANOTHER GAME         "));
-	/* Only where its Player 2 page has the friend's phone: on the core it runs
+	/* Only where Multiplayer has Phone or Computer: on the core it runs
 	 * on and on this device, or the pop-up says what nobody can do. Same
 	 * Buttons alone is no friend's phone */
 	CHECK(p2_hint_for("SFC", "Fetch.sfc", "snes9x2010", true) && p2_hint_for("SFC", "Fetch.sfc", "snes9x", true));

@@ -358,10 +358,9 @@ static void p2op_cable_down(void)    { webway_close(&g_p2_via); }
 
 /* The cable's address for p2d (p2.h's cable_ready). The link's bind ends in
  * hwput's child, and only a look at the cable sees that end and hands usb0
- * to its bring-up (gadget.h's gadget_pump, then after_bind): the Pixel 2's
- * page looks five times a second (p2_cable_ready), but a port that is a host
- * by default is looked at by nothing while this page or the game is up, so
- * my R36S brought usb0 up only at the next look, Player 2's stop, and took
+ * to its bring-up (gadget.h's gadget_pump, then after_bind). Nothing else
+ * looks at it while the code's page or the game is up: a port that is a host
+ * by default, the R36S's, brought usb0 up only at the next look, Player 2's stop, and took
  * it down again at once. So the look is made here, at each tick until the
  * address is there; then usb0's address, up, which p2d binds (as USB File
  * Transfer waits for it before its SSH, xs_tick) */

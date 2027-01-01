@@ -2,8 +2,8 @@
 /* The launcher's reader of Diatom's answers (src/resident.c), the device
  * stubbed, against a made-up Diatom on a socket of its own: a forked child
  * that says READY and answers each command it is sent with lines it was
- * given. What it holds: plat_resident_sync_line, which the in-game menu's
- * Player 2 page waits on for SETPLAYER2's answer, takes the line it asked
+ * given. What it holds: plat_resident_sync_line, which Multiplayer's
+ * pages wait on for SETPLAYER2's answer, takes the line it asked
  * for and notes the picture on the way; and a game that ended meanwhile (an
  * EXIT before the answer: px2-open's quit, a crash) is not eaten, but left
  * for the wait loop, whose plat_resident_wait then says the game is over.

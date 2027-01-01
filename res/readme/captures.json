@@ -1817,11 +1817,11 @@
         "pixel2",
         "--screen",
         "games",
-        "--player2",
-        "hotspot"
+        "--multiplayer",
+        "n64-hotspot"
       ],
-      "sha256": "39789b541a4bb71954fdb4c1fc8c88d6b20d9a895b42008989464025bac35104",
-      "source_commit": "069f69dfa46f18d90fc327f0cdc3249bd4608c9f"
+      "sha256": "6234f71b5fdac99c5a30cb452ccb6d1f3bb3c9d225812e305860f9af774b5cc0",
+      "source_commit": "e12602951daca3fc9336e7d6202ec28500ed4115"
     },
     {
       "file": "light/play-phone.png",
@@ -5912,11 +5912,11 @@
         "pixel2",
         "--screen",
         "games",
-        "--player2",
-        "same"
+        "--multiplayer",
+        "playing-turns"
       ],
-      "sha256": "86bc7c706e1101b493d8560bf487d58386c9985444ebbee8b8fd791d06c070a7",
-      "source_commit": "069f69dfa46f18d90fc327f0cdc3249bd4608c9f"
+      "sha256": "c1e4bbb7bebafbf8adbcae6e93065f1c60be52b0eb6b887be7bd44e2f5b279fd",
+      "source_commit": "e12602951daca3fc9336e7d6202ec28500ed4115"
     },
     {
       "file": "light/controls-tab.png",

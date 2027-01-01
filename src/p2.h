@@ -11,8 +11,7 @@
  *               (SETPLAYER2, src/p2share.h)
  *   p2d         serves the page and its WebSocket (src/p2d/main.c), and on
  *               the hotspot the DNS that sends a phone's internet check there
- *   this file   the in-game menu's Player 2 row and page start and stop the
- *               two, on the network, with the hotspot or with the cable's
+ *   this file   Multiplayer's row and pages start and stop the two, on the network, with the hotspot or with the cable's
  *               link, and say when a player joins or leaves
  *
  * On the joined network anyone on it could open the page, so p2d asks for
@@ -25,7 +24,7 @@
  *
  * Started from the page over the paused game, on for the rest of the game:
  * Continue goes back to the game with it on. Every end of the game ends it
- * (p2_stop), and so does the page's A.
+ * (p2_stop), and so does B on the code's page.
  *
  * No SDL and no system calls of its own: every process and protocol action
  * goes through p2_ops, which src/main.c fills with the real ones and
@@ -335,7 +334,7 @@ bool p2_waiting_said(p2_choice now, p2_state st);
 /* Whether a game's file is worth a look into it: by its system's tag and its
  * name, so no other game's start reads a byte more */
 bool p2_hint_named(const char *tag, const char *file);
-/* ...and whether its Player 2 page offers the friend's phone: on the core the
+/* ...and whether Multiplayer offers a browser there: on the core the
  * game runs on and on this device (p2_offered), or the pop-up would send the
  * player to a page that cannot do what it said */
 bool p2_hint_for(const char *tag, const char *file, const char *core, bool device);

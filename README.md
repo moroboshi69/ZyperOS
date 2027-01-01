@@ -36,7 +36,7 @@ Everything is in [the 1.1.2 release notes](https://github.com/tarikbc/ZyperOS/re
 - **Nine more handhelds:** the TrimUI Brick Pro and Smart Pro S, the R36S Plus, R36XX, R36H and R36 Ultra, the BatleXP G350, the Powkiddy RGB20S and the Anbernic RG35XX SP, and the R36S's clone boards.
 - **Sync:** your saves, save states and settings stay the same on your handhelds, your phone and your computer. **Two Saves** shows both when two handhelds played the same game apart.
 - **A second card for games** on a handheld with two slots, such as the R36S and the G350, read as it is.
-- **Same Buttons:** player 2 on the handheld's own buttons, in 22 systems.
+- **Take Turns:** player 2 on the handheld's own buttons, in 22 systems.
 - **More ports start:** 32-bit ports and ports that ask for desktop OpenGL, on the Pixel 2, the R36S's card and the G350.
 - **Report a Bug and Suggest an Idea** under **MENU > About**: a code opens the Board on your phone with your handheld and version filled in.
 
@@ -167,7 +167,7 @@ Each line has its details in [the guide](docs/guide.md), and [the Devices page](
 ### Together
 
 - **Sync:** saves, states and settings the same on your handhelds, your phone and your computer, with no server and no account ([Sync](docs/guide.md#sync)).
-- **Same Buttons** for a game played in turns, and **Player 2 on a friend's phone** in NES games ([Same Buttons](docs/guide.md#same-buttons), [Player 2](docs/guide.md#player-2)).
+- **Take Turns** for a game played in turns, and **Player 2 on a friend's phone** in NES games ([Take Turns](docs/guide.md#take-turns), [Player 2](docs/guide.md#player-2)).
 - **Link Cable:** Game Boy games linked over Wi-Fi or one USB-C cable ([how](docs/guide.md#link-cable)).
 - **Share Games:** copy games, with their covers and videos, to a friend's handheld over Wi-Fi or one USB-C cable, from 1.1.3 ([how](docs/guide.md#share-games)).
 

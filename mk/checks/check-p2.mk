@@ -45,4 +45,4 @@ CHECKS += check-p2
 #| controller pulled out and plugged in again said over the game once each and only while it is
 #| the choice, off at the game's end, and no RUN key while a pad's default is player 1; and "A friend can play" for Fetch alone, by
 #| its file's name and then its cartridge's, so no other game's start reads its file, and only on a
-#| core and a device where the Player 2 page offers a friend's phone
+#| core and a device where Multiplayer offers Phone or Computer
