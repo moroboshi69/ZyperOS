@@ -183,7 +183,8 @@ check-zypernet-radio: $(BIN) $(STUB) $(ZN_RADIO_STUB)
 endif
 
 # Optional Linux end-to-end check. --wrap intercepts only the probe build.
-# Both the regular executable and the probe run the same seven matches.
+# Both the regular executable and the probe play each system against a Diatom
+# that is used: other games, and the same one with a save, came before.
 ZN_CORES ?= ../vendor/cores
 ZN_BROKER := $(BUILD)/zn-broker
 ZN_PROBE := $(BUILD)/zn-probe

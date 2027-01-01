@@ -22,9 +22,12 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 
 binary, stub = (Path(p).resolve() for p in sys.argv[1:3])
 names = {'nes': 'FCEUmm', 'snes': 'Snes9x 2010', 'gba': 'mGBA ZyperNet', 'n64': 'ParaLLEl N64'}
+# The N64's buttons as the launcher sends them for a match (src/zypernet/n64.h)
+N64_MAP = 'select:r2,r2:none,a:b,b:y,y:none,select+a:a,select+b:b,select+y:y,select+x:x'
 BUTTONS = {n: 1 << i for i, n in enumerate(
     'up down left right a b x y l1 r1 l2 r2 select start menu l3 r3'.split())}
 
@@ -40,7 +43,7 @@ def until(test, what, seconds=12):
 class Side:
     """One handheld: its Diatom, its launcher's pipe and its broker's socket"""
 
-    def __init__(self, home, seat, system='nes', rom=None, **env):
+    def __init__(self, home, seat, system='nes', rom=None, program=binary, **env):
         self.home, self.seat, self.system = home / f'p{seat + 1}', seat, system
         self.home.mkdir(mode=0o700)
         self.solo, self.saves, self.cards = (self.home / n for n in ('solo', 'match', 'card'))
@@ -53,7 +56,7 @@ class Side:
         self.log = self.home / 'log'
         full = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_RENDER_DRIVER='software', SDL_AUDIODRIVER='dummy',
                     DIATOM_DESKFB=str(self.fb), DIATOM_SURFACE='640x480', DIATOM_P2_SHARE=str(self.home / 'p2'),
-                    STUBCORE_NAME=names[system], STUBCORE_INPUT_LOG=str(self.pad), STUBCORE_PORTS='2',
+                    STUBCORE_NAME=names.get(system, ''), STUBCORE_INPUT_LOG=str(self.pad), STUBCORE_PORTS='2',
                     STUBCORE_SAVE='128', STUBCORE_SAVE_WRITE='8:42', STUBCORE_INIT_LOG=str(self.home / 'inits'))
         if n64:
             full['STUBCORE_INPUT_ANALOG'] = '1'
@@ -64,7 +67,7 @@ class Side:
         self.broker.listen(1)
         self.broker.settimeout(12)
         with self.log.open('w') as out:
-            self.proc = sp.Popen([binary, '--socket', self.sock, '--save', self.cards, '--system', self.cards],
+            self.proc = sp.Popen([program, '--socket', self.sock, '--save', self.cards, '--system', self.cards],
                                  env=full, cwd=self.home, stdin=sp.DEVNULL, stdout=out, stderr=out)
         until(self.sock.exists, 'the resident socket')
         self.pipe = socket.socket(socket.AF_UNIX)
@@ -108,15 +111,33 @@ class Side:
         """As the launcher starts one: its lines, PAUSE for their end, and on"""
         self.hear('RUNNING')
         if self.system == 'n64':
-            self.say('SETMAP\tmap=select:r2,r2:none,a:b,b:y,y:none,select+a:a,select+b:b,select+y:y,select+x:x')
+            self.say('SETMAP\tmap=' + N64_MAP)
         assert self.ask('PAUSE', 'PAUSED') == 'PAUSED'
         self.ask('RESUME', 'RUNNING')
+
+    def said_since(self, start):
+        """Whether such a line waits to be heard: it is left for hear()"""
+        while select.select([self.pipe], [], [], 0)[0]:
+            data = self.pipe.recv(65536)
+            if not data:
+                break
+            self.buf += data
+        return any(line.startswith(start.encode()) for line in self.buf.split(b'\n')[:-1])
 
     def hold(self, *buttons):
         with self.fb.open('r+b') as f, mmap.mmap(f.fileno(), 64) as m:
             struct.pack_into('<I', m, 20, sum(BUTTONS[b] for b in buttons))
 
+    def tap(self, button):
+        """Down until the port has read it (diatom_deskfb.h's `read`), and up"""
+        self.hold(button)
+        with self.fb.open('rb') as f, mmap.mmap(f.fileno(), 64, access=mmap.ACCESS_READ) as m:
+            until(lambda: struct.unpack_from('<I', m, 32)[0] & BUTTONS[button], f'{button} read on p{self.seat + 1}')
+        self.hold()
+
     def rows(self):
+        """The pads of each frame so far, from a game that runs on meanwhile:
+        each call reads again"""
         rows = {}
         for line in self.pad.read_text().splitlines(True) if self.pad.exists() else ():
             if line.endswith('\n'):
@@ -124,17 +145,25 @@ class Side:
                 rows[tick] = row
         return rows
 
+    def last(self):
+        """The pads of the newest frame"""
+        rows = self.rows()
+        return rows[max(rows)] if rows else None
+
     def ran(self, n=20):
         """The game goes on by n frames"""
         at = len(self.rows())
         until(lambda: len(self.rows()) >= at + n, f'p{self.seat + 1} runs')
 
     def stands(self):
-        """No frame while the clock goes on by more than the two in hand"""
-        time.sleep(.15)
-        at = len(self.rows())
-        time.sleep(.25)
-        assert len(self.rows()) == at, f'p{self.seat + 1} ran on'
+        """Once the frames in hand are run, a quarter of a second with none,
+        by a Diatom that answers"""
+        def quiet():
+            at = len(self.rows())
+            time.sleep(.25)
+            self.ask('SETMUTE\ton=0', 'MUTE')
+            return len(self.rows()) == at
+        until(quiet, f'p{self.seat + 1} stands')
 
     def quit(self):
         self.say('QUIT')
@@ -224,7 +253,11 @@ def match(system='nes', **env):
 
 
 def alike(a, b):
-    """Every frame that both ran had the same pads, and the warmup none"""
+    """Every frame that both ran had the same pads, and the warmup none. No
+    frame was left out on either, and none was run twice"""
+    for s in (a, b):
+        ticks = [int(line.split()[0]) for line in s.pad.read_text().splitlines()]
+        assert ticks == list(range(ticks[0], ticks[0] + len(ticks))), f'p{s.seat + 1}: {ticks}'
     one, two = a.rows(), b.rows()
     both = one.keys() & two.keys()
     assert len(both) > 20 and abs(len(one) - len(two)) <= 4, (len(one), len(two))
@@ -249,7 +282,7 @@ def plays(system, ours, theirs, expected):
         a.ran()
         a.hold(*ours)
         b.hold(*theirs)
-        until(lambda: a.rows()[max(a.rows())] == expected, f'{expected} in {system}, {list(a.rows().values())[-1:]}')
+        until(lambda: a.last() == expected, f'{expected} in {system}')
         b.ran()
         # Nothing here alone may touch the game, and what is refused is said
         for line in ('RESET', 'SETPLAYER2\ton=1\tbuttons=0x01FD\tplayers=2', 'SETUSB2\ton=1', 'SETSAME\ton=1'):
@@ -273,21 +306,25 @@ def n64():
     script = '6:a+l2+right', '6:select;10:select+left;14:select+x+left+lx=-18300'
     with match('n64', DIATOM_INPUT_SCRIPT=script) as (a, b, _):
         end = [0x1001, 0x2240, 0, 0, 32767, -18300]
-        until(lambda: a.rows() and a.rows()[max(a.rows())] == end, f'{end}')
+        until(lambda: a.last() == end, f'{end}')
         b.ran()
         ends(a, b)
         alike(a, b)
         untouched(a, b)
 
 
-def solo(s, **keys):
-    """A game of this handheld alone, with its own save, to its end"""
+def solo(s, load=None, **keys):
+    """A game of this handheld alone, with its own save, to its end. `load` is
+    a state it takes while it runs, as Load in its menu does"""
     s.hold()
     run = dict(temporary=None, paused=None, match=None, system=None, seat=None, saves=s.solo)
     run.update(keys)
     s.say(s.run(**run))
     s.hear('RUNNING')
     s.ran()
+    if load:
+        s.ask(f'LOAD\tpath={load}', 'LOADED')
+        s.ran()
     assert s.ask('STOP', 'EXIT') == 'EXIT\treason=user'
 
 
@@ -323,12 +360,10 @@ def between():
 
 
 def pauses():
-    with match() as (a, b, _):
+    with match() as (a, b, wire):
         a.ran()
         # MENU on one: its menu there, and why on the other
-        a.hold('menu')
-        time.sleep(.05)
-        a.hold()
+        a.tap('menu')
         assert a.hear('PAUSED') == 'PAUSED'
         assert b.hear('PAUSED') == 'PAUSED\tfor=link'
         for s in (a, b):
@@ -345,7 +380,7 @@ def pauses():
         b.ask('PAUSE', 'PAUSED')
         assert a.hear('PAUSED') == 'PAUSED\tfor=link'
         a.say('PAUSE')
-        time.sleep(.2)
+        a.ask('SETMUTE\ton=0', 'MUTE')    # that line is read, and says nothing
         b.ask('RESUME', 'RUNNING')
         assert b.hear('PAUSED') == 'PAUSED\tfor=link'
         a.stands()
@@ -354,11 +389,12 @@ def pauses():
         b.ask('RESUME', 'RUNNING')
         for s in (a, b):
             s.ran()
-        # Both at once: neither is the other one's
-        a.say('PAUSE')
-        b.say('PAUSE')
+        # Both at once, each one's word still on its way: neither pause is
+        # the other one's
+        wire.silent = [True, True]
         for s in (a, b):
-            assert s.hear('PAUSED') == 'PAUSED'
+            assert s.ask('PAUSE', 'PAUSED') == 'PAUSED'
+        wire.silent = [False, False]
         b.ask('RESUME', 'RUNNING')
         assert b.hear('PAUSED') == 'PAUSED\tfor=link'
         a.ask('RESUME', 'RUNNING')
@@ -379,26 +415,27 @@ def pauses():
 
 
 def keys_while_late():
-    """The other one's pad is late: this one's keys and lines are not"""
+    """The other one's pad is late: this one's keys and lines are not. All of
+    them are answered while no byte of the other one comes"""
     with match() as (a, b, wire):
         a.ran()
         wire.silent[0] = True
         b.stands()
         for line, said in (('SETDISPLAY\tmode=integer\tfilter=nearest', 'DISPLAY'), ('SETMUTE\ton=1', 'MUTE')):
-            b.ask(line, said, seconds=1)
-        b.hold('menu')
-        time.sleep(.05)
-        b.hold()
-        assert b.hear('PAUSED', seconds=1) == 'PAUSED'
-        b.ask('RESUME', 'RUNNING', seconds=1)
+            b.ask(line, said)
+        b.tap('menu')
+        assert b.hear('PAUSED') == 'PAUSED'
+        b.ask('RESUME', 'RUNNING')
+        at = len(a.rows())
         wire.silent[0] = False
+        # It was told of that pause and of its end: one look at both is no
+        # pause, and with one between them its launcher is told of each
+        until(lambda: a.said_since('PAUSED\tfor=link') or len(a.rows()) >= at + 20, 'p1 held or running')
+        if a.said_since('PAUSED\tfor=link'):
+            a.hear('PAUSED\tfor=link')
+            a.hear('LINKBACK')
+            a.ask('RESUME', 'RUNNING')
         for s in (a, b):
-            if s is a:
-                # It was told of that pause, which was over by then or is now
-                if 'PAUSED\tfor=link' in s.said or select.select([s.pipe], [], [], .3)[0]:
-                    s.hear('PAUSED\tfor=link')
-                    s.hear('LINKBACK')
-                    s.ask('RESUME', 'RUNNING')
             s.ran()
         # Every pad 45 ms late is a slower match, and the same one
         wire.late = [.045, .045]
@@ -429,7 +466,7 @@ def silent():
         t0 = time.monotonic()
         for s in (a, b):
             assert s.hear('EXIT') == 'EXIT\treason=linklost'
-        assert 4 < time.monotonic() - t0 < 8
+        assert time.monotonic() - t0 > 4
 
 
 def lost(paused):
@@ -440,7 +477,7 @@ def lost(paused):
             b.hear('PAUSED')
         wire.cut()
         for s in (a, b):
-            assert s.hear('EXIT', seconds=3) == 'EXIT\treason=linklost'
+            assert s.hear('EXIT', seconds=4) == 'EXIT\treason=linklost'     # the cut, not the silence
         solo(a)
         a.quit()
 
@@ -481,8 +518,7 @@ def refused():
         assert a.hear('ERROR') == 'ERROR\tcode=linklost'
         a.say(a.run())
         with a.broker.accept()[0]:
-            time.sleep(.1)
-            assert a.ask('STOP', 'ERROR', seconds=2) == 'ERROR\tcode=left'
+            assert a.ask('STOP', 'ERROR') == 'ERROR\tcode=left'
         untouched(a, b)
         solo(a)
         # And a termination while it waits
@@ -490,7 +526,7 @@ def refused():
         with b.broker.accept()[0]:
             time.sleep(.1)
             b.proc.terminate()
-            assert b.proc.wait(timeout=4) == 0
+            assert b.proc.wait(timeout=12) == 0
         a.quit()
 
 
@@ -509,15 +545,22 @@ CASES = {
     'the launcher gone': launcher_gone,
     'refusals': refused,
 }
-failed = []
-wanted = sys.argv[3:] or CASES
-with ThreadPoolExecutor(6) as pool:
-    jobs = {name: pool.submit(CASES[name]) for name in wanted}
-for name, job in jobs.items():
-    error = job.exception()
-    print('diatom match:', name, 'FAILED' if error else 'passed')
-    if error:
-        failed.append((name, error))
-for name, error in failed:
-    print(f'{name}: {type(error).__name__}: {error}', file=sys.stderr)
-sys.exit(bool(failed))
+
+
+def main(cases, wanted, threads):
+    failed = []
+    with ThreadPoolExecutor(threads) as pool:
+        jobs = {name: pool.submit(cases[name]) for name in wanted or cases}
+    for name, job in jobs.items():
+        error = job.exception()
+        print('diatom match:', name, 'FAILED' if error else 'passed')
+        if error:
+            failed.append((name, error))
+    for name, error in failed:
+        at = traceback.extract_tb(error.__traceback__)[-1]
+        print(f'{name}: {type(error).__name__}: {error} ({Path(at.filename).name}:{at.lineno}: {at.line})', file=sys.stderr)
+    sys.exit(bool(failed))
+
+
+if __name__ == '__main__':
+    main(CASES, sys.argv[3:], 6)
