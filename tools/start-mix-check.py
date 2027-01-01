@@ -65,6 +65,11 @@ static void plat_first_panel(void) {}
 static void park(void) {}
 static bool early,early_was,vid_ok;
 static void bt_words_set(void) {}
+/* A match's own Diatom is waited for; the resident never goes this way */
+static int plat_run(char *const argv[],const char *const env[],const char *dir) {
+    (void)argv;(void)env;(void)dir;
+    _exit(97);
+}
 static long plat_spawn_detached_pid(char *const argv[],const char *const env[],const char *dir) {
     (void)argv;(void)dir;
     printf("restart %s %s\n",env?env[0]:"-",env?env[1]:"-");
@@ -87,7 +92,7 @@ static bool port_mp4_ready(app *a) {(void)a; return true;}
     code += '\n'.join([fn(START, 'words_set'), fn(START, 'launcher_start'),
                        fn(EARLY, 'reserve_mix'), fn(EARLY, 'words_out'), fn(EARLY, 'gate_run'),
                        fn(EARLY, 'start_early'), fn(EARLY, 'start_early_video'),
-                       fn((SRC / 'resident.c').read_text(), 'resident_spawn'),
+                       fn((SRC / 'resident.c').read_text(), 'diatom_spawn'),
                        fn((SRC / 'mixbus.h').read_text(), 'mix_enabled'),
                        fn((SRC / 'aout_route.c').read_text(), 'aout_game_volume_here'),
                        fn((SRC / 'aout_route.c').read_text(), 'aout_game_quiet'),
@@ -117,7 +122,7 @@ int main(int argc, char **argv) {
     song=true;
     printf("route %s %d %d %d %d %s\n",mix_name()?mix_name():"-",mix_pcm_enabled(),
            quiet,gamevol_has(NULL,QUICK_OVER_GAME),aout_game_quiet(true),word("ALSA_CONFIG_PATH"));
-    if (argc==1) resident_spawn(argv);
+    if (argc==1) diatom_spawn(argv,NULL);
     return 0;
 }
 '''
