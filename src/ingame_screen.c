@@ -849,9 +849,32 @@ void gm_gather(app *a, gm_ui *out)
 		 * draws it on the host) */
 		if (link_offered(q->cores[0] ? q->cores : q->core, plat_link_wifi() || g_shot_link) &&
 		    (g_shot_link || core_ready(q, LINK_CORE))) {
+			const link_state state = link_row_state();
+
 			u.link = true;
-			u.link_value = gm_link_value(link_row_state());
+			u.link_value = gm_link_value(state);
 			u.link_quiet = !link_row_adapter();
+			/* Multiplayer replaces the separate Link Cable row. Keep its
+			 * status there while hosting, linked or disconnected. An idle
+			 * or failed link must not replace a Player 2 status. */
+			if (u.multiplayer && (state == LINK_HOST_STARTING || state == LINK_HOST_WAITING ||
+			                      state == LINK_LINKED || state == LINK_LOST))
+				u.player2_value = u.link_value;
+		}
+		/* A translated Multiplayer label and a connection name plus
+		 * status may not fit together. Use the panel's own fit_gap and
+		 * keep both words, with only the value in meta if necessary. */
+		if (u.multiplayer && u.player2_value) {
+			TTF_Font *fm = ui_font(UI_F_MENU);
+			int room = gm_width(a) - ui_text_width(fm, T(S_MULTIPLAYER_ROW)) - menu_row_h() / 2;
+
+			if (ui_text_width(fm, u.player2_value) > room) {
+				/* As gm_player2_value, kept until the next gather. */
+				static char compact[128];
+
+				menu_meta_value(u.player2_value, compact, sizeof compact);
+				u.player2_value = compact;
+			}
 		}
 	}
 	if (!u.port) {

@@ -946,6 +946,25 @@ void multiplayer_shot(app *a, const char *kind)
 {
 	mp_session s = { .host = true, .profile = mp_system("NDS"), .title = "Sky Racers", .bytes = 4194304 };
 	snprintf(s.code, sizeof s.code, "%.4s %.4s", pose_code("4268"), pose_code("1093"));
+	/* Match the result panels from play_result, connection_problem and
+	 * the in-game Link Cable path, without starting a connection. */
+	static const struct { const char *kind; str_id title, reason; } results[] = {
+		{ "sync",        S_MULTIPLAYER_ROW, S_MULTIPLAYER_SYNC },
+		{ "no-usb",      S_MULTIPLAYER_ROW, S_MULTIPLAYER_NO_USB },
+		{ "busy",        S_MULTIPLAYER_ROW, S_MULTIPLAYER_BUSY },
+		{ "unavailable", S_MULTIPLAYER_ROW, S_MULTIPLAYER_UNAVAILABLE },
+		{ "no-link",     S_LINK_ROW,        S_MULTIPLAYER_NO_LINK },
+	};
+	for (size_t i = 0; i < sizeof results / sizeof *results; i++)
+		if (!strcmp(kind, results[i].kind)) {
+			result_preview(a, T(results[i].title), T(results[i].reason));
+			return;
+		}
+	if (!strcmp(kind, "server")) {
+		backdrop(a, 1);
+		kb_preview(a->r, T(S_MULTIPLAYER_SERVER), "", 0, 0, 0);
+		return;
+	}
 	if (!strncmp(kind, "hub", 3)) {
 		const char *tag = strstr(kind, "n64") ? "N64" : strstr(kind, "ds") ? "NDS" : strstr(kind, "gba") ? "GBA" : strstr(kind, "gb") ? "GBC" : "NES";
 		int item = strstr(kind, "phone") ? 1 : strstr(kind, "pad") ? 2 : strstr(kind, "link") ? 3 : 0;
@@ -991,6 +1010,7 @@ void multiplayer_shot(app *a, const char *kind)
 	if (!strcmp(kind, "online")) { s.stage = MP_LOBBY; s.internet = true; }
 	if (!strcmp(kind, "invite")) s.internet = true;
 	if (!strcmp(kind, "pair")) s.stage = MP_PAIR;
+	if (!strcmp(kind, "internet-pair")) { s.stage = MP_PAIR; s.internet = true; }
 	if (!strcmp(kind, "send")) s.stage = MP_SEND;
 	if (!strcmp(kind, "take")) s.stage = MP_TAKE;
 	if (!strcmp(kind, "transfer")) s.stage = MP_TRANSFER;
