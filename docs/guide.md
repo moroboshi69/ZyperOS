@@ -3226,6 +3226,10 @@ If you use ordinary mGBA, ZyperOS asks before it restarts the game on Gambatte.
 Save in the game first. A restart loses progress since your last in-game save.
 The separate **Two Handhelds** option starts a temporary linked match.
 
+Both handhelds need the same ZyperOS version. With 1.1.2 or older on one of
+them, the one that joins says that the other one did not answer. Update that
+one first ([System Update](#system-update)).
+
 1. Start the same game on both, or two that link (Pokémon Red and Blue).
 2. On one handheld, open **MENU > Game > Multiplayer > Link Cable**.
    Select **Host**. The handheld starts its own Wi-Fi network.
@@ -3277,8 +3281,7 @@ you pull the cable out.
 The row says `Off`, `Waiting` (hosting, nobody yet), `Linked` or `Lost`.
 With no adapter in a Pixel 2, it says `Needs Wi-Fi`. The two games run in
 step, so while a menu is open on one, the other's game is paused too, a panel
-saying why, and it goes on when that one's does. (With an older ZyperOS on
-the other one, it stands still at its next transfer on the link until then.)
+saying why, and it goes on when that one's does.
 
 If the other one goes (the cable comes out, it goes out of range or turns
 off, or its game ends), a notice says **Link lost**, or that it left, and the
