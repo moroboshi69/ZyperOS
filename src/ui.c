@@ -3430,13 +3430,22 @@ static void button_fonts_free(void)
 #define BUTTON_KEY_H    44
 
 /* The d-pad's hint (keyhints.h): "< >" its left and right, "^ v" its up and
- * down. Drawn as the d-pad itself (dpad_key), the arms it means lit, not as a
+ * down, "^", "v", "<" or ">" that one alone. Drawn as the d-pad itself (dpad_key), the arms it means lit, not as a
  * pill with the signs on it (1.0.6: a better arrow buttons hint, drawn as
  * the Pixel 2's 3D model shows them). Which arms:
- * 1 left and right, 2 up and down, 0 for any other glyph. */
+ * a bit for each (UI_DPAD_UP...), 0 for any other glyph. */
 static int key_dpad(ds_key k)
 {
-	return k.shape == DS_KEY_DPAD_LR ? 1 : k.shape == DS_KEY_DPAD_UD ? 2 : k.shape == DS_KEY_DPAD ? 3 : 0;
+	switch (k.shape) {
+	case DS_KEY_DPAD_U:  return 1 << UI_DPAD_UP;
+	case DS_KEY_DPAD_D:  return 1 << UI_DPAD_DOWN;
+	case DS_KEY_DPAD_L:  return 1 << UI_DPAD_LEFT;
+	case DS_KEY_DPAD_R:  return 1 << UI_DPAD_RIGHT;
+	case DS_KEY_DPAD_LR: return 1 << UI_DPAD_LEFT | 1 << UI_DPAD_RIGHT;
+	case DS_KEY_DPAD_UD: return 1 << UI_DPAD_UP | 1 << UI_DPAD_DOWN;
+	case DS_KEY_DPAD:    return (1 << UI_DPAD_ARMS) - 1;
+	default:             return 0;
+	}
 }
 
 static void dpad_key(SDL_Renderer *r, float cx, float cy, float size, int arms, SDL_Color edge,
@@ -4232,8 +4241,7 @@ static void dpad_key(SDL_Renderer *r, float cx, float cy, float size, int arms, 
 	for (i = 0; i < UI_DPAD_ARMS; i++) {
 		SDL_FPoint q[3];
 
-		/* up and down are arms 0 and 1, left and right 2 and 3 */
-		if (!(arms & (i < 2 ? 2 : 1))) continue;
+		if (!(arms & 1 << i)) continue;
 		dpad_rect(r, cx, cy, k, A[i][0], A[i][1], A[i][2], A[i][3], 7, arm);
 		for (j = 0; j < 3; j++)
 			q[j] = (SDL_FPoint){ cx + (P[i][j * 2] - DPAD_U / 2) * k, cy + (P[i][j * 2 + 1] - DPAD_U / 2) * k };
