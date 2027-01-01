@@ -2616,10 +2616,19 @@ and the motor tapped only as the boost opened.)*
   that file's gain on to MP4 ten times a second, so the song follows each
   cell as it does over a Diatom game (`check-pico8-mp4`). Where the game and
   MP4 share one output (src/mixbus.c), neither boosts itself: each says its
-  gain, and the gain, the compressor and the limiter run once, over the sum of
-  the two, so a loud game under a loud song keeps to the same ceiling. A song
+  gain, and the output runs the gain, the compressor and the limiter on each
+  by itself, as if it played alone. The game's level comes after that: under a
+  song, Game Volume at N is N/20 of the game as it is alone at the same boost,
+  in a loud part of the song and in a quiet one. Then the two are added, and a
+  limiter with no boost holds the sum under the same ceiling. Two loud ones
+  give way by what they have no room for, both alike: on the Pixel 2's speaker
+  at most 1.6 dB at level 5, 2.9 at 10 and 5.1 at 20. A song
   or a game alone is what it was, sample for sample; the menu music and the
-  interface's sounds are not in that sum (`check-pcmmix`). *(2026-11-20, on
+  interface's sounds have no boost (`check-pcmmix`). *(Until 2027-01-01 the
+  boost was on the sum of the two. It works by how loud a sound is, so in a
+  quiet part of a song it lifted a lowered game back to the ceiling: at +18 dB
+  the game at level 5 was 4 dB under the one at 20, where its share is 12 dB,
+  and the song fell by up to 17 dB.)* *(2026-11-20, on
   1.1.0-rc.8: the boost did not work over PICO-8, and no buzz came on
   entering it.)* MP4's lock screen
   fills and empties an open one but never opens one: a held key in a pocket
@@ -10765,7 +10774,8 @@ The launcher takes the queue back when the port ends.
 
 **Shared audio.** The default ALSA device for ports and Java Sound uses
 `zymix`. ALSA converts each line to 48 kHz stereo. Each line has its own
-queue. The shared worker applies Game Volume and boosts the mixed sound once.
+queue. The shared worker boosts the game's lines and the music each by itself,
+then applies Game Volume and adds the two (11.6).
 It owns the Bluetooth headset, USB DAC or local output. The playback switch
 acts after the recording tap. The volume cue and screenshot shutter use the
 interface input, so Game Volume does not change them.

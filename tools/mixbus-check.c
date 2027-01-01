@@ -775,41 +775,58 @@ static heard measure(const int16_t *s, int n)
 	return h;
 }
 
+/* A worker with a game and a song, kept from one block to the next */
+typedef struct {
+	input in[INPUTS];
+	mix_client c[MIX_COUNT];
+	program prog;
+	pcm_out o;
+	int gain;
+} rig;
+
+static rig rig_new(void)
+{
+	static mix_ring rings[MIX_COUNT];
+	rig r = { .gain = PCMMIX_UNITY };
+
+	memset(rings, 0, sizeof rings);
+	for (unsigned k = MIX_GAME; k <= MIX_PLAYER; k++) {
+		r.in[k] = (input){ .q = &rings[k], .source = k, .local_gain = k == MIX_GAME ? 0.7943f : 1 };
+		r.c[k].q = &rings[k];
+		r.c[k].fd = -1;
+	}
+	return r;
+}
+
+/* One block: a period of the game, of the song or of both, or an empty pass */
+static void rig_run(rig *r, const int16_t *g, const int16_t *p, int db, const mix_request *route, int16_t *out)
+{
+	struct pollfd fds[INPUTS] = { 0 };
+
+	r->o.pcm = &r->o;
+	opens = closes + 1;
+	for (unsigned k = MIX_GAME; k <= MIX_PLAYER; k++) mix_boost(&r->c[k], db);
+	if (g) assert(mix_write(&r->c[MIX_GAME], g, MIX_PERIOD) == MIX_PERIOD);
+	if (p) assert(mix_write(&r->c[MIX_PLAYER], p, MIX_PERIOD) == MIX_PERIOD);
+	assert(render(fds, r->in, &r->o, &r->prog, &r->gain, route) != WRITE_FAILED);
+	if (out) memcpy(out, samples, sizeof samples);
+}
+
 /* What the worker makes of a game, a song or both at `db` of boost */
 static void mixed(const int16_t *g, const int16_t *p, int db, const mix_request *route, int16_t *out)
 {
-	static mix_ring rings[MIX_COUNT];
-	input in[INPUTS] = { 0 };
-	mix_client c[MIX_COUNT] = { 0 };
-	struct pollfd fds[INPUTS] = { 0 };
-	pcm_out o = { 0 };
-	program prog = { 0 };
-	int gain = PCMMIX_UNITY, opened = opens;
+	rig r = rig_new();
 
-	memset(rings, 0, sizeof rings);
-	opens = closes = 0;
-	assert(pcm_out_open(&o, "default"));
-	for (unsigned k = MIX_GAME; k <= MIX_PLAYER; k++) {
-		in[k] = (input){ .q = &rings[k], .source = k, .local_gain = k == MIX_GAME ? 0.7943f : 1 };
-		c[k].q = &rings[k];
-		c[k].fd = -1;
-		mix_boost(&c[k], db);
-	}
 	for (int at = 0; at < SIN_N; at += MIX_PERIOD) {
 		/* A producer gives one period at a time. An empty pass in
 		 * between must be inaudible while that period is still queued. */
 		if (at % (2 * MIX_PERIOD)) {
 			latency = at % (4 * MIX_PERIOD) == MIX_PERIOD ? -1 : (long)MIX_PERIOD;
-			assert(render(fds, in, &o, &prog, &gain, route));
+			rig_run(&r, NULL, NULL, db, route, NULL);
 		}
-		if (g) assert(mix_write(&c[MIX_GAME], g + 2 * at, MIX_PERIOD) == MIX_PERIOD);
-		if (p) assert(mix_write(&c[MIX_PLAYER], p + 2 * at, MIX_PERIOD) == MIX_PERIOD);
-		assert(render(fds, in, &o, &prog, &gain, route));
-		memcpy(out + 2 * at, samples, sizeof samples);
+		rig_run(&r, g ? g + 2 * at : NULL, p ? p + 2 * at : NULL, db, route, out + 2 * at);
 	}
-	pcm_out_close(&o, false);
 	latency = 0;
-	opens = closes = opened;
 }
 
 /* As one program alone has made it: its own gain and limiter, then the
@@ -871,13 +888,219 @@ static void case_boost(void)
 			 * programs' own steepest ones together */
 			CK(h.step <= a.step + b.step, "a step of %d, game and song at %d dB (%d and %d alone)", h.step, db, a.step, b.step);
 			/* the limiter holds two full sounds under the ceiling one has: a
-			 * decibel at the most */
-			CK(h.rms > 0.89f * b.rms, "game and song at %d dB are quieter than the song", db);
+			 * decibel at the most. In the top cells each of them is flat
+			 * already, and a sum of two is not: it takes no more off than
+			 * the two peaks together are over the ceiling. */
+			CK(h.rms > (db <= EQ_COMP_FROM ? 0.89f * b.rms :
+			            0.98f * hypotf(a.rms, b.rms) * EQ_LIM_T / (float)(a.peak + b.peak)),
+			   "game and song at %d dB are quieter than the song", db);
 			if (say)
 				printf("  %s %2d dB: game peak %5d rms %5.0f, song %5d %5.0f, both %5d %5.0f, clipped %d, step %d (%d + %d)\n",
 				       loud ? "loud " : "quiet", db, a.peak, a.rms, b.peak, b.rms, h.peak, h.rms, h.clipped,
 				       h.step, a.step, b.step);
 		}
+	}
+}
+
+/* ---- Game Volume under a song ---------------------------------------------- */
+
+/* One tone, whole waves in each period: from `phase` 0 it begins and ends on
+ * silence */
+static void tone(int16_t *out, int n, float peak, int hz, float phase)
+{
+	assert(hz % 100 == 0);
+	for (int i = 0; i < n; i++)
+		out[2 * i] = out[2 * i + 1] = (int16_t)lrintf(peak * sinf(phase + 6.2831853f * (float)(hz * (i % 480)) / 48000));
+}
+
+/* How much of the tone of `hz` is in the second half of `s`, dB of full
+ * scale: a game and a song of two tones are told apart in their sum */
+static double heard_at(const int16_t *s, int hz)
+{
+	double a = 0, b = 0;
+
+	for (int i = SIN_N / 2; i < SIN_N; i++) {
+		const double w = 2 * M_PI * hz * (i % 480) / 48000;
+
+		a += s[2 * i] * sin(w);
+		b += s[2 * i] * cos(w);
+	}
+	return 20 * log10(2 * sqrt(a * a + b * b) / (SIN_N / 2) / 32768 + 1e-9);
+}
+
+static int peak_of(const int16_t *s)
+{
+	int peak = 0;
+
+	for (int i = SIN_N; i < 2 * SIN_N; i++) if (abs(s[i]) > peak) peak = abs(s[i]);
+	return peak;
+}
+
+/* Each level is its share of the game as it is alone at the same boost, as
+ * loud as the song is or as quiet. Only what the two do not have room for
+ * under the ceiling together comes off, and off both alike. */
+static void case_levels(void)
+{
+	static const int levels[] = { 1, 2, 5, 10, 15, 20 }, boosts[] = { 0, 9, 18 };
+	static const struct { const char *name; float peak; } parts[] = { { "loud", 29500 }, { "quiet", 3300 } };
+	static int16_t g[2 * SIN_N], p[2 * SIN_N], got[2 * SIN_N];
+	const mix_request off = on("default", 0, false);
+	const bool say = getenv("MIX_SAY") != NULL;
+
+	F = NULL;
+	tone(g, SIN_N, 16384, 3000, 0);
+	for (size_t part = 0; part < 2; part++) {
+		tone(p, SIN_N, parts[part].peak, 400, 0);
+		for (size_t b = 0; b < 3; b++) {
+			const int db = boosts[b];
+			double game, song;
+			int room_g, room_s;
+
+			mixed(g, NULL, db, &off, got);
+			game = heard_at(got, 3000);
+			room_g = peak_of(got);
+			mixed(g, p, db, &off, got);
+			song = heard_at(got, 400);
+			room_s = peak_of(got);
+			CK(heard_at(got, 3000) < -80, "a game that is off is heard in a %s song at %d dB", parts[part].name, db);
+			for (size_t k = 0; k < sizeof levels / sizeof levels[0]; k++) {
+				const mix_request at = on("default", (unsigned)levels[k], false);
+				const double want = 20 * log10(levels[k] / (double)MIX_LEVELS);
+				double over, dg, ds;
+
+				mixed(g, p, db, &at, got);
+				dg = heard_at(got, 3000) - game;
+				ds = heard_at(got, 400) - song;
+				over = 20 * log10((room_s + room_g * levels[k] / (double)MIX_LEVELS) / EQ_LIM_T);
+				if (over < 0) over = 0;
+				if (say)
+					printf("  %-5s song, %2d dB, level %2d: the game %6.1f dB of itself alone (%5.1f its share), the song %5.1f, no room for %.1f\n",
+					       parts[part].name, db, levels[k], dg, want, ds, over);
+				CK(fabs(dg - ds - want) < 0.3, "level %d under a %s song at %d dB: the game is %.1f dB of itself beside the song, %.1f wanted",
+				   levels[k], parts[part].name, db, dg - ds, want);
+				CK(dg < want + 0.3 && dg > want - over - 0.3, "level %d under a %s song at %d dB: the game is at %.1f dB of itself, %.1f wanted",
+				   levels[k], parts[part].name, db, dg, want);
+				CK(ds < 0.3 && ds > -over - 0.3, "level %d under a %s song at %d dB takes the song to %.1f dB (no room for %.1f)",
+				   levels[k], parts[part].name, db, ds, over);
+				CK(peak_of(got) < 32767, "level %d under a %s song at %d dB clips", levels[k], parts[part].name, db);
+			}
+		}
+	}
+}
+
+static int steepest(const int16_t *s, int from, int *at)
+{
+	int most = 0;
+
+	for (int i = from; i < SIN_N; i++) {
+		const int d = abs(s[2 * i] - s[2 * i - 2]);
+
+		if (d > most) { most = d; *at = i; }
+	}
+	return most;
+}
+
+/* A level, a boost and a song that change in the middle of a loud game: no
+ * edge, which is a step larger than the two sounds' own steepest ones, the
+ * song's from its first sample on */
+static void case_turns(void)
+{
+	static int16_t g[2 * SIN_N], p[2 * SIN_N], got[2 * SIN_N];
+	static const struct {
+		const char *name;
+		int level[2], db[2];
+		bool song[2];
+		float game, sung;     /* their peaks */
+		const char *device;
+	} C[] = {
+		{ "the level up from Off",                  { 0, 20 }, { 0, 0 }, { true, true }, 28000, 28000, "default" },
+		{ "the level up from Off, +18",             { 0, 20 }, { 18, 18 }, { true, true }, 28000, 28000, "default" },
+		{ "the level down to Off",                  { 20, 0 }, { 0, 0 }, { true, true }, 28000, 28000, "default" },
+		{ "the level down to Off, +18",             { 20, 0 }, { 18, 18 }, { true, true }, 28000, 28000, "default" },
+		{ "a level more, +9",                       { 9, 10 }, { 9, 9 }, { true, true }, 28000, 28000, "default" },
+		{ "the boost in",                           { 10, 10 }, { 0, 18 }, { true, true }, 28000, 28000, "default" },
+		{ "the boost out",                          { 10, 10 }, { 18, 0 }, { true, true }, 28000, 28000, "default" },
+		{ "a song begins",                          { 10, 10 }, { 0, 0 }, { false, true }, 28000, 28000, "default" },
+		{ "a song begins at the top",               { 20, 20 }, { 0, 0 }, { false, true }, 28000, 28000, "default" },
+		{ "a song begins, +9",                      { 10, 10 }, { 9, 9 }, { false, true }, 28000, 28000, "default" },
+		{ "a song begins, +18",                     { 20, 20 }, { 18, 18 }, { false, true }, 28000, 28000, "default" },
+		{ "a song ends",                            { 10, 10 }, { 0, 0 }, { true, false }, 28000, 28000, "default" },
+		{ "a song ends, +9",                        { 10, 10 }, { 9, 9 }, { true, false }, 28000, 28000, "default" },
+		{ "a song ends, +18",                       { 20, 20 }, { 18, 18 }, { true, false }, 28000, 28000, "default" },
+		{ "a loud song begins over a full game",    { 20, 20 }, { 0, 0 }, { false, true }, 32767, 32767, "bt_test" },
+		{ "a quiet song begins over a full game",   { 20, 20 }, { 0, 0 }, { false, true }, 32767, 600, "bt_test" },
+		{ "a loud song over a full game ends",      { 20, 20 }, { 0, 0 }, { true, false }, 32767, 32767, "bt_test" },
+	};
+	const bool say = getenv("MIX_SAY") != NULL;
+
+	F = NULL;
+	for (size_t k = 0; k < sizeof C / sizeof C[0]; k++) {
+		const int turn = SIN_N / 2 / (int)MIX_PERIOD;
+		int steep = 0, most, at = 0;
+		rig r;
+
+		tone(g, SIN_N, C[k].game, 200, 1.5f);   /* near its peak where a change falls */
+		tone(p, SIN_N, C[k].sung, 300, 0);
+		/* the steepest each is alone, at the boosts of this case */
+		for (int w = 0; w < 2; w++) {
+			static int16_t a[2 * SIN_N], b[2 * SIN_N];
+			const mix_request r20 = on("bt_test", MIX_LEVELS, false);
+			int both;
+
+			mixed(g, NULL, C[k].db[w], &r20, a);
+			mixed(NULL, p, C[k].db[w], &r20, b);
+			both = steepest(a, 4800, &at) + steepest(b, 1, &at);
+			if (both > steep) steep = both;
+		}
+		r = rig_new();
+		for (int n = 0; n < SIN_N / (int)MIX_PERIOD; n++) {
+			const int w = n >= turn;
+			const mix_request now = on(C[k].device, (unsigned)C[k].level[w], false);
+
+			mix_playing(&r.c[MIX_PLAYER], C[k].song[w]);
+			rig_run(&r, g + 2 * n * MIX_PERIOD, C[k].song[w] ? p + 2 * n * MIX_PERIOD : NULL,
+			        C[k].db[w], &now, got + 2 * n * MIX_PERIOD);
+		}
+		most = steepest(got, 4800, &at);
+		if (say) printf("  %s: a step of %d at most (%d), %.1f ms after the turn\n", C[k].name, most, steep,
+		                (at - turn * (int)MIX_PERIOD) / 48.0);
+		CK(most <= steep, "%s: a step of %d, %.1f ms after the turn (%d at most)", C[k].name, most,
+		   (at - turn * (int)MIX_PERIOD) / 48.0, steep);
+	}
+}
+
+/* What a period costs, of its 10 ms: for the eye, with MIX_SAY */
+static void case_cost(void)
+{
+	static int16_t g[2 * SIN_N], p[2 * SIN_N];
+	const mix_request off = on("default", 0, false), ten = on("default", 10, false);
+	const struct { const char *name; const int16_t *g, *p; int db; const mix_request *r; } C[] = {
+		{ "a game alone", g, NULL, 0, &ten }, { "a song alone", NULL, p, 0, &ten },
+		{ "both", g, p, 0, &ten }, { "a game alone, +18", g, NULL, 18, &ten },
+		{ "a song over a game that is off, +18", g, p, 18, &off },
+		{ "both, +9", g, p, 9, &ten }, { "both, +18", g, p, 18, &ten },
+	};
+
+	if (!getenv("MIX_SAY")) return;
+	F = NULL;
+	tones(g, SIN_N, 20000, 220);
+	tones(p, SIN_N, 20000, 311);
+	for (size_t k = 0; k < sizeof C / sizeof C[0]; k++) {
+		double least = 1e9;
+
+		for (int round = 0; round < 40; round++) {
+			rig r = rig_new();
+			struct timespec a, b;
+			double us;
+
+			clock_gettime(CLOCK_THREAD_CPUTIME_ID, &a);
+			for (int at = 0; at < SIN_N; at += MIX_PERIOD)
+				rig_run(&r, C[k].g ? C[k].g + 2 * at : NULL, C[k].p ? C[k].p + 2 * at : NULL, C[k].db, C[k].r, NULL);
+			clock_gettime(CLOCK_THREAD_CPUTIME_ID, &b);
+			us = ((double)(b.tv_sec - a.tv_sec) * 1e6 + (double)(b.tv_nsec - a.tv_nsec) / 1e3) / (SIN_N / MIX_PERIOD);
+			if (us < least) least = us;
+		}
+		printf("  a period, %s: %.1f us of 10000\n", C[k].name, least);
 	}
 }
 
@@ -995,7 +1218,8 @@ static int cases(const char *which)
 	static const struct { const char *name; void (*run)(void); } C[] = {
 		{ "game", case_game }, { "song", case_song }, { "port", case_port }, { "young", case_young },
 		{ "open", case_open }, { "wake", case_wake }, { "quiet", case_quiet }, { "priority", case_priority },
-		{ "boost", case_boost }, { "between", case_between }, { "mute", case_mute },
+		{ "boost", case_boost }, { "levels", case_levels }, { "turns", case_turns }, { "cost", case_cost },
+		{ "between", case_between }, { "mute", case_mute },
 		{ "tail", case_tail }, { "speaker", case_speaker },
 		{ "headset", case_headset },
 		{ "handoff", case_handoff },
