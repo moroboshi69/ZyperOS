@@ -13847,7 +13847,8 @@ a watchdog or a panic, and plastron's crashlog writes a report at the start
 after: zyperos-crash.txt on PX2BOOT, crash-*.txt in the logs File Transfer's
 Download logs packs, and a summary of it in `/run/zyperos-lastboot.txt` and
 PX2BOOT's zyperos-lastboot.txt (key=value: reason, stage, kernel_time, time,
-version, device, last, report, and wifi, below), on
+version, the one that ran, where what was kept says it, device, last, report,
+and wifi, below), on
 the Pixel 2, whose kernel keeps its log across a reset (pstore); the Brick
 and the Smart Pro keep none yet, so there it never shows. The launcher says
 it once (src/lastboot.h):
@@ -13897,6 +13898,12 @@ it once (src/lastboot.h):
   the chip's own reset (`zyreset=chip` on the kernel's line, from the Pixel
   2's RK817), else X, and no time ("L1X"). Its cost: one small
   write at every start, synced in the background.
+- **Another system's record** is no restart of ZyperOS's, and Zyper says
+  nothing of it. The RAM pstore keeps is where other systems for the same chip
+  keep theirs, so one used before, from another card, leaves its own panic
+  there. A report says whose each record is, by what is in it: ZyperOS's,
+  another system's or not known; and a summary is made only of the first and
+  the last.
 - **A reset as a USB Wi-Fi adapter came up** (the Pixel 2, the R36S and the
   G350, whose Wi-Fi is an adapter's). An adapter can pull the handheld's
   supply down as it starts to send, and the power chip then resets the
