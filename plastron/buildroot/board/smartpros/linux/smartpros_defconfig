@@ -4,9 +4,9 @@
 # CONFIG_SECCOMP=y and CONFIG_SECCOMP_FILTER=y said
 # outright, which make check-hwdog-devices, make check-zram, make
 # check-portkernel (PortMaster's runtimes are squashfs files with gzip,
-# mounted through a loop device), make check-link-cut (the Link Cable's
-# cut, SOCK_DESTROY) and make check-zyapp (the system call filter an app's
-# box is held by, which Linux 5.15 turns on by itself) read here. It started as
+# mounted through a loop device) and make check-zyapp (the system call
+# filter an app's box is held by, which Linux 5.15 turns on by itself) read
+# here. It started as
 # TrimUI's own config, read from their 1.0.1 kernel (the IKCONFIG copy in
 # boot.fex), made again with olddefconfig in this tree, then changed for
 # ZyperOS:
@@ -32,7 +32,7 @@
 # - the thermal zones' governor is step_wise: the fan hangs on the zones'
 #   active trips (the device tree), which power_allocator, TrimUI's choice,
 #   does not act on;
-# - as the Brick's: the Link Cable's INET_DIAG_DESTROY, TUN, loop, SysRq,
+# - as the Brick's: TUN, loop, SysRq,
 #   tmpfs's xattrs (TMPFS_XATTR), which a port's root on overlayfs (TrimUI's
 #   own, built in) keeps its marks in, and a panic restarts the handheld
 #   10 s later;
@@ -192,7 +192,6 @@ CONFIG_IP_MULTIPLE_TABLES=y
 CONFIG_INET_DIAG=y
 CONFIG_INET_TCP_DIAG=y
 CONFIG_INET_UDP_DIAG=y
-CONFIG_INET_DIAG_DESTROY=y
 # CONFIG_IPV6 is not set
 CONFIG_NETWORK_SECMARK=y
 CONFIG_DNS_RESOLVER=y
