@@ -378,6 +378,10 @@ check-px2sim:
 # ZyperOS counts from 0.1.0. Change it with
 # tools/set-version.sh, which sets the installer's with it.
 VERSION ?= 1.1.3-rc.2
+# The address of a guest's page that is not on zyperos.com yet, for a test on
+# a handheld (https://.../play/). Empty here, and mk/cross.mk builds no
+# release, candidate or kit with one.
+PLAY_URL ?=
 
 # A release, from this Mac (tools/release.sh): the card image of each device
 # in config/devices built clean by plastron from this commit; PUBLISH=1 then

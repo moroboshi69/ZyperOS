@@ -59,11 +59,12 @@ $(ZN_OUT)/zypernet-check: $(ZN_LAB)/test.c $(ZN_SRC) $(ZN_HEADERS) src/p2.c src/
 	$(CC) $(ZN_FLAGS) -o $@ $< $(ZN_SRC) src/p2.c
 
 ZN_BROKER = src/zypernet/broker.c src/zypernet/phone.c src/zypernet/ws.c src/sha1.c src/httpd.c src/cardwork.c \
-            src/zypernet/room.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/cartridge.c $(ZN_SRC) diatom/src/zip.c
-$(ZN_OUT)/zypernet: $(ZN_BROKER) $(ZN_HEADERS) $(wildcard src/zypernet/*.h) src/zypernet/ws.h src/sha1.h src/httpd.h src/cardwork.h
+            src/zypernet/room.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/cartridge.c $(ZN_SRC) diatom/src/zip.c \
+            src/zypernet/direct.c src/zystream/channel.c src/zystream/stun.c
+$(ZN_OUT)/zypernet: $(ZN_BROKER) $(ZN_HEADERS) $(wildcard src/zypernet/*.h) src/zystream/channel.h src/zystream/stun.h src/sha1.h src/httpd.h src/captive.h src/cardwork.h
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -Idiatom/include -Idiatom/src -o $@ $(ZN_BROKER) \
-	      $$(pkg-config --cflags --libs openssl liblzma) -lz -lm -lpthread
+	      $$(pkg-config --cflags --libs openssl liblzma) $(ZS_DATA) -lz -lm -lpthread
 
 # No panel or window. Test the share shader against exact pixel values.
 ifeq ($(shell uname -s),Linux)

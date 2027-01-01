@@ -225,6 +225,18 @@ static void fail(const char *what)
 	g_state = HOTSPOT_FAILED;
 }
 
+void hotspot_again(const char *ip)
+{
+	char arp[4096], mac[CAPTIVE_MAC], cmd[sizeof "DEAUTHENTICATE " + CAPTIVE_MAC];
+
+	if (g_state != HOTSPOT_UP) return;
+	file_head("/proc/net/arp", arp, sizeof arp);
+	if (!captive_mac(arp, ip, WLAN, mac)) return;
+	snprintf(cmd, sizeof cmd, "DEAUTHENTICATE %s", mac);
+	if (ctrl_ask(cmd, arp, sizeof arp) < 0 || strncmp(arp, "OK", 2))
+		fprintf(stderr, "hotspot: the phone stays on, it was to join again\n");
+}
+
 void hotspot_dns(bool own)
 {
 	static const uint8_t ip[4] = { 10, 42, 1, 1 };       /* CAPTIVE_ADDR */
@@ -582,6 +594,7 @@ void hotspot_stop(void)
 
 #else  /* the host build: no radio, no hotspot */
 
+void          hotspot_again(const char *ip) { (void)ip; }
 void          hotspot_dns(bool own) { (void)own; }
 bool          hotspot_restore_wifi(bool on) { (void)on; return false; }
 bool          hotspot_available(void) { return false; }

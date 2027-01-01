@@ -1,10 +1,15 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* A private DS room on a trusted LAN. HTTP serves a fixed list of assets.
  * A single WebSocket authenticates with the fragment secret or a short-lived
- * PIN. The only code path from cartridge to socket requires the host's YES.
+ * PIN. A page from a secure address comes over WebRTC instead (direct.h),
+ * with the secret alone. Both are one guest's only way in, and after that
+ * everything here is the same for the two. The only code path from
+ * cartridge to guest requires the host's YES.
  * After GO both directions carry validated DS datagrams, never video. */
 #include "phone.h"
+#include "direct.h"
 #include "radio.h"
+#include "../captive.h"
 #include "../httpd.h"
 #include "ws.h"
 
@@ -28,21 +33,26 @@ enum { CHUNK = 65536, WS_HEADER = 10, SETUP_MS = 120000, JOIN_MS = 10000,
 #define ZN_PHONE_PIN_MS 90000
 #endif
 
+#define KEPT "/ds/kept/"   /* and the certificate's first 8 digits, which are no secret */
+
 typedef enum { EMPTY, LOGIN, GUEST_READY, APPROVE, TRANSFER, VERIFY, LOBBY, ATTACH, PLAY } phase;
 typedef struct {
 	int web, cart, ws, listener, game;
+	zn_direct *direct;   /* NULL where there is no data channel */
+	bool by_direct;      /* the guest came that way, not through ws */
 	int (*open_socket)(int);
-	struct in_addr own, mask;
+	struct in_addr own, mask, kept;
 	char host[32], origin[48], language[24], policy[480];
 	const char *title;
 	char token[33], pin[9], hash[65], answer[5];
 	unsigned wrong, typed;
-	bool pin_off;
+	bool pin_off, asked, again;
 	phase state;
 	size_t size, position;
-	int64_t started, deadline, heard, ping, writing, sending;
+	int64_t started, setup, deadline, heard, ping, writing, sending;
 	uint8_t in[ZN_DS_MAX + 8], out[WS_HEADER + CHUNK], to_game[ZN_DS_MAX];
 	size_t used, at, end, queued;
+	unsigned op;
 } server;
 
 static int64_t millis(void)
@@ -114,14 +124,21 @@ static void page(httpd_req *r, const server *s, const char *path)
 	else httpd_reply_fd(r, fd, type, NULL);
 }
 
-static void take_socket(int fd, void *ctx)
+static bool guest(const server *s) { return s->ws >= 0 || s->by_direct; }
+
+static void arrived(server *s)
 {
-	server *s = ctx;
-	if (s->ws >= 0) { close(fd); return; }
-	s->ws = fd;
 	s->state = LOGIN;
 	s->deadline = millis() + JOIN_MS;
 	s->used = 0;
+}
+
+static void take_socket(int fd, void *ctx)
+{
+	server *s = ctx;
+	if (guest(s)) { close(fd); return; }
+	s->ws = fd;
+	arrived(s);
 }
 
 /* A short name is only a way to reach the numeric origin. No other
@@ -140,6 +157,37 @@ static bool short_name(const char *host)
 	return false;
 }
 
+/* A phone on the handheld's own hotspot with the page from the secure
+ * address (site/play/direct.js). iOS takes a network that gives its check no
+ * yes for one without the internet, keeps mobile data as the way out, and
+ * Safari gives WebRTC the way out alone. A page's own address still goes over
+ * the hotspot, so the page asks for this one as soon as it is on the phone to
+ * stay. 204 leaves the browser on that page. From then on this phone's check
+ * gets the yes, and the launcher lets it join again, as a phone checks when
+ * it joins. Every other phone's check, and every other check, is answered as
+ * before. On any other network nobody's check comes to us. */
+static void kept(httpd_req *r, server *s, struct in_addr phone)
+{
+	char mark[9];
+	httpd_reply(r, 204, "text/plain", "", 0, "Cache-Control: no-store\r\n");
+	if (!s->direct || s->state > LOGIN) return;
+	hex(mark, zn_direct_print(s->direct), 4);
+	if (strcmp(httpd_path(r) + strlen(KEPT), mark)) return;
+	if (s->kept.s_addr != phone.s_addr) s->again = true;
+	s->kept = phone;
+	httpd_set_tag(r, 1);
+}
+
+/* Once the phone has the answer, and only once: Safari can ask twice. */
+static void answered(httpd_req *r, bool whole, void *ctx)
+{
+	server *s = ctx;
+	if (!whole || httpd_tag(r) != 1 || !s->again) return;
+	s->again = false;
+	s->setup = millis() + SETUP_MS;
+	printf("KEPT %s\n", httpd_peer(r));
+}
+
 static void request(httpd_req *r, bool done, void *ctx)
 {
 	server *s = ctx;
@@ -153,6 +201,14 @@ static void request(httpd_req *r, bool done, void *ctx)
 	}
 	if (strcmp(httpd_method(r), "GET")) { httpd_reply_status(r, 405, "GET required"); return; }
 	if (strcmp(host, s->host)) {
+		if (!strcmp(host, CAPTIVE_APPLE_HOST) && !strcmp(httpd_path(r), CAPTIVE_APPLE_PATH)) {
+			const bool yes = s->kept.s_addr == addr.s_addr;
+			fprintf(stderr, "DS: the phone asks for the internet: %s\n", yes ? "yes" : "no");
+			if (yes) {
+				httpd_reply(r, 200, "text/html", CAPTIVE_APPLE_YES, strlen(CAPTIVE_APPLE_YES), "Cache-Control: no-store\r\n");
+				return;
+			}
+		}
 		if (!strcmp(httpd_path(r), "/") && short_name(host)) {
 			char location[96];
 			snprintf(location, sizeof location, "Location: %s/ds/\r\n", s->origin);
@@ -160,13 +216,14 @@ static void request(httpd_req *r, bool done, void *ctx)
 		} else httpd_reply_status(r, 403, "wrong host");
 		return;
 	}
+	if (!strncmp(httpd_path(r), KEPT, strlen(KEPT))) { kept(r, s, addr); return; }
 	if (strcmp(httpd_path(r), "/dsws")) { page(r, s, httpd_path(r)); return; }
 	const char *origin = httpd_header(r, "Origin");
 	const char *key = httpd_header(r, "Sec-WebSocket-Key"), *up = httpd_header(r, "Upgrade");
 	const char *ver = httpd_header(r, "Sec-WebSocket-Version");
 	char accept[29], extra[192];
 	if (!origin || strcmp(origin, s->origin)) { httpd_reply_status(r, 403, "wrong origin"); return; }
-	if (s->ws >= 0) { httpd_reply_status(r, 409, "busy"); return; }
+	if (guest(s)) { httpd_reply_status(r, 409, "busy"); return; }
 	if (!key || strlen(key) != 24 || !up || strcasecmp(up, "websocket") ||
 	    !ver || strcmp(ver, "13") || !ws_accept_key(key, accept)) {
 		httpd_reply_status(r, 400, "bad upgrade");
@@ -181,7 +238,8 @@ static void request(httpd_req *r, bool done, void *ctx)
 static void queue(server *s, unsigned op, const void *body, size_t n)
 {
 	uint8_t head[WS_HEADER];
-	size_t h = ws_frame_head(head, (int)op, n);
+	size_t h = s->by_direct ? 0 : ws_frame_head(head, (int)op, n);
+	s->op = op;
 	s->at = WS_HEADER - h;
 	s->end = WS_HEADER + n;
 	memcpy(s->out + s->at, head, h);
@@ -194,10 +252,18 @@ static void text(server *s, const char *word) { queue(s, 1, word, strlen(word));
 /* Best effort only. A disconnected or blocked guest never delays exit. */
 static void drop(server *s, const char *why)
 {
+	char msg[48];
+	if (why) snprintf(msg, sizeof msg, "ERROR %s", why);
+	if (s->by_direct) {
+		if (why) zn_direct_last(s->direct, msg, strlen(msg));
+		zn_direct_again(s->direct);
+		s->by_direct = false;
+		s->end = s->at = s->used = 0;
+		s->state = EMPTY;
+		return;
+	}
 	if (s->ws < 0) return;
 	if (!s->end && why) {
-		char msg[48];
-		snprintf(msg, sizeof msg, "ERROR %s", why);
 		text(s, msg);
 		/* Final status and an RFC 6455 close in one nonblocking write. */
 		unsigned code = !strcmp(why, "ended") ? 1000 : !strcmp(why, "protocol") ? 1002 : 1008;
@@ -262,7 +328,20 @@ static const char *message(server *s, unsigned op, const uint8_t *data, size_t n
 	}
 	if (op != 1) return "protocol";
 	if (s->state == LOGIN) {
+		if (n == 4 && !memcmp(data, "SLOW", 4)) {
+			/* Not yet a guest: a phone that is fast only on a page from
+			 * a secure address. The launcher shows the code for it. */
+			if (!s->direct) return "slow";
+			if (!s->asked) {
+				puts("SECURE");
+				s->setup = now + SETUP_MS;   /* once: that page has to load */
+				s->asked = true;
+			}
+			return "scan";
+		}
 		if (!login(s, data, n, now)) return "auth";
+		if (s->by_direct) zn_direct_hold(s->direct);
+		else { zn_direct_close(s->direct); s->direct = NULL; }
 		char game[160];
 		OPENSSL_cleanse(s->token, sizeof s->token);
 		OPENSSL_cleanse(s->pin, sizeof s->pin);
@@ -283,6 +362,40 @@ static const char *message(server *s, unsigned op, const uint8_t *data, size_t n
 	return NULL;
 }
 
+/* The data channel's own traffic. The browser checks the connection every
+ * few seconds (RFC 7675), which takes the place of our ping. */
+static const char *turn(server *s, int64_t now)
+{
+	zn_direct_run(s->direct, now);
+	if (!s->by_direct) {
+		if (s->ws < 0 && zn_direct_ready(s->direct)) { s->by_direct = true; arrived(s); }
+		else if (zn_direct_failed(s->direct)) zn_direct_again(s->direct);
+		return NULL;
+	}
+	const int64_t heard = zn_direct_heard(s->direct);
+	if (heard > s->heard) s->heard = heard;
+	if (!zn_direct_failed(s->direct)) return NULL;
+	if (s->state != LOGIN) return "connection";
+	drop(s, NULL);
+	return NULL;
+}
+
+/* Send what is left in the slot. *sent when something of it went. */
+static const char *output(server *s, bool *sent)
+{
+	if (s->by_direct) {
+		int r = zn_direct_send(s->direct, s->op, s->out + s->at, s->end - s->at);
+		*sent = r > 0;
+		if (r > 0) s->at = s->end;
+		return r < 0 ? "connection" : NULL;
+	}
+	ssize_t n = send(s->ws, s->out + s->at, s->end - s->at, 0);
+	*sent = n > 0;
+	if (n > 0) s->at += (size_t)n;
+	else if (n == 0 || (errno != EAGAIN && errno != EINTR)) return "connection";
+	return NULL;
+}
+
 /* Consume at most one complete client message. Partial frames stay in a
  * fixed buffer. A socket read never spans a wait for a launcher answer. */
 static const char *incoming(server *s, int64_t now, bool *moved)
@@ -290,6 +403,12 @@ static const char *incoming(server *s, int64_t now, bool *moved)
 	uint8_t body[ZN_DS_MAX];
 	unsigned op;
 	size_t n;
+	if (s->by_direct) {
+		int got = zn_direct_recv(s->direct, &op, body, sizeof body, &n);
+		if (got <= 0) return got ? "connection" : NULL;
+		*moved = true;
+		return message(s, op, body, n, now);
+	}
 	int used = unpack(s, &op, body, &n);
 	if (!used) {
 		ssize_t got = recv(s->ws, s->in + s->used, sizeof s->in - s->used, 0);
@@ -330,7 +449,8 @@ static const char *produce(server *s, int64_t now, bool *moved)
 {
 	if (s->state == TRANSFER) {
 		size_t n = s->size - s->position;
-		if (n > CHUNK) n = CHUNK;
+		const size_t most = s->by_direct ? ZN_DIRECT_BODY : CHUNK;
+		if (n > most) n = most;
 		ssize_t got = pread(s->cart, s->out + WS_HEADER, n, (off_t)s->position);
 		if (got < 0 && errno == EINTR) return NULL;
 		if (got <= 0) return "rom";
@@ -352,7 +472,7 @@ static const char *produce(server *s, int64_t now, bool *moved)
 		}
 		if (errno != EAGAIN && errno != EINTR) return "connection";
 	}
-	if (s->state >= GUEST_READY && now - s->heard >= PING_MS && now - s->ping >= PING_MS) {
+	if (s->ws >= 0 && s->state >= GUEST_READY && now - s->heard >= PING_MS && now - s->ping >= PING_MS) {
 		s->ping = now;
 		queue(s, 9, NULL, 0);
 		return NULL;
@@ -379,9 +499,13 @@ static const char *loop(server *s)
 		/* Do not recheck an idle HTTP listener ahead of every radio
 		 * packet. A new accept wakes the same poll as the DS sockets. */
 		bool moved = (s->state != PLAY || service_http || httpd_conn_count()) &&
-		             httpd_poll(request, NULL, s) > 0;
+		             httpd_poll(request, answered, s) > 0;
 		int64_t now = millis();
-		if (s->state <= LOGIN && now - s->started >= SETUP_MS) return "connection";
+		if (s->direct) {
+			const char *error = turn(s, now);
+			if (error) return error;
+		}
+		if (s->state <= LOGIN && now >= s->setup) return "connection";
 		if (s->state <= LOGIN && !s->pin_off &&
 		    (s->wrong >= PIN_TRIES || now - s->started >= ZN_PHONE_PIN_MS)) {
 			s->pin_off = true;
@@ -392,11 +516,12 @@ static const char *loop(server *s)
 		if (s->state >= GUEST_READY && s->state != TRANSFER &&
 		    ((s->state != PLAY && now >= s->deadline) || now - s->heard >= 3 * PING_MS)) return "connection";
 		if ((s->end && now >= s->writing) || (s->queued && now >= s->sending)) return "connection";
-		if (s->ws >= 0 && !s->end && !s->queued) {
+		if (guest(s) && !s->end && !s->queued) {
 			const char *error = incoming(s, now, &moved);
 			if (error) {
 				if (s->state != LOGIN) return error;
-				drop(s, "auth");
+				/* The reason only where it helps the guest */
+				drop(s, !strcmp(error, "scan") || !strcmp(error, "slow") ? error : "auth");
 			}
 		}
 		if (s->queued) {
@@ -409,9 +534,10 @@ static const char *loop(server *s)
 			if (error) return error;
 		}
 		if (s->end) {
-			ssize_t n = send(s->ws, s->out + s->at, s->end - s->at, 0);
-			if (n > 0) {
-				s->at += (size_t)n;
+			bool sent;
+			const char *error = output(s, &sent);
+			if (error) return error;
+			if (sent) {
 				moved = true;
 				if (s->at == s->end) {
 					s->at = s->end = 0;
@@ -422,20 +548,22 @@ static const char *loop(server *s)
 						s->deadline = now + SETUP_MS;
 					}
 				}
-			} else if (n == 0 || (errno != EAGAIN && errno != EINTR)) return "connection";
+			}
 		}
 		/* A listener, all game endpoints and the launcher wake an idle
 		 * server. Only a pending HTTP transfer needs a short poll. */
 		struct pollfd p[] = {
 			{ STDIN_FILENO, POLLIN, 0 }, { httpd_fd(), POLLIN, 0 }, { s->listener, POLLIN, 0 },
 			{ s->ws, s->end ? POLLOUT : s->queued ? 0 : POLLIN, 0 },
-			{ s->game, (s->end ? 0 : POLLIN) | (s->queued ? POLLOUT : 0), 0 }
+			{ s->game, (s->end ? 0 : POLLIN) | (s->queued ? POLLOUT : 0), 0 },
+			{ zn_direct_fd(s->direct), zn_direct_events(s->direct), 0 }
 		};
 		/* Only a second WebSocket record already in userspace needs an
 		 * immediate turn. In PLAY, the kernel reports queued datagrams
 		 * and writable sockets without a second empty probe. */
-		bool immediate = moved && (s->state != PLAY || s->used);
-		int r = poll(p, 5, immediate ? 0 : httpd_conn_count() ? 2 : 250);
+		bool immediate = moved && (s->state != PLAY || s->used || zn_direct_waiting(s->direct));
+		int idle = httpd_conn_count() ? 2 : 250, timer = zn_direct_wait(s->direct);
+		int r = poll(p, 6, immediate ? 0 : timer < idle ? timer : idle);
 		if (r < 0 && errno == EINTR) continue;
 		service_http = p[1].revents != 0;
 		if (r < 0 || (p[0].revents & (POLLHUP | POLLERR | POLLNVAL))) return "connection";
@@ -490,10 +618,18 @@ const char *phone_serve(struct in_addr own, struct in_addr mask, int port,
 	         "object-src 'none'\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\n", s.host);
 	httpd_always(s.policy);
 	s.started = millis();
+	s.setup = s.started + SETUP_MS;
 	printf("PORT %d\n", httpd_port());
+	s.direct = zn_direct_open(own, 0, s.token);
+	if (s.direct) {
+		char print[65];
+		hex(print, zn_direct_print(s.direct), 32);
+		printf("DIRECT %d %s\n", zn_direct_port(s.direct), print);
+	}
 	printf("WEB %s %s\n", s.token, s.pin);
 	const char *error = loop(&s);
 	drop(&s, error);
+	zn_direct_close(s.direct);
 	if (s.listener >= 0) close(s.listener);
 	if (s.game >= 0) close(s.game);
 	httpd_stop();

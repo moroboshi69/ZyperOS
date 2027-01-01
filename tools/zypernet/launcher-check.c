@@ -21,6 +21,7 @@
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "launcher:%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 #define LOOP "127.0.0.1"
+#define PRINT "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
 
 static char root[] = "/tmp/zn-launch.XXXXXX";
 static char helper[128], cores[128], core[256], first[256], second[256];
@@ -341,6 +342,7 @@ static void phone_lobby(void)
 	mp_poll(&s);
 	CHECK(s.stage == MP_SCAN && !strcmp(s.pin, "12345678"));
 	CHECK(!strcmp(s.url, "http://127.0.0.1/ds/#1234567890abcdef1234567890abcdef"));
+	CHECK(!*s.secure); /* a broker without the data channel */
 	char address[64];
 	mp_address(&s, "zyperos.local", address, sizeof address);
 	CHECK(!strcmp(address, "http://zyperos.local"));
@@ -381,6 +383,46 @@ static void phone_lobby(void)
 		mp_end(&s);
 		CHECK(read(pair[1], replies, sizeof replies) == 3 && !memcmp(replies, "NO\n", 3));
 		close(pair[1]);
+	}
+}
+
+/* The code for zyperos.com/play. site/play/start.js reads this same one in
+ * tools/site-guest-check.py. */
+static void secure_code(void)
+{
+	static const char *const bad[] = {
+		"PORT 80\nDIRECT 0 " PRINT "\n", "PORT 80\nDIRECT 65536 " PRINT "\n", "PORT 80\nDIRECT 9 " PRINT "0\n",
+		"PORT 80\nDIRECT 9 0123\n", "PORT 80\nDIRECT 9 x" PRINT "\n",
+		"PORT 80\nDIRECT 9 " PRINT "\nWEB 1234567890abcdef1234567890abcdef 12345678\nKEPT 10.42.1.23 x\n",
+	};
+	int pair[2];
+	CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
+	mp_session s = { .phone = true, .host = true, .fd = pair[0], .ip = "192.168.1.42", .way = MP_HOTSPOT_WAY, .profile = mp_system("NDS") };
+	const char *web = "PORT 80\nDIRECT 56396 " PRINT "\nWEB 1234567890abcdef1234567890abcdef 12345678\n";
+	CHECK(write(pair[1], web, strlen(web)) == (ssize_t)strlen(web));
+	mp_poll(&s);
+	CHECK(s.stage == MP_SCAN && !s.asked);
+	CHECK(!strcmp(s.secure, "https://zyperos.com/play/#"
+	              "AQYBwKgBKgBQ3EwSNFZ4kKvN7xI0VniQq83vAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"));
+	CHECK(write(pair[1], "SECURE\n", 7) == 7);
+	mp_poll(&s);
+	CHECK(s.stage == MP_SCAN && s.asked && *s.pin && *s.url && !*s.again);
+	CHECK(write(pair[1], "KEPT 10.42.1.23\n", 16) == 16);
+	mp_poll(&s);
+	CHECK(s.stage == MP_SCAN && !strcmp(s.again, "10.42.1.23"));
+	CHECK(write(pair[1], "JOINED\n", 7) == 7);
+	mp_poll(&s);
+	CHECK(!*s.secure && !*s.url && !*s.pin);
+	close(pair[1]);
+	mp_end(&s);
+	for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+		CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
+		s = (mp_session){ .phone = true, .host = true, .fd = pair[0], .ip = LOOP, .profile = mp_system("NDS") };
+		CHECK(write(pair[1], bad[i], strlen(bad[i])) == (ssize_t)strlen(bad[i]));
+		mp_poll(&s);
+		CHECK(s.stage == MP_ERROR);
+		close(pair[1]);
+		mp_end(&s);
 	}
 }
 
@@ -438,6 +480,7 @@ int main(int argc, char **argv)
 	      !mp_supported("N64", "game.nds") && !mp_supported("NDS", "game.z64"));
 	hints();
 	phone_lobby();
+	secure_code();
 	snprintf(cores, sizeof cores, "%s/cores", root);
 	snprintf(helper, sizeof helper, "%s/zypernet", root);
 	CHECK(!mkdir(cores, 0700) && !symlink(self, helper));

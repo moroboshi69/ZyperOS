@@ -2901,7 +2901,7 @@ EXTRA.setdefault("hotkeys-ff-capture", ("demo", "PS1", ["--hotkeys", "9", "--hk-
 MULTIPLAYER_STEPS = ("wifi number hotspot hotspot-wait hotcode cable cable-wait joined lost").split()
 for _kind in ("hub hub-n64 hub-n64phone hub-n64pad hub-gb hub-gba hub-gbpad hub-gblink hub-phone hub-turns hub-dsphone hub-md "
               "host join wifi usb guest internet webway "
-              "webcable scan manual full nearby invite hot "
+              "webcable scan manual iphone full nearby invite hot "
               "lobby webready websend pair send take fresh "
               "restart restart-phone restart-pad waiting cable paused paused-pair held looking transfer ready lost closed content "
               "playing-turns playing-pad playing-nopad n64-playing n64-returns "

@@ -612,6 +612,34 @@ vi = Chỉ chia sẻ trò chơi mà bạn có quyền phân phối.
 ko = 배포 권한이 있는 게임만 공유하세요.
 ru = Передавайте только игры, которые вам разрешено распространять.
 
+[multiplayer.web_iphone]
+note = In the place of multiplayer.web_scan, on the handheld's hotspot or its USB cable, after an iPhone opened the handheld's page and is too slow there: the code on the screen is now another one, for zyperos.com/play. As long as web_scan
+en = Scan this code with the iPhone.
+zh-Hans = 用 iPhone 扫码。
+es = Escanéalo con el iPhone.
+pt-BR = Escaneie com o iPhone.
+fr = Scannez-le avec l’iPhone.
+de = Scanne mit dem iPhone.
+ja = iPhone で読み取ります。
+it = Scansionalo con l’iPhone.
+vi = Quét mã bằng iPhone.
+ko = iPhone으로 스캔하세요.
+ru = Сканируйте с iPhone.
+
+[multiplayer.web_first]
+note = On the same page as multiplayer.web_iphone, beside the code: the iPhone keeps zyperos.com/play after the first visit, and needs its mobile data until then
+en = The first time needs internet.
+zh-Hans = 首次使用需要联网。
+es = La primera vez requiere internet.
+pt-BR = A primeira vez requer internet.
+fr = Internet requis la première fois.
+de = Beim ersten Mal ist Internet nötig.
+ja = 初回はネット接続が必要です。
+it = La prima volta serve Internet.
+vi = Lần đầu cần internet.
+ko = 처음에는 인터넷이 필요합니다.
+ru = В первый раз нужен интернет.
+
 [multiplayer.web_scan]
 en = Scan the code or enter the PIN.
 zh-Hans = 扫码或输入 PIN 码。

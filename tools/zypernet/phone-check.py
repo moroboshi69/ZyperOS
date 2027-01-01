@@ -4,6 +4,7 @@
 import base64
 import contextlib
 import hashlib
+import hmac
 import http.client
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
 
 BIN = Path(sys.argv[1]).resolve()
 DATA = bytes(range(256)) * 1024 + b'cartridge end'
@@ -57,7 +59,12 @@ def server(zipped=False, default=False):
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
         try:
             port = int(line(p, 'PORT ').split()[1])
-            _, token, pin = line(p, 'WEB ').split()
+            word = line(p, '')
+            p.direct = None     # a broker built without usrsctp
+            if word.startswith('DIRECT '):
+                p.direct = re.fullmatch('DIRECT ([0-9]+) ([0-9a-f]{64})', word).groups()
+                word = line(p, '')
+            _, token, pin = re.fullmatch('(WEB) ([0-9a-f]{32}) ([0-9]+)', word).groups()
             assert re.fullmatch('[a-f0-9]{32}', token) and re.fullmatch('[0-9]{8}', pin)
             if default: assert port in (80, 56396)
             yield p, ('127.0.0.1' if port == 80 else f'127.0.0.1:{port}'), token, pin, d
@@ -72,8 +79,8 @@ def server(zipped=False, default=False):
         assert not list(d.iterdir()) and game.read_bytes() == before
 
 
-def get(address, path, host=None):
-    c = http.client.HTTPConnection(address, timeout=5)
+def get(address, path, host=None, source=None):
+    c = http.client.HTTPConnection(address, timeout=5, source_address=source)
     try:
         c.request('GET', path, headers={'Host': host or address})
         reply = c.getresponse()
@@ -173,6 +180,81 @@ def no_game_url():
             send(s, 'HAVE ' + DIGEST)
             assert recv(s) == 'ERROR protocol'
             line(p, 'ERROR protocol')
+
+
+def slow_phone():
+    # A phone that needs the secure page asks before it joins. The launcher
+    # hears of it once, and the invitation is still good.
+    with server() as (p, addr, token, pin, d):
+        for _ in range(2):
+            with ws(addr) as s:
+                send(s, 'SLOW')
+                assert recv(s) == ('ERROR scan' if p.direct else 'ERROR slow')
+        if p.direct: assert line(p, 'SECURE') == 'SECURE'
+        with ws(addr) as s:
+            join(p, s, token)
+
+
+def binding(user, key):
+    """A browser's connectivity check (RFC 8445), signed with the key"""
+    def attr(kind, body): return struct.pack('!HH', kind, len(body)) + body + bytes(-len(body) % 4)
+    def head(n): return struct.pack('!HHI', 1, n, 0x2112a442) + tx
+    tx = os.urandom(12)
+    body = attr(6, user.encode()) + attr(0x24, bytes(4)) + attr(0x802a, bytes(8)) + attr(0x25, b'')
+    body += attr(8, hmac.new(key.encode(), head(len(body) + 24) + body, hashlib.sha1).digest())
+    crc = zlib.crc32(head(len(body) + 8) + body) ^ 0x5354554e
+    return head(len(body) + 8) + body + attr(0x8028, struct.pack('!I', crc))
+
+
+def data_channel():
+    with server() as (p, addr, token, pin, d):
+        if not p.direct:
+            print('skipped: the DS data channel, usrsctp required')
+            return
+        port, mark = p.direct
+        def answer(packet):
+            s.sendto(packet, ('127.0.0.1', int(port)))
+            return s.recv(2048) if select.select([s], [], [], 0.3)[0] else None
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            wrong = ('0' if token[0] != '0' else '1') + token[1:]
+            hello = bytes([22, 254, 255]) + bytes(8) + b'\0\1' + b'\1'
+            for packet in (b'', b'x', os.urandom(300), hello, binding(mark[:8] + ':x', wrong),
+                           binding(mark[:8] + ':x', pin), binding('0' * 8 + ':x', token)):
+                assert answer(packet) is None, 'an answer to a stranger'
+            back = answer(binding(mark[:8] + ':x', token))
+            assert back and back[:2] == b'\1\1'
+            # A path alone is no guest: the page's own way in is still free.
+            with ws(addr) as page:
+                join(p, page, token)
+            assert answer(binding(mark[:8] + ':x', token)) is None
+
+
+def kept():
+    # On our hotspot every name is ours. An iPhone's check for the internet
+    # gets a yes only once its page asked for it, and nobody else's does.
+    def check(addr, source=None): return get(addr, '/hotspot-detect.html', 'captive.apple.com', source)
+    def others(addr):
+        for host, path in (('captive.apple.com', '/'), ('www.apple.com', '/hotspot-detect.html'), ('zyperos.com', '/play/'),
+                           ('connectivitycheck.gstatic.com', '/generate_204'), ('www.msftconnecttest.com', '/connecttest.txt')):
+            assert get(addr, path, host)[0] == 403, host
+    with server() as (p, addr, token, pin, d):
+        mark = p.direct[1][:8] if p.direct else '0' * 8
+        others(addr)
+        for path in ('', '0' * 8, mark[:7], mark + '0', token[:8]):
+            status, headers, body = get(addr, '/ds/kept/' + path)
+            assert status == 204 and not body and 'Location' not in headers, 'the page is left'
+            assert check(addr)[0] == 403, 'a yes for a stranger'
+        if not p.direct: return
+        for _ in range(2):
+            assert get(addr, '/ds/kept/' + mark)[0] == 204
+            status, headers, body = check(addr)
+            assert status == 200 and b'<BODY>Success</BODY>' in body and headers['Cache-Control'] == 'no-store'
+        assert line(p, 'KEPT') == 'KEPT 127.0.0.1'
+        others(addr)
+        if sys.platform == 'linux': assert check(addr, ('127.0.0.2', 0))[0] == 403, 'a yes for another phone'
+        with ws(addr) as s:
+            join(p, s, token)       # the broker's next line is JOINED: one KEPT for two requests
+            assert check(addr)[0] == 200, 'a phone in the game loses its network'
 
 
 def room(zipped=False, decline=False, corrupt=False):
@@ -286,6 +368,9 @@ if __name__ == '__main__':
     addresses(False)
     if '--default' in sys.argv: addresses(True)
     no_game_url()
+    slow_phone()
+    data_channel()
+    kept()
     room(corrupt=True)
     for zipped in (False, True):
         for decline in (False, True):

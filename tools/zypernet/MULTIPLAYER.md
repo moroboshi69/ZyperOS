@@ -108,6 +108,35 @@ The broker sends the game's local wireless frames. The game runs its own multipl
 The current room has two seats. This mode excludes Download Play and Nintendo online services.
 Before it joins, the page measures the core's speed with SHA-256. Below 20 MB/s it names another browser to use.
 The invitation then stays unused. Safari on iOS 27 interprets WebAssembly on a plain HTTP page and measures about 7 MB/s.
+
+An iPhone with iOS 27 therefore plays on `https://zyperos.com/play/`. This is the same page from a secure address.
+
+- On a Wi-Fi network, the QR code opens that address. Every other phone goes on to the handheld's page.
+- On the hotspot and the USB cable, the QR code opens the handheld's page. An iPhone that is too slow there asks for the other code, and the handheld shows it.
+- The code after the `#` has the system, the way, the handheld's address and ports, the key and the SHA-256 of its certificate. A browser does not send it to a server.
+- The page connects to the handheld with WebRTC and a data channel. The browser refuses another certificate. The handheld answers only a check that the key signed, and the page then sends `JOIN` with the key.
+- The site gets no game, key, address or radio data. Its content security policy permits only its own files.
+- After the first visit, the phone keeps the page and opens it without internet. Safari removes it after seven days of browsing without a visit to it.
+- A newer page takes effect on the next visit. If the page cannot read a code, it gets the newer page or says that it is too old.
+- Safari uses WebRTC only on the network with the default route. The hotspot has no internet, so an iPhone keeps that route on mobile data. The next section is for this case.
+- The address with the PIN always opens the handheld's page.
+
+### An iPhone on the hotspot
+
+iOS asks each network that it joins for `http://captive.apple.com/hotspot-detect.html`. The word Success makes it a network with internet, and then the default route. The hotspot's DNS gives the handheld's address for every name, so the question comes to the broker.
+
+1. The page opens on mobile data. It waits until the phone keeps it, because the phone has no internet after the next steps.
+2. If WebRTC does not connect in three seconds, the page navigates to `/ds/kept/` and the first eight digits of the certificate's sum. The handheld answers `204 No Content`, so the browser stays on the page.
+3. From then on, the broker answers Success to this phone. All other phones and all other checks get the same answer as before.
+4. The broker sends `KEPT` and the phone's address to the launcher. The launcher tells hostapd to deauthenticate that phone. The phone joins again and asks again.
+5. The page tries a new connection every five seconds. After nine tries it gives the last advice: turn off mobile data.
+
+Apple does not document this check as an interface. If iOS asks in another way, steps 4 and 5 change nothing on the phone, and the last advice stays true. A test on an iPhone must show that it joins again by itself and moves its default route. The broker writes each question and its answer to the log.
+
+To test a page that is not on zyperos.com yet, put its address in the Makefile's `PLAY_URL`, on a branch with a test's version. A release, a candidate or a kit does not build with one.
+
+`src/zypernet/direct.c` has the handheld's side, and `site/play` has the page's. A build without usrsctp has no data channel. It shows only the handheld's page.
+
 The guest browser never asks for a local cartridge. The host approves the transfer before any cartridge bytes leave.
 The DS lobby says **Devices Connected**. The game starts after two seconds.
 Either handheld can press A to skip the wait. B cancels before launch.

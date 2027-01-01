@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* One local DS in a dedicated worker. Only the setup exchange and raw DS
- * radio records use the socket. Host-approved ROM bytes go straight into
- * the core's heap. No persistent game or token. */
+ * radio records use the link, a WebSocket or a data channel. Host-approved
+ * ROM bytes go straight into the core's heap. No persistent game or token. */
 'use strict';
 
 const PIXELS = 256 * 384, PACKET = 16 + 2048;
@@ -288,20 +288,60 @@ function packet(data) {
 	} else end('error');
 }
 
-function join(token) {
-	if (stage || !/^(?:[a-f0-9]{32}|[0-9]{8})$/.test(token)) return end('error');
+/* The data channel has one kind of message. Its first byte is what the
+ * WebSocket's opcode would be: 1 for words, 2 for bytes. */
+function direct(channel) {
+	const wire = {
+		get bufferedAmount() { return channel.bufferedAmount; },
+		send(data) {
+			const words = typeof data === 'string';
+			const body = words ? new TextEncoder().encode(data) : data, all = new Uint8Array(1 + body.length);
+			all[0] = words ? 1 : 2;
+			all.set(body, 1);
+			channel.send(all);
+		},
+		close() { channel.close(); },
+	};
+	channel.binaryType = 'arraybuffer';
+	channel.onopen = () => wire.onopen();
+	channel.onclose = () => { if (wire.onclose) wire.onclose(); };
+	channel.onmessage = e => {
+		const all = new Uint8Array(e.data), body = all.subarray(1);
+		if (wire.onmessage) wire.onmessage({ data: all[0] === 1 ? new TextDecoder().decode(body) : body });
+	};
+	return wire;
+}
+
+/* The channel closed, or the page's connection under it failed: whichever
+ * is heard first. Before an answer to JOIN no handheld was there. A channel
+ * that never opened says nothing here: on a hotspot the page makes the next
+ * one (site/play/direct.js), and it says so itself when it makes no more. */
+function lost() {
+	end(stage === 'playing' ? 'ended' : stage === 'join' ? 'unreachable' : 'error');
+}
+
+function join(token, channel) {
+	if ((stage && !(stage === 'join' && channel)) || !/^(?:[a-f0-9]{32}|[0-9]{8})$/.test(token)) return end('error');
 	stage = 'join';
-	link = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/dsws');
-	link.binaryType = 'arraybuffer';
-	link.onopen = () => { link.send('JOIN ' + token); token = ''; };
+	if (channel) link = direct(channel);
+	else {
+		link = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/dsws');
+		link.binaryType = 'arraybuffer';
+	}
+	link.onopen = () => {
+		if (channel) link.onclose = lost;
+		link.send('JOIN ' + token);
+		token = '';
+	};
 	link.onmessage = e => {
 		try { packet(e.data); } catch (err) { end('error'); }
 	};
-	link.onclose = () => end(stage === 'playing' ? 'ended' : 'error');
+	if (!channel) link.onclose = () => end(stage === 'playing' ? 'ended' : 'error');
 }
 
 onmessage = ({ data: m }) => {
-	if (m.join) join(m.join);
+	if (m.join) join(m.join, m.channel);
+	else if (m.lost) lost();
 	else if (m.recycle) buffers.push(m.recycle);
 	else if (m.output) {
 		visible = m.visible;

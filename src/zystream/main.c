@@ -309,7 +309,7 @@ static bool dtls_done(viewer *v)
 	if (strcmp(fp, v->fp)) return false;
 	if (SSL_export_keying_material(v->ssl, m, sizeof m, "EXTRACTOR-dtls_srtp", 19, NULL, 0, 0) != 1) return false;
 	if (!srtp_keys(&v->keys, m)) return false;
-	if (v->data && !(v->channel = channel_open(v, data_out, data_in))) return false;
+	if (v->data && !(v->channel = channel_open(v, data_out, data_in, ZS_REPLY))) return false;
 	v->ready = true;
 	viewer_changed(true);
 	v->need_key = true;

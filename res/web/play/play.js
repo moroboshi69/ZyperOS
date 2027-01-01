@@ -42,10 +42,14 @@
 
 /* The two DS consoles exchange radio frames over a separate socket.
  * Never take a DS invite through the stored PIN or a /p2ws connection. */
-const dsPage = location.pathname === '/ds/' || location.pathname === '/ds/index.html';
+const dsPage = location.pathname === '/ds/' || location.pathname === '/ds/index.html' || !!window.DSDirect;
 let local = null;
-let invite = dsPage ? location.hash.slice(1) : '';
-if (dsPage && location.hash) history.replaceState(null, '', location.pathname);
+/* zyperos.com has this page too, for a phone that is fast only on a secure
+ * address (site/play): its own script has read the fragment by then. */
+let invite = window.DSDirect ? DSDirect.key : dsPage ? location.hash.slice(1) : '';
+if (dsPage && !window.DSDirect && location.hash) history.replaceState(null, '', location.pathname);
+// Another code in the same tab changes only the fragment, which loads no page.
+if (dsPage) addEventListener('hashchange', () => location.reload());
 
 const $ = (id) => document.getElementById(id);
 
@@ -1320,7 +1324,13 @@ function inflates() {
 	}
 }
 
-if (dsPage && window.WebAssembly && window.Worker && window.ResizeObserver) {
+if (window.DSDirect && DSDirect.gone) {
+	// On the way to the handheld's own page
+} else if (window.DSDirect && DSDirect.old) DSDirect.update().then(updated => {
+	// Only an older page that is kept on this phone comes here.
+	if (!updated) FRAME.fullPage('Nintendo DS', t('play.ds.old_page'));
+});
+else if (dsPage && window.WebAssembly && window.Worker && window.ResizeObserver) {
 	FRAME.fullPage('Nintendo DS', t('play.state.connecting'));
 	const style = document.createElement('link');
 	style.rel = 'stylesheet';

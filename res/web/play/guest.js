@@ -19,6 +19,7 @@ window.DSGuest = function ({ invite, canvas, game, t, stats, place, start, end }
 	function stop() {
 		if (worker) worker.terminate();
 		worker = null;
+		if (window.DSDirect) DSDirect.close();
 		if (running) {
 			running = false;
 			end();
@@ -59,20 +60,40 @@ window.DSGuest = function ({ invite, canvas, game, t, stats, place, start, end }
 			running = true;
 			start();
 		} else if (m.state === 'ready') {
+			if (window.DSDirect) DSDirect.keep();
 			if (invite) connect(invite);
-			else say('code');
+			else say(window.DSDirect ? 'scan' : 'code');
 			invite = '';
-		} else if (m.state === 'ended' || m.state === 'error' || m.state === 'declined' || m.state === 'full' || m.state === 'slow') {
+		} else if (m.state === 'ended' || m.state === 'error' || m.state === 'declined' || m.state === 'full' || m.state === 'unreachable') {
 			const played = running;
 			stop();
 			if (!played) say(m.state, m.percent, m);
+		} else if (m.state === 'slow') {
+			stop();
+			slow();
 		} else say(m.state, m.percent, m);
+	}
+
+	/* An iPhone or iPad is fast on a page from a secure address (Safari on
+	 * iOS 27, ds-worker.js). The handheld then shows the code for that page.
+	 * Another device, or a handheld without that code, has to change. */
+	function slow() {
+		const phone = navigator.maxTouchPoints > 1 && /^Apple/.test(navigator.vendor);
+		if (!phone || location.protocol !== 'http:') return say('slow');
+		const ask = new WebSocket('ws://' + location.host + '/dsws');
+		let answer = 'slow';
+		ask.onopen = () => ask.send('SLOW');
+		ask.onmessage = e => { if (e.data === 'ERROR scan') answer = 'scan'; };
+		ask.onclose = () => say(answer);
 	}
 
 	function connect(token) {
 		if (!worker) return;
 		say('connecting');
-		worker.postMessage({ join: token });
+		const tell = (data, parts) => { if (worker) worker.postMessage(data, parts); };
+		// A page from a secure address has its own way to the handheld.
+		if (window.DSDirect) DSDirect.open(channel => tell({ join: token, channel }, [channel]), () => tell({ lost: true }), () => say('rejoin'));
+		else tell({ join: token });
 	}
 
 	code.oninput = () => {

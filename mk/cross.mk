@@ -94,6 +94,18 @@ endif
 ifneq ($(BOARD_URL),)
 CFLAGS += -DZYPEROS_BOARD_URL='"$(BOARD_URL)"'
 endif
+# The guest's page that Multiplayer's code opens (src/multiplayer.h, MP_PAGE)
+# is zyperos.com/play. A test of a page that is not there yet names its own in
+# the Makefile's PLAY_URL, on a branch with a version of its own, such as
+# 1.1.3-play.1 (tools/set-version.sh). A version that people get never builds
+# with one: x.y.z, a candidate (-rc.) or a kit (-kit). make check-kitbuild.
+PLAY_URL ?= $(shell sed -n 's/^PLAY_URL ?= *//p' Makefile)
+ifneq ($(strip $(PLAY_URL)),)
+ifeq ($(if $(findstring -rc,$(VERSION))$(findstring -kit,$(VERSION)),,$(findstring -,$(VERSION))),)
+$(error PLAY_URL is a test's page, and $(VERSION) is no test's version: see mk/cross.mk)
+endif
+CFLAGS += -DMP_PAGE='"$(strip $(PLAY_URL))\#"'
+endif
 
 .PHONY: creds
 creds:
@@ -223,13 +235,18 @@ $(BUILD)/p2d: $(P2D_SRC) $(wildcard src/zypernet/*.h) src/httpd.h src/captive.h 
 	$(CC) -O2 $(MCPU) -Wall -Wextra -Wno-unused-parameter -std=gnu11 \
 	      -D_GNU_SOURCE -I$(SYSROOT)/usr/include $(LDFLAGS) -o $@ $(P2D_SRC) -lz -lpthread
 
+# WebRTC's data channel, for Share Screen's lossless picture and for a DS
+# guest's page on zyperos.com. A system without the library still shares as
+# H.264, and its DS guests use the handheld's own page alone.
+SCTP_A ?= $(wildcard $(SYSROOT)/usr/lib/libusrsctp.a)
 # The two-handheld session helper keeps OpenSSL out of the launcher.
 ZN_BROKER = src/zypernet/broker.c src/zypernet/phone.c src/zypernet/ws.c src/sha1.c src/httpd.c src/cardwork.c \
-            src/zypernet/room.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/cartridge.c src/zypernet/zypernet.c src/cableid.c diatom/src/zip.c
-$(BUILD)/zypernet: $(ZN_BROKER) $(wildcard src/zypernet/*.h) src/zypernet/ws.h src/sha1.h src/httpd.h src/cardwork.h src/cableid.h
+            src/zypernet/room.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/cartridge.c src/zypernet/zypernet.c src/cableid.c diatom/src/zip.c \
+            src/zypernet/direct.c src/zystream/channel.c src/zystream/stun.c
+$(BUILD)/zypernet: $(SCTP_A) $(ZN_BROKER) $(wildcard src/zypernet/*.h) src/zystream/channel.h src/zystream/stun.h src/sha1.h src/httpd.h src/captive.h src/cardwork.h src/cableid.h
 	mkdir -p $(BUILD)
 	$(CC) -O2 $(MCPU) -Wall -Wextra -std=gnu11 -D_GNU_SOURCE -Isrc -Isrc/zypernet \
-	      -Idiatom/src -Idiatom/include -I$(SYSROOT)/usr/include $(LDFLAGS) -o $@ $(ZN_BROKER) \
+	      -Idiatom/src -Idiatom/include -I$(SYSROOT)/usr/include $(if $(SCTP_A),-DZS_SCTP) $(LDFLAGS) -o $@ $(ZN_BROKER) $(SCTP_A) \
 	      -lssl -lcrypto -llzma -lz -lm -lpthread
 
 # Share Screen's two senders, programs of their own beside the launcher, which
@@ -245,8 +262,6 @@ X264_A ?= $(SYSROOT)/usr/lib/libx264.a
 OPUS_A ?= $(SYSROOT)/usr/lib/libopus.a
 SCREENSHARE_CFLAGS = -O2 $(MCPU) -Wall -Wextra -Wno-unused-parameter -std=gnu11 -D_GNU_SOURCE \
                -I$(SYSROOT)/usr/include -I$(SYSROOT)/usr/include/opus
-# Existing SDKs without SCTP still serve the H.264 compatibility path.
-SCTP_A ?= $(wildcard $(SYSROOT)/usr/lib/libusrsctp.a)
 ZYSTREAM_SRC := $(wildcard src/zystream/*.c) diatom/vendor/lz4/lz4.c src/zycap/card.c src/httpd.c src/cardwork.c src/sha1.c
 $(BUILD)/zystream: $(SCTP_A) src/zypernet/rate.h $(ZYSTREAM_SRC) $(wildcard src/zystream/*.h) src/zycap/card.h src/capshare.h src/httpd.h src/sha1.h \
                    src/monoclock.h src/xfer.h
