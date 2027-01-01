@@ -315,7 +315,7 @@ static quick_result wifi_press(app *a, quick_where where)
 static void wifi_ask(app *a, quick_where where, quick_question *out)
 {
 	static const struct { unsigned owner; cq_id wifi, hot; str_id label; } questions[] = {
-		{ WU_PLAYER, CQ_WIFI_OFF_PLAYER, CQ_HOT_OFF_PLAYER, S_PLAYER2_ROW },
+		{ WU_PLAYER, CQ_WIFI_OFF_PLAYER, CQ_HOT_OFF_PLAYER, S_MULTIPLAYER_ROW },
 		{ WU_LINK,   CQ_WIFI_OFF_LINK,   CQ_HOT_OFF_LINK, S_LINK_ROW },
 		{ WU_FILES,  CQ_WIFI_OFF_XFER,   CQ_HOT_OFF_XFER, S_QUICKRADIO_TRANSFER },
 		{ WU_SSH,    CQ_WIFI_OFF_SSH,    CQ_WIFI_OFF_SSH, S_QUICKRADIO_SSH },

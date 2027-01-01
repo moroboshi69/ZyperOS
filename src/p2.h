@@ -353,6 +353,8 @@ bool     p2_starting(void);
 /* On the network, which has no address yet: the Wi-Fi joining again after
  * the handheld's own (p2d not started) */
 bool     p2_joining(void);
+/* The address p2d serves the page on, "" until it does */
+const char *p2_addr(void);
 /* The game's PIN on the network, "" before its first start there in a game */
 const char *p2_pin(void);
 /* The guests as last read, bit k for player k+2 */

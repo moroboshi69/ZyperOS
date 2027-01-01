@@ -19,7 +19,7 @@ ko = 이동
 ru = Перемещение
 
 [keyhint.choose]
-note = Beside A: it chooses the tile in focus, or the choice under the cursor at the top of the Player 2 page (Off, Same Buttons). In the tutorial, at the foot beside START's Skip, it keeps the choice in focus (Theme, Home Screen, Sounds).
+note = Beside A: it chooses the tile in focus, or the row under the cursor in a list of tiles (Multiplayer). In the tutorial, at the foot beside START's Skip, it keeps the choice in focus (Theme, Home Screen, Sounds).
 en = Choose
 zh-Hans = 选择
 es = Elegir
@@ -341,22 +341,8 @@ vi = Bỏ qua
 ko = 건너뛰기
 ru = Пропустить
 
-[keyhint.switch_wifi]
-note = A button hint's word, beside its button's glyph (src/keyhints.h): the Player 2 page under Phone, on a Wi-Fi network the handheld has joined or on its own: Y takes the other of the two Wi-Fi ways (the handheld's own for a network that keeps phones apart, and back). The same word both ways; the page says which one is on. Short, a hint's capitals as the tiles' hints have them (Title Case in English).
-en = Switch Wi-Fi
-zh-Hans = 切换 Wi-Fi
-es = Cambiar Wi-Fi
-pt-BR = Trocar Wi-Fi
-fr = Changer de Wi-Fi
-de = WLAN wechseln
-ja = Wi-Fi 切替
-it = Cambia Wi-Fi
-vi = Đổi Wi-Fi
-ko = Wi-Fi 전환
-ru = Сменить Wi-Fi
-
 [keyhint.start]
-note = A button hint's word, beside its button's glyph (src/keyhints.h): the Player 2 page with Phone (or Computer) under the cursor: A starts it at once. Short, a hint's capitals (Title Case in English).
+note = A button hint's word, beside its button's glyph (src/keyhints.h): Multiplayer once both sides are ready: A starts the game at once. Short, a hint's capitals (Title Case in English).
 en = Start
 zh-Hans = 开始
 es = Iniciar

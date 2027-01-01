@@ -116,7 +116,7 @@ int main(void)
 			}
 			for (int l = 0; l < LANG_COUNT; l++) {
 				i18n_set((lang)l);
-				const notice n = { .head = T(S_PLAYER2_ROW), .body = T(S_PLAYER2_HINT),
+				const notice n = { .head = T(S_MULTIPLAYER_ROW), .body = T(S_PLAYER2_HINT),
 				                   .art = TOASTART_PAD, .key = "MENU" };
 				toast_want q = { .art = toastart(TOASTART_PAD, false) };
 				unsigned char h[8] = { 0 };

@@ -51,6 +51,8 @@ bool mp_pick(mp_session *s);
 /* Starts only once the verified lobby is visible. Same 2 s clock as the
  * screensaver preview. Call after handling cancel and before drawing. */
 bool mp_countdown(mp_session *s, uint32_t now, bool visible, bool press);
+/* The clock alone, for a lobby with no broker (a streamed game's). */
+bool mp_counted(mp_session *s, uint32_t now, bool visible, bool press);
 uint32_t mp_elapsed(const mp_session *s, uint32_t now);
 void mp_address(const mp_session *s, const char *name, char *out, size_t n);
 void mp_end(mp_session *s);

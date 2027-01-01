@@ -196,7 +196,7 @@ extern const quick_tile *const quick_tiles[QUICK_TILES];
 /* src/quick_tiles.c */
 extern const quick_tile quick_tile_song, quick_tile_brightness, quick_tile_volume, quick_tile_night,
        quick_tile_rumble, quick_tile_lights, quick_tile_lock, quick_tile_power, quick_tile_appearance,
-       quick_tile_auto_off, quick_tile_record, quick_tile_player2, quick_tile_gamevol;
+       quick_tile_auto_off, quick_tile_record, quick_tile_multiplayer, quick_tile_gamevol;
 /* Game Volume's state at a level: its own, and a picture's */
 void quick_gamevol_at(int level, quick_state *out);
 /* src/quick_radio.c */

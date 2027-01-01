@@ -17,7 +17,7 @@ LAUNCHER = ("src/main.c", "src/about_screen.c", "src/aout_route.c", "src/bgm_scr
             "src/launch_screen.c", "src/lights_screen.c", "src/media_screen.c",
             "src/menu_panel.c", "src/menu_runner.c", "src/mp4_screen.c", "src/music_screen.c", "src/musicdl.c",
             "src/mpage.c", "src/video_screen.c", "src/video_player.c", "src/vidstate.c", "src/vidsubs.c",
-            "src/nowplaying_looks.c", "src/nowplaying_screen.c", "src/place.c", "src/player2_screen.c", "src/link_screen.c",
+            "src/nowplaying_looks.c", "src/nowplaying_screen.c", "src/place.c", "src/player2.c", "src/link_screen.c",
             "src/portload.c", "src/loadstate.c", "src/powerscreens.c", "src/raqueue.c", "src/saver_screen.c", "src/putdown_home.c", "src/putdown_page.c",
             "src/scraper_screen.c", "src/search_page.c", "src/search_screen.c", "src/shelf_draw.c",
             "src/shelf_keys.c", "src/shelfbuild.c", "src/shots.c", "src/signin_screen.c",

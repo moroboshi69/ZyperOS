@@ -37,7 +37,7 @@
 #include "linebreak.h"  /* lb_breaks_at: where Chinese and Japanese may break */
 #include "link_screen.h"
 #include "multiplayer_screen.h"
-#include "player2_screen.h"
+#include "player2.h"
 #include "panel.h"
 #include "portmenu.h"
 #include "private.h"
@@ -759,8 +759,8 @@ static void menu_oom(const char *score)
 #endif
 }
 
-/* Player 2 has something to offer for a game of `q` on this handheld (a shot
- * draws the phone's on the host) */
+/* A second player has something to play with in a game of `q` on this handheld:
+ * its buttons, a browser (a shot draws it on the host), a USB controller */
 static bool p2_row_offered(const system_cfg *q)
 {
 	return p2_same_offered(q->tag) || p2_offered(q->core, plat_player2() || g_shot_p2) ||
@@ -821,8 +821,9 @@ void gm_gather(app *a, gm_ui *out)
 		                                      a->view[a->sys_cursor].cursor)];
 
 		const sysview *games = &a->view[a->sys_cursor];
-		u.multiplayer = games->cursor >= 0 && games->cursor < games->list.count &&
-		              mp_supported(q->tag, sv_game(games, games->cursor)->file);
+		const bool second = p2_row_offered(q);
+		u.multiplayer = second || (games->cursor >= 0 && games->cursor < games->list.count &&
+		                           mp_supported(q->tag, sv_game(games, games->cursor)->file));
 		u.quick = ctl_has_states(q->tag) ? quick_slot_get(q->tag) : 0;
 		/* A state from before the last load: Undo Load. Asked of the card
 		 * at each key, as cheap as the slot strip's look at its files */
@@ -835,14 +836,8 @@ void gm_gather(app *a, gm_ui *out)
 		if (pak_system(q) && a->view[a->sys_cursor].list.count > 0)
 			u.pak = gm_pak_name(pak_get(q, sv_game(&a->view[a->sys_cursor],
 			                                       a->view[a->sys_cursor].cursor)->file));
-		/* Player 2: Same Buttons on a system in its list, on every
-		 * handheld, since it needs no radio; and NES Player 2 on a phone,
-		 * on the cores the system table offers it on and on a device that
-		 * has it (a shot draws it on the host) */
-		if (p2_row_offered(q)) {
-			u.player2 = true;
-			u.player2_value = gm_player2_value(p2_row_choice(), p2_row_state(), p2_row_link());
-		}
+		/* Who plays player 2, on a console with a second controller. */
+		if (second) u.multiplayer_value = gm_multiplayer_value(p2_row_choice(), p2_row_state());
 		/* The Game Boy's Link Cable, on a shelf with Gambatte, on either
 		 * of its cores (on mGBA it asks to start again on Gambatte, my
 		 * decision of 2026-11-27), with Gambatte on the card, on a device
@@ -858,24 +853,24 @@ void gm_gather(app *a, gm_ui *out)
 			u.link_quiet = !link_row_adapter() && !dev_usb_keeps_cable();
 			/* Multiplayer replaces the separate Link Cable row. Keep its
 			 * status there while hosting, linked or disconnected. An idle
-			 * or failed link must not replace a Player 2 status. */
+			 * or failed link must not replace a second player's. */
 			if (u.multiplayer && (state == LINK_HOST_STARTING || state == LINK_HOST_WAITING ||
 			                      state == LINK_LINKED || state == LINK_LOST))
-				u.player2_value = u.link_value;
+				u.multiplayer_value = u.link_value;
 		}
 		/* A translated Multiplayer label and a connection name plus
 		 * status may not fit together. Use the panel's own fit_gap and
 		 * keep both words, with only the value in meta if necessary. */
-		if (u.multiplayer && u.player2_value) {
+		if (u.multiplayer && u.multiplayer_value) {
 			TTF_Font *fm = ui_font(UI_F_MENU);
 			int room = gm_width(a) - ui_text_width(fm, T(S_MULTIPLAYER_ROW)) - menu_row_h() / 2;
 
-			if (ui_text_width(fm, u.player2_value) > room) {
-				/* As gm_player2_value, kept until the next gather. */
+			if (ui_text_width(fm, u.multiplayer_value) > room) {
+				/* As gm_multiplayer_value, kept until the next gather. */
 				static char compact[128];
 
-				menu_meta_value(u.player2_value, compact, sizeof compact);
-				u.player2_value = compact;
+				menu_meta_value(u.multiplayer_value, compact, sizeof compact);
+				u.multiplayer_value = compact;
 			}
 		}
 	}
@@ -1854,19 +1849,28 @@ void gm_preview_frame(SDL_Texture *bg)
 	g_gm_frame = bg;
 }
 
-bool gm_player2_here(app *a)
+/* Multiplayer over the paused game, from the in-game menu's row and from
+ * Quick Settings' tile. */
+static mp_action gm_multiplayer(app *a, SDL_Texture *bg, const menu_style *over, void *ctx, bool link)
+{
+	sysview *games = &a->view[a->sys_cursor];
+	const system_cfg *sys = &a->sys.systems[shelf_owner(a, a->sys_cursor, games->cursor)];
+	const mp_action mode = multiplayer_ingame(a, bg, over, ctx, sys, sv_game(games, games->cursor), link);
+
+	if (mode == MP_QUIT && !plat_resident_stop_asked()) gm_quit();
+	return mode;
+}
+
+bool gm_multiplayer_here(app *a)
 {
 	return p2_row_offered(&a->sys.systems[shelf_owner(a, a->sys_cursor, a->view[a->sys_cursor].cursor)]);
 }
 
-bool gm_player2_page(app *a, const menu_style *over, void *ctx)
+bool gm_multiplayer_page(app *a, const menu_style *over, void *ctx)
 {
-	if (player2_page(a, g_gm_frame, over, ctx)) {
-		/* Its X: Quit, and every menu over the game closes with it */
-		gm_quit();
-		g_ctl_close_menu = true;
-	}
-	return g_ctl_close_menu || !a->running || plat_run_power_pressed();
+	/* Quit, or a match of its own, and every menu over the game closes */
+	if (gm_multiplayer(a, g_gm_frame, over, ctx, false) == MP_QUIT) g_ctl_close_menu = true;
+	return g_menu_closing || g_ctl_close_menu || !a->running || plat_run_power_pressed();
 }
 
 /* --gm-source WxH[@ASPECT]: the core's picture a shot's frame stands for */
@@ -2260,16 +2264,16 @@ const menu_choice *gm_choices(app *a, const gm_ui *u)
 	return g_gm_choice;
 }
 
-/* B can leave the phone waiting on the Player 2 row. Only a join while
- * that row has focus goes back to the game, never one in another screen. */
-static void gm_player2_take(app *a, void *ctx, int sel)
+/* MENU can leave the browser waiting. A join while the Multiplayer row has
+ * focus goes back to the game, never one in another screen. */
+static void gm_multiplayer_take(app *a, void *ctx, int sel)
 {
 	gm_ctx *c = ctx;
 	gm_ui u;
 
 	if (c->p2_joins == p2_joins() || c->tabs.at != GT_GAME || a->in.pressed[IN_X]) return;
 	gm_gather(a, &u);
-	if (sel == gm_row_at(&u, GT_GAME, GM_PLAYER2)) g_menu_closing = true;
+	if (sel == gm_row_at(&u, GT_GAME, GM_MULTIPLAYER)) g_menu_closing = true;
 }
 
 static int gm_menu_build(void *ctx, menu_row *rows, int max,
@@ -2655,7 +2659,7 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		n = gm_ids(a, c, &u, c->tabs.at, ids, GM_IDS_MAX);
 		/* The row this tab is on is kept, for MENU's next press */
 		if (sel >= 0 && sel < n) {
-			if (ids[sel] != GM_PLAYER2 || key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT)
+			if (ids[sel] != GM_MULTIPLAYER || key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT)
 				c->suggested = false;
 			if (!c->suggested) g_gm_mem.row[c->tabs.at] = ids[sel];
 		}
@@ -2780,14 +2784,13 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		hud_page(a, c->bg);
 		return MENU_STAY;
 	}
-	/* Player 2: Left and Right turn Same Buttons on and off at once, as
-	 * On-Screen Stats' row turns its line (my pick in the Take Turns lab,
-	 * 2026-12-10), deny while a friend's phone has player 2; A opens its
-	 * page, the choice of who plays player 2 */
-	if (sel == GM_PLAYER2 && u.player2 && (key == IN_LEFT || key == IN_RIGHT)) {
+	/* Left and Right turn Take Turns on and off at once, as On-Screen Stats'
+	 * row turns its line, and deny while a browser has player 2; A opens
+	 * Multiplayer */
+	if (sel == GM_MULTIPLAYER && (key == IN_LEFT || key == IN_RIGHT)) {
 		const system_cfg *q = &a->sys.systems[shelf_owner(a, a->sys_cursor, a->view[a->sys_cursor].cursor)];
 		if (p2_same_offered(q->tag)) player2_row_step();
-		else uisound_play(DS_SOUND_DENY);
+		else if (p2_row_offered(q)) uisound_play(DS_SOUND_DENY);
 		return MENU_STAY;
 	}
 	/* Its strength, on left and right alone */
@@ -2914,22 +2917,14 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	}
 	/* X on the page is Quit, as on this menu's rows (gm_x_row); A's
 	 * accept is the row's own to play (MENU_SND_OWN) */
-	case GM_PLAYER2:
+	case GM_MULTIPLAYER:
 		uisound_play(DS_SOUND_ACCEPT);
-		if (u.multiplayer) {
-			sysview *games = &a->view[a->sys_cursor];
-			const system_cfg *sys = &a->sys.systems[shelf_owner(a, a->sys_cursor, games->cursor)];
-			mp_action mode = multiplayer_ingame(a, c, sys, sv_game(games, games->cursor), u.link);
-			if (plat_resident_stop_asked()) return MENU_DONE;
-			if (mode == MP_BACK) break;
-			if (mode == MP_QUIT) { gm_quit(); return MENU_DONE; }
-			if (mode == MP_LINK) goto link_game;
-			player2_focus(mode == MP_WEB ? P2_CHOICE_PHONE : mode == MP_PAD ? P2_CHOICE_USB : P2_CHOICE_SAME);
+		switch (gm_multiplayer(a, c->bg, &c->st, c, u.link)) {
+		case MP_QUIT: return MENU_DONE;
+		case MP_LINK: goto link_game;
+		default:      break;
 		}
-		if (player2_page(a, c->bg, &c->st, c)) {
-			gm_quit();
-			return MENU_DONE;
-		}
+		if (plat_resident_stop_asked()) return MENU_DONE;
 		break;
 	/* Linked from the page: the game goes on at once, as the mock has it */
 	case GM_LINK:
@@ -3100,43 +3095,43 @@ bool g_menu_unasked;
  * menu of game_menu's is the one going back */
 static int g_p2_was = -1;
 
-/* Player 2's change said over the game as it goes on (p2.h's p2_said): the
- * pop-up, as the FDS disk's and the Speed's, with the row's own words, or
- * Same Buttons over Off when a friend's phone took player 2 from it; and the
- * notice under it while the phone waits for a friend, so a game played on
- * after B never hides that the handheld waits for one *(the confusing
- * points of the Player 2 Row lab, 2026-12-10)* */
+/* The second player's change said over the game as it goes on (p2.h's
+ * p2_said): the pop-up, as the FDS disk's and the Speed's, with the row's own
+ * words, or Take Turns over Off when a browser took player 2 from it; and the
+ * notice while the browser is waited for, so a game played on after MENU
+ * never hides that the handheld waits *(the confusing points of the Player 2
+ * Row lab, 2026-12-10)* */
 static void gm_p2_say(void)
 {
 	p2_choice now = p2_choice_now();
 	const char *value;
 
 	if (g_p2_was < 0) return;
-	value = gm_player2_value(now, p2_state_now(), p2_link_on());
+	value = gm_multiplayer_value(now, p2_state_now());
 	switch (p2_said((p2_choice)g_p2_was, now)) {
 	case P2_SAY_ROW:
-		popup_say(TOASTART_PAD, T(S_PLAYER2_ROW), value);
-		fprintf(stderr, "player 2: said over the game: %s / %s\n", T(S_PLAYER2_ROW), value);
+		popup_say(TOASTART_PAD, T(S_MULTIPLAYER_ROW), value);
+		fprintf(stderr, "player 2: said over the game: %s / %s\n", T(S_MULTIPLAYER_ROW), value);
 		break;
 	case P2_SAY_SAME_OFF:
-		popup_say(TOASTART_PAD, T(S_PLAYER2_SAME), T(S_MENU_OFF_TITLE));
-		fprintf(stderr, "player 2: said over the game: %s / %s\n", T(S_PLAYER2_SAME),
+		popup_say(TOASTART_PAD, T(S_MULTIPLAYER_TURNS), T(S_MENU_OFF_TITLE));
+		fprintf(stderr, "player 2: said over the game: %s / %s\n", T(S_MULTIPLAYER_TURNS),
 		        T(S_MENU_OFF_TITLE));
 		break;
 	case P2_SAY_USB_OFF: {
-		/* The pad is player 1's again: Controller over Player 1 */
+		/* The pad is player 1's again */
 		char one[32];
 
 		snprintf(one, sizeof one, T(S_PLAYER2_PLAYER), 1);
-		popup_say(TOASTART_PAD, T(S_PLAYER2_USB), one);
-		fprintf(stderr, "player 2: said over the game: %s / %s\n", T(S_PLAYER2_USB), one);
+		popup_say(TOASTART_PAD, T(S_MULTIPLAYER_CONTROLLER), one);
+		fprintf(stderr, "player 2: said over the game: %s / %s\n", T(S_MULTIPLAYER_CONTROLLER), one);
 		break;
 	}
 	case P2_SAY_NOTHING:
 		break;
 	}
 	if (p2_waiting_said(now, p2_state_now())) {
-		notice_queue_art(NQ_SET, 3000, TOASTART_PAD, TOAST_PLAIN, T(S_PLAYER2_ROW), value);
+		notice_queue_art(NQ_SET, 3000, TOASTART_PAD, TOAST_PLAIN, T(S_MULTIPLAYER_ROW), value);
 		fprintf(stderr, "player 2: the notice says it waits: %s\n", value);
 	}
 	g_p2_was = -1;
@@ -3186,7 +3181,7 @@ void game_menu(app *a)
 		c.st.tabs = &c.tabs;
 		c.st.quick_menu = true;
 		c.st.over_play = true;
-		c.st.take = gm_player2_take;
+		c.st.take = gm_multiplayer_take;
 		c.st.sel_out = &c.seen;
 		/* The handheld beside the Controls tab's rows, and as it leaves */
 		c.st.side = ctlscr_side;
@@ -3194,7 +3189,7 @@ void game_menu(app *a)
 		gm_gather(a, &u);
 		c.suggested = suggest && u.multiplayer;
 		if (c.suggested) c.tabs.at = c.tabs.from = GT_GAME;
-		int wanted = c.suggested ? GM_PLAYER2 : g_gm_mem.row[c.tabs.at];
+		int wanted = c.suggested ? GM_MULTIPLAYER : g_gm_mem.row[c.tabs.at];
 		n = gm_ids(a, &c, &u, c.tabs.at, ids, GM_IDS_MAX);
 		for (k = 0; k < n && ids[k] != wanted; k++) ;
 		c.st.start_sel = k < n ? k : 0;
@@ -3223,7 +3218,7 @@ void game_menu(app *a)
 		n = gm_ids(a, &c, &u, c.tabs.at, ids, GM_IDS_MAX);
 		/* Dismissing a suggestion leaves both the previous tab and row alone. */
 		bool valid = c.seen >= 0 && c.seen < n;
-		if (!c.suggested || (valid && ids[c.seen] != GM_PLAYER2)) {
+		if (!c.suggested || (valid && ids[c.seen] != GM_MULTIPLAYER)) {
 			g_gm_mem.tab = c.tabs.at;
 			if (valid) g_gm_mem.row[c.tabs.at] = ids[c.seen];
 		}

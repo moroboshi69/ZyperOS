@@ -748,6 +748,17 @@ unsigned p2_guests(void)    { return g.guests; }
 unsigned p2_joins(void)     { return g_joins; }
 int      p2_players(void)   { return g.players; }
 
+const char *p2_addr(void)
+{
+	if (g.pid <= 0) return "";
+	switch (p2_link_on()) {
+	case P2_HOTSPOT: return P2_HOTSPOT_ADDR;
+	case P2_CABLE:   return g_ops->cable_addr;
+	case P2_NETWORK: return g.addr;
+	default:         return "";
+	}
+}
+
 const char *p2_join_url(void)
 {
 	static char url[sizeof g.addr + 16];

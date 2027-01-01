@@ -977,7 +977,7 @@ for _v in ("off", "needs-wifi", "clash", "battery", "hot", "connecting", "again"
     for _k in range(2):
         EXTRA.setdefault("quick-mesh-%s-%d" % (_v, _k + 1), ("demo", "PS1", [
             "--quick", str(_k), "--recording", "3723000", "--mesh", "value-" + _v]))
-for _v in ("connected", "cable", "same", "usb"):
+for _v in ("connected", "waiting", "turns", "usb"):
     for _k in range(3):
         EXTRA.setdefault("quick-player2-%s-%d" % (_v, _k + 1), ("demo", "NES", [
             "--quick", str(_k), "game", "--player2", _v]))
@@ -989,14 +989,10 @@ for _k in range(2):
     EXTRA.setdefault("quick-over-gamemenu-%d" % (_k + 1), ("demo", "PS1", ["--quick", str(_k), "game", "over-menu"]))
 EXTRA.setdefault("quick-over-menu-hold", ("demo", "PS1", ["--quick", "0", "game", "over-menu", "--menu-button", "select"]))
 # A line too long for its tile: a network's name at rest and on its way, and cut
-# with the cursor elsewhere; and Player 2's, the cursor on its tile
+# with the cursor elsewhere
 for _v, _on, _ms in (("rest", "wifi", "0"), ("moved", "wifi", "2600"), ("cut", "night", "2600")):
     EXTRA.setdefault("quick-slide-" + _v, ("demo", "PS1", [
         "--quick", "0", "net=Grandma's House 5 GHz Extender", "on=" + _on, "--phase", _ms,
-        "--status", "10:08 24h wifi=3 batt=82 date=2026-03-04"]))
-for _v, _ms in (("rest", "0"), ("moved", "2100")):
-    EXTRA.setdefault("quick-slide-player2-" + _v, ("demo", "SFC", [
-        "--quick", "0", "game", "on=player-2", "--player2", "connected", "--phase", _ms,
         "--status", "10:08 24h wifi=3 batt=82 date=2026-03-04"]))
 for _v in ("sending", "receiving", "waiting"):
     for _k in range(2):
@@ -2814,8 +2810,8 @@ SHOT_SETTINGS["hud-pick-corner-bottom-right"] = {"hud": "1"}
 # a game for two starts; and the line before Auto Off
 for _kind in ("alone", "saved", "loaded", "save_failed", "srm_failed", "load_failed", "slot_empty", "no_states", "dslang",
               "corestate", "savechanged", "bios", "bios_from", "battsave", "stick_on", "stick_off", "player2_joined", "player2_left",
-              "player2_stopped", "player2_same", "player2_off", "player2_same_off",
-              "player2_waiting", "player2_cable", "player2_hint", "multiplayer_radio", "shot", "shader", "display", "cheats", "cheats_one",
+              "player2_stopped", "player2_turns", "player2_off", "player2_turns_off",
+              "player2_waiting", "player2_hint", "multiplayer_radio", "shot", "shader", "display", "cheats", "cheats_one",
               "link_linked", "link_lost", "link_left"):
     EXTRA.setdefault("popup-" + _kind, ("demo", "PS1", ["--popup", _kind]))
 # A Famicom Disk System game's disk as L1 and R1 move it (src/diskpopup.h)
@@ -2898,53 +2894,29 @@ for _name, _tag, _row in (("game", "SFC", "122"), ("game-alone", "SFC", "126"), 
                           ("game-never", "N64", "122")):
     EXTRA.setdefault("speed-" + _name, ("demo", _tag, ["--screen", "games", "--hk-game", "--hotkeys", _row]))
 EXTRA.setdefault("hotkeys-ff-capture", ("demo", "PS1", ["--hotkeys", "9", "--hk-capture", "2", "--hk-key", "3"]))
-# Multiplayer and its native DS browser room. These use the launcher's
-# own panels with stand-in credentials and never open a network connection.
-for _kind in ("hub hub-n64 hub-n64phone hub-n64pad hub-gb hub-gba hub-gbpad hub-gblink hub-phone hub-dsphone "
+# Multiplayer on every system. These use the launcher's own panels with
+# stand-in credentials and never open a network connection. ds- and n64- are
+# one browser's steps on each way, on a system of each kind: where the browser
+# runs the second DS, and where it is sent the game's picture.
+MULTIPLAYER_STEPS = ("wifi number hotspot hotspot-wait hotcode cable cable-wait joined lost").split()
+for _kind in ("hub hub-n64 hub-n64phone hub-n64pad hub-gb hub-gba hub-gbpad hub-gblink hub-phone hub-turns hub-dsphone hub-md "
               "host join wifi usb guest internet webway "
               "webcable scan manual full nearby invite hot "
               "lobby webready websend pair send take fresh "
               "restart restart-phone restart-pad waiting cable paused looking transfer ready lost closed content "
-              "core sync no-usb busy unavailable server internet-pair no-link").split():
+              "playing-turns playing-pad playing-nopad n64-playing n64-returns "
+              "core sync no-usb busy unavailable server internet-pair no-link").split() + \
+             [_s + _k for _s in ("ds-", "n64-") for _k in MULTIPLAYER_STEPS]:
     _tag = "GB" if _kind == "no-link" else "NES"
     EXTRA.setdefault("multiplayer-" + _kind, ("demo", _tag, ["--screen", "games", "--multiplayer", _kind]))
 
-# Player 2 (src/p2.h): its one page over a paused NES game in every state
-# (--player2), the choice of who plays player 2 at its top. Under the phone:
-# the code on the hotspot with nobody yet and its address under it, a player
-# connected, the cable, before A on each link, with neither plugged in,
-# after a failure, the hotspot's start, and the stop on each link; on the
-# joined Wi-Fi network its code with the game's PIN, before A, coming back
-# from the hotspot, the hotspot with Y back to the network, a long network
-# name, and both with the address alone, the local name not up yet; a system with three players (two lines, one a friend's in).
-# Off and Same Buttons under the cursor, before A and once
-# on, each with a friend's phone on (Off stops it, Same Buttons cannot be
-# taken), Same Buttons on with the cursor on the phone, and a game with no
-# phone and no controller on its USB port (two choices). In every other
-# state the top has Controller as its third choice where the handheld's port
-# takes one (not the Smart Pro, the Smart Pro S or the RG35XX SP, whose
-# pictures have three): under the cursor with one plugged in and with none,
-# once on, on with it pulled out, with a friend's phone on (it cannot be
-# taken), and Off with one plugged in. The in-game menu on its row: connected (Phone ·
-# Connected), Same Buttons, the cable (Cable · Waiting and Connected),
-# and an SNES game's row, which has Same Buttons alone
-for _kind in ("hotspot", "connected", "cable", "off", "off-cable", "none", "failed", "starting",
-              "closing", "closing-cable", "network", "network-off", "joining", "network-own",
-              "network-long", "network-address", "network-long-address", "network-players4", "cable-connected", "players3", "pick-off", "pick-same", "same", "same-off", "same-phone", "taken",
-              "off-stops", "nophone", "nophone-same",
-              "pick-usb", "usb", "no-usb", "usb-out", "usb-phone", "off-usb"):
-    EXTRA.setdefault("player2-" + _kind, ("demo", "NES", ["--screen", "games", "--player2", _kind]))
-EXTRA.setdefault("gamemenu-player2", ("demo", "NES", ["--screen", "games", "--gamemenu", "4",
-                                                       "--player2", "connected"]))
-EXTRA.setdefault("gamemenu-player2-same", ("demo", "NES", ["--screen", "games", "--gamemenu", "4",
-                                                            "--player2", "same"]))
-EXTRA.setdefault("gamemenu-player2-cable", ("demo", "NES", ["--screen", "games", "--gamemenu", "4",
-                                                             "--player2", "cable"]))
-EXTRA.setdefault("gamemenu-player2-cable-connected", ("demo", "NES", ["--screen", "games", "--gamemenu", "4",
-                                                                       "--player2", "cable-connected"]))
-EXTRA.setdefault("gamemenu-player2-usb", ("demo", "NES", ["--screen", "games", "--gamemenu", "4",
-                                                           "--player2", "usb"]))
-EXTRA.setdefault("gamemenu-player2-snes", ("demo", "SFC", ["--screen", "games", "--gamemenu", "4"]))
+# The in-game menu's Multiplayer row (--player2): a browser waited for and
+# connected, the turns, the USB controller, and systems with no session
+for _kind in ("waiting", "connected", "turns", "usb"):
+    EXTRA.setdefault("gamemenu-player2-" + _kind, ("demo", "NES", ["--screen", "games", "--gamemenu", "4",
+                                                                     "--player2", _kind]))
+for _name, _tag in (("snes", "SFC"), ("md", "MD")):
+    EXTRA.setdefault("gamemenu-player2-" + _name, ("demo", _tag, ["--screen", "games", "--gamemenu", "4"]))
 # The Game Boy's Link Cable (src/link.h, DESIGN.md 11.72): its page over a
 # paused Game Boy game in every state (--link), Host and Join, the host's
 # network starting and waiting, the joiner looking and the hosts found, joining,
@@ -2989,8 +2961,8 @@ MULTIPLAYER_TEXT = {
     "gamemenu-link-lost": "link.value_lost",
     "gamemenu-link-gbc-linked": "link.value_linked",
     "gamemenu-link-gbc-lost": "link.value_lost",
-    "gamemenu-player2": "player2.phone_state",
-    "gamemenu-player2-cable-connected": "player2.cable_state",
+    "gamemenu-player2-connected": "player2.connected",
+    "gamemenu-player2-waiting": "player2.waiting",
     "multiplayer-sync": "multiplayer.sync",
     "multiplayer-no-usb": "multiplayer.no_usb",
     "multiplayer-busy": "multiplayer.busy",

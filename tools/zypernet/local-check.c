@@ -14,7 +14,7 @@
 #include "mp4c.h"
 #include "panel.h"
 #include "platform.h"
-#include "player2_screen.h"
+#include "player2.h"
 #include "uisound.h"
 #include "zyperdraw.h"
 
@@ -172,7 +172,7 @@ bool plat_resident_crashed(void) { return t.test == CRASH_EXIT; }
 bool plat_resident_stop_asked(void) { return t.stop != 0; }
 void multiplayer_quick_clear(void) { t.cleared = true; }
 void game_idle_say(const app *a) { t.idle = true; }
-bool player2_local_phone(app *a, const system_cfg *s, const char *core, webway *ready)
+bool multiplayer_stream(app *a, const system_cfg *s, const game_entry *g, const char *core, webway *ready)
 {
 	CHECK(t.mode == MP_PHONE && t.paused && !strcmp(core, mp_system(s->tag)->core));
 	t.setup++;

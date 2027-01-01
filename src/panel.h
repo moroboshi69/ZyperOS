@@ -581,8 +581,8 @@ extern mm_frame g_pframe;
  * is defined ---- */
 void language_apply(app *a, lang l, bool keep);
 
-/* ---- what src/player2_screen.c calls of the launcher's; each is described where it
- * is defined ---- */
+/* ---- what the launcher's other screens call of it; each is described where
+ * it is defined ---- */
 /* Which drawer a copy is for. A question in tiles says its style by its kind
  * (tiles_show): PANEL_TILES a row of tiles, PANEL_TILES_GRID two to a row
  * (Computer Connected), PANEL_LIST rows the panel's width with a line under
@@ -595,7 +595,7 @@ void language_apply(app *a, lang l, bool keep);
  * Report a Bug's, Suggest an Idea's, Test This Build's, Pair From Away's */
 /* PANEL_SHARE: Share Screen's list of places and a TV's page
  * (src/sharepanel.h), its look in the accent */
-enum { PANEL_MENU, PANEL_HOT, PANEL_TILES, PANEL_P2, PANEL_MOVE, PANEL_TILES_GRID, PANEL_LIST,
+enum { PANEL_MENU, PANEL_HOT, PANEL_TILES, PANEL_MOVE, PANEL_TILES_GRID, PANEL_LIST,
        PANEL_LINK, PANEL_CONFIRM, PANEL_CODE, PANEL_SHARE, PANEL_MULTIPLAYER,
        PANEL_MENU_ROOT, PANEL_MENU_PAUSED };
 typedef struct {
@@ -1003,7 +1003,6 @@ extern ra_hash_kind g_game_no_hash;
 extern bool g_shot_unchecked;
 extern ra_hash_kind g_shot_no_hash;
 extern bool g_in_game_menu;
-extern bool g_shot_p2;
 extern const char *shot_path;
 extern int shot_cheevos_waiting;
 void present_clear(app *a, ds_rgb c);
@@ -1031,13 +1030,12 @@ void menu_draw_caption(app *a, const char *heading, const menu_row *rows,
 leave_end panel_leave_run(app *a, void (*backdrop)(app *, void *, float),
                           void *ctx);
 int menu_measure(const menu_row *rows, int n, const char *heading);
-/* What the in-game menu's Player 2 row says (src/player2_screen.c): the
- * phone's state, who plays player 2 and the phone's link, as Player 2 has
- * them or as a shot made them up (--player2) */
+/* What the in-game menu's Multiplayer row says (src/player2.c): who plays
+ * player 2 and a browser's state, as Player 2 has them or as a shot made
+ * them up (--player2) */
 p2_state  p2_row_state(void);
 p2_choice p2_row_choice(void);
-p2_link   p2_row_link(void);
-/* Left or Right on the Player 2 row: Same Buttons turned on or off at once,
+/* Left or Right on the Multiplayer row: Take Turns turned on or off at once,
  * move heard; deny while a friend's phone has player 2, or when the game
  * did not take it */
 void player2_row_step(void);
@@ -1049,12 +1047,6 @@ void multiplayer_hint_submit(bool is_hint);
 void multiplayer_hint_ack(bool ok);
 bool multiplayer_hint_focus(void);
 void multiplayer_hint_dismiss(void);
-/* The Player 2 page over the paused game (src/player2_screen.c): the choice
- * of who plays player 2 at its top. True when X closed it: X is Quit from the
- * page as from the in-game menu's rows, and the caller, the menu, quits the
- * game as its Quit row does. `over` and its `ctx` are that menu, whose POWER
- * what SELECT opens from the page takes (page_select). */
-bool player2_page(app *a, SDL_Texture *bg, const menu_style *over, void *ctx);
 bool is_port(const system_cfg *s);
 
 /* SELECT: MP4, over whatever is on screen */

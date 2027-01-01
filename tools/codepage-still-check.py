@@ -32,7 +32,6 @@ WAYS = (("r36s", "en"), ("r36s", "de"), ("smartpro", "ja"))
 PAGES = {
     "Share Screen": ("share-code", "share-watching"),
     "File Transfer": ("hotspot-waiting", "steps-wifi-browser", "steps-wifi-pin", "steps-phone-browser", "steps-phone-unplugged"),
-    "Player 2": ("player2-hotspot", "player2-network-players4"),
     "Private Network": ("mesh-qr", "mesh-need", "mesh-ts-qr", "mesh-ts-qr-getting", "mesh-ts-qr-silent"),
     "Immich": ("immich-need",),
     "Sync": ("sync-away-qr", "sync-away-text"),

@@ -139,8 +139,6 @@ KNOWN = {
     "codepage.c:codepage_draw": "if (!p->open) private_mark();",
     "linkpanel.c:linkpanel_draw": "if (p->secret || (p->code && *p->code)) private_mark();",
     "codepage.c:codepage_tile": "if (!p->open) private_mark();",
-    "p2panel.c:p2panel_draw": "codepage_tile(r, &c,",
-    "p2panel.c:code_page": "see p2panel.c:p2panel_draw",
     # the text: a tagged name marks the frame that draws it
     "ui.c:text_get": "s = private_drawn(s);",
     "ui.c:ui_text_surface": "s = private_drawn(s);",
@@ -183,9 +181,9 @@ KNOWN = {
     "devmode_screen.c:dev_build": "see devmode_screen.c:dev_screen_at",
     "devtools_network.c:read_all": "see devtools_screen.c:dt_page_draw",
     # Player 2
-    "player2_screen.c:p2_view_now": "private_name(g_p2_net)",
-    "player2_screen.c:p2_net_read": "see player2_screen.c:p2_view_now",
-    "p2page.c:p2_rows": "see p2panel.c:p2panel_draw",
+    "player2.c:player2_way_net": "private_name(net.name)",
+    "player2.c:net_read": "see player2.c:player2_way_net",
+    "player2.c:player2_way_look": "no: whether there is an address, and whether it is another one",
     # Multiplayer. Addresses bind the broker. The phone page shows them
     # under codepage_draw's closed-page mark. The keyboard hides relay input.
     "multiplayer_screen.c:stream_ready": "no: checks the local interface without drawing any address",
@@ -308,8 +306,8 @@ KNOWN = {
     "usbcable_screen.c:usb_cable_face_now": "no: tests whether a host exists, never draws its name",
     "usbcable_screen.c:ssh_may_end": "no: whether SSH runs on the cable",
     "shelf_draw.c:eh_poll": "no: File Transfer's address on the cable",
-    "player2_screen.c:p2_setup": "no: the cable's, and its page is private with its code",
-    "player2_screen.c:p2op_cable_ready": "no: whether the link is up",
+    "player2.c:p2_setup": "no: the cable's, and its page is private with its code",
+    "player2.c:p2op_cable_ready": "no: whether the link is up",
     "link_screen.c:link_setup": "no: it tells the other handheld",
     "devtools_network.c:line": "no: the cable's",
     # Private Network
@@ -375,7 +373,7 @@ KNOWN = {
     # nothing on the screen
     "share_screen.c:to_list": "no: a handheld's own name, a model and four hex digits, which is no secret",
     "diatompid.c:is_by_name": "no: the name of a program that runs, compared and never drawn",
-    "player2_screen.c:p2op_net_addr": "see p2panel.c:p2panel_draw",
+    "player2.c:p2op_net_addr": "see codepage.c:codepage_draw",
     "clients.c:clients_count": "no: how many browsers",
     "syncd.c:syncd_hub_pick": "no: it goes to Syncthing",
     "syncpsp.c:back": "no: a save's own file name, put back on the card",
@@ -419,7 +417,6 @@ FETCHES = {
     "diatompid.c:is_by_name": 2,
     "immichvid.c:where": 3,                    # the request itself, not drawn
     "share_screen.c:to_list": 3,               # only a name with Share Games' prefix
-    "player2_screen.c:p2_view_now": 6,
     "multiplayer_screen.c:session": 2,
     "multiplayer_screen.c:stream_ready": 2,
     "sync_screen.c:devices_build": 2,
@@ -453,7 +450,7 @@ FETCHES = {
     "mesh_screen.c:shot_network": 6,
     "mesh_screen.c:mesh_shot": 4,
     "meshd.c:meshd_address": 2,
-    "player2_screen.c:p2op_cable_ready": 2,
+    "player2.c:p2op_cable_ready": 2,
     "shareview_screen.c:op_browser_addr": 2,
     "shareview_screen.c:op_notice": 0,
     "shareview_screen.c:where_show": 3,         # a TV's name, and its model, looked at and shown

@@ -38,11 +38,9 @@ EXCEPT = {
     # Quit, from any row and page of the menu over a game, and MP4's MENU
     "quit": {
         "src/ingame_screen.c:gm_key",           # the in-game menu, every tab
-        "src/ingame_screen.c:gm_player2_take",  # a join leaves X its Quit
+        "src/ingame_screen.c:gm_multiplayer_take",  # a join leaves X its Quit
         "src/cheats_screen.c:on_key",           # its Cheats
         "src/coreopts_page.c:cop_key",          # its Core Settings
-        "src/player2_screen.c:player2_page",    # its Player 2
-        "src/player2_screen.c:player2_local_phone",  # a match that waits for the phone
         "src/multiplayer_screen.c:hub",         # its Multiplayer
         "src/multiplayer_local.c:continue_match",    # the menu of a match
         "src/link_screen.c:link_page",          # its Link Cable
@@ -93,7 +91,7 @@ READS = {
     "src/dl_screen.c:systems_keys": {"X": "details", "Y": "second"},          # the system's games
     "src/gameinfo_screen.c:info_key": {"X": "close", "Y": "favorite"},
     "src/ingame_screen.c:gm_key": {"X": "quit"},
-    "src/ingame_screen.c:gm_player2_take": {"X": "quit"},   # a join leaves X its Quit
+    "src/ingame_screen.c:gm_multiplayer_take": {"X": "quit"},   # a join leaves X its Quit
     "src/ingame_screen.c:synopsis_screen": {"X": "close"},
     "src/keyboard.c:kb_prompt_digits": {"X": "types", "Y": "types"},
     "src/keyboard.c:kb_prompt_fields": {"X": "types", "Y": "types"},
@@ -110,12 +108,10 @@ READS = {
     "src/mpage.c:mpage_run": {"X": "details", "Y": "second"},                 # the page's own, or deny
     "src/multiplayer_local.c:continue_match": {"X": "quit"},                  # ends the match
     "src/multiplayer_screen.c:hub": {"X": "quit"},                            # over a game only
-    "src/multiplayer_screen.c:session": {"Y": "second"},                      # the address by name or by number
+    "src/multiplayer_screen.c:code_keys": {"Y": "second"},                    # the address by name or by number
     "src/nowplaying_screen.c:keys_more": {"X": "details"},                    # Lock Screen
     "src/nowplaying_screen.c:lockmore_key": {"X": "details"},                 # closes it
     "src/nowplaying_screen.c:mp4_now_screen_run": {"X": "details", "Y": "player"},
-    "src/player2_screen.c:player2_local_phone": {"X": "quit", "Y": "second"},  # Switch Wi-Fi
-    "src/player2_screen.c:player2_page": {"X": "quit", "Y": "second"},        # Switch Wi-Fi
     "src/quick.c:keys": {"X": "details", "Y": "second"},                      # Play and Pause
     "src/powerscreens.c:charging_run": {"Y": "second"},                       # Charge to 100%
     "src/radl_screen.c:rdl_page": {"Y": "second"},                            # Account, Stop
@@ -206,8 +202,7 @@ STAYS = {
         "src/powerscreens.c:chg_send_off_check", "src/powerscreens.c:lowbatt_gate",
     },
     # A page of the menu over a game that ends the game itself at POWER
-    "game": {"src/ingame_screen.c:controls_pages", "src/multiplayer_local.c:continue_match",
-             "src/player2_screen.c:player2_local_phone"},
+    "game": {"src/ingame_screen.c:controls_pages", "src/multiplayer_local.c:continue_match"},
     # What takes the input for MP4's screens: each of them asks (mp4_quick)
     "mp4": {"src/nowplaying_screen.c:mp4_input"},
 }

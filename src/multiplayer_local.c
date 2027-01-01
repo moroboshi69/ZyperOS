@@ -16,7 +16,7 @@
 #include "osdbar.h"
 #include "panel.h"
 #include "platform.h"
-#include "player2_screen.h"
+#include "player2.h"
 #include "rmtree.h"
 #include "uisound.h"
 #include "zyperdraw.h"
@@ -166,10 +166,10 @@ static bool resume_match(void)
 	return true;
 }
 
-static bool setup(app *a, const system_cfg *s, const mp_profile *p, mp_local_mode mode, webway *ready)
+static bool setup(app *a, const system_cfg *s, const game_entry *g, const mp_profile *p, mp_local_mode mode, webway *ready)
 {
 	switch (mode) {
-	case MP_PHONE: return player2_local_phone(a, s, p->core, ready);
+	case MP_PHONE: return multiplayer_stream(a, s, g, p->core, ready);
 	case MP_USB:   return plat_usb_pad() > 0 && p2_usb_set(true) && plat_usb_pad() > 0;
 	case MP_TURNS: return p2_same_set(true);
 	case MP_WIRELESS: return true;
@@ -251,7 +251,7 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 				bool swap;
 				screens_get(p->tag, &layout, &swap);
 				go = ds_screens(layout, swap);
-			} else go = setup(a, s, p, mode, ready);
+			} else go = setup(a, s, g, p, mode, ready);
 			if (!go && mode != MP_PHONE) error = T(mode == MP_USB ? S_PLAYER2_USB_NONE : S_MULTIPLAYER_FAILED);
 		} else if (go) {
 			go = continue_match(a, !strcmp(why, "lid"), radio ? &layout : NULL);

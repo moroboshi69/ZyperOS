@@ -39,7 +39,6 @@
 4 osdbar.c
 3 osdbar.h
 3 p2d/codec.c
-1 p2panel.c
 2 p2share.h
 2 panel.h
 7 portload.c

@@ -249,7 +249,7 @@ typedef enum {
 	GM_CONTINUE, GM_SAVE, GM_LOAD, GM_QUICK, GM_DISPLAY, GM_SHADER, GM_CONTROLS, GM_CHEEVOS,
 	GM_RESET, GM_QUIT,
 	GM_ROWS,
-	GM_SCREENS = GM_ROWS, GM_SWAP, GM_STYLUS, GM_PAK, GM_PLAYER2, GM_DISC,
+	GM_SCREENS = GM_ROWS, GM_SWAP, GM_STYLUS, GM_PAK, GM_MULTIPLAYER, GM_DISC,
 	GM_STRENGTH, GM_UNDO,
 	/* On-Screen Stats over the game (src/hud.h), on or off, and A opens
 	 * its page (src/hudmenu.h): the Display tab's last row */
@@ -293,13 +293,10 @@ typedef enum {
  * network joined */
 typedef enum { GM_NET_NONE, GM_NET_OFF, GM_NET_DOWN } gm_app_net;
 
-/* The Player 2 row's value: who plays player 2 (`c`, p2.h's p2_choice) and,
- * for a friend's, the state of the phone's Player 2 (`st`) on its link (`l`):
- * Off (a start that failed too), Same Buttons, Phone · Waiting, Phone ·
- * Connected, or Cable · ... while the USB cable is the way *(my pick in the Player 2 Row
- * lab, 2026-12-10: who and the state)*. The words are kept until the next
- * call. */
-const char *gm_player2_value(p2_choice c, p2_state st, p2_link l);
+/* The Multiplayer row's value: who plays player 2 (`c`, p2.h's p2_choice), by
+ * the name of Multiplayer's own row for it, or a browser's state (`st`).
+ * Off for nobody, a start that failed too. */
+const char *gm_multiplayer_value(p2_choice c, p2_state st);
 
 /* The Link Cable row's value for its state (src/link.h): Waiting while this
  * handheld hosts, Linked, Lost after the other one went; Off otherwise */
@@ -384,12 +381,10 @@ typedef struct {
 	bool        undo;
 	/* A Nintendo 64 game's Pak, as gm_pak_name says it; NULL for no row */
 	const char *pak;
-	/* Player 2 is offered on this game: Same Buttons on its system
-	 * (p2_same_offered), or a friend's phone on its core (p2_offered); and
-	 * its row's value (gm_player2_value) */
-	bool        multiplayer;  /* one entry for the available multiplayer paths */
-	bool        player2;
-	const char *player2_value;
+	/* More than one can play this game (p2_row_offered), and its row's
+	 * value (gm_multiplayer_value) */
+	bool        multiplayer;
+	const char *multiplayer_value;
 	/* The Link Cable is offered on this game's core (link_offered), its
 	 * row's value (gm_link_value), and whether it is quiet: no Wi-Fi
 	 * adapter in, the value then Needs Wi-Fi */

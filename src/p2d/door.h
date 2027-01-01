@@ -78,7 +78,7 @@ bool door_peer_of(int fd, door_peer *out);
 /* The count in P2_WRONG_FILE as p2d wrote it: 0 with no file (no wrong PIN
  * yet for this PIN), and P2_WRONG_MAX for one that cannot be read or does
  * not hold a count, so a door that cannot tell is closed. The launcher reads
- * it too (src/player2_screen.c), so this is inline. */
+ * it too (src/player2.c), so this is inline. */
 static inline int p2_wrong_read(const char *path)
 {
 	char b[16], *end;

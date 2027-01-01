@@ -313,12 +313,16 @@ uint32_t mp_elapsed(const mp_session *s, uint32_t now)
 	return ms > DS_MS_HOLD_DEMO ? DS_MS_HOLD_DEMO : ms;
 }
 
-bool mp_countdown(mp_session *s, uint32_t now, bool visible, bool press)
+bool mp_counted(mp_session *s, uint32_t now, bool visible, bool press)
 {
 	if (s->stage != MP_LOBBY || !visible) return false;
 	if (!s->counting) { s->since = now; s->counting = true; }
-	if (!press && !s->skip && mp_elapsed(s, now) < DS_MS_HOLD_DEMO) return false;
-	return mp_accept(s);
+	return press || s->skip || mp_elapsed(s, now) >= DS_MS_HOLD_DEMO;
+}
+
+bool mp_countdown(mp_session *s, uint32_t now, bool visible, bool press)
+{
+	return mp_counted(s, now, visible, press) && mp_accept(s);
 }
 
 bool mp_command(const mp_session *s, const char *root, mp_launch *run)

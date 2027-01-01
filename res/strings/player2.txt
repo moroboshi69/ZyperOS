@@ -1,18 +1,11 @@
-# Player 2 on the handheld (src/p2.c, src/p2panel.c, src/player2_screen.c):
-# the in-game menu's row on a game of a system with a second controller, and
-# the one page it opens over the paused game, whose top is the choice of who
-# plays player 2: Off, Same Buttons (the handheld's own buttons are player 2's
-# too, for a game played in turns) or a friend's phone (a computer on the USB
-# cable), on the NES; under the phone, how a friend joins (on the Wi-Fi
-# network the handheld has joined, on the handheld's own Wi-Fi or a computer
-# on the USB cable) and who is playing. And what is said over the game: the
-# pop-up at each change, the notices as a player joins or leaves. The play
-# page itself, on the friend's phone, is play.txt's. Its words for the network
-# and the password are hotpanel.txt's and panel.txt's, its keys keyhint.txt's.
-# One name for the feature everywhere: Player 2 (never Multiplayer).
+# A second player on the handheld's own game (src/p2.c, src/player2.c): what
+# Multiplayer's pages (multiplayer.txt, src/multiplayer_screen.c) and the in-game
+# menu's Multiplayer row say of them, and the notices over the game as a player
+# joins or leaves. The play page itself, on the friend's phone, is play.txt's.
+# "Player 2" is the player; the feature is Multiplayer everywhere.
 
 [player2.row]
-note = The in-game menu's row on a game of a system with a second controller (NES, SNES, Genesis, PlayStation...): who plays player 2 there, the handheld's own buttons or a friend's phone. Also the small line of the pop-up and the notices over the game. As play.state.player with 2.
+note = The second player's name: over what happened to them in the notices over the game, and What's New's card. The in-game menu's row is multiplayer.row. As play.state.player with 2.
 en = Player 2
 zh-Hans = 玩家 2
 es = Jugador 2
@@ -25,120 +18,8 @@ vi = Người chơi 2
 ko = 플레이어 2
 ru = Игрок 2
 
-[player2.same]
-note = Same Buttons: the handheld's own buttons play player 1 and player 2 at once, for a game played in turns on one handheld (the players pass it). A choice at the top of the Player 2 page, the row's value while it is on, and the small line of the pop-up when a friend's phone took player 2 from it. Title Case in English; short: three choices share the page's top.
-en = Same Buttons
-zh-Hans = 共用按键
-es = Mismos botones
-pt-BR = Mesmos botões
-fr = Mêmes boutons
-de = Gleiche Tasten
-ja = 同じボタン
-it = Stessi tasti
-vi = Dùng chung nút
-ko = 같은 버튼
-ru = Общие кнопки
-
-[player2.phone]
-note = A choice at the top of the Player 2 page: a friend plays player 2 on their phone, on a Wi-Fi network. As the glossary's phone, begun with a capital. Short: four choices share one line. French says Mobile here and in player2.phone_state, not the glossary's téléphone, so the four fit; the sentences keep téléphone.
-en = Phone
-zh-Hans = 手机
-es = Celular
-pt-BR = Celular
-fr = Mobile
-de = Handy
-ja = スマホ
-it = Telefono
-vi = Điện thoại
-ko = 휴대폰
-ru = Телефон
-
-[player2.cable_word]
-note = The same choice while the USB cable is the way (Player 2's cable link: the handheld is the USB device, and what plays is whatever host is on the other end, which the handheld cannot tell apart: a computer, or a phone on a USB-C-to-A adapter). The way's own word, begun with a capital, never the device's.
-en = Cable
-zh-Hans = USB 线
-es = Cable
-pt-BR = Cabo
-fr = Câble
-de = Kabel
-ja = ケーブル
-it = Cavo
-vi = Cáp
-ko = 케이블
-ru = Кабель
-
-[player2.phone_state]
-note = The Player 2 row's value while a friend's phone can play: who, then the state, %s being player2.waiting or player2.connected (Phone · Waiting). Also the large line of the notice over the game while it waits.
-en = Phone · %s
-zh-Hans = 手机 · %s
-es = Celular · %s
-pt-BR = Celular · %s
-fr = Mobile · %s
-de = Handy · %s
-ja = スマホ · %s
-it = Telefono · %s
-vi = Điện thoại · %s
-ko = 휴대폰 · %s
-ru = Телефон · %s
-
-[player2.cable_state]
-note = The Player 2 row's value while the USB cable is the way: the way, then the state, %s being player2.waiting or player2.connected (Cable · Waiting). As player2.phone_state.
-en = Cable · %s
-zh-Hans = USB 线 · %s
-es = Cable · %s
-pt-BR = Cabo · %s
-fr = Câble · %s
-de = Kabel · %s
-ja = ケーブル · %s
-it = Cavo · %s
-vi = Cáp · %s
-ko = 케이블 · %s
-ru = Кабель · %s
-
-[player2.off_how]
-note = On the Player 2 page with Off under the cursor, under its top: what Off is. One short line; "player 2" here is the game's second player.
-en = Nobody plays player 2.
-zh-Hans = 没有人操作玩家 2。
-es = Nadie juega como jugador 2.
-pt-BR = Ninguém joga como jogador 2.
-fr = Personne ne joue le joueur 2.
-de = Niemand spielt Spieler 2.
-ja = プレイヤー 2 は誰も操作しません。
-it = Nessuno gioca come giocatore 2.
-vi = Không có người chơi 2.
-ko = 2P가 없어요.
-ru = Никто не играет за игрока 2.
-
-[player2.off_body]
-note = On the Player 2 page with Off under the cursor, beside its picture: the handheld's buttons are player 1 only, as in a game played alone.
-en = Only your buttons play, as player 1.
-zh-Hans = 只有你的按键操作玩家 1。
-es = Solo tus botones juegan, como jugador 1.
-pt-BR = Só os seus botões jogam, como jogador 1.
-fr = Seuls vos boutons jouent, en tant que joueur 1.
-de = Nur deine Tasten spielen, als Spieler 1.
-ja = ボタンはプレイヤー 1 だけを操作します。
-it = Solo i tuoi tasti giocano, come giocatore 1.
-vi = Chỉ nút của bạn chơi, là người chơi 1.
-ko = 내 버튼은 1P로만 작동해요.
-ru = Работают только ваши кнопки (игрок 1).
-
-[player2.off_stops]
-note = On the Player 2 page with Off under the cursor while a friend's phone or computer can play: A on Off stops it. Small, under player2.off_body.
-en = Choosing it stops your friend's Player 2.
-zh-Hans = 选择它会停止朋友的玩家 2。
-es = Elegirlo detiene el Jugador 2 de tu amigo.
-pt-BR = Escolher isso para o Jogador 2 do seu amigo.
-fr = Le choisir arrête le Joueur 2 de votre ami.
-de = Damit beendest du Spieler 2 deines Freundes.
-ja = 選ぶと、友だちのプレイヤー 2 が停止します。
-it = Sceglierlo ferma il Giocatore 2 del tuo amico.
-vi = Chọn mục này sẽ dừng Người chơi 2 của bạn bè.
-ko = 선택하면 친구의 2P 플레이가 종료돼요.
-ru = Этот выбор отключит «Игрока 2» у друга.
-
 [player2.same_how]
-note = On the Player 2 page with Same Buttons under the cursor, under its top: what it is for. One short line.
+note = In Multiplayer's list with Take Turns (multiplayer.turns) under the cursor, and on its page while it is on: what it is for, the handheld's own buttons being player 2's too. One short line.
 en = One handheld, two players, in turns.
 zh-Hans = 一台掌机，两位玩家轮流玩。
 es = Una consola, dos jugadores, por turnos.
@@ -151,106 +32,8 @@ vi = Một máy, hai người chơi, lần lượt.
 ko = 한 기기로 두 사람이 번갈아 플레이해요.
 ru = Одна консоль, два игрока, по очереди.
 
-[player2.same_body]
-note = On the Player 2 page with Same Buttons under the cursor, beside its picture: the handheld's buttons are both controllers at once.
-en = Your buttons play player 1 and player 2 together.
-zh-Hans = 你的按键同时操作玩家 1 和玩家 2。
-es = Tus botones juegan como jugador 1 y jugador 2 a la vez.
-pt-BR = Seus botões jogam como jogador 1 e jogador 2 juntos.
-fr = Vos boutons jouent le joueur 1 et le joueur 2 en même temps.
-de = Deine Tasten spielen Spieler 1 und Spieler 2 zugleich.
-ja = ボタンでプレイヤー 1 と 2 を同時に操作します。
-it = I tuoi tasti giocano come giocatore 1 e giocatore 2 insieme.
-vi = Nút của bạn điều khiển cả người chơi 1 và 2.
-ko = 내 버튼이 1P와 2P에 동시에 입력돼요.
-ru = Ваши кнопки управляют игроками 1 и 2 вместе.
-
-[player2.same_pass]
-note = On the Player 2 page with Same Buttons under the cursor, small, under player2.same_body: the players hand the handheld over at each turn of the game, and nothing else is pressed.
-en = Pass the handheld at each turn; nothing to press.
-zh-Hans = 每回合把掌机交给对方即可，无需按任何键。
-es = Pasa la consola en cada turno; no hay que pulsar nada.
-pt-BR = Passe o portátil a cada turno; não precisa apertar nada.
-fr = Passez la console à chaque tour : rien à appuyer.
-de = Gib das Handheld bei jedem Zug weiter, ohne etwas zu drücken.
-ja = 番が来たら本体を渡すだけで、操作は不要です。
-it = Passa la console a ogni turno: non serve premere nulla.
-vi = Chuyền máy mỗi lượt; không cần nhấn gì.
-ko = 차례마다 기기를 건네주세요. 따로 누를 필요는 없어요.
-ru = Передавайте консоль на каждом ходу; нажимать ничего не нужно.
-
-[player2.same_taken]
-note = On the Player 2 page with Same Buttons under the cursor while a friend's phone or computer can play (the phone wins, so Same Buttons cannot be chosen): Off first stops it. Small, under player2.same_body; "Off" as menu.off_title says it.
-en = Your friend has player 2 now: choose Off first.
-zh-Hans = 朋友正在操作玩家 2：请先选择关闭。
-es = Tu amigo tiene el jugador 2: elige Desactivado primero.
-pt-BR = Seu amigo está com o jogador 2: escolha Desativado primeiro.
-fr = Votre ami a le joueur 2 : choisissez d'abord Désactivé.
-de = Dein Freund spielt gerade Spieler 2: wähle zuerst Aus.
-ja = いまは友だちがプレイヤー 2 です。先にオフを選んでください。
-it = Il tuo amico ha il giocatore 2: scegli prima Disattivo.
-vi = Bạn bè đang là người chơi 2: hãy chọn Tắt trước.
-ko = 친구가 이미 2P로 플레이 중이에요. 먼저 끄기를 선택하세요.
-ru = Сейчас за игрока 2 играет друг: сначала выберите «Выкл».
-
-[player2.phone_how]
-note = On the Player 2 page with Phone under the cursor before it starts, under its top: what it is. One short line.
-en = A friend plays player 2 on a phone.
-zh-Hans = 朋友用手机操作玩家 2。
-es = Un amigo juega como jugador 2 en su celular.
-pt-BR = Um amigo joga como jogador 2 no celular.
-fr = Un ami joue le joueur 2 sur son téléphone.
-de = Ein Freund spielt Spieler 2 am Handy.
-ja = 友だちがスマホでプレイヤー 2 を操作します。
-it = Un amico gioca come giocatore 2 sul telefono.
-vi = Bạn bè chơi người chơi 2 trên điện thoại.
-ko = 친구가 휴대폰으로 2P를 플레이해요.
-ru = Друг играет за игрока 2 на телефоне.
-
-[player2.cable_how]
-note = The same while the USB cable is the way (the choice is Cable there): what it is. One short line.
-en = A friend plays player 2 over the USB cable.
-zh-Hans = 朋友通过 USB 线操作玩家 2。
-es = Un amigo juega como jugador 2 por el cable USB.
-pt-BR = Um amigo joga como jogador 2 pelo cabo USB.
-fr = Un ami joue le joueur 2 par le câble USB.
-de = Ein Freund spielt Spieler 2 über das USB-Kabel.
-ja = 友だちが USB ケーブル経由でプレイヤー 2 を操作します。
-it = Un amico gioca come giocatore 2 tramite il cavo USB.
-vi = Bạn bè chơi người chơi 2 qua cáp USB.
-ko = 친구가 USB 케이블로 2P를 플레이해요.
-ru = Друг играет за игрока 2 по USB-кабелю.
-
-[player2.start_code]
-note = On the Player 2 page with Phone under the cursor before it starts, small, under the line that says how a friend joins: A starts it at once, and the QR code a phone scans takes the picture's place.
-en = A starts it; the code shows here.
-zh-Hans = 按 A 开始，二维码会显示在这里。
-es = A lo inicia; el código aparece aquí.
-pt-BR = A inicia; o código aparece aqui.
-fr = A le démarre : le code s'affiche ici.
-de = A startet es; der Code erscheint hier.
-ja = A で開始すると、ここにコードが出ます。
-it = A lo avvia; il codice compare qui.
-vi = Nhấn A để bắt đầu; mã sẽ hiện ở đây.
-ko = A를 누르면 시작해요. 여기에 코드가 표시돼요.
-ru = A запускает; код появится здесь.
-
-[player2.start_cable]
-note = The same with a computer on the USB cable: A starts it, and the page says the address to open on the computer.
-en = A starts it; the address shows here.
-zh-Hans = 按 A 开始，地址会显示在这里。
-es = A lo inicia; la dirección aparece aquí.
-pt-BR = A inicia; o endereço aparece aqui.
-fr = A le démarre : l'adresse s'affiche ici.
-de = A startet es; die Adresse erscheint hier.
-ja = A で開始すると、ここにアドレスが出ます。
-it = A lo avvia; l'indirizzo compare qui.
-vi = Nhấn A để bắt đầu; địa chỉ sẽ hiện ở đây.
-ko = A를 누르면 시작해요. 여기에 주소가 표시돼요.
-ru = A запускает; адрес появится здесь.
-
 [player2.pin]
-note = On the Player 2 page on a Wi-Fi network the handheld has joined: what the four digits beside the code are, the game's own PIN, which the friend's page asks for (not the network's password). PIN is never translated.
+note = On Multiplayer's code page on a Wi-Fi network the handheld has joined: what the digits beside the code are, the game's own PIN, which the friend's page asks for (not the network's password). PIN is never translated.
 en = Game PIN
 zh-Hans = 游戏 PIN
 es = PIN del juego
@@ -264,7 +47,7 @@ ko = 게임 PIN
 ru = PIN игры
 
 [player2.waiting]
-note = A state, begun with a capital: on the Player 2 page beside a player, and in the row's value after its way (player2.phone_state), while Player 2 is on and that player has not joined yet. As xfer.waiting.
+note = A state, begun with a capital: the value of the in-game menu's Multiplayer row, and its line in Multiplayer's list, while a friend's browser has not joined yet; also the large line of the notice over the game. As xfer.waiting.
 en = Waiting
 zh-Hans = 等待中
 es = Esperando
@@ -278,7 +61,7 @@ ko = 대기 중
 ru = Ожидание
 
 [player2.connected]
-note = A state, begun with a capital: on the Player 2 page beside a player, and in the row's value after its way (player2.phone_state), while that player's browser plays the game.
+note = A state, begun with a capital: the value of the in-game menu's Multiplayer row, and its line in Multiplayer's list, while a friend's browser plays the game.
 en = Connected
 zh-Hans = 已连接
 es = Conectado
@@ -292,7 +75,7 @@ ko = 연결됨
 ru = Подключено
 
 [player2.player]
-note = On the Player 2 page, a row's label for each player a friend can be, %d their number (2, and on a system with more players 3 and 4); its value is starting, waiting or connected. As play.state.player.
+note = The small line of the notices over the game as a friend's browser starts to play or stops, %d their number (2, and on a system with more players 3 and 4). As play.state.player.
 en = Player %d
 zh-Hans = 玩家 %d
 es = Jugador %d
@@ -320,7 +103,7 @@ ko = 게임에 참여했어요
 ru = Подключился к игре
 
 [player2.hint]
-note = The second line of the notice over a game for two as it starts, under player2.row (Player 2), with the handheld's MENU key drawn at its right end: a friend can join as player 2, and the menu has it. Never longer than Vietnamese's: the Brick's key is the word MENU, and the line is cut past it.
+note = The second line of the notice over a game for two as it starts, under multiplayer.row (Multiplayer), with the handheld's MENU key drawn at its right end: a friend can join as player 2, and the menu has it. Never longer than Vietnamese's: the Brick's key is the word MENU, and the line is cut past it.
 en = A friend can play
 zh-Hans = 朋友可以一起玩
 es = Un amigo puede jugar
@@ -347,22 +130,8 @@ vi = Đã rời trò chơi
 ko = 게임에서 나갔어요
 ru = Вышел из игры
 
-[player2.scan]
-note = On the Player 2 page beside the QR code, over the network's name and password (or its PIN): the friend's phone camera reads the code, joins the handheld's Wi-Fi or opens the page on the network both are on, and the play page opens on the phone by itself. Wrapped onto two lines at most.
-en = Scan with your phone's camera; the game opens.
-zh-Hans = 用手机相机扫码，游戏就会打开。
-es = Escanea con la cámara de tu celular y se abre el juego.
-pt-BR = Escaneie com a câmera do celular e o jogo abre.
-fr = Scannez avec l'appareil photo du téléphone : le jeu s'ouvre.
-de = Scanne mit der Handykamera, dann öffnet sich das Spiel.
-ja = スマホのカメラでスキャンすると、ゲームが開きます。
-it = Inquadra con la fotocamera del telefono: il gioco si apre.
-vi = Quét bằng camera điện thoại; trò chơi sẽ mở.
-ko = 휴대폰 카메라로 스캔하면 게임이 열립니다.
-ru = Отсканируйте камерой телефона; игра откроется.
-
 [player2.cable]
-note = On the Player 2 page with a computer on the USB cable: %s is the address to type in its browser, zyperos.local/play. Wrapped onto two lines at most.
+note = On Multiplayer's code page and on Share Screen's, with a computer on the USB cable: %s is the address to type in its browser, http://zyperos.local. One line, smaller where it is long.
 en = Open %s on the computer.
 zh-Hans = 在电脑上打开 %s。
 es = Abre %s en la computadora.
@@ -375,50 +144,8 @@ vi = Mở %s trên máy tính.
 ko = 컴퓨터에서 %s에 접속하세요.
 ru = Откройте %s на компьютере.
 
-[player2.no_link]
-note = On the Player 2 page with neither a Wi-Fi adapter in nor a computer on the USB cable: a friend's phone needs the handheld's own Wi-Fi (an adapter makes it), or the friend plays on a computer on the cable.
-en = Plug in a Wi-Fi adapter or a computer.
-zh-Hans = 请连接 Wi-Fi 适配器或电脑。
-es = Conecta un adaptador Wi-Fi o una computadora.
-pt-BR = Conecte um adaptador Wi-Fi ou um computador.
-fr = Branchez un adaptateur Wi-Fi ou un ordinateur.
-de = Schließe einen WLAN-Adapter oder einen Computer an.
-ja = Wi-Fi アダプターかパソコンを接続してください。
-it = Collega un adattatore Wi-Fi o un computer.
-vi = Hãy cắm bộ thu Wi-Fi hoặc máy tính.
-ko = Wi-Fi 어댑터나 컴퓨터를 연결하세요.
-ru = Подключите Wi-Fi-адаптер или компьютер.
-
-[player2.intro_wifi]
-note = On the Player 2 page before A starts it, with a Wi-Fi adapter in: A makes a Wi-Fi network of the handheld's own for the game, which the friend's phone joins.
-en = A friend plays on their phone, on a Wi-Fi network just for this game.
-zh-Hans = 朋友用手机加入本游戏专用的 Wi-Fi 即可一起玩。
-es = Un amigo juega en su celular, en una red Wi-Fi solo para este juego.
-pt-BR = Um amigo joga no celular, numa rede Wi-Fi só para este jogo.
-fr = Un ami joue sur son téléphone, sur un Wi-Fi rien que pour ce jeu.
-de = Ein Freund spielt am Handy, in einem WLAN nur für dieses Spiel.
-ja = 友だちがスマホで参加できます。このゲーム専用の Wi-Fi を使います。
-it = Un amico gioca sul telefono, su una rete Wi-Fi solo per questo gioco.
-vi = Bạn bè chơi trên điện thoại, qua mạng Wi-Fi riêng cho trò chơi này.
-ko = 게임 전용 Wi-Fi를 통해 친구가 휴대폰으로 참여합니다.
-ru = Друг играет на телефоне по сети Wi-Fi только для этой игры.
-
-[player2.intro_network]
-note = On the Player 2 page before A starts it, with the handheld on a Wi-Fi network (a home network): %s is the network's name, MyHome. The friend's phone or computer is on the same network and opens the page there; Y offers the handheld's own Wi-Fi instead.
-en = A friend on %s plays on their phone or computer.
-zh-Hans = %s 上的朋友可以用手机或电脑一起玩。
-es = Un amigo en %s juega en su celular o computadora.
-pt-BR = Um amigo na rede %s joga no celular ou no computador.
-fr = Un ami sur %s joue sur son téléphone ou son ordinateur.
-de = Ein Freund in %s spielt am Handy oder Computer.
-ja = %s につないだ友だちが、スマホかパソコンで参加できます。
-it = Un amico su %s gioca sul telefono o sul computer.
-vi = Bạn bè trong mạng %s chơi trên điện thoại hoặc máy tính.
-ko = %s에 연결한 친구가 휴대폰이나 PC로 참여합니다.
-ru = Друг в сети %s играет с телефона или компьютера.
-
 [player2.joining]
-note = On the Player 2 page after Y left the handheld's own Wi-Fi for the network it was on: %s is the network's name, MyHome, which the handheld joins again before a friend can open the page there (a few seconds).
+note = On Multiplayer's page after the handheld's own hotspot, when Wi-Fi is the way: %s is the network's name, MyHome, which the handheld joins again before a friend can open the page there (a few seconds).
 en = Joining %s...
 zh-Hans = 正在加入 %s…
 es = Uniéndose a %s...
@@ -431,36 +158,8 @@ vi = Đang vào %s...
 ko = %s에 참여 중...
 ru = Подключение к %s...
 
-[player2.intro_cable]
-note = On the Player 2 page before A starts it, with a computer on the USB cable: the friend plays in that computer's browser.
-en = A friend plays on the computer, over the USB cable.
-zh-Hans = 朋友可以在用 USB 线连接的电脑上一起玩。
-es = Un amigo juega en la computadora, por el cable USB.
-pt-BR = Um amigo joga no computador, pelo cabo USB.
-fr = Un ami joue sur l'ordinateur, par le câble USB.
-de = Ein Freund spielt am Computer, über das USB-Kabel.
-ja = 友だちが USB ケーブルでつないだパソコンで参加できます。
-it = Un amico gioca sul computer, tramite il cavo USB.
-vi = Bạn bè chơi trên máy tính, qua cáp USB.
-ko = USB 케이블로 연결한 컴퓨터에서 친구가 참여합니다.
-ru = Друг играет на компьютере по USB-кабелю.
-
-[player2.failed]
-note = On the Player 2 page when it could not start, or stopped by itself during the game (its server ended, the Wi-Fi it made went away, or the network it was on did, or did not come back after the handheld's own Wi-Fi); A starts it again.
-en = Player 2 had a problem and stopped.
-zh-Hans = 玩家 2 出现问题，已停止。
-es = Jugador 2 tuvo un problema y se detuvo.
-pt-BR = O Jogador 2 teve um problema e parou.
-fr = Joueur 2 a rencontré un problème et s'est arrêté.
-de = Spieler 2 hatte ein Problem und wurde beendet.
-ja = プレイヤー 2 で問題が起きたため、停止しました。
-it = Giocatore 2 ha avuto un problema e si è fermato.
-vi = Người chơi 2 gặp sự cố và đã dừng.
-ko = 플레이어 2에 문제가 생겨 중단되었습니다.
-ru = У «Игрока 2» возникла проблема, и он остановился.
-
 [player2.stopped]
-note = The large line of the notice over the game, under player2.row (Player 2), when Player 2 stopped by itself during the game (its server ended, or the Wi-Fi it made or was on went away): the friend can no longer play, and MENU's Player 2 row starts it again. Short.
+note = The large line of the notice over the game, under multiplayer.row (Multiplayer), when a friend's browser lost the game by itself (its server ended, or the Wi-Fi it made or was on went away): MENU's Multiplayer row starts it again. Short.
 en = Stopped
 zh-Hans = 已停止
 es = Se detuvo
@@ -473,50 +172,8 @@ vi = Đã dừng
 ko = 중단됨
 ru = Остановлено
 
-[player2.or_open]
-note = On the Player 2 page under the network's password, beside the QR code: for a phone whose sign-in page does not open by itself once it joined the Wi-Fi, the address to open in its browser, %s being 10.42.1.1/play; on the handheld's home network, under its PIN, the address there, 192.168.1.73/play, for a computer or a phone that types it. One short line.
-en = Or open %s
-zh-Hans = 或打开 %s
-es = O abre %s
-pt-BR = Ou abra %s
-fr = Ou ouvrez %s
-de = Oder öffne %s
-ja = または %s を開く
-it = Oppure apri %s
-vi = Hoặc mở %s
-ko = 또는 %s 접속
-ru = Или откройте %s
-
-[player2.stopping]
-note = On the Player 2 page with a computer on the USB cable or on a Wi-Fi network the handheld has joined, for the moment A takes to stop Player 2 (on the handheld's own Wi-Fi the page says xfer.closing_hotspot instead).
-en = Stopping Player 2...
-zh-Hans = 正在停止玩家 2…
-es = Deteniendo Jugador 2...
-pt-BR = Parando o Jogador 2...
-fr = Arrêt de Joueur 2...
-de = Spieler 2 wird beendet ...
-ja = プレイヤー 2 を停止しています…
-it = Arresto di Giocatore 2...
-vi = Đang dừng Người chơi 2...
-ko = 플레이어 2 종료 중...
-ru = Остановка «Игрока 2»...
-
-[player2.usb]
-note = A choice at the top of the Player 2 page, between Same Buttons and Phone: a game controller (a keyboard counts too) plugged into the handheld's USB port plays player 2. Short: four choices share one line. Also the Player 2 row's value while it is the choice, and the small line of the pop-up when a friend's phone takes player 2 from it.
-en = Controller
-zh-Hans = 手柄
-es = Control
-pt-BR = Controle
-fr = Manette
-de = Controller
-ja = コントローラー
-it = Controller
-vi = Tay cầm
-ko = 컨트롤러
-ru = Геймпад
-
 [player2.usb_how]
-note = On the Player 2 page with Controller under the cursor, under its top: what it is for. One short line, as player2.phone_how. It says USB: no other kind of controller plays.
+note = In Multiplayer's list with USB Controller (multiplayer.controller) under the cursor, and on its page while it is on: what it is for. One short line. It says USB: no other kind of controller plays.
 en = A friend plays player 2 on a USB controller.
 zh-Hans = 朋友用 USB 手柄操作玩家 2。
 es = Un amigo juega como jugador 2 con un control USB.
@@ -529,36 +186,8 @@ vi = Bạn bè chơi người chơi 2 bằng tay cầm USB.
 ko = 친구가 USB 컨트롤러로 2P를 플레이해요.
 ru = Друг играет за игрока 2 на USB-геймпаде.
 
-[player2.usb_body]
-note = On the Player 2 page with Controller under the cursor, beside its picture: who plays with what.
-en = The controller plays player 2, your buttons player 1.
-zh-Hans = 手柄操作玩家 2，你的按键操作玩家 1。
-es = El control juega como jugador 2; tus botones, como jugador 1.
-pt-BR = O controle joga como jogador 2; seus botões, como jogador 1.
-fr = La manette joue le joueur 2, vos boutons le joueur 1.
-de = Der Controller spielt Spieler 2, deine Tasten Spieler 1.
-ja = コントローラーはプレイヤー 2、ボタンはプレイヤー 1 を操作します。
-it = Il controller gioca come giocatore 2, i tuoi tasti come giocatore 1.
-vi = Tay cầm là người chơi 2, nút của bạn là người chơi 1.
-ko = 컨트롤러는 2P, 내 버튼은 1P로 작동해요.
-ru = Геймпад — игрок 2, ваши кнопки — игрок 1.
-
-[player2.usb_off]
-note = On the Player 2 page with Controller under the cursor and a controller plugged in, small, under player2.usb_body: what the controller does while Off is the choice; "Off" as menu.off_title says it, then what it means.
-en = Off: both play player 1.
-zh-Hans = 关闭：两者都操作玩家 1。
-es = Desactivado: ambos juegan como jugador 1.
-pt-BR = Desativado: os dois jogam como jogador 1.
-fr = Désactivé : les deux jouent le joueur 1.
-de = Aus: Beide spielen Spieler 1.
-ja = オフ：どちらもプレイヤー 1 を操作します。
-it = Disattivo: entrambi giocano come giocatore 1.
-vi = Tắt: cả hai đều là người chơi 1.
-ko = 꺼짐: 둘 다 1P로 작동해요.
-ru = Выкл: оба управляют игроком 1.
-
 [player2.usb_none]
-note = On the Player 2 page with Controller under the cursor and no controller plugged in, in player2.usb_body's place: what to do first.
+note = After A on USB Controller in Multiplayer's list with none plugged in, and on its page when it is pulled out: what to do.
 en = Plug in a USB controller.
 zh-Hans = 请连接 USB 手柄。
 es = Conecta un control USB.
@@ -570,31 +199,3 @@ it = Collega un controller USB.
 vi = Hãy cắm tay cầm USB.
 ko = USB 컨트롤러를 연결하세요.
 ru = Подключите USB-геймпад.
-
-[player2.usb_back]
-note = On the Player 2 page with Controller under the cursor, small, under player2.usb_none, when the controller was chosen as player 2 and then pulled out: the choice stays, and the controller is player 2 again when it is plugged in.
-en = It is player 2 again once plugged in.
-zh-Hans = 重新连接后，它会继续操作玩家 2。
-es = Al conectarlo de nuevo, vuelve a ser el jugador 2.
-pt-BR = Ao conectar de novo, ele volta a ser o jogador 2.
-fr = Rebranchée, elle redevient le joueur 2.
-de = Wieder angeschlossen, ist er erneut Spieler 2.
-ja = もう一度接続すると、またプレイヤー 2 になります。
-it = Ricollegato, torna a essere il giocatore 2.
-vi = Cắm lại, tay cầm sẽ lại là người chơi 2.
-ko = 다시 연결하면 2P로 작동해요.
-ru = После подключения снова станет игроком 2.
-
-[player2.usb_p1]
-note = On the Player 2 page beside the picture, in player2.off_body's place, while a controller is plugged into the USB port and it is not player 2: with Off under the cursor, and with Controller under it while a friend's phone has player 2. The controller is player 1's too, beside the handheld's own buttons.
-en = Your buttons and the controller play player 1.
-zh-Hans = 你的按键和手柄一起操作玩家 1。
-es = Tus botones y el control juegan como jugador 1.
-pt-BR = Seus botões e o controle jogam como jogador 1.
-fr = Vos boutons et la manette jouent le joueur 1.
-de = Deine Tasten und der Controller spielen Spieler 1.
-ja = ボタンとコントローラーでプレイヤー 1 を操作します。
-it = I tuoi tasti e il controller giocano come giocatore 1.
-vi = Nút của bạn và tay cầm cùng là người chơi 1.
-ko = 내 버튼과 컨트롤러가 함께 1P로 작동해요.
-ru = Ваши кнопки и геймпад управляют игроком 1.

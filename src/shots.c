@@ -70,7 +70,7 @@
 #include "levels.h"
 #include "osdbar.h"
 #include "panel.h"
-#include "player2_screen.h"
+#include "player2.h"
 #include "quick.h"
 #include "reccard.h"
 #include "record.h"
@@ -191,8 +191,8 @@ bool shot_notice_heat;
 static const char *shot_notice_key = "";
 /* --popup saved|loaded|save_failed|srm_failed|load_failed|slot_empty|no_states|dslang|corestate|savechanged|stick_on|stick_off|
  * shot|shader|display|disk_side|disk_in|disk_out|disk_first|speed N|
- * player2_joined|player2_left|player2_stopped|player2_same|player2_off|player2_same_off|
- * player2_waiting|player2_cable|alone:
+ * player2_joined|player2_left|player2_stopped|player2_turns|player2_off|player2_turns_off|
+ * player2_waiting|alone:
  * the pop-up of the SELECT hotkeys, as on_quick and on_speed put it over a
  * game (notice_render, no badge, no Zyper), and Player 2's pop-ups and
  * notices; N is the step for speed, in quarters (6 is 1.5x) */
@@ -1309,27 +1309,6 @@ static void shot_draw_gamemenu(app *a)
 	if (bg) SDL_DestroyTexture(bg);
 }
 
-/* --player2 KIND: NES Player 2's page over a paused game (a made-up frame),
- * in a state made up as the hot panel's shot makes its network (--hotspot):
- * hotspot, its code with nobody yet; connected, player 2 playing; cable, a
- * computer on the cable; off and off-cable, before A on each link; none,
- * neither plugged in; failed; starting, the hotspot's start; closing and
- * closing-cable, the stop on each link; network, network-off, joining,
- * network-own and network-long, the Wi-Fi network the handheld has joined
- * (its code with the PIN, before A, the way back from the handheld's own
- * Wi-Fi, the handheld's own with Y back, a long name), and network-address
- * and network-long-address, the address alone. With --gamemenu the
- * in-game menu instead, its Player 2 row saying that state. */
-static void shot_draw_player2(app *a)
-{
-	SDL_Texture *bg = shot_backdrop ? IMG_LoadTexture(a->r, shot_backdrop)
-	                                : fake_frame(a->r, 4.0f / 3);
-
-	paused_backdrop(a, bg, 1.0f);
-	p2_show(a, &g_shot_p2_view);
-	if (bg) SDL_DestroyTexture(bg);
-}
-
 /* --link KIND: the Link Cable's page over a paused game (a made-up frame),
  * in one of its states (src/link_screen.h); with --gamemenu the in-game
  * menu instead, its Link Cable row saying that state */
@@ -1522,7 +1501,7 @@ static void shot_ask_text(cq_id q, const char *item, char *out, size_t n)
 	case CQ_WIFI_STOP_USERS: {
 		char names[384];
 
-		snprintf(names, sizeof names, "%s, %s, %s", T(S_PLAYER2_ROW), T(S_QUICKRADIO_SSH), T(S_SCREENSHARE_ROW));
+		snprintf(names, sizeof names, "%s, %s, %s", T(S_MULTIPLAYER_ROW), T(S_QUICKRADIO_SSH), T(S_SCREENSHARE_ROW));
 		cq_text(q, out, n, names);
 		break;
 	}
@@ -2722,7 +2701,6 @@ static void shot_compose_once(app *a)
 	if (shot_slots) shot_draw_slots(a);
 	if (shot_cheats_crash) cheats_crash_shot(a);
 	if (shot_gamemenu && a->sys.count > 0 && !shot_look_over_game(a)) shot_draw_gamemenu(a);
-	else if (g_shot_p2 && a->sys.count > 0 && shot_quick < 0) shot_draw_player2(a);
 	else if (g_shot_link && a->sys.count > 0) shot_draw_link(a);
 	if (shot_gamecontrols >= 0 && a->sys.count > 0) shot_draw_gamecontrols(a);
 	if (shot_controls_fit) controls_fit_report(a);
@@ -3427,18 +3405,17 @@ static void shot_compose_once(app *a)
 			         T(!strcmp(shot_popup, "player2_joined") ? S_PLAYER2_JOINED : S_PLAYER2_LEFT));
 		} else if (!strcmp(shot_popup, "player2_stopped")) {
 			/* ...and Player 2 stopping by itself during the game */
-			shot_notice_head = T(S_PLAYER2_ROW);
+			shot_notice_head = T(S_MULTIPLAYER_ROW);
 			snprintf(pbody, sizeof pbody, "%s", T(S_PLAYER2_STOPPED));
-		} else if (!strcmp(shot_popup, "player2_same") || !strcmp(shot_popup, "player2_off")) {
-			/* Player 2's change said as the game goes on after the menu
-			 * (ingame_screen.c's gm_p2_say): the row's words, Same
-			 * Buttons on and off */
-			shot_notice_head = T(S_PLAYER2_ROW);
+		} else if (!strcmp(shot_popup, "player2_turns") || !strcmp(shot_popup, "player2_off")) {
+			/* The second player's change said as the game goes on after
+			 * the menu (ingame_screen.c's gm_p2_say): the row's words */
+			shot_notice_head = T(S_MULTIPLAYER_ROW);
 			snprintf(pbody, sizeof pbody, "%s",
-			         T(!strcmp(shot_popup, "player2_same") ? S_PLAYER2_SAME : S_MENU_OFF_TITLE));
-		} else if (!strcmp(shot_popup, "player2_same_off")) {
-			/* ...a friend's phone took player 2 from Same Buttons */
-			shot_notice_head = T(S_PLAYER2_SAME);
+			         T(!strcmp(shot_popup, "player2_turns") ? S_MULTIPLAYER_TURNS : S_MENU_OFF_TITLE));
+		} else if (!strcmp(shot_popup, "player2_turns_off")) {
+			/* ...a browser took player 2 from Take Turns */
+			shot_notice_head = T(S_MULTIPLAYER_TURNS);
 			snprintf(pbody, sizeof pbody, "%s", T(S_MENU_OFF_TITLE));
 		} else if (!strcmp(shot_popup, "multiplayer_radio")) {
 			shot_notice_head = T(S_MULTIPLAYER_ROW);
@@ -3448,14 +3425,10 @@ static void shot_compose_once(app *a)
 			shot_notice_head = T(S_MULTIPLAYER_ROW);
 			snprintf(pbody, sizeof pbody, "%s", T(S_PLAYER2_HINT));
 			shot_notice_key = "MENU";
-		} else if (!strcmp(shot_popup, "player2_waiting") || !strcmp(shot_popup, "player2_cable")) {
-			/* ...and the notice while the phone's Player 2 waits for a
-			 * friend (on the cable, a computer) */
-			shot_notice_head = T(S_PLAYER2_ROW);
-			snprintf(pbody, sizeof pbody,
-			         T(!strcmp(shot_popup, "player2_waiting") ? S_PLAYER2_PHONE_STATE
-			                                                  : S_PLAYER2_CABLE_STATE),
-			         T(S_PLAYER2_WAITING));
+		} else if (!strcmp(shot_popup, "player2_waiting")) {
+			/* ...and the notice while the browser is waited for */
+			shot_notice_head = T(S_MULTIPLAYER_ROW);
+			snprintf(pbody, sizeof pbody, "%s", T(S_PLAYER2_WAITING));
 		} else if (!strncmp(shot_popup, "link_", 5)) {
 			/* The Link Cable's (lop_notice): linked, lost, the other one
 			 * left */
