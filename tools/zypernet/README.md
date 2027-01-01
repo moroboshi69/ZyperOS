@@ -234,3 +234,34 @@ Both compare all 37 bytes. A unilateral exit closes the connection immediately.
 - For internet play, measure jitter and TCP loss stalls before choosing a transport.
   Evaluate authenticated datagrams with recent input history and acknowledgments.
   A relay, reconnection, peer discovery and late joins remain future work.
+
+## Proposed common module for all cores
+
+Give every core one multiplayer interface through Diatom.
+Make ZyperNet the single owner of the peer list, player assignments, compatibility results and session state.
+Keep one capability record per core and mode. Include port count, input types, timing, required content and tested features.
+The launcher reads these records and asks ZyperNet to host, join, pause, resume or leave.
+No menu or core needs a second list of multiplayer rules.
+
+| Mode | What ZyperNet carries | What the core controls |
+|---|---|---|
+| Shared console | Ordered controller samples and periodic checks | One emulated machine per peer, with the same state and inputs |
+| Linked consoles | Link data and pause signals | Separate machines, clocks, screens and saves |
+| Remote controller | Guest input and optional audio and video from the host | Only the host runs the game |
+| Native network | Packets between approved peers | The original console or game's network rules |
+
+The current experiment implements the first mode.
+For [Game Boy Link Cable](../../src/link.h), a transfer can occur inside a frame.
+Games can use different saves or compatible cartridge editions. A shared RAM check would reject a valid link.
+For [Player 2](../../src/p2.h), a phone can control the host without a local ROM.
+Apply exact content and RAM checks only where the mode requires them.
+
+Keep Wi-Fi, hotspot and USB setup in the existing device services.
+ZyperNet selects the connection and owns authentication, consent, connection loss and cleanup.
+Core adapters report what each machine can do. The shared module selects the features that both peers support.
+Use rollback only for cores that pass restore, replay and timing tests.
+Keep player IDs, controller ports and USB roles separate.
+
+First verify shared-console play on two handhelds.
+Then put the existing link and phone modes behind the same interface, one at a time.
+Keep their current compatibility, pause, recovery and save tests during migration.
