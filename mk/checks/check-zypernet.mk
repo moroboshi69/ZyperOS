@@ -1,10 +1,10 @@
 CHECKS += check-zypernet
 #| ZyperNet protocol experiment. Two players use delayed inputs or rollback.
 #| The tests check session setup, ROM transfer consent, checksums, controller ports,
-#| late inputs, lost connections and state differences.
+#| late inputs, lost connections, state differences and video pacing for each guest.
 
 ZN_SRC = src/zypernet/zypernet.c src/cableid.c
-ZN_HEADERS = src/zypernet/zypernet.h src/cableid.h
+ZN_HEADERS = src/zypernet/zypernet.h src/zypernet/stream.h src/cableid.h
 ZN_FLAGS = -std=gnu11 -Wall -Wextra -Werror -O2 -Isrc -Isrc/zypernet
 ZN_LAB = tools/zypernet
 ZN_OUT ?= build-native

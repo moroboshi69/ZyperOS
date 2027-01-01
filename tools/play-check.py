@@ -64,10 +64,9 @@ own: keydown, and Pointer Events of pointerType "touch". What it holds:
     one ends, off with its switch and remembered; two switches and the
     player's name in the bar in ten languages at 390, 360 and 320 wide
   - picture_off: switched off, Zyper falls asleep in the picture's place
-    and nothing on the page moves, the canvas holds still for a second
-    while the acks go on; off again, the page asks p2d for a KEY ('K'), and
-    the picture is the game's again from the frame it asked at, not the
-    codec's next KEY
+    and the server stops sending video. The controller still works.
+    A V1 request resumes with a complete picture, including the palette.
+    The worker and the main thread fallback must draw the same pixels.
   - left_and_back: a page left for another lets its place go at once, well
     before p2d's 5 s rule, and Back plays again
   - theme_from_handheld: the page is light or dark by the phone
@@ -481,6 +480,8 @@ def player(say, n):
 
 def draws_the_frames(tab, rig, fixture, say):
     check(tab.until('window.p2.frame > 0'), 'the first frame was drawn')
+    check(tab.js("window.p2.worker === true && window.__video[0] === 1"),
+          'the browser negotiated ZyperNet and uses the video worker')
     first = tab.js('window.p2.frame')
     check(tab.state() == player(say, 2), f"the page says it is player 2: {tab.state()!r}")
     check(rig.guests == 1, 'p2d has the page as player 2')
@@ -492,6 +493,48 @@ def draws_the_frames(tab, rig, fixture, say):
     check(tab.until(f'window.p2.frame > {first + 150}', 30), f'frames kept coming, 150 past {first}')
     ok, why = matches(fixture, *tab.drawn())
     check(ok, f'past a periodic KEY and the fixture going round, still the right frame{": " + why if why else ""}')
+
+
+def stream_pixels(tab, root):
+    """The actual Chrome worker and the fallback, across every format and size."""
+    for ext in ('bin', 'rgba'):
+        name = 'p2codec-stream.' + ext
+        shutil.copyfile(root / 'fixture' / name, root / 'web' / 'play' / name)
+    result = tab.js("""(async () => {
+        const [file, rgba] = await Promise.all(['bin', 'rgba'].map(async ext =>
+            new Uint8Array(await (await fetch('p2codec-stream.' + ext)).arrayBuffer())));
+        const v = new DataView(file.buffer), run = new Worker('decoder.js'), local = P2Decode();
+        const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', {willReadFrequently:true});
+        let at = 0, off = 0, frames = 0;
+        try {
+            while (at < file.length) {
+                const n = v.getUint32(at, true);
+                at += 4;
+                const copy = file.slice(at, at + n).buffer;
+                const worker = new Promise((resolve, reject) => {
+                    run.onerror = reject;
+                    run.onmessage = e => resolve(e.data);
+                    run.postMessage({frame:copy}, [copy]);
+                });
+                const [a, b] = await Promise.all([worker, local.read(file.slice(at, at + n).buffer)]);
+                if (!a || !b || a.w !== b.w || a.h !== b.h) return 'dimensions at ' + frames;
+                canvas.width = a.w;
+                canvas.height = a.h;
+                ctx.putImageData(new ImageData(new Uint8ClampedArray(a.pixels), a.w, a.h), 0, 0);
+                const px = ctx.getImageData(0, 0, a.w, a.h).data, other = new Uint8Array(b.pixels);
+                for (let k = 0; k < px.length; k++)
+                    if (px[k] !== rgba[off + k] || other[k] !== rgba[off + k]) return 'pixel at ' + (off + k);
+                run.postMessage({recycle:a.pixels}, [a.pixels]);
+                local.recycle(b.pixels);
+                at += n; off += px.length; frames++;
+            }
+            return off === rgba.length && frames > 0 ? 'exact' : 'truncated';
+        } finally { run.terminate(); }
+    })()""")
+    check(result == 'exact', f'worker, canvas and fallback match every source pixel: {result}')
+    check(tab.js("displayPixels(512,224).h === 448 && displayPixels(256,448).w === 512 && "
+                 "displayPixels(512,448).w === 512 && displayPixels(512,448).h === 448"),
+          'full SNES resolution keeps the display shape on both axes')
 
 
 def keyboard_to_pad(tab, rig, fixture, say):
@@ -1234,42 +1277,71 @@ def picture_off(tab, rig, fixture, say):
     check(name[0] and name[0] == name[1] and name[2] != 'none', f"with what is so under him: {name}")
     bad = apart(tab)
     check(not bad, f'its parts on the screen and clear of each other{": " + str(bad) if bad else ""}')
-    # A frame decoding as it was switched lands: the page takes its frames
-    # one after another, each acked when it is done, so two acks on, the
-    # one that was decoding is drawn. Then still over 60 more frames, a
-    # second of the feed's, counted in the page's acks rather than slept
-    # for (2026-11-24: a loaded machine drew one after 0.3 s)
-    acks = tab.js('window.p2.acks')
-    tab.until(f'window.p2.acks >= {acks + 2}')
+    # Give both in-flight pictures a chance to arrive. Count the producer's
+    # frames, independent of what the page acknowledges.
+    check(tab.js("window.__video.at(-1) === 0"), 'the phone asked the server to stop video')
     frame, _, px = tab.drawn()
-    acks = tab.js('window.p2.acks')
-    acked = tab.until(f'window.p2.acks >= {acks + 60}')
+    acks, count = tab.js('[window.p2.acks, window.__got.length]')
+    start = rig.frame
+    tab.key('x', True)
+    check(wait_for(lambda: rig.pad == A, PAD_WAIT), 'the A button still reaches the game')
+    tab.key('x', False)
+    check(wait_for(lambda: rig.pad == 0, PAD_WAIT), 'the A button releases with video off')
+    check(wait_for(lambda: rig.frame >= start + 60, 15), 'the game advanced 60 frames')
     frame2, _, px2 = tab.drawn()
-    check(acked and frame2 == frame and px2 == px,
-          f'the canvas held still while 60 frames were acked: frame {frame}, then {frame2}; '
-          f'acks {acks}, then {tab.js("window.p2.acks")}')
+    check(frame2 == frame and px2 == px, 'the picture did not change')
+    check(tab.js(f'window.p2.acks === {acks} && window.__got.length === {count}'),
+          'the server sent no video and the phone sent no picture acknowledgments')
     check(rig.guests == 1, 'and p2d still has player 2')
-    asks, at = tab.js('window.__asks'), rig.frame
-    got = tab.js('window.__got.length')
     tab.js("document.getElementById('picture').click()")
-    check(tab.until('!' + asleep), 'Picture off switched off shows the picture again')
+    check(tab.until('!' + asleep), 'Picture on shows the picture again')
     check(tab.until(f'window.p2.frame > {frame}'), 'and frames are drawn again')
-    # Its deltas skipped, it had no frame to add the next to: it asked p2d
-    # for a KEY once, and the KEY came among the next three frames (two may
-    # have been on their way as it asked), where the codec's own could have
-    # been up to 120 frames on. Counted in frames, as they came: by the
-    # share's frame number when this side looked, a loaded machine's own
-    # slowness counted against it (2026-11-24, 45 frames in 0.75 s).
-    first = tab.js('window.p2.frame')
-    check(tab.js('window.__asks') == asks + 1, f"it asked for a KEY ('K') once: {asks}, then {tab.js('window.__asks')}")
-    after = tab.js(f'window.__got.slice({got})')
-    k = after.index('K') if 'K' in after else None
-    key = next((i - k for i in range(k + 1, len(after)) if after[i] == 3), None) if k is not None else None
-    check(key is not None and key <= 3,
-          f'and the KEY came {key} frames after it asked, wanted 3 or fewer; '
-          f'drawn again from frame {first}, {first - at} past the share when it was switched')
+    check(tab.js(f'window.__video.at(-1) === 1 && window.__got[{count}] === 3'),
+          'the first picture after V1 has KEY and PAL')
     ok, why = matches(fixture, *tab.drawn())
     check(ok, f'the right frames{": " + why if why else ""}')
+
+
+def video_modes(tab, rig, fixture, say):
+    """A worker crash, visibility changes and fallback must preserve the pad and the picture."""
+    old = tab.js('window.__opens')
+    # Deliberately hold both outstanding pictures. No decoder result can
+    # release a slot. A pad press and release must still reach the game.
+    tab.js("""window.__stalled = 0;
+        window.__savedWorker = Worker;
+        window.Worker = class {
+            postMessage() { window.__stalled++; window.__failedDecoder = this; }
+            terminate() {}
+        };
+        document.getElementById('picture').click();
+        document.getElementById('picture').click()""")
+    if not check(tab.until('window.__stalled === 2', 4), 'both video slots are waiting on the decoder'):
+        return
+    frame = tab.js('window.p2.frame')
+    tab.key('x', True)
+    check(wait_for(lambda: rig.pad == A, 2), 'A reaches the game while every picture waits')
+    tab.key('x', False)
+    check(wait_for(lambda: rig.pad == 0, 2), 'release reaches the game before the decoder runs')
+    check(tab.js('window.p2.frame') == frame, 'neither input waited on a picture')
+    tab.js('window.__failedDecoder.onerror({preventDefault(){}})')
+    check(tab.until(f'window.p2.worker === false && window.p2.frame > {frame}'),
+          'the main thread recovers after a worker failure')
+    ok, why = matches(fixture, *tab.drawn())
+    check(ok, f'the fallback draws exact pixels: {why}')
+    tab.js("window.Worker = window.__savedWorker")
+    tab.key('x', True)
+    check(wait_for(lambda: rig.pad == A, PAD_WAIT), 'the fallback still sends the pad')
+    tab.js("""Object.defineProperty(document, 'hidden', {configurable: true, value: true});
+              document.dispatchEvent(new Event('visibilitychange'))""")
+    check(wait_for(lambda: rig.pad == 0, PAD_WAIT), 'a hidden tab releases its buttons')
+    tab.key('x', False)
+    check(tab.js("window.__video.at(-1) === 0"), 'the hidden tab stops video')
+    frame = tab.js('window.p2.frame')
+    tab.js("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+    check(tab.until(f'window.__video.at(-1) === 1 && window.p2.frame > {frame}'),
+          'the visible page has a picture again')
+    ok, why = matches(fixture, *tab.drawn())
+    check(ok and tab.js('window.__opens') == old, f'the same connection still draws exact pixels: {why}')
 
 
 def sound(browser, rig, say, root):
@@ -1292,6 +1364,12 @@ def sound(browser, rig, say, root):
         tab.touch('touchEnd', {})
         check(tab.until('window.p2.sound.asked'), 'the first touch turns it on')
         check(tab.until('window.p2.sound.played > 60'), f"and it plays: {tab.js('window.p2.sound.played')} pieces")
+        tab.js("document.getElementById('picture').click()")
+        got, acks = tab.js('[window.p2.sound.played, window.p2.acks]')
+        check(tab.until(f'window.p2.sound.played > {got + 20}'), 'sound continues without the picture')
+        check(tab.js(f'window.p2.acks <= {acks + 2}'), 'only outstanding pictures can arrive in audio mode')
+        tab.js("document.getElementById('picture').click()")
+        check(tab.until(f'window.p2.acks > {acks + 3}'), 'picture and sound together again')
         heard = tab.js('window.__heard')
         rows = [(a, b) for a, b in zip(heard, heard[1:]) if abs(b[0] - a[0] - a[1]) > 1e-4]
         gaps, left = tab.js('[window.p2.sound.gaps, window.p2.sound.left]')
@@ -1396,6 +1474,7 @@ AudioBufferSourceNode.prototype.start = function (when) {
 RECORD = """window.__pads = [];
 window.__padT = [];
 window.__got = [];
+window.__video = [];
 window.__asks = 0;
 window.__buzz = [];
 navigator.vibrate = (ms) => { window.__buzz.push(ms); return true; };
@@ -1427,6 +1506,8 @@ WebSocket.prototype.send = function (data) {
         window.__asks++;
         window.__got.push('K');
     }
+    if (data instanceof Uint8Array && data[0] === 0x56)
+        window.__video.push(data[1]);
     if (data instanceof Uint8Array && data[0] === 0x4e)
         window.__pins.push(String.fromCharCode(...data.subarray(1)));
     return RealSend.call(this, data);
@@ -1916,6 +1997,7 @@ def main():
         if check(tab.open(f'{rig.origin}/play/#{PIN}', before=RECORD), 'the page came up') and \
            check(tab.js('document.documentElement.lang') == LANG, "in the handheld's language"):
             run('draws_the_frames', draws_the_frames, tab, rig, fixture, say)
+            run('stream_pixels', stream_pixels, tab, tmp)
             run('no_pin_asked', no_pin_asked, tab, rig, fixture, say)
             run('keyboard_to_pad', keyboard_to_pad, tab, rig, fixture, say)
             # The keys were pressed on a phone, which has them from there: a
@@ -1933,6 +2015,7 @@ def main():
             run('keys_guide', keys_guide, browser, rig, say)
             tab.dt.call('Page.bringToFront')
             run('picture_off', picture_off, tab, rig, fixture, say)
+            run('video_modes', video_modes, tab, rig, fixture, say)
             run('left_and_back', left_and_back, tab, rig, fixture, say)
             run('theme_from_handheld', theme_from_handheld, browser, rig.origin, tmp / 'web', say)
             run('old_browser_message', old_browser_message, browser, rig.origin, say)

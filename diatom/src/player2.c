@@ -130,12 +130,14 @@ unsigned p2_players(void) { return g_players; }
 void p2_frame(const void *data, unsigned w, unsigned h, size_t pitch, int fmt)
 {
 	if (!g_base || !data || data == RETRO_HW_FRAME_BUFFER_VALID) return;
+	/* Keep the latest picture even when all guests switch theirs off.
+	 * A paused game has no next frame for a guest that switches back. */
 	p2s_write(g_base, data, w, h, pitch, fmt);
 }
 
 /* The game's sound for a guest: into the share's ring as it is made, a copy
- * and nothing else. Never a wait: with no guest, or a late one, it goes
- * over the oldest (p2share.h). The rate is the core's, said once a game. */
+ * and nothing else. A daemon with demand reporting asks only while at
+ * least one guest listens. The rate is the core's, said once a game. */
 static uint32_t g_sound_rate;
 
 void p2_sound_rate(unsigned rate) { g_sound_rate = rate; }
@@ -145,6 +147,8 @@ void p2_sound(const int16_t *stereo, size_t frames)
 	void *base = g_base;
 
 	if (!base || !g_sound_rate) return;
+	uint32_t demand = __atomic_load_n(&((p2s_head *)base)->demand, __ATOMIC_ACQUIRE);
+	if (demand && !(demand & P2S_AUDIO)) return;
 	p2s_sound_write(base, stereo, frames, g_sound_rate);
 }
 
@@ -166,7 +170,7 @@ void p2_pads(unsigned now_ms, uint32_t pads[P2S_GUESTS])
 	live = hd && g_beat_seen && now_ms - g_beat_ms < P2_BEAT_MS;
 	for (unsigned k = 0; k < P2S_GUESTS; k++)
 		pads[k] = live && k + 1 < g_players
-		          ? __atomic_load_n(&hd->pad[k], __ATOMIC_RELAXED) & g_buttons : 0;
+		          ? p2s_pad_take(hd, k) & g_buttons : 0;
 }
 
 void p2_abandon(void)

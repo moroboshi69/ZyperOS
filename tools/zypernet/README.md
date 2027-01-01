@@ -1,12 +1,17 @@
 # ZyperNet 1
 
+[Phone as Player 2](STREAMING.md) uses ZyperNet streaming in the existing browser and server.
+The following experiment covers the separate shared-console mode.
+
+## Shared console
+
 Two handhelds run the same game. The host controls P1 on both machines.
 The guest controls P2 on both machines. Each machine draws its own video and plays its own audio.
 
 **Status.** This experiment includes a [C library](../../src/zypernet/zypernet.h) and a [standalone lab](lab.c).
-The launcher and Diatom do not start ZyperNet. The lab needs an active IP link and two trusted peers.
+The launcher and Diatom do not start the shared-console lab. The lab needs an active IP link and two trusted peers.
 It accepts the default FCEUmm and Snes9x 2010 cores.
-No release image includes this experiment.
+The normal build excludes the shared-console lab.
 
 ## What Cheetah contributes
 
@@ -250,7 +255,7 @@ No menu or core needs a second list of multiplayer rules.
 | Remote controller | Guest input and optional audio and video from the host | Only the host runs the game |
 | Native network | Packets between approved peers | The original console or game's network rules |
 
-The current experiment implements the first mode.
+The lab implements the first mode. The Player 2 server uses ZyperNet video pacing in the third mode.
 For [Game Boy Link Cable](../../src/link.h), a transfer can occur inside a frame.
 Games can use different saves or compatible cartridge editions. A shared RAM check would reject a valid link.
 For [Player 2](../../src/p2.h), a phone can control the host without a local ROM.

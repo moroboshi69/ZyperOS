@@ -88,7 +88,45 @@ typedef struct {
 	p2s_slot slot[P2S_SLOTS];
 	uint32_t sound_rate;       /* Diatom: the ring's samples a second, 0 = none yet */
 	uint32_t sound_at;         /* Diatom: samples written since the start, going round at 2^32 */
+	/* Extensions in the reserved page. A zero demand word means a legacy
+	 * daemon: use pad[] and keep the sound ring running. */
+	uint32_t demand;
+	uint32_t input[P2S_GUESTS]; /* held bits below, unconsumed presses above */
 } p2s_head;
+
+#define P2S_INPUT  1u  /* input[] valid */
+#define P2S_AUDIO  2u  /* at least one guest wants sound */
+
+/* The daemon updates held buttons and adds rising edges in one atomic word.
+ * A down and up between two polls (or in one TCP read) reach one frame.
+ * The old pad words keep their exact meaning for an older Diatom. */
+static inline void p2s_pad_put(p2s_head *hd, unsigned k, uint32_t held, uint32_t seen)
+{
+	uint32_t old = __atomic_load_n(&hd->input[k], __ATOMIC_RELAXED);
+	uint32_t next;
+
+	do {
+		next = held | (old & 0xffff0000u) | ((seen & ~old) << 16);
+	} while (!__atomic_compare_exchange_n(&hd->input[k], &old, next, false,
+	                                      __ATOMIC_RELAXED, __ATOMIC_RELAXED));
+	__atomic_store_n(&hd->pad[k], held, __ATOMIC_RELAXED);
+}
+
+/* Disconnect and timeout cancel unconsumed taps too. */
+static inline void p2s_pad_clear(p2s_head *hd, unsigned k)
+{
+	__atomic_store_n(&hd->input[k], 0u, __ATOMIC_RELAXED);
+	__atomic_store_n(&hd->pad[k], 0u, __ATOMIC_RELAXED);
+}
+
+static inline uint32_t p2s_pad_take(p2s_head *hd, unsigned k)
+{
+	if (!(__atomic_load_n(&hd->demand, __ATOMIC_ACQUIRE) & P2S_INPUT))
+		return __atomic_load_n(&hd->pad[k], __ATOMIC_RELAXED);
+	uint32_t v = __atomic_load_n(&hd->input[k], __ATOMIC_RELAXED);
+	if (v >> 16) v = __atomic_fetch_and(&hd->input[k], 0xffffu, __ATOMIC_RELAXED);
+	return (v | (v >> 16)) & 0xffffu;
+}
 
 /* What SETPLAYER2 asked for, as the share holds it: the buttons within the
  * ceiling, the NES's when none is left (or none was asked); 2 to

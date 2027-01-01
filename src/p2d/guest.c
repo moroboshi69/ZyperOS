@@ -47,6 +47,8 @@ void guest_open(guest *g, int fd, long now_ms)
 	g->out_cap = cap;
 	g->fd = fd;
 	g->in_ms = now_ms;
+	g->picture = true;
+	zn_stream_reset(&g->pace);
 	/* httpd's sockets are non-blocking already; this file does not lean on
 	 * that being so */
 	if (fl >= 0) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
@@ -136,9 +138,11 @@ bool guest_ready(guest *g)
 	/* Writable now, so the frame encoded next starts out at once rather
 	 * than waiting, stale, behind a full socket */
 	p.fd = g->fd;
-	p.events = POLLOUT;
+	/* A button can arrive while another phone gets its picture.
+	 * Read it on the next pass before starting compression. */
+	p.events = POLLIN | POLLOUT;
 	p.revents = 0;
-	return poll(&p, 1, 0) == 1 && (p.revents & POLLOUT);
+	return poll(&p, 1, 0) == 1 && (p.revents & POLLOUT) && !(p.revents & POLLIN);
 }
 
 uint8_t *guest_frame_room(guest *g, size_t *cap)
@@ -203,6 +207,7 @@ void guest_frame_put(guest *g, size_t len, uint32_t frame, long now_ms)
 	g->out_end = GUEST_HEAD + len;
 	g->last_frame = frame;
 	if (g->nflight == 0) g->wait_ms = now_ms;
+	if (g->stream) zn_stream_sent(&g->pace, frame, now_ms);
 	if (g->nflight < GUEST_FLIGHT) g->flight[g->nflight++] = frame;
 	if (!flush(g, &moved)) g->dead = true;
 }
@@ -228,11 +233,21 @@ static uint32_t le32(const uint8_t *p)
  * an ack the guest repeats or skips cannot open the window wider than two. */
 static void acked(guest *g, uint32_t frame)
 {
-	int k = 0;
-
-	for (int i = 0; i < g->nflight; i++)
-		if ((int32_t)(g->flight[i] - frame) > 0) g->flight[k++] = g->flight[i];
-	g->nflight = k;
+	int count = 0;
+	for (int i = 0; i < g->nflight; i++) {
+		if (!g->stream) {
+			/* Legacy ACKs include a number beyond the last frame. */
+			if ((int32_t)(g->flight[i] - frame) <= 0) count = i + 1;
+		} else if (g->flight[i] == frame) {
+			count = i + 1;
+			g->wait_ms = g->in_ms;
+			break;
+		}
+	}
+	if (count) {
+		g->nflight -= count;
+		memmove(g->flight, g->flight + count, (size_t)g->nflight * sizeof g->flight[0]);
+	}
 }
 
 /* One message; false to stop reading (the guest is closing or dead) */
@@ -251,15 +266,18 @@ static bool message(guest *g, const ws_msg *m, guest_news *news)
 		}
 		return !g->dead;
 	case OP_PONG:
-		return true;               /* nothing here pings, so nothing to match */
+		return true;               /* take() already recorded its arrival */
 	}
 	if (g->closing) return true;   /* on its way before it heard our close */
 	if (m->opcode == OP_BINARY && m->len == 5 && m->data[0] == 'A') {
-		acked(g, le32(m->data + 1));
+		uint32_t frame = le32(m->data + 1);
+		if (g->stream) zn_stream_ack(&g->pace, frame, g->in_ms);
+		acked(g, frame);
 		return true;
 	}
 	if (m->opcode == OP_BINARY && m->len == 3 && m->data[0] == 'P') {
 		news->pad = m->data[1] | m->data[2] << 8;
+		news->seen |= (uint32_t)news->pad;
 		return true;
 	}
 	if (m->opcode == OP_BINARY && m->len == 1 && m->data[0] == 'K') {
@@ -268,6 +286,11 @@ static bool message(guest *g, const ws_msg *m, guest_news *news)
 	}
 	if (m->opcode == OP_BINARY && m->len == 2 && m->data[0] == 'U' && m->data[1] <= 1) {
 		news->sound = m->data[1];
+		return true;
+	}
+	if (m->opcode == OP_BINARY && m->len == 2 && m->data[0] == 'V' && m->data[1] <= 1) {
+		news->video = m->data[1];
+		if (!news->video) news->video_off = true;
 		return true;
 	}
 	/* The PIN: only the first in a poll is looked at, so a page that sends
@@ -337,34 +360,47 @@ static bool take(guest *g, long now_ms, guest_news *news)
 
 long guest_silent_since(const guest *g)
 {
-	return g->wait_ms > g->in_ms ? g->wait_ms : g->in_ms;
+	return !g->stream && g->wait_ms > g->in_ms ? g->wait_ms : g->in_ms;
 }
 
 bool guest_asleep(const guest *g, long now_ms)
 {
 	char b;
 
-	if (g->fd < 0 || g->dead || g->nflight == 0 || now_ms - guest_silent_since(g) < GUEST_NAP_MS) return false;
+	if (g->fd < 0 || g->dead || (!g->stream && g->nflight == 0) || now_ms - guest_silent_since(g) < GUEST_NAP_MS) return false;
 	return recv(g->fd, &b, 1, MSG_PEEK | MSG_DONTWAIT) < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
 }
 
 bool guest_poll(guest *g, long now_ms, guest_news *news)
 {
 	news->pad = -1;
+	news->seen = 0;
+	news->video = -1;
+	news->video_off = false;
 	news->key = false;
 	news->sound = -1;
 	news->moved = false;
 	news->pin_said = false;
 	news->pin_len = 0;
 	if (g->fd < 0 || g->dead) return gone(g, "dead");
-	if (!flush(g, &news->moved)) return gone(g, "a send to it failed");
+	/* Input before a pending picture. A silent ZyperNet player may just
+	 * be watching a paused game, or using only the pad. */
 	if (!take(g, now_ms, news) || g->dead) return gone(g, "gone");
+	if (g->stream && !g->closing && now_ms - g->in_ms >= GUEST_PING_MS &&
+	    now_ms - g->ping_ms >= GUEST_PING_MS) {
+		if (!ctl_put(g, OP_PING, "", 0)) return gone(g, "no room for ping");
+		g->ping_ms = now_ms;
+	}
 	if (!flush(g, &news->moved) || g->dead) return gone(g, "a send to it failed");   /* a pong or a close */
 	/* Gone without a word (guest.h): no close to wait for, nobody to hear it */
-	if (g->nflight > 0 && now_ms - guest_silent_since(g) >= GUEST_QUIET_MS) {
+	if ((g->stream || g->nflight > 0) && now_ms - guest_silent_since(g) >= GUEST_QUIET_MS) {
 		g->quiet_ms = guest_silent_since(g);
-		return gone(g, "5 s silent with a frame not acked");
+		return gone(g, g->stream ? "5 s silent after ping" : "5 s silent with a frame not acked");
 	}
+	/* The browser answers ping even if its decoder is stuck. Only a real
+	 * ACK advances the video deadline. A pad-only guest owes no picture. */
+	if (g->stream && g->picture && g->nflight && now_ms - g->wait_ms >= GUEST_QUIET_MS)
+		return gone(g, "5 s without picture progress");
 	if (g->closing && !g->out_end && !g->snd_end && !g->ctl_len) {
 		if (g->heard) return gone(g, "closed");
 		if (!g->shut) {

@@ -5361,7 +5361,7 @@ build-native/webtheme-check: tools/webtheme-check.c src/webtheme.c src/webtheme.
 # and two makes writing one binary at once under make check's parallel run
 # was a race. check-prep builds them first, so neither check builds them then.
 P2D_SRC = $(wildcard src/p2d/*.c) src/httpd.c src/cardwork.c src/captive.c src/captivedns.c src/sha1.c
-build-native/p2d: $(P2D_SRC) $(wildcard src/p2d/*.h) src/httpd.h src/captive.h src/captivedns.h src/p2share.h \
+build-native/p2d: $(P2D_SRC) $(wildcard src/p2d/*.h) src/zypernet/stream.h src/httpd.h src/captive.h src/captivedns.h src/p2share.h \
                   src/monoclock.h src/xfer.h
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O2 -g \

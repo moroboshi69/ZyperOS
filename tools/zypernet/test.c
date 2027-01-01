@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* A scripted peer and a small deterministic core. No sockets or game files. */
 #include "zypernet.h"
+#include "stream.h"
 #include "cableid.h"
 #include "p2.h"
 
@@ -232,8 +233,35 @@ static void start(void)
 	TEST(zn_ready(session, &core, RATE) == ZN_OK);
 }
 
+static void pacing(void)
+{
+	zn_stream s = {0}, fast = {0};
+	TEST(zn_stream_due(&s, 0));
+	/* Continuous 80 ms round trips, then a link that clears. */
+	for (int i = 0; i < 32; i++) {
+		zn_stream_sent(&s, i, 100 * i);
+		zn_stream_ack(&s, i, 100 * i + 80);
+	}
+	zn_stream_sent(&s, UINT32_MAX, 3200);
+	TEST(!zn_stream_due(&s, 3217) && zn_stream_due(&s, 3240));
+	zn_stream_sent(&s, 0, 3240);
+	zn_stream_ack(&s, 0, 3244);
+	TEST(!s.count && zn_stream_due(&fast, 3244));
+	/* Stale, unknown and duplicate replies must not change pacing. */
+	unsigned previous = s.rtt_ms;
+	zn_stream_ack(&s, UINT32_MAX, 3500);
+	zn_stream_ack(&s, 0, 3550);
+	TEST(s.rtt_ms == previous);
+	zn_stream_sent(&s, 1, 3600);
+	zn_stream_ack(&s, 1, 3604);
+	TEST(zn_stream_due(&s, 3616));
+	zn_stream_reset(&s);
+	TEST(zn_stream_due(&s, 3600) && !s.count && !s.rtt_ms);
+}
+
 int main(void)
 {
+	pacing();
 	cableid_sha256(rom, sizeof rom, sha);
 	profiles();
 	negotiation();

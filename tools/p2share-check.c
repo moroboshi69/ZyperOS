@@ -166,6 +166,30 @@ static void layout(void)
 	CHECK(offsetof(p2s_head, pad_beat) == 36);
 	CHECK(offsetof(p2s_head, guests) == 40);
 	CHECK(offsetof(p2s_head, slot) == 44);
+	CHECK(offsetof(p2s_head, sound_rate) == 92 && offsetof(p2s_head, sound_at) == 96);
+	CHECK(offsetof(p2s_head, demand) == 100 && offsetof(p2s_head, input) == 104);
+}
+
+static void pad_edges(void)
+{
+	p2s_head *hd = fresh();
+
+	hd->pad[0] = 8;
+	CHECK(p2s_pad_take(hd, 0) == 8); /* legacy daemon */
+	hd->demand = P2S_INPUT;
+	p2s_pad_put(hd, 0, 0, 1);       /* press and release in one read */
+	CHECK(hd->pad[0] == 0 && p2s_pad_take(hd, 0) == 1 && !p2s_pad_take(hd, 0));
+	p2s_pad_put(hd, 0, 8, 8);
+	p2s_pad_put(hd, 0, 1, 1);
+	CHECK(p2s_pad_take(hd, 0) == 9 && p2s_pad_take(hd, 0) == 1);
+	p2s_pad_put(hd, 0, 1, 1);       /* held repeat followed by release */
+	p2s_pad_put(hd, 0, 0, 0);
+	CHECK(!p2s_pad_take(hd, 0));
+	p2s_pad_put(hd, 0, 1, 1);
+	p2s_pad_put(hd, 1, 8, 8);
+	p2s_pad_clear(hd, 0);
+	CHECK(!hd->pad[0] && !p2s_pad_take(hd, 0) && p2s_pad_take(hd, 1) == 8);
+	free(hd);
 }
 
 /* The rule for what SETPLAYER2 asks, which Diatom applies and p2d and the
@@ -321,6 +345,7 @@ int main(void)
 	three_slots_rotate();
 	too_big_refused();
 	layout();
+	pad_edges();
 	buttons_and_players();
 	slow_reader_costs_nothing();
 	sound_ring();

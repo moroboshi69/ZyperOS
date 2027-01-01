@@ -24,13 +24,13 @@
  * waits 30 s) or "closed" (too many wrong PINs for this code: a new one on
  * the handheld), the PIN, below.
  * To it, binary only: 'A' and a frame's number once that frame is drawn, 'P'
- * and the buttons held, 'K' for a KEY next when it has no frame to add a
+ * and the buttons held, 'V' and 1 or 0 for picture on or off with ZyperNet,
+ * 'K' for a KEY next when it has no frame to add a
  * delta to, 'U' and 1 or 0 for the game's sound too or no more of it, 'N' and
  * the PIN's digits when it is asked for them. The sound comes as a binary
  * message of its own ('U', src/p2d/sound.h) to a page that asked. p2d sends a frame only while fewer than two wait
  * for their ack, and drops a guest that holds one unacked and says nothing
- * for 5 s, so every frame is acked, drawn or not: with Picture off or the
- * tab hidden, at once.
+ * for 5 s. The page acks any in-flight pictures even when it stops video.
  *
  * The first thing it asks is whether the browser can unpack a frame at all
  * (raw deflate: Safari 16.4, Chrome 103). Above that question only the words
@@ -86,87 +86,112 @@ function show(s, player) {
 
 /* ---- the picture --------------------------------------------------------- */
 
-const KEY = P2PIC.KEY, PAL = P2PIC.PAL;
 const canvas = $('screen');
 const ctx = canvas.getContext('2d', { alpha: false });
-/* The picture: its palette and the last frame, as picture.js keeps them
- * (pic.idx is null while there is no frame to add a delta to) */
-const pic = P2PIC.make();
-let image = null, words32 = null;
 let pictureOn = true;
-
 const drawing = () => pictureOn && !document.hidden;
 
-/* Raw deflate, as the codec writes it */
-async function inflate(bytes) {
-	const out = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-	return new Uint8Array(await new Response(out).arrayBuffer());
-}
-
-function paint() {
-	if (!image || canvas.width !== pic.w || canvas.height !== pic.h) {
-		canvas.width = pic.w;
-		canvas.height = pic.h;
-		image = ctx.createImageData(pic.w, pic.h);
-		words32 = new Uint32Array(image.data.buffer);
+function paint({ w, h, pixels }, frame) {
+	if (canvas.width !== w || canvas.height !== h) {
+		canvas.width = w;
+		canvas.height = h;
 		place();
 	}
-	P2PIC.words(pic, words32);
-	ctx.putImageData(image, 0, 0);
+	ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels), w, h), 0, 0);
+	p2.frame = frame;
 }
 
-/* 'K': a KEY next, from p2d at once, rather than the codec's own up to 120
- * frames on. Once until a KEY comes. */
+function ack(sock, n) {
+	if (sock !== ws || sock.readyState !== WebSocket.OPEN) return;
+	sock.send(Uint8Array.of(0x41, n & 255, n >>> 8 & 255, n >>> 16 & 255, n >>> 24));
+	p2.acks++;
+}
+
+/* A worker owns the delta chain for one continuous run of pictures. The
+ * two-frame socket window bounds work queued here too. Closing the reader
+ * retires any in-flight pictures in order, so a late result cannot paint
+ * over a new session. */
+function reader(sock) {
+	const pending = [];
+	let worker, fallback, closed = false;
+	function done(result) {
+		if (closed || sock !== ws) return;
+		const n = pending.shift();
+		if (!result) askKey(sock);
+		else {
+			if (drawing()) paint(result, n);
+			const buf = result.pixels;
+			if (worker) worker.postMessage({ recycle: buf }, [buf]);
+			else fallback.recycle(buf);
+		}
+		ack(sock, n);
+	}
+	function drain() {
+		if (worker) worker.terminate();
+		worker = null;
+		for (const n of pending) ack(sock, n);
+		pending.length = 0;
+	}
+	if (sock.zypernet && !sock.workerFailed && typeof Worker === 'function') {
+		try {
+			worker = new Worker('decoder.js');
+			worker.onmessage = e => { if (worker) done(e.data); };
+			worker.onerror = e => {
+				e.preventDefault();
+				if (closed || sock !== ws || !worker) return;
+				sock.workerFailed = true;
+				drain();
+				sock.keyAsked = false;
+				askKey(sock);
+				fallback = P2Decode();
+				p2.worker = false;
+			};
+		} catch (e) { sock.workerFailed = true; }
+	}
+	p2.worker = !!worker;
+	if (!worker) fallback = P2Decode();
+	return {
+		read(buf, n) {
+			pending.push(n);
+			if (worker) worker.postMessage({ frame: buf }, [buf]);
+			else fallback.read(buf).then(done);
+		},
+		close() { closed = true; drain(); }
+	};
+}
+
 function askKey(sock) {
-	if (!sock || sock.keyAsked || sock.readyState !== WebSocket.OPEN) return;
+	if (sock.keyAsked || sock.readyState !== WebSocket.OPEN) return;
 	sock.keyAsked = true;
 	sock.send(Uint8Array.of(0x4b));
 }
 
-/* Drawing again (Picture switched on again, the tab shown) with no frame to
- * add a delta to: the KEY asked for now, so the picture is back at once */
-function resume() {
-	if (drawing() && !pic.idx) askKey(ws);
+/* The playing status negotiates V. Earlier hosts and the site demo only
+ * know K. Their frames still need acknowledgments with the picture off. */
+function pictureAsk() {
+	const sock = ws;
+	if (!sock || state !== 'playing' || sock.readyState !== WebSocket.OPEN) return;
+	const on = drawing();
+	if (sock.picture === on) return;
+	const first = sock.picture === undefined;
+	sock.picture = on;
+	sock.keyAsked = false;
+	if (sock.video) sock.video.close();
+	sock.video = on ? reader(sock) : null;
+	if (sock.zypernet) {
+		sock.keyAsked = on;  /* V1 supplies a complete picture */
+		sock.send(Uint8Array.of(0x56, on ? 1 : 0));
+	} else if (on && !first) askKey(sock);
 }
 
-/* One frame message from `sock`, in its turn: a delta needs the frame before
- * it, so connect() chains them one after another. A frame that is not drawn
- * (Picture off, the tab hidden) leaves no frame to add the next delta to, so
- * the page asks for a KEY (askKey) as it draws again, and at the first delta
- * it has nothing to add to. Its palette is kept either way, since a KEY
- * carries one only when a color is new. */
-async function frame(sock, buf) {
-	const b = new Uint8Array(buf);
-	if (b.length < 10 || b[0] !== 0x46) return;
-	const n = new DataView(buf).getUint32(6, true);
-	try {
-		await take(sock, b, n);
-	} catch (e) {
-		pic.idx = null;         /* a frame that did not unpack: the next delta asks for a KEY */
-	}
-	if (sock.readyState === WebSocket.OPEN) {
-		sock.send(Uint8Array.of(0x41, n & 255, n >>> 8 & 255, n >>> 16 & 255, n >>> 24));
-		p2.acks++;
-	}
-}
-
-async function take(sock, b, n) {
-	const v = new DataView(b.buffer);
-	const flags = b[1], w = v.getUint16(2, true), h = v.getUint16(4, true);
-	let at = 10;
-	if (flags & PAL) at = P2PIC.palette(pic, b, at);
-	if (flags & KEY) sock.keyAsked = false;
-	if (!drawing()) {
-		pic.idx = null;
-		return;
-	}
-	if (!P2PIC.fits(pic, flags, w, h)) {
-		askKey(sock);
-		return;
-	}
-	P2PIC.add(pic, flags, w, h, await inflate(b.subarray(at)));
-	paint();
-	p2.frame = n;
+function frame(sock, buf) {
+	if (buf.byteLength < 10) return;
+	const v = new DataView(buf);
+	if (v.getUint8(0) !== 0x46) return;
+	const n = v.getUint32(6, true);
+	if (v.getUint8(1) & P2PIC.KEY) sock.keyAsked = false;
+	if (!sock.video || sock.keyAsked) ack(sock, n);
+	else sock.video.read(buf, n);
 }
 
 /* ---- the pad ------------------------------------------------------------ */
@@ -287,11 +312,19 @@ function box(e, x, y, w, h) {
 /* Every part where pad.js's layout has it, for the screen as it is now: at
  * the start, and when the screen turns or changes size, the game's buttons
  * or its picture's size change */
+/* One high-resolution axis on SNES uses rectangular pixels. Give the
+ * other axis two display cells, keeping every source sample on the canvas. */
+function displayPixels(w, h) {
+	if (w >= 480 && h < 400) return { w, h: h * 2 };
+	if (h >= 400 && w < 480) return { w: w * 2, h };
+	return { w, h };
+}
+
 function place() {
 	const g = game.getBoundingClientRect();
 	if (g.width <= 0 || g.height <= 0) return;
 	const o = { inset: safeArea(), dpr: window.devicePixelRatio || 1,
-		picture: { w: canvas.width, h: canvas.height }, has };
+		picture: displayPixels(canvas.width, canvas.height), has };
 	/* A computer's keys beside the buttons, and the arrows under the d-pad;
 	 * a page that shows them itself (the site's demo) has no button for them */
 	guided = keyboard() && $('keysbtn').getAttribute('aria-pressed') === 'true';
@@ -839,8 +872,7 @@ function soundPiece(b) {
 const RETRY_MS = 2000, BACK_MS = 250;
 
 function connect() {
-	const sock = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/p2ws');
-	let frames = Promise.resolve();
+	const sock = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/p2ws?zypernet=1');
 	let opened = false;
 	sock.binaryType = 'arraybuffer';
 	sock.onopen = () => {
@@ -849,13 +881,14 @@ function connect() {
 		sendPad();
 	};
 	sock.onmessage = (e) => {
+		if (ws !== sock) return;
 		if (typeof e.data !== 'string') {
 			const buf = e.data;
 			if (new Uint8Array(buf, 0, Math.min(1, buf.byteLength))[0] === 0x55) {
 				soundPiece(new Uint8Array(buf));
 				return;
 			}
-			frames = frames.then(() => frame(sock, buf));
+			frame(sock, buf);
 			return;
 		}
 		let msg = null;
@@ -879,10 +912,11 @@ function connect() {
 		} else if (s === 'playing') {
 			gateDown();
 			/* A new player's first frame is a KEY with its palette */
-			pic.idx = null;
+			if (sock.picture === undefined) sock.zypernet = msg.zypernet === 1;
 			/* The game's buttons, which p2d names; an NES's if it does not */
 			setButtons(typeof msg.buttons === 'number' ? msg.buttons : NES);
 			show('playing', Number.isInteger(msg.player) ? msg.player : 2);
+			pictureAsk();
 			if (canSound !== (msg.sound === 1)) {
 				canSound = msg.sound === 1;
 				$('soundsw').hidden = !canSound;
@@ -903,6 +937,7 @@ function connect() {
 		/* A socket the page closed itself as it was left (pagehide) */
 		if (ws !== sock) return;
 		ws = null;
+		if (sock.video) sock.video.close();
 		/* The gate waits for a PIN, not for a try: a typed one that got no
 		 * answer is said so, and typed again */
 		if (!gate.hidden) {
@@ -925,6 +960,7 @@ function leave() {
 	clearTimeout(retry);
 	const sock = ws;
 	ws = null;
+	if (sock && sock.video) sock.video.close();
 	if (sock) sock.close();
 }
 
@@ -1020,7 +1056,7 @@ function play() {
 	});
 	if (MOUSE.addEventListener) MOUSE.addEventListener('change', keyboardHere);
 	$('keysbtn').addEventListener('click', () => keysShow(!guided));
-	document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); else resume(); soundAsk(); });
+	document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); pictureAsk(); soundAsk(); });
 	window.addEventListener('pagehide', leave);
 	window.addEventListener('pageshow', back);
 
@@ -1032,10 +1068,10 @@ function play() {
 	 * pad. Nothing on the page moves: Zyper sleeps where the picture was. */
 	$('picture').addEventListener('change', (e) => {
 		pictureOn = e.target.checked;
+		pictureAsk();
 		game.classList.toggle('picoff', !pictureOn);
 		place();
 		sleep();
-		resume();
 	});
 	if (still.addEventListener) still.addEventListener('change', sleep);
 	/* Sound, as the phone was left */

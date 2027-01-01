@@ -20,4 +20,6 @@ CHECKS += check-p2d
 #| after ten in all for the PIN, from any addresses, 30 s later too, that count kept in `--wrong`'s
 #| file and a p2d started again going on from it (a stop and a start gives no new count), a
 #| browser silent at the door closed after 5 s, no PIN in the log, and with no `--pin` an `N` is
-#| nothing
+#| nothing.
+#| ZyperNet tests cover independent audio and video requests, resume during pause, quick taps,
+#| idle connections, a stalled decoder and a return to the legacy protocol.

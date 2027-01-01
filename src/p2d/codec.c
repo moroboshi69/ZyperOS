@@ -5,6 +5,7 @@
  * once the size is known. */
 #include "codec.h"
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <zlib.h>
@@ -26,8 +27,8 @@ struct p2c_enc {
 	unsigned since_key;
 	int need_key;
 	/* Frames with moves (p2c_moves) */
-	int moves;
-	int wide;			/* the last frame's pixels were 5-6-5 */
+	int moves, stream;
+	int wide;			/* 0 for palette, else WIDE and optional 1555 */
 	uint16_t *cur16, *prev16;
 	uint8_t *pack;			/* what deflate reads: the table, then the pixels */
 	uint32_t *half;			/* a row of a wide frame at half */
@@ -53,12 +54,27 @@ void p2c_reset(p2c_enc *e)
 	clear_palette(e);
 	e->w = e->h = 0;
 	e->need_key = 1;
+	e->raw_row = 0;
 	e->wide = 0;
 }
 
 void p2c_moves(p2c_enc *e)
 {
 	if (e) e->moves = 1;
+}
+
+void p2c_stream(p2c_enc *e)
+{
+	if (!e) return;
+	e->stream = 1;
+	p2c_reset(e);
+}
+
+void p2c_legacy(p2c_enc *e)
+{
+	if (!e) return;
+	e->stream = 0;
+	p2c_reset(e);
 }
 
 static void pk_runs(p2c_enc *e);
@@ -130,8 +146,11 @@ long p2c_encode(p2c_enc *e, const uint8_t *xrgb, unsigned w, unsigned h,
                 uint32_t frame, uint8_t *out, size_t cap)
 {
 	size_t n = (size_t)w * h;
-	if (!e || w == 0 || h == 0 || w > 0xFFFF || h > 0xFFFF || n > MAX_PIXELS || cap < P2C_HEAD) return -1;
-	if (e->moves) return encode_moves(e, xrgb, w, h, frame, out, cap);
+	if (!e || w == 0 || h == 0 || w > 0xFFFF || h > 0xFFFF || n > MAX_PIXELS || cap < P2C_HEAD) {
+		if (e && e->stream) p2c_reset(e);
+		return -1;
+	}
+	if (e->moves || e->stream) return encode_moves(e, xrgb, w, h, frame, out, cap);
 
 	if (n > e->cap) {
 		uint8_t *b[3];
@@ -558,6 +577,18 @@ static inline uint32_t from565(uint16_t v)
 	return ((r << 3 | r >> 2) << 16) | ((g << 2 | g >> 4) << 8) | (b << 3 | b >> 2);
 }
 
+static inline uint16_t to1555(uint32_t c)
+{
+	return (uint16_t)((c >> 9 & 0x7C00u) | (c >> 6 & 0x03E0u) | (c >> 3 & 0x001Fu));
+}
+
+static inline uint32_t from1555(uint16_t v)
+{
+	uint32_t r = v >> 10 & 31u, g = v >> 5 & 31u, b = v & 31u;
+
+	return ((r << 3 | r >> 2) << 16) | ((g << 3 | g >> 2) << 8) | (b << 3 | b >> 2);
+}
+
 /* The moved pixel of the last frame, 0 off the picture */
 static inline uint16_t moved(const uint16_t *prev, unsigned w, unsigned h, int x, int y)
 {
@@ -566,7 +597,7 @@ static inline uint16_t moved(const uint16_t *prev, unsigned w, unsigned h, int x
 
 /* A row of a block, x0 to x1 of row y, against the last frame moved by (dx,
  * dy): the part of it that has a pixel there, as xa to xb, and that pixel's
- * row (NULL when the whole row is off the picture) */
+ * row starting at xa (NULL when the whole row is off the picture) */
 static inline const uint16_t *moved_row(const uint16_t *prev, unsigned w, unsigned h, unsigned x0, unsigned x1,
                                         unsigned y, int dx, int dy, unsigned *xa, unsigned *xb)
 {
@@ -578,7 +609,7 @@ static inline const uint16_t *moved_row(const uint16_t *prev, unsigned w, unsign
 	}
 	*xa = (unsigned)a;
 	*xb = (unsigned)b;
-	return prev + (size_t)sy * w + dx;
+	return prev + (size_t)sy * w + (unsigned)(a + dx);
 }
 
 /* 0, 1, -1, 2, -2 ...: no move first, so a tie stays still */
@@ -706,7 +737,7 @@ static unsigned block_miss(const p2c_enc *e, unsigned w, unsigned h, unsigned x0
 		const uint16_t *p = moved_row(e->prev16, w, h, x0, x1, y, dx, dy, &xa, &xb);
 
 		for (unsigned x = x0; x < (p ? xa : x1); x++) miss += c[x] != 0;
-		for (unsigned x = xa; x < xb; x++) miss += c[x] != p[x];
+		for (unsigned x = xa; x < xb; x++) miss += c[x] != p[x - xa];
 		for (unsigned x = xb; x < x1; x++) miss += c[x] != 0;
 	}
 	return miss;
@@ -725,7 +756,7 @@ static void block_delta(const p2c_enc *e, unsigned w, unsigned h, unsigned x0, u
 		uint8_t *o = px + ((size_t)y * w + x0) * (two ? 2u : 1u);
 
 		for (unsigned x = x0; x < (p ? xa : x1); x++) d[x - x0] = c[x];
-		for (unsigned x = xa; x < xb; x++) d[x - x0] = (uint16_t)(c[x] ^ p[x]);
+		for (unsigned x = xa; x < xb; x++) d[x - x0] = (uint16_t)(c[x] ^ p[x - xa]);
 		for (unsigned x = xb; x < x1; x++) d[x - x0] = c[x];
 		if (two) {
 			for (unsigned i = 0; i < len; i++) {
@@ -739,13 +770,20 @@ static void block_delta(const p2c_enc *e, unsigned w, unsigned h, unsigned x0, u
 }
 
 /* The table into t and the delta's bytes after it: the table's length */
-static size_t delta_moves(p2c_enc *e, unsigned w, unsigned h, uint8_t *t)
+static size_t delta_moves(p2c_enc *e, unsigned w, unsigned h, uint8_t *t, size_t changed)
 {
 	int mx[MOVES], my[MOVES];
-	unsigned nv = find_moves(e, w, h, mx, my), bx = (w + BLOCK - 1) / BLOCK, two = e->wide ? 2u : 1u;
+	unsigned bx = (w + BLOCK - 1) / BLOCK, two = e->wide ? 2u : 1u;
+	/* Less than a band changed: send the palette XOR directly. */
+	unsigned nv = e->stream && !e->wide && changed < BLOCK ? 1 : find_moves(e, w, h, mx, my);
 	size_t o = 0;
 	uint8_t *px;
 
+	/* No scrolling layer: the palette delta needs no block table. */
+	if (e->stream && !e->wide && nv == 1) {
+		for (size_t i = 0; i < (size_t)w * h; i++) t[i] = (uint8_t)(e->cur16[i] ^ e->prev16[i]);
+		return 0;
+	}
 	t[o++] = (uint8_t)nv;
 	for (unsigned k = 1; k < nv; k++) {
 		t[o++] = (uint8_t)(int8_t)mx[k];
@@ -805,18 +843,21 @@ static int map_row(p2c_enc *e, const uint8_t *row, unsigned w, uint16_t *o, uint
 	return 0;
 }
 
-/* A row's colors as 5-6-5 into o: their sum */
-static uint32_t wide_row(const uint8_t *row, unsigned w, uint16_t *o)
+/* The native 16-bit words and their sum. A stream also checks the
+ * expansion back to RGB, so a change of format costs no color precision. */
+static uint32_t wide_row(const uint8_t *row, unsigned w, uint16_t *o, int five, uint32_t *loss)
 {
-	uint32_t s = 0;
+	uint32_t s = 0, diff = 0;
 
 	for (unsigned x = 0; x < w; x++) {
 		uint32_t c;
 
 		memcpy(&c, row + (size_t)x * 4, 4);
-		o[x] = to565(c);
+		o[x] = five ? to1555(c) : to565(c);
+		if (loss) diff |= (five ? from1555(o[x]) : from565(o[x])) ^ (c & 0xFFFFFF);
 		s += o[x];
 	}
+	if (loss) *loss = diff;
 	return s;
 }
 
@@ -834,6 +875,33 @@ static void half_row(const uint8_t *row, unsigned nw, uint32_t *o)
 	}
 }
 
+static size_t deflate_key(p2c_enc *e, uint8_t *in, size_t n, uint8_t *out, size_t room)
+{
+	if (deflateReset(&e->z) != Z_OK) return 0;
+	e->z.next_in = in;
+	e->z.avail_in = (uInt)n;
+	e->z.next_out = out;
+	e->z.avail_out = room > UINT_MAX ? UINT_MAX : (uInt)room;
+	if (deflateParams(&e->z, 1, Z_DEFAULT_STRATEGY) != Z_OK) return 0;
+	return deflate(&e->z, Z_FINISH) == Z_STREAM_END ? e->z.total_out : 0;
+}
+
+/* A core may leave the high byte of XRGB8888 unspecified. Most rows
+ * match byte-for-byte. Otherwise compare only visible bits. */
+static int same_pixels(const uint8_t *a, const uint8_t *b, size_t bytes, int ignore_x)
+{
+	if (!memcmp(a, b, bytes)) return 1;
+	if (!ignore_x) return 0;
+	for (size_t i = 0; i < bytes; i += 4) {
+		uint32_t x, y;
+
+		memcpy(&x, a + i, 4);
+		memcpy(&y, b + i, 4);
+		if ((x ^ y) & 0xFFFFFF) return 0;
+	}
+	return 1;
+}
+
 static void free_moves(p2c_enc *e)
 {
 	free(e->cur16); free(e->prev16); free(e->pack); free(e->half);
@@ -848,7 +916,8 @@ static void free_moves(p2c_enc *e)
 static long encode_moves(p2c_enc *e, const uint8_t *xrgb, unsigned w, unsigned h,
                          uint32_t frame, uint8_t *out, size_t cap)
 {
-	unsigned nw = w >= HALF_W ? w / 2 : w, nh = h >= HALF_H ? h / 2 : h;
+	unsigned nw = !e->stream && w >= HALF_W ? w / 2 : w;
+	unsigned nh = !e->stream && h >= HALF_H ? h / 2 : h;
 	size_t n = (size_t)nw * nh, blocks = (size_t)((nw + BLOCK - 1) / BLOCK) * ((nh + BLOCK - 1) / BLOCK);
 	size_t table = 1 + 2 * (MOVES - 1) + blocks;
 
@@ -866,7 +935,6 @@ static long encode_moves(p2c_enc *e, const uint8_t *xrgb, unsigned w, unsigned h
 		e->cols = malloc((size_t)nw * 2 * sizeof *e->cols);
 		e->same = malloc(nh);
 		e->raw = malloc(n * 8);
-		e->raw_row = 0;
 		if (!e->cur16 || !e->prev16 || !e->pack || !e->half || !e->rows || !e->rows_was || !e->cols || !e->same
 		    || !e->raw) {
 			free_moves(e);
@@ -876,13 +944,19 @@ static long encode_moves(p2c_enc *e, const uint8_t *xrgb, unsigned w, unsigned h
 		e->bh = nh;
 	}
 
-	/* The palette while a frame fits one; 5-6-5 from the first that does
-	 * not, and until a key frame's turn finds one that fits again */
+	/* The palette while a frame fits one, then native 16-bit words
+	 * until a key frame's turn finds one that fits again. */
 	int was_wide = e->wide, turn = e->need_key || e->w != nw || e->h != nh || e->since_key >= KEY_EVERY;
 	int fresh = 0;			/* a new palette: the indices mean other colors */
 	unsigned before = e->npal;
 	size_t rows_changed = 0, used = (size_t)(nw == w ? nw : nw * 2) * 4;
 
+	uint32_t loss = 0;
+	int other_wide = 0;
+
+	/* A periodic KEY or one after RGB bypasses the per-row comparison.
+	 * Only then check the whole picture here. A reset clears raw_row. */
+	if (e->stream && turn && e->raw_row == used && same_pixels(e->raw, xrgb, n * 4, 1)) return 0;
 	if (e->wide && turn) {
 		clear_palette(e);
 		fresh = 1;
@@ -898,11 +972,11 @@ static long encode_moves(p2c_enc *e, const uint8_t *xrgb, unsigned w, unsigned h
 		rows_changed = 0;
 		for (unsigned y = 0; y < nh; y++) {
 			const uint8_t *row = xrgb + (size_t)(nh == h ? y : y * 2) * w * 4;
-			uint8_t *was = e->raw + (size_t)y * nw * 8;
+			uint8_t *was = e->raw + (size_t)y * nw * (e->stream ? 4 : 8);
 			uint16_t *o = e->cur16 + (size_t)y * nw;
 			uint32_t s;
 
-			e->same[y] = against && !memcmp(row, was, used);
+			e->same[y] = against && same_pixels(row, was, used, e->stream);
 			if (e->same[y]) continue;
 			memcpy(was, row, used);
 			rows_changed++;
@@ -911,24 +985,36 @@ static long encode_moves(p2c_enc *e, const uint8_t *xrgb, unsigned w, unsigned h
 				row = (const uint8_t *)e->half;
 			}
 			if (e->wide) {
-				s = wide_row(row, nw, o);
+				s = wide_row(row, nw, o, e->wide & P2C_1555, e->stream ? &loss : NULL);
+				if (loss) break;
 			} else if (map_row(e, row, nw, o, &s) < 0) {
 				full = 1;
 				break;
 			}
 			e->rows[y] = s;
 		}
-		e->raw_row = full ? 0 : used;
+		e->raw_row = full || loss ? 0 : used;
+		/* A 0RGB1555 green can fall between two RGB565 levels and
+		 * vice versa. Test the other representation on the whole image
+		 * before resorting to a full RGB key. Never mix their deltas. */
+		if (loss && !other_wide) {
+			e->wide ^= P2C_1555;
+			other_wide = fresh = 1;
+			loss = 0;
+			continue;
+		}
 		if (!full) break;
-		/* Old colors may fill the palette: a fresh one, once; then 5-6-5 */
+		/* Old colors may fill the palette: a fresh one, once; then WIDE */
 		clear_palette(e);
-		if (fresh) e->wide = 1;
+		if (fresh) e->wide = was_wide ? was_wide : P2C_WIDE;
 		fresh = 1;
 	}
 
+	if (e->stream && !rows_changed) return 0;
+
 	/* A color that is only new goes with its palette in a delta: the
 	 * indices before it still mean what they meant */
-	int key = turn || e->wide != was_wide || fresh;
+	int key = turn || e->wide != was_wide || fresh || loss;
 	int pal = !e->wide && (e->need_key || fresh || e->npal != before);
 	size_t o = P2C_HEAD, palbytes = pal ? 2 + (size_t)e->npal * 3 : 0, t = 0;
 
@@ -937,7 +1023,7 @@ static long encode_moves(p2c_enc *e, const uint8_t *xrgb, unsigned w, unsigned h
 		return -1;
 	}
 	out[0] = 'F';
-	out[1] = (uint8_t)((key ? P2C_KEY : P2C_MOVES) | (pal ? P2C_PAL : 0) | (e->wide ? P2C_WIDE : 0));
+	out[1] = (uint8_t)((key ? P2C_KEY : P2C_MOVES) | (pal ? P2C_PAL : 0) | e->wide);
 	out[2] = (uint8_t)nw; out[3] = (uint8_t)(nw >> 8);
 	out[4] = (uint8_t)nh; out[5] = (uint8_t)(nh >> 8);
 	out[6] = (uint8_t)frame; out[7] = (uint8_t)(frame >> 8);
@@ -950,6 +1036,29 @@ static long encode_moves(p2c_enc *e, const uint8_t *xrgb, unsigned w, unsigned h
 			out[o++] = (uint8_t)(e->pal[i] >> 8);
 			out[o++] = (uint8_t)e->pal[i];
 		}
+	}
+
+	/* Neither native pixel format holds every color exactly.
+	 * The second half of raw holds these triples only while packing. No
+	 * palette or delta survives a change of representation. */
+	if (loss) {
+		uint8_t *rgb = e->raw + n * 4;
+
+		memcpy(e->raw, xrgb, n * 4);
+		for (size_t i = 0; i < n; i++) {
+			uint32_t c;
+
+			memcpy(&c, xrgb + i * 4, 4);
+			rgb[i * 3] = (uint8_t)(c >> 16);
+			rgb[i * 3 + 1] = (uint8_t)(c >> 8);
+			rgb[i * 3 + 2] = (uint8_t)c;
+		}
+		out[1] = P2C_KEY | P2C_RGB;
+		p2c_reset(e);
+		size_t len = deflate_key(e, rgb, 3 * n, out + o, cap - o);
+		if (!len) return -1;
+		e->raw_row = used;
+		return (long)(o + len);
 	}
 
 	/* The same picture as the last one: the same bytes as the last time */
@@ -971,7 +1080,8 @@ static long encode_moves(p2c_enc *e, const uint8_t *xrgb, unsigned w, unsigned h
 			memcpy(e->cur16 + (size_t)y * nw, e->prev16 + (size_t)y * nw, (size_t)nw * 2);
 			e->rows[y] = e->rows_was[y];
 		}
-		t = delta_moves(e, nw, nh, e->pack);
+		t = delta_moves(e, nw, nh, e->pack, rows_changed);
+		if (!t) out[1] &= (uint8_t)~P2C_MOVES;
 	} else if (e->wide) {
 		for (size_t i = 0; i < n; i++) {
 			e->pack[i * 2] = (uint8_t)e->cur16[i];
@@ -981,7 +1091,20 @@ static long encode_moves(p2c_enc *e, const uint8_t *xrgb, unsigned w, unsigned h
 		for (size_t i = 0; i < n; i++) e->pack[i] = (uint8_t)e->cur16[i];
 	}
 
-	size_t len = pack(e, e->pack, t + n * (e->wide ? 2u : 1u), out + o, cap - o);
+	size_t bytes = t + n * (e->wide ? 2u : 1u);
+	size_t len = pack(e, e->pack, bytes, out + o, cap - o);
+
+	/* Long-distance matches pay on a complete picture. Use the previous
+	 * image, now disposable, as scratch. Keep the shorter representation. */
+	if (e->stream && key) {
+		size_t room = len ? len - 1 : cap - o;
+		size_t smaller = deflate_key(e, e->pack, bytes, (uint8_t *)e->prev16, room < n * 2 ? room : n * 2);
+
+		if (smaller) {
+			memcpy(out + o, e->prev16, smaller);
+			len = smaller;
+		}
+	}
 
 	if (!len) {
 		p2c_reset(e);
@@ -1008,7 +1131,7 @@ static long encode_moves(p2c_enc *e, const uint8_t *xrgb, unsigned w, unsigned h
 
 struct p2c_dec {
 	z_stream z;
-	uint16_t *val, *was;		/* the last frame: palette indices or 5-6-5 */
+	uint16_t *val, *was;		/* the last frame: indices or native words */
 	uint8_t *tmp;
 	size_t cap;
 	unsigned w, h;
@@ -1046,9 +1169,11 @@ long p2c_decode(p2c_dec *d, const uint8_t *msg, size_t n, uint8_t *xrgb_out, uns
 	uint32_t frame = (uint32_t)msg[6] | (uint32_t)msg[7] << 8 | (uint32_t)msg[8] << 16 | (uint32_t)msg[9] << 24;
 	size_t px = (size_t)mw * mh;
 	if (px == 0 || px > MAX_PIXELS) return -1;
-	int key = flags & P2C_KEY, wide = (flags & P2C_WIDE) != 0, mv = (flags & P2C_MOVES) != 0;
-	if (flags & ~(P2C_KEY | P2C_PAL | P2C_WIDE | P2C_MOVES)) return -1;
-	if ((key && mv) || (wide && (flags & P2C_PAL))) return -1;
+	int key = flags & P2C_KEY, wide = flags & (P2C_WIDE | P2C_1555), mv = flags & P2C_MOVES;
+	int rgb = flags == (P2C_KEY | P2C_RGB);
+	if (!rgb && (flags & ~(P2C_KEY | P2C_PAL | P2C_WIDE | P2C_MOVES | P2C_1555))) return -1;
+	if (key && mv) return -1;
+	if (wide && (!(wide & P2C_WIDE) || (flags & P2C_PAL) || (!key && !mv))) return -1;
 	if (!key && (!d->have_key || d->w != mw || d->h != mh || d->wide != wide)) return -1;
 
 	size_t o = P2C_HEAD;
@@ -1064,7 +1189,7 @@ long p2c_decode(p2c_dec *d, const uint8_t *msg, size_t n, uint8_t *xrgb_out, uns
 	}
 
 	size_t blocks = (size_t)((mw + BLOCK - 1) / BLOCK) * ((mh + BLOCK - 1) / BLOCK);
-	size_t bytes = px * (wide ? 2u : 1u), most = bytes + (mv ? 1 + 2 * (MOVES - 1) + blocks : 0);
+	size_t bytes = px * (rgb ? 3u : wide ? 2u : 1u), most = bytes + (mv ? 1 + 2 * (MOVES - 1) + blocks : 0);
 	if (px > d->cap) {
 		uint16_t *a = realloc(d->val, px * 2), *b;
 		uint8_t *t;
@@ -1087,6 +1212,20 @@ long p2c_decode(p2c_dec *d, const uint8_t *msg, size_t n, uint8_t *xrgb_out, uns
 	d->z.avail_out = (uInt)most;
 	if (inflate(&d->z, Z_FINISH) != Z_STREAM_END) return -1;
 
+	if (rgb) {
+		if (d->z.total_out != bytes) return -1;
+		for (size_t i = 0; i < px; i++) {
+			const uint8_t *p = d->tmp + 3 * i;
+			uint32_t c = (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
+
+			memcpy(xrgb_out + i * 4, &c, 4);
+		}
+		d->have_key = 0;
+		*w = mw;
+		*h = mh;
+		return (long)frame;
+	}
+
 	/* The moves' table, and where the pixels start */
 	int mx[MOVES] = { 0 }, my[MOVES] = { 0 };
 	const uint8_t *pick = NULL, *p = d->tmp;
@@ -1105,6 +1244,8 @@ long p2c_decode(p2c_dec *d, const uint8_t *msg, size_t n, uint8_t *xrgb_out, uns
 	} else if (d->z.total_out != bytes) {
 		return -1;
 	}
+	/* Every 1555 word and the XOR of any two have bit 15 clear. */
+	if (wide & P2C_1555) for (size_t i = 1; i < bytes; i += 2) if (p[i] & 0x80) return -1;
 #define PIXEL(i) (wide ? (uint16_t)(p[(i) * 2] | p[(i) * 2 + 1] << 8) : (uint16_t)p[i])
 	if (key) {
 		for (size_t i = 0; i < px; i++) d->val[i] = PIXEL(i);
@@ -1132,7 +1273,7 @@ long p2c_decode(p2c_dec *d, const uint8_t *msg, size_t n, uint8_t *xrgb_out, uns
 	d->have_key = 1;
 	d->wide = wide;
 	for (size_t i = 0; i < px; i++) {
-		uint32_t c = wide ? from565(d->val[i]) : d->pal[d->val[i]];
+		uint32_t c = (wide & P2C_1555) ? from1555(d->val[i]) : wide ? from565(d->val[i]) : d->pal[d->val[i]];
 		memcpy(xrgb_out + i * 4, &c, 4);
 	}
 	*w = mw;

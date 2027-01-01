@@ -62,6 +62,8 @@ P2S_SOUND, P2S_SOUND_AT = 16384, P2S_HEAD + P2S_SLOTS * P2S_SLOT_BYTES
 P2S_SIZE = P2S_SOUND_AT + P2S_SOUND * 2
 OFF_PLAYERS, OFF_BUTTONS, OFF_PAD, OFF_BEAT, OFF_SLOT = 16, 20, 24, 36, 44
 OFF_SOUND_RATE, OFF_SOUND = 92, 96
+OFF_DEMAND, OFF_INPUT = 100, 104
+P2S_INPUT, P2S_AUDIO = 1, 2
 P2S_PAD_MASK = 0x01FD
 P2_BEAT_MS = 500                 # src/player2.c: five of p2d's beats missed
 B, A, X = 1, 1 << 8, 1 << 9
@@ -288,6 +290,23 @@ try:
     check("and with players=2, port 2 reads nothing, its pad set or not",
           all(l[2] == 0 and l[3] == 0 for l in seen), seen[:12])
     pad(m, 1, 0)
+
+    # New p2d: no sound until a browser asks. Leave the previous pad[]
+    # set, to prove input[] alone now supplies the buttons.
+    struct.pack_into("<I", m, OFF_DEMAND, P2S_INPUT)
+    d.frames_after(len(d.lines()), 3)
+    sound_before = u32(m, OFF_SOUND)
+    n = len(d.lines())
+    struct.pack_into("<I", m, OFF_INPUT, (B | X) << 16)
+    seen = d.frames_after(n, 12)
+    check("a quick tap between polls reaches exactly one frame, inside the NES mask",
+          sum(l[1] == B for l in seen) == 1 and all(l[1] in (0, B) for l in seen)
+          and u32(m, OFF_INPUT) == 0, seen)
+    check("the ring stays still without a listener", u32(m, OFF_SOUND) == sound_before)
+    struct.pack_into("<I", m, OFF_DEMAND, P2S_INPUT | P2S_AUDIO)
+    d.frames_after(len(d.lines()), 6)
+    check("a listener starts the ring again", u32(m, OFF_SOUND) != sound_before)
+    struct.pack_into("<I", m, OFF_DEMAND, 0)
 
     # hotkeys_never_through
     n = len(d.lines())
