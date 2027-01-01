@@ -504,14 +504,15 @@ static bool session(app *a, const mp_under *under, mp_room *keep, bool host, con
 		connection_problem(a, under, T(w.hot ? S_XFER_HOTSPOT_FAILED : S_MULTIPLAYER_NO_USB));
 		return false;
 	}
+	zn_match_way(&path);
 	multiplayer_panel_fresh();
 	flush_buttons(a);
 	while (input(a, power, s.stage == MP_TRANSFER)) {
 		if (!panel_frame(a, lv, &k)) continue;
-		tick_theme(a);
+		tick_theme(a);          /* the way with it (zn_tick) */
 		mp_stage before = s.stage;
 		uint8_t cursor = s.count ? s.rooms[s.selected].id : 0;
-		const zn_path_state way = zn_path_tick(&path, plat_now_ms());
+		const zn_path_state way = path.state;
 		if (way == ZN_PATH_LOST) {
 			s.stage = MP_ERROR;
 			s.error = MP_NETWORK;
@@ -582,6 +583,7 @@ static bool session(app *a, const mp_under *under, mp_room *keep, bool host, con
 			break;
 		}
 	}
+	zn_match_way(NULL);
 	mp_page_end();
 	mp_room room = { .session = s, .path = path };
 	if (launched && keep) *keep = room;  /* move the open session across STOP */

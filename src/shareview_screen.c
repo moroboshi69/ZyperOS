@@ -514,8 +514,7 @@ static void alone_look(unsigned now, unsigned unused_ms)
  * a share on port 80; and they and SSH keep the name for themselves. */
 static void address_look(unsigned now)
 {
-	const zn_browser_state guest = zn_browser_now();
-	const bool with_guest = guest == ZN_BROWSER_WAITING || guest == ZN_BROWSER_CONNECTED;
+	const bool with_guest = zn_page_served();
 
 	sharefront_look(&(sharefront_facts){
 		/* On the hotspot the door is also what opens the phone's sign-in

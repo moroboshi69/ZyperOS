@@ -350,6 +350,14 @@ void zn_browser_theme(void)
 	if (zn_calls && !g.over && on_now()) zn_calls->theme();
 }
 
+bool zn_page_served(void)
+{
+	const zn_browser_state st = zn_browser_now();
+
+	return st == ZN_BROWSER_WAITING || st == ZN_BROWSER_CONNECTED ||
+	       (g_match && !g_match->peer && g_match->state != ZN_PATH_LOST);
+}
+
 /* ---- what the row and the page say --------------------------------------- */
 
 zn_browser_state zn_browser_now(void)

@@ -1936,7 +1936,7 @@ static void other_handheld(void)
 	zn_match_way(&p);
 	zn_tick(g_clock);
 	zn_tick(g_clock + 100);
-	CHECK(g_hs_polls == 2 && p.state == ZN_PATH_UP);
+	CHECK(g_hs_polls == 2 && p.state == ZN_PATH_UP && !zn_page_served());
 	g_hs = HOTSPOT_FAILED;
 	zn_tick(g_clock + 200);
 	zn_tick(g_clock + 300);
@@ -1947,6 +1947,21 @@ static void other_handheld(void)
 		static const char *const want[] = { "hotspot_start", "hotspot_stop", NULL };
 		CHECK(log_is(0, want));
 	}
+
+	/* A DS game's browser: the page is there from the way's start, so a
+	 * share leaves it port 80 and the name */
+	fresh();
+	CHECK(zn_path_open(&p, ZN_WAY_HOTSPOT, false, g_clock) && !zn_page_served());
+	zn_match_way(&p);
+	CHECK(zn_page_served());
+	g_hs = HOTSPOT_UP;
+	zn_tick(g_clock);
+	CHECK(p.state == ZN_PATH_UP && p.named && zn_page_served());
+	g_hs = HOTSPOT_FAILED;
+	zn_tick(g_clock + 100);
+	CHECK(p.state == ZN_PATH_LOST && !zn_page_served());
+	zn_match_way(NULL);
+	zn_path_close(&p);
 
 	fresh();
 	CHECK(zn_path_open(&p, ZN_WAY_NETWORK, true, g_clock) && p.state == ZN_PATH_UP && !strcmp(p.self, NET_ADDR));

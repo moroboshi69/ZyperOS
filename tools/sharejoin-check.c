@@ -48,12 +48,12 @@ void usblink_after_transfer(db *dev) { (void)dev; }
 static struct { bool on; } g_xs;
 static bool g_port_menu, g_share_on;
 static webway g_via;
-static zn_browser_state g_p2 = ZN_BROWSER_OFF;
+static bool g_p2;
 static char g_typed[64];
 
 static bool on_cable(void) { return g_via.kind == WEBWAY_CABLE; }
 
-zn_browser_state zn_browser_now(void) { return g_p2; }
+bool zn_page_served(void) { return g_p2; }
 static bool screenshare_on(void) { return g_share_on; }
 static const char *screenshare_host(void) { return HOME; }
 static int  screenshare_port(void) { return 81; }
@@ -167,9 +167,9 @@ int main(void)
 	/* File Transfer beside it, or Player 2: port 80 is theirs at once */
 	g_xs.on = true; pass();
 	CHECK(!strcmp(told("iphone-check"), "refused"), "File Transfer's port 80 is not the share's");
-	g_xs.on = false; g_p2 = ZN_BROWSER_WAITING; later();
+	g_xs.on = false; g_p2 = true; later();
 	CHECK(!strcmp(told("iphone-check"), "refused"), "nor Player 2's");
-	g_p2 = ZN_BROWSER_OFF; later();
+	g_p2 = false; later();
 	CHECK(!strcmp(told("iphone-check"), sheet), "the share's again after them");
 	/* No name to be had: the page says its number, as the handheld's screen does */
 	g_share_on = false; pass();
