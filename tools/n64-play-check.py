@@ -10,6 +10,8 @@ import struct
 import subprocess
 import tempfile
 
+import scratch
+
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location('p2', ROOT / 'tools/play-check.py')
 p = importlib.util.module_from_spec(SPEC)
@@ -192,4 +194,5 @@ def main():
 
 
 if __name__=='__main__':
+    scratch.programs()             # those it starts end with it
     main()

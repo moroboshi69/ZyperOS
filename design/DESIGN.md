@@ -2304,7 +2304,7 @@ It is another thing only where its reason stands:
 | Quick Settings itself (11.99) | Y plays and pauses the song from any tile; X is Details where the tile has a page | the song is what is reached for most |
 | A game's details (11.31), from every shelf, Search and Storage, and an app's (11.102, 11.104) | Y is **Favorite**, from any row; the row and A on it stay | a favorite is marked often, and X, then Y does it without going down to a row that can be out of the window |
 | The keyboard (11.5) | X shift, Y the symbols, START Done, SELECT shows and hides a password | the pad types |
-| A menu in a game (11.28), and MP4's MENU | X is **Quit**, from any row and any page of it: Cheats, Core Settings, Player 2, Link Cable | leaving is the most used thing there |
+| A menu in a game (11.28), and MP4's MENU | X is **Quit**, from any row and any page of it: Cheats, Core Settings, Player 2, Multiplayer, Link Cable | leaving is the most used thing there |
 | MP4 home, Videos and its folders (11.92 and 11.93) | X names the page it opens for the selection. The labels are Episodes, Chapters, Up Next, Continue Watching and Folder Type. | A plays the item. X opens its list or folder choices without starting playback. |
 | MP4's player | Y is the play mode or the speed, L1/R1 the track, and over a video X locks the screen (over a song and a book X is Details, with Lock Screen in it) | a player's transport |
 | Zyper's bubble after a restart, on the home (11.70) | X is Report a Bug, named in the bubble; the home's own again once he is gone | he waits for this one press, and any other puts him away and does its own job |
@@ -2313,12 +2313,12 @@ It is another thing only where its reason stands:
 | Immich while an account is being connected | SELECT plays **deny**; on its first pages and its last, and on what a connected account shows, it opens as anywhere | the server waits for the choice, and a key it made is not kept yet |
 | Share Screen (11.96) | SELECT plays **deny** | its list looks for TVs only while it is up, and its pages say themselves how a share starts and ends |
 | A test while it runs, in Tests and Fixes (11.107) | SELECT opens nothing | the test has the lights and the sound that the sheet changes |
-| Pairing in Sync, Link Cable, Share Games (11.101) | SELECT opens nothing | a code is compared, and another handheld waits for this one |
+| Pairing in Sync, Link Cable, Multiplayer, Share Games (11.101) | SELECT opens nothing | a code is compared, and another handheld waits for this one |
 | Cover and Video (11.31) | SELECT plays **deny** | its search and the video it gets go on only while the page steps them, on the network MP4's Album Art and Lyrics use: the sheet, and MP4 from it, would stop them |
 | Developer Tools, Calibrate Sticks, and a hotkey or a button of the Album being set | SELECT is one of the buttons they show or take | the pad is what the screen is about |
 | A recording open in the Album | SELECT plays **deny**; over a picture it opens as anywhere | the recording plays on MP4's own player, which the sheet's song would take from it |
 | The menus over a clip of a rewind, and over a game played on from one (11.68) | SELECT opens nothing | Diatom holds the clip, which is no game being played: what the sheet does to a paused game is not for it, and the home is not what is on the screen |
-| Achievements and Controls opened over a game | SELECT opens nothing; on the home the same achievements open the sheet | POWER there ends the game from the page itself, which a sheet over it could not do |
+| Achievements and Controls opened over a game, and the menu and the phone's page of a match (11.43) | SELECT opens nothing; on the home the same achievements open the sheet | POWER there ends the game from the page itself, which a sheet over it could not do |
 | The lock, charging, an empty battery | SELECT opens nothing | nobody is in the menus |
 
 **SELECT is one function's**, `page_select` (src/mp4_screen.c): each page asks
