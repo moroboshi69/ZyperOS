@@ -122,15 +122,6 @@ static int home_letter_at(const app *a, int dir)
 	return home_letter_jump(keys, n, a->sys_cursor, dir);
 }
 
-/* A on Album's card: its page (src/album_screen.h), which counts the group
- * again as it closes */
-static void album_from_home(app *a)
-{
-	mp4_browse(a);
-	plat_input_flush();
-	memset(&a->in, 0, sizeof a->in);
-}
-
 /* The home's L1 or R1 pressed, and the system it jumped from */
 static struct {
 	in_button b;
@@ -251,11 +242,10 @@ void update_systems(app *a)
 		if (sb != IN_NONE) step_sound(a, sb, was, a->sys_cursor);
 		if (a->in.pressed[IN_ACCEPT]) {
 			if (is_mp4(&a->sys.systems[a->sys_cursor])) mp4_browse(a);
-			else if (shots_shelf(a, a->sys_cursor)) album_from_home(a);
 			else if (is_add(&a->sys.systems[a->sys_cursor])) { uisound_play(DS_SOUND_ACCEPT); add_page(a, false); return; }
 			else { uisound_play(DS_SOUND_ACCEPT); enter_system(a); }
 		}
-		home_select(&a->home, a->sys_cursor, n, dir, plat_now_ms());
+		home_select(&a->home, a->sys_cursor, a->sys.count, dir, plat_now_ms());
 		return;
 	}
 	/* L1/R1 jump three systems, round the ends as a step goes (home_jump),
@@ -281,11 +271,10 @@ void update_systems(app *a)
 	/* The MP4 card opens its home. Quick Settings can go straight to the player. */
 	if (a->in.pressed[IN_ACCEPT]) {
 		if (is_mp4(&a->sys.systems[a->sys_cursor])) mp4_browse(a);
-		else if (shots_shelf(a, a->sys_cursor)) album_from_home(a);
 		else if (is_add(&a->sys.systems[a->sys_cursor])) { uisound_play(DS_SOUND_ACCEPT); add_page(a, false); return; }
 		else { uisound_play(DS_SOUND_ACCEPT); enter_system(a); }
 	}
-	home_select(&a->home, a->sys_cursor, n, dir, plat_now_ms());
+	home_select(&a->home, a->sys_cursor, a->sys.count, dir, plat_now_ms());
 }
 
 /* The first alphanumeric character of a name, upper-cased, or '\0' for a name
@@ -525,14 +514,6 @@ void update_games(app *a)
 		mp4_browse(a);
 		return;
 	}
-	/* Album has one door too (DESIGN.md 11.68): whatever lands the main loop
-	 * on its group's shelf - a jump to it, a screen put back at a start -
-	 * opens its page, which comes back to its card on the home */
-	if (shots_shelf(a, a->sys_cursor)) {
-		a->screen = SCREEN_SYSTEMS;
-		album_from_home(a);
-		return;
-	}
 	/* The Video view's band (src/videoview.h): any press, or a button
 	 * held, brings it back up and starts its rest again, and then does
 	 * what it does */
@@ -550,6 +531,10 @@ void update_games(app *a)
 
 		for (int b = 0; b < IN_COUNT && !any; b++) any = a->in.pressed[b] || a->in.down[b];
 		if (any) snaprest_touch(&v->lm.details, plat_now_ms());
+	}
+	if (v->grid && a->in.pressed[IN_BACK] && grid_preview_back()) {
+		uisound_play(DS_SOUND_BACK);
+		return;
 	}
 	int dir = shelf_move(a, v);
 

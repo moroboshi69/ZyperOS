@@ -259,11 +259,58 @@ bool shelf_show_dir(sysview *v, const char *dir)
 
 /* ---- the groups: Favorites and Recents ----------------------------------
  *
- * Shelves of games from every other shelf, at the front of the home:
- * Favorites first, then Recents. Each holds copies of its games and an owner
- * map, the index of each game's own system, which moves when a shelf is put
- * in or taken out in front of it: shelf_insert and shelf_remove move every
- * group's owners with the shelves. */
+ * The owner map names the system behind each game. The two arrays
+ * move together and shelf_insert and shelf_remove update the owners. */
+
+/* The display order is independent of the scan order. An app must exist
+ * before its Favorites and Recents can be resolved, and MP4 is read after
+ * the system groups. Refreshing one shelf uses the same insertion point. */
+typedef enum {
+	ROW_FAV, ROW_APPS, ROW_MP4, ROW_PORTS, ROW_RECENT, ROW_COLL, ROW_ALL, ROW_SYSTEM, ROW_ADD
+} shelf_rank;
+
+static bool is_ports(const system_cfg *s);
+
+static shelf_rank rank_of(const system_cfg *s)
+{
+	if (!strcmp(s->tag, HOMESYS_FAV)) return ROW_FAV;
+	if (is_apps(s)) return ROW_APPS;
+	if (is_mp4(s)) return ROW_MP4;
+	if (is_ports(s)) return ROW_PORTS;
+	if (!strcmp(s->tag, HOMESYS_RECENT)) return ROW_RECENT;
+	if (!strcmp(s->tag, HOMESYS_COLL)) return ROW_COLL;
+	if (!strcmp(s->tag, HOMESYS_ALL)) return ROW_ALL;
+	return is_add(s) ? ROW_ADD : ROW_SYSTEM;
+}
+
+static int shelf_place(const app *a, shelf_rank rank)
+{
+	int at = 0;
+
+	while (at < a->sys.count && rank_of(&a->sys.systems[at]) < rank) at++;
+	return at;
+}
+
+/* Ports is a real system. Move each system and its view together, before
+ * any group stores an index. The visible and parked ranges stay separate.
+ * Equal ranks keep the chosen alphabetical or release order. */
+static void order_system_rows(app *a, int first, int end)
+{
+	for (int i = first + 1; i < end; i++) {
+		const shelf_rank rank = rank_of(&a->sys.systems[i]);
+		int at = i;
+
+		while (at > first && rank_of(&a->sys.systems[at - 1]) > rank) at--;
+		if (at == i) continue;
+		system_cfg held_system = a->sys.systems[i];
+		sysview held_view = a->view[i];
+
+		memmove(&a->sys.systems[at + 1], &a->sys.systems[at], (size_t)(i - at) * sizeof held_system);
+		memmove(&a->view[at + 1], &a->view[at], (size_t)(i - at) * sizeof held_view);
+		a->sys.systems[at] = held_system;
+		a->view[at] = held_view;
+	}
+}
 
 /* The group with `tag`, by its tag, or -1 */
 static int group_at(const app *a, const char *tag)
@@ -433,7 +480,7 @@ static void build_favorites_shelf(app *a)
 {
 	game_entry *items;
 	int *owner;
-	int n = 0, i, k, si, real;
+	int n = 0, i, k, si, real, at;
 
 	if (fav_count() <= 0 || sys_kept(a) <= 0 || !homesys_shown(HOMESYS_FAV)) return;
 	if (sys_kept(a) >= CFG_MAX_SYSTEMS) {
@@ -488,9 +535,11 @@ static void build_favorites_shelf(app *a)
 	}
 
 	/* First on the home: every shelf moves up one, Recents with its owners */
-	shelf_insert(a, 0);
-	for (i = 0; i < n; i++) owner[i]++;
-	if (!group_fill(a, 0, T(S_LIBRARY_FAVORITES), HOMESYS_FAV, "FAVORITES.png", items, owner, n))
+	at = shelf_place(a, ROW_FAV);
+	shelf_insert(a, at);
+	for (i = 0; i < n; i++)
+		if (owner[i] >= at) owner[i]++;
+	if (!group_fill(a, at, T(S_LIBRARY_FAVORITES), HOMESYS_FAV, "FAVORITES.png", items, owner, n))
 		return;
 	fprintf(stderr, "scan: %-16s %d game%s\n", "Favorites", n, n == 1 ? "" : "s");
 }
@@ -524,8 +573,7 @@ static int recents_take(app *a, const stats_recent_row *row, int real, game_entr
 
 /* Build the Recents shelf: the HOMESYS_RECENTS games played last, newest
  * first, from every system with games, on the home or turned off it (MENU >
- * Display > Home Systems; my picks, 2026-11-15 and 2026-11-19). After
- * Favorites, first when there is none. From the sessions the play time keeps
+ * Display > Home Systems). After Ports, before Collections. From the sessions the play time keeps
  * (stats_recent), resolved against the systems' listings as favorites are: a
  * game off the card is not on it, and the next one is. No game played yet,
  * no shelf: a card should lead somewhere, as an empty Favorites does not
@@ -565,7 +613,7 @@ static void build_recents_shelf(app *a)
 	free(rows);
 	if (n == 0) { free(items); free(owner); return; }
 
-	at = group_at(a, HOMESYS_FAV) + 1;           /* after Favorites, or first */
+	at = shelf_place(a, ROW_RECENT);
 	shelf_insert(a, at);
 	for (i = 0; i < n; i++)
 		if (owner[i] >= at) owner[i]++;
@@ -715,22 +763,20 @@ static int coll_top(const app *a, int self, game_entry **items_out, int **owner_
 	return n;
 }
 
-/* Build the Collections shelf, at its top: after Favorites and Recents,
- * first when there are neither; none with no collection that has a game on
+/* Build the Collections shelf after Recents and before All Games.
+ * None with no collection that has a game on
  * the shelves, as an empty Favorites shows none */
 static void build_collections_shelf(app *a)
 {
 	game_entry *items;
-	int *owner, n, at, fav, rec;
+	int *owner, n, at;
 
 	if (coll_count() <= 0 || sys_kept(a) <= 0 || !homesys_shown(HOMESYS_COLL)) return;
 	if (sys_kept(a) >= CFG_MAX_SYSTEMS) {
 		fprintf(stderr, "scan: no room for a Collections shelf\n");
 		return;
 	}
-	fav = group_at(a, HOMESYS_FAV);
-	rec = group_at(a, HOMESYS_RECENT);
-	at = (fav > rec ? fav : rec) + 1;
+	at = shelf_place(a, ROW_COLL);
 	if ((n = coll_top(a, at, &items, &owner)) <= 0) {
 		if (n == 0) { free(items); free(owner); }
 		fprintf(stderr, "scan: %-16s none with a game on the shelves (%d list%s)\n", "Collections",
@@ -877,177 +923,34 @@ void refresh_collections_shelf(app *a)
 	home_reset(&a->home, a->sys_cursor, a->sys.count, plat_now_ms());
 }
 
-/* ---- Album's group (src/album.h, DESIGN.md 11.68) --------------------------
+/* ---- MP4's Captures and Photos (src/album.h, DESIGN.md 11.68) --------------
  *
- * A group like Collections, after it (first when there are none of the
- * three), once the card has a picture Album lists, or one in its Recently
- * Deleted, which is reached through it: the Screenshot hotkey's
- * (Screenshots/<System>/, src/shotname.h), OpenBOR's own, and the player's
- * in Pictures/. It is a card on the home and no shelf: A on it opens
- * Album's page (src/album_screen.h), which reads the card itself. So the
- * group holds one entry, for the home to have a shelf to stand on, and its
- * count is the pictures' (shelf_album_count), said under its name.
+ * How many pictures the card has for them, and how many are in Recently
+ * Deleted. MP4's card is their door, and has no count of them.
  *
  * No start and no game's end waits for that count (src/album_read.h): the
  * number is the last start's, with what was taken since added to it, and the
- * card is counted again later, beside the home (shelf_album_pass). That count
- * never moves the home under the player: a group it finds empty stays until
- * the next start, and one it finds a picture for comes once another screen is
- * up. When the page closes it says what it knows (shelf_album_counted). The systems turned
- * off the home too (app.parked), as Favorites. */
-
-/* Whether Album had anything to show at the last scan, on the home or not: Home
- * Systems' row for it (src/homesys_screen.c); and how many */
-static bool g_shots_have, g_shots_card;
+ * card is counted again later, beside the home (shelf_album_pass). As their
+ * page closes it says what it knows (shelf_album_counted). */
 static int g_album_n, g_album_del;
+
+static void album_say(void)
+{
+	if (g_album_n < 0) fprintf(stderr, "scan: %-16s to be counted\n", "Album");
+	else if (g_album_n || g_album_del > 0) fprintf(stderr, "scan: %-16s %d picture%s\n", "Album", g_album_n, g_album_n == 1 ? "" : "s");
+}
 
 bool shelf_shots_have(void)
 {
-	return g_shots_have;
+	return g_album_n || g_album_del > 0 || album_imm_on();
 }
-
-bool shelf_shots_card(void)
-{
-	return g_shots_card;
-}
-
-int shelf_album_count(void)
-{
-	return g_album_n;
-}
-
-/* What Album's page says the card has, for the next build alone; -1 none */
-static int g_album_known = -1, g_album_known_del;
-/* A count found the card's first picture while the home was up: the group
- * comes as soon as it is not */
-static bool g_album_come;
 
 void shelf_album_counted(int n, int deleted)
 {
-	g_album_known = n;
-	g_album_known_del = deleted;
-}
-
-int shelf_shots_at(const app *a)
-{
-	return group_at(a, HOMESYS_SHOT);
-}
-
-/* MP4's index, or -1 when the home has none */
-static int mp4_at(const app *a)
-{
-	for (int i = 0; i < a->sys.count; i++)
-		if (is_mp4(&a->sys.systems[i])) return i;
-	return -1;
-}
-
-/* MP4's shelf, on the home or parked off it (sys_kept) */
-static bool mp4_shelf(const app *a)
-{
-	for (int i = 0; i < sys_kept(a); i++)
-		if (is_mp4(&a->sys.systems[i])) return true;
-	return false;
-}
-
-/* Album's place: right after MP4, the player's pictures beside their music
- * and videos; at the end with no MP4, before Add your games */
-static int shots_place(const app *a)
-{
-	const int mp4 = mp4_at(a), last = a->sys.count - 1;
-
-	if (mp4 >= 0) return mp4 + 1;
-	return last >= 0 && is_add(&a->sys.systems[last]) ? last : last + 1;
-}
-
-/* Build Album's group: right after MP4, with one entry, when the card has a
- * picture and the group is on the home */
-static void build_shots_shelf(app *a)
-{
-	game_entry *items;
-	int *owner, n, nd, at;
-
-	g_shots_have = g_shots_card = g_album_come = false;
-	g_album_n = g_album_del = 0;
-	if (sys_kept(a) <= 0) return;
-	if (g_album_known >= 0) {
-		n = g_album_known;
-		nd = g_album_known_del;
-		g_album_known = -1;
-		album_count_keep(n, nd);
-	} else {
-		n = album_count(a, &nd);
-	}
-	g_album_n = n;
-	g_album_del = nd;
-	/* A server's photos are Album's too, on a card with no picture */
-	g_shots_have = n || nd > 0 || album_imm_on();
-	/* MP4 has them, its shelf there or turned off. With no music and no video
-	 * on the card this is its card. */
-	g_shots_card = g_shots_have && !mp4_shelf(a);
-	/* Off the home: whether there is one, for its row there */
-	if (!homesys_shown(HOMESYS_SHOT) || !g_shots_card) return;
-	if (sys_kept(a) >= CFG_MAX_SYSTEMS) {
-		fprintf(stderr, "scan: no room for Album on the home\n");
-		return;
-	}
-	items = calloc(1, sizeof *items);
-	owner = calloc(1, sizeof *owner);
-	if (!items || !owner) { free(items); free(owner); return; }
-	snprintf(items[0].name, sizeof items[0].name, "%s", "MP4");
-	snprintf(items[0].title, sizeof items[0].title, "%s", "MP4");
-	at = shots_place(a);
-	shelf_insert(a, at);
-	owner[0] = at;
-	if (!group_fill(a, at, "MP4", HOMESYS_SHOT, MP4_TAG ".png", items, owner, 1))
-		return;
-	if (n < 0) fprintf(stderr, "scan: %-16s to be counted\n", "Album");
-	else fprintf(stderr, "scan: %-16s %d picture%s\n", "Album", n, n == 1 ? "" : "s");
-}
-
-static void drop_shots_shelf(app *a)
-{
-	group_drop(a, HOMESYS_SHOT);
-}
-
-void refresh_shots_shelf(app *a)
-{
-	char tag[sizeof a->sys.systems[0].tag];
-	int i, was = a->sys_cursor;
-
-	if (a->sys.count <= 0) return;
-	texload_bump();
-	snprintf(tag, sizeof tag, "%s", a->sys.systems[a->sys_cursor].tag);
-	drop_shots_shelf(a);
-	build_shots_shelf(a);
-	for (i = 0; i < a->sys.count; i++)
-		if (!strcmp(a->sys.systems[i].tag, tag)) break;
-	if (i < a->sys.count) {
-		a->sys_cursor = i;
-	} else {
-		/* Stood on Album, and it went (its last picture deleted): the
-		 * home, on what took its place */
-		a->sys_cursor = was < a->sys.count ? was : a->sys.count - 1;
-		if (a->sys_cursor < 0) a->sys_cursor = 0;
-		a->screen = SCREEN_SYSTEMS;
-	}
-	if (a->sys.count > 0) a->tint = a->sys.systems[a->sys_cursor].accent;
-	home_reset(&a->home, a->sys_cursor, a->sys.count, plat_now_ms());
-}
-
-/* The number another, for the group as it is */
-static void album_said(app *a, int n, int deleted)
-{
 	album_count_keep(n, deleted);
-	if (shelf_shots_at(a) >= 0 && g_album_n != n) redraw_now();
 	g_album_n = n;
 	g_album_del = deleted;
-}
-
-/* The group comes, with that number */
-static void album_comes(app *a, int n, int deleted)
-{
-	shelf_album_counted(n, deleted);
-	refresh_shots_shelf(a);
+	album_say();
 }
 
 void shelf_album_pass(app *a)
@@ -1058,16 +961,13 @@ void shelf_album_pass(app *a)
 	if (taken >= 0) {
 		/* What it took is there at once, whatever the card is found to have
 		 * later; a number not known yet stays so */
-		if (taken > 0 && !g_shots_have) album_comes(a, taken, 0);
-		else if (taken > 0 && g_album_n >= 0) album_said(a, g_album_n + taken, g_album_del);
+		if (taken > 0 && g_album_n >= 0) shelf_album_counted(g_album_n + taken, g_album_del);
 		album_count_ask();
 	}
 	if (album_count_new(a, &n, &nd)) {
 		fprintf(stderr, "album: counted, %d and %d deleted\n", n, nd);
-		album_said(a, n, nd);
-		g_album_come = !g_shots_have && (n || nd > 0);
+		shelf_album_counted(n, nd);
 	}
-	if (g_album_come && a->screen != SCREEN_SYSTEMS) album_comes(a, g_album_n, g_album_del);
 }
 
 /* Rebuild the Favorites shelf in place, for use the moment a favorite
@@ -1226,20 +1126,6 @@ int shelf_all_at(const app *a)
 	return group_at(a, HOMESYS_ALL);
 }
 
-/* After the other groups, or first when there is none */
-static int allgames_place(const app *a)
-{
-	static const char *const before[] = { HOMESYS_FAV, HOMESYS_RECENT, HOMESYS_COLL };
-	int at = 0;
-
-	for (unsigned i = 0; i < sizeof before / sizeof *before; i++) {
-		int g = group_at(a, before[i]);
-
-		if (g + 1 > at) at = g + 1;
-	}
-	return at;
-}
-
 static void build_allgames_shelf(app *a)
 {
 	game_entry **ref;
@@ -1252,7 +1138,7 @@ static void build_allgames_shelf(app *a)
 		return;
 	}
 	if (!allgames_gather(a, &ref, &owner, &n)) return;
-	at = allgames_place(a);
+	at = shelf_place(a, ROW_ALL);
 	shelf_insert(a, at);
 	for (i = 0; i < n; i++)
 		if (owner[i] >= at) owner[i]++;
@@ -2052,21 +1938,9 @@ static void videos_for_shelf(bool known, bool keep)
 	if (g_save_lock) SDL_UnlockMutex(g_save_lock);
 }
 
-/* MP4's card, after the consoles, Ports and Apps, when there is music to play.
- *
- * After Favorites and after the empty systems are hidden, so it is neither
- * compacted away for having no games nor shifted by Favorites being inserted
- * in front: it is appended, and every later insertion moves it along with
- * everything else. Its view holds the albums - see mp4_fill_view - so A on
- * the card opens a shelf of their covers, the way a console's opens its
- * games.
- *
- * Hidden when the folder is empty or missing, the same rule an empty system
- * and an empty Favorites shelf follow: a card should lead somewhere. */
 /* ---------- Apps (src/apps_screen.h, DESIGN.md 11.102) ---------------------
  *
- * A shelf of the card's apps, where the image starts apps: after the
- * consoles and Ports, before MP4 and Album, which are built after it.
+ * Apps follows Favorites and precedes MP4 and Album.
  * It is no group: its entries are its own (no owner map), each an app by
  * its id, and Recents holds copies of them as it holds a port's. A card
  * with no app has no Apps on the home, but for the store's entry where
@@ -2089,8 +1963,7 @@ static void build_apps_shelf(app *a)
 
 	if ((!apps_has() && !apps_closed()) || sys_kept(a) >= CFG_MAX_SYSTEMS) return;
 	if ((n = apps_shelf_entries(&items)) <= 0) return;
-	/* Before MP4, or before what stands at the end with no MP4 */
-	if ((at = mp4_at(a)) < 0 && (at = group_at(a, HOMESYS_SHOT)) < 0) at = shots_place(a);
+	at = shelf_place(a, ROW_APPS);
 	shelf_insert(a, at);
 	s = &a->sys.systems[at];
 	v = &a->view[at];
@@ -2140,7 +2013,7 @@ void refresh_apps_shelf(app *a)
 	const bool favs = favorites_hold_app(a, at);
 	sysview *v;
 
-	if (a->sys.count <= 0 && !apps_has()) return;
+	if (a->sys.count <= 0 && !apps_has() && !apps_closed()) return;
 	texload_bump();
 	tag[0] = '\0';
 	if (a->sys.count > 0) snprintf(tag, sizeof tag, "%s", a->sys.systems[a->sys_cursor].tag);
@@ -2327,11 +2200,15 @@ static void build_mp4_shelf(app *a, bool tidy, bool known)
 	system_cfg *s;
 	int i;
 
-	if (!read_mp4_library(tidy, known)) return;
-	g_cov = calloc((size_t)g_mp4.nalbums, sizeof *g_cov);
-	flat_albums_find();
-	{
+	/* The home card is a door to the library, not an album. Do not
+	 * create a queue, cover cache or one-time settings for an empty one. */
+	const bool media = read_mp4_library(tidy, known);
+	if (!tidy && !media) return;   /* the player beside a port */
+	if (media) {
 		char show[16];
+
+		g_cov = calloc((size_t)g_mp4.nalbums, sizeof *g_cov);
+		flat_albums_find();
 
 		/* All is where the shelf starts since 2026-11-09. A handheld from
 		 * before kept "music" or "videos" - often not chosen at all but
@@ -2345,9 +2222,9 @@ static void build_mp4_shelf(app *a, bool tidy, bool known)
 		g_mp4_kind = !strcmp(show, "books") ? ML_BOOKS : !strcmp(show, "videos") ? ML_VIDEOS
 		            : !strcmp(show, "music") ? ML_MUSIC : ML_ALL;
 	}
+	if (tidy && !homesys_shown(MP4_TAG)) return;
 	if (sys_kept(a) >= CFG_MAX_SYSTEMS) return;
-	/* After every console, Ports and Apps: the systems off the home move up one */
-	i = a->sys.count;
+	i = shelf_place(a, ROW_MP4);
 	shelf_insert(a, i);
 	s = &a->sys.systems[i];
 	/* MP4, the media player, once the audio player Muse (until 2026-11-05).
@@ -2358,7 +2235,8 @@ static void build_mp4_shelf(app *a, bool tidy, bool known)
 	snprintf(s->tag, sizeof s->tag, "%s", MP4_TAG);
 	snprintf(s->card, CFG_STR, "%s", MP4_TAG ".png");
 	s->accent = ZYPEROS_ACCENT;
-	mp4_fill_view(&a->view[i]);
+	if (media) mp4_fill_view(&a->view[i]);
+	else a->view[i].list.scanned = true;
 	fprintf(stderr, "scan: %-16s %d artists, %d albums, %d books, %d videos, %d tracks\n", "MP4",
 	        g_mp4.nartists, ml_count(&g_mp4, false), ml_count(&g_mp4, true),
 	        ml_count_kind(&g_mp4, ML_VIDEOS), g_mp4.ntracks);
@@ -2400,7 +2278,7 @@ bool own_games(const app *a)
 	return false;
 }
 
-/* Add your games, the home's last card after MP4 and Album: there while the free games
+/* Add your games, the home's last card: there while the free games
  * are the only ones, gone with the first game of the player's own and back
  * when the last of those is deleted. The list is read again each time, as a
  * game deleted is no longer one of them. */
@@ -2413,8 +2291,11 @@ static void build_add_shelf(app *a)
 	for (i = 0; i < a->sys.count; i++)
 		if (is_add(&a->sys.systems[i])) { shelf_remove(a, i); break; }
 	snprintf(list, sizeof list, "%s/starter.txt", P_SHARED);
-	if (starter_read(list, P_ROMS) == 0 || own_games(a) || sys_kept(a) >= CFG_MAX_SYSTEMS) return;
-	i = a->sys.count;
+	/* A blank card now has an MP4 entry. Keep both transfer routes
+	 * available through the existing Add your games page. */
+	const bool blank = !g_mp4.ntracks && homesys_shown(MP4_TAG);
+	if ((!starter_read(list, P_ROMS) && !blank) || own_games(a) || sys_kept(a) >= CFG_MAX_SYSTEMS) return;
+	i = shelf_place(a, ROW_ADD);
 	shelf_insert(a, i);
 	s = &a->sys.systems[i];
 	snprintf(s->name, CFG_STR, "%s", T(S_STARTER_ADD));
@@ -2937,6 +2818,8 @@ int scan_all_from(app *a, saved_lib *saved, bool save)
 		}
 	}
 	hide_empty_systems(a);
+	order_system_rows(a, 0, a->sys.count);
+	order_system_rows(a, a->sys.count, sys_kept(a));
 	/* Before the groups: Recents resolves an app played on this shelf */
 	build_apps_shelf(a);
 	build_favorites_shelf(a);
@@ -2952,7 +2835,8 @@ int scan_all_from(app *a, saved_lib *saved, bool save)
 	pm_offer_refresh(a);
 	show_off_systems(a);
 	build_mp4_shelf(a, true, saved != NULL);
-	build_shots_shelf(a);
+	g_album_n = album_count(a, &g_album_del);
+	album_say();
 	build_add_shelf(a);
 	return from_saved;
 }
@@ -3297,7 +3181,6 @@ static void rebuild(app *a, saved_lib *pre, bool keep_place)
 	/* First, and on their own: their lists and owner maps are this file's
 	 * allocations rather than lib_scan's, and their textures are their own. */
 	drop_allgames_shelf(a);
-	drop_shots_shelf(a);
 	drop_collections_shelf(a);
 	drop_recents_shelf(a);
 	drop_favorites_shelf(a);
@@ -3617,7 +3500,6 @@ void shelf_drop_game(app *a, const char *tag, const char *file)
 	coll_note(a, &col);
 	/* All Games' places are in the games about to move: gone first */
 	drop_allgames_shelf(a);
-	drop_shots_shelf(a);
 	drop_collections_shelf(a);
 	drop_recents_shelf(a);
 	drop_favorites_shelf(a);
@@ -3690,8 +3572,6 @@ void shelf_drop_game(app *a, const char *tag, const char *file)
 	build_favorites_shelf(a);
 	build_recents_shelf(a);
 	build_collections_shelf(a);
-	/* Album's group again: the game's pictures stay, being the player's */
-	build_shots_shelf(a);
 	/* All Games before Add your games, the home's last card */
 	build_allgames_shelf(a);
 	build_add_shelf(a);

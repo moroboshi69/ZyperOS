@@ -11,6 +11,7 @@
 #include "controls.h"
 #include "homesys.h"
 #include "i18n.h"
+#include "mp4keys.h"   /* MP4_TAG */
 #include "sizetext.h"
 #include "uisound.h"
 
@@ -332,18 +333,17 @@ int sys_menu_lights_one_rows(side_lights on, side_one colors, menu_row *out, int
 
 int sys_menu_homesys_rows(const homesys_ui *u, menu_row *out, const char **ids)
 {
-	static const char *const groups[HS_GROUPS] = { HOMESYS_FAV, HOMESYS_RECENT, HOMESYS_COLL, HOMESYS_SHOT,
+	static const char *const groups[HS_GROUPS] = { HOMESYS_FAV, HOMESYS_RECENT, HOMESYS_COLL, MP4_TAG,
 	                                               HOMESYS_ALL };
 	static const str_id names[HS_GROUPS] = { S_LIBRARY_FAVORITES, S_LIBRARY_RECENTS, S_LIBRARY_COLLECTIONS,
-	                                         S_ALBUM_CAPTURES, S_LIBRARY_ALL_GAMES };
+	                                         S_SHELF_OPEN_MP4, S_LIBRARY_ALL_GAMES };
 	int n = 0, i, on = 0;
 
 	for (i = 0; i < HS_GROUPS; i++) {
 		if (!u->coll && !strcmp(groups[i], HOMESYS_COLL)) continue;
-		if (!u->shots && !strcmp(groups[i], HOMESYS_SHOT)) continue;
 		ids[n] = groups[i];
-		/* The card is MP4's, a name and no word */
-		out[n++] = (menu_row){ !strcmp(groups[i], HOMESYS_SHOT) ? "MP4" : T(names[i]),
+		/* MP4's is a name and no word */
+		out[n++] = (menu_row){ !strcmp(groups[i], MP4_TAG) ? "MP4" : T(names[i]),
 		                       homesys_shown(groups[i]) ? T(S_MENU_ON_TITLE) : T(S_MENU_OFF_TITLE),
 		                       true };
 	}

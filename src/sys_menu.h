@@ -830,8 +830,8 @@ int sys_menu_lights_rest_rows(side_lights on, const char *const *zone_names, int
  * many rows, at most LIGHTS_REST_ROWS. */
 int sys_menu_lights_one_rows(side_lights on, side_one colors, menu_row *out, int *ids);
 
-/* MENU > Display > Home Systems' page (src/homesys.h): Favorites, Recents, Collections (with one) and Album (with
- * a picture), a rule, then every system the card has games for (`names` and `tags`, `n`
+/* MENU > Display > Home Systems' page (src/homesys.h): Favorites, Recents, Collections (with one) and MP4,
+ * a rule, then every system the card has games for (`names` and `tags`, `n`
  * of them, in the home's order), each On or Off as homesys_shown says,
  * stepped by Left, Right or A; then the note. While one system alone is on,
  * its row is dead and a second note says why. `ids` gets each row's tag, NULL
@@ -843,10 +843,8 @@ typedef struct {
 	/* The card has a collection (src/collect.h): Collections has its row,
 	 * as a system has one only with games */
 	bool coll;
-	/* The card has a picture (shelf_shots_have): MP4, which shows them, has its row */
-	bool shots;
 } homesys_ui;
-/* The groups' rows first: Favorites, Recents, Collections, Album and
+/* The groups' rows first: Favorites, Recents, Collections, MP4 and
  * All Games (DESIGN.md 11.88), in the home's order. Home Systems' value
  * counts the first four and the systems: All Games is Off as it ships, so a
  * new card's value is All, as before it came (my pick in its lab). */

@@ -52,6 +52,7 @@ typedef struct {
 	const char *const (*keys)[2];
 	int      nkeys;
 	double   keys_on;
+	bool     recap;         /* Last Time On, including its final prompt */
 } tape_look;
 #define TAPE_KEYS 9
 

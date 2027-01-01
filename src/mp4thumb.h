@@ -43,6 +43,8 @@ SDL_Texture *mp4thumb_whole(app *a, int al, int side);
 /* One picture or clip by its path, whole, as mp4thumb_whole: the home's,
  * and those Search found */
 SDL_Texture *mp4thumb_file(app *a, const char *path, int side);
+/* Selected song first. Reuse this album's own artwork from other pages. */
+SDL_Texture *mp4thumb_selected(app *a, int al, int side);
 #define MP4THUMB_FEATURE_PX 768
 /* Optional local artwork and plain text. The worker loads both from
  * the same directory. The caller supplies space for a copy of the text. */

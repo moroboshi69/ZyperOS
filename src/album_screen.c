@@ -29,6 +29,7 @@
 #include "home.h"
 #include "immich_screen.h"
 #include "immichd.h"
+#include "immichpics.h"
 #include "meshd.h"
 #include "i18n.h"
 #include "biosfile.h"
@@ -1762,7 +1763,12 @@ static void album_draw(album_state *st)
 		bool del = st->open >= 0 && st->al[st->open].kind == ALB_A_DELETED;
 
 		if (st->rd) draw_reading(st);
-		else if (st->tab == ALBUM_TAB_IMMICH) ui_text(r, f, album_imm_nothing(st), W / 2, ui_cap_y(f, TOP(st) + st->lay.view_h / 2), 0, UI_TEXT_DIM);
+		else if (st->tab == ALBUM_TAB_IMMICH) {
+			const int cy = TOP(st) + st->lay.view_h / 2;
+			const bool offline = !album_imm_waits(st) && imp_offline();
+			if (offline) ui_text(r, f, album_imm_reason(), W / 2, ui_cap_y(f, cy - DS_GRID * 4), 0, UI_TEXT);
+			ui_text(r, f, album_imm_nothing(st), W / 2, ui_cap_y(f, cy + (offline ? DS_GRID * 4 : 0)), 0, UI_TEXT_DIM);
+		}
 		else ui_text(r, f, T(del ? S_ALBUM_DELETED_EMPTY : S_ALBUM_EMPTY), W / 2, ui_cap_y(f, TOP(st) + st->lay.view_h / 2), 0, UI_TEXT_DIM);
 		hints[nf++] = (key_hint){ "B", T(S_GAMES_BACK) };
 		hints[nf++] = (key_hint){ "MENU", T(S_MP4_HINT_HELP) };
@@ -1800,9 +1806,9 @@ static void album_draw(album_state *st)
 		}
 	}
 	/* With no way to the server: only what was seen before shows */
-	if (album_imm_pill(st)) {
+	const char *s = album_imm_pill(st);
+	if (s) {
 		TTF_Font *f = ui_face_at(26, false);
-		const char *s = album_imm_pill(st);
 		int w = ui_text_width(f, s) + 32;
 
 		ui_round_rect(r, &(SDL_Rect){ W - DS_ALBUM_SIDE + 8 - w, TOP(st) + 4, w, 42 }, 21, ui_col(theme()->ground, 230));
@@ -2061,7 +2067,7 @@ static bool page_menu(album_state *st)
 {
 	page_rows c = { .st = st };
 	bottom_run b = { .under = menu_under, .under_ctx = st, .live = true, .rows = page_rows_now, .turn = page_rows_turn, .ctx = &c,
-	                 .help = album_help(st), .help_first = true };
+	                 .help = album_help(st), .help_first = true, .quick = true };
 	int k;
 
 	b.m.title = album_section_name(st);
@@ -2739,11 +2745,9 @@ static mp4_exit page_run(app *a, alb_section s, const char *path, page_on on)
 			free_all_textures(a);
 			snapshelf_media_changed();
 		}
-		/* The home's card with what the page knows of the card, which is
-		 * not read for it again */
+		/* What the page knows of the card, which is not read for it again */
 		if (known && a->running) {
 			shelf_album_counted(n, ndel);
-			refresh_shots_shelf(a);
 		}
 	}
 	plat_input_flush();

@@ -969,7 +969,7 @@ def main():
         check(w.step('x', '2 selected', 'Restore') and w.step('a', 'Captures Recently Deleted', '') and all((card / f).is_file() for f in shot),
               'START selects both, and Restore puts them back')
         check(w.step('b', 'Captures All') and home(w), 'B: the page, and the home')
-        check(w.step('left', 'systems') and w.step('right', 'systems', 'MP4') and 'scan: Album' not in w.text(), 'one card there, MP4\'s, for all of it')
+        check(w.step('left', 'systems') and w.step('right', 'systems', 'MP4'), 'one card there, MP4\'s, for all of it')
         check(captures(w) and w.to('left', shot[0], 'Captures All') and home(w), 'and back')
         said = lambda what, n: dw.until(lambda: proc.poll() is not None or w.text().count(what) >= n) and w.text().count(what) == n
         check(captures(w, shot[0]) and w.step('right', 'Captures All', shot[1]), 'A: the page again, one to the right')
@@ -1027,6 +1027,14 @@ def main():
         check(w.step('l2', 'Captures All', shot[1]), 'L2 there: the page')
         check(w.step('menu', 'Captures', 'Captures Help') and w.to('down', 'Play Slideshow', 'Captures') and w.step('a', 'Album Slideshow', shot[1]), 'Play Slideshow in the menu')
         check(w.step('b', 'Captures All', shot[1]), 'B: the page')
+        at = w.state()['focus']
+        # MENU again on that menu is Quick Settings, and MENU there closes both;
+        # B goes back to the menu, one at a time
+        check(w.step('menu', 'Captures', 'Captures Help') and w.step('menu', dw.SHEET) and w.step('b', 'Captures', 'Captures Help'),
+              'MENU twice: Quick Settings, and B is the menu again')
+        check(w.step('menu', dw.SHEET) and w.step('menu', 'Captures All', at), 'and MENU there closes both')
+        check(w.step('x') and w.state()['screen'] not in ('Captures All', dw.SHEET) and w.step('menu', 'Captures All', at),
+              'MENU on Details closes it, and opens nothing')
         check(w.step('menu', 'Captures') and w.to('down', 'Shortcuts', 'Captures') and w.step('a', 'Shortcuts', 'Zoom Out'), 'MENU: Shortcuts')
         w.press('a')
         check(dw.until(lambda: 'Press a button' in w.text()) and True, 'A on Zoom Out waits for a button')

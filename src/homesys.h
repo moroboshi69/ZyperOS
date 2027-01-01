@@ -18,8 +18,8 @@
  * The setting is one word in the device database, HOMESYS_KEY: the tags that
  * are off, with commas ("PRT,RECENT"), so a card with none off has no row at
  * all and a new system is On without anyone saying so. Favorites, Recents,
- * Collections and Album are in it by their shelves' tags, FAV, RECENT,
- * COLL and SHOT.
+ * Collections and MP4 are in it by their shelves' tags, FAV, RECENT,
+ * COLL and MP4.
  *
  * Plain C, no SDL and no database: the launcher reads and writes the word
  * (src/homesys_screen.c), and tools/homesys-check.c holds this. */
@@ -34,8 +34,8 @@
 #define HOMESYS_RECENT  "RECENT"
 /* Collections (src/collect.h, 1.0.7): the player's own lists, after Recents */
 #define HOMESYS_COLL    "COLL"
-/* Screenshots (src/shotname.h, DESIGN.md 11.68): the Screenshot hotkey's
- * pictures, right after MP4, once the card has one */
+/* Album's card, which MP4 has had the pictures of since (DESIGN.md 11.93): a
+ * home from before can still name it (homesys_load) */
 #define HOMESYS_SHOT    "SHOT"
 /* All Games (DESIGN.md 11.88): every game on the card in one shelf, after
  * the other groups. The one shelf that is Off as it ships (my ask,

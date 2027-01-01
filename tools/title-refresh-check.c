@@ -45,7 +45,6 @@ static const char *game_roms_root(const system_cfg *s, const game_entry *g) { (v
 static const char *game_folder(const system_cfg *s, const game_entry *g) { (void)g; return s->folder; }
 static void mp4_order_view(sysview *v) { (void)v; failures++; }
 /* Album's group (src/shots_screen.h): no shelf here is it */
-static bool shots_shelf(app *a, int s) { (void)a; (void)s; return false; }
 static int shelf_owner(app *a, int s, int i) { return a->view[s].owner ? a->view[s].owner[i] : s; }
 /* All Games' places (src/shelfbuild.h), stubbed: when they are read before a
  * system's games move, and how often they follow once they have */

@@ -3326,10 +3326,9 @@ bool share_pick_home_keys(app *a)
 		pick_leave();
 		return true;
 	}
-	/* MP4's shelves hold no game, nor does Album, nor Apps, whose keys are
+	/* MP4's shelves hold no game, nor does Apps, whose keys are
 	 * an app's own (src/apps_screen.h) */
-	if (a->in.pressed[IN_ACCEPT] && (is_mp4(&a->sys.systems[a->sys_cursor]) || shots_shelf(a, a->sys_cursor) ||
-	                                 is_apps(&a->sys.systems[a->sys_cursor]))) {
+	if (a->in.pressed[IN_ACCEPT] && (is_mp4(&a->sys.systems[a->sys_cursor]) || is_apps(&a->sys.systems[a->sys_cursor]))) {
 		uisound_play(DS_SOUND_DENY);
 		return true;
 	}

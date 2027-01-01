@@ -38,6 +38,9 @@ void album_read_drop(album_reader *r);
  * can be counted in it. */
 #define ALBUM_COUNT_LATER (-1)
 int album_count(app *a, int *deleted);
+/* Whether the card had pictures as it was last counted, or Immich's are shown:
+ * Album had a card on the home then, before MP4 had them (src/homesys_screen.c) */
+bool album_was_on_home(void);
 /* The number known now, kept for the next start; nothing for ALBUM_COUNT_LATER */
 void album_count_keep(int n, int deleted);
 /* Count again when it can wait no longer: the card has another picture */

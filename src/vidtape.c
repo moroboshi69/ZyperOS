@@ -137,16 +137,16 @@ static run words_of(const char *s, char up[WORD], int most)
 }
 
 /* Small letters lose most of their light in the smear: put twice */
-static void small(const run *r, int n, bool right, int y, uint64_t ms, double gone)
+static void small(run *r, int n, bool right, int y, uint64_t ms, double gone)
 {
 	if (n < 1 || (n == 1 && !r[0].n)) return;
-	words(r, n, right, y, 1, HW, HH, ms, gone);
-	words(r, n, right, y, 1, HW, HH, ms, gone);
+	words(r, n, right, y, 1, HW, HH, ms, gone, false);
+	words(r, n, right, y, 1, HW, HH, ms, gone, false);
 }
 static void small_line(const char *s, bool right, int y, int most, uint64_t ms, double gone)
 {
 	char up[WORD];
-	const run r = words_of(s, up, most);
+	run r = words_of(s, up, most);
 
 	small(&r, 1, right, y, ms, gone);
 }
@@ -482,13 +482,13 @@ bool vidtape_draw(SDL_Renderer *r, const vt_view *v)
 	tape_name(v->title ? v->title : "", name, sizeof name, 24);
 	{
 		char up[WORD];
-		const run said = line_of(v->kind == VT_SET_START ? T(S_TAPE_SET_START) : v->kind == VT_SET_END ? T(S_TAPE_SET_END) : TOP[v->kind], up, 0);
+		run said = line_of(v->kind == VT_SET_START ? T(S_TAPE_SET_START) : v->kind == VT_SET_END ? T(S_TAPE_SET_END) : TOP[v->kind], up, 0);
 
 		snprintf(top, sizeof top, "%s", up);
 		if (said.m) {
 			/* Drawn words, larger, on the page all four are taken from */
 			T.raw = g_hi;
-			words(&said, 1, true, 28, 2, HW, HH, ms, gone);
+			words(&said, 1, true, 28, 2, HW, HH, ms, gone, false);
 			T.raw = raw;
 			top[0] = 0;
 		}

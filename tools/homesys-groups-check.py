@@ -28,8 +28,8 @@ favorites and two games played, one of each on the SNES. Then:
   both, and its shelf, opened on it, looks the same with the SNES off as on;
 - with Favorites, Recents and Collections off as well, nothing of the SNES
   is anywhere;
-- Album (DESIGN.md 11.68): with the SNES off, a shot of its game is counted
-  with the others and OpenBOR's own, and Album's page reads them newest first
+- Captures (DESIGN.md 11.68): with the SNES off, a shot of its game is counted
+  with the others and OpenBOR's own, and their page reads them newest first
   (OpenBOR's by its file's time), starting no game; Delete keeps the picture
   in Recently Deleted, the last one taking the group off the home; a file in
   Pictures/ alone brings it; no picture, or the group turned off, no group.
@@ -282,7 +282,7 @@ SHOTS = ['SNES/Chrono Trigger (USA) 2026-11-20 09.12.40.png',
 
 
 def shots_on(log):
-    """'scan: Album 3 pictures' -> 3; no line -> 0 (no group)"""
+    """'scan: Album 3 pictures' -> 3; no line -> 0 (none, and none deleted)"""
     for line in log.splitlines():
         f = line.split()
         if f[:2] == ['scan:', 'Album'] and len(f) > 2 and f[2].isdigit():
@@ -295,7 +295,7 @@ def shots_on(log):
 OPENBOR_SHOTS = [('Streets Demo - 0000.png', 1795300000), ('Menu - 0000.png', 1795000000)]
 base, env = card('shots', 'SFC', games=GAMES | {'OPENBOR': ('OpenBOR', ['Streets Demo.pak'])})
 log = run(env, '--shot', str(OUT / 'shots-none.png'), '--screen', 'systems', '--status', STATUS)
-assert shots_on(log) == 0, 'Album on the home with no shot on the card:\n' + log[-800:]
+assert shots_on(log) == 0, 'pictures counted with no shot on the card:\n' + log[-800:]
 for k, f in enumerate(SHOTS):
     (base / 'Screenshots' / f).parent.mkdir(parents=True, exist_ok=True)
     Image.new('RGB', (256 if f.startswith('SNES') else 240, 224 if f.startswith('SNES') else 160),
@@ -307,7 +307,7 @@ for f, when in OPENBOR_SHOTS:
     Image.new('RGB', (320, 240), (200, 60, 40)).save(obor / f)
     os.utime(obor / f, (when, when))
 log = run(env, '--shot', str(OUT / 'shots-home.png'), '--screen', 'systems', '--status', STATUS)
-assert shots_on(log) == 5, 'the SNES off the home, its shot, or OpenBOR\'s, not in the group:\n' + log[-800:]
+assert shots_on(log) == 5, 'the SNES off the home, its shot, or OpenBOR\'s, not counted:\n' + log[-800:]
 # Album's page reads them (DESIGN.md 11.68): the newest first, OpenBOR's by
 # its file's time, and a file the hotkey did not name left out
 log = run(env, '--shot', str(OUT / 'album-library.png'), '--album', 'library', '--status', STATUS)
@@ -328,29 +328,44 @@ for n in (4, 3, 2, 1, 0):
     left = list((base / 'Screenshots').rglob('* 2026-*.png')) + list(obor.glob('* - 0*.png'))
     kept = [p for p in (base / '.album/deleted').rglob('*.png')]
     assert len(left) == n and len(kept) == 5 - n, f'{n} shots should be left and {5 - n} kept, not {len(left)} and {len(kept)}'
-# The last picture deleted: Album stays on the home, with none, for as long
-# as Recently Deleted holds one, so it can be put back
+# The last picture deleted: none is counted, with Recently Deleted still
+# known to hold some
 log = run(env, '--shot', str(OUT / 'shots-deleted.png'), '--screen', 'systems', '--status', STATUS)
 assert 'scan: Album            0 pictures' in log and (base / 'Screenshots/SNES/ScreenShot - 0000.png').exists(), \
-    'the last picture deleted, Album left the home with Recently Deleted full, or another file went:\n' + log[-800:]
+    'the last picture deleted, what Recently Deleted holds is forgotten, or another file went:\n' + log[-800:]
 # ...and goes with the last of those
 shutil.rmtree(base / '.album')
 log = run(env, '--shot', str(OUT / 'shots-gone.png'), '--screen', 'systems', '--status', STATUS)
-assert 'scan: Album' not in log, 'no picture and none deleted, Album is still on the home:\n' + log[-800:]
+assert 'scan: Album' not in log, 'no picture and none deleted, and some are still counted:\n' + log[-800:]
+# MP4 off and Album on, as a handheld may have had them: MP4 comes on once,
+# and off again stays off (src/homesys_screen.c)
+on = 'home: MP4 on, which has'
+
+
+def as_before(base):
+    with closing(sqlite3.connect(base / 'userdata/zyperos.db')) as dev, dev:
+        dev.execute("DELETE FROM settings WHERE key = 'home.one_media'")
+
+
+base, env = card('mp4-once', 'MP4')
+as_before(base)
+assert on not in run(env, '--shot', str(OUT / 'mp4-none.png'), '--screen', 'systems', '--status', STATUS), \
+    'MP4, turned off, came back on a card that had no Album'
+base, env = card('mp4-once-pictures', 'MP4')
+as_before(base)
+with closing(sqlite3.connect(base / 'shared/.zyperos/library.db')) as lib, lib:
+    lib.execute("INSERT OR REPLACE INTO settings VALUES ('album.count', '3 0')")
+for again in (False, True):
+    log = run(env, '--shot', str(OUT / 'mp4-once.png'), '--screen', 'systems', '--status', STATUS)
+    assert (on in log) == (not again), 'MP4 did not come on once for Album\'s pictures:\n' + log[-800:]
 # A card with no screenshot and one file of the player's own in Pictures/:
-# Album is on the home for it, counting it
+# it is counted
 base, env = card('pictures-only', 'SFC')
 (base / 'Pictures').mkdir(parents=True, exist_ok=True)
 Image.new('RGB', (320, 240), (60, 120, 200)).save(base / 'Pictures/World Map.png')
 (base / 'Pictures/._World Map.png').write_bytes(b'a Mac left this')
 log = run(env, '--shot', str(OUT / 'album-pictures-only.png'), '--screen', 'systems', '--status', STATUS)
-assert shots_on(log) == 1, 'a card with only a file in Pictures/ has no Album, or it counts the Mac\'s file:\n' + log[-800:]
-base, env = card('shots-off', 'SHOT')
-(base / 'Screenshots' / SHOTS[0]).parent.mkdir(parents=True, exist_ok=True)
-Image.new('RGB', (256, 224), (40, 90, 160)).save(base / 'Screenshots' / SHOTS[0])
-log = run(env, '--shot', str(OUT / 'shots-off.png'), '--screen', 'systems', '--status', STATUS)
-assert shots_on(log) == 0, 'Album turned off is on the home:\n' + log[-800:]
-
+assert shots_on(log) == 1, 'a file in Pictures/ alone is not counted, or it counts the Mac\'s file:\n' + log[-800:]
 print('ok: a system off the home keeps its games on Favorites, Recents and Collections, the groups as they were, '
       'and they start and resume there on its own core; off the home and off the groups, nowhere; its shots, and '
-      'OpenBOR\'s, in Album, read newest first and deleted from there into Recently Deleted')
+      'OpenBOR\'s, in Captures, read newest first and deleted from there into Recently Deleted')

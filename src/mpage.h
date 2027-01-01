@@ -81,6 +81,7 @@ struct mpage {
 	/* What a list with no rows says in their place; NULL nothing */
 	const char *empty;
 	const char *empty_why;   /* a second line under it, or NULL */
+	bool library_home;       /* MP4 Home can finish a pending library read */
 	bool up_back;            /* Up on the first row goes back */
 	bool in_now;             /* Now Playing is the page directly below */
 	/* One of the Videos pages: MP4's menu over it has Repeat, and not the
@@ -140,7 +141,8 @@ void mpage_wide_tabs(mpage *p, const shelf_frame *sf, const gl_boxes *b);
  * own and a video's. The part lays out and draws; this is its keys over a page of MP4.
  * Up and Down go round and stop held at an end, A takes the row, Left and
  * Right turn a row whose value turns (A too) and the menu stays, and X, B
- * or MENU close it: X closes what X opened. */
+ * or MENU close it: X closes what X opened. MENU on a page's own menu
+ * opens Quick Settings (`quick`), as on any first menu. */
 typedef struct bottom_run {
 	void (*under)(app *a, void *ctx);    /* the page it is over, drawn under it each time */
 	void  *under_ctx;
@@ -164,6 +166,9 @@ typedef struct bottom_run {
 	 * numbers. HELP_NONE for a list to choose from. */
 	help_section help;
 	bool   help_first;
+	/* MENU opened it: MENU again is Quick Settings, and MENU there closes
+	 * both (src/sheetdoor.h) */
+	bool   quick;
 } bottom_run;
 
 #define BOTTOM_CLOSED (-1)       /* B, X or MENU */

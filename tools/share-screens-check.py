@@ -529,17 +529,12 @@ def page(binary, tmp, rs, desk, sc, shots):
         check(dw.until(lambda: w.at('games', 'Moss Knight') or w.proc.poll() is not None) and w.at('games', 'Moss Knight'),
               'and the shelf has the other one')
         # B on the home asks while something is picked
-        # Album's card comes to the home once its pictures are counted, with
-        # a shelf up
-        check(dw.until(lambda: 'album: counted' in w.text() or w.proc.poll() is not None), "Album's pictures are counted")
-        for _ in range(3):
-            w.state()
         check(w.step('b', 'systems'), 'B: the home, the pick kept')
-        check(w.to('right', 'SHOT', 'systems', most=24), "Album's card")
+        check(w.to('right', 'MP4', 'systems', most=24), "MP4's card")
         w.press('a')
         for _ in range(3):
             w.state()
-        check(w.at('systems', 'SHOT'), 'A on it opens nothing: nothing of Album is sent')
+        check(w.at('systems', 'MP4'), 'A on it opens nothing: nothing of MP4 is sent')
         check(w.step('b', 'Stop Picking', 'Keep Picking'), 'B there asks, on Keep Picking')
         said(w, lambda d: d == 'Nothing is sent. Only the ticks go, your games stay.', 'and says that only the ticks go')
         shot(w, shots, 'stop-picking')

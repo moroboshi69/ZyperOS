@@ -35,9 +35,9 @@ int main(void)
 	homesys_word(w, sizeof w);
 	ck(!strcmp(w, "PRT,RECENT"), "written back as read");
 
-	homesys_parse("COLL,SHOT");
-	ck(!homesys_shown(HOMESYS_COLL) && !homesys_shown(HOMESYS_SHOT) && homesys_shown(HOMESYS_FAV),
-	   "Collections and Album off by their tags, as any shelf");
+	homesys_parse("COLL,MP4");
+	ck(!homesys_shown(HOMESYS_COLL) && !homesys_shown("MP4") && homesys_shown(HOMESYS_FAV),
+	   "Collections and MP4 off by their tags, as any shelf");
 
 	homesys_parse(" PRT , GB,,PRT,\n");
 	homesys_word(w, sizeof w);

@@ -10,6 +10,7 @@
 /* ---- the output: it plays what it is given, at 48 kHz ---------------------- */
 
 static atomic_int g_given;                 /* writes since begin() */
+static bool (*g_on_first)(void);              /* a check's own look as the first goes out; false: not taken */
 static uint32_t g_was, g_at_first;         /* the pictures before it, and at its first sound */
 static double g_asked, g_began, g_plays_to;
 static pthread_mutex_t o_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -26,10 +27,12 @@ static long left(void)
 bool pcm_write(const int16_t *f, int n)
 {
 	(void)f;
-	if (atomic_fetch_add(&g_given, 1) == 0) {
+	if (!atomic_load(&g_given)) {
 		g_at_first = __atomic_load_n(&g_shm->serial, __ATOMIC_ACQUIRE);
 		g_began = mono();
+		if (g_on_first && !g_on_first()) return false;
 	}
+	atomic_fetch_add(&g_given, 1);
 	pthread_mutex_lock(&o_mu);
 	if (g_plays_to < mono()) g_plays_to = mono();
 	g_plays_to += (double)n / DEC_RATE;
@@ -54,7 +57,7 @@ long pcm_in_write_ms(void) { return 0; }
 
 bool snap_init(void) { return true; }
 void snap_quit(void) {}
-void snap_play(const char *path, int vol, bool hold) { (void)path; (void)vol; (void)hold; }
+void snap_play(const char *path, int vol, bool hold, unsigned request) { (void)path; (void)vol; (void)hold; (void)request; }
 void bands_feed(const int16_t *f, int n, long q) { (void)f; (void)n; (void)q; }
 void bands_drop(void) {}
 bool bands_now(uint8_t out[BANDS_N]) { (void)out; return false; }

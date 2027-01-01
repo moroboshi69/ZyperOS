@@ -2,6 +2,7 @@
 /* The card's pictures read off the frame. See src/album_read.h. */
 #include "album_read.h"
 
+#include "album_immich.h"
 #include "album_share.h"
 #include "hare.h"
 
@@ -203,6 +204,15 @@ void album_count_keep(int n, int deleted)
 	snprintf(now, sizeof now, "%d %d", n, deleted);
 	db_get_str(db_lib(), COUNT_KEY, was, sizeof was, "");
 	if (strcmp(now, was)) db_set_str(db_lib(), COUNT_KEY, now);
+}
+
+bool album_was_on_home(void)
+{
+	char kept[48];
+	int n = 0, deleted = 0;
+
+	db_get_str(db_lib(), COUNT_KEY, kept, sizeof kept, "");
+	return (sscanf(kept, "%d %d", &n, &deleted) == 2 && (n > 0 || deleted > 0)) || album_imm_on();
 }
 
 int album_count(app *a, int *deleted)

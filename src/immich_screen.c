@@ -1254,12 +1254,7 @@ static void row_open(app *a)
 
 void immich_row_open(app *a)
 {
-	bool was = immichd_on() && immichd_shows() != IMMICHD_NONE;
-
 	row_open(a);
-	/* Album comes to the home with the server's photos, and goes with them
-	 * from a card that has no picture. Album's own page sees to it itself. */
-	if (!g_base_page && a->running && was != (immichd_on() && immichd_shows() != IMMICHD_NONE)) refresh_shots_shelf(a);
 }
 
 /* ---- shots ------------------------------------------------------------------------ */

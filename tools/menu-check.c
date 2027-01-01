@@ -12,6 +12,7 @@
 #include "../src/wifi_menu.h"
 #include "../src/sys_menu.h"
 #include "../src/homesys.h"
+#include "../src/mp4keys.h"   /* MP4_TAG */
 #include "../src/game_menu.h"
 #include "../src/controls.h"
 #include "../src/procstates.h"
@@ -3847,6 +3848,26 @@ static void ctl_tab(void)
 	ck(ct_at(ids, n, CT_WARN + RT_B) < 0 && ct_at(ids, n, CT_WARN + RT_X) == ct_at(ids, n, CT_BUTTON + RM_X) + 1,
 	   "a turbo of it is a button; triangle is the one with none now, under X");
 
+	/* ct_warn_taken: L2 and R2 Alone on On takes the two from the game, each
+	 * said under its button; on Auto, or where another button gives it, no */
+	ct_ps1(&m);
+	m.alone[0] = "Rewind";
+	m.alone[1] = "Fast Forward";
+	n = ct_rows(&m, ids, rows, vcol, &b);
+	ck(ct_at(ids, n, CT_WARN + RT_L2) < 0 && ct_at(ids, n, CT_WARN + RT_R2) < 0,
+	   "ct_warn_taken: L2 and R2 free by Auto, nothing said");
+	m.taken[0] = m.taken[1] = true;
+	n = ct_rows(&m, ids, rows, vcol, &b);
+	k = ct_at(ids, n, CT_WARN + RT_L2);
+	ck(k > 0 && ids[k - 1] == CT_BUTTON + RM_L2 && !strcmp(lbl(&rows[k]), "L2 has no button now") &&
+	   !strcmp(val(&rows[k - 1]), "Rewind"),
+	   "taken by On: \"L2 has no button now\" under L2, which says Rewind");
+	k = ct_at(ids, n, CT_WARN + RT_R2);
+	ck(k > 0 && ids[k - 1] == CT_BUTTON + RM_R2 && !strcmp(lbl(&rows[k]), "R2 has no button now"), "and R2's under R2");
+	m.cur.b[RM_X] = (rm_choice){ RT_L2, 0 };
+	n = ct_rows(&m, ids, rows, vcol, &b);
+	ck(ct_at(ids, n, CT_WARN + RT_L2) < 0, "not once X gives L2");
+
 	/* ct_warn_cause: Y given cross, so B gives square; then B on Nothing:
 	 * square has no button now, under B, whose change did it, not under Y,
 	 * which gave it by default */
@@ -4844,7 +4865,7 @@ static void homesys_rows(void)
 {
 	static const char *const names[3] = { "PlayStation", "Ports", "Game Boy" };
 	static const char *const tags[3] = { "PS1", "PRT", "GB" };
-	homesys_ui hu = { names, tags, 3, true, false };
+	homesys_ui hu = { names, tags, 3, true };
 	menu_row rows[HS_ROWS], all[MENU_MAX_ROWS];
 	const char *ids[HS_ROWS];
 	menu_bufs b;
@@ -4867,47 +4888,42 @@ static void homesys_rows(void)
 	homesys_parse("");
 	homesys_all_parse(NULL);
 	n = sys_menu_homesys_rows(&hu, rows, ids);
-	ck(n == 10 && !strcmp(rows[0].label, "Favorites") && !strcmp(rows[1].label, "Recents") &&
-	   !strcmp(rows[2].label, "Collections") && !strcmp(rows[3].label, "All Games") && !rows[4].label &&
-	   !strcmp(rows[5].label, "PlayStation") && !strcmp(rows[7].label, "Game Boy") && !rows[8].label &&
-	   ROW_IS_NOTE(rows[9]),
-	   "Favorites, Recents, Collections, All Games, a rule, the three systems, a rule, the note");
-	ck(!strcmp(ids[0], "FAV") && !strcmp(ids[1], "RECENT") && !strcmp(ids[2], "COLL") && !strcmp(ids[3], "ALL") &&
-	   !ids[4] && !strcmp(ids[6], "PRT") && !ids[8] && !ids[9],
+	ck(n == 11 && !strcmp(rows[0].label, "Favorites") && !strcmp(rows[1].label, "Recents") &&
+	   !strcmp(rows[2].label, "Collections") && !strcmp(rows[3].label, "MP4") && !strcmp(rows[4].label, "All Games") &&
+	   !rows[5].label && !strcmp(rows[6].label, "PlayStation") && !strcmp(rows[8].label, "Game Boy") && !rows[9].label &&
+	   ROW_IS_NOTE(rows[10]),
+	   "Favorites, Recents, Collections, MP4, All Games, a rule, the three systems, a rule, the note");
+	ck(!strcmp(ids[0], "FAV") && !strcmp(ids[1], "RECENT") && !strcmp(ids[2], "COLL") && !strcmp(ids[3], "MP4") &&
+	   !strcmp(ids[4], "ALL") && !ids[5] && !strcmp(ids[7], "PRT") && !ids[9] && !ids[10],
 	   "each switch names its tag; the rule and the note none");
-	ck(!strcmp(val(&rows[0]), "On") && !strcmp(val(&rows[2]), "On") && !strcmp(val(&rows[6]), "On") &&
-	   rows[6].live, "all On as they ship");
-	ck(!strcmp(val(&rows[3]), "Off") && rows[3].live, "but All Games, Off as it ships (DESIGN.md 11.88)");
+	ck(!strcmp(val(&rows[0]), "On") && !strcmp(val(&rows[3]), "On") && !strcmp(val(&rows[7]), "On") &&
+	   rows[7].live, "all On as they ship");
+	ck(!strcmp(val(&rows[4]), "Off") && rows[4].live, "but All Games, Off as it ships (DESIGN.md 11.88)");
 	homesys_all_parse("on");
 	n = sys_menu_homesys_rows(&hu, rows, ids);
-	ck(!strcmp(val(&rows[3]), "On"), "All Games On by its own word, home.all");
+	ck(!strcmp(val(&rows[4]), "On"), "All Games On by its own word, home.all");
 	homesys_all_parse(NULL);
 	homesys_parse("PRT,RECENT,COLL");
 	n = sys_menu_homesys_rows(&hu, rows, ids);
-	ck(!strcmp(val(&rows[1]), "Off") && !strcmp(val(&rows[2]), "Off") && !strcmp(val(&rows[6]), "Off") &&
-	   !strcmp(val(&rows[5]), "On"), "Ports, Recents and Collections Off, as the word says");
+	ck(!strcmp(val(&rows[1]), "Off") && !strcmp(val(&rows[2]), "Off") && !strcmp(val(&rows[7]), "Off") &&
+	   !strcmp(val(&rows[6]), "On"), "Ports, Recents and Collections Off, as the word says");
 	homesys_parse("PRT,GB");
 	n = sys_menu_homesys_rows(&hu, rows, ids);
-	ck(n == 11 && !rows[5].live && rows[6].live && ROW_IS_NOTE(rows[10]),
+	ck(n == 12 && !rows[6].live && rows[7].live && ROW_IS_NOTE(rows[11]),
 	   "one system left on: its row is dead, and a second note says why");
 	/* With no collection on the card, no Collections row, as a system with
 	 * no games has none */
 	hu.coll = false;
 	homesys_parse("");
 	n = sys_menu_homesys_rows(&hu, rows, ids);
-	ck(n == 9 && !strcmp(rows[1].label, "Recents") && !strcmp(rows[2].label, "All Games") && !rows[3].label &&
-	   !strcmp(ids[1], "RECENT") && !strcmp(rows[4].label, "PlayStation"),
-	   "no collection: Favorites, Recents, All Games, a rule, the systems");
-	/* A picture on the card (DESIGN.md 11.68): MP4's row after
-	 * Collections, as Collections' after Recents; All Games after it */
+	ck(n == 10 && !strcmp(rows[1].label, "Recents") && !strcmp(rows[2].label, "MP4") && !strcmp(rows[3].label, "All Games") &&
+	   !rows[4].label && !strcmp(ids[1], "RECENT") && !strcmp(rows[5].label, "PlayStation"),
+	   "no collection: Favorites, Recents, MP4, All Games, a rule, the systems");
+	/* MP4 is there with no song or picture on the card, as its shelf is */
 	hu.coll = true;
-	hu.shots = true;
-	homesys_parse("SHOT");
+	homesys_parse(MP4_TAG);
 	n = sys_menu_homesys_rows(&hu, rows, ids);
-	ck(n == 11 && !strcmp(rows[3].label, "MP4") && !strcmp(ids[3], "SHOT") && rows[3].live &&
-	   !strcmp(val(&rows[3]), "Off") && !strcmp(rows[4].label, "All Games") && !rows[5].label &&
-	   !strcmp(rows[6].label, "PlayStation"),
-	   "a picture on the card: MP4 after Collections, Off as the word says, then All Games");
+	ck(n == 11 && rows[3].live && !strcmp(val(&rows[3]), "Off"), "MP4 Off, as the word says");
 	homesys_parse("");
 }
 

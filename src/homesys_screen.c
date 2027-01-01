@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* MENU > Display > Home Systems (src/homesys.h, DESIGN.md 11.48): a switch
- * for Favorites, Recents, Collections and Album (each once the card
- * has one) and every system the card has games for, Left,
+ * for Favorites, Recents, Collections (once the card has one), MP4 and every system the card has games for, Left,
  * Right or A turning one over, as Side Lights' are. The home is built again
  * once, as the page closes on a change, from the saved library
  * (shelves_reload): a system turned on comes back without a read of the
@@ -9,6 +8,7 @@
  * they stood on went. */
 #include "homesys_screen.h"
 
+#include "album_read.h"
 #include "collect.h"
 #include "db.h"
 #include "homesys.h"
@@ -34,7 +34,7 @@ typedef struct {
 static int hs_build(void *ctx, menu_row *rows, int max, const char **heading)
 {
 	homesys_page *pg = ctx;
-	homesys_ui u = { pg->names, pg->tags, pg->n, coll_count() > 0, shelf_shots_card() };
+	homesys_ui u = { pg->names, pg->tags, pg->n, coll_count() > 0 };
 	const char *ids[HS_ROWS];
 	int n, i;
 
@@ -48,7 +48,7 @@ static int hs_build(void *ctx, menu_row *rows, int max, const char **heading)
 static menu_result hs_key(app *a, void *ctx, in_button key, int sel)
 {
 	homesys_page *pg = ctx;
-	homesys_ui u = { pg->names, pg->tags, pg->n, coll_count() > 0, shelf_shots_card() };
+	homesys_ui u = { pg->names, pg->tags, pg->n, coll_count() > 0 };
 	menu_row rows[HS_ROWS];
 	const char *ids[HS_ROWS];
 	int n = sys_menu_homesys_rows(&u, rows, ids);
@@ -124,9 +124,9 @@ void homesys_load(void)
 	homesys_all_parse(word);
 	/* MP4 has the screenshots and pictures (DESIGN.md 11.93), and Album no
 	 * card of its own any more. A home that had Album and not MP4 gets MP4
-	 * once, so they stay where they can be found. */
+	 * once, so they stay where they can be found; one with neither stays so. */
 	if (!db_has(db_dev(), ONE_MEDIA)) {
-		if (homesys_shown(HOMESYS_SHOT) && !homesys_shown(MP4_TAG) && homesys_set(MP4_TAG, true)) {
+		if (homesys_shown(HOMESYS_SHOT) && !homesys_shown(MP4_TAG) && album_was_on_home() && homesys_set(MP4_TAG, true)) {
 			homesys_word(word, sizeof word);
 			db_set_str(db_dev(), HOMESYS_KEY, word);
 			fprintf(stderr, "home: MP4 on, which has Album's pictures now\n");
@@ -138,14 +138,12 @@ void homesys_load(void)
 const char *homesys_value(char *out, size_t n)
 {
 	const shelf_have *have;
-	/* Collections is one of them once the card has a collection, and
-	 * Album once it has a picture */
-	bool shots = shelf_shots_card();
-	int groups = HS_COUNTED - (coll_count() > 0 ? 0 : 1) - (shots ? 0 : 1);
+	/* Collections is one of them once the card has a collection */
+	int groups = HS_COUNTED - (coll_count() > 0 ? 0 : 1);
 	int total = shelf_have_list(&have) + groups, on = groups, i;
 
 	on -= !homesys_shown(HOMESYS_FAV) + !homesys_shown(HOMESYS_RECENT) +
-	      (coll_count() > 0 && !homesys_shown(HOMESYS_COLL)) + (shots && !homesys_shown(HOMESYS_SHOT));
+	      (coll_count() > 0 && !homesys_shown(HOMESYS_COLL)) + !homesys_shown(MP4_TAG);
 	for (i = 0; i < total - groups; i++) on += homesys_shown(have[i].tag);
 	if (on >= total) return T(S_SYSMENU_HOME_SYSTEMS_ALL);
 	snprintf(out, n, T(S_SYSMENU_HOME_SYSTEMS_SOME), on, total);

@@ -1,13 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Album's group on the home. See src/shots_screen.h. */
+/* See src/shots_screen.h. */
 #include "shots_screen.h"
-
-#include "shelfbuild.h"
-
-bool shots_shelf(app *a, int s)
-{
-	return s >= 0 && s == shelf_shots_at(a);
-}
 
 static int g_taken = -1;
 

@@ -175,25 +175,15 @@ void refresh_recents_shelf(app *a);
  * again after a collection or a game in one changed, keeping the shelf stood
  * on and its place in Collections */
 void refresh_collections_shelf(app *a);
-/* Album's group on the home (DESIGN.md 11.68), the group after them, built
- * again after a game that took a shot and after its page closes, keeping
- * the home on the system it was on */
-void refresh_shots_shelf(app *a);
-/* How many pictures Album has, as far as is known: the count under its name on
- * the home. ALBUM_COUNT_LATER where that waits to be counted */
-int shelf_album_count(void);
 /* Each pass of the home, and the end of a game: what was taken since added to
- * that number, and a count of the card that ended taken in (src/album_read.h) */
+ * the number of pictures, and a count of the card that ended taken in
+ * (src/album_read.h) */
 void shelf_album_pass(app *a);
-/* How many it has and how many are in Recently Deleted, said by its page as
- * it closes, so that the refresh_shots_shelf after it reads no folder */
+/* How many the card has and how many are in Recently Deleted, said by their
+ * page as it closes */
 void shelf_album_counted(int n, int deleted);
-/* Its index, or -1 when the home has none; and whether the card had a
- * picture at the last read, on the home or turned off it (Home Systems' row) */
-int shelf_shots_at(const app *a);
+/* Whether MP4's Captures and Photos have anything: the card's, or a server's */
 bool shelf_shots_have(void);
-/* ...and that they have a card of their own: MP4's, with no music and no video */
-bool shelf_shots_card(void);
 /* The Collections shelf's index, or -1 when the home has none */
 int shelf_coll_at(const app *a);
 /* Recents' (src/homesys.h), the same */

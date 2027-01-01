@@ -18,6 +18,7 @@ SELECT+START held opens it, and Music takes SELECT alone. And in a game:
 RUN carries menukeys= to Diatom, and its PAUSED for=lock locks the
 handheld over the paused game until SELECT+START opens it (RESUME). The
 landscape replaces the paused frame whether Diatom sent a preview or not.
+PAUSED for=quick opens the sheet with no menu to close, unlike MENU again.
 build-native/zyperos must be built (make native)."""
 import json
 import os
@@ -50,6 +51,7 @@ def check(ok, what):
     print(f'  {"ok  " if ok else "FAIL"} {what}')
     if not ok:
         fails.append(what)
+    return ok
 
 
 def ask(sock, line, timeout=10):
@@ -278,7 +280,10 @@ def tour(tmp, env):
             time.sleep(1.3)
             check(step() == 'select', f'{key.upper()} in Quick Settings is no right answer: it still waits for SELECT')
         ask(sock, 'tap select 40')
-        check(to('vol') == 'vol', f'SELECT lands it ({step()})')
+        check(to('quick') == 'quick', f'SELECT leads to the game exercise ({step()})')
+        for key in ('menu', 'menu', 'b', 'b'):
+            tap(key)
+        check(to('vol') == 'vol', f'MENU twice and B twice lead to Volume ({step()})')
     finally:
         try:
             ask(sock, 'quit')
@@ -497,6 +502,36 @@ def in_game(tmp, off=None):
         check(said and said[0] < last and 'said over the game: Recording saved / Screenshots/Super Nintendo'
               in logfile.read_text(), 'a recording stopped as the menu closes: "Recording saved" over the game')
         check(diatom.words().count('STOP') == 0, 'and the game was never stopped')
+
+        # The direct shortcut and the menu use the same paused-game backdrop.
+        # Switch paths on one renderer so the cached footer must change too.
+        w = dw.Walk(sock, p, logfile)
+        for direct, leave in ((True, 'b'), (False, 'menu'), (True, 'menu'), (True, 'select')):
+            before = len(diatom.words())
+            mark = len(w.text())
+            diatom.push('PAUSED\tfor=quick' if direct else 'PAUSED')
+            if not direct and not check(w.up('Game', 'Continue') and w.step('menu', dw.SHEET),
+                                        'MENU over the game opens the sheet'):
+                return
+            if not check(w.up(dw.SHEET), 'the paused game has Quick Settings'):
+                return
+            labels = dw.drawn_lines(w.text()[mark:])
+            check(('Close both' in labels) != direct, f'Close both only over a menu (direct={direct})')
+            keep = os.environ.get('MENUKEYS_KEEP')
+            if keep:
+                ask(sock, 'wait-frames 20', CEILING)
+                frames(sock, Path(keep), 'quick-direct' if direct else 'quick-menu')
+            if not direct:
+                if not check(w.step('b', 'Game', 'Continue') and 'RESUME' not in diatom.words()[before:],
+                             'B returns to the same menu without resuming'):
+                    return
+                if not check(w.step('select', dw.SHEET), 'SELECT can reopen the sheet'):
+                    return
+            ask(sock, f'tap {leave} 40')
+            done = dw.until(lambda: any(x in ('RESUME', 'STOP') for x in diatom.words()[before:]))
+            sent = [x for x in diatom.words()[before:] if x in ('RESUME', 'STOP')]
+            if not check(done and sent == ['RESUME'], f'{leave} from the sheet: one resume, no stop ({sent})'):
+                return
     finally:
         try:
             ask(sock, 'quit', timeout=2)
@@ -659,11 +694,11 @@ def main():
         ask(sock, 'tap b 40')
         until(lambda: ask(sock, 'state').get('screen'), lambda x: x == 'systems', 5.0)
         for _ in range(6):
-            if ask(sock, 'state').get('focus') == 'SHOT':
+            if ask(sock, 'state').get('focus') == 'MP4':
                 break
             went(sock, 'left', 'cursor')
         st = ask(sock, 'state')
-        check(st.get('focus') == 'SHOT', f'the home has MP4 for it ({st.get("screen")}, {st.get("focus")})')
+        check(st.get('focus') == 'MP4', f'the home has MP4 for it ({st.get("screen")}, {st.get("focus")})')
         ask(sock, 'tap a 40')                      # MP4's home, on Captures: nothing else is in it
         st = until(lambda: ask(sock, 'state'), lambda x: (x.get('screen'), x.get('focus')) == ('MP4 / Library', 'Captures'), 5.0)
         ask(sock, 'tap a 40')
@@ -859,7 +894,9 @@ def main():
               f'let go: MENU opens, the pill gone ({opened}, {osd})')
         check('menu: SELECT held as MENU, its pill up' in logfile.read_text(), 'the launcher says the pill came up')
         ask(sock, 'tap menu 40')
-        on(sock, ('systems', 'games'))
+        check(on(sock, ('Quick Settings',)) == 'Quick Settings', 'the physical key opens the sheet after Hold SELECT')
+        ask(sock, 'tap menu 40')
+        check(on(sock, ('systems', 'games')) in ('systems', 'games'), 'the physical key closes both')
         n0 = logfile.read_text().count('lock: unlocked')
         chord(sock, 'l2')
         until(lambda: logfile.read_text().count('lock: locked'), lambda x: x >= 4, CEILING)
@@ -892,10 +929,10 @@ def main():
               f'MENU, then R1: the moved shortcut takes the screenshot ({len(new)})')
 
         def at_album():
-            if ask(sock, 'state').get('focus') != 'SHOT':
+            if ask(sock, 'state').get('focus') != 'MP4':
                 ask(sock, 'tap left 40')
                 reads(sock, [])
-            return ask(sock, 'state').get('focus') == 'SHOT'
+            return ask(sock, 'state').get('focus') == 'MP4'
         check(until(at_album, bool, CEILING), 'the home on MP4, with a screenshot in it again')
         for before_menu in (False, True):
             # The last one's notice gone, and its second over: a file is
@@ -907,8 +944,8 @@ def main():
             if before_menu:
                 ask(sock, 'menu-clock 0')
                 ask(sock, 'press r1')
-                to = until(lambda: ask(sock, 'state').get('focus'), lambda f: f != 'SHOT', CEILING)
-                check(to != 'SHOT', f'R1 alone jumps along the home (to {to})')
+                to = until(lambda: ask(sock, 'state').get('focus'), lambda f: f != 'MP4', CEILING)
+                check(to != 'MP4', f'R1 alone jumps along the home (to {to})')
                 ask(sock, 'press menu')
             else:
                 ask(sock, 'press r1+menu')
@@ -920,8 +957,8 @@ def main():
             check(len(new) == 1, f'{how}: one screenshot ({len(new)})')
             ask(sock, 'wait-frames 4', CEILING)
             st = until(lambda: ask(sock, 'state'),
-                       lambda s: (s.get('screen'), s.get('focus')) == ('systems', 'SHOT'), 3.0)
-            check((st.get('screen'), st.get('focus')) == ('systems', 'SHOT'),
+                       lambda s: (s.get('screen'), s.get('focus')) == ('systems', 'MP4'), 3.0)
+            check((st.get('screen'), st.get('focus')) == ('systems', 'MP4'),
                   f'{how}: the home where it was, no menu ({st.get("screen")}, {st.get("focus")})')
     finally:
         try:

@@ -25,6 +25,7 @@
 #include "nowplaying_screen.h"
 #include "platform.h"
 #include "shelfbuild.h"
+#include "shots.h"
 #include "theme.h"
 #include "topbar.h"
 #include "ui.h"
@@ -32,6 +33,7 @@
 #include "video_screen.h"
 #include "vidstate.h"
 #include "vidstill.h"
+#include "xfer_screen.h"
 
 #include <SDL_image.h>
 #include <stdio.h>
@@ -237,7 +239,9 @@ static int build(mpage *p)
 		const bool on = loaded && mp4c_now()->state == MU_PLAYING;
 		const int first = active >= 0 && on ? active : captured && latest_capture ? CAPTURE : active >= 0 ? active
 		                : continued ? ML_VIDEOS : at[ML_BOOKS] > 0 ? ML_BOOKS : ML_MUSIC;
-		for (k = -1; k < FEATURES; ++k) {
+		/* With no music, video or book on the card the page says where
+		 * they go (empty_library), over the sections it still has. */
+		for (k = -1; g_mp4.ntracks && k < FEATURES; ++k) {
 			i = k < 0 ? first : k;
 			if ((i == CAPTURE ? !captured : al[i] < 0) || (k >= 0 && k == first)) continue;
 			if (i == CAPTURE) read_capture(&h->f[h->nfeatures], &capture, captured_name);
@@ -486,6 +490,54 @@ static void section(app *a, mpage *p, SDL_Rect box)
 	ui_text(a->r, title, T(LABEL[item]), cx, ui_cap_y(title, cy + box.h / 4 + DS_LINE_TITLE / 2), 0, UI_TEXT);
 }
 
+/* Literal system-card directories, even in translated instructions. */
+static void empty_line(SDL_Renderer *r, char *s, int x, int cy)
+{
+	static const char *const names[] = { "Music", "Videos", "Audiobooks" };
+	TTF_Font *plain = ui_font(UI_F_META), *bold = page_font(PAGE_GAME_TITLE);
+
+	while (*s) {
+		char *next = NULL;
+		size_t len = 0;
+		for (int i = 0; i < 3; i++) {
+			char *at = strstr(s, names[i]);
+			if (at && (!next || at < next)) { next = at; len = strlen(names[i]); }
+		}
+		const bool folder = next == s;
+		TTF_Font *font = folder ? bold : plain;
+		char *end = folder ? s + len : next ? next : s + strlen(s);
+		const char saved = *end;
+		*end = 0;
+		ui_text(r, font, s, x, ui_cap_y(font, cy), -1, folder ? UI_TEXT : UI_TEXT_SOFT);
+		x += ui_text_width(font, s);
+		*end = saved;
+		s = end;
+	}
+}
+
+/* No music, video or book: where their files go, in the box of what was used
+ * last. The artwork labels no buttons. */
+static void empty_library(SDL_Renderer *r, hub *h, SDL_Rect box)
+{
+	const bool scanning = lib_read_pending() || (shot_music && !strcmp(shot_music, "home-scanning"));
+	const int cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+	const int x = cx - 448, art = x + 546;
+	char text[LB_LINE], lines[6][LB_LINE];
+	TTF_Font *title = ui_font(UI_F_TITLE);
+	const char *heading = T(scanning ? S_LIBRARY_SCANNING : S_MP4_EMPTY);
+
+	snprintf(text, sizeof text, T(S_MP4_EMPTY_FOLDERS), "Music", "Videos", "Audiobooks");
+	const int count = scanning ? 0 : ui_fill_lines(page_font(PAGE_GAME_TITLE), text, 514, 6, lines);
+	const int top = cy - (72 + (count ? 20 + count * 50 : 0)) / 2;
+	if (ui_text_width(title, heading) > 514) title = ui_font(UI_F_LABEL);
+	ui_text(r, title, heading, x, ui_cap_y(title, top + 36), -1, UI_TEXT);
+	for (int i = 0; i < count; ++i) empty_line(r, lines[i], x, top + 117 + 50 * i);
+	if (count) ui_fit_drawn(text);
+	icon(r, h, MH_BOOKS, art + 106, cy - 62, 192);
+	icon(r, h, MH_MUSIC, art + 238, cy + 7, 224);
+	icon(r, h, MH_VIDEO, art + 128, cy + 53, 224);
+}
+
 static void body(app *a, mpage *p, const shelf_frame *sf, uint32_t *wait)
 {
 	hub *h = p->ctx;
@@ -499,7 +551,6 @@ static void body(app *a, mpage *p, const shelf_frame *sf, uint32_t *wait)
 	const int panel_gap = sf->sys.h / 2;
 	const SDL_Rect box = { sf->sys.x, sf->sys.y - panel_gap, sf->sys.w, y - sf->sys.y };
 	const int center = ZYPEROS_SCREEN_W / 2;
-	if (!p->n) return;
 	if (h->nfeatures && h->f[h->selected].track == h->playing) {
 		h->f[h->selected].at = mp4c_at_live();
 		if (mp4c_now()->len > 0) h->f[h->selected].len = mp4c_now()->len;
@@ -514,7 +565,9 @@ static void body(app *a, mpage *p, const shelf_frame *sf, uint32_t *wait)
 		icon(r, h, MH_FEATURE, center - 70, TOPBAR_MID, 62);
 		ui_text(r, page_font(PAGE_META), "MP4", center + 12, ui_cap_y(page_font(PAGE_META), TOPBAR_MID), 0, UI_TEXT);
 	}
-	if (h->item[0] == MH_FEATURE)
+	if (!g_mp4.ntracks)
+		empty_library(r, h, box);
+	else if (h->item[0] == MH_FEATURE)
 		panel(a, p, box, phase, wait);
 	else
 		section(a, p, box);
@@ -703,6 +756,7 @@ mp4_exit mp4_home(app *a)
 	mpage p = {
 		.ctx = &h,
 		.help = HELP_HOME,
+		.library_home = true,
 		.count = build,
 		.name_of = name_of,
 		.body = body,
@@ -716,9 +770,9 @@ mp4_exit mp4_home(app *a)
 	mp4_exit how;
 
 	snprintf(p.heading, sizeof p.heading, "MP4 / %s", T(S_MP4_LIB_TITLE));
-	mp4idx_open();
 	g_mp4_paged = g_mpage_shot < 0;
 	do {
+		if (g_mp4.ntracks) mp4idx_open();
 		how = mpage_run(a, &p);
 	} while (how == MP4_REBUILT && a->running && !want_quit);
 	g_mp4_paged = paged;
