@@ -259,6 +259,9 @@ hare.rename_keeps
 # heat: no shot draws it yet
 heat.head
 
+# help: no shot draws it yet
+help.name_search  # the one row of Search's MENU, which a shot does not open
+
 # home: no shot draws it yet
 home.audio
 home.no_artwork
