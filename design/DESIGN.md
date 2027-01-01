@@ -5891,7 +5891,7 @@ and R1 go round them, and the panel is the same size on every tab:
 
 | Tab | Rows |
 |---|---|
-| **Game** | Continue, Save, Load, Undo Load (after a load, below), Quick Slot, Disc (a game on more than one disc), Player 2 (an NES game, 11.43), Link Cable (11.72), Core Settings (11.65), Cheats (11.66), Achievements, Reset, Quit |
+| **Game** | Continue, Save, Load, Undo Load (after a load, below), Quick Slot, Disc (a game on more than one disc), Multiplayer (11.43, including Link Cable in 11.72), Player 2 on other supported systems, Core Settings (11.65), Cheats (11.66), Achievements, Reset, Quit |
 | **Display** | Display, Border and Handheld Color (11.59), Shader, Strength (11.50), a DS game's Screens, Swap Screens, Stylus, Screen Colors (a display with a table, 11.42), On-Screen Stats (11.52) |
 | **Controls** | Applies To, D-pad as Stick, Left Stick as D-pad (11.76), Pak, Rumble (11.54), Face Buttons, one row a button, Reset Buttons, Hotkeys (11.45) |
 | **Achievements** | the game's achievements, or the sentence that says why it has none (11.46) |
@@ -8393,28 +8393,82 @@ the row and the page keep saying what was set, and a change there shows at
 once, still On while the switch is.
 
 ### 11.43 Player 2
+
+**Multiplayer** groups the choices by equipment. Each row has one pixel icon.
+A note below the choices describes the selected row. Keep the button hints below this note.
+Nearby Games comes first. The list shows each game's title, system art, system name and room number.
+The title can scroll on the selected row. Guests compare a separate code after they select a room.
+
+The lobby uses File Transfer's page header, Zyper, status dots, code cells and key legend (11.16).
+A second handheld or phone lights up when it joins. The DS lobby draws the screensaver preview outline around the game title.
+After two seconds the game starts. A skips the wait. B cancels. No timer can approve a transfer or a pairing code.
+
+**The guest’s next step.** The waiting host shows the printed MENU glyph, the Connections tab and the Multiplayer row.
+The next line gives the connection choice in the accent text color.
+On the hotspot page the room number sits under the two handhelds.
+The network and password stay together beside them. The guest joins that network first.
+
+**A match from the game menu.** Setup keeps the solo game paused.
+The temporary match question uses the same illustrated page and the game’s title and system art.
+A continues setup. B cancels. Only the verified room can replace solo play.
+
+**Devices Connected.** The DS lobby confirms the connection between devices.
+Each player still needs the game’s own local wireless menu.
+A four-second Wi-Fi notice waits for the first visible game frame and earlier alerts.
+The pause panel keeps a short instruction below Quit. The browser keeps the same help in Screens.
+Its initial message accepts no pointer events. The first input goes to the game.
+
+A DS browser guest uses the common QR page. The address shows `http://` and the available local name.
+Y shows the IP address. The QR link uses the numeric origin and includes a one-time invite.
+Recordings hide that link and the PIN. Share Screen hides them unless the player confirms access to private screens.
+See the [mode map](../tools/zypernet/MULTIPLAYER.md) for the paths and limits.
+
+**Player 2** still names the controller page, its notices and the browser.
+The browser header uses the same generated keycaps as the pad for Screens and the simulated microphone.
+Screens offers Standard, Overlay and Screen Only. Overlay draws the released pad at 45% opacity.
+A held button keeps its full color. Screen Only keeps the header and removes the virtual buttons.
+The separate DS choices mirror Stacked, Top Focus, Single and Swap Screens.
+The loading page keeps Zyper and the game title still while the status changes.
+Only the transfer shows a percentage. It uses the count of cartridge bytes in the worker.
+The following rules describe that page and the original in-game control.
+
 Who plays the game's second player, in one place: nobody (**Off**), the
 handheld's own buttons (**Same Buttons**, for a game played in turns, the
 players passing the handheld), a friend on a controller plugged into the
 handheld's USB port (**Controller**), or a friend in a browser, with nothing to
 install: a phone or a computer on the Wi-Fi network the handheld has
 joined, a phone on the handheld's own Wi-Fi (its radio makes it, as
-11.16's), or a computer on the USB cable. One name for it everywhere,
-**Player 2**: the row, the notices and the friend's page (never
-Multiplayer). *(The phone's Player 2 was approved on 2026-11-12; Same
+11.16's), or a computer on the USB cable. The **Multiplayer** menu groups the choices by equipment.
+**Player 2** still names the phone page and its connection notices.
+*(The phone's Player 2 was approved on 2026-11-12; Same
 Buttons and the one page are my picks in the Take Turns and Player 2 Row
 labs, 2026-12-10; Controller, its picture and its name are my yes of
 2026-12-24.)*
 
-**Where it is offered.** The friend's phone on the Pixel 2 and, from 1.1.1,
-the Brick, the Smart Pro and the R36S (`plat_player2`: the hotspot and the
-cable link it is built on; on the cable p2d binds the device's own address
-there, `plat_cable_addr`, the handheld's own on its cable, src/cableid.h),
-and only for a game on a core in the system table below: the NES's FCEUmm
-and the supported Super Nintendo cores (a
-system has a row for every core of its shelf, which tools/p2-check.c holds to
-config/systems.cfg). A Super Nintendo
-game's pad on the page has Y, X, B and A as a diamond of smaller round keys
+**Where it is offered.** The **Multiplayer** row serves NES, SNES, Nintendo 64, GB, GBC, GBA and Nintendo DS.
+On NES and SNES, **Phone or Computer**, **USB Controller** and **Take Turns** open the corresponding Player 2 choices.
+The running game can continue with its second controller.
+Nintendo 64 offers **Two Handhelds**, **Phone or Computer** and **USB Controller** for two players.
+Keep **Take Turns** and **Same Buttons** off the Nintendo 64 menus.
+GB, GBC and GBA use a temporary linked pair for a phone or a USB controller.
+Nintendo DS offers **Two Handhelds** and **Phone or Computer**. Each device runs one DS.
+
+The streamed Player 2 page requires a supported connection.
+The launcher checks `plat_player2` for phone support. The system table lists each supported core in `config/systems.cfg`.
+On USB, p2d binds to `plat_cable_addr` (src/cableid.h).
+The NES core is FCEUmm. The SNES cores are Snes9x 2010, Snes9x Beehive and Snes9x.
+
+**Nintendo 64.** A browser can join a running game on ParallelN64, Mupen64Plus-Next or arqN64.
+The handheld keeps hardware rendering. The browser can show the game in each display mode.
+If capture fails, show the controls and tell the guest to watch the handheld.
+**X > Details > Multiplayer > Phone or Computer** starts a temporary ParallelN64 game with the same phone controls.
+
+Keep the analog stick below the D-pad. Put the four yellow C buttons above B and A.
+Show L, Z, START and R across the top of the pad.
+The stick returns to the center when the player lifts their thumb.
+Steering and button presses work together. Keep the existing display modes when video is available.
+
+A Super Nintendo game's pad on the page has Y, X, B and A as a diamond of smaller round keys
 and L and R as bars over the two halves, in the art of the NES's pad
 (design/pixel/pad), and its picture goes to the page whole, color math and
 gradients included (src/p2d/codec.h's frames with moves). The Link Cable (11.72) has its own fact, `plat_link_wifi`. Same
@@ -8424,18 +8478,17 @@ the core: Genesis Plus GX runs the Game Gear too, which had one
 controller): NES, SNES, Genesis, Master System, SG-1000, TurboGrafx-16,
 Atari 2600, 5200 and 7800, ColecoVision, Neo Geo, Arcade, MAME,
 PlayStation, Saturn, Sega CD, 32X, 3DO, Neo Geo CD, MSX2, Vectrex and
-TIC-80. Not the Nintendo 64 or the Dreamcast yet (each after a test of its
-own), and none with one controller: the Game Boy, Game Boy Color and Game
-Boy Advance play two players over the Link Cable. A core may say nothing
+TIC-80. The Same Buttons list excludes Nintendo 64, Dreamcast and systems with one controller port.
+GB, GBC and GBA use separate linked consoles. A core may say nothing
 of its ports before a game loads, so the list is data, not a count read
 from the core; tools/p2-check.c holds every system of config/systems.cfg
-to one list or the other. **Controller** is on a handheld whose USB port takes a pad (its profile's
-`usb_port.pads`, which `plat_usb_pad` answers -1 without; not the Smart
-Pro, the Smart Pro S or the RG35XX SP), on a game of
-Same Buttons' list: a console with one controller has nothing to choose,
-and there the controller plays player 1 beside the handheld's own buttons,
-as it does everywhere until this choice is taken (src/outpad.h's
-`OUTPAD_PLAYER`, the one place that default is said).
+to one list or the other.
+
+Offer **Controller** for games on the Same Buttons list and for Nintendo 64.
+The handheld must support USB controllers. Check `usb_port.pads` in its profile.
+Without this feature, `plat_usb_pad` returns -1.
+This applies to the Smart Pro, the Smart Pro S and the RG35XX SP.
+A USB controller normally controls player 1 alongside the handheld buttons (`OUTPAD_PLAYER` in src/outpad.h).
 
 **A join goes back to the game.** When player 2 joins with the page open, or
 with the cursor on the Player 2 row, the page and the menu close and the game
@@ -8444,12 +8497,11 @@ USB controller chosen or plugged in on the page. A link back within the five
 seconds of grace is no join, and one while another row or screen is open
 closes nothing. Left and Right on the row only change the choice.
 
-**The row.** The in-game menu has a **Player 2** row on its Game tab, after
-Quick Slot, on a game where either is offered. Its value says who and the
-state *(my pick: who and the state)*: `Off`, `Same Buttons`,
-`Controller`, `Phone ·
-Waiting`, `Phone · Connected`, and `Cable · Waiting` or `Cable ·
-Connected` while the USB cable is the way. The cable's word is the way's,
+**The row.** Use **Multiplayer** for the seven systems above.
+Other supported systems keep **Player 2** on the Game tab after Quick Slot.
+The row shows the current choice. Available values depend on the system.
+The Player 2 page uses `Off`, `Same Buttons`, `Controller`, `Phone · Waiting` and `Phone · Connected`.
+On a USB network, it uses `Cable · Waiting` and `Cable · Connected` for the browser. The cable's word is the way's,
 not a device's: on the cable the handheld is the USB device, and its port
 tells a data port from a charger but not what the host on the other end is
 (a computer, or a phone on a USB-C-to-A adapter), so it says only what it
@@ -8553,17 +8605,22 @@ there is deny; Off and Same Buttons work as ever. The page sees one
 plugged in while it is open. Continue goes back to the game with it as
 chosen.
 
-**A friend can play.** Fetch, a game for two, says so as it starts, alone:
-11.7's notice for 4 s, **Player 2** over **A friend can play**, with the key
-that opens the menu at its right end and the pad on its tile, the key as this
-handheld prints it (11.9: three dots on the Pixel 2, FN on the R36S, the word on the Brick)
-or the player's MENU Button *(my pick, 2026-12-26)*. After the achievements'
-own notice, if there is one. At the first two starts on a handheld, since
-one notice is easily missed, and never again once Player 2 was opened there,
-its row or its page. Only for Fetch, known by the name in its cartridge: a
-wrong hint is worse than none, and no other game's start reads its file. And
-only where the Player 2 page offers a friend's phone for it: on a core in the
-system table, on a handheld that has it.
+**A friend can play.** At each ordinary launch, check the evidence when the first game frame becomes visible.
+Use the library player count, the Fetch cartridge check on SNES or a known GBA or DS multiplayer request.
+A core signal that arrives by this check can qualify the current launch.
+Keep later signals with the game in the local library for the next launch.
+Never show a new suggestion during play because of a late signal.
+
+For a qualifying launch, show one four-second notice from 11.7 after earlier alerts.
+Its title is **Multiplayer**. The pad tile and MENU key use the art from 11.9.
+MENU highlights **Multiplayer** while the notice shows. A opens the choices.
+Opening **Multiplayer** cancels a pending suggestion for this run only.
+Exclude active multiplayer sessions and temporary matches.
+Apply no per-system limit. Ignore the old reminder settings.
+
+The notice never pauses play, opens a connection or accepts a choice.
+It does not guarantee compatibility. Keep the menu available without a suggestion.
+See [the detection rules](../tools/zypernet/MULTIPLAYER.md#when-a-friend-can-play-appears).
 
 **This play only.** Same Buttons is off at every start, in the launcher
 (p2_game_over) and in Diatom (each RUN and each end), as the phone's Player
@@ -13960,12 +14017,10 @@ of each (from 1.1.1): a Pixel 2 needs a Wi-Fi adapter in, a Brick's radio
 is on its board. Each one is named by its model, the profile's
 `short_name`, and its radio's last two bytes: "Pixel 2 7F2A", "Brick 0C11".
 
-**The row.** The in-game menu's Game tab has **Link Cable** after Quick
-Slot (Player 2's place, which a Game Boy game never has) on a Game Boy or
-Game Boy Color game, whichever of the shelf's two cores it runs on, with
-Gambatte on the card. *(My decision, 2026-11-27: the row on mGBA too. It
-had no row there, as mGBA has no network link, and nobody would find the
-feature on the shelves' default core.)* On Gambatte, the Game Boy shelves'
+**The row.** In supported GB and GBC games, open **MENU > Game > Multiplayer > Link Cable**.
+This option uses Gambatte and each player's own in-game save.
+The separate **Two Handhelds** route uses a temporary linked pair.
+On Gambatte, the Game Boy shelves'
 second core (11.62), A opens the page. On mGBA, A asks first, in the
 question with two answers (11.3): **Restart on Gambatte**, "Restart this
 game on Gambatte for the Link Cable? Your in-game save carries over, but

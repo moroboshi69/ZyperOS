@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "sdp.h"
+#include "channel.h"
 
 #define PTS 128   /* all RTP payload numbers, 0 to 127 (number below) */
 
@@ -37,9 +38,25 @@ static int number(const char *l, size_t n, size_t at, char end)
 	return v;
 }
 
+/* A decimal field occupying the rest of a line. */
+static bool decimal(const char *l, size_t n, uint32_t *v)
+{
+	if (!n) return false;
+	*v = 0;
+	for (size_t i = 0; i < n; i++) {
+		if (l[i] < '0' || l[i] > '9') return false;
+		unsigned d = (unsigned)(l[i] - '0');
+		if (*v > (UINT32_MAX - d) / 10) return false;
+		*v = *v * 10 + d;
+	}
+	return true;
+}
+
 bool sdp_read(const char *offer, size_t n, sdp_offer *o)
 {
 	int cur = -1, videos = 0, sounds = 0;
+	bool application = false, port = false, sized = false;
+	uint32_t limit = 65536; /* RFC 8841: no max-message-size line */
 	/* Firefox gives fmtp before rtpmap. Match both by payload number in
 	 * the one video part, whichever line comes first. */
 	bool h264[PTS] = {0}, format[PTS] = {0};
@@ -58,16 +75,23 @@ bool sdp_read(const char *offer, size_t n, sdp_offer *o)
 		if (starts(l, len, "m=")) {
 			const bool v = starts(l, len, "m=video "), a = starts(l, len, "m=audio ");
 
-			/* A part we did not ask for (a data channel) would need a line of
-			 * its own in the answer: the page never offers one */
-			if (!v && !a) return false;
+			if (!v && !a) {
+				static const char type[] = " UDP/DTLS/SCTP webrtc-datachannel";
+				uint32_t udp;
+				const size_t suffix = sizeof type - 1;
+				if (application || !starts(l, len, "m=application ") || len <= 14 + suffix ||
+				    memcmp(l + len - suffix, type, suffix) ||
+				    !decimal(l + 14, len - 14 - suffix, &udp) || !udp || udp > 65535) return false;
+				application = true;
+			}
 			if (o->n == SDP_PARTS) return false;
 			cur = o->n++;
 			o->part[cur].video = v;
+			o->part[cur].data = !v && !a;
 			o->part[cur].pt = -1;
 			if (v) {
 				if (++videos > 1) return false;
-			} else sounds++;
+			} else if (a) sounds++;
 			continue;
 		}
 		if (starts(l, len, "a=fingerprint:sha-256 ")) {
@@ -77,7 +101,9 @@ bool sdp_read(const char *offer, size_t n, sdp_offer *o)
 			if (fl != SDP_FP - 1) return false;
 			for (size_t i = 0; i < fl; i++) {
 				if (i % 3 == 2 ? f[i] != ':' : !isxdigit((unsigned char)f[i])) return false;
-				o->fp[i] = (char)toupper((unsigned char)f[i]);
+				const char digit = (char)toupper((unsigned char)f[i]);
+				if (o->fp[i] && o->fp[i] != digit) return false;
+				o->fp[i] = digit;
 			}
 			continue;
 		}
@@ -89,6 +115,14 @@ bool sdp_read(const char *offer, size_t n, sdp_offer *o)
 			for (size_t i = 0; i < ml; i++)
 				if (!isalnum((unsigned char)l[6 + i])) return false;
 			memcpy(o->part[cur].mid, l + 6, ml);
+		} else if (o->part[cur].data) {
+			if (starts(l, len, "a=sctp-port:")) {
+				if (port || len != 16 || memcmp(l + 12, "5000", 4)) return false;
+				port = true;
+			} else if (starts(l, len, "a=max-message-size:")) {
+				if (sized || !decimal(l + 19, len - 19, &limit)) return false;
+				sized = true;
+			}
 		} else if (o->part[cur].pt < 0 && starts(l, len, "a=rtpmap:")) {
 			const int pt = number(l, len, 9, ' ');
 
@@ -107,11 +141,15 @@ bool sdp_read(const char *offer, size_t n, sdp_offer *o)
 			if (h264[pt]) o->part[cur].pt = pt;
 		}
 	}
-	if (videos != 1 || sounds > 1 || !o->fp[0]) return false;
+	if (videos != 1 || sounds > 1 || !o->fp[0] || (application && !port)) return false;
 	for (int i = 0; i < o->n; i++) {
-		if (!o->part[i].mid[0] || o->part[i].pt < 0) return false;
-		if (i && !strcmp(o->part[i].mid, o->part[0].mid)) return false;
+		if (!o->part[i].mid[0] || (!o->part[i].data && o->part[i].pt < 0)) return false;
+		for (int j = 0; j < i; j++)
+			if (!strcmp(o->part[i].mid, o->part[j].mid)) return false;
 	}
+#ifdef ZS_SCTP
+	o->data = application && (!limit || limit >= ZS_CHUNK);
+#endif
 	return true;
 }
 
@@ -135,12 +173,25 @@ int sdp_answer(const sdp_offer *o, const sdp_ours *us, char *out, size_t cap)
 
 	if (cap < 64 || o->n < 1 || o->n > SDP_PARTS) return -1;
 	ok = add(out, cap, &at, "v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=group:BUNDLE");
-	for (int i = 0; ok && i < o->n; i++) ok = add(out, cap, &at, " %s", o->part[i].mid);
+	for (int i = 0; ok && i < o->n; i++)
+		if (!o->part[i].data || o->data) ok = add(out, cap, &at, " %s", o->part[i].mid);
 	ok = ok && add(out, cap, &at, "\r\na=ice-lite\r\n");
 	for (int i = 0; ok && i < o->n; i++) {
 		const bool v = o->part[i].video;
 		const int pt = o->part[i].pt;
 
+		if (o->part[i].data) {
+			/* Keep the offer's ordering even where this build has no
+			 * SCTP. A rejected m-line stays outside BUNDLE. */
+			ok = add(out, cap, &at,
+				"m=application %d UDP/DTLS/SCTP webrtc-datachannel\r\nc=IN IP4 0.0.0.0\r\na=mid:%s\r\n"
+				"a=sctp-port:5000\r\na=max-message-size:%u\r\n", o->data ? 9 : 0, o->part[i].mid, ZS_REPLY);
+			if (ok && o->data) ok = add(out, cap, &at,
+				"a=ice-ufrag:%s\r\na=ice-pwd:%s\r\na=fingerprint:sha-256 %s\r\na=setup:passive\r\n"
+				"a=candidate:1 1 udp 2130706431 %s %d typ host\r\na=end-of-candidates\r\n",
+				us->ufrag, us->pwd, us->fp, us->ip, us->port);
+			continue;
+		}
 		ok = add(out, cap, &at,
 			"m=%s 9 UDP/TLS/RTP/SAVPF %d\r\nc=IN IP4 0.0.0.0\r\na=rtcp:9 IN IP4 0.0.0.0\r\n"
 			"a=ice-ufrag:%s\r\na=ice-pwd:%s\r\na=fingerprint:sha-256 %s\r\na=setup:passive\r\n"

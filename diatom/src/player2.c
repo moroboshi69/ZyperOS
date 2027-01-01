@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "diatom.h"
+#include "pixrow.h"
 
 /* Five of p2d's beats missed */
 #define P2_BEAT_MS 500u
@@ -24,6 +25,38 @@ static bool     g_beat_seen;   /* it has changed since the file was made */
  * may press is Diatom's to say, never a word p2d could have changed */
 static uint32_t g_buttons;
 static unsigned g_players;
+static bool g_hardware, g_stream;
+static uint32_t g_stick[P2S_GUESTS];
+
+void p2_hardware(bool active) { g_hardware = active; }
+
+static uint32_t interval(void *target)
+{
+	p2s_head *hd = target;
+
+	if (!(__atomic_load_n(&hd->demand, __ATOMIC_ACQUIRE) & P2S_VIDEO)) return UINT32_MAX;
+	return __atomic_load_n(&hd->video_interval_us, __ATOMIC_RELAXED);
+}
+
+/* One producer only. The worker writes straight into the next seqlocked
+ * slot. Nothing goes through the emulator's own video callback. */
+static void game_picture(void *target, const uint8_t *rgba, int w, int h)
+{
+	p2s_head *hd = target;
+
+	if (!rgba) {
+		__atomic_store_n(&hd->flags, P2S_NO_PICTURE, __ATOMIC_RELEASE);
+		return;
+	}
+	if (interval(target) == UINT32_MAX) return;
+	const int s = p2s_begin(hd);
+	uint32_t *out = (uint32_t *)(void *)p2s_slot_data(hd, s);
+	for (int y = 0; y < h; y++)
+		pixrow_8888_rgba(out + y * w, rgba + y * w * 4, w);
+	p2s_commit(hd, s, (unsigned)w, (unsigned)h);
+}
+
+uint32_t p2_stick(unsigned k) { return g_base && k < P2S_GUESTS ? g_stick[k] : 0; }
 
 static void fail(const char *what)
 {
@@ -67,6 +100,10 @@ bool p2_set(bool on, uint32_t buttons, long players)
 	if (on == (g_base != NULL)) return true;
 	if (!on) {
 		hd = g_base;
+		if (g_stream) {
+			diatom_port_gpu_stream(NULL);
+			g_stream = false;
+		}
 		/* Not a game's any more, for a p2d that still has it mapped */
 		__atomic_store_n(&hd->magic, 0u, __ATOMIC_RELEASE);
 		/* Off before the mapping goes: a crash signal in between runs
@@ -112,7 +149,13 @@ bool p2_set(bool on, uint32_t buttons, long players)
 	 * reader that sees the magic sees a file it can use (p2share.h). */
 	hd = base;
 	g_buttons = p2s_buttons(buttons);
-	g_players = p2s_players(players);
+	g_players = g_buttons == P2S_N64 ? 2 : p2s_players(players);
+	memset(g_stick, 0, sizeof g_stick);
+	if (g_buttons == P2S_N64 && g_hardware) {
+		const diatom_gpu_stream stream = { hd, P2S_MAX_W, P2S_MAX_H, interval, game_picture };
+		g_stream = diatom_port_gpu_stream(&stream);
+		if (!g_stream) hd->flags = P2S_NO_PICTURE;
+	}
 	__atomic_store_n(&hd->buttons, g_buttons, __ATOMIC_RELAXED);
 	__atomic_store_n(&hd->players, g_players, __ATOMIC_RELAXED);
 	__atomic_store_n(&hd->version, P2S_VERSION, __ATOMIC_RELAXED);
@@ -129,13 +172,15 @@ unsigned p2_players(void) { return g_players; }
 
 void p2_frame(const void *data, unsigned w, unsigned h, size_t pitch, int fmt)
 {
-	if (!g_base || !data || data == RETRO_HW_FRAME_BUFFER_VALID) return;
+	if (!g_base || g_stream || !data || data == RETRO_HW_FRAME_BUFFER_VALID) return;
+	/* Keep the latest picture even when all guests switch theirs off.
+	 * A paused game has no next frame for a guest that switches back. */
 	p2s_write(g_base, data, w, h, pitch, fmt);
 }
 
 /* The game's sound for a guest: into the share's ring as it is made, a copy
- * and nothing else. Never a wait: with no guest, or a late one, it goes
- * over the oldest (p2share.h). The rate is the core's, said once a game. */
+ * and nothing else. A daemon with demand reporting asks only while at
+ * least one guest listens. The rate is the core's, said once a game. */
 static uint32_t g_sound_rate;
 
 void p2_sound_rate(unsigned rate) { g_sound_rate = rate; }
@@ -145,6 +190,8 @@ void p2_sound(const int16_t *stereo, size_t frames)
 	void *base = g_base;
 
 	if (!base || !g_sound_rate) return;
+	uint32_t demand = __atomic_load_n(&((p2s_head *)base)->demand, __ATOMIC_ACQUIRE);
+	if (demand && !(demand & P2S_AUDIO)) return;
 	p2s_sound_write(base, stereo, frames, g_sound_rate);
 }
 
@@ -164,9 +211,12 @@ void p2_pads(unsigned now_ms, uint32_t pads[P2S_GUESTS])
 	}
 	/* One beat for every guest: it says p2d is there, not any one of them */
 	live = hd && g_beat_seen && now_ms - g_beat_ms < P2_BEAT_MS;
-	for (unsigned k = 0; k < P2S_GUESTS; k++)
-		pads[k] = live && k + 1 < g_players
-		          ? __atomic_load_n(&hd->pad[k], __ATOMIC_RELAXED) & g_buttons : 0;
+	for (unsigned k = 0; k < P2S_GUESTS; k++) {
+		bool active = live && k + 1 < g_players;
+		pads[k] = active ? p2s_pad_take(hd, k) & g_buttons : 0;
+		g_stick[k] = active && g_buttons == P2S_N64
+		           ? __atomic_load_n(&hd->stick[k], __ATOMIC_RELAXED) : 0;
+	}
 }
 
 void p2_abandon(void)

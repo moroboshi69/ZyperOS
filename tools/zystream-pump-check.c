@@ -10,6 +10,7 @@
 
 static zcw capture;
 static int pictures, sounds;
+static bool inject = true;
 
 static bool slow_picture(const src_picture *p, int fps, bool key, const uint8_t **au, size_t *len)
 {
@@ -19,6 +20,7 @@ static bool slow_picture(const src_picture *p, int fps, bool key, const uint8_t 
 		fputs("FAIL picture encoder\n", stderr);
 		exit(1);
 	}
+	if (!inject) return true;
 	zcw_sound(&capture, pcm, 2 * ENC_SOUND);
 	if (++pictures < 3)
 		zcw_picture(&capture, 16, 16, CAP_NV12, CAP_SIGNED, pictures * 2 * ENC_SOUND);
@@ -41,6 +43,146 @@ static int count_sound(const int16_t *pcm, uint8_t *out, int cap)
 #undef enc_sound
 #undef enc_picture
 
+#define REQUIRE(x) do { if (!(x)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
+
+static void two_rates(void)
+{
+	viewer *a = &g_v[0], *b = &g_v[1];
+	rtcp_asks bad = { .report = true, .loss = 10, .highest = 20 };
+	const char token[] = "abcdefghijklmnopqrstuvwx";
+	char body[64];
+
+	a->used = a->ready = a->with_sound = true;
+	g_rgb_source = true;
+	a->exact = true;
+	a->pixels.ack_ms = 71;
+	REQUIRE(capture_fps() == 15);
+	a->hidden = true;
+	REQUIRE(capture_fps() == 3);
+	a->hidden = false;
+	a->pixels.ack_ms = 10;
+	g_half = true;
+	REQUIRE(capture_fps() == 15);
+	g_half = false;
+	REQUIRE(capture_fps() == 30);
+	g_rgb_source = a->exact = false;
+	b->used = b->ready = b->with_sound = true;
+	a->video.packets = b->video.packets = 100;
+	a->video.seq = b->video.seq = 110;
+	zn_rate_reset(&a->rate, 30);
+	zn_rate_reset(&b->rate, 30);
+	memcpy(a->control, token, sizeof token);
+	feedback(a, &(rtcp_asks){ .report = true, .highest = 9 }, 900);
+	REQUIRE(!a->reported);
+	feedback(a, &bad, 1000);              /* baseline */
+	bad.highest++;
+	feedback(a, &bad, 1500);
+	feedback(a, &bad, 2600);              /* duplicate */
+	REQUIRE(!a->rate.slow);
+	bad.highest = 200;                    /* beyond the last packet */
+	feedback(a, &bad, 2601);
+	REQUIRE(!a->rate.slow && a->highest == 21);
+	bad.highest = 22;
+	feedback(a, &bad, 2700);
+	REQUIRE(a->rate.slow && zn_rate_fps(&a->rate) == 15 && zn_rate_fps(&b->rate) == 30);
+	REQUIRE(!zn_rate_due(&a->rate, 1600, 0) && zn_rate_due(&a->rate, 3200, 0));
+	REQUIRE(zn_rate_due(&b->rate, 1600, 0));
+	REQUIRE(!zn_rate_due(&a->rate, 3199, 3200) && zn_video_stamp(3199, 3200) > 3200);
+	zn_rate isolated;
+	zn_rate_reset(&isolated, 30);
+	REQUIRE(zn_rate_update(&isolated, 100, 1) == 30);
+	REQUIRE(zn_rate_update(&isolated, 30100, 1) == 30);
+	REQUIRE(zn_rate_update(&isolated, 31100, 1) == 15);
+	REQUIRE(zn_rate_update(&isolated, 32100, -1) == 15);
+	REQUIRE(zn_rate_update(&isolated, 33200, 0) == 15);
+	REQUIRE(zn_rate_update(&isolated, 35200, -1) == 15);
+	REQUIRE(zn_rate_update(&isolated, 38200, -1) == 30);
+	REQUIRE(a->need_key && !b->need_key);
+
+	/* New viewers must not wait on the other group's video, and only
+	 * one encode can run per pass through the control sockets. */
+	inject = false;
+	memset(g_lane, 0, sizeof g_lane);
+	g_next_lane = 0;
+	zcw_tick(&capture, 9600);
+	zcw_picture(&capture, 16, 16, CAP_NV12, CAP_SIGNED, 9600);
+	pump();
+	REQUIRE(g_more && b->video.packets > 100 && a->video.packets == 100);
+	uint32_t sent = b->video.packets;
+	pump();
+	REQUIRE(!g_more && a->video.packets > 100 && b->video.packets == sent);
+	REQUIRE(!a->need_key && !g_half);
+	REQUIRE(g_lane[0].active && g_lane[1].active);
+
+	/* Sixty source frames on the capture clock. Each group sends
+	 * complete prediction chains without reducing dimensions. */
+	unsigned counts[2] = {0};
+	enc_stat from, to;
+	int64_t base = g_lane[1].at, now = now_ms();
+	enc_stats(&from);
+	for (int i = 1; i <= 60; i++) {
+		const int64_t at = base + 1600 * i;
+		src_picture p;
+		zcw_picture(&capture, 16, 16, CAP_NV12, CAP_SIGNED, at);
+		REQUIRE(src_next(&p));
+		for (int j = 0; j < 2; j++) {
+			if (!video_due(j, true, at, now)) continue;
+			send_picture(j, &p, now);
+			REQUIRE(!g_lane[j].pending && g_lane[j].at == at);
+			counts[j]++;
+		}
+	}
+	enc_stats(&to);
+	REQUIRE(counts[0] == 60 && counts[1] == 30 && to.pictures == from.pictures + 90);
+	REQUIRE(to.keys == from.keys);
+	/* A private card must get through even before the next slow tick. */
+	a->need_key = true;
+	a->key_ms = now_ms();
+	zcw_tick(&capture, base + 96100);
+	zcw_picture(&capture, 16, 16, CAP_NV12, CAP_HIDDEN, base + 96100);
+	uint32_t last = a->video.packets;
+	pump();
+	REQUIRE(g_more);
+	pump();
+	REQUIRE(a->video.packets > last && !a->need_key);
+	REQUIRE(!g_half);
+	for (int i = 0; i <= 3; i++) {
+		rtcp_asks good = { .report = true, .highest = (uint32_t)(23 + i) };
+		feedback(a, &good, 3000 + i * 1000);
+		REQUIRE(a->rate.slow == (i < 3));
+	}
+	REQUIRE(a->need_key);
+	strcpy(body, "abcdefghijklmnopqrstuvwx 2 0");
+	REQUIRE(picture_request(body, strlen(body)) == 200 && a->hidden && !b->hidden);
+	body[25] = '1';
+	body[27] = '1';
+	REQUIRE(picture_request(body, strlen(body)) == 200 && a->hidden);
+	body[25] = '3';
+	REQUIRE(picture_request(body, strlen(body)) == 200 && !a->hidden && a->need_key);
+	feedback(a, &bad, 8000);
+	REQUIRE(!a->reported); /* a pre-hide report */
+	body[27] = '0';
+	REQUIRE(picture_request(body, strlen(body)) == 200 && !a->hidden);
+	body[0] = 'x';
+	REQUIRE(picture_request(body, strlen(body)) == 403);
+	strcpy(body, "abcdefghijklmnopqrstuvwx 4294967296 0");
+	REQUIRE(picture_request(body, strlen(body)) == 400 && !a->hidden);
+	strcpy(body, "abcdefghijklmnopqrstuvwx 4 0");
+	REQUIRE(picture_request(body, strlen(body)) == 200);
+	b->hidden = true;
+	enc_stat before, after;
+	enc_stats(&before);
+	uint32_t audio = b->sound.packets;
+	zcw_picture(&capture, 16, 16, CAP_NV12, CAP_SIGNED, base + 97700);
+	zcw_sound(&capture, (int16_t[2 * ENC_SOUND]){0}, ENC_SOUND);
+	pump();
+	enc_stats(&after);
+	REQUIRE(!enc_is_open() && before.pictures == after.pictures && b->sound.packets > audio);
+	drop(a, "done");
+	REQUIRE(picture_request(body, strlen(body)) == 403);
+	drop(b, "done");
+}
+
 int main(void)
 {
 	const char *path = "build-native/zystream-pump.cap";
@@ -62,6 +204,8 @@ int main(void)
 	if (strcmp(g_events, "+-+-+-+-+-+-+-+-")) return 1;
 	g_change = 0;
 	g_events[0] = 0;
+	g_v[0].used = g_v[0].ready = true;
+	zn_rate_reset(&g_v[0].rate, 30);
 	if (!zcw_open(&capture, path) || !src_open(SRC_FILE, path, 30, false)) return 1;
 	unlink(path);
 	/* Start reading at the capture's present end before the first picture. */
@@ -75,6 +219,7 @@ int main(void)
 			break;
 		}
 	}
+	two_rates();
 	enc_close();
 	src_close();
 	munmap(capture.base, CAP_SIZE);

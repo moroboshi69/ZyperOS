@@ -96,7 +96,7 @@ const char *gm_pak_other(const char *value);           /* the one it steps to */
 const char *gm_pak_name(const char *value);            /* "Rumble Pak" ... */
 void gm_pak_key(const char *tag, const char *file, char *out, size_t n);
 
-#define GI_MAX 17         /* nine facts at most, Favorite, Add to Collection, Buttons and five actions;
+#define GI_MAX 18         /* nine facts at most, Favorite, Add to Collection, Buttons and six actions;
                            * PortMaster's page, with no scraped fact, has its own two in their room */
 
 #define GI_FOOT 2         /* the page's rows end in a rule and its key line (gi_foot) */
@@ -156,6 +156,7 @@ typedef struct {
 	 * Game: not for a port, nor PortMaster's entry (my pick in the Share
 	 * Games lab, 2026-12-16) */
 	bool  can_share;
+	bool  multiplayer;   /* the two-handheld session on a cartridge */
 	/* Rename is offered (src/gamern.h): not for an arcade set, a BIOS set
 	 * or a port, whose names are what runs them */
 	bool  can_rename;
@@ -386,6 +387,7 @@ typedef struct {
 	/* Player 2 is offered on this game: Same Buttons on its system
 	 * (p2_same_offered), or a friend's phone on its core (p2_offered); and
 	 * its row's value (gm_player2_value) */
+	bool        multiplayer;  /* one entry for the available multiplayer paths */
 	bool        player2;
 	const char *player2_value;
 	/* The Link Cable is offered on this game's core (link_offered), its

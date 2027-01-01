@@ -14,6 +14,7 @@
 #include "clock_saver.h"
 #include "mesh_screen.h"
 #include "share_screen.h"
+#include "multiplayer_screen.h"
 #include "sync_screen.h"
 #include "immich_screen.h"
 #include "usb_mode_screen.h"
@@ -216,6 +217,7 @@ static void popup_art(const char *popup, int *art, int *tone)
 		{ "corestate", TOASTART_CASSETTE, TOAST_PLAIN },
 		{ "bios", TOASTART_CASSETTE, TOAST_PLAIN },
 		{ "battsave", TOASTART_BATTERY_LOW, TOAST_WARNING },
+		{ "multiplayer_radio", TOASTART_WIFI_3, TOAST_PLAIN },
 		{ "player2_joined", TOASTART_PAD, TOAST_DONE },
 		{ "player2", TOASTART_PAD, TOAST_PLAIN },
 		{ "link_lost", TOASTART_LINK_LOST, TOAST_FAILED },
@@ -2701,6 +2703,7 @@ static void shot_compose_once(app *a)
 	if (shot_immich) immich_shot(a, shot_immich);
 	if (shot_mesh) mesh_shot(a, shot_mesh);
 	if (shot_share) share_shot(a, shot_share);
+	if (multiplayer_preview) multiplayer_shot(a, multiplayer_preview);
 	if (shot_lights_pick >= 0) {
 		const char *label = NULL;
 		const menu_choice *ch = lights_shot_choice(shot_lights_pick, &label);
@@ -3437,9 +3440,12 @@ static void shot_compose_once(app *a)
 			/* ...a friend's phone took player 2 from Same Buttons */
 			shot_notice_head = T(S_PLAYER2_SAME);
 			snprintf(pbody, sizeof pbody, "%s", T(S_MENU_OFF_TITLE));
+		} else if (!strcmp(shot_popup, "multiplayer_radio")) {
+			shot_notice_head = T(S_MULTIPLAYER_ROW);
+			snprintf(pbody, sizeof pbody, "%s", T(S_MULTIPLAYER_RADIO_TIP));
 		} else if (!strcmp(shot_popup, "player2_hint")) {
-			/* ...and a game for two as it starts (player2_hint) */
-			shot_notice_head = T(S_PLAYER2_ROW);
+			/* A known two-player game or a live multiplayer signal. */
+			shot_notice_head = T(S_MULTIPLAYER_ROW);
 			snprintf(pbody, sizeof pbody, "%s", T(S_PLAYER2_HINT));
 			shot_notice_key = "MENU";
 		} else if (!strcmp(shot_popup, "player2_waiting") || !strcmp(shot_popup, "player2_cable")) {

@@ -887,6 +887,7 @@ bool diatom_input_same(void)
  * diatom_input_set_usb2. Its left stick is the d-pad as the handheld's own is
  * (g_lstick_on), whoever plays with it. */
 static bool       g_usb2;
+static bool       g_n64;
 static diatom_usb g_usb;
 static uint32_t   g_usb_lstick, g_usb_lstick_down;
 /* What of it is not player 2's until it is let go: held as the pad became
@@ -987,7 +988,7 @@ void diatom_env_input_poll(void)
 		const uint32_t was = g_usb.held | g_usb_lstick;
 
 		if (!diatom_port_usb(&g_usb)) memset(&g_usb, 0, sizeof g_usb);
-		g_usb_lstick = g_lstick_on ? stick_dpad_of(g_usb_lstick, g_usb.axes[0], g_usb.axes[1], STICK_FULL) : 0;
+		g_usb_lstick = g_lstick_on && !(g_usb2 && g_n64) ? stick_dpad_of(g_usb_lstick, g_usb.axes[0], g_usb.axes[1], STICK_FULL) : 0;
 		g_usb_lstick_down = g_usb_lstick & ~was;
 		if (g_usb2_new || (g_usb.held & DIATOM_BIT(DIATOM_BTN_MENU))) g_usb2_hide = ~0u;
 		g_usb2_hide &= g_usb.held | g_usb_lstick;
@@ -1078,7 +1079,7 @@ uint32_t diatom_env_p2_pad(void)
 	uint32_t any = usb_p2();
 
 	if (!p2_on()) return any;
-	for (unsigned k = 0; k < P2S_GUESTS; k++) any |= g_p2_pad[k];
+	for (unsigned k = 0; k < P2S_GUESTS; k++) any |= g_p2_pad[k] | p2_stick(k);
 	return any;
 }
 
@@ -1526,6 +1527,43 @@ void diatom_input_emit_labels(void)
 			                  button_names[b], g_label[b]);
 }
 
+/* N64 games use the RetroPad's B and Y for A and B, L2 for Z, and
+ * right-stick directions for C. Keep the C buttons separate from A/B:
+ * holding the core's R2 modifier would consume those face buttons. */
+static int16_t n64_guest(unsigned k, unsigned device, unsigned index, unsigned id)
+{
+	uint32_t p = g_p2_pad[k];
+	if (device == RETRO_DEVICE_JOYPAD) {
+		uint32_t pad = (p & 0x0cfbu) | ((p & 0x0100u) << 4);
+		if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)pad;
+		return id <= 15 && ((pad >> id) & 1u);
+	}
+	if (device != RETRO_DEVICE_ANALOG || id > RETRO_DEVICE_ID_ANALOG_Y) return 0;
+	if (index == RETRO_DEVICE_INDEX_ANALOG_LEFT) return (int16_t)(p2_stick(k) >> (16 * id));
+	if (index != RETRO_DEVICE_INDEX_ANALOG_RIGHT) return 0;
+	unsigned pair = (p >> (id == RETRO_DEVICE_ID_ANALOG_X ? 14 : 12)) & 3u;
+	return pair == 1 ? -32767 : pair == 2 ? 32767 : 0;
+}
+
+/* Mirror the N64 cap layout from config/systems.cfg on the USB pad.
+ * SELECT is a local C-button layer and must never trigger the core menu. */
+static uint32_t n64_usb_buttons(uint32_t held)
+{
+	uint32_t pad = 0;
+	const bool layer = (held & DIATOM_BIT(DIATOM_BTN_SELECT)) != 0;
+	for (int b = 0; b < DIATOM_BTN_COUNT; b++) {
+		if (!(held & DIATOM_BIT(b))) continue;
+		int code = identity_map[b];
+		if (b == DIATOM_BTN_SELECT) code = RETRO_DEVICE_ID_JOYPAD_R2;
+		else if (b == DIATOM_BTN_R2 || b == DIATOM_BTN_L3 || b == DIATOM_BTN_R3) continue;
+		else if (!layer && b == DIATOM_BTN_A) code = RETRO_DEVICE_ID_JOYPAD_B;
+		else if (!layer && b == DIATOM_BTN_B) code = RETRO_DEVICE_ID_JOYPAD_Y;
+		else if (!layer && b == DIATOM_BTN_Y) continue;
+		if (code >= 0) pad |= 1u << code;
+	}
+	return pad;
+}
+
 static int16_t input_answer(unsigned port, unsigned device,
                             unsigned index, unsigned id)
 {
@@ -1586,6 +1624,8 @@ static int16_t input_answer(unsigned port, unsigned device,
 	 * those ports. While player 2 is off they are 0, as below, and what
 	 * the pads held when it went off is never read again: the first poll
 	 * once it is on again reads them afresh. */
+	if (port >= 1 && port <= P2S_GUESTS && p2_on() && p2_buttons() == P2S_N64)
+		return n64_guest(port - 1, device, index, id);
 	if (port >= 1 && port <= P2S_GUESTS && device == RETRO_DEVICE_JOYPAD && p2_on()) {
 		const uint32_t pad = g_p2_pad[port - 1];
 
@@ -1602,7 +1642,8 @@ static int16_t input_answer(unsigned port, unsigned device,
 		uint32_t pad = 0;
 
 		ensure_identity();
-		for (b = 0; b < DIATOM_BTN_COUNT; b++)
+		if (g_n64) pad = n64_usb_buttons(held);
+		else for (b = 0; b < DIATOM_BTN_COUNT; b++)
 			if ((held & DIATOM_BIT(b)) && identity_map[b] >= 0) pad |= 1u << identity_map[b];
 		if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)pad;
 		return id <= 15 && ((pad >> id) & 1u);
@@ -1644,6 +1685,29 @@ static int16_t input_answer(unsigned port, unsigned device,
 	return 0;
 }
 
+/* A synchronized game samples the actual local pad once. The network
+ * callback answers both ports from that frame's immutable pair. */
+uint16_t diatom_env_local_pad(void)
+{
+	uint16_t mask = 0;
+	cb_input_poll();
+	for (unsigned id = 0; id < 16; id++)
+		if (input_answer(0, RETRO_DEVICE_JOYPAD, 0, id)) mask |= 1u << id;
+	return mask;
+}
+
+/* One poll for the entire N64 controller. Read the four axes from
+ * the same mapped snapshot, including the d-pad as stick on a handheld. */
+uint16_t diatom_env_local_controls(int16_t *x, int16_t *y, int16_t *rx, int16_t *ry)
+{
+	uint16_t buttons = diatom_env_local_pad();
+	*x = input_answer(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X);
+	*y = input_answer(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y);
+	*rx = input_answer(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X);
+	*ry = input_answer(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y);
+	return buttons;
+}
+
 /* What the core is told, written down for a rewind (rewind.h); and in a frame
  * a rewind runs again, what it was told then */
 static int16_t cb_input_state(unsigned port, unsigned device,
@@ -1668,6 +1732,12 @@ static void cb_video(const void *data, unsigned w, unsigned h, size_t pitch)
 #ifdef DIATOM_REPLAY
 	diatom_replay_video(data, w, h, pitch, g_policy->pixfmt == DIATOM_PIX_RGB565 ? 2 : 4);
 #endif
+	if (g_bound && g_bound->zn_screen) {
+		/* The second picture is ready after retro_run. For USB the
+		 * panel takes the pair, never this single picture. */
+		if (!diatom_input_usb2()) diatom_on_video(data, w, h, pitch);
+		return;
+	}
 	diatom_on_video(data, w, h, pitch);
 	/* Player 2's copy of the frame (player2.h), after Diatom's own, so the
 	 * Pixel's picture never waits on it. Nothing for a dupe, for a frame the
@@ -1767,6 +1837,11 @@ void diatom_env_bind(diatom_core *c, diatom_policy *p, diatom_port_caps *caps)
 	/* Before set_environment, and for the same reason as the option table
 	 * below: a core may hand over its disc tray from inside that call. */
 	g_bound  = c;
+	const char *name = c->path ? strrchr(c->path, '/') : NULL;
+	name = name ? name + 1 : c->path;
+	g_n64 = name && (!strcmp(name, "parallel_n64_libretro.so") ||
+	                 !strcmp(name, "mupen64plus_next_libretro.so") ||
+	                 !strcmp(name, "arq_n64_libretro.so"));
 	/* The last core's, and never this one's: a core that wants it hands it
 	 * over again as it loads the game (mGBA does, in retro_load_game). */
 	g_frame_status = NULL;

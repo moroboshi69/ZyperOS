@@ -34,7 +34,9 @@
 #define SOUND_VOUCHED (SRC_RATE * 9 / 10)
 
 static struct {
-	bool      open, ended, half, show_sensitive;
+	bool      open, ended, half, show_sensitive, rgb;
+	const uint8_t *exact;         /* after the privacy checks in newest */
+	bool      converted;
 	src_kind  kind;
 	int       fps;
 	/* the capture */
@@ -57,7 +59,7 @@ static struct {
 	int64_t   t0_us, test_n, test_sound;
 	uint8_t  *test;
 	src_picture last;           /* what src_next gave last, its pixels still in px, conv or test */
-	bool      has_last;
+	bool      has_last, privacy_changed;
 } S = { .sock = -1 };
 
 static int64_t mono_ns(void)
@@ -175,7 +177,7 @@ static bool map_fd(int fd)
 static int cap_call(const struct sockaddr_un *a, int64_t until)
 {
 	cap_hello hi = { CAP_MAGIC, CAP_VERSION, CAP_READER, (uint32_t)S.fps, S.half ? CAP_HALF : CAP_WHOLE,
-	                 S.show_sensitive ? CAP_SHARE_ALL : CAP_SHARE, "stream" };
+	                 (S.show_sensitive ? CAP_SHARE_ALL : CAP_SHARE) | (S.rgb ? CAP_RGB : 0), "stream" };
 	cap_welcome wel;
 	char ctl[CMSG_SPACE(sizeof(int))];
 	struct iovec io = { &wel, sizeof wel };
@@ -242,12 +244,35 @@ static bool give(src_picture *p, const cap_slot *is, const uint8_t *b, int64_t a
 {
 	const int w = (int)is->w, h = (int)is->h;
 
-	if (is->fmt == CAP_XRGB8888 || is->fmt == CAP_RGB565) { to_i420(is, b, S.conv); b = S.conv; }
+	S.exact = S.rgb && is->fmt == CAP_XRGB8888 ? b : NULL;
+	S.converted = false;
+	if (is->fmt == CAP_XRGB8888 || is->fmt == CAP_RGB565) {
+		/* Do not convert an RGB frame that no H.264 viewer needs. */
+		if (!S.exact) to_i420(is, b, S.conv);
+		b = S.conv;
+	}
 	if (is->fmt == CAP_NV12) *p = (src_picture){ w, h, SRC_NV12, { b, b + w * h, NULL }, { w, w, 0 }, at };
 	else *p = (src_picture){ w, h, SRC_I420, { b, b + w * h, b + w * h * 5 / 4 }, { w, w / 2, w / 2 }, at };
 	S.last = *p;
 	S.has_last = true;
 	return true;
+}
+
+const uint8_t *src_rgb(int *w, int *h)
+{
+	if (!S.has_last || !S.exact) return NULL;
+	*w = S.last.w;
+	*h = S.last.h;
+	return S.exact;
+}
+
+void src_yuv(const src_picture *p)
+{
+	if (S.exact && !S.converted) {
+		const cap_slot is = { .w = (uint32_t)p->w, .h = (uint32_t)p->h, .fmt = CAP_XRGB8888 };
+		to_i420(&is, S.exact, S.conv);
+		S.converted = true;
+	}
 }
 
 /* The sign is missing: the last picture shown with it stands, in silence, for as
@@ -275,7 +300,7 @@ static bool give_card(src_picture *p)
 /* The page over a port that cannot be shown, once: the size of the last picture */
 static bool give_unseen(src_picture *p)
 {
-	const cap_slot like = { .w = S.has_last ? (uint32_t)S.last.w : 640, .h = S.has_last ? (uint32_t)S.last.h : 480, .fmt = CAP_NV12 };
+	const cap_slot like = { .w = S.has_last ? (uint32_t)S.last.w : 640, .h = S.has_last ? (uint32_t)S.last.h : 480, .fmt = S.rgb ? CAP_XRGB8888 : CAP_NV12 };
 	const uint8_t *px;
 
 	S.heard = false;
@@ -306,11 +331,17 @@ bool src_open(src_kind kind, const char *where, int fps, bool half)
 
 bool src_open_choice(src_kind kind, const char *where, int fps, bool half, bool show_sensitive)
 {
+	return src_open_rgb(kind, where, fps, half, show_sensitive, false);
+}
+
+bool src_open_rgb(src_kind kind, const char *where, int fps, bool half, bool show_sensitive, bool rgb)
+{
 	src_close();
 	memset(&S, 0, sizeof S);
 	S.sock = -1;
 	S.kind = kind;
 	S.show_sensitive = show_sensitive;
+	S.rgb = rgb;
 	S.fps = fps;
 	S.half = half;
 	S.sound_at = -1;
@@ -383,7 +414,7 @@ int64_t src_now(void)
 	return cap_now();
 }
 
-bool src_next(src_picture *p)
+static bool newest(src_picture *p)
 {
 	cap_slot is;
 
@@ -428,6 +459,19 @@ bool src_next(src_picture *p)
 	S.heard = !(is.flags & CAP_HIDDEN);
 	return give(p, &is, S.out, is.at);
 }
+
+/* The sender may skip a picture before encoding under link pressure.
+ * Never defer a transition to or from a privacy card for that reason. */
+bool src_next(src_picture *p)
+{
+	const int before = (int)S.gave;
+	const bool have = newest(p);
+
+	S.privacy_changed = have && before != (int)S.gave;
+	return have;
+}
+
+bool src_privacy_changed(void) { return S.privacy_changed; }
 
 bool src_again(src_picture *p)
 {

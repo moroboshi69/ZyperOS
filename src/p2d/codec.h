@@ -40,6 +40,14 @@
  * mean, as a tube blends them) and one 400 or more high at every second row
  * (an interlaced one's field), so a phone gets the 256 by 224 picture it can
  * show. WIDE is right for the cores here, which draw in 15 or 16 bits.
+ *
+ * ZyperNet (p2c_stream) keeps all rows, columns and colors. Either system
+ * can use MOVES. An unchanged picture needs no message. Bit 5 (1555)
+ * with WIDE selects 0RGB1555 instead of RGB565 (little-endian, high bit
+ * zero). Either WIDE format needs KEY or MOVES, and a change needs KEY.
+ * When neither WIDE format holds every color exactly, bit 4 (RGB), alone
+ * with KEY, gives raw deflate of R, G, B triples in row order. The next
+ * message after RGB must also be a KEY.
  */
 #ifndef P2D_CODEC_H
 #define P2D_CODEC_H
@@ -51,6 +59,8 @@
 #define P2C_PAL 2
 #define P2C_WIDE 4
 #define P2C_MOVES 8
+#define P2C_RGB 16
+#define P2C_1555 32
 #define P2C_HEAD 10
 
 typedef struct p2c_enc p2c_enc;
@@ -61,10 +71,16 @@ void p2c_free(p2c_enc *e);
 /* Frames with moves from now on (above): before the first frame. */
 void p2c_moves(p2c_enc *e);
 
-/* The next frame is KEY with PAL. */
+/* Choose lossless ZyperNet or return to the original encoder (including
+ * p2c_moves if requested). Both start a new chain with a KEY. */
+void p2c_stream(p2c_enc *e);
+void p2c_legacy(p2c_enc *e);
+
+/* The next frame is KEY, with PAL if indexed. Keeps the selected mode. */
 void p2c_reset(p2c_enc *e);
 
-/* The message's length, or -1 when the frame has more than 256 colors (never
+/* The message's length, 0 for an identical picture in stream mode only
+ * (no message to send or acknowledge), or -1 when the frame has more than 256 colors (never
  * with moves) or cap is too small. After a -1 the encoder resets itself, so the next message
  * decodes on a decoder that saw only the messages that succeeded. */
 long p2c_encode(p2c_enc *e, const uint8_t *xrgb, unsigned w, unsigned h,

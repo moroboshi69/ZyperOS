@@ -91,6 +91,7 @@ void mdns_stop(void);
 /* A short-lived page may start an idle responder. Its claim expires
  * when another caller takes over, even on the same address. */
 unsigned mdns_take_idle(const char *addr);
+unsigned mdns_take_idle_on(const char *ifname, const char *addr, bool probe);
 void mdns_drop_idle(unsigned claim);
 
 /* Bounded: the packets that came (a few at most), the answers, and the

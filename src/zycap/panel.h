@@ -30,5 +30,6 @@ void            panel_close(void);
  * (sign.h). Looked for only while it is asked: it costs a few calls a look. */
 void panel_sign(bool ask);
 bool panel_signed(void);
+void panel_confirm(void);  /* check the sign again when a fence signals */
 
 #endif

@@ -205,7 +205,7 @@ else
 ZYCAP_SRC := $(wildcard src/zycap/*.c)
 ZYCAP_LIBS := -lEGL -lGLESv2 -lgbm
 endif
-$(BUILD)/zycap: $(ZYCAP_SRC) $(wildcard src/zycap/*.h src/zycap/fb/*.h) src/capshare.h src/recplane.h src/sunxi_layer.h $(OBJ)/flags
+$(BUILD)/zycap: src/zypernet/capture.h $(ZYCAP_SRC) $(wildcard src/zycap/*.h src/zycap/fb/*.h) src/capshare.h src/recplane.h src/sunxi_layer.h $(OBJ)/flags
 	mkdir -p $(BUILD)
 	$(CC) -O3 $(MCPU) -Wall -Wextra -std=gnu11 -D_GNU_SOURCE -DZYPEROS_VERSION='"$(VERSION)"' \
 	      -I$(SYSROOT)/usr/include -I$(SYSROOT)/usr/include/libdrm $(LDFLAGS) -o $@ $(ZYCAP_SRC) \
@@ -217,11 +217,20 @@ $(BUILD)/zycap: $(ZYCAP_SRC) $(wildcard src/zycap/*.h src/zycap/fb/*.h) src/caps
 # descend into src/p2d/; the launcher's httpd and captive.c are linked in
 # again, and zlib for the frames.
 P2D_SRC := $(wildcard src/p2d/*.c) src/httpd.c src/cardwork.c src/captive.c src/captivedns.c src/sha1.c
-$(BUILD)/p2d: $(P2D_SRC) $(wildcard src/p2d/*.h) src/httpd.h src/captive.h src/captivedns.h src/p2share.h \
+$(BUILD)/p2d: $(P2D_SRC) $(wildcard src/p2d/*.h) src/zypernet/stream.h src/httpd.h src/captive.h src/captivedns.h src/p2share.h \
               src/monoclock.h src/xfer.h
 	mkdir -p $(BUILD)
 	$(CC) -O2 $(MCPU) -Wall -Wextra -Wno-unused-parameter -std=gnu11 \
 	      -D_GNU_SOURCE -I$(SYSROOT)/usr/include $(LDFLAGS) -o $@ $(P2D_SRC) -lz -lpthread
+
+# The two-handheld session helper keeps OpenSSL out of the launcher.
+ZN_BROKER = src/zypernet/broker.c src/zypernet/phone.c src/p2d/ws.c src/sha1.c src/httpd.c src/cardwork.c \
+            src/zypernet/room.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/cartridge.c src/zypernet/zypernet.c src/cableid.c diatom/src/zip.c
+$(BUILD)/zypernet: $(ZN_BROKER) $(wildcard src/zypernet/*.h) src/p2d/ws.h src/sha1.h src/httpd.h src/cardwork.h src/cableid.h
+	mkdir -p $(BUILD)
+	$(CC) -O2 $(MCPU) -Wall -Wextra -std=gnu11 -D_GNU_SOURCE -Isrc -Isrc/zypernet \
+	      -Idiatom/src -Idiatom/include -I$(SYSROOT)/usr/include $(LDFLAGS) -o $@ $(ZN_BROKER) \
+	      -lssl -lcrypto -llzma -lz -lm -lpthread
 
 # Share Screen's two senders, programs of their own beside the launcher, which
 # starts them (src/shareview_screen.c), each with the capture's card (src/zycap/card.c): zystream to browsers (src/zystream/main.c),
@@ -236,15 +245,17 @@ X264_A ?= $(SYSROOT)/usr/lib/libx264.a
 OPUS_A ?= $(SYSROOT)/usr/lib/libopus.a
 SCREENSHARE_CFLAGS = -O2 $(MCPU) -Wall -Wextra -Wno-unused-parameter -std=gnu11 -D_GNU_SOURCE \
                -I$(SYSROOT)/usr/include -I$(SYSROOT)/usr/include/opus
-ZYSTREAM_SRC := $(wildcard src/zystream/*.c) src/zycap/card.c src/httpd.c src/cardwork.c src/sha1.c
-$(BUILD)/zystream: $(ZYSTREAM_SRC) $(wildcard src/zystream/*.h) src/zycap/card.h src/capshare.h src/httpd.h src/sha1.h \
+# Existing SDKs without SCTP still serve the H.264 compatibility path.
+SCTP_A ?= $(wildcard $(SYSROOT)/usr/lib/libusrsctp.a)
+ZYSTREAM_SRC := $(wildcard src/zystream/*.c) diatom/vendor/lz4/lz4.c src/zycap/card.c src/httpd.c src/cardwork.c src/sha1.c
+$(BUILD)/zystream: $(SCTP_A) src/zypernet/rate.h $(ZYSTREAM_SRC) $(wildcard src/zystream/*.h) src/zycap/card.h src/capshare.h src/httpd.h src/sha1.h \
                    src/monoclock.h src/xfer.h
 	mkdir -p $(BUILD)
-	$(CC) $(SCREENSHARE_CFLAGS) $(LDFLAGS) -o $@ $(ZYSTREAM_SRC) \
+	$(CC) $(SCREENSHARE_CFLAGS) $(if $(SCTP_A),-DZS_SCTP) $(LDFLAGS) -o $@ $(ZYSTREAM_SRC) $(SCTP_A) \
 	      $(X264_A) $(OPUS_A) -lssl -lcrypto -lz -lpthread -lm
 
 ZYCAST_SRC := $(wildcard src/zycast/*.c) src/zystream/source.c src/zystream/encoder.c src/zycap/card.c src/rajson.c src/mdns.c
-$(BUILD)/zycast: $(ZYCAST_SRC) $(wildcard src/zycast/*.h) src/zystream/source.h src/zystream/encoder.h src/zycap/card.h \
+$(BUILD)/zycast: src/zypernet/rate.h $(ZYCAST_SRC) $(wildcard src/zycast/*.h) src/zystream/source.h src/zystream/encoder.h src/zycap/card.h \
                  src/capshare.h src/rajson.h src/mdns.h
 	mkdir -p $(BUILD)
 	$(CC) $(SCREENSHARE_CFLAGS) $(LDFLAGS) -o $@ $(ZYCAST_SRC) \
@@ -515,7 +526,7 @@ HELPER_ELF_apps := $(BUILD)/zyapp
 HELPER_ELF_store := $(BUILD)/zystore
 HELPER_ELF_tests := $(BUILD)/zyperos-tests
 .PHONY: device-programs
-device-programs: $(BUILD)/zyperos.elf $(BUILD)/mp4d $(BUILD)/zyrec $(BUILD)/cableid $(BUILD)/zyrun $(BUILD)/libzyper.so.1 $(BUILD)/libzyvideo.so.1 $(foreach h,$(ZYDEV_HELPERS),$(HELPER_ELF_$(h))) \
+device-programs: $(BUILD)/zypernet $(BUILD)/zyperos.elf $(BUILD)/mp4d $(BUILD)/zyrec $(BUILD)/cableid $(BUILD)/zyrun $(BUILD)/libzyper.so.1 $(BUILD)/libzyvideo.so.1 $(foreach h,$(ZYDEV_HELPERS),$(HELPER_ELF_$(h))) \
                  $(if $(filter ports,$(ZYDEV_HELPERS)),$(BUILD)/portstate)
 
 # How fast a handheld plays a video through libzyvideo (tools/zyvideo-bench.c),

@@ -182,6 +182,13 @@ static void the_games_table(void)
 	   !strcmp(got.genres, "Action,Shooter") && !strcmp(got.esrb, "E") &&
 	   !strcmp(got.note, "18"), "with every field as written");
 	ck(!strcmp(got.synopsis, m.synopsis), "including a synopsis at the cap");
+	char players[sizeof m.players];
+	ck(db_game_players(lib, "Genesis", "Gunstar Heroes (USA).zip", players, sizeof players) &&
+	   !strcmp(players, "2"), "a start reads the player count without the synopsis");
+	ck(!db_game_players(lib, "Genesis", "Gunstar Heroes (USA).zip", players, 1) && !players[0],
+	   "no partial player counts");
+	ck(!db_game_players(lib, "Genesis", "absent.zip", players, sizeof players) && !players[0],
+	   "no player count for a missing record");
 
 	memset(&got, 0xAB, sizeof got);
 	ck(!db_game_get(lib, "Genesis", "a game nobody has.zip", &got),

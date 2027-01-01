@@ -12,6 +12,7 @@ typedef struct {
 	int      fd, output;       /* assigned read-only mapping for this connection */
 	uint32_t role;            /* 0: has not said yet */
 	uint32_t fps, size;
+	bool     rgb;             /* a share requesting whole RGB pixels */
 	bool     share;           /* a reader that needs a share's sign (cap_hello) */
 	bool     clear;           /* a screen's word: it may be seen, */
 	bool     live;            /* but not kept (CAP_LIVE) */
@@ -31,6 +32,7 @@ typedef struct {
 	bool       held;          /* a screen went that was not to be seen: what it drew may still
 	                           * be up, whoever else said so before. Until one says so now. */
 	uint64_t   readers_epoch; /* any arrival or departure, even if the count stays the same */
+	uint64_t   screen_epoch;  /* any screen change, even hide then clear in a single turn */
 	serve_peer p[SERVE_PEERS];
 	int        n;
 	char       path[108];
@@ -44,6 +46,8 @@ void serve_close(serve *s);
  * where one of them is to be answered: call serve_answer once what it asked for
  * holds. */
 bool serve_turn(serve *s, int ms);
+/* The GPU fence can wake this same poll without waiting a frame. */
+bool serve_turn_fd(serve *s, int ms, int fence);
 void serve_answer(serve *s, uint32_t fps, uint32_t size);
 
 int      serve_readers(const serve *s);
@@ -54,6 +58,7 @@ bool     serve_nobody(const serve *s);    /* hidden, since no screen is there at
 bool     serve_kept(const serve *s);      /* somebody reads who is no share */
 bool     serve_all(const serve *s);         /* exactly one opted-in reader */
 bool     serve_live(const serve *s);      /* a screen shows what may only be seen live */
+bool     serve_rgb(const serve *s);
 bool     serve_shared(const serve *s);    /* a share reads: its sign is looked for */
 /* Once for each time another capture asked and left for this one: a reader
  * comes behind it, which has none if this one goes now */

@@ -9,6 +9,8 @@
  *   'K'         a KEY next: it drew nothing for a while (Picture off, the
  *               tab hidden), so it has no frame to add a delta to
  *   'U' + u8    1: the game's sound too (sound.h); 0: no more of it
+ *   'J' + le16 + le16 + le16    N64 buttons, signed left X and Y
+ *   'V' + u8    ZyperNet: 0 for no pictures, 1 to start with a KEY
  *   'N' + 1..8  the game's PIN, its digits as text, once p2d asked for it
  *               (main.c's --pin: on the network the handheld has joined)
  *
@@ -30,7 +32,10 @@
  * else, as a WebSocket's frames cannot interleave; until then a status or a
  * close goes first, and a close drops a frame that has not started.
  *
- * A guest with a frame waiting for its ack that has sent nothing for
+ * A ZyperNet page can be quiet even while the game runs. Probe it with
+ * WebSocket ping and count any incoming data, including the automatic pong.
+ * Legacy pages owe a word only while a frame waits for its ack.
+ * A guest that owes a word and has sent nothing for
  * GUEST_QUIET_MS is gone: a phone that walked out of range, or a tab closed
  * while it was, sends no FIN, and TCP would take many minutes to say so,
  * all of them with player 2 held and the same friend's reload told it is
@@ -54,11 +59,13 @@
 #include <stdint.h>
 
 #include "sound.h"
+#include "../zypernet/stream.h"
 
 #define GUEST_HEAD     10    /* the longest frame head, ws_frame_head's */
-#define GUEST_FLIGHT   2     /* frames sent and not acked, at most */
+#define GUEST_FLIGHT   ZN_STREAM_FLIGHT  /* frames sent and not acked, at most */
 #define GUEST_QUIET_MS 5000  /* a frame unacked and not a byte from it */
 #define GUEST_NAP_MS   1000  /* the same, for so long: its page is asleep */
+#define GUEST_PING_MS   500  /* one probe before a quiet seat can change hands */
 #define GUEST_PIN_MAX  8     /* an 'N' message's digits, at most */
 
 typedef struct {
@@ -76,6 +83,10 @@ typedef struct {
 	uint32_t last_frame;            /* the newest frame put to it */
 	uint32_t flight[GUEST_FLIGHT];  /* sent and not acked */
 	int      nflight;
+	bool     stream, picture;        /* spoke V; wants pictures */
+	bool     n64;                    /* seated with the N64 wire profile */
+	long     ping_ms;
+	zn_stream pace;
 	bool     closing;               /* our close is queued: nothing else goes */
 	bool     heard;                 /* its close came, or it can no longer be read */
 	bool     shut;                  /* our close is out, since shut_ms */
@@ -88,7 +99,11 @@ typedef struct {
 } guest;
 
 typedef struct {
-	int  pad;                       /* the last 'P' read, -1 when none came */
+	int  pad;                       /* the last P or J, -1 when none came */
+	uint32_t stick;                 /* J: two signed little-endian 16-bit axes */
+	uint32_t seen;                  /* union of pads in this read */
+	int  video;                     /* last V, or -1 */
+	bool video_off;                 /* V0 came, even if followed by V1 */
 	bool key;                       /* a 'K' came */
 	int  sound;                     /* the last 'U' read, 0 or 1, -1 when none came */
 	bool moved;                     /* a byte went either way */
@@ -107,10 +122,10 @@ void guest_open(guest *g, int fd, long now_ms);
 void guest_drop(guest *g);
 
 /* Since when it owes a word: the later of its last byte and the frame that
- * went out with none unacked; only with a frame unacked (nflight) */
+ * went out with none unacked (nflight); just its last byte in stream mode */
 long guest_silent_since(const guest *g);
 
-/* A frame unacked for GUEST_NAP_MS and not a byte from it since, read or
+/* A word owed for GUEST_NAP_MS and not a byte from it since, read or
  * still in its socket (a p2d that ran late has not read it yet) */
 bool guest_asleep(const guest *g, long now_ms);
 

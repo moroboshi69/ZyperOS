@@ -37,6 +37,11 @@
  * that failed, which it logs. */
 bool p2_set(bool on, uint32_t buttons, long players);
 bool p2_on(void);
+/* Set before enabling the share. A GPU core uses the port's game-only
+ * capture thread as the sole picture producer. */
+void p2_hardware(bool active);
+/* The signed X and Y words sampled with p2_pads (zero for a stale pad). */
+uint32_t p2_stick(unsigned k);
 
 /* While on, what the header says: the system's buttons and how many play */
 uint32_t p2_buttons(void);

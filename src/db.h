@@ -157,6 +157,9 @@ typedef struct {
 /* False when there is no row. `out` is zeroed either way, so a screen can draw
  * from it without asking twice. */
 bool db_game_get(db *d, const char *folder, const char *file, game_meta *out);
+/* Read just the stored player count on game launch. Return false for
+ * absent, empty or truncated values. */
+bool db_game_players(db *d, const char *folder, const char *file, char *out, size_t n);
 /* A title-only read avoids loading synopses during a shelf scan. Empty or
  * absent titles return false. Empty titles in db_game_set preserve a known
  * title, including when an older --meta importer supplies only prose. */

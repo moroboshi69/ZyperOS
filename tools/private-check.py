@@ -49,6 +49,7 @@ SECRETS = {
     r"captive_wifi_qr\(": "captive.c",
     r"p2_pin\(": "p2.c",
     r"p2_join_code\(": "p2.c",
+    r"\bmp_address\(": "multiplayer.c",
     r"hare_pin\(": "hare.c",
     r"g_xs\.pin\b": None,
     r"g_dv\.pw\b": None,
@@ -185,6 +186,19 @@ KNOWN = {
     "player2_screen.c:p2_view_now": "private_name(g_p2_net)",
     "player2_screen.c:p2_net_read": "see player2_screen.c:p2_view_now",
     "p2page.c:p2_rows": "see p2panel.c:p2panel_draw",
+    # Multiplayer. Addresses bind the broker. The phone page shows them
+    # under codepage_draw's closed-page mark. The keyboard hides relay input.
+    "multiplayer_screen.c:stream_ready": "no: checks the local interface without drawing any address",
+    "multiplayer_screen.c:link_error": "no: checks for Wi-Fi without showing the address",
+    "multiplayer_screen.c:session": "no: checks interfaces and passes addresses to the broker",
+    "multiplayer_screen.c:handhelds": "see keyboard.c:kb_draw",
+    "multiplayer_screen.c:phone_code": "see codepage.c:codepage_draw",
+    "multiplayer_screen.c:status": "see multiplayer_panel.c:multiplayer_panel",
+    "multiplayer_panel.c:detail": "see multiplayer_panel.c:multiplayer_panel",
+    "multiplayer_panel.c:rooms": "see multiplayer_panel.c:multiplayer_panel",
+    "multiplayer_panel.c:multiplayer_panel": (
+        "const char *code = rows[MP_ART].value;",
+        "if ((look & (MP_PAGE_PRIVATE | MP_PAGE_HOT | MP_PAGE_ROOMS)) || (code && *code)) private_mark();"),
     # the Link Cable
     "link_screen.c:view_now": "see linkpanel.c:linkpanel_draw",
     # Sync
@@ -406,6 +420,8 @@ FETCHES = {
     "immichvid.c:where": 3,                    # the request itself, not drawn
     "share_screen.c:to_list": 3,               # only a name with Share Games' prefix
     "player2_screen.c:p2_view_now": 6,
+    "multiplayer_screen.c:session": 2,
+    "multiplayer_screen.c:stream_ready": 2,
     "sync_screen.c:devices_build": 2,
     "sync_screen.c:page_build": 2,
     "sync_screen.c:device_value": 2,
@@ -670,7 +686,7 @@ Whoever rang it wanted us to come down to the harbor before the ferry left witho
 SNES | NES | Game Boy | Game Boy Advance | Nintendo 64 | PlayStation | Genesis | neogeo | gba | megadrive | gbc | snes | psx | gb
 genesis | gx4000 | mastersystem | nes | pcengine | amiga | arcade | atari2600 | atari7800 | atarilynx | c64 | colecovision
 fbneo | gamegear | intellivision | msx | ngp | ngpc | odyssey2 | pokemini | scummvm | sega32x | segacd | sg1000
-supervision | vectrex | virtualboy | wonderswan | SFC | GB | Game Boy Color | GBC | GBA | MD | PS1 | N64 | PC Engine | PCE | GENESIS
+supervision | vectrex | virtualboy | wonderswan | SFC | GB | Game Boy Color | GBC | GBA | NDS | MD | PS1 | N64 | PC Engine | PCE | GENESIS
 Neo Geo Pocket Color | NGPC | Arcade | ARCADE | PSP | Nintendo DS | Super Nintendo | Sega CD | TurboGrafx-16 | Dreamcast""",
     "a service or a catalog everybody has": "Open Road - Demo Library | ScreenScraper | SteamGridDB | Meshnet",
     "the two handhelds of a Link Cable, by the names it gives them, which are shown": "7F2A | 0C11 | B3E4 | Pixel\\xc2\\xa0 | 2 0C11",
@@ -731,7 +747,11 @@ zyperos-states | folder path missing | insufficient space in folder | current 12
 insufficient space on disk for database (/mnt/SDCARD/.userdata/pixel2/sync/index-v2): """,
 }
 # Shown on purpose in one file alone: everywhere else the same words are a person's handheld
-SHOWN_IN = {"share_screen.c": {"Brick 0C11", "Pixel 2 7F2A", "R36S 1A2B"}}    # the handhelds of Share Games, whose names it shows
+SHOWN_IN = {
+    "share_screen.c": {"Brick 0C11", "Pixel 2 7F2A", "R36S 1A2B"},  # the handhelds of Share Games
+    # Fictional game titles. Room numbers and connection details use posename.h.
+    "multiplayer_screen.c": {"Sky Racers", "Pocket Rally", "Star Quest", "River Run and the Lost Lighthouse: Special Edition"},
+}
 NOBODYS = {w.strip(): why for why, lines in NOBODYS.items() for line in lines.strip("\n").split("\n") for w in line.split(" | ")}
 
 

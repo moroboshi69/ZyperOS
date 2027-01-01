@@ -153,6 +153,7 @@ the boot loader and the closed parts.
 | usbdrive | 1.0 | GPL-3.0+ | plastron, https://github.com/ericreinsmidt/plastron |
 | usbmuxd | 78a75a31a6c016782a7aeb82cc14b331a7adbc83 | GPL-2.0 or GPL-3.0 | https://github.com/libimobiledevice/usbmuxd/archive/78a75a31a6c016782a7aeb82cc14b331a7adbc83 |
 | usbrole | 1.0 | GPL-3.0+ | plastron, https://github.com/ericreinsmidt/plastron |
+| usrsctp | c8aebc95f877c7d506942d84b40e3ae6e5cfc9c7 | BSD-3-Clause | https://github.com/sctplab/usrsctp/archive/c8aebc95f877c7d506942d84b40e3ae6e5cfc9c7 |
 | util-linux | 2.41.4 | GPL-2.0+, BSD-4-Clause, LGPL-2.1+ (libblkid, libfdisk, libmount), BSD-3-Clause (libuuid), BSD-2-Clause (xxhash), ISC (rfkill), MIT (hardlink, flock) | https://cdn.kernel.org/pub/linux/utils/util-linux/v2.41 |
 | vulkan-headers | 1.4.317 | Apache-2.0, MIT | https://github.com/KhronosGroup/Vulkan-Headers/archive/v1.4.317 |
 | vulkan-loader | 1.4.317 | Apache-2.0 | https://github.com/KhronosGroup/Vulkan-Loader/archive/v1.4.317 |

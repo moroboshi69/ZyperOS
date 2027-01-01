@@ -189,7 +189,10 @@
 		const has = o.has === undefined ? NES : o.has;
 		/* Y, X, B and A all there: a diamond, and L and R its shoulders */
 		const four = (has & FOUR) === FOUR;
-		const more = four ? [] : MORE.filter((id) => has & BIT[id]);
+		// The GBA has a pair of round buttons and the same shoulder bars.
+		const pair = (has & FOUR) === AB && (has & SHOULDERS) !== 0;
+		const bars = four || pair;
+		const more = bars ? [] : MORE.filter((id) => has & BIT[id]);
 		/* The row of a game's other buttons, its right end at x, at y: its height */
 		const row = (x, y) => {
 			L.more = more.map((id, i) => ({ id, bit: BIT[id], x: x - (more.length - i) * (MORE_D + MORE_GAP) + MORE_GAP,
@@ -198,7 +201,7 @@
 		};
 		/* What is between the pills and the pad, for a cell of n device
 		 * pixels: that row, or a diamond's shoulders and the space under them */
-		const rowOf = (n) => four ? (has & SHOULDERS ? ART_SHOULDER_H * n / dpr + SPACE : 0) : more.length ? MORE_D + MORE_GAP : 0;
+		const rowOf = (n) => bars ? (has & SHOULDERS ? ART_SHOULDER_H * n / dpr + SPACE : 0) : more.length ? MORE_D + MORE_GAP : 0;
 
 		/* Everything is counted as it is drawn, in the art's cells, each
 		 * with its cell of outline: the d-pad's well, a round key's well, a
@@ -217,6 +220,10 @@
 			c = n / dpr;
 			dw = ART_WELL * c;
 			rw = ART_ROUND_WELL * c;
+			if (pair) {
+				kw = ART_DIAMOND * c;
+				if (kw + SPACE + (side ? 0 : dw) > wide) return false;
+			}
 			if (four) {
 				/* The d-pad's well and the diamond, a space between them or more */
 				kw = ART_DIAMOND * c;
@@ -280,15 +287,16 @@
 			 * buttons, under that row */
 			L.top = rowH ? top : py + pill;
 			/* and with a diamond, everything under its shoulders */
-			if (four && rowH) L.top = top - SPACE;
+			if (bars && rowH) L.top = top - SPACE;
 			L.dpad = { cx: gut + dw / 2, cy };
-			if (four) {
-				diamond(W - gut - kw / 2, cy);
-				/* L over the d-pad's well and R over the diamond, a space over the pad */
+			if (bars) {
+				/* L over the d-pad's well, R over the face buttons. */
 				const sh = ART_SHOULDER_H * c;
 				if (has & BIT.l) L.l = { x: gut, y: top - SPACE - sh, w: dw, h: sh };
 				if (has & BIT.r) L.r = { x: W - gut - kw, y: top - SPACE - sh, w: kw, h: sh };
-			} else {
+			}
+			if (four) diamond(W - gut - kw / 2, cy);
+			else {
 				L.a = { cx: W - gut - rw / 2, cy: cy - uy / 2 };
 				L.b = { cx: L.a.cx - ux, cy: cy + uy / 2 };
 			}
@@ -313,31 +321,28 @@
 			const top = cy - ph0 / 2;
 			/* The pills' top: between the bar (or a diamond's shoulders) and the pad */
 			let py = (bar + top - rowH - pill) / 2;
-			if (four) {
-				/* The d-pad and the diamond each in the middle of its half's
-				 * room; L and R under the bar, as wide as the diamond, and
-				 * SELECT and START between them and the pad */
+			const right = W - gut - room / 2;
+			L.dpad = { cx: bars ? gut + room / 2 : gut + dw / 2, cy };
+			if (bars) {
+				/* L and R under the bar. SELECT and START sit between
+				 * the shoulders and the pad. */
 				const sh = ART_SHOULDER_H * c;
 				if (has & SHOULDERS) py = (bar + SPACE + sh + top - pill) / 2;
-				L.dpad = { cx: gut + room / 2, cy };
-				diamond(W - gut - room / 2, cy);
 				if (has & BIT.l) L.l = { x: L.dpad.cx - kw / 2, y: bar + SPACE, w: kw, h: sh };
-				if (has & BIT.r) L.r = { x: L.b.cx - kw / 2, y: bar + SPACE, w: kw, h: sh };
-				L.select = { x: L.dpad.cx - pw0 / 2, y: py, w: pw0, h: pill };
-				L.start = { x: L.b.cx - pw0 / 2, y: py, w: pw0, h: pill };
-			} else {
-			L.dpad = { cx: gut + dw / 2, cy };
-			L.a = { cx: W - gut - rw / 2, cy: cy - uy / 2 };
-			L.b = { cx: L.a.cx - ux, cy: cy + uy / 2 };
-			/* SELECT over the d-pad and START over B and A, each in the
-			 * middle of its half's pad, the same space over and under it */
-			L.select = { x: L.dpad.cx - pw0 / 2, y: py, w: pw0, h: pill };
-			L.start = { x: (L.a.cx + L.b.cx) / 2 - pw0 / 2, y: py, w: pw0, h: pill };
+				if (has & BIT.r) L.r = { x: right - kw / 2, y: bar + SPACE, w: kw, h: sh };
 			}
+			if (four) diamond(right, cy);
+			else {
+				L.a = { cx: pair ? right + ux / 2 : W - gut - rw / 2, cy: cy - uy / 2 };
+				L.b = { cx: L.a.cx - ux, cy: cy + uy / 2 };
+			}
+			const start = bars ? right : (L.a.cx + L.b.cx) / 2;
+			L.select = { x: L.dpad.cx - pw0 / 2, y: py, w: pw0, h: pill };
+			L.start = { x: start - pw0 / 2, y: py, w: pw0, h: pill };
 			row(W - gut, top - rowH - MORE_GAP / 2);
 			/* Under the pills everything is the pad; with a row of other
 			 * buttons, under that row */
-			L.top = !four && rowH ? top : py + pill;
+			L.top = !bars && rowH ? top : py + pill;
 		}
 		L.cell = c;
 		L.gap = gap;
@@ -352,6 +357,31 @@
 		}
 		L.mid = W / 2;
 		L.room = room;
+
+		// Overlay keeps the familiar controls. Screen Only hides them.
+		// Use the full safe area for the picture. Reserve the bar on
+		// portrait phones, and in landscape when it fits above a larger
+		// picture. Keep each source pixel and the core's aspect ratio.
+		if (o.display === 'overlay' || o.display === 'screen') {
+			L.display = o.display;
+			const edge = 5, width = W - 2 * edge;
+			const full = Math.min(width / px.w, (H - edge * 2) / px.h);
+			const barFits = H - bar - 2 * edge >= L.pic.h;
+			const above = !side || (barFits && (W - full * px.w) / 2 < 200) ? bar : 0;
+			const s = Math.max(0, Math.min(width / px.w, (H - above - 2 * edge) / px.h));
+			const pw = px.w * s, ph = px.h * s;
+			L.pic = { x: (W - pw) / 2, y: above + (H - above - ph) / 2, w: pw, h: ph };
+			L.view = { ...L.pic };
+			// On a wide phone the picture is height-limited. Bring the
+			// shoulders and buttons over its edges, within thumb reach.
+			if (side && o.display === 'overlay') {
+				const dx = clamp(0, L.pic.x - L.dpad.cx - dw * 0.18, W * 0.1);
+				L.dpad.cx += dx;
+				for (const id of ['a', 'b', 'x', 'y']) if (L[id]) L[id].cx -= dx;
+				for (const rect of [L.l, L.select]) if (rect) rect.x += dx;
+				for (const rect of [L.r, L.start, ...L.more]) if (rect) rect.x -= dx;
+			}
+		}
 
 		/* Into the screen's safe area */
 		for (const r of [L.bar, L.view, L.pic, L.select, L.start, L.l, L.r].concat(L.more)) {
@@ -467,11 +497,23 @@
 	 * down), 'dpad' (c: the d-pad's middle for this finger), 'face', or null
 	 * (above the pad: nothing). */
 	function land(L, p, has) {
-		if ((has & BIT.select) && inside(L.select, p, PILL_SLOP)) return { place: 'mid', bits: BIT.select };
-		if ((has & BIT.start) && inside(L.start, p, PILL_SLOP)) return { place: 'mid', bits: BIT.start };
-		if (L.l && (has & BIT.l) && inside(L.l, p, PILL_SLOP)) return { place: 'mid', bits: BIT.l };
-		if (L.r && (has & BIT.r) && inside(L.r, p, PILL_SLOP)) return { place: 'mid', bits: BIT.r };
-		for (const m of L.more) if ((has & m.bit) && inside(m, p, PILL_SLOP)) return { place: 'mid', bits: m.bit };
+		const none = { place: null, bits: 0 };
+		if (L.display === 'screen') return none;
+		const overlay = L.display === 'overlay';
+		for (const id of ['select', 'start', 'l', 'r']) {
+			const box = L[id], bit = BIT[id];
+			if (box && (has & bit) && inside(box, p, overlay ? 0 : PILL_SLOP)) return { place: 'mid', bits: bit };
+		}
+		for (const m of L.more) if ((has & m.bit) && inside(m, p, overlay ? 0 : PILL_SLOP)) return { place: 'mid', bits: m.bit };
+		// Only the visible wells claim a new contact on the picture. Once
+		// claimed, it stays a pad finger until release, even over a DS LCD.
+		if (overlay) {
+			const hit = b => Math.hypot(p.x - b.cx, p.y - b.cy) <= b.well / 2;
+			if ((has & DPAD) && hit(L.dpad)) return { place: 'dpad', c: { x: L.dpad.cx, y: L.dpad.cy }, bits: 0 };
+			for (const id of L.four ? FACE4 : ['a', 'b'])
+				if ((has & BIT[id]) && hit(L[id])) return { place: 'face', bits: 0 };
+			return none;
+		}
 		if (p.y < L.top) return { place: null, bits: 0 };
 		if (p.x < L.mid) return (has & DPAD) ? { place: 'dpad', c: { x: L.dpad.cx, y: L.dpad.cy }, bits: 0 } : { place: null, bits: 0 };
 		return (has & AB) ? { place: 'face', bits: 0 } : { place: null, bits: 0 };
@@ -566,7 +608,23 @@
 		};
 	}
 
-	const api = { BIT, DPAD, AB, FOUR, NES, KEYS, CAP, keyBit, fit, layout, guide, land, track, between, pad };
+	// Standard Gamepad positions, independent of the labels on a specific
+	// controller. Ignore system buttons and nonstandard device mappings.
+	function gamepad(pad) {
+		if (!pad || pad.connected === false || pad.mapping !== 'standard') return 0;
+		const ids = ['b', 'a', 'y', 'x', 'l', 'r', null, null, 'select', 'start', null, null, 'up', 'down', 'left', 'right'];
+		let bits = 0;
+		for (let i = 0; i < ids.length; i++)
+			if (ids[i] && pad.buttons[i] && pad.buttons[i].pressed) bits |= BIT[ids[i]];
+		const [x, y] = pad.axes || [];
+		if (x < -0.55) bits |= BIT.left;
+		if (x > 0.55) bits |= BIT.right;
+		if (y < -0.55) bits |= BIT.up;
+		if (y > 0.55) bits |= BIT.down;
+		return bits;
+	}
+
+	const api = { BIT, DPAD, AB, FOUR, NES, KEYS, CAP, keyBit, fit, layout, guide, land, track, between, pad, gamepad };
 	if (typeof module === 'object' && module.exports) module.exports = api;
 	else root.P2PAD = api;
 })(typeof self !== 'undefined' ? self : this);

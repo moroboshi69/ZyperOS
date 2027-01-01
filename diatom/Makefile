@@ -53,7 +53,10 @@ SRC   := src/main.c src/cheevos.c src/cheats.c src/core.c src/env.c src/scale.c 
 ifeq ($(REPLAY),1)
 SRC += src/replay.c
 endif
-OBJ    = $(SRC:%.c=$(BUILD)/%.o)
+# The host tree supplies both files. Buildroot copies just diatom/.
+ZY_SRC := $(if $(wildcard ../src/zypernet/zypernet.c),../src,/zyperos/src)
+SRC += src/netplay.c
+OBJ    = $(SRC:%.c=$(BUILD)/%.o) $(BUILD)/zn/zypernet.o $(BUILD)/zn/cableid.o
 BIN   := $(BUILD)/diatom
 CONFORM := $(BUILD)/diatom-conform
 
@@ -110,6 +113,12 @@ endif
 
 all: $(BIN)
 
+$(BUILD)/zn/zypernet.o: $(ZY_SRC)/zypernet/zypernet.c
+$(BUILD)/zn/cableid.o: $(ZY_SRC)/cableid.c
+$(BUILD)/zn/cableid.o $(BUILD)/zn/zypernet.o:
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(ZY_SRC) -c -o $@ $(filter %.c,$^)
+
 
 # The port's own files (port/$(PORT).c and those its port/$(PORT).mk adds)
 # as its device build compiles them, syntax only: ZyperOS's
@@ -132,6 +141,78 @@ $(STUB): test/stubcore.c src/diatom_rate.h
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2 -Isrc \
 	      -shared -fPIC -o $@ $< -lm $(STUB_LIBS)
 
+.PHONY: check-zypernet
+check-zypernet: $(BIN) $(STUB)
+	@python3 test/zypernet.py $(BIN) $(STUB)
+
+ZN_SIGNAL_STUB := $(BUILD)/multiplayer-stub.so
+$(ZN_SIGNAL_STUB): test/multiplayer.c test/stubcore.c src/diatom_rate.h src/libretro.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2 -Isrc -shared -fPIC -o $@ $< -lm $(STUB_LIBS)
+
+.PHONY: check-multiplayer
+check-zypernet: check-multiplayer
+check-multiplayer: $(BIN) $(STUB) $(ZN_SIGNAL_STUB)
+	@python3 test/multiplayer.py $(BIN) $(STUB) $(ZN_SIGNAL_STUB) $(if $(ZN_SIGNAL_CORES),"$(ZN_SIGNAL_CORES)")
+
+# Linux supports AF_UNIX SOCK_SEQPACKET. Use the same endpoint type as
+# the handheld broker, with no LAN, third-party binary or device.
+ifeq ($(shell uname -s),Linux)
+# Real shared ES3 contexts on headless Mesa. Use the native host only.
+ifeq ($(PORT),desktop)
+ifeq ($(shell pkg-config --exists egl glesv2 2>/dev/null && echo yes),yes)
+ZN_GPU_TEST := $(BUILD)/gpu-stream-test
+$(ZN_GPU_TEST): test/gpu_stream_test.c include/diatom_port.h port/gles_stream.h $(ZY_SRC)/zypernet/capture.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $$(pkg-config --cflags egl glesv2) -o $@ $< -pthread $$(pkg-config --libs egl glesv2)
+.PHONY: check-gpu-stream
+check-zypernet: check-gpu-stream
+check-gpu-stream: $(ZN_GPU_TEST)
+	@EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 $(ZN_GPU_TEST)
+endif
+endif
+
+ZN_RADIO_STUB := $(BUILD)/radio/dsperate_zypernet_libretro.so
+$(ZN_RADIO_STUB): test/zypernet-radio.c test/stubcore.c src/diatom_rate.h src/libretro.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2 -Isrc -shared -fPIC -o $@ $< -lm $(STUB_LIBS)
+.PHONY: check-zypernet-radio
+check-zypernet: check-zypernet-radio
+check-zypernet-radio: $(BIN) $(STUB) $(ZN_RADIO_STUB)
+	@python3 test/zypernet-radio.py $(BIN) $(STUB) $(ZN_RADIO_STUB)
+endif
+
+# Optional Linux end-to-end check. --wrap intercepts only the probe build.
+# Both the regular executable and the probe run the same seven matches.
+ZN_CORES ?= ../vendor/cores
+ZN_BROKER := $(BUILD)/zn-broker
+ZN_PROBE := $(BUILD)/zn-probe
+.PHONY: check-zypernet-cores
+check-zypernet-cores: $(BIN) $(ZN_PROBE) $(ZN_BROKER)
+	@python3 test/zypernet-local.py $(BIN) "$(ZN_CORES)"
+	@python3 test/zypernet-cores.py $(BIN) $(ZN_PROBE) $(ZN_BROKER) "$(ZN_CORES)"
+
+# Native Linux, synthetic ARM7 test cartridge only. The real launcher
+# broker and the radio adapter must agree on the NDS lobby.
+.PHONY: check-zypernet-ds
+check-zypernet-ds: $(BIN) $(STUB) $(ZN_PROBE) $(ZN_BROKER)
+	@python3 ../tools/zypernet/ds/rom.py "$(BUILD)/radio.nds"
+	@python3 test/zypernet-radio.py $(BIN) $(STUB) "$(ZN_CORES)/dsperate_zypernet_libretro.so" "$(BUILD)/radio.nds"
+	@python3 test/zypernet-ds.py $(ZN_PROBE) $(ZN_BROKER) "$(ZN_CORES)/dsperate_zypernet_libretro.so" "$(BUILD)/radio.nds"
+
+$(ZN_PROBE): $(OBJ) $(RC_OBJ) $(LZ4_OBJ) $(BUILD)/test/zypernet-probe.o
+	$(CC) -o $@ $^ -Wl,--wrap=diatom_core_stop,--wrap=diatom_on_video $(LDFLAGS)
+
+$(ZN_BROKER): $(ZY_SRC)/zypernet/broker.c $(ZY_SRC)/zypernet/peer.c $(ZY_SRC)/zypernet/radio.c \
+              $(ZY_SRC)/zypernet/room.c $(ZY_SRC)/zypernet/cartridge.c $(ZY_SRC)/zypernet/phone.c \
+              $(ZY_SRC)/p2d/ws.c $(ZY_SRC)/sha1.c $(ZY_SRC)/httpd.c $(ZY_SRC)/cardwork.c \
+              $(ZY_SRC)/p2d/ws.h $(ZY_SRC)/sha1.h $(ZY_SRC)/httpd.h $(ZY_SRC)/cardwork.h \
+              $(ZY_SRC)/zypernet/zypernet.c $(ZY_SRC)/cableid.c src/zip.c \
+              $(wildcard $(ZY_SRC)/zypernet/*.h) $(ZY_SRC)/cableid.h src/diatom.h
+	@mkdir -p $(BUILD)
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -D_GNU_SOURCE -I$(ZY_SRC) -I$(ZY_SRC)/zypernet -o $@ $(filter %.c,$^) \
+	      $$(pkg-config --cflags --libs openssl) -lz $(LZMA_LIBS) -lpthread
+
 run-stub: $(BIN) $(STUB)
 	./$(BIN) --core $(STUB)
 
@@ -148,7 +229,7 @@ $(BUILD)/%.o: %.c
 # backend exists. Cheap to check, so check it.
 # Mechanical checks, each guarding a rule that decays the moment nothing fails
 # when it is broken: check-seam has held since day one for exactly that reason.
-check: check-seam check-options check-copies check-corefacts check-rates check-cheevos check-screens check-chord check-fdsdisk check-sgb check-fdssgb check-border check-cpuborder check-framerate check-framerate-e2e check-fbrefresh check-border-e2e check-pace check-levelfeel check-emumeter check-corefail check-corefail-e2e check-flipwatch check-stick check-bounds check-zipmethods check-rumble check-statefile check-procfile check-procrecords check-proto check-port check-power check-power-e2e check-flipwatch-e2e check-fastforward check-lateskip check-stateplane check-resident check-premap check-hotkeys check-idlesticks check-idleline check-coreend check-thname check-heaptrim check-rtc check-gbclock check-savesdir check-cardframe check-now check-hudspeed check-displaylock check-rumble-e2e check-player2 check-samebuttons check-states check-statereads check-cheats check-shotfeel check-loadpic check-pixrow check-loading check-startpaused check-mic check-menuquick check-menuup check-vkshare check-vkfallback check-stopwaiting check-crashline check-mailbox check-pagepick check-heappolicy check-warmup check-replay check-crashcode check-frameswap check-procclock check-procstate
+check: check-zypernet check-seam check-options check-copies check-corefacts check-rates check-cheevos check-screens check-chord check-fdsdisk check-sgb check-fdssgb check-border check-cpuborder check-framerate check-framerate-e2e check-fbrefresh check-border-e2e check-pace check-levelfeel check-emumeter check-corefail check-corefail-e2e check-flipwatch check-stick check-bounds check-zipmethods check-rumble check-statefile check-procfile check-procrecords check-proto check-port check-power check-power-e2e check-flipwatch-e2e check-fastforward check-lateskip check-stateplane check-resident check-premap check-hotkeys check-idlesticks check-idleline check-coreend check-thname check-heaptrim check-rtc check-gbclock check-savesdir check-cardframe check-now check-hudspeed check-displaylock check-rumble-e2e check-player2 check-samebuttons check-states check-statereads check-cheats check-shotfeel check-loadpic check-pixrow check-loading check-startpaused check-mic check-menuquick check-menuup check-vkshare check-vkfallback check-stopwaiting check-crashline check-mailbox check-pagepick check-heappolicy check-warmup check-replay check-crashcode check-frameswap check-procclock check-procstate
 # The two longest, half of the time all of them take. ZyperOS runs each as a check
 # of its own (check-diatom-rewind, check-diatom-rec) and names here what it
 # leaves out for that; make check in this folder runs them all.

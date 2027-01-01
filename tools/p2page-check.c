@@ -410,6 +410,13 @@ int main(void)
 {
 	english();
 	usb_pad();
+	{
+		p2_view v = { .no_same = true, .usb_can = true, .phone = true };
+		p2_choice list[P2PANEL_CHOICES];
+		CHECK(p2_view_choices(&v, list) == 3 && list[0] == P2_CHOICE_OFF &&
+		      list[1] == P2_CHOICE_USB && list[2] == P2_CHOICE_PHONE,
+		      "N64: independent controllers only");
+	}
 	one_name();
 	if (fails) {
 		printf("p2page: %d failed\n", fails);

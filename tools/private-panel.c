@@ -62,6 +62,8 @@ const uint8_t *source_look(bool half, cap_slot *is, double *waited)
 }
 
 /* No share here, and no sign of one */
+const source_queue source_pending = { 0 };
+void source_rgb(bool ask) { (void)ask; }
 void source_sign(bool ask) { (void)ask; }
 bool source_signed(void) { return false; }
 void source_done(void) { }

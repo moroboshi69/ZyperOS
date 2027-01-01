@@ -19,6 +19,7 @@
 #include "launch_screen.h"
 #include "media_screen.h"
 #include "share_screen.h"
+#include "multiplayer_screen.h"
 #include "panel.h"
 #include "portgfx.h"
 #include "rabadge.h"
@@ -72,6 +73,7 @@ static void gi_gather(app *a, int owner, const game_entry *g, game_info *gi)
 	memset(gi, 0, sizeof *gi);
 	gi->can_delete = gd_shelf_deletes(s->core);
 	gi->can_share = share_can_send(a, owner, g);
+	gi->multiplayer = mp_supported(s->tag, g->file);
 	gi->can_rename = !is_mp4(s) && gr_renames(s->core, g->file, g->dir);
 	gi->can_favorite = !is_mp4(s);
 	gi->favorite = gi->can_favorite && fav_is(s->tag, g->file);
@@ -519,6 +521,11 @@ static menu_result info_key(app *a, void *ctx, in_button key, int sel)
 		plat_input_flush();
 		memset(&a->in, 0, sizeof a->in);
 		return MENU_STAY;
+	}
+
+	if (c->gi.multiplayer && !strcmp(rows[sel].label, T(S_MULTIPLAYER_ROW))) {
+		if (multiplayer_page(a, &a->sys.systems[c->owner], c->g)) return MENU_DONE;
+		return info_here(c) ? MENU_STAY : MENU_DONE;
 	}
 
 	if (!strcmp(rows[sel].label, T(S_SHARE_SEND_TO_HANDHELD))) {

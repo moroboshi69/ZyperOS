@@ -12,7 +12,7 @@ the reasons behind them.
 - [Controls and menus](#controls-and-menus), [Scraper](#where-covers-names-and-videos-come-from), [Achievements](#achievements), [When nobody presses a button](#when-nobody-presses-a-button), [Screensaver](#screensaver), [Date & Time](#date--time), [Shaders](#shaders) and [in a game](#in-a-game)
 - [Languages](#languages), [Light and dark](#light-and-dark), [Screen Colors and Night Mode](#screen-colors-and-night-mode), [Battery and power](#battery-and-power) and [Rumble](#rumble)
 - [File transfer](#file-transfer), [Private Network](#private-network), [System Update](#system-update), [PortMaster](#portmaster), [Apps](#apps) and [Files and Books](#files-and-books)
-- [Changing discs](#changing-discs), [Player 2](#player-2), [Link Cable](#link-cable), [Share Games](#share-games), [Share Screen](#share-screen), [Core Settings](#core-settings), [Audio](#audio), [Equalizer](#equalizer), [Improved Speaker](#improved-speaker) and [MP4](#mp4)
+- [Changing discs](#changing-discs), [Multiplayer](#multiplayer), [Player 2](#player-2), [Link Cable](#link-cable), [Share Games](#share-games), [Share Screen](#share-screen), [Core Settings](#core-settings), [Audio](#audio), [Equalizer](#equalizer), [Improved Speaker](#improved-speaker) and [MP4](#mp4)
 - [The shelf](#the-shelf), [Delete Game](#delete-game), [Storage](#storage), [Ports](#ports) and [Coming from EmulationStation](#coming-from-emulationstation)
 - [Questions](#questions), [How it compares](#how-it-compares) and [Screens](#screens)
 
@@ -565,7 +565,7 @@ as `chdman createdvd` makes. Achievements do not work for a
 | **F1/F2** | brightness, everywhere, including in game |
 | **MENU** (on the systems row) | the ZyperOS menu - settings that are about the firmware |
 | **MENU** (inside a system) | that system's menu, below |
-| **MENU** (in game) | the in-game menu, in four tabs that L1 and R1 go round: **Game** (Continue, Save, Load, Undo Load after a load, Quick Slot, Disc in a game on more than one disc, Player 2 in a game of a system with a second controller, Link Cable in a Game Boy or Game Boy Color game on Gambatte, Core Settings, Cheats, Achievements, Reset, Quit), **Display** (Display, Shader, Strength while the shader is an old screen, a DS game's Screens, Swap Screens and Stylus, and On-Screen Stats), **Controls** (what each button does, Pak in a Nintendo 64 game) and **Achievements** (the game's list, A opening one, or why it has none; A on the Game tab's Achievements row turns to it). See **Changing a button** below and **Player 2**. It opens when you let go, so MENU can be held for brightness, and it opens on the tab and row you left while you play the same game |
+| **MENU** (in game) | the in-game menu, in four tabs that L1 and R1 go round: **Game** (Continue, Save, Load, Undo Load after a load, Quick Slot, Disc in a game on more than one disc, Multiplayer on NES, SNES, Nintendo 64, GB, GBC, GBA and Nintendo DS, Player 2 on other supported systems, Core Settings, Cheats, Achievements, Reset, Quit), **Display** (Display, Shader, Strength while the shader is an old screen, a DS game's Screens, Swap Screens and Stylus, and On-Screen Stats), **Controls** (what each button does, Pak in a Nintendo 64 game) and **Achievements** (the game's list, A opening one, or why it has none; A on the Game tab's Achievements row turns to it). See **Changing a button** below and **Player 2**. It opens when you let go, so MENU can be held for brightness, and it opens on the tab and row you left while you play the same game |
 | **X** (in the in-game menu) | Quit, from any row of any tab: the game ends and the shelf comes back, as A on Quit does. The Quit row shows the X button to remind you |
 | **SELECT+R1** (in game) | quick save: a state into the Quick Slot |
 | **SELECT+L1** (in game) | quick load: the state in the Quick Slot |
@@ -2896,6 +2896,76 @@ shelf starts a game over when it has a place to go on from, and puts disc 1 in.
 An `.m3u` that has other discs now, or the same ones in another order, starts
 with disc 1 too.
 
+## Multiplayer
+
+In a build with Multiplayer, select a game and press **X**.
+Open **Multiplayer** to start a new game with a friend.
+You can also open **MENU > Game > Multiplayer** in a supported game.
+Read the new game prompt before you leave your current game.
+
+* For two handhelds, choose **Host** on one and **Join** on the other.
+  A guest can also open **MENU > Connections > Multiplayer** without a game.
+  Join the same Wi-Fi network. Select **Nearby Games** on each handheld.
+  Nearby players can see the game title, system and four-digit room number.
+  The guest selects the game and checks the room number.
+  If the host starts a hotspot, join it in Wi-Fi settings first.
+  For a USB data cable, choose **USB Cable** on both handhelds.
+  Compare the eight digits on both screens. Cancel if they differ.
+  Both players must agree before the host sends a temporary game copy.
+  Only share games that you have permission to share.
+* For Nintendo DS, choose **Two Handhelds** or **Phone or Computer**.
+  For a browser, use a trusted Wi-Fi network, a hotspot or a computer on the USB cable.
+  Scan the QR code. Alternatively, open the address on the handheld and enter the Game PIN.
+  The usual address is `http://zyperos.local`. Press **Y** for the IP address.
+  The host approves a temporary copy. The phone shows the game title, transfer progress and verification status.
+  The browser runs Player 2's DS.
+  The browser does not need a game file from the guest.
+* The DS game starts two seconds after both players connect and verify the game.
+  Press **A** to start immediately. Press **B** to cancel.
+  Open local wireless in the game on both devices. Create a game on one and join on the other.
+  Use a mode that supports two cartridges. This build does not support Download Play.
+* On the phone, tap the screen button beside **Player 2**.
+  **Standard** puts the pad beside or below the game.
+  **Overlay** puts transparent controls over the picture.
+  **Screen Only** hides the pad. Tap the screen button again to restore it.
+* For DS screen layouts on the handheld, press **MENU**.
+  Choose **Stacked**, **Top Focus** or **Single**. Select **Swap Screens** to change which screen comes first.
+  Tap or drag on the touch screen in any view that shows it.
+  In Single, swap to the touch screen first. The MIC button simulates blowing into the DS microphone.
+* **Internet Room** needs a private relay server. Both players enter the same server address.
+  The host gives the guest a single-use room code. It expires after 90 seconds.
+  After the guest joins, compare the separate pairing codes.
+  Slow connections can interrupt DS games. This feature does not connect to Nintendo services.
+* On NES, SNES, Nintendo 64, GB, GBC and GBA, choose a phone or USB controller.
+  NES, SNES and Nintendo 64 games use two controllers on one console.
+  GB, GBC and GBA games use two linked consoles.
+  The phone shows the second screen. A USB controller uses the handheld display.
+* For an existing GB or GBC save, use [Link Cable](#link-cable) in a compatible game.
+  New linked games use temporary saves. They do not change your regular saves.
+
+See the [mode map](../tools/zypernet/MULTIPLAYER.md) for limits and checks.
+
+### Nintendo 64 multiplayer
+
+Choose a game with a two-player mode. Use a `.z64`, `.n64` or `.v64` file, or a ZIP with a compatible game.
+Each match has two players. Nintendo 64 has no **Take Turns** option.
+
+- For two handhelds, choose **Two Handhelds**. Use Wi-Fi, a hotspot, a USB data cable or an Internet Room with a private relay.
+- To add a phone to a running game, open **MENU > Game > Multiplayer > Phone or Computer**.
+  The phone can show the game while the handheld uses hardware graphics.
+  If the phone cannot receive a picture, use its controls and watch the handheld.
+- For a fresh game, press **X** for **Details** in the library.
+  Select **Multiplayer > Phone or Computer**. This starts a temporary ParallelN64 session.
+- For a second controller on a supported handheld, select **Multiplayer > USB Controller**.
+
+On the handheld, use **L2** for Z with the default controls.
+Hold **SELECT** and press **X**, **A**, **B** or **Y** for C up, right, down or left.
+
+On the phone, move the analog stick a short distance for fine control.
+Release it to return to the center. Use the D-pad and the four yellow C buttons separately.
+You can hold Z and a face button while you steer.
+See the [keyboard and gamepad controls](../tools/zypernet/STREAMING.md#nintendo-64-controls).
+
 ## Player 2
 
 Who plays the game's second player: nobody, your own buttons (**Same
@@ -2903,9 +2973,47 @@ Buttons**, for a game played in turns, the players passing the handheld),
 a friend on a controller plugged into the handheld, or a friend on their
 phone or on a computer, with nothing to install.
 
-Fetch, a game for two, tells you as it starts: **Player 2** over **A friend
-can play**, beside the key that opens the menu. It says so twice at most, and
-no more once you have opened **Player 2**.
+### Invite a friend
+
+This suggestion applies to NES, SNES, Nintendo 64, GB, GBC, GBA and Nintendo DS.
+At each ordinary launch, ZyperOS looks for signs that the game supports two players.
+If it finds one, it shows **Multiplayer** and **A friend can play** for four seconds.
+Press **MENU** during the message to highlight **Multiplayer**.
+Press **A** to see the choices.
+You can also open **MENU > Game > Multiplayer** later.
+From the game list, press **X** for **Details**. Then select **Multiplayer**.
+
+ZyperOS checks the player count in your library. It also recognizes Fetch on SNES from the cartridge header.
+Some Game Boy Advance and Nintendo DS games request multiplayer during play.
+A request that arrives by the first visible game frame can trigger the message at startup.
+ZyperOS remembers a later request for that game in your local library.
+The message can then appear the next time you start the game. It will not appear midway through play.
+
+Opening **Multiplayer** cancels a pending message for this run only.
+ZyperOS skips the message during multiplayer. It sets no limit per system and ignores the old reminder settings.
+The message does not guarantee that the game will work with another player.
+You can try **Multiplayer** even when no message appears.
+
+Choose **Two Handhelds** to play with a second ZyperOS device.
+A guest without the game can open **MENU > Connections > Multiplayer**.
+The host shows this path and the guest’s next choice.
+For a hotspot, join the network on the guest handheld first.
+Then choose **Nearby Games** on the guest.
+
+During solo play, ZyperOS pauses the game while you choose a connection.
+For two handhelds, it waits for the other handheld before it asks about a temporary match.
+Press **B** to cancel setup. You can then return to your solo game.
+The match uses separate temporary saves.
+Choose **Phone or Computer** for a browser. Use a trusted network.
+A Nintendo DS guest needs a copy of the game. The host must approve the transfer.
+**Devices Connected** means the devices can communicate.
+Both players must then open local wireless in the game.
+One player hosts the in-game match. The other joins.
+Press **MENU** on the handheld to see the reminder again.
+On the phone, open **Screens**.
+See [Multiplayer](../tools/zypernet/MULTIPLAYER.md) for connection options and save behavior.
+
+### Player 2 controls
 
 When player 2 joins while the page is open, the menu closes and the game goes
 on by itself, for a phone, another handheld or a controller.
@@ -2921,28 +3029,36 @@ SNES, Genesis, Master System, SG-1000, TurboGrafx-16, Atari 2600, 5200 and
 be player 1 and player 2 at once. A game that takes turns (Super Mario
 Bros., a golf game, a puzzle game with two players) then hears player 2 on
 the same buttons: pass the handheld at each turn, with nothing to press.
-MENU, then **Player 2** on the Game tab, and Right: the row says `Same
-Buttons`, and back in the game a pop-up says **Player 2** over **Same
-Buttons**. Left turns it off again (with a controller plugged in, the row
-goes on to `Controller` first). It is for this play of the game only:
-the next start has it off. Not yet in Nintendo 64 and Dreamcast games, and
-not in Game Boy games, which play two players over the [Link
-Cable](#link-cable).
+
+On NES or SNES, open **MENU > Game > Multiplayer > Take Turns**.
+Select **Same Buttons** on the Player 2 page.
+On other systems in the list, highlight **MENU > Game > Player 2**.
+Press Right to select **Same Buttons**.
+Select **Off** to stop sharing the buttons.
+The next game starts with **Same Buttons** off.
+
+For GB, GBC and GBA, use two linked consoles.
+For an existing GB or GBC save, see [Link Cable](#link-cable).
 
 ### A controller
 
-On a handheld that reads [a USB pad or keyboard](#a-usb-pad-or-keyboard), a
-controller plugged into it plays player 1 together with your own buttons,
-so it has every game. In a game of a system that had a second controller
-(the list above), it can be player 2 instead: MENU, then **Player 2** on the
-Game tab, **A**, and choose **Controller**. The page shows the handheld and
-the controller on its cord: the controller plays player 2, your buttons
-player 1. With none plugged in, Controller is dim and the page says to plug
-one in; it sees one plugged in while it is open. With Left and Right on the
-row, `Controller` comes after `Same Buttons` while one is plugged in.
+On a handheld that reads [a USB pad or keyboard](#a-usb-pad-or-keyboard), a USB controller normally controls player 1.
+Connect the controller. Follow the instructions for your system.
 
-It is for this play of the game only: the next start has the controller as
-player 1 again. Pulled out in the game, it stays the choice: a notice says
+- On NES, SNES or Nintendo 64, open **MENU > Game > Multiplayer > USB Controller**.
+  Select **Controller** on the Player 2 page.
+- On GB, GBC or GBA, select **USB Controller** in **Multiplayer** to start a temporary linked match.
+  The handheld shows both screens.
+- On other systems in the **Same Buttons** list, open **MENU > Game > Player 2**.
+  Choose **Controller**.
+
+Nintendo DS offers **Two Handhelds** and **Phone or Computer**.
+The following controller settings apply to the Player 2 page.
+The page detects a controller when you connect it. Without one, it dims **Controller**.
+
+The next game starts with the controller on player 1.
+If you disconnect it during play, ZyperOS keeps your choice.
+A notice says
 **Player 2** left the game, and joined it when the controller is back. A
 friend's phone wins here too: starting it gives the controller back to
 player 1 (a pop-up says **Controller** over **Player 1**), and while the
@@ -2951,10 +3067,9 @@ keyboard counts as one; two plugged in are one player.
 
 ### A friend's phone
 
-On every handheld, a friend can play an NES or a Super Nintendo game with you
-as player 2, on their phone or on a computer, with nothing to install. The
-handheld's own buttons stay player 1. The game's sound plays on both, and
-**Sound** on the phone's page switches it off there.
+A friend can use a phone or computer as player 2 without an app.
+The handheld controls player 1. Use **Sound** on the phone to switch its audio on or off.
+For Nintendo 64, see [Nintendo 64 multiplayer](#nintendo-64-multiplayer) for phone controls and video.
 
 <div align="center">
 
@@ -2968,8 +3083,8 @@ handheld's own buttons stay player 1. The game's sound plays on both, and
 
 </div>
 
-In an NES or SNES game, MENU, then **Player 2**, on the Game tab just under Quick
-Slot. Its value says who plays player 2 and, for a friend, the state:
+In an NES or SNES game, open **MENU > Game > Multiplayer > Phone or Computer**.
+The Player 2 page shows the connection state.
 `Off`, `Same Buttons`, `Controller`, `Phone · Waiting` (on, with nobody playing yet),
 `Phone · Connected`, or `Cable · Waiting` and `Cable · Connected` while the
 USB cable is the way. A on the row opens its page over the paused game. Its
@@ -3091,19 +3206,22 @@ On two handhelds, a Game Boy or Game Boy Color game can be linked as by the
 Game Boy's link cable: trade and battle in Pokémon, or play Tetris against
 each other. Two Pixel 2s, two Bricks, two Smart Pros, two RG35XX SPs, or any two of them:
 each Pixel 2 needs a Wi-Fi adapter in, and a Brick's, a Smart Pro's and an
-RG35XX SP's Wi-Fi is built in. The game runs on
-**Gambatte**: in the Game Boy's (or the Game Boy Color's) system menu, set
-**Core** to gambatte. mGBA has no link.
+RG35XX SP's Wi-Fi is built in.
+
+**Link Cable** uses Gambatte and keeps each player's own in-game save.
+If you use ordinary mGBA, ZyperOS asks before it restarts the game on Gambatte.
+Save in the game first. A restart loses progress since your last in-game save.
+The separate **Two Handhelds** option starts a temporary linked match.
 
 1. Start the same game on both, or two that link (Pokémon Red and Blue).
-2. On one: MENU, then **Link Cable** on the Game tab, then **Host**. It makes
-   its own Wi-Fi network, says its name, `Pixel 2 7F2A`, `Brick 7F2A`,
-   `Smart Pro 7F2A` or `RG35XX SP 7F2A`, and
-   shows a code of four digits, `4821`. The code is new each time it hosts.
-3. On the other: MENU, **Link Cable**, **Join**. It looks for a handheld that
-   hosts and lists it; choose it with **A**, type the four digits the first
-   one shows on the number pad (**A** types the digit under the cursor, **B**
-   deletes), and press **START**.
+2. On one handheld, open **MENU > Game > Multiplayer > Link Cable**.
+   Select **Host**. The handheld starts its own Wi-Fi network.
+   It shows its name, for example `Pixel 2 7F2A`, and a new four-digit code.
+3. On the other handheld, open **MENU > Game > Multiplayer > Link Cable**.
+   Select **Join**. Select the host with **A**.
+   Enter the four digits from the host.
+   **A** enters the selected digit. **B** deletes it.
+   Press **START**.
 4. Both close their menus by themselves and the games go on, linked. A
    notice says **Linked with Pixel 2 ...** (or **Brick ...**) on each. Use the link in the game
    as with a real cable (in Pokémon, the Cable Club).
@@ -3126,9 +3244,9 @@ always gives the power, from the moment the cable goes in, so it always joins
 first and the Pixel 2's row shows `Off` at once; two R36Ses cannot link on a
 cable:
 
-1. Open MENU on both. On one, **Link Cable** shows `Off` and its page says
-   **Join here first**; on the other it says `Needs Wi-Fi`, since it sees
-   nothing on its port until it gets power.
+1. Open **MENU > Game > Multiplayer > Link Cable** on both handhelds.
+   One handheld shows **Join here first**.
+   The other shows `Needs Wi-Fi` until it receives power.
 2. On the first one, choose **Join**. It gives the other one power for as
    long as they are linked, so its battery goes down faster. A Pixel 2 takes
    450 mA from it, as from a computer's port in the Pixel 2's own firmware,

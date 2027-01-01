@@ -8,15 +8,20 @@
  * own read took 25 to 36 (Pixel 2 and R36S, 640x480 at 30, 2026-12-23), and a
  * Super Nintendo game on an R36S lost 0.7 % of its frames in place of 7.8.
  *
+ * A lossless share uses an upright full-size XRGB target instead.
  * Its context is the GPU's lowest in rank. */
 #include "panel.h"
+#include "source.h"
 
 bool gpu_open(void);
 void gpu_close(void);
 
-/* The picture (w by h, both even), good until gpu_done; NULL where the GPU
- * could not. `turn`: the panel stands on its side. `ms`: the wait for it. */
-const uint8_t *gpu_make(const panel_fb *f, uint32_t w, uint32_t h, bool turn, double *ms);
-void           gpu_done(void);
+/* False for a failing GPU. Missing a slot is a skip; a NULL result
+ * means no pixels ready, with a pollable fence for any pending work. */
+bool gpu_submit(const panel_fb *f, const cap_slot *is, bool turn);
+source_job *gpu_submitted(void);
+int gpu_fd(void);
+bool gpu_take(source_job *job, double *ms, const uint8_t **px);
+bool gpu_done(void);
 
 #endif

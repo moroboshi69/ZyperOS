@@ -5,8 +5,8 @@
  * The door: the address a QR code gave has a key after its #, and this page
  * sends it; an address typed by hand has none, and the gate asks for the PIN
  * on the handheld's screen. With either, the page sends what its browser
- * offers and is answered with where and how to listen. Nothing else is said
- * over HTTP: the pictures and the sound come by UDP, each as a stream of its
+ * offers and is answered with where and how to listen. A viewer can then
+ * pause its own pictures. Pictures and sound come by UDP, each as a stream of its
  * own, so the browser shows a picture the moment it has it and does not hold
  * it back for the sound (zystream's sdp.h says why).
  *
@@ -34,6 +34,7 @@ const RETRY_MS = 2000;          /* how often a page that lost the handheld asks 
 const STALL_MS = 5000;          /* nothing received for this long: the share is gone */
 
 let pc = null, sound = null, door = '', name = '', retry = 0, checking = false;
+let viewer = null, away = false;
 
 document.title = F.t('watch.name');
 
@@ -168,17 +169,145 @@ function gateUp(msg) { gateShown = true; show('gate'); F.gate.up(msg || ''); }
 function gateDown() { if (gateShown) F.gate.down(); gateShown = false; }
 
 /* ---- the link -------------------------------------------------------------- */
+/* A negotiated, ordered channel shares the authenticated WebRTC session.
+ * One bounded LZ4 block per picture. A new first chunk replaces a partial
+ * picture after a privacy or visibility change. No delta chain or queue. */
+function unpack(block, dest) {
+	let i = 0, out = 0;
+	function length(n) {
+		if (n === 15) {
+			let next;
+			do {
+				if (i === block.length) throw Error('short length');
+				next = block[i++];
+				n += next;
+			} while (next === 255);
+		}
+		return n;
+	}
+	while (i < block.length) {
+		const token = block[i++], literals = length(token >> 4);
+		if (i + literals > block.length || out + literals > dest.length) throw Error('literal');
+		dest.set(block.subarray(i, i + literals), out);
+		i += literals;
+		out += literals;
+		if (i === block.length) break;
+		if (i + 2 > block.length) throw Error('short offset');
+		const back = block[i] | (block[i + 1] << 8);
+		i += 2;
+		const count = length(token & 15) + 4;
+		if (!back || back > out || out + count > dest.length) throw Error('match');
+		/* A match can overlap its own output. */
+		for (let j = 0; j < count; j++, out++) dest[out] = dest[out - back];
+	}
+	if (out !== dest.length) throw Error('incomplete image');
+}
+
+const canvas = $('pixels');
+function pixels(mine) {
+	if (!mine.createDataChannel || !canvas || (fullWay === 'video' && !canvas.captureStream)) return;
+	let channel;
+	try {
+		channel = mine.createDataChannel('pixels', { negotiated: true, id: 0, ordered: true });
+	} catch (e) { return; } // The ordinary WebRTC video track is always offered.
+	channel.binaryType = 'arraybuffer';
+	let frame, packed, rgba, pen, native;
+	channel.onmessage = (event) => {
+		if (mine !== pc) return;
+		try {
+			const msg = new DataView(event.data);
+			if (msg.byteLength <= 16 || msg.byteLength > 16384) throw Error('chunk size');
+			const id = msg.getUint32(0, true), size = msg.getUint32(4, true), offset = msg.getUint32(8, true);
+			const w = msg.getUint16(12, true), h = msg.getUint16(14, true);
+			const bytes = w * h * 4;
+			if (!id || !w || !h || w > 1280 || h > 960 || !size || size > bytes + Math.floor(bytes / 255) + 16)
+				throw Error('image size');
+			if (!offset) {
+				if (!packed || packed.length < size) packed = new Uint8Array(size);
+				frame = { id, size, w, h, got: 0 };
+			}
+			const chunk = new Uint8Array(event.data, 16);
+			if (!frame || frame.id !== id || frame.got !== offset || frame.size !== size ||
+			    frame.w !== w || frame.h !== h || offset + chunk.length > size) throw Error('chunk order');
+			packed.set(chunk, offset);
+			frame.got += chunk.length;
+			if (frame.got !== size) return;
+			frame = null;
+			if (!document.hidden) {
+				if (!rgba || w !== canvas.width || h !== canvas.height) {
+					canvas.width = w;
+					canvas.height = h;
+					pen = canvas.getContext('2d', { alpha: false });
+					rgba = pen.createImageData(w, h);
+				}
+				const data = rgba.data;
+				unpack(packed.subarray(0, size), data);
+				for (let i = 0; i < bytes; i += 4) {
+					const b = data[i];
+					data[i] = data[i + 2];
+					data[i + 2] = b;
+					data[i + 3] = 255;
+				}
+				pen.putImageData(rgba, 0, 0);
+				page.style.setProperty('--shape', String(w / h));
+				page.classList.add('exact');
+				if (fullWay === 'video' && !native) {
+					native = canvas.captureStream();
+					video.srcObject = native;
+				}
+				if (state !== 'live') show('live');
+				receivedAt = performance.now();
+			}
+			channel.send(event.data.slice(0, 4));
+		} catch (e) {
+			console.warn('Screen transport', e);
+			lost();
+		}
+	};
+}
+
 function hangUp() {
+	page.classList.remove('exact');
+	if (canvas) canvas.width = 0;
+	viewer = null;
 	received = -1;
 	receivedAt = performance.now();
+	if (video.srcObject) {
+		for (const track of video.srcObject.getTracks()) track.stop();
+		video.srcObject = null;
+	}
 	if (pc) { pc.ontrack = pc.onconnectionstatechange = null; pc.close(); }
 	pc = null;
+}
+
+/* The sender starts with video on. Every change names the intended state,
+ * even if the last request lost its reply. The sequence lets a newer request
+ * win when two arrive out of order. The token stays with this connection. */
+async function pictureVisibility() {
+	const on = !document.hidden;
+	if (!viewer || viewer.on === on) return;
+	viewer.on = on;
+	received = -1;
+	receivedAt = performance.now();
+	const mine = viewer, seq = ++mine.seq;
+	const body = `${mine.token} ${seq} ${on ? 1 : 0}`;
+	try {
+		const res = await fetch('picture', {
+			method: 'POST', body, mode: 'same-origin', redirect: 'error',
+			credentials: 'omit', cache: 'no-store', keepalive: true
+		});
+		if (res.ok) return;
+	} catch (e) { /* A sleeping phone can lose either the request or its reply. */ }
+	/* Keep the audio connection. When visible, the ordinary byte watchdog
+	 * recovers a missing resume, but leaves a working stream alone. */
+	if (viewer === mine && mine.seq === seq)
+		console.warn(on ? 'No confirmation of video resume' : 'No confirmation of video pause');
 }
 
 /* The lines of the browser's offer that zystream reads, and no others: its
  * server takes 4 KB for a request, and a whole offer is larger */
 function needed(sdp) {
-	return sdp.split(/\r?\n/).filter((l) => /^(m=|a=mid:|a=fingerprint:)/.test(l)
+	return sdp.split(/\r?\n/).filter((l) => /^(m=|a=mid:|a=fingerprint:|a=sctp-port:|a=max-message-size:)/.test(l)
 		|| (/^a=rtpmap:/.test(l) && /H264|opus/.test(l)) || (/^a=fmtp:/.test(l) && /profile-level-id/.test(l))).join('\r\n') + '\r\n';
 }
 
@@ -188,17 +317,19 @@ function again() {
 }
 
 async function connect() {
+	if (away) return;
 	clearTimeout(retry);
 	hangUp();
 	if (!door) { gateUp(''); return; }
-	let res;
+	let res, answer, mine;
 	try {
-		pc = new RTCPeerConnection();
+		mine = pc = new RTCPeerConnection();
 		for (const kind of ['video', 'audio']) {
 			const tr = pc.addTransceiver(kind, { direction: 'recvonly' });
 			/* Show and play at once: a network at home loses little, and late is worse than lost here */
 			try { tr.receiver.jitterBufferTarget = 0; } catch (e) { /* a browser without it */ }
 		}
+		pixels(mine);
 		pc.ontrack = (e) => {
 			if (e.track.kind === 'video') { video.srcObject = new MediaStream([e.track]); return; }
 			sound = sound || new Audio();
@@ -208,9 +339,12 @@ async function connect() {
 		pc.onconnectionstatechange = () => {
 			if (pc && (pc.connectionState === 'failed' || pc.connectionState === 'closed')) lost();
 		};
-		await pc.setLocalDescription(await pc.createOffer());
-		res = await fetch('offer?' + door, { method: 'POST', body: needed(pc.localDescription.sdp), cache: 'no-store' });
-		if (res.status === 400 && await res.text() === 'offer') {
+		await mine.setLocalDescription(await mine.createOffer());
+		if (mine !== pc) return;
+		res = await fetch('offer?' + door, { method: 'POST', body: needed(mine.localDescription.sdp), cache: 'no-store' });
+		answer = await res.text();
+		if (mine !== pc) return;
+		if (res.status === 400 && answer === 'offer') {
 			checking = false;
 			door = '';
 			hangUp();
@@ -219,15 +353,16 @@ async function connect() {
 			return;
 		}
 	} catch (e) {
+		if (away || (mine && mine !== pc)) return;
 		/* The handheld did not answer: off, asleep, or on another network now */
-		if (checking) { checking = false; F.gate.unreachable(); return; }
+		if (checking) { hangUp(); checking = false; door = ''; F.gate.unreachable(); return; }
 		lost();
 		return;
 	}
 	const typed = checking;
 	checking = false;
 	if (res.status === 403) {
-		const why = (await res.text()).split(' ');
+		const why = answer.split(' ');
 		hangUp();
 		if (!typed && door.startsWith('k=')) { door = ''; show('ended'); again(); return; }   /* the key is an old share's */
 		door = '';
@@ -244,10 +379,15 @@ async function connect() {
 	name = res.headers.get('X-Zyper-Name') || '';
 	gateDown();
 	if (state !== 'live') show('connecting');
+	const token = res.headers.get('X-Zyper-Viewer');
+	if (token && /^[a-zA-Z0-9]{24}$/.test(token)) {
+		viewer = { token, seq: 0, on: true };
+		pictureVisibility();
+	}
 	try {
-		await pc.setRemoteDescription({ type: 'answer', sdp: await res.text() });
+		await mine.setRemoteDescription({ type: 'answer', sdp: answer });
 	} catch (e) {
-		lost();
+		if (mine === pc) lost();
 	}
 }
 
@@ -259,9 +399,9 @@ function lost() {
 	again();
 }
 
-video.addEventListener('playing', () => show('live'));
+video.addEventListener('playing', () => { if (pc) show('live'); });
 /* The picture's own shape, which is not every handheld's 4:3, and can change as the share goes */
-function shape() { if (video.videoWidth && video.videoHeight) page.style.setProperty('--shape', String(video.videoWidth / video.videoHeight)); }
+function shape() { if (!page.classList.contains('exact') && video.videoWidth && video.videoHeight) page.style.setProperty('--shape', String(video.videoWidth / video.videoHeight)); }
 video.addEventListener('loadedmetadata', shape);
 video.addEventListener('resize', shape);
 /* Is the share still there? The sender gives a picture at least once a second
@@ -271,20 +411,34 @@ video.addEventListener('resize', shape);
  * does. */
 let received = -1, receivedAt = 0;
 setInterval(async () => {
-	if (!pc || (state !== 'live' && state !== 'connecting')) return;
-	const mine = pc;
+	if (!pc || (viewer && !viewer.on) || (state !== 'live' && state !== 'connecting')) return;
+	const mine = pc, seq = viewer && viewer.seq;
 	let bytes = 0;
 	try {
 		for (const s of (await mine.getStats()).values()) if (s.type === 'inbound-rtp' && s.kind === 'video') bytes = s.bytesReceived || 0;
 	} catch (e) { return; }
-	if (mine !== pc) return;
+	if (mine !== pc || seq !== (viewer && viewer.seq)) return;
 	const now = performance.now();
 	if (bytes !== received) { received = bytes; receivedAt = now; return; }
 	if (now - receivedAt > STALL_MS) lost();
 }, 1000);
 /* A phone that slept and woke: ask at once */
 document.addEventListener('visibilitychange', () => {
-	if (!document.hidden && state !== 'live' && door) connect();
+	pictureVisibility();
+	if (!document.hidden) {
+		if (pc) pictureOn();
+		else if (door && !checking) connect();
+	}
+});
+window.addEventListener('pagehide', () => {
+	away = true;
+	clearTimeout(retry);
+	hangUp();
+});
+window.addEventListener('pageshow', () => {
+	if (!away) return;
+	away = false;
+	if (door) connect();
 });
 
 FR.noZoom(() => false);

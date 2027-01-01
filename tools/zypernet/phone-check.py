@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""A real DS phone broker over loopback, with a synthetic DS cartridge."""
+import base64
+import contextlib
+import hashlib
+import http.client
+import os
+from pathlib import Path
+import re
+import select
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+BIN = Path(sys.argv[1]).resolve()
+DATA = bytes(range(256)) * 1024 + b'cartridge end'
+DIGEST = hashlib.sha256(DATA).hexdigest()
+GAME = f'GAME {len(DATA)} {DIGEST} Sky Racers & Friends'
+
+
+def line(p, prefix):
+    assert select.select([p.stdout], [], [], 10)[0], prefix
+    got = p.stdout.readline().decode().rstrip('\n')
+    assert got.startswith(prefix), prefix
+    return got
+
+
+@contextlib.contextmanager
+def server(zipped=False, default=False):
+    with tempfile.TemporaryDirectory(prefix='zn-web-') as tmp:
+        root = Path(tmp).resolve()
+        d = root / 's'
+        d.mkdir(mode=0o700)
+        for sub in ('play', 'ds', 'i18n'):
+            (root / sub).mkdir()
+        for path in ('play/index.html', 'play/play.css', 'play/ds-view.js', 'play/menu.ttf', 'play/title.ttf', 'play/guest.js', 'play/ds-worker.js',
+                     'play/pixel-icons.js', 'play/pixel-icons.css', 'play/ds-loading.js', 'play/ds-loading.css',
+                     'ds/ds.js', 'ds/ds.wasm', 'i18n/en.js', 'i18n/fr.js', 'zyper.svg'):
+            (root / path).write_text(path)
+        game = root / 'test.nds'
+        if zipped:
+            game = root / 'test.zip'
+            with zipfile.ZipFile(game, 'w', zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr('dir/game.nds', DATA)
+                archive.writestr('readme.txt', 'not shared')
+        else:
+            game.write_bytes(DATA)
+        (root / 'play/frame.js').symlink_to(game)
+        before = game.read_bytes()
+        ports = [] if default else ['--port', '0']
+        p = subprocess.Popen([BIN, '--phone', '--bind', '127.0.0.1', *ports, '--dir', d,
+                              '--web', root, '--rom', game, '--label', 'Sky Racers & Friends', '--lang', 'fr'], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+        try:
+            port = int(line(p, 'PORT ').split()[1])
+            _, token, pin = line(p, 'WEB ').split()
+            assert re.fullmatch('[a-f0-9]{32}', token) and re.fullmatch('[0-9]{8}', pin)
+            if default: assert port in (80, 56396)
+            yield p, ('127.0.0.1' if port == 80 else f'127.0.0.1:{port}'), token, pin, d
+        finally:
+            if p.poll() is None: p.terminate()
+            p.wait(timeout=5)
+            p.stdin.close()
+            p.stdout.close()
+            log = p.stderr.read()
+            p.stderr.close()
+        assert token.encode() not in log and pin.encode() not in log
+        assert not list(d.iterdir()) and game.read_bytes() == before
+
+
+def get(address, path, host=None):
+    c = http.client.HTTPConnection(address, timeout=5)
+    try:
+        c.request('GET', path, headers={'Host': host or address})
+        reply = c.getresponse()
+        return reply.status, reply.headers, reply.read()
+    finally:
+        c.close()
+
+
+def ws(address, origin=None, host=None, status=101):
+    sock = socket.create_connection(('127.0.0.1', int(address.split(':')[1]) if ':' in address else 80), timeout=5)
+    nonce = base64.b64encode(os.urandom(16)).decode()
+    sock.sendall((f'GET /dsws HTTP/1.1\r\nHost: {host or address}\r\n'
+                  f'Origin: http://{origin or address}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
+                  f'Sec-WebSocket-Key: {nonce}\r\nSec-WebSocket-Version: 13\r\n\r\n').encode())
+    head = bytearray()
+    while not head.endswith(b'\r\n\r\n'):
+        b = sock.recv(1)
+        assert b and len(head) < 1024
+        head.extend(b)
+    assert int(head.split()[1]) == status, head
+    return sock
+
+
+def record(data, op=1):
+    if isinstance(data, str): data = data.encode()
+    key = os.urandom(4)
+    size = len(data)
+    length = bytes([128 | size]) if size < 126 else b'\xfe' + struct.pack('!H', size)
+    return bytes([128 | op]) + length + key + bytes(b ^ key[i % 4] for i, b in enumerate(data))
+
+
+def send(s, data, op=1):
+    s.sendall(record(data, op))
+
+
+def exact(s, n):
+    b = bytearray()
+    while len(b) < n:
+        part = s.recv(n - len(b))
+        assert part
+        b.extend(part)
+    return bytes(b)
+
+
+def recv(s):
+    while True:
+        flags, n = exact(s, 2)
+        assert flags in (129, 130, 137, 138) and n < 128
+        if n == 126: n = int.from_bytes(exact(s, 2), 'big')
+        elif n == 127: n = int.from_bytes(exact(s, 8), 'big')
+        assert n <= 65536
+        data = exact(s, n)
+        if flags == 137: send(s, data, 10)
+        else: return data.decode() if flags == 129 else data
+
+
+def join(p, s, secret):
+    send(s, 'JOIN ' + secret)
+    assert line(p, 'JOINED') == 'JOINED'
+    assert recv(s) == GAME
+
+
+def no_game_url():
+    with server() as (p, addr, token, pin, d):
+        status, headers, data = get(addr, '/ds/')
+        assert status == 200 and data == b'play/index.html'
+        assert 'wasm-unsafe-eval' in headers['Content-Security-Policy']
+        assert headers['Cache-Control'] == 'no-store'
+        for url in ('/ds/game.nds', '/game.nds', '/ds/../test.nds', '/ds/%2e%2e/test.nds',
+                    '/ds/test.zip', '/ds/frame.js', '/ds/other', '/ds/guest.js/..'):
+            assert get(addr, url)[0] == 404, url
+        assert get(addr, '/i18n.js')[2] == b'i18n/fr.js'
+        assert get(addr, '/ds/', '127.0.0.1:1234')[0] == 403
+        ws(addr, origin='127.0.0.1:1234', status=403).close()
+        ws(addr, host='example.invalid', status=403).close()
+        with ws(addr) as s:
+            send(s, 'WANT')
+            assert recv(s) == 'ERROR auth'
+        for _ in range(5):
+            with ws(addr) as s:
+                send(s, 'JOIN ' + ('00000000' if pin != '00000000' else '11111111'))
+                assert recv(s) == 'ERROR auth'
+        assert line(p, 'PINOFF') == 'PINOFF'
+        with ws(addr) as s:
+            send(s, 'JOIN ' + pin)
+            assert recv(s) == 'ERROR auth'
+        with ws(addr) as s:
+            join(p, s, token)
+            ws(addr, status=409).close()
+            for name in ('guest.js', 'ds-worker.js', 'ds-view.js', 'pixel-icons.js', 'pixel-icons.css',
+                         'ds-loading.js', 'ds-loading.css', 'menu.ttf', 'title.ttf', 'ds.js', 'ds.wasm', 'zyper.svg'):
+                status, headers, _ = get(addr, '/ds/' + name)
+                assert status == 200, name
+                if name.endswith('.ttf'): assert headers['Content-Type'] == 'font/ttf'
+                if name == 'ds.wasm': assert headers['Content-Type'] == 'application/wasm'
+            # A correct digest by itself cannot bypass transfer consent.
+            send(s, 'HAVE ' + DIGEST)
+            assert recv(s) == 'ERROR protocol'
+            line(p, 'ERROR protocol')
+
+
+def room(zipped=False, decline=False, corrupt=False):
+    with server(zipped=zipped) as (p, addr, token, pin, d), ws(addr) as s:
+        join(p, s, token if zipped else pin)
+        send(s, 'WANT')
+        assert line(p, 'SEND ') == f'SEND {len(DATA)}'
+        assert not select.select([s], [], [], 0.1)[0] and not (d/'play.sock').exists()
+        p.stdin.write(b'NO\n' if decline and zipped else b'YES\n')
+        if decline and zipped:
+            assert recv(s) == 'ERROR declined'
+            line(p, 'ERROR declined')
+            return
+        got = bytearray()
+        while len(got) < len(DATA):
+            piece = recv(s)
+            assert isinstance(piece, bytes) and 0 < len(piece) <= 65536
+            got.extend(piece)
+        assert got == DATA
+        if corrupt:
+            send(s, 'HAVE ' + '0'*64)
+            assert recv(s) == 'ERROR checksum'
+            line(p, 'ERROR checksum')
+            return
+        send(s, 'HAVE ' + DIGEST)
+        assert recv(s) == 'OK' and line(p, 'LOBBY ') == 'LOBBY NDS'
+        assert not (d/'play.sock').exists()
+        if decline:
+            p.stdin.write(b'NO\n')
+            assert recv(s) == 'ERROR declined'
+            return
+        if sys.platform != 'linux':
+            send(s, b'DS', 2)
+            assert recv(s) == 'ERROR protocol'
+            return
+        p.stdin.write(b'YES\n')
+        assert line(p, 'READY ') == 'READY NDS'
+        assert not select.select([s], [], [], 0.1)[0]
+        with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as local:
+            local.settimeout(5)
+            local.connect(str(d/'play.sock'))
+            assert recv(s) == 'GO'
+            for length in (0, 1, 109, 110, 1024, 2048):
+                packet = struct.pack('!2sBBBBHQ', b'DS', 2, 0 if length else 4, 1, 255, 0, 9001) + bytes(length)
+                send(s, packet, 2)
+                assert local.recv(4096) == packet
+                back = packet[:4] + b'\0' + packet[5:]
+                local.sendall(back)
+                assert recv(s) == back
+            # A partially received WebSocket packet and an ordinary
+            # HTTP visitor must not block the other radio direction.
+            cmd = bytes([68, 83, 2, 1, 0, 255, 9, 0]) + bytes(48)
+            reply = bytes([68, 83, 2, 2, 1, 0, 9, 1]) + bytes(48)
+            ack = bytes([68, 83, 2, 3, 0, 255, 9, 0]) + bytes(48)
+            chunk = record(reply, 2)
+            s.sendall(chunk[:5])
+            local.sendall(cmd)
+            assert recv(s) == cmd
+            assert get(addr, '/ds/ds-view.js')[0] == 200
+            s.sendall(chunk[5:] + record(b'test', 9) + record(packet, 2))
+            assert local.recv(4096) == reply
+            assert recv(s) == b'test'
+            assert local.recv(4096) == packet
+            local.sendall(ack)
+            assert recv(s) == ack
+            if zipped:
+                send(s, back, 2)  # A web player may not claim the handheld's seat.
+                assert recv(s) == 'ERROR protocol'
+                assert not local.recv(4096)
+            else:
+                local.close()
+                assert recv(s) == 'ERROR ended'
+
+
+def addresses(default):
+    with server(default=default) as (p, addr, token, pin, d):
+        suffix = addr[len('127.0.0.1'):]
+        status, headers, _ = get(addr, '/')
+        assert status == 302 and headers['Location'] == '/ds/'
+        for name in ('zyperos.local', 'zyperos-2.local', 'zyperos-3.local', 'zyperos-4.local'):
+            alias = name + suffix
+            status, headers, _ = get(addr, '/', alias)
+            assert status == 302 and headers['Location'] == f'http://{addr}/ds/'
+            assert get(addr, '/ds/', alias)[0] == 403
+            ws(addr, host=alias, origin=alias, status=403).close()
+        for name in ('zyperos-5.local', 'zyperos.local.example', 'xzyperos.local', 'zyperos-1.local'):
+            assert get(addr, '/', name + suffix)[0] == 403
+        assert get(addr, '/', 'zyperos.local:1234')[0] == 403
+        with ws(addr) as s:
+            join(p, s, token)
+
+
+def expiry():
+    # A separate binary compiled with a short ZN_PHONE_PIN_MS.
+    with server() as (p, addr, token, pin, d):
+        assert line(p, 'PINOFF') == 'PINOFF'
+        with ws(addr) as s:
+            send(s, 'JOIN ' + pin)
+            assert recv(s) == 'ERROR auth'
+        with ws(addr) as s:
+            join(p, s, token)
+
+
+if __name__ == '__main__':
+    if '--expiry' in sys.argv:
+        expiry()
+        print('zypernet PIN expiry: ok')
+        sys.exit(0)
+    addresses(False)
+    if '--default' in sys.argv: addresses(True)
+    no_game_url()
+    room(corrupt=True)
+    for zipped in (False, True):
+        for decline in (False, True):
+            room(zipped, decline)
+    print('zypernet phone: ok')

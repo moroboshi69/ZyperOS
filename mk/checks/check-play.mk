@@ -13,7 +13,8 @@ CHECKS += check-play
 #| a game with Y, X, B and A has the four as a diamond and L and R as bars over the halves, each on
 #| the screen, drawn in the art and its own under a touch, Y and B both between them, and the NES's
 #| larger keys again when its buttons are named again;
-#| Picture off puts Zyper asleep in the picture's place, moves nothing, and holds the canvas still while the acks go on; a second tab is told the game is full
+#| Picture off stops the video stream and keeps the pad and optional audio. The test checks
+#| the first complete picture on resume, hidden tabs, worker failure and exact pixels on the main thread; a second tab is told the game is full
 #| and keeps trying, and is player 2 once the first closes; a browser without `DecompressionStream`
 #| says it is too old and opens no socket; and the share removed, the page says the game ended and
 #| stays so, and a tab told the game is full says it is connecting once p2d has gone; a PIN in the

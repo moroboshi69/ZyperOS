@@ -20,7 +20,7 @@ int p2_view_choices(const p2_view *v, p2_choice list[P2PANEL_CHOICES])
 	int n = 0;
 
 	list[n++] = P2_CHOICE_OFF;
-	list[n++] = P2_CHOICE_SAME;
+	if (!v->no_same) list[n++] = P2_CHOICE_SAME;
 	if (v->usb_can) list[n++] = P2_CHOICE_USB;
 	if (v->phone) list[n++] = P2_CHOICE_PHONE;
 	return n;

@@ -7,7 +7,8 @@ CHECKS += check-p2picture
 #| and each kind of frame met; a delta with no frame before it, or onto one of another kind, does
 #| not fit and a KEY does; a frame that is not one (cut short, a table of no moves, a block with a
 #| move the frame has not got, flags that do not go together) is refused and leaves no frame to add
-#| to (needs node; says so and skips without it)
+#| to (needs node; says so and skips without it).
+#| The ZyperNet checks compare every pixel after changes of dimensions and color format.
 
 check-p2picture: build-native/p2codec-check
 	@if ! command -v node > /dev/null 2>&1; then \

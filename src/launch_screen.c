@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "startparent.h"
 #include "usbport.h"
+#include "multiplayer_screen.h"
 #include "apps_screen.h"
 #include "launch_screen.h"
 #include "shelf_draw.h"
@@ -1482,7 +1483,7 @@ void port_after_run(app *a)
 	if (a->running && r == CQ_RIGHT && !(cq_of(q)->flags & CQ_ONE)) report_screen(a);
 }
 
-static void launch_on(app *a);
+static bool launch_on(app *a);
 
 /* A game of its own core (core_game_get) starts on it: the shelf's core
  * stands aside for the launch, as px2-open's core= does (ctl_open_now), and
@@ -1586,8 +1587,9 @@ void launch(app *a)
 		fprintf(stderr, "core: %s starts on its own %s (the shelf's %s)\n",
 		        sv_game(v, v->cursor)->file, own, loan.was);
 	}
-	launch_on(a);
+	bool clean_stop = launch_on(a);
 	if (swap) core_return(a, &loan);
+	multiplayer_after_game(a, clean_stop);
 	/* Back from the first free game a new card came with, once: how to add
 	 * the player's own (src/starter.h). Only where it was played, and never
 	 * where there are games of theirs already, or a second card may still
@@ -1923,15 +1925,17 @@ static bool game_resident(void)
 	return plat_resident_start();
 }
 
-static void launch_on_run(app *a);
+static void launch_on_run(app *a, bool *clean_stop);
 /* Work that can wait stands back for the whole game, both ways into Diatom,
  * its loading and the in-game menu too (src/latework.h) */
-static void launch_on(app *a)
+static bool launch_on(app *a)
 {
 	stq_stand_back();
 	late_work_game_open();
-	launch_on_run(a);
+	bool clean_stop = false;
+	launch_on_run(a, &clean_stop);
 	late_work_game_close();
+	return clean_stop;
 }
 
 /* The covers of a shelf's Grid ahead of its rows in sight let go: the game
@@ -1942,7 +1946,7 @@ static void shelf_rest(app *a, sysview *v)
 	gridcovers_rest(a, v);
 }
 
-static void launch_on_run(app *a)
+static void launch_on_run(app *a, bool *clean_stop)
 {
 	/* The game has the screen, and the CPU: no snap under it */
 	snap_off();
@@ -2376,13 +2380,6 @@ static void launch_on_run(app *a)
 		snprintf(it.body, sizeof it.body, "%s", chv_game_title());
 		nq_push(&g_nq, &it);
 	}
-	{
-		char dir[sizeof rom];
-
-		snprintf(dir, sizeof dir, "%s/%s", game_roms_root(s, sv_game(v, v->cursor)),
-		         game_folder(s, sv_game(v, v->cursor)));
-		player2_hint(s, dir, romfile);
-	}
 
 	/* What this game writes, noted by Sync while the rest of the start goes
 	 * on (src/synchold.h); syncd_game_begin waits for it. No way back to the
@@ -2485,6 +2482,7 @@ static void launch_on_run(app *a)
 			snprintf(g_ctl_game.core, sizeof g_ctl_game.core, "%s", s->core);
 			snprintf(g_ctl_game.path, sizeof g_ctl_game.path, "%s", rom);
 			g_ctl_game.since = (long)time(NULL);
+			multiplayer_hint_begin(s, game_folder(s, sv_game(v, v->cursor)), romfile, rom);
 			if (g_ctl_fresh) fprintf(stderr, "ctl: %s starts fresh, without its auto state\n", rom);
 
 			/* The list Diatom was just handed, for an early answer to trim. */
@@ -2636,6 +2634,7 @@ static void launch_on_run(app *a)
 			dlq_game(false);
 			record_game_over();
 			g_ctl_game.on = false;
+			multiplayer_hint_end();
 			screen_shader_apply();
 			resident = (r == RES_EXIT);
 			died = plat_resident_crashed() || (r == RES_DEAD && (plat_resident_started() ||
@@ -2912,7 +2911,10 @@ static void launch_on_run(app *a)
 	} else {
 		/* The game just played first on Recents (src/homesys.h) */
 		refresh_recents_shelf(a);
-		if (srm_lost_take())
+		const bool save_failed = srm_lost_take();
+		*clean_stop = resident && plat_resident_started() && plat_resident_stop_asked() &&
+		              !save_failed && !died && !start_failed && !own_end;
+		if (save_failed)
 			hometoast_show(&(notice){ .head = T(S_POPUP_SRM_FAILED_HEAD), .body = T(S_POPUP_SRM_FAILED_BODY),
 			                          .art = TOASTART_CARD, .tone = TOAST_FAILED, .whole = true }, NULL, NULL, 0);
 	}

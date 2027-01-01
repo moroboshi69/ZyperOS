@@ -64,14 +64,14 @@ typedef struct {
 static bool tile_note_keys(TTF_Font *f, const char *text, int maxw, tile_note *o)
 {
 	const char *at[8];
-	int len[8], np = 0, k, best = -1, bestw = 0;
+	int np = 0, k, best = -1, bestw = 0;
 	char head[LB_LINE], tail[LB_LINE];
 	const char *p = text, *gap;
 
 	while (np < 8) {
 		at[np] = p;
 		gap = strstr(p, "   ");
-		len[np++] = gap ? (int)(gap - p) : (int)strlen(p);
+		np++;
 		if (!gap) break;
 		p = gap + 3;
 	}
@@ -178,7 +178,7 @@ static void tile_sub_lay(const char *label, const char *value, int w, tile_sub *
 static void choice_list_panel(SDL_Renderer *r, const ds_pass *pass, const char *heading,
                               const menu_row *rows, const int *marks,
                               void (*art)(SDL_Renderer *r, int mark, int cx, int cy, bool lit),
-                              int n, int sel, const char *legend, bool hints_on, mm_pose pose)
+                              int n, int sel, const char *legend, const char *focus, bool hints_on, mm_pose pose)
 {
 	const ds_theme *thm = theme();
 	TTF_Font *fh = ui_font(UI_F_LABEL), *fm = ui_font(UI_F_MENU), *fs = ui_font(UI_F_META);
@@ -189,37 +189,46 @@ static void choice_list_panel(SDL_Renderer *r, const ds_pass *pass, const char *
 	char hbuf[512], head[2][LB_LINE], sub[CHOICE_MAX][2][LB_LINE];
 	int nh, nhead, nsub[CHOICE_MAX], rh[CHOICE_MAX], i, k, y, inner, total = 0;
 	SDL_Rect panel, rule;
+	/* A list with a separate explanation keeps the rows at fixed
+	 * heights. Leave room for two lines even for a one-line note. */
+	tile_note note = {0};
+	const int pad_y = focus ? 16 : 32, gap = focus ? 8 : CHOICE_ROW_GAP;
+	const int space = focus ? 12 : 24;
 
 	if (n > CHOICE_MAX) n = CHOICE_MAX;
 
 	nh = keyhints_unpack(legend, hbuf, sizeof hbuf, hints, KEYHINTS_MAX);
 	panel.w = ZYPEROS_SCREEN_W - 2 * 40;
 	inner = panel.w - 2 * pad;
+	if (focus) tile_note_set(fs, focus, inner, &note);
 	nhead = ui_balance_lines(fh, heading, inner, 2, head);
 	if (nhead < 1) nhead = 1;
 	for (i = 0; i < n; i++) {
 		const int hold = marks && (marks[i] & DS_LIST_SWITCH) ? DS_LIST_SWITCH_ROOM : 0;
 
-		nsub[i] = ui_balance_lines(fs, rows[i].value, inner - text_x - 24 - hold, 2, sub[i]);
+		nsub[i] = focus ? 0 : ui_balance_lines(fs, rows[i].value, inner - text_x - 24 - hold, 2, sub[i]);
 		if (nsub[i] < 0) nsub[i] = 0;
 		rh[i] = CHOICE_PAD_Y + lm + nsub[i] * ls + CHOICE_PAD_Y;
-		if (rh[i] < 100) rh[i] = 100;
-		total += rh[i] + (i ? CHOICE_ROW_GAP : 0);
+		if (focus) rh[i] = DS_QUICK_ART;
+		else if (rh[i] < 100) rh[i] = 100;
+		total += rh[i] + (i ? gap : 0);
 	}
-	panel.h = 32 + nhead * lh + 24 + DS_RULE + 32 + total + 24 +
-	          (nh ? keyhints_height(hints, nh, inner) : ls) + 32;
+	panel.h = pad_y + nhead * lh + space + DS_RULE + pad_y + total + space +
+	          (focus ? DS_RULE + 2 * ls + 16 : 0) +
+	          (nh ? keyhints_height(hints, nh, inner) : ls) + pad_y;
 	panel.x = (ZYPEROS_SCREEN_W - panel.w) / 2;
 	panel.y = (ZYPEROS_SCREEN_H - panel.h) / 2;
+	if (focus && panel.y < 96 && panel.h + 96 + 24 <= ZYPEROS_SCREEN_H) panel.y = 96;
 	posed = ds_panel_open(r, &panel, CFG_NO_COLOR, pose, pass);
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-	y = panel.y + 32;
+	y = panel.y + pad_y;
 	for (k = 0; k < nhead; k++)
 		ui_text(r, fh, head[k], panel.x + panel.w / 2, ui_line_y(UI_F_LABEL, y + k * lh), 0, UI_TEXT_SOFT);
 	/* drawn in lines, so said whole to the host's check */
 	if (nhead > 1) ui_fit_drawn(heading);
-	rule = (SDL_Rect){ panel.x + pad, y + nhead * lh + 24, inner, DS_RULE };
+	rule = (SDL_Rect){ panel.x + pad, y + nhead * lh + space, inner, DS_RULE };
 	ds_panel_rule(r, rule.x, rule.y, rule.w, ui_col(thm->edge, 255));
-	y = rule.y + DS_RULE + 32;
+	y = rule.y + DS_RULE + pad_y;
 	for (i = 0; i < n; i++) {
 		SDL_Rect t = { panel.x + pad, y, inner, rh[i] };
 		bool on = i == sel;
@@ -242,10 +251,19 @@ static void choice_list_panel(SDL_Renderer *r, const ds_pass *pass, const char *
 		ui_fit_drawn(label);
 		for (k = 0; k < nsub[i]; k++)
 			ui_text(r, fs, sub[i][k], t.x + text_x, ui_line_y(UI_F_META, ty + lm + k * ls), -1, dim);
-		ui_fit_drawn(rows[i].value);
-		y += rh[i] + CHOICE_ROW_GAP;
+		if (!focus) ui_fit_drawn(rows[i].value);
+		y += rh[i] + gap;
 	}
-	y += 24 - CHOICE_ROW_GAP;
+	y += space - gap;
+	if (focus) {
+		ds_panel_rule(r, panel.x + pad, y, inner, ui_col(thm->edge, 255));
+		y += DS_RULE + 8;
+		for (k = 0; k < note.n; k++)
+			ui_text(r, fs, note.l[k], panel.x + panel.w / 2,
+			        ui_line_y(UI_F_META, y + k * ls + (2 - note.n) * ls / 2), 0, UI_TEXT_SOFT);
+		if (note.fits) ui_fit_drawn(focus);
+		y += 2 * ls + 8;
+	}
 	if (nh && hints_on)
 		keyhints_draw(r, hints, nh, panel.x + pad, panel.x + panel.w - pad, y + KEYHINTS_ROW / 2,
 		              KEYHINTS_CENTER, false, 255);
@@ -276,7 +294,10 @@ static void tiles_panel(SDL_Renderer *r, const ds_pass *pass, ds_tiles_style kin
 	int nhead;
 
 	for (n = 0; n < all && !ROW_IS_NOTE(tiles[n]); n++) {}
-	if (all - n == 3) {
+	if (kind == DS_TILES_LIST && all - n == 2) {
+		what = tiles[n].label;
+		legend = tiles[n + 1].label;
+	} else if (all - n == 3) {
 		sub = tiles[n].label;
 		what = tiles[n + 1].label;
 		legend = tiles[n + 2].label;
@@ -285,7 +306,7 @@ static void tiles_panel(SDL_Renderer *r, const ds_pass *pass, ds_tiles_style kin
 	}
 	if (n < 1) return;
 	if (kind == DS_TILES_LIST) {
-		choice_list_panel(r, pass, heading, tiles, marks, art, n, sel, legend, hints_on, pose);
+		choice_list_panel(r, pass, heading, tiles, marks, art, n, sel, legend, all - n == 2 ? what : NULL, hints_on, pose);
 		return;
 	}
 	/* The legend: button hints (keyhints.h), or a line of text as before */

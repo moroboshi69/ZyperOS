@@ -16,5 +16,5 @@ check-p2pad:
 	@if ! command -v node > /dev/null 2>&1; then \
 		echo "check-p2pad: skipped (needs node)"; \
 	else \
-		node tools/p2pad-check.js; \
+		node tools/p2pad-check.js && node tools/n64-pad-check.js; \
 	fi

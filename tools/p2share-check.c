@@ -39,6 +39,29 @@ static void write_then_read(void)
 	free(b);
 }
 
+static void n64_video(void)
+{
+	p2s_head *hd = fresh();
+	static uint32_t src[480][648], out[480][640];
+	unsigned w, h;
+	uint32_t frame;
+	for (unsigned y = 0; y < 480; y++)
+		for (unsigned x = 0; x < 640; x++) src[y][x] = (y << 16) | x;
+	hd->buttons = P2S_N64;
+	p2s_write(hd, src, 640, 480, sizeof src[0], 1);
+	CHECK(p2s_read(hd, (uint8_t *)out, sizeof out, &w, &h, &frame));
+	CHECK(w == 640 && h == 480);
+	for (unsigned y = 0; y < h; y++) CHECK(!memcmp(src[y], out[y], sizeof out[y]));
+	p2s_write(hd, src, 640, 480, 1, 1);
+	CHECK(hd->frame == 1); /* refuse a short pitch */
+	p2s_write(hd, src, 641, 480, sizeof src[0], 1);
+	CHECK(hd->frame == 1 && hd->flags == P2S_NO_PICTURE);
+	hd->stick[0] = 0x7fff8100u;
+	p2s_pad_clear(hd, 0);
+	CHECK(!hd->stick[0]);
+	free(hd);
+}
+
 static void pitch_wider_than_row(void)
 {
 	void *b = fresh();
@@ -138,7 +161,7 @@ static void too_big_refused(void)
 {
 	void *b = fresh();
 	p2s_head *hd = b;
-	static uint32_t px[600 * 500];
+	static uint32_t px[P2S_MAX_W * P2S_MAX_H];
 
 	p2s_write(b, px, P2S_MAX_W + 1, 240, (P2S_MAX_W + 1) * 4, 1);
 	CHECK(hd->frame == 0);
@@ -157,7 +180,7 @@ static void too_big_refused(void)
 static void layout(void)
 {
 	CHECK(sizeof(p2s_head) <= P2S_HEAD);
-	CHECK(P2S_SLOT_BYTES == 512u * 480u * 4u);
+	CHECK(P2S_SLOT_BYTES == 640u * 480u * 4u);
 	CHECK(P2S_GUESTS == 3 && P2S_PLAYERS_MAX == 4);
 	CHECK(offsetof(p2s_head, frame) == 12);
 	CHECK(offsetof(p2s_head, players) == 16);
@@ -166,12 +189,38 @@ static void layout(void)
 	CHECK(offsetof(p2s_head, pad_beat) == 36);
 	CHECK(offsetof(p2s_head, guests) == 40);
 	CHECK(offsetof(p2s_head, slot) == 44);
+	CHECK(offsetof(p2s_head, sound_rate) == 92 && offsetof(p2s_head, sound_at) == 96);
+	CHECK(offsetof(p2s_head, demand) == 100 && offsetof(p2s_head, input) == 104);
+}
+
+static void pad_edges(void)
+{
+	p2s_head *hd = fresh();
+
+	hd->pad[0] = 8;
+	CHECK(p2s_pad_take(hd, 0) == 8); /* legacy daemon */
+	hd->demand = P2S_INPUT;
+	p2s_pad_put(hd, 0, 0, 1);       /* press and release in one read */
+	CHECK(hd->pad[0] == 0 && p2s_pad_take(hd, 0) == 1 && !p2s_pad_take(hd, 0));
+	p2s_pad_put(hd, 0, 8, 8);
+	p2s_pad_put(hd, 0, 1, 1);
+	CHECK(p2s_pad_take(hd, 0) == 9 && p2s_pad_take(hd, 0) == 1);
+	p2s_pad_put(hd, 0, 1, 1);       /* held repeat followed by release */
+	p2s_pad_put(hd, 0, 0, 0);
+	CHECK(!p2s_pad_take(hd, 0));
+	p2s_pad_put(hd, 0, 1, 1);
+	p2s_pad_put(hd, 1, 8, 8);
+	p2s_pad_clear(hd, 0);
+	CHECK(!hd->pad[0] && !p2s_pad_take(hd, 0) && p2s_pad_take(hd, 1) == 8);
+	free(hd);
 }
 
 /* The rule for what SETPLAYER2 asks, which Diatom applies and p2d and the
  * feed apply again to what they read */
 static void buttons_and_players(void)
 {
+	CHECK(p2s_buttons(P2S_N64) == 0xfdfbu);
+	CHECK(offsetof(p2s_head, stick) == 116 && offsetof(p2s_head, flags) == 128);
 	CHECK(P2S_PAD_MASK == 0x01FDu && P2S_PAD_CEILING == 0x0FFFu);
 	CHECK((P2S_PAD_MASK & ~P2S_PAD_CEILING) == 0);
 	CHECK(p2s_buttons(0) == P2S_PAD_MASK);
@@ -315,12 +364,14 @@ int main(void)
 {
 	write_then_read();
 	pitch_wider_than_row();
+	n64_video();
 	rgb565_converts();
 	torn_slot_skipped();
 	not_ready_or_small_buffer();
 	three_slots_rotate();
 	too_big_refused();
 	layout();
+	pad_edges();
 	buttons_and_players();
 	slow_reader_costs_nothing();
 	sound_ring();
