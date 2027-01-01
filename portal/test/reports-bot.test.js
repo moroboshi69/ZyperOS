@@ -12,7 +12,7 @@ import { MODEL, NAME, SYSTEM as POSTS } from "../src/zyperbot.js";
 import { used, reportsNow } from "../src/zyperbot-queue.js";
 import { controlRoomData } from "../src/control-room.js";
 import { checkRank } from "../src/bones.js";
-import { deliverShouts, queueShout } from "../src/discord.js";
+import { dailyPost, queueShout } from "../src/discord.js";
 import { toolToken, session, tool } from "./oauth-helpers.js";
 import worker from "../src/index.js";
 
@@ -286,14 +286,14 @@ describe("a rank, and its line in #general", () => {
     await later(x => reviewReports(E, x, { client: api(reply({})) }));
     expect(await bones(r.p)).toEqual(OK);
     expect(await rank(r.p)).toBe("Fetcher");
-    await checkRank(E, null, r.p); await deliverShouts(E);
+    await checkRank(E, null, r.p); await dailyPost(E);
     expect([await rank(r.p), posts, await all("SELECT id FROM shouts")]).toEqual(["Fetcher", [], []]);
     // The pack's page and the ranking say the same
     expect(await (await call(`/board/u/${r.p}`)).text()).toContain("Next: <b>Tracker</b> at 600 bones");
     expect((await press(r, "undo")).status).toBe(303);
     expect((await press(r, "count")).status).toBe(303);
     expect(await rank(r.p)).toBe("Tracker");
-    await deliverShouts(E);
+    await dailyPost(E);
     expect(posts).toEqual([NEW]);
   });
   it("logs that prove it later give the rank too", async () => {
@@ -312,7 +312,7 @@ describe("a rank, and its line in #general", () => {
     const r = await helped(598, NOTE);
     await run("INSERT INTO reports (version, person_id, handheld, created_at, sent_at, logs_ok) VALUES (?, ?, 'GKD Pixel 2', 1, 2, 1)", V, r.p);
     await later(x => reviewReports(E, x, { client: api(reply({})) }));
-    await deliverShouts(E);
+    await dailyPost(E);
     expect([await rank(r.p), posts]).toEqual(["Tracker", []]);
     expect((await press(r, "undo")).status).toBe(303);
     expect([await rank(r.p), await all("SELECT id FROM shouts")]).toEqual(["Fetcher", []]);
@@ -320,9 +320,9 @@ describe("a rank, and its line in #general", () => {
     await run("UPDATE reports SET checked_at = NULL WHERE id = ?", r.id); await run("DELETE FROM report_reviews");
     await later(x => reviewReports(E, x, { client: api(reply({})) }));
     const t = Date.now();
-    vi.spyOn(Date, "now").mockReturnValue(t + 7 * DAY - HOUR); await deliverShouts(E);
+    vi.spyOn(Date, "now").mockReturnValue(t + 7 * DAY - HOUR); await dailyPost(E);
     expect(posts).toEqual([]);
-    vi.spyOn(Date, "now").mockReturnValue(t + 7 * DAY + HOUR); await deliverShouts(E); await deliverShouts(E);
+    vi.spyOn(Date, "now").mockReturnValue(t + 7 * DAY + HOUR); await dailyPost(E); await dailyPost(E);
     expect(posts).toEqual([NEW]);
   });
   it("a line that was not said yet goes with the rank it was about, and comes again with a right count", async () => {
@@ -333,9 +333,9 @@ describe("a rank, and its line in #general", () => {
     expect([await rank(r.p), await all("SELECT ref FROM shouts WHERE sent_at IS NULL")]).toEqual(["Tracker", [{ ref: `${r.p}:Tracker` }]]);
     await press(r, "undo");
     expect([await rank(r.p), await all("SELECT ref FROM shouts WHERE sent_at IS NULL")]).toEqual(["Fetcher", []]);
-    await run("UPDATE shouts SET sent_at = 1"); await deliverShouts(E);
+    await run("UPDATE shouts SET sent_at = 1"); await dailyPost(E);
     expect(posts).toEqual([]);
-    await press(r, "count"); await deliverShouts(E);
+    await press(r, "count"); await dailyPost(E);
     expect(posts).toEqual([NEW]);
   });
 });

@@ -47,7 +47,7 @@
 enum { ROOMS = 4, PORT = 56396, SETUP_MS = 120000, FIND_MS = 1000, PROBE = 16, TITLE = 64 };
 
 static struct {
-	bool host, nearby, cable, browser, open, again, explicit_port;
+	bool host, nearby, cable, browser, open, hotspot, again, explicit_port;
 	const char *title;
 	const char *web, *lang, *label, *theme, *share, *session;
 	const char *relay;
@@ -784,6 +784,7 @@ static bool arguments(int argc, char **argv)
 		else if (cfg.browser && !strcmp(key, "--theme")) cfg.theme = v;
 		else if (cfg.browser && !strcmp(key, "--share")) cfg.share = v;
 		else if (cfg.browser && !strcmp(key, "--open") && !strcmp(v, "1")) cfg.open = true;
+		else if (cfg.browser && !strcmp(key, "--hotspot") && !strcmp(v, "1")) cfg.hotspot = true;
 		else if (cfg.browser && !strcmp(key, "--again") && !strcmp(v, "1")) cfg.again = true;
 		else if (!strcmp(key, "--session") && strlen(v) == ZN_SHARE_ID) cfg.session = v;
 		else if (!strcmp(key, "--dir")) cfg.dir = v;
@@ -842,7 +843,8 @@ static bool door(void)
 static const char *browser(void)
 {
 	web_page page = { .own = cfg.own, .mask = cfg.mask, .port = cfg.explicit_port ? (int)cfg.port : -1,
-	                  .root = cfg.web, .lang = cfg.lang, .theme = cfg.theme };
+	                  .root = cfg.web, .lang = cfg.lang, .theme = cfg.theme,
+	                  .hotspot = cfg.hotspot, .local = local_ip(cfg.own) };
 	uint8_t digest[32], label[TITLE];
 	ds_game game = { .title = (const char *)label, .sha = digest, .listen_local = listen_local };
 	const char *error;

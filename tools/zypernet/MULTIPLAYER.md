@@ -112,15 +112,19 @@ The invitation then stays unused. Safari on iOS 27 interprets WebAssembly on a p
 
 An iPhone with iOS 27 therefore plays on `https://zyperos.com/play/`. This is the same page from a secure address.
 
-- On a Wi-Fi network, the QR code opens that address. Every other phone goes on to the handheld's page.
+- On a Wi-Fi network that leads to that address, the QR code opens it. Every other phone goes on to the handheld's page.
+- The launcher calls Wi-Fi a way to the internet as soon as it is joined, and that proves nothing. It therefore asks for the page itself (`src/zypernet/launcher/page.c`), once in each session, only for a browser on Wi-Fi, and for ten seconds at most. The request has the page's address and the same User-Agent as every download: `ZyperOS`, its version and the project's address. It has nothing about the handheld, the game or the session.
+- The QR code opens the handheld's page until the answer is there, and it changes once. It stays as it is without an answer, after a redirect, with a certificate that the handheld does not trust, and after any status but 200. A phone that scanned the first code goes on.
 - On the hotspot and the USB cable, the QR code opens the handheld's page. An iPhone that is too slow there asks for the other code, and the handheld shows it.
 - The code after the `#` has the system, the way, the handheld's address and ports, the key and the SHA-256 of its certificate. A browser does not send it to a server.
 - The page connects to the handheld with WebRTC and a data channel. The browser refuses another certificate. The handheld answers only a check that the key signed, and the page then sends the key as on its own socket.
+- Anybody can make a code, so the page takes only the addresses that a handheld takes for its own: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 and 169.254.0.0/16. For any other address it opens nothing and asks for a new scan. On a network with another address, the handheld opens no data channel and shows only the code for its own page.
 - The site gets no game, key, address or radio data. Its content security policy permits only its own files.
 - After the first visit, the phone keeps the page and opens it without internet. Safari removes it after seven days of browsing without a visit to it.
-- A newer page takes effect on the next visit. If the page cannot read a code, it gets the newer page or says that it is too old.
+- The phone keeps the page only as a whole set. Each file must have the SHA-256 that `sw.js` names, so half of a deployment is never kept. Other response headers alone also make a newer page.
+- A newer page takes effect on the next visit. This is also true when the kept page failed. If the page cannot read a code, it gets the newer page or says that it is too old.
 - Safari uses WebRTC only on the network with the default route. The hotspot has no internet, so an iPhone keeps that route on mobile data. The next section is for this case.
-- The address with the PIN always opens the handheld's page.
+- The address with the PIN always opens the handheld's page. Both stay on the screen for as long as it waits for a guest. Five wrong PINs in all close this way.
 
 ### An iPhone on the hotspot
 
@@ -128,9 +132,10 @@ iOS asks each network that it joins for `http://captive.apple.com/hotspot-detect
 
 1. The page opens on mobile data. It waits until the phone keeps it, because the phone has no internet after the next steps.
 2. If WebRTC does not connect in three seconds, the page navigates to `/play/kept/` and the first eight digits of the certificate's sum. The handheld answers `204 No Content`, so the browser stays on the page.
-3. From then on, the server answers Success to this phone. All other phones and all other checks get the same answer as before.
+3. From then on, the server answers Success to this phone. All other phones and all other checks get the same answer as before. The launcher names the hotspot to the server (`--hotspot`). On another network, the server never answers Success.
 4. The server sends `KEPT` and the phone's address to the launcher. The launcher tells hostapd to deauthenticate that phone. The phone joins again and asks again.
 5. The page tries a new connection every five seconds. After nine tries it gives the last advice: turn off mobile data.
+6. When another phone joins the game, the answer Success and the request to join again end. While a guest is in, no other phone gets them.
 
 Apple does not document this check as an interface. If iOS asks in another way, steps 4 and 5 change nothing on the phone, and the last advice stays true. A test on an iPhone must show that it joins again by itself and moves its default route. The server writes each question and its answer to the log.
 

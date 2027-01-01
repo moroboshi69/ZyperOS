@@ -435,6 +435,8 @@
  "Optional": "Facultatif",
  "Steps": "Étapes",
  "Thank you": "Merci",
+ "Thank you for your help with {v}. Your bones: {n}. New toys: {list}. Your rank: {what}.": "Merci pour votre aide avec la {v}. Vos os : {n}. Nouveaux jouets : {list}. Votre rang : {what}.",
+ "Thank you for your help with {v}. Your bones: {n}. Your rank: {what}.": "Merci pour votre aide avec la {v}. Vos os : {n}. Votre rang : {what}.",
  "Thank you. Really.": "Merci. Vraiment.",
  "The role is beside your name on Discord now. Thank you!": "Le rôle est maintenant à côté de votre nom sur Discord. Merci !",
  "You are a Treat Giver": "Vous êtes Treat Giver",
@@ -1173,9 +1175,9 @@
   "one": "{n} demande pour « {q} »",
   "other": "{n} demandes pour « {q} »"
  },
- "{n} shout-outs wait (one a day for each person).": {
-  "one": "{n} remerciement attend (un par jour pour chaque personne).",
-  "other": "{n} remerciements attendent (un par jour pour chaque personne)."
+ "{n} shout-outs wait (one post a day for all).": {
+  "one": "{n} remerciement attend (une publication par jour pour tous).",
+  "other": "{n} remerciements attendent (une publication par jour pour tous)."
  },
  "{n} testers so far.": {
   "one": "{n} testeur pour l'instant.",

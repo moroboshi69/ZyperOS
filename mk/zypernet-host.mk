@@ -7,6 +7,7 @@ ZN_FLAGS = -std=gnu11 -Wall -Wextra -Werror -O2 -Isrc -Isrc/zypernet
 ZN_LAB = tools/zypernet
 ZN_OUT ?= build-native
 ZN_TLS := $(shell pkg-config --exists openssl liblzma 2>/dev/null && echo yes)
+ZN_SCTP := $(shell pkg-config --exists openssl usrsctp 2>/dev/null && echo yes)
 
 $(ZN_OUT)/zypernet: $(ZN_BROKER) $(ZN_BROKER_HEADERS)
 	@mkdir -p $(ZN_OUT)

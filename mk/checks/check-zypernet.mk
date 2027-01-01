@@ -12,12 +12,14 @@ CHECKS += check-zypernet
 #| the other one's end is known at once. In a Linux network namespace nobody outside the host's network as it is
 #| at that moment comes in, an address that goes ends the wait and the link, and 6 seconds of silence end a link
 #| while 3 do not.
+#| The launcher's one request for the DS guest's page meets a site that is there, is down, sends on to
+#| another one, is silent or has a certificate that nobody signed.
 
 ZN_HEADERS = src/zypernet/zypernet.h src/zypernet/framepace.h src/zypernet/capture.h src/cableid.h
 ZN_DL = $(if $(filter Linux,$(shell uname -s)),-ldl,)
 
 ZN_SDL := $(shell pkg-config --exists sdl2 SDL2_image SDL2_ttf 2>/dev/null && echo yes)
-check-zypernet: $(ZN_OUT)/zypernet-check $(if $(ZN_TLS),$(ZN_OUT)/zypernet $(ZN_OUT)/zn-launcher-check $(ZN_OUT)/zn-radio-check $(ZN_OUT)/zn-cartridge-check $(ZN_OUT)/zn-cable-check) \
+check-zypernet: $(ZN_OUT)/zypernet-check $(if $(ZN_TLS),$(ZN_OUT)/zypernet $(ZN_OUT)/zn-launcher-check $(ZN_OUT)/zn-page-check $(ZN_OUT)/zn-radio-check $(ZN_OUT)/zn-cartridge-check $(ZN_OUT)/zn-cable-check) \
                 $(if $(ZN_SDL),$(ZN_OUT)/zn-local-check)
 	@$<
 	@if command -v node >/dev/null; then node $(ZN_LAB)/ds/view-check.js; else echo "skipped: DS screen layouts, Node required"; fi
@@ -28,6 +30,7 @@ ifeq ($(ZN_TLS),yes)
 	@python3 $(ZN_LAB)/broker-check.py $(ZN_OUT)/zypernet
 	@python3 -B $(ZN_LAB)/rooms-check.py $(ZN_OUT)/zn-launcher-check $(abspath $(ZN_OUT)/zypernet)
 	@python3 -B $(ZN_LAB)/cable-check.py $(ZN_OUT)/zn-cable-check $(ZN_OUT)/zypernet
+	@python3 -B $(ZN_LAB)/page-check.py $(ZN_OUT)/zn-page-check
 else
 	@echo "skipped: ZyperNet broker tests, OpenSSL and liblzma required"
 endif
@@ -55,6 +58,13 @@ $(ZN_OUT)/zn-cable-check: $(ZN_LAB)/cable-check.c src/zypernet/launcher/linkway.
                           src/cableid.c src/spawn.c FORCE
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -o $@ $(filter %.c,$^)
+
+# The launcher's request for the guest's page, with the check as the site
+$(ZN_OUT)/zn-page-check: $(ZN_LAB)/page-check.c src/zypernet/launcher/page.c src/zypernet/launcher/page.h src/zypernet/launcher/session.h \
+                         src/net.c src/net.h src/monoclock.h
+	@mkdir -p $(ZN_OUT)
+	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -DZYPEROS_VERSION='"0.0.0"' -include stdlib.h -DMP_PAGE='getenv("ZN_TEST_PAGE")' -DMP_PAGE_WAIT_S=1 \
+	      -o $@ $(filter %.c,$^)
 
 $(ZN_OUT)/zn-local-check: $(ZN_LAB)/local-check.c src/multiplayer_local.c src/zypernet/launcher/session.c src/zypernet/launcher/session.h \
                           src/multiplayer_local.h src/zypernet/launcher/seats.h src/zypernet/profiles.h src/rmtree.c src/spawn.c FORCE

@@ -9,7 +9,7 @@ import { now, BOT_ID } from "./db.js";
 import { mailOn, sendMail } from "./mail.js";
 import { letter, split } from "./letter.js";
 import { NEEDS, SETUP_FILE, wantsSetupFile, waitingFor, isAsk, isReminder } from "./asks.js";
-import { tr, tk, en, trIn, trStored, negotiate, okLang } from "./i18n.js";
+import { tr, tk, en, trIn, trStored, negotiate, okLang, lang } from "./i18n.js";
 
 // to: 'reporter' | 'followers' | 'claimers' | a person id | an array of those.
 // The person whose action it was is not told about it, and ZyperBot is told nothing. The text is stored in
@@ -96,16 +96,33 @@ export async function tellRelease(env, pid, v) {
 }
 export const tellOrigin = (env, did, v, posts) => toOrigin(env, did, posts[0].lang, code => (posts.length > 1 ? releaseList(env, code, v, posts, `${env.ORIGIN}/board`)
   : `${plain(trStored(releaseSays(v, posts[0].status === "ready"), code))}\n${env.ORIGIN}/board/${posts[0].id}`));
+// What a final release gave: a line on the bell of each person it thanks, once.
+// It goes with their message or email about the release when they have one, and
+// is no message of its own
+export async function noteThanks(db, v, thanks, t = now()) {
+  const more = new Map((await db.prepare(`SELECT p.id, p.rank_role AS rank,
+      EXISTS (SELECT 1 FROM toys WHERE person_id = p.id AND toy = 'frisbee' AND ref IN (SELECT 'req:' || id FROM requests WHERE released_in = ?1)) AS frisbee,
+      EXISTS (SELECT 1 FROM toys WHERE person_id = p.id AND toy = 'gold' AND ref = ?1) AS gold
+    FROM people p WHERE p.id IN (SELECT person_id FROM bones WHERE season = ?1)`).bind(v).all()).results.map(p => [p.id, p]));
+  const lines = thanks.map(({ id, n }) => {
+    const p = more.get(id) || {}, list = [p.frisbee && "Frisbee", p.gold && "Gold Ball"].filter(Boolean).join(", "), what = p.rank || "Pup";
+    const text = list ? en("Thank you for your help with {v}. Your bones: {n}. New toys: {list}. Your rank: {what}.", { v, n, list, what }) : en("Thank you for your help with {v}. Your bones: {n}. Your rank: {what}.", { v, n, what });
+    return db.prepare(`INSERT INTO updates (person_id, request_id, text, created_at, join_key, sent)
+      SELECT ?1, NULL, ?2, ?3, ?4, CASE WHEN EXISTS (SELECT 1 FROM updates WHERE person_id = ?1 AND join_key = ?4 AND sent = -1) THEN -1 ELSE 1 END
+      WHERE NOT EXISTS (SELECT 1 FROM updates WHERE person_id = ?1 AND join_key = ?4 AND request_id IS NULL)`).bind(id, text, t, RELEASE + v);
+  });
+  for (let i = 0; i < lines.length; i += 50) await db.batch(lines.slice(i, i + 50));
+}
 const releaseTitle = (code, v, n) => (v.includes("-rc.") ? trIn(code, "{v} is ready to test, with news on {n} posts", { v, n }) : trIn(code, "{v} is out, with news on {n} posts", { v, n }));
 // Discord takes 2,000 characters
-function releaseList(env, code, v, posts, all) {
+function releaseList(env, code, v, posts, all, thanks = "") {
   let out = plain(releaseTitle(code, v, posts.length)), n = 0;
   for (const p of posts) {
     const line = `\n- [#${p.id}](<${env.ORIGIN}/board/${p.id}>) ${plain(short(p.title || "", 70))}`;
     if (out.length + line.length > 1500) break;
     out += line; n++;
   }
-  return `${out}${n < posts.length ? `\n${plain(trIn(code, "More posts have news: {n}.", { n: posts.length - n }))}` : ""}\n${all}`;
+  return `${out}${n < posts.length ? `\n${plain(trIn(code, "More posts have news: {n}.", { n: posts.length - n }))}` : ""}${thanks}\n${all}`;
 }
 
 // How a person hears about what they follow, in words
@@ -139,9 +156,12 @@ export async function deliver(env, personIds) {
     const messages = [];
     for (const u of rows) { const same = ofRelease(u) && messages.find(m => m[0].join_key === u.join_key); if (same) same.push(u); else messages.push([u]); }
     for (const m of messages) {
-      const [u] = m, code = okLang(p.lang), posts = m.filter(x => x.status !== "hidden").map(x => ({ id: x.request_id, title: x.title }));
+      const code = okLang(p.lang), gave = m.find(x => !x.request_id), u = m.find(x => x.request_id), posts = m.filter(x => x.request_id && x.status !== "hidden").map(x => ({ id: x.request_id, title: x.title }));
+      // On the bell alone, when nothing else of the release is theirs
+      if (!u) continue;
+      const thanks = gave ? `\n${plain(trStored(gave.text, code))}` : "";
       let said = true;
-      try { said = await discordMessage(env, p.discord, posts.length > 1 ? releaseList(env, code, u.join_key.slice(RELEASE.length), posts, `${env.ORIGIN}/board/updates`) : `${plain(trStored(u.text, code))}\n${env.ORIGIN}/board/${u.request_id}`); }
+      try { said = await discordMessage(env, p.discord, posts.length > 1 ? releaseList(env, code, u.join_key.slice(RELEASE.length), posts, `${env.ORIGIN}/board/updates`, thanks) : `${plain(trStored(u.text, code))}${thanks}\n${env.ORIGIN}/board/${u.request_id}`); }
       catch (e) { console.error("update", u.id, "not sent:", e.message); }
       if (said) continue;
       // Discord would not take it (their messages are closed): this one and the
@@ -187,10 +207,10 @@ export async function mailUpdates(env, at = now()) {
     if (!mine || !taken.size) continue;
     const rows = (await db.prepare(`SELECT u.id, u.text, u.request_id, u.join_key, r.title, r.status, r.ready_in, r.released_in, r.handheld, r.board, r.asked, r.asked_note,
       (SELECT name FROM people WHERE id = r.asked_by) AS asker FROM updates u
-      JOIN requests r ON r.id = u.request_id WHERE u.person_id = ? AND u.sent = ? AND r.status != 'hidden' ORDER BY u.id DESC`).bind(pid, at).all()).results
+      LEFT JOIN requests r ON r.id = u.request_id WHERE u.person_id = ? AND u.sent = ? AND COALESCE(r.status, '') != 'hidden' ORDER BY u.id DESC`).bind(pid, at).all()).results
       // A question answered meanwhile asks no more
       .filter(r => taken.has(r.id) && (!isAsk(r) || waitingFor(r).length));
-    if (!rows.length) continue;
+    if (!rows.some(r => r.request_id)) continue;
     try { await sendMail(env, { to: p.email, from: { email: "board@zyperos.com", name: "ZyperOS Board" }, ...updateMail(env, okLang(p.lang), rows) }); }
     catch (e) {
       console.error("email of", rows.length, "updates not sent:", e.message);
@@ -205,7 +225,9 @@ export async function mailUpdates(env, at = now()) {
 // and how to get it; more are one letter that lists their posts, the questions
 // first, then the newest first, each with what happened to it. A release's
 // letter says so in its title, and lists all of them
-export function updateMail(env, code, rows) {
+// thanks: what a release gave (noteThanks), a sentence of the letter
+export function updateMail(env, code, all) {
+  const rows = all.filter(u => u.request_id), thanks = all.filter(u => !u.request_id).map(u => trStored(u.text, code)).join(" ");
   const posts = new Map();
   for (const u of rows) {
     if (!posts.has(u.request_id)) posts.set(u.request_id, { id: u.request_id, title: u.title || "", status: u.status, ready_in: u.ready_in, released_in: u.released_in, link: `${env.ORIGIN}/board/${u.request_id}`, news: [] });
@@ -229,21 +251,21 @@ export function updateMail(env, code, rows) {
     };
   }
   if (n === 1) {
-    const [text] = p.news, [news, body] = split(text);
+    const [text] = p.news, [news, rest] = split(text), body = [rest, thanks].filter(Boolean).join(" ");
     return {
       subject: `#${p.id} ${short(p.title, 60)}: ${short(news, 70)}`,
-      text: `${text}\n\n${p.title}\n${p.link}\n\n${end}`,
+      text: `${text}\n${thanks ? thanks + "\n" : ""}\n${p.title}\n${p.link}\n\n${end}`,
       html: letter({ code, origin: env.ORIGIN, title: text, news, body, posts: [{ ...p, news: [] }], button: { href: p.link, label: open(p) }, foot }),
     };
   }
   const release = list.length > 1 && ofRelease(rows[0]) && rows.every(u => u.join_key === rows[0].join_key) ? rows[0].join_key.slice(RELEASE.length) : null;
-  const all = `${env.ORIGIN}/board/updates`, title = release ? releaseTitle(code, release, list.length) : trIn(code, "{n} updates on the Board", { n }), body = asks ? trIn(code, "Waiting for your answer: {n}.", { n: asks }) : "";
+  const page = `${env.ORIGIN}/board/updates`, title = release ? releaseTitle(code, release, list.length) : trIn(code, "{n} updates on the Board", { n }), body = [asks ? trIn(code, "Waiting for your answer: {n}.", { n: asks }) : "", thanks].filter(Boolean).join(" ");
   const shown = list.slice(0, release ? 40 : 8).map(x => ({ ...x, news: x.news.slice(0, 3), link: x.link + (x.ask ? "#ask" : ""), open: x.ask ? answer : open(x) }));
   const more = list.length > shown.length ? trIn(code, "More posts have news: {n}.", { n: list.length - shown.length }) : "";
   return {
     subject: short(`${title}: ${list.map(x => `#${x.id} ${short(x.title, 40)}`).join(", ")}`, 120),
-    text: `${title}\n${body ? body + "\n" : ""}\n${shown.map(x => `#${x.id} ${x.title}\n${x.ask ? `${x.ask.lead}\n${needsText(x.ask)}\n` : ""}${x.news.map(s => `- ${s}\n`).join("")}${x.link}`).join("\n\n")}\n\n${more ? more + "\n" : ""}${all}\n\n${end}`,
-    html: letter({ code, origin: env.ORIGIN, title, news: title, body, art: "board", posts: shown, more, button: { href: all, label: trIn(code, "See all your updates") }, foot }),
+    text: `${title}\n${body ? body + "\n" : ""}\n${shown.map(x => `#${x.id} ${x.title}\n${x.ask ? `${x.ask.lead}\n${needsText(x.ask)}\n` : ""}${x.news.map(s => `- ${s}\n`).join("")}${x.link}`).join("\n\n")}\n\n${more ? more + "\n" : ""}${page}\n\n${end}`,
+    html: letter({ code, origin: env.ORIGIN, title, news: title, body, art: "board", posts: shown, more, button: { href: page, label: trIn(code, "See all your updates") }, foot }),
   };
 }
 
@@ -278,10 +300,20 @@ const refused = r => { console.log("Discord refused a message:", r.status); retu
 export async function updatesPage(req, env) {
   const p = await currentPerson(req, env);
   if (!p) return redirect("/board/signin?return=%2Fboard%2Fupdates");
-  const rows = (await env.DB.prepare(`SELECT u.text, u.created_at, u.seen, u.request_id, r.title FROM updates u LEFT JOIN requests r ON r.id = u.request_id
-    WHERE u.person_id = ? ORDER BY u.created_at DESC, u.id DESC LIMIT 100`).bind(p.id).all()).results;
+  const rows = (await env.DB.prepare(`SELECT u.text, u.created_at, u.seen, u.request_id, u.join_key, r.title FROM updates u LEFT JOIN requests r ON r.id = u.request_id
+    WHERE u.person_id = ? ORDER BY u.created_at DESC, u.id DESC LIMIT 200`).bind(p.id).all()).results;
   await env.DB.prepare("UPDATE updates SET seen = 1 WHERE person_id = ? AND seen = 0").bind(p.id).run();
+  // A release is one line, with its posts under it
+  const lines = [];
+  for (const u of rows) { const same = ofRelease(u) && lines.find(l => l[0].join_key === u.join_key); if (same) same.push(u); else lines.push([u]); }
+  const line = l => {
+    const posts = l.filter(u => u.request_id), gave = l.find(u => !u.request_id), [u] = posts, is = l.some(x => !x.seen) ? "unseen" : "";
+    if (posts.length === 1 && !gave) return html`<li class="${is}"><a href="${`/board/${u.request_id}`}"><b>${trStored(u.text)}</b><span>#${u.request_id} ${u.title || ""} · ${timeTag(u.created_at)}</span></a></li>`;
+    const v = l[0].join_key.slice(RELEASE.length), thanks = gave ? trStored(gave.text) : "";
+    return html`<li class="${is}"><a href="${`/board/v/${v}`}"><b>${posts.length ? releaseTitle(lang(), v, posts.length) : thanks}</b><span>${posts.length && thanks ? html`${thanks} · ` : ""}${timeTag(l[0].created_at)}</span></a>
+${posts.length ? html`<ul class="updposts">${posts.map(x => html`<li><a href="${`/board/${x.request_id}`}">#${x.request_id} ${x.title || ""}</a></li>`)}</ul>` : ""}</li>`;
+  };
   return page({ title: tr("Updates"), person: { ...p, unread: 0 }, body: html`<h1>${tr("Updates")}</h1>
-${rows.length ? html`<ul class="upd">${rows.map(u => html`<li class="${u.seen ? "" : "unseen"}"><a href="${`/board/${u.request_id}`}"><b>${trStored(u.text)}</b><span>#${u.request_id} ${u.title || ""} · ${timeTag(u.created_at)}</span></a></li>`)}</ul>`
+${lines.length ? html`<ul class="upd">${lines.map(line)}</ul>`
   : html`<p class="sub">${tr("Nothing yet. You hear here when something you follow moves.")}</p>`}` });
 }

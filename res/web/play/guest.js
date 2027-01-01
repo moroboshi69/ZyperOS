@@ -50,6 +50,9 @@ window.DSGuest = function ({ canvas, game, t, stats, place, secret, atDoor, star
 	}
 
 	function receive({ data: m }) {
+		// The page has all its files, or it asks for no more of them: now a
+		// newer one may come, also in place of one that was kept broken.
+		if (direct && (m.state === 'ready' || m.state === 'error')) direct.keep();
 		if (m.pixels) {
 			if (!document.hidden) {
 				view.draw(m.pixels);
@@ -62,7 +65,6 @@ window.DSGuest = function ({ canvas, game, t, stats, place, secret, atDoor, star
 			running = true;
 			start();
 		} else if (m.state === 'ready') {
-			if (direct) direct.keep();
 			if (direct && !secret()) return say('scan');
 			say('connecting');
 			join();
@@ -166,7 +168,7 @@ window.DSGuest = function ({ canvas, game, t, stats, place, secret, atDoor, star
 		worker = new Worker('ds-worker.js');
 		worker.onmessage = receive;
 		worker.onerror = () => receive({ data: { state: 'error' } });
-	} catch (err) { stop(); say('error'); }
+	} catch (err) { receive({ data: { state: 'error' } }); }
 
 	return {
 		stop, layout, releasePen, join,

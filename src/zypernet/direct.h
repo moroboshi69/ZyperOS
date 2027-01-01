@@ -38,6 +38,8 @@ const uint8_t *zn_direct_print(const zn_direct *d);   /* SHA-256, 32 bytes */
 /* Read what has come and keep the timers. Call at least every `wait` ms. */
 void zn_direct_run(zn_direct *d, int64_t now);
 int zn_direct_wait(const zn_direct *d);
+/* The address that the guest's way leads to, 0 before its first check */
+struct in_addr zn_direct_guest(const zn_direct *d);
 int64_t zn_direct_heard(const zn_direct *d);      /* the guest's last packet, in run's time */
 bool zn_direct_ready(const zn_direct *d);
 /* The channel was open and is gone. zn_direct_again waits for another guest. */

@@ -28,6 +28,8 @@ import zlib
 BIN = Path(sys.argv[1]).resolve()
 DATA = bytes(range(256)) * 1024 + b'cartridge end'
 DIGEST = hashlib.sha256(DATA).hexdigest()
+# As the launcher names a Wi-Fi network, the USB cable and its own hotspot
+WAYS = {'new': [], 'open': ['--open', '1'], 'hotspot': ['--open', '1', '--hotspot', '1']}
 PIN_ASK, TAKEN = 'S{"state":"pin"}', 'S{"state":"taken"}'
 GAME = f'GAME {len(DATA)} {DIGEST} Sky Racers & Friends'
 
@@ -62,8 +64,7 @@ def server(zipped=False, default=False, door='new'):
         (root / 'play/frame.js').symlink_to(game)
         before = game.read_bytes()
         ports = [] if default else ['--port', '0']
-        way = ['--open', '1'] if door == 'open' else []
-        p = subprocess.Popen([BIN, '--browser', '--bind', '127.0.0.1', *ports, *way, '--dir', d,
+        p = subprocess.Popen([BIN, '--browser', '--bind', '127.0.0.1', *ports, *WAYS[door], '--dir', d,
                               '--web', root, '--rom', game, '--label', 'Sky Racers & Friends', '--lang', 'fr'], stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
         try:
@@ -74,7 +75,7 @@ def server(zipped=False, default=False, door='new'):
                 p.direct = re.fullmatch('DIRECT ([0-9]+) ([0-9a-f]{64}) ([0-9a-f]{32})', word).groups()
                 word = line(p, '')
             token = pin = ''
-            if door == 'open': assert word == 'OPEN'
+            if door != 'new': assert word == 'OPEN'
             else:
                 _, token, pin, wrong = re.fullmatch('(DOOR) ([0-9a-f]{32}) ([0-9]{4}) ([0-9])', word).groups()
                 assert wrong == '0' and (not p.direct or p.direct[2] == token)
@@ -324,7 +325,14 @@ def kept():
                            ('connectivitycheck.gstatic.com', '/generate_204'), ('www.msftconnecttest.com', '/connecttest.txt')):
             status, headers, _ = get(addr, path, host)
             assert status == 302 and headers['Location'] == f'http://{addr}/play/', host
-    with server() as (p, addr, token, pin, d):
+    # On any other network that check is not ours to answer, whoever asks.
+    for door in ('new', 'open'):
+        with server(door=door) as (p, addr, token, pin, d):
+            if not p.direct: continue
+            assert get(addr, '/play/kept/' + p.direct[1][:8])[0] == 204
+            assert check(addr)[0] == 302, 'a yes on a network that is not the hotspot'
+            with ws(addr) as s: join(p, s, token)       # and no KEPT before it
+    with server(door='hotspot') as (p, addr, token, pin, d):
         mark = p.direct[1][:8] if p.direct else '0' * 8
         others(addr)
         for path in ('', '0' * 8, mark[:7], mark + '0', token[:8]):
@@ -342,6 +350,35 @@ def kept():
         with ws(addr) as s:
             join(p, s, token)       # the broker's next line is JOINED: one KEPT for two requests
             assert check(addr)[0] == 200, 'a phone in the game loses its network'
+            # Nobody else joins the hotspot again for a game that began.
+            assert get(addr, '/play/kept/' + mark)[0] == 204
+            send(s, 'WANT')
+            line(p, 'SEND ')
+        line(p, 'LEFT')
+    if sys.platform != 'linux':
+        print('skipped: two phones on the hotspot, needs Linux loopback')
+        return
+    with server(door='hotspot') as (p, addr, token, pin, d):
+        second = ('127.0.0.2', 0)
+        def ask(): assert get(addr, '/play/kept/' + p.direct[1][:8], source=second)[0] == 204
+        ask()
+        assert line(p, 'KEPT') == 'KEPT 127.0.0.2' and check(addr, second)[0] == 200
+        with ws(addr) as s:
+            join(p, s, token)
+            assert check(addr, second)[0] == 302, 'a yes for a phone that does not play'
+            ask()
+            assert check(addr, second)[0] == 302, 'a yes while another phone is in'
+        # That one went before the host's YES, and a phone is waited for again
+        assert line(p, '') == 'LEFT'
+        p.stdin.write(b'AGAIN\n')
+        come(p, addr, token).close()
+        assert line(p, '') == 'LEFT'
+        p.stdin.write(b'AGAIN\n')
+        for _ in range(200):
+            ask()
+            if check(addr, second)[0] == 200: break
+            time.sleep(0.02)
+        assert line(p, '') == 'KEPT 127.0.0.2'
 
 
 def room(zipped=False, decline=False, corrupt=False):

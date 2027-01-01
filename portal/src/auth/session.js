@@ -46,7 +46,7 @@ async function personBy(env, where, binds, viaSession = false) {
         (SELECT i.provider_id FROM identities i WHERE i.person_id = p.id AND i.provider = 'github') AS github_id,
         (SELECT rc.role FROM identities i JOIN role_cache rc ON rc.github_id = i.provider_id WHERE i.person_id = p.id AND i.provider = 'github') AS role,
         (SELECT rc.checked_at FROM identities i JOIN role_cache rc ON rc.github_id = i.provider_id WHERE i.person_id = p.id AND i.provider = 'github') AS role_checked,
-        (SELECT COUNT(*) FROM updates u WHERE u.person_id = p.id AND u.seen = 0) AS unread
+        (SELECT COUNT(DISTINCT CASE WHEN u.join_key LIKE 'release:%' THEN u.join_key ELSE u.id END) FROM updates u WHERE u.person_id = p.id AND u.seen = 0) AS unread
       FROM ${viaSession ? "sessions s JOIN people p ON p.id = s.person_id" : "people p"}
       WHERE ${where}`).bind(...binds).first();
   if (!p) return null;

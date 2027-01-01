@@ -2248,7 +2248,9 @@ a hint cut or split, centered under a panel's tiles or spread across a
 screen's foot (Now Playing's grows upward from its line). The d-pad's
 Left/Right ("< >", `KEYHINT_LEFT_RIGHT`) is the d-pad itself, the tutorial's
 cross a quarter larger than a face's glyph, its left and right arms a step
-darker with their arrows (since 1.0.6; a pill with the signs before). Words are res/strings' keyhint.*
+darker with their arrows (since 1.0.6; a pill with the signs before). A hint
+for one direction ("^", "v", "<", ">": Subtitles and Episodes on a video) is
+the same cross with that arm alone, never the sign as a letter on a face. Words are res/strings' keyhint.*
 or a screen's own. **Every hint's word starts with a capital**, everywhere:
 "Close", "Stop", "Turn On", "Skip", Title Case in English and a capital
 first in every language that has capitals (2026-11-28, after a lowercase
@@ -2918,7 +2920,7 @@ of each half's word, and a 2-unit **edge** line between them. POWER is a
 a stroke of 6 with round ends, and a stroke down into it.
 
 **By device** (1.0.6, `src/ds/button.h`). A screen names a button by its
-id's name (A, SELECT, L1, F1, the d-pad's "< >" and "^ v"), never by what one
+id's name (A, SELECT, L1, F1, the d-pad's "< >", "^ v" and each arm alone), never by what one
 handheld prints, and the glyph is the one this handheld prints, from its
 profile's table (`dev_button`, src/device/profile.h). A round key with one
 or two letters is a face with them (A; the Pixel 2's SE and ST). A round key with a mark is a face with the mark: the Pixel
@@ -3050,9 +3052,9 @@ reward, which turns the handheld off, leaves it seen; a handheld turned off
 earlier runs it again at the next start. It does not run when the launcher
 starts straight back into a game, and runs at the next start that comes to
 the shelf. src/tour.c is its steps, its key table and Zyper's moves,
-src/tourdraw.c its screens; `make check-tour` holds the steps and
-`check-tour-shots` the drawn screens and the first start, and `--tour STEP
-[MS [DONE]]` draws any frame of it for a shot. *(My picks in the
+src/tourdraw.c its screens; `make check-tour` holds the steps,
+`check-tour-shots` the drawn screens and `check-tour-start` the first start,
+and `--tour STEP [MS [DONE]]` draws any frame of it for a shot. *(My picks in the
 tutorial lab, 2026-11-04: the welcome and finish said by Zyper, Zyper only
 for the reward, and a wrong press tilted, nudged and answered.)*
 

@@ -20,7 +20,7 @@
 #include <stdint.h>
 
 /* The guest's page on the site, and the version of the code for it
- * (multiplayer.c). A test of a page that is not online yet has its own: the
+ * (session.c). A test of a page that is not online yet has its own: the
  * Makefile's PLAY_URL (mk/cross.mk). */
 #ifndef MP_PAGE
 #define MP_PAGE "https://zyperos.com/play/#"
@@ -76,12 +76,13 @@ typedef struct {
 	char other[32];
 	char door[DOOR_LINE];  /* streamed, on the network: the door, for the next start */
 	char ip[16], url[112], pin[5]; /* never put these in logs or a discovery packet */
-	/* The same guest's way in through zyperos.com/play, empty without one.
-	 * On a network that the handheld joined it is the code at once. `asked`:
-	 * a phone on the handheld's own page cannot do without it. */
+	/* The same guest's way in through zyperos.com/play, empty without one,
+	 * and when it is the code on the screen (mp_code). `there`: the network
+	 * that the handheld joined leads to that page (page.h). `asked`: a phone
+	 * on the handheld's own page cannot do without it. */
 	char secure[160];
 	zn_way way;
-	bool asked;
+	bool there, asked;
 	char again[16];   /* the phone that is to join our hotspot again, for the page to take and empty */
 	unsigned port;
 	bool skip, counting;
@@ -117,6 +118,10 @@ bool mp_countdown(mp_session *s, uint32_t now, bool visible, bool press);
 /* The clock alone, for a lobby with no broker (a streamed game's). */
 bool mp_counted(mp_session *s, uint32_t now, bool visible, bool press);
 uint32_t mp_elapsed(const mp_session *s, uint32_t now);
+/* The code for a phone: `secure` on a network that leads to that page, and
+ * everywhere once a phone asked for it. Else the handheld's own page, which
+ * needs nothing but the handheld and stays good beside the other one. */
+const char *mp_code(const mp_session *s);
 void mp_address(const mp_session *s, const char *name, char *out, size_t n);
 /* The program told to go, and not waited for; and whether it has gone, with
  * its exit status. mp_end after both. */

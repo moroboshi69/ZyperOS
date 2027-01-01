@@ -204,6 +204,7 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
 		args[n++] = "--web"; args[n++] = (char *)route->web;
 		args[n++] = "--lang"; args[n++] = (char *)(route->lang ? route->lang : "en");
 		if (route->way != ZN_WAY_NETWORK) { args[n++] = "--open"; args[n++] = "1"; }
+		if (route->way == ZN_WAY_HOTSPOT) { args[n++] = "--hotspot"; args[n++] = "1"; }
 	} else {
 		args[n++] = host ? "--core" : "--cores"; args[n++] = host ? core : cores;
 		if (rom) { args[n++] = "--system"; args[n++] = (char *)tag; }
@@ -230,6 +231,11 @@ bool mp_begin(mp_session *s, const char *root, bool host, const char *tag, const
               const char *self, const char *peer)
 {
 	return mp_begin_indexed(s, root, host, tag, rom, self, peer, NULL, NULL, NULL);
+}
+
+const char *mp_code(const mp_session *s)
+{
+	return s->secure[0] && (s->asked || (s->there && s->way == ZN_WAY_NETWORK)) ? s->secure : s->url;
 }
 
 void mp_address(const mp_session *s, const char *name, char *out, size_t n)
@@ -312,9 +318,11 @@ static void line(mp_session *s, const char *msg)
 	} else if (s->phone && !strcmp(msg, "SECURE")) {
 		s->asked = s->secure[0] != 0;
 	} else if (s->phone && !strncmp(msg, "KEPT ", 5)) {
+		/* Only while we wait for a guest. A phone that comes after one is
+		 * nobody's, and it never ends or disturbs that one's session. */
 		struct in_addr a;
 		if (inet_pton(AF_INET, msg + 5, &a) != 1) { fail(s, MP_FAILED); return; }
-		snprintf(s->again, sizeof s->again, "%s", msg + 5);
+		if (s->stage == MP_SCAN) snprintf(s->again, sizeof s->again, "%s", msg + 5);
 	} else if (s->phone && s->port && s->stage == MP_WAIT && !strcmp(msg, "OPEN")) {
 		char addr[32];
 		mp_address(s, NULL, addr, sizeof addr);
@@ -333,6 +341,7 @@ static void line(mp_session *s, const char *msg)
 		if (s->door[0]) s->door[DOOR_LINE - 2] = msg[6];
 		if (atoi(msg + 6) >= DOOR_MAX) memset(s->pin, 0, sizeof s->pin);
 	} else if (s->phone && !s->streamed && s->stage == MP_SCAN && !strcmp(msg, "JOINED")) {
+		memset(s->again, 0, sizeof s->again);
 		s->stage = MP_CHECK;
 	} else if (s->phone && (s->stage == MP_CHECK || s->stage == MP_SEND || s->stage == MP_TRANSFER) && !strcmp(msg, "LEFT")) {
 		/* Gone before the host's YES was read: the next browser may come.

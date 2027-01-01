@@ -24,7 +24,8 @@ as CI's Linux job does on ten runners at once: the checks dealt out by their
 times in tools/check-times.tsv, the longest first, each to the part with the
 least so far, so every part's own copy of this script deals the same hand
 whatever its runner's last run took. A quiet one (below) has the runner to
-itself, so it counts for as many as run at once beside each other. A check in SPLIT runs in every part and
+itself, and one with "slots: all" a process a core, so each counts for as many
+as run at once beside each other. A check in SPLIT runs in every part and
 does its own I-th of N (CHECK_SHARD is in its environment): check-i18n-shots,
 one launcher a screen, a language and a handheld, was 1546 of a 1941 s run on
 CI's three cores (2026-11-21), longer than every other check together.
@@ -635,15 +636,21 @@ def shots_of(n):
     return [said.get(i, 0.0) for i in range(1, n + 1)]
 
 
-def shard(checks, i, n, times, quiet=(), begun=None):
+def fills(decl):
+    """The checks that take a whole runner: a quiet one, which runs alone, and
+    one with a pool of a process a core ("slots: all")"""
+    return {c for c, d in decl.items() if d.get('quiet') is True or d.get('slots') == 'all'}
+
+
+def shard(checks, i, n, times, whole=(), begun=None):
     """The I-th of N parts of checks, in their own order: the SPLIT ones and
     those dealt to it, longest first, each to the part with the least time so
     far (the lowest part on a tie), what it does of the SPLIT ones (begun)
-    counted first. A quiet one, with the runner to itself while it runs, takes
-    as long as RUNNER of the others that run beside each other. Depends on
+    counted first. One that fills the runner while it runs (fills) takes as
+    long as RUNNER of the others that run beside each other. Depends on
     nothing but the list, what the checks say of themselves, the shots and the
     table, so every part deals the same."""
-    times = {c: times.get(c, NEW_CHECK) * (RUNNER if c in quiet else 1) for c in checks}
+    times = {c: times.get(c, NEW_CHECK) * (RUNNER if c in whole else 1) for c in checks}
     rest = sorted((c for c in checks if c not in SPLIT), key=lambda c: (-times[c], c))
     loads = list(begun or [0.0] * n)
     mine = {c for c in checks if c in SPLIT}
@@ -1086,7 +1093,7 @@ def main(argv=None):
         i, n = a.shard
         whole = checks
         split = [c for c in whole if c in SPLIT]
-        checks = shard(whole, i, n, read_times(CI_TIMES), {c for c in whole if 'quiet' in decl[c]},
+        checks = shard(whole, i, n, read_times(CI_TIMES), fills({c: decl[c] for c in whole}),
                        shots_of(n) if split else None)
         env['CHECK_SHARD'] = f'{i}/{n}'
         print(f'check-run: part {i} of {n}: {len(checks)} of {len(whole)} checks'

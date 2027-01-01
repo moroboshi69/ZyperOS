@@ -144,7 +144,8 @@ check-checkrun:
 # which check-board-test and check-board-test-walk run; and Diatom's desktop
 # build and its stub core, which check-diatom, check-samebuttons,
 # check-loadstate, check-coreopts-x, check-link-code and check-premap-home
-# run: two of them building it at once linked an object half written.
+# run: two of them building it at once linked an object half written; and
+# ZyperNet's broker, which check-zypernet and check-site-guest run.
 check-prep: src/i18n_tables.c
 	@if pkg-config --exists sdl2 SDL2_image SDL2_ttf 2>/dev/null; then \
 		$(MAKE) --no-print-directory native && \
@@ -3008,14 +3009,21 @@ check-zyper:
 # each lesson with its key lit on its side, the lesson block moved right and
 # otherwise the Brick's; the choices after the lessons ringing and naming the
 # focused one, checking the kept one, with their previews, the Pixel 2's the
-# Brick's; and the first start showing it on a
-# fresh database and not with tour.done set. Host shots read back with
+# Brick's. Host shots read back with
 # Python's standard library (builds the host launcher; skips without SDL2).
 check-tour-shots:
 	@if pkg-config --exists sdl2 SDL2_image SDL2_ttf 2>/dev/null; then \
 		$(MAKE) --no-print-directory native || exit 1; \
 	fi
 	@python3 tools/tour-shot-check.py
+
+# The launcher's first start shows the tutorial on a fresh database, and not
+# with tour.done set (builds the host launcher; skips without SDL2).
+check-tour-start:
+	@if pkg-config --exists sdl2 SDL2_image SDL2_ttf 2>/dev/null; then \
+		$(MAKE) --no-print-directory native || exit 1; \
+	fi
+	@python3 tools/tour-start-check.py
 
 # The computer-side importers (--meta, --titles) on a scratch card: a title
 # written over a game's details keeps them. The host build's, so it needs
@@ -5156,10 +5164,14 @@ build-native/zystream-channel-check: tools/zystream-channel-check.c src/zystream
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
 		-o $@ $(filter %.c,$^) $(ZS_DATA) -lpthread
-check-watch: build-native/watch-rgb
+check-watch: build-native/watch-rgb build-native/zystream-link
 build-native/watch-rgb: tools/watch-rgb.c tools/zycap-write.h src/capshare.h
 	@mkdir -p build-native
-	$(CC) -std=gnu11 -Wall -Wextra -O2 -o $@ $<
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O2 -o $@ $<
+# A slow link between the browser and the sender (tools/zystream-link.c)
+build-native/zystream-link: tools/zystream-link.c
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O2 -o $@ $<
 endif
 
 check-zystream: build-native/zystream-check build-native/zystream build-native/zystream-pump-check build-native/zystream-hard build-native/zystream-hostile

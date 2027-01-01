@@ -24,9 +24,12 @@ import { unlimited } from "./limits.js";
 const HOUR = 3600000;
 const NOTE_MAX = 1000;
 const ANSWERS = { ok: tk("OK"), bad: tk("Problem"), skip: tk("Did not test") };
-// Handhelds a test's title can name, longest first ("Brick Pro" before "Brick")
+// Handhelds a test's title can name, longest first ("Brick Pro" before "Brick"): one of the
+// site's by its name there, a board of the R36S's card as its name in the Installer starts (fits)
 const NAMED = [["Smart Pro S", "TrimUI Smart Pro S"], ["Brick Pro", "TrimUI Brick Pro"], ["Smart Pro", "TrimUI Smart Pro"], ["Brick", "TrimUI Brick"],
-  ["Pixel 2", "GKD Pixel 2"], ["R36S Plus", "R36S Plus"], ["R36H", "R36H"], ["R36XX", "R36XX"], ["G350", "BatleXP G350"], ["RGB20S", "Powkiddy RGB20S"]];
+  ["Pixel 2", "GKD Pixel 2"], ["R36S Plus", "R36S Plus"], ["R36H Pro Max", "R36H Pro Max"], ["R36H", "R36H"], ["R36XX", "R36XX"], ["R36Max", "R36Max"],
+  ["R36 Ultra X", "R36 Ultra X"], ["R36 Ultra", "R36 Ultra"], ["R36 Pro", "XiFan R36 Pro"], ["R46H", "HL-R46H"], ["RX6H", "RX6H"], ["K36", "K36"],
+  ["G350", "BatleXP G350"], ["RGB20S", "Powkiddy RGB20S"], ["RG35XX SP", "Anbernic RG35XX SP"]];
 const HHS = () => handhelds().filter(h => h !== "Every handheld" && h !== "Another handheld");
 
 function guessHandhelds(title) {
