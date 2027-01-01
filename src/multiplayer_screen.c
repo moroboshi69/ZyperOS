@@ -22,6 +22,7 @@
 #include "sys_menu.h"
 #include "uisound.h"
 #include "webway.h"
+#include "wipe.h"
 #include "hotspotuse.h"
 #include "quickart.h"
 #include "quickart_tex.h"
@@ -624,7 +625,7 @@ static bool handhelds(app *a, gm_ctx *menu, mp_room *keep, const system_cfg *sys
 			}
 		}
 		launched = session(a, menu, keep, !role, way, tag, game ? rom : NULL, game ? game->title : NULL, &route, &power);
-		memset(invite, 0, sizeof invite);
+		wipe(invite, sizeof invite);
 		if (launched || power || keep) break;
 	}
 	if (plat_run_power_pressed()) power = true;
