@@ -17,7 +17,7 @@ family's chip and PMIC and its own 4.0 in 720 x 720 square panel:
 | Chip | Rockchip RK3326 (4x Cortex-A35, Mali-G31 MP2), RK817 PMIC and codec, 1 GB RAM | `rk3326-r36max-type1-linux.dts` (`rockchip,rk3326`); retrocatalog and the box sheet |
 | Screen | 4.0 in IPS, 720 x 720, 50.000 MHz; the stock tree has a 60.60 Hz native mode and a 60.00 Hz one, and `r36s-panel.py` takes the nearest to 60 Hz (60.00 Hz); reset and power lines differ by hardware type | the same stock tree's `display-timings`; Retro Handhelds and retrocatalog |
 | Input | Two sticks on the R36S clones' GPIO mux (A gpio2 PC0, B gpio2 PB7, enable gpio2 PB4, channels 2 3 1 0, left stick turned); A/B/X/Y, d-pad, L1/L2/R1/R2, SELECT/START, L3/R3 and FN on the clone tree's pins | the stock tree's `odroidgo3-joypad` |
-| Face keys | D-pad left, ABXY right, soccer-ball "Function" button between them, SELECT and START under it (heart-shaped), the status LED between them, two sticks below; R1/R2/L1/L2 on the back | Manufacturer's key diagram, Retro Handhelds' hands-on, and the maintainer's front photo |
+| Face keys | D-pad left, ABXY right, soccer-ball "Function" button between them, SELECT and START under it (heart-shaped), the status LED between them, two sticks below; R1/R2/L1/L2 on the back | Manufacturer's key diagram, Retro Handhelds' hands-on, and public photos and shop pictures |
 | Storage | Two microSD slots: TF1-OS on the right and TF-game on the left; the stock tree enables `sdio` with card detect on gpio0 PA2 | Box sheet, retrocatalog, stock tree's `&sdio` |
 | Radio | No Wi-Fi or Bluetooth built in on the original R36Max; a USB adapter on the OTG port | Box sheet, retrocatalog, ArkOS4Clone issue #475 (an RTL8188EU adapter) |
 | LEDs | The stock tree names a red light on gpio0 PC1 and a blue one on gpio0 PA0; the clone tree drives the red one alone so far | `arkos4clone-led` in the stock tree |
@@ -98,7 +98,7 @@ with one overlay per type:
   (`r36max r36s` in `config/handhelds`). `boot-prelude.cmd` names
   `zy_handheld=r36max` for the three clone ids, so the launcher wears it
   (720 x 720, 1:1, 71.8 mm glass that is still an estimate; Wi-Fi adapter,
-  two card slots, its own drawing as a first draft (below)).
+  two card slots, its own drawing (below)).
 - The installer's Clone boards list offers `r36maxt1`, `r36maxt2` and
   `r36maxt3`; `genimage.cfg`, `r36s-boot.txt`, Android's installer data and
   the PortMaster case (720 x 720, aspect 1:1, no PortMaster board name) know
@@ -124,18 +124,15 @@ with one overlay per type:
 
 `src/device/r36max_model.c` and `src/device/r36max_measures.h` draw it in the
 launcher's tutorial, Controls tab, desk mode and Simulator, by the slab art
-(`src/tourdevice.c`, `SLAB_R36MAX`, `TD_ART_R36MAX`). Its numbers were
-checked against the maintainer's photos and shop pictures (all six sides, a
-straight front, a unit in the hand, 2027-01-01): the body 83 x 149 mm, its
-corners 1.0 at the top and 10.0 at the bottom, the 79 mm glass at z 32.4, the
-d-pad, A B X Y, FN, SELECT and START, the light, the sticks and the side
-keys' heights; the front is good to about 1 mm sideways and 2 mm up and
-down. The sides and the back come from one picture of the six. Still a
-GUESS, marked so in the measures: the thin part's depth (15.0), the ball's
-and the sticks' sizes, the grille's rows, how wide the side keys are and how
-far back they sit, and the shoulders' places across; the grille is the
-R36S's slot pattern, not yet the shell's football pitch, and the hearts are
-drawn round. The kept boxes are the R36S Plus's: `--handheld-box` was run
-once on the first draft and nothing left them, and they want fitting again
-now that the numbers have moved. A unit's calipers replace what is left in
-`r36max_measures.h`.
+(`src/tourdevice.c`, `SLAB_R36MAX`, `TD_ART_R36MAX`). Its numbers come from
+public photos and shop pictures (all six sides, a straight front, a unit in
+the hand), the same ones as the site's 3D model: the body 83 x 149 mm, the
+thin part 14 mm of the 32, the front good to about 1 mm sideways and 2 mm up
+and down, the sides and the back to about 1 mm. It has the shell's own
+shapes: square A B X Y caps, hearts for SELECT and START, a football for FN
+and a football pitch for the speaker, POWER and RESET as keys, the two
+volume keys in one opening, a card slot in each side, the ports in the
+bottom edge, and on the back two grips with a hollow between them under four
+curved levers. `--handheld-box` finds every pose of the tutorial and of the
+Controls tab inside its kept boxes. No unit has been measured with calipers:
+one's numbers replace those in `r36max_measures.h`.

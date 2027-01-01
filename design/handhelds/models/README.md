@@ -478,8 +478,7 @@ are the R36Max, built by `tools/build-r36max-model.py` from the places
 `src/device/r36max_measures.h` gives the launcher's own drawing of it, which
 the script reads from there: straight pictures of its front, back, both
 sides, top and bottom at one scale, checked against photos of a real one and
-scaled by its 4.0 in screen (83 x 149 mm). A few numbers the script sets
-itself, each with the view that shows it. The pictures are reference only and
+scaled by its 4.0 in screen (83 x 149 mm). The pictures are reference only and
 are not here: nothing is traced from them, no maker's mark is on the model,
 and the place for its label is blank. It is a visual reconstruction, not CAD:
 every number the script marks GUESS was not measured, and a caliper's number

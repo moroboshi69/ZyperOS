@@ -259,10 +259,6 @@ def lathe(name,points,x,z,mat,n=72):
 # The measures (src/device/r36max_measures.h), from the body's middle
 M={k:float(v) for k,v in re.findall(r'^#define R36MX_(\w+)\s+(-?[\d.]+)f?\b',
                                     (ROOT/'src/device/r36max_measures.h').read_text(encoding='utf-8'),re.M)}
-# Read off the pictures, where that file still has an earlier number: the thin
-# part and the side keys from the two sides, L1 and R1 from the back, the
-# football and the pitch from the front
-M.update(THIN=14.0,GRILLE_Z=-21.0,FN_R=4.5,POWER_R=4.2,SIDE_W=4.3,SIDE_IN=7.8,L1_X=31.8)
 W,H=M['BODY_W'],M['BODY_H']
 FRONT=-M['DEPTH']/2     # the face; a depth below is behind it
 PARTING=11.0            # the seam between the two halves (the sides)

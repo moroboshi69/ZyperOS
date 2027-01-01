@@ -26,7 +26,7 @@
 #include "../src/device/profile.h"
 #include "../src/device/r36ultrax_measures.h"   /* the body, the glass, the pills, the sides */
 #include "../src/device/r36splus_measures.h"   /* the thin part */
-#include "../src/device/r36max_measures.h"   /* its first draft: the body, the ball */
+#include "../src/device/r36max_measures.h"   /* its body, its ball */
 #include "../src/device/r36h_measures.h"
 #include "../src/device/r46h_measures.h"
 #include "../src/device/r36hpromax_measures.h"
@@ -592,13 +592,12 @@ static void r36splus(void)
 }
 
 /* The R36Max's as src/device/r36max_model.c draws it from r36max_measures.h:
- * from the maintainer's photos (83 x 149 mm, the front within a millimetre
- * or two, the rest of the first draft). The
- * same checks as the R36S Plus's, its own numbers: each key on the front
- * inside the body, under the glass and clear of the others, the d-pad left
- * and A B X Y right, FN a larger ball in the middle, SELECT and START under
- * it, the sticks in the lower corners, the side keys across the thin part,
- * the shoulders side by side on the ledge. */
+ * from public photos and shop pictures (83 x 149 mm, the front within a
+ * millimetre or two). The same checks as the R36S Plus's, its own numbers:
+ * each key on the front inside the body, under the glass and clear of the
+ * others, the d-pad left and A B X Y right, FN a larger ball in the middle,
+ * SELECT and START under it, the sticks in the lower corners, the side keys
+ * across the thin part, the shoulders side by side on the back. */
 static void r36max(void)
 {
 	const td_model *m = &td_model_r36max, *r = &td_model_r36s;
@@ -654,7 +653,7 @@ static void r36max(void)
 			   pw->x < -R36MX_DEPTH / 2.0f + R36MX_THIN,
 			   "r36max: a side key across the thin part");
 	ck(l1 && l2 && r2 && r1 && l1->face == TD_FACE_LEDGE && l2->face == TD_FACE_LEDGE &&
-	   r2->face == TD_FACE_LEDGE && r1->face == TD_FACE_LEDGE, "r36max: L1 L2 R2 R1 on the ledge");
+	   r2->face == TD_FACE_LEDGE && r1->face == TD_FACE_LEDGE, "r36max: L1 L2 R2 R1 on the back");
 	ck(l1 && l2 && r2 && r1 && l1->x + l1->r <= l2->x - l2->r && l2->x + l2->r <= 0.0f &&
 	   r2->x - r2->r >= 0.0f && r2->x + r2->r <= r1->x - r1->r &&
 	   l1->x - l1->r >= -half_w && r1->x + r1->r <= half_w && l1->z < half_h,

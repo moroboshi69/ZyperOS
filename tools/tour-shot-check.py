@@ -568,9 +568,8 @@ def r36splus():
 
 
 def r36max():
-    """The R36Max's own handheld, a first draft: the R36S's layout with its
-    ball FN, the sticks under SELECT and START, and four shoulders on the
-    ledge"""
+    """The R36Max's own handheld: the R36S's layout with its ball FN, hearts
+    for SELECT and START over the sticks, and four levers over its two grips"""
     print("on the R36Max: its own handheld beside each lesson, its key lit where it is, "
           "the shoulders from the back")
     slab_lessons("r36max", R36S_LIT_SIDE)

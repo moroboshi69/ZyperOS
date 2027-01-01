@@ -1,20 +1,19 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The R36Max's 3D drawing as data (src/device/td_model.h), in millimetres:
- * its measures are r36max_measures.h's, each with what it rests on, and a
- * first draft with no unit measured.
+ * its measures are r36max_measures.h's, with what they rest on; no unit has
+ * been measured with calipers.
  *
  * The face, top to bottom: the 4.0 in 720x720 glass from the top edge; the
- * d-pad on the left and A B X Y on the right in a diamond (A right, B
- * bottom, X top, Y left), the speaker's grille between them; the round FN
- * button printed like a soccer ball in the middle; SELECT and START under
- * it either side, heart-shaped on the shell and drawn round here; the two
- * sticks in the lower corners, which are no keys of the launcher's (art
- * only). The left side: POWER, a pill, and the reset hole under it (art
- * only); the right side: the volume rocker, VOL+ towards the top. The body
- * is a thin part and, behind it from a ledge, one grip (its two back grips
- * drawn as one, as the R36 Ultra X's are), carrying the four tall shoulders,
- * L1 and L2 outside left, R2 and R1 outside right. Drawn by src/tourdevice.c's
- * slab art (SLAB_R36MAX). No SDL. */
+ * d-pad on the left and A B X Y, square caps, on the right in a diamond (A
+ * right, B bottom, X top, Y left), the speaker's football pitch between
+ * them; FN, a football, in the middle; SELECT and START, hearts, under it
+ * either side; the two sticks in the lower corners. The left side: POWER,
+ * and the reset key under it (art only); the right side: the two volume
+ * keys in one opening, VOL+ towards the top. The body is a thin part and,
+ * behind its lower half, two round grips with a hollow between them; the
+ * four shoulders are curved levers over the grips' edge, L1 and L2 on the
+ * left, R2 and R1 on the right, L1 and R1 outside. Drawn by
+ * src/tourdevice.c's slab art (SLAB_R36MAX). No SDL. */
 #include "td_model.h"
 #include "r36max_measures.h"
 
@@ -23,8 +22,8 @@
 #define SIDE_X  (-R36MX_DEPTH / 2.0f + R36MX_SIDE_IN)
 
 static const td_part r36max_parts[] = {
-	/* The d-pad's half span 10.75, A B X Y and SELECT and START 7.2 across;
-	 * FN's ball larger; the sticks' caps the GUESSED block's */
+	/* The d-pad's half span 10.75, A B X Y and SELECT and START 7.2 across,
+	 * FN's ball larger */
 	{ TD_DPAD,   TD_FACE_FRONT, R36MX_DPAD_X, R36MX_DPAD_Z, 10.75f },
 	{ TD_A,      TD_FACE_FRONT, R36MX_A_X, R36MX_A_Z, R36MX_KEY_R },
 	{ TD_B,      TD_FACE_FRONT, R36MX_B_X, R36MX_B_Z, R36MX_KEY_R },
@@ -41,12 +40,12 @@ static const td_part r36max_parts[] = {
 	{ TD_POWER,  TD_FACE_LEFT,  SIDE_X, R36MX_POWER_Z, R36MX_POWER_R },
 	{ TD_VOLUP,  TD_FACE_RIGHT, SIDE_X, R36MX_VOL_Z + R36MX_VOL_R, R36MX_VOL_R },
 	{ TD_VOLDN,  TD_FACE_RIGHT, SIDE_X, R36MX_VOL_Z - R36MX_VOL_R, R36MX_VOL_R },
-	/* Tall paddles on the back ledge, standing up to their tops: their
-	 * half widths, L1 and R1 near the body's edges */
-	{ TD_L1,     TD_FACE_LEDGE, -R36MX_L1_X, R36MX_SHOULDER_Z, R36MX_L1_R },
-	{ TD_L2,     TD_FACE_LEDGE, -R36MX_L2_X, R36MX_SHOULDER_Z, R36MX_L2_R },
-	{ TD_R2,     TD_FACE_LEDGE, R36MX_L2_X, R36MX_SHOULDER_Z, R36MX_L2_R },
-	{ TD_R1,     TD_FACE_LEDGE, R36MX_L1_X, R36MX_SHOULDER_Z, R36MX_L1_R },
+	/* Levers on the back: their tops and their half widths, L1 and R1 near
+	 * the body's sides */
+	{ TD_L1,     TD_FACE_LEDGE, -R36MX_L1_X, R36MX_L1_Z, R36MX_L1_R },
+	{ TD_L2,     TD_FACE_LEDGE, -R36MX_L2_X, R36MX_L2_Z, R36MX_L2_R },
+	{ TD_R2,     TD_FACE_LEDGE, R36MX_L2_X, R36MX_L2_Z, R36MX_L2_R },
+	{ TD_R1,     TD_FACE_LEDGE, R36MX_L1_X, R36MX_L1_Z, R36MX_L1_R },
 };
 
 /* Drawn flat: in the R36S's colors (a light body, black keys) for now, with
@@ -111,11 +110,10 @@ const td_model td_model_r36max = {
 	.top = { 10.0f, 1.93f, 0.0f },
 	.back = { 160.0f, 1.80f, 20.0f },
 	.tab = { 10.0f, 1.71f, 0.0f },
-	/* The R36S Plus's boxes, checked once by the maintainer with
-	 * --handheld-box on the first draft's numbers (nothing left them);
-	 * the numbers have moved since, so fit them again when you can
-	 * (--device r36max --handheld-box tour and tab; docs/porting.md,
-	 * step 5) */
+	/* Every pose and turn inside them, a halo's faint edge too, as
+	 * --handheld-box measures it (src/tourdevice.c, td_box_holds): the
+	 * tutorial's needs { 34, 89, 200, 343 }, and the Controls tab's reaches
+	 * x 19.5 to 204.1 and y 8.6 to 293.0 of its own */
 	.keep_tour = { 10, 88, 250, 348 },
 	.keep_tab = { 111, 148, 224, 299 },
 	.flat = &r36max_flat,
