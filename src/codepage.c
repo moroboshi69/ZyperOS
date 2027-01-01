@@ -84,13 +84,15 @@ static void address_draw(SDL_Renderer *r, int x, int y, const hotfit *f)
 
 /* A PIN's four cells, side by side across `room`: **raised** in an **edge**
  * frame, a digit each in **title**, as the browser's four boxes take it */
-static void cells_draw(SDL_Renderer *r, int x, int y, int room, int h, const char *pin)
+void codepage_cells(SDL_Renderer *r, int x, int y, int room, int h, const char *pin)
 {
 	const ds_theme *t = theme();
-	TTF_Font *f = ui_font(UI_F_TITLE);
-	const int n = *pin ? (int)strlen(pin) : 4, w = (room - (n - 1) * HOT_CELL_GAP) / n;
+	const int n = *pin ? (int)strlen(pin) : 4;
+	const int gap = n > 4 ? DS_GRID : HOT_CELL_GAP;
+	const int w = (room - (n - 1) * gap) / n;
+	TTF_Font *f = ui_font(n > 4 ? UI_F_MENU : UI_F_TITLE);
 
-	for (int i = 0; i < n; i++, x += w + HOT_CELL_GAP) {
+	for (int i = 0; i < n; i++, x += w + gap) {
 		SDL_Rect k = { x, y, w, h };
 		char d[2] = { *pin ? pin[i] : '\0', '\0' };
 
@@ -222,7 +224,7 @@ void codepage_column(SDL_Renderer *r, const codepage *p, int x, int top, int roo
 			ui_text(r, fm, q->name, x, ui_line_y(UI_F_META, y), -1, UI_TEXT_DIM);
 			if (q->kind == CODEPAGE_NAME) value_draw(r, fv, q->value, x, ui_line_y(UI_F_MENU, y + DS_LINE_META), room, -1, now, UI_TEXT);
 			else if (q->kind == CODEPAGE_ADDRESS) address_draw(r, x, y + DS_LINE_META, &f->at);
-			else cells_draw(r, x, y + DS_LINE_META + HOT_CELL_TOP, room, c->cell, q->value);
+			else codepage_cells(r, x, y + DS_LINE_META + HOT_CELL_TOP, room, c->cell, q->value);
 			break;
 		case CODEPAGE_STEP:
 			ink = step_draw(r, x, y, lh, ++step, p->step_now);

@@ -176,6 +176,16 @@ void panel_sign(bool ask)
 
 bool panel_signed(void) { return g_sign; }
 
+/* Confirm the sign without exporting, mapping or caching a second
+ * framebuffer. Release the primary handle returned by shown too. */
+void panel_confirm(void)
+{
+	struct drm_mode_fb_cmd2 b = { 0 };
+
+	g_sign = false;
+	if (g_sign_asked && g_card >= 0 && shown(g_card, &b)) handles_gone(g_card, &b);
+}
+
 const panel_fb *panel_kept(int i) { return &g_kept[i]; }
 
 void panel_close(void)

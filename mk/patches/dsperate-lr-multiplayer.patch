@@ -1,0 +1,41 @@
+--- a/src/libretro.cpp
++++ b/src/libretro.cpp
+@@ -52,6 +52,7 @@
+ std::unique_ptr<ds::NDS> nds;
+ std::string rom_path;
+ bool jit_on = true;
++bool local_wireless_seen;
+ // The DS language a game sees, 0 to 6 as the firmware's user settings number
+ // them (6 is the iQue DS's Chinese), or -1 for the firmware's own. See
+ // read_language and apply_language.
+@@ -600,6 +601,14 @@
+
+ RETRO_API void retro_set_controller_port_device(unsigned, unsigned) {}
+
++// This game entered DS local multiplayer. As in DSperate's own frontend,
++// latch an armed host beacon or a client association. Powering the radio,
++// scanning and ordinary access point traffic do not count. The observation
++// belongs to this load, not to a save state or to the resident core.
++RETRO_API bool retro_zypernet_multiplayer(void) {
++  return nds && local_wireless_seen;
++}
++
+ RETRO_API void retro_reset(void) {
+   if (!nds) return;
+ #if DSPERATE_JIT
+@@ -692,6 +701,7 @@
+     nds->gpu.set_frame_skip(fs_mode == Skip::Frame && fs_behind);
+   }
+   nds->run_frame();
++  if (nds->io.wifi.mp_active()) local_wireless_seen = true;
+
+   // The Rumble Pak's motor line: any change is a short pulse (40 ms = 3
+   // frames), DSperate's own frontend does the same.
+@@ -808,6 +818,7 @@
+   if (!env_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &fmt)) return false;
+   rom_path = game->path;
+   layout_begin();
++  local_wireless_seen = false;
+   nds = std::make_unique<ds::NDS>();
+   // The 3D raster's workers too, while this thread may still run on every
+   // core. DSperate makes them at the first frame with 3D, which is after

@@ -14,4 +14,5 @@ CHECKS += check-p2codec
 #| one color and the same frame again under 100 bytes, runs of 1 to 600 pixels, counts that would
 #| make a code 23 bits deep, 320 frames of boxes, noise and scrolls at sizes with cut blocks), an NES's encoder never writing
 #| the new flags, and flags that do not go together refused; writes the fixtures `check-play` and
-#| `check-p2picture` read and prints the encode times
+#| `check-p2picture` read and prints the encode times.
+#| ZyperNet checks full source resolution and color, exact duplicates, mode changes and reset.

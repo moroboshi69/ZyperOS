@@ -108,7 +108,7 @@ pm_tab sys_menu_tab_of(pm_row r)
 		return PT_DISPLAY;
 	case PM_AUDIO: case PM_CHANNELS: case PM_EQ: case PM_SPEAKER: case PM_SOUNDS: case PM_MUSIC: case PM_RUMBLE:
 		return PT_SOUND;
-	case PM_USB_WAIT: case PM_WIFI: case PM_BT: case PM_XFER: case PM_SYNC: case PM_IMMICH: case PM_MESH: case PM_SHARE: case PM_SCREENSHARE: case PM_USB:
+	case PM_USB_WAIT: case PM_WIFI: case PM_BT: case PM_XFER: case PM_SYNC: case PM_IMMICH: case PM_MESH: case PM_SHARE: case PM_SCREENSHARE: case PM_MULTIPLAYER: case PM_USB:
 	case PM_SS: case PM_RA:
 		return PT_CONNECTIONS;
 	case PM_CLOCK: case PM_HOURS: case PM_LANGUAGE: case PM_HOTKEYS: case PM_SPEED: case PM_STICKS:
@@ -857,6 +857,8 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	 * until games move */
 	full[PM_SHARE]        = (menu_row){ T(S_SHARE_ROW), u->share_dead ? T(S_MENU_NEEDS_WIFI) : u->share,
 	                                    !u->share_dead };
+	/* Join without a cartridge. Host starts on a game's details. */
+	full[PM_MULTIPLAYER] = (menu_row){ T(S_MULTIPLAYER_ROW), T(S_LINK_JOIN), true };
 	full[PM_SCREENSHARE]        = (menu_row){ T(S_SCREENSHARE_ROW), u->screenshare ? u->screenshare : T(S_MENU_OFF_TITLE), !u->screenshare_dead };
 	full[PM_STATS]        = (menu_row){ T(S_SYSMENU_PLAY_TIME),   NULL, true  };
 	/* A game from any system, picked and started (src/randgame.h) */

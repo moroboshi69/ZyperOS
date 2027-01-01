@@ -8,11 +8,16 @@
 
 #include "encoder.h"
 
+typedef struct {
+	x264_t *x;
+	int     w, h, fmt, fps;
+	int64_t n;
+} video_encoder;
+
 static struct {
-	x264_t      *x;
+	video_encoder full, slow;
 	OpusEncoder *opus;
-	int          w, h, fmt, fps;
-	int64_t      n, start_us;
+	int64_t      start_us;
 	enc_stat     stat;
 	int          win_late, win_pictures;
 } E;
@@ -33,13 +38,13 @@ int enc_kbps(int w, int h, int fps)
 	return k < 600 ? 600 : k > 6000 ? 6000 : (int)k;
 }
 
-static bool video_open(const src_picture *p, int fps)
+static bool video_open(video_encoder *v, const src_picture *p, int fps)
 {
 	x264_param_t q;
 	const int kbps = enc_kbps(p->w, p->h, fps);
 
-	if (E.x) x264_encoder_close(E.x);
-	E.x = NULL;
+	if (v->x) x264_encoder_close(v->x);
+	v->x = NULL;
 	if (x264_param_default_preset(&q, "ultrafast", "zerolatency") < 0) return false;
 	q.i_log_level = X264_LOG_ERROR;
 	q.i_width = p->w;
@@ -68,15 +73,15 @@ static bool video_open(const src_picture *p, int fps)
 	q.b_repeat_headers = 1;                 /* each whole picture says its size: a viewer may come at any one */
 	q.b_annexb = 0;
 	/* What every browser must take (RFC 7742), and the answer says (sdp.c) */
-	if (x264_param_apply_profile(&q, "baseline") < 0 || !(E.x = x264_encoder_open(&q))) return false;
-	E.w = p->w;
-	E.h = p->h;
-	E.fmt = p->fmt;
-	E.fps = fps;
+	if (x264_param_apply_profile(&q, "baseline") < 0 || !(v->x = x264_encoder_open(&q))) return false;
+	v->w = p->w;
+	v->h = p->h;
+	v->fmt = p->fmt;
+	v->fps = fps;
 	return true;
 }
 
-bool enc_picture(const src_picture *p, int fps, bool key, const uint8_t **au, size_t *n)
+static bool picture(video_encoder *v, const src_picture *p, int fps, bool key, const uint8_t **au, size_t *n)
 {
 	x264_picture_t in, got;
 	x264_nal_t *nal = NULL;
@@ -84,8 +89,8 @@ bool enc_picture(const src_picture *p, int fps, bool key, const uint8_t **au, si
 	int64_t us;
 
 	if (p->w < 16 || p->h < 16 || ((p->w | p->h) & 1) || fps < 1) return false;
-	if (!E.x || p->w != E.w || p->h != E.h || p->fmt != E.fmt || fps != E.fps) {
-		if (!video_open(p, fps)) return false;
+	if (!v->x || p->w != v->w || p->h != v->h || p->fmt != v->fmt || fps != v->fps) {
+		if (!video_open(v, p, fps)) return false;
 		key = true;
 	}
 	if (!E.start_us) E.start_us = mono_us();
@@ -96,10 +101,10 @@ bool enc_picture(const src_picture *p, int fps, bool key, const uint8_t **au, si
 		in.img.plane[i] = (uint8_t *)(uintptr_t)p->plane[i];
 		in.img.i_stride[i] = p->stride[i];
 	}
-	in.i_pts = E.n++;
+	in.i_pts = v->n++;
 	in.i_type = key ? X264_TYPE_IDR : X264_TYPE_AUTO;
 	us = mono_us();
-	size = x264_encoder_encode(E.x, &nal, &count, &in, &got);
+	size = x264_encoder_encode(v->x, &nal, &count, &in, &got);
 	us = mono_us() - us;
 	if (size <= 0 || !count) return false;
 	E.stat.pictures++;
@@ -108,10 +113,30 @@ bool enc_picture(const src_picture *p, int fps, bool key, const uint8_t **au, si
 	E.stat.us += us;
 	if (us > E.stat.us_max) E.stat.us_max = us;
 	E.win_pictures++;
-	if (us > 1000000 / fps) { E.stat.late++; E.win_late++; }
+	/* The quality settings still use the advertised rate. Judge CPU
+	 * overruns against the time this group has for each picture. */
+	const int cadence = v == &E.slow ? (fps + 1) / 2 : fps;
+	if (us > 1000000 / cadence) { E.stat.late++; E.win_late++; }
 	*au = nal[0].p_payload;                 /* the picture's parts are one after the other */
 	*n = (size_t)size;
 	return true;
+}
+
+bool enc_picture(const src_picture *p, int fps, bool key, const uint8_t **au, size_t *n)
+{
+	return picture(&E.full, p, fps, key, au, n);
+}
+
+bool enc_slow_picture(const src_picture *p, int fps, bool key, const uint8_t **au, size_t *n)
+{
+	return picture(&E.slow, p, fps, key, au, n);
+}
+
+void enc_video_close(bool slow)
+{
+	video_encoder *v = slow ? &E.slow : &E.full;
+	if (v->x) x264_encoder_close(v->x);
+	*v = (video_encoder){0};
 }
 
 int enc_sound(const int16_t *pcm, uint8_t *out, int cap)
@@ -127,7 +152,7 @@ int enc_sound(const int16_t *pcm, uint8_t *out, int cap)
 	return n > 0 ? n : 0;
 }
 
-bool enc_is_open(void) { return E.x != NULL; }
+bool enc_is_open(void) { return E.full.x != NULL || E.slow.x != NULL; }
 
 void enc_stats(enc_stat *s)
 {
@@ -146,7 +171,8 @@ int enc_late_since(int *pictures)
 
 void enc_close(void)
 {
-	if (E.x) x264_encoder_close(E.x);
+	enc_video_close(false);
+	enc_video_close(true);
 	if (E.opus) opus_encoder_destroy(E.opus);
 	memset(&E, 0, sizeof E);
 }

@@ -81,6 +81,12 @@ Each path starts at a page that needs nothing before it.
 
   *How ZyperOS works*
 
+- [ZyperNet multiplayer](system/zypernet.md)
+
+  Compare four ways to play together on seven systems. Follow a session from pairing to cleanup.
+
+  *How ZyperOS works*
+
 - [From power-on to the home](system/start.md)
 
   Each stage of a start, and what it reads.

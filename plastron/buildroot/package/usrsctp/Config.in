@@ -1,0 +1,8 @@
+config BR2_PACKAGE_USRSCTP
+	bool "usrsctp"
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	help
+	  User-space SCTP for Share Screen's WebRTC data channel. Only
+	  AF_CONN is used, inside the sender's existing DTLS session.
+
+	  https://github.com/sctplab/usrsctp

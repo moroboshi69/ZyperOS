@@ -258,8 +258,10 @@ static bool readers_changed(void)
 		if (had) {
 			const uint8_t *card;
 
-			is.flags = CAP_HIDDEN;
-			if (!(card = capcard_get(&Z.card, &is)) || !put_frame(mem, &is, card, at)) return false;
+			cap_slot initial = is;
+			initial.flags = CAP_HIDDEN;
+			if (p->rgb) initial.fmt = CAP_XRGB8888;
+			if (!(card = capcard_get(&Z.card, &initial)) || !put_frame(mem, &initial, card, at)) return false;
 		}
 		p->output = mem->ro;
 	}
@@ -275,7 +277,7 @@ static void door_turn(int ms)
 	const uint64_t epoch = Z.door.readers_epoch;
 	bool now;
 
-	Z.said |= serve_turn(&Z.door, ms);
+	Z.said |= serve_turn_fd(&Z.door, ms, source_pending.fd ? source_pending.fd() : -1);
 	now = serve_hidden(&Z.door);
 	const bool changed = epoch != Z.door.readers_epoch;
 
@@ -298,45 +300,32 @@ static void door_answer(uint32_t fps, uint32_t size)
 	Z.said = false;
 }
 
-/* The picture that shows now, to the readers; whether there was one */
-static bool picture(int64_t now, int64_t *given)
+/* Published pictures always keep the clock and the permissions of their
+ * acquisition. The GPU can finish after a new reader, a hidden page, or a
+ * hide and clear both heard in the same poll. None can inherit that view. */
+bool source_current(const source_job *job)
 {
-	const bool hidden = atomic_load(&Z.hidden), half = serve_size(&Z.door) == CAP_HALF;
-	const int64_t at = cap_at(Z.output[0].base, now);
-	const uint64_t readers = Z.door.readers_epoch;
-	const uint8_t *px, *was;
-	double waited = 0;
-	cap_slot is = { 0 }, old;
-	bool sign;
+	return !g_stop && job->readers == Z.door.readers_epoch && job->screen == Z.door.screen_epoch &&
+	       job->half == (serve_size(&Z.door) == CAP_HALF) && !atomic_load(&Z.hidden);
+}
 
-	source_sign(serve_shared(&Z.door));
-	if (hidden) px = source_is(half, &is) ? capcard_get(&Z.card, &is) : NULL;
-	else px = source_look(half, &is, &waited);
-	if (px && !hidden) {
+static void publish(source_job job, const uint8_t *px, double waited, int64_t *given)
+{
+	const int64_t now = job.ns, at = job.at;
+	const bool hidden = job.is.flags & CAP_HIDDEN;
+	const uint8_t *was;
+	cap_slot is = job.is, old;
+
+	if (!hidden) {
+		door_turn(0);
+		if (!source_current(&job)) {
+			source_done();
+			return;
+		}
 		if (Z.last) spent_add(&Z.apart, now - Z.last);
 		Z.last = now;
 		Z.read++;
 	} else Z.last = 0;
-	sign = sign_look(&Z.sign, source_signed(), now);
-	if (!px) {
-		if (!hidden && !sign)
-			for (int i = 0; i < Z.count; i++) share_unsigned(&Z.output[i], at);
-		if (hidden && !leave_a_card()) g_stop = 1;
-		return false;
-	}
-	if (!hidden) {
-		/* A look that took long may have read what went up without an
-		 * answer from here (src/private.h): its word is at the door by
-		 * then, and this picture is nobody's */
-		door_turn(0);
-		/* A new reader cannot receive a frame acquired for an earlier
-		 * reader, even when the screen became clear during source_look. */
-		if (g_stop || readers != Z.door.readers_epoch || atomic_load(&Z.hidden)) {
-			source_done();
-			return true;
-		}
-	}
-	is.flags = hidden ? CAP_HIDDEN | (serve_nobody(&Z.door) ? CAP_NOBODY : 0) : sign ? CAP_SIGNED : 0;
 	was = share_newest(&Z.output[0], &old);
 	/* The same as the last one: nothing for an encoder to do */
 	if (!was || now - *given >= (serve_shared(&Z.door) ? STILL_SHARE : STILL) || old.w != is.w || old.h != is.h || old.fmt != is.fmt || old.flags != is.flags ||
@@ -354,7 +343,68 @@ static bool picture(int64_t now, int64_t *given)
 		}
 		for (int i = 0; i < Z.count; i++) share_waited(&Z.output[i], Z.pace.mid);
 	}
-	return true;
+}
+
+/* Read completed GPU jobs as their native fences wake the same poll as
+ * readers and privacy messages. No extra frame of latency, and no spin. */
+static void complete(int64_t *given)
+{
+	source_job job;
+	double waited;
+	const uint8_t *px;
+
+	if (!source_pending.take || !(px = source_pending.take(&job, &waited))) return;
+	if (job.is.flags & CAP_SIGNED) {
+		/* A missing sign at completion also breaks the continuous-sign
+		 * requirement for all other jobs in flight. */
+		if (!Z.sign.was || job.ns < Z.sign.since) {
+			source_done();
+			return;
+		}
+		if (!source_signed()) {
+			sign_look(&Z.sign, false, now_ns());
+			job.is.flags &= ~(uint32_t)CAP_SIGNED;
+		}
+	}
+	publish(job, px, waited, given);
+}
+
+/* The picture that shows now, to the readers; whether there was one */
+static bool picture(int64_t now, int64_t *given)
+{
+	const bool hidden = atomic_load(&Z.hidden);
+	source_job job = { .ns = now, .at = cap_at(Z.output[0].base, now),
+	                   .readers = Z.door.readers_epoch, .screen = Z.door.screen_epoch,
+	                   .half = serve_size(&Z.door) == CAP_HALF };
+	const uint8_t *px;
+	double waited = 0;
+	bool sign;
+
+	source_sign(serve_shared(&Z.door));
+	source_rgb(serve_rgb(&Z.door));
+	if (hidden) px = source_is(job.half, &job.is) ? capcard_get(&Z.card, &job.is) : NULL;
+	else px = source_look(job.half, &job.is, &waited);
+	sign = sign_look(&Z.sign, source_signed(), now);
+	job.is.flags = hidden ? CAP_HIDDEN | (serve_nobody(&Z.door) ? CAP_NOBODY : 0) : sign ? CAP_SIGNED : 0;
+	if (px) {
+		publish(job, px, waited, given);
+		return true;
+	}
+	if (!hidden && !sign)
+		for (int i = 0; i < Z.count; i++) share_unsigned(&Z.output[i], job.at);
+	if (!hidden && source_pending.submitted) {
+		source_job *sent = source_pending.submitted();
+
+		if (sent) {
+			*sent = job;
+			return true;
+		}
+		/* If all buffers are in flight this look was skipped. */
+		if (source_pending.fd() >= 0) return true;
+	}
+	Z.last = 0;
+	if (hidden && !leave_a_card()) g_stop = 1;
+	return false;
 }
 
 /* One line as the last reader goes. Pictures that stood still are read and not
@@ -405,6 +455,9 @@ no_readers:
 			pace_open(&Z.pace, (int)serve_fps(&Z.door));
 			for (int i = 0; i < Z.count; i++) share_waited(&Z.output[i], 0);
 			listen_on();
+			/* Frame numbers restart on a new mapping. Its first fence
+			 * must wake readers even if the previous run gave one frame. */
+			frames = 0;
 			given = 0;
 			Z.since = now_ns();
 			Z.read = Z.given = 0;
@@ -413,8 +466,8 @@ no_readers:
 			busy_start(&Z.busy, Z.since);
 			Z.sign = (sign_seen){ 0 };
 			fprintf(stderr, "zycap: %d pictures a second, %s\n", Z.pace.fps, source_name());
-			/* Before the welcome: what shows now is there with it, where
-			 * one that stands still is not given again for a second */
+			/* A synchronous picture or privacy card accompanies the
+			 * welcome. A GPU source sends CAP_NEW_FRAME on completion. */
 			next = now_ns();
 			dark = !picture(next, &given);
 			if (g_stop) break;
@@ -423,6 +476,9 @@ no_readers:
 			if (!serve_readers(&Z.door)) goto no_readers;
 			next += SECOND / Z.pace.fps;
 		}
+		complete(&given);
+		if (g_stop) break;
+		if (!serve_readers(&Z.door)) goto no_readers;
 		pace_most(&Z.pace, (int)serve_fps(&Z.door));
 		pace_least(&Z.pace, serve_size(&Z.door) == CAP_HALF ? PACE_LEAST_HALF : PACE_LEAST);
 		door_answer((uint32_t)Z.pace.fps, serve_size(&Z.door));

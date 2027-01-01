@@ -924,7 +924,9 @@ class Checks:
                                        'ZYPEROS_DIATOM_PIDFILE': self.tmp / 'player2/diatom.pid'}, card) as r:
                 w = r.w
                 ok = w.up() and dw.until(lambda: 'PAUSE' in diatom.words() and w.state().get('focus'))
-                if not check(ok and w.to('down', 'Player 2') and w.step('a', 'Player 2'), "the in-game menu's Player 2"):
+                if not check(ok and w.to('down', 'Multiplayer') and w.step('a', 'Multiplayer', 'Two Handhelds') and
+                             w.to('down', 'Take Turns') and w.step('a', 'Player 2'),
+                             "the in-game menu's Multiplayer, and Take Turns: Player 2"):
                     return
                 told = diatom.words()
                 r.there_and_back('Player 2')

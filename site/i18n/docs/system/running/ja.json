@@ -22,7 +22,6 @@
  "It runs": "実行タイミング",
  "Draws the first picture, until the launcher takes the screen. It is the first line of the list.": "ランチャーが画面を引き継ぐまで、最初の画像を描画します。一覧の最初の行です。",
  "At the start": "起動時",
- "Pets the chip's hardware watchdog, so that a handheld which stops is reset and not left frozen.": "チップのハードウェアウォッチドッグに定期的に応答し、停止した携帯ゲーム機が固まったままにならず、リセットされるようにします。",
  "Always": "常時",
  "Mounts the games drive. On a new card's first start it makes it.": "ゲーム用ドライブをマウントします。新しいカードの初回起動では、このドライブを作成します。",
  "Once, at the start": "起動時に一度",
@@ -57,7 +56,8 @@
  "For": "用途",
  "Where its code is": "コードの場所",
  "MP4, the player of music and video: the half that plays.": "音楽と動画のプレイヤー MP4 の、再生を担う部分。",
- "A second player for an NES game, in a phone's browser.": "スマホのブラウザから参加する、NES ゲームのプレイヤー 2。",
+ "Pairs two handhelds for a <a href=\"/docs/system/zypernet/\">ZyperNet</a> match or serves the Nintendo DS guest page.": "<a href=\"/docs/system/zypernet/\">ZyperNet</a> で対戦する 2 台の本体をペアリングするか、Nintendo DS のゲスト用ページを配信します。",
+ "Serves the Player 2 page and receives browser input for supported games. The handheld profile must enable <code class=\"nb\">player2</code>.": "「プレイヤー 2」ページを配信し、対応ゲームでブラウザーからの入力を受け取ります。本体のプロファイルで <code class=\"nb\">player2</code> を有効にする必要があります。",
  "Sync, while the player has it on. The launcher stops it while a game runs, so that it takes no processor time, and lets it go on after.": "プレイヤーがオンにしている間の同期。ゲームの実行中はプロセッサー時間を使わないようにランチャーが停止させ、終了後に再開させます。",
  "<code class=\"nb\">src/syncd.c</code> starts it": "<code class=\"nb\">src/syncd.c</code> が起動します",
  "Private Network with Meshnet: it joins the handheld to the player's own Meshnet. The launcher talks to it on a Unix socket, and stops it while a game runs.": "Meshnet を使う専用ネットワーク：携帯ゲーム機をプレイヤー自身の Meshnet に参加させます。ランチャーは Unix ソケットで通信し、ゲームの実行中は停止させます。",
@@ -67,6 +67,7 @@
  "System Update: it checks, fetches and stages an update.": "システムアップデート。アップデートを確認、取得し、適用の準備をします。",
  "SSH, when File Transfer or Developer Mode asks for it. A release has no SSH running otherwise.": "ファイル転送や開発者モードが要求したときの SSH。それ以外では、リリース版で SSH は動いていません。",
  "The system image": "システムイメージ",
+ "For Nintendo DS, the resident Diatom process handles wireless play. For other matches between handhelds, <code class=\"nb\">src/resident.c</code> stops the resident and starts Diatom with <code class=\"nb\">--zypernet</code>.": "Nintendo DS のワイヤレス通信は、常駐する Diatom プロセスが処理します。それ以外の本体同士の対戦では、<code class=\"nb\">src/resident.c</code> が常駐プロセスを停止し、<code class=\"nb\">--zypernet</code> を指定して Diatom を起動します。",
  "A port takes the whole handheld, so the launcher is not running then, and Diatom is stopped. What runs in their place:": "移植ゲームは携帯ゲーム機全体を使うため、その間ランチャーは動いておらず、Diatom も停止しています。代わりに動くものは次のとおりです。",
  "<strong>the port itself,</strong>": "<strong>移植ゲーム本体。</strong>",
  "<strong><code class=\"nb\">portkeys</code>:</strong> it keeps the volume keys and <kbd class=\"key\">POWER</kbd> working, and shows the bar that says what they did. On <kbd class=\"key\">MENU</kbd> it shows the in-game menu over the port.": "<strong><code class=\"nb\">portkeys</code>：</strong>音量キーと <kbd class=\"key\">POWER</kbd> が使える状態を保ち、操作の結果を示すバーを表示します。<kbd class=\"key\">MENU</kbd> では、移植ゲームの上にゲーム内メニューを表示します。",
@@ -83,7 +84,6 @@
  "<kbd class=\"key\">MENU</kbd> and <kbd class=\"key\">START</kbd> held, back to the home.": "<kbd class=\"key\">MENU</kbd> と <kbd class=\"key\">START</kbd> の長押しでホームに戻る機能。",
  "The card as a USB drive on a computer.": "パソコンでカードを USB ドライブとして使う機能。",
  "The mark that lets a charger, plugged in during a power off, start the charging screen.": "電源オフの処理中に充電器を接続した場合に、充電画面を起動させる目印。",
- "<code class=\"nb\">sd/pixel2/device.sh</code> has all eight on. <code class=\"nb\">sd/r36s/device.sh</code> has <code class=\"nb\">HAS_PORT_TURN</code> off: its panel is not turned.": "<code class=\"nb\">sd/pixel2/device.sh</code> は 8 つすべてがオンです。<code class=\"nb\">sd/r36s/device.sh</code> はパネルが回転していないため、<code class=\"nb\">HAS_PORT_TURN</code> がオフです。",
  "The order matters, because a game may be running:": "ゲームが実行中の可能性があるため、順番が重要です。",
  "<code class=\"nb\">launch.sh</code> is stopped first. It would start the launcher again the moment the launcher goes.": "まず <code class=\"nb\">launch.sh</code> を停止します。停止しないと、ランチャーが終了した瞬間に再び起動してしまうためです。",
  "The launcher, <code class=\"nb\">mp4d</code> and Diatom are asked to end. Diatom saves the running game when it is asked, and the script waits up to 2 seconds for it.": "ランチャー、<code class=\"nb\">mp4d</code>、Diatom に終了を要求します。Diatom は要求を受けると実行中のゲームを保存し、スクリプトはそれを最大 2 秒待ちます。",
@@ -92,5 +92,7 @@
  "The handheld powers off. If a charger was plugged in during this, it starts again onto the charging screen.": "携帯ゲーム機の電源が切れます。この間に充電器が接続されていた場合は、充電画面で再び起動します。",
  "<strong>A new program that the launcher needs</strong> is started by the launcher when it needs it, and stopped after. It is not a new line in <code class=\"nb\">launch.sh</code>.": "<strong>ランチャーが必要とする新しいプログラム</strong>は、必要なときにランチャーが起動し、使い終わると停止します。<code class=\"nb\">launch.sh</code> に行を追加するものではありません。",
  "<strong>A new program that must run with no launcher,</strong> as <code class=\"nb\">zyhome</code> does, is a line in <code class=\"nb\">launch.sh</code> behind a switch of <code class=\"nb\">device.sh</code>.": "<code class=\"nb\">zyhome</code> のように<strong>ランチャーなしで動く必要がある新しいプログラム</strong>は、<code class=\"nb\">device.sh</code> のスイッチで切り替える行を <code class=\"nb\">launch.sh</code> に追加します。",
- "<strong>A new program of the system</strong> is a package of plastron with a line in the list of <code class=\"nb\">init</code>, and it needs a system update to reach a handheld.": "<strong>システムの新しいプログラム</strong>は、plastron のパッケージと <code class=\"nb\">init</code> の一覧の行で構成します。携帯ゲーム機に届けるにはシステムアップデートが必要です。"
+ "<strong>A new program of the system</strong> is a package of plastron with a line in the list of <code class=\"nb\">init</code>, and it needs a system update to reach a handheld.": "<strong>システムの新しいプログラム</strong>は、plastron のパッケージと <code class=\"nb\">init</code> の一覧の行で構成します。携帯ゲーム機に届けるにはシステムアップデートが必要です。",
+ "Pets the chip's hardware watchdog, so that a handheld which stops is reset and not left frozen.": "チップのハードウェアウォッチドッグに定期的に応答し、停止した携帯ゲーム機が固まったままにならず、リセットされるようにします。",
+ "<code class=\"nb\">sd/pixel2/device.sh</code> has all eight on. <code class=\"nb\">sd/r36s/device.sh</code> has <code class=\"nb\">HAS_PORT_TURN</code> off: its panel is not turned.": "<code class=\"nb\">sd/pixel2/device.sh</code> は 8 つすべてがオンです。<code class=\"nb\">sd/r36s/device.sh</code> はパネルが回転していないため、<code class=\"nb\">HAS_PORT_TURN</code> がオフです。"
 }

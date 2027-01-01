@@ -1,0 +1,46 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The touch box is independent of the keycap and its one-cell outline. */
+.bar .pad-icon {
+	display: block;
+	pointer-events: none;
+	image-rendering: pixelated;
+	flex: none;
+}
+#game #dsscreens, #game #blow {
+	background: transparent;
+	border: none;
+	padding: 0;
+	min-height: 40px;
+	box-shadow: none;
+}
+#dsscreens .view-icon { display: grid; place-items: center; pointer-events: none; }
+#game #blow:not([hidden]) {
+	font-size: 0;
+	line-height: 0;
+	letter-spacing: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+#game #blow .pad-icon, #dsscreens .view-icon .pad-icon { max-width: 40px; max-height: 36px; }
+#dsscreens:active .pad-icon, #blow[aria-pressed="true"] .pad-icon { transform: translateY(2px); }
+#game #dsmenu button { justify-content: flex-start; gap: 10px; }
+#dsmenu button .pad-icon { max-width: 32px; max-height: 30px; }
+#game #dsmenu button[aria-pressed="true"]::after {
+	content: "";
+	display: block;
+	margin-left: auto;
+	width: 2px;
+	height: 2px;
+	margin-right: 9px;
+	flex: none;
+	border: 0;
+	transform: none;
+	color: var(--on-accent);
+	background: currentColor;
+	box-shadow: -2px 2px, -4px 4px, -6px 2px, -8px 0, 2px -2px, 4px -4px, 6px -6px,
+	            0 2px, -2px 4px, -4px 6px, -6px 4px, -8px 2px, 2px 0, 4px -2px, 6px -4px;
+}
+@media (max-height: 420px), (max-width: 389px) {
+	#game #dsmenu button { padding-inline: 8px; gap: 6px; }
+}

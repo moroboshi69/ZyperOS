@@ -674,6 +674,9 @@ static void share_row(void)
 
 	printf("the Share Games row:\n");
 	sys_menu_build(&u, rows, &b, &heading);
+	ck(sys_menu_tab_of(PM_MULTIPLAYER) == PT_CONNECTIONS && rows[PM_MULTIPLAYER].live &&
+	   !strcmp(rows[PM_MULTIPLAYER].label, "Multiplayer") && !strcmp(val(&rows[PM_MULTIPLAYER]), "Join"),
+	   "Connections can join without a game");
 	ck(!strcmp(rows[PM_SHARE].label, "Share Games") && !rows[PM_SHARE].value && rows[PM_SHARE].live,
 	   "Share Games has no value, live, while nothing moves");
 	u.share = "Sending 41%";
@@ -2820,10 +2823,10 @@ static void what_scrolls(void)
  * brackets every title leaves out (DESIGN.md 11.69): an entry with no file
  * of the card's has none, and the rows below are such an entry's until
  * info_file_rows. */
-/* Every row of a scraped game but Rename, Send to a Handheld, Buttons, Add to
+/* Every row of a scraped game but Rename, Multiplayer, Send to a Handheld, Buttons, Add to
  * Collection, Core, File, Discs, Card and Change Cover: a player's game has GI_MAX
  * less one at most, as a free one has two rows more and no Discs */
-#define INFO_FULL (GI_MAX - 1 - 9)
+#define INFO_FULL (GI_MAX - 1 - 10)
 
 static void info_rows(void)
 {
@@ -3001,6 +3004,7 @@ static void info_rows(void)
 
 		rg.can_rename = true;
 		rg.can_share = true;
+		rg.multiplayer = true;
 		rg.can_favorite = true;
 		rg.can_collect = true;
 		snprintf(rg.collected, sizeof rg.collected, "In 2");
@@ -3017,6 +3021,8 @@ static void info_rows(void)
 		rn = gi_rows(rr, &rg, true);
 		printf("game info, a game that can be renamed:\n");
 		ck(rn == GI_MAX - 1, "every row at once fits GI_MAX");
+		for (j = 0; j < rn && strcmp(rr[j].label, "Multiplayer"); j++) {}
+		ck(j < rn && rr[j].live && !rr[j].value, "a cartridge can start Multiplayer");
 		for (j = 0; j < rn && strcmp(rr[j].label, "Rename"); j++) {}
 		ck(j == rn - 3 && rr[j].live && !rr[j].value, "Rename, live, above the two that follow");
 		/* Send to a Handheld (src/share_screen.h): before Delete Game,

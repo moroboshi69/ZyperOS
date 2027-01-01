@@ -153,6 +153,49 @@ static void sdp_firefox(void)
 	CHECK(!reads(other));
 }
 
+static void sdp_data(void)
+{
+	static const char app[] = "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=mid:2\r\na=sctp-port:5000\r\n";
+	char offer[sizeof OFFER + sizeof app + 160], out[2048];
+	sdp_offer o;
+	int n;
+
+	strcpy(offer, OFFER);
+	strcat(offer, app);
+	CHECK(sdp_read(offer, strlen(offer), &o));
+	CHECK(o.n == 3 && o.part[2].data && !o.part[0].data && !o.part[1].data);
+	strcat(offer, "a=max-message-size:262144\r\n");
+	CHECK(sdp_read(offer, strlen(offer), &o));
+	n = sdp_answer(&o, &US, out, sizeof out);
+	CHECK(n > 0 && (size_t)n == strlen(out));
+#ifdef ZS_SCTP
+	CHECK(o.data && strstr(out, "a=group:BUNDLE 0 1 2\r\n"));
+	CHECK(strstr(out, "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"));
+	CHECK(strstr(out, "a=sctp-port:5000\r\na=max-message-size:64\r\n"));
+#else
+	CHECK(!o.data && strstr(out, "a=group:BUNDLE 0 1\r\n"));
+	CHECK(strstr(out, "m=application 0 UDP/DTLS/SCTP webrtc-datachannel\r\n"));
+#endif
+	for (size_t cap = 0; cap < (size_t)n + 1; cap++) CHECK(sdp_answer(&o, &US, out, cap) == -1);
+	strcpy(strstr(offer, "262144"), "16383\r\n");
+	CHECK(sdp_read(offer, strlen(offer), &o) && !o.data);
+	CHECK(sdp_answer(&o, &US, out, sizeof out) > 0 && strstr(out, "m=application 0 "));
+	strcpy(strstr(offer, "16383"), "4294967296\r\n");
+	CHECK(!reads(offer));
+	strcpy(strstr(offer, "a=max-message-size"), "a=sctp-port:5000\r\n");
+	CHECK(!reads(offer));
+	strcpy(strstr(offer, "5000"), "9999\r\n");
+	CHECK(!reads(offer));
+	*strstr(offer, "a=sctp-port:") = '\0';
+	CHECK(!reads(offer));
+	strcpy(offer + sizeof OFFER - 1, app);
+	strstr(offer, "a=mid:2")[6] = '1';
+	CHECK(!reads(offer));
+	strcpy(offer + sizeof OFFER - 1, app);
+	strcat(offer, app);
+	CHECK(!reads(offer));
+}
+
 static void sdp_stranger(void)
 {
 	static char big[SDP_OFFER_MAX + 64], out[4096];
@@ -284,6 +327,69 @@ static void rtp_known(void)
 	CHECK(!rtp_sound(&s, au, 0, 0, keep, NULL) && !rtp_sound(&s, au, RTP_MTU, 0, keep, NULL));
 }
 
+/* RR and SR can carry several streams. Only the matching block describes
+ * our picture, and a repeated or older block gives no new information. */
+static void rtcp_reception(void)
+{
+	const uint32_t video = 0x5a760001u;
+	uint8_t rr[56] = {
+		0x82, 201, 0, 13, 0, 0, 0, 7,              /* receiver */
+		[8] = 0x5a, 0x76, 0, 2, 255,               /* sound */
+		[32] = 0x5a, 0x76, 0, 1, 13, 0xff, 0, 5,  /* video, loss 13/256 */
+		0x12, 0x34, 0xff, 0xff, 0, 0, 3, 0x84       /* highest, jitter 900 */
+	};
+	uint8_t sr[52] = { 0x81, 200, 0, 12, 0, 0, 0, 7 };
+	uint8_t both[sizeof sr + sizeof rr];
+	uint8_t fir[20] = { 0x84, 206, 0, 4, 0, 0, 0, 7, [12] = 0x5a, 0x76, 0, 1, 2 };
+	uint8_t padded[36] = { 0xa1, 201, 0, 8, 0, 0, 0, 7, [35] = 4 };
+	rtcp_asks a;
+
+	CHECK(rtcp_read(rr, sizeof rr, video, &a) && a.report && a.loss == 13 && a.highest == 0x1234ffff && a.jitter == 900);
+	CHECK(rtcp_read(rr, sizeof rr, 7, &a) && !a.report && !a.loss && !a.highest && !a.jitter);
+	memcpy(sr + 28, rr + 32, 24);
+	CHECK(rtcp_read(sr, sizeof sr, video, &a) && a.report && a.loss == 13 && a.highest == 0x1234ffff && a.jitter == 900);
+	/* Duplicate sequence, then progress through a wrap, then an older report. */
+	memcpy(both, rr, sizeof rr);
+	memcpy(both + sizeof rr, sr, sizeof sr);
+	uint8_t *second = both + sizeof rr + 28;
+	second[4] = 0;
+	CHECK(rtcp_read(both, sizeof both, video, &a) && a.loss == 13);
+	memset(both + 40, 0xff, 4);
+	memset(second + 8, 0, 4);
+	CHECK(rtcp_read(both, sizeof both, video, &a) && a.report && !a.highest && !a.loss);
+	memset(both + 40, 0, 4);
+	memset(second + 8, 0xff, 4);
+	CHECK(rtcp_read(both, sizeof both, video, &a) && a.report && !a.highest && a.loss == 13);
+
+	/* A bad second packet invalidates the whole datagram. */
+	for (size_t n = 0; n < sizeof both; n++)
+		if (n != sizeof rr) CHECK(!rtcp_read(both, n, video, &a) && !a.report);
+	both[sizeof rr] = 0x82;
+	CHECK(!rtcp_read(both, sizeof both, video, &a) && !a.report);
+	rr[0] = 0x83;
+	CHECK(!rtcp_read(rr, sizeof rr, video, &a) && !a.report);
+	memcpy(padded + 8, sr + 28, 24);
+	CHECK(rtcp_read(padded, sizeof padded, video, &a) && a.report && a.loss == 13);
+	for (unsigned i = 0; i < 256; i++) {
+		if (i == 4) continue;
+		padded[35] = (uint8_t)i;
+		CHECK(!rtcp_read(padded, sizeof padded, video, &a) && !a.report);
+	}
+	memcpy(both, rr, sizeof rr);
+	both[0] = 0x82;
+	memcpy(both + sizeof rr, fir, sizeof fir);
+	CHECK(rtcp_read(both, sizeof rr + sizeof fir, video, &a) && a.report && a.pli == 1 && !a.nack);
+	both[0] = 0xa2; /* padding belongs only to the final packet */
+	both[sizeof rr - 1] = 4;
+	CHECK(!rtcp_read(both, sizeof rr + sizeof fir, video, &a) && !a.report && !a.pli);
+	CHECK(rtcp_read(fir, sizeof fir, video, &a) && a.pli == 1 && !a.nack && !a.report);
+	fir[3] = 3;
+	CHECK(!rtcp_read(fir, 16, video, &a) && !a.pli);
+	fir[0] = 0x81;
+	fir[3] = 1;
+	CHECK(!rtcp_read(fir, 8, video, &a) && !a.pli);
+}
+
 static void rtcp_stranger(void)
 {
 	static const uint8_t PLI[12] = { 0x81, 206, 0, 2, 0, 0, 0, 1, 0x5a, 0x76, 0, 1 };
@@ -292,20 +398,20 @@ static void rtcp_stranger(void)
 	rtp_stream s = { .ssrc = 7, .packets = 3, .octets = 99 };
 	rtcp_asks a;
 
-	CHECK(rtcp_read(PLI, sizeof PLI, &a) && a.pli == 1 && a.nack == 0);
+	CHECK(rtcp_read(PLI, sizeof PLI, s.ssrc, &a) && a.pli == 1 && a.nack == 0);
 	memcpy(two, NACK, 16); memcpy(two + 16, PLI, 12);
-	CHECK(rtcp_read(two, sizeof two, &a) && a.pli == 1 && a.nack == 1);
+	CHECK(rtcp_read(two, sizeof two, s.ssrc, &a) && a.pli == 1 && a.nack == 1);
 	for (size_t n = 0; n < sizeof two; n++)
-		if (n != 16) CHECK(!rtcp_read(two, n, &a));
+		if (n != 16) CHECK(!rtcp_read(two, n, s.ssrc, &a));
 	rtcp_report(&s, 0x0102030405060708ull, 42, sr);
-	CHECK(rtcp_read(sr, sizeof sr, &a) && !a.pli && !a.nack && sr[1] == 200 && sr[11] == 4 && sr[27] == 99);
+	CHECK(rtcp_read(sr, sizeof sr, s.ssrc, &a) && !a.pli && !a.nack && sr[1] == 200 && sr[11] == 4 && sr[27] == 99);
 	for (int k = 0; k < 200000; k++) {
 		const size_t n = rnd() % 200;
 		uint8_t *r = malloc(n + 1);
 
 		for (size_t i = 0; i < n; i++) r[i] = (uint8_t)rnd();
 		if (n && (k & 1)) { r[0] = (uint8_t)(0x80 | (r[0] & 31)); if (n > 3) r[2] = 0, r[3] &= 15; }
-		rtcp_read(r, n, &a);
+		rtcp_read(r, n, s.ssrc, &a);
 		free(r);
 	}
 }
@@ -372,8 +478,10 @@ int main(void)
 	stun_stranger();
 	sdp_known();
 	sdp_firefox();
+	sdp_data();
 	sdp_stranger();
 	rtp_known();
+	rtcp_reception();
 	rtcp_stranger();
 	srtp_known();
 	if (fails) { printf("zystream-check: %d failed\n", fails); return 1; }

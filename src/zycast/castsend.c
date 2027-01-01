@@ -12,6 +12,7 @@ void castsend_start(castsend *c, const cast_stream *s, int delay_ms)
 	c->checkpoint = -1;
 	c->key = -1;
 	c->delay_ms = delay_ms;
+	c->sample_ms = -1;
 }
 
 static void forget(castsend_frame *f)
@@ -77,14 +78,42 @@ bool castsend_frame_out(castsend *c, const uint8_t *plain, size_t n, bool whole,
 	return true;
 }
 
+/* Now, less when our report left, less how long the receiver held it. */
+static int trip_ms(const cast_feedback *f, uint32_t ntp_mid)
+{
+	const uint32_t trip = ntp_mid - f->lsr - f->dlsr;
+
+	return f->timed && trip < 0x80000000u ? (int)((uint64_t)trip * 1000 >> 16) : -1;
+}
+
+bool castsend_pressure(const castsend *c, const cast_feedback *f, uint32_t ntp_mid, int *pressure)
+{
+	const bool timed = trip_ms(f, ntp_mid) >= 0;
+	const bool checkpoint = f->has && f->checkpoint == (uint8_t)c->checkpoint;
+	const int64_t waiting = c->next - c->checkpoint - 1;
+
+	/* An unchanged checkpoint is meaningful: the queue can grow behind it.
+	 * Only a new measurement counts. Between timed reports the last RTT
+	 * remains independent of the queue, however often the TV replies. */
+	if (!c->any || (!timed && !checkpoint)) return false;
+	if (c->sample_ms > CAST_SLOW_RTT_MS || waiting > CAST_SLOW_FRAMES) *pressure = 1;
+	else if (waiting < CAST_WELL_FRAMES &&
+	         (c->sample_ms < 0 ? checkpoint : c->sample_ms < CAST_WELL_RTT_MS)) *pressure = -1;
+	else *pressure = 0;
+	return true;
+}
+
 bool castsend_heard(castsend *c, const cast_feedback *f, uint32_t ntp_mid, int64_t now_ms, castsend_out out, void *ctx)
 {
-	if (f->timed) {
-		/* Now, less when our report left, less how long the receiver held it */
-		const uint32_t trip = ntp_mid - f->lsr - f->dlsr;
-		const int ms = (int)((uint64_t)trip * 1000 >> 16);
-
-		if (trip < 0x80000000u) c->rtt_ms = ms > c->delay_ms ? c->delay_ms : ms;
+	const int ms = trip_ms(f, ntp_mid);
+	if (ms >= 0) {
+		c->rtt_ms = ms > c->delay_ms ? c->delay_ms : ms;
+		c->sample_ms = ms;
+		c->sample_at = now_ms;
+	} else if (now_ms < c->sample_at || now_ms - c->sample_at >= 2 * CAST_REPORT_MS) {
+		/* One missed report is allowed. Without fresh timing evidence
+		 * only checkpoints can tell us about congestion or recovery. */
+		c->sample_ms = -1;
 	}
 	if (f->has && c->next > 0) {
 		const int64_t last = c->next - 1;

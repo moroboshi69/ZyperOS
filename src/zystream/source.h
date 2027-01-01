@@ -46,6 +46,11 @@ typedef enum { SRC_TEST, SRC_CAPTURE, SRC_FILE } src_kind;
  * the test; `fps` the most pictures a second wanted, `half` the size. */
 bool src_open(src_kind kind, const char *where, int fps, bool half);
 bool src_open_choice(src_kind kind, const char *where, int fps, bool half, bool show_sensitive);
+/* For a negotiated RGB viewer. Only the same signed image or privacy
+ * card selected by src_next is available, never the capture's raw slot. */
+bool src_open_rgb(src_kind kind, const char *where, int fps, bool half, bool show_sensitive, bool rgb);
+const uint8_t *src_rgb(int *w, int *h);
+void src_yuv(const src_picture *p);
 void src_close(void);
 bool src_is_open(void);
 
@@ -57,6 +62,10 @@ int  src_wait_ms(void);
 /* The newest picture not given yet; false for none. It stays valid until the
  * next call. Pictures a slow reader did not take are skipped, never queued. */
 bool src_next(src_picture *p);
+
+/* The last src_next changed between picture, private card and unseen.
+ * Give it priority over any network rate limit. */
+bool src_privacy_changed(void);
 
 /* The last picture given, once more, as shown now: the capture gives no
  * picture twice, so a screen that stands still gives none, and a viewer who

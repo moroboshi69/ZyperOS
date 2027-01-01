@@ -239,6 +239,7 @@ plat_resident_on_disk
 plat_resident_on_hotkey
 plat_resident_on_idle a hook set: one pointer
 plat_resident_on_loading
+plat_resident_on_overlay a hook set: one pointer
 plat_resident_on_progress
 plat_resident_on_quick
 plat_resident_on_rate

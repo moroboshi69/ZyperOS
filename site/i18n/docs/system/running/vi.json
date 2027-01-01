@@ -22,7 +22,6 @@
  "It runs": "Khi nào chạy",
  "Draws the first picture, until the launcher takes the screen. It is the first line of the list.": "Vẽ hình đầu tiên, cho đến khi launcher nhận màn hình. Đây là dòng đầu tiên của danh sách.",
  "At the start": "Lúc khởi động",
- "Pets the chip's hardware watchdog, so that a handheld which stops is reset and not left frozen.": "Đều đặn báo cho watchdog phần cứng của chip, để máy bị treo sẽ được reset thay vì đứng im mãi.",
  "Always": "Luôn luôn",
  "Mounts the games drive. On a new card's first start it makes it.": "Gắn (mount) ổ trò chơi. Ở lần khởi động đầu tiên của thẻ mới, nó tạo ổ này.",
  "Once, at the start": "Một lần, lúc khởi động",
@@ -57,7 +56,8 @@
  "For": "Dành cho",
  "Where its code is": "Mã của nó ở đâu",
  "MP4, the player of music and video: the half that plays.": "MP4, trình phát nhạc và video: phần làm việc phát.",
- "A second player for an NES game, in a phone's browser.": "Người chơi thứ hai cho trò chơi NES, trong trình duyệt trên điện thoại.",
+ "Pairs two handhelds for a <a href=\"/docs/system/zypernet/\">ZyperNet</a> match or serves the Nintendo DS guest page.": "Ghép đôi hai máy để chơi qua <a href=\"/docs/system/zypernet/\">ZyperNet</a> hoặc cung cấp trang dành cho khách chơi Nintendo DS.",
+ "Serves the Player 2 page and receives browser input for supported games. The handheld profile must enable <code class=\"nb\">player2</code>.": "Cung cấp trang Người chơi 2 và nhận thao tác từ trình duyệt cho các trò chơi được hỗ trợ. Hồ sơ của máy phải bật <code class=\"nb\">player2</code>.",
  "Sync, while the player has it on. The launcher stops it while a game runs, so that it takes no processor time, and lets it go on after.": "Đồng bộ, khi người chơi đang bật. Launcher tạm dừng nó khi trò chơi đang chạy, để nó không tốn thời gian xử lý, và cho chạy tiếp sau đó.",
  "<code class=\"nb\">src/syncd.c</code> starts it": "<code class=\"nb\">src/syncd.c</code> khởi động nó",
  "Private Network with Meshnet: it joins the handheld to the player's own Meshnet. The launcher talks to it on a Unix socket, and stops it while a game runs.": "Mạng riêng với Meshnet: nó đưa máy cầm tay vào Meshnet riêng của người chơi. Launcher nói chuyện với nó qua một Unix socket, và dừng nó khi trò chơi đang chạy.",
@@ -67,6 +67,7 @@
  "System Update: it checks, fetches and stages an update.": "Cập nhật hệ thống: kiểm tra, tải về và chuẩn bị sẵn bản cập nhật.",
  "SSH, when File Transfer or Developer Mode asks for it. A release has no SSH running otherwise.": "SSH, khi Truyền tệp hoặc Chế độ nhà phát triển yêu cầu. Ngoài ra, bản phát hành không chạy SSH.",
  "The system image": "Image hệ thống",
+ "For Nintendo DS, the resident Diatom process handles wireless play. For other matches between handhelds, <code class=\"nb\">src/resident.c</code> stops the resident and starts Diatom with <code class=\"nb\">--zypernet</code>.": "Với Nintendo DS, tiến trình Diatom thường trú xử lý chế độ chơi không dây. Với các trận khác giữa hai máy, <code class=\"nb\">src/resident.c</code> dừng tiến trình thường trú rồi chạy Diatom với <code class=\"nb\">--zypernet</code>.",
  "A port takes the whole handheld, so the launcher is not running then, and Diatom is stopped. What runs in their place:": "Port chiếm trọn máy, nên lúc đó launcher không chạy, còn Diatom đã bị dừng. Thay vào đó, những thứ sau chạy:",
  "<strong>the port itself,</strong>": "<strong>chính port đó,</strong>",
  "<strong><code class=\"nb\">portkeys</code>:</strong> it keeps the volume keys and <kbd class=\"key\">POWER</kbd> working, and shows the bar that says what they did. On <kbd class=\"key\">MENU</kbd> it shows the in-game menu over the port.": "<strong><code class=\"nb\">portkeys</code>:</strong> nó giữ cho các phím âm lượng và <kbd class=\"key\">POWER</kbd> vẫn hoạt động, và hiện thanh cho biết các phím đã làm gì. Khi bấm <kbd class=\"key\">MENU</kbd>, nó hiện menu trong trò chơi đè lên port.",
@@ -83,7 +84,6 @@
  "<kbd class=\"key\">MENU</kbd> and <kbd class=\"key\">START</kbd> held, back to the home.": "Giữ <kbd class=\"key\">MENU</kbd> và <kbd class=\"key\">START</kbd> để về màn hình chính.",
  "The card as a USB drive on a computer.": "Dùng thẻ làm ổ USB trên máy tính.",
  "The mark that lets a charger, plugged in during a power off, start the charging screen.": "Dấu cho phép bộ sạc, khi cắm vào lúc đang tắt máy, mở màn hình sạc.",
- "<code class=\"nb\">sd/pixel2/device.sh</code> has all eight on. <code class=\"nb\">sd/r36s/device.sh</code> has <code class=\"nb\">HAS_PORT_TURN</code> off: its panel is not turned.": "<code class=\"nb\">sd/pixel2/device.sh</code> bật cả tám công tắc. <code class=\"nb\">sd/r36s/device.sh</code> để <code class=\"nb\">HAS_PORT_TURN</code> tắt: màn hình của máy này không bị lắp xoay.",
  "The order matters, because a game may be running:": "Thứ tự là quan trọng, vì có thể đang có trò chơi chạy:",
  "<code class=\"nb\">launch.sh</code> is stopped first. It would start the launcher again the moment the launcher goes.": "<code class=\"nb\">launch.sh</code> bị dừng trước tiên. Nếu không, nó sẽ khởi động lại launcher ngay khi launcher vừa thoát.",
  "The launcher, <code class=\"nb\">mp4d</code> and Diatom are asked to end. Diatom saves the running game when it is asked, and the script waits up to 2 seconds for it.": "Launcher, <code class=\"nb\">mp4d</code> và Diatom được yêu cầu kết thúc. Diatom lưu trò chơi đang chạy khi được yêu cầu, và script chờ nó tối đa 2 giây.",
@@ -92,5 +92,7 @@
  "The handheld powers off. If a charger was plugged in during this, it starts again onto the charging screen.": "Máy tắt. Nếu bộ sạc được cắm vào trong lúc này, máy bật lại vào màn hình sạc.",
  "<strong>A new program that the launcher needs</strong> is started by the launcher when it needs it, and stopped after. It is not a new line in <code class=\"nb\">launch.sh</code>.": "<strong>Một chương trình mới mà launcher cần</strong> thì do launcher khởi động khi cần, và dừng sau đó. Nó không phải là một dòng mới trong <code class=\"nb\">launch.sh</code>.",
  "<strong>A new program that must run with no launcher,</strong> as <code class=\"nb\">zyhome</code> does, is a line in <code class=\"nb\">launch.sh</code> behind a switch of <code class=\"nb\">device.sh</code>.": "<strong>Một chương trình mới phải chạy được khi không có launcher,</strong> như <code class=\"nb\">zyhome</code>, là một dòng trong <code class=\"nb\">launch.sh</code> nằm sau một công tắc của <code class=\"nb\">device.sh</code>.",
- "<strong>A new program of the system</strong> is a package of plastron with a line in the list of <code class=\"nb\">init</code>, and it needs a system update to reach a handheld.": "<strong>Một chương trình mới của hệ thống</strong> là một package của plastron kèm một dòng trong danh sách của <code class=\"nb\">init</code>, và cần một bản cập nhật hệ thống để đến được máy cầm tay."
+ "<strong>A new program of the system</strong> is a package of plastron with a line in the list of <code class=\"nb\">init</code>, and it needs a system update to reach a handheld.": "<strong>Một chương trình mới của hệ thống</strong> là một package của plastron kèm một dòng trong danh sách của <code class=\"nb\">init</code>, và cần một bản cập nhật hệ thống để đến được máy cầm tay.",
+ "Pets the chip's hardware watchdog, so that a handheld which stops is reset and not left frozen.": "Đều đặn báo cho watchdog phần cứng của chip, để máy bị treo sẽ được reset thay vì đứng im mãi.",
+ "<code class=\"nb\">sd/pixel2/device.sh</code> has all eight on. <code class=\"nb\">sd/r36s/device.sh</code> has <code class=\"nb\">HAS_PORT_TURN</code> off: its panel is not turned.": "<code class=\"nb\">sd/pixel2/device.sh</code> bật cả tám công tắc. <code class=\"nb\">sd/r36s/device.sh</code> để <code class=\"nb\">HAS_PORT_TURN</code> tắt: màn hình của máy này không bị lắp xoay."
 }

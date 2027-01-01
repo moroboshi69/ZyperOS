@@ -1,0 +1,43 @@
+# The phone's local presentation mode. For DS the separate Screens group
+# selects which emulated LCD to show. No choice changes the game itself.
+[play.display.standard]
+note = Show the normal pad beside or under the game.
+en = Standard
+zh-Hans = 标准
+es = Estándar
+pt-BR = Padrão
+fr = Standard
+de = Standard
+ja = 標準
+it = Standard
+vi = Tiêu chuẩn
+ko = 기본
+ru = Обычный
+
+[play.display.overlay]
+note = Show the translucent pad over the larger game picture.
+en = Overlay
+zh-Hans = 叠加按键
+es = Superposición
+pt-BR = Sobreposição
+fr = Superposition
+de = Überlagert
+ja = 重ねて表示
+it = Sovrapposizione
+vi = Lớp phủ
+ko = 오버레이
+ru = Поверх игры
+
+[play.display.screen]
+note = Hide the virtual pad. The Screens button stays accessible to bring it back.
+en = Screen Only
+zh-Hans = 仅画面
+es = Solo pantalla
+pt-BR = Só a tela
+fr = Écran seul
+de = Nur Bildschirm
+ja = 画面のみ
+it = Solo schermo
+vi = Chỉ màn hình
+ko = 화면만
+ru = Только экран

@@ -5,8 +5,9 @@ game's own core (my decision of 2026-11-27, DESIGN.md 11.72), in desk
 mode's launcher on a card of its own, driven as a person would:
 
   - A game on the Game Boy shelf, which runs on mgba (the shelf's choice),
-    has the Link Cable row; A on it asks Restart on Gambatte, Cancel first
-    and B the same: nothing changes.
+    has the Link Cable on its Multiplayer page; A on it asks Restart on
+    Gambatte, Cancel first and B the same: nothing changes, and the menu is
+    back on its Multiplayer row.
   - Restart: the game stops and starts again on gambatte, and the Link
     Cable page opens over it at once; the database holds gambatte for that
     game alone (core.GB.<file>), the shelf's core is still mgba.
@@ -221,20 +222,34 @@ def main():
         ck(wait_for("launch: Game Boy/Link One.gb on mgba", 8), "it starts on mgba, the shelf's choice",
            since()[-300:])
         ck(plays(n), "the game has the keys", drawn())
-        # MENU, Link Cable (after Quick Slot), A: the question
+        # MENU, Multiplayer (after Quick Slot), Link Cable, A: the question
+        def link_row():
+            """From the menu's Multiplayer row, its page and down to the Link
+            Cable: True once the cursor is there"""
+            tap("a")
+            if not shows(gk.HUB_ROW, gk.HUB_FIRST):
+                return False
+            for row in ("Phone or Computer", "USB Controller", gk.LINK_ROW):
+                tap("down")
+                if not shows(gk.HUB_ROW, row):
+                    return False
+            return True
+
         tap("menu")
         ck(shows("Game", gk.FIRST_ROW), "MENU opens its menu", drawn())
-        for row in ("Save", "Load", "Quick Slot", gk.LINK_ROW):
+        for row in ("Save", "Load", "Quick Slot", gk.HUB_ROW):
             tap("down")
             ck(shows("Game", row), f"Down: {row}", drawn())
         here()
+        ck(link_row(), "A opens Multiplayer, and Down goes to its Link Cable", drawn())
         tap("a")
         ck(shows("Restart on Gambatte", "Cancel") and "now runs on" not in since(),
            "A asks first, Cancel under the cursor: nothing restarted yet", drawn())
         ask(f"shot {tmp}/ask.png")
         tap("b")   # B: Cancel
-        ck(shows("Game", gk.LINK_ROW) and "now runs on" not in since() and db_core("core.GB.Link One.gb") is None,
+        ck(shows("Game", gk.HUB_ROW) and "now runs on" not in since() and db_core("core.GB.Link One.gb") is None,
            "B on the question: Cancel, nothing kept, no restart", drawn())
+        ck(link_row(), "Multiplayer's Link Cable again", drawn())
         tap("a")             # the question again, from the row
         ck(shows("Restart on Gambatte", "Cancel"), "A asks again", drawn())
         tap("right")

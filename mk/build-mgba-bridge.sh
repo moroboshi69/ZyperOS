@@ -14,7 +14,7 @@
 #   fork, github.com/libretro/mgba, unsynced since 2026-08-06.
 #
 # So this builds libretro's own tree at the exact commit the pin is built from,
-# applies upstream's own fixes and one patch of ours, and hardens it to match
+# applies upstream's own fixes and two patches of ours, and hardens it to match
 # the official build. Since the bridge exists anyway, it carries two more of
 # upstream's fixes for bugs the pinned tree has, each as upstream wrote it:
 #
@@ -34,9 +34,12 @@
 # a state holds does not change, nor the version the core says it is.
 # mk/mgba-save-check.sh holds the core to it.
 #
+# mk/patches/mgba-zypernet-hint.patch reports a GBA Multi SIO start to
+# Diatom. The linked two-board core has its own build and no such hook.
+#
 # WHEN LIBRETRO SYNCS: restore the `fetch_core mgba` line in fetch-vendor.sh,
 # delete this script, and verify a save state made on this core still loads on
-# the official one, and that the synced tree has all three fixes and the patch
+# the official one, and that the synced tree has all three fixes and the save patch
 # (mk/mgba-save-check.sh on the official core).
 #
 # Needs: docker. Its image is mk/mgba-bridge.Dockerfile, built here; after
@@ -50,7 +53,7 @@ PIN=e31759b24e7a4e3899285ff720d7b573ac328ae7   # libretro/mgba, what CORES.md pi
 FIXES="543a197582c30364584d773a974d7f991892fa43:src/gb/mbc.c
 685023e05d90d87050fb357f46f7bd2d907083f5:src/gba/audio.c
 8485192285a42e8c4d68c0d372ef9c1b6008d80a:src/core/interface.c"
-SHA=8cd19c254cc179fc10b50c441669906267c5581db794c5798c37a930160511fc   # the core this builds
+SHA=677b84899abc31e675314d92aa97177426b20dcdcb64737361b27d04239875df   # the core this builds
 
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
 docker build -q -f "$ROOT/mk/mgba-bridge.Dockerfile" -t mgba-xbuild "$ROOT/mk" >/dev/null
@@ -70,8 +73,9 @@ for fix in $FIXES; do
 	git fetch -q --depth 2 up "${fix%%:*}"
 	git show "${fix%%:*}" -- "${fix#*:}" | git apply
 done
-git checkout -q -- src/gb/core.c src/gba/core.c
+git checkout -q -- src/gb/core.c src/gba/core.c src/gba/sio.c src/platform/libretro/libretro.c
 git apply "$ROOT/mk/patches/mgba-same-save.patch"
+git apply --unidiff-zero "$ROOT/mk/patches/mgba-zypernet-hint.patch"
 # project(mGBA) declares C and CXX; there is no cross g++ in the image and the
 # libretro core is pure C, so it does not need one. perl rather than sed -i,
 # which takes a backup suffix on BSD and not on GNU - written with sed first,
@@ -84,7 +88,9 @@ grep -q '^project(mGBA C)$' CMakeLists.txt || { echo "!! CMakeLists edit failed"
 # libretro target appends $ZLIB_LIBRARIES to OS_LIB, but the bundled-zlib path
 # sets ZLIB_LIBRARY, so zlib is compiled and never linked. The core then builds,
 # loads, and dies at dlopen with "undefined symbol: crc32".
-docker run --rm -v "$SRC:/src" mgba-xbuild bash -lc '
+docker run --rm -v "$SRC:/src" \
+    -v "$ROOT/diatom/src/libretro.h:/probe/libretro.h:ro" \
+    -v "$ROOT/tools/mgba-multiplayer-check.c:/probe/check.c:ro" mgba-xbuild bash -lc '
 set -e
 HARD="-D_FORTIFY_SOURCE=2 -fstack-protector-strong -O2"
 cmake -S /src -B /src/bl -DBUILD_LIBRETRO=ON -DSKIP_LIBRARY=ON \
@@ -103,6 +109,11 @@ aarch64-linux-gnu-strip --strip-unneeded /src/bl/mgba_libretro.so
   || { echo "!! undefined crc32 - zlib did not link" >&2; exit 1; }
 [ "$(aarch64-linux-gnu-nm -D -u /src/bl/mgba_libretro.so | grep -cE "__stack_chk|_chk@")" -ge 9 ] \
   || { echo "!! not hardened - the official build has 9 such symbols" >&2; exit 1; }
+if [ "$(uname -m)" = aarch64 ]; then
+  aarch64-linux-gnu-gcc -std=gnu11 -O1 -Wall -Wextra -Werror -o /tmp/check \
+    /probe/check.c /src/bl/mgba_libretro.so -Wl,-rpath,/src/bl
+  /tmp/check
+fi
 '
 # The image is pinned by digest and its packages by snapshot, and the build
 # has no git, so the same tree gives the same bytes: two clean clones, two
@@ -121,5 +132,5 @@ mkdir -p "$ROOT/vendor/cores"
 cp "$SRC/bl/mgba_libretro.so" "$ROOT/vendor/cores/mgba_libretro.so"
 # Which patch is in it, for mk/payload.sh to hold it to (mk/core-stamp.sh)
 sh "$ROOT/mk/core-stamp.sh" write mgba
-echo "  built  mgba (bridge, $PIN +$(for fix in $FIXES; do printf ' %.7s' "$fix"; done) mgba-same-save.patch)"
+echo "  built  mgba (bridge, $PIN +$(for fix in $FIXES; do printf ' %.7s' "$fix"; done) mgba-same-save.patch mgba-zypernet-hint.patch)"
 echo "  sha256 $GOT"

@@ -596,7 +596,7 @@ void language_apply(app *a, lang l, bool keep);
 /* PANEL_SHARE: Share Screen's list of places and a TV's page
  * (src/sharepanel.h), its look in the accent */
 enum { PANEL_MENU, PANEL_HOT, PANEL_TILES, PANEL_P2, PANEL_MOVE, PANEL_TILES_GRID, PANEL_LIST,
-       PANEL_LINK, PANEL_CONFIRM, PANEL_CODE, PANEL_SHARE,
+       PANEL_LINK, PANEL_CONFIRM, PANEL_CODE, PANEL_SHARE, PANEL_MULTIPLAYER,
        PANEL_MENU_ROOT, PANEL_MENU_PAUSED };
 typedef struct {
 	bool     run;            /* ours runs now, as `mode`, and has the name (mdns) */
@@ -1041,9 +1041,14 @@ p2_link   p2_row_link(void);
  * move heard; deny while a friend's phone has player 2, or when the game
  * did not take it */
 void player2_row_step(void);
-/* "A friend can play" (src/p2.h) into the pop-ups of the game that starts now,
- * when it is one to say it over and it is not said out */
-void player2_hint(const system_cfg *q, const char *dir, const char *file);
+/* This suggestion applies only to the ordinary game in the foreground. */
+void multiplayer_hint_begin(const system_cfg *q, const char *folder, const char *file, const char *path);
+void multiplayer_hint_end(void);
+void multiplayer_hint_tick(void);
+void multiplayer_hint_submit(bool is_hint);
+void multiplayer_hint_ack(bool ok);
+bool multiplayer_hint_focus(void);
+void multiplayer_hint_dismiss(void);
 /* The Player 2 page over the paused game (src/player2_screen.c): the choice
  * of who plays player 2 at its top. True when X closed it: X is Quit from the
  * page as from the in-game menu's rows, and the caller, the menu, quits the

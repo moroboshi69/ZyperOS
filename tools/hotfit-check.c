@@ -276,6 +276,13 @@ static int pages(const face *f)
 	char away[96], line[192];
 	int smaller = 0;
 
+	static const char *DS_URL[] = { "http://zyperos.local", "http://zyperos-4.local:56396",
+	                                 "http://192.168.1.45", "http://192.168.188.188:56396" };
+	for (size_t i = 0; i < sizeof DS_URL / sizeof *DS_URL; i++)
+		smaller += column(f, "Multiplayer", (codepage_part[]){
+			{ CODEPAGE_ADDRESS, T(S_SCREENSHARE_ADDRESS), DS_URL[i], NULL },
+			{ CODEPAGE_CELLS, T(S_PLAYER2_PIN), "12345678", NULL },
+			{ CODEPAGE_WORDS, NULL, T(S_MULTIPLAYER_TRUSTED), NULL } }, 3);
 	for (size_t i = 0; i < sizeof TYPED / sizeof TYPED[0]; i++) {
 		snprintf(line, sizeof line, T(S_PLAYER2_CABLE), TYPED[i]);
 		smaller += column(f, "Share Screen over USB", (codepage_part[]){

@@ -12,7 +12,11 @@
 #include "mdns.h"
 #include "notice.h"
 #include "noticeq.h"
+#include "sha1.h"
 #include "p2.h"
+#include "link.h"
+#include "multiplayer.h"
+#include "zypernet/hint.h"
 #include "p2panel.h"
 #include "p2share.h"
 #include "panel.h"
@@ -85,6 +89,15 @@
 bool    g_shot_p2;
 p2_view g_shot_p2_view;
 
+static p2_choice next_focus;
+static bool focus_once;
+
+void player2_focus(p2_choice choice)
+{
+	next_focus = choice;
+	focus_once = true;
+}
+
 /* What the in-game menu's row says */
 p2_state p2_row_state(void)
 {
@@ -101,16 +114,22 @@ p2_link p2_row_link(void)
 	return g_shot_p2 ? g_shot_p2_view.link : p2_link_on();
 }
 
-/* Player 2 opened: a player who knows it is there is told no more */
-static void hint_over(void)
+/* One ordinary RUN. The menu can dismiss this run's suggestion
+ * without forgetting what its core reports later. */
+static struct {
+	mp_hint state;
+	char key[80], identity[112];
+} hint;
+
+void multiplayer_hint_dismiss(void)
 {
-	if (db_dev() && db_get_int(db_dev(), P2_HINT_KEY, 0) < P2_HINT_TIMES)
-		db_set_int(db_dev(), P2_HINT_KEY, P2_HINT_TIMES);
+	hint.state.armed = hint.state.visible = false;
+	hint.state.last_hint = false;
 }
 
 void player2_row_step(void)
 {
-	hint_over();
+	multiplayer_hint_dismiss();
 	if (p2_choice_now() == P2_CHOICE_PHONE) {
 		uisound_play(DS_SOUND_DENY);
 		return;
@@ -249,9 +268,11 @@ static p2_link p2_look(void)
 			g_p2_asking = false;
 			g_p2_net[0] = '\0';
 		}
-		if (g_p2_asking) p2_net_read();
 		snprintf(g_p2_net_addr, sizeof g_p2_net_addr, "%s", addr ? ip : "");
 	}
+	/* A preselected Wi-Fi route can already be live when the network
+	 * name arrives. Never reuse the name from an earlier game. */
+	if (g_p2_asking) p2_net_read();
 	g_p2_joined = addr && g_p2_net[0];
 	return p2_link_choose(p2_link_now(g_p2_adapter, p2_cable_ready(), g_p2_joined), g_p2_way, g_p2_adapter);
 }
@@ -299,10 +320,11 @@ static void p2_view_now(p2_view *v, const system_cfg *q, p2_link can, bool start
 	v->pin = p2_pin();
 	v->other = p2_other(can);
 	v->phone = p2_offered(q->core, plat_player2());
-	v->same = p2_same_on();
+	v->no_same = !p2_same_offered(q->tag);
+	v->same = !v->no_same && p2_same_on();
 	/* The USB pad: on a handheld that reads one, for a game whose console
-	 * had a second controller (Same Buttons' list) */
-	v->usb_can = plat_usb_pad() >= 0 && p2_same_offered(q->tag);
+	 * had a second controller */
+	v->usb_can = plat_usb_pad() >= 0 && p2_usb_offered(q->tag);
 	v->usb = p2_usb_on();
 	v->usb_in = plat_usb_pad() > 0;
 	v->cur = cur;
@@ -357,30 +379,111 @@ static void p2_page_stop(app *a, SDL_Texture *bg, const system_cfg *q, p2_link c
 	p2_stop();
 }
 
-void player2_hint(const system_cfg *q, const char *dir, const char *file)
+/* This is a local UI hint, never a pairing or cartridge check. Scope
+ * observations to one system and path. Use the file version and a
+ * bounded sample to reject a replacement, including a same-size game
+ * on a coarse-clock card. Never unpack an archive or hash a whole ROM.
+ * Keep game names and paths out of settings. */
+static void hint_identity(const char *tag, const char *path)
 {
-	char path[LIB_PATH * 2], name[P2_HINT_NAME];
-	int fd, said;
-	bool is;
-	nq_item it;
-
-	if (!p2_hint_for(q->tag, file, q->core, plat_player2()) || !db_dev()) return;
-	if ((said = db_get_int(db_dev(), P2_HINT_KEY, 0)) >= P2_HINT_TIMES) return;
-	snprintf(path, sizeof path, "%s/%s", dir, file);
-	if ((fd = card2io_open(path, O_RDONLY | O_CLOEXEC, 0)) < 0) return;
-	is = pread(fd, name, sizeof name, P2_HINT_AT) == (ssize_t)sizeof name && p2_hint_is(name);
+	unsigned char data[512], digest[20];
+	char hex[41], old[sizeof hint.identity];
+	struct stat st;
+	sha1_ctx sample;
+	int fd = card2io_open(path, O_RDONLY | O_CLOEXEC, 0);
+	if (fd < 0) return;
+	if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0) goto done;
+	size_t n = st.st_size < (off_t)sizeof data ? (size_t)st.st_size : sizeof data;
+	if (pread(fd, data, n, 0) != (ssize_t)n) goto done;
+	sha1_begin(&sample);
+	sha1_add(&sample, data, n);
+	/* The end of a ZIP includes its directory and entry checksums. */
+	const char *ext = strrchr(path, '.');
+	if (st.st_size > (off_t)n && ext && !strcasecmp(ext, ".zip")) {
+		if (pread(fd, data, n, st.st_size - (off_t)n) != (ssize_t)n) goto done;
+		sha1_add(&sample, data, n);
+	}
+	sha1_end(&sample, digest);
+	sha1_hex(digest, hex);
+#ifdef __APPLE__
+	const struct timespec mt = st.st_mtimespec;
+#else
+	const struct timespec mt = st.st_mtim;
+#endif
+	snprintf(hint.identity, sizeof hint.identity, "%lld %lld.%09ld %s",
+	         (long long)st.st_size, (long long)mt.tv_sec, mt.tv_nsec, hex);
+	sha1(path, strlen(path), digest);
+	sha1_hex(digest, hex);
+	snprintf(hint.key, sizeof hint.key, "mp.seen.v1.%s.%s", tag, hex);
+	if (db_get_str(db_lib(), hint.key, old, sizeof old, "") && !strcmp(old, hint.identity)) {
+		hint.state.known = true;
+		hint.key[0] = 0;   /* no repeated writes */
+	}
+done:
 	close(fd);
-	if (!is) return;
-	memset(&it, 0, sizeof it);
-	it.kind = NQ_SET;
-	it.ms = 4000;
-	it.art = TOASTART_PAD;
+}
+
+void multiplayer_hint_end(void)
+{
+	/* The resident latches MULTIPLAYER until the next RUN. Write only
+	 * after play, even when the menu was opened before the request. */
+	if (hint.key[0] && plat_resident_started() && plat_resident_multiplayer() &&
+	    !db_set_str(db_lib(), hint.key, hint.identity))
+		fprintf(stderr, "multiplayer: could not remember the game request\n");
+	memset(&hint, 0, sizeof hint);
+}
+
+void multiplayer_hint_begin(const system_cfg *q, const char *folder, const char *file, const char *path)
+{
+	memset(&hint, 0, sizeof hint);
+	if (!mp_supported(q->tag, file)) return;
+	if (!plat_player2() && !plat_link_wifi() && !plat_link_cable() && !p2_usb_offered(q->tag)) return;
+	hint.state.armed = true;
+	char players[sizeof ((game_meta *)0)->players];
+	hint.state.known = db_game_players(db_lib(), folder, file, players, sizeof players) && mp_two_players(players);
+	if (!strcmp(q->tag, "GBA") || !strcmp(q->tag, "NDS")) {
+		if (db_lib()) hint_identity(q->tag, path);
+	} else if (!hint.state.known && p2_hint_for(q->tag, file, q->core, plat_player2())) {
+		char name[P2_HINT_NAME];
+		int fd = card2io_open(path, O_RDONLY | O_CLOEXEC, 0);
+		if (fd < 0) return;
+		hint.state.known = pread(fd, name, sizeof name, P2_HINT_AT) == (ssize_t)sizeof name && p2_hint_is(name);
+		close(fd);
+	}
+}
+
+void multiplayer_hint_tick(void)
+{
+	if (!hint.state.armed || !plat_resident_has_picture() || plat_resident_stop_asked()) return;
+	bool together = p2_choice_now() != P2_CHOICE_OFF || link_state_now() != LINK_OFF;
+	bool busy = g_nq.n || (int32_t)(plat_now_ms() - g_nq.busy_until) < 0;
+	if (!mp_hint_due(&hint.state, plat_resident_started(), plat_resident_multiplayer(), together, busy)) return;
+	nq_item it = { .kind = NQ_MULTIPLAYER, .art = TOASTART_PAD, .ms = MP_HINT_MS };
 	snprintf(it.key, sizeof it.key, "MENU");
-	snprintf(it.head, sizeof it.head, "%s", T(S_PLAYER2_ROW));
+	snprintf(it.head, sizeof it.head, "%s", T(S_MULTIPLAYER_ROW));
 	snprintf(it.body, sizeof it.body, "%s", T(S_PLAYER2_HINT));
 	nq_push(&g_nq, &it);
-	db_set_int(db_dev(), P2_HINT_KEY, said + 1);
-	fprintf(stderr, "p2: a friend can play, said %d of %d\n", said + 1, P2_HINT_TIMES);
+}
+
+/* A successful overlay submission is not yet a visible suggestion. */
+void multiplayer_hint_submit(bool is_hint)
+{
+	if (hint.state.armed || hint.state.overlays || hint.state.visible || is_hint)
+		mp_hint_submit(&hint.state, is_hint);
+}
+
+void multiplayer_hint_ack(bool ok)
+{
+	if (!hint.state.overlays) return;
+	if (!mp_hint_ack(&hint.state, ok, plat_now_ms())) return;
+#ifdef ZYPEROS_DESK
+	desk_note_multiplayer_hint();
+#endif
+}
+
+bool multiplayer_hint_focus(void)
+{
+	return mp_hint_take_focus(&hint.state, plat_now_ms());
 }
 
 /* The page, from the in-game menu's row, over the paused game `bg`: true
@@ -391,11 +494,12 @@ bool player2_page(app *a, SDL_Texture *bg, const menu_style *over, void *ctx)
 	                                      a->view[a->sys_cursor].cursor)];
 	/* The choices this game has here, in the order of the page's top */
 	const p2_view has = { .phone = p2_offered(q->core, plat_player2()),
-	                      .usb_can = plat_usb_pad() >= 0 && p2_same_offered(q->tag) };
+	                      .no_same = !p2_same_offered(q->tag),
+	                      .usb_can = plat_usb_pad() >= 0 && p2_usb_offered(q->tag) };
 	p2_choice list[P2PANEL_CHOICES];
 	const int nchoice = p2_view_choices(&has, list);
 	/* The cursor starts on the one in force */
-	int at = p2_view_index(&has, p2_choice_now());
+	int at = p2_view_index(&has, focus_once ? next_focus : p2_choice_now());
 	int cur = (int)list[at];
 	p2_link can = P2_NO_LINK;
 	unsigned looked = 0;
@@ -403,7 +507,8 @@ bool player2_page(app *a, SDL_Texture *bg, const menu_style *over, void *ctx)
 	bool quit = false;
 	float k;
 
-	hint_over();
+	focus_once = false;
+	multiplayer_hint_dismiss();
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	/* Off, the network is read afresh at the first look; on, it is the one
@@ -585,6 +690,104 @@ bool player2_page(app *a, SDL_Texture *bg, const menu_style *over, void *ctx)
 	memset(&a->in, 0, sizeof a->in);
 	if (quit) fprintf(stderr, "player 2: X on the page, Quit\n");
 	return quit;
+}
+
+/* One fixed choice: the hub already selected the phone. Reuse the complete
+ * Player 2 page's route, QR, PIN, cable and connection text, but never offer
+ * Same Buttons to a linked Game Boy game. */
+static void phone_show(app *a, const system_cfg *q, p2_link can, bool closing, float k)
+{
+	p2_view v;
+	p2_bufs b;
+	menu_row rows[P2_ROWS];
+
+	p2_view_now(&v, q, can, false, closing, P2_CHOICE_PHONE);
+	v.phone = true;
+	v.usb_can = false;
+	int n = p2_rows(&v, rows, &b, plat_usb_port()->cable_hint);
+	rows[P2R_CHOICE] = rows[P2R_CHOICE + p2_view_index(&v, P2_CHOICE_PHONE)];
+	rows[P2R_CHOICE + 1] = (menu_row){0};
+	tick_tint(a);
+	draw_shelf(a);
+	ui_scrim_k(a->r, 0, k);
+	panel_show(a, PANEL_P2, T(S_MULTIPLAYER_ROW), rows, n, 0, 0, a->tint, NULL, false, 0, NULL);
+	plat_draw_osd(a->r);
+	plat_present();
+}
+
+bool player2_local_phone(app *a, const system_cfg *q, const char *core, webway *ready)
+{
+	int lv = panel_open();
+	unsigned looked = 0;
+	p2_link can = P2_NO_LINK;
+	bool connected = false, shown = false;
+	float k;
+
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	g_p2_net_addr[0] = '\0';
+	/* A fresh session after an in-game invitation already has a route.
+	 * The shelf's phone page keeps its normal automatic choice. */
+	if (ready) {
+		can = ready->kind == WEBWAY_CABLE ? P2_CABLE : webway_hot(ready) ? P2_HOTSPOT : P2_NETWORK;
+		g_p2_net[0] = '\0';
+		g_p2_asking = can == P2_NETWORK;
+		if (g_p2_asking) g_p2_asked = wifi_now_ms();
+		bool ok = p2_start_local(q->tag, core, can);
+		/* Player 2 now holds its own reference. Never bounce the USB
+		 * gadget or rebuild a hotspot between the two screens. */
+		webway_close(ready);
+		if (!ok) {
+			panel_close(a, lv, true);
+			result_message(a, T(S_MULTIPLAYER_ROW), T(S_MULTIPLAYER_FAILED));
+			return false;
+		}
+	}
+	while (!want_quit && a->running && !plat_resident_stop_asked()) {
+		unsigned now = plat_now_ms();
+		plat_input_poll(&a->in);
+		mp4_poll();
+		ui_sounds_follow();
+		levels_keys(&a->in, BOOST_HIDE);
+		if (a->in.quit_requested) { a->running = false; break; }
+		if (a->in.pressed[IN_POWER] || idle_due(a)) { plat_note_power_pressed(); break; }
+		if (menu_leaving(a) || a->in.pressed[IN_X]) break;
+		if (!panel_frame(a, lv, &k)) continue;
+		tick_theme(a);
+		if (p2_state_now() == P2_CONNECTED && (p2_guests() & 1u)) { connected = true; break; }
+		if (!looked || now - looked >= 200u || g_p2_asking) {
+			looked = now ? now : 1;
+			can = p2_look();
+		}
+		bool on = p2_state_now() == P2_WAITING || p2_state_now() == P2_CONNECTED;
+		bool change = a->in.pressed[IN_Y];
+		if (shown && (change || a->in.pressed[IN_ACCEPT])) {
+			p2_link target = change ? p2_other(can) : can;
+			if (g_p2_asking || (target == P2_NO_LINK && (change || !on))) {
+				uisound_play(DS_SOUND_DENY);
+			} else {
+				if (on) {
+					phone_show(a, q, can, true, k);
+					p2_stop();
+				}
+				if (change) g_p2_way = target;
+				bool start = change ? on : !on;
+				bool ok = !start || p2_start_local(q->tag, core, target);
+				uisound_play(!ok ? DS_SOUND_DENY : change ? DS_SOUND_MOVE :
+				             start ? DS_SOUND_ACCEPT : DS_SOUND_BACK);
+				looked = 0;
+				can = target;
+			}
+		}
+		phone_show(a, q, can, false, k);
+		shown = snap_shown() == lv;
+		ui_frame_rest(8);
+	}
+	panel_close(a, lv, true);
+	p2panel_free();
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	return connected;
 }
 
 /* ---- what Player 2 is done with (p2_ops) ---------------------------------- */

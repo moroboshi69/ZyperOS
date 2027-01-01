@@ -31,7 +31,7 @@
  "The launcher, in C": "启动器（C 语言）",
  "Diatom, a copy of the launcher's": "Diatom，启动器那份的副本",
  "<code class=\"nb\">res/web/app.css</code> and <code class=\"nb\">res/web/play/frame.css</code>": "<code class=\"nb\">res/web/app.css</code> 和 <code class=\"nb\">res/web/play/frame.css</code>",
- "The File Transfer page and the page of NES Player 2": "文件传输页面和 NES 玩家 2 页面",
+ "File Transfer and Player 2, including the Nintendo DS guest page for <a href=\"/docs/system/zypernet/\">ZyperNet</a>": "“文件传输”和“玩家 2”页面，包括 <a href=\"/docs/system/zypernet/\">ZyperNet</a> 的 Nintendo DS 客机页面",
  "ZyperOS Installer for a computer": "电脑版 ZyperOS Installer",
  "The tables of <code class=\"nb\">design/DESIGN.md</code> marked as generated": "<code class=\"nb\">design/DESIGN.md</code> 中标注为自动生成的表格",
  "A person who reads the rules": "阅读规则的人",

@@ -16,7 +16,7 @@
 # (dsperate_frameskip, auto by default) is the change our first patch made,
 # folded in upstream; it leaves out exactly the frames ours did for Diatom's
 # frameskip=late and frameskip=steady (a frame-for-frame check, 2026-11-16).
-# Plus eleven patches of ours (below).
+# Plus twelve patches of ours (below).
 #
 # PGO: DSperate commits a GCC profile with each release, made with GCC 13.3 on
 # Ubuntu 24.04 (its CI), and the wrapper's build.sh applies it. A profile only
@@ -197,6 +197,11 @@
 # added and no picture changes. mk/dsperate-bands-check.sh holds the built
 # core to it.
 #
+# The twelfth, mk/patches/dsperate-lr-multiplayer.patch, exposes local
+# wireless activity in the ordinary wrapper. It checks the same signal as
+# DSperate's own frontend and keeps it until the game unloads. No radio
+# transport or network service runs in this core. Only libretro.cpp changes.
+#
 # The result is checked before it is installed: no unversioned undefined
 # symbol (it would not dlopen), and nothing newer than plastron's glibc 2.42
 # and libstdc++ 6.0.34 (GLIBCXX_3.4.34). It needs GLIBC_2.38 and GLIBCXX_3.4.30
@@ -233,7 +238,7 @@ SRC=${SRC:-/tmp/zyperos-dsperate-lr}
 REPO=${DSPERATE_LR:-https://github.com/thwonp/dsperate-lr.git}
 LR=27b9d76fb4c900d29f9629806f316527b5da90c2   # the wrapper's newest, which pins DSperate v3.3.0
 DS=ecb27c96a80dd2c4bf31a0316f9eef9354d73e04   # DSperate v3.4.1, in place of that pin
-SHA=39574e36d2ebf30d998bf238b59ae272ff55e592185090f9635d498f844c0136
+SHA=73a76f3b87f539ec4857e7554cb89f0cd9ff1ca982fccb8c3ff033db6d007f1c
 IMAGE=dsperate-lr-cross
 PLAT=linux/amd64
 
@@ -259,6 +264,7 @@ git -C "$SRC" apply "$ROOT/mk/patches/dsperate-lr-zip-cache.patch"
 git -C "$SRC" apply "$ROOT/mk/patches/dsperate-lr-unload-jit.patch"
 git -C "$SRC" apply "$ROOT/mk/patches/dsperate-lr-hot-cold.patch"
 git -C "$SRC" apply "$ROOT/mk/patches/dsperate-lr-band-pool.patch"
+git -C "$SRC" apply "$ROOT/mk/patches/dsperate-lr-multiplayer.patch"
 docker image inspect $IMAGE >/dev/null 2>&1 ||
 	docker build --platform $PLAT -q -t $IMAGE "$SRC" >/dev/null
 
@@ -291,6 +297,8 @@ sh "$ROOT/mk/dsperate-unload-check.sh" "$SO"
 sh "$ROOT/mk/dsperate-bands-check.sh" "$SO"
 # The microphone a game hears, Diatom's (the Microphone hotkey)
 sh "$ROOT/mk/dsperate-mic-check.sh" "$SO"
+# Local multiplayer detection and reset between games (the twelfth)
+sh "$ROOT/mk/dsperate-multiplayer-check.sh" "$SO"
 GOT=$(shasum -a 256 "$SO" | cut -d' ' -f1)
 if [ "$GOT" != "$SHA" ]; then
 	echo "!! dsperate sha256 $GOT, expected $SHA" >&2
@@ -300,7 +308,7 @@ if [ "$GOT" != "$SHA" ]; then
 fi
 mkdir -p "$ROOT/vendor/cores"
 cp "$SO" "$ROOT/vendor/cores/"
-echo "  built  dsperate (dsperate-lr ${LR%${LR#???????}}, DSperate v3.4.1) + PGO + thread layout + language + clock + extended BG runs + direct frames + two 3D bands + zip cache cap + JIT dropped at unload + hot and cold code apart + 3D threads made at load, untuned ARMv8.0"
+echo "  built  dsperate (dsperate-lr ${LR%${LR#???????}}, DSperate v3.4.1) + PGO + thread layout + language + clock + extended BG runs + direct frames + two 3D bands + zip cache cap + JIT dropped at unload + hot and cold code apart + 3D threads made at load + local wireless detection, untuned ARMv8.0"
 echo "  sha256 $GOT"
 # Which patches are in it, for mk/payload.sh to hold it to: the 1.0.1 images
 # shipped a core built before the language patch (mk/core-stamp.sh)

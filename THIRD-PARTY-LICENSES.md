@@ -40,6 +40,7 @@ Diatom and for plastron, the Linux system under ZyperOS, and ZyperOS's own
   RetroArch team's notice, and so is the part of RetroAchievements' rcheevos
   it carries. The LZ4 it packs save states with is Yann Collet's, under the
   BSD 2-Clause License, its notice in Diatom's own (`Licenses/Diatom.md`).
+  Share Screen's `zystream` links the same LZ4 for lossless RGB images.
 - ZyperOS starts it as a process of its own and talks to it through a Unix
   socket. The launcher does not link to it.
 - **The Shader rows' shaders**, ported to OpenGL ES 3.0 in
@@ -89,7 +90,8 @@ that rebuilds it to the same bytes.
 | `mednafen_pce_fast_libretro.so` | TurboGrafx-16 and CD | GPL-2.0 (Mednafen-derived) | https://github.com/libretro/beetle-pce-fast-libretro at bebe2b1 (no commit in the binary; this one rebuilds the buildbot's bytes, and the file shipped is that build without its .comment section, `mk/fetch-vendor.sh`) |
 | `mednafen_ngp_libretro.so` | Neo Geo Pocket and Color | GPL-2.0 (Mednafen-derived) | https://github.com/libretro/beetle-ngp-libretro at a50d5ac |
 | `pcsx_rearmed_libretro.so` | PlayStation | GPL-2.0 | https://github.com/libretro/pcsx_rearmed at e18c574, with ZyperOS's `mk/patches/pcsx_rearmed-memcard-resume.patch` (a memory card that is the same when a state is loaded is not shown to the game as a new card), `mk/patches/pcsx_rearmed-memcard-fresh.patch` (each game starts with its own memory cards, not the last game's), `mk/patches/pcsx_rearmed-frameskip-auto.patch` (the frameskip on "auto" shows every picture while no frame is skipped), `mk/patches/pcsx_rearmed-discs.patch` (128 discs in a playlist, not 8), `mk/patches/pcsx_rearmed-pbp-first-disc.patch` (a `.pbp` with several discs starts on its own first one) and `mk/patches/pcsx_rearmed-reset.patch` (a reset after a change of disc starts the new one, where it could end in a black screen); built by `mk/build-pcsx-rearmed.sh` with the buildbot's toolchain, not by the buildbot |
-| `mgba_libretro.so` | Game Boy, Color and Advance | MPL-2.0 | https://github.com/libretro/mgba at e31759b plus mGBA's fixes 543a197, 685023e and 8485192 (https://github.com/mgba-emu/mgba) and `mk/patches/mgba-same-save.patch`; `mk/build-mgba-bridge.sh` builds it |
+| `mgba_libretro.so` | Game Boy, Color and Advance | MPL-2.0 | https://github.com/libretro/mgba at e31759b plus mGBA's fixes 543a197, 685023e and 8485192 (https://github.com/mgba-emu/mgba) with `mk/patches/mgba-same-save.patch` and `mk/patches/mgba-zypernet-hint.patch`. `mk/build-mgba-bridge.sh` builds it |
+| `mgba_zypernet_libretro.so` | Game Boy, Game Boy Color and Game Boy Advance Multiplayer | MPL-2.0 (mGBA), GPL-3.0-only (ZyperNet adapter) | https://github.com/libretro/mgba at e31759b with fixes 543a197, 685023e and 8485192 from https://github.com/mgba-emu/mgba. `mk/build-mgba-zypernet.sh` uses UTC for the cartridge clock and builds the native serial link with `tools/zypernet/gba/core.c`. |
 | `snes9x2010_libretro.so` | SNES | **Non-commercial** | https://github.com/libretro/snes9x2010 at fe690dd |
 | `snes9x_libretro.so` | SNES (the second core) | **Non-commercial** | https://github.com/libretro/snes9x at 204ea1c (Snes9x 1.63), its libretro core; built by `mk/build-small-cores.sh`, not the buildbot |
 | `mednafen_supergrafx_libretro.so` | TurboGrafx-16 and CD, and the SuperGrafx (the second core) | GPL-2.0 (Mednafen-derived) | https://github.com/libretro/beetle-supergrafx-libretro at 9c11dcd (Beetle SuperGrafx v1.29.0), its libretro core, with ZyperOS's `mk/patches/mednafen_supergrafx-second-game.patch` (the second game in one run of the core has its sound buffers) and libretro-common's CHD reader (MIT); built by `mk/build-small-cores.sh`, not the buildbot |
@@ -106,7 +108,9 @@ that rebuilds it to the same bytes.
 | `picodrive_libretro.so` | Sega CD, 32X | **Non-commercial** | https://github.com/libretro/picodrive at 1890c29 |
 | `neocd_libretro.so` | Neo Geo CD | LGPL-3.0 | https://github.com/libretro/neocd_libretro at b1e04c7 |
 | `fake08_libretro.so` | PICO-8 | MIT | https://github.com/jtothebell/fake-08 at 814991a, with plorpOS's three patches (MIT, Copyright (c) 2026 Thwonp, `mk/patches/fake08-load.patch`, `-states.patch` and `-bound-lua.patch`) and ZyperOS's `mk/patches/fake08-input-taps.patch` and `mk/patches/fake08-save-whole.patch` (its `wholesave.h` under the MPL-2.0), built by `mk/build-fake08.sh` |
-| `dsperate_libretro.so` | Nintendo DS | GPL-3.0-or-later | https://github.com/thwonp/dsperate-lr at 27b9d76, the libretro wrapper, with https://github.com/beebono/DSperate v3.4.1 (ecb27c9) in place of its submodule's v3.3.0 and the wrapper's patch to it, plus ZyperOS's `mk/patches/dsperate-lr-pgo-v341.patch` (the wrapper's patch, made for v3.4.1), `mk/patches/dsperate-lr-threads.patch`, `mk/patches/dsperate-lr-language.patch`, `mk/patches/dsperate-lr-rtc.patch`, `mk/patches/dsperate-lr-ext-bg.patch` (which adds a second patch to DSperate, extended backgrounds read from one host range) `mk/patches/dsperate-lr-frame-direct.patch`, `mk/patches/dsperate-lr-bands.patch` (which adds a third patch to DSperate, two 3D raster bands under the thread layout), `mk/patches/dsperate-lr-zip-cache.patch`, `mk/patches/dsperate-lr-unload-jit.patch`, `mk/patches/dsperate-lr-hot-cold.patch` (which adds a fourth patch to DSperate, the JIT's hot and cold code apart) and `mk/patches/dsperate-lr-band-pool.patch` (which adds a fifth patch to DSperate, the 3D raster's threads made as a game loads); built by `mk/build-dsperate.sh`, not the buildbot |
+| `dsperate_libretro.so` | Nintendo DS | GPL-3.0-or-later | https://github.com/thwonp/dsperate-lr at 27b9d76, the libretro wrapper, with https://github.com/beebono/DSperate v3.4.1 (ecb27c9) in place of its submodule's v3.3.0 and the wrapper's patch to it, plus ZyperOS's `mk/patches/dsperate-lr-pgo-v341.patch` (the wrapper's patch, made for v3.4.1), `mk/patches/dsperate-lr-threads.patch`, `mk/patches/dsperate-lr-language.patch`, `mk/patches/dsperate-lr-rtc.patch`, `mk/patches/dsperate-lr-ext-bg.patch` (which adds a second patch to DSperate, extended backgrounds read from one host range) `mk/patches/dsperate-lr-frame-direct.patch`, `mk/patches/dsperate-lr-bands.patch` (which adds a third patch to DSperate, two 3D raster bands under the thread layout), `mk/patches/dsperate-lr-zip-cache.patch`, `mk/patches/dsperate-lr-unload-jit.patch`, `mk/patches/dsperate-lr-hot-cold.patch` (which adds a fourth patch to DSperate, the JIT's hot and cold code apart) and `mk/patches/dsperate-lr-band-pool.patch` (which adds a fifth patch to DSperate, the 3D raster's threads made as a game loads), plus `mk/patches/dsperate-lr-multiplayer.patch` (local wireless detection in the ordinary wrapper); built by `mk/build-dsperate.sh`, not the buildbot |
+| `dsperate_zypernet_libretro.so` | Nintendo DS Multiplayer | GPL-3.0-or-later | `mk/build-dsperate-zypernet.sh` builds the same dsperate-lr 27b9d76, DSperate ecb27c9 and the first eleven patches of the DS core above. `tools/zypernet/ds/wrapper.patch` attaches the local radio adapter in `tools/zypernet/ds/radio.h`. |
+| `res/web/ds/ds.js` and `ds.wasm` | Nintendo DS browser guest | GPL-3.0-only combined | `mk/build-dsperate-wasm.sh` builds [DSperate](https://github.com/beebono/DSperate) ecb27c9 (GPL-3.0-or-later) with the browser host in `tools/zypernet/ds/web/` and `src/cableid.c`. The loader includes the FreeBIOS notices. |
 | `flycast2021_libretro.so` | Dreamcast, NAOMI, Atomiswave | GPL-2.0-or-later | https://github.com/metallic77/flycast at 603814c (ROCKNIX's flycast2021-lr pin, a fork of libretro's Flycast), plus ZyperOS's `mk/patches/flycast2021-postprocess-render.patch`, `mk/patches/flycast2021-disk-paths.patch`, `mk/patches/flycast2021-vmem-fd.patch` and `mk/patches/flycast2021-disc-swap.patch`; built by `mk/build-flycast2021.sh`, not the buildbot |
 | `a5200_libretro.so` | Atari 5200 | GPL-2.0 | https://github.com/libretro/a5200 at 40c6f2f |
 | `handy_libretro.so` | Atari Lynx | zlib | https://github.com/libretro/libretro-handy at bc55d46 |
@@ -251,13 +255,16 @@ BSD-3-Clause, under it) and OpenSSL for RetroAchievements and box art,
 FFmpeg (built without its GPL parts) for MP4's music, audiobooks and
 videos, with dav1d (BSD-2-Clause) for AV1 videos and libmodplug (Public
 Domain) under it, ALSA and glibc. OpenSSL (Apache-2.0) and zlib (Zlib) serve
-Share Screen's two senders too, `zystream` and `zycast`. Two libraries are
+Share Screen's two senders too, `zystream` and `zycast`. Three libraries are
 inside programs of ZyperOS's: x264 (GPL-2.0-or-later, by the x264 project,
 https://www.videolan.org/developers/x264.html), linked into `zyrec`, which
 encodes screen recordings with it, and, on the handhelds that have them, into
 `zystream` and `zycast`, whose picture it makes; and Opus (BSD-3-Clause, by
 Xiph.Org, Skype Limited and others, https://opus-codec.org), linked into
-those two, whose sound it makes. x264's "or later" lets it
+those two, whose sound it makes. `zystream` also links
+[usrsctp](https://github.com/sctplab/usrsctp/tree/c8aebc95f877c7d506942d84b40e3ae6e5cfc9c7)
+(BSD-3-Clause, Randall Stewart, Michael Tuexen and contributors) for the
+browser's optional WebRTC data channel. x264's "or later" lets it
 be used under GPL-3.0, which is the license of the programs, and Opus's and
 OpenSSL's terms are compatible with GPL-3.0. plastron's package list on the card,
 `Licenses/plastron-packages.md`, gives their versions and licenses.
@@ -496,6 +503,40 @@ Deluxe's art is CC BY 4.0.
   <https://github.com/sinusoid-studios/rhythm-land>.
 - **Freedoom: Phase 1** (Doom) by **the Freedoom project**, the Freedoom license (BSD 3-Clause),
   <https://github.com/freedoom/freedoom>.
+
+## Share Screen's data channel
+
+The upstream usrsctp license follows.
+
+```
+Copyright (c) 2015,  Randall Stewart and Michael Tuexen
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of usrsctp nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
 
 ## Sync's engine
 

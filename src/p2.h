@@ -38,7 +38,7 @@
  *
  * Which systems Player 2 is offered on, by the core that runs the game, with
  * the RetroPad buttons a guest gets (libretro's bit ids, within
- * P2S_PAD_CEILING) and how many play at once, the handheld's own player
+ * P2S_PAD_CEILING, or the separate P2S_N64 layout) and how many play at once, the handheld's own player
  * included. Diatom and p2d take both from SETPLAYER2, and the page builds its
  * pad from the buttons, so a system is added here: a row for each core of its
  * shelf in config/systems.cfg (make check-p2 names one left out), and its pad's
@@ -73,6 +73,7 @@ typedef struct {
 /* Offered for a game of the system tagged `tag` (its shelf's own system,
  * on Favorites too) */
 bool p2_same_offered(const char *tag);
+bool p2_usb_offered(const char *tag);
 
 /* The row for `core`, NULL when Player 2 is not offered on it */
 const p2_system *p2_system_of(const char *core);
@@ -239,6 +240,10 @@ void p2_use(const p2_ops *ops);
  * once it has (p2_joining: the Wi-Fi joining again after the handheld's own,
  * for 30 seconds at most); the radio stays as it is. */
 bool p2_start(const char *core, p2_link l);
+/* The local Multiplayer page alone starts a dual-handheld adapter.
+ * Ordinary mGBA and Gambatte games still have just one controller. */
+bool p2_start_local(const char *tag, const char *core, p2_link link);
+
 
 /* From every tick while it is on, in a game and in the screens over its
  * pause: the hotspot coming up and p2d after it, the cable's address and p2d
@@ -321,14 +326,9 @@ bool p2_waiting_said(p2_choice now, p2_state st);
 
 /* ---- a friend can play ---------------------------------------------------
  *
- * A game made for two, played alone, says so as it starts: "A friend can
- * play" over the game, with the key that opens the menu where Player 2 is
- * *(my pick, 2026-12-26)*. A wrong one is worse than none, so only for a game
- * known by its own words to have a second player: Fetch, by the name in its
- * cartridge. At its first two starts on a handheld, as one pop-up is easily
- * missed, and never again once Player 2 has been opened there. */
-#define P2_HINT_KEY    "p2.hint"         /* db_dev: how often it was said */
-#define P2_HINT_TIMES  2
+ * The original Fetch cartridge check still works offline. The
+ * Multiplayer menu also uses game metadata and an optional core event
+ * (src/zypernet/hint.h). Each ordinary launch has its own suggestion. */
 #define P2_HINT_AT     0x7FC0            /* the cartridge's name in the file... */
 #define P2_HINT_NAME   21                /* ...and its length */
 

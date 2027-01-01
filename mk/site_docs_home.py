@@ -12,6 +12,7 @@ ICONS = {
     '../sdk/include/zyper/zyper.h': 'pad',
     '../sdk/docs/commands.md': 'laptop',
     'system/parts.md': 'chip',
+    'system/zypernet.md': 'wifi',
     'system/start.md': 'power',
     'system/words.md': 'book',
     'contributing/find-work.md': 'magnifier',

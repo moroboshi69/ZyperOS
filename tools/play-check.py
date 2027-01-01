@@ -22,6 +22,9 @@ own: keydown, and Pointer Events of pointerType "touch". What it holds:
   - keyboard_to_pad: every key's button reaches the share (the arrows,
     Z = B, X = A, Shift = SELECT, Enter = START); X and Right together are
     0x0180, still so past the 1 s p2d lets a silent pad go, and 0 let go
+  - regular_displays: Standard, Overlay and Screen Only at 320x568 and
+    568x320. Header pixels, menu hits, active contacts, hidden controls,
+    keyboard, synthetic Gamepad API, GBA L/R and the restored picture.
   - touch_to_pad: a finger on A sets bit 8; a second on Left makes 0x0140;
     the first rolled onto B, B and Left; a finger on the d-pad's corner,
     the diagonal; and 0 once they lift
@@ -64,10 +67,9 @@ own: keydown, and Pointer Events of pointerType "touch". What it holds:
     one ends, off with its switch and remembered; two switches and the
     player's name in the bar in ten languages at 390, 360 and 320 wide
   - picture_off: switched off, Zyper falls asleep in the picture's place
-    and nothing on the page moves, the canvas holds still for a second
-    while the acks go on; off again, the page asks p2d for a KEY ('K'), and
-    the picture is the game's again from the frame it asked at, not the
-    codec's next KEY
+    and the server stops sending video. The controller still works.
+    A V1 request resumes with a complete picture, including the palette.
+    The worker and the main thread fallback must draw the same pixels.
   - left_and_back: a page left for another lets its place go at once, well
     before p2d's 5 s rule, and Back plays again
   - theme_from_handheld: the page is light or dark by the phone
@@ -164,7 +166,7 @@ LANG = 'fr'
 
 W, H, FRAMES = 256, 240, 100          # the fixture's (tools/p2codec-check.c)
 FRAME_BYTES = W * H * 4
-SHARE_SIZE = 4096 + 3 * 512 * 480 * 4 + 16384 * 2  # src/p2share.h's P2S_SIZE
+SHARE_SIZE = 4096 + 3 * 640 * 480 * 4 + 16384 * 2  # src/p2share.h's P2S_SIZE
 PAD_AT, GUESTS_AT = 24, 40             # p2s_head's pad[0] and guests (tools/p2share-check.c)
 FRAME_AT = 12                          # and frame, the newest frame's number
 
@@ -481,6 +483,8 @@ def player(say, n):
 
 def draws_the_frames(tab, rig, fixture, say):
     check(tab.until('window.p2.frame > 0'), 'the first frame was drawn')
+    check(tab.js("window.p2.worker === true && window.__video[0] === 1"),
+          'the browser negotiated ZyperNet and uses the video worker')
     first = tab.js('window.p2.frame')
     check(tab.state() == player(say, 2), f"the page says it is player 2: {tab.state()!r}")
     check(rig.guests == 1, 'p2d has the page as player 2')
@@ -492,6 +496,48 @@ def draws_the_frames(tab, rig, fixture, say):
     check(tab.until(f'window.p2.frame > {first + 150}', 30), f'frames kept coming, 150 past {first}')
     ok, why = matches(fixture, *tab.drawn())
     check(ok, f'past a periodic KEY and the fixture going round, still the right frame{": " + why if why else ""}')
+
+
+def stream_pixels(tab, root):
+    """The actual Chrome worker and the fallback, across every format and size."""
+    for ext in ('bin', 'rgba'):
+        name = 'p2codec-stream.' + ext
+        shutil.copyfile(root / 'fixture' / name, root / 'web' / 'play' / name)
+    result = tab.js("""(async () => {
+        const [file, rgba] = await Promise.all(['bin', 'rgba'].map(async ext =>
+            new Uint8Array(await (await fetch('p2codec-stream.' + ext)).arrayBuffer())));
+        const v = new DataView(file.buffer), run = new Worker('decoder.js'), local = P2Decode();
+        const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', {willReadFrequently:true});
+        let at = 0, off = 0, frames = 0;
+        try {
+            while (at < file.length) {
+                const n = v.getUint32(at, true);
+                at += 4;
+                const copy = file.slice(at, at + n).buffer;
+                const worker = new Promise((resolve, reject) => {
+                    run.onerror = reject;
+                    run.onmessage = e => resolve(e.data);
+                    run.postMessage({frame:copy}, [copy]);
+                });
+                const [a, b] = await Promise.all([worker, local.read(file.slice(at, at + n).buffer)]);
+                if (!a || !b || a.w !== b.w || a.h !== b.h) return 'dimensions at ' + frames;
+                canvas.width = a.w;
+                canvas.height = a.h;
+                ctx.putImageData(new ImageData(new Uint8ClampedArray(a.pixels), a.w, a.h), 0, 0);
+                const px = ctx.getImageData(0, 0, a.w, a.h).data, other = new Uint8Array(b.pixels);
+                for (let k = 0; k < px.length; k++)
+                    if (px[k] !== rgba[off + k] || other[k] !== rgba[off + k]) return 'pixel at ' + (off + k);
+                run.postMessage({recycle:a.pixels}, [a.pixels]);
+                local.recycle(b.pixels);
+                at += n; off += px.length; frames++;
+            }
+            return off === rgba.length && frames > 0 ? 'exact' : 'truncated';
+        } finally { run.terminate(); }
+    })()""")
+    check(result == 'exact', f'worker, canvas and fallback match every source pixel: {result}')
+    check(tab.js("displayPixels(512,224).h === 448 && displayPixels(256,448).w === 512 && "
+                 "displayPixels(512,448).w === 512 && displayPixels(512,448).h === 448"),
+          'full SNES resolution keeps the display shape on both axes')
 
 
 def keyboard_to_pad(tab, rig, fixture, say):
@@ -1083,6 +1129,201 @@ def settled(tab, metrics):
     return tab.js(LAYOUT)
 
 
+def tap(tab, target):
+    pos = tab.center(target)[:2] if isinstance(target, str) else target
+    tab.touch('touchStart', {1: pos})
+    tab.touch('touchEnd', {})
+
+
+def visible_icon(tab, selector):
+    # Read the actual header art. A blank canvas has the same CSS bounds.
+    visible = """(() => {
+        const c = document.querySelector(%s);
+        if (!c) return false;
+        const r = c.getBoundingClientRect(), p = getComputedStyle(c);
+        if (!r.width || !r.height || r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight ||
+            p.visibility !== 'visible' || p.opacity === '0') return false;
+        const hit = document.elementFromPoint(r.x+r.width/2, r.y+r.height/2);
+        if (!hit || hit.closest('button') !== c.closest('button')) return false;
+        return c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i) => i%%4 === 3 && v);
+    })()""" % json.dumps(selector)
+    assert tab.until(visible, 5), f'invisible or covered header icon {selector}'
+
+
+def screen_menu(tab, ds):
+    visible_icon(tab, '#dsscreens .view-icon canvas')
+    tap(tab, '#dsscreens .view-icon canvas')
+    assert tab.until("""!document.querySelector('#dsmenu').hidden &&
+        document.querySelector('#dsscreens').getAttribute('aria-expanded') === 'true'""", 4)
+    assert tab.js("""['standard','overlay','screen'].every(name => {
+        const e = document.querySelector('#dsmenu [data-display="'+name+'"]');
+        if (!e || !e.textContent.trim()) return false;
+        const r = e.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 &&
+               r.right <= innerWidth && r.bottom <= innerHeight &&
+               document.elementFromPoint(r.x+r.width/2, r.y+r.height/2).closest('button') === e;
+    })"""), 'display menu clipped or inaccessible'
+    assert tab.js("!!document.getElementById('dsswap')?.getClientRects().length") == ds
+
+
+def display_choice(tab, name, ds=False):
+    screen_menu(tab, ds)
+    tap(tab, f'#dsmenu [data-display={name}]')
+    assert tab.until(f"""document.getElementById('dsmenu').hidden &&
+        document.getElementById('game').dataset.display === '{name}' &&
+        document.querySelector('#dsmenu [data-display={name}]').getAttribute('aria-pressed') === 'true' &&
+        document.querySelectorAll('#dsmenu [data-display][aria-pressed=true]').length === 1""", 4), name
+
+
+def hidden_pad_input(tab, held):
+    # A keyboard and a standard browser gamepad still work without touch art.
+    tab.key('x', True)
+    assert held(A), 'keyboard A in screen-only mode'
+    tab.key('x', False)
+    assert held(0), 'keyboard release in screen-only mode'
+    tab.js("""(() => {
+        const buttons = Array.from({length:17}, () => ({pressed:false,value:0}));
+        window.testPad = {mapping:'standard', index:0, connected:true, axes:[0,0,0,0], buttons};
+        Object.defineProperty(navigator, 'getGamepads', {configurable:true, value:() => [window.testPad]});
+        buttons[0] = {pressed:true,value:1};
+        const e = new Event('gamepadconnected');
+        e.gamepad = window.testPad;
+        dispatchEvent(e);
+    })()""")
+    try:
+        assert held(B), 'gamepad B in screen-only mode'
+        tab.js("testPad.buttons[0] = {pressed:false,value:0}")
+        assert held(0), 'gamepad B release in screen-only mode'
+    finally:
+        tab.js("""(() => {
+            testPad.connected = false;
+            const e = new Event('gamepaddisconnected');
+            e.gamepad = testPad;
+            dispatchEvent(e);
+            delete navigator.getGamepads;
+            delete window.testPad;
+        })()""")
+
+
+def display_modes(tab, held, ds=False, shot=None):
+    """Run the same touch sequence on p2d and the local DS guest."""
+    def record(name):
+        if shot:
+            shot(name)
+
+    def a_opacity():
+        return tab.js("""(() => {
+            const cv = document.querySelector('#art'), r = cv.getBoundingClientRect();
+            const a = document.querySelector('#a').getBoundingClientRect();
+            const u = (a.x + a.width/2 - r.x) * cv.width/r.width;
+            const v = (a.y + a.height/2 - r.y) * cv.height/r.height;
+            return cv.getContext('2d').getImageData(Math.floor(u),Math.floor(v),1,1).data[3];
+        })()""")
+
+    def no_pen():
+        return not ds or tab.js('!(dsInput.x>=0) && !dsInput.blow')
+
+    assert tab.js("document.getElementById('game').dataset.display") == 'standard'
+    assert held(0)
+    record('standard')
+    screen_menu(tab, ds)
+    assert held(0) and no_pen()
+    # One CSS pixel outside Swap on a small landscape DS layout can
+    # dispatch pointerdown to the nearest button. Dismiss there without
+    # changing LCDs or sending a game input.
+    where = tab.js("""(() => {
+        const menu = document.getElementById('dsmenu').getBoundingClientRect();
+        const a = document.getElementById('a').getBoundingClientRect();
+        const swap = document.getElementById('dsswap').getBoundingClientRect();
+        if (swap.width && menu.right+1 < innerWidth) return [menu.right+1, swap.y+swap.height/2];
+        if (a.bottom > menu.bottom) return [a.x+a.width/2, a.bottom-4];
+        return [innerWidth-8, innerHeight-8];
+    })()""")
+    before = tab.js("document.querySelector('#dsswap')?.getAttribute('aria-pressed')")
+    assert where, 'no exposed control for dismissal'
+    tab.touch('touchStart', {1: where})
+    assert tab.until("document.querySelector('#dsmenu').hidden", 3)
+    assert held(0) and no_pen(), 'dismissal reached the game'
+    assert tab.js("document.querySelector('#dsswap')?.getAttribute('aria-pressed')") == before, 'tap outside menu swapped LCDs'
+    tab.touch('touchEnd', {})
+    display_choice(tab, 'overlay', ds)
+    record('overlay')
+    a = tab.center('#a')[:2]
+    assert 0 < a_opacity() < 255, 'overlay button is not translucent'
+    fingers = {1:a}
+    tab.touch('touchStart', fingers)
+    assert held(A) and no_pen(), 'visible A must take priority over the pen'
+    assert a_opacity() == 255, 'pressed overlay button did not light up'
+    fingers[2] = tab.center('#dsscreens .view-icon canvas')[:2]
+    tab.touch('touchStart', fingers)
+    assert tab.until("!document.querySelector('#dsmenu').hidden", 3)
+    fingers[3] = tab.center('#dsmenu [data-display=screen]')[:2]
+    tab.touch('touchStart', fingers)
+    assert tab.until("document.getElementById('game').dataset.display === 'screen'", 3)
+    assert held(0) and no_pen(), 'switch to screen-only must release held touch input'
+    tab.touch('touchCancel', {})
+    record('screen')
+    visible_icon(tab, '#dsscreens .view-icon canvas')
+    assert tab.js("""!document.querySelector('#a')?.getClientRects().length &&
+                     !document.querySelector('#dpad')?.getClientRects().length"""), 'hidden controls remain visible'
+    # The same physical location must no longer act as A.
+    tab.touch('touchStart', {1:a})
+    assert held(0), 'hidden A accepted a touch'
+    tab.touch('touchEnd', {})
+    hidden_pad_input(tab, held)
+    display_choice(tab, 'standard', ds)
+    assert tab.until("!!document.querySelector('#a')?.getClientRects().length", 3)
+    tab.touch('touchStart', {1:tab.center('#a')[:2]})
+    assert held(A) and no_pen(), 'restored A'
+    tab.touch('touchEnd', {})
+    assert held(0), 'restored A release'
+
+
+def gba_shoulders(tab, held):
+    for display in ('standard', 'overlay'):
+        if display == 'overlay':
+            display_choice(tab, display)
+        ink = tab.js(INK % json.dumps(['#l', '#r']))
+        for selector, mask in [('#l', 1024), ('#r', 2048)]:
+            assert ink[selector] >= .5, (display, ink)
+            tab.touch('touchStart', {1:tab.center(selector)[:2]})
+            assert held(mask), (display, selector)
+            tab.touch('touchEnd', {})
+            assert held(0)
+    display_choice(tab, 'standard')
+
+
+def phone_size(tab, width, height):
+    tab.dt.call('Emulation.setDeviceMetricsOverride', width=width, height=height, deviceScaleFactor=2, mobile=True)
+    # innerWidth changes before the resize handler. Wait until the actual
+    # pad canvas reflects both dimensions before starting a pen contact.
+    assert tab.until(f'''innerWidth === {width} && innerHeight === {height} &&
+        document.getElementById('art').width === {width*2} &&
+        document.getElementById('art').height === {height*2} &&
+        document.getElementById('game').classList.contains('side') === {str(width>height).lower()}''', 5)
+
+
+def regular_displays(tab, rig, fixture, say):
+    def held(bits):
+        return wait_for(lambda: rig.pad == bits, PAD_WAIT)
+
+    for w, h in [(320, 568), (568, 320)]:
+        phone_size(tab, w, h)
+        before = tab.js('p2.frame')
+        display_modes(tab, held)
+        assert tab.until(f'p2.frame > {before}', 5), 'video stopped after a display change'
+        frame, size, rgba = tab.drawn()
+        ok, why = matches(fixture, frame, size, rgba)
+        check(ok, f'{w}x{h} standard, overlay, screen-only, gamepad and restored picture {why}'.rstrip())
+        status(tab, 'S{"state":"playing","player":2,"buttons":3581}')
+        try:
+            gba_shoulders(tab, lambda bits: tab.until(f'window.__pads.at(-1) === {bits}', 5))
+            check(True, f'{w}x{h} GBA shoulders visible and active in both pad modes')
+        finally:
+            status(tab, 'S{"state":"playing","player":2,"buttons":509}')
+    phone_size(tab, 390, 844)
+
+
 def picture_size(tab, rig, fixture, say):
     upright = tab.js(LAYOUT)
     pic, view = upright['pic'], upright['view']
@@ -1234,42 +1475,71 @@ def picture_off(tab, rig, fixture, say):
     check(name[0] and name[0] == name[1] and name[2] != 'none', f"with what is so under him: {name}")
     bad = apart(tab)
     check(not bad, f'its parts on the screen and clear of each other{": " + str(bad) if bad else ""}')
-    # A frame decoding as it was switched lands: the page takes its frames
-    # one after another, each acked when it is done, so two acks on, the
-    # one that was decoding is drawn. Then still over 60 more frames, a
-    # second of the feed's, counted in the page's acks rather than slept
-    # for (2026-11-24: a loaded machine drew one after 0.3 s)
-    acks = tab.js('window.p2.acks')
-    tab.until(f'window.p2.acks >= {acks + 2}')
+    # Give both in-flight pictures a chance to arrive. Count the producer's
+    # frames, independent of what the page acknowledges.
+    check(tab.js("window.__video.at(-1) === 0"), 'the phone asked the server to stop video')
     frame, _, px = tab.drawn()
-    acks = tab.js('window.p2.acks')
-    acked = tab.until(f'window.p2.acks >= {acks + 60}')
+    acks, count = tab.js('[window.p2.acks, window.__got.length]')
+    start = rig.frame
+    tab.key('x', True)
+    check(wait_for(lambda: rig.pad == A, PAD_WAIT), 'the A button still reaches the game')
+    tab.key('x', False)
+    check(wait_for(lambda: rig.pad == 0, PAD_WAIT), 'the A button releases with video off')
+    check(wait_for(lambda: rig.frame >= start + 60, 15), 'the game advanced 60 frames')
     frame2, _, px2 = tab.drawn()
-    check(acked and frame2 == frame and px2 == px,
-          f'the canvas held still while 60 frames were acked: frame {frame}, then {frame2}; '
-          f'acks {acks}, then {tab.js("window.p2.acks")}')
+    check(frame2 == frame and px2 == px, 'the picture did not change')
+    check(tab.js(f'window.p2.acks === {acks} && window.__got.length === {count}'),
+          'the server sent no video and the phone sent no picture acknowledgments')
     check(rig.guests == 1, 'and p2d still has player 2')
-    asks, at = tab.js('window.__asks'), rig.frame
-    got = tab.js('window.__got.length')
     tab.js("document.getElementById('picture').click()")
-    check(tab.until('!' + asleep), 'Picture off switched off shows the picture again')
+    check(tab.until('!' + asleep), 'Picture on shows the picture again')
     check(tab.until(f'window.p2.frame > {frame}'), 'and frames are drawn again')
-    # Its deltas skipped, it had no frame to add the next to: it asked p2d
-    # for a KEY once, and the KEY came among the next three frames (two may
-    # have been on their way as it asked), where the codec's own could have
-    # been up to 120 frames on. Counted in frames, as they came: by the
-    # share's frame number when this side looked, a loaded machine's own
-    # slowness counted against it (2026-11-24, 45 frames in 0.75 s).
-    first = tab.js('window.p2.frame')
-    check(tab.js('window.__asks') == asks + 1, f"it asked for a KEY ('K') once: {asks}, then {tab.js('window.__asks')}")
-    after = tab.js(f'window.__got.slice({got})')
-    k = after.index('K') if 'K' in after else None
-    key = next((i - k for i in range(k + 1, len(after)) if after[i] == 3), None) if k is not None else None
-    check(key is not None and key <= 3,
-          f'and the KEY came {key} frames after it asked, wanted 3 or fewer; '
-          f'drawn again from frame {first}, {first - at} past the share when it was switched')
+    check(tab.js(f'window.__video.at(-1) === 1 && window.__got[{count}] === 3'),
+          'the first picture after V1 has KEY and PAL')
     ok, why = matches(fixture, *tab.drawn())
     check(ok, f'the right frames{": " + why if why else ""}')
+
+
+def video_modes(tab, rig, fixture, say):
+    """A worker crash, visibility changes and fallback must preserve the pad and the picture."""
+    old = tab.js('window.__opens')
+    # Deliberately hold both outstanding pictures. No decoder result can
+    # release a slot. A pad press and release must still reach the game.
+    tab.js("""window.__stalled = 0;
+        window.__savedWorker = Worker;
+        window.Worker = class {
+            postMessage() { window.__stalled++; window.__failedDecoder = this; }
+            terminate() {}
+        };
+        document.getElementById('picture').click();
+        document.getElementById('picture').click()""")
+    if not check(tab.until('window.__stalled === 2', 4), 'both video slots are waiting on the decoder'):
+        return
+    frame = tab.js('window.p2.frame')
+    tab.key('x', True)
+    check(wait_for(lambda: rig.pad == A, 2), 'A reaches the game while every picture waits')
+    tab.key('x', False)
+    check(wait_for(lambda: rig.pad == 0, 2), 'release reaches the game before the decoder runs')
+    check(tab.js('window.p2.frame') == frame, 'neither input waited on a picture')
+    tab.js('window.__failedDecoder.onerror({preventDefault(){}})')
+    check(tab.until(f'window.p2.worker === false && window.p2.frame > {frame}'),
+          'the main thread recovers after a worker failure')
+    ok, why = matches(fixture, *tab.drawn())
+    check(ok, f'the fallback draws exact pixels: {why}')
+    tab.js("window.Worker = window.__savedWorker")
+    tab.key('x', True)
+    check(wait_for(lambda: rig.pad == A, PAD_WAIT), 'the fallback still sends the pad')
+    tab.js("""Object.defineProperty(document, 'hidden', {configurable: true, value: true});
+              document.dispatchEvent(new Event('visibilitychange'))""")
+    check(wait_for(lambda: rig.pad == 0, PAD_WAIT), 'a hidden tab releases its buttons')
+    tab.key('x', False)
+    check(tab.js("window.__video.at(-1) === 0"), 'the hidden tab stops video')
+    frame = tab.js('window.p2.frame')
+    tab.js("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+    check(tab.until(f'window.__video.at(-1) === 1 && window.p2.frame > {frame}'),
+          'the visible page has a picture again')
+    ok, why = matches(fixture, *tab.drawn())
+    check(ok and tab.js('window.__opens') == old, f'the same connection still draws exact pixels: {why}')
 
 
 def sound(browser, rig, say, root):
@@ -1292,6 +1562,12 @@ def sound(browser, rig, say, root):
         tab.touch('touchEnd', {})
         check(tab.until('window.p2.sound.asked'), 'the first touch turns it on')
         check(tab.until('window.p2.sound.played > 60'), f"and it plays: {tab.js('window.p2.sound.played')} pieces")
+        tab.js("document.getElementById('picture').click()")
+        got, acks = tab.js('[window.p2.sound.played, window.p2.acks]')
+        check(tab.until(f'window.p2.sound.played > {got + 20}'), 'sound continues without the picture')
+        check(tab.js(f'window.p2.acks <= {acks + 2}'), 'only outstanding pictures can arrive in audio mode')
+        tab.js("document.getElementById('picture').click()")
+        check(tab.until(f'window.p2.acks > {acks + 3}'), 'picture and sound together again')
         heard = tab.js('window.__heard')
         rows = [(a, b) for a, b in zip(heard, heard[1:]) if abs(b[0] - a[0] - a[1]) > 1e-4]
         gaps, left = tab.js('[window.p2.sound.gaps, window.p2.sound.left]')
@@ -1396,6 +1672,7 @@ AudioBufferSourceNode.prototype.start = function (when) {
 RECORD = """window.__pads = [];
 window.__padT = [];
 window.__got = [];
+window.__video = [];
 window.__asks = 0;
 window.__buzz = [];
 navigator.vibrate = (ms) => { window.__buzz.push(ms); return true; };
@@ -1427,6 +1704,8 @@ WebSocket.prototype.send = function (data) {
         window.__asks++;
         window.__got.push('K');
     }
+    if (data instanceof Uint8Array && data[0] === 0x56)
+        window.__video.push(data[1]);
     if (data instanceof Uint8Array && data[0] === 0x4e)
         window.__pins.push(String.fromCharCode(...data.subarray(1)));
     return RealSend.call(this, data);
@@ -1916,6 +2195,7 @@ def main():
         if check(tab.open(f'{rig.origin}/play/#{PIN}', before=RECORD), 'the page came up') and \
            check(tab.js('document.documentElement.lang') == LANG, "in the handheld's language"):
             run('draws_the_frames', draws_the_frames, tab, rig, fixture, say)
+            run('stream_pixels', stream_pixels, tab, tmp)
             run('no_pin_asked', no_pin_asked, tab, rig, fixture, say)
             run('keyboard_to_pad', keyboard_to_pad, tab, rig, fixture, say)
             # The keys were pressed on a phone, which has them from there: a
@@ -1929,10 +2209,13 @@ def main():
             run('status_and_buttons', status_and_buttons, tab, rig, fixture, say)
             run('snes_pad', snes_pad, tab, rig, fixture, say)
             tab.js('typed1 = false; keyboardHere()')
+            run('regular_displays', regular_displays, tab, rig, fixture, say)
+            tab.js('typed1 = false; keyboardHere()')
             run('picture_size', picture_size, tab, rig, fixture, say)
             run('keys_guide', keys_guide, browser, rig, say)
             tab.dt.call('Page.bringToFront')
             run('picture_off', picture_off, tab, rig, fixture, say)
+            run('video_modes', video_modes, tab, rig, fixture, say)
             run('left_and_back', left_and_back, tab, rig, fixture, say)
             run('theme_from_handheld', theme_from_handheld, browser, rig.origin, tmp / 'web', say)
             run('old_browser_message', old_browser_message, browser, rig.origin, say)

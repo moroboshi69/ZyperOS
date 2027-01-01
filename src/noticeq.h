@@ -27,6 +27,7 @@ typedef enum {
 	NQ_UNLOCK,     /* an achievement earned, and mastery */
 	NQ_SET,        /* the set arrived, or "3 of 36" at the start */
 	NQ_PROGRESS,   /* a count moving */
+	NQ_MULTIPLAYER, /* contextual suggestion with MENU focus */
 } nq_kind;
 
 #define NQ_MAX   8

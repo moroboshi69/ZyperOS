@@ -57,6 +57,8 @@ void diatom_loading_progress(double frac) { (void)frac; }
 void diatom_loading_stage(loadpic_stage stage) { (void)stage; }
 void diatom_mic_reset(void) {}
 void diatom_options_forget(const void *owner) { (void)owner; }
+bool diatom_radio_attach(diatom_core *c, const char *path, unsigned seat)   /* no game here is given one */
+{ (void)c; (void)path; (void)seat; return false; }
 const char *diatom_options_get(const char *key) { (void)key; return NULL; }
 void diatom_rumble_reset(void) {}
 void diatom_sgb_apply(const unsigned char *rom, size_t size) { (void)rom; (void)size; }

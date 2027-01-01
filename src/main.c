@@ -68,6 +68,9 @@
 #include "stats.h"
 #include "sort.h"
 #include "share_screen.h"
+#include "multiplayer_screen.h"
+#include "multiplayer_local.h"
+#include "multiplayer_panel.h"
 #include "sync_screen.h"
 #include "immich_screen.h"
 #include "immichd.h"
@@ -2904,6 +2907,11 @@ void state_path(app *a, int s, const game_entry *g, char *out, size_t n)
 
 /* The hotkeys' copy of where this game's slots are (g_quick), at its launch:
  * slot_state_path's, less the slot */
+void multiplayer_quick_clear(void)
+{
+	memset(&g_quick, 0, sizeof g_quick);
+}
+
 void quick_bind(app *a, int s, const game_entry *g)
 {
 	const system_cfg *sc = &a->sys.systems[s];
@@ -4173,6 +4181,7 @@ void throttle_apply(void)
 
 /* The pop-ups over a game, further down */
 static void notice_pump(void);
+static void notice_overlay(int ms, bool hint);
 static void heat_notice(void);
 static void alone_tick(void);
 
@@ -4182,7 +4191,7 @@ static void on_game_tick(void)
 
 	/* A recording or a stream that began over the game may look, and a
 	 * pop-up from before it goes: it can name a computer */
-	if (capjoin_behind()) plat_resident_line("OVERLAY\tms=0");
+	if (capjoin_behind()) notice_overlay(0, false);
 	record_tick();
 	/* Nothing that can wait runs behind a game (src/latework.h) */
 	late_work_game();
@@ -4220,6 +4229,11 @@ static void on_game_tick(void)
 	mp4_poll();
 	plat_resident_quiet(aout_game_quiet(mp4c_playing()));
 	alone_tick();
+	/* Keep hints behind alerts and away from temporary sessions. */
+	if (g_ctl_game.on && !g_ctl_game.paused) {
+		multiplayer_hint_tick();
+		multiplayer_local_tick();
+	}
 	/* The next pop-up, once the one on screen has had its time */
 	notice_pump();
 	/* A computer on the cable that has not connected: said over the game
@@ -4431,6 +4445,16 @@ notice notice_of(const nq_item *it)
 	return n;
 }
 
+/* All writes to Diatom's single overlay, including hotkeys and clears.
+ * A successful send only submits the request. Wait for OVERLAID before
+ * offering MENU focus. There is no synchronous wait in the game loop. */
+static void notice_overlay(int ms, bool hint)
+{
+	bool sent = ms ? plat_resident_line("OVERLAY\tpath=%s\tms=%d", NOTICE_FILE, ms)
+	               : plat_resident_line("OVERLAY\tms=0");
+	if (sent) multiplayer_hint_submit(hint);
+}
+
 /* The next one, if the one on screen has had its time. From the game tick,
  * and as soon as one is queued. */
 static void notice_pump(void)
@@ -4445,7 +4469,7 @@ static void notice_pump(void)
 	if (it.bare[0] && private_on()) memcpy(it.head, it.bare, sizeof it.head);
 	n = notice_of(&it);
 	if (notice_render(&n, NOTICE_FILE, theme_index())) {
-		plat_resident_line("OVERLAY\tpath=%s\tms=%d", NOTICE_FILE, it.ms);
+		notice_overlay(it.ms, it.kind == NQ_MULTIPLAYER);
 		toast_sound(&n, true);
 	}
 }
@@ -4583,7 +4607,7 @@ static void on_cheevo_progress(int id, const char *text, int value, int target)
 static void popup_show(const notice *n)
 {
 	if (notice_render(n, NOTICE_FILE, theme_index())) {
-		plat_resident_line("OVERLAY\tpath=%s\tms=1500", NOTICE_FILE);
+		notice_overlay(1500, false);
 		toast_sound(n, true);
 	}
 	nq_hold(&g_nq, plat_now_ms(), 1500);
@@ -4638,7 +4662,7 @@ static void on_game_alone(int ms)
 	g_alone_said = 0;
 	g_alone_end = ms > 0 ? plat_now_ms() + (unsigned)ms : 0;
 	if (ms > 0 && !g_alone_end) g_alone_end = 1;
-	if (was && !g_alone_end) plat_resident_line("OVERLAY\tms=0");
+	if (was && !g_alone_end) notice_overlay(0, false);
 	alone_tick();
 }
 
@@ -5645,6 +5669,10 @@ void snap_draw(app *a, mm_pose pose)
 		codepage_panel(a, s->heading, s->rows, s->n, pose);
 		return;
 	}
+	if (s->kind == PANEL_MULTIPLAYER) {
+		multiplayer_panel(a, s->heading, s->rows, s->n, s->sel, s->accent, pose);
+		return;
+	}
 	if (s->kind == PANEL_SHARE) {
 		screenshare_panel(a, s->heading, s->rows, s->n, s->sel, s->accent, pose);
 		return;
@@ -5751,6 +5779,7 @@ void panel_show(app *a, int kind, const char *heading,
 	else if (kind == PANEL_P2) p2_panel(a, heading, rows, n, sel, accent, f.panel);
 	else if (kind == PANEL_LINK) link_panel(a, heading, rows, n, sel, accent, f.panel);
 	else if (kind == PANEL_CODE) codepage_panel(a, heading, rows, n, f.panel);
+	else if (kind == PANEL_MULTIPLAYER) multiplayer_panel(a, heading, rows, n, sel, accent, f.panel);
 	else if (kind == PANEL_SHARE) screenshare_panel(a, heading, rows, n, sel, accent, f.panel);
 	else if (kind == PANEL_MOVE) move_page(a, heading, rows, n, f.panel);
 	else if (kind == PANEL_CONFIRM) confirm_panel_draw(a, heading, rows, g_snap->marks, n, sel, fixed_w, true, f.panel);
@@ -9712,6 +9741,7 @@ int main(int argc, char *argv[])
 			share_send_app_set(argv[i + 1], argv[i + 2]);
 			i += 2;
 		}
+		else if (!strcmp(argv[i], "--multiplayer") && i + 1 < argc) multiplayer_preview = argv[++i];
 		/* --share KIND: a screen of Share Games' (src/share_screen.h) */
 		else if (!strcmp(argv[i], "--share") && i + 1 < argc) {
 			share_shot_set(argv[++i]);
@@ -11498,6 +11528,7 @@ int main(int argc, char *argv[])
 		plat_resident_on_disk(on_disk);
 		plat_resident_on_quick(on_quick);
 		plat_resident_on_hotkey(on_hotkey);
+		plat_resident_on_overlay(multiplayer_hint_ack);
 		plat_resident_on_idle(on_game_idle);
 		plat_resident_on_alone(on_game_alone);
 		g_hotkey_app = &a;

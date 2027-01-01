@@ -844,6 +844,27 @@ bool db_game_get(db *d, const char *folder, const char *file, game_meta *out)
 	return got;
 }
 
+bool db_game_players(db *d, const char *folder, const char *file, char *out, size_t n)
+{
+	sqlite3_stmt *st = NULL;
+
+	if (!out || !n) return false;
+	out[0] = '\0';
+	if (!d || !folder || !file) return false;
+	if (sqlite3_prepare_v2(d->h, "SELECT players FROM games WHERE folder=? AND file=?;",
+	                       -1, &st, NULL) != SQLITE_OK) return false;
+	sqlite3_bind_text(st, 1, folder, -1, SQLITE_TRANSIENT);
+	sqlite3_bind_text(st, 2, file, -1, SQLITE_TRANSIENT);
+	if (sqlite3_step(st) == SQLITE_ROW) {
+		const unsigned char *value = sqlite3_column_text(st, 0);
+		int len = sqlite3_column_bytes(st, 0);
+		if (value && len > 0 && (size_t)len < n && !memchr(value, 0, (size_t)len))
+			memcpy(out, value, (size_t)len + 1);
+	}
+	sqlite3_finalize(st);
+	return out[0] != '\0';
+}
+
 bool db_game_title(db *d, const char *folder, const char *file, char *out, size_t n)
 {
 	sqlite3_stmt *st = NULL;

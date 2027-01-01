@@ -92,6 +92,8 @@ group "The pieces"
 page card system docs/system/card.md
 page running system docs/system/running.md
 page game-start system docs/system/game-start.md
+page zypernet system docs/system/zypernet.md
+widget multiplayer-modes
 page saves system docs/system/saves.md
 page ports system docs/system/ports.md
 page design system docs/system/design.md

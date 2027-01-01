@@ -28,4 +28,5 @@ CHECKS += check-resident
 #| and never ends after 30 s (a clock of the check's own);
 #| and never two: the process in the pid file is a Diatom from its fork on (`src/diatompid.c`),
 #| while its exec waits for the card too, waited for by a game and ended by a restart (on Linux,
-#| with an exec held for 2 s), and another process that has the number is neither
+#| with an exec held for 2 s), and another process that has the number is neither;
+#| and a restart that finds a Diatom still there after its wait starts a new one all the same (on Linux)

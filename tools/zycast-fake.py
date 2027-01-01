@@ -110,13 +110,15 @@ def recv_all(c, n):
 class Stream:
     """The stream's receiver: one UDP socket, the OFFER's streams by their numbers"""
     live = None              # the one that runs, for SIGUSR1
-    def __init__(self, offer, lose, pli_at, sound_only=False, deaf=False, picture_only=False, name_none=False):
+    def __init__(self, offer, lose, pli_at, sound_only=False, deaf=False, picture_only=False, name_none=False, hold_video=0):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(("127.0.0.1", 0)); self.sock.settimeout(0.05)
         self.port = self.sock.getsockname()[1]
         self.lose, self.pli_at, self.stop = lose, pli_at, False
         self.by = {}
         self.deaf = deaf
+        self.release_video = time.monotonic() + hold_video
+        self.last_video_ts, self.paced = None, 0
         for st in offer["offer"]["supportedStreams"]:
             if sound_only and st["type"] == "video_source": continue
             if picture_only and st["type"] != "video_source": continue
@@ -159,6 +161,12 @@ class Stream:
             f["pieces"][piece] = d[19:]
             if len(f["pieces"]) == last + 1:
                 st["seen"] += 1; st["whole"] += key
+                if st["video"]:
+                    ts = struct.unpack(">I", d[4:8])[0]
+                    # 15 fps at 90 kHz. Measure source timestamps, not test CPU time.
+                    if self.last_video_ts is not None and 6000 <= (ts - self.last_video_ts) % 2**32 < 9000:
+                        self.paced += 1
+                    self.last_video_ts = ts
                 if (ref != (fid & 0xff)) if key else (ref != ((fid - 1) & 0xff)): st["chain"] = False
                 if fid == 0: st["first"] = b"".join(f["pieces"][i] for i in range(last + 1))
         st["top"] = max(st["top"], fid)
@@ -184,7 +192,9 @@ class Stream:
                     if k[0] > st["top"]: continue
                     self.missing[k] += 1
                     self.late += self.missing[k] == LATE_WORDS
-            out += struct.pack(">BBHII", 0x8f, 206, 4 + len(losses) // 4, st["mine"], ssrc) + b"CAST" + struct.pack(">BBH", st["cp"] & 0xff, len(losses) // 4, 200) + losses
+            # Hold only video checkpoints. Audio and RTCP timing remain live.
+            cp = -1 if st["video"] and time.monotonic() < self.release_video else st["cp"]
+            out += struct.pack(">BBHII", 0x8f, 206, 4 + len(losses) // 4, st["mine"], ssrc) + b"CAST" + struct.pack(">BBH", cp & 0xff, len(losses) // 4, 200) + losses
             if st["video"] and self.pli_at and not self.pli_sent and st["seen"] >= self.pli_at:
                 self.pli_sent = True
                 out += struct.pack(">BBHII", 0x81, 206, 2, st["mine"], ssrc)
@@ -214,9 +224,9 @@ class Stream:
             iv = bytes(x ^ y for x, y in zip(bytes(16), bytes.fromhex(v[0]["mask"])))
             r = subprocess.run(["openssl", "enc", "-d", "-aes-128-ctr", "-K", v[0]["key"], "-iv", iv.hex()], input=v[0]["first"], capture_output=True)
             first = "h264" if r.stdout[:4] == b"\0\0\0\1" and r.stdout[4] & 0x1f == 7 else "not-h264"
-        print("STREAM picture=%d sound=%d whole=%d lost=%d again=%d late=%d chain=%s first=%s" % (
+        print("STREAM picture=%d sound=%d whole=%d lost=%d again=%d late=%d chain=%s first=%s paced=%d" % (
             v[0]["seen"] if v else 0, a[0]["seen"] if a else 0, v[0]["whole"] if v else 0, self.lost, self.again, self.late,
-            "ok" if all(s["chain"] for s in self.by.values()) else "broken", first), flush=True)
+            "ok" if all(s["chain"] for s in self.by.values()) else "broken", first, self.paced), flush=True)
 
 def main():
     ap = argparse.ArgumentParser()
@@ -227,6 +237,7 @@ def main():
     ap.add_argument("--lose", type=int, default=0)
     ap.add_argument("--name-none", action="store_true")
     ap.add_argument("--pli-at", type=int, default=0)
+    ap.add_argument("--hold-video", type=float, default=0)
     ap.add_argument("--no-answer", action="store_true")
     ap.add_argument("--sound-only", action="store_true")
     ap.add_argument("--picture-only", action="store_true")
@@ -299,7 +310,7 @@ def main():
                     if a.no_answer:
                         c.sendall(frame(dst, src, ns, json.dumps({"type": "ANSWER", "seqNum": j.get("seqNum"), "result": "error", "error": {"code": 1, "description": "no"}})))
                     else:
-                        stream = Stream(j, a.lose, a.pli_at, a.sound_only, a.deaf, a.picture_only, a.name_none)
+                        stream = Stream(j, a.lose, a.pli_at, a.sound_only, a.deaf, a.picture_only, a.name_none, a.hold_video)
                         c.sendall(frame(dst, src, ns, stream.answer(j.get("seqNum"))))
                         if a.flood:
                             def flood(c=c):
@@ -324,5 +335,6 @@ def main():
             try: c.close()
             except OSError: pass
             print("GONE", flush=True)
+        if a.hold_video: return  # one measured session
 
 main()

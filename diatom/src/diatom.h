@@ -114,6 +114,17 @@ typedef struct {
 	 * this game paused (true) or going on (false), said to the other
 	 * handheld's core. NULL for every other core. */
 	void   (*link_pause)(bool);
+	/* Ordinary mGBA and DSperate only. Read on the retro_run thread. */
+	bool (*multiplayer_started)(void);
+	/* The linked mGBA core emulates both consoles on this device.
+	 * Port 1 has its own video and stereo output. */
+	const void *(*zn_screen)(unsigned, unsigned *, unsigned *, size_t *);
+	void (*zn_audio)(void (*)(const int16_t *, size_t));
+	/* The two DS consoles exchange radio packets. Each core advances
+	 * independently. Only the DS adapter can take the broker socket. */
+	bool (*zn_radio)(int, unsigned);
+	bool (*zn_radio_alive)(void);
+	bool radio_failed;
 	/* The last start was refused because the game's zip is damaged, for the
 	 * launcher's ERROR line (main.c) */
 	bool     zip_damaged;
@@ -146,6 +157,8 @@ bool diatom_pack_damaged(const char *path);
 /* core.c */
 bool diatom_core_open(diatom_core *c, const char *path);
 bool diatom_core_start(diatom_core *c, const char *rom_path);
+bool diatom_core_start_radio(diatom_core *c, const char *rom_path, const char *socket_path, unsigned seat);
+bool diatom_core_start_verified(diatom_core *c, const struct retro_game_info *game);
 /* The kinds of file the game's shelf lists ("sms,zip"; RUN kinds=, --kinds),
  * for the next diatom_core_start, NULL or "" for none said: what a zip's
  * entry is when its own name does not say (core.c, kind_by_shelf) */
@@ -640,6 +653,9 @@ typedef struct {
 	 * frame it is paused at and PAUSED. Absent or anything but "1", it runs
 	 * at once, as ever */
 	int  paused;
+	int  temporary; /* RUN temporary=1: no save, state, achievement or cheat I/O */
+	char radio[108]; /* absolute path to the launcher's private SOCK_SEQPACKET */
+	int seat;        /* 0 host, 1 guest, -1 absent, -2 malformed */
 	/* RUN novulkan=1: this game's Vulkan start crashed Diatom before
 	 * (crashline.h, draw=vulkan), so it draws with OpenGL ES */
 	int  novulkan;

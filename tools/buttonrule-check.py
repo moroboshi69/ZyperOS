@@ -42,6 +42,9 @@ EXCEPT = {
         "src/cheats_screen.c:on_key",           # its Cheats
         "src/coreopts_page.c:cop_key",          # its Core Settings
         "src/player2_screen.c:player2_page",    # its Player 2
+        "src/player2_screen.c:player2_local_phone",  # a match that waits for the phone
+        "src/multiplayer_screen.c:hub",         # its Multiplayer
+        "src/multiplayer_local.c:continue_match",    # the menu of a match
         "src/link_screen.c:link_page",          # its Link Cable
         "src/link_screen.c:link_held",          # the game held for the other handheld
         "src/link_screen.c:link_lost_ask",      # the link lost
@@ -105,9 +108,13 @@ READS = {
     "src/morelist.c:more_key": {"X": "close"},
     "src/mpage.c:bottom_menu_run": {"X": "close"},
     "src/mpage.c:mpage_run": {"X": "details", "Y": "second"},                 # the page's own, or deny
+    "src/multiplayer_local.c:continue_match": {"X": "quit"},                  # ends the match
+    "src/multiplayer_screen.c:hub": {"X": "quit"},                            # over a game only
+    "src/multiplayer_screen.c:session": {"Y": "second"},                      # the address by name or by number
     "src/nowplaying_screen.c:keys_more": {"X": "details"},                    # Lock Screen
     "src/nowplaying_screen.c:lockmore_key": {"X": "details"},                 # closes it
     "src/nowplaying_screen.c:mp4_now_screen_run": {"X": "details", "Y": "player"},
+    "src/player2_screen.c:player2_local_phone": {"X": "quit", "Y": "second"},  # Switch Wi-Fi
     "src/player2_screen.c:player2_page": {"X": "quit", "Y": "second"},        # Switch Wi-Fi
     "src/quick.c:keys": {"X": "details", "Y": "second"},                      # Play and Pause
     "src/powerscreens.c:charging_run": {"Y": "second"},                       # Charge to 100%
@@ -167,7 +174,8 @@ STAYS = {
     },
     # Two handhelds wait for each other
     "pair": {
-        "src/link_screen.c:link_held", "src/link_screen.c:link_page", "src/sync_screen.c:away_page",
+        "src/link_screen.c:link_held", "src/link_screen.c:link_page", "src/multiplayer_screen.c:input",
+        "src/sync_screen.c:away_page",
         "src/sync_screen.c:handheld_page", "src/sync_screen.c:hub_wait_page", "src/sync_screen.c:incoming_page",
         "src/sync_screen.c:page_end", "src/sync_screen.c:page_input",
         "src/share_screen.c:asking_page", "src/share_screen.c:own_join", "src/share_screen.c:page_input_guarded",
@@ -198,7 +206,8 @@ STAYS = {
         "src/powerscreens.c:chg_send_off_check", "src/powerscreens.c:lowbatt_gate",
     },
     # A page of the menu over a game that ends the game itself at POWER
-    "game": {"src/ingame_screen.c:controls_pages"},
+    "game": {"src/ingame_screen.c:controls_pages", "src/multiplayer_local.c:continue_match",
+             "src/player2_screen.c:player2_local_phone"},
     # What takes the input for MP4's screens: each of them asks (mp4_quick)
     "mp4": {"src/nowplaying_screen.c:mp4_input"},
 }

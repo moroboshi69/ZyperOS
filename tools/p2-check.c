@@ -286,7 +286,7 @@ static void ticks(unsigned ms)
 
 /* The system table: the NES's core, with its buttons and two players and
  * its frames as they always were, and the Super Nintendo's three cores, with
- * its buttons and its frames with moves; no other */
+ * its buttons and its frames with moves; and N64 with analog controls. */
 static void offered_on_its_systems(void)
 {
 	const p2_system *s = p2_system_of("fceumm"), *t = p2_system_of("snes9x2010"), *u = p2_system_of("snes9x"),
@@ -302,6 +302,10 @@ static void offered_on_its_systems(void)
 	CHECK(t && t->buttons == 0x0FFFu && t->players == 2 && t->moves);
 	CHECK(u && u->buttons == 0x0FFFu && u->players == 2 && u->moves);
 	CHECK(b && b->buttons == 0x0FFFu && b->players == 2 && b->moves);
+	CHECK(p2_usb_offered("N64") && !p2_same_offered("N64"));
+	CHECK(!p2_usb_offered("GBA") && !p2_usb_offered(NULL));
+	CHECK(p2_offered("parallel_n64", true) && p2_offered("mupen64plus_next", true) &&
+	      p2_offered("arq_n64", true) && !p2_offered("parallel_n64", false));
 	/* Nothing starts on a core it is not offered on, or with no link */
 	fresh();
 	CHECK(!p2_start("mgba", P2_HOTSPOT) && p2_state_now() == P2_OFF && g_nlog == 0);
@@ -348,8 +352,8 @@ static void offered_on_the_whole_shelf(void)
 		}
 	}
 	if (f) fclose(f);
-	/* The NES's and the Super Nintendo's */
-	CHECK(shelves == 2);
+	/* NES, Super Nintendo and N64. */
+	CHECK(shelves == 3);
 }
 
 /* Same Buttons' systems (p2.h): exactly the lab's list, by the system's
@@ -1781,11 +1785,47 @@ static void menu_joins(void)
 	CHECK(p2_usb_set(true) && p2_joins() == opened);
 }
 
+/* Only a deliberately linked handheld core gets two ports. The existing
+ * page must never give a normal mGBA cartridge a second controller. */
+static void local_profiles(void)
+{
+	static const char *const tags[] = { "NES", "SFC", "GB", "GBC", "GBA", "N64" };
+	static const char *const cores[] = { "fceumm", "snes9x2010", "mgba_zypernet", "mgba_zypernet", "mgba_zypernet", "parallel_n64" };
+	static const unsigned masks[] = { 0x01fd, 0x0fff, 0x01fd, 0x01fd, 0x0dfd, 0xfdfb };
+	for (unsigned i = 0; i < sizeof masks / sizeof masks[0]; i++) {
+		char answer[80], asked[100];
+		fresh();
+		snprintf(answer, sizeof answer, "PLAYER2\ton=1\tbuttons=0x%04X\tplayers=2", masks[i]);
+		snprintf(asked, sizeof asked, "resident SET%s", answer);
+		g_answer = answer;
+		CHECK(p2_start_local(tags[i], cores[i], P2_HOTSPOT));
+		CHECK(!strcmp(g_log[0], asked) && p2_players() == 2);
+		g_hs = HOTSPOT_UP;
+		ticks(100);
+		CHECK(!strcmp(g_log[4], i ? P2D_HOT " --moves" : P2D_HOT));
+		p2_game_over();
+		p2_stop();
+	}
+	fresh();
+	CHECK(!p2_system_of("mgba_zypernet") && !p2_system_of("mgba"));
+	CHECK(!p2_start_local("N64", "fceumm", P2_NETWORK));
+	g_answer = "PLAYER2\ton=1\tbuttons=0x0DFB\tplayers=2";
+	CHECK(!p2_start("parallel_n64", P2_HOTSPOT) && p2_state_now() == P2_FAILED);
+	CHECK(!strcmp(g_log[2], "resident SETPLAYER2\ton=0"));
+	fresh();
+	CHECK(!p2_start_local("GB", "mgba", P2_NETWORK));
+	CHECK(!p2_start_local("GBA", "gpsp", P2_NETWORK));
+	CHECK(!p2_start_local("GBC", "gambatte", P2_CABLE));
+	CHECK(!p2_start_local("NES", "mgba_zypernet", P2_HOTSPOT));
+	CHECK(g_nlog == 0);
+}
+
 int main(void)
 {
 	/* p2.c's lines are the launcher's log; the check says only what failed */
 	if (!freopen("/dev/null", "w", stderr)) return 1;
 	p2_use(&FAKE);
+	local_profiles();
 	offered_on_its_systems();
 	offered_on_the_whole_shelf();
 	link_choice();

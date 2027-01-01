@@ -24,7 +24,8 @@
  *   those are taken as they are, with a seam where the game drew on, and none
  *   is copied twice until one had no flip. NULL is a dark panel alone.
  *
- * The picture is NV12 (fbread.h's fbread_nv12, BT.601 limited, Share
+ * A lossless share takes the upright XRGB copy directly. Otherwise the
+ * picture is NV12 (fbread.h's fbread_nv12, BT.601 limited, Share
  * Screen's to_i420 numbers), as the GPU gives a DRM panel's: a third of
  * XRGB's bytes in every copy after this one, and what x264 takes as it is.
  *
@@ -72,6 +73,7 @@ static int64_t        g_first;                   /* the first picture was read, 
 static int            g_tried;
 static const char    *g_version = ZYPEROS_VERSION;
 static uint32_t       g_met;                     /* copies in which the page flipped */
+static bool           g_rgb;
 static bool           g_ask, g_signed;           /* source_sign, source_signed */
 static int            g_disp = -1, g_pw, g_ph;   /* the engine and its panel */
 
@@ -92,6 +94,9 @@ static bool sign_now(void)
 	}
 	return sunxi_layer_get(g_disp, disp_io, &c) && sunxi_sign_up(&c, g_pw, g_ph);
 }
+
+const source_queue source_pending = { 0 };
+void source_rgb(bool ask) { g_rgb = ask; }
 
 void source_sign(bool ask)
 {
@@ -183,7 +188,7 @@ static bool slot_of(const fbread_geom *g, bool half, cap_slot *is)
 	if (!fbread_size(g, half, &w, &h, &turn)) return false;
 	is->w = w;
 	is->h = h;
-	is->fmt = CAP_NV12;
+	is->fmt = g_rgb ? CAP_XRGB8888 : CAP_NV12;
 	is->aspect = fbread_aspect(w, h);
 	return cap_bytes(is) != 0;
 }
@@ -291,6 +296,10 @@ const uint8_t *source_look(bool half, cap_slot *is, double *waited)
 	}
 	/* The sign gone since: this picture has none */
 	if (g_signed) g_signed = sign_now();
+	if (g_rgb) {
+		spent_add(&g_held, g_hold);
+		return (const uint8_t *)px;
+	}
 	from = spent_now();
 	fbread_nv12(px, is->w, is->h, g_nv12);
 	spent_since(&g_yuv, from);

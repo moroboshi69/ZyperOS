@@ -2813,7 +2813,7 @@ SHOT_SETTINGS["hud-pick-corner-bottom-right"] = {"hud": "1"}
 for _kind in ("alone", "saved", "loaded", "save_failed", "srm_failed", "load_failed", "slot_empty", "no_states", "dslang",
               "corestate", "savechanged", "bios", "bios_from", "battsave", "stick_on", "stick_off", "player2_joined", "player2_left",
               "player2_stopped", "player2_same", "player2_off", "player2_same_off",
-              "player2_waiting", "player2_cable", "player2_hint", "shot", "shader", "display", "cheats", "cheats_one",
+              "player2_waiting", "player2_cable", "player2_hint", "multiplayer_radio", "shot", "shader", "display", "cheats", "cheats_one",
               "link_linked", "link_lost", "link_left"):
     EXTRA.setdefault("popup-" + _kind, ("demo", "PS1", ["--popup", _kind]))
 # A Famicom Disk System game's disk as L1 and R1 move it (src/diskpopup.h)
@@ -2896,6 +2896,17 @@ for _name, _tag, _row in (("game", "SFC", "122"), ("game-alone", "SFC", "126"), 
                           ("game-never", "N64", "122")):
     EXTRA.setdefault("speed-" + _name, ("demo", _tag, ["--screen", "games", "--hk-game", "--hotkeys", _row]))
 EXTRA.setdefault("hotkeys-ff-capture", ("demo", "PS1", ["--hotkeys", "9", "--hk-capture", "2", "--hk-key", "3"]))
+# Multiplayer and its native DS browser room. These use the launcher's
+# own panels with stand-in credentials and never open a network connection.
+for _kind in ("hub hub-n64 hub-n64phone hub-n64pad hub-gb hub-gba hub-gbpad hub-gblink hub-phone hub-dsphone "
+              "host join wifi usb guest internet webway "
+              "webcable scan manual full nearby invite hot "
+              "lobby webready websend pair send take fresh "
+              "restart restart-phone restart-pad waiting cable paused looking transfer ready lost closed content "
+              "core sync no-usb busy unavailable server internet-pair no-link").split():
+    _tag = "GB" if _kind == "no-link" else "NES"
+    EXTRA.setdefault("multiplayer-" + _kind, ("demo", _tag, ["--screen", "games", "--multiplayer", _kind]))
+
 # Player 2 (src/p2.h): its one page over a paused NES game in every state
 # (--player2), the choice of who plays player 2 at its top. Under the phone:
 # the code on the hotspot with nobody yet and its address under it, a player
@@ -2959,6 +2970,33 @@ for _name, _kind in (("gamemenu-link", "linked"), ("gamemenu-link-waiting", "wai
                      ("gamemenu-link-lost", "lost"), ("gamemenu-link-no-adapter", "no-adapter")):
     EXTRA.setdefault(_name, ("demo", "GB", ["--screen", "games", "--gamemenu", "4", "--link", _kind]))
     SHOT_SETTINGS[_name] = {"core.GB": "gambatte"}
+
+# The same Link Cable status belongs on the shared Multiplayer row on
+# Game Boy Color too. Use a real supported cartridge extension for ZyperNet.
+for _kind in ("linked", "lost"):
+    _name = "gamemenu-link-gbc-" + _kind
+    EXTRA.setdefault(_name, ("demo", "GBC", ["--screen", "games", "--gamemenu", "4", "--link", _kind]))
+    SHOT_SETTINGS[_name] = {"core.GBC": "gambatte"}
+    SHOT_FILES[_name] = _FRAME_GBC
+
+# Check each status in its own shot. An unrelated "Waiting" elsewhere
+# cannot prove that the shared Multiplayer row kept the Link Cable value.
+MULTIPLAYER_TEXT = {
+    "gamemenu-link": "link.value_linked",
+    "gamemenu-link-waiting": "link.value_waiting",
+    "gamemenu-link-lost": "link.value_lost",
+    "gamemenu-link-gbc-linked": "link.value_linked",
+    "gamemenu-link-gbc-lost": "link.value_lost",
+    "gamemenu-player2": "player2.phone_state",
+    "gamemenu-player2-cable-connected": "player2.cable_state",
+    "multiplayer-sync": "multiplayer.sync",
+    "multiplayer-no-usb": "multiplayer.no_usb",
+    "multiplayer-busy": "multiplayer.busy",
+    "multiplayer-unavailable": "multiplayer.unavailable",
+    "multiplayer-no-link": "multiplayer.no_link",
+    "multiplayer-server": "multiplayer.server",
+    "multiplayer-internet-pair": "multiplayer.lag",
+}
 
 # On mGBA (my decision, 2026-11-27): the Link Cable row on a Game Boy
 # game running on mgba, and a game's own core on its details page, on a
@@ -4138,6 +4176,11 @@ def run_language(code, shots, binary, keep, theme="light", device="pixel2", firs
                         code, name, strings_of(code).label(text), px, what, text.replace("\n", " / ")[:60]))
                 elif line.startswith("i18n: "):
                     notes.append("%s/%s: %s" % (code, name, line[6:]))
+            expected = MULTIPLAYER_TEXT.get(name)
+            if expected and not failed(r) and not any(
+                    expected in strings_of(code).ids(unescape(line[12:]))
+                    for line in r.stdout.splitlines() if line.startswith("fit: drawn: ")):
+                failures.append("%s/%s: missing %s" % (code, name, expected))
             if name == THANKS and not failed(r) and not re.search(r"^about: ([2-9]|\d\d+) windows of the page drawn$",
                                                                   r.stdout, re.M):
                 failures.append("%s/%s: the launcher does not say that it drew the page to its end" % (code, name))

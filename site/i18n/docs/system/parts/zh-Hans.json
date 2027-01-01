@@ -3,7 +3,6 @@
  "ZyperOS is four programs and a small Linux system. This page says what each one is, where its code is in the repository, and where it ends up on a handheld. Read it first: every other page names these parts.": "ZyperOS 由四个程序和一个小型 Linux 系统组成。本页说明它们各是什么、代码在仓库的何处，以及最终放在掌机的什么位置。请先读本页：其他每个页面都会提到这些部分。",
  "Languages": "编程语言",
  "C and shell, with Python for the build": "C 和 shell，构建使用 Python",
- "On a handheld": "在掌机上",
  "a read-only system image and one folder on the card": "一个只读系统镜像和存储卡上的一个文件夹",
  "The short answer": "简短回答",
  "Two places on the card": "存储卡上的两处位置",
@@ -55,6 +54,7 @@
  "<code class=\"nb\">src/device/</code>. Each handheld has its own files there.": "<code class=\"nb\">src/device/</code>。每款掌机在这里都有自己的文件。",
  "Diatom is the program that loads an emulator core and runs a game with it. It is started one time, when the handheld starts, and then waits. When you press <kbd class=\"key round\">A</kbd> on a game, the launcher gives it the screen and tells it over a socket which core, which game and which save state. So a game starts with no program to load first. <a href=\"/docs/system/game-start/\">How a game starts</a> follows it step by step.": "Diatom 是加载模拟器核心并用它运行游戏的程序。掌机启动时它启动一次，之后就一直等待。当你在某个游戏上按 <kbd class=\"key round\">A</kbd> 时，启动器把屏幕交给它，并通过套接字告诉它用哪个核心、运行哪个游戏、读取哪个即时存档。因此游戏启动时无需先加载任何程序。<a href=\"/docs/system/game-start/\">游戏如何启动</a>逐步说明了这个过程。",
  "The cores themselves are not in this repository. The build fetches each one at a set version. Diatom has its own license, the Mozilla Public License 2.0, and its own Makefile.": "核心本身不在这个仓库里。构建时会按固定版本下载每个核心。Diatom 有自己的许可证（Mozilla Public License 2.0）和自己的 Makefile。",
+ "The launcher draws the <strong>Multiplayer</strong> menu in <code class=\"nb\">src/multiplayer_screen.c</code>. <a href=\"/docs/system/zypernet/\">ZyperNet</a> connects two handhelds. It also supports a Nintendo DS guest in a browser. <code class=\"nb\">src/zypernet/profiles.h</code> maps each supported system to a core and a connection type.": "启动器在 <code class=\"nb\">src/multiplayer_screen.c</code> 中绘制“<strong>多人游戏</strong>”菜单。<a href=\"/docs/system/zypernet/\">ZyperNet</a> 可连接两台掌机，也支持另一名玩家用浏览器加入 Nintendo DS 游戏。<code class=\"nb\">src/zypernet/profiles.h</code> 为每个支持的系统指定核心和连接类型。",
  "plastron is the name of the Linux system. It is built with Buildroot. For each system image it has one folder with the kernel's settings, the device tree, the loader and the layout of the card.": "plastron 是这个 Linux 系统的名称。它用 Buildroot 构建。每个系统镜像在其中都有一个文件夹，里面是内核配置、设备树、引导加载程序和存储卡布局。",
  "A kernel option or a driver of one handheld": "某款掌机的内核选项或驱动",
  "<code class=\"nb\">plastron/buildroot/board/</code>, in that image's folder": "<code class=\"nb\">plastron/buildroot/board/</code> 中该镜像对应的文件夹",
@@ -75,5 +75,6 @@
  "The Board, zyperos.com/board, where every bug and idea is tracked.": "Board，即 zyperos.com/board，每一个问题和建议都在这里跟踪。",
  "zyperos.com. Cloudflare Pages builds it from main when a change touches one of the project's build watch paths, and <code class=\"nb\">mk/site-paths.txt</code> is that list.": "zyperos.com。当改动涉及项目的某个构建监视路径时，Cloudflare Pages 会从 main 构建它，<code class=\"nb\">mk/site-paths.txt</code> 就是这份路径清单。",
  "These pages, the player's guide, and the notes of each port.": "这些页面、玩家指南，以及每款移植的说明。",
- "Shelf, slot, port, profile, core: <a href=\"/docs/system/words/\">Words we use</a> says what each name means here, and where it lives.": "游戏列表、槽位、移植游戏、配置档案、核心：<a href=\"/docs/system/words/\">常用术语</a>说明每个名称在这里的含义及所在位置。"
+ "Shelf, slot, port, profile, core: <a href=\"/docs/system/words/\">Words we use</a> says what each name means here, and where it lives.": "游戏列表、槽位、移植游戏、配置档案、核心：<a href=\"/docs/system/words/\">常用术语</a>说明每个名称在这里的含义及所在位置。",
+ "On a handheld": "在掌机上"
 }

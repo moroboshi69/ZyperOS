@@ -401,6 +401,18 @@ void  diatom_port_present_gpu(int w, int h, diatom_rect dst, diatom_filter filte
  * a row, for the host's previews and shots. False with no GPU frame yet. */
 bool  diatom_port_gpu_read(void *xrgb, int *w, int *h, size_t cap);
 
+/* Optional game-only copy. interval returns a minimum spacing in us,
+ * UINT32_MAX for no demand. frame receives upright RGBA on a worker, or
+ * NULL if capture fails. Passing NULL to stream stops and joins the
+ * worker before the host releases its target. No calls on the core thread. */
+typedef struct {
+	void *target;
+	int max_w, max_h;
+	uint32_t (*interval)(void *target);
+	void (*frame)(void *target, const uint8_t *rgba, int w, int h);
+} diatom_gpu_stream;
+bool diatom_port_gpu_stream(const diatom_gpu_stream *stream);
+
 /* Interleaved stereo S16 at caps.audio_rate. NEVER blocks; drops on overflow.
  * A blocking write is a legitimate sync strategy but is incompatible with
  * dynamic rate control, which the measured spread of core rates makes

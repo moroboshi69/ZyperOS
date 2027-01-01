@@ -31,7 +31,7 @@
  "The launcher, in C": "ランチャー（C）",
  "Diatom, a copy of the launcher's": "Diatom（ランチャーのもののコピー）",
  "<code class=\"nb\">res/web/app.css</code> and <code class=\"nb\">res/web/play/frame.css</code>": "<code class=\"nb\">res/web/app.css</code> と <code class=\"nb\">res/web/play/frame.css</code>",
- "The File Transfer page and the page of NES Player 2": "ファイル転送のページと NES プレイヤー 2 のページ",
+ "File Transfer and Player 2, including the Nintendo DS guest page for <a href=\"/docs/system/zypernet/\">ZyperNet</a>": "「ファイル転送」と「プレイヤー 2」のページ。<a href=\"/docs/system/zypernet/\">ZyperNet</a> の Nintendo DS ゲスト用ページも含みます。",
  "ZyperOS Installer for a computer": "パソコン用の ZyperOS Installer",
  "The tables of <code class=\"nb\">design/DESIGN.md</code> marked as generated": "<code class=\"nb\">design/DESIGN.md</code> で生成と記された表",
  "A person who reads the rules": "ルールを読む人",

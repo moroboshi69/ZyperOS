@@ -74,6 +74,7 @@ import hashlib
 import http.client
 import itertools
 import math
+import json
 import mmap
 import os
 from pathlib import Path
@@ -102,13 +103,13 @@ EOF = 'eof'
 # src/p2share.h
 MAGIC = 0x50325348
 HEAD = 4096
-SLOT_BYTES = 512 * 480 * 4
+SLOT_BYTES = 640 * 480 * 4
 SIZE = HEAD + 3 * SLOT_BYTES
 PAD_MASK = 0x01FD
 PAD_AT, BEAT_AT, GUESTS_AT, SLOT_AT = 24, 36, 40, 44   # tools/p2share-check.c holds them
 
 # What the first guest of an NES game is told
-PLAYER2 = 'S{"state":"playing","player":2,"buttons":509,"sound":1}'
+PLAYER2 = 'S{"state":"playing","player":2,"buttons":509,"sound":1,"zypernet":1}'
 TAKEN = 'S{"state":"taken"}'
 # ...and with --pin, at the door (src/p2d/main.c)
 PIN_ASK = 'S{"state":"pin"}'
@@ -267,14 +268,15 @@ class Rig:
 # ---- a WebSocket client, as small as one can be --------------------------
 
 class WS:
-    def __init__(self, port, upgrade='websocket', origin='', answer=True):
+    def __init__(self, port, upgrade='websocket', origin='', answer=True, stream=False):
         """origin '' is the page's own, http://127.0.0.1:PORT; None sends none.
         answer=False sends the request and leaves the 101 to answered()."""
         self.s = socket.create_connection(('127.0.0.1', port), timeout=WAIT)
         self.key = base64.b64encode(os.urandom(16)).decode()
         if origin == '':
             origin = f'http://127.0.0.1:{port}'
-        self.s.sendall((f'GET /p2ws HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n'
+        query = '?zypernet=1' if stream else ''
+        self.s.sendall((f'GET /p2ws{query} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n'
                         + (f'Origin: {origin}\r\n' if origin is not None else '') +
                         f'Upgrade: {upgrade}\r\nConnection: Upgrade\r\n'
                         f'Sec-WebSocket-Key: {self.key}\r\nSec-WebSocket-Version: 13\r\n\r\n').encode())
@@ -294,12 +296,16 @@ class WS:
         want = base64.b64encode(hashlib.sha1((key + GUID).encode()).digest())
         check(b'Sec-WebSocket-Accept: ' + want in head, f'a wrong Sec-WebSocket-Accept: {head!r}')
 
-    def send(self, op, data):
+    @staticmethod
+    def message(op, data):
         mask = os.urandom(4)
         n = len(data)
         head = bytes([0x80 | op]) + (bytes([0x80 | n]) if n < 126 else
                                      bytes([0x80 | 126]) + struct.pack('>H', n))
-        self.s.sendall(head + mask + bytes(b ^ mask[i & 3] for i, b in enumerate(data)))
+        return head + mask + bytes(b ^ mask[i & 3] for i, b in enumerate(data))
+
+    def send(self, op, data):
+        self.s.sendall(self.message(op, data))
 
     def ack(self, frame):
         self.send(2, b'A' + struct.pack('<I', frame))
@@ -929,6 +935,269 @@ def frames_with_moves(tmp):
         ws.close()
 
 
+def picture_off(ws):
+    """Disable video and drain earlier frames through a WebSocket round trip."""
+    ws.send(2, b'V' + bytes([0]))
+    ws.send(9, b'barrier')
+    while True:
+        msg = ws.recv(WAIT)
+        check(msg and msg[0] != EOF, 'no response to the picture switch')
+        op, body = msg
+        if op == 10 and body == b'barrier':
+            return
+        if op == 9:
+            ws.send(10, body)
+        else:
+            check(op == 2 and body[:1] == b'F', f'unexpected message during V0: {body[:12]}')
+            ws.ack(struct.unpack_from('<I', body, 6)[0])
+
+
+@test
+def n64_controls(tmp):
+    mask = 0xFDFB
+    with Rig(tmp, args=['--pin', '8123'], feed_args=['--buttons', hex(mask)]) as r:
+        ws = WS(r.port, stream=True)
+        check(ws.status() == PIN_ASK, 'N64 skipped the PIN')
+        ws.pin('8123')
+        status = json.loads(ws.status()[1:])
+        check(status.get('n64') == 1 and status['picture'] == 1 and status['buttons'] == mask,
+              f'wrong N64 profile: {status}')
+        sh = Share(r.share)
+        try:
+            # One read with a quick C tap and then a signed stick held.
+            tap = b'J' + struct.pack('<Hhh', 0xffff, 0, 0)
+            held = b'J' + struct.pack('<Hhh', 0x101, -14003, 30123)
+            ws.s.sendall(ws.message(2, tap) + ws.message(2, held))
+            check(wait_for(lambda: sh.pad == 0x101 and sh.word(104) == (mask << 16 | 0x101) and
+                           struct.unpack_from('<hh', sh.m, 116) == (-14003, 30123), WAIT),
+                  'lost or unmasked N64 controls')
+            ws.send(2, b'J' + struct.pack('<Hhh', 0, -32768, -32768))
+            check(wait_for(lambda: struct.unpack_from('<hh', sh.m, 116) == (-32767, -32767), WAIT),
+                  'N64 axis endpoints exceeded the symmetric range')
+            ws.send(2, b'V' + bytes([1]))
+            check(ws.frame() is not None, 'the software N64 picture did not start')
+            check(wait_for(lambda: not (sh.pad or sh.word(104) or sh.word(116)), WAIT),
+                  'silent N64 guest kept a button or stick held')
+            ws.send(2, held)
+            check(wait_for(lambda: sh.word(116), WAIT), 'no second stick')
+            ws.close()
+            check(wait_for(lambda: not (sh.guests or sh.pad or sh.word(116)), WAIT),
+                  'departing N64 guest left a stick held')
+        finally:
+            sh.close()
+
+    # No CPU picture available. Even an unexpected V1 cannot start video.
+    path = tmp / 'pad-only'
+    with path.open('wb') as f:
+        f.truncate(SIZE + 16384 * 2)
+        # A full slot ensures a stale picture would be observable.
+        f.write(struct.pack('<6I', MAGIC, 3, 0, 1, 2, mask))
+        f.seek(SLOT_AT)
+        f.write(struct.pack('<4I', 2, 256, 240, 1))
+        f.seek(128)
+        f.write(struct.pack('<I', 1))
+    with Rig(tmp, feed=False, share=path) as r:
+        ws = WS(int(r.logged(r'p2d: http on port (\d+)', WAIT)), stream=True)
+        ws.pad(0xffff)  # Legacy page's first packet before status arrives.
+        status = json.loads(ws.status()[1:])
+        check(status.get('picture') == 0 and status.get('sound') == 1, 'advertised unavailable video')
+        ws.send(2, b'V' + bytes([1]))
+        ws.send(2, held)
+        sh = Share(path)
+        try:
+            check(wait_for(lambda: sh.pad == 0x101 and sh.word(104) == 0x01010101, WAIT),
+                  'missing N64 controls or a legacy packet leaked into the pad')
+            check(ws.until(2, 0.15) is None, 'picture despite unavailable video')
+        finally:
+            sh.close()
+            ws.close()
+
+
+@test
+def n64_video_demand(tmp):
+    """Capture feedback, lossless RGB, a blocked viewer and live fallback."""
+    path = tmp / 'n64-picture'
+    with path.open('wb') as f:
+        f.truncate(SIZE + 16384 * 2)
+        f.write(struct.pack('<6I', MAGIC, 3, 0, 0, 2, 0xFDFB))
+    # Every row exceeds a palette. These colors fit neither 16-bit profile.
+    row = b''.join(bytes((x & 255, x >> 8, 19, 0)) for x in range(640))
+
+    def publish(sh, frame):
+        i = frame % 3
+        start = HEAD + i * SLOT_BYTES
+        at = SLOT_AT + i * 16
+        struct.pack_into('<4I', sh.m, at, frame * 2 - 1, 640, 480, frame)
+        raw = (row[:-4] + bytes((1, 2, frame, 0))) * 480
+        sh.m[start:start + SLOT_BYTES] = raw
+        struct.pack_into('<I', sh.m, at, frame * 2)
+        struct.pack_into('<2I', sh.m, 8, i, frame)
+        return raw
+
+    def receive(ws, frame, raw):
+        f = ws.until(2, WAIT)
+        check(f and f[:10] == struct.pack('<cBHHI', b'F', 17, 640, 480, frame),
+              f'N64 frame {frame} lost resolution, RGB or frame number')
+        rgb = zlib.decompress(f[10:], -15)
+        check(rgb[0::3] == raw[2::4] and rgb[1::3] == raw[1::4] and rgb[2::3] == raw[0::4],
+              f'N64 frame {frame} changed pixel values')
+
+    with Rig(tmp, args=['--pin', '8123'], feed=False, share=path) as r:
+        ws = WS(int(r.logged(r'p2d: http on port (\d+)', WAIT)), stream=True)
+        sh = r.mapped(write=True)
+        try:
+            check(ws.status() == PIN_ASK, 'N64 did not ask for PIN')
+            ws.send(2, b'V\x01')
+            ws.send(9, b'gate')
+            check(ws.until(10, WAIT) == b'gate' and sh.word(100) == 1, 'video before PIN')
+            ws.pin('8123')
+            check(json.loads(ws.status()[1:])['picture'] == 1 and sh.word(100) == 1,
+                  'video demand before a visible guest')
+            ws.send(2, b'V\x01')
+            check(wait_for(lambda: sh.word(100) == 5, WAIT), 'no video demand')
+            for n in (1, 2):
+                receive(ws, n, publish(sh, n))
+            check(wait_for(lambda: sh.word(132) == 0xffffffff, WAIT),
+                  'capture continued with two pictures outstanding')
+            # The guest still controls the game while the video window is full.
+            ws.send(2, b'J' + struct.pack('<Hhh', 0x101, 41, -9))
+            check(wait_for(lambda: sh.pad == 0x101, WAIT), 'video stalled the pad')
+            ws.ack(2)
+            check(wait_for(lambda: 0 < sh.word(132) < 0xffffffff, WAIT),
+                  'no capture cadence after ACK')
+            final = publish(sh, 3)
+            receive(ws, 3, final)
+            ws.ack(3)
+            picture_off(ws)
+            check(wait_for(lambda: sh.word(100) == 1 and sh.word(132) == 0, WAIT),
+                  'hidden page still demanded capture')
+            ws.send(2, b'V\x01')
+            receive(ws, 3, final)       # paused game, fresh KEY
+            ws.ack(3)
+            struct.pack_into('<I', sh.m, 128, 1)  # renderer reports a failure
+            status = json.loads(ws.status()[1:])
+            check(status.get('picture') == 0 and status.get('sound') == 1 and sh.guests == 1,
+                  'failed capture did not preserve the seat and sound')
+            ws.send(2, b'V\x01')
+            publish(sh, 4)
+            ws.send(2, b'J' + struct.pack('<Hhh', 8, 15, -9))
+            check(wait_for(lambda: sh.pad == 8 and sh.word(100) == 1, WAIT),
+                  'capture failure stopped input or left stale demand')
+            check(ws.until(2, 0.15) is None, 'failed capture let a stale frame through')
+        finally:
+            sh.close()
+            ws.close()
+
+
+@test
+def zypernet_starts_without_video(tmp):
+    for args in ([], ['--pin', '8123']):
+        with Rig(tmp, args) as r:
+            ws = WS(r.port, stream=True)
+            if args:
+                check(ws.status() == PIN_ASK, 'new client bypassed the PIN')
+                ws.pin('8123')
+            check(ws.status() == PLAYER2, 'missing ZyperNet seat')
+            check(ws.until(2, 0.25) is None, 'streamed a picture before V1')
+            ws.send(2, b'V' + bytes([1]))
+            f = ws.frame()
+            check(f and f[0] & 3 == 3, 'first V1 did not send KEY and PAL')
+            ws.close()
+
+
+@test
+def zypernet_pad_and_audio(tmp):
+    with Rig(tmp, feed_args=['--sound', '32040']) as r:
+        ws, sh = WS(r.port), r.mapped()
+        check(ws.status() == PLAYER2, 'no ZyperNet capability')
+        picture_off(ws)
+        check(ws.until(2, 0.2) is None, 'video arrived after V0')
+        check(sh.word(100) == 1, 'the game should supply input only')
+        # A down and up in one write, including bits the NES never sees.
+        ws.s.sendall(ws.message(2, b'P' + bytes([255, 255])) + ws.message(2, b'P' + bytes(2)))
+        check(wait_for(lambda: sh.pad == 0 and sh.word(104) == PAD_MASK << 16, WAIT),
+              'lost or unmasked quick tap')
+        ws.sound(1)
+        audio = ws.until(2, WAIT)
+        check(audio and audio[:1] == b'U' and sh.word(100) == 3, 'no audio with video off')
+        ws.sound(0)
+        check(wait_for(lambda: sh.word(100) == 1, WAIT), 'no listener, still mixing audio')
+        ws.close()
+        check(wait_for(lambda: not sh.guests and not sh.word(104), WAIT), 'tap survived disconnect')
+        sh.close()
+
+
+@test
+def zypernet_independent_guests(tmp):
+    with Rig(tmp, feed_args=['--players', '3', '--sound', '32040']) as r:
+        sh = r.mapped()
+        a = WS(r.port, stream=True)
+        check(a.status() == PLAYER2, 'first player missing')
+        b = WS(r.port, stream=True)
+        check(b.status() == PLAYER2.replace('"player":2', '"player":3'), 'second player missing')
+        for viewer, pad in ((a, b), (b, a)):
+            viewer.send(2, b'V' + bytes([1]))
+            pic = Picture()
+            play(viewer, pic, 4)
+            check(pic.is_the_feeds(), 'one guest changed the other picture')
+            check(pad.until(2, 0.15) is None, 'other guest received an unwanted picture')
+            picture_off(viewer)
+        for ws in (a, b):
+            ws.sound(1)
+            check(ws.until(2, WAIT)[:1] == b'U', 'a listener got no audio')
+        a.sound(0)
+        a.send(9, b'check')
+        check(a.until(10, WAIT) == b'check', 'no pong after U0')
+        check(sh.word(100) == 3 and b.until(2, WAIT)[:1] == b'U', 'one guest muted the other')
+        b.close()
+        check(wait_for(lambda: sh.word(100) == 1 and sh.guests == 1, WAIT), 'last listener left')
+        a.close()
+        sh.close()
+
+
+@test
+def zypernet_paused_key(tmp):
+    with Rig(tmp, feed_args=['--frames', '1']) as r:
+        ws = WS(r.port)
+        check(ws.status() == PLAYER2, 'not player 2')
+        picture_off(ws)
+        for request in ([1], [0, 1]):
+            ws.s.sendall(b''.join(ws.message(2, b'V' + bytes([v])) for v in request))
+            pic = Picture()
+            f = ws.frame(picture=pic)
+            check(f and f[0] & 3 == 3 and f[3] == 1 and pic.is_the_feeds(), 'missing paused KEY + PAL')
+            ws.ack(f[3])
+        ws.send(2, b'V' + bytes([2]))
+        check(ws.closed_by_server(), 'invalid picture setting accepted')
+        ws.close()
+
+
+@test
+def zypernet_duplicates_and_legacy(tmp):
+    fixture = tmp / 'single.rgba'
+    fixture.write_bytes(bytes([72, 96, 152, 255]) * 256 * 240)
+    with Rig(tmp, feed_args=['--rgba', str(fixture)]) as r:
+        ws, sh = WS(r.port), r.mapped()
+        check(ws.status() == PLAYER2, 'not player 2')
+        picture_off(ws)
+        ws.send(2, b'V' + bytes([1]))
+        f = ws.frame()
+        check(f and f[0] & 3 == 3, 'no KEY on activation')
+        ws.ack(f[3])
+        check(wait_for(lambda: sh.frame > f[3] + 5, WAIT), 'feed not running')
+        check(ws.until(2, 0.15) is None, 'duplicate picture reached the wire')
+        ws.close()
+        check(wait_for(lambda: sh.guests == 0, WAIT), 'seat not freed')
+        ws = WS(r.port)
+        check(ws.status() == PLAYER2, 'legacy page could not join')
+        for _ in range(3):
+            f = ws.frame()
+            check(f is not None, 'a new legacy seat inherited duplicate suppression')
+            ws.ack(f[3])
+        ws.close()
+        sh.close()
+
+
 @test
 def pad_reaches_share(tmp):
     with Rig(tmp) as r:
@@ -1056,7 +1325,7 @@ def buttons_from_the_share(tmp):
         sh = r.mapped()
         ws = WS(r.port)
         st = ws.status()
-        check(st == 'S{"state":"playing","player":2,"buttons":3843,"sound":1}', f'the guest was told {st!r}')
+        check(st == 'S{"state":"playing","player":2,"buttons":3843,"sound":1,"zypernet":1}', f'the guest was told {st!r}')
         ws.pad(0xFFFF)
         check(wait_for(lambda: sh.pad == 0x0F03, WAIT), f'pad is {sh.pad:#06x} for 0xffff, wanted 0x0f03')
         ws.close()
@@ -1075,7 +1344,7 @@ def more_players(tmp):
         play(a, pa, 10)
         b, pb = WS(r.port), Picture()
         st = b.status()
-        check(st == 'S{"state":"playing","player":3,"buttons":509,"sound":1}', f'the second guest was told {st!r}')
+        check(st == 'S{"state":"playing","player":3,"buttons":509,"sound":1,"zypernet":1}', f'the second guest was told {st!r}')
         check(wait_for(lambda: sh.guests == 0b11, WAIT), f'guests is {sh.guests:#b}, wanted 0b11')
         f = b.frame(picture=pb)
         check(f is not None and f[0] & 3 == 3, f'player 3\'s first frame has flags {f and f[0]}, wanted KEY and PAL')
@@ -1478,6 +1747,48 @@ def slow(fn):
 
 
 @slow
+def zypernet_pad_only_liveness(tmp):
+    with Rig(tmp) as r:
+        ws, sh = WS(r.port), r.mapped()
+        check(ws.status() == PLAYER2, 'not player 2')
+        picture_off(ws)
+        end = time.monotonic() + 5.2
+        while time.monotonic() < end:
+            msg = ws.recv(WAIT)
+            check(msg and msg[0] == 9, 'expected a WebSocket ping and no pictures')
+            ws.send(10, msg[1])
+        ws.pad(1)
+        check(wait_for(lambda: sh.pad == 1, WAIT), 'live pad-only guest timed out')
+        check(ws.hung_up(), 'silent pad-only guest never timed out')
+        check(not sh.guests and not sh.pad, 'lost pad-only guest held the port')
+        ws.close()
+        sh.close()
+
+
+@slow
+def zypernet_stalled_video(tmp):
+    with Rig(tmp) as r:
+        ws = WS(r.port)
+        check(ws.status() == PLAYER2, 'not player 2')
+        picture_off(ws)
+        ws.send(2, b'V' + bytes([1]))
+        count = 0
+        while True:
+            msg = ws.recv(WAIT)
+            check(msg, 'video stall never timed out')
+            if msg[0] == EOF:
+                break
+            if msg[0] == 9:
+                ws.send(10, msg[1])  # native pong even with a blocked decoder
+            elif msg[0] == 2:
+                count += 1
+                check(count <= 2, 'too many stalled frames')
+        check(count == 2 and r.stamps(r'p2d: player 2 left .*without picture progress'),
+              'pongs kept a stalled video client alive')
+        ws.close()
+
+
+@slow
 def quiet_guest_is_dropped(tmp):
     """a phone out of range sends no FIN: 5 s of nothing with a frame unacked"""
     with Rig(tmp) as r:
@@ -1613,6 +1924,33 @@ def acking_guest_stays(tmp):
             ws.ack(f[3])
         check(sh.guests == 1, 'a guest that acks every frame was dropped')
         ws.close()
+        sh.close()
+
+
+@slow
+def pad_only_wakes_seldom(tmp):
+    """A quiet pad still wakes for buttons or HTTP, without polling for video."""
+    with Rig(tmp) as r:
+        sh, ws = r.mapped(), WS(r.port, stream=True)
+        check(ws.status() == PLAYER2, 'no pad-only guest')
+        start = sh.beat
+        end = time.monotonic() + WAIT
+        while sh.beat - start < 40:
+            check(time.monotonic() < end, 'pad-only beat stopped')
+            msg = ws.recv(WAIT)
+            check(msg and msg[0] == 9, 'expected a quiet pad and a ping')
+            ws.send(10, msg[1])
+        ws.pad(1)
+        check(wait_for(lambda: sh.pad == 1, WAIT), 'input did not wake the server')
+        check(r.get('/play/')[0] == 200, 'HTTP did not wake the server')
+        ws.close()
+        check(wait_for(lambda: not sh.guests, WAIT), 'no disconnect after quiet pad')
+        r.p2d.send_signal(signal.SIGTERM)
+        _, status, ru = os.wait4(r.p2d.pid, 0)
+        secs = time.monotonic() - r.started
+        woke = ru.ru_nvcsw + ru.ru_nivcsw
+        check(os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, f'p2d ended with {status}')
+        check(woke < 120 * secs, f'p2d woke {woke} times in {secs:.1f} s for a pad-only guest')
         sh.close()
 
 

@@ -31,7 +31,7 @@
  "The launcher, in C": "C로 작성한 런처",
  "Diatom, a copy of the launcher's": "Diatom, 런처 파일의 사본",
  "<code class=\"nb\">res/web/app.css</code> and <code class=\"nb\">res/web/play/frame.css</code>": "<code class=\"nb\">res/web/app.css</code>와 <code class=\"nb\">res/web/play/frame.css</code>",
- "The File Transfer page and the page of NES Player 2": "파일 전송 페이지와 NES 플레이어 2 페이지",
+ "File Transfer and Player 2, including the Nintendo DS guest page for <a href=\"/docs/system/zypernet/\">ZyperNet</a>": "파일 전송 및 2P 페이지와 <a href=\"/docs/system/zypernet/\">ZyperNet</a>의 Nintendo DS 게스트 페이지",
  "ZyperOS Installer for a computer": "컴퓨터용 ZyperOS Installer",
  "The tables of <code class=\"nb\">design/DESIGN.md</code> marked as generated": "<code class=\"nb\">design/DESIGN.md</code>에서 자동 생성 표시가 있는 표",
  "A person who reads the rules": "규칙을 읽는 사람",
