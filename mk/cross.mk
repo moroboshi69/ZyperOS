@@ -255,7 +255,7 @@ $(BUILD)/zystream: $(SCTP_A) src/zypernet/rate.h $(ZYSTREAM_SRC) $(wildcard src/
 	      $(X264_A) $(OPUS_A) -lssl -lcrypto -lz -lpthread -lm
 
 ZYCAST_SRC := $(wildcard src/zycast/*.c) src/zystream/source.c src/zystream/encoder.c src/zycap/card.c src/rajson.c src/mdns.c
-$(BUILD)/zycast: src/zypernet/rate.h $(ZYCAST_SRC) $(wildcard src/zycast/*.h) src/zystream/source.h src/zystream/encoder.h src/zycap/card.h \
+$(BUILD)/zycast: $(ZYCAST_SRC) src/zypernet/rate.h $(wildcard src/zycast/*.h) src/zystream/source.h src/zystream/encoder.h src/zycap/card.h \
                  src/capshare.h src/rajson.h src/mdns.h
 	mkdir -p $(BUILD)
 	$(CC) $(SCREENSHARE_CFLAGS) $(LDFLAGS) -o $@ $(ZYCAST_SRC) \
