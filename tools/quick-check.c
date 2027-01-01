@@ -454,6 +454,33 @@ static void split_row(void)
 	ck(!cut, "red: a level's word cut in its half");
 }
 
+/* The foot: what is in its middle stands on the middle line of every canvas
+ * whatever the hints' widths are, and a hint that would come too near to it
+ * leaves whole, the other one where it was */
+static void foot(void)
+{
+	enum { IN = 64, GAP = 16 };
+	int off = 0, near = 0, gone = 0, early = 0;
+
+	for (int c = 0; c < CANVASES; c++)
+		for (int middle = 48; middle <= 240; middle += 2)
+			for (int l = 60; l <= 480; l += 20)
+				for (int r = 60; r <= 480; r += 20) {
+					const int w = CANVAS[c][0];
+					const quick_foot f = quick_foot_of(w, middle, l, r, IN, GAP);
+					const int lroom = f.x0 - (IN + l), rroom = w - IN - r - (f.x0 + middle);
+
+					off += 2 * f.x0 + middle != w;
+					near += (f.left && lroom < GAP) || (f.right && rroom < GAP);
+					early += (!f.left && lroom >= GAP) || (!f.right && rroom >= GAP);
+					gone += !f.left != !f.right;
+				}
+	ck(!off, "the dots stand on the sheet's middle line with every pair of hints");
+	ck(!near, "...no hint nearer to them than the gap");
+	ck(!early, "...and none leaves that had room");
+	ck(gone > 0, "...a long one leaves alone, and the other stays");
+}
+
 static void words(void)
 {
 	int bad = 0;
@@ -474,6 +501,7 @@ int main(void)
 	cursor_walks();
 	full_row_to_first();
 	split_row();
+	foot();
 	words();
 	printf("check-quick: %d checks, %d failed\n", checks, fails);
 	return fails ? 1 : 0;

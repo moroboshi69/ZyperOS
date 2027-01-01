@@ -17835,7 +17835,8 @@ above the screen's foot, where the screen under it shows through the scrim
 **edge**, and a handle (**quick-handle-w** x **quick-handle-h**) in the
 middle of the foot. It comes down in **curtain** (200 ms, out) and goes up in
 **exit**. Over a menu, B Back and MENU Close both share the line with
-the page dots. The sheet reveals the original backdrop on a joint exit.
+the page dots, one at each end, and do not move them. The sheet reveals the
+original backdrop on a joint exit.
 Direct openings keep the plain foot.
 
 **The top line** (**quick-top-h**). The clock as the top bar has it, then the
@@ -17903,8 +17904,13 @@ the setting, and the tile has nothing to give back.
 **Pages.** The tiles are in pages, never a list that scrolls. The dots are at
 the foot (**quick-dot**, the page shown **quick-dot-now** wide in
 **accent-ink**, the others **track**), with **L1** and **R1** as glyphs at
-their two ends: the keys are on the thing they move. A turn slides both
-pages in **move**. With one page there are no dots.
+their two ends: the keys are on the thing they move. They stand on the
+sheet's middle line, over the handle, for every number of pages and with
+every hint beside them: a hint whose words would come nearer to L1 or R1 than
+**hints-gap-spread** leaves the foot whole, as on every foot (11.4), and the
+dots stay. None has to: the tightest, Spanish with SELECT held as the MENU
+Button on a sheet of four pages, stands that gap away (`check-quick-fit`).
+A turn slides both pages in **move**. With one page there are no dots.
 
 **No page has a hole** (src/quick_layout.c), and this wins over a tile's
 size: a row with fewer tiles than its columns shares the page's width, and
