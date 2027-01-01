@@ -2924,6 +2924,10 @@ Read the new game prompt before you leave your current game.
   Both players must agree before the host sends a temporary game copy.
   Only share games that you have permission to share.
   On NES, SNES, N64, GB, GBC and GBA, a match between two handhelds stops any active screen share.
+  Volume, brightness and mute work on each handheld during the match.
+  Press **MENU** to pause. Both games stop, and the other handheld shows **The other player paused**.
+  Choose **Continue** to go on, or **Quit** to end the match. On the other handheld, **X** ends it too.
+  To leave at once, hold **MENU** and **START** for one second.
 * For Nintendo DS, choose **Two Handhelds** or **Phone or Computer**.
   For a browser, use a trusted Wi-Fi network, a hotspot or a computer on the USB cable.
   Scan the QR code. Alternatively, open the address on the handheld and enter the Game PIN.

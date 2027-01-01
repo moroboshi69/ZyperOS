@@ -70,6 +70,7 @@ An idle sender sends a zero length every five seconds. The core never receives t
 Fifteen seconds without a complete record ends the link.
 Each instance uses temporary saves, generated firmware and a separate virtual MAC address.
 **MENU** opens Continue and Quit. A pause on one device can interrupt a time-sensitive game on the other.
+The [six other systems](MULTIPLAYER.md#a-pause) pause both devices together.
 
 A future core can supply its own packet validation and size limits through `zn_radio_profile`.
 Reuse pairing, room selection, transfer approval and cleanup. Implement the console's own wireless semantics in its adapter.

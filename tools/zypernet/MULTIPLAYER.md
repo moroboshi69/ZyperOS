@@ -53,8 +53,19 @@ For two handhelds, follow these steps.
 4. If the guest needs a copy, the host and guest approve separately.
    Send only games that you have permission to share. No save, BIOS or core travels with the game.
 5. The guest verifies the copy. Both sides must pass the checks before play.
-   On NES, SNES, N64, GB, GBC or GBA, hold **MENU** and **START** together for one second to leave.
-   On Nintendo DS, press **MENU** and select **Quit**.
+   **Starting** stays on both screens until the first frame of the match.
+   Press **MENU** and select **Quit** to leave, or hold **MENU** and **START** together for one second.
+
+### A pause
+
+On NES, SNES, N64, GB, GBC and GBA, each game needs the buttons of both players for every frame.
+A pause on one handheld therefore stops both games at the same point of play.
+The player who pressed **MENU** sees Continue and Quit. The other one sees **The other player paused**.
+That player can change the volume and the brightness, open a menu with **MENU**, or end the match with **X**.
+When both menus are open, the game goes on after both players continue.
+A closed lid pauses the match too. POWER turns off that handheld and ends the match.
+The other handheld then says **Link lost**. It says the same after five seconds with no word from the first one.
+On Nintendo DS, a pause stops only that player's console.
 
 ## What runs on each side
 
@@ -68,7 +79,9 @@ On other systems with two controller ports, the same **Multiplayer** row offers 
 The list has only the rows that the game, its core and the handheld can do (`hub_rows` in `src/multiplayer_screen.c`).
 
 The broker stages the selected game in a private directory. A match uses temporary saves.
-Normal saves and resume files stay separate. Cancellation and disconnect remove the session files.
+It reads no save and no resume point, and it writes none.
+A solo game that was running ends before the match as Quit ends it, with its save and its resume point.
+Both stay as they are, however the match ends. Cancellation and disconnect remove the session files.
 The default single-player cores stay in place. The saved Game Boy Link Cable flow remains separate.
 
 ### Nintendo 64
@@ -142,6 +155,9 @@ The suggestion never starts a session or accepts a transfer.
 
 Run `make -C diatom check-multiplayer` for the event tests.
 Run `make check-resident check-db check-zypernet` for the launcher checks.
+
+Run `make check-match-desk` for two launchers and two copies of Diatom in a match with each other.
+It presses the keys of both handhelds, ends the match in four ways and compares every save and state.
 
 For a full desktop run, build the launcher with `make native`.
 Run `make -C diatom check-multiplayer` and then `python3 -B tools/zypernet/hint-desk.py`.

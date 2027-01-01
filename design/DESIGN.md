@@ -8443,6 +8443,19 @@ The network and password stay together beside them. The guest joins that network
 The temporary match question uses the same illustrated page and the game’s title and system art.
 A continues setup. B cancels. Only the verified room can replace solo play.
 
+**A match between two handhelds.** "Starting" stays on both screens until the match's
+first frame: no shelf and no home between the lobby and the game, also when a
+solo game was running there. The levels, mute, the lid and POWER are as in any game.
+MENU opens the panel of the DS match: **Multiplayer** over Continue and Quit,
+with Screens, Swap Screens and Stylus between them on the DS alone. On the
+six systems where both handhelds run one game, a pause holds both: no frame
+runs without both players' buttons. The other handheld shows the Link Cable's held panel (11.72):
+**Multiplayer** over "The other player paused", X Quit, with its own levels
+and its own MENU. It goes away by itself when the other player continues. With both
+menus open, both players continue before the game does. MENU with START held
+leaves at once. A match that ends by the other handheld says why, in a
+status line over the shelf: "Link lost", or that the two games differ.
+
 **Devices Connected.** The DS lobby confirms the connection between devices.
 Each player still needs the game’s own local wireless menu.
 A four-second Wi-Fi notice waits for the first visible game frame and earlier alerts.

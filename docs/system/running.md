@@ -72,8 +72,8 @@ Each of these runs only while its screen or its setting needs it.
 | `zyperos-update` | System Update: it checks, fetches and stages an update. | `update/` |
 | `dropbear` | SSH, when File Transfer or Developer Mode asks for it. A release has no SSH running otherwise. | The system image |
 
-For Nintendo DS, the resident Diatom process handles wireless play.
-For other matches between handhelds, `src/resident.c` stops the resident and starts Diatom with `--zypernet`.
+The resident Diatom process also runs a match between two handhelds, on every system that has one.
+For this it loads the core again before and after the match, and it uses a temporary folder for the saves.
 
 ## While a port runs
 

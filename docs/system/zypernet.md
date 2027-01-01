@@ -42,7 +42,7 @@ For DS, **Devices Connected** means the link is ready. After verification, the g
 
 A new ZyperNet match uses temporary saves. The launcher keeps a running solo game paused during setup. Cancel to return to the game menu. On NES, SNES and N64, a phone or controller can also join a running game.
 
-To leave a two-handheld match, hold **MENU** and **START** for one second. On DS, press **MENU** and select **Quit**. The broker removes temporary files when the session ends.
+In a two-handheld match, press **MENU** for **Continue** and **Quit**. On NES, SNES, N64, GB, GBC and GBA, a pause stops both games, because each one needs the buttons of both players. The other handheld shows **The other player paused** until you continue. Hold **MENU** and **START** for one second to leave at once. The broker removes temporary files when the session ends.
 
 ## Trace a session
 
