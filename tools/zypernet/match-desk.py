@@ -109,6 +109,17 @@ class Handheld:
                 (s['takes'] or screen in SHELVES)
         self.wait(there, f'{screen}|{focus}')
 
+    def over(self, focus):
+        """A panel that comes over the running game, and none of before it with
+        it: what this one's first frame shows is its own"""
+        def there():
+            s = self.state()
+            if s['game'] or (s['screen'], s['focus']) != ('Multiplayer', focus):
+                return False
+            assert s['front'] in ('', focus), f'{self.name}: {s["front"]} on the screen as {focus} opens'
+            return s['front'] and s['takes']
+        self.wait(there, f'{focus} over the game')
+
     def seek(self, focus, key='down', most=40):
         for _ in range(most):
             was = self.state()['focus']
@@ -275,19 +286,24 @@ def one_match(tmp, devices, host_over, guest_over, end):
         for (h, over), own in zip(((host, host_over), (guest, guest_over)), kept):
             assert over == any(p.name.endswith('.auto.state') for p in own), (h.name, list(own))
         # MENU on one: its menu, and why on the other one; each has its levels
-        host.tap('menu', 'Multiplayer', 'Continue')
-        guest.at('Multiplayer', 'The other player paused')
+        host.tap('menu')
+        host.over('Continue')
+        guest.over('The other player paused')
         at = [h.frames() for h in hs]
         for h, name in ((host, 'menu'), (guest, 'held')):
             h.shot(name)
             levels(h)
+            h.shot(name + '-level')
         assert [h.frames() for h in hs] == at, 'a game ran under a menu'
         host.tap('a')
         for h in hs:
             h.runs()
         # The other way, and both menus at once: each player says when to go on
-        guest.tap('menu', 'Multiplayer', 'Continue')
-        host.at('Multiplayer', 'The other player paused')
+        guest.tap('menu')
+        guest.over('Continue')
+        host.over('The other player paused')
+        guest.shot('menu')
+        host.shot('held')
         host.tap('menu', 'Multiplayer', 'Continue')
         guest.tap('a')
         guest.at('Multiplayer', 'The other player paused')

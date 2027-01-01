@@ -1421,7 +1421,7 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 	sscanf(line, "%31s %511s %63s", verb, a1, a2);
 
 	if (!strcmp(verb, "state")) {
-		char held[256], colors[160], trail[TRAIL_MAX * 7 + 1], gains[128];
+		char held[256], colors[160], trail[TRAIL_MAX * 7 + 1], gains[128], front[sizeof g_focus_name] = "";
 		bool lost = g_trail_lost;
 		int osd_kind, osd_level;
 
@@ -1447,14 +1447,17 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 		 * message, messages: a message that goes by itself is up, and how
 		 * many came since the start (desk_note_message);
 		 * takes: the panel in front is its own on the screen, and no more
-		 * the one it came over, so it takes an A (src/panel.h) */
+		 * the one it came over, so it takes an A (src/panel.h);
+		 * front: the first row of the panel that is on the screen */
+		if (snap_shown() && !g_snap->secret && g_snap->n && g_snap->rows[0].label)
+			json_copy(front, sizeof front, private_plain(g_snap->rows[0].label));
 		reply(fd, "{\"ok\":true,\"device\":\"%s\",\"panel\":[%d,%d],\"zoom\":%.2f,\"frame\":%s,"
 		          "\"hz\":%.0f,\"fps\":%.0f,\"held\":[%s],\"screen\":\"%s\",\"cursor\":%d,\"focus\":\"%s\","
 		          "\"colors\":%s,\"game\":%s,\"lit\":%s,\"dim\":%s,\"trail\":[%s],\"trail_lost\":%s,"
 		          "\"art\":%s,\"songpop\":%s,\"ram_slow\":%s,\"ram_slow_pressed\":%s,\"ram_changes\":%u,"
 		          "\"libpop\":{\"up\":%s,\"ms\":%u,\"head\":\"%s\",\"body\":\"%s\"},"
 		          "\"arrivals\":%u,\"came\":\"%s\",\"stick_gains\":%s,\"osd\":[%d,%d],\"osd_done\":%s,"
-		          "\"every\":[%u,%u],\"tiles\":[%u,%u],\"cover_looks\":%u,\"text_work\":%u,\"message\":%s,\"messages\":%u,\"takes\":%s,\"multiplayer_hints\":%u}",
+		          "\"every\":[%u,%u],\"tiles\":[%u,%u],\"cover_looks\":%u,\"text_work\":%u,\"message\":%s,\"messages\":%u,\"takes\":%s,\"front\":\"%s\",\"multiplayer_hints\":%u}",
 		      plat_profile()->id, g_pw, g_ph, g_zoom * g_ratio, face_on() ? "true" : "false", g_hz,
 		      fps_last_second(), held, g_focus_screen, g_focus_cursor, g_focus_name, colors,
 		      g_game ? "true" : "false", g_lit ? "true" : "false", g_dim ? "true" : "false", trail,
@@ -1465,7 +1468,8 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 		      (unsigned)st->repeat_every[IN_UP], (unsigned)st->repeat_every[IN_DOWN],
 		      cover_tile_made(true), cover_tile_made(false), g_cover_looks, ui_text_work(),
 		      g_message_up ? "true" : "false", g_messages,
-		      snap_shown() && snap_shown() == mm_depth() ? "true" : "false", g_multiplayer_hints);
+		      snap_shown() && snap_shown() == mm_depth() ? "true" : "false",
+		      front, g_multiplayer_hints);
 	} else if (!strcmp(verb, "type")) {
 		/* The rest of the line as typed on a keyboard, spaces and all */
 		const char *text = line + strlen(verb);

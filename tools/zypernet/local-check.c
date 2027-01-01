@@ -285,6 +285,8 @@ void ui_sounds_follow(void) {}
 int panel_open(void) { return 1; }
 void panel_close(app *a, int lv, bool cut) {}
 int snap_shown(void) { return 1; }
+static menu_snap snap;
+menu_snap *g_snap = &snap;
 bool panel_frame(app *a, int lv, float *scrim) { *scrim = 1; return t.pair || t.test == DS_CONTROLS || t.test == CONTINUE; }
 int in_repeat_axis(in_state *in, in_button a, in_button b) { return in->pressed[b] - in->pressed[a]; }
 void step_sound(app *a, in_button b, int from, int to) {}
@@ -299,7 +301,7 @@ void menu_draw_styled(app *a, const menu_style *st, const char *h, const menu_ro
 {
 	const bool ds = t.mode == MP_WIRELESS && !t.pair;
 	CHECK(n == (ds ? 7 : 3) && st->close == ds && rows[sel].live);
-	CHECK(ROW_IS_NOTE(rows[n - 1]) && rows[n - 1].label == T(ds ? S_MULTIPLAYER_PROGRESS : S_MULTIPLAYER_TEMPORARY));
+	CHECK(ROW_IS_NOTE(rows[n - 1]) && rows[n - 1].label == T(S_MULTIPLAYER_PROGRESS));
 	if (ds) {
 		CHECK(ROW_IS_NOTE(rows[5]) && rows[5].label == T(S_MULTIPLAYER_RADIO_TIP));
 		for (int i = 0; i <= 4; i++) CHECK(rows[i].live);

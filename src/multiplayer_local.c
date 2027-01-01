@@ -69,7 +69,7 @@ static void pause_panel(app *a, int selected, int layout, bool swap, bool stylus
 	}
 	rows[n++] = (menu_row){ T(S_GAMEMENU_QUIT), NULL, true };
 	if (layout >= 0) rows[n++] = MENU_NOTE(T(S_MULTIPLAYER_RADIO_TIP));
-	rows[n++] = MENU_NOTE(T(layout >= 0 ? S_MULTIPLAYER_PROGRESS : S_MULTIPLAYER_TEMPORARY));
+	rows[n++] = MENU_NOTE(T(S_MULTIPLAYER_PROGRESS));
 	draw_shelf(a);
 	ui_scrim_k(a->r, 0, k);
 	const menu_style st = { .fixed_w = menu_std_width(a), .accent = a->tint, .close = layout >= 0 };
@@ -320,6 +320,9 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 	int result;
 	while ((result = plat_resident_wait()) == RES_PAUSED) {
 		const char *why = plat_resident_paused_for();
+		/* The game had the screen since the last panel: none is there to
+		 * leave before this one comes */
+		g_snap->ok = false;
 		g_ctl_game.paused = true;
 		levels_game_paused(true);
 		bool go = !stopping && a->running && !want_quit && !plat_run_power_pressed() && strcmp(why, "quit");
