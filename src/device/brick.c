@@ -1028,8 +1028,7 @@ void plat_input_poll(in_state *st)
 	if (desk_on()) desk_poll_begin(st);
 #endif
 	/* MENU let go ends it, as in poll_fd */
-	SDL_PumpEvents();
-	while (!st->pressed[IN_MENU] && sdlq_next(&e)) {
+	for (int n = sdlq_waiting(); n > 0 && !st->pressed[IN_MENU] && sdlq_next(&e); n--) {
 #ifdef ZYPEROS_DESK
 		if (e.type != SDL_QUIT && desk_on() && desk_event(&e, st)) continue;
 #endif

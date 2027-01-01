@@ -1,6 +1,9 @@
 """A game of the stub core with battery RAM, played and left by itself, for
 test/rewindsaves.py and test/rewindlimits.py: Play is one game, with what it
-ran and said and its files after."""
+ran and said and its files after. The games run on the test clock, as fast as
+the computer lets them, so how long one takes says how busy that is: one is
+given up once it has done nothing for `most` seconds, not after so many, and
+once it has run FAR frames, more than any of them is asked for."""
 import os, signal, socket, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -14,6 +17,7 @@ if not (os.path.exists(BIN) and os.path.exists(STUB)):
 
 TMP = scratch.folder("diatom-rewindplay-")
 OLD, NOW = 11, 77             # the battery RAM before the game saves, and after
+FAR = 20000
 fails = []
 def check(name, ok, got=None):
     print(("  ok   " if ok else "  FAIL ") + name + ("" if ok else f"\n         got  {got}"))
@@ -44,11 +48,19 @@ class Play:
         with open(out, "w") as f:
             p = subprocess.Popen([BIN, "--socket", sock, "--save", self.dir, "--system", self.dir],
                                  env=env, stdout=f, stderr=subprocess.STDOUT)
-        end = time.time() + most
-        while not os.path.exists(sock) and time.time() < end: time.sleep(0.01)
+        def size(path):
+            try: return os.path.getsize(path)
+            except OSError: return 0
+        said, did, end = b"", None, 0.0
+        def given_up():
+            """Nothing for `most` seconds: no frame run, nothing said to the launcher"""
+            nonlocal did, end
+            now = (size(log), len(said))
+            if now != did: did, end = now, time.time() + most
+            return time.time() >= end
+        while not os.path.exists(sock) and not given_up(): time.sleep(0.01)
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.connect(sock)
-        said = b""
         s.sendall(f"RUN\tcore={core}\trom={rom}\tsaves={self.dir}\texit_state={self.dir}/game.auto.state\t"
                   f"rewind=30\tslow=0.5\thotkeys=rewind:l2\trewsave=1\t{words}\n".encode() if not clip else
                   f"RUN\tcore={core}\trom={rom}\tsaves={self.dir}/clipsaves\tpreview={self.dir}/paused.bmp\tslow=0.5\t"
@@ -57,22 +69,22 @@ class Play:
         def ran():
             try: return [int(l.split()[0]) for l in open(log) if l.endswith("\n")]
             except OSError: return []
-        while time.time() < end and p.poll() is None:
+        while not given_up() and p.poll() is None:
             try: said += s.recv(65536)
             except BlockingIOError: pass
-            self.heard = said
-            for t in [t for t in then if t[0](self, ran(), out)]:
+            self.heard, now = said, ran()
+            for t in [t for t in then if t[0](self, now, out)]:
                 then = [u for u in then if u is not t]
                 s.setblocking(True); s.sendall(t[1]); s.setblocking(False)
             if cut and cut in said: break
-            if not cut and not then and len(ran()) > frames: break
+            if not cut and not then and len(now) > frames or len(now) > FAR: break
             time.sleep(0.005)
         if cut:
             p.send_signal(signal.SIGKILL)          # the battery went empty
         else:
             s.setblocking(True)
             s.sendall(b"STOP\n")
-            while time.time() < end and p.poll() is None and "frames in" not in open(out, errors="replace").read(): time.sleep(0.01)
+            while not given_up() and p.poll() is None and "frames in" not in open(out, errors="replace").read(): time.sleep(0.01)
             s.settimeout(0.2)
             try:
                 while part := s.recv(65536): said += part

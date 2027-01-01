@@ -61,6 +61,21 @@ def ask(sock, line, timeout=10):
     return json.loads(out.decode() or '{}')
 
 
+def hang_up(door, thread):
+    """A stand-in's listening socket closed, and with it `thread`, which stands
+    in its accept(). On a Mac close() ends both. On Linux the thread stays in
+    the kernel, on a number that the next socket gets, and the kernel calls
+    accept() again on that number after a signal (a child's end will do): the
+    stand-in of the case before then had the next one's launcher, and told it
+    of its own song (check-port-music, "initial adoption")"""
+    try:
+        door.shutdown(socket.SHUT_RDWR)     # ends accept() on Linux; a Mac refuses it
+    except OSError:
+        pass
+    door.close()
+    thread.join()
+
+
 def tap(sock, key):
     """`key` (or a chord, "select+start") pressed, let go, and the let-go seen;
     False when the launcher has gone. The launcher lets go itself, 20 ms later:

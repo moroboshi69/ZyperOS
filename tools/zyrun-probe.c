@@ -416,6 +416,14 @@ static void no_links(void)
 	      refused(linkat(AT_FDCWD, "/data/plain", AT_FDCWD, "/data/third-name", 0)) &&
 	      lstat("/data/second-name", &st) != 0 && unlink("/data/plain") == 0,
 	      "nor a second name for a file: link() and linkat()");
+#ifdef SYS_mknod
+	id = refused((int)syscall(SYS_mknod, "/data/a-pipe", S_IFIFO | 0600, 0));
+#else
+	id = 1;   /* mknodat alone, as on aarch64 */
+#endif
+	check(id && refused((int)syscall(SYS_mknodat, AT_FDCWD, "/data/b-pipe", S_IFIFO | 0600, 0)) &&
+	      lstat("/data/a-pipe", &st) != 0 && lstat("/data/b-pipe", &st) != 0,
+	      "nor a pipe with a name: mknodat(), and mknod() where the computer has that older call");
 	check(refused((int)syscall(SYS_mq_open, "/zyrun-probe", O_CREAT | O_RDWR, 0600, NULL)) &&
 	      refused((int)syscall(SYS_mq_unlink, "/zyrun-probe")) && refused((int)syscall(SYS_msgget, IPC_PRIVATE, IPC_CREAT | 0600)),
 	      "no message queue, POSIX's or System V's (EPERM)");

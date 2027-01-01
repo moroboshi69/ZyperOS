@@ -4,7 +4,9 @@
 # app starts in: a root of its own, no capability, a system call filter.
 #
 # 1. Its command line and its filter, on any computer: the filter's own
-#    bytes run on a table of calls (tools/zyrun-check.c).
+#    bytes run on a table of calls (tools/zyrun-check.c). And the two
+#    tables of numbers it is built from, aarch64's and x86-64's: the same
+#    fields and the same lists in both.
 # 2. Every image carries it in /usr/lib/zyperos.
 # 3. On Linux, as root (through sudo -n where it may), zyrun itself around a
 #    program that says what it meets in there (tools/zyrun-probe.c), with
@@ -64,6 +66,34 @@ ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -O1 -g -Isrc -o build-native/zyrun-ch
 	tools/zyrun-check.c src/zyrun.c ||
 	{ echo "zyrun: tools/zyrun-check.c does not build"; exit 1; }
 ./build-native/zyrun-check || fails=$((fails + 1))
+
+# The filter is built from a table of numbers for each architecture: the
+# handhelds' is the one run above, a computer's own (x86-64) is compiled there
+# alone. What one of them has and the other has not is a call let through, so
+# both are read here: the fields each fills in, and the lists of each array.
+echo "the two tables of calls"
+# calls FILE ARRAYS TABLE
+calls() {
+	awk -v arrays="uint16_t $2_" -v table="struct zyrun_calls $3 = " '
+		index($0, arrays) && /\[\] = \{$/ { at = $0; sub(/\[.*/, "", at); sub(/.*_/, "", at) }
+		index($0, table) { fields = 1; next }
+		/^\};/ { at = ""; fields = 0 }
+		at != "" && /^\tZYRUN_[A-Z_]*\(X\)/ { sub(/\(X\).*/, ""); print "the list " $1 " in ." at }
+		fields && /^\t\./ { print "the field " $1 }
+	' "$1" | sort -u
+}
+calls src/zyrun.c aarch64 zyrun_aarch64 > build-native/zyrun-calls.aarch64
+calls tools/zyrun.c here here > build-native/zyrun-calls.x86_64
+lists=$(grep -c '^the list ZYRUN_' build-native/zyrun-calls.aarch64)
+fields=$(grep -c '^the field \.' build-native/zyrun-calls.aarch64)
+if [ "$lists" -ge 3 ] && [ "$fields" -ge 19 ] &&
+	cmp -s build-native/zyrun-calls.aarch64 build-native/zyrun-calls.x86_64; then
+	ok "aarch64's (src/zyrun.c) and x86-64's (tools/zyrun.c) have the same $fields fields and the same $lists lists"
+else
+	bad "aarch64's table (src/zyrun.c, $fields fields, $lists lists) and x86-64's (tools/zyrun.c) are not alike:"
+	diff build-native/zyrun-calls.aarch64 build-native/zyrun-calls.x86_64 |
+		sed -n 's/^< /       only aarch64 has /p; s/^> /       only x86-64 has /p'
+fi
 
 # 2.
 echo "the image"

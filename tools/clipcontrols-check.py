@@ -6,7 +6,10 @@ a clip and the launcher a film, so the launcher draws the parts for it
 Here the launcher's own picture of a film's controls is held beside Diatom's of
 a clip's in the same state, dot for dot: playing, standing, slow, a part being
 chosen, and wound both ways, on a 4:3, a square and a 16:9 screen, light and
-dark, in English, German and Russian (diatom/test/clipfoot_test.c).
+dark, in English, German and Russian (diatom/test/clipfoot_test.c). A film's
+words are blended once and a clip's in steps, and each step rounds: how far
+apart that can bring a dot is found with the SDL in use (diatom/test/clipblend.c),
+2 or 3 of 255 on an arm64 and 4 or 5 on an x86_64, and no dot may be further.
 
 With VHS Effect on both draw them with one code (diatom/src/tapelook.c,
 deck_draw), so there only the words can differ: each has room in each language.
@@ -27,6 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TEST = ROOT / "build-native/clipfoot-test"
+BLEND = ROOT / "build-native/clipblend"
 VSHOT_REC = 40          # src/video_player.h: a recording in each of the states below
 TITLE = "S1 E5 \u00b7 Two Lamps"     # the sample film's
 
@@ -55,6 +59,17 @@ def still(path, w, h):
                      chunk(b"IDAT", zlib.compress(row * h)) + chunk(b"IEND", b""))
 
 
+def corner(path):
+    """The color of a PNG's first dot, which no filter changes"""
+    d, at, idat = path.read_bytes(), 8, b""
+    while at < len(d):
+        n = struct.unpack(">I", d[at:at + 4])[0]
+        if d[at + 4:at + 8] == b"IDAT":
+            idat += d[at + 8:at + 8 + n]
+        at += n + 12
+    return zlib.decompress(idat)[1:4].hex()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--keep", help="keep the pictures and the files there")
@@ -78,7 +93,7 @@ def main():
             card, name = tmp / f"card{n}", f"{device}-{theme}-{lang}"
             shots.clone_card(tmp / "card", card)
             env = {**R.env_for(card), "ZYPEROS_SHOT_VIDEO": o.film or str(tmp / "black.png")}
-            said = []
+            said, most = [], {}
 
             def launcher(*words):
                 return subprocess.run([str(ROOT / "build-native/zyperos"), "--theme", theme, "--lang", lang, "--device", device, "--screen", "systems",
@@ -96,8 +111,15 @@ def main():
                     if r.returncode or not shot.exists():
                         said.append(f"{name}: no picture of a film, {STATES[i]}: {(r.stdout + r.stderr)[-400:]}")
                         continue
+                    # A recording's picture has the page beside it, at the screen's corner too; on Fill there is none
+                    page = corner(shot) if look == ["band"] else "000000"
+                    if page not in most:
+                        t = subprocess.run([str(BLEND), str(parts), page], env=env, capture_output=True, text=True)
+                        if t.returncode or not t.stdout.strip().isdigit():
+                            return said + [f"{name}: how the SDL blends is not known: {(t.stdout + t.stderr).strip()[-400:]}"]
+                        most[page] = t.stdout.strip()
                     for where in look:
-                        t = subprocess.run([str(TEST), "--film", str(parts), str(shot), STATES[i], where], capture_output=True, text=True)
+                        t = subprocess.run([str(TEST), "--film", str(parts), str(shot), STATES[i], where, page, most[page]], capture_output=True, text=True)
                         if t.returncode:
                             said.append(f"{name}: {(t.stdout + t.stderr).strip()[-500:]}")
             t = subprocess.run([str(TEST), "--fit", str(parts)], capture_output=True, text=True)

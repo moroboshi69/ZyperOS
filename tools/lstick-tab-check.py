@@ -100,7 +100,8 @@ class Diatom:
         self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.srv.bind(str(path))
         self.srv.listen(4)
-        threading.Thread(target=self.serve, daemon=True).start()
+        self.serving = threading.Thread(target=self.serve, daemon=True)
+        self.serving.start()
 
     def serve(self):
         while True:
@@ -143,7 +144,7 @@ class Diatom:
         return set()
 
     def close(self):
-        self.srv.close()
+        dw.hang_up(self.srv, self.serving)
 
 
 def setting(db, key):
