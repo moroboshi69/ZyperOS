@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Same Buttons end to end (DESIGN.md 11.43): the in-game menu's Player 2 row
-and its one page on a game of a system in Same Buttons' list, every handheld.
+"""Same Buttons end to end (DESIGN.md 11.43): the in-game menu's Multiplayer
+row and the Player 2 page on a game of a system in Same Buttons' list, every handheld.
 
     make check-samebuttons        (after make native; builds Diatom and its stub)
 
@@ -12,21 +12,22 @@ config/handhelds that desk mode runs (the Smart Pro is the Brick's board;
 its page is in check-i18n-shots). An SNES game runs, MENU opens the in-game
 menu:
 
-  - the Game tab has a Player 2 row, on every handheld;
+  - the Game tab has a Multiplayer row, on every handheld;
   - Right on it turns Same Buttons on at once (the launcher says it, Diatom
     puts port 1 on port 0), Left turns it off;
-  - A opens the page, the cursor on the one in force (Off): Right goes along
-    every choice and round to Off, Left goes round the other way and back to
-    Same Buttons; A takes it (Diatom says so); B goes back to the menu on the
-    Player 2 row. The choices are Off and Same Buttons, and Phone where the
+  - A, and Take Turns on Multiplayer's page, open the Player 2 page with the
+    cursor on Same Buttons: Right goes along every choice and round to it,
+    Left goes round the other way and back to it; A takes it (Diatom says
+    so); B goes back to the menu on the Multiplayer row. The choices are Off and Same Buttons, and Phone where the
     launcher offers it: on a core in src/p2.c's own list (SYSTEMS, read from
     there) and on a handheld whose profile has .player2;
   - Continue: the pop-up over the game says "Player 2" over "Same Buttons";
   - MENU, Left on the row, Continue: the pop-up says "Player 2" over "Off";
-  - MENU, Right (on again), Quit; the game again: the page opens on Off
-    (this play only), and Diatom has it off;
-  - a Genesis game, whose core is not in that list: its page has Off and Same
-    Buttons alone, on every handheld, so a phone offered everywhere is seen.
+  - MENU, Right (on again), Quit; the game again: Right on the row turns it
+    on once more, so it was off (this play only);
+  - a Genesis game, a system with no Multiplayer and whose core is not in that
+    list: its row is Player 2, A opens the page with the cursor on the one in
+    force (Off), and it has Off and Same Buttons alone, on every handheld, so a phone offered everywhere is seen.
 
 Each step reads the screen and focus (desk state) and the launcher's and
 Diatom's logs. Skips without SDL2 or a built launcher. The phone's side (it
@@ -56,6 +57,9 @@ DIATOM = ROOT / 'diatom/build/desktop/diatom'
 STUB = ROOT / 'diatom/build/desktop/stubcore.so'
 # A system Same Buttons is offered on whose core no phone can play
 NO_PHONE = 'genesis_plus_gx'
+# The Game tab's row, its page's heading too, and the choice there that is
+# Same Buttons
+HUB, TURNS = 'Multiplayer', 'Take Turns'
 fails = []
 # Far beyond the slowest runner's answer: reached only when it never comes
 CEILING = 30
@@ -168,7 +172,7 @@ def game_runs(ctl, dlog, game, core, device, system='SNES'):
     return ok
 
 
-def menu_to_row(sock, device, row='Player 2'):
+def menu_to_row(sock, device, row=HUB):
     """MENU over the running game, then Down to `row`: true when the cursor
     is on it. The menu is open once the display is the launcher's again
     (desk state's game false) and the Game tab is drawn, so no press goes to
@@ -189,13 +193,32 @@ def menu_to_row(sock, device, row='Player 2'):
     return st.get('game') is False and st.get('screen') == 'Game' and st.get('focus') == row
 
 
-def walk_choices(sock, device, core, phone):
-    """On the page, the cursor on Off: Right along every choice and round to
-    Off, then Left round the other way to Same Buttons, where it ends"""
+def open_page(sock):
+    """A on the row: Multiplayer, Down to Take Turns, and A: the Player 2
+    page, on the choice Take Turns is (Same Buttons). Returns its state"""
+    tap(sock, 'a')
+    st = wait_state(sock, lambda s: s.get('screen') == HUB and s.get('focus') == 'Two Handhelds')
+    for _ in range(8):
+        if st.get('screen') != HUB or st.get('focus') == TURNS:
+            break
+        was = st.get('cursor')
+        tap(sock, 'down')
+        st = wait_state(sock, lambda s: s.get('cursor') != was)
+    if st.get('focus') != TURNS:
+        return st
+    tap(sock, 'a')
+    return wait_state(sock, lambda s: s.get('screen') == 'Player 2' and s.get('focus'))
+
+
+def walk_choices(sock, device, core, phone, at='Same Buttons'):
+    """On the page, the cursor on `at`: Right along every choice and round to
+    it, then Left round the other way to it, where it ends"""
     choices = ['Same Buttons'] + (['Phone'] if phone else []) + ['Off']
-    want = choices + choices[-2::-1]
+    i = choices.index(at)
+    choices = choices[i:] + choices[:i]
+    want = choices[1:] + choices[:1] + choices[::-1]
     walk = []
-    for key in ['right'] * len(choices) + ['left'] * (len(choices) - 1):
+    for key in ['right'] * len(choices) + ['left'] * len(choices):
         was = ask(sock, 'state').get('cursor')
         tap(sock, key)
         walk.append(wait_state(sock, lambda s: s.get('cursor') != was).get('focus', ''))
@@ -261,7 +284,7 @@ def run(desk, tmp, device):
         wait_state(sock, lambda s: s.get('screen'))
         if not game_runs(ctl, dlog_path, game, 'snes9x2010', device):
             return
-        check(menu_to_row(sock, device), f'{device}: an SNES game\'s Game tab has the Player 2 row')
+        check(menu_to_row(sock, device), f'{device}: an SNES game\'s Game tab has the Multiplayer row')
 
         # Right and Left on the row: Same Buttons on and off at once
         n_on, n_off, d_on, d_off = (count(llog_path, on_l), count(llog_path, off_l),
@@ -273,19 +296,18 @@ def run(desk, tmp, device):
         check(wait_count(llog_path, off_l, n_off) and wait_count(dlog_path, off_d, d_off),
               f'{device}: Left turns it off')
 
-        # The page: the choices at its top, the cursor on the one in force
-        tap(sock, 'a')
-        st = wait_state(sock, lambda s: s.get('screen') == 'Player 2' and s.get('focus'))
-        check(st.get('screen') == 'Player 2' and st.get('focus') == 'Off',
-              f'{device}: A opens the page on Off, the one in force (on "{st.get("focus")}")')
+        # The page: the choices at its top, the cursor on the one picked
+        st = open_page(sock)
+        check(st.get('screen') == 'Player 2' and st.get('focus') == 'Same Buttons',
+              f'{device}: A, and Multiplayer\'s Take Turns, open the page on Same Buttons (on "{st.get("focus")}")')
         walk_choices(sock, device, 'snes9x2010', phone_handheld(device) and 'snes9x2010' in phone_cores())
         n_on, d_on = count(llog_path, on_l), count(dlog_path, on_d)
         tap(sock, 'a')
         check(wait_count(llog_path, on_l, n_on) and wait_count(dlog_path, on_d, d_on),
               f'{device}: A takes Same Buttons, at once')
         tap(sock, 'b')
-        st = wait_state(sock, lambda s: s.get('screen') != 'Player 2' and s.get('focus') == 'Player 2')
-        check(st.get('focus') == 'Player 2', f'{device}: B goes back to the menu on the Player 2 row')
+        st = wait_state(sock, lambda s: s.get('screen') == 'Game' and s.get('focus') == HUB)
+        check(st.get('focus') == HUB, f'{device}: B goes back to the menu on the Multiplayer row')
 
         # Continue: the pop-up
         n = count(llog_path, said_on)
@@ -293,7 +315,7 @@ def run(desk, tmp, device):
         check(wait_count(llog_path, said_on, n),
               f'{device}: as the game goes on, the pop-up says Player 2 over Same Buttons')
         n_off, n = count(llog_path, off_l), count(llog_path, said_off)
-        check(menu_to_row(sock, device), f'{device}: MENU, the Player 2 row again')
+        check(menu_to_row(sock, device), f'{device}: MENU, the Multiplayer row again')
         tap(sock, 'left')
         check(wait_count(llog_path, off_l, n_off), f'{device}: Left turns it off')
         tap(sock, 'b')
@@ -302,7 +324,7 @@ def run(desk, tmp, device):
 
         # This play only: on, Quit, the game again, off
         n_on = count(llog_path, on_l)
-        check(menu_to_row(sock, device), f'{device}: MENU, the Player 2 row once more')
+        check(menu_to_row(sock, device), f'{device}: MENU, the Multiplayer row once more')
         tap(sock, 'right')
         check(wait_count(llog_path, on_l, n_on), f'{device}: Right turns it on before Quit')
         tap(sock, 'x')
@@ -310,23 +332,24 @@ def run(desk, tmp, device):
         check(st.get('screen') in ('games', 'systems'), f'{device}: X quits the game')
         if not game_runs(ctl, dlog_path, game, 'snes9x2010', device):
             return
-        check(menu_to_row(sock, device), f'{device}: the game again, its Player 2 row')
-        tap(sock, 'a')
-        st = wait_state(sock, lambda s: s.get('screen') == 'Player 2' and s.get('focus'))
-        check(st.get('focus') == 'Off',
-              f'{device}: the page opens on Off: Same Buttons was this play\'s alone (on "{st.get("focus")}")')
-        tap(sock, 'b')
-        wait_state(sock, lambda s: s.get('screen') != 'Player 2')
+        check(menu_to_row(sock, device), f'{device}: the game again, its Multiplayer row')
+        # A press on the row turns it round, so one that turns it on found it off
+        n_on, n_off = count(llog_path, on_l), count(llog_path, off_l)
+        tap(sock, 'right')
+        check(wait_count(llog_path, on_l, n_on) and count(llog_path, off_l) == n_off,
+              f'{device}: Right turns it on again: Same Buttons was this play\'s alone')
         tap(sock, 'x')
         wait_state(sock, lambda s: s.get('screen') in ('games', 'systems'))
 
         # A core with no phone's Player 2, on the same handheld
         if not game_runs(ctl, dlog_path, genesis, NO_PHONE, device, 'Genesis'):
             return
-        check(menu_to_row(sock, device), f'{device}: a Genesis game\'s Game tab has the Player 2 row')
+        # and no Multiplayer either: its row is Player 2, and A its page
+        check(menu_to_row(sock, device, 'Player 2'), f'{device}: a Genesis game\'s Game tab has the Player 2 row')
         tap(sock, 'a')
-        wait_state(sock, lambda s: s.get('screen') == 'Player 2' and s.get('focus'))
-        walk_choices(sock, device, NO_PHONE, False)
+        st = wait_state(sock, lambda s: s.get('screen') == 'Player 2' and s.get('focus'))
+        check(st.get('focus') == 'Off', f'{device}: A opens its page on Off, the one in force (on "{st.get("focus")}")')
+        walk_choices(sock, device, NO_PHONE, False, 'Off')
         tap(sock, 'b')
         wait_state(sock, lambda s: s.get('screen') != 'Player 2')
         tap(sock, 'x')

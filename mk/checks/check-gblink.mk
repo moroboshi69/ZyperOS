@@ -33,7 +33,7 @@ CHECKS += check-gblink
 #| both going on with no byte bad; the client's game ended holding the server's, and Keep Playing
 #| letting it run alone, never held again. Then the real joiner: desk mode's
 #| launcher (tools/gblink-desk.py standin, ZYPEROS_DESK_LINK_CABLE) opens the test ROM on Gambatte,
-#| MENU, Link Cable, Join, against a stand-in host on 127.0.0.1: linked, and PASS on both screens,
+#| MENU, Multiplayer, Link Cable, Join, against a stand-in host on 127.0.0.1: linked, and PASS on both screens,
 #| each step waiting for what the last did (a menu's row, a key let go, the game's keys). Each run
 #| on ports of its own (a game port free among Gambatte's 56400 to 56420, the stand-in's beat on
 #| port 0), so two runs at once never meet. Diatom built into diatom/build/gblink (skips without

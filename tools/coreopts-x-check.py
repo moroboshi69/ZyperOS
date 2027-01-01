@@ -20,9 +20,10 @@ with Diatom's desktop build as the resident and Diatom's stub core standing
 in for the NES's (FCEUmm), whose options fill Core Settings, and for the
 Game Boy's Gambatte, the Link Cable's core. As every handheld in
 config/handhelds, for each page: a game runs, MENU opens the in-game menu, Down to the page's
-row and A opens the page; B there goes back to the menu, the game still
+row and A opens the page (Player 2 and the Link Cable by the Multiplayer row's
+page); B there goes back to the menu, the game still
 paused; A opens it again and X closes it and ends the game as Quit does,
-back on the shelf. The NES is a Same Buttons system, whose Player 2 row every
+back on the shelf. The NES is a Same Buttons system, whose Player 2 page every
 handheld has whatever its profile's .player2 says (src/p2.c). The Link Cable as the Pixel 2 alone: desk mode is the
 USB-C cable's joiner there (ZYPEROS_DESK_LINK_CABLE=1), and the Brick's
 row is quiet with no Wi-Fi adapter, so it never opens. Each step reads the
@@ -86,6 +87,8 @@ STUB = ROOT / 'diatom/build/desktop/stubcore.so'
 BESIDE = 4      # handhelds beside each other
 
 SETTINGS, RESET = 'Core Settings', 'Reset Core Settings'
+# The row whose page has Player 2's choices and the Link Cable
+HUB = 'Multiplayer'
 BORDERS = 'Use Super Game Boy Borders (Restart)'
 SHELF = ('games', 'systems')
 PROBE, START = 'coreopt.NES.stubcore_probe', 'coreopt.NES.stubcore_start'
@@ -194,10 +197,16 @@ class Handheld(dw.Walk):
     def menu_up(s):
         return s.get('game') is False and s.get('screen') not in SHELF and bool(s.get('focus'))
 
-    def page(self, row):
-        """From the in-game menu, Down to `row` and A: its page"""
-        self.must(self.to('down', row, most=16), f'the in-game menu has {row} {self.on()}')
+    def page(self, row, hub=None):
+        """From the in-game menu, Down to `row` and A: its page. With `hub`,
+        the row is Multiplayer's: A there, Down to `hub` and A"""
+        at = HUB if hub else row
+        self.must(self.to('down', at, most=16), f'the in-game menu has {at} {self.on()}')
         self.press('a')
+        if hub:
+            self.must(self.until(lambda: self.is_at(HUB, 'Two Handhelds')) and self.to('down', hub),
+                      f'A opens {HUB}, and Down goes to its {hub} {self.on()}')
+            self.press('a')
         self.must(self.until(lambda: self.is_at(row)), f'A opens the {row} page {self.on()}')
 
     def ends_game(self, key='x', line=None, what='X ends the game'):
@@ -222,22 +231,22 @@ class Handheld(dw.Walk):
         self.check(self.until(lambda: not self.rows_kept()), 'the library has no pick of the NES\'s options left')
 
 
-def page_x(h, game, core, row, quit_line):
-    """One page: the game runs, MENU, Down to `row`, A opens the page; B goes
-    back to the menu with the game paused; A again, then X ends the game"""
+def page_x(h, game, core, row, quit_line, hub=None):
+    """One page: the game runs, MENU, Down to `row`, A opens the page (with
+    `hub`, by Multiplayer's choice of that name); B goes back to the menu
+    with the game paused; the page again, then X ends the game"""
     quits = h.said(quit_line)
     h.runs(game, core, f'{row}: the game runs on the stub core')
     h.menu()
-    h.page(row)
+    h.page(row, hub)
     if row == SETTINGS:
         h.check(h.until(lambda: h.state().get('focus') not in (None, '', 'No options.')),
                 f'the page has the stub\'s options {h.on()}')
     h.press('b')
-    h.must(h.until(lambda: not h.is_at(row) and h.state().get('focus') == row) and h.said(quit_line) == quits and
+    h.must(h.until(lambda: not h.is_at(row) and h.state().get('focus') == (HUB if hub else row)) and h.said(quit_line) == quits and
            h.state().get('game') is False,
            f'B on the {row} page goes back to the menu, the game still paused {h.on()}')
-    h.press('a')
-    h.must(h.until(lambda: h.is_at(row)), f'A opens the {row} page again {h.on()}')
+    h.page(row, hub)
     h.ends_game('x', quit_line, f'X on the {row} page is Quit')
 
 
@@ -496,12 +505,12 @@ def walk(h, nes, gb, hidden):
         hidden_walk(h, nes, 'fceumm')
         return
     page_x(h, nes, 'fceumm', SETTINGS, 'coreopts: X on the page, Quit')
-    page_x(h, nes, 'fceumm', 'Player 2', 'player 2: X on the page, Quit')
+    page_x(h, nes, 'fceumm', 'Player 2', 'player 2: X on the page, Quit', hub='Take Turns')
     pick_walk(h, nes, 'fceumm')
     reset_walk(h, nes, 'fceumm')
     shelf_reset_walk(h, nes, 'fceumm')
     if h.device == 'pixel2':
-        page_x(h, gb, 'gambatte', 'Link Cable', 'link: X on the page, Quit')
+        page_x(h, gb, 'gambatte', 'Link Cable', 'link: X on the page, Quit', hub='Link Cable')
     # Last: the stub dies in it, and the launcher starts Diatom again
     start_fail_walk(h, nes, 'fceumm')
 
