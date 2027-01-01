@@ -206,7 +206,9 @@ minutes on GitHub's fast runners and 35 on its slow ones (2026-12-23); six of
 ten parts ran past their 38 minutes (2026-12-27); with sixteen and 379,000
 launches the parts took 21 to 37 (2026-12-29), and of eighteen the first ran
 past its 38 three times (2026-12-31). Twenty, with that day's times, are worked
-out at 27 to 30 minutes. When a
+out at 27 to 30 minutes, and took 29 and, on a slow runner, over 38 for the one
+with `check-site-p2`, which starts only once the part's pictures have ended; a
+part has 50 minutes since (2027-01-01). When a
 part nears its limit again, add one: the `matrix` and the `/20` in
 `check.yml`. One macOS runner took 32 to 39 minutes, 26 of them
 `check-i18n-shots`.
