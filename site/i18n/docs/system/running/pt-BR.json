@@ -22,7 +22,6 @@
  "It runs": "Quando roda",
  "Draws the first picture, until the launcher takes the screen. It is the first line of the list.": "Desenha a primeira imagem, até o launcher assumir a tela. É a primeira linha da lista.",
  "At the start": "No início",
- "Pets the chip's hardware watchdog, so that a handheld which stops is reset and not left frozen.": "Alimenta o watchdog de hardware do chip, para que um portátil que parou de responder seja reiniciado em vez de ficar travado.",
  "Always": "Sempre",
  "Mounts the games drive. On a new card's first start it makes it.": "Monta a unidade de jogos. No primeiro início de um cartão novo, ele a cria.",
  "Once, at the start": "Uma vez, no início",
@@ -57,7 +56,8 @@
  "For": "Para",
  "Where its code is": "Onde fica o código",
  "MP4, the player of music and video: the half that plays.": "MP4, o player de música e vídeo: a metade que reproduz.",
- "A second player for an NES game, in a phone's browser.": "Um segundo jogador para um jogo de NES, no navegador de um celular.",
+ "Pairs two handhelds for a <a href=\"/docs/system/zypernet/\">ZyperNet</a> match or serves the Nintendo DS guest page.": "Pareia dois portáteis para uma partida pelo <a href=\"/docs/system/zypernet/\">ZyperNet</a> ou serve a página do convidado de Nintendo DS.",
+ "Serves the Player 2 page and receives browser input for supported games. The handheld profile must enable <code class=\"nb\">player2</code>.": "Serve a página do Jogador 2 e recebe os comandos do navegador nos jogos compatíveis. O perfil do portátil precisa ter <code class=\"nb\">player2</code> ativado.",
  "Sync, while the player has it on. The launcher stops it while a game runs, so that it takes no processor time, and lets it go on after.": "Sincronização, enquanto o jogador a mantém ativada. O launcher a pausa enquanto um jogo roda, para que ela não use tempo de processador, e a deixa continuar depois.",
  "<code class=\"nb\">src/syncd.c</code> starts it": "<code class=\"nb\">src/syncd.c</code> a inicia",
  "Private Network with Meshnet: it joins the handheld to the player's own Meshnet. The launcher talks to it on a Unix socket, and stops it while a game runs.": "Rede privada com o Meshnet: conecta o portátil à Meshnet do próprio jogador. O launcher conversa com ele por um socket Unix e o para enquanto um jogo está rodando.",
@@ -67,6 +67,7 @@
  "System Update: it checks, fetches and stages an update.": "Atualização do sistema: ela verifica, baixa e prepara uma atualização.",
  "SSH, when File Transfer or Developer Mode asks for it. A release has no SSH running otherwise.": "SSH, quando Transferir arquivos ou o Modo desenvolvedor o pede. Fora isso, uma versão lançada não tem SSH rodando.",
  "The system image": "A imagem do sistema",
+ "For Nintendo DS, the resident Diatom process handles wireless play. For other matches between handhelds, <code class=\"nb\">src/resident.c</code> stops the resident and starts Diatom with <code class=\"nb\">--zypernet</code>.": "No Nintendo DS, o processo residente do Diatom gerencia as partidas sem fio. Nas demais partidas entre portáteis, <code class=\"nb\">src/resident.c</code> encerra o processo residente e inicia o Diatom com <code class=\"nb\">--zypernet</code>.",
  "A port takes the whole handheld, so the launcher is not running then, and Diatom is stopped. What runs in their place:": "Um port ocupa o portátil inteiro, então o launcher não está rodando nesse momento, e o Diatom está encerrado. O que roda no lugar deles:",
  "<strong>the port itself,</strong>": "<strong>o próprio port,</strong>",
  "<strong><code class=\"nb\">portkeys</code>:</strong> it keeps the volume keys and <kbd class=\"key\">POWER</kbd> working, and shows the bar that says what they did. On <kbd class=\"key\">MENU</kbd> it shows the in-game menu over the port.": "<strong><code class=\"nb\">portkeys</code>:</strong> ele mantém os botões de volume e o <kbd class=\"key\">POWER</kbd> funcionando e mostra a barra que indica o que eles fizeram. Com <kbd class=\"key\">MENU</kbd>, ele mostra o menu do jogo por cima do port.",
@@ -83,7 +84,6 @@
  "<kbd class=\"key\">MENU</kbd> and <kbd class=\"key\">START</kbd> held, back to the home.": "<kbd class=\"key\">MENU</kbd> e <kbd class=\"key\">START</kbd> segurados, de volta à tela inicial.",
  "The card as a USB drive on a computer.": "O cartão como um pen drive em um computador.",
  "The mark that lets a charger, plugged in during a power off, start the charging screen.": "A marca que permite que um carregador, conectado durante um desligamento, inicie a tela de recarga.",
- "<code class=\"nb\">sd/pixel2/device.sh</code> has all eight on. <code class=\"nb\">sd/r36s/device.sh</code> has <code class=\"nb\">HAS_PORT_TURN</code> off: its panel is not turned.": "<code class=\"nb\">sd/pixel2/device.sh</code> tem as oito ativadas. <code class=\"nb\">sd/r36s/device.sh</code> tem <code class=\"nb\">HAS_PORT_TURN</code> desativada: o painel dele não é girado.",
  "The order matters, because a game may be running:": "A ordem importa, porque um jogo pode estar rodando:",
  "<code class=\"nb\">launch.sh</code> is stopped first. It would start the launcher again the moment the launcher goes.": "O <code class=\"nb\">launch.sh</code> é parado primeiro. Ele iniciaria o launcher de novo no momento em que o launcher saísse.",
  "The launcher, <code class=\"nb\">mp4d</code> and Diatom are asked to end. Diatom saves the running game when it is asked, and the script waits up to 2 seconds for it.": "O launcher, o <code class=\"nb\">mp4d</code> e o Diatom recebem o pedido para terminar. O Diatom salva o jogo em execução quando recebe o pedido, e o script espera até 2 segundos por isso.",
@@ -92,5 +92,7 @@
  "The handheld powers off. If a charger was plugged in during this, it starts again onto the charging screen.": "O portátil desliga. Se um carregador foi conectado durante esse processo, ele inicia de novo na tela de recarga.",
  "<strong>A new program that the launcher needs</strong> is started by the launcher when it needs it, and stopped after. It is not a new line in <code class=\"nb\">launch.sh</code>.": "<strong>Um programa novo que o launcher precisa</strong> é iniciado pelo launcher quando ele precisa e encerrado depois. Não é uma linha nova no <code class=\"nb\">launch.sh</code>.",
  "<strong>A new program that must run with no launcher,</strong> as <code class=\"nb\">zyhome</code> does, is a line in <code class=\"nb\">launch.sh</code> behind a switch of <code class=\"nb\">device.sh</code>.": "<strong>Um programa novo que precisa rodar sem o launcher,</strong> como o <code class=\"nb\">zyhome</code>, é uma linha no <code class=\"nb\">launch.sh</code> protegida por uma chave do <code class=\"nb\">device.sh</code>.",
- "<strong>A new program of the system</strong> is a package of plastron with a line in the list of <code class=\"nb\">init</code>, and it needs a system update to reach a handheld.": "<strong>Um programa novo do sistema</strong> é um pacote do plastron com uma linha na lista do <code class=\"nb\">init</code>, e precisa de uma atualização do sistema para chegar a um portátil."
+ "<strong>A new program of the system</strong> is a package of plastron with a line in the list of <code class=\"nb\">init</code>, and it needs a system update to reach a handheld.": "<strong>Um programa novo do sistema</strong> é um pacote do plastron com uma linha na lista do <code class=\"nb\">init</code>, e precisa de uma atualização do sistema para chegar a um portátil.",
+ "Pets the chip's hardware watchdog, so that a handheld which stops is reset and not left frozen.": "Alimenta o watchdog de hardware do chip, para que um portátil que parou de responder seja reiniciado em vez de ficar travado.",
+ "<code class=\"nb\">sd/pixel2/device.sh</code> has all eight on. <code class=\"nb\">sd/r36s/device.sh</code> has <code class=\"nb\">HAS_PORT_TURN</code> off: its panel is not turned.": "<code class=\"nb\">sd/pixel2/device.sh</code> tem as oito ativadas. <code class=\"nb\">sd/r36s/device.sh</code> tem <code class=\"nb\">HAS_PORT_TURN</code> desativada: o painel dele não é girado."
 }

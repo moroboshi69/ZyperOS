@@ -8456,7 +8456,7 @@ Nintendo DS offers **Two Handhelds** and **Phone or Computer**. Each device runs
 The streamed Player 2 page requires a supported connection.
 The launcher checks `plat_player2` for phone support. The system table lists each supported core in `config/systems.cfg`.
 On USB, p2d binds to `plat_cable_addr` (src/cableid.h).
-The NES core is FCEUmm. The SNES cores are Snes9x 2010, Snes9x Beehive and Snes9x.
+The NES core is FCEUmm. The SNES cores are the three supported Snes9x variants.
 
 **Nintendo 64.** A browser can join a running game on ParallelN64, Mupen64Plus-Next or arqN64.
 The handheld keeps hardware rendering. The browser can show the game in each display mode.

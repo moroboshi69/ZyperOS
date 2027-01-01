@@ -8,6 +8,34 @@ const {languages} = require("../../site/i18n/languages.json");
 const base = new URL(process.argv[2] || "http://127.0.0.1:8742");
 if (!["127.0.0.1","localhost","[::1]"].includes(base.hostname)) throw Error("Use the local preview server");
 
+async function multiplayer(page, prefix) {
+  await page.click(".doc-top [data-search-open]");
+  await page.fill("[data-search-input]", "ZyperNet");
+  const route = prefix + "/docs/system/zypernet/";
+  await page.locator(`[data-search-results] a[href="${route}"]`).first().click();
+  await page.waitForURL(new URL(route, base).href);
+  const picker = page.locator(".mode-picker");
+  await picker.waitFor();
+  const buttons = picker.locator("button");
+  const labels = await page.locator("#mode-table thead th").allTextContents();
+  assert.equal(labels.length, 5);
+  assert.deepEqual((await buttons.allTextContents()).slice(0,4), labels.slice(1));
+  assert.equal(await buttons.count(), 5);
+  assert.equal(await picker.locator("img").count(), 4);
+  await picker.locator("img").evaluateAll(images=>Promise.all(images.map(img=>img.decode())));
+  assert.equal(await page.locator("#mode-table tbody tr").count(), 4);
+  for (let i=0; i<5; i++) {
+    if (i) await buttons.nth(i).click();
+    assert.equal(await buttons.nth(i).getAttribute("aria-pressed"), "true");
+    const visible = await page.locator("#mode-table thead th:visible").allTextContents();
+    assert.deepEqual(visible, i===4 ? labels : [labels[0],labels[i+1]]);
+    assert.equal(await page.locator("#mode-table td:visible").count(), i===4 ? 16 : 4);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),route);
+  }
+  await buttons.first().press("Enter");
+  assert.equal(await page.locator("#mode-table td:visible").count(),4);
+}
+
 async function edition(page, language) {
   const prefix = language.dir ? "/"+language.dir : "";
   const route = prefix+"/docs/system/design/";
@@ -79,6 +107,7 @@ async function edition(page, language) {
   await page.click('#design-links a[href$="#components"]');
   await page.waitForSelector(".dc-card");
   assert.equal(await page.locator("html.menu-open").count(),0);
+  await multiplayer(page, prefix);
   await page.setViewportSize({width:1390,height:900});
   console.log(language.code,"passed");
 }

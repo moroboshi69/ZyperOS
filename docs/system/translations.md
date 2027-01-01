@@ -1,10 +1,10 @@
 # Translations
 
-ZyperOS is in ten languages, and its words get to a screen in a different way in each part of it. This page says where the words of each part are, what makes them from their source, and which check holds each. [Translate ZyperOS](../contributing/translate.md) has the translator's side: how to fix a translation and how to add a string.
+ZyperOS is in eleven languages, and its words get to a screen in a different way in each part of it. This page says where the words of each part are, what makes them from their source, and which check holds each. [Translate ZyperOS](../contributing/translate.md) has the translator's side: how to fix a translation and how to add a string.
 
-## The ten languages
+## The eleven languages
 
-English, 简体中文, Español, Português (Brasil), Français, Deutsch, 日本語, Italiano, Tiếng Việt and 한국어, in that order wherever they are listed. Their codes are `en`, `zh-Hans`, `es`, `pt-BR`, `fr`, `de`, `ja`, `it`, `vi` and `ko`.
+English, 简体中文, Español, Português (Brasil), Français, Deutsch, 日本語, Italiano, Tiếng Việt, 한국어 and Русский, in that order wherever they are listed. Their codes are `en`, `zh-Hans`, `es`, `pt-BR`, `fr`, `de`, `ja`, `it`, `vi`, `ko` and `ru`.
 
 English is the source of every translation.
 
@@ -46,7 +46,7 @@ The launcher writes the language to two more places on the card:
 
 ## Fonts follow the text
 
-The launcher has four sets of fonts: Lexend, which also writes Vietnamese, and one set each for Chinese, Japanese and Korean. A set is opened the first time its language or its text is drawn.
+The launcher uses Lexend for Latin text, including Vietnamese, and Inter for Russian. Chinese, Japanese and Korean each have a separate font set. The launcher opens each set on first use.
 
 A line can have characters that the font it was asked in lacks: a game named in Japanese, in an English menu. The launcher then draws the line in the first of its sets that has them all. `make check-cjkface` holds that.
 
@@ -74,7 +74,18 @@ Diatom does get the language, as `--language`, for the cores alone: a core with 
 
 ## The pages the handheld serves
 
-The File Transfer page and the page of NES Player 2 take their words from `res/web/i18n/`, one file for each language, which `make strings` writes from the strings whose IDs begin with `web.` and `play.`. The handheld serves the file of the language that is on, so a page is in the handheld's language and not the browser's.
+Use `web.` IDs for File Transfer, `play.` for Player 2 and `watch.` for Share Screen.
+`make strings` writes one file per language in `res/web/i18n/`.
+The handheld serves the file for its selected language.
+
+For [ZyperNet](zypernet.md), edit the **Multiplayer** menu in `res/strings/multiplayer.txt`.
+The **Host** and **Join** labels come from `res/strings/link.txt`.
+The handheld uses `res/strings/player2.txt` for Player 2.
+
+Edit `res/strings/play.txt` for shared controls and `res/strings/play_n64.txt` for Nintendo 64.
+Nintendo DS uses `res/strings/play_ds.txt` and `res/strings/play_ds_loading.txt`.
+
+Edit the browser labels for **Standard**, **Overlay** and **Screen Only** in `res/strings/play_display.txt`.
 
 ## The website, these docs and the Board
 
@@ -87,8 +98,8 @@ ZyperOS Installer for Android is translated, in the `values` folders of `android
 
 ## For your change
 
-- **A new string, or a changed one:** [Translate ZyperOS](../contributing/translate.md) says how. It comes with all ten languages, and `make check-strings` holds it.
+- **A new string, or a changed one:** [Translate ZyperOS](../contributing/translate.md) says how. It comes with all eleven languages, and `make check-strings` holds it.
 - **A string that the splash draws** (its ID begins with `boot.`): run its tool again and commit the pictures.
-- **A new word on the Board:** add it to the nine files of `portal/src/i18n/`, as [portal/src/i18n/README.md](../../portal/src/i18n/README.md) says.
+- **A new word on the Board:** add it to the ten translation files of `portal/src/i18n/`, as [portal/src/i18n/README.md](../../portal/src/i18n/README.md) says.
 - **A text that must fit a narrow place:** look at it with `tools/desk --lang xx` before you ask for a review.
 - **A new language** is not one column. Each list above gets it, every string gets its line, `res/strings/GLOSSARY.md` gets its terms, a script that Lexend does not write needs its own fonts, and the splash needs its pictures. Post it on the Board first.

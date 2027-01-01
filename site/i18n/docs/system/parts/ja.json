@@ -3,7 +3,6 @@
  "ZyperOS is four programs and a small Linux system. This page says what each one is, where its code is in the repository, and where it ends up on a handheld. Read it first: every other page names these parts.": "ZyperOS は 4 つのプログラムと小さな Linux システムです。このページでは、それぞれが何か、そのコードがリポジトリのどこにあるか、携帯ゲーム機のどこに入るかを説明します。ほかのページはすべてこれらの構成要素の名前を使うので、最初に読んでください。",
  "Languages": "言語",
  "C and shell, with Python for the build": "C とシェル、ビルドには Python",
- "On a handheld": "携帯ゲーム機上",
  "a read-only system image and one folder on the card": "読み取り専用のシステムイメージと、カード上のフォルダ 1 つ",
  "The short answer": "簡単な答え",
  "Two places on the card": "カード上の 2 つの場所",
@@ -55,6 +54,7 @@
  "<code class=\"nb\">src/device/</code>. Each handheld has its own files there.": "<code class=\"nb\">src/device/</code>。各携帯ゲーム機の専用ファイルがあります。",
  "Diatom is the program that loads an emulator core and runs a game with it. It is started one time, when the handheld starts, and then waits. When you press <kbd class=\"key round\">A</kbd> on a game, the launcher gives it the screen and tells it over a socket which core, which game and which save state. So a game starts with no program to load first. <a href=\"/docs/system/game-start/\">How a game starts</a> follows it step by step.": "Diatom は、エミュレーターのコアを読み込んでゲームを実行するプログラムです。携帯ゲーム機の起動時に一度だけ起動し、そのあとは待機します。ゲームで <kbd class=\"key round\">A</kbd> を押すと、ランチャーは画面を Diatom に渡し、どのコア、どのゲーム、どのステートセーブかをソケット経由で伝えます。そのため、ゲームの開始時に読み込むプログラムはありません。<a href=\"/docs/system/game-start/\">ゲームが起動するまで</a>では、この流れを順に追います。",
  "The cores themselves are not in this repository. The build fetches each one at a set version. Diatom has its own license, the Mozilla Public License 2.0, and its own Makefile.": "コア自体はこのリポジトリにはありません。ビルド時に、決められたバージョンをそれぞれ取得します。Diatom には独自のライセンス（Mozilla Public License 2.0）と独自の Makefile があります。",
+ "The launcher draws the <strong>Multiplayer</strong> menu in <code class=\"nb\">src/multiplayer_screen.c</code>. <a href=\"/docs/system/zypernet/\">ZyperNet</a> connects two handhelds. It also supports a Nintendo DS guest in a browser. <code class=\"nb\">src/zypernet/profiles.h</code> maps each supported system to a core and a connection type.": "ランチャーは <code class=\"nb\">src/multiplayer_screen.c</code> で「<strong>マルチプレイ</strong>」メニューを描画します。<a href=\"/docs/system/zypernet/\">ZyperNet</a> は 2 台の本体を接続します。Nintendo DS ではブラウザーからもゲストとして参加できます。<code class=\"nb\">src/zypernet/profiles.h</code> では、対応システムごとにコアと通信方式を指定します。",
  "plastron is the name of the Linux system. It is built with Buildroot. For each system image it has one folder with the kernel's settings, the device tree, the loader and the layout of the card.": "plastron は Linux システムの名前です。Buildroot でビルドします。システムイメージごとにフォルダが 1 つあり、カーネルの設定、デバイスツリー、ローダー、カードのレイアウトが入っています。",
  "A kernel option or a driver of one handheld": "特定の携帯ゲーム機のカーネルオプションやドライバー",
  "<code class=\"nb\">plastron/buildroot/board/</code>, in that image's folder": "<code class=\"nb\">plastron/buildroot/board/</code> の、そのイメージのフォルダ",
@@ -75,5 +75,6 @@
  "The Board, zyperos.com/board, where every bug and idea is tracked.": "Board（zyperos.com/board）。すべての不具合とアイデアを管理する場所です。",
  "zyperos.com. Cloudflare Pages builds it from main when a change touches one of the project's build watch paths, and <code class=\"nb\">mk/site-paths.txt</code> is that list.": "zyperos.com。プロジェクトのビルド監視パスのいずれかに変更があると、Cloudflare Pages が main からビルドします。その一覧が <code class=\"nb\">mk/site-paths.txt</code> です。",
  "These pages, the player's guide, and the notes of each port.": "このドキュメント、プレイヤー向けガイド、各移植ゲームのメモ。",
- "Shelf, slot, port, profile, core: <a href=\"/docs/system/words/\">Words we use</a> says what each name means here, and where it lives.": "ゲーム一覧、スロット、移植ゲーム、プロファイル、コア：<a href=\"/docs/system/words/\">用語集</a>では、ここでそれぞれの名前が何を指し、どこにあるかを説明します。"
+ "Shelf, slot, port, profile, core: <a href=\"/docs/system/words/\">Words we use</a> says what each name means here, and where it lives.": "ゲーム一覧、スロット、移植ゲーム、プロファイル、コア：<a href=\"/docs/system/words/\">用語集</a>では、ここでそれぞれの名前が何を指し、どこにあるかを説明します。",
+ "On a handheld": "携帯ゲーム機上"
 }

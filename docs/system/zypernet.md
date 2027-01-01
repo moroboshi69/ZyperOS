@@ -1,0 +1,63 @@
+# ZyperNet multiplayer
+
+ZyperNet connects two players on seven systems. The game system and the second player's device determine where the game runs and what crosses the network.
+
+## Choose a setup
+
+In a build with **Multiplayer**, select a game and press **X** for **Details**. Select **Multiplayer**. During play, open **MENU > Game > Multiplayer**. The available choices depend on the game, core and hardware.
+
+| System | Two Handhelds | Phone or Computer | USB Controller | Take Turns |
+|---|---|---|---|---|
+| NES · SNES | Each handheld runs the same console. The two exchange controller inputs. | The browser controls P2 and can receive the shared picture and sound. | The second controller operates P2. | Both players use the same buttons in turn. |
+| Nintendo 64 | Both handhelds use ParallelN64 with software rendering. They exchange buttons and stick positions. | A running game can keep hardware rendering. If video stops, use the phone as a controller. | The second controller operates P2. | Unavailable |
+| GB · GBC · GBA | Each handheld runs two linked consoles and shows its player's screen. | The handheld runs both consoles. The browser receives the second picture and sound. | The handheld shows both screens. The controller operates P2. | Unavailable |
+| Nintendo DS | Each handheld runs one DS. The two exchange local wireless packets. | The browser runs a second DS in WebAssembly after the host approves a game copy. | Unavailable | Unavailable |
+
+For a compatible GB or GBC game with existing saves, use **Link Cable**. This separate mode uses Gambatte. Save in the game before you change cores.
+
+## Connect two handhelds
+
+1. On the host, choose **Two Handhelds** and **Host**.
+2. On the guest, choose **Join**. Without a game selected, open **MENU > Connections > Multiplayer**.
+3. Choose **Nearby Games** on the same Wi-Fi network. Match the title and four-digit room number. For a hotspot, join the host's network first.
+4. Compare the separate eight-digit pairing codes on both screens. Cancel if they differ.
+5. The broker checks the core and game content. If the guest needs a copy, both players must approve the transfer. Share only games you have permission to share.
+
+For a wired match, select **USB Cable** on both handhelds. Use a data cable. The host controls P1 regardless of which device supplies power.
+
+**Internet Room** needs a private relay. Both players enter the same server IPv4 address and optional port. The guest enters the host's single-use invitation within 90 seconds. Compare the new pairing codes separately. ZyperOS does not provide a public relay.
+
+## Join from a browser
+
+Choose **Phone or Computer**. Follow the connection steps on the host screen. On DS, scan the game QR code or enter the address and Game PIN. If the DS host shows a name, press **Y** for the IP address.
+
+On the six streaming systems, the phone needs no game file. When available, the guest can switch **Picture** and **Sound** independently. **Share Screen** lets a spectator watch without controlling the game.
+
+> [!WARNING]
+> Use the DS browser guest only on a trusted network. This connection uses unencrypted HTTP and WebSocket. A guest can keep a copy of the game.
+
+For DS, **Devices Connected** means the link is ready. After verification, the game starts in two seconds. **A** starts it immediately. **B** cancels. Open local wireless inside the game on both devices. Use a two-cartridge mode. Download Play and Nintendo online services are unavailable.
+
+## Protect solo progress
+
+A new ZyperNet match uses temporary saves. The launcher keeps a running solo game paused during setup. Cancel to return to the game menu. On NES, SNES and N64, a phone or controller can also join a running game.
+
+To leave a two-handheld match, hold **MENU** and **START** for one second. On DS, press **MENU** and select **Quit**. The broker removes temporary files when the session ends.
+
+## Trace a session
+
+- [System profiles](../../src/zypernet/profiles.h) map system tags to cores and transports. The [launcher](../../src/multiplayer_screen.c) selects a route and checks its requirements.
+- The [broker](../../src/zypernet/broker.c) handles pairing, game checks and transfers. [Diatom](../../diatom/src/netplay.c) runs the game. The [standalone lab](../../tools/zypernet/README.md) runs separately.
+- See the [mode map](../../tools/zypernet/MULTIPLAYER.md), [room lifecycle](../../tools/zypernet/ROOMS.md), [streaming protocol](../../tools/zypernet/STREAMING.md) and [DS browser adapter](../../tools/zypernet/ds/web/README.md).
+
+## Test a change
+
+Run the local checks from the repository root.
+
+```sh
+make check-zypernet
+```
+
+The DS screen test needs Node.js. Install OpenSSL and liblzma for the broker tests. The local controller checks need SDL2, SDL2_image and SDL2_ttf. Check the output for skipped tests.
+
+Use `make zypernet-core-test` with the [test cores](../../tools/zypernet/cores.py). Test real games on two devices. Check cancellation, a missing game, a dropped connection and the original solo save.

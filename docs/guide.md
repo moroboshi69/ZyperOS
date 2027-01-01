@@ -2898,6 +2898,8 @@ with disc 1 too.
 
 ## Multiplayer
 
+See [ZyperNet multiplayer](system/zypernet.md) for a comparison of the four ways to play on each system.
+
 In a build with Multiplayer, select a game and press **X**.
 Open **Multiplayer** to start a new game with a friend.
 You can also open **MENU > Game > Multiplayer** in a supported game.
@@ -2917,7 +2919,8 @@ Read the new game prompt before you leave your current game.
   For a browser, use a trusted Wi-Fi network, a hotspot or a computer on the USB cable.
   Scan the QR code. Alternatively, open the address on the handheld and enter the Game PIN.
   The usual address is `http://zyperos.local`. Press **Y** for the IP address.
-  The host approves a temporary copy. The phone shows the game title, transfer progress and verification status.
+  The host approves a temporary copy. The browser connection uses no encryption.
+  The guest can keep the copy. The phone shows the game title, transfer progress and verification status.
   The browser runs Player 2's DS.
   The browser does not need a game file from the guest.
 * The DS game starts two seconds after both players connect and verify the game.
@@ -2927,12 +2930,12 @@ Read the new game prompt before you leave your current game.
 * On the phone, tap the screen button beside **Player 2**.
   **Standard** puts the pad beside or below the game.
   **Overlay** puts transparent controls over the picture.
-  **Screen Only** hides the pad. Tap the screen button again to restore it.
+  **Screen Only** hides the pad. To restore it, tap **Screens** and select **Standard** or **Overlay**.
 * For DS screen layouts on the handheld, press **MENU**.
-  Choose **Stacked**, **Top Focus** or **Single**. Select **Swap Screens** to change which screen comes first.
-  Tap or drag on the touch screen in any view that shows it.
+  Choose **Screens** for the layout, **Swap Screens** for the order or **Stylus** for the pointer.
+  In the browser, tap or drag on the DS touch screen.
   In Single, swap to the touch screen first. The MIC button simulates blowing into the DS microphone.
-* **Internet Room** needs a private relay server. Both players enter the same server address.
+* **Internet Room** needs a private relay server. Both players enter the same server IPv4 address and optional port.
   The host gives the guest a single-use room code. It expires after 90 seconds.
   After the guest joins, compare the separate pairing codes.
   Slow connections can interrupt DS games. This feature does not connect to Nintendo services.
@@ -3015,8 +3018,8 @@ See [Multiplayer](../tools/zypernet/MULTIPLAYER.md) for connection options and s
 
 ### Player 2 controls
 
-When player 2 joins while the page is open, the menu closes and the game goes
-on by itself, for a phone, another handheld or a controller.
+When a phone or controller joins on this page, the menu closes and the game resumes.
+A second handheld starts a separate match.
 
 ### Same Buttons
 

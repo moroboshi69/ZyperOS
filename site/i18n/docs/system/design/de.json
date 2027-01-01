@@ -31,7 +31,7 @@
  "The launcher, in C": "Den Launcher, in C",
  "Diatom, a copy of the launcher's": "Diatom, eine Kopie der Datei des Launchers",
  "<code class=\"nb\">res/web/app.css</code> and <code class=\"nb\">res/web/play/frame.css</code>": "<code class=\"nb\">res/web/app.css</code> und <code class=\"nb\">res/web/play/frame.css</code>",
- "The File Transfer page and the page of NES Player 2": "Die Seite für die Dateiübertragung und die Seite von Spieler 2 für NES",
+ "File Transfer and Player 2, including the Nintendo DS guest page for <a href=\"/docs/system/zypernet/\">ZyperNet</a>": "Die Seiten für Transfer und Spieler 2, einschließlich der Gastseite für Nintendo DS in <a href=\"/docs/system/zypernet/\">ZyperNet</a>",
  "ZyperOS Installer for a computer": "ZyperOS Installer für einen Computer",
  "The tables of <code class=\"nb\">design/DESIGN.md</code> marked as generated": "Die als generiert markierten Tabellen in <code class=\"nb\">design/DESIGN.md</code>",
  "A person who reads the rules": "Alle, die die Regeln lesen",

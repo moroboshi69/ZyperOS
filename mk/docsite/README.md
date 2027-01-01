@@ -44,6 +44,7 @@ widget lantern-run
 | `lantern-run` | Tutorial C blocks, SDK screen captures and run commands | A playable browser example with screen sizes and code tabs |
 | `example-gallery` | The example headings and their screenshots | A visual index with links to C source |
 | `device-links` | The SDK handheld table and the device IDs | Thumbnails and links to interactive models |
+| `multiplayer-modes` | The ZyperNet comparison table | Filter the columns by equipment using the four menu icons. Keep the column order from the launcher. |
 | `design-link` | The design reference | A link from an app guide to the design system |
 
 For a new widget, add its name to `WIDGETS` in `mk/docs.py`. Connect it in
@@ -119,7 +120,8 @@ NODE_PATH=build-native/design-tools/node_modules node mk/docsite/check-design.cj
 ```
 
 The check opens each language in headless Chromium. It tests search,
-the language menu, narrow screens, the component controls, and asset downloads.
+the language menu, narrow screens, the component controls, asset downloads,
+and all four ZyperNet choices.
 
 ## Website build
 

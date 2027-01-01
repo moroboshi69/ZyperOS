@@ -22,7 +22,6 @@
  "It runs": "실행 시점",
  "Draws the first picture, until the launcher takes the screen. It is the first line of the list.": "런처가 화면을 넘겨받을 때까지 첫 화면을 그려요. 목록의 첫 줄이에요.",
  "At the start": "부팅할 때",
- "Pets the chip's hardware watchdog, so that a handheld which stops is reset and not left frozen.": "칩의 하드웨어 watchdog을 갱신해서, 멈춘 게임기가 얼어붙은 채 남지 않고 리셋되게 해요.",
  "Always": "항상",
  "Mounts the games drive. On a new card's first start it makes it.": "게임 드라이브를 마운트해요. 새 카드의 첫 부팅에서는 드라이브를 만들어요.",
  "Once, at the start": "부팅할 때 한 번",
@@ -57,7 +56,8 @@
  "For": "용도",
  "Where its code is": "코드 위치",
  "MP4, the player of music and video: the half that plays.": "음악과 영상 플레이어인 MP4: 재생을 담당하는 쪽이에요.",
- "A second player for an NES game, in a phone's browser.": "휴대폰 브라우저로 하는 NES 게임의 두 번째 플레이어예요.",
+ "Pairs two handhelds for a <a href=\"/docs/system/zypernet/\">ZyperNet</a> match or serves the Nintendo DS guest page.": "<a href=\"/docs/system/zypernet/\">ZyperNet</a> 게임을 위해 두 기기를 페어링하거나 Nintendo DS 게스트 페이지를 제공합니다.",
+ "Serves the Player 2 page and receives browser input for supported games. The handheld profile must enable <code class=\"nb\">player2</code>.": "2P 페이지를 제공하고 지원하는 게임에 브라우저 입력을 전달합니다. 기기 프로필에서 <code class=\"nb\">player2</code>를 켜야 합니다.",
  "Sync, while the player has it on. The launcher stops it while a game runs, so that it takes no processor time, and lets it go on after.": "동기화, 플레이어가 켜 둔 동안이에요. 게임이 실행되는 동안에는 런처가 멈춰 두어 CPU 시간을 쓰지 않게 하고, 끝나면 계속하게 해요.",
  "<code class=\"nb\">src/syncd.c</code> starts it": "<code class=\"nb\">src/syncd.c</code>가 시작해요",
  "Private Network with Meshnet: it joins the handheld to the player's own Meshnet. The launcher talks to it on a Unix socket, and stops it while a game runs.": "Meshnet을 쓰는 사설 네트워크: 게임기를 플레이어 자신의 Meshnet에 연결해요. 런처는 Unix 소켓으로 이 프로그램과 대화하고, 게임이 실행되는 동안에는 멈춰 둬요.",
@@ -67,6 +67,7 @@
  "System Update: it checks, fetches and stages an update.": "시스템 업데이트: 업데이트를 확인하고, 받고, 준비해요.",
  "SSH, when File Transfer or Developer Mode asks for it. A release has no SSH running otherwise.": "파일 전송이나 개발자 모드가 요청할 때의 SSH예요. 그 밖에는 릴리스에서 SSH가 실행되지 않아요.",
  "The system image": "시스템 이미지",
+ "For Nintendo DS, the resident Diatom process handles wireless play. For other matches between handhelds, <code class=\"nb\">src/resident.c</code> stops the resident and starts Diatom with <code class=\"nb\">--zypernet</code>.": "Nintendo DS에서는 상주 Diatom 프로세스가 무선 플레이를 처리합니다. 다른 기기 간 게임에서는 <code class=\"nb\">src/resident.c</code>가 상주 프로세스를 중지한 뒤 <code class=\"nb\">--zypernet</code> 옵션으로 Diatom을 실행합니다.",
  "A port takes the whole handheld, so the launcher is not running then, and Diatom is stopped. What runs in their place:": "포트는 게임기 전체를 차지하므로 그동안 런처는 실행되지 않고, Diatom은 멈춰 있어요. 그 자리에서 실행되는 것:",
  "<strong>the port itself,</strong>": "<strong>포트 자체,</strong>",
  "<strong><code class=\"nb\">portkeys</code>:</strong> it keeps the volume keys and <kbd class=\"key\">POWER</kbd> working, and shows the bar that says what they did. On <kbd class=\"key\">MENU</kbd> it shows the in-game menu over the port.": "<strong><code class=\"nb\">portkeys</code>:</strong> 음량 버튼과 <kbd class=\"key\">POWER</kbd>가 계속 동작하게 하고, 누른 결과를 알려 주는 막대를 보여 줘요. <kbd class=\"key\">MENU</kbd>를 누르면 포트 위에 게임 중 메뉴를 보여 줘요.",
@@ -83,7 +84,6 @@
  "<kbd class=\"key\">MENU</kbd> and <kbd class=\"key\">START</kbd> held, back to the home.": "<kbd class=\"key\">MENU</kbd>와 <kbd class=\"key\">START</kbd>를 누르고 있으면 홈 화면으로 돌아가요.",
  "The card as a USB drive on a computer.": "컴퓨터에서 카드를 USB 드라이브로 써요.",
  "The mark that lets a charger, plugged in during a power off, start the charging screen.": "전원을 끄는 중에 충전기를 꽂으면 충전 화면이 시작되게 하는 표시예요.",
- "<code class=\"nb\">sd/pixel2/device.sh</code> has all eight on. <code class=\"nb\">sd/r36s/device.sh</code> has <code class=\"nb\">HAS_PORT_TURN</code> off: its panel is not turned.": "<code class=\"nb\">sd/pixel2/device.sh</code>는 여덟 개가 모두 켜져 있어요. <code class=\"nb\">sd/r36s/device.sh</code>는 <code class=\"nb\">HAS_PORT_TURN</code>이 꺼져 있어요: 패널이 돌아가 있지 않아요.",
  "The order matters, because a game may be running:": "게임이 실행 중일 수 있으므로 순서가 중요해요:",
  "<code class=\"nb\">launch.sh</code> is stopped first. It would start the launcher again the moment the launcher goes.": "<code class=\"nb\">launch.sh</code>를 먼저 멈춰요. 그러지 않으면 런처가 사라지는 순간 다시 시작해요.",
  "The launcher, <code class=\"nb\">mp4d</code> and Diatom are asked to end. Diatom saves the running game when it is asked, and the script waits up to 2 seconds for it.": "런처, <code class=\"nb\">mp4d</code>, Diatom에게 끝내 달라고 요청해요. Diatom은 요청을 받으면 실행 중인 게임을 저장하고, 스크립트는 최대 2초 동안 기다려요.",
@@ -92,5 +92,7 @@
  "The handheld powers off. If a charger was plugged in during this, it starts again onto the charging screen.": "게임기의 전원이 꺼져요. 그 사이에 충전기를 꽂았다면 충전 화면으로 다시 켜져요.",
  "<strong>A new program that the launcher needs</strong> is started by the launcher when it needs it, and stopped after. It is not a new line in <code class=\"nb\">launch.sh</code>.": "<strong>런처에 필요한 새 프로그램</strong>은 필요할 때 런처가 시작하고, 끝나면 멈춰요. <code class=\"nb\">launch.sh</code>에 새 줄을 넣지 않아요.",
  "<strong>A new program that must run with no launcher,</strong> as <code class=\"nb\">zyhome</code> does, is a line in <code class=\"nb\">launch.sh</code> behind a switch of <code class=\"nb\">device.sh</code>.": "<strong><code class=\"nb\">zyhome</code>처럼 런처 없이 실행되어야 하는 새 프로그램</strong>은 <code class=\"nb\">device.sh</code>의 스위치 뒤에 두는 <code class=\"nb\">launch.sh</code>의 한 줄이에요.",
- "<strong>A new program of the system</strong> is a package of plastron with a line in the list of <code class=\"nb\">init</code>, and it needs a system update to reach a handheld.": "<strong>시스템의 새 프로그램</strong>은 <code class=\"nb\">init</code> 목록에 한 줄이 있는 plastron 패키지이며, 게임기에 전달하려면 시스템 업데이트가 필요해요."
+ "<strong>A new program of the system</strong> is a package of plastron with a line in the list of <code class=\"nb\">init</code>, and it needs a system update to reach a handheld.": "<strong>시스템의 새 프로그램</strong>은 <code class=\"nb\">init</code> 목록에 한 줄이 있는 plastron 패키지이며, 게임기에 전달하려면 시스템 업데이트가 필요해요.",
+ "Pets the chip's hardware watchdog, so that a handheld which stops is reset and not left frozen.": "칩의 하드웨어 watchdog을 갱신해서, 멈춘 게임기가 얼어붙은 채 남지 않고 리셋되게 해요.",
+ "<code class=\"nb\">sd/pixel2/device.sh</code> has all eight on. <code class=\"nb\">sd/r36s/device.sh</code> has <code class=\"nb\">HAS_PORT_TURN</code> off: its panel is not turned.": "<code class=\"nb\">sd/pixel2/device.sh</code>는 여덟 개가 모두 켜져 있어요. <code class=\"nb\">sd/r36s/device.sh</code>는 <code class=\"nb\">HAS_PORT_TURN</code>이 꺼져 있어요: 패널이 돌아가 있지 않아요."
 }

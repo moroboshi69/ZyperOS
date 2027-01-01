@@ -10,7 +10,6 @@
  "Word": "Parola",
  "What it is": "Cos'è",
  "Where": "Dove",
- "ZyperOS": "ZyperOS",
  "The whole: four programs and a small Linux system, for retro handhelds.": "L'insieme: quattro programmi e un piccolo sistema Linux, per console portatili retrò.",
  "The repository": "Il repository",
  "Zyper": "Zyper",
@@ -19,6 +18,8 @@
  "Every screen that is not a game: the home, the shelves, the menus, the settings.": "Ogni schermata che non è un gioco: la Home, gli elenchi giochi, i menu, le impostazioni.",
  "Diatom": "Diatom",
  "The program that loads an emulator core and runs a game with it. It starts once and waits for the launcher to hand it a game.": "Il programma che carica un core di emulatore e ci esegue un gioco. Si avvia una sola volta e aspetta che il launcher gli passi un gioco.",
+ "<a href=\"/docs/system/zypernet/\">ZyperNet</a>": "<a href=\"/docs/system/zypernet/\">ZyperNet</a>",
+ "The network code for matches between handhelds and for Nintendo DS browser sessions.": "Il codice di rete per le partite tra console e le sessioni Nintendo DS nel browser.",
  "A core": "Un core",
  "An emulator built as a library, which Diatom loads. The cores are not in the repository: the build fetches them.": "Un emulatore compilato come libreria, che Diatom carica. I core non sono nel repository: li scarica la build.",
  "plastron": "plastron",
@@ -43,6 +44,10 @@
  "The first thing ZyperOS shows on a new card: Zyper teaches each button. The code calls it the tour (<code class=\"nb\">src/tour.h</code>).": "La prima cosa che ZyperOS mostra su una scheda nuova: Zyper insegna ogni tasto. Il codice lo chiama tour (<code class=\"nb\">src/tour.h</code>).",
  "A port": "Un port",
  "A game made for Linux itself, which runs as its own program and not in a core. Porting is something else: bringing ZyperOS to a handheld it does not run on yet.": "Un gioco fatto proprio per Linux, che gira come programma a sé e non in un core. Il porting è un'altra cosa: portare ZyperOS su una console su cui ancora non gira.",
+ "Multiplayer": "Multigiocatore",
+ "The menu where players choose how to connect.": "Il menu in cui i giocatori scelgono come collegarsi.",
+ "Player 2": "Giocatore 2",
+ "The browser page a second player opens on a phone or computer. For Nintendo DS, the browser runs a second console.": "La pagina che il secondo giocatore apre sul telefono o sul computer. Per Nintendo DS, il browser esegue una seconda console.",
  "File Transfer": "Trasferimento file",
  "The card's folders in a web browser, over Wi-Fi or the USB cable, behind a PIN.": "Le cartelle della scheda in un browser web, via Wi-Fi o cavo USB, protette da un PIN.",
  "Flash Drive": "Chiavetta USB",
@@ -113,5 +118,6 @@
  "The light theme and the dark theme.": "Il tema chiaro e il tema scuro.",
  "Lexend": "Lexend",
  "The typeface of the whole interface.": "Il carattere tipografico di tutta l'interfaccia.",
- "The pictures at the sizes each part wants, written by <code class=\"nb\">make design</code>. Never change one by hand.": "Le immagini nelle dimensioni richieste da ogni parte, scritte da <code class=\"nb\">make design</code>. Non modificarne mai una a mano."
+ "The pictures at the sizes each part wants, written by <code class=\"nb\">make design</code>. Never change one by hand.": "Le immagini nelle dimensioni richieste da ogni parte, scritte da <code class=\"nb\">make design</code>. Non modificarne mai una a mano.",
+ "ZyperOS": "ZyperOS"
 }

@@ -224,6 +224,22 @@ class Edition:
                         f'<img loading="lazy" width="42" height="49" alt="" src="{DESIGN}handhelds/{key}-thumb.png">'
                         f'<span>{label}</span></a></th>')
             body = re.sub(r'<tr id="([a-z0-9]+)"><th scope="row"(?: lang="en")?>([^<]+)</th>',device,body)
+        if 'multiplayer-modes' in widgets:
+            # Use the translated column names, in the order of hub_draw in
+            # src/multiplayer_screen.c. Keep the full table without JavaScript.
+            start = '<div class="table-wrap"><table>'
+            marks = ('two-handhelds', 'share-screen', 'pad', 'take-turns')
+            headings = re.findall(r'<th[^>]*>([^<]+)</th>', body.partition(start)[2].partition('</thead>')[0])
+            if len(headings) != len(marks) + 1 or 'id="choose-a-setup"' not in body:
+                raise docs.Fault('Missing ZyperNet setup table or heading')
+            buttons = ''.join(
+                f'<button type="button" aria-controls="mode-table"><img alt="" width="40" height="40" '
+                f'src="{DESIGN}assets/design/pixel/color/{mark}.png">{label}</button>'
+                for mark, label in zip(marks, headings[1:]))
+            body = body.replace(start,
+                '<div class="mode-picker" role="group" aria-labelledby="choose-a-setup" hidden>'
+                f'{buttons}<button type="button" aria-controls="mode-table">{self.word("All")}</button></div>'
+                '<div class="table-wrap"><table id="mode-table">', 1)
         if 'design-link' in widgets:
             body = body.replace('</header>',f'<a class="launch-design" href="{self.base}{DESIGN}">{icon("design")}{self.ui["design"]} {icon("arrow")}</a></header>',1)
         return body

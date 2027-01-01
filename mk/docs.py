@@ -84,7 +84,7 @@ PILL = {'L1', 'R1', 'L2', 'R2', 'L3', 'R3', 'MENU', 'START', 'SELECT', 'POWER', 
 
 # Presentation only. The Markdown reader ignores widgets. The rich layout
 # mounts the named views; prose and commands stay in the page's own file.
-WIDGETS = {'lantern-run', 'example-gallery', 'device-links', 'design-link'}
+WIDGETS = {'lantern-run', 'example-gallery', 'device-links', 'design-link', 'multiplayer-modes'}
 
 REF = None          # the app SDK's reference (mk/docs_sdk.py), where docs/nav.txt has an `sdk` line
 MADE = {}           # the reference's pages: the page's file in this program, and what it is made of

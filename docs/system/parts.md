@@ -49,6 +49,10 @@ Diatom is the program that loads an emulator core and runs a game with it. It is
 
 The cores themselves are not in this repository. The build fetches each one at a set version. Diatom has its own license, the Mozilla Public License 2.0, and its own Makefile.
 
+The launcher draws the **Multiplayer** menu in `src/multiplayer_screen.c`.
+[ZyperNet](zypernet.md) connects two handhelds. It also supports a Nintendo DS guest in a browser.
+`src/zypernet/profiles.h` maps each supported system to a core and a connection type.
+
 ## plastron
 
 plastron is the name of the Linux system. It is built with Buildroot. For each system image it has one folder with the kernel's settings, the device tree, the loader and the layout of the card.

@@ -1,5 +1,5 @@
 CHECKS += check-zypernet
-#| Multiplayer on NES, SNES, GB, GBC, GBA and Nintendo DS. Two launchers and their brokers pair over loopback.
+#| ZyperNet multiplayer on NES, SNES, Nintendo 64, GB, GBC, GBA and Nintendo DS. Two launchers and their brokers pair over loopback.
 #| Nearby selection and private relay tests cover room membership. DS checks cover cartridge streaming and radio packets.
 #| Tests cover matching and missing games, confirmation on both devices, cancellation and private session cleanup.
 #| A simulated resident checks the phone, USB controller and Take Turns paths.

@@ -3,7 +3,6 @@
  "ZyperOS is four programs and a small Linux system. This page says what each one is, where its code is in the repository, and where it ends up on a handheld. Read it first: every other page names these parts.": "ZyperOS는 네 개의 프로그램과 작은 Linux 시스템이에요. 이 페이지에서는 각각이 무엇인지, 코드가 저장소 어디에 있는지, 게임기의 어디에 놓이는지 설명해요. 먼저 읽으세요: 다른 모든 페이지가 이 부분들의 이름을 써요.",
  "Languages": "사용 언어",
  "C and shell, with Python for the build": "C와 셸, 빌드에는 Python",
- "On a handheld": "게임기에서",
  "a read-only system image and one folder on the card": "읽기 전용 시스템 이미지와 카드의 폴더 하나",
  "The short answer": "요약",
  "Two places on the card": "카드의 두 곳",
@@ -55,6 +54,7 @@
  "<code class=\"nb\">src/device/</code>. Each handheld has its own files there.": "<code class=\"nb\">src/device/</code>. 게임기마다 전용 파일이 있어요.",
  "Diatom is the program that loads an emulator core and runs a game with it. It is started one time, when the handheld starts, and then waits. When you press <kbd class=\"key round\">A</kbd> on a game, the launcher gives it the screen and tells it over a socket which core, which game and which save state. So a game starts with no program to load first. <a href=\"/docs/system/game-start/\">How a game starts</a> follows it step by step.": "Diatom은 에뮬레이터 코어를 불러와 게임을 실행하는 프로그램이에요. 게임기가 켜질 때 한 번 시작한 뒤 기다려요. 게임에서 <kbd class=\"key round\">A</kbd>를 누르면 런처가 화면을 넘기고, 어떤 코어, 게임, 상태 저장인지 소켓으로 알려 줘요. 그래서 게임은 먼저 불러올 프로그램 없이 시작돼요. <a href=\"/docs/system/game-start/\">게임이 시작되는 과정</a>에서 단계별로 살펴봐요.",
  "The cores themselves are not in this repository. The build fetches each one at a set version. Diatom has its own license, the Mozilla Public License 2.0, and its own Makefile.": "코어 자체는 이 저장소에 없어요. 빌드가 정해진 버전의 코어를 하나씩 받아 와요. Diatom은 자체 라이선스인 Mozilla Public License 2.0과 자체 Makefile이 있어요.",
+ "The launcher draws the <strong>Multiplayer</strong> menu in <code class=\"nb\">src/multiplayer_screen.c</code>. <a href=\"/docs/system/zypernet/\">ZyperNet</a> connects two handhelds. It also supports a Nintendo DS guest in a browser. <code class=\"nb\">src/zypernet/profiles.h</code> maps each supported system to a core and a connection type.": "런처는 <code class=\"nb\">src/multiplayer_screen.c</code>에서 <strong>멀티플레이</strong> 메뉴를 그립니다. <a href=\"/docs/system/zypernet/\">ZyperNet</a>은 두 기기를 연결합니다. Nintendo DS에서는 게스트가 브라우저로도 참여할 수 있습니다. <code class=\"nb\">src/zypernet/profiles.h</code>은 지원하는 각 시스템의 코어와 연결 방식을 지정합니다.",
  "plastron is the name of the Linux system. It is built with Buildroot. For each system image it has one folder with the kernel's settings, the device tree, the loader and the layout of the card.": "plastron은 Linux 시스템의 이름이에요. Buildroot로 빌드해요. 시스템 이미지마다 커널 설정, device tree, 로더, 카드 레이아웃이 든 폴더가 하나씩 있어요.",
  "A kernel option or a driver of one handheld": "한 게임기의 커널 옵션이나 드라이버",
  "<code class=\"nb\">plastron/buildroot/board/</code>, in that image's folder": "<code class=\"nb\">plastron/buildroot/board/</code>에서 해당 이미지의 폴더",
@@ -75,5 +75,6 @@
  "The Board, zyperos.com/board, where every bug and idea is tracked.": "모든 버그와 아이디어를 관리하는 Board, zyperos.com/board예요.",
  "zyperos.com. Cloudflare Pages builds it from main when a change touches one of the project's build watch paths, and <code class=\"nb\">mk/site-paths.txt</code> is that list.": "zyperos.com이에요. 프로젝트의 빌드 감시 경로 중 하나에 변경이 생기면 Cloudflare Pages가 main에서 빌드하며, 그 목록이 <code class=\"nb\">mk/site-paths.txt</code>예요.",
  "These pages, the player's guide, and the notes of each port.": "이 문서 페이지, 플레이어 가이드, 각 포트의 노트예요.",
- "Shelf, slot, port, profile, core: <a href=\"/docs/system/words/\">Words we use</a> says what each name means here, and where it lives.": "게임 목록, 슬롯, 포트, 프로필, 코어: <a href=\"/docs/system/words/\">용어</a>에서 각 이름이 여기서 뜻하는 것과 위치를 설명해요."
+ "Shelf, slot, port, profile, core: <a href=\"/docs/system/words/\">Words we use</a> says what each name means here, and where it lives.": "게임 목록, 슬롯, 포트, 프로필, 코어: <a href=\"/docs/system/words/\">용어</a>에서 각 이름이 여기서 뜻하는 것과 위치를 설명해요.",
+ "On a handheld": "게임기에서"
 }

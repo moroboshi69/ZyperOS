@@ -63,13 +63,17 @@ Each of these runs only while its screen or its setting needs it.
 | Program | For | Where its code is |
 |---|---|---|
 | `mp4d` | MP4, the player of music and video: the half that plays. | `src/mp4d/` |
-| `p2d` | A second player for an NES game, in a phone's browser. | `src/p2d/` |
+| `zypernet` | Pairs two handhelds for a [ZyperNet](zypernet.md) match or serves the Nintendo DS guest page. | `src/zypernet/broker.c`, `src/zypernet/phone.c` |
+| `p2d` | Serves the Player 2 page and receives browser input for supported games. The handheld profile must enable `player2`. | `src/p2d/` |
 | `zystream` | Share Screen, to a browser on the same network. It is not on every handheld. | `src/zystream/` |
 | `syncthing` | Sync, while the player has it on. The launcher stops it while a game runs, so that it takes no processor time, and lets it go on after. | `src/syncd.c` starts it |
 | `zyper-meshnet` | Private Network with Meshnet: it joins the handheld to the player's own Meshnet. The launcher talks to it on a Unix socket, and stops it while a game runs. | `meshnet/`, in Rust; `src/mesh_screen.c` is its screen |
 | `zyper-tailscale` | Private Network with Tailscale, in the place of `zyper-meshnet`: only the one the player signed in to runs. | `tailnet/`, in Go; the same screen |
 | `zyperos-update` | System Update: it checks, fetches and stages an update. | `update/` |
 | `dropbear` | SSH, when File Transfer or Developer Mode asks for it. A release has no SSH running otherwise. | The system image |
+
+For Nintendo DS, the resident Diatom process handles wireless play.
+For other matches between handhelds, `src/resident.c` stops the resident and starts Diatom with `--zypernet`.
 
 ## While a port runs
 
