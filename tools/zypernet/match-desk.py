@@ -12,6 +12,7 @@ byte, after a match that closed it.
 Run after make native, make build-native/zypernet and make -C diatom stub.
 Usage: match-desk.py [PICTURES-FOLDER]"""
 from concurrent.futures import ThreadPoolExecutor
+import errno
 from importlib.util import module_from_spec, spec_from_loader
 import json
 import os
@@ -35,11 +36,18 @@ ROM = b'NES\x1a' + bytes(16380)
 
 
 def port():
-    """Free for the broker's TCP and for its discovery"""
+    """Free for the broker's TCP and for its discovery. The system picks one
+    for TCP, and another program can have its number for UDP: then the next one,
+    with this one held until it is found"""
     with socket.socket() as tcp, socket.socket(type=socket.SOCK_DGRAM) as udp:
         tcp.bind(('127.0.0.1', 0))
-        udp.bind(('', tcp.getsockname()[1]))
-        return tcp.getsockname()[1]
+        number = tcp.getsockname()[1]
+        try:
+            udp.bind(('', number))
+        except OSError as e:
+            if e.errno != errno.EADDRINUSE: raise
+            return port()
+        return number
 
 
 class Handheld:
