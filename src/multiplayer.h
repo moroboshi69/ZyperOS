@@ -7,6 +7,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* The guest's page on the site, and the version of the code for it
+ * (multiplayer.c). A test of a page that is not online yet has its own: the
+ * Makefile's PLAY_URL (mk/cross.mk). */
+#ifndef MP_PAGE
+#define MP_PAGE "https://zyperos.com/play/#"
+#endif
+#define MP_PAGE_VERSION 1
+/* How a phone or a computer reaches us. The numbers are in that code. */
+typedef enum { MP_NETWORK_WAY, MP_HOTSPOT_WAY, MP_CABLE_WAY } mp_reach;
+
 /* One ZyperNet session. The broker owns the sockets and game bytes.
  * The launcher answers each confirmation separately. */
 typedef enum {
@@ -24,7 +34,15 @@ typedef struct {
 	int fd;
 	bool host, nearby, internet, picked, phone;
 	char ip[16], url[112], pin[9]; /* never put these in logs or a discovery packet */
-	unsigned port;
+	/* The same guest's way in through zyperos.com/play, empty without one.
+	 * On a network that the handheld joined it is the code at once. `asked`:
+	 * a phone on the handheld's own page cannot do without it. */
+	char secure[160];
+	mp_reach way;
+	bool asked;
+	char again[16];   /* the phone that is to join our hotspot again, for the page to take and empty */
+	unsigned port, direct;
+	uint8_t print[32];
 	bool skip, counting;
 	uint32_t since;
 	unsigned count, selected;

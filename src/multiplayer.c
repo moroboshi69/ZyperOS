@@ -3,6 +3,7 @@
 #include "spawn.h"
 #include "design.h"
 
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -165,6 +166,42 @@ void mp_address(const mp_session *s, const char *name, char *out, size_t n)
 	else snprintf(out, n, "http://%s:%u", host, s->port);
 }
 
+static int digit(char c) { return c <= '9' ? c - '0' : c - 'a' + 10; }
+
+static bool unhex(const char *hex, uint8_t *out, size_t n)
+{
+	if (strspn(hex, "0123456789abcdef") < 2 * n) return false;
+	for (size_t i = 0; i < n; i++) out[i] = (uint8_t)(digit(hex[2 * i]) << 4 | digit(hex[2 * i + 1]));
+	return true;
+}
+
+/* The code for the page on zyperos.com. After the # a browser sends nothing
+ * to any server. site/play/start.js reads it, 59 bytes as base64url: the
+ * version, the system's wire ID, the way, our address, the web port, the
+ * data channel's port, the key and our certificate's SHA-256. A change of
+ * any of them, or of what the two say to each other, is a new version, and
+ * the site has to know it first. */
+static void secure_url(mp_session *s, const char *key)
+{
+	static const char set[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+	uint8_t b[59] = { MP_PAGE_VERSION, (uint8_t)(s->profile - zn_profiles), (uint8_t)s->way };
+	_Static_assert(sizeof MP_PAGE + (sizeof b * 8 + 5) / 6 <= sizeof s->secure, "the code fits");
+	if (!s->direct || inet_pton(AF_INET, s->ip, b + 3) != 1 || !unhex(key, b + 11, 16)) return;
+	b[7] = (uint8_t)(s->port >> 8);
+	b[8] = (uint8_t)s->port;
+	b[9] = (uint8_t)(s->direct >> 8);
+	b[10] = (uint8_t)s->direct;
+	memcpy(b + 27, s->print, 32);
+	char *p = s->secure + snprintf(s->secure, sizeof s->secure, MP_PAGE);
+	unsigned held = 0, bits = 0;
+	for (size_t i = 0; i < sizeof b; i++) {
+		held = held << 8 | b[i];
+		for (bits += 8; bits >= 6; bits -= 6) *p++ = set[held >> (bits - 6) & 63];
+	}
+	if (bits) *p++ = set[held << (6 - bits) & 63];
+	*p = 0;
+}
+
 /* Treat the helper as a finite state machine. No line from a peer can
  * select a file path, start a command or stand in for a player's consent. */
 static void line(mp_session *s, const char *msg)
@@ -181,6 +218,14 @@ static void line(mp_session *s, const char *msg)
 		unsigned long port = strtoul(msg + 5, &end, 10);
 		if (!port || port > 65535 || *end) { fail(s, MP_FAILED); return; }
 		s->port = (unsigned)port;
+	} else if (s->phone && s->port && s->stage == MP_WAIT && !s->direct && !strncmp(msg, "DIRECT ", 7)) {
+		char *end;
+		unsigned long port = strtoul(msg + 7, &end, 10);
+		if (!port || port > 65535 || *end != ' ' || strlen(end + 1) != 64 || !unhex(end + 1, s->print, 32)) {
+			fail(s, MP_FAILED);
+			return;
+		}
+		s->direct = (unsigned)port;
 	} else if (s->phone && s->port && s->stage == MP_WAIT && !strncmp(msg, "WEB ", 4) &&
 	           strlen(msg + 4) == 41 && strspn(msg + 4, "0123456789abcdef") == 32 &&
 	           msg[36] == ' ' && strspn(msg + 37, "0123456789") == 8) {
@@ -188,12 +233,20 @@ static void line(mp_session *s, const char *msg)
 		mp_address(s, NULL, addr, sizeof addr);
 		snprintf(s->url, sizeof s->url, "%s/ds/#%.32s", addr, msg + 4);
 		memcpy(s->pin, msg + 37, 9);
+		secure_url(s, msg + 4);
 		s->stage = MP_SCAN;
+	} else if (s->phone && s->stage == MP_SCAN && s->secure[0] && !strcmp(msg, "SECURE")) {
+		s->asked = true;
+	} else if (s->phone && s->stage == MP_SCAN && s->secure[0] && !strncmp(msg, "KEPT ", 5)) {
+		struct in_addr a;
+		if (inet_pton(AF_INET, msg + 5, &a) != 1) { fail(s, MP_FAILED); return; }
+		snprintf(s->again, sizeof s->again, "%s", msg + 5);
 	} else if (s->phone && s->stage == MP_SCAN && !strcmp(msg, "PINOFF")) {
 		memset(s->pin, 0, sizeof s->pin);
 	} else if (s->phone && s->stage == MP_SCAN && !strcmp(msg, "JOINED")) {
 		memset(s->pin, 0, sizeof s->pin);
 		memset(s->url, 0, sizeof s->url);
+		memset(s->secure, 0, sizeof s->secure);
 		s->stage = MP_CHECK;
 	} else if (s->stage == MP_WAIT && s->host && s->internet && !strncmp(msg, "ROOM ", 5) &&
 	           strlen(msg + 5) == 8 && strspn(msg + 5, "0123456789") == 8) {
@@ -349,6 +402,7 @@ void mp_end(mp_session *s)
 	}
 	memset(s->pin, 0, sizeof s->pin);
 	memset(s->url, 0, sizeof s->url);
+	memset(s->secure, 0, sizeof s->secure);
 	if (s->fd >= 0) { close(s->fd); s->fd = -1; }
 	if (s->pid > 0) {
 		/* Only our own unreaped child. Cancel a pending accept or TLS read. */

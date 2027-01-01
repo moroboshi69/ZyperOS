@@ -98,6 +98,11 @@ const char *hotspot_password(void);
 const char *hotspot_qr_text(void);    /* the WIFI: form (captive_wifi_qr) */
 const char *hotspot_addr(void);       /* CAPTIVE_ADDR */
 
+/* Take the phone at `ip` off the network, for it to join again by itself. A
+ * phone asks whether a network has the internet as it joins one, and our
+ * answer to that can have changed (src/zypernet/phone.c). */
+void hotspot_again(const char *ip);
+
 /* Phones joined, by hostapd's count, or -1 until it has answered. */
 int hotspot_phones(void);
 

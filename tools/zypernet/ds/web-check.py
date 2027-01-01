@@ -379,7 +379,10 @@ def session(tmp, args, browser, mode):
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
     try:
         port = int(line(proc, 'PORT ').split()[1])
-        _, token, pin = line(proc, 'WEB ').split()
+        word = line(proc, '')
+        if word.startswith('DIRECT '):
+            word = line(proc, '')
+        _, token, pin = word.split()
         url = f'http://127.0.0.1:{port}/ds/'
         target = f'http://zyperos.local:{port}/' if mode == 'decline' else url + '#' + token
         assert page.open(target, before=TRACE)
