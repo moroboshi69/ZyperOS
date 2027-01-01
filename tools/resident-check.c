@@ -18,6 +18,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -851,6 +854,28 @@ static int as_launcher(bool restart)
 	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
 
+/* Another program of that name, which is not the one in the pid file; back
+ * once it has the name */
+static pid_t other_diatom(void)
+{
+	int fd[2];
+	char c;
+	pid_t pid;
+
+	/* Not -1 to the caller, whose kill would then be for every process */
+	if (pipe(fd) != 0 || (pid = fork()) < 0) { perror("resident-check: another diatom"); exit(1); }
+	if (pid == 0) {
+		close(fd[0]);
+		prctl(PR_SET_NAME, "diatom");
+		if (write(fd[1], "", 1) != 1) _exit(1);
+		for (;;) pause();
+	}
+	close(fd[1]);
+	if (read(fd[0], &c, 1) != 1) { printf("  FAIL no other diatom\n"); failures++; }
+	close(fd[0]);
+	return pid;
+}
+
 static bool is_there(pid_t pid) { return waitpid(pid, NULL, WNOHANG) == 0; }
 static void end(pid_t pid) { kill(pid, SIGKILL); waitpid(pid, NULL, 0); }
 
@@ -859,7 +884,7 @@ static void check_one_diatom(void)
 	char root[64], elf[80], sock[80], pidfile[80], self[256];
 	const char *was_root = P_ROOT;
 	ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
-	pid_t pid;
+	pid_t pid, other;
 	int r;
 
 	snprintf(root, sizeof root, "/tmp/zyperos-resident-one-%d", (int)getpid());
@@ -888,6 +913,16 @@ static void check_one_diatom(void)
 	r = as_launcher(true);
 	CHECK((r & 3) == 3, "another is started, and answers");
 	CHECK(!is_there(pid), "and the first has ended: never two");
+	unlink(sock);
+
+	printf("a restart with a Diatom still there after the wait for its end:\n");
+	pid = copy_then_diatom(elf, sock, 60000);
+	other = other_diatom();
+	plat_resident_note_pid(pid);
+	r = as_launcher(true);
+	CHECK((r & 3) == 3, "a new one is started all the same, and answers");
+	CHECK(!is_there(pid) && is_there(other), "the one in the pid file has ended, and no other is touched");
+	end(other);
 	unlink(sock);
 
 	printf("a pid file that names another process by now:\n");
