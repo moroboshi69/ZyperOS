@@ -14,6 +14,9 @@ CHECKS += check-zypernet
 #| while 3 do not.
 #| The launcher's one request for the DS guest's page meets a site that is there, is down, sends on to
 #| another one, is silent or has a certificate that nobody signed.
+#| No source outside `src/zypernet` opens a connection between two players, serves the guest's page or makes its
+#| PIN (`tools/zypernet/owner-check.py`): the connections and servers that are something else are listed there,
+#| each with what it is for, and one of every kind that is put in must be found.
 
 ZN_HEADERS = src/zypernet/zypernet.h src/zypernet/framepace.h src/zypernet/capture.h src/cableid.h
 ZN_DL = $(if $(filter Linux,$(shell uname -s)),-ldl,)
@@ -21,6 +24,7 @@ ZN_DL = $(if $(filter Linux,$(shell uname -s)),-ldl,)
 ZN_SDL := $(shell pkg-config --exists sdl2 SDL2_image SDL2_ttf 2>/dev/null && echo yes)
 check-zypernet: $(ZN_OUT)/zypernet-check $(if $(ZN_TLS),$(ZN_OUT)/zypernet $(ZN_OUT)/zn-launcher-check $(ZN_OUT)/zn-page-check $(ZN_OUT)/zn-radio-check $(ZN_OUT)/zn-cartridge-check $(ZN_OUT)/zn-cable-check) \
                 $(if $(ZN_SDL),$(ZN_OUT)/zn-local-check)
+	@python3 -B $(ZN_LAB)/owner-check.py
 	@$<
 	@if command -v node >/dev/null; then node $(ZN_LAB)/ds/view-check.js; else echo "skipped: DS screen layouts, Node required"; fi
 ifeq ($(ZN_TLS),yes)
