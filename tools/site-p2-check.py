@@ -602,6 +602,19 @@ def guide(tab, base):
     tab.key('ArrowDown', True)
     tab.key('ArrowDown', False)
     check(tab.until(f'Math.round(scrollY) > {top}') and game(tab)['running'] is False, 'and an arrow scrolls the page again')
+    # A press on the pad gives the phone the focus in a timer of its own. On a
+    # computer that draws slowly Esc came before it, and the phone had the keys
+    # again: here both are in one moment, and the timer is looked at once it ran
+    to_section(tab)
+    tab.key('x', True)
+    tab.key('x', False)
+    tab.until('window.p2fetch.state.running')
+    for when in ('as the game runs', 'and as it waits'):
+        took = tab.js(f"""new Promise(done => {{ const at = {INSIDE};
+            at.document.documentElement.dispatchEvent(new at.PointerEvent('pointerdown', {{ bubbles: true }}));
+            document.body.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }}));
+            setTimeout(() => done([window.p2fetch.state.running, document.activeElement === {SECTION}.querySelector('.p2-phone')]), 0); }})""")
+        check(took == [False, False], f'Esc a moment after a press on the pad, {when}: it waits, and the phone does not take the keys back {took}')
 
 
 def no_guide(tab, base):

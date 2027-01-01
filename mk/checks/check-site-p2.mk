@@ -6,7 +6,8 @@ CHECKS += check-site-p2
 #| for pixel, on whole pixels; each file of the demo with its content's version in its address and a
 #| year in the built site's `_headers`; with files kept from before the keyboard's guide, no guide and the
 #| section no wider or taller; the whole game by the keyboard, a walk, a jump and two flights, to
-#| eight toys and the end; after a real click on the pad, on Start or on the picture the arrows
+#| eight toys and the end; Esc gives the keyboard back to the page, a press on the pad a moment
+#| before it too; after a real click on the pad, on Start or on the picture the arrows
 #| steer Zyper and do not scroll the page, with no focus given by script; touches on a phone, two thumbs at once, and a thumb on the picture
 #| scrolls the page; START pauses, SELECT begins again, out of view pauses; Reduce Motion; the
 #| valley at night on a dark page; each language has its page for the phone; from a small phone to
