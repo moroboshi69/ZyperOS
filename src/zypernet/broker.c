@@ -397,17 +397,26 @@ static void *load_local(const char *path, unsigned system, size_t *size)
 	char member[512];
 	struct stat st;
 	void *data = NULL;
-	if (lstat(path, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0) return NULL;
 	if (diatom_zip_is(path)) {
+		if (lstat(path, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0) return NULL;
 		if (!diatom_zip_load(path, &data, size, member, sizeof member)) return NULL;
 		path = member;
 	} else {
-		if ((uint64_t)st.st_size > zn_rom_limit(system)) return NULL;
-		FILE *f = fopen(path, "rb");
-		if (!f) return NULL;
-		*size = (size_t)st.st_size;
-		data = malloc(*size);
-		bool ok = data && fread(data, 1, *size, f) == *size && fgetc(f) == EOF && !ferror(f);
+		/* Opened first, so the file that is asked is the one that is read:
+		 * never a link, and a pipe is not waited for */
+		int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+		FILE *f = fd < 0 ? NULL : fdopen(fd, "rb");
+		if (!f) {
+			if (fd >= 0) close(fd);
+			return NULL;
+		}
+		bool ok = !fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_size > 0 &&
+		          (uint64_t)st.st_size <= zn_rom_limit(system);
+		if (ok) {
+			*size = (size_t)st.st_size;
+			data = malloc(*size);
+			ok = data && fread(data, 1, *size, f) == *size && fgetc(f) == EOF && !ferror(f);
+		}
 		fclose(f);
 		if (!ok) { free(data); return NULL; }
 	}
