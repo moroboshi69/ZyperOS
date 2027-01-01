@@ -223,8 +223,7 @@ def the_next_guest():
     for door in ('new', 'open'):
         with server(door=door) as (p, addr, token, pin, d):
             for stage in ('joined', 'asked', 'late yes'):
-                with ws(addr) as s:
-                    join(p, s, pin)
+                with come(p, addr, pin) as s:
                     if stage != 'joined':
                         send(s, 'WANT')
                         line(p, 'SEND ')
