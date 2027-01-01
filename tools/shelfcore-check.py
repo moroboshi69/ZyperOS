@@ -59,6 +59,7 @@ import zlib
 from contextlib import closing
 from pathlib import Path
 
+import deskwalk
 import fakediatom
 
 import scratch
@@ -221,7 +222,8 @@ class Crash:
         self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.srv.bind(str(path))
         self.srv.listen(4)
-        threading.Thread(target=self.serve, daemon=True).start()
+        self.serving = threading.Thread(target=self.serve, daemon=True)
+        self.serving.start()
 
     def serve(self):
         while True:
@@ -322,7 +324,7 @@ def crash(tmp):
             check(left == ['coreopt.FRS.first_speed', 'coreopt.THR.third_speed'],
                   f'Reset takes its shelf\'s options and no other\'s ({left})')
     finally:
-        srv.srv.close()
+        deskwalk.hang_up(srv.srv, srv.serving)
         path.unlink(missing_ok=True)
 
 

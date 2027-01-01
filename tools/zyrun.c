@@ -310,6 +310,7 @@ _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "an argument's low wor
 /* The handhelds: the numbers the check runs the filter on */
 #define X(name, nr) _Static_assert(SYS_##name == (nr), #name);
 ZYRUN_NEVER_OLD(X)
+ZYRUN_ABSENT(X)
 #undef X
 _Static_assert(ZYRUN_ARCH_AARCH64 == AUDIT_ARCH_AARCH64 && SYS_kill == ZYRUN_NR_KILL &&
                SYS_tgkill == ZYRUN_NR_TGKILL && SYS_rt_sigqueueinfo == ZYRUN_NR_RT_SIGQUEUEINFO &&
@@ -329,7 +330,9 @@ _Static_assert(SYS_futex == ZYRUN_NR_FUTEX && SYS_recvfrom == ZYRUN_NR_RECVFROM 
                "aarch64's numbers: futex, recvfrom, recvmsg, recvmmsg");
 #define CALLS zyrun_aarch64
 #elif defined(__x86_64__)
-/* A computer that runs make check-zyrun: the same calls, by its numbers */
+/* A computer that runs make check-zyrun: the same calls, by its numbers. Every
+ * list and every number of zyrun_aarch64 (src/zyrun.c) is here too: one left out
+ * lets its calls through, with no word from the compiler */
 static const uint16_t here_never[] = {
 #define X(name, nr) SYS_##name,
 	ZYRUN_NEVER_OLD(X)
@@ -337,13 +340,20 @@ static const uint16_t here_never[] = {
 #define X(name, nr) nr,
 	ZYRUN_NEVER_NEW(X)
 #undef X
-	/* The two older calls that make a link, which aarch64 never had */
-	SYS_symlink, SYS_link,
+	/* The older calls that make a link and a node, which aarch64 never had */
+	SYS_symlink, SYS_link, SYS_mknod,
+};
+static const uint16_t here_absent[] = {
+#define X(name, nr) SYS_##name,
+	ZYRUN_ABSENT(X)
+#undef X
 };
 static const struct zyrun_calls here = {
 	.arch = AUDIT_ARCH_X86_64,
 	.never = here_never,
 	.nnever = (int)(sizeof here_never / sizeof here_never[0]),
+	.absent = here_absent,
+	.nabsent = (int)(sizeof here_absent / sizeof here_absent[0]),
 	.self = { SYS_kill, SYS_tgkill, SYS_rt_sigqueueinfo, SYS_rt_tgsigqueueinfo },
 	.prctl = SYS_prctl,
 	.timer_create = SYS_timer_create,

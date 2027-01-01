@@ -7,13 +7,20 @@ second MENU, for Quick Settings, is only the menu's once the menu is there.
     frame's start, and that whole frame was run and shown first: 16 ms at 60
     fps, and two frames' time in a game that fills its own. Counted in frames
     on the panel (the desk's frame file), not in milliseconds, so a busy
-    machine changes nothing; the times are printed for a reader. Let go while
-    the core works, its frame is the last: so of the many openings, each at
-    another moment of a frame whose work is a tenth of it, most have none and
-    none has more than one.
+    machine changes nothing; the times are printed for a reader. The openings
+    are each at another moment of a frame. Let go while Diatom works on a
+    frame, that frame is the last, and how many of them that are is the
+    computer's speed: half, on one that draws slowly. The frame file's `waits`
+    says which were let go between two frames. Those have none, each of them,
+    there are six of them at least, and none of the others has more than one.
   - SELECT tapped under MENU between two frames (RUN menuquick=1) is still
     MENU+SELECT, one pause for Quick Settings, and MENU let go after it opens
-    nothing more: what the look at MENU reads besides is the next poll's.
+    nothing more: what the look at MENU reads besides is the next poll's. The
+    tap ends once Diatom has read it (the frame file's `read`), not after some
+    milliseconds: the file holds the buttons of now, with no queue as a pad's
+    device has, and on a busy computer a tap of 4 ms came and went before
+    Diatom had a turn. Six of them end before another frame is shown, and
+    every tap made on the way to six has to be Quick Settings' too.
   - A button pressed as MENU is down reaches the game as ever.
 
 Needs build/desktop (diatom and stubcore.so) and SKIPS without them, as
@@ -94,47 +101,55 @@ lines("RUNNING")
 until(lambda: os.path.exists(FB) and os.path.getsize(FB) > 64)
 fb = mmap.mmap(os.open(FB, os.O_RDWR), 64)
 polled = lambda: struct.unpack_from("<I", fb, 24)[0]
+seen = lambda: struct.unpack_from("<I", fb, 32)[0]
 frames = lambda: struct.unpack_from("<I", fb, 28)[0]
+waits = lambda: struct.unpack_from("<I", fb, 36)[0]
 def hold(buttons): struct.pack_into("<I", fb, 20, buttons)
 until(lambda: frames() > 30)
 
 # ---- MENU let go, at many moments of a frame -------------------------------
-more, ms, bad = [], [], []
-for i in range(OPENINGS):
+between, within, ms, bad = [], [], [], []
+while len(ms) < OPENINGS or (len(between) < 6 and len(ms) < 60):
     hold(MENU)
     if not until(lambda: polled() & MENU): bad.append("MENU not read")
-    time.sleep(0.030 + i * 0.0031)
-    f0, t0 = frames(), time.monotonic()
+    time.sleep(0.030 + len(ms) % OPENINGS * 0.0031)
+    w0, t0 = waits(), time.monotonic()
     hold(0)
+    w1, f0 = waits(), frames()
     got = lines("PAUSED")
     ms.append((time.monotonic() - t0) * 1000)
-    more.append(frames() - f0)
+    (between if w0 & 1 and w1 == w0 else within).append(frames() - f0)
     if not got or got[-1] != "PAUSED": bad.append(got[-2:])
     send("RESUME")
     lines("RUNNING")
     f0 = frames()
     until(lambda: frames() > f0 + 5)
 print(f"         MENU let go to PAUSED: median {statistics.median(ms):.1f} ms, "
-      f"{min(ms):.1f} to {max(ms):.1f}; frames shown in it: {sorted(more)}")
-check(f"MENU let go opens the menu, {OPENINGS} times", not bad, bad[:3])
-check("...and the game's next frame is not run and shown first", statistics.median(more) == 0, sorted(more))
-check("...at no moment of a frame more than the one the core was in", max(more) <= 1, sorted(more))
+      f"{min(ms):.1f} to {max(ms):.1f}; frames shown in it: between two frames {sorted(between)}, "
+      f"in one {sorted(within)}")
+check(f"MENU let go opens the menu, {len(ms)} times", not bad, bad[:3])
+check("...and the game's next frame is not run and shown first", len(between) >= 6 and not any(between), sorted(between))
+check("...at no moment of a frame more than the one the core was in", max(between + within) <= 1, sorted(between + within))
 
 # ---- SELECT tapped under MENU between two frames ---------------------------
-bad = []
-for i in range(6):
+bad, between, taps = [], 0, 0
+while between < 6 and taps < 60:
     hold(MENU)
     until(lambda: polled() & MENU)
-    time.sleep(0.030 + i * 0.0031)
+    time.sleep(0.030 + taps % 6 * 0.0031)
+    taps += 1
+    f0 = frames()
     hold(MENU | SELECT)
-    time.sleep(0.004)
+    if not until(lambda: seen() & SELECT): bad.append("SELECT not read")
     hold(0)
+    between += frames() == f0
     got = lines("PAUSED")
     if not got or "for=quick" not in got[-1]: bad.append(got[-1:])
     send("RESUME")
     got = lines("PAUSED", 0.3)
     if any(l.startswith("PAUSED") for l in got): bad.append(["a second pause", got[-1]])
-check("SELECT tapped under MENU between two frames: one pause, Quick Settings'", not bad, bad[:3])
+print(f"         SELECT taps: {taps}, {between} of them between two frames")
+check("SELECT tapped under MENU between two frames: one pause, Quick Settings'", not bad and between == 6, (bad[:3], between, taps))
 
 # ---- and a button pressed as MENU is down is the game's ----------------------
 def pads():

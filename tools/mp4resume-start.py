@@ -112,7 +112,8 @@ class Diatom:
         self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.srv.bind(str(path))
         self.srv.listen(4)
-        threading.Thread(target=self.serve, daemon=True).start()
+        self.serving = threading.Thread(target=self.serve, daemon=True)
+        self.serving.start()
 
     def serve(self):
         while True:
@@ -145,7 +146,7 @@ class Diatom:
             c.close()
 
     def close(self):
-        self.srv.close()
+        deskwalk.hang_up(self.srv, self.serving)
 
 
 p8 = module('pico8_mp4_check', ROOT / 'tools/pico8-mp4-check.py')

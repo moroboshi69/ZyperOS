@@ -65,7 +65,7 @@ jobs:
     # eighteen the first ran past its 38 in three runs of main (2026-12-31).
     # apt-get takes from 23 s to almost 6 minutes (over ten on some runners,
     # 2026-11-19)
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -101,9 +101,12 @@ jobs:
 
       # A limit of its own, under the job's: a step that runs out of time
       # fails, and the logs below are kept, where a job that does is
-      # cancelled, and they were not
+      # cancelled, and they were not. It is what part 18 needs on a slow
+      # runner: 24 minutes of check-i18n-shots, then check-site-p2, which
+      # measures real time and so starts only once the rest have ended, for 12
+      # and more (2027-01-01: stopped at 38 in it, with no check red)
       - name: make check, part ${{ matrix.shard }} of 20
-        timeout-minutes: 38
+        timeout-minutes: 50
         env:
           CHECK_SHARD: ${{ matrix.shard }}/20
         run: make check

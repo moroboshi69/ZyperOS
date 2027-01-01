@@ -5,10 +5,12 @@
  *       to the port and when, and a file cut short or spoilt, which is
  *       refused (built with the address sanitizer)
  *   clipfoot-test --sample FILE W H    writes that file, for test/clips.py
- *   clipfoot-test --film FILE SHOT.png STATE WHERE
+ *   clipfoot-test --film FILE SHOT.png STATE WHERE RRGGBB MOST
  *       the launcher's file beside its own picture of a film's controls in
- *       the same state, the film black: the two are the same, or the two
- *       programs draw them otherwise (tools/clipcontrols-check.py)
+ *       the same state, the film black on a page of that color: no dot is
+ *       further off than MOST, which the blend alone can do
+ *       (diatom/test/clipblend.c), or the two programs draw them otherwise
+ *       (tools/clipcontrols-check.py)
  *   clipfoot-test --fit FILE           no word past its place, with the effect
  *       off and with it on */
 #include <math.h>
@@ -237,9 +239,9 @@ static bool png_read(const char *path, pic *b)
 static int of(const pic *b, int x, int y, int c) { return b->px[((size_t)y * (size_t)b->w + (size_t)x) * (size_t)b->step + (size_t)(2 - c)]; }
 
 /* How many dots of `r` are off the film's by more than `most`, over black,
- * which the film's picture is here, or over the theme's own ground beside it;
- * and the one that is off by the most */
-static int beside(const pic *b, const uint32_t *px, const foot_rect *r, const int theme[3], int most, int *worst, int at[2])
+ * which the film's picture is here, or over the page beside it; and the one
+ * that is off by the most */
+static int beside(const pic *b, const uint32_t *px, const foot_rect *r, unsigned page, int most, int *worst, int at[2])
 {
 	int x, y, c, g, off = 0;
 
@@ -253,7 +255,7 @@ static int beside(const pic *b, const uint32_t *px, const foot_rect *r, const in
 				int here = 0;
 
 				for (c = 0; c < 3; c++) {
-					const int e = abs((int)(s >> c * 8 & 255) + ((g ? theme[c] : 0) * (255 - (int)(s >> 24)) + 127) / 255 - of(b, x, y, c));
+					const int e = abs((int)(s >> c * 8 & 255) + ((g ? (int)(page >> c * 8 & 255) : 0) * (255 - (int)(s >> 24)) + 127) / 255 - of(b, x, y, c));
 
 					if (e > here) here = e;
 				}
@@ -265,14 +267,13 @@ static int beside(const pic *b, const uint32_t *px, const foot_rect *r, const in
 	return off;
 }
 
-static int film(const char *file, const char *shot, const char *state, const char *where)
+static int film(const char *file, const char *shot, const char *state, const char *where, unsigned page, int most)
 {
 	static const char *const KEYS[] = { "plays", "stands", "plays-slow", "stands-slow", "start", "end" };
 	clipfoot_look l = { .ctl = 1 };
 	char keys[32];
 	int w, h, i, worst, disc, off, at[2] = { 0, 0 };
 	const uint32_t *px;
-	int theme[3], c;
 	foot_rect r;
 	foot_head f;
 	FILE *o = fopen(file, "rb");
@@ -287,9 +288,8 @@ static int film(const char *file, const char *shot, const char *state, const cha
 	px = clipfoot_canvas(&l, &w, &h);
 	if (!png_read(shot, &b) || b.w != w || b.h != h) { printf("  FAIL %s is %dx%d, and the controls are %dx%d\n", shot, b.w, b.h, w, h); return 1; }
 	r = !strcmp(where, "top") ? f.part[FOOT_TOP] : !strcmp(where, "disc") ? f.part[FOOT_DISC] : !strcmp(where, "wind") ? f.part[l.winds < 0 ? FOOT_REW : FOOT_FF] : f.band[l.keys];
-	for (c = 0; c < 3; c++) theme[c] = f.ground[c];
-	off = r.w ? beside(&b, px, &r, theme, 4, &worst, at) : -1;
-	if (off) printf("  FAIL %s, %s: %d dots of %dx%d are not the film's, by %d at most, at %d,%d\n", state, where, off, r.w, r.h, worst, at[0], at[1]);
+	off = r.w ? beside(&b, px, &r, page, most, &worst, at) : -1;
+	if (off) printf("  FAIL %s, %s: %d dots of %dx%d are not the film's, by %d at most, at %d,%d, and the blend is off by %d\n", state, where, off, r.w, r.h, worst, at[0], at[1], most);
 	free(b.px);
 	clipfoot_close();
 	return off != 0;
@@ -336,7 +336,7 @@ int main(int n, char **a)
 	int bad;
 
 	if (n == 5 && !strcmp(a[1], "--sample")) { sample(a[2], atoi(a[3]), atoi(a[4])); return 0; }
-	if (n == 6 && !strcmp(a[1], "--film")) return film(a[2], a[3], a[4], a[5]);
+	if (n == 8 && !strcmp(a[1], "--film")) return film(a[2], a[3], a[4], a[5], (unsigned)strtoul(a[6], NULL, 16), atoi(a[7]));
 	if (n == 3 && !strcmp(a[1], "--fit")) return fit(a[2]) != 0;
 	bad = plain(a[0]);
 	printf("clipfoot-test: %d ok, %d failed\n", g_pass, g_fail);

@@ -429,7 +429,8 @@ class Daemon:
         self.lsock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.lsock.bind(path)
         self.lsock.listen(2)
-        threading.Thread(target=self.accept, daemon=True).start()
+        self.accepting = threading.Thread(target=self.accept, daemon=True)
+        self.accepting.start()
         threading.Thread(target=self.tick, daemon=True).start()
 
     def send(self, line):
@@ -526,7 +527,7 @@ class Daemon:
 
     def close(self):
         self.stop = True
-        self.lsock.close()
+        deskwalk.hang_up(self.lsock, self.accepting)
         if os.path.exists(self.path):
             os.unlink(self.path)
 
