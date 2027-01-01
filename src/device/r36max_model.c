@@ -50,7 +50,7 @@ static const td_part r36max_parts[] = {
 
 /* Drawn flat: in the R36S's colors (a light body, black keys) for now, with
  * its marks: A B X Y's letters on their caps, FN printed over its ball,
- * SELECT and START under theirs, the two sticks */
+ * SELECT and START under theirs, the two sticks, pressed as L3 and R3 */
 static const td_flat_key r36max_flat_keys[] = {
 	{ .key = TD_X, .label = "X", .hint = TD_HINT_ABOVE },
 	{ .key = TD_Y, .label = "Y", .hint = TD_HINT_LEFT },
@@ -90,6 +90,7 @@ static const td_flat r36max_flat = {
 	.keys = r36max_flat_keys, .n_keys = (int)(sizeof r36max_flat_keys / sizeof r36max_flat_keys[0]),
 	.labels = r36max_flat_labels, .n_labels = (int)(sizeof r36max_flat_labels / sizeof r36max_flat_labels[0]),
 	.sticks = r36max_flat_sticks, .n_sticks = (int)(sizeof r36max_flat_sticks / sizeof r36max_flat_sticks[0]),
+	.stick_keys = true,
 };
 
 const td_model td_model_r36max = {

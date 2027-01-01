@@ -669,6 +669,8 @@ extension Handheld {
                 Key(button: .menu, kind: .round, x: 0, y: -36, w: 9, h: 9, label: "", under: nil, hint: .right, hintDX: 0),
                 Key(button: .select, kind: .round, x: -7.3, y: -44.2, w: 7.2, h: 7.2, label: "", under: "SELECT", hint: .left, hintDX: 0),
                 Key(button: .start, kind: .round, x: 7.3, y: -44.2, w: 7.2, h: 7.2, label: "", under: "START", hint: .right, hintDX: 0),
+                Key(button: .l3, kind: .round, x: -26.7, y: -53.7, w: 15, h: 15, label: "", under: nil, hint: .below, hintDX: 0),
+                Key(button: .r3, kind: .round, x: 26.7, y: -53.7, w: 15, h: 15, label: "", under: nil, hint: .below, hintDX: 0),
                 Key(button: .power, kind: .side, x: -42.3, y: 35.9, w: 4.3, h: 8.4, label: "", under: nil, hint: .right, hintDX: 0),
                 Key(button: .volup, kind: .side, x: 42.3, y: 34.4, w: 4.3, h: 9, label: "+", under: nil, hint: .left, hintDX: 0),
                 Key(button: .voldown, kind: .side, x: 42.3, y: 25.4, w: 4.3, h: 9, label: "-", under: nil, hint: .left, hintDX: 0),
