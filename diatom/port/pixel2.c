@@ -140,6 +140,7 @@
 #include "canvasfit.h"
 #include "panelunits.h"
 #include "hud.h"
+#include "../../src/battempty.h"   /* batt_level_holds, for hud_host.h */
 #include "osdbar.h"
 #include "ovplace.h"
 #include "panelgamma.h"
@@ -2089,6 +2090,7 @@ int diatom_port_level_boost_cells(void) { return RK_BOOST_VOL_CELLS; }
 #define HUD_ZONE_A       "soc-thermal"
 #define HUD_ZONE_B       "gpu-thermal"
 #define HUD_BATTERY_FILE "/sys/class/power_supply/battery/capacity"
+#define HUD_BATTERY_UV_FILE "/sys/class/power_supply/battery/voltage_avg"
 #endif
 #include "hud_host.h"
 

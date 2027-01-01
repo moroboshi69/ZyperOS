@@ -5477,6 +5477,11 @@ end of the hold; a battery that reads over the line then goes on to the
 home, where the empty battery's own watch goes on. src/lowbatt.h has the
 rules; a host shot: `--lowbatt MS [charging|off]`.
 
+A level whose gauge reads a voltage no handheld runs on (under 2.7 V,
+`BATT_EMPTY_MV_FLOOR`) is no reading, not an empty battery: neither this
+screen nor a power-off comes of it, and the status corner has no battery mark,
+as with no gauge. src/battempty.h has the rule.
+
 The level a start reads is the battery gauge's. On the GKD Pixel 2 it is its
 kernel's (plastron's rk817 patches): after 30 minutes or more off, the
 battery's voltage at rest, with its current's drop taken out, unless the

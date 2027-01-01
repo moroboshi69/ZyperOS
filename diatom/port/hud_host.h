@@ -8,6 +8,8 @@
  * it too. What differs, the including port defines first:
  *   HUD_ZONE_A, HUD_ZONE_B  the two thermal zones' types, the hotter shown
  *   HUD_BATTERY_FILE        the battery's capacity in sysfs
+ *   HUD_BATTERY_UV_FILE     its voltage in uV, where that says whether the
+ *                           capacity is a reading (src/battempty.h)
  * and the state it writes under g_mx: g_hud_on, g_hud_dirty, g_hud_text,
  * g_hud_colors, g_hud_style. */
 
@@ -140,6 +142,16 @@ void diatom_port_say(const char *text)
 	pthread_mutex_unlock(&g_mx);
 }
 
+/* The battery's level, -1 for none: nor is it one where the launcher takes
+ * it for none (batt_level_holds), by the voltage beside it */
+static int hud_battery_pct(void)
+{
+#ifdef HUD_BATTERY_UV_FILE
+	if (!batt_level_holds(read_int(HUD_BATTERY_UV_FILE) / 1000)) return -1;
+#endif
+	return read_int(HUD_BATTERY_FILE);
+}
+
 void diatom_port_hud(bool on, double fps, double speed)
 {
 	char text[sizeof g_hud_text] = "";
@@ -157,7 +169,7 @@ void diatom_port_hud(bool on, double fps, double speed)
 			int khz = read_int(DIATOM_CPUFREQ "scaling_cur_freq");
 			v.cpu_mhz = khz > 0 ? (khz + 500) / 1000 : -1;
 		}
-		if (items & (1u << HUD_BATTERY)) v.battery_pct = read_int(HUD_BATTERY_FILE);
+		if (items & (1u << HUD_BATTERY)) v.battery_pct = hud_battery_pct();
 		if (items & (1u << HUD_TIME)) {
 			time_t t = time(NULL);
 			struct tm tm;

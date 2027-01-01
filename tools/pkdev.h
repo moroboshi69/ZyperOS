@@ -88,7 +88,9 @@ void pkdev_brightness(int level);
 
 /* The battery as the launcher reads it: its level in percent and whether
  * it charges; false with no level to read. And off the charger its voltage
- * under load, in mV (the driver's average where it has one), 0 for none. */
+ * under load, in mV (the driver's average where it has one), 0 for none: it
+ * also says whether the level is a reading (batt_level_holds,
+ * src/battempty.h). */
 bool pkdev_battery(int *pct, bool *charging);
 int pkdev_battery_mv(void);
 
