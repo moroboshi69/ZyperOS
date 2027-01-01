@@ -1587,7 +1587,6 @@
  "A menu in a game (11.28), and MP4's MENU": "Trình đơn trong trò chơi (11.28), và MP4's MENU",
  "X is": "X là",
  "Quit": "Thoát",
- ", from any row and any page of it: Cheats, Core Settings, Player 2, Link Cable": ", từ bất kỳ hàng nào trong đó: gian lận, lõi Thiết lập, người chơi 2, liên kết Cable",
  "leaving is the most used thing there": "Rời đi là thứ quen thuộc nhất ở đó.",
  "MP4 home, Videos and its folders (11.92 and 11.93)": "MP4 nhà, phim ảnh và thư mục (11.92 và 11.93)",
  "X names the page it opens for the selection. The labels are Episodes, Chapters, Up Next, Continue Watching and Folder Type.": "Tên X trang nó mở ra cho phần chọn. Nhãn là tập, chương, chương, tiếp theo, tiếp tục xem và kiểu thư mục.",
@@ -1612,7 +1611,6 @@
  "its list looks for TVs only while it is up, and its pages say themselves how a share starts and ends": "danh sách của nó chỉ tìm kiếm TV khi nó lên, và trang của nó tự nói làm thế nào một chia sẻ bắt đầu và kết thúc",
  "A test while it runs, in Tests and Fixes (11.107)": "Một bài kiểm tra khi nó chạy, trong các bài kiểm tra và sửa chữa (11.107)",
  "the test has the lights and the sound that the sheet changes": "kiểm tra có các bóng đèn và âm thanh mà các tờ thay đổi",
- "Pairing in Sync, Link Cable, Share Games (11.101)": "Hai người cùng hợp nhất trong các cuộc chơi chung, đồng bộ, liên kết, trò chơi điện tử (11.101)",
  "a code is compared, and another handheld waits for this one": "một mã được so sánh, và một trình cầm tay khác đang đợi điều này",
  "Cover and Video (11.31)": "Ảnh bìa và video (11.31)",
  "its search and the video it gets go on only while the page steps them, on the network MP4's Album Art and Lyrics use: the sheet, and MP4 from it, would stop them": "tìm kiếm của nó và video nó được đi trên chỉ trong khi trang bước họ, trên mạng MP4's Album Art và Lyrics dùng: tờ và MP4 Từ đó, sẽ ngăn chặn chúng.",
@@ -1624,7 +1622,6 @@
  "the recording plays on MP4's own player, which the sheet's song would take from it": "Các bản thu âm chơi MP4's của riêng người chơi, mà bài hát của tờ sẽ lấy từ nó",
  "The menus over a clip of a rewind, and over a game played on from one (11.68)": "Thực đơn trên clip tua lại hoặc một trò chơi trở lại từ clip đó (11.68)",
  "Diatom holds the clip, which is no game being played: what the sheet does to a paused game is not for it, and the home is not what is on the screen": "Diatom sẽ dừng đoạn clip. Những hành động này áp dụng cho một trò chơi tạm dừng, và màn hình chính không hiển thị.",
- "Achievements and Controls opened over a game": "Sự kết hợp và điều khiển mở ra trong một trò chơi",
  "SELECT opens nothing; on the home the same achievements open the sheet": "SELECT không mở gì cả; trên nhà cùng một thành tựu mở tờ",
  "POWER there ends the game from the page itself, which a sheet over it could not do": "POWER có kết thúc trò chơi từ trang bản thân, mà một tờ trên nó không thể làm",
  "The lock, charging, an empty battery": "Name",
@@ -10364,5 +10361,8 @@
  ": the three questions.": ": ba câu hỏi.",
  ": the lights held.": ": đèn đã giữ lại.",
  ": Auto Off held. The i18n shots": ": Đã chặn tự động. Những bức ảnh I18n",
- "(src/main.c lists them).": "(src/main.c Liệt kê)."
+ "(src/main.c lists them).": "(src/main.c Liệt kê).",
+ ", from any row and any page of it: Cheats, Core Settings, Player 2, Multiplayer, Link Cable": ", ở mọi dòng và mọi trang của trình đơn này: Mã gian lận, Cài đặt lõi, Người chơi 2, Nhiều người chơi và Cáp nối",
+ "Pairing in Sync, Link Cable, Multiplayer, Share Games (11.101)": "Ghép đôi trong Đồng bộ, Cáp nối, Nhiều người chơi và Chia sẻ trò chơi (11.101)",
+ "Achievements and Controls opened over a game, and the menu and the phone's page of a match (11.43)": "Thành tích và Điều khiển khi đang chơi, trình đơn trận đấu và trang trận đấu trên điện thoại (11.43)"
 }

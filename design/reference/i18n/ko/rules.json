@@ -1587,7 +1587,6 @@
  "A menu in a game (11.28), and MP4's MENU": "게임 메뉴 (11.28), 및 MP4's MENU",
  "X is": "X는",
  "Quit": "종료",
- ", from any row and any page of it: Cheats, Core Settings, Player 2, Link Cable": ", 어떤 행 및 어떤 페이지에서: Cheats, Core Settings, Player 2, Link Cable",
  "leaving is the most used thing there": "떠나는 가장 많이 사용되는 것은",
  "MP4 home, Videos and its folders (11.92 and 11.93)": "MP4 집, 비디오 및 폴더 (11.92 및 11.93)",
  "X names the page it opens for the selection. The labels are Episodes, Chapters, Up Next, Continue Watching and Folder Type.": "X는 페이지를 열 수 있습니다. 레이블은 에피소드, 장, 다음 위로, 계속 시청 및 폴더 유형.",
@@ -1612,7 +1611,6 @@
  "its list looks for TVs only while it is up, and its pages say themselves how a share starts and ends": "그것의 목록은 TV를 위해 단지 동안, 그것의 페이지는 어떻게 공유 시작과 끝을 말하는 그들 말",
  "A test while it runs, in Tests and Fixes (11.107)": "테스트 동안 실행, 테스트 및 수정 (11.107)",
  "the test has the lights and the sound that the sheet changes": "시험에는 빛과 소리가 시트가 변화하는",
- "Pairing in Sync, Link Cable, Share Games (11.101)": "동기화, 링크 케이블, 공유 게임에서 페어링 (11.101)",
  "a code is compared, and another handheld waits for this one": "코드는 비교되고, 또 다른 휴대용 대기는이 것을 위해",
  "Cover and Video (11.31)": "표지·영상 (11.31)",
  "its search and the video it gets go on only while the page steps them, on the network MP4's Album Art and Lyrics use: the sheet, and MP4 from it, would stop them": "그 검색과 비디오는 페이지가 그에 대해, 네트워크에 MP4'앨범 예술과 작사 사용: 시트, 그리고 MP4 그것에서 그들을 멈추게",
@@ -1624,7 +1622,6 @@
  "the recording plays on MP4's own player, which the sheet's song would take from it": "녹음이 켜져 MP4's 자신의 선수, 시트의 노래가 그것에서 걸릴 것",
  "The menus over a clip of a rewind, and over a game played on from one (11.68)": "다시 감기 클립 또는 그 클립에서 다시 한 번 게임 메뉴 (11.68)",
  "Diatom holds the clip, which is no game being played: what the sheet does to a paused game is not for it, and the home is not what is on the screen": "Diatom 클립을 일시 중지합니다. 이 작업은 일시적으로 사용되는 게임에 적용되며, 홈 화면이 보이지 않습니다.",
- "Achievements and Controls opened over a game": "게임에 도전하고 통제",
  "SELECT opens nothing; on the home the same achievements open the sheet": "SELECT 아무것도 열지 않음; 집에서 같은 업적은 시트를 엽니 다",
  "POWER there ends the game from the page itself, which a sheet over it could not do": "POWER 페이지 자체에서 게임을 종료, 그것은 그것을 통해 시트 할 수 없었다",
  "The lock, charging, an empty battery": "자물쇠, 위탁, 빈 건전지",
@@ -10364,5 +10361,8 @@
  ": the three questions.": ": 세 가지 질문.",
  ": the lights held.": ": 빛이 개최.",
  ": Auto Off held. The i18n shots": ": 자동 꺼짐 i18n 샷",
- "(src/main.c lists them).": "(src/main.c 그대를)."
+ "(src/main.c lists them).": "(src/main.c 그대를).",
+ ", from any row and any page of it: Cheats, Core Settings, Player 2, Multiplayer, Link Cable": ". 메뉴의 모든 행과 모든 페이지(치트, 코어 설정, 플레이어 2, 멀티플레이, 통신 케이블)에서 사용 가능",
+ "Pairing in Sync, Link Cable, Multiplayer, Share Games (11.101)": "동기화, 통신 케이블, 멀티플레이, 게임 공유에서 페어링할 때(11.101)",
+ "Achievements and Controls opened over a game, and the menu and the phone's page of a match (11.43)": "게임 중에 여는 도전 과제와 조작법, 대전 메뉴와 휴대폰의 대전 페이지(11.43)"
 }

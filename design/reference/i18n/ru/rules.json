@@ -1587,7 +1587,6 @@
  "A menu in a game (11.28), and MP4's MENU": "Меню в игре (11.28), и MP4's MENU",
  "X is": "X является",
  "Quit": "Выход",
- ", from any row and any page of it: Cheats, Core Settings, Player 2, Link Cable": ", из любого ряда и любой страницы: Читы, Основные настройки, Игрок 2, Канал связи",
  "leaving is the most used thing there": "Уход - это самое используемое, что есть",
  "MP4 home, Videos and its folders (11.92 and 11.93)": "MP4 Home, Видео и его папки (11.92 и 11.93)",
  "X names the page it opens for the selection. The labels are Episodes, Chapters, Up Next, Continue Watching and Folder Type.": "X - название страницы, которую он открывает для выбора. На этикетках представлены эпизоды, главы, Up Next, Continue Watching и тип папки..",
@@ -1612,7 +1611,6 @@
  "its list looks for TVs only while it is up, and its pages say themselves how a share starts and ends": "Список ищет телевизоры только в то время, когда он работает, и его страницы говорят о том, как начинается и заканчивается акция.",
  "A test while it runs, in Tests and Fixes (11.107)": "Тест, пока он работает, в тестах и исправлениях (11.107)",
  "the test has the lights and the sound that the sheet changes": "Тест имеет свет и звук, который изменяет лист",
- "Pairing in Sync, Link Cable, Share Games (11.101)": "Парирование в Sync, Link Cable, Share Games (11.101)",
  "a code is compared, and another handheld waits for this one": "Сравнение кода, и другой портативный ждет этого",
  "Cover and Video (11.31)": "Обложка и видео (11.31)",
  "its search and the video it gets go on only while the page steps them, on the network MP4's Album Art and Lyrics use: the sheet, and MP4 from it, would stop them": "его поиск и видео, которое он получает, продолжаются только тогда, когда страница их шагает по сети. MP4's Album Art and Lyrics use: The sheet, and MP4 От него они остановятся",
@@ -1624,7 +1622,6 @@
  "the recording plays on MP4's own player, which the sheet's song would take from it": "Запись играет на MP4'Собственный плеер, который песня листа взяла бы из него",
  "The menus over a clip of a rewind, and over a game played on from one (11.68)": "Меню для перемотки клипа или игры, возобновленной из этого клипа (11.68)",
  "Diatom holds the clip, which is no game being played: what the sheet does to a paused game is not for it, and the home is not what is on the screen": "Diatom приостанавливает клип. Эти действия распространяются на приостановку игры, а домашний экран не виден.",
- "Achievements and Controls opened over a game": "Достижения и контроль над игрой открыты",
  "SELECT opens nothing; on the home the same achievements open the sheet": "SELECT ничего не открывает; на дому те же достижения открывают простыню",
  "POWER there ends the game from the page itself, which a sheet over it could not do": "POWER там заканчивается игра с самой страницы, чего лист над ней сделать не мог",
  "The lock, charging, an empty battery": "Замок, зарядка, пустая батарея",
@@ -10364,5 +10361,8 @@
  ": the three questions.": ": Три вопроса.",
  ": the lights held.": ": Огни, которые держали.",
  ": Auto Off held. The i18n shots": ": Автоотключение остановлено. Скриншоты i18n Shots",
- "(src/main.c lists them).": "(src/main.c Перечислите их)."
+ "(src/main.c lists them).": "(src/main.c Перечислите их).",
+ ", from any row and any page of it: Cheats, Core Settings, Player 2, Multiplayer, Link Cable": ", из любой строки и с любой его страницы: «Читы», «Настройки ядра», «Игрок 2», «Сетевая игра», «Кабель связи»",
+ "Pairing in Sync, Link Cable, Multiplayer, Share Games (11.101)": "Сопряжение в разделах «Синхронизация», «Кабель связи», «Сетевая игра» и «Обмен играми» (11.101)",
+ "Achievements and Controls opened over a game, and the menu and the phone's page of a match (11.43)": "Разделы «Достижения» и «Управление» во время игры, меню матча и страница матча на телефоне (11.43)"
 }

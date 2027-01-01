@@ -1587,7 +1587,6 @@
  "A menu in a game (11.28), and MP4's MENU": "Un menú en un juego (11.28), y MP4's MENU",
  "X is": "X es",
  "Quit": "Salir",
- ", from any row and any page of it: Cheats, Core Settings, Player 2, Link Cable": ", desde cualquier fila y cualquier página de ella: Ataques, Ajustes de núcleo, Jugador 2, Enlace Cable",
  "leaving is the most used thing there": "salir es lo más usado allí",
  "MP4 home, Videos and its folders (11.92 and 11.93)": "MP4 casa, Vídeos y sus carpetas (11.92 y 11.93)",
  "X names the page it opens for the selection. The labels are Episodes, Chapters, Up Next, Continue Watching and Folder Type.": "X nombres de la página que abre para la selección. Las etiquetas son Episodios, Capítulos, Subir Siguiente, Seguir observando y Tipo Carpeta.",
@@ -1612,7 +1611,6 @@
  "its list looks for TVs only while it is up, and its pages say themselves how a share starts and ends": "su lista busca televisores sólo mientras está arriba, y sus páginas se dicen cómo una parte comienza y termina",
  "A test while it runs, in Tests and Fixes (11.107)": "Una prueba mientras se ejecuta, en Tests y Fijas (11.107)",
  "the test has the lights and the sound that the sheet changes": "el examen tiene las luces y el sonido que cambia la hoja",
- "Pairing in Sync, Link Cable, Share Games (11.101)": "Compartir en Sincronización, Cable de Enlace, Juegos (11.101)",
  "a code is compared, and another handheld waits for this one": "un código es comparado, y otro portátil espera para éste",
  "Cover and Video (11.31)": "Carátula y video (11.31)",
  "its search and the video it gets go on only while the page steps them, on the network MP4's Album Art and Lyrics use: the sheet, and MP4 from it, would stop them": "su búsqueda y el vídeo que se pone en marcha sólo mientras la página los escalones, en la red MP4's Álbum Art y Letras usan: la hoja, y MP4 de él, los detendría",
@@ -1624,7 +1622,6 @@
  "the recording plays on MP4's own player, which the sheet's song would take from it": "la grabación toca en MP4's propio jugador, que la canción de la hoja tomaría de ella",
  "The menus over a clip of a rewind, and over a game played on from one (11.68)": "Menús sobre un clip de rebobinado o un juego reanudado de ese clip (11.68)",
  "Diatom holds the clip, which is no game being played: what the sheet does to a paused game is not for it, and the home is not what is on the screen": "Diatom pausa el clip. Estas acciones se aplican a un juego pausado, y la pantalla de inicio no es visible.",
- "Achievements and Controls opened over a game": "Logros y Controles abiertos sobre un juego",
  "SELECT opens nothing; on the home the same achievements open the sheet": "SELECT no abre nada; en el hogar los mismos logros abren la hoja",
  "POWER there ends the game from the page itself, which a sheet over it could not do": "POWER termina el juego de la página en sí, que una hoja sobre ella no podría hacer",
  "The lock, charging, an empty battery": "La cerradura, la carga, una batería vacía",
@@ -10364,5 +10361,8 @@
  ": the three questions.": ": las tres preguntas.",
  ": the lights held.": ": las luces tenidas.",
  ": Auto Off held. The i18n shots": ": Auto Off. Los disparos de i18n",
- "(src/main.c lists them).": "(src/main.c lista de ellos)."
+ "(src/main.c lists them).": "(src/main.c lista de ellos).",
+ ", from any row and any page of it: Cheats, Core Settings, Player 2, Multiplayer, Link Cable": ", desde cualquier fila y cualquiera de sus páginas: Trucos, Ajustes del núcleo, Jugador 2, Multijugador y Cable Link",
+ "Pairing in Sync, Link Cable, Multiplayer, Share Games (11.101)": "Emparejamiento en Sincronización, Cable Link, Multijugador y Compartir juegos (11.101)",
+ "Achievements and Controls opened over a game, and the menu and the phone's page of a match (11.43)": "Logros y Controles durante un juego, el menú de la partida y la página de la partida en el celular (11.43)"
 }
