@@ -592,7 +592,8 @@ static void r36splus(void)
 }
 
 /* The R36Max's as src/device/r36max_model.c draws it from r36max_measures.h:
- * a FIRST DRAFT, the maker's 83 x 153 mm body and every place a GUESS. The
+ * from the maintainer's photos (83 x 149 mm, the front within a millimetre
+ * or two, the rest of the first draft). The
  * same checks as the R36S Plus's, its own numbers: each key on the front
  * inside the body, under the glass and clear of the others, the d-pad left
  * and A B X Y right, FN a larger ball in the middle, SELECT and START under
@@ -616,9 +617,9 @@ static void r36max(void)
 	int k;
 
 	keys_once(m);
-	ck(m->art == TD_ART_R36MAX && near(m->body_w, 83.0f) && near(m->body_h, 153.0f) &&
+	ck(m->art == TD_ART_R36MAX && near(m->body_w, 83.0f) && near(m->body_h, 149.0f) &&
 	   m->body_w > r->body_w && m->body_h > r->body_h,
-	   "r36max: its own art, the maker's 83 x 153 mm body, wider and longer than the R36S's");
+	   "r36max: its own art, 83 x 149 mm as the photos measure it, wider and longer than the R36S's");
 	for (i = 0; i < sizeof front / sizeof front[0]; i++) {
 		const td_part *p = front[i];
 

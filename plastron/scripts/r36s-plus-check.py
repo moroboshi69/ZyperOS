@@ -268,8 +268,14 @@ def main():
     check('#zy_panel=plus' in txt, 'r36s-boot.txt shows an R36S Plus\'s owner the line, zy_panel=plus')
     # Every handheld the R36S's image carries has a line in r36s-boot.txt,
     # its # taken off, that names it on the kernel's line: the R36S Plus's
-    # panel, the R36H's zy_handheld=r36h (its panels are the R36S's)
+    # panel, the R36H's zy_handheld=r36h (its panels are the R36S's). A
+    # clone board's row in the list of them names its id too: the owner puts
+    # that id behind zy_clone= of an example line (the R36Max's three)
     examples = [l[1:].strip() for l in txt if re.match(r'#zy_[a-z_]+=\S+$', l.strip())]
+    examples += ['zy_clone=%s' % l.split()[-1] for l in txt
+                 if l.startswith('#   ') and '=' not in l and
+                 os.path.exists(os.path.join(ROOT, 'plastron', 'buildroot', 'board', 'r36s',
+                                             'overlays', 'clone-%s.dtbo' % l.split()[-1]))]
     for row in rows:
         if len(row) != 2 or row[1] != 'r36s':
             continue

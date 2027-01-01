@@ -17,7 +17,7 @@ family's chip and PMIC and its own 4.0 in 720 x 720 square panel:
 | Chip | Rockchip RK3326 (4x Cortex-A35, Mali-G31 MP2), RK817 PMIC and codec, 1 GB RAM | `rk3326-r36max-type1-linux.dts` (`rockchip,rk3326`); retrocatalog and the box sheet |
 | Screen | 4.0 in IPS, 720 x 720, 50.000 MHz; the stock tree has a 60.60 Hz native mode and a 60.00 Hz one, and `r36s-panel.py` takes the nearest to 60 Hz (60.00 Hz); reset and power lines differ by hardware type | the same stock tree's `display-timings`; Retro Handhelds and retrocatalog |
 | Input | Two sticks on the R36S clones' GPIO mux (A gpio2 PC0, B gpio2 PB7, enable gpio2 PB4, channels 2 3 1 0, left stick turned); A/B/X/Y, d-pad, L1/L2/R1/R2, SELECT/START, L3/R3 and FN on the clone tree's pins | the stock tree's `odroidgo3-joypad` |
-| Face keys | D-pad left, ABXY right, soccer-ball "Function" button between them, SELECT and START beside it, two sticks below; R1/R2/L1/L2 on the back | Manufacturer's key diagram and Retro Handhelds' hands-on |
+| Face keys | D-pad left, ABXY right, soccer-ball "Function" button between them, SELECT and START under it (heart-shaped), the status LED between them, two sticks below; R1/R2/L1/L2 on the back | Manufacturer's key diagram, Retro Handhelds' hands-on, and the maintainer's front photo |
 | Storage | Two microSD slots: TF1-OS on the right and TF-game on the left; the stock tree enables `sdio` with card detect on gpio0 PA2 | Box sheet, retrocatalog, stock tree's `&sdio` |
 | Radio | No Wi-Fi or Bluetooth built in on the original R36Max; a USB adapter on the OTG port | Box sheet, retrocatalog, ArkOS4Clone issue #475 (an RTL8188EU adapter) |
 | LEDs | The stock tree names a red light on gpio0 PC1 and a blue one on gpio0 PA0; the clone tree drives the red one alone so far | `arkos4clone-led` in the stock tree |
@@ -120,50 +120,22 @@ with one overlay per type:
    they are finished; then the OG cards, the README row, `docs/guide.md`, a
    blog post and `site/llms.txt`.
 
-## The drawing: a first draft
+## The drawing
 
 `src/device/r36max_model.c` and `src/device/r36max_measures.h` draw it in the
 launcher's tutorial, Controls tab, desk mode and Simulator, by the slab art
-(`src/tourdevice.c`, `SLAB_R36MAX`, `TD_ART_R36MAX`). It is a first draft:
-the body is the maker's sheet (83 x 153 x 35 mm), the glass is the 4.0 in
-panel's 71.8 mm as on the R36S Plus, and every key's place is a GUESS from
-the published layout (d-pad left and A B X Y right either side of the
-speaker's grille; the round FN ball in the middle; SELECT and START under
-it; the sticks in the lower corners; POWER and RESET on the left edge, the
-volume on the right; four shoulders on the back ledge). The grille is the
-R36S's slot pattern for now, not yet drawn as the shell's football pitch.
-The kept boxes (`keep_tour`, `keep_tab`) are the R36S Plus's numbers and
-were not measured with `--handheld-box` (no SDL2 host here). A unit's
-straight photos and calipers replace the numbers in `r36max_measures.h`.
-
-Unproven assumptions to check before claiming hardware support: the 71.8 mm
-glass size, 85 C Slow Down At default, red-only LED, `.no_charge_limit`, and
-the Type2 PWM0 backlight timing.
-
-## What to ask a tester (and what to send from the unit)
-
-- A photo of the board under the back cover, with the printed name.
-- The stock card's `.dtb` (from its boot partition) and `zyperos-setup.txt`
-  and `.userdata/r36s/logs/zyperos.log` after a test card boots.
-- Whether the speaker plays, whether the panel lights with the card, which
-  type (Type1/2/3) was picked, and whether the sticks move the right way.
-- Whether a card in TF2 mounts, and whether a USB Wi-Fi adapter joins a
-  network on the OTG port.
-
-## Sources
-
-- ArkOS4Clone's 4.4 kernel trees, `lcdyk0517/arkos.bsp.4.4`:
-  `arch/arm64/boot/dts/rockchip/rk3326-r36max-type{1,2,3}-linux.dts`
-  (GPL-2.0+ OR MIT), commit
-  `7a02cb5edc3d58d16342d1788138270b0b1d7135`.
-- ArkOS4Clone issue #519 (R36MAX audio, factory `rf3536k4ka.dtb`),
-  issue #475 (Type-3 speaker, RTL8188EU adapter), issue #321 (R36S-V12
-  board), issue #442/#451/#452 (wrong type: sound or no boot).
-- Retro Handhelds, "Game Console R36MAX Hands-On: No Goal!", 3 Dec 2024,
-  <https://retrohandhelds.gg/game-console-r36max-first-impressions/>.
-- Retrocatalog, "Game Console R36 Max Handheld Full Specifications",
-  <https://retrocatalog.com/retro-handhelds/r36-max>.
-- Handheld Database (Miraheze mirror), "R36MAX",
-  <https://handhelds.miraheze.org/wiki/R36MAX>.
-- ZyperOS's R36S clone notes and overlays: `docs/devices/r36s.md`,
-  `plastron/buildroot/board/r36s/overlays/README`.
+(`src/tourdevice.c`, `SLAB_R36MAX`, `TD_ART_R36MAX`). Its numbers were
+checked against the maintainer's photos and shop pictures (all six sides, a
+straight front, a unit in the hand, 2027-01-01): the body 83 x 149 mm, its
+corners 1.0 at the top and 10.0 at the bottom, the 79 mm glass at z 32.4, the
+d-pad, A B X Y, FN, SELECT and START, the light, the sticks and the side
+keys' heights; the front is good to about 1 mm sideways and 2 mm up and
+down. The sides and the back come from one picture of the six. Still a
+GUESS, marked so in the measures: the thin part's depth (15.0), the ball's
+and the sticks' sizes, the grille's rows, how wide the side keys are and how
+far back they sit, and the shoulders' places across; the grille is the
+R36S's slot pattern, not yet the shell's football pitch, and the hearts are
+drawn round. The kept boxes are the R36S Plus's: `--handheld-box` was run
+once on the first draft and nothing left them, and they want fitting again
+now that the numbers have moved. A unit's calipers replace what is left in
+`r36max_measures.h`.

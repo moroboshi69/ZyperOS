@@ -80,7 +80,7 @@ static const td_flat_stick r36max_flat_sticks[] = {
 	{ R36MX_STICK_X, R36MX_STICK_Z, R36MX_STICK_WELL, R36MX_STICK_CAP },
 };
 static const td_flat r36max_flat = {
-	.corner = 5.0f,
+	.corner = 6.0f,
 	.margin_x = 6.0f, .margin_top = 4.0f, .margin_bottom = 2.5f,
 	.glass = { 0, R36MX_GLASS_Z, R36MX_GLASS_W, R36MX_GLASS_H }, .glass_r = 2.0f,
 	.screen = { 0, R36MX_GLASS_Z, R36MX_SCREEN, R36MX_SCREEN },
@@ -102,19 +102,20 @@ const td_model td_model_r36max = {
 	.lean_centre = 12.0f,
 	.parts = r36max_parts,
 	.n_parts = (int)(sizeof r36max_parts / sizeof r36max_parts[0]),
-	/* The R36S's views, smaller for its 153 mm against the R36S's 119, so
+	/* The R36S's views, smaller for its 149 mm against the R36S's 119, so
 	 * it is as tall in the tutorial's column as the Pixel 2 */
-	.front = { 10.0f, 1.88f, 0.0f },
-	.right = { 52.0f, 2.06f, 0.0f },
-	.left = { -52.0f, 2.06f, 0.0f },
-	.both = { 10.0f, 1.88f, 0.0f },
-	.top = { 10.0f, 1.88f, 0.0f },
-	.back = { 160.0f, 1.75f, 20.0f },
-	.tab = { 10.0f, 1.67f, 0.0f },
-	/* FIRST DRAFT boxes, the R36S Plus's column with this body's width in
-	 * its place: no host with SDL2 here ran --handheld-box on it. Check and
-	 * fit them with --device r36max --handheld-box tour and tab on a host
-	 * that builds the launcher (docs/porting.md, step 5) */
+	.front = { 10.0f, 1.93f, 0.0f },
+	.right = { 52.0f, 2.12f, 0.0f },
+	.left = { -52.0f, 2.12f, 0.0f },
+	.both = { 10.0f, 1.93f, 0.0f },
+	.top = { 10.0f, 1.93f, 0.0f },
+	.back = { 160.0f, 1.80f, 20.0f },
+	.tab = { 10.0f, 1.71f, 0.0f },
+	/* The R36S Plus's boxes, checked once by the maintainer with
+	 * --handheld-box on the first draft's numbers (nothing left them);
+	 * the numbers have moved since, so fit them again when you can
+	 * (--device r36max --handheld-box tour and tab; docs/porting.md,
+	 * step 5) */
 	.keep_tour = { 10, 88, 250, 348 },
 	.keep_tab = { 111, 148, 224, 299 },
 	.flat = &r36max_flat,
