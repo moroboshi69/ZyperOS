@@ -31,10 +31,14 @@ For a wired match, select **USB Cable** on both handhelds. Use a data cable. The
 
 Choose **Phone or Computer**. Follow the connection steps on the host screen. On DS, scan the game QR code or enter the address and Game PIN. If the DS host shows a name, press **Y** for the IP address.
 
+On Wi-Fi, the DS code opens `zyperos.com/play`. Most phones go straight on to the handheld's page. An iPhone with iOS 27 stays there, because Safari runs a page from a plain HTTP address without its compiler. The page connects directly to the handheld with an encrypted WebRTC channel. The website receives neither the game nor the code. After the first visit, the page also opens without internet.
+
+On the handheld's hotspot, this iPhone scans three codes: the network, the handheld's page and then the code for the other page. The phone must have mobile data for its first visit. After the last scan, the iPhone leaves the hotspot for a moment and joins it again. Until the match ends, the other apps on that iPhone have no internet. If the page cannot reach the handheld, turn off mobile data.
+
 On the six streaming systems, the phone needs no game file. When available, the guest can switch **Picture** and **Sound** independently. **Share Screen** lets a spectator watch without controlling the game. On NES, SNES, N64, GB, GBC and GBA, a match between two handhelds stops any active screen share.
 
 > [!WARNING]
-> Use the DS browser guest only on a trusted network. This connection uses unencrypted HTTP and WebSocket. A guest can keep a copy of the game.
+> Use the DS browser guest only on a trusted network. The handheld's own page uses unencrypted HTTP and WebSocket. A guest can keep a copy of the game.
 
 For DS, **Devices Connected** means the link is ready. After verification, the game starts in two seconds. **A** starts it immediately. **B** cancels. Open local wireless inside the game on both devices. Use a two-cartridge mode. Download Play and Nintendo online services are unavailable.
 
