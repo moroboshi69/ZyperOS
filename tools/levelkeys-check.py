@@ -17,13 +17,16 @@ So each place that reads the buttons is looked at:
   - and what puts that loop's frame up draws the bar on it.
 
 The loops that leave it out on purpose are in NONE, each with the reason. An
-entry whose loop is gone, or calls it by now, fails too.
+entry whose loop is gone, or calls it by now, fails too. A single read that
+is no page, outside every loop and with no frame after it, is in ONCE with
+its reason; that one may be gone.
 
   levelkeys-check.py            the check
   levelkeys-check.py --prove    the check against itself: each page's call taken
                                 out, one at a time, and each must come out red"""
 import functools
 import re
+import signal
 import sys
 from pathlib import Path
 
@@ -39,6 +42,12 @@ NONE = {
     ('powerscreens.c', 'lowbatt_gate'): 'the handheld is too low to start: POWER is its only key',
     ('powerscreens.c', 'chg_send_off'): 'the handheld turns off: POWER is its only key',
     ('powerscreens.c', 'charging_run'): 'the handheld is off on its charger: any key lights the screen',
+}
+
+# One read outside a loop, and no frame after it: no page. A function without
+# that line is as good.
+ONCE = {
+    ('shelf_draw.c', 'power_off_with'): 'the handheld turns off: a last look at whether POWER is held, and the screen goes dark',
 }
 
 # ...and what puts up a frame with no bar on purpose
@@ -73,6 +82,9 @@ class Function:
         self.code, self.at = code[at:end], at
         self.line = code.count('\n', 0, at) + 1
         self.called = [(m.group(1), m.start()) for m in re.finditer(r'(?<![\w.>])([A-Za-z_]\w*)\s*\(', self.code)]
+        self.where = {}
+        for name, at in self.called:
+            self.where.setdefault(name, []).append(at)
         self.loops = []
         for m in re.finditer(r'\b(while|for|do)\b', self.code):
             i = m.end()
@@ -86,7 +98,7 @@ class Function:
                 self.loops.append((m.start(), self.code.find(';', j)))
 
     def calls(self, name):
-        return [at for called, at in self.called if called == name]
+        return self.where.get(name, [])
 
     def loop(self, at):
         """The innermost loop `at` is in, or None"""
@@ -106,8 +118,8 @@ def parsed(file, text):
 
 
 class Source:
-    def __init__(self, texts):
-        self.all, self.by = [], {}
+    def __init__(self, texts, single=ONCE):
+        self.all, self.by, self.single = [], {}, single
         for file, text in texts.items():
             for f in parsed(file, text):
                 self.all.append(f)
@@ -142,21 +154,40 @@ class Source:
         return any(span[0] <= at <= span[1] for at in f.calls(KEYS)) or \
             any(id(g) in self.once for g, at in self.callees(f, span))
 
-    def places(self, name=POLL, seen=()):
+    def places(self):
         """(function, loop or None) for each read of the buttons that answers for the level keys"""
         for f in self.all:
-            for at in f.calls(name):
-                loop = f.loop(at)
-                if loop:
-                    yield f, loop
-                elif id(f) in self.once:
-                    yield f, (0, len(f.code))
-                elif f.name in seen:
+            for at in f.calls(POLL):
+                if (f.file, f.name) in self.single and not f.loop(at) and not self.frame_after(f, at):
                     continue
-                else:
-                    callers = [(g, l) for g, l in self.places(f.name, seen + (f.name,))
-                               if self.named(g.file, f.name) is f]
-                    yield from callers or [(f, None)]
+                yield from [(f, f.loop(at))] if f.loop(at) else self.passes(f)
+
+    def frame_after(self, f, at):
+        """Whether `f` puts a frame up after `at`, or may: a loop, or a call of what does"""
+        return any(l[0] > at for l in f.loops) or any(a > at for a in f.calls(SHOW)) or \
+            any(g.calls(SHOW) for g, _ in self.callees(f, (at, len(f.code))))
+
+    def passes(self, f):
+        """The loops that a read of `f`'s outside a loop is a pass of: its
+        callers', and their callers'. Each function is looked at once, by
+        however many ways up it is reached."""
+        todo, looked, found = [f], {id(f)}, []
+        while todo:
+            f = todo.pop()
+            if id(f) in self.once:
+                found.append((f, (0, len(f.code))))
+                continue
+            callers = [(g, at) for g in self.all for at in g.calls(f.name)
+                       if self.named(g.file, f.name) is f and (g is not f or g.loop(at))]
+            if not callers:
+                found.append((f, None))
+            for g, at in callers:
+                if g.loop(at):
+                    found.append((g, g.loop(at)))
+                elif id(g) not in looked:
+                    looked.add(id(g))
+                    todo.append(g)
+        return found or [(f, None)]
 
     def no_bar(self, f, loop):
         """What puts this loop's frame up with no bar on it"""
@@ -170,9 +201,9 @@ class Source:
         return sorted(set(up))
 
 
-def look(texts, none=NONE):
+def look(texts, none=NONE, single=ONCE):
     """What is wrong, each as a line"""
-    src = Source(texts)
+    src = Source(texts, single)
     bad, used, pages = [], set(), 0
     for f, loop in src.places():
         key = (f.file, f.name)
@@ -204,6 +235,15 @@ def copies(texts, pages):
                 yield file, name, {**texts, file: texts[file][:at] + 'x' + texts[file][at:]}
 
 
+def ladder(rungs):
+    """A page whose read is `rungs` calls down, by two ways at each: 2 ** rungs ways up"""
+    step = 'static void %s%d(app *a)\n{\n\tleft%d(a);\n\tright%d(a);\n}\n'
+    read = 'static void %s0(app *a)\n{\n\tplat_input_poll(&a->in);\n}\n'
+    return ''.join([read % 'left', read % 'right'] +
+                   [step % (side, i, i - 1, i - 1) for i in range(1, rungs + 1) for side in ('left', 'right')]) + \
+        'void planted_page(app *a)\n{\n\tfor (;;) {\n\t\tleft%d(a);\n\t\tplat_present();\n\t}\n}\n' % rungs
+
+
 def main():
     texts = {p.name: p.read_text(errors='replace') for p in sorted((ROOT / 'src').glob('*.c'))}
     bad, pages, src = look(texts)
@@ -222,6 +262,22 @@ def main():
             if not any('planted_page' in b and words in b for b in look({**texts, 'planted.c': planted % inside})[0]):
                 green += 1
                 print('a planted page with "%s" stays green' % inside)
+        # So many ways up that a walk of each never ends. The limit is work,
+        # not time: a busy computer is no slower check
+        tried += 1
+        signal.signal(signal.SIGVTALRM, lambda *_: sys.exit('a read with 2 ** 60 ways up: no end in 30 s of work'))
+        signal.setitimer(signal.ITIMER_VIRTUAL, 30)
+        if not any('planted_page' in b for b in look({**texts, 'planted.c': ladder(60)})[0]):
+            green += 1
+            print('a planted page 60 calls over its read stays green')
+        signal.setitimer(signal.ITIMER_VIRTUAL, 0)
+        once = {**ONCE, ('planted.c', 'last_look'): 'planted'}
+        last = 'void last_look(app *a)\n{\n\tplat_input_poll(&a->in);\n%s}\n'
+        for after, good in (('', True), ('\tplat_present();\n', False), ('\twhile (a->running) confirm_ask(a, CQ_A, "");\n', False)):
+            tried += not good
+            if (not look({**texts, 'planted.c': last % after}, single=once)[0]) != good:
+                green += 1
+                print('a single read in ONCE with "%s" after it: %s' % (after.strip(), 'red' if good else 'green'))
         if green:
             sys.exit(1)
         print('check-levelkeys: %d broken copies, each red' % tried)
