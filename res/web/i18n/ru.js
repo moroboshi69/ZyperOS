@@ -41,6 +41,7 @@ window.ZYPEROS_STRINGS = {
   "play.ds.verify": "Проверка игры",
   "play.ds.boot": "Запуск эмулятора",
   "play.ds.countdown": "Игра проверена. Автоматический запуск.",
+  "play.ds.slow": "Этот браузер слишком медленный для игр Nintendo DS. Используйте Chrome на компьютере или телефоне Android.",
   "play.ds.declined": "Ведущий отказался поделиться игрой.",
   "play.ds.canceled": "Ведущий отменил игру.",
   "play.ds.checksum": "Копии игры различаются. Запросите новый код.",

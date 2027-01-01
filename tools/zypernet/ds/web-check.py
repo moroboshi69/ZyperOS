@@ -150,7 +150,7 @@ def stages(tab, size):
         if state == 'loading':
             assert total == size and 0 <= received <= size and percent == 100 * received // size, trace
             counts.append(received)
-    assert order[-6:] == ['preparing', 'request', 'loading', 'verifying', 'starting', 'waiting'], order
+    assert order == ['request', 'loading', 'verifying', 'starting', 'waiting'], order
     assert len(counts) >= 3 and counts == sorted(counts) and counts[-1] == size, counts
 
 
@@ -348,6 +348,10 @@ def display_modes(tab, args, width):
     colors(tab, False)
 
 
+# The speed that the guest's page asks of a browser (ds-worker.js).
+ENOUGH, NEVER_ENOUGH = 'const ENOUGH = 20e3', 'const ENOUGH = 1e12'
+
+
 def radio_button(peer, value):
     until = time.monotonic() + 5
     while time.monotonic() < until:
@@ -379,6 +383,20 @@ def session(tmp, args, browser, mode):
         url = f'http://127.0.0.1:{port}/ds/'
         target = f'http://zyperos.local:{port}/' if mode == 'decline' else url + '#' + token
         assert page.open(target, before=TRACE)
+        if mode == 'slow':
+            assert page.until("document.getElementById('dsjoin').dataset.stage === 'slow'", 10)
+            assert page.js("document.querySelector('#dsline').textContent === FRAME.t('play.ds.slow') && "
+                           "document.querySelector('#dsactivity').hidden && !p2.frame && !location.hash")
+            shot(page, args, 'slow')
+            # The guest opens the same invitation in a browser that can play.
+            worker = tmp / 'web/play/ds-worker.js'
+            worker.write_text(worker.read_text().replace(NEVER_ENOUGH, ENOUGH))
+            page.close()
+            page = browser.tab()
+            assert page.open(url + '#' + token, before=TRACE)
+            line(proc, 'JOINED')
+            print('DS: a slow browser says so and leaves the invitation unused')
+            return
         assert page.js('location.href') == url
         if mode == 'decline':
             assert page.until("document.activeElement.id === 'dscode'")
@@ -518,8 +536,11 @@ if __name__ == '__main__':
             raise SystemExit(0)
         app = play.Browser(play.rs.CHROME, temp / 'profile')
         try:
-            for name in ['decline', 'corrupt', 'cancel', 'display', 'radio']:
+            for name in ['slow', 'decline', 'corrupt', 'cancel', 'display', 'radio']:
                 worker = temp / 'web/play/ds-worker.js'
+                if name == 'slow':
+                    assert ENOUGH in worker.read_text()
+                    worker.write_text(worker.read_text().replace(ENOUGH, NEVER_ENOUGH))
                 if name == 'display':
                     original = worker.read_text()
                     worker.write_text(HOLD_CHUNKS + original)

@@ -41,6 +41,7 @@ window.ZYPEROS_STRINGS = {
   "play.ds.verify": "게임 확인 중",
   "play.ds.boot": "에뮬레이터 시작 중",
   "play.ds.countdown": "게임 확인 완료. 곧 자동으로 시작합니다.",
+  "play.ds.slow": "이 브라우저는 너무 느려 Nintendo DS 게임을 할 수 없습니다. 컴퓨터나 Android 휴대폰에서 Chrome을 사용하세요.",
   "play.ds.declined": "방장이 게임 공유를 거절했습니다.",
   "play.ds.canceled": "방장이 게임을 취소했습니다.",
   "play.ds.checksum": "두 게임의 데이터가 다릅니다. 새 코드를 요청하세요.",

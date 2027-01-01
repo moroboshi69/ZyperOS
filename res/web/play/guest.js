@@ -58,7 +58,11 @@ window.DSGuest = function ({ invite, canvas, game, t, stats, place, start, end }
 			join.hidden = true;
 			running = true;
 			start();
-		} else if (m.state === 'ended' || m.state === 'error' || m.state === 'declined' || m.state === 'auth' || m.state === 'full') {
+		} else if (m.state === 'ready') {
+			if (invite) connect(invite);
+			else say('code');
+			invite = '';
+		} else if (m.state === 'ended' || m.state === 'error' || m.state === 'declined' || m.state === 'full' || m.state === 'slow') {
 			const played = running;
 			stop();
 			if (!played) say(m.state, m.percent, m);
@@ -66,14 +70,9 @@ window.DSGuest = function ({ invite, canvas, game, t, stats, place, start, end }
 	}
 
 	function connect(token) {
-		if (worker) return;
+		if (!worker) return;
 		say('connecting');
-		try {
-			worker = new Worker('ds-worker.js');
-			worker.onmessage = receive;
-			worker.onerror = () => receive({ data: { state: 'error' } });
-			worker.postMessage({ join: token });
-		} catch (err) { stop(); say('error'); }
+		worker.postMessage({ join: token });
 	}
 
 	code.oninput = () => {
@@ -146,9 +145,13 @@ window.DSGuest = function ({ invite, canvas, game, t, stats, place, start, end }
 		if (key !== down) { key = down; input(); }
 	});
 
-	if (/^[a-f0-9]{32}$/.test(invite)) connect(invite);
-	else say('code');
-	invite = '';
+	if (!/^[a-f0-9]{32}$/.test(invite)) invite = '';
+	say('preparing', 0, { title: '' });
+	try {
+		worker = new Worker('ds-worker.js');
+		worker.onmessage = receive;
+		worker.onerror = () => receive({ data: { state: 'error' } });
+	} catch (err) { stop(); say('error'); }
 
 	return {
 		stop, layout, releasePen,

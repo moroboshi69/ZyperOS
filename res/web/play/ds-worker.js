@@ -32,6 +32,37 @@ function progress() {
 	status('loading', { received, size, percent: Math.floor(received * 100 / size) });
 }
 
+/* A browser that interprets WebAssembly instead of compiling it runs a DS
+ * at about 3 frames a second. Safari on iOS 27 does so for each page from
+ * a plain http address, and nothing in the page names it. So measure, with
+ * the core's own SHA-256: about 7 MB/s interpreted and 250 compiled on one
+ * M3, where a 3D race ran at 3 and 131 frames a second. 20 is about ten
+ * frames a second. A compiler needs a moment before its code is in use. */
+const ENOUGH = 20e3, TRY_MS = 1000, PIECE = 65536;    // ENOUGH: bytes each ms
+function fast() {
+	const data = core._malloc(PIECE), until = performance.now() + TRY_MS;
+	let quick = !data, tries = 0;
+	while (!quick && (tries++ < 8 || performance.now() < until)) {
+		const at = performance.now();
+		core._cableid_sha256(data, PIECE, scratch);
+		quick = PIECE >= ENOUGH * (performance.now() - at);
+	}
+	core._free(data);
+	return quick;
+}
+
+/* Before JOIN, so that a guest whose browser cannot play has not used the
+ * invitation and can open it somewhere else. */
+async function prepare() {
+	status('preparing');
+	importScripts('ds.js');
+	core = await DSCore({ onRadio: transmit, onAbort: () => end('error') });
+	scratch = core._malloc(PACKET);
+	if (!scratch) return end('error');
+	if (!fast()) return end('slow');
+	status('ready');
+}
+
 function verify() {
 	status('verifying');
 	core._cableid_sha256(rom, size, scratch);
@@ -50,15 +81,11 @@ function verify() {
 	status('waiting');
 }
 
-async function request() {
+function request() {
 	// Reserve the one cartridge buffer before asking. No separate download
 	// endpoint, intermediate Blob, or user-selected file is involved.
-	importScripts('ds.js');
-	core = await DSCore({ onRadio: transmit, onAbort: () => end('error') });
-	if (stage !== 'loading') return;
-	scratch = core._malloc(PACKET);
 	rom = core._malloc(size);
-	if (!scratch || !rom) return end('error');
+	if (!rom) return end('error');
 	received = 0;
 	stage = 'request';
 	link.send('WANT');
@@ -234,18 +261,21 @@ function packet(data) {
 	}
 	if (data === 'ERROR declined') return end('declined', stage === 'ready' ? 'start' : 'transfer');
 	if (data === 'ERROR checksum') return end('error', 'checksum');
-	if (stage === 'join' && data === 'ERROR auth') return end('auth');
+	if (stage === 'join' && data === 'ERROR auth') {
+		// The emulator stays. Another code needs only another socket.
+		link.onclose = link.onmessage = null;
+		link.close();
+		stage = undefined;
+		return status('auth');
+	}
 	if (stage === 'join' && data === 'ERROR busy') return end('full');
 	const game = stage === 'join' && /^GAME ([1-9][0-9]{0,8}) ([0-9a-f]{64})(?: ([^\x00-\x1f\x7f]{0,128}))?$/.exec(data);
 	if (game) {
 		size = Number(game[1]);
 		if (size < 4096 || size > 512 * 1024 * 1024) return end('error');
 		expected = game[2];
-		stage = 'loading';
 		gameTitle = game[3] || '';
-		// Display the title before fetching or compiling the emulator.
-		status('preparing', { title: gameTitle, size });
-		request().catch(() => end('error'));
+		request();
 	} else if (stage === 'verified' && data === 'OK') {
 		stage = 'ready';
 	} else if (stage === 'ready' && data === 'GO') {
@@ -259,7 +289,7 @@ function packet(data) {
 }
 
 function join(token) {
-	if (stage || !/^(?:[a-f0-9]{32}|[0-9]{8})$/.test(token)) return end('auth');
+	if (stage || !/^(?:[a-f0-9]{32}|[0-9]{8})$/.test(token)) return end('error');
 	stage = 'join';
 	link = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/dsws');
 	link.binaryType = 'arraybuffer';
@@ -293,3 +323,5 @@ onmessage = ({ data: m }) => {
 		pen = m.x >= 0;
 	}
 };
+
+prepare().catch(() => end('error'));

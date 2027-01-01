@@ -41,6 +41,7 @@ window.ZYPEROS_STRINGS = {
   "play.ds.verify": "Verifying the game",
   "play.ds.boot": "Starting the emulator",
   "play.ds.countdown": "Game verified. Starting automatically.",
+  "play.ds.slow": "This browser is too slow for Nintendo DS games. Use Chrome on a computer or an Android phone.",
   "play.ds.declined": "The host declined to share the game.",
   "play.ds.canceled": "The host canceled the game.",
   "play.ds.checksum": "The game copies do not match. Ask for a new code.",

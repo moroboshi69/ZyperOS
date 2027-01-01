@@ -43,7 +43,7 @@ window.DSLoading = {
 			preparing: t('play.ds.prepare'), request: t('play.ds.approve'), loading: t('play.ds.loading'),
 			verifying: t('play.ds.verify'), starting: t('play.ds.boot'), waiting: t('play.ds.countdown'),
 			started: t('play.ds.waiting'), declined: t('play.ds.declined'), canceled: t('play.ds.canceled'),
-			error: t('play.ds.error'), checksum: t('play.ds.checksum'), full: t('play.state.full'),
+			error: t('play.ds.error'), checksum: t('play.ds.checksum'), full: t('play.state.full'), slow: t('play.ds.slow'),
 		};
 		const lang = document.documentElement.lang || 'en';
 		const amount = new Intl.NumberFormat(lang, { maximumFractionDigits: 2 });
@@ -52,7 +52,7 @@ window.DSLoading = {
 		function show(state, info = {}) {
 			const pin = state === 'code' || state === 'auth';
 			const transfer = state === 'loading';
-			const problem = state === 'declined' || state === 'error' || state === 'full' || state === 'ended';
+			const problem = state === 'declined' || state === 'error' || state === 'full' || state === 'slow' || state === 'ended';
 			const text = state === 'error' && info.detail === 'checksum' ? words.checksum :
 				state === 'declined' && info.detail === 'start' ? words.canceled : words[state] || words.error;
 			if (pin || state === 'connecting' || info.title !== undefined) {

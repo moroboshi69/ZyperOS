@@ -41,6 +41,7 @@ window.ZYPEROS_STRINGS = {
   "play.ds.verify": "正在校验游戏",
   "play.ds.boot": "正在启动模拟器",
   "play.ds.countdown": "游戏验证通过，即将自动开始。",
+  "play.ds.slow": "此应用运行 Nintendo DS 游戏太慢。请在电脑或 Android 手机上使用 Chrome。",
   "play.ds.declined": "主机拒绝了分享游戏的请求。",
   "play.ds.canceled": "主机取消了游戏。",
   "play.ds.checksum": "两份游戏数据不一致。请索取新代码。",
