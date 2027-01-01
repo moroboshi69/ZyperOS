@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "../src/zystream/encoder.h"
+#include "../src/zystream/pixels.h"
 #include "zycap-write.h"
 
 static zcw capture;
@@ -35,13 +36,55 @@ static int count_sound(const int16_t *pcm, uint8_t *out, int cap)
 	return n;
 }
 
+/* A link of `rate` bytes a millisecond and 5 ms each way under the exact
+ * pictures, on a clock that two_ways() moves: minutes of it in no time. Each
+ * picture is in the link at once, as one fits in the channel's own room. */
+static struct {
+	int64_t ms, free_ms, back_ms;
+	int rate, parts;
+	size_t most;                    /* of what a trial has sent */
+	uint32_t serial;
+} way;
+
+static int way_clock(clockid_t id, struct timespec *t)
+{
+	if (!way.ms) return clock_gettime(id, t);
+	*t = (struct timespec){ .tv_sec = way.ms / 1000, .tv_nsec = way.ms % 1000 * 1000000 };
+	return 0;
+}
+
+static bool way_ready(const zs_channel *ch) { return ch; }
+
+static int way_send(zs_pixels *p, zs_channel *ch)
+{
+	(void)ch;
+	if (!p->image) return 0;
+	way.free_ms = (way.free_ms > way.ms ? way.free_ms : way.ms) + (int64_t)p->size / way.rate;
+	way.back_ms = way.free_ms + 10;
+	if (!p->whole) {
+		way.parts++;
+		if (p->size > way.most) way.most = p->size;
+	}
+	p->sent = p->size;
+	p->waiting = ++way.serial;
+	pixels_release(p->image);
+	p->image = NULL;
+	return 0;
+}
+
 #define enc_picture slow_picture
 #define enc_sound count_sound
+#define clock_gettime way_clock
+#define channel_ready way_ready
+#define pixels_send way_send
 #define main zystream_main
 #include "../src/zystream/main.c"
 #undef main
 #undef enc_sound
 #undef enc_picture
+#undef clock_gettime
+#undef channel_ready
+#undef pixels_send
 
 #define REQUIRE(x) do { if (!(x)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
 
@@ -54,7 +97,8 @@ static void two_rates(void)
 
 	a->used = a->ready = a->with_sound = true;
 	g_rgb_source = true;
-	a->exact = true;
+	a->channel = (zs_channel *)(void *)&way;
+	a->way.exact = true;
 	a->pixels.ack_ms = 71;
 	REQUIRE(capture_fps() == 15);
 	a->hidden = true;
@@ -65,7 +109,12 @@ static void two_rates(void)
 	REQUIRE(capture_fps() == 15);
 	g_half = false;
 	REQUIRE(capture_fps() == 30);
-	g_rgb_source = a->exact = false;
+	a->way.exact = false;                 /* its H.264 is as quick as any */
+	a->pixels.ack_ms = 71;
+	REQUIRE(capture_fps() == 30);
+	g_rgb_source = false;
+	a->channel = NULL;
+	a->pixels.ack_ms = 0;
 	b->used = b->ready = b->with_sound = true;
 	a->video.packets = b->video.packets = 100;
 	a->video.seq = b->video.seq = 110;
@@ -183,6 +232,130 @@ static void two_rates(void)
 	drop(b, "done");
 }
 
+/* 48 KB that no packer makes smaller, a new one each time, or the card */
+static void way_picture(uint32_t flags)
+{
+	static uint32_t x = 1;
+	static int64_t at;
+	uint32_t *out = (uint32_t *)(void *)zcw_pixels(&capture);
+
+	for (int i = 0; i < 128 * 96; i++) {
+		x = x * 1664525u + 1013904223u;
+		out[i] = flags & CAP_HIDDEN ? 0 : x;
+	}
+	zcw_picture(&capture, 128, 96, CAP_XRGB8888, flags, at += 1600);
+}
+
+/* `ms` of a game on the link as it is. How often the way has changed. */
+static int way_run(viewer *v, int ms)
+{
+	int changes = 0;
+
+	for (const int64_t end = way.ms + ms; way.ms < end; ) {
+		const bool was = on_exact(v);
+
+		way.ms++;
+		if (way.back_ms == way.ms) {
+			const uint32_t id = way.serial;
+			data_in(v, (const uint8_t[]){ (uint8_t)id, (uint8_t)(id >> 8), (uint8_t)(id >> 16), (uint8_t)(id >> 24) }, 4);
+		}
+		if (way.ms % 33 == 0) way_picture(CAP_SIGNED);
+		if (way.ms % 3 == 0) pump();
+		changes += was != on_exact(v);
+	}
+	return changes;
+}
+
+static void two_ways(void)
+{
+	enum { FAST = 8000, SLOW = 500 };     /* 64 and 4 Mbit/s: 16 and 106 ms a picture */
+	viewer *v = &g_v[0];
+	uint32_t sent;
+	int64_t from;
+	int changes = 0;
+
+	way.ms = now_ms();
+	way.rate = FAST;
+	*v = (viewer){ .used = true, .ready = true, .data = true, .channel = (zs_channel *)(void *)&way };
+	g_rgb_source = true;
+	way_picture(CAP_SIGNED);
+	way_reset(&v->way, g_fps);
+	video_anew(v);
+
+	/* H.264 at once, and on a good link exact pictures soon after, for good */
+	pump();
+	REQUIRE(!on_exact(v) && v->video.packets);
+	REQUIRE(way_run(v, 300) == 1 && on_exact(v) && way.parts == 2);
+	sent = v->video.packets;
+	REQUIRE(way_run(v, 60000) == 0 && v->video.packets == sent);
+
+	/* It gets slow: once the mean is, one second of that, and H.264 goes
+	 * on. It stays, and what tries the link is small. */
+	way.rate = SLOW;
+	REQUIRE(way_run(v, 1000) == 0 && v->video.packets == sent);
+	REQUIRE(way_run(v, 600) == 1 && !on_exact(v) && v->video.packets > sent);
+	way.parts = 0;
+	way.most = 0;
+	REQUIRE(way_run(v, 90000) == 0 && !on_exact(v));
+	REQUIRE(way.parts >= 3 && way.parts <= 8 && way.most <= 2 * WAY_PART);
+
+	/* A private page comes at once in this way too, and what a trial had of
+	 * the screen before it is no picture for anybody */
+	for (int i = 0; i < 100000 && !pixels_busy(&v->pixels); i++) way_run(v, 1);
+	REQUIRE(pixels_busy(&v->pixels) && v->way.part);
+	sent = v->video.packets;
+	const uint32_t before = v->pixels.waiting;
+	way_picture(CAP_HIDDEN);
+	pump();
+	REQUIRE(src_privacy_changed() && v->video.packets > sent && v->pixels.waiting != before);
+
+	/* Good again: back within the longest wait, and once */
+	way.rate = FAST;
+	from = way.ms;
+	while (!on_exact(v) && way.ms - from < WAY_WAIT_MOST + 5000) way_run(v, 1);
+	REQUIRE(on_exact(v) && way_run(v, 60000) == 0);
+	sent = v->video.packets;
+	way_picture(CAP_HIDDEN);
+	pump();
+	REQUIRE(pixels_busy(&v->pixels) && v->pixels.started == way.ms && v->video.packets == sent);
+
+	/* Nobody looks: nothing of either way, and the same way again after it */
+	v->hidden = true;
+	pixels_cancel(&v->pixels);
+	way_shown(&v->way);
+	const uint32_t serial = way.serial;
+	way_run(v, 5000);
+	REQUIRE(way.serial == serial && on_exact(v) && v->video.packets == sent);
+	v->hidden = false;
+	way_shown(&v->way);
+	REQUIRE(way_run(v, 1000) == 0 && way.serial > serial);
+
+	/* Three pictures of four is not what the capture makes: H.264 has all */
+	way.rate = 48 * 1024 / 34;
+	REQUIRE(way_run(v, 3000) == 1 && !on_exact(v));
+	way.rate = FAST;
+	while (!on_exact(v)) way_run(v, 1);
+
+	/* A link that is bad for three seconds of each ten does not change the
+	 * picture each time: the wait grows */
+	for (int i = 0; i < 60; i++) {
+		way.rate = i % 10 < 3 ? SLOW : FAST;
+		for (int j = 0; j < 10; j++) changes += way_run(v, 1000);
+	}
+	REQUIRE(changes >= 2 && changes <= 16);
+
+	/* An acknowledgment that never comes: H.264 goes on without it */
+	way.rate = FAST;
+	while (!on_exact(v)) way_run(v, 1);
+	way.rate = 1;
+	REQUIRE(way_run(v, 1600) == 1 && !on_exact(v));
+	REQUIRE(way_run(v, 20000) == 0 && !on_exact(v));
+
+	v->channel = NULL;
+	drop(v, "done");
+	way.ms = 0;
+}
+
 int main(void)
 {
 	const char *path = "build-native/zystream-pump.cap";
@@ -220,6 +393,13 @@ int main(void)
 		}
 	}
 	two_rates();
+	enc_close();
+	src_close();
+	munmap(capture.base, CAP_SIZE);
+	close(capture.fd);
+	if (!zcw_open(&capture, path) || !src_open_rgb(SRC_FILE, path, 30, false, false, true)) return 1;
+	unlink(path);
+	two_ways();
 	enc_close();
 	src_close();
 	munmap(capture.base, CAP_SIZE);

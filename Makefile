@@ -5157,10 +5157,14 @@ build-native/zystream-channel-check: tools/zystream-channel-check.c src/zystream
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
 		-o $@ $(filter %.c,$^) $(ZS_DATA) -lpthread
-check-watch: build-native/watch-rgb
+check-watch: build-native/watch-rgb build-native/zystream-link
 build-native/watch-rgb: tools/watch-rgb.c tools/zycap-write.h src/capshare.h
 	@mkdir -p build-native
-	$(CC) -std=gnu11 -Wall -Wextra -O2 -o $@ $<
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O2 -o $@ $<
+# A slow link between the browser and the sender (tools/zystream-link.c)
+build-native/zystream-link: tools/zystream-link.c
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O2 -o $@ $<
 endif
 
 check-zystream: build-native/zystream-check build-native/zystream build-native/zystream-pump-check build-native/zystream-hard build-native/zystream-hostile

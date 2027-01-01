@@ -409,51 +409,148 @@ def visibility(page, dbg, url):
         page.call("Page.bringToFront")
         page.js("if (window.normalFetch) window.fetch = normalFetch; if ($('sound').checked) $('sound').click()")
 
-def lossless(page, root, door, tmp):
-    """A real encrypted stream, with a deterministic display and no panel."""
-    path = os.path.join(tmp, "display")
-    feed = subprocess.Popen([os.path.join(HERE, "build-native", "watch-rgb"), path],
-                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-    def frame(flags, seed, w, h):
-        print(flags, seed, w, h, file=feed.stdin, flush=True)
-        if feed.stdout.readline() != "frame\n": raise RuntimeError("display ended")
+# What is on the screen at each of the browser's own frames: the picture's
+# number (watch-rgb.c), 0 for black, and whether it came as an exact one
+LOOK = """(() => {
+    window.seen = [];
+    const c = document.createElement('canvas'), pen = c.getContext('2d', { willReadFrequently: true });
+    c.width = 160; c.height = 1;
+    (function look() {
+        requestAnimationFrame(look);
+        const exact = page.classList.contains('exact'), from = exact ? canvas : video;
+        const w = exact ? canvas.width : video.videoWidth;
+        if (!w) return;
+        pen.drawImage(from, 0, 4, w, 8, 0, 0, 160, 1);
+        const data = pen.getImageData(0, 0, 160, 1).data;
+        let n = 0;
+        for (let i = 0; i < 16; i++) n = n * 2 + (data[(i * 10 + 5) * 4] > 127);
+        const last = seen[seen.length - 1];
+        if (!last || last[0] !== n || last[1] !== exact) seen.push([n, exact]);
+    })();
+})()"""
+NOW = "(window.seen && seen.length ? seen[seen.length - 1] : [-1])"
+# A busy computer can be too slow for exact pictures for a while: the sender
+# tries again, after 3, 6 and 12 seconds
+TRIES = 40
+
+
+class Display:
+    """A real encrypted stream, with a deterministic display and no panel. The
+    page's media goes through a link that can be made slow (zystream-link)."""
+    FREE, SLOW = "0 0 131072 0 0 0", "4000 5 131072 0 0 0"
+    def __init__(self, page, root, door, tmp):
+        self.page, self.procs, self.n = page, [], 0
+        path, said = os.path.join(tmp, "display"), os.path.join(tmp, "said")
+        self.feed = self.run("watch-rgb", path)
+        self.frame(1, 21, 320, 240)
+        port = free_port()
+        with open(said, "w") as f:
+            sender = self.run("zystream", "--root", root, "--addr", "127.0.0.1", "--port", str(port), "--door", door, "--cap-file", path, stderr=f)
+        if not sender.stdout.readline().startswith("READY"): raise RuntimeError("no sender")
+        with open(said) as f: media = f.read().split("UDP port ")[1].split()[0]
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); near = s.getsockname()[1]; s.close()
+        self.way = self.run("zystream-link", str(near), media)
+        self.way.stdout.readline()
+        self.link(self.FREE)
+        self.hook = page.call("Page.addScriptToEvaluateOnNewDocument", source="""{
+            const set = RTCPeerConnection.prototype.setRemoteDescription;
+            RTCPeerConnection.prototype.setRemoteDescription = function (d) {
+                return set.call(this, { type: d.type, sdp: d.sdp.replace(/^(a=candidate:\\S+ \\d+ \\S+ \\d+ \\S+) \\d+/gm, '$1 %d') });
+            };
+        }""" % near)["identifier"]
+        page.fresh("http://127.0.0.1:%d/#%s" % (port, KEY))
+        page.until(STATE + " === 'live'", 10, "the picture is there")
+        page.js(LOOK)
+    def run(self, program, *args, stderr=None):
+        p = subprocess.Popen([os.path.join(HERE, "build-native", program), *args],
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, text=True)
+        self.procs.append(p)
+        return p
+    def link(self, line):
+        print("link " + line, file=self.way.stdin, flush=True)
+        if self.way.stdout.readline() != "ok\n": raise RuntimeError("the link ended")
+    def frame(self, flags, seed, w, h):
+        print(flags, seed, w, h, file=self.feed.stdin, flush=True)
+        if self.feed.stdout.readline() != "frame\n": raise RuntimeError("display ended")
+    def play(self, expr, secs, what=None):
+        """A game: a new picture each 33 ms until the page says so"""
+        self.n = max(self.n, 99)
+        end = time.time() + secs
+        while time.time() < end:
+            self.n += 1
+            self.frame(1, self.n, 320, 240)
+            if self.n % 4 == 0 and self.page.js(expr):
+                if what: check(True, what)
+                return True
+            time.sleep(0.033)
+        if what: check(False, what)
+        return False
+    def close(self):
+        self.page.call("Page.removeScriptToEvaluateOnNewDocument", identifier=self.hook)
+        for p in reversed(self.procs):
+            p.terminate()
+            p.wait(timeout=5)
+
+
+def lossless(page, *where):
     def exact(seed, w, h):
         return """(() => {
             const c = document.getElementById('pixels');
             if (!c || !document.getElementById('watch').classList.contains('exact') ||
                 c.width !== %d || c.height !== %d) return false;
             const data = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-            const seed = %d;
+            const seed = %d, w = c.width;
             for (let i = 0; i < data.length; i += 4) {
-                const v = seed ? (seed + Math.imul(i/4, 2654435761)) & 0xffffff : 0;
+                const at = i / 4;
+                const v = !seed ? 0 : at >= 16 * w ? (seed + Math.imul(at, 2654435761)) & 0xffffff
+                        : seed >> (15 - Math.floor(at %% w * 16 / w)) & 1 ? 0xffffff : 0;
                 if (data[i] !== (v >> 16) || data[i+1] !== ((v >> 8) & 255) ||
                     data[i+2] !== (v & 255) || data[i+3] !== 255) return false;
             }
             return true;
         })()""" % (w, h, seed)
-    sender = None
+    d = Display(page, *where)
     try:
-        port = free_port()
-        frame(1, 21, 640, 480)
-        sender = subprocess.Popen([BIN, "--root", root, "--addr", "127.0.0.1", "--port", str(port),
-                                   "--door", door, "--cap-file", path], stdout=subprocess.PIPE, text=True)
-        if not sender.stdout.readline().startswith("READY"): raise RuntimeError("no sender")
-        page.fresh("http://127.0.0.1:%d/#%s" % (port, KEY))
-        if not page.until(exact(21, 640, 480), 10, "all 307200 RGB pixels arrived over WebRTC"): return
-        frame(0, 72, 640, 480)
+        if not page.until(exact(21, 320, 240), TRIES, "all 76800 RGB pixels arrived over WebRTC"): return
+        d.frame(0, 72, 320, 240)
         # The sender refreshes the last approved image after a second.
         time.sleep(1.2)
-        check(page.js(exact(21, 640, 480)), "the unsigned picture never replaces it")
-        frame(2, 0, 320, 240)
-        page.until(exact(0, 320, 240), 5, "the privacy card changes size and replaces all pixels")
-        frame(1, 172, 640, 480)
-        page.until(exact(172, 640, 480), 8, "a new signed frame resumes lossless video")
+        check(page.js("seen.every(s => s[0] === 21)"), "the unsigned picture never replaces it")
+        d.frame(2, 0, 640, 480)
+        page.until(NOW + "[0] === 0", 5, "the privacy card replaces it")
+        page.until(exact(0, 640, 480), TRIES, "in its own size, with all pixels")
+        d.frame(1, 172, 320, 240)
+        page.until(NOW + "[0] === 172", 5, "a new signed frame is there after it")
+        page.until(exact(172, 320, 240), TRIES, "with all pixels again")
     finally:
-        feed.stdin.close()
-        feed.wait(timeout=5)
-        if sender:
-            sender.terminate()
-            sender.wait(timeout=5)
+        d.close()
+
+
+def slow_link(page, *where):
+    """A link that does not carry exact pictures, and then does"""
+    d = Display(page, *where)
+    try:
+        page.until(NOW + "[1] === true", TRIES, "a good link has exact pictures")
+        d.link(d.SLOW)
+        d.play(NOW + "[1] === false", 8, "a link too slow for them goes on with H.264")
+        page.js("window.from = seen.length, window.began = performance.now()")
+        d.play("performance.now() - began > 3000", 6)
+        came = page.js("seen.length - from") or 0
+        check(came >= 24, "which brings at least 8 new pictures a second over it (%.1f)" % (came / 3))
+        d.frame(2, 0, 320, 240)
+        page.until(NOW + "[0] === 0", 3, "the privacy card replaces the H.264 picture")
+        d.link(d.FREE)
+        time.sleep(1.5)
+        check(page.js(NOW + "[0] === 0"), "and stands")
+        d.play(NOW + "[0] > 0", 3, "a new signed picture is there after it")
+        d.play(NOW + "[1] === true", TRIES, "the link good again: exact pictures again")
+        d.play("false", 1)
+        seen = [n for n, _ in page.js("seen")]
+        pictures = [n for i, n in enumerate(seen) if n and (not i or seen[i - 1] != n)]
+        check(len([1 for i, n in enumerate(seen) if not n and (not i or seen[i - 1])]) == 1, "no black picture but the card at any change")
+        check(pictures == sorted(set(pictures)), "and no older one after a newer one")
+    finally:
+        d.close()
 
 
 def main():
@@ -503,6 +600,7 @@ def main():
         base = "http://127.0.0.1:%d/" % port
         if rgb:
             lossless(page, root, door, tmp)
+            slow_link(page, root, door, tmp)
             return 1 if fails else 0
         # an address typed by hand
         page.go(base)
