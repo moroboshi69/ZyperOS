@@ -1604,6 +1604,17 @@ static int16_t input_answer(unsigned port, unsigned device,
 	return 0;
 }
 
+/* A synchronized game samples the actual local pad once. The network
+ * callback answers both ports from that frame's immutable pair. */
+uint16_t diatom_env_local_pad(void)
+{
+	uint16_t mask = 0;
+	cb_input_poll();
+	for (unsigned id = 0; id < 16; id++)
+		if (input_answer(0, RETRO_DEVICE_JOYPAD, 0, id)) mask |= 1u << id;
+	return mask;
+}
+
 /* What the core is told, written down for a rewind (rewind.h); and in a frame
  * a rewind runs again, what it was told then */
 static int16_t cb_input_state(unsigned port, unsigned device,
@@ -1628,6 +1639,12 @@ static void cb_video(const void *data, unsigned w, unsigned h, size_t pitch)
 #ifdef DIATOM_REPLAY
 	diatom_replay_video(data, w, h, pitch, g_policy->pixfmt == DIATOM_PIX_RGB565 ? 2 : 4);
 #endif
+	if (g_bound && g_bound->zn_screen) {
+		/* The second picture is ready after retro_run. For USB the
+		 * panel takes the pair, never this single picture. */
+		if (!diatom_input_usb2()) diatom_on_video(data, w, h, pitch);
+		return;
+	}
 	diatom_on_video(data, w, h, pitch);
 	/* Player 2's copy of the frame (player2.h), after Diatom's own, so the
 	 * Pixel's picture never waits on it. Nothing for a dupe, for a frame the

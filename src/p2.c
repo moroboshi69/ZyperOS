@@ -383,9 +383,29 @@ static bool net_on(const char *addr, bool tell)
 
 unsigned p2_radio_session(void) { return g_p2_session; }
 
+static bool start(const p2_system *s, p2_link l);
+
 bool p2_start(const char *core, p2_link l)
 {
-	const p2_system *s = p2_system_of(core);
+	return start(p2_system_of(core), l);
+}
+
+bool p2_start_local(const char *tag, const char *core, p2_link l)
+{
+	static const p2_system gb = { "mgba_zypernet", 0x01FDu, 2, true };
+	static const p2_system gba = { "mgba_zypernet", 0x0DFDu, 2, true };
+
+	if (!tag || !core) return false;
+	if (!strcmp(tag, "NES") && !strcmp(core, "fceumm")) return p2_start(core, l);
+	if (!strcmp(tag, "SFC") && !strcmp(core, "snes9x2010")) return p2_start(core, l);
+	if (strcmp(core, gb.core)) return false;
+	if (!strcmp(tag, "GB") || !strcmp(tag, "GBC")) return start(&gb, l);
+	if (!strcmp(tag, "GBA")) return start(&gba, l);
+	return false;
+}
+
+static bool start(const p2_system *s, p2_link l)
+{
 	char line[96], ans[128];
 	bool on = false, answered;
 	unsigned buttons;

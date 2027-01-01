@@ -14,6 +14,7 @@
 #include "clock_saver.h"
 #include "mesh_screen.h"
 #include "share_screen.h"
+#include "multiplayer_screen.h"
 #include "sync_screen.h"
 #include "immich_screen.h"
 #include "usb_mode_screen.h"
@@ -2696,6 +2697,7 @@ static void shot_compose_once(app *a)
 	if (shot_immich) immich_shot(a, shot_immich);
 	if (shot_mesh) mesh_shot(a, shot_mesh);
 	if (shot_share) share_shot(a, shot_share);
+	if (multiplayer_preview) multiplayer_shot(a, multiplayer_preview);
 	if (shot_lights_pick >= 0) {
 		const char *label = NULL;
 		const menu_choice *ch = lights_shot_choice(shot_lights_pick, &label);

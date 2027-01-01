@@ -115,6 +115,7 @@ static bool d_shown;
  * beside this launcher in a folder whose copy was cut short, never does: its
  * RUNNING is taken instead, or a recording would keep the game black. */
 static bool d_says_shown;
+static bool d_temporary;
 static bool d_begins;                 /* READY's begins=1 (plat_resident_begins) */
 static bool d_left_none;         /* its EXIT said state=none */
 static bool d_stylus, d_swap;
@@ -322,6 +323,8 @@ static bool dconnect(void)
 	while ((l = dline(400))) {
 		if (strncmp(l, "READY", 5) == 0) {
 			d_says_shown = strstr(l, "\tshown=1") != NULL;
+			const char *temp = strstr(l, "\ttemporary=1");
+			d_temporary = temp && (temp[12] == 0 || temp[12] == '\t');
 			d_begins = strstr(l, "\tbegins=1") != NULL;
 			if (strstr(l, "state=running")) {
 				unsigned t0 = plat_now_ms();
@@ -407,13 +410,13 @@ static bool d_starting(void)
 /* Like launch.sh's start_resident, including the hook after the base
  * ALSA setup. Keep that hook out of the launcher and the output worker.
  * Make the environment for this child only, before its fork. */
-static long resident_spawn(char *const argv[])
+static long diatom_spawn(char *const argv[], const char *dir)
 {
 	const char *base = getenv("ALSA_CONFIG_PATH");
 	const char *extra[3] = { "ZYPEROS_MIX_PCM=1" };
 	char path[1024];
 
-	if (!mix_pcm_enabled()) return plat_spawn_detached_pid(argv, NULL, P_ROOT);
+	if (!mix_pcm_enabled()) return dir ? plat_run(argv, NULL, dir) : plat_spawn_detached_pid(argv, NULL, P_ROOT);
 	int n = snprintf(path, sizeof path, "ALSA_CONFIG_PATH=%s:/tmp/zyperos_game.hook",
 	                 base && *base ? base : "/usr/share/alsa/alsa.conf");
 	if (n < 0 || (size_t)n >= sizeof path) {
@@ -421,28 +424,42 @@ static long resident_spawn(char *const argv[])
 		return -1;
 	}
 	extra[1] = path;
-	return plat_spawn_detached_pid(argv, extra, P_ROOT);
+	return dir ? plat_run(argv, extra, dir) : plat_spawn_detached_pid(argv, extra, P_ROOT);
+}
+
+/* Only the validated, idle resident can own these display resources. */
+static bool resident_stop(void)
+{
+	pid_t pid = diatom_pid(NULL);
+	dclose();
+	d_started = 0;
+	if (pid <= 0) return true;
+	if (kill(pid, SIGTERM) && errno != ESRCH) return false;
+	if (plat_resident_wait_gone(3000)) return true;
+	if (diatom_pid(NULL) != pid || (kill(pid, SIGKILL) && errno != ESRCH)) return false;
+	return plat_resident_wait_gone(1000);
+}
+
+int plat_multiplayer_run(char *const argv[], const char *dir)
+{
+	bool restart = diatom_pid(NULL) > 0;
+	if (!resident_stop()) return -1;
+	device_display_release();
+	int status = (int)diatom_spawn(argv, dir);
+	device_display_take();
+	device_levels_forget();
+	if (restart && !plat_run_power_pressed() && !plat_terminating()) plat_resident_restart();
+	return status;
 }
 
 void plat_resident_restart(void)
 {
 	char elf[512], save[512], bios[512], cores[512];
 	char *argv[12];
-	pid_t pid;
 	long started;
 	const char *sock;
 
-	pid = diatom_pid(NULL);
-	dclose();
-	d_started = 0;
-	if (pid > 0) {
-		kill(pid, SIGTERM);
-		if (!plat_resident_wait_gone(3000)) {
-			kill(pid, SIGKILL);
-			plat_resident_wait_gone(1000);
-		}
-	}
-
+	if (!resident_stop()) return;
 	snprintf(elf, sizeof elf, "%s/diatom", P_ROOT);
 	if (access(elf, X_OK) != 0) return;
 	sock = plat_resident_socket();
@@ -459,7 +476,7 @@ void plat_resident_restart(void)
 	argv[9] = (char *)"--language";
 	argv[10] = (char *)lang_code(i18n_lang());
 	argv[11] = NULL;
-	started = resident_spawn(argv);
+	started = diatom_spawn(argv, NULL);
 	d_started = started;
 	d_started_at = plat_now_ms();
 	if (started <= 0)
@@ -745,7 +762,7 @@ const char *plat_resident_error(void) { return d_errcode; }
  * (bad_option) - and the game goes on. */
 static bool d_ends_start(const char *code)
 {
-	static const char *const ends[] = { "core_load", "core_missing", "bios_missing", "rom_unreadable", "crash" };
+	static const char *const ends[] = { "core_load", "core_missing", "bios_missing", "rom_unreadable", "temporary", "crash" };
 	size_t i;
 
 	for (i = 0; i < sizeof ends / sizeof ends[0]; i++)
@@ -823,6 +840,12 @@ bool plat_resident_send(const plat_game_run *run)
 		 * send a game into nothing - which failed the first launch after
 		 * Diatom restarted, or after something displaced this connection. */
 		if (!dconnect()) return false;
+		/* The drain above can replace a dead resident. A new connection
+		 * must itself promise save isolation, even if the old one did. */
+		if (strstr(d_run_keys, "temporary=1") && !plat_resident_temporary()) {
+			d_run_keys[0] = '\0';
+			return false;
+		}
 		d_preview[0] = '\0';
 		d_rect_known = false;
 		d_pend_vol = d_pend_bri = -1;
@@ -1263,6 +1286,7 @@ bool plat_resident_refused(char *out, size_t n)
 	return true;
 }
 
+bool plat_resident_temporary(void) { return dsock >= 0 && d_temporary; }
 bool plat_resident_begins(void) { return d_begins; }
 long plat_resident_rec_ms(void) { return d_rec_ms; }
 

@@ -46,6 +46,69 @@ alone is a stricter test than designing for one embedder.
 
 ---
 
+## ZyperNet
+
+The launcher starts a fresh process after both players approve the connection.
+The broker supplies a verified, uncompressed game file and a private Unix socket.
+Diatom checks the game bytes, core binary, mode, settings, frame rate and initial RAM again.
+
+    diatom --core /cores/fceumm_libretro.so --rom DIR/game.nes --zypernet host nes delay DIR/play.sock
+
+Replace `DIR` with the path to the private session directory.
+Use `join` for player 2.
+The host controls port 0 and the guest controls port 1 on both machines.
+Hold MENU and START together for one second to end play.
+
+| System | Core | Game file | Timing |
+|---|---|---|---|
+| `nes` | FCEUmm | `game.nes` | `delay` or `rollback` |
+| `snes` | Snes9x 2010 | `game.sfc` | `delay` or `rollback` |
+| `gb` | mGBA ZyperNet | `game.gb` | `delay` |
+| `gbc` | mGBA ZyperNet | `game.gbc` | `delay` |
+| `gba` | mGBA ZyperNet | `game.gba` | `delay` |
+
+The linked mGBA core runs both consoles on each machine. Each player sees their own screen.
+All three warmup frames use neutral controllers and count as network ticks.
+Each new tick reads the local controller once. Replays produce no extra sound or pictures.
+A match uses the default core options and empty system and save directories.
+It cannot load or write the player's saves, resume states, cheats or achievements.
+The program accepts display, filter, strength, audio channel and left stick options.
+The two peers must use the same `--frames` limit if specified. It excludes warmup.
+Exit status 0 means local exit or completion. Status 5 indicates connection loss.
+Status 6 indicates incompatible peers, invalid protocol data or different checksums.
+Other failures include setup or core errors (4). RAM checks cannot detect every CPU or clock difference.
+
+### A phone or a USB controller
+
+The resident protocol advertises `temporary=1` in `READY`.
+The launcher checks this field before it sends `RUN` with `temporary=1`, `paused=1` and `saves` set to a private directory.
+Diatom uses this directory for both core paths. It bypasses battery and state files.
+The launcher sends `PAUSE` after its startup commands. Diatom then replies `PAUSED`.
+Use `SETPLAYER2` for a browser or `SETUSB2` for a controller. Send `RESUME` to play.
+The launcher owns the private directory and removes it after `EXIT`.
+
+For a linked mGBA game, the browser receives only the second screen and its sound at 32,768 Hz.
+A USB controller uses the right screen on the handheld. The handheld plays the first console's sound.
+NES and SNES players share one game screen.
+The existing Gambatte Link Cable mode keeps its own games and saves.
+
+### Checks
+
+Run the headless tests from this directory.
+
+    make check-zypernet
+
+The optional Linux check needs GNU ld, OpenSSL 3 and native builds of all three cores.
+Use the [dual GBA build](../mk/build-mgba-zypernet.sh) for `mgba_zypernet_libretro.so`.
+Set `ZN_CORES` to the directory with that file, `fceumm_libretro.so` and `snes9x2010_libretro.so`.
+
+    make check-zypernet-cores ZN_CORES=/cores
+
+The check verifies local USB and browser output with zipped GB, GBC and GBA cartridges.
+It also runs two brokers and two Diatom processes on loopback with original test games.
+It repeats each match with a test executable that checks the controllers, GBA serial replies and local GBA screen.
+The ZyperNet runtime links the GPL-3.0-only protocol and checksum sources from ZyperOS.
+
 ## Building
 
     make                        desktop (SDL2), for iteration

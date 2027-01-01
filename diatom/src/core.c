@@ -189,6 +189,14 @@ static bool bind_core(diatom_core *c)
 
 		if (p) memcpy(&c->link_pause, &p, sizeof p);
 	}
+	{
+		void *screen = dlsym(c->handle, "retro_zypernet_screen");
+		void *audio = dlsym(c->handle, "retro_zypernet_audio");
+		if (screen && audio) {
+			memcpy(&c->zn_screen, &screen, sizeof screen);
+			memcpy(&c->zn_audio, &audio, sizeof audio);
+		}
+	}
 	/* FreeJ2ME-Plus's, ZyperOS's patch too: all three or none */
 	{
 		void *l = dlsym(c->handle, "retro_freej2me_let_go");
@@ -645,7 +653,7 @@ static bool start_gpu(diatom_core *c)
 	return false;
 }
 
-static bool core_start_once(diatom_core *c, const char *rom_path)
+static bool core_start_once(diatom_core *c, const char *rom_path, const struct retro_game_info *verified)
 {
 	struct retro_system_info si;
 	struct retro_game_info gi;
@@ -711,7 +719,9 @@ static bool core_start_once(diatom_core *c, const char *rom_path)
 	 * on the first game it handed over. One entry per archive (the largest);
 	 * a need_fullpath core gets the extraction as a tmpfs file, since it
 	 * wants to read from disk, and everything else gets the buffer. */
-	if (diatom_zip_is(rom_path) && !takes_archives(&si)) {
+	if (verified) {
+		gi = *verified;
+	} else if (diatom_zip_is(rom_path) && !takes_archives(&si)) {
 		char inner[512], kind[32];
 		bool unzipped;
 
@@ -767,6 +777,9 @@ static bool core_start_once(diatom_core *c, const char *rom_path)
 			gi.path = c->staged;
 		} else {
 			describe_in_archive(&ext, rom_path, inner, kind, data, len);
+			/* Linked mGBA selects the two machines by the actual cartridge
+			 * extension. The archive's own .zip would select GBA for GB. */
+			if (c->zn_screen) gi.path = ext.full_path;
 			gi.data = data;
 			gi.size = len;
 			have_ext = true;
@@ -972,7 +985,7 @@ static void close_library(diatom_core *c)
  * from a ROM it refused, and its next game would start on it. */
 bool diatom_core_start(diatom_core *c, const char *rom_path)
 {
-	if (core_start_once(c, rom_path)) return true;
+	if (core_start_once(c, rom_path, NULL)) return true;
 	if (one_game_per_load(c)) {
 		close_library(c);
 		return false;
@@ -980,7 +993,14 @@ bool diatom_core_start(diatom_core *c, const char *rom_path)
 	if (!diatom_hw_vulkan_failed()) return false;
 	fprintf(stderr, "diatom: the game loads again, on OpenGL ES\n");
 	put_down(c);
-	return core_start_once(c, rom_path);
+	return core_start_once(c, rom_path, NULL);
+}
+
+/* A single software core in a fresh process. The session keeps this
+ * content alive through unload. No archive or GPU fallback pass. */
+bool diatom_core_start_verified(diatom_core *c, const struct retro_game_info *game)
+{
+	return core_start_once(c, game->path, game);
 }
 
 /* Stops the GAME, not the core. The core stays initialized and stays mapped -
@@ -990,6 +1010,7 @@ void diatom_core_stop(diatom_core *c)
 	if (c->game_loaded) {
 		bool gpu = diatom_hw_active();
 
+		if (c->zn_audio) c->zn_audio(NULL);
 		c->unload_game();
 		diatom_hw_unload();
 		c->game_loaded = false;

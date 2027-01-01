@@ -4,6 +4,7 @@
 #include "immich_screen.h"
 #include "mesh_screen.h"
 #include "share_screen.h"
+#include "multiplayer_screen.h"
 #include "sync_screen.h"
 #include "shareview_screen.h"
 #include "signin_screen.h"
@@ -3437,6 +3438,7 @@ menu_result sysmenu_key(app *a, void *ctx, in_button key, int sel)
 	case PM_MESH:         mesh_row_open(a); return MENU_CHANGED;
 	/* Send's pick mode is the shelf's own: MENU closes for it */
 	case PM_SHARE:        return share_row_open(a) ? MENU_DONE : MENU_CHANGED;
+	case PM_MULTIPLAYER:  return multiplayer_page(a, NULL, NULL) ? MENU_DONE : MENU_CHANGED;
 	case PM_SCREENSHARE:        screenshare_row_open(a); return MENU_CHANGED;
 	case PM_SS:           return ss_account_row(a);
 	case PM_RA:           return ra_screen(a);

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "startparent.h"
 #include "usbport.h"
+#include "multiplayer_screen.h"
 #include "apps_screen.h"
 #include "launch_screen.h"
 #include "shelf_draw.h"
@@ -1455,7 +1456,7 @@ void port_after_run(app *a)
 	if (a->running && r == CQ_RIGHT && !(cq_of(q)->flags & CQ_ONE)) report_screen(a);
 }
 
-static void launch_on(app *a);
+static bool launch_on(app *a);
 
 /* A game of its own core (core_game_get) starts on it: the shelf's core
  * stands aside for the launch, as px2-open's core= does (ctl_open_now), and
@@ -1559,8 +1560,9 @@ void launch(app *a)
 		fprintf(stderr, "core: %s starts on its own %s (the shelf's %s)\n",
 		        sv_game(v, v->cursor)->file, own, loan.was);
 	}
-	launch_on(a);
+	bool clean_stop = launch_on(a);
 	if (swap) core_return(a, &loan);
+	multiplayer_after_game(a, clean_stop);
 	/* Back from the first free game a new card came with, once: how to add
 	 * the player's own (src/starter.h). Only where it was played, and never
 	 * where there are games of theirs already, or a second card may still
@@ -1869,17 +1871,19 @@ static bool game_resident(void)
 	return plat_resident_start();
 }
 
-static void launch_on_run(app *a);
+static void launch_on_run(app *a, bool *clean_stop);
 /* Work that can wait stands back for the whole game, both ways into Diatom,
  * its loading and the in-game menu too (src/latework.h) */
-static void launch_on(app *a)
+static bool launch_on(app *a)
 {
 	stq_stand_back();
 	late_work_game_open();
-	launch_on_run(a);
+	bool clean_stop = false;
+	launch_on_run(a, &clean_stop);
 	late_work_game_close();
+	return clean_stop;
 }
-static void launch_on_run(app *a)
+static void launch_on_run(app *a, bool *clean_stop)
 {
 	/* The game has the screen, and the CPU: no snap under it */
 	snap_off();
@@ -2837,7 +2841,10 @@ static void launch_on_run(app *a)
 	} else {
 		/* The game just played first on Recents (src/homesys.h) */
 		refresh_recents_shelf(a);
-		if (srm_lost_take())
+		const bool save_failed = srm_lost_take();
+		*clean_stop = resident && plat_resident_started() && plat_resident_stop_asked() &&
+		              !save_failed && !died && !start_failed && !own_end;
+		if (save_failed)
 			hometoast_show(&(notice){ .head = T(S_POPUP_SRM_FAILED_HEAD), .body = T(S_POPUP_SRM_FAILED_BODY),
 			                          .art = TOASTART_CARD, .tone = TOAST_FAILED, .whole = true }, NULL, NULL, 0);
 	}

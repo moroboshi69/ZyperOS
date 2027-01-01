@@ -10,8 +10,8 @@
  * All operations run on the core thread. The transport owns timeouts and
  * cancellation. A failed call ends the game. Close the stream on either end.
  * See tools/zypernet/README.md for the bytes and the two timelines. */
-enum { ZN_PORTS = 2, ZN_WINDOW = 2, ZN_INTERVAL = 60, ZN_ROM_MAX = 16 * 1024 * 1024 };
-enum zn_system { ZN_NES = 1, ZN_SNES = 2 };
+enum { ZN_PORTS = 2, ZN_WINDOW = 2, ZN_INTERVAL = 60, ZN_ROM_MAX = 32 * 1024 * 1024 };
+enum zn_system { ZN_NES = 1, ZN_SNES = 2, ZN_GBA = 3, ZN_GB = 4, ZN_GBC = 5 };
 enum zn_mode { ZN_DELAY = 1, ZN_ROLLBACK = 2 };
 enum zn_result {
 	ZN_OK, ZN_INVALID, ZN_IO, ZN_INCOMPATIBLE, ZN_DECLINED, ZN_BAD_ROM,

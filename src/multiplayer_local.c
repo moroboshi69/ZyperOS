@@ -1,0 +1,201 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* A fresh match on this handheld. The resident owns the screen between
+ * RESUME and PAUSED/EXIT. No path from a single-player session is reused. */
+#include "multiplayer_local.h"
+#include "multiplayer_screen.h"
+#include "aout_route.h"
+#include "bgm.h"
+#include "card2_shelf.h"
+#include "ctl_channel.h"
+#include "dlq.h"
+#include "levels.h"
+#include "lidrun.h"
+#include "mp4c.h"
+#include "osdbar.h"
+#include "panel.h"
+#include "platform.h"
+#include "player2_screen.h"
+#include "rmtree.h"
+#include "uisound.h"
+#include "zyperdraw.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+static void clear_input(app *a)
+{
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+}
+
+/* No save, load or restart actions. A shut lid pauses the match on the
+ * same page until it opens. Only the normal game menu has a save target. */
+static bool continue_match(app *a, bool lid)
+{
+	const int lv = panel_open();
+	int selected = 0;
+	float k;
+	bool go = false, shown = false;
+	menu_row rows[] = {
+		{ T(S_GAMEMENU_CONTINUE), NULL, true },
+		{ T(S_GAMEMENU_QUIT), NULL, true },
+		MENU_NOTE(T(S_MULTIPLAYER_TEMPORARY))
+	};
+	clear_input(a);
+	if (lid) lid_game_held(true);
+	while (a->running && !want_quit && !plat_resident_stop_asked()) {
+		plat_input_poll(&a->in);
+		mp4_poll();
+		ui_sounds_follow();
+		levels_keys(&a->in, BOOST_HIDE);
+		if (a->in.quit_requested) { a->running = false; break; }
+		if (a->in.pressed[IN_POWER] || idle_due(a)) { plat_note_power_pressed(); break; }
+		tick_theme(a);
+		if (lid) {
+			if (!plat_lid_shut()) { go = true; break; }
+			ui_frame_rest(30);
+			continue;
+		}
+		if (a->in.pressed[IN_MENU] || a->in.pressed[IN_BACK]) { go = true; break; }
+		if (a->in.pressed[IN_X]) break;
+		if (shown && a->in.pressed[IN_ACCEPT]) { go = selected == 0; break; }
+		int d = in_repeat_axis(&a->in, IN_UP, IN_DOWN);
+		if (d) {
+			step_sound(a, d < 0 ? IN_UP : IN_DOWN, selected, d > 0);
+			selected = d > 0;
+		}
+		if (!panel_frame(a, lv, &k)) break;
+		tick_tint(a);
+		draw_shelf(a);
+		ui_scrim_k(a->r, 0, k);
+		menu_draw(a, T(S_MULTIPLAYER_ROW), rows, 3, selected, menu_std_width(a), a->tint);
+		plat_draw_osd(a->r);
+		plat_present();
+		shown = snap_shown() == lv;
+		ui_frame_rest(8);
+	}
+	if (lid) lid_game_held(false);
+	panel_close(a, lv, true);
+	clear_input(a);
+	return go;
+}
+
+static bool resume_match(void)
+{
+	int vol = plat_volume_get(), bri = plat_brightness_get();
+	uisound_release();
+	plat_resident_line("SETMUTE\ton=%d", plat_muted() ? 1 : 0);
+	plat_resident_line("SETSPEAKERQUIET\ton=%d", plat_speaker_quiet_on() ? 1 : 0);
+	if (!plat_resident_line("RESUME")) return false;
+	if (vol >= 0) plat_resident_line("SETLEVEL\tkind=volume\tindex=%d\tcount=%d\tboost=%d",
+	                                vol, PLAT_VOL_MAX + 1, levels_boost(OSDBAR_VOLUME));
+	if (bri >= 0) plat_resident_line("SETLEVEL\tkind=brightness\tindex=%d\tcount=%d\tboost=%d",
+	                                bri, PLAT_BRIGHT_MAX + 1, levels_boost(OSDBAR_BRIGHT));
+	return true;
+}
+
+static bool setup(app *a, const system_cfg *s, const mp_profile *p, mp_local_mode mode)
+{
+	switch (mode) {
+	case MP_PHONE: return player2_local_phone(a, s, p->core);
+	case MP_USB:   return plat_usb_pad() > 0 && p2_usb_set(true) && plat_usb_pad() > 0;
+	case MP_TURNS: return p2_same_set(true);
+	}
+	return false;
+}
+
+bool multiplayer_local(app *a, const system_cfg *s, const game_entry *g, mp_local_mode mode)
+{
+	const mp_profile *p = mp_system(s->tag);
+	char core[1024], rom[LIB_PATH * 2], dir[] = "/tmp/zypernet-local.XXXXXX", keys[128];
+	bool played = false, stopping = false;
+	const char *error = T(S_MULTIPLAYER_CONTENT);
+	unsigned waited;
+
+	if (!p || !mp_supported(s->tag, g->file) ||
+	    (mode == MP_TURNS && strcmp(p->tag, "NES") && strcmp(p->tag, "SFC")) ||
+	    (mode == MP_PHONE && !plat_player2())) goto failed;
+	if (mode == MP_USB && plat_usb_pad() <= 0) { error = T(S_PLAYER2_USB_NONE); goto failed; }
+	/* A tab or a line break must not introduce another RUN key. */
+	int cn = snprintf(core, sizeof core, "%s/cores/%s_libretro.so", P_ROOT, p->core);
+	int rn = snprintf(rom, sizeof rom, "%s/%s/%s", game_roms_root(s, g), game_folder(s, g), g->file);
+	if (cn <= 0 || (size_t)cn >= sizeof core || rn <= 0 || (size_t)rn >= sizeof rom ||
+	    strpbrk(rom, "\t\r\n") || strpbrk(core, "\t\r\n")) goto failed;
+	if (!plat_resident_await(1000, &waited) && !plat_resident_start()) goto failed;
+	/* An older resident ignores unknown RUN fields. Do not start a match
+	 * unless this one explicitly supports temporary save isolation. */
+	if (!plat_resident_temporary()) { error = T(S_MULTIPLAYER_CORE); goto failed; }
+	if (!mkdtemp(dir)) goto failed;
+
+	/* No resume, exit state, card frame, achievements, cheats or quick slot.
+	 * Diatom scopes both the cartridge and the core's own saves to dir. */
+	multiplayer_quick_clear();
+	snprintf(keys, sizeof keys, "paused=1\ttemporary=1\tsaves=%s", dir);
+	plat_resident_run_keys(keys);
+	plat_resident_map("");
+	uisound_release();
+	bgm_hold(BGM_HOLD_GAME, true);
+	aout_before_launch();
+	plat_resident_quiet(aout_game_quiet(mp4c_playing()));
+	if (!plat_resident_send(&(plat_game_run){ .tag = p->tag, .core = core, .rom = rom })) {
+		plat_resident_run_keys("");
+		goto done;
+	}
+	g_ctl_game = (ctl_game_state){ .on = true, .since = (long)time(NULL) };
+	snprintf(g_ctl_game.tag, sizeof g_ctl_game.tag, "%s", p->tag);
+	snprintf(g_ctl_game.core, sizeof g_ctl_game.core, "%s", p->core);
+	snprintf(g_ctl_game.name, sizeof g_ctl_game.name, "%s", s->name);
+	memcpy(g_ctl_game.path, rom, (size_t)rn + 1);
+	screen_shader_apply();
+	dlq_game(true);
+	game_idle_say(a);
+	/* For paused=1 PAUSE terminates the startup commands. Without it
+	 * Diatom still waits for setup and never hands the screen back. */
+	if (!plat_resident_line("PAUSE")) {
+		stopping = true;
+		plat_resident_line("STOP");
+	} else error = NULL;
+	int result;
+	while ((result = plat_resident_wait()) == RES_PAUSED) {
+		const char *why = plat_resident_paused_for();
+		g_ctl_game.paused = true;
+		levels_game_paused(true);
+		bool go = !stopping && a->running && !want_quit && !plat_run_power_pressed() && strcmp(why, "quit");
+		if (go && !played) {
+			go = setup(a, s, p, mode);
+			if (!go && mode != MP_PHONE) error = T(mode == MP_USB ? S_PLAYER2_USB_NONE : S_MULTIPLAYER_FAILED);
+		} else if (go) {
+			go = continue_match(a, !strcmp(why, "lid"));
+		}
+		levels_game_paused(false);
+		g_ctl_game.paused = false;
+		if (go && !plat_resident_stop_asked() && resume_match()) played = true;
+		else {
+			stopping = true;
+			if (!plat_resident_stop_asked()) plat_resident_line("STOP");
+		}
+	}
+	if (result == RES_DEAD || (result == RES_EXIT && plat_resident_crashed())) error = T(S_MULTIPLAYER_CONTENT);
+	p2_game_over();
+	p2_stop();
+	dlq_game(false);
+	g_ctl_game = (ctl_game_state){0};
+	g_ctl_close_menu = false;
+	screen_shader_apply();
+done:
+	aout_on_shelf();
+	bgm_hold(BGM_HOLD_GAME, false);
+	if (!rm_tree(dir)) perror("multiplayer: temporary save directory");
+	present_ground(a);
+	clear_input(a);
+	if (plat_run_power_pressed()) {
+		if (a->running && !want_quit) power_off(a);
+		return played;
+	}
+failed:
+	if (error && a->running && !want_quit) result_message(a, T(S_MULTIPLAYER_ROW), error);
+	return played;
+}

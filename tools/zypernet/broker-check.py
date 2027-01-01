@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Two native brokers on loopback. No device, emulator, or external network."""
+import contextlib
+from pathlib import Path
+import secrets
+import select
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+BIN = Path(sys.argv[1] if len(sys.argv) > 1 else 'build-native/zypernet').resolve()
+SYSTEMS = {
+    'NES': ('fceumm_libretro.so', 'game.nes', b'NES\x1a' + bytes(range(256)) * 96),
+    'SFC': ('snes9x2010_libretro.so', 'game.sfc', bytes(range(256)) * 512),
+    'GBA': ('mgba_zypernet_libretro.so', 'game.gba', bytes(range(256)) * 4096),
+    'GB': ('mgba_zypernet_libretro.so', 'game.gb', bytes(range(256)) * 128),
+    'GBC': ('mgba_zypernet_libretro.so', 'game.gbc', bytes(range(256)) * 256),
+}
+ALIASES = {'SFC': 'game.smc', 'GBA': 'game.agb', 'GB': 'game.dmg', 'GBC': 'game.cgb'}
+
+def line(p, prefix):
+    assert select.select([p.stdout], [], [], 10)[0], f'timeout waiting for {prefix}'
+    text = p.stdout.readline().decode().rstrip('\n')
+    assert text.startswith(prefix), (prefix, text)
+    return text
+
+def answer(p, yes=True):
+    p.stdin.write(b'YES\n' if yes else b'NO\n')
+
+@contextlib.contextmanager
+def pair(system='NES', guest='same', direct=False, different_core=False, short=False, library=None):
+    with tempfile.TemporaryDirectory(prefix='zn-') as tmp:
+        root = Path(tmp).resolve()
+        a, b = root / 'host', root / 'guest'
+        a.mkdir(mode=0o700)
+        b.mkdir(mode=0o700)
+        so, game, raw = SYSTEMS[system]
+        (root / so).write_bytes(b'core')
+        host_core = root / 'host.so'
+        host_core.write_bytes(b'other' if different_core else b'core')
+        archive = root / 'São 星 星\nTITLE forged.zip'
+        with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as f:
+            f.writestr('other.txt', b'not a game')
+            f.writestr('folder/' + ALIASES.get(system, game), raw[:0x14f] if short else raw)
+        rom = root / game
+        rom.write_bytes(raw if guest == 'same' else raw[:-1] + b'X')
+        # The host needs both sockets. A free ephemeral TCP port can
+        # already belong to another UDP service on a busy builder.
+        for _ in range(64):
+            number = 20000 + secrets.randbelow(20000)
+            with socket.socket() as tcp, socket.socket(type=socket.SOCK_DGRAM) as udp:
+                try:
+                    tcp.bind(('127.0.0.1', number))
+                    udp.bind(('', number))
+                except OSError:
+                    continue
+                break
+        else:
+            raise RuntimeError('no free TCP and UDP test port')
+        common = ['--bind', '127.0.0.1', '--port', str(number)]
+        if direct:
+            common += ['--peer', '127.0.0.1']
+        procs = []
+
+        def launch(args):
+            p = subprocess.Popen([BIN, *args, *common], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+            procs.append(p)
+            line(p, 'WAIT')
+            return p
+
+        try:
+            host = launch(['--host', '--dir', a, '--system', system, '--rom', archive, '--core', host_core])
+            local = [] if guest == 'none' else ['--system', 'SFC' if guest == 'other' else system, '--rom', rom]
+            if library:
+                library(root, b, system)
+                local += ['--library', b / 'library']
+            join = launch(['--join', '--dir', b, '--cores', root, *local])
+            code = line(host, 'PAIR ')[5:]
+            assert code == line(join, 'PAIR ')[5:] and len(code) == 8 and code.isdigit()
+            assert not list(a.iterdir()) and not [p for p in b.iterdir() if p.name != 'library']
+            yield host, join, a, b
+            assert rom.read_bytes() == (raw if guest == 'same' else raw[:-1] + b'X')
+        finally:
+            for p in procs:
+                p.stdin.close()
+                if p.poll() is None:
+                    p.terminate()
+                p.wait(timeout=5)
+                p.stdout.close()
+
+def paired(a, b):
+    answer(a)
+    answer(b)
+    assert line(b, 'TITLE ') == 'TITLE São 星 星_TITLE forged'
+
+def success(system, guest):
+    with pair(system, guest, direct=guest == 'none') as (a, b, host, join):
+        _, game, raw = SYSTEMS[system]
+        paired(a, b)
+        if guest != 'same':
+            assert line(a, 'SEND ') == f'SEND {len(raw)}'
+            assert not (join / game).exists()
+            answer(a)
+            assert line(b, 'TAKE ') == f'TAKE {len(raw)}'
+            assert not (join / game).exists()
+            answer(b)
+        for p, d in ((a, host), (b, join)):
+            assert line(p, 'READY ') == 'READY ' + system
+            assert (d / game).read_bytes() == raw
+            assert stat.S_IMODE((d / game).stat().st_mode) == 0o600
+            assert stat.S_IMODE((d / 'play.sock').stat().st_mode) == 0o600
+        with socket.socket(socket.AF_UNIX) as x, socket.socket(socket.AF_UNIX) as y:
+            for s, d in ((x, host), (y, join)):
+                s.settimeout(5)
+                s.connect(str(d / 'play.sock'))
+            for s, other, data in ((x, y, b'first'), (y, x, b'second'), (x, y, bytes(range(256)) * 256)):
+                s.sendall(data)
+                got = bytearray()
+                while len(got) < len(data):
+                    block = other.recv(1000)
+                    assert block
+                    got.extend(block)
+                assert got == data
+            x.shutdown(socket.SHUT_WR)
+            assert y.recv(1) == b''
+        assert a.wait(timeout=5) == 0 and b.wait(timeout=5) == 0
+        assert not list(host.iterdir()) and not list(join.iterdir())
+
+def decline(when):
+    with pair(guest='none') as (a, b, host, join):
+        if when == 'pair':
+            answer(b, False)  # host is still deciding, with no local input
+        else:
+            paired(a, b)
+            line(a, 'SEND ')
+            answer(a, when != 'send')
+            if when == 'take':
+                line(b, 'TAKE ')
+                answer(b, False)
+        for p in (a, b):
+            line(p, 'ERROR ')
+            assert p.wait(timeout=5) != 0
+        assert not list(host.iterdir()) and not list(join.iterdir())
+
+def cancel_prompt(phase):
+    """The player who leaves wakes the partner's unanswered prompt."""
+    with pair(guest='none') as (a, b, host, join):
+        leaving, waiting = a, b
+        if phase == 'early':
+            answer(a)
+            # One yes must neither pair both sides nor hide a later EOF.
+            assert not select.select([b.stdout], [], [], 0.1)[0]
+        elif phase in ('send', 'take'):
+            paired(a, b)
+            line(a, 'SEND ')
+            if phase == 'send':
+                leaving, waiting = b, a
+            else:
+                answer(a)
+                line(b, 'TAKE ')
+        leaving.terminate()
+        assert waiting.wait(timeout=3) != 0, phase
+        line(waiting, 'ERROR ')
+        leaving.wait(timeout=3)
+        assert not list(host.iterdir()) and not list(join.iterdir())
+
+
+def accept_first(guest_first):
+    """Both orders work when the first answer has already reached TLS."""
+    with pair() as (a, b, host, join):
+        first, last = (b, a) if guest_first else (a, b)
+        answer(first)
+        assert not select.select([a.stdout, b.stdout], [], [], 0.1)[0]
+        answer(last)
+        line(b, 'TITLE ')
+        line(a, 'READY NES')
+        line(b, 'READY NES')
+
+
+def library_lookup(system, kind):
+    """Only files from the local launcher's private list can match."""
+    _, game, raw = SYSTEMS[system]
+    originals = {}
+
+    def prepare(root, join, tag):
+        candidate = root / ('Renamed ' + game)
+        candidate.write_bytes(raw)
+        link = root / ('Alias ' + game)
+        link.symlink_to(candidate)
+        wrong_tag = 'GB' if tag != 'GB' else 'GBA'
+        # Each entry except the last optional one is unusable. Include
+        # a correct ROM via another system, a symlink and traversal.
+        rows = [f'{wrong_tag}\t{candidate}', f'{tag}\t{link}', f'{tag}\t{join}/../{candidate.name}',
+                f'{tag}\t{candidate.name}', f'{tag}\t{root / game}', 'not a row']
+        wrong = root / 'irrelevant.zip'
+        with zipfile.ZipFile(wrong, 'w', zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr(game, raw[:-1] + b'X')
+        rows += [f'{tag}\t{wrong}'] * (2000 if kind == 'zip' else 1)
+        corrupt = root / 'corrupt.zip'
+        corrupt.write_bytes(b'broken')
+        rows.append(f'{tag}\t{corrupt}')
+        if kind == 'zip':
+            candidate = root / 'Renamed.zip'
+            with zipfile.ZipFile(candidate, 'w', zipfile.ZIP_DEFLATED) as archive:
+                archive.comment = b'nonempty archive comment'
+                archive.writestr('readme.txt', b'small')
+                archive.writestr('dir/' + ALIASES.get(tag, game), raw)
+        if kind == 'title':
+            candidate = root / ('São 星 星_TITLE forged.' + game.rsplit('.', 1)[1])
+            candidate.write_bytes(raw)
+        if kind != 'absent':
+            rows.append(f'{tag}\t{candidate}')
+        manifest = join / 'library'
+        manifest.write_text('\n'.join(rows) + '\n', encoding='utf-8')
+        manifest.chmod(0o644 if kind == 'public' else 0o600)
+        for path in (candidate, wrong, corrupt, manifest):
+            originals[path] = path.read_bytes()
+
+    with pair(system, guest='none', library=prepare) as (a, b, host, join):
+        paired(a, b)
+        if kind in ('public', 'absent'):
+            line(a, 'SEND ')
+            answer(a, False)
+            for p in (a, b): line(p, 'ERROR declined')
+        else:
+            for p in (a, b): line(p, 'READY ' + system)
+            assert (join / game).read_bytes() == raw
+        assert all(path.read_bytes() == data for path, data in originals.items())
+
+
+def main():
+    for system in SYSTEMS:
+        library_lookup(system, 'raw')
+    for kind in ('title', 'zip', 'absent', 'public'):
+        library_lookup('SFC', kind)
+    for phase in ('pair', 'early', 'send', 'take'):
+        cancel_prompt(phase)
+    for guest_first in (False, True):
+        accept_first(guest_first)
+    success('NES', 'same')
+    success('SFC', 'different')
+    success('NES', 'other')
+    success('GBA', 'none')
+    for system in ('GB', 'GBC'):
+        for local in ('same', 'different', 'none'):
+            success(system, local)
+        with pair(system, short=True) as (a, b, host, join):
+            paired(a, b)
+            line(a, 'ERROR rom')
+            line(b, 'ERROR connection')
+            assert not list(host.iterdir()) and not list(join.iterdir())
+    for choice in ('pair', 'send', 'take'):
+        decline(choice)
+    with pair(different_core=True) as (a, b, host, join):
+        paired(a, b)
+        for p in (a, b):
+            line(p, 'ERROR incompatible')
+            assert p.wait(timeout=5) != 0
+        assert not list(host.iterdir()) and not list(join.iterdir())
+    with pair() as (a, b, host, join):
+        paired(a, b)
+        line(a, 'READY ')
+        line(b, 'READY ')
+        for p in (a, b):
+            p.stdin.close()
+            p.wait(timeout=5)
+        assert not list(host.iterdir()) and not list(join.iterdir())
+    # A local cancel must never wait for a phone, peer or game.
+    for phase in ('pair', 'transfer', 'ready'):
+        with pair(guest='none') as (a, b, host, join):
+            if phase != 'pair':
+                paired(a, b)
+                line(a, 'SEND ')
+            if phase == 'ready':
+                answer(a)
+                line(b, 'TAKE ')
+                answer(b)
+                for p in (a, b): line(p, 'READY ')
+            for p in (a, b): p.terminate()
+            for p in (a, b): p.wait(timeout=3)
+            assert not list(host.iterdir()) and not list(join.iterdir())
+    print('zypernet broker: ok')
+
+if __name__ == '__main__':
+    main()

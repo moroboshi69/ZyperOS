@@ -239,6 +239,10 @@ void p2_use(const p2_ops *ops);
  * once it has (p2_joining: the Wi-Fi joining again after the handheld's own,
  * for 30 seconds at most); the radio stays as it is. */
 bool p2_start(const char *core, p2_link l);
+/* The local Multiplayer page alone starts a dual-handheld adapter.
+ * Ordinary mGBA and Gambatte games still have just one controller. */
+bool p2_start_local(const char *tag, const char *core, p2_link link);
+
 
 /* From every tick while it is on, in a game and in the screens over its
  * pause: the hotspot coming up and p2d after it, the cable's address and p2d

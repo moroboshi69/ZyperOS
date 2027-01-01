@@ -574,7 +574,7 @@ lists_agree() {
 	python3 -I - "$VERSION" "$@" <<'EOF' || stop "the parts do not go together"
 import sys
 OWN = set("""zyperos.elf zyperos-update zyperos-tests zyhome zyrec zycap zycast zystream
-btplayer device.sh diatom mp4d p2d portkeys portmaster/device.txt MIN-SYSTEM
+btplayer device.sh diatom mp4d p2d zypernet portkeys portmaster/device.txt MIN-SYSTEM
 .card/Licenses/plastron-packages.md cores/ppsspp_libretro.so""".split())
 seen, bad, both = {}, [], 0
 for path in sys.argv[2:]:

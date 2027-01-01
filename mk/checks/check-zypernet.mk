@@ -1,5 +1,7 @@
 CHECKS += check-zypernet
-#| ZyperNet protocol experiment. Two players use delayed inputs or rollback.
+#| Multiplayer on NES, SNES, GB, GBC and GBA. Two launchers and their brokers pair over loopback.
+#| Tests cover matching and missing games, confirmation on both devices, cancellation and private session cleanup.
+#| A simulated resident checks the phone, USB controller and Take Turns paths.
 #| The tests check session setup, ROM transfer consent, checksums, controller ports,
 #| late inputs, lost connections, state differences and video pacing for each guest.
 
@@ -10,22 +12,52 @@ ZN_LAB = tools/zypernet
 ZN_OUT ?= build-native
 ZN_DL = $(if $(filter Linux,$(shell uname -s)),-ldl,)
 
-check-zypernet: $(ZN_OUT)/zypernet-check
+ZN_TLS := $(shell pkg-config --exists openssl liblzma 2>/dev/null && echo yes)
+ZN_SDL := $(shell pkg-config --exists sdl2 SDL2_image SDL2_ttf 2>/dev/null && echo yes)
+check-zypernet: $(ZN_OUT)/zypernet-check $(if $(ZN_TLS),$(ZN_OUT)/zypernet $(ZN_OUT)/zn-launcher-check) \
+                $(if $(ZN_SDL),$(ZN_OUT)/zn-local-check)
 	@$<
+ifeq ($(ZN_TLS),yes)
+	@python3 $(ZN_LAB)/broker-check.py $(ZN_OUT)/zypernet
+	@$(ZN_OUT)/zn-launcher-check $(abspath $(ZN_OUT)/zypernet)
+else
+	@echo "ZyperNet broker tests skipped (OpenSSL and liblzma required)"
+endif
+ifeq ($(ZN_SDL),yes)
+	@$(ZN_OUT)/zn-local-check
+else
+	@echo "Local multiplayer test skipped (SDL2 headers required)"
+endif
+
+$(ZN_OUT)/zn-launcher-check: $(ZN_LAB)/launcher-check.c src/multiplayer.c src/multiplayer.h src/spawn.c src/spawn.h FORCE
+	@mkdir -p $(ZN_OUT)
+	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -o $@ $(filter %.c,$^)
+
+$(ZN_OUT)/zn-local-check: $(ZN_LAB)/local-check.c src/multiplayer_local.c src/multiplayer.c src/multiplayer.h \
+                          src/multiplayer_local.h src/rmtree.c src/spawn.c FORCE
+	@mkdir -p $(ZN_OUT)
+	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -Wno-unused-parameter -o $@ $(filter %.c,$^) \
+	      $$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf)
 
 $(ZN_OUT)/zypernet-check: $(ZN_LAB)/test.c $(ZN_SRC) $(ZN_HEADERS) src/p2.c src/p2.h FORCE
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -o $@ $< $(ZN_SRC) src/p2.c
 
+ZN_BROKER = src/zypernet/broker.c src/zypernet/peer.c $(ZN_SRC) diatom/src/zip.c
+$(ZN_OUT)/zypernet: $(ZN_BROKER) $(ZN_HEADERS) src/zypernet/peer.h
+	@mkdir -p $(ZN_OUT)
+	$(CC) $(ZN_FLAGS) -Idiatom/include -Idiatom/src -o $@ $(ZN_BROKER) \
+	      $$(pkg-config --cflags --libs openssl liblzma) -lz -lm
+
 # Developer binaries only. No launcher, image or default Diatom build links these.
 .PHONY: zypernet-lab zypernet-core-test
 zypernet-lab: $(ZN_OUT)/zypernet-lab
 
-$(ZN_OUT)/zypernet-lab: $(ZN_LAB)/lab.c $(ZN_LAB)/peer.c $(ZN_LAB)/peer.h $(ZN_LAB)/play.c \
+$(ZN_OUT)/zypernet-lab: $(ZN_LAB)/lab.c src/zypernet/peer.c src/zypernet/peer.h $(ZN_LAB)/play.c \
                          $(ZN_LAB)/play.h $(ZN_SRC) $(ZN_HEADERS) diatom/src/zip.c FORCE
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -DZN_SDL -Idiatom/include -Idiatom/src -o $@ \
-	      $< $(ZN_LAB)/peer.c $(ZN_LAB)/play.c $(ZN_SRC) diatom/src/zip.c \
+	      $< src/zypernet/peer.c $(ZN_LAB)/play.c $(ZN_SRC) diatom/src/zip.c \
 	      $$(pkg-config --cflags --libs openssl liblzma sdl2) -lz -lm $(ZN_DL)
 
 zypernet-core-test:

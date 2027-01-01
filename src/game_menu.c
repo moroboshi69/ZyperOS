@@ -88,6 +88,8 @@ int gi_rows(menu_row *out, const game_info *gi, bool net)
 	 * New Collection under them (src/collect_screen.c) */
 	if (gi->can_collect)
 		out[n++] = (menu_row){ T(S_COLLECT_ADD), gi->collected[0] ? gi->collected : NULL, true };
+	if (gi->multiplayer)
+		out[n++] = (menu_row){ T(S_MULTIPLAYER_ROW), NULL, true };
 	/* A game with a key of its own on the card (rms_game) shows its buttons
 	 * here, after Favorite: A opens the Controls list for it alone, so a
 	 * game kept apart from its system can be found and put right from the
@@ -291,8 +293,8 @@ int gm_tab_rows(const gm_ui *u, gm_tab t, gm_row *ids)
 			if (u->undo) ids[n++] = GM_UNDO;
 			if (u->quick) ids[n++] = GM_QUICK;
 			if (u->discs > 1) ids[n++] = GM_DISC;
-			if (u->player2) ids[n++] = GM_PLAYER2;
-			if (u->link) ids[n++] = GM_LINK;
+			if (u->player2 || u->multiplayer) ids[n++] = GM_PLAYER2;
+			if (u->link && !u->multiplayer) ids[n++] = GM_LINK;
 			ids[n++] = GM_COREOPTS;
 			if (u->cheats) ids[n++] = GM_CHEATS;
 			ids[n++] = GM_CHEEVOS;
@@ -466,6 +468,7 @@ int gm_rows(const gm_ui *u, gm_tab t, menu_row *out, gm_bufs *b)
 	full[GM_SWAP].value    = u->swap ? T(S_MENU_ON_TITLE) : T(S_MENU_OFF_TITLE);
 	full[GM_STYLUS].value  = u->stylus ? T(S_MENU_ON_TITLE) : T(S_MENU_OFF_TITLE);
 	full[GM_PAK].value     = u->pak;
+	if (u->multiplayer) full[GM_PLAYER2].label = T(S_MULTIPLAYER_ROW);
 	full[GM_PLAYER2].value = u->player2_value;
 	/* Quiet with no adapter in, and saying why (DESIGN.md 12) */
 	full[GM_LINK].value = u->link_quiet ? T(S_MENU_NEEDS_WIFI) : u->link_value;

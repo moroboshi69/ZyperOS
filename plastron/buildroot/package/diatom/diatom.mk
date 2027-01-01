@@ -19,7 +19,9 @@ DIATOM_DEPENDENCIES = sdl2 zlib xz libegl libgles host-pkgconf \
 	$(if $(BR2_PACKAGE_VULKAN_HEADERS),vulkan-headers)
 # xz: liblzma, for a zip's LZMA entries (src/zip.c); the system has it
 # already for the launcher's CHD reader (the zyperos package)
-DIATOM_LICENSE = MPL-2.0
+# Diatom's own files are MPL. The multiplayer transport links the GPL
+# code from the parent ZyperOS tree.
+DIATOM_LICENSE = MPL-2.0, GPL-3.0-only
 DIATOM_LICENSE_FILES = LICENSE
 # Its source is public (github.com/tarikbc/ZyperOS, diatom/), so legal-info
 # names it rather than packing up the copy below, which is a working tree's

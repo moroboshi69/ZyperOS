@@ -108,7 +108,12 @@ static enum zn_result agree_rom(zn_session *s, zn_rom local, zn_rom *game)
 
 uint16_t zn_buttons(enum zn_system system)
 {
-	return system == ZN_NES ? 0x01fd : system == ZN_SNES ? 0x0fff : 0;
+	switch (system) {
+	case ZN_GB: case ZN_GBC: case ZN_NES: return 0x01fd;
+	case ZN_SNES: return 0x0fff;
+	case ZN_GBA: return 0x0dfd;
+	default: return 0;
+	}
 }
 
 enum zn_result zn_open(zn_session **out, const zn_link *link, const zn_config *c,
@@ -121,6 +126,9 @@ enum zn_result zn_open(zn_session **out, const zn_link *link, const zn_config *c
 	if (!c || !link || !link->send || !link->recv ||
 	    !zn_buttons(c->system) ||
 	    (c->mode != ZN_DELAY && c->mode != ZN_ROLLBACK)) return ZN_INVALID;
+	/* Both linked consoles execute together. Their link coordinator does not
+	 * serialize, so never predict inputs for them. */
+	if (c->system != ZN_NES && c->system != ZN_SNES && c->mode != ZN_DELAY) return ZN_INCOMPATIBLE;
 	if (local.size > ZN_ROM_MAX || (local.size && !local.data) || (!local.size && c->host))
 		return ZN_BAD_ROM;
 

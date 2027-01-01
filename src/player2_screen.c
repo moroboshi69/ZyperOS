@@ -85,6 +85,15 @@
 bool    g_shot_p2;
 p2_view g_shot_p2_view;
 
+static p2_choice next_focus;
+static bool focus_once;
+
+void player2_focus(p2_choice choice)
+{
+	next_focus = choice;
+	focus_once = true;
+}
+
 /* What the in-game menu's row says */
 p2_state p2_row_state(void)
 {
@@ -395,7 +404,7 @@ bool player2_page(app *a, SDL_Texture *bg, const menu_style *over, void *ctx)
 	p2_choice list[P2PANEL_CHOICES];
 	const int nchoice = p2_view_choices(&has, list);
 	/* The cursor starts on the one in force */
-	int at = p2_view_index(&has, p2_choice_now());
+	int at = p2_view_index(&has, focus_once ? next_focus : p2_choice_now());
 	int cur = (int)list[at];
 	p2_link can = P2_NO_LINK;
 	unsigned looked = 0;
@@ -403,6 +412,7 @@ bool player2_page(app *a, SDL_Texture *bg, const menu_style *over, void *ctx)
 	bool quit = false;
 	float k;
 
+	focus_once = false;
 	hint_over();
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
@@ -585,6 +595,87 @@ bool player2_page(app *a, SDL_Texture *bg, const menu_style *over, void *ctx)
 	memset(&a->in, 0, sizeof a->in);
 	if (quit) fprintf(stderr, "player 2: X on the page, Quit\n");
 	return quit;
+}
+
+/* One fixed choice: the hub already selected the phone. Reuse the complete
+ * Player 2 page's route, QR, PIN, cable and connection text, but never offer
+ * Same Buttons to a linked Game Boy game. */
+static void phone_show(app *a, const system_cfg *q, p2_link can, bool closing, float k)
+{
+	p2_view v;
+	p2_bufs b;
+	menu_row rows[P2_ROWS];
+
+	p2_view_now(&v, q, can, false, closing, P2_CHOICE_PHONE);
+	v.phone = true;
+	v.usb_can = false;
+	int n = p2_rows(&v, rows, &b, plat_usb_port()->cable_hint);
+	rows[P2R_CHOICE] = rows[P2R_CHOICE + p2_view_index(&v, P2_CHOICE_PHONE)];
+	rows[P2R_CHOICE + 1] = (menu_row){0};
+	tick_tint(a);
+	draw_shelf(a);
+	ui_scrim_k(a->r, 0, k);
+	panel_show(a, PANEL_P2, T(S_MULTIPLAYER_ROW), rows, n, 0, 0, a->tint, NULL, false, 0, NULL);
+	plat_draw_osd(a->r);
+	plat_present();
+}
+
+bool player2_local_phone(app *a, const system_cfg *q, const char *core)
+{
+	int lv = panel_open();
+	unsigned looked = 0;
+	p2_link can = P2_NO_LINK;
+	bool connected = false, shown = false;
+	float k;
+
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	g_p2_net_addr[0] = '\0';
+	while (!want_quit && a->running && !plat_resident_stop_asked()) {
+		unsigned now = plat_now_ms();
+		plat_input_poll(&a->in);
+		mp4_poll();
+		ui_sounds_follow();
+		levels_keys(&a->in, BOOST_HIDE);
+		if (a->in.quit_requested) { a->running = false; break; }
+		if (a->in.pressed[IN_POWER] || idle_due(a)) { plat_note_power_pressed(); break; }
+		if (menu_leaving(a) || a->in.pressed[IN_X]) break;
+		if (!panel_frame(a, lv, &k)) continue;
+		tick_theme(a);
+		if (p2_state_now() == P2_CONNECTED && (p2_guests() & 1u)) { connected = true; break; }
+		if (!looked || now - looked >= 200u || g_p2_asking) {
+			looked = now ? now : 1;
+			can = p2_look();
+		}
+		bool on = p2_state_now() == P2_WAITING || p2_state_now() == P2_CONNECTED;
+		bool change = a->in.pressed[IN_Y];
+		if (shown && (change || a->in.pressed[IN_ACCEPT])) {
+			p2_link target = change ? p2_other(can) : can;
+			if (g_p2_asking || (target == P2_NO_LINK && (change || !on))) {
+				uisound_play(DS_SOUND_DENY);
+			} else {
+				if (on) {
+					phone_show(a, q, can, true, k);
+					p2_stop();
+				}
+				if (change) g_p2_way = target;
+				bool start = change ? on : !on;
+				bool ok = !start || p2_start_local(q->tag, core, target);
+				uisound_play(!ok ? DS_SOUND_DENY : change ? DS_SOUND_MOVE :
+				             start ? DS_SOUND_ACCEPT : DS_SOUND_BACK);
+				looked = 0;
+				can = target;
+			}
+		}
+		phone_show(a, q, can, false, k);
+		shown = snap_shown() == lv;
+		ui_frame_rest(8);
+	}
+	panel_close(a, lv, true);
+	p2panel_free();
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	return connected;
 }
 
 /* ---- what Player 2 is done with (p2_ops) ---------------------------------- */

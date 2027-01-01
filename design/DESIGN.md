@@ -8372,9 +8372,9 @@ players passing the handheld), a friend on a controller plugged into the
 handheld's USB port (**Controller**), or a friend in a browser, with nothing to
 install: a phone or a computer on the Wi-Fi network the handheld has
 joined, a phone on the handheld's own Wi-Fi (its radio makes it, as
-11.16's), or a computer on the USB cable. One name for it everywhere,
-**Player 2**: the row, the notices and the friend's page (never
-Multiplayer). *(The phone's Player 2 was approved on 2026-11-12; Same
+11.16's), or a computer on the USB cable. The **Multiplayer** menu groups the choices by equipment.
+**Player 2** still names the phone page and its connection notices.
+The [mode map](../tools/zypernet/MULTIPLAYER.md) covers the new screens. *(The phone's Player 2 was approved on 2026-11-12; Same
 Buttons and the one page are my picks in the Take Turns and Player 2 Row
 labs, 2026-12-10; Controller, its picture and its name are my yes of
 2026-12-24.)*

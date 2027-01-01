@@ -223,6 +223,14 @@ $(BUILD)/p2d: $(P2D_SRC) $(wildcard src/p2d/*.h) src/zypernet/stream.h src/httpd
 	$(CC) -O2 $(MCPU) -Wall -Wextra -Wno-unused-parameter -std=gnu11 \
 	      -D_GNU_SOURCE -I$(SYSROOT)/usr/include $(LDFLAGS) -o $@ $(P2D_SRC) -lz -lpthread
 
+# The two-handheld session helper keeps OpenSSL out of the launcher.
+ZN_BROKER = src/zypernet/broker.c src/zypernet/peer.c src/zypernet/zypernet.c src/cableid.c diatom/src/zip.c
+$(BUILD)/zypernet: $(ZN_BROKER) $(wildcard src/zypernet/*.h) src/cableid.h
+	mkdir -p $(BUILD)
+	$(CC) -O2 $(MCPU) -Wall -Wextra -std=gnu11 -D_GNU_SOURCE -Isrc -Isrc/zypernet \
+	      -Idiatom/src -Idiatom/include -I$(SYSROOT)/usr/include $(LDFLAGS) -o $@ $(ZN_BROKER) \
+	      -lssl -lcrypto -llzma -lz -lm
+
 # Share Screen's two senders, programs of their own beside the launcher, which
 # starts them (src/shareview_screen.c), each with the capture's card (src/zycap/card.c): zystream to browsers (src/zystream/main.c),
 # with the launcher's httpd and p2d's SHA-1, and zycast to a TV
@@ -515,7 +523,7 @@ HELPER_ELF_apps := $(BUILD)/zyapp
 HELPER_ELF_store := $(BUILD)/zystore
 HELPER_ELF_tests := $(BUILD)/zyperos-tests
 .PHONY: device-programs
-device-programs: $(BUILD)/zyperos.elf $(BUILD)/mp4d $(BUILD)/zyrec $(BUILD)/cableid $(BUILD)/zyrun $(BUILD)/libzyper.so.1 $(BUILD)/libzyvideo.so.1 $(foreach h,$(ZYDEV_HELPERS),$(HELPER_ELF_$(h))) \
+device-programs: $(BUILD)/zypernet $(BUILD)/zyperos.elf $(BUILD)/mp4d $(BUILD)/zyrec $(BUILD)/cableid $(BUILD)/zyrun $(BUILD)/libzyper.so.1 $(BUILD)/libzyvideo.so.1 $(foreach h,$(ZYDEV_HELPERS),$(HELPER_ELF_$(h))) \
                  $(if $(filter ports,$(ZYDEV_HELPERS)),$(BUILD)/portstate)
 
 # How fast a handheld plays a video through libzyvideo (tools/zyvideo-bench.c),

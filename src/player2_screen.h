@@ -18,4 +18,10 @@ void p2_panel(app *a, const char *heading, const menu_row *rows, int n, int sel,
 void p2_show(app *a, const p2_view *v);
 void p2_setup(void);
 
+/* A choice under the cursor once, on the next regular Player 2 page. */
+void player2_focus(p2_choice choice);
+/* The fresh multiplayer match starts paused. True when a phone joins.
+ * Back cancels instead of playing alone. */
+bool player2_local_phone(app *a, const system_cfg *s, const char *core);
+
 #endif

@@ -4,6 +4,16 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
+
+/* Native broker. Takes ownership of an already connected socket. Compare
+ * the TLS channel code on both screens before exchanging any game data.
+ * Keep the launcher's pipe open until the end of the session. */
+bool peer_pair(bool host, int fd, bool (*confirm)(unsigned code));
+/* Wait for local input or a remote cancellation during a question.
+ * The deadline is in milliseconds on CLOCK_MONOTONIC. */
+bool peer_wait_answer(bool pairing, int64_t end);
+bool peer_relay(int local);
 
 /* Developer tool, one session per process. Host binds ip, guest connects to
  * ip. Numeric IPv4 only. A host may pass port zero. stderr gets LISTENING

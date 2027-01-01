@@ -191,6 +191,25 @@ static void profiles(void)
 	const p2_system *nes = p2_system_of("fceumm"), *snes = p2_system_of("snes9x2010");
 	TEST(nes && nes->buttons == zn_buttons(ZN_NES) && nes->players == ZN_PORTS);
 	TEST(snes && snes->buttons == zn_buttons(ZN_SNES) && snes->players == ZN_PORTS);
+	TEST(zn_buttons(ZN_GBA) == 0x0dfd && ZN_ROM_MAX == 32 * 1024 * 1024);
+	fresh(true, ZN_ROLLBACK);
+	cfg.system = ZN_GBA;
+	open_game(false, ZN_INCOMPATIBLE);
+	TEST(!sent);
+	fresh(true, ZN_DELAY);
+	cfg.system = ZN_GBA;
+	rx[4] = ZN_GBA;
+	open_game(false, ZN_OK);
+	for (int i = ZN_GB; i <= ZN_GBC; i++) {
+		TEST(zn_buttons(i) == 0x01fd);
+		fresh(true, ZN_ROLLBACK);
+		cfg.system = i;
+		open_game(false, ZN_INCOMPATIBLE);
+		fresh(true, ZN_DELAY);
+		cfg.system = i;
+		rx[4] = i;
+		open_game(false, ZN_OK);
+	}
 	TEST(!zn_buttons(0));
 }
 

@@ -35,6 +35,8 @@ typedef struct {
 	 * lines), its small line the value or NULL - up to the first note
 	 * (MENU_NOTE). Then one note, the legend; or three: a line under the
 	 * rule, a line under the tiles (MENU_NOTE(NULL) for none), the legend.
+	 * A list can instead use two notes: the focused row’s explanation
+	 * below the list and the legend, keeping all rows the same height.
 	 * A legend is packed button hints (keyhints.h) or a line of text. */
 	const menu_row *rows;
 	int n;

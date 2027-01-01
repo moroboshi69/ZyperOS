@@ -65,6 +65,7 @@
 #include "stats.h"
 #include "sort.h"
 #include "share_screen.h"
+#include "multiplayer_screen.h"
 #include "sync_screen.h"
 #include "immich_screen.h"
 #include "immichd.h"
@@ -2891,6 +2892,11 @@ void state_path(app *a, int s, const game_entry *g, char *out, size_t n)
 
 /* The hotkeys' copy of where this game's slots are (g_quick), at its launch:
  * slot_state_path's, less the slot */
+void multiplayer_quick_clear(void)
+{
+	memset(&g_quick, 0, sizeof g_quick);
+}
+
 void quick_bind(app *a, int s, const game_entry *g)
 {
 	const system_cfg *sc = &a->sys.systems[s];
@@ -9587,6 +9593,7 @@ int main(int argc, char *argv[])
 			share_send_app_set(argv[i + 1], argv[i + 2]);
 			i += 2;
 		}
+		else if (!strcmp(argv[i], "--multiplayer") && i + 1 < argc) multiplayer_preview = argv[++i];
 		/* --share KIND: a screen of Share Games' (src/share_screen.h) */
 		else if (!strcmp(argv[i], "--share") && i + 1 < argc) {
 			share_shot_set(argv[++i]);

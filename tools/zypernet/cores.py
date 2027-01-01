@@ -20,18 +20,25 @@ def main():
     pins = (ROOT / "mk/fetch-vendor.sh").read_text()
     args = ["docker", "run", "--pull=never", "--rm", "--network=none", "--read-only",
             "--user=1000:1000", "--tmpfs=/tmp:rw,exec,nosuid", "-w", "/code"]
-    for name in ("tools/zypernet", "src", "diatom/src", "diatom/include", "diatom/port", "mk/checks/check-zypernet.mk"):
+    for name in ("tools/zypernet", "tools/gblink-rom.py", "src", "diatom/src", "diatom/include", "diatom/port", "diatom/Makefile",
+                 "diatom/vendor", "diatom/test", "mk/checks/check-zypernet.mk"):
         args.extend(["-v", f"{ROOT / name}:/code/{name}:ro"])
     for core in ("fceumm", "snes9x2010"):
         binary = vendor.resolve() / "cores" / f"{core}_libretro.so"
         pin = re.search(rf"^fetch_core\s+{core}\s+([0-9a-f]{{64}})\b", pins, re.M)
         if not pin or not binary.is_file() or hashlib.sha256(binary.read_bytes()).hexdigest() != pin[1]:
             sys.exit(f"Need the pinned core from mk/fetch-vendor.sh at {binary}")
-        args.extend(["-v", f"{binary}:/cores/{core}.so:ro"])
+        args.extend(["-v", f"{binary}:/cores/{core}_libretro.so:ro"])
+    adapter = Path(os.environ.get("ZYPERNET_MGBA", vendor / "cores/mgba_zypernet_libretro.so")).resolve()
+    expected = re.search(r"^SHA=([0-9a-f]{64})$", (ROOT / 'mk/build-mgba-zypernet.sh').read_text(), re.M)
+    if not expected or not adapter.is_file() or hashlib.sha256(adapter.read_bytes()).hexdigest() != expected[1]:
+        sys.exit(f"Build the linked core with mk/build-mgba-zypernet.sh at {adapter}")
+    args.extend(["-v", f"{adapter}:/cores/mgba_zypernet_libretro.so:ro"])
     result = subprocess.run(args + ["--entrypoint=/bin/sh", image, "-ec", """
         make -f mk/checks/check-zypernet.mk --eval='FORCE:' ZN_OUT=/tmp check-zypernet zypernet-lab
         python3 tools/zypernet/roms.py /tmp/roms
-        python3 tools/zypernet/check.py /tmp/zypernet-lab /cores/fceumm.so /cores/snes9x2010.so /tmp/roms
+        python3 tools/zypernet/check.py /tmp/zypernet-lab /cores/fceumm_libretro.so /cores/snes9x2010_libretro.so /tmp/roms
+        make -s -C diatom -j6 BUILD=/tmp/diatom ZN_CORES=/cores check-zypernet-cores check-zypernet
     """])
     sys.exit(result.returncode)
 

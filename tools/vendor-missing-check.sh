@@ -27,6 +27,12 @@ done
 echo "made-up beehive" > "$D/vendor/beehive"
 sum=$(shasum -a 256 "$D/vendor/beehive" | cut -d' ' -f1)
 sed "s/^SHA=.*/SHA=$sum/" mk/build-beehive.sh > "$D/root/mk/build-beehive.sh"
+# Give the two-board Game Boy core a known pin too. It is internal, so
+# systems.cfg does not list it as a choice for ordinary games.
+gba=$D/vendor/cores/mgba_zypernet_libretro.so
+echo "made-up GBA link" > "$gba"
+sum=$(shasum -a 256 "$gba" | cut -d' ' -f1)
+sed "s/^SHA=.*/SHA=$sum/" mk/build-mgba-zypernet.sh > "$D/root/mk/build-mgba-zypernet.sh"
 cores=$(awk -F'|' '$1 == "sys" { n = split($4, c, ","); for (i = 1; i <= n; i++)
 	if (c[i] !~ /^run:/) print c[i] }' config/systems.cfg | sort -u)
 for c in $cores; do echo "made-up $c" > "$D/vendor/cores/${c}_libretro.so"; done
@@ -51,6 +57,17 @@ for c in $cores; do
 	mv "$D/away" "$D/vendor/cores/${c}_libretro.so"
 done
 [ $n -ge 4 ] || bad "config/systems.cfg names $n Beehive cores, not 4: the names this looks for changed"
+
+sh mk/vendor-cores.sh --needs pixel2 | grep -qx mgba_zypernet &&
+	ok "the card needs the internal Game Boy core" || bad "the card can omit the internal Game Boy core"
+mv "$gba" "$D/away"
+for state in missing stale; do
+	if [ "$state" = stale ]; then echo "another build" > "$gba"; fi
+	run && bad "the $state Game Boy link core passed"
+	grep -q "lacks mgba_zypernet; building it now" "$D/out" && [ -e "$D/started" ] &&
+		ok "the $state Game Boy link core is built" || bad "$state Game Boy link core: $(cat "$D/out")"
+done
+mv "$D/away" "$gba"
 
 mv "$D/vendor/beehive" "$D/away"
 run && bad "without the packer it says all is well"

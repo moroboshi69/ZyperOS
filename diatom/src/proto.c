@@ -416,6 +416,7 @@ static void parse_line(char *line, diatom_msg *out)
 			out->panel_h_um = (int)strtol(v, NULL, 10);
 		/* RUN's: the game starts paused (diatom.h) */
 		else if (!strcmp(field, "paused")) out->paused = (strcmp(v, "1") == 0);
+		else if (!strcmp(field, "temporary")) out->temporary = !strcmp(v, "1") ? 1 : !strcmp(v, "0") ? 0 : -1;
 		else if (!strcmp(field, "novulkan")) out->novulkan = (strcmp(v, "1") == 0);
 		else if (!strcmp(field, "layout"))
 			snprintf(out->layout, sizeof out->layout, "%s", v);
@@ -843,7 +844,9 @@ diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running)
 		 * takes RUNNING itself for it, or a recording begun over a private
 		 * page would wait for a line that never comes, the game black in
 		 * it. An old launcher ignores the key and the line. */
-		diatom_proto_send("READY\tproto=14\tstate=%s\tshown=1\tbegins=1", running ? "running" : "idle");
+		/* A launcher must see the capability before it starts a temporary
+		 * session. Older versions ignore unknown RUN fields. */
+		diatom_proto_send("READY\tproto=14\tstate=%s\tshown=1\tbegins=1\ttemporary=1", running ? "running" : "idle");
 		/* A displaced launcher is a vanished one, and every loop already
 		 * knows what that means - the in-game menu resumes the game. Said
 		 * after READY, so the new launcher hears where things stand first. */

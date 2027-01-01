@@ -41,6 +41,13 @@ lang i18n_lang(void) { return LANG_EN; }
 const char *lang_code(lang l) { (void)l; return "en"; }
 /* The Diatom plat_resident_restart starts, for the checks of its start */
 static long (*new_diatom)(char *const argv[]);
+bool plat_run_power_pressed(void) { return false; }
+int plat_run(char *const argv[], const char *const envkv[], const char *dir)
+{
+	(void)argv; (void)envkv; (void)dir;
+	return -1;
+}
+
 long plat_spawn_detached_pid(char *const argv[], const char *const envkv[],
                              const char *workdir)
 {
@@ -1226,6 +1233,9 @@ int main(int argc, char **argv)
 		refusing_ready = "READY\tproto=14\tstate=idle\tshown=1\tbegins=1\n";
 		refused_by("RUNNING\nEXIT\treason=user\n", &e, &got, 0);
 		CHECK(plat_resident_begins(), "one that says begins=1 is");
+		refusing_ready = "READY\tproto=14\tstate=idle\tshown=1\ttemporary=1\n";
+		int refused = refused_by("ERROR\tcode=temporary\tmsg=invalid session\n", &e, &got, 0);
+		CHECK(refused == RES_DEAD, "temporary session setup errors end startup");
 		refusing_ready = "READY\tproto=14\tstate=idle\n";
 	}
 

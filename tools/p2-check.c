@@ -1781,11 +1781,42 @@ static void menu_joins(void)
 	CHECK(p2_usb_set(true) && p2_joins() == opened);
 }
 
+/* Only a deliberately linked handheld core gets two ports. The existing
+ * page must never give a normal mGBA cartridge a second controller. */
+static void local_profiles(void)
+{
+	static const char *const tags[] = { "NES", "SFC", "GB", "GBC", "GBA" };
+	static const char *const cores[] = { "fceumm", "snes9x2010", "mgba_zypernet", "mgba_zypernet", "mgba_zypernet" };
+	static const unsigned masks[] = { 0x01fd, 0x0fff, 0x01fd, 0x01fd, 0x0dfd };
+	for (unsigned i = 0; i < sizeof masks / sizeof masks[0]; i++) {
+		char answer[80], asked[100];
+		fresh();
+		snprintf(answer, sizeof answer, "PLAYER2\ton=1\tbuttons=0x%04X\tplayers=2", masks[i]);
+		snprintf(asked, sizeof asked, "resident SET%s", answer);
+		g_answer = answer;
+		CHECK(p2_start_local(tags[i], cores[i], P2_HOTSPOT));
+		CHECK(!strcmp(g_log[0], asked) && p2_players() == 2);
+		g_hs = HOTSPOT_UP;
+		ticks(100);
+		CHECK(!strcmp(g_log[4], i ? P2D_HOT " --moves" : P2D_HOT));
+		p2_game_over();
+		p2_stop();
+	}
+	fresh();
+	CHECK(!p2_system_of("mgba_zypernet") && !p2_system_of("mgba"));
+	CHECK(!p2_start_local("GB", "mgba", P2_NETWORK));
+	CHECK(!p2_start_local("GBA", "gpsp", P2_NETWORK));
+	CHECK(!p2_start_local("GBC", "gambatte", P2_CABLE));
+	CHECK(!p2_start_local("NES", "mgba_zypernet", P2_HOTSPOT));
+	CHECK(g_nlog == 0);
+}
+
 int main(void)
 {
 	/* p2.c's lines are the launcher's log; the check says only what failed */
 	if (!freopen("/dev/null", "w", stderr)) return 1;
 	p2_use(&FAKE);
+	local_profiles();
 	offered_on_its_systems();
 	offered_on_the_whole_shelf();
 	link_choice();

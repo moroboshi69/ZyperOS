@@ -12,7 +12,7 @@ the reasons behind them.
 - [Controls and menus](#controls-and-menus), [Scraper](#where-covers-names-and-videos-come-from), [Achievements](#achievements), [When nobody presses a button](#when-nobody-presses-a-button), [Screensaver](#screensaver), [Date & Time](#date--time), [Shaders](#shaders) and [in a game](#in-a-game)
 - [Languages](#languages), [Light and dark](#light-and-dark), [Screen Colors and Night Mode](#screen-colors-and-night-mode), [Battery and power](#battery-and-power) and [Rumble](#rumble)
 - [File transfer](#file-transfer), [Private Network](#private-network), [System Update](#system-update), [PortMaster](#portmaster), [Apps](#apps) and [Files and Books](#files-and-books)
-- [Changing discs](#changing-discs), [Player 2](#player-2), [Link Cable](#link-cable), [Share Games](#share-games), [Share Screen](#share-screen), [Core Settings](#core-settings), [Audio](#audio), [Equalizer](#equalizer), [Improved Speaker](#improved-speaker) and [MP4](#mp4)
+- [Changing discs](#changing-discs), [Multiplayer](#multiplayer), [Player 2](#player-2), [Link Cable](#link-cable), [Share Games](#share-games), [Share Screen](#share-screen), [Core Settings](#core-settings), [Audio](#audio), [Equalizer](#equalizer), [Improved Speaker](#improved-speaker) and [MP4](#mp4)
 - [The shelf](#the-shelf), [Delete Game](#delete-game), [Storage](#storage), [Ports](#ports) and [Coming from EmulationStation](#coming-from-emulationstation)
 - [Questions](#questions), [How it compares](#how-it-compares) and [Screens](#screens)
 
@@ -2800,6 +2800,29 @@ is the last disc. The game sees the lid open, a new disc go in and the lid
 close, as it would on a console, so when it asks for disc 2, change the disc,
 choose **Continue** and the game goes on. A game on one disc has no Disc row,
 and neither has a system whose emulator has no disc tray.
+
+## Multiplayer
+
+In a build with Multiplayer, select a game and press **X**.
+Open **Multiplayer** to start a new game with a friend.
+You can also open **MENU > Game > Multiplayer** in a supported game.
+Read the new game prompt before you leave your current game.
+
+* For two handhelds, choose **Host** on one and **Join** on the other.
+  A guest can also open **MENU > Connections > Multiplayer** without a game.
+  Select the same Wi-Fi network or connect the handhelds with a USB data cable.
+  If the host starts a hotspot, join it in Wi-Fi settings first.
+  Compare the numbers on both screens. Cancel if they differ.
+  Both players must agree before the host sends a temporary game copy.
+  Only share games that you have permission to share.
+* For a phone or USB controller, choose that device.
+  NES and SNES games use two controllers on one console.
+  GB, GBC and GBA games use two linked consoles.
+  The phone shows the second screen. A USB controller uses the handheld display.
+* For an existing GB or GBC save, use [Link Cable](#link-cable) in a compatible game.
+  New linked games use temporary saves. They do not change your regular saves.
+
+See the [mode map](../tools/zypernet/MULTIPLAYER.md) for limits and checks.
 
 ## Player 2
 

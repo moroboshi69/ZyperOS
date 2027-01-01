@@ -35,6 +35,8 @@
 #include "p2.h"
 #include "linebreak.h"  /* lb_breaks_at: where Chinese and Japanese may break */
 #include "link_screen.h"
+#include "multiplayer_screen.h"
+#include "player2_screen.h"
 #include "panel.h"
 #include "portmenu.h"
 #include "private.h"
@@ -818,6 +820,9 @@ void gm_gather(app *a, gm_ui *out)
 		const system_cfg *q = &a->sys.systems[shelf_owner(a, a->sys_cursor,
 		                                      a->view[a->sys_cursor].cursor)];
 
+		const sysview *games = &a->view[a->sys_cursor];
+		u.multiplayer = games->cursor >= 0 && games->cursor < games->list.count &&
+		              mp_supported(q->tag, sv_game(games, games->cursor)->file);
 		u.quick = ctl_has_states(q->tag) ? quick_slot_get(q->tag) : 0;
 		/* A state from before the last load: Undo Load. Asked of the card
 		 * at each key, as cheap as the slot strip's look at its files */
@@ -2614,11 +2619,11 @@ static void port_mem_save(void)
 static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 {
 	gm_ctx *c = ctx;
+	gm_ui u;
 
 	/* A row's place to its id: the tab on says which rows there are, and the
 	 * same list the build used says which is which. */
 	{
-		gm_ui u;
 		int ids[GM_IDS_MAX];
 		int n;
 
@@ -2750,7 +2755,7 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	 * On-Screen Stats' row turns its line (my pick in the Take Turns lab,
 	 * 2026-12-10), deny while a friend's phone has player 2; A opens its
 	 * page, the choice of who plays player 2 */
-	if (sel == GM_PLAYER2 && (key == IN_LEFT || key == IN_RIGHT)) {
+	if (sel == GM_PLAYER2 && u.player2 && (key == IN_LEFT || key == IN_RIGHT)) {
 		player2_row_step();
 		return MENU_STAY;
 	}
@@ -2880,13 +2885,23 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	 * accept is the row's own to play (MENU_SND_OWN) */
 	case GM_PLAYER2:
 		uisound_play(DS_SOUND_ACCEPT);
+		if (u.multiplayer) {
+			sysview *games = &a->view[a->sys_cursor];
+			const system_cfg *sys = &a->sys.systems[shelf_owner(a, a->sys_cursor, games->cursor)];
+			mp_action mode = multiplayer_ingame(a, c->bg, sys, sv_game(games, games->cursor), u.link);
+			if (mode == MP_BACK) break;
+			if (mode == MP_QUIT) { gm_quit(); return MENU_DONE; }
+			if (mode == MP_LINK) goto link_game;
+			player2_focus(mode == MP_WEB ? P2_CHOICE_PHONE : mode == MP_PAD ? P2_CHOICE_USB : P2_CHOICE_SAME);
+		}
 		if (player2_page(a, c->bg, &c->st, c)) {
 			gm_quit();
 			return MENU_DONE;
 		}
 		break;
 	/* Linked from the page: the game goes on at once, as the mock has it */
-	case GM_LINK: {
+	case GM_LINK:
+	link_game: {
 		const system_cfg *q = &a->sys.systems[shelf_owner(a, a->sys_cursor,
 		                                      a->view[a->sys_cursor].cursor)];
 

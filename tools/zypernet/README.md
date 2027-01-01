@@ -1,7 +1,8 @@
 # ZyperNet 1
 
 [Phone as Player 2](STREAMING.md) uses ZyperNet streaming in the existing browser and server.
-The following experiment covers the separate shared-console mode.
+[Multiplayer](MULTIPLAYER.md) describes the launcher, Diatom and broker.
+The standalone lab below exercises the shared-console protocol separately.
 
 ## Shared console
 
@@ -224,13 +225,6 @@ Both compare all 37 bytes. A unilateral exit closes the connection immediately.
 
 ## Handheld integration and further tests
 
-- Offer Host and Join in the launcher. Reuse [Share Cable](../../src/sharecable.h) for USB IP addresses.
-  USB power direction must never select P1. Keep the network active during play.
-- Add a pairing screen for certificate verification. Keep ROM approval separate from pairing.
-- Use [Diatom input](../../diatom/src/env.c) after mapping, turbo and chord handling.
-  Give ZyperNet exclusive control of the two joypad ports. Count all warm-up calls in [main.c](../../diatom/src/main.c).
-- Select private save paths before `diatom_save_find`. Block automatic resume, rewind, cheats, local reset and independent speed changes.
-  Include effective core options, region, patches, firmware and controller types in a common settings profile.
 - Test real Wi-Fi, USB Ethernet, cable removal and stalled links. Measure input delay, audio gaps, battery use and frame time.
   Compare rollback cost with the frame budget on the slowest device.
   Validate each core and cartridge type separately, especially games with real-time clocks or extra hardware.
@@ -255,7 +249,7 @@ No menu or core needs a second list of multiplayer rules.
 | Remote controller | Guest input and optional audio and video from the host | Only the host runs the game |
 | Native network | Packets between approved peers | The original console or game's network rules |
 
-The lab implements the first mode. The Player 2 server uses ZyperNet video pacing in the third mode.
+The launcher runs shared consoles and linked pairs through Diatom. The Player 2 server uses ZyperNet video pacing in the third mode.
 For [Game Boy Link Cable](../../src/link.h), a transfer can occur inside a frame.
 Games can use different saves or compatible cartridge editions. A shared RAM check would reject a valid link.
 For [Player 2](../../src/p2.h), a phone can control the host without a local ROM.
@@ -267,6 +261,5 @@ Core adapters report what each machine can do. The shared module selects the fea
 Use rollback only for cores that pass restore, replay and timing tests.
 Keep player IDs, controller ports and USB roles separate.
 
-First verify shared-console play on two handhelds.
-Then put the existing link and phone modes behind the same interface, one at a time.
-Keep their current compatibility, pause, recovery and save tests during migration.
+The older saved Game Boy Link Cable flow still uses its own Gambatte adapter.
+Keep its compatibility, pause, recovery and save tests during migration.

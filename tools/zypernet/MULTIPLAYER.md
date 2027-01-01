@@ -1,0 +1,50 @@
+# Multiplayer
+
+The launcher uses one menu. ZyperNet manages a session between two handhelds.
+Diatom runs the game. The phone uses the Player 2 page.
+
+| What the players have | Where to start | How the game runs |
+|---|---|---|
+| Two handhelds and one Wi-Fi network | Host and Join, then Wi-Fi | Each runs its own copy. |
+| Two handhelds and no router | Host starts a hotspot. Guest joins it in Wi-Fi settings. | The same nearby session uses that network. |
+| Two handhelds and a USB data cable | Host and Join, then USB | USB power direction does not assign a player. |
+| A guest without a selected game | MENU > Connections > Multiplayer | The guest checks its library after pairing. |
+| A phone or a computer | Phone, then the Player 2 page | Browser controls P2. Wi-Fi, hotspot and USB network availability depend on the device. |
+| One USB controller | Controller | P1 uses the handheld. P2 uses the controller. |
+| One handheld and a game that takes turns | Take Turns on NES or SNES | Both ports read the same buttons. |
+| Two existing saves or compatible GB and GBC editions | Link Cable in a supported game | The existing Gambatte link keeps separate saves. |
+| A spectator | Share Screen | The viewer has no input. |
+
+## Starting a game
+
+Open Multiplayer from game details or the Game tab. Choose the equipment first.
+The note under the selected row explains the effect. B returns to the previous choice.
+The menu asks before it closes an active game for a fresh session.
+A failed save or stop cancels the new start.
+
+1. The host selects a game. The guest selects a game or joins from Connections.
+2. Compare the eight digits on both screens. Accept only if both screens match.
+3. The broker checks the core and game. It can find identical bytes under another name.
+4. If the guest needs a copy, the host and guest approve separately.
+   Send only games that you have permission to share. No save, BIOS or core travels with the game.
+5. The guest verifies the copy. Both sides must pass the checks before play.
+   Hold MENU and START to leave a shared session.
+
+## What runs on each side
+
+NES and SNES map P1 and P2 to one console on each handheld.
+GB, GBC and GBA use the linked mGBA core. Each handheld runs both machines
+and presents its own side. A browser gets P2 video and sound from the host.
+Both players use the same game in these fresh sessions.
+No peer video travels between handhelds.
+
+The broker stages the selected game in a private directory. A match uses temporary saves.
+Normal saves and resume files stay separate. Cancellation and disconnect remove the session files.
+The default single-player cores stay in place. The saved Game Boy Link Cable flow remains separate.
+
+## Checks
+
+Run `make check-zypernet` for protocol, broker and launcher tests.
+Run `make zypernet-core-test` with the ARM cores for the Diatom checks.
+The tests use original test programs. Test actual games, USB role changes,
+hotspot recovery and frame timing on two handhelds before release.
