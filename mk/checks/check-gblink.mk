@@ -19,7 +19,8 @@ CHECKS += check-gblink
 #| made twice or read as 0xFF; a cut between frames held before the next frame, the other within its
 #| own, and Keep Playing a Game Boy with no cable (0xFF to the side that clocks, the other waiting,
 #| no frame past half a second, no hold again), a link on again after; an unloaded game holding the
-#| other at once, then Quit); and, a run of its own (--reply-lost), a stand-in cable that drops the
+#| other at once, then Quit, here and in a pause of the other one's in the middle of a transfer: not a
+#| byte of the game's memory is another after it); and, a run of its own (--reply-lost), a stand-in cable that drops the
 #| slave's answer as it is pulled, its game having taken the transfer: both held, linked again, the
 #| master's transfer made again answered again with the slave's game taking nothing (numbered
 #| transfers), both games where they were; then two of Diatom's desktop build, each handed its end

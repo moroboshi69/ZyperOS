@@ -59,7 +59,10 @@
  *       on, the bytes whole both ways
  *   D   the client unloads its game: the server's, in its read, is held at
  *       once (no frame between), though a copy of the client's end is open
- *       still, and answers Quit
+ *       still, and answers Quit: its game stands where it was held, in the
+ *       middle of its transfer, and nothing of the rest of that frame runs
+ *       (it ran on with 0xFF for the byte that never came, and what runs
+ *       after the hold is not the game's)
  *
  * With --reply-lost, a run of its own, the first connection through a
  * stand-in cable (what one writes the other reads, unit by unit, as
@@ -76,6 +79,9 @@
  *       games go on where they were: each one's in less its count A's. A
  *       transfer taken twice moves both by one, the two games' bytes one
  *       off each other's from there
+ *   Q   the client pauses in the middle of a transfer, and the server's
+ *       player ends the game while it is held for that: nothing of it runs
+ *       any more, as in D
  *
  * Exit 0 when every phase holds. make check-gblink runs it once
  * tools/gblink-core.sh has built the core for the computer (the release
@@ -137,6 +143,7 @@ struct link_hold {
 /* R's run (--reply-lost) */
 #define T_R_DROP     5000   /* the cable drops the next reply, and is pulled */
 #define T_R_UP      (T_R_DROP + 1000)
+#define T_Q_PAUSE    9500   /* the client pauses, mid-transfer: the server answers Quit */
 #define T_R_LAST    10000   /* a hold from here on is the run's end: Quit */
 #define T_R_END_C   10500
 #define T_R_END_S   11500
@@ -172,6 +179,9 @@ typedef struct {
 	int dropped, drop_value;
 	long long drop_at, drop_us;
 	int resent[2];
+	/* The bytes of the server's memory that are others once the frame that it
+	 * answered Quit in is over, D's or Q's (-1: it never did) */
+	int quit_moved;
 } shared;
 static shared *g_sh;
 
@@ -190,6 +200,13 @@ static long long g_ends[ENDS], g_starts[ENDS];
 static unsigned g_nends;
 static bool g_quit;                 /* answered Quit: the game ends */
 static unsigned char *g_wram;
+static unsigned char g_held[0x2000];    /* the game's memory as it answered so */
+
+static void quit_now(void)
+{
+	g_quit = true;
+	memcpy(g_held, g_wram, sizeof g_held);
+}
 
 static long long now_ms(void)
 {
@@ -280,11 +297,18 @@ static bool env(unsigned cmd, void *data)
 		p.revents = 0;
 		g_sh->holds[me()]++;
 		printf("%s %5lld held: the other game paused\n", g_role, in);
-		poll(&p, 1, 20000);
+		poll(&p, 1, g_r && g_server ? 200 : 20000);
 		out = now_ms() - g_t0;
 		if (!g_sh->hold_in[me()]) {
 			g_sh->hold_in[me()] = in;
 			g_sh->hold_out[me()] = out;
+		}
+		/* Q: its player ends it meanwhile */
+		if (g_r && g_server) {
+			quit_now();
+			lh->result = 0;
+			printf("%s %5lld Quit\n", g_role, out);
+			return true;
 		}
 		printf("%s %5lld goes on\n", g_role, out);
 		lh->result = 1;
@@ -322,7 +346,7 @@ static bool env(unsigned cmd, void *data)
 		       ans == 'A' ? "Link Again" : ans == 'K' ? "Keep Playing" : "Quit");
 		if (ans == 'A') link_given();
 		if (ans == 'K') g_link_use(-1);
-		g_quit = ans == 'Q';
+		if (ans == 'Q') quit_now();
 		lh->result = ans != 'Q';
 		return true;
 	}
@@ -528,7 +552,7 @@ static int side(const char *core, bool server, long long t0, long long unload_ms
 		 * out inside link_pause, and the other side's hold, stamped as
 		 * it reads them, came before a stamp taken after (H1 failed on a
 		 * busy computer, the server held at 4506 by a pause stamped 4507) */
-		if (tl && !server && !h1 && t >= T_H1_PAUSE) {
+		if (!server && !h1 && t >= (g_r ? T_Q_PAUSE : T_H1_PAUSE)) {
 			int fd = g_conn[g_given], avail = 0;
 			long long w0 = now_ms();
 
@@ -542,7 +566,7 @@ static int side(const char *core, bool server, long long t0, long long unload_ms
 			printf("%s %5lld paused (its menu), %d bytes of a transfer waiting\n", g_role,
 			       g_sh->pause_at[1], avail);
 		}
-		if (!server && paused && t >= T_H1_GO) {
+		if (tl && !server && paused && t >= T_H1_GO) {
 			g_sh->go_at[1] = now_ms() - t0;
 			link_pause(false);
 			paused = false;
@@ -584,6 +608,12 @@ static int side(const char *core, bool server, long long t0, long long unload_ms
 
 			run();
 			frames++;
+			if (g_quit && g_server) {
+				size_t i;
+
+				g_sh->quit_moved = 0;
+				for (i = 0; i < sizeof g_held; i++) g_sh->quit_moved += g_wram[i] != g_held[i];
+			}
 			g_starts[g_nends % ENDS] = began;
 			g_ends[g_nends++ % ENDS] = now_us();
 		}
@@ -697,6 +727,13 @@ static bool holds_ok(void)
 }
 
 /* The holds for a link lost, from what both sides saw */
+static bool stood_still(void)
+{
+	printf("Quit %s: %d bytes of the server's memory changed after its player ended the game\n",
+	       g_sh->quit_moved ? "FAIL" : "ok", g_sh->quit_moved);
+	return !g_sh->quit_moved;
+}
+
 static bool losts_ok(void)
 {
 	const shared *x = g_sh;
@@ -752,7 +789,7 @@ static bool losts_ok(void)
 	       e[1] >= 0 ? x->lost_gap[1][e[1]] : -1);
 	printf("D %s: the server held %d times, at %lld (%d frames after the unload), Quit; the client %d\n",
 	       ok_d ? "ok" : "FAIL", nd, d >= 0 ? x->lost_at[0][d] : -1, d >= 0 ? x->lost_gap[0][d] : -1, nd_c);
-	return conns && !early && ok_b && ok_c && ok_e && ok_d;
+	return stood_still() && conns && !early && ok_b && ok_c && ok_e && ok_d;
 }
 
 /* R, from what both sides saw: one reply dropped; no hold before it; then
@@ -783,7 +820,9 @@ static bool reply_lost_ok(void)
 	       "the server held %d times, first at %lld, the client %d, first at %lld, Link Again; "
 	       "answers sent again: client %d, server %d\n", ok ? "ok" : "FAIL", x->dropped, x->drop_value,
 	       x->drop_at, early, n[0], first[0], n[1], first[1], x->resent[1], x->resent[0]);
-	return ok;
+	printf("Q %s: the server held %d times for the other's pause, in a transfer\n",
+	       x->holds[0] == 1 ? "ok" : "FAIL", x->holds[0]);
+	return stood_still() && ok && x->holds[0] == 1;
 }
 
 int main(int argc, char **argv)
@@ -803,6 +842,7 @@ int main(int argc, char **argv)
 	g_sh = mmap(NULL, sizeof *g_sh, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
 	if (g_sh == MAP_FAILED) { perror("mmap"); return 2; }
 	memset(g_sh, 0, sizeof *g_sh);
+	g_sh->quit_moved = -1;
 	for (i = 0; i < CONNS; i++) {
 		if (!link_pair(pair)) { perror("the connections"); return 2; }
 		ends[0][i] = pair[0];

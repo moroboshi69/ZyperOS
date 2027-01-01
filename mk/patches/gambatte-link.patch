@@ -495,11 +495,10 @@ Link Cable between two handhelds (ZyperOS, src/zypernet/launcher/link.h).
  
     input_poll_cb();
     update_input_state();
-@@ -2938,6 +2881,19 @@
-       int16_t i16[2 * SOUND_BUFF_SIZE];
+@@ -2939,6 +2882,21 @@
     } static sound_buf;
     unsigned samples = SOUND_SAMPLES_PER_RUN;
-+
+ 
 +#ifdef HAVE_NETWORK
 +   /* ZyperOS: a link given or ended since the last frame, and the other one
 +    * gone while this game was off the link (its menu open, a game that links
@@ -508,13 +507,30 @@ Link Cable between two handhelds (ZyperOS, src/zypernet/launcher/link.h).
 +   if (gb_link_on)
 +   {
 +      gb_net_serial.frame();
++      if (gb_net_serial.over())
++         return;
 +      gb_link_on = gb_net_serial.running();
 +      gb.setSerialIO(gb_link_on ? &gb_net_serial : NULL);
 +   }
 +#endif
- 
++
     while (gb.runFor(video_buf, VIDEO_PITCH, sound_buf.u32, SOUND_BUFF_SIZE, samples) == -1)
     {
+       if (use_cc_resampler)
+@@ -2954,6 +2912,13 @@
+ 
+       libretro_samples_count += samples;
+       samples = SOUND_SAMPLES_PER_RUN;
++#ifdef HAVE_NETWORK
++      /* ZyperOS: the player ended the game while the link held it, and it
++       * stands where it was (mk/patches/gambatte-link.patch): no more of
++       * this frame, and no picture of it */
++      if (gb_net_serial.over())
++         return;
++#endif
+    }
+ #ifdef DUAL_MODE
+    while (gb2.runFor(video_buf + GB_SCREEN_WIDTH, VIDEO_PITCH, sound_buf.u32, samples) == -1) {}
 --- a/libgambatte/libretro/libretro_core_options.h
 +++ b/libgambatte/libretro/libretro_core_options.h
 @@ -50,11 +50,6 @@
@@ -866,7 +882,7 @@ Link Cable between two handhelds (ZyperOS, src/zypernet/launcher/link.h).
  
 --- a/libgambatte/libretro/net_serial.cpp
 +++ b/libgambatte/libretro/net_serial.cpp
-@@ -6,289 +6,702 @@
+@@ -6,289 +6,706 @@
  #include <unistd.h>
  #include <errno.h>
  #include <sys/types.h>
@@ -1026,6 +1042,7 @@ Link Cable between two handhelds (ZyperOS, src/zypernet/launcher/link.h).
 -, port_(12345)
 -, hostname_()
 -, server_fd_(-1)
++, over_(false)
  , sockfd_(-1)
 -, lastConnectAttempt_(0)
 +, given_(-1)
@@ -1166,6 +1183,7 @@ Link Cable between two handhelds (ZyperOS, src/zypernet/launcher/link.h).
 +	if (gambatte_link_hold_wait(sockfd_) == 0) {
 +		gambatte_log(RETRO_LOG_INFO, "GameLink: the game ends while the other is paused\n");
 +		stop();
++		over_ = true;
  		return false;
  	}
 -	if (sockfd_ < 0 && throttle) {
@@ -1240,6 +1258,7 @@ Link Cable between two handhelds (ZyperOS, src/zypernet/launcher/link.h).
 +		return true;
 +	}
 +	stop();
++	over_ = on == 0;
 +	gambatte_log(RETRO_LOG_INFO, "GameLink: %s\n", on == 0 ? "the game ends" : "no link: the game goes on alone");
 +	return false;
 +}
@@ -1316,6 +1335,7 @@ Link Cable between two handhelds (ZyperOS, src/zypernet/launcher/link.h).
  	}
 +	number_ = answered_ = answered_number_ = false;
 +	answer_ = 0;
++	over_ = false;
 +}
  
 -	return true;
@@ -1746,7 +1766,7 @@ Link Cable between two handhelds (ZyperOS, src/zypernet/launcher/link.h).
  
  class NetSerial : public gambatte::SerialIO
  {
-@@ -15,27 +16,93 @@
+@@ -15,27 +16,97 @@
  		NetSerial();
  		~NetSerial();
  
@@ -1767,6 +1787,9 @@ Link Cable between two handhelds (ZyperOS, src/zypernet/launcher/link.h).
 +		 * the other one gone while this game was off the link (gone()) */
 +		void frame();
 +		bool running() const { return !is_stopped_; }
++		/* The player ended the game in a hold: it runs no further, until
++		 * its stop() */
++		virtual bool over() const { return over_; }
 +
 +		/* ZyperOS: the core's lock (libretro.cpp's LinkLock), held by
 +		 * the frontend's thread through each retro_run and each call that
@@ -1802,6 +1825,7 @@ Link Cable between two handhelds (ZyperOS, src/zypernet/launcher/link.h).
 -		bool is_server_;
 -		int  port_;
 -		std::string hostname_;
++		bool over_;            /* over() */
 +		int sockfd_;           /* the connection with the other one's game */
 +		int given_;            /* the next one (use()), -1 for none */
 +		bool given_any_;       /* use() was called and is not taken yet */
@@ -1865,7 +1889,31 @@ Link Cable between two handhelds (ZyperOS, src/zypernet/launcher/link.h).
  	void setSaveDir(std::string const &sdir) {
 --- a/libgambatte/src/gambatte-memory.cpp
 +++ b/libgambatte/src/gambatte-memory.cpp
-@@ -181,8 +181,11 @@
+@@ -162,6 +162,15 @@
+ 		: (cc & ~0xFFul) + 0x200 * 8);
+ }
+ 
++/* The player ended the game while the link held it, in the middle of a frame
++ * (ZyperOS, mk/patches/gambatte-link.patch): this instruction is its last.
++ * The rest of the frame ran on with 0xFF for the byte it waited for, which
++ * nobody sent: what runs after the hold is not the game's. */
++void Memory::stopIfOver(unsigned long const cc) {
++	if (serial_io_ != 0 && serial_io_->over())
++		intreq_.setEventTime<intevent_end>(cc);
++}
++
+ void Memory::checkSerial(unsigned long const cc) {
+ 	// Periodically checks if serial data is received
+ 	if ((serial_io_ != 0) &&
+@@ -172,6 +181,7 @@
+ 		if (serial_io_->check(ioamhram_[0x101], data, fastCgb)) {
+ 			startSerialTransfer(cc, data, fastCgb);
+ 		}
++		stopIfOver(cc);
+ 	}
+ }
+ #endif
+@@ -181,8 +191,11 @@
  		if (intreq_.eventTime(intevent_serial) <= cc) {
  #ifdef HAVE_NETWORK
  			bool fire = ((ioamhram_[0x102] & 0x80) == 0x80);
@@ -1878,7 +1926,7 @@ Link Cable between two handhelds (ZyperOS, src/zypernet/launcher/link.h).
  #else
           ioamhram_[0x101] = (((ioamhram_[0x101] + 1) << serialCnt_) - 1) & 0xFF;
  #endif
-@@ -199,8 +202,12 @@
+@@ -199,8 +212,12 @@
  			int const targetCnt = serialCntFrom(intreq_.eventTime(intevent_serial) - cc,
  #ifdef HAVE_NETWORK
  			                                    serialize_is_fastcgb_);
@@ -1892,6 +1940,26 @@ Link Cable between two handhelds (ZyperOS, src/zypernet/launcher/link.h).
  #else
                                               ioamhram_[0x102] & isCgb() * 2);
           ioamhram_[0x101] = (((ioamhram_[0x101] + 1) << (serialCnt_ - targetCnt)) - 1) & 0xFF;
+@@ -693,6 +710,7 @@
+ 			if (serial_io_ != 0)
+ 				receivedByte = serial_io_->send(ioamhram_[0x101], (data & isCgb() * 2));
+ 			startSerialTransfer(cc, receivedByte, (data & isCgb() * 2));
++			stopIfOver(cc);
+       }
+ #else
+ 		if ((data & 0x81) == 0x81)
+--- a/libgambatte/src/gambatte-memory.h
++++ b/libgambatte/src/gambatte-memory.h
+@@ -140,6 +140,9 @@
+ 	void setSerialIO(SerialIO* serial_io) { serial_io_ = serial_io; }
+ #endif
+ 	void setEndtime(unsigned long cc, unsigned long inc);
++#ifdef HAVE_NETWORK
++	void stopIfOver(unsigned long cc);
++#endif
+ 	void setSoundBuffer(uint_least32_t *buf, std::size_t size) { psg_.setBuffer(buf, size); }
+ 	std::size_t fillSoundBuffer(unsigned long cc);
+ 
 --- a/libgambatte/src/gambatte.cpp
 +++ b/libgambatte/src/gambatte.cpp
 @@ -107,6 +107,10 @@
@@ -1905,3 +1973,15 @@ Link Cable between two handhelds (ZyperOS, src/zypernet/launcher/link.h).
  #endif
  
  void *GB::savedata_ptr() { return p_->cpu.savedata_ptr(); }
+--- a/libgambatte/src/serial_io.h
++++ b/libgambatte/src/serial_io.h
+@@ -28,6 +28,9 @@
+ 
+ 		virtual bool check(unsigned char out, unsigned char& in, bool& fastCgb) = 0;
+ 		virtual unsigned char send(unsigned char data, bool fastCgb) = 0;
++		/* The game ends, and runs no further than where the link held it
++		 * (ZyperOS, mk/patches/gambatte-link.patch) */
++		virtual bool over() const = 0;
+ };
+ 
+ }
