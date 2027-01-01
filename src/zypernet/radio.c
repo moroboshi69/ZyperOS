@@ -1,6 +1,32 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "radio.h"
 
+#ifdef __linux__
+#include <linux/sched/types.h>
+#include <linux/sched.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
+
+/* A short normal-class slice lets the dedicated DS browser broker
+ * service short bursts under contention on EEVDF. Preserve the existing
+ * policy, nice level and CPU affinity. No real-time policy or extended
+ * wireless timeout. Older kernels can keep the system default. */
+bool zn_radio_short_slice(void)
+{
+#if defined(__linux__) && defined(SYS_sched_getattr) && defined(SYS_sched_setattr)
+	struct sched_attr attr = { .size = sizeof attr };
+	if (syscall(SYS_sched_getattr, 0, &attr, sizeof attr, 0) ||
+	    attr.sched_policy != SCHED_NORMAL || !attr.sched_runtime) return false;
+	const unsigned slice_ns = 200000;
+	if (attr.sched_runtime <= slice_ns) return true;
+	attr.sched_runtime = slice_ns;
+	return syscall(SYS_sched_setattr, 0, &attr, 0) == 0;
+#else
+	return false;
+#endif
+}
+
 /* The DS adapter owns the emulated timestamps (bytes 8..15, big-endian
  * microseconds) and the radio payload. Neither is rewritten or clocked by
  * the network. A reply is addressed to the other player. Broadcast

@@ -18,6 +18,9 @@ typedef struct {
 
 enum { ZN_DS_VERSION = 2, ZN_DS_HEADER = 16, ZN_DS_MAX = ZN_DS_HEADER + 2048 };
 extern const zn_radio_profile zn_ds_radio;
+/* Linux normal-class latency hint for the one-shot DS broker only.
+ * The protocol and all deadlines are identical without it. */
+bool zn_radio_short_slice(void);
 
 /* An adapter with different packet rules can supply another profile.
  * Descriptors stay with the caller. A broken or invalid stream is fatal. */

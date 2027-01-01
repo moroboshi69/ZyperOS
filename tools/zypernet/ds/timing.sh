@@ -7,7 +7,9 @@ root=$(CDPATH='' cd "$(dirname "$0")/../../.." && pwd)
 core=${ZYPERNET_DS:-${ZYPEROS_VENDOR:-$root/vendor}/cores/dsperate_zypernet_libretro.so}
 image=${ZYPERNET_DS_IMAGE:-zyperos-ubuntu-ci:e1f89d9ab0ee}
 [ -f "$core" ] || { echo "Missing $core" >&2; exit 1; }
-docker run --pull=never --rm --network=none --platform=linux/arm64 --read-only \
+# Set ZYPERNET_DS_CPUS to an available CPU list (for example 0-3).
+# The default retains the normal container affinity.
+docker run ${ZYPERNET_DS_CPUS:+--cpuset-cpus="$ZYPERNET_DS_CPUS"} --pull=never --rm --network=none --platform=linux/arm64 --read-only \
     --user=1000:1000 --tmpfs=/tmp:rw,exec,nosuid -w /code \
     -v "$root/tools/zypernet:/code/tools/zypernet:ro" -v "$root/src:/code/src:ro" \
     -v "$root/diatom/src:/code/diatom/src:ro" -v "$root/diatom/include:/code/diatom/include:ro" \

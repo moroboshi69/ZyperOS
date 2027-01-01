@@ -154,6 +154,35 @@ All 40 direct misses in version 1 came from one run.
 The different conditions and the small sample do not isolate the effect of CPU load.
 A missed slot can result from late processing even when the network delivers the reply.
 
+### DS browser broker under CPU load
+
+The DS browser broker only checks its HTTP listener when it has work during play.
+A buffered WebSocket message can start another turn immediately.
+The broker requests a short normal scheduling slice on Linux when the kernel supports it.
+The request applies to the broker process only. It keeps its normal priority and CPU affinity.
+See the [Linux scheduler documentation](https://docs.kernel.org/scheduler/sched-eevdf.html).
+Other kernels keep their normal scheduling.
+The wireless timeout, emulated timestamps, input sampling and picture quality stay the same.
+
+The following comparison used a Linux ARM64 VM and the 180-frame association test.
+Each run scored 175 commands. We alternated builds and counted all runs in the comparison.
+The times are means of the host's per-run median and 95th percentile.
+They measure the interval from the input poll to the video callback.
+They exclude touch delivery, waits before the poll, scanout and the physical screen.
+
+| Browser and native host | Original misses | Updated misses | Median before / after | 95th percentile before / after |
+|---|---:|---:|---:|---:|
+| Separate CPU sets, six runs each | 7 / 1050 | 2 / 1050 | 5.91 / 5.59 ms | 12.65 / 12.65 ms |
+| Same CPU set, ten runs each | 181 / 1750 | 168 / 1750 | 18.74 / 19.19 ms | 27.43 / 27.95 ms |
+
+For the separate sets, two load workers shared two CPUs with the host and broker.
+Chromium used the other two CPUs. For the shared set, four workers competed with both players on four CPUs.
+In one shared batch the new build missed 43 of 700 replies. The previous build missed 19.
+Other batches improved. These runs do not establish a consistent latency improvement.
+The unchanged direct path between two native instances missed zero of 700 slots in one four-CPU stress run.
+The earlier results show that a more heavily loaded host can still miss deadlines.
+None of these measurements establishes zero misses on a real link.
+
 Test two physical handhelds with Wi-Fi, USB and a hotspot. Check the game lobby, stylus, audio, power and disconnection.
 Measure delay and packet loss over a private wide-area connection before enabling an internet service.
 DS games can miss their own reply deadlines even when a relay delivers every byte.

@@ -485,7 +485,15 @@ if __name__ == '__main__':
     cli.add_argument('--stall-ms', type=int, default=0,
                      help='pause only the association test worker at frames 24, 48, 72 and 96')
     cli.add_argument('--native', type=Path, help='also run the native DS host from web/native.c')
+    cli.add_argument('--association-only', action='store_true', help='time a browser joining a native host')
+    cli.add_argument('--load-workers', type=int, default=0, help='competing CPU workers during the timing test (0..4)')
     opts = cli.parse_args()
+    if opts.association_only and opts.stall_ms:
+        cli.error('use --stall-ms separately from --association-only')
+    if opts.association_only and not opts.native:
+        cli.error('--association-only requires --native')
+    if not 0 <= opts.load_workers <= 4 or (opts.load_workers and not opts.association_only):
+        cli.error('--load-workers requires --association-only and a count from 0 to 4')
     if not 0 <= opts.stall_ms <= 128 or (opts.stall_ms and not opts.native):
         cli.error('--stall-ms needs --native and a delay of 0 to 128 ms')
     with tempfile.TemporaryDirectory(prefix='ds-web-') as directory:
@@ -499,6 +507,15 @@ if __name__ == '__main__':
         for name in ['ds.js', 'ds.wasm']:
             shutil.copyfile(wasm_dir() / name, temp / 'web/ds' / name)
         play.CHROME_FLAGS.append('--host-resolver-rules=MAP zyperos.local 127.0.0.1')
+        if opts.association_only:
+            from timing import pressure
+            with pressure(opts.load_workers):
+                app = play.Browser(play.rs.CHROME, temp / 'profile')
+                try:
+                    session(temp, opts, app, 'association')
+                finally:
+                    app.close()
+            raise SystemExit(0)
         app = play.Browser(play.rs.CHROME, temp / 'profile')
         try:
             for name in ['decline', 'corrupt', 'cancel', 'display', 'radio']:

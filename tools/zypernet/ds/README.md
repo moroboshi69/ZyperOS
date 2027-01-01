@@ -95,5 +95,19 @@ Set `ZYPERNET_DS` to select an adapter and `ZYPERNET_DS_IMAGE` to select a local
 The two processes communicate through separate brokers over loopback.
 The test runs both direct discovery and the private relay by default.
 Each JSON line reports the actual start offset, host slot results, client commands and ACKs, frame rates and exit codes.
+The two `poll_to_video_us` fields give median and 95th percentile times in microseconds.
+They measure the emulator's input poll through its next video callback.
+They do not measure physical input latency.
+
+Add up to four competing CPU workers. Use CPU numbers available to the local container.
+The test stops the workers on exit. The default starts no load workers.
+
+```sh
+ZYPERNET_DS_CPUS=0-3 sh tools/zypernet/ds/timing.sh --load-workers 4 --routes direct --skew-ms 0 8 13 natural
+```
+
+For the browser, add `--association-only --load-workers 4` to the complete browser test with `--native`.
+The probe reports `POLL` in microseconds and `RADIO` in successful and missed slots.
+Use the same CPU assignment and application versions for each comparison.
 A missed slot means that the emulated DS did not accept a reply for that command.
 It does not prove a network packet was lost. See the [browser test](web/README.md#complete-browser-test) and [results](../ROOMS.md#evidence-and-remaining-tests).

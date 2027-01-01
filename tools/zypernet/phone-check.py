@@ -97,12 +97,16 @@ def ws(address, origin=None, host=None, status=101):
     return sock
 
 
-def send(s, data, op=1):
+def record(data, op=1):
     if isinstance(data, str): data = data.encode()
     key = os.urandom(4)
     size = len(data)
     length = bytes([128 | size]) if size < 126 else b'\xfe' + struct.pack('!H', size)
-    s.sendall(bytes([128 | op]) + length + key + bytes(b ^ key[i % 4] for i, b in enumerate(data)))
+    return bytes([128 | op]) + length + key + bytes(b ^ key[i % 4] for i, b in enumerate(data))
+
+
+def send(s, data, op=1):
+    s.sendall(record(data, op))
 
 
 def exact(s, n):
@@ -218,6 +222,22 @@ def room(zipped=False, decline=False, corrupt=False):
                 back = packet[:4] + b'\0' + packet[5:]
                 local.sendall(back)
                 assert recv(s) == back
+            # A partially received WebSocket packet and an ordinary
+            # HTTP visitor must not block the other radio direction.
+            cmd = bytes([68, 83, 2, 1, 0, 255, 9, 0]) + bytes(48)
+            reply = bytes([68, 83, 2, 2, 1, 0, 9, 1]) + bytes(48)
+            ack = bytes([68, 83, 2, 3, 0, 255, 9, 0]) + bytes(48)
+            chunk = record(reply, 2)
+            s.sendall(chunk[:5])
+            local.sendall(cmd)
+            assert recv(s) == cmd
+            assert get(addr, '/ds/ds-view.js')[0] == 200
+            s.sendall(chunk[5:] + record(b'test', 9) + record(packet, 2))
+            assert local.recv(4096) == reply
+            assert recv(s) == b'test'
+            assert local.recv(4096) == packet
+            local.sendall(ack)
+            assert recv(s) == ack
             if zipped:
                 send(s, back, 2)  # A web player may not claim the handheld's seat.
                 assert recv(s) == 'ERROR protocol'

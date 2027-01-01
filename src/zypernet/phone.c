@@ -346,6 +346,7 @@ static const char *produce(server *s, int64_t now, bool *moved)
 			s->game = fd;
 			if (fcntl(fd, F_SETFL, O_NONBLOCK)) return "connection";
 			s->state = PLAY;
+			if (!zn_radio_short_slice()) fprintf(stderr, "DS: using default broker scheduling\n");
 			text(s, "GO");
 			return NULL;
 		}
@@ -373,8 +374,12 @@ static const char *produce(server *s, int64_t now, bool *moved)
 
 static const char *loop(server *s)
 {
+	bool service_http = true;
 	for (;;) {
-		bool moved = httpd_poll(request, NULL, s) > 0;
+		/* Do not recheck an idle HTTP listener ahead of every radio
+		 * packet. A new accept wakes the same poll as the DS sockets. */
+		bool moved = (s->state != PLAY || service_http || httpd_conn_count()) &&
+		             httpd_poll(request, NULL, s) > 0;
 		int64_t now = millis();
 		if (s->state <= LOGIN && now - s->started >= SETUP_MS) return "connection";
 		if (s->state <= LOGIN && !s->pin_off &&
@@ -426,8 +431,13 @@ static const char *loop(server *s)
 			{ s->ws, s->end ? POLLOUT : s->queued ? 0 : POLLIN, 0 },
 			{ s->game, (s->end ? 0 : POLLIN) | (s->queued ? POLLOUT : 0), 0 }
 		};
-		int r = poll(p, 5, moved ? 0 : httpd_conn_count() ? 2 : 250);
+		/* Only a second WebSocket record already in userspace needs an
+		 * immediate turn. In PLAY, the kernel reports queued datagrams
+		 * and writable sockets without a second empty probe. */
+		bool immediate = moved && (s->state != PLAY || s->used);
+		int r = poll(p, 5, immediate ? 0 : httpd_conn_count() ? 2 : 250);
 		if (r < 0 && errno == EINTR) continue;
+		service_http = p[1].revents != 0;
 		if (r < 0 || (p[0].revents & (POLLHUP | POLLERR | POLLNVAL))) return "connection";
 		if (s->state > LOGIN && ((p[3].revents & (POLLHUP | POLLERR | POLLNVAL)) ||
 		    (s->end && (p[4].revents & (POLLHUP | POLLERR | POLLNVAL))))) return "connection";

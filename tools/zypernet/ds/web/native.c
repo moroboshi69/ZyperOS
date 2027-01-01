@@ -29,12 +29,26 @@ static bool environment(unsigned cmd, void *data) {
     return cmd == RETRO_ENVIRONMENT_SET_PIXEL_FORMAT || cmd == RETRO_ENVIRONMENT_SET_VARIABLES ||
            cmd == RETRO_ENVIRONMENT_SET_MEMORY_MAPS;
 }
-static void poll_pad(void) {}
+/* Monotonic input-poll to corresponding video callback, including stalls
+ * inside retro_run. This is not a physical button-to-panel measurement. */
+static int64_t now_us(void);
+static int64_t polled, *latency;
+static int samples, capacity;
+static int cmp_us(const void *a, const void *b) {
+    int64_t x = *(const int64_t *)a, y = *(const int64_t *)b;
+    return (x > y) - (x < y);
+}
+static void poll_pad(void) { polled = now_us(); }
 static int16_t button(unsigned port, unsigned device, unsigned index, unsigned id) {
     return !seat && !browser_host && !port && device == RETRO_DEVICE_JOYPAD && !index && id == RETRO_DEVICE_ID_JOYPAD_A;
 }
 static size_t audio(const int16_t *p, size_t n) { (void)p; return n; }
 static void video(const void *p, unsigned w, unsigned h, size_t pitch) {
+    if (latency) {
+        CHECK(polled && samples < capacity);
+        latency[samples++] = now_us() - polled;
+        polled = 0;
+    }
     CHECK(p && w == 256 && h == 384 && pitch == 1024);
 }
 
@@ -159,6 +173,9 @@ int main(int argc, char **argv) {
             CHECK(!r);
         }
     }
+    capacity = count;
+    latency = calloc(count, sizeof *latency);
+    CHECK(latency);
     int64_t started = now_us(), last = 0;
     if (control >= 0) CHECK(send(control, &started, sizeof started, MSG_NOSIGNAL) == sizeof started);
     for (int frame = 0; frame < count; ++frame) {
@@ -168,6 +185,13 @@ int main(int argc, char **argv) {
         retro_run();
         CHECK(retro_zypernet_radio_alive());
     }
+    int64_t elapsed = now_us() - started;
+    CHECK(samples == count);
+    qsort(latency, samples, sizeof *latency, cmp_us);
+    int64_t p50 = latency[(samples-1)/2], p95 = latency[(samples*95-1)/100];
+    free(latency);
+    latency = NULL;
+    fprintf(stderr, "POLL seat=%u p50_us=%lld p95_us=%lld\n", seat, (long long)p50, (long long)p95);
     const uint32_t *ram = retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
     CHECK(ram && retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM) >= 0x10000c);
     if (control >= 0) {
@@ -175,8 +199,8 @@ int main(int argc, char **argv) {
          * and received commands/ACKs on the guest. Report even zero
          * replies: dropped slots are measurements, never grounds for retry. */
         char line[160], release;
-        int n = snprintf(line, sizeof line, "%u %u %u %lld %lld %lld", seat, ram[0x40001], ram[0x40002],
-                         (long long)started, (long long)(last - started), (long long)(now_us() - started));
+        int n = snprintf(line, sizeof line, "%u %u %u %lld %lld %lld %lld %lld", seat, ram[0x40001], ram[0x40002],
+                         (long long)started, (long long)(last - started), (long long)elapsed, (long long)p50, (long long)p95);
         CHECK(n > 0 && (size_t)n < sizeof line && send(control, line, (size_t)n, MSG_NOSIGNAL) == n);
         barrier(control, &release, 1);
         CHECK(release == 'Q');
@@ -185,7 +209,7 @@ int main(int argc, char **argv) {
         CHECK(ram[0x40001] && ram[0x40002]);
     } else {
         fprintf(stderr, "RADIO counted=%u missed=%u elapsed_us=%lld\n", ram[0x40001], ram[0x40002],
-                (long long)(now_us()-started));
+                (long long)elapsed);
         CHECK(ram[0x40001] > 0);
     }
     atomic_store(&done, true);

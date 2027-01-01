@@ -162,13 +162,14 @@ def measure(stack, args, dirs, cores, skew):
         starts = {seat: observed(seat) for seat in controls}
     for index, s in controls.items():
         fields = s.recv(160).split()
-        if len(fields) != 6:
+        if len(fields) != 8:
             raise RuntimeError(f'no measurements from seat {index}')
-        seat, count, second, started, span, elapsed = map(int, fields)
+        seat, count, second, started, span, elapsed, p50, p95 = map(int, fields)
         if seat != index or started != starts[seat] or not 0 < span <= elapsed:
             raise RuntimeError('invalid timing record')
         # Frame zero runs immediately, so the span has 179 intervals.
-        timing = dict(frames=FRAMES, elapsed_us=elapsed, fps=round((FRAMES - 1) * 1e6 / span, 3))
+        timing = dict(frames=FRAMES, elapsed_us=elapsed, fps=round((FRAMES - 1) * 1e6 / span, 3),
+                      poll_to_video_us=dict(p50=p50, p95=p95))
         if not seat:
             results['host'] = dict(timing, success=count, missed=second, total=count + second)
         else:
@@ -205,6 +206,19 @@ def run(args, route, skew):
         return result
 
 
+@contextlib.contextmanager
+def pressure(workers):
+    if not 0 <= workers <= 4:
+        raise ValueError('expected 0..4 load workers')
+    # Keep load in separate processes. No stalls or corrections are
+    # injected into the emulator, the control socket or the transport.
+    with contextlib.ExitStack() as stack:
+        for _ in range(workers):
+            launch(stack, [sys.executable, '-c', 'while True: pass'],
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        yield
+
+
 def main():
     root = Path(__file__).resolve().parents[3]
     cli = argparse.ArgumentParser(description=__doc__)
@@ -214,7 +228,10 @@ def main():
     cli.add_argument('--routes', nargs='+', choices=('direct', 'relay'), default=['direct', 'relay'])
     cli.add_argument('--skew-ms', nargs='+', default=['0'], help='-40..40 ms or natural')
     cli.add_argument('--runs', type=int, default=1)
+    cli.add_argument('--load-workers', type=int, default=0, help='competing CPU workers, 0..4')
     args = cli.parse_args()
+    if not 0 <= args.load_workers <= 4:
+        cli.error('--load-workers must be 0..4')
     if platform.system() != 'Linux' or platform.machine() not in ('aarch64', 'arm64'):
         cli.error('use timing.sh for the offline Linux ARM64 runner')
     if not 1 <= args.runs <= 100:
@@ -230,16 +247,17 @@ def main():
         else:
             cli.error('invalid guest skew')
     core_sha = hashlib.sha256(args.core.read_bytes()).hexdigest()
-    for number in range(1, args.runs + 1):
-        for skew in skew_values:
-            for route in args.routes:
-                trial = run(args, route, skew)
-                print(json.dumps(dict(run=number, route=route, guest_skew_ms=skew if skew is not None else 'natural',
-                                      core_sha256=core_sha, **trial)), flush=True)
-                if any(trial['broker_exit']):
-                    raise RuntimeError('a broker exited with an error')
-                if trial['host']['total'] != SLOTS:
-                    raise RuntimeError(f'fixture did not finish {SLOTS} slots')
+    with pressure(args.load_workers):
+        for number in range(1, args.runs + 1):
+            for skew in skew_values:
+                for route in args.routes:
+                    trial = run(args, route, skew)
+                    print(json.dumps(dict(run=number, route=route, guest_skew_ms=skew if skew is not None else 'natural',
+                                          core_sha256=core_sha, load_workers=args.load_workers, **trial)), flush=True)
+                    if any(trial['broker_exit']):
+                        raise RuntimeError('a broker exited with an error')
+                    if trial['host']['total'] != SLOTS:
+                        raise RuntimeError(f'fixture did not finish {SLOTS} slots')
 
 
 if __name__ == '__main__':
