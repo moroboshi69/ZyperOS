@@ -12,7 +12,10 @@ CHECKS += check-site-p2
 #| scrolls the page; START pauses, SELECT begins again, out of view pauses; Reduce Motion; the
 #| valley at night on a dark page; each language has its page for the phone; from a small phone to
 #| a wide screen no sideways scroll, the phone whole on the screen and every part of the play page
-#| inside it; no script error (needs Chrome)
+#| inside it; no script error. The 3D handheld is on the page for the cases about the page as it
+#| comes, its sizes, day and night and a game played beside it, and its poster for the others, as
+#| where a browser has no WebGL: a runner with no GPU draws the model itself, 3 pictures a second,
+#| and that was nine tenths of the time (needs Chrome)
 
 check-site-p2:
 	@python3 tools/site-p2-check.py
