@@ -496,7 +496,7 @@ int gm_rows(const gm_ui *u, gm_tab t, menu_row *out, gm_bufs *b)
 		              /* Strength stops at 10% and 100%, heard by whether it
 		               * moved, and A does nothing on it */
 		              : ids[i] == GM_STRENGTH ? MENU_SND_NO_A
-		              /* Player 2's Left and Right turn Same Buttons, or deny
+		              /* Multiplayer's Left and Right turn Take Turns, or deny
 		               * while a friend's phone has player 2; A opens its page:
 		               * each heard from its handler */
 		              : ids[i] == GM_MULTIPLAYER ? MENU_SND_OWN : 0;

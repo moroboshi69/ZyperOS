@@ -131,7 +131,7 @@ def main():
                             device, code, every, "over a game" if every == "game" else "not there"))
                     # the game is a PlayStation one, which a second player can join
                     if ("player-2" in mine) != (every in ("game", "build", "cable-build")):
-                        fails.append("%s %s %s: Player 2's tile is %s" % (
+                        fails.append("%s %s %s: Multiplayer's tile is %s" % (
                             device, code, every, "there" if "player-2" in mine else "not there"))
                     for n, v in sorted(mine.items()):
                         if v["lost"]:

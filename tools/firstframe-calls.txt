@@ -43,7 +43,6 @@ btest_running only when boardtest_early is due
 btjob_main Bluetooth's slow work, a process of its own
 canvas_init
 capjoin_behind
-captive_wifi_qr
 card2_mount_path
 card2_shelf_first a second card's kept list on the first frame (src/card2_shelf.h): read from the system card, no scan of the second card, no wait for it
 card2_shelf_step
@@ -257,6 +256,7 @@ plat_sticks_pushed
 plat_usb_audio_present only at the very first start, right before the tutorial: its first look and sound at full
 plat_video_init
 plat_volume_set_pct only at the very first start, right before the tutorial: its first look and sound at full
+player2_shot_parse a flag of --shot: --player2, what the Multiplayer row says
 playing_clear_later notes the removal, which goes after the first frame
 playing_restore
 pm_after_run
@@ -268,14 +268,11 @@ port_quiet_hand
 port_rec_main the recording of a port, a process of its own
 portzip_shelf_due one flag, set only by portzip_tick
 portzip_tick starts only when late_work_may() says so
-pose_code a pose's flags alone (--player2, --shot): a start on a handheld has none
-pose_name a pose's flags alone (--player2, --shot): a start on a handheld has none
 power_button_load
 power_off
 prime_home
 prime_window
 printf
-private_name a pose's flags alone (--player2, --shot): a start on a handheld has none
 progress_popups_load
 putdown_home the shelf's one idle clock: a few compares
 putdown_home_light the light back up as the home is left

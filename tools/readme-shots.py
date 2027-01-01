@@ -196,13 +196,12 @@ SHOTS={
     # reached through it
     'sync':('demo','PS1',['--sync','devices-up-to-date']),
     'hotspot':('demo','PS1',['--hotspot','ZyperOS-7A2B','q7mx-3kpa','1 joined','waiting']),
-    # NES Player 2's page over a paused NES game (src/p2panel.h), on the
-    # handheld's own Wi-Fi: its code, nobody joined yet (the launcher's
-    # made-up frame behind it, not a game's)
-    'player2-hotspot':('demo','NES',['--screen','games','--player2','hotspot']),
-    # ...and Same Buttons in force, the cursor on it: the handheld's own
-    # buttons player 2's too, for a game played in turns
-    'player2-same':('demo','NES',['--screen','games','--player2','same']),
+    # Multiplayer's Phone or Computer (src/multiplayer_screen.c) on the
+    # handheld's own Wi-Fi: the network's code, nobody joined yet
+    'player2-hotspot':('demo','NES',['--screen','games','--multiplayer','n64-hotspot']),
+    # ...and Take Turns on: the handheld's own buttons player 2's too, for a
+    # game played in turns
+    'player2-same':('demo','NES',['--screen','games','--multiplayer','playing-turns']),
     # What a computer's cable can do, on a release image: Charge Only, Web
     # Portal and Flash Drive, with no development image's Developer (SSH)
     'usb-ask':('demo','PS1',['--usb-cable','1']),

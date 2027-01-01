@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """X is Quit on the in-game menu's own pages, as on its rows (DESIGN.md
-11.28's "X is Quit"): Core Settings (11.65), Player 2 (11.43) and the Link
+11.28's "X is Quit"): Core Settings (11.65), Multiplayer (11.43) and the Link
 Cable (11.72). Cheats (11.62) does the same and is not walked here: the stub's
 game has no cheats.
 
@@ -20,11 +20,10 @@ with Diatom's desktop build as the resident and Diatom's stub core standing
 in for the NES's (FCEUmm), whose options fill Core Settings, and for the
 Game Boy's Gambatte, the Link Cable's core. As every handheld in
 config/handhelds, for each page: a game runs, MENU opens the in-game menu, Down to the page's
-row and A opens the page (Player 2 and the Link Cable by the Multiplayer row's
-page); B there goes back to the menu, the game still
+row and A opens the page (the Link Cable by the Multiplayer row's list); B there goes back to the menu, the game still
 paused; A opens it again and X closes it and ends the game as Quit does,
-back on the shelf. The NES is a Same Buttons system, whose Player 2 page every
-handheld has whatever its profile's .player2 says (src/p2.c). The Link Cable as the Pixel 2 alone: desk mode is the
+back on the shelf. The NES has Multiplayer on every handheld, whatever its profile's .player2
+says (src/p2.c). The Link Cable as the Pixel 2 alone: desk mode is the
 USB-C cable's joiner there (ZYPEROS_DESK_LINK_CABLE=1), and the Brick's
 row is quiet with no Wi-Fi adapter, so it never opens. Each step reads the
 screen and focus (desk state) and the launcher's and Diatom's logs. Skips
@@ -87,7 +86,7 @@ STUB = ROOT / 'diatom/build/desktop/stubcore.so'
 BESIDE = 4      # handhelds beside each other
 
 SETTINGS, RESET = 'Core Settings', 'Reset Core Settings'
-# The row whose page has Player 2's choices and the Link Cable
+# The row whose list has every way for two, the Link Cable among them
 HUB = 'Multiplayer'
 BORDERS = 'Use Super Game Boy Borders (Restart)'
 SHELF = ('games', 'systems')
@@ -505,7 +504,7 @@ def walk(h, nes, gb, hidden):
         hidden_walk(h, nes, 'fceumm')
         return
     page_x(h, nes, 'fceumm', SETTINGS, 'coreopts: X on the page, Quit')
-    page_x(h, nes, 'fceumm', 'Player 2', 'player 2: X on the page, Quit', hub='Take Turns')
+    page_x(h, nes, 'fceumm', HUB, 'multiplayer: X on the page, Quit')
     pick_walk(h, nes, 'fceumm')
     reset_walk(h, nes, 'fceumm')
     shelf_reset_walk(h, nes, 'fceumm')

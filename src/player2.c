@@ -117,7 +117,7 @@ void player2_row_step(void)
 		uisound_play(DS_SOUND_DENY);
 		return;
 	}
-	/* Off, Same Buttons, and the USB pad while one is plugged in */
+	/* Off, Take Turns, and the USB pad while one is plugged in */
 	uisound_play((p2_usb_on() ? p2_usb_set(false) :
 	              !p2_same_on() ? p2_same_set(true) :
 	              plat_usb_pad() > 0 ? p2_usb_set(true) : p2_same_set(false)) ? DS_SOUND_MOVE : DS_SOUND_DENY);

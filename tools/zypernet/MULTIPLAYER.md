@@ -1,7 +1,7 @@
 # Multiplayer
 
-The launcher uses one menu for seven systems. ZyperNet manages a session between two handhelds.
-Diatom runs the game. The phone uses the Player 2 page.
+The launcher uses one menu and one set of pages for every system. ZyperNet manages a session between two handhelds.
+Diatom runs the game. The browser uses the Player 2 page (`res/web/play`), or runs its own DS (`res/web/ds`).
 
 | What the players have | Where to start | How the game runs |
 |---|---|---|
@@ -9,9 +9,9 @@ Diatom runs the game. The phone uses the Player 2 page.
 | Two handhelds and no router | Host starts a hotspot. Guest joins it in Wi-Fi settings. | The same nearby session uses that network. |
 | Two handhelds and a USB data cable | Host and Join, then USB | USB power direction does not assign a player. |
 | A guest without a selected game | MENU > Connections > Multiplayer | The guest checks its library after pairing. |
-| A phone or a computer on NES, SNES, N64, GB, GBC or GBA | Phone or Computer, then the Player 2 page | Browser controls P2. Wi-Fi, hotspot and USB network availability depend on the device. |
+| A phone or a computer on NES, SNES, N64, GB, GBC or GBA | Phone or Computer, then Wi-Fi, hotspot or USB | Browser controls P2. Wi-Fi, hotspot and USB network availability depend on the device. |
 | A USB controller on NES, SNES, N64, GB, GBC or GBA | USB Controller | P1 uses the handheld. P2 uses the controller. The handheld must support USB controllers. |
-| One handheld and a game that takes turns | Take Turns on NES or SNES | Both ports read the same buttons. |
+| One handheld and a game that takes turns | Take Turns, on a system of `SAME_SYSTEMS` in `src/p2.c` | Both ports read the same buttons. |
 | Two existing saves or compatible GB and GBC editions | Link Cable in a supported game | The existing Gambatte link keeps separate saves. |
 | Two handhelds with a Nintendo DS game | Two Handhelds, then Host and Join | Both players open local wireless in the game. |
 | A handheld and a browser for Nintendo DS | Phone or Computer, then Wi-Fi, hotspot or USB | The host approves the game copy. A WebAssembly worker runs the guest DS. |
@@ -39,6 +39,11 @@ It passes that connection to Player 2 after the save. A USB controller must stil
 The separate Game Boy Link Cable route checks for its adapter or cable before it offers a core restart.
 For NES, SNES and N64, an extra controller or a phone can join the running game.
 
+On the code page, **B** stops the connection and **MENU** returns to the game and leaves it waiting.
+A browser that joins while the page or the menu is open closes both, and the game goes on.
+The menu opens on the way last used on the network. Wi-Fi asks for the PIN. The hotspot and the cable do not.
+A DS asks for its eight-digit PIN on each way.
+
 For two handhelds, follow these steps.
 
 1. The host selects a game. The guest selects a game or joins from Connections.
@@ -59,7 +64,8 @@ and presents its own side. A browser gets P2 video and sound from the host.
 Both players use the same game in these fresh sessions.
 No peer video travels between handhelds.
 The launcher uses a two-frame input delay on these six systems.
-On other systems with two controller ports, the existing **Player 2** row still offers the supported local controls.
+On other systems with two controller ports, the same **Multiplayer** row offers **USB Controller** and **Take Turns**.
+The list has only the rows that the game, its core and the handheld can do (`hub_rows` in `src/multiplayer_screen.c`).
 
 The broker stages the selected game in a private directory. A match uses temporary saves.
 Normal saves and resume files stay separate. Cancellation and disconnect remove the session files.

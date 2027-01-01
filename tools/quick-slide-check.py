@@ -8,9 +8,8 @@ The host launcher draws the sheet at single moments of the slide (--phase),
 headless, on a 4:3 canvas and on a wide one. With the cursor on Wi-Fi's tile a
 long network's name stands still for the first 1.4 seconds and is elsewhere
 after them, and nothing but that line changes. With the cursor on another tile
-it is cut and stands still, and so does a short name under the cursor. Player
-2's "Phone · Connected" has all its words, and slides where the tile is too
-narrow for them. And by the sheet's own rule for a frame (`paced`) none is
+it is cut and stands still, and so does a short name under the cursor.
+Multiplayer's "Connected" stands still with a browser in. And by the sheet's own rule for a frame (`paced`) none is
 drawn while nothing slides, nor in the rest before a slide.
 """
 import importlib.util
@@ -97,7 +96,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         card = Path(tmp) / "card"
         R.demo_card(card, None, {"artwork": {}})
-        for device, phone in (("r36s", True), ("smartpro", False)):
+        for device in ("r36s", "smartpro"):
             said = one(fails, card, device, "a long name under the cursor", "PS1", ["net=" + LONG, "on=wifi"], (), "wifi",
                        True)
             if ("slides under the cursor", LONG) not in said:
@@ -107,10 +106,8 @@ def main():
             said = one(fails, card, device, "a short name under the cursor", "PS1", ["net=" + SHORT, "on=wifi"], (),
                        "wifi", False)
             fails += ["%s: with short names, %s: %s" % (device, how, text) for how, text in said]
-            said = one(fails, card, device, "Player 2 with a phone", "SFC", ["game", "on=player-2"],
-                       ("--player2", "connected"), "player-2", phone)
-            if phone and ("slides under the cursor", "Phone · Connected") not in said:
-                fails.append("%s: Player 2's line has not all its words: %s" % (device, said))
+            one(fails, card, device, "Multiplayer with a browser", "SFC", ["game", "on=player-2"],
+                ("--player2", "connected"), "player-2", False)
     for f in fails:
         print("FAIL " + f)
     if not fails:

@@ -145,8 +145,8 @@ typedef struct quick_tile {
 	/* ...and where they are made and not strings (Auto Off's times): the
 	 * longest of them in units, measured with quick_word_w. NULL none. */
 	int (*says_w)(app *a);
-	/* A line of its state that says two things at once ("Phone ·
-	 * Connected"), at its longest, in units. Its tile has a wide place for
+	/* A line of its state that may be longer than a word of a tile (a
+	 * network's name, "Abwechselnd spielen"), at its longest, in units. Its tile has a wide place for
 	 * it, and where that is still too narrow the line slides while the
 	 * cursor is on the tile, as a name does. NULL none. */
 	int (*slides_w)(app *a);

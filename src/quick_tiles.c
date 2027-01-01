@@ -538,6 +538,16 @@ static void multiplayer_state(app *a, quick_where where, quick_state *out)
 	out->line = gm_multiplayer_value(who, p2_row_state());
 }
 
+/* The two choices' names are the list's own, longer than a tile's word in
+ * some languages ("Abwechselnd spielen"): the longer of them */
+static int multiplayer_slides(app *a)
+{
+	const int turns = quick_word_w(T(S_MULTIPLAYER_TURNS)), pad = quick_word_w(T(S_MULTIPLAYER_CONTROLLER));
+
+	(void)a;
+	return turns > pad ? turns : pad;
+}
+
 /* The row's page over the game. X on it is Quit, as from the menu's row; left
  * with B, the sheet is there again. */
 static quick_result multiplayer_press(app *a, quick_where where)
@@ -552,7 +562,7 @@ static quick_result multiplayer_press(app *a, quick_where where)
 
 const quick_tile quick_tile_multiplayer = {
 	.id = QUICK_PLAYER2, .kind = QUICK_KIND_ACTION, .name = S_MULTIPLAYER_ROW, .mark = "pad",
-	.says = (const str_id[]){ S_MENU_OFF_TITLE, S_MULTIPLAYER_TURNS, S_MULTIPLAYER_CONTROLLER,
-	                          S_PLAYER2_WAITING, S_PLAYER2_CONNECTED, S_COUNT },
+	.says = (const str_id[]){ S_MENU_OFF_TITLE, S_PLAYER2_WAITING, S_PLAYER2_CONNECTED, S_COUNT },
+	.slides_w = multiplayer_slides,
 	.has = multiplayer_has, .state = multiplayer_state, .press = multiplayer_press,
 };

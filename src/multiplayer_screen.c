@@ -842,7 +842,12 @@ static mp_action hub(app *a, SDL_Texture *bg, const char *tag, const mp_action *
 	player2_way_look();   /* the network's own way is known by the next page */
 	flush_buttons(a);
 	while (input(a, power, false)) {
-		if (bg && a->in.pressed[IN_X]) { picked = MP_QUIT; break; }
+		if (g_in_game_menu && a->in.pressed[IN_X]) {
+			uisound_play(DS_SOUND_ACCEPT);
+			fprintf(stderr, "multiplayer: X on the page, Quit\n");
+			picked = MP_QUIT;
+			break;
+		}
 		int step = in_repeat_axis(&a->in, IN_UP, IN_DOWN);
 		if (step) {
 			in_button b = step < 0 ? IN_UP : IN_DOWN;
@@ -1361,13 +1366,13 @@ void multiplayer_shot(app *a, const char *kind)
 		w.playing = strstr(step, "playing") != NULL;
 		if (!strcmp(step, "returns")) { s.stage = MP_WAIT; w.waits = true; w.joins = pose_name("MyHome"); }
 		if (!strcmp(step, "lost")) { s.stage = MP_ERROR; s.error = MP_NETWORK; }
-		const char *at = w.hot ? P2_HOTSPOT_ADDR : w.cable ? "10.42.7.1" : "192.168.1.42";
-		const bool pin = ds || (!w.hot && !w.cable);
-		snprintf(s.ip, sizeof s.ip, "%.15s", pose_name(at));
-		char url[128];
-		snprintf(url, sizeof url, "http://%s/%s", at, ds ? "ds/#0123456789abcdef0123456789abcdef" : pin ? "play/#4071" : "play/");
-		snprintf(s.url, sizeof s.url, "%s", pose_name(url));
-		if (pin) snprintf(s.pin, sizeof s.pin, "%.4s%.4s", pose_code(ds ? "4015" : "4071"), ds ? pose_code("8247") : "");
+		/* A streamed game has its PIN on Wi-Fi alone (src/p2.h) */
+		snprintf(s.ip, sizeof s.ip, "%.15s", w.hot ? pose_name(P2_HOTSPOT_ADDR) : w.cable ? plat_cable_addr() : pose_name("192.168.1.42"));
+		snprintf(s.url, sizeof s.url, "%s", ds ? pose_name("http://192.168.1.42/ds/#0123456789abcdef0123456789abcdef") :
+		         w.hot ? pose_name("http://10.42.1.1/play/") : w.cable ? pose_name("http://10.42.7.1/play/") :
+		         pose_name("http://192.168.1.42/play/#4071"));
+		if (ds) snprintf(s.pin, sizeof s.pin, "%.4s%.4s", pose_code("4015"), pose_code("8247"));
+		else if (!w.hot && !w.cable) snprintf(s.pin, sizeof s.pin, "%.4s", pose_code("4071"));
 	}
 	if (!strcmp(kind, "playing-turns") || !strcmp(kind, "playing-pad") || !strcmp(kind, "playing-nopad")) {
 		side_playing(a, NULL, strstr(kind, "turns") ? MP_PASS : MP_PAD, s.title, "NES", !strstr(kind, "nopad"), 1);

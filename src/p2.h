@@ -63,7 +63,7 @@ typedef struct {
  * diatom_input_set_same), so both controllers are the same pad *(my picks in
  * the Take Turns lab, 2026-12-10: both at once, on the Player 2 row, no
  * hotkey, a pop-up at each change, this play only, the phone wins, a list of
- * systems, the name Same Buttons)*. It needs no radio, so every handheld has
+ * systems)*. Multiplayer's list names it **Take Turns**. It needs no radio, so every handheld has
  * it, on a game of a system in the list (src/p2.c's SAME_SYSTEMS): a system
  * whose console had a second controller, each one tried. By the system, not
  * the core: Genesis Plus GX runs the Game Gear too, which had one. A
@@ -315,8 +315,8 @@ p2_choice p2_choice_now(void);
  * Speed's), as the game goes on after the in-game menu, from who played
  * player 2 as it opened (`was`) to now (`now`): nothing when it is the same,
  * or when a phone was started from Off (the notice says it waits, below);
- * the row's words, Player 2 over its new value, for Same Buttons on and for
- * Off; and Same Buttons over Off when the phone took player 2 from it */
+ * the row's words, Multiplayer over its new value, for Same Buttons on and for
+ * Off; and Take Turns over Off when the phone took player 2 from it */
 typedef enum { P2_SAY_NOTHING, P2_SAY_ROW, P2_SAY_SAME_OFF, P2_SAY_USB_OFF } p2_say;
 p2_say p2_said(p2_choice was, p2_choice now);
 /* And the notice under it (11.7's, as a player's join): the phone's Player 2

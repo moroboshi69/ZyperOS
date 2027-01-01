@@ -1693,7 +1693,7 @@ ROWS = [
         hotspot, ["part:hostapd", "pkg:HOSTAPD", "pkg:RTL8188EU"],
         add="`hostapd` with nl80211 in its image (`board/zyperos/zyperos.config` has it for the Rockchip "
             "images; an A133 image's defconfig names it)",
-        check="`make check-captive`, `make check-p2page`",
+        check="`make check-captive`, `make check-p2`",
         guide="wi-fi-file-transfer-with-no-network"),
     row("Connections", "Bluetooth",
         "Yes where the profile's `bluetooth` is true",
@@ -1717,7 +1717,7 @@ ROWS = [
         "Yes where the profile's `player2` is true (built and tried on it)",
         player2, ["player2", "DEV_HELPER_P2D"],
         add="the profile's `player2` once it is tried; `DEV_HELPER_P2D` in its build",
-        check="`make check-p2`, `make check-p2d`, `make check-p2page`",
+        check="`make check-p2`, `make check-p2d`",
         guide="player-2",
         needs=[("player2", lambda h: h.helper("DEV_HELPER_P2D"),
                 "Player 2, and no `DEV_HELPER_P2D` (its server) in its image's build")]),

@@ -75,10 +75,10 @@ for _b in ('menu', 'r3', 'l3', 'select'):
     ours(f'r36x-menubutton-{_b}', 'demo', 'PS1', ['--hotkeys', '110', '--menu-button', _b])
 NES_GM = ['--screen', 'games', '--backdrop',
           str(Path.home() / 'Library/Caches/zyperos-readme-art/Nintendo_-_Nintendo_Entertainment_System/Named_Snaps/Super Mario Bros. 3 (USA).png')]
-ours('r36x-same-gm', 'demo', 'NES', NES_GM + ['--gamemenu', '4', '--player2', 'none'])
-ours('r36x-same-pick', 'demo', 'NES', NES_GM + ['--player2', 'pick-same'])
-ours('r36x-same-on', 'demo', 'NES', NES_GM + ['--player2', 'same'])
-ours('r36x-same-gm-on', 'demo', 'NES', NES_GM + ['--gamemenu', '4', '--player2', 'same'])
+ours('r36x-same-gm', 'demo', 'NES', NES_GM + ['--gamemenu', '4', '--player2', 'off'])
+ours('r36x-same-pick', 'demo', 'NES', NES_GM + ['--multiplayer', 'hub-turns'])
+ours('r36x-same-on', 'demo', 'NES', NES_GM + ['--multiplayer', 'playing-turns'])
+ours('r36x-same-gm-on', 'demo', 'NES', NES_GM + ['--gamemenu', '4', '--player2', 'turns'])
 ours('r36x-np', 'demo', 'MP4', ['--nowplaying', '0', '0', '83'])
 TAKES.update({
     # Sync on the R36S, with a Pixel 2 (its USB Wi-Fi adapter in): its page, Add a

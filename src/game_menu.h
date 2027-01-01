@@ -430,7 +430,7 @@ int gm_disc_step(int disc, int discs, int d);
  *
  * gm_tab_rows says which rows a tab has, in the order shown:
  *   Game      Continue, Save, Load, Quick Slot (a system that keeps states),
- *             Disc (a game on more than one disc), Player 2 (an NES game),
+ *             Disc (a game on more than one disc), Multiplayer (a game two can play),
  *             Core Settings (A opens src/coreopts_page.c), Cheats,
  *             Achievements, Reset, Quit
  *   Display   Display, Shader, Strength (an old screen's shader), and a DS
@@ -458,7 +458,7 @@ int gm_disc_step(int disc, int discs, int d);
  *   Controls  src/ctltab.c's over your PICO-8 (u->port_buttons); over any
  *             other program All Controls (GM_CONTROLS), its read-only pages
  * What a program cannot do is not there at all, not greyed: Save, Load,
- * Undo Load, Quick Slot, Disc, Player 2, Cheats, Achievements. */
+ * Undo Load, Quick Slot, Disc, Multiplayer, Cheats, Achievements. */
 typedef enum { GT_GAME, GT_DISPLAY, GT_CONTROLS, GT_ACHIEVEMENTS, GT_TABS } gm_tab;
 
 /* How many tabs L1 and R1 go round, from GT_GAME: all of them over a game,
