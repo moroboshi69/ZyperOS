@@ -83,6 +83,7 @@ The browser test uses the actual worker, browser socket and Linux
 broker. Add `--stall-ms 35` with `--native` to simulate four 35 ms
 delays at frames 24, 48, 72 and 96. The test changes only its temporary
 copy of the worker. It reports the reply counts without a timing threshold.
+The reverse test makes the browser the wireless parent. It checks the ACK failure mask and native receiving console.
 Use `--shots /tmp/ds-screens` for the phone layouts.
 The guest automatically requests the cartridge after it joins. The host
 must approve the transfer. The test checks refusal and corrupt data.
@@ -103,14 +104,15 @@ Pass `wasmBinary` to supply the module bytes directly.
   allocation, even on failure. It reads the original bytes in place.
   The DS uses FreeBIOS, temporary firmware and a direct boot.
 * Call `_ds_slice(pad, x, y, blow)` for at most one emulated millisecond.
-  The result is 0 for another slice, 1 for a complete frame or -1 on
-  failure. The first slice of each frame reads the inputs. The pad uses
+  The result is 0 for another slice, 1 for a complete frame, 2 for a wireless command or -1 on failure.
+  For 2, let the worker receive the matching reply or radio-off event for up to `_ds_wait_ms()` milliseconds.
+  Then resume the same slice. Do not advance the frame count or sample another input during the wait. The first slice of each frame reads the inputs. The pad uses
   RetroPad bits. The bottom LCD uses x from 0 to 255 and y from 0 to 191.
   Use -1 for pen release. Blow generates noise without a microphone.
 * Let the worker process socket messages between slices. Copy the
   `onRadio(ptr, length)` data before the callback returns. Pass each
   incoming record to `_ds_receive(ptr, length)`. The wire format from
-  `../radio.h` uses 16 to 2064 bytes. The browser uses seat 1.
+  `../radio.h` uses 16 to 2064 bytes. The browser uses seat 1. Either seat can start the wireless game.
   The receive function returns 1 if it accepts the packet. It never waits.
 * Read `_ds_picture()` after a complete frame. The two XRGB8888 images
   occupy 256 by 384 pixels. The top LCD comes first. Read `_ds_samples()`

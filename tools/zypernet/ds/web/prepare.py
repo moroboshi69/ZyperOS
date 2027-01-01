@@ -19,6 +19,15 @@ def section(s, start, end, value):
 
 def prepare(src):
     core = src / 'src/core'
+    # The Wi-Fi timer sends the CMD after the preamble. Yield in the
+    # interpreter loop immediately after the event, before the DS timer
+    # can enter the reply window. Browsers cannot block on a socket.
+    f = core / 'sched/scheduler.h'
+    decl = '  u64 run_until_or_frame(u64 until);'
+    f.write_text(replace(f.read_text(), decl, decl + '\n  bool yield_for_reply = false;'))
+    f = core / 'sched/scheduler.cpp'
+    f.write_text(replace(f.read_text(), 'while (!done(until, until_frame)) {',
+                         'while (!done(until, until_frame) && !yield_for_reply) {'))
     # Emscripten's <limits.h> has a PAGE_SIZE macro. Rename the internal
     # DS page size, never the host's system header or its value.
     for path in ('mem/page_table.h', 'mem/page_table.cpp', 'mem/bus.cpp', 'mem/bus.h',
@@ -49,41 +58,5 @@ def prepare(src):
     f.write_text(s)
 
 
-def radio(path, dst):
-    # Keep the native adapter's packet validation, queues and DS slot
-    # semantics. A JS callback replaces sendmsg. No browser thread waits
-    # for a packet that only the JavaScript event loop can deliver.
-    s = path.read_text()
-    s = section(s, '// The DS sees', '#pragma once', '// Web Worker radio adapter.\n')
-    s = section(s, '#include <fcntl.h>', 'namespace ds::net', '')
-    s = section(s, '  int fd_', '  int send(', '''  u8 player_ = 1, commander_ = Room;
-  u16 peers_ = 0;
-  bool powered_ = false;
-
-''')
-    s = replace(s, 'fd_ < 0 || failed_ || ', '')
-    s = section(s, '    iovec iov', '  void accept(', '''    u8 packet[2064];
-    std::memcpy(packet, header, sizeof header);
-    if (len) std::memcpy(packet + 16, data, len);
-    browser_send(packet, len + 16);
-    return len;
-  }
-
-public:
-''')
-    i = s.index('  void accept(')
-    j = s.index('  // Only synchronous', i)
-    receive = s[i:j].replace('void accept(', 'bool accept(').replace('return;', 'return false;')
-    receive = replace(receive, 'from >= 16', 'from >= 2')
-    receive = replace(receive, 'else peers_ &= ~(1u << from);\n      return false;', 'else peers_ &= ~(1u << from);\n      return true;')
-    receive = replace(receive, '    peers_ |= 1u << from;\n  }', '    peers_ |= 1u << from;\n    return true;\n  }')
-    s = s[:i] + receive + '  bool wait() { return false; }\n\n' + s[s.index('  int host(', j):]
-    s = replace(s, 'failed_ || (commander_', '(commander_')
-    s = section(s, 'public:\n  bool attach(', '  void begin()', '')
-    s = section(s, '  void pump() {', '  bool powered()', '  void pump() {}\n')
-    dst.write_text(s)
-
-
 if __name__ == '__main__':
     prepare(Path(sys.argv[1]))
-    radio(Path(sys.argv[2]), Path(sys.argv[3]))

@@ -62,7 +62,7 @@ async function check() {
         samples += board._ds_samples();
         for (const pkt of packets.splice(0)) {
             assert(pkt.length >= 16 && pkt.length <= 2064);
-            assert(pkt[0] === 68 && pkt[1] === 83 && pkt[2] === 1 && pkt[4] === 1);
+            assert(pkt[0] === 68 && pkt[1] === 83 && pkt[2] === 2 && pkt[4] === 1);
             if (pkt[3] !== 0) continue;
             if (i === 10 || i === 22) assert.equal(pkt[52], value);
             pkt[4] = 0;

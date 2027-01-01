@@ -8,8 +8,12 @@
 static bool ds_packet(const uint8_t *p, size_t n, unsigned from, unsigned to)
 {
 	if (!p || n < ZN_DS_HEADER || n > ZN_DS_MAX || from > 1 || to > 1 || from == to ||
-	    p[0] != 'D' || p[1] != 'S' || p[2] != 1 || p[4] != from) return false;
-	const unsigned aid = (unsigned)p[6] << 8 | p[7];
+	    p[0] != 'D' || p[1] != 'S' || p[2] != ZN_DS_VERSION || p[4] != from) return false;
+	/* A command, its reply (even an empty slot), and its ACK carry
+	 * one nonzero ID. Only the emulators assign and consume IDs. */
+	const bool transaction = p[3] >= 1 && p[3] <= 3;
+	if (transaction != (p[6] != 0)) return false;
+	const unsigned aid = p[7];
 	const size_t body = n - ZN_DS_HEADER;
 	switch (p[3]) {
 	case 0: /* ordinary data */

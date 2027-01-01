@@ -14,7 +14,8 @@ EM_JS(void, browser_send, (const unsigned char* p, int n), {
     if (Module['onRadio']) Module['onRadio'](p, n);
 });
 
-#include "radio-web.h"
+static void browser_pause(double ms);
+#include "../radio.h"
 
 namespace {
 using namespace ds;
@@ -25,7 +26,9 @@ constexpr unsigned W = 256, H = 192;
 u32 joined[2 * W * H];
 s16 sound[4096 * 2];
 unsigned samples;
-bool midframe;
+bool midframe, completed;
+constexpr u64 slice_cycles = ARM9_CLOCK_HZ / 1000;
+u64 remaining;
 u32 noise;
 
 void apply_pad(unsigned pad, int x, int y, bool blow) {
@@ -54,6 +57,12 @@ void apply_pad(unsigned pad, int x, int y, bool blow) {
 }
 } // namespace
 
+static double wait_ms;
+static void browser_pause(double ms) {
+    wait_ms = ms;
+    board->sched.yield_for_reply = true;
+}
+
 extern "C" {
 void ds_stop() {
     if (board) board->io.wifi.set_transport(nullptr);
@@ -61,7 +70,8 @@ void ds_stop() {
     radio.reset();
     cart_bytes.reset();
     samples = 0;
-    midframe = false;
+    completed = midframe = false;
+    remaining = slice_cycles;
 }
 
 // Accept a _malloc allocation. Take ownership even when the game fails
@@ -90,6 +100,8 @@ int ds_start(uint8_t* rom, unsigned length) {
     return 1;
 }
 
+double ds_wait_ms() { return wait_ms; }
+
 int ds_receive(const uint8_t* p, unsigned n) {
     return radio && p && radio->accept(p, n);
 }
@@ -99,10 +111,24 @@ int ds_receive(const uint8_t* p, unsigned n) {
 int ds_slice(unsigned pad, int x, int y, int blow) {
     if (!board) return -1;
     if (!midframe) {
+        radio->frame();
         apply_pad(pad, x, y, blow);
         midframe = true;
     }
-    if (!board->run_frame_slice(ds::ARM9_CLOCK_HZ / 1000)) return 0;
+    if (remaining) {
+        const auto before = board->sched.now();
+        completed = board->run_frame_slice(remaining);
+        if (board->sched.yield_for_reply) {
+            // Keep the same input sample and finish this exact slice on
+            // the next call. A CMD may coincide with a frame boundary.
+            board->sched.yield_for_reply = false;
+            const auto spent = board->sched.now() - before;
+            remaining = !completed && spent < remaining ? remaining - spent : 0;
+            return 2;
+        }
+    }
+    remaining = slice_cycles;
+    if (!completed) return 0;
     midframe = false;
     samples = board->spu.take(sound, 4096);
     return 1;
@@ -110,7 +136,7 @@ int ds_slice(unsigned pad, int x, int y, int blow) {
 
 int ds_run(unsigned pad, int x, int y, int blow) {
     int complete;
-    do complete = ds_slice(pad, x, y, blow); while (!complete);
+    do complete = ds_slice(pad, x, y, blow); while (complete == 0 || complete == 2);
     return complete == 1;
 }
 

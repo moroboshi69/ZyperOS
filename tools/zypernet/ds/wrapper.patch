@@ -65,7 +65,7 @@
 -#endif
 -  info->valid_extensions = "nds|zip";
 +  info->library_name = "DSperate ZyperNet";
-+  info->library_version = "3.4.1-zn1";
++  info->library_version = "3.4.1-zn2";
 +  info->valid_extensions = "nds";
    info->need_fullpath = true;   // the cart maps the file itself
    info->block_extract = true;   // and reads zips itself

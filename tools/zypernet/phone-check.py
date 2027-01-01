@@ -212,7 +212,7 @@ def room(zipped=False, decline=False, corrupt=False):
             local.connect(str(d/'play.sock'))
             assert recv(s) == 'GO'
             for length in (0, 1, 109, 110, 1024, 2048):
-                packet = struct.pack('!2sBBBBHQ', b'DS', 1, 0 if length else 4, 1, 255, 0, 9001) + bytes(length)
+                packet = struct.pack('!2sBBBBHQ', b'DS', 2, 0 if length else 4, 1, 255, 0, 9001) + bytes(length)
                 send(s, packet, 2)
                 assert local.recv(4096) == packet
                 back = packet[:4] + b'\0' + packet[5:]

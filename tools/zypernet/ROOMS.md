@@ -123,17 +123,23 @@ The [browser checks](ds/web/README.md#complete-browser-test) cover the real serv
 
 The tests use original test programs. They do not establish commercial game compatibility.
 
-**DS browser timing remains experimental.** An ARM64 Linux host and a headless Chromium guest exchanged commands on loopback.
-Three consecutive runs with the packaged worker accepted 135, 112 and 77 of 175 timed replies.
-The browser completed 177 to 179 frames in those runs. These counts measure emulated reply deadlines.
-They do not measure network packet loss. A later comparison used three runs per schedule.
-Two-slice scheduling accepted 379 of 525 replies. Six-slice scheduling accepted 377. A variable schedule accepted 365.
-The worker keeps the shorter interval and wakes early for commands.
+**DS timing remains experimental.** The table gives one interleaved comparison on a loaded ARM64 Linux VM.
+The test used the same synthetic cartridge, 180 frames and 175 scored command slots per run.
+Each cell shows missed slots. The last columns show mean elapsed time on the native host for 180 frames.
 
-The following trial used two native adapters.
-A separate paced socket-pair trial completed 579 of 580 command slots.
-The missed slot occurred with a 13 ms start offset. The offset measures when the two processes started.
-It does not measure network latency.
+| Route | Runs per version | Version 1 | Version 2 | V1 time | V2 time |
+|---|---:|---:|---:|---:|---:|
+| Two native consoles, direct | 4 | 226 / 700 | 63 / 700 | 3.61 s | 3.31 s |
+| Two native consoles, relay | 4 | 216 / 700 | 100 / 700 | 3.41 s | 3.78 s |
+| One native console and Chromium | 3 | 408 / 525 | 130 / 525 | 5.14 s | 5.59 s |
+| Chromium with four 35 ms stalls | 2 | 157 / 350 | 90 / 350 | 5.49 s | 5.36 s |
+
+The native tests varied the requested start offset between zero, 8 ms, 13 ms and unsynchronized starts.
+The browser worker had four artificial stalls only in the last row.
+Other work on the host varied during testing. Earlier native runs missed no slots at all.
+Version 1 could also count an old reply against the wrong command.
+These small samples show a failure mode and a frame-time tradeoff. They cannot predict a physical link's miss rate.
+The [timing check](ds/README.md#compare-the-two-paths) reports frame time, actual start offsets and both consoles' results.
 
 Test two physical handhelds with Wi-Fi, USB and a hotspot. Check the game lobby, stylus, audio, power and disconnection.
 Measure delay and packet loss over a private wide-area connection before enabling an internet service.

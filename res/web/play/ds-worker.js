@@ -19,6 +19,8 @@ function status(state, extra) {
 function end(reason, detail) {
 	if (stage === 'end') return;
 	stage = 'end';
+	if (replyTimer !== null) clearTimeout(replyTimer);
+	if (timer !== null) clearTimeout(timer);
 	if (link) link.close();
 	status(reason, { detail });
 	// Terminating this single-use worker also releases the entire Wasm heap.
@@ -64,12 +66,48 @@ async function request() {
 }
 
 const early = [];
-let sent = false, powered = false, timer = null, urgent = 0;
+let sent = false, powered = false, timer = null, queued = false;
+
+// Estimate the DS radio clock from the last actual reply. The callback
+// occurs within a one-ms slice. This is a scheduling hint only. Neither
+// the DS timestamps nor any packet bytes are changed.
+let radioOffset = 0, priorityEnd = 0, pendingTag = 0;
+const virtualTime = () => frame * frameMs + slice;
+// The phone can also create a wireless game. A partially executed
+// slice keeps its input sample until its actual reply slot closes.
+let replyTimer = null, command = 0, partial = false;
+function resumeCommand() {
+	if (replyTimer === null) return;
+	clearTimeout(replyTimer);
+	replyTimer = null;
+	step();
+}
+function radioTime(bytes) {
+	const v = new DataView(bytes.buffer, bytes.byteOffset, 16);
+	return (v.getUint32(8) * 4294967296 + v.getUint32(12)) / 1000;
+}
+
+function answered(bytes) {
+	// Commands arrive in order. Running toward the newest also services
+	// older ones. A delayed reply must not cancel the newer command.
+	if (bytes[6] && bytes[6] === pendingTag) {
+		pendingTag = 0;
+		priorityEnd = 0;
+	}
+}
+
 function transmit(ptr, len) {
 	if (len < 16 || len > PACKET || link.bufferedAmount > 128 * 1024) return end('error');
 	const bytes = core.HEAPU8.subarray(ptr, ptr + len);
-	if (bytes[3] === 2) urgent = 0; // reply sent
-	if (bytes[3] === 4 || bytes[3] === 5) powered = bytes[3] === 4;
+	if (bytes[3] === 1) command = bytes[6];
+	if (bytes[3] === 2) {
+		radioOffset = radioTime(bytes) - virtualTime();
+		answered(bytes);
+	}
+	if (bytes[3] === 4 || bytes[3] === 5) {
+		powered = bytes[3] === 4;
+		pendingTag = priorityEnd = radioOffset = 0;
+	}
 	if (stage === 'playing') {
 		link.send(bytes);
 		sent = true;
@@ -95,31 +133,41 @@ function present() {
  * after every transmission. A MessageChannel breaks nested timer clamping
  * on plain HTTP. Only one turn or one timer can be pending at a time. */
 const turn = new MessageChannel();
-turn.port1.onmessage = ({ data: due }) => {
-	const delay = due - performance.now();
-	if (!urgent && delay >= 1) timer = setTimeout(step, delay);
+turn.port1.onmessage = () => {
+	queued = false;
+	if (replyTimer !== null) return;
+	// A command may have advanced the DS since this turn was posted.
+	const delay = frameAt + slice - performance.now();
+	if (delay >= 1) timer = setTimeout(step, delay);
 	else step();
 };
 
 function step() {
-	if (stage !== 'playing') return;
+	if (stage !== 'playing' || replyTimer !== null) return;
 	timer = null;
 	sent = false;
 	let done;
 	try {
-		// With the radio off, finish in one task. For a command, let the
-		// DS run to its reply or through at most six urgent slices.
+		// Only while late, spend already-due time on the current
+		// command. Always yield on transmission or a frame boundary.
 		do {
 			const bits = held | pressed;
 			done = core._ds_slice(bits & 0xfff, pen || tap ? x : -1, pen || tap ? y : -1, bits & BLOW ? 1 : 0);
-			if (!slice) {
+			if (!slice && !partial) {
 				pressed = 0;
 				tap = false;
 			}
-			slice++;
-			if (urgent) urgent--;
+			partial = done === 2;
+			if (partial) {
+				// Resume on delivery. The timer bounds a silent peer without
+				// blocking the socket, UI input or cancellation.
+				replyTimer = setTimeout(resumeCommand, Math.ceil(core._ds_wait_ms()));
+				return;
+			}
 			if (done < 0) return end('error');
-		} while (!done && !sent && (!powered || urgent || slice % 2));
+			slice++;
+		} while (!done && !sent && (!powered || slice % 2 ||
+			(virtualTime() < priorityEnd && frameAt + slice <= performance.now())));
 		if (done) {
 			frame++;
 			present();
@@ -130,7 +178,10 @@ function step() {
 			const now = performance.now();
 			if (now - frameAt > 128) frameAt = now - 128;
 		}
-		turn.port2.postMessage(frameAt + slice);
+		if (!queued) {
+			queued = true;
+			turn.port2.postMessage(0);
+		}
 	} catch (err) { end('error'); }
 }
 
@@ -138,16 +189,30 @@ function receive(bytes) {
 	core.HEAPU8.set(bytes, scratch);
 	// A closed in-game radio drops frames, even while the room stays open.
 	if (!core._ds_receive(scratch, bytes.length)) return;
-	// CMD or a regular association response (frame control after the
-	// 16-byte wire and 12-byte transmit headers). Interrupt an idle timer
-	// without advancing the normal deadlines or adding a second turn.
-	if (bytes[3] !== 1 && !(bytes[3] === 0 && bytes[28] === 0x10)) return;
-	if (frameAt + slice > performance.now() + 3) return;
-	urgent = 6;
-	if (timer !== null) {
-		clearTimeout(timer);
-		step();
+	const kind = bytes[3];
+	if (replyTimer !== null) {
+		if ((kind === 2 && bytes[6] === command) || kind === 5) resumeCommand();
+		return;
 	}
+	if (kind === 3) return answered(bytes);
+	const at = virtualTime();
+	if (kind === 0 && bytes[28] === 0x10) {
+		// The association response establishes a new wireless clock.
+		radioOffset = radioTime(bytes) - at;
+		pendingTag = priorityEnd = 0;
+	} else if (kind === 1 && bytes[6]) {
+		// Radio TX header: length in bytes, 4 or 8 us per byte.
+		// Allow one slice of uncertainty and cap the target at the
+		// 128 ms radio queue lifetime. Keep normal pacing when on time.
+		const airtime = (bytes[26] | bytes[27] << 8) * (bytes[24] === 0x14 ? 4 : 8) / 1000;
+		pendingTag = bytes[6];
+		priorityEnd = Math.min(at + 128, radioTime(bytes) + airtime - radioOffset + 1);
+	} else return;
+	// Interrupt an idle timer only for a turn that is already due.
+	// A pending MessageChannel turn is reused, never duplicated.
+	if (frameAt + slice - performance.now() >= 1) return;
+	if (timer !== null) clearTimeout(timer);
+	step();
 }
 
 function packet(data) {

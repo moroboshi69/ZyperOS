@@ -52,11 +52,12 @@ Integers in the header use network byte order.
 | Bytes | Field |
 |---|---|
 | 0–1 | ASCII `DS` |
-| 2 | Version 1 |
+| 2 | Version 2 |
 | 3 | 0 data, 1 command, 2 reply, 3 acknowledgement, 4 radio on, 5 radio off |
 | 4 | Sender seat |
 | 5 | Destination seat for a reply, 255 for the room |
-| 6–7 | Association ID, 1 to 15 for a nonempty reply, otherwise zero |
+| 6 | Command ID, 1 to 255 for CMD, reply and ACK. Zero for other packets. |
+| 7 | Association ID, 1 to 15 for a nonempty reply, otherwise zero |
 | 8–15 | Emulated DS radio time in microseconds, zero for radio on and off |
 
 The current room supports two seats. The header reserves seat numbers 0 to 15.
@@ -68,6 +69,31 @@ The Wi-Fi engine synchronizes the client's clock during association.
 A DS frame includes its original 12-byte transmit header.
 The maximum size is 2048 bytes, or 1024 for a reply.
 Ordinary receives and early checks never block.
-Command waits share one frame deadline.
+A client waits for host traffic within one video frame. A wireless parent starts the reply clock when it transmits its first command.
+Commands in the same frame share the [DSperate LAN receive limit](https://github.com/beebono/DSperate/blob/ecb27c96a80dd2c4bf31a0316f9eef9354d73e04/src/net/lan_mp.h) of 25 ms.
+An available reply wakes the wait immediately. Repeated commands cannot extend this deadline.
+The limit can increase frame time when the guest is slow.
+
+A late reply can carry a newer timestamp than the next command if the guest clock runs ahead.
+Version 2 uses byte 6 of the existing header for the command number.
+The client remembers it when the emulated radio reads the command, including an early read.
+The parent checks both the ID and the existing 32 microsecond timestamp tolerance.
+The number wraps from 255 to 1. Power changes clear the pending requests and retain the counter.
+Update the adapters and broker together. The radio rejects version 1 frames.
 Each command discards old replies. The radio still checks for available replies after the deadline without waiting.
 Diatom controls presentation speed. The core checks the radio between 1 ms slices of emulated time while the radio runs.
+
+## Compare the two paths
+
+Run the native test with the same generated association cartridge as the browser test.
+
+```sh
+sh tools/zypernet/ds/timing.sh --runs 3 --skew-ms 0 8 13 natural
+```
+
+Set `ZYPERNET_DS` to select an adapter and `ZYPERNET_DS_IMAGE` to select a local ARM64 CI image.
+The two processes communicate through separate brokers over loopback.
+The test runs both direct discovery and the private relay by default.
+Each JSON line reports the actual start offset, host slot results, client commands and ACKs, frame rates and exit codes.
+A missed slot means that the emulated DS did not accept a reply for that command.
+It does not prove a network packet was lost. See the [browser test](web/README.md#complete-browser-test) and [results](../ROOMS.md#evidence-and-remaining-tests).

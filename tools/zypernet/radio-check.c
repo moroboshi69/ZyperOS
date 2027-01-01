@@ -37,10 +37,10 @@ static int64_t ns(void)
 
 static size_t packet(uint8_t *p, unsigned seat, int kind, size_t body, uint64_t at)
 {
-	p[0] = 'D'; p[1] = 'S'; p[2] = 1; p[3] = kind;
+	p[0] = 'D'; p[1] = 'S'; p[2] = ZN_DS_VERSION; p[3] = kind;
 	p[4] = seat;
 	p[5] = kind == 2 ? 1 - seat : 255;
-	p[6] = 0;
+	p[6] = kind >= 1 && kind <= 3 ? 37 : 0;
 	p[7] = kind == 2 && body ? 15 : 0;
 	for (int i = 15; i >= 8; i--, at >>= 8) p[i] = (uint8_t)at;
 	for (size_t i = 0; i < body; i++) p[16 + i] = (uint8_t)(p[15] + i);
@@ -56,6 +56,10 @@ static void validation(void)
 				size_t n = packet(p, from, type, body, 0);
 				bool ok = type == 2 ? body <= 1024 : type < 4 ? body && body <= 2048 : type < 6 && body == 0;
 				CHECK(zn_ds_radio.valid(p, n, from, 1 - from) == ok);
+				uint8_t id = p[6];
+				p[6] = id ? 0 : 7;
+				CHECK(!zn_ds_radio.valid(p, n, from, 1 - from));
+				p[6] = id;
 				CHECK(!zn_ds_radio.valid(p, n, 1 - from, from));
 				p[5] = from;
 				CHECK(!zn_ds_radio.valid(p, n, from, 1 - from));
@@ -65,8 +69,8 @@ static void validation(void)
 	size_t n = packet(p, 0, 2, 1, UINT64_MAX);
 	for (unsigned i = 0; i < 65536; i++) {
 		p[6] = i >> 8; p[7] = i;
-		CHECK(zn_ds_radio.valid(p, n, 0, 1) == (i >= 1 && i <= 15));
-		CHECK(zn_ds_radio.valid(p, n - 1, 0, 1) == (i == 0));
+		CHECK(zn_ds_radio.valid(p, n, 0, 1) == (p[6] && p[7] >= 1 && p[7] <= 15));
+		CHECK(zn_ds_radio.valid(p, n - 1, 0, 1) == (p[6] && !p[7]));
 	}
 	n = packet(p, 0, 0, 30, 0);
 	for (size_t i = 0; i < 16; i++) CHECK(!zn_ds_radio.valid(p, i, 0, 1));

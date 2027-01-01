@@ -99,6 +99,29 @@ self.WebSocket = class extends OriginalSocket {
 """
 
 
+# This test cartridge samples A on its first instruction. Let the page
+# key select the wireless host before GO, while the normal pad is hidden.
+# Observe the DS-generated ACK failure mask, without changing the packet.
+BROWSER_HOST = """
+self.addEventListener('message', e => {
+    if (!e.data.testHoldA) return;
+    const port = e.ports[0], send = link.send.bind(link);
+    let command = 0;
+    link.send = bytes => {
+        send(bytes);
+        if (bytes[3] === 1) command = bytes[6];
+        if (bytes[3] === 3 && command && bytes[6] === command && bytes.length >= 56 &&
+            bytes[54] === 0 && bytes[55] === 0) {
+            port.postMessage('accepted');
+            link.send = send;
+        }
+    };
+    held |= 256;
+    port.postMessage('ready');
+});
+"""
+
+
 def loading(tab, args):
     assert tab.until("document.getElementById('dsjoin').dataset.stage === 'loading'", 6), tab.js('dsSteps')
     assert tab.until("document.getElementById('dsprogress').value > 0", 4), tab.js('dsSteps')
@@ -302,7 +325,7 @@ def radio_button(peer, value):
     until = time.monotonic() + 5
     while time.monotonic() < until:
         frame = peer.recv(2065)
-        assert frame[:3] == b'DS\x01' and frame[4] == 1 and len(frame) <= 2064
+        assert frame[:3] == b'DS\x02' and frame[4] == 1 and len(frame) <= 2064
         if frame[3] == 0 and frame[52] == value:
             return
     raise AssertionError(f'no DS radio packet carrying {value}')
@@ -316,7 +339,7 @@ def session(tmp, args, browser, mode):
     rom = tmp / ('display.nds' if lcd else f'{title}.nds')
     extra = ['--label', title] if lcd else []
     game = display.cartridge() if lcd else cartridge()
-    if mode == 'association':
+    if mode in ('association', 'reverse'):
         game = cartridge(ASSOCIATION)
     rom.write_bytes(game + bytes(131072))  # multiple WS chunks
     page = browser.tab()
@@ -380,12 +403,24 @@ def session(tmp, args, browser, mode):
             return
         proc.stdin.write(b'YES\n')  # launcher countdown expires
         line(proc, 'READY NDS')
-        if mode == 'association':
-            # This host holds A. On the other DS, the ARM7 boots as client.
-            # The native test reads the number of valid replies from RAM.
-            subprocess.run([args.native, rom, room / 'play.sock', '180'], check=True, timeout=30)
+        if mode in ('association', 'reverse'):
+            reverse = mode == 'reverse'
+            if reverse:
+                page.js("""document.addEventListener('keydown', e => {
+                    if (e.code !== 'KeyX') return;
+                    const ch = new MessageChannel();
+                    ch.port1.onmessage = e => { window.dsHost = e.data; };
+                    dsTest.postMessage({testHoldA:true}, [ch.port2]);
+                }, {once:true})""")
+                page.key('x', True)
+                assert page.until("window.dsHost === 'ready'", 5)
+            extra = ['--client'] if reverse else []
+            subprocess.run([args.native, rom, room / 'play.sock', '180', *extra], check=True, timeout=30)
+            if reverse:
+                page.key('x', False)
+                assert page.until("window.dsHost === 'accepted'", 5), 'no successful browser CMD slot'
             assert page.js('p2.frame > 0')
-            print('DS: native to browser association, browser frames', page.js('p2.frame'))
+            print('DS: wireless host', 'browser' if reverse else 'native', 'browser frames', page.js('p2.frame'))
             return
         with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as peer:
             peer.settimeout(5)
@@ -462,5 +497,7 @@ self.postMessage = (data, ...rest) => {
 ''' % opts.stall_ms)
                     print('DS: four simulated stalls of', opts.stall_ms, 'ms')
                 session(temp, opts, app, 'association')
+                worker.write_text(original + BROWSER_HOST)
+                session(temp, opts, app, 'reverse')
         finally:
             app.close()
