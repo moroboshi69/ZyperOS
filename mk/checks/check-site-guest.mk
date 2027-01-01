@@ -11,5 +11,6 @@ CHECKS += check-site-guest
 #| certificate and a handheld that is gone. On a hotspot it stays while the phone joins again, and it
 #| says what to do if the phone does not come back (needs Chrome).
 
-check-site-guest: $(if $(ZN_TLS),$(ZN_OUT)/zypernet)
-	@python3 -B tools/site-guest-check.py $(if $(ZN_TLS),--broker $<)
+# check-zypernet.mk, which is read after this file, has the broker
+check-site-guest:
+	@python3 -B tools/site-guest-check.py $(if $(ZN_TLS),--broker $(ZN_OUT)/zypernet)

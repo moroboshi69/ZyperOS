@@ -84,6 +84,10 @@ $(ZN_OUT)/zypernet-check: $(ZN_LAB)/test.c $(ZN_SRC) $(ZN_HEADERS) src/p2.c src/
 ZN_BROKER = src/zypernet/broker.c src/zypernet/phone.c src/p2d/ws.c src/sha1.c src/httpd.c src/cardwork.c \
             src/zypernet/room.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/cartridge.c $(ZN_SRC) diatom/src/zip.c \
             src/zypernet/direct.c src/zystream/channel.c src/zystream/stun.c
+# The page of check-site-guest joins this broker too (check-prep builds it
+# before both)
+check-site-guest: $(if $(ZN_TLS),$(ZN_OUT)/zypernet)
+
 # The broker with two seconds for a guest to come
 $(ZN_OUT)/zypernet-brief: ZN_FLAGS += -DZN_PHONE_SETUP_MS=2000
 $(ZN_OUT)/zypernet $(ZN_OUT)/zypernet-brief: $(ZN_BROKER) $(ZN_HEADERS) $(wildcard src/zypernet/*.h) src/zystream/channel.h src/zystream/stun.h src/p2d/ws.h src/sha1.h src/httpd.h src/captive.h src/cardwork.h

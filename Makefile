@@ -143,14 +143,15 @@ check-checkrun:
 # which check-board-test and check-board-test-walk run; and Diatom's desktop
 # build and its stub core, which check-diatom, check-samebuttons,
 # check-loadstate, check-coreopts-x, check-link-code and check-premap-home
-# run: two of them building it at once linked an object half written.
+# run: two of them building it at once linked an object half written; and
+# ZyperNet's broker, which check-zypernet and check-site-guest run.
 check-prep: src/i18n_tables.c
 	@if pkg-config --exists sdl2 SDL2_image SDL2_ttf 2>/dev/null; then \
 		$(MAKE) --no-print-directory native && \
 		$(MAKE) --no-print-directory -C diatom $(NATIVE_J) all stub >/dev/null; \
 	fi
 	@$(MAKE) --no-print-directory build-native/p2d build-native/p2d-feed build-native/p2codec-check build-native/webtheme-check \
-		build-native/zyperos-update build-native/zyperos-tests
+		build-native/zyperos-update build-native/zyperos-tests $(if $(ZN_TLS),$(ZN_OUT)/zypernet)
 
 # Diatom's own suite (diatom/Makefile's check) on its desktop port: SDL2's
 # dummy drivers and the stub core, no device and no ROM. It was only ever run
