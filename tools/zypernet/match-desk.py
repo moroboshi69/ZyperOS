@@ -29,6 +29,7 @@ from types import SimpleNamespace
 helpers = runpy.run_path(str(Path(__file__).with_name('hint-desk.py')))
 root, request = helpers['root'], helpers['request']
 pictures = Path(sys.argv[1]).resolve() if sys.argv[1:] else None
+LOST = '(message)|Link lost'
 SHELVES = ('systems', 'games')
 ROM = b'NES\x1a' + bytes(16380)
 
@@ -225,9 +226,13 @@ def levels(h):
 
 
 def told(h):
-    """The one that did not end the match is told why it is over"""
-    h.wait(lambda: h.state()['message'], 'word of the end')
-    h.tap('a')
+    """The one that did not end the match is told why it is over. The message
+    goes by itself, also while this test waits for the other one, so it is
+    read from what the panel showed"""
+    def since():
+        shown = h.shown.read_text().splitlines()
+        return shown[len(shown) - shown[::-1].index('(game)'):]
+    h.wait(lambda: LOST in since(), 'word of the end')
 
 
 def quit_menu(host, guest):

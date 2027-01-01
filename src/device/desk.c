@@ -66,6 +66,7 @@ static Uint32 g_held;
  * (diatom_deskfb.h). From the launcher's device_display_release to its
  * device_display_take, as a handheld's panel goes to Diatom and back. */
 static bool           g_game;
+static bool           g_game_up;         /* it has drawn: before, the launcher's last frame stands */
 static diatom_deskfb *g_fb;
 static size_t         g_fb_bytes;
 static SDL_Texture   *g_game_tex;
@@ -438,7 +439,7 @@ static void compose(SDL_Renderer *r, bool launcher)
 {
 	Uint8 cr, cg, cb, ca;
 	SDL_BlendMode bm;
-	SDL_Texture *src = g_game && g_game_tex ? g_game_tex : g_screen;
+	SDL_Texture *src = g_game_up ? g_game_tex : g_screen;
 	float ratio = pixel_ratio();
 	SDL_Rect d = { (int)(g_scr.x * ratio + 0.5f), (int)(g_scr.y * ratio + 0.5f),
 	               (int)(g_scr.w * ratio + 0.5f), (int)(g_scr.h * ratio + 0.5f) };
@@ -629,6 +630,7 @@ void desk_video_quit(void)
 	if (g_screen) { SDL_DestroyTexture(g_screen); g_screen = NULL; }
 	/* It goes with the renderer: kept, the next game drew into freed memory */
 	if (g_game_tex) { SDL_DestroyTexture(g_game_tex); g_game_tex = NULL; }
+	g_game_up = false;
 	g_ren = NULL;
 	g_win = NULL;
 }
@@ -636,7 +638,7 @@ void desk_video_quit(void)
 /* The panel as a PNG: what the window shows, at the panel's own pixels */
 static bool save_panel(const char *path)
 {
-	if (g_game && g_fb) {
+	if (g_game_up) {
 		/* The game's frame, as the window shows it */
 		SDL_Surface *f = SDL_CreateRGBSurfaceWithFormatFrom(g_fb + 1, (int)g_fb->w, (int)g_fb->h, 32,
 		                                                    (int)g_fb->w * 4, SDL_PIXELFORMAT_ARGB8888);
@@ -1223,16 +1225,18 @@ static bool g_songpop_up;
 void desk_note_songpop(bool up) { g_songpop_up = up; }
 
 static bool g_message_up;
+static char g_message_text[256];
 static unsigned g_messages, g_multiplayer_hints;
 void desk_note_multiplayer_hint(void) { g_multiplayer_hints++; }
 
-void desk_note_message(bool up)
-{
-	if (up && !g_message_up) g_messages++;
-	g_message_up = up;
-}
-
 static void json_copy(char *out, size_t cap, const char *in);
+
+void desk_note_message(const char *text)
+{
+	if (text && !g_message_up) g_messages++;
+	g_message_up = text != NULL;
+	if (text) json_copy(g_message_text, sizeof g_message_text, private_plain(text));
+}
 
 /* The library's pop-up as drawn, and the home's row's arrivals */
 static bool     g_libpop_up;
@@ -1349,8 +1353,8 @@ void desk_note_grid(int cells, int empty, size_t bytes, size_t most)
 
 /* ZYPEROS_DESK_SHOWN: a file of what the panel showed, a line each time it
  * is something else: a screen and its focus as desk_note_focus said them for
- * that frame, "-" for a frame that said none (the plain ground), "(game)" for
- * Diatom's. For a check that a screen never comes between two others. */
+ * that frame, "(message)|" and its text while one that goes by itself is up,
+ * "-" for a frame that said none (the plain ground), "(game)" for Diatom's. For a check that a screen never comes between two others. */
 static bool g_noted;
 
 static void shown(void)
@@ -1366,7 +1370,9 @@ static void shown(void)
 		tried = true;
 		if (path && *path) f = fopen(path, "w");
 	}
-	if (g_game) snprintf(now, sizeof now, "(game)");
+	if (g_game_up) snprintf(now, sizeof now, "(game)");
+	else if (g_game) return;      /* the last frame again, for the window's own sake */
+	else if (g_message_up) snprintf(now, sizeof now, "(message)|%s", g_message_text);
 	else if (g_noted) snprintf(now, sizeof now, "%s|%s", g_focus_screen, g_focus_name);
 	g_noted = false;
 	if (!f || !strcmp(now, last)) return;
@@ -1673,6 +1679,7 @@ void desk_game_begin(void)
 		SDL_SetTextureBlendMode(g_game_tex, SDL_BLENDMODE_NONE);
 	}
 	g_game = true;
+	g_game_up = false;
 	/* The frame already there is the last game's: wait for a new one */
 	g_fb_seq = __atomic_load_n(&g_fb->seq, __ATOMIC_ACQUIRE);
 	fb_buttons();
@@ -1699,7 +1706,7 @@ static void taps_read(uint32_t polled, uint32_t frames)
 void desk_game_end(void)
 {
 	if (!g_game) return;
-	g_game = false;
+	g_game = g_game_up = false;
 	g_game_press = 0;
 	/* Taps the game took away without a frame (MENU's pause): let go here,
 	 * the launcher having never had them down */
@@ -1749,6 +1756,7 @@ unsigned desk_game_wait(unsigned ms)
 		}
 		if (g_tap_unread) taps_read(g_fb->polled, g_fb->frames);
 		g_fb_seq = seq;
+		g_game_up = true;
 		compose(g_ren, true);
 		return 0;
 	}

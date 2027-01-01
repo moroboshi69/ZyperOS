@@ -97,10 +97,10 @@ void desk_note_cover_looks(unsigned n);
  * waits for it to go (tools/lockground-check.py) */
 void desk_note_songpop(bool up);
 /* A message that goes by itself is up, or has gone (src/menu_runner.c,
- * timed_message): `state`'s "message", and "messages", how many came since
- * the start. A walk waits for one to come and go by these: a press closes
+ * timed_message; its text's first line, NULL for gone): `state`'s "message",
+ * and "messages", how many came since the start. A walk waits for one to come and go by these: a press closes
  * a message, and the same press after it has gone is the screen's under it */
-void desk_note_message(bool up);
+void desk_note_message(const char *text);
 /* The emulator accepted the suggestion overlay for this launch. */
 void desk_note_multiplayer_hint(void);
 

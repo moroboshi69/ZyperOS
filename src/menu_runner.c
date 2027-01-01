@@ -667,7 +667,7 @@ bool timed_message(app *a, const char *heading, const menu_row *rows,
 	snap_record(g_snap_next, PANEL_MENU, heading, rows, n, -1, fixed_w,
 	            accent, n == 1 ? colors : NULL, false, 0, NULL);
 #ifdef ZYPEROS_DESK
-	desk_note_message(true);     /* tools/desk's `state`: up until it has gone */
+	desk_note_message(rows[0].label);     /* tools/desk's `state`: up until it has gone */
 #endif
 	for (;;) {
 		bool press = false, back;
@@ -732,7 +732,7 @@ bool timed_message(app *a, const char *heading, const menu_row *rows,
 	 * frame. Clear held/repeat state too; do not blindly drain a new POWER. */
 	memset(&a->in, 0, sizeof a->in);
 #ifdef ZYPEROS_DESK
-	desk_note_message(false);
+	desk_note_message(NULL);
 #endif
 	/* The owner may return immediately too (Box Art). The result's exit
 	 * already finished; its saved panel must not leave a second time. */
