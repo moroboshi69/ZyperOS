@@ -54,7 +54,7 @@ bool hotspot_start(void);
 /* True if the hotspot took this request for when it gives back the radio. */
 bool hotspot_restore_wifi(bool on);
 /* A game's hotspot under a name and password of the caller's: the Game
- * Boy's Link Cable (src/link.h), whose joiner makes the same password from
+ * Boy's Link Cable (src/zypernet/launcher/link.h), whose joiner makes the same password from
  * the name and so needs no code. No phone joins it to open a page, so there
  * is no DNS. In all else as hotspot_start: udhcpd, and the supplicant stopped
  * and brought back by hotspot_stop. False for a name of none or over 32 bytes, or a password

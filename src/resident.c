@@ -1649,6 +1649,26 @@ bool plat_resident_flush(unsigned timeout_ms)
 	return dsend("FLUSH") && d_answer("FLUSHED", "ERROR\tcode=flush_failed", timeout_ms) == 1;
 }
 
+/* The descriptor goes with the line that says it: one sendmsg. 500 ms is
+ * thirty frames, and Diatom answers between two of them. */
+bool plat_resident_link(int fd)
+{
+	static char on[] = "SETLINK\ton=1\n";
+	union { struct cmsghdr head; char room[CMSG_SPACE(sizeof(int))]; } ctl = { 0 };
+	struct iovec v = { on, sizeof on - 1 };
+	struct msghdr m = { .msg_iov = &v, .msg_iovlen = 1, .msg_control = ctl.room, .msg_controllen = sizeof ctl.room };
+	struct cmsghdr *c = CMSG_FIRSTHDR(&m);
+
+	if (fd < 0) return plat_resident_line("SETLINK\ton=0") && d_answer("LINK\ton=0", NULL, 500) == 1;
+	if (dsock < 0) return false;   /* no resident, no game */
+	c->cmsg_level = SOL_SOCKET;
+	c->cmsg_type = SCM_RIGHTS;
+	c->cmsg_len = CMSG_LEN(sizeof fd);
+	memcpy(CMSG_DATA(c), &fd, sizeof fd);
+	if (sendmsg(dsock, &m, MSG_NOSIGNAL) != (ssize_t)v.iov_len) { dgone(); return false; }
+	return d_answer("LINK\ton=1", "LINK\ton=0", 500) == 1;
+}
+
 bool plat_resident_save(const char *path, unsigned timeout_ms)
 {
 	char yes[1100], no[1100];

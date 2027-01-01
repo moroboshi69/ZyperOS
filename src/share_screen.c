@@ -35,8 +35,7 @@
 #include "i18n.h"
 #include "keyhints.h"
 #include "levels.h"
-#include "link.h"
-#include "linknet.h"
+#include "zypernet/launcher/link.h"
 #include "linkpanel.h"
 #include "ownnet.h"
 #include "panel.h"
@@ -2319,7 +2318,7 @@ static void recv_page(app *a)
 			say(a, heading, T(S_SHARE_OWN_FAILED));
 			return;
 		}
-		if (!linknet_code(G.code, sizeof G.code)) { say(a, heading, T(S_SHARE_OWN_FAILED)); return; }
+		if (!ownnet_code(G.code, sizeof G.code)) { say(a, heading, T(S_SHARE_OWN_FAILED)); return; }
 		link_passphrase(G.code, pass, sizeof pass);
 		/* One frame before the start, which stops the supplicant */
 		{

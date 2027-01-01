@@ -1162,8 +1162,8 @@ For every handheld, whatever it has: its column comes by itself once it is in `c
 - **NES Player 2.** Add the profile's `guests` once it is tried. Check: `make check-zypernet-seats`, `make check-zypernet-stream`. Say it in [the guide](guide.md#player-2).
 - **Super Nintendo Player 2.** Add nothing beside NES Player 2: both of its cores are in `src/zypernet/launcher/seats.c`'s list; a game played with a phone on it. Check: `make check-zypernet-seats`, `make check-zypernet-stream`, `make check-play`. Say it in [the guide](guide.md#player-2).
 - **Nintendo 64 Player 2 video.** Add GPU frames and Player 2 for the handheld. Check: `make check-zypernet`, `make check-play` and `make -C diatom check-gpu-stream`. Say it in [the guide](guide.md#nintendo-64-multiplayer).
-- **Link Cable over Wi-Fi.** Add the profile's `link_wifi` once it is tried. Check: `make check-link`, `make check-link-cut`. Say it in [the guide](guide.md#link-cable).
-- **Link Cable over one USB-C cable.** Add the profile's `link_cable`; `usbrole` in its image, and its board's `etc/default/usbrole`. Check: `make check-link`, `make check-usbrole`, `make check-link-cut`. Say it in [the guide](guide.md#link-cable).
+- **Link Cable over Wi-Fi.** Add the profile's `link_wifi` once it is tried. Check: `make check-link`. Say it in [the guide](guide.md#link-cable).
+- **Link Cable over one USB-C cable.** Add the profile's `link_cable`; `usbrole` in its image, and its board's `etc/default/usbrole`. Check: `make check-link`, `make check-usbrole`. Say it in [the guide](guide.md#link-cable).
 - **Sync.** Add `BR2_PACKAGE_SYNCTHING=y` in its image's defconfig. Check: `make check-sync`. Say it in [the guide](guide.md#sync).
 - **Private Network with Meshnet.** Add `BR2_PACKAGE_ZYPER_MESHNET=y` in its image's defconfig, and `CONFIG_TUN` in its kernel. Check: `make check-mesh`, `make check-mesh-page`.
 - **Share Games.** Add nothing of its own: the profile's `wifi`, and `link_cable` for one USB-C cable between two. Check: `make check-share`, `make check-sharecable`, `make check-sendgame`.

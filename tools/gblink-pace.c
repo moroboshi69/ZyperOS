@@ -68,10 +68,8 @@
  * Exit 0 when the check holds. make check-gblink runs it once
  * tools/gblink-core.sh has built the core for the computer, and skips
  * without it. */
-#include <arpa/inet.h>
 #include <dlfcn.h>
 #include <errno.h>
-#include <netinet/in.h>
 #include <poll.h>
 #include <sched.h>
 #include <signal.h>
@@ -94,6 +92,7 @@
 #include <linux/tcp.h>                /* struct tcp_info with its byte counts */
 #endif
 
+#include "gblink-pair.h"
 #include "libretro.h"
 
 #define ENV_LINK_HOLD (RETRO_ENVIRONMENT_PRIVATE | 0x5A4C)
@@ -106,7 +105,7 @@ struct link_hold {
 
 #define SERVER_PERIOD_US 16602        /* 60.235 Hz, a Brick's panel */
 #define CLIENT_PERIOD_US 16667        /* 60 Hz */
-#define WARMUP_US        2500000      /* linked (the client's first try) and steady */
+#define WARMUP_US        2500000      /* linked and steady */
 #define MEASURE_US       5000000      /* past one turn of the refreshes' gap, 4.3 s */
 
 /* How long a request the client's game is ready for may stay unanswered
@@ -139,8 +138,7 @@ static shared *g_sh;
 
 static bool g_server;
 static const char *g_role;
-static const char *g_opts[20][2];
-static int g_nopts;
+static int g_link = -1;               /* this side's end of the link; the core has a copy */
 static int g_k = 1;                   /* the master's transfers a frame */
 static long long g_delay_us = 1500;   /* the Wi-Fi, each way */
 static long long g_present_us = 6000; /* a Brick's present */
@@ -205,25 +203,6 @@ static long long syscalls(void)
 #endif
 }
 
-/* The core's end of the link: the one connected TCP socket in this process
- * (the Wi-Fi's are in its own), -1 until it is there */
-static int link_fd(void)
-{
-	int fd;
-
-	for (fd = 3; fd < 1024; fd++) {
-		struct sockaddr_in a;
-		socklen_t al = sizeof a;
-		int type;
-		socklen_t tl = sizeof type;
-
-		if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &tl) == 0 && type == SOCK_STREAM &&
-		    getpeername(fd, (struct sockaddr *)&a, &al) == 0 && a.sin_family == AF_INET)
-			return fd;
-	}
-	return -1;
-}
-
 /* Units (two bytes) the core sent on it, all told: on the client, its
  * answers. TCP's own count, which the sending call updates before it
  * returns. */
@@ -266,15 +245,6 @@ static void core_log(enum retro_log_level level, const char *fmt, ...)
 static bool env(unsigned cmd, void *data)
 {
 	switch (cmd) {
-	case RETRO_ENVIRONMENT_GET_VARIABLE: {
-		struct retro_variable *v = data;
-		int i;
-
-		for (i = 0; i < g_nopts; i++)
-			if (!strcmp(v->key, g_opts[i][0])) { v->value = g_opts[i][1]; return true; }
-		v->value = NULL;
-		return false;
-	}
 	case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
 		((struct retro_log_callback *)data)->log = core_log;
 		return true;
@@ -282,9 +252,6 @@ static bool env(unsigned cmd, void *data)
 		return true;
 	case RETRO_ENVIRONMENT_GET_CAN_DUPE:
 		*(bool *)data = true;
-		return true;
-	case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
-		*(bool *)data = false;
 		return true;
 	case ENV_LINK_HOLD:
 	case ENV_LINK_LOST: {
@@ -441,12 +408,11 @@ static long transfers(const unsigned char *wram)
  * frame; -1: one waits for the frame; 0: none there. */
 static int before_frame(const unsigned char *wram)
 {
-	static int fd = -1;
+	const int fd = g_link;
 	long sent;
 	long long give_up;
 
-	if (fd < 0 && (fd = link_fd()) < 0) return 0;
-	if ((sent = sent_units(fd)) < 0) { fd = -1; return 0; }
+	if ((sent = sent_units(fd)) < 0) return 0;
 	if (unread(fd) < 2 || ((((long)wram[4] | (long)wram[5] << 8) - sent) & 0xFFFF) != 1) return 0;
 	if (own_threads() < 2) return -1;
 	give_up = now_us() + STUCK_US;
@@ -471,7 +437,7 @@ static int side(const char *core)
 	void (*set_env)(retro_environment_t), (*set_video)(retro_video_refresh_t);
 	void (*set_sample)(retro_audio_sample_t), (*set_batch)(retro_audio_sample_batch_t);
 	void (*set_poll)(retro_input_poll_t), (*set_state)(retro_input_state_t);
-	void (*init)(void), (*run)(void), (*unload)(void);
+	void (*init)(void), (*run)(void), (*unload)(void), (*link_use)(int);
 	bool (*load)(const struct retro_game_info *);
 	void *(*mem)(unsigned);
 	struct retro_game_info gi;
@@ -494,6 +460,8 @@ static int side(const char *core)
 	*(void **)&unload = dlsym(h, "retro_unload_game");
 	*(void **)&load = dlsym(h, "retro_load_game");
 	*(void **)&mem = dlsym(h, "retro_get_memory_data");
+	*(void **)&link_use = dlsym(h, "retro_zyperos_link_use");
+	if (!link_use) { fprintf(stderr, "%s: the core takes no link (retro_zyperos_link_use)\n", g_role); return 2; }
 	set_env(env);
 	init();
 	set_video(video); set_sample(sample); set_batch(batch); set_poll(poll_in); set_state(state);
@@ -504,6 +472,7 @@ static int side(const char *core)
 	gi.size = sizeof rom;
 	if (!load(&gi)) { fprintf(stderr, "%s: load failed\n", g_role); return 2; }
 	wram = mem(RETRO_MEMORY_SYSTEM_RAM);
+	link_use(dup(g_link));
 	for (;;) {
 		long long a = now_us(), b, r, t, s0 = -1, s1 = -1;
 
@@ -539,37 +508,19 @@ static int side(const char *core)
 	return 0;
 }
 
-/* The Wi-Fi: the client connects to `lfd`, and each byte either way
- * reaches the other end g_delay_us after it was sent */
+/* The Wi-Fi: `c` the client's end, `s` the server's, and each byte either
+ * way reaches the other end g_delay_us after it was sent */
 #define QN 4096
 typedef struct { long long due; unsigned char b; } qbyte;
 
-static void wifi(int lfd, int port, long long end)
+static void wifi(int c, int s, long long end)
 {
 	static qbyte q[2][QN];
 	static long long reached[QN];     /* each request's time it reached the client */
 	unsigned head[2] = { 0, 0 }, tail[2] = { 0, 0 }, rput = 0, rget = 0;
 	unsigned long to_client = 0, from_client = 0;
 	const long long from = g_sh->t0 + WARMUP_US, to = from + MEASURE_US;
-	struct sockaddr_in a;
-	int c = -1, s, one = 1;
 
-	while (now_us() < end) {
-		struct pollfd l = { lfd, POLLIN, 0 };
-
-		if (poll(&l, 1, 100) > 0 && (c = accept(lfd, NULL, NULL)) >= 0) break;
-	}
-	if (now_us() >= end) return;
-	memset(&a, 0, sizeof a);
-	a.sin_family = AF_INET;
-	a.sin_port = htons((unsigned short)port);
-	a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	if ((s = socket(AF_INET, SOCK_STREAM, 0)) < 0 || connect(s, (struct sockaddr *)&a, sizeof a) < 0) {
-		perror("wifi: the server");
-		return;
-	}
-	setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-	setsockopt(s, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
 	while (now_us() < end) {
 		/* [0] the client's bytes to the server, [1] the server's to the
 		 * client */
@@ -628,26 +579,6 @@ static void wifi(int lfd, int port, long long end)
 	close(s);
 }
 
-static int free_port(void)
-{
-	int first = (int)(getpid() % 21), i;
-
-	for (i = 0; i < 21; i++) {
-		struct sockaddr_in a;
-		int p = 56400 + (first + i) % 21, s = socket(AF_INET, SOCK_STREAM, 0), ok;
-
-		if (s < 0) break;
-		memset(&a, 0, sizeof a);
-		a.sin_family = AF_INET;
-		a.sin_port = htons((unsigned short)p);
-		a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-		ok = bind(s, (struct sockaddr *)&a, sizeof a) == 0;
-		close(s);
-		if (ok) return p;
-	}
-	return 56400;
-}
-
 typedef struct {
 	double fps[2], run_ms[2], max_ms[2];
 	long frames[2], made, taken, waited, first;
@@ -658,12 +589,8 @@ typedef struct {
 /* One linked run: K transfers a frame, the Wi-Fi's delay, the present */
 static int one_run(const char *core, int k, long long delay_us, long long present_us, bool halt, result *r)
 {
-	static const char *digits[12] = { "1", "2", "7", "0", "0", "0", "0", "0", "0", "0", "0", "1" };
-	static char keys[12][48], sport[8], cport[8];
-	struct sockaddr_in a;
-	socklen_t al = sizeof a;
 	pid_t server, client, net;
-	int i, st = 0, cst = 0, lfd, port = free_port();
+	int i, st = 0, cst = 0, to_server[2], to_client[2];
 	double secs = MEASURE_US / 1e6;
 
 	g_k = k;
@@ -671,52 +598,37 @@ static int one_run(const char *core, int k, long long delay_us, long long presen
 	g_delay_us = delay_us;
 	g_present_us = present_us;
 	memset(g_sh, 0, sizeof *g_sh);
-	g_nopts = 0;
-	snprintf(sport, sizeof sport, "%d", port);
-	g_opts[g_nopts][0] = "gambatte_gb_link_network_port"; g_opts[g_nopts++][1] = sport;
-	for (i = 0; i < 12; i++) {
-		snprintf(keys[i], sizeof keys[i], "gambatte_gb_link_network_server_ip_%d", i + 1);
-		g_opts[g_nopts][0] = keys[i];
-		g_opts[g_nopts++][1] = digits[i];
-	}
-	g_opts[g_nopts][0] = "gambatte_gb_link_pause"; g_opts[g_nopts++][1] = "enabled";
-	g_opts[g_nopts][0] = "gambatte_gb_link_numbers"; g_opts[g_nopts++][1] = "enabled";
-	g_opts[g_nopts][0] = "gambatte_gb_link_mode";
-	/* The client's port the Wi-Fi's, on one of its own */
-	memset(&a, 0, sizeof a);
-	a.sin_family = AF_INET;
-	a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	if ((lfd = socket(AF_INET, SOCK_STREAM, 0)) < 0 || bind(lfd, (struct sockaddr *)&a, sizeof a) < 0 ||
-	    listen(lfd, 4) < 0 || getsockname(lfd, (struct sockaddr *)&a, &al) < 0) {
-		perror("the Wi-Fi");
-		return 2;
-	}
-	snprintf(cport, sizeof cport, "%d", ntohs(a.sin_port));
+	/* The Wi-Fi between them has one end of each */
+	if (!link_pair(to_server) || !link_pair(to_client)) { perror("the Wi-Fi"); return 2; }
 	g_sh->t0 = now_us() + 300000;
 	fflush(stdout);
 	if ((net = fork()) == 0) {
-		wifi(lfd, port, g_sh->t0 + WARMUP_US + MEASURE_US + 1000000);
+		close(to_server[1]);
+		close(to_client[1]);
+		wifi(to_client[0], to_server[0], g_sh->t0 + WARMUP_US + MEASURE_US + 1000000);
 		_exit(0);
 	}
 	if ((client = fork()) == 0) {
-		close(lfd);
+		close(to_client[0]);
+		close(to_server[0]);
+		close(to_server[1]);
 		g_role = "client";
-		g_opts[g_nopts++][1] = "Network Client";
-		g_opts[0][1] = cport;
-		sleep_until(g_sh->t0 + 200000);  /* the server listens first, as the host does */
+		g_link = to_client[1];
 		_exit(side(core));
 	}
 	/* The server in a process of its own too, as on a handheld: the core
 	 * (and its link's thread, its pipe) never loaded in this one, which
 	 * forks the next run's */
 	if ((server = fork()) == 0) {
-		close(lfd);
+		close(to_server[0]);
+		close(to_client[0]);
+		close(to_client[1]);
 		g_role = "server";
 		g_server = true;
-		g_opts[g_nopts++][1] = "Network Server";
+		g_link = to_server[1];
 		_exit(side(core));
 	}
-	close(lfd);
+	for (i = 0; i < 2; i++) { close(to_server[i]); close(to_client[i]); }
 	waitpid(server, &st, 0);
 	waitpid(client, &cst, 0);
 	kill(net, SIGTERM);

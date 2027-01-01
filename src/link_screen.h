@@ -2,12 +2,12 @@
 #ifndef ZYPEROS_LINK_SCREEN_H
 #define ZYPEROS_LINK_SCREEN_H
 
-/* The Link Cable's page over the paused game (DESIGN.md 11.72, src/link.h):
+/* The Link Cable's page over the paused game (DESIGN.md 11.72, src/zypernet/launcher/link.h):
  * Host and Join as tiles, then waiting for the other one, the hosts found,
  * joining, linked; link_ops on the device; and the shots' made-up states.
  * The code is src/link_screen.c, the page's panel src/linkpanel.c. */
 #include "app.h"
-#include "link.h"
+#include "zypernet/launcher/link.h"
 #include "panel.h"
 
 /* What a shot shows (--link KIND), made up as Multiplayer's (--seat) */
@@ -16,7 +16,7 @@ typedef enum {
 	LINK_SHOT_LOOKING, LINK_SHOT_FOUND, LINK_SHOT_JOINING, LINK_SHOT_LINKED,
 	LINK_SHOT_LOST, LINK_SHOT_FAILED, LINK_SHOT_STOPPING,
 	/* the other failures' lines under the tiles */
-	LINK_SHOT_FAILED_NETWORK, LINK_SHOT_FAILED_JOIN, LINK_SHOT_FAILED_BUSY, LINK_SHOT_FAILED_GAME,
+	LINK_SHOT_FAILED_NETWORK, LINK_SHOT_FAILED_JOIN, LINK_SHOT_FAILED_VERSION, LINK_SHOT_FAILED_GAME,
 	LINK_SHOT_FAILED_CODE,
 	/* the USB-C cable's: Host and Join on the end that gives power,
 	 * waiting, joining, its failure on the end that is fed; and Host and

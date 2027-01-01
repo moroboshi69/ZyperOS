@@ -17,7 +17,7 @@
 #include "immichd.h"
 #include "keyboard.h"
 #include "levels.h"
-#include "link.h"
+#include "zypernet/launcher/link.h"
 #include "mesh_screen.h"
 #include "meshd.h"
 #include "panel.h"

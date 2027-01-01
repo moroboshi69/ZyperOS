@@ -5,7 +5,7 @@
 
 #include "../../app.h"
 #include "../../card2io.h"
-#include "../../link.h"
+#include "link.h"
 #include "../../notice.h"
 #include "../../noticeq.h"
 #include "../../panel.h"

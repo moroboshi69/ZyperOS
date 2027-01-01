@@ -2170,6 +2170,7 @@ static void rec_ended_by_launcher(void)
 	if (!r.saved) diatom_proto_send("REC\tend=none");
 }
 
+static bool g_link_on;   /* linked() */
 static const diatom_session *g_hold_sn;
 static uint64_t g_link_held_us;
 static bool     g_link_hold_stop;
@@ -2422,10 +2423,10 @@ static bool menu_pause(const diatom_session *sn)
  * `lost` (DIATOM_ENV_LINK_LOST, no socket): the other one's game went (the
  * cable out, its game ended, the link lost), and the core holds this one
  * rather than give it 0xFF, inside its frame or before it. PAUSED
- * for=linklost: the launcher asks the player what next, sets the link's
- * options for the answer (Link Again, Keep Playing) and hands the display
- * back, or ends the game (Quit). 1, 0 and -1 as above (the core gives the
- * game 0xFF on -1, as before). */
+ * for=linklost: the launcher asks the player what next, says SETLINK for the
+ * answer (Link Again's new connection, or none for Keep Playing) and hands the
+ * display back, or ends the game (Quit). 1, 0 and -1 as above (the game goes
+ * on alone on -1). */
 static int link_hold(int fd, bool lost)
 {
 	const uint64_t t0 = diatom_port_now_us();
@@ -3499,6 +3500,25 @@ static void bg_report(bool wait, bool apply)
 	}
 }
 
+/* SETLINK: the connection with the other handheld's game, for the core, or
+ * none. Without a game, or on a core without a cable of its own, there is none
+ * and it is closed here. */
+static void link_turn(bool on)
+{
+	const int fd = diatom_proto_take_fd();
+	const bool can = on && fd >= 0 && !g_temporary && g_hold_sn && g_core && g_core->link_use;
+
+	rw_cut();
+	if (can) g_core->link_use(fd);
+	else {
+		if (fd >= 0) close(fd);
+		if (g_link_on) g_core->link_use(-1);
+	}
+	g_link_on = can;
+	printf("diatom: the Link Cable is %s\n", can ? "in" : "out");
+	diatom_proto_send("LINK\ton=%d", can);
+}
+
 static bool game_msg(const diatom_msg *m)
 {
 	if (g_pair && (m->kind == DIATOM_MSG_RESET || m->kind == DIATOM_MSG_SETGUEST ||
@@ -3604,6 +3624,9 @@ static bool game_msg(const diatom_msg *m)
 		diatom_proto_send(diatom_options_set(m->key, m->value)
 		                  ? "OPTSET\tkey=%s" : "ERROR\tcode=bad_option\tmsg=%s",
 		                  m->key);
+		return true;
+	case DIATOM_MSG_SETLINK:
+		link_turn(m->on);
 		return true;
 	default:
 		return state_plane_msg(m);
@@ -4116,15 +4139,11 @@ static double faded(uint64_t ms, uint64_t lasts, uint64_t fade)
 	return ms <= lasts ? 0.0 : fmin(1.0, (double)(ms - lasts) / (double)fade);
 }
 
-/* A Link Cable is in this game: the core's own option says so, which the
- * launcher sets however the link was made (src/link.h). The other game does
- * not go back or slow down with this one, and a trade or a battle breaks. */
-static bool linked(void)
-{
-	const char *v = diatom_options_get("gambatte_gb_link_mode");
-
-	return v && strcmp(v, "Not Connected");
-}
+/* A Link Cable is in this game, from the launcher's SETLINK on to its off or
+ * the game's end: one whose other end went is in until the player has said
+ * what next. The other game does not go back or slow down with this one, and
+ * a trade or a battle breaks. */
+static bool linked(void) { return g_link_on; }
 
 static const char *slow_word(void) { return g_slow > .7 ? "3/4X" : g_slow > .4 ? "1/2X" : "1/4X"; }
 
@@ -4786,7 +4805,7 @@ static void clip_poll(bool wait)
 static bool tape_ends(const diatom_msg *m)
 {
 	return m->kind == DIATOM_MSG_SAVE || m->kind == DIATOM_MSG_LOAD || m->kind == DIATOM_MSG_RESET ||
-	       m->kind == DIATOM_MSG_SETOPT;
+	       m->kind == DIATOM_MSG_SETOPT || (m->kind == DIATOM_MSG_SETLINK && m->on);
 }
 
 static bool last_time(const diatom_session *sn, double fps)
@@ -8140,6 +8159,7 @@ keys:
 	bg_report(true, false);
 	diatom_env_poll_hook(NULL);
 	diatom_env_link_hold(NULL);
+	g_link_on = false;
 	g_hold_sn = NULL;
 	g_link_hold_stop = false;
 
@@ -8664,6 +8684,7 @@ int main(int argc, char **argv)
 			case DIATOM_MSG_RUN:     break;
 			case DIATOM_MSG_OPTIONS: diatom_options_emit(); continue;
 			case DIATOM_MSG_SETOPT:  diatom_options_set(m.key, m.value); continue;
+			case DIATOM_MSG_SETLINK: link_turn(false); continue;
 			/* QUIT was falling through to `continue` here, so an IDLE Diatom
 			 * ignored it and only a running one could be shut down - the exact
 			 * opposite of what a launcher needs, since between games is when it

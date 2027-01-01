@@ -150,6 +150,24 @@ bool mp_begin_stream(mp_session *s, const mp_stream *to)
 	return ok;
 }
 
+bool mp_begin_cable(mp_session *s, const mp_cable *to)
+{
+	char *args[20];
+	int n = 0;
+
+	*s = (mp_session){ .fd = -1, .stage = MP_ERROR, .host = !to->other, .cable = true, .link = -1 };
+	if (!mp_new_id(s->id)) return false;
+	args[n++] = (char *)to->exe;
+	args[n++] = (char *)(s->host ? "--host" : "--join");
+	args[n++] = (char *)"--cable"; args[n++] = (char *)"1";
+	args[n++] = (char *)"--bind";  args[n++] = (char *)to->own;
+	if (!s->host) { args[n++] = (char *)"--peer"; args[n++] = (char *)to->other; }
+	args[n++] = (char *)"--label"; args[n++] = (char *)to->name;
+	args[n++] = (char *)"--title"; args[n++] = (char *)to->game;
+	if (to->port) { args[n++] = (char *)"--port"; args[n++] = (char *)to->port; }
+	return start(s, args, n);
+}
+
 bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *tag, const char *rom,
                       const char *self, const char *peer, mp_library write_index, void *ctx, const mp_route *route)
 {
@@ -273,10 +291,17 @@ static void line(mp_session *s, const char *msg)
 	} else if (!strncmp(msg, "ERROR ", 6)) {
 		const char *why = msg + 6;
 		fail(s, !strcmp(why, "declined") ? MP_DECLINED :
-		        !strcmp(why, "core") || !strcmp(why, "incompatible") ? MP_INCOMPATIBLE :
+		        !strcmp(why, "core") || !strcmp(why, "incompatible") || !strcmp(why, "version") ? MP_INCOMPATIBLE :
 		        !strcmp(why, "rom") || !strcmp(why, "storage") ? MP_CONTENT : MP_NETWORK);
 	} else if (s->stage == MP_WAIT && !strcmp(msg, "WAIT")) {
 		return;
+	} else if (s->cable) {
+		const char *game = strchr(msg, '\t');
+		if (s->stage != MP_WAIT || strncmp(msg, "LINKED ", 7) || !game || s->link < 0 ||
+		    (size_t)(game - msg - 7) >= sizeof s->other) { fail(s, MP_FAILED); return; }
+		snprintf(s->other, sizeof s->other, "%.*s", (int)(game - msg - 7), msg + 7);
+		snprintf(s->title, sizeof s->title, "%s", game + 1);
+		s->stage = MP_READY;
 	} else if (s->phone && s->stage == MP_WAIT && !s->port && !strncmp(msg, "PORT ", 5)) {
 		char *end;
 		unsigned long port = strtoul(msg + 5, &end, 10);
@@ -392,6 +417,25 @@ static void line(mp_session *s, const char *msg)
 	} else fail(s, MP_FAILED);
 }
 
+/* What the program said, and the connection with it that LINKED has. A
+ * descriptor with another session, or a second one, is nobody's. */
+static ssize_t said(mp_session *s, char *buf, size_t n)
+{
+	union { struct cmsghdr head; char room[CMSG_SPACE(sizeof(int))]; } ctl;
+	struct iovec v = { buf, n };
+	struct msghdr m = { .msg_iov = &v, .msg_iovlen = 1, .msg_control = ctl.room, .msg_controllen = sizeof ctl.room };
+	const ssize_t got = recvmsg(s->fd, &m, 0);
+
+	for (struct cmsghdr *c = got < 0 ? NULL : CMSG_FIRSTHDR(&m); c; c = CMSG_NXTHDR(&m, c)) {
+		int fd;
+		if (c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS || c->cmsg_len != CMSG_LEN(sizeof fd)) continue;
+		memcpy(&fd, CMSG_DATA(c), sizeof fd);
+		if (s->cable && s->link < 0 && !fcntl(fd, F_SETFD, FD_CLOEXEC)) s->link = fd;
+		else close(fd);
+	}
+	return got;
+}
+
 /* True when there was something to read */
 static bool hear(mp_session *s)
 {
@@ -400,7 +444,7 @@ static bool hear(mp_session *s)
 	 * A streamed game's wrong PINs count after a failure too. */
 	if (s->fd < 0 || (s->stage == MP_ERROR && !s->streamed)) return false;
 	char buf[512];
-	ssize_t n = read(s->fd, buf, sizeof buf);
+	ssize_t n = said(s, buf, sizeof buf);
 	if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return false;
 	if (n <= 0) {
 		/* How it ended says whether the game was over (mp_gone) */
@@ -418,6 +462,12 @@ static bool hear(mp_session *s)
 			if (s->phone) memset(s->input, 0, sizeof s->input);
 			s->used = 0;
 			if (s->stage == MP_ERROR && !s->streamed) break;
+			if (s->cable && s->stage == MP_READY) {
+				/* The connection is here: the program ends with this */
+				close(s->fd);
+				s->fd = -1;
+				return true;
+			}
 		} else s->input[s->used++] = buf[i];
 	}
 	if (s->phone) memset(buf, 0, sizeof buf);
@@ -517,6 +567,7 @@ void mp_end(mp_session *s)
 	}
 	while (hear(s)) {}
 	if (s->fd >= 0) { close(s->fd); s->fd = -1; }
+	if (s->cable && s->link >= 0) { close(s->link); s->link = -1; }
 	memset(s->pin, 0, sizeof s->pin);
 	memset(s->url, 0, sizeof s->url);
 	memset(s->secure, 0, sizeof s->secure);

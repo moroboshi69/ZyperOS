@@ -281,7 +281,7 @@ Diatom keeps the emulator-specific interfaces. The broker owns the connection an
 | Native network | Packets between approved peers | The original console or game's network rules |
 
 The launcher runs shared consoles, linked pairs and DS wireless through Diatom. The server of the browsers uses ZyperNet video pacing in the third mode.
-For [Game Boy Link Cable](../../src/link.h), a transfer can occur inside a frame.
+For [Game Boy Link Cable](../../src/zypernet/launcher/link.h), a transfer can occur inside a frame.
 Games can use different saves or compatible cartridge editions. A shared RAM check would reject a valid link.
 With [a browser as the guest](../../src/zypernet/launcher/browser.h), a phone can control the host without a local ROM.
 Apply exact content and RAM checks only where the mode requires them.

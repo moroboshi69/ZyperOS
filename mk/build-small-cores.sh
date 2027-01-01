@@ -26,7 +26,7 @@
 #                C++, with Debian bullseye's GCC 10: plastron's libstdc++ is
 #                newer than the GLIBCXX it asks for (diatom/CORES.md).
 #                Patched: gambatte-link.patch, its network Game Link for
-#                the Link Cable (src/link.h): the bytes cross whole, a menu
+#                the Link Cable (src/zypernet/launcher/link.h): the bytes cross whole, a menu
 #                on either handheld holds both games (HOLD and GO in the
 #                link's own stream), a lost link the launcher cuts frees the
 #                game at once, a transfer made again after Link Again is

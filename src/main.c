@@ -4245,7 +4245,7 @@ static void on_game_tick(void)
 	/* Share Screen's, the same: who watches is told over the game too */
 	screenshare_poll_game();
 	late_work_look();
-	/* The Game Boy's Link Cable (src/link.h): the beat to the other
+	/* The Game Boy's Link Cable (src/zypernet/launcher/link.h): the beat to the other
 	 * handheld, and a lost link said over the game. Bounded. */
 	link_tick(plat_now_ms());
 	/* The chip's temperature, every HEAT_POLL_MS; "Getting hot" over the

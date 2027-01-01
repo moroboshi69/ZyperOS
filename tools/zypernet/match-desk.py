@@ -53,11 +53,8 @@ class Handheld:
         loader.exec_module(d)
         d.DESK, d.CORES = self.home, self.home / 'cores'
         d.CORES.mkdir()
-        shutil.copyfile(root / 'diatom/build/desktop/stubcore.so', d.CORES / 'fceumm_libretro.so')
         self.card = card = self.home / device
         d.make_card(card, device, False, include_media=False)
-        (card / 'Roms/NES/Duel.nes').write_bytes(ROM)
-        (card / 'Roms/NES/Solo.nes').write_bytes(ROM[:-1] + b'S')
         broker = card / 'ZyperOS/zypernet'
         broker.write_text(f'#!/bin/sh\nexec "{root}/build-native/zypernet" "$@" --port {number}\n')
         broker.chmod(0o700)
@@ -69,9 +66,7 @@ class Handheld:
         env = d.card_env(card, None)
         env.update(SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy', SDL_RENDER_DRIVER='software',
                    ZYPEROS_DESK_FORCE='1', ZYPEROS_DESK_SOCK=str(self.sock), ZYPEROS_FLAG_DIR=str(flags),
-                   ZYPEROS_CTL_DIR=str(self.ctl), ZYPEROS_DESK_WIFI='127.0.0.1', ZYPEROS_DESK_SHOWN=str(self.shown),
-                   STUBCORE_NAME='FCEUmm', STUBCORE_PORTS='2', STUBCORE_SAVE='64', STUBCORE_SAVE_WRITE='5:77',
-                   STUBCORE_INPUT_LOG=str(self.pads))
+                   ZYPEROS_CTL_DIR=str(self.ctl), ZYPEROS_DESK_SHOWN=str(self.shown), **self.games(d.CORES))
         env.pop('ZYPEROS_HEADLESS', None)
         self.diatom = d.start_diatom(SimpleNamespace(no_build=True, no_cores=True, device=device), card, env)
         assert self.diatom, 'Build desktop Diatom first'
@@ -80,6 +75,14 @@ class Handheld:
                                              stderr=log)
         self.wait(lambda: self.sock.exists() and (self.ctl / 'ctl.sock').exists(), 'the launcher')
         self.wait(lambda: self.state()['screen'] == 'systems', 'the home')
+
+    def games(self, cores):
+        """What it plays: a core in `cores`, the games on its card, and what the launcher and Diatom are told"""
+        shutil.copyfile(root / 'diatom/build/desktop/stubcore.so', cores / 'fceumm_libretro.so')
+        (self.card / 'Roms/NES/Duel.nes').write_bytes(ROM)
+        (self.card / 'Roms/NES/Solo.nes').write_bytes(ROM[:-1] + b'S')
+        return dict(ZYPEROS_DESK_WIFI='127.0.0.1', STUBCORE_NAME='FCEUmm', STUBCORE_PORTS='2', STUBCORE_SAVE='64',
+                    STUBCORE_SAVE_WRITE='5:77', STUBCORE_INPUT_LOG=str(self.pads))
 
     def wait(self, test, what):
         end = time.monotonic() + self.seconds

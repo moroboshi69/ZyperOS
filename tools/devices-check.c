@@ -90,7 +90,7 @@ static void whole(const device_profile *p)
 	snprintf(what, sizeof what, "%s: About thanks who made its kernel", p->id);
 	ck(p->kernel && *p->kernel, what);
 	/* The model as another handheld names it (the Link Cable's names):
-	 * within src/link.h's LINK_MODEL_MAX (14) and printable, or the link
+	 * within src/zypernet/launcher/link.h's LINK_MODEL_MAX (14) and printable, or the link
 	 * names it ZyperOS */
 	snprintf(what, sizeof what, "%s: a short name for the other handheld, 14 bytes at most", p->id);
 	ck(p->short_name && *p->short_name && strlen(p->short_name) <= 14 && !strchr(p->short_name, '\t'), what);

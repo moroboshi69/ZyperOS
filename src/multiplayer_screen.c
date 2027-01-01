@@ -28,7 +28,7 @@
 #include "quickart.h"
 #include "quickart_tex.h"
 #include "levels.h"
-#include "link.h"
+#include "zypernet/launcher/link.h"
 #include "shareview_screen.h"
 #include "sshlink.h"
 #include "sharetv.h"

@@ -13,7 +13,7 @@
 
 #include "menu.h"
 #include "library.h"
-#include "link.h"
+#include "zypernet/launcher/link.h"
 #include "zypernet/launcher/seats.h"
 #include "rahash.h"
 
@@ -270,7 +270,7 @@ typedef enum {
 	 * display has a table: its value the look, and A opens MENU >
 	 * Display's own page over the paused game (1.1.0) */
 	GM_SCREEN_COLORS,
-	/* Link Cable (src/link.h, DESIGN.md 11.72), a Game Boy or Game Boy
+	/* Link Cable (src/zypernet/launcher/link.h, DESIGN.md 11.72), a Game Boy or Game Boy
 	 * Color game's on Gambatte, on the Game tab after Player 2's place:
 	 * Off, Waiting, Linked or Lost, and A opens its page; quiet, Needs
 	 * Wi-Fi, with no adapter in */
@@ -298,7 +298,7 @@ typedef enum { GM_NET_NONE, GM_NET_OFF, GM_NET_DOWN } gm_app_net;
  * Off for nobody, a start that failed too. */
 const char *gm_multiplayer_value(zn_seat c, zn_browser_state st);
 
-/* The Link Cable row's value for its state (src/link.h): Waiting while this
+/* The Link Cable row's value for its state (src/zypernet/launcher/link.h): Waiting while this
  * handheld hosts, Linked, Lost after the other one went; Off otherwise */
 const char *gm_link_value(link_state st);
 

@@ -50,7 +50,7 @@
  * hands them over, STUBCORE_MBC3=mgba or gambatte (see mbc3 below;
  * test/gbclock.py).
  *
- * With STUBCORE_LINK, the Link Cable's option of Gambatte alone.
+ * It has the calls of the Link Cable, and no cable.
  * With STUBCORE_MGBA, a third option too, stubcore_start: start-crash dies in
  * retro_load_game, before RUNNING, as a core's bad setting can.
  *
@@ -316,15 +316,15 @@ static struct retro_core_option_v2_definition mgba_defs[] = {
 	{ NULL, NULL, NULL, NULL, NULL, NULL, { { NULL, NULL } }, NULL },
 };
 static struct retro_core_options_v2 mgba_opts = { NULL, mgba_defs };
-/* STUBCORE_LINK: Gambatte's Link Cable option, as mk/patches/gambatte-link.patch
- * leaves it, for test/rewindlimits.py */
-static struct retro_core_option_v2_definition link_defs[] = {
-	{ "gambatte_gb_link_mode", "Game Boy Link Mode", NULL, NULL, NULL, NULL,
-	  { { "Not Connected", NULL }, { "Network Server", NULL }, { "Network Client", NULL }, { NULL, NULL } },
-	  "Not Connected" },
-	{ NULL, NULL, NULL, NULL, NULL, NULL, { { NULL, NULL } }, NULL },
-};
-static struct retro_core_options_v2 link_opts = { NULL, link_defs };
+/* The Link Cable's two calls, as mk/patches/gambatte-link.patch has them, for
+ * test/rewindlimits.py: the connection is kept, and nothing goes over it */
+static int link_fd = -1;
+void retro_zyperos_link_use(int fd)
+{
+	if (link_fd >= 0) close(link_fd);
+	link_fd = fd;
+}
+void retro_zyperos_link_pause(bool paused) { (void)paused; }
 /* STUBCORE_DISPLAY: the probe between two options its value shows and hides
  * (SET_CORE_OPTIONS_DISPLAY): Under while it is probe-default, Above while
  * it is any other, said at each load and in the callback, as PPSSPP says
@@ -374,7 +374,7 @@ void retro_set_environment(retro_environment_t cb)
 	keeps_ask("open");
 	cb(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &no_game);
 	/* As real cores declare theirs, from inside this call */
-	cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, getenv("STUBCORE_MGBA") ? &mgba_opts : getenv("STUBCORE_LINK") ? &link_opts : &probe_opts);
+	cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, getenv("STUBCORE_MGBA") ? &mgba_opts : &probe_opts);
 	if (getenv("STUBCORE_DISPLAY")) {
 		struct retro_core_options_update_display_callback up = { display_update };
 

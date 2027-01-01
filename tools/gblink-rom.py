@@ -28,6 +28,12 @@ The screen (20 x 18 tiles, the counts in hex):
                           once one is bad)
      START ON ONE SIDE
 
+With a battery (`save`), the game keeps each byte that came in on its
+cartridge too, as it comes: how many at $A000 (16 bits), their sum at $A002,
+and the bytes themselves from $A100 on, 4096 and then round. So its save
+changes with each transfer, and says what the link gave it. The rest of the
+save it never touches.
+
 A side whose game clocks with no peer reads 0xFF, as a Game Boy with no
 cable does, so START before the link is up counts BAD. tools/gblink-diatom.py
 reads these rows back off Diatom's frames (`screen_rows`), so FONT here is
@@ -147,7 +153,7 @@ PASS_AT = 16
 def at(row, col): return 0x9800 + row * 32 + col
 
 
-def code():
+def code(save=False):
     a = Asm(0x150)
     lo = lambda v: v & 0xFF
     hi = lambda v: v >> 8
@@ -158,6 +164,9 @@ def code():
 
     a.db(0xF3)                                  # di
     a.db(0x31, 0xFE, 0xFF)                      # ld sp,$FFFE
+    if save:
+        a.db(0x3E, 0x0A, 0xEA, 0x00, 0x00)      # the cartridge's RAM on, bank 0
+        a.db(0xAF, 0xEA, 0x00, 0x40)
     a.label("wait_vb")                          # the LCD off only in VBlank
     a.db(0xF0, LY, 0xFE, 144); a.rel(0x38, "wait_vb")   # ldh a,(LY); cp 144; jr c
     a.db(0xAF, 0xE0, LCDC)                      # xor a; ldh (LCDC),a
@@ -261,6 +270,12 @@ def code():
     a.db(0x3E, 1); ld_mem_a(V["HAVERX"])
     a.label("s_store")
     a.db(0x78); ld_mem_a(V["LASTRX"])
+    if save:
+        ld_a_mem(0xA000); a.db(0x5F)            # ld e,a
+        ld_a_mem(0xA001); a.db(0xE6, 0x0F, 0xC6, 0xA1, 0x57)    # and $0F; add $A1; ld d,a
+        a.db(0x78, 0x12)                        # ld a,b; ld (de),a
+        ld_a_mem(0xA002); a.db(0x80); ld_mem_a(0xA002)          # add b
+        ld_hl(0xA000); a.abs(0xCD, "inc16")
     a.db(0x3E, 1); ld_mem_a(V["STARTED"])
     ld_hl(V["SEQ"]); a.db(0x34)
     ld_a_mem(V["BLK"]); a.db(0x3C, 0xFE, SWAP_EVERY); a.rel(0x20, "s_keep")
@@ -314,13 +329,17 @@ LOGO = bytes.fromhex(
     "DCCC6EE6DDDDD999BBBB67636E0EECCCDDDC999FBBB9333E")
 
 
-def rom():
+def rom(title=b"ZYPEROSLINK", save=0):
+    """`save`: none, or the bytes of its battery's RAM, 8 KiB (MBC1) or 32
+    (MBC5)"""
     r = bytearray(0x8000)
     r[0x100:0x104] = bytes([0x00, 0xC3, 0x50, 0x01])   # nop; jp $0150
     r[0x104:0x134] = LOGO
-    r[0x134:0x143] = b"ZYPEROSLINK".ljust(15, b"\0")
-    # 0x143 0 (DMG), licensee 0, cartridge 0 (ROM only), 32 KiB, no RAM
-    c = code()
+    r[0x134:0x143] = title.ljust(15, b"\0")
+    # 0x143 0 (DMG), licensee 0, 32 KiB, and the cartridge: ROM only, or the
+    # RAM and its battery
+    r[0x147], r[0x149] = {0: (0, 0), 0x2000: (0x03, 2), 0x8000: (0x1B, 3)}[save]
+    c = code(bool(save))
     assert 0x150 + len(c) <= 0x8000
     r[0x150:0x150 + len(c)] = c
     x = 0

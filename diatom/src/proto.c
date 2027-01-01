@@ -69,6 +69,7 @@ static struct peer { long pid; unsigned long long born; } g_peer;   /* who made 
 static int  g_wake   = -1;   /* see diatom_proto_wake_fd */
 static int  g_watch  = -1;   /* see diatom_proto_watch_fd */
 static bool g_watch_ready;
+static int  g_given  = -1;   /* see diatom_proto_take_fd */
 static char g_path[256];
 static char g_in[4096];      /* accumulates until a newline arrives */
 static size_t g_used;
@@ -267,6 +268,7 @@ static void parse_line(char *line, diatom_msg *out)
 	else if (!strcmp(field, "SETMENU"))    out->kind = DIATOM_MSG_SETMENU;
 	else if (!strcmp(field, "GUEST"))    out->kind = DIATOM_MSG_GUEST;
 	else if (!strcmp(field, "SETGUEST")) out->kind = DIATOM_MSG_SETGUEST;
+	else if (!strcmp(field, "SETLINK")) out->kind = DIATOM_MSG_SETLINK;
 	else if (!strcmp(field, "SAME"))       out->kind = DIATOM_MSG_SAME;
 	else if (!strcmp(field, "SETSAME"))    out->kind = DIATOM_MSG_SETSAME;
 	else if (!strcmp(field, "USB2"))       out->kind = DIATOM_MSG_USB2;
@@ -506,6 +508,40 @@ static bool take_line(diatom_msg *out)
 	return true;
 }
 
+/* More of the launcher's bytes, and the descriptor that one of its lines
+ * has (SETLINK's, the Link Cable's connection). It comes no later than its
+ * line. Nobody else sends one, and one that nobody took makes place for the
+ * next. */
+static ssize_t take_bytes(int flags)
+{
+	union { struct cmsghdr head; char room[CMSG_SPACE(sizeof(int))]; } ctl;
+	struct iovec v = { g_in + g_used, sizeof g_in - g_used - 1 };
+	struct msghdr m = { .msg_iov = &v, .msg_iovlen = 1, .msg_control = ctl.room, .msg_controllen = sizeof ctl.room };
+	struct cmsghdr *c;
+	ssize_t got;
+
+#ifdef MSG_CMSG_CLOEXEC
+	flags |= MSG_CMSG_CLOEXEC;
+#endif
+	got = recvmsg(g_conn, &m, flags);
+	if (got < 0) return got;
+	for (c = CMSG_FIRSTHDR(&m); c; c = CMSG_NXTHDR(&m, c)) {
+		if (c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS || c->cmsg_len != CMSG_LEN(sizeof g_given)) continue;
+		if (g_given >= 0) close(g_given);
+		memcpy(&g_given, CMSG_DATA(c), sizeof g_given);
+		fcntl(g_given, F_SETFD, FD_CLOEXEC);
+	}
+	return got;
+}
+
+int diatom_proto_take_fd(void)
+{
+	const int fd = g_given;
+
+	g_given = -1;
+	return fd;
+}
+
 /* Whether the launcher has asked for the game's end among the lines not taken
  * yet, STOP or QUIT, without taking any: the others are for the frame loop,
  * in their order. Never blocks. */
@@ -516,7 +552,7 @@ bool diatom_proto_stop_waiting(void)
 
 	if (g_conn < 0) return false;
 	if (g_used < sizeof g_in - 1) {
-		got = recv(g_conn, g_in + g_used, sizeof g_in - g_used - 1, MSG_DONTWAIT);
+		got = take_bytes(MSG_DONTWAIT);
 		if (got > 0) g_used += (size_t)got;     /* an end or an error is diatom_proto_poll's to meet */
 	}
 	while ((nl = memchr(p, '\n', g_used - (size_t)(p - g_in))) != NULL) {
@@ -856,6 +892,12 @@ diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running)
 		 * not know the verb ignores it and never answers, so the launcher's
 		 * start waits out its half second and fails cleanly; the launcher
 		 * does not read proto= for it. */
+		/* SETLINK on=1|0: the Link Cable, on=1 with the connection to the
+		 * other handheld's game as a descriptor on the line (SCM_RIGHTS),
+		 * which ZyperNet made and the core has from its next frame, answered
+		 * LINK on=1, or on=0 where the game has no such cable. While it is
+		 * on, no rewind and no slow motion. It was Gambatte's own options,
+		 * which are gone. The two ship together. */
 		/* SETSAME on=1|0: Same Buttons, the handheld's own buttons player
 		 * 2's too (port 1 answers as port 0), for a game played in turns,
 		 * answered SAME on=1|0; on only while a game runs and no guest of
@@ -923,15 +965,13 @@ diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running)
 		 * as for MENU, PREVIEW first, until the link has something; then
 		 * LINKBACK, and the launcher hands the display back as from its
 		 * menu (RESUMING, RESUME). STOP and QUIT end the game meanwhile;
-		 * SAVE, LOAD and RESET are refused (inside a frame). Additive, so
-		 * proto stays 14: an old launcher says no "pause" in its hello or
-		 * welcome, so neither linked core sends HOLD (src/link.c). */
+		 * SAVE, LOAD and RESET are refused (inside a frame). */
 		/* PAUSED for=linklost, the Link Cable's other hold (main.c's
 		 * link_hold): the other handheld's game went (the cable out, its
 		 * game ended), and Gambatte asked this one's to be held rather
 		 * than read 0xFF from it. Paused as for MENU, PREVIEW first, no
-		 * socket watched; the launcher asks the player, sets the link's
-		 * options for the answer and resumes (RESUMING, RESUME), or ends
+		 * socket watched; the launcher asks the player, says SETLINK for
+		 * the answer and resumes (RESUMING, RESUME), or ends
 		 * the game (STOP, QUIT). SAVE, LOAD and RESET are refused, as in
 		 * the other hold. Additive, so proto stays 14: an old launcher
 		 * shows its menu for a pause it does not know. */
@@ -958,7 +998,7 @@ diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running)
 	}
 
 	if (ci >= 0 && (p[ci].revents & (POLLIN | POLLHUP | POLLERR))) {
-		got = read(g_conn, g_in + g_used, sizeof g_in - g_used - 1);
+		got = take_bytes(0);
 		if (got > 0) {
 			g_used += (size_t)got;
 			if (take_line(out)) return out->kind;

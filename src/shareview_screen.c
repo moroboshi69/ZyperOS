@@ -30,7 +30,7 @@
 #include "i18n.h"
 #include "keyhints.h"
 #include "levels.h"
-#include "link.h"
+#include "zypernet/launcher/link.h"
 #include "look.h"
 #include "menukeys_screen.h"
 #include "mp4c.h"

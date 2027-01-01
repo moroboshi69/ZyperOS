@@ -602,6 +602,11 @@ bool plat_resident_pause_for(const char *why);   /* shared: resident.c */
  * reader, in order. */
 bool plat_resident_flush(unsigned timeout_ms);   /* shared: resident.c */
 bool plat_resident_save(const char *path, unsigned timeout_ms);   /* shared: resident.c */
+/* The Link Cable of the game that runs or is paused: the connection `fd` with
+ * the other handheld's game, which Diatom gets a copy of (SETLINK on=1), or -1
+ * for none any more. True once Diatom says that the game has it, or that it has
+ * none. */
+bool plat_resident_link(int fd);   /* shared: resident.c */
 
 /* Why the game last sent never started, when Diatom says: its ERROR before
  * RUNNING, a core that would not load (plat_start_error, src/startfail.h).

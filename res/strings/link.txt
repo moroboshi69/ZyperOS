@@ -1,4 +1,4 @@
-# The Game Boy's Link Cable (src/link.c, src/link_screen.c, src/linkpanel.c): the in-game
+# The Game Boy's Link Cable (src/zypernet/launcher/link.c, src/link_screen.c, src/linkpanel.c): the in-game
 # menu's row on a Game Boy or Game Boy Color game on Gambatte, the page it opens over the
 # paused game (Host and Join, waiting for the other handheld, the hosts found, linked), and the
 # notices over the game as the link is made, lost or left; the code the host shows and the
@@ -456,32 +456,32 @@ ko = 참여하지 못했습니다. 코드를 확인하고 다시 시도하세요
 ru = Не удалось подключиться к консоли. Проверьте код и попробуйте снова.
 
 [link.fail_answer]
-note = Under the tiles when this handheld joined the host's network and the host did not answer (its Link Cable page closed, or its game is not on Gambatte). Two lines at most under the tiles.
-en = That handheld did not answer. Keep its page open and try again.
-zh-Hans = 那台掌机没有回应。请让它的页面保持打开，然后重试。
-es = Esa consola no respondió. Deja su página abierta e inténtalo de nuevo.
-pt-BR = Esse portátil não respondeu. Deixe a página dele aberta e tente de novo.
-fr = Cette console n'a pas répondu. Laissez sa page ouverte et réessayez.
-de = Dieser Handheld antwortet nicht. Lass seine Seite offen und versuche es erneut.
-ja = その本体が応答しません。画面を開いたまま、もう一度お試しください。
-it = Quella console non ha risposto. Lascia aperta la sua pagina e riprova.
-vi = Máy đó không phản hồi. Hãy giữ trang của nó mở và thử lại.
-ko = 상대 기기가 응답하지 않습니다. 상대의 연결 화면을 열어 두고 다시 시도하세요.
-ru = Консоль не ответила. Не закрывайте её страницу и попробуйте снова.
+note = Under the tiles when this handheld joined the host's network and the host did not answer: its Link Cable page is closed, its game is not on Gambatte, it is linked with a third handheld, or its ZyperOS is an older one, which does not know this link. Two lines at most under the tiles.
+en = That handheld did not answer. Keep its page open. Both need the same ZyperOS version.
+zh-Hans = 那台掌机没有回应。请让它的页面保持打开。两台需为相同的 ZyperOS 版本。
+es = Esa consola no respondió. Deja su página abierta. Ambas necesitan el mismo ZyperOS.
+pt-BR = Esse portátil não respondeu. Deixe a página dele aberta. Os dois precisam do mesmo ZyperOS.
+fr = Cette console n'a pas répondu. Laissez sa page ouverte. Il faut le même ZyperOS sur les deux.
+de = Dieser Handheld antwortet nicht. Lass seine Seite offen. Beide brauchen dasselbe ZyperOS.
+ja = その本体が応答しません。画面は開いたままに。ZyperOS は同じバージョンが必要です。
+it = Quella console non ha risposto. Lascia aperta la sua pagina. Serve lo stesso ZyperOS sulle due.
+vi = Máy đó không phản hồi. Hãy giữ trang của nó mở. Hai máy cần cùng bản ZyperOS.
+ko = 상대 응답이 없습니다. 연결 화면을 열어 두세요. ZyperOS 버전을 맞추세요.
+ru = Консоль не ответила. Не закрывайте её страницу. На обеих нужна одна версия ZyperOS.
 
-[link.fail_busy]
-note = Under the tiles when the host is already linked with a third handheld.
-en = That handheld is linked with another one.
-zh-Hans = 那台掌机已与另一台联机。
-es = Esa consola ya está enlazada con otra.
-pt-BR = Esse portátil já está conectado a outro.
-fr = Cette console est déjà reliée à une autre.
-de = Dieser Handheld ist schon mit einem anderen verbunden.
-ja = その本体はほかの本体と通信中です。
-it = Quella console è già collegata a un'altra.
-vi = Máy đó đang nối với máy khác.
-ko = 상대 기기가 다른 기기와 연결 중입니다.
-ru = Эта консоль уже связана с другой.
+[link.fail_version]
+note = Under the tiles when the other handheld answered with another version of the link. Two lines at most under the tiles.
+en = The two handhelds have different ZyperOS versions. Update both and try again.
+zh-Hans = 两台掌机的 ZyperOS 版本不同。请将两台都更新后重试。
+es = Las dos consolas tienen versiones distintas de ZyperOS. Actualiza las dos y reintenta.
+pt-BR = Os dois portáteis têm versões diferentes do ZyperOS. Atualize os dois e tente de novo.
+fr = Les deux consoles ont des versions différentes de ZyperOS. Mettez-les à jour, puis réessayez.
+de = Die Handhelds haben verschiedene ZyperOS-Versionen. Aktualisiere beide und versuche es erneut.
+ja = ZyperOS のバージョンが違います。両方をアップデートして再試行してください。
+it = Le due console hanno versioni diverse di ZyperOS. Aggiorna entrambe e riprova.
+vi = Hai máy dùng phiên bản ZyperOS khác nhau. Hãy cập nhật cả hai máy, rồi thử lại.
+ko = 두 기기의 ZyperOS 버전이 다릅니다. 모두 업데이트한 뒤 다시 시도하세요.
+ru = На консолях разные версии ZyperOS. Обновите обе и попробуйте снова.
 
 [link.fail_game]
 note = Under the tiles when the game would not take the link's settings (the emulator refused them).

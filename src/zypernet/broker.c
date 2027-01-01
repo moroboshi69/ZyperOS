@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* One session: with another handheld (--host, --join), or with a browser
+/* One session: with another handheld (--host, --join, and with --cable the
+ * Game Boy's Link Cable alone, cable.h), or with a browser
  * (--browser) that plays the game shared at --share (stream.h) or a DS of its
  * own (ds.h). The launcher supplies only local paths and keeps stdin open.
  * Its first line is SESSION and the ID of --session, which the share of a
@@ -10,6 +11,7 @@
 #include "profiles.h"
 #include "n64.h"
 #include "peer.h"
+#include "cable.h"
 #include "radio.h"
 #include "door.h"
 #include "ds.h"
@@ -45,7 +47,8 @@
 enum { ROOMS = 4, PORT = 56396, SETUP_MS = 120000, FIND_MS = 1000, PROBE = 16, TITLE = 64 };
 
 static struct {
-	bool host, nearby, browser, open, again, explicit_port;
+	bool host, nearby, cable, browser, open, again, explicit_port;
+	const char *title;
 	const char *web, *lang, *label, *theme, *share, *session;
 	const char *relay;
 	const char *dir, *rom, *core, *cores, *library;
@@ -766,13 +769,15 @@ static bool arguments(int argc, char **argv)
 	cfg.port = PORT;
 	for (int i = 2; i < argc; i += 2) {
 		const char *key = argv[i], *v = argv[i + 1];
-		if ((cfg.host || cfg.browser) && v && !strcmp(key, "--label")) { cfg.label = v; continue; }
+		if (v && !strcmp(key, "--label")) { cfg.label = v; continue; }
+		if (v && !strcmp(key, "--title")) { cfg.title = v; continue; }
 		if (!v || !*v) return false;
 		if (!strcmp(key, "--bind")) {
 			if (inet_pton(AF_INET, v, &cfg.own) != 1) return false;
 		} else if (!strcmp(key, "--peer")) {
 			if (inet_pton(AF_INET, v, &cfg.other) != 1 || !local_ip(cfg.other)) return false;
 		} else if (!strcmp(key, "--nearby") && !strcmp(v, "1")) cfg.nearby = true;
+		else if (!cfg.browser && !strcmp(key, "--cable") && !strcmp(v, "1")) cfg.cable = true;
 		else if (!strcmp(key, "--relay")) cfg.relay = v;
 		else if (cfg.browser && !strcmp(key, "--web")) cfg.web = v;
 		else if (cfg.browser && !strcmp(key, "--lang")) cfg.lang = v;
@@ -800,6 +805,10 @@ static bool arguments(int argc, char **argv)
 			cfg.port = (unsigned)port;
 		} else return false;
 	}
+	if (cfg.cable) return cfg.label && *cfg.label && cfg.title && cable_own(cfg.own) && cfg.host == !cfg.other.s_addr &&
+	                      !cfg.relay && !cfg.nearby && !cfg.dir && !cfg.rom && !cfg.core && !cfg.cores &&
+	                      !cfg.library && !cfg.system;
+	if (cfg.title || (cfg.label && !cfg.host && !cfg.browser)) return false;
 	if (cfg.browser && (!cfg.web || *cfg.web != '/' || !cfg.rom == !cfg.share || (cfg.open && cfg.again) ||
 	                    cfg.other.s_addr || cfg.relay || cfg.nearby || cfg.library || cfg.system || cfg.core ||
 	                    cfg.cores)) return false;
@@ -849,6 +858,7 @@ static const char *run(void)
 {
 	if (!network()) return "network";
 	if (cfg.browser) return browser();
+	if (cfg.cable) return cable_meet(&(cable_end){ cfg.host, cfg.own, cfg.other, cfg.port, cfg.label, cfg.title });
 	int fd = cfg.relay ? room_open(cfg.own, cfg.relay, cfg.host) : find_peer();
 	if (fd < 0) return "network";
 	if (!peer_pair(cfg.host, fd, confirm)) return "pair";

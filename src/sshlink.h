@@ -166,7 +166,7 @@ typedef struct {
 	                     * the cable alone, and turned on again it is a
 	                     * fresh plug's */
 	bool link;          /* the Game Boy's Link Cable holds the radio for its
-	                     * own network (src/link.h's link_holds_radio): no
+	                     * own network (src/zypernet/launcher/link.h's link_holds_radio): no
 	                     * SSH over Wi-Fi there, as if there were no radio.
 	                     * Its code is four digits, so that network is no
 	                     * place for a login */

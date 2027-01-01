@@ -86,7 +86,7 @@ bool zn_way_put(const char *list, const char *net, zn_way way, char *out, size_t
 #define NET_LOOK_MS  1000
 /* The Wi-Fi's join after the hotspot, at most: the supplicant finds the network
  * again and DHCP answers, which takes a few seconds; as long as a Link Cable
- * game gives its own network (src/link.c) */
+ * game gives its own network (src/zypernet/launcher/link.c) */
 #define JOIN_MS 30000
 
 static const zn_way_calls *g_calls;

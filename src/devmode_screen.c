@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "devmode_screen.h"
-#include "link.h"
+#include "zypernet/launcher/link.h"
 
 #include "aout_route.h"
 #include "app.h"
@@ -148,7 +148,7 @@ static void dev_image_name(unsigned now)
 	g_dimg.at = now ? now : 1;
 	wip[0] = '\0';
 	/* Not on the Link Cable's network, nor on one Share Games made or
-	 * joined: no name there (src/link.h, src/share_screen.h) */
+	 * joined: no name there (src/zypernet/launcher/link.h, src/share_screen.h) */
 	if (!g_xs.on && !link_holds_radio() && !share_holds_radio()) sshlink_radio(ifn, sizeof ifn, wip, sizeof wip);
 	if (!sshlink_dev_image_name(true, g_xs.on, wip)) {
 		/* File Transfer's now, or no address: ours stops, and File

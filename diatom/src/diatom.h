@@ -112,8 +112,11 @@ typedef struct {
 	void   (*cheat_set)(unsigned, bool, const char *);
 	/* Gambatte's own for the Link Cable (mk/patches/gambatte-link.patch):
 	 * this game paused (true) or going on (false), said to the other
-	 * handheld's core. NULL for every other core. */
+	 * handheld's core; and the connection with that one's game, or -1 for
+	 * none, which the core takes before its next frame and closes. NULL for
+	 * every other core. */
 	void   (*link_pause)(bool);
+	void   (*link_use)(int fd);
 	/* Ordinary mGBA and DSperate only. Read on the retro_run thread. */
 	bool (*multiplayer_started)(void);
 	/* The linked mGBA core emulates both consoles on this device.
@@ -470,6 +473,10 @@ typedef enum {
 	DIATOM_MSG_GUEST,    /* report whether it is on, and what it gives */
 	DIATOM_MSG_SETGUEST, /* turn it on or off: `on` = 1 | 0 for the
 	                        * session `id`; for an on, `buttons` and `players` */
+	/* The Link Cable: `on` = 1 with the connection to the other handheld's
+	 * game on the line (diatom_proto_take_fd), 0 for none. Only while a game
+	 * is loaded. */
+	DIATOM_MSG_SETLINK,
 	/* Same Buttons (ZyperOS's in-game Multiplayer row): the handheld's own
 	 * buttons are player 2's too, port 1 answering as port 0, for a game
 	 * played in turns on one handheld. Only while a game is loaded, and
@@ -917,6 +924,10 @@ void diatom_proto_wake_fd(int fd);
  * it. -1 to unregister; each call starts it again. */
 void diatom_proto_watch_fd(int fd);
 bool diatom_proto_watch_ready(void);
+
+/* The descriptor that came with the launcher's last SETLINK line, the
+ * caller's from here, or -1 */
+int diatom_proto_take_fd(void);
 
 /* Async-signal-safe, for the crash handler. `line` must be a complete constant
  * with its own newline: nothing that formats a string is callable from there. */

@@ -189,11 +189,17 @@ static bool bind_core(diatom_core *c)
 		}
 	}
 	/* Gambatte's alone, ZyperOS's patch (mk/patches/gambatte-link.patch):
-	 * a menu on one linked handheld pauses both games */
+	 * the Link Cable, whose connection ZyperNet makes and the launcher
+	 * hands over (SETLINK), and a menu on one linked handheld pauses both
+	 * games */
 	{
 		void *p = dlsym(c->handle, "retro_zyperos_link_pause");
+		void *u = dlsym(c->handle, "retro_zyperos_link_use");
 
-		if (p) memcpy(&c->link_pause, &p, sizeof p);
+		if (p && u) {
+			memcpy(&c->link_pause, &p, sizeof p);
+			memcpy(&c->link_use, &u, sizeof u);
+		}
 	}
 	{
 		void *screen = dlsym(c->handle, "retro_zypernet_screen");

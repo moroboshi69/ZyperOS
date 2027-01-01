@@ -45,6 +45,14 @@ typedef struct {
 	const char *web, *lang; /* a browser as the DS guest: its page's folder and language */
 	zn_way way;             /* a door on the network alone (door.h) */
 } mp_route;
+/* The Game Boy's Link Cable with another handheld (../cable.h): two games and
+ * two saves, and none of them sent */
+typedef struct {
+	const char *exe;
+	const char *own, *other;   /* other: the host's address, NULL for the host itself */
+	const char *name, *game;   /* what the other handheld reads of this one */
+	const char *port;          /* NULL for ZyperNet's own */
+} mp_cable;
 /* A browser in the game that runs: no copy of the game goes to it */
 typedef struct {
 	const char *exe, *web, *lang, *theme, *share, *self;
@@ -61,6 +69,11 @@ typedef struct {
 	unsigned left_at;   /* when it was told to go, 0 for not */
 	bool host, nearby, internet, picked, phone;
 	bool streamed;      /* mp_stream's: the game's share says when it is over */
+	bool cable;         /* mp_cable's. MP_READY has the connection in `link`, the
+	                     * caller's from there (-1 once taken), the other
+	                     * handheld's name in `other` and its game in `title` */
+	int link;
+	char other[32];
 	char door[DOOR_LINE];  /* streamed, on the network: the door, for the next start */
 	char ip[16], url[112], pin[5]; /* never put these in logs or a discovery packet */
 	/* The same guest's way in through zyperos.com/play, empty without one.
@@ -92,6 +105,7 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
 bool mp_begin(mp_session *s, const char *root, bool host, const char *tag, const char *rom,
               const char *self, const char *peer);
 bool mp_begin_stream(mp_session *s, const mp_stream *to);
+bool mp_begin_cable(mp_session *s, const mp_cable *to);
 /* False when the system has no random bytes */
 bool mp_new_id(char id[MP_ID + 1]);
 void mp_poll(mp_session *s);

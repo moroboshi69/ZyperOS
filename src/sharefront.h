@@ -33,7 +33,7 @@ typedef struct {
 	const char *addr;       /* the share's address on Wi-Fi or the hotspot; NULL with no share, or over the cable */
 	int         port;       /* zystream's */
 	bool        name_held;  /* somebody else keeps the name */
-	bool        name_off;   /* no name on this network (src/link.h, src/share_screen.h) */
+	bool        name_off;   /* no name on this network (src/zypernet/launcher/link.h, src/share_screen.h) */
 	bool        door_held;  /* somebody else has port 80, or is about to */
 	bool        sheet;      /* the handheld's own hotspot: the page may open in a phone's sign-in sheet */
 } sharefront_facts;

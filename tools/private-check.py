@@ -55,7 +55,7 @@ SECRETS = {
     r"devmode_password\(": "devmode.c",
     r"link_code\(": "link.c",
     # Send To's own network, whose password is made from its code
-    r"linknet_code\(": None,
+    r"ownnet_code\(": None,
     r"syncd_self_id\(": "syncd.c",
     r"syncd_pair_now\(": "syncd.c",
     r"syncd_incoming\((?!NULL)": "syncd.c",

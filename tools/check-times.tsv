@@ -310,7 +310,6 @@ check-linebreak	2.6
 check-link	2.4
 check-link-code	245.2
 check-link-core	1.2
-check-link-cut	3.9
 check-linksteps	1.0
 check-linux-run	1.1
 check-listbox	4.7

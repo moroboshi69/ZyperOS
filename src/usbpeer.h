@@ -79,7 +79,7 @@ void plat_iphone_answer(bool yes);     /* optional: nothing */
  * phonelink_is_handheld): the Link Cable's other end, never asked about as
  * a phone */
 bool plat_usb_handheld(void);   /* optional: false */
-/* The Link Cable's joiner on the USB-C cable (src/link.h): while `on`, this
+/* The Link Cable's joiner on the USB-C cable (src/zypernet/launcher/link.h): while `on`, this
  * handheld's own cable address (plat_cable_addr, USB File Transfer's
  * gadget's, which a development image's Developer Mode binds at boot and
  * which stays on usb0 after any File Transfer) is taken off and not put

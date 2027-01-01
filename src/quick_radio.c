@@ -21,7 +21,7 @@
 #include "devmode.h"
 #include "devmode_screen.h"
 #include "hotspotuse.h"
-#include "link.h"
+#include "zypernet/launcher/link.h"
 #include "zypernet/launcher/browser.h"
 #include "mesh_screen.h"
 #include "meshd.h"
@@ -221,12 +221,12 @@ static unsigned wifi_used(void)
 		if (hotspot_held(HOT_FILES)) users |= WU_FILES;
 		if (hotspot_held(HOT_ZYPERNET) && p == ZN_WAY_HOTSPOT) users |= WU_PLAYER;
 		if (hotspot_held(HOT_WATCH)) users |= WU_WATCH;
-		if (link_private_network() && link_medium_now() == LINK_WIFI && link_role_now() == LINK_ROLE_SERVER)
+		if (link_private_network() && link_medium_now() == LINK_WIFI && link_role_now() == LINK_ROLE_HOST)
 			users |= WU_LINK;
 		return users;
 	}
 	if (p == ZN_WAY_NETWORK) users |= WU_PLAYER;
-	if (link_private_network() && link_medium_now() == LINK_WIFI && link_role_now() == LINK_ROLE_CLIENT)
+	if (link_private_network() && link_medium_now() == LINK_WIFI && link_role_now() == LINK_ROLE_JOINER)
 		users |= WU_LINK;
 	if (g_xs.on && !g_xs.cable && !g_xs.phone && !webway_hot(&g_xs.way)) users |= WU_FILES;
 	if (sshlink_running() == SSHLINK_NET && sshlink_sessions() > 0) users |= WU_SSH;

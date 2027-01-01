@@ -21,7 +21,7 @@ test = r"""
 typedef int app, quick_where, quick_result, wifi_turn_state, hotspot_state, zn_way, cq_id, str_id;
 enum { QUICK_AT_HOME, QUICK_OVER_GAME, QUICK_OVER_PORT, QUICK_DONE, QUICK_DENIED, QUICK_ASK, QUICK_PAGE,
        WIFI_TURN_ON, WIFI_TURN_OFF, WIFI_TURN_UP, WIFI_TURN_DOWN, WIFI_TURN_FAILED, SSHLINK_NET,
-       ZN_WAY_HOTSPOT, ZN_WAY_NETWORK, ZN_WAY_CABLE, LINK_WIFI, LINK_CABLE, LINK_ROLE_SERVER, LINK_ROLE_CLIENT,
+       ZN_WAY_HOTSPOT, ZN_WAY_NETWORK, ZN_WAY_CABLE, LINK_WIFI, LINK_CABLE, LINK_ROLE_HOST, LINK_ROLE_JOINER,
        HOTSPOT_UP, HOTSPOT_STARTING, HOTSPOT_FAILED, DEV_ROW_USB, S_PANEL_JOIN,
        CQ_WIFI_OFF_PLAYER, CQ_HOT_OFF_PLAYER, CQ_WIFI_OFF_LINK, CQ_HOT_OFF_LINK, CQ_WIFI_OFF_XFER,
        CQ_HOT_OFF_XFER, CQ_WIFI_OFF_SHARE, CQ_HOT_OFF_SHARE, CQ_WIFI_OFF_SSH, CQ_WIFI_STOP_USERS, S_MULTIPLAYER_ROW, S_LINK_ROW, S_QUICKRADIO_TRANSFER, S_QUICKRADIO_SSH, S_SCREENSHARE_ROW, CQ_COUNT };
@@ -105,7 +105,7 @@ static void profiles(void)
 			quick_where where = game ? QUICK_OVER_GAME : QUICK_AT_HOME;
 			player = owner == 0 ? ZN_WAY_NETWORK : 0;
 			medium = owner == 1 ? LINK_WIFI : 0;
-			role = owner == 1 ? LINK_ROLE_CLIENT : 0;
+			role = owner == 1 ? LINK_ROLE_JOINER : 0;
 			ssh = owner == 2;
 			watch = owner == 3;
 			g_xs.on = owner == 4;
@@ -196,11 +196,11 @@ int main(void)
 	assert(wifi_confirmed(NULL, QUICK_OVER_GAME) == QUICK_DONE && stops == 4 && transfer == 1);
 	transfer = g_xs.on = g_xs.way = holds = watch = stops = 0;
 	medium = LINK_WIFI;
-	role = LINK_ROLE_SERVER;
+	role = LINK_ROLE_HOST;
 	assert(ask().id == CQ_HOT_OFF_LINK);
 	assert(wifi_confirmed(NULL, QUICK_OVER_GAME) == QUICK_DONE && stops == 2);
 	stops = ap = 0;
-	role = LINK_ROLE_CLIENT;
+	role = LINK_ROLE_JOINER;
 	assert(ask().id == CQ_WIFI_OFF_LINK);
 	assert(wifi_confirmed(NULL, QUICK_OVER_GAME) == QUICK_DONE && stops == 18);
 	stops = role = 0;

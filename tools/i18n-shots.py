@@ -2917,7 +2917,7 @@ for _kind in ("waiting", "connected", "turns", "usb"):
                                                                      "--seat", _kind]))
 for _name, _tag in (("snes", "SFC"), ("md", "MD")):
     EXTRA.setdefault("gamemenu-seat-" + _name, ("demo", _tag, ["--screen", "games", "--gamemenu", "4"]))
-# The Game Boy's Link Cable (src/link.h, DESIGN.md 11.72): its page over a
+# The Game Boy's Link Cable (src/zypernet/launcher/link.h, DESIGN.md 11.72): its page over a
 # paused Game Boy game in every state (--link), Host and Join, the host's
 # network starting and waiting, the joiner looking and the hosts found, joining,
 # linked, after a lost link and each failure, the Wi-Fi coming back, this
@@ -2925,7 +2925,7 @@ for _name, _tag in (("snes", "SFC"), ("md", "MD")):
 # the other one's game went; and the in-game menu on its row on Gambatte,
 # linked, waiting, lost and with no adapter in
 for _kind in ("tiles", "starting", "waiting", "looking", "found", "joining", "linked", "lost",
-              "failed", "stopping", "failed-network", "failed-join", "failed-busy", "failed-game",
+              "failed", "stopping", "failed-network", "failed-join", "failed-version", "failed-game",
               "failed-code", "cable-tiles", "cable-waiting", "cable-joining", "failed-cable",
               "cable-tiles-host", "failed-cable-join", "held", "lost-ask"):
     EXTRA.setdefault("link-" + _kind, ("demo", "GB", ["--screen", "games", "--link", _kind]))

@@ -20,7 +20,7 @@
 #include "i18n.h"
 #include "keyhints.h"
 #include "levels.h"
-#include "link.h"
+#include "zypernet/launcher/link.h"
 #include "linkpanel.h"
 #include "loadstate.h"
 #include "panel.h"
