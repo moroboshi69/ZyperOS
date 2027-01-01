@@ -40,8 +40,8 @@ def main():
         rs.web_dir(web)
         for font in ['menu.ttf', 'title.ttf']:
             shutil.copyfile(ROOT / 'design/fonts' / font, web / 'play' / font)
-        subprocess.run(['make', '-s', 'build-native/p2d', 'build-native/p2d-feed'], cwd=ROOT, check=True)
-        feed = subprocess.Popen([str(ROOT / 'build-native/p2d-feed'), '--share', str(share), '--fps', '60',
+        subprocess.run(['make', '-s', 'build-native/p2d', 'build-native/zn-feed'], cwd=ROOT, check=True)
+        feed = subprocess.Popen([str(ROOT / 'build-native/zn-feed'), '--share', str(share), '--fps', '60',
                                  '--frames', str(rs.PLAY_FRAMES)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         server = browser = None
         try:

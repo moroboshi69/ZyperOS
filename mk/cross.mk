@@ -211,22 +211,22 @@ $(BUILD)/zycap: src/zypernet/capture.h $(ZYCAP_SRC) $(wildcard src/zycap/*.h src
 	      -I$(SYSROOT)/usr/include -I$(SYSROOT)/usr/include/libdrm $(LDFLAGS) -o $@ $(ZYCAP_SRC) \
 	      $(ZYCAP_LIBS) -lasound -lpthread -lm
 
-# p2d, NES player 2's server (src/p2d/main.c): a program of its own beside
+# p2d, NES player 2's server (src/zypernet/stream.c): a program of its own beside
 # the launcher, started by it for a game with a guest, so the network is on
-# neither the game's thread nor the launcher's loop. SRC above does not
-# descend into src/p2d/; the launcher's httpd and captive.c are linked in
+# neither the game's thread nor the launcher's loop. The launcher's httpd and captive.c are linked in
 # again, and zlib for the frames.
-P2D_SRC := $(wildcard src/p2d/*.c) src/httpd.c src/cardwork.c src/captive.c src/captivedns.c src/sha1.c
-$(BUILD)/p2d: $(P2D_SRC) $(wildcard src/p2d/*.h) src/zypernet/stream.h src/httpd.h src/captive.h src/captivedns.h src/p2share.h \
+P2D_SRC := src/zypernet/stream.c src/zypernet/guest.c src/zypernet/door.c src/zypernet/video.c src/zypernet/codec.c src/zypernet/sound.c src/zypernet/ws.c \
+           src/httpd.c src/cardwork.c src/captive.c src/captivedns.c src/sha1.c
+$(BUILD)/p2d: $(P2D_SRC) $(wildcard src/zypernet/*.h) src/httpd.h src/captive.h src/captivedns.h \
               src/monoclock.h src/xfer.h
 	mkdir -p $(BUILD)
 	$(CC) -O2 $(MCPU) -Wall -Wextra -Wno-unused-parameter -std=gnu11 \
 	      -D_GNU_SOURCE -I$(SYSROOT)/usr/include $(LDFLAGS) -o $@ $(P2D_SRC) -lz -lpthread
 
 # The two-handheld session helper keeps OpenSSL out of the launcher.
-ZN_BROKER = src/zypernet/broker.c src/zypernet/phone.c src/p2d/ws.c src/sha1.c src/httpd.c src/cardwork.c \
+ZN_BROKER = src/zypernet/broker.c src/zypernet/phone.c src/zypernet/ws.c src/sha1.c src/httpd.c src/cardwork.c \
             src/zypernet/room.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/cartridge.c src/zypernet/zypernet.c src/cableid.c diatom/src/zip.c
-$(BUILD)/zypernet: $(ZN_BROKER) $(wildcard src/zypernet/*.h) src/p2d/ws.h src/sha1.h src/httpd.h src/cardwork.h src/cableid.h
+$(BUILD)/zypernet: $(ZN_BROKER) $(wildcard src/zypernet/*.h) src/zypernet/ws.h src/sha1.h src/httpd.h src/cardwork.h src/cableid.h
 	mkdir -p $(BUILD)
 	$(CC) -O2 $(MCPU) -Wall -Wextra -std=gnu11 -D_GNU_SOURCE -Isrc -Isrc/zypernet \
 	      -Idiatom/src -Idiatom/include -I$(SYSROOT)/usr/include $(LDFLAGS) -o $@ $(ZN_BROKER) \

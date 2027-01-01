@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """The play page, a guest player's picture and pad, in a browser: make check-play.
 
-    make build-native/p2d build-native/p2d-feed build-native/p2codec-check build-native/webtheme-check
+    make build-native/p2d build-native/zn-feed build-native/zn-codec-check build-native/webtheme-check
     python3 tools/play-check.py [--chrome PATH]
 
-build-native/p2codec-check writes its fixtures into this check's own temp
+build-native/zn-codec-check writes its fixtures into this check's own temp
 folder: 100 frames as the codec's messages and as the RGBA they decode to.
-build-native/p2d-feed --rgba writes those frames into a share 60 times a
+build-native/zn-feed --rgba writes those frames into a share 60 times a
 second, as Diatom does in a game, so the share's frame n is the fixture's
 frame (n-1) % 100. build-native/p2d serves the real page (res/web/play and
 res/web/i18n, copied into a temp root) on 127.0.0.1, on a port the kernel
@@ -159,15 +159,15 @@ import scratch
 scratch.programs()             # those it starts end with it
 
 P2D = ROOT / 'build-native/p2d'
-FEED = ROOT / 'build-native/p2d-feed'
-CODEC = ROOT / 'build-native/p2codec-check'
+FEED = ROOT / 'build-native/zn-feed'
+CODEC = ROOT / 'build-native/zn-codec-check'
 WEBTHEME = ROOT / 'build-native/webtheme-check'
 LANG = 'fr'
 
-W, H, FRAMES = 256, 240, 100          # the fixture's (tools/p2codec-check.c)
+W, H, FRAMES = 256, 240, 100          # the fixture's (tools/zypernet/codec-check.c)
 FRAME_BYTES = W * H * 4
-SHARE_SIZE = 4096 + 3 * 640 * 480 * 4 + 16384 * 2  # src/p2share.h's P2S_SIZE
-PAD_AT, GUESTS_AT = 24, 40             # p2s_head's pad[0] and guests (tools/p2share-check.c)
+SHARE_SIZE = 4096 + 3 * 640 * 480 * 4 + 16384 * 2  # src/zypernet/gameshare.h's ZN_SHARE_SIZE
+PAD_AT, GUESTS_AT = 24, 40             # zn_share_head's pad[0] and guests (tools/zypernet/share-check.c)
 FRAME_AT = 12                          # and frame, the newest frame's number
 
 # Libretro's RetroPad bits, the mask's
@@ -231,7 +231,7 @@ def words(code):
 # ---- the share, the feed and p2d -----------------------------------------
 
 class Rig:
-    """p2d-feed writing the fixture's frames into a share, and p2d serving it
+    """zn-feed writing the fixture's frames into a share, and p2d serving it
     and the page from `root`; with `pin`, asking for it (--pin) and counting
     the wrong ones in tmp/wrong (--wrong); with `sound`, a tone of so many
     samples a second beside the frames"""
@@ -255,7 +255,7 @@ class Rig:
                                       '--rgba', str(fixture), '--sound', str(self.sound)],
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if not wait_for(lambda: self.share.exists() and self.share.stat().st_size >= SHARE_SIZE, 30):
-            raise RuntimeError('p2d-feed made no share')
+            raise RuntimeError('zn-feed made no share')
         with open(self.share, 'rb') as f:
             self.m = mmap.mmap(f.fileno(), SHARE_SIZE, access=mmap.ACCESS_READ)
         self.serve('0')
@@ -501,11 +501,11 @@ def draws_the_frames(tab, rig, fixture, say):
 def stream_pixels(tab, root):
     """The actual Chrome worker and the fallback, across every format and size."""
     for ext in ('bin', 'rgba'):
-        name = 'p2codec-stream.' + ext
+        name = 'zn-codec-stream.' + ext
         shutil.copyfile(root / 'fixture' / name, root / 'web' / 'play' / name)
     result = tab.js("""(async () => {
         const [file, rgba] = await Promise.all(['bin', 'rgba'].map(async ext =>
-            new Uint8Array(await (await fetch('p2codec-stream.' + ext)).arrayBuffer())));
+            new Uint8Array(await (await fetch('zn-codec-stream.' + ext)).arrayBuffer())));
         const v = new DataView(file.buffer), run = new Worker('decoder.js'), local = P2Decode();
         const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', {willReadFrequently:true});
         let at = 0, off = 0, frames = 0;
@@ -1621,7 +1621,7 @@ def left_and_back(tab, rig, fixture, say):
     # Free because the page's socket went, not by p2d's 5 s rule: as p2d's
     # log says why. A wall clock of 3.5 s told them apart until a loaded
     # machine took longer (2026-11-24). p2d writes the line after it clears
-    # guests in the share (src/p2d/main.c leave()), so the line is waited
+    # guests in the share (src/zypernet/stream.c leave()), so the line is waited
     # for as guests was, not read the moment guests showed it.
     why = wait_for(lambda: re.findall(left, rig.log.read_text(errors='replace'))[before:], 30)
     check(why and not why[-1].startswith('5 s silent with a frame not acked'),
@@ -2177,11 +2177,11 @@ def main():
     tmp = Path(tempfile.mkdtemp(prefix='zyperos-play-check-'))
     rig = browser = None
     try:
-        # The fixtures into a folder of this check's own: check-p2codec may
+        # The fixtures into a folder of this check's own: check-zypernet-codec may
         # be writing build-native's at this moment
         (tmp / 'fixture').mkdir()
         subprocess.run([str(CODEC), str(tmp / 'fixture')], check=True, stdout=subprocess.DEVNULL)
-        fixture_file = tmp / 'fixture/p2codec-fixture.rgba'
+        fixture_file = tmp / 'fixture/zn-codec-fixture.rgba'
         fixture = fixture_file.read_bytes()
         if len(fixture) != FRAMES * FRAME_BYTES:
             print(f'play: FAIL: the fixture is {len(fixture)} bytes')

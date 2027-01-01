@@ -108,7 +108,7 @@
 #include "emptyhome.h"
 #include "captive.h"
 #include "p2.h"
-#include "p2share.h"
+#include "zypernet/gameshare.h"
 #include "spawn.h"
 #include "webtheme.h"
 #include "devmode.h"

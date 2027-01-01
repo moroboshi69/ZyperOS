@@ -867,7 +867,7 @@ static bool g_polled;
  * ports 1 to 3 answer from them, g_p2_pad[port - 1], 0 for every port past
  * the system's players. Neither read nor answered while player 2 is off, so
  * a game without it polls and reads its pads exactly as before it. */
-static uint32_t g_p2_pad[P2S_GUESTS];
+static uint32_t g_p2_pad[ZN_SHARE_GUESTS];
 /* Same Buttons (diatom.h): port 1 answers as port 0 while it is on and no
  * guest has port 1 */
 static bool g_same;
@@ -1086,7 +1086,7 @@ uint32_t diatom_env_p2_pad(void)
 	uint32_t any = usb_p2();
 
 	if (!p2_on()) return any;
-	for (unsigned k = 0; k < P2S_GUESTS; k++) any |= g_p2_pad[k] | p2_stick(k);
+	for (unsigned k = 0; k < ZN_SHARE_GUESTS; k++) any |= g_p2_pad[k] | p2_stick(k);
 	return any;
 }
 
@@ -1631,9 +1631,9 @@ static int16_t input_answer(unsigned port, unsigned device,
 	 * those ports. While player 2 is off they are 0, as below, and what
 	 * the pads held when it went off is never read again: the first poll
 	 * once it is on again reads them afresh. */
-	if (port >= 1 && port <= P2S_GUESTS && p2_on() && p2_buttons() == P2S_N64)
+	if (port >= 1 && port <= ZN_SHARE_GUESTS && p2_on() && p2_buttons() == ZN_SHARE_N64)
 		return n64_guest(port - 1, device, index, id);
-	if (port >= 1 && port <= P2S_GUESTS && device == RETRO_DEVICE_JOYPAD && p2_on()) {
+	if (port >= 1 && port <= ZN_SHARE_GUESTS && device == RETRO_DEVICE_JOYPAD && p2_on()) {
 		const uint32_t pad = g_p2_pad[port - 1];
 
 		if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)pad;

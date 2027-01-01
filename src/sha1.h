@@ -3,7 +3,7 @@
 #define ZYPEROS_SHA1_H
 
 /* SHA-1 (FIPS 180-4), plain and small: Player 2's WebSocket handshake asks
- * for it (src/p2d/ws.c), and Immich names a file by it, so a picture its
+ * for it (src/zypernet/ws.c), and Immich names a file by it, so a picture its
  * server has is never sent again (src/immichd.c). Not used for anything that
  * needs to be secure, and no crypto library linked for it. */
 #include <stdbool.h>

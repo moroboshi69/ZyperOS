@@ -78,7 +78,7 @@ endef
 # (tools/btplayer.c, a headset's keys and volume for MP4), zyhome
 # (MENU+START home), p2d, portkeys and p8fx.so; on the Pixel 2
 # portkeys, System Update (update/), zyhome (MENU+START home), p2d (NES
-# Player 2's server, src/p2d/; zlib, which it links, is in the dependencies
+# Player 2's server, src/zypernet/stream.c; zlib, which it links, is in the dependencies
 # above) and p8fx.so (your PICO-8's Shader and Border, src/p8fx/, a library
 # its script loads before SDL), Board Tests (boardtest/), zycap (the picture and sound of a
 # recording of the whole system, src/zycap/), and zystream (Share Screen's

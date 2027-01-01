@@ -8,8 +8,8 @@
  * game as player 2 in the browser.
  *
  *   Diatom      shares the game's frames and reads the guests' buttons
- *               (SETPLAYER2, src/p2share.h)
- *   p2d         serves the page and its WebSocket (src/p2d/main.c), and on
+ *               (SETPLAYER2, src/zypernet/gameshare.h)
+ *   p2d         serves the page and its WebSocket (src/zypernet/stream.c), and on
  *               the hotspot the DNS that sends a phone's internet check there
  *   this file   Multiplayer's row and pages start and stop the two, on the network, with the hotspot or with the cable's
  *               link, and say when a player joins or leaves
@@ -18,8 +18,8 @@
  * the game's PIN there (p2_pin), four digits made at the first start in a
  * game and the same until the game is over, so a friend's page that comes
  * back after a stop and a start plays again by itself, as on the cable.
- * p2d's count of wrong PINs for it lasts as long (src/p2d/door.h), and a
- * PIN that had P2_WRONG_MAX gets a new one at the next start. The radio
+ * p2d's count of wrong PINs for it lasts as long (src/zypernet/door.h), and a
+ * PIN that had DOOR_MAX gets a new one at the next start. The radio
  * stays as it is: no hotspot, and the internet stays up.
  *
  * Started from the page over the paused game, on for the rest of the game:
@@ -37,13 +37,13 @@
  *
  * Which systems Player 2 is offered on, by the core that runs the game, with
  * the RetroPad buttons a guest gets (libretro's bit ids, within
- * P2S_PAD_CEILING, or the separate P2S_N64 layout) and how many play at once, the handheld's own player
+ * ZN_SHARE_PAD_CEILING, or the separate ZN_SHARE_N64 layout) and how many play at once, the handheld's own player
  * included. Diatom and p2d take both from SETPLAYER2, and the page builds its
  * pad from the buttons, so a system is added here: a row for each core of its
  * shelf in config/systems.cfg (make check-p2 names one left out), and its pad's
  * layout on the page (res/web/play/pad.js) if its buttons are neither the
  * NES's nor a Super Nintendo's. `moves` says how its frames go to the page
- * (src/p2d/codec.h): false for a picture of 256 colors at most that mostly
+ * (src/zypernet/codec.h): false for a picture of 256 colors at most that mostly
  * stands still, the NES's; true for one that scrolls in layers or can hold
  * more colors, which is every system after it.
  * The NES's: B SELECT START and the d-pad and A (0x01FD), two players. The
@@ -169,7 +169,7 @@ typedef struct {
 	/* The clock, and a short sleep while p2d goes */
 	unsigned (*now)(void);
 	void (*sleep)(unsigned ms);
-	/* The share's guests (p2share.h): bit k while a browser plays port k+1;
+	/* The share's guests (gameshare.h): bit k while a browser plays port k+1;
 	 * -1 when there is no share, which Diatom takes away only as the game
 	 * ends; and the share's file removed, for a Diatom killed before it could
 	 * (SIGKILL: the STOP's last step, or the kernel short of memory) */
@@ -189,8 +189,8 @@ typedef struct {
 	bool (*net_addr)(char *addr, unsigned n);
 	bool (*net_mdns_start)(const char *addr);
 	bool (*pin)(char *out, unsigned n);
-	/* The wrong PINs p2d counted for the game's PIN, in P2_WRONG_FILE
-	 * (src/p2d/door.h's p2_wrong_read: P2_WRONG_MAX for a file it cannot
+	/* The wrong PINs p2d counted for the game's PIN, in DOOR_FILE
+	 * (src/zypernet/door.h's door_read: DOOR_MAX for a file it cannot
 	 * read), and that count taken away for a new PIN, false when it stays */
 	int  (*pin_wrong)(void);
 	bool (*pin_wrong_clear)(void);
@@ -233,7 +233,7 @@ void p2_use(const p2_ops *ops);
  * takes is its own. Takes as long as the hotspot's start takes, up to two
  * seconds. On the network: the game's PIN (p2_pin, made at its first start
  * in a game, and again once p2d's count of wrong ones for it reached
- * P2_WRONG_MAX, the old count taken away with each new one), zyperos.local
+ * DOOR_MAX, the old count taken away with each new one), zyperos.local
  * probed for there, and p2d with the PIN and that count's file on the
  * network's address, at once when the handheld has one, else from p2_tick
  * once it has (p2_joining: the Wi-Fi joining again after the handheld's own,

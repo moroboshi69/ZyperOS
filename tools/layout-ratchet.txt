@@ -38,8 +38,6 @@
 7 nowplaying_screen.c
 4 osdbar.c
 3 osdbar.h
-3 p2d/codec.c
-2 p2share.h
 2 panel.h
 7 portload.c
 5 powerscreens.c
@@ -63,3 +61,5 @@
 1 update_screen.h
 7 usbdrive_screen.c
 2 xfer_screen.c
+3 zypernet/codec.c
+2 zypernet/gameshare.h

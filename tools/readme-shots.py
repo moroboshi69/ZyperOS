@@ -30,7 +30,7 @@ it runs.
 
 NES Player 2's play page (res/web/play) is shot the same way, on a phone held
 upright and on its side: build-native/p2d serves it from res/web as
-mk/payload.sh lays it out, over a share that build-native/p2d-feed fills with
+mk/payload.sh lays it out, over a share that build-native/zn-feed fills with
 its own drawn frames (stripes and a box, no game's picture), and the page
 draws them as a friend's phone would. --no-page leaves these out too.
 """
@@ -1069,7 +1069,7 @@ PLAY_PAGES={
     'play-phone':dict(width=390,height=844,scale=3,phone=True),
     'play-phone-side':dict(width=844,height=390,scale=3,phone=True),
 }
-# The frame the picture holds: p2d-feed's 60th, the box near the middle
+# The frame the picture holds: zn-feed's 60th, the box near the middle
 PLAY_FRAMES=60
 
 def play_shots(chrome,dest,only,manifest):
@@ -1079,15 +1079,15 @@ def play_shots(chrome,dest,only,manifest):
         # res/web as the card has it, the page's faces beside it too
         web_dir(web)
         for font in ['menu.ttf','title.ttf']: shutil.copyfile(ROOT/'design/fonts'/font,web/'play'/font)
-        subprocess.run(['make','-s','build-native/p2d','build-native/p2d-feed'],cwd=ROOT,check=True)
+        subprocess.run(['make','-s','build-native/p2d','build-native/zn-feed'],cwd=ROOT,check=True)
         # The feed stops after PLAY_FRAMES and holds the share as it is until
         # it is told to go, so every shot shows the same still picture
-        feed=subprocess.Popen([str(ROOT/'build-native/p2d-feed'),'--share',str(share),'--fps','60',
+        feed=subprocess.Popen([str(ROOT/'build-native/zn-feed'),'--share',str(share),'--fps','60',
                                '--frames',str(PLAY_FRAMES)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         server=browser=None
         try:
             def published():
-                # p2s_head's frame, the frames written (src/p2share.h)
+                # zn_share_head's frame, the frames written (src/zypernet/gameshare.h)
                 try:
                     with open(share,'rb') as f: head=f.read(16)
                 except OSError: return 0
@@ -1095,7 +1095,7 @@ def play_shots(chrome,dest,only,manifest):
             for _ in range(300):
                 if published()>=PLAY_FRAMES: break
                 time.sleep(0.05)
-            else: raise RuntimeError('p2d-feed made no share')
+            else: raise RuntimeError('zn-feed made no share')
             with open(log,'wb') as out:
                 server=subprocess.Popen([str(ROOT/'build-native/p2d'),'--root',str(web),'--share',str(share),
                                          '--addr','127.0.0.1','--port','0','--lang','en'],stdout=out,stderr=out)
@@ -1151,7 +1151,7 @@ def play_shots(chrome,dest,only,manifest):
                 target=dest/(name+'.png')
                 target.write_bytes(base64.b64decode(dt.call('Page.captureScreenshot',format='png')['data']))
                 manifest['screenshots'].append({'file':f'light/{name}.png','card':'play',
-                    'args':dict(page,page='res/web/play/index.html',frames=f'p2d-feed --frames {PLAY_FRAMES}'),
+                    'args':dict(page,page='res/web/play/index.html',frames=f'zn-feed --frames {PLAY_FRAMES}'),
                     'sha256':hashlib.sha256(target.read_bytes()).hexdigest()})
                 print('light/'+name,flush=True)
                 dt.s.close()

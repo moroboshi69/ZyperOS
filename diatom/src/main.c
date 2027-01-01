@@ -3022,7 +3022,7 @@ static void player2_emit(void)
 
 /* The device each of ports 1 to 3 has been given this game, 0 for none yet
  * (guest_ports, same_port), and port 0's, which the load gave it */
-static unsigned g_port_dev[P2S_GUESTS];
+static unsigned g_port_dev[ZN_SHARE_GUESTS];
 static unsigned g_port0_dev;
 
 /* Port `port` given `device`, unless it has it already this game or the core
@@ -3042,7 +3042,7 @@ static bool port_give(unsigned port, unsigned device)
  * not got. */
 static void guest_ports(void)
 {
-	for (unsigned port = 1; port < p2_players() && port <= P2S_GUESTS; port++) {
+	for (unsigned port = 1; port < p2_players() && port <= ZN_SHARE_GUESTS; port++) {
 		if (g_port_dev[port - 1] == RETRO_DEVICE_JOYPAD) continue;
 		if (port_give(port, RETRO_DEVICE_JOYPAD))
 			printf("diatom: player 2: port %u is a joypad\n", port);

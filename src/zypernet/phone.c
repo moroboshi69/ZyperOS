@@ -6,7 +6,7 @@
 #include "phone.h"
 #include "radio.h"
 #include "../httpd.h"
-#include "../p2d/ws.h"
+#include "ws.h"
 
 #include <arpa/inet.h>
 #include <errno.h>

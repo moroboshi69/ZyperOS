@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 """NES player 2 (src/player2.h) end to end, against the stub core: the frames
-out through the shared file (src/p2share.h), and the guests' buttons in from
+out through the shared file (src/zypernet/gameshare.h), and the guests' buttons in from
 it, with the file mapped here as p2d maps it and what the core read written
 down by the stub (STUBCORE_INPUT_LOG: the frame, then ports 0 to 3's bits).
 
@@ -55,16 +55,16 @@ if not (os.path.exists(BIN) and os.path.exists(STUB)):
     print("skipped: no build/desktop/diatom and stubcore.so (make; make stub)")
     sys.exit(0)
 
-# p2share.h's layout (tools/p2share-check.c holds the offsets)
-P2S_MAGIC, P2S_VERSION, P2S_SLOTS = 0x50325348, 3, 3
-P2S_HEAD, P2S_SLOT_BYTES = 4096, 640 * 480 * 4
-P2S_SOUND, P2S_SOUND_AT = 16384, P2S_HEAD + P2S_SLOTS * P2S_SLOT_BYTES
-P2S_SIZE = P2S_SOUND_AT + P2S_SOUND * 2
+# gameshare.h's layout (tools/zypernet/share-check.c holds the offsets)
+ZN_SHARE_MAGIC, ZN_SHARE_VERSION, ZN_SHARE_SLOTS = 0x50325348, 3, 3
+ZN_SHARE_HEAD, ZN_SHARE_SLOT_BYTES = 4096, 640 * 480 * 4
+ZN_SHARE_SOUND, ZN_SHARE_SOUND_AT = 16384, ZN_SHARE_HEAD + ZN_SHARE_SLOTS * ZN_SHARE_SLOT_BYTES
+ZN_SHARE_SIZE = ZN_SHARE_SOUND_AT + ZN_SHARE_SOUND * 2
 OFF_PLAYERS, OFF_BUTTONS, OFF_PAD, OFF_BEAT, OFF_SLOT = 16, 20, 24, 36, 44
 OFF_SOUND_RATE, OFF_SOUND = 92, 96
 OFF_DEMAND, OFF_INPUT = 100, 104
-P2S_INPUT, P2S_AUDIO = 1, 2
-P2S_PAD_MASK = 0x01FD
+ZN_SHARE_INPUT, ZN_SHARE_AUDIO = 1, 2
+ZN_SHARE_PAD_MASK = 0x01FD
 P2_BEAT_MS = 500                 # src/player2.c: five of p2d's beats missed
 B, A, X = 1, 1 << 8, 1 << 9
 
@@ -176,9 +176,9 @@ def share():
     while time.time() < end:
         try:
             with open(SHARE, "r+b") as f:
-                if os.fstat(f.fileno()).st_size >= P2S_SIZE:
+                if os.fstat(f.fileno()).st_size >= ZN_SHARE_SIZE:
                     m = mmap.mmap(f.fileno(), 0)
-                    if u32(m, 0) == P2S_MAGIC: return m
+                    if u32(m, 0) == ZN_SHARE_MAGIC: return m
                     m.close()
         except OSError:
             pass
@@ -235,10 +235,10 @@ try:
     check("within 1 s the file is there, at the share's size", m is not None, os.listdir(TMP))
     if m is None:
         raise RuntimeError("no share to read")
-    check("with P2S_MAGIC and P2S_VERSION",
-          (u32(m, 0), u32(m, 4)) == (P2S_MAGIC, P2S_VERSION), (hex(u32(m, 0)), u32(m, 4)))
+    check("with ZN_SHARE_MAGIC and ZN_SHARE_VERSION",
+          (u32(m, 0), u32(m, 4)) == (ZN_SHARE_MAGIC, ZN_SHARE_VERSION), (hex(u32(m, 0)), u32(m, 4)))
     check("with no buttons= or players=, the header says the NES's 0x01FD and 2",
-          (u32(m, OFF_BUTTONS), u32(m, OFF_PLAYERS)) == (P2S_PAD_MASK, 2),
+          (u32(m, OFF_BUTTONS), u32(m, OFF_PLAYERS)) == (ZN_SHARE_PAD_MASK, 2),
           (hex(u32(m, OFF_BUTTONS)), u32(m, OFF_PLAYERS)))
     check("and PLAYER2 says them",
           d.ask("PLAYER2", "PLAYER2") == "PLAYER2\ton=1\tbuttons=0x01FD\tplayers=2", d.got[-3:])
@@ -248,11 +248,11 @@ try:
         time.sleep(0.02)
     f1 = u32(m, 12)
     check("and its frame count grows", f1 > f0, (f0, f1))
-    s = u32(m, 8) % P2S_SLOTS
+    s = u32(m, 8) % ZN_SHARE_SLOTS
     seq, w, h, sf = struct.unpack_from("<4I", m, OFF_SLOT + 16 * s)
     check("the newest slot holds the stub's picture at its size (256 or 512 x 224)",
           (w, h) in ((256, 224), (512, 224)) and seq % 2 == 0 and 0 < sf, (seq, w, h, sf))
-    data = P2S_HEAD + s * P2S_SLOT_BYTES
+    data = ZN_SHARE_HEAD + s * ZN_SHARE_SLOT_BYTES
     corner, inside = u32(m, data), u32(m, data + (w + 1) * 4)
     # The stub draws RGB565: a white border, and inside it one of two
     # checkerboard colors, which as XRGB8888 are 0x181821 and 0x313442
@@ -271,7 +271,7 @@ try:
     check("the game's sound is in the ring, a frame's worth a frame, at the core's own rate",
           u32(m, OFF_SOUND_RATE) == 32040 and f1 >= f0 + 60 and abs(made / 536.4 - (f1 - f0)) <= 10,
           (u32(m, OFF_SOUND_RATE), made, f1 - f0))
-    ring = struct.unpack_from(f"<{P2S_SOUND}h", m, P2S_SOUND_AT)
+    ring = struct.unpack_from(f"<{ZN_SHARE_SOUND}h", m, ZN_SHARE_SOUND_AT)
     check("and it is not silence", max(ring) > 500 and min(ring) < -500, (min(ring), max(ring)))
 
     # port1_reads_pad. Counted from the first frame the core read after the
@@ -295,7 +295,7 @@ try:
 
     # New p2d: no sound until a browser asks. Leave the previous pad[]
     # set, to prove input[] alone now supplies the buttons.
-    struct.pack_into("<I", m, OFF_DEMAND, P2S_INPUT)
+    struct.pack_into("<I", m, OFF_DEMAND, ZN_SHARE_INPUT)
     d.frames_after(len(d.lines()), 3)
     sound_before = u32(m, OFF_SOUND)
     n = len(d.lines())
@@ -305,7 +305,7 @@ try:
           sum(l[1] == B for l in seen) == 1 and all(l[1] in (0, B) for l in seen)
           and u32(m, OFF_INPUT) == 0, seen)
     check("the ring stays still without a listener", u32(m, OFF_SOUND) == sound_before)
-    struct.pack_into("<I", m, OFF_DEMAND, P2S_INPUT | P2S_AUDIO)
+    struct.pack_into("<I", m, OFF_DEMAND, ZN_SHARE_INPUT | ZN_SHARE_AUDIO)
     d.frames_after(len(d.lines()), 6)
     check("a listener starts the ring again", u32(m, OFF_SOUND) != sound_before)
     struct.pack_into("<I", m, OFF_DEMAND, 0)
@@ -315,7 +315,7 @@ try:
     pad(m, 0, 0xFFFF)
     seen = d.frames_after(n, 20)
     check("a pad of 0xFFFF reads 0x01FD: the NES pad's buttons, never a hotkey",
-          seen and seen[-1][1] == P2S_PAD_MASK and all(l[1] & ~P2S_PAD_MASK == 0 for l in seen),
+          seen and seen[-1][1] == ZN_SHARE_PAD_MASK and all(l[1] & ~ZN_SHARE_PAD_MASK == 0 for l in seen),
           [l[1] for l in seen])
 
     # idle_counts_player2: player 1 touches nothing while player 2 plays a
@@ -472,7 +472,7 @@ try:
     with share() as m:
         for c_mask, cx, cy in ((0x9000, 32767, -32767), (0x6000, -32767, 32767)):
             n = len(c.lines())
-            struct.pack_into("<I", m, OFF_DEMAND, P2S_INPUT)
+            struct.pack_into("<I", m, OFF_DEMAND, ZN_SHARE_INPUT)
             struct.pack_into("<I", m, OFF_INPUT, c_mask | 0x1cb)
             struct.pack_into("<hh", m, 116, -32768, 29501)
             bump(m)

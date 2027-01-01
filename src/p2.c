@@ -9,9 +9,9 @@
 #include "hotspot.h"
 #include "outpad.h"
 #include "p2.h"
-#include "p2share.h"
+#include "zypernet/gameshare.h"
 #include "webtheme.h"
-#include "p2d/door.h"
+#include "zypernet/door.h"
 
 /* The NES, Super Nintendo and N64 on each core of their shelves. */
 static const p2_system SYSTEMS[] = {
@@ -19,9 +19,9 @@ static const p2_system SYSTEMS[] = {
 	{ "snes9x2010", 0x0FFFu, 2, true },
 	{ "snes9x", 0x0FFFu, 2, true },
 	{ "snes9x_beehive", 0x0FFFu, 2, true },
-	{ "parallel_n64", P2S_N64, 2, true },
-	{ "mupen64plus_next", P2S_N64, 2, true },
-	{ "arq_n64", P2S_N64, 2, true },
+	{ "parallel_n64", ZN_SHARE_N64, 2, true },
+	{ "mupen64plus_next", ZN_SHARE_N64, 2, true },
+	{ "arq_n64", ZN_SHARE_N64, 2, true },
 };
 
 /* The systems Same Buttons is offered on (p2.h), by their tags in
@@ -243,7 +243,7 @@ static struct {
 	long     pid;         /* p2d, -1 for none */
 	unsigned term_at;     /* when p2d was sent SIGTERM, 0 for not */
 	unsigned guests;      /* the guests as said: a bit goes LEAVE_GRACE_MS after p2d's */
-	unsigned gone_at[P2S_GUESTS];   /* when p2d's bit went, 0 while it is there */
+	unsigned gone_at[ZN_SHARE_GUESTS];   /* when p2d's bit went, 0 while it is there */
 	unsigned guests_at, mdns_at;
 	unsigned join_at, net_at;       /* the join's start, the address's last look */
 	char     addr[48];              /* the network's address p2d is on */
@@ -280,7 +280,7 @@ static void guests_now(unsigned bits, unsigned now_ms)
 	unsigned k;
 
 	bits &= guest_mask();
-	for (k = 0; k < P2S_GUESTS; k++) {
+	for (k = 0; k < ZN_SHARE_GUESTS; k++) {
 		unsigned b = 1u << k;
 
 		if (bits & b) {
@@ -312,8 +312,8 @@ static void guests_now(unsigned bits, unsigned now_ms)
  * (--dns), every name the handheld, so a phone's internet check is sent to
  * the page and its sign-in sheet opens it. On the network it asks for the
  * game's PIN (--pin), as anyone on it could open the page, and counts the
- * wrong ones for it in P2_WRONG_FILE (--wrong), which lasts as long as the
- * PIN does (src/p2d/door.h). */
+ * wrong ones for it in DOOR_FILE (--wrong), which lasts as long as the
+ * PIN does (src/zypernet/door.h). */
 static bool spawn_p2d(const char *addr, bool dns)
 {
 	char *argv[24];
@@ -322,7 +322,7 @@ static bool spawn_p2d(const char *addr, bool dns)
 
 	argv[n++] = (char *)g_ops->p2d;
 	argv[n++] = (char *)"--root";  argv[n++] = (char *)g_ops->root;
-	argv[n++] = (char *)"--share"; argv[n++] = (char *)P2S_PATH;
+	argv[n++] = (char *)"--share"; argv[n++] = (char *)ZN_SHARE_PATH;
 	argv[n++] = (char *)"--addr";  argv[n++] = (char *)addr;
 	argv[n++] = (char *)"--port";  argv[n++] = (char *)P2_PORT;
 	if (dns) argv[n++] = (char *)"--dns";
@@ -331,7 +331,7 @@ static bool spawn_p2d(const char *addr, bool dns)
 	if (g.sys && g.sys->moves) argv[n++] = (char *)"--moves";
 	if (g.net) {
 		argv[n++] = (char *)"--pin";   argv[n++] = g_pin;
-		argv[n++] = (char *)"--wrong"; argv[n++] = (char *)P2_WRONG_FILE;
+		argv[n++] = (char *)"--wrong"; argv[n++] = (char *)DOOR_FILE;
 	}
 	argv[n] = NULL;
 	g.pid = g_ops->spawn(argv);
@@ -407,7 +407,7 @@ bool p2_start_local(const char *tag, const char *core, p2_link l)
 	if (!strcmp(tag, "SFC") && !strcmp(core, "snes9x2010")) return p2_start(core, l);
 	if (!strcmp(tag, "N64")) {
 		const p2_system *s = p2_system_of(core);
-		return s && s->buttons == P2S_N64 && start(s, l);
+		return s && s->buttons == ZN_SHARE_N64 && start(s, l);
 	}
 	if (strcmp(core, gb.core)) return false;
 	if (!strcmp(tag, "GB") || !strcmp(tag, "GBC")) return start(&gb, l);
@@ -447,15 +447,15 @@ static bool start(const p2_system *s, p2_link l)
 	if (g_usb && !p2_usb_set(false)) g_usb = false;
 	/* On the network the game's PIN first, made once in a game, so a page
 	 * that comes back after a stop and a start still has the right one.
-	 * p2d's count of wrong PINs for it lasts as long (P2_WRONG_FILE), so a
+	 * p2d's count of wrong PINs for it lasts as long (DOOR_FILE), so a
 	 * stop and a start gives a guesser no new count; one that reached
-	 * P2_WRONG_MAX takes no PIN, and gets a new PIN here, which the page
+	 * DOOR_MAX takes no PIN, and gets a new PIN here, which the page
 	 * shows in its code. A new PIN starts its count at none. With no PIN
 	 * to be had, or an old count that stays, nothing starts, not even
 	 * Diatom's share. */
-	if (l == P2_NETWORK && g_pin[0] && g_ops->pin_wrong() >= P2_WRONG_MAX) {
+	if (l == P2_NETWORK && g_pin[0] && g_ops->pin_wrong() >= DOOR_MAX) {
 		memset(g_pin, 0, sizeof g_pin);
-		fprintf(stderr, "player 2: %d wrong PINs for the game's PIN: a new one\n", P2_WRONG_MAX);
+		fprintf(stderr, "player 2: %d wrong PINs for the game's PIN: a new one\n", DOOR_MAX);
 	}
 	if (l == P2_NETWORK && !g_pin[0]) {
 		if (!g_ops->pin(g_pin, sizeof g_pin)) {
@@ -489,7 +489,7 @@ static bool start(const p2_system *s, p2_link l)
 	           p2_answer(ans, &on, &buttons, &players);
 	/* An older Diatom truncates N64's extended mask to twelve bits. It
 	 * cannot serve an analog pad, and must not leave a share running. */
-	if (s->buttons == P2S_N64 && answered && on && (buttons != P2S_N64 || players != 2))
+	if (s->buttons == ZN_SHARE_N64 && answered && on && (buttons != ZN_SHARE_N64 || players != 2))
 		answered = false;
 	if (!answered || !on) {
 		/* No answer in time is no answer: a Diatom that takes it late
@@ -507,7 +507,7 @@ static bool start(const p2_system *s, p2_link l)
 	}
 	g.said_on = true;
 	/* What Diatom made of it: its players size the guests' bits */
-	g.players = players >= 2 && players <= P2S_PLAYERS_MAX ? players : s->players;
+	g.players = players >= 2 && players <= ZN_SHARE_PLAYERS_MAX ? players : s->players;
 	/* Before p2d, which serves it; a page with none keeps its own look */
 	if (!g_ops->theme()) fprintf(stderr, "player 2: no theme file; the page keeps its own\n");
 	guests_clear();

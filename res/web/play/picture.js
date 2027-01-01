@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The play page's picture as plain functions: a frame message's parts in,
  * the picture's pixels out, with no document, no socket and no canvas in it,
- * so tools/p2picture-check.js runs it under node on the frames the codec's
- * own check writes (make check-p2picture) and play.js only unpacks a
+ * so tools/zypernet/picture-check.js runs it under node on the frames the codec's
+ * own check writes (make check-zypernet-picture) and play.js only unpacks a
  * message, hands it over and draws what comes back.
  *
- * A frame (src/p2d/codec.h) is the picture's palette indices, XORed with the
+ * A frame (src/zypernet/codec.h) is the picture's palette indices, XORed with the
  * frame before unless it is a KEY: an NES's, as it always was. A system
  * after it has frames with MOVES, each 16 by 16 block XORed with the frame
  * before moved as the game scrolled it, and WIDE ones, 5-6-5 pixels with no
@@ -18,7 +18,7 @@
 	const KEY = 1, PAL = 2, WIDE = 4, MOVES = 8, RGB = 16, RGB1555 = 32;
 	const BLOCK = 16, MOST_MOVES = 4;
 
-	/* Expand the native colors as the handheld does (src/p2share.h).
+	/* Expand the native colors as the handheld does (src/zypernet/gameshare.h).
 	 * Make each table only when a frame first needs it. */
 	const wide = {};
 	function wideWords(five) {

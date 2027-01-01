@@ -11,7 +11,7 @@
 
 #include "../src/hotspot.h"
 #include "../src/p2.h"
-#include "../src/p2d/door.h"
+#include "../src/zypernet/door.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -59,7 +59,7 @@ static char     g_net[48] = NET_ADDR;
 static int      g_net_looks;
 static bool     g_pin_ok = true;
 static int      g_pins;
-/* p2d's count of wrong PINs for the game's PIN (P2_WRONG_FILE), how many
+/* p2d's count of wrong PINs for the game's PIN (DOOR_FILE), how many
  * times it was taken away and at which line of the log the last time, and
  * whether it can be */
 static int      g_wrong;
@@ -1520,7 +1520,7 @@ static void pin_is_the_games(void)
 /* p2d's count of wrong PINs lasts as long as the PIN: a new PIN takes the
  * old count away before anything is asked, a stop and a start after wrong
  * ones keeps the PIN and its count (p2d goes on from it), and one that
- * reached P2_WRONG_MAX gets a new PIN at the next start, in the code too. A
+ * reached DOOR_MAX gets a new PIN at the next start, in the code too. A
  * restart with none keeps the PIN, so a friend's page comes back by itself.
  * A count that cannot be taken away starts nothing. */
 static void pin_count_lasts(void)
@@ -1540,8 +1540,8 @@ static void pin_count_lasts(void)
 	CHECK(g_wrong_clears == 1 && g_wrong == 7 && g_pins == 1);
 	CHECK(!strcmp(g_log[g_nlog - 1], P2D_NET));
 	p2_stop();
-	/* P2_WRONG_MAX: a new PIN, its count none, before Diatom is asked */
-	g_wrong = P2_WRONG_MAX;
+	/* DOOR_MAX: a new PIN, its count none, before Diatom is asked */
+	g_wrong = DOOR_MAX;
 	g_nlog = 0;
 	CHECK(p2_start("fceumm", P2_NETWORK) && !strcmp(p2_pin(), "5182") && g_pins == 2);
 	CHECK(g_wrong_clears == 2 && g_wrong == 0);
@@ -1553,12 +1553,12 @@ static void pin_count_lasts(void)
 	CHECK(p2_start("fceumm", P2_NETWORK) && !strcmp(p2_pin(), "5182") && g_wrong_clears == 2);
 	p2_stop();
 	/* The hotspot never reads it, nor makes a PIN */
-	g_wrong = P2_WRONG_MAX;
+	g_wrong = DOOR_MAX;
 	CHECK(p2_start("fceumm", P2_HOTSPOT) && !strcmp(p2_pin(), "5182") && g_wrong_clears == 2);
 	p2_stop();
 	/* A count that stays: nothing starts, no PIN kept */
 	fresh();
-	g_wrong = P2_WRONG_MAX;
+	g_wrong = DOOR_MAX;
 	g_wrong_clear_ok = false;
 	CHECK(!p2_start("fceumm", P2_NETWORK) && p2_state_now() == P2_FAILED);
 	CHECK(log_is(0, none) && !strcmp(p2_pin(), "") && p2_link_on() == P2_NO_LINK);

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The play page's pad as plain functions: where its parts are, and which
  * buttons a finger holds. Points in, buttons out, with no document and no
- * event in it, so tools/p2pad-check.js runs every rule of it under node
- * (make check-p2pad) and play.js only draws what these say and sends the
+ * event in it, so tools/zypernet/pad-check.js runs every rule of it under node
+ * (make check-zypernet-pad) and play.js only draws what these say and sends the
  * mask.
  *
  * A thumb does not look where it lands: the eyes are on the game. So a
@@ -131,7 +131,7 @@
 	 * thumb: 13% of the height, 48 to 76 px), no less than 170 px and no
 	 * more than 240, or 28% of the width if that is less; the picture has
 	 * the rest. With these the picture is whole device pixels on the common
-	 * phones and fills a laptop's height (tools/p2pad-check.js has the list). */
+	 * phones and fills a laptop's height (tools/zypernet/pad-check.js has the list). */
 	const SIDE_MIN = 170, SIDE_MAX = 240, SIDE_THUMBS = 3.6;
 	/* The least a d-pad is on its side: three arrows of a thumb's 48 */
 	const DPAD_MIN = 144;

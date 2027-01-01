@@ -1,6 +1,6 @@
 # Phone as Player 2
 
-For NES, SNES, N64, GB, GBC and GBA, ZyperNet uses the Player 2 page and the [p2d server](../../src/p2d/main.c).
+For NES, SNES, N64, GB, GBC and GBA, ZyperNet uses the Player 2 page and the [p2d server](../../src/zypernet/stream.c).
 Only the handheld runs the game. The phone receives the picture and sound that the player selects.
 This mode needs no ROM on the phone.
 NES, SNES and N64 share one console. GB, GBC and GBA send the linked second console's video and sound.
@@ -99,7 +99,7 @@ Each guest gets an independent interval of half the smoothed time for its two pi
 The policy checks the clock before encoding. The server takes the newest available picture when the guest can accept it.
 The emulator keeps its original speed. Audio and buttons do not wait for the video interval.
 
-The [codec](../../src/p2d/codec.h) skips identical pictures.
+The [codec](../../src/zypernet/codec.h) skips identical pictures.
 It selects simple palette differences or 16 × 16 block motion according to the picture changes.
 For a complete picture it can use the smaller of two lossless compression results.
 It preserves the dimensions of the supplied frame, including high-resolution and interlaced SNES pictures.
@@ -116,7 +116,7 @@ The canvas keeps the source pixels. The page scales the display to fit the avail
 The physical display can show fewer pixels than the source.
 
 The server reads controller messages before sending pending media. Socket input wakes the server immediately.
-The [shared memory](../../src/p2share.h) keeps short presses until the next game poll.
+The [shared memory](../../src/zypernet/gameshare.h) keeps short presses until the next game poll.
 Multiple presses of the same button between two polls count as one.
 Diatom still publishes its latest picture in shared memory, even with Picture off.
 This lets a guest turn the picture back on while the game stays paused.
@@ -126,10 +126,10 @@ This lets a guest turn the picture back on while the game stays paused.
 Run the checks from the repository root.
 
 ```sh
-make check-zypernet check-p2d check-play check-p2codec check-p2picture check-p2share check-p2sound check-p2pad
+make check-zypernet check-zypernet-stream check-play check-zypernet-codec check-zypernet-picture check-zypernet-share check-zypernet-sound check-zypernet-pad
 make -C diatom all stub
 make -C diatom check-player2 check-samebuttons check-copies
-P2CODEC_SIZES=1 make check-p2codec
+ZN_CODEC_SIZES=1 make check-zypernet-codec
 ```
 
 The N64 checks cover the button and stick mapping, both orientations, controller-only mode and video.

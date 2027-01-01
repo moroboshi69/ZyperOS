@@ -2,7 +2,7 @@
  * in the demo phone is the play page itself (res/web/play, as the handheld
  * serves it; mk/site_play.py lays it out here), and this file, loaded before
  * play.js, stands where the handheld's WebSocket would be. It speaks p2d's
- * own messages (src/p2d/codec.h, told at the top of play.js): the status,
+ * own messages (src/zypernet/codec.h, told at the top of play.js): the status,
  * "playing" as player 2, then every frame the game draws as a KEY frame of
  * palette indices, raw deflate in stored blocks, sent only while fewer than
  * two wait for their ack, as p2d does. The pad comes back as 'P' and its

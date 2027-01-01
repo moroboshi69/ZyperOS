@@ -10,7 +10,7 @@
 # BTPLAYER_ELF only for a device with Bluetooth: tools/btplayer.c, which
 # plastron's /etc/init.d/bluetooth runs from the card.
 #
-# P2D_ELF for the Pixel 2 and the Brick, and needed there: p2d (src/p2d/),
+# P2D_ELF for the Pixel 2 and the Brick, and needed there: p2d (src/zypernet/stream.c),
 # NES Player 2's server, which the launcher starts from beside itself on the
 # card. Both offer Player 2 in an NES game's menu, and without p2d the row
 # would start nothing but an error.

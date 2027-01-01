@@ -3,7 +3,7 @@
  * buttons in.
  *
  * A second player joins from a browser, and ZyperOS's p2d serves the page.
- * The two cross as memory, one file mapped by both (p2share.h has the layout
+ * The two cross as memory, one file mapped by both (gameshare.h has the layout
  * and why): Diatom writes each frame into it and reads the guests' ports
  * from it. Off for every game until the launcher sends SETPLAYER2 on=1 while
  * it runs, and off again, the file gone, when the game ends, however it ends.
@@ -27,10 +27,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "p2share.h"
+#include "../../src/zypernet/gameshare.h"
 
 /* On: the file made new, sized and mapped, the system's buttons and players
- * in its header (as asked, by p2share.h's p2s_buttons and p2s_players: 0 for
+ * in its header (as asked, by gameshare.h's zn_share_buttons and zn_share_players: 0 for
  * "not said"), its magic and version written last. An on while on keeps
  * what it has. Off: its magic cleared, unmapped and removed; the buttons and
  * players are not read. True when it is now as asked; false only for an on
@@ -65,7 +65,7 @@ void p2_sound(const int16_t *stereo, size_t frames);
  * buttons. 0 for a port no guest may play (players-1 and up), and every one
  * 0 while off, before p2d's first beat, and once its beat has stood still
  * for 500 ms. */
-void p2_pads(unsigned now_ms, uint32_t pads[P2S_GUESTS]);
+void p2_pads(unsigned now_ms, uint32_t pads[ZN_SHARE_GUESTS]);
 
 /* For a game that ends without Diatom's own end: a crash (a signal handler
  * may call it) or a core's exit(). The magic cleared and the file removed,

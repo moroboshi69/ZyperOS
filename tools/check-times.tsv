@@ -398,13 +398,6 @@ check-outpad	3.1
 check-ownfile	1.0
 check-ownkeys	6.0
 check-p2	2.1
-check-p2codec	2.1
-check-p2d	32.5
-check-p2pad	2.3
-check-p2picture	3.0
-check-p2share	1.4
-check-p2sound	4.3
-check-p2ws	1.2
 check-p8fx	16.4
 check-p8fx-gl	25.7
 check-pace	1.1
@@ -766,6 +759,13 @@ check-zyhome-grab	1.1
 check-zypack	3.0
 check-zyper	41.2
 check-zyperhead	15.1
+check-zypernet-codec	2.1
+check-zypernet-pad	2.3
+check-zypernet-picture	3.0
+check-zypernet-share	1.4
+check-zypernet-sound	4.3
+check-zypernet-stream	32.5
+check-zypernet-ws	1.2
 check-zyperrig	0.8
 check-zyrec	0.6
 check-zyrun	13.4

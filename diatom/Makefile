@@ -206,8 +206,8 @@ $(ZN_PROBE): $(OBJ) $(RC_OBJ) $(LZ4_OBJ) $(BUILD)/test/zypernet-probe.o
 
 $(ZN_BROKER): $(ZY_SRC)/zypernet/broker.c $(ZY_SRC)/zypernet/peer.c $(ZY_SRC)/zypernet/radio.c \
               $(ZY_SRC)/zypernet/room.c $(ZY_SRC)/zypernet/cartridge.c $(ZY_SRC)/zypernet/phone.c \
-              $(ZY_SRC)/p2d/ws.c $(ZY_SRC)/sha1.c $(ZY_SRC)/httpd.c $(ZY_SRC)/cardwork.c \
-              $(ZY_SRC)/p2d/ws.h $(ZY_SRC)/sha1.h $(ZY_SRC)/httpd.h $(ZY_SRC)/cardwork.h \
+              $(ZY_SRC)/zypernet/ws.c $(ZY_SRC)/sha1.c $(ZY_SRC)/httpd.c $(ZY_SRC)/cardwork.c \
+              $(ZY_SRC)/zypernet/ws.h $(ZY_SRC)/sha1.h $(ZY_SRC)/httpd.h $(ZY_SRC)/cardwork.h \
               $(ZY_SRC)/zypernet/zypernet.c $(ZY_SRC)/cableid.c src/zip.c \
               $(wildcard $(ZY_SRC)/zypernet/*.h) $(ZY_SRC)/cableid.h src/diatom.h
 	@mkdir -p $(BUILD)

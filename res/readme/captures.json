@@ -1832,7 +1832,7 @@
         "scale": 3,
         "phone": true,
         "page": "res/web/play/index.html",
-        "frames": "p2d-feed --frames 60"
+        "frames": "zn-feed --frames 60"
       },
       "sha256": "91e06b6080a8025b3bcd499fd7da6091b0b86c31ea5bf2a148e249f83600efdf",
       "source_commit": "a9a8b58dc0c5401500c2ad0249cec4fd95062ca9"
@@ -1846,7 +1846,7 @@
         "scale": 3,
         "phone": true,
         "page": "res/web/play/index.html",
-        "frames": "p2d-feed --frames 60"
+        "frames": "zn-feed --frames 60"
       },
       "sha256": "6cbe62859c1213007bde41212413861f8511963f3383242929c8c94aeff9d511",
       "source_commit": "a9a8b58dc0c5401500c2ad0249cec4fd95062ca9"

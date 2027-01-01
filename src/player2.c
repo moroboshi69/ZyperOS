@@ -17,7 +17,7 @@
 #include "link.h"
 #include "multiplayer.h"
 #include "zypernet/hint.h"
-#include "p2share.h"
+#include "zypernet/gameshare.h"
 #include "panel.h"
 #include "hotspotuse.h"
 #include "sharefront.h"
@@ -33,7 +33,7 @@
 #include "zyperdraw.h"
 #include "levels.h"
 #include "linebreak.h"
-#include "p2d/door.h"
+#include "zypernet/door.h"
 #include "private.h"
 #ifdef ZYPEROS_DESK
 #include "device/desk.h"
@@ -396,18 +396,18 @@ static void p2op_sleep(unsigned ms)            { SDL_Delay(ms); }
  * whose share is a new file. No file, or its magic cleared, is no share. */
 static int p2op_guests(void)
 {
-	p2s_head h;
-	int fd = open(P2S_PATH, O_RDONLY | O_CLOEXEC);
+	zn_share_head h;
+	int fd = open(ZN_SHARE_PATH, O_RDONLY | O_CLOEXEC);
 	ssize_t got;
 
 	if (fd < 0) return -1;
 	got = pread(fd, &h, sizeof h, 0);
 	close(fd);
-	if (got != (ssize_t)sizeof h || h.magic != P2S_MAGIC) return -1;
+	if (got != (ssize_t)sizeof h || h.magic != ZN_SHARE_MAGIC) return -1;
 	return (int)(h.guests & 0x7FFFFFFFu);
 }
 
-static void p2op_unshare(void) { unlink(P2S_PATH); }
+static void p2op_unshare(void) { unlink(ZN_SHARE_PATH); }
 
 /* "Player 2" over "Joined the game" over the game, in the queue with the
  * other pop-ups: the player's own name over what happened *(the confusing
@@ -472,13 +472,13 @@ static bool p2op_pin(char *out, unsigned n)
 	return true;
 }
 
-/* p2d's count of wrong PINs for the game's PIN (src/p2d/door.h), and that
+/* p2d's count of wrong PINs for the game's PIN (src/zypernet/door.h), and that
  * count gone with the PIN it was for */
-static int p2op_pin_wrong(void) { return p2_wrong_read(P2_WRONG_FILE); }
+static int p2op_pin_wrong(void) { return door_read(DOOR_FILE); }
 static bool p2op_pin_wrong_clear(void)
 {
-	if (unlink(P2_WRONG_FILE) == 0 || errno == ENOENT) return true;
-	fprintf(stderr, "player 2: %s stays: %s\n", P2_WRONG_FILE, strerror(errno));
+	if (unlink(DOOR_FILE) == 0 || errno == ENOENT) return true;
+	fprintf(stderr, "player 2: %s stays: %s\n", DOOR_FILE, strerror(errno));
 	return false;
 }
 

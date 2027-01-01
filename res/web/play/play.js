@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* A guest player of the game on the handheld, the browser half: the game's
  * picture from the handheld, and the player's pad back to it (p2d,
- * src/p2d/main.c). Player 2 on the NES; the handheld says which player.
+ * src/zypernet/stream.c). Player 2 on the NES; the handheld says which player.
  *
  * No framework and no build step, as the File Transfer page (res/web/app.js):
  * the handheld serves this file exactly as it is written. pad.js, loaded
@@ -9,7 +9,7 @@
  * as plain functions; this file draws what they say and sends the mask.
  *
  * One WebSocket, /p2ws. From the handheld, a frame as a binary message
- * (src/p2d/codec.h: 'F', the flags, the size, the frame's number, a palette
+ * (src/zypernet/codec.h: 'F', the flags, the size, the frame's number, a palette
  * when one changed, then the frame's palette indices, raw-deflated and XORed
  * with the frame before unless it is a KEY; a system after the NES has
  * frames with MOVES, each 16 by 16 block XORed with the frame before moved
@@ -28,7 +28,7 @@
  * 'K' for a KEY next when it has no frame to add a
  * delta to, 'U' and 1 or 0 for the game's sound too or no more of it, 'N' and
  * the PIN's digits when it is asked for them. The sound comes as a binary
- * message of its own ('U', src/p2d/sound.h) to a page that asked. p2d sends a frame only while fewer than two wait
+ * message of its own ('U', src/zypernet/sound.h) to a page that asked. p2d sends a frame only while fewer than two wait
  * for their ack, and drops a guest that holds one unacked and says nothing
  * for 5 s. The page acks any in-flight pictures even when it stops video.
  *
@@ -846,7 +846,7 @@ function letGo() {
 /* ---- the PIN -------------------------------------------------------------
  *
  * On the network the handheld has joined, p2d asks for the game's PIN
- * before the game, S{"state":"pin"} (src/p2d/main.c's door). The code on the
+ * before the game, S{"state":"pin"} (src/zypernet/stream.c's door). The code on the
  * handheld's screen carries it after "#" (http://192.168.1.73/play/#4071),
  * which a browser never sends in a request: read here, taken out of the
  * address bar at once, and kept for the tab (sessionStorage), so a reload,
@@ -952,7 +952,7 @@ function soundWake() {
 	if (!audio) {
 		if (!Audio) return;
 		try { audio = new Audio({ latencyHint: 'interactive' }); } catch (err) { return; }
-		sounds = P2SND.queue(audio.sampleRate);
+		sounds = GameSound.queue(audio.sampleRate);
 		audio.onstatechange = soundAsk;
 	}
 	if (audio.state === 'running') soundAsk();
@@ -960,7 +960,7 @@ function soundWake() {
 }
 
 function soundPiece(b) {
-	const m = P2SND.unpack(b);
+	const m = GameSound.unpack(b);
 	if (!m || !asked || !audio || audio.state !== 'running') return;
 	p2.sound.got++;
 	const piece = sounds.push(m, audio.currentTime);

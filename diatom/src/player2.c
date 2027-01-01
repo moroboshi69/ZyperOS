@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 */
-/* The guest players' share: see player2.h, and p2share.h for the file. */
+/* The guest players' share: see player2.h, and gameshare.h for the file. */
 #include "player2.h"
 
 #include <errno.h>
@@ -26,15 +26,15 @@ static bool     g_beat_seen;   /* it has changed since the file was made */
 static uint32_t g_buttons;
 static unsigned g_players;
 static bool g_hardware, g_stream;
-static uint32_t g_stick[P2S_GUESTS];
+static uint32_t g_stick[ZN_SHARE_GUESTS];
 
 void p2_hardware(bool active) { g_hardware = active; }
 
 static uint32_t interval(void *target)
 {
-	p2s_head *hd = target;
+	zn_share_head *hd = target;
 
-	if (!(__atomic_load_n(&hd->demand, __ATOMIC_ACQUIRE) & P2S_VIDEO)) return UINT32_MAX;
+	if (!(__atomic_load_n(&hd->demand, __ATOMIC_ACQUIRE) & ZN_SHARE_VIDEO)) return UINT32_MAX;
 	return __atomic_load_n(&hd->video_interval_us, __ATOMIC_RELAXED);
 }
 
@@ -42,21 +42,21 @@ static uint32_t interval(void *target)
  * slot. Nothing goes through the emulator's own video callback. */
 static void game_picture(void *target, const uint8_t *rgba, int w, int h)
 {
-	p2s_head *hd = target;
+	zn_share_head *hd = target;
 
 	if (!rgba) {
-		__atomic_store_n(&hd->flags, P2S_NO_PICTURE, __ATOMIC_RELEASE);
+		__atomic_store_n(&hd->flags, ZN_SHARE_NO_PICTURE, __ATOMIC_RELEASE);
 		return;
 	}
 	if (interval(target) == UINT32_MAX) return;
-	const int s = p2s_begin(hd);
-	uint32_t *out = (uint32_t *)(void *)p2s_slot_data(hd, s);
+	const int s = zn_share_begin(hd);
+	uint32_t *out = (uint32_t *)(void *)zn_share_slot_data(hd, s);
 	for (int y = 0; y < h; y++)
 		pixrow_8888_rgba(out + y * w, rgba + y * w * 4, w);
-	p2s_commit(hd, s, (unsigned)w, (unsigned)h);
+	zn_share_commit(hd, s, (unsigned)w, (unsigned)h);
 }
 
-uint32_t p2_stick(unsigned k) { return g_base && k < P2S_GUESTS ? g_stick[k] : 0; }
+uint32_t p2_stick(unsigned k) { return g_base && k < ZN_SHARE_GUESTS ? g_stick[k] : 0; }
 
 static void fail(const char *what)
 {
@@ -75,7 +75,7 @@ static void fail(const char *what)
 static bool size_share(int fd)
 {
 #if defined(__linux__)
-	int r = posix_fallocate(fd, 0, P2S_SIZE);
+	int r = posix_fallocate(fd, 0, ZN_SHARE_SIZE);
 
 	if (r == 0) return true;
 	if (r != EOPNOTSUPP && r != EINVAL) {
@@ -84,7 +84,7 @@ static bool size_share(int fd)
 		return false;
 	}
 #endif
-	if (ftruncate(fd, P2S_SIZE) != 0) {
+	if (ftruncate(fd, ZN_SHARE_SIZE) != 0) {
 		fail("ftruncate");
 		return false;
 	}
@@ -93,7 +93,7 @@ static bool size_share(int fd)
 
 bool p2_set(bool on, uint32_t buttons, long players)
 {
-	p2s_head *hd;
+	zn_share_head *hd;
 	void *base;
 	int fd;
 
@@ -110,20 +110,20 @@ bool p2_set(bool on, uint32_t buttons, long players)
 		 * p2_abandon, which writes through g_base */
 		g_base = NULL;
 		__atomic_signal_fence(__ATOMIC_SEQ_CST);
-		munmap(hd, P2S_SIZE);
+		munmap(hd, ZN_SHARE_SIZE);
 		unlink(g_path);
 		return true;
 	}
 
 	/* Read once, here, so the off removes the file the on made. Another
 	 * path in the desktop build only, so a test never meets a real share;
-	 * a device build has P2S_PATH alone, where p2d looks. */
+	 * a device build has ZN_SHARE_PATH alone, where p2d looks. */
 	{
 		const char *p = NULL;
 #ifdef DIATOM_P2_SHARE_ENV
 		p = getenv("DIATOM_P2_SHARE");
 #endif
-		snprintf(g_path, sizeof g_path, "%s", p && *p ? p : P2S_PATH);
+		snprintf(g_path, sizeof g_path, "%s", p && *p ? p : ZN_SHARE_PATH);
 	}
 	/* A new file, never one a Diatom that died left behind: it would hold
 	 * that game's magic and frames before this one's. O_EXCL, so a name
@@ -136,7 +136,7 @@ bool p2_set(bool on, uint32_t buttons, long players)
 		unlink(g_path);
 		return false;
 	}
-	base = mmap(NULL, P2S_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	base = mmap(NULL, ZN_SHARE_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	close(fd);
 	if (base == MAP_FAILED) {
 		fail("mmap");
@@ -146,20 +146,20 @@ bool p2_set(bool on, uint32_t buttons, long players)
 
 	/* The file is zeros: no frame yet, no pad, no beat. The system's
 	 * buttons and players, the version, then the magic with a release, so a
-	 * reader that sees the magic sees a file it can use (p2share.h). */
+	 * reader that sees the magic sees a file it can use (gameshare.h). */
 	hd = base;
-	g_buttons = p2s_buttons(buttons);
-	g_players = g_buttons == P2S_N64 ? 2 : p2s_players(players);
+	g_buttons = zn_share_buttons(buttons);
+	g_players = g_buttons == ZN_SHARE_N64 ? 2 : zn_share_players(players);
 	memset(g_stick, 0, sizeof g_stick);
-	if (g_buttons == P2S_N64 && g_hardware) {
-		const diatom_gpu_stream stream = { hd, P2S_MAX_W, P2S_MAX_H, interval, game_picture };
+	if (g_buttons == ZN_SHARE_N64 && g_hardware) {
+		const diatom_gpu_stream stream = { hd, ZN_SHARE_MAX_W, ZN_SHARE_MAX_H, interval, game_picture };
 		g_stream = diatom_port_gpu_stream(&stream);
-		if (!g_stream) hd->flags = P2S_NO_PICTURE;
+		if (!g_stream) hd->flags = ZN_SHARE_NO_PICTURE;
 	}
 	__atomic_store_n(&hd->buttons, g_buttons, __ATOMIC_RELAXED);
 	__atomic_store_n(&hd->players, g_players, __ATOMIC_RELAXED);
-	__atomic_store_n(&hd->version, P2S_VERSION, __ATOMIC_RELAXED);
-	__atomic_store_n(&hd->magic, P2S_MAGIC, __ATOMIC_RELEASE);
+	__atomic_store_n(&hd->version, ZN_SHARE_VERSION, __ATOMIC_RELAXED);
+	__atomic_store_n(&hd->magic, ZN_SHARE_MAGIC, __ATOMIC_RELEASE);
 	g_beat = 0;
 	g_beat_seen = false;
 	g_base = base;
@@ -175,7 +175,7 @@ void p2_frame(const void *data, unsigned w, unsigned h, size_t pitch, int fmt)
 	if (!g_base || g_stream || !data || data == RETRO_HW_FRAME_BUFFER_VALID) return;
 	/* Keep the latest picture even when all guests switch theirs off.
 	 * A paused game has no next frame for a guest that switches back. */
-	p2s_write(g_base, data, w, h, pitch, fmt);
+	zn_share_write(g_base, data, w, h, pitch, fmt);
 }
 
 /* The game's sound for a guest: into the share's ring as it is made, a copy
@@ -190,14 +190,14 @@ void p2_sound(const int16_t *stereo, size_t frames)
 	void *base = g_base;
 
 	if (!base || !g_sound_rate) return;
-	uint32_t demand = __atomic_load_n(&((p2s_head *)base)->demand, __ATOMIC_ACQUIRE);
-	if (demand && !(demand & P2S_AUDIO)) return;
-	p2s_sound_write(base, stereo, frames, g_sound_rate);
+	uint32_t demand = __atomic_load_n(&((zn_share_head *)base)->demand, __ATOMIC_ACQUIRE);
+	if (demand && !(demand & ZN_SHARE_AUDIO)) return;
+	zn_share_sound_write(base, stereo, frames, g_sound_rate);
 }
 
-void p2_pads(unsigned now_ms, uint32_t pads[P2S_GUESTS])
+void p2_pads(unsigned now_ms, uint32_t pads[ZN_SHARE_GUESTS])
 {
-	p2s_head *hd = g_base;
+	zn_share_head *hd = g_base;
 	uint32_t beat;
 	bool live;
 
@@ -211,17 +211,17 @@ void p2_pads(unsigned now_ms, uint32_t pads[P2S_GUESTS])
 	}
 	/* One beat for every guest: it says p2d is there, not any one of them */
 	live = hd && g_beat_seen && now_ms - g_beat_ms < P2_BEAT_MS;
-	for (unsigned k = 0; k < P2S_GUESTS; k++) {
+	for (unsigned k = 0; k < ZN_SHARE_GUESTS; k++) {
 		bool active = live && k + 1 < g_players;
-		pads[k] = active ? p2s_pad_take(hd, k) & g_buttons : 0;
-		g_stick[k] = active && g_buttons == P2S_N64
+		pads[k] = active ? zn_share_pad_take(hd, k) & g_buttons : 0;
+		g_stick[k] = active && g_buttons == ZN_SHARE_N64
 		           ? __atomic_load_n(&hd->stick[k], __ATOMIC_RELAXED) : 0;
 	}
 }
 
 void p2_abandon(void)
 {
-	p2s_head *hd = g_base;
+	zn_share_head *hd = g_base;
 
 	if (!hd) return;
 	/* A store and unlink(), both a signal handler's to make */
