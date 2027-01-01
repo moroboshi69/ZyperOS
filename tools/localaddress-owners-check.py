@@ -43,7 +43,7 @@ const char *mdns_name_at(const char *ip) { return !strcmp(g.addr,ip) ? "zyperos-
  g.on=true;
  return true;
 }
-""" + stop + "g.on=false; }\n" + body(dns,'unsigned mdns_take_idle(') + '\n' + body(dns,'void mdns_drop_idle(') + '\n' + body(page,'static void code_name(') + r"""
+""" + stop + "g.on=false; }\n" + body(dns,'unsigned mdns_take_idle_on(') + '\n' + body(dns,'unsigned mdns_take_idle(') + '\n' + body(dns,'void mdns_drop_idle(') + '\n' + body(page,'static void code_name(') + r"""
 int main(void)
 {
  mesh_view v = { .typed = "192.168.1.42:8080/mesh" };
