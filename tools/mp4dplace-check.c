@@ -95,20 +95,24 @@ long pcm_in_write_ms(void) { return 0; }
 
 bool vid_init(void (*w)(void)) { (void)w; return true; }
 void vid_quit(void) {}
-void vid_sync(const char *path, double at) { (void)path; (void)at; }
+void vid_sync(const char *path, double at, unsigned play) { (void)path; (void)at; (void)play; }
 void vid_subs(int stream) { (void)stream; }
 bool vid_sub_take(vid_sub *out) { (void)out; return false; }
 void vid_close(void) {}
 void vid_clock(double at, bool playing, double speed) { (void)at; (void)playing; (void)speed; }
 void vid_show(bool on) { (void)on; }
 bool vid_ready(void) { return true; }
+void vid_wind(double rate, double at, double len) { (void)rate; (void)at; (void)len; }
+double vid_wind_at(void) { return 0; }
+void vid_step(int by) { (void)by; }
+bool vid_stepped(double *at) { (void)at; return false; }
 bool far_is(const char *path) { (void)path; return false; }
 bool far_waits(void) { return false; }
 bool (*dec_stop)(void *ctx);
 
 bool snap_init(void) { return true; }
 void snap_quit(void) {}
-void snap_play(const char *path, int vol, bool hold) { (void)path; (void)vol; (void)hold; }
+void snap_play(const char *path, int vol, bool hold, unsigned request) { (void)path; (void)vol; (void)hold; (void)request; }
 void bands_feed(const int16_t *frames, int n, long queued_after) { (void)frames; (void)n; (void)queued_after; }
 void bands_drop(void) {}
 bool bands_now(uint8_t out[BANDS_N]) { (void)out; return false; }

@@ -60,12 +60,6 @@ _Static_assert(MENU_RUN_ROWS >= MENU_MAX_ROWS, "MENU_RUN_ROWS < MENU_MAX_ROWS");
 /* ...and the in-game menu's Controls tab's (src/ctltab.h) */
 _Static_assert(MENU_RUN_ROWS >= CT_MAX_ROWS, "MENU_RUN_ROWS < CT_MAX_ROWS");
 
-/* How a screen ended, for the callers that have to act differently. The
- * in-game menu is the one that does: B and MENU mean Continue there, and it
- * has to send RESUME - but the runner owns those two buttons and flushes the
- * input on the way out, so asking a->in afterwards would always say no. */
-/* menu_exit, in src/panel.h */
-
 /* Fill `rows`, name the screen, and return how many rows. MUST NOT touch the
  * renderer or the event loop, and the part that actually decides what the rows
  * SAY must be a separate function in a file the check can link - src/wifi_menu.c
@@ -277,6 +271,19 @@ static unsigned zyper_key(const zr_rig *z, unsigned t)
 	return pace_int(h, (int)lroundf(p.mouth * 50.0f));
 }
 
+/* What a poll read before anybody saw the menu, over a game (over_play): MENU
+ * and SELECT, which are why it is kept at all (plat_input_open), and the
+ * handheld's own keys. The rest was pressed for the game. A menu opens on the
+ * row it was left on, and A on Reset Game there is play lost. */
+static void unseen_presses(in_state *in)
+{
+	int b;
+
+	for (b = 0; b < IN_COUNT; b++)
+		if (b != IN_MENU && b != IN_SELECT && b != IN_POWER && b != IN_VOLUP && b != IN_VOLDN &&
+		    b != IN_BRIGHTUP && b != IN_BRIGHTDN) in->pressed[b] = false;
+}
+
 /* `rows` and `now` hold `cap` rows each: the rows built for the frame, and
  * built again to hear a side key's change (menu_side_key) */
 static menu_exit menu_run_body(app *a, const menu_style *st,
@@ -286,6 +293,9 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 	const char *heading = NULL;
 	int sel = st->start_sel, n = 0, b;
 	int held = -1;       /* the row under the cursor, by id (st->ids) */
+	/* The first picture is on its way to the panel, and a poll has read what
+	 * came until then: from the next one on, presses are made for the menu */
+	bool shown = false, seen = !st->over_play;
 	float k;
 	/* A menu over the shelf draws when its picture changes (src/pace.h).
 	 * One over a game's paused frame or Now Playing (st->backdrop) draws
@@ -333,6 +343,10 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		held = st->ids ? st->ids[sel] : -1;
 
 		plat_input_poll(&a->in);
+		if (!seen) {
+			unseen_presses(&a->in);
+			seen = shown;
+		}
 		/* The memory back at full before a press is acted on, whatever it
 		 * opens, as the shelf's loop has it (main.c). This loop raised it
 		 * only as it drew, after the keys below: A on a row runs the
@@ -369,7 +383,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 			if (st->on_power(a, ctx) == MENU_DONE) return MENU_LEFT_GONE;
 		}
 		if (st->take) st->take(a, ctx, sel);
-		if (menu_leaving(a))
+		if (!sheet_menu_press(a, st) && menu_leaving(a))
 			return MENU_LEFT_BACK;
 		/* A computer plugged in while a menu is open: said over it, and the
 		 * menu stays. Not over a game's or a port's menu: nothing is said
@@ -386,7 +400,7 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		if (!g_port_menu || sheet_opens(SHEET_PORT) || port_mp4_ready(a)) {
 			switch (page_select(a, &(select_page){ .over = st, .ctx = ctx })) {
 			case SELECT_GONE:   return MENU_LEFT_GONE;
-			case SELECT_RESUME: return MENU_LEFT_BACK;
+			case SELECT_RESUME: return MENU_LEFT_SHEET;
 			case SELECT_BACK:   continue;
 			case SELECT_NOT:    break;
 			}
@@ -542,12 +556,14 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		/* tools/desk's `state`: the panel as drawn, its heading ("" for none)
 		 * and the row under the cursor, for a check that waits for a key's
 		 * screen rather than for a time. A row with a picture before its
-		 * name (MENU_ART_MARK) is said by its words */
-		desk_note_focus(heading ? heading : "", sel,
+		 * name (MENU_ART_MARK) is said by its words. Over a game, once a
+		 * press is the menu's (`seen`): the check's next one is */
+		if (seen) desk_note_focus(heading ? heading : "", sel,
 		                sel >= 0 && sel < n && rows[sel].label ? menu_art_words(rows[sel].label) : "");
 #endif
 		plat_draw_osd(a->r);
 		plat_present();
+		shown = true;
 		ui_frame_rest(8);
 	}
 	return MENU_LEFT_GONE;
@@ -576,7 +592,8 @@ void message_back(message_under was)
  * of them - which every menu defect this project has had came down to.
  *
  * The flush is here rather than in the body: the press that opens a screen must
- * not also close it, and the press that closes one must not arrive again at
+ * not also close it (a second MENU made since the first is the menu's own, and
+ * stays: plat_input_open), and the press that closes one must not arrive again at
  * whatever is underneath. This file does that by hand about twenty times, and
  * the body has nine ways out, so putting it at each of them would eventually
  * mean missing one. */
@@ -587,7 +604,7 @@ menu_exit menu_run(app *a, const menu_style *st,
 	int lv;
 	const message_under was = message_over(st, ctx);
 
-	plat_input_flush();
+	plat_input_open(false);
 	memset(&a->in, 0, sizeof a->in);
 	/* A cursor move is for the runner it was asked of: none left over from
 	 * a screen that ended on the handler's press reaches this one, or the
@@ -616,7 +633,8 @@ menu_exit menu_run(app *a, const menu_style *st,
 		free(big);
 	}
 	g_menu_sel_to = -1;
-	panel_close(a, lv, how == MENU_LEFT_GONE);
+	panel_close(a, lv, how == MENU_LEFT_GONE || how == MENU_LEFT_SHEET);
+	if (how == MENU_LEFT_SHEET) how = MENU_LEFT_BACK;
 
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);

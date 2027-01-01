@@ -60,16 +60,32 @@ CHECKS += check-store-ui
 #| does is waited for by what it changes, what it must not do is looked at after the frames that
 #| answer it and in the launcher's own log, and the stand-in leaves state.txt itself before its last
 #| word, as zystore does, and holds a state the walk is to see until the walk has seen it; a slow
-#| computer makes it slower and changes no row.
+#| computer makes it slower and changes no row. And the launcher that is up before launch.sh has said
+#| whether Apps are open (`tools/store-early-check.py`): no Apps, no app's file read until the answer,
+#| then the shelf it names; and File Transfer opened before it has the apps' card folders as it comes,
+#| its page still open.
 #| `python3 tools/store-ui-check.py --shots DIR` writes the pictures of the front, each tab, an
 #| app's page in each of its states and the questions, in both themes, at 4:3, 16:9 and 1:1
 
-check-store-ui: build-native/store-model-check native
+check-store-ui: build-native/store-model-check build-native/apphandoff-check build-native/app-preview-check native
+	@./build-native/app-preview-check
 	@./build-native/store-model-check
 	@python3 tools/store-ui-check.py
+	@python3 tools/store-early-check.py
+
+# Only home_saved_app and its parser are needed from the drawing code.
+build-native/app-preview-check: tools/app-preview-check.c src/shelf_draw.c FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -DZYPEROS_DESK -DZYPEROS_VERSION='"fixture"' \
+	      -Isrc -ffunction-sections -fdata-sections $$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf) \
+	      -o $@ tools/app-preview-check.c src/shelf_draw.c $$(if [ "$$(uname -s)" = Darwin ]; then echo -Wl,-dead_strip; else echo -Wl,--gc-sections; fi) -lm
+
+build-native/apphandoff-check: tools/apphandoff-check.c src/apphandoff.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Werror -D_GNU_SOURCE -O1 -g $(CHECK_SAN) -Isrc -o $@ $<
 
 build-native/store-model-check: tools/store-model-check.c src/store_model.c src/store_model.h src/appcat.c \
-                                src/appcat.h src/zypack.c src/zypack.h src/appshelf.h src/appstate.h FORCE
+                                src/appcat.h src/appfirst.h src/appneeds.h src/zypack.c src/zypack.h src/appshelf.h src/appstate.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Werror -D_GNU_SOURCE -O1 -g $(CHECK_SAN) -Isrc \
 	      -o $@ tools/store-model-check.c src/store_model.c src/appcat.c src/zypack.c

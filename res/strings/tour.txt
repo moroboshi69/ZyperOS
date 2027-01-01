@@ -536,32 +536,88 @@ ko = SELECT를 누르면 빠른 설정이 열려요.
 ru = SELECT открывает быстрые настройки.
 
 [tour.select.note]
-note = L2/R2 change the song: MP4's while it plays, else the menu music's. A note beside Zyper's corner: keep it about as long as English's.
-en = L2/R2 play the previous or next song.
-zh-Hans = L2/R2 播放上一首或下一首。
-es = L2/R2 cambian de canción.
-pt-BR = L2/R2 trocam de música.
-fr = L2/R2 changent de morceau.
-de = L2/R2 wechseln den Titel.
-ja = L2/R2 で前/次の曲を再生します。
-it = L2/R2 cambiano brano.
-vi = L2/R2 phát bài trước hoặc bài sau.
-ko = L2/R2로 이전·다음 곡을 재생해요.
-ru = L2/R2 — предыдущая или следующая песня.
+note = L2/R2 change the song: MP4's while it plays, else the menu music's; where the home or a games shelf is a Grid, its size. A note beside Zyper's corner: keep it about as long as English's.
+en = L2/R2 change the song, or a Grid's size.
+zh-Hans = L2/R2 切歌，或调整网格大小。
+es = L2/R2: canción o tamaño de la cuadrícula.
+pt-BR = L2/R2: música ou tamanho da grade.
+fr = L2/R2 : morceau ou taille de la grille.
+de = L2/R2 wechseln Titel oder Rastergröße.
+ja = L2/R2 で曲やグリッドの大きさを変えます。
+it = L2/R2: brano o misura della griglia.
+vi = L2/R2 đổi bài hoặc cỡ lưới.
+ko = L2/R2로 곡이나 격자 크기를 바꿔요.
+ru = L2/R2 — смена песни или размера сетки.
 
 [tour.select.game]
-note = Under the lesson once SELECT was pressed: the same sheet over a game, MENU first and SELECT after it, not the two held together. Keep it about as long as English's.
-en = In a game, press MENU, then SELECT.
-zh-Hans = 游戏中：先按 MENU，再按 SELECT。
-es = En juego: MENU y luego SELECT.
-pt-BR = No jogo: MENU e depois SELECT.
-fr = En jeu : MENU, puis SELECT.
-de = Im Spiel: MENU, dann SELECT.
-ja = ゲーム中は MENU、次に SELECT。
-it = In gioco: MENU, poi SELECT.
-vi = Trong trò chơi: MENU, rồi SELECT.
-ko = 게임 중에는 MENU, 그다음 SELECT.
-ru = В игре нажмите MENU, затем SELECT.
+note = In-game practice, the first of two separate presses. %s is the player's MENU key.
+en = In a game, press %s.
+zh-Hans = 游戏中按 %s。
+es = En el juego, presiona %s.
+pt-BR = No jogo, aperte %s.
+fr = En jeu, appuyez sur %s.
+de = Drücke im Spiel %s.
+ja = ゲーム中に %s を押します。
+it = In gioco, premi %s.
+vi = Trong trò chơi, nhấn %s.
+ko = 게임에서 %s 버튼을 누르세요.
+ru = В игре нажмите %s.
+
+[tour.quick.again]
+note = The menu stays open until the next press. %s is the same MENU key.
+en = Press %s again.
+zh-Hans = 再按一次 %s。
+es = Presiona %s de nuevo.
+pt-BR = Aperte %s de novo.
+fr = Appuyez encore sur %s.
+de = Drücke erneut %s.
+ja = もう一度 %s を押します。
+it = Premi di nuovo %s.
+vi = Nhấn %s lần nữa.
+ko = %s 버튼을 다시 누르세요.
+ru = Снова нажмите %s.
+
+[tour.quick.close]
+note = Shown below B to go back. %s is MENU and closes Quick Settings and the menu together.
+en = Press %s to close both.
+zh-Hans = 按 %s 全部关闭。
+es = Presiona %s para cerrar ambos.
+pt-BR = Aperte %s para fechar ambos.
+fr = %s ferme les deux.
+de = %s schließt beide.
+ja = %s で両方を閉じます。
+it = Premi %s per chiudere entrambi.
+vi = Nhấn %s để đóng cả hai.
+ko = %s 버튼으로 둘 다 닫으세요.
+ru = Нажмите %s, чтобы закрыть оба.
+
+[tour.quick.hold_close]
+note = Where the MENU Button is Hold SELECT. SELECT is the key's name.
+en = Hold SELECT to close both.
+zh-Hans = 长按 SELECT 全部关闭。
+es = Mantén SELECT para cerrar ambos.
+pt-BR = Segure SELECT para fechar ambos.
+fr = Maintenez SELECT pour tout fermer.
+de = Halte SELECT zum Schließen beider.
+ja = SELECT 長押しで両方閉じます。
+it = Tieni SELECT per chiudere entrambi.
+vi = Giữ SELECT để đóng cả hai.
+ko = SELECT 길게 눌러 둘 다 닫기.
+ru = Удерживайте SELECT, чтобы закрыть оба.
+
+[tour.quick.play]
+note = The sheet is gone. Go back one more step from the game menu to play.
+en = Press B to resume the game.
+zh-Hans = 按 B 继续游戏。
+es = Presiona B para volver al juego.
+pt-BR = Aperte B para voltar ao jogo.
+fr = Appuyez sur B pour reprendre le jeu.
+de = Drücke B zum Weiterspielen.
+ja = B でゲームに戻ります。
+it = Premi B per tornare al gioco.
+vi = Nhấn B để tiếp tục trò chơi.
+ko = B 버튼으로 게임을 계속하세요.
+ru = Нажмите B, чтобы продолжить игру.
 
 [tour.vol.title]
 en = Volume

@@ -34,6 +34,7 @@
 #include "pkrumble.h"
 #include "pkline.h"
 #include "portmenu.h"
+#include "portpad.h"
 #include "portstates.h"
 #include "portwhy.h"
 #include "powerhold.h"
@@ -59,6 +60,7 @@
 #define KEY_MAX 0x2ff
 #define EVIOCGKEY(n) (n)
 #define EVIOCSCLOCKID 0x706b
+#define EVIOCGRAB 0x4590
 struct input_event { struct timeval time; uint16_t type, code; int32_t value; };
 #endif
 #ifndef input_event_sec
@@ -69,6 +71,7 @@ struct input_event { struct timeval time; uint16_t type, code; int32_t value; };
 #define NLONGS(n) (((n) + BITS_PER_LONG - 1) / BITS_PER_LONG)
 #define HAS(bits,b) ((bits[(b) / BITS_PER_LONG] >> ((b) % BITS_PER_LONG)) & 1)
 static int jack = -1;
+static bool pkdev_unknown_headphone_gain;
 /* The handheld's MENU and battery's empty voltage (portkeys.c's, from its
  * profile): the Pixel 2's */
 static int menu_code = PK_BTN_MENU, batt_empty_mv = PX2_BATT_EMPTY_MV;
@@ -211,7 +214,19 @@ static void batt_save_drop(void) { save_drops++; }
 /* The in-game menu (menu_show, outside the extracted code): how often it was
  * asked for, what it answers, and the power key's file read after it */
 static int menu_shows, menu_answer;
-static int menu_show(void) { menu_shows++; return menu_answer; }
+/* What the menu is told and finds: when its MENU was let go, and what is still
+ * in the joypad's queue, which it reads on in (pads_give; the files themselves
+ * are tools/padgift-check.c's) */
+static int64_t menu_up_us, menu_since, menu_told;
+static int menu_finds, menu_pad;
+static char buzz_node[300];
+static int menu_show(void)
+{
+	menu_shows++;
+	menu_told = menu_up_us;
+	menu_finds = qlen[menu_pad] - qpos[menu_pad];
+	return menu_answer;
+}
 /* Over your PICO-8 (outside the extracted code): SELECT's hotkeys, judged
  * by the real tools/pkhot.c as the reader reads the joypad, and what they
  * ask for, here only counted; and Auto Off's clock, the real src/idle.c */
@@ -462,6 +477,7 @@ static ssize_t mock_read(int fd, void *out, size_t count)
 static int mock_ioctl(int fd, unsigned long request, void *data)
 {
 	int id = fd - 10;
+	if (request == EVIOCGRAB) { assert(!data); return 0; }   /* pads_free */
 	assert(id >= 0 && id < 2);
 	if (request == EVIOCSCLOCKID) {
 		assert(*(int *)data == CLOCK_REALTIME);
@@ -751,6 +767,8 @@ static int mock_lstat(const char *path, struct stat *st)
 #define poll mock_poll
 #define getppid mock_getppid
 #define kill mock_kill
+static bool pads_name(char *v, size_t len) __attribute__((unused));
+static void pads_give(void) __attribute__((unused));
 #include "portkeys-flow.inc"
 
 /* ---- an app's pause, before the stop ---------------------------------------
@@ -769,6 +787,10 @@ static bool stopped(int pid)
 }
 static int app_usleep(useconds_t us) { app_naps++; mono_ms += us / 1000; return 0; }
 static void app_pause_checks(void);
+/* A menu's end (menu_ended) takes over the viewers that the launcher counted
+ * (pill_adopt, its own check in share-handoff-check.py): how often it did */
+static int adopts;
+static void pill_adopt(void) { adopts++; }
 #define usleep app_usleep
 #include "portkeys-app-pause.inc"
 #undef usleep
@@ -947,13 +969,14 @@ static void menu_fb_checks(void)
 	int r;
 
 	/* MENU's lock: opened (Continue), the port goes on where it was */
-	applies = nights = 0;
+	applies = nights = adopts = 0;
 	r = fb_run(true, PORT_MENU_LOCK_ARG, PORT_MENU_CONTINUE << 8);
 	ck(r == 1 && !strcmp(trail, go_on),
 	   "the lock: the port stopped, the launcher's lock, then its frame back, its queues emptied, it goes on");
 	if (strcmp(trail, go_on)) fprintf(stderr, "  trail: %s\n", trail);
 	ck(applies == 1, "the level written once by this side after a launcher had the codec");
 	ck(nights == 1, "Night Mode read again: Quick Settings in the menu may have changed it");
+	ck(adopts == 1, "the viewers counted under the menu taken over once: no sound for them again");
 	/* Auto Off or the battery while locked: POWER, the port going on first
 	 * as after POWER in the menu, and launch.sh ending it */
 	r = fb_run(true, PORT_MENU_LOCK_ARG, PORT_MENU_POWER << 8);
@@ -1454,9 +1477,10 @@ static void menu_waiting_checks(void)
 	split_fixture = false;
 	/* Keep Waiting: the port's group stopped, its loading screen kept, the
 	 * launcher waited for, the screen back, the queues emptied, it goes on */
-	applies = 0;
+	applies = adopts = 0;
 	r = waiting_run(false, PORT_MENU_CONTINUE << 8, false);
 	ck(applies == 1, "the level written once after the menu over a port still starting too");
+	ck(adopts == 1, "and the viewers counted under it taken over once");
 	snprintf(want, sizeof want, "kill -900 STOP|still 51|follower held|launcher %s|launcher ended|follower on|"
 	         "loading screen back|queues emptied 900|kill -900 CONT|", PORT_MENU_WAITING);
 	ck(r == 1 && menu_reaped == 1 && !strcmp(trail, want),
@@ -1914,6 +1938,21 @@ int main(void)
 		ck(menu_shows == 1 && steps == 0 && kills == 0 && queries == 2 && qpos[2] == qlen[2] && usb_drains == 1,
 		   "MENU alone: the in-game menu once, then the power key and the USB pads drained and the keys resynced");
 
+		/* A second MENU, down before this side has read the first: not
+		 * read here, for the menu to find. What came before the let-go is
+		 * this side's, and the let-go's own report the port's pad's */
+		reset(); has_menu[pad] = has_vol[vol] = true; ready = 1 << pad; menu_pad = pad;
+		put(pad, 1000000, EV_KEY, PK_BTN_MENU, 1);
+		put(pad, 1000000, EV_SYN, SYN_REPORT, 0);
+		put(pad, 1000050, EV_KEY, PK_BTN_MENU, 0);
+		put(pad, 1000050, EV_SYN, SYN_REPORT, 0);
+		put(pad, 1000110, EV_KEY, PK_BTN_MENU, 1);
+		put(pad, 1000110, EV_SYN, SYN_REPORT, 0);
+		pc_events = 0;
+		run_loop();
+		ck(menu_shows == 1 && menu_told == 1000050 && menu_finds == 2 && pc_events == 4,
+		   "MENU twice: the menu is told when the first was let go, and finds the second");
+
 		reset(); has_menu[pad] = has_vol[vol] = true; ready = 1 << pad;
 		put(pad, 1000000, EV_KEY, PK_BTN_MENU, 1);
 		put(vol, 1000005, EV_KEY, PK_KEY_VOLUMEUP, 1);
@@ -2107,6 +2146,11 @@ int main(void)
 	reset(); has_menu[0] = has_vol[1] = true; eof_device = 1; tune_unread = 0; jack = fds[1].fd;
 	run_loop();
 	ck(jack == -1 && tune_unread == 1, "the jack's device gone, the speaker's tuning is told");
+	reset(); has_menu[0] = has_vol[1] = true; eof_device = 1; jack = fds[1].fd;
+	pkdev_unknown_headphone_gain = true;
+	run_loop();
+	ck(jack == -1 && plugs == 1, "the Pixel 2 jack gone: reapply gain before a key press");
+	pkdev_unknown_headphone_gain = false;
 	jack = -1;
 	reset(); has_menu[0] = has_vol[1] = true; ready = 1; vpad_home = true;
 	put(0, 1000000, EV_KEY, PK_BTN_MENU, 1); put(0, 1000050, EV_KEY, PK_BTN_MENU, 0);

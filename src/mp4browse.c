@@ -38,6 +38,7 @@ typedef struct {
 	int n, saved[MBR_COUNT];
 	bool has[MBR_COUNT], ready;
 	unsigned idx, moved;
+	int warm_first, warm_slots;
 	int dir;
 	const ms_lib *music;
 	char artist[256]; /* stable across index reloads and artist reordering */
@@ -131,6 +132,7 @@ static void select_tab(mpage *p, mb_kind to)
 	browser *b = p->ctx;
 	b->saved[b->kind] = p->cursor;
 	b->kind = to;
+	b->warm_slots = 0;
 	p->cursor = b->saved[to];
 	b->ready = false;
 	p->n = count(p);
@@ -663,6 +665,13 @@ static void browse_body(app *a, mpage *p, const shelf_frame *sf, uint32_t *wait)
 		const int dx = margin + (width - cell) * (i - first) / SDL_max(1, slots - 1);
 		browse_card(a, b, i, (SDL_Rect){dx, y, cell, height}, i == focus, phase, wait);
 	}
+	if (b->kind == MBR_ALBUMS && !shot_path && p->n > slots &&
+	    (b->warm_first != first || b->warm_slots != slots)) {
+		b->warm_first = first;
+		b->warm_slots = slots;
+		if (first + slots < p->n) mp4thumb_whole(a, album_at(b, first + slots), MPAGE_QUAD_PX);
+		if (first > 0) mp4thumb_whole(a, album_at(b, first - 1), MPAGE_QUAD_PX);
+	}
 }
 
 static const char *play_label(int al)
@@ -812,8 +821,8 @@ static mp4_exit play_film(app *a, const film_ctx *film)
 	const char *path = g_mp4.tracks[g_mp4.albums[film->al].first].path;
 	if (!mpage_loaded() || strcmp(mp4c_path(), path))
 		video_films(film->b->ids, film->b->n, film->al);
-	else if (!mp4c_playing())
-		mp4c_toggle();
+	else
+		mp4c_go_on();
 	return mp4_now_screen(a);
 }
 
@@ -981,9 +990,9 @@ static bool clip_accept(app *a, mpage *p, mp4_exit *how)
 		if (list->queue != mp4c_queue_left() || !mp4c_is_videos()) return false;
 		if (mp4c_now()->index != p->cursor) {
 			if (!mp4c_clip_jump(p->cursor)) return false;
-		} else if (!mp4c_playing()) {
+		} else {
 			/* The last item can finish while this page is open. */
-			mp4c_toggle();
+			mp4c_go_on();
 		}
 		*how = mp4_now_screen(a);
 	}

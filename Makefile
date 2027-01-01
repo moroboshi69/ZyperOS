@@ -52,6 +52,9 @@ src/i18n_tables.c: res/strings $(wildcard res/strings/*.txt) tools/i18n.py
 # table, which each such PR added a line to the end of, conflicted every
 # time (2026-11-20: #421 twice, #422 and #428 once).
 CHECKS :=
+# Diatom's own checks that are one of these each, so that check-diatom leaves
+# them out: a name comes here in the file of the check that runs it
+DIATOM_APART :=
 # The handhelds in the tree with an image of their own, in their order
 # (config/handhelds): every list here that names each handheld is made from
 # it (DEVICE_PROFILES, DEVICE_BUILDS, check-device-compile's loops), and
@@ -156,7 +159,7 @@ check-prep: src/i18n_tables.c
 check-diatom:
 	@if pkg-config --exists sdl2 2>/dev/null || command -v sdl2-config > /dev/null; then \
 		$(MAKE) --no-print-directory -C diatom $(NATIVE_J) all stub && \
-		$(MAKE) --no-print-directory -C diatom check && \
+		$(MAKE) --no-print-directory -C diatom APART="$(DIATOM_APART)" check && \
 		$(MAKE) --no-print-directory build-native/gamezone-check && \
 		./build-native/gamezone-check diatom/build/desktop/diatom; \
 	else \
@@ -281,6 +284,10 @@ check-shelfkeys: native
 check-videoview: native
 	@'$(PYIMG)' tools/videoview-check.py
 
+# The Grid's covers in desk mode: none empty once the shelf is in hand
+check-gridcovers: native
+	@'$(PYIMG)' tools/gridcovers-check.py
+
 # MENU's chords in desk mode: a screenshot of the screen, the lock
 check-menukeys: native
 	@'$(PYIMG)' tools/menukeys-check.py
@@ -390,8 +397,9 @@ release:
 check-installer:
 	@sh tools/check-version.sh
 	@sh installer/tools/check-design.sh
-	@if command -v node > /dev/null 2>&1; then node installer/tools/check-card.mjs && node installer/tools/check-setup.mjs; \
-	else echo "check-card and check-setup: skipped, they need node"; fi
+	@if command -v node > /dev/null 2>&1; then node installer/tools/check-card.mjs && node installer/tools/check-setup.mjs \
+		&& node installer/tools/check-lang.mjs; \
+	else echo "check-card, check-setup and check-lang: skipped, they need node"; fi
 	@python3 installer/tools/check-ci-paths.py
 
 # The ScreenScraper developer pair, from .screenscraper.env in this directory
@@ -451,12 +459,12 @@ HARE_GAME_MEDIA = src/esmedia.c src/library.c src/snaps.c src/db.c
 HARE_CARD2_LIB = src/card2lib.c src/folderpick.c src/config.c src/savedlib.c src/gamedel.c \
                  src/portinfo.c src/favorites.c src/stats.c src/mediafile.c src/artsrc.c
 
-build-native/hare-check: tools/hare-check.c src/hare.c src/gamern.c src/gamern_ask.c src/collect.c src/sheet.c $(CARD2IO_SRC) src/clients.c src/httpd.c src/cardwork.c src/xfer.c src/card2.c src/mp4lib.c src/vidname.c src/captive.c src/atomic.c src/syncconfl.c src/syncolder.c src/synchold.c src/syncfile.c src/resumesave.c $(HARE_GAME_MEDIA) $(HARE_CARD2_LIB) $(I18N_SRC) FORCE
+build-native/hare-check: tools/hare-check.c src/hare.c src/gamern.c src/gamern_ask.c src/collect.c src/sheet.c $(CARD2IO_SRC) src/clients.c src/httpd.c src/cardwork.c src/xfer.c src/card2.c src/mp4lib.c src/vidname.c src/captive.c src/atomic.c src/syncconfl.c src/syncolder.c src/synchold.c src/syncfile.c src/resumesave.c src/shotname.c $(HARE_GAME_MEDIA) $(HARE_CARD2_LIB) $(I18N_SRC) FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g \
 	      -DHARE_PORTS=0 -DHARE_RENAME_WAIT_MS=500 -Dfsync=check_fsync -Drenameatx_np=check_renameatx_np -DPICK_TMP='"$(CURDIR)/build-native/hare-check-albumpick"' \
 	      -DART_NAMES_TMP='"$(CURDIR)/build-native/hare-check-artnames"' -DREPO_WEB='"$(CURDIR)/res/web"' \
-	      -o $@ tools/hare-check.c src/hare.c src/gamern.c src/gamern_ask.c src/collect.c src/sheet.c $(CARD2IO_SRC) src/clients.c src/httpd.c src/cardwork.c src/xfer.c src/card2.c src/mp4lib.c src/vidname.c src/captive.c src/atomic.c src/syncconfl.c src/syncolder.c src/synchold.c src/syncfile.c src/resumesave.c \
+	      -o $@ tools/hare-check.c src/hare.c src/gamern.c src/gamern_ask.c src/collect.c src/sheet.c $(CARD2IO_SRC) src/clients.c src/httpd.c src/cardwork.c src/xfer.c src/card2.c src/mp4lib.c src/vidname.c src/captive.c src/atomic.c src/syncconfl.c src/syncolder.c src/synchold.c src/syncfile.c src/resumesave.c src/shotname.c \
 	      $(HARE_GAME_MEDIA) $(HARE_CARD2_LIB) $(I18N_SRC) -lz -lsqlite3 -lpthread
 
 # The File Transfer page on the host, over a scratch card: the same routes and
@@ -484,13 +492,13 @@ check-mesh-walk: native
 check-select-walk: native
 	@python3 tools/select-walk-check.py
 
-build-native/portal-serve: tools/portal-serve.c src/album_share.c src/border_share.c src/border.c src/dmodefit.c src/album.c src/shotname.c src/vidstill.c src/spawn.c src/hare.c src/sheet.c $(CARD2IO_SRC) src/clients.c src/httpd.c src/cardwork.c src/xfer.c src/card2.c src/mp4lib.c src/vidname.c src/captive.c src/meshrule.c src/meshseal.c src/cableid.c src/atomic.c src/look.c $(HARE_GAME_MEDIA) $(HARE_CARD2_LIB) $(I18N_SRC) FORCE
+build-native/portal-serve: tools/portal-serve.c src/album_share.c src/border_share.c src/border.c src/dmodefit.c src/album.c src/shotname.c src/vidstill.c src/clip.c src/spawn.c src/hare.c src/sheet.c $(CARD2IO_SRC) src/clients.c src/httpd.c src/cardwork.c src/xfer.c src/card2.c src/mp4lib.c src/vidname.c src/captive.c src/meshrule.c src/meshseal.c src/cableid.c src/atomic.c src/look.c $(HARE_GAME_MEDIA) $(HARE_CARD2_LIB) $(I18N_SRC) FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g \
 	      -DHARE_PORTS=0 -DPICK_TMP='"$(CURDIR)/build-native/portal-serve-albumpick"' \
 	      -DBORDER_TMP='"$(CURDIR)/build-native/portal-serve-border"' \
 	      -DART_NAMES_TMP='"$(CURDIR)/build-native/portal-serve-artnames"' \
-	      -o $@ tools/portal-serve.c src/album_share.c src/border_share.c src/border.c src/dmodefit.c src/album.c src/shotname.c src/vidstill.c src/spawn.c src/hare.c src/sheet.c $(CARD2IO_SRC) src/clients.c src/httpd.c src/cardwork.c src/xfer.c src/card2.c src/mp4lib.c src/vidname.c src/captive.c src/meshrule.c src/meshseal.c src/cableid.c src/atomic.c src/look.c \
+	      -o $@ tools/portal-serve.c src/album_share.c src/border_share.c src/border.c src/dmodefit.c src/album.c src/shotname.c src/vidstill.c src/clip.c src/spawn.c src/hare.c src/sheet.c $(CARD2IO_SRC) src/clients.c src/httpd.c src/cardwork.c src/xfer.c src/card2.c src/mp4lib.c src/vidname.c src/captive.c src/meshrule.c src/meshseal.c src/cableid.c src/atomic.c src/look.c \
 	      $(HARE_GAME_MEDIA) $(HARE_CARD2_LIB) $(I18N_SRC) -lz -lm -lsqlite3 -lpthread
 
 # Hare's transport, driven by a real client over a real socket. An HTTP parser
@@ -635,11 +643,11 @@ check-album: build-native/album-check
 
 build-native/album-check: tools/album-check.c tools/mp4make.h src/album.c src/album.h src/albumgrid.c src/albumgrid.h \
                           src/albumkeys.c src/albumkeys.h src/albumshow.c src/albumshow.h src/inbutton.h src/design.h \
-                          src/vidstill.c src/vidstill.h src/recproto.h \
+                          src/vidstill.c src/vidstill.h src/recproto.h src/clip.c diatom/src/clipfile.c diatom/src/clipfile.h src/picpng.h \
                           src/shotname.c src/shotname.h src/db.c src/db.h src/atomic.c src/atomic.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/album-check.c src/album.c src/albumgrid.c src/albumkeys.c src/albumshow.c \
-	      src/shotname.c src/vidstill.c src/atomic.c src/db.c -lsqlite3 -lm
+	      src/shotname.c src/vidstill.c src/atomic.c src/db.c src/clip.c -lsqlite3 -lz -lm
 
 # A cut recording made whole beside the screen (src/albummend.h)
 check-albummend: build-native/albummend-check
@@ -649,7 +657,7 @@ build-native/albummend-check: tools/albummend-check.c tools/mp4make.h src/albumm
                               src/recproto.h src/recname.h src/recnone.h src/spawn.c src/spawn.h src/shotname.c src/db.c src/atomic.c tools/read-fault.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -include tools/read-fault.h -O1 -g -o $@ tools/albummend-check.c src/albummend.c src/album.c src/vidstill.c \
-	      src/spawn.c src/shotname.c src/atomic.c src/db.c -lsqlite3 -lm -lpthread
+	      src/spawn.c src/shotname.c src/atomic.c src/db.c src/clip.c -lsqlite3 -lz -lm -lpthread
 
 # Immich as words alone (tools/immich-check.c): its requests and replies
 # (src/immich.h), the card's list of what is there (src/immichup.h), and the
@@ -729,6 +737,7 @@ check-zyrec:
 	@if pkg-config --exists $(ZYREC_PKGS) zlib 2> /dev/null; then \
 		$(MAKE) -s build-native/zyrec-check build-native/zyrec-fault && rm -rf build-native/zyrec-files && mkdir -p build-native/zyrec-files && \
 		ZYREC_FAULT=$(CURDIR)/build-native/zyrec-fault ./build-native/zyrec-check ./build-native/zyrec build-native/zyrec-files 2> build-native/zyrec.log && \
+		./build-native/zyrec-check --trimmed ./build-native/zyrec build-native/zyrec-files 2>> build-native/zyrec.log && \
 		$(MAKE) -s build-native/recindex-check && ./build-native/recindex-check build-native/zyrec-files && \
 		$(MAKE) -s build-native/zycap-fake && \
 		./build-native/zyrec-check --capture ./build-native/zyrec build-native/zyrec-files ./build-native/zycap-fake 2>> build-native/zyrec.log && \
@@ -1258,6 +1267,7 @@ check-pkkeys: build-native/pkkeys-check
 
 build-native/pkkeys-check: tools/pkkeys-check.c tools/pkkeys.c tools/pkkeys.h src/keyrepeat.h \
                            src/device/pixel2_levels.h src/device/rk817_levels.h src/device/usbdac_levels.h src/audioout.c src/audioout.h \
+                           src/pixel2speaker.h \
                            src/boost.h src/osdbar.h src/design.h src/eqdsp.h \
                            tools/pkhot.c tools/pkhot.h diatom/src/chord.c diatom/src/chord.h \
                            tools/pkkbd.c tools/pkkbd.h tools/pkshot.c tools/pkshot.h src/p8draw.c src/p8draw.h \
@@ -1496,8 +1506,9 @@ build-native/portzip-check: tools/portzip-check.c src/portzip.c src/portzip.h $(
 # runs; with file names, what it says of each
 check-portwhy: build-native/portwhy-check
 	@./build-native/portwhy-check
+	@CC="$(CC)" python3 -B tools/port-command-check.py
 
-build-native/portwhy-check: tools/portwhy-check.c src/portwhy.c src/portwhy.h tools/pkdrew.c tools/pkdrew.h \
+build-native/portwhy-check: src/portcmd.h tools/portwhy-check.c src/portwhy.c src/portwhy.h tools/pkdrew.c tools/pkdrew.h \
                             src/portclosed.c src/portclosed.h src/confirmq.c src/confirmq.h $(I18N_SRC) FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tools/portwhy-check.c src/portwhy.c tools/pkdrew.c \
@@ -1626,6 +1637,7 @@ build-native/panelgamma-sunxi-check: tools/panelgamma-sunxi-check.c src/panelgam
 # off the page (tools/quick-check.c); pure numbers
 check-quick: build-native/quick-check
 	@./build-native/quick-check
+	@CC='$(CC)' python3 tools/radio-owners-check.py
 
 build-native/quick-check: tools/quick-check.c src/quick_layout.c src/quick_layout.h FORCE
 	@mkdir -p build-native
@@ -1717,13 +1729,13 @@ check-portstates: build-native/portstates-check
 check-portkeep: build-native/portkeep-check
 	@./build-native/portkeep-check
 
-build-native/portkeep-check: tools/portkeep-check.c src/portkeep.h src/leftover.h src/safemove.h FORCE
+build-native/portkeep-check: tools/portkeep-check.c src/portkeep.h src/picname.h src/leftover.h src/safemove.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Werror -D_GNU_SOURCE -O1 -g -Isrc -o $@ tools/portkeep-check.c
 
-build-native/portstates-check: tools/portstates-check.c src/portstates.h src/portkeep.h src/leftover.h src/safemove.h FORCE
+build-native/portstates-check: tools/portstates-check.c src/portstates.h src/portkeep.h src/picname.h src/picpng.h src/picwrite.h src/leftover.h src/safemove.h FORCE
 	@mkdir -p build-native
-	$(CC) -std=gnu11 -Wall -Wextra -Werror -D_GNU_SOURCE -O1 -g -Isrc -o $@ tools/portstates-check.c
+	$(CC) -std=gnu11 -Wall -Wextra -Werror -D_GNU_SOURCE -O1 -g -Isrc -o $@ tools/portstates-check.c -lz
 
 # The display taken back after a game, a crashed one too (src/displayback.h):
 # master asked for until a dying Diatom lets go, and a CRTC left with nothing
@@ -1796,6 +1808,15 @@ check-full-card:
 # the shell
 check-seed-version:
 	@sh tools/seed-version-check.sh
+
+# Whose ZyperOS folder a card ends with when a new system does not start: the
+# launcher's word (src/sysupdate.c, su_trial_word), on starts from U-Boot on
+check-trialword: build-native/trialword
+	@sh tools/trialword-check.sh
+
+build-native/trialword: tools/trialword.c src/sysupdate.c src/sysupdate.h src/menu.h $(I18N_SRC) FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -o $@ tools/trialword.c src/sysupdate.c $(I18N_SRC)
 
 # System Update's program on the host. check-update and check-checksync both
 # read it, so it is built by its sources rather than FORCE, and in check-prep,
@@ -2249,6 +2270,8 @@ build-native/snaprest-check: tools/snaprest-check.c src/snaprest.c src/snaprest.
 # from its art, where the cells go, which art is a cut-out
 check-gridrule: build-native/gridrule-check
 	@./build-native/gridrule-check
+	@python3 -B tools/grid-zoom-check.py
+	@python3 -B tools/grid-media-check.py
 
 build-native/gridrule-check: tools/gridrule-check.c src/gridrule.c src/gridrule.h FORCE
 	@mkdir -p build-native
@@ -2441,7 +2464,9 @@ build-native/linksteps-check: tools/linksteps-check.c src/linksteps.c src/linkst
 # (src/luns.c, configfs's mkdir, rmdir, symlink and unlink faked), the end
 # once both drives are ejected, B taking both, and the card borrowed from
 # cardslot on a stand-in FIFO and state file (src/second.c), in the same
-# states the launcher draws its page for two drives in (tests/lend-check.sh).
+# states the launcher draws its page for two drives in (tests/lend-check.sh);
+# and an eject on the handheld shows the waiting picture before the call that
+# waits for the card (tests/eject-check.py, src/usbdrive.c's own branch).
 # Host compiler only, no device.
 check-usbdrive:
 	@CC="$(CC)" sh tools/usbdrive-keys-check.sh
@@ -2479,6 +2504,7 @@ check-usbdrive:
 		-o build-native/second-check/check plastron/buildroot/package/usbdrive/tests/second-check.c \
 		plastron/buildroot/package/usbdrive/src/second.c && \
 		build-native/second-check/check "$(CURDIR)/build-native/second-check/cardslot"
+	@CC="$(CC)" python3 plastron/buildroot/package/usbdrive/tests/eject-check.py
 	@sh plastron/buildroot/package/usbdrive/tests/lend-check.sh
 	@sh plastron/buildroot/package/usbdrive/tests/home-check.sh
 
@@ -3062,7 +3088,7 @@ check-board:
 # models: the head by tools/zyperdef.py, the body by src/zyperbody.c. The
 # check holds the committed pictures to what they draw now.
 check-installer-zyper:
-	@python3 tools/installer-zyper.py --check
+	@'$(PYIMG)' tools/installer-zyper.py --check
 
 # Every string a player reads, in English, 简体中文, Español, Português
 # (Brasil) and Français: res/strings/*.txt, the source, and tools/i18n.py,
@@ -3295,7 +3321,7 @@ PIXELART_C := things/album-favorites things/album-pictures things/album-deleted 
               things/handheld things/laptop things/phone things/server things/key things/arrow things/tv color/tv color/cassette
 
 # Quick Settings' color drawings (src/quickart.c)
-QUICKART_C := $(addprefix color/,wifi-0 wifi-1 wifi-2 wifi-3 bluetooth night rumble lights padlock power \
+QUICKART_C := $(addprefix color/,hotspot wifi-0 wifi-1 wifi-2 wifi-3 bluetooth night rumble lights padlock power \
               transfer ssh appearance clock cable charge globe stick \
               record network share-screen share-games colors saver pad \
               switch-on switch-on-cursor switch-off switch-off-dark \
@@ -4955,7 +4981,7 @@ build-native/mp4lib-check: tools/mp4lib-check.c src/mp4lib.c src/mp4lib.h src/vi
 check-logpack: build-native/logpack-check
 	@./build-native/logpack-check
 
-build-native/logpack-check: tools/logpack-check.c src/logpack.c src/logpack.h src/logsaved.c src/logsaved.h FORCE
+build-native/logpack-check: src/portcmd.h tools/logpack-check.c src/logpack.c src/logpack.h src/logsaved.c src/logsaved.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -pthread \
 	      -o $@ tools/logpack-check.c src/logpack.c src/logsaved.c -lz

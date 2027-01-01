@@ -72,11 +72,15 @@ static bool frame_asked, frame_there, frame_secret, tex_no;
 static int shelves, copies, marks, frees, drops;
 void mk_frame_ask(void) { frame_asked = true; frame_there = false; }
 bool mk_frame_there(void) { return frame_there; }
-SDL_Surface *mk_frame_take(bool *secret) { *secret = frame_secret; frame_there = false; return shown; }
+SDL_Texture *mk_frame_take(SDL_Renderer *r, bool *secret)
+{
+	*secret = frame_secret;
+	frame_there = false;
+	return tex_no ? NULL : (SDL_Texture *)shown;
+}
 void mk_frame_drop(void) { drops++; frame_there = false; }
 void draw_shelf(app *a) { shelves++; }
 void private_mark(void) { marks++; }
-SDL_Texture *SDL_CreateTextureFromSurface(SDL_Renderer *r, SDL_Surface *s) { return tex_no ? NULL : (SDL_Texture *)s; }
 int SDL_SetTextureBlendMode(SDL_Texture *t, SDL_BlendMode m) { return 0; }
 int SDL_RenderCopy(SDL_Renderer *r, SDL_Texture *t, const SDL_Rect *s, const SDL_Rect *d) { copies++; return 0; }
 static SDL_Surface *freed;
@@ -93,6 +97,8 @@ unsigned plat_presses(void) { return presses; }
 void uisound_play(ds_sound s) { denies += s == DS_SOUND_DENY; }
 bool plat_run_power_pressed(void) { return pressed; }
 void plat_input_flush(void) { flushes++; }
+static int opened_menu;              /* the sheet's openings that kept what came after MENU */
+void plat_input_open(bool menu) { menu ? (void)opened_menu++ : plat_input_flush(); }
 bool sysrec_can(void) { return screen_can; }
 void sysrec_held(void) { held++; }
 bool record_runs(void) { return own_runs || screen_runs; }
@@ -123,10 +129,10 @@ static menu_result rule(app *a, void *ctx)
 }
 
 /* ---- a sheet ---- */
-static enum { S_CLOSE, S_POWER, S_UNDER, S_REC, S_AGAIN, S_MENU, S_QUIT, S_STOPPED, S_MP4, S_PAGE } does;
+static enum { S_CLOSE, S_POWER, S_UNDER, S_REC, S_AGAIN, S_MENU, S_BOTH, S_QUIT, S_STOPPED, S_MP4, S_PAGE } does;
 static int opens;
 static sheet_where at;
-static bool stale, said, ended, inside_stay, page_asks;
+static bool stale, said, ended, inside_stay, page_asks, over_menu;
 static void press(in_button b);
 
 static void sheet(app *a, sheet_where w)
@@ -134,6 +140,7 @@ static void sheet(app *a, sheet_where w)
 	opens++;
 	at = w;
 	message_seen = message_st;
+	over_menu = sheet_over_menu();
 	stale = a->in.pressed[IN_SELECT];
 	a->in.pressed[IN_ACCEPT] = true;
 	switch (does) {
@@ -147,6 +154,7 @@ static void sheet(app *a, sheet_where w)
 		page_asks = select_now(a, false, NULL) || select_waits() || frame_asked;
 		break;
 	case S_MENU: g_menu_closing = true; break;
+	case S_BOTH: sheet_close_menu(); break;
 	case S_QUIT: a->in.quit_requested = true; break;
 	case S_STOPPED: g_ctl_close_menu = true; break;
 	case S_MP4: sheet_mp4(); break;
@@ -337,7 +345,7 @@ int main(void)
 	 * over the frame the page drew */
 	{
 		static SDL_Surface page;
-		const menu_style drawn = { .backdrop = under_game };
+		const menu_style drawn = { .backdrop = under_game, .on_power = rule, .follow_tint = true };
 
 		on_home();
 		does = S_UNDER;
@@ -357,7 +365,7 @@ int main(void)
 		copies = marks = frees = shelves = 0;
 		ck(select_open(&a, NULL, NULL) == SELECT_BACK && copies == 1 && !shelves, "the page is under it, not the shelf");
 		ck(marks == 1, "a page with a secret marks the sheet's frames");
-		ck(frees == 2, "its picture goes with the sheet");
+		ck(frees == 1, "its picture goes with the sheet");
 		copies = marks = shelves = 0;
 		ck(select_open(&a, NULL, NULL) == SELECT_BACK && shelves == 1 && !copies && !marks, "the next sheet has none of it");
 		press(IN_SELECT);
@@ -386,6 +394,37 @@ int main(void)
 		frame_there = true;
 		press(IN_COUNT);
 		ck(!select_now(&a, true, NULL) && !select_waits() && !frame_there, "nor over the shelf");
+		/* MENU again on a menu that has it: one pressed since is the
+		 * sheet's own (plat_input_open), where SELECT's sheet empties
+		 * the queue */
+		{
+			const menu_style twice = { .quick_menu = true };
+
+			opened_menu = flushes = 0;
+			press(IN_MENU);
+			select_now(&a, false, &twice);
+			frame_there = true;
+			press(IN_COUNT);
+			ck(select_now(&a, false, &twice) && select_open(&a, &twice, NULL) == SELECT_BACK &&
+			   opened_menu == 1 && flushes == 1, "MENU's sheet keeps what was pressed since MENU was let go");
+			press(IN_SELECT);
+			select_now(&a, false, &twice);
+			frame_there = true;
+			press(IN_COUNT);
+			ck(select_now(&a, false, &twice) && select_open(&a, &twice, NULL) == SELECT_BACK &&
+			   opened_menu == 1 && flushes == 3, "SELECT's after it keeps nothing");
+			/* A third MENU before the page's frame came: what it does
+			 * on the sheet, both closed, and not the sheet once more */
+			press(IN_MENU);
+			ck(sheet_menu_press(&a, &twice) && !select_now(&a, false, &twice) && select_waits(), "MENU on the menu asks for the sheet");
+			press(IN_MENU);
+			ck(!sheet_menu_press(&a, &twice), "MENU again before it is up is the menu's way out");
+			press(IN_BACK);      /* the menu gone, opened again, and MENU at once */
+			press(IN_MENU);
+			ck(sheet_menu_press(&a, &twice), "in the next menu it asks for the sheet");
+			press(IN_COUNT);
+			ck(!select_now(&a, false, NULL) && !select_waits(), "nothing of it left");
+		}
 		/* A picture nobody took: MENU+SELECT in a game is over the game */
 		game();
 		frame_there = true;
@@ -411,6 +450,14 @@ int main(void)
 		game();
 		unders = 0;
 		ck(sheet_open(&a, &drawn, &mine) == SELECT_BACK && unders == 1, "over a game its own frame, as MENU+SELECT opens it");
+		/* game_sheet supplies a backdrop and power rule without opening a menu. */
+		does = S_BOTH;
+		ck(sheet_open(&a, &drawn, &mine) == SELECT_BACK && !over_menu,
+		   "MENU over just a paused frame has no menu to close");
+		does = S_POWER;
+		rule_ctx = NULL;
+		ck(sheet_open(&a, &drawn, &mine) == SELECT_GONE && !over_menu && rule_ctx == &mine,
+		   "the direct shortcut keeps the game's POWER rule and context");
 		frame_asked = false;
 		sheet_door(sheet, false);
 		press(IN_SELECT);
@@ -450,6 +497,25 @@ int main(void)
 	pressed = true;
 	ck(select_open(&a, NULL, NULL) == SELECT_BACK, "on the home, a POWER that ended the last game ends nothing");
 	pressed = false;
+
+	/* A real release on the first menu, never a held key, a chord, or
+	 * MENU on a child. A direct opening has no parent menu to dismiss. */
+	{
+		const menu_style root = { .quick_menu = true };
+
+		press(IN_COUNT);
+		a.in.held[IN_MENU] = true;
+		ck(!sheet_menu_press(&a, &root), "holding MENU cannot open a second layer");
+		press(IN_MENU);
+		ck(sheet_menu_press(&a, &root) && !sheet_menu_press(&a, &over) && !sheet_menu_press(&a, NULL),
+		   "only a first menu accepts MENU as a sheet request");
+		a.in.pressed[IN_BACK] = true;
+		ck(!sheet_menu_press(&a, &root), "Back wins over a simultaneous MENU");
+		ck(go(S_BOTH, &root, &mine) == SELECT_RESUME && over_menu, "MENU closes both");
+		ck(!sheet_over_menu(), "no menu claim after the sheet leaves");
+		ck(go(S_CLOSE, &root, &mine) == SELECT_BACK, "the next sheet has a fresh exit");
+		ck(go(S_BOTH, NULL, NULL) == SELECT_BACK && !over_menu, "MENU on a direct sheet returns to its page");
+	}
 
 	/* The menu under it */
 	ck(go(S_MENU, NULL, NULL) == SELECT_BACK && !g_menu_closing, "MENU on a page of it leaves the menu under it open");

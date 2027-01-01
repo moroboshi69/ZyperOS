@@ -127,6 +127,11 @@ typedef struct {
 	 * MENU opens on the systems row, and no other. MENU_ZYPEROS is Wi-Fi,
 	 * About and the sign-ins too, so the accent cannot say it. */
 	bool     zyper;
+	/* Only the first menu. Its child pages keep MENU as the way out. */
+	bool     quick_menu;
+	/* Over a game or a port: a press made before the menu's first picture was
+	 * for the game, and does nothing here but MENU and SELECT (menu_run) */
+	bool     over_play;
 	/* The row the cursor starts on: 0, the first, unless a screen says
 	 * otherwise (MENU > Language starts on the language that is on) */
 	int      start_sel;
@@ -220,6 +225,7 @@ typedef struct {
  * How a screen ended, for the callers that act differently on each. */
 typedef enum {
 	MENU_LEFT_BACK,     /* B or MENU, the ordinary way out */
+	MENU_LEFT_SHEET,    /* like Back, but the sheet already drew the exit */
 	MENU_LEFT_SCREEN,   /* the screen's own handler said so */
 	MENU_LEFT_GONE      /* quit, power, or nothing left to show */
 } menu_exit;
@@ -590,7 +596,8 @@ void language_apply(app *a, lang l, bool keep);
 /* PANEL_SHARE: Share Screen's list of places and a TV's page
  * (src/sharepanel.h), its look in the accent */
 enum { PANEL_MENU, PANEL_HOT, PANEL_TILES, PANEL_P2, PANEL_MOVE, PANEL_TILES_GRID, PANEL_LIST,
-       PANEL_LINK, PANEL_CONFIRM, PANEL_CODE, PANEL_SHARE };
+       PANEL_LINK, PANEL_CONFIRM, PANEL_CODE, PANEL_SHARE,
+       PANEL_MENU_ROOT, PANEL_MENU_PAUSED };
 typedef struct {
 	bool     run;            /* ours runs now, as `mode`, and has the name (mdns) */
 	bool     up;             /* sshlink_start or sshlink_start_net said yes */
@@ -737,6 +744,7 @@ typedef struct {
 	bool        services;       /* the cable's SSH and name, once usb0 has its address */
 	bool        drawn;          /* the page's first frame is up: the cable's services may start */
 	bool        rescan_due;     /* ended behind the shelf with the shelf changed */
+	bool        folders_due;    /* opened before it was known whether Apps are open (apps_folders) */
 	const char *name;
 	char        pin[32], login[96], addr[96];
 	unsigned long long in, out;
@@ -815,6 +823,8 @@ void prime_home(app *a);
 void draw_home_ahead(app *a);
 void pause_preview_path(char *out, size_t n);
 void quick_bind(app *a, int s, const game_entry *g);
+/* None: what runs is no game of the player's but a clip of one (launch_clip) */
+void quick_none(void);
 void persist_dir_ensure(app *a, int s, const game_entry *g);
 bool has_box_art(const char *roms, const char *folder, const char *name);
 void prime_window(app *a, int s);
@@ -1062,7 +1072,7 @@ typedef struct {
 typedef enum {
 	SELECT_NOT,                /* not pressed, or refused */
 	SELECT_BACK,               /* opened, and back on the page: it draws again */
-	SELECT_RESUME,             /* the page and every menu close, g_menu_closing said: the
+	SELECT_RESUME,             /* MENU closed both, or the page and every menu close: the
 	                            * paused game is to go on, for a recording that begins with
 	                            * it, MP4 under them opens Now Playing (sheet_mp4_asks), or
 	                            * the shelf itself is wanted (sheet_shelf) */

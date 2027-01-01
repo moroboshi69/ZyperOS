@@ -36,6 +36,7 @@
 #include "wipe.h"
 #include "xfer.h"
 #include "sheet.h"
+#include "shotname.h"
 
 #define PIN_LEN        4
 /* A move's files: the entry, and a sheet's names and side files with it */
@@ -302,6 +303,20 @@ static void jfmt(hj *j, const char *fmt, ...)
 	if (n > 0) hj_put(j, tmp, (size_t)n < sizeof tmp ? (size_t)n : sizeof tmp - 1);
 }
 
+/* Only a separate preview request can ask for ranges. The Album ZIP
+ * reader uses thumb=1 for complete originals, even for recordings. */
+static const char *video_preview(httpd_req *r, const char *path)
+{
+	char preview[4];
+	const char *dot = strrchr(path, '.');
+
+	if (!dot || strcmp(httpd_query(r, "preview", preview, sizeof preview), "1")) return NULL;
+	if (!strcasecmp(dot, ".mp4") || !strcasecmp(dot, ".m4v")) return "video/mp4";
+	if (!strcasecmp(dot, ".webm")) return "video/webm";
+	if (!strcasecmp(dot, ".mov")) return "video/quicktime";
+	return NULL;
+}
+
 static const char *mime_for(const char *path)
 {
 	const char *dot = strrchr(path, '.');
@@ -313,6 +328,7 @@ static const char *mime_for(const char *path)
 	if (!strcasecmp(dot, ".json")) return "application/json";
 	if (!strcasecmp(dot, ".png"))  return "image/png";
 	if (!strcasecmp(dot, ".mp4"))  return "video/mp4";
+	if (!strcasecmp(dot, ".clip")) return "image/png";   /* a clip is a whole one (diatom/src/clipfile.h) */
 	/* The mark is an SVG, and X-Content-Type-Options: nosniff means a browser
 	 * will NOT guess when this table does not know an extension - it refuses
 	 * to render it at all. Which is the right behavior and exactly why the
@@ -3498,6 +3514,7 @@ static void on_request(httpd_req *r, bool done, void *ctx)
 	}
 	if (!strcmp(path, "/api/album/file") && !strcmp(m, "GET")) {
 		char raw[XFER_PATH_MAX], rel[XFER_PATH_MAX], extra[XFER_PATH_MAX + 64], thumb[4];
+		const char *video;
 		int fd;
 
 		if (!done) httpd_want_body(r, HTTPD_BODY_NONE, NULL);
@@ -3508,7 +3525,8 @@ static void on_request(httpd_req *r, bool done, void *ctx)
 		}
 		/* A tile's picture is no download, as a cover beside a game is not */
 		httpd_query(r, "thumb", thumb, sizeof thumb);
-		if (!thumb[0] && g_closing) {
+		video = video_preview(r, rel);
+		if ((!thumb[0] || video) && g_closing) {
 			httpd_reply_status(r, 503, T(S_HARE_CLOSING_REPLY));
 			return;
 		}
@@ -3516,10 +3534,16 @@ static void on_request(httpd_req *r, bool done, void *ctx)
 			httpd_reply_status(r, 404, "no such file");
 			return;
 		}
+		if (video) {
+			httpd_reply_video_fd(r, fd, video);
+			return;
+		}
 		if (thumb[0] || strchr(base_of(rel), '"') ||
 		    snprintf(extra, sizeof extra, "Content-Disposition: attachment; filename=\"%s\"\r\n", base_of(rel)) >= (int)sizeof extra)
 			extra[0] = 0;
-		if (httpd_reply_fd(r, fd, mime_for(rel), extra[0] ? extra : NULL) && !thumb[0]) {
+		/* A clip is a PNG to look at, and no PNG to keep: a browser that is
+		 * told so may put .png after its name */
+		if (httpd_reply_fd(r, fd, !thumb[0] && shot_is_clip(rel) ? "application/octet-stream" : mime_for(rel), extra[0] ? extra : NULL) && !thumb[0]) {
 			note(T(S_HARE_SENDING), base_of(rel));
 			httpd_set_tag(r, TAG_SENDING);
 			g_sends++;
@@ -3681,11 +3705,18 @@ static void on_request(httpd_req *r, bool done, void *ctx)
 	if (!strcmp(path, "/api/file") && !strcmp(m, "GET")) {
 		char req[XFER_URL_MAX], abs[XFER_PATH_MAX];
 		char extra[XFER_PATH_MAX + 64];
+		const char *video;
 
 		if (!done) httpd_want_body(r, HTTPD_BODY_NONE, NULL);
 		httpd_query(r, "p", req, sizeof req);
 		if (!xfer_resolve(req, abs, sizeof abs)) {
 			httpd_reply_status(r, 403, T(S_HARE_CANNOT_LOOK));
+			return;
+		}
+		video = video_preview(r, abs);
+		if (video) {
+			if (g_closing) httpd_reply_status(r, 503, T(S_HARE_CLOSING_REPLY));
+			else httpd_reply_video_fd(r, card_read(r, abs), video);
 			return;
 		}
 		/* Named, so a browser saves it as itself rather than as "file". The
@@ -4661,6 +4692,15 @@ static void root_make(const xfer_root *rt)
 	if (rt->app && (lstat(rt->path, &st) != 0 || !S_ISDIR(st.st_mode)))
 		fprintf(stderr, "hare: the place %s has no folder on the card: %s\n", rt->name,
 		        err == EEXIST ? "something else has its name" : strerror(err));
+}
+
+void hare_add_folders(void)
+{
+	int i = xfer_root_count();
+
+	if (g_mesh_only || !httpd_running()) return;
+	xfer_add_folders();
+	for (; i < xfer_root_count(); i++) root_make(xfer_root_at(i));
 }
 
 static void (*g_before_start)(void);

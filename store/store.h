@@ -13,12 +13,19 @@
  * inside a pack is compared with the list's record before anything of it is
  * in place. Everything on the card is read as a stranger's: the kept list is
  * verified again each time, and whether an app may start (gate) is answered
- * from that list and the pack itself, never from state.txt.
+ * from that list and the pack itself, never from state-<level>.txt.
+ *
+ * An image can bring its level's list (STORE_IMAGE_LISTS). A system with a new
+ * API level finds no list of it on the card, and with no network it would
+ * know no stop. The image's list holds while the card keeps none, one that
+ * does not verify, or one with a lower seq. Its signature is checked each
+ * time too, and it is never copied to the card: the launcher shows what can
+ * be installed from the card's own list, after the first refresh.
  *
  * The commands
  * ------------
  *   zystore refresh          fetch this API level's list, verify it, keep it
- *   zystore state            write Apps/.store/state.txt from the kept list
+ *   zystore state            write Apps/.store/state-<level>.txt from the kept list
  *                            and the apps on the card
  *   zystore gate ID          may this app start? 0 for yes; ZYSTORE_STOPPED
  *                            for a build the list stops, its reason on
@@ -39,6 +46,9 @@
  *                            --build and --folder say which record that yes
  *                            was for: the build the question was made from,
  *                            and its card folder's name where it has one.
+ *                            The launcher also passes the digest of that
+ *                            build in ZYPEROS_STORE_PIN. Other bytes under
+ *                            the same build cannot use the old answer.
  *                            Where the list's record is another by now (a
  *                            newer build, a folder of another name), the yes
  *                            does not stand: ZYSTORE_ASKS, nothing fetched,
@@ -62,6 +72,12 @@
  *                            most, then every update that asks for nothing
  *                            new, one at a time, never a running app's
  *   zystore status           print the status file
+ *
+ * The launcher says in ZYPEROS_STORE_HAS what an app may need and this
+ * handheld has, by its profile (src/appneeds.h: "stick video").
+ * Any other word grants nothing, and with none said it has nothing. Where
+ * ZYPEROS_APPS_FIRST is set, only the exact listed id=digest pairs
+ * are eligible. These constraints also apply to state and auto.
  *
  * Options, before or after the command: --card DIR (/mnt/SDCARD), --cacert
  * FILE (<card>/ZyperOS/cacert.pem). Neither the keys nor the catalog's
@@ -161,9 +177,9 @@
  *                        install, update: what came stays for the next run
  *   paused         8     SIGTERM came part-way; what came stays
  *
- * state.txt
+ * state-<level>.txt
  * ---------
- * <card>/Apps/.store/state.txt, written whole by state, and again by every
+ * <card>/Apps/.store/state-<level>.txt, written whole by state, and again by every
  * command that changes the list or an app (refresh, install, update, remove,
  * auto, and gate when it refuses). One line for each installed app that has
  * something to say, in the ids' order, the first that applies:
@@ -186,7 +202,7 @@
  * the card, so it may say anything; what stops a stopped app is gate.
  *
  * Also in Apps/.store: apps-<level>.txt, the kept list (src/appcat.h);
- * refreshed, the time of the last look that reached the catalog; lock; log
+ * refreshed-<level>, the time of the last look that reached the catalog; lock; log
  * and log.1; art/<id>/.
  *
  * The check's build
@@ -196,6 +212,7 @@
  * with no handheld runs every command against a list it signed itself:
  *
  *   ZYSTORE_CHECK_KEYS     the keys' folder
+ *   ZYSTORE_CHECK_IMAGE    the folder of the image's own list
  *   ZYSTORE_CHECK_SOURCE   where the list is (http:// and file:// too)
  *   ZYSTORE_CHECK_MIRROR   stands in for "https://<host>/" in every pack's
  *                          and picture's address
@@ -211,7 +228,9 @@
 
 /* No first pack (ZYPEROS_APPS_FIRST, store/main.c) is larger: launch.sh's
  * APPS_FIRST_MOST */
-#define STORE_FIRST_MAX (16 << 20)
+#include "appfirst.h"
+#include "appneeds.h"
+#define STORE_FIRST_MAX APPFIRST_MAX
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -237,6 +256,9 @@ enum {
 /* Where the catalog publishes its lists (docs/apps.md, "The list"): the
  * file is apps-<level>.txt there */
 #define STORE_SOURCE   "https://github.com/tarikbc/ZyperOS-Apps/releases/latest/download/"
+/* The list the image brought, apps-<level>.txt in this folder: res/apps/lists
+ * of the ZyperOS it was built from */
+#define STORE_IMAGE_LISTS "/usr/share/zyperos/catalog"
 /* The box's starter, which copies a pack's manifest and icon out (extract) */
 #define STORE_ZYAPP    "/usr/lib/zyperos/zyapp"
 /* The app launch.sh is running, its id on one line (run_app writes it
@@ -252,15 +274,15 @@ enum {
  * four either side of it (src/store_screen.c) */
 #define STORE_ART_APPS 9
 
-/* gate's reason, and state.txt's, for an app the list has a stop line for
+/* gate's reason, and state-<level>.txt's, for an app the list has a stop line for
  * whose pack does not say which build it is: no manifest in it that reads,
  * another app's, or a file that is no pack. It does not start. */
 #define STORE_UNREAD   "The store stopped a version of this app, and this copy does not say which version it is."
 
 /* The names in Apps/.store and Apps/.partial */
 #define STORE_STATUS   "status"
-#define STORE_STATE    "state.txt"
-#define STORE_STAMP    "refreshed"
+#define STORE_STATE    ZYAPP_STORE_STATE
+#define STORE_STAMP    "refreshed-" ZYAPP_API_TEXT
 #define STORE_FROM_CARD "from-card"
 
 /* ---- the rules (store/rules.c): no file opened, no library needed --------- */
@@ -276,7 +298,7 @@ unsigned store_record_asks(const appcat_app *rec);
 unsigned store_manifest_asks(const zypack_manifest *m);
 
 /* Whether the manifest found inside a downloaded pack is the list's record:
- * the id, the build, the lowest API level, the runtime, the card folder, and
+ * the id, the build, the lowest API level, the runtime, device needs, the card folder, and
  * what it asks for with each reason, since the reasons are what the player
  * read before saying yes. False with one sentence in `why` (STORE_WHY bytes
  * hold any). The pack's bytes were checked against the record's SHA-256
@@ -291,10 +313,10 @@ bool store_match(const appcat_app *rec, const zypack_manifest *m, char *why, siz
 unsigned store_more(const zypack_manifest *on_card, unsigned allowed, const appcat_app *rec);
 
 /* Whether this system starts the record's app at all: its level at or
- * under `level` and its runtime native (src/zyapp.h starts no other yet) */
+ * under `level`, native runtime, device needs and release restrictions. */
 bool store_starts(const appcat_app *rec, int level);
 
-/* state.txt's line for one installed app, with its newline, by the rule at
+/* state-<level>.txt's line for one installed app, with its newline, by the rule at
  * the top of this file; "" for an app with nothing to say. `cat` NULL is no
  * list. STORE_LINE bytes hold any line. */
 #define STORE_LINE (ZYPACK_ID_MAX + 16 + APPCAT_STOP_CHARS * 4 + 2)

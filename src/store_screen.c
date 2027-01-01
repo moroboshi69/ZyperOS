@@ -82,19 +82,6 @@ bool store_net(bool *metered)
 	return net_internet(metered);
 }
 
-int store_has_words(const char *const **words)
-{
-	static const char *has[2];
-	const device_profile *p = plat_profile();
-	int n = 0;
-
-	/* A stick of either side: what an app that needs one asks of a
-	 * handheld (docs/apps.md, `needs stick`) */
-	if (p->input.stick[DEV_STICK_L].present || p->input.stick[DEV_STICK_R].present) has[n++] = "stick";
-	*words = has;
-	return n;
-}
-
 void store_size(unsigned long long bytes, char *out, size_t n)
 {
 	su_size(bytes, out, n);
@@ -102,12 +89,12 @@ void store_size(unsigned long long bytes, char *out, size_t n)
 
 static void rebuild(void)
 {
-	const char *const *has;
+	const appneeds has = plat_app_needs();
 	const app_item *inst = NULL;
-	int nhas = store_has_words(&has), ninst = apps_items(&inst);
+	int ninst = apps_items(&inst);
 
 	stm_set_free(&S.set);
-	stm_set_build(&S.set, &S.list, inst, ninst, ZYAPP_API, has, nhas);
+	stm_set_build(&S.set, &S.list, inst, ninst, ZYAPP_API, has.word, has.n, apps_first_list());
 }
 
 static void list_ask(void)
@@ -1139,7 +1126,7 @@ static void store_closed_run(app *a)
 void store_open(app *a)
 {
 	if (apps_closed()) store_closed_run(a);
-	else front_run(a);
+	else if (apps_store_has()) front_run(a);
 }
 
 /* ---- from the Apps shelf ---------------------------------------------------------- */
@@ -1153,6 +1140,7 @@ void store_page_open(app *a, const char *id, bool update)
 {
 	bool there;
 
+	if (!apps_store_has()) return;
 	uisound_play(DS_SOUND_ACCEPT);
 	store_begin(a);
 	/* An app that is not on the card is in the kept list alone, which the

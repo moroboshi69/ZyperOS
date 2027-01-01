@@ -284,7 +284,9 @@ static void draw_hud(bool repaint, const char *text, const hud_style *st,
 	glUseProgram(g_prog_plain);
 	glUniform1i(uloc(g_prog_plain, "u_tex"), 0);
 	glUniform2f(uloc(g_prog_plain, "u_size"), (float)w, (float)h);
-	draw_quad((float)x, (float)y, (float)w, (float)h, (float)w, (float)h, turned);
+	const int floor_y = recpill_floor(s);
+	const bool below = g_rec_under > 0 && __atomic_load_n(&g_rec_on, __ATOMIC_RELAXED);
+	draw_quad((float)x, (float)(below && y < floor_y ? floor_y : y), (float)w, (float)h, (float)w, (float)h, turned);
 }
 
 /* A recording's pill (rec_host.h), at the top right: painted when its time,
@@ -316,7 +318,9 @@ static void draw_rec(bool hud, bool disc, bool turned)
  * right edges of the surface. */
 static void draw_low_battery(bool turned)
 {
-	const int r = 9, cx = g_surface_w - 34, cy = 34;
+	const int r = 9, cx = g_surface_w - 34;
+	const int below = recpill_floor(unit_scale()) + r;
+	const int cy = __atomic_load_n(&g_rec_on, __ATOMIC_RELAXED) && below > 34 ? below : 34;
 	int dy;
 
 	for (dy = -r; dy <= r; dy++) {
@@ -476,8 +480,8 @@ static void draw_scene(const mailbox_frame *f, bool border, bool overlay_live, b
 		 * a cell, so it is laid one to one; at the top, and under the level
 		 * bar while that is up (toastplace.h) */
 		const float ow = g_ov_w, oh = g_ov_h;
-		const float x0 = toast_place_x(g_surface_w, g_ov_w);
-		const float y0 = toast_place_y(unit_scale(), osd_live);
+		const float x0 = ov_place_x(g_surface_w, g_ov_w);
+		const float y0 = ov_place_y(unit_scale(), osd_live);
 
 		glBindTexture(GL_TEXTURE_2D, g_overlay_tex);
 		glUseProgram(g_prog_plain);

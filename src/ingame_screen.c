@@ -402,7 +402,7 @@ static int slot_strip(app *a, SDL_Texture *bg, int saving)
 
 			if (port) port_saves_slot(slot, NULL, 0, pth, sizeof pth);
 			else slot_preview_path(a, o, g, slot, pth, sizeof pth);
-			SDL_Surface *sf = IMG_Load(pth);
+			SDL_Surface *sf = pic_there(pth, sizeof pth) ? IMG_Load(pth) : NULL;
 			if (sf) {
 				sv.thumb[i] = SDL_CreateTextureFromSurface(a->r, sf);
 				SDL_FreeSurface(sf);
@@ -1564,7 +1564,7 @@ static void controls_pages(app *a, SDL_Texture *bg, const menu_style *over, void
 			const char *file = sv_game(sv, sv->cursor)->file;
 
 			hks_get(HKS_GAME, s->tag, file, &hk);
-			hotkeys_alone(s, file, &l2, &r2);
+			hotkeys_alone(s, file, &l2, &r2, NULL);
 		} else {
 			hks_get(HKS_EVERY, NULL, NULL, &hk);
 		}
@@ -1960,7 +1960,7 @@ static void qs_draw(void *app_, int k, int x, int y, int w, int h)
 
 		g_qs_tried[k] = true;
 		slot_preview_path(a, o, g, k + 1, pth, sizeof pth);
-		if ((sf = IMG_Load(pth))) {
+		if (pic_there(pth, sizeof pth) && (sf = IMG_Load(pth))) {
 			g_qs_tex[k] = SDL_CreateTextureFromSurface(a->r, sf);
 			SDL_FreeSurface(sf);
 		}
@@ -2831,11 +2831,11 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 			if (sel == GM_SAVE) {
 				gm_after(LOADSTATE_CONTINUE, "SAVE\tpath=%s", sp);
 				/* The paused frame is what the save holds, and Diatom already
-				 * wrote it as the pause preview: copy it beside the state so
+				 * wrote it as the pause preview: kept beside the state so
 				 * the strip can show what is inside the slot. */
 				slot_preview_path(a, o, sv_game(sv, sv->cursor),
 				                  slot, pp, sizeof pp);
-				copy_file(plat_resident_last_preview(), pp);
+				pause_picture_keep(pp);
 			} else {
 				char up[LIB_PATH * 2];
 
@@ -3119,6 +3119,8 @@ void game_menu(app *a)
 		int n, k;
 
 		c.st.tabs = &c.tabs;
+		c.st.quick_menu = true;
+		c.st.over_play = true;
 		c.st.take = gm_player2_take;
 		c.st.sel_out = &c.seen;
 		/* The handheld beside the Controls tab's rows, and as it leaves */
@@ -3131,7 +3133,7 @@ void game_menu(app *a)
 		g_menu_epoch++;
 	}
 
-	/* B and MENU are the runner's, and both mean Continue here. The runner has
+	/* B and the sheet's close-both action mean Continue. The runner has
 	 * to be the one to say so: it flushes the input on its way out, so asking
 	 * a->in afterwards would always say no button was pressed. MENU from a
 	 * screen this menu opened - the save slots, Achievements - comes back as
@@ -3290,6 +3292,13 @@ static void gm_resume(app *a, SDL_Texture *bg)
 		gm_p2_say();
 		/* And a recording's end, said as the menu or the sheet closed */
 		mk_note_resume();
+#ifdef ZYPEROS_DESK
+		/* tools/desk's `state` names no menu once the game goes on. The next
+		 * answer is the next menu's first poll, which may take many requests:
+		 * with the closed one's row still said, a check pressed there, and
+		 * the press was dropped with the game's (unseen_presses) */
+		desk_note_focus("", -1, "");
+#endif
 		plat_resident_line("RESUME");
 		/* Each with its boost past the top (src/levels.h), which this menu's
 		 * keys may have filled or folded: the brightness's opens here too,
@@ -3306,6 +3315,9 @@ static void gm_resume(app *a, SDL_Texture *bg)
 		}
 	}
 }
+
+void game_go_on(app *a, SDL_Texture *bg) { gm_resume(a, bg); }
+void game_power_off(app *a) { (void)gm_power(a, NULL); }
 
 /* Reset Game's hotkey (src/hotkeys.h): Diatom paused the game for it
  * (PAUSED for=reset), and this asks, as Delete Game does, over the paused
@@ -3628,6 +3640,8 @@ int port_menu(app *a)
 		if (g_gm_mem.tab >= c.tabs.count) g_gm_mem.tab = GT_GAME;
 		c.tabs.at = c.tabs.from = g_gm_mem.tab;
 		c.st.tabs = &c.tabs;
+		c.st.quick_menu = true;
+		c.st.over_play = true;
 		c.st.sel_out = &c.seen;
 		if (gm_ctltab(&u)) {
 			c.st.side = ctlscr_side;

@@ -26,9 +26,9 @@
 #    THIRD-PARTY-LICENSES.md and sdk/README.md say so.
 # 3. The library and the example build on this computer with -Werror
 #    (sdk/Makefile), and the header is read alone by a C and a C++ compiler.
-# 4. The names: sdk/src/zyper.map lists what sdk/abi/zyper-1.txt lists, and
-#    the built shared library exports exactly those (on Linux each under
-#    ZYPER_1, with the soname libzyper.so.1).
+# 4. The names: preserve the first interface. The two sheet calls have
+#    level 2 defaults and old version aliases on Linux. Keep libzyper.so.1.
+#    Test historical clients when SDK_ABI_HISTORY names the fixture root.
 # 5. The library itself, with no window (tools/sdk-check.c): the core, the
 #    system's look (the theme, the words, text, shapes, glyphs, the legend,
 #    the question, pictures of frames), and what a file manager and a book
@@ -212,6 +212,12 @@ only=$(sed -n 's/^#define \(STBI_ONLY_[A-Z]*\)$/\1/p' sdk/src/decode.c | tr '\n'
 	ok "it is built into one file, with its PNG, JPEG and BMP readers alone, its names kept there and its size limit set" ||
 	bad "sdk/src/decode.c does not build stb_image.h as this check holds it ($only)"
 
+if [ -n "${SDK_ABI_HISTORY:-}" ]; then
+	[ "$(uname -s)" = Linux ] || bad "historical SDK clients require Linux"
+	pkg-config --exists sdl2 SDL2_ttf || bad "historical SDK clients require SDL2 and SDL2_ttf"
+fi
+python3 -I tools/sdk-levels.py || bad "the SDK level, launcher, library lists or version map disagree"
+
 # 3.
 echo "the build on this computer"
 if ! pkg-config --exists sdl2 SDL2_ttf 2> /dev/null; then
@@ -229,7 +235,7 @@ else
 	echo "sdk: $fails failed"
 	exit 1
 fi
-printf '#include <zyper/zyper.h>\n#include <zyper/tokens.h>\nint main(void) { zy_typing t; zy_scroll l; t.most = 0; l.count = 0; return ZY_API == 1 && ZY_TYPE_TITLE > ZY_TYPE_CHROME && ZY_TO_END > 0 && ZY_SOUNDS == 6 && !t.most && !l.count ? 0 : 1; }\n' > "$B/alone.c"
+printf '#include <zyper/zyper.h>\n#include <zyper/tokens.h>\n#if ZY_API != 2\n#error Wrong SDK level\n#endif\nint main(void) { zy_typing t; zy_scroll l; t.most = 0; l.count = 0; return ZY_TYPE_TITLE > ZY_TYPE_CHROME && ZY_TO_END > 0 && ZY_SOUNDS == 6 && !t.most && !l.count ? 0 : 1; }\n' > "$B/alone.c"
 ${CC:-cc} -std=c99 -pedantic -Wall -Wextra -Werror -Isdk/include -fsyntax-only "$B/alone.c" 2> "$B/alone.log" &&
 	ok "zyper.h and tokens.h are read alone as C99, with no SDL header" ||
 	bad "zyper.h and tokens.h do not compile alone as C99: $(cat "$B/alone.log")"
@@ -253,12 +259,9 @@ done
 
 # 4.
 echo "the names"
-grep -v '^#' sdk/abi/zyper-1.txt | sort > "$B/abi.want"
-sed -n '/^ZYPER_1 {/,/^};/p' sdk/src/zyper.map | sed -n 's/^[[:space:]]*\(zy_[a-z0-9_]*\);$/\1/p' | sort > "$B/abi.map"
-[ -s "$B/abi.want" ] && cmp -s "$B/abi.want" "$B/abi.map" &&
-	ok "sdk/src/zyper.map's ZYPER_1 is sdk/abi/zyper-1.txt's $(wc -l < "$B/abi.want" | tr -d ' ') names" ||
-	bad "sdk/src/zyper.map and sdk/abi/zyper-1.txt do not list the same names: $(diff "$B/abi.want" "$B/abi.map" | tr '\n' ' ')"
-[ "$(sort -u "$B/abi.want" | wc -l)" = "$(wc -l < "$B/abi.want")" ] || bad "a name twice in sdk/abi/zyper-1.txt"
+printf '#include "zyapp.h"\n#if ZYAPP_API != 2\n#error Wrong launcher level\n#endif\n' > "$B/launcher-level.c"
+${CC:-cc} -std=gnu11 -Isrc -fsyntax-only "$B/launcher-level.c" ||
+	bad "the launcher must accept level 2"
 # zy_clock_set goes by the system's own rule (src/clock.c's clock_is_set)
 y=$(sed -n 's/^#define ZY_CLOCK_SET_YEAR \([0-9]*\)$/\1/p' sdk/src/internal.h)
 [ -n "$y" ] && grep -q "return tm.tm_year + 1900 >= $y;" src/clock.c &&
@@ -289,24 +292,14 @@ if grep -qx 'libcurl.so.4' "$B/needed.want"; then
 		bad "libcurl is promised and not built with TLS in:${lack:- no image config found}"
 fi
 if [ "$(uname -s)" = Darwin ]; then
-	nm -gU "$B/libzyper.1.dylib" | awk '{ print $NF }' | sed 's/^_//' | sort > "$B/abi.have"
-	cmp -s "$B/abi.want" "$B/abi.have" && ok "the built library exports exactly those" ||
-		bad "the built library's names are not the list's: $(diff "$B/abi.want" "$B/abi.have" | tr '\n' ' ')"
+	python3 -I tools/sdk-levels.py --library "$B/libzyper.1.dylib" ||
+		bad "the Darwin library exports different names"
+elif [ -n "${SDK_ABI_HISTORY:-}" ]; then
+	python3 -I tools/sdk-levels.py --library "$B/libzyper.so.1" --history "$SDK_ABI_HISTORY" ||
+		bad "the Linux SDK or its historical clients differ"
 else
-	nm -D --defined-only "$B/libzyper.so.1" | awk '$2 != "A" { print $NF }' | sort > "$B/abi.have.versions"
-	sed 's/@.*//' "$B/abi.have.versions" > "$B/abi.have"
-	cmp -s "$B/abi.want" "$B/abi.have" && ok "the built library exports exactly those" ||
-		bad "the built library's names are not the list's: $(diff "$B/abi.want" "$B/abi.have" | tr '\n' ' ')"
-	if grep -q '@' "$B/abi.have.versions"; then
-		other=$(grep -v '@@ZYPER_1$' "$B/abi.have.versions" | tr '\n' ' ')
-		[ -z "$other" ] && ok "each under ZYPER_1" || bad "a name not under ZYPER_1: $other"
-	else
-		echo "  skipped: this nm does not print a name's version"
-	fi
-	if command -v readelf > /dev/null 2>&1; then
-		readelf -d "$B/libzyper.so.1" | grep -q 'SONAME.*\[libzyper\.so\.1\]' &&
-			ok "its soname is libzyper.so.1" || bad "its soname is not libzyper.so.1"
-	fi
+	python3 -I tools/sdk-levels.py --library "$B/libzyper.so.1" ||
+		bad "the Linux SDK names, versions or linked clients differ"
 fi
 
 # 5.
@@ -741,6 +734,28 @@ grep -q '$(INSTALL) -D -m 0755 $(@D)/$(ZYPEROS_BUILD_DIR)/libzyper.so.1 $(TARGET
 	grep -q '$(TARGET_DIR)/usr/share/zyperos/sdk/facts' $Z && grep -q '^	$(ZYPEROS_INSTALL_SDK)$' $Z &&
 	ok "every image carries it in /usr/lib, and the facts in /usr/share/zyperos/sdk/facts (plastron's package/zyperos)" ||
 	bad "plastron's package/zyperos does not install libzyper.so.1 and the facts"
+# The facts without their videos, by the recipe itself on a copy: one for each
+# file that names a video, that file less those lines, and no other
+nov=$(mktemp -d "$B/novideo.XXXXXX") && mkdir -p "$nov/usr/share/zyperos/sdk/facts" && cp sdk/facts/*.txt "$nov/usr/share/zyperos/sdk/facts/"
+sed -n '/sdk\/facts && for f in /,/ done$/p' $Z | sed -e "s|\$(TARGET_DIR)|$nov|" -e 's/\$\$/$/g' -e 's/\\$//' > "$nov/recipe"
+if [ -s "$nov/recipe" ] && sh "$nov/recipe"; then
+	want=0 wrong=
+	for f in sdk/facts/*.txt; do
+		n=$nov/usr/share/zyperos/sdk/facts/$(basename "$f" .txt)-novideo.txt
+		if grep -q '^video ' "$f"; then
+			want=$((want + 1))
+			grep -v '^video ' "$f" | cmp -s - "$n" || wrong="$wrong $f"
+		else
+			[ ! -e "$n" ] || wrong="$wrong $f"
+		fi
+	done
+	[ $want -gt 0 ] && [ -z "$wrong" ] &&
+		ok "every image has the facts of $want that play video also without it, for a board that does not (src/appenv.h)" ||
+		bad "the image's facts without video are wrong for:${wrong:- none that plays one}"
+else
+	bad "plastron's package/zyperos does not make the facts without video"
+fi
+rm -rf "$nov"
 
 # The faces: libzyper looks, with no ZY_FONTS, in the image's copy of what it
 # puts on the card; the payload has Lexend and the other faces by those names

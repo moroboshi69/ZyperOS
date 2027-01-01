@@ -6,6 +6,7 @@
 #include "apps_screen.h"
 #include "ctl_channel.h"
 #include "favorites.h"
+#include "gridcovers.h"
 #include "launch_screen.h"
 #include "panel.h"
 #include "mp4_screen.h"
@@ -171,6 +172,9 @@ void update_systems(app *a)
 	if (a->home_prime_at && (Sint32)(plat_now_ms() - a->home_prime_at) >= 0) {
 		a->home_prime_at = 0;
 		load_ahead(a);
+	} else if (!a->home_prime_at && home_stills_in(&a->home)) {
+		/* a Grid's window is more than the workers are asked for at once */
+		gridcovers_ahead(a);
 	}
 
 	/* Send's pick mode (src/share_screen.h): START sends, B leaves it */
@@ -219,7 +223,7 @@ void update_systems(app *a)
 	 * the end, then a press round and a held one stopping there (gg_page,
 	 * every list page's rule, as the shelf grid's) */
 	if (grid) {
-		gh_geom g = home_grid_geom(n);
+		gh_geom g = home_grid_geom(&a->home, n);
 		int page = g.cols * g.win, to = a->sys_cursor;
 
 		if (sb != IN_NONE) a->home.grid_ax = -1;
@@ -256,7 +260,7 @@ void update_systems(app *a)
 			else if (is_add(&a->sys.systems[a->sys_cursor])) { uisound_play(DS_SOUND_ACCEPT); add_page(a, false); return; }
 			else { uisound_play(DS_SOUND_ACCEPT); enter_system(a); }
 		}
-		home_select(&a->home, a->sys_cursor, n, dir, plat_now_ms());
+		home_select(&a->home, a->sys_cursor, a->sys.count, dir, plat_now_ms());
 		return;
 	}
 	/* L1/R1 jump three systems, round the ends as a step goes (home_jump),
@@ -286,7 +290,7 @@ void update_systems(app *a)
 		else if (is_add(&a->sys.systems[a->sys_cursor])) { uisound_play(DS_SOUND_ACCEPT); add_page(a, false); return; }
 		else { uisound_play(DS_SOUND_ACCEPT); enter_system(a); }
 	}
-	home_select(&a->home, a->sys_cursor, n, dir, plat_now_ms());
+	home_select(&a->home, a->sys_cursor, a->sys.count, dir, plat_now_ms());
 }
 
 /* The first alphanumeric character of a name, upper-cased, or '\0' for a name
@@ -551,6 +555,10 @@ void update_games(app *a)
 
 		for (int b = 0; b < IN_COUNT && !any; b++) any = a->in.pressed[b] || a->in.down[b];
 		if (any) snaprest_touch(&v->lm.details, plat_now_ms());
+	}
+	if (v->grid && a->in.pressed[IN_BACK] && grid_preview_back()) {
+		uisound_play(DS_SOUND_BACK);
+		return;
 	}
 	int dir = shelf_move(a, v);
 

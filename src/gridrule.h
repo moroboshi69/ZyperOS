@@ -58,9 +58,8 @@ int gg_page(int cursor, int n, int page, int dir, bool fresh);
  * from `top`) and as many rows either side, a page, counted round the ends,
  * since Left from the first cover, Right from the last and L1/R1 at the ends
  * come round; at an end, one row more round it, which the glide into the
- * other end's page shows a sliver of. So whatever one press brings into
- * sight - a row, a page, the other end - is in hand before it slides in.
- * Pure. */
+ * other end's page shows a sliver of. At four visible rows keep one
+ * extra row each side to bound the number of decoded covers. Pure. */
 bool gg_row_kept(int row, int top, int win, int nrows);
 
 /* The rows outside the window to ask for ahead, at most `max` (they are
@@ -68,6 +67,25 @@ bool gg_row_kept(int row, int top, int win, int nrows);
  * more: farthest first, since the loader decodes the newest ask first, and
  * the row under the window asked last of its distance. How many. Pure. */
 int gg_rows_ahead(int top, int win, int nrows, int *rows, int max);
+
+/* The rows by how soon a press can bring them in: the window's own, from
+ * the edge it goes toward, then the others round the ends, each once. At
+ * rest (`dir` 0) one from each side in turn; on the way down (1) or up (-1)
+ * two ahead for each one behind, so a turn back finds covers too. In
+ * gg_walk_next, -1 once every row has been said. Pure. */
+typedef struct { int top, win, nrows, dir, said, ahead, behind; } gg_walk;
+gg_walk gg_walk_from(int top, int win, int nrows, int dir);
+int gg_walk_next(gg_walk *w);
+
+/* The longer side a picture of `w` x `h` is made at for a cell of `cw` x
+ * `ch`: as cover() draws it, filling the cell when it is near its shape and
+ * whole in it when not; never more than it has. Pure. */
+int gg_cell_side(int w, int h, int cw, int ch);
+/* `src` (ARGB8888) made `side` on its longer side, each new pixel the mean
+ * of what it covers, parts of a pixel too, by how opaque each is, so a
+ * cut-out keeps its edge. `src` itself when it is no larger; else a new
+ * surface and `src` freed, or NULL without the memory. */
+SDL_Surface *gg_cell_shrink(SDL_Surface *src, int side);
 
 /* The key gg_note and gg_art_of take: a file name's hash */
 unsigned gg_key(const char *file);
@@ -120,6 +138,17 @@ typedef struct {
  * at 104 in two rows, 13 and more today's. The grid in the middle of its room
  * (the full grid's window of three rows). Pure. */
 gh_geom gh_layout(int n, int left, int top, int w, int h, int gap);
+
+/* L2 and R2 on the home's Grid: the four stills above whatever the count, a
+ * size of the player's own (`zoom`, 1 the 256 down to GH_ZOOMS the 104; 0 the
+ * grid's own choice, gh_layout). More systems than its rows hold scroll, as
+ * many rows in sight as the room has. Pure. */
+#define GH_ZOOMS GH_STEPS
+gh_geom gh_layout_at(int n, int left, int top, int w, int h, int gap, int zoom);
+/* The size after `zoom` one smaller (`dir` 1) or larger (-1), 0 when that is
+ * the one the grid takes for `n` systems by itself, so a card that fills up
+ * later goes on fitting; -1 past either end. Pure. */
+int gh_zoom_step(int n, int w, int gap, int zoom, int dir);
 
 /* Cell `i`'s top left with the window at the first row: a short last row in
  * the middle under the full ones. Pure. */

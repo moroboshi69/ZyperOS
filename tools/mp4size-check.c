@@ -41,6 +41,8 @@
 #include "../src/mp4video.c"
 
 static int failures;
+static uint8_t luma = 235;
+static unsigned play = 1;
 
 #define CHECK(c, ...) do { if (!(c)) { printf("  FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); putchar('\n'); failures++; } } while (0)
 
@@ -81,13 +83,13 @@ static void pad(uint8_t *p, uint32_t stride, uint32_t w, uint32_t h, uint8_t v)
 
 /* One picture of w x h, white (studio range), laid out as vid.c's publish()
  * lays it: Y rows mpf_stride(w) apart, U and V rows half that */
-static void publish(uint32_t w, uint32_t h, uint32_t sar_num, uint32_t sar_den)
+static int prepare(uint32_t w, uint32_t h, uint32_t sar_num, uint32_t sar_den)
 {
 	int s = mpf_begin(g_shm);
 	uint32_t st = mpf_stride(w), cst = mpf_chroma(st);
 	uint8_t *y = mpf_slot_data(g_shm, s), *u = y + (size_t)st * h;
 
-	pad(y, st, w, h, 235);
+	pad(y, st, w, h, luma);
 	pad(u, cst, mpf_chroma(w), mpf_chroma(h), 128);
 	pad(u + (size_t)cst * mpf_chroma(h), cst, mpf_chroma(w), mpf_chroma(h), 128);
 	g_shm->slot[s].w = w;
@@ -99,7 +101,14 @@ static void publish(uint32_t w, uint32_t h, uint32_t sar_num, uint32_t sar_den)
 	g_shm->slot[s].pts = g_serial / 30.0;
 	g_shm->sar_num = sar_num;
 	g_shm->sar_den = sar_den;
-	mpf_publish(g_shm, s);
+	return s;
+}
+
+static void publish(uint32_t w, uint32_t h, uint32_t sar_num, uint32_t sar_den)
+{
+	int s = prepare(w, h, sar_num, sar_den);
+
+	mpf_publish_play(g_shm, s, play);
 }
 
 /* The pixels of `r` on `surf` that are not white */
@@ -169,6 +178,81 @@ static void one_size(SDL_Renderer *r, SDL_Surface *surf, uint32_t w, uint32_t h,
 	      "%ux%u at %u:%u: fitted to %dx%d, not its shape", w, h, sar_num, sar_den, fit.w, fit.h);
 }
 
+/* Another round of one video: the daemon goes on in the same file, and its
+ * last picture is the round before's (mp4c_round_of) until the new round has
+ * its own. */
+static void round_again(SDL_Renderer *r)
+{
+	SDL_Rect src;
+
+	g_shm->file++;
+	g_shm->turn = 1;
+	play = 4;
+	publish(720, 480, 8, 9);
+	CHECK(mp4v_update(r) && mp4v_texture_of(&src, 4), "a round's last picture");
+	CHECK(!mp4v_texture_of(&src, 5), "which is not the next round's own");
+	CHECK(mp4v_texture_of(&src, 4) && !mp4v_update(r), "and stands");
+	play = 5;
+	publish(720, 480, 8, 9);
+	CHECK(mp4v_update(r) && mp4v_texture_of(&src, 5) && !mp4v_texture_of(&src, 4), "until that one's first");
+	g_shm->file++;
+	CHECK(!mp4v_update(r) && !mp4v_texture(NULL) && !mp4v_texture_of(&src, 5), "nothing of it over another file");
+}
+
+/* PLAYING for B can arrive while the header, the texture and even
+ * a late publication still belong to A. A is white, B is black. */
+static void next_video(SDL_Renderer *r, SDL_Surface *surf)
+{
+	SDL_Rect src;
+	SDL_Texture *frame;
+
+	g_shm->file++;
+	g_shm->turn = 0;
+	play = 10;
+	publish(640, 360, 1, 1);
+	CHECK(mp4v_update(r) && mp4v_texture_of(&src, 10), "A has a verified picture");
+	CHECK(!mp4v_texture_of(&src, 11), "B inherits no A before it is open");
+	publish(640, 360, 1, 1);
+	CHECK(mp4v_update(r) && !mp4v_texture_of(&src, 11), "nor a late A");
+	g_shm->file++;
+	CHECK(!mp4v_texture_of(&src, 11), "nor A once B is open");
+	play = 11;
+	luma = 16;
+	publish(640, 360, 1, 1);
+	CHECK(mp4v_update(r), "B's first picture");
+	frame = mp4v_texture_of(&src, 11);
+	CHECK(frame && !mp4v_texture_of(&src, 10), "which is B's");
+	if (frame) {
+		SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
+		SDL_RenderClear(r);
+		SDL_RenderCopy(r, frame, &src, &src);
+		SDL_RenderFlush(r);
+		CHECK(not_white(surf, src) == (long)src.w * src.h, "no white A pixels in B");
+	}
+	luma = 235;
+}
+
+static void metadata_race(SDL_Renderer *r)
+{
+	const SDL_Rect box = { 0, 0, 1024, 768 };
+	SDL_Rect fit;
+
+	g_shm->file++;
+	g_shm->turn = 1;
+	publish(720, 480, 8, 9);
+	/* Freeze the writer after it changed the header but before it
+	 * released the next slot, still inside the same file. */
+	const int next = prepare(720, 480, 1, 1);
+	g_shm->turn = 0;
+	CHECK(mp4v_update(r) && g_seen == g_serial - 1, "reader has the earlier slot");
+	fit = mp4v_fit(box);
+	CHECK(fit.w == 576 && fit.h == 768 && lies(), "previous slot keeps turn and SAR: %dx%d", fit.w, fit.h);
+	mpf_publish(g_shm, next);
+	CHECK(mp4v_update(r) && g_seen == g_serial, "next slot published");
+	fit = mp4v_fit(box);
+	CHECK(fit.w == 1024 && fit.h == 683 && !lies(), "next slot has new turn and SAR: %dx%d", fit.w, fit.h);
+}
+
 int main(void)
 {
 	/* w, h, its pixels' shape, and whether it is a new file or the size
@@ -218,6 +302,9 @@ int main(void)
 	printf("MP4 pictures of every shape, read into their texture and drawn:\n");
 	for (i = 0; i < sizeof SIZES / sizeof SIZES[0]; i++)
 		one_size(r, surf, SIZES[i].w, SIZES[i].h, SIZES[i].sn, SIZES[i].sd, SIZES[i].file);
+	round_again(r);
+	next_video(r, surf);
+	metadata_race(r);
 	mp4v_release();
 	SDL_DestroyRenderer(r);
 	SDL_FreeSurface(surf);

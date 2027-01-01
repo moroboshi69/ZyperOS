@@ -80,6 +80,7 @@ struct mpage {
 	/* What a list with no rows says in their place; NULL nothing */
 	const char *empty;
 	const char *empty_why;   /* a second line under it, or NULL */
+	bool library_home;       /* MP4 Home can finish a pending library read */
 	bool up_back;            /* Up on the first row goes back */
 	bool in_now;             /* Now Playing is the page directly below */
 	/* One of the Videos pages: MP4's menu over it has Repeat, and not the
@@ -147,6 +148,11 @@ typedef struct bottom_run {
 	/* A row whose value turns where it is read: true when this is one,
 	 * turned a step `d` */
 	bool (*turn)(struct bottom_run *b, int row, int d);
+	/* Set by `turn`: the row is taken, as A takes one, and the menu closes */
+	bool   take;
+	/* Asked before `under` draws: true when that draws the menu too (VHS
+	 * Effect), and the design system's is not. NULL for never. */
+	bool (*draw)(struct bottom_run *b);
 	void  *ctx;
 } bottom_run;
 

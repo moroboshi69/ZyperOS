@@ -30,6 +30,7 @@
 #include "clamp.h"
 #include "db.h"
 #include "device.h"
+#include "devtools.h"
 #include "displayback.h"
 #include "recplane.h"
 #include "fileio.h"
@@ -147,6 +148,8 @@
 #include "evcode_linux.h"   /* the profiles' codes, held to Linux's */
 #include "../safemove.h"
 #include "evown.h"
+#include "padq.h"        /* the queues, read and thrown away */
+#include "padgift.h"     /* and their files over a port */
 #include <signal.h>
 #include <stdio.h>
 #include <pthread.h>
@@ -1319,13 +1322,13 @@ static void input_scan(void)
 {
 	unsigned long keys[NLONGS(KEY_MAX)], sw[NLONGS(SW_MAX)], ff[NLONGS(FF_MAX)];
 	char path[32];
-	int i, fd, ff_node = -1;
+	int i, fd, ff_node = padgift_motor;
 
 	for (i = 0; i < 32; i++) {
 		bool kept = true;
 
 		snprintf(path, sizeof path, "/dev/input/event%d", i);
-		if ((fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0) continue;
+		if ((fd = padgift_open(path, i)) < 0) continue;
 		/* The handheld's own alone (evown.h): a keyboard plugged in may send
 		 * POWER and the volume keys, and a pad is not the handheld's. Nor
 		 * the port's pad, portkeys's copy of the joypad (src/portpad.h),
@@ -1370,7 +1373,8 @@ static void input_scan(void)
 		else if (RK_FN_SW >= 0 && mute_fd < 0 && BIT_IS_SET(sw, RK_FN_SW >= 0 ? RK_FN_SW : 0)) mute_fd = fd;
 		else kept = false;
 		if (!kept && ff_node < 0 && BIT_IS_SET(ff, FF_RUMBLE)) ff_node = i;
-		if (!kept) close(fd);
+		if (kept) padq_open(fd);
+		else close(fd);
 	}
 	/* The joypad's own motor, which a profile with none may still have (an
 	 * R36S with one added: plat_has_rumble), before any other device's */
@@ -1385,6 +1389,7 @@ bool plat_input_init(void)
 	snprintf(marker, sizeof marker, "%s/.input_debug", P_ROOT);
 	dbg_input = getenv("ZYPEROS_INPUT_DEBUG") != NULL || access(marker, F_OK) == 0;
 	if (fd_pad < 0 || fd_keys < 0 || fd_power < 0) input_scan();
+	if (padgift_again(fd_pad < 0 || fd_keys < 0 || fd_power < 0 || (RK_FN_SW >= 0 && mute_fd < 0))) input_scan();
 	if (fd_pad < 0)   fprintf(stderr, "input: no gamepad found\n");
 	if (fd_keys < 0)  fprintf(stderr, "input: no volume keys found\n");
 	if (fd_power < 0) fprintf(stderr, "input: no power key found\n");
@@ -1392,25 +1397,21 @@ bool plat_input_init(void)
 	return true;
 }
 
-static void drain(int fd)
-{
-	struct input_event ev;
-
-	while (fd >= 0 && read(fd, &ev, sizeof ev) == (ssize_t)sizeof ev)
-		if (ev.type == EV_KEY && ev.value == 0) plat_flushed_up(ie_code(plat_profile(), ev.code));
-}
+static void flushed_up(int code) { plat_flushed_up(ie_code(plat_profile(), code)); }
 
 /* Throw away everything that queued up while a game owned the screen. */
-void plat_input_flush(void)
+void plat_input_flush(void) { plat_input_flush_to(0); }
+
+void plat_input_flush_to(uint64_t us)
 {
 	SDL_Event e;
 
 	SDL_PumpEvents();
 	while (SDL_PollEvent(&e)) { }
-	drain(fd_pad);
-	drain(fd_keys);
-	drain(fd_power);
-	outdev_flush();
+	padq_drop(fd_pad, us, flushed_up);
+	padq_drop(fd_keys, us, flushed_up);
+	padq_drop(fd_power, us, flushed_up);
+	outdev_flush_to(us);
 	plat_menu_forget();
 }
 
@@ -1521,7 +1522,9 @@ static void poll_fd(int fd, in_state *st)
 {
 	struct input_event ev;
 
-	while (fd >= 0 && read(fd, &ev, sizeof ev) == (ssize_t)sizeof ev) {
+	/* MENU let go ends the poll: what came after it is for the screen it
+	 * opens (plat_input_open) */
+	while (!st->pressed[IN_MENU] && padq_read(fd, &ev)) {
 		if (ev.type == EV_ABS && fd == fd_pad) {
 			plat_in_abs(ev.code, ev.value);
 		} else if (ev.type == EV_SYN && ev.code == SYN_REPORT) {
@@ -1549,6 +1552,7 @@ void plat_input_wait(unsigned ms)
 	 * (the downloads' lanes, plat_on_input_wait) has its step */
 	wdog_feed();
 	ms = plat_input_wait_hook(plat_power_wait(ms));
+	if (padq_waits()) return;
 	if (!n) { SDL_Delay(ms); return; }
 	/* A signal ends it early too, which is what a stop should do */
 	poll(p, n, (int)ms);
@@ -1705,7 +1709,9 @@ static void backlight_watch(void)
 
 static int mixer_fd = -1;
 static int cur_vol = -1, cur_bright = -1;
-static int jack_was = -1;
+/* -1 is an actual failed reading on Pixel 2, distinct from handover. */
+#define JACK_UNSET (-2)
+static int jack_was = JACK_UNSET;
 
 static bool write_file(const char *path, const char *text)
 {
@@ -1744,8 +1750,17 @@ static int jack_state(void)
 	return BIT_IS_SET(bits, SW_HEADPHONE_INSERT) ? 1 : 0;
 }
 
-/* For the volume's window: a jack not known is the speaker's */
+/* Report a plug only if the switch confirms it. */
 static int jack_present(void) { return jack_state() == 1; }
+
+static int volume_route(int state)
+{
+#ifdef RK_GAIN_HEADPHONES
+	return state;
+#else
+	return state == 1;
+#endif
+}
 
 static void ctl_write(const char *name, long raw)
 {
@@ -1783,9 +1798,13 @@ static bool tv_quiet_now(void)
 	return spkquiet_cuts(true, tv_quiet.all, jack_state(), d == AOUT_USB, d == AOUT_BT);
 }
 
-static void apply_volume(int v)
+static void apply_volume_on(int v, int route)
 {
-	int hp = jack_present();
+#ifdef RK_GAIN_HEADPHONES
+	int hp = RK_GAIN_HEADPHONES(route);
+#else
+	int hp = route != 0;
+#endif
 	bool quiet = tv_quiet_now();
 #if RK_FN_SW >= 0
 	/* The switch cuts as level 0 does, on every route that applies a
@@ -1795,13 +1814,18 @@ static void apply_volume(int v)
 	long raw = px2_gain_raw(spkquiet_cut(v, false, quiet) ? 0 : v, hp);
 #endif
 
-	jack_was = hp;
+	jack_was = route;
 	tv_quiet_was = quiet;
 	cur_vol = v;
 	ctl_write(GAIN_CTL, raw);
 	/* Never cut for a TV: the share takes this volume off again, which it
 	 * cannot at 0 (src/speakerquiet.h) */
 	ctl_write(USB_CTL, px2_usb_raw(v));
+}
+
+static void apply_volume(int v)
+{
+	apply_volume_on(v, volume_route(jack_state()));
 }
 
 /* alsa-lib makes the USB control itself the first time something plays
@@ -2303,22 +2327,24 @@ void plat_display_plain(void)
 void plat_audio_jack_poll(void)
 {
 	static int said = -1;
-	int hp = jack_present();
+	int state = jack_state();
+	int route = volume_route(state);
 
-	if (jack_fd >= 0 && hp != said) {
-		fprintf(stderr, "audio: headphone jack %s (the kernel's switch)\n", hp ? "in" : "out");
-		said = hp;
+	if (state >= 0 && state != said) {
+		fprintf(stderr, "audio: headphone jack %s (the kernel's switch)\n", state ? "in" : "out");
+		said = state;
 	}
-	if (!aout_should_reapply(jack_was, hp != 0, cur_vol >= 0)) {
+	if (cur_vol < 0) return;
+	if (route == jack_was) {
 		/* A TV that began to play the sound, or stopped: the speaker's cut
 		 * comes or goes with no plug moved */
-		if (cur_vol >= 0 && tv_quiet_now() != tv_quiet_was) apply_volume(cur_vol);
+		if (tv_quiet_now() != tv_quiet_was) apply_volume_on(cur_vol, route);
 		return;
 	}
 	/* A plug in or out closes the volume boost: the new output starts at
 	 * the top without it (src/levels.c), the first poll aside */
-	if (jack_was >= 0) levels_output_changed();
-	apply_volume(cur_vol);
+	if (jack_was != JACK_UNSET) levels_output_changed();
+	apply_volume_on(cur_vol, route);
 }
 
 bool plat_headphones_present(void) { return jack_present() != 0; }
@@ -3073,13 +3099,13 @@ bool plat_muted(void) { return muted == 1; }
 
 /* What this side knew of the switch was formed while it drove; a game just
  * did, so it is read again, as the jack is */
-void device_levels_forget(void) { jack_was = -1; muted = -1; }
+void device_levels_forget(void) { jack_was = JACK_UNSET; muted = -1; }
 #else
 /* No FN switch on this device. */
 bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
 bool plat_muted(void) { return false; }
 
-void device_levels_forget(void) { jack_was = -1; }
+void device_levels_forget(void) { jack_was = JACK_UNSET; }
 #endif
 
 /* Where the launcher has the level it is written at once, as plat_mute_poll
@@ -3350,6 +3376,24 @@ void plat_ram_idle(bool idle)
 {
 	ram_still = idle;
 	ram_apply();
+}
+
+/* A memory with one step stays on it whatever its ceiling says: the R36S's
+ * has 528 MHz alone. The steps are the device tree's, so once is enough. */
+plat_ram plat_ram_held(void)
+{
+	static int steps = -1;
+	char v[256];
+	int mhz[2];
+	bool slow;
+
+	if (steps < 0)
+		steps = file_head("/sys/class/devfreq/dmc/available_frequencies", v, sizeof v) > 0 ? devtools_freqs(v, 1000000, mhz, 2) : 0;
+	if (steps < 2) return PLAT_RAM_ONE;
+	pthread_mutex_lock(&ram_mx);
+	slow = ram_done == RAM_SLOW;
+	pthread_mutex_unlock(&ram_mx);
+	return slow ? PLAT_RAM_SLOW : PLAT_RAM_FULL;
 }
 
 /* The DDR's switches so far (devfreq's trans_stat, its last line), for the

@@ -7,6 +7,7 @@
  * the whole card as one of those things, and the card folder that has no
  * row beside it; when a download cut by the network goes on, and when
  * `zystore auto` is started by itself. */
+#include "../src/appneeds.h"
 #include "../src/store_model.h"
 #include "../src/zyapp.h"
 
@@ -40,7 +41,10 @@ static const char LIST[] =
 	REC("charlie", "5", "0.5", "apps", "asks internet To fetch\nfolder Books\n")
 	REC("delta", "9", "0.9.3", "tools", "")
 	REC("echo", "4", "4.0", "tools", "")
-	"left foxtrot\nstop delta 9 It sent data.\nstop golf 2 Old and unsafe.\nend 5\n" SIGN;
+	REC("tidewater", "1", "1.0", "apps", "needs video\n")
+	REC("umbra", "1", "1.0", "apps", "needs lantern\n")
+	REC("vista", "1", "1.0", "games", "needs stick\nneeds video\n")
+	"left foxtrot\nstop delta 9 It sent data.\nstop golf 2 Old and unsafe.\nend 8\n" SIGN;
 
 static void status(void)
 {
@@ -121,6 +125,25 @@ static const stm_app *app_of(const stm_set *s, const char *id)
 	return at >= 0 ? &s->app[at] : NULL;
 }
 
+/* The apps the store's tabs offer a handheld that has what `says` says, in
+ * the words the launcher tells zystore (ZYPEROS_STORE_HAS) */
+static bool offered(const stm_list *l, const char *says, const char *want)
+{
+	const appneeds h = appneeds_read(says);
+	char got[256] = "";
+	stm_set s;
+
+	if (!stm_set_build(&s, l, NULL, 0, 1, h.word, h.n, NULL)) return false;
+	for (int i = 0; i < l->cat.napps; i++)
+		for (int t = STM_TAB_GAMES; t <= STM_TAB_TOOLS; t++)
+			for (int k = 0; k < s.ntab[t]; k++)
+				if (!strcmp(s.app[s.tab[t][k]].id, l->cat.apps[i].id))
+					snprintf(got + strlen(got), sizeof got - strlen(got), "%s%s", *got ? " " : "", l->cat.apps[i].id);
+	stm_set_free(&s);
+	if (strcmp(got, want)) printf("  one that has \"%s\" is offered: %s\n", says, got);
+	return !strcmp(got, want);
+}
+
 static void list_and_tabs(const char *card)
 {
 	static const char *const STICK[] = { "stick" };
@@ -141,7 +164,7 @@ static void list_and_tabs(const char *card)
 	f = fopen(path, "w");
 	if (f) { fputs(LIST, f); fclose(f); }
 	stm_list_load(card, 1, &l);
-	check(l.have && l.cat.napps == 5 && l.cat.seq == 7 && l.mtime > 0, "the kept list is read whole");
+	check(l.have && l.cat.napps == 8 && l.cat.seq == 7 && l.mtime > 0, "the kept list is read whole");
 	if (!l.have) { printf("  (%s)\n", l.why); return; }
 
 	/* On the card: alpha one build behind, delta stopped, foxtrot left,
@@ -155,7 +178,15 @@ static void list_and_tabs(const char *card)
 	inst[n++] = item("hotel", "1.0", APPSTATE_NONE, false, false);
 	inst[n++] = item("india", "", APPSTATE_NONE, false, true);
 
-	check(stm_set_build(&s, &l, inst, n, 1, NULL, 0), "the set is built");
+	{
+		app_item installed = item("bravo", "1.0", APPSTATE_UPDATE, false, false);
+
+		check(stm_set_build(&s, &l, &installed, 1, 1, NULL, 0, NULL), "old update notice without a stick");
+		const stm_app *old = app_of(&s, "bravo");
+		check(old && !old->rec && old->kind == STM_OPEN, "keep the installed app without its stick-only update");
+		stm_set_free(&s);
+	}
+	check(stm_set_build(&s, &l, inst, n, 1, NULL, 0, NULL), "the set is built");
 	check(s.ntab[STM_TAB_GAMES] == 1 && !strcmp(s.app[s.tab[STM_TAB_GAMES][0]].id, "alpha"),
 	      "Games on a handheld with no stick: the game that needs one is left out");
 	check(s.ntab[STM_TAB_APPS] == 1 && !strcmp(s.app[s.tab[STM_TAB_APPS][0]].id, "charlie"), "Apps has the app");
@@ -287,8 +318,7 @@ static void list_and_tabs(const char *card)
 			      "a status that names no build is held to its rows alone");
 			check(!stm_question_of(hotel, 0, 0, &q) && !stm_question_of(echo, 0, 0, &q) && !stm_question_of(NULL, 0, 0, &q),
 			      "no record of the app, or a pack from the cable: no question");
-			check(stm_question_of(app_of(&s, "bravo"), 0, 0, &q) && q.n == 0 && q.consent.words == 0 && q.consent.build == 2,
-			      "an app that asks for nothing: no row, and a consent with no word for its build");
+			check(!app_of(&s, "bravo"), "no question for a stick-only app without a stick");
 			stm_consent_none(alpha->rec, &c);
 			check(c.words == 0 && c.build == 3 && !c.folder[0], "an update's first ask names the record and carries no word");
 			/* a consent kept while a download waits, held to the record again */
@@ -296,6 +326,9 @@ static void list_and_tabs(const char *card)
 			check(!stm_consent_holds(&q_install.consent, alpha->rec) && !stm_consent_holds(&q_install.consent, NULL) &&
 			      !stm_consent_holds(NULL, charlie->rec), "not for another record, nor for none");
 			c = q_install.consent;
+			appcat_app other = *charlie->rec;
+			other.sha256 = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+			check(!stm_consent_holds(&c, &other), "a different pack cannot reuse consent for the same build");
 			c.build = 4;
 			check(!stm_consent_holds(&c, charlie->rec), "a record of another build drops it");
 			c = q_install.consent;
@@ -319,10 +352,51 @@ static void list_and_tabs(const char *card)
 	}
 	stm_set_free(&s);
 
-	check(stm_set_build(&s, &l, inst, n, 1, STICK, 1), "the set again, for a handheld with a stick");
+	/* A restricted image still lists what is installed, but never offers a
+	 * package it could not start. A stopped build stays stopped. */
+	{
+		const appcat_app *allowed = appcat_find(&l.cat, "charlie");
+		char names[200];
+		const stm_app *old, *stopped;
+
+		if (!allowed) { check(0, "the sample catalog has charlie"); return; }
+		snprintf(names, sizeof names, "other=%s", allowed->sha256);
+		check(stm_set_build(&s, &l, inst, n, 1, STICK, 1, names), "restricted view");
+		check(!s.ntab[STM_TAB_GAMES] && !s.ntab[STM_TAB_APPS] && !s.ntab[STM_TAB_TOOLS],
+		      "an unrelated ID with the same sum grants no download");
+		old = app_of(&s, "alpha");
+		stopped = app_of(&s, "delta");
+		check(s.ntab[STM_TAB_INSTALLED] == n && old && !old->rec && old->kind == STM_OPEN,
+		      "the installed build stays available without an ineligible update");
+		check(stopped && stopped->kind == STM_STOPPED && !stopped->safe,
+		      "a stopped build does not gain an ineligible replacement");
+		stm_set_free(&s);
+		snprintf(names, sizeof names, "charlie=%064d charlie=%s", 1, allowed->sha256);
+		check(stm_set_build(&s, &l, inst, n, 1, STICK, 1, names), "restricted view with one match");
+		check(s.ntab[STM_TAB_APPS] == 1 && !strcmp(s.app[s.tab[STM_TAB_APPS][0]].id, "charlie") &&
+		      !s.ntab[STM_TAB_GAMES] && !s.ntab[STM_TAB_TOOLS], "an exact second entry enables only that app");
+		stm_set_free(&s);
+		check(stm_set_build(&s, &l, inst, n, 1, NULL, 0, ""), "no first packs");
+		check(s.ntab[STM_TAB_INSTALLED] == n && !s.ntab[STM_TAB_APPS], "no downloads with an empty list");
+		stm_set_free(&s);
+	}
+	check(stm_set_build(&s, &l, inst, n, 1, STICK, 1, NULL), "the set again, for a handheld with a stick");
 	check(s.ntab[STM_TAB_GAMES] == 2, "Games on a handheld with a stick has the game that needs one");
+	/* Each handheld by what it has (plat_app_needs) */
+	check(offered(&l, "", "alpha charlie echo"), "a handheld with no stick and no video: neither app that needs one");
+	check(offered(&l, "video", "alpha charlie echo tidewater"), "one that plays video and has no stick: the app that needs video");
+	check(offered(&l, "stick", "alpha bravo charlie echo"), "one with a stick and no video: no app that needs video");
+	check(offered(&l, "stick video", "alpha bravo charlie echo tidewater vista"), "one with both: the game that needs both");
+	check(offered(&l, "lantern stick vide videos video-2", "alpha bravo charlie echo"),
+	      "a word nobody knows is on no handheld, and part of a word is not the word");
+	{
+		stm_question q;
+
+		check(stm_question_of(app_of(&s, "bravo"), 0, 0, &q) && q.n == 0 && q.consent.words == 0 && q.consent.build == 2,
+		      "an app that asks for nothing: no row, and a consent with no word for its build");
+	}
 	stm_set_free(&s);
-	check(stm_set_build(&s, NULL, inst, n, 1, NULL, 0) && s.ntab[STM_TAB_INSTALLED] == 6 && !s.ntab[STM_TAB_GAMES] &&
+	check(stm_set_build(&s, NULL, inst, n, 1, NULL, 0, NULL) && s.ntab[STM_TAB_INSTALLED] == 6 && !s.ntab[STM_TAB_GAMES] &&
 	      !s.ntab[STM_TAB_TOOLS], "with no list: the card's apps alone");
 	check(app_of(&s, "delta") && app_of(&s, "delta")->kind == STM_STOPPED && app_of(&s, "alpha")->kind == STM_OPEN,
 	      "and a stop is still a stop, while an update with no list to come from is none");
@@ -417,7 +491,7 @@ static void the_whole_card(const char *card)
 	inst[1] = item("mike", "2.9", APPSTATE_UPDATE, false, false);
 	snprintf(inst[1].asks[0].what, sizeof inst[1].asks[0].what, "card");
 	inst[1].nasks = 1;
-	check(stm_set_build(&s, &l, inst, 2, 1, NULL, 0), "the set is built");
+	check(stm_set_build(&s, &l, inst, 2, 1, NULL, 0, NULL), "the set is built");
 	{
 		const stm_app *juliet = app_of(&s, "juliet"), *kilo = app_of(&s, "kilo"), *lima = app_of(&s, "lima");
 		const stm_app *mike = app_of(&s, "mike");
@@ -493,6 +567,20 @@ static void by_itself(void)
 	stm_resume r = { 0 };
 	stm_auto a = { 0 };
 	stm_again g = { 0 };
+	{
+		stm_auto late = { .net_was = true, .started = 1000000, .refreshed = 1000010 };
+		check(!stm_auto_due(&late, true, false, 1086400) &&
+		      stm_auto_due(&late, true, false, 1086410), "the worker reached the catalog ten seconds after launch");
+		late.refreshed = 1087010;
+		check(!stm_auto_due(&late, true, false, 1172810) &&
+		      stm_auto_due(&late, true, false, 1173410), "manual refresh starts a new catalog day");
+		late.refreshed = 1173420;
+		late.due = true;
+		check(stm_auto_due(&late, true, false, 1259800) &&
+		      !stm_auto_due(&late, true, false, 1259820) &&
+		      stm_auto_due(&late, true, false, 1260100), "a waiting update keeps the five-minute floor without losing a day");
+	}
+
 
 	check(!stm_resume_due(&r, false, false, 1000), "a download that waits: nothing with no network");
 	check(stm_resume_due(&r, true, false, 2000), "the network comes: it goes on at once");

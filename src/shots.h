@@ -181,6 +181,7 @@ extern int shot_tour_other;  /* --tour-other stick|select: Settings landed by th
 extern int shot_tour_demo;   /* --tour-demo MS: the screensaver step, the focused one shown MS ago */
 extern int shot_tour_short;  /* --tour-short MS: Record a Game let go too soon */
 extern int shot_tour_held;   /* --tour-held MS: Leave a Game's MENU, the unlock's hold */
+extern int shot_tour_game;   /* --tour-game menu|sheet|return: a game exercise at that stage, at rest */
 extern bool shot_tour_music;
 extern bool shot_tour_ids;   /* --tour-ids: each key in its own color (td_ids) */
 extern int shot_fn_volume;
@@ -188,6 +189,7 @@ extern int shot_theme;
 extern int shot_home;
 extern const char *shot_lang;
 extern const char *shot_tapewords;    /* the file of a rewind's words to write, and nothing else */
+extern const char *shot_clipcontrols[2];  /* the file of a clip's controls to write, and nothing else; and the clip's name */
 extern int shot_cheer;
 extern const char *shot_songpop;
 /* --card2 NAME: the second card as a shot shows it (DESIGN.md "A second

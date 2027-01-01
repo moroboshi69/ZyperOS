@@ -106,6 +106,20 @@ static void *present_thread(void *arg)
 		hud_style hud_st;
 
 		if (g_pending < 0 && !g_want_blank && !g_capture_path) {
+			/* No swap, no core framebuffer and no GPU fence for a change
+			 * to the separate panel layer over a still picture. */
+			if (g_rec_dirty) {
+				g_rec_dirty = false;
+				if (g_front >= 0 && !g_frames[g_front].plain) {
+					g_rec_drawing = true;
+					pthread_mutex_unlock(&g_mx);
+					PRESENT_SIGN();
+					pthread_mutex_lock(&g_mx);
+					g_rec_drawing = false;
+				}
+				pthread_cond_broadcast(&g_idle);
+				continue;
+			}
 			pthread_cond_wait(&g_cv, &g_mx);
 			continue;
 		}
@@ -124,6 +138,7 @@ static void *present_thread(void *arg)
 		}
 
 		if (g_want_blank) {
+			g_rec_dirty = false;
 			g_want_blank = false;
 			g_blanking = true;
 			pthread_mutex_unlock(&g_mx);
@@ -138,6 +153,7 @@ static void *present_thread(void *arg)
 			continue;
 		}
 
+		g_rec_dirty = false;
 		frame = g_pending;
 		g_pending  = -1;
 		g_inflight = frame;
@@ -270,6 +286,7 @@ static void drain(void)
 	pthread_mutex_lock(&g_mx);
 	while (g_thread_running &&
 	       (g_pending >= 0 || g_inflight >= 0 || g_want_blank || g_blanking ||
+	        g_rec_dirty || g_rec_drawing ||
 	        g_capture_path))
 		pthread_cond_wait(&g_idle, &g_mx);
 	pthread_mutex_unlock(&g_mx);
@@ -490,9 +507,8 @@ void PORT_FN(border)(const uint8_t *bgra, int w, int h)
 	free(copy);
 }
 
-void PORT_FN(overlay)(const uint8_t *bgra, int w, int h, unsigned ms)
+static void overlay_set(const uint8_t *bgra, int w, int h, unsigned ms)
 {
-	pthread_mutex_lock(&g_mx);
 	if (!bgra || ms == 0 || w <= 0 || h <= 0) {
 		g_ov = NULL;
 		g_ov_until = 0;
@@ -505,6 +521,25 @@ void PORT_FN(overlay)(const uint8_t *bgra, int w, int h, unsigned ms)
 		g_ov_h = h;
 		g_ov_until = diatom_port_now_us() + (uint64_t)ms * 1000ull;
 		g_ov_dirty = true;
+	}
+}
+
+void PORT_FN(overlay)(const uint8_t *bgra, int w, int h, unsigned ms)
+{
+	pthread_mutex_lock(&g_mx);
+	overlay_set(bgra, w, h, ms);
+	g_ov_controls = false;
+	pthread_mutex_unlock(&g_mx);
+}
+
+void PORT_FN(controls)(const uint8_t *bgra, int x, int y, int w, int h)
+{
+	pthread_mutex_lock(&g_mx);
+	if (bgra || g_ov_controls) {
+		overlay_set(bgra, w, h, OV_STAYS);
+		g_ov_controls = bgra != NULL;
+		g_ov_x = x;
+		g_ov_y = y;
 	}
 	pthread_mutex_unlock(&g_mx);
 }
@@ -529,11 +564,33 @@ static void release_frames(void)
 	pthread_mutex_unlock(&g_mx);
 }
 
+/* The frame still waiting for the one before it to reach the panel, dropped:
+ * the launcher shows the game's last frame itself (the preview), and waiting
+ * for this one to be drawn and flipped first held it back a whole refresh.
+ * Only over a frame of the game's: neither its first one nor one over a
+ * loading picture. */
+static void drop_waiting(void)
+{
+	int over;
+
+	pthread_mutex_lock(&g_mx);
+	over = mailbox_under(g_front, g_inflight, __atomic_load_n(&g_on_glass, __ATOMIC_RELAXED));
+	if (g_pending >= 0 && over >= 0 && !g_frames[over].plain) {
+		/* Said drawn, for the core's next one (gpu_take_slot) */
+		if (g_frames[g_pending].gpu) g_gpu_blitted = g_frames[g_pending].seq;
+		drop_fence(g_pending);
+		g_pending = -1;
+		pthread_cond_broadcast(&g_idle);
+	}
+	pthread_mutex_unlock(&g_mx);
+}
+
 void PORT_FN(present_stop)(diatom_park park)
 {
 	bool was_presenting;
 
 	if (!g_thread_running) return;
+	if (park == DIATOM_PARK_KEEP) drop_waiting();
 	/* A Vulkan core's frame that comes from its own thread after this is
 	 * held: shown, it would take the display back from the launcher */
 	pthread_mutex_lock(&g_mx);

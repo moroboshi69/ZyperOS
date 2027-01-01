@@ -118,7 +118,7 @@ ko = VHS 효과
 ru = Эффект VHS
 
 [speed.alone]
-note = A switch: L2 rewinds and R2 fast forwards with no SELECT held, in the games that do not use them. Title Case where English writes one.
+note = A row: L2 rewinds and R2 fast forwards with no SELECT held. Its value is slots.auto (by the system), menu.on_title or menu.off_title. Title Case where English writes one.
 en = L2 and R2 Alone
 zh-Hans = 单独使用 L2 和 R2
 es = L2 y R2 solos
@@ -242,6 +242,48 @@ it = Senza tenere SELECT.
 vi = Không cần giữ SELECT.
 ko = SELECT 없이 사용합니다.
 ru = Без удержания SELECT.
+
+[speed.alone_auto_note]
+note = The line under the list on speed.alone for every game where it is slots.auto: on for the systems whose games do not need L2 and R2 (NES, Game Boy Advance), off for the rest (PlayStation).
+en = Auto: on where they are free.
+zh-Hans = 自动：游戏不需要它们时开启。
+es = Auto: sí si el juego no los usa.
+pt-BR = Auto: sim se o jogo não os usa.
+fr = Auto : si le jeu s’en passe.
+de = Auto: an, wenn sie frei sind.
+ja = 自動：ゲームで不要ならオン。
+it = Auto: se il gioco non li usa.
+vi = Tự động: khi game không cần.
+ko = 자동: 게임이 안 쓰면 켜짐
+ru = Авто: если они не нужны игре.
+
+[speed.alone_on_note]
+note = The line under the list on speed.alone for every game where it is On: L2 and R2 then rewind and fast forward in every game, so the games that play with the two buttons go without them. "them" is L2 and R2. PS1 and N64 are the systems' names on the shelf, the same in every language. Not that the function does not work there.
+en = PS1 and N64 games lose them.
+zh-Hans = PS1、N64 游戏会失去这两键。
+es = Juegos de PS1 y N64 los pierden.
+pt-BR = Jogos de PS1 e N64 os perdem.
+fr = Les jeux PS1 et N64 les perdent.
+de = PS1- und N64-Spielen fehlen sie.
+ja = PS1・N64はこの2つを失います。
+it = I giochi PS1 e N64 li perdono.
+vi = Trò chơi PS1, N64 mất hai nút.
+ko = PS1·N64는 두 버튼을 잃습니다.
+ru = В играх PS1 и N64 их не будет.
+
+[speed.alone_used_note]
+note = The line under the list on speed.alone for a system whose games play with L2 or R2 (PlayStation, Doom): with it on, those buttons do not reach the game.
+en = Games here use these buttons.
+zh-Hans = 这里的游戏会用到这些键。
+es = Los juegos usan estos botones.
+pt-BR = Os jogos usam estes botões.
+fr = Les jeux utilisent ces boutons.
+de = Spiele brauchen diese Tasten.
+ja = ゲームが使うボタンです。
+it = I giochi usano questi tasti.
+vi = Trò chơi dùng các nút này.
+ko = 게임에서 쓰는 버튼입니다.
+ru = Игры используют эти кнопки.
 
 [speed.last]
 note = A row: as a game goes on from its save, its last seconds are played first as a tape, as a TV series begins. Title Case where English writes one.
@@ -509,6 +551,20 @@ vi = Đến bản lưu hoặc dấu
 ko = 저장이나 표시로
 ru = К сохранению или метке
 
+[speed.g_clip]
+note = Button Guide: X while Rewind is held.
+en = Save a Clip
+zh-Hans = 保存片段
+es = Guardar un clip
+pt-BR = Salvar um clipe
+fr = Enregistrer un clip
+de = Clip sichern
+ja = クリップを保存
+it = Salva una clip
+vi = Lưu đoạn clip
+ko = 클립 저장
+ru = Сохранить клип
+
 [speed.g_undo]
 note = Button Guide: the rewind taken back.
 en = Undo the Rewind
@@ -522,20 +578,6 @@ it = Annulla
 vi = Hoàn tác
 ko = 되감기 취소
 ru = Отменить перемотку
-
-[speed.g_video]
-note = Button Guide: the tape as a video.
-en = Save as a Video
-zh-Hans = 保存为视频
-es = Guardar como video
-pt-BR = Salvar como vídeo
-fr = Enregistrer en vidéo
-de = Als Video sichern
-ja = 動画で保存
-it = Salva come video
-vi = Lưu thành video
-ko = 영상으로 저장
-ru = Сохранить видео
 
 [speed.g_cut]
 note = Button Guide: a loaded save or a reset taken back, by rewinding past it.
@@ -663,6 +705,20 @@ vi = Lên là lùi, xuống là tiến.
 ko = 위는 뒤로, 아래는 앞으로
 ru = Вверх - назад, вниз - вперед.
 
+[speed.g_clip_note]
+note = The line under speed.g_clip. Album is the home's, as album.txt names it.
+en = The last 30 seconds, in Album.
+zh-Hans = 最后 30 秒，存入相册。
+es = Últimos 30 segundos, en Álbum.
+pt-BR = Últimos 30 segundos, no Álbum.
+fr = 30 dernières secondes, Album.
+de = Letzte 30 Sekunden, im Album.
+ja = 最後の30秒をアルバムへ。
+it = Ultimi 30 secondi, in Album.
+vi = 30 giây cuối, trong Album.
+ko = 마지막 30초를 앨범에.
+ru = Последние 30 секунд, в Альбоме.
+
 [speed.g_undo_note]
 note = The line under speed.g_undo.
 en = Goes back to where you were.
@@ -676,20 +732,6 @@ it = Torna dov'eri.
 vi = Về chỗ cũ.
 ko = 있던 곳으로 돌아갑니다.
 ru = Возвращает, где вы были.
-
-[speed.g_video_note]
-note = The line under speed.g_video.
-en = Saves the tape so far.
-zh-Hans = 保存到目前为止的内容。
-es = Guarda la cinta hasta aquí.
-pt-BR = Salva a fita até aqui.
-fr = Enregistre la bande.
-de = Sichert das Band bis hier.
-ja = ここまでを保存。
-it = Salva il nastro fin qui.
-vi = Lưu phần đã quay.
-ko = 지금까지를 저장합니다.
-ru = Сохраняет запись до сих пор.
 
 [speed.g_cut_note]
 note = The line under speed.g_cut.

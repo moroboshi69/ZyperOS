@@ -142,7 +142,7 @@ static int pages_naming(const char *button)
 static void quick_settings(void)
 {
 	static const struct { ctl_page page; const char *key; } AT[] = {
-		{ CTL_ANYWHERE, "SELECT" }, { CTL_GAME, "MENU, SELECT" },
+		{ CTL_ANYWHERE, "SELECT" }, { CTL_GAME, "MENU, MENU" },
 	};
 	size_t k;
 	int i;
@@ -302,12 +302,48 @@ static void horizontal_controls(void)
 	   "up and down jump by letter, or 3 systems by release date");
 }
 
+static const char *value_of(ctl_page p, const char *key)
+{
+	static menu_row rows[CTL_MAX_ROWS];
+	int n = ctl_rows(p, rows);
+
+	for (int i = 0; i < n; i++)
+		if (rows[i].label && !strcmp(rows[i].label, key)) return rows[i].value;
+	return "";
+}
+
+/* Album's page has the buttons its Shortcuts gave it, and the videos' pages
+ * the shared player's: held, L2 and R2 run back and forward in both, and one
+ * picture at a time and slow motion are a clip's alone */
+static void album_and_clips(void)
+{
+	static const char *const ZOOM[] = { "START", "R1" }, *const TURN[] = { "L2", "L1" };
+	static const char *const WAS_ZOOM[] = { "L2", "R2" }, *const WAS_TURN[] = { "L1", "R1" };
+	menu_row rows[CTL_MAX_ROWS];
+	char keys[CTL_KEYS_MAX];
+	int n;
+
+	printf("Album's page and a clip's\n");
+	ck(!strcmp(value_of(CTL_ALBUM, "Y"), "Sort By") && !strcmp(value_of(CTL_ALBUM, "X"), "Details"), "Y is Sort By, X is Details");
+	ck(!strcmp(value_of(CTL_ALBUM, "L2/R2"), "Zoom") && !strcmp(value_of(CTL_ALBUM, "L1/R1"), "Tab or day"), "the shortcuts as they ship");
+	ck(value_of(CTL_ALBUM, "START")[0], "START is the slideshow");
+	ctl_set_album(ZOOM, TURN, false);
+	ck(!strcmp(value_of(CTL_ALBUM, "START/R1"), "Zoom") && !strcmp(value_of(CTL_ALBUM, "L2/L1"), "Tab or day"), "the shortcuts a player changed");
+	ck(!value_of(CTL_ALBUM, "START")[0], "no slideshow on a START that zooms");
+	n = ctl_rows(CTL_ALBUM, rows);
+	for (int i = 0; i < n; i++) ck(ctl_keys_of(rows[i].label, keys, sizeof keys), rows[i].label);
+	ctl_set_album(WAS_ZOOM, WAS_TURN, true);
+	ck(!strcmp(value_of(CTL_MP4, "L2/R2"), "Rewind, fast forward") && !strcmp(value_of(CTL_CLIP, "L2/R2"), "Rewind, fast forward"), "L2 and R2 on a video");
+	ck(!strcmp(value_of(CTL_MP4, "X"), "Details") && !value_of(CTL_MP4, "MENU, X")[0], "X on MP4's page");
+	ck(!strcmp(value_of(CTL_CLIP, "Y"), "Slow motion") && !strcmp(value_of(CTL_CLIP, "Left/Right"), "Jump, or one picture"), "a clip's own two");
+}
+
 static void pages_are_named(void)
 {
 	int p, q;
 
 	printf("the pages\n");
-	ck(CTL_PAGES == 6, "six pages");
+	ck(CTL_PAGES == 8, "eight pages");
 	for (p = 0; p < CTL_PAGES; p++) {
 		ck(ctl_page_name((ctl_page)p) && ctl_page_name((ctl_page)p)[0],
 		   "every page is named");
@@ -717,7 +753,9 @@ static void in_a_game(void)
 			{ "SFC", "sfc", "snes9x", true }, { "32X", "32x", "picodrive", true },
 			{ "PS1", "chd", "pcsx_rearmed", false }, { "NDS", "nds", "dsperate", false },
 			{ "WS", "ws", "mednafen_wswan", false }, { "VB", "vb", "mednafen_vb", false },
-			{ "A5200", "a52", "a5200", false }, { "SATURN", "chd", "yabasanshiro", false },
+			{ "A5200", "a52", "a5200", true }, { "SATURN", "chd", "yabasanshiro", false },
+			{ "A2600", "a26", "stella2014", false }, { "3DO", "chd", "opera", true },
+			{ "WSC", "wsc", "mednafen_wswan", false },
 		};
 		ctl_game g = { "GBA", "Game Boy Advance", "GBA", "", turbo_of("GBA"), "gba" };
 		seen_row all[64];
@@ -729,6 +767,12 @@ static void in_a_game(void)
 			         T_[t].free ? "free" : "the game's");
 			ck(ctl_free_triggers(T_[t].tag, T_[t].ext, T_[t].core) == T_[t].free, msg);
 		}
+		/* On takes nothing from these games: neither button does anything
+		 * there. The Naomi has games with eight buttons. */
+		ck(ctl_spare_triggers("DC") && ctl_spare_triggers("PSP"), "Dreamcast and PSP games have nothing on L2 and R2");
+		ck(ctl_spare_triggers("GW"), "nor have Game & Watch games");
+		ck(!ctl_spare_triggers("PS1") && !ctl_spare_triggers("N64") && !ctl_spare_triggers("NAOMI") &&
+		   !ctl_spare_triggers("A2600") && !ctl_spare_triggers(NULL), "PlayStation, N64, Naomi and Atari 2600 games may");
 		ctl_set_alone("Rewind", "Fast Forward");
 		n = game_rows(&g, all, 64, NULL);
 		ck(!says(all, n, "L2/R2", "Turbo L/R") && !says(all, n, "L2", "Turbo L"),
@@ -909,6 +953,7 @@ int main(void)
 	legends_are_one_form();
 	favorite_is_x_then_y();
 	horizontal_controls();
+	album_and_clips();
 	for (int d = 0; d < 2; d++) {
 		pixel = d == 1;
 		chords = pixel ? &device_profile_pixel2.chords : &device_profile_brick.chords;
