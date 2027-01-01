@@ -96,6 +96,7 @@ An iPhone with iOS 27 therefore plays on `https://zyperos.com/play/`. This is th
 - On the hotspot and the USB cable, the QR code opens the handheld's page. An iPhone that is too slow there asks for the other code, and the handheld shows it.
 - The code after the `#` has the system, the way, the handheld's address and ports, the key and the SHA-256 of its certificate. A browser does not send it to a server.
 - The page connects to the handheld with WebRTC and a data channel. The browser refuses another certificate. The handheld answers only a check that the key signed, and the page then sends `JOIN` with the key.
+- Anybody can make a code, so the page takes only the addresses that a handheld takes for its own: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 and 169.254.0.0/16. For any other address it opens nothing and asks for a new scan. On a network with a public address, the handheld starts no multiplayer session.
 - The site gets no game, key, address or radio data. Its content security policy permits only its own files.
 - After the first visit, the phone keeps the page and opens it without internet. Safari removes it after seven days of browsing without a visit to it.
 - A newer page takes effect on the next visit. If the page cannot read a code, it gets the newer page or says that it is too old.

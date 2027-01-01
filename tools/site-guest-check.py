@@ -5,7 +5,8 @@
 The page is built as the site builds it (mk/site_guest.py) and served with its
 own rule of _headers. Chrome is given Safari's name where the page has to stay:
 the two differ in speed there, not in what the page does. No game of anybody,
-no network outside loopback.
+no network outside loopback. The site's page takes no code for loopback, so the
+copies that meet the broker here do.
 """
 import argparse
 import base64
@@ -87,25 +88,27 @@ class Site:
 
 
 def build(folder, version=1):
-    """The page as the site has it. A later version reads only its own code here."""
+    """The page as the site has it, but that it takes loopback for a home's
+    network, and reads only its own version's code. Version 0: the very page."""
     shutil.rmtree(folder / 'play', ignore_errors=True)
     shutil.copytree(ROOT / 'design/fonts/web', folder / 'fonts', dirs_exist_ok=True)
     shutil.copyfile(ROOT / 'site/_headers', folder / '_headers')
     own = ROOT / 'site/play'
-    if version != 1:
+    if version:
         own = folder.parent / f'own{version}'
-        shutil.copytree(own.parent / 'own1' if (own.parent / 'own1').is_dir() else ROOT / 'site/play', own)
+        shutil.copytree(ROOT / 'site/play', own)
         text = (own / 'start.js').read_text(encoding='utf-8')
-        for was in ('KNOWN = 1', 'code[0] !== 1'):
+        for was, here in (('LOCAL = [', "LOCAL = ['127.0.0.0/8', "), ('KNOWN = 1', f'KNOWN = {version}'),
+                          ('code[0] !== 1', f'code[0] !== {version}')):
             assert text.count(was) == 1, was
-            text = text.replace(was, was[:-1] + str(version))
+            text = text.replace(was, here)
         (own / 'start.js').write_text(text, encoding='utf-8')
     site_guest.OWN = own
     site_guest.build(folder)
 
 
-def code(port, direct, key, mark, version=1, system=6, way=0):
-    raw = bytes([version, system, way, 127, 0, 0, 1]) + struct.pack('!HH', port, direct) + bytes.fromhex(key + mark)
+def code(port, direct, key, mark, version=1, system=6, way=0, ip='127.0.0.1'):
+    raw = bytes([version, system, way]) + socket.inet_aton(ip) + struct.pack('!HH', port, direct) + bytes.fromhex(key + mark)
     return base64.urlsafe_b64encode(raw).decode().rstrip('=')
 
 
@@ -218,6 +221,46 @@ def nothing(site, browser):
             assert t.js(LINE) and not t.js('location.hash')
             clean(t)
     print('site guest: no code, or a broken one, asks for the scan')
+
+
+def ranges():
+    """The handheld's own rule for a local address (src/zypernet/broker.c), but for loopback"""
+    text = (ROOT / 'src/zypernet/broker.c').read_text(encoding='utf-8')
+    rule = re.search(r'static bool local_ip\(struct in_addr a\)\n\{.*?\n\}', text, re.S)[0]
+    nets = [(int(shift), int(value, 0)) for shift, value in re.findall(r'ip >> (\d+) == (\w+)', rule)]
+    assert len(nets) == rule.count('==') and (24, 127) in nets, rule
+    return [(value << shift, (value + 1 << shift) - 1) for shift, value in nets if (shift, value) != (24, 127)]
+
+
+def addresses(folder, browser):
+    """Anybody can make a code. It takes nobody to a server on the internet"""
+    build(folder, 0)
+    page = Site(folder)
+    name = lambda number: socket.inet_ntoa(struct.pack('!I', number))
+    nets = ranges()
+    good = {name(n) for net in nets for n in net}
+    bad = {name(n) for first, last in nets for n in (first - 1, last + 1)} | {
+        '0.0.0.0', '127.0.0.1', '8.8.8.8', '100.64.0.1', '100.127.255.254', '203.0.113.7', '224.0.0.1', '255.255.255.255'}
+    assert len(nets) == 4 and not good & bad
+    # Each way out of the page is written down, and goes nowhere
+    watch = """window.sent = []; window.peers = [];
+        navigation.addEventListener('navigate', e => {
+            if (!e.destination.sameDocument) { sent.push(e.destination.url); e.preventDefault(); } });
+        window.RTCPeerConnection = class extends RTCPeerConnection {
+            constructor(...all) { super(...all); this.at = peers.push('') - 1; }
+            setRemoteDescription(d) { peers[this.at] = / udp \\d+ ([\\d.]+) /.exec(d.sdp)[1]; return new Promise(() => {}); } };"""
+    for apple in (False, True):
+        with tab(browser, apple) as t:
+            t.dt.call('Page.addScriptToEvaluateOnNewDocument', source=watch)
+            for ip in sorted(good | bad):
+                go(t, page.url + '#' + code(8080, 9, '12' * 16, '34' * 32, ip=ip))
+                if ip in bad: assert t.until(f"{STAGE} === 'scan' && !location.hash", 20), (ip, t.js(STAGE), t.js('sent'), t.js('peers'))
+                elif apple: assert t.until('peers[0]', 20), (ip, t.js(STAGE))
+                else: assert t.until('sent.length', 20), (ip, t.js(STAGE))
+                want = [[], []] if ip in bad else [[], [ip]] if apple else [[f'http://{ip}:8080/ds/#' + '12' * 16], []]
+                assert [t.js('sent'), t.js('peers')] == want, (ip, apple, t.js('sent'), t.js('peers'))
+    page.off()
+    print(f'site guest: a code for one of {len(bad)} other addresses opens nothing, as the handheld takes none of them')
 
 
 def kept(site, browser, tmp, program):
@@ -443,6 +486,8 @@ if __name__ == '__main__':
         try:
             launcher_code(site, app)
             nothing(site, app)
+            (temp / 'real').mkdir()
+            addresses(temp / 'real', app)
             if opts.broker:
                 others(site, app, temp, opts.broker)
                 slow(app, temp, opts.broker)

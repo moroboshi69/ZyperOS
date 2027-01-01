@@ -257,6 +257,16 @@ def kept():
             assert check(addr)[0] == 200, 'a phone in the game loses its network'
 
 
+def elsewhere():
+    # A public address of the handheld's own, as some schools give, or one of
+    # a provider's: no session, so no code that the page would have to refuse.
+    with tempfile.TemporaryDirectory() as d:
+        for ip in ('203.0.113.5', '100.64.0.5', '172.32.0.1'):
+            p = subprocess.run([BIN, '--phone', '--bind', ip, '--port', '0', '--dir', d, '--web', d, '--rom', d + '/x.nds'],
+                               stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
+            assert p.stdout == b'ERROR network\n', (ip, p.stdout)
+
+
 def room(zipped=False, decline=False, corrupt=False):
     with server(zipped=zipped) as (p, addr, token, pin, d), ws(addr) as s:
         join(p, s, token if zipped else pin)
@@ -371,6 +381,7 @@ if __name__ == '__main__':
     slow_phone()
     data_channel()
     kept()
+    elsewhere()
     room(corrupt=True)
     for zipped in (False, True):
         for decline in (False, True):
