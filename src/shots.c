@@ -217,6 +217,7 @@ static void popup_art(const char *popup, int *art, int *tone)
 		{ "corestate", TOASTART_CASSETTE, TOAST_PLAIN },
 		{ "bios", TOASTART_CASSETTE, TOAST_PLAIN },
 		{ "battsave", TOASTART_BATTERY_LOW, TOAST_WARNING },
+		{ "multiplayer_radio", TOASTART_WIFI_3, TOAST_PLAIN },
 		{ "player2_joined", TOASTART_PAD, TOAST_DONE },
 		{ "player2", TOASTART_PAD, TOAST_PLAIN },
 		{ "link_lost", TOASTART_LINK_LOST, TOAST_FAILED },
@@ -3434,6 +3435,9 @@ static void shot_compose_once(app *a)
 			/* ...a friend's phone took player 2 from Same Buttons */
 			shot_notice_head = T(S_PLAYER2_SAME);
 			snprintf(pbody, sizeof pbody, "%s", T(S_MENU_OFF_TITLE));
+		} else if (!strcmp(shot_popup, "multiplayer_radio")) {
+			shot_notice_head = T(S_MULTIPLAYER_ROW);
+			snprintf(pbody, sizeof pbody, "%s", T(S_MULTIPLAYER_RADIO_TIP));
 		} else if (!strcmp(shot_popup, "player2_hint")) {
 			/* A known two-player game or a live multiplayer signal. */
 			shot_notice_head = T(S_MULTIPLAYER_ROW);

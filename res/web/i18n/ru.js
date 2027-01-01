@@ -35,6 +35,8 @@ window.ZYPEROS_STRINGS = {
   "play.ds.layout_focus": "Верхний в фокусе",
   "play.ds.layout_single": "Один",
   "play.ds.swap": "Поменять экраны",
+  "play.ds.connected": "Устройства подключены",
+  "play.ds.wireless": "В игре откройте локальную беспроводную связь. Один игрок создаёт игру, другой присоединяется.",
   "play.ds.prepare": "Подготовка эмулятора",
   "play.ds.verify": "Проверка игры",
   "play.ds.boot": "Запуск эмулятора",

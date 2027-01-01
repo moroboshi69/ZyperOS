@@ -35,6 +35,8 @@ window.ZYPEROS_STRINGS = {
   "play.ds.layout_focus": "Superior grande",
   "play.ds.layout_single": "Una sola",
   "play.ds.swap": "Invertir pantallas",
+  "play.ds.connected": "Dispositivos conectados",
+  "play.ds.wireless": "Elijan el modo inalámbrico local en el juego. Uno crea la partida y el otro se une.",
   "play.ds.prepare": "Preparando el emulador",
   "play.ds.verify": "Verificando el juego",
   "play.ds.boot": "Iniciando el emulador",

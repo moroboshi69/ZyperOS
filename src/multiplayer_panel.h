@@ -11,9 +11,9 @@
 enum {
 	MP_PAGE_ROOMS = 1, MP_PAGE_LIVE = 2, MP_PAGE_WARN = 4, MP_PAGE_PHONE = 8,
 	MP_PAGE_WAIT = 16, MP_PAGE_HOT = 32, MP_PAGE_PRIVATE = 64,
-	MP_PAGE_COUNT = 128, MP_TIME_SHIFT = 8
+	MP_PAGE_COUNT = 128, MP_PAGE_SINGLE = 256, MP_TIME_SHIFT = 9
 };
-enum { MP_HEAD, MP_GAME, MP_NOTE, MP_ART, MP_NET, MP_FIRST };
+enum { MP_HEAD, MP_GAME, MP_NOTE, MP_ART, MP_NET, MP_GUEST, MP_FIRST };
 void multiplayer_panel(app *a, const char *heading, const menu_row *rows, int n,
                        int sel, unsigned look, mm_pose pose);
 void multiplayer_panel_fresh(void);

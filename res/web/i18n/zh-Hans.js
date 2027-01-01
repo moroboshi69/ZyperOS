@@ -35,6 +35,8 @@ window.ZYPEROS_STRINGS = {
   "play.ds.layout_focus": "上屏放大",
   "play.ds.layout_single": "单屏",
   "play.ds.swap": "交换屏幕",
+  "play.ds.connected": "设备已连接",
+  "play.ds.wireless": "在游戏中选择本地无线联机。一人创建房间，另一人加入。",
   "play.ds.prepare": "正在准备模拟器",
   "play.ds.verify": "正在校验游戏",
   "play.ds.boot": "正在启动模拟器",

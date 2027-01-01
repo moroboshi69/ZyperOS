@@ -188,6 +188,8 @@ KNOWN = {
     "p2page.c:p2_rows": "see p2panel.c:p2panel_draw",
     # Multiplayer. Addresses bind the broker. The phone page shows them
     # under codepage_draw's closed-page mark. The keyboard hides relay input.
+    "multiplayer_screen.c:stream_ready": "no: checks the local interface without drawing any address",
+    "multiplayer_screen.c:link_error": "no: checks for Wi-Fi without showing the address",
     "multiplayer_screen.c:session": "no: checks interfaces and passes addresses to the broker",
     "multiplayer_screen.c:handhelds": "see keyboard.c:kb_draw",
     "multiplayer_screen.c:phone_code": "see codepage.c:codepage_draw",
@@ -410,7 +412,8 @@ FETCHES = {
     "immichvid.c:where": 3,                    # the request itself, not drawn
     "share_screen.c:to_list": 3,               # only a name with Share Games' prefix
     "player2_screen.c:p2_view_now": 6,
-    "multiplayer_screen.c:session": 3,
+    "multiplayer_screen.c:session": 2,
+    "multiplayer_screen.c:stream_ready": 2,
     "sync_screen.c:devices_build": 2,
     "sync_screen.c:page_build": 2,
     "sync_screen.c:device_value": 2,

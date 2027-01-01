@@ -139,3 +139,31 @@ it = Inverti schermi
 vi = Đổi màn hình
 ko = 화면 바꾸기
 ru = Поменять экраны
+
+[play.ds.connected]
+note = The devices can exchange radio traffic. The players must still join each other inside the game.
+en = Devices connected
+zh-Hans = 设备已连接
+es = Dispositivos conectados
+pt-BR = Dispositivos conectados
+fr = Appareils connectés
+de = Geräte verbunden
+ja = 端末が接続されました
+it = Dispositivi connessi
+vi = Đã kết nối hai thiết bị
+ko = 기기 연결됨
+ru = Устройства подключены
+
+[play.ds.wireless]
+note = Local Wireless is the game's local Nintendo DS wireless mode. Either player can host the in-game session.
+en = Open Local Wireless in the game. One player hosts. The other joins.
+zh-Hans = 在游戏中选择本地无线联机。一人创建房间，另一人加入。
+es = Elijan el modo inalámbrico local en el juego. Uno crea la partida y el otro se une.
+pt-BR = Abram o modo sem fio local no jogo. Um jogador cria a partida e o outro entra.
+fr = Ouvrez le mode sans fil local du jeu. Un joueur crée la partie, l’autre la rejoint.
+de = Öffnet im Spiel den lokalen Funkmodus. Einer erstellt die Partie, der andere tritt bei.
+ja = ゲーム内でローカル通信を選びます。片方が部屋を作り、もう片方が参加します。
+it = Aprite la modalità wireless locale nel gioco. Un giocatore crea la partita, l’altro si unisce.
+vi = Chọn chế độ không dây cục bộ trong trò chơi. Một người tạo phòng, người kia tham gia.
+ko = 게임에서 로컬 통신을 여세요. 한 명이 방을 만들고 다른 한 명이 참가하세요.
+ru = В игре откройте локальную беспроводную связь. Один игрок создаёт игру, другой присоединяется.

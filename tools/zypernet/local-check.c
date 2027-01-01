@@ -28,20 +28,24 @@
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "local:%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 
 const char *P_ROOT = "/fake";
-static const uint32_t offsets[S_COUNT];
+static const uint32_t offsets[S_COUNT] = {
+	[S_MULTIPLAYER_PROGRESS] = 5, [S_MULTIPLAYER_RADIO_TIP] = 11, [S_MULTIPLAYER_TEMPORARY] = 15
+};
 const uint32_t *i18n_off = offsets;
-const char *i18n_blob = "text";
+const char *i18n_blob = "text\0radio\0tip\0temporary";
+noticeq g_nq;
 volatile sig_atomic_t want_quit;
 ctl_game_state g_ctl_game;
 bool g_ctl_close_menu;
 
-enum scenario { OK, NO_PAD, NO_SUPPORT, SEND_FAIL, CANCEL, POWER, CONTINUE, QUIT, CORE_LOST, CRASH_EXIT, DS_CONTROLS };
+enum scenario { OK, NO_PAD, NO_SUPPORT, SEND_FAIL, CANCEL, POWER, CONTINUE, QUIT, CORE_LOST, CRASH_EXIT, DS_CONTROLS, DS_EARLY_EXIT };
 static struct {
 	enum scenario test;
 	mp_local_mode mode;
 	int run, pause, resume, stop, waits, end, released, errors, setup;
 	bool cleared, idle, power, off, busy, held, paused, swapped, stylus;
-	int input, changes;
+	bool host, picture;
+	int input, changes, tips, menus;
 	char keys[256], dir[128];
 } t;
 
@@ -65,7 +69,9 @@ bool plat_resident_send(const plat_game_run *r)
 	snprintf(name, sizeof name, "/fake/cores/%s_libretro.so", p->core);
 	CHECK(!strcmp(name, r->core));
 	if (t.mode == MP_WIRELESS) {
-		const char *base = "paused=1\ttemporary=1\tscreens=2\tradio=/tmp/zn-test/play.sock\tseat=1\tsaves=";
+		char base[128];
+		snprintf(base, sizeof base, "paused=1\ttemporary=1\tscreens=2\tradio=/tmp/zn-test/play.sock\tseat=%d\tsaves=",
+		         t.host ? 0 : 1);
 		CHECK(!strncmp(t.keys, base, strlen(base)));
 		CHECK(!strcmp(r->rom, "/tmp/zn-test/game.nds"));
 		strcpy(t.dir, t.keys + strlen(base));
@@ -117,11 +123,38 @@ bool plat_resident_line(const char *fmt, ...)
 	else CHECK(!strncmp(fmt, "SETMUTE", 7) || !strncmp(fmt, "SETSPEAKERQUIET", 15) || !strncmp(fmt, "SETLEVEL", 8));
 	return true;
 }
+unsigned plat_now_ms(void) { return 100; }
+bool plat_resident_has_picture(void) { return t.picture; }
+void notice_queue_art(nq_kind kind, int ms, toastart_id art, toast_tone tone, const char *head, const char *body)
+{
+	CHECK(t.mode == MP_WIRELESS && t.resume == 1 && !t.tips && t.picture && !g_ctl_game.paused);
+	CHECK(!g_nq.n && !g_nq.busy_until && kind == NQ_SET && ms == 4000);
+	CHECK(art == TOASTART_WIFI_3 && tone == TOAST_PLAIN && head == T(S_MULTIPLAYER_ROW));
+	CHECK(body == T(S_MULTIPLAYER_RADIO_TIP));
+	t.tips++;
+}
+
 int plat_resident_wait(void)
 {
 	CHECK(t.busy && t.run == 1 && t.pause == 1 && !t.paused && g_ctl_game.on);
 	CHECK(t.waits < 3);
 	t.waits++;
+	/* No toast on a blank screen, in a pause, or over an alert. */
+	t.picture = false;
+	multiplayer_local_tick();
+	t.picture = true;
+	g_ctl_game.paused = true;
+	multiplayer_local_tick();
+	g_ctl_game.paused = false;
+	g_nq.n = 1;
+	multiplayer_local_tick();
+	g_nq.n = 0;
+	g_nq.busy_until = 200;
+	multiplayer_local_tick();
+	g_nq.busy_until = 0;
+	if (t.resume && t.test == DS_EARLY_EXIT) return RES_EXIT;
+	multiplayer_local_tick();
+	multiplayer_local_tick();
 	if (t.test == CORE_LOST) return RES_DEAD;
 	if (t.waits == 1 || (t.waits == 2 && (t.test == POWER || t.test == CONTINUE || t.test == QUIT || t.test == DS_CONTROLS)))
 		return RES_PAUSED;
@@ -132,7 +165,7 @@ bool plat_resident_crashed(void) { return t.test == CRASH_EXIT; }
 bool plat_resident_stop_asked(void) { return t.stop != 0; }
 void multiplayer_quick_clear(void) { t.cleared = true; }
 void game_idle_say(const app *a) { t.idle = true; }
-bool player2_local_phone(app *a, const system_cfg *s, const char *core)
+bool player2_local_phone(app *a, const system_cfg *s, const char *core, webway *ready)
 {
 	CHECK(t.mode == MP_PHONE && t.paused && !strcmp(core, mp_system(s->tag)->core));
 	t.setup++;
@@ -165,7 +198,7 @@ void plat_input_poll(in_state *in)
 		memset(in, 0, sizeof *in);
 		in->pressed[sequence[t.input++]] = true;
 	} else if (t.test == POWER) in->pressed[IN_POWER] = true;
-	else if (t.test == CONTINUE) in->pressed[IN_BACK] = true;
+	else if (t.test == CONTINUE) in->pressed[IN_BACK] = t.input++ != 0;
 	else if (t.test == QUIT) in->pressed[IN_X] = true;
 	else CHECK(false);
 }
@@ -188,7 +221,7 @@ void ui_sounds_follow(void) {}
 int panel_open(void) { return 1; }
 void panel_close(app *a, int lv, bool cut) {}
 int snap_shown(void) { return 1; }
-bool panel_frame(app *a, int lv, float *scrim) { *scrim = 1; return t.test == DS_CONTROLS; }
+bool panel_frame(app *a, int lv, float *scrim) { *scrim = 1; return t.test == DS_CONTROLS || t.test == CONTINUE; }
 int in_repeat_axis(in_state *in, in_button a, in_button b) { return in->pressed[b] - in->pressed[a]; }
 void step_sound(app *a, in_button b, int from, int to) {}
 bool tick_theme(app *a) { return true; }
@@ -198,7 +231,17 @@ void ui_scrim_k(SDL_Renderer *r, int game, float k) {}
 void plat_draw_osd(SDL_Renderer *r) {}
 void plat_present(void) {}
 int menu_std_width(app *a) { return 320; }
-void menu_draw(app *a, const char *h, const menu_row *rows, int n, int sel, int w, unsigned accent) {}
+void menu_draw_styled(app *a, const menu_style *st, const char *h, const menu_row *rows, int n, int sel)
+{
+	const bool ds = t.mode == MP_WIRELESS;
+	CHECK(n == (ds ? 7 : 3) && st->close == ds && rows[sel].live);
+	CHECK(ROW_IS_NOTE(rows[n - 1]) && rows[n - 1].label == T(ds ? S_MULTIPLAYER_PROGRESS : S_MULTIPLAYER_TEMPORARY));
+	if (ds) {
+		CHECK(ROW_IS_NOTE(rows[5]) && rows[5].label == T(S_MULTIPLAYER_RADIO_TIP));
+		for (int i = 0; i <= 4; i++) CHECK(rows[i].live);
+	}
+	t.menus++;
+}
 void ui_frame_rest(Uint32 ms) {}
 
 static void exercise(const char *tag, mp_local_mode mode, enum scenario test)
@@ -216,7 +259,7 @@ static void exercise(const char *tag, mp_local_mode mode, enum scenario test)
 	bool sent = supported && test != NO_PAD && test != NO_SUPPORT;
 	bool running = sent && test != SEND_FAIL;
 	bool played = running && test != CANCEL && test != CORE_LOST;
-	CHECK(multiplayer_local(&a, &s, &g, mode) == played);
+	CHECK(multiplayer_local(&a, &s, &g, mode, NULL) == played);
 	CHECK(t.run == sent && t.pause == running && t.end == running && t.released == running);
 	CHECK(!t.busy && !t.held && !t.paused && !g_ctl_game.on);
 	CHECK(t.resume == (test == CONTINUE ? 2 : played));
@@ -225,6 +268,8 @@ static void exercise(const char *tag, mp_local_mode mode, enum scenario test)
 	CHECK(!t.dir[0] || access(t.dir, F_OK) != 0);
 	CHECK(t.errors == ((!played && test != CANCEL) || test == CRASH_EXIT));
 	if (test == SEND_FAIL) CHECK(!t.keys[0]);
+	if (test == CONTINUE) CHECK(t.menus == 1);
+	CHECK(!t.tips);
 }
 
 int main(void)
@@ -250,13 +295,21 @@ int main(void)
 	memset(&t, 0, sizeof t);
 	t.mode = MP_WIRELESS;
 	CHECK(multiplayer_wireless(&a, &match));
-	CHECK(!t.setup && !t.errors && t.resume == 1 && t.waits == 2);
+	CHECK(!t.setup && !t.errors && t.resume == 1 && t.waits == 2 && t.tips == 1);
 	CHECK(!t.busy && !t.held && !g_ctl_game.on && access(t.dir, F_OK));
 	memset(&t, 0, sizeof t);
 	t.mode = MP_WIRELESS;
+	match.host = t.host = true;
 	t.test = DS_CONTROLS;
 	CHECK(multiplayer_wireless(&a, &match));
 	CHECK(t.changes == 4 && t.stylus && t.swapped && t.resume == 2 && !t.errors);
+	CHECK(t.tips == 1 && t.menus == 6);
+	memset(&t, 0, sizeof t);
+	match.phone = match.host = t.host = true;
+	t.mode = MP_WIRELESS;
+	t.test = DS_EARLY_EXIT;
+	CHECK(multiplayer_wireless(&a, &match) && !t.tips);
+	exercise("NES", MP_PHONE, OK); /* no leftover tip from the DS */
 	puts("zypernet local: ok");
 	return 0;
 }

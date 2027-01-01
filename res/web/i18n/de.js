@@ -35,6 +35,8 @@ window.ZYPEROS_STRINGS = {
   "play.ds.layout_focus": "Oben groß",
   "play.ds.layout_single": "Einzeln",
   "play.ds.swap": "Bildschirme tauschen",
+  "play.ds.connected": "Geräte verbunden",
+  "play.ds.wireless": "Öffnet im Spiel den lokalen Funkmodus. Einer erstellt die Partie, der andere tritt bei.",
   "play.ds.prepare": "Emulator wird vorbereitet",
   "play.ds.verify": "Spiel wird geprüft",
   "play.ds.boot": "Emulator wird gestartet",

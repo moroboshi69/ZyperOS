@@ -138,10 +138,29 @@ static void digits(SDL_Renderer *r, const char *code, int cx, int y)
 	}
 }
 
+/* The printed MENU glyph and the actual localized row names stay in
+ * the closing snapshot. The last line is the guest's connection choice. */
+static int guest_path(SDL_Renderer *r, const ds_page_frame *f, const menu_row *guest, int end)
+{
+	if (!guest->label || !guest->value) return end;
+	const int cx = ZYPEROS_SCREEN_W / 2;
+	TTF_Font *font = ui_font(UI_F_META);
+	char lines[3][LB_LINE];
+	int count = ui_balance_lines(font, guest->label, f->body.w, 3, lines);
+	int top = end - (count + 1) * DS_LINE_META - DS_GRID;
+	for (int i = 0; i < count; i++)
+		ui_text(r, font, lines[i], cx, ui_line_y(UI_F_META, top + i * DS_LINE_META), 0, UI_TEXT);
+	if (count > 1) ui_fit_drawn(guest->label);
+	const int y = end - DS_LINE_META;
+	ui_text(r, font, guest->value, cx, ui_line_y(UI_F_META, y), 0, ui_col(theme()->accent_ink, 255));
+	return top - DS_GRID;
+}
+
 static void detail(SDL_Renderer *r, const ds_page_frame *f, const menu_row *rows, unsigned look, unsigned now)
 {
 	const char *code = rows[MP_ART].value, *art = rows[MP_ART].label;
-	const int cx = ZYPEROS_SCREEN_W / 2, top = f->body_y, end = f->foot_y - HOT_FOOT;
+	const int cx = ZYPEROS_SCREEN_W / 2, top = f->body_y;
+	const int end = guest_path(r, f, &rows[MP_GUEST], f->foot_y - HOT_FOOT);
 	const int mid = (top + end) / 2;
 	if (look & MP_PAGE_HOT) {
 		const int side = hotfit_tile(ZYPEROS_SCREEN_W, f->foot_y);
@@ -149,18 +168,25 @@ static void detail(SDL_Renderer *r, const ds_page_frame *f, const menu_row *rows
 		codepage network = { .part = {
 			{ CODEPAGE_NAME, T(S_HOTPANEL_NETWORK), rows[MP_NET].label, NULL },
 			{ CODEPAGE_NAME, T(S_PANEL_PASSWORD), rows[MP_NET].value, NULL },
-			{ CODEPAGE_CELLS, T(S_MULTIPLAYER_INVITE), code, NULL },
-		}, .n = 3 };
-		pair_art(r, art, f->x0 + side / 2, mid - 6 * DS_GRID, 19 * DS_GRID, look, now);
-		codepage_column(r, &network, x, top, f->x1 - x, end - top, now);
-		codepage note = { .part = {{ CODEPAGE_WORDS, NULL, rows[MP_NOTE].label, NULL }}, .n = 1 };
-		codepage_column(r, &note, f->x0, mid + 6 * DS_GRID, side, end - mid - 6 * DS_GRID, now);
+		}, .n = 2 };
+		const int center = f->x0 + side / 2;
+		pair_art(r, art, center, top + 9 * DS_GRID, 19 * DS_GRID, look, now);
+		const int code_y = end - HOT_CELL_H - DS_GRID;
+		ui_text(r, ui_font(UI_F_META), T(S_MULTIPLAYER_INVITE), center,
+		        ui_line_y(UI_F_META, code_y - DS_LINE_META - DS_GRID), 0, UI_TEXT_DIM);
+		digits(r, code, center, code_y);
+		int height = 2 * (DS_LINE_META + DS_LINE_MENU) + DS_SECTION;
+		if (height > end - top) height = end - top;
+		codepage_column(r, &network, x, mid - height / 2, f->x1 - x, height, now);
 		return;
 	}
 	const bool number = code && *code, game = rows[MP_GAME].label && *rows[MP_GAME].label;
-	const int art_y = (number || game) ? top + 11 * DS_GRID : mid - 6 * DS_GRID;
-	pair_art(r, art, cx, art_y, 31 * DS_GRID, look, now);
-	const int body = art_y + 13 * DS_GRID;
+	const bool guide = rows[MP_GUEST].label != NULL;
+	const int art_y = (number || game) ? top + (guide ? 8 : 11) * DS_GRID : mid - 6 * DS_GRID;
+	if (look & MP_PAGE_SINGLE)
+		quickart_draw(r, quickart_at(art), QUICKART_COLOR, cx, art_y, 26 * DS_GRID, 255);
+	else pair_art(r, art, cx, art_y, (guide ? 24 : 31) * DS_GRID, look, now);
+	const int body = art_y + (guide ? 9 : 13) * DS_GRID;
 	int y;
 	if (number) {
 		int row = body + 2 * DS_GRID;

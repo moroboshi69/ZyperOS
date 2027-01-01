@@ -66,6 +66,7 @@
 #include "sort.h"
 #include "share_screen.h"
 #include "multiplayer_screen.h"
+#include "multiplayer_local.h"
 #include "multiplayer_panel.h"
 #include "sync_screen.h"
 #include "immich_screen.h"
@@ -4201,7 +4202,10 @@ static void on_game_tick(void)
 	plat_resident_quiet(aout_game_quiet(mp4c_playing()));
 	alone_tick();
 	/* Keep hints behind alerts and away from temporary sessions. */
-	if (g_ctl_game.on && !g_ctl_game.paused) multiplayer_hint_tick();
+	if (g_ctl_game.on && !g_ctl_game.paused) {
+		multiplayer_hint_tick();
+		multiplayer_local_tick();
+	}
 	/* The next pop-up, once the one on screen has had its time */
 	notice_pump();
 	/* A computer on the cable that has not connected: said over the game

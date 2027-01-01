@@ -32,8 +32,51 @@ static void clear_input(app *a)
 	memset(&a->in, 0, sizeof a->in);
 }
 
-/* No save, load or restart actions. A shut lid pauses the match on the
- * same page until it opens. Only the normal game menu has a save target. */
+/* The game owns its own wireless lobby. Wait for the first visible
+ * frame and a free overlay. Keep the request here, not in the queue,
+ * so stopping behind an alert cannot leak a tip into the next game. */
+static bool radio_tip;
+
+void multiplayer_local_tick(void)
+{
+	if (!radio_tip || !g_ctl_game.on || g_ctl_game.paused || g_ctl_game.stopping ||
+	    plat_resident_stop_asked() || !plat_resident_has_picture()) return;
+	if (g_nq.n || (int32_t)(plat_now_ms() - g_nq.busy_until) < 0) return;
+	radio_tip = false;
+	notice_queue_art(NQ_SET, 4000, TOASTART_WIFI_3, TOAST_PLAIN,
+	                 T(S_MULTIPLAYER_ROW), T(S_MULTIPLAYER_RADIO_TIP));
+}
+
+/* No save, load or restart actions. A negative layout is a single
+ * display. The DS's two notes can use the compact panel spacing. */
+enum { DS_QUIT_ROW = 4 };
+
+static void pause_panel(app *a, int selected, int layout, bool swap, bool stylus, float k)
+{
+	menu_row rows[DS_QUIT_ROW + 3];
+	int n = 0;
+	rows[n++] = (menu_row){ T(S_GAMEMENU_CONTINUE), NULL, true };
+	if (layout >= 0) {
+		rows[n++] = (menu_row){ T(S_GAMEMENU_SCREENS), gm_layout_label(layout), true };
+		rows[n++] = (menu_row){ T(S_GAMEMENU_SWAP), T(swap ? S_MENU_ON_TITLE : S_MENU_OFF_TITLE), true };
+		rows[n++] = (menu_row){ T(S_GAMEMENU_STYLUS), T(stylus ? S_MENU_ON_TITLE : S_MENU_OFF_TITLE), true };
+	}
+	rows[n++] = (menu_row){ T(S_GAMEMENU_QUIT), NULL, true };
+	if (layout >= 0) rows[n++] = MENU_NOTE(T(S_MULTIPLAYER_RADIO_TIP));
+	rows[n++] = MENU_NOTE(T(layout >= 0 ? S_MULTIPLAYER_PROGRESS : S_MULTIPLAYER_TEMPORARY));
+	draw_shelf(a);
+	ui_scrim_k(a->r, 0, k);
+	const menu_style st = { .fixed_w = menu_std_width(a), .accent = a->tint, .close = layout >= 0 };
+	menu_draw_styled(a, &st, T(S_MULTIPLAYER_ROW), rows, n, selected);
+}
+
+#ifdef ZYPEROS_DESK
+void multiplayer_local_shot(app *a)
+{
+	pause_panel(a, 0, GM_LAYOUT_DEFAULT, false, false, 1.0f);
+}
+#endif
+
 static bool ds_screens(int layout, bool swap)
 {
 	return plat_resident_line("SETSCREENS\tlayout=%s\tswap=%d", gm_layout_names[layout], swap ? 1 : 0) &&
@@ -48,10 +91,7 @@ static bool continue_match(app *a, bool lid, int *layout)
 	bool go = false, shown = false;
 	/* A DS match starts with the usual saved layout. Changes here
 	 * affect just this player and end when the match ends. */
-	const int quit = layout ? 4 : 1;
-	menu_row rows[6] = { { T(S_GAMEMENU_CONTINUE), NULL, true } };
-	rows[quit] = (menu_row){ T(S_GAMEMENU_QUIT), NULL, true };
-	rows[quit + 1] = MENU_NOTE(T(S_MULTIPLAYER_TEMPORARY));
+	const int quit = layout ? DS_QUIT_ROW : 1;
 	clear_input(a);
 	if (lid) lid_game_held(true);
 	while (a->running && !want_quit && !plat_resident_stop_asked()) {
@@ -95,15 +135,11 @@ static bool continue_match(app *a, bool lid, int *layout)
 				uisound_play(ok ? DS_SOUND_MOVE : DS_SOUND_DENY);
 				if (!ok) break;
 			}
-			rows[1] = (menu_row){ T(S_GAMEMENU_SCREENS), gm_layout_label(*layout), true };
-			rows[2] = (menu_row){ T(S_GAMEMENU_SWAP), T(plat_resident_swap() ? S_MENU_ON_TITLE : S_MENU_OFF_TITLE), true };
-			rows[3] = (menu_row){ T(S_GAMEMENU_STYLUS), T(plat_resident_stylus() ? S_MENU_ON_TITLE : S_MENU_OFF_TITLE), true };
 		}
 		if (!panel_frame(a, lv, &k)) break;
 		tick_tint(a);
-		draw_shelf(a);
-		ui_scrim_k(a->r, 0, k);
-		menu_draw(a, T(S_MULTIPLAYER_ROW), rows, quit + 2, selected, menu_std_width(a), a->tint);
+		pause_panel(a, selected, layout ? *layout : -1, layout && plat_resident_swap(),
+		            layout && plat_resident_stylus(), k);
 		plat_draw_osd(a->r);
 		plat_present();
 		shown = snap_shown() == lv;
@@ -129,10 +165,10 @@ static bool resume_match(void)
 	return true;
 }
 
-static bool setup(app *a, const system_cfg *s, const mp_profile *p, mp_local_mode mode)
+static bool setup(app *a, const system_cfg *s, const mp_profile *p, mp_local_mode mode, webway *ready)
 {
 	switch (mode) {
-	case MP_PHONE: return player2_local_phone(a, s, p->core);
+	case MP_PHONE: return player2_local_phone(a, s, p->core, ready);
 	case MP_USB:   return plat_usb_pad() > 0 && p2_usb_set(true) && plat_usb_pad() > 0;
 	case MP_TURNS: return p2_same_set(true);
 	case MP_WIRELESS: return true;
@@ -140,7 +176,7 @@ static bool setup(app *a, const system_cfg *s, const mp_profile *p, mp_local_mod
 	return false;
 }
 
-static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mode mode, const mp_session *radio)
+static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mode mode, webway *ready, const mp_session *radio)
 {
 	const mp_profile *p = radio ? radio->profile : mp_system(s->tag);
 	char core[1024], rom[LIB_PATH * 2], dir[] = "/tmp/zypernet-local.XXXXXX", keys[256];
@@ -213,19 +249,22 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 				bool swap;
 				screens_get(p->tag, &layout, &swap);
 				go = ds_screens(layout, swap);
-			} else go = setup(a, s, p, mode);
+			} else go = setup(a, s, p, mode, ready);
 			if (!go && mode != MP_PHONE) error = T(mode == MP_USB ? S_PLAYER2_USB_NONE : S_MULTIPLAYER_FAILED);
 		} else if (go) {
 			go = continue_match(a, !strcmp(why, "lid"), radio ? &layout : NULL);
 		}
 		levels_game_paused(false);
 		g_ctl_game.paused = false;
-		if (go && !plat_resident_stop_asked() && resume_match()) played = true;
-		else {
+		if (go && !plat_resident_stop_asked() && resume_match()) {
+			if (!played && radio && !strcmp(p->tag, "NDS")) radio_tip = true;
+			played = true;
+		} else {
 			stopping = true;
 			if (!plat_resident_stop_asked()) plat_resident_line("STOP");
 		}
 	}
+	radio_tip = false;
 	if (result == RES_DEAD || (result == RES_EXIT && plat_resident_crashed())) error = T(S_MULTIPLAYER_CONTENT);
 	if (radio && plat_resident_linklost()) error = T(S_LINK_LOST);
 	if (!radio) {
@@ -251,12 +290,12 @@ failed:
 	return played;
 }
 
-bool multiplayer_local(app *a, const system_cfg *s, const game_entry *g, mp_local_mode mode)
+bool multiplayer_local(app *a, const system_cfg *s, const game_entry *g, mp_local_mode mode, webway *ready)
 {
-	return mode != MP_WIRELESS && match(a, s, g, mode, NULL);
+	return mode != MP_WIRELESS && match(a, s, g, mode, ready, NULL);
 }
 
 bool multiplayer_wireless(app *a, const mp_session *session)
 {
-	return session && match(a, NULL, NULL, MP_WIRELESS, session);
+	return session && match(a, NULL, NULL, MP_WIRELESS, NULL, session);
 }

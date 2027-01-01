@@ -222,17 +222,17 @@ ko = 상대방이 나갔습니다.
 ru = Другой игрок вышел.
 
 [multiplayer.wait]
-en = Choose Join on the other handheld.
-zh-Hans = 在另一台掌机上选择“加入”。
-es = Elige Unirse en la otra consola.
-pt-BR = Escolha Entrar no outro portátil.
-fr = Choisissez Rejoindre sur l'autre console.
-de = Am anderen Gerät Beitreten wählen.
-ja = もう一台で「参加」を選んでください。
-it = Scegli Unisciti sull'altra console.
-vi = Chọn Vào phòng trên máy kia.
-ko = 다른 기기에서 참여를 선택하세요.
-ru = На другом устройстве выберите Присоединиться.
+en = On the other handheld
+zh-Hans = 在另一台掌机上
+es = En la otra consola
+pt-BR = No outro portátil
+fr = Sur l’autre console
+de = Auf dem anderen Gerät
+ja = もう一方の本体で
+it = Sull’altra console
+vi = Trên máy còn lại
+ko = 다른 기기에서
+ru = На другой консоли
 
 [multiplayer.join_wait]
 en = Choose Host on the other handheld.
@@ -313,17 +313,17 @@ ko = 번갈아 플레이
 ru = По очереди
 
 [multiplayer.restart]
-en = Leave the current game?
-zh-Hans = 退出当前游戏？
-es = ¿Salir del juego actual?
-pt-BR = Sair do jogo atual?
-fr = Quitter le jeu actuel ?
-de = Aktuelles Spiel beenden?
-ja = 今のゲームを終了しますか？
-it = Uscire dal gioco attuale?
-vi = Thoát trò chơi hiện tại?
-ko = 현재 게임을 종료할까요?
-ru = Выйти из текущей игры?
+en = Start a temporary match?
+zh-Hans = 要开始临时对局吗？
+es = ¿Iniciar una partida temporal?
+pt-BR = Iniciar partida temporária?
+fr = Lancer une partie temporaire ?
+de = Temporäre Partie starten?
+ja = 一時的な対戦を始めますか？
+it = Avviare una partita temporanea?
+vi = Bắt đầu trận đấu tạm thời?
+ko = 임시 게임을 시작할까요?
+ru = Начать временную игру?
 
 [multiplayer.fresh]
 en = Start a new game?
@@ -508,30 +508,30 @@ ko = 참가할 게임을 선택하세요.
 ru = Выберите игру для подключения.
 
 [multiplayer.lobby]
-en = Both Players Connected
-zh-Hans = 两位玩家已连接
-es = Dos jugadores conectados
-pt-BR = Dois jogadores conectados
-fr = Deux joueurs connectés
-de = Beide Spieler verbunden
-ja = 2人が接続しました
-it = Due giocatori connessi
-vi = Đã kết nối hai người chơi
-ko = 두 플레이어 연결됨
-ru = Оба игрока в сети
+en = Devices Connected
+zh-Hans = 设备已连接
+es = Dispositivos conectados
+pt-BR = Dispositivos conectados
+fr = Appareils connectés
+de = Geräte verbunden
+ja = 本体を接続しました
+it = Dispositivi connessi
+vi = Đã kết nối thiết bị
+ko = 기기 연결됨
+ru = Устройства подключены
 
 [multiplayer.radio]
-en = Open local wireless in the game.
-zh-Hans = 请在游戏中开启本地无线联机。
-es = Abre el modo local en el juego.
-pt-BR = Abra o modo local no jogo.
-fr = Ouvrez le mode local dans le jeu.
-de = Öffnet im Spiel den lokalen Modus.
-ja = ゲームでローカル通信を選びます。
-it = Apri la modalità locale nel gioco.
-vi = Chọn mạng cục bộ trong trò chơi.
-ko = 게임에서 로컬 통신을 여세요.
-ru = В игре выберите локальную сеть.
+en = Both players, open Local Wireless in the game.
+zh-Hans = 请双方在游戏中选择本地无线联机。
+es = Ambos deben abrir el modo local del juego.
+pt-BR = Ambos devem abrir o modo local no jogo.
+fr = Ouvrez tous les deux le mode local du jeu.
+de = Öffnet beide den lokalen Modus im Spiel.
+ja = 2人ともゲーム内でローカル通信を選びます。
+it = Aprite entrambi la modalità locale nel gioco.
+vi = Cả hai chọn kết nối cục bộ trong trò chơi.
+ko = 두 사람 모두 게임에서 로컬 통신을 여세요.
+ru = Оба игрока выбирают локальную связь в игре.
 
 [multiplayer.lag]
 en = Slow links can interrupt play.
@@ -649,3 +649,107 @@ it = Inizio fra %d
 vi = Bắt đầu sau %d
 ko = %d초 후 시작
 ru = Начало через %d
+
+[multiplayer.radio_tip]
+en = Both players, open Local Wireless.
+zh-Hans = 双方请选择本地无线联机。
+es = Abran ambos el modo local.
+pt-BR = Os dois devem abrir o modo local.
+fr = Ouvrez tous deux le mode local.
+de = Wählt beide den lokalen Modus.
+ja = 2人ともローカル通信を選択。
+it = Aprite entrambi il modo locale.
+vi = Cả hai chọn kết nối cục bộ.
+ko = 둘 다 로컬 통신을 여세요.
+ru = Оба выберите локальную связь.
+
+[multiplayer.solo]
+en = Your solo game closes when the match starts.
+zh-Hans = 对局开始时会关闭单人游戏。
+es = La partida individual se cerrará al empezar.
+pt-BR = O jogo solo fecha quando a partida começa.
+fr = La partie solo se ferme au début du match.
+de = Beim Start endet dein Einzelspiel.
+ja = 対戦が始まると、1人用のゲームを閉じます。
+it = La partita in solitaria termina all’avvio.
+vi = Trò chơi đơn sẽ đóng khi trận đấu bắt đầu.
+ko = 대전을 시작하면 혼자 하던 게임이 종료돼요.
+ru = Одиночная игра закроется в начале матча.
+
+[multiplayer.no_link]
+en = Connect a data cable or use Wi-Fi.
+zh-Hans = 请连接数据线或使用无线网络。
+es = Conecta un cable de datos o usa Wi-Fi.
+pt-BR = Conecte um cabo de dados ou use Wi-Fi.
+fr = Branchez un câble de données ou utilisez le Wi-Fi.
+de = Datenkabel anschließen oder WLAN nutzen.
+ja = データケーブルかWi-Fiを使ってください。
+it = Collega un cavo dati o usa il Wi-Fi.
+vi = Kết nối cáp dữ liệu hoặc dùng Wi-Fi.
+ko = 데이터 케이블을 연결하거나 Wi-Fi를 사용하세요.
+ru = Подключите кабель данных или Wi-Fi.
+
+[multiplayer.busy]
+en = End the other connection first.
+zh-Hans = 请先断开其他连接。
+es = Cierra la otra conexión primero.
+pt-BR = Encerre a outra conexão primeiro.
+fr = Fermez d’abord l’autre connexion.
+de = Beende zuerst die andere Verbindung.
+ja = 先にほかの接続を終了してください。
+it = Chiudi prima l’altra connessione.
+vi = Hãy ngắt kết nối kia trước.
+ko = 먼저 다른 연결을 종료하세요.
+ru = Сначала завершите другое соединение.
+
+[multiplayer.unavailable]
+en = This mode is unavailable on this device.
+zh-Hans = 此设备无法使用此模式。
+es = Este modo no está disponible en este dispositivo.
+pt-BR = Este modo não está disponível neste aparelho.
+fr = Ce mode est indisponible sur cet appareil.
+de = Dieser Modus ist hier nicht verfügbar.
+ja = この本体ではこのモードを使えません。
+it = Modalità non disponibile su questo dispositivo.
+vi = Thiết bị này không hỗ trợ chế độ này.
+ko = 이 기기에서는 이 모드를 사용할 수 없어요.
+ru = Этот режим недоступен на устройстве.
+
+[multiplayer.progress]
+en = Match progress is temporary.
+zh-Hans = 对局进度只在本次有效。
+es = El progreso es temporal.
+pt-BR = O progresso é temporário.
+fr = La progression est temporaire.
+de = Fortschritt nur für diese Partie.
+ja = 対戦の進行は保存されません。
+it = I progressi sono temporanei.
+vi = Tiến độ chỉ có trong trận này.
+ko = 대전 진행 상황은 저장되지 않아요.
+ru = Прогресс матча не сохраняется.
+
+[multiplayer.proceed]
+en = Continue
+zh-Hans = 继续
+es = Continuar
+pt-BR = Continuar
+fr = Continuer
+de = Weiter
+ja = 次へ
+it = Continua
+vi = Tiếp tục
+ko = 계속
+ru = Далее
+
+[multiplayer.next]
+en = Then choose %s.
+zh-Hans = 然后选择“%s”。
+es = Luego elige %s.
+pt-BR = Depois, escolha %s.
+fr = Puis choisissez %s.
+de = Dann %s wählen.
+ja = 次に「%s」を選択。
+it = Poi scegli %s.
+vi = Sau đó chọn %s.
+ko = 이어서 %s 선택
+ru = Затем выберите «%s».

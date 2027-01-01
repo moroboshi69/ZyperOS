@@ -2893,7 +2893,8 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		if (u.multiplayer) {
 			sysview *games = &a->view[a->sys_cursor];
 			const system_cfg *sys = &a->sys.systems[shelf_owner(a, a->sys_cursor, games->cursor)];
-			mp_action mode = multiplayer_ingame(a, c->bg, sys, sv_game(games, games->cursor), u.link);
+			mp_action mode = multiplayer_ingame(a, c, sys, sv_game(games, games->cursor), u.link);
+			if (plat_resident_stop_asked()) return MENU_DONE;
 			if (mode == MP_BACK) break;
 			if (mode == MP_QUIT) { gm_quit(); return MENU_DONE; }
 			if (mode == MP_LINK) goto link_game;
@@ -2915,10 +2916,21 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		if (!link_on_core(q->core)) {
 			char text[512];
 
+			bool ready = core_ready(q, LINK_CORE);
+			if (!ready || !link_row_adapter()) {
+				result_message_over(a, T(S_LINK_ROW),
+				                    T(ready ? S_MULTIPLAYER_NO_LINK : S_MULTIPLAYER_UNAVAILABLE), &c->st, c);
+				return plat_run_power_pressed() ? MENU_DONE : MENU_STAY;
+			}
+
 			cq_text(CQ_LINK_GAMBATTE, text, sizeof text);
 			if (!confirm_ask_over(a, CQ_LINK_GAMBATTE, text, &c->st, c))
 				return plat_run_power_pressed() ? MENU_DONE : MENU_STAY;
 			if (plat_run_power_pressed()) return MENU_DONE;
+			if (!link_row_adapter()) {
+				result_message_over(a, T(S_LINK_ROW), T(S_MULTIPLAYER_NO_LINK), &c->st, c);
+				return plat_run_power_pressed() ? MENU_DONE : MENU_STAY;
+			}
 			if (link_restart_on_core(a)) return MENU_DONE;
 			uisound_play(DS_SOUND_DENY);
 			return MENU_STAY;

@@ -22,13 +22,28 @@ Diatom runs the game. The phone uses the Player 2 page.
 
 Open Multiplayer from game details or the Game tab. Choose the equipment first.
 The note under the selected row explains the effect. B returns to the previous choice.
-The menu asks before it closes an active game for a fresh session.
-A failed save or stop cancels the new start.
+During solo play, the launcher keeps the running game paused while it checks the selected connection.
+Two handhelds reach the code comparison stage before the launcher asks about a temporary match.
+A DS phone guest must connect and request the game first.
+**Continue** on that question never confirms a code or authorizes a transfer.
+Canceling setup leaves the solo game in the game menu.
+
+The launcher waits for a verified session before it requests a stop.
+It keeps the same broker, network and temporary directory across the save.
+A failed save or stop cancels the new start and releases the connection.
+The launcher checks for a broker disconnect again after the save.
+
+The streaming modes for GB, GBC and GBA need the linked core before a browser can join.
+The launcher checks Wi-Fi, starts the selected hotspot or waits for the USB network before it asks about the match.
+It passes that connection to Player 2 after the save. A USB controller must still be present at confirmation.
+The separate Game Boy Link Cable route checks for its adapter or cable before it offers a core restart.
+For NES and SNES, an extra controller or a phone can still join the running game.
 
 For two handhelds, follow these steps.
 
 1. The host selects a game. The guest selects a game or joins from Connections.
-2. Compare the eight digits on both screens. Accept only if both screens match.
+2. Follow the host’s guest instructions. From **MENU > Connections > Multiplayer**, choose **Nearby Games**, **USB Cable** or **Internet Room**.
+   Compare the eight digits on both screens. Accept only if both screens match.
 3. The broker checks the core and game. It can find identical bytes under another name.
 4. If the guest needs a copy, the host and guest approve separately.
    Send only games that you have permission to share. No save, BIOS or core travels with the game.
@@ -51,7 +66,12 @@ Nintendo DS runs one console on each device. Each player controls both screens a
 The broker sends the game's local wireless frames. The game runs its own multiplayer lobby.
 The current room has two seats. This mode excludes Download Play and Nintendo online services.
 The guest browser never asks for a local cartridge. The host approves the transfer before any cartridge bytes leave.
-The DS lobby starts after two seconds. Either handheld can press A to start immediately.
+The DS lobby says **Devices Connected**. The game starts after two seconds.
+Either handheld can press A to skip the wait. B cancels before launch.
+Each player must still open local wireless in the game.
+The handheld shows one reminder after the first visible frame. **MENU** retains the reminder.
+The browser shows its reminder until the first input or the end of the display period. **Screens** retains it.
+The first touch still reaches the game.
 See [Rooms](ROOMS.md) for connection paths, pairing and timing limits.
 
 ## When A friend can play appears
@@ -85,6 +105,8 @@ For a full desktop run, build the launcher with `make native`.
 Run `make -C diatom check-multiplayer` and then `python3 -B tools/zypernet/hint-desk.py`.
 The test starts the real launcher and Diatom on a temporary card with a test core.
 It checks both event types, library hints, the Fetch fallback, MENU focus and suppression across launches.
+Run `python3 -B tools/zypernet/pause-desk.py` to check cancellation and missing connections in the paused game.
+The test checks that the original game continues without a reload.
 
 ## Checks
 

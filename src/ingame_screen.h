@@ -31,7 +31,7 @@ typedef struct {
 
 /* The in-game menu's context. `resume` is what the epilogue turns on: whether
  * the player is going back to the game or the game is over. */
-typedef struct {
+typedef struct gm_ctx {
 	app         *a;
 	SDL_Texture *bg;       /* the paused frame, as Diatom last wrote it */
 	gm_bufs      bufs;

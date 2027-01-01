@@ -35,6 +35,8 @@ window.ZYPEROS_STRINGS = {
   "play.ds.layout_focus": "Ưu tiên trên",
   "play.ds.layout_single": "Từng màn hình",
   "play.ds.swap": "Đổi màn hình",
+  "play.ds.connected": "Đã kết nối hai thiết bị",
+  "play.ds.wireless": "Chọn chế độ không dây cục bộ trong trò chơi. Một người tạo phòng, người kia tham gia.",
   "play.ds.prepare": "Đang chuẩn bị trình giả lập",
   "play.ds.verify": "Đang xác minh trò chơi",
   "play.ds.boot": "Đang khởi động trình giả lập",

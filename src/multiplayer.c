@@ -271,7 +271,9 @@ static void line(mp_session *s, const char *msg)
 
 void mp_poll(mp_session *s)
 {
-	if (s->fd < 0 || s->stage == MP_ERROR || s->stage == MP_READY) return;
+	/* READY can span the solo game's save. An EOF or ERROR during
+	 * that handoff still invalidates the launch. The fd is nonblocking. */
+	if (s->fd < 0 || s->stage == MP_ERROR) return;
 	char buf[512];
 	ssize_t n = read(s->fd, buf, sizeof buf);
 	if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return;

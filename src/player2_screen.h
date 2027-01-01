@@ -8,6 +8,7 @@
  * the cursor; its rows and its view, and p2_ops, what Player 2 is done with
  * on the device. The code is src/player2_screen.c. */
 #include "app.h"
+#include "webway.h"
 #include "p2page.h"
 #include "panel.h"
 
@@ -22,6 +23,6 @@ void p2_setup(void);
 void player2_focus(p2_choice choice);
 /* The fresh multiplayer match starts paused. True when a phone joins.
  * Back cancels instead of playing alone. */
-bool player2_local_phone(app *a, const system_cfg *s, const char *core);
+bool player2_local_phone(app *a, const system_cfg *s, const char *core, webway *ready);
 
 #endif

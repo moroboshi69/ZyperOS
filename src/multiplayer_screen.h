@@ -9,7 +9,8 @@
  * local game. Return true after a launch, so the parent menu exits. */
 bool multiplayer_page(app *a, const system_cfg *system, const game_entry *game);
 typedef enum { MP_BACK, MP_HANDHELDS, MP_WEB, MP_PAD, MP_PASS, MP_LINK, MP_QUIT } mp_action;
-mp_action multiplayer_ingame(app *a, SDL_Texture *bg, const system_cfg *system,
+struct gm_ctx;
+mp_action multiplayer_ingame(app *a, struct gm_ctx *menu, const system_cfg *system,
                               const game_entry *game, bool link);
 void multiplayer_after_game(app *a, bool clean_stop);
 void multiplayer_quick_clear(void);

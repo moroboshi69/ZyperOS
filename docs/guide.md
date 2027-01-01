@@ -2872,9 +2872,21 @@ A missing message does not rule out multiplayer.
 
 Choose **Two Handhelds** to play with a second ZyperOS device.
 A guest without the game can open **MENU > Connections > Multiplayer**.
+The host shows this path and the guest’s next choice.
+For a hotspot, join the network on the guest handheld first.
+Then choose **Nearby Games** on the guest.
+
+During solo play, ZyperOS pauses the game while you choose a connection.
+For two handhelds, it waits for the other handheld before it asks about a temporary match.
+Press **B** to cancel setup. You can then return to your solo game.
+The match uses separate temporary saves.
 Choose **Phone or Computer** for a browser. Use a trusted network.
 A Nintendo DS guest needs a copy of the game. The host must approve the transfer.
+**Devices Connected** means the devices can communicate.
 Both players must then open local wireless in the game.
+One player hosts the in-game match. The other joins.
+Press **MENU** on the handheld to see the reminder again.
+On the phone, open **Screens**.
 See [Multiplayer](../tools/zypernet/MULTIPLAYER.md) for connection options and save behavior.
 
 ### Player 2 controls

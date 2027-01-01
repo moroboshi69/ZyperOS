@@ -2765,7 +2765,7 @@ SHOT_SETTINGS["hud-pick-corner-bottom-right"] = {"hud": "1"}
 for _kind in ("alone", "saved", "loaded", "save_failed", "srm_failed", "load_failed", "slot_empty", "no_states", "dslang",
               "corestate", "savechanged", "bios", "bios_from", "battsave", "stick_on", "stick_off", "player2_joined", "player2_left",
               "player2_stopped", "player2_same", "player2_off", "player2_same_off",
-              "player2_waiting", "player2_cable", "player2_hint", "shot", "shader", "display", "cheats", "cheats_one",
+              "player2_waiting", "player2_cable", "player2_hint", "multiplayer_radio", "shot", "shader", "display", "cheats", "cheats_one",
               "link_linked", "link_lost", "link_left"):
     EXTRA.setdefault("popup-" + _kind, ("demo", "PS1", ["--popup", _kind]))
 # A Famicom Disk System game's disk as L1 and R1 move it (src/diskpopup.h)
@@ -2854,7 +2854,7 @@ for _kind in ("hub hub-gb hub-gba hub-gbpad hub-gblink hub-phone hub-dsphone "
               "host join wifi usb guest internet webway "
               "webcable scan manual full nearby invite hot "
               "lobby webready websend pair send take fresh "
-              "restart looking transfer ready lost closed content "
+              "restart restart-phone restart-pad waiting cable paused looking transfer ready lost closed content "
               "core ").split():
     EXTRA.setdefault("multiplayer-" + _kind, ("demo", "NES", ["--screen", "games", "--multiplayer", _kind]))
 

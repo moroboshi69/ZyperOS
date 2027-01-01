@@ -303,7 +303,18 @@ const fingers = P2PAD.pad(() => L, () => has);
 const screens = $('dsscreens'), menu = $('dsmenu');
 let display = 'standard', physical = 0, polling = 0;
 
+// The transport is ready at GO. The game still owns wireless association.
+// Keep one copy of the instructions. The first input reaches the game.
+let guideTimer = 0;
+function tuckGuide() {
+	if (!guideTimer) return;
+	clearTimeout(guideTimer);
+	guideTimer = 0;
+	menu.append($('dsready'));
+}
+
 function openMenu(open) {
+	if (open) tuckGuide();
 	menu.hidden = !open;
 	screens.setAttribute('aria-expanded', String(open));
 }
@@ -349,6 +360,7 @@ function pollGamepads() {
 		} catch (err) { /* unavailable in this browser or frame */ }
 	}
 	if (physical !== m) {
+		if (m) tuckGuide();
 		physical = m;
 		update();
 	}
@@ -1111,6 +1123,7 @@ function play() {
 		if (b && !e.detail) selectView(b); // native keyboard activation
 	});
 	game.addEventListener('pointerdown', e => {
+		tuckGuide();
 		const button = e.target.closest('#dsviews button');
 		if (menu.hidden && e.target.closest('label, input, #keysbtn')) return;
 		e.preventDefault();
@@ -1134,6 +1147,7 @@ function play() {
 
 	document.addEventListener('keydown', (e) => {
 		if (!gate.hidden || game.hidden) return;
+		tuckGuide();
 		if (e.key === 'Escape' && !menu.hidden) {
 			openMenu(false);
 			return;
@@ -1217,11 +1231,13 @@ function play() {
 			invite, canvas, game, t, stats: p2, place,
 			start() {
 				game.hidden = false;
+				$('dsready').hidden = false;
+				guideTimer = setTimeout(tuckGuide, 6500);
 				setButtons(0x0fff);
 				show('playing', 2);
 				soundAsk();
 			},
-			end() { letGo(); show('ended'); soundAsk(); },
+			end() { tuckGuide(); letGo(); show('ended'); soundAsk(); },
 		});
 		invite = '';
 		return;

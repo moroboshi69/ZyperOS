@@ -24,6 +24,10 @@
 	const swap = document.getElementById('dsswap');
 	add(screens, screens?.querySelector('.view-icon'), 'views', true);
 	add(mic, mic, 'mic', true);
+	if (location.pathname.startsWith('/ds/')) {
+		const guide = document.getElementById('dsready');
+		add(guide, guide, 'stacked', false);
+	}
 	for (const button of document.querySelectorAll('#dsmenu button')) {
 		const name = button.dataset.view || button.dataset.display || (button.id === 'dsswap' && 'swap');
 		if (art.s['view-' + name]) add(button, button, name, false);

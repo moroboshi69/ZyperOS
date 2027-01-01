@@ -2,6 +2,7 @@
 /* Two real launcher sessions and brokers, using loopback and a scratch
  * library. Verify the handoff to Diatom without opening a display. */
 #include "multiplayer.h"
+#include "multiplayer_flow.h"
 #include "zypernet/hint.h"
 #include "design.h"
 
@@ -159,6 +160,27 @@ static void launch(mp_session *s, unsigned i, unsigned char last)
 	fixture(game, last, false);
 }
 
+/* An in-game start has one extra question only once a real peer has
+ * answered. No press on that question is sent to the broker. */
+static void restart_question(mp_session *s)
+{
+	mp_consent c = { .needed = true }, shelf = {0};
+	const mp_stage prompt = s->phone ? MP_SEND : MP_PAIR;
+	CHECK(s->stage == prompt);
+	CHECK(!mp_ask_restart(&shelf, prompt, s->phone, true, true));
+	for (int i = MP_WAIT; i <= MP_ERROR; i++)
+		if (i != (int)prompt) CHECK(!mp_ask_restart(&c, (mp_stage)i, s->phone, true, true));
+	CHECK(c.needed && !c.drawn);
+	/* The transition press and a press during opening do not count. */
+	CHECK(mp_ask_restart(&c, prompt, s->phone, true, true) && c.needed);
+	CHECK(mp_ask_restart(&c, prompt, s->phone, false, true) && c.needed);
+	CHECK(mp_ask_restart(&c, prompt, s->phone, true, false) && c.needed);
+	CHECK(mp_ask_restart(&c, prompt, s->phone, true, true) && !c.needed);
+	CHECK(!mp_ask_restart(&c, prompt, s->phone, true, false));
+	CHECK(!mp_ask_restart(&c, MP_SEND, s->phone, true, true));
+	CHECK(s->stage == prompt && !s->counting);
+}
+
 static void session(unsigned i, enum pick pick, enum abort_at cancel)
 {
 	/* Alternate the ROM under the host cursor. Two different filenames
@@ -179,6 +201,8 @@ static void session(unsigned i, enum pick pick, enum abort_at cancel)
 	CHECK(!mp_command(&guest, root, &run) && !mp_command(&host, root, &run));
 	expect(&host, MP_PAIR);
 	expect(&guest, MP_PAIR);
+	restart_question(&host);
+	restart_question(&guest);
 	CHECK(strlen(host.code) == 9 && host.code[4] == ' ' && !strcmp(host.code, guest.code));
 	if (cancel == PAIR) {
 		stop(&host);
@@ -334,6 +358,7 @@ static void phone_lobby(void)
 	CHECK(write(pair[1], "JOINED\nSEND 1024\n", 17) == 17);
 	mp_poll(&s);
 	CHECK(!*s.url && !*s.pin && s.stage == MP_SEND);
+	restart_question(&s);
 	CHECK(!mp_countdown(&s, 90000, true, true) && !s.counting);
 	CHECK(mp_accept(&s) && s.stage == MP_TRANSFER);
 	CHECK(write(pair[1], "LOBBY NDS\n", 10) == 10);
@@ -349,6 +374,8 @@ static void phone_lobby(void)
 	mp_poll(&s);
 	CHECK(s.stage == MP_READY);
 	close(pair[1]);
+	mp_poll(&s); /* the browser broker died while the solo game saved */
+	CHECK(s.stage == MP_ERROR && s.error == MP_NETWORK);
 	mp_end(&s);
 	const mp_stage stages[] = { MP_SEND, MP_LOBBY };
 	for (int i = 0; i < 2; i++) {

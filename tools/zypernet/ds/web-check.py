@@ -163,6 +163,27 @@ def colors(tab, down):
     assert tab.until(f"JSON.stringify({sample}) === JSON.stringify({expected})", 5), tab.js(sample)
 
 
+def guidance(tab, args):
+    # GO establishes the transport. The cartridge has not joined a game.
+    assert tab.js("""(() => {
+        const tip = document.querySelector('#dsviews > #dsready');
+        if (!tip || tip.hidden) return false;
+        const r = tip.getBoundingClientRect();
+        return tip.querySelector('strong').textContent === FRAME.t('play.ds.connected') &&
+               tip.querySelector('span').textContent === FRAME.t('play.ds.wireless') &&
+               r.height > 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight &&
+               !tip.contains(document.elementFromPoint(r.left+r.width/2, r.top+r.height/2));
+    })()""")
+    shot(tab, args, 'connected')
+    # The very first touch must reach the actual emulated stylus.
+    cx, cy, _, h = tab.center('#screen')
+    tab.touch('touchStart', {1: (cx, cy+h/4)})
+    assert tab.until("dsInput.x === 128 && dsInput.y === 96 && !document.querySelector('#dsready').getClientRects().length", 4)
+    colors(tab, True)
+    tab.touch('touchEnd', {})
+    colors(tab, False)
+
+
 def controls(tab, args, width, height):
     print('DS display:', width, height)
     play.phone_size(tab, width, height)
@@ -240,6 +261,12 @@ def layouts(tab, args, width):
     fingers[3] = tab.center('#dsscreens')[:2]
     tab.touch('touchStart', fingers)
     assert tab.until("!document.getElementById('dsmenu').hidden", 3)
+    assert tab.js("""(() => {
+        const tip = document.querySelector('#dsmenu #dsready');
+        if (!tip) return false;
+        const r = tip.getBoundingClientRect();
+        return r.width && r.height && r.top >= 0 && r.bottom <= innerHeight && r.right <= innerWidth;
+    })()"""), 'Local Wireless instructions clipped in Screens'
     shot(tab, args, f'screens-{width}')
     fingers[4] = tab.center('#dsswap')[:2]
     tab.touch('touchStart', fingers)
@@ -368,6 +395,7 @@ def session(tmp, args, browser, mode):
         assert page.js('p2.frame === 0')
         if lcd:
             assert page.until("document.getElementById('dsjoin').dataset.stage === 'request'", 4)
+            assert page.js("document.getElementById('dsready').hidden")
             shot(page, args, 'approval')
         if mode == 'decline':
             proc.stdin.write(b'NO\n')
@@ -428,6 +456,7 @@ def session(tmp, args, browser, mode):
             assert page.until('p2.frame >= 3')
             assert page.drawn()[1] == (256, 384)
             if lcd:
+                guidance(page, args)
                 for width, height in [(568, 320), (320, 568), (390, 844), (844, 390)]:
                     controls(page, args, width, height)
                     layouts(page, args, width)

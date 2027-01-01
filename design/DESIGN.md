@@ -8376,6 +8376,21 @@ The lobby uses File Transfer's page header, Zyper, status dots, code cells and k
 A second handheld or phone lights up when it joins. The DS lobby draws the screensaver preview outline around the game title.
 After two seconds the game starts. A skips the wait. B cancels. No timer can approve a transfer or a pairing code.
 
+**The guest’s next step.** The waiting host shows the printed MENU glyph, the Connections tab and the Multiplayer row.
+The next line gives the connection choice in the accent text color.
+On the hotspot page the room number sits under the two handhelds.
+The network and password stay together beside them. The guest joins that network first.
+
+**A match from the game menu.** Setup keeps the solo game paused.
+The temporary match question uses the same illustrated page and the game’s title and system art.
+A continues setup. B cancels. Only the verified room can replace solo play.
+
+**Devices Connected.** The DS lobby confirms the connection between devices.
+Each player still needs the game’s own local wireless menu.
+A four-second Wi-Fi notice waits for the first visible game frame and earlier alerts.
+The pause panel keeps a short instruction below Quit. The browser keeps the same help in Screens.
+Its initial message accepts no pointer events. The first input goes to the game.
+
 A DS browser guest uses the common QR page. The address shows `http://` and the available local name.
 Y shows the IP address. The QR link uses the numeric origin and includes a one-time invite.
 The page hides that link and the PIN from recordings and viewers.

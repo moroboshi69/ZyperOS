@@ -35,6 +35,8 @@ window.ZYPEROS_STRINGS = {
   "play.ds.layout_focus": "上画面を大きく",
   "play.ds.layout_single": "1 画面",
   "play.ds.swap": "画面を入れ替え",
+  "play.ds.connected": "端末が接続されました",
+  "play.ds.wireless": "ゲーム内でローカル通信を選びます。片方が部屋を作り、もう片方が参加します。",
   "play.ds.prepare": "エミュレーターを準備中",
   "play.ds.verify": "ゲームを確認中",
   "play.ds.boot": "エミュレーターを起動中",

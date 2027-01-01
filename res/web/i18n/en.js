@@ -35,6 +35,8 @@ window.ZYPEROS_STRINGS = {
   "play.ds.layout_focus": "Top Focus",
   "play.ds.layout_single": "Single",
   "play.ds.swap": "Swap Screens",
+  "play.ds.connected": "Devices connected",
+  "play.ds.wireless": "Open Local Wireless in the game. One player hosts. The other joins.",
   "play.ds.prepare": "Preparing the emulator",
   "play.ds.verify": "Verifying the game",
   "play.ds.boot": "Starting the emulator",

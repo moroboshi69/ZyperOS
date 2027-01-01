@@ -283,9 +283,11 @@ static p2_link p2_look(void)
 			g_p2_asking = false;
 			g_p2_net[0] = '\0';
 		}
-		if (g_p2_asking) p2_net_read();
 		snprintf(g_p2_net_addr, sizeof g_p2_net_addr, "%s", addr ? ip : "");
 	}
+	/* A preselected Wi-Fi route can already be live when the network
+	 * name arrives. Never reuse the name from an earlier game. */
+	if (g_p2_asking) p2_net_read();
 	g_p2_joined = addr && g_p2_net[0];
 	return p2_link_choose(p2_link_now(g_p2_adapter, p2_cable_ready(), g_p2_joined), g_p2_way, g_p2_adapter);
 }
@@ -681,7 +683,7 @@ static void phone_show(app *a, const system_cfg *q, p2_link can, bool closing, f
 	plat_present();
 }
 
-bool player2_local_phone(app *a, const system_cfg *q, const char *core)
+bool player2_local_phone(app *a, const system_cfg *q, const char *core, webway *ready)
 {
 	int lv = panel_open();
 	unsigned looked = 0;
@@ -692,6 +694,23 @@ bool player2_local_phone(app *a, const system_cfg *q, const char *core)
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	g_p2_net_addr[0] = '\0';
+	/* A fresh session after an in-game invitation already has a route.
+	 * The shelf's phone page keeps its normal automatic choice. */
+	if (ready) {
+		can = ready->kind == WEBWAY_CABLE ? P2_CABLE : webway_hot(ready) ? P2_HOTSPOT : P2_NETWORK;
+		g_p2_net[0] = '\0';
+		g_p2_asking = can == P2_NETWORK;
+		if (g_p2_asking) g_p2_asked = wifi_now_ms();
+		bool ok = p2_start_local(q->tag, core, can);
+		/* Player 2 now holds its own reference. Never bounce the USB
+		 * gadget or rebuild a hotspot between the two screens. */
+		webway_close(ready);
+		if (!ok) {
+			panel_close(a, lv, true);
+			result_message(a, T(S_MULTIPLAYER_ROW), T(S_MULTIPLAYER_FAILED));
+			return false;
+		}
+	}
 	while (!want_quit && a->running && !plat_resident_stop_asked()) {
 		unsigned now = plat_now_ms();
 		plat_input_poll(&a->in);
