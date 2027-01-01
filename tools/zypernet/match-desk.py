@@ -98,7 +98,10 @@ class Handheld:
         return self.cmd('state')
 
     def tap(self, key, screen=None, focus=None):
-        """A press, and where it leads"""
+        """A press, and where it leads. The desk holds a button for 80 ms, and
+        its answer comes at the press: one that is still down from the tap
+        before would be no press at all"""
+        self.wait(lambda: not {*key.split('+')} & {*self.state()['held']}, f'{key} up again')
         self.cmd('tap ' + key)
         if screen or focus:
             self.at(screen, focus)
