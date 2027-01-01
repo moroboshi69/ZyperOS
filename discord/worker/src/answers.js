@@ -47,7 +47,7 @@ export const ANSWERS = {
     url: R + "the-handhelds",
     text:
       "**Built in:** the TrimUI Brick, Brick Pro, Smart Pro and Smart Pro S, the Anbernic RG35XX SP, the R36S Plus, the R36XX and the R36 Ultra. Join a network in **MENU > Connections > Wi-Fi**. A few other R36S boards, such as the V22, have a Wi-Fi chip too.\n\n" +
-      "**With a USB Wi-Fi adapter:** the GKD Pixel 2, the BatleXP G350, the Powkiddy RGB20S, the R36H and most R36S boards. It gives them box art, RetroAchievements, System Update and Wi-Fi File Transfer. Most Realtek, MediaTek, Ralink and Atheros adapters work, like the **TP-Link TL-WN725N**; the guide lists the chips.\n" +
+      "**With a USB Wi-Fi adapter:** the GKD Pixel 2, the BatleXP G350, the Powkiddy RGB20S, the R36H, the R36Max and most R36S boards. It gives them box art, RetroAchievements, System Update and Wi-Fi File Transfer. Most Realtek, MediaTek, Ralink and Atheros adapters work, like the **TP-Link TL-WN725N**; the guide lists the chips.\n" +
       "• **Pixel 2:** the adapter goes in its USB-C port, on a USB-C adapter. When the shelf asks **What did you plug in?**, choose **USB Accessory**, or set **MENU > Connections > USB Accessories** to **Automatic**.\n" +
       "• **R36S:** the adapter goes in its OTG port, on a USB-C to USB-A adapter.\n\n" +
       "No adapter? **USB File Transfer** moves games over the USB cable instead, and no network around? Wi-Fi File Transfer makes the handheld its own hotspot, if its Wi-Fi can make one.",

@@ -932,7 +932,7 @@ Which handhelds start apps, as built today:
 
 | Handheld | Apps in a release | Limit Test on a real one | Other apps seen on one |
 |---|---|---|---|
-| R36S family (R36S, R36S Plus, R36H, RGB20S, R46H, R36H Pro Max, R36 Ultra X) | open | passed on an R36S, 1.1.3-rc.1 | Books and Files |
+| R36S family (R36S, R36S Plus, R36H, RGB20S, R46H, R36H Pro Max, R36 Ultra X, R36 Ultra, R36 Pro, RX6H, K36, R36XX, R36Max) | open | passed on an R36S, 1.1.3-rc.1 | Books and Files |
 | Brick Pro | open | passed, 1.1.3-rc.2 | Files, 1.1.3-rc.2 |
 | Brick | open | not run yet; the Brick Pro's system and kernel are the Brick's | none yet |
 | Smart Pro S | open | not run yet | Books and Files, 1.1.3-rc.2 |
