@@ -134,11 +134,15 @@ def serve(folder, handler=Quiet):
 
 class Browser:
     def __init__(self, chrome, profile):
+        """Without Chrome's smooth scroll: where a picture takes long it loses an
+        arrow on any page, a plain one too (300 ms a picture: 9 of 10 lost,
+        and none without it), and the cases ask whose the arrow is, not how
+        Chrome moves the page for it"""
         self.p = subprocess.Popen(
             [chrome, '--headless=new', '--remote-debugging-port=0', f'--user-data-dir={profile}',
              '--no-first-run', '--no-default-browser-check', '--hide-scrollbars',
              '--disable-background-networking', '--disable-component-update', '--disable-sync',
-             '--no-pings', MOUSE] + CHROME_FLAGS + ['about:blank'],
+             '--no-pings', '--disable-smooth-scrolling', MOUSE] + CHROME_FLAGS + ['about:blank'],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         port = profile / 'DevToolsActivePort'
         if not wait_for(lambda: (port.is_file() and port.read_text().strip()) or self.p.poll() is not None, 30, 0.1) \
