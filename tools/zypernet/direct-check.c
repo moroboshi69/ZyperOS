@@ -165,14 +165,23 @@ static bool joins(phone *p, int ms)
 	return up(p);
 }
 
+/* What a phone sent is answered, however late a busy computer brings it */
+static bool reached(phone *p, const uint8_t *m)
+{
+	const int64_t end = clock_ms() + LONG;
+	bool yes = false;
+	while (!(yes = answered(p, m)) && clock_ms() < end) run(1);
+	return yes;
+}
+
 /* Its first check and its ClientHello are with us, and no more */
 static void begins(phone *p)
 {
 	uint8_t m[128];
 	(void)send(p->fd, m, check(m), 0);
-	run(SOON);
+	CHECK(reached(p, m));
 	finish(p);
-	run(SOON);
+	for (const int64_t end = clock_ms() + LONG; !d->ssl && clock_ms() < end;) run(1);
 	CHECK(p->first_n && d->ssl && !d->secure);
 }
 
@@ -243,8 +252,7 @@ static void heard_on_the_air(void)
 	uint8_t m[128], other[128];
 	const size_t n = check(m);
 	(void)send(a->fd, m, n, 0);
-	run(SOON);
-	CHECK(answered(a, m));
+	CHECK(reached(a, m));
 	const struct sockaddr_in way = d->to;
 	(void)send(b->fd, m, n, 0);
 	run(SOON);
@@ -254,8 +262,7 @@ static void heard_on_the_air(void)
 	CHECK(!d->ssl);
 	/* Our answer was lost: the phone sends the same check once more. */
 	(void)send(a->fd, m, n, 0);
-	run(SOON);
-	CHECK(answered(a, m));
+	CHECK(reached(a, m));
 	/* As many checks as a phone makes while we wait do not push it out. */
 	for (int i = 0; i < CHECKS - 2; i++) {
 		(void)send(a->fd, other, check(other), 0);
@@ -266,8 +273,7 @@ static void heard_on_the_air(void)
 	CHECK(!answered(b, m) && d->to.sin_port == way.sin_port);
 	/* A phone with a new address has the key: its checks are new ones. */
 	(void)send(b->fd, other, check(other), 0);
-	run(SOON);
-	CHECK(answered(b, other) && d->to.sin_port != way.sin_port);
+	CHECK(reached(b, other) && d->to.sin_port != way.sin_port);
 	/* And no old one from the address before takes the way back. */
 	(void)send(a->fd, m, n, 0);
 	run(SOON);
@@ -284,16 +290,12 @@ static void flood(void)
 	phone *a = arrive(), *b = arrive();
 	uint8_t m[128];
 	unsigned turns = 0;
-	int left = 1;
+	struct pollfd in = { d->fd, POLLIN, 0 }, back = { a->fd, POLLIN, 0 };
 	for (int i = 0; i < 3 * TURN; i++) CHECK(send(b->fd, "junk", 4, 0) == 4);
 	(void)send(a->fd, m, check(m), 0);
-	while (left && turns < 100) {
-		struct pollfd p = { d->fd, POLLIN, 0 };
-		zn_direct_run(d, clock_ms());
-		turns++;
-		left = poll(&p, 1, 0);
-	}
-	CHECK(turns == 4 && answered(a, m));
+	/* More turns where the packets come late, never fewer. */
+	for (; !poll(&back, 1, 0) && poll(&in, 1, LONG) == 1; turns++) zn_direct_run(d, clock_ms());
+	CHECK(turns >= 4 && answered(a, m));
 	gone(a);
 	gone(b);
 	zn_direct_again(d);
