@@ -2040,6 +2040,9 @@ static void menu_look(void)
 	   key_is(NULL, "Y", DS_KEY_FACE, DS_KEY_MARK_NONE, "Y"), "no table: the glyphs the launcher always drew");
 	ck(key_is(br, "< >", DS_KEY_DPAD_LR, DS_KEY_MARK_NONE, "< >") &&
 	   key_is(px, "^ v", DS_KEY_DPAD_UD, DS_KEY_MARK_NONE, "^ v"), "the d-pad's hints are the d-pad");
+	ck(key_is(br, "^", DS_KEY_DPAD_U, DS_KEY_MARK_NONE, "^") && key_is(px, "v", DS_KEY_DPAD_D, DS_KEY_MARK_NONE, "v") &&
+	   key_is(br, "<", DS_KEY_DPAD_L, DS_KEY_MARK_NONE, "<") && key_is(px, ">", DS_KEY_DPAD_R, DS_KEY_MARK_NONE, ">"),
+	   "one direction alone is the d-pad too");
 	ck(key_is(br, "PIN", DS_KEY_PILL, DS_KEY_MARK_NONE, "PIN"), "a name no button has: a pill with its word");
 	{
 		/* A stick's cap, for the handhelds that have them (the Smart Pro's

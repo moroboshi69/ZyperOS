@@ -487,7 +487,7 @@ void tour_run(app *a, bool first)
 		tour_draw(a->r, &t, now, &hk);
 		plat_draw_osd(a->r);
 		plat_present();
-		/* Said once it is on the screen, which check-tour-shots waits for */
+		/* Said once it is on the screen, which check-tour-start waits for */
 		if (!shown) fprintf(stderr, "tour: %s, on the screen\n", first ? "the first start's" : "again");
 		shown = true;
 		ui_frame_rest(6);

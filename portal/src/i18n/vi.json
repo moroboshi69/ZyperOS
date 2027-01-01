@@ -427,6 +427,8 @@
  "Optional": "Không bắt buộc",
  "Steps": "Các bước",
  "Thank you": "Cảm ơn bạn",
+ "Thank you for your help with {v}. Your bones: {n}. New toys: {list}. Your rank: {what}.": "Cảm ơn bạn đã giúp đỡ cho bản {v}. Xương của bạn: {n}. Đồ chơi mới: {list}. Cấp bậc của bạn: {what}.",
+ "Thank you for your help with {v}. Your bones: {n}. Your rank: {what}.": "Cảm ơn bạn đã giúp đỡ cho bản {v}. Xương của bạn: {n}. Cấp bậc của bạn: {what}.",
  "Thank you. Really.": "Thật lòng cảm ơn bạn.",
  "The role is beside your name on Discord now. Thank you!": "Vai trò đã nằm cạnh tên bạn trên Discord. Cảm ơn bạn!",
  "You are a Treat Giver": "Bạn là Treat Giver",
@@ -1156,8 +1158,8 @@
  "{n} requests for \"{q}\"": {
   "other": "{n} yêu cầu cho “{q}”"
  },
- "{n} shout-outs wait (one a day for each person).": {
-  "other": "{n} lời cảm ơn đang chờ (mỗi người một lời mỗi ngày)."
+ "{n} shout-outs wait (one post a day for all).": {
+  "other": "{n} lời cảm ơn đang chờ (mỗi ngày một bài chung cho tất cả)."
  },
  "{n} testers so far.": {
   "other": "Đến nay có {n} người thử."

@@ -550,6 +550,58 @@ def in_game(tmp, off=None):
             print(logfile.read_text()[-2000:])
 
 
+def fn_picker(tmp, env, handheld, no_key=False):
+    """The V22 and an older card that names the R46H can have the same
+    panel and a saved R3. Only the Pro Max has FN. A press of MENU itself
+    restores the choice on a unit once marked as having no key."""
+    case = handheld + ('-no-key' if no_key else '')
+    card = tmp / case
+    for d in ('userdata', 'flags', 'ctl'):
+        (card / d).mkdir(parents=True)
+    cmdline = card / 'cmdline'
+    cmdline.write_text(f'zyperos.handheld={handheld} zyperos.board=hl-r45h-v22\n')
+    sock = Path(tempfile.gettempdir()) / f'zyperos-fn-{os.getpid()}.sock'
+    env = dict(env, ZYPEROS_CMDLINE_FILE=str(cmdline), ZYPEROS_USERDATA=str(card / 'userdata'),
+               ZYPEROS_FLAG_DIR=str(card / 'flags'), ZYPEROS_CTL_DIR=str(card / 'ctl'), ZYPEROS_DESK_SOCK=str(sock))
+    subprocess.run([str(BINARY), '--set', 'tour.done=1'], env=env, check=True, stdout=subprocess.DEVNULL)
+    with closing(sqlite3.connect(card / 'userdata/zyperos.db')) as db, db:
+        db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('menubutton','r3')")
+        if no_key:
+            db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('menubutton.nokey','1')")
+
+    def picker(button, own):
+        # One step left from R3 is FN if offered, otherwise Hold SELECT.
+        if not (w.leaves(button) and w.tab('System') and w.to('down', 'Hotkeys', 'System', 32)
+                and w.leaves('a') and w.to('down', 'MENU Button', most=24)):
+            return False
+        value, label = ('menu', 'FN') if own else ('select', 'Hold SELECT')
+        return (w.afresh() and w.press('left') and
+                dw.until(lambda: f'hotkeys: MENU Button {value}' in dw.fresh(w.text()) and label in w.drawn_afresh()) and
+                w.press('right') and dw.until(lambda: 'hotkeys: MENU Button r3' in dw.fresh(w.text())))
+
+    logfile = card / 'launcher.log'
+    with logfile.open('w') as log:
+        p = subprocess.Popen([str(BINARY)], env=env, stdout=log, stderr=subprocess.STDOUT)
+        w = dw.Walk(sock, p, logfile)
+        try:
+            own = handheld == 'r36hpromax' and not no_key
+            opened = w.up('systems') and w.state().get('device') == handheld and picker('menu' if own else 'r3', own)
+            check(opened, f'{case}: left from R3 offers {"FN" if own else "Hold SELECT"}')
+            if opened and no_key:
+                check(w.step('menu', 'systems') and setting(card, 'menubutton.nokey') is None and
+                      setting(card, 'menubutton') == 'r3' and picker('menu', True),
+                      'R36H Pro Max: FN comes back in the picker after its first press, R3 stays assigned')
+        finally:
+            if p.poll() is None:
+                p.terminate()
+                try:
+                    p.wait(timeout=CEILING)
+                except subprocess.TimeoutExpired:
+                    p.kill()
+                    p.wait()
+            sock.unlink(missing_ok=True)
+
+
 def main():
     if not BINARY.is_file():
         print('check-menukeys: build-native/zyperos missing (make native)')
@@ -975,6 +1027,9 @@ def main():
         else:
             tour(tmp, env)
         if not fails:
+            fn_picker(tmp, env, 'r36hpromax')
+            fn_picker(tmp, env, 'r46h')
+            fn_picker(tmp, env, 'r36hpromax', no_key=True)
             in_game(tmp)
             # A lock nobody opens over a paused game: as the menu closes, and
             # over a question that waits for its answer

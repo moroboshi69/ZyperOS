@@ -6,7 +6,7 @@
 // timer does the work (releasePart, src/index.js), a part at each tick:
 //   start    a test version gets its test run, for the testers who wait for it
 //   items    the items the release has go to Released, or Ready to test
-//   close    a final ends the season
+//   close    a final ends the season, with one post in #general for all of it
 //   letters  each person who follows some of them hears of the release once
 //   done     its row stays, so the same release told again begins nothing
 //
@@ -26,9 +26,9 @@ import { now, dbRefused, pagesChanged } from "./db.js";
 import { versions } from "./requests.js";
 import { endSeason } from "./bones.js";
 import { createRun, testsPart } from "./runs.js";
-import { deliverShouts } from "./discord.js";
+import { deliverShouts, foldShouts } from "./discord.js";
 import { advance, markChanged } from "./github.js";
-import { heldPeople, tellRelease, tellOrigin } from "./notify.js";
+import { heldPeople, tellRelease, tellOrigin, noteThanks } from "./notify.js";
 
 // Only v1.2.3 and v1.2.3-rc.4 count; test/, cores-, kit and backup tags do not
 export const COUNTS = /^v(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$/;
@@ -158,8 +158,11 @@ async function close(env, w) {
   const db = env.DB, again = w.s.tries > 0;
   await put(env, w, { tries: w.s.tries + 1 });
   if (!w.s.pre) {
-    await endSeason(env, null, w.v, { again });
-    await deliverShouts(env, PART.shouts);
+    const thanks = await endSeason(env, null, w.v, { again });
+    // The release's post is the only one, and each person's own is on their bell
+    await foldShouts(db, w.v);
+    await noteThanks(db, w.v, thanks);
+    await deliverShouts(env, { limit: PART.shouts });
   }
   // Those who wrote on Discord and have no account here: of the items that moved in this work
   const origins = (await db.prepare(`SELECT DISTINCT origin_id FROM requests WHERE status = ?1 AND step_at >= ?2 AND ${COLUMN(w)} = ?3 AND person_id IS NULL AND origin_provider = 'discord'`)

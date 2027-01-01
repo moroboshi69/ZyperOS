@@ -20,12 +20,13 @@
 
 /* The glyph's shape: a circle as wide as it is tall (a face), a pill as
  * long as its word, the d-pad drawn as itself with the arms a hint means
- * lit (left and right, or up and down, or all four for the whole d-pad), a
+ * lit (left and right, or up and down, or one of the four, or all of them
+ * for the whole d-pad), a
  * stick's cap, a circle with its top's ring inside, or the volume keys'
  * rocker, VOL- and VOL+ as one pill */
 typedef enum {
 	DS_KEY_FACE, DS_KEY_PILL, DS_KEY_DPAD_LR, DS_KEY_DPAD_UD, DS_KEY_STICK,
-	DS_KEY_DPAD, DS_KEY_ROCKER
+	DS_KEY_DPAD, DS_KEY_ROCKER, DS_KEY_DPAD_U, DS_KEY_DPAD_D, DS_KEY_DPAD_L, DS_KEY_DPAD_R
 } ds_key_shape;
 
 /* What is on it instead of a word, from the design system's closed set */

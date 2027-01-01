@@ -57,7 +57,7 @@ describe("a Fixes PR", () => {
     expect((await bones(rep)).map(b => [b.kind, b.amount])).toEqual([["bug_fixed", 20]]);
     expect((await bones(d)).map(b => [b.kind, b.amount])).toEqual([["pr_merged", 30], ["pr_released", 30]]);
   });
-  it("an idea shipped pays 40, gives the Frisbee and a shout-out", async () => {
+  it("an idea shipped by a release pays 40, gives the Frisbee, and is in the release's one post", async () => {
     const rep = await person("rep");
     const id = await request({ status: "progress", kind: "idea", person_id: rep, title: "Hold MENU+START" });
     await hook("pull_request", merged(6, `Fixes zyperos.com/board/${id}`, 99));
@@ -67,8 +67,7 @@ describe("a Fixes PR", () => {
     expect((await bones(rep)).map(b => [b.kind, b.amount])).toEqual([["idea_shipped", 40]]);
     // A final release: the season ends too, and the only one in it is in its top 3
     expect(await toys(rep)).toEqual(["frisbee", "gold"]);
-    const s = await env.DB.prepare("SELECT kind, text FROM shouts WHERE person_id = ? AND kind = 'shipped'").bind(rep).first();
-    expect(s.text).toContain("Hold MENU+START");
+    expect((await env.DB.prepare("SELECT kind FROM shouts").all()).results).toEqual([{ kind: "release" }]);
   });
 });
 
