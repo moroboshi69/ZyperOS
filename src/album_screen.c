@@ -95,27 +95,43 @@ static int g_pending;
 
 /* ---- the clock, as src/shotname.h keeps a time -------------------------- */
 
-/* When a picture was taken, as the shelf said it: "today 21:40", "3d ago"
- * (stats_ago's days, and the time it was taken for today and yesterday) */
+/* A time of a picture's name as the C library's */
+static time_t when_time(long when, struct tm *tm)
+{
+	int y, mo, d, h, mi, s;
+
+	shot_parts(when, &y, &mo, &d, &h, &mi, &s);
+	memset(tm, 0, sizeof *tm);
+	tm->tm_year = y - 1900;
+	tm->tm_mon = mo - 1;
+	tm->tm_mday = d;
+	tm->tm_hour = h;
+	tm->tm_min = mi;
+	tm->tm_sec = s;
+	tm->tm_isdst = -1;
+	return mktime(tm);
+}
+
+/* The day a picture was taken, as the shelf said it: "today", "3d ago",
+ * counted from album_now, which a shot sets */
+static void day_words(long when, char *out, size_t n)
+{
+	struct tm tm, today;
+	const time_t then = when_time(when, &tm), now = when_time(album_now(), &today);
+
+	stats_ago((long)then, (long)now, out, n);
+}
+
+/* And when: "today 21:40", "3d ago"
+ * (its time too for today and yesterday) */
 void album_when_words(long when, char *out, size_t n)
 {
 	char ago[48], clock[16];
-	int y, mo, d, h, mi, s;
-	time_t now = time(NULL), then;
 	struct tm tm;
 
-	shot_parts(when, &y, &mo, &d, &h, &mi, &s);
-	memset(&tm, 0, sizeof tm);
-	tm.tm_year = y - 1900;
-	tm.tm_mon = mo - 1;
-	tm.tm_mday = d;
-	tm.tm_hour = h;
-	tm.tm_min = mi;
-	tm.tm_sec = s;
-	tm.tm_isdst = -1;
-	then = mktime(&tm);
-	stats_ago((long)then, (long)now, ago, sizeof ago);
+	day_words(when, ago, sizeof ago);
 	if (shot_days_before(when, album_now()) <= 1) {
+		when_time(when, &tm);
 		strftime(clock, sizeof clock, g_clock24 ? "%H:%M" : "%I:%M %p", &tm);
 		snprintf(out, n, "%s %s", ago, clock[0] == '0' && !g_clock24 ? clock + 1 : clock);
 	} else {
@@ -1654,6 +1670,11 @@ static void draw_cells(album_state *st, int top)
 /* The line under the grid: the picture's words, what kind of capture it is
  * before them, and how large its file is after them where they go by that */
 #define LINE_GAP (DS_SECTION + DS_RELATED) /* between the name and the facts */
+static bool name_slides(const album_state *st)
+{
+	return ui_text_width(page_font(PAGE_GAME_TITLE), st->name) + LINE_GAP + ui_text_width(page_font(PAGE_META), st->facts) > ZYPEROS_SCREEN_W - 2 * DS_ALBUM_SIDE;
+}
+
 static void line_words(album_state *st)
 {
 	alb_item *it = album_at(st, st->cur);
@@ -1679,9 +1700,17 @@ static void line_words(album_state *st)
 		bios_size_text((unsigned long long)item_bytes(it), size, sizeof size);
 		snprintf(st->facts + have, sizeof st->facts - have, " \xc2\xb7 %s", size);
 	}
-	/* The name before the kind, which the picture says as well */
-	if (said_kind && ui_text_width(page_font(PAGE_GAME_TITLE), st->name) + LINE_GAP + ui_text_width(page_font(PAGE_META), st->facts) > ZYPEROS_SCREEN_W - 2 * DS_ALBUM_SIDE)
-		memmove(st->facts, st->facts + said_kind, strlen(st->facts + said_kind) + 1);
+	/* The name before the kind, which the picture says as well, and then
+	 * before the hour, which Details says */
+	if (said_kind && name_slides(st)) memmove(st->facts, st->facts + said_kind, strlen(st->facts + said_kind) + 1);
+	if (name_slides(st)) {
+		char when[64], day[48], *at;
+
+		album_when_words(it->when, when, sizeof when);
+		day_words(it->when, day, sizeof day);
+		at = strstr(st->facts, when);
+		if (at) memmove(at + strlen(day), at + strlen(when), strlen(at + strlen(when)) + 1);
+	}
 }
 
 static bool sorts_here(const album_state *st) { return pictures(st) && st->nlist > 0 && !st->list_del; }

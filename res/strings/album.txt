@@ -905,13 +905,13 @@ en = Hide Bars
 zh-Hans = 隐藏栏
 es = Ocultar barras
 pt-BR = Ocultar barras
-fr = Masquer les barres
-de = Leisten ausblenden
+fr = Masquer
+de = Ausblenden
 ja = バーを隠す
 it = Nascondi barre
 vi = Ẩn thanh
 ko = 막대 숨기기
-ru = Скрыть панели
+ru = Скрыть
 
 [album.cover_now]
 note = The pop-up after Use as Cover on a screenshot: it is the game's cover now. %s is the game's name. One line of a pop-up.

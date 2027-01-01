@@ -386,7 +386,7 @@ static void draw_keys(show *w)
 	snprintf(at, sizeof at, "%d / %d", w->s.fading ? w->s.next + 1 : w->s.at + 1, w->n);
 	if (d->i >= 0 && d->when[0]) snprintf(when, sizeof when, "%s \xc2\xb7 %s", d->when, at);
 	else snprintf(when, sizeof when, "%s", at);
-	ui_fit_text(f, when, fit, sizeof fit, W / 2 - DS_MARGIN);
+	ui_fit_text(f, when, fit, sizeof fit, W - 2 * DS_MARGIN - DS_HINTS_GAP - ui_text_width(f, T(S_ALBUM_SHOW_SILENT)));
 	tw = ui_text_width(f, fit);
 	ui_text(r, f, fit, W - DS_MARGIN - tw, ui_cap_y(f, line), -1, UI_TEXT_SOFT);
 	if (song_line(w, song, sizeof song)) {
