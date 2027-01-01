@@ -12,4 +12,5 @@ CHECKS += check-zycast-bytes
 #| round trip, the checkpoint, one whole picture at a time, the last packet again when nothing
 #| is asked for, and no frame with no room; and ten seconds of pictures with losses on a clock of
 #| the check's own: each lost packet back within the 200 ms that a TV holds a picture, and on a
-#| slow network or with a slow sender none lost for good
+#| slow network or with a slow sender none lost for good.
+#| Timed reports and checkpoints control video pacing. An untimed reply cannot erase a recent round trip.

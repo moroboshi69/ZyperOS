@@ -30,6 +30,13 @@
 
 #include "caststream.h"
 
+/* The TV status thresholds (main.c). Adaptive pacing uses the same
+ * signals, but only when a receiver report arrives. */
+#define CAST_SLOW_RTT_MS    150
+#define CAST_SLOW_FRAMES    12
+#define CAST_WELL_RTT_MS    100
+#define CAST_WELL_FRAMES    6
+
 #define CASTSEND_FRAMES 64
 #define CASTSEND_AGAIN_S  256     /* and no more packets again in a second than this, whatever the receiver
                                   * names: about 3 Mbit, more than a picture's own most. A receiver that
@@ -56,7 +63,9 @@ typedef struct {
 	int64_t        next;         /* the next frame's number */
 	int64_t        checkpoint;   /* the receiver has all up to this; -1 at the start */
 	int64_t        key;          /* the newest whole picture, or -1 */
-	int            rtt_ms, delay_ms;
+	int            rtt_ms, delay_ms; /* retransmission RTT, capped at the playout delay */
+	int            sample_ms;       /* latest uncapped RTT for pacing, -1 when absent */
+	int64_t        sample_at;       /* when that timed report arrived */
 	long           again;        /* packets sent again, for a test */
 	int64_t        again_from;   /* the second that is counted now began then, */
 	int            again_in;     /* and so many went again in it */
@@ -74,6 +83,9 @@ bool castsend_frame_out(castsend *c, const uint8_t *plain, size_t n, bool whole,
 /* The receiver's word. `ntp_mid` is the time now as a report's middle 32
  * bits, for the round trip. True when a whole picture is to be made. */
 bool castsend_heard(castsend *c, const cast_feedback *f, uint32_t ntp_mid, int64_t now_ms, castsend_out out, void *ctx);
+/* Just after castsend_heard. False for no usable measurement in this
+ * report. +1 slow, -1 well, 0 between the two. */
+bool castsend_pressure(const castsend *c, const cast_feedback *f, uint32_t ntp_mid, int *pressure);
 /* What the passing of time alone asks for */
 void castsend_tick(castsend *c, int64_t now_ms, castsend_out out, void *ctx);
 /* The last frame's time, and when it went, for the sender's report; false before the first */

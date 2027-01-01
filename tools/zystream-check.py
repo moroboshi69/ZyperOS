@@ -45,6 +45,16 @@ def http(port, method, path, body=None):
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode("utf-8", "replace")
 
+def picture(port, token, change, origin=True):
+    headers = {"Origin": "http://127.0.0.1:%d" % port} if origin else {}
+    c = client.HTTPConnection("127.0.0.1", port, timeout=3)
+    try:
+        c.request("POST", "/picture", body=(token + " " + change).encode(), headers=headers)
+        return c.getresponse().status
+    finally:
+        c.close()
+
+
 def by_name(port, method, path, name):
     c = client.HTTPConnection("127.0.0.1", port, timeout=3)
     c.request(method, path, headers={"Host": "%s:%d" % (name, port)})
@@ -166,9 +176,14 @@ def main():
         check(ask(u, p.media, binding("nobody12", "p" * 24)) is None, "silence to a request with no viewer")
         check(ask(u, p.media, b"\x16\xfe\xfd" + os.urandom(100)) is None, "silence to a DTLS hello from a stranger")
         # two viewers, each its own name and password
-        seen = []
+        seen, tokens = [], []
         for who in range(2):
-            st, ans = http(port, "POST", "/offer?" + ("k=" + KEY if who == 0 else "pin=" + PIN), OFFER.encode())
+            c = client.HTTPConnection("127.0.0.1", port, timeout=3)
+            c.request("POST", "/offer?" + ("k=" + KEY if who == 0 else "pin=" + PIN), body=OFFER.encode())
+            response = c.getresponse()
+            st, ans = response.status, response.read().decode()
+            tokens.append(response.getheader("X-Zyper-Viewer") or "")
+            c.close()
             m = re.search(r"a=ice-ufrag:(\w+)\r\na=ice-pwd:(\w+)\r\n", ans)
             check(st == 200 and m is not None, "viewer %d is let in" % who)
             if not m:
@@ -179,6 +194,13 @@ def main():
             check(p.media != port and p.media >= 1024, "the picture's port is one that a browser takes")
             check("H264/90000" in ans and "opus/48000/2" in ans and "a=ice-lite" in ans, "the answer's parts")
         check(len(seen) == 2 and seen[0] != seen[1], "two viewers, two passwords")
+        check(tokens[0] != tokens[1] and all(len(t) == 24 for t in tokens), "two different visibility tokens")
+        for request in ("1 0", "3 1", "2 0"):
+            check(picture(port, tokens[0], request) == 200, "visibility before DTLS and stale requests")
+        check(picture(port, tokens[1], "1 0", False) == 403, "visibility requires an origin")
+        check(picture(port, "!" * 24, "1 0") == 403, "invalid visibility token")
+        for request in ("0 0", "-1 0", "1 2", "2 0 ", "5.0 1", "4294967296 0"):
+            check(picture(port, tokens[1], request) == 400, "invalid visibility message " + request)
         for ufrag, pwd in seen:
             v = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); v.bind(("127.0.0.1", 0))
             r = ask(v, p.media, binding(ufrag, pwd))

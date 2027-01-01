@@ -58,6 +58,10 @@ int  src_wait_ms(void);
  * next call. Pictures a slow reader did not take are skipped, never queued. */
 bool src_next(src_picture *p);
 
+/* The last src_next changed between picture, private card and unseen.
+ * Give it priority over any network rate limit. */
+bool src_privacy_changed(void);
+
 /* The last picture given, once more, as shown now: the capture gives no
  * picture twice, so a screen that stands still gives none, and a viewer who
  * comes then still needs one. False before the first. */

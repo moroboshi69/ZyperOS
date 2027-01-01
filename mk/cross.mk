@@ -237,14 +237,14 @@ OPUS_A ?= $(SYSROOT)/usr/lib/libopus.a
 SCREENSHARE_CFLAGS = -O2 $(MCPU) -Wall -Wextra -Wno-unused-parameter -std=gnu11 -D_GNU_SOURCE \
                -I$(SYSROOT)/usr/include -I$(SYSROOT)/usr/include/opus
 ZYSTREAM_SRC := $(wildcard src/zystream/*.c) src/zycap/card.c src/httpd.c src/cardwork.c src/sha1.c
-$(BUILD)/zystream: $(ZYSTREAM_SRC) $(wildcard src/zystream/*.h) src/zycap/card.h src/capshare.h src/httpd.h src/sha1.h \
+$(BUILD)/zystream: src/zypernet/rate.h $(ZYSTREAM_SRC) $(wildcard src/zystream/*.h) src/zycap/card.h src/capshare.h src/httpd.h src/sha1.h \
                    src/monoclock.h src/xfer.h
 	mkdir -p $(BUILD)
 	$(CC) $(SCREENSHARE_CFLAGS) $(LDFLAGS) -o $@ $(ZYSTREAM_SRC) \
 	      $(X264_A) $(OPUS_A) -lssl -lcrypto -lz -lpthread -lm
 
 ZYCAST_SRC := $(wildcard src/zycast/*.c) src/zystream/source.c src/zystream/encoder.c src/zycap/card.c src/rajson.c src/mdns.c
-$(BUILD)/zycast: $(ZYCAST_SRC) $(wildcard src/zycast/*.h) src/zystream/source.h src/zystream/encoder.h src/zycap/card.h \
+$(BUILD)/zycast: src/zypernet/rate.h $(ZYCAST_SRC) $(wildcard src/zycast/*.h) src/zystream/source.h src/zystream/encoder.h src/zycap/card.h \
                  src/capshare.h src/rajson.h src/mdns.h
 	mkdir -p $(BUILD)
 	$(CC) $(SCREENSHARE_CFLAGS) $(LDFLAGS) -o $@ $(ZYCAST_SRC) \

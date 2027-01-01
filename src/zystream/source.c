@@ -57,7 +57,7 @@ static struct {
 	int64_t   t0_us, test_n, test_sound;
 	uint8_t  *test;
 	src_picture last;           /* what src_next gave last, its pixels still in px, conv or test */
-	bool      has_last;
+	bool      has_last, privacy_changed;
 } S = { .sock = -1 };
 
 static int64_t mono_ns(void)
@@ -383,7 +383,7 @@ int64_t src_now(void)
 	return cap_now();
 }
 
-bool src_next(src_picture *p)
+static bool newest(src_picture *p)
 {
 	cap_slot is;
 
@@ -428,6 +428,19 @@ bool src_next(src_picture *p)
 	S.heard = !(is.flags & CAP_HIDDEN);
 	return give(p, &is, S.out, is.at);
 }
+
+/* The sender may skip a picture before encoding under link pressure.
+ * Never defer a transition to or from a privacy card for that reason. */
+bool src_next(src_picture *p)
+{
+	const int before = (int)S.gave;
+	const bool have = newest(p);
+
+	S.privacy_changed = have && before != (int)S.gave;
+	return have;
+}
+
+bool src_privacy_changed(void) { return S.privacy_changed; }
 
 bool src_again(src_picture *p)
 {

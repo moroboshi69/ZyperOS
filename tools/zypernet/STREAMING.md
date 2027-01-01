@@ -91,11 +91,58 @@ These tests do not measure touch-to-display latency or battery life on a handhel
 
 ## Share Screen
 
-[Share Screen](../../src/zystream/main.c) uses H.264, Opus and a browser video element.
-[Capture](../../src/zycap/zycap.c) already skips repeated frames. Periodic refreshes keep the connection and privacy checks active.
-The picture worker and RetroPad messages apply only to Player 2.
+The [browser sender](../../src/zystream/main.c) and the [TV sender](../../src/zycast/main.c) use H.264 and Opus.
+Both use the [ZyperNet rate policy](../../src/zypernet/rate.h).
+Network adaptation keeps the selected dimensions, encoder quality and audio rate.
+The existing size controls for heavy games and encoder overload still apply.
 
-A future Share Screen change can use network feedback and suspend video for hidden viewers.
-It must keep sound independent and request a fresh key frame on return.
-Its shared encoder serves several viewers. One slow viewer must not reduce the frame rate for all viewers.
-Keep the sharing indicator and private-screen controls active throughout.
+### Network feedback
+
+| Sender | Reduce video rate | Recover video rate |
+|---|---|---|
+| Browser | Packet loss at least 1/32 or jitter of at least one frame | Loss at most 2/256 and jitter of at most half a frame |
+| TV | Round trip above 150 ms or more than 12 pictures waiting | Round trip below 100 ms and fewer than 6 pictures waiting |
+
+These thresholds are initial tuning choices.
+The browser sender reads the [RTCP receiver reports](https://www.rfc-editor.org/rfc/rfc3550#section-6.4.1) for each video stream after SRTCP authentication.
+Reports must advance through packets that this viewer actually received or could receive.
+The TV sender uses timed reports and picture acknowledgments.
+When timing data expires, current TV acknowledgments can still show a full or empty queue.
+
+One second of sustained congestion selects half the requested frame rate, rounded up.
+Three seconds of healthy feedback restore the requested rate.
+A gap above three seconds clears the evidence for a rate change.
+Neither sender waits for these intervals to send media.
+
+The browser sender shares one H.264 encoder among viewers at the same rate.
+Two rates need two encoders and can increase CPU and memory use.
+The sender selects the newest available source picture before compression.
+It keeps the H.264 reference pictures for each rate independent.
+When a viewer changes rate, the new stream starts for that viewer with a keyframe.
+The TV uses one encoder through both rate changes.
+
+### Visibility and latency
+
+The [Watch page](../../res/web/watch/watch.js) receives a random token in the successful offer response.
+A same-origin POST to `/picture` carries that token, a sequence number and 0 for hidden or 1 for visible.
+The token controls only that viewer's video. It stays out of URLs and logs.
+The server ignores stale visibility changes. The browser keeps the audio connection open.
+On return, the viewer receives a fresh keyframe. An active viewer still gets the periodic refresh on a static screen.
+The page and its control messages use the existing local HTTP service. Use a trusted network.
+
+Both senders read the capture's privacy state before they process audio.
+They handle sound before video and encode at most one picture before they return to network feedback.
+A new privacy card takes priority over the video rate limit.
+The browser sender stops both video encoders when no visible viewer needs them.
+Capture can continue for audio and privacy checks.
+
+### Checks
+
+```sh
+make check-zystream check-watch check-zycast check-zycast-bytes
+make check-zycap check-zycap-sign check-share-private check-screenshare
+```
+
+The tests cover mixed viewer rates, stale reports, hidden tabs, independent sound, delayed visibility requests and privacy transitions.
+The simulated TV holds acknowledgments and measures the resulting picture timestamps.
+These checks do not measure latency on a physical screen.

@@ -7,4 +7,5 @@ CHECKS += check-watch
 #| itself, and a key that is not this share's shows none. In an iPhone's sign-in
 #| sheet the way to Safari stands at the top, with the handheld's name and no other site's, with the PIN's boxes and
 #| the picture whole under it, and a finger's tap reaches each box. Skips without Chrome, without
-#| zystream's libraries, or without the play page's frame
+#| zystream's libraries, or without the play page's frame.
+#| Two browser tabs check independent video suspension, audio, lost replies, delayed requests and a new keyframe on return.

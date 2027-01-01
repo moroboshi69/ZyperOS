@@ -50,18 +50,19 @@ def fake(*args):
     p = subprocess.Popen([sys.executable, FAKE, *args], stdout=subprocess.PIPE, text=True)
     return p, int(p.stdout.readline().split()[1])
 
-def run(port, seconds, *more):
+def run(port, seconds, *more, trace=None):
     """zycast for `seconds`, then SIGTERM (None: until it ends by itself); its stdout"""
     z = subprocess.Popen([BIN, "--tv", "127.0.0.1", "--port", str(port), "--test", "--fps", "30", *more], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         if seconds is None:
-            out, _ = z.communicate(timeout=30)
+            out, err = z.communicate(timeout=30)
         else:
             time.sleep(seconds); z.send_signal(signal.SIGTERM)
-            out, _ = z.communicate(timeout=5)
+            out, err = z.communicate(timeout=5)
     except subprocess.TimeoutExpired:
-        z.kill(); out, _ = z.communicate()
+        z.kill(); out, err = z.communicate()
         check(False, "zycast ends in time")
+    if trace is not None: trace.extend(err.splitlines())
     return out
 
 def states(port, seconds, *more):
@@ -151,10 +152,33 @@ def numbers(log):
     """The receiver's STREAM line as a dict, empty when it said none"""
     return dict(kv.split("=") for kv in ([l for l in log.splitlines() if l.startswith("STREAM")] or ["STREAM"])[-1].split()[1:])
 
+def adaptive():
+    # Video receipts stall, while the TV keeps reading and acknowledging
+    # audio. The original capture, dimensions and encoder survive both changes.
+    f, port = fake("--hold-video", "2.4")
+    trace = []
+    out = run(port, 7, trace=trace)
+    try:
+        s = numbers(f.communicate(timeout=5)[0])
+    except subprocess.TimeoutExpired:
+        f.kill(); f.communicate()
+        check(False, "the measured session did not end")
+        return
+    rates = [l for l in trace if l.startswith("zycast: picture rate ")]
+    check(rates == ["zycast: picture rate 15 fps", "zycast: picture rate 30 fps"],
+          "the video rate follows sustained backlog and recovery: %r" % rates)
+    check(int(s.get("paced", 0)) >= 30, "the TV received the slower cadence: %r" % s)
+    check("WATCHING 640 480" in out and s.get("first") == "h264" and s.get("chain") == "ok",
+          "the same stream from first picture to recovery: %r %r" % (out, s))
+    check(int(s.get("sound", 0)) >= 250 and int(s.get("picture", 0)) >= 90 and s.get("whole") == "1",
+          "sound goes on at its own rate and the encoder never restarts: %r" % s)
+
+
 def main():
     if not os.access(BIN, os.X_OK):
         print("zycast-check.py: skipped (no build-native/zycast)")
         return 0
+    adaptive()
     # a whole session, with every 40th picture packet that is needed lost once, and one PLI
     f, port = fake("--lose", "40", "--pli-at", "30")
     state = os.path.join(scratch.folder("zycast-check-"), "state")

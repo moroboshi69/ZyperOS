@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* src/zystream/encoder.h: a picture in, an H.264 packet out, at once (libx264
- * with nothing held back), and the sound as Opus. One encoder for every
- * viewer. It opens itself for the first picture and again for one of another
+ * with nothing held back), and the sound as Opus. Viewers at the same rate share one
+ * encoder. It opens itself for the first picture and again for one of another
  * size: the capture goes to half size when a game loses frames. */
 #ifndef ZYSTREAM_ENCODER_H
 #define ZYSTREAM_ENCODER_H
@@ -17,6 +17,11 @@
  * new picture (a viewer came, or asked); one of a new size is one anyway.
  * False when it could not be made. `fps` is the rate the source runs at. */
 bool enc_picture(const src_picture *p, int fps, bool key, const uint8_t **au, size_t *n);
+
+/* A separate reference chain for viewers under sustained network load.
+ * Keep the original fps argument for the same quality and bit budget. */
+bool enc_slow_picture(const src_picture *p, int fps, bool key, const uint8_t **au, size_t *n);
+void enc_video_close(bool slow);
 
 /* ENC_SOUND frames of sound, 16-bit stereo, as one Opus packet; its length, or 0 */
 #define ENC_SOUND 960        /* 20 ms */

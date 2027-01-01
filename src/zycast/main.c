@@ -102,6 +102,7 @@
 
 #include <openssl/rand.h>
 
+#include "../zypernet/rate.h"
 #include "../zystream/encoder.h"
 #include "../zystream/source.h"
 #include "castctl.h"
@@ -124,17 +125,15 @@
  * CAST_WELL_FOR_MS under the lower pair: two limits with a gap, and a time
  * on each side, so that the line does not flicker. First numbers, not yet
  * seen on a real TV: the log has the worst of each ten seconds. */
-#define CAST_SLOW_RTT_MS    150
-#define CAST_SLOW_FRAMES    12
 #define CAST_SLOW_FOR_MS    3000
-#define CAST_WELL_RTT_MS    100
-#define CAST_WELL_FRAMES    6
 #define CAST_WELL_FOR_MS    5000
 
 typedef enum { S_SHAKE, S_LAUNCH, S_PICTURE, S_OFFER, S_STREAM } stage;
 
 static castlink g_link;
 static castsend g_video, g_sound;
+static zn_rate g_rate;
+static bool g_pending;                   /* a new source picture or a PLI awaits room */
 static stage g_stage = S_SHAKE;
 static char g_session[64], g_transport[64];
 static int g_udp = -1, g_launcher = -1, g_fps = 30, g_delay = 200, g_request = 1, g_offer_seq;
@@ -143,7 +142,6 @@ static bool g_half, g_want_key = true, g_with_video, g_with_sound, g_sound_only_
 static src_kind g_kind;
 static const char *g_where;
 static src_picture g_first;
-static bool g_has_first;
 static int64_t g_heard_ms, g_ping_ms, g_report_ms, g_stage_ms;
 static const char *g_why, *g_state, *g_if;
 static uint8_t g_own[4];
@@ -337,6 +335,7 @@ static void answer(const cast_msg *m)
 
 	if (!cast_answer((const char *)m->data, m->len, g_offer_seq, &r)) { g_why = "refused"; return; }
 	if (!r.video && !g_sound_only_ok) { g_why = "sound-only"; return; }
+	zn_rate_reset(&g_rate, g_fps);
 	g_with_video = r.video;
 	g_with_sound = r.sound;
 	g_video.s.theirs = r.video_theirs;
@@ -390,13 +389,19 @@ static void udp_in(void)
 		if (n < 0) return;
 		if (g_stage != S_STREAM || from.sin_addr.s_addr != g_media.sin_addr.s_addr || from.sin_port != g_media.sin_port) continue;
 		if (n < 8 || d[0] < 128 || d[0] >= 192 || d[1] < 192 || d[1] >= 224) continue;      /* RTCP (RFC 5761) */
-		if (g_with_video && cast_rtcp_read(d, (size_t)n, &g_video.s, &f)) {
-			g_heard_ms = now_ms();
-			if (castsend_heard(&g_video, &f, mid, now_ms(), media_out, NULL)) g_want_key = true;
-		}
 		if (g_with_sound && cast_rtcp_read(d, (size_t)n, &g_sound.s, &f)) {
 			g_heard_ms = now_ms();
-			castsend_heard(&g_sound, &f, mid, now_ms(), media_out, NULL);
+			castsend_heard(&g_sound, &f, mid, g_heard_ms, media_out, NULL);
+		}
+		if (g_with_video && cast_rtcp_read(d, (size_t)n, &g_video.s, &f)) {
+			int pressure;
+			g_heard_ms = now_ms();
+			if (castsend_heard(&g_video, &f, mid, g_heard_ms, media_out, NULL)) g_want_key = g_pending = true;
+			if (castsend_pressure(&g_video, &f, mid, &pressure)) {
+				const int before = zn_rate_fps(&g_rate);
+				const int fps = zn_rate_update(&g_rate, g_heard_ms, pressure);
+				if (before != fps) fprintf(stderr, "zycast: picture rate %d fps\n", fps);
+			}
 		}
 	}
 }
@@ -412,39 +417,21 @@ static void report(castsend *c, int rate)
 	media_out(NULL, pk, sizeof pk);
 }
 
-/* The source's pictures and sound as frames. A picture is made only when
- * the receiver has room for it (castsend.h); the sound, small, always. */
-static void pump(void)
+/* Sound goes first, on its own clock. Bound a turn by one send window so
+ * that even a source with a backlog yields to receiver feedback. */
+static void pump_sound(void)
 {
-	static uint8_t frame[FRAME_MAX];
 	static int16_t pcm[ENC_SOUND * 2];
 	static int fill;
 	static int64_t pcm_at;
-	src_picture p;
-	int64_t at;
-	int n;
-	bool have = g_has_first;
 
-	if (have) { p = g_first; g_has_first = false; }
-	else have = src_next(&p);
-	while (have) {
-		const uint8_t *au;
-		size_t len;
-
-		if (g_with_video && castsend_room(&g_video) && enc_picture(&p, g_fps, g_want_key || g_video.next == 0, &au, &len) && len <= sizeof frame) {
-			/* A whole picture starts with its parameters (NAL 7), as x264 puts them */
-			const bool whole = len > 4 && (au[4] & 0x1f) == 7;
-
-			memcpy(frame, au, len);
-			if (cast_annexb(frame, len) && castsend_frame_out(&g_video, frame, len, whole, video_ts(p.at), now_ms(), media_out, NULL) && whole)
-				g_want_key = false;
-		}
-		have = src_next(&p);
-	}
-	while ((n = src_sound(pcm + fill * 2, ENC_SOUND - fill, &at)) > 0) {
+	for (int i = 0; i < CASTSEND_FRAMES; i++) {
+		int64_t at;
+		const int n = src_sound(pcm + fill * 2, ENC_SOUND - fill, &at);
 		uint8_t op[400];
 		int len;
 
+		if (n <= 0) break;
 		if (fill && at != pcm_at + fill) {
 			memmove(pcm, pcm + fill * 2, (size_t)n * 2 * sizeof pcm[0]);
 			fill = 0;
@@ -453,12 +440,58 @@ static void pump(void)
 		fill += n;
 		if (fill < ENC_SOUND) continue;
 		fill = 0;
+		/* Each piece stands alone. With no room, silence, as before. */
+		if (!castsend_room(&g_sound)) continue;
 		len = enc_sound(pcm, op, sizeof op);
-		/* Each piece of sound is whole in itself. With no room it is not sent: silence, and the count goes on */
-		if (len > 0 && g_with_sound && castsend_room(&g_sound) &&
+		if (len > 0 &&
 		    castsend_frame_out(&g_sound, op, (size_t)len, true, (uint32_t)pcm_at, now_ms(), media_out, NULL))
 			g_sound_ms = now_ms();
 	}
+}
+
+/* One new picture at most per turn. Read the source even when its picture
+ * is not due: it applies the capture sign and privacy rules to sound too.
+ * Keep the offer, encoder rate, dimensions and quality unchanged. */
+static void pump(void)
+{
+	static uint8_t frame[FRAME_MAX];
+	static int64_t last_at = -1;
+	const uint8_t *au;
+	size_t len;
+	src_picture p;
+	/* The offer described the picture then. A card or a new frame
+	 * may have replaced it while the TV answered. */
+	const bool have = src_next(&p);
+	if (src_ended()) return;
+	if (g_with_sound) pump_sound();
+	if (!g_with_video) return;
+	if (have) {
+		g_pending = true;
+		if (src_privacy_changed()) g_want_key = true;
+	}
+	if (!g_pending || !castsend_room(&g_video)) return;
+	if (!g_want_key && !zn_rate_due(&g_rate, have ? p.at : src_now(), last_at)) return;
+	/* A late checkpoint, a picture skipped just before a pause, or a
+	 * request for a whole picture on a still screen: the source keeps
+	 * the newest permitted picture. Never queue an old buffer pointer. */
+	if (!have && !src_again(&p)) return;
+	p.at = zn_video_stamp(p.at, last_at);
+	const bool key = g_want_key || !g_video.next;
+	/* Never continue a chain after an unsent reference picture. */
+	if (!enc_picture(&p, g_fps, key, &au, &len) || len > sizeof frame) {
+		g_why = "encode";
+		return;
+	}
+	const bool whole = len > 4 && (au[4] & 0x1f) == 7;
+	if (key && !whole) { g_why = "key"; return; }
+	memcpy(frame, au, len);
+	if (!cast_annexb(frame, len) ||
+	    !castsend_frame_out(&g_video, frame, len, whole, video_ts(p.at), now_ms(), media_out, NULL)) {
+		g_why = "video";
+		return;
+	}
+	last_at = p.at;
+	g_want_key = g_pending = false;
 }
 
 static void late_msg(const cast_msg *m, void *ctx)
@@ -591,7 +624,7 @@ int main(int argc, char **argv)
 		if (g_stage == S_PICTURE) {
 			if (!open && !src_open(g_kind, g_where, g_fps, g_half)) { g_why = "no-source"; break; }
 			if (src_next(&g_first) || src_again(&g_first)) {
-				g_has_first = true;
+				g_pending = true;
 				if (!offer()) { g_why = "offer"; break; }
 				to_stage(S_OFFER);
 			} else if (src_nothing(SRC_NOTHING_MS)) {
@@ -604,8 +637,8 @@ int main(int argc, char **argv)
 		if (g_stage != S_STREAM) continue;
 		pump();
 		sound_look(now);
-		castsend_tick(&g_video, now, media_out, NULL);
 		castsend_tick(&g_sound, now, media_out, NULL);
+		castsend_tick(&g_video, now, media_out, NULL);
 		if (now - g_report_ms >= CAST_REPORT_MS) {
 			g_report_ms = now;
 			if (g_with_video) report(&g_video, 90000);

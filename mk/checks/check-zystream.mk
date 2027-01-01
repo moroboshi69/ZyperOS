@@ -25,4 +25,5 @@ CHECKS += check-zystream
 #| flood while somebody watches; and a guest that was let in: a certificate that is not its
 #| offer's, a handshake changed bit by bit, RTCP with no seal, with a broken one and with junk
 #| behind a right one, data where a viewer sends none, and a whole new picture asked for
-#| without end. Each half skips without its libraries (libcrypto; libx264 and Opus; OpenSSL)
+#| without end. Each half skips without its libraries (libcrypto; libx264 and Opus; OpenSSL).
+#| Video receiver reports, separate frame rates, per-viewer controls, hidden viewers and privacy changes under load.

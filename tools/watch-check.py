@@ -8,6 +8,8 @@ state read back.
   - an address typed by hand meets the PIN's boxes; a wrong PIN says so with the
     tries left; the right one shows the picture, with the handheld's name
   - the address a code gives (its key after the #) shows the picture at once
+  - two tabs on the same sender: a hidden tab keeps sound and stops receiving
+    pictures without affecting the visible viewer, then resumes on a keyframe
   - the sender gone: the page says the share ended, within its ten seconds
   - the sender back: the page shows the picture again by itself
   - full screen on a phone: its button upright and on the side, the page full
@@ -324,6 +326,89 @@ STATE = "document.getElementById('watch').dataset.state"
 def type_pin(page, pin):
     page.js("(() => { const b = [...document.querySelectorAll('.gate .boxes input')]; '%s'.split('').forEach((d, i) => { b[i].focus(); b[i].value = d; b[i].dispatchEvent(new Event('input', { bubbles: true })); }); })()" % pin)
 
+def visibility(page, dbg, url):
+    """Use the receiver's byte counts. A paused video element alone saves no bandwidth."""
+    print(" two viewers on one sender:")
+    stats = """(async () => {
+        const n = { video: 0, audio: 0, keys: 0 };
+        for (const s of (await pc.getStats()).values()) {
+            if (s.type !== 'inbound-rtp') continue;
+            n[s.kind] += s.bytesReceived || 0;
+            if (s.kind === 'video') n.keys += s.keyFramesDecoded || 0;
+        }
+        return n;
+    })()"""
+    page.js("window.firstPeer = pc; $('sound').click()")
+    page.until("sound && !sound.muted && !sound.paused", 3, "the first viewer wants sound")
+    target = page.call("Target.createTarget", url="about:blank", background=True)["targetId"]
+    other = Page(dbg, target)
+    try:
+        other.go(url)
+        if not other.until("document.hidden && pc && pc.connectionState === 'connected' && viewer && !viewer.on",
+                           10, "another viewer joins in a hidden tab"):
+            return
+        other.js("window.secondPeer = pc")
+        other.until(stats + ".then(n => n.audio > 0)", 4, "the hidden viewer receives sound")
+        check(other.js(stats + ".then(n => !n.video)"), "the hidden tab starts without pictures")
+        # Lose the reply to the first tab's pause. The sender still got the
+        # request. Showing that tab has to resume it on the same connection.
+        page.js("""window.normalFetch = window.fetch;
+            window.fetch = async (path, options) => {
+                const reply = await normalFetch(path, options);
+                if (path === 'picture' && options.body.endsWith(' 0') && reply.ok) {
+                    window.lostReply = true;
+                    throw new TypeError('lost reply');
+                }
+                return reply;
+            }""")
+        other.call("Page.bringToFront")
+        other.until("!document.hidden && pc === secondPeer && state === 'live'", 8, "the second tab gets a picture")
+        page.until("document.hidden && window.lostReply", 4, "the first tab hides and loses the reply")
+        a, b = page.js(stats), other.js(stats)
+        # Cross the real video watchdog interval with the second tab playing.
+        other.js("window.began = performance.now()")
+        other.until("performance.now() - began > STALL_MS + 1000", 9, "the normal stall interval passed")
+        c, d = page.js(stats), other.js(stats)
+        check(a and c and c["video"] == a["video"] > 0, "no video bytes to the hidden viewer")
+        check(a and c and c["audio"] > a["audio"] and page.js("pc === firstPeer && !sound.muted && !sound.paused"),
+              "sound continues on the original connection")
+        check(b and d and d["video"] > b["video"] > 0 and other.js("pc === secondPeer && state === 'live'"),
+              "the visible viewer still gets video")
+        page.call("Page.bringToFront")
+        if c:
+            page.until(stats + ".then(n => pc === firstPeer && n.keys > %d && n.video > %d && !video.paused)" %
+                       (c["keys"], c["video"]), 5, "the same viewer decodes a fresh keyframe on return")
+        # Switch back before a pause arrives. Apply the delayed request only
+        # after its matching resume so this also exercises sender ordering.
+        page.js("""window.fetch = async (path, options) => {
+            if (path !== 'picture') return normalFetch(path, options);
+            if (options.body.endsWith(' 0'))
+                return new Promise(resolve => {
+                    window.delayed = async () => {
+                        const r = await normalFetch(path, options);
+                        resolve(r);
+                        return r.ok;
+                    };
+                });
+            const r = await normalFetch(path, options);
+            window.returned = r.ok;
+            return r;
+        }""")
+        other.call("Page.bringToFront")
+        page.until("!!window.delayed", 3, "another pause is in flight")
+        page.call("Page.bringToFront")
+        page.until("window.returned", 3, "resume reaches the sender first")
+        check(page.js("delayed()"), "the sender acknowledges the older pause")
+        after = page.js(stats)
+        if after:
+            page.until(stats + ".then(n => pc === firstPeer && n.video > %d)" % after["video"],
+                       3, "the late pause cannot stop the latest stream")
+    finally:
+        page.call("Target.closeTarget", targetId=target)
+        other.s.close()
+        page.call("Page.bringToFront")
+        page.js("if (window.normalFetch) window.fetch = normalFetch; if ($('sound').checked) $('sound').click()")
+
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "res", "web")
     for need, why in ((BIN, "no build-native/zystream"), (CHROME, "no Chrome"), (os.path.join(root, "play", "frame.js"), "no frame in %s/play" % root), (os.path.join(root, "watch", "watch.js"), "no page in %s/watch" % root)):
@@ -378,6 +463,7 @@ def main():
         check(page.js("document.getElementById('state').textContent") == "Pixel 2" and page.js("document.getElementById('watch').dataset.dot") == "on", "with the handheld's name and the dot on")
         check(page.js("document.getElementById('screen').videoWidth") == 640, "the picture is the handheld's, 640 wide")
         check(page.js("document.getElementById('soundword').textContent") == "Sound off" and page.js("document.getElementById('sound').checked") is False, "the sound starts off")
+        visibility(page, dbg, base + "#" + KEY)
         # a code's address
         page.call("Emulation.setDeviceMetricsOverride", width=1280, height=800, deviceScaleFactor=1, mobile=False)
         page.fresh(base + "#" + KEY)
