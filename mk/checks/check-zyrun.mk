@@ -99,7 +99,8 @@ CHECKS += check-zyrun
 #| `recvmmsg`, alone and beside each other flag (EPERM, and the same bytes then received without
 #| it); `sendfile`, `splice`, `tee`, `vmsplice` and `copy_file_range` (ENOSYS, with nothing moved,
 #| and a file copied whole by read and write and by the C library's streams); shared memory and
-#| semaphores let through. The
+#| semaphores let through; the two tables of numbers the filter is built from, aarch64's and the
+#| x86-64 computers', with the same fields and the same lists, read on any computer. The
 #| sound's nodes by their names: a card's control node and playback streams and the timer, never
 #| a capture stream, the sequencer or a MIDI node, and in the root half a `/dev/snd` made there
 #| with one of each. In the root half too: a child's signals and a signal to a child; a crowd
