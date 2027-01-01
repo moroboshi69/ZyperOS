@@ -43,6 +43,7 @@ EXCEPT = {
         "src/coreopts_page.c:cop_key",          # its Core Settings
         "src/multiplayer_screen.c:hub",         # its Multiplayer
         "src/multiplayer_local.c:continue_match",    # the menu of a match
+        "src/multiplayer_local.c:held_match",   # the match held for the other handheld
         "src/link_screen.c:link_page",          # its Link Cable
         "src/link_screen.c:link_held",          # the game held for the other handheld
         "src/link_screen.c:link_lost_ask",      # the link lost
@@ -107,6 +108,7 @@ READS = {
     "src/mpage.c:bottom_menu_run": {"X": "close"},
     "src/mpage.c:mpage_run": {"X": "details", "Y": "second"},                 # the page's own, or deny
     "src/multiplayer_local.c:continue_match": {"X": "quit"},                  # ends the match
+    "src/multiplayer_local.c:held_match": {"X": "quit"},                      # ends the match
     "src/multiplayer_screen.c:hub": {"X": "quit"},                            # over a game only
     "src/multiplayer_screen.c:code_keys": {"Y": "second"},                    # the address by name or by number
     "src/nowplaying_screen.c:keys_more": {"X": "details"},                    # Lock Screen
@@ -170,6 +172,7 @@ STAYS = {
     },
     # Two handhelds wait for each other
     "pair": {
+        "src/multiplayer_local.c:held_match",
         "src/link_screen.c:link_held", "src/link_screen.c:link_page", "src/multiplayer_screen.c:input",
         "src/sync_screen.c:away_page",
         "src/sync_screen.c:handheld_page", "src/sync_screen.c:hub_wait_page", "src/sync_screen.c:incoming_page",

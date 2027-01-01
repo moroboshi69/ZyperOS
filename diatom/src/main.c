@@ -2414,8 +2414,8 @@ static bool menu_pause(const diatom_session *sn)
  * inside its frame (DIATOM_ENV_LINK_HOLD), the frame half run: the game is
  * paused as for the menu, PAUSED for=link, the launcher saying why over
  * it, until the link's socket `fd` has something to read (the other one's
- * GO, or the link's end: a lost link is cut, src/link.c) and the launcher
- * hands the display back. 1 then; 0 when the launcher ended the game
+ * GO, or the link's end: a lost link is cut, src/zypernet/launcher/link.c)
+ * and the launcher hands the display back. 1 then; 0 when the launcher ended the game
  * meanwhile (Quit, POWER); -1 with no launcher, or a menu already open
  * (the core waits in its read). The frame loop counts the time as a
  * pause's (g_link_held_us).
