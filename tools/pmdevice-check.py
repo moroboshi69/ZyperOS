@@ -410,6 +410,7 @@ def main():
     overlays = root / 'plastron/buildroot/board/r36s/overlays'
     for overlay, hid in (('clone-k36p1', 'k36'), ('clone-k36p4', 'k36'), ('clone-r36prop4', 'r36pro'),
                          ('clone-rx6h', 'rx6h'), ('clone-ultrav1', 'r36ultra'), ('clone-ultrav2', 'r36ultra'),
+                         ('clone-r36maxt1', 'r36max'), ('clone-r36maxt2', 'r36max'), ('clone-r36maxt3', 'r36max'),
                          ('board-r36xx', 'r36xx'), ('clone-eep1', 'r36s'), ('clone-eep4', 'r36s')):
         model = re.search(r'^\s*model = "([^"]+)";', (overlays / (overlay + '.dts')).read_text(), re.M)
         if not model or hid not in hh:

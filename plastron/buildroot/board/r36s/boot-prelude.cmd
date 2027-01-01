@@ -157,7 +157,8 @@ fi
 # handheld: a clone board that is a carried handheld's own names it by its
 # zy_clone= alone, as a panel does above. A shared panel does not make
 # the K36, XiFan R36 Pro and RX6H the same handheld. EE clones keep the
-# R36S profile.
+# R36S profile. r36maxt1, r36maxt2 and r36maxt3 are the R36Max's three
+# boards, in no other case.
 #
 # And its sound follows its headphone jack (zyaudio=JACK, package/
 # jackswitch), where the genuine R36S's is held at HP (etc/default/
@@ -195,6 +196,15 @@ if test -n "${zy_clone}"; then
 	fi
 	if test "${zy_clone}" = "ultrax"; then
 		setenv zy_handheld r36ultrax
+	fi
+	if test "${zy_clone}" = "r36maxt1"; then
+		setenv zy_handheld r36max
+	fi
+	if test "${zy_clone}" = "r36maxt2"; then
+		setenv zy_handheld r36max
+	fi
+	if test "${zy_clone}" = "r36maxt3"; then
+		setenv zy_handheld r36max
 	fi
 	if test -z "${zy_audio}"; then
 		setenv zy_audio JACK

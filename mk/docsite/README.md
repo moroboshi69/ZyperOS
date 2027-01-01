@@ -43,7 +43,7 @@ widget lantern-run
 |---|---|---|
 | `lantern-run` | Tutorial C blocks, SDK screen captures and run commands | A playable browser example with screen sizes and code tabs |
 | `example-gallery` | The example headings and their screenshots | A visual index with links to C source |
-| `device-links` | The SDK handheld table and the device IDs | Thumbnails and links to interactive models |
+| `device-links` | The SDK handheld table and the handhelds in the exported library | Thumbnails and links to interactive models |
 | `design-link` | The design reference | A link from an app guide to the design system |
 
 For a new widget, add its name to `WIDGETS` in `mk/docs.py`. Connect it in

@@ -28,8 +28,9 @@ TrimUI Brick's, by the Pixel 2 shots' names (`--device brick`, at its own
 `r36ultrax/`, `r36splus/`, `r36h/` and `r46h/` hold
 the same shots for the other handhelds (`DEVICE=smartpro`, `DEVICE=r36s`,
 `DEVICE=g350`, `DEVICE=smartpros`, `DEVICE=r36hpromax`, `DEVICE=r36ultrax`,
-`DEVICE=r36splus`, `DEVICE=r36h` and `DEVICE=r46h`); the R36S Plus's are
-1056x1056, its square canvas; the Smart Pro's and the Smart Pro S's
+`DEVICE=r36splus`, `DEVICE=r36h` and `DEVICE=r46h`); `r36max/` holds the two
+its model's pictures show. The R36S Plus's and the R36Max's are
+1056x1056, their square canvas; the Smart Pro's and the Smart Pro S's
 are 1368x768, the 16:9 canvas the launcher draws their 1280x720 screens with. The web
 page's device switch shows them in place of the Pixel 2's. The `desk-` shots are desk mode's own window (docs/building.md,
 "Work on the UI without a device"): the launcher drawn as the GKD Pixel 2 or

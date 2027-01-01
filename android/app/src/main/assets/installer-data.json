@@ -163,6 +163,9 @@
       "ultrav1",
       "ultrav2",
       "ultrax",
+      "r36maxt1",
+      "r36maxt2",
+      "r36maxt3",
       "ss2551",
       "ss2601",
       "ssp1",
@@ -570,6 +573,39 @@
         "group": "clone",
         "panel": null,
         "clone": "ultrax",
+        "tested": false,
+        "handheld": null,
+        "parts": null,
+        "light": null
+      },
+      {
+        "id": "r36maxt1",
+        "name": "R36Max · Type 1",
+        "group": "clone",
+        "panel": null,
+        "clone": "r36maxt1",
+        "tested": false,
+        "handheld": null,
+        "parts": null,
+        "light": null
+      },
+      {
+        "id": "r36maxt2",
+        "name": "R36Max · Type 2",
+        "group": "clone",
+        "panel": null,
+        "clone": "r36maxt2",
+        "tested": false,
+        "handheld": null,
+        "parts": null,
+        "light": null
+      },
+      {
+        "id": "r36maxt3",
+        "name": "R36Max · Type 3",
+        "group": "clone",
+        "panel": null,
+        "clone": "r36maxt3",
         "tested": false,
         "handheld": null,
         "parts": null,
@@ -1082,6 +1118,51 @@
         "sticks": "gpio2 PB3 low",
         "sound": "gpio3 PA7 high, headphone output",
         "mode": "62000 1024,90,80,80 768,16,8,8",
+        "native": false,
+        "jack": null
+      },
+      {
+        "boards": [
+          "r36maxt1"
+        ],
+        "init": "1029a6709bb3adcca9ce9e45c65c910a7a24f9a4703ae65591d8256e5108c1d9",
+        "volume": "ADC",
+        "reset": "gpio3 PB7 low",
+        "power": "gpio0 PB5 high",
+        "enable": "none",
+        "sticks": "gpio2 PB4 low",
+        "sound": "gpio3 PA7 high, headphone output",
+        "mode": "50000 720,143,80,142 720,22,4,22",
+        "native": false,
+        "jack": null
+      },
+      {
+        "boards": [
+          "r36maxt2"
+        ],
+        "init": "1029a6709bb3adcca9ce9e45c65c910a7a24f9a4703ae65591d8256e5108c1d9",
+        "volume": "ADC",
+        "reset": "gpio3 PD3 low",
+        "power": "gpio3 PA3 high",
+        "enable": "none",
+        "sticks": "gpio2 PB4 low",
+        "sound": "none",
+        "mode": "50000 720,143,80,142 720,22,4,22",
+        "native": false,
+        "jack": null
+      },
+      {
+        "boards": [
+          "r36maxt3"
+        ],
+        "init": "1029a6709bb3adcca9ce9e45c65c910a7a24f9a4703ae65591d8256e5108c1d9",
+        "volume": "ADC",
+        "reset": "gpio3 PB7 low",
+        "power": "gpio0 PB5 high",
+        "enable": "none",
+        "sticks": "gpio2 PB4 low",
+        "sound": "none",
+        "mode": "50000 720,143,80,142 720,22,4,22",
         "native": false,
         "jack": null
       },

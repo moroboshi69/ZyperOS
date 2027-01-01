@@ -501,7 +501,7 @@ def main():
                               ('rgb20s', 'the Powkiddy RGB20S'), ('r46h', 'the R46H'), ('r36hpromax', 'the R36H Pro Max'),
                               ('r36ultrax', 'the R36 Ultra X'), ('r36ultra', 'the R36 Ultra'),
                               ('k36', 'the K36'), ('r36pro', 'the R36 Pro'), ('r36xx', 'the R36XX'),
-                              ('rx6h', 'the RX6H')):
+                              ('rx6h', 'the RX6H'), ('r36max', 'the R36Max')):
             base_dev = tmp / f'base-{device}'
             desk.make_card(base_dev, device, False)
             r36s_walk(binary, tmp, base_dev, device, label)

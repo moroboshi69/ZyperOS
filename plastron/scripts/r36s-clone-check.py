@@ -111,8 +111,11 @@ BOTH = LEFT + RIGHT
 # board/r36s/dts/rk3326-rk915.dtsi sets the slot up. One with buttons on
 # other lines than the clone tree's names them (keys, by their node there),
 # and one that charges below what its stock tree says, the voltage (volts,
-# r36s-panel.py's CHARGE_VOLTAGE); quiet: its panel's start sequence goes out
-# with the clock lane at rest (r36s-panel.py's VENDOR_LINK).
+# r36s-panel.py's CHARGE_VOLTAGE), and the current it charges at (amps,
+# CHARGE_CURRENT); its panel's size where the stock tree's is another's
+# (size, "W,H" in mm); its backlight on PWM0 rather than the clone tree's PWM1
+# (pwm0); quiet: its panel's start sequence goes out with the clock lane at
+# rest (r36s-panel.py's VENDOR_LINK).
 # A board whose stock tree names the red light alone (red: bat_low_gpio on
 # gpio0 PC1) names it on its light, with led-goes-dark: Color has Red and Off.
 BOARDS = {
@@ -261,6 +264,33 @@ BOARDS = {
                    mode='62000 1024,90,80,80 768,16,8,8',
                    keys=dict(sw13=P('gpio3 PD2'), sw20=P('gpio3 PA0'), sw21=P('gpio3 PA6')),
                    jack_proof='its line low with nothing in it, high with a plug (a tester\'s log, 2026-12-24)'),
+    # The R36Max: XiFan's 4.0 in square, 720x720, two card slots and no
+    # radio, from arkos.bsp.4.4's 4.4 kernel trees (rk3326-r36max-type1/2/3-
+    # linux.dts, GPL-2.0+ OR MIT, commit 7a02cb5edc3d58d16342d1788138270b0b1d7135).
+    # The three types share the panel, its mode, the sticks and the battery,
+    # and differ in the panel's reset and power lines and the speaker: Type1
+    # has an amplifier on gpio3 PA7 fed from HP, Type2 and Type3 the class D
+    # alone; Type2 also wires the backlight to pwm0 (the clone tree has pwm1).
+    # Each panel's enable line is its only power (r36s-panel.py's panel_power),
+    # so it is the power switch. Their stock trees name the sticks' channels
+    # and orientation themselves (odroidgo3-joypad). The charge current is
+    # 800 mA, the maker's number in the factory R36 Max tree (rf3536k4ka.dtb),
+    # not the stock trees' 2000 mA
+    'r36maxt1': dict(stock='R36Max Type 1', name='R36Max Type 1', vendor=True,
+                     file='rk3326-r36max-type1-linux.dtb',
+                     reset=P('gpio3 PB7'), switch=P('gpio0 PB5'), rail=None, sticks=P('gpio2 PB4'),
+                     amp=P('gpio3 PA7'), card=AMPLIFIED, mah=2832, amps=0.8, init=24,
+                     size='72,72', mode='50000 720,143,80,142 720,22,4,22'),
+    'r36maxt2': dict(stock='R36Max Type 2', name='R36Max Type 2', vendor=True,
+                     file='rk3326-r36max-type2-linux.dtb',
+                     reset=P('gpio3 PD3'), switch=P('gpio3 PA3'), rail=None, sticks=P('gpio2 PB4'),
+                     amp=None, card=SIMPLE, mah=2832, amps=0.8, init=24, pwm0=True,
+                     size='72,72', mode='50000 720,143,80,142 720,22,4,22'),
+    'r36maxt3': dict(stock='R36Max Type 3', name='R36Max Type 3', vendor=True,
+                     file='rk3326-r36max-type3-linux.dtb',
+                     reset=P('gpio3 PB7'), switch=P('gpio0 PB5'), rail=None, sticks=P('gpio2 PB4'),
+                     amp=None, card=SIMPLE, mah=2832, amps=0.8, init=24,
+                     size='72,72', mode='50000 720,143,80,142 720,22,4,22'),
     # The Y3506 boards, on the Y3506 tree (tree='y3506'): their overlays
     # hold the panel, in its stock tree's native mode, the sound card (the
     # R36S's for the class D alone, the class D's with its amplifier line,
@@ -568,6 +598,9 @@ def check_overlay(oid, b):
     flags = re.search(r'^G .* flags=(0x[0-9a-f]+)$', next((l for l in desc if l.startswith('G ')), ''))
     check(flags and bool(int(flags.group(1), 16) & CLOCK_STOPS) != b.get('steady', False),
           'its DSI clock %s' % ('never stops' if b.get('steady') else 'stops between lines'))
+    if b.get('size'):
+        size = re.search(r'^G size=([\d,]+) ', next((l for l in desc if l.startswith('G ')), ''))
+        check(size and size.group(1) == b['size'], 'its panel %s mm' % b['size'])
     check(sum(1 for l in desc if l.startswith('I ')) == b['init'], 'its %d init commands' % b['init'])
     check(('zyperos,init-lp-clock' in panel.props) == b.get('quiet', False),
           'its start sequence with the clock lane %s' % ('at rest' if b.get('quiet') else 'running'))
@@ -638,12 +671,22 @@ def check_overlay(oid, b):
               'wifi@1 is the RK915, its interrupt %s on its rising edge, its MAC from cpu_id' % name(b['wifi']))
     else:
         check(sdio is not None and sdio.text('status') == 'disabled', 'no second slot: sdio off')
+    if b.get('pwm0'):
+        bl = o.by.get('backlight')
+        check(bl is not None and o.by.get('pwm0') is not None and o.by['pwm0'].text('status') == 'okay'
+              and o.refs.get((bl.path, 'pwms'), {}).get(0) == 'pwm0' and (bl.u32s('pwms') or [])[2:3] == [25000],
+              'its backlight on PWM0, 25 us')
+    else:
+        check('backlight' not in o.by and 'pwm0' not in o.by, 'its backlight left on the clone tree\'s PWM1')
     bat = o.by.get('battery')
     check(bat is not None and bat.u32s('charge-full-design-microamp-hours') == [b['mah'] * 1000],
           'a %d mAh battery' % b['mah'])
     if b.get('volts'):
         check(bat is not None and bat.u32s('constant-charge-voltage-max-microvolt') == [int(b['volts'] * 1000000)],
               'charged to %.2f V' % b['volts'])
+    if b.get('amps'):
+        check(bat is not None and bat.u32s('constant-charge-current-max-microamp') == [int(b['amps'] * 1000000)],
+              'charged at %.2f A' % b['amps'])
 
 
 # ---- an overlay on the built clone tree --------------------------------------
@@ -878,6 +921,14 @@ def check_applied(oid, b, base, tool):
           'the jack on gpio2 PC6, active high')
     bat = label('battery')
     check(bat.u32s('charge-full-design-microamp-hours') == [b['mah'] * 1000], 'a %d mAh battery' % b['mah'])
+    if b.get('amps'):
+        check(bat.u32s('constant-charge-current-max-microamp') == [int(b['amps'] * 1000000)],
+              'charged at %.2f A' % b['amps'])
+    if b.get('pwm0'):
+        bl = root.at('/backlight')
+        ctl = ph.get((bl.u32s('pwms') or [0])[0]) if bl is not None else None
+        check(ctl is not None and ctl.name == 'pwm@ff200000' and ctl.on()
+              and (bl.u32s('pwms') or [])[2:3] == [25000], 'its backlight on PWM0, 25 us')
     # The parts every clone shares
     dc = root.at('/dc-charger')
     check(dc is not None and dc.on() and gp(dc, 'gpios') == SHARED['dc'] + (0,), 'the DC port: dc-charger on gpio3 PA5')

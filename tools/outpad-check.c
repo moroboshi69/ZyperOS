@@ -454,7 +454,7 @@ static void handhelds(void)
 {
 	static const char *const YES[] = {
 		"pixel2", "r36s", "r36splus", "r36h", "rgb20s", "r46h", "g350", "brick", "brickpro",
-		"r36hpromax", "r36ultrax", "r36ultra", "r36pro", "rx6h", "k36", "r36xx",
+		"r36hpromax", "r36ultrax", "r36ultra", "r36pro", "rx6h", "k36", "r36xx", "r36max",
 	};
 	static const char *const NO[] = { "smartpro", "smartpros", "rg35xxsp" };
 #define PROFILE_ID(id) #id,

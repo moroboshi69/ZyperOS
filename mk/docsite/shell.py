@@ -216,9 +216,12 @@ class Edition:
                 raise docs.Fault('No example images in the SDK examples page')
             body = body.replace('</header>', '<div class="shot-nav">' + ''.join(strip) + '</div></header>',1)
         if 'device-links' in widgets:
+            # Link the handhelds that the exported library has a viewer for.
+            # A new one keeps its plain name until `make docs-media` adds it.
+            shown = {d['id'] for d in self.design.library['devices']} if self.design else set()
             def device(m):
                 key,label=m.groups()
-                if not (docs.ROOT / f'design/handhelds/models/{key}-thumb.png').is_file():
+                if key not in shown:
                     return m[0]
                 return (f'<tr id="{key}"><th scope="row"><a class="device-link" href="{self.base}{DESIGN}#handhelds/{key}">'
                         f'<img loading="lazy" width="42" height="49" alt="" src="{DESIGN}handhelds/{key}-thumb.png">'
