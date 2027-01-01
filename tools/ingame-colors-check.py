@@ -59,6 +59,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 from handhelds import ids  # noqa: E402
 
+import deskwalk
 import scratch
 # The game a power-off left running, its auto state beside it: the next
 # start goes back into it with the menu up (src/place.c's playing_restore)
@@ -110,7 +111,8 @@ class Diatom:
         self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.srv.bind(str(path))
         self.srv.listen(4)
-        threading.Thread(target=self.serve, daemon=True).start()
+        self.serving = threading.Thread(target=self.serve, daemon=True)
+        self.serving.start()
 
     def serve(self):
         while True:
@@ -146,7 +148,7 @@ class Diatom:
         return [line.split('\t')[0] for line in self.lines]
 
     def close(self):
-        self.srv.close()
+        deskwalk.hang_up(self.srv, self.serving)
 
 
 def game_left_running(card):
