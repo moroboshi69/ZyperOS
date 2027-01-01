@@ -8,6 +8,28 @@
 #include "../capshare.h"
 #include "ear.h"
 
+/* A GPU job takes its sign, reader set, permissions and sound position
+ * from the look which issued it. A later door turn can revoke that look.
+ * Synchronous sources have no pending operations. */
+typedef struct {
+	cap_slot is;
+	int64_t ns, at;
+	uint64_t readers, screen;
+	bool half;
+} source_job;
+
+typedef struct {
+	int (*fd)(void);                 /* completion descriptor, or -1 */
+	source_job *(*submitted)(void);  /* job to stamp after source_look, or NULL */
+	const uint8_t *(*take)(source_job *job, double *ms); /* newest complete, no wait */
+} source_queue;
+
+extern const source_queue source_pending;
+/* Reject a revoked GPU job before opening its DMA buffer to the CPU.
+ * The publisher checks again after taking any new privacy messages. */
+bool source_current(const source_job *job);
+void source_rgb(bool ask);
+
 /* What a picture is or would be now: its size, format and shape, with nothing
  * read of what it shows. False for a dark panel. */
 bool source_is(bool half, cap_slot *is);

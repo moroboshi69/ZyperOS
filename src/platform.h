@@ -555,6 +555,8 @@ bool plat_resident_ready(void);   /* shared: resident.c */
  * (MENU > Language): GET_LANGUAGE / intl core-option labels follow. Safe on
  * the shelf; not while a game is in plat_resident_wait. */
 void plat_resident_restart(void);   /* shared: resident.c */
+/* A fresh, save-isolated Diatom for Multiplayer. Only from the shelf. */
+int plat_multiplayer_run(char *const argv[], const char *dir);   /* shared: resident.c */
 /* plat_resident_ready, waiting up to max_ms for a Diatom that is running but
  * not answering yet, and for one that is still starting, this process's or
  * launch.sh's, as long as its start may take; false at once when none is
@@ -580,7 +582,14 @@ typedef struct {
 } plat_game_run;
 bool plat_resident_send(const plat_game_run *run);   /* shared: resident.c */
 int  plat_resident_wait(void);   /* shared: resident.c */
-/* Whether the game last sent has said RUNNING: its first frame is up */
+/* Acknowledgements in send order, including clears and bad images. */
+void plat_resident_on_overlay(void (*fn)(bool accepted)); /* shared: resident.c */
+/* A title-specific multiplayer signal since RUNNING, reset by the next RUN. */
+bool plat_resident_multiplayer(void);  /* shared: resident.c */
+/* Unlike plat_resident_shown, this never consumes the capture event.
+ * False until a game frame reaches the display after a start or pause. */
+bool plat_resident_has_picture(void);  /* shared: resident.c */
+/* Whether the game last sent has said RUNNING. */
 bool plat_resident_started(void);   /* shared: resident.c */
 
 /* Ask the running game to pause for the launcher's own reason, which
@@ -834,6 +843,9 @@ bool plat_resident_shown(void);                               /* shared: residen
 /* Whether this Diatom knows SETREC begin=1 (READY's begins=1): one from before
  * it, beside this launcher in a folder whose copy was cut short, would answer
  * nothing */
+bool plat_resident_radio(void);                               /* shared: resident.c */
+bool plat_resident_linklost(void);                            /* shared: resident.c */
+bool plat_resident_temporary(void);                           /* shared: resident.c */
 bool plat_resident_begins(void);                              /* shared: resident.c */
 /* How long the game's own recording had run as Diatom paused it, ms; -1 where
  * it did not say (PAUSED recms=) */

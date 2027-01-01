@@ -1,8 +1,8 @@
 #@ skips: linux
 CHECKS += check-link-core
 #| the Link Cable on a Game Boy game running on mGBA and a game's own core (DESIGN.md 11.72, my
-#| decision of 2026-11-27), in desk mode on a card of its own (tools/link-core-check.py): the row on
-#| mgba, A asking Restart on Gambatte with Cancel first and B the same, Restart starting the game
+#| decision of 2026-11-27), in desk mode on a card of its own (tools/link-core-check.py): Multiplayer's
+#| Link Cable on mgba, A asking Restart on Gambatte with Cancel first and B the same, Restart starting the game
 #| again on gambatte with its page open at once, core.GB.<file> gambatte and the shelf's core
 #| untouched, B while it joins stopping the join with the page still open on its tiles and B on the
 #| tiles closing it, another Game Boy game still on mgba, the first on its own gambatte, its details

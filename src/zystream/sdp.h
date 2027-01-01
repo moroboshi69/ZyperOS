@@ -2,8 +2,8 @@
 /* src/zystream/sdp.h: a browser's offer read, and our answer written (RFC
  * 8866, as WebRTC uses it: RFC 8829). No sockets here.
  *
- * The viewer's page asks to receive one picture and one sound, and sends the
- * text its browser made. We read from it only what the answer must repeat:
+ * The viewer's page asks for picture, sound and optionally an RGB channel.
+ * We read only what the answer must repeat from the browser's offer:
  * each part's name (mid), the number the browser gave to H.264 as every
  * browser can take it (constrained baseline, level 3.1, one NAL or pieces:
  * RFC 7742) and to Opus, and the fingerprint of the browser's certificate.
@@ -19,13 +19,14 @@
 #include <stdio.h>
 
 #define SDP_OFFER_MAX 16384   /* a browser's is 3 to 7 KB */
-#define SDP_PARTS     2
+#define SDP_PARTS     3
 #define SDP_FP        96      /* a SHA-256 fingerprint, "AB:CD:...", and its end */
 
 typedef struct {
 	int  n;                    /* parts, in the offer's order */
+	bool data;                 /* negotiated SCTP, false if unsupported or absent */
 	struct {
-		bool video;
+		bool video, data;           /* otherwise audio */
 		char mid[16];
 		int  pt;
 	} part[SDP_PARTS];

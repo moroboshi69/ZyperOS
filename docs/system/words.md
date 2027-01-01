@@ -10,6 +10,7 @@ The names you meet in the code, in a pull request and on the Board, each with wh
 | Zyper | The dog that ZyperOS is named after. He is its mark, drawn in pixel art, and he teaches the buttons in the tutorial. | `src/zyper.h` |
 | The launcher | Every screen that is not a game: the home, the shelves, the menus, the settings. | `src/` |
 | Diatom | The program that loads an emulator core and runs a game with it. It starts once and waits for the launcher to hand it a game. | `diatom/` |
+| [ZyperNet](zypernet.md) | The network code for matches between handhelds and for Nintendo DS browser sessions. | `src/zypernet/` |
 | A core | An emulator built as a library, which Diatom loads. The cores are not in the repository: the build fetches them. | `mk/fetch-vendor.sh` |
 | plastron | The Linux system under the launcher and Diatom: the loader, the kernel, the drivers, the first picture. It is built with Buildroot. | `plastron/` |
 | splash | The program that draws the boot animation, until the launcher takes the screen. | `plastron/buildroot/package/splash/` |
@@ -27,6 +28,8 @@ The names you meet in the code, in a pull request and on the Board, each with wh
 | The in-game menu | What **MENU** opens over a running game. |
 | The tutorial | The first thing ZyperOS shows on a new card: Zyper teaches each button. The code calls it the tour (`src/tour.h`). |
 | A port | A game made for Linux itself, which runs as its own program and not in a core. Porting is something else: bringing ZyperOS to a handheld it does not run on yet. |
+| Multiplayer | The menu where players choose how to connect. |
+| Player 2 | The browser page a second player opens on a phone or computer. For Nintendo DS, the browser runs a second console. |
 | File Transfer | The card's folders in a web browser, over Wi-Fi or the USB cable, behind a PIN. |
 | Flash Drive | The card's games drive as a USB drive on a computer. |
 | Developer Mode | How a player turns on SSH on a release, on purpose: hold **L2** and **R2** for five seconds on About's first page. |

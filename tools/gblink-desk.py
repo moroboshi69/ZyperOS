@@ -3,7 +3,7 @@
 """The Link Cable's real joiner (src/link.c, in desk mode) against a host.
 
     python3 tools/gblink-desk.py pixel [--window]
-        a Pixel 2 that hosts on the USB-C cable (MENU > Link Cable > Host,
+        a Pixel 2 that hosts on the USB-C cable (MENU > Multiplayer > Link Cable > Host,
         tools/gblink-rom.py's test ROM on Gambatte there too): this computer,
         on that Pixel 2's own cable network (the other end of the first /30
         here, src/cableid.h; ZYPEROS_DESK_LINK_HOST names another), joins it
@@ -17,8 +17,8 @@
 Either way: desk mode's launcher (build-native/zyperos) on a card of its own
 in a temporary folder, with ZYPEROS_DESK_LINK_CABLE=1 (src/link_screen.c),
 Diatom's desktop build and Gambatte built for this computer
-(tools/gblink-core.sh); the test ROM opened on gambatte; MENU, the Link Cable
-row, Join; then "link: linked" waited for in the launcher's log, START on this
+(tools/gblink-core.sh); the test ROM opened on gambatte; MENU, Multiplayer,
+Link Cable, Join; then "link: linked" waited for in the launcher's log, START on this
 side, and the counts read off its screen (and the stand-in's). In SDL's dummy
 window unless --window. The shots and the log stay in --keep (default a
 folder named in the output).
@@ -37,8 +37,9 @@ _sp.loader.exec_module(gd)
 gbrom = gd.gbrom
 
 STANDIN_HOST = "127.0.0.1"
-# MENU's Game tab: its first row, and the row the walk goes down to
-FIRST_ROW, LINK_ROW = "Continue", "Link Cable"
+# MENU's Game tab: its first row, and the row the walk goes down to, whose
+# page begins on HUB_FIRST and has the Link Cable
+FIRST_ROW, HUB_ROW, HUB_FIRST, LINK_ROW = "Continue", "Multiplayer", "Two Handhelds", "Link Cable"
 # How long a wait for an event may take before it is called missing: far
 # beyond the slowest runner's answer, reached only when it never comes
 CEILING = 30
@@ -313,12 +314,17 @@ def main():
         until(lambda: "diatom: warmup " in dlog.read_text(errors="replace") and in_game())
         tap("menu")
         until(lambda: focus() == FIRST_ROW)
-        for _ in range(16):
-            was = focus()
-            if was == LINK_ROW: break
-            tap("down")
-            if not until(lambda: focus() != was): break
-        print("MENU's row:", focus())
+        def down_to(row):
+            for _ in range(16):
+                was = focus()
+                if was == row: break
+                tap("down")
+                if not until(lambda: focus() != was): break
+            print("the row:", focus())
+        down_to(HUB_ROW)
+        tap("a")
+        until(lambda: focus() == HUB_FIRST)
+        down_to(LINK_ROW)
         tap("a")
         on_cable = wait_for("On the USB-C cable", CEILING)
         ask(f"shot {keep}/1-tiles.png")

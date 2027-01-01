@@ -20,6 +20,7 @@ ZYPEROS_DEPENDENCIES += $(if $(filter btplayer,$(ZYDEV_HELPERS)),dbus)
 # sharescreen.config in its flavor stops here: Buildroot refuses a dependency
 # its config does not select
 ZYPEROS_DEPENDENCIES += $(if $(filter zystream zycast,$(ZYDEV_HELPERS)),opus)
+ZYPEROS_DEPENDENCIES += $(if $(filter zystream,$(ZYDEV_HELPERS)),usrsctp)
 # The GPU for zycap, and drm.h's own folder; not on the A133 handhelds, whose
 # panel it reads by the CPU (mk/cross.mk)
 ZYPEROS_DEPENDENCIES += $(if $(filter zycap,$(ZYDEV_HELPERS)),$(if $(filter brick,$(ZYDEV_BACKEND)),,libegl libgles libgbm libdrm))
@@ -110,6 +111,7 @@ define ZYPEROS_INSTALL_TARGET_CMDS
 	DEVICE=$(ZYPEROS_DEVICE) OUT=$(ZYPEROS_CARD) VERSION="$(ZYPEROS_VERSION_NUMBER)" \
 		ZYPEROS_ELF=$(@D)/$(ZYPEROS_BUILD_DIR)/zyperos.elf \
 		MP4D_ELF=$(@D)/$(ZYPEROS_BUILD_DIR)/mp4d \
+		ZYPERNET_ELF=$(@D)/$(ZYPEROS_BUILD_DIR)/zypernet \
 		ZYREC_ELF=$(@D)/$(ZYPEROS_BUILD_DIR)/zyrec \
 		$(foreach h,$(ZYDEV_HELPERS),$(ZYPEROS_HELPER_ENV_$(h))) \
 		DIATOM_ELF=$(DIATOM_DIR)/build/$(ZYDEV_DIATOM_PORT)/diatom \

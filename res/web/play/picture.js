@@ -9,33 +9,35 @@
  * frame before unless it is a KEY: an NES's, as it always was. A system
  * after it has frames with MOVES, each 16 by 16 block XORed with the frame
  * before moved as the game scrolled it, and WIDE ones, 5-6-5 pixels with no
- * palette, for a picture of more than 256 colors.
+ * palette, for a picture of more than 256 colors. ZyperNet can also
+ * use 0RGB1555 or send an RGB KEY to preserve every color.
  */
 (function (root) {
 	'use strict';
 
-	const KEY = 1, PAL = 2, WIDE = 4, MOVES = 8;
+	const KEY = 1, PAL = 2, WIDE = 4, MOVES = 8, RGB = 16, RGB1555 = 32;
 	const BLOCK = 16, MOST_MOVES = 4;
 
-	/* Every 5-6-5 pixel as ImageData's word (R, G, B, 255 in memory), made
-	 * at the first WIDE frame. A channel of 5 or 6 bits widens by repeating
-	 * its top bits, as the handheld widened it (src/p2share.h). */
-	let wide = null;
-	function wideWords() {
-		if (wide) return wide;
-		wide = new Uint32Array(65536);
-		for (let v = 0; v < 65536; v++) {
-			const r = v >> 11 & 31, g = v >> 5 & 63, b = v & 31;
-			wide[v] = (0xff000000 | (b << 3 | b >> 2) << 16 | (g << 2 | g >> 4) << 8 | (r << 3 | r >> 2)) >>> 0;
+	/* Expand the native colors as the handheld does (src/p2share.h).
+	 * Make each table only when a frame first needs it. */
+	const wide = {};
+	function wideWords(five) {
+		const n = five ? 32768 : 65536;
+		if (wide[five]) return wide[five];
+		const colors = wide[five] = new Uint32Array(n);
+		for (let v = 0; v < n; v++) {
+			const r = v >> (five ? 10 : 11) & 31, g = v >> 5 & (five ? 31 : 63), b = v & 31;
+			const green = five ? g << 3 | g >> 2 : g << 2 | g >> 4;
+			colors[v] = (0xff000000 | (b << 3 | b >> 2) << 16 | green << 8 | (r << 3 | r >> 2)) >>> 0;
 		}
-		return wide;
+		return colors;
 	}
 
 	/* A picture: its palette as ImageData's words, the last frame's values
-	 * (palette indices, or 5-6-5 pixels when `wide`; null for none to add a
+	 * (palette indices, or native words when `wide`; null for none to add a
 	 * delta to), and their size */
 	function make() {
-		return { pal: new Uint32Array(256).fill(0xff000000), idx: null, w: 0, h: 0, wide: false, spare: null };
+		return { pal: new Uint32Array(256).fill(0xff000000), idx: null, w: 0, h: 0, wide: false, five: false, rgb: false, spare: null };
 	}
 
 	/* The palette a message carries, from byte `at` of b: where the frame's
@@ -43,7 +45,7 @@
 	function palette(p, b, at) {
 		const count = b[at] | b[at + 1] << 8;
 		at += 2;
-		if (count > 256 || at + count * 3 > b.length) throw new Error('a palette cut short');
+		if (count < 1 || count > 256 || at + count * 3 > b.length) throw new Error('a palette cut short');
 		for (let i = 0; i < count; i++, at += 3)
 			p.pal[i] = (0xff000000 | b[at + 2] << 16 | b[at + 1] << 8 | b[at]) >>> 0;
 		return at;
@@ -52,7 +54,13 @@
 	/* Whether a frame with these flags and this size can be taken now: a
 	 * KEY always, a delta only onto a frame of its size and kind */
 	function fits(p, flags, w, h) {
-		return (flags & KEY) !== 0 || (p.idx !== null && w === p.w && h === p.h && ((flags & WIDE) !== 0) === p.wide);
+		const key = flags & KEY, moves = flags & MOVES, pixels = flags & WIDE;
+		if (flags === (KEY | RGB)) return true;
+		if ((flags & ~(KEY | PAL | WIDE | MOVES | RGB1555)) || (key && moves)) return false;
+		if ((flags & RGB1555) && !pixels) return false;
+		if (pixels && ((flags & PAL) || (!key && !moves))) return false;
+		return !!key || (!p.rgb && p.idx !== null && w === p.w && h === p.h &&
+			!!pixels === p.wide && !!(flags & RGB1555) === p.five);
 	}
 
 	/* The frame whose unpacked bytes are d, taken into p. A frame that is
@@ -64,7 +72,16 @@
 		const mx = [0], my = [0];
 		let from = 0, pick = null;
 		try {
-			if ((flags & ~(KEY | PAL | WIDE | MOVES)) || (key && moves) || (pixels && (flags & PAL)) || !fits(p, flags, w, h))
+			if (flags === (KEY | RGB)) {
+				if (d.length !== count * 3) throw new Error('an RGB frame of the wrong size');
+				p.idx = d;
+				p.rgb = true;
+				p.wide = p.five = false;
+				p.w = w;
+				p.h = h;
+				return;
+			}
+			if (!fits(p, flags, w, h))
 				throw new Error('a frame that does not follow');
 			/* A frame with moves starts with their table: how many (the
 			 * first is no move), each one's dx and dy, and each block's */
@@ -92,6 +109,7 @@
 					const row = (y >> 4) * across;
 					for (let x = 0; x < w; x++, i++) {
 						let v = pixels ? d[from + 2 * i] | d[from + 2 * i + 1] << 8 : d[from + i];
+						if ((flags & RGB1555) && (v & 0x8000)) throw new Error('a 1555 pixel with bit 15 set');
 						if (moves) {
 							const k = pick[row + (x >> 4)];
 							if (k >= mx.length) throw new Error('a block with a move the frame has not got');
@@ -109,19 +127,27 @@
 			throw e;
 		}
 		if (key) {
+			p.rgb = false;
 			p.w = w;
 			p.h = h;
 			p.wide = pixels;
+			p.five = (flags & RGB1555) !== 0;
 		}
 	}
 
 	/* The picture as ImageData's words, into out (w x h of them) */
 	function words(p, out) {
-		const color = p.wide ? wideWords() : p.pal, idx = p.idx;
+		const idx = p.idx;
+		if (p.rgb) {
+			for (let i = 0, j = 0; i < idx.length; i += 3)
+				out[j++] = 0xff000000 | (idx[i + 2] << 16) | (idx[i + 1] << 8) | idx[i];
+			return;
+		}
+		const color = p.wide ? wideWords(p.five) : p.pal;
 		for (let i = 0; i < idx.length; i++) out[i] = color[idx[i]];
 	}
 
-	const api = { KEY, PAL, WIDE, MOVES, make, palette, fits, add, words };
+	const api = { KEY, PAL, WIDE, MOVES, RGB, RGB1555, make, palette, fits, add, words };
 	if (typeof module === 'object' && module.exports) module.exports = api;
 	else root.P2PIC = api;
 })(typeof self !== 'undefined' ? self : this);

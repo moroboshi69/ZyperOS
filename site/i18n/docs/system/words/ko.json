@@ -10,7 +10,6 @@
  "Word": "용어",
  "What it is": "설명",
  "Where": "위치",
- "ZyperOS": "ZyperOS",
  "The whole: four programs and a small Linux system, for retro handhelds.": "전체: 레트로 게임기를 위한 네 개의 프로그램과 작은 Linux 시스템이에요.",
  "The repository": "저장소",
  "Zyper": "Zyper",
@@ -19,6 +18,8 @@
  "Every screen that is not a game: the home, the shelves, the menus, the settings.": "게임이 아닌 모든 화면: 홈 화면, 게임 목록, 메뉴, 설정이에요.",
  "Diatom": "Diatom",
  "The program that loads an emulator core and runs a game with it. It starts once and waits for the launcher to hand it a game.": "에뮬레이터 코어를 불러와 게임을 실행하는 프로그램이에요. 한 번 시작한 뒤 런처가 게임을 넘겨주기를 기다려요.",
+ "<a href=\"/docs/system/zypernet/\">ZyperNet</a>": "<a href=\"/docs/system/zypernet/\">ZyperNet</a>",
+ "The network code for matches between handhelds and for Nintendo DS browser sessions.": "기기 간 게임과 브라우저에서 참여하는 Nintendo DS 세션을 위한 네트워크 코드입니다.",
  "A core": "코어",
  "An emulator built as a library, which Diatom loads. The cores are not in the repository: the build fetches them.": "라이브러리로 빌드한 에뮬레이터로, Diatom이 불러와요. 코어는 저장소에 없고 빌드가 받아 와요.",
  "plastron": "plastron",
@@ -43,6 +44,10 @@
  "The first thing ZyperOS shows on a new card: Zyper teaches each button. The code calls it the tour (<code class=\"nb\">src/tour.h</code>).": "새 카드에서 ZyperOS가 가장 먼저 보여 주는 것이에요: Zyper가 버튼을 하나씩 알려 줘요. 코드에서는 tour라고 불러요 (<code class=\"nb\">src/tour.h</code>).",
  "A port": "포트",
  "A game made for Linux itself, which runs as its own program and not in a core. Porting is something else: bringing ZyperOS to a handheld it does not run on yet.": "Linux용으로 만든 게임으로, 코어 안이 아니라 자체 프로그램으로 실행돼요. 이식(porting)은 다른 뜻이에요: ZyperOS가 아직 지원하지 않는 게임기에서 돌아가게 하는 일이에요.",
+ "Multiplayer": "멀티플레이",
+ "The menu where players choose how to connect.": "플레이어가 연결 방법을 선택하는 메뉴입니다.",
+ "Player 2": "2P",
+ "The browser page a second player opens on a phone or computer. For Nintendo DS, the browser runs a second console.": "두 번째 플레이어가 휴대폰이나 컴퓨터에서 여는 페이지입니다. Nintendo DS에서는 브라우저가 두 번째 기기를 실행합니다.",
  "File Transfer": "파일 전송",
  "The card's folders in a web browser, over Wi-Fi or the USB cable, behind a PIN.": "PIN으로 보호되며, Wi-Fi나 USB 케이블로 웹 브라우저에서 카드의 폴더를 다뤄요.",
  "Flash Drive": "USB 저장 장치",
@@ -113,5 +118,6 @@
  "The light theme and the dark theme.": "밝은 테마와 어두운 테마예요.",
  "Lexend": "Lexend",
  "The typeface of the whole interface.": "인터페이스 전체에 쓰는 서체예요.",
- "The pictures at the sizes each part wants, written by <code class=\"nb\">make design</code>. Never change one by hand.": "각 부분이 원하는 크기의 그림으로, <code class=\"nb\">make design</code>이 만들어요. 직접 손으로 바꾸지 마세요."
+ "The pictures at the sizes each part wants, written by <code class=\"nb\">make design</code>. Never change one by hand.": "각 부분이 원하는 크기의 그림으로, <code class=\"nb\">make design</code>이 만들어요. 직접 손으로 바꾸지 마세요.",
+ "ZyperOS": "ZyperOS"
 }

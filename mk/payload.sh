@@ -51,6 +51,7 @@ if [ "$DEVICE" = brick ]; then OUT=${OUT:-$ROOT/out/sd}; else OUT=${OUT:-$ROOT/o
 P=$OUT/ZyperOS
 ZYPEROS_ELF=${ZYPEROS_ELF:-$ROOT/build/zyperos.elf}
 MP4D_ELF=${MP4D_ELF:-$ROOT/build/mp4d}
+ZYPERNET_ELF=${ZYPERNET_ELF:-$ROOT/build/zypernet}
 ZYREC_ELF=${ZYREC_ELF:-$ROOT/build/zyrec}
 VENDOR_DIR=${VENDOR_DIR:-$ROOT/vendor}
 
@@ -58,6 +59,11 @@ VENDOR_DIR=${VENDOR_DIR:-$ROOT/vendor}
 DIATOM_ELF=${DIATOM_ELF:-$ROOT/diatom/build/$DIATOM_PORT/diatom}
 [ -f "$DIATOM_ELF" ] || { echo "no diatom at $DIATOM_ELF (set DIATOM_ELF)"; exit 1; }
 [ -f "$VENDOR_DIR/cores/fceumm_libretro.so" ] || { echo "run mk/fetch-vendor.sh first"; exit 1; }
+[ -x "$ZYPERNET_ELF" ] || { echo "payload: missing Multiplayer helper $ZYPERNET_ELF" >&2; exit 1; }
+[ -f "$VENDOR_DIR/cores/mgba_zypernet_libretro.so" ] ||
+	{ echo "payload: run mk/build-mgba-zypernet.sh --missing first" >&2; exit 1; }
+[ -f "$VENDOR_DIR/cores/dsperate_zypernet_libretro.so" ] ||
+	{ echo "payload: run mk/build-dsperate-zypernet.sh --missing first" >&2; exit 1; }
 if has_helper p2d && [ ! -f "${P2D_ELF:-}" ]; then
 	echo "payload: no p2d for $DEVICE's Player 2 (set P2D_ELF)" >&2
 	exit 1
@@ -101,6 +107,7 @@ cp "$ZYREC_ELF" "$P/zyrec"                # a screen recording's encoder (src/zy
 # P_ROOT/p2d (src/main.c's p2_setup). It serves the page from res/web/play,
 # below.
 [ -n "${P2D_ELF:-}" ] && cp "$P2D_ELF" "$P/p2d"
+cp "$ZYPERNET_ELF" "$P/zypernet"
 # Share Screen's sender, beside the launcher too (src/shareview_screen.c's
 # screenshare_setup). zystream serves its page from res/web/watch, below.
 [ -n "${ZYSTREAM_ELF:-}" ] && cp "$ZYSTREAM_ELF" "$P/zystream"
@@ -205,6 +212,14 @@ done
 # -R for i18n/, the page's words a language (tools/i18n.py), which the
 # launcher answers /i18n.js with in the language that is on.
 cp -R "$ROOT/res/web/"* "$P/res/web/"
+# Only the phone broker serves these files, and only the DS join page
+# loads the worker. Every other Player 2 connection keeps its codec.
+mkdir -p "$P/res/web/ds"
+for file in ds.js ds.wasm; do
+	[ -f "$VENDOR_DIR/zypernet/$file" ] ||
+		{ echo "payload: run mk/build-dsperate-wasm.sh --missing first" >&2; exit 1; }
+	cp "$VENDOR_DIR/zypernet/$file" "$P/res/web/ds/$file"
+done
 cp "$ROOT/design/fonts/menu.ttf" "$P/res/web/menu.ttf"
 cp "$ROOT/design/fonts/title.ttf" "$P/res/web/title.ttf"
 # NES Player 2's play page came along in res/web/play, with its words in
@@ -378,7 +393,7 @@ if [ -z "$room" ] || [ "$ncores" -gt "$room" ]; then
 	exit 1
 fi
 
-chmod +x "$P/launch.sh" "$P/zyperos.elf" "$P/diatom" "$P/mp4d" "$P/zyrec"
+chmod +x "$P/zypernet" "$P/launch.sh" "$P/zyperos.elf" "$P/diatom" "$P/mp4d" "$P/zyrec"
 [ -f "$P/btplayer" ] && chmod +x "$P/btplayer"
 [ -f "$P/portkeys" ] && chmod +x "$P/portkeys"
 [ -f "$P/zyhome" ] && chmod +x "$P/zyhome"

@@ -77,6 +77,22 @@
       img.onkeydown=e=>{if(e.key==="Enter" || e.key===" "){e.preventDefault();img.click();}};
     }
   }
+  const picker = q(".mode-picker");
+  if (picker) {
+    const table = q("#mode-table"), buttons = [...picker.querySelectorAll("button")];
+    function choose(selected) {
+      const column = (selected + 1) % buttons.length; // The final button shows all columns.
+      buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(i === selected)));
+      for (const row of table.rows) {
+        for (const cell of row.cells) {
+          cell.hidden = column !== 0 && cell.cellIndex !== 0 && cell.cellIndex !== column;
+        }
+      }
+    }
+    buttons.forEach((button, i) => button.addEventListener("click", () => choose(i)));
+    choose(0);
+    picker.hidden = false;
+  }
   for(const h of all(".prose h2[id],.prose h3[id],.sym[id] h3")) {
     const a = document.createElement("a");
     a.className="anchor";

@@ -31,7 +31,7 @@
  "The launcher, in C": "Лаунчер на C",
  "Diatom, a copy of the launcher's": "Diatom, копия файлов лаунчера",
  "<code class=\"nb\">res/web/app.css</code> and <code class=\"nb\">res/web/play/frame.css</code>": "<code class=\"nb\">res/web/app.css</code> и <code class=\"nb\">res/web/play/frame.css</code>",
- "The File Transfer page and the page of NES Player 2": "Страница передачи файлов и страница «Игрок 2» для NES",
+ "File Transfer and Player 2, including the Nintendo DS guest page for <a href=\"/docs/system/zypernet/\">ZyperNet</a>": "Страницы «Передача файлов» и «Игрок 2», включая страницу гостя Nintendo DS для <a href=\"/docs/system/zypernet/\">ZyperNet</a>",
  "ZyperOS Installer for a computer": "ZyperOS Installer для компьютера",
  "The tables of <code class=\"nb\">design/DESIGN.md</code> marked as generated": "Таблицы в <code class=\"nb\">design/DESIGN.md</code>, помеченные как генерируемые",
  "A person who reads the rules": "Тот, кто читает правила",

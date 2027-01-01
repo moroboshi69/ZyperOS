@@ -43,6 +43,7 @@ typedef struct {
 	 * (`same`), and the one under the cursor (`cur`, a p2_choice) */
 	bool        phone;
 	bool        same;
+	bool        no_same;    /* N64: independent controls only */
 	/* A pad on the handheld's USB port: the choice is there (`usb_can`: the
 	 * handheld reads pads, plat_usb_pad), it is player 2 (`usb`), and one
 	 * is plugged in now (`usb_in`) */

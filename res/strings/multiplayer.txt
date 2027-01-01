@@ -1,0 +1,755 @@
+# ZyperNet between two handhelds. Host and Join use the labels in link.txt.
+
+[multiplayer.row]
+en = Multiplayer
+zh-Hans = 多人游戏
+es = Multijugador
+pt-BR = Multijogador
+fr = Multijoueur
+de = Mehrspieler
+ja = マルチプレイ
+it = Multigiocatore
+vi = Nhiều người chơi
+ko = 멀티플레이
+ru = Сетевая игра
+
+[multiplayer.games]
+en = Start a new game. Progress is temporary.
+zh-Hans = 开始新游戏。进度仅本次有效。
+es = Inicia una partida. El progreso es temporal.
+pt-BR = Inicie um jogo. O progresso é temporário.
+fr = Nouvelle partie. La progression est temporaire.
+de = Neues Spiel. Der Fortschritt ist vorübergehend.
+ja = 新しく始めます。進行状況は保存されません。
+it = Nuova partita. I progressi sono temporanei.
+vi = Bắt đầu trò chơi mới. Tiến độ chỉ là tạm thời.
+ko = 새 게임을 시작합니다. 진행 상황은 저장되지 않습니다.
+ru = Начните новую игру. Прогресс не сохранится.
+
+[multiplayer.leave]
+en = Hold MENU and START to leave.
+zh-Hans = 按住 MENU 和 START 退出。
+es = Mantén MENU y START para salir.
+pt-BR = Segure MENU e START para sair.
+fr = Maintenez MENU et START pour quitter.
+de = Zum Beenden MENU und START halten.
+ja = MENU と START の長押しで終了します。
+it = Tieni premuti MENU e START per uscire.
+vi = Giữ MENU và START để thoát.
+ko = MENU와 START를 길게 눌러 나가세요.
+ru = Для выхода удерживайте MENU и START.
+
+[multiplayer.network]
+en = Join the same Wi-Fi network.
+zh-Hans = 连接同一 Wi-Fi 网络。
+es = Conéctate a la misma red Wi-Fi.
+pt-BR = Conecte-se à mesma rede Wi-Fi.
+fr = Connectez-vous au même réseau Wi-Fi.
+de = Mit demselben WLAN verbinden.
+ja = 同じ Wi-Fi に接続してください。
+it = Collegati alla stessa rete Wi-Fi.
+vi = Kết nối cùng mạng Wi-Fi.
+ko = 같은 Wi-Fi에 연결하세요.
+ru = Подключитесь к одной сети Wi-Fi.
+
+[multiplayer.pair]
+en = Do both codes match?
+zh-Hans = 两个代码相同吗？
+es = ¿Coinciden los códigos?
+pt-BR = Os códigos são iguais?
+fr = Les codes sont-ils identiques ?
+de = Stimmen die Codes überein?
+ja = 両方のコードは同じですか？
+it = I codici coincidono?
+vi = Hai mã có giống nhau không?
+ko = 두 코드가 일치하나요?
+ru = Коды совпадают?
+
+[multiplayer.send]
+en = Share this game?
+zh-Hans = 分享此游戏？
+es = ¿Compartir este juego?
+pt-BR = Compartilhar este jogo?
+fr = Partager ce jeu ?
+de = Dieses Spiel teilen?
+ja = このゲームを共有しますか？
+it = Condividere questo gioco?
+vi = Chia sẻ trò chơi này?
+ko = 이 게임을 공유할까요?
+ru = Поделиться игрой?
+
+[multiplayer.take]
+en = Play a temporary copy?
+zh-Hans = 使用临时副本游玩？
+es = ¿Jugar con una copia temporal?
+pt-BR = Jogar com uma cópia temporária?
+fr = Jouer avec une copie temporaire ?
+de = Mit einer temporären Kopie spielen?
+ja = 一時コピーで遊びますか？
+it = Giocare con una copia temporanea?
+vi = Chơi bằng bản sao tạm thời?
+ko = 임시 복사본으로 플레이할까요?
+ru = Играть с временной копией?
+
+[multiplayer.temporary]
+en = Your games and saves stay unchanged.
+zh-Hans = 游戏和存档保持不变。
+es = Tus juegos y partidas no cambian.
+pt-BR = Seus jogos e dados salvos não mudam.
+fr = Vos jeux et sauvegardes restent intacts.
+de = Spiele und Spielstände bleiben unverändert.
+ja = ゲームとセーブデータは変わりません。
+it = Giochi e salvataggi restano invariati.
+vi = Trò chơi và bản lưu không thay đổi.
+ko = 게임과 저장 데이터는 그대로 유지됩니다.
+ru = Игры и сохранения не изменятся.
+
+[multiplayer.core]
+en = Both devices need the same core.
+zh-Hans = 两台设备需要相同的核心。
+es = Ambas consolas necesitan el mismo núcleo.
+pt-BR = Os dois aparelhos precisam do mesmo núcleo.
+fr = Les deux consoles nécessitent le même cœur.
+de = Beide Geräte brauchen denselben Core.
+ja = 両方の本体に同じコアが必要です。
+it = Le due console richiedono lo stesso core.
+vi = Hai máy cần có cùng lõi.
+ko = 두 기기에 같은 코어가 필요합니다.
+ru = Обоим устройствам нужно одно и то же ядро.
+
+[multiplayer.content]
+en = Cannot use this game.
+zh-Hans = 无法使用此游戏。
+es = No se puede usar este juego.
+pt-BR = Não é possível usar este jogo.
+fr = Impossible d'utiliser ce jeu.
+de = Spiel nicht verwendbar.
+ja = このゲームは使えません。
+it = Gioco non utilizzabile.
+vi = Không thể dùng trò chơi này.
+ko = 이 게임을 사용할 수 없습니다.
+ru = Эту игру нельзя использовать.
+
+[multiplayer.failed]
+en = Could not connect.
+zh-Hans = 连接失败。
+es = No se pudo conectar.
+pt-BR = Não foi possível conectar.
+fr = Connexion impossible.
+de = Verbindung fehlgeschlagen.
+ja = 接続できませんでした。
+it = Connessione non riuscita.
+vi = Không kết nối được.
+ko = 연결하지 못했습니다.
+ru = Не удалось подключиться.
+
+[multiplayer.sync]
+en = The games went out of sync.
+zh-Hans = 游戏不同步了。
+es = Las partidas se desincronizaron.
+pt-BR = Os jogos perderam a sincronia.
+fr = Les parties se sont désynchronisées.
+de = Spiele nicht mehr synchron.
+ja = ゲームの同期が切れました。
+it = Le partite non sono più sincronizzate.
+vi = Hai máy mất đồng bộ.
+ko = 게임 동기화가 끊겼습니다.
+ru = Игры потеряли синхронизацию.
+
+[multiplayer.host]
+en = Host as Player 1.
+zh-Hans = 以玩家 1 身份主持。
+es = Crea la partida como Jugador 1.
+pt-BR = Hospede como Jogador 1.
+fr = Hébergez en tant que Joueur 1.
+de = Als Spieler 1 hosten.
+ja = プレイヤー 1 としてホストします。
+it = Ospita come Giocatore 1.
+vi = Tạo phòng với vai trò Người chơi 1.
+ko = 플레이어 1로 방을 만드세요.
+ru = Создайте игру как Игрок 1.
+
+[multiplayer.join]
+en = Join as Player 2.
+zh-Hans = 以玩家 2 身份加入。
+es = Únete como Jugador 2.
+pt-BR = Entre como Jogador 2.
+fr = Rejoignez en tant que Joueur 2.
+de = Als Spieler 2 beitreten.
+ja = プレイヤー 2 として参加します。
+it = Unisciti come Giocatore 2.
+vi = Vào phòng với vai trò Người chơi 2.
+ko = 플레이어 2로 참여하세요.
+ru = Войдите как Игрок 2.
+
+[multiplayer.transfer]
+en = Copying the game
+zh-Hans = 正在复制游戏
+es = Copiando el juego
+pt-BR = Copiando o jogo
+fr = Copie du jeu
+de = Spiel wird kopiert
+ja = ゲームをコピー中
+it = Copia del gioco
+vi = Đang sao chép trò chơi
+ko = 게임 복사 중
+ru = Копирование игры
+
+[multiplayer.cable]
+en = Connect the handhelds with a USB cable.
+zh-Hans = 用 USB 线连接两台掌机。
+es = Une las consolas con un cable USB.
+pt-BR = Conecte os portáteis com um cabo USB.
+fr = Reliez les consoles par câble USB.
+de = Handhelds per USB-Kabel verbinden.
+ja = 本体同士を USB ケーブルで接続してください。
+it = Collega le console con un cavo USB.
+vi = Nối hai máy bằng cáp USB.
+ko = USB 케이블로 두 기기를 연결하세요.
+ru = Соедините устройства кабелем USB.
+
+[multiplayer.closed]
+en = The other player left.
+zh-Hans = 对方已退出。
+es = El otro jugador se fue.
+pt-BR = O outro jogador saiu.
+fr = L'autre joueur est parti.
+de = Der andere Spieler hat das Spiel verlassen.
+ja = 相手が退出しました。
+it = L'altro giocatore è uscito.
+vi = Người chơi kia đã rời đi.
+ko = 상대방이 나갔습니다.
+ru = Другой игрок вышел.
+
+[multiplayer.wait]
+en = On the other handheld
+zh-Hans = 在另一台掌机上
+es = En la otra consola
+pt-BR = No outro portátil
+fr = Sur l’autre console
+de = Auf dem anderen Gerät
+ja = もう一方の本体で
+it = Sull’altra console
+vi = Trên máy còn lại
+ko = 다른 기기에서
+ru = На другой консоли
+
+[multiplayer.join_wait]
+en = Choose Host on the other handheld.
+zh-Hans = 在另一台掌机上选择“主持”。
+es = Elige Anfitrión en la otra consola.
+pt-BR = Escolha Hospedar no outro portátil.
+fr = Choisissez Héberger sur l'autre console.
+de = Am anderen Gerät Hosten wählen.
+ja = もう一台で「ホスト」を選んでください。
+it = Scegli Ospita sull'altra console.
+vi = Chọn Tạo phòng trên máy kia.
+ko = 다른 기기에서 방 만들기를 선택하세요.
+ru = На другом устройстве выберите Хост.
+
+[multiplayer.no_usb]
+en = USB play is unavailable. Use Wi-Fi.
+zh-Hans = 无法通过 USB 联机。请使用 Wi-Fi。
+es = No se puede jugar por USB. Usa Wi-Fi.
+pt-BR = Não é possível jogar por USB. Use o Wi-Fi.
+fr = Jeu par USB indisponible. Utilisez le Wi-Fi.
+de = Spielen per USB ist nicht verfügbar. Nutze WLAN.
+ja = USB では対戦できません。Wi-Fi を使ってください。
+it = Gioco via USB non disponibile. Usa il Wi-Fi.
+vi = Không thể chơi qua USB. Hãy dùng Wi-Fi.
+ko = USB로 플레이할 수 없습니다. Wi-Fi를 사용하세요.
+ru = Игра по USB недоступна. Используйте Wi-Fi.
+
+[multiplayer.two]
+en = Two Handhelds
+zh-Hans = 两台掌机
+es = Dos consolas
+pt-BR = Dois portáteis
+fr = Deux consoles
+de = Zwei Handhelds
+ja = 本体を2台使う
+it = Due console
+vi = Hai máy chơi game
+ko = 휴대용 게임기 2대
+ru = Две консоли
+
+[multiplayer.phone]
+en = Phone or Computer
+zh-Hans = 手机或电脑
+es = Teléfono u ordenador
+pt-BR = Celular ou computador
+fr = Téléphone ou ordinateur
+de = Handy oder Computer
+ja = スマホまたはパソコン
+it = Telefono o computer
+vi = Điện thoại hoặc máy tính
+ko = 휴대폰 또는 컴퓨터
+ru = Телефон или компьютер
+
+[multiplayer.controller]
+en = USB Controller
+zh-Hans = USB 手柄
+es = Mando USB
+pt-BR = Controle USB
+fr = Manette USB
+de = USB-Controller
+ja = USBコントローラー
+it = Controller USB
+vi = Tay cầm USB
+ko = USB 컨트롤러
+ru = USB-геймпад
+
+[multiplayer.turns]
+en = Take Turns
+zh-Hans = 轮流玩
+es = Por turnos
+pt-BR = Jogar por turnos
+fr = À tour de rôle
+de = Abwechselnd spielen
+ja = 交代で遊ぶ
+it = A turno
+vi = Chơi luân phiên
+ko = 번갈아 플레이
+ru = По очереди
+
+[multiplayer.restart]
+en = Start a temporary match?
+zh-Hans = 要开始临时对局吗？
+es = ¿Iniciar una partida temporal?
+pt-BR = Iniciar partida temporária?
+fr = Lancer une partie temporaire ?
+de = Temporäre Partie starten?
+ja = 一時的な対戦を始めますか？
+it = Avviare una partita temporanea?
+vi = Bắt đầu trận đấu tạm thời?
+ko = 임시 게임을 시작할까요?
+ru = Начать временную игру?
+
+[multiplayer.fresh]
+en = Start a new game?
+zh-Hans = 开始新游戏？
+es = ¿Iniciar una partida?
+pt-BR = Iniciar um novo jogo?
+fr = Démarrer une partie ?
+de = Neues Spiel starten?
+ja = 新しく始めますか？
+it = Iniziare una partita?
+vi = Bắt đầu trò chơi mới?
+ko = 새 게임을 시작할까요?
+ru = Начать новую игру?
+
+[multiplayer.paired]
+en = One screen for each player.
+zh-Hans = 每人一个屏幕。
+es = Una pantalla por jugador.
+pt-BR = Uma tela para cada jogador.
+fr = Un écran par joueur.
+de = Ein Bildschirm pro Person.
+ja = プレイヤーごとに別の画面。
+it = Uno schermo per giocatore.
+vi = Mỗi người một màn hình.
+ko = 플레이어마다 별도 화면이 표시됩니다.
+ru = У каждого свой экран.
+
+[multiplayer.same]
+en = Both players see the same game.
+zh-Hans = 两人看到相同的游戏画面。
+es = Ambos ven la misma partida.
+pt-BR = Os dois veem o mesmo jogo.
+fr = Les deux voient le même jeu.
+de = Beide sehen dasselbe Spiel.
+ja = 2人で同じ画面を見ます。
+it = Entrambi vedono lo stesso gioco.
+vi = Cả hai xem cùng một trò chơi.
+ko = 두 플레이어가 같은 게임을 봅니다.
+ru = Оба видят одну игру.
+
+[multiplayer.split]
+en = Both screens on this handheld.
+zh-Hans = 在这台掌机上同时显示两个画面。
+es = Dos pantallas en esta consola.
+pt-BR = Duas telas neste portátil.
+fr = Deux écrans sur cette console.
+de = Beide Bilder auf diesem Gerät.
+ja = 本体に2画面を表示します。
+it = Due schermi su questa console.
+vi = Hai màn hình trên máy này.
+ko = 이 기기에 두 화면이 표시됩니다.
+ru = Два экрана на этой консоли.
+
+[multiplayer.browser]
+en = Play in a web browser.
+zh-Hans = 在网页上玩。
+es = Juega en el navegador.
+pt-BR = Jogue pelo navegador.
+fr = Jouez dans un navigateur.
+de = Im Browser spielen.
+ja = ブラウザーで遊べます。
+it = Gioca nel browser.
+vi = Chơi trên trình duyệt.
+ko = 브라우저에서 플레이하세요.
+ru = Играйте в браузере.
+
+[multiplayer.link_note]
+en = Link two compatible games.
+zh-Hans = 连接两个兼容的游戏。
+es = Conecta dos juegos compatibles.
+pt-BR = Conecte dois jogos compatíveis.
+fr = Reliez deux jeux compatibles.
+de = Zwei passende Spiele verbinden.
+ja = 対応するゲームをつなぎます。
+it = Collega due giochi compatibili.
+vi = Liên kết hai trò chơi tương thích.
+ko = 호환 게임 두 개를 연결하세요.
+ru = Соедините две совместимые игры.
+
+[multiplayer.guest_wifi]
+en = Join this network on the other handheld.
+zh-Hans = 请用另一台掌机加入此网络。
+es = Conecta la otra consola a esta red.
+pt-BR = Conecte o outro portátil a esta rede.
+fr = Reliez l’autre console à ce réseau.
+de = Anderes Gerät mit diesem WLAN verbinden.
+ja = もう1台をこのネットワークに接続します。
+it = Connetti l’altra console a questa rete.
+vi = Kết nối máy kia với mạng này.
+ko = 다른 기기를 이 네트워크에 연결하세요.
+ru = Подключите вторую консоль к этой сети.
+
+[multiplayer.nearby]
+en = Nearby Games
+zh-Hans = 附近的游戏
+es = Partidas cercanas
+pt-BR = Partidas próximas
+fr = Parties à proximité
+de = Spiele in der Nähe
+ja = 近くのゲーム
+it = Partite vicine
+vi = Trò chơi ở gần
+ko = 주변 게임
+ru = Игры рядом
+
+[multiplayer.internet]
+en = Internet Room
+zh-Hans = 互联网房间
+es = Sala por Internet
+pt-BR = Sala pela internet
+fr = Salon en ligne
+de = Internetraum
+ja = オンラインルーム
+it = Stanza online
+vi = Phòng trực tuyến
+ko = 인터넷 방
+ru = Комната в сети
+
+[multiplayer.private]
+en = Use the same private relay server.
+zh-Hans = 请使用相同的私人中继服务器。
+es = Usen el mismo servidor privado.
+pt-BR = Usem o mesmo servidor privado.
+fr = Utilisez le même relais privé.
+de = Nutzt denselben privaten Server.
+ja = 同じ専用中継サーバーを使います。
+it = Usate lo stesso server privato.
+vi = Dùng cùng máy chủ chuyển tiếp riêng.
+ko = 같은 전용 중계 서버를 사용하세요.
+ru = Нужен один частный ретранслятор.
+
+[multiplayer.server]
+en = Relay Server IP
+zh-Hans = 中继服务器 IP
+es = IP del servidor
+pt-BR = IP do servidor
+fr = IP du relais
+de = Server-IP
+ja = 中継サーバーのIP
+it = IP del server
+vi = IP máy chủ
+ko = 중계 서버 IP
+ru = IP ретранслятора
+
+[multiplayer.invite]
+en = Room Code
+zh-Hans = 房间代码
+es = Código de sala
+pt-BR = Código da sala
+fr = Code du salon
+de = Raumcode
+ja = ルームコード
+it = Codice stanza
+vi = Mã phòng
+ko = 방 코드
+ru = Код комнаты
+
+[multiplayer.tell]
+en = Give your friend this code.
+zh-Hans = 请将此代码告诉好友。
+es = Dale este código a tu amigo.
+pt-BR = Envie este código ao seu amigo.
+fr = Donnez ce code à votre ami.
+de = Teile deinem Freund den Code mit.
+ja = このコードを友達に伝えてください。
+it = Dai il codice al tuo amico.
+vi = Gửi mã này cho bạn chơi.
+ko = 친구에게 이 코드를 알려 주세요.
+ru = Сообщите код другу.
+
+[multiplayer.pick]
+en = Choose a game to join.
+zh-Hans = 选择要加入的游戏。
+es = Elige una partida para unirte.
+pt-BR = Escolha uma partida para entrar.
+fr = Choisissez une partie à rejoindre.
+de = Wähle ein Spiel zum Beitreten.
+ja = 参加するゲームを選びます。
+it = Scegli una partita a cui unirti.
+vi = Chọn trò chơi để tham gia.
+ko = 참가할 게임을 선택하세요.
+ru = Выберите игру для подключения.
+
+[multiplayer.lobby]
+en = Devices Connected
+zh-Hans = 设备已连接
+es = Dispositivos conectados
+pt-BR = Dispositivos conectados
+fr = Appareils connectés
+de = Geräte verbunden
+ja = 本体を接続しました
+it = Dispositivi connessi
+vi = Đã kết nối thiết bị
+ko = 기기 연결됨
+ru = Устройства подключены
+
+[multiplayer.radio]
+en = Both players, open Local Wireless in the game.
+zh-Hans = 请双方在游戏中选择本地无线联机。
+es = Ambos deben abrir el modo local del juego.
+pt-BR = Ambos devem abrir o modo local no jogo.
+fr = Ouvrez tous les deux le mode local du jeu.
+de = Öffnet beide den lokalen Modus im Spiel.
+ja = 2人ともゲーム内でローカル通信を選びます。
+it = Aprite entrambi la modalità locale nel gioco.
+vi = Cả hai chọn kết nối cục bộ trong trò chơi.
+ko = 두 사람 모두 게임에서 로컬 통신을 여세요.
+ru = Оба игрока выбирают локальную связь в игре.
+
+[multiplayer.lag]
+en = Slow links can interrupt play.
+zh-Hans = 连接缓慢可能导致游戏中断。
+es = Una red lenta puede cortar el juego.
+pt-BR = Redes lentas podem parar o jogo.
+fr = Un réseau lent peut couper le jeu.
+de = Langsame Netze stören das Spiel.
+ja = 回線が遅いと通信が切れます。
+it = Una rete lenta può fermare il gioco.
+vi = Mạng chậm có thể làm gián đoạn.
+ko = 느린 연결은 게임을 중단할 수 있어요.
+ru = Медленная сеть мешает игре.
+
+[multiplayer.remote_ds]
+en = The browser runs a second DS.
+zh-Hans = 手机或电脑运行第二台 DS。
+es = El navegador ejecuta otra DS.
+pt-BR = O navegador executa outro DS.
+fr = Le navigateur lance une autre DS.
+de = Im Browser läuft ein zweiter DS.
+ja = ブラウザーでもう1台のDSを動かします。
+it = Il browser esegue un secondo DS.
+vi = Trình duyệt chạy máy DS thứ hai.
+ko = 브라우저에서 두 번째 DS를 실행합니다.
+ru = В браузере работает вторая DS.
+
+[multiplayer.visible]
+en = Nearby players will see the game title.
+zh-Hans = 附近的玩家会看到游戏名称。
+es = Los jugadores cercanos verán el título.
+pt-BR = Quem estiver perto verá o título.
+fr = Les joueurs proches verront le titre.
+de = Spieler in der Nähe sehen den Titel.
+ja = 近くの人にゲーム名が表示されます。
+it = I giocatori vicini vedranno il titolo.
+vi = Người ở gần sẽ thấy tên trò chơi.
+ko = 주변 플레이어에게 게임 이름이 보여요.
+ru = Игроки рядом увидят название игры.
+
+[multiplayer.trusted]
+en = Use a trusted network only.
+zh-Hans = 请仅使用可信网络。
+es = Usa solo una red de confianza.
+pt-BR = Use apenas redes de confiança.
+fr = Utilisez un réseau de confiance.
+de = Nutze nur ein vertrautes Netzwerk.
+ja = 信頼できるネットワークを使ってください。
+it = Usa solo reti fidate.
+vi = Chỉ dùng mạng tin cậy.
+ko = 신뢰하는 네트워크만 사용하세요.
+ru = Используйте доверенную сеть.
+
+[multiplayer.web_cable]
+en = Connect a computer with a USB cable.
+zh-Hans = 通过 USB 线连接电脑。
+es = Conecta un ordenador por USB.
+pt-BR = Conecte o computador por USB.
+fr = Branchez un ordinateur en USB.
+de = Verbinde einen Computer per USB.
+ja = USBケーブルでパソコンにつなぎます。
+it = Collega il computer via USB.
+vi = Kết nối máy tính bằng cáp USB.
+ko = USB 케이블로 컴퓨터를 연결하세요.
+ru = Подключите компьютер по USB.
+
+[multiplayer.web_copy]
+en = Only share games you may give to others.
+zh-Hans = 仅分享您有权分发的游戏。
+es = Comparte solo juegos que puedas distribuir.
+pt-BR = Compartilhe apenas jogos que possa distribuir.
+fr = Ne partagez que les jeux que vous pouvez distribuer.
+de = Teile nur Spiele, die du weitergeben darfst.
+ja = 配布する権利のあるゲームだけを共有してください。
+it = Condividi solo giochi che puoi distribuire.
+vi = Chỉ chia sẻ trò chơi mà bạn có quyền phân phối.
+ko = 배포 권한이 있는 게임만 공유하세요.
+ru = Передавайте только игры, которые вам разрешено распространять.
+
+[multiplayer.web_scan]
+en = Scan the code or enter the PIN.
+zh-Hans = 扫码或输入 PIN 码。
+es = Escanea el código o introduce el PIN.
+pt-BR = Escaneie o código ou digite o PIN.
+fr = Scannez le code ou entrez le PIN.
+de = Scanne den Code oder gib die PIN ein.
+ja = コードを読み取るかPINを入力します。
+it = Scansiona il codice o digita il PIN.
+vi = Quét mã hoặc nhập PIN.
+ko = 코드를 스캔하거나 PIN을 입력하세요.
+ru = Сканируйте код или введите PIN.
+
+[multiplayer.ip]
+en = IP Address
+zh-Hans = IP 地址
+es = Dirección IP
+pt-BR = Endereço IP
+fr = Adresse IP
+de = IP-Adresse
+ja = IPアドレス
+it = Indirizzo IP
+vi = Địa chỉ IP
+ko = IP 주소
+ru = IP-адрес
+
+[multiplayer.start_in]
+en = Starting in %d
+zh-Hans = %d 秒后开始
+es = Empieza en %d
+pt-BR = Começa em %d
+fr = Début dans %d
+de = Start in %d
+ja = あと%d秒で開始
+it = Inizio fra %d
+vi = Bắt đầu sau %d
+ko = %d초 후 시작
+ru = Начало через %d
+
+[multiplayer.radio_tip]
+en = Both players, open Local Wireless.
+zh-Hans = 双方请选择本地无线联机。
+es = Abran ambos el modo local.
+pt-BR = Os dois devem abrir o modo local.
+fr = Ouvrez tous deux le mode local.
+de = Wählt beide den lokalen Modus.
+ja = 2人ともローカル通信を選択。
+it = Aprite entrambi il modo locale.
+vi = Cả hai chọn kết nối cục bộ.
+ko = 둘 다 로컬 통신을 여세요.
+ru = Оба выберите локальную связь.
+
+[multiplayer.solo]
+en = Your solo game closes when the match starts.
+zh-Hans = 对局开始时会关闭单人游戏。
+es = La partida individual se cerrará al empezar.
+pt-BR = O jogo solo fecha quando a partida começa.
+fr = La partie solo se ferme au début du match.
+de = Beim Start endet dein Einzelspiel.
+ja = 対戦が始まると、1人用のゲームを閉じます。
+it = La partita in solitaria termina all’avvio.
+vi = Trò chơi đơn sẽ đóng khi trận đấu bắt đầu.
+ko = 대전을 시작하면 혼자 하던 게임이 종료돼요.
+ru = Одиночная игра закроется в начале матча.
+
+[multiplayer.no_link]
+en = Connect a data cable or use Wi-Fi.
+zh-Hans = 请连接数据线或使用无线网络。
+es = Conecta un cable de datos o usa Wi-Fi.
+pt-BR = Conecte um cabo de dados ou use Wi-Fi.
+fr = Branchez un câble de données ou utilisez le Wi-Fi.
+de = Datenkabel anschließen oder WLAN nutzen.
+ja = データケーブルかWi-Fiを使ってください。
+it = Collega un cavo dati o usa il Wi-Fi.
+vi = Kết nối cáp dữ liệu hoặc dùng Wi-Fi.
+ko = 데이터 케이블을 연결하거나 Wi-Fi를 사용하세요.
+ru = Подключите кабель данных или Wi-Fi.
+
+[multiplayer.busy]
+en = End the other connection first.
+zh-Hans = 请先断开其他连接。
+es = Cierra la otra conexión primero.
+pt-BR = Encerre a outra conexão primeiro.
+fr = Fermez d’abord l’autre connexion.
+de = Beende zuerst die andere Verbindung.
+ja = 先にほかの接続を終了してください。
+it = Chiudi prima l’altra connessione.
+vi = Hãy ngắt kết nối kia trước.
+ko = 먼저 다른 연결을 종료하세요.
+ru = Сначала завершите другое соединение.
+
+[multiplayer.unavailable]
+en = This mode is unavailable on this device.
+zh-Hans = 此设备无法使用此模式。
+es = Este modo no está disponible en este dispositivo.
+pt-BR = Este modo não está disponível neste aparelho.
+fr = Ce mode est indisponible sur cet appareil.
+de = Dieser Modus ist hier nicht verfügbar.
+ja = この本体ではこのモードを使えません。
+it = Modalità non disponibile su questo dispositivo.
+vi = Thiết bị này không hỗ trợ chế độ này.
+ko = 이 기기에서는 이 모드를 사용할 수 없어요.
+ru = Этот режим недоступен на устройстве.
+
+[multiplayer.progress]
+en = Match progress is temporary.
+zh-Hans = 对局进度只在本次有效。
+es = El progreso es temporal.
+pt-BR = O progresso é temporário.
+fr = La progression est temporaire.
+de = Fortschritt nur für diese Partie.
+ja = 対戦の進行は保存されません。
+it = I progressi sono temporanei.
+vi = Tiến độ chỉ có trong trận này.
+ko = 대전 진행 상황은 저장되지 않아요.
+ru = Прогресс матча не сохраняется.
+
+[multiplayer.proceed]
+en = Continue
+zh-Hans = 继续
+es = Continuar
+pt-BR = Continuar
+fr = Continuer
+de = Weiter
+ja = 次へ
+it = Continua
+vi = Tiếp tục
+ko = 계속
+ru = Далее
+
+[multiplayer.next]
+en = Then choose %s.
+zh-Hans = 然后选择“%s”。
+es = Luego elige %s.
+pt-BR = Depois, escolha %s.
+fr = Puis choisissez %s.
+de = Dann %s wählen.
+ja = 次に「%s」を選択。
+it = Poi scegli %s.
+vi = Sau đó chọn %s.
+ko = 이어서 %s 선택
+ru = Затем выберите «%s».

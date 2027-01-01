@@ -49,6 +49,8 @@ bool diatom_port_gpu_resize(int max_w, int max_h)
 void diatom_port_gpu_end(void) { ended++; area_w = area_h = 0; }
 uintptr_t diatom_port_gpu_target(void) { return 1; }
 void *diatom_port_gpu_proc(const char *sym) { (void)sym; return NULL; }
+/* No second screen of a game here, as the desktop's port has none */
+bool diatom_port_gpu_stream(const diatom_gpu_stream *stream) { return !stream; }
 
 /* Vulkan as a port with it answers: ready, and its first images shown */
 static bool vulkan;

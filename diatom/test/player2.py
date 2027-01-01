@@ -56,12 +56,14 @@ if not (os.path.exists(BIN) and os.path.exists(STUB)):
     sys.exit(0)
 
 # p2share.h's layout (tools/p2share-check.c holds the offsets)
-P2S_MAGIC, P2S_VERSION, P2S_SLOTS = 0x50325348, 2, 3
-P2S_HEAD, P2S_SLOT_BYTES = 4096, 512 * 480 * 4
+P2S_MAGIC, P2S_VERSION, P2S_SLOTS = 0x50325348, 3, 3
+P2S_HEAD, P2S_SLOT_BYTES = 4096, 640 * 480 * 4
 P2S_SOUND, P2S_SOUND_AT = 16384, P2S_HEAD + P2S_SLOTS * P2S_SLOT_BYTES
 P2S_SIZE = P2S_SOUND_AT + P2S_SOUND * 2
 OFF_PLAYERS, OFF_BUTTONS, OFF_PAD, OFF_BEAT, OFF_SLOT = 16, 20, 24, 36, 44
 OFF_SOUND_RATE, OFF_SOUND = 92, 96
+OFF_DEMAND, OFF_INPUT = 100, 104
+P2S_INPUT, P2S_AUDIO = 1, 2
 P2S_PAD_MASK = 0x01FD
 P2_BEAT_MS = 500                 # src/player2.c: five of p2d's beats missed
 B, A, X = 1, 1 << 8, 1 << 9
@@ -77,13 +79,15 @@ def check(name, ok, got=None):
 
 class Diatom:
     """One Diatom on a socket, read a line at a time"""
-    def __init__(self, tag, crash=None, ports=None, clock=False):
+    def __init__(self, tag, crash=None, ports=None, clock=False, script=None):
         self.log = f"{TMP}/{tag}.log"
         self.devlog = f"{TMP}/{tag}.devices"
         sock = f"{TMP}/{tag}.sock"
         env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software",
                    SDL_AUDIODRIVER="dummy", STUBCORE_INPUT_LOG=self.log,
                    STUBCORE_DEVICE_LOG=self.devlog, DIATOM_P2_SHARE=SHARE)
+        if script is not None:
+            env.update(STUBCORE_P2_ANALOG="1", DIATOM_INPUT_SCRIPT=script)
         if crash: env["STUBCORE_CRASH"] = crash
         if ports is not None: env["STUBCORE_PORTS"] = str(ports)
         env.pop("DIATOM_TEST_CLOCK", None)
@@ -289,6 +293,23 @@ try:
           all(l[2] == 0 and l[3] == 0 for l in seen), seen[:12])
     pad(m, 1, 0)
 
+    # New p2d: no sound until a browser asks. Leave the previous pad[]
+    # set, to prove input[] alone now supplies the buttons.
+    struct.pack_into("<I", m, OFF_DEMAND, P2S_INPUT)
+    d.frames_after(len(d.lines()), 3)
+    sound_before = u32(m, OFF_SOUND)
+    n = len(d.lines())
+    struct.pack_into("<I", m, OFF_INPUT, (B | X) << 16)
+    seen = d.frames_after(n, 12)
+    check("a quick tap between polls reaches exactly one frame, inside the NES mask",
+          sum(l[1] == B for l in seen) == 1 and all(l[1] in (0, B) for l in seen)
+          and u32(m, OFF_INPUT) == 0, seen)
+    check("the ring stays still without a listener", u32(m, OFF_SOUND) == sound_before)
+    struct.pack_into("<I", m, OFF_DEMAND, P2S_INPUT | P2S_AUDIO)
+    d.frames_after(len(d.lines()), 6)
+    check("a listener starts the ring again", u32(m, OFF_SOUND) != sound_before)
+    struct.pack_into("<I", m, OFF_DEMAND, 0)
+
     # hotkeys_never_through
     n = len(d.lines())
     pad(m, 0, 0xFFFF)
@@ -426,6 +447,41 @@ try:
     check("and 0 for good with no beat: 100 frames after", len(then) == 100 and set(then) == {0},
           then[:12])
     m.close()
+    c.send("STOP")
+    c.until("EXIT")
+    c.quit()
+
+    # Real USB and browser input paths with a named stub. The USB controller
+    # has the console's A/B caps and its own SELECT+C layer. The browser's
+    # digital C directions are independent of its A/B buttons and left stick.
+    n64 = f"{TMP}/parallel_n64_libretro.so"
+    shutil.copyfile(STUB, n64)
+    c = Diatom("n64", script="20:u.a+u.b+u.l2+u.l1+u.r1+u.right+u.lx=-12100+u.ly=19300+u.rx=-26000+u.ry=23000;"
+                             "42:u.select+u.x;58:")
+    c.until("READY")
+    c.send(f"RUN\tcore={n64}\tusbpad=2\tlstick=dpad")
+    check("N64 with USB controller runs", c.until("RUNNING") is not None, c.got)
+    rows = c.frames_after(0, 64)
+    check("USB P2 A+B+Z+L+R+D-pad, signed sticks, no P1 input",
+          (0, 0x1c83, 0, 0, -12100, 19300, -26000, 23000) in rows, rows[25:27])
+    check("USB SELECT+X produces C up without exposing SELECT",
+          (0, 0x2200, 0, 0, 0, 0, 0, 0) in rows, rows[46:48])
+    check("N64 uses the two-player analog profile",
+          c.ask("SETPLAYER2\ton=1\tbuttons=0xFDFB\tplayers=2", "PLAYER2") ==
+          "PLAYER2\ton=1\tbuttons=0xFDFB\tplayers=2", c.got[-3:])
+    with share() as m:
+        for c_mask, cx, cy in ((0x9000, 32767, -32767), (0x6000, -32767, 32767)):
+            n = len(c.lines())
+            struct.pack_into("<I", m, OFF_DEMAND, P2S_INPUT)
+            struct.pack_into("<I", m, OFF_INPUT, c_mask | 0x1cb)
+            struct.pack_into("<hh", m, 116, -32768, 29501)
+            bump(m)
+            rows = c.frames_after(n, 8)
+            check("N64 phone axes, independent C buttons, A+B+Z and D-pad",
+                  (0, 0x10cb, 0, 0, -32768, 29501, cx, cy) in rows, rows[-2:])
+        rows = c.frames_after(len(c.lines()), 44)
+        check("no N64 buttons or axes after a missed heartbeat",
+              rows[-1] == (0,) * 8, rows[-1])
     c.send("STOP")
     c.until("EXIT")
     c.quit()

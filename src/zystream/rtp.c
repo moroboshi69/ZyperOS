@@ -7,6 +7,7 @@
 static void w16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
 static void w32(uint8_t *p, uint32_t v) { w16(p, v >> 16); w16(p + 2, v); }
 static uint32_t r16(const uint8_t *p) { return (uint32_t)p[0] << 8 | p[1]; }
+static uint32_t r32(const uint8_t *p) { return r16(p) << 16 | r16(p + 2); }
 
 static void head(const rtp_stream *s, uint8_t *pkt, bool last, uint32_t ts)
 {
@@ -98,23 +99,63 @@ void rtcp_report(const rtp_stream *s, uint64_t ntp, uint32_t ts, uint8_t out[RTC
 	out[38] = 'z';
 }
 
-bool rtcp_read(const uint8_t *in, size_t n, rtcp_asks *asks)
+bool rtcp_read(const uint8_t *in, size_t n, uint32_t video_ssrc, rtcp_asks *asks)
 {
-	asks->pli = asks->nack = 0;
+	rtcp_asks result = {0};
+
+	*asks = result;
 	if (n < 8) return false;
 	while (n) {
-		size_t len;
-		int pt, fmt;
+		size_t len, body;
+		unsigned pt, fmt;
 
 		if (n < 4 || (in[0] & 0xc0) != 0x80) return false;
 		len = 4 * (r16(in + 2) + 1);
 		if (len > n) return false;
 		pt = in[1];
 		fmt = in[0] & 31;
-		if (pt == 206 && (fmt == 1 || fmt == 4)) asks->pli++;
-		if (pt == 205 && fmt == 1) asks->nack++;
+		if (pt < 192 || pt > 223) return false;
+		body = len;
+		if (in[0] & 0x20) {
+			unsigned pad = in[len - 1];
+
+			if (len != n || !pad || pad % 4 || pad > len - 4) return false;
+			body -= pad;
+		}
+		if (pt == 200 || pt == 201) {
+			/* RFC 3550 section 6.4: SR adds 20 bytes of sender info.
+			 * Profile extensions after the counted blocks are not reports. */
+			const size_t at = pt == 200 ? 28 : 8;
+
+			if (body < at + 24 * fmt) return false;
+			for (unsigned i = 0; i < fmt; i++) {
+				const uint8_t *block = in + at + 24 * i;
+				uint32_t highest, advance;
+
+				if (r32(block) != video_ssrc) continue;
+				highest = r32(block + 8);
+				advance = highest - result.highest;
+				if (result.report && (!advance || advance >= 0x80000000u)) continue;
+				result.report = true;
+				result.loss = block[4];
+				result.highest = highest;
+				result.jitter = r32(block + 12);
+			}
+		} else if (pt == 205 || pt == 206) {
+			if (body < 12) return false;
+			if (pt == 206 && (fmt == 1 || fmt == 4)) {
+				if (fmt == 1 && body != 12) return false;
+				if (fmt == 4 && (body < 20 || (body - 12) % 8)) return false;
+				result.pli++;
+			}
+			if (pt == 205 && fmt == 1) {
+				if (body < 16) return false;
+				result.nack++;
+			}
+		}
 		in += len;
 		n -= len;
 	}
+	*asks = result;
 	return true;
 }

@@ -3,7 +3,7 @@
  * note (captive.js) where there is one. */
 .watch { position: fixed; inset: var(--note, 0px) 0 0; display: flex; flex-direction: column; }
 .watch .view { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 12px; }
-.watch video {
+.watch :is(video, canvas) {
 	display: block;
 	width: 100%;
 	max-width: calc((100dvh - 124px - var(--note, 0px)) * var(--shape, 1.3333));
@@ -16,9 +16,9 @@
 .watch:not(.has-full) .view { margin-bottom: 44px; }
 @media (orientation: landscape) and (max-height: 520px) {
 	.watch:not(.has-full) .view { margin-bottom: 0; }
-	.watch:not(.has-full) video { max-width: calc((100dvh - 64px - var(--note, 0px)) * var(--shape, 1.3333)); }
+	.watch:not(.has-full) :is(video, canvas) { max-width: calc((100dvh - 64px - var(--note, 0px)) * var(--shape, 1.3333)); }
 }
-.watch:not([data-state="live"]) video { opacity: .25; }
+.watch:not([data-state="live"]) :is(video, canvas) { opacity: .25; }
 .watch:not([data-state="live"]) #full { display: none; }
 /* The whole page, not its parts: it lies over the PIN's boxes, and unseen it takes no tap from them */
 .watch[data-state="gate"] { visibility: hidden; }
@@ -63,7 +63,7 @@
 	container-type: size;
 	padding: 0 max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
 }
-.watch.has-full video {
+.watch.has-full :is(video, canvas) {
 	max-width: calc((100dvh - 64px - var(--note, 0px)) * var(--shape, 1.3333));
 	max-width: calc(100cqh * var(--shape, 1.3333));
 	max-height: 100%;
@@ -72,7 +72,7 @@
 /* A tap shows the same controls over the picture. Leave the middle clear. */
 .watch:fullscreen { inset: 0; background: #000; }
 .watch:fullscreen .view { padding: 0; }
-.watch:fullscreen video { max-width: calc(100dvh * var(--shape, 1.3333)); border-radius: 0; }
+.watch:fullscreen :is(video, canvas) { max-width: calc(100dvh * var(--shape, 1.3333)); border-radius: 0; }
 .watch:fullscreen .state {
 	background: rgba(var(--ground-rgb), .9);
 	border-radius: calc(20px * var(--corner, 1));
@@ -102,3 +102,6 @@
 	transition-property: opacity;
 }
 .watch:fullscreen:not(.lit)[data-state="live"] { cursor: none; }
+
+.watch canvas { image-rendering: pixelated; }
+.watch:not(.exact) canvas, .watch.exact video { display: none; }

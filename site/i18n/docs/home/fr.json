@@ -40,5 +40,6 @@
  "Made from the header": "Généré à partir du fichier d’en-tête",
  "The zyper command": "La commande zyper",
  "new, build, run, check, pack and push, each whole.": "new, build, run, check, pack et push, chacun en entier.",
- "The SDK's own file": "Le fichier propre au SDK"
+ "The SDK's own file": "Le fichier propre au SDK",
+ "Compare four ways to play together on seven systems. Follow a session from pairing to cleanup.": "Comparez quatre façons de jouer à deux sur sept systèmes. Suivez une session de l’appairage à la suppression des fichiers temporaires."
 }

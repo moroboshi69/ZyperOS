@@ -46,6 +46,120 @@ alone is a stricter test than designing for one embedder.
 
 ---
 
+## ZyperNet
+
+The launcher starts a fresh process after both players approve the connection.
+The broker supplies a verified, uncompressed game file and a private Unix socket.
+Diatom checks the game bytes, core binary, mode, settings, frame rate and initial RAM again.
+
+    diatom --core /cores/fceumm_libretro.so --rom DIR/game.nes --zypernet host nes delay DIR/play.sock
+
+Replace `DIR` with the path to the private session directory.
+Use `join` for player 2.
+The host controls port 0 and the guest controls port 1 on both machines.
+Hold MENU and START together for one second to end play.
+
+| System | Core | Game file | Timing |
+|---|---|---|---|
+| `nes` | FCEUmm | `game.nes` | `delay` or `rollback` |
+| `snes` | Snes9x 2010 | `game.sfc` | `delay` or `rollback` |
+| `gb` | mGBA ZyperNet | `game.gb` | `delay` |
+| `gbc` | mGBA ZyperNet | `game.gbc` | `delay` |
+| `gba` | mGBA ZyperNet | `game.gba` | `delay` |
+| `n64` | ParallelN64 | `game.z64` | `delay` |
+
+The linked mGBA core runs both consoles on each machine. Each player sees their own screen.
+All three warmup frames use neutral controllers and count as network ticks.
+Each new tick reads the local controller once. Replays produce no extra sound or pictures.
+Matches use empty system and save directories.
+N64 uses the fixed [ParallelN64 profile](../src/zypernet/n64.h) and two independent controllers.
+The N64 input sample includes four signed axes. The broker supplies a big-endian cartridge.
+N64 phone sessions support game-only capture from the GPU. Controls remain available if video capture fails.
+It cannot load or write the player's saves, resume states, cheats or achievements.
+The program accepts display, filter, strength, audio channel and left stick options.
+The two peers must use the same `--frames` limit if specified. It excludes warmup.
+Exit status 0 means local exit or completion. Status 5 indicates connection loss.
+Status 6 indicates incompatible peers, invalid protocol data or different checksums.
+Other failures include setup or core errors (4). RAM checks cannot detect every CPU or clock difference.
+
+### Local multiplayer requests
+
+An ordinary mGBA or DSperate game can request local multiplayer.
+Diatom sends the launcher one `MULTIPLAYER` line without fields during live play, after `RUNNING`.
+The optional core function `retro_zypernet_multiplayer()` reports a transfer attempt.
+The event does not confirm a peer or start a match.
+A reset or a state load does not repeat the notice.
+Temporary matches and standalone games do not send it.
+
+Run `make check-multiplayer` in `diatom/` to test the event with a stub core.
+To test both ordinary cores on Linux, use a directory with matching native libraries.
+
+```sh
+python3 test/multiplayer.py build/desktop/diatom build/desktop/stubcore.so build/desktop/multiplayer-stub.so /path/to/cores
+```
+
+### A phone or a USB controller
+
+The resident protocol advertises `temporary=1` in `READY`.
+The launcher checks this field before it sends `RUN` with `temporary=1`, `paused=1` and `saves` set to a private directory.
+Diatom uses this directory for both core paths. It bypasses battery and state files.
+The launcher sends `PAUSE` after its startup commands. Diatom then replies `PAUSED`.
+Use `SETPLAYER2` for a browser or `SETUSB2` for a controller. Send `RESUME` to play.
+The launcher owns the private directory and removes it after `EXIT`.
+
+For a linked mGBA game, the browser receives only the second screen and its sound at 32,768 Hz.
+A USB controller uses the right screen on the handheld. The handheld plays the first console's sound.
+NES and SNES players share one game screen.
+The existing Gambatte Link Cable mode keeps its own games and saves.
+
+### DS radio
+
+The DS adapter runs one independent console per handheld.
+The brokers carry local wireless packets between them.
+Only a resident that advertises both `temporary=1` and `radio=1` in `READY` accepts this mode.
+Use tab separators between the fields below.
+
+    RUN	core=/cores/dsperate_zypernet_libretro.so	rom=/games/test.nds	screens=2	temporary=1	saves=/tmp/match/private	radio=/tmp/match/play.sock	seat=0
+
+Use seat 0 for the host and 1 for the guest.
+The broker supplies each player with a verified raw NDS file. This mode uses built-in firmware.
+The adapter accepts its local nonblocking packet socket after initialization and before it opens the game.
+The launcher supplies a private save directory and a private directory for the socket.
+The socket must belong to the current user. Give it mode 0600.
+The adapter owns the socket until it unloads.
+Diatom keeps its normal two-screen layout, local controls, stylus and microphone.
+It disables save states, cheats, rewind, speed changes and reset.
+A failed radio setup returns `ERROR code=radio` before the first frame.
+A lost link during play or pause returns `EXIT reason=linklost`.
+
+On Linux, run `make check-zypernet-radio` to check the socket and controller settings with the test core.
+To test the actual adapter, supply a synthetic cartridge and run the following command.
+
+    python3 test/zypernet-radio.py build/desktop/diatom build/desktop/stubcore.so /cores/dsperate_zypernet_libretro.so /tmp/radio.nds
+
+The full Linux test runs two brokers and two instances of Diatom.
+It checks direct discovery and a private relay on loopback, including the paused start and a disconnect.
+The original ARM7 test program records the other player's button and received packet count in each console's own RAM.
+
+    make check-zypernet-ds ZN_CORES=/cores
+
+### Checks
+
+Run the headless tests from this directory.
+
+    make check-zypernet
+
+The optional Linux check needs GNU ld, OpenSSL 3 and native builds of all three cores.
+Use the [dual GBA build](../mk/build-mgba-zypernet.sh) for `mgba_zypernet_libretro.so`.
+Set `ZN_CORES` to the directory with that file, `fceumm_libretro.so` and `snes9x2010_libretro.so`.
+
+    make check-zypernet-cores ZN_CORES=/cores
+
+The check verifies local USB and browser output with zipped GB, GBC and GBA cartridges.
+It also runs two brokers and two Diatom processes on loopback with original test games.
+It repeats each match with a test executable that checks the controllers, GBA serial replies and local GBA screen.
+The ZyperNet runtime links the GPL-3.0-only protocol and checksum sources from ZyperOS.
+
 ## Building
 
     make                        desktop (SDL2), for iteration

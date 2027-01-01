@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only OR MPL-2.0 */
-/* Vendored from ZyperOS src/p2share.h, which is where it is changed: Diatom,
- * p2d and tools/p2share-check.c read the same layout. Copy it back here whole,
- * below this note, when it changes there: make check fails while the two
- * differ (tools/check-copies.py). */
+/* Vendored from ZyperOS src/p2share.h, which is where it is changed. Copy it
+ * back here whole, below this note, when it changes there: make check fails
+ * while the two differ (tools/check-copies.py). */
 #ifndef ZYPEROS_P2SHARE_H
 #define ZYPEROS_P2SHARE_H
 
@@ -48,9 +47,9 @@
 
 #define P2S_PATH       "/tmp/zyperos-p2"
 #define P2S_MAGIC      0x50325348u          /* "P2SH" */
-#define P2S_VERSION    2u
+#define P2S_VERSION    3u
 #define P2S_SLOTS      3
-#define P2S_MAX_W      512
+#define P2S_MAX_W      640
 #define P2S_MAX_H      480
 #define P2S_HEAD       4096u
 #define P2S_SLOT_BYTES ((uint32_t)P2S_MAX_W * P2S_MAX_H * 4u)   /* XRGB8888 */
@@ -64,9 +63,11 @@
 #define P2S_SIZE       (P2S_SOUND_AT + P2S_SOUND * 2u)
 #define P2S_GUESTS      3                   /* ports 1 to 3; port 0 is the Pixel's player */
 #define P2S_PLAYERS_MAX (P2S_GUESTS + 1)
-/* RetroPad bits, libretro's ids. The NES's are the default, and no system
- * gets more than these twelve: never L2, R2, L3 or R3, which no guest's page
- * has. */
+/* Legacy P packets contain up to twelve RetroPad buttons. N64's J packet
+ * has a separate layout selected by this exact mask. Diatom converts its
+ * Z trigger and four C buttons to the core's RetroPad controls. */
+#define P2S_N64         0xFDFBu  /* A B - Start U D L R Z - L R Cu Cd Cl Cr */
+#define P2S_NO_PICTURE  1u       /* flags: use controls and audio only */
 #define P2S_PAD_MASK    0x01FDu             /* B SELECT START UP DOWN LEFT RIGHT A */
 #define P2S_PAD_CEILING 0x0FFFu             /* B Y SELECT START UP DOWN LEFT RIGHT A X L R */
 
@@ -88,7 +89,50 @@ typedef struct {
 	p2s_slot slot[P2S_SLOTS];
 	uint32_t sound_rate;       /* Diatom: the ring's samples a second, 0 = none yet */
 	uint32_t sound_at;         /* Diatom: samples written since the start, going round at 2^32 */
+	/* Extensions in the reserved page. A zero demand word means a legacy
+	 * daemon: use pad[] and keep the sound ring running. */
+	uint32_t demand;
+	uint32_t input[P2S_GUESTS]; /* held bits below, unconsumed presses above */
+	uint32_t stick[P2S_GUESTS]; /* signed left X (low 16), Y (high 16), one atomic sample */
+	uint32_t flags;            /* Diatom: video can fail during a session */
+	uint32_t video_interval_us; /* p2d: receiver pacing, 0 for no limit */
 } p2s_head;
+
+#define P2S_INPUT  1u  /* input[] valid */
+#define P2S_VIDEO  4u  /* a visible guest wants pictures */
+#define P2S_AUDIO  2u  /* at least one guest wants sound */
+
+/* The daemon updates held buttons and adds rising edges in one atomic word.
+ * A down and up between two polls (or in one TCP read) reach one frame.
+ * The old pad words keep their exact meaning for an older Diatom. */
+static inline void p2s_pad_put(p2s_head *hd, unsigned k, uint32_t held, uint32_t seen)
+{
+	uint32_t old = __atomic_load_n(&hd->input[k], __ATOMIC_RELAXED);
+	uint32_t next;
+
+	do {
+		next = held | (old & 0xffff0000u) | ((seen & ~old) << 16);
+	} while (!__atomic_compare_exchange_n(&hd->input[k], &old, next, false,
+	                                      __ATOMIC_RELAXED, __ATOMIC_RELAXED));
+	__atomic_store_n(&hd->pad[k], held, __ATOMIC_RELAXED);
+}
+
+/* Disconnect and timeout cancel unconsumed taps too. */
+static inline void p2s_pad_clear(p2s_head *hd, unsigned k)
+{
+	__atomic_store_n(&hd->stick[k], 0u, __ATOMIC_RELAXED);
+	__atomic_store_n(&hd->input[k], 0u, __ATOMIC_RELAXED);
+	__atomic_store_n(&hd->pad[k], 0u, __ATOMIC_RELAXED);
+}
+
+static inline uint32_t p2s_pad_take(p2s_head *hd, unsigned k)
+{
+	if (!(__atomic_load_n(&hd->demand, __ATOMIC_ACQUIRE) & P2S_INPUT))
+		return __atomic_load_n(&hd->pad[k], __ATOMIC_RELAXED);
+	uint32_t v = __atomic_load_n(&hd->input[k], __ATOMIC_RELAXED);
+	if (v >> 16) v = __atomic_fetch_and(&hd->input[k], 0xffffu, __ATOMIC_RELAXED);
+	return (v | (v >> 16)) & 0xffffu;
+}
 
 /* What SETPLAYER2 asked for, as the share holds it: the buttons within the
  * ceiling, the NES's when none is left (or none was asked); 2 to
@@ -97,6 +141,7 @@ typedef struct {
  * tables by players. */
 static inline uint32_t p2s_buttons(uint32_t asked)
 {
+	if (asked == P2S_N64) return asked;
 	asked &= P2S_PAD_CEILING;
 	return asked ? asked : P2S_PAD_MASK;
 }
@@ -130,24 +175,45 @@ static inline uint32_t p2s_from565(uint16_t v)
 	return ((r << 3 | r >> 2) << 16) | ((g << 2 | g >> 4) << 8) | (b << 3 | b >> 2);
 }
 
+/* One writer, CPU or GPU. Commit only after every row is present. */
+static inline int p2s_begin(p2s_head *hd)
+{
+	int s = (int)((__atomic_load_n(&hd->latest, __ATOMIC_RELAXED) + 1) % P2S_SLOTS);
+
+	__atomic_store_n(&hd->slot[s].seq, hd->slot[s].seq | 1u, __ATOMIC_RELAXED);
+	__atomic_thread_fence(__ATOMIC_RELEASE);
+	return s;
+}
+
+static inline void p2s_commit(p2s_head *hd, int s, unsigned w, unsigned h)
+{
+	hd->slot[s].w = w;
+	hd->slot[s].h = h;
+	hd->slot[s].frame = hd->frame + 1u;
+
+	__atomic_store_n(&hd->slot[s].seq, hd->slot[s].seq + 1u, __ATOMIC_RELEASE);
+	__atomic_store_n(&hd->latest, (uint32_t)s, __ATOMIC_RELEASE);
+	__atomic_store_n(&hd->frame, hd->slot[s].frame, __ATOMIC_RELEASE);
+}
+
 /* Diatom: copy a w x h frame (fmt: 0 = 0RGB1555, 1 = XRGB8888, 2 = RGB565,
  * libretro's numbering) into the slot after `latest` as XRGB8888, seqlocked.
- * A frame the slots cannot hold, or an empty one, is not written at all. */
+ * A mode larger than the pixel store cannot be sent losslessly. */
 static inline void p2s_write(void *base, const void *px, unsigned w, unsigned h,
                              size_t pitch, int fmt)
 {
 	p2s_head *hd = base;
 	uint8_t *dst;
-	uint32_t seq;
 	int s;
 
-	if (w == 0 || h == 0 || w > P2S_MAX_W || h > P2S_MAX_H) return;
-	s = (int)((__atomic_load_n(&hd->latest, __ATOMIC_RELAXED) + 1) % P2S_SLOTS);
+	if (!w || !h || !px) return;
+	if (w > P2S_MAX_W || h > P2S_MAX_H) {
+		if (hd->buttons == P2S_N64) __atomic_store_n(&hd->flags, P2S_NO_PICTURE, __ATOMIC_RELEASE);
+		return;
+	}
+	if (pitch < w * (fmt == 1 ? 4u : 2u) || pitch > SIZE_MAX / h) return;
+	s = p2s_begin(hd);
 	dst = p2s_slot_data(base, s);
-
-	seq = hd->slot[s].seq | 1u;
-	__atomic_store_n(&hd->slot[s].seq, seq, __ATOMIC_RELAXED);
-	__atomic_thread_fence(__ATOMIC_RELEASE);
 
 	for (unsigned y = 0; y < h; y++) {
 		const uint8_t *row = (const uint8_t *)px + (size_t)y * pitch;
@@ -164,13 +230,7 @@ static inline void p2s_write(void *base, const void *px, unsigned w, unsigned h,
 			}
 		}
 	}
-	hd->slot[s].w = w;
-	hd->slot[s].h = h;
-	hd->slot[s].frame = hd->frame + 1u;
-
-	__atomic_store_n(&hd->slot[s].seq, seq + 1u, __ATOMIC_RELEASE);
-	__atomic_store_n(&hd->latest, (uint32_t)s, __ATOMIC_RELEASE);
-	__atomic_store_n(&hd->frame, hd->slot[s].frame, __ATOMIC_RELEASE);
+	p2s_commit(hd, s, w, h);
 }
 
 /* Diatom: `frames` of the core's stereo sound into the ring as mono, and

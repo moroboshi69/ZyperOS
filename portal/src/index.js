@@ -464,7 +464,7 @@ const board = {
     await confirmHeld(env, ctx);
     // ZyperBot's steps past their Undo window keep their points (src/zyperbot.js)
     await zyperbot.releaseSteps(env, ctx);
-    await discord.deliverShouts(env);
+    await discord.dailyPost(env);
     // Bones that count now, and badges: on the Pack and items, with no page's change
     await pagesChanged(env, { adds: true });
     // The MCP's old counters, sessions and finished drafts

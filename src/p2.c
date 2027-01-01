@@ -13,14 +13,15 @@
 #include "webtheme.h"
 #include "p2d/door.h"
 
-/* The systems Player 2 is offered on (p2.h says how one is added): the NES,
- * and the Super Nintendo on every core of its shelf (Snes9x Beehive's
- * controllers, frames and states are libretro's Snes9x's, whose fork it is). */
+/* The NES, Super Nintendo and N64 on each core of their shelves. */
 static const p2_system SYSTEMS[] = {
 	{ "fceumm", 0x01FDu, 2, false },
 	{ "snes9x2010", 0x0FFFu, 2, true },
 	{ "snes9x", 0x0FFFu, 2, true },
 	{ "snes9x_beehive", 0x0FFFu, 2, true },
+	{ "parallel_n64", P2S_N64, 2, true },
+	{ "mupen64plus_next", P2S_N64, 2, true },
+	{ "arq_n64", P2S_N64, 2, true },
 };
 
 /* The systems Same Buttons is offered on (p2.h), by their tags in
@@ -44,6 +45,12 @@ bool p2_same_offered(const char *tag)
 	for (i = 0; tag && i < sizeof SAME_SYSTEMS / sizeof SAME_SYSTEMS[0]; i++)
 		if (!strcmp(tag, SAME_SYSTEMS[i])) return true;
 	return false;
+}
+
+/* N64 has a separate second controller but no Same Buttons mode. */
+bool p2_usb_offered(const char *tag)
+{
+	return p2_same_offered(tag) || (tag && !strcmp(tag, "N64"));
 }
 
 const p2_system *p2_system_of(const char *core)
@@ -383,9 +390,33 @@ static bool net_on(const char *addr, bool tell)
 
 unsigned p2_radio_session(void) { return g_p2_session; }
 
+static bool start(const p2_system *s, p2_link l);
+
 bool p2_start(const char *core, p2_link l)
 {
-	const p2_system *s = p2_system_of(core);
+	return start(p2_system_of(core), l);
+}
+
+bool p2_start_local(const char *tag, const char *core, p2_link l)
+{
+	static const p2_system gb = { "mgba_zypernet", 0x01FDu, 2, true };
+	static const p2_system gba = { "mgba_zypernet", 0x0DFDu, 2, true };
+
+	if (!tag || !core) return false;
+	if (!strcmp(tag, "NES") && !strcmp(core, "fceumm")) return p2_start(core, l);
+	if (!strcmp(tag, "SFC") && !strcmp(core, "snes9x2010")) return p2_start(core, l);
+	if (!strcmp(tag, "N64")) {
+		const p2_system *s = p2_system_of(core);
+		return s && s->buttons == P2S_N64 && start(s, l);
+	}
+	if (strcmp(core, gb.core)) return false;
+	if (!strcmp(tag, "GB") || !strcmp(tag, "GBC")) return start(&gb, l);
+	if (!strcmp(tag, "GBA")) return start(&gba, l);
+	return false;
+}
+
+static bool start(const p2_system *s, p2_link l)
+{
 	char line[96], ans[128];
 	bool on = false, answered;
 	unsigned buttons;
@@ -456,6 +487,10 @@ bool p2_start(const char *core, p2_link l)
 	}
 	answered = g_ops->answer("PLAYER2\t", ans, sizeof ans, ANSWER_MS) &&
 	           p2_answer(ans, &on, &buttons, &players);
+	/* An older Diatom truncates N64's extended mask to twelve bits. It
+	 * cannot serve an analog pad, and must not leave a share running. */
+	if (s->buttons == P2S_N64 && answered && on && (buttons != P2S_N64 || players != 2))
+		answered = false;
 	if (!answered || !on) {
 		/* No answer in time is no answer: a Diatom that takes it late
 		 * would share the game's frames with nobody until the game ended,
@@ -833,7 +868,7 @@ bool p2_usb_on(void) { return g_usb; }
 
 const char *p2_usb_run_key(const char *tag)
 {
-	g_usb = OUTPAD_PLAYER == 2 && p2_same_offered(tag);
+	g_usb = OUTPAD_PLAYER == 2 && p2_usb_offered(tag);
 	g_usb_in = -1;
 	return g_usb ? "usbpad=2" : "";
 }

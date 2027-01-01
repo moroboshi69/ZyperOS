@@ -10,7 +10,6 @@
  "Word": "术语",
  "What it is": "具体内容",
  "Where": "位置",
- "ZyperOS": "ZyperOS",
  "The whole: four programs and a small Linux system, for retro handhelds.": "整个系统：四个程序加一个小型 Linux 系统，用于复古掌机。",
  "The repository": "仓库",
  "Zyper": "Zyper",
@@ -19,6 +18,8 @@
  "Every screen that is not a game: the home, the shelves, the menus, the settings.": "所有不属于游戏的屏幕：主屏幕、游戏列表、菜单和设置。",
  "Diatom": "Diatom",
  "The program that loads an emulator core and runs a game with it. It starts once and waits for the launcher to hand it a game.": "加载模拟器核心并用它运行游戏的程序。它只启动一次，然后等待启动器把游戏交给它。",
+ "<a href=\"/docs/system/zypernet/\">ZyperNet</a>": "<a href=\"/docs/system/zypernet/\">ZyperNet</a>",
+ "The network code for matches between handhelds and for Nintendo DS browser sessions.": "掌机之间联机和通过浏览器加入 Nintendo DS 游戏所用的网络代码。",
  "A core": "核心",
  "An emulator built as a library, which Diatom loads. The cores are not in the repository: the build fetches them.": "编译成库的模拟器，由 Diatom 加载。核心不在仓库里，构建时会去下载。",
  "plastron": "plastron",
@@ -43,6 +44,10 @@
  "The first thing ZyperOS shows on a new card: Zyper teaches each button. The code calls it the tour (<code class=\"nb\">src/tour.h</code>).": "ZyperOS 在新存储卡上最先显示的内容：Zyper 逐个教你认识按键。代码里称它为 tour（<code class=\"nb\">src/tour.h</code>）。",
  "A port": "移植游戏",
  "A game made for Linux itself, which runs as its own program and not in a core. Porting is something else: bringing ZyperOS to a handheld it does not run on yet.": "专为 Linux 制作的游戏，作为独立程序运行，而不是在核心里运行。“移植”则是另一回事：让 ZyperOS 能在它还不支持的掌机上运行。",
+ "Multiplayer": "多人游戏",
+ "The menu where players choose how to connect.": "玩家选择连接方式的菜单。",
+ "Player 2": "玩家 2",
+ "The browser page a second player opens on a phone or computer. For Nintendo DS, the browser runs a second console.": "第二名玩家在手机或电脑上打开的网页。玩 Nintendo DS 游戏时，浏览器会运行第二台主机。",
  "File Transfer": "文件传输",
  "The card's folders in a web browser, over Wi-Fi or the USB cable, behind a PIN.": "在网页浏览器中访问存储卡上的文件夹，通过 Wi-Fi 或 USB 线连接，并用 PIN 保护。",
  "Flash Drive": "U 盘",
@@ -113,5 +118,6 @@
  "The light theme and the dark theme.": "浅色主题和深色主题。",
  "Lexend": "Lexend",
  "The typeface of the whole interface.": "整个界面使用的字体。",
- "The pictures at the sizes each part wants, written by <code class=\"nb\">make design</code>. Never change one by hand.": "按各处所需尺寸生成的图片，由 <code class=\"nb\">make design</code> 写出。切勿手动修改。"
+ "The pictures at the sizes each part wants, written by <code class=\"nb\">make design</code>. Never change one by hand.": "按各处所需尺寸生成的图片，由 <code class=\"nb\">make design</code> 写出。切勿手动修改。",
+ "ZyperOS": "ZyperOS"
 }

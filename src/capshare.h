@@ -106,13 +106,15 @@ typedef struct {
 /* The first message, a reader's or a screen's */
 enum { CAP_READER = 1, CAP_SCREEN = 2 };
 /* Only a browser sender for which the player chose Show All Screens.
- * A new sender starts protected. A recorder is always zero. */
-enum { CAP_SHARE = 1, CAP_SHARE_ALL = 2 };
+ * A new sender starts protected. A recorder is always zero. CAP_RGB in
+ * addition to either share requests whole XRGB pixels for lossless video;
+ * it grants no permission by itself. */
+enum { CAP_SHARE = 1, CAP_SHARE_ALL = 2, CAP_RGB = 4 };
 typedef struct {
 	uint32_t magic, version, role;
 	uint32_t fps;                     /* a reader: the most pictures a second it can use */
 	uint32_t size;                    /* a reader: CAP_WHOLE or CAP_HALF */
-	uint32_t share;                   /* a reader: CAP_SHARE, CAP_SHARE_ALL, or zero */
+	uint32_t share;                   /* a reader: CAP_SHARE or CAP_SHARE_ALL, optionally | CAP_RGB; zero for recordings */
 	char     name[16];                /* for the log */
 } cap_hello;
 /* The panel's size, or half of each side. One size at a time for all: the welcome and the answer to a

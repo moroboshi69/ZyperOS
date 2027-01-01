@@ -15,7 +15,7 @@ for Gambatte, as check-coreopts-x runs it, and desk mode's stand-in for the
 Wi-Fi's joiner (ZYPEROS_DESK_LINK_WIFI, src/link_screen.c): its scan finds a
 host, Pixel 2 0C11, and its join says the network and the password in the
 log and waits. As the Pixel 2, the Smart Pro (a wide canvas) and the R36S
-Plus (a square one): a Game Boy game runs, MENU, Link Cable, Join, the host
+Plus (a square one): a Game Boy game runs, MENU, Multiplayer, Link Cable, Join, the host
 found; A on it opens the number pad, titled with the host's name, on 1
 (tools/desk's `state`: the pad's title and the key under the focus);
   - its moves: Right 2, Right 3, Right round to 1, Left round to 3, Down 6,
@@ -53,6 +53,7 @@ HOST = 'Pixel 2 0C11'
 SSID = 'ZyperOS-Link-' + HOST
 TITLE = 'Code shown on ' + HOST
 ROW = 'Link Cable'
+HUB = 'Multiplayer'         # the menu's row, and its page that has the cable
 DEVICES = ('pixel2', 'smartpro', 'r36splus')
 fails = []
 
@@ -100,7 +101,7 @@ def walk(w, logp, device, shots):
     def log():
         return logp.read_text(errors='replace')
 
-    if not check(dw.until(lambda: w.at(None, ROW)), f'{device}: the in-game menu, on its Link Cable row'):
+    if not check(dw.until(lambda: w.at(None, ROW)), f'{device}: the Multiplayer page, on its Link Cable'):
         return
     if not check(w.step('a', ROW), f'{device}: A opens the Link Cable page'):
         return
@@ -232,8 +233,8 @@ def run(desk, tmp, device, shots):
         dw.ask(sock, 'tap menu')
         check(dw.until(lambda: wk.state().get('focus') == 'Continue'),
               f'{device}: MENU opens the in-game menu (on {wk.state().get("focus")!r})')
-        if not wk.to('down', ROW, most=16):
-            check(False, f'{device}: the in-game menu has {ROW} (on {wk.state().get("focus")!r})')
+        if not (wk.to('down', HUB, most=16) and wk.step('a', HUB, 'Two Handhelds') and wk.to('down', ROW, HUB)):
+            check(False, f'{device}: the in-game menu has {HUB}, and its page {ROW} (on {wk.state().get("focus")!r})')
             return
         walk(wk, llog_path, device, shots)
     finally:

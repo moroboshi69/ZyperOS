@@ -304,6 +304,101 @@ static void first_disconnect(const char *dir)
 		ck(WIFEXITED(status) && !WEXITSTATUS(status), "capture exits cleanly", "child status %d", status);
 }
 
+/* Wait for the next submission. The previous release, if any, has now
+ * gone through the same publish checks as a completed hardware frame. */
+static bool next_job(int fd, bool release)
+{
+	struct pollfd p = { fd, POLLIN, 0 };
+	char c;
+
+	return (!release || send(fd, "R", 1, 0) == 1) && poll(&p, 1, 2000) == 1 &&
+	       recv(fd, &c, 1, 0) == 1 && c == 'S';
+}
+
+static void deferred_rgb(const char *dir)
+{
+	char sign[600], number[32];
+	cap_welcome w;
+	const cap_head *h = NULL, *rec = NULL;
+	int pair[2], s = -1, r = -1, other = -1, status;
+	pid_t pid;
+
+	if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair) < 0) {
+		ck(false, "test fence", "socketpair failed");
+		return;
+	}
+	snprintf(sign, sizeof sign, "%s/sign", dir);
+	snprintf(number, sizeof number, "%d", pair[1]);
+	sign_file(sign, "share");
+	setenv("ZYCAP_FAKE_FENCE", number, 1);
+	setenv("ZYCAP_FAKE_SIGN", sign, 1);
+	pid = start("nv12", "0", true);
+	unsetenv("ZYCAP_FAKE_SIGN");
+	unsetenv("ZYCAP_FAKE_FENCE");
+	close(pair[1]);
+	if (pid <= 1) { ck(false, "start capture", "no child"); goto done; }
+	s = come(CAP_SCREEN, 0, 0);
+	ck(says(s, CAP_CLEAR), "screen visible before async capture", "no reply");
+	r = come_as(CAP_READER, 30, CAP_HALF, CAP_SHARE | CAP_RGB);
+	h = welcomed(r, &w);
+	if (!h || w.size != CAP_WHOLE || !next_job(pair[0], false)) {
+		ck(false, "full-size RGB share with pending GPU work", "no job");
+		goto done;
+	}
+	/* A rate update is independent of both GPU completion and the RGB
+	 * request. An old request to halve the frame must not lose pixels. */
+	const cap_want want = { 20, CAP_HALF };
+	const int64_t until = now_ns() + 1000 * MS;
+	struct pollfd reply = { r, POLLIN, 0 };
+	cap_note note = { 0 };
+	ck(send(r, &want, sizeof want, 0) == (ssize_t)sizeof want, "request a new RGB cadence", "send");
+	while (now_ns() < until && poll(&reply, 1, 1000) == 1 &&
+	       recv(r, &note, sizeof note, 0) == (ssize_t)sizeof note && !(note.what & CAP_CHANGED)) {}
+	ck((note.what & CAP_CHANGED) && note.fps == 20 && note.size == CAP_WHOLE,
+	   "a slow link changes cadence while retaining all pixels", "fps %u, size %u", note.fps, note.size);
+	/* The sign needs more than one panel look to become valid. */
+	if (!next_job(pair[0], true) || !next_job(pair[0], true)) {
+		ck(false, "fence wakeup", "no job");
+		goto done;
+	}
+	const cap_slot picture = h->slot[h->latest];
+	uint32_t pixel;
+	memcpy(&pixel, cap_pixels(h, h->latest) + 64, sizeof pixel);
+	ck(picture.flags == CAP_SIGNED && picture.w == FAKE_W && picture.h == FAKE_H &&
+	   picture.fmt == CAP_XRGB8888 && (pixel == 0x204060 || pixel == 0xffffff),
+	   "a lossless share receives full-size original pixels", "flags %u, fmt %u, %ux%u, %x",
+	   picture.flags, picture.fmt, picture.w, picture.h, pixel);
+	ck(says(s, CAP_HIDE) && says(s, CAP_CLEAR), "privacy answers while the GPU is busy", "no answer");
+	const uint64_t hidden = h->frames;
+	ck(next_job(pair[0], true) && h->frames == hidden && (h->slot[h->latest].flags & CAP_HIDDEN),
+	   "a frame from before hide and clear never returns", "old frame");
+	other = come(CAP_READER, 30, CAP_WHOLE);
+	rec = welcomed(other, &w);
+	const uint64_t joined = rec ? rec->frames : 0;
+	ck(rec && next_job(pair[0], true) && rec->frames == joined && (rec->slot[rec->latest].flags & CAP_HIDDEN),
+	   "a new reader cannot inherit an in-flight frame", "old frame");
+	sign_file(sign, NULL);
+	ck(next_job(pair[0], true) && !h->slot[h->latest].flags,
+	   "the sign vanished before completion", "frame still signed");
+	close(other);
+	other = -1;
+	ck(says(s, CAP_SENSITIVE) && (h->slot[h->latest].flags & CAP_HIDDEN),
+	   "requesting RGB grants no access to protected pages", "visible");
+
+done:
+	if (h) munmap((void *)h, CAP_SIZE);
+	if (rec) munmap((void *)rec, CAP_SIZE);
+	if (other >= 0) close(other);
+	if (r >= 0) close(r);
+	if (s >= 0) close(s);
+	if (pid > 1) {
+		kill(pid, SIGTERM);
+		waitpid(pid, &status, 0);
+	}
+	close(pair[0]);
+	unlink(sign);
+}
+
 int main(int argc, char **argv)
 {
 	if (argc != 3 && (argc != 4 || strcmp(argv[3], "--first-disconnect"))) return 2;
@@ -314,6 +409,7 @@ int main(int argc, char **argv)
 	first_disconnect(argv[2]);
 	if (argc == 3) {
 		signs();
+		deferred_rgb(argv[2]);
 		shares(argv[2]);
 		sensitive(argv[2]);
 	}

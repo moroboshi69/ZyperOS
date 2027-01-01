@@ -44,8 +44,17 @@ void rtcp_report(const rtp_stream *s, uint64_t ntp, uint32_t ts, uint8_t out[RTC
 
 /* What a browser's RTCP asks for: a whole new picture (PLI, FIR), or packets
  * again (NACK; none is kept to send again, so that is a new picture too).
- * False for bytes that are not RTCP from end to end. */
-typedef struct { int pli, nack; } rtcp_asks;
-bool rtcp_read(const uint8_t *in, size_t n, rtcp_asks *asks);
+ * Call only with the plaintext returned by srtcp_open. A compound packet
+ * can also report on the video stream. Keep its most advanced report;
+ * the caller tracks sequence progress between packets for each viewer.
+ * False and an empty answer if the packet is malformed. */
+typedef struct {
+	int pli, nack;
+	bool report;
+	uint8_t loss;            /* fraction lost this interval, in units of 1/256 */
+	uint32_t highest;        /* extended highest video sequence number received */
+	uint32_t jitter;         /* interarrival jitter in 90 kHz video ticks */
+} rtcp_asks;
+bool rtcp_read(const uint8_t *in, size_t n, uint32_t video_ssrc, rtcp_asks *asks);
 
 #endif

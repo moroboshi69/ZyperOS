@@ -3003,14 +3003,21 @@ check-zyper:
 # each lesson with its key lit on its side, the lesson block moved right and
 # otherwise the Brick's; the choices after the lessons ringing and naming the
 # focused one, checking the kept one, with their previews, the Pixel 2's the
-# Brick's; and the first start showing it on a
-# fresh database and not with tour.done set. Host shots read back with
+# Brick's. Host shots read back with
 # Python's standard library (builds the host launcher; skips without SDL2).
 check-tour-shots:
 	@if pkg-config --exists sdl2 SDL2_image SDL2_ttf 2>/dev/null; then \
 		$(MAKE) --no-print-directory native || exit 1; \
 	fi
 	@python3 tools/tour-shot-check.py
+
+# The launcher's first start shows the tutorial on a fresh database, and not
+# with tour.done set (builds the host launcher; skips without SDL2).
+check-tour-start:
+	@if pkg-config --exists sdl2 SDL2_image SDL2_ttf 2>/dev/null; then \
+		$(MAKE) --no-print-directory native || exit 1; \
+	fi
+	@python3 tools/tour-start-check.py
 
 # The computer-side importers (--meta, --titles) on a scratch card: a title
 # written over a game's details keeps them. The host build's, so it needs
@@ -3322,7 +3329,7 @@ PIXELART_C := things/album-favorites things/album-pictures things/album-deleted 
 # Quick Settings' color drawings (src/quickart.c)
 QUICKART_C := $(addprefix color/,hotspot wifi-0 wifi-1 wifi-2 wifi-3 bluetooth night rumble lights padlock power \
               transfer ssh appearance clock cable charge globe stick \
-              record network share-screen share-games colors saver pad \
+              record network share-screen share-games colors saver pad two-handhelds take-turns link check link-lost chip \
               switch-on switch-on-cursor switch-off switch-off-dark \
               sun-0 sun-1 sun-2 sun-3 sun-4 sun-5 sun-boost \
               speaker-0 speaker-1 speaker-2 speaker-3 speaker-4 speaker-5 speaker-6 speaker-7 speaker-off speaker-boost \
@@ -5139,6 +5146,24 @@ build-native/p2ws-check: tools/p2ws-check.c src/p2d/ws.c src/p2d/ws.h src/sha1.c
 # itself over the loopback (tools/zystream-check.py): what a stranger gets,
 # the door, two viewers, a viewer gone silent. Each half skips without its
 # libraries (libcrypto; libx264 and Opus for the program).
+# A host with usrsctp also tests the encrypted lossless transport.
+ZS_DATA := $(shell pkg-config --exists usrsctp 2>/dev/null && echo -DZS_SCTP && pkg-config --cflags --libs usrsctp)
+ZS_LZ4 := diatom/vendor/lz4/lz4.c
+ifneq ($(ZS_DATA),)
+check-zystream: check-zystream-channel
+.PHONY: check-zystream-channel
+check-zystream-channel: build-native/zystream-channel-check
+	@$<
+build-native/zystream-channel-check: tools/zystream-channel-check.c src/zystream/channel.c src/zystream/channel.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+		-o $@ $(filter %.c,$^) $(ZS_DATA) -lpthread
+check-watch: build-native/watch-rgb
+build-native/watch-rgb: tools/watch-rgb.c tools/zycap-write.h src/capshare.h
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -O2 -o $@ $<
+endif
+
 check-zystream: build-native/zystream-check build-native/zystream build-native/zystream-pump-check build-native/zystream-hard build-native/zystream-hostile
 	@if [ -x build-native/zystream-check ]; then ./build-native/zystream-check; \
 	 else echo "check-zystream: skipped (no libcrypto)"; fi
@@ -5177,13 +5202,16 @@ build-native/zystream-check: tools/zystream-check.c $(ZYSTREAM_CORE) $(wildcard 
 	@mkdir -p build-native
 	@if pkg-config --exists libcrypto 2>/dev/null; then \
 		$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
-		      $$(pkg-config --cflags libcrypto) -o $@ tools/zystream-check.c $(ZYSTREAM_CORE) src/sha1.c \
+		      $$(pkg-config --cflags libcrypto) -o $@ tools/zystream-check.c $(ZYSTREAM_CORE) src/sha1.c $(ZS_DATA) \
 		      $$(pkg-config --libs libcrypto); \
 	 else rm -f $@; fi
 
 # Share Screen's page in a real browser (tools/watch-check.py)
 check-watch: build-native/zystream
 	@python3 tools/watch-check.py
+ifneq ($(ZS_DATA),)
+	@python3 tools/watch-check.py --rgb
+endif
 
 # Cast's control channel and discovery with no socket (src/zycast/)
 check-zycast-bytes: build-native/zycast-check build-native/zycaststream-check
@@ -5198,7 +5226,7 @@ check-zycast: build-native/zycast build-native/zycap-fake
 # zycast itself on the host, with the test picture, for tools/zycast-check.py
 # and its receiver that is none (tools/zycast-fake.py). Needs libx264, Opus
 # and OpenSSL; no file without them.
-build-native/zycast: $(wildcard src/zycast/*.c) $(wildcard src/zycast/*.h) src/zystream/source.c src/zystream/encoder.c $(wildcard src/zystream/*.h) src/zycap/card.c src/zycap/card.h src/capshare.h src/rajson.c src/mdns.c FORCE
+build-native/zycast: src/zypernet/rate.h $(wildcard src/zycast/*.c) $(wildcard src/zycast/*.h) src/zystream/source.c src/zystream/encoder.c $(wildcard src/zystream/*.h) src/zycap/card.c src/zycap/card.h src/capshare.h src/rajson.c src/mdns.c FORCE
 	@mkdir -p build-native
 	@if pkg-config --exists x264 opus openssl 2>/dev/null; then \
 		$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O2 -g $$(pkg-config --cflags x264 opus openssl) \
@@ -5206,7 +5234,7 @@ build-native/zycast: $(wildcard src/zycast/*.c) $(wildcard src/zycast/*.h) src/z
 		      $$(pkg-config --libs x264 opus openssl) -lm; \
 	 fi
 
-build-native/zycaststream-check: tools/zycaststream-check.c src/zycast/caststream.c src/zycast/castsend.c $(wildcard src/zycast/*.h) src/rajson.c src/rajson.h FORCE
+build-native/zycaststream-check: src/zypernet/rate.h tools/zycaststream-check.c src/zycast/caststream.c src/zycast/castsend.c $(wildcard src/zycast/*.h) src/rajson.c src/rajson.h FORCE
 	@mkdir -p build-native
 	@if pkg-config --exists libcrypto 2>/dev/null; then \
 		$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
@@ -5293,11 +5321,11 @@ build-native/screenshare-check: tools/screenshare-check.c src/screenshare.c src/
 # zystream itself on the host (src/zystream/main.c), with its test picture:
 # for tools/zystream-check.py and for a browser on this computer. Needs
 # libx264, Opus and OpenSSL; no file without them.
-build-native/zystream: $(wildcard src/zystream/*.c) $(wildcard src/zystream/*.h) src/zycap/card.c src/zycap/card.h src/capshare.h src/httpd.c src/cardwork.c src/httpd.h src/sha1.c FORCE
+build-native/zystream: src/zypernet/rate.h $(ZS_LZ4) $(wildcard src/zystream/*.c) $(wildcard src/zystream/*.h) src/zycap/card.c src/zycap/card.h src/capshare.h src/httpd.c src/cardwork.c src/httpd.h src/sha1.c FORCE
 	@mkdir -p build-native
 	@if pkg-config --exists x264 opus openssl zlib 2>/dev/null; then \
 		$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O2 -g $$(pkg-config --cflags x264 opus openssl zlib) \
-		      -o $@ $(wildcard src/zystream/*.c) src/zycap/card.c src/httpd.c src/cardwork.c src/sha1.c $$(pkg-config --libs x264 opus openssl zlib) -lm -lpthread; \
+		      -o $@ $(wildcard src/zystream/*.c) src/zycap/card.c src/httpd.c src/cardwork.c src/sha1.c $(ZS_LZ4) $(ZS_DATA) $$(pkg-config --libs x264 opus openssl zlib) -lm -lpthread; \
 	 else rm -f $@; fi
 
 # Two builds under the sanitizers: the sender with a slow encoder for
@@ -5305,12 +5333,12 @@ build-native/zystream: $(wildcard src/zystream/*.c) $(wildcard src/zystream/*.h)
 build-native/zystream-pump-check: tools/zystream-pump-check.c tools/zycap-write.h
 build-native/zystream-pump-check: ZS_MAIN = tools/zystream-pump-check.c
 build-native/zystream-hard: ZS_MAIN = src/zystream/main.c
-build-native/zystream-hard build-native/zystream-pump-check: $(wildcard src/zystream/*.c) $(wildcard src/zystream/*.h) src/zycap/card.c src/zycap/card.h src/capshare.h src/httpd.c src/cardwork.c src/httpd.h src/sha1.c FORCE
+build-native/zystream-hard build-native/zystream-pump-check: src/zypernet/rate.h $(ZS_LZ4) $(wildcard src/zystream/*.c) $(wildcard src/zystream/*.h) src/zycap/card.c src/zycap/card.h src/capshare.h src/httpd.c src/cardwork.c src/httpd.h src/sha1.c FORCE
 	@mkdir -p build-native
 	@if pkg-config --exists x264 opus openssl zlib 2>/dev/null; then \
 		$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
 		      $$(pkg-config --cflags x264 opus openssl zlib) \
-		      -o $@ $(ZS_MAIN) $(filter-out src/zystream/main.c,$(wildcard src/zystream/*.c)) src/zycap/card.c src/httpd.c src/cardwork.c src/sha1.c $$(pkg-config --libs x264 opus openssl zlib) -lm -lpthread; \
+		      -o $@ $(ZS_MAIN) $(filter-out src/zystream/main.c,$(wildcard src/zystream/*.c)) src/zycap/card.c src/httpd.c src/cardwork.c src/sha1.c $(ZS_LZ4) $(ZS_DATA) $$(pkg-config --libs x264 opus openssl zlib) -lm -lpthread; \
 	 else rm -f $@; fi
 
 build-native/zystream-hostile: tools/zystream-hostile.c src/zystream/srtp.c src/zystream/stun.c $(wildcard src/zystream/*.h) src/sha1.c FORCE
@@ -5400,7 +5428,7 @@ build-native/webtheme-check: tools/webtheme-check.c src/webtheme.c src/webtheme.
 # and two makes writing one binary at once under make check's parallel run
 # was a race. check-prep builds them first, so neither check builds them then.
 P2D_SRC = $(wildcard src/p2d/*.c) src/httpd.c src/cardwork.c src/captive.c src/captivedns.c src/sha1.c
-build-native/p2d: $(P2D_SRC) $(wildcard src/p2d/*.h) src/httpd.h src/captive.h src/captivedns.h src/p2share.h \
+build-native/p2d: $(P2D_SRC) $(wildcard src/p2d/*.h) src/zypernet/stream.h src/httpd.h src/captive.h src/captivedns.h src/p2share.h \
                   src/monoclock.h src/xfer.h
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O2 -g \
@@ -5450,6 +5478,7 @@ build-native/p2door-check: tools/p2door-check.c src/p2d/door.c src/p2d/door.h sr
 # may be writing at the same moment. Chrome is needed.
 check-play: build-native/p2d build-native/p2d-feed build-native/p2codec-check build-native/webtheme-check
 	@python3 tools/play-check.py
+	@python3 -B tools/n64-play-check.py
 
 # The launcher's side of Player 2 (src/p2.c), on fakes for every process and
 # protocol action: the system table (the NES's core alone), the link it

@@ -75,9 +75,9 @@
   "one": "1 change waits for your OK. Approve runs it now, with every check; you can edit the words first.",
   "other": "{n} changes wait for your OK. Approve runs it now, with every check; you can edit the words first."
  },
- "{n} shout-outs wait (one a day for each person).": {
-  "one": "1 shout-out waits (one a day for each person).",
-  "other": "{n} shout-outs wait (one a day for each person)."
+ "{n} shout-outs wait (one post a day for all).": {
+  "one": "1 shout-out waits (one post a day for all).",
+  "other": "{n} shout-outs wait (one post a day for all)."
  },
  "No answer after {n} days.": {
   "one": "No answer after 1 day.",

@@ -178,6 +178,14 @@
    "how": [{"on": ["brick","smartpro","r36s","rg35xxsp","g350","smartpros","r36splus","r36h","rgb20s","brickpro","r36hpromax","r36ultrax","r36ultra","r36pro","rx6h","k36","r36xx"],"text": "`player2` is on in its profile, and `src/p2.c` has both of the console's cores"}]
   },
   {
+   "id": "nintendo-64-player-2-video",
+   "group": "Connections",
+   "name": "Nintendo 64 Player 2 video",
+   "rule": "The image includes GPU frame capture and the phone controller server. Video requires a game frame up to 640 × 480",
+   "cells": [{"on": ["pixel2","brick","smartpro","r36s","rg35xxsp","g350","smartpros","r36splus","r36h","rgb20s","brickpro","r36hpromax","r36ultrax","r36ultra","r36pro","rx6h","k36","r36xx"],"state": "untried","why": "the full path needs a game with a phone on this handheld"}],
+   "how": [{"on": ["pixel2","brick","smartpro","r36s","rg35xxsp","g350","smartpros","r36splus","r36h","rgb20s","brickpro","r36hpromax","r36ultrax","r36ultra","r36pro","rx6h","k36","r36xx"],"text": "Diatom can copy GPU frames for `p2d`"}]
+  },
+  {
    "id": "link-cable-over-wi-fi",
    "group": "Connections",
    "name": "Link Cable over Wi-Fi",
@@ -254,6 +262,14 @@
    "since": "1.1.3",
    "cells": [{"on": ["pixel2","brick","smartpro","r36s","g350","r36h","rgb20s","brickpro","r36hpromax","r36ultrax"],"state": "works"},{"on": ["rg35xxsp"],"state": "untried","why": "a tester of 1.1.3-rc.1 on an RG35XX SP said that it did not work, and nobody has tried it there since","links": ["board/96"]},{"on": ["smartpros"],"state": "untried","why": "a tester of 1.1.3-rc.1 on a Smart Pro S said that it did not work, and nobody has tried it there since","links": ["board/96"]},{"on": ["r36splus"],"state": "untried","why": "it is built in, and nobody has shared the screen of an R36S Plus yet","links": ["board/96"]},{"on": ["r36ultra"],"state": "untried","why": "it is built in, and nobody has shared the screen of the R36 Ultra yet","links": ["board/96"]},{"on": ["r36pro"],"state": "untried","why": "it is built in, and nobody has shared the screen of the R36 Pro yet","links": ["board/96"]},{"on": ["rx6h"],"state": "untried","why": "it is built in, and nobody has shared the screen of the RX6H yet","links": ["board/96"]},{"on": ["k36"],"state": "untried","why": "it is built in, and nobody has shared the screen of the K36 yet","links": ["board/96"]},{"on": ["r36xx"],"state": "untried","why": "it is built in, and nobody has shared the screen of the R36XX yet","links": ["board/96"]}],
    "how": [{"on": ["rg35xxsp"],"text": "its display is DRM, which `zycap` reads, and the sign is on the cursor window its kernel gives it (`patches/linux/0165-drm-sun4i-the-h616s-third-channel-is-the-cursor-plane.patch`)"},{"on": ["smartpros"],"text": "its display is DRM, which `zycap` reads, and the sign is on a free layer of it (`src/recplane.c`)"}]
+  },
+  {
+   "id": "lossless-share-screen",
+   "group": "Connections",
+   "name": "Lossless Share Screen",
+   "rule": "The image includes the browser sender and usrsctp. The browser must support a WebRTC data channel",
+   "cells": [{"on": ["pixel2","brick","smartpro","r36s","rg35xxsp","g350","smartpros","r36splus","r36h","rgb20s","brickpro","r36hpromax","r36ultrax","r36ultra","r36pro","rx6h","k36","r36xx"],"state": "untried","why": "the full path needs a browser test with this handheld"}],
+   "how": [{"on": ["pixel2","brick","smartpro","r36s","rg35xxsp","g350","smartpros","r36splus","r36h","rgb20s","brickpro","r36hpromax","r36ultrax","r36ultra","r36pro","rx6h","k36","r36xx"],"text": "`zystream` uses the WebRTC data channel"}]
   },
   {
    "id": "share-screen-on-a-tv",

@@ -39,6 +39,13 @@ const char *P_ROOT = "/tmp";
 const char *P_CARD = "/tmp";
 lang i18n_lang(void) { return LANG_EN; }
 const char *lang_code(lang l) { (void)l; return "en"; }
+bool plat_run_power_pressed(void) { return false; }
+int plat_run(char *const argv[], const char *const envkv[], const char *dir)
+{
+	(void)argv; (void)envkv; (void)dir;
+	return -1;
+}
+
 long plat_spawn_detached_pid(char *const argv[], const char *const envkv[],
                              const char *workdir)
 {

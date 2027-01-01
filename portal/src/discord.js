@@ -100,20 +100,71 @@ export async function giveTreat(env, personId) {
   return e && e.code === 10007 ? "absent" : "later";
 }
 
-// A shout-out waits in shouts until it goes; one for each (kind, ref). hold: not for that
-// many ms (not_before), for what may still be taken back
+// A shout-out waits in shouts for the day's one post (dailyPost); one for each (kind, ref). hold: not
+// for that many ms (not_before), for what may still be taken back
 export async function queueShout(env, ctx, personId, kind, ref, text, hold = 0) {
   await env.DB.prepare("INSERT OR IGNORE INTO shouts (person_id, kind, ref, text, created_at, not_before) VALUES (?, ?, ?, ?, ?, ?)")
     .bind(personId, kind, personId ? `${personId}:${ref}` : ref, text, now(), hold ? now() + hold : null).run();
-  if (!hold && ctx && ctx.waitUntil && env.DISCORD_GENERAL_ID) ctx.waitUntil(deliverShouts(env).catch(() => {}));
 }
 
-// Send what waits: one a day for one person; never for someone who said no
-// or is blocked, nor for a maintainer, whose items and ranks are no news to
-// #general (those are dropped: sent_at -1). An item that a maintainer posted
-// for somebody else is that person's. A release's thank-you is
-// nobody's own, and goes before those that may wait for days.
-// shouts.sent_at: NULL waits, a time is when it went, -1 is dropped, and below
+// #general gets one post a day at most with all that people reached, and at a
+// final release one post alone, its thank-you: what could be said then is in it
+// (foldShouts), and what comes of it is on each person's bell (src/notify.js).
+// The day's post is a row of its own (kind 'day', its date), written with the
+// marks of those that are in it in one transaction, so none is told twice.
+// Never for someone who said no or is blocked, nor for a maintainer, whose
+// items and ranks are no news to #general (those are dropped: sent_at -1). An
+// item that a maintainer posted for somebody else is that person's
+const DAY_MAX = 1800;
+export async function dailyPost(env, t = now()) {
+  if (!ready(env) || !env.DISCORD_GENERAL_ID) return;
+  const db = env.DB;
+  // A final release whose items still move takes them all
+  if (await db.prepare(`SELECT 1 FROM settings WHERE key >= 'release_work:' AND key < 'release_work;'
+    AND json_extract(value, '$.pre') = 0 AND json_extract(value, '$.step') IN ('start', 'items', 'close')`).first()) return;
+  // One that did not go is made again, so nobody is named who said no meanwhile
+  for (const d of (await db.prepare("SELECT id FROM shouts WHERE kind = 'day' AND sent_at IS NULL").all()).results) await undoDay(db, d.id);
+  const rows = (await db.prepare(`SELECT s.id, s.text, p.name, p.blocked, p.deleted_at, p.shoutouts, p.seasoned_at, ${MAINT} AS maint,
+      (SELECT provider_id FROM identities WHERE person_id = p.id AND provider = 'discord') AS discord
+    FROM shouts s JOIN people p ON p.id = s.person_id WHERE s.sent_at IS NULL AND (s.not_before IS NULL OR s.not_before <= ?) ORDER BY s.id LIMIT 200`).bind(t).all()).results;
+  const drop = [], ids = [], lines = [];
+  let size = 60;
+  for (const s of rows) {
+    if (s.blocked || s.deleted_at || !s.shoutouts || s.maint) { drop.push(s.id); continue; }
+    // A young account's moment waits until its bones count
+    if (s.seasoned_at === null || s.seasoned_at > t) continue;
+    const line = `${s.discord ? `<@${s.discord}>` : `**${safe(s.name)}**`}${s.text.startsWith("'s") ? "" : " "}${s.text}`;
+    // What has no room is in the next day's
+    if (ids.length >= 40 || size + line.length + 3 > DAY_MAX) break;
+    ids.push(s.id); lines.push(line); size += line.length + 3;
+  }
+  const day = new Date(t).toISOString().slice(0, 10), marks = l => l.map(() => "?").join(",");
+  const text = lines.length > 1 ? `**News from the Pack**\n${lines.map(l => `- ${l}`).join("\n")}` : lines[0];
+  const writes = [];
+  for (let i = 0; i < drop.length; i += 50) { const l = drop.slice(i, i + 50); writes.push(db.prepare(`UPDATE shouts SET sent_at = -1 WHERE sent_at IS NULL AND id IN (${marks(l)})`).bind(...l)); }
+  if (ids.length) writes.push(
+    db.prepare("INSERT OR IGNORE INTO shouts (person_id, kind, ref, text, created_at) VALUES (NULL, 'day', ?, ?, ?)").bind(day, text, t),
+    // Only with this very post: a second one of the same day leaves them for the next
+    db.prepare(`UPDATE shouts SET sent_at = ? WHERE sent_at IS NULL AND id IN (${marks(ids)}) AND EXISTS (SELECT 1 FROM shouts WHERE kind = 'day' AND ref = ? AND text = ? AND sent_at IS NULL)`).bind(t, ...ids, day, text));
+  if (writes.length) await db.batch(writes);
+  await deliverShouts(env, { day });
+}
+// A day's post that did not go is taken apart: what is in it waits again. Those
+// have the post's own time (created_at) as their sent_at. Not one that is on its way
+const undoDay = (db, id) => db.batch([
+  db.prepare("UPDATE shouts SET sent_at = NULL WHERE person_id IS NOT NULL AND sent_at = (SELECT created_at FROM shouts WHERE id = ? AND kind = 'day' AND sent_at IS NULL)").bind(id),
+  db.prepare("DELETE FROM shouts WHERE id = ? AND kind = 'day' AND sent_at IS NULL").bind(id),
+]);
+// A final release's post says it for all who waited when it was written, also for a day's
+// post that did not go. Not for a line that could not be said yet (on hold, or a young
+// account's), nor for what came after the post: those are in a later day's
+export const foldShouts = (db, version) => db.prepare(`UPDATE shouts SET sent_at = -1 WHERE sent_at IS NULL AND id IN (
+    SELECT s.id FROM shouts r JOIN shouts s ON s.created_at <= r.created_at LEFT JOIN people p ON p.id = s.person_id
+    WHERE r.kind = 'release' AND r.ref = ? AND s.sent_at IS NULL
+      AND (s.kind = 'day' OR (p.seasoned_at <= r.created_at AND COALESCE(s.not_before, 0) <= r.created_at)))`).bind(version).run();
+
+// Send the posts that wait: a release's thank-you and the day's, nobody's own.
+// shouts.sent_at: NULL waits, a time is when it went (a person's: when it went into a day's post), -1 is dropped, and below
 // that it is on its way since then (0: since an unknown time). Discord does not
 // say later if a message arrived, so one that is still on its way after CUT_MS
 // was cut short or got no answer, and is never posted again by itself: the
@@ -129,36 +180,22 @@ export async function shoutRoute(req, env) {
   const p = await currentPerson(req, env);
   if (!p || !p.roles.has("maint")) return notFound();
   const f = await req.formData(), t = now(), again = f.get("do") === "again";
-  await env.DB.prepare(`UPDATE shouts SET sent_at = ? WHERE id = ? AND ${CUT}`).bind(again ? null : t, Number(f.get("id")) || 0, CUT_MS - t).run();
-  if (again) await deliverShouts(env, 5);
+  const s = await env.DB.prepare(`UPDATE shouts SET sent_at = ? WHERE id = ? AND ${CUT} RETURNING kind`).bind(again ? null : t, Number(f.get("id")) || 0, CUT_MS - t).first();
+  // A day's post is made again from what is in it (dailyPost): the next day's, when this day has one
+  if (again) await (s && s.kind === "day" ? dailyPost(env, t) : deliverShouts(env, { limit: 5 }));
   await countCutShouts(env);
   return done("/board/discord", "saved");
 }
-export async function deliverShouts(env, limit = 20) {
+// day: the day's post that dailyPost has just made. An older one waits for dailyPost
+export async function deliverShouts(env, { limit = 20, day = null } = {}) {
   if (!ready(env) || !env.DISCORD_GENERAL_ID) return;
   const db = env.DB;
-  const rows = (await db.prepare("SELECT id, person_id, text FROM shouts WHERE sent_at IS NULL AND (not_before IS NULL OR not_before <= ?) ORDER BY person_id IS NOT NULL, id LIMIT ?").bind(now(), limit).all()).results;
-  const busy = new Set();
+  const rows = (await db.prepare("SELECT id, text FROM shouts WHERE sent_at IS NULL AND person_id IS NULL AND (kind != 'day' OR ref = ?) ORDER BY id LIMIT ?").bind(day, limit).all()).results;
   const back = id => db.prepare("UPDATE shouts SET sent_at = NULL WHERE id = ?").bind(id).run();
   for (const s of rows) {
     // Claimed first, so two deliveries at once post it once
     if (!(await db.prepare("UPDATE shouts SET sent_at = ? WHERE id = ? AND sent_at IS NULL RETURNING id").bind(-now(), s.id).first())) continue;
-    let content, users;
-    if (s.person_id) {
-      const p = await db.prepare(`SELECT p.name, p.blocked, p.deleted_at, p.shoutouts, p.seasoned_at, ${MAINT} AS maint FROM people p WHERE p.id = ?`).bind(s.person_id).first();
-      if (!p || p.blocked || p.deleted_at || !p.shoutouts || p.maint) { await db.prepare("UPDATE shouts SET sent_at = -1 WHERE id = ?").bind(s.id).run(); continue; }
-      // A young account's moment waits until its bones count
-      if (p.seasoned_at === null || p.seasoned_at > now()) { await back(s.id); continue; }
-      const today = await db.prepare("SELECT 1 FROM shouts WHERE person_id = ? AND id != ? AND (sent_at > ? OR sent_at < ?)").bind(s.person_id, s.id, now() - DAY, DAY - now()).first();
-      if (today || busy.has(s.person_id)) { await back(s.id); continue; }
-      const did = await discordId(db, s.person_id);
-      content = `${did ? `<@${did}>` : `**${safe(p.name)}**`}${s.text.startsWith("'s") ? "" : " "}${s.text}`;
-      users = did ? [did] : [];
-      busy.add(s.person_id);
-    } else {
-      content = s.text;
-      users = [...new Set([...s.text.matchAll(/<@(\w+)>/g)].map(m => m[1]))].slice(0, 100);
-    }
+    const content = s.text, users = [...new Set([...content.matchAll(/<@(\w+)>/g)].map(m => m[1]))].slice(0, 100);
     // flags 4: no link previews
     const sent = await ask(env, "POST", `/channels/${env.DISCORD_GENERAL_ID}/messages`, { content, allowed_mentions: { users }, flags: 4 });
     // No answer: it may be there, so it stays on its way
@@ -207,10 +244,14 @@ export async function releaseThanks(env, ctx, version, thanks) {
     named.push({ id: t.id, did, who: did ? `<@${did}>` : `**${safe(t.name)}**` });
   }
   const list = xs => xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
-  const top = named.filter(n => thanks.slice(0, 3).some(t => t.id === n.id));
   if (thanks.length) {
-    const text = `**${version} is out!** Thanks to the ${thanks.length === 1 ? "person" : `${thanks.length} people`} who helped this season: ${list(named.slice(0, 60).map(n => n.who))}${named.length > 60 ? ` and ${named.length - 60} more` : ""}.`
-      + (top.length ? ` The top ${top.length} took the Gold Ball: ${list(top.map(n => n.who))}.` : "") + " The next season starts now.";
+    // Each person once. Discord takes 2,000 characters
+    const top = named.filter(n => thanks.slice(0, 3).some(t => t.id === n.id)), rest = named.filter(n => !top.includes(n)), said = [];
+    let size = 400 + top.reduce((k, n) => k + n.who.length, 0);
+    for (const n of rest) { if (said.length >= 60 || size + n.who.length + 2 > 1900) break; said.push(n.who); size += n.who.length + 2; }
+    if (said.length < rest.length) said.push(`${rest.length - said.length} more`);
+    const text = `**${version} is out!** ${env.ORIGIN || "https://zyperos.com"}/board/v/${version}\nThanks to the ${thanks.length === 1 ? "person" : `${thanks.length} people`} who helped this season.`
+      + (top.length ? ` The Gold Ball goes to ${list(top.map(n => n.who))}.` : "") + (said.length ? ` Thanks ${top.length ? "also " : ""}to ${list(said)}.` : "") + "\nThe next season starts now.";
     await queueShout(env, ctx, null, "release", version, text);
   }
   // The season role moves: off last season's top 3, onto this one's
@@ -250,7 +291,7 @@ ${cut.map(s => html`<section class="box"><h2>${tr("Is this in #general?")}</h2><
 <form method="post" action="/board/discord/roles"><button class="btn${map ? "" : " pri"}">${map ? tr("Check the roles") : tr("Make the roles")}</button></form></section>
 <section class="box"><h2>${tr("The welcome post")}</h2><p class="small">${tr("Zyper posts it in the channel you name and pins it.")}</p><pre class="welcome">${WELCOME(env.ORIGIN)}</pre>
 <form method="post" action="/board/discord/welcome" class="row2"><label for="ch">${tr("Channel id")}</label><input id="ch" name="channel" inputmode="numeric" pattern="[0-9]{17,20}" required><button class="btn">${tr("Post and pin it")}</button></form></section>
-<p class="small">${tr("{n} shout-outs wait (one a day for each person).", { n: waiting })}</p>` });
+<p class="small">${tr("{n} shout-outs wait (one post a day for all).", { n: waiting })}</p>` });
 }
 export async function makeRolesRoute(req, env) {
   const p = await currentPerson(req, env);

@@ -20,6 +20,15 @@ GROUPS = {
     "store": "Store", "parts": "Store parts", "stations": "Stations", "files": "Files",
     "pad": "Player 2", "zyper": "Zyper frames",
 }
+# The multiplayer menu and Player 2 screen picker share the labels in
+# res/strings/{multiplayer,play_display,play_ds,hotkeys}.txt.
+MULTIPLAYER = {"take-turns": "Take Turns", "two-handhelds": "Two Handhelds"}
+PAD_VIEWS = {
+    "light-mic": "Light microphone", "dark-mic": "Dark microphone", "mic-held": "Microphone held",
+    "light-views": "Light screens", "dark-views": "Dark screens", "views-held": "Screens held",
+    "view-standard": "Standard", "view-overlay": "Overlay", "view-screen": "Screen Only",
+    "view-stacked": "Stacked", "view-focus": "Top Focus", "view-single": "Single", "view-swap": "Swap Screens",
+}
 WORDS = {
     "bios": "BIOS", "wifi": "Wi-Fi", "tv": "TV", "sd": "SD", "sdcard": "SD card", "usb": "USB",
     "dpad": "D-pad", "ssh": "SSH", "led": "LED", "coll": "Collections",
@@ -62,7 +71,9 @@ def sprites(root, add):
             category = "Clock" if clock else group
             if folder == "parts" and name.startswith("mp4-"):
                 category = "MP4"
-            title = None
+            title = PAD_VIEWS.get(name) if folder == "pad" else None
+            if folder == "color" and name in MULTIPLAYER:
+                category, title = "Multiplayer", MULTIPLAYER[name]
             if folder == "zyper":
                 action, step = name.split("-")
                 titles = {"down":"Lie down", "doze":"Doze", "nap":"Breathing", "zee":"Sleep mark"}

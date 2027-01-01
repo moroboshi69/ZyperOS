@@ -18,6 +18,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -41,6 +44,13 @@ lang i18n_lang(void) { return LANG_EN; }
 const char *lang_code(lang l) { (void)l; return "en"; }
 /* The Diatom plat_resident_restart starts, for the checks of its start */
 static long (*new_diatom)(char *const argv[]);
+bool plat_run_power_pressed(void) { return false; }
+int plat_run(char *const argv[], const char *const envkv[], const char *dir)
+{
+	(void)argv; (void)envkv; (void)dir;
+	return -1;
+}
+
 long plat_spawn_detached_pid(char *const argv[], const char *const envkv[],
                              const char *workdir)
 {
@@ -194,15 +204,18 @@ static void heard_hotkey(const char *key, const char *path)
 	         path ? "file" : "taken");
 }
 
+static int overlay_answers;
+static void heard_overlay(bool ok) { overlay_answers = overlay_answers * 10 + (ok ? 1 : 2); }
+
 /* ---- a Diatom of its own ------------------------------------------------- */
 
 /* What it says to the Nth command line it reads, after READY */
 static const char *const ANSWERS[] = {
 	/* SETPLAYER2 on=1: a picture first, a state the core refused (REFUSED,
-	 * as a game starts), its first frame on the panel (SHOWN), then the
-	 * answer */
-	"PREVIEW\tpath=/tmp/resident-check.png\nREFUSED\tpath=/tmp/Game One.auto.state\nSHOWN\n"
-	"PLAYER2\ton=1\tbuttons=0x01FD\tplayers=2\n",
+	 * as a game starts), its first frame on the panel (SHOWN), then an early
+	 * multiplayer event and the answer */
+	("PREVIEW\tpath=/tmp/resident-check.png\nREFUSED\tpath=/tmp/Game One.auto.state\nSHOWN\nMULTIPLAYER\n"
+	"PLAYER2\ton=1\tbuttons=0x01FD\tplayers=2\n"),
 	/* SETPLAYER2 on=1 again: the game ended first */
 	"EXIT\treason=user\tstate=none\n",
 	/* the third: nothing at all */
@@ -841,6 +854,28 @@ static int as_launcher(bool restart)
 	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
 
+/* Another program of that name, which is not the one in the pid file; back
+ * once it has the name */
+static pid_t other_diatom(void)
+{
+	int fd[2];
+	char c;
+	pid_t pid;
+
+	/* Not -1 to the caller, whose kill would then be for every process */
+	if (pipe(fd) != 0 || (pid = fork()) < 0) { perror("resident-check: another diatom"); exit(1); }
+	if (pid == 0) {
+		close(fd[0]);
+		prctl(PR_SET_NAME, "diatom");
+		if (write(fd[1], "", 1) != 1) _exit(1);
+		for (;;) pause();
+	}
+	close(fd[1]);
+	if (read(fd[0], &c, 1) != 1) { printf("  FAIL no other diatom\n"); failures++; }
+	close(fd[0]);
+	return pid;
+}
+
 static bool is_there(pid_t pid) { return waitpid(pid, NULL, WNOHANG) == 0; }
 static void end(pid_t pid) { kill(pid, SIGKILL); waitpid(pid, NULL, 0); }
 
@@ -849,7 +884,7 @@ static void check_one_diatom(void)
 	char root[64], elf[80], sock[80], pidfile[80], self[256];
 	const char *was_root = P_ROOT;
 	ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
-	pid_t pid;
+	pid_t pid, other;
 	int r;
 
 	snprintf(root, sizeof root, "/tmp/zyperos-resident-one-%d", (int)getpid());
@@ -878,6 +913,16 @@ static void check_one_diatom(void)
 	r = as_launcher(true);
 	CHECK((r & 3) == 3, "another is started, and answers");
 	CHECK(!is_there(pid), "and the first has ended: never two");
+	unlink(sock);
+
+	printf("a restart with a Diatom still there after the wait for its end:\n");
+	pid = copy_then_diatom(elf, sock, 60000);
+	other = other_diatom();
+	plat_resident_note_pid(pid);
+	r = as_launcher(true);
+	CHECK((r & 3) == 3, "a new one is started all the same, and answers");
+	CHECK(!is_there(pid) && is_there(other), "the one in the pid file has ended, and no other is touched");
+	end(other);
 	unlink(sock);
 
 	printf("a pid file that names another process by now:\n");
@@ -926,6 +971,7 @@ int main(int argc, char **argv)
 	CHECK(plat_resident_line("SETPLAYER2\ton=1\tbuttons=0x01FD\tplayers=2"), "the line goes");
 	CHECK(plat_resident_sync_line("PLAYER2\t", out, sizeof out, SYNC_MS) &&
 	      !strcmp(out, "PLAYER2\ton=1\tbuttons=0x01FD\tplayers=2"), "the answer is the line asked for");
+	CHECK(!plat_resident_multiplayer(), "an event before RUNNING leaves the synchronous answer intact");
 	CHECK(!strcmp(plat_resident_last_preview(), "/tmp/resident-check.png"),
 	      "and the picture on the way is noted, as the other readers note it");
 	CHECK(plat_resident_refused(out, sizeof out) && !strcmp(out, "/tmp/Game One.auto.state"),
@@ -959,6 +1005,7 @@ int main(int argc, char **argv)
 	CHECK(plat_resident_wait() == RES_PAUSED, "the game is paused again");
 	CHECK(stick_calls == 1 && !stick_last,
 	      "the answer reached no callback (no pop-up); R2's turn back did");
+	CHECK(!plat_resident_has_picture(), "a pause clears the display flag");
 	CHECK(!plat_resident_shown(), "a SHOWN from before the pause says nothing of the panel after it");
 	plat_resident_on_quick(heard_refused);
 	CHECK(plat_resident_set_stick("toggle"), "SETSTICK again");
@@ -1231,13 +1278,33 @@ int main(int argc, char **argv)
 		CHECK(!plat_resident_shown(), "  ...and a game that never ran showed nothing");
 		refusing_ready = "READY\tproto=14\tstate=idle\tshown=1\n";
 		refused_by("RUNNING\nEXIT\treason=user\n", &e, &got, 0);
+		CHECK(!plat_resident_has_picture(), "the new game waits for its first frame");
 		CHECK(!plat_resident_shown(), "one that says shown=1: RUNNING alone is not its first frame");
 		CHECK(!plat_resident_begins(), "and one that does not say begins=1 is not asked to begin a recording");
 		refused_by("RUNNING\nSHOWN\nEXIT\treason=user\n", &e, &got, 0);
 		CHECK(plat_resident_shown(), "  ...its SHOWN is");
+		CHECK(plat_resident_has_picture(), "consuming SHOWN for capture leaves the display ready for hints");
 		refusing_ready = "READY\tproto=14\tstate=idle\tshown=1\tbegins=1\n";
 		refused_by("RUNNING\nEXIT\treason=user\n", &e, &got, 0);
 		CHECK(plat_resident_begins(), "one that says begins=1 is");
+		refusing_ready = "READY\tproto=14\tstate=idle\tshown=1\ttemporary=1\n";
+		int refused = refused_by("ERROR\tcode=temporary\tmsg=invalid session\n", &e, &got, 0);
+		CHECK(refused == RES_DEAD, "temporary session setup errors end startup");
+		refusing_ready = "READY\tproto=14\tstate=idle\ttemporary=1\tradio=1\n";
+		refused = refused_by("ERROR\tcode=radio\tmsg=invalid session\n", &e, &got, 0);
+		CHECK(refused == RES_DEAD, "an unavailable DS radio ends startup");
+		refused_by("RUNNING\nEXIT\treason=linklost\n", &e, &got, 0);
+		CHECK(plat_resident_linklost(), "a broken multiplayer link ends the match");
+		refused_by("RUNNING\nEXIT\treason=user\n", &e, &got, 0);
+		CHECK(!plat_resident_linklost(), "the next game has no stale link loss");
+		plat_resident_on_overlay(heard_overlay);
+		refused_by("RUNNING\nOVERLAID\nERROR\tcode=bad_overlay\tmsg=invalid\nOVERLAID\nEXIT\treason=user\n", &e, &got, 0);
+		CHECK(overlay_answers == 121, "good and bad overlay answers arrive once in order");
+		plat_resident_on_overlay(NULL);
+		refused_by("RUNNING\nMULTIPLAYER\nMULTIPLAYER\nEXIT\treason=user\n", &e, &got, 0);
+		CHECK(plat_resident_multiplayer(), "a running game can report multiplayer");
+		refused_by("MULTIPLAYER\nRUNNING\nMULTIPLAYER extra\nEXIT\treason=user\n", &e, &got, 0);
+		CHECK(!plat_resident_multiplayer(), "a new RUN rejects stale, early and malformed multiplayer signals");
 		refusing_ready = "READY\tproto=14\tstate=idle\n";
 	}
 

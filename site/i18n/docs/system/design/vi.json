@@ -31,7 +31,7 @@
  "The launcher, in C": "Launcher, viết bằng C",
  "Diatom, a copy of the launcher's": "Diatom, một bản sao của tệp bên launcher",
  "<code class=\"nb\">res/web/app.css</code> and <code class=\"nb\">res/web/play/frame.css</code>": "<code class=\"nb\">res/web/app.css</code> và <code class=\"nb\">res/web/play/frame.css</code>",
- "The File Transfer page and the page of NES Player 2": "Trang Truyền tệp và trang Người chơi 2 cho NES",
+ "File Transfer and Player 2, including the Nintendo DS guest page for <a href=\"/docs/system/zypernet/\">ZyperNet</a>": "Trang Truyền tệp và Người chơi 2, gồm cả trang Nintendo DS cho khách của <a href=\"/docs/system/zypernet/\">ZyperNet</a>",
  "ZyperOS Installer for a computer": "ZyperOS Installer cho máy tính",
  "The tables of <code class=\"nb\">design/DESIGN.md</code> marked as generated": "Các bảng trong <code class=\"nb\">design/DESIGN.md</code> được đánh dấu là tự động tạo",
  "A person who reads the rules": "Người đọc các quy tắc",

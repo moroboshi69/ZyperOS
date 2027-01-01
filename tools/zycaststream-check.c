@@ -10,6 +10,7 @@
 
 #include "../src/rajson.h"
 #include "../src/zycast/castsend.h"
+#include "../src/zypernet/rate.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -375,8 +376,78 @@ static void losses(void)
 	CHECK(lossy(5, 150) > 0);
 }
 
+/* Only fresh receiver feedback drives the picture rate. A real RTT is
+ * independent of the retransmission timer's playout-delay ceiling. */
+static void pressure(void)
+{
+	castsend c = { .next = 1, .checkpoint = 0, .any = true, .delay_ms = 50 };
+	cast_feedback f = { .pli = true };
+	int value;
+
+	CHECK(!castsend_pressure(&c, &f, 0, &value));   /* a PLI alone */
+	f.timed = true;
+	f.lsr = 2000;
+	CHECK(!castsend_pressure(&c, &f, 1999, &value)); /* a negative RTT */
+	castsend_heard(&c, &f, 2000 + 16384, 0, count, NULL);
+	CHECK(c.rtt_ms == 50);
+	CHECK(castsend_pressure(&c, &f, 2000 + 16384, &value) && value == 1); /* 250 ms */
+	castsend_heard(&c, &f, 2000 + 8192, 50, count, NULL);
+	CHECK(castsend_pressure(&c, &f, 2000 + 8192, &value) && value == 0);  /* 125 ms */
+	castsend_heard(&c, &f, 2000 + 4096, 100, count, NULL);
+	CHECK(castsend_pressure(&c, &f, 2000 + 4096, &value) && value == -1);
+	f = said(255, -1, 0, 0, false);
+	CHECK(!castsend_pressure(&c, &f, 0, &value));  /* a late checkpoint */
+	f = said(0, -1, 0, 0, false);
+	CHECK(castsend_pressure(&c, &f, 0, &value) && value == -1);
+	c.next = 1 + CAST_WELL_FRAMES;
+	CHECK(castsend_pressure(&c, &f, 0, &value) && value == 0);
+	c.next = 1 + CAST_SLOW_FRAMES;
+	CHECK(castsend_pressure(&c, &f, 0, &value) && value == 0);
+	c.next++;
+	CHECK(castsend_pressure(&c, &f, 0, &value) && value == 1);
+}
+
+/* The TV acknowledges pictures much more often than our reports give
+ * it a new RTT. A light queue between reports must not erase a slow RTT. */
+static void interleaved_feedback(void)
+{
+	castsend c = { .next = 1, .checkpoint = 0, .any = true, .delay_ms = 60 };
+	zn_rate rate;
+	int value = 0;
+
+	zn_rate_reset(&rate, 30);
+	for (int now = 0; now <= 5000; now += 50) {
+		cast_feedback f = said(0, -1, 0, 0, false);
+		/* 200 ms until the 2 s mark, then 20 ms. */
+		uint32_t mid = 100 + (now < 2000 ? 13108u : 1311u);
+		f.timed = now % CAST_REPORT_MS == 0;
+		f.lsr = 100;
+		castsend_heard(&c, &f, mid, now, count, NULL);
+		CHECK(castsend_pressure(&c, &f, mid, &value));
+		CHECK(value == (now < 2000 ? 1 : -1));
+		CHECK(zn_rate_update(&rate, now, value) == (now < 1000 || now >= 5000 ? 30 : 15));
+	}
+
+	/* No more timed reports. A single high RTT expires after two report
+	 * intervals, and cannot reduce the rate on its own. Then checkpoints
+	 * alone must still detect a growing queue and its recovery. */
+	for (int now = 0; now <= 6000; now += 50) {
+		const bool full = now >= 1500 && now < 3000;
+		if (now == 1500) c.next = CAST_SLOW_FRAMES + 2;
+		cast_feedback f = said(now < 3000 ? 0 : (int)c.next - 1, -1, 0, 0, false);
+		f.timed = now == 0;
+		f.lsr = 100;
+		castsend_heard(&c, &f, 13208u, now + 6000, count, NULL);
+		CHECK(castsend_pressure(&c, &f, 13208u, &value));
+		CHECK(value == (now < 2 * CAST_REPORT_MS || full ? 1 : -1));
+		CHECK(zn_rate_update(&rate, now + 6000, value) == (now < 2500 || now >= 6000 ? 30 : 15));
+	}
+}
+
 int main(void)
 {
+	interleaved_feedback();
+	pressure();
 	losses();
 	sending();
 	offer_and_answer();

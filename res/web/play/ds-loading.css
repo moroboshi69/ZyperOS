@@ -1,0 +1,117 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Only the DS join panel. The play surface and touch targets stay put. */
+#dsjoin {
+	position: fixed;
+	inset: 0;
+	min-height: 0;
+	padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+	         max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+	overflow-y: auto;
+	touch-action: pan-y;
+}
+#dsjoin .panel {
+	margin: auto;
+	padding: 24px;
+	text-align: left;
+}
+#dsheading {
+	display: flex;
+	align-items: center;
+	gap: 18px;
+}
+#dsheading .zy {
+	display: block;
+	margin: 0;
+	flex: none;
+	image-rendering: pixelated;
+}
+#dslabels { min-width: 0; }
+#dsplatform {
+	display: block;
+	font-size: var(--fs-meta);
+	color: var(--text-dim);
+	margin-bottom: 3px;
+	letter-spacing: .02em;
+}
+#dsjoin #dstitle {
+	margin: 0;
+	line-height: 1.22;
+	text-wrap: balance;
+}
+#dsbody {
+	border-top: 1px solid var(--edge);
+	padding-top: 18px;
+	margin-top: 20px;
+}
+#dsstatus {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 26px;
+}
+#dsline {
+	flex: 1;
+	font-size: var(--fs-menu);
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
+}
+#dsactivity {
+	flex: none;
+	display: flex;
+	gap: 3px;
+	width: 24px;
+	color: var(--accent-ink);
+}
+#dsactivity i {
+	width: 6px;
+	height: 6px;
+	background: currentColor;
+	border-radius: calc(1px * var(--corner));
+	animation: ds-pulse var(--t-spin) steps(3, end) infinite;
+}
+#dsactivity i:nth-child(2) { animation-delay: -600ms; }
+#dsactivity i:nth-child(3) { animation-delay: -300ms; }
+@keyframes ds-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .28; } }
+@media (prefers-reduced-motion: reduce) {
+	#dsactivity i { animation: none; }
+}
+#dsjoin.dsproblem #dsline, #dsjoin[data-stage="auth"] #dsline { color: var(--warning); }
+#dspercent, #dsbytes {
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+#dspercent {
+	flex: none;
+	color: var(--accent-ink);
+	font-weight: 600;
+	font-size: var(--fs-title);
+}
+#dsjoin #dsprogress {
+	display: block;
+	appearance: none;
+	-webkit-appearance: none;
+	height: 12px;
+	margin: 10px 0 8px;
+	border: none;
+	border-radius: calc(var(--radius-bar) * var(--corner));
+	background: var(--track);
+	overflow: hidden;
+}
+#dsprogress::-webkit-progress-bar { background: var(--track); }
+#dsprogress::-webkit-progress-value { background: var(--accent-ink); }
+#dsprogress::-moz-progress-bar { background: var(--accent-ink); }
+#dsbytes {
+	display: block;
+	font-size: var(--fs-meta);
+	color: var(--text-dim);
+}
+#dsjoin .boxes { margin-top: 14px; }
+#dsjoin #dscode { max-width: none; }
+@media (max-width: 360px), (max-height: 360px) {
+	#dsjoin .panel { padding: 16px; }
+	#dsheading { gap: 12px; }
+	#dsheading .zy { width: 45px; height: auto; }
+	#dsjoin #dstitle { font-size: 18px; }
+	#dsbody { margin-top: 14px; padding-top: 12px; }
+	#dsjoin #dscode { height: 44px; font-size: 21px; }
+}

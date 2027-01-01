@@ -1348,6 +1348,9 @@ static void input_log(void)
 		                      RETRO_DEVICE_ID_ANALOG_X),
 		        (int)input_cb(1, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT,
 		                      RETRO_DEVICE_ID_ANALOG_X));
+	if (getenv("STUBCORE_P2_ANALOG"))
+		for (unsigned i = 0; i < 4; i++)
+			fprintf(f, " %d", (int)input_cb(1, RETRO_DEVICE_ANALOG, i / 2, i % 2));
 	fprintf(f, "\n");
 	fflush(f);
 }

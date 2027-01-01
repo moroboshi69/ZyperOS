@@ -75,7 +75,12 @@ OWN = ("sharetv.c", "sharetv.h", "tvfind.c", "tvfind.h", "zycast/", "i18n_ids.h"
 QUIET = ("platform.h", "platform_default.c", "device/", "speakerquiet.h")
 # Said to Diatom at every start and return of a game, whatever was asked for:
 # with no TV "off", which opens nothing
-SAID = {("resident.c", "plat_speaker_quiet_on"), ("ingame_screen.c", "plat_speaker_quiet_on")}
+SAID = {
+    ("resident.c", "plat_resident_send"): "dsend",
+    ("ingame_screen.c", "gm_resume"): "plat_resident_line",
+    ("multiplayer_local.c", "resume_match"): "plat_resident_line",
+}
+QUIET_STATE = r'("SETSPEAKERQUIET\ton=%d", plat_speaker_quiet_on() ? 1 : 0);'
 # English words with a TV in them that are no share's
 OTHER_WORDS = {"a shader's picture": r"\btube TV\b"}
 ENGINE = r"\b(?:sharetv_\w+|tvfind_\w+|plat_speaker_quiet\w*)\s*\("
@@ -220,7 +225,8 @@ class Look:
                     fn, a = next(((f, a) for f, a, b in spans if a <= i <= b), ("(no function)", 0))
                     if p.startswith(QUIET) and what.startswith(("plat_speaker_quiet", "sharetv_")):
                         continue
-                    if (p, what) in SAID:
+                    sender = SAID.get((p, fn))
+                    if sender and what == "plat_speaker_quiet_on" and x.strip() == sender + QUIET_STATE:
                         continue
                     if p == VIEW and what == fn:
                         found.add(fn)              # the function's own first line
@@ -358,6 +364,11 @@ PLANTS = [
     ("src/shareview_screen.c", None, "\nvoid planted(app *a)\n{\n	mk_say(TOASTART_TV, TOAST_PLAIN, T(S_SCREENSHARE_ROW), T(S_SCREENSHARE_NEWS_TV_ON));\n}\n", "a new pop-up of a TV"),
     ("src/clock_screen.c", None, "\nvoid planted(unsigned now) { sharetv_tick(now); }\n", "the TV's engine from another file"),
     ("src/clock_screen.c", None, "\nvoid planted(void) { plat_speaker_quiet(true, true); }\n", "the speaker made quiet from another file"),
+    ("src/multiplayer_local.c", None, "\nvoid planted(void)\n{\n\tplat_resident_line" + QUIET_STATE + "\n}\n",
+     "the TV speaker state outside a match resume"),
+    ("src/multiplayer_local.c", "static bool resume_match(void)\n{",
+     "static bool resume_match(void)\n{\n\tif (plat_speaker_quiet_on()) return false;",
+     "the TV speaker state used to decide whether to resume"),
     ("src/sys_menu.c", None, "\nstatic const str_id planted[] = { S_SCREENSHARE_TV_SOUND };\n", "a TV's row in MENU's table"),
     ("src/game_menu.c", None, "\nstatic const str_id planted[] = { S_SCREENSHARE_TV_PHONES };\n", "a TV's row in the in-game menu's table"),
     ("src/sharepanel.c", None, "\nconst char *planted(void) { return T(S_SCREENSHARE_TV_LOOKING); }\n", "a TV's word in the pages' drawing"),

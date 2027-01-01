@@ -225,7 +225,7 @@ static void periodic_key_and_bad_messages(void)
 
 #define SW 256
 #define SH 224
-#define MCAP 600000
+#define MCAP 800000
 #define MFRAMES 200
 
 /* A color a 5-6-5 pixel holds exactly, so a WIDE frame comes back to the pixel */
@@ -302,7 +302,7 @@ static void moves_round_trip(const char *dir)
 		/* Back to the palette at a key frame's turn, once a frame fits one */
 		if (f > 100 && (fl & P2C_KEY) && !(fl & P2C_WIDE) && !back) { CHECK(fl == (P2C_KEY | P2C_PAL)); back = f; }
 		keys += (fl & P2C_KEY) != 0;
-		memset(mdst, 0, (size_t)SW * SH * 4);
+		memset(mdst, 0, sizeof mdst);
 		CHECK(p2c_decode(d, mmsg, (size_t)n, (uint8_t *)mdst, &w, &h) == (long)f);
 		CHECK(w == SW && h == SH);
 		CHECK(memcmp(msrc, mdst, (size_t)SW * SH * 4) == 0);
@@ -622,6 +622,159 @@ static void moves_flags(void)
 	p2c_free(m);
 }
 
+/* A high-resolution 0RGB1555 scrolling gradient. Expand each five-bit
+ * channel as Diatom does. Some greens lie between RGB565 levels. */
+static void scroll_1555(unsigned f)
+{
+	for (unsigned y = 0; y < 448; y++)
+		for (unsigned x = 0; x < 512; x++) {
+			unsigned v = (x + f) / 4 + (y / 4) * 257;
+			unsigned r = v >> 10 & 31, g = v >> 5 & 31, b = v & 31;
+
+			msrc[y * 512 + x] = (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2);
+		}
+}
+
+/* One connection through indexed, RGB565, 0RGB1555 and RGB, including the last
+ * pixel of the last row at 512 x 448. The page reads every message too. */
+static void stream_round_trip(const char *dir)
+{
+	p2c_enc *e = p2c_new();
+	p2c_dec *d = p2c_dec_new();
+	static uint8_t rgba[sizeof msrc];
+	char path[512];
+
+	snprintf(path, sizeof path, "%s/p2codec-stream.bin", dir);
+	FILE *fb = fopen(path, "wb");
+	snprintf(path, sizeof path, "%s/p2codec-stream.rgba", dir);
+	FILE *fr = fopen(path, "wb");
+	CHECK(fb && fr);
+	p2c_stream(e);
+	for (unsigned f = 1; f <= 13; f++) {
+		unsigned w = 512, h = 448;
+		long n;
+
+		if (f == 1) {
+			for (unsigned i = 0; i < w * h; i++) msrc[i] = color(i % 32);
+		} else if (f == 2) {
+			msrc[w * h - 1] = color(0);
+		} else if (f <= 6) {
+			w = SW; h = SH;
+			/* First scroll right: a negative dx on row zero. */
+			scroll_frame(msrc, f < 5 ? 8 - f : f, f >= 5);
+		} else if (f == 7 || f == 10) {
+			for (unsigned i = 0; i < w * h; i++) msrc[i] = exact(i);
+		} else if (f == 8 || f == 9) {
+			scroll_1555(f);
+		} else if (f == 11) {
+			msrc[w * h - 1] ^= 1; /* one bit neither native format can represent */
+		} else if (f == 12) {
+			for (unsigned i = 0; i < w * h; i++) msrc[i] = pk_rnd();
+		} else {
+			make_frame(msrc, f);
+			w = W; h = H;
+		}
+		n = pk_frame(e, d, w, h, f);
+		if (!n) break;
+		if (f == 1 || f == 3 || f == 13) CHECK(mmsg[1] == (P2C_KEY | P2C_PAL));
+		if (f == 2) CHECK(mmsg[1] == 0);
+		if (f == 4) CHECK(mmsg[1] == P2C_MOVES);
+		if (f == 5 || f == 7 || f == 10) CHECK(mmsg[1] == (P2C_WIDE | P2C_KEY));
+		if (f == 6) CHECK(mmsg[1] == (P2C_WIDE | P2C_MOVES));
+		if (f == 8) CHECK(mmsg[1] == (P2C_WIDE | P2C_1555 | P2C_KEY));
+		if (f == 9) CHECK(mmsg[1] == (P2C_WIDE | P2C_1555 | P2C_MOVES));
+		if (f == 11 || f == 12) CHECK(mmsg[1] == (P2C_RGB | P2C_KEY));
+		/* Deltas between different native formats, 1555 words with
+		 * bit 15 set, or 1555 without WIDE must not change the base. */
+		if (f >= 6 && f <= 9) {
+			unsigned dw, dh;
+			uint8_t original = mmsg[1];
+
+			mmsg[1] ^= f == 8 ? P2C_WIDE : P2C_1555;
+			CHECK(p2c_decode(d, mmsg, (size_t)n, (uint8_t *)mdst, &dw, &dh) < 0);
+			mmsg[1] = original;
+		}
+		if (fb && fr) {
+			uint8_t le[4] = { n, n >> 8, n >> 16, n >> 24 };
+
+			fwrite(le, 1, 4, fb);
+			fwrite(mmsg, 1, (size_t)n, fb);
+			to_rgba(msrc, rgba, w * h);
+			fwrite(rgba, 1, w * h * 4u, fr);
+		}
+		CHECK(p2c_encode(e, (const uint8_t *)msrc, w, h, f, mmsg, MCAP) == 0);
+		/* The unused X byte may change on any pixel, even on a still. */
+		for (unsigned i = 0; i < w * h; i++) mwant[i] = msrc[i] ^ ((i + 1u) << 24);
+		CHECK(p2c_encode(e, (const uint8_t *)mwant, w, h, f, mmsg, MCAP) == 0);
+	}
+	if (fb) fclose(fb);
+	if (fr) fclose(fr);
+	/* A reset, even on the same picture, forces a new base. A failed
+	 * write does too. A seat reused by an older page gets its codec. */
+	p2c_reset(e);
+	CHECK(p2c_encode(e, (const uint8_t *)msrc, W, H, 14, mmsg, P2C_HEAD) < 0);
+	CHECK(pk_frame(e, d, W, H, 15) && mmsg[1] == (P2C_KEY | P2C_PAL));
+	for (unsigned f = 16; f < 149; f++)
+		CHECK(p2c_encode(e, (const uint8_t *)msrc, W, H, f, mmsg, MCAP) == 0);
+	/* Same bytes, different shape. The old raw buffer no longer applies. */
+	CHECK(pk_frame(e, d, H, W, 149) && mmsg[1] == (P2C_KEY | P2C_PAL));
+	p2c_legacy(e);
+	CHECK(pk_frame(e, d, W, H, 150) && mmsg[1] == (P2C_KEY | P2C_PAL));
+	CHECK(pk_frame(e, d, W, H, 151) && !mmsg[1]);
+	p2c_moves(e);
+	p2c_stream(e);
+	CHECK(pk_frame(e, d, W, H, 152) && mmsg[1] == (P2C_KEY | P2C_PAL));
+	p2c_legacy(e);
+	CHECK(pk_frame(e, d, W, H, 153) && mmsg[1] == (P2C_KEY | P2C_PAL));
+	CHECK(pk_frame(e, d, W, H, 154) && mmsg[1] == P2C_MOVES);
+	p2c_dec_free(d);
+	p2c_free(e);
+}
+
+/* P2CODEC_SIZES=1: the same 600 pictures, before and after negotiation.
+ * Time only the encoder. Check all pixels, even when nothing went out. */
+static void stream_sizes(void)
+{
+	static const char *const name[] = { "NES still", "NES box", "NES scroll", "SNES scroll", "SNES wide", "512x448 0RGB1555" };
+	for (unsigned scene = 0; scene < sizeof name / sizeof *name; scene++) {
+		/* The old encoder halves a 512x448 picture, so no direct comparison. */
+		for (int stream = scene == 5; stream <= 1; stream++) {
+			p2c_enc *e = p2c_new();
+			p2c_dec *d = p2c_dec_new();
+			unsigned w = scene == 5 ? 512 : SW, h = scene == 5 ? 448 : scene < 2 ? H : SH;
+			unsigned wout = 0, hout = 0, count = 0;
+			long peak = 0, total = 0;
+			double ms = 0;
+
+			if (scene >= 3) p2c_moves(e);
+			if (stream) p2c_stream(e);
+			for (unsigned f = 1; f <= 600; f++) {
+				struct timespec a, b;
+
+				if (scene < 2) make_frame(msrc, scene ? f : 1);
+				else if (scene == 5) scroll_1555(f);
+				else scroll_frame(msrc, f, scene == 4);
+				clock_gettime(CLOCK_MONOTONIC, &a);
+				long n = p2c_encode(e, (const uint8_t *)msrc, w, h, f, mmsg, MCAP);
+				clock_gettime(CLOCK_MONOTONIC, &b);
+				ms += (b.tv_sec - a.tv_sec) * 1e3 + (b.tv_nsec - a.tv_nsec) / 1e6;
+				if (n > 0) {
+					CHECK(p2c_decode(d, mmsg, (size_t)n, (uint8_t *)mdst, &wout, &hout) == (long)f);
+					count++;
+					total += n;
+					if (n > peak) peak = n;
+				} else CHECK(n == 0 && stream && f > 1);
+				if (scene == 5) CHECK(mmsg[1] == (P2C_WIDE | P2C_1555 | ((f - 1) % 120 ? P2C_MOVES : P2C_KEY)));
+				CHECK(wout == w && hout == h && !memcmp(msrc, mdst, w * h * 4u));
+			}
+			printf("p2codec: %s %s: %u/600 frames, %ld bytes, peak %ld, %.2f kB/s at 60 fps, %.3f ms/frame\n",
+			       name[scene], stream ? "ZyperNet" : "legacy", count, total, peak, total / 1e4, ms / 600);
+			p2c_dec_free(d);
+			p2c_free(e);
+		}
+	}
+}
+
 static void encode_time(void)
 {
 	p2c_enc *e = p2c_new();
@@ -671,7 +824,9 @@ int main(int argc, char **argv)
 	moves_shapes();
 	moves_packing();
 	moves_flags();
+	stream_round_trip(dir);
 	encode_time();
+	if (getenv("P2CODEC_SIZES")) stream_sizes();
 	if (fails) { printf("p2codec: %d FAILED\n", fails); return 1; }
 	printf("p2codec: ok\n");
 	return 0;

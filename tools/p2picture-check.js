@@ -116,7 +116,7 @@ function same(p, rgba, at) {
 	};
 	const unpacked = (m) => new Uint8Array(zlib.inflateRawSync(m.subarray(10)));
 	bad('a KEY that says it has moves', (r, m) => { P.add(r, m[1] | P.KEY, W, H, unpacked(m)); });
-	bad('a flag nobody knows', (r, m) => { P.add(r, m[1] | 16, W, H, unpacked(m)); });
+	bad('a flag nobody knows', (r, m) => { P.add(r, m[1] | 64, W, H, unpacked(m)); });
 	bad('a frame cut short', (r, m) => {
 		const d = unpacked(m);
 		P.add(r, m[1], W, H, d.subarray(0, d.length - 1));
@@ -134,6 +134,38 @@ function same(p, rgba, at) {
 	const r = P.make();
 	take(r, ms[0]);
 	expect('and the frame itself is taken', take(r, ms[1]) && r.idx !== null);
+}
+
+/* The lossless stream can switch formats on consecutive frames. */
+{
+	const ms = messages('p2codec-stream.bin'), rgba = fs.readFileSync(path.join(dir, 'p2codec-stream.rgba'));
+	const p = P.make();
+	let at = 0;
+	expect('stream: all messages', ms.length === 13);
+	for (const [i, m] of ms.entries()) {
+		expect('stream: exact frame ' + (i + 1), take(p, m) && same(p, rgba, at));
+		at += p.w * p.h * 4;
+		if (p.rgb) expect('stream: no delta after RGB', !P.fits(p, 0, p.w, p.h));
+		if (p.wide) {
+			const wrong = P.WIDE | P.MOVES | (p.five ? 0 : P.RGB1555);
+			expect('stream: reject a delta of the other native format', !P.fits(p, wrong, p.w, p.h));
+		}
+	}
+	expect('stream: no missing pixels', at === rgba.length);
+	expect('stream: 565 to 1555 and back', ms[6][1] === 5 && ms[7][1] === 37 && ms[8][1] === 44 && ms[9][1] === 5);
+	for (const flags of [P.KEY | P.RGB1555, P.WIDE | P.RGB1555, P.WIDE | P.RGB1555 | P.KEY | P.PAL])
+		expect('stream: reject invalid native flags ' + flags, !P.fits(p, flags, 1, 1));
+	let high = false;
+	try { P.add(p, P.KEY | P.WIDE | P.RGB1555, 1, 1, new Uint8Array([0, 128])); } catch (e) { high = true; }
+	expect('stream: reject 1555 bit 15', high && p.idx === null);
+	let empty = false;
+	try { P.palette(p, new Uint8Array([0, 0]), 0); } catch (e) { empty = true; }
+	expect('stream: empty palette refused', empty);
+	for (const flags of [P.RGB, P.RGB | P.KEY | P.WIDE, P.RGB | P.KEY | P.MOVES, P.RGB | P.KEY | P.PAL, P.RGB | P.KEY]) {
+		let rejected = false;
+		try { P.add(p, flags, 1, 1, new Uint8Array(flags === 17 ? 2 : 3)); } catch (e) { rejected = true; }
+		expect('stream: reject invalid RGB flags or length ' + flags, rejected && p.idx === null);
+	}
 }
 
 console.log(`check-p2picture: ${cases} cases, ${fails} failed`);

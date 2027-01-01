@@ -43,7 +43,7 @@ It writes the values to every part that draws:
 |---|---|
 | `src/design.h` and `src/ds/layout.h` | The launcher, in C |
 | `diatom/port/design.h` | Diatom, a copy of the launcher's |
-| `res/web/app.css` and `res/web/play/frame.css` | The File Transfer page and the page of NES Player 2 |
+| `res/web/app.css` and `res/web/play/frame.css` | File Transfer and Player 2, including the Nintendo DS guest page for [ZyperNet](zypernet.md) |
 | `portal/public/board/board.css` | The Board |
 | `installer/ui/style.css` | ZyperOS Installer for a computer |
 | `design/mock/tokens.js` | The mock kit |

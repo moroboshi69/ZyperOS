@@ -285,55 +285,104 @@ static void add_source(input *in, unsigned *r, unsigned n, int32_t *acc, int tar
 	}
 }
 
-/* What the volume keys mean by the sound: the game and the music, one sum.
- * The boost (src/boost.h) goes on it here, once, with the limiter it has
- * always had (src/eqdsp.h), and never on the interface's sounds or the menu
- * music. A game or a song alone comes out as its own program made it before
- * there was a mix, sample for sample. */
+/* What the volume keys mean by the sound: the game and the music. Each of the
+ * two goes through the boost (src/boost.h) by itself, with the limiter it has
+ * always had (src/eqdsp.h), and so comes out as its own program made it before
+ * there was a mix, sample for sample. The game's level is taken after that.
+ * The boost never goes on the sum: it works by how loud a sound is, and would
+ * lift a game turned down under a quiet song back to the ceiling, and the
+ * limiter would then take the song down with it. The interface's sounds and
+ * the menu music have no boost. */
 typedef struct {
 	eq_state eq;
-	bool     live;    /* the game or song still has a tail at the device */
-	bool     gap;     /* the worker ran out of program frames */
-	long     after;   /* non-program frames written after the tail */
-	int      post;    /* the speaker's headroom for a game alone, after the
-	                   * limiter as its own port applies it, 1/32768ths */
+	bool     live;    /* it still has a tail at the device */
+	bool     gap;     /* the worker ran out of its frames */
+	long     after;   /* frames of other sources written after the tail */
 	int      wet;     /* how much of the limiter is heard without a boost:
-	                   * all of it while two sound, none for one */
+	                   * all of it while more than one sounds, none for one */
+} voice;
+
+typedef struct {
+	voice    game, song;
+	int      level;   /* the game's, after its limiter: the speaker's headroom,
+	                   * as its own port applies it, and Game Volume under a
+	                   * song, 1/32768ths */
+	eq_state sum;     /* the limiter of the two together, which has no boost */
+	int      low;     /* how far its ceiling has come down from full scale to
+	                   * EQ_LIM_T, 1/32768ths: a sound alone may be over that */
 } program;
 
-
-static void program_run(program *p, int32_t *acc, unsigned n, int db, bool two, int post)
+/* A game or a song, alone. `many`: it is a sum already, of a program's lines */
+static void voice_run(voice *v, int32_t *acc, unsigned n, int db, bool many)
 {
 	float f[2 * MIX_PERIOD];
 
-	if (p->live) eq_gain(&p->eq, db);
+	if (v->live) eq_gain(&v->eq, db);
 	else {
-		eq_init(&p->eq, (int)MIX_RATE);
-		eq_gain_jump(&p->eq, db);
-		p->post = post;
-		p->wet = 0;
+		eq_init(&v->eq, (int)MIX_RATE);
+		eq_gain_jump(&v->eq, db);
+		v->wet = 0;
 	}
-	p->live = true;
-	if (eq_gain_active(&p->eq)) {
+	v->live = true;
+	if (eq_gain_active(&v->eq)) {
 		for (unsigned i = 0; i < 2 * n; i++) f[i] = (float)acc[i];
-		eq_gain_run(&p->eq, f, (int)n);
+		eq_gain_run(&v->eq, f, (int)n);
 		for (unsigned i = 0; i < 2 * n; i++) acc[i] = eq_s16(f[i]);
-		p->wet = PCMMIX_UNITY;
-	} else if (two || p->wet) {
-		if (!p->wet) p->eq.lim = 0;
+		v->wet = PCMMIX_UNITY;
+	} else if (many || v->wet) {
+		if (!v->wet) v->eq.lim = 0;
 		for (unsigned i = 0; i < 2 * n; i++) f[i] = (float)acc[i];
-		eq_gain_run(&p->eq, f, (int)n);
+		eq_gain_run(&v->eq, f, (int)n);
 		for (unsigned i = 0; i < n; i++) {
-			p->wet = toward(p->wet, two ? PCMMIX_UNITY : 0);
+			v->wet = toward(v->wet, many ? PCMMIX_UNITY : 0);
 			for (unsigned c = 2 * i; c < 2 * i + 2; c++)
-				acc[c] += (int)((int64_t)(eq_s16(f[c]) - acc[c]) * p->wet / PCMMIX_UNITY);
+				acc[c] += (int)((int64_t)(eq_s16(f[c]) - acc[c]) * v->wet / PCMMIX_UNITY);
 		}
 	}
-	if (p->post == PCMMIX_UNITY && post == PCMMIX_UNITY) return;
+}
+
+/* The game, then its level. False while nothing of it is heard: a game that
+ * is off under a song costs no boost. */
+static bool game_run(program *p, int32_t *acc, unsigned n, int db, bool many, int level)
+{
+	if (!p->game.live) p->level = level;
+	if (!p->level) {
+		p->game.live = !level;      /* from silence its envelope starts anew */
+		if (!level) return false;
+	}
+	voice_run(&p->game, acc, n, db, many);
+	if (p->level == PCMMIX_UNITY && level == PCMMIX_UNITY) return true;
 	for (unsigned i = 0; i < n; i++) {
-		p->post = toward(p->post, post);
-		acc[2*i]     = (int32_t)((int64_t)acc[2*i] * p->post / PCMMIX_UNITY);
-		acc[2*i + 1] = (int32_t)((int64_t)acc[2*i + 1] * p->post / PCMMIX_UNITY);
+		p->level = toward(p->level, level);
+		acc[2*i]     = (int32_t)((int64_t)acc[2*i] * p->level / PCMMIX_UNITY);
+		acc[2*i + 1] = (int32_t)((int64_t)acc[2*i + 1] * p->level / PCMMIX_UNITY);
+	}
+	return true;
+}
+
+/* The two together, held under the ceiling each of them has. The limiter is
+ * whole from the first sample of the second sound, whose sum with the first
+ * can be over full scale at once. Its ceiling comes down from there, and goes
+ * back when one is left, which is whole again a period later: then it lets go
+ * in MIX_PERIOD and not in EQ_LIM_REL_MS. It ends when it holds nothing back. */
+static void sum_run(program *p, int32_t *acc, unsigned n, bool two)
+{
+	float f[2 * MIX_PERIOD], top[MIX_PERIOD];
+	const float open = 32767.0f / EQ_LIM_T - 1.0f;
+
+	if (!two && !p->low && p->sum.lim <= EQ_LIM_T) return;
+	if (!p->sum.rate) eq_init(&p->sum, (int)MIX_RATE);
+	p->sum.lim_rel = expf(-1.0f / (two ? EQ_LIM_REL_MS * (MIX_RATE / 1000) : MIX_PERIOD));
+	for (unsigned i = 0; i < n; i++) {
+		p->low = toward(p->low, two ? PCMMIX_UNITY : 0);
+		top[i] = 1.0f + open * (float)(PCMMIX_UNITY - p->low) / PCMMIX_UNITY;
+		f[2*i]     = (float)acc[2*i] / top[i];
+		f[2*i + 1] = (float)acc[2*i + 1] / top[i];
+	}
+	eq_gain_run(&p->sum, f, (int)n);
+	for (unsigned i = 0; i < n; i++) {
+		acc[2*i]     = eq_s16(f[2*i] * top[i]);
+		acc[2*i + 1] = eq_s16(f[2*i + 1] * top[i]);
 	}
 }
 
@@ -347,9 +396,30 @@ static void speaker_run(tune_follow *t, int32_t *acc, unsigned n)
 }
 
 /* A negative delay means the device cannot tell, not that it drained. */
-static bool drained(const program *prog, long delay)
+static bool drained(const voice *v, long delay)
 {
-	return delay >= 0 && delay <= prog->after;
+	return delay >= 0 && delay <= v->after;
+}
+
+/* A producer can run one period at a time. Only a gap that reached the device
+ * starts a new gain and limiter envelope. The other sounds in the device
+ * queue do not extend that tail. */
+static void voice_next(voice *v, unsigned n, pcm_out *out)
+{
+	if (n && v->live && v->gap && drained(v, pcm_out_delay(out))) v->live = false;
+}
+
+/* `n` of the `frames` that go to the device are this one's */
+static void voice_written(voice *v, unsigned n, unsigned frames)
+{
+	if (n) v->after = frames - n;
+	else if (v->live) v->after += frames;
+	v->gap = n < frames || !n;
+}
+
+static bool in_sound(const program *p)
+{
+	return (p->game.live && !p->game.gap) || (p->song.live && !p->song.gap);
 }
 
 enum rendered { WRITE_FAILED, NO_FRAMES, WROTE_FRAMES };
@@ -358,9 +428,11 @@ static enum rendered render_lines(struct pollfd *fds, input *inputs, int count, 
                                   program *prog, tune_follow *tune, int *gain, const mix_request *route)
 {
 	const bool local = !strcmp(route->device, "default");
-	int32_t acc[2 * MIX_PERIOD] = { 0 }, both[2 * MIX_PERIOD] = { 0 }, menu[2 * MIX_PERIOD] = { 0 };
+	int32_t acc[2 * MIX_PERIOD] = { 0 }, both[2 * MIX_PERIOD] = { 0 };
+	int32_t game[2 * MIX_PERIOD] = { 0 }, menu[2 * MIX_PERIOD] = { 0 };
 	int16_t pcm[2 * MIX_PERIOD];
-	unsigned frames = 0, sounding = 0, tuned = 0;   /* tuned: the menu music's frames too */
+	unsigned frames = 0, played = 0, sung = 0;   /* the game's and the song's share of them */
+	unsigned tuned = 0;                          /* and theirs with the menu music's */
 	bool music = false;
 	unsigned games = 0;
 	int db = 0, head = PCMMIX_UNITY;
@@ -381,8 +453,9 @@ static enum rendered render_lines(struct pollfd *fds, input *inputs, int count, 
 		if (in->source == MIX_PLAYER && (n || MIX_LOAD(&in->q->playing))) music = true;
 		if ((in->source == MIX_PLAYER || in->source == MIX_GAME || in->source == MIX_PCM) && in->used) {
 			int b = MIX_LOAD(&in->q->boost);
+			unsigned *share = in->source == MIX_PLAYER ? &sung : &played;
 			if (b > db) db = b;
-			if (in->used > sounding) sounding = in->used;
+			if (in->used > *share) *share = in->used;
 		}
 		if (in->source == MIX_MENU && in->used > tuned) tuned = in->used;
 	}
@@ -391,27 +464,34 @@ static enum rendered render_lines(struct pollfd *fds, input *inputs, int count, 
 		if (!in->used) continue;
 		int own = local ? (int)lrintf(in->local_gain * PCMMIX_UNITY) : PCMMIX_UNITY;
 		if (in->source == MIX_GAME || in->source == MIX_PCM) {
-			/* Alone, a game is whole and its headroom comes after the
-			 * limiter. With a song it takes its level, and the headroom
-			 * is its own: the song has none. */
-			int target = music ? (int)((int64_t)own * route->game / MIX_LEVELS) : PCMMIX_UNITY;
-			if (!music) head = own;
-			if (target || (in->started && in->gain)) games++;
-			add_source(in, &in->end, in->used, both, target);
+			/* Whole here: its level and the speaker's headroom, which the
+			 * song has none of, come after its limiter (game_run) */
+			head = own;
+			games++;
+			add_source(in, &in->end, in->used, game, PCMMIX_UNITY);
 		} else {
 			add_source(in, &in->end, in->used, in->source == MIX_PLAYER ? both : in->source == MIX_MENU ? menu : acc, own);
 		}
 	}
+	const unsigned sounding = played > sung ? played : sung;
 	if (sounding) {
-		/* A producer can run one period at a time. Only a gap that
-		 * reached the device starts a new gain and limiter envelope.
-		 * Menu sounds in the device queue do not extend that tail. */
-		if (prog->live && prog->gap && drained(prog, pcm_out_delay(out)))
-			prog->live = false;
-		program_run(prog, both, sounding, db, games + music > 1, head);
-		prog->after = frames - sounding;
-	} else if (prog->live) prog->after += frames;
-	prog->gap = !sounding || frames > sounding;
+		voice_next(&prog->game, played, out);
+		voice_next(&prog->song, sung, out);
+		if (!prog->game.live && !prog->song.live) {
+			prog->low = 0;
+			prog->sum.lim = 0;
+		}
+		/* A game that is late for a period is still heard with the song */
+		bool heard = prog->game.live && prog->level;
+		if (played) heard = game_run(prog, game, played, db, games > 1,
+		                             music ? (int)((int64_t)head * route->game / MIX_LEVELS) : head);
+		if (sung) voice_run(&prog->song, both, sung, db, false);
+		if (played && heard)
+			for (unsigned i = 0; i < 2 * played; i++) both[i] += game[i];
+		sum_run(prog, both, sounding, heard && music);
+	}
+	voice_written(&prog->game, played, frames);
+	voice_written(&prog->song, sung, frames);
 	if (sounding > tuned) tuned = sounding;
 	if (tuned) {
 		for (unsigned i = 0; i < 2 * tuned; i++) both[i] += menu[i];
@@ -431,7 +511,8 @@ static enum rendered render_lines(struct pollfd *fds, input *inputs, int count, 
 	pcmmix_out(acc, pcm, (int)frames, gain, ceiling, RAMP_STEP);
 	if (frames && !pcm_out_write(out, pcm, (int)frames)) return WRITE_FAILED;
 	long delay = pcm_out_delay(out);
-	if (!sounding && drained(prog, delay)) prog->live = false;
+	if (!played && drained(&prog->game, delay)) prog->game.live = false;
+	if (!sung && drained(&prog->song, delay)) prog->song.live = false;
 	uint64_t now = mix_clock();
 	for (int i = 1; i < count; i++) {
 		mix_ring *q = inputs[i].q;
@@ -628,10 +709,10 @@ int mix_worker(int listener)
 		}
 		if (!failed && (!busy || !route.device[0])) {
 			busy = false;
-			prog.gap = true;
+			prog.game.gap = prog.song.gap = true;
 			if (out.pcm && mix_clock() - last >= MIX_LINGER_MS * (uint64_t)(MIX_RATE / 1000)) {
 				pcm_out_close(&out, true);
-				prog.live = false;
+				prog.game.live = prog.song.live = false;
 			}
 			continue;
 		}
@@ -648,7 +729,7 @@ int mix_worker(int listener)
 			failed = true;
 		}
 		if (!failed) {
-			const bool running = prog.live && !prog.gap;
+			const bool running = in_sound(&prog);
 			enum rendered result = render_lines(fds, inputs, slots, &out, &prog, &tune, &gain, &route);
 			if (result == WROTE_FRAMES) {
 				recovering = false;
@@ -663,7 +744,7 @@ int mix_worker(int listener)
 			recovering = true;
 			if (out.pcm) pcm_out_close(&out, false);
 			gain = 0;
-			prog.live = false;
+			prog.game.live = prog.song.live = false;
 			/* One failure for the whole route. Wake all writers. Never
 			 * open a private speaker for one failed headset input. */
 			for (int i = 1; i < slots; i++) {

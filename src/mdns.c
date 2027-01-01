@@ -710,7 +710,12 @@ fail:
 
 unsigned mdns_take_idle(const char *addr)
 {
-	if (g.on || !mdns_start("wlan0", addr, true)) return 0;
+	return mdns_take_idle_on("wlan0", addr, true);
+}
+
+unsigned mdns_take_idle_on(const char *ifname, const char *addr, bool probe)
+{
+	if (g.on || !mdns_start(ifname, addr, probe)) return 0;
 	if (!++g_serial) ++g_serial;
 	g_claim = g_serial;
 	return g_claim;

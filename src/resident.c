@@ -110,11 +110,14 @@ static char d_refused[1024];
 static bool d_refused_new;       /* not said over the game yet */
 /* A frame of the game's has reached the panel since the launcher let it go
  * (Diatom's SHOWN, plat_resident_shown): taken by dline the same way */
-static bool d_shown;
+static bool d_shown, d_has_picture, d_multiplayer;
+bool plat_resident_multiplayer(void) { return d_multiplayer; }
+bool plat_resident_has_picture(void) { return d_has_picture; }
 /* Whether this Diatom says it at all (READY's shown=1). One from before it,
  * beside this launcher in a folder whose copy was cut short, never does: its
  * RUNNING is taken instead, or a recording would keep the game black. */
 static bool d_says_shown;
+static bool d_temporary, d_radio;
 static bool d_begins;                 /* READY's begins=1 (plat_resident_begins) */
 static bool d_left_none;         /* its EXIT said state=none */
 static bool d_stylus, d_swap;
@@ -175,11 +178,29 @@ static bool d_refused_take(void)
 static bool d_shown_take(void)
 {
 	if (dused < 6 || strncmp(dbuf, "SHOWN\n", 6)) return false;
-	d_shown = true;
+	d_shown = d_has_picture = true;
 	memmove(dbuf, dbuf + 6, dused - 6);
 	dused -= 6;
 	return true;
 }
+
+/* A live core can report a multiplayer request between any two
+ * answers. Keep it even if a synchronous reader gets the line first. */
+static bool d_multiplayer_take(void)
+{
+	static const char event[] = "MULTIPLAYER\n";
+	const size_t len = sizeof event - 1;
+	if (dused < len || memcmp(dbuf, event, len)) return false;
+	if (plat_resident_started()) d_multiplayer = true;
+	dused -= len;
+	memmove(dbuf, dbuf + len, dused);
+	return true;
+}
+
+/* Any reader may see the reply. Leave the line intact for that reader,
+ * especially an error, which still belongs in the normal diagnostics. */
+static void (*d_on_overlay)(bool accepted);
+void plat_resident_on_overlay(void (*fn)(bool)) { d_on_overlay = fn; }
 
 /* One line, or NULL after timeout_ms with nothing complete. -1 blocks. */
 static char *dline(int timeout_ms)
@@ -191,7 +212,7 @@ static char *dline(int timeout_ms)
 		ssize_t n;
 		char *nl;
 
-		while (d_refused_take() || d_shown_take()) { }
+		while (d_refused_take() || d_shown_take() || d_multiplayer_take()) { }
 		nl = memchr(dbuf, '\n', dused);
 		if (nl) {
 			size_t len = (size_t)(nl - dbuf);
@@ -200,6 +221,11 @@ static char *dline(int timeout_ms)
 			out[len] = '\0';
 			memmove(dbuf, nl + 1, dused - (size_t)(nl - dbuf) - 1);
 			dused -= (size_t)(nl - dbuf) + 1;
+			if (d_on_overlay) {
+				if (!strcmp(out, "OVERLAID")) d_on_overlay(true);
+				else if (!strncmp(out, "ERROR\tcode=bad_overlay\t", sizeof "ERROR\tcode=bad_overlay\t" - 1))
+					d_on_overlay(false);
+			}
 			return out;
 		}
 		if (dsock < 0) return NULL;
@@ -218,7 +244,7 @@ static const char *dpeek(int timeout_ms)
 		struct pollfd p = { dsock, POLLIN, 0 };
 		ssize_t n;
 
-		while (d_refused_take() || d_shown_take()) { }
+		while (d_refused_take() || d_shown_take() || d_multiplayer_take()) { }
 		if (memchr(dbuf, '\n', dused)) return dbuf;
 		if (dsock < 0) return NULL;
 		if (poll(&p, 1, timeout_ms) <= 0) return NULL;
@@ -322,6 +348,10 @@ static bool dconnect(void)
 	while ((l = dline(400))) {
 		if (strncmp(l, "READY", 5) == 0) {
 			d_says_shown = strstr(l, "\tshown=1") != NULL;
+			const char *temp = strstr(l, "\ttemporary=1");
+			d_temporary = temp && (temp[12] == 0 || temp[12] == '\t');
+			const char *radio = strstr(l, "\tradio=1");
+			d_radio = radio && (radio[8] == 0 || radio[8] == '\t');
 			d_begins = strstr(l, "\tbegins=1") != NULL;
 			if (strstr(l, "state=running")) {
 				unsigned t0 = plat_now_ms();
@@ -407,13 +437,13 @@ static bool d_starting(void)
 /* Like launch.sh's start_resident, including the hook after the base
  * ALSA setup. Keep that hook out of the launcher and the output worker.
  * Make the environment for this child only, before its fork. */
-static long resident_spawn(char *const argv[])
+static long diatom_spawn(char *const argv[], const char *dir)
 {
 	const char *base = getenv("ALSA_CONFIG_PATH");
 	const char *extra[3] = { "ZYPEROS_MIX_PCM=1" };
 	char path[1024];
 
-	if (!mix_pcm_enabled()) return plat_spawn_detached_pid(argv, NULL, P_ROOT);
+	if (!mix_pcm_enabled()) return dir ? plat_run(argv, NULL, dir) : plat_spawn_detached_pid(argv, NULL, P_ROOT);
 	int n = snprintf(path, sizeof path, "ALSA_CONFIG_PATH=%s:/tmp/zyperos_game.hook",
 	                 base && *base ? base : "/usr/share/alsa/alsa.conf");
 	if (n < 0 || (size_t)n >= sizeof path) {
@@ -421,28 +451,46 @@ static long resident_spawn(char *const argv[])
 		return -1;
 	}
 	extra[1] = path;
-	return plat_spawn_detached_pid(argv, extra, P_ROOT);
+	return dir ? plat_run(argv, extra, dir) : plat_spawn_detached_pid(argv, extra, P_ROOT);
+}
+
+/* Only the validated, idle resident can own these display resources. */
+static bool resident_stop(void)
+{
+	pid_t pid = diatom_pid(NULL);
+	dclose();
+	d_started = 0;
+	if (pid <= 0) return true;
+	if (kill(pid, SIGTERM) && errno != ESRCH) return false;
+	if (plat_resident_wait_gone(3000)) return true;
+	if (diatom_pid(NULL) != pid || (kill(pid, SIGKILL) && errno != ESRCH)) return false;
+	return plat_resident_wait_gone(1000);
+}
+
+int plat_multiplayer_run(char *const argv[], const char *dir)
+{
+	bool restart = diatom_pid(NULL) > 0;
+	if (!resident_stop()) return -1;
+	device_display_release();
+	int status = (int)diatom_spawn(argv, dir);
+	device_display_take();
+	device_levels_forget();
+	if (restart && !plat_run_power_pressed() && !plat_terminating()) plat_resident_restart();
+	return status;
 }
 
 void plat_resident_restart(void)
 {
 	char elf[512], save[512], bios[512], cores[512];
 	char *argv[12];
-	pid_t pid;
 	long started;
 	const char *sock;
 
-	pid = diatom_pid(NULL);
-	dclose();
-	d_started = 0;
-	if (pid > 0) {
-		kill(pid, SIGTERM);
-		if (!plat_resident_wait_gone(3000)) {
-			kill(pid, SIGKILL);
-			plat_resident_wait_gone(1000);
-		}
-	}
-
+	/* One that the card holds in the kernel ends late, even killed: a new
+	 * one starts all the same, for the game that waits for it. Only a match
+	 * needs the display free of it (plat_multiplayer_run). */
+	if (!resident_stop())
+		fprintf(stderr, "resident emulator: one is still there; another is started\n");
 	snprintf(elf, sizeof elf, "%s/diatom", P_ROOT);
 	if (access(elf, X_OK) != 0) return;
 	sock = plat_resident_socket();
@@ -459,7 +507,7 @@ void plat_resident_restart(void)
 	argv[9] = (char *)"--language";
 	argv[10] = (char *)lang_code(i18n_lang());
 	argv[11] = NULL;
-	started = resident_spawn(argv);
+	started = diatom_spawn(argv, NULL);
 	d_started = started;
 	d_started_at = plat_now_ms();
 	if (started <= 0)
@@ -756,7 +804,7 @@ const char *plat_resident_error(void) { return d_errcode; }
  * (bad_option) - and the game goes on. */
 static bool d_ends_start(const char *code)
 {
-	static const char *const ends[] = { "core_load", "core_missing", "bios_missing", "rom_unreadable", "crash" };
+	static const char *const ends[] = { "core_load", "core_missing", "bios_missing", "rom_unreadable", "temporary", "radio", "crash" };
 	size_t i;
 
 	for (i = 0; i < sizeof ends / sizeof ends[0]; i++)
@@ -815,6 +863,7 @@ bool plat_resident_send(const plat_game_run *run)
 	 * diatom_wait, because the launcher re-enters that after every in-game
 	 * menu and the answer must survive those. */
 	d_got_running = 0;
+	d_multiplayer = d_has_picture = false;
 	d_start_err_set = 0;
 	d_errcode[0] = '\0';
 	d_vk_crashed = false;
@@ -834,6 +883,13 @@ bool plat_resident_send(const plat_game_run *run)
 		 * send a game into nothing - which failed the first launch after
 		 * Diatom restarted, or after something displaced this connection. */
 		if (!dconnect()) return false;
+		/* The drain above can replace a dead resident. A new connection
+		 * must itself promise save isolation, even if the old one did. */
+		if ((strstr(d_run_keys, "temporary=1") && !plat_resident_temporary()) ||
+		    (strstr(d_run_keys, "\tradio=") && !plat_resident_radio())) {
+			d_run_keys[0] = '\0';
+			return false;
+		}
 		d_preview[0] = '\0';
 		d_rect_known = false;
 		d_pend_vol = d_pend_bri = -1;
@@ -1277,6 +1333,8 @@ bool plat_resident_refused(char *out, size_t n)
 	return true;
 }
 
+bool plat_resident_radio(void) { return dsock >= 0 && d_radio; }
+bool plat_resident_temporary(void) { return dsock >= 0 && d_temporary; }
 bool plat_resident_begins(void) { return d_begins; }
 long plat_resident_rec_ms(void) { return d_rec_ms; }
 
@@ -1350,7 +1408,12 @@ bool plat_resident_sync_screens(int timeout_ms)
 
 	if (dsock < 0) return false;
 	while ((int)(SDL_GetTicks() - t0) < timeout_ms) {
-		l = dline(timeout_ms);
+		/* A DS peer can leave even while paused. Preserve its EXIT
+		 * for plat_resident_wait rather than consuming it as a reply. */
+		int left = timeout_ms - (int)(SDL_GetTicks() - t0);
+		const char *next = dpeek(left > 0 ? left : 0);
+		if (!next || !strncmp(next, "EXIT", 4)) break;
+		l = dline(0);
 		if (!l) break;
 		if (strncmp(l, "SCREENS\t", 8) == 0) { d_note_screens(l); return true; }
 		if (strncmp(l, "STYLUS\t", 7) == 0) { d_note_stylus(l); return true; }
@@ -1521,7 +1584,8 @@ static void d_power_hold(bool done)
 }
 
 /* The last game's EXIT said reason=crash: the resident died with it */
-static bool d_crashed;
+static bool d_crashed, d_linklost;
+bool plat_resident_linklost(void) { return d_linklost; }
 
 bool plat_resident_crashed(void) { return d_crashed; }
 
@@ -1607,7 +1671,7 @@ static int diatom_wait(void)
 
 	d_hold_told = false;
 	d_power_hold(power);
-	d_crashed = false;
+	d_crashed = d_linklost = false;
 	gamestall_begin(&stall);
 
 	for (;;) {
@@ -1651,7 +1715,7 @@ static int diatom_wait(void)
 				if (!said) fprintf(stderr, "start: the first game runs, %u ms after the kernel's start\n",
 				                   lid_boot_ms());
 				said = true;
-				if (!d_says_shown) d_shown = true;
+				if (!d_says_shown) d_shown = d_has_picture = true;
 			}
 			/* The menu is the launcher's, and so are the levels while it is
 			 * up: taken at PAUSED as at EXIT. Taken only at EXIT, a press in
@@ -1690,7 +1754,7 @@ static int diatom_wait(void)
 
 					plat_input_from(u ? strtoull(u + 4, NULL, 10) : 0);
 				}
-				d_shown = false;        /* the launcher draws from here */
+				d_shown = d_has_picture = false;        /* the launcher draws from here */
 				d_apply_levels();
 				return RES_PAUSED;
 			}
@@ -1834,6 +1898,7 @@ static int diatom_wait(void)
 				 * exit says nothing about the interesting ones. */
 				if (strncmp(l, "EXIT\treason=user", 16) != 0)
 					fprintf(stderr, "diatom: %s\n", l);
+				d_linklost = strstr(l, "reason=linklost") != NULL;
 				d_crashed = strstr(l, "reason=crash") != NULL;
 				if (d_crashed) d_note_vulkan(l);
 				d_left_none = strstr(l, "\tstate=none") != NULL;

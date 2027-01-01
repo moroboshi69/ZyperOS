@@ -1,0 +1,841 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* One handheld session. The launcher supplies only local paths and keeps
+ * stdin open. WAIT, PAIR digits, TITLE name, SEND/TAKE bytes, READY system.
+ * PAIR and SEND/TAKE require explicit approval. LOBBY is the verified start barrier. The private directory
+ * and Diatom process belong to the launcher. No persistent keys or saves. */
+#include "profiles.h"
+#include "n64.h"
+#include "peer.h"
+#include "radio.h"
+#include "phone.h"
+#include "room.h"
+#include "cartridge.h"
+#include "cableid.h"
+#include "diatom.h"
+
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <ifaddrs.h>
+#include <limits.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <time.h>
+#include <unistd.h>
+#include <zlib.h>
+#include <openssl/evp.h>
+#include <openssl/rand.h>
+
+enum { ROOMS = 4, PORT = 56396, SETUP_MS = 120000, FIND_MS = 1000, PROBE = 16, TITLE = 64 };
+
+static struct {
+	bool host, nearby, phone, explicit_port;
+	const char *web, *lang, *label;
+	const char *relay;
+	const char *dir, *rom, *core, *cores, *library;
+	unsigned system, port;
+	struct in_addr own, other, mask;
+} cfg;
+
+/* The expected cartridge, from this session's paired host. The CRC is
+ * only a fast local ZIP index filter. The full SHA-256 decides identity. */
+static struct {
+	char title[TITLE];
+	uint32_t size, crc;
+	uint8_t sha[32];
+} wanted;
+
+static struct sockaddr_un local = { .sun_family = AF_UNIX };
+static char game_path[PATH_MAX];
+static volatile sig_atomic_t own_game, own_socket;
+
+static void cleanup(void)
+{
+	radio_cartridge_close();
+	if (own_socket) unlink(local.sun_path);
+	if (own_game) unlink(game_path);
+}
+
+static void cancel(int sig)
+{
+	(void)sig;
+	cleanup();
+	_exit(0);
+}
+
+static int64_t now(void)
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+/* Every network wait includes the launcher pipe. A reply outside a prompt
+ * cannot be saved up as approval for the next one. */
+static int wait_until(int fd, short events, int second, int64_t end)
+{
+	struct pollfd p[] = { { fd, events, 0 }, { second, POLLIN, 0 }, { STDIN_FILENO, POLLIN, 0 } };
+	for (;;) {
+		int64_t left = end - now();
+		if (left <= 0) return 0;
+		int n = poll(p, 3, (int)left);
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) return n;
+		if (p[2].revents)
+			return fd == -1 && second >= 0 && cfg.nearby && p[2].revents == POLLIN ? 3 : -1;
+		if (p[0].revents & events) return 1;
+		return p[1].revents & POLLIN ? 2 : -1;
+	}
+}
+
+static bool ask(const char *prompt, size_t value)
+{
+	struct pollfd p = { STDIN_FILENO, POLLIN, 0 };
+	char line[5];
+	size_t used = 0;
+	int64_t end = now() + SETUP_MS;
+	if (poll(&p, 1, 0) != 0) return false;
+	bool pairing = !strcmp(prompt, "PAIR");
+	bool lobby = !strcmp(prompt, "LOBBY");
+	if (lobby) printf("LOBBY %s\n", zn_profiles[value].tag);
+	else if (pairing) printf("PAIR %08zu\n", value);
+	else printf("%s %zu\n", prompt, value);
+	while (used < sizeof line && (lobby ? peer_wait_lobby(end) : peer_wait_answer(pairing, end))) {
+		ssize_t n = read(STDIN_FILENO, line + used, sizeof line - used);
+		if (n <= 0) return false;
+		used += (size_t)n;
+		if (memchr(line, '\n', used)) return used == 4 && !memcmp(line, "YES\n", 4);
+	}
+	return false;
+}
+
+static bool confirm(unsigned code) { return ask("PAIR", code); }
+static bool approve(bool sending, size_t n, const uint8_t hash[32])
+{
+	if (n != wanted.size || memcmp(hash, wanted.sha, sizeof wanted.sha)) return false;
+	return ask(sending ? "SEND" : "TAKE", n);
+}
+
+/* The addresses are IPv4 in network order. Discovery is a hint, never
+ * authority to disclose a game. Accept only the selected local subnet. */
+static bool local_ip(struct in_addr a)
+{
+	uint32_t ip = ntohl(a.s_addr);
+	return ip >> 24 == 127 || ip >> 24 == 10 || ip >> 20 == 0xac1 ||
+	       ip >> 16 == 0xc0a8 || ip >> 16 == 0xa9fe;
+}
+
+static bool eligible(struct in_addr a)
+{
+	return local_ip(a) && !((a.s_addr ^ cfg.own.s_addr) & cfg.mask.s_addr) &&
+	       (!cfg.other.s_addr || a.s_addr == cfg.other.s_addr);
+}
+
+static bool network(void)
+{
+	struct ifaddrs *list;
+	if (!local_ip(cfg.own) || getifaddrs(&list)) return false;
+	for (struct ifaddrs *it = list; it; it = it->ifa_next) {
+		if (!it->ifa_addr || !it->ifa_netmask || it->ifa_addr->sa_family != AF_INET) continue;
+		if (((struct sockaddr_in *)it->ifa_addr)->sin_addr.s_addr != cfg.own.s_addr) continue;
+		cfg.mask = ((struct sockaddr_in *)it->ifa_netmask)->sin_addr;
+		break;
+	}
+	freeifaddrs(list);
+	return cfg.mask.s_addr && (!cfg.other.s_addr || eligible(cfg.other));
+}
+
+static int bound(int type, struct in_addr ip, unsigned port)
+{
+	struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr = ip };
+	int fd = socket(AF_INET, type, 0), one = 1;
+	if (fd < 0) return -1;
+	if ((type == SOCK_STREAM && setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one)) ||
+	    fcntl(fd, F_SETFL, O_NONBLOCK) || bind(fd, (struct sockaddr *)&a, sizeof a)) {
+		close(fd);
+		return -1;
+	}
+	return fd;
+}
+
+/* Only the selected address gets TCP. Recheck the channel code even on
+ * USB or a private relay. */
+static int connect_to(int tcp, struct sockaddr_in *a, int64_t end)
+{
+	int error;
+	socklen_t size = sizeof error;
+	if (connect(tcp, (struct sockaddr *)a, sizeof *a) &&
+	    (errno != EINPROGRESS || wait_until(tcp, POLLOUT, -1, end) != 1 ||
+	     getsockopt(tcp, SOL_SOCKET, SO_ERROR, &error, &size) || error)) return -1;
+	return tcp;
+}
+
+static size_t character(const uint8_t *b, size_t n);
+static void title(uint8_t out[TITLE], const char *path);
+
+static bool valid_title(const uint8_t *label, size_t n)
+{
+	if (!n || n >= TITLE) return false;
+	for (size_t i = 0; i < n;) {
+		size_t width = character(label + i, n - i);
+		if (!width) return false;
+		i += width;
+	}
+	return true;
+}
+
+/* A library display name can contain periods. Copy only whole characters,
+ * and fall back to the basename if the label resembles a path or includes
+ * control bytes. Never turn a label into a path. */
+static void display_title(uint8_t out[TITLE])
+{
+	if ((cfg.nearby || cfg.phone) && cfg.label && *cfg.label) {
+		const uint8_t *label = (const uint8_t *)cfg.label;
+		size_t size = strlen(cfg.label), i = 0, kept = 0;
+		bool visible = false;
+		while (i < size) {
+			size_t width = character(label + i, size - i);
+			if (!width) break;
+			if (i + width < TITLE) {
+				kept = i + width;
+				if (label[i] != ' ') visible = true;
+			}
+			i += width;
+		}
+		if (i == size && visible) {
+			memcpy(out, label, kept);
+			out[kept] = 0;
+			return;
+		}
+	}
+	title(out, cfg.rom);
+}
+
+/* Only Nearby uses ZND3. Its 16-byte discovery probe contains no game
+ * information. Unicast ZNH3 replies carry the same nonce, two bytes for
+ * the room, one for the system and just the UTF-8 stem, without padding.
+ * Keep the direct USB ZND1/ZNH1 exchange unchanged. */
+static int find_peer(void)
+{
+	struct sockaddr_in target = { .sin_family = AF_INET, .sin_port = htons((uint16_t)cfg.port) };
+	target.sin_addr.s_addr = cfg.other.s_addr ? cfg.other.s_addr : cfg.own.s_addr | ~cfg.mask.s_addr;
+	if (!cfg.other.s_addr && ntohl(cfg.own.s_addr) >> 24 == 127) target.sin_addr = cfg.own;
+	int tcp = bound(SOCK_STREAM, cfg.own, cfg.host ? cfg.port : 0);
+	if (tcp < 0) return -1;
+	int udp = bound(SOCK_DGRAM, cfg.host ? (struct in_addr){0} : cfg.own, cfg.host ? cfg.port : 0);
+	int one = 1, result = -1;
+	uint8_t probe[PROBE] = { 'Z', 'N', 'D', '1' };
+	if (udp < 0 || (cfg.host ? listen(tcp, 1) != 0 :
+	    (setsockopt(udp, SOL_SOCKET, SO_BROADCAST, &one, sizeof one) || RAND_bytes(probe + 4, PROBE - 4) != 1))) goto done;
+	struct {
+		struct sockaddr_in address;
+		uint8_t id;
+		unsigned number, system;
+		int64_t until;
+		char label[TITLE];
+	} rooms[ROOMS] = {0};
+	uint8_t label[TITLE];
+	size_t label_size = 0;
+	unsigned issued = 0;
+	uint16_t room = 0;
+	if (cfg.nearby) {
+		probe[3] = '3';
+		if (cfg.host) {
+			display_title(label);
+			label_size = strlen((const char *)label);
+			if (!label_size) goto done;
+			if (RAND_bytes((uint8_t *)&room, sizeof room) != 1) goto done;
+			room = (uint16_t)(1000 + room % 9000);
+		}
+	}
+	puts("WAIT");
+	if (room) printf("NEAR %u\n", room);
+	int64_t end = now() + SETUP_MS, next = 0;
+	while (now() < end) {
+		if (!cfg.host && now() >= next) {
+			for (unsigned i = 0; i < ROOMS; i++) {
+				if (rooms[i].id && now() >= rooms[i].until) {
+					printf("GONE %03u\n", rooms[i].id);
+					rooms[i].id = 0;
+				}
+			}
+			if (sendto(udp, probe, sizeof probe, 0, (struct sockaddr *)&target, sizeof target) < 0) break;
+			next = now() + FIND_MS;
+		}
+		int r = wait_until(cfg.host ? tcp : -1, POLLIN, udp, !cfg.host && next < end ? next : end);
+		if (r < 0) break;
+		if (!r) continue;
+		if (r == 3) {
+			uint8_t pick;
+			/* A disappearing row must never select its replacement. */
+			if (read(STDIN_FILENO, &pick, 1) != 1 || !pick) break;
+			for (unsigned i = 0; i < ROOMS; i++)
+				if (rooms[i].id == pick && now() < rooms[i].until)
+					result = connect_to(tcp, &rooms[i].address, end);
+			if (result >= 0) tcp = -1;
+			break;
+		}
+		struct sockaddr_in from;
+		socklen_t len = sizeof from;
+		if (r == 1) {
+			int fd = accept(tcp, (struct sockaddr *)&from, &len);
+			if (fd < 0) break;
+			if (!eligible(from.sin_addr)) { close(fd); continue; }
+			result = fd;
+			break;
+		}
+		/* Extra byte so a truncated oversized packet also fails. */
+		uint8_t b[PROBE + 3 + TITLE];
+		ssize_t n = recvfrom(udp, b, sizeof b, 0, (struct sockaddr *)&from, &len);
+		if (n < PROBE || !eligible(from.sin_addr)) continue;
+		if (cfg.host) {
+			if (n != PROBE || memcmp(b, cfg.nearby ? "ZND3" : "ZND1", 4)) continue;
+			b[2] = 'H';
+			b[PROBE] = (uint8_t)(room >> 8);
+			b[PROBE + 1] = (uint8_t)room;
+			b[PROBE + 2] = (uint8_t)cfg.system;
+			if (cfg.nearby) memcpy(b + PROBE + 3, label, label_size);
+			(void)sendto(udp, b, cfg.nearby ? PROBE + 3 + label_size : PROBE, 0,
+			             (struct sockaddr *)&from, len);
+		} else if (from.sin_port == target.sin_port && !memcmp(b, cfg.nearby ? "ZNH3" : "ZNH1", 4) &&
+		           !memcmp(b + 4, probe + 4, PROBE - 4)) {
+			if (cfg.nearby) {
+				if (n <= PROBE + 3 || !valid_title(b + PROBE + 3, (size_t)n - PROBE - 3)) continue;
+				b[n] = 0;
+				const char *name = (const char *)b + PROBE + 3;
+				unsigned number = (unsigned)b[PROBE] << 8 | b[PROBE + 1], id = b[PROBE + 2];
+				if (number < 1000 || number > 9999 || !id || id >= ZN_PROFILE_COUNT) continue;
+				unsigned slot = ROOMS;
+				for (unsigned i = 0; i < ROOMS; i++) {
+					if (!rooms[i].id) { slot = i; continue; }
+					if (rooms[i].address.sin_addr.s_addr != from.sin_addr.s_addr) continue;
+					if (rooms[i].number != number || rooms[i].system != id || strcmp(rooms[i].label, name)) {
+						printf("GONE %03u\n", rooms[i].id);
+						rooms[i].id = 0;
+						slot = i;
+						break;
+					}
+					rooms[i].until = now() + 3500;
+					slot = ROOMS;
+					break;
+				}
+				if (slot == ROOMS || issued == UINT8_MAX) continue;
+				rooms[slot].address = from;
+				rooms[slot].number = number;
+				rooms[slot].system = id;
+				rooms[slot].id = (uint8_t)++issued;
+				rooms[slot].until = now() + 3500;
+				strcpy(rooms[slot].label, name);
+				printf("FOUND %03u %u %s\t%s\n", issued, number, zn_profiles[id].tag, name);
+				continue;
+			}
+			if (n != PROBE) continue;
+			result = connect_to(tcp, &from, end);
+			if (result >= 0) tcp = -1;
+			break;
+		}
+	}
+done:
+	if (udp >= 0) close(udp);
+	if (tcp >= 0) close(tcp);
+	return result;
+}
+
+static bool core_id(const char *path, uint8_t digest[32])
+{
+	struct stat st;
+	unsigned char b[16384];
+	unsigned len;
+	FILE *f = fopen(path, "rb");
+	if (!f) return false;
+	EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+	bool ok = !fstat(fileno(f), &st) && S_ISREG(st.st_mode) && st.st_size > 0 && ctx &&
+	          EVP_DigestInit_ex(ctx, EVP_sha256(), NULL) == 1;
+	while (ok) {
+		size_t n = fread(b, 1, sizeof b, f);
+		if (!n) break;
+		ok = EVP_DigestUpdate(ctx, b, n) == 1;
+	}
+	ok = ok && feof(f) && !ferror(f) && EVP_DigestFinal_ex(ctx, digest, &len) == 1 && len == 32;
+	EVP_MD_CTX_free(ctx);
+	fclose(f);
+	return ok;
+}
+
+static bool cartridge(unsigned system, const void *data, size_t n)
+{
+	if (!data || n > zn_rom_limit(system)) return false;
+	switch (system) {
+	case ZN_NES: return n >= 16 && !memcmp(data, "NES\x1a", 4);
+	case ZN_SNES: return n >= 32768;
+	case ZN_N64: return zn_n64_valid(data, n);
+	case ZN_GBA: return n >= 192;
+	case ZN_GB:
+	case ZN_GBC: return n >= 0x150;
+	default: return false;
+	}
+}
+
+static bool extension(const char *path, unsigned system)
+{
+	const char *ext = strrchr(path, '.');
+	return zn_extension(&zn_profiles[system], ext);
+}
+
+/* A local ZIP goes through the same member selection as the core. Only
+ * the uncompressed cartridge bytes can ever cross the wire. */
+static void *load_local(const char *path, unsigned system, size_t *size)
+{
+	char member[512];
+	struct stat st;
+	void *data = NULL;
+	if (diatom_zip_is(path)) {
+		if (lstat(path, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0) return NULL;
+		if (!diatom_zip_load(path, &data, size, member, sizeof member)) return NULL;
+		path = member;
+	} else {
+		/* Opened first, so the file that is asked is the one that is read:
+		 * never a link, and a pipe is not waited for */
+		int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+		FILE *f = fd < 0 ? NULL : fdopen(fd, "rb");
+		if (!f) {
+			if (fd >= 0) close(fd);
+			return NULL;
+		}
+		bool ok = !fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_size > 0 &&
+		          (uint64_t)st.st_size <= zn_rom_limit(system);
+		if (ok) {
+			*size = (size_t)st.st_size;
+			data = malloc(*size);
+			ok = data && fread(data, 1, *size, f) == *size && fgetc(f) == EOF && !ferror(f);
+		}
+		fclose(f);
+		if (!ok) { free(data); return NULL; }
+	}
+	if ((system == ZN_N64 && !zn_n64_normalize(data, *size)) ||
+	    !cartridge(system, data, *size) || !extension(path, system)) {
+		free(data);
+		return NULL;
+	}
+	return data;
+}
+
+/* Keep whole UTF-8 characters. Strip controls, path separators, line
+ * separators and direction overrides from the one-line display label.
+ * No dependency on the handheld's locale. */
+static size_t character(const uint8_t *b, size_t n)
+{
+	unsigned c = b[0], width;
+	if (c < 128) return c >= 32 && c != 127 && c != '/' && c != '\\';
+	if (c < 0xc2 || c > 0xf4) return 0;
+	width = c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
+	if (width > n) return 0;
+	c &= 0x7fu >> width;
+	for (unsigned i = 1; i < width; i++) {
+		if ((b[i] & 0xc0) != 0x80) return 0;
+		c = (c << 6) | (b[i] & 0x3f);
+	}
+	if (c < 0xa0 || (width == 3 && c < 0x800) || (width == 4 && c < 0x10000) ||
+	    c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff) || c == 0xfeff || c == 0x061c ||
+	    (c >= 0x200b && c <= 0x200f) || (c >= 0x2028 && c <= 0x202e) ||
+	    (c >= 0x2060 && c <= 0x206f)) return 0;
+	return width;
+}
+
+static void title(uint8_t out[TITLE], const char *path)
+{
+	const char *base = strrchr(path, '/');
+	base = base ? base + 1 : path;
+	const char *win = strrchr(base, '\\');
+	if (win) base = win + 1;
+	const char *dot = strrchr(base, '.');
+	size_t n = dot ? (size_t)(dot - base) : strlen(base), used = 0;
+	while (used < n && used < TITLE - 1) {
+		size_t k = character((const uint8_t *)base + used, n - used);
+		if (!k) { out[used++] = '_'; continue; }
+		if (used + k >= TITLE) break;
+		memcpy(out + used, base + used, k);
+		used += k;
+	}
+	out[used] = 0;
+}
+
+/* Keep the title display-only. No path, filename or core supplied by a
+ * remote peer ever reaches a file operation. */
+static unsigned identify(void)
+{
+	uint8_t intro[5 + TITLE] = { 'Z', 'N', 'B', 3 };
+	if (cfg.host) {
+		intro[4] = (uint8_t)cfg.system;
+		display_title(intro + 5);
+		if (!peer_send(intro, sizeof intro)) return 0;
+	} else {
+		if (!peer_recv(intro, sizeof intro) || memcmp(intro, "ZNB\3", 4) ||
+		    intro[4] >= ZN_PROFILE_COUNT || !intro[4] || intro[sizeof intro - 1]) return 0;
+		for (size_t i = 5; i < sizeof intro && intro[i];) {
+			size_t width = character(intro + i, sizeof intro - i);
+			if (!width) return 0;
+			i += width;
+		}
+		memcpy(wanted.title, intro + 5, TITLE);
+		printf("TITLE %s\n", wanted.title);
+	}
+	return intro[4];
+}
+
+/* ZNB3 retains the uncompressed size and CRC-32 (big-endian), then SHA-256.
+ * A guest never sends a library list or the hashes of unrelated games. */
+static bool identity(zn_rom rom, unsigned system)
+{
+	uint8_t info[40];
+	uint32_t n, crc;
+
+	if (cfg.host) {
+		n = htonl((uint32_t)rom.size);
+		crc = htonl((uint32_t)crc32(0, rom.data, (uInt)rom.size));
+		memcpy(info, &n, 4);
+		memcpy(info + 4, &crc, 4);
+		if (EVP_Digest(rom.data, rom.size, info + 8, NULL, EVP_sha256(), NULL) != 1 ||
+		    !peer_send(info, sizeof info)) return false;
+	} else if (!peer_recv(info, sizeof info)) return false;
+	memcpy(&n, info, 4);
+	memcpy(&crc, info + 4, 4);
+	wanted.size = ntohl(n);
+	wanted.crc = ntohl(crc);
+	memcpy(wanted.sha, info + 8, sizeof wanted.sha);
+	return wanted.size && wanted.size <= zn_rom_limit(system);
+}
+
+static uint32_t le32(const uint8_t *p)
+{
+	return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static unsigned le16(const uint8_t *p) { return p[0] | (unsigned)p[1] << 8; }
+
+/* Read just the end record and directory in the common case. A ZIP with
+ * a comment needs the tail scan. Only Diatom ever extracts the member.
+ * The first largest file must have the offered size and CRC. */
+static bool zip_candidate(int fd, off_t length, int64_t end, unsigned system)
+{
+	uint8_t tail[65535 + 22], h[46];
+	if (length < 22 || pread(fd, tail, 22, length - 22) != 22) return false;
+	const uint8_t *eocd = tail;
+	if (le32(tail) != 0x06054b50u) {
+		size_t n = length < (off_t)sizeof tail ? (size_t)length : sizeof tail;
+		if (pread(fd, tail, n, length - (off_t)n) != (ssize_t)n) return false;
+		eocd = NULL;
+		for (size_t i = n - 22 + 1; i-- > 0;)
+			if (le32(tail + i) == 0x06054b50u) { eocd = tail + i; break; }
+		if (!eocd) return false;
+	}
+	unsigned count = le16(eocd + 10);
+	uint64_t at = le32(eocd + 16);
+	bool found = false;
+	for (unsigned i = 0; i < count; i++) {
+		if (now() >= end || at + sizeof h > (uint64_t)length ||
+		    pread(fd, h, sizeof h, (off_t)at) != (ssize_t)sizeof h || le32(h) != 0x02014b50u) return false;
+		unsigned name = le16(h + 28);
+		uint32_t size = le32(h + 24);
+		at += sizeof h + name + le16(h + 30) + le16(h + 32);
+		if (size > wanted.size || at > (uint64_t)length || name >= 512) return false;
+		if (name && !found && size == wanted.size) {
+			/* A swapped N64 dump has a different ZIP CRC. Compare
+			 * SHA-256 after normalization, as for a raw cartridge. */
+			if ((system != ZN_N64 && le32(h + 16) != wanted.crc) || le32(h + 20) > (uint64_t)length ||
+			    le32(h + 20) > compressBound(zn_rom_limit(system)) + 65536u) return false;
+			found = true;
+		}
+	}
+	return found;
+}
+
+/* Accept only canonical absolute files named on this device. Open once,
+ * use the same descriptor for the directory scan and the extraction.
+ * Ignore a removed card, a bad archive or a symlink. */
+static void *candidate(const char *path, unsigned system, int64_t end)
+{
+	struct stat st;
+	char resolved[PATH_MAX], member[512], source[64];
+	bool zip = diatom_zip_is(path);
+	if ((!zip && !extension(path, system)) || !realpath(path, resolved) || strcmp(resolved, path)) return NULL;
+	int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+	if (fd < 0) return NULL;
+	void *data = NULL;
+	size_t n = 0;
+	if (fstat(fd, &st) || !S_ISREG(st.st_mode)) goto done;
+	if (zip) {
+		if (!zip_candidate(fd, st.st_size, end, system)) goto done;
+#ifdef __linux__
+		snprintf(source, sizeof source, "/proc/self/fd/%d", fd);
+#else
+		snprintf(source, sizeof source, "/dev/fd/%d", fd);
+#endif
+		if (!diatom_zip_load(source, &data, &n, member, sizeof member) || !extension(member, system)) goto reject;
+	} else {
+		if (st.st_size < 0 || (uint64_t)st.st_size != wanted.size) goto done;
+		data = malloc(wanted.size);
+		if (!data) goto done;
+		while (n < wanted.size && now() < end) {
+			size_t chunk = wanted.size - n;
+			if (chunk > 65536) chunk = 65536;
+			ssize_t got = read(fd, (uint8_t *)data + n, chunk);
+			if (got <= 0) goto reject;
+			n += (size_t)got;
+		}
+	}
+	uint8_t digest[32];
+	if (n == wanted.size && (system != ZN_N64 || zn_n64_normalize(data, n)) &&
+	    cartridge(system, data, n) &&
+	    EVP_Digest(data, n, digest, NULL, EVP_sha256(), NULL) == 1 &&
+	    !memcmp(digest, wanted.sha, sizeof digest)) goto done;
+reject:
+	free(data);
+	data = NULL;
+done:
+	close(fd);
+	return data;
+}
+
+/* A local, temporary list of TAG<TAB>absolute path records. Prefer names
+ * matching the host's stem, then look for renamed copies. No recursive
+ * walk and no list in a network message. Spend at most five seconds on
+ * candidates between reads; an incomplete lookup falls back to consent. */
+static zn_rom lookup(unsigned system)
+{
+	zn_rom rom = {0};
+	char expected[PATH_MAX], line[PATH_MAX + 8];
+	struct stat st;
+	int64_t end = now() + 5000;
+	if (!cfg.library || snprintf(expected, sizeof expected, "%s/library", cfg.dir) >= (int)sizeof expected ||
+	    strcmp(cfg.library, expected)) return rom;
+	int fd = open(expected, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0) return rom;
+	if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 077)) {
+		close(fd);
+		return rom;
+	}
+	FILE *f = fdopen(fd, "r");
+	if (!f) { close(fd); return rom; }
+	for (int pass = 0; pass < 2 && !rom.data; pass++) {
+		if (pass) rewind(f);
+		while (now() < end && fgets(line, sizeof line, f)) {
+			char *eol = strchr(line, '\n'), *path = strchr(line, '\t');
+			if (!eol) {
+				int c;
+				while (now() < end && (c = fgetc(f)) != EOF && c != '\n') {}
+				continue;
+			}
+			*eol = '\0';
+			if (!path) continue;
+			*path++ = '\0';
+			if (strcmp(line, zn_profiles[system].tag) || *path != '/' || strpbrk(path, "\t\r") ||
+			    strstr(path, "/../") || strstr(path, "/./") || strstr(path, "//")) continue;
+			char label[TITLE];
+			title((uint8_t *)label, path);
+			bool same_name = !strcasecmp(label, wanted.title);
+			if (same_name != (pass == 0)) continue;
+			rom.data = candidate(path, system, end);
+			if (rom.data) { rom.size = wanted.size; break; }
+		}
+	}
+	fclose(f);
+	return rom;
+}
+
+static int stage(unsigned system, zn_rom game)
+{
+	if (!cartridge(system, game.data, game.size) ||
+	    snprintf(game_path, sizeof game_path, "%s/%s", cfg.dir, zn_profiles[system].game) >= (int)sizeof game_path) return -1;
+	int file = open(game_path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+	if (file < 0) return -1;
+	own_game = true;
+	size_t at = 0;
+	while (at < game.size) {
+		ssize_t n = write(file, (const uint8_t *)game.data + at, game.size - at);
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) break;
+		at += (size_t)n;
+	}
+	if (close(file) || at != game.size) return -1;
+	return 0;
+}
+
+static int listen_local(int type)
+{
+	struct sockaddr_un *a = &local;
+	int fd = socket(AF_UNIX, type, 0);
+	if (fd < 0) return -1;
+	if (!bind(fd, (struct sockaddr *)a, sizeof *a)) {
+		own_socket = true;
+		if (!chmod(a->sun_path, 0600) && !listen(fd, 1) && !fcntl(fd, F_SETFL, O_NONBLOCK)) return fd;
+	}
+	close(fd);
+	return -1;
+}
+
+static bool share_cartridge(bool sending, size_t n)
+{
+	return ask(sending ? "SEND" : "TAKE", n);
+}
+
+static const char *radio_lobby(int *listener, const uint8_t core[32])
+{
+	const char *error = radio_cartridge(cfg.host, cfg.dir, cfg.system == ZN_DS ? cfg.rom : NULL,
+	                                    cfg.library, wanted.title, core, share_cartridge);
+	if (error) return error;
+	*listener = listen_local(SOCK_SEQPACKET);
+	if (*listener < 0) return "storage";
+	/* Both consoles can enter the in-game lobby independently after this
+	 * barrier. No ROM, RAM or emulated clock traffic in the radio loop. */
+	uint8_t yes = ask("LOBBY", ZN_DS), other;
+	if (!peer_send(&yes, 1) || !yes || !peer_recv(&other, 1) || other != 1) return "declined";
+	return NULL;
+}
+
+static const char *negotiate(int *listener, unsigned *system)
+{
+	zn_link link = { peer_send, peer_recv, NULL, approve };
+	zn_session *s = NULL;
+	zn_config config = { .host = cfg.host, .mode = ZN_DELAY };
+	zn_rom game, rom = {0};
+	char path[PATH_MAX];
+	*system = identify();
+	if (!*system) return "connection";
+	if (!cfg.host) {
+		int n = snprintf(path, sizeof path, "%s/%s", cfg.cores, zn_profiles[*system].library);
+		if (n < 0 || n >= (int)sizeof path) return "core";
+		cfg.core = path;
+	}
+	if (!core_id(cfg.core, config.core)) return "core";
+	if (zn_profiles[*system].transport == MP_RADIO) return radio_lobby(listener, config.core);
+	config.system = (enum zn_system)*system;
+	const char profile[] = "ZyperNet handheld preflight 1";
+	cableid_sha256(profile, sizeof profile - 1, config.settings);
+	if (cfg.rom && cfg.system == *system) {
+		rom.data = load_local(cfg.rom, *system, &rom.size);
+		if (!rom.data) return "rom";
+	}
+	if (!identity(rom, *system)) { free((void *)rom.data); return "connection"; }
+	if (!cfg.host && !cfg.rom) rom = lookup(*system);
+	/* The first zn_open handles selection and consent only. Diatom checks
+	 * the staged file and actual core settings again over the same TLS
+	 * connection, with no approval callback, before the first frame. */
+	enum zn_result r = zn_open(&s, &link, &config, rom, &game);
+	const char *failure = NULL;
+	if (r == ZN_OK) {
+		*listener = stage(*system, game) ? -1 : listen_local(SOCK_STREAM);
+		if (*listener < 0) failure = "storage";
+	} else if (r == ZN_DECLINED) failure = "declined";
+	else if (r == ZN_INCOMPATIBLE) failure = "incompatible";
+	else if (r == ZN_BAD_ROM) failure = "rom";
+	else failure = "connection";
+	zn_close(s);
+	free((void *)rom.data);
+	if (failure) return failure;
+	uint8_t ready = 'R', reply;
+	if (!peer_send(&ready, 1) || !peer_recv(&reply, 1) || reply != ready) return "connection";
+	return NULL;
+}
+
+static bool arguments(int argc, char **argv)
+{
+	struct stat st;
+	if (argc < 2) return false;
+	cfg.phone = !strcmp(argv[1], "--phone");
+	if (!cfg.phone && strcmp(argv[1], "--host") && strcmp(argv[1], "--join")) return false;
+	cfg.host = !strcmp(argv[1], "--host");
+	cfg.port = PORT;
+	for (int i = 2; i < argc; i += 2) {
+		const char *key = argv[i], *v = argv[i + 1];
+		if ((cfg.host || cfg.phone) && v && !strcmp(key, "--label")) { cfg.label = v; continue; }
+		if (!v || !*v) return false;
+		if (!strcmp(key, "--bind")) {
+			if (inet_pton(AF_INET, v, &cfg.own) != 1) return false;
+		} else if (!strcmp(key, "--peer")) {
+			if (inet_pton(AF_INET, v, &cfg.other) != 1 || !local_ip(cfg.other)) return false;
+		} else if (!strcmp(key, "--nearby") && !strcmp(v, "1")) cfg.nearby = true;
+		else if (!strcmp(key, "--relay")) cfg.relay = v;
+		else if (cfg.phone && !strcmp(key, "--web")) cfg.web = v;
+		else if (cfg.phone && !strcmp(key, "--lang")) cfg.lang = v;
+		else if (!strcmp(key, "--dir")) cfg.dir = v;
+		else if (!strcmp(key, "--core")) cfg.core = v;
+		else if (!strcmp(key, "--cores")) cfg.cores = v;
+		else if (!strcmp(key, "--library")) cfg.library = v;
+		else if (!strcmp(key, "--rom")) cfg.rom = v;
+		else if (!strcmp(key, "--system")) {
+			if (!strcmp(v, "SNES")) v = "SFC";
+			unsigned k = 1;
+			while (k < ZN_PROFILE_COUNT && strcmp(zn_profiles[k].tag, v)) k++;
+			if (k == ZN_PROFILE_COUNT) return false;
+			cfg.system = k;
+		} else if (!strcmp(key, "--port")) {
+			char *end;
+			long port = strtol(v, &end, 10);
+			if (*end || port < (cfg.phone ? 0 : 1024) || port > 65535) return false;
+			cfg.explicit_port = true;
+			cfg.port = (unsigned)port;
+		} else return false;
+	}
+	if ((cfg.relay && (cfg.nearby || cfg.other.s_addr)) || !cfg.dir || cfg.dir[0] != '/' || lstat(cfg.dir, &st) || !S_ISDIR(st.st_mode) ||
+	    st.st_uid != geteuid() || (st.st_mode & 077) ||
+	    snprintf(local.sun_path, sizeof local.sun_path, "%s/play.sock", cfg.dir) >= (int)sizeof local.sun_path)
+		return false;
+	if (cfg.phone) return cfg.rom && cfg.web && *cfg.web == '/' && !cfg.other.s_addr &&
+	                      !cfg.relay && !cfg.nearby && !cfg.library && !cfg.system && !cfg.core && !cfg.cores;
+	return cfg.host ? cfg.core && cfg.rom && cfg.system : cfg.cores && (!cfg.rom || cfg.system);
+}
+
+static const char *run(void)
+{
+	if (!network()) return "network";
+	if (cfg.phone) {
+		uint8_t digest[32], label[TITLE];
+		size_t size;
+		int cart;
+		const char *error = radio_cartridge_local(cfg.dir, cfg.rom, &cart, &size, digest);
+		if (error) return error;
+		display_title(label);
+		return phone_serve(cfg.own, cfg.mask, cfg.explicit_port ? (int)cfg.port : -1,
+		                   cfg.web, cfg.lang, (const char *)label, cart, size, digest, listen_local);
+	}
+	int fd = cfg.relay ? room_open(cfg.own, cfg.relay, cfg.host) : find_peer();
+	if (fd < 0) return "network";
+	if (!peer_pair(cfg.host, fd, confirm)) return "pair";
+	int listener = -1;
+	unsigned system;
+	const char *error = negotiate(&listener, &system);
+	if (!error) {
+		printf("READY %s\n", zn_profiles[system].tag);
+		int local_fd = peer_attach(listener);
+		if (local_fd < 0) error = "connection";
+		else if (zn_profiles[system].transport == MP_RADIO) {
+			if (!peer_radio(local_fd, cfg.host ? 0 : 1)) error = "connection";
+		} else if (!peer_relay(local_fd)) error = "connection";
+		if (local_fd >= 0) close(local_fd);
+	}
+	if (listener >= 0) close(listener);
+	return error;
+}
+
+int main(int argc, char **argv)
+{
+	umask(077);
+	setvbuf(stdout, NULL, _IOLBF, 0);
+	signal(SIGPIPE, SIG_IGN);
+	signal(SIGTERM, cancel);
+	signal(SIGINT, cancel);
+	atexit(cleanup);
+	const char *error = arguments(argc, argv) ? run() : "config";
+	peer_close();
+	if (error) printf("ERROR %s\n", error);
+	return error != NULL;
+}

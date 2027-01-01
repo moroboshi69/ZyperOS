@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* zystream: Share Screen's sender. The handheld's picture and sound, live, in
- * a browser on the same network, by WebRTC with nothing of WebRTC but what
- * this folder holds: the one STUN answer (stun.h), the offer and the answer
- * (sdp.h), DTLS by OpenSSL here, and the packets and their seal (rtp.h,
- * srtp.h). The launcher starts it and stops it with SIGTERM:
+ * a browser on the same network, by WebRTC: one STUN answer (stun.h),
+ * the offer and answer (sdp.h), DTLS by OpenSSL, a negotiated channel for
+ * exact RGB (channel.h, pixels.h) and SRTP for audio and compatibility
+ * video (rtp.h, srtp.h). The launcher starts it and stops it with SIGTERM:
  *
  *     zystream --root DIR --addr IP --port N --door FILE
  *              (--cap SOCKET | --cap-file FILE | --test) [--fps N] [--half]
@@ -33,7 +33,7 @@
  * for the rest of the run. That is 15 guesses at 10000 PINs for a share. The
  * key cannot be guessed, and goes on opening.
  *
- * Up to ZS_VIEWERS watch at once, from one encoder: each has its own keys and
+ * Up to ZS_VIEWERS watch at once, sharing encoders by rate: each has its own keys and
  * its own packet numbers. A viewer that has sent nothing for ZS_GONE_MS is
  * gone (a browser asks "are you there" every 2 to 5 seconds, RFC 7675), and
  * with the last one gone the encoder stops: nobody watching costs nothing.
@@ -96,6 +96,8 @@
 #include "../httpd.h"
 #include "../sharetie.h"
 #include "encoder.h"
+#include "pixels.h"
+#include "../zypernet/rate.h"
 #include "rtp.h"
 #include "sdp.h"
 #include "source.h"
@@ -121,6 +123,14 @@ typedef struct {
 	srtp    keys;
 	rtp_stream video, sound;
 	bool    with_sound;
+	bool    data, exact;
+	zs_channel *channel;
+	zs_pixels pixels;
+	char    control[25];            /* this offer's visibility token */
+	uint32_t visibility_seq, highest, video_base;
+	bool    hidden, need_key, reported;
+	int64_t key_ms, last_video;
+	zn_rate rate;
 	int64_t heard_ms, start_ms;
 } viewer;
 
@@ -133,6 +143,8 @@ static volatile sig_atomic_t g_sig_size;   /* 1: half, 2: whole, asked by a sign
 static char g_name_header[96];
 static int g_port, g_media, g_fps = 30, g_wrong;   /* the page's port, and the UDP one */
 static bool g_test_page, g_pin_closed, g_half, g_has_source, g_show_sensitive;
+static bool g_rgb_source;
+static int g_capture_fps;
 static bool g_no_picture;                  /* the capture has none to give: the end's reason */
 static src_kind g_kind;
 static viewer g_v[ZS_VIEWERS];
@@ -158,8 +170,14 @@ static sharetie g_tie = { .fd = -1 };
 static SSL_CTX *g_ctx;
 static char g_fp[SDP_FP];
 static volatile sig_atomic_t g_term;
-static bool g_want_key;
-static int64_t g_asked_ms;                 /* a viewer's last word for a whole new picture that was heard */
+typedef struct {
+	bool active, key, pending;
+	int64_t at, last_ms, asked_ms;
+} video_lane;
+
+static video_lane g_lane[2];       /* full cadence, then reduced cadence */
+static bool g_more;
+static int g_next_lane;
 
 static void on_term(int sig) { (void)sig; g_term = 1; }
 static void on_size(int sig) { g_sig_size = sig == SIGUSR1 ? 1 : 2; }
@@ -199,7 +217,7 @@ static void state_keep(void)
 	if (!g_state || snprintf(part, sizeof part, "%s.part", g_state) >= (int)sizeof part) return;
 	if (!(f = fopen(part, "w"))) return;
 	fprintf(f, "pid %ld\nport %d\naddr %s\nviewers %d\npin %s\nsize %s\n%s", (long)getpid(), g_port, g_addr, watching(),
-		g_pin_closed ? (g_closures >= ZS_CLOSURES ? "off" : "closed") : "open", g_half ? "half" : "whole",
+		g_pin_closed ? (g_closures >= ZS_CLOSURES ? "off" : "closed") : "open", g_half && !g_rgb_source ? "half" : "whole",
 		g_no_picture ? "end no-picture\n" : "");
 	fprintf(f, "change %d\nshow %d\nevents %s\n", g_change, g_show_sensitive, g_events);
 	if (fclose(f) == 0) rename(part, g_state);
@@ -229,17 +247,20 @@ static void drop(viewer *v, const char *why)
 	if (!v->used) return;
 	fprintf(stderr, "zystream: viewer %d leaves: %s\n", (int)(v - g_v), why);
 	if (v->ready) viewer_changed(false);
+	pixels_cancel(&v->pixels);
+	channel_close(v->channel);
 	if (v->ssl) SSL_free(v->ssl);       /* its BIOs with it */
 	memset(v, 0, sizeof *v);
 }
 
-static void letters(char *out, size_t n)
+static bool letters(char *out, size_t n)
 {
 	uint8_t r[32];
 
-	RAND_bytes(r, sizeof r);
+	if (n > sizeof r || RAND_bytes(r, sizeof r) != 1) return false;
 	for (size_t i = 0; i < n; i++) out[i] = "abcdefghijklmnopqrstuvwxyz0123456789"[r[i] % 36];
 	out[n] = 0;
+	return true;
 }
 
 static void to_peer(const viewer *v, const uint8_t *d, size_t n)
@@ -259,6 +280,22 @@ static void dtls_flush(viewer *v)
  * one its offer named (dtls_done) */
 static int any_cert(int ok, X509_STORE_CTX *c) { (void)ok; (void)c; return 1; }
 
+/* Data stays inside the very same authenticated DTLS association as
+ * WebRTC. Neither the HTTP control token nor a STUN request can read it. */
+static bool data_out(void *ctx, const uint8_t *packet, size_t n)
+{
+	viewer *v = ctx;
+	if (SSL_write(v->ssl, packet, (int)n) != (int)n) return false;
+	dtls_flush(v);
+	return true;
+}
+
+static bool data_in(void *ctx, const uint8_t *packet, size_t n)
+{
+	viewer *v = ctx;
+	return pixels_ack(&v->pixels, packet, n, now_ms());
+}
+
 static bool dtls_done(viewer *v)
 {
 	uint8_t m[SRTP_MATERIAL], md[EVP_MAX_MD_SIZE];
@@ -272,9 +309,10 @@ static bool dtls_done(viewer *v)
 	if (strcmp(fp, v->fp)) return false;
 	if (SSL_export_keying_material(v->ssl, m, sizeof m, "EXTRACTOR-dtls_srtp", 19, NULL, 0, 0) != 1) return false;
 	if (!srtp_keys(&v->keys, m)) return false;
+	if (v->data && !(v->channel = channel_open(v, data_out, data_in))) return false;
 	v->ready = true;
 	viewer_changed(true);
-	g_want_key = true;
+	v->need_key = true;
 	fprintf(stderr, "zystream: viewer %d watches, %lld ms after its offer\n", (int)(v - g_v), (long long)(now_ms() - v->start_ms));
 	return true;
 }
@@ -282,6 +320,40 @@ static bool dtls_done(viewer *v)
 static bool same_addr(const struct sockaddr_in *a, const struct sockaddr_in *b)
 {
 	return a->sin_addr.s_addr == b->sin_addr.s_addr && a->sin_port == b->sin_port;
+}
+
+/* The report belongs to this viewer and this video SSRC. Late and
+ * duplicate reports say nothing about the current path. RTCP jitter
+ * uses the video's 90 kHz clock, loss uses units of 1/256. */
+static void feedback(viewer *v, const rtcp_asks *a, int64_t now)
+{
+	if (v->hidden) return;
+	if (a->report && v->video.packets) {
+		const uint32_t sent = (v->video.roc << 16) + v->video.seq - 1;
+		const uint32_t progress = a->highest - v->highest;
+
+		if (sent - a->highest < v->video.packets - v->video_base &&
+		    (!v->reported || (progress && progress < 0x80000000u))) {
+			if (v->reported) {
+				/* Enter at 1/32 loss or a frame of jitter. Require
+				 * <1% loss and at most half a frame for recovery. */
+				const uint32_t period = 90000u / (unsigned)g_fps;
+				const int pressure = a->loss >= 8 || a->jitter >= period ? 1
+				                   : a->loss <= 2 && a->jitter <= period / 2 ? -1 : 0;
+				const bool was = v->rate.slow;
+
+				zn_rate_update(&v->rate, now, pressure);
+				if (was != v->rate.slow) v->need_key = true;
+			}
+			v->reported = true;
+			v->highest = a->highest;
+		}
+	}
+	video_lane *lane = &g_lane[v->rate.slow];
+	if ((a->pli || a->nack) && now - lane->asked_ms >= ZS_KEY_ASK_MS) {
+		lane->asked_ms = now;
+		lane->key = true;
+	}
 }
 
 /* One datagram; false when none waits */
@@ -326,16 +398,17 @@ static bool udp_in(void)
 			if (r == 1 && !dtls_done(v)) drop(v, "its certificate is not its offer's");
 			else if (r != 1 && SSL_get_error(v->ssl, r) != SSL_ERROR_WANT_READ) drop(v, "the handshake failed");
 		} else {
-			/* After the handshake a browser has nothing to say here but its
-			 * goodbye. Whatever came is taken whole now, so nothing of it
-			 * waits in memory; a viewer that sends data by this way is none
-			 * of ours. */
-			uint8_t x[256];
-			int got, said = 0;
-
-			while ((got = SSL_read(v->ssl, x, sizeof x)) > 0) said += got;
-			if (said) drop(v, "it sent what a viewer does not send");
-			else if (SSL_get_shutdown(v->ssl)) drop(v, "it closed");
+			/* Only a negotiated, authenticated channel may carry data. */
+			uint8_t x[16384];
+			int got;
+			while ((got = SSL_read(v->ssl, x, sizeof x)) > 0) {
+				if (!channel_input(v->channel, x, (size_t)got)) {
+					drop(v, v->channel ? "invalid data channel" : "it sent what a viewer does not send");
+					return true;
+				}
+				v->heard_ms = now_ms();
+			}
+			if (SSL_get_shutdown(v->ssl)) drop(v, "it closed");
 			else if (SSL_get_error(v->ssl, got) != SSL_ERROR_WANT_READ) drop(v, "its channel broke");
 			else dtls_flush(v);
 		}
@@ -343,16 +416,10 @@ static bool udp_in(void)
 		rtcp_asks asks;
 		const size_t plain = srtcp_open(&v->keys, d, (size_t)n);
 
-		/* A whole picture is many times a picture's size, and every viewer
-		 * gets it: a viewer that asks without end would take the picture's
-		 * quality from all of them. So one is made on a viewer's word no
-		 * more often than a browser's own sender makes one (300 ms); a
-		 * browser that still misses it asks again. */
-		if (plain && rtcp_read(d, plain, &asks) && (asks.pli || asks.nack) && now_ms() - g_asked_ms >= ZS_KEY_ASK_MS) {
-			g_asked_ms = now_ms();
-			g_want_key = true;
+		if (plain) {
+			v->heard_ms = now_ms();
+			if (rtcp_read(d, plain, v->video.ssrc, &asks)) feedback(v, &asks, v->heard_ms);
 		}
-		if (plain) v->heard_ms = now_ms();
 	}
 	return true;
 }
@@ -452,12 +519,18 @@ static void offer(httpd_req *r)
 	memset(v, 0, sizeof *v);
 	v->used = true;
 	v->start_ms = v->heard_ms = now_ms();
-	letters(v->ufrag, 8);
-	letters(v->pwd, 24);
+	zn_rate_reset(&v->rate, g_fps);
+	if (!letters(v->ufrag, 8) || !letters(v->pwd, 24) || !letters(v->control, sizeof v->control - 1)) {
+		drop(v, "random source unavailable");
+		httpd_reply_status(r, 500, "no");
+		return;
+	}
 	memcpy(v->fp, o.fp, sizeof v->fp);
+	v->data = o.data;
 	v->video.ssrc = VIDEO_SSRC;
 	v->sound.ssrc = SOUND_SSRC;
 	for (int i = 0; i < o.n; i++) {
+		if (o.part[i].data) continue;
 		if (o.part[i].video) v->video.pt = (uint8_t)o.part[i].pt;
 		else { v->sound.pt = (uint8_t)o.part[i].pt; v->with_sound = true; }
 	}
@@ -482,7 +555,9 @@ static void offer(httpd_req *r)
 	len = sdp_answer(&o, &us, out, sizeof out);
 	if (len < 0) { drop(v, "the answer does not fit"); httpd_reply_status(r, 500, "no"); return; }
 	/* Whose screen it is, told only to who was let in */
-	httpd_reply(r, 200, "application/sdp", out, (size_t)len, g_name_header);
+	char headers[sizeof g_name_header + 64];
+	snprintf(headers, sizeof headers, "%sX-Zyper-Viewer: %s\r\n", g_name_header, v->control);
+	httpd_reply(r, 200, "application/sdp", out, (size_t)len, headers);
 }
 
 /* One of the page's own files: one plain name, no dot first */
@@ -530,6 +605,42 @@ static bool by_name(const char *host)
 	return !strcasecmp(host, tail);
 }
 
+/* A page that got an answer can control just its own pictures, even
+ * before DTLS completes. The per-offer token never appears in a URL or
+ * the state file. Late requests cannot undo a newer visibility change. */
+static int picture_request(const char *body, size_t n)
+{
+	const size_t token = sizeof g_v[0].control - 1;
+	uint32_t sequence = 0;
+
+	if (!body || n < token + 4 || n > token + 13 || body[token] != ' ' ||
+	    body[n - 2] != ' ' || (body[n - 1] != '0' && body[n - 1] != '1')) return 400;
+	for (size_t i = token + 1; i < n - 2; i++) {
+		unsigned d = (unsigned)(body[i] - '0');
+		if (d > 9 || sequence > (UINT32_MAX - d) / 10u) return 400;
+		sequence = sequence * 10u + d;
+	}
+	if (!sequence) return 400;
+	for (int i = 0; i < ZS_VIEWERS; i++) {
+		viewer *v = &g_v[i];
+		if (!v->used || CRYPTO_memcmp(body, v->control, token)) continue;
+		if (sequence > v->visibility_seq) {
+			bool hidden = body[n - 1] == '0';
+			v->visibility_seq = sequence;
+			if (v->hidden != hidden) {
+				v->hidden = hidden;
+				pixels_cancel(&v->pixels);
+				v->need_key = !hidden;
+				v->video_base = v->video.packets;
+				v->reported = false;
+				zn_rate_reset(&v->rate, g_fps);
+			}
+		}
+		return 200;
+	}
+	return 403;
+}
+
 static void on_request(httpd_req *r, bool done, void *ctx)
 {
 	const char *m = httpd_method(r), *p = httpd_path(r);
@@ -557,9 +668,16 @@ static void on_request(httpd_req *r, bool done, void *ctx)
 		httpd_reply_status(r, 403, "no");
 		return;
 	}
-	if (!strcmp(m, "POST") && (!strcmp(p, "/offer") || (g_test_page && !strcmp(p, "/result")))) {
+	if (!strcmp(m, "POST") && (!strcmp(p, "/offer") || !strcmp(p, "/picture") || (g_test_page && !strcmp(p, "/result")))) {
 		if (!done) { httpd_want_body(r, HTTPD_BODY_MEM, NULL); return; }
 		if (!strcmp(p, "/offer")) { offer(r); return; }
+		if (!strcmp(p, "/picture")) {
+			size_t n = 0;
+			const char *body = httpd_body(r, &n);
+			int code = origin ? picture_request(body, n) : 403;
+			httpd_reply(r, code, "text/plain", "", 0, "Cache-Control: no-store\r\n");
+			return;
+		}
 		{
 			size_t n = 0;
 			const char *b = httpd_body(r, &n);
@@ -628,63 +746,206 @@ static void report(viewer *v, rtp_stream *s, uint32_t ts)
 /* The sound's count as the picture's time: 90000 a second from 48000 */
 static uint32_t video_ts(int64_t at) { return (uint32_t)(at * 15 / 8); }
 
-/* What the source has now: the newest picture, and the sound in pieces of
- * ENC_SOUND. A gap in the sound's count starts a piece anew, so a piece is
- * never made of two places. */
-static void pump(void)
+/* A gap starts a new Opus packet. Drain sound before the picture and
+ * again after it, including any samples made while the encoder ran. */
+static struct {
+	int16_t pcm[ENC_SOUND * 2];
+	int fill;
+	int64_t at;
+} g_audio;
+
+static void send_sound(void)
 {
-	static int16_t pcm[ENC_SOUND * 2];
-	static int fill;
-	static int64_t pcm_at, last_sr, last_picture;
-	src_picture p;
 	int64_t at;
 	int n;
-	bool have = src_next(&p);
 
-	/* A screen that stands still gives no picture (the capture gives none
-	 * twice). The last one goes again: at once for a viewer who came or
-	 * asked, and once a second so that every viewer knows the share lives. */
-	if (!have && now_ms() - last_picture > (g_want_key ? 50 : 1000)) have = src_again(&p);
-	/* One picture per turn. If encoding takes a whole frame or longer,
-	 * another picture is always ready. Sound, viewer requests and the
-	 * check for a smaller size must still run. src_next takes the newest
-	 * picture on the next turn. */
-	if (have) {
-		const uint8_t *au;
-		size_t len;
-
-		if (enc_picture(&p, g_fps, g_want_key, &au, &len)) {
-			g_want_key = false;
-			last_picture = now_ms();
-			for (int i = 0; i < ZS_VIEWERS; i++)
-				if (g_v[i].used && g_v[i].ready) rtp_h264(&g_v[i].video, au, len, video_ts(p.at), send_sealed, &g_v[i]);
-		}
-	}
-	while ((n = src_sound(pcm + fill * 2, ENC_SOUND - fill, &at)) > 0) {
+	while ((n = src_sound(g_audio.pcm + g_audio.fill * 2, ENC_SOUND - g_audio.fill, &at)) > 0) {
 		uint8_t op[400];
 		int len;
 
-		if (fill && at != pcm_at + fill) {          /* a gap: what was kept is dropped */
-			memmove(pcm, pcm + fill * 2, (size_t)n * 2 * sizeof pcm[0]);
-			fill = 0;
+		if (g_audio.fill && at != g_audio.at + g_audio.fill) {
+			memmove(g_audio.pcm, g_audio.pcm + g_audio.fill * 2, (size_t)n * 2 * sizeof g_audio.pcm[0]);
+			g_audio.fill = 0;
 		}
-		if (!fill) pcm_at = at;
-		fill += n;
-		if (fill < ENC_SOUND) continue;
-		fill = 0;
-		len = enc_sound(pcm, op, sizeof op);
+		if (!g_audio.fill) g_audio.at = at;
+		g_audio.fill += n;
+		if (g_audio.fill < ENC_SOUND) continue;
+		g_audio.fill = 0;
+		len = enc_sound(g_audio.pcm, op, sizeof op);
 		for (int i = 0; len > 0 && i < ZS_VIEWERS; i++)
-			if (g_v[i].used && g_v[i].ready && g_v[i].with_sound) rtp_sound(&g_v[i].sound, op, (size_t)len, (uint32_t)pcm_at, send_sealed, &g_v[i]);
+			if (g_v[i].used && g_v[i].ready && g_v[i].with_sound)
+				rtp_sound(&g_v[i].sound, op, (size_t)len, (uint32_t)g_audio.at, send_sealed, &g_v[i]);
 	}
-	if (now_ms() - last_sr > 1000) {
-		const int64_t now = src_now();
+}
 
+static bool sees(const viewer *v, int slow)
+{
+	return v->used && v->ready && !v->hidden && !v->exact && v->rate.slow == slow;
+}
+
+/* Decide before encoding. Dropping a compressed P frame would break
+ * every later picture based on it. Each cadence has its own reference
+ * chain, allocated only while a visible viewer needs it. */
+static bool video_due(int slow, bool fresh, int64_t at, int64_t now)
+{
+	video_lane *lane = &g_lane[slow];
+	const zn_rate *rate = NULL;
+
+	for (int i = 0; i < ZS_VIEWERS; i++) {
+		viewer *v = &g_v[i];
+		if (!sees(v, slow)) continue;
+		rate = &v->rate;
+		if (v->need_key && (!v->key_ms || now - v->key_ms >= ZS_KEY_ASK_MS))
+			lane->key = true;
+	}
+	if (!rate) {
+		if (lane->active) enc_video_close(slow);
+		*lane = (video_lane){0};
+		return false;
+	}
+	if (!lane->active) {
+		lane->active = lane->key = true;
+		lane->at = -1;
+	}
+	if (fresh) {
+		lane->pending = true;
+		if (src_privacy_changed()) lane->key = true;
+	}
+	/* A static screen still sends the one-second refresh the page
+	 * expects. A final skipped picture stays due even after motion ends. */
+	return lane->key || now - lane->last_ms >= 1000 ||
+	       (lane->pending && zn_rate_due(rate, at, lane->at));
+}
+
+static void send_picture(int slow, const src_picture *p, int64_t now)
+{
+	video_lane *lane = &g_lane[slow];
+	const uint8_t *au;
+	size_t len;
+	src_yuv(p);
+	bool ok = slow ? enc_slow_picture(p, g_fps, lane->key, &au, &len)
+	               : enc_picture(p, g_fps, lane->key, &au, &len);
+
+	if (!ok) {
+		lane->key = true;
+		return;
+	}
+	lane->at = p->at;
+	lane->last_ms = now;
+	for (int i = 0; i < ZS_VIEWERS; i++) {
+		viewer *v = &g_v[i];
+		if (!sees(v, slow) || (v->need_key && !lane->key)) continue;
+		if (lane->key) {
+			v->need_key = false;
+			v->key_ms = now;
+		}
+		v->last_video = v->video.packets ? zn_video_stamp(p->at, v->last_video) : p->at;
+		rtp_h264(&v->video, au, len, video_ts(v->last_video), send_sealed, v);
+	}
+	lane->pending = lane->key = false;
+}
+
+/* Only viewers ready for a whole new picture incur compression work.
+ * A single LZ4 block serves all such viewers. Each socket advances by
+ * one bounded chunk per turn, with the sound and controls served first. */
+static bool send_exact(bool fresh, int64_t now)
+{
+	int w = 0, h = 0;
+	const uint8_t *rgb = src_rgb(&w, &h);
+	zs_image *packed = NULL;
+	bool more = false;
+
+	for (int i = 0; i < ZS_VIEWERS; i++) {
+		viewer *v = &g_v[i];
+		if (!v->used || !v->ready || v->hidden || !v->channel) continue;
+		zs_pixels *p = &v->pixels;
+		if (!rgb) {
+			/* A YUV test source keeps its media track. */
+			if (v->exact && fresh) drop(v, "RGB source changed");
+			continue;
+		}
+		if (!v->exact || (fresh && src_privacy_changed())) {
+			pixels_cancel(p);
+			v->exact = true;
+			p->pending = true;
+		}
+		if (fresh || !p->started || now - p->started >= 1000) p->pending = true;
+		/* Do not send a lossy start frame during SCTP setup. */
+		if (!channel_ready(v->channel)) continue;
+		if (p->pending && !p->waiting && !p->image) {
+			if (!packed) packed = pixels_pack(rgb, w, h);
+			if (!packed) { drop(v, "no room for RGB"); continue; }
+			pixels_start(p, packed, now);
+		}
+		const int result = pixels_send(p, v->channel);
+		if (result < 0) drop(v, "data channel failed");
+		if (result > 0) more = true;
+	}
+	pixels_release(packed);
+	return more;
+}
+
+/* Capture once for the fastest visible viewer. The handheld's heavy
+ * game signal trades cadence for GPU time instead of removing pixels.
+ * Even a hidden page needs a current sign for sound. A still screen
+ * publishes at 500 ms plus at most one sampling interval. Three samples
+ * per second keep that below the 900 ms audio limit (source.c). */
+static int capture_fps(void)
+{
+	int most = 0;
+	const int limit = g_rgb_source && g_half ? (g_fps + 1) / 2 : g_fps;
+
+	for (int i = 0; i < ZS_VIEWERS; i++) {
+		const viewer *v = &g_v[i];
+		if (!v->used || !v->ready || v->hidden) continue;
+		int fps = limit;
+		if (v->exact && v->pixels.ack_ms > 0) {
+			/* One outstanding image. Round up so the next capture
+			 * is never slower than the measured display rate. */
+			fps = (int)(1 + 999 / v->pixels.ack_ms);
+			if (fps > limit) fps = limit;
+		}
+		if (fps > most) most = fps;
+	}
+	if (most < 3) return limit < 3 ? limit : 3;
+	return most;
+}
+
+static void pump(void)
+{
+	static int64_t last_sr;
+	src_picture p;
+	/* Always advance the capture first: it vouches for audio and
+	 * substitutes a safe card before we consider any rate limit. */
+	const bool fresh = src_next(&p);
+	if (src_ended()) return;
+	const int64_t at = fresh ? p.at : src_now();
+	const int64_t now = now_ms();
+	send_sound();
+	const bool chunks = send_exact(fresh, now);
+	const bool full = video_due(0, fresh, at, now);
+	const bool slow = video_due(1, fresh, at, now);
+
+	send_sound();
+	/* At most one encode before returning to the control and feedback
+	 * sockets. If both are due, poll without blocking on the next turn. */
+	g_more = full && slow;
+	if ((full || slow) && (fresh || src_again(&p))) {
+		int which = g_more ? g_next_lane : slow;
+		send_picture(which, &p, now);
+		g_next_lane = !which;
+		send_sound();
+	} else g_more = false;
+	g_more |= chunks;
+
+	if (now - last_sr > 1000) {
+		const int64_t stamp = src_now();
 		for (int i = 0; i < ZS_VIEWERS; i++) {
 			if (!g_v[i].used || !g_v[i].ready) continue;
-			report(&g_v[i], &g_v[i].video, video_ts(now));
-			if (g_v[i].with_sound) report(&g_v[i], &g_v[i].sound, (uint32_t)now);
+			if (!g_v[i].hidden && !g_v[i].exact) report(&g_v[i], &g_v[i].video, video_ts(stamp));
+			if (g_v[i].with_sound) report(&g_v[i], &g_v[i].sound, (uint32_t)stamp);
 		}
-		last_sr = now_ms();
+		last_sr = now;
 	}
 }
 
@@ -698,9 +959,17 @@ static void source_stop(void)
 		fprintf(stderr, "zystream: STAT pictures=%lld seconds=%.1f encode_ms_mean=%.2f encode_ms_max=%.2f late=%lld keys=%lld kbit_s=%.0f\n",
 			(long long)s.pictures, s.seconds, s.us / 1000.0 / s.pictures, s.us_max / 1000.0, (long long)s.late, (long long)s.keys,
 			s.bytes * 8.0 / 1000 / (s.seconds > 0 ? s.seconds : 1));
+	memset(g_lane, 0, sizeof g_lane);
+	g_audio.fill = 0;
+	g_more = false;
 	enc_close();
 	src_close();
 	g_has_source = false;
+	for (int i = 0; i < ZS_VIEWERS; i++) {
+		pixels_cancel(&g_v[i].pixels);
+		g_v[i].exact = false;
+	}
+	pixels_trim();
 	fprintf(stderr, "zystream: the encoder stops\n");
 }
 
@@ -814,7 +1083,7 @@ int main(int argc, char **argv)
 		const tie_by held = g_tie.by;
 		const int64_t now = now_ms();
 		int w;
-		int wait = g_has_source ? src_wait_ms() : 20;
+		int wait = g_more ? 0 : g_has_source ? src_wait_ms() : 20;
 
 		if (httpd_conn_count() > 0 && wait > 2) wait = 2;
 		if (g_has_source) p[2].fd = src_fd();
@@ -843,15 +1112,22 @@ int main(int argc, char **argv)
 			g_sig_size = 0;
 			if (half != g_half) {
 				g_half = half;
-				if (g_has_source) src_want(g_fps, g_half);
+				if (g_has_source && !g_rgb_source) src_want(g_capture_fps, g_half);
 				state_keep();
 			}
 		}
+		channel_tick(now);
+		bool rgb = false, visible = false;
 		for (int i = 0; i < ZS_VIEWERS; i++) {
 			viewer *v = &g_v[i];
 
 			if (!v->used) continue;
+			if (channel_failed(v->channel)) { drop(v, "data channel closed"); continue; }
 			if (now - v->heard_ms > ZS_GONE_MS) { drop(v, "silent"); continue; }
+			if (v->ready && !v->hidden) {
+				visible = true;
+				if (v->data && g_kind != SRC_TEST) rgb = true;
+			}
 			if (!v->ready && v->has_to && DTLSv1_handle_timeout(v->ssl) > 0) dtls_flush(v);
 		}
 		w = watching();
@@ -860,20 +1136,30 @@ int main(int argc, char **argv)
 			say("VIEWERS %d", g_watching = w);
 		}
 		/* Between two programs nobody starts the capture, and there is nothing to read */
+		if (g_has_source && visible && rgb != g_rgb_source) source_stop();
 		if (w && !g_has_source && g_tie.by != TIE_BETWEEN) {
-			if (!src_open_choice(g_kind, g_where, g_fps, g_half, g_show_sensitive)) {
+			g_rgb_source = rgb;
+			g_capture_fps = capture_fps();
+			if (!src_open_rgb(g_kind, g_where, g_capture_fps, g_half && !rgb, g_show_sensitive, rgb)) {
 				fprintf(stderr, "zystream: no source\n");
 				g_no_picture = true;
 				say("ENDED%.0d", 0);
 				break;
 			}
 			g_has_source = true;
-			g_want_key = true;
+			state_keep();
 			looked = now;
 			fprintf(stderr, "zystream: the encoder starts\n");
 		}
 		if (!w && g_has_source) source_stop();
 		if (!g_has_source) continue;
+		if (g_kind == SRC_CAPTURE) {
+			const int fps = capture_fps();
+			if (fps != g_capture_fps) {
+				g_capture_fps = fps;
+				src_want(fps, g_half && !g_rgb_source);
+			}
+		}
 		src_unseen(g_tie.blind || nothing);
 		pump();
 		if (src_ended()) { say("ENDED%.0d", 0); break; }
@@ -892,13 +1178,14 @@ int main(int argc, char **argv)
 			const int late = enc_late_since(&pictures);
 
 			looked = now;
-			if (!g_half && pictures >= 20 && late * 10 > pictures) {
+			if (!g_rgb_source && !g_half && pictures >= 20 && late * 10 > pictures) {
 				g_half = true;
-				src_want(g_fps, true);
+				src_want(g_capture_fps, true);
 				say("SIZE half%.0d", 0);
 			}
 		}
 	}
+	for (int i = 0; i < ZS_VIEWERS; i++) drop(&g_v[i], "share ended");
 	source_stop();
 	sharetie_end(&g_tie);
 	httpd_stop();

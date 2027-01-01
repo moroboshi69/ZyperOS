@@ -35,6 +35,16 @@ takes one built already (--site), serves it from this process and plays it:
 - from a small phone to a wide screen: no sideways scroll, the phone whole on
   the screen, every part of the play page inside it
 
+The handheld on the page is a 3D model, drawn anew with each picture of the
+game. Where there is no GPU, as on GitHub's runners, the processor draws it, 3
+pictures a second, and that was nine tenths of this check's time: 692 s, and 66
+without it (2027-01-01). So the model is there for the cases that are about the
+page as it comes, day and night, its sizes, and a game played beside the model
+(CASES says which). The others have the handheld's poster in its place, as the
+page itself does where a browser has no WebGL: the keys, the pad, the clicks and
+the words are the same, and the game runs there as fast as a visitor's. Each
+case says how long it took.
+
 --shots DIR keeps pictures of the section as it goes. Needs Google Chrome
 (CHROME= names another), as tools/play-check.py.
 """
@@ -133,12 +143,17 @@ def serve(folder, handler=Quiet):
 
 
 class Browser:
-    def __init__(self, chrome, profile):
+    def __init__(self, chrome, profile, model):
+        """model: with WebGL, so the handheld on the page is the 3D one.
+        Without Chrome's smooth scroll: where a picture takes long it loses an
+        arrow on any page, a plain one too (300 ms a picture: 9 of 10 lost,
+        and none without it), and the cases ask whose the arrow is, not how
+        Chrome moves the page for it"""
         self.p = subprocess.Popen(
             [chrome, '--headless=new', '--remote-debugging-port=0', f'--user-data-dir={profile}',
              '--no-first-run', '--no-default-browser-check', '--hide-scrollbars',
              '--disable-background-networking', '--disable-component-update', '--disable-sync',
-             '--no-pings', MOUSE] + CHROME_FLAGS + ['about:blank'],
+             '--no-pings', '--disable-smooth-scrolling', MOUSE] + CHROME_FLAGS + ([] if model else ['--disable-3d-apis']) + ['about:blank'],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         port = profile / 'DevToolsActivePort'
         if not wait_for(lambda: (port.is_file() and port.read_text().strip()) or self.p.poll() is not None, 30, 0.1) \
@@ -602,6 +617,19 @@ def guide(tab, base):
     tab.key('ArrowDown', True)
     tab.key('ArrowDown', False)
     check(tab.until(f'Math.round(scrollY) > {top}') and game(tab)['running'] is False, 'and an arrow scrolls the page again')
+    # A press on the pad gives the phone the focus in a timer of its own. On a
+    # computer that draws slowly Esc came before it, and the phone had the keys
+    # again: here both are in one moment, and the timer is looked at once it ran
+    to_section(tab)
+    tab.key('x', True)
+    tab.key('x', False)
+    tab.until('window.p2fetch.state.running')
+    for when in ('as the game runs', 'and as it waits'):
+        took = tab.js(f"""new Promise(done => {{ const at = {INSIDE};
+            at.document.documentElement.dispatchEvent(new at.PointerEvent('pointerdown', {{ bubbles: true }}));
+            document.body.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }}));
+            setTimeout(() => done([window.p2fetch.state.running, document.activeElement === {SECTION}.querySelector('.p2-phone')]), 0); }})""")
+        check(took == [False, False], f'Esc a moment after a press on the pad, {when}: it waits, and the phone does not take the keys back {took}')
 
 
 def no_guide(tab, base):
@@ -825,8 +853,36 @@ def sizes(tab, base):
         tab.shot('size-' + name.replace(' ', '-'), clip_of(tab, '.p2-stage', 8))
 
 
-CASES = [('lazy', lazy, 'laptop'), ('page', page_is_real, 'laptop'), ('addresses', addresses, 'laptop'), ('before', before, 'laptop'), ('keyboard', keyboard, 'laptop'), ('guide', guide, 'laptop'), ('noguide', no_guide, 'phone'), ('clicks', clicks, 'laptop'), ('pause', pause, 'laptop'),
-         ('touch', touches, 'phone'), ('still', still, 'laptop'), ('dark', dark, 'laptop'), ('languages', languages, 'laptop'), ('sizes', sizes, 'phone')]
+# With the 3D handheld on the page, and with its poster (above)
+CASES = {
+    'model': [('lazy', lazy, 'laptop'), ('page', page_is_real, 'laptop'), ('still', still, 'laptop'), ('dark', dark, 'laptop'), ('sizes', sizes, 'phone')],
+    'poster': [('addresses', addresses, 'laptop'), ('before', before, 'laptop'), ('keyboard', keyboard, 'laptop'), ('guide', guide, 'laptop'),
+               ('noguide', no_guide, 'phone'), ('clicks', clicks, 'laptop'), ('pause', pause, 'laptop'), ('touch', touches, 'phone'),
+               ('languages', languages, 'laptop')],
+}
+
+
+def play(chrome, profile, model, cases, base):
+    """These cases in a browser of their own, which ends with them: a page
+    left open would go on drawing beside the next ones"""
+    browser = Browser(chrome, profile, model)
+    try:
+        laptop = browser.tab(1280, 900, 2, False)
+        phone = browser.tab(390, 844, 3, True)
+        for tab in (laptop, phone):
+            tab.media()
+        for name, case, where in cases:
+            began = time.monotonic()
+            tab = laptop if where == 'laptop' else phone
+            # A tab behind another one is drawn once or twice a second in
+            # Chromium on Linux, and at 60 in front, as a visitor's is
+            tab.dt.call('Page.bringToFront')
+            case(tab, base)
+            errors = tab.js('window.__errors || []')
+            check(not errors, f'{name}: no script error' + (f' ({errors[:3]})' if errors else ''))
+            print(f'  {name}: {time.monotonic() - began:.1f} s, the handheld a {"model" if model else "poster"}', flush=True)
+    finally:
+        browser.close()
 
 
 def main():
@@ -834,7 +890,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--site', help='a site built already (sh mk/site.sh DIR)')
     ap.add_argument('--shots', help='keep pictures of the section here')
-    ap.add_argument('--only', nargs='*', help='only these cases: ' + ' '.join(n for n, _, _ in CASES))
+    ap.add_argument('--only', nargs='*', help='only these cases: ' + ' '.join(c[0] for cases in CASES.values() for c in cases))
     ap.add_argument('--chrome', default=rs.CHROME)
     a = ap.parse_args()
     if a.shots:
@@ -844,28 +900,18 @@ def main():
         tmp = Path(tmp)
         site = Path(a.site) if a.site else tmp / 'site'
         if not a.site:
+            began = time.monotonic()
             subprocess.run(['sh', str(ROOT / 'mk/site.sh'), str(site)], check=True, stdout=subprocess.DEVNULL)
+            print(f'the site is built ({time.monotonic() - began:.1f} s)', flush=True)
         site_dir = site
         server = serve(site)
         base = f'http://127.0.0.1:{server.server_address[1]}'
-        browser = Browser(a.chrome, tmp / 'chrome')
         try:
-            laptop = browser.tab(1280, 900, 2, False)
-            phone = browser.tab(390, 844, 3, True)
-            for tab in (laptop, phone):
-                tab.media()
-            for name, case, where in CASES:
-                if a.only and name not in a.only:
-                    continue
-                tab = laptop if where == 'laptop' else phone
-                # A tab behind another one is drawn once or twice a second in
-                # Chromium on Linux, and at 60 in front, as a visitor's is
-                tab.dt.call('Page.bringToFront')
-                case(tab, base)
-                errors = tab.js('window.__errors || []')
-                check(not errors, f'{name}: no script error' + (f' ({errors[:3]})' if errors else ''))
+            for shown, cases in CASES.items():
+                cases = [c for c in cases if not a.only or c[0] in a.only]
+                if cases:
+                    play(a.chrome, tmp / shown, shown == 'model', cases, base)
         finally:
-            browser.close()
             server.shutdown()
     if failures:
         print(f'site-p2: {failures} FAILED')
