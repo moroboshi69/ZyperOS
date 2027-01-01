@@ -486,7 +486,11 @@ void plat_resident_restart(void)
 	long started;
 	const char *sock;
 
-	if (!resident_stop()) return;
+	/* One that the card holds in the kernel ends late, even killed: a new
+	 * one starts all the same, for the game that waits for it. Only a match
+	 * needs the display free of it (plat_multiplayer_run). */
+	if (!resident_stop())
+		fprintf(stderr, "resident emulator: one is still there; another is started\n");
 	snprintf(elf, sizeof elf, "%s/diatom", P_ROOT);
 	if (access(elf, X_OK) != 0) return;
 	sock = plat_resident_socket();
