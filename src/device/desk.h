@@ -49,9 +49,12 @@ void desk_present(SDL_Renderer *ren);
 bool desk_event(const SDL_Event *e, in_state *st);
 
 /* What `quick`, `lock` and `pin` of the control socket call (quick_ask,
- * mk_lock_now, hare_pin): said by main.c, so this file links without the
- * launcher's screens, as the checks link it (mk/native.mk, CHECK_OBJS) */
-void desk_asks(void (*quick)(void), bool (*lock)(void), const char *(*pin)(void));
+ * mk_lock_now, hare_pin), and what `state` asks of the panel: whether it takes
+ * an A, with its first row in `front` (desk_panel). Said by main.c, so this
+ * file links without the launcher's screens, as the checks link it
+ * (mk/native.mk, CHECK_OBJS) */
+void desk_asks(void (*quick)(void), bool (*lock)(void), const char *(*pin)(void),
+               bool (*panel)(char *front, size_t n));
 
 /* Once a poll, before the events: the wheel's taps let go */
 void desk_poll_begin(in_state *st);

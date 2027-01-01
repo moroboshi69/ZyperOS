@@ -5729,6 +5729,18 @@ int snap_shown(void)
 	return g_snap->ok && g_snap->frame == g_frame_no ? g_snap->level : 0;
 }
 
+#ifdef ZYPEROS_DESK
+/* tools/desk's `state`: the panel in front is its own on the screen, and no
+ * more the one it came over, so it takes an A; and its first row's words */
+static bool desk_panel(char *front, size_t n)
+{
+	const int on = snap_shown();
+
+	snprintf(front, n, "%s", on && !g_snap->secret && g_snap->n && g_snap->rows[0].label ? private_plain(g_snap->rows[0].label) : "");
+	return on && on == mm_depth();
+}
+#endif
+
 /* Level `lv`'s own panel, kept as it waited, is now the one on screen; or,
  * with no copy of it, none is. The level of the panel on screen. */
 static int snap_promote(int lv)
@@ -9556,7 +9568,7 @@ static bool screen_start(app *a, bool early, bool no_menu_key, const char *menu_
 	mk_init(a);
 	lid_init(a);
 #ifdef ZYPEROS_DESK
-	desk_asks(quick_ask, mk_lock_now, hare_pin);
+	desk_asks(quick_ask, mk_lock_now, hare_pin, desk_panel);
 #endif
 	/* ...and a recording of the whole system, which can be older than this
 	 * launcher */

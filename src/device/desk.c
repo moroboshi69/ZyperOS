@@ -6,8 +6,6 @@
 #include "../covertile.h"  /* cover_tile_made: `state`'s tiles */
 #include "../device.h"
 #include "../db.h"         /* db_reads: `stats`' lib_reads */
-#include "../menumotion.h" /* mm_depth: `state`'s takes */
-#include "../panel.h"      /* snap_shown */
 #include "../startearly.h"
 #include "../texload.h"    /* texload_idle: `state`'s art */
 #include "../ui.h"         /* ui_fit_afresh */
@@ -56,6 +54,7 @@ static bool          g_help;
 static void        (*g_quick)(void);  /* `quick`, `lock` and `pin` (desk_asks) */
 static bool        (*g_lock)(void);
 static const char *(*g_pin)(void);
+static bool        (*g_menu)(char *front, size_t n);  /* ...and what `state` asks of the panel */
 static double        g_hz = 60;
 
 /* The buttons held by desk mode's own ways in (keys, mouse, controller,
@@ -76,11 +75,13 @@ static int            g_npower;
 
 /* ---- what this run is ---------------------------------------------------- */
 
-void desk_asks(void (*quick)(void), bool (*lock)(void), const char *(*pin)(void))
+void desk_asks(void (*quick)(void), bool (*lock)(void), const char *(*pin)(void),
+               bool (*panel)(char *front, size_t n))
 {
 	g_quick = quick;
 	g_lock = lock;
 	g_pin = pin;
+	g_menu = panel;
 }
 
 bool desk_on(void)
@@ -1455,8 +1456,10 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 		 * takes: the panel in front is its own on the screen, and no more
 		 * the one it came over, so it takes an A (src/panel.h);
 		 * front: the first row of the panel that is on the screen */
-		if (snap_shown() && !g_snap->secret && g_snap->n && g_snap->rows[0].label)
-			json_copy(front, sizeof front, private_plain(g_snap->rows[0].label));
+		char row[sizeof front] = "";
+		const bool takes = g_menu && g_menu(row, sizeof row);
+
+		json_copy(front, sizeof front, row);
 		reply(fd, "{\"ok\":true,\"device\":\"%s\",\"panel\":[%d,%d],\"zoom\":%.2f,\"frame\":%s,"
 		          "\"hz\":%.0f,\"fps\":%.0f,\"held\":[%s],\"screen\":\"%s\",\"cursor\":%d,\"focus\":\"%s\","
 		          "\"colors\":%s,\"game\":%s,\"lit\":%s,\"dim\":%s,\"trail\":[%s],\"trail_lost\":%s,"
@@ -1474,7 +1477,7 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 		      (unsigned)st->repeat_every[IN_UP], (unsigned)st->repeat_every[IN_DOWN],
 		      cover_tile_made(true), cover_tile_made(false), g_cover_looks, ui_text_work(),
 		      g_message_up ? "true" : "false", g_messages,
-		      snap_shown() && snap_shown() == mm_depth() ? "true" : "false",
+		      takes ? "true" : "false",
 		      front, g_multiplayer_hints);
 	} else if (!strcmp(verb, "type")) {
 		/* The rest of the line as typed on a keyboard, spaces and all */
