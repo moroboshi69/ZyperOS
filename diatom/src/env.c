@@ -1625,7 +1625,7 @@ static int16_t input_answer(unsigned port, unsigned device,
 		}
 		return id == RETRO_DEVICE_ID_ANALOG_X ? x : id == RETRO_DEVICE_ID_ANALOG_Y ? y : 0;
 	}
-	/* Ports 1 to 3 are the guests' joypads, as p2d wrote them: no map, no
+	/* Ports 1 to 3 are the guests' joypads, as ZyperNet wrote them: no map, no
 	 * turbo, no chord, since their buttons are the system's alone and none
 	 * of them is Diatom's. 0 past the system's players. Nothing else on
 	 * those ports. While player 2 is off they are 0, as below, and what

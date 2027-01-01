@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* A guest player of the game on the handheld, the browser half: the game's
- * picture from the handheld, and the player's pad back to it (p2d,
+ * picture from the handheld, and the player's pad back to it (ZyperNet,
  * src/zypernet/stream.c). Player 2 on the NES; the handheld says which player.
  *
  * No framework and no build step, as the File Transfer page (res/web/app.js):
@@ -8,7 +8,10 @@
  * before it, has where the pad's parts are and which buttons a finger holds,
  * as plain functions; this file draws what they say and sends the mask.
  *
- * One WebSocket, /p2ws. From the handheld, a frame as a binary message
+ * host.js, loaded before it too, is the server's own word of what the handheld
+ * plays: a Nintendo DS is no picture but a DS of the page's own (guest.js).
+ *
+ * One WebSocket, /play/ws. From the handheld, a frame as a binary message
  * (src/zypernet/codec.h: 'F', the flags, the size, the frame's number, a palette
  * when one changed, then the frame's palette indices, raw-deflated and XORed
  * with the frame before unless it is a KEY; a system after the NES has
@@ -19,16 +22,15 @@
  * is player N with the game's buttons M; "taken", every player's place
  * held; "stopped", the handheld turned multiplayer off with the game going
  * on (the page keeps trying, for when it is turned on again); "ended", the
- * game's end; and on the network the handheld has joined, "pin", the game's
- * PIN asked for, "wrong" with the tries "left", "locked" (this address
- * waits 30 s) or "closed" (too many wrong PINs for this code: a new one on
- * the handheld), the PIN, below.
+ * game's end; and on the network the handheld has joined, "pin", the code's
+ * key or the PIN asked for, "wrong" with the tries "left", or "closed" (too
+ * many wrong PINs: a new one on the handheld), the door, below.
  * To it, binary only: 'A' and a frame's number once that frame is drawn, 'P'
- * and the buttons held, 'V' and 1 or 0 for picture on or off with ZyperNet,
+ * and the buttons held, 'V' and 1 or 0 for picture on or off,
  * 'K' for a KEY next when it has no frame to add a
  * delta to, 'U' and 1 or 0 for the game's sound too or no more of it, 'N' and
- * the PIN's digits when it is asked for them. The sound comes as a binary
- * message of its own ('U', src/zypernet/sound.h) to a page that asked. p2d sends a frame only while fewer than two wait
+ * the key or the PIN when it is asked who comes. The sound comes as a binary
+ * message of its own ('U', src/zypernet/sound.h) to a page that asked. A frame is sent only while fewer than two wait
  * for their ack, and drops a guest that holds one unacked and says nothing
  * for 5 s. The page acks any in-flight pictures even when it stops video.
  *
@@ -40,16 +42,15 @@
  */
 'use strict';
 
-/* The two DS consoles exchange radio frames over a separate socket.
- * Never take a DS invite through the stored PIN or a /p2ws connection. */
-const dsPage = location.pathname === '/ds/' || location.pathname === '/ds/index.html' || !!window.DSDirect;
+/* The page's own DS meets the handheld's by radio, on the same socket */
+const dsPage = window.ZYPERNET.ds;
 let local = null;
-/* zyperos.com has this page too, for a phone that is fast only on a secure
- * address (site/play): its own script has read the fragment by then. */
-let invite = window.DSDirect ? DSDirect.key : dsPage ? location.hash.slice(1) : '';
-if (dsPage && !window.DSDirect && location.hash) history.replaceState(null, '', location.pathname);
+/* zyperos.com has the DS's page too, for a phone that is fast only on a page
+ * from a secure address (site/play). Its own script has read the code by then,
+ * and no PIN opens its link, so it has no gate. */
+const site = window.DSDirect;
 // Another code in the same tab changes only the fragment, which loads no page.
-if (dsPage) addEventListener('hashchange', () => location.reload());
+addEventListener('hashchange', () => location.reload());
 
 const $ = (id) => document.getElementById(id);
 
@@ -145,7 +146,7 @@ function reader(sock) {
 		for (const n of pending) ack(sock, n);
 		pending.length = 0;
 	}
-	if (sock.zypernet && !sock.workerFailed && typeof Worker === 'function') {
+	if (!sock.workerFailed && typeof Worker === 'function') {
 		try {
 			worker = new Worker('decoder.js');
 			worker.onmessage = e => { if (worker) done(e.data); };
@@ -179,22 +180,19 @@ function askKey(sock) {
 	sock.send(Uint8Array.of(0x4b));
 }
 
-/* The playing status negotiates V. Earlier hosts and the site demo only
- * know K. Their frames still need acknowledgments with the picture off. */
+/* Whether this page draws the picture now: 'V', and with a 1 a whole one comes
+ * first. What was on its way at a 0 still wants its acks. */
 function pictureAsk() {
 	const sock = ws;
 	if (!sock || state !== 'playing' || sock.readyState !== WebSocket.OPEN) return;
 	const on = drawing();
 	if (sock.picture === on) return;
-	const first = sock.picture === undefined;
 	sock.picture = on;
 	sock.keyAsked = false;
 	if (sock.video) sock.video.close();
 	sock.video = on ? reader(sock) : null;
-	if (sock.zypernet) {
-		sock.keyAsked = on;  /* V1 supplies a complete picture */
-		sock.send(Uint8Array.of(0x56, on ? 1 : 0));
-	} else if (on && !first) askKey(sock);
+	sock.keyAsked = on;
+	sock.send(Uint8Array.of(0x56, on ? 1 : 0));
 }
 
 function frame(sock, buf) {
@@ -210,7 +208,7 @@ function frame(sock, buf) {
 /* ---- the pad ------------------------------------------------------------ */
 
 /* Every RetroPad button the page can draw: its libretro bit (the mask's, the
- * one p2d puts in the share) and its label; a computer's keys for them are
+ * one ZyperNet puts in the share) and its label; a computer's keys for them are
  * pad.js's (KEYS). `dpad` is an arm of the d-pad;
  * `face` B and A, the right half's; `more` a game's other round buttons, in
  * a row over them, or, in a game that has Y, X, B and A, Y and X in a diamond
@@ -836,7 +834,7 @@ function setButtons(m) {
 }
 
 /* A page that is not looked at holds nothing: the keys' lifts go to
- * another window, and a hidden tab's timers slow past p2d's second */
+ * another window, and a hidden tab's timers slow past ZyperNet's second */
 function letGo() {
 	openMenu(false);
 	cancelAnimationFrame(polling);
@@ -847,21 +845,21 @@ function letGo() {
 	update();
 }
 
-/* ---- the PIN -------------------------------------------------------------
+/* ---- the door ------------------------------------------------------------
  *
- * On the network the handheld has joined, p2d asks for the game's PIN
- * before the game, S{"state":"pin"} (src/zypernet/stream.c's door). The code on the
- * handheld's screen carries it after "#" (http://192.168.1.73/play/#4071),
- * which a browser never sends in a request: read here, taken out of the
- * address bar at once, and kept for the tab (sessionStorage), so a reload,
- * a link that dropped, or Player 2 stopped and started again plays again by
- * itself, as the PIN is the same all game. It goes on the socket, 'N' and
- * its digits, only when p2d asks: never on the hotspot or the cable. An
- * address typed by hand has none, and the gate asks for it: four boxes, as
- * File Transfer's, with no socket open until the fourth digit lands. A wrong
- * one, a door that waits or is closed, and the game's end forget it. */
+ * On the network the handheld has joined, ZyperNet asks who comes before the
+ * game, S{"state":"pin"} (src/zypernet/door.h). The code on the handheld's
+ * screen carries a key after "#" (http://192.168.1.73/play/#…), which a
+ * browser never sends in a request: read here, taken out of the address bar at
+ * once, and kept for the tab (sessionStorage), so a reload, a link that
+ * dropped, or Player 2 stopped and started again plays again by itself, as the
+ * key is the same all game. It goes on the socket, 'N' and the key, only when
+ * it is asked for: never on the hotspot or the cable. An address typed by hand
+ * has none, and the gate asks for the PIN: four boxes, as File Transfer's,
+ * with no socket open until the fourth digit lands. A wrong one, a closed
+ * door and the game's end forget it. */
 const PIN_KEY = 'zyperos.p2.pin';
-const PIN_RE = /^[0-9]{1,8}$/;
+const PIN_RE = /^(?:[0-9]{4}|[0-9a-f]{32})$/;
 const gate = $('gate');
 let pin = '';
 
@@ -886,7 +884,7 @@ function pinForget() {
 	try { sessionStorage.removeItem(PIN_KEY); } catch (e) { /* nothing kept */ }
 }
 
-/* The PIN to p2d, which asked for it */
+/* To the door, which asked who comes */
 function sendPin(sock) {
 	const b = new Uint8Array(1 + pin.length);
 	b[0] = 0x4e;
@@ -896,7 +894,7 @@ function sendPin(sock) {
 
 /* The gate up in the game's place, saying a wrong PIN's or a closed door's
  * words, or nothing; no socket while it is up. `say` is one of the frame's
- * gate's own: up, wrong, locked, closed, unreachable. */
+ * gate's own: up, wrong, closed, unreachable. */
 function gateUp(say, arg) {
 	clearTimeout(retry);
 	letGo();
@@ -911,9 +909,23 @@ function gateDown() {
 	place();
 }
 
+/* The door's answer to a page that may not play. Nobody typed a code's key,
+ * so an old code's shows the gate with no word of a wrong PIN. "lost" is a
+ * typed PIN that got no answer. */
+function atDoor(s, left) {
+	const key = pin.length > 4;
+	if (s === 'pin') return gateUp('up', '');
+	if (s === 'lost') return gateUp('unreachable');
+	pinForget();
+	if (key) gateUp('up', '');
+	else if (s === 'closed') gateUp('closed', t('play.pin_closed'));
+	else gateUp('wrong', left);
+}
+
 /* The fourth digit landed: the PIN kept, and on its way */
 function typed(digits) {
 	pinKeep(digits);
+	if (local) return local.join();
 	clearTimeout(retry);
 	if (!ws) connect();
 }
@@ -981,15 +993,15 @@ function soundPiece(b) {
 /* ---- the link ----------------------------------------------------------- */
 
 /* The status and the frames, the frames in their order. Ended is the end:
- * p2d closes the socket and the page stays as it is. Any other close is
+ * the socket closes and the page stays as it is. Any other close is
  * tried again every 2 s, a full game too, saying so meanwhile: the place it
- * waits for may be its own, held by p2d until it finds the old link gone, or
- * another player's who leaves. "Full" stays only while the tries reach p2d;
- * one that does not (p2d gone with the game, the link lost) is connecting.
+ * waits for may be its own, held until ZyperNet finds the old link gone, or
+ * another player's who leaves. "Full" stays only while the tries reach it;
+ * one that does not (it went with the game, the link lost) is connecting.
  * "Stopped" stays while the tries reach nothing, as they do until the
  * handheld turns multiplayer on again: then the page plays again. A link
  * lost while playing is tried again at once (a quarter of a second): a
- * blip on the Wi-Fi, or p2d letting go of a page that was busy 5 s, and the
+ * blip on the Wi-Fi, or ZyperNet letting go of a page that was busy 5 s, and the
  * buttons held are sent again the moment it is back, so as few presses as
  * can be fall in the gap. */
 const RETRY_MS = 2000, BACK_MS = 250;
@@ -1018,9 +1030,7 @@ function playing(sock, msg) {
 	$('picsw').hidden = controllerOnly;
 	$('dsviews').hidden = controllerOnly;
 	$('n64only').hidden = !controllerOnly;
-	/* A new player's first frame is a KEY with its palette */
-	if (sock.picture === undefined) sock.zypernet = msg.zypernet === 1;
-	/* The game's buttons, which p2d names; an NES's if it does not */
+	/* The game's buttons, which the handheld names; an NES's if it does not */
 	setButtons(typeof msg.buttons === 'number' ? msg.buttons : NES);
 	show('playing', Number.isInteger(msg.player) ? msg.player : 2);
 	pictureAsk();
@@ -1034,7 +1044,7 @@ function playing(sock, msg) {
 }
 
 function connect() {
-	const sock = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/p2ws?zypernet=1');
+	const sock = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/play/ws');
 	let opened = false;
 	sock.binaryType = 'arraybuffer';
 	sock.onopen = () => {
@@ -1056,21 +1066,14 @@ function connect() {
 		try { msg = e.data[0] === 'S' ? JSON.parse(e.data.slice(1)) : null; } catch (err) { /* not ours */ }
 		const s = msg && msg.state;
 		if (s) sock.pendingProfile = null;
-		if (s === 'pin') {
-			/* The PIN it has, or the gate, with this socket closed: p2d
-			 * would close one that says nothing at its door anyway */
-			if (pin) {
-				sendPin(sock);
-			} else {
-				ws = null;
-				sock.close();
-				gateUp('up', '');
-			}
-		} else if (s === 'wrong' || s === 'locked' || s === 'closed') {
-			pinForget();
-			if (s === 'closed') gateUp('closed', t('play.pin_closed'));
-			else if (s === 'locked') gateUp('locked');
-			else gateUp('wrong', msg.left);
+		if (s === 'pin' && pin) {
+			sendPin(sock);
+		} else if (s === 'pin' || s === 'wrong' || s === 'closed') {
+			/* Nothing more comes on this socket, and the next PIN typed
+			 * opens its own */
+			ws = null;
+			sock.close();
+			atDoor(s, msg.left);
 		} else if (s === 'playing') {
 			if (msg.n64 === 1 && !window.P2N64) {
 				// Do not load any N64 assets on other systems. Defer V1
@@ -1087,7 +1090,7 @@ function connect() {
 		} else if (s === 'stopped') {
 			show('stopped');
 		} else if (s === 'ended') {
-			/* The next game has a PIN of its own */
+			/* The next game has a door of its own */
 			pinForget();
 			show('ended');
 		}
@@ -1100,7 +1103,7 @@ function connect() {
 		/* The gate waits for a PIN, not for a try: a typed one that got no
 		 * answer is said so, and typed again */
 		if (!gate.hidden) {
-			if (FRAME.gate.busy()) gateUp('unreachable');
+			if (FRAME.gate.busy()) atDoor('lost');
 			return;
 		}
 		if (state === 'ended') return;
@@ -1110,7 +1113,7 @@ function connect() {
 	};
 }
 
-/* Left with Back or for another page: its socket goes now, so p2d frees its
+/* Left with Back or for another page: its socket goes now, which frees its
  * place at once, not after 5 s of silence, and the friend who comes back is
  * not told the game is full by the old link. Back again from the browser's
  * page cache, it connects again at once. */
@@ -1250,7 +1253,7 @@ function play() {
 	window.addEventListener('pagehide', () => { if (local) local.stop(); else leave(); });
 	if (!dsPage) window.addEventListener('pageshow', back);
 
-	/* A held pad again every 100 ms: a lost message heals, and p2d lets a
+	/* A held pad again every 100 ms: a lost message heals, and ZyperNet lets a
 	 * pad go after a second without one */
 	if (!dsPage) setInterval(() => { if (mask || (n64 && !document.hidden && state === 'playing')) sendPad(); }, 100);
 
@@ -1279,6 +1282,8 @@ function play() {
 		if (localStorage.getItem(KEYS_OFF)) $('keysbtn').setAttribute('aria-pressed', 'false');
 	} catch (e) { /* a browser that keeps nothing */ }
 	game.classList.toggle('keyboard', keyboard());
+	FRAME.gate({ onPin: typed });
+	pinLoad();
 	if (dsPage) {
 		game.hidden = true;
 		game.classList.add('ds');
@@ -1287,7 +1292,7 @@ function play() {
 		$('soundsw').hidden = false;
 		canSound = true;
 		local = window.DSGuest({
-			invite, canvas, game, t, stats: p2, place,
+			canvas, game, t, stats: p2, place, atDoor, secret: () => site ? site.key || '' : pin,
 			start() {
 				game.hidden = false;
 				$('dsready').hidden = false;
@@ -1296,13 +1301,10 @@ function play() {
 				show('playing', 2);
 				soundAsk();
 			},
-			end() { tuckGuide(); letGo(); show('ended'); soundAsk(); },
+			end() { tuckGuide(); letGo(); pinForget(); show('ended'); soundAsk(); },
 		});
-		invite = '';
 		return;
 	}
-	FRAME.gate({ onPin: typed });
-	pinLoad();
 	setButtons(NES);
 	show('connecting');
 	connect();
@@ -1324,9 +1326,9 @@ function inflates() {
 	}
 }
 
-if (window.DSDirect && DSDirect.gone) {
+if (site && site.gone) {
 	// On the way to the handheld's own page
-} else if (window.DSDirect && DSDirect.old) DSDirect.update().then(updated => {
+} else if (site && site.old) site.update().then(updated => {
 	// Only an older page that is kept on this phone comes here.
 	if (!updated) FRAME.fullPage('Nintendo DS', t('play.ds.old_page'));
 });

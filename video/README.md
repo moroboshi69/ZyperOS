@@ -139,7 +139,7 @@ rest follows the order the Reddit post lists it. It uses the tour's takes and
 music, a few takes of its own (`phone`, `flashdrive`, `usbsteps` in
 `footage/takes.py`; `saver`, `rename`, `renamed`, `update-bg` and
 `charge-full` are its first cut's), and the phone's presses:
-`footage/phone-presses.py` opens the play page on the real p2d in Chrome, as
+`footage/phone-presses.py` opens the play page on the real ZyperNet in Chrome, as
 `tools/readme-shots.py` takes play-phone.png, and takes a picture while a
 finger holds the d-pad or A, so the page lights its own keys. The shaders scene
 shows the README's picture of the six looks on Balloon Fight, made in the QEMU

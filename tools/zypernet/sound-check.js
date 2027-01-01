@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The play page's sound with no browser (res/web/play/sound.js): the
- * messages tools/zypernet/sound-check.c wrote, read as p2d's own half reads them;
+ * messages tools/zypernet/sound-check.c wrote, read as ZyperNet's own half reads them;
  * and the queue, over a link and clocks that are not perfect. What is held:
  *
- *   - every sample is the one p2d's half has, and what is no message is null
+ *   - every sample is the one ZyperNet's half has, and what is no message is null
  *   - pieces follow each other on whole samples with nothing between, and
  *     the tone played is one tone, across the pieces and at another rate
  *   - pieces that come late by up to 40 ms cost no gap
@@ -26,7 +26,7 @@ for (let at = 0; at < bin.length;) { const n = bin.readUInt16LE(at); msgs.push(n
 const back = fs.readFileSync(path.join(dir, 'zn-sound.back'));
 let k = 0, wrong = 0;
 for (const m of msgs) for (const v of S.unpack(m).pcm) if (Math.round(v * 32768) !== back.readInt16LE(2 * k++)) wrong++;
-expect(`${k} samples, ${wrong} not p2d's`, k === back.length / 2 && !wrong);
+expect(`${k} samples, ${wrong} not ZyperNet's`, k === back.length / 2 && !wrong);
 expect('the first message of a sound says so, the next does not', S.unpack(msgs[0]).fresh && !S.unpack(msgs[1]).fresh);
 for (const [what, m] of [['empty', []], ['a head alone', msgs[0].subarray(0, 8)], ['a frame', Uint8Array.of(0x46, 0, 0, 0, 0, 0, 0, 0, 0)],
 	['no rate', Uint8Array.of(0x55, 0, 0, 0, 0, 0, 0, 0, 1)], ['a step that is none', Uint8Array.of(0x55, 0, 0, 125, 0, 0, 89, 0, 1)]])

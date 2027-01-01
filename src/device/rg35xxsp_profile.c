@@ -113,8 +113,8 @@ const device_profile device_profile_rg35xxsp = {
 	 * the single-ADC joypad driver). Nobody has felt it on a unit yet */
 	.rumble = true,
 	/* NES Player 2 on its own radio's hotspot (hostapd on its RTL8821CS, the
-	 * network Wi-Fi File Transfer makes) and on the USB cable to a computer,
-	 * with p2d in its payload. No unit has played it yet
+	 * network Wi-Fi File Transfer makes) and on the USB cable to a computer.
+	 * No unit has played it yet
 	 * (docs/devices/rg35xxsp.md, "Player 2 and the Link Cable") */
 	.player2 = true,
 	/* The Link Cable over its own Wi-Fi, the same hotspot as Player 2's.

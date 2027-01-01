@@ -11,7 +11,7 @@ CFLAGS  += $(SDL_CFLAGS)
 LDFLAGS += $(SDL_LIBS)
 # NES player 2's share at the path in DIATOM_P2_SHARE when it is set, so a
 # test (test/player2.py) never meets a real one. Here only: a device build
-# writes /tmp/zyperos-p2, where p2d looks, whatever its environment says.
+# writes /tmp/zyperos-p2, where ZyperNet looks, whatever its environment says.
 CFLAGS  += -DDIATOM_P2_SHARE_ENV
 # The same for the file of who shares the screen, at the path in
 # DIATOM_SHARE_STATE (test/rec.py): a device build looks where zystream

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* One guest's page over WebRTC: ICE-lite, DTLS and one data channel. It
  * carries words and records both ways, as a page's WebSocket does, and it
- * knows nothing of a game or a system (phone.c gives it the DS guest's).
+ * knows nothing of a game or a system: web.c opens it and says who may come,
+ * and the guest's own game (ds.c) reads and writes it.
  *
  * A page from a secure address (https) may open no ws:// connection to the
  * local network. It may open a WebRTC one, and that needs no server between
@@ -9,7 +10,7 @@
  * and our certificate. The browser makes every connectivity check itself and
  * signs it with the key, and it refuses any other certificate. We answer
  * only a check with the right signature (../zystream/stun.h), and the guest
- * still has to say JOIN with the key inside the encrypted channel. */
+ * still says the key inside the encrypted channel, as at every door (door.h). */
 #ifndef ZYPERNET_DIRECT_H
 #define ZYPERNET_DIRECT_H
 
@@ -42,7 +43,7 @@ bool zn_direct_ready(const zn_direct *d);
 /* The channel was open and is gone. zn_direct_again waits for another guest. */
 bool zn_direct_failed(const zn_direct *d);
 void zn_direct_again(zn_direct *d);
-/* A guest that said JOIN keeps the place: no new connection takes it. */
+/* A guest that came in keeps the place: no new connection takes it. */
 void zn_direct_hold(zn_direct *d);
 /* op is the WebSocket's own: 1 for words, 2 for bytes. 1 done, 0 not yet
  * (none waits, or no space), -1 failed. */

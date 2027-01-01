@@ -183,7 +183,7 @@
    "name": "Nintendo 64 Player 2 video",
    "rule": "The image includes GPU frame capture and the phone controller server. Video requires a game frame up to 640 × 480",
    "cells": [{"on": ["pixel2","brick","smartpro","r36s","rg35xxsp","g350","smartpros","r36splus","r36h","rgb20s","brickpro","r36hpromax","r36ultrax","r36ultra","r36pro","rx6h","k36","r36xx"],"state": "untried","why": "the full path needs a game with a phone on this handheld"}],
-   "how": [{"on": ["pixel2","brick","smartpro","r36s","rg35xxsp","g350","smartpros","r36splus","r36h","rgb20s","brickpro","r36hpromax","r36ultrax","r36ultra","r36pro","rx6h","k36","r36xx"],"text": "Diatom can copy GPU frames for `p2d`"}]
+   "how": [{"on": ["pixel2","brick","smartpro","r36s","rg35xxsp","g350","smartpros","r36splus","r36h","rgb20s","brickpro","r36hpromax","r36ultrax","r36ultra","r36pro","rx6h","k36","r36xx"],"text": "Diatom can copy GPU frames for `zypernet`"}]
   },
   {
    "id": "link-cable-over-wi-fi",

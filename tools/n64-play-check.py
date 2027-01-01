@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Nintendo 64 P2 controls in headless Chrome against the local p2d and its shared file."""
+"""Nintendo 64 P2 controls in headless Chrome against the local ZyperNet and its shared file."""
 import argparse
 import base64
 import importlib.util

@@ -223,35 +223,21 @@ $(BUILD)/zycap: src/zypernet/capture.h $(ZYCAP_SRC) $(wildcard src/zycap/*.h src
 	      -I$(SYSROOT)/usr/include -I$(SYSROOT)/usr/include/libdrm $(LDFLAGS) -o $@ $(ZYCAP_SRC) \
 	      $(ZYCAP_LIBS) -lasound -lpthread -lm
 
-# p2d, NES player 2's server (src/zypernet/stream.c): a program of its own beside
-# the launcher, started by it for a game with a guest, so the network is on
-# neither the game's thread nor the launcher's loop. The launcher's httpd and captive.c are linked in
-# again, and zlib for the frames.
-P2D_SRC := src/zypernet/stream.c src/zypernet/guest.c src/zypernet/door.c src/zypernet/video.c src/zypernet/codec.c src/zypernet/sound.c src/zypernet/ws.c \
-           src/httpd.c src/cardwork.c src/captive.c src/captivedns.c src/sha1.c
-$(BUILD)/p2d: $(P2D_SRC) $(wildcard src/zypernet/*.h) src/httpd.h src/captive.h src/captivedns.h \
-              src/monoclock.h src/xfer.h
-	mkdir -p $(BUILD)
-	$(CC) -O2 $(MCPU) -Wall -Wextra -Wno-unused-parameter -std=gnu11 \
-	      -D_GNU_SOURCE -I$(SYSROOT)/usr/include $(LDFLAGS) -o $@ $(P2D_SRC) -lz -lpthread
-
+# ZyperNet's program (src/zypernet): the network is on neither the game's
+# thread nor the launcher's loop, and OpenSSL is not in the launcher.
+include mk/zypernet.mk
 # WebRTC's data channel, for Share Screen's lossless picture and for a DS
 # guest's page on zyperos.com. A system without the library still shares as
 # H.264, and its DS guests use the handheld's own page alone.
 SCTP_A ?= $(wildcard $(SYSROOT)/usr/lib/libusrsctp.a)
-# The two-handheld session helper keeps OpenSSL out of the launcher.
-ZN_BROKER = src/zypernet/broker.c src/zypernet/phone.c src/zypernet/ws.c src/sha1.c src/httpd.c src/cardwork.c \
-            src/zypernet/room.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/cartridge.c src/zypernet/zypernet.c src/cableid.c diatom/src/zip.c \
-            src/zypernet/direct.c src/zystream/channel.c src/zystream/stun.c
-$(BUILD)/zypernet: $(SCTP_A) $(ZN_BROKER) $(wildcard src/zypernet/*.h) src/zystream/channel.h src/zystream/stun.h src/sha1.h src/httpd.h src/captive.h src/cardwork.h src/cableid.h
+$(BUILD)/zypernet: $(SCTP_A) $(ZN_BROKER) $(ZN_BROKER_HEADERS)
 	mkdir -p $(BUILD)
-	$(CC) -O2 $(MCPU) -Wall -Wextra -std=gnu11 -D_GNU_SOURCE -Isrc -Isrc/zypernet \
-	      -Idiatom/src -Idiatom/include -I$(SYSROOT)/usr/include $(if $(SCTP_A),-DZS_SCTP) $(LDFLAGS) -o $@ $(ZN_BROKER) $(SCTP_A) \
-	      -lssl -lcrypto -llzma -lz -lm -lpthread
+	$(CC) -O2 $(MCPU) -Wall -Wextra -std=gnu11 -D_GNU_SOURCE $(ZN_INCLUDES) -I$(SYSROOT)/usr/include $(if $(SCTP_A),-DZS_SCTP) $(LDFLAGS) \
+	      -o $@ $(ZN_BROKER) $(SCTP_A) $(ZN_LIBS)
 
 # Share Screen's two senders, programs of their own beside the launcher, which
 # starts them (src/shareview_screen.c), each with the capture's card (src/zycap/card.c): zystream to browsers (src/zystream/main.c),
-# with the launcher's httpd and p2d's SHA-1, and zycast to a TV
+# with the launcher's httpd and SHA-1, and zycast to a TV
 # (src/zycast/main.c), with zystream's reader of the capture and its encoder.
 # zycast is made only for a handheld whose helpers name it
 # (src/device/build.h, DEV_SHARE_TV); make check-zycast builds and tries it on a computer.
@@ -529,7 +515,6 @@ $(BUILD)/zyperos-tests: $(TESTS_SRC) boardtest/boardtest.h boardtest/bounds.h bo
 HELPER_ELF_portkeys := $(BUILD)/portkeys
 HELPER_ELF_zyhome := $(BUILD)/zyhome
 HELPER_ELF_update := $(BUILD)/zyperos-update
-HELPER_ELF_p2d := $(BUILD)/p2d
 HELPER_ELF_btplayer := $(BUILD)/btplayer
 HELPER_ELF_p8fx := $(BUILD)/p8fx.so
 HELPER_ELF_sppad := $(BUILD)/sppad

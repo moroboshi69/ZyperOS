@@ -82,7 +82,7 @@ bool webtheme_write(const char *path, ds_rgb accent, bool square)
 	if (snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp) return false;
 	/* As src/themefile.c: the temporary is ours alone (a link left at its
 	 * name in /tmp must not be written through), then renamed over the file,
-	 * and p2d reads the old one whole or the new one whole */
+	 * and ZyperNet reads the old one whole or the new one whole */
 	unlink(tmp);
 	fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
 	if (fd < 0) return false;

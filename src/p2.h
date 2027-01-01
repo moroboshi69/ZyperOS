@@ -9,18 +9,18 @@
  *
  *   Diatom      shares the game's frames and reads the guests' buttons
  *               (SETPLAYER2, src/zypernet/gameshare.h)
- *   p2d         serves the page and its WebSocket (src/zypernet/stream.c), and on
- *               the hotspot the DNS that sends a phone's internet check there
+ *   ZyperNet    serves the page and its WebSocket (src/zypernet/stream.h), a
+ *               program of its own
  *   this file   Multiplayer's row and pages start and stop the two, on the network, with the hotspot or with the cable's
  *               link, and say when a player joins or leaves
  *
- * On the joined network anyone on it could open the page, so p2d asks for
- * the game's PIN there (p2_pin), four digits made at the first start in a
- * game and the same until the game is over, so a friend's page that comes
- * back after a stop and a start plays again by itself, as on the cable.
- * p2d's count of wrong PINs for it lasts as long (src/zypernet/door.h), and a
- * PIN that had DOOR_MAX gets a new one at the next start. The radio
- * stays as it is: no hotspot, and the internet stays up.
+ * On the joined network anyone on it could open the page, so ZyperNet asks for
+ * the code's key or the PIN there (src/zypernet/door.h). It makes them at the
+ * first start in a game and says them, and the line stays here until the game
+ * is over. So a friend's page that comes back after a stop and a start plays
+ * again by itself, as on the cable, the count of wrong PINs goes on, and a PIN
+ * that had too many is a new one at the next start. The radio stays as it is:
+ * no hotspot, and the internet stays up.
  *
  * Started from the page over the paused game, on for the rest of the game:
  * Continue goes back to the game with it on. Every end of the game ends it
@@ -38,21 +38,17 @@
  * Which systems Player 2 is offered on, by the core that runs the game, with
  * the RetroPad buttons a guest gets (libretro's bit ids, within
  * ZN_SHARE_PAD_CEILING, or the separate ZN_SHARE_N64 layout) and how many play at once, the handheld's own player
- * included. Diatom and p2d take both from SETPLAYER2, and the page builds its
+ * included. Diatom takes both from SETPLAYER2 and ZyperNet from the share, and the page builds its
  * pad from the buttons, so a system is added here: a row for each core of its
  * shelf in config/systems.cfg (make check-p2 names one left out), and its pad's
  * layout on the page (res/web/play/pad.js) if its buttons are neither the
- * NES's nor a Super Nintendo's. `moves` says how its frames go to the page
- * (src/zypernet/codec.h): false for a picture of 256 colors at most that mostly
- * stands still, the NES's; true for one that scrolls in layers or can hold
- * more colors, which is every system after it.
+ * NES's nor a Super Nintendo's.
  * The NES's: B SELECT START and the d-pad and A (0x01FD), two players. The
  * Super Nintendo's: those and Y, X, L and R (0x0FFF), two players. */
 typedef struct {
 	const char *core;
 	unsigned    buttons;
 	int         players;
-	bool        moves;
 } p2_system;
 
 /* ---- Same Buttons --------------------------------------------------------
@@ -90,7 +86,7 @@ typedef enum { P2_OFF, P2_WAITING, P2_CONNECTED, P2_FAILED } p2_state;
 typedef enum { P2_CHOICE_OFF, P2_CHOICE_SAME, P2_CHOICE_USB, P2_CHOICE_PHONE } p2_choice;
 typedef enum { P2_HOTSPOT, P2_CABLE, P2_NETWORK, P2_NO_LINK } p2_link;
 /* What a notice over the game says: a player joined or left, or Player 2
- * stopped by itself (p2d, the hotspot or the network went away) */
+ * stopped by itself (ZyperNet, the hotspot or the network went away) */
 typedef enum { P2_JOINED, P2_LEFT, P2_STOPPED } p2_news;
 
 /* How a friend can reach the handheld now: the cable when a computer is on
@@ -124,12 +120,11 @@ bool p2_way_put(const char *list, const char *net, p2_link way, char *out, size_
  * are left alone when the line does not say them. */
 bool p2_answer(const char *line, bool *on, unsigned *buttons, int *players);
 
-/* p2d's address and port on the hotspot (src/captive.h), port 80 so the
- * address needs no colon. On the cable it is the device's own address there
- * (p2_ops' cable_addr: plat_cable_addr), and on the network the handheld's
- * address on it (p2_ops' net_addr), on port 80 too. */
+/* ZyperNet's address on the hotspot (src/captive.h). On the cable it is the
+ * device's own address there (p2_ops' cable_addr: plat_cable_addr), and on the
+ * network the handheld's address on it (p2_ops' net_addr). The port is the one
+ * it says: 80, so that the address needs no colon, where that is free. */
 #define P2_HOTSPOT_ADDR "10.42.1.1"
-#define P2_PORT         "80"
 
 /* ---- what it is done with ----------------------------------------------- */
 
@@ -142,7 +137,7 @@ typedef struct {
 	bool (*answer)(const char *prefix, char *out, unsigned n, unsigned ms);
 	/* The handheld's theme now, into WEBTHEME_FILE (src/webtheme.h) */
 	bool (*theme)(void);
-	/* The hotspot without its own DNS (hotspot_start_dns(false)), its poll
+	/* The hotspot, which answers a phone's DNS questions, its poll
 	 * (a hotspot_state), and its stop, which brings the Wi-Fi back */
 	bool (*hotspot_start)(void);
 	int  (*hotspot_poll)(void);
@@ -151,7 +146,7 @@ typedef struct {
 	 * after (usblink_after_transfer) */
 	void (*cable_up)(void);
 	void (*cable_down)(void);
-	/* Whether p2d can bind cable_addr now: a look at the cable, which moves
+	/* Whether ZyperNet can bind cable_addr now: a look at the cable, which moves
 	 * the link's work on (gadget.h: a bind that ended hands usb0 to its
 	 * bring-up, off the main thread), then the address on its interface,
 	 * up, as USB File Transfer's SSH waits for it (xs_tick). Asked at every
@@ -161,12 +156,16 @@ typedef struct {
 	bool (*mdns_start)(void);
 	void (*mdns_poll)(unsigned now_ms);
 	void (*mdns_stop)(void);
-	/* p2d: started with `argv` and left running, its pid or -1; a signal to
-	 * it; and whether it has ended, reaped then, never waiting */
+	/* ZyperNet: started with `argv` and left running, its pid or -1; the next
+	 * whole line it said, never waiting, false for none yet; a line to it,
+	 * with its end, false when it does not take it; a signal to it; and
+	 * whether it has ended, reaped then, never waiting */
 	long (*spawn)(char *const argv[]);
+	bool (*said)(char *line, unsigned n);
+	bool (*tell)(const char *line);
 	void (*signal)(long pid, int sig);
 	bool (*ended)(long pid, int *status);
-	/* The clock, and a short sleep while p2d goes */
+	/* The clock, and a short sleep while ZyperNet goes */
 	unsigned (*now)(void);
 	void (*sleep)(unsigned ms);
 	/* The share's guests (gameshare.h): bit k while a browser plays port k+1;
@@ -178,22 +177,15 @@ typedef struct {
 	/* A notice over the game: `player` (2 is the first guest) joined or
 	 * left, or Player 2 stopped (`player` 0) */
 	void (*notice)(p2_news what, int player);
-	/* The launcher's language now, as p2d's --lang takes it ("pt-BR") */
+	/* The launcher's language now, as --lang takes it ("pt-BR") */
 	const char *(*lang)(void);
 	/* On the Wi-Fi network the handheld has joined: its address there
 	 * (wlan0's, never the hotspot's own), false while it has none, no fork
 	 * (asked a few times a second at most); the handheld's name there by
 	 * mDNS, probed for first, as File Transfer's (another ZyperOS may have
-	 * it): false when it could not start; and a new PIN of P2_PIN_LEN digits
-	 * from the kernel's randomness, false when there is none to be had */
+	 * it): false when it could not start */
 	bool (*net_addr)(char *addr, unsigned n);
 	bool (*net_mdns_start)(const char *addr);
-	bool (*pin)(char *out, unsigned n);
-	/* The wrong PINs p2d counted for the game's PIN, in DOOR_FILE
-	 * (src/zypernet/door.h's door_read: DOOR_MAX for a file it cannot
-	 * read), and that count taken away for a new PIN, false when it stays */
-	int  (*pin_wrong)(void);
-	bool (*pin_wrong_clear)(void);
 	/* The handheld's Wi-Fi is being turned on, the hotspot's end giving it
 	 * back too (wifi_turn_now, one stat): no network can be joined yet */
 	bool (*net_turning)(void);
@@ -201,17 +193,12 @@ typedef struct {
 	 * -1 on a handheld that reads none (plat_usb_pad); NULL where nothing
 	 * asks. A look at the plugs, asked twice a second at most. */
 	int  (*usb_pad)(void);
-	const char *p2d;      /* the binary */
-	const char *root;     /* the folder p2d serves play/ and i18n/ from */
-	/* The handheld's own address on the cable, which p2d binds there: each
+	const char *zypernet; /* the program */
+	const char *root;     /* the folder it serves play/ and i18n/ from */
+	/* The handheld's own address on the cable, which it binds there: each
 	 * unit's own (plat_cable_addr, src/cableid.h) */
 	const char *cable_addr;
-	/* Current, ready name on this cable address only. Never a Wi-Fi name. */
-	const char *(*cable_name)(const char *addr);
 } p2_ops;
-
-/* The game's PIN on the network: four digits, as File Transfer's */
-#define P2_PIN_LEN 4
 
 void p2_use(const p2_ops *ops);
 
@@ -219,22 +206,20 @@ void p2_use(const p2_ops *ops);
 
 /* Player 2 on for the game running `core`, over `l`: SETPLAYER2 on=1 with the
  * system's buttons and players, taken or refused by Diatom's answer; the
- * theme file; then on the hotspot its start (p2d follows in p2_tick once it
- * is up: p2d's DNS binds the hotspot's address once, at its start), on the
- * cable the link and zyperos.local, and p2d once the cable's address is there
+ * theme file; then on the hotspot its start (ZyperNet follows in p2_tick once
+ * it is up: it binds the hotspot's address once, at its start), on the
+ * cable the link and zyperos.local, and ZyperNet once the cable's address is there
  * (cable_ready): at once when it is already, else from p2_tick, as the
  * link's network comes up a moment after its bind, a computer on the cable
- * or not (p2d binds the address once, at its start, there too); the page
+ * or not (it binds the address once, at its start, there too); the page
  * says the cable's line meanwhile. False when it did not start, and the
  * state says P2_FAILED (or P2_OFF for a core or link it cannot be on). A
  * start while on does nothing; one after a failure stops what was left
  * first. Diatom's answers that are still waiting (a stop's or a failure's
  * on=0, which nothing read) are read away before its on=1, so the answer it
  * takes is its own. Takes as long as the hotspot's start takes, up to two
- * seconds. On the network: the game's PIN (p2_pin, made at its first start
- * in a game, and again once p2d's count of wrong ones for it reached
- * DOOR_MAX, the old count taken away with each new one), zyperos.local
- * probed for there, and p2d with the PIN and that count's file on the
+ * seconds. On the network: zyperos.local probed for there, and ZyperNet with
+ * what it said of its door before in this game (p2_pin) on the
  * network's address, at once when the handheld has one, else from p2_tick
  * once it has (p2_joining: the Wi-Fi joining again after the handheld's own,
  * for 30 seconds at most); the radio stays as it is. */
@@ -245,16 +230,16 @@ bool p2_start_local(const char *tag, const char *core, p2_link link);
 
 
 /* From every tick while it is on, in a game and in the screens over its
- * pause: the hotspot coming up and p2d after it, the cable's address and p2d
+ * pause: what ZyperNet says, the hotspot coming up and ZyperNet after it, the cable's address and ZyperNet
  * after it (a look at the cable each tick until then), the guests coming and going
  * (a notice for each; a guest gone for less than 5 s, a link that dropped
- * and came back, was never gone), zyperos.local, and p2d or the hotspot
- * going away, which is P2_FAILED and a notice that it stopped. The share gone, or p2d
+ * and came back, was never gone), zyperos.local, and ZyperNet or the hotspot
+ * going away, which is P2_FAILED and a notice that it stopped. The share gone, or ZyperNet
  * ending by itself with 0 (which it does when the share goes), is the game
  * ending, which says nothing. Bounded: never waits, and a failure stops only
  * what stops at once; p2_stop does the rest. On the network: its address
- * while it joins, p2d once it is there, and the failure after 30 seconds;
- * once on, the address once a second, one lost or changed a failure (p2d
+ * while it joins, ZyperNet once it is there, and the failure after 30 seconds;
+ * once on, the address once a second, one lost or changed a failure (it
  * bound the old one, and a friend's page cannot follow it to a new one). */
 void p2_tick(unsigned now_ms);
 
@@ -262,12 +247,12 @@ void p2_tick(unsigned now_ms);
  * no notice is said (the share is gone, and a guest's "left" over no game
  * is noise), and p2_stop removes the share's file too. The launcher says it
  * the moment its wait for the game ends, before anything that ticks. The
- * game's PIN goes with it, Player 2 on or not: the next game has its own. */
+ * game's key and PIN go with it, Player 2 on or not: the next game has its own. */
 void p2_game_over(void);
 
 /* Everything off, in the reverse order: the share's file first once the game
- * is over (so p2d tells its guests the game ended, not that Player 2 was
- * turned off), p2d (SIGTERM, SIGKILL after a second), SETPLAYER2 on=0, then
+ * is over (so ZyperNet tells its guests the game ended, not that Player 2 was
+ * turned off), ZyperNet (SIGTERM, SIGKILL after a second), SETPLAYER2 on=0, then
  * the hotspot (which brings the Wi-Fi back, a second or two) or
  * zyperos.local and the cable's link; on the network zyperos.local, the
  * Wi-Fi left as it is. At every end of a game and from the page; nothing at
@@ -275,7 +260,7 @@ void p2_game_over(void);
 void p2_stop(void);
 
 /* The theme changed while it is on: the file again, once, for the page's
- * next load (p2d reads it at each request) */
+ * next load (ZyperNet reads it at each request) */
 void p2_theme_changed(void);
 
 /* Diatom's answer to SETSAME, "SAME\ton=1" or "SAME\ton=0": false for a line
@@ -347,14 +332,17 @@ p2_state p2_state_now(void);
 /* The link it started (the hotspot asked for, the cable bound, or the
  * network), P2_NO_LINK while off and after a start Diatom refused */
 p2_link  p2_link_on(void);
-/* On the hotspot, which is not up yet (p2d not started) */
+/* On the hotspot, which is not up yet (ZyperNet not started) */
 bool     p2_starting(void);
 /* On the network, which has no address yet: the Wi-Fi joining again after
- * the handheld's own (p2d not started) */
+ * the handheld's own (ZyperNet not started) */
 bool     p2_joining(void);
-/* The address p2d serves the page on, "" until it does */
+/* The address and the port that ZyperNet serves the page on, "" and 0 until
+ * it says so */
 const char *p2_addr(void);
-/* The game's PIN on the network, "" before its first start there in a game */
+int         p2_port(void);
+/* The game's PIN on the network, "" before its first start there in a game,
+ * elsewhere, and once it had too many wrong ones */
 const char *p2_pin(void);
 /* The guests as last read, bit k for player k+2 */
 unsigned p2_guests(void);
@@ -366,15 +354,11 @@ unsigned p2_guests(void);
 unsigned p2_joins(void);
 /* How many play at once, the handheld's player too: 2 on the NES; 0 off */
 int      p2_players(void);
-/* The page's address on the link it is on, the same for every player:
- * http://10.42.1.1/play/ on the hotspot, the ready local name or the
- * cable number on USB, the number on the network; "" while off and while
- * the network joins */
-const char *p2_join_url(void);
-/* On the network, what the page's code says: the page's address with the
- * game's PIN after "#" (http://192.168.1.73/play/#4071), which the play
- * page reads and sends on its socket, so a scan plays at once and the PIN
- * is in no request; "" elsewhere (the hotspot's code is its Wi-Fi's) */
+/* What the page's code says, the same for every player: its address by number,
+ * http://10.42.1.1/play/, and on the network the game's key after "#"
+ * (src/zypernet/door.h), which the play page reads and sends on its socket, so
+ * a scan plays at once and the key is in no request; "" until ZyperNet serves
+ * the page */
 const char *p2_join_code(void);
 
 /* Changes when the radio owner is replaced during a confirmation. */

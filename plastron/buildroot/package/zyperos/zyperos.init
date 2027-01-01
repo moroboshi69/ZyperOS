@@ -306,10 +306,11 @@ seed() {
 # moved to Licenses/ in 2.0.0, and the names cards had before ZyperOS had
 # its own (Licenses/ZyperOS.md was another name), which a card updated
 # from them would otherwise keep beside the new ones, and MP4's daemon
-# by its old name (mp4d was muse until 1.1.0)
+# by its old name (mp4d was muse until 1.1.0), and the second player's own
+# server (p2d, until 1.1.2; zypernet does that too)
 retired() {
 	rm -f "$CARD/ZyperOS/THIRD-PARTY-LICENSES.md" "$CARD/Licenses/TortOS.md" \
-		"$CARD/ZyperOS/portmaster/libgl_TortOS.txt" "$CARD/ZyperOS/muse"
+		"$CARD/ZyperOS/portmaster/libgl_TortOS.txt" "$CARD/ZyperOS/muse" "$CARD/ZyperOS/p2d"
 }
 
 # "size path" of every file under $1. ls, as this BusyBox has no stat.

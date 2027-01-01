@@ -5,12 +5,11 @@
  * own check writes (make check-zypernet-picture) and play.js only unpacks a
  * message, hands it over and draws what comes back.
  *
- * A frame (src/zypernet/codec.h) is the picture's palette indices, XORed with the
- * frame before unless it is a KEY: an NES's, as it always was. A system
- * after it has frames with MOVES, each 16 by 16 block XORed with the frame
- * before moved as the game scrolled it, and WIDE ones, 5-6-5 pixels with no
- * palette, for a picture of more than 256 colors. ZyperNet can also
- * use 0RGB1555 or send an RGB KEY to preserve every color.
+ * A frame (src/zypernet/codec.h) is the picture's palette indices, XORed with
+ * the frame before unless it is a KEY. One with MOVES has each 16 by 16 block
+ * XORed with the frame before moved as the game scrolled it. A WIDE one is
+ * 5-6-5 or 0RGB1555 pixels with no palette, for a picture of more than 256
+ * colors, and an RGB KEY is for colors that neither of those holds.
  */
 (function (root) {
 	'use strict';
@@ -97,7 +96,6 @@
 			}
 			if (d.length !== from + count * (pixels ? 2 : 1)) throw new Error('a frame of the wrong size');
 			if (!pixels && !moves) {
-				/* An NES's frame, as it always was */
 				if (key) p.idx = d;
 				else for (let i = 0; i < d.length; i++) p.idx[i] ^= d[i];
 			} else {

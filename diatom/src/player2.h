@@ -2,7 +2,7 @@
 /* Guest players, NES player 2 first: the game's frames out, and the guests'
  * buttons in.
  *
- * A second player joins from a browser, and ZyperOS's p2d serves the page.
+ * A second player joins from a browser, and ZyperNet serves the page.
  * The two cross as memory, one file mapped by both (gameshare.h has the layout
  * and why): Diatom writes each frame into it and reads the guests' ports
  * from it. Off for every game until the launcher sends SETPLAYER2 on=1 while
@@ -14,10 +14,10 @@
  * to players-1, and each reads only those buttons, so a guest never presses
  * one the game's own pad has not got, nor one of Diatom's hotkeys.
  *
- * Nothing here waits on p2d, because the Pixel must not drop a frame for a
+ * Nothing here waits on ZyperNet, because the Pixel must not drop a frame for a
  * guest: a frame is a copy into a slot, and the pads are words read once a
- * frame, with no syscall and no lock. p2d bumps pad_beat at least every 100
- * ms while it runs. A beat that stands still for 500 ms is a p2d that died or
+ * frame, with no syscall and no lock. ZyperNet bumps pad_beat at least every 100
+ * ms while it runs. A beat that stands still for 500 ms is a server that died or
  * hung, and every guest's last buttons are let go rather than held down for
  * ever. */
 #ifndef DIATOM_PLAYER2_H
@@ -53,7 +53,7 @@ unsigned p2_players(void);
  * the GPU drew. */
 void p2_frame(const void *data, unsigned w, unsigned h, size_t pitch, int fmt);
 
-/* The game's sound into the share's ring, for a guest who asks p2d for it:
+/* The game's sound into the share's ring, for a guest who asks for it:
  * `frames` of stereo as the core gave them, at the rate said with
  * p2_sound_rate (once a game, the core's own). Only what the speaker gets:
  * nothing while the game runs fast or the sound warms up. A copy, never a
@@ -63,7 +63,7 @@ void p2_sound(const int16_t *stereo, size_t frames);
 
 /* Every guest's RetroPad bits, pads[k] port k+1's, each within the system's
  * buttons. 0 for a port no guest may play (players-1 and up), and every one
- * 0 while off, before p2d's first beat, and once its beat has stood still
+ * 0 while off, before ZyperNet's first beat, and once its beat has stood still
  * for 500 ms. */
 void p2_pads(unsigned now_ms, uint32_t pads[ZN_SHARE_GUESTS]);
 

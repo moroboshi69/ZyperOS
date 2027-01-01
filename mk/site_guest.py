@@ -17,8 +17,9 @@ Of its own it has site/play:
   mk/build-dsperate-wasm.sh, held to the sums in it
 
 Changed, as mk/site_play.py does for the demo: the two font files become the
-site's Lexend, theme.css is empty, and the words of every language are in one
-words.js, from which the browser's own language is taken.
+site's Lexend, theme.css is empty, host.js says a Nintendo DS, and the words of
+every language are in one words.js, from which the browser's own language is
+taken.
 
 Nothing of the page may go to a server. Its rule in _headers says so to the
 browser: no script, style, picture or connection but this site's own files. A
@@ -85,6 +86,7 @@ def build(site):
         shutil.copyfile(OWN / name, out / name)
     shutil.copyfile(ROOT / "res/web/zyper.svg", out / "zyper.svg")
     (out / "theme.css").write_text("/* No handheld's look here: the page's own colors */\n", encoding="utf-8")
+    (out / "host.js").write_text("window.ZYPERNET = { ds: true };\n", encoding="utf-8")
     (out / "words.js").write_text(words(page), encoding="utf-8")
 
     css = (PLAY / "frame.css").read_text(encoding="utf-8")

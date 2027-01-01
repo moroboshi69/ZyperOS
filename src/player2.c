@@ -29,11 +29,9 @@
 #include "usblink.h"
 #include "usbport.h"
 #include "webtheme.h"
-#include "wipe.h"
 #include "zyperdraw.h"
 #include "levels.h"
 #include "linebreak.h"
-#include "zypernet/door.h"
 #include "private.h"
 #ifdef ZYPEROS_DESK
 #include "device/desk.h"
@@ -43,7 +41,6 @@
 #include <SDL_image.h>
 #include <ctype.h>
 #include <dirent.h>
-#include <errno.h>
 #include <math.h>
 #include <signal.h>
 #include <stdio.h>
@@ -52,6 +49,7 @@
 #include <strings.h>
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <time.h>
@@ -356,13 +354,13 @@ static void p2op_hotspot_stop(void)
 static void p2op_cable_up(void)      { webway_open(&g_p2_via, HOT_PLAYER, WEBWAY_CABLE); }
 static void p2op_cable_down(void)    { webway_close(&g_p2_via); }
 
-/* The cable's address for p2d (p2.h's cable_ready). The link's bind ends in
+/* The cable's address for ZyperNet (p2.h's cable_ready). The link's bind ends in
  * hwput's child, and only a look at the cable sees that end and hands usb0
  * to its bring-up (gadget.h's gadget_pump, then after_bind). Nothing else
  * looks at it while the code's page or the game is up: a port that is a host
  * by default, the R36S's, brought usb0 up only at the next look, Player 2's stop, and took
  * it down again at once. So the look is made here, at each tick until the
- * address is there; then usb0's address, up, which p2d binds (as USB File
+ * address is there; then usb0's address, up, which ZyperNet binds (as USB File
  * Transfer waits for it before its SSH, xs_tick) */
 static bool p2op_cable_ready(void)
 {
@@ -372,7 +370,6 @@ static bool p2op_cable_ready(void)
 	return sshlink_if_addr("usb0", ip, sizeof ip) && !strcmp(ip, plat_cable_addr());
 }
 
-static const char *p2op_cable_name(const char *addr) { return mdns_ready_name_on("usb0", addr); }
 static bool p2op_mdns_start(void)    { return mdns_start("usb0", plat_cable_addr(), false); }
 static void p2op_mdns_poll(unsigned now) { mdns_poll(now); }
 
@@ -380,12 +377,59 @@ static void p2op_mdns_poll(unsigned now) { mdns_poll(now); }
  * keeps it for as long as the cable is in; on Wi-Fi as long as it is on */
 static void p2op_mdns_stop(void)     { if (!g_dv.run) mdns_stop(); }
 
-/* p2d takes port 80 and no other: Share Screen's door on it shuts first */
+/* ZyperNet's end of the lines that it and the launcher say to each other, and
+ * the start of one that has not come whole */
+static struct { int fd; char in[96]; size_t used; } g_zn = { .fd = -1 };
+
+static void zn_shut(void)
+{
+	if (g_zn.fd >= 0) close(g_zn.fd);
+	memset(&g_zn, 0, sizeof g_zn);
+	g_zn.fd = -1;
+}
+
+/* It wants port 80: Share Screen's door on it shuts first */
 static long p2op_spawn(char *const argv[])
 {
+	zn_shut();
 	sharefront_let_go();
-	return spawn_child(argv);
+	return spawn_talk(argv, &g_zn.fd);
 }
+
+static bool p2op_said(char *line, unsigned n)
+{
+	char *end;
+
+	while (!(end = memchr(g_zn.in, '\n', g_zn.used))) {
+		ssize_t got;
+
+		if (g_zn.used == sizeof g_zn.in) g_zn.used = 0;    /* no line of its */
+		got = g_zn.fd < 0 ? 0 : read(g_zn.fd, g_zn.in + g_zn.used, sizeof g_zn.in - g_zn.used);
+		if (got == 0) zn_shut();                          /* it has gone */
+		if (got <= 0) return false;
+		g_zn.used += (size_t)got;
+	}
+	*end++ = '\0';
+	snprintf(line, n, "%s", g_zn.in);
+	g_zn.used -= (size_t)(end - g_zn.in);
+	memmove(g_zn.in, end, g_zn.used);
+	memset(g_zn.in + g_zn.used, 0, sizeof g_zn.in - g_zn.used);
+	return true;
+}
+
+static bool p2op_tell(const char *line)
+{
+	const size_t n = strlen(line);
+
+	return g_zn.fd >= 0 && send(g_zn.fd, line, n,
+#ifdef MSG_NOSIGNAL
+	                            MSG_NOSIGNAL
+#else
+	                            0
+#endif
+	                            ) == (ssize_t)n;
+}
+
 static void p2op_signal(long pid, int sig)     { kill((pid_t)pid, sig); }
 static bool p2op_ended(long pid, int *status)  { return spawn_ended(pid, status); }
 static unsigned p2op_now(void)                 { return plat_now_ms(); }
@@ -447,41 +491,6 @@ static bool p2op_net_addr(char *addr, unsigned n)
  * it after (p2op_mdns_stop) */
 static bool p2op_net_mdns_start(const char *addr) { return mdns_start("wlan0", addr, true); }
 
-/* The game's PIN from the kernel's randomness, as File Transfer's
- * (hare.c's make_pin, its note on the modulo's bias included); none when
- * that cannot be read: a lock that is sometimes not a lock is worse than
- * Player 2 not starting */
-static bool p2op_pin(char *out, unsigned n)
-{
-	unsigned char b[P2_PIN_LEN];
-	FILE *f;
-	size_t got;
-	int i;
-
-	if (n < P2_PIN_LEN + 1) return false;
-	f = fopen("/dev/urandom", "rb");
-	if (!f) return false;
-	/* No buffer: stdio's would keep a copy of the bytes */
-	setvbuf(f, NULL, _IONBF, 0);
-	got = fread(b, 1, sizeof b, f);
-	fclose(f);
-	if (got != sizeof b) return false;
-	for (i = 0; i < P2_PIN_LEN; i++) out[i] = (char)('0' + b[i] % 10);
-	out[P2_PIN_LEN] = '\0';
-	wipe(b, sizeof b);
-	return true;
-}
-
-/* p2d's count of wrong PINs for the game's PIN (src/zypernet/door.h), and that
- * count gone with the PIN it was for */
-static int p2op_pin_wrong(void) { return door_read(DOOR_FILE); }
-static bool p2op_pin_wrong_clear(void)
-{
-	if (unlink(DOOR_FILE) == 0 || errno == ENOENT) return true;
-	fprintf(stderr, "player 2: %s stays: %s\n", DOOR_FILE, strerror(errno));
-	return false;
-}
-
 static bool p2op_net_turning(void) { return wifi_turn_now(NULL) == WIFI_TURN_UP; }
 
 static char   g_p2_bin[CFG_STR * 2];
@@ -490,20 +499,20 @@ static p2_ops g_p2_ops = {
 	p2op_hotspot_start, p2op_hotspot_poll, p2op_hotspot_stop,
 	p2op_cable_up, p2op_cable_down, p2op_cable_ready,
 	p2op_mdns_start, p2op_mdns_poll, p2op_mdns_stop,
-	p2op_spawn, p2op_signal, p2op_ended,
+	p2op_spawn, p2op_said, p2op_tell, p2op_signal, p2op_ended,
 	p2op_now, p2op_sleep, p2op_guests, p2op_unshare, p2op_notice, p2op_lang,
-	p2op_net_addr, p2op_net_mdns_start, p2op_pin, p2op_pin_wrong, p2op_pin_wrong_clear,
+	p2op_net_addr, p2op_net_mdns_start,
 	p2op_net_turning,
 	plat_usb_pad,
-	NULL, NULL, NULL, p2op_cable_name,
+	NULL, NULL, NULL,
 };
 
-/* Once, as the launcher starts: p2d beside it on the card, the page in its
+/* Once, as the launcher starts: ZyperNet beside it on the card, the page in its
  * res/web (mk/payload.sh lays both out) */
 void p2_setup(void)
 {
-	snprintf(g_p2_bin, sizeof g_p2_bin, "%s/p2d", P_ROOT);
-	g_p2_ops.p2d = g_p2_bin;
+	snprintf(g_p2_bin, sizeof g_p2_bin, "%s/zypernet", P_ROOT);
+	g_p2_ops.zypernet = g_p2_bin;
 	g_p2_ops.root = P_WEB;
 	g_p2_ops.cable_addr = plat_cable_addr();
 	p2_use(&g_p2_ops);

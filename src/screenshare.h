@@ -46,7 +46,7 @@
 /* The ports tried in their order: not File Transfer's or Player 2's 80, so
  * the three can run at once. While none of the two needs it, 80 leads here
  * (src/sharefront.h). Low, as a person may have to type one: zystream runs as
- * root, as p2d does on 80, and browsers refuse none of them. */
+ * root, as ZyperNet does on 80, and browsers refuse none of them. */
 #define SCREENSHARE_PORTS { 81, 82, 83 }
 
 #define SCREENSHARE_KEY_LEN 16

@@ -31,7 +31,7 @@ def test(tmp):
     rom.write_bytes(b'W')
     # Let resource checks succeed. Neither executable may actually start.
     marker = tmp / 'started'
-    for name in ('zypernet', 'p2d'):
+    for name in ('zypernet',):
         exe = card / 'ZyperOS' / name
         exe.write_text('#!/bin/sh\necho started >> "$ZN_TEST_STARTED"\nexit 1\n')
         exe.chmod(0o700)

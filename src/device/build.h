@@ -20,7 +20,6 @@ typedef enum {
 	DEV_HELPER_PORTKEYS = 1u << 0,   /* tools/portkeys.c: a port's keys and MENU */
 	DEV_HELPER_ZYHOME   = 1u << 1,   /* tools/zyhome.c: MENU+START back home */
 	DEV_HELPER_UPDATE   = 1u << 2,   /* update/: System Update's program */
-	DEV_HELPER_P2D      = 1u << 3,   /* src/zypernet/stream.c: NES Player 2's server */
 	DEV_HELPER_PORTS    = 1u << 4,   /* PortMaster and OpenBOR on the card */
 	DEV_HELPER_BTPLAYER = 1u << 5,   /* tools/btplayer.c: a headset's buttons */
 	DEV_HELPER_BTALSA   = 1u << 6,   /* sd/zyperos/bt-alsa.sh: Bluetooth sound */

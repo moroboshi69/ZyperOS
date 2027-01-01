@@ -36,7 +36,7 @@ bool guest_alloc(guest *g, size_t cap)
 	return g->out != NULL;
 }
 
-void guest_open(guest *g, int fd, long now_ms)
+void guest_open(guest *g, int fd, const uint8_t *sent, size_t n, long now_ms)
 {
 	uint8_t *out = g->out;
 	size_t cap = g->out_cap;
@@ -47,8 +47,11 @@ void guest_open(guest *g, int fd, long now_ms)
 	g->out_cap = cap;
 	g->fd = fd;
 	g->in_ms = now_ms;
-	g->picture = true;
-	zn_stream_reset(&g->pace);
+	if (n <= sizeof g->in) {
+		g->in_used = n;
+		if (n) memcpy(g->in, sent, n);
+	}
+	zn_pace_reset(&g->pace);
 	/* httpd's sockets are non-blocking already; this file does not lean on
 	 * that being so */
 	if (fl >= 0) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
@@ -80,7 +83,7 @@ bool guest_text(guest *g, const char *s)
 	return ctl_put(g, OP_TEXT, s, strlen(s));
 }
 
-/* The first reason it went, which the log says (p2d's "player N left") */
+/* The first reason it went, which the log says ("player N left") */
 static bool gone(guest *g, const char *why)
 {
 	if (!g->why) g->why = why;
@@ -93,7 +96,7 @@ void guest_close(guest *g, unsigned code)
 
 	if (g->closing) return;
 	gone(g, code == 1000 ? (g->heard ? "it closed" : "closed") :
-	        code == 1001 ? "p2d is going" :
+	        code == 1001 ? "ZyperNet is going" :
 	        code == 1002 ? "a broken frame from it" :
 	        code == 1003 ? "a message it may not send" : "closed");
 	/* No room for the close is a guest that sent pings faster than it read
@@ -105,27 +108,6 @@ void guest_close(guest *g, unsigned code)
 	g->closing = true;
 	if (g->out_end && g->out_at == g->out_start) g->out_end = g->out_at = g->out_start = 0;
 	if (g->snd_end && g->snd_at == g->snd_start) g->snd_end = g->snd_at = g->snd_start = 0;
-}
-
-void guest_refuse(int fd, const char *text, unsigned code)
-{
-	uint8_t out[GUEST_HEAD + 125 + GUEST_HEAD + 2], junk[512];
-	size_t len = strlen(text), n;
-
-	/* Never waits, whatever httpd left the socket as */
-	if (len <= 125) {
-		n = ws_frame_head(out, OP_TEXT, len);
-		memcpy(out + n, text, len);
-		n += len;
-		n += ws_frame_head(out + n, OP_CLOSE, 2);
-		out[n++] = (uint8_t)(code >> 8);
-		out[n++] = (uint8_t)code;
-		/* Whatever it takes: one try, as the socket is not kept */
-		(void)send(fd, out, n, MSG_DONTWAIT);
-	}
-	shutdown(fd, SHUT_WR);
-	for (int i = 0; i < 8 && recv(fd, junk, sizeof junk, MSG_DONTWAIT) > 0; i++) ;
-	close(fd);
 }
 
 bool guest_ready(guest *g)
@@ -207,7 +189,7 @@ void guest_frame_put(guest *g, size_t len, uint32_t frame, long now_ms)
 	g->out_end = GUEST_HEAD + len;
 	g->last_frame = frame;
 	if (g->nflight == 0) g->wait_ms = now_ms;
-	if (g->stream) zn_stream_sent(&g->pace, frame, now_ms);
+	zn_pace_sent(&g->pace, frame, now_ms);
 	if (g->nflight < GUEST_FLIGHT) g->flight[g->nflight++] = frame;
 	if (!flush(g, &moved)) g->dead = true;
 }
@@ -229,24 +211,16 @@ static uint32_t le32(const uint8_t *p)
 	return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
-/* Frames up to and including `frame` are drawn. By number, not by count, so
- * an ack the guest repeats or skips cannot open the window wider than two. */
+/* The pictures up to `frame` are drawn. By number, not by count, so an ack
+ * that the guest repeats or skips cannot open the window wider than two. */
 static void acked(guest *g, uint32_t frame)
 {
-	int count = 0;
 	for (int i = 0; i < g->nflight; i++) {
-		if (!g->stream) {
-			/* Legacy ACKs include a number beyond the last frame. */
-			if ((int32_t)(g->flight[i] - frame) <= 0) count = i + 1;
-		} else if (g->flight[i] == frame) {
-			count = i + 1;
-			g->wait_ms = g->in_ms;
-			break;
-		}
-	}
-	if (count) {
-		g->nflight -= count;
-		memmove(g->flight, g->flight + count, (size_t)g->nflight * sizeof g->flight[0]);
+		if (g->flight[i] != frame) continue;
+		g->wait_ms = g->in_ms;
+		g->nflight -= i + 1;
+		memmove(g->flight, g->flight + i + 1, (size_t)g->nflight * sizeof g->flight[0]);
+		return;
 	}
 }
 
@@ -271,16 +245,12 @@ static bool message(guest *g, const ws_msg *m, guest_news *news)
 	if (g->closing) return true;   /* on its way before it heard our close */
 	if (m->opcode == OP_BINARY && m->len == 5 && m->data[0] == 'A') {
 		uint32_t frame = le32(m->data + 1);
-		if (g->stream) zn_stream_ack(&g->pace, frame, g->in_ms);
+		zn_pace_ack(&g->pace, frame, g->in_ms);
 		acked(g, frame);
 		return true;
 	}
 	if (m->opcode == OP_BINARY &&
-	    ((m->len == 3 && m->data[0] == 'P') ||
-	     (g->n64 && m->len == 7 && m->data[0] == 'J'))) {
-		/* Earlier pages sent a P as soon as the socket opened, before
-		 * the status announced a different pad. Never treat it as N64. */
-		if (g->n64 && m->data[0] == 'P') return true;
+	    (g->n64 ? m->len == 7 && m->data[0] == 'J' : m->len == 3 && m->data[0] == 'P')) {
 		if (g->n64) {
 			/* Keep both axes in the same symmetric range as a peer.
 			 * The core can square and add them in signed 32 bits. */
@@ -306,28 +276,51 @@ static bool message(guest *g, const ws_msg *m, guest_news *news)
 		if (!news->video) news->video_off = true;
 		return true;
 	}
-	/* The PIN: only the first in a poll is looked at, so a page that sends
-	 * a hundred is one guess, and main.c closes it after a wrong one */
-	if (m->opcode == OP_BINARY && m->len >= 2 && m->len <= 1 + GUEST_PIN_MAX && m->data[0] == 'N') {
-		if (!news->pin_said) {
-			news->pin_said = true;
-			news->pin_len = (int)m->len - 1;
-			memcpy(news->pin, m->data + 1, m->len - 1);
-		}
-		return true;
-	}
 	guest_close(g, 1003);          /* "cannot accept that kind of data" */
 	return !g->dead;
 }
 
-/* What came, at most READ_MAX bytes, each whole message acted on. False when
- * the guest hung up or the socket failed. */
+/* Each whole message in `in` acted on, the rest kept for the next bytes. `in`
+ * holds more than the longest frame ws_parse takes (6 + 125 bytes), so a full
+ * one always has a whole message, or an error, at its front, and there is
+ * always room to read. */
+static void messages(guest *g, guest_news *news)
+{
+	size_t at = 0;
+
+	for (;;) {
+		ws_msg m;
+		int used = ws_parse(g->in + at, g->in_used - at, &m);
+
+		if (used == 0) break;
+		if (used < 0) {
+			/* The stream cannot be followed past this: our close,
+			 * and nothing more read (RFC 6455, 7.1.7) */
+			guest_close(g, 1002);
+			g->heard = true;
+			at = g->in_used;
+			break;
+		}
+		at += (size_t)used;
+		if (!message(g, &m, news)) {
+			if (g->heard) at = g->in_used;
+			break;
+		}
+	}
+	memmove(g->in, g->in + at, g->in_used - at);
+	g->in_used -= at;
+}
+
+/* What came, at most READ_MAX bytes. False when the guest hung up or the
+ * socket failed. */
 static bool take(guest *g, long now_ms, guest_news *news)
 {
 	size_t budget = READ_MAX;
 
+	/* What came with its key or its PIN */
+	if (g->in_used) messages(g, news);
 	while (budget > 0 && !g->dead) {
-		size_t want = sizeof g->in - g->in_used, at = 0;
+		size_t want = sizeof g->in - g->in_used;
 		ssize_t got;
 
 		if (want > budget) want = budget;
@@ -342,45 +335,16 @@ static bool take(guest *g, long now_ms, guest_news *news)
 		budget -= (size_t)got;
 		if (g->heard) continue;    /* nothing it says now is read */
 		g->in_used += (size_t)got;
-
-		/* in holds more than the longest frame ws_parse takes (6 + 125
-		 * bytes), so a full one always has a whole message, or an error,
-		 * at its front, and there is always room to read */
-		for (;;) {
-			ws_msg m;
-			int used = ws_parse(g->in + at, g->in_used - at, &m);
-
-			if (used == 0) break;
-			if (used < 0) {
-				/* The stream cannot be followed past this: our close,
-				 * and nothing more read (RFC 6455, 7.1.7) */
-				guest_close(g, 1002);
-				g->heard = true;
-				at = g->in_used;
-				break;
-			}
-			at += (size_t)used;
-			if (!message(g, &m, news)) {
-				if (g->heard) at = g->in_used;
-				break;
-			}
-		}
-		memmove(g->in, g->in + at, g->in_used - at);
-		g->in_used -= at;
+		messages(g, news);
 	}
 	return true;
-}
-
-long guest_silent_since(const guest *g)
-{
-	return !g->stream && g->wait_ms > g->in_ms ? g->wait_ms : g->in_ms;
 }
 
 bool guest_asleep(const guest *g, long now_ms)
 {
 	char b;
 
-	if (g->fd < 0 || g->dead || (!g->stream && g->nflight == 0) || now_ms - guest_silent_since(g) < GUEST_NAP_MS) return false;
+	if (g->fd < 0 || g->dead || now_ms - g->in_ms < GUEST_NAP_MS) return false;
 	return recv(g->fd, &b, 1, MSG_PEEK | MSG_DONTWAIT) < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
 }
 
@@ -393,26 +357,24 @@ bool guest_poll(guest *g, long now_ms, guest_news *news)
 	news->key = false;
 	news->sound = -1;
 	news->moved = false;
-	news->pin_said = false;
-	news->pin_len = 0;
 	if (g->fd < 0 || g->dead) return gone(g, "dead");
-	/* Input before a pending picture. A silent ZyperNet player may just
-	 * be watching a paused game, or using only the pad. */
+	/* Input before a pending picture. A silent player may just be watching
+	 * a paused game, or using only the pad. */
 	if (!take(g, now_ms, news) || g->dead) return gone(g, "gone");
-	if (g->stream && !g->closing && now_ms - g->in_ms >= GUEST_PING_MS &&
+	if (!g->closing && now_ms - g->in_ms >= GUEST_PING_MS &&
 	    now_ms - g->ping_ms >= GUEST_PING_MS) {
 		if (!ctl_put(g, OP_PING, "", 0)) return gone(g, "no room for ping");
 		g->ping_ms = now_ms;
 	}
 	if (!flush(g, &news->moved) || g->dead) return gone(g, "a send to it failed");   /* a pong or a close */
 	/* Gone without a word (guest.h): no close to wait for, nobody to hear it */
-	if ((g->stream || g->nflight > 0) && now_ms - guest_silent_since(g) >= GUEST_QUIET_MS) {
-		g->quiet_ms = guest_silent_since(g);
-		return gone(g, g->stream ? "5 s silent after ping" : "5 s silent with a frame not acked");
+	if (now_ms - g->in_ms >= GUEST_QUIET_MS) {
+		g->quiet_ms = g->in_ms;
+		return gone(g, "5 s silent after ping");
 	}
 	/* The browser answers ping even if its decoder is stuck. Only a real
 	 * ACK advances the video deadline. A pad-only guest owes no picture. */
-	if (g->stream && g->picture && g->nflight && now_ms - g->wait_ms >= GUEST_QUIET_MS)
+	if (g->picture && g->nflight && now_ms - g->wait_ms >= GUEST_QUIET_MS)
 		return gone(g, "5 s without picture progress");
 	if (g->closing && !g->out_end && !g->snd_end && !g->ctl_len) {
 		if (g->heard) return gone(g, "closed");

@@ -1,144 +1,108 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* p2d's door: see door.h */
 #include "door.h"
 
+#include <openssl/crypto.h>
+#include <openssl/rand.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
-#include <netinet/in.h>
-#include <sys/socket.h>
+static struct {
+	char key[DOOR_KEY + 1], pin[DOOR_PIN + 1];
+	int  wrong;
+	door_state state;
+} door;
 
-#include "guest.h"
-
-/* An address that sent a wrong PIN: its wrong ones in a row, and until when
- * it waits */
-typedef struct {
-	door_peer who;
-	int       tries;
-	long      locked_until;
-} peer;
-
-static char g_pin[GUEST_PIN_MAX + 1];
-static size_t g_pin_len;
-static int g_wrong;
-/* Only an address that sent a wrong PIN has a place, and a p2d counts fewer
- * than DOOR_MAX wrong ones before the door closes: never full */
-static peer g_peer[DOOR_MAX];
-static int g_npeers;
-
-void door_init(const char *pin, int wrong)
+static bool new_pin(void)
 {
-	size_t n = pin ? strlen(pin) : 0;
+	uint32_t n;
 
-	memset(g_pin, 0, sizeof g_pin);
-	g_pin_len = n <= GUEST_PIN_MAX ? n : 0;
-	if (g_pin_len) memcpy(g_pin, pin, g_pin_len);
-	g_wrong = wrong < 0 ? 0 : wrong > DOOR_MAX ? DOOR_MAX : wrong;
-	memset(g_peer, 0, sizeof g_peer);
-	g_npeers = 0;
-}
-
-bool door_on(void)
-{
-	return g_pin_len > 0;
-}
-
-int door_wrong(void)
-{
-	return g_wrong;
-}
-
-static peer *peer_of(const door_peer *who, bool add)
-{
-	peer *p;
-
-	for (int k = 0; k < g_npeers; k++)
-		if (g_peer[k].who.n == who->n && !memcmp(g_peer[k].who.a, who->a, who->n)) return &g_peer[k];
-	if (!add) return NULL;
-	p = &g_peer[g_npeers < DOOR_MAX ? g_npeers++ : DOOR_MAX - 1];
-	memset(p, 0, sizeof *p);
-	p->who = *who;
-	return p;
-}
-
-/* Length-independent, as hare.c's: how long it takes says nothing about how
- * much of the PIN was right */
-static bool pin_is(const char *s, int n)
-{
-	unsigned char diff = 0;
-
-	if (n != (int)g_pin_len) return false;
-	for (int i = 0; i < n; i++) diff |= (unsigned char)(s[i] ^ g_pin[i]);
-	return diff == 0;
-}
-
-door_says door_knock(const door_peer *who, const char *pin, int n, long now_ms, int *left)
-{
-	peer *p = peer_of(who, false);
-	int by_addr, by_pin;
-
-	*left = 0;
-	if (g_wrong >= DOOR_MAX) return DOOR_CLOSED;
-	if (p && now_ms < p->locked_until) return DOOR_LOCKED;
-	if (pin_is(pin, n)) {
-		if (p) p->tries = 0;
-		return DOOR_IN;
-	}
-	if (!p) p = peer_of(who, true);
-	if (++g_wrong >= DOOR_MAX) return DOOR_CLOSED;
-	if (++p->tries >= DOOR_TRIES) {
-		p->tries = 0;
-		p->locked_until = now_ms + DOOR_LOCK_MS;
-		return DOOR_LOCKED;
-	}
-	by_addr = DOOR_TRIES - p->tries;
-	by_pin = DOOR_MAX - g_wrong;
-	*left = by_addr < by_pin ? by_addr : by_pin;
-	return DOOR_WRONG;
-}
-
-bool door_keep(const char *path)
-{
-	char tmp[256], b[16];
-	int fd, len;
-	bool ok;
-
-	if (snprintf(tmp, sizeof tmp, "%s.new", path) >= (int)sizeof tmp) {
-		errno = ENAMETOOLONG;
-		return false;
-	}
-	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-	if (fd < 0) return false;
-	len = snprintf(b, sizeof b, "%d\n", g_wrong);
-	ok = write(fd, b, (size_t)len) == len;
-	ok = close(fd) == 0 && ok;
-	if (ok && rename(tmp, path) == 0) return true;
-	unlink(tmp);
-	return false;
-}
-
-bool door_peer_of(int fd, door_peer *out)
-{
-	struct sockaddr_storage ss;
-	socklen_t len = sizeof ss;
-
-	memset(out, 0, sizeof *out);
-	if (getpeername(fd, (struct sockaddr *)&ss, &len) != 0) return false;
-	if (ss.ss_family == AF_INET) {
-		memcpy(out->a, &((const struct sockaddr_in *)&ss)->sin_addr, 4);
-		out->n = 4;
-	} else if (ss.ss_family == AF_INET6) {
-		const struct in6_addr *a6 = &((const struct sockaddr_in6 *)&ss)->sin6_addr;
-
-		if (IN6_IS_ADDR_V4MAPPED(a6)) {
-			memcpy(out->a, a6->s6_addr + 12, 4);
-			out->n = 4;
-		} else {
-			memcpy(out->a, a6->s6_addr, 16);
-			out->n = 16;
-		}
-	} else {
-		return false;
-	}
+	/* Every PIN as likely as every other one: the last, short run of
+	 * numbers is drawn again */
+	do {
+		if (RAND_bytes((unsigned char *)&n, sizeof n) != 1) return false;
+	} while (n >= UINT32_MAX / 10000u * 10000u);
+	snprintf(door.pin, sizeof door.pin, "%04u", (unsigned)(n % 10000u));
+	door.wrong = 0;
 	return true;
+}
+
+static bool new_key(char out[DOOR_KEY + 1])
+{
+	static const char digits[] = "0123456789abcdef";
+	unsigned char random[DOOR_KEY / 2];
+
+	if (RAND_bytes(random, sizeof random) != 1) return false;
+	for (size_t i = 0; i < sizeof random; i++) {
+		out[i * 2] = digits[random[i] >> 4];
+		out[i * 2 + 1] = digits[random[i] & 15];
+	}
+	out[DOOR_KEY] = 0;
+	OPENSSL_cleanse(random, sizeof random);
+	return true;
+}
+
+bool door_new(void)
+{
+	door_shut();
+	if (!new_key(door.key) || !new_pin()) return false;
+	door.state = DOOR_ASKS;
+	return true;
+}
+
+bool door_again(const char *line)
+{
+	const size_t count = DOOR_KEY + 1 + DOOR_PIN + 1;
+
+	door_shut();
+	if (strlen(line) != count + 1 || strspn(line, "0123456789abcdef") != DOOR_KEY || line[DOOR_KEY] != ' ' ||
+	    strspn(line + DOOR_KEY + 1, "0123456789") != DOOR_PIN || line[count - 1] != ' ' ||
+	    line[count] < '0' || line[count] > '0' + DOOR_MAX) return false;
+	memcpy(door.key, line, DOOR_KEY);
+	memcpy(door.pin, line + DOOR_KEY + 1, DOOR_PIN);
+	door.wrong = line[count] - '0';
+	if (door.wrong == DOOR_MAX && !new_pin()) {
+		door_shut();
+		return false;
+	}
+	door.state = DOOR_ASKS;
+	return true;
+}
+
+void door_shut(void)
+{
+	OPENSSL_cleanse(&door, sizeof door);
+}
+
+void door_open(void)
+{
+	door_shut();
+	door.state = DOOR_OPEN;
+}
+
+door_state door_now(void) { return door.state; }
+int door_wrong(void) { return door.wrong; }
+
+door_says door_knock(const char *said, size_t n, int *left)
+{
+	*left = DOOR_MAX - door.wrong;
+	if (door.state != DOOR_ASKS) return DOOR_WRONG;
+	if (n == DOOR_KEY) return CRYPTO_memcmp(said, door.key, DOOR_KEY) ? DOOR_WRONG : DOOR_IN;
+	if (n != DOOR_PIN) return DOOR_WRONG;
+	if (door.wrong >= DOOR_MAX) return DOOR_CLOSED;
+	if (!CRYPTO_memcmp(said, door.pin, DOOR_PIN)) return DOOR_IN;
+	*left = DOOR_MAX - ++door.wrong;
+	return *left ? DOOR_WRONG : DOOR_CLOSED;
+}
+
+bool door_key(char out[DOOR_KEY + 1])
+{
+	if (door.state != DOOR_ASKS) return new_key(out);
+	memcpy(out, door.key, sizeof door.key);
+	return true;
+}
+
+void door_line(char out[DOOR_LINE])
+{
+	snprintf(out, DOOR_LINE, "%s %s %c", door.key, door.pin, '0' + door.wrong);
 }

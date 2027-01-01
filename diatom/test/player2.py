@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """NES player 2 (src/player2.h) end to end, against the stub core: the frames
 out through the shared file (src/zypernet/gameshare.h), and the guests' buttons in from
-it, with the file mapped here as p2d maps it and what the core read written
+it, with the file mapped here as ZyperNet maps it and what the core read written
 down by the stub (STUBCORE_INPUT_LOG: the frame, then ports 0 to 3's bits).
 
   - Off for every game: between games SETPLAYER2 on=1 is answered on=0, and
@@ -10,10 +10,10 @@ down by the stub (STUBCORE_INPUT_LOG: the frame, then ports 0 to 3's bits).
     and the newest slot holds the stub's picture at its size, as XRGB8888;
     with no buttons= and players=, the header and PLAYER2 say the NES's
     0x01FD and 2.
-  - Port 1 reads the pad p2d writes, within a few frames, and port 0 is
+  - Port 1 reads the pad ZyperNet writes, within a few frames, and port 0 is
     untouched.
   - Only the NES pad's buttons: a pad of 0xFFFF reads 0x01FD.
-  - A beat that stops (p2d died) lets the buttons go P2_BEAT_MS (500 ms)
+  - A beat that stops (ZyperNet died) lets the buttons go P2_BEAT_MS (500 ms)
     after the last beat Diatom saw: on Diatom's test clock (port/desktop.c,
     DIATOM_TEST_CLOCK), one beat, then none, holds the pad for exactly the
     30 frames of 59.7275 a second that are under 500 ms, on any machine.
@@ -65,7 +65,7 @@ OFF_SOUND_RATE, OFF_SOUND = 92, 96
 OFF_DEMAND, OFF_INPUT = 100, 104
 ZN_SHARE_INPUT, ZN_SHARE_AUDIO = 1, 2
 ZN_SHARE_PAD_MASK = 0x01FD
-P2_BEAT_MS = 500                 # src/player2.c: five of p2d's beats missed
+P2_BEAT_MS = 500                 # src/player2.c: five of ZyperNet's beats missed
 B, A, X = 1, 1 << 8, 1 << 9
 
 TMP = tempfile.mkdtemp(prefix="diatom-p2-")
@@ -165,12 +165,12 @@ def u32(m, off):
 
 
 def pad(m, k, bits):
-    """p2d's pad[k], port k + 1's buttons"""
+    """ZyperNet's pad[k], port k + 1's buttons"""
     struct.pack_into("<I", m, OFF_PAD + 4 * k, bits)
 
 
 def share():
-    """The file once Diatom has made it whole, mapped as p2d maps it; None
+    """The file once Diatom has made it whole, mapped as ZyperNet maps it; None
     after 30 s without"""
     end = time.time() + 30
     while time.time() < end:
@@ -187,12 +187,12 @@ def share():
 
 
 def bump(m):
-    """One of p2d's beats"""
+    """One of ZyperNet's beats"""
     struct.pack_into("<I", m, OFF_BEAT, (u32(m, OFF_BEAT) + 1) & 0xFFFFFFFF)
 
 
 class Beat(threading.Thread):
-    """p2d's heartbeat: pad_beat bumped every 50 ms until stopped; `first`
+    """ZyperNet's heartbeat: pad_beat bumped every 50 ms until stopped; `first`
     set once the first is in"""
     def __init__(self, m):
         super().__init__(daemon=True)
@@ -286,14 +286,14 @@ try:
     n = len(d.lines())
     seen = d.frames_after(n, 30)
     first = next((i for i, l in enumerate(seen) if l[1] == A), None)
-    check("port 1 reads p2d's A (256) within 10 frames", first is not None and first <= 10,
+    check("port 1 reads ZyperNet's A (256) within 10 frames", first is not None and first <= 10,
           (first, seen[:12]))
     check("and port 0 is untouched", all(l[0] == 0 for l in seen), seen[:12])
     check("and with players=2, port 2 reads nothing, its pad set or not",
           all(l[2] == 0 and l[3] == 0 for l in seen), seen[:12])
     pad(m, 1, 0)
 
-    # New p2d: no sound until a browser asks. Leave the previous pad[]
+    # A server with demand: no sound until a browser asks. Leave the previous pad[]
     # set, to prove input[] alone now supplies the buttons.
     struct.pack_into("<I", m, OFF_DEMAND, ZN_SHARE_INPUT)
     d.frames_after(len(d.lines()), 3)

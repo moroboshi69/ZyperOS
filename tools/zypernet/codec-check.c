@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* src/zypernet/codec.c: every frame survives the round trip, the flags say what the
- * page needs, and the encode time on this machine. Writes the fixtures the
- * page's decoder test reads (build-native/zn-codec-fixture.bin and .rgba), and
- * the same for the frames with moves (zn-codec-moves-fixture.bin and .rgba):
- * a picture of two layers that scroll, then one of thousands of colors, then
- * the first again. */
+/* src/zypernet/codec.c: every picture survives the round trip to the pixel, a
+ * picture that did not change sends nothing, the flags say what the page
+ * needs, and the encode time on this machine. Writes the fixtures that the
+ * page's decoder test reads, each a .bin of messages and a .rgba of pictures:
+ * zn-codec-fixture (a box that crosses a still background), zn-codec-moves (two
+ * layers that scroll, then thousands of colors, then the first again) and
+ * zn-codec-formats (every format of a pixel, one after the other). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -99,19 +100,21 @@ static void round_trip_100_frames(const char *dir)
 static void first_is_key_with_palette(void)
 {
 	CHECK(mlen[0] > 0 && msg[0][0] == 'F' && msg[0][1] == 3);
-	CHECK(msg[1][1] == 0);
+	CHECK(!(msg[1][1] & (ZN_PIC_KEY | ZN_PIC_PAL | ZN_PIC_WIDE)));
 }
 
-static void still_frame_is_small(void)
+static void little_changed_is_small(void)
 {
 	zn_pic_enc *e = zn_pic_new();
 	static uint8_t a[CAP], b[CAP];
 	make_frame(src, 1);
 	long n1 = zn_pic_encode(e, (const uint8_t *)src, W, H, 1, a, CAP);
-	long n2 = zn_pic_encode(e, (const uint8_t *)src, W, H, 2, b, CAP);
+	CHECK(zn_pic_encode(e, (const uint8_t *)src, W, H, 2, b, CAP) == 0);
+	src[7] = color(1);
+	long n2 = zn_pic_encode(e, (const uint8_t *)src, W, H, 3, b, CAP);
 	CHECK(n1 > 0 && n2 > 0 && n2 < 200);
 	CHECK(b[1] == 0);
-	if (getenv("ZN_CODEC_SIZES")) printf("codec: still frame %ld bytes\n", n2);
+	if (getenv("ZN_CODEC_SIZES")) printf("codec: one pixel changed %ld bytes\n", n2);
 	zn_pic_free(e);
 }
 
@@ -124,11 +127,9 @@ static void new_color_sends_palette(void)
 	make_frame(src, 1);
 	long n1 = zn_pic_encode(e, (const uint8_t *)src, W, H, 1, a, CAP);
 	CHECK(n1 > 0 && zn_pic_decode(d, a, (size_t)n1, (uint8_t *)dst, &w, &h) == 1);
-	long n2 = zn_pic_encode(e, (const uint8_t *)src, W, H, 2, a, CAP);
-	CHECK(n2 > 0 && zn_pic_decode(d, a, (size_t)n2, (uint8_t *)dst, &w, &h) == 2);
 	src[100 * W + 100] = color(NCOLORS);
 	long n = zn_pic_encode(e, (const uint8_t *)src, W, H, 3, a, CAP);
-	CHECK(n > 0 && (a[1] & 3) == 3);
+	CHECK(n > 0 && a[1] == ZN_PIC_PAL);
 	memset(dst, 0, sizeof dst);
 	CHECK(zn_pic_decode(d, a, (size_t)n, (uint8_t *)dst, &w, &h) == 3);
 	CHECK(memcmp(src, dst, sizeof src) == 0);
@@ -136,7 +137,7 @@ static void new_color_sends_palette(void)
 	zn_pic_free(e);
 }
 
-static void too_many_colors(void)
+static void many_colors_and_no_room(void)
 {
 	zn_pic_enc *e = zn_pic_new();
 	zn_pic_dec *d = zn_pic_dec_new();
@@ -146,7 +147,10 @@ static void too_many_colors(void)
 	long n = zn_pic_encode(e, (const uint8_t *)src, W, H, 1, a, CAP);
 	CHECK(n > 0 && zn_pic_decode(d, a, (size_t)n, (uint8_t *)dst, &w, &h) == 1);
 	for (unsigned i = 0; i < W * H; i++) src[i] = 0x100000u + (i % 300);
-	CHECK(zn_pic_encode(e, (const uint8_t *)src, W, H, 2, a, CAP) == -1);
+	n = zn_pic_encode(e, (const uint8_t *)src, W, H, 2, a, CAP);
+	CHECK(n > 0 && a[1] == (ZN_PIC_RGB | ZN_PIC_KEY));
+	CHECK(n > 0 && zn_pic_decode(d, a, (size_t)n, (uint8_t *)dst, &w, &h) == 2);
+	CHECK(memcmp(src, dst, sizeof src) == 0);
 	/* A cap too small is a failure too; the next frame still decodes. */
 	make_frame(src, 3);
 	CHECK(zn_pic_encode(e, (const uint8_t *)src, W, H, 3, a, 20) == -1);
@@ -202,8 +206,8 @@ static void periodic_key_and_bad_messages(void)
 	zn_pic_dec *d = zn_pic_dec_new();
 	static uint8_t a[CAP];
 	unsigned w, h;
-	make_frame(src, 1);
 	for (unsigned f = 0; f < 125; f++) {
+		make_frame(src, f);
 		long n = zn_pic_encode(e, (const uint8_t *)src, W, H, f, a, CAP);
 		CHECK(n > 0);
 		CHECK(((a[1] & 1) != 0) == (f == 0 || f == 120));
@@ -221,7 +225,7 @@ static void periodic_key_and_bad_messages(void)
 	zn_pic_free(e);
 }
 
-/* ---- frames with moves --------------------------------------------------- */
+/* ---- pictures that scroll ------------------------------------------------- */
 
 #define SW 256
 #define SH 224
@@ -276,12 +280,11 @@ static void moves_round_trip(const char *dir)
 	long keylen = 0, delta = 0, widekey = 0, widedelta = 0;
 	unsigned keys = 0, back = 0;
 
-	snprintf(path, sizeof path, "%s/zn-codec-moves-fixture.bin", dir);
+	snprintf(path, sizeof path, "%s/zn-codec-moves.bin", dir);
 	FILE *fb = fopen(path, "wb");
-	snprintf(path, sizeof path, "%s/zn-codec-moves-fixture.rgba", dir);
+	snprintf(path, sizeof path, "%s/zn-codec-moves.rgba", dir);
 	FILE *fr = fopen(path, "wb");
 	CHECK(fb && fr);
-	zn_pic_moves(e);
 	for (unsigned f = 1; f <= MFRAMES; f++) {
 		int rich = f > 60 && f <= 100;
 		unsigned w = 0, h = 0;
@@ -325,103 +328,12 @@ static void moves_round_trip(const char *dir)
 	/* The first, the change to WIDE, the palette again, and one or two by the 120 */
 	CHECK(keys >= 3 && keys <= 5);
 	CHECK(back > 100 && back <= 100 + 121);
-	/* Two layers that scroll and a box: the new edges and the box, not the picture */
-	CHECK(delta > 0 && delta * 3 < keylen);
+	/* Two layers that scroll and a box: the new edges and the box, not the
+	 * picture. The tiles repeat, so their KEY is small already (zlib's). */
+	CHECK(delta > 0 && delta * 2 < keylen);
 	CHECK(widedelta > 0 && widedelta * 3 < widekey);
 	if (getenv("ZN_CODEC_SIZES"))
 		printf("codec: moves: key %ld, scrolled %ld, wide key %ld, wide scrolled %ld bytes\n", keylen, delta, widekey, widedelta);
-	zn_pic_dec_free(d);
-	zn_pic_free(e);
-}
-
-/* A still frame is small, and a color that is only new goes with its palette
- * in a frame with moves, not in a key frame */
-static void moves_still_and_new_color(void)
-{
-	zn_pic_enc *e = zn_pic_new();
-	zn_pic_dec *d = zn_pic_dec_new();
-	unsigned w, h;
-
-	zn_pic_moves(e);
-	scroll_frame(msrc, 1, 0);
-	long n = zn_pic_encode(e, (const uint8_t *)msrc, SW, SH, 1, mmsg, MCAP);
-	CHECK(n > 0 && zn_pic_decode(d, mmsg, (size_t)n, (uint8_t *)mdst, &w, &h) == 1);
-	n = zn_pic_encode(e, (const uint8_t *)msrc, SW, SH, 2, mmsg, MCAP);
-	CHECK(n > 0 && n < 300 && mmsg[1] == ZN_PIC_MOVES);
-	CHECK(zn_pic_decode(d, mmsg, (size_t)n, (uint8_t *)mdst, &w, &h) == 2);
-	msrc[50 * SW + 50] = exact(0x07E0u);
-	n = zn_pic_encode(e, (const uint8_t *)msrc, SW, SH, 3, mmsg, MCAP);
-	CHECK(n > 0 && mmsg[1] == (ZN_PIC_MOVES | ZN_PIC_PAL));
-	CHECK(zn_pic_decode(d, mmsg, (size_t)n, (uint8_t *)mdst, &w, &h) == 3);
-	CHECK(memcmp(msrc, mdst, (size_t)SW * SH * 4) == 0);
-	zn_pic_dec_free(d);
-	zn_pic_free(e);
-}
-
-/* A frame 512 wide goes at half its width, each pair's mean; one 448 high
- * at every second row; one of 320 by 224 as it is */
-static void moves_halves(void)
-{
-	static const unsigned sizes[][4] = { { 512, 224, 256, 224 }, { 512, 448, 256, 224 }, { 256, 448, 256, 224 },
-	                                     { 320, 224, 320, 224 }, { 256, 239, 256, 239 } };
-
-	for (unsigned k = 0; k < sizeof sizes / sizeof sizes[0]; k++) {
-		unsigned sw = sizes[k][0], sh = sizes[k][1], ww = sizes[k][2], wh = sizes[k][3], w = 0, h = 0;
-		zn_pic_enc *e = zn_pic_new();
-		zn_pic_dec *d = zn_pic_dec_new();
-
-		zn_pic_moves(e);
-		for (unsigned f = 1; f <= 3; f++) {
-			for (unsigned y = 0; y < sh; y++)
-				for (unsigned x = 0; x < sw; x++)
-					msrc[y * sw + x] = exact(((x + f * 2) / 4 * 2113u + y / 2 * 89u) & 0xFFFFu);
-			for (unsigned y = 0; y < wh; y++)
-				for (unsigned x = 0; x < ww; x++) {
-					const uint32_t *row = msrc + (size_t)(wh == sh ? y : y * 2) * sw;
-					uint32_t a = row[ww == sw ? x : x * 2], b = row[ww == sw ? x : x * 2 + 1];
-					uint32_t r = ((a >> 19 & 31u) + (b >> 19 & 31u)) >> 1, g = ((a >> 10 & 63u) + (b >> 10 & 63u)) >> 1;
-					uint32_t bl = ((a >> 3 & 31u) + (b >> 3 & 31u)) >> 1;
-
-					mwant[y * ww + x] = exact(r << 11 | g << 5 | bl);
-				}
-			long n = zn_pic_encode(e, (const uint8_t *)msrc, sw, sh, f, mmsg, MCAP);
-			CHECK(n > 0);
-			CHECK(zn_pic_decode(d, mmsg, (size_t)n, (uint8_t *)mdst, &w, &h) == (long)f);
-			CHECK(w == ww && h == wh);
-			CHECK(memcmp(mwant, mdst, (size_t)ww * wh * 4) == 0);
-		}
-		zn_pic_dec_free(d);
-		zn_pic_free(e);
-	}
-}
-
-/* One encoder and one decoder through frames of other shapes: fewer pixels
- * but wider, or with more blocks, than the frame before (the table's length
- * and the sums go by the width and the height) */
-static void moves_shapes(void)
-{
-	static const unsigned sizes[][2] = { { 256, 224 }, { 479, 100 }, { 64, 64 }, { 470, 8 }, { 16, 390 }, { 256, 224 }, { 1, 1 } };
-	zn_pic_enc *e = zn_pic_new();
-	zn_pic_dec *d = zn_pic_dec_new();
-	unsigned f = 0;
-
-	zn_pic_moves(e);
-	for (unsigned k = 0; k < sizeof sizes / sizeof sizes[0]; k++) {
-		unsigned sw = sizes[k][0], sh = sizes[k][1], w = 0, h = 0;
-
-		for (int rich = 0; rich < 2; rich++)
-			for (unsigned i = 0; i < 3; i++) {
-				f++;
-				for (unsigned y = 0; y < sh; y++)
-					for (unsigned x = 0; x < sw; x++)
-						msrc[y * sw + x] = exact(rich ? ((x + f) * 71u + y * 331u) & 0xFFFFu : 500u + tile(x + f * 2, y) * 97u);
-				long n = zn_pic_encode(e, (const uint8_t *)msrc, sw, sh, f, mmsg, MCAP);
-				CHECK(n > 0);
-				CHECK(zn_pic_decode(d, mmsg, (size_t)n, (uint8_t *)mdst, &w, &h) == (long)f);
-				CHECK(w == sw && h == sh);
-				CHECK(memcmp(msrc, mdst, (size_t)sw * sh * 4) == 0);
-			}
-	}
 	zn_pic_dec_free(d);
 	zn_pic_free(e);
 }
@@ -441,18 +353,63 @@ static uint32_t pk_rnd(void)
 	return pk_seed >> 8;
 }
 
-/* msrc through e and d as frame f: the message's length, 0 when it failed */
+/* msrc through e and d as frame f: the message's length, 0 for the last
+ * picture again */
 static long pk_frame(zn_pic_enc *e, zn_pic_dec *d, unsigned sw, unsigned sh, unsigned f)
 {
 	unsigned w = 0, h = 0;
 	long n = zn_pic_encode(e, (const uint8_t *)msrc, sw, sh, f, mmsg, MCAP);
 
-	CHECK(n > 0);
-	if (n <= 0) return 0;
-	CHECK(zn_pic_decode(d, mmsg, (size_t)n, (uint8_t *)mdst, &w, &h) == (long)f);
-	CHECK(w == sw && h == sh);
+	CHECK(n >= 0);
+	if (n > 0) {
+		CHECK(zn_pic_decode(d, mmsg, (size_t)n, (uint8_t *)mdst, &w, &h) == (long)f);
+		CHECK(w == sw && h == sh);
+	}
 	CHECK(memcmp(msrc, mdst, (size_t)sw * sh * 4) == 0);
 	return n;
+}
+
+/* A color that is only new goes with its palette in a frame with moves too,
+ * not in a KEY */
+static void new_color_with_moves(void)
+{
+	zn_pic_enc *e = zn_pic_new();
+	zn_pic_dec *d = zn_pic_dec_new();
+
+	scroll_frame(msrc, 1, 0);
+	CHECK(pk_frame(e, d, SW, SH, 1) && mmsg[1] == (ZN_PIC_KEY | ZN_PIC_PAL));
+	scroll_frame(msrc, 2, 0);
+	msrc[50 * SW + 50] = exact(0x07E0u);
+	CHECK(pk_frame(e, d, SW, SH, 2) && mmsg[1] == (ZN_PIC_MOVES | ZN_PIC_PAL));
+	zn_pic_dec_free(d);
+	zn_pic_free(e);
+}
+
+/* One encoder and one decoder through frames of other shapes: fewer pixels
+ * but wider, or with more blocks, than the frame before (the table's length
+ * and the sums go by the width and the height) */
+static void moves_shapes(void)
+{
+	static const unsigned sizes[][2] = { { 256, 224 }, { 479, 100 }, { 64, 64 }, { 470, 8 }, { 16, 390 }, { 256, 224 }, { 1, 1 },
+	                                     { 512, 224 }, { 512, 448 }, { 256, 448 }, { 320, 224 }, { 256, 239 } };
+	zn_pic_enc *e = zn_pic_new();
+	zn_pic_dec *d = zn_pic_dec_new();
+	unsigned f = 0;
+
+	for (unsigned k = 0; k < sizeof sizes / sizeof sizes[0]; k++) {
+		unsigned sw = sizes[k][0], sh = sizes[k][1];
+
+		for (int rich = 0; rich < 2; rich++)
+			for (unsigned i = 0; i < 3; i++) {
+				f++;
+				for (unsigned y = 0; y < sh; y++)
+					for (unsigned x = 0; x < sw; x++)
+						msrc[y * sw + x] = exact(rich ? ((x + f) * 71u + y * 331u) & 0xFFFFu : 500u + tile(x + f * 2, y) * 97u);
+				pk_frame(e, d, sw, sh, f);
+			}
+	}
+	zn_pic_dec_free(d);
+	zn_pic_free(e);
 }
 
 static void moves_packing(void)
@@ -462,7 +419,6 @@ static void moves_packing(void)
 	unsigned f = 0;
 	long n;
 
-	zn_pic_moves(e);
 	/* Noise, as a key frame and as a delta: no packing helps, and it is
 	 * sent as it is */
 	for (int k = 0; k < 2; k++) {
@@ -477,17 +433,10 @@ static void moves_packing(void)
 	for (unsigned i = 0; i < SW * SH; i++) msrc[i] = exact(0x1234u);
 	n = pk_frame(e, d, SW, SH, ++f);
 	CHECK(n < 200 && (mmsg[1] & ZN_PIC_KEY));
-	n = pk_frame(e, d, SW, SH, ++f);
-	CHECK(n < 100 && mmsg[1] == ZN_PIC_MOVES);
+	CHECK(pk_frame(e, d, SW, SH, ++f) == 0);
 	msrc[SW * SH - 1] = exact(0x4321u);
 	n = pk_frame(e, d, SW, SH, ++f);
-	CHECK(n < 200 && mmsg[1] == (ZN_PIC_MOVES | ZN_PIC_PAL));
-	/* The same picture after that one: the bytes kept from the first such
-	 * frame are right for this one too */
-	for (int k = 0; k < 3; k++) {
-		n = pk_frame(e, d, SW, SH, ++f);
-		CHECK(n < 100 && mmsg[1] == ZN_PIC_MOVES);
-	}
+	CHECK(n > 0 && n < 200 && mmsg[1] == ZN_PIC_PAL);
 	zn_pic_dec_free(d);
 	zn_pic_free(e);
 
@@ -495,7 +444,6 @@ static void moves_packing(void)
 	 * match is 258 bytes at most, and a run goes on past it */
 	e = zn_pic_new();
 	d = zn_pic_dec_new();
-	zn_pic_moves(e);
 	for (unsigned shift = 0; shift < 3; shift++) {
 		unsigned run = 1, left = 1 + shift, c = 0;
 
@@ -514,7 +462,6 @@ static void moves_packing(void)
 	 * counts make is 23 bits deep, and deflate takes 15 */
 	e = zn_pic_new();
 	d = zn_pic_dec_new();
-	zn_pic_moves(e);
 	{
 		unsigned left[26], a = 1, b = 1, last = 99, twice = 0, total = 400 * 399;
 
@@ -549,8 +496,7 @@ static void moves_packing(void)
 
 			e = zn_pic_new();
 			d = zn_pic_dec_new();
-			zn_pic_moves(e);
-			for (unsigned i = 0; i < sw * sh; i++) msrc[i] = exact(7u);
+					for (unsigned i = 0; i < sw * sh; i++) msrc[i] = exact(7u);
 			for (f = 1; f <= 80; f++) {
 				unsigned what = pk_rnd() % 8, x0 = pk_rnd() % sw, y0 = pk_rnd() % sh;
 				unsigned x1 = x0 + 1 + pk_rnd() % (sw - x0), y1 = y0 + 1 + pk_rnd() % (sh - y0);
@@ -575,7 +521,7 @@ static void moves_packing(void)
 					memcpy(msrc, mwant, (size_t)sw * sh * 4);
 				}	/* else the same picture again */
 				if (f == 40) for (unsigned i = 0; i < sw * sh; i++) msrc[i] = exact(i % 5 * 33u);
-				if (!pk_frame(e, d, sw, sh, f)) break;
+				pk_frame(e, d, sw, sh, f);
 			}
 			zn_pic_dec_free(d);
 			zn_pic_free(e);
@@ -583,23 +529,13 @@ static void moves_packing(void)
 	}
 }
 
-/* An NES's encoder never writes the new flags, with any picture; and the
- * decoder refuses a message whose flags do not go together */
+/* The decoder refuses a message whose flags do not go together */
 static void moves_flags(void)
 {
-	zn_pic_enc *e = zn_pic_new(), *m = zn_pic_new();
+	zn_pic_enc *m = zn_pic_new();
 	zn_pic_dec *d = zn_pic_dec_new();
 	unsigned w, h;
 
-	for (unsigned f = 1; f <= 130; f++) {
-		scroll_frame(msrc, f, 0);
-		long n = zn_pic_encode(e, (const uint8_t *)msrc, SW, SH, f, mmsg, MCAP);
-		CHECK(n > 0 && !(mmsg[1] & (ZN_PIC_WIDE | ZN_PIC_MOVES)));
-	}
-	scroll_frame(msrc, 1, 1);
-	CHECK(zn_pic_encode(e, (const uint8_t *)msrc, SW, SH, 131, mmsg, MCAP) == -1);
-
-	zn_pic_moves(m);
 	scroll_frame(msrc, 1, 0);
 	long n = zn_pic_encode(m, (const uint8_t *)msrc, SW, SH, 1, mmsg, MCAP);
 	CHECK(n > 0 && zn_pic_decode(d, mmsg, (size_t)n, (uint8_t *)mdst, &w, &h) == 1);
@@ -618,7 +554,6 @@ static void moves_flags(void)
 	CHECK(zn_pic_decode(d, mmsg, (size_t)n, (uint8_t *)mdst, &w, &h) == 2);
 	CHECK(memcmp(msrc, mdst, (size_t)SW * SH * 4) == 0);
 	zn_pic_dec_free(d);
-	zn_pic_free(e);
 	zn_pic_free(m);
 }
 
@@ -637,19 +572,18 @@ static void scroll_1555(unsigned f)
 
 /* One connection through indexed, RGB565, 0RGB1555 and RGB, including the last
  * pixel of the last row at 512 x 448. The page reads every message too. */
-static void stream_round_trip(const char *dir)
+static void formats_round_trip(const char *dir)
 {
 	zn_pic_enc *e = zn_pic_new();
 	zn_pic_dec *d = zn_pic_dec_new();
 	static uint8_t rgba[sizeof msrc];
 	char path[512];
 
-	snprintf(path, sizeof path, "%s/zn-codec-stream.bin", dir);
+	snprintf(path, sizeof path, "%s/zn-codec-formats.bin", dir);
 	FILE *fb = fopen(path, "wb");
-	snprintf(path, sizeof path, "%s/zn-codec-stream.rgba", dir);
+	snprintf(path, sizeof path, "%s/zn-codec-formats.rgba", dir);
 	FILE *fr = fopen(path, "wb");
 	CHECK(fb && fr);
-	zn_pic_stream(e);
 	for (unsigned f = 1; f <= 13; f++) {
 		unsigned w = 512, h = 448;
 		long n;
@@ -710,7 +644,7 @@ static void stream_round_trip(const char *dir)
 	if (fb) fclose(fb);
 	if (fr) fclose(fr);
 	/* A reset, even on the same picture, forces a new base. A failed
-	 * write does too. A seat reused by an older page gets its codec. */
+	 * write does too. */
 	zn_pic_reset(e);
 	CHECK(zn_pic_encode(e, (const uint8_t *)msrc, W, H, 14, mmsg, ZN_PIC_HEAD) < 0);
 	CHECK(pk_frame(e, d, W, H, 15) && mmsg[1] == (ZN_PIC_KEY | ZN_PIC_PAL));
@@ -718,60 +652,47 @@ static void stream_round_trip(const char *dir)
 		CHECK(zn_pic_encode(e, (const uint8_t *)msrc, W, H, f, mmsg, MCAP) == 0);
 	/* Same bytes, different shape. The old raw buffer no longer applies. */
 	CHECK(pk_frame(e, d, H, W, 149) && mmsg[1] == (ZN_PIC_KEY | ZN_PIC_PAL));
-	zn_pic_legacy(e);
-	CHECK(pk_frame(e, d, W, H, 150) && mmsg[1] == (ZN_PIC_KEY | ZN_PIC_PAL));
-	CHECK(pk_frame(e, d, W, H, 151) && !mmsg[1]);
-	zn_pic_moves(e);
-	zn_pic_stream(e);
-	CHECK(pk_frame(e, d, W, H, 152) && mmsg[1] == (ZN_PIC_KEY | ZN_PIC_PAL));
-	zn_pic_legacy(e);
-	CHECK(pk_frame(e, d, W, H, 153) && mmsg[1] == (ZN_PIC_KEY | ZN_PIC_PAL));
-	CHECK(pk_frame(e, d, W, H, 154) && mmsg[1] == ZN_PIC_MOVES);
 	zn_pic_dec_free(d);
 	zn_pic_free(e);
 }
 
-/* ZN_CODEC_SIZES=1: the same 600 pictures, before and after negotiation.
- * Time only the encoder. Check all pixels, even when nothing went out. */
-static void stream_sizes(void)
+/* ZN_CODEC_SIZES=1: the size and the time of 600 pictures of each kind. Time only the
+ * encoder. Check all pixels, even when nothing went out. */
+static void sizes(void)
 {
 	static const char *const name[] = { "NES still", "NES box", "NES scroll", "SNES scroll", "SNES wide", "512x448 0RGB1555" };
 	for (unsigned scene = 0; scene < sizeof name / sizeof *name; scene++) {
-		/* The old encoder halves a 512x448 picture, so no direct comparison. */
-		for (int stream = scene == 5; stream <= 1; stream++) {
-			zn_pic_enc *e = zn_pic_new();
-			zn_pic_dec *d = zn_pic_dec_new();
-			unsigned w = scene == 5 ? 512 : SW, h = scene == 5 ? 448 : scene < 2 ? H : SH;
-			unsigned wout = 0, hout = 0, count = 0;
-			long peak = 0, total = 0;
-			double ms = 0;
+		zn_pic_enc *e = zn_pic_new();
+		zn_pic_dec *d = zn_pic_dec_new();
+		unsigned w = scene == 5 ? 512 : SW, h = scene == 5 ? 448 : scene < 2 ? H : SH;
+		unsigned wout = 0, hout = 0, count = 0;
+		long peak = 0, total = 0;
+		double ms = 0;
 
-			if (scene >= 3) zn_pic_moves(e);
-			if (stream) zn_pic_stream(e);
-			for (unsigned f = 1; f <= 600; f++) {
-				struct timespec a, b;
+		for (unsigned f = 1; f <= 600; f++) {
+			struct timespec a, b;
 
-				if (scene < 2) make_frame(msrc, scene ? f : 1);
-				else if (scene == 5) scroll_1555(f);
-				else scroll_frame(msrc, f, scene == 4);
-				clock_gettime(CLOCK_MONOTONIC, &a);
-				long n = zn_pic_encode(e, (const uint8_t *)msrc, w, h, f, mmsg, MCAP);
-				clock_gettime(CLOCK_MONOTONIC, &b);
-				ms += (b.tv_sec - a.tv_sec) * 1e3 + (b.tv_nsec - a.tv_nsec) / 1e6;
-				if (n > 0) {
-					CHECK(zn_pic_decode(d, mmsg, (size_t)n, (uint8_t *)mdst, &wout, &hout) == (long)f);
-					count++;
-					total += n;
-					if (n > peak) peak = n;
-				} else CHECK(n == 0 && stream && f > 1);
-				if (scene == 5) CHECK(mmsg[1] == (ZN_PIC_WIDE | ZN_PIC_1555 | ((f - 1) % 120 ? ZN_PIC_MOVES : ZN_PIC_KEY)));
-				CHECK(wout == w && hout == h && !memcmp(msrc, mdst, w * h * 4u));
-			}
-			printf("codec: %s %s: %u/600 frames, %ld bytes, peak %ld, %.2f kB/s at 60 fps, %.3f ms/frame\n",
-			       name[scene], stream ? "ZyperNet" : "legacy", count, total, peak, total / 1e4, ms / 600);
-			zn_pic_dec_free(d);
-			zn_pic_free(e);
+			if (scene < 2) make_frame(msrc, scene ? f : 1);
+			else if (scene == 5) scroll_1555(f);
+			else scroll_frame(msrc, f, scene == 4);
+			clock_gettime(CLOCK_MONOTONIC, &a);
+			long n = zn_pic_encode(e, (const uint8_t *)msrc, w, h, f, mmsg, MCAP);
+			clock_gettime(CLOCK_MONOTONIC, &b);
+			ms += (b.tv_sec - a.tv_sec) * 1e3 + (b.tv_nsec - a.tv_nsec) / 1e6;
+			if (n > 0) {
+				CHECK(zn_pic_decode(d, mmsg, (size_t)n, (uint8_t *)mdst, &wout, &hout) == (long)f);
+				count++;
+				total += n;
+				if (n > peak) peak = n;
+			} else CHECK(n == 0 && f > 1);
+			if (scene == 5) CHECK(mmsg[1] == (ZN_PIC_WIDE | ZN_PIC_1555 | ((f - 1) % 120 ? ZN_PIC_MOVES : ZN_PIC_KEY)));
+			CHECK(wout == w && hout == h && !memcmp(msrc, mdst, w * h * 4u));
 		}
+		printf("codec: %s: %u/600 frames, %ld bytes, peak %ld, %.2f kB/s at 60 fps, %.3f ms/frame\n",
+		       name[scene], count, total, peak, total / 1e4, ms / 600);
+		zn_pic_dec_free(d);
+		zn_pic_free(e);
+
 	}
 }
 
@@ -794,8 +715,7 @@ static void encode_time(void)
 	double mms[2];
 	for (int rich = 0; rich < 2; rich++) {
 		e = zn_pic_new();
-		zn_pic_moves(e);
-		for (unsigned f = 0; f < NFRAMES; f++) scroll_frame(scrolled[f], f + 1, rich);
+			for (unsigned f = 0; f < NFRAMES; f++) scroll_frame(scrolled[f], f + 1, rich);
 		clock_gettime(CLOCK_MONOTONIC, &t0);
 		for (unsigned f = 0; f < NFRAMES; f++)
 			CHECK(zn_pic_encode(e, (const uint8_t *)scrolled[f], SW, SH, f + 1, mmsg, MCAP) > 0);
@@ -812,21 +732,20 @@ int main(int argc, char **argv)
 	colors_are_distinct();
 	round_trip_100_frames(dir);
 	first_is_key_with_palette();
-	still_frame_is_small();
+	little_changed_is_small();
 	new_color_sends_palette();
-	too_many_colors();
+	many_colors_and_no_room();
 	full_palette_history_restarts();
 	size_change_is_key();
 	periodic_key_and_bad_messages();
 	moves_round_trip(dir);
-	moves_still_and_new_color();
-	moves_halves();
+	new_color_with_moves();
 	moves_shapes();
 	moves_packing();
 	moves_flags();
-	stream_round_trip(dir);
+	formats_round_trip(dir);
 	encode_time();
-	if (getenv("ZN_CODEC_SIZES")) stream_sizes();
+	if (getenv("ZN_CODEC_SIZES")) sizes();
 	if (fails) { printf("codec: %d FAILED\n", fails); return 1; }
 	printf("codec: ok\n");
 	return 0;

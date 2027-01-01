@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Headless Chrome, the real DS Wasm guest and the phone broker on loopback.
+"""Headless Chrome, the real DS Wasm guest and ZyperNet's browser server on loopback.
 
 Needs a Linux broker (Unix SOCK_SEQPACKET), Chrome, generated ds.js and ds.wasm.
 The ARM7 fixture sends A and B in local wireless frames. No user cartridge,
@@ -374,7 +374,7 @@ def session(tmp, args, browser, mode):
         game = cartridge(ASSOCIATION)
     rom.write_bytes(game + bytes(131072))  # multiple WS chunks
     page = browser.tab()
-    proc = subprocess.Popen([args.broker, '--phone', '--bind', '127.0.0.1', '--port', '0', '--dir', room,
+    proc = subprocess.Popen([args.broker, '--browser', '--bind', '127.0.0.1', '--port', '0', '--dir', room,
                              '--rom', rom, '--web', tmp / 'web', '--lang', 'en', *extra],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
     try:
@@ -382,9 +382,9 @@ def session(tmp, args, browser, mode):
         word = line(proc, '')
         if word.startswith('DIRECT '):
             word = line(proc, '')
-        _, token, pin = word.split()
-        url = f'http://127.0.0.1:{port}/ds/'
-        target = f'http://zyperos.local:{port}/' if mode == 'decline' else url + '#' + token
+        _, key, pin, _ = word.split()
+        url = f'http://127.0.0.1:{port}/play/'
+        target = f'http://zyperos.local:{port}/' if mode == 'decline' else url + '#' + key
         assert page.open(target, before=TRACE)
         if mode == 'slow':
             assert page.until("document.getElementById('dsjoin').dataset.stage === 'slow'", 10)
@@ -396,23 +396,26 @@ def session(tmp, args, browser, mode):
             worker.write_text(worker.read_text().replace(NEVER_ENOUGH, ENOUGH))
             page.close()
             page = browser.tab()
-            assert page.open(url + '#' + token, before=TRACE)
+            assert page.open(url + '#' + key, before=TRACE)
             line(proc, 'JOINED')
             print('DS: a slow browser says so and leaves the invitation unused')
             return
         assert page.js('location.href') == url
         if mode == 'decline':
-            assert page.until("document.activeElement.id === 'dscode'")
-            assert page.center('#dscode')[2] >= 200
+            say = play.words('en')
+            play.says_gate(page, '', 'typed by hand, the address shows the gate of every system')
             shot(page, args, 'code')
-            page.dt.call('Input.insertText', text='0' * 8 if int(pin) else '1' * 8)
-            assert page.until("document.querySelector('#dsline').textContent === 'Wrong PIN.'")
-            page.dt.call('Input.insertText', text=pin)
+            play.type_pin(page, '0000' if int(pin) else '1111')
+            line(proc, 'WRONG 1')
+            play.says_gate(page, play.wrong_left(say, 4), 'a wrong PIN')
+            play.type_pin(page, pin)
         line(proc, 'JOINED')
         line(proc, 'SEND ')
         assert page.until(f"document.getElementById('dstitle').textContent === {json.dumps(title)}")
         assert page.js("!document.querySelector('#dstitle *') && !document.querySelector('input[type=file]')")
-        assert page.js('!location.hash && !sessionStorage.length && !localStorage.length')
+        # The tab keeps what let it in, and nothing else, until the match ends
+        assert page.js('!location.hash && !localStorage.length && sessionStorage.length === 1')
+        assert play.kept(page) == (pin if mode == 'decline' else key)
         assert page.js('p2.frame === 0')
         if lcd:
             assert page.until("document.getElementById('dsjoin').dataset.stage === 'request'", 4)

@@ -1,13 +1,18 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* One handheld session. The launcher supplies only local paths and keeps
- * stdin open. WAIT, PAIR digits, TITLE name, SEND/TAKE bytes, READY system.
- * PAIR and SEND/TAKE require explicit approval. LOBBY is the verified start barrier. The private directory
- * and Diatom process belong to the launcher. No persistent keys or saves. */
+/* One session: with another handheld (--host, --join), or with a browser
+ * (--browser) that plays the game shared at --share (stream.h) or a DS of its
+ * own (ds.h). The launcher supplies only local paths and keeps stdin open.
+ * WAIT, PAIR digits, TITLE name, SEND/TAKE bytes, READY system. What a browser
+ * session says first is in web.h. PAIR and SEND/TAKE require explicit
+ * approval. LOBBY is the verified start barrier. The private directory and the
+ * Diatom process belong to the launcher. No persistent keys or saves. */
 #include "profiles.h"
 #include "n64.h"
 #include "peer.h"
 #include "radio.h"
-#include "phone.h"
+#include "door.h"
+#include "ds.h"
+#include "stream.h"
 #include "room.h"
 #include "cartridge.h"
 #include "cableid.h"
@@ -31,14 +36,15 @@
 #include <time.h>
 #include <unistd.h>
 #include <zlib.h>
+#include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 
 enum { ROOMS = 4, PORT = 56396, SETUP_MS = 120000, FIND_MS = 1000, PROBE = 16, TITLE = 64 };
 
 static struct {
-	bool host, nearby, phone, explicit_port;
-	const char *web, *lang, *label;
+	bool host, nearby, browser, open, again, explicit_port;
+	const char *web, *lang, *label, *theme, *share;
 	const char *relay;
 	const char *dir, *rom, *core, *cores, *library;
 	unsigned system, port;
@@ -142,7 +148,9 @@ static bool eligible(struct in_addr a)
 static bool network(void)
 {
 	struct ifaddrs *list;
-	if (!local_ip(cfg.own) || getifaddrs(&list)) return false;
+	/* A browser is held to the same network as the handheld, whatever its
+	 * numbers are (web.c) */
+	if ((!cfg.browser && !local_ip(cfg.own)) || getifaddrs(&list)) return false;
 	for (struct ifaddrs *it = list; it; it = it->ifa_next) {
 		if (!it->ifa_addr || !it->ifa_netmask || it->ifa_addr->sa_family != AF_INET) continue;
 		if (((struct sockaddr_in *)it->ifa_addr)->sin_addr.s_addr != cfg.own.s_addr) continue;
@@ -197,7 +205,7 @@ static bool valid_title(const uint8_t *label, size_t n)
  * control bytes. Never turn a label into a path. */
 static void display_title(uint8_t out[TITLE])
 {
-	if ((cfg.nearby || cfg.phone) && cfg.label && *cfg.label) {
+	if ((cfg.nearby || cfg.browser) && cfg.label && *cfg.label) {
 		const uint8_t *label = (const uint8_t *)cfg.label;
 		size_t size = strlen(cfg.label), i = 0, kept = 0;
 		bool visible = false;
@@ -750,13 +758,13 @@ static bool arguments(int argc, char **argv)
 {
 	struct stat st;
 	if (argc < 2) return false;
-	cfg.phone = !strcmp(argv[1], "--phone");
-	if (!cfg.phone && strcmp(argv[1], "--host") && strcmp(argv[1], "--join")) return false;
+	cfg.browser = !strcmp(argv[1], "--browser");
+	if (!cfg.browser && strcmp(argv[1], "--host") && strcmp(argv[1], "--join")) return false;
 	cfg.host = !strcmp(argv[1], "--host");
 	cfg.port = PORT;
 	for (int i = 2; i < argc; i += 2) {
 		const char *key = argv[i], *v = argv[i + 1];
-		if ((cfg.host || cfg.phone) && v && !strcmp(key, "--label")) { cfg.label = v; continue; }
+		if ((cfg.host || cfg.browser) && v && !strcmp(key, "--label")) { cfg.label = v; continue; }
 		if (!v || !*v) return false;
 		if (!strcmp(key, "--bind")) {
 			if (inet_pton(AF_INET, v, &cfg.own) != 1) return false;
@@ -764,8 +772,12 @@ static bool arguments(int argc, char **argv)
 			if (inet_pton(AF_INET, v, &cfg.other) != 1 || !local_ip(cfg.other)) return false;
 		} else if (!strcmp(key, "--nearby") && !strcmp(v, "1")) cfg.nearby = true;
 		else if (!strcmp(key, "--relay")) cfg.relay = v;
-		else if (cfg.phone && !strcmp(key, "--web")) cfg.web = v;
-		else if (cfg.phone && !strcmp(key, "--lang")) cfg.lang = v;
+		else if (cfg.browser && !strcmp(key, "--web")) cfg.web = v;
+		else if (cfg.browser && !strcmp(key, "--lang")) cfg.lang = v;
+		else if (cfg.browser && !strcmp(key, "--theme")) cfg.theme = v;
+		else if (cfg.browser && !strcmp(key, "--share")) cfg.share = v;
+		else if (cfg.browser && !strcmp(key, "--open") && !strcmp(v, "1")) cfg.open = true;
+		else if (cfg.browser && !strcmp(key, "--again") && !strcmp(v, "1")) cfg.again = true;
 		else if (!strcmp(key, "--dir")) cfg.dir = v;
 		else if (!strcmp(key, "--core")) cfg.core = v;
 		else if (!strcmp(key, "--cores")) cfg.cores = v;
@@ -780,33 +792,60 @@ static bool arguments(int argc, char **argv)
 		} else if (!strcmp(key, "--port")) {
 			char *end;
 			long port = strtol(v, &end, 10);
-			if (*end || port < (cfg.phone ? 0 : 1024) || port > 65535) return false;
+			if (*end || port < (cfg.browser ? 0 : 1024) || port > 65535) return false;
 			cfg.explicit_port = true;
 			cfg.port = (unsigned)port;
 		} else return false;
 	}
+	if (cfg.browser && (!cfg.web || *cfg.web != '/' || !cfg.rom == !cfg.share || (cfg.open && cfg.again) ||
+	                    cfg.other.s_addr || cfg.relay || cfg.nearby || cfg.library || cfg.system || cfg.core ||
+	                    cfg.cores)) return false;
+	if (cfg.share) return *cfg.share == '/';
 	if ((cfg.relay && (cfg.nearby || cfg.other.s_addr)) || !cfg.dir || cfg.dir[0] != '/' || lstat(cfg.dir, &st) || !S_ISDIR(st.st_mode) ||
 	    st.st_uid != geteuid() || (st.st_mode & 077) ||
 	    snprintf(local.sun_path, sizeof local.sun_path, "%s/play.sock", cfg.dir) >= (int)sizeof local.sun_path)
 		return false;
-	if (cfg.phone) return cfg.rom && cfg.web && *cfg.web == '/' && !cfg.other.s_addr &&
-	                      !cfg.relay && !cfg.nearby && !cfg.library && !cfg.system && !cfg.core && !cfg.cores;
+	if (cfg.browser) return true;
 	return cfg.host ? cfg.core && cfg.rom && cfg.system : cfg.cores && (!cfg.rom || cfg.system);
+}
+
+/* Who may play, as door.h has it. With --again the launcher's first line is
+ * the "DOOR" line of this game's session before, so a friend's page comes back
+ * with the key it has, and a stop and a start gives a guesser no new count. */
+static bool door(void)
+{
+	char line[DOOR_LINE + 5];
+	size_t n = 0;
+
+	if (cfg.open) { door_open(); return true; }
+	if (!cfg.again) return door_new();
+	while (n < sizeof line && read(STDIN_FILENO, line + n, 1) == 1 && line[n] != '\n') n++;
+	if (n == sizeof line || line[n] != '\n') return false;
+	line[n] = 0;
+	const bool ok = !strncmp(line, "DOOR ", 5) && door_again(line + 5);
+	OPENSSL_cleanse(line, sizeof line);
+	return ok;
+}
+
+static const char *browser(void)
+{
+	web_page page = { .own = cfg.own, .mask = cfg.mask, .port = cfg.explicit_port ? (int)cfg.port : -1,
+	                  .root = cfg.web, .lang = cfg.lang, .theme = cfg.theme };
+	uint8_t digest[32], label[TITLE];
+	ds_game game = { .title = (const char *)label, .sha = digest, .listen_local = listen_local };
+	const char *error;
+
+	if (!door()) return "config";
+	if (cfg.share) return stream_serve(page, cfg.share);
+	if ((error = radio_cartridge_local(cfg.dir, cfg.rom, &game.cart, &game.size, digest))) return error;
+	display_title(label);
+	return ds_serve(page, &game);
 }
 
 static const char *run(void)
 {
 	if (!network()) return "network";
-	if (cfg.phone) {
-		uint8_t digest[32], label[TITLE];
-		size_t size;
-		int cart;
-		const char *error = radio_cartridge_local(cfg.dir, cfg.rom, &cart, &size, digest);
-		if (error) return error;
-		display_title(label);
-		return phone_serve(cfg.own, cfg.mask, cfg.explicit_port ? (int)cfg.port : -1,
-		                   cfg.web, cfg.lang, (const char *)label, cart, size, digest, listen_local);
-	}
+	if (cfg.browser) return browser();
 	int fd = cfg.relay ? room_open(cfg.own, cfg.relay, cfg.host) : find_peer();
 	if (fd < 0) return "network";
 	if (!peer_pair(cfg.host, fd, confirm)) return "pair";

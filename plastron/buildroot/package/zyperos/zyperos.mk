@@ -72,14 +72,14 @@ define ZYPEROS_BUILD_CMDS
 		device-programs
 endef
 #
-# device-programs is the launcher, MP4, zyrec (its recordings), cableid, zyrun,
+# device-programs is the launcher, zypernet (games with another player,
+# src/zypernet/), MP4, zyrec (its recordings), cableid, zyrun,
 # libzyper and libzyvideo (every device's, below) and the device's helpers
 # (mk/cross.mk, config/device/<id>.mk's ZYDEV_HELPERS): on the Brick btplayer
 # (tools/btplayer.c, a headset's keys and volume for MP4), zyhome
-# (MENU+START home), p2d, portkeys and p8fx.so; on the Pixel 2
-# portkeys, System Update (update/), zyhome (MENU+START home), p2d (NES
-# Player 2's server, src/zypernet/stream.c; zlib, which it links, is in the dependencies
-# above) and p8fx.so (your PICO-8's Shader and Border, src/p8fx/, a library
+# (MENU+START home), portkeys and p8fx.so; on the Pixel 2
+# portkeys, System Update (update/), zyhome (MENU+START home)
+# and p8fx.so (your PICO-8's Shader and Border, src/p8fx/, a library
 # its script loads before SDL), Board Tests (boardtest/), zycap (the picture and sound of a
 # recording of the whole system, src/zycap/), and zystream (Share Screen's
 # sender, src/zystream/) with zycast (the one to a TV, src/zycast/). Each helper's program goes into the payload
@@ -87,7 +87,6 @@ endef
 ZYPEROS_HELPER_ENV_portkeys = PORTKEYS_ELF=$(@D)/$(ZYPEROS_BUILD_DIR)/portkeys
 ZYPEROS_HELPER_ENV_zyhome = ZYHOME_ELF=$(@D)/$(ZYPEROS_BUILD_DIR)/zyhome
 ZYPEROS_HELPER_ENV_update = UPDATE_ELF=$(@D)/$(ZYPEROS_BUILD_DIR)/zyperos-update
-ZYPEROS_HELPER_ENV_p2d = P2D_ELF=$(@D)/$(ZYPEROS_BUILD_DIR)/p2d
 ZYPEROS_HELPER_ENV_btplayer = BTPLAYER_ELF=$(@D)/$(ZYPEROS_BUILD_DIR)/btplayer
 ZYPEROS_HELPER_ENV_zystream = ZYSTREAM_ELF=$(@D)/$(ZYPEROS_BUILD_DIR)/zystream
 ZYPEROS_HELPER_ENV_zycast = ZYCAST_ELF=$(@D)/$(ZYPEROS_BUILD_DIR)/zycast

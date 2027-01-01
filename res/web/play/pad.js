@@ -27,7 +27,7 @@
  *     run and a jump). Its L and R are two bars over the pad, each as wide
  *     as the half under it, and take only a touch that starts on them.
  *
- * The bits are libretro's RetroPad's, the ones p2d puts in the share.
+ * The bits are libretro's RetroPad's, the ones ZyperNet puts in the share.
  */
 (function (root) {
 	'use strict';

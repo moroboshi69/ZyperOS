@@ -1054,7 +1054,7 @@ static void on_crash(int sig, siginfo_t *si, void *uc)
 	if (g_phase != PHASE_IDLE)
 		diatom_proto_emit_fatal(crash_line(sig, g_phase == PHASE_RUNNING, diatom_vk_unproven()));
 
-	/* Player 2's file goes with the game, so p2d is not left serving a
+	/* Player 2's file goes with the game, so ZyperNet is not left serving a
 	 * picture that will never move again (player2.h) */
 	p2_abandon();
 

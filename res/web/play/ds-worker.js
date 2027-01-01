@@ -51,8 +51,8 @@ function fast() {
 	return quick;
 }
 
-/* Before JOIN, so that a guest whose browser cannot play has not used the
- * invitation and can open it somewhere else. */
+/* Before the socket, so that a guest whose browser cannot play has not taken
+ * the place and can open the page somewhere else. */
 async function prepare() {
 	status('preparing');
 	importScripts('ds.js');
@@ -261,14 +261,14 @@ function packet(data) {
 	}
 	if (data === 'ERROR declined') return end('declined', stage === 'ready' ? 'start' : 'transfer');
 	if (data === 'ERROR checksum') return end('error', 'checksum');
-	if (stage === 'join' && data === 'ERROR auth') {
-		// The emulator stays. Another code needs only another socket.
-		link.onclose = link.onmessage = null;
-		link.close();
-		stage = undefined;
-		return status('auth');
+	if (stage === 'join' && data[0] === 'S') {
+		const { state, left } = JSON.parse(data.slice(1));
+		if (state === 'taken') return end('full');
+		if (state !== 'pin' || !secret) return back(state, left);
+		link.send(new TextEncoder().encode('N' + secret));
+		secret = '';
+		return;
 	}
-	if (stage === 'join' && data === 'ERROR busy') return end('full');
 	const game = stage === 'join' && /^GAME ([1-9][0-9]{0,8}) ([0-9a-f]{64})(?: ([^\x00-\x1f\x7f]{0,128}))?$/.exec(data);
 	if (game) {
 		size = Number(game[1]);
@@ -313,34 +313,45 @@ function direct(channel) {
 }
 
 /* The channel closed, or the page's connection under it failed: whichever
- * is heard first. Before an answer to JOIN no handheld was there. A channel
+ * is heard first. Before an answer of its own no handheld was there. A channel
  * that never opened says nothing here: on a hotspot the page makes the next
  * one (site/play/direct.js), and it says so itself when it makes no more. */
 function lost() {
 	end(stage === 'playing' ? 'ended' : stage === 'join' ? 'unreachable' : 'error');
 }
 
-function join(token, channel) {
-	if ((stage && !(stage === 'join' && channel)) || !/^(?:[a-f0-9]{32}|[0-9]{8})$/.test(token)) return end('error');
+// Out of the door again. The emulator stays: another try is only another
+// socket.
+function back(state, left) {
+	if (straight) return end('error');      // no gate there: the code's key is all
+	link.onclose = link.onmessage = null;
+	link.close();
+	stage = undefined;
+	status(state, { left });
+}
+
+let secret = '';               // the code's key or the PIN, until it is asked for
+let straight = false;          // over the data channel
+function join(said, channel) {
+	if (stage && !(stage === 'join' && channel)) return end('error');
 	stage = 'join';
-	if (channel) link = direct(channel);
-	else {
-		link = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/dsws');
+	secret = said;
+	straight = !!channel;
+	if (channel) {
+		link = direct(channel);
+		link.onopen = () => { link.onclose = lost; };
+	} else {
+		link = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/play/ws');
 		link.binaryType = 'arraybuffer';
+		link.onclose = () => stage === 'join' ? back('lost') : end(stage === 'playing' ? 'ended' : 'error');
 	}
-	link.onopen = () => {
-		if (channel) link.onclose = lost;
-		link.send('JOIN ' + token);
-		token = '';
-	};
 	link.onmessage = e => {
 		try { packet(e.data); } catch (err) { end('error'); }
 	};
-	if (!channel) link.onclose = () => end(stage === 'playing' ? 'ended' : 'error');
 }
 
 onmessage = ({ data: m }) => {
-	if (m.join) join(m.join, m.channel);
+	if (m.join !== undefined) join(m.join, m.channel);
 	else if (m.lost) lost();
 	else if (m.recycle) buffers.push(m.recycle);
 	else if (m.output) {

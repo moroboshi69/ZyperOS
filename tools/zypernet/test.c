@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* A scripted peer and a small deterministic core. No sockets or game files. */
 #include "zypernet.h"
-#include "stream.h"
+#include "framepace.h"
 #include "capture.h"
 #include "cableid.h"
 #include "p2.h"
@@ -426,28 +426,28 @@ static void start(void)
 
 static void pacing(void)
 {
-	zn_stream s = {0}, fast = {0};
-	TEST(zn_stream_due(&s, 0));
+	zn_pace s = {0}, fast = {0};
+	TEST(zn_pace_due(&s, 0));
 	/* Continuous 80 ms round trips, then a link that clears. */
 	for (int i = 0; i < 32; i++) {
-		zn_stream_sent(&s, i, 100 * i);
-		zn_stream_ack(&s, i, 100 * i + 80);
+		zn_pace_sent(&s, i, 100 * i);
+		zn_pace_ack(&s, i, 100 * i + 80);
 	}
-	zn_stream_sent(&s, UINT32_MAX, 3200);
-	TEST(!zn_stream_due(&s, 3217) && zn_stream_due(&s, 3240));
-	zn_stream_sent(&s, 0, 3240);
-	zn_stream_ack(&s, 0, 3244);
-	TEST(!s.count && zn_stream_due(&fast, 3244));
+	zn_pace_sent(&s, UINT32_MAX, 3200);
+	TEST(!zn_pace_due(&s, 3217) && zn_pace_due(&s, 3240));
+	zn_pace_sent(&s, 0, 3240);
+	zn_pace_ack(&s, 0, 3244);
+	TEST(!s.count && zn_pace_due(&fast, 3244));
 	/* Stale, unknown and duplicate replies must not change pacing. */
 	unsigned previous = s.rtt_ms;
-	zn_stream_ack(&s, UINT32_MAX, 3500);
-	zn_stream_ack(&s, 0, 3550);
+	zn_pace_ack(&s, UINT32_MAX, 3500);
+	zn_pace_ack(&s, 0, 3550);
 	TEST(s.rtt_ms == previous);
-	zn_stream_sent(&s, 1, 3600);
-	zn_stream_ack(&s, 1, 3604);
-	TEST(zn_stream_due(&s, 3616));
-	zn_stream_reset(&s);
-	TEST(zn_stream_due(&s, 3600) && !s.count && !s.rtt_ms);
+	zn_pace_sent(&s, 1, 3600);
+	zn_pace_ack(&s, 1, 3604);
+	TEST(zn_pace_due(&s, 3616));
+	zn_pace_reset(&s);
+	TEST(zn_pace_due(&s, 3600) && !s.count && !s.rtt_ms);
 }
 
 static void capture(void)

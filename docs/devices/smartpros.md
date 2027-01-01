@@ -95,8 +95,8 @@ run on a tester's unit from 1.1.2's release candidates.
   fills a table at the CRTC's own size (the code values' table on the
   entries that fall on one, a straight line between), and the Pixel 2's
   256 come out as they did.
-- **NES Player 2 and the Link Cable over Wi-Fi**, as on the Smart Pro: p2d
-  in its payload, on its own radio's hotspot (the AIC8800 as an access
+- **NES Player 2 and the Link Cable over Wi-Fi**, as on the Smart Pro: the payload's
+  `zypernet`, on its own radio's hotspot (the AIC8800 as an access
   point, its Wi-Fi script's `radio`) and on the USB cable to a computer.
   Not the Link Cable on a USB cable: it has two USB-C ports, and the role of
   the bottom one, where it charges and a computer goes, is its Type-C chip's

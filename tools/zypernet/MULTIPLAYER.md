@@ -1,7 +1,7 @@
 # Multiplayer
 
 The launcher uses one menu and one set of pages for every system. ZyperNet manages a session between two handhelds.
-Diatom runs the game. The browser uses the Player 2 page (`res/web/play`), or runs its own DS (`res/web/ds`).
+Diatom runs the game. A browser opens one page for every system (`res/web/play`). For Nintendo DS that page runs its own DS (`res/web/ds`).
 
 | What the players have | Where to start | How the game runs |
 |---|---|---|
@@ -35,14 +35,15 @@ The launcher checks for a broker disconnect again after the save.
 
 The streaming modes for GB, GBC and GBA need the linked core before a browser can join.
 The launcher checks Wi-Fi, starts the selected hotspot or waits for the USB network before it asks about the match.
-It passes that connection to Player 2 after the save. A USB controller must still be present at confirmation.
+It passes that connection to ZyperNet after the save. A USB controller must still be present at confirmation.
 The separate Game Boy Link Cable route checks for its adapter or cable before it offers a core restart.
 For NES, SNES and N64, an extra controller or a phone can join the running game.
 
 On the code page, **B** stops the connection and **MENU** returns to the game and leaves it waiting.
 A browser that joins while the page or the menu is open closes both, and the game goes on.
-The menu opens on the way last used on the network. Wi-Fi asks for the PIN. The hotspot and the cable do not.
-A DS asks for its eight-digit PIN on each way.
+The menu opens on the way last used on the network. Wi-Fi asks for the key of the QR code or a four-digit PIN. The hotspot and the cable ask for neither.
+This is the same for every system. On a DS the host also approves the copy of the game.
+Five wrong PINs in all close the PIN. The QR code still works, and the next session has a new PIN.
 
 For two handhelds, follow these steps.
 
@@ -114,7 +115,7 @@ An iPhone with iOS 27 therefore plays on `https://zyperos.com/play/`. This is th
 - On a Wi-Fi network, the QR code opens that address. Every other phone goes on to the handheld's page.
 - On the hotspot and the USB cable, the QR code opens the handheld's page. An iPhone that is too slow there asks for the other code, and the handheld shows it.
 - The code after the `#` has the system, the way, the handheld's address and ports, the key and the SHA-256 of its certificate. A browser does not send it to a server.
-- The page connects to the handheld with WebRTC and a data channel. The browser refuses another certificate. The handheld answers only a check that the key signed, and the page then sends `JOIN` with the key.
+- The page connects to the handheld with WebRTC and a data channel. The browser refuses another certificate. The handheld answers only a check that the key signed, and the page then sends the key as on its own socket.
 - The site gets no game, key, address or radio data. Its content security policy permits only its own files.
 - After the first visit, the phone keeps the page and opens it without internet. Safari removes it after seven days of browsing without a visit to it.
 - A newer page takes effect on the next visit. If the page cannot read a code, it gets the newer page or says that it is too old.
@@ -123,15 +124,15 @@ An iPhone with iOS 27 therefore plays on `https://zyperos.com/play/`. This is th
 
 ### An iPhone on the hotspot
 
-iOS asks each network that it joins for `http://captive.apple.com/hotspot-detect.html`. The word Success makes it a network with internet, and then the default route. The hotspot's DNS gives the handheld's address for every name, so the question comes to the broker.
+iOS asks each network that it joins for `http://captive.apple.com/hotspot-detect.html`. The word Success makes it a network with internet, and then the default route. The hotspot's DNS gives the handheld's address for every name, so the question comes to ZyperNet's server.
 
 1. The page opens on mobile data. It waits until the phone keeps it, because the phone has no internet after the next steps.
-2. If WebRTC does not connect in three seconds, the page navigates to `/ds/kept/` and the first eight digits of the certificate's sum. The handheld answers `204 No Content`, so the browser stays on the page.
-3. From then on, the broker answers Success to this phone. All other phones and all other checks get the same answer as before.
-4. The broker sends `KEPT` and the phone's address to the launcher. The launcher tells hostapd to deauthenticate that phone. The phone joins again and asks again.
+2. If WebRTC does not connect in three seconds, the page navigates to `/play/kept/` and the first eight digits of the certificate's sum. The handheld answers `204 No Content`, so the browser stays on the page.
+3. From then on, the server answers Success to this phone. All other phones and all other checks get the same answer as before.
+4. The server sends `KEPT` and the phone's address to the launcher. The launcher tells hostapd to deauthenticate that phone. The phone joins again and asks again.
 5. The page tries a new connection every five seconds. After nine tries it gives the last advice: turn off mobile data.
 
-Apple does not document this check as an interface. If iOS asks in another way, steps 4 and 5 change nothing on the phone, and the last advice stays true. A test on an iPhone must show that it joins again by itself and moves its default route. The broker writes each question and its answer to the log.
+Apple does not document this check as an interface. If iOS asks in another way, steps 4 and 5 change nothing on the phone, and the last advice stays true. A test on an iPhone must show that it joins again by itself and moves its default route. The server writes each question and its answer to the log.
 
 To test a page that is not on zyperos.com yet, put its address in the Makefile's `PLAY_URL`, on a branch with a test's version. A release, a candidate or a kit does not build with one.
 

@@ -41,7 +41,7 @@ struct zn_direct {
 	int64_t now, heard;
 };
 
-/* The key says who the guest is, in each check and in JOIN. The certificate
+/* The key says who the guest is, in each check and at the door. The certificate
  * is the browser's own making, and WebRTC asks for one. */
 static int any_cert(int ok, X509_STORE_CTX *c) { (void)ok; (void)c; return 1; }
 

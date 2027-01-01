@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""zyperos.com/play in headless Chrome, with the phone broker on loopback.
+"""zyperos.com/play in headless Chrome, with the handheld's own server on loopback.
 
 The page is built as the site builds it (mk/site_guest.py) and served with its
 own rule of _headers. Chrome is given Safari's name where the page has to stay:
@@ -120,18 +120,21 @@ class Broker:
     """The handheld's side, with the synthetic cartridge of the DS guest's own check"""
     title = 'Zyper <A> & B'
 
-    def __init__(self, tmp, program):
+    def __init__(self, tmp, program, door=True):
         self.room = Path(tempfile.mkdtemp(dir=tmp))
         rom = self.room / f'{self.title}.nds'
         rom.write_bytes(cartridge() + bytes(131072))
-        self.p = subprocess.Popen([program, '--phone', '--bind', '127.0.0.1', '--port', '0', '--dir', self.room,
-                                   '--rom', rom, '--web', tmp / 'web', '--lang', 'en'],
+        self.p = subprocess.Popen([program, '--browser', '--bind', '127.0.0.1', '--port', '0', '--dir', self.room,
+                                   '--rom', rom, '--web', tmp / 'web', '--lang', 'en'] + ([] if door else ['--open', '1']),
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
         self.port = int(line(self.p, 'PORT ').split()[1])
-        word = line(self.p)
-        self.direct = word.startswith('DIRECT ')
-        self.udp, self.mark = (int(word.split()[1]), word.split()[2]) if self.direct else (9, '5a' * 32)
-        self.key = (line(self.p, 'WEB ') if self.direct else word).split()[1]
+        words = line(self.p).split()
+        self.direct = words[0] == 'DIRECT'
+        self.udp, self.mark, self.key = (int(words[1]), *words[2:]) if self.direct else (9, '5a' * 32, '12' * 16)
+        if self.direct: words = line(self.p).split()
+        # The handheld's own hotspot has no door, and the link has a key all the same
+        assert words[0] == ('DOOR' if door else 'OPEN')
+        if door: self.key = words[1]
 
     def code(self, **more): return code(self.port, self.udp, self.key, more.pop('mark', self.mark), **more)
     def say(self, prefix): return line(self.p, prefix)
@@ -143,8 +146,8 @@ class Broker:
 
 
 @contextlib.contextmanager
-def broker(tmp, program):
-    b = Broker(tmp, program)
+def broker(tmp, program, door=True):
+    b = Broker(tmp, program, door)
     try:
         yield b
     finally:
@@ -199,12 +202,12 @@ def others(site, browser, tmp, program):
         with broker(tmp, program) as b, tab(browser, apple, version) as t:
             go(t, site.url + '#' + b.code())
             b.say('JOINED')
-            assert t.js('location.href') == f'http://127.0.0.1:{b.port}/ds/'
+            assert t.js('location.href') == f'http://127.0.0.1:{b.port}/play/'
             # about:blank twice (the tab's first page, go's), then this page
             steps = t.js('history.length')
             history = t.dt.call('Page.getNavigationHistory')
             urls = [e['url'] for e in history['entries']]
-            assert not any('/play/' in u for u in urls) and len(urls) == steps, 'Back returns to the page between'
+            assert not any(u.startswith(site.url) for u in urls) and len(urls) == steps, 'Back returns to the page between'
             print(f'site guest: {name} goes on to the handheld, and Back is free')
 
 
@@ -357,11 +360,11 @@ def hotspot(site, browser, tmp, program):
         c = http.client.HTTPConnection('127.0.0.1', b.port, timeout=5)
         c.request('GET', '/hotspot-detect.html', headers={'Host': 'captive.apple.com'})
         return c.getresponse().status
-    with broker(tmp, program) as b:
+    with broker(tmp, program, door=False) as b:
         with far(b.udp) as (way, back), far(b.udp) as (never, _), tab(browser) as t, tab(browser) as u:
             go(t, site.url + '#' + code(b.port, way, b.key, b.mark, way=1))
             began = t.js('performance.timeOrigin')
-            assert check(b) == 403
+            assert check(b) == 302
             b.say('KEPT 127.0.0.1')
             # Not before the page is there to stay
             assert t.js("navigator.serviceWorker.getRegistration().then(r => !!(r && r.active))")
@@ -397,7 +400,7 @@ def slow(browser, tmp, program):
     assert text.count('const ENOUGH = 20e3') == 1
     worker.write_text(text.replace('const ENOUGH = 20e3', 'const ENOUGH = 1e12'), encoding='utf-8')
     with broker(tmp, program) as b, tab(browser) as t:
-        go(t, f'http://127.0.0.1:{b.port}/ds/#{b.key}')
+        go(t, f'http://127.0.0.1:{b.port}/play/#{b.key}')
         want = 'scan' if b.direct else 'slow'
         assert t.until(f"{STAGE} === '{want}'", 30), t.js(STAGE)
         if b.direct: b.say('SECURE')
@@ -435,8 +438,8 @@ if __name__ == '__main__':
         site, secrets = Site(temp / 'site'), []
         make = Broker.__init__
 
-        def noted(self, *args):
-            make(self, *args)
+        def noted(self, *args, **more):
+            make(self, *args, **more)
             secrets.extend([self.key, self.mark, self.code(), str(self.udp), self.title])
         Broker.__init__ = noted
         app = play.Browser(play.rs.CHROME, temp / 'profile')

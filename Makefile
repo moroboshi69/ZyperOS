@@ -63,6 +63,7 @@ DEVICE_IDS := $(shell awk '{ sub(/\#.*/, "") } NF == 1 { print $$1 }' config/han
 # The handhelds another's image carries (a line "id image" there): a profile
 # of their own, the image's build
 DEVICE_CARRIED := $(shell awk '{ sub(/\#.*/, "") } NF == 2 { print $$1 }' config/handhelds)
+include mk/zypernet-host.mk
 include $(sort $(wildcard mk/checks/*.mk))
 
 # All of them at once, as many at a time as there are cores (CHECK_JOBS=1 for
@@ -136,9 +137,9 @@ check-checkrun:
 	@python3 tools/check-run-check.py
 
 # What more than one check builds, built once before any of them starts: the
-# host launcher, which nine checks draw with; and player 2's p2d,
-# its feed, the codec check and the theme writer's check, which check-zypernet-stream,
-# check-zypernet-codec, check-webtheme and check-play run; and System Update's
+# host launcher, which nine checks draw with; and ZyperNet's program, the
+# feed of frames, the codec check and the theme writer's check, which
+# check-zypernet and its parts, check-webtheme and check-play run; and System Update's
 # program, which check-update and check-checksync read; and Board Tests',
 # which check-board-test and check-board-test-walk run; and Diatom's desktop
 # build and its stub core, which check-diatom, check-samebuttons,
@@ -149,7 +150,7 @@ check-prep: src/i18n_tables.c
 		$(MAKE) --no-print-directory native && \
 		$(MAKE) --no-print-directory -C diatom $(NATIVE_J) all stub >/dev/null; \
 	fi
-	@$(MAKE) --no-print-directory build-native/p2d build-native/zn-feed build-native/zn-codec-check build-native/webtheme-check \
+	@$(MAKE) --no-print-directory $(if $(ZN_TLS),$(ZN_OUT)/zypernet) build-native/zn-feed build-native/zn-codec-check build-native/webtheme-check \
 		build-native/zyperos-update build-native/zyperos-tests
 
 # Diatom's own suite (diatom/Makefile's check) on its desktop port: SDL2's
@@ -1824,7 +1825,7 @@ build-native/trialword: tools/trialword.c src/sysupdate.c src/sysupdate.h src/me
 
 # System Update's program on the host. check-update and check-checksync both
 # read it, so it is built by its sources rather than FORCE, and in check-prep,
-# as p2d is: two makes writing it at once broke one of them.
+# as ZyperNet's program is: two makes writing it at once broke one of them.
 UPDATE_SRC = update/main.c update/manifest.c update/status.c update/slots.c update/channel.c src/signed/listsign.c
 build-native/zyperos-update: $(UPDATE_SRC) update/update.h src/signed/listsign.h src/bootlock.h src/bootmount.h src/reportcard.h \
 		src/leftover.h src/safemove.h tools/hostsync.c
@@ -5390,7 +5391,7 @@ build-native/zn-codec-check: tools/zypernet/codec-check.c src/zypernet/codec.c s
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O2 -g \
 	      -o $@ tools/zypernet/codec-check.c src/zypernet/codec.c -lz
 
-# Player 2's shared file (src/zypernet/gameshare.h): Diatom's frames out, p2d's pads in,
+# The game's shared file (src/zypernet/gameshare.h): Diatom's frames out, a guest's pads in,
 # run against each other on one block of memory; and the header's offsets and
 # SETPLAYER2's rule for a system's buttons and players.
 check-zypernet-share: build-native/zn-share-check
@@ -5417,54 +5418,16 @@ build-native/webtheme-check: tools/webtheme-check.c src/webtheme.c src/webtheme.
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O2 -g \
 	      -o $@ tools/webtheme-check.c src/webtheme.c src/look.c -lm
 
-# p2d, NES player 2's server (src/zypernet/stream.c), on the host: the play page,
-# the WebSocket of frames and buttons, the hotspot's DNS. The launcher's own
-# httpd and captive.c, linked as mk/cross.mk links them for the device, and
-# -O2 as there: it encodes 60 frames a second. Built by its sources rather
-# than FORCE, as is zn-feed below: check-zypernet-stream and check-play both run them,
-# and two makes writing one binary at once under make check's parallel run
-# was a race. check-prep builds them first, so neither check builds them then.
-P2D_SRC = src/zypernet/stream.c src/zypernet/guest.c src/zypernet/door.c src/zypernet/video.c src/zypernet/codec.c src/zypernet/sound.c src/zypernet/ws.c \
-          src/httpd.c src/cardwork.c src/captive.c src/captivedns.c src/sha1.c
-build-native/p2d: $(P2D_SRC) $(wildcard src/zypernet/*.h) src/httpd.h src/captive.h src/captivedns.h \
-                  src/monoclock.h src/xfer.h
-	@mkdir -p build-native
-	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O2 -g \
-	      -o $@ $(P2D_SRC) -lz -lpthread
-
 # Frames into a share file as Diatom writes them (tools/zypernet/feed.c): a moving
-# picture, or a fixture's frames in order, for p2d's check and the play
+# picture, or a fixture's frames in order, for check-zypernet-web and the play
 # page's.
 build-native/zn-feed: tools/zypernet/feed.c src/zypernet/gameshare.h
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O2 -g \
 	      -o $@ tools/zypernet/feed.c -lm
 
-# p2d against a feed, over real sockets (tools/zypernet/stream-check.py): the page and
-# the captive redirect, frames only as fast as they are acked, the pad into
-# the share and let go when the guest goes quiet or leaves, a guest past the
-# system's players turned away and told so, two players at once with their
-# own pads and frames, a KEY on the page's 'K', the end of the game however
-# it comes and "stopped" for a SIGTERM with the game going on, the page never
-# framed, --addr alone listened on, few wakeups with no guest, the DNS
-# answer, and with --pin the door: the PIN asked first and nothing before the
-# right one, a wrong one counted, an address that waits after five in a row,
-# no PIN taken after ten for the PIN, and that count kept in --wrong's file
-# across p2d's starts. tools/zypernet/door-check.c runs first, the door with several
-# addresses at once.
-check-zypernet-stream: build-native/p2d build-native/zn-feed build-native/zn-door-check
-	@./build-native/zn-door-check
-	@python3 tools/zypernet/stream-check.py
-
-# p2d's door alone (src/zypernet/door.c), several browsers' addresses at once,
-# which the host's loopback cannot give tools/zypernet/stream-check.py
-build-native/zn-door-check: tools/zypernet/door-check.c src/zypernet/door.c src/zypernet/door.h src/zypernet/guest.h
-	@mkdir -p build-native
-	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
-	      -o $@ tools/zypernet/door-check.c src/zypernet/door.c
-
 # The play page (res/web/play), player 2's picture and pad, in headless Chrome
-# over build-native/p2d and a feed of the codec check's fixture frames
+# over build-native/zypernet and a feed of the codec check's fixture frames
 # (tools/play-check.py): the canvas the frame it says it drew, every key and
 # touch to the share's pad, the pad drawn from the game's buttons and nothing
 # sent outside them, the picture in whole device pixels, Picture off and the
@@ -5474,22 +5437,22 @@ build-native/zn-door-check: tools/zypernet/door-check.c src/zypernet/door.c src/
 # network the PIN from the code's link or typed on the gate. The fixtures go
 # into the check's own temp folder, never build-native's, which check-zypernet-codec
 # may be writing at the same moment. Chrome is needed.
-check-play: build-native/p2d build-native/zn-feed build-native/zn-codec-check build-native/webtheme-check
-	@python3 tools/play-check.py
-	@python3 -B tools/n64-play-check.py
+check-play: $(if $(ZN_TLS),$(ZN_OUT)/zypernet) build-native/zn-feed build-native/zn-codec-check build-native/webtheme-check
+	@if [ -n "$(ZN_TLS)" ]; then python3 tools/play-check.py && python3 -B tools/n64-play-check.py; \
+	else echo "skipped: the play page, OpenSSL and liblzma required"; fi
 
 # The launcher's side of Player 2 (src/p2.c), on fakes for every process and
 # protocol action: the system table (the NES's core alone), the link it
 # picks, the page's address, Diatom's answer read by its pairs, the order it
-# starts in on the hotspot (p2d only once the hotspot is up) and on the
+# starts in on the hotspot (ZyperNet only once the hotspot is up) and on the
 # cable, a refusal, the stop in the reverse order after any end of a game
-# (SIGKILL a second after a SIGTERM p2d ignores, and a second stop doing
+# (SIGKILL a second after a SIGTERM it ignores, and a second stop doing
 # nothing), a notice as each guest comes and goes, a failure the tick meets
 # without waiting, a start after a stop or a failure that reads Diatom's
 # old answer away and takes its own, and the Wi-Fi network the handheld has
-# joined: its start and stop, the game's PIN and p2d's count of wrong ones
-# for it (a new PIN once it reached ten), the way back from the hotspot and
-# its time limit, the address lost, and the way kept for each network.
+# joined: its start and stop, the game's key and PIN from one start to the
+# next with the count of wrong ones, the way back from the hotspot and its
+# time limit, the address lost, and the way kept for each network.
 check-p2: build-native/p2-check
 	@./build-native/p2-check
 
@@ -5497,7 +5460,7 @@ build-native/p2-check: tools/p2-check.c src/p2.c src/p2.h src/hotspot.h src/zype
                        src/webtheme.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
-	      -o $@ tools/p2-check.c src/p2.c
+	      -o $@ tools/p2-check.c src/p2.c src/captive.c
 
 build-native/vidwatch-check: tools/vidwatch-check.c src/vidwatch.c src/vidwatch.h src/vidplace.h FORCE
 	@mkdir -p build-native

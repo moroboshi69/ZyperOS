@@ -4238,7 +4238,7 @@ static void on_game_tick(void)
 	/* A computer on the cable that has not connected: said over the game
 	 * too, until the cable comes out (DESIGN.md 11.36) */
 	replug_game_tick();
-	/* NES Player 2 (src/p2.h): the hotspot coming up and p2d after it, and
+	/* NES Player 2 (src/p2.h): the hotspot coming up and ZyperNet after it, and
 	 * a friend joining or leaving said over the game. Bounded. */
 	p2_tick(plat_now_ms());
 	/* Share Screen's, the same: who watches is told over the game too */

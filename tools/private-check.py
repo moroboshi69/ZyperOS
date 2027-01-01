@@ -40,7 +40,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SKIP = ("i18n_tables.c", "shots.c", "third_party/", "p2d/", "mp4d/", "p8fx/", "zyhome/")
+SKIP = ("i18n_tables.c", "shots.c", "third_party/", "mp4d/", "p8fx/", "zyhome/")
 
 # What gives a secret: the call, and the file it lives in (which may use it)
 SECRETS = {

@@ -7,37 +7,39 @@
 #include <stdint.h>
 #include <string.h>
 
-/* Guest players (NES player 2 first), between Diatom and the p2d daemon.
+/* Guest players (NES player 2 first), between Diatom and ZyperNet's
+ * browser server (stream.c).
  *
- * A second player joins from a browser. p2d serves the page, so it needs the
- * game's picture, and Diatom needs the guest's buttons. The two cross
+ * A second player joins from a browser. ZyperNet serves the page, so it
+ * needs the game's picture, and Diatom needs the guest's buttons. The two cross
  * between the processes as plain memory: one file in /tmp (RAM on the
  * device), mapped by both. Diatom writes the frames and reads the pad words;
- * p2d reads the frames and writes the pad words. No socket line per frame,
+ * ZyperNet reads the frames and writes the pad words. No socket line per frame,
  * and nothing for Diatom to wait for: the Pixel must never drop a frame for
  * a guest.
  *
  * What a guest gets is the system's: the launcher's system table says which
  * RetroPad buttons it has and how many play at once, SETPLAYER2 tells Diatom,
- * and Diatom writes them here (buttons, players) for p2d, which tells the
- * page. The NES is 0x01FD and 2. The Pixel's own player is port 0; the
+ * and Diatom writes them here (buttons, players) for ZyperNet, which tells
+ * the page. The NES is 0x01FD and 2. The Pixel's own player is port 0; the
  * guests are ports 1 to players-1, each with its own pad word (pad[k] is port
- * k+1's) and its bit in guests. One beat for all: it is p2d's, not a guest's.
+ * k+1's) and its bit in guests. One beat for all: it is the server's,
+ * not a guest's.
  *
  * Three slots, as in src/mp4frame.h: Diatom writes the slot after the newest,
- * so it never writes the one p2d may be reading, and each slot's sequence
+ * so it never writes the one ZyperNet may be reading, and each slot's sequence
  * number is odd while it is being written (a seqlock), so even a reader that
  * stalled for a whole frame cannot keep a half-written picture.
  *
  * A picture is XRGB8888, each row exactly w x 4 bytes. Diatom converts what
  * the core hands over (libretro's 0RGB1555, XRGB8888 or RGB565) as it copies,
- * so p2d never has to know the core's format.
+ * so ZyperNet never has to know the core's format.
  *
  * Diatom writes magic and version last, once the rest of the file is set
  * (players and buttons too), so a reader that sees them sees a file it can
  * use.
  *
- * Shared by Diatom, by p2d (src/zypernet/stream.c) and its feed
+ * Shared by Diatom, by ZyperNet (src/zypernet/stream.c) and its feed
  * (tools/zypernet/feed.c), and by tools/zypernet/share-check.c. Either license,
  * for the same reason as src/osdbar.c. */
 
@@ -51,7 +53,7 @@
 #define ZN_SHARE_SLOT_BYTES ((uint32_t)ZN_SHARE_MAX_W * ZN_SHARE_MAX_H * 4u)   /* XRGB8888 */
 /* The game's sound, for a guest who asks for it: a ring of 16-bit mono
  * samples at the core's own rate, after the frame slots. 16384 samples are
- * a third of a second at 48000: p2d reads it every few milliseconds, and a
+ * a third of a second at 48000: ZyperNet reads it every few milliseconds, and a
  * reader that falls further behind than the ring skips to now. A power of
  * two, so a position is its low bits. */
 #define ZN_SHARE_SOUND       16384u
@@ -79,19 +81,19 @@ typedef struct {
 	uint32_t frame;            /* Diatom: frames published, 0 = none yet */
 	uint32_t players;          /* Diatom: 2 to ZN_SHARE_PLAYERS_MAX, before the magic */
 	uint32_t buttons;          /* Diatom: the system's RetroPad bits, before the magic */
-	uint32_t pad[ZN_SHARE_GUESTS];  /* p2d: port k+1's RetroPad bits, within buttons */
-	uint32_t pad_beat;         /* p2d: bumped at least every 100 ms while it runs */
-	uint32_t guests;           /* p2d: bit k set while a browser plays port k+1 */
+	uint32_t pad[ZN_SHARE_GUESTS];  /* ZyperNet: port k+1's RetroPad bits, within buttons */
+	uint32_t pad_beat;         /* ZyperNet: bumped at least every 100 ms while it runs */
+	uint32_t guests;           /* ZyperNet: bit k set while a browser plays port k+1 */
 	zn_share_slot slot[ZN_SHARE_SLOTS];
 	uint32_t sound_rate;       /* Diatom: the ring's samples a second, 0 = none yet */
 	uint32_t sound_at;         /* Diatom: samples written since the start, going round at 2^32 */
-	/* Extensions in the reserved page. A zero demand word means a legacy
-	 * daemon: use pad[] and keep the sound ring running. */
+	/* A zero demand word means a server older than it: use pad[] and keep
+	 * the sound ring running. */
 	uint32_t demand;
 	uint32_t input[ZN_SHARE_GUESTS]; /* held bits below, unconsumed presses above */
 	uint32_t stick[ZN_SHARE_GUESTS]; /* signed left X (low 16), Y (high 16), one atomic sample */
 	uint32_t flags;            /* Diatom: video can fail during a session */
-	uint32_t video_interval_us; /* p2d: receiver pacing, 0 for no limit */
+	uint32_t video_interval_us; /* ZyperNet: receiver pacing, 0 for no limit */
 } zn_share_head;
 
 #define ZN_SHARE_INPUT  1u  /* input[] valid */
@@ -133,7 +135,7 @@ static inline uint32_t zn_share_pad_take(zn_share_head *hd, unsigned k)
 /* What SETPLAYER2 asked for, as the share holds it: the buttons within the
  * ceiling, the NES's when none is left (or none was asked); 2 to
  * ZN_SHARE_PLAYERS_MAX players, 2 for anything else. Diatom applies them to what
- * the launcher sends, and p2d again to what it reads, since it sizes its
+ * the launcher sends, and ZyperNet again to what it reads, since it sizes its
  * tables by players. */
 static inline uint32_t zn_share_buttons(uint32_t asked)
 {
@@ -246,9 +248,9 @@ static inline void zn_share_sound_write(void *base, const int16_t *stereo, size_
 	__atomic_store_n(&hd->sound_at, at + (uint32_t)frames, __ATOMIC_RELEASE);
 }
 
-/* ---- the reader (p2d) --------------------------------------------------- */
+/* ---- the reader (ZyperNet) ---------------------------------------------- */
 
-/* p2d: the ring's samples from the reader's own place *at on, cap at the
+/* ZyperNet: the ring's samples from the reader's own place *at on, cap at the
  * most, into out; *at moves past them and *rate is theirs. 0 when there is
  * nothing new. A reader more than three quarters of the ring behind has
  * lost its place (the writer is about to write over it, or did): it skips to
@@ -285,7 +287,7 @@ static inline size_t zn_share_sound_read(void *base, uint32_t *at, int16_t *out,
 	return n;
 }
 
-/* p2d: the newest whole frame into dst (w*h*4 bytes at most cap); false when
+/* ZyperNet: the newest whole frame into dst (w*h*4 bytes at most cap); false when
  * none, when torn twice in a row, or when it does not fit */
 static inline bool zn_share_read(void *base, uint8_t *dst, size_t cap,
                             unsigned *w, unsigned *h, uint32_t *frame)

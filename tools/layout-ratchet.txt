@@ -61,5 +61,5 @@
 1 update_screen.h
 7 usbdrive_screen.c
 2 xfer_screen.c
-3 zypernet/codec.c
+1 zypernet/codec.c
 2 zypernet/gameshare.h

@@ -69,7 +69,7 @@ function same(p, rgba, at) {
 		if (!take(p, m) || p.w !== W || p.h !== H || p.wide || !same(p, rgba, f * W * H * 4)) wrong++;
 	});
 	expect('an NES: every frame to the pixel', wrong === 0);
-	expect('an NES: no frame with moves and none wide', !(flags & (P.WIDE | P.MOVES)));
+	expect('an NES: a palette all the way', !(flags & (P.WIDE | P.RGB)));
 	/* A delta with nothing to add it to, and the next KEY */
 	const q = P.make();
 	expect('a delta with no frame before it does not fit', !take(q, ms[1]) && q.idx === null);
@@ -79,7 +79,7 @@ function same(p, rgba, at) {
 
 /* The frames with moves */
 {
-	const ms = messages('zn-codec-moves-fixture.bin'), rgba = fs.readFileSync(path.join(dir, 'zn-codec-moves-fixture.rgba'));
+	const ms = messages('zn-codec-moves.bin'), rgba = fs.readFileSync(path.join(dir, 'zn-codec-moves.rgba'));
 	const p = P.make(), W = 256, H = 224, one = 4 + W * H * 4;
 	const kinds = new Set();
 	let wrong = 0, seen = 0, firstWide = -1, firstMoves = -1;
@@ -136,35 +136,35 @@ function same(p, rgba, at) {
 	expect('and the frame itself is taken', take(r, ms[1]) && r.idx !== null);
 }
 
-/* The lossless stream can switch formats on consecutive frames. */
+/* A pixel can change its format on consecutive frames. */
 {
-	const ms = messages('zn-codec-stream.bin'), rgba = fs.readFileSync(path.join(dir, 'zn-codec-stream.rgba'));
+	const ms = messages('zn-codec-formats.bin'), rgba = fs.readFileSync(path.join(dir, 'zn-codec-formats.rgba'));
 	const p = P.make();
 	let at = 0;
-	expect('stream: all messages', ms.length === 13);
+	expect('formats: all messages', ms.length === 13);
 	for (const [i, m] of ms.entries()) {
-		expect('stream: exact frame ' + (i + 1), take(p, m) && same(p, rgba, at));
+		expect('formats: exact frame ' + (i + 1), take(p, m) && same(p, rgba, at));
 		at += p.w * p.h * 4;
-		if (p.rgb) expect('stream: no delta after RGB', !P.fits(p, 0, p.w, p.h));
+		if (p.rgb) expect('formats: no delta after RGB', !P.fits(p, 0, p.w, p.h));
 		if (p.wide) {
 			const wrong = P.WIDE | P.MOVES | (p.five ? 0 : P.RGB1555);
-			expect('stream: reject a delta of the other native format', !P.fits(p, wrong, p.w, p.h));
+			expect('formats: reject a delta of the other native format', !P.fits(p, wrong, p.w, p.h));
 		}
 	}
-	expect('stream: no missing pixels', at === rgba.length);
-	expect('stream: 565 to 1555 and back', ms[6][1] === 5 && ms[7][1] === 37 && ms[8][1] === 44 && ms[9][1] === 5);
+	expect('formats: no missing pixels', at === rgba.length);
+	expect('formats: 565 to 1555 and back', ms[6][1] === 5 && ms[7][1] === 37 && ms[8][1] === 44 && ms[9][1] === 5);
 	for (const flags of [P.KEY | P.RGB1555, P.WIDE | P.RGB1555, P.WIDE | P.RGB1555 | P.KEY | P.PAL])
-		expect('stream: reject invalid native flags ' + flags, !P.fits(p, flags, 1, 1));
+		expect('formats: reject invalid native flags ' + flags, !P.fits(p, flags, 1, 1));
 	let high = false;
 	try { P.add(p, P.KEY | P.WIDE | P.RGB1555, 1, 1, new Uint8Array([0, 128])); } catch (e) { high = true; }
-	expect('stream: reject 1555 bit 15', high && p.idx === null);
+	expect('formats: reject 1555 bit 15', high && p.idx === null);
 	let empty = false;
 	try { P.palette(p, new Uint8Array([0, 0]), 0); } catch (e) { empty = true; }
-	expect('stream: empty palette refused', empty);
+	expect('formats: empty palette refused', empty);
 	for (const flags of [P.RGB, P.RGB | P.KEY | P.WIDE, P.RGB | P.KEY | P.MOVES, P.RGB | P.KEY | P.PAL, P.RGB | P.KEY]) {
 		let rejected = false;
 		try { P.add(p, flags, 1, 1, new Uint8Array(flags === 17 ? 2 : 3)); } catch (e) { rejected = true; }
-		expect('stream: reject invalid RGB flags or length ' + flags, rejected && p.idx === null);
+		expect('formats: reject invalid RGB flags or length ' + flags, rejected && p.idx === null);
 	}
 }
 

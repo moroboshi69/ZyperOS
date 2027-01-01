@@ -6,6 +6,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "captive.h"
 #include "hotspot.h"
 #include "outpad.h"
 #include "p2.h"
@@ -15,13 +16,13 @@
 
 /* The NES, Super Nintendo and N64 on each core of their shelves. */
 static const p2_system SYSTEMS[] = {
-	{ "fceumm", 0x01FDu, 2, false },
-	{ "snes9x2010", 0x0FFFu, 2, true },
-	{ "snes9x", 0x0FFFu, 2, true },
-	{ "snes9x_beehive", 0x0FFFu, 2, true },
-	{ "parallel_n64", ZN_SHARE_N64, 2, true },
-	{ "mupen64plus_next", ZN_SHARE_N64, 2, true },
-	{ "arq_n64", ZN_SHARE_N64, 2, true },
+	{ "fceumm", 0x01FDu, 2 },
+	{ "snes9x2010", 0x0FFFu, 2 },
+	{ "snes9x", 0x0FFFu, 2 },
+	{ "snes9x_beehive", 0x0FFFu, 2 },
+	{ "parallel_n64", ZN_SHARE_N64, 2 },
+	{ "mupen64plus_next", ZN_SHARE_N64, 2 },
+	{ "arq_n64", ZN_SHARE_N64, 2 },
 };
 
 /* The systems Same Buttons is offered on (p2.h), by their tags in
@@ -190,15 +191,15 @@ bool p2_answer(const char *line, bool *on, unsigned *buttons, int *players)
 /* zyperos.local asked again while it would not start: the cable's link comes
  * up a moment after it is bound */
 #define MDNS_RETRY_MS 1000
-/* p2d's time to go on SIGTERM, then SIGKILL, and as long again for that */
-#define P2D_GRACE_MS 1000
+/* ZyperNet's time to go on SIGTERM, then SIGKILL, and as long again for that */
+#define GO_MS 1000
 /* Diatom answers SETPLAYER2 from its pause in a frame */
 #define ANSWER_MS 500
 /* Old answers read away before a start, at most: a stop's and a failure's
  * are one each, so this is only a bound on a loop that reads the socket */
 #define STALE_MAX 16
 /* The network's address, looked at (getifaddrs, no fork) four times a
- * second while the Wi-Fi joins again and once a second once p2d is on it */
+ * second while the Wi-Fi joins again and once a second once ZyperNet is on it */
 #define JOIN_LOOK_MS 250
 #define NET_LOOK_MS  1000
 /* The Wi-Fi's join after the handheld's own, at most: the supplicant
@@ -206,7 +207,7 @@ bool p2_answer(const char *line, bool *on, unsigned *buttons, int *players)
  * long as a Link Cable game gives its own network (src/link.c) */
 #define JOIN_MS 30000
 /* A guest's link can drop for a moment and come back by itself: the page
- * tries again every 2 s, and p2d frees a silent page's place after 5 s. On
+ * tries again every 2 s, and ZyperNet frees a silent page's place after 5 s. On
  * the first test with an iPhone (2026-11-13) the handheld said "Player 2
  * left" and "Player 2 joined" one after the other, over a game nobody had
  * left; such a drop, most likely as the iPhone set up its sign-in sheet, is
@@ -234,24 +235,27 @@ static struct {
 	bool     said_on;     /* Diatom took SETPLAYER2 on=1, and was not told off */
 	bool     hot;         /* hotspot_start was asked: hotspot_stop is owed */
 	bool     cable;       /* the cable's link was bound for this */
-	bool     cable_wait;  /* p2d owed once the cable's address is there */
+	bool     cable_wait;  /* ZyperNet owed once the cable's address is there */
 	bool     mdns;        /* zyperos.local is up */
-	bool     starting;    /* the hotspot is coming up; p2d after it */
+	bool     starting;    /* the hotspot is coming up; ZyperNet after it */
 	bool     net;         /* on the network the handheld has joined */
-	bool     joining;     /* ...which has no address yet; p2d after it */
+	bool     joining;     /* ...which has no address yet; ZyperNet after it */
 	bool     over;        /* the game is over (p2_game_over) */
-	long     pid;         /* p2d, -1 for none */
-	unsigned term_at;     /* when p2d was sent SIGTERM, 0 for not */
-	unsigned guests;      /* the guests as said: a bit goes LEAVE_GRACE_MS after p2d's */
-	unsigned gone_at[ZN_SHARE_GUESTS];   /* when p2d's bit went, 0 while it is there */
+	long     pid;         /* ZyperNet, -1 for none */
+	int      port;        /* the page's, 0 until it said it... */
+	bool     serves;      /* ...and who may play, so the address can be shown */
+	unsigned term_at;     /* when it was sent SIGTERM, 0 for not */
+	unsigned guests;      /* the guests as said: a bit goes LEAVE_GRACE_MS after the share's */
+	unsigned gone_at[ZN_SHARE_GUESTS];   /* when the share's bit went, 0 while it is there */
 	unsigned guests_at, mdns_at;
 	unsigned join_at, net_at;       /* the join's start, the address's last look */
-	char     addr[48];              /* the network's address p2d is on */
+	char     addr[48];              /* the network's address it is on */
 } g = { .link = P2_NO_LINK, .pid = -1 };
 
-/* The game's PIN on the network, kept from one start to the next in a game
- * (p2.h), "" before its first start there and after the game */
-static char g_pin[P2_PIN_LEN + 1];
+/* The key, the PIN and its wrong ones on the network, as ZyperNet said them
+ * (door_line), kept from one start to the next in a game (p2.h), "" before its
+ * first start there and after the game. In memory alone, and never in a log. */
+static char g_door[DOOR_LINE];
 
 void p2_use(const p2_ops *ops)
 {
@@ -307,46 +311,72 @@ static void guests_now(unsigned bits, unsigned now_ms)
 	}
 }
 
-/* p2d for the link: the page from the card's res/web, the share Diatom
- * made, the handheld's language and theme. On the hotspot it is the DNS too
- * (--dns), every name the handheld, so a phone's internet check is sent to
- * the page and its sign-in sheet opens it. On the network it asks for the
- * game's PIN (--pin), as anyone on it could open the page, and counts the
- * wrong ones for it in DOOR_FILE (--wrong), which lasts as long as the
- * PIN does (src/zypernet/door.h). */
-static bool spawn_p2d(const char *addr, bool dns)
+/* ZyperNet for the link: the page from the card's res/web, the share Diatom
+ * made, the handheld's language and theme. On the handheld's own hotspot and
+ * on the cable nobody else can open the page (--open). On the network it asks
+ * who comes, and goes on with this game's key, PIN and count where it has them
+ * (--again). */
+static bool serve(const char *addr)
 {
-	char *argv[24];
+	char *argv[20], line[DOOR_LINE + 8];
 	const char *lang = g_ops->lang ? g_ops->lang() : "en";
+	const bool again = g.net && g_door[0];
+	bool ok = true;
 	int n = 0;
 
-	argv[n++] = (char *)g_ops->p2d;
-	argv[n++] = (char *)"--root";  argv[n++] = (char *)g_ops->root;
+	argv[n++] = (char *)g_ops->zypernet;
+	argv[n++] = (char *)"--browser";
+	argv[n++] = (char *)"--bind";  argv[n++] = (char *)addr;
 	argv[n++] = (char *)"--share"; argv[n++] = (char *)ZN_SHARE_PATH;
-	argv[n++] = (char *)"--addr";  argv[n++] = (char *)addr;
-	argv[n++] = (char *)"--port";  argv[n++] = (char *)P2_PORT;
-	if (dns) argv[n++] = (char *)"--dns";
+	argv[n++] = (char *)"--web";   argv[n++] = (char *)g_ops->root;
 	argv[n++] = (char *)"--lang";  argv[n++] = (char *)(lang && *lang ? lang : "en");
 	argv[n++] = (char *)"--theme"; argv[n++] = (char *)WEBTHEME_FILE;
-	if (g.sys && g.sys->moves) argv[n++] = (char *)"--moves";
-	if (g.net) {
-		argv[n++] = (char *)"--pin";   argv[n++] = g_pin;
-		argv[n++] = (char *)"--wrong"; argv[n++] = (char *)DOOR_FILE;
-	}
+	if (!g.net || again) { argv[n++] = (char *)(again ? "--again" : "--open"); argv[n++] = (char *)"1"; }
 	argv[n] = NULL;
 	g.pid = g_ops->spawn(argv);
 	g.term_at = 0;
-	if (g.pid < 0) {
-		fprintf(stderr, "player 2: p2d did not start\n");
+	g.port = 0;
+	g.serves = false;
+	if (g.pid > 0 && again) {
+		snprintf(line, sizeof line, "DOOR %s\n", g_door);
+		ok = g_ops->tell(line);
+		memset(line, 0, sizeof line);
+	}
+	if (g.pid < 0 || !ok) {
+		fprintf(stderr, "player 2: ZyperNet did not start\n");
 		return false;
 	}
-	fprintf(stderr, "player 2: p2d on %s\n", addr);
+	fprintf(stderr, "player 2: ZyperNet on %s\n", addr);
 	return true;
 }
 
+/* What ZyperNet says (src/zypernet/web.h): its port and who may play, then
+ * each wrong PIN's count. Why it goes is for the log. */
+static void hear(void)
+{
+	char line[DOOR_LINE + 8];
+
+	while (g_ops->said(line, sizeof line)) {
+		if (!strncmp(line, "PORT ", 5)) {
+			g.port = atoi(line + 5);
+		} else if (!strcmp(line, "OPEN")) {
+			g.serves = true;
+		} else if (!strncmp(line, "DOOR ", 5) && strlen(line + 5) == DOOR_LINE - 1) {
+			memcpy(g_door, line + 5, DOOR_LINE);
+			g.serves = true;
+		} else if (!strncmp(line, "WRONG ", 6) && g_door[0]) {
+			g_door[DOOR_LINE - 2] = line[6];
+		} else {
+			fprintf(stderr, "player 2: ZyperNet says %s\n", line);
+		}
+		memset(line, 0, sizeof line);
+	}
+}
+
 /* What stops at once, from the tick or a start that failed: the guests are
- * gone, p2d is told to go (not waited for), and Diatom stops sharing the
- * game. Hand DNS back once the child is gone. From the tick, during the game, one
+ * gone, ZyperNet is told to go (not waited for), and Diatom stops sharing the
+ * game. The hotspot goes once it has gone, so its guests still hear that it
+ * stopped. From the tick, during the game, one
  * notice says Player 2 stopped (its guests with it); a start that failed is
  * said by the page it was started from. */
 static void fail_now(const char *why, bool tell)
@@ -372,7 +402,7 @@ static void fail_now(const char *why, bool tell)
 }
 
 /* The network's address is there: zyperos.local on it, probed for first
- * (another ZyperOS may be on the network), and p2d on it, which binds it
+ * (another ZyperOS may be on the network), and ZyperNet on it, which binds it
  * once, at its start */
 static bool net_on(const char *addr, bool tell)
 {
@@ -381,8 +411,8 @@ static bool net_on(const char *addr, bool tell)
 	g.net_at = g_ops->now();
 	g.mdns = g_ops->net_mdns_start(g.addr);
 	if (!g.mdns) fprintf(stderr, "player 2: no zyperos.local on the network\n");
-	if (!spawn_p2d(g.addr, false)) {
-		fail_now("p2d did not start on the network", tell);
+	if (!serve(g.addr)) {
+		fail_now("ZyperNet did not start on the network", tell);
 		return false;
 	}
 	return true;
@@ -399,8 +429,8 @@ bool p2_start(const char *core, p2_link l)
 
 bool p2_start_local(const char *tag, const char *core, p2_link l)
 {
-	static const p2_system gb = { "mgba_zypernet", 0x01FDu, 2, true };
-	static const p2_system gba = { "mgba_zypernet", 0x0DFDu, 2, true };
+	static const p2_system gb = { "mgba_zypernet", 0x01FDu, 2 };
+	static const p2_system gba = { "mgba_zypernet", 0x0DFDu, 2 };
 
 	if (!tag || !core) return false;
 	if (!strcmp(tag, "NES") && !strcmp(core, "fceumm")) return p2_start(core, l);
@@ -445,33 +475,6 @@ static bool start(const p2_system *s, p2_link l)
 	}
 	/* And the pad on the USB port is player 1's again, the same way */
 	if (g_usb && !p2_usb_set(false)) g_usb = false;
-	/* On the network the game's PIN first, made once in a game, so a page
-	 * that comes back after a stop and a start still has the right one.
-	 * p2d's count of wrong PINs for it lasts as long (DOOR_FILE), so a
-	 * stop and a start gives a guesser no new count; one that reached
-	 * DOOR_MAX takes no PIN, and gets a new PIN here, which the page
-	 * shows in its code. A new PIN starts its count at none. With no PIN
-	 * to be had, or an old count that stays, nothing starts, not even
-	 * Diatom's share. */
-	if (l == P2_NETWORK && g_pin[0] && g_ops->pin_wrong() >= DOOR_MAX) {
-		memset(g_pin, 0, sizeof g_pin);
-		fprintf(stderr, "player 2: %d wrong PINs for the game's PIN: a new one\n", DOOR_MAX);
-	}
-	if (l == P2_NETWORK && !g_pin[0]) {
-		if (!g_ops->pin(g_pin, sizeof g_pin)) {
-			memset(g_pin, 0, sizeof g_pin);
-			fprintf(stderr, "player 2: no PIN could be made\n");
-			g.st = P2_FAILED;
-			return false;
-		}
-		if (!g_ops->pin_wrong_clear()) {
-			memset(g_pin, 0, sizeof g_pin);
-			fprintf(stderr, "player 2: the last PIN's count of wrong ones stays\n");
-			g.st = P2_FAILED;
-			return false;
-		}
-	}
-
 	g.sys = s;
 	g.link = l;
 	buttons = s->buttons;
@@ -508,7 +511,7 @@ static bool start(const p2_system *s, p2_link l)
 	g.said_on = true;
 	/* What Diatom made of it: its players size the guests' bits */
 	g.players = players >= 2 && players <= ZN_SHARE_PLAYERS_MAX ? players : s->players;
-	/* Before p2d, which serves it; a page with none keeps its own look */
+	/* Before ZyperNet, which serves it; a page with none keeps its own look */
 	if (!g_ops->theme()) fprintf(stderr, "player 2: no theme file; the page keeps its own\n");
 	guests_clear();
 	g.guests_at = g.mdns_at = g_ops->now();
@@ -531,7 +534,7 @@ static bool start(const p2_system *s, p2_link l)
 		g.st = P2_WAITING;
 		g.join_at = g.net_at = g_ops->now();
 		/* Back from the handheld's own Wi-Fi, the supplicant joins the
-		 * network again: p2d once it has its address (p2_tick) */
+		 * network again: ZyperNet once it has its address (p2_tick) */
 		if (!g_ops->net_addr(ip, sizeof ip)) {
 			g.joining = true;
 			return true;
@@ -542,23 +545,23 @@ static bool start(const p2_system *s, p2_link l)
 	g.cable = true;
 	g.mdns = g_ops->mdns_start();
 	if (!g_ops->cable_addr || !*g_ops->cable_addr) {
-		fail_now("p2d did not start on the cable", false);
+		fail_now("ZyperNet did not start on the cable", false);
 		return false;
 	}
 	g.st = P2_WAITING;
-	/* p2d binds the cable's address once, at its start, and the link only
+	/* ZyperNet binds the cable's address once, at its start, and the link only
 	 * asked for its bind just now: its network (usb0 up, the address) comes
 	 * once the bind has ended, off the main thread (gadget.h). Started then,
-	 * p2d could not bind it ("Cannot assign requested address") and Player 2
+	 * it could not bind it ("Cannot assign requested address") and Player 2
 	 * stopped at once, a computer on the cable or not (my R36S on
-	 * 1.1.1-rc.10). So p2d comes once the address is there, at once when it
-	 * is already, as the hotspot's comes once the hotspot is up (p2_tick) */
+	 * 1.1.1-rc.10). So it comes once the address is there, at once when it is
+	 * already, as on the hotspot once that is up (p2_tick) */
 	if (!g_ops->cable_ready()) {
 		g.cable_wait = true;
 		return true;
 	}
-	if (!spawn_p2d(g_ops->cable_addr, false)) {
-		fail_now("p2d did not start on the cable", false);
+	if (!serve(g_ops->cable_addr)) {
+		fail_now("ZyperNet did not start on the cable", false);
 		return false;
 	}
 	return true;
@@ -574,9 +577,9 @@ static void game_ended(const char *why)
 	g.starting = g.joining = false;
 }
 
-/* On the network: its address while it joins, then p2d on it; once on, the
+/* On the network: its address while it joins, then ZyperNet on it; once on, the
  * address once a second, and zyperos.local. An address gone, or another
- * one, ends it: p2d is bound to the old one, and a friend's page cannot
+ * one, ends it: ZyperNet is bound to the old one, and a friend's page cannot
  * follow it to a new one. False when it failed. A name that would not start
  * is not asked again: wlan0 had its address, so nothing later would mend
  * it, and the page shows the address, which is what a friend types. */
@@ -611,8 +614,8 @@ void p2_tick(unsigned now_ms)
 
 	if (!g_ops) return;
 	usb_tick(now_ms);
-	/* A failed hotspot can still have a child on port 53. Do not wait in
-	 * a frame, and do not let its claim outlive the process. */
+	/* On a failed hotspot ZyperNet still tells its guests. Do not wait for it
+	 * in a frame, and do not let the hotspot outlive it. */
 	if (g.st == P2_FAILED && g.hot && g.pid > 0 && g_ops->ended(g.pid, &status)) {
 		g.pid = -1;
 		g_ops->hotspot_stop();
@@ -625,10 +628,10 @@ void p2_tick(unsigned now_ms)
 		if (g.starting) {
 			if (hs == HOTSPOT_STARTING) return;
 			if (hs != HOTSPOT_UP) { fail_now("the hotspot did not come up", true); return; }
-			/* Up: its address is there, which p2d's DNS binds once */
+			/* Up: its address is there, which ZyperNet binds once */
 			g.starting = false;
-			if (!spawn_p2d(P2_HOTSPOT_ADDR, true)) {
-				fail_now("p2d did not start on the hotspot", true);
+			if (!serve(P2_HOTSPOT_ADDR)) {
+				fail_now("ZyperNet did not start on the hotspot", true);
 				return;
 			}
 		} else if (hs != HOTSPOT_UP) {
@@ -643,24 +646,26 @@ void p2_tick(unsigned now_ms)
 			g.mdns_at = now_ms;
 			g.mdns = g_ops->mdns_start();
 		}
-		/* The cable's address there: p2d on it (p2_start) */
+		/* The cable's address there: ZyperNet on it (p2_start) */
 		if (g.cable_wait) {
 			if (!g_ops->cable_ready()) return;
 			g.cable_wait = false;
-			if (!spawn_p2d(g_ops->cable_addr, false)) {
-				fail_now("p2d did not start on the cable", true);
+			if (!serve(g_ops->cable_addr)) {
+				fail_now("ZyperNet did not start on the cable", true);
 				return;
 			}
 		}
 	}
-	/* p2d gone. With 0 it saw the share go, which is the game ending (Diatom
+	if (g.pid > 0) hear();
+	/* ZyperNet gone. With 0 it saw the share go, which is the game ending (Diatom
 	 * takes the share away only then): nothing to say. Otherwise it crashed,
-	 * or its port was taken, or (1) no share came in five seconds, which a
+	 * or both its ports were taken, or no share came in five seconds, which a
 	 * restart would not mend either: it fails, and says so */
 	if (g.pid > 0 && g_ops->ended(g.pid, &status)) {
+		hear();
 		g.pid = -1;
-		if (status == 0) { game_ended("p2d ended with the game"); return; }
-		fail_now("p2d ended with an error", true);
+		if (status == 0) { game_ended("ZyperNet ended with the game"); return; }
+		fail_now("ZyperNet ended with an error", true);
 		return;
 	}
 	if (now_ms - g.guests_at >= GUESTS_MS) {
@@ -674,7 +679,7 @@ void p2_tick(unsigned now_ms)
 
 void p2_game_over(void)
 {
-	memset(g_pin, 0, sizeof g_pin);
+	memset(g_door, 0, sizeof g_door);
 	/* Same Buttons is this play's alone, and Diatom's ends with the game */
 	g_same = g_usb = false;
 	g_usb_in = -1;
@@ -687,7 +692,7 @@ void p2_stop(void)
 
 	if (!g_ops) return;
 	/* Diatom removes it as the game ends, unless it was killed first. Before
-	 * p2d's SIGTERM: p2d tells its guests the game ended when the share is
+	 * ZyperNet's SIGTERM: it tells its guests the game ended when the share is
 	 * gone, and only that Player 2 was turned off while it is there. */
 	if (g.over) g_ops->unshare();
 	if (g.pid > 0) {
@@ -701,17 +706,20 @@ void p2_stop(void)
 		t0 = g.term_at;
 		while (!g_ops->ended(g.pid, &status)) {
 			waited = g_ops->now() - t0;
-			if (!killed && waited >= P2D_GRACE_MS) {
-				fprintf(stderr, "player 2: p2d did not go on SIGTERM\n");
+			if (!killed && waited >= GO_MS) {
+				fprintf(stderr, "player 2: ZyperNet did not go on SIGTERM\n");
 				g_ops->signal(g.pid, SIGKILL);
 				killed = true;
 				t0 = g_ops->now();
-			} else if (killed && waited >= P2D_GRACE_MS) {
-				fprintf(stderr, "player 2: p2d did not go on SIGKILL either\n");
+			} else if (killed && waited >= GO_MS) {
+				fprintf(stderr, "player 2: ZyperNet did not go on SIGKILL either\n");
 				break;
 			}
 			g_ops->sleep(10);
 		}
+		/* A wrong PIN's count that came with the end goes on too */
+		hear();
+		if (g.over) memset(g_door, 0, sizeof g_door);
 		g.pid = -1;
 	}
 	if (g.said_on) g_ops->resident("SETPLAYER2\ton=0");
@@ -725,6 +733,8 @@ void p2_stop(void)
 	g.players = 0;
 	g.said_on = g.hot = g.cable = g.cable_wait = g.mdns = g.starting = g.over = false;
 	g.term_at = 0;
+	g.port = 0;
+	g.serves = false;
 	g.net = g.joining = false;
 	g.addr[0] = '\0';
 	guests_clear();
@@ -743,14 +753,14 @@ p2_link  p2_link_on(void)
 }
 bool     p2_starting(void)  { return g.starting; }
 bool     p2_joining(void)   { return g.joining; }
-const char *p2_pin(void)    { return g_pin; }
+int      p2_port(void)      { return g.serves ? g.port : 0; }
 unsigned p2_guests(void)    { return g.guests; }
 unsigned p2_joins(void)     { return g_joins; }
 int      p2_players(void)   { return g.players; }
 
 const char *p2_addr(void)
 {
-	if (g.pid <= 0) return "";
+	if (g.pid <= 0 || !g.serves) return "";
 	switch (p2_link_on()) {
 	case P2_HOTSPOT: return P2_HOTSPOT_ADDR;
 	case P2_CABLE:   return g_ops->cable_addr;
@@ -759,38 +769,27 @@ const char *p2_addr(void)
 	}
 }
 
-const char *p2_join_url(void)
+const char *p2_pin(void)
 {
-	static char url[sizeof g.addr + 16];
+	static char pin[DOOR_PIN + 1];
 
-	switch (p2_link_on()) {
-	case P2_HOTSPOT: return "http://" P2_HOTSPOT_ADDR "/play/";
-	case P2_CABLE: {
-		const char *ip = g_ops->cable_addr;
-		const char *name;
-
-		if (!ip || !*ip) return "";
-		name = g.mdns && !g.cable_wait && g_ops->cable_name ? g_ops->cable_name(ip) : NULL;
-		snprintf(url, sizeof url, "http://%s/play/", name && *name ? name : ip);
-		return url;
-	}
-	case P2_NETWORK:
-		if (g.joining || !g.addr[0]) return "";
-		snprintf(url, sizeof url, "http://%s/play/", g.addr);
-		return url;
-	default:         return "";
-	}
+	pin[0] = '\0';
+	if (g.net && g_door[0] && g_door[DOOR_LINE - 2] - '0' < DOOR_MAX)
+		snprintf(pin, sizeof pin, "%.*s", DOOR_PIN, g_door + DOOR_KEY + 1);
+	return pin;
 }
 
 const char *p2_join_code(void)
 {
-	static char code[sizeof g.addr + 16 + P2_PIN_LEN + 1];
-	const char *u;
+	static char code[sizeof g.addr + 24 + DOOR_KEY];
+	const char *ip = p2_addr();
+	char at[sizeof g.addr + 8];
 
-	if (p2_link_on() != P2_NETWORK || !g_pin[0]) return "";
-	u = p2_join_url();
-	if (!*u) return "";
-	snprintf(code, sizeof code, "%s#%s", u, g_pin);
+	code[0] = '\0';
+	if (!*ip) return code;
+	captive_typed(at, sizeof at, ip, g.port);
+	if (g.net) snprintf(code, sizeof code, "http://%s/play/#%.*s", at, DOOR_KEY, g_door);
+	else snprintf(code, sizeof code, "http://%s/play/", at);
 	return code;
 }
 

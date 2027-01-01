@@ -2,14 +2,14 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """The play page, a guest player's picture and pad, in a browser: make check-play.
 
-    make build-native/p2d build-native/zn-feed build-native/zn-codec-check build-native/webtheme-check
+    make build-native/zypernet build-native/zn-feed build-native/zn-codec-check build-native/webtheme-check
     python3 tools/play-check.py [--chrome PATH]
 
 build-native/zn-codec-check writes its fixtures into this check's own temp
 folder: 100 frames as the codec's messages and as the RGBA they decode to.
 build-native/zn-feed --rgba writes those frames into a share 60 times a
 second, as Diatom does in a game, so the share's frame n is the fixture's
-frame (n-1) % 100. build-native/p2d serves the real page (res/web/play and
+frame (n-1) % 100. build-native/zypernet serves the real page (res/web/play and
 res/web/i18n, copied into a temp root) on 127.0.0.1, on a port the kernel
 picks, in French (--lang fr), and headless Chrome runs the page over the
 DevTools protocol, as tools/portal-check.py does the File Transfer page.
@@ -21,7 +21,7 @@ own: keydown, and Pointer Events of pointerType "touch". What it holds:
     150 frames on, past a periodic KEY and the fixture going round
   - keyboard_to_pad: every key's button reaches the share (the arrows,
     Z = B, X = A, Shift = SELECT, Enter = START); X and Right together are
-    0x0180, still so past the 1 s p2d lets a silent pad go, and 0 let go
+    0x0180, still so past the 1 s ZyperNet lets a silent pad go, and 0 let go
   - regular_displays: Standard, Overlay and Screen Only at 320x568 and
     568x320. Header pixels, menu hits, active contacts, hidden controls,
     keyboard, synthetic Gamepad API, GBA L/R and the restored picture.
@@ -71,9 +71,9 @@ own: keydown, and Pointer Events of pointerType "touch". What it holds:
     A V1 request resumes with a complete picture, including the palette.
     The worker and the main thread fallback must draw the same pixels.
   - left_and_back: a page left for another lets its place go at once, well
-    before p2d's 5 s rule, and Back plays again
+    before ZyperNet's 5 s rule, and Back plays again
   - theme_from_handheld: the page is light or dark by the phone
-    (prefers-color-scheme), on its own grounds; the theme file p2d is given
+    (prefers-color-scheme), on its own grounds; the theme file ZyperNet is given
     (--theme; once by hand and once as build-native/webtheme-check's writer
     makes it) gives the handheld's accent on a held button, for each ground,
     and its square corners; without one, the page's own accent
@@ -89,43 +89,41 @@ own: keydown, and Pointer Events of pointerType "touch". What it holds:
     again, and at 1 nothing is touched
   - full_then_player: a second tab is told the game is full, the first
     plays on, and the second keeps trying: the first closed, it is player 2
-  - stopped_then_back: p2d's SIGTERM with the share still there (the
+  - stopped_then_back: ZyperNet's SIGTERM with the share still there (the
     handheld turned multiplayer off, the game goes on): the page says so,
-    still past its tries, and plays again once a p2d is there again
+    still past its tries, and plays again once one is there again
   - ended_message: the share removed, the page says the game ended, and
-    still says so after p2d has gone and a retry would have come; a tab
+    still says so after ZyperNet has gone and a retry would have come; a tab
     told the game is full says it is connecting once its retries no longer
-    reach p2d
-  - no_pin_asked: the page opened with a PIN in its link (#4071) on a p2d
-    that asks for none (the hotspot's, the cable's) takes it out of the
-    address bar, plays, and sends no PIN
+    reach it
+  - no_key_asked: the page opened with a key in its link on the hotspot or
+    the cable, where nobody is asked, takes it out of the address bar,
+    plays, and never sends it
 
-Then a p2d with --pin, as on the network the handheld has joined:
+Then one with a door, as on the network the handheld has joined:
 
-  - pin_from_the_link: the code's link (/play/#4071) plays at once; the PIN
+  - key_from_the_link: the code's link (/play/#KEY) plays at once; the key
     went on the socket once, is out of the address bar and kept for the
-    tab, so a reload and a p2d stopped and started again play again by
-    themselves, each sending it again
+    tab, so a reload, and multiplayer stopped and started again in the game,
+    play again by themselves, each sending it again
   - pin_typed: an address typed by hand gets the gate, File Transfer's
     words, with its socket closed and no other opened while it waits; a
     wrong PIN typed says the tries left, and the right one plays
-  - pin_locked: an old game's link and wrong PINs typed count down the
-    tries (4, 3, 2, 1 left), the fifth makes the address wait with File
-    Transfer's words, and the right PIN then is turned away too; a wrong
-    PIN is never kept
-  - pin_closed: p2d started again on a count of 9 wrong PINs for the code:
-    one more, and the page says no PIN is taken and to ask the host for a
-    new code, the right PIN then too; the count file says 10
+  - old_link: a link of a game before shows the gate with no word of a wrong
+    PIN, which nobody typed, and takes none of the tries
+  - pin_closed: wrong PINs typed count down the tries (4, 3, 2, 1 left), and
+    the fifth closes the PIN: the page says to ask the host for a new code,
+    the right PIN then too, none is kept, and the code's link still plays
 
 No device is touched and nothing is fetched from the internet. Chrome is
 needed; without it the check says so and fails. make check runs three
 checks at a time on a Mac whose load average reaches 20 to 30 and more, so
 every wait is for a thing to happen, with seconds to spare. On GitHub's
 macOS runner, three times slower, Chrome can be starved long enough that
-p2d lets the page go (5 s with nothing from it) and the page comes back:
+ZyperNet lets the page go (5 s with nothing from it) and the page comes back:
 the steps that press or put a status to the page run on one link, and
 again once the page plays again if the link changed under them
-(on_one_link). A failing test prints the page's links and p2d's last lines,
+(on_one_link). A failing test prints the page's links and ZyperNet's last lines,
 which say when each player came and went and why.
 """
 import argparse
@@ -158,7 +156,7 @@ import scratch
 
 scratch.programs()             # those it starts end with it
 
-P2D = ROOT / 'build-native/p2d'
+ZYPERNET = ROOT / 'build-native/zypernet'
 FEED = ROOT / 'build-native/zn-feed'
 CODEC = ROOT / 'build-native/zn-codec-check'
 WEBTHEME = ROOT / 'build-native/webtheme-check'
@@ -228,22 +226,23 @@ def words(code):
     return say
 
 
-# ---- the share, the feed and p2d -----------------------------------------
+# ---- the share, the feed and ZyperNet ------------------------------------
 
 class Rig:
-    """zn-feed writing the fixture's frames into a share, and p2d serving it
-    and the page from `root`; with `pin`, asking for it (--pin) and counting
-    the wrong ones in tmp/wrong (--wrong); with `sound`, a tone of so many
-    samples a second beside the frames"""
+    """zn-feed writing the fixture's frames into a share, and ZyperNet serving
+    it and the page from `root`. With `door`, it asks who comes, as on the
+    network that the handheld has joined: its key and its PIN are then here.
+    With `sound`, a tone of so many samples a second beside the frames"""
 
-    def __init__(self, tmp, root, fixture, pin=None, sound=0):
+    def __init__(self, tmp, root, fixture, door=False, sound=0):
         self.sound = sound
         self.share = tmp / 'share'
-        self.log = tmp / 'p2d.log'
-        self.wrong = tmp / 'wrong'
+        self.log = tmp / 'zypernet.log'
+        self.out = tmp / 'zypernet.out'
         self.root = root
-        self.pin = pin
-        self.feed = self.p2d = self.m = None
+        self.door = door
+        self.key = self.pin = None
+        self.feed = self.zn = self.m = None
         try:
             self.start(fixture)
         except BaseException:
@@ -260,19 +259,37 @@ class Rig:
             self.m = mmap.mmap(f.fileno(), SHARE_SIZE, access=mmap.ACCESS_READ)
         self.serve('0')
 
+    def said(self):
+        return self.out.read_text().splitlines()
+
     def serve(self, port):
-        """p2d on `port` ('0': the kernel's pick), and its origin"""
-        with open(self.log, 'wb') as log:
-            self.p2d = subprocess.Popen([str(P2D), '--root', str(self.root), '--share', str(self.share),
-                                         '--addr', '127.0.0.1', '--port', port, '--lang', LANG,
-                                         '--theme', str(Path(self.root).parent / 'theme.css')] +
-                                        (['--pin', self.pin, '--wrong', str(self.wrong)] if self.pin else []),
-                                        stdout=log, stderr=log)
-        got = wait_for(lambda: re.search(r'p2d: http on port (\d+)', self.log.read_text(errors='replace')), 30)
-        if not got:
-            raise RuntimeError(f'p2d never said its port: {self.log.read_text(errors="replace")!r}')
-        self.port = got.group(1)
+        """ZyperNet on `port` ('0': the kernel's pick), and its origin. A second
+        one in this game goes on with the door of the first, as the launcher
+        has it do"""
+        again = f'DOOR {self.key} {self.pin} {self.wrong()}\n' if self.key else ''
+        if self.zn:
+            self.zn.stdin.close()
+        with open(self.log, 'wb') as log, open(self.out, 'wb') as out:
+            self.zn = subprocess.Popen([str(ZYPERNET), '--browser', '--bind', '127.0.0.1', '--port', port,
+                                        '--share', str(self.share), '--web', str(self.root), '--lang', LANG,
+                                        '--theme', str(Path(self.root).parent / 'theme.css')] +
+                                       (['--again', '1'] if again else [] if self.door else ['--open', '1']),
+                                       stdin=subprocess.PIPE, stdout=out, stderr=log)
+        if again:
+            self.zn.stdin.write(again.encode())
+            self.zn.stdin.flush()
+        if not wait_for(lambda: len(self.said()) >= 2, 30):
+            raise RuntimeError(f'ZyperNet never said its port and its door: {self.said()} {self.log.read_text(errors="replace")!r}')
+        self.port = self.said()[0].removeprefix('PORT ')
         self.origin = f'http://127.0.0.1:{self.port}'
+        if self.door:
+            _, self.key, self.pin, self.before = self.said()[1].split(' ')
+        elif self.said()[1] != 'OPEN':
+            raise RuntimeError(f'ZyperNet asks who comes: {self.said()[1]!r}')
+
+    def wrong(self):
+        """The wrong PINs so far, as it told the launcher"""
+        return int(([self.before] + [x[6:] for x in self.said() if x.startswith('WRONG ')])[-1])
 
     def word(self, at):
         return struct.unpack_from('<I', self.m, at)[0]
@@ -282,11 +299,13 @@ class Rig:
     frame = property(lambda self: self.word(FRAME_AT))
 
     def close(self):
-        for p in (self.p2d, self.feed):
+        for p in (self.zn, self.feed):
             if p and p.poll() is None:
                 p.kill()
             if p:
                 p.wait()
+                if p.stdin:
+                    p.stdin.close()
         if self.m:
             self.m.close()
 
@@ -316,7 +335,7 @@ class Browser:
         # background or covered, which a headless window and every tab but the
         # last one opened are. With other checks at once (make check, three
         # on CI's runner, its picture drawn in software) the page's renderer
-        # then went more than 5 s without the CPU to unpack a frame, so p2d
+        # then went more than 5 s without the CPU to unpack a frame, so ZyperNet
         # dropped it as silent with a frame not acked - a second tab told it
         # is player 2, not that the game is full. Not throttled, the page
         # keeps up: CHROME_FLAGS.
@@ -387,13 +406,13 @@ class Tab:
     def not_up(self, url, went):
         """What a page that never came up can tell: whether the browser could
         go there at all, how far the page is, each file it asked for with its
-        answer, and the last words of p2d and of Chrome"""
+        answer, and the last words of ZyperNet and of Chrome"""
         print(f'  {url} did not come up. The browser went there: {went.get("errorText") or "yes"}')
         print('  the page: ' + json.dumps(self.js("""({ url: location.href, ready: document.readyState,
             p2: typeof window.p2, says: document.body ? document.body.innerText.slice(0, 200) : null,
             files: performance.getEntriesByType('resource').map((e) =>
                 [e.name.split('/').pop(), e.responseStatus, Math.round(e.startTime), Math.round(e.duration)]) })""")))
-        for f in sorted(self.browser.profile.parent.glob('*p2d.log')) + [self.browser.err]:
+        for f in sorted(self.browser.profile.parent.glob('*zypernet.log')) + [self.browser.err]:
             print(f'  {f.name}: {f.read_text(errors="replace")[-500:]!r}')
         sys.stdout.flush()
 
@@ -487,7 +506,7 @@ def draws_the_frames(tab, rig, fixture, say):
           'the browser negotiated ZyperNet and uses the video worker')
     first = tab.js('window.p2.frame')
     check(tab.state() == player(say, 2), f"the page says it is player 2: {tab.state()!r}")
-    check(rig.guests == 1, 'p2d has the page as player 2')
+    check(rig.guests == 1, 'ZyperNet has the page as player 2')
     time.sleep(1)
     ok, why = matches(fixture, *tab.drawn())
     check(ok, f'a second in, the canvas is the frame it says it drew{": " + why if why else ""}')
@@ -501,11 +520,12 @@ def draws_the_frames(tab, rig, fixture, say):
 def stream_pixels(tab, root):
     """The actual Chrome worker and the fallback, across every format and size."""
     for ext in ('bin', 'rgba'):
-        name = 'zn-codec-stream.' + ext
-        shutil.copyfile(root / 'fixture' / name, root / 'web' / 'play' / name)
+        # Under a page file's ending: the server gives out no other kind
+        name = 'zn-codec-formats.' + ext
+        shutil.copyfile(root / 'fixture' / name, root / 'web' / 'play' / (name + '.js'))
     result = tab.js("""(async () => {
         const [file, rgba] = await Promise.all(['bin', 'rgba'].map(async ext =>
-            new Uint8Array(await (await fetch('zn-codec-stream.' + ext)).arrayBuffer())));
+            new Uint8Array(await (await fetch(`zn-codec-formats.${ext}.js`)).arrayBuffer())));
         const v = new DataView(file.buffer), run = new Worker('decoder.js'), local = P2Decode();
         const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', {willReadFrequently:true});
         let at = 0, off = 0, frames = 0;
@@ -562,11 +582,11 @@ def keyboard_to_pad(tab, rig, fixture, say):
         tab.key('x', True)
         tab.key('ArrowRight', True)
         out = [(wait_for(lambda: rig.pad == A | RIGHT, PAD_WAIT), f'X and Right are 0x0180: {rig.pad:#06x}')]
-        # p2d lets a pad go after 1 s with no 'P'; the page repeats a held
+        # ZyperNet lets a pad go after 1 s with no 'P'; the page repeats a held
         # one every 100 ms. Held for 16 of the page's repeats, counted, and
         # their cadence by the page's own clock: a sleep of 1.6 s judged a
         # loaded machine's late timers as much as the page (2026-11-24). Its
-        # middle gap is under p2d's second unless the page does not repeat
+        # middle gap is under ZyperNet's second unless the page does not repeat
         # in time; a late timer now and then does not move it.
         n = tab.js('window.__pads.length')
         repeated = tab.until(f"window.__pads.slice({n}).filter((m) => m === {A | RIGHT}).length >= 16")
@@ -574,7 +594,7 @@ def keyboard_to_pad(tab, rig, fixture, say):
         mid = gaps[len(gaps) // 2] if gaps else None
         out.append((repeated and mid is not None and mid < 1000 and rig.pad == A | RIGHT,
                     f'held, the page sends it again and again, every {mid and round(mid)} ms in the middle '
-                    f'(p2d lets go after 1000), and it is still 0x0180: {rig.pad:#06x}'))
+                    f'(ZyperNet lets go after 1000), and it is still 0x0180: {rig.pad:#06x}'))
         tab.key('x', False)
         tab.key('ArrowRight', False)
         out.append((wait_for(lambda: rig.pad == 0, PAD_WAIT), f'let go, 0: {rig.pad:#06x}'))
@@ -916,7 +936,7 @@ DRAWN = ("[...document.querySelectorAll('.key')].filter((e) => e.getClientRects(
 
 
 def status(tab, text):
-    """A status message from p2d, as the page's socket would have it"""
+    """A status message from ZyperNet, as the page's socket would have it"""
     tab.js(f"window.__ws.dispatchEvent(new MessageEvent('message', {{ data: {json.dumps(text)} }}))")
 
 
@@ -944,11 +964,11 @@ PLAYING = ("window.__ws && window.__ws.readyState === WebSocket.OPEN"
 
 def on_one_link(tab, block, rig=None, reset=None, tries=3):
     """block()'s checks, [(ok, what)], from a run in which the page kept one
-    link to p2d. On a busy machine p2d can let the page go (5 s with nothing
+    link to ZyperNet. On a busy machine ZyperNet can let the page go (5 s with nothing
     from it, Chrome starved), and the page comes back: a press read in the
     gap reads nothing, and a status the check put to the page is overwritten
-    by p2d's own for the new link. GitHub's macOS runner did both,
-    2026-11-13. Such a run is not judged: once the page plays again (and p2d
+    by ZyperNet's own for the new link. GitHub's macOS runner did both,
+    2026-11-13. Such a run is not judged: once the page plays again (and ZyperNet
     has it, with `rig`), reset() lets go of what the block held and the
     block runs again on the new link."""
     for i in range(tries):
@@ -959,7 +979,7 @@ def on_one_link(tab, block, rig=None, reset=None, tries=3):
         got = block()
         if tab.js(LINK) == link:
             break
-        print(f'  (the page\'s link to p2d came back meanwhile: again, {i + 2} of {tries})', flush=True)
+        print(f'  (the page\'s link to ZyperNet came back meanwhile: again, {i + 2} of {tries})', flush=True)
         if reset:
             reset()
     for ok, what in got:
@@ -1029,7 +1049,7 @@ def snes_pad(tab, rig, fixture, say):
     """A game with Y, X, B and A (a Super Nintendo's): the diamond and the
     shoulders, where pad.js puts them, drawn and read from a touch. What the
     page sends is read from the page, since the feed's game is an NES's and
-    p2d keeps a guest to the game's own buttons."""
+    ZyperNet keeps a guest to the game's own buttons."""
     Y, X, LS, RS = 2, 512, 1024, 2048
     last = 'window.__pads[window.__pads.length - 1]'
 
@@ -1206,7 +1226,7 @@ def hidden_pad_input(tab, held):
 
 
 def display_modes(tab, held, ds=False, shot=None):
-    """Run the same touch sequence on p2d and the local DS guest."""
+    """Run the same touch sequence on ZyperNet and the local DS guest."""
     def record(name):
         if shot:
             shot(name)
@@ -1490,7 +1510,7 @@ def picture_off(tab, rig, fixture, say):
     check(frame2 == frame and px2 == px, 'the picture did not change')
     check(tab.js(f'window.p2.acks === {acks} && window.__got.length === {count}'),
           'the server sent no video and the phone sent no picture acknowledgments')
-    check(rig.guests == 1, 'and p2d still has player 2')
+    check(rig.guests == 1, 'and ZyperNet still has player 2')
     tab.js("document.getElementById('picture').click()")
     check(tab.until('!' + asleep), 'Picture on shows the picture again')
     check(tab.until(f'window.p2.frame > {frame}'), 'and frames are drawn again')
@@ -1609,18 +1629,18 @@ def sound(browser, rig, say, root):
 
 def left_and_back(tab, rig, fixture, say):
     """Left for another page with Back still there: its socket goes as the
-    page does, so its place is free at once (p2d's 5 s rule would hold it),
+    page does, so its place is free at once (ZyperNet's 5 s rule would hold it),
     and Back plays again"""
-    check(rig.guests == 1, 'p2d has the page as player 2')
-    left = r'p2d: player 2 left at \d+ ms \(the pass before at -?\d+ ms\): (.*)'
+    check(rig.guests == 1, 'ZyperNet has the page as player 2')
+    left = r'zypernet: player 2 left at \d+ ms \(the pass before at -?\d+ ms\): (.*)'
     before = len(re.findall(left, rig.log.read_text(errors='replace')))
     tab.dt.call('Page.navigate', url='about:blank')
     t0 = time.monotonic()
     check(wait_for(lambda: rig.guests == 0, 30), f'left, its place is free: guests {rig.guests}')
     took = time.monotonic() - t0
-    # Free because the page's socket went, not by p2d's 5 s rule: as p2d's
+    # Free because the page's socket went, not by ZyperNet's 5 s rule: as ZyperNet's
     # log says why. A wall clock of 3.5 s told them apart until a loaded
-    # machine took longer (2026-11-24). p2d writes the line after it clears
+    # machine took longer (2026-11-24). ZyperNet writes the line after it clears
     # guests in the share (src/zypernet/stream.c leave()), so the line is waited
     # for as guests was, not read the moment guests showed it.
     why = wait_for(lambda: re.findall(left, rig.log.read_text(errors='replace'))[before:], 30)
@@ -1632,7 +1652,7 @@ def left_and_back(tab, rig, fixture, say):
           f'back, it is player 2 again: {tab.state()!r}')
     frame = tab.js('window.p2.frame')
     check(tab.until(f'window.p2.frame > {frame}'), 'and draws the game')
-    check(wait_for(lambda: rig.guests == 1, 30), 'p2d has it as player 2')
+    check(wait_for(lambda: rig.guests == 1, 30), 'ZyperNet has it as player 2')
 
 
 def full_then_player(tab, rig, fixture, say, browser, origin):
@@ -1643,19 +1663,19 @@ def full_then_player(tab, rig, fixture, say, browser, origin):
           f'a second tab is told the game is full: {other.state()!r}')
     frame = tab.js('window.p2.frame')
     check(tab.until(f'window.p2.frame > {frame}') and tab.state() == player(say, 2), 'and the first plays on')
-    check(rig.guests == 1, 'p2d has one player 2')
+    check(rig.guests == 1, 'ZyperNet has one player 2')
     # A full game is tried again, as a lost link is: the slot it waits for
-    # may be its own, held by p2d until it finds the old link gone
+    # may be its own, held by ZyperNet until it finds the old link gone
     tab.close()
     check(other.until(f"document.getElementById('state').textContent === {json.dumps(player(say, 2))}"),
           f'the first tab closed, the second is player 2: {other.state()!r}')
     check(other.until('window.p2.frame > 0'), 'and draws the game')
-    check(wait_for(lambda: rig.guests == 1, 30), 'p2d has it as player 2')
+    check(wait_for(lambda: rig.guests == 1, 30), 'ZyperNet has it as player 2')
     return other
 
 
 # What the page sends, recorded on the way out (the pad's masks, and when by
-# the page's clock), its socket, for a status the check puts to it as p2d's,
+# the page's clock), its socket, for a status the check puts to it as ZyperNet's,
 # how many links it opened and saw closed, and its ticks under the finger
 # (navigator.vibrate); and in __got, in the order they came and went, each
 # frame's KEY and PAL bits and each 'K' it sent
@@ -1710,7 +1730,7 @@ WebSocket.prototype.send = function (data) {
         window.__pins.push(String.fromCharCode(...data.subarray(1)));
     return RealSend.call(this, data);
 };
-// The sockets the page closed itself, not p2d
+// The sockets the page closed itself, not ZyperNet
 const RealClose = WebSocket.prototype.close;
 WebSocket.prototype.close = function (...args) {
     window.__shut++;
@@ -1741,7 +1761,7 @@ LOOK = """(() => { const html = getComputedStyle(document.documentElement);
 
 
 def theme_from_handheld(browser, origin, root, say):
-    css = root.parent / 'theme.css'            # p2d's --theme
+    css = root.parent / 'theme.css'            # ZyperNet's --theme
     for case, theme, scheme, want in (
             # Light or dark is the phone's; the handheld gives the accent, for
             # each ground, and its corners
@@ -1905,23 +1925,23 @@ def old_browser_message(browser, origin, say):
 
 
 def stopped_then_back(tab, rig, fixture, say, browser, origin):
-    """The handheld's A turns multiplayer off with the game going on: p2d
+    """The handheld's A turns multiplayer off with the game going on: ZyperNet
     goes on SIGTERM with the share still there. The page says so, and still
-    does past its tries, which reach nothing; turned on again (a new p2d on
+    does past its tries, which reach nothing; turned on again (a new ZyperNet on
     the same address), the page plays again by itself."""
     stopped = json.dumps(say['play.state.stopped'])
-    rig.p2d.send_signal(signal.SIGTERM)
+    rig.zn.send_signal(signal.SIGTERM)
     check(tab.until(f"document.getElementById('state').textContent === {stopped}"),
-          f'p2d stopped, the game going on: the page says multiplayer is off: {tab.state()!r}')
+          f'ZyperNet stopped, the game going on: the page says multiplayer is off: {tab.state()!r}')
     try:
-        code = rig.p2d.wait(timeout=10)
+        code = rig.zn.wait(timeout=10)
     except subprocess.TimeoutExpired:
         code = None
-    check(code == 0, f'p2d exited 0: {code}')
+    check(code == 0, f'ZyperNet exited 0: {code}')
     time.sleep(3)                         # past a try that reached nothing
     check(tab.state() == say['play.state.stopped'], f'and still says so past a try: {tab.state()!r}')
     rig.serve(rig.port)
-    check(rig.origin == origin, f'the new p2d is on the page\'s address: {rig.origin}')
+    check(rig.origin == origin, f'the new ZyperNet is on the page\'s address: {rig.origin}')
     check(tab.until(f"document.getElementById('state').textContent === {json.dumps(player(say, 2))}"),
           f'turned on again, the page is player 2 again by itself: {tab.state()!r}')
     frame = tab.js('window.p2.frame')
@@ -1940,49 +1960,49 @@ def ended_message(tab, rig, fixture, say, browser, origin):
         check(tab.until(f"document.getElementById('state').textContent === {ended}"),
               f'the share removed, the page says the game ended: {tab.state()!r}')
         try:
-            code = rig.p2d.wait(timeout=10)
+            code = rig.zn.wait(timeout=10)
         except subprocess.TimeoutExpired:
             code = None
-        check(code == 0, f'p2d exited 0: {code}')
+        check(code == 0, f'ZyperNet exited 0: {code}')
         time.sleep(3)                     # past the 2 s a lost link waits to try again
         check(tab.state() == say['play.state.ended'], f'and it still says so: {tab.state()!r}')
         # Its retries reach nothing now: not "full" for ever
         connecting = json.dumps(say['play.state.connecting'])
         check(full.until(f"document.getElementById('state').textContent === {connecting}"),
-              f'the tab that was told the game is full says it is connecting once p2d has gone: {full.state()!r}')
+              f'the tab that was told the game is full says it is connecting once ZyperNet has gone: {full.state()!r}')
     finally:
         full.close()
 
 
-def pin_in(address):
-    """Is the PIN in what a page can change of its address: the path, the
-    query, the hash? Not the host: the port is any free one, and one of them
-    is 40715, with the PIN's digits in it"""
+def secret_in(address, secret):
+    """Is the key or the PIN in what a page can change of its address: the
+    path, the query, the hash? Not the host: the port is any free one, and one
+    of them is 40715, with a PIN's digits in it"""
     u = urlsplit(address)
-    return any(PIN in part for part in (u.path, u.query, u.fragment))
+    return any(secret in part for part in (u.path, u.query, u.fragment))
 
 
-def pin_in_finds():
-    """The planted addresses of pin_in"""
-    for address, there in ((f'http://127.0.0.1:{PIN}5/play/', False), (f'http://127.0.0.1:1{PIN}/play/', False),
-                           (f'http://127.0.0.1:8080/play/#{PIN}', True), (f'http://127.0.0.1:{PIN}5/play/#{PIN}', True),
-                           (f'http://127.0.0.1:8080/play/?pin={PIN}', True), (f'http://127.0.0.1:8080/play/{PIN}', True)):
-        check(pin_in(address) == there, f'a PIN is {"" if there else "not "}seen in {address}')
+def secret_in_finds():
+    """The planted addresses of secret_in"""
+    for address, there in (('http://127.0.0.1:40715/play/', False), ('http://127.0.0.1:14071/play/', False),
+                           ('http://127.0.0.1:8080/play/#4071', True), ('http://127.0.0.1:40715/play/#4071', True),
+                           ('http://127.0.0.1:8080/play/?pin=4071', True), ('http://127.0.0.1:8080/play/4071', True)):
+        check(secret_in(address, '4071') == there, f'a PIN is {"" if there else "not "}seen in {address}')
 
 
-def no_pin_asked(tab, rig, fixture, say):
-    """The page came up from /play/#PIN on a p2d with no --pin"""
+def no_key_asked(tab, rig, fixture, say):
+    """The page came up from /play/#KEY where nobody is asked who comes"""
     check(tab.until(f"document.getElementById('state').textContent === {json.dumps(player(say, 2))}"),
-          f'a link with a PIN plays on a p2d that asks for none: {tab.state()!r}')
-    check(tab.js('location.hash') == '' and not pin_in(tab.js('location.href')),
-          f"the PIN is out of the address bar: {tab.js('location.href')!r}")
+          f'a link with a key plays where none is asked for: {tab.state()!r}')
+    check(tab.js('location.hash') == '' and not secret_in(tab.js('location.href'), OLD_KEY),
+          f"the key is out of the address bar: {tab.js('location.href')!r}")
     check(tab.js('window.__pins') == [], f"and never went on the socket: {tab.js('window.__pins')!r}")
     check(tab.js("document.getElementById('gate').hidden"), 'no gate')
 
 
-# ---- the PIN, on the network the handheld has joined ----------------------
+# ---- the door, on the network the handheld has joined ---------------------
 
-PIN = '4071'
+OLD_KEY = '0123456789abcdef' * 2     # a key of a game before
 PIN_KEY = 'zyperos.p2.pin'
 GATE_UP = "!document.getElementById('gate').hidden && document.getElementById('game').hidden"
 GATE_MSG = "document.getElementById('gatemsg').textContent"
@@ -2018,36 +2038,43 @@ def plays(tab, say, what):
     check(tab.until(f'window.p2.frame > {frame}'), 'and draws the game')
 
 
-def pin_from_the_link(browser, rig, say):
+def key_from_the_link(browser, rig, say):
     tab = browser.tab()
     try:
-        check(tab.open(f'{rig.origin}/play/#{PIN}', before=RECORD), 'the page came up')
+        check(tab.open(f'{rig.origin}/play/#{rig.key}', before=RECORD), 'the page came up')
         plays(tab, say, "the code's link plays at once")
-        check(tab.js('window.__pins') == [PIN], f"the PIN went on the socket once: {tab.js('window.__pins')!r}")
-        check(tab.js('location.hash') == '' and not pin_in(tab.js('location.href')),
+        check(tab.js('window.__pins') == [rig.key], f"the key went on the socket once: {tab.js('window.__pins')!r}")
+        check(tab.js('location.hash') == '' and not secret_in(tab.js('location.href'), rig.key),
               f"and is out of the address bar: {tab.js('location.href')!r}")
-        check(kept(tab) == PIN, f'and kept for the tab: {kept(tab)!r}')
-        # A reload: the address has no PIN now, the tab's has
+        check(kept(tab) == rig.key, f'and kept for the tab: {kept(tab)!r}')
+        # A reload: the address has no key now, the tab's has
         tab.js('window.__before = true')
         tab.dt.call('Page.reload')
         check(tab.until("!window.__before && document.readyState === 'complete' && typeof window.p2 === 'object'"),
               'reloaded')
         plays(tab, say, 'reloaded, it plays again by itself')
-        check(tab.js('window.__pins') == [PIN], f"with the PIN kept: {tab.js('window.__pins')!r}")
-        # Player 2 stopped and started again: a new p2d, the same game's PIN
-        rig.p2d.send_signal(signal.SIGTERM)
+        check(tab.js('window.__pins') == [rig.key], f"with the key kept: {tab.js('window.__pins')!r}")
+        # Stopped and started again in the game: another program, the same door
+        key = rig.key
+        rig.zn.send_signal(signal.SIGTERM)
         check(tab.until(f"document.getElementById('state').textContent === {json.dumps(say['play.state.stopped'])}"),
-              f'p2d stopped: the page says multiplayer is off: {tab.state()!r}')
+              f'stopped: the page says multiplayer is off: {tab.state()!r}')
         try:
-            code = rig.p2d.wait(timeout=10)
+            code = rig.zn.wait(timeout=10)
         except subprocess.TimeoutExpired:
             code = None
-        check(code == 0, f'p2d exited 0: {code}')
+        check(code == 0, f'ZyperNet exited 0: {code}')
         rig.serve(rig.port)
+        check(rig.key == key, 'the key is the same all game')
         plays(tab, say, 'turned on again, it plays again by itself')
-        check(tab.js('window.__pins') == [PIN, PIN], f"sending the PIN again: {tab.js('window.__pins')!r}")
+        check(tab.js('window.__pins') == [key, key], f"sending the key again: {tab.js('window.__pins')!r}")
     finally:
         tab.close()
+
+
+def other_pin(rig, n):
+    """The nth PIN that is not the right one"""
+    return [f'{i}{i}{i}{i}' for i in range(10) if f'{i}{i}{i}{i}' != rig.pin][n]
 
 
 def pin_typed(browser, rig, say):
@@ -2059,59 +2086,62 @@ def pin_typed(browser, rig, say):
               "in File Transfer's words")
         check(tab.until('window.__opens === 1 && window.__closes === 1'),
               f"its socket closed while the gate waits: {tab.js('[window.__opens, window.__closes]')}")
-        check(tab.js('window.__shut') == 1 and 'silent at the door' not in rig.log.read_text(errors='replace'),
-              f"by the page itself, not by p2d's 5 s at the door: {tab.js('window.__shut')} closed by the page")
+        check(tab.js('window.__shut') == 1,
+              f"by the page itself, not by the 5 s at the door: {tab.js('window.__shut')} closed by the page")
         time.sleep(3)                     # past the 2 s a closed link waits to try again
         check(tab.js('window.__opens') == 1, f"and no other opened: {tab.js('window.__opens')}")
-        type_pin(tab, '1234')
+        wrong = other_pin(rig, 0)
+        type_pin(tab, wrong)
         says_gate(tab, wrong_left(say, 4), 'a wrong PIN typed: the gate says the tries left')
-        check(tab.js('window.__pins') == ['1234'], f"the PIN typed went on the socket: {tab.js('window.__pins')!r}")
+        check(tab.js('window.__pins') == [wrong], f"the PIN typed went on the socket: {tab.js('window.__pins')!r}")
         check(kept(tab) is None, f'a wrong PIN is not kept: {kept(tab)!r}')
-        type_pin(tab, PIN)
+        type_pin(tab, rig.pin)
         plays(tab, say, 'the right PIN typed plays')
-        check(kept(tab) == PIN, f'and is kept for the tab: {kept(tab)!r}')
+        check(kept(tab) == rig.pin, f'and is kept for the tab: {kept(tab)!r}')
     finally:
         tab.close()
 
 
-def pin_locked(browser, rig, say):
+def old_link(browser, rig, say):
     tab = browser.tab()
     try:
-        check(tab.open(f'{rig.origin}/play/#1111', before=RECORD), 'the page came up')
-        says_gate(tab, wrong_left(say, 4), "an old game's link: the gate says the tries left")
+        before = rig.wrong()
+        check(tab.open(f'{rig.origin}/play/#{OLD_KEY}', before=RECORD), 'the page came up')
+        says_gate(tab, '', "an old game's link: the gate, with no word of a wrong PIN")
+        check(tab.js('window.__pins') == [OLD_KEY] and rig.wrong() == before,
+              f'its key was asked for, and took none of the tries: {before} wrong before, {rig.wrong()} now')
         check(tab.js('location.hash') == '' and kept(tab) is None,
-              f"its PIN out of the address bar and not kept: {tab.js('location.href')!r} {kept(tab)!r}")
-        for n, digits in ((3, '2222'), (2, '3333'), (1, '5555')):
-            type_pin(tab, digits)
-            says_gate(tab, wrong_left(say, n), f'{digits} typed: {n} left')
-        type_pin(tab, '6666')
-        says_gate(tab, say['web.gate.locked'], 'the fifth wrong PIN makes the address wait')
-        type_pin(tab, PIN)
-        check(tab.until(f"window.__pins.length === 6 && {GATE_UP} && {GATE_MSG} === {json.dumps(say['web.gate.locked'])}"),
-              f"and the right one then is turned away too: {tab.js('window.__pins')!r} {tab.js(GATE_MSG)!r}")
-        check(kept(tab) is None, f'no PIN kept: {kept(tab)!r}')
+              f"out of the address bar and not kept: {tab.js('location.href')!r} {kept(tab)!r}")
+        type_pin(tab, rig.pin)
+        plays(tab, say, 'the PIN typed then plays')
     finally:
         tab.close()
 
 
 def pin_closed(browser, rig, say):
+    """Five wrong ones in all, the one of pin_typed too"""
     closed = say['play.pin_closed']
-    rig.p2d.send_signal(signal.SIGTERM)
-    try:
-        rig.p2d.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        check(False, 'p2d did not stop')
-    rig.wrong.write_text('9\n')
-    rig.serve(rig.port)
     tab = browser.tab()
     try:
-        check(tab.open(f'{rig.origin}/play/#1111', before=RECORD), 'the page came up')
-        says_gate(tab, closed, 'the tenth wrong PIN for the code: no PIN taken')
-        check(rig.wrong.read_text() == '10\n', f'the count file says {rig.wrong.read_text()!r}, wanted 10')
-        type_pin(tab, PIN)
-        check(tab.until(f"window.__pins.length === 2 && {GATE_UP} && {GATE_MSG} === {json.dumps(closed)}"),
+        check(rig.wrong() == 1, f'one wrong PIN so far: {rig.wrong()}')
+        check(tab.open(f'{rig.origin}/play/', before=RECORD), 'the page came up')
+        says_gate(tab, '', 'the gate')
+        for left in (3, 2, 1):
+            type_pin(tab, other_pin(rig, left))
+            says_gate(tab, wrong_left(say, left), f'another wrong one: {left} left')
+        type_pin(tab, other_pin(rig, 4))
+        says_gate(tab, closed, 'the fifth wrong PIN closes it')
+        check(rig.wrong() == 5, f'the launcher was told: {rig.wrong()}')
+        type_pin(tab, rig.pin)
+        check(tab.until(f"window.__pins.length === 5 && {GATE_UP} && {GATE_MSG} === {json.dumps(closed)}"),
               f"and the right one then is turned away too: {tab.js('window.__pins')!r} {tab.js(GATE_MSG)!r}")
         check(kept(tab) is None, f'no PIN kept: {kept(tab)!r}')
+    finally:
+        tab.close()
+    tab = browser.tab()
+    try:
+        check(tab.open(f'{rig.origin}/play/#{rig.key}', before=RECORD), 'the page came up')
+        plays(tab, say, "the code's link still plays")
     finally:
         tab.close()
 
@@ -2119,7 +2149,7 @@ def pin_closed(browser, rig, say):
 # ---- the run -----------------------------------------------------------------
 
 def page_root(root):
-    """The page and its words as p2d serves them: DIR/play and DIR/i18n"""
+    """The page and its words as ZyperNet serves them: DIR/play and DIR/i18n"""
     play = ROOT / 'res/web/play'
     if play.is_dir():
         shutil.copytree(play, root / 'play')
@@ -2145,18 +2175,18 @@ def run(name, fn, *args):
 
 def explain(args):
     """What a failing test leaves for whoever reads CI's log: the page's links
-    to p2d, and p2d's own lines (who joined and left)"""
+    to ZyperNet, and ZyperNet's own lines (who joined and left)"""
     for a in args:
         if isinstance(a, Tab):
             try:
-                print(f'  (the page opened {a.js("window.__opens")} links to p2d and saw '
+                print(f'  (the page opened {a.js("window.__opens")} links to ZyperNet and saw '
                       f'{a.js("window.__closes")} closed)', flush=True)
             except Exception:              # noqa: BLE001 - a closed tab says nothing
                 pass
         if isinstance(a, Rig):
             try:
                 tail = Path(a.log).read_text(errors='replace').splitlines()[-12:]
-                print('  (p2d said, last: ' + ' | '.join(tail) + ')', flush=True)
+                print('  (ZyperNet said, last: ' + ' | '.join(tail) + ')', flush=True)
             except OSError:
                 pass
 
@@ -2168,11 +2198,11 @@ def main():
     if not Path(args.chrome).is_file():
         print(f'play: FAIL: no browser at {args.chrome} (--chrome PATH)')
         return 1
-    for p in (P2D, FEED, CODEC, WEBTHEME):
+    for p in (ZYPERNET, FEED, CODEC, WEBTHEME):
         if not p.is_file():
             print(f'play: FAIL: {p.relative_to(ROOT)} is missing (make {p.relative_to(ROOT)})')
             return 1
-    pin_in_finds()
+    secret_in_finds()
     say = words(LANG)
     tmp = Path(tempfile.mkdtemp(prefix='zyperos-play-check-'))
     rig = browser = None
@@ -2191,12 +2221,12 @@ def main():
         browser = Browser(args.chrome, tmp / 'chrome')
         tab = browser.tab()
         print('the page:', flush=True)
-        # With a PIN in its link, which this p2d never asks for (no_pin_asked)
-        if check(tab.open(f'{rig.origin}/play/#{PIN}', before=RECORD), 'the page came up') and \
+        # With a key in its link, which is never asked for here (no_key_asked)
+        if check(tab.open(f'{rig.origin}/play/#{OLD_KEY}', before=RECORD), 'the page came up') and \
            check(tab.js('document.documentElement.lang') == LANG, "in the handheld's language"):
             run('draws_the_frames', draws_the_frames, tab, rig, fixture, say)
             run('stream_pixels', stream_pixels, tab, tmp)
-            run('no_pin_asked', no_pin_asked, tab, rig, fixture, say)
+            run('no_key_asked', no_key_asked, tab, rig, fixture, say)
             run('keyboard_to_pad', keyboard_to_pad, tab, rig, fixture, say)
             # The keys were pressed on a phone, which has them from there: a
             # phone again, for what is held to be one
@@ -2229,14 +2259,14 @@ def main():
         (tmp / 'tone').mkdir()
         rig = Rig(tmp / 'tone', tmp / 'web', fixture_file, sound=32040)
         run('sound', sound, browser, rig, say, tmp / 'web')
-        # On the network the handheld has joined: a p2d that asks for the PIN
+        # On the network the handheld has joined: it asks who comes
         rig.close()
         rig = None
-        (tmp / 'pin').mkdir()
-        rig = Rig(tmp / 'pin', tmp / 'web', fixture_file, pin=PIN)
-        run('pin_from_the_link', pin_from_the_link, browser, rig, say)
+        (tmp / 'door').mkdir()
+        rig = Rig(tmp / 'door', tmp / 'web', fixture_file, door=True)
+        run('key_from_the_link', key_from_the_link, browser, rig, say)
         run('pin_typed', pin_typed, browser, rig, say)
-        run('pin_locked', pin_locked, browser, rig, say)
+        run('old_link', old_link, browser, rig, say)
         run('pin_closed', pin_closed, browser, rig, say)
     finally:
         if browser:

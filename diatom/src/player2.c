@@ -13,7 +13,7 @@
 #include "diatom.h"
 #include "pixrow.h"
 
-/* Five of p2d's beats missed */
+/* Five of ZyperNet's beats missed */
 #define P2_BEAT_MS 500u
 
 static char     g_path[512];
@@ -21,8 +21,8 @@ static void    *g_base;        /* the mapping, NULL while off */
 static uint32_t g_beat;        /* pad_beat as last seen */
 static unsigned g_beat_ms;     /* and when it last changed */
 static bool     g_beat_seen;   /* it has changed since the file was made */
-/* The header's, kept here too: p2d writes the same page, and what a guest
- * may press is Diatom's to say, never a word p2d could have changed */
+/* The header's, kept here too: ZyperNet writes the same page, and what a guest
+ * may press is Diatom's to say, never a word ZyperNet could have changed */
 static uint32_t g_buttons;
 static unsigned g_players;
 static bool g_hardware, g_stream;
@@ -104,7 +104,7 @@ bool p2_set(bool on, uint32_t buttons, long players)
 			diatom_port_gpu_stream(NULL);
 			g_stream = false;
 		}
-		/* Not a game's any more, for a p2d that still has it mapped */
+		/* Not a game's any more, for a server that still has it mapped */
 		__atomic_store_n(&hd->magic, 0u, __ATOMIC_RELEASE);
 		/* Off before the mapping goes: a crash signal in between runs
 		 * p2_abandon, which writes through g_base */
@@ -117,7 +117,7 @@ bool p2_set(bool on, uint32_t buttons, long players)
 
 	/* Read once, here, so the off removes the file the on made. Another
 	 * path in the desktop build only, so a test never meets a real share;
-	 * a device build has ZN_SHARE_PATH alone, where p2d looks. */
+	 * a device build has ZN_SHARE_PATH alone, where ZyperNet looks. */
 	{
 		const char *p = NULL;
 #ifdef DIATOM_P2_SHARE_ENV
@@ -209,7 +209,7 @@ void p2_pads(unsigned now_ms, uint32_t pads[ZN_SHARE_GUESTS])
 			g_beat_seen = true;
 		}
 	}
-	/* One beat for every guest: it says p2d is there, not any one of them */
+	/* One beat for every guest: it says ZyperNet is there, not any one of them */
 	live = hd && g_beat_seen && now_ms - g_beat_ms < P2_BEAT_MS;
 	for (unsigned k = 0; k < ZN_SHARE_GUESTS; k++) {
 		bool active = live && k + 1 < g_players;

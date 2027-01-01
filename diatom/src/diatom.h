@@ -316,7 +316,7 @@ void     diatom_env_pad_forget(void);
 void diatom_env_pointer(bool down, int16_t x, int16_t y);
 
 /* Every guest's pad as ports 1 to 3 answered it this frame (player2.h),
- * ORed: the system's bits, 0 while player 2 is off or p2d's beat has
+ * ORed: the system's bits, 0 while player 2 is off or ZyperNet's beat has
  * stopped. For the idle timer, since a guest pressing is somebody being
  * there too. */
 uint32_t diatom_env_p2_pad(void);
@@ -465,7 +465,7 @@ typedef enum {
 	DIATOM_MSG_SETLSTICK,  /* the left stick as the d-pad too, from now:
 	 * `lstick` = dpad, or anything else for off (RUN's key); no answer */
 	/* Guest players, NES player 2 first (player2.h): the frames out and
-	 * the guests' buttons in, through a file p2d maps too. Only while a
+	 * the guests' buttons in, through a file ZyperNet maps too. Only while a
 	 * game is loaded. */
 	DIATOM_MSG_PLAYER2,    /* report whether it is on, and what it gives */
 	DIATOM_MSG_SETPLAYER2, /* turn it on or off: `on` = 1 | 0; for an on,

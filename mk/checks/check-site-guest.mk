@@ -9,8 +9,5 @@ CHECKS += check-site-guest
 #| certificate and a handheld that is gone. On a hotspot it stays while the phone joins again, and it
 #| says what to do if the phone does not come back (needs Chrome).
 
-# What check-zypernet.mk sets is not read yet here, so make builds the broker
-# in the recipe
-check-site-guest:
-	@$(if $(ZN_TLS),$(MAKE) -s $(ZN_OUT)/zypernet)
-	@python3 -B tools/site-guest-check.py $(if $(ZN_TLS),--broker $(ZN_OUT)/zypernet)
+check-site-guest: $(if $(ZN_TLS),$(ZN_OUT)/zypernet)
+	@python3 -B tools/site-guest-check.py $(if $(ZN_TLS),--broker $<)

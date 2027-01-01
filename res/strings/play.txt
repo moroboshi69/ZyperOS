@@ -1,4 +1,4 @@
-# The play page (res/web/play, served by p2d): what a friend's phone or
+# The play page (res/web/play, served by ZyperNet): what a friend's phone or
 # laptop shows while it is a player of the game on the handheld (player 2 on
 # the NES; up to player 4 where a system has more), in the handheld's
 # language. tools/i18n.py writes these into res/web/i18n/<code>.js

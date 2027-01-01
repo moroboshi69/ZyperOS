@@ -38,7 +38,7 @@
 	 * address of the hotspot itself still goes there, so the page asks for
 	 * one: the handheld answers 204, which leaves this page as it is, and lets
 	 * the phone join again, now with a yes to its check for the internet
-	 * (src/zypernet/phone.c, "kept"). Not before the page is on the phone to
+	 * (src/zypernet/web.c, "kept"). Not before the page is on the phone to
 	 * stay: after that the phone has no internet. No event tells a page that
 	 * the phone's network changed. Only a new connection finds it, for as long
 	 * as a phone may take. */
@@ -48,7 +48,7 @@
 		await wait(NEAR);
 		if (pc && moving) {
 			moves();
-			location.href = 'http://' + d.ip + (d.web === 80 ? '' : ':' + d.web) + '/ds/kept/' + d.print.slice(0, 8);
+			location.href = 'http://' + d.ip + (d.web === 80 ? '' : ':' + d.web) + '/play/kept/' + d.print.slice(0, 8);
 			await wait(NEAR);
 			window.stop();      // no answer: else the browser's own page comes in place of this one
 		}

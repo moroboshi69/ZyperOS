@@ -29,7 +29,7 @@
  * the launcher's: the beat binds the link's own address alone, and while
  * the link holds the radio (link_holds_radio) Developer Mode's SSH over
  * Wi-Fi and its zyperos.local stop (src/sshlink.h's `link` fact). File
- * Transfer's server and Player 2's p2d never run with it (no File Transfer
+ * Transfer's server and the page for a browser never run with it (no File Transfer
  * in a game, no Player 2 on a Game Boy), and the kernel has no netfilter
  * for a firewall (plastron's linux.config: CONFIG_NETFILTER is not set).
  *   this file   the two launchers' own word to each other, a datagram on

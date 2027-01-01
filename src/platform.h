@@ -1090,7 +1090,7 @@ bool plat_cable_link(char *addr, size_t n);   /* optional: false, files over Wi-
  * their way is the computer on the cable. */
 bool plat_cable_way(char *addr, size_t n);   /* optional: plat_cable_link(addr, n) */
 /* The handheld's own address on that cable's network, a computer on it or
- * not: what a server for the computer binds (NES Player 2's p2d). Its own,
+ * not: what a server for the computer binds (ZyperNet's page). Its own,
  * plat_cable_id's, as plastron's gadget scripts give usb0. */
 const char *plat_cable_addr(void);   /* required */
 /* This handheld's own place on its cable's network (cableid.h): its

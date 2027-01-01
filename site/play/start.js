@@ -15,15 +15,15 @@
 'use strict';
 window.DSDirect = (() => {
 	const KNOWN = 1;
-	// The systems that a browser plays, and where the handheld has each one's page
-	const PAGES = { 6: 'ds' };
+	// The systems that this page plays
+	const DS = 6;
 	const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 	let code;
 	try {
 		code = Uint8Array.from(atob(location.hash.slice(1).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 	} catch (e) { code = []; }
 	// The fragment stays for a page that is too old: a newer one reads it.
-	if (code[0] > KNOWN || (code[0] === 1 && code.length === 59 && !PAGES[code[1]])) return { old: true };
+	if (code[0] > KNOWN || (code[0] === 1 && code.length === 59 && code[1] !== DS)) return { old: true };
 	if (location.hash) history.replaceState(null, '', location.pathname);
 	if (code[0] !== 1 || code.length !== 59) return {};
 	const ip = code.slice(3, 7).join('.'), web = code[7] << 8 | code[8], key = hex(code.slice(11, 27));
@@ -34,7 +34,7 @@ window.DSDirect = (() => {
 	const older = /Version\/(\d+)/.exec(navigator.userAgent);
 	if (!/^Apple/.test(navigator.vendor) || (older && older[1] < 27)) {
 		document.documentElement.hidden = true;
-		location.replace('http://' + ip + (web === 80 ? '' : ':' + web) + '/' + PAGES[code[1]] + '/#' + key);
+		location.replace('http://' + ip + (web === 80 ? '' : ':' + web) + '/play/#' + key);
 		return { gone: true };
 	}
 	return { ip, web, port: code[9] << 8 | code[10], key, print: hex(code.slice(27)), way: ['network', 'hotspot', 'cable'][code[2]] };

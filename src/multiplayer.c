@@ -2,6 +2,7 @@
 #include "multiplayer.h"
 #include "spawn.h"
 #include "design.h"
+#include "zypernet/door.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -12,13 +13,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#ifdef __linux__
-#include <sys/prctl.h>
-#endif
 
 const mp_profile *mp_system(const char *tag)
 {
@@ -69,12 +66,8 @@ static bool tell(mp_session *s, const char *data, size_t n)
 bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *tag, const char *rom,
                       const char *self, const char *peer, mp_library write_index, void *ctx, const mp_route *route)
 {
-	int pair[2], n = 0;
-	char exe[1024], core[1024], cores[1024], library[128], *args[22];
-	struct rlimit lim;
-#ifdef __linux__
-	pid_t parent = getpid();
-#endif
+	int n = 0;
+	char exe[1024], core[1024], cores[1024], library[128], *args[24];
 	*s = (mp_session){ .fd = -1, .stage = MP_ERROR, .host = host, .profile = mp_system(tag) };
 	s->nearby = route && route->nearby;
 	s->internet = route && route->relay;
@@ -89,7 +82,7 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
 	strcpy(s->dir, "/tmp/zypernet.XXXXXX");
 	if (!mkdtemp(s->dir)) { s->dir[0] = 0; return false; }
 	args[n++] = exe;
-	args[n++] = s->phone ? "--phone" : host ? "--host" : "--join";
+	args[n++] = s->phone ? "--browser" : host ? "--host" : "--join";
 	args[n++] = "--bind"; args[n++] = (char *)self;
 	if (peer && *peer) { args[n++] = "--peer"; args[n++] = (char *)peer; }
 	if (s->nearby) { args[n++] = "--nearby"; args[n++] = "1"; }
@@ -103,6 +96,7 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
 		strcpy(s->ip, self);
 		args[n++] = "--web"; args[n++] = (char *)route->web;
 		args[n++] = "--lang"; args[n++] = (char *)(route->lang ? route->lang : "en");
+		if (route->open) { args[n++] = "--open"; args[n++] = "1"; }
 	} else {
 		args[n++] = host ? "--core" : "--cores"; args[n++] = host ? core : cores;
 		if (rom) { args[n++] = "--system"; args[n++] = (char *)tag; }
@@ -118,28 +112,7 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
 	}
 	args[n] = NULL;
 
-	if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair)) return false;
-	if (fcntl(pair[0], F_SETFD, FD_CLOEXEC) || fcntl(pair[0], F_SETFL, O_NONBLOCK)) goto err;
-#ifdef SO_NOSIGPIPE
-	int one = 1;
-	if (setsockopt(pair[0], SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one)) goto err;
-#endif
-	const int maxfd = !getrlimit(RLIMIT_NOFILE, &lim) && lim.rlim_cur < 65536 ? (int)lim.rlim_cur : 65536;
-	s->pid = fork();
-	if (s->pid < 0) goto err;
-	if (!s->pid) {
-#ifdef __linux__
-		if (prctl(PR_SET_PDEATHSIG, SIGTERM) || getppid() != parent) _exit(126);
-#endif
-		close(pair[0]);
-		if (dup2(pair[1], STDIN_FILENO) < 0 || dup2(pair[1], STDOUT_FILENO) < 0) _exit(126);
-		for (int i = 3; i < maxfd; i++) close(i);
-		spawn_unblock();
-		execv(exe, args);
-		_exit(127);
-	}
-	close(pair[1]);
-	s->fd = pair[0];
+	if ((s->pid = spawn_talk(args, &s->fd)) < 0) { s->pid = 0; return false; }
 	s->stage = MP_WAIT;
 	if (s->internet && !host) {
 		char line[10];
@@ -147,10 +120,6 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
 		return tell(s, line, 9);
 	}
 	return true;
-err:
-	close(pair[0]);
-	close(pair[1]);
-	return false;
 }
 
 bool mp_begin(mp_session *s, const char *root, bool host, const char *tag, const char *rom,
@@ -175,23 +144,27 @@ static bool unhex(const char *hex, uint8_t *out, size_t n)
 	return true;
 }
 
-/* The code for the page on zyperos.com. After the # a browser sends nothing
- * to any server. site/play/start.js reads it, 59 bytes as base64url: the
- * version, the system's wire ID, the way, our address, the web port, the
- * data channel's port, the key and our certificate's SHA-256. A change of
- * any of them, or of what the two say to each other, is a new version, and
- * the site has to know it first. */
-static void secure_url(mp_session *s, const char *key)
+/* The code for the page on zyperos.com, from "port certificate key" as the
+ * broker said them. After the # a browser sends nothing to any server.
+ * site/play/start.js reads it, 59 bytes as base64url: the version, the
+ * system's wire ID, the way, our address, the web port, the data channel's
+ * port, the key and our certificate's SHA-256. A change of any of them, or of
+ * what the two say to each other, is a new version, and the site has to know
+ * it first. False for words that are not those. */
+static bool secure_url(mp_session *s, const char *said)
 {
 	static const char set[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 	uint8_t b[59] = { MP_PAGE_VERSION, (uint8_t)(s->profile - zn_profiles), (uint8_t)s->way };
 	_Static_assert(sizeof MP_PAGE + (sizeof b * 8 + 5) / 6 <= sizeof s->secure, "the code fits");
-	if (!s->direct || inet_pton(AF_INET, s->ip, b + 3) != 1 || !unhex(key, b + 11, 16)) return;
+	char *end;
+	const unsigned long port = strtoul(said, &end, 10);
+	if (!port || port > 65535 || *end++ != ' ' || strlen(end) != 64 + 1 + DOOR_KEY || end[64] != ' ' ||
+	    inet_pton(AF_INET, s->ip, b + 3) != 1 || !unhex(end, b + 27, 32) ||
+	    !unhex(end + 65, b + 11, DOOR_KEY / 2)) return false;
 	b[7] = (uint8_t)(s->port >> 8);
 	b[8] = (uint8_t)s->port;
-	b[9] = (uint8_t)(s->direct >> 8);
-	b[10] = (uint8_t)s->direct;
-	memcpy(b + 27, s->print, 32);
+	b[9] = (uint8_t)(port >> 8);
+	b[10] = (uint8_t)port;
 	char *p = s->secure + snprintf(s->secure, sizeof s->secure, MP_PAGE);
 	unsigned held = 0, bits = 0;
 	for (size_t i = 0; i < sizeof b; i++) {
@@ -200,6 +173,7 @@ static void secure_url(mp_session *s, const char *key)
 	}
 	if (bits) *p++ = set[held << (6 - bits) & 63];
 	*p = 0;
+	return true;
 }
 
 /* Treat the helper as a finite state machine. No line from a peer can
@@ -218,36 +192,37 @@ static void line(mp_session *s, const char *msg)
 		unsigned long port = strtoul(msg + 5, &end, 10);
 		if (!port || port > 65535 || *end) { fail(s, MP_FAILED); return; }
 		s->port = (unsigned)port;
-	} else if (s->phone && s->port && s->stage == MP_WAIT && !s->direct && !strncmp(msg, "DIRECT ", 7)) {
-		char *end;
-		unsigned long port = strtoul(msg + 7, &end, 10);
-		if (!port || port > 65535 || *end != ' ' || strlen(end + 1) != 64 || !unhex(end + 1, s->print, 32)) {
-			fail(s, MP_FAILED);
-			return;
-		}
-		s->direct = (unsigned)port;
-	} else if (s->phone && s->port && s->stage == MP_WAIT && !strncmp(msg, "WEB ", 4) &&
-	           strlen(msg + 4) == 41 && strspn(msg + 4, "0123456789abcdef") == 32 &&
-	           msg[36] == ' ' && strspn(msg + 37, "0123456789") == 8) {
-		char addr[32];
-		mp_address(s, NULL, addr, sizeof addr);
-		snprintf(s->url, sizeof s->url, "%s/ds/#%.32s", addr, msg + 4);
-		memcpy(s->pin, msg + 37, 9);
-		secure_url(s, msg + 4);
-		s->stage = MP_SCAN;
-	} else if (s->phone && s->stage == MP_SCAN && s->secure[0] && !strcmp(msg, "SECURE")) {
-		s->asked = true;
-	} else if (s->phone && s->stage == MP_SCAN && s->secure[0] && !strncmp(msg, "KEPT ", 5)) {
+	} else if (s->phone && s->port && s->stage == MP_WAIT && !s->secure[0] && !strncmp(msg, "DIRECT ", 7)) {
+		if (!secure_url(s, msg + 7)) { fail(s, MP_FAILED); return; }
+	} else if (s->phone && !strcmp(msg, "SECURE")) {
+		s->asked = s->secure[0] != 0;
+	} else if (s->phone && !strncmp(msg, "KEPT ", 5)) {
 		struct in_addr a;
 		if (inet_pton(AF_INET, msg + 5, &a) != 1) { fail(s, MP_FAILED); return; }
 		snprintf(s->again, sizeof s->again, "%s", msg + 5);
-	} else if (s->phone && s->stage == MP_SCAN && !strcmp(msg, "PINOFF")) {
-		memset(s->pin, 0, sizeof s->pin);
+	} else if (s->phone && s->port && s->stage == MP_WAIT && !strcmp(msg, "OPEN")) {
+		char addr[32];
+		mp_address(s, NULL, addr, sizeof addr);
+		snprintf(s->url, sizeof s->url, "%s/play/", addr);
+		s->stage = MP_SCAN;
+	} else if (s->phone && s->port && s->stage == MP_WAIT && !strncmp(msg, "DOOR ", 5) &&
+	           strlen(msg + 5) == DOOR_LINE - 1 && strspn(msg + 5, "0123456789abcdef") == DOOR_KEY &&
+	           msg[5 + DOOR_KEY] == ' ' && strspn(msg + 6 + DOOR_KEY, "0123456789") == DOOR_PIN) {
+		char addr[32];
+		mp_address(s, NULL, addr, sizeof addr);
+		snprintf(s->url, sizeof s->url, "%s/play/#%.*s", addr, DOOR_KEY, msg + 5);
+		memcpy(s->pin, msg + 6 + DOOR_KEY, DOOR_PIN);
+		s->stage = MP_SCAN;
+	} else if (s->phone && !strncmp(msg, "WRONG ", 6)) {
+		if (atoi(msg + 6) >= DOOR_MAX) memset(s->pin, 0, sizeof s->pin);
 	} else if (s->phone && s->stage == MP_SCAN && !strcmp(msg, "JOINED")) {
-		memset(s->pin, 0, sizeof s->pin);
-		memset(s->url, 0, sizeof s->url);
-		memset(s->secure, 0, sizeof s->secure);
 		s->stage = MP_CHECK;
+	} else if (s->phone && (s->stage == MP_CHECK || s->stage == MP_SEND || s->stage == MP_TRANSFER) && !strcmp(msg, "LEFT")) {
+		/* Gone before the host's YES was read: the next browser may come.
+		 * What the host said to this one is never for that one (ds.h). */
+		s->bytes = 0;
+		s->stage = MP_SCAN;
+		tell(s, "AGAIN\n", 6);
 	} else if (s->stage == MP_WAIT && s->host && s->internet && !strncmp(msg, "ROOM ", 5) &&
 	           strlen(msg + 5) == 8 && strspn(msg + 5, "0123456789") == 8) {
 		snprintf(s->code, sizeof s->code, "%.4s %.4s", msg + 5, msg + 9);
@@ -318,6 +293,10 @@ static void line(mp_session *s, const char *msg)
 		}
 		s->profile = p;
 		s->stage = lobby ? MP_LOBBY : MP_READY;
+		/* No other browser comes in from here on */
+		memset(s->pin, 0, sizeof s->pin);
+		memset(s->url, 0, sizeof s->url);
+		memset(s->secure, 0, sizeof s->secure);
 	} else fail(s, MP_FAILED);
 }
 

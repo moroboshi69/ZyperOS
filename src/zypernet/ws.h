@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* src/zypernet/ws.h: the socket-free half of the WebSocket (RFC 6455) for p2d: the
+/* src/zypernet/ws.h: the socket-free half of the WebSocket (RFC 6455) for ZyperNet: the
  * handshake key, the head of a server frame, and the parser for client frames. */
 #ifndef ZYPERNET_WS_H
 #define ZYPERNET_WS_H

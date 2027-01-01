@@ -2930,7 +2930,7 @@ Read the new game prompt before you leave your current game.
   To leave at once, hold **MENU** and **START** for one second.
 * For Nintendo DS, choose **Two Handhelds** or **Phone or Computer**.
   For a browser, use a trusted Wi-Fi network, a hotspot or a computer on the USB cable.
-  Scan the QR code. Alternatively, open the address on the handheld and enter the Game PIN.
+  Scan the QR code. Alternatively, open the address on the handheld. On Wi-Fi, enter the Game PIN.
   The usual address is `http://zyperos.local`. Press **Y** for the IP address.
   The host approves a temporary copy. The browser connection uses no encryption.
   The guest can keep the copy. The phone shows the game title, transfer progress and verification status.
@@ -3168,11 +3168,10 @@ the cable and on a Wi-Fi network it plays again by itself when you start
 Player 2 again. On the hotspot the network's password is
 new each time, so the friend scans the new code first. A browser that
 opened the address by hand on a Wi-Fi network shows four boxes for the PIN
-on the handheld's screen first; five wrong PINs in a row make that browser
-wait 30 seconds. After ten wrong PINs in all for one code, from anyone on
-the network, the handheld takes no PIN for it, and the friend's page says
-so: stop it with **B** and start it again for a new PIN, and the friend scans the
-new code. A friend who is already playing plays on.
+on the handheld's screen first; After five wrong PINs in all, from
+anyone on the network, the handheld takes no PIN, and the friend's page says
+so: the code still works, or stop it with **B** and start it again for a new
+PIN. A friend who is already playing plays on.
 
 On a computer the keyboard is the pad, and the bar names the keys:
 

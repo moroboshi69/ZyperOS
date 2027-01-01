@@ -13,7 +13,7 @@
  * It serves DIR/watch/ over plain HTTP at / on --addr alone (with the play
  * page's frame from DIR/play/, the page's words in the handheld's language
  * from DIR/i18n/CODE.js as i18n.js, and the handheld's look, PATH, as
- * theme.css: each from its one place, as p2d serves them). Everything else
+ * theme.css: each from its one place, as ZyperNet serves them). Everything else
  * goes by UDP on a port of its own, which the answer names and the system
  * chooses: never the page's, as a browser drops a peer below port 1024 without
  * a word (WebRTC's own rule, in Safari and Chrome). The door is FILE, two lines

@@ -63,8 +63,7 @@ Each of these runs only while its screen or its setting needs it.
 | Program | For | Where its code is |
 |---|---|---|
 | `mp4d` | MP4, the player of music and video: the half that plays. | `src/mp4d/` |
-| `zypernet` | Pairs two handhelds for a [ZyperNet](zypernet.md) match or serves the Nintendo DS guest page. | `src/zypernet/broker.c`, `src/zypernet/phone.c` |
-| `p2d` | Serves the Player 2 page and receives browser input for supported games. The handheld profile must enable `player2`. | `src/zypernet/stream.c` |
+| `zypernet` | Every game with another player: it pairs two handhelds for a [ZyperNet](zypernet.md) match, and it is the server of the page for a player in a browser. The handheld profile must enable `player2` for the page. | `src/zypernet/broker.c`, `src/zypernet/web.c` |
 | `zystream` | Share Screen, to a browser on the same network. It is not on every handheld. | `src/zystream/` |
 | `syncthing` | Sync, while the player has it on. The launcher stops it while a game runs, so that it takes no processor time, and lets it go on after. | `src/syncd.c` starts it |
 | `zyper-meshnet` | Private Network with Meshnet: it joins the handheld to the player's own Meshnet. The launcher talks to it on a Unix socket, and stops it while a game runs. | `meshnet/`, in Rust; `src/mesh_screen.c` is its screen |

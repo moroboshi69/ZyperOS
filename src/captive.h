@@ -58,7 +58,7 @@ void captive_way(char *out, size_t n, const char *typed, const char *page);
 
 /* An Apple device's check, and the answer that it takes for the internet.
  * Every network of ours answers it with the way to a page, but for one phone
- * at a time of ZyperNet's (src/zypernet/phone.c, "kept"). It is how iOS does
+ * at a time of ZyperNet's (src/zypernet/web.c, "kept"). It is how iOS does
  * it today and no interface of Apple's: a phone that asks otherwise only
  * stays as it is, with mobile data as its way out. */
 #define CAPTIVE_APPLE_HOST "captive.apple.com"

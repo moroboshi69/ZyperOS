@@ -27,13 +27,14 @@ typedef struct {
 	const char *relay, *invite; /* invite goes through the launcher socket only */
 	bool nearby;
 	const char *label; /* host's display title for discovery or a paired browser */
-	const char *web, *lang; /* DS guest, shared player page root and language */
+	const char *web, *lang; /* a browser as the DS guest: its page's folder and language... */
+	bool open;              /* ...and no door: the hotspot and the cable (zypernet/door.h) */
 } mp_route;
 typedef struct {
 	long pid;
 	int fd;
 	bool host, nearby, internet, picked, phone;
-	char ip[16], url[112], pin[9]; /* never put these in logs or a discovery packet */
+	char ip[16], url[112], pin[5]; /* never put these in logs or a discovery packet */
 	/* The same guest's way in through zyperos.com/play, empty without one.
 	 * On a network that the handheld joined it is the code at once. `asked`:
 	 * a phone on the handheld's own page cannot do without it. */
@@ -41,8 +42,7 @@ typedef struct {
 	mp_reach way;
 	bool asked;
 	char again[16];   /* the phone that is to join our hotspot again, for the page to take and empty */
-	unsigned port, direct;
-	uint8_t print[32];
+	unsigned port;
 	bool skip, counting;
 	uint32_t since;
 	unsigned count, selected;

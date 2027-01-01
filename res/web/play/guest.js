@@ -3,23 +3,25 @@
  * Sound switch and audio permission. The worker owns the game and socket. */
 'use strict';
 
-window.DSGuest = function ({ invite, canvas, game, t, stats, place, start, end }) {
+window.DSGuest = function ({ canvas, game, t, stats, place, secret, atDoor, start, end }) {
 	const get = id => document.getElementById(id);
-	const join = get('dsjoin'), code = get('dscode'), mic = get('blow');
+	const panel = get('dsjoin'), mic = get('blow');
 	const view = DSView.create(canvas);
-	const loader = DSLoading.create(join, t);
+	const loader = DSLoading.create(panel, t);
+	const direct = window.DSDirect;         // this page is from zyperos.com (site/play)
 	let mode = 'stacked', swapped = false;
 	let worker, running = false, audio = null, next = 0, drawing;
 	let pad = 0, pen = null, blowing = null, key = false, x = -1, y = -1;
 
-	function say(state, percent, info) {
-		loader.show(state, info || { percent });
+	function say(state, info) {
+		FRAME.gate.down();
+		loader.show(state, info);
 	}
 
 	function stop() {
 		if (worker) worker.terminate();
 		worker = null;
-		if (window.DSDirect) DSDirect.close();
+		if (direct) direct.close();
 		if (running) {
 			running = false;
 			end();
@@ -56,22 +58,29 @@ window.DSGuest = function ({ invite, canvas, game, t, stats, place, start, end }
 			}
 			worker.postMessage({ recycle: m.pixels }, [m.pixels.buffer]);
 		} else if (m.state === 'playing') {
-			join.hidden = true;
+			panel.hidden = true;
 			running = true;
 			start();
 		} else if (m.state === 'ready') {
-			if (window.DSDirect) DSDirect.keep();
-			if (invite) connect(invite);
-			else say(window.DSDirect ? 'scan' : 'code');
-			invite = '';
+			if (direct) direct.keep();
+			if (direct && !secret()) return say('scan');
+			say('connecting');
+			join();
+		} else if (m.state === 'pin' || m.state === 'wrong' || m.state === 'closed' ||
+		           (m.state === 'lost' && FRAME.gate.busy())) {
+			panel.hidden = true;
+			atDoor(m.state, m.left);
+		} else if (m.state === 'lost') {
+			stop();
+			say('error');
 		} else if (m.state === 'ended' || m.state === 'error' || m.state === 'declined' || m.state === 'full' || m.state === 'unreachable') {
 			const played = running;
 			stop();
-			if (!played) say(m.state, m.percent, m);
+			if (!played) say(m.state, m);
 		} else if (m.state === 'slow') {
 			stop();
 			slow();
-		} else say(m.state, m.percent, m);
+		} else say(m.state, m);
 	}
 
 	/* An iPhone or iPad is fast on a page from a secure address (Safari on
@@ -80,31 +89,17 @@ window.DSGuest = function ({ invite, canvas, game, t, stats, place, start, end }
 	function slow() {
 		const phone = navigator.maxTouchPoints > 1 && /^Apple/.test(navigator.vendor);
 		if (!phone || location.protocol !== 'http:') return say('slow');
-		const ask = new WebSocket('ws://' + location.host + '/dsws');
-		let answer = 'slow';
-		ask.onopen = () => ask.send('SLOW');
-		ask.onmessage = e => { if (e.data === 'ERROR scan') answer = 'scan'; };
-		ask.onclose = () => say(answer);
+		fetch('/play/slow', { method: 'POST' }).then(r => r.text()).then(way => say(way === 'scan' ? way : 'slow'), () => say('slow'));
 	}
 
-	function connect(token) {
-		if (!worker) return;
-		say('connecting');
+	/* With the code's key or the typed PIN, or with neither: where nobody is
+	 * asked who comes, and where the gate asks next */
+	function join() {
 		const tell = (data, parts) => { if (worker) worker.postMessage(data, parts); };
 		// A page from a secure address has its own way to the handheld.
-		if (window.DSDirect) DSDirect.open(channel => tell({ join: token, channel }, [channel]), () => tell({ lost: true }), () => say('rejoin'));
-		else tell({ join: token });
+		if (direct) direct.open(channel => tell({ join: secret(), channel }, [channel]), () => tell({ lost: true }), () => say('rejoin'));
+		else tell({ join: secret() });
 	}
-
-	code.oninput = () => {
-		code.value = code.value.replace(/[^0-9]/g, '');
-		if (code.value.length === 8) {
-			const token = code.value;
-			code.value = '';
-			code.blur();
-			connect(token);
-		}
-	};
 
 	function input(release = false) {
 		const blow = blowing !== null || key;
@@ -166,8 +161,7 @@ window.DSGuest = function ({ invite, canvas, game, t, stats, place, start, end }
 		if (key !== down) { key = down; input(); }
 	});
 
-	if (!/^[a-f0-9]{32}$/.test(invite)) invite = '';
-	say('preparing', 0, { title: '' });
+	say('preparing', { title: '' });
 	try {
 		worker = new Worker('ds-worker.js');
 		worker.onmessage = receive;
@@ -175,7 +169,7 @@ window.DSGuest = function ({ invite, canvas, game, t, stats, place, start, end }
 	} catch (err) { stop(); say('error'); }
 
 	return {
-		stop, layout, releasePen,
+		stop, layout, releasePen, join,
 		output(context, visible) {
 			if (audio === context && drawing === visible) return;
 			drawing = visible;

@@ -190,10 +190,10 @@ bool httpd_reply_static(httpd_req *r, const char *path, const char *content_type
 void httpd_reply_status(httpd_req *r, int status, const char *text);
 /* Headers every reply carries from now on, each with its CRLF, kept by
  * pointer (a string that outlives the server); NULL for none, as at the
- * start. p2d's: its page is never to be drawn inside another site's. */
+ * start. ZyperNet's: its page is never to be drawn inside another site's. */
 void httpd_always(const char *headers);
 
-/* The connection, after a 101 reply, for whoever takes it from here (p2d's
+/* The connection, after a 101 reply, for whoever takes it from here (ZyperNet's
  * WebSocket). Called once the 101 and its headers are all out, with the
  * socket still non-blocking; from then on it is the callee's to read, write
  * and close. httpd forgets it: no close, no timeout, no more reads, and
@@ -216,7 +216,7 @@ void httpd_reply_upgrade(httpd_req *r, const char *extra_headers,
  * user is shown comes from httpd_port(). False if none of them bind. */
 bool httpd_start(const int *ports, int nports);
 /* The same on one address only (dotted IPv4; NULL is every one, as
- * httpd_start): p2d's, the handheld's address on the link Player 2 is on, so
+ * httpd_start): ZyperNet's, the handheld's address on the link Player 2 is on, so
  * a client on a network the handheld's Wi-Fi is still on cannot reach it at
  * the handheld's address there. False for an address that is none. */
 bool httpd_start_on(const char *ip, const int *ports, int nports);

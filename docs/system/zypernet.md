@@ -29,7 +29,7 @@ For a wired match, select **USB Cable** on both handhelds. Use a data cable. The
 
 ## Join from a browser
 
-Choose **Phone or Computer**. Follow the connection steps on the host screen. On DS, scan the game QR code or enter the address and Game PIN. If the DS host shows a name, press **Y** for the IP address.
+Choose **Phone or Computer**. Follow the connection steps on the host screen. Scan the QR code, or enter the address that the screen shows. On Wi-Fi the address also asks for the **Game PIN**, which has four digits. The handheld's hotspot and the USB cable ask for no PIN. If the screen shows a name, press **Y** for the IP address.
 
 On Wi-Fi, the DS code opens `zyperos.com/play`. Most phones go straight on to the handheld's page. An iPhone with iOS 27 stays there, because Safari runs a page from a plain HTTP address without its compiler. The page connects directly to the handheld with an encrypted WebRTC channel. The website receives neither the game nor the code. After the first visit, the page also opens without internet.
 

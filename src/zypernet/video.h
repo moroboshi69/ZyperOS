@@ -16,7 +16,7 @@ typedef struct {
 	zn_pic_enc *enc;
 	uint8_t *out;
 	size_t   cap;
-	bool     reset, stream;
+	bool     reset;
 	uint32_t frame;                /* zero when no whole picture was ready */
 	uint32_t cost_us;
 	long     bytes;                /* zn_pic_encode's result */

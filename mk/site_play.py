@@ -21,6 +21,7 @@ cannot leave it undone without a failed build:
   i18n/<code>.js), demo.css comes after the page's style sheets and demo.js
   before play.js, and it asks search engines to leave it out
 - theme.css, the handheld's own look, is empty: the page's own colors
+- host.js, what the handheld plays, says a game whose picture it sends
 
 Every file a page here names has a version of its content in its address
 (?v=), as the landing page's own scripts have, and so has the page's address
@@ -42,7 +43,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PLAY = ROOT / "res/web/play"
 WORDS = ROOT / "res/web/i18n"
 DEMO = ROOT / "site/play-demo"
-CHANGED = ("frame.css", "theme.css")
+CHANGED = ("frame.css", "theme.css", "host.js")
 
 
 def fail(message):
@@ -103,6 +104,8 @@ def main():
         shutil.copyfile(f, out / f.name)
     shutil.copyfile(ROOT / "res/web/zyper.svg", out / "zyper.svg")
     (out / "theme.css").write_text("/* The demo has no handheld: the page's own colors */\n", encoding="utf-8")
+
+    (out / "host.js").write_text("window.ZYPERNET = { ds: false };\n", encoding="utf-8")
 
     css = (PLAY / "frame.css").read_text(encoding="utf-8")
     own = re.findall(r'@font-face \{\s*font-family: "ZyperOS";[^}]*\}\n', css)

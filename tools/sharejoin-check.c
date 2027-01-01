@@ -28,8 +28,7 @@ static int fails;
 /* ---- the radio, whose hotspot is the loopback ------------------------------ */
 static hotspot_state g_radio;
 
-bool hotspot_start_dns(bool own) { CHECK(own, "the share's hotspot answers its own DNS"); g_radio = HOTSPOT_STARTING; return true; }
-void hotspot_dns(bool own) { (void)own; }
+bool hotspot_start(void) { g_radio = HOTSPOT_STARTING; return true; }
 hotspot_state hotspot_poll(void)
 {
 	if (g_radio == HOTSPOT_UP) {

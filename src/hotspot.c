@@ -61,7 +61,7 @@ int         hotspot_phones(void)   { return g_phones; }
 
 static pid_t    g_hostapd, g_udhcpd;
 static int      g_ctrl = -1;
-static bool     g_own_dns = true;    /* this file answers the DNS */
+static bool     g_own_dns = true;    /* a phone's network, so this file answers the DNS */
 static bool     g_was_on;            /* the supplicant ran before us */
 static bool     g_asked;             /* this start looked at the Wi-Fi: no turn of it was under way */
 static bool     g_radio;             /* plat_wifi_radio_on was asked: its off is owed */
@@ -237,25 +237,16 @@ void hotspot_again(const char *ip)
 		fprintf(stderr, "hotspot: the phone stays on, it was to join again\n");
 }
 
-void hotspot_dns(bool own)
-{
-	static const uint8_t ip[4] = { 10, 42, 1, 1 };       /* CAPTIVE_ADDR */
-
-	/* Without its own DNS (a game's hotspot) port 53 is p2d's: no socket. */
-	g_own_dns = own;
-	if (!own) captivedns_close();
-	else if (g_state == HOTSPOT_UP && !captivedns_open(ip, 53))
-		fprintf(stderr, "hotspot: DNS on port 53: %s\n", strerror(errno));
-}
-
 /* The access point is up: its address, DNS and DHCP for the phones. */
 static void bring_up(void)
 {
+	static const uint8_t ip[4] = { 10, 42, 1, 1 };       /* CAPTIVE_ADDR */
 	char *dhcp[] = { (char *)UDHCPD, (char *)"-f", (char *)UDHCPD_CONF, NULL };
 
 	hotend_addr(WLAN, CAPTIVE_ADDR, true);
 	g_state = HOTSPOT_UP;
-	hotspot_dns(g_own_dns);
+	if (g_own_dns && !captivedns_open(ip, 53))
+		fprintf(stderr, "hotspot: DNS on port 53: %s\n", strerror(errno));
 	g_udhcpd = spawn(dhcp, DIR "/udhcpd.log");
 	if (g_udhcpd <= 0) {
 		fail("could not start udhcpd");
@@ -276,11 +267,9 @@ static bool ask_status(void)
 	return strstr(out, "state=ENABLED") != NULL;
 }
 
-bool hotspot_start(void) { return hotspot_start_dns(true); }
-
 static bool start(bool own_dns, const char *ssid, const char *pass);
 
-bool hotspot_start_dns(bool own_dns) { return start(own_dns, NULL, NULL); }
+bool hotspot_start(void) { return start(true, NULL, NULL); }
 
 bool hotspot_start_named(const char *ssid, const char *pass)
 {
@@ -595,11 +584,9 @@ void hotspot_stop(void)
 #else  /* the host build: no radio, no hotspot */
 
 void          hotspot_again(const char *ip) { (void)ip; }
-void          hotspot_dns(bool own) { (void)own; }
 bool          hotspot_restore_wifi(bool on) { (void)on; return false; }
 bool          hotspot_available(void) { return false; }
 bool          hotspot_start(void)     { return false; }
-bool          hotspot_start_dns(bool own_dns) { (void)own_dns; return false; }
 bool          hotspot_start_named(const char *ssid, const char *pass) { (void)ssid; (void)pass; return false; }
 hotspot_state hotspot_poll(void)      { return g_state; }
 void          hotspot_stop(void)      { g_state = HOTSPOT_OFF; }

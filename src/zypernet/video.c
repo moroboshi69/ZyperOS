@@ -33,11 +33,12 @@ static void *encode(void *arg)
 	unsigned w = 0, h = 0;
 	char byte;
 
+	(void)arg;
 #ifdef __linux__
 	/* Linux tracks niceness by thread. The socket loop already runs
 	 * below Diatom. Give it precedence over compression too. */
 	errno = 0;
-	if (nice(5) == -1 && errno) perror("p2d: video priority");
+	if (nice(5) == -1 && errno) perror("zypernet: video priority");
 #endif
 	for (;;) {
 		ssize_t n = recv(channel[1], &byte, 1, 0);
@@ -49,10 +50,7 @@ static void *encode(void *arg)
 			if (!zn_share_read(source, pixels, ZN_SHARE_SLOT_BYTES, &w, &h, &frame)) frame = 0;
 		}
 		if (frame) {
-			if (work.reset) {
-				if (work.stream) zn_pic_stream(work.enc);
-				else zn_pic_legacy(work.enc);
-			}
+			if (work.reset) zn_pic_reset(work.enc);
 			work.frame = frame;
 			work.bytes = zn_pic_encode(work.enc, pixels, w, h, frame, work.out, work.cap);
 			uint64_t us = clock_us() - start;

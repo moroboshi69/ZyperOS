@@ -1,25 +1,16 @@
 CHECKS += check-zypernet-stream
-#| p2d, player 2's server, on the host against a feed of frames over real sockets: the page, `/`
-#| and a phone's internet check sent to it, `/i18n.js` in the handheld's language or English;
-#| anything but a WebSocket request on `/p2ws` refused, and any Origin but the page's own; frames
-#| 30 a second and more while acked, never more than 2 unacked; the first guest told it is player 2
-#| with the NES's buttons (509) or the share's (`zn-feed --buttons`), its pad those buttons only,
-#| let go after a second of silence and when it leaves; a second told it is taken while the first
-#| plays on, and every newcomer told so even in a burst with no room to be told from; with
-#| `--players 3` two browsers as players 2 and 3, each its own pad, bit in `guests` and frames
-#| (unpacked to the feed's picture), a third taken, a freed port the next newcomer's; with `--moves`
-#| (a system after the NES) frames with moves and WIDE ones, each to the pixel what the feed drew,
-#| and with none the frames of more than 256 colors not sent and no new flag written; a guest
-#| silent 5 s with a frame unacked dropped and one that acks kept; pings answered, a message the
-#| page never sends closing it; the share removed, its magic cleared or a SIGTERM, the guest told
-#| the game ended and p2d gone within a second, and gone with 1 after 5 s with no share; the DNS
-#| answer; `zn-feed`'s buttons, players and `--rgba` frames; with `--pin` (the network) the PIN
-#| asked first, nothing to or from a browser before the right one, a wrong one told the tries left,
-#| an address that waits 30 s after five in a row (the right PIN then too) while another address
-#| plays and has its own count (`tools/zypernet/door-check.c`, several addresses at once), no PIN taken
-#| after ten in all for the PIN, from any addresses, 30 s later too, that count kept in `--wrong`'s
-#| file and a p2d started again going on from it (a stop and a start gives no new count), a
-#| browser silent at the door closed after 5 s, no PIN in the log, and with no `--pin` an `N` is
-#| nothing.
-#| ZyperNet tests cover independent audio and video requests, resume during pause, quick taps,
-#| idle connections, a stalled decoder and a return to the legacy protocol.
+#| A browser as the second player of a running game (`src/zypernet/stream.c`), on the host against a feed of frames over
+#| real sockets: no picture before the page asks; frames 30 a second and more while acked, never more than 2 unacked; the
+#| first guest told it is player 2 with the NES's buttons (509) or the share's (`zn-feed --buttons`), its pad those
+#| buttons only, let go after a second of silence and when it leaves; a second told it is taken while the first plays on;
+#| with `--players 3` two browsers as players 2 and 3, each its own pad, bit in `guests` and frames (unpacked to the feed's
+#| picture), a third taken, a freed port the next newcomer's; frames with moves and WIDE ones, each to the pixel what the
+#| feed drew; a guest silent 5 s with a frame unacked dropped and one that acks kept; a page opened twice on one phone; a
+#| game that stands still dropping nobody; pings answered, a message the page never sends closing it; the share removed,
+#| its magic cleared, a SIGTERM or the launcher gone, the guest told the game ended or stopped and the program gone within
+#| a second, and after 5 s with no share; sound and pictures asked for apart by each guest; the Nintendo 64's axes, quick
+#| taps and picture; `zn-feed`'s buttons, players and `--rgba` frames; some 20 wakeups a second with nobody there.
+
+check-zypernet-stream: $(if $(ZN_TLS),$(ZN_OUT)/zypernet $(ZN_OUT)/zn-feed)
+	@if [ -n "$(ZN_TLS)" ]; then python3 -B $(ZN_LAB)/stream-check.py; \
+	else echo "skipped: the browser's picture and sound, OpenSSL and liblzma required"; fi

@@ -88,7 +88,6 @@ ELSEWHERE = {
 # Files that become or start a program: each forks first, and the launcher stays
 FORKS = {"bt.c", "crashcode.c", "hotspot.c", "logpack.c", "net.c", "platform.c", "spawn.c", "spawnread.c", "sshlink.c",
          "device/rg35xxsp.c", "device/usbhost.c", "mp4d/mp4d.c",
-         "multiplayer.c",             # only the broker in the child, checked below
          "phoneclient.c"}             # the DHCP client of a phone on the cable, with no screen
 PROGRAM = re.compile(r"\b(exec[vl]p?e?|system|popen|posix_spawnp?)\s*\(")
 # Files that start a program through spawn.c's helpers, and why none of those
@@ -106,7 +105,8 @@ STARTS = {
     "main.c": "the updater and the crash's record, both with no screen",
     "mp4c.c": "MP4's player, which has sound and no screen",
     "platform.c": "plat_spawn_detached itself, for the others here",
-    "player2.c": "Player 2's page server",
+    "multiplayer.c": "ZyperNet's program, which has no screen: nothing else, checked below",
+    "player2.c": "ZyperNet's program again, as the server of Player 2's page",
     "shelf_draw.c": "the quick loader's first use of its file (the R36S), with no screen",
     "shareview_screen.c": "the share's own senders",
     "sysrec.c": "the capture and a recording's encoder, both with no screen",
@@ -226,7 +226,7 @@ def prove(real):
         ("clock_screen.c", "\nstatic void planted(void) { popen(\"x\", \"r\"); }\n", "a program started by popen()"),
         ("clock_screen.c", "\nstatic void planted(char **argv) { spawn_child(argv); }\n", "a program started by spawn.c's helper from a new file"),
         ("resident.c", "\nstatic void planted(char **argv) { diatom_spawn(argv); }\n", "a new caller of diatom_spawn"),
-        ("multiplayer.c", "\nstatic void planted(void) { system(\"x\"); }\n", "a second program in the broker's file"),
+        ("multiplayer.c", "\nstatic void planted(void) { system(\"x\"); }\n", "a second program in the file that starts ZyperNet's"),
         ("clock_screen.c", "\nstatic void planted(void) { screenshare_stop(); }\n", "a share ended past screenshare_leave"),
         ("clock.h", "\nstatic inline void planted(void) { plat_backlight(false, \"in a header\"); }\n", "a way out in a header"),
     ]
@@ -268,9 +268,9 @@ def prove(real):
             ("src/multiplayer_screen.c", "mp_end(&room->session);", "screenshare_leave(SCREENSHARE_WAY_NO_SIGN);\n\tmp_end(&room->session);", "a cancelled room ending a share"),
             ("src/resident.c", "return plat_spawn_detached_pid(argv, NULL, P_ROOT);", "return plat_run(argv, NULL, P_ROOT);", "a foreground restart without the mixer"),
             ("src/resident.c", "return plat_spawn_detached_pid(argv, extra, P_ROOT);", "return plat_run(argv, extra, P_ROOT);", "a foreground restart with the mixer"),
-            ("src/multiplayer.c", "if (!s->pid) {", "if (s->pid) {", "the launcher itself replaced by the broker"),
-            ("src/multiplayer.c", "\t\texecv(exe, args);", "\t}\n\texecv(exe, args);\n\t{", "the broker started outside the child"),
-            ("src/multiplayer.c", '!path(exe, sizeof exe, root, "zypernet")', '!path(exe, sizeof exe, root, "diatom")', "the broker replaced by a program with a display"),
+            ("src/multiplayer.c", "spawn_talk(args, &s->fd)", "execv(exe, args)", "the launcher itself replaced by ZyperNet's program"),
+            ("src/spawn.c", "\tif (pid > 0) return (long)pid;\n", "", "a program of spawn.c started outside the child"),
+            ("src/multiplayer.c", '!path(exe, sizeof exe, root, "zypernet")', '!path(exe, sizeof exe, root, "diatom")', "ZyperNet's program replaced by one with a display"),
             ("diatom/port/pixel2.c", "recplane_show(", "recplane_none(", "a Diatom port that puts no pill beside the frame"),
             ("diatom/port/pixel2.c", "\n\trec_beside();", "\n", "a Diatom port that never turns to it"),
             ("diatom/port/rec_host.h", "diatom_port_rec_share", "diatom_port_rec_other", "a Diatom port that does not take a share's word"),
@@ -434,15 +434,19 @@ check([x.strip() for x in spawn if re.search(r"\bplat_(run|spawn)\w*\s*\(", x)] 
 check(not re.findall(r"\bscreenshare_leave\s*\(", "\n".join(files["multiplayer_screen.c"] + files["multiplayer_local.c"])),
       "a match of two handhelds keeps a share, as any game does")
 
-# The broker serves the connection. Its child alone execs and the parent
-# keeps the display, including while the players may still cancel.
+# ZyperNet's program serves the connection. spawn_talk gives it a process of
+# its own (spawn.c's child, whose parent returns before the exec), so the
+# launcher keeps the display, including while the players may still cancel.
 broker = body("multiplayer.c", "mp_begin_indexed")
-child = at(broker, "if (!s->pid) {")
-check([x.strip() for x in files["multiplayer.c"] if PROGRAM.search(x)] == ["execv(exe, args);"] and
+beside = body("spawn.c", "child")
+check(not [x for x in files["multiplayer.c"] if PROGRAM.search(x)] and
+      len(re.findall(r"\bspawn_\w+\s*\(", "\n".join(files["multiplayer.c"]))) == 1 and
       -1 < at(broker, '!path(exe, sizeof exe, root, "zypernet")') < at(broker, "args[n++] = exe;") <
-      at(broker, "s->pid = fork();") < child < at(broker, "execv(exe, args);") <
-      at(broker, "_exit(127);") < child + at(broker[child:], "}") < at(broker, "s->fd = pair[0];"),
-      "multiplayer.c runs only the ZyperNet broker in the child and keeps the launcher on the screen")
+      at(broker, "spawn_talk(args, &s->fd)"),
+      "multiplayer.c starts only ZyperNet's program, by spawn_talk")
+check(-1 < at(beside, "pid = fork();") < at(beside, "if (pid > 0) return (long)pid;") < at(beside, "execv(argv[0], argv);") and
+      "_exit(127);" in beside[at(beside, "execv(argv[0], argv);") + 1] and at(body("spawn.c", "spawn_talk"), "pid = child(argv, -1, pair[1]);") >= 0,
+      "spawn_talk's program runs in a child, and the launcher stays on the screen")
 
 
 for key, places in sorted(seen.items()):
@@ -490,7 +494,7 @@ for name, lines in sorted(files.items()):
     # file that calls one is looked at once by a person, and listed.
     # (spawn_capture is not among them: it runs a tool and waits for what it
     # says, with the launcher on the screen all the while.)
-    if name.endswith(".c") and name != "spawn.c" and any(re.search(r"\b(plat_spawn_detached|spawn_child|spawn_detached(_with)?)\(", x) for x in lines):
+    if name.endswith(".c") and name != "spawn.c" and any(re.search(r"\b(plat_spawn_detached|spawn_child|spawn_talk|spawn_detached(_with)?)\(", x) for x in lines):
         check(name in STARTS, "%s starts a program by spawn.c: %s" % (name, STARTS[name]) if name in STARTS else
               "%s starts a program by spawn.c, and is not in this check's STARTS: does that program take the screen?" % name)
     if name not in ("screenshare.c", "sharetv.c", "shareview_screen.c", "screenshare.h", "sharetv.h", "shareview_screen.h"):

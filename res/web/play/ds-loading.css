@@ -75,7 +75,7 @@
 @media (prefers-reduced-motion: reduce) {
 	#dsactivity i { animation: none; }
 }
-#dsjoin.dsproblem #dsline, #dsjoin[data-stage="auth"] #dsline { color: var(--warning); }
+#dsjoin.dsproblem #dsline { color: var(--warning); }
 #dspercent, #dsbytes {
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
@@ -106,13 +106,10 @@
 	color: var(--text-dim);
 }
 #dsjoin #dsprivate { margin: 14px 0 0; font-size: var(--fs-meta); color: var(--text-dim); text-wrap: pretty; }
-#dsjoin .boxes { margin-top: 14px; }
-#dsjoin #dscode { max-width: none; }
 @media (max-width: 360px), (max-height: 360px) {
 	#dsjoin .panel { padding: 16px; }
 	#dsheading { gap: 12px; }
 	#dsheading .zy { width: 45px; height: auto; }
 	#dsjoin #dstitle { font-size: 18px; }
 	#dsbody { margin-top: 14px; padding-top: 12px; }
-	#dsjoin #dscode { height: 44px; font-size: 21px; }
 }

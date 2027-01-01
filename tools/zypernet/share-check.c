@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* src/zypernet/gameshare.h: Diatom's frames to p2d, and p2d's pads back. Runs the writer
+/* src/zypernet/gameshare.h: Diatom's frames to ZyperNet, and ZyperNet's pads back. Runs the writer
  * and the reader against each other on one malloc'd block, and holds the
  * header's layout to the offsets the Python checks map it by. */
 #include <pthread.h>
@@ -215,7 +215,7 @@ static void pad_edges(void)
 	free(hd);
 }
 
-/* The rule for what SETPLAYER2 asks, which Diatom applies and p2d and the
+/* The rule for what SETPLAYER2 asks, which Diatom applies and ZyperNet and the
  * feed apply again to what they read */
 static void buttons_and_players(void)
 {
@@ -299,7 +299,7 @@ static void slow_reader_costs_nothing(void)
 	free(g_slow.base);
 }
 
-/* The sound's ring: what Diatom writes is what p2d reads, as mono, in
+/* The sound's ring: what Diatom writes is what ZyperNet reads, as mono, in
  * order, across the ring's end; a reader that is late skips to now and says
  * so; and the writer never waits for one */
 static void sound_ring(void)

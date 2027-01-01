@@ -314,7 +314,7 @@ Yes where NES Player 2 is (the profile's `player2`) and a Super Nintendo game wa
 
 The image includes GPU frame capture and the phone controller server. Video requires a game frame up to 640 × 480.
 
-- GKD Pixel 2, TrimUI Brick, TrimUI Smart Pro, R36S, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X, R36 Ultra, R36 Pro, RX6H, K36, R36XX: Diatom can copy GPU frames for `p2d`
+- GKD Pixel 2, TrimUI Brick, TrimUI Smart Pro, R36S, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X, R36 Ultra, R36 Pro, RX6H, K36, R36XX: Diatom can copy GPU frames for `zypernet`
 
 </details>
 

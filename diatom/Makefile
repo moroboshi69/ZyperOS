@@ -1202,7 +1202,7 @@ check-cardframe:
 .PHONY: check-cardframe
 
 # NES player 2 end to end (src/player2.h): the frames in the shared file,
-# ports 1 to 3 from the pads p2d writes, within the system's buttons and
+# ports 1 to 3 from the pads ZyperNet writes, within the system's buttons and
 # players as SETPLAYER2 says them, the pads let go when the beat stops, the
 # file gone at every end. On check-stateplane's terms: a few seconds, the
 # stub core, skipped unbuilt.

@@ -10,22 +10,20 @@
 #include "../src/webway.h"
 
 static hotspot_state state;
-static int starts, stops, changes, fails, names, phones, cables, plugs;
-static bool dns, refuse;
+static int starts, stops, fails, names, phones, cables, plugs;
+static bool refuse;
 static const char *net = "";
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL at %d: %s\n", __LINE__, #x); fails++; } } while (0)
 
 hotspot_state hotspot_poll(void) { return state; }
-bool hotspot_start_dns(bool own)
+bool hotspot_start(void)
 {
 	starts++;
 	if (refuse) return false;
 	state = HOTSPOT_STARTING;
-	dns = own;
 	return true;
 }
-void hotspot_dns(bool own) { changes++; dns = own; }
 void hotspot_stop(void) { stops++; state = HOTSPOT_OFF; }
 const char *hotspot_addr(void) { return CAPTIVE_ADDR; }
 int hotspot_phones(void) { return phones; }
@@ -49,7 +47,7 @@ static void ways(void)
 
 	starts = stops = 0;
 	state = HOTSPOT_OFF;
-	CHECK(webway_open(&w, HOT_FILES, WEBWAY_HOTSPOT) && webway_starting(&w) && starts == 1 && dns);
+	CHECK(webway_open(&w, HOT_FILES, WEBWAY_HOTSPOT) && webway_starting(&w) && starts == 1);
 	phones = -1;                    /* hostapd has not said */
 	webway_poll(&w);
 	CHECK(webway_starting(&w) && !names && !w.came_up && !webway_phones(&w));
@@ -132,25 +130,25 @@ int main(void)
 	CHECK(!hotspot_acquire(HOT_WATCH) && !hotspot_in_use());
 	refuse = false;
 	starts = 0;
-	CHECK(hotspot_acquire(HOT_WATCH) && starts == 1 && dns);
-	CHECK(hotspot_acquire(HOT_FILES) && starts == 1 && dns);
+	CHECK(hotspot_acquire(HOT_WATCH) && starts == 1);
+	CHECK(hotspot_acquire(HOT_FILES) && starts == 1);
 	state = HOTSPOT_UP;
 	hotspot_release(HOT_FILES);
-	CHECK(hotspot_in_use() && !stops && dns);
-	CHECK(hotspot_acquire(HOT_PLAYER) && !dns && starts == 1);
+	CHECK(hotspot_in_use() && !stops);
+	CHECK(hotspot_acquire(HOT_PLAYER) && starts == 1);
 	CHECK(!hotspot_acquire(HOT_FILES));  /* both need port 80 */
 	hotspot_release(HOT_FILES);
-	CHECK(!stops && !dns);
+	CHECK(!stops);
 	hotspot_release(HOT_PLAYER);
-	CHECK(hotspot_in_use() && !stops && dns && changes == 2);
+	CHECK(hotspot_in_use() && !stops);
 	hotspot_release(HOT_WATCH);
 	CHECK(stops == 1 && !hotspot_in_use());
 	/* Reverse order, and a failed radio while two users remain. */
-	CHECK(hotspot_acquire(HOT_PLAYER) && !dns);
+	CHECK(hotspot_acquire(HOT_PLAYER));
 	state = HOTSPOT_UP;
-	CHECK(hotspot_acquire(HOT_WATCH) && !dns);
+	CHECK(hotspot_acquire(HOT_WATCH));
 	hotspot_release(HOT_WATCH);
-	CHECK(!dns && stops == 1 && hotspot_in_use());
+	CHECK(stops == 1 && hotspot_in_use());
 	hotspot_release(HOT_PLAYER);
 	CHECK(stops == 2);
 	CHECK(hotspot_acquire(HOT_FILES) && hotspot_acquire(HOT_WATCH));

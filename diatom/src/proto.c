@@ -843,7 +843,7 @@ diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running)
 		 * is done, SAVE taking preview= too. A launcher that sees proto=12
 		 * knows the hotkeys are not there to promise. */
 		/* proto=14 adds NES player 2: SETPLAYER2 on=1 while a game runs puts
-		 * its frames in a file p2d maps too and reads port 1 from it
+		 * its frames in a file ZyperNet maps too and reads port 1 from it
 		 * (player2.h), answered PLAYER2. Additive: an old Diatom ignores
 		 * SETPLAYER2 and never answers it, so the launcher's start waits
 		 * out its half second for PLAYER2 and fails cleanly, telling it

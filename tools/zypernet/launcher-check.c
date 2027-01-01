@@ -22,6 +22,7 @@
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "launcher:%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 #define LOOP "127.0.0.1"
 #define PRINT "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+#define KEY "1234567890abcdef1234567890abcdef"
 
 static char root[] = "/tmp/zn-launch.XXXXXX";
 static char helper[128], cores[128], core[256], first[256], second[256];
@@ -308,8 +309,10 @@ static void room_session(bool nearby)
 	stop(&host);
 }
 
-/* The launcher starts the real web broker without a core on the guest
- * or an input slot on the host. No DS or browser runs in this test. */
+/* The launcher starts the real server of a browser's DS, without a core on
+ * the guest or an input slot on the host. No DS or browser runs here. On the
+ * network that the handheld has joined it asks who comes. On the handheld's
+ * own hotspot and on the cable nobody is asked. */
 static void phone_server(void)
 {
 	mp_route route = { .web = root, .label = "Sky Racers", .lang = "en" };
@@ -321,11 +324,18 @@ static void phone_server(void)
 	expect(&host, MP_SCAN);
 	CHECK(host.port == (unsigned)atoi(getenv("ZN_TEST_PORT")));
 	char target[96];
-	snprintf(target, sizeof target, "http://127.0.0.1:%u/ds/#", host.port);
+	snprintf(target, sizeof target, "http://127.0.0.1:%u/play/#", host.port);
 	CHECK(!strncmp(host.url, target, strlen(target)) && strlen(host.url) == strlen(target) + 32);
-	CHECK(strlen(host.pin) == 8 && !mp_accept(&host));
+	CHECK(strlen(host.pin) == 4 && strspn(host.pin, "0123456789") == 4 && !mp_accept(&host));
 	stop(&host);
 	CHECK(!host.url[0] && !host.pin[0]);
+	route.open = true;
+	choose_port();
+	CHECK(mp_begin_indexed(&host, root, true, "NDS", first, LOOP, NULL, NULL, NULL, &route));
+	expect(&host, MP_SCAN);
+	snprintf(target, sizeof target, "http://127.0.0.1:%u/play/", host.port);
+	CHECK(!strcmp(host.url, target) && !host.pin[0]);
+	stop(&host);
 	fixture(first, 1, false);
 	CHECK(!unlink(first));
 }
@@ -337,11 +347,11 @@ static void phone_lobby(void)
 	int pair[2];
 	CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
 	mp_session s = { .phone = true, .host = true, .fd = pair[0], .ip = LOOP, .profile = mp_system("NDS") };
-	const char *web = "PORT 80\nWEB 1234567890abcdef1234567890abcdef 12345678\n";
+	const char *web = "PORT 80\nDOOR 1234567890abcdef1234567890abcdef 1234 0\n";
 	CHECK(write(pair[1], web, strlen(web)) == (ssize_t)strlen(web));
 	mp_poll(&s);
-	CHECK(s.stage == MP_SCAN && !strcmp(s.pin, "12345678"));
-	CHECK(!strcmp(s.url, "http://127.0.0.1/ds/#1234567890abcdef1234567890abcdef"));
+	CHECK(s.stage == MP_SCAN && !strcmp(s.pin, "1234"));
+	CHECK(!strcmp(s.url, "http://127.0.0.1/play/#1234567890abcdef1234567890abcdef"));
 	CHECK(!*s.secure); /* a broker without the data channel */
 	char address[64];
 	mp_address(&s, "zyperos.local", address, sizeof address);
@@ -351,23 +361,36 @@ static void phone_lobby(void)
 	s.port = 56396;
 	mp_address(&s, "zyperos-2.local", address, sizeof address);
 	CHECK(!strcmp(address, "http://zyperos-2.local:56396"));
-	CHECK(write(pair[1], "PINOFF\n", 7) == 7);
+	CHECK(write(pair[1], "WRONG 4\n", 8) == 8);
+	mp_poll(&s);
+	CHECK(s.stage == MP_SCAN && !strcmp(s.pin, "1234") && *s.url);
+	/* A browser that goes before the host has answered: the next one may come
+	 * by the same code, and the host's answer to the first is not for it */
+	CHECK(write(pair[1], "JOINED\nSEND 1024\n", 17) == 17);
+	mp_poll(&s);
+	CHECK(s.stage == MP_SEND && s.bytes == 1024);
+	CHECK(write(pair[1], "LEFT\n", 5) == 5);
+	mp_poll(&s);
+	char replies[16];
+	CHECK(s.stage == MP_SCAN && !s.bytes && !strcmp(s.pin, "1234") && *s.url);
+	CHECK(read(pair[1], replies, sizeof replies) == 6 && !memcmp(replies, "AGAIN\n", 6));
+	CHECK(write(pair[1], "WRONG 5\n", 8) == 8);
 	mp_poll(&s);
 	CHECK(s.stage == MP_SCAN && !*s.pin && *s.url);
 	CHECK(write(pair[1], "JOINED\nSEND 1024\n", 17) == 17);
 	mp_poll(&s);
-	CHECK(!*s.url && !*s.pin && s.stage == MP_SEND);
+	CHECK(s.stage == MP_SEND);
 	restart_question(&s);
 	CHECK(!mp_countdown(&s, 90000, true, true) && !s.counting);
 	CHECK(mp_accept(&s) && s.stage == MP_TRANSFER);
 	CHECK(write(pair[1], "LOBBY NDS\n", 10) == 10);
 	mp_poll(&s);
+	CHECK(!*s.url && !*s.pin);
 	uint32_t at = UINT32_MAX - 500;
 	CHECK(s.stage == MP_LOBBY && !mp_countdown(&s, at - 4000, false, true));
 	CHECK(!mp_countdown(&s, at, true, false) && !mp_countdown(&s, at + DS_MS_HOLD_DEMO - 1, true, false));
 	CHECK(mp_countdown(&s, at + DS_MS_HOLD_DEMO, true, false));
 	CHECK(s.stage == MP_START && !mp_countdown(&s, 8000, true, false));
-	char replies[8];
 	CHECK(read(pair[1], replies, sizeof replies) == 8 && !memcmp(replies, "YES\nYES\n", 8));
 	CHECK(write(pair[1], "READY NDS\n", 10) == 10);
 	mp_poll(&s);
@@ -391,14 +414,15 @@ static void phone_lobby(void)
 static void secure_code(void)
 {
 	static const char *const bad[] = {
-		"PORT 80\nDIRECT 0 " PRINT "\n", "PORT 80\nDIRECT 65536 " PRINT "\n", "PORT 80\nDIRECT 9 " PRINT "0\n",
-		"PORT 80\nDIRECT 9 0123\n", "PORT 80\nDIRECT 9 x" PRINT "\n",
-		"PORT 80\nDIRECT 9 " PRINT "\nWEB 1234567890abcdef1234567890abcdef 12345678\nKEPT 10.42.1.23 x\n",
+		"PORT 80\nDIRECT 0 " PRINT " " KEY "\n", "PORT 80\nDIRECT 65536 " PRINT " " KEY "\n",
+		"PORT 80\nDIRECT 9 " PRINT "0 " KEY "\n", "PORT 80\nDIRECT 9 " PRINT " " KEY "0\n",
+		"PORT 80\nDIRECT 9 0123 " KEY "\n", "PORT 80\nDIRECT 9 x" PRINT " " KEY "\n", "PORT 80\nDIRECT 9 " PRINT "\n",
+		"PORT 80\nDIRECT 9 " PRINT " " KEY "\nDOOR " KEY " 1234 0\nKEPT 10.42.1.23 x\n",
 	};
 	int pair[2];
 	CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
 	mp_session s = { .phone = true, .host = true, .fd = pair[0], .ip = "192.168.1.42", .way = MP_HOTSPOT_WAY, .profile = mp_system("NDS") };
-	const char *web = "PORT 80\nDIRECT 56396 " PRINT "\nWEB 1234567890abcdef1234567890abcdef 12345678\n";
+	const char *web = "PORT 80\nDIRECT 56396 " PRINT " " KEY "\nDOOR " KEY " 1234 0\n";
 	CHECK(write(pair[1], web, strlen(web)) == (ssize_t)strlen(web));
 	mp_poll(&s);
 	CHECK(s.stage == MP_SCAN && !s.asked);
@@ -410,9 +434,12 @@ static void secure_code(void)
 	CHECK(write(pair[1], "KEPT 10.42.1.23\n", 16) == 16);
 	mp_poll(&s);
 	CHECK(s.stage == MP_SCAN && !strcmp(s.again, "10.42.1.23"));
-	CHECK(write(pair[1], "JOINED\n", 7) == 7);
+	CHECK(write(pair[1], "JOINED\nSEND 1024\n", 17) == 17);
 	mp_poll(&s);
-	CHECK(!*s.secure && !*s.url && !*s.pin);
+	CHECK(*s.secure && mp_accept(&s)); /* it can still leave, and the next one come by this code */
+	CHECK(write(pair[1], "LOBBY NDS\n", 10) == 10);
+	mp_poll(&s);
+	CHECK(s.stage == MP_LOBBY && !*s.secure && !*s.url && !*s.pin);
 	close(pair[1]);
 	mp_end(&s);
 	for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
@@ -470,7 +497,7 @@ static void hints(void)
 
 int main(int argc, char **argv)
 {
-	if (argc > 1 && (!strcmp(argv[1], "--host") || !strcmp(argv[1], "--join") || !strcmp(argv[1], "--phone"))) return broker(argc, argv);
+	if (argc > 1 && (!strcmp(argv[1], "--host") || !strcmp(argv[1], "--join") || !strcmp(argv[1], "--browser"))) return broker(argc, argv);
 	char self[PATH_MAX], path[PATH_MAX];
 	CHECK(argc == 2 && realpath(argv[0], self) && realpath(argv[1], path));
 	CHECK(!setenv("ZN_TEST_EXECUTABLE", path, 1) && mkdtemp(root));

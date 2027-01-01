@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Frames into a player 2 share file, as Diatom writes them in a game, for
- * p2d's checks (tools/zypernet/stream-check.py, and the play page's).
+ * ZyperNet's checks (tools/zypernet/stream-check.py, and the play page's).
  *
  *     zn-feed --share PATH [--fps 60] [--rgba FILE] [--frames N]
  *              [--buttons MASK] [--players N] [--sound RATE]
@@ -8,7 +8,7 @@
  * The file is made as Diatom makes it (diatom/src/player2.c): a new file of
  * ZN_SHARE_SIZE, the system's buttons and players (as SETPLAYER2's buttons= and
  * players= would set them: MASK in hex 0x... or decimal, the NES's 0x01FD
- * and 2 by default), the version and then the magic written last, so p2d
+ * and 2 by default), the version and then the magic written last, so ZyperNet
  * never sees a half-made one. Then a frame every 1/fps s, with zn_share_write.
  *
  * Without --rgba the frames are drawn: 256x240, a few colors and a box that

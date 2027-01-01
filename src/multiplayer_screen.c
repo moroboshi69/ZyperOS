@@ -10,6 +10,7 @@
 #include "devmode_screen.h"
 #include "ds/pixelmark.h"
 #include "keyhints.h"
+#include "sharefront.h"
 #include "shareusb.h"
 #include "player2.h"
 #include "game_menu.h"
@@ -221,10 +222,9 @@ static void phone_code(app *a, const mp_session *s, const mp_way *w)
 {
 	char address[64];
 	const bool pin = s->pin[0] != 0;
-	/* A DS takes no second browser once its PIN is used. A streamed game
-	 * has no PIN on the handheld's own network or on the cable, so its
-	 * address alone opens the page there. */
-	const bool typed = pin || !by_radio(s);
+	/* On the handheld's own network and on the cable there is no PIN, and the
+	 * address alone opens the page. On Wi-Fi with none left only the code does. */
+	const bool typed = pin || w->hot || w->cable;
 	const bool secure = s->secure[0] && (s->way == MP_NETWORK_WAY || s->asked);
 	mp_address(s, w->numeric ? NULL : w->name, address, sizeof address);
 	key_hint keys[2];
@@ -481,7 +481,7 @@ static void code_keys(app *a, const mp_session *s, mp_way *w, bool shown)
 		if (hotspot_phones() <= 0 && !(shown && a->in.pressed[IN_ACCEPT])) return;
 		w->network = false;
 		uisound_play(DS_SOUND_ACCEPT);
-	} else if (shown && w->name && a->in.pressed[IN_Y] && (s->pin[0] || !by_radio(s))) {
+	} else if (shown && w->name && a->in.pressed[IN_Y] && (s->pin[0] || w->hot || w->cable)) {
 		w->numeric = !w->numeric;
 		uisound_play(DS_SOUND_MOVE);
 	}
@@ -541,10 +541,14 @@ static bool session(app *a, const mp_under *under, mp_room *keep, bool host, int
 			if (!hot && !usb && !webway_net_addr(self, sizeof self)) {
 				s.stage = MP_ERROR;
 				s.error = MP_NETWORK;
-			} else if (mp_begin_indexed(&s, P_ROOT, host, tag, rom, self, peer, library_index, a, route) && host) {
-				snprintf(s.title, sizeof s.title, "%s", title);
-				s.way = usb ? MP_CABLE_WAY : hot ? MP_HOTSPOT_WAY : MP_NETWORK_WAY;
-				if (phone) claim = mdns_take_idle_on(iface, self, !usb);
+			} else {
+				/* The page wants port 80: Share Screen's door on it shuts first */
+				if (phone) sharefront_let_go();
+				if (mp_begin_indexed(&s, P_ROOT, host, tag, rom, self, peer, library_index, a, route) && host) {
+					snprintf(s.title, sizeof s.title, "%s", title);
+					s.way = usb ? MP_CABLE_WAY : hot ? MP_HOTSPOT_WAY : MP_NETWORK_WAY;
+					if (phone) claim = mdns_take_idle_on(iface, self, !usb);
+				}
 			}
 		}
 		mp_poll(&s);
@@ -683,7 +687,7 @@ static bool handhelds(app *a, const mp_under *under, mp_room *keep, const system
 		char endpoint[22] = {0}, invite[9] = {0};
 		mp_route route = { .nearby = !phone && (way == 0 || way == 2),
 		                   .label = game ? game->title : NULL,
-		                   .web = phone ? P_WEB : NULL, .lang = lang_code(i18n_lang()) };
+		                   .web = phone ? P_WEB : NULL, .lang = lang_code(i18n_lang()), .open = way != 0 };
 		if (way == 3) {
 			/* No public service or automatic outgoing connections. A private
 			 * server may be preconfigured for the two test devices. */
@@ -924,17 +928,17 @@ static const char *resources(const system_cfg *sys, mp_action action)
 {
 	const mp_profile *p = mp_system(sys->tag);
 	bool radio = p && p->transport == MP_RADIO;
-	bool network = action == MP_HANDHELDS || radio;
 	if (action == MP_PAD && plat_usb_pad() <= 0) return T(S_PLAYER2_USB_NONE);
 	if (!p || !core_ready(sys, p->core) || !plat_resident_temporary() ||
-	    (network && (!installed(P_ROOT, "zypernet", X_OK) || !(radio ? plat_resident_radio() : plat_resident_match()))))
+	    ((action == MP_HANDHELDS || action == MP_WEB || radio) && !installed(P_ROOT, "zypernet", X_OK)) ||
+	    (radio ? !plat_resident_radio() : action == MP_HANDHELDS && !plat_resident_match()))
 		return T(S_MULTIPLAYER_UNAVAILABLE);
 	if (action == MP_WEB) {
 		if (!installed(P_WEB, "play/index.html", R_OK)) return T(S_MULTIPLAYER_UNAVAILABLE);
 		if (radio) {
 			if (!installed(P_WEB, "ds/ds.js", R_OK) || !installed(P_WEB, "ds/ds.wasm", R_OK))
 				return T(S_MULTIPLAYER_UNAVAILABLE);
-		} else if (!plat_player2() || !installed(P_ROOT, "p2d", X_OK)) return T(S_MULTIPLAYER_UNAVAILABLE);
+		} else if (!plat_player2()) return T(S_MULTIPLAYER_UNAVAILABLE);
 	}
 	if (link_medium_now() != LINK_NONE || p2_link_on() != P2_NO_LINK) return T(S_MULTIPLAYER_BUSY);
 	return NULL;
@@ -971,24 +975,24 @@ static bool prepare_stream(app *a, SDL_Texture *bg, webway *w, bool *power)
 	return ready;
 }
 
-/* A browser in a game of this handheld: p2d streams the game's picture, so
+/* A browser in a game of this handheld: ZyperNet streams the game's picture, so
  * no copy leaves and there is nothing to agree to. Player 2 (src/p2.h) owns
  * the link. The pages are the same, filled from what it does. */
 static void stream_read(mp_session *s, mp_way *w)
 {
 	const p2_state st = p2_state_now();
 	const p2_link on = p2_link_on();
-	const char *addr = p2_addr(), *code = p2_join_code();
+	const char *addr = p2_addr();
 
 	w->hot = on == P2_HOTSPOT;
 	w->cable = on == P2_CABLE;
 	w->waits = st == P2_WAITING && !*addr;
 	w->joins = on == P2_NETWORK ? player2_way_net() : NULL;
 	w->name = *addr ? mdns_ready_name_on(w->cable ? "usb0" : "wlan0", addr) : NULL;
-	s->port = 80;
+	s->port = (unsigned)p2_port();
 	snprintf(s->ip, sizeof s->ip, "%s", addr);
-	snprintf(s->url, sizeof s->url, "%s", *code ? code : p2_join_url());
-	snprintf(s->pin, sizeof s->pin, "%s", *code ? p2_pin() : "");
+	snprintf(s->url, sizeof s->url, "%s", p2_join_code());
+	snprintf(s->pin, sizeof s->pin, "%s", p2_pin());
 	if (st == P2_CONNECTED) {
 		if (s->stage != MP_LOBBY) s->counting = false;
 		s->stage = MP_LOBBY;
@@ -1338,9 +1342,9 @@ void multiplayer_shot(app *a, const char *kind)
 		s.port = 80;
 		w.numeric = !strcmp(kind, "manual");
 		snprintf(s.ip, sizeof s.ip, "%.15s", pose_name("192.168.1.42"));
-		snprintf(s.url, sizeof s.url, "%s", pose_name("http://192.168.1.42/ds/#0123456789abcdef0123456789abcdef"));
+		snprintf(s.url, sizeof s.url, "%s", pose_name("http://192.168.1.42/play/#0123456789abcdef0123456789abcdef"));
 		snprintf(s.secure, sizeof s.secure, "%s", pose_name(MP_PAGE "AQYAwKgBKgBQ3EwBI0VniavN7wEjRWeJq83vASNFZ4mrze8BI0VniavN7wEjRWeJq83vASNFZ4mrze8"));
-		snprintf(s.pin, sizeof s.pin, "%.4s%.4s", pose_code("4015"), pose_code("8247"));
+		snprintf(s.pin, sizeof s.pin, "%.4s", pose_code("4071"));
 	}
 	/* ds- and n64-: a browser on each way, step by step, where the game's
 	 * picture goes to it and where it runs the second DS */
@@ -1362,13 +1366,11 @@ void multiplayer_shot(app *a, const char *kind)
 		w.playing = strstr(step, "playing") != NULL;
 		if (!strcmp(step, "returns")) { s.stage = MP_WAIT; w.waits = true; w.joins = pose_name("MyHome"); }
 		if (!strcmp(step, "lost")) { s.stage = MP_ERROR; s.error = MP_NETWORK; }
-		/* A streamed game has its PIN on Wi-Fi alone (src/p2.h) */
+		/* A PIN on Wi-Fi alone (src/zypernet/door.h) */
 		snprintf(s.ip, sizeof s.ip, "%.15s", w.hot ? pose_name(P2_HOTSPOT_ADDR) : w.cable ? plat_cable_addr() : pose_name("192.168.1.42"));
-		snprintf(s.url, sizeof s.url, "%s", ds ? pose_name("http://192.168.1.42/ds/#0123456789abcdef0123456789abcdef") :
-		         w.hot ? pose_name("http://10.42.1.1/play/") : w.cable ? pose_name("http://10.42.7.1/play/") :
-		         pose_name("http://192.168.1.42/play/#4071"));
-		if (ds) snprintf(s.pin, sizeof s.pin, "%.4s%.4s", pose_code("4015"), pose_code("8247"));
-		else if (!w.hot && !w.cable) snprintf(s.pin, sizeof s.pin, "%.4s", pose_code("4071"));
+		snprintf(s.url, sizeof s.url, "%s", w.hot ? pose_name("http://10.42.1.1/play/") : w.cable ? pose_name("http://10.42.7.1/play/") :
+		         pose_name("http://192.168.1.42/play/#0123456789abcdef0123456789abcdef"));
+		if (!w.hot && !w.cable) snprintf(s.pin, sizeof s.pin, "%.4s", pose_code("4071"));
 	}
 	if (!strcmp(kind, "playing-turns") || !strcmp(kind, "playing-pad") || !strcmp(kind, "playing-nopad")) {
 		side_playing(a, NULL, strstr(kind, "turns") ? MP_PASS : MP_PAD, s.title, "NES", !strstr(kind, "nopad"), 1);

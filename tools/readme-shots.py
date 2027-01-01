@@ -29,7 +29,7 @@ leaves those shots out. The server listens on a port the kernel picks while
 it runs.
 
 NES Player 2's play page (res/web/play) is shot the same way, on a phone held
-upright and on its side: build-native/p2d serves it from res/web as
+upright and on its side: build-native/zypernet serves it from res/web as
 mk/payload.sh lays it out, over a share that build-native/zn-feed fills with
 its own drawn frames (stripes and a box, no game's picture), and the page
 draws them as a friend's phone would. --no-page leaves these out too.
@@ -1063,7 +1063,7 @@ def page_shots(chrome,dest,only,manifest):
 
 # NES Player 2's play page on a phone held upright and on its side, as the
 # README shows it, at a phone's 390x844 and 844x390 at 3x. Light: the page
-# wears the handheld's theme, which the launcher hands p2d (src/webtheme.h);
+# wears the handheld's theme, which the launcher hands ZyperNet (src/webtheme.h);
 # with none here, it is play.css's own, which is Light's.
 PLAY_PAGES={
     'play-phone':dict(width=390,height=844,scale=3,phone=True),
@@ -1074,12 +1074,12 @@ PLAY_FRAMES=60
 
 def play_shots(chrome,dest,only,manifest):
     with tempfile.TemporaryDirectory(prefix='zyperos-play-') as temporary:
-        base=Path(temporary);web=base/'web';profile=base/'chrome';share=base/'share';log=base/'p2d.log'
+        base=Path(temporary);web=base/'web';profile=base/'chrome';share=base/'share';log=base/'zypernet.log'
         dest.mkdir(parents=True,exist_ok=True)
         # res/web as the card has it, the page's faces beside it too
         web_dir(web)
         for font in ['menu.ttf','title.ttf']: shutil.copyfile(ROOT/'design/fonts'/font,web/'play'/font)
-        subprocess.run(['make','-s','build-native/p2d','build-native/zn-feed'],cwd=ROOT,check=True)
+        subprocess.run(['make','-s','build-native/zypernet','build-native/zn-feed'],cwd=ROOT,check=True)
         # The feed stops after PLAY_FRAMES and holds the share as it is until
         # it is told to go, so every shot shows the same still picture
         feed=subprocess.Popen([str(ROOT/'build-native/zn-feed'),'--share',str(share),'--fps','60',
@@ -1097,15 +1097,12 @@ def play_shots(chrome,dest,only,manifest):
                 time.sleep(0.05)
             else: raise RuntimeError('zn-feed made no share')
             with open(log,'wb') as out:
-                server=subprocess.Popen([str(ROOT/'build-native/p2d'),'--root',str(web),'--share',str(share),
-                                         '--addr','127.0.0.1','--port','0','--lang','en'],stdout=out,stderr=out)
-            port=None
-            for _ in range(100):
-                for line in log.read_text(errors='replace').splitlines():
-                    if line.startswith('p2d: http on port '): port=line.split()[-1]
-                if port: break
-                time.sleep(0.1)
-            if not port: raise RuntimeError(f'p2d never said its port: {log.read_text(errors="replace")!r}')
+                # Its input stays open: the end of it says the launcher is gone
+                server=subprocess.Popen([str(ROOT/'build-native/zypernet'),'--browser','--bind','127.0.0.1','--port','0',
+                                         '--share',str(share),'--web',str(web),'--lang','en','--open','1'],
+                                        stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=out,text=True)
+            port=server.stdout.readline().strip().removeprefix('PORT ')
+            if not port.isdigit(): raise RuntimeError(f'ZyperNet never said its port: {log.read_text(errors="replace")!r}')
             origin=f'http://127.0.0.1:{port}'
             browser=subprocess.Popen([chrome,'--headless=new','--remote-debugging-port=0',f'--user-data-dir={profile}',
                                       '--no-first-run','--no-default-browser-check','--hide-scrollbars',

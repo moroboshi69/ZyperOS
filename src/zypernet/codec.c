@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The frame codec. See codec.h for the message. The encoder runs 60 times a
+/* The picture codec. See codec.h for the message. The encoder runs 60 times a
  * second next to the game, so a pixel maps to its palette index through the
- * last color seen and a small hash table, and nothing is allocated per frame
- * once the size is known. */
+ * last color seen and a small hash table, and nothing is allocated for a
+ * picture once the size is known. */
 #include "codec.h"
 
 #include <limits.h>
@@ -17,8 +17,6 @@
 
 struct zn_pic_enc {
 	z_stream z;
-	uint8_t *cur, *prev, *diff;
-	size_t cap;			/* bytes in each of the three buffers */
 	unsigned w, h;			/* size of prev; 0 when none */
 	uint32_t pal[256];
 	unsigned npal;
@@ -26,19 +24,14 @@ struct zn_pic_enc {
 	int16_t hidx[HASH_SIZE];	/* -1 empty */
 	unsigned since_key;
 	int need_key;
-	/* Frames with moves (zn_pic_moves) */
-	int moves, stream;
 	int wide;			/* 0 for palette, else WIDE and optional 1555 */
 	uint16_t *cur16, *prev16;
 	uint8_t *pack;			/* what deflate reads: the table, then the pixels */
-	uint32_t *half;			/* a row of a wide frame at half */
 	uint32_t *rows, *rows_was;	/* each row's sum, this frame's and the last's */
 	uint32_t *cols;			/* a band's sum down each column, this frame's and the last's */
 	uint8_t *same;			/* for each row: it is the last frame's */
-	uint8_t *raw;			/* the last frame's rows as they came in, to tell that */
+	uint8_t *raw;			/* the last frame's rows as they came in, to tell that, and room for its RGB */
 	size_t raw_row;			/* how many bytes of a row count: 0 when none */
-	uint8_t *still[2];		/* a frame with no change as it is sent, by WIDE: kept from the first */
-	size_t still_len[2];
 	unsigned bw, bh;		/* the size those are for: 0 when none */
 	uint8_t run_sym[256];		/* a run of 3 to 258 bytes: which of deflate's 29 lengths */
 };
@@ -58,25 +51,6 @@ void zn_pic_reset(zn_pic_enc *e)
 	e->wide = 0;
 }
 
-void zn_pic_moves(zn_pic_enc *e)
-{
-	if (e) e->moves = 1;
-}
-
-void zn_pic_stream(zn_pic_enc *e)
-{
-	if (!e) return;
-	e->stream = 1;
-	zn_pic_reset(e);
-}
-
-void zn_pic_legacy(zn_pic_enc *e)
-{
-	if (!e) return;
-	e->stream = 0;
-	zn_pic_reset(e);
-}
-
 static void pk_runs(zn_pic_enc *e);
 
 zn_pic_enc *zn_pic_new(void)
@@ -92,16 +66,13 @@ zn_pic_enc *zn_pic_new(void)
 	return e;
 }
 
-static void free_moves(zn_pic_enc *e);
+static void free_sized(zn_pic_enc *e);
 
 void zn_pic_free(zn_pic_enc *e)
 {
 	if (!e) return;
 	deflateEnd(&e->z);
-	free(e->cur);
-	free(e->prev);
-	free(e->diff);
-	free_moves(e);
+	free_sized(e);
 	free(e);
 }
 
@@ -120,119 +91,9 @@ static int lookup(zn_pic_enc *e, uint32_t c)
 	return (int)e->npal++;
 }
 
-/* Map a frame to indices in e->cur; -1 when the palette overflows. */
-static int map_frame(zn_pic_enc *e, const uint8_t *xrgb, size_t n)
-{
-	uint32_t last = 0;
-	int lastidx = -1;
-	for (size_t i = 0; i < n; i++) {
-		uint32_t c;
-		memcpy(&c, xrgb + i * 4, 4);
-		c &= 0xFFFFFF;
-		if (lastidx < 0 || c != last) {
-			lastidx = lookup(e, c);
-			if (lastidx < 0) return -1;
-			last = c;
-		}
-		e->cur[i] = (uint8_t)lastidx;
-	}
-	return 0;
-}
-
-static long encode_moves(zn_pic_enc *e, const uint8_t *xrgb, unsigned w, unsigned h,
-                         uint32_t frame, uint8_t *out, size_t cap);
-
-long zn_pic_encode(zn_pic_enc *e, const uint8_t *xrgb, unsigned w, unsigned h,
-                uint32_t frame, uint8_t *out, size_t cap)
-{
-	size_t n = (size_t)w * h;
-	if (!e || w == 0 || h == 0 || w > 0xFFFF || h > 0xFFFF || n > MAX_PIXELS || cap < ZN_PIC_HEAD) {
-		if (e && e->stream) zn_pic_reset(e);
-		return -1;
-	}
-	if (e->moves || e->stream) return encode_moves(e, xrgb, w, h, frame, out, cap);
-
-	if (n > e->cap) {
-		uint8_t *b[3];
-		for (int i = 0; i < 3; i++) b[i] = malloc(n);
-		if (!b[0] || !b[1] || !b[2]) {
-			for (int i = 0; i < 3; i++) free(b[i]);
-			zn_pic_reset(e);
-			return -1;
-		}
-		free(e->cur); free(e->prev); free(e->diff);
-		e->cur = b[0]; e->prev = b[1]; e->diff = b[2];
-		e->cap = n;
-		zn_pic_reset(e);	/* prev is gone */
-	}
-
-	unsigned before = e->npal;
-	if (map_frame(e, xrgb, n) < 0) {
-		/* Old colors may fill the palette: start a fresh one, once. */
-		zn_pic_reset(e);
-		before = 0;
-		if (map_frame(e, xrgb, n) < 0) {
-			zn_pic_reset(e);
-			return -1;
-		}
-	}
-	int key = e->need_key || e->w != w || e->h != h || e->since_key >= KEY_EVERY || e->npal != before;
-	int pal = e->need_key || e->npal != before;
-
-	const uint8_t *src = e->cur;
-	if (!key) {
-		/* A byte-wise XOR loop; the compiler vectorizes it. */
-		for (size_t i = 0; i < n; i++) e->diff[i] = e->cur[i] ^ e->prev[i];
-		src = e->diff;
-	}
-
-	size_t o = ZN_PIC_HEAD;
-	size_t palbytes = pal ? 2 + (size_t)e->npal * 3 : 0;
-	if (cap < o + palbytes) {
-		zn_pic_reset(e);
-		return -1;
-	}
-	out[0] = 'F';
-	out[1] = (uint8_t)((key ? ZN_PIC_KEY : 0) | (pal ? ZN_PIC_PAL : 0));
-	out[2] = (uint8_t)w; out[3] = (uint8_t)(w >> 8);
-	out[4] = (uint8_t)h; out[5] = (uint8_t)(h >> 8);
-	out[6] = (uint8_t)frame; out[7] = (uint8_t)(frame >> 8);
-	out[8] = (uint8_t)(frame >> 16); out[9] = (uint8_t)(frame >> 24);
-	if (pal) {
-		out[o++] = (uint8_t)e->npal;
-		out[o++] = (uint8_t)(e->npal >> 8);
-		for (unsigned i = 0; i < e->npal; i++) {
-			out[o++] = (uint8_t)(e->pal[i] >> 16);
-			out[o++] = (uint8_t)(e->pal[i] >> 8);
-			out[o++] = (uint8_t)e->pal[i];
-		}
-	}
-
-	/* A delta is mostly zeros, which RLE finds and packs far smaller (a still
-	 * frame is 76 bytes against 286); a key is shapes, where it does worse. */
-	deflateReset(&e->z);
-	deflateParams(&e->z, 1, key ? Z_DEFAULT_STRATEGY : Z_RLE);
-	e->z.next_in = (Bytef *)src;
-	e->z.avail_in = (uInt)n;
-	e->z.next_out = out + o;
-	e->z.avail_out = (uInt)(cap - o);
-	if (deflate(&e->z, Z_FINISH) != Z_STREAM_END) {
-		zn_pic_reset(e);
-		return -1;
-	}
-
-	uint8_t *t = e->prev; e->prev = e->cur; e->cur = t;
-	e->w = w;
-	e->h = h;
-	e->need_key = 0;
-	e->since_key = key ? 1 : e->since_key + 1;
-	return (long)(cap - o - e->z.avail_out + o);
-}
-
-
 /* ---- packing ------------------------------------------------------------- */
 
-/* The frames with moves are deflated here, not by zlib. zlib looks for a
+/* A delta is deflated here, not by zlib. zlib looks for a
  * repeat anywhere in the 32 KB before each byte, and next to a game that
  * search is most of a frame's time. A delta has one repeat worth the name,
  * the run (zeros: nothing changed). So a run is a match one byte back, any
@@ -542,7 +403,7 @@ static size_t pack(zn_pic_enc *e, const uint8_t *in, size_t n, uint8_t *out, siz
 	return b.over ? 0 : (size_t)(b.p - out);
 }
 
-/* ---- frames with moves --------------------------------------------------- */
+/* ---- the encoder --------------------------------------------------------- */
 
 /* A game's picture scrolls, and its layers each at their own speed. A plain
  * delta of a scrolled picture is every pixel; against the last frame moved
@@ -555,15 +416,12 @@ static size_t pack(zn_pic_enc *e, const uint8_t *in, size_t n, uint8_t *out, siz
  *
  * Most of a game's frames change little, and a still screen not at all. So
  * the work goes by what changed: a row is compared with the last frame's as
- * soon as it is read, a band of rows that are all the same is looked at no
- * further, and a frame of such bands alone is the same bytes each time, kept
- * from the first. */
+ * soon as it is read, and a band of rows that are all the same is looked at no
+ * further. */
 #define BLOCK 16
 #define MOVES 4
 #define REACH_X 16
 #define REACH_Y 8
-#define HALF_W 480
-#define HALF_H 400
 
 static inline uint16_t to565(uint32_t c)
 {
@@ -775,12 +633,12 @@ static size_t delta_moves(zn_pic_enc *e, unsigned w, unsigned h, uint8_t *t, siz
 	int mx[MOVES], my[MOVES];
 	unsigned bx = (w + BLOCK - 1) / BLOCK, two = e->wide ? 2u : 1u;
 	/* Less than a band changed: send the palette XOR directly. */
-	unsigned nv = e->stream && !e->wide && changed < BLOCK ? 1 : find_moves(e, w, h, mx, my);
+	unsigned nv = !e->wide && changed < BLOCK ? 1 : find_moves(e, w, h, mx, my);
 	size_t o = 0;
 	uint8_t *px;
 
 	/* No scrolling layer: the palette delta needs no block table. */
-	if (e->stream && !e->wide && nv == 1) {
+	if (!e->wide && nv == 1) {
 		for (size_t i = 0; i < (size_t)w * h; i++) t[i] = (uint8_t)(e->cur16[i] ^ e->prev16[i]);
 		return 0;
 	}
@@ -843,8 +701,8 @@ static int map_row(zn_pic_enc *e, const uint8_t *row, unsigned w, uint16_t *o, u
 	return 0;
 }
 
-/* The native 16-bit words and their sum. A stream also checks the
- * expansion back to RGB, so a change of format costs no color precision. */
+/* The native 16-bit words and their sum, and in `loss` which bits the way back
+ * to RGB gets wrong. */
 static uint32_t wide_row(const uint8_t *row, unsigned w, uint16_t *o, int five, uint32_t *loss)
 {
 	uint32_t s = 0, diff = 0;
@@ -854,25 +712,11 @@ static uint32_t wide_row(const uint8_t *row, unsigned w, uint16_t *o, int five, 
 
 		memcpy(&c, row + (size_t)x * 4, 4);
 		o[x] = five ? to1555(c) : to565(c);
-		if (loss) diff |= (five ? from1555(o[x]) : from565(o[x])) ^ (c & 0xFFFFFF);
+		diff |= (five ? from1555(o[x]) : from565(o[x])) ^ (c & 0xFFFFFF);
 		s += o[x];
 	}
-	if (loss) *loss = diff;
+	*loss = diff;
 	return s;
-}
-
-/* A row at half its width into o: each pair's mean, on 5-6-5's own steps */
-static void half_row(const uint8_t *row, unsigned nw, uint32_t *o)
-{
-	for (unsigned x = 0; x < nw; x++) {
-		uint32_t a, b;
-
-		memcpy(&a, row + (size_t)x * 8, 4);
-		memcpy(&b, row + (size_t)x * 8 + 4, 4);
-		o[x] = from565((uint16_t)((((a >> 19 & 31u) + (b >> 19 & 31u)) >> 1) << 11
-			| (((a >> 10 & 63u) + (b >> 10 & 63u)) >> 1) << 5
-			| (((a >> 3 & 31u) + (b >> 3 & 31u)) >> 1)));
-	}
 }
 
 static size_t deflate_key(zn_pic_enc *e, uint8_t *in, size_t n, uint8_t *out, size_t room)
@@ -888,10 +732,9 @@ static size_t deflate_key(zn_pic_enc *e, uint8_t *in, size_t n, uint8_t *out, si
 
 /* A core may leave the high byte of XRGB8888 unspecified. Most rows
  * match byte-for-byte. Otherwise compare only visible bits. */
-static int same_pixels(const uint8_t *a, const uint8_t *b, size_t bytes, int ignore_x)
+static int same_pixels(const uint8_t *a, const uint8_t *b, size_t bytes)
 {
 	if (!memcmp(a, b, bytes)) return 1;
-	if (!ignore_x) return 0;
 	for (size_t i = 0; i < bytes; i += 4) {
 		uint32_t x, y;
 
@@ -902,92 +745,90 @@ static int same_pixels(const uint8_t *a, const uint8_t *b, size_t bytes, int ign
 	return 1;
 }
 
-static void free_moves(zn_pic_enc *e)
+/* What is made for one size of picture */
+static void free_sized(zn_pic_enc *e)
 {
-	free(e->cur16); free(e->prev16); free(e->pack); free(e->half);
+	free(e->cur16); free(e->prev16); free(e->pack);
 	free(e->rows); free(e->rows_was); free(e->cols); free(e->same); free(e->raw);
-	free(e->still[0]); free(e->still[1]);
 	e->cur16 = e->prev16 = NULL;
-	e->pack = e->same = e->raw = e->still[0] = e->still[1] = NULL;
-	e->half = e->rows = e->rows_was = e->cols = NULL;
+	e->pack = e->same = e->raw = NULL;
+	e->rows = e->rows_was = e->cols = NULL;
 	e->bw = e->bh = 0;
 }
 
-static long encode_moves(zn_pic_enc *e, const uint8_t *xrgb, unsigned w, unsigned h,
-                         uint32_t frame, uint8_t *out, size_t cap)
+long zn_pic_encode(zn_pic_enc *e, const uint8_t *xrgb, unsigned w, unsigned h,
+                uint32_t frame, uint8_t *out, size_t cap)
 {
-	unsigned nw = !e->stream && w >= HALF_W ? w / 2 : w;
-	unsigned nh = !e->stream && h >= HALF_H ? h / 2 : h;
-	size_t n = (size_t)nw * nh, blocks = (size_t)((nw + BLOCK - 1) / BLOCK) * ((nh + BLOCK - 1) / BLOCK);
+	if (!e) return -1;
+	if (w == 0 || h == 0 || w > 0xFFFF || h > 0xFFFF || (size_t)w * h > MAX_PIXELS || cap < ZN_PIC_HEAD) {
+		zn_pic_reset(e);
+		return -1;
+	}
+
+	size_t n = (size_t)w * h, blocks = (size_t)((w + BLOCK - 1) / BLOCK) * ((h + BLOCK - 1) / BLOCK);
 	size_t table = 1 + 2 * (MOVES - 1) + blocks;
 
 	/* Made for this size and no other: the table's length and the sums' go
 	 * by the width and the height, not by how many pixels there are */
-	if (nw != e->bw || nh != e->bh) {
-		free_moves(e);
+	if (w != e->bw || h != e->bh) {
+		free_sized(e);
 		zn_pic_reset(e);	/* prev is gone */
 		e->cur16 = malloc(n * 2);
 		e->prev16 = malloc(n * 2);
 		e->pack = malloc(n * 2 + table);
-		e->half = malloc((size_t)nw * 4);
-		e->rows = malloc((size_t)nh * sizeof *e->rows);
-		e->rows_was = malloc((size_t)nh * sizeof *e->rows_was);
-		e->cols = malloc((size_t)nw * 2 * sizeof *e->cols);
-		e->same = malloc(nh);
-		e->raw = malloc(n * 8);
-		if (!e->cur16 || !e->prev16 || !e->pack || !e->half || !e->rows || !e->rows_was || !e->cols || !e->same
+		e->rows = malloc((size_t)h * sizeof *e->rows);
+		e->rows_was = malloc((size_t)h * sizeof *e->rows_was);
+		e->cols = malloc((size_t)w * 2 * sizeof *e->cols);
+		e->same = malloc(h);
+		e->raw = malloc(n * 7);
+		if (!e->cur16 || !e->prev16 || !e->pack || !e->rows || !e->rows_was || !e->cols || !e->same
 		    || !e->raw) {
-			free_moves(e);
+			free_sized(e);
 			return -1;
 		}
-		e->bw = nw;
-		e->bh = nh;
+		e->bw = w;
+		e->bh = h;
 	}
 
 	/* The palette while a frame fits one, then native 16-bit words
 	 * until a key frame's turn finds one that fits again. */
-	int was_wide = e->wide, turn = e->need_key || e->w != nw || e->h != nh || e->since_key >= KEY_EVERY;
+	int was_wide = e->wide, turn = e->need_key || e->w != w || e->h != h || e->since_key >= KEY_EVERY;
 	int fresh = 0;			/* a new palette: the indices mean other colors */
 	unsigned before = e->npal;
-	size_t rows_changed = 0, used = (size_t)(nw == w ? nw : nw * 2) * 4;
+	size_t rows_changed = 0, used = (size_t)w * 4;
 
 	uint32_t loss = 0;
 	int other_wide = 0;
 
 	/* A periodic KEY or one after RGB bypasses the per-row comparison.
 	 * Only then check the whole picture here. A reset clears raw_row. */
-	if (e->stream && turn && e->raw_row == used && same_pixels(e->raw, xrgb, n * 4, 1)) return 0;
+	if (turn && e->raw_row == used && same_pixels(e->raw, xrgb, n * 4)) return 0;
 	if (e->wide && turn) {
 		clear_palette(e);
 		fresh = 1;
 		e->wide = 0;
 	}
-	/* The frame as the phone shows it (every pixel in turn, or at half), a
-	 * row at a time. A row that came in as the last frame's did is that
+	/* A row at a time. One that came in as the last frame's did is that
 	 * row, in a frame in the last one's colors, and is read no further.
-	 * Any other: its indices or 5-6-5, and its sum. */
+	 * Any other: its indices or native words, and its sum. */
 	for (;;) {
 		int against = !turn && !fresh && e->wide == was_wide && e->raw_row == used, full = 0;
 
 		rows_changed = 0;
-		for (unsigned y = 0; y < nh; y++) {
-			const uint8_t *row = xrgb + (size_t)(nh == h ? y : y * 2) * w * 4;
-			uint8_t *was = e->raw + (size_t)y * nw * (e->stream ? 4 : 8);
-			uint16_t *o = e->cur16 + (size_t)y * nw;
+		for (unsigned y = 0; y < h; y++) {
+			const uint8_t *row = xrgb + (size_t)y * used;
+			uint8_t *was = e->raw + (size_t)y * used;
+			uint16_t *o = e->cur16 + (size_t)y * w;
 			uint32_t s;
 
-			e->same[y] = against && same_pixels(row, was, used, e->stream);
+			e->same[y] = against && same_pixels(row, was, used);
 			if (e->same[y]) continue;
 			memcpy(was, row, used);
 			rows_changed++;
-			if (nw != w) {
-				half_row(row, nw, e->half);
-				row = (const uint8_t *)e->half;
-			}
 			if (e->wide) {
-				s = wide_row(row, nw, o, e->wide & ZN_PIC_1555, e->stream ? &loss : NULL);
+				s = wide_row(row, w, o, e->wide & ZN_PIC_1555, &loss);
 				if (loss) break;
-			} else if (map_row(e, row, nw, o, &s) < 0) {
+			} else if (map_row(e, row, w, o, &s) < 0) {
 				full = 1;
 				break;
 			}
@@ -1010,7 +851,7 @@ static long encode_moves(zn_pic_enc *e, const uint8_t *xrgb, unsigned w, unsigne
 		fresh = 1;
 	}
 
-	if (e->stream && !rows_changed) return 0;
+	if (!rows_changed) return 0;
 
 	/* A color that is only new goes with its palette in a delta: the
 	 * indices before it still mean what they meant */
@@ -1024,8 +865,8 @@ static long encode_moves(zn_pic_enc *e, const uint8_t *xrgb, unsigned w, unsigne
 	}
 	out[0] = 'F';
 	out[1] = (uint8_t)((key ? ZN_PIC_KEY : ZN_PIC_MOVES) | (pal ? ZN_PIC_PAL : 0) | e->wide);
-	out[2] = (uint8_t)nw; out[3] = (uint8_t)(nw >> 8);
-	out[4] = (uint8_t)nh; out[5] = (uint8_t)(nh >> 8);
+	out[2] = (uint8_t)w; out[3] = (uint8_t)(w >> 8);
+	out[4] = (uint8_t)h; out[5] = (uint8_t)(h >> 8);
 	out[6] = (uint8_t)frame; out[7] = (uint8_t)(frame >> 8);
 	out[8] = (uint8_t)(frame >> 16); out[9] = (uint8_t)(frame >> 24);
 	if (pal) {
@@ -1039,7 +880,7 @@ static long encode_moves(zn_pic_enc *e, const uint8_t *xrgb, unsigned w, unsigne
 	}
 
 	/* Neither native pixel format holds every color exactly.
-	 * The second half of raw holds these triples only while packing. No
+	 * The end of raw holds these triples only while packing. No
 	 * palette or delta survives a change of representation. */
 	if (loss) {
 		uint8_t *rgb = e->raw + n * 4;
@@ -1061,26 +902,13 @@ static long encode_moves(zn_pic_enc *e, const uint8_t *xrgb, unsigned w, unsigne
 		return (long)(o + len);
 	}
 
-	/* The same picture as the last one: the same bytes as the last time */
-	int still = !key && !rows_changed, kept = e->wide ? 1 : 0;
-
-	if (still && e->still[kept]) {
-		if (cap < o + e->still_len[kept]) {
-			zn_pic_reset(e);
-			return -1;
-		}
-		memcpy(out + o, e->still[kept], e->still_len[kept]);
-		e->since_key++;
-		return (long)(o + e->still_len[kept]);
-	}
-
 	if (!key) {
-		for (unsigned y = 0; y < nh; y++) {
+		for (unsigned y = 0; y < h; y++) {
 			if (!e->same[y]) continue;
-			memcpy(e->cur16 + (size_t)y * nw, e->prev16 + (size_t)y * nw, (size_t)nw * 2);
+			memcpy(e->cur16 + (size_t)y * w, e->prev16 + (size_t)y * w, (size_t)w * 2);
 			e->rows[y] = e->rows_was[y];
 		}
-		t = delta_moves(e, nw, nh, e->pack, rows_changed);
+		t = delta_moves(e, w, h, e->pack, rows_changed);
 		if (!t) out[1] &= (uint8_t)~ZN_PIC_MOVES;
 	} else if (e->wide) {
 		for (size_t i = 0; i < n; i++) {
@@ -1096,7 +924,7 @@ static long encode_moves(zn_pic_enc *e, const uint8_t *xrgb, unsigned w, unsigne
 
 	/* Long-distance matches pay on a complete picture. Use the previous
 	 * image, now disposable, as scratch. Keep the shorter representation. */
-	if (e->stream && key) {
+	if (key) {
 		size_t room = len ? len - 1 : cap - o;
 		size_t smaller = deflate_key(e, e->pack, bytes, (uint8_t *)e->prev16, room < n * 2 ? room : n * 2);
 
@@ -1110,18 +938,10 @@ static long encode_moves(zn_pic_enc *e, const uint8_t *xrgb, unsigned w, unsigne
 		zn_pic_reset(e);
 		return -1;
 	}
-	if (still) {
-		/* without it the next still frame is packed again, no more */
-		if ((e->still[kept] = malloc(len))) {
-			memcpy(e->still[kept], out + o, len);
-			e->still_len[kept] = len;
-		}
-	}
-
 	uint16_t *sw = e->prev16; e->prev16 = e->cur16; e->cur16 = sw;
 	uint32_t *sr = e->rows_was; e->rows_was = e->rows; e->rows = sr;
-	e->w = nw;
-	e->h = nh;
+	e->w = w;
+	e->h = h;
 	e->need_key = 0;
 	e->since_key = key ? 1 : e->since_key + 1;
 	return (long)(o + len);

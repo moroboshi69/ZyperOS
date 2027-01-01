@@ -10,11 +10,6 @@
 # BTPLAYER_ELF only for a device with Bluetooth: tools/btplayer.c, which
 # plastron's /etc/init.d/bluetooth runs from the card.
 #
-# P2D_ELF for the Pixel 2 and the Brick, and needed there: p2d (src/zypernet/stream.c),
-# NES Player 2's server, which the launcher starts from beside itself on the
-# card. Both offer Player 2 in an NES game's menu, and without p2d the row
-# would start nothing but an error.
-#
 # ZYSTREAM_ELF where the device has Share Screen, and needed there: its sender
 # to a browser (src/zystream/). The launcher shows no Share Screen row where
 # it is not beside it. ZYCAST_ELF, the sender to a TV (src/zycast/), only for a
@@ -64,10 +59,6 @@ DIATOM_ELF=${DIATOM_ELF:-$ROOT/diatom/build/$DIATOM_PORT/diatom}
 	{ echo "payload: run mk/build-mgba-zypernet.sh --missing first" >&2; exit 1; }
 [ -f "$VENDOR_DIR/cores/dsperate_zypernet_libretro.so" ] ||
 	{ echo "payload: run mk/build-dsperate-zypernet.sh --missing first" >&2; exit 1; }
-if has_helper p2d && [ ! -f "${P2D_ELF:-}" ]; then
-	echo "payload: no p2d for $DEVICE's Player 2 (set P2D_ELF)" >&2
-	exit 1
-fi
 if has_helper zystream && [ ! -f "${ZYSTREAM_ELF:-}" ]; then
 	echo "payload: no zystream for $DEVICE's Share Screen (set ZYSTREAM_ELF)" >&2
 	exit 1
@@ -103,11 +94,7 @@ cp "$ZYREC_ELF" "$P/zyrec"                # a screen recording's encoder (src/zy
 [ -n "${ZYHOME_ELF:-}" ] && cp "$ZYHOME_ELF" "$P/zyhome"     # MENU+START, back to the home (src/device/<id>_build.c)
 [ -n "${UPDATE_ELF:-}" ] && cp "$UPDATE_ELF" "$P/zyperos-update"  # System Update (update/, docs/updates.md)
 [ -n "${TESTS_ELF:-}" ] && cp "$TESTS_ELF" "$P/zyperos-tests"  # Board Tests (boardtest/)
-# NES Player 2's server, where the launcher looks for it: beside itself, at
-# P_ROOT/p2d (src/main.c's p2_setup). It serves the page from res/web/play,
-# below.
-[ -n "${P2D_ELF:-}" ] && cp "$P2D_ELF" "$P/p2d"
-cp "$ZYPERNET_ELF" "$P/zypernet"
+cp "$ZYPERNET_ELF" "$P/zypernet"          # every game with another player (src/zypernet/); a browser's page is res/web/play, below
 # Share Screen's sender, beside the launcher too (src/shareview_screen.c's
 # screenshare_setup). zystream serves its page from res/web/watch, below.
 [ -n "${ZYSTREAM_ELF:-}" ] && cp "$ZYSTREAM_ELF" "$P/zystream"
@@ -212,8 +199,8 @@ done
 # -R for i18n/, the page's words a language (tools/i18n.py), which the
 # launcher answers /i18n.js with in the language that is on.
 cp -R "$ROOT/res/web/"* "$P/res/web/"
-# Only the phone broker serves these files, and only the DS join page
-# loads the worker. Every other Player 2 connection keeps its codec.
+# The browser's own Nintendo DS. ZyperNet gives these out in a DS game alone;
+# every other system's picture comes over its codec.
 mkdir -p "$P/res/web/ds"
 for file in ds.js ds.wasm; do
 	[ -f "$VENDOR_DIR/zypernet/$file" ] ||
@@ -222,9 +209,9 @@ for file in ds.js ds.wasm; do
 done
 cp "$ROOT/design/fonts/menu.ttf" "$P/res/web/menu.ttf"
 cp "$ROOT/design/fonts/title.ttf" "$P/res/web/title.ttf"
-# NES Player 2's play page came along in res/web/play, with its words in
-# res/web/i18n (p2d answers /i18n.js from there). p2d serves nothing else
-# outside play/, so the page's faces go in a third time, beside it.
+# The page for a player in a browser came along in res/web/play, with its words
+# in res/web/i18n (ZyperNet answers /i18n.js from there). ZyperNet serves
+# nothing else outside play/, so the page's faces go in a third time, beside it.
 cp "$ROOT/design/fonts/menu.ttf" "$P/res/web/play/menu.ttf"
 cp "$ROOT/design/fonts/title.ttf" "$P/res/web/play/title.ttf"
 # And Zyper, for the states that take the whole page
@@ -399,7 +386,6 @@ chmod +x "$P/zypernet" "$P/launch.sh" "$P/zyperos.elf" "$P/diatom" "$P/mp4d" "$P
 [ -f "$P/zyhome" ] && chmod +x "$P/zyhome"
 [ -f "$P/zyperos-update" ] && chmod +x "$P/zyperos-update"
 [ -f "$P/zyperos-tests" ] && chmod +x "$P/zyperos-tests"
-[ -f "$P/p2d" ] && chmod +x "$P/p2d"
 [ -f "$P/zystream" ] && chmod +x "$P/zystream"
 [ -f "$P/zycast" ] && chmod +x "$P/zycast"
 

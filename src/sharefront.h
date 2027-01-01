@@ -5,7 +5,7 @@
 /* Share Screen's address as a person types it: a name, and no port number.
  *
  * zystream keeps a port of its own (screenshare.h, SCREENSHARE_PORTS), as port
- * 80 is File Transfer's and Player 2's page's too, and p2d takes no other. A
+ * 80 is File Transfer's and the page's of a browser that plays (ZyperNet). A
  * share on 80 would stand in their way, and one that gave 80 up would lose who
  * watches. So port 80 is only a front door here: the launcher listens on it
  * while a share runs and nobody else needs it, and answers whatever is asked

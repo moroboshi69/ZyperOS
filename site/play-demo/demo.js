@@ -1,11 +1,11 @@
 /* The handheld's side of the Player 2 page, for zyperos.com's demo: the page
  * in the demo phone is the play page itself (res/web/play, as the handheld
  * serves it; mk/site_play.py lays it out here), and this file, loaded before
- * play.js, stands where the handheld's WebSocket would be. It speaks p2d's
+ * play.js, stands where the handheld's WebSocket would be. It speaks ZyperNet's
  * own messages (src/zypernet/codec.h, told at the top of play.js): the status,
  * "playing" as player 2, then every frame the game draws as a KEY frame of
  * palette indices, raw deflate in stored blocks, sent only while fewer than
- * two wait for their ack, as p2d does. The pad comes back as 'P' and its
+ * two wait for their ack, as ZyperNet does. The pad comes back as 'P' and its
  * mask, which goes to the game.
  *
  * The game itself is the landing page's (site/player-two.js), one frame
@@ -28,6 +28,8 @@
 			this.readyState = DemoSocket.CONNECTING;
 			this.binaryType = 'blob';
 			this.onopen = this.onmessage = this.onclose = this.onerror = null;
+			/* The page decodes: a worker's file has no version in its address */
+			this.workerFailed = true;
 			setTimeout(() => {
 				if (this.readyState !== DemoSocket.CONNECTING) return;
 				this.readyState = DemoSocket.OPEN;
@@ -48,8 +50,8 @@
 			} else if (b[0] === 0x50) {             /* 'P': the buttons held */
 				demo.mask = b[1] | b[2] << 8;
 				if (demo.onpad) demo.onpad(demo.mask);
-			} else if (b[0] === 0x4b) {             /* 'K': a KEY with its palette next */
-				palDue = true;
+			} else if (b[0] === 0x4b || b[0] === 0x56 && b[1]) {
+				palDue = true;                  /* 'K', and 'V' on: a KEY with its palette next */
 			}
 		}
 		close() {
