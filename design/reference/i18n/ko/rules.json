@@ -10368,5 +10368,11 @@
  "(src/main.c lists them).": "(src/main.c 그대를).",
  ", from any row and any page of it: Cheats, Core Settings, Player 2, Multiplayer, Link Cable": ". 메뉴의 모든 행과 모든 페이지(치트, 코어 설정, 플레이어 2, 멀티플레이, 통신 케이블)에서 사용 가능",
  "Pairing in Sync, Link Cable, Multiplayer, Share Games (11.101)": "동기화, 통신 케이블, 멀티플레이, 게임 공유에서 페어링할 때(11.101)",
- "Achievements and Controls opened over a game, and the menu and the phone's page of a match (11.43)": "게임 중에 여는 도전 과제와 조작법, 대전 메뉴와 휴대폰의 대전 페이지(11.43)"
+ "Achievements and Controls opened over a game, and the menu and the phone's page of a match (11.43)": "게임 중에 여는 도전 과제와 조작법, 대전 메뉴와 휴대폰의 대전 페이지(11.43)",
+ ") is no reading, not an empty battery: neither this screen nor a power-off comes of it, and the status corner has no battery mark, as with no gauge. src/battempty.h has the rule.": ")은 측정값 없음으로 처리하며 배터리가 빈 것으로 보지 않습니다. 이 화면이 뜨거나 전원이 꺼지지 않고, 측정기가 없을 때처럼 상태 표시 구석에 배터리 표시도 없습니다. 규칙은 src/battempty.h에 있습니다.",
+ ", \"Battery level unknown\" over the same line, with the empty battery's drawing in": "이며, “배터리 잔량 알 수 없음” 아래에 같은 줄을 표시합니다. 빈 배터리 그림의 색은",
+ ". Said in one of the two places, whichever comes first. Host shots:": "입니다. 두 곳 중 먼저 해당하는 한 곳에서만 알립니다. 호스트 스크린샷:",
+ "A level whose gauge reads a voltage no handheld runs on (under 2.7 V,": "측정기가 읽은 전압이 어떤 휴대용 게임기도 작동할 수 없는 값인 잔량(2.7 V 미만,",
+ "The battery can then run out with no warning, so it is said once a start, off the charger (a start on the charger: when the cable comes out), from the second reading in a row with no level: on the home and the shelves Zyper's bubble as \"Getting hot\" has it (11.23), \"I can't read the battery.\" over \"Save your game often.\"; over a running game a notice held": "이 경우 배터리가 예고 없이 떨어질 수 있으므로, 시동할 때마다 한 번, 충전기를 연결하지 않은 상태에서 알립니다(충전기를 연결한 채 시동하면 케이블을 뺄 때). 잔량이 없는 측정이 두 번 연속될 때부터입니다. 홈 화면과 게임 목록에서는 “온도 상승”(11.23)과 같은 Zyper의 말풍선에 “배터리 잔량을 모르겠어요.”를, 그 아래에 “게임을 자주 저장하세요.”를 표시합니다. 게임 실행 중에는 알림을 띄우며, 알림 유지 시간은",
+ "for a game's picture under it.": "옵션으로 그 아래에 게임 화면을 깝니다."
 }

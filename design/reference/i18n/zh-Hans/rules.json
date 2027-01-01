@@ -10368,5 +10368,11 @@
  "(src/main.c lists them).": "(src/main.c 列出他们).",
  ", from any row and any page of it: Cheats, Core Settings, Player 2, Multiplayer, Link Cable": "，在该菜单的任意一行、任意页面均可使用：作弊码、核心设置、玩家 2、多人游戏、联机线",
  "Pairing in Sync, Link Cable, Multiplayer, Share Games (11.101)": "在同步、联机线、多人游戏和分享游戏中配对（11.101）",
- "Achievements and Controls opened over a game, and the menu and the phone's page of a match (11.43)": "游戏中打开的成就和按键说明，以及对局菜单和手机端对局页面（11.43）"
+ "Achievements and Controls opened over a game, and the menu and the phone's page of a match (11.43)": "游戏中打开的成就和按键说明，以及对局菜单和手机端对局页面（11.43）",
+ ") is no reading, not an empty battery: neither this screen nor a power-off comes of it, and the status corner has no battery mark, as with no gauge. src/battempty.h has the rule.": "）视为没有读数，而不是电池耗尽：既不会出现此画面，也不会因此关机，状态角也不显示电池图标，就像没有电量计时一样。规则见 src/battempty.h。",
+ ", \"Battery level unknown\" over the same line, with the empty battery's drawing in": "，标题“电量未知”，下面是同样的那行文字，空电池图案的颜色为",
+ ". Said in one of the two places, whichever comes first. Host shots:": "。两处只提示其中一处，以先出现者为准。主机截图：",
+ "A level whose gauge reads a voltage no handheld runs on (under 2.7 V,": "如果电量计读出的电压是任何掌机都无法运行的电压（低于 2.7 V，",
+ "The battery can then run out with no warning, so it is said once a start, off the charger (a start on the charger: when the cable comes out), from the second reading in a row with no level: on the home and the shelves Zyper's bubble as \"Getting hot\" has it (11.23), \"I can't read the battery.\" over \"Save your game often.\"; over a running game a notice held": "这样一来，电池可能毫无预警地耗尽，所以每次开机会在未接充电器时提示一次（若开机时接着充电器，则在拔下线缆时提示），从连续第二次读不到电量时起：在主屏幕和游戏列表上，像“设备发热”（11.23）那样弹出 Zyper 的气泡，“我读不到电量。”下面是“请经常保存游戏。”；在运行中的游戏上则显示一条通知，停留时间为",
+ "for a game's picture under it.": "用来在下面垫一张游戏画面。"
 }

@@ -109,6 +109,34 @@ int main(void)
 	CHECK(batt_level_holds(BATT_EMPTY_MV_FLOOR) && batt_level_holds(EMPTY - 200) && batt_level_holds(4200),
 	      "a level at 2.7 V or over is one, an empty battery's too");
 
+	/* ...and it is said once a start, off the charger, from the second such
+	 * reading in a row */
+	{
+		batt_blind b = { 0 };
+
+		batt_blind_note(&b, false, true, false);
+		CHECK(!batt_blind_take(&b), "no level: one such reading says nothing");
+		batt_blind_note(&b, false, true, false);
+		CHECK(batt_blind_take(&b) && !batt_blind_take(&b), "no level: two in a row are said, once");
+		for (i = 0; i < 10; i++) batt_blind_note(&b, false, true, false);
+		CHECK(!batt_blind_take(&b), "no level: not a second time in a start");
+		b = (batt_blind){ 0 };
+		for (i = 0; i < 10; i++) batt_blind_note(&b, false, true, true);
+		CHECK(!batt_blind_take(&b), "no level on the charger: nothing");
+		for (i = 0; i < 2; i++) batt_blind_note(&b, false, true, false);
+		CHECK(batt_blind_take(&b), "no level: said once the cable is out");
+		b = (batt_blind){ 0 };
+		for (i = 0; i < 10; i++) batt_blind_note(&b, false, false, false);
+		CHECK(!batt_blind_take(&b), "no level and no cable read: no battery there, nothing");
+		b = (batt_blind){ 0 };
+		for (i = 0; i < 10; i++) batt_blind_note(&b, i % 2, true, false);
+		CHECK(!batt_blind_take(&b), "no level at every second reading: nothing");
+		b = (batt_blind){ 0 };
+		for (i = 0; i < 2; i++) batt_blind_note(&b, false, true, false);
+		batt_blind_note(&b, true, true, false);
+		CHECK(!batt_blind_take(&b), "a level read again before it was said: nothing");
+	}
+
 	/* Both, and the cable after */
 	e = (batt_empty){ 0 };
 	v = readings(&e, 3, BATT_EMPTY_PCT, false, EMPTY - 20);

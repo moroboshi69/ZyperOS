@@ -69,4 +69,23 @@ typedef struct {
  * runs; a voltage not read ends the voltage's. */
 batt_verdict batt_empty_note(batt_empty *e, bool ok, int pct, bool charging, int mv, int empty_mv);
 
+/* A battery with no level to read, said once a start (DESIGN.md 11.24): it
+ * can end with no warning, so the player saves often. Off the charger, and
+ * from the second such reading in a row, so one odd one says nothing; said
+ * where it can be seen, and not at all once a level is read again before. */
+#define BATT_BLIND_READINGS 2
+
+typedef struct {
+	int  seen;    /* readings in a row with no level, off the charger */
+	bool said;    /* said in this start */
+} batt_blind;
+
+/* One reading into `b`, zeroed at the start: whether the `level` was read,
+ * and the `cable`, which a handheld with a gauge always reads (neither is the
+ * simulator's), in when `charging` */
+void batt_blind_note(batt_blind *b, bool level, bool cable, bool charging);
+
+/* True once a start, when it is due: the caller says it now */
+bool batt_blind_take(batt_blind *b);
+
 #endif

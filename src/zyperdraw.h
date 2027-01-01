@@ -6,6 +6,7 @@
  * and the battery's reading with Auto Off's question that every screen
  * asks. Each is described in src/zyperdraw.c. */
 #include "app.h"
+#include "battempty.h"
 #include "status.h"
 #include "zyper.h"
 #include "zyperrig.h"
@@ -60,6 +61,7 @@ void zyper_textures_free(void);
 /* The battery, as the corner, Diatom's disc and Auto Off read it */
 bool battery_now(int *pct, bool *charging);
 bool battery_empty(void);
+extern batt_blind g_batt_blind;
 /* Minutes of use left before the battery reaches BATT_EMPTY_PCT, where the
  * handheld saves and powers off, at its average use since the cable came
  * out (src/battery_eta.h), and before it at the last known average use; -1
