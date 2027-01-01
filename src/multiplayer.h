@@ -35,12 +35,13 @@ typedef struct {
 	int fd;
 	bool host, nearby, internet, picked, phone;
 	char ip[16], url[112], pin[9]; /* never put these in logs or a discovery packet */
-	/* The same guest's way in through zyperos.com/play, empty without one.
-	 * On a network that the handheld joined it is the code at once. `asked`:
-	 * a phone on the handheld's own page cannot do without it. */
+	/* The same guest's way in through zyperos.com/play, empty without one,
+	 * and when it is the code on the screen (mp_code). `there`: the network
+	 * that the handheld joined leads to that page (multiplayer_page.h).
+	 * `asked`: a phone on the handheld's own page cannot do without it. */
 	char secure[160];
 	mp_reach way;
-	bool asked;
+	bool there, asked;
 	char again[16];   /* the phone that is to join our hotspot again, for the page to take and empty */
 	unsigned port, direct;
 	uint8_t print[32];
@@ -71,6 +72,10 @@ bool mp_pick(mp_session *s);
  * screensaver preview. Call after handling cancel and before drawing. */
 bool mp_countdown(mp_session *s, uint32_t now, bool visible, bool press);
 uint32_t mp_elapsed(const mp_session *s, uint32_t now);
+/* The code for a phone: `secure` on a network that leads to that page, and
+ * everywhere once a phone asked for it. Else the handheld's own page, which
+ * needs nothing but the handheld and stays good beside the other one. */
+const char *mp_code(const mp_session *s);
 void mp_address(const mp_session *s, const char *name, char *out, size_t n);
 void mp_end(mp_session *s);
 

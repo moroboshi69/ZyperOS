@@ -92,7 +92,9 @@ The invitation then stays unused. Safari on iOS 27 interprets WebAssembly on a p
 
 An iPhone with iOS 27 therefore plays on `https://zyperos.com/play/`. This is the same page from a secure address.
 
-- On a Wi-Fi network, the QR code opens that address. Every other phone goes on to the handheld's page.
+- On a Wi-Fi network that leads to that address, the QR code opens it. Every other phone goes on to the handheld's page.
+- The launcher calls Wi-Fi a way to the internet as soon as it is joined, and that proves nothing. It therefore asks for the page itself (`src/multiplayer_page.c`), once in each session, only for a browser on Wi-Fi, and for ten seconds at most. The request has the page's address and the same User-Agent as every download: `ZyperOS`, its version and the project's address. It has nothing about the handheld, the game or the session.
+- The QR code opens the handheld's page until the answer is there, and it changes once. It stays as it is without an answer, after a redirect, with a certificate that the handheld does not trust, and after any status but 200. A phone that scanned the first code goes on.
 - On the hotspot and the USB cable, the QR code opens the handheld's page. An iPhone that is too slow there asks for the other code, and the handheld shows it.
 - The code after the `#` has the system, the way, the handheld's address and ports, the key and the SHA-256 of its certificate. A browser does not send it to a server.
 - The page connects to the handheld with WebRTC and a data channel. The browser refuses another certificate. The handheld answers only a check that the key signed, and the page then sends `JOIN` with the key.
@@ -102,7 +104,7 @@ An iPhone with iOS 27 therefore plays on `https://zyperos.com/play/`. This is th
 - The phone keeps the page only as a whole set. Each file must have the SHA-256 that `sw.js` names, so half of a deployment is never kept. Other response headers alone also make a newer page.
 - A newer page takes effect on the next visit. This is also true when the kept page failed. If the page cannot read a code, it gets the newer page or says that it is too old.
 - Safari uses WebRTC only on the network with the default route. The hotspot has no internet, so an iPhone keeps that route on mobile data. The next section is for this case.
-- The address with the PIN always opens the handheld's page.
+- The address with the PIN always opens the handheld's page. Both stay on the screen for as long as it waits for a guest. Five wrong PINs in all close this way.
 
 ### An iPhone on the hotspot
 

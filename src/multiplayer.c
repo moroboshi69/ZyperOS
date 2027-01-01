@@ -160,6 +160,11 @@ bool mp_begin(mp_session *s, const char *root, bool host, const char *tag, const
 	return mp_begin_indexed(s, root, host, tag, rom, self, peer, NULL, NULL, NULL);
 }
 
+const char *mp_code(const mp_session *s)
+{
+	return s->secure[0] && (s->asked || (s->there && s->way == MP_NETWORK_WAY)) ? s->secure : s->url;
+}
+
 void mp_address(const mp_session *s, const char *name, char *out, size_t n)
 {
 	const char *host = name && *name ? name : s->ip;

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "multiplayer_screen.h"
 #include "multiplayer_panel.h"
+#include "multiplayer_page.h"
 #include "codepage.h"
 #include "usbport.h"
 #include "mdns.h"
@@ -164,21 +165,21 @@ static const char *failure(mp_error err)
 
 /* The browser joins through File Transfer's real code page. The fragment
  * authenticates the WebSocket and never belongs on the address line.
- * On a Wi-Fi network the code is the page on zyperos.com, which sends a
- * phone that needs no secure page on to the handheld's. Our own hotspot has
- * no internet and a computer on the cable needs none: there the code is the
- * handheld's page, until a phone asks for the other one. */
+ * On a Wi-Fi network that leads to zyperos.com the code is the page there,
+ * which sends a phone that needs no secure page on to the handheld's. Our own
+ * hotspot has no internet and a computer on the cable needs none: there the
+ * code is the handheld's page, until a phone asks for the other one. The
+ * address with its PIN stays under each of them. */
 static void phone_code(app *a, const mp_session *s, bool network, const char *name, bool numeric)
 {
 	char address[64];
 	bool pin = s->pin[0] != 0;
-	const bool secure = s->secure[0] && (s->way == MP_NETWORK_WAY || s->asked);
 	mp_address(s, numeric ? NULL : name, address, sizeof address);
 	key_hint keys[2];
 	int n = 0;
 	codepage page = { .title = T(S_MULTIPLAYER_PHONE), .state = CODEPAGE_WAITS,
 	                  .sub = T(network ? S_MESH_WAITING : s->asked ? S_MULTIPLAYER_WEB_IPHONE : pin ? S_MULTIPLAYER_WEB_SCAN : S_MESH_STEP_PHONE),
-	                  .qr = network ? hotspot_qr_text() : secure ? s->secure : s->url };
+	                  .qr = network ? hotspot_qr_text() : mp_code(s) };
 	if (network) {
 		page.part[page.n++] = (codepage_part){ CODEPAGE_NAME, T(S_HOTPANEL_NETWORK), hotspot_ssid(), NULL };
 		page.part[page.n++] = (codepage_part){ CODEPAGE_NAME, T(S_PANEL_PASSWORD), hotspot_password(), NULL };
@@ -504,9 +505,12 @@ static bool session(app *a, gm_ctx *menu, mp_room *keep, bool host, int way, con
 				snprintf(s.title, sizeof s.title, "%s", title);
 				s.way = usb ? MP_CABLE_WAY : hot ? MP_HOTSPOT_WAY : MP_NETWORK_WAY;
 				if (phone) claim = mdns_take_idle_on(iface, self, !usb);
+				if (phone && s.way == MP_NETWORK_WAY) mp_page_ask(s.dir);
 			}
 		}
 		mp_poll(&s);
+		if (s.stage > MP_SCAN) mp_page_end();
+		else if (mp_page_there()) s.there = true;
 		if (s.again[0]) {
 			if (hot) hotspot_again(s.again);
 			s.again[0] = 0;
@@ -570,6 +574,7 @@ static bool session(app *a, gm_ctx *menu, mp_room *keep, bool host, int way, con
 			break;
 		}
 	}
+	mp_page_end();
 	mp_room room = { .session = s, .claim = claim, .cable = cable, .web = cable_web, .hot = hot };
 	if (launched && keep) *keep = room;  /* move the open session across STOP */
 	else room_close(&room);
@@ -1038,6 +1043,7 @@ void multiplayer_shot(app *a, const char *kind)
 	if (!strcmp(kind, "scan") || !strcmp(kind, "manual") || !strcmp(kind, "iphone")) {
 		s.phone = true; s.stage = MP_SCAN;
 		s.asked = !strcmp(kind, "iphone");
+		s.there = true;
 		s.port = 80;
 		snprintf(s.ip, sizeof s.ip, "%.15s", pose_name("192.168.1.42"));
 		snprintf(s.url, sizeof s.url, "%s", pose_name("http://192.168.1.42/ds/#0123456789abcdef0123456789abcdef"));

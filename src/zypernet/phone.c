@@ -33,9 +33,6 @@
 #endif
 enum { CHUNK = 65536, WS_HEADER = 10, SETUP_MS = ZN_PHONE_SETUP_MS, JOIN_MS = 10000,
        IO_MS = 10000, PING_MS = 5000, PIN_TRIES = 5 };
-#ifndef ZN_PHONE_PIN_MS
-#define ZN_PHONE_PIN_MS 90000
-#endif
 
 #define KEPT "/ds/kept/"   /* and the certificate's first 8 digits, which are no secret */
 
@@ -53,7 +50,7 @@ typedef struct {
 	bool pin_off, asked, hotspot, again, rejoined;
 	phase state;
 	size_t size, position;
-	int64_t started, setup, deadline, heard, ping, writing, sending;
+	int64_t setup, deadline, heard, ping, writing, sending;
 	uint8_t in[ZN_DS_MAX + 8], out[WS_HEADER + CHUNK], to_game[ZN_DS_MAX];
 	size_t used, at, end, queued;
 	unsigned op;
@@ -286,11 +283,12 @@ static void drop(server *s, const char *why)
 	s->state = EMPTY;
 }
 
-static bool login(server *s, const uint8_t *data, size_t n, int64_t now)
+/* The PIN is good for as long as the handheld shows it, which is until a
+ * guest is in or the setup ends. Five wrong ones in all close it. */
+static bool login(server *s, const uint8_t *data, size_t n)
 {
 	if (n == 37 && !memcmp(data, "JOIN ", 5) && !CRYPTO_memcmp(data + 5, s->token, 32)) return true;
-	if (n != 13 || memcmp(data, "JOIN ", 5) || s->wrong >= PIN_TRIES ||
-	    now - s->started >= ZN_PHONE_PIN_MS) return false;
+	if (n != 13 || memcmp(data, "JOIN ", 5) || s->wrong >= PIN_TRIES) return false;
 	if (CRYPTO_memcmp(data + 5, s->pin, 8)) { s->wrong++; return false; }
 	return true;
 }
@@ -356,7 +354,7 @@ static const char *message(server *s, unsigned op, const uint8_t *data, size_t n
 			}
 			return "scan";
 		}
-		if (!login(s, data, n, now)) return "auth";
+		if (!login(s, data, n)) return "auth";
 		settle(s);
 		if (s->by_direct) zn_direct_hold(s->direct);
 		else { zn_direct_close(s->direct); s->direct = NULL; }
@@ -524,8 +522,7 @@ static const char *loop(server *s)
 			if (error) return error;
 		}
 		if (s->state <= LOGIN && now >= s->setup) return "connection";
-		if (s->state <= LOGIN && !s->pin_off &&
-		    (s->wrong >= PIN_TRIES || now - s->started >= ZN_PHONE_PIN_MS)) {
+		if (s->state <= LOGIN && !s->pin_off && s->wrong >= PIN_TRIES) {
 			s->pin_off = true;
 			OPENSSL_cleanse(s->pin, sizeof s->pin);
 			puts("PINOFF");
@@ -636,8 +633,7 @@ const char *phone_serve(struct in_addr own, struct in_addr mask, int port, bool 
 	         "img-src 'self' data:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
 	         "object-src 'none'\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\n", s.host);
 	httpd_always(s.policy);
-	s.started = millis();
-	s.setup = s.started + SETUP_MS;
+	s.setup = millis() + SETUP_MS;
 	printf("PORT %d\n", httpd_port());
 	s.direct = zn_direct_open(own, 0, s.token);
 	if (s.direct) {

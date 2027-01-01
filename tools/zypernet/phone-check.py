@@ -396,22 +396,7 @@ def addresses(default):
             join(p, s, token)
 
 
-def expiry():
-    # A separate binary compiled with a short ZN_PHONE_PIN_MS.
-    with server() as (p, addr, token, pin, d):
-        assert line(p, 'PINOFF') == 'PINOFF'
-        with ws(addr) as s:
-            send(s, 'JOIN ' + pin)
-            assert recv(s) == 'ERROR auth'
-        with ws(addr) as s:
-            join(p, s, token)
-
-
 if __name__ == '__main__':
-    if '--expiry' in sys.argv:
-        expiry()
-        print('zypernet PIN expiry: ok')
-        sys.exit(0)
     addresses(False)
     if '--default' in sys.argv: addresses(True)
     if '--brief' in sys.argv: brief(sys.argv[sys.argv.index('--brief') + 1])

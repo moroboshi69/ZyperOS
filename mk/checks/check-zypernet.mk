@@ -6,6 +6,8 @@ CHECKS += check-zypernet
 #| A simulated resident checks the phone, USB controller and Take Turns paths.
 #| The tests check session setup, ROM transfer consent, checksums, controller ports,
 #| late inputs, lost connections, state differences and video pacing for each guest.
+#| The launcher's one request for the DS guest's page meets a site that is there, is down, sends on to
+#| another one, is silent or has a certificate that nobody signed.
 #| With usrsctp, the DS guest's data channel meets phones that leave halfway, come back and send what
 #| they heard on the air.
 
@@ -19,7 +21,7 @@ ZN_DL = $(if $(filter Linux,$(shell uname -s)),-ldl,)
 ZN_TLS := $(shell pkg-config --exists openssl liblzma 2>/dev/null && echo yes)
 ZN_SCTP := $(shell pkg-config --exists openssl usrsctp 2>/dev/null && echo yes)
 ZN_SDL := $(shell pkg-config --exists sdl2 SDL2_image SDL2_ttf 2>/dev/null && echo yes)
-check-zypernet: $(ZN_OUT)/zypernet-check $(if $(ZN_TLS),$(ZN_OUT)/zypernet $(ZN_OUT)/zypernet-brief $(ZN_OUT)/zn-launcher-check $(ZN_OUT)/zn-radio-check $(ZN_OUT)/zn-cartridge-check) \
+check-zypernet: $(ZN_OUT)/zypernet-check $(if $(ZN_TLS),$(ZN_OUT)/zypernet $(ZN_OUT)/zypernet-brief $(ZN_OUT)/zn-launcher-check $(ZN_OUT)/zn-page-check $(ZN_OUT)/zn-radio-check $(ZN_OUT)/zn-cartridge-check) \
                 $(if $(ZN_SCTP),$(ZN_OUT)/zn-direct-check) $(if $(ZN_SDL),$(ZN_OUT)/zn-local-check)
 	@$<
 	@if command -v node >/dev/null; then node $(ZN_LAB)/ds/view-check.js; else echo "skipped: DS screen layouts, Node required"; fi
@@ -30,6 +32,7 @@ ifeq ($(ZN_TLS),yes)
 	@python3 $(ZN_LAB)/broker-check.py $(ZN_OUT)/zypernet
 	@python3 -B $(ZN_LAB)/phone-check.py $(ZN_OUT)/zypernet --brief $(ZN_OUT)/zypernet-brief
 	@python3 -B $(ZN_LAB)/rooms-check.py $(ZN_OUT)/zn-launcher-check $(abspath $(ZN_OUT)/zypernet)
+	@python3 -B $(ZN_LAB)/page-check.py $(ZN_OUT)/zn-page-check
 else
 	@echo "skipped: ZyperNet broker tests, OpenSSL and liblzma required"
 endif
@@ -61,6 +64,12 @@ $(ZN_OUT)/zn-direct-check: $(ZN_LAB)/direct-check.c src/zystream/channel.c src/z
 $(ZN_OUT)/zn-launcher-check: $(ZN_LAB)/launcher-check.c src/multiplayer.c src/multiplayer.h src/design.h src/zypernet/profiles.h src/spawn.c src/spawn.h FORCE
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -o $@ $(filter %.c,$^)
+
+# The launcher's request for the guest's page, with the check as the site
+$(ZN_OUT)/zn-page-check: $(ZN_LAB)/page-check.c src/multiplayer_page.c src/multiplayer_page.h src/multiplayer.h src/net.c src/net.h src/monoclock.h
+	@mkdir -p $(ZN_OUT)
+	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -DZYPEROS_VERSION='"0.0.0"' -include stdlib.h -DMP_PAGE='getenv("ZN_TEST_PAGE")' -DMP_PAGE_WAIT_S=1 \
+	      -o $@ $(filter %.c,$^)
 
 $(ZN_OUT)/zn-local-check: $(ZN_LAB)/local-check.c src/multiplayer_local.c src/multiplayer.c src/multiplayer.h \
                           src/multiplayer_local.h src/zypernet/profiles.h src/rmtree.c src/spawn.c FORCE

@@ -409,8 +409,19 @@ static void secure_code(void)
 	CHECK(s.stage == MP_SCAN && !s.asked);
 	CHECK(!strcmp(s.secure, "https://zyperos.com/play/#"
 	              "AQYBwKgBKgBQ3EwSNFZ4kKvN7xI0VniQq83vAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"));
+	/* The other page is the code where the network leads to it. On our own
+	 * and on the cable, and on one without the internet, it is ours. */
+	CHECK(mp_code(&s) == s.url);
+	s.way = MP_CABLE_WAY;
+	CHECK(mp_code(&s) == s.url);
+	s.way = MP_NETWORK_WAY;
+	CHECK(mp_code(&s) == s.url);
+	s.there = true;
+	CHECK(mp_code(&s) == s.secure && *s.pin && *s.url);
+	s.there = false;
 	CHECK(write(pair[1], "SECURE\n", 7) == 7);
 	mp_poll(&s);
+	CHECK(mp_code(&s) == s.secure);
 	CHECK(s.stage == MP_SCAN && s.asked && *s.pin && *s.url && !*s.again);
 	CHECK(write(pair[1], "KEPT 10.42.1.23\n", 16) == 16);
 	mp_poll(&s);
