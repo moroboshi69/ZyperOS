@@ -182,13 +182,14 @@ The phone controller page never requests the panel capture.
 
 Browsers without a data channel or `requestVideoFrameCallback`, and direct TV casting, keep H.264 video.
 This compatibility mode can change colors and reduce resolution.
-The [ZyperNet rate policy](../../src/zypernet/rate.h) applies to those H.264 streams.
+The [ZyperNet rate policy](../../src/zypernet/rate.h) applies to the TV's stream.
+A browser's H.264 has a bit rate of its own, [bits.h](../../src/zystream/bits.h).
 
 ### Network feedback
 
 | Sender | Reduce video rate | Recover video rate |
 |---|---|---|
-| Browser | Packet loss at least 1/32 or jitter of at least one frame | Loss at most 2/256 and jitter of at most half a frame |
+| Browser | At least 10% of 20 packets or more lost, twice within a second, or a round trip 100 ms above its best | At most 2% lost and a round trip less than 50 ms above its best |
 | TV | Round trip above 150 ms or more than 12 pictures waiting | Round trip below 100 ms and fewer than 6 pictures waiting |
 
 These thresholds are initial tuning choices.
@@ -197,10 +198,17 @@ Reports must advance through packets that this viewer actually received or could
 The TV sender uses timed reports and picture acknowledgments.
 When timing data expires, current TV acknowledgments can still show a full or empty queue.
 
-One second of sustained congestion selects half the requested frame rate, rounded up.
+For the TV, one second of sustained congestion selects half the requested frame rate, rounded up.
 Three seconds of healthy feedback restore the requested rate.
 A gap above three seconds clears the evidence for a rate change.
 Neither sender waits for these intervals to send media.
+
+For a browser the sender lowers the bits first, to 85% of what arrived.
+One loss alone does not count, as a good link can break off for a moment.
+After that it adds 8% each second, and 2% each second near the rate that was too much before.
+A try that fails doubles the wait for the next one, from 3 up to 60 seconds.
+Below half the whole rate every second picture is left out.
+Three steps down by the round trip alone, with no shorter one between, mean a longer path: its time is the new best.
 
 The browser sender shares one H.264 encoder among viewers at the same rate.
 Two rates need two encoders and can increase CPU and memory use.

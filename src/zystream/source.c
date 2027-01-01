@@ -266,13 +266,14 @@ const uint8_t *src_rgb(int *w, int *h)
 	return S.exact;
 }
 
-void src_yuv(const src_picture *p)
+bool src_yuv(const src_picture *p)
 {
-	if (S.exact && !S.converted) {
-		const cap_slot is = { .w = (uint32_t)p->w, .h = (uint32_t)p->h, .fmt = CAP_XRGB8888 };
-		to_i420(&is, S.exact, S.conv);
-		S.converted = true;
-	}
+	if (!S.exact || S.converted) return false;
+	const cap_slot is = { .w = (uint32_t)p->w, .h = (uint32_t)p->h, .fmt = CAP_XRGB8888 };
+
+	to_i420(&is, S.exact, S.conv);
+	S.converted = true;
+	return true;
 }
 
 /* The sign is missing: the last picture shown with it stands, in silence, for as

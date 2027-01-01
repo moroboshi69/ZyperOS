@@ -91,7 +91,7 @@ static int way_send(zs_pixels *p, zs_channel *ch)
 static void two_rates(void)
 {
 	viewer *a = &g_v[0], *b = &g_v[1];
-	rtcp_asks bad = { .report = true, .loss = 10, .highest = 20 };
+	rtcp_asks said = { .report = true, .highest = 20 };
 	const char token[] = "abcdefghijklmnopqrstuvwx";
 	char body[64];
 
@@ -118,30 +118,33 @@ static void two_rates(void)
 	b->used = b->ready = b->with_sound = true;
 	a->video.packets = b->video.packets = 100;
 	a->video.seq = b->video.seq = 110;
-	zn_rate_reset(&a->rate, 30);
-	zn_rate_reset(&b->rate, 30);
+	bits_reset(&a->bits, g_most, 0, 10, 800);
+	bits_reset(&b->bits, g_most, 0, 10, 800);
 	memcpy(a->control, token, sizeof token);
 	feedback(a, &(rtcp_asks){ .report = true, .highest = 9 }, 900);
-	REQUIRE(!a->reported);
-	feedback(a, &bad, 1000);              /* baseline */
-	bad.highest++;
-	feedback(a, &bad, 1500);
-	feedback(a, &bad, 2600);              /* duplicate */
-	REQUIRE(!a->rate.slow);
-	bad.highest = 200;                    /* beyond the last packet */
-	feedback(a, &bad, 2601);
-	REQUIRE(!a->rate.slow && a->highest == 21);
-	bad.highest = 22;
-	feedback(a, &bad, 2700);
-	REQUIRE(a->rate.slow && zn_rate_fps(&a->rate) == 15 && zn_rate_fps(&b->rate) == 30);
-	REQUIRE(!zn_rate_due(&a->rate, 1600, 0) && zn_rate_due(&a->rate, 3200, 0));
-	REQUIRE(zn_rate_due(&b->rate, 1600, 0));
-	REQUIRE(!zn_rate_due(&a->rate, 3199, 3200) && zn_video_stamp(3199, 3200) > 3200);
+	REQUIRE(!a->bits.begun);
+	feedback(a, &said, 1000);             /* a window begins */
+	REQUIRE(a->bits.begun);
+	said.lost = 15;
+	feedback(a, &said, 2600);             /* duplicate */
+	said.highest = 200;                   /* beyond the last packet */
+	feedback(a, &said, 2601);
+	REQUIRE(!bits_less(&a->bits) && a->bits.highest == 20);
+	said.highest = 60;
+	said.lost = 20;                       /* 5 of 40 */
+	feedback(a, &said, 2700);             /* once may be a break */
+	REQUIRE(!bits_less(&a->bits));
+	said.highest = 90;
+	said.lost = 26;
+	feedback(a, &said, 2800);
+	REQUIRE(bits_less(&a->bits) && a->bits.kbps * 2 < g_most && !bits_less(&b->bits));
 	zn_rate isolated;
 	zn_rate_reset(&isolated, 30);
 	REQUIRE(zn_rate_update(&isolated, 100, 1) == 30);
 	REQUIRE(zn_rate_update(&isolated, 30100, 1) == 30);
 	REQUIRE(zn_rate_update(&isolated, 31100, 1) == 15);
+	REQUIRE(!zn_rate_due(&isolated, 1600, 0) && zn_rate_due(&isolated, 3200, 0));
+	REQUIRE(!zn_rate_due(&isolated, 3199, 3200) && zn_video_stamp(3199, 3200) > 3200);
 	REQUIRE(zn_rate_update(&isolated, 32100, -1) == 15);
 	REQUIRE(zn_rate_update(&isolated, 33200, 0) == 15);
 	REQUIRE(zn_rate_update(&isolated, 35200, -1) == 15);
@@ -195,12 +198,14 @@ static void two_rates(void)
 	pump();
 	REQUIRE(a->video.packets > last && !a->need_key);
 	REQUIRE(!g_half);
-	for (int i = 0; i <= 3; i++) {
-		rtcp_asks good = { .report = true, .highest = (uint32_t)(23 + i) };
-		feedback(a, &good, 3000 + i * 1000);
-		REQUIRE(a->rate.slow == (i < 3));
-	}
-	REQUIRE(a->need_key);
+	/* What arrives is as much as the whole rate: back to that one, with a
+	 * whole picture of the other encoder's */
+	a->bits = (zs_bits){ .most = g_most, .kbps = g_most - 1, .best_ms = -1, .highest = 90 };
+	a->upto[92] = a->upto[91] + (uint32_t)g_most * 125;
+	feedback(a, &(rtcp_asks){ .report = true, .highest = 91 }, 3000);
+	REQUIRE(bits_less(&a->bits) && !a->need_key);
+	feedback(a, &(rtcp_asks){ .report = true, .highest = 92 }, 4000);
+	REQUIRE(!bits_less(&a->bits) && a->need_key);
 	strcpy(body, "abcdefghijklmnopqrstuvwx 2 0");
 	REQUIRE(picture_request(body, strlen(body)) == 200 && a->hidden && !b->hidden);
 	body[25] = '1';
@@ -208,8 +213,8 @@ static void two_rates(void)
 	REQUIRE(picture_request(body, strlen(body)) == 200 && a->hidden);
 	body[25] = '3';
 	REQUIRE(picture_request(body, strlen(body)) == 200 && !a->hidden && a->need_key);
-	feedback(a, &bad, 8000);
-	REQUIRE(!a->reported); /* a pre-hide report */
+	feedback(a, &said, 8000);
+	REQUIRE(!a->bits.begun); /* a pre-hide report */
 	body[27] = '0';
 	REQUIRE(picture_request(body, strlen(body)) == 200 && !a->hidden);
 	body[0] = 'x';
@@ -230,6 +235,157 @@ static void two_rates(void)
 	drop(a, "done");
 	REQUIRE(picture_request(body, strlen(body)) == 403);
 	drop(b, "done");
+}
+
+/* The bits of H.264 over a link, on a clock of its own: 30 pictures a second
+ * that take all they may, or `quiet` kbit/s, in packets of 1200 bytes. The
+ * link has `rate` kbit/s, 5 ms each way and a queue of `room` bytes that drops
+ * at its end, and loses `gone` packets of each thousand besides. The receiver
+ * reports each second and with each packet it misses, and then the next picture
+ * is a whole one, as far as the encoder's buffer allows (video_bits), once in
+ * ZS_KEY_ASK_MS, and where the other encoder goes on. Returns how many packets it missed. */
+static struct {
+	struct { int64_t us; uint32_t upto; bool lost; } sent[8192];
+	int64_t ms, free_us, sr_ms, said_ms, key_ms;
+	uint32_t next, came, highest, gone, lost, bytes, sr, x;
+	int     back_ms, fill, far_ms;          /* far: what the way there is longer */
+	int     broken_ms;                      /* nothing arrives for so long of each five seconds */
+	bool    key;
+} air;
+
+enum { WHOLE = 85 * 1024 };              /* the largest one seen of 1024x768 */
+
+static int air_run(zs_bits *b, int ms, int rate, int room, int quiet, int gone)
+{
+	const uint32_t before = air.lost;
+
+	for (const int64_t end = air.ms + ms; air.ms < end; air.ms++) {
+		const int64_t us = air.ms * 1000;
+		bool miss = false;
+
+		int left = 0;
+		if (air.ms % 33 == 0) {
+			const int buffer = b->kbps * 125 / (bits_less(b) ? 8 : 4), usual = (quiet ? quiet : b->kbps) * 33 / 8;
+
+			air.fill += b->kbps * 33 / 8;
+			if (air.fill > buffer) air.fill = buffer;
+			left = air.key ? WHOLE : usual;
+			if (left > air.fill) left = air.fill;
+			air.fill -= left;
+			air.key = false;
+		}
+		for (; left > 0; left -= 1200) {
+			const int size = left < 1200 ? left : 1200;
+			const int64_t wait = air.free_us > us ? air.free_us - us : 0;
+
+			air.x = air.x * 1664525u + 1013904223u;
+			const bool lost = wait * rate / 8000 + size > room || (int)(air.x >> 16) % 1000 < gone || air.ms % 5000 < air.broken_ms;
+			if (!lost) air.free_us = us + wait + (int64_t)size * 8000 / rate;
+			air.bytes += (uint32_t)size;
+			air.sent[air.next % 8192].us = lost ? 0 : air.free_us + 5000 + air.far_ms * 1000;
+			air.sent[air.next % 8192].upto = air.bytes;
+			air.sent[air.next++ % 8192].lost = lost;
+		}
+		if (air.ms - air.sr_ms >= 1000) {
+			air.sr_ms = air.ms;
+			air.sr++;
+			air.back_ms = 10 + air.far_ms + (int)((air.free_us > us ? air.free_us - us : 0) / 1000);
+		}
+		while (air.came != air.next && air.sent[air.came % 8192].us <= us) {
+			/* Missed is what a later one has overtaken */
+			if (air.sent[air.came % 8192].lost) air.gone++;
+			else {
+				air.highest = air.came;
+				air.lost += air.gone;
+				miss |= air.gone > 0;
+				air.gone = 0;
+			}
+			air.came++;
+		}
+		if (air.came && (miss || air.ms - air.said_ms >= 1000)) {
+			const bool timed = air.ms - air.sr_ms >= air.back_ms;
+			const bits_said said = { .highest = air.highest, .lost = air.lost, .bytes = air.sent[air.highest % 8192].upto,
+				.back_ms = timed ? air.back_ms : -1, .sr = air.sr };
+
+			air.said_ms = air.ms;
+			if (miss && air.ms - air.key_ms >= ZS_KEY_ASK_MS) {
+				air.key = true;
+				air.key_ms = air.ms;
+			}
+			const bool less = bits_less(b);
+			if (bits_report(b, air.ms, &said, air.next) && less != bits_less(b)) {
+				air.key = true;                 /* the other encoder's first */
+				air.fill = WHOLE;
+			}
+		}
+	}
+	return (int)(air.lost - before);
+}
+
+enum { MOST = 5152, ROOM = 128 * 1024 };      /* of 1024x768, and of zystream-link */
+
+/* From the first packet that a slower link loses to the last one, in ms */
+static int lost_for(zs_bits *b, int rate)
+{
+	int64_t from, last;
+
+	for (from = air.ms; !air_run(b, 1, rate, ROOM, 0, 0); ) REQUIRE(air.ms - from < 10000);
+	for (from = last = air.ms; air.ms - from < 8000; )
+		if (air_run(b, 1, rate, ROOM, 0, 0)) last = air.ms;
+	return (int)(last - from);
+}
+
+static void weak_link(void)
+{
+	zs_bits b;
+	int64_t from;
+
+	air.ms = air.sr_ms = air.said_ms = 1;
+	air.x = 1;
+	bits_reset(&b, MOST, 0, 0, air.ms);
+
+	/* Room for all of it: all of it, also where a few packets get lost */
+	REQUIRE(!air_run(&b, 60000, 20000, ROOM, 0, 0) && b.kbps == MOST);
+	REQUIRE(air_run(&b, 60000, 20000, ROOM, 0, 10) && b.kbps == MOST);
+
+	/* and where it breaks off for a moment, again and again */
+	air.broken_ms = 300;
+	for (int i = 0; i < 120; i++) REQUIRE((air_run(&b, 1000, 20000, ROOM, 0, 10), b.kbps > MOST * 3 / 4));
+	air.broken_ms = 0;
+	air_run(&b, 60000, 20000, ROOM, 0, 0);
+	REQUIRE(b.kbps == MOST);
+
+	/* Less room: some get lost till it knows that. Then none for five
+	 * minutes, though it tries for more, and it uses most of the link. */
+	REQUIRE(lost_for(&b, 4000) < 600);
+	for (int i = 0; i < 300; i++) {
+		REQUIRE(!air_run(&b, 1000, 4000, ROOM, 0, 0) && b.kbps < 4400);
+		REQUIRE(i < 3 || b.kbps > 2600);
+	}
+	/* Much less, which the same queue takes a second for */
+	REQUIRE(lost_for(&b, 1000) < 1500);
+	REQUIRE(!air_run(&b, 120000, 1000, ROOM, 0, 0) && b.kbps < 1100 && b.kbps > 600);
+
+	/* A quiet picture proves nothing of the link, for more or for less */
+	air_run(&b, 2000, 20000, ROOM, 100, 0);
+	const int was = b.kbps;
+	REQUIRE(!air_run(&b, 120000, 20000, ROOM, 100, 0) && b.kbps == was);
+
+	/* Good again: all of it again */
+	from = air.ms;
+	while (b.kbps < MOST && air.ms - from < 120000) REQUIRE(!air_run(&b, 100, 20000, ROOM, 0, 0));
+	REQUIRE(b.kbps == MOST && !air_run(&b, 60000, 20000, ROOM, 0, 0) && b.kbps == MOST);
+
+	/* A way that gets longer for good is no queue */
+	air.far_ms = 150;
+	air_run(&b, 120000, 20000, ROOM, 0, 0);
+	REQUIRE(b.kbps == MOST && !air_run(&b, 60000, 20000, ROOM, 0, 0) && b.kbps == MOST);
+
+	/* What exact pictures came at is where it begins */
+	bits_reset(&b, MOST, 3000, air.next, air.ms);
+	REQUIRE(b.kbps == 2550);
+	bits_reset(&b, MOST, 30000, air.next, air.ms);
+	REQUIRE(!bits_less(&b));
 }
 
 /* 48 KB that no packer makes smaller, a new one each time, or the card */
@@ -280,7 +436,7 @@ static void two_ways(void)
 	g_rgb_source = true;
 	way_picture(CAP_SIGNED);
 	way_reset(&v->way, g_fps);
-	video_anew(v);
+	video_anew(v, 0);
 
 	/* H.264 at once, and on a good link exact pictures soon after, for good */
 	pump();
@@ -378,7 +534,6 @@ int main(void)
 	g_change = 0;
 	g_events[0] = 0;
 	g_v[0].used = g_v[0].ready = true;
-	zn_rate_reset(&g_v[0].rate, 30);
 	if (!zcw_open(&capture, path) || !src_open(SRC_FILE, path, 30, false)) return 1;
 	unlink(path);
 	/* Start reading at the capture's present end before the first picture. */
@@ -393,6 +548,7 @@ int main(void)
 		}
 	}
 	two_rates();
+	weak_link();
 	enc_close();
 	src_close();
 	munmap(capture.base, CAP_SIZE);

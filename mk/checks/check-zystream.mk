@@ -27,4 +27,4 @@ CHECKS += check-zystream
 #| behind a right one, data where a viewer sends none, and a whole new picture asked for
 #| without end. Each half skips without its libraries (libcrypto; libx264 and Opus; OpenSSL).
 #| Video receiver reports, separate frame rates, per-viewer controls, hidden viewers and privacy changes under load.
-#| A viewer's way between H.264 and exact pictures, over minutes of a good, a slow and a changing link on a clock of its own.
+#| A viewer's way between H.264 and exact pictures, and the bits of its H.264, over minutes of a good, a slow and a changing link on a clock of its own.

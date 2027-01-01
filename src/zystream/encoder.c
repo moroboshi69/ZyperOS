@@ -10,7 +10,8 @@
 
 typedef struct {
 	x264_t *x;
-	int     w, h, fmt, fps;
+	int     w, h, fmt, fps, kbps;
+	bool    half;
 	int64_t n;
 } video_encoder;
 
@@ -38,10 +39,20 @@ int enc_kbps(int w, int h, int fps)
 	return k < 600 ? 600 : k > 6000 ? 6000 : (int)k;
 }
 
-static bool video_open(video_encoder *v, const src_picture *p, int fps)
+/* The quality is fixed and the bits are capped: a quarter of a second of them
+ * is the most a cut may put ahead of the viewer. For a link with less room it
+ * is an eighth, as a whole picture has to fit into what such a link keeps
+ * waiting, behind the ones before it. x264 counts pictures, not time: where
+ * only every second one comes, each may have twice as much. */
+static void video_bits(x264_param_t *q, const video_encoder *v, int kbps, bool half)
+{
+	q->rc.i_vbv_max_bitrate = kbps * (half ? 2 : 1);
+	q->rc.i_vbv_buffer_size = kbps / (v == &E.slow ? 8 : 4);
+}
+
+static bool video_open(video_encoder *v, const src_picture *p, int fps, int kbps, bool half)
 {
 	x264_param_t q;
-	const int kbps = enc_kbps(p->w, p->h, fps);
 
 	if (v->x) x264_encoder_close(v->x);
 	v->x = NULL;
@@ -64,12 +75,9 @@ static bool video_open(video_encoder *v, const src_picture *p, int fps)
 	q.i_scenecut_threshold = 0;
 	/* A whole picture when a viewer comes or asks, and seldom by itself */
 	q.i_keyint_max = fps * 10;
-	/* The quality is fixed and the bits are capped: a quarter of a second of
-	 * them is the most a cut may put ahead of the viewer */
 	q.rc.i_rc_method = X264_RC_CRF;
 	q.rc.f_rf_constant = 23;
-	q.rc.i_vbv_max_bitrate = kbps;
-	q.rc.i_vbv_buffer_size = kbps / 4;
+	video_bits(&q, v, kbps, half);
 	q.b_repeat_headers = 1;                 /* each whole picture says its size: a viewer may come at any one */
 	q.b_annexb = 0;
 	/* What every browser must take (RFC 7742), and the answer says (sdp.c) */
@@ -78,10 +86,12 @@ static bool video_open(video_encoder *v, const src_picture *p, int fps)
 	v->h = p->h;
 	v->fmt = p->fmt;
 	v->fps = fps;
+	v->kbps = kbps;
+	v->half = half;
 	return true;
 }
 
-static bool picture(video_encoder *v, const src_picture *p, int fps, bool key, const uint8_t **au, size_t *n)
+static bool picture(video_encoder *v, const src_picture *p, int fps, bool half, int kbps, bool key, const uint8_t **au, size_t *n)
 {
 	x264_picture_t in, got;
 	x264_nal_t *nal = NULL;
@@ -90,8 +100,16 @@ static bool picture(video_encoder *v, const src_picture *p, int fps, bool key, c
 
 	if (p->w < 16 || p->h < 16 || ((p->w | p->h) & 1) || fps < 1) return false;
 	if (!v->x || p->w != v->w || p->h != v->h || p->fmt != v->fmt || fps != v->fps) {
-		if (!video_open(v, p, fps)) return false;
+		if (!video_open(v, p, fps, kbps, half)) return false;
 		key = true;
+	} else if (kbps != v->kbps || half != v->half) {
+		x264_param_t q;
+
+		x264_encoder_parameters(v->x, &q);
+		video_bits(&q, v, kbps, half);
+		if (x264_encoder_reconfig(v->x, &q) < 0) return false;
+		v->kbps = kbps;
+		v->half = half;
 	}
 	if (!E.start_us) E.start_us = mono_us();
 	x264_picture_init(&in);
@@ -115,7 +133,7 @@ static bool picture(video_encoder *v, const src_picture *p, int fps, bool key, c
 	E.win_pictures++;
 	/* The quality settings still use the advertised rate. Judge CPU
 	 * overruns against the time this group has for each picture. */
-	const int cadence = v == &E.slow ? (fps + 1) / 2 : fps;
+	const int cadence = half ? (fps + 1) / 2 : fps;
 	if (us > 1000000 / cadence) { E.stat.late++; E.win_late++; }
 	*au = nal[0].p_payload;                 /* the picture's parts are one after the other */
 	*n = (size_t)size;
@@ -124,12 +142,12 @@ static bool picture(video_encoder *v, const src_picture *p, int fps, bool key, c
 
 bool enc_picture(const src_picture *p, int fps, bool key, const uint8_t **au, size_t *n)
 {
-	return picture(&E.full, p, fps, key, au, n);
+	return picture(&E.full, p, fps, false, enc_kbps(p->w, p->h, fps), key, au, n);
 }
 
-bool enc_slow_picture(const src_picture *p, int fps, bool key, const uint8_t **au, size_t *n)
+bool enc_slow_picture(const src_picture *p, int fps, bool half, int kbps, bool key, const uint8_t **au, size_t *n)
 {
-	return picture(&E.slow, p, fps, key, au, n);
+	return picture(&E.slow, p, fps, half, kbps, key, au, n);
 }
 
 void enc_video_close(bool slow)
