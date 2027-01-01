@@ -1148,25 +1148,35 @@ uint64_t diatom_port_now_us(void)
 	                          SDL_GetPerformanceFrequency());
 }
 
+/* The desk's buttons are not as the last poll read them */
+static bool deskfb_changed(void)
+{
+	return g_fb && __atomic_load_n(&g_fb->buttons, __ATOMIC_SEQ_CST) != g_fb_read;
+}
+
 bool diatom_port_input_wait(double us)
 {
 	const uint64_t until = diatom_port_now_us() + (us > 0 ? (uint64_t)us : 0);
+	bool said;
 
 	/* On the test clock nothing presses a key but the script, at a poll */
 	if (tclock_on()) {
 		if (us > 0) diatom_port_sleep_us(us);
 		return false;
 	}
+	if (g_fb) __atomic_add_fetch(&g_fb->waits, 1, __ATOMIC_SEQ_CST);
 	for (;;) {
 		const uint64_t now = diatom_port_now_us();
 
 		SDL_PumpEvents();
-		if (SDL_HasEvent(SDL_KEYDOWN) || SDL_HasEvent(SDL_KEYUP) ||
-		    (g_fb && __atomic_load_n(&g_fb->buttons, __ATOMIC_ACQUIRE) != g_fb_read))
-			return true;
-		if (now >= until) return false;
+		said = SDL_HasEvent(SDL_KEYDOWN) || SDL_HasEvent(SDL_KEYUP) || deskfb_changed();
+		if (said || now >= until) break;
 		diatom_nanosleep_us(until - now < 1000 ? (double)(until - now) : 1000);
 	}
+	/* The wait is over, and then one look more: a button changed while
+	 * `waits` was odd is never the next frame's */
+	if (g_fb) __atomic_add_fetch(&g_fb->waits, 1, __ATOMIC_SEQ_CST);
+	return said || deskfb_changed();
 }
 
 void diatom_port_sleep_us(double us)
