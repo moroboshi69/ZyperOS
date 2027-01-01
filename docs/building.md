@@ -1889,8 +1889,12 @@ It needs pkg-config, SDL2 with SDL_image and SDL_ttf, and xz: `brew install
 pkg-config sdl2 sdl2_image sdl2_ttf xz` on a Mac, and on Debian or Ubuntu
 `sudo apt install pkg-config libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev
 libsqlite3-dev liblzma-dev zlib1g-dev libasound2-dev libcurl4-openssl-dev
-libssl-dev` (or `tools/ubuntu-setup.sh`, which installs those and the rest the
-checks use).
+libssl-dev libusrsctp-dev` (or `tools/ubuntu-setup.sh`, which installs those
+and the rest the checks use). `libusrsctp-dev` is for the checks alone: without
+it they skip the data channels of Share Screen and of the Nintendo DS guest.
+Ubuntu's is usrsctp 0.9.5.0. The images build a later commit, which
+`plastron/buildroot/package/usrsctp/usrsctp.mk` names, so a change to a data
+channel is also built for a handheld before it counts as proven.
 
 `make desk` opens ZyperOS's launcher in a window on your computer as the GKD
 Pixel 2 itself, drawn to its measurements around its 640x480 panel, one panel
