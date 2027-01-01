@@ -87,6 +87,8 @@ See [Nintendo 64 controls](STREAMING.md#nintendo-64-controls).
 Nintendo DS runs one console on each device. Each player controls both screens and the stylus on their own handheld.
 The broker sends the game's local wireless frames. The game runs its own multiplayer lobby.
 The current room has two seats. This mode excludes Download Play and Nintendo online services.
+Before it joins, the page measures the core's speed with SHA-256. Below 20 MB/s it names another browser to use.
+The invitation then stays unused. Safari on iOS 27 interprets WebAssembly on a plain HTTP page and measures about 7 MB/s.
 The guest browser never asks for a local cartridge. The host approves the transfer before any cartridge bytes leave.
 The DS lobby says **Devices Connected**. The game starts after two seconds.
 Either handheld can press A to skip the wait. B cancels before launch.

@@ -41,6 +41,7 @@ window.ZYPEROS_STRINGS = {
   "play.ds.verify": "Đang xác minh trò chơi",
   "play.ds.boot": "Đang khởi động trình giả lập",
   "play.ds.countdown": "Đã xác minh trò chơi. Sắp tự động bắt đầu.",
+  "play.ds.slow": "Trình duyệt này quá chậm để chơi trò chơi Nintendo DS. Hãy dùng Chrome trên máy tính hoặc điện thoại Android.",
   "play.ds.declined": "Chủ phòng đã từ chối chia sẻ trò chơi.",
   "play.ds.canceled": "Chủ phòng đã hủy trò chơi.",
   "play.ds.checksum": "Hai bản trò chơi không khớp. Hãy xin mã mới.",

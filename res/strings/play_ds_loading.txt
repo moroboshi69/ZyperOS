@@ -55,6 +55,20 @@ vi = Đã xác minh trò chơi. Sắp tự động bắt đầu.
 ko = 게임 확인 완료. 곧 자동으로 시작합니다.
 ru = Игра проверена. Автоматический запуск.
 
+[play.ds.slow]
+note = A terminal state, before the page joins and with nothing sent: the browser runs the emulator at a few frames a second. Seen in Safari on iOS 27, where Chrome for iOS is the same browser inside, so the second sentence names devices where Chrome is fast. Two lines or three of a small phone. review: zh-Hans says 应用 for the browser, as play.old_browser does
+en = This browser is too slow for Nintendo DS games. Use Chrome on a computer or an Android phone.
+zh-Hans = 此应用运行 Nintendo DS 游戏太慢。请在电脑或 Android 手机上使用 Chrome。
+es = Este navegador es demasiado lento para juegos de Nintendo DS. Usa Chrome en una computadora o un celular Android.
+pt-BR = Este navegador é lento demais para jogos de Nintendo DS. Use o Chrome em um computador ou celular Android.
+fr = Ce navigateur est trop lent pour les jeux Nintendo DS. Utilisez Chrome sur un ordinateur ou un téléphone Android.
+de = Dieser Browser ist zu langsam für Nintendo-DS-Spiele. Nutze Chrome auf einem Computer oder Android-Handy.
+ja = このブラウザは遅すぎて、Nintendo DS のゲームを遊べません。パソコンか Android スマホの Chrome をお使いください。
+it = Questo browser è troppo lento per i giochi Nintendo DS. Usa Chrome su un computer o un telefono Android.
+vi = Trình duyệt này quá chậm để chơi trò chơi Nintendo DS. Hãy dùng Chrome trên máy tính hoặc điện thoại Android.
+ko = 이 브라우저는 너무 느려 Nintendo DS 게임을 할 수 없습니다. 컴퓨터나 Android 휴대폰에서 Chrome을 사용하세요.
+ru = Этот браузер слишком медленный для игр Nintendo DS. Используйте Chrome на компьютере или телефоне Android.
+
 [play.ds.declined]
 note = The host declined the request for a temporary copy. The guest received no game.
 en = The host declined to share the game.
