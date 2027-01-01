@@ -9,6 +9,7 @@
  *   'K'         a KEY next: it drew nothing for a while (Picture off, the
  *               tab hidden), so it has no frame to add a delta to
  *   'U' + u8    1: the game's sound too (sound.h); 0: no more of it
+ *   'J' + le16 + le16 + le16    N64 buttons, signed left X and Y
  *   'V' + u8    ZyperNet: 0 for no pictures, 1 to start with a KEY
  *   'N' + 1..8  the game's PIN, its digits as text, once p2d asked for it
  *               (main.c's --pin: on the network the handheld has joined)
@@ -83,6 +84,7 @@ typedef struct {
 	uint32_t flight[GUEST_FLIGHT];  /* sent and not acked */
 	int      nflight;
 	bool     stream, picture;        /* spoke V; wants pictures */
+	bool     n64;                    /* seated with the N64 wire profile */
 	long     ping_ms;
 	zn_stream pace;
 	bool     closing;               /* our close is queued: nothing else goes */
@@ -97,7 +99,8 @@ typedef struct {
 } guest;
 
 typedef struct {
-	int  pad;                       /* the last 'P' read, -1 when none came */
+	int  pad;                       /* the last P or J, -1 when none came */
+	uint32_t stick;                 /* J: two signed little-endian 16-bit axes */
 	uint32_t seen;                  /* union of pads in this read */
 	int  video;                     /* last V, or -1 */
 	bool video_off;                 /* V0 came, even if followed by V1 */

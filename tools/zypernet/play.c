@@ -87,9 +87,9 @@ static const struct { SDL_Scancode key; SDL_GameControllerButton button; } map[]
 	[RETRO_DEVICE_ID_JOYPAD_R]      = { SDL_SCANCODE_W, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER }
 };
 
-int play_pad(uint16_t *mask)
+int play_pad(zn_pad *pad, bool n64)
 {
-	if (!mask || !renderer || failed) return -1;
+	if (!pad || !renderer || failed) return -1;
 	double now = SDL_GetPerformanceCounter() * ms_per_tick;
 	if (next_ms > now) {
 		SDL_Delay((Uint32)(next_ms - now + 0.999));
@@ -111,12 +111,36 @@ int play_pad(uint16_t *mask)
 	}
 	const Uint8 *keys = SDL_GetKeyboardState(NULL);
 	if (!keys || keys[SDL_SCANCODE_ESCAPE]) return false;
-	*mask = 0;
+	*pad = (zn_pad){0};
+	uint16_t *mask = &pad->buttons;
 	for (unsigned i = 0; i < sizeof map / sizeof *map; i++)
 		if (keys[map[i].key] || (controller && SDL_GameControllerGetButton(controller, map[i].button)))
 			*mask |= 1u << i;
 	if (keys[SDL_SCANCODE_BACKSPACE]) *mask |= 1u << RETRO_DEVICE_ID_JOYPAD_SELECT;
 	if (keys[SDL_SCANCODE_KP_ENTER]) *mask |= 1u << RETRO_DEVICE_ID_JOYPAD_START;
+	if (n64) {
+		/* Z/A = A/B, E = Z, I/J/K/L = C up/left/down/right.
+		 * Shift or controller Back selects D-pad and C-button mode. */
+		if (controller) {
+			pad->x = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTX);
+			pad->y = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTY);
+			pad->rx = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_RIGHTX);
+			pad->ry = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_RIGHTY);
+		}
+		if (keys[SDL_SCANCODE_E] || (controller && SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16384))
+			*mask |= 1u << RETRO_DEVICE_ID_JOYPAD_L2;
+		if (keys[SDL_SCANCODE_LSHIFT] || (*mask & (1u << RETRO_DEVICE_ID_JOYPAD_SELECT)))
+			*mask |= 1u << RETRO_DEVICE_ID_JOYPAD_R2;
+		else if (*mask & 0xf0) {
+			int dx = !!(*mask & 128) - !!(*mask & 64), dy = !!(*mask & 32) - !!(*mask & 16);
+			int span = dx && dy ? 23170 : 32767;
+			pad->x = dx * span;
+			pad->y = dy * span;
+			*mask &= ~0xf0u;
+		}
+		if (keys[SDL_SCANCODE_L] || keys[SDL_SCANCODE_J]) pad->rx = 32767 * (keys[SDL_SCANCODE_L] - keys[SDL_SCANCODE_J]);
+		if (keys[SDL_SCANCODE_K] || keys[SDL_SCANCODE_I]) pad->ry = 32767 * (keys[SDL_SCANCODE_K] - keys[SDL_SCANCODE_I]);
+	}
 	return true;
 }
 

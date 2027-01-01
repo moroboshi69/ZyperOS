@@ -66,7 +66,9 @@
   <!-- A computer's keys for the game's buttons, in words for a screen
        reader: what is seen is a cap beside each button, on the pad's canvas -->
   <p id="keys" class="keys"></p>
-  <div id="view" class="view"><div class="screen">
+  <div id="view" class="view">
+    <div id="n64only" hidden><strong>Nintendo 64</strong><span data-t="play.n64.handheld"></span></div>
+    <div class="screen">
     <canvas id="screen" width="256" height="240"></canvas>
     <canvas id="nap" class="nap" width="256" height="240" aria-hidden="true"></canvas>
     <p class="napname" data-t="play.picture_off" aria-hidden="true"></p>

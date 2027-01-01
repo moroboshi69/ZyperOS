@@ -57,10 +57,10 @@ static void advance(machine *m, uint16_t a, uint16_t b)
 	m->value = m->value * 65599u + ((uint32_t)a << 16) + b;
 }
 
-static bool run(const uint16_t pads[2], bool replay)
+static bool run(const zn_pad pads[2], bool replay)
 {
 	if (replay) replays++;
-	advance(&live, pads[0], pads[1]);
+	advance(&live, pads[0].buttons, pads[1].buttons);
 	return true;
 }
 
@@ -213,6 +213,67 @@ static void profiles(void)
 	TEST(!zn_buttons(0));
 }
 
+/* Every N64 axis is sent in network order and belongs to exactly the
+ * same tick as its buttons. Include a digest boundary. */
+static bool sticks(const zn_pad pad[2], bool replay)
+{
+	TEST(!replay);
+	if (live.tick >= ZN_WINDOW) {
+		int n = live.tick - ZN_WINDOW;
+		TEST(pad[0].buttons == 1 && pad[0].x == -32767 && pad[0].y == 32767);
+		TEST(pad[0].rx == -n && pad[0].ry == n);
+		TEST(pad[1].buttons == 0x80 && pad[1].x == -1 && pad[1].y == n &&
+		     pad[1].rx == -32767 && pad[1].ry == 32767);
+	} else for (int i = 0; i < 2; i++)
+		TEST(!pad[i].buttons && !pad[i].x && !pad[i].y && !pad[i].rx && !pad[i].ry);
+	live.tick++;
+	return true;
+}
+
+static void n64(void)
+{
+	TEST(zn_rom_limit(ZN_N64) == 64u * 1024u * 1024u && zn_rom_limit(ZN_SNES) == ZN_ROM_MAX);
+	fresh(true, ZN_ROLLBACK);
+	cfg.system = ZN_N64;
+	open_game(false, ZN_INCOMPATIBLE);
+	zn_core op = core;
+	op.run = sticks;
+	for (int bad = 0; bad < 3; ++bad) {
+		fresh(true, ZN_DELAY);
+		cfg.system = rx[4] = ZN_N64;
+		open_game(false, ZN_OK);
+		checkpoint('R', RATE, live);
+		TEST(zn_ready(session, &op, RATE) == ZN_OK);
+		for (int i = 0; i < 66; i++) {
+			size_t at = sent;
+			input(1, i, ZN_WINDOW);
+			rx[size-1] = 0x80;
+			uint8_t axes[] = { 0xff, 0xff, 0, i, 0x80, 1, 0x7f, 0xff };
+			if (!i && bad == 1) axes[5] = 0;
+			if (!i && bad == 2) rx[size-1] |= 4;
+			memcpy(rx + size, axes, 8);
+			size += 8;
+			if (i == ZN_INTERVAL) {
+				cableid_sha256(&live, sizeof live, rx + size);
+				size += 32;
+			}
+			enum zn_result result = zn_step_pad(session, (zn_pad){1, INT16_MIN, 32767, -i, i});
+			if (bad && i == ZN_WINDOW) { TEST(result == ZN_BAD_INPUT); break; }
+			TEST(result == ZN_OK && sent - at == (i == ZN_INTERVAL ? 48 : 16));
+			TEST(tx[at+8] == 0x80 && tx[at+9] == 1 && tx[at+10] == 0x7f && tx[at+11] == 0xff);
+		}
+		if (!bad) {
+			checkpoint('F', live.tick, live);
+			TEST(zn_finish(session) == ZN_OK);
+		}
+	}
+	fresh(true, ZN_DELAY);
+	open_game(false, ZN_OK);
+	checkpoint('R', RATE, live);
+	TEST(zn_ready(session, &core, RATE) == ZN_OK);
+	TEST(zn_step_pad(session, (zn_pad){.x = 1}) == ZN_BAD_INPUT);
+}
+
 static void negotiation(void)
 {
 	for (unsigned i = 0; i < 72; i++) {
@@ -283,6 +344,7 @@ int main(void)
 	pacing();
 	cableid_sha256(rom, sizeof rom, sha);
 	profiles();
+	n64();
 	negotiation();
 	fresh(true, ZN_DELAY); open_game(false, ZN_OK); TEST(zn_step(session, 0) == ZN_INVALID);
 	timeline(true, ZN_DELAY, false);

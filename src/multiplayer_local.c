@@ -3,6 +3,7 @@
  * RESUME and PAUSED/EXIT. No path from a single-player session is reused. */
 #include "multiplayer_local.h"
 #include "multiplayer_screen.h"
+#include "zypernet/n64.h"
 #include "aout_route.h"
 #include "bgm.h"
 #include "card2_shelf.h"
@@ -186,8 +187,9 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 	const char *error = T(S_MULTIPLAYER_CONTENT);
 	unsigned waited;
 
+	const bool n64 = p && !strcmp(p->tag, "N64");
 	if (!p || (p->transport == MP_RADIO) != (radio != NULL) || (!radio && !mp_supported(s->tag, g->file)) ||
-	    (mode == MP_TURNS && p->transport != MP_SHARED) ||
+	    (mode == MP_TURNS && (p->transport != MP_SHARED || n64)) ||
 	    (mode == MP_PHONE && !plat_player2())) goto failed;
 	if (mode == MP_USB && plat_usb_pad() <= 0) { error = T(S_PLAYER2_USB_NONE); goto failed; }
 	/* A tab or a line break must not introduce another RUN key. */
@@ -213,9 +215,9 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 	if (radio)
 		snprintf(keys, sizeof keys, "paused=1\ttemporary=1\tscreens=2\tradio=%s\tseat=%d\tsaves=%s",
 		         run.socket, radio->host ? 0 : 1, dir);
-	else snprintf(keys, sizeof keys, "paused=1\ttemporary=1\tsaves=%s", dir);
+	else snprintf(keys, sizeof keys, "paused=1\ttemporary=1%s\tsaves=%s", n64 ? "\tstick=dpad" : "", dir);
 	plat_resident_run_keys(keys);
-	plat_resident_map("");
+	plat_resident_map(n64 ? ZN_N64_MAP : "");
 	uisound_release();
 	bgm_hold(BGM_HOLD_GAME, true);
 	aout_before_launch();

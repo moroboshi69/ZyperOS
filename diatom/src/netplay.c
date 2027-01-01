@@ -4,6 +4,7 @@
 #include "netplay.h"
 #include "warmup.h"
 #include "../../src/zypernet/zypernet.h"
+#include "../../src/zypernet/n64.h"
 #include "../../src/cableid.h"
 
 #include <errno.h>
@@ -26,7 +27,7 @@ enum { SETUP_MS = 120000, PLAY_MS = 5000, INPUT_MS = 16 };
 static int fd = -1, timeout = SETUP_MS;
 static diatom_core *core;
 static const volatile sig_atomic_t *stopping;
-static uint16_t pads[ZN_PORTS];
+static zn_pad pads[ZN_PORTS];
 static bool leaving, replaying, warming;
 static uint32_t held;
 static unsigned ticks;
@@ -124,14 +125,21 @@ bool diatom_radio_attach(diatom_core *c, const char *path, unsigned seat)
 	return c->zn_radio_alive();
 }
 
-/* The core sees only the masks chosen by the frame synchronizer. This
+/* The core sees only the pad samples chosen by the frame synchronizer. This
  * includes repeated polls, individual bits, and corrected frames. */
 static void no_poll(void) { }
 static int16_t input(unsigned port, unsigned device, unsigned index, unsigned id)
 {
-	if (port >= ZN_PORTS || device != RETRO_DEVICE_JOYPAD || index) return 0;
-	if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)pads[port];
-	return id < 16 && (pads[port] & (1u << id));
+	if (port >= ZN_PORTS) return 0;
+	const zn_pad *p = &pads[port];
+	if (device == RETRO_DEVICE_ANALOG && index <= RETRO_DEVICE_INDEX_ANALOG_RIGHT) {
+		if (id == RETRO_DEVICE_ID_ANALOG_X) return index ? p->rx : p->x;
+		if (id == RETRO_DEVICE_ID_ANALOG_Y) return index ? p->ry : p->y;
+		return 0;
+	}
+	if (device != RETRO_DEVICE_JOYPAD || index) return 0;
+	if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)p->buttons;
+	return id < 16 && (p->buttons & (1u << id));
 }
 
 static void video(const void *data, unsigned w, unsigned h, size_t pitch)
@@ -147,9 +155,9 @@ static size_t audio(const int16_t *data, size_t n)
 
 static void sample(int16_t l, int16_t r) { audio((int16_t[]){ l, r }, 1); }
 
-static bool run(const uint16_t mask[ZN_PORTS], bool replay)
+static bool run(const zn_pad inputs[ZN_PORTS], bool replay)
 {
-	memcpy(pads, mask, sizeof pads);
+	memcpy(pads, inputs, sizeof pads);
 	replaying = replay;
 	core->run();
 	if (!replay) ticks++;
@@ -178,6 +186,8 @@ static int play(const zn_config *cfg, zn_session *session, long limit)
 {
 	struct retro_system_av_info av = {0};
 	for (unsigned i = 0; i < ZN_PORTS; i++) core->set_controller_port_device(i, RETRO_DEVICE_JOYPAD);
+	if (cfg->system == ZN_N64)
+		for (unsigned i = ZN_PORTS; i < 4; i++) core->set_controller_port_device(i, RETRO_DEVICE_NONE);
 	core->get_system_av_info(&av);
 	if (!(av.timing.fps >= 1 && av.timing.fps <= 1000 &&
 	      av.timing.sample_rate >= 0 && av.timing.sample_rate <= 384000) ||
@@ -203,11 +213,15 @@ static int play(const zn_config *cfg, zn_session *session, long limit)
 		}
 		diatom_env_frame_begin();
 		diatom_env_suppress(held);
-		uint16_t local = diatom_env_local_pad() & allowed;
+		zn_pad local = {0};
+		local.buttons = cfg->system == ZN_N64
+			? diatom_env_local_controls(&local.x, &local.y, &local.rx, &local.ry)
+			: diatom_env_local_pad();
+		local.buttons &= allowed;
 		if (stop_now()) break;
 		if (diatom_env_input_state() & DIATOM_BIT(DIATOM_BTN_MENU))
-			local &= ~(1u << RETRO_DEVICE_ID_JOYPAD_START);
-		r = zn_step(session, warming ? 0 : local);
+			local.buttons &= ~(1u << RETRO_DEVICE_ID_JOYPAD_START);
+		r = zn_step_pad(session, warming ? (zn_pad){0} : local);
 		if (r == ZN_OK) diatom_net_present();
 	}
 	diatom_port_audio_discard();
@@ -248,10 +262,11 @@ int diatom_netplay(char **args, const char *library, const char *path, long limi
 	cfg.host = !strcmp(args[0], "host");
 	cfg.system = !strcmp(args[1], "nes") ? ZN_NES : !strcmp(args[1], "snes") ? ZN_SNES :
 	             !strcmp(args[1], "gba") ? ZN_GBA : !strcmp(args[1], "gb") ? ZN_GB :
-	             !strcmp(args[1], "gbc") ? ZN_GBC : 0;
+	             !strcmp(args[1], "gbc") ? ZN_GBC : !strcmp(args[1], "n64") ? ZN_N64 : 0;
+	bool n64 = cfg.system == ZN_N64;
 	bool linked = cfg.system == ZN_GBA || cfg.system == ZN_GB || cfg.system == ZN_GBC;
 	cfg.mode = !strcmp(args[2], "delay") ? ZN_DELAY : !strcmp(args[2], "rollback") ? ZN_ROLLBACK : 0;
-	if (!cfg.system || !cfg.mode || (linked && cfg.mode != ZN_DELAY) ||
+	if (!cfg.system || !cfg.mode || ((linked || n64) && cfg.mode != ZN_DELAY) ||
 	    !library || !path || !realpath(library, resolved) || !realpath(path, content)) return 4;
 	int binary = open(resolved, O_RDONLY | O_CLOEXEC);
 	void *image = map_file(binary, 64 * 1024 * 1024, &size);
@@ -259,11 +274,12 @@ int diatom_netplay(char **args, const char *library, const char *path, long limi
 	if (image == MAP_FAILED) return 4;
 	cableid_sha256(image, size, cfg.core);
 	munmap(image, size);
-	snprintf(profile, sizeof profile, "diatom-zn-1 defaults joypad joypad cold %d %ld", WARMUP_FRAMES, limit);
+	snprintf(profile, sizeof profile, "diatom-zn-1 %s joypad joypad cold %d %ld",
+	         n64 ? "angrylion-cxd4-1" : "defaults", WARMUP_FRAMES, limit);
 	cableid_sha256(profile, strlen(profile), cfg.settings);
 	int file = open(content, O_RDONLY | O_CLOEXEC);
-	void *bytes = map_file(file, ZN_ROM_MAX, &n);
-	if (bytes == MAP_FAILED) goto out;
+	void *bytes = map_file(file, zn_rom_limit(cfg.system), &n);
+	if (bytes == MAP_FAILED || (n64 && !zn_n64_valid(bytes, n))) goto out;
 	diatom_env_input_poll();
 	held = diatom_env_input_state();
 	if (!connect_broker(args[3])) { rc = 5; goto out; }
@@ -277,9 +293,17 @@ int diatom_netplay(char **args, const char *library, const char *path, long limi
 	policy->save_dir = policy->system_dir = dir;
 	if (chdir(dir) || !(core = diatom_core_resident(resolved))) goto clean;
 	core->get_system_info(&info);
-	const char *expected = cfg.system == ZN_NES ? "FCEUmm" : cfg.system == ZN_SNES ? "Snes9x 2010" : "mGBA ZyperNet";
+	const char *expected = n64 ? "ParaLLEl N64" :
+	                       cfg.system == ZN_NES ? "FCEUmm" : cfg.system == ZN_SNES ? "Snes9x 2010" : "mGBA ZyperNet";
 	if (!info.library_name || strcmp(info.library_name, expected)) goto clean;
 	diatom_env_bind(core, policy, caps);
+	if (n64) {
+		if (!diatom_input_set_map(ZN_N64_MAP)) goto clean;
+		diatom_input_set_stick(true);
+#define OPTION(key, value) if (!diatom_options_set(key, value)) goto clean;
+		ZN_N64_OPTIONS(OPTION)
+#undef OPTION
+	}
 	core->set_video_refresh(video);
 	core->set_audio_sample_batch(audio);
 	core->set_audio_sample(sample);

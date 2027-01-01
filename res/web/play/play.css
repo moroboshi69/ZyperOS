@@ -365,3 +365,14 @@
 	#dsjoin { padding-block: 6px; }
 	#dsjoin .panel { padding: 12px; }
 }
+
+/* Hardware video may stay on the handheld. Keep the controller available. */
+.game.controller-only .screen { display: none; }
+.game.controller-only .view { align-items: center; }
+#n64only {
+	text-align: center;
+	color: var(--text-soft);
+	font-size: 15px;
+	padding: 0 10px;
+}
+#n64only strong { display: block; color: var(--text); font-size: 18px; margin-bottom: 6px; }

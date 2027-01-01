@@ -4,6 +4,7 @@
  * PAIR and SEND/TAKE require explicit approval. LOBBY is the verified start barrier. The private directory
  * and Diatom process belong to the launcher. No persistent keys or saves. */
 #include "profiles.h"
+#include "n64.h"
 #include "peer.h"
 #include "radio.h"
 #include "phone.h"
@@ -371,10 +372,11 @@ static bool core_id(const char *path, uint8_t digest[32])
 
 static bool cartridge(unsigned system, const void *data, size_t n)
 {
-	if (!data || n > ZN_ROM_MAX) return false;
+	if (!data || n > zn_rom_limit(system)) return false;
 	switch (system) {
 	case ZN_NES: return n >= 16 && !memcmp(data, "NES\x1a", 4);
 	case ZN_SNES: return n >= 32768;
+	case ZN_N64: return zn_n64_valid(data, n);
 	case ZN_GBA: return n >= 192;
 	case ZN_GB:
 	case ZN_GBC: return n >= 0x150;
@@ -385,8 +387,7 @@ static bool cartridge(unsigned system, const void *data, size_t n)
 static bool extension(const char *path, unsigned system)
 {
 	const char *ext = strrchr(path, '.');
-	return ext && (!strcasecmp(ext, strrchr(zn_profiles[system].game, '.')) ||
-	               (zn_profiles[system].alias && !strcasecmp(ext, zn_profiles[system].alias)));
+	return zn_extension(&zn_profiles[system], ext);
 }
 
 /* A local ZIP goes through the same member selection as the core. Only
@@ -401,7 +402,7 @@ static void *load_local(const char *path, unsigned system, size_t *size)
 		if (!diatom_zip_load(path, &data, size, member, sizeof member)) return NULL;
 		path = member;
 	} else {
-		if (st.st_size > ZN_ROM_MAX) return NULL;
+		if ((uint64_t)st.st_size > zn_rom_limit(system)) return NULL;
 		FILE *f = fopen(path, "rb");
 		if (!f) return NULL;
 		*size = (size_t)st.st_size;
@@ -410,7 +411,8 @@ static void *load_local(const char *path, unsigned system, size_t *size)
 		fclose(f);
 		if (!ok) { free(data); return NULL; }
 	}
-	if (!cartridge(system, data, *size) || !extension(path, system)) {
+	if ((system == ZN_N64 && !zn_n64_normalize(data, *size)) ||
+	    !cartridge(system, data, *size) || !extension(path, system)) {
 		free(data);
 		return NULL;
 	}
@@ -482,7 +484,7 @@ static unsigned identify(void)
 
 /* ZNB3 retains the uncompressed size and CRC-32 (big-endian), then SHA-256.
  * A guest never sends a library list or the hashes of unrelated games. */
-static bool identity(zn_rom rom)
+static bool identity(zn_rom rom, unsigned system)
 {
 	uint8_t info[40];
 	uint32_t n, crc;
@@ -500,7 +502,7 @@ static bool identity(zn_rom rom)
 	wanted.size = ntohl(n);
 	wanted.crc = ntohl(crc);
 	memcpy(wanted.sha, info + 8, sizeof wanted.sha);
-	return wanted.size && wanted.size <= ZN_ROM_MAX;
+	return wanted.size && wanted.size <= zn_rom_limit(system);
 }
 
 static uint32_t le32(const uint8_t *p)
@@ -513,7 +515,7 @@ static unsigned le16(const uint8_t *p) { return p[0] | (unsigned)p[1] << 8; }
 /* Read just the end record and directory in the common case. A ZIP with
  * a comment needs the tail scan. Only Diatom ever extracts the member.
  * The first largest file must have the offered size and CRC. */
-static bool zip_candidate(int fd, off_t length, int64_t end)
+static bool zip_candidate(int fd, off_t length, int64_t end, unsigned system)
 {
 	uint8_t tail[65535 + 22], h[46];
 	if (length < 22 || pread(fd, tail, 22, length - 22) != 22) return false;
@@ -537,8 +539,10 @@ static bool zip_candidate(int fd, off_t length, int64_t end)
 		at += sizeof h + name + le16(h + 30) + le16(h + 32);
 		if (size > wanted.size || at > (uint64_t)length || name >= 512) return false;
 		if (name && !found && size == wanted.size) {
-			if (le32(h + 16) != wanted.crc || le32(h + 20) > (uint64_t)length ||
-			    le32(h + 20) > compressBound(ZN_ROM_MAX) + 65536u) return false;
+			/* A swapped N64 dump has a different ZIP CRC. Compare
+			 * SHA-256 after normalization, as for a raw cartridge. */
+			if ((system != ZN_N64 && le32(h + 16) != wanted.crc) || le32(h + 20) > (uint64_t)length ||
+			    le32(h + 20) > compressBound(zn_rom_limit(system)) + 65536u) return false;
 			found = true;
 		}
 	}
@@ -560,7 +564,7 @@ static void *candidate(const char *path, unsigned system, int64_t end)
 	size_t n = 0;
 	if (fstat(fd, &st) || !S_ISREG(st.st_mode)) goto done;
 	if (zip) {
-		if (!zip_candidate(fd, st.st_size, end)) goto done;
+		if (!zip_candidate(fd, st.st_size, end, system)) goto done;
 #ifdef __linux__
 		snprintf(source, sizeof source, "/proc/self/fd/%d", fd);
 #else
@@ -580,7 +584,8 @@ static void *candidate(const char *path, unsigned system, int64_t end)
 		}
 	}
 	uint8_t digest[32];
-	if (n == wanted.size && cartridge(system, data, n) &&
+	if (n == wanted.size && (system != ZN_N64 || zn_n64_normalize(data, n)) &&
+	    cartridge(system, data, n) &&
 	    EVP_Digest(data, n, digest, NULL, EVP_sha256(), NULL) == 1 &&
 	    !memcmp(digest, wanted.sha, sizeof digest)) goto done;
 reject:
@@ -710,7 +715,7 @@ static const char *negotiate(int *listener, unsigned *system)
 		rom.data = load_local(cfg.rom, *system, &rom.size);
 		if (!rom.data) return "rom";
 	}
-	if (!identity(rom)) { free((void *)rom.data); return "connection"; }
+	if (!identity(rom, *system)) { free((void *)rom.data); return "connection"; }
 	if (!cfg.host && !cfg.rom) rom = lookup(*system);
 	/* The first zn_open handles selection and consent only. Diatom checks
 	 * the staged file and actual core settings again over the same TLS

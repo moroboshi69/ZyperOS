@@ -3,6 +3,7 @@
  * Use real private save directories, including a battery file at exit. */
 #include "multiplayer_local.h"
 #include "multiplayer_screen.h"
+#include "zypernet/n64.h"
 #include "aout_route.h"
 #include "bgm.h"
 #include "card2_shelf.h"
@@ -55,12 +56,18 @@ bool plat_resident_linklost(void) { return t.test == CORE_LOST; }
 bool plat_resident_radio(void) { return t.test != NO_SUPPORT; }
 bool plat_resident_temporary(void) { return t.test != NO_SUPPORT; }
 void plat_resident_run_keys(const char *keys) { snprintf(t.keys, sizeof t.keys, "%s", keys); }
-void plat_resident_map(const char *map) { CHECK(!map[0]); }
+static bool mapped;
+void plat_resident_map(const char *map)
+{
+	mapped = !strcmp(map, ZN_N64_MAP);
+	CHECK(mapped || !*map);
+}
 void plat_resident_quiet(bool on) {}
 bool plat_resident_send(const plat_game_run *r)
 {
 	struct stat st;
-	const char prefix[] = "paused=1\ttemporary=1\tsaves=";
+	const char *prefix = mapped ? "paused=1\ttemporary=1\tstick=dpad\tsaves=" : "paused=1\ttemporary=1\tsaves=";
+	CHECK(mapped == !strcmp(r->tag, "N64"));
 	const mp_profile *p = mp_system(r->tag);
 	char name[128];
 	t.run++;
@@ -76,8 +83,8 @@ bool plat_resident_send(const plat_game_run *r)
 		CHECK(!strcmp(r->rom, "/tmp/zn-test/game.nds"));
 		strcpy(t.dir, t.keys + strlen(base));
 	} else {
-		CHECK(!strncmp(t.keys, prefix, sizeof prefix - 1));
-		strcpy(t.dir, t.keys + sizeof prefix - 1);
+		CHECK(!strncmp(t.keys, prefix, strlen(prefix)));
+		strcpy(t.dir, t.keys + strlen(prefix));
 	}
 	CHECK(!strncmp(t.dir, "/tmp/zypernet-local.", strlen("/tmp/zypernet-local.")));
 	CHECK(!stat(t.dir, &st) && S_ISDIR(st.st_mode) && (st.st_mode & 0777) == 0700);
@@ -274,7 +281,7 @@ static void exercise(const char *tag, mp_local_mode mode, enum scenario test)
 
 int main(void)
 {
-	static const char *const tags[] = { "GB", "GBC", "GBA", "NES", "SFC" };
+	static const char *const tags[] = { "GB", "GBC", "GBA", "NES", "SFC", "N64" };
 	for (unsigned i = 0; i < sizeof tags / sizeof tags[0]; i++) {
 		exercise(tags[i], MP_PHONE, OK);
 		exercise(tags[i], MP_USB, OK);

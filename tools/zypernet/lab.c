@@ -8,6 +8,7 @@
 #include <sys/mman.h>
 #endif
 #include "zypernet.h"
+#include "n64.h"
 #include "cableid.h"
 #include "diatom.h"
 #include "peer.h"
@@ -37,7 +38,8 @@ static struct {
 	FUNCTIONS(DECLARE)
 #undef DECLARE
 } core;
-static uint16_t pad[ZN_PORTS];
+static zn_pad pads[ZN_PORTS];
+static bool n64, pictured;
 static bool replaying, live, quit;
 static unsigned format = RETRO_PIXEL_FORMAT_0RGB1555;
 static uint32_t ticks, checks;
@@ -50,6 +52,15 @@ static char folder[PATH_MAX] = "/tmp/zypernet-XXXXXX";
 static bool environment(unsigned cmd, void *data)
 {
 	switch (cmd) {
+	case RETRO_ENVIRONMENT_GET_VARIABLE: {
+		struct retro_variable *v = data;
+		if (!n64 || !v || !v->key) return false;
+#define OPTION(key_, value_) if (!strcmp(v->key, key_)) { v->value = value_; return true; }
+		ZN_N64_OPTIONS(OPTION)
+#undef OPTION
+		v->value = NULL;
+		return false;
+	}
 	case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS: return true;
 	case RETRO_ENVIRONMENT_GET_CAN_DUPE: *(bool *)data = true; return true;
 	case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
@@ -65,6 +76,10 @@ static bool environment(unsigned cmd, void *data)
 
 static void video(const void *data, unsigned w, unsigned h, size_t pitch)
 {
+	if (n64 && data) {
+		if (data == RETRO_HW_FRAME_BUFFER_VALID || !w || !h || pitch < w * 4u) quit = true;
+		else pictured = true;
+	}
 #ifdef ZN_SDL
 	if (live && !replaying && data) play_video(data, w, h, pitch, format);
 #else
@@ -83,18 +98,25 @@ static size_t audio(const int16_t *data, size_t frames)
 }
 
 static void sample(int16_t l, int16_t r) { audio((int16_t[]){ l, r }, 1); }
-static void poll_input(void) { } /* repeated polls still see the same two masks */
+static void poll_input(void) { } /* repeated polls see the same two complete pads */
 
 static int16_t input(unsigned port, unsigned device, unsigned index, unsigned id)
 {
-	if (port >= ZN_PORTS || device != RETRO_DEVICE_JOYPAD || index) return 0;
-	if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)pad[port];
-	return id < 16 && (pad[port] & (1u << id));
+	if (port >= ZN_PORTS) return 0;
+	const zn_pad *p = &pads[port];
+	if (device == RETRO_DEVICE_ANALOG && index <= RETRO_DEVICE_INDEX_ANALOG_RIGHT) {
+		if (id == RETRO_DEVICE_ID_ANALOG_X) return index ? p->rx : p->x;
+		if (id == RETRO_DEVICE_ID_ANALOG_Y) return index ? p->ry : p->y;
+		return 0;
+	}
+	if (device != RETRO_DEVICE_JOYPAD || index) return 0;
+	if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)p->buttons;
+	return id < 16 && (p->buttons & (1u << id));
 }
 
-static bool run(const uint16_t pads[ZN_PORTS], bool replay)
+static bool run(const zn_pad inputs[ZN_PORTS], bool replay)
 {
-	memcpy(pad, pads, sizeof pad);
+	memcpy(pads, inputs, sizeof pads);
 	replaying = replay;
 	core.run();
 	if (!replay) ticks++;
@@ -103,10 +125,22 @@ static bool run(const uint16_t pads[ZN_PORTS], bool replay)
 
 /* The test cartridges write both ports into the first page of system RAM.
  * Vary each separately. Observe stable holds, well after the input delay. */
-static uint16_t script(unsigned port, uint32_t frame)
+static zn_pad script(unsigned port, uint32_t frame)
 {
 	static const uint16_t holds[][2] = { { 4, 8 }, { 4, 0 }, { 0, 8 } };
-	return frame < ZN_WINDOW ? 0 : holds[frame / ZN_INTERVAL % 3][port];
+	if (frame < ZN_WINDOW) return (zn_pad){0};
+	unsigned phase = frame / ZN_INTERVAL % 3;
+	if (n64) {
+		/* A+Z and B+Z with opposite C diagonals. Then separately
+		 * exercise the C modifier and negative stick deflections. */
+		static const zn_pad sample[][2] = {
+			{ { 0x1001, 32767, 0, -32767, 32767 }, { 0x1002, 0, 32767, 32767, -32767 } },
+			{ { 0x2300, -32767, 0, 0, 0 }, {0} },
+			{ {0}, { 0x2003, 0, -32767, 0, 0 } },
+		};
+		return sample[phase][port];
+	}
+	return (zn_pad){ .buttons = holds[phase][port] };
 }
 
 static bool digest(uint8_t out[32])
@@ -119,13 +153,25 @@ static bool digest(uint8_t out[32])
 		if (i && !n) continue;
 		if (!n || !p) return false;
 		if (!live && !i && ticks && ticks % ZN_INTERVAL == 0) {
-			if (n < 0x15) return false;
-			for (unsigned j = 0; j < 2; j++) {
-				unsigned got = p[16 + j * 2] | (unsigned)p[17 + j * 2] << 8;
-				if (got != script(j, ticks - 1)) {
-					fprintf(stderr, "tick %u P%u read %x, expected %x\n",
-					        ticks, j + 1, got, script(j, ticks - 1));
+			if (n < (n64 ? 24u : 0x15u)) return false;
+			if (n64) {
+				/* ParallelN64 stores each 32-bit MIPS word in host byte
+				 * order. These are the cartridge's two real PIF replies. */
+				static const uint32_t expected[][2] = {
+					{ 0xa0065000, 0x600900b0 }, { 0x0009b000, 0 }, { 0, 0x00060050 }
+				};
+				if (!pictured || memcmp(p + 16, expected[(ticks - 1) / ZN_INTERVAL % 3], 8)) {
+					fprintf(stderr, "tick %u: N64 picture or controller response differs\n", ticks);
 					return false;
+				}
+			} else {
+				for (unsigned j = 0; j < ZN_PORTS; j++) {
+					unsigned got = p[16 + j * 2] | (unsigned)p[17 + j * 2] << 8;
+					unsigned expected = script(j, ticks - 1).buttons;
+					if (got != expected) {
+						fprintf(stderr, "tick %u P%u read %x, expected %x\n", ticks, j + 1, got, expected);
+						return false;
+					}
 				}
 			}
 		}
@@ -160,9 +206,10 @@ static bool approve(bool host, size_t n, const uint8_t hash[32])
 static bool send_bytes(const void *data, size_t n)
 {
 	if (!peer_send(data, n)) return false;
-	if (measuring && (n == 8 || n == 40)) {
-		input_bytes += 8;
-		if (n == 40) checks++;
+	size_t input_len = n64 ? 16 : 8;
+	if (measuring && (n == input_len || n == input_len + 32)) {
+		input_bytes += input_len;
+		if (n == input_len + 32) checks++;
 	}
 	if (measuring && n == 37) checks++; /* final check */
 	return true;
@@ -224,7 +271,7 @@ static bool start(void *so, zn_rom game, enum zn_system system, struct retro_sys
 	struct retro_system_info info = {0};
 	core.get_system_info(&info);
 	if (!info.library_name ||
-	    strcmp(info.library_name, system == ZN_NES ? "FCEUmm" : "Snes9x 2010")) {
+	    strcmp(info.library_name, n64 ? "ParaLLEl N64" : system == ZN_NES ? "FCEUmm" : "Snes9x 2010")) {
 		fprintf(stderr, "Unsupported core %s\n", info.library_name ? info.library_name : "?");
 		return false;
 	}
@@ -236,13 +283,14 @@ static bool start(void *so, zn_rom game, enum zn_system system, struct retro_sys
 	core.set_input_state(input);
 	core.init();
 	struct retro_game_info rom = {
-		.path = system == ZN_NES ? "game.nes" : "game.sfc", .data = game.data, .size = game.size
+		.path = n64 ? "game.z64" : system == ZN_NES ? "game.nes" : "game.sfc", .data = game.data, .size = game.size
 	};
 	if (!load_rom(rom, info.need_fullpath)) {
 		core.deinit();
 		return false;
 	}
 	for (unsigned i = 0; i < ZN_PORTS; i++) core.set_controller_port_device(i, RETRO_DEVICE_JOYPAD);
+	if (n64) for (unsigned i = ZN_PORTS; i < 4; i++) core.set_controller_port_device(i, RETRO_DEVICE_NONE);
 	core.get_system_av_info(av);
 	return true;
 }
@@ -256,13 +304,16 @@ static void *read_rom(const char *path, enum zn_system system, size_t *size)
 	if (diatom_zip_is(path)) {
 		if (!diatom_zip_load(path, &data, size, member, sizeof member)) return NULL;
 		path = member;
-	} else data = read_file(path, ZN_ROM_MAX, size);
+	} else data = read_file(path, zn_rom_limit(system), size);
 	if (!data) return NULL;
 	const char *ext = strrchr(path, '.');
-	bool cartridge = system == ZN_NES
+	bool cartridge = n64
+		? ext && (!strcasecmp(ext, ".z64") || !strcasecmp(ext, ".n64") || !strcasecmp(ext, ".v64")) &&
+		  zn_n64_normalize(data, *size)
+		: system == ZN_NES
 		? ext && !strcasecmp(ext, ".nes") && *size >= 16 && !memcmp(data, "NES\x1a", 4)
 		: ext && (!strcasecmp(ext, ".sfc") || !strcasecmp(ext, ".smc")) && *size >= 32768;
-	if (!cartridge || *size > ZN_ROM_MAX) {
+	if (!cartridge || *size > zn_rom_limit(system)) {
 		free(data);
 		return NULL;
 	}
@@ -285,11 +336,11 @@ int main(int argc, char **argv)
 	uint32_t port, frames = 0;
 	if (argc != 12 || (strcmp(argv[1], "host") && strcmp(argv[1], "join")) ||
 	    !number(argv[3], &port) || port > 65535 ||
-	    (strcmp(argv[7], "nes") && strcmp(argv[7], "snes")) ||
+	    (strcmp(argv[7], "nes") && strcmp(argv[7], "snes") && strcmp(argv[7], "n64")) ||
 	    (strcmp(argv[10], "delay") && strcmp(argv[10], "rollback")) ||
 	    (strcmp(argv[11], "play") && strcmp(argv[11], "smoke") &&
 	     (!number(argv[11], &frames) || !frames))) {
-		fprintf(stderr, "usage: %s host|join IP PORT CERT KEY PEER_CERT nes|snes CORE ROM|- delay|rollback play|smoke|PROBE_FRAMES\n", argv[0]);
+		fprintf(stderr, "usage: %s host|join IP PORT CERT KEY PEER_CERT nes|snes|n64 CORE ROM|- delay|rollback play|smoke|PROBE_FRAMES\n", argv[0]);
 		return 2;
 	}
 	live = !frames;
@@ -301,8 +352,10 @@ int main(int argc, char **argv)
 	if (live) { fprintf(stderr, "Live play needs the SDL build.\n"); return 2; }
 #endif
 	cfg.host = !strcmp(argv[1], "host");
-	cfg.system = !strcmp(argv[7], "nes") ? ZN_NES : ZN_SNES;
+	n64 = !strcmp(argv[7], "n64");
+	cfg.system = n64 ? ZN_N64 : !strcmp(argv[7], "nes") ? ZN_NES : ZN_SNES;
 	cfg.mode = !strcmp(argv[10], "delay") ? ZN_DELAY : ZN_ROLLBACK;
+	if (n64 && cfg.mode != ZN_DELAY) return 2;
 	/* The probe intentionally leaves two inputs in flight on both peers
 	 * even when the loopback could already deliver them. */
 	zn_link link = { send_bytes, peer_recv, live ? peer_readable : NULL, approve };
@@ -319,7 +372,8 @@ int main(int argc, char **argv)
 	cableid_sha256(image, size, cfg.core);
 	free(image);
 	char settings[128];
-	int count = snprintf(settings, sizeof settings, "zn-lab-1 defaults joypad joypad cold %u %u", (unsigned)live, frames);
+	int count = snprintf(settings, sizeof settings, "zn-lab-1 %s joypad joypad cold %u %u",
+	                     n64 ? "angrylion-cxd4-1" : "defaults", (unsigned)live, frames);
 	cableid_sha256(settings, (size_t)count, cfg.settings);
 	local_name = argv[9];
 	if (strcmp(local_name, "-")) {
@@ -335,6 +389,7 @@ int main(int argc, char **argv)
 	r = zn_open(&s, &link, &cfg, local, &game);
 	if (r != ZN_OK) goto done;
 	r = ZN_CORE_ERROR;
+	if (n64 && !zn_n64_valid(game.data, game.size)) { r = ZN_BAD_ROM; goto done; }
 	if (!mkdtemp(folder)) goto done;
 	private_dir = true;
 	if (chdir(folder)) goto done;
@@ -345,21 +400,22 @@ int main(int argc, char **argv)
 #ifdef ZN_SDL
 	if (live && !play_open(av.timing.fps, av.timing.sample_rate, frames != 0)) goto done;
 #endif
-	zn_core ops = { run, digest, core.serialize_size(), core.serialize, core.unserialize };
+	zn_core ops = { run, digest, cfg.mode == ZN_ROLLBACK ? core.serialize_size() : 0, core.serialize, core.unserialize };
 	r = zn_ready(s, &ops, (uint32_t)llround(av.timing.fps * 1000000));
 	if (r != ZN_OK) goto done;
 	if (!peer_play()) { r = ZN_IO; goto done; }
 	measuring = true;
 	while (!frames || ticks < frames) {
-		uint16_t mask = script(!cfg.host, ticks + (cfg.mode == ZN_DELAY ? ZN_WINDOW : 0));
+		zn_pad local_pad = script(!cfg.host, ticks + (cfg.mode == ZN_DELAY ? ZN_WINDOW : 0));
 #ifdef ZN_SDL
 		if (live) {
-			int result = play_pad(&mask);
+			int result = play_pad(&local_pad, n64);
 			if (result < 0) r = ZN_CORE_ERROR;
 			if (result <= 0) goto done;
 		}
 #endif
-		r = zn_step(s, mask & zn_buttons(cfg.system));
+		local_pad.buttons &= zn_buttons(cfg.system);
+		r = zn_step_pad(s, local_pad);
 		if (r != ZN_OK) goto done;
 	}
 	r = zn_finish(s);

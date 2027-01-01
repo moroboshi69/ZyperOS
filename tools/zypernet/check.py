@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Run real host and guest processes. Usage: check.py BINARY FCEUMM_SO SNES9X2010_SO ROMDIR."""
+"""Run real host and guest processes. Usage: check.py BINARY FCEUMM_SO SNES9X2010_SO ROMDIR [N64_SO]."""
 from pathlib import Path
 import re
 import subprocess as sp
@@ -9,8 +9,11 @@ import tempfile
 import time
 import zipfile
 
-RESULT = re.compile(rb"ticks=180 checks=3 corrections=(\d+) input_bytes=1440 hash=([0-9a-f]{64})")
-SMOKE = re.compile(rb"ticks=65 checks=2 corrections=(\d+) input_bytes=520 hash=([0-9a-f]{64})")
+
+def result_pattern(system, smoke):
+    ticks, checks = (65, 2) if smoke else (180, 3)
+    size = 16 if system == "n64" else 8
+    return re.compile(fr"^ticks={ticks} checks={checks} corrections=(\d+) input_bytes={ticks*size} hash=([0-9a-f]{{64}})$".encode(), re.M)
 
 
 def snapshot(directory):
@@ -28,7 +31,7 @@ def wait_port(host, log):
     raise RuntimeError(f"Host did not listen: {log.read_text(errors='replace')}")
 
 
-def main(root, binary, nes, snes, roms):
+def main(root, binary, nes, snes, roms, n64=None):
     for role in ("host", "join"):
         sp.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
                 "-subj", f"/CN={role}", "-out", f"{role}.pem", "-keyout", f"{role}.key"],
@@ -39,7 +42,7 @@ def main(root, binary, nes, snes, roms):
         print(name, flush=True)
         work = root / name
         work.mkdir()
-        core, ext = (nes, ".nes") if system == "nes" else (snes, ".sfc")
+        core, ext = {"nes": (nes, ".nes"), "snes": (snes, ".sfc"), "n64": (n64, ".z64")}[system]
         source = work / ("host" + ext)
         target = work / ("other name" + ext)
         data = (roms / ("pads" + ext)).read_bytes()
@@ -50,6 +53,13 @@ def main(root, binary, nes, snes, roms):
                 archive.writestr("note.txt", b"never send")
                 archive.writestr("directory/probe" + ext, data)
             target.write_bytes(data)
+        elif content in ("n64", "v64"):
+            width = 4 if content == "n64" else 2
+            swapped = bytearray(len(data))
+            for i in range(width):
+                swapped[i::width] = data[width - 1 - i::width]
+            target = target.with_suffix("." + content)
+            target.write_bytes(swapped)
         elif content != "missing":
             target.write_bytes(data if content in ("same", "smoke") else data[:-1] + bytes([data[-1] ^ 1]))
         before = snapshot(work)
@@ -59,7 +69,7 @@ def main(root, binary, nes, snes, roms):
                     root / f"{peer}.pem", system, core, game, policy, "smoke" if content == "smoke" else "180"]
 
         def reply(role):
-            if content in ("same", "zip", "smoke"):
+            if content in ("same", "zip", "smoke", "n64", "v64"):
                 return b""
             return b"no\n" if role == reject else b"yes\n"
 
@@ -88,8 +98,10 @@ def main(root, binary, nes, snes, roms):
         if snapshot(work) != before:
             raise AssertionError(f"{name}: session changed files")
         codes = host.returncode, guest.returncode
-        pattern = SMOKE if content == "smoke" else RESULT
-        a, b = pattern.fullmatch(out.strip()), pattern.fullmatch(guest.stdout.strip())
+        pattern = result_pattern(system, content == "smoke")
+        # ParallelN64 writes plugin startup messages to stdout as well.
+        match = pattern.search if system == "n64" else pattern.fullmatch
+        a, b = match(out.strip()), match(guest.stdout.strip())
         if reject:
             expected = {"host": b"Transfer declined", "join": b"Transfer declined",
                         "mode": b"Incompatible", "pin": b"Connection lost"}[reject]
@@ -103,6 +115,12 @@ def main(root, binary, nes, snes, roms):
         raise AssertionError(f"{name}: exit {codes}\n{out!r} {guest.stdout!r}\n"
                              f"{log.read_bytes()!r}\n{guest.stderr!r}")
 
+    if n64:
+        digest = case("n64", "delay", "same")
+        for content in ("n64", "v64", "missing", "zip"):
+            if case("n64", "delay", content) != digest:
+                raise AssertionError(f"N64 {content} produced a different result")
+        case("n64", "delay", "smoke")
     for system in ("nes", "snes"):
         case(system, "rollback", "smoke")
         delay = case(system, "delay", "same")

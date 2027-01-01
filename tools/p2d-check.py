@@ -74,6 +74,7 @@ import hashlib
 import http.client
 import itertools
 import math
+import json
 import mmap
 import os
 from pathlib import Path
@@ -949,6 +950,67 @@ def picture_off(ws):
         else:
             check(op == 2 and body[:1] == b'F', f'unexpected message during V0: {body[:12]}')
             ws.ack(struct.unpack_from('<I', body, 6)[0])
+
+
+@test
+def n64_controls(tmp):
+    mask = 0xFDFB
+    with Rig(tmp, args=['--pin', '8123'], feed_args=['--buttons', hex(mask)]) as r:
+        ws = WS(r.port, stream=True)
+        check(ws.status() == PIN_ASK, 'N64 skipped the PIN')
+        ws.pin('8123')
+        status = json.loads(ws.status()[1:])
+        check(status.get('n64') == 1 and status['picture'] == 1 and status['buttons'] == mask,
+              f'wrong N64 profile: {status}')
+        sh = Share(r.share)
+        try:
+            # One read with a quick C tap and then a signed stick held.
+            tap = b'J' + struct.pack('<Hhh', 0xffff, 0, 0)
+            held = b'J' + struct.pack('<Hhh', 0x101, -14003, 30123)
+            ws.s.sendall(ws.message(2, tap) + ws.message(2, held))
+            check(wait_for(lambda: sh.pad == 0x101 and sh.word(104) == (mask << 16 | 0x101) and
+                           struct.unpack_from('<hh', sh.m, 116) == (-14003, 30123), WAIT),
+                  'lost or unmasked N64 controls')
+            ws.send(2, b'J' + struct.pack('<Hhh', 0, -32768, -32768))
+            check(wait_for(lambda: struct.unpack_from('<hh', sh.m, 116) == (-32767, -32767), WAIT),
+                  'N64 axis endpoints exceeded the symmetric range')
+            ws.send(2, b'V' + bytes([1]))
+            check(ws.frame() is not None, 'the software N64 picture did not start')
+            check(wait_for(lambda: not (sh.pad or sh.word(104) or sh.word(116)), WAIT),
+                  'silent N64 guest kept a button or stick held')
+            ws.send(2, held)
+            check(wait_for(lambda: sh.word(116), WAIT), 'no second stick')
+            ws.close()
+            check(wait_for(lambda: not (sh.guests or sh.pad or sh.word(116)), WAIT),
+                  'departing N64 guest left a stick held')
+        finally:
+            sh.close()
+
+    # No CPU picture available. Even an unexpected V1 cannot start video.
+    path = tmp / 'pad-only'
+    with path.open('wb') as f:
+        f.truncate(SIZE + 16384 * 2)
+        # A full slot ensures a stale picture would be observable.
+        f.write(struct.pack('<6I', MAGIC, 2, 0, 1, 2, mask))
+        f.seek(SLOT_AT)
+        f.write(struct.pack('<4I', 2, 256, 240, 1))
+        f.seek(128)
+        f.write(struct.pack('<I', 1))
+    with Rig(tmp, feed=False, share=path) as r:
+        ws = WS(int(r.logged(r'p2d: http on port (\d+)', WAIT)), stream=True)
+        ws.pad(0xffff)  # Legacy page's first packet before status arrives.
+        status = json.loads(ws.status()[1:])
+        check(status.get('picture') == 0 and status.get('sound') == 1, 'advertised unavailable video')
+        ws.send(2, b'V' + bytes([1]))
+        ws.send(2, held)
+        sh = Share(path)
+        try:
+            check(wait_for(lambda: sh.pad == 0x101 and sh.word(104) == 0x01010101, WAIT),
+                  'missing N64 controls or a legacy packet leaked into the pad')
+            check(ws.until(2, 0.15) is None, 'picture despite unavailable video')
+        finally:
+            sh.close()
+            ws.close()
 
 
 @test

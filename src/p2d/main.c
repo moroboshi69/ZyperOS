@@ -103,6 +103,7 @@ static int g_share_fd = -1;
 static struct stat g_share_st;     /* the file it was, to tell it from a new one */
 
 /* The system's, from the share once it is open */
+static bool g_no_picture;
 static uint32_t g_buttons;         /* the RetroPad bits a guest may press */
 static int g_places;               /* players - 1: the guests' ports */
 static long g_start_ms;            /* when p2d started, for the log's times */
@@ -320,20 +321,23 @@ static void seat(guest *g)
 	for (k = 0; k < g_places && g_place[k].guest >= 0; k++) ;
 	if (k == g_places) k = place_asleep(g);
 	if (k < g_places) {
-		char st[80];
+		char st[128];
 
 		g_place[k].guest = (int)(g - g_guest);
 		/* A new browser has no palette: only a reset sends one (codec.h) */
 		/* A ZyperNet URL starts with no picture, even across a reconnect.
 		 * Negotiate only after the PIN. The page opts in with V1. */
+		g->n64 = g_buttons == P2S_N64;
+		if (g_no_picture) g->picture = false;
 		g->stream = !g->picture;
 		if (g->stream) p2c_stream(g_place[k].enc);
 		else p2c_legacy(g_place[k].enc);
 		g_place[k].sent_ms = 0;
 		g_place[k].sound = false;
 		g_place[k].sound_said = 0;
-		snprintf(st, sizeof st, "S{\"state\":\"playing\",\"player\":%d,\"buttons\":%u,\"sound\":1,\"zypernet\":1}",
-		         k + 2, (unsigned)g_buttons);
+		snprintf(st, sizeof st, "S{\"state\":\"playing\",\"player\":%d,\"buttons\":%u,\"sound\":1,\"zypernet\":1%s}",
+		         k + 2, (unsigned)g_buttons, !g->n64 ? "" : g_no_picture
+		         ? ",\"n64\":1,\"picture\":0" : ",\"n64\":1,\"picture\":1");
 		guest_text(g, st);
 		guests_set();
 		/* When it came (in_ms: its open, or the poll that read its PIN),
@@ -553,13 +557,14 @@ static bool guests_poll(long now)
 		k = place_of(i);
 		if (k >= 0 && news.pad >= 0) {
 			g_place[k].pad = (uint32_t)news.pad & g_buttons;
+			if (g->n64) __atomic_store_n(&g_share->stick[k], news.stick, __ATOMIC_RELAXED);
 			p2s_pad_put(g_share, (unsigned)k, g_place[k].pad, news.seen & g_buttons);
 			g_place[k].pad_ms = now;
 		}
 		/* A page opts into ZyperNet with V, after the PIN if any. Finish
 		 * any in-flight frames. Resume with a fresh KEY even if the game
 		 * is paused, or off and on came in a single socket read. */
-		if (k >= 0 && (news.key || (news.video >= 0 &&
+		if (k >= 0 && !g_no_picture && (news.key || (news.video >= 0 &&
 		    (!g->stream || news.video_off || g->picture != (bool)news.video)))) {
 			if (news.video >= 0) {
 				if (news.video && !g->picture) g->wait_ms = now;
@@ -947,6 +952,7 @@ int main(int argc, char **argv)
 	/* What the system gives a guest, as Diatom wrote it from SETPLAYER2;
 	 * read again by p2share.h's rule, since the tables are sized by it */
 	g_buttons = p2s_buttons(g_share->buttons);
+	g_no_picture = g_buttons == P2S_N64 && (g_share->flags & P2S_NO_PICTURE);
 	g_places = (int)p2s_players((long)g_share->players) - 1;
 	g_nguests = g_places + REFUSING;
 	{

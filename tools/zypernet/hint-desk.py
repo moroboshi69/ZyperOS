@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""One scratch card, real launcher and Diatom, six systems with a test core.
+"""One scratch card, real launcher and Diatom, seven systems with a test core.
 Run after make native and make -C diatom check-multiplayer. No display or LAN.
 """
 from contextlib import closing
@@ -44,7 +44,7 @@ def test(tmp):
     device = 'pixel2'
     desk.DESK, desk.CORES = tmp, tmp / 'cores'
     desk.CORES.mkdir()
-    for name in ('mgba', 'dsperate', 'fceumm', 'snes9x2010'):
+    for name in ('mgba', 'dsperate', 'fceumm', 'snes9x2010', 'parallel_n64'):
         shutil.copyfile(root / 'diatom/build/desktop/multiplayer-stub.so', desk.CORES / f'{name}_libretro.so')
     card = tmp / device
     desk.make_card(card, device, False)
@@ -65,6 +65,7 @@ def test(tmp):
             ('GBC', 'gbc'),
             ('GBA', 'gba'),
             ('NDS', 'nds'),
+            ('N64', 'z64'),
         ):
             (roms / tag).mkdir(exist_ok=True)
             file = 'Offer.' + suffix
@@ -83,7 +84,9 @@ def test(tmp):
     ctl = desk.ctl_dir(device)
     ctl.mkdir(mode=0o700)
     env = desk.card_env(card, None)
+    trigger = tmp / "request-link"
     env.update(
+        STUBCORE_LINK_REQUEST=str(trigger),
         SDL_VIDEODRIVER='dummy',
         SDL_AUDIODRIVER='dummy',
         ZYPEROS_DESK_FORCE='1',
@@ -123,9 +126,18 @@ def test(tmp):
         if expected:
             wait(lambda: cues() > before)
             if late:
-                assert frame() - start < 75, 'the stored detection must help before the next request'
-        if late or not expected:
-            wait(lambda: frame() - start >= (100 if late else 30))
+                # No second request exists yet. The toast must come from the
+                # previous launch, even if a slow test driver missed frame 75.
+                assert not trigger.exists()
+        if late:
+            wait(lambda: frame() - start >= 30)
+            assert cues() == before + int(expected), 'no hint before first evidence'
+            trigger.touch()
+            emitted = frame()
+            wait(lambda: frame() - emitted >= 30)
+            trigger.unlink()
+        elif not expected:
+            wait(lambda: frame() - start >= 30)
         assert cues() == before + int(expected), (path, before, cues())
         if dismiss or replace:
             if dismiss:
@@ -172,6 +184,7 @@ def test(tmp):
             play('GBA/Offer.gba', act=True)
             play('GBA/Offer.gba')
             play('NDS/Offer.nds')
+            play('N64/Offer.z64', act=True)
             play('SFC/Fetch.sfc')
             play('SFC/Offer.sfc')
             play('GB/Offer.gb')
@@ -202,7 +215,7 @@ def test(tmp):
                 if p.poll() is None:
                     p.terminate()
                 p.wait(timeout=10)
-    print('Multiplayer in desk: six systems, silent starts, live signals, MENU, repeat launches, late signals, replaced files')
+    print('Multiplayer in desk: seven systems, silent starts, live signals, MENU, repeat launches, late signals, replaced files')
 
 
 if __name__ == '__main__':

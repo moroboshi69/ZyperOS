@@ -320,10 +320,11 @@ static void p2_view_now(p2_view *v, const system_cfg *q, p2_link can, bool start
 	v->pin = p2_pin();
 	v->other = p2_other(can);
 	v->phone = p2_offered(q->core, plat_player2());
-	v->same = p2_same_on();
+	v->no_same = !p2_same_offered(q->tag);
+	v->same = !v->no_same && p2_same_on();
 	/* The USB pad: on a handheld that reads one, for a game whose console
-	 * had a second controller (Same Buttons' list) */
-	v->usb_can = plat_usb_pad() >= 0 && p2_same_offered(q->tag);
+	 * had a second controller */
+	v->usb_can = plat_usb_pad() >= 0 && p2_usb_offered(q->tag);
 	v->usb = p2_usb_on();
 	v->usb_in = plat_usb_pad() > 0;
 	v->cur = cur;
@@ -436,7 +437,7 @@ void multiplayer_hint_begin(const system_cfg *q, const char *folder, const char 
 {
 	memset(&hint, 0, sizeof hint);
 	if (!mp_supported(q->tag, file)) return;
-	if (!plat_player2() && !plat_link_wifi() && !plat_link_cable() && !p2_same_offered(q->tag)) return;
+	if (!plat_player2() && !plat_link_wifi() && !plat_link_cable() && !p2_usb_offered(q->tag)) return;
 	hint.state.armed = true;
 	char players[sizeof ((game_meta *)0)->players];
 	hint.state.known = db_game_players(db_lib(), folder, file, players, sizeof players) && mp_two_players(players);
@@ -493,7 +494,8 @@ bool player2_page(app *a, SDL_Texture *bg, const menu_style *over, void *ctx)
 	                                      a->view[a->sys_cursor].cursor)];
 	/* The choices this game has here, in the order of the page's top */
 	const p2_view has = { .phone = p2_offered(q->core, plat_player2()),
-	                      .usb_can = plat_usb_pad() >= 0 && p2_same_offered(q->tag) };
+	                      .no_same = !p2_same_offered(q->tag),
+	                      .usb_can = plat_usb_pad() >= 0 && p2_usb_offered(q->tag) };
 	p2_choice list[P2PANEL_CHOICES];
 	const int nchoice = p2_view_choices(&has, list);
 	/* The cursor starts on the one in force */

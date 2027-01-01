@@ -764,7 +764,8 @@ static void menu_oom(const char *score)
  * draws the phone's on the host) */
 static bool p2_row_offered(const system_cfg *q)
 {
-	return p2_same_offered(q->tag) || p2_offered(q->core, plat_player2() || g_shot_p2);
+	return p2_same_offered(q->tag) || p2_offered(q->core, plat_player2() || g_shot_p2) ||
+	       (p2_usb_offered(q->tag) && plat_usb_pad() >= 0);
 }
 
 void gm_gather(app *a, gm_ui *out)
@@ -2761,7 +2762,9 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	 * 2026-12-10), deny while a friend's phone has player 2; A opens its
 	 * page, the choice of who plays player 2 */
 	if (sel == GM_PLAYER2 && u.player2 && (key == IN_LEFT || key == IN_RIGHT)) {
-		player2_row_step();
+		const system_cfg *q = &a->sys.systems[shelf_owner(a, a->sys_cursor, a->view[a->sys_cursor].cursor)];
+		if (p2_same_offered(q->tag)) player2_row_step();
+		else uisound_play(DS_SOUND_DENY);
 		return MENU_STAY;
 	}
 	/* Its strength, on left and right alone */

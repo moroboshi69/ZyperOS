@@ -39,6 +39,26 @@ static void write_then_read(void)
 	free(b);
 }
 
+static void n64_video(void)
+{
+	p2s_head *hd = fresh();
+	static uint32_t src[480][648], out[384][512];
+	unsigned w, h;
+	uint32_t frame;
+	for (unsigned y = 0; y < 480; y++)
+		for (unsigned x = 0; x < 640; x++) src[y][x] = (y << 16) | x;
+	hd->buttons = P2S_N64;
+	p2s_write(hd, src, 640, 480, sizeof src[0], 1);
+	CHECK(p2s_read(hd, (uint8_t *)out, sizeof out, &w, &h, &frame));
+	CHECK(w == 512 && h == 384 && out[192][256] == src[240][320]);
+	p2s_write(hd, src, 640, 480, 1, 1);
+	CHECK(hd->frame == 1); /* refuse a short pitch */
+	hd->stick[0] = 0x7fff8100u;
+	p2s_pad_clear(hd, 0);
+	CHECK(!hd->stick[0]);
+	free(hd);
+}
+
 static void pitch_wider_than_row(void)
 {
 	void *b = fresh();
@@ -196,6 +216,8 @@ static void pad_edges(void)
  * feed apply again to what they read */
 static void buttons_and_players(void)
 {
+	CHECK(p2s_buttons(P2S_N64) == 0xfdfbu);
+	CHECK(offsetof(p2s_head, stick) == 116 && offsetof(p2s_head, flags) == 128);
 	CHECK(P2S_PAD_MASK == 0x01FDu && P2S_PAD_CEILING == 0x0FFFu);
 	CHECK((P2S_PAD_MASK & ~P2S_PAD_CEILING) == 0);
 	CHECK(p2s_buttons(0) == P2S_PAD_MASK);
@@ -339,6 +361,7 @@ int main(void)
 {
 	write_then_read();
 	pitch_wider_than_row();
+	n64_video();
 	rgb565_converts();
 	torn_slot_skipped();
 	not_ready_or_small_buffer();

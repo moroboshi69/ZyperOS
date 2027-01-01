@@ -60,9 +60,11 @@
 #define P2S_SIZE       (P2S_SOUND_AT + P2S_SOUND * 2u)
 #define P2S_GUESTS      3                   /* ports 1 to 3; port 0 is the Pixel's player */
 #define P2S_PLAYERS_MAX (P2S_GUESTS + 1)
-/* RetroPad bits, libretro's ids. The NES's are the default, and no system
- * gets more than these twelve: never L2, R2, L3 or R3, which no guest's page
- * has. */
+/* Legacy P packets contain up to twelve RetroPad buttons. N64's J packet
+ * has a separate layout selected by this exact mask. Diatom converts its
+ * Z trigger and four C buttons to the core's RetroPad controls. */
+#define P2S_N64         0xFDFBu  /* A B - Start U D L R Z - L R Cu Cd Cl Cr */
+#define P2S_NO_PICTURE  1u       /* flags: the hardware renderer has no CPU frame */
 #define P2S_PAD_MASK    0x01FDu             /* B SELECT START UP DOWN LEFT RIGHT A */
 #define P2S_PAD_CEILING 0x0FFFu             /* B Y SELECT START UP DOWN LEFT RIGHT A X L R */
 
@@ -88,6 +90,8 @@ typedef struct {
 	 * daemon: use pad[] and keep the sound ring running. */
 	uint32_t demand;
 	uint32_t input[P2S_GUESTS]; /* held bits below, unconsumed presses above */
+	uint32_t stick[P2S_GUESTS]; /* signed left X (low 16), Y (high 16), one atomic sample */
+	uint32_t flags;            /* Diatom: capabilities fixed before magic */
 } p2s_head;
 
 #define P2S_INPUT  1u  /* input[] valid */
@@ -111,6 +115,7 @@ static inline void p2s_pad_put(p2s_head *hd, unsigned k, uint32_t held, uint32_t
 /* Disconnect and timeout cancel unconsumed taps too. */
 static inline void p2s_pad_clear(p2s_head *hd, unsigned k)
 {
+	__atomic_store_n(&hd->stick[k], 0u, __ATOMIC_RELAXED);
 	__atomic_store_n(&hd->input[k], 0u, __ATOMIC_RELAXED);
 	__atomic_store_n(&hd->pad[k], 0u, __ATOMIC_RELAXED);
 }
@@ -131,6 +136,7 @@ static inline uint32_t p2s_pad_take(p2s_head *hd, unsigned k)
  * tables by players. */
 static inline uint32_t p2s_buttons(uint32_t asked)
 {
+	if (asked == P2S_N64) return asked;
 	asked &= P2S_PAD_CEILING;
 	return asked ? asked : P2S_PAD_MASK;
 }
@@ -166,7 +172,8 @@ static inline uint32_t p2s_from565(uint16_t v)
 
 /* Diatom: copy a w x h frame (fmt: 0 = 0RGB1555, 1 = XRGB8888, 2 = RGB565,
  * libretro's numbering) into the slot after `latest` as XRGB8888, seqlocked.
- * A frame the slots cannot hold, or an empty one, is not written at all. */
+ * The N64 can switch to a larger mode at run time. Fit it in the existing
+ * slots while converting, with no intermediate image or share ABI change. */
 static inline void p2s_write(void *base, const void *px, unsigned w, unsigned h,
                              size_t pitch, int fmt)
 {
@@ -175,7 +182,19 @@ static inline void p2s_write(void *base, const void *px, unsigned w, unsigned h,
 	uint32_t seq;
 	int s;
 
-	if (w == 0 || h == 0 || w > P2S_MAX_W || h > P2S_MAX_H) return;
+	const unsigned src_w = w, src_h = h;
+	if (!w || !h || w > 8192 || h > 8192 || pitch < w * (fmt == 1 ? 4u : 2u) || pitch > SIZE_MAX / h) return;
+	if (w > P2S_MAX_W || h > P2S_MAX_H) {
+		if (hd->buttons != P2S_N64) return;
+		if (w * P2S_MAX_H > h * P2S_MAX_W) {
+			h = h * P2S_MAX_W / w;
+			w = P2S_MAX_W;
+		} else {
+			w = w * P2S_MAX_H / h;
+			h = P2S_MAX_H;
+		}
+		if (!w || !h) return;
+	}
 	s = (int)((__atomic_load_n(&hd->latest, __ATOMIC_RELAXED) + 1) % P2S_SLOTS);
 	dst = p2s_slot_data(base, s);
 
@@ -184,10 +203,20 @@ static inline void p2s_write(void *base, const void *px, unsigned w, unsigned h,
 	__atomic_thread_fence(__ATOMIC_RELEASE);
 
 	for (unsigned y = 0; y < h; y++) {
-		const uint8_t *row = (const uint8_t *)px + (size_t)y * pitch;
+		const uint8_t *row = (const uint8_t *)px + (size_t)(src_h == h ? y : y * src_h / h) * pitch;
 		uint32_t *out = (uint32_t *)(void *)(dst + (size_t)y * w * 4u);
 
-		if (fmt == 1) {
+		if (src_w != w) {
+			for (unsigned x = 0; x < w; x++) {
+				unsigned sx = x * src_w / w;
+				if (fmt == 1) memcpy(out + x, row + 4u * sx, 4);
+				else {
+					uint16_t v;
+					memcpy(&v, row + 2u * sx, 2);
+					out[x] = fmt == 2 ? p2s_from565(v) : p2s_from1555(v);
+				}
+			}
+		} else if (fmt == 1) {
 			memcpy(out, row, (size_t)w * 4u);
 		} else {
 			for (unsigned x = 0; x < w; x++) {

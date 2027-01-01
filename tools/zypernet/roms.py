@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Build two original controller probes. Run with an output directory.
+"""Build original controller probes. Run with an output directory.
 
-Each cartridge reads both pads once per frame into RETRO_MEMORY_SYSTEM_RAM.
+NES and SNES read both pads once per frame into RETRO_MEMORY_SYSTEM_RAM.
 Little-endian words at 0x10 and 0x12 hold P1 and P2. Byte 0x14 counts reads.
 SNES bits follow libretro IDs. NES bits 0..7 are A B Select Start U D L R.
 Hold P1 Select and P2 Start for several frames and expect 04 00 08 00.
 """
 from pathlib import Path
+import runpy
 import struct
 import sys
 
@@ -50,8 +51,14 @@ def snes():
     return rom
 
 
+def n64():
+    # Two 32-bit PIF replies in native word order at 0x10 and 0x14.
+    return runpy.run_path(str(Path(__file__).parent / "n64/rom.py"))["cartridge"]()
+
+
 if __name__ == "__main__":
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     (out / "pads.nes").write_bytes(nes())
     (out / "pads.sfc").write_bytes(snes())
+    (out / "pads.z64").write_bytes(n64())

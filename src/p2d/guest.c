@@ -275,7 +275,20 @@ static bool message(guest *g, const ws_msg *m, guest_news *news)
 		acked(g, frame);
 		return true;
 	}
-	if (m->opcode == OP_BINARY && m->len == 3 && m->data[0] == 'P') {
+	if (m->opcode == OP_BINARY &&
+	    ((m->len == 3 && m->data[0] == 'P') ||
+	     (g->n64 && m->len == 7 && m->data[0] == 'J'))) {
+		/* Earlier pages sent a P as soon as the socket opened, before
+		 * the status announced a different pad. Never treat it as N64. */
+		if (g->n64 && m->data[0] == 'P') return true;
+		if (g->n64) {
+			/* Keep both axes in the same symmetric range as a peer.
+			 * The core can square and add them in signed 32 bits. */
+			uint32_t axes = le32(m->data + 3);
+			if ((axes & 0xffffu) == 0x8000u) axes++;
+			if ((axes >> 16) == 0x8000u) axes += 0x10000u;
+			news->stick = axes;
+		}
 		news->pad = m->data[1] | m->data[2] << 8;
 		news->seen |= (uint32_t)news->pad;
 		return true;

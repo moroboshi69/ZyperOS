@@ -8418,9 +8418,11 @@ Buttons and the one page are my picks in the Take Turns and Player 2 Row
 labs, 2026-12-10; Controller, its picture and its name are my yes of
 2026-12-24.)*
 
-**Where it is offered.** The **Multiplayer** row serves NES, SNES, GB, GBC, GBA and Nintendo DS.
+**Where it is offered.** The **Multiplayer** row serves NES, SNES, Nintendo 64, GB, GBC, GBA and Nintendo DS.
 On NES and SNES, **Phone or Computer**, **USB Controller** and **Take Turns** open the corresponding Player 2 choices.
 The running game can continue with its second controller.
+Nintendo 64 offers **Two Handhelds**, **Phone or Computer** and **USB Controller** for two players.
+Keep **Take Turns** and **Same Buttons** off the Nintendo 64 menus.
 GB, GBC and GBA use a temporary linked pair for a phone or a USB controller.
 Nintendo DS offers **Two Handhelds** and **Phone or Computer**. Each device runs one DS.
 
@@ -8428,6 +8430,17 @@ The streamed Player 2 page requires a supported connection.
 For the original controller page, `plat_player2` reports support.
 On USB, p2d binds to `plat_cable_addr` (src/cableid.h).
 The NES core is FCEUmm. The SNES cores are Snes9x 2010, Snes9x Beehive and Snes9x.
+
+**Nintendo 64.** A browser can join a running game on ParallelN64, Mupen64Plus-Next or arqN64.
+Hardware graphics stay on the handheld. Hide the picture controls and tell the guest where to watch.
+**X > Details > Multiplayer > Phone or Computer** starts a temporary game with software rendering in ParallelN64.
+This path supplies a picture to the browser.
+
+Keep the analog stick below the D-pad. Put the four yellow C buttons above B and A.
+Show L, Z, START and R across the top of the pad.
+The stick returns to the center when the player lifts their thumb.
+Steering and button presses work together. Keep the existing display modes when video is available.
+
 A Super Nintendo
 game's pad on the page has Y, X, B and A as a diamond of smaller round keys
 and L and R as bars over the two halves, in the art of the NES's pad
@@ -8439,17 +8452,17 @@ the core: Genesis Plus GX runs the Game Gear too, which had one
 controller): NES, SNES, Genesis, Master System, SG-1000, TurboGrafx-16,
 Atari 2600, 5200 and 7800, ColecoVision, Neo Geo, Arcade, MAME,
 PlayStation, Saturn, Sega CD, 32X, 3DO, Neo Geo CD, MSX2, Vectrex and
-TIC-80. Not the Nintendo 64 or the Dreamcast yet (each after a test of its
-own), and no system with one controller port. GB, GBC and GBA use separate linked consoles. A core may say nothing
+TIC-80. The Same Buttons list excludes Nintendo 64, Dreamcast and systems with one controller port.
+GB, GBC and GBA use separate linked consoles. A core may say nothing
 of its ports before a game loads, so the list is data, not a count read
 from the core; tools/p2-check.c holds every system of config/systems.cfg
-to one list or the other. **Controller** is on a handheld whose USB port takes a pad (its profile's
-`usb_port.pads`, which `plat_usb_pad` answers -1 without; not the Smart
-Pro, the Smart Pro S or the RG35XX SP), on a game of
-Same Buttons' list: a console with one controller has nothing to choose,
-and there the controller plays player 1 beside the handheld's own buttons,
-as it does everywhere until this choice is taken (src/outpad.h's
-`OUTPAD_PLAYER`, the one place that default is said).
+to one list or the other.
+
+Offer **Controller** for games on the Same Buttons list and for Nintendo 64.
+The handheld must support USB controllers. Check `usb_port.pads` in its profile.
+Without this feature, `plat_usb_pad` returns -1.
+This applies to the Smart Pro, the Smart Pro S and the RG35XX SP.
+A USB controller normally controls player 1 alongside the handheld buttons (`OUTPAD_PLAYER` in src/outpad.h).
 
 **A join goes back to the game.** When player 2 joins with the page open, or
 with the cursor on the Player 2 row, the page and the menu close and the game
@@ -8458,7 +8471,7 @@ USB controller chosen or plugged in on the page. A link back within the five
 seconds of grace is no join, and one while another row or screen is open
 closes nothing. Left and Right on the row only change the choice.
 
-**The row.** Use **Multiplayer** for the six systems above.
+**The row.** Use **Multiplayer** for the seven systems above.
 Other supported systems keep **Player 2** on the Game tab after Quick Slot.
 The row shows the current choice. Available values depend on the system.
 The Player 2 page uses `Off`, `Same Buttons`, `Controller`, `Phone · Waiting` and `Phone · Connected`.

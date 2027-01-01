@@ -32,7 +32,8 @@ static const struct {
 	{ "GBA", "gba", "gba", "mgba_zypernet" }, { "GB", "gb", "gb", "mgba_zypernet" },
 	{ "GBC", "gbc", "gbc", "mgba_zypernet" },
 #ifdef __linux__
-	{ "NDS", "nds", "nds", "dsperate_zypernet" }
+	{ "NDS", "nds", "nds", "dsperate_zypernet" },
+	{ "N64", "n64", "z64", "parallel_n64" }
 #endif
 };
 static const char *titles[] = { "First choice 星", "Second choice" };
@@ -126,6 +127,7 @@ static void fixture(const char *path, unsigned char last, bool create)
 	static unsigned char bytes[32768] = { 'N', 'E', 'S', 0x1a }, got[sizeof bytes];
 	FILE *f = fopen(path, create ? "wb" : "rb");
 	CHECK(f);
+	memcpy(bytes, strstr(path, ".z64") ? "\x80\x37\x12\x40" : "NES\x1a", 4);
 	bytes[sizeof bytes - 1] = last;
 	if (create) CHECK(fwrite(bytes, 1, sizeof bytes, f) == sizeof bytes);
 	else {
@@ -436,6 +438,9 @@ int main(int argc, char **argv)
 	CHECK(argc == 2 && realpath(argv[0], self) && realpath(argv[1], path));
 	CHECK(!setenv("ZN_TEST_EXECUTABLE", path, 1) && mkdtemp(root));
 	CHECK(!atexit(cleanup));
+	CHECK(mp_supported("N64", "game.Z64") && mp_supported("N64", "game.V64") &&
+	      mp_supported("N64", "game.n64") && mp_supported("N64", "game.zip") &&
+	      !mp_supported("N64", "game.nds") && !mp_supported("NDS", "game.z64"));
 	hints();
 	phone_lobby();
 	snprintf(cores, sizeof cores, "%s/cores", root);

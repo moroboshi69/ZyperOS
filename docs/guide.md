@@ -540,7 +540,7 @@ as `chdman createdvd` makes. Achievements do not work for a
 | **F1/F2** | brightness, everywhere, including in game |
 | **MENU** (on the systems row) | the ZyperOS menu - settings that are about the firmware |
 | **MENU** (inside a system) | that system's menu, below |
-| **MENU** (in game) | the in-game menu, in four tabs that L1 and R1 go round: **Game** (Continue, Save, Load, Undo Load after a load, Quick Slot, Disc in a game on more than one disc, Multiplayer on NES, SNES, GB, GBC, GBA and Nintendo DS, Player 2 on other supported systems, Core Settings, Cheats, Achievements, Reset, Quit), **Display** (Display, Shader, Strength while the shader is an old screen, a DS game's Screens, Swap Screens and Stylus, and On-Screen Stats), **Controls** (what each button does, Pak in a Nintendo 64 game) and **Achievements** (the game's list, A opening one, or why it has none; A on the Game tab's Achievements row turns to it). See **Changing a button** below and **Player 2**. It opens when you let go, so MENU can be held for brightness, and it opens on the tab and row you left while you play the same game |
+| **MENU** (in game) | the in-game menu, in four tabs that L1 and R1 go round: **Game** (Continue, Save, Load, Undo Load after a load, Quick Slot, Disc in a game on more than one disc, Multiplayer on NES, SNES, Nintendo 64, GB, GBC, GBA and Nintendo DS, Player 2 on other supported systems, Core Settings, Cheats, Achievements, Reset, Quit), **Display** (Display, Shader, Strength while the shader is an old screen, a DS game's Screens, Swap Screens and Stylus, and On-Screen Stats), **Controls** (what each button does, Pak in a Nintendo 64 game) and **Achievements** (the game's list, A opening one, or why it has none; A on the Game tab's Achievements row turns to it). See **Changing a button** below and **Player 2**. It opens when you let go, so MENU can be held for brightness, and it opens on the tab and row you left while you play the same game |
 | **X** (in the in-game menu) | Quit, from any row of any tab: the game ends and the shelf comes back, as A on Quit does. The Quit row shows the X button to remind you |
 | **SELECT+R1** (in game) | quick save: a state into the Quick Slot |
 | **SELECT+L1** (in game) | quick load: the state in the Quick Slot |
@@ -2841,14 +2841,35 @@ Read the new game prompt before you leave your current game.
   The host gives the guest a single-use room code. It expires after 90 seconds.
   After the guest joins, compare the separate pairing codes.
   Slow connections can interrupt DS games. This feature does not connect to Nintendo services.
-* On NES, SNES, GB, GBC and GBA, choose a phone or USB controller.
-  NES and SNES games use two controllers on one console.
+* On NES, SNES, Nintendo 64, GB, GBC and GBA, choose a phone or USB controller.
+  NES, SNES and Nintendo 64 games use two controllers on one console.
   GB, GBC and GBA games use two linked consoles.
   The phone shows the second screen. A USB controller uses the handheld display.
 * For an existing GB or GBC save, use [Link Cable](#link-cable) in a compatible game.
   New linked games use temporary saves. They do not change your regular saves.
 
 See the [mode map](../tools/zypernet/MULTIPLAYER.md) for limits and checks.
+
+### Nintendo 64 multiplayer
+
+Choose a game with a two-player mode. Use a `.z64`, `.n64` or `.v64` file, or a ZIP with a compatible game.
+Each match has two players. Nintendo 64 has no **Take Turns** option.
+
+- For two handhelds, choose **Two Handhelds**. Use Wi-Fi, a hotspot, a USB data cable or an Internet Room with a private relay.
+- To add a phone to a running game, open **MENU > Game > Multiplayer > Phone or Computer**.
+  With hardware graphics, watch the game on the handheld. The phone controls player 2.
+- For a picture on the phone, select the game in the library.
+  Press **X** for **Details**. Select **Multiplayer > Phone or Computer**.
+  This starts a fresh, temporary game with software rendering in ParallelN64.
+- For a second controller on a supported handheld, select **Multiplayer > USB Controller**.
+
+On the handheld, use **L2** for Z with the default controls.
+Hold **SELECT** and press **X**, **A**, **B** or **Y** for C up, right, down or left.
+
+On the phone, move the analog stick a short distance for fine control.
+Release it to return to the center. Use the D-pad and the four yellow C buttons separately.
+You can hold Z and a face button while you steer.
+See the [keyboard and gamepad controls](../tools/zypernet/STREAMING.md#nintendo-64-controls).
 
 ## Player 2
 
@@ -2859,7 +2880,7 @@ phone or on a computer, with nothing to install.
 
 ### Invite a friend
 
-This suggestion applies to NES, SNES, GB, GBC, GBA and Nintendo DS.
+This suggestion applies to NES, SNES, Nintendo 64, GB, GBC, GBA and Nintendo DS.
 At each ordinary launch, ZyperOS looks for signs that the game supports two players.
 If it finds one, it shows **Multiplayer** and **A friend can play** for four seconds.
 Press **MENU** during the message to highlight **Multiplayer**.
@@ -2929,7 +2950,7 @@ For an existing GB or GBC save, see [Link Cable](#link-cable).
 On a handheld that reads [a USB pad or keyboard](#a-usb-pad-or-keyboard), a USB controller normally controls player 1.
 Connect the controller. Follow the instructions for your system.
 
-- On NES or SNES, open **MENU > Game > Multiplayer > USB Controller**.
+- On NES, SNES or Nintendo 64, open **MENU > Game > Multiplayer > USB Controller**.
   Select **Controller** on the Player 2 page.
 - On GB, GBC or GBA, select **USB Controller** in **Multiplayer** to start a temporary linked match.
   The handheld shows both screens.
@@ -2951,10 +2972,9 @@ keyboard counts as one; two plugged in are one player.
 
 ### A friend's phone
 
-On every handheld, a friend can play an NES or a Super Nintendo game with you
-as player 2, on their phone or on a computer, with nothing to install. The
-handheld's own buttons stay player 1. The game's sound plays on both, and
-**Sound** on the phone's page switches it off there.
+A friend can use a phone or computer as player 2 without an app.
+The handheld controls player 1. Use **Sound** on the phone to switch its audio on or off.
+For Nintendo 64, see [Nintendo 64 multiplayer](#nintendo-64-multiplayer) for the two picture options.
 
 <div align="center">
 

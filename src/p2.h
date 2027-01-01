@@ -38,7 +38,7 @@
  *
  * Which systems Player 2 is offered on, by the core that runs the game, with
  * the RetroPad buttons a guest gets (libretro's bit ids, within
- * P2S_PAD_CEILING) and how many play at once, the handheld's own player
+ * P2S_PAD_CEILING, or the separate P2S_N64 layout) and how many play at once, the handheld's own player
  * included. Diatom and p2d take both from SETPLAYER2, and the page builds its
  * pad from the buttons, so a system is added here: a row for each core of its
  * shelf in config/systems.cfg (make check-p2 names one left out), and its pad's
@@ -73,6 +73,7 @@ typedef struct {
 /* Offered for a game of the system tagged `tag` (its shelf's own system,
  * on Favorites too) */
 bool p2_same_offered(const char *tag);
+bool p2_usb_offered(const char *tag);
 
 /* The row for `core`, NULL when Player 2 is not offered on it */
 const p2_system *p2_system_of(const char *core);

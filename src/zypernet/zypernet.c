@@ -13,9 +13,12 @@ struct zn_session {
 	zn_core core;
 	enum phase phase;
 	unsigned mine, delay, corrections;
-	uint16_t allowed, held;
+	uint16_t allowed;
+	bool analog;
+	size_t rom_limit;
+	zn_pad held;
 	uint32_t frame, next; /* next local simulation, next remote input to read */
-	uint16_t pads[ZN_WINDOW + 1][ZN_PORTS];
+	zn_pad pads[ZN_WINDOW + 1][ZN_PORTS];
 	uint8_t digest[32], *snapshots, *received;
 };
 
@@ -83,7 +86,7 @@ static enum zn_result agree_rom(zn_session *s, zn_rom local, zn_rom *game)
 	} else {
 		if (!l->recv(id, sizeof id)) return ZN_IO;
 		uint32_t n = get32(id);
-		if (!n || n > ZN_ROM_MAX) return ZN_BAD_ROM;
+		if (!n || n > s->rom_limit) return ZN_BAD_ROM;
 		reply = local.size == n && !memcmp(hash, id + 4, 32) ? HAVE : NEED;
 		if (!l->send(&reply, 1)) return ZN_IO;
 		if (reply == NEED) {
@@ -112,6 +115,7 @@ uint16_t zn_buttons(enum zn_system system)
 	case ZN_GB: case ZN_GBC: case ZN_NES: return 0x01fd;
 	case ZN_SNES: return 0x0fff;
 	case ZN_GBA: return 0x0dfd;
+	case ZN_N64: return 0x3ffb; /* Select is a local modifier. */
 	default: return 0;
 	}
 }
@@ -129,7 +133,7 @@ enum zn_result zn_open(zn_session **out, const zn_link *link, const zn_config *c
 	/* Both linked consoles execute together. Their link coordinator does not
 	 * serialize, so never predict inputs for them. */
 	if (c->system != ZN_NES && c->system != ZN_SNES && c->mode != ZN_DELAY) return ZN_INCOMPATIBLE;
-	if (local.size > ZN_ROM_MAX || (local.size && !local.data) || (!local.size && c->host))
+	if (local.size > zn_rom_limit(c->system) || (local.size && !local.data) || (!local.size && c->host))
 		return ZN_BAD_ROM;
 
 	hello[3] = c->host ? 0 : 1;
@@ -148,6 +152,8 @@ enum zn_result zn_open(zn_session **out, const zn_link *link, const zn_config *c
 	s->link = *link;
 	s->mine = c->host ? 0 : 1;
 	s->allowed = zn_buttons(c->system);
+	s->analog = c->system == ZN_N64;
+	s->rom_limit = zn_rom_limit(c->system);
 	s->next = s->delay = c->mode == ZN_DELAY ? ZN_WINDOW : 0;
 	enum zn_result r = agree_rom(s, local, game);
 	if (r != ZN_OK) zn_close(s);
@@ -182,7 +188,7 @@ enum zn_result zn_ready(zn_session *s, const zn_core *core, uint32_t rate)
 	return r;
 }
 
-static uint16_t *pads(zn_session *s, uint32_t f)
+static zn_pad *pads(zn_session *s, uint32_t f)
 {
 	return s->pads[f % (ZN_WINDOW + 1)];
 }
@@ -196,9 +202,26 @@ static void *snapshot(zn_session *s, uint32_t f)
  * Carry their digest with the input instead of pausing for a round trip.
  * Even in rollback, the oldest outstanding input is never far enough back
  * to need a second digest slot. A replay replaces any speculative sum. */
-static size_t input_size(uint32_t target)
+static size_t input_size(const zn_session *s, uint32_t target)
 {
-	return target > ZN_WINDOW && (target - ZN_WINDOW) % ZN_INTERVAL == 0 ? 40 : 8;
+	size_t base = s->analog ? 16 : 8;
+	return base + (target > ZN_WINDOW && (target - ZN_WINDOW) % ZN_INTERVAL == 0 ? 32 : 0);
+}
+
+/* Axes are signed big-endian samples. Keep the magnitude symmetric:
+ * (-32768)^2 + (-32768)^2 exceeds a signed 32-bit stick calculation. */
+static int16_t axis(int16_t value) { return value == INT16_MIN ? -32767 : value; }
+
+static void put_axis(uint8_t *p, int16_t value)
+{
+	p[0] = (uint16_t)value >> 8;
+	p[1] = (uint8_t)value;
+}
+
+static int16_t get_axis(const uint8_t *p)
+{
+	int value = (int)p[0] << 8 | p[1];
+	return value >= 32768 ? value - 65536 : value;
 }
 
 static bool simulate(zn_session *s, uint32_t f, bool replay)
@@ -217,22 +240,31 @@ static bool predict(zn_session *s, uint32_t f, bool replay)
  * held value. Replace their snapshots too, before another correction. */
 static enum zn_result receive(zn_session *s)
 {
-	uint8_t in[40];
+	uint8_t in[48];
 	unsigned remote = 1 - s->mine;
 	uint32_t f = s->next;
-	size_t n = input_size(f);
+	size_t n = input_size(s, f), base = s->analog ? 16 : 8;
 	if (!s->link.recv(in, n)) return ZN_IO;
 	uint16_t mask = (uint16_t)in[6] << 8 | in[7];
 	if (in[0] != 'I' || in[1] != remote || get32(in + 2) != f || (mask & ~s->allowed))
 		return ZN_BAD_INPUT;
-	if (n > 8 && memcmp(in + 8, s->digest, 32)) return ZN_DESYNC;
+	zn_pad sample = { .buttons = mask };
+	if (s->analog) {
+		sample.x = get_axis(in + 8);
+		sample.y = get_axis(in + 10);
+		sample.rx = get_axis(in + 12);
+		sample.ry = get_axis(in + 14);
+		if (sample.x == INT16_MIN || sample.y == INT16_MIN ||
+		    sample.rx == INT16_MIN || sample.ry == INT16_MIN) return ZN_BAD_INPUT;
+	}
+	if (n > base && memcmp(in + base, s->digest, 32)) return ZN_DESYNC;
 	s->next++;
-	s->held = mask;
+	s->held = sample;
 	if (f >= s->frame) {
-		pads(s, f)[remote] = mask;
-	} else if (pads(s, f)[remote] != mask) {
+		pads(s, f)[remote] = sample;
+	} else if (pads(s, f)[remote].buttons != mask) { /* digital rollback only */
 		if (!s->core.load(snapshot(s, f), s->core.state_size)) return ZN_CORE_ERROR;
-		pads(s, f)[remote] = mask;
+		pads(s, f)[remote] = sample;
 		if (!simulate(s, f, true)) return ZN_CORE_ERROR;
 		for (++f; f < s->frame; f++)
 			if (!predict(s, f, true)) return ZN_CORE_ERROR;
@@ -243,19 +275,31 @@ static enum zn_result receive(zn_session *s)
 
 enum zn_result zn_step(zn_session *s, uint16_t local)
 {
+	return zn_step_pad(s, (zn_pad){ .buttons = local });
+}
+
+enum zn_result zn_step_pad(zn_session *s, zn_pad local)
+{
 	if (!s || s->phase != PLAY) return ZN_INVALID;
 	s->phase = DONE;
-	if ((local & ~s->allowed) || s->frame >= UINT32_MAX - ZN_WINDOW) return ZN_BAD_INPUT;
+	if (!s->analog && (local.x || local.y || local.rx || local.ry)) return ZN_BAD_INPUT;
+	if ((local.buttons & ~s->allowed) || s->frame >= UINT32_MAX - ZN_WINDOW) return ZN_BAD_INPUT;
 	uint32_t now = s->frame, target = now + s->delay;
-	size_t n = input_size(target);
-	uint8_t out[40] = { 'I', s->mine, 0, 0, 0, 0, local >> 8, local & 255 };
+	size_t n = input_size(s, target), base = s->analog ? 16 : 8;
+	uint8_t out[48] = { 'I', s->mine, 0, 0, 0, 0, local.buttons >> 8, local.buttons & 255 };
+	if (s->analog) {
+		put_axis(out + 8, local.x = axis(local.x));
+		put_axis(out + 10, local.y = axis(local.y));
+		put_axis(out + 12, local.rx = axis(local.rx));
+		put_axis(out + 14, local.ry = axis(local.ry));
+	}
 	put32(out + 2, target);
 	pads(s, target)[s->mine] = local;
-	if (n > 8) memcpy(out + 8, s->digest, 32);
+	if (n > base) memcpy(out + base, s->digest, 32);
 	if (!s->link.send(out, n)) return ZN_IO;
 
 	while (s->next <= now && (s->delay || now - s->next >= ZN_WINDOW ||
-	       (s->link.readable && s->link.readable(input_size(s->next))))) {
+	       (s->link.readable && s->link.readable(input_size(s, s->next))))) {
 		enum zn_result r = receive(s);
 		if (r != ZN_OK) return r;
 	}

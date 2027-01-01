@@ -97,8 +97,8 @@ function show(s, player) {
 
 const canvas = $('screen');
 const ctx = canvas.getContext('2d', { alpha: false });
-let pictureOn = true;
-const drawing = () => pictureOn && !document.hidden;
+let pictureOn = true, controllerOnly = false;
+const drawing = () => pictureOn && !controllerOnly && !document.hidden;
 
 function paint({ w, h, pixels }, frame) {
 	if (canvas.width !== w || canvas.height !== h) {
@@ -298,7 +298,10 @@ let mask = 0;                   /* the ones held, always within has */
 let ws = null;
 let retry = 0;                  /* the next try's timer */
 /* Every finger down and what it holds (pad.js) */
-const fingers = P2PAD.pad(() => L, () => has);
+const standardPad = P2PAD.pad(() => L, () => has);
+let fingers = standardPad;
+let n64 = null, stickX = 0, stickY = 0, padX = 0, padY = 0;
+const stickNames = { start: t('play.key.enter'), z: t('play.n64.space') };
 
 const screens = $('dsscreens'), menu = $('dsmenu');
 let display = 'standard', physical = 0, polling = 0;
@@ -347,19 +350,25 @@ function selectView(button) {
 function pollGamepads() {
 	cancelAnimationFrame(polling);
 	polling = 0;
-	let m = 0;
+	let m = 0, x = 0, y = 0;
 	// Some browsers do not expose Gamepad on HTTP. Never ask for access
 	// or poll an empty list continuously.
 	if (!document.hidden && reaches() && state === 'playing' && navigator.getGamepads) {
 		try {
 			for (const pad of navigator.getGamepads()) {
 				if (!pad || pad.connected === false || pad.mapping !== 'standard') continue;
-				m |= P2PAD.gamepad(pad);
+				if (n64) {
+					const input = n64.gamepad(pad);
+					m |= input.bits;
+					const [sx, sy] = input.stick;
+					if (sx*sx+sy*sy > x*x+y*y) { x = sx; y = sy; }
+				} else m |= P2PAD.gamepad(pad);
 				if (!polling) polling = requestAnimationFrame(pollGamepads);
 			}
 		} catch (err) { /* unavailable in this browser or frame */ }
 	}
-	if (physical !== m) {
+	if (physical !== m || padX !== x || padY !== y) {
+		padX = x; padY = y;
 		if (m) tuckGuide();
 		physical = m;
 		update();
@@ -368,7 +377,11 @@ function pollGamepads() {
 
 function sendPad() {
 	if (local) return local.pad(mask);
-	if (ws && ws.readyState === WebSocket.OPEN) ws.send(Uint8Array.of(0x50, mask & 255, mask >> 8));
+	// The PIN exchange comes first. A new socket must name its
+	// controller before the first packet, even across a reconnect.
+	if (!ws || ws.readyState !== WebSocket.OPEN || ws.n64 === undefined) return;
+	if (n64) ws.send(n64.packet(mask, stickX, stickY));
+	else ws.send(Uint8Array.of(0x50, mask & 255, mask >> 8));
 }
 
 /* The screen's safe area, from the padding play.css gives #safe */
@@ -391,7 +404,7 @@ function box(e, x, y, w, h) {
 /* One high-resolution axis on SNES uses rectangular pixels. Give the
  * other axis two display cells, keeping every source sample on the canvas. */
 function displayPixels(w, h) {
-	if (dsPage) return { w, h };
+	if (dsPage || n64) return { w, h };
 	if (w >= 480 && h < 400) return { w, h: h * 2 };
 	if (h >= 400 && w < 480) return { w: w * 2, h };
 	return { w, h };
@@ -406,7 +419,8 @@ function place() {
 	 * a page that shows them itself (the site's demo) has no button for them */
 	guided = display === 'standard' && keyboard() && $('keysbtn').getAttribute('aria-pressed') === 'true';
 	o.arrows = getComputedStyle($('keysbtn')).display !== 'none';
-	L = guided ? P2PAD.guide(g.width, g.height, o) : P2PAD.layout(g.width, g.height, o);
+	if (n64) L = n64.layout(g.width, g.height, { ...o, noPicture: controllerOnly });
+	else L = guided ? P2PAD.guide(g.width, g.height, o) : P2PAD.layout(g.width, g.height, o);
 	game.classList.toggle('side', L.side);
 	if (dsPage) game.classList.toggle('compact', L.side && (L.bar.w - L.pic.w) / 2 - L.gut < 192);
 	game.classList.toggle('guide', guided);
@@ -564,7 +578,7 @@ function palette() {
  * A, SELECT and START, a game's other buttons, and the bar's switch and
  * dot. Only when something changed: a press, a lift, a new size. */
 function light() {
-	for (const k of buttons) k.classList.toggle('on', (mask & 1 << k.dataset.bit) !== 0);
+	for (const k of buttons) k.classList.toggle('on', k.id === 'stick' ? !!(stickX || stickY) : (mask & 1 << k.dataset.bit) !== 0);
 	for (const g of arms) g.classList.toggle('on', (mask & ARM[g.dataset.dir]) !== 0);
 	if (!L) return;
 	const cv = $('art'), k = window.devicePixelRatio || 1;
@@ -607,7 +621,8 @@ function light() {
 	};
 	const dir = mask & DPAD;
 	const vx = (dir & ARM.right ? 1 : 0) - (dir & ARM.left ? 1 : 0), vy = (dir & ARM.down ? 1 : 0) - (dir & ARM.up ? 1 : 0);
-	if (display !== 'screen' && (has & DPAD)) {
+	if (n64) n64.draw(g, k, L, mask, stickX, stickY, colors, set, sprite, guided, stickNames);
+	else if (display !== 'screen' && (has & DPAD)) {
 		const name = [vy < 0 ? 'up' : vy > 0 ? 'down' : '', vx < 0 ? 'left' : vx > 0 ? 'right' : ''].filter(Boolean).join('-');
 		blit(set + '-well', L.dpad.cx, L.dpad.cy, c);
 		if (dir) blit('glow-' + name, L.dpad.cx, L.dpad.cy, c);
@@ -632,7 +647,7 @@ function light() {
 		}
 	}
 	for (const e of buttons) {
-		if (display === 'screen' || e.hidden) continue;
+		if (n64 || display === 'screen' || e.hidden) continue;
 		const id = e.id, held = (mask & 1 << e.dataset.bit) !== 0;
 		if (L[id] && L[id].r) {
 			/* Down at the touch itself and all the way a moment after; up a
@@ -662,7 +677,7 @@ function light() {
 	}
 	// Dim the completed art once: drawing every overlapping sprite with
 	// reduced alpha would leave the buttons much darker than their wells.
-	if (display === 'overlay') {
+	if (!n64 && display === 'overlay') {
 		g.save();
 		g.globalCompositeOperation = 'destination-out';
 		g.globalAlpha = 0.55;
@@ -689,7 +704,8 @@ function light() {
 		return [r.left + r.width / 2 - gr.left, r.top + r.height / 2 - gr.top];
 	};
 	let at;
-	for (const id of dsPage ? ['sound'] : canSound ? ['sound', 'picture'] : ['picture']) {
+	for (const id of ['sound', 'picture']) {
+		if ($(id === 'sound' ? 'soundsw' : 'picsw').hidden) continue;
 		at = mid($(id).nextElementSibling);
 		blit($(id).checked ? 'switch-on' : 'switch-off', at[0], at[1], cb);
 	}
@@ -708,11 +724,19 @@ function light() {
 
 /* The mask from every finger and key; sent at once when it changes */
 function update() {
-	keySlide();
+	if (!n64) keySlide();
 	let m = fingers.mask() | physical;
 	for (const bit of keys.values()) m |= bit;
+	let x = 0, y = 0;
+	if (n64) {
+		const stick = fingers.stick();
+		if (stick) [x, y] = stick;
+		else if (m & n64.DIRECTIONS) [x, y] = n64.keyboard(m);
+		else { x = padX; y = padY; }
+	}
 	m &= has;
-	if (m !== mask) {
+	if (m !== mask || x !== stickX || y !== stickY) {
+		stickX = x; stickY = y;
 		mask = m;
 		sendPad();
 	}
@@ -755,7 +779,7 @@ function move(e) {
 	fingers.move(e.pointerId, point(e));
 	/* Drawn again only when something to draw changed: a button, the
 	 * d-pad's thumb, or a held key moved a cell with its finger */
-	const slid = keySlide();
+	const slid = n64 ? f.place === 'stick' : keySlide();
 	if (f.bits === was && f.place !== 'dpad' && !slid) return;
 	update();
 	if ((f.bits & ~was & has) && e.pointerType !== 'mouse') buzz();
@@ -807,13 +831,16 @@ function keyboardHere() {
 /* The game's buttons: drawn, named with their keys, and the only ones read or
  * sent. Any held that it has not got go at once. */
 function setButtons(m) {
-	has = m & ALL;
+	has = m & (n64 ? n64.MASK : ALL);
 	dpad.hidden = display === 'screen' || !(has & DPAD);
 	for (const g of arms) g.toggleAttribute('hidden', !(has & ARM[g.dataset.dir]));
-	for (const e of buttons) e.hidden = display === 'screen' || !(has & 1 << e.dataset.bit);
+	for (const e of buttons) e.hidden = display === 'screen' || (e.id !== 'stick' && !(has & 1 << e.dataset.bit));
 	const line = [];
 	if (has & DPAD) line.push([t('play.key.arrows'), t('play.dpad')]);
-	for (const b of PAD)
+	if (n64) {
+		line.push(['WASD, WASD + '+KEY_NAMES.shift, t('play.n64.stick')]);
+		for (const b of n64.buttons) line.push([n64.caps[b.id] || stickNames[b.id], b.label]);
+	} else for (const b of PAD)
 		if (b.place !== 'dpad' && has & 1 << b.bit) line.push([keyName(1 << b.bit), b.label]);
 	$('keys').textContent = line.map(([key, what]) => key + ' ' + what).join(', ');
 	place();
@@ -825,7 +852,7 @@ function setButtons(m) {
 function letGo() {
 	openMenu(false);
 	cancelAnimationFrame(polling);
-	polling = physical = 0;
+	polling = physical = padX = padY = 0;
 	if (local) local.clear();
 	fingers.clear();
 	keys.clear();
@@ -979,6 +1006,45 @@ function soundPiece(b) {
  * can be fall in the gap. */
 const RETRY_MS = 2000, BACK_MS = 250;
 
+function playing(sock, msg) {
+	gateDown();
+	const next = msg.n64 === 1 ? window.P2N64 : null;
+	if (n64 !== next) {
+		fingers.clear();
+		keys.clear();
+		mask = physical = padX = padY = stickX = stickY = 0;
+		n64 = next;
+		fingers = n64 ? n64.pad(() => L) : standardPad;
+		makeButtons();
+	}
+	const first = sock.n64 === undefined;
+	sock.n64 = !!n64;
+	controllerOnly = !!n64 && msg.picture === 0;
+	if (controllerOnly) {
+		display = game.dataset.display = 'standard';
+		for (const row of menu.querySelectorAll('[data-display]'))
+			row.setAttribute('aria-pressed', row.dataset.display === display);
+	}
+	game.classList.toggle('n64', !!n64);
+	game.classList.toggle('controller-only', controllerOnly);
+	$('picsw').hidden = controllerOnly;
+	$('dsviews').hidden = controllerOnly;
+	$('n64only').hidden = !controllerOnly;
+	/* A new player's first frame is a KEY with its palette */
+	if (sock.picture === undefined) sock.zypernet = msg.zypernet === 1;
+	/* The game's buttons, which p2d names; an NES's if it does not */
+	setButtons(typeof msg.buttons === 'number' ? msg.buttons : NES);
+	show('playing', Number.isInteger(msg.player) ? msg.player : 2);
+	pictureAsk();
+	if (canSound !== (msg.sound === 1)) {
+		canSound = msg.sound === 1;
+		$('soundsw').hidden = !canSound;
+		light();
+	}
+	soundAsk();
+	if (first) sendPad();
+}
+
 function connect() {
 	const sock = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/p2ws?zypernet=1');
 	let opened = false;
@@ -986,7 +1052,6 @@ function connect() {
 	sock.onopen = () => {
 		opened = true;
 		asked = p2.sound.asked = false;
-		sendPad();
 	};
 	sock.onmessage = (e) => {
 		if (ws !== sock) return;
@@ -1002,6 +1067,7 @@ function connect() {
 		let msg = null;
 		try { msg = e.data[0] === 'S' ? JSON.parse(e.data.slice(1)) : null; } catch (err) { /* not ours */ }
 		const s = msg && msg.state;
+		if (s) sock.pendingProfile = null;
 		if (s === 'pin') {
 			/* The PIN it has, or the gate, with this socket closed: p2d
 			 * would close one that says nothing at its door anyway */
@@ -1018,19 +1084,16 @@ function connect() {
 			else if (s === 'locked') gateUp('locked');
 			else gateUp('wrong', msg.left);
 		} else if (s === 'playing') {
-			gateDown();
-			/* A new player's first frame is a KEY with its palette */
-			if (sock.picture === undefined) sock.zypernet = msg.zypernet === 1;
-			/* The game's buttons, which p2d names; an NES's if it does not */
-			setButtons(typeof msg.buttons === 'number' ? msg.buttons : NES);
-			show('playing', Number.isInteger(msg.player) ? msg.player : 2);
-			pictureAsk();
-			if (canSound !== (msg.sound === 1)) {
-				canSound = msg.sound === 1;
-				$('soundsw').hidden = !canSound;
-				light();
-			}
-			soundAsk();
+			if (msg.n64 === 1 && !window.P2N64) {
+				// Do not load any N64 assets on other systems. Defer V1
+				// until we can receive this session's controls and picture.
+				sock.pendingProfile = msg;
+				const script = document.createElement('script');
+				script.src = 'n64.js';
+				script.onload = () => { if (ws === sock && sock.pendingProfile === msg && sock.readyState === WebSocket.OPEN) playing(sock, msg); };
+				script.onerror = () => sock.close();
+				document.head.append(script);
+			} else playing(sock, msg);
 		} else if (s === 'taken') {
 			show('full');
 		} else if (s === 'stopped') {
@@ -1082,15 +1145,16 @@ function back(e) {
 /* ---- the start ---------------------------------------------------------- */
 
 /* Everything the game needs, once the browser can unpack a frame */
-function play() {
-	arms = [...dpad.querySelectorAll('[data-dir]')];
+function makeButtons() {
+	for (const e of buttons) e.remove();
+	const source = n64 ? [...n64.buttons, { id:'stick', label:t('play.n64.stick'), place:'more' }] : PAD;
 	/* The buttons that are not the d-pad, each made once and shown while the
 	 * game has it. Only what is drawn: a touch is read from where it is on
 	 * the page (pad.js), never from which of these it is on. */
-	buttons = PAD.filter((b) => b.place !== 'dpad').map((b) => {
+	buttons = source.filter((b) => b.place !== 'dpad').map((b) => {
 		const e = document.createElement('div');
 		e.id = b.id;
-		e.dataset.bit = b.bit;
+		if (b.bit !== undefined) e.dataset.bit = b.bit;
 		e.dataset.place = b.place;
 		e.setAttribute('role', 'img');
 		e.setAttribute('aria-label', b.label);
@@ -1105,9 +1169,16 @@ function play() {
 		pad.append(e);
 		return e;
 	});
+}
 
+function play() {
+	arms = [...dpad.querySelectorAll('[data-dir]')];
+	makeButtons();
 	new ResizeObserver(place).observe(game);
-	window.addEventListener('resize', place);
+	window.addEventListener('resize', () => {
+		if (n64 && fingers.fingers.size) { fingers.clear(); update(); }
+		place();
+	});
 	if (still.addEventListener) still.addEventListener('change', light);
 	/* The page's light or dark changed: the other set, in the new colors */
 	const scheme = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
@@ -1134,7 +1205,7 @@ function play() {
 		if (button) return;
 		// A visible overlaid control owns a press until release. Otherwise
 		// let the DS stylus take it, even in Screen Only.
-		if (display === 'overlay' && P2PAD.land(L, point(e), has).place) return down(e);
+		if (display === 'overlay' && (n64 || P2PAD).land(L, point(e), has).place) return down(e);
 		if (local && local.down(e)) return;
 		if (display === 'standard') down(e);
 	});
@@ -1161,8 +1232,8 @@ function play() {
 			return;
 		}
 		if (e.ctrlKey || e.metaKey || e.altKey) return;
-		const bit = P2PAD.keyBit(e);
-		if (!(has & bit)) return;
+		const bit = (n64 || P2PAD).keyBit(e);
+		if (!(has & bit) && !(n64 && bit >= 65536)) return;
 		if (!typed1) {
 			typed1 = true;
 			keyboardHere();
@@ -1193,7 +1264,7 @@ function play() {
 
 	/* A held pad again every 100 ms: a lost message heals, and p2d lets a
 	 * pad go after a second without one */
-	if (!dsPage) setInterval(() => { if (mask) sendPad(); }, 100);
+	if (!dsPage) setInterval(() => { if (mask || (n64 && !document.hidden && state === 'playing')) sendPad(); }, 100);
 
 	/* Picture off: the friend watches the handheld, and the phone is the
 	 * pad. Nothing on the page moves: Zyper sleeps where the picture was. */

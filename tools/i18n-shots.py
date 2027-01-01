@@ -2850,7 +2850,7 @@ for _name, _tag, _row in (("game", "SFC", "122"), ("game-alone", "SFC", "126"), 
 EXTRA.setdefault("hotkeys-ff-capture", ("demo", "PS1", ["--hotkeys", "9", "--hk-capture", "2", "--hk-key", "3"]))
 # Multiplayer and its native DS browser room. These use the launcher's
 # own panels with stand-in credentials and never open a network connection.
-for _kind in ("hub hub-gb hub-gba hub-gbpad hub-gblink hub-phone hub-dsphone "
+for _kind in ("hub hub-n64 hub-n64phone hub-n64pad hub-gb hub-gba hub-gbpad hub-gblink hub-phone hub-dsphone "
               "host join wifi usb guest internet webway "
               "webcable scan manual full nearby invite hot "
               "lobby webready websend pair send take fresh "

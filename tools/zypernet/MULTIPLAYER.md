@@ -1,6 +1,6 @@
 # Multiplayer
 
-The launcher uses one menu. ZyperNet manages a session between two handhelds.
+The launcher uses one menu for seven systems. ZyperNet manages a session between two handhelds.
 Diatom runs the game. The phone uses the Player 2 page.
 
 | What the players have | Where to start | How the game runs |
@@ -9,8 +9,8 @@ Diatom runs the game. The phone uses the Player 2 page.
 | Two handhelds and no router | Host starts a hotspot. Guest joins it in Wi-Fi settings. | The same nearby session uses that network. |
 | Two handhelds and a USB data cable | Host and Join, then USB | USB power direction does not assign a player. |
 | A guest without a selected game | MENU > Connections > Multiplayer | The guest checks its library after pairing. |
-| A phone or a computer on NES, SNES, GB, GBC or GBA | Phone or Computer, then the Player 2 page | Browser controls P2. Wi-Fi, hotspot and USB network availability depend on the device. |
-| A USB controller on NES, SNES, GB, GBC or GBA | USB Controller | P1 uses the handheld. P2 uses the controller. The handheld must support USB controllers. |
+| A phone or a computer on NES, SNES, N64, GB, GBC or GBA | Phone or Computer, then the Player 2 page | Browser controls P2. Wi-Fi, hotspot and USB network availability depend on the device. |
+| A USB controller on NES, SNES, N64, GB, GBC or GBA | USB Controller | P1 uses the handheld. P2 uses the controller. The handheld must support USB controllers. |
 | One handheld and a game that takes turns | Take Turns on NES or SNES | Both ports read the same buttons. |
 | Two existing saves or compatible GB and GBC editions | Link Cable in a supported game | The existing Gambatte link keeps separate saves. |
 | Two handhelds with a Nintendo DS game | Two Handhelds, then Host and Join | Both players open local wireless in the game. |
@@ -37,7 +37,7 @@ The streaming modes for GB, GBC and GBA need the linked core before a browser ca
 The launcher checks Wi-Fi, starts the selected hotspot or waits for the USB network before it asks about the match.
 It passes that connection to Player 2 after the save. A USB controller must still be present at confirmation.
 The separate Game Boy Link Cable route checks for its adapter or cable before it offers a core restart.
-For NES and SNES, an extra controller or a phone can still join the running game.
+For NES, SNES and N64, an extra controller or a phone can join the running game.
 
 For two handhelds, follow these steps.
 
@@ -48,22 +48,40 @@ For two handhelds, follow these steps.
 4. If the guest needs a copy, the host and guest approve separately.
    Send only games that you have permission to share. No save, BIOS or core travels with the game.
 5. The guest verifies the copy. Both sides must pass the checks before play.
-   On NES, SNES, GB, GBC or GBA, hold **MENU** and **START** together for one second to leave.
+   On NES, SNES, N64, GB, GBC or GBA, hold **MENU** and **START** together for one second to leave.
    On Nintendo DS, press **MENU** and select **Quit**.
 
 ## What runs on each side
 
-NES and SNES map P1 and P2 to one console on each handheld.
+NES, SNES and N64 map P1 and P2 to one console on each handheld.
 GB, GBC and GBA use the linked mGBA core. Each handheld runs both machines
 and presents its own side. A browser gets P2 video and sound from the host.
 Both players use the same game in these fresh sessions.
 No peer video travels between handhelds.
-The launcher uses a two-frame input delay on these five systems.
+The launcher uses a two-frame input delay on these six systems.
 On other systems with two controller ports, the existing **Player 2** row still offers the supported local controls.
 
 The broker stages the selected game in a private directory. A match uses temporary saves.
 Normal saves and resume files stay separate. Cancellation and disconnect remove the session files.
 The default single-player cores stay in place. The saved Game Boy Link Cable flow remains separate.
+
+### Nintendo 64
+
+Two handhelds use ParallelN64 with software rendering. Each handheld sends digital buttons and both analog sticks for its player.
+Use Nearby Games over Wi-Fi or a hotspot, USB Cable, or Internet Room with a private relay.
+Only two controller ports participate. N64 has no **Take Turns** mode.
+
+The broker accepts compatible `.z64`, `.n64` and `.v64` games, including ZIP files.
+It converts a private copy to big-endian cartridge order before comparing SHA-256.
+Different byte orders of the same game can match. The original file stays unchanged.
+An uncompressed cartridge must contain 4 KiB to 64 MiB and a whole number of 32-bit words.
+
+For browser video, select the game and press **X** for **Details**.
+Select **Multiplayer > Phone or Computer**. This starts a temporary ParallelN64 game with software rendering.
+An existing hardware-rendered game keeps the picture on the handheld.
+See [Nintendo 64 controls](STREAMING.md#nintendo-64-controls).
+
+### Nintendo DS
 
 Nintendo DS runs one console on each device. Each player controls both screens and the stylus on their own handheld.
 The broker sends the game's local wireless frames. The game runs its own multiplayer lobby.
@@ -93,7 +111,7 @@ There is no limit per system. The launcher ignores the old reminder settings.
 
 | Evidence | Systems | What the launcher accepts |
 |---|---|---|
-| Library | All six | The stored number of players permits two. Examples include `2`, `1-4` and `2+`. |
+| Library | All seven | The stored number of players permits two. Examples include `2`, `1-4` and `2+`. |
 | Cartridge | SNES | The Fetch filename and cartridge header check can qualify a game without library metadata. |
 | Live core | GBA | Ordinary mGBA starts a transfer in multiplayer serial mode. |
 | Live core | Nintendo DS | Ordinary DSperate reports a local host beacon or an association. |

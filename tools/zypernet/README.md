@@ -1,6 +1,6 @@
 # ZyperNet 1
 
-[Phone as Player 2](STREAMING.md) uses streaming for five systems.
+[Phone as Player 2](STREAMING.md) uses streaming for six systems. Live GPU games on N64 can use phone controls with the picture on the handheld.
 [Nintendo DS on a phone](ds/web/README.md) runs a second console in the browser.
 [Multiplayer](MULTIPLAYER.md) describes the launcher, Diatom and broker.
 [Rooms](ROOMS.md) covers nearby discovery, the private internet relay and the [DS radio](ds/README.md).
@@ -13,7 +13,7 @@ The guest controls P2 on both machines. Each machine draws its own video and pla
 
 **Status.** This experiment includes a [C library](../../src/zypernet/zypernet.h) and a [standalone lab](lab.c).
 The launcher and Diatom do not start the shared-console lab. The lab needs an active IP link and two trusted peers.
-It accepts the default FCEUmm and Snes9x 2010 cores.
+It accepts FCEUmm, Snes9x 2010 and ParallelN64.
 The normal build excludes the shared-console lab.
 
 ## What Cheetah contributes
@@ -47,11 +47,12 @@ The [test peer](test.c) checks each byte of the hello, controller masks, input o
 It compares each mode with an independent simulation.
 It also checks early, late and mixed delivery, failed snapshots, corrections across checkpoints, and different RAM values.
 
-The [core test](cores.py) needs a local ARM64 Ubuntu CI image, FCEUmm, Snes9x 2010 and two multiplayer adapters.
+The [core test](cores.py) needs a local ARM64 Ubuntu CI image, FCEUmm, Snes9x 2010, ParallelN64 and two multiplayer adapters.
 Build the browser module with `sh mk/build-dsperate-wasm.sh --missing`.
 Build the adapters with `sh mk/build-mgba-zypernet.sh --missing` and `sh mk/build-dsperate-zypernet.sh --missing`.
 Set `ZYPERNET_HINT_CORES` to the directory with the ordinary ARM64 mGBA and DSperate cores to include the multiplayer signal tests.
 The test checks both file hashes before it runs Diatom. Without this option, Diatom uses a test core for those events.
+Build ParallelN64 with `sh mk/build-parallel-n64.sh`. Set `ZYPERNET_N64` to select a specific build with the required checksum.
 Use `ZYPERNET_MGBA` and `ZYPERNET_DS` to select individual adapter files for a test.
 The script verifies both adapter checksums against the build scripts.
 It reads the NES and SNES pins from [fetch-vendor.sh](../../mk/fetch-vendor.sh).
@@ -63,8 +64,10 @@ ZYPERNET_IMAGE=zyperos-ubuntu-ci:e1f89d9ab0ee make zypernet-core-test
 ```
 
 The test uses Docker with no external network. It starts two processes on loopback.
-[Two original test cartridges](roms.py) read both controller ports.
-Each cartridge keeps the most recent masks and running sums in RAM.
+[Original test cartridges](roms.py) read both controller ports.
+The [N64 cartridge](n64/rom.py) reads both controllers through SI and PIF.
+It checks independent stick positions, C buttons and digital controls in RAM.
+The tests also compare equivalent byte orders, ZIP files and a transfer with approval.
 The [session tests](check.py) compare both peers and both modes for 180 ticks.
 They force two ticks of late input in rollback mode.
 They also compare a ZIP with its raw game and check the original files after play.
@@ -110,7 +113,7 @@ build-native/zypernet-lab join 192.168.1.12 56410 join.pem join.key host.pem nes
 ```
 
 For SNES, use `snes`, `snes9x2010_libretro.so` and a matching cartridge.
-The handheld launcher selects `delay` for all five systems that synchronize input.
+The handheld launcher selects `delay` for all six systems that synchronize input.
 The NES and SNES lab and the standalone Diatom interface also support `rollback`.
 For a rollback test, select `rollback` on both machines. The two modes use the same controller mapping.
 
@@ -123,6 +126,11 @@ For a rollback test, select `rollback` on both machines. The two modes use the s
 | Start, Select | Enter, Backspace or right Shift |
 | End the session | Escape |
 
+For N64, use `n64`, `parallel_n64_libretro.so` and `delay`.
+The lab maps Z and A to N64 A and B. E controls the Z trigger.
+Use the arrows for the stick. Hold Shift to use the D-pad.
+I, J, K and L control C up, left, down and right.
+
 The lab also reads SDL controller 0. It does not use the handheld button maps.
 If the ROMs differ, the host sees the local path, size and SHA-256.
 The guest sees the size and SHA-256 after the host approves.
@@ -131,7 +139,7 @@ Send only a game that you can share. A guest with a modified program can keep an
 
 ## Wire format
 
-Each connection carries one session. All integers use unsigned big-endian encoding.
+Each connection carries one session. All multibyte integers use big-endian encoding. Only the N64 axes use signed values.
 The [transport](../../src/zypernet/peer.c) uses [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446) over TCP with `TCP_NODELAY`.
 It checks the exact peer certificate on each side. It disables early data and session tickets.
 It accepts loopback, private and link-local IPv4 addresses.
@@ -153,7 +161,7 @@ Every field must match except the port. The peer must own the opposite port.
 | 0 | 2 | ASCII `ZN` |
 | 2 | 1 | Version 1 |
 | 3 | 1 | Host 0 or guest 1 |
-| 4 | 1 | NES 1 or SNES 2 |
+| 4 | 1 | NES 1, SNES 2, GBA 3, GB 4, GBC 5 or N64 7. DS uses ID 6 on its separate radio path. |
 | 5 | 1 | Delay 1 or rollback 2 |
 | 6 | 1 | Two ports |
 | 7 | 1 | Two ticks of delay or prediction |
@@ -163,10 +171,16 @@ Every field must match except the port. The peer must own the opposite port.
 The lab hashes the ASCII string `zn-lab-1 defaults joypad joypad cold L N` without a final zero.
 Replace `L` with 1 for SDL or 0 for a scripted run.
 Replace `N` with the decimal frame count or 0 for open play.
-This profile uses default core options, two standard controllers and no prior saves.
+The digital profiles use default core options, two standard controllers and no prior saves.
+The N64 lab replaces `defaults` with `angrylion-cxd4-1`.
+Both players use the [same software rendering and controller settings](../../src/zypernet/n64.h).
+The N64 profile uses two controllers, no Controller Pak and a two-frame input delay.
 
 The host next sends a four-byte ROM length and the 32-byte SHA-256 of the exact cartridge bytes.
-The shared and linked console protocols accept 1 to 33,554,432 bytes (32 MiB).
+The digital profiles accept up to 32 MiB.
+N64 accepts 4 KiB through 64 MiB in complete 32-bit words.
+The loader converts .z64, .v64 and .n64 data to big-endian format before hashing.
+The conversion uses a private buffer. The original file stays unchanged.
 The separate [Nintendo DS transport](ROOMS.md#nintendo-ds) accepts 4 KiB to 512 MiB.
 The lab accepts local .nes, .sfc and .smc files.
 For a local ZIP, [Diatom](../../diatom/src/zip.c) selects the largest member and checks its CRC.
@@ -204,7 +218,14 @@ Each peer sends one input per new frame. The receiver knows the next target fram
 | 1 | 1 | Sender port |
 | 2 | 4 | Target frame, starting at 0 for rollback or 2 for delay |
 | 6 | 2 | Complete RetroPad mask |
-| 8 | 32 | Only on target frames 62, 122, 182 and every 60 frames thereafter |
+| 8 | 8 | N64 only. Four signed 16-bit axes in left X, left Y, right X, right Y order. |
+| 8 or 16 | 32 | Only on target frames 62, 122, 182 and every 60 frames thereafter |
+
+N64 uses the `0x3FFB` RetroPad mask. SELECT modifies the local mapping.
+Each axis ranges from −32767 to 32767. Right and down use positive values.
+The receiver rejects −32768. The right stick operates the C buttons.
+The N64 record has 16 bytes, or 48 bytes with a digest.
+Digital profiles retain the original 8 and 40 bytes.
 
 The message `49 01 00 00 00 02 00 08` means P2 holds Start on frame 2.
 The [existing controller profiles](../../src/p2.c) allow `0x01FD` for NES and `0x0FFF` for SNES.
@@ -226,8 +247,9 @@ Suppress sound and display output during replay. A player can still hear a sound
 **Checks.** Both peers calculate a digest after every 60 frames. Replay replaces a speculative digest.
 Frame 62 carries the digest after frames 0 through 59. Both peers know the actual inputs for those frames by then.
 This leaves time for correction without a separate network round trip.
-At 60 frames per second, each player sends 480 bytes of input and 32 bytes of checks per second on average.
-The 512 bytes exclude TCP, IP, TLS, link overhead, setup and any ROM transfer.
+At 60 frames per second, each player sends 480 bytes of digital input or 960 bytes of N64 input per second.
+Checks add 32 bytes per second on average.
+These counts exclude TCP, IP, TLS, link overhead, setup and any ROM transfer.
 Rollback needs two local state buffers and extra CPU time for replay.
 
 **End.** For a planned stop, both peers read all outstanding input messages.

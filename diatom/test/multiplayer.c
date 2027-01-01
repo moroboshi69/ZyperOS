@@ -6,6 +6,7 @@
 #define retro_reset base_reset
 #define retro_unserialize base_restore
 #include "stubcore.c"
+#include <unistd.h>
 #undef retro_load_game
 #undef retro_run
 #undef retro_reset
@@ -40,7 +41,16 @@ void retro_run(void)
 {
 	base_run();
 	calls++;
-	if ((mode == 'L' && calls == 75) || (mode == 'P' && calls >= 6) || ((mode == 'W' || mode == 'R') && calls == 1)) pending = true;
+	/* The desktop check controls the exact request, independent of
+	 * how long a loaded machine takes to answer its control socket. */
+	if (mode == 'L') {
+		const char *request = getenv("STUBCORE_LINK_REQUEST");
+		if (request && !access(request, F_OK)) {
+			mode = 0;
+			pending = true;
+		}
+	}
+	if ((mode == 'P' && calls >= 6) || ((mode == 'W' || mode == 'R') && calls == 1)) pending = true;
 }
 
 bool retro_zypernet_multiplayer(void)

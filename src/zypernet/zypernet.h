@@ -11,7 +11,14 @@
  * cancellation. A failed call ends the game. Close the stream on either end.
  * See tools/zypernet/README.md for the bytes and the two timelines. */
 enum { ZN_PORTS = 2, ZN_WINDOW = 2, ZN_INTERVAL = 60, ZN_ROM_MAX = 32 * 1024 * 1024 };
-enum zn_system { ZN_NES = 1, ZN_SNES = 2, ZN_GBA = 3, ZN_GB = 4, ZN_GBC = 5 };
+enum zn_system { ZN_NES = 1, ZN_SNES = 2, ZN_GBA = 3, ZN_GB = 4, ZN_GBC = 5,
+                 /* 6 belongs to the independent DS radio transport. */
+                 ZN_N64 = 7 };
+
+static inline size_t zn_rom_limit(enum zn_system system)
+{
+	return system == ZN_N64 ? 64u * 1024u * 1024u : ZN_ROM_MAX;
+}
 enum zn_mode { ZN_DELAY = 1, ZN_ROLLBACK = 2 };
 enum zn_result {
 	ZN_OK, ZN_INVALID, ZN_IO, ZN_INCOMPATIBLE, ZN_DECLINED, ZN_BAD_ROM,
@@ -37,8 +44,15 @@ typedef struct {
 	size_t size;
 } zn_rom;
 
+/* Sample all axes at the same tick as the buttons. Only N64 carries
+ * the axes on the wire. The digital formats keep their original sizes. */
 typedef struct {
-	bool (*run)(const uint16_t pads[ZN_PORTS], bool replay);
+	uint16_t buttons;
+	int16_t x, y, rx, ry;
+} zn_pad;
+
+typedef struct {
+	bool (*run)(const zn_pad pads[ZN_PORTS], bool replay);
 	bool (*digest)(uint8_t out[32]);      /* stable RAM and other canonical state */
 	/* Only rollback requires local snapshots. Never send a core state. */
 	size_t state_size;
@@ -59,6 +73,7 @@ enum zn_result zn_open(zn_session **out, const zn_link *link, const zn_config *c
  * rate is the core's frames per second in millionths. */
 enum zn_result zn_ready(zn_session *s, const zn_core *core, uint32_t rate);
 /* One new local pad sample. The session owns sequencing and any replays. */
+enum zn_result zn_step_pad(zn_session *s, zn_pad local);
 enum zn_result zn_step(zn_session *s, uint16_t local);
 /* Both ends call at the same planned tick. For unilateral exit close instead. */
 enum zn_result zn_finish(zn_session *s);

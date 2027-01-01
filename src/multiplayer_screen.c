@@ -666,11 +666,12 @@ static void hub_draw(app *a, SDL_Texture *bg, const char *tag, bool link, int se
 	int n = 0;
 
 	rows[n++] = (menu_row){ T(S_MULTIPLAYER_TWO), T(together ? S_MULTIPLAYER_SAME : S_MULTIPLAYER_PAIRED), true };
-	rows[n++] = (menu_row){ T(S_MULTIPLAYER_PHONE), T(wireless(tag) ? S_MULTIPLAYER_REMOTE_DS : S_MULTIPLAYER_BROWSER), true };
+	rows[n++] = (menu_row){ T(S_MULTIPLAYER_PHONE), T(wireless(tag) ? S_MULTIPLAYER_REMOTE_DS :
+	                     !strcmp(tag, "N64") && g_in_game_menu ? S_MULTIPLAYER_N64_LIVE : S_MULTIPLAYER_BROWSER), true };
 	if (!wireless(tag)) rows[n++] = (menu_row){ T(S_MULTIPLAYER_CONTROLLER), T(together ? S_PLAYER2_USB_HOW : S_MULTIPLAYER_SPLIT), true };
 	if (link)
 		rows[n++] = (menu_row){ T(S_LINK_ROW), T(S_MULTIPLAYER_LINK_NOTE), true };
-	else if (together)
+	else if (together && p2_same_offered(tag))
 		rows[n++] = (menu_row){ T(S_MULTIPLAYER_TURNS), T(S_PLAYER2_SAME_HOW), true };
 	const char *note = rows[sel].value;
 	for (int i = 0; i < n; i++) rows[i].value = NULL;
@@ -685,7 +686,7 @@ static void hub_draw(app *a, SDL_Texture *bg, const char *tag, bool link, int se
 
 static mp_action hub(app *a, SDL_Texture *bg, const char *tag, bool link, int *at, bool *power)
 {
-	int lv = panel_open(), n = wireless(tag) ? 2 : (link || shared_console(tag)) ? 4 : 3;
+	int lv = panel_open(), n = wireless(tag) ? 2 : (link || (shared_console(tag) && p2_same_offered(tag))) ? 4 : 3;
 	mp_action picked = MP_BACK;
 	if (g_in_game_menu) multiplayer_hint_dismiss();
 	float k;
@@ -943,7 +944,7 @@ void multiplayer_shot(app *a, const char *kind)
 	mp_session s = { .host = true, .profile = mp_system("NDS"), .title = "Sky Racers", .bytes = 4194304 };
 	snprintf(s.code, sizeof s.code, "%.4s %.4s", pose_code("4268"), pose_code("1093"));
 	if (!strncmp(kind, "hub", 3)) {
-		const char *tag = strstr(kind, "ds") ? "NDS" : strstr(kind, "gba") ? "GBA" : strstr(kind, "gb") ? "GBC" : "NES";
+		const char *tag = strstr(kind, "n64") ? "N64" : strstr(kind, "ds") ? "NDS" : strstr(kind, "gba") ? "GBA" : strstr(kind, "gb") ? "GBC" : "NES";
 		int item = strstr(kind, "phone") ? 1 : strstr(kind, "pad") ? 2 : strstr(kind, "link") ? 3 : 0;
 		hub_draw(a, NULL, tag, !strcmp(kind, "hub-gb") || !strcmp(kind, "hub-gblink"), item, 1);
 		return;

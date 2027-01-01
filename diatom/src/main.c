@@ -52,6 +52,7 @@
 #include "heap.h"
 #include "warmup.h"
 #include "netplay.h"
+#include "../../src/zypernet/n64.h"
 #include "homehold.h"
 #include "thname.h"
 #include "../port/recpill.h"     /* RECPILL_TV */
@@ -1451,7 +1452,7 @@ static void usage(void)
 		"              [--border <file.dtov>|blur] [--border-rect WxH+X+Y]\n"
 		"              [--card-frame <file.bmp>]\n"
 		"              [--socket <path>]   launcher protocol\n"
-		"       diatom --core PATH --rom PATH --zypernet host|join nes|snes|gb|gbc|gba delay|rollback DIR/play.sock\n"
+		"       diatom --core PATH --rom PATH --zypernet host|join nes|snes|gb|gbc|gba|n64 delay|rollback DIR/play.sock\n"
 		"              [--cores <dir>]     where the cores PREMAP names are\n"
 		"              [--core-option key=value] ...   repeatable\n"
 		"              [--list-options]    what this core offers, then exit\n"
@@ -3059,6 +3060,7 @@ static void linked_picture(void)
 static void player2_set(bool on, uint32_t buttons, long players)
 {
 	if (g_phase != PHASE_RUNNING) on = false;
+	if (on && !p2_on()) p2_video_available(!diatom_hw_active());
 	if (on != p2_on() && p2_set(on, buttons, players)) {
 		if (g_core && g_core->zn_audio) {
 			second_odd = false;
@@ -5308,6 +5310,18 @@ static int run_session_inner(const diatom_session *sn)
 	diatom_env_bind(g_core, &g_policy, &g_caps);
 
 	g_core->get_system_info(&si);
+	/* A fresh N64 room must produce its own readable picture for P2.
+	 * Never change the renderer of a running game or save these options.
+	 * Diatom clears pending options at the end of this RUN. */
+	if (g_temporary && si.library_name && !strcmp(si.library_name, "ParaLLEl N64")) {
+#define ZN_LOCAL_OPTION(key, value) if (!diatom_options_set(key, value)) { \
+			load_refused(); \
+			diatom_proto_send("ERROR\tcode=core_load\tmsg=unsupported N64 multiplayer options"); \
+			return 4; \
+		}
+		ZN_N64_OPTIONS(ZN_LOCAL_OPTION)
+#undef ZN_LOCAL_OPTION
+	}
 	const bool ds_radio = si.library_name && !strcmp(si.library_name, "DSperate ZyperNet");
 	if (g_radio || ds_radio || g_core->zn_radio) {
 		const char *base = strrchr(sn->core, '/');

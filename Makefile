@@ -5411,6 +5411,7 @@ build-native/p2door-check: tools/p2door-check.c src/p2d/door.c src/p2d/door.h sr
 # may be writing at the same moment. Chrome is needed.
 check-play: build-native/p2d build-native/p2d-feed build-native/p2codec-check build-native/webtheme-check
 	@python3 tools/play-check.py
+	@python3 -B tools/n64-play-check.py
 
 # The launcher's side of Player 2 (src/p2.c), on fakes for every process and
 # protocol action: the system table (the NES's core alone), the link it

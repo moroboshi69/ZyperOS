@@ -753,3 +753,16 @@ it = Poi scegli %s.
 vi = Sau đó chọn %s.
 ko = 이어서 %s 선택
 ru = Затем выберите «%s».
+
+[multiplayer.n64_live]
+en = Use the phone as a controller.
+zh-Hans = 将手机用作手柄。
+es = Usa el teléfono como mando.
+pt-BR = Use o celular como controle.
+fr = Utilisez le téléphone comme manette.
+de = Nutze das Handy als Controller.
+ja = スマホをコントローラーにします。
+it = Usa il telefono come controller.
+vi = Dùng điện thoại làm tay cầm.
+ko = 휴대폰을 컨트롤러로 사용하세요.
+ru = Используйте телефон как геймпад.

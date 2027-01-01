@@ -1,6 +1,6 @@
 # Nearby Games and Internet Room
 
-The launcher uses the same Host and Join controls on six systems.
+The launcher uses the same Host and Join controls on seven systems.
 The current room has two seats. The host takes seat zero. The guest takes seat one.
 The USB power role has no effect on those seats.
 
@@ -80,7 +80,7 @@ The existing DS packet rules apply only to DSperate. PSP support needs its own a
 A DS game offers a separate local room for one browser. This mode uses a trusted LAN or USB link.
 The browser runs [DSperate in WebAssembly](ds/web/README.md) on a dedicated worker.
 The handheld runs one DS through Diatom. Only the DS page loads the browser core.
-The five earlier systems keep their existing streamed controls, picture and sound.
+Six other systems share the Player 2 streaming page. Live N64 GPU games show the picture on the handheld.
 
 1. Choose **Phone or Computer**. Select Wi-Fi, USB Cable or Hotspot.
 2. Join the same network. On a hotspot, scan the network code first.
@@ -113,7 +113,7 @@ The handheld and phone keep separate layout choices. **MIC** simulates a blow wi
 ## Evidence and remaining tests
 
 `make check-zypernet` covers room selection, expiry, the private relay, both transfer decisions, disconnect and packet validation.
-`make zypernet-core-test` checks all six systems in an offline ARM64 Linux container.
+`make zypernet-core-test` checks all seven systems in an offline ARM64 Linux container.
 The DS tests run two real emulator processes. They read peer button values from emulated ARM7 memory.
 They cover direct discovery, the relay, a missing cartridge, disconnect and cleanup.
 `sh tools/zypernet/ds/check.sh` checks ordinary frames and command, reply and acknowledgement traffic.

@@ -66,11 +66,15 @@ Hold MENU and START together for one second to end play.
 | `gb` | mGBA ZyperNet | `game.gb` | `delay` |
 | `gbc` | mGBA ZyperNet | `game.gbc` | `delay` |
 | `gba` | mGBA ZyperNet | `game.gba` | `delay` |
+| `n64` | ParallelN64 | `game.z64` | `delay` |
 
 The linked mGBA core runs both consoles on each machine. Each player sees their own screen.
 All three warmup frames use neutral controllers and count as network ticks.
 Each new tick reads the local controller once. Replays produce no extra sound or pictures.
-A match uses the default core options and empty system and save directories.
+Matches use empty system and save directories.
+N64 uses the fixed [ParallelN64 profile](../src/zypernet/n64.h) and two independent controllers.
+The N64 input sample includes four signed axes. The broker supplies a big-endian cartridge.
+A fresh N64 phone session uses the software renderer. A live GPU session sends controls only.
 It cannot load or write the player's saves, resume states, cheats or achievements.
 The program accepts display, filter, strength, audio channel and left stick options.
 The two peers must use the same `--frames` limit if specified. It excludes warmup.

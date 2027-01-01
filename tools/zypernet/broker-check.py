@@ -14,13 +14,14 @@ import zipfile
 
 BIN = Path(sys.argv[1] if len(sys.argv) > 1 else 'build-native/zypernet').resolve()
 SYSTEMS = {
+    'N64': ('parallel_n64_libretro.so', 'game.z64', b'\x80\x37\x12\x40' + bytes(range(256)) * 128),
     'NES': ('fceumm_libretro.so', 'game.nes', b'NES\x1a' + bytes(range(256)) * 96),
     'SFC': ('snes9x2010_libretro.so', 'game.sfc', bytes(range(256)) * 512),
     'GBA': ('mgba_zypernet_libretro.so', 'game.gba', bytes(range(256)) * 4096),
     'GB': ('mgba_zypernet_libretro.so', 'game.gb', bytes(range(256)) * 128),
     'GBC': ('mgba_zypernet_libretro.so', 'game.gbc', bytes(range(256)) * 256),
 }
-ALIASES = {'SFC': 'game.smc', 'GBA': 'game.agb', 'GB': 'game.dmg', 'GBC': 'game.cgb'}
+ALIASES = {'N64': 'game.n64', 'SFC': 'game.smc', 'GBA': 'game.agb', 'GB': 'game.dmg', 'GBC': 'game.cgb'}
 
 def line(p, prefix):
     assert select.select([p.stdout], [], [], 10)[0], f'timeout waiting for {prefix}'
@@ -43,9 +44,12 @@ def pair(system='NES', guest='same', direct=False, different_core=False, short=F
         host_core = root / 'host.so'
         host_core.write_bytes(b'other' if different_core else b'core')
         archive = root / 'São 星 星\nTITLE forged.zip'
+        source = raw
+        if system == 'N64':
+            source = b''.join(raw[i:i+4][::-1] for i in range(0, len(raw), 4))
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as f:
             f.writestr('other.txt', b'not a game')
-            f.writestr('folder/' + ALIASES.get(system, game), raw[:0x14f] if short else raw)
+            f.writestr('folder/' + ALIASES.get(system, game), source[:0x14f] if short else source)
         rom = root / game
         rom.write_bytes(raw if guest == 'same' else raw[:-1] + b'X')
         # The host needs both sockets. A free ephemeral TCP port can
@@ -209,6 +213,10 @@ def library_lookup(system, kind):
                 archive.comment = b'nonempty archive comment'
                 archive.writestr('readme.txt', b'small')
                 archive.writestr('dir/' + ALIASES.get(tag, game), raw)
+        if kind == 'swap':
+            candidate = root / 'Swapped.zip'
+            with zipfile.ZipFile(candidate, 'w', zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr('dir/Other.V64', b''.join(raw[i:i+2][::-1] for i in range(0, len(raw), 2)))
         if kind == 'title':
             candidate = root / ('São 星 星_TITLE forged.' + game.rsplit('.', 1)[1])
             candidate.write_bytes(raw)
@@ -306,6 +314,7 @@ def nearby_titles():
 
 def main():
     nearby_titles()
+    library_lookup('N64', 'swap')
     for system in SYSTEMS:
         library_lookup(system, 'raw')
     for kind in ('title', 'zip', 'absent', 'public'):
@@ -318,7 +327,7 @@ def main():
     success('SFC', 'different')
     success('NES', 'other')
     success('GBA', 'none')
-    for system in ('GB', 'GBC'):
+    for system in ('GB', 'GBC', 'N64'):
         for local in ('same', 'different', 'none'):
             success(system, local)
         with pair(system, short=True) as (a, b, host, join):

@@ -15,6 +15,7 @@ fixtures = Path(__file__).resolve().parents[2] / 'tools' / 'zypernet'
 pads = runpy.run_path(str(fixtures / 'roms.py'))
 handheld = runpy.run_path(str(fixtures / 'gba/rom.py'))
 systems = {
+    'N64': ('parallel_n64', 'n64', 'z64', pads['n64']()),
     'NES': ('fceumm', 'nes', 'nes', pads['nes']()),
     'SFC': ('snes9x2010', 'snes', 'sfc', pads['snes']()),
     'GBA': ('mgba_zypernet', 'gba', 'gba', handheld['cartridge']()),
@@ -69,6 +70,9 @@ def run(system, mode, program):
                 assert rom.read_bytes() == raw
                 env = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy',
                            SDL_RENDER_DRIVER='software', DIATOM_INPUT_SCRIPT='8:' + button)
+                if kind == 'n64':
+                    env['DIATOM_INPUT_SCRIPT'] = ('8:a+l2+right+rx=-32767+ry=32767' if button == 'a'
+                                                  else '8:select;11:select+left;14:select+x+left+ly=-32767')
                 if gb:
                     env['DIATOM_INPUT_SCRIPT'] = '12:start;42:' if ((button == 'a') == (kind == 'gb')) else ''
                     env['DIATOM_TEST_LINK_GB'] = '1'
@@ -83,7 +87,11 @@ def run(system, mode, program):
                 assert game.returncode == 0 and f'ZyperNet ticks={frames + 3}' in output, output
                 if program == probe:
                     ram = next([int(x) for x in s.split()[1:]] for s in output.splitlines() if s.startswith('PROBE '))
-                    if gb:
+                    if kind == 'n64':
+                        # P1 A+Z, C-left/down, stick right. P2 D-left,
+                        # C-up and stick up. Axes precede buttons in RDRAM.
+                        assert ram == [0x5000, 0xa006, 0x0050, 0x0208], ram
+                    elif gb:
                         assert min(ram[0], ram[1], ram[3], ram[4]) >= 16 and not (ram[2] or ram[5]), ram
                     elif kind == 'gba':
                         assert ram.pop(0) == i, 'the wrong GBA picture'

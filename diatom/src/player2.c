@@ -24,6 +24,11 @@ static bool     g_beat_seen;   /* it has changed since the file was made */
  * may press is Diatom's to say, never a word p2d could have changed */
 static uint32_t g_buttons;
 static unsigned g_players;
+static bool g_video_available = true;
+static uint32_t g_stick[P2S_GUESTS];
+
+void p2_video_available(bool available) { g_video_available = available; }
+uint32_t p2_stick(unsigned k) { return g_base && k < P2S_GUESTS ? g_stick[k] : 0; }
 
 static void fail(const char *what)
 {
@@ -112,7 +117,9 @@ bool p2_set(bool on, uint32_t buttons, long players)
 	 * reader that sees the magic sees a file it can use (p2share.h). */
 	hd = base;
 	g_buttons = p2s_buttons(buttons);
-	g_players = p2s_players(players);
+	g_players = g_buttons == P2S_N64 ? 2 : p2s_players(players);
+	memset(g_stick, 0, sizeof g_stick);
+	if (g_buttons == P2S_N64 && !g_video_available) hd->flags = P2S_NO_PICTURE;
 	__atomic_store_n(&hd->buttons, g_buttons, __ATOMIC_RELAXED);
 	__atomic_store_n(&hd->players, g_players, __ATOMIC_RELAXED);
 	__atomic_store_n(&hd->version, P2S_VERSION, __ATOMIC_RELAXED);
@@ -168,9 +175,12 @@ void p2_pads(unsigned now_ms, uint32_t pads[P2S_GUESTS])
 	}
 	/* One beat for every guest: it says p2d is there, not any one of them */
 	live = hd && g_beat_seen && now_ms - g_beat_ms < P2_BEAT_MS;
-	for (unsigned k = 0; k < P2S_GUESTS; k++)
-		pads[k] = live && k + 1 < g_players
-		          ? p2s_pad_take(hd, k) & g_buttons : 0;
+	for (unsigned k = 0; k < P2S_GUESTS; k++) {
+		bool active = live && k + 1 < g_players;
+		pads[k] = active ? p2s_pad_take(hd, k) & g_buttons : 0;
+		g_stick[k] = active && g_buttons == P2S_N64
+		           ? __atomic_load_n(&hd->stick[k], __ATOMIC_RELAXED) : 0;
+	}
 }
 
 void p2_abandon(void)

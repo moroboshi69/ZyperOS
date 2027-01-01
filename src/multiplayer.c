@@ -31,8 +31,7 @@ bool mp_supported(const char *tag, const char *file)
 	const mp_profile *p = mp_system(tag);
 	const char *ext = file ? strrchr(file, '.') : NULL;
 	if (!p || !ext) return false;
-	return !strcasecmp(ext, ".zip") || !strcasecmp(ext + 1, p->ext) ||
-	       (p->alias && !strcasecmp(ext, p->alias));
+	return !strcasecmp(ext, ".zip") || zn_extension(p, ext);
 }
 
 static void fail(mp_session *s, mp_error err)

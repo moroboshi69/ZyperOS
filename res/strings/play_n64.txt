@@ -1,0 +1,42 @@
+# Nintendo 64 on the Player 2 page.
+[play.n64.stick]
+note = Name of the analog stick for a screen reader and the keyboard guide.
+en = Analog stick
+zh-Hans = 摇杆
+es = Palanca analógica
+pt-BR = Analógico
+fr = Stick analogique
+de = Analogstick
+ja = アナログスティック
+it = Levetta analogica
+vi = Cần analog
+ko = 아날로그 스틱
+ru = Аналоговый стик
+
+[play.n64.handheld]
+note = On an input-only link the game picture stays on the handheld.
+en = Watch the game on the handheld.
+zh-Hans = 请在掌机上查看游戏画面。
+es = Mira el juego en la consola.
+pt-BR = Veja o jogo no portátil.
+fr = Regardez le jeu sur la console.
+de = Sieh dir das Spiel auf dem Handheld an.
+ja = ゲーム画面は本体で見てください。
+it = Guarda il gioco sulla console.
+vi = Xem trò chơi trên máy cầm tay.
+ko = 휴대용 게임기에서 게임 화면을 보세요.
+ru = Смотрите на экран консоли.
+
+[play.n64.space]
+note = The keyboard space bar controls the Nintendo 64 Z trigger.
+en = Space
+zh-Hans = 空格
+es = Espacio
+pt-BR = Espaço
+fr = Espace
+de = Leertaste
+ja = スペース
+it = Spazio
+vi = Cách
+ko = 스페이스
+ru = Пробел

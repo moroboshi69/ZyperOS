@@ -1,16 +1,16 @@
 # Phone as Player 2
 
-For NES, SNES, GB, GBC and GBA, ZyperNet uses the Player 2 page and the [p2d server](../../src/p2d/main.c).
+For NES, SNES, N64, GB, GBC and GBA, ZyperNet uses the Player 2 page and the [p2d server](../../src/p2d/main.c).
 Only the handheld runs the game. The phone receives the picture and sound that the player selects.
 This mode needs no ROM on the phone.
-NES and SNES show the shared console. GB, GBC and GBA send the linked second console's video and sound.
+NES, SNES and N64 share one console. GB, GBC and GBA send the linked second console's video and sound.
 Nintendo DS uses the [radio adapter](ds/README.md). A [browser guest](ds/web/README.md) runs one DS locally.
 The handheld sends the approved game once. During play the devices exchange wireless packets.
 Share Screen remains a separate spectator session.
 
 ## Browser display
 
-The screen button opens one menu. Its first group applies to every system.
+When video is available, the screen button opens one menu. Its first group applies to every system.
 The game always keeps its aspect ratio.
 
 | Display | Controls |
@@ -24,9 +24,30 @@ Other touches can use the lower DS screen. The second group selects the DS layou
 Changing the DS layout releases the stylus without releasing a held pad button.
 The MIC button sends simulated noise to the DS. It never records the player's voice.
 
+## Nintendo 64 controls
+
+A phone can join a running N64 game as player 2.
+For hardware-rendered games, the phone shows controls and the handheld shows the game.
+To stream the picture, press **X** on the game in the library.
+Select **Multiplayer > Phone or Computer** in **Details**.
+This starts a temporary ParallelN64 game with the Angrylion software renderer.
+
+| N64 control | Touch | Keyboard | Standard browser gamepad |
+|---|---|---|---|
+| Analog stick | Drag the stick. Release to center. | W, A, S, D. Hold Shift for fine movement. | Left stick |
+| D-pad | Press a direction. | Arrow keys | D-pad |
+| C up, left, down, right | Yellow arrows | I, J, K, L | Right stick |
+| A, B | A, B | X, Z | Bottom, left face buttons |
+| Z | Z | Space | Either trigger |
+| L, R | L, R | Q, E | Left, right shoulder buttons |
+| Start | START | Enter | Start |
+
+The browser must expose a standard gamepad mapping. Some browsers restrict gamepad access on HTTP.
+Players can steer and press buttons together. Release the virtual stick to return it to the center.
+
 ## Streaming settings
 
-These settings apply to the five streamed systems.
+These settings apply to the six streamed systems when video is available.
 
 | Picture | Sound | Traffic after setup |
 |---|---|---|
@@ -50,8 +71,13 @@ Older pages keep the original `/p2ws` behavior. A new page uses the old controls
 - `V` and byte 0 stop video. Byte 1 starts it with a complete picture.
   The receiver acknowledges any picture already in transit. The sender finishes a partially transmitted WebSocket message.
 - `U` and byte 0 or 1 control sound independently. Diatom skips the mono mix when no guest listens.
-- `P` carries the two-byte little-endian controller mask. The page sends changes immediately.
+- `P` carries the two-byte little-endian controller mask for the five original systems. The page sends changes immediately.
   While a player holds buttons, it repeats the mask every 100 ms.
+- The N64 status includes `"n64":1`. With `"picture":0`, the browser hides the picture switch and display modes.
+  The browser loads [the N64 pad](../../res/web/play/n64.js) only for this profile.
+  Its seven-byte `J` packet contains a 16-bit digital mask and signed 16-bit stick X and Y values, all little-endian.
+  Each axis ranges from −32767 to 32767. Negative values mean left or up.
+  The page sends changes immediately and repeats the visible controller state every 100 ms.
 - `A` carries the four-byte little-endian picture number. The server allows two outstanding pictures per guest.
   A `K` requests a fresh picture after a decoder error.
 - WebSocket ping and pong check idle connections. A lost controller releases its buttons.
@@ -68,7 +94,8 @@ The emulator keeps its original speed. Audio and buttons do not wait for the vid
 The [codec](../../src/p2d/codec.h) skips identical pictures.
 It selects simple palette differences or 16 × 16 block motion according to the picture changes.
 For a complete picture it can use the smaller of two lossless compression results.
-It preserves the source dimensions, including high-resolution and interlaced SNES pictures.
+It preserves the dimensions of the supplied frame, including high-resolution and interlaced SNES pictures.
+Diatom scales larger N64 frames to fit the 512 × 480 shared buffer before encoding. It preserves the aspect ratio.
 It uses a palette, RGB565, 0RGB1555 or full RGB according to exact color matches.
 A true-color picture that needs full RGB can cost more time and bandwidth.
 
@@ -94,6 +121,7 @@ make -C diatom check-player2 check-samebuttons check-copies
 P2CODEC_SIZES=1 make check-p2codec
 ```
 
+The N64 checks cover the button and stick mapping, both orientations, controller-only mode and video.
 The Chrome check compares the worker, canvas and fallback with original RGBA bytes.
 It holds both video slots, sends a press and release, and checks both in shared memory before it releases the decoder.
 It also checks recovery after a worker failure, picture changes, hidden tabs and independent sound.
