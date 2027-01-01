@@ -88,7 +88,6 @@ static void made_state(const quick_tile *t, quick_state *st)
 {
 	const char *name = NULL;
 
-	if (t->id == QUICK_GAMEVOL && g_made->split) quick_gamevol_at(g_made->game_volume, st);
 	if (g_made->turning && (t->id == QUICK_WIFI || t->id == QUICK_BLUETOOTH)) {
 		st->phase = QUICK_BUSY;
 		st->line = T(g_made->turning > 0 ? S_QUICKRADIO_TURNING_ON : S_QUICKRADIO_TURNING_OFF);
@@ -378,7 +377,8 @@ static void level_held(const in_state *in)
 {
 	static bool bar;
 	const quick_id id = V.plan.at[V.cur].id;
-	const int kind_on = id == QUICK_BRIGHTNESS ? OSDBAR_BRIGHT : id == QUICK_VOLUME ? OSDBAR_VOLUME : 0;
+	const int kind_on = id == QUICK_BRIGHTNESS ? OSDBAR_BRIGHT : id == QUICK_VOLUME ? OSDBAR_VOLUME
+	                  : id == QUICK_GAMEVOL ? LEVELS_GAME : 0;
 	const bool was = bar;
 	int kind = 0, level = 0;
 

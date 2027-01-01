@@ -691,6 +691,7 @@ int pk_boost_gone(sqlite3 *db, pk_boost *b)
 
 bool pk_boost_output_changed(sqlite3 *db, pk_boost *b)
 {
+	pk_db_set(db, PK_GAME_BOOST, 0);
 	if (!b->bar[PK_VOLUME].open) return false;
 	boost_shut(&b->bar[PK_VOLUME]);
 	boost_moved(db, b, PK_VOLUME);

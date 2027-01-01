@@ -65,8 +65,9 @@ int quickart_level(const char *name, int level, int max, bool muted, bool boost)
 	if (!top) return -1;
 	if (muted && top == 7) return quickart_at("speaker-off");
 	if (boost) {
+		/* the pad in front of the speaker has none of its own: its loudest */
 		snprintf(full, sizeof full, "%s-boost", name);
-		return quickart_at(full);
+		if ((step = quickart_at(full)) >= 0) return step;
 	}
 	if (level <= 0 || max < 1) step = 0;
 	else if (level >= max) step = top;
