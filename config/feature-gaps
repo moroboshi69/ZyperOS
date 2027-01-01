@@ -172,6 +172,7 @@ r36pro | Nintendo 64 Player 2 video | untried | the full path needs a game with 
 rx6h | Nintendo 64 Player 2 video | untried | the full path needs a game with a phone on this handheld // Diatom can copy GPU frames for `p2d`
 k36 | Nintendo 64 Player 2 video | untried | the full path needs a game with a phone on this handheld // Diatom can copy GPU frames for `p2d`
 r36xx | Nintendo 64 Player 2 video | untried | the full path needs a game with a phone on this handheld // Diatom can copy GPU frames for `p2d`
+r36max | Nintendo 64 Player 2 video | untried | the full path needs a game with a phone on this handheld // Diatom can copy GPU frames for `p2d`
 pixel2 | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
 brick | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
 smartpro | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
@@ -191,6 +192,7 @@ r36pro | Lossless Share Screen | untried | the full path needs a browser test wi
 rx6h | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
 k36 | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
 r36xx | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
+r36max | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
 pixel2 | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of a Pixel 2 yet | board/96
 brick | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of a TrimUI Brick yet | board/96
 smartpro | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of a TrimUI Smart Pro yet | board/96
