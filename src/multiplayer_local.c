@@ -18,7 +18,7 @@
 #include "osdbar.h"
 #include "panel.h"
 #include "platform.h"
-#include "player2.h"
+#include "zypernet/launcher/device.h"
 #include "rmtree.h"
 #include "uisound.h"
 #include "zyperdraw.h"
@@ -222,12 +222,12 @@ static bool resume_match(void)
 	return true;
 }
 
-static bool setup(app *a, const system_cfg *s, const game_entry *g, const mp_profile *p, mp_local_mode mode, webway *ready)
+static bool setup(app *a, const system_cfg *s, const game_entry *g, const mp_profile *p, mp_local_mode mode, zn_path *ready)
 {
 	switch (mode) {
 	case MP_PHONE: return multiplayer_stream(a, s, g, p->core, ready);
-	case MP_USB:   return plat_usb_pad() > 0 && p2_usb_set(true) && plat_usb_pad() > 0;
-	case MP_TURNS: return p2_same_set(true);
+	case MP_USB:   return plat_usb_pad() > 0 && zn_usb_set(true) && plat_usb_pad() > 0;
+	case MP_TURNS: return zn_same_set(true);
 	case MP_WIRELESS: return true;
 	}
 	return false;
@@ -250,7 +250,7 @@ static const char *ended(int result, bool pair)
 
 /* `pair`: with the other handheld of this session, by the DS's radio or with
  * the same game on both; NULL for a match on this one alone */
-static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mode mode, webway *ready, const mp_session *pair)
+static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mode mode, zn_path *ready, const mp_session *pair)
 {
 	const mp_profile *p = pair ? pair->profile : mp_system(s->tag);
 	const bool radio = pair && p && p->transport == MP_RADIO;
@@ -264,7 +264,7 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 	const bool n64 = p && !strcmp(p->tag, "N64");
 	if (!p || (!pair && (p->transport == MP_RADIO || !mp_supported(s->tag, g->file))) ||
 	    (mode == MP_TURNS && (p->transport != MP_SHARED || n64)) ||
-	    (mode == MP_PHONE && !plat_player2())) goto failed;
+	    (mode == MP_PHONE && !plat_guests())) goto failed;
 	if (mode == MP_USB && plat_usb_pad() <= 0) { error = T(S_PLAYER2_USB_NONE); goto failed; }
 	/* A tab or a line break must not introduce another RUN key. */
 	if (pair) {
@@ -358,8 +358,8 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 	const char *last = ended(result, pair != NULL);
 	if (last) error = last;
 	if (!pair) {
-		p2_game_over();
-		p2_stop();
+		zn_game_over();
+		zn_browser_stop();
 	}
 	dlq_game(false);
 	g_ctl_game = (ctl_game_state){0};
@@ -380,7 +380,7 @@ failed:
 	return played;
 }
 
-bool multiplayer_local(app *a, const system_cfg *s, const game_entry *g, mp_local_mode mode, webway *ready)
+bool multiplayer_local(app *a, const system_cfg *s, const game_entry *g, mp_local_mode mode, zn_path *ready)
 {
 	return mode != MP_WIRELESS && match(a, s, g, mode, ready, NULL);
 }

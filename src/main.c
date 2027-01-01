@@ -107,7 +107,7 @@
 #include "hotspotuse.h"
 #include "emptyhome.h"
 #include "captive.h"
-#include "p2.h"
+#include "zypernet/launcher/browser.h"
 #include "zypernet/gameshare.h"
 #include "spawn.h"
 #include "webtheme.h"
@@ -281,7 +281,7 @@
 #include "launch_screen.h"
 #include "saver_screen.h"
 #include "mp4_screen.h"
-#include "player2.h"
+#include "zypernet/launcher/device.h"
 #include "codepage.h"
 #include "report_screen.h"
 #include "testbuild_screen.h"
@@ -4238,9 +4238,10 @@ static void on_game_tick(void)
 	/* A computer on the cable that has not connected: said over the game
 	 * too, until the cable comes out (DESIGN.md 11.36) */
 	replug_game_tick();
-	/* NES Player 2 (src/p2.h): the hotspot coming up and ZyperNet after it, and
-	 * a friend joining or leaving said over the game. Bounded. */
-	p2_tick(plat_now_ms());
+	/* ZyperNet (src/zypernet/launcher/browser.h): the hotspot coming up and its
+	 * program after it, and a friend joining or leaving said over the game.
+	 * Bounded. */
+	zn_tick(plat_now_ms());
 	/* Share Screen's, the same: who watches is told over the game too */
 	screenshare_poll_game();
 	late_work_look();
@@ -4261,7 +4262,7 @@ static void on_game_tick(void)
 	if (theme_tick()) {
 		g_theme_late = true;
 		/* and NES Player 2's page, for its next load */
-		p2_theme_changed();
+		zn_browser_theme();
 	}
 	/* The low-battery disc over the game, which Diatom draws as this process
 	 * can draw nothing while a game runs, blinking when critical. Sent only
@@ -10723,10 +10724,10 @@ int main(int argc, char *argv[])
 		/* --screen-share KIND: Share Screen's screen with made-up values, and its
 		 * rows saying that state (src/shareview_screen.h) */
 		else if (!strcmp(argv[i], "--screen-share") && i + 1 < argc) g_shot_screenshare = argv[++i];
-		/* --player2 KIND: what the Multiplayer row and tile say (src/player2.h) */
-		else if (!strcmp(argv[i], "--player2") && i + 1 < argc) {
-			if (!player2_shot_parse(argv[++i])) {
-				fprintf(stderr, "--player2: no such kind %s\n", argv[i]);
+		/* --seat KIND: what the Multiplayer row and tile say (src/zypernet/launcher/device.h) */
+		else if (!strcmp(argv[i], "--seat") && i + 1 < argc) {
+			if (!zn_shot_parse(argv[++i])) {
+				fprintf(stderr, "--seat: no such kind %s\n", argv[i]);
 				return 2;
 			}
 		}
@@ -11453,7 +11454,7 @@ int main(int argc, char *argv[])
 		plat_on_input_wait(dlq_wait);
 		plat_on_display_wait(files_on_their_way);
 		dlq_on_step(downloads_stepped);
-		p2_setup();
+		zn_setup();
 		screenshare_setup();
 		link_setup();
 		/* This handheld's own name (cableid.h), answered beside

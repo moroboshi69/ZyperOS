@@ -40,15 +40,20 @@ GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 EOF = 'eof'
 
 # src/zypernet/gameshare.h
-MAGIC = 0x50325348
+MAGIC = 0x5A4E4753
+VERSION = 4
 HEAD = 4096
 SLOT_BYTES = 640 * 480 * 4
 SIZE = HEAD + 3 * SLOT_BYTES
 PAD_MASK = 0x01FD
-PAD_AT, BEAT_AT, GUESTS_AT, SLOT_AT = 24, 36, 40, 44   # tools/zypernet/share-check.c holds them
+# tools/zypernet/share-check.c holds them
+ID_AT, LATEST_AT, FRAME_AT, PLAYERS_AT, BUTTONS_AT, BEAT_AT, GUESTS_AT, SLOT_AT = 8, 24, 28, 32, 36, 40, 44, 48
+DEMAND_AT, INPUT_AT, STICK_AT, FLAGS_AT, INTERVAL_AT = 104, 108, 120, 132, 136
+AUDIO, VIDEO = 2, 4                       # the demand word's
+SESSION = '0123456789abcdef'              # a session's ID, which the launcher makes up
 
 # What the first guest of an NES game is told
-PLAYER2 = 'S{"state":"playing","player":2,"buttons":509,"sound":1}'
+FIRST = 'S{"state":"playing","player":2,"buttons":509,"sound":1}'
 TAKEN = 'S{"state":"taken"}'
 # ...and where it is asked for the key or the PIN first (src/zypernet/web.c)
 PIN_ASK = 'S{"state":"pin"}'
@@ -98,14 +103,14 @@ class Share:
         return struct.unpack_from('<I', self.m, off)[0]
 
     magic = property(lambda s: s.word(0))
-    frame = property(lambda s: s.word(12))
-    pad = property(lambda s: s.word(PAD_AT))           # pad[0], port 1's: player 2's
+    frame = property(lambda s: s.word(FRAME_AT))
+    pad = property(lambda s: s.pad_of(0))              # port 1's: player 2's
     beat = property(lambda s: s.word(BEAT_AT))
     guests = property(lambda s: s.word(GUESTS_AT))
 
     def pad_of(self, k):
-        """pad[k], port k + 1's: player k + 2's"""
-        return self.word(PAD_AT + 4 * k)
+        """input[k]'s held buttons, port k + 1's: player k + 2's"""
+        return self.word(INPUT_AT + 4 * k) & 0xFFFF
 
     def slot(self, s):
         seq, w, h, frame = struct.unpack_from('<4I', self.m, SLOT_AT + 16 * s)
@@ -124,10 +129,11 @@ class Share:
 class Rig:
     """a feed writing the share, and ZyperNet serving it. `door`: who it asks
     for, "open" as on the hotspot and the cable, "new" as on Wi-Fi, or the DOOR
-    line of the session before"""
+    line of the session before. `session`: its ID, which it says first"""
     count = itertools.count(1)        # next() is one step for the slow tests' threads
 
-    def __init__(self, tmp, args=(), feed=True, share=None, feed_args=(), door='open', bind='127.0.0.1'):
+    def __init__(self, tmp, args=(), feed=True, share=None, feed_args=(), door='open', bind='127.0.0.1',
+                 session=None):
         n = next(Rig.count)
         self.tmp = tmp
         self.share = share or tmp / f'share-{n}'
@@ -137,7 +143,7 @@ class Rig:
         self.args = list(args)
         self.want_feed = feed
         self.feed_args = list(feed_args)
-        self.door, self.bind = door, bind
+        self.door, self.bind, self.session = door, bind, session
         self.port = self.key = self.pin = None
 
     def __enter__(self):
@@ -151,7 +157,8 @@ class Rig:
                 self.started = time.monotonic()
                 self.p = subprocess.Popen([str(ZYPERNET), '--browser', '--bind', self.bind,
                                            '--web', str(self.tmp / 'web'), '--share', str(self.share),
-                                           '--port', '0'] + way + self.args,
+                                           '--port', '0'] + way + self.args +
+                                          (['--session', self.session] if self.session else []),
                                           stdin=subprocess.PIPE, stdout=said, stderr=log)
             if self.door not in ('open', 'new'):
                 self.p.stdin.write(f'DOOR {self.door}\n'.encode())
@@ -182,9 +189,12 @@ class Rig:
         return self.said_path.read_text().split('\n')[:-1]
 
     def listening(self):
-        """its port and its door, which are its first two lines"""
-        lines = wait_for(lambda: (v := self.said())[1:] and v, WAIT)
+        """its port and its door, which are its first two lines, after its session"""
+        said = (f'SESSION {self.session}',) if self.session else ()
+        lines = wait_for(lambda: (v := self.said())[len(said) + 1:] and v, WAIT)
         check(lines, f'it never said its port and its door: {self.said()}; its log: {self.log.read_text()!r}')
+        check(tuple(lines[:len(said)]) == said, f'its first line is {lines[0]!r}, wanted {said}')
+        lines = lines[len(said):]
         m = re.fullmatch(r'PORT (\d+)', lines[0])
         check(m, f'its first line is {lines[0]!r}, wanted PORT n')
         self.port = int(m.group(1))

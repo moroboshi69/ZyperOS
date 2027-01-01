@@ -1,5 +1,5 @@
 CHECKS += check-zypernet-codec
-#| player 2's frame codec (`src/zypernet/codec.c`): 100 frames round trip to the pixel, the first a KEY
+#| the codec of a guest's frames (`src/zypernet/codec.c`): 100 frames round trip to the pixel, the first a KEY
 #| with its palette and a still one under 200 bytes, a new color sends the palette, more than 256
 #| colors refused and the next a KEY, a full palette history started over, a size change a KEY, a
 #| KEY every 120 frames and bad messages refused; and the frames with moves, for a system whose

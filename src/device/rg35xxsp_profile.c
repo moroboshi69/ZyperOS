@@ -116,7 +116,7 @@ const device_profile device_profile_rg35xxsp = {
 	 * network Wi-Fi File Transfer makes) and on the USB cable to a computer.
 	 * No unit has played it yet
 	 * (docs/devices/rg35xxsp.md, "Player 2 and the Link Cable") */
-	.player2 = true,
+	.guests = true,
 	/* The Link Cable over its own Wi-Fi, the same hotspot as Player 2's.
 	 * Not on the USB cable: usbrole never makes its port the host
 	 * (board/rg35xxsp's /etc/default/usbrole, ROLE=device) */

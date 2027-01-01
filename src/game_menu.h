@@ -14,7 +14,7 @@
 #include "menu.h"
 #include "library.h"
 #include "link.h"
-#include "p2.h"
+#include "zypernet/launcher/seats.h"
 #include "rahash.h"
 
 /* Save slots. Six the player picks from, plus the resume slot the exit funnel
@@ -237,9 +237,9 @@ int gi_foot(menu_row *out, int n, bool can_favorite);
  * rows keep their ids: a DS game's Screens (the layout), Swap Screens and
  * Stylus, on the Display tab after Shader; an N64 game's Pak (2026-11-07,
  * the Rumble Pak or the Controller Pak, kept for the game), which is a row
- * of the Controls tab (src/ctltab.c) and in no tab here; and Player 2
- * (2026-11-13, src/p2.h), an NES game's whose core the system table offers
- * it on, on the Game tab after Quick Slot; and Disc (2026-11-13, issue #102),
+ * of the Controls tab (src/ctltab.c) and in no tab here; and Multiplayer
+ * (2026-11-13, src/zypernet/launcher/seats.h), for a game that a second player can join,
+ * on the Game tab after Quick Slot; and Disc (2026-11-13, issue #102),
  * a game on more than one disc's, on the Game tab after Quick Slot too; and
  * Strength (2026-11-14, src/strength.h), how strongly an old screen's shader
  * is drawn, on the Display tab right under Shader while the shader is one;
@@ -293,10 +293,10 @@ typedef enum {
  * network joined */
 typedef enum { GM_NET_NONE, GM_NET_OFF, GM_NET_DOWN } gm_app_net;
 
-/* The Multiplayer row's value: who plays player 2 (`c`, p2.h's p2_choice), by
+/* The Multiplayer row's value: who plays player 2 (`c`), by
  * the name of Multiplayer's own row for it, or a browser's state (`st`).
  * Off for nobody, a start that failed too. */
-const char *gm_multiplayer_value(p2_choice c, p2_state st);
+const char *gm_multiplayer_value(zn_seat c, zn_browser_state st);
 
 /* The Link Cable row's value for its state (src/link.h): Waiting while this
  * handheld hosts, Linked, Lost after the other one went; Off otherwise */
@@ -381,7 +381,7 @@ typedef struct {
 	bool        undo;
 	/* A Nintendo 64 game's Pak, as gm_pak_name says it; NULL for no row */
 	const char *pak;
-	/* More than one can play this game (p2_row_offered), and its row's
+	/* More than one can play this game (seat_row_offered), and its row's
 	 * value (gm_multiplayer_value) */
 	bool        multiplayer;
 	const char *multiplayer_value;

@@ -70,7 +70,7 @@
 #include "levels.h"
 #include "osdbar.h"
 #include "panel.h"
-#include "player2.h"
+#include "zypernet/launcher/device.h"
 #include "quick.h"
 #include "reccard.h"
 #include "record.h"
@@ -187,14 +187,14 @@ nq_kind shot_notice_kind = NQ_SET;
 /* --notice-heat: the notice with the thermometer where a badge goes, as
  * "Getting hot" is over a game (DESIGN.md 11.23) */
 bool shot_notice_heat;
-/* The key at its right end, "" for none (the popup player2_hint) */
+/* The key at its right end, "" for none (the popup seat_hint) */
 static const char *shot_notice_key = "";
 /* --popup saved|loaded|save_failed|srm_failed|load_failed|slot_empty|no_states|dslang|corestate|savechanged|stick_on|stick_off|
  * shot|shader|display|disk_side|disk_in|disk_out|disk_first|speed N|
- * player2_joined|player2_left|player2_stopped|player2_turns|player2_off|player2_turns_off|
- * player2_waiting|alone:
+ * seat_joined|seat_left|seat_stopped|seat_turns|seat_off|seat_turns_off|
+ * seat_waiting|alone:
  * the pop-up of the SELECT hotkeys, as on_quick and on_speed put it over a
- * game (notice_render, no badge, no Zyper), and Player 2's pop-ups and
+ * game (notice_render, no badge, no Zyper), and Multiplayer's pop-ups and
  * notices; N is the step for speed, in quarters (6 is 1.5x) */
 const char *shot_popup;
 static const char *shot_popup_pic;   /* --popup shot: the picture in it */
@@ -218,8 +218,8 @@ static void popup_art(const char *popup, int *art, int *tone)
 		{ "bios", TOASTART_CASSETTE, TOAST_PLAIN },
 		{ "battsave", TOASTART_BATTERY_LOW, TOAST_WARNING },
 		{ "multiplayer_radio", TOASTART_WIFI_3, TOAST_PLAIN },
-		{ "player2_joined", TOASTART_PAD, TOAST_DONE },
-		{ "player2", TOASTART_PAD, TOAST_PLAIN },
+		{ "seat_joined", TOASTART_PAD, TOAST_DONE },
+		{ "seat", TOASTART_PAD, TOAST_PLAIN },
 		{ "link_lost", TOASTART_LINK_LOST, TOAST_FAILED },
 		{ "link", TOASTART_LINK, TOAST_PLAIN },
 		{ "disk", TOASTART_DISK, TOAST_PLAIN },
@@ -3394,7 +3394,7 @@ static void shot_compose_once(app *a)
 			 * (launch_port), the battery mark where a badge goes */
 			shot_notice_head = BATTSAVE_HEAD;
 			snprintf(pbody, sizeof pbody, "%s", BATTSAVE_BODY);
-		} else if (!strcmp(shot_popup, "player2_joined") || !strcmp(shot_popup, "player2_left")) {
+		} else if (!strcmp(shot_popup, "seat_joined") || !strcmp(shot_popup, "seat_left")) {
 			/* A friend's browser joining NES Player 2 or leaving it
 			 * (p2op_notice): the player's name over what happened */
 			static char head[48];
@@ -3402,30 +3402,30 @@ static void shot_compose_once(app *a)
 			snprintf(head, sizeof head, T(S_PLAYER2_PLAYER), 2);
 			shot_notice_head = head;
 			snprintf(pbody, sizeof pbody, "%s",
-			         T(!strcmp(shot_popup, "player2_joined") ? S_PLAYER2_JOINED : S_PLAYER2_LEFT));
-		} else if (!strcmp(shot_popup, "player2_stopped")) {
+			         T(!strcmp(shot_popup, "seat_joined") ? S_PLAYER2_JOINED : S_PLAYER2_LEFT));
+		} else if (!strcmp(shot_popup, "seat_stopped")) {
 			/* ...and Player 2 stopping by itself during the game */
 			shot_notice_head = T(S_MULTIPLAYER_ROW);
 			snprintf(pbody, sizeof pbody, "%s", T(S_PLAYER2_STOPPED));
-		} else if (!strcmp(shot_popup, "player2_turns") || !strcmp(shot_popup, "player2_off")) {
+		} else if (!strcmp(shot_popup, "seat_turns") || !strcmp(shot_popup, "seat_off")) {
 			/* The second player's change said as the game goes on after
-			 * the menu (ingame_screen.c's gm_p2_say): the row's words */
+			 * the menu (ingame_screen.c's gm_seat_say): the row's words */
 			shot_notice_head = T(S_MULTIPLAYER_ROW);
 			snprintf(pbody, sizeof pbody, "%s",
-			         T(!strcmp(shot_popup, "player2_turns") ? S_MULTIPLAYER_TURNS : S_MENU_OFF_TITLE));
-		} else if (!strcmp(shot_popup, "player2_turns_off")) {
+			         T(!strcmp(shot_popup, "seat_turns") ? S_MULTIPLAYER_TURNS : S_MENU_OFF_TITLE));
+		} else if (!strcmp(shot_popup, "seat_turns_off")) {
 			/* ...a browser took player 2 from Take Turns */
 			shot_notice_head = T(S_MULTIPLAYER_TURNS);
 			snprintf(pbody, sizeof pbody, "%s", T(S_MENU_OFF_TITLE));
 		} else if (!strcmp(shot_popup, "multiplayer_radio")) {
 			shot_notice_head = T(S_MULTIPLAYER_ROW);
 			snprintf(pbody, sizeof pbody, "%s", T(S_MULTIPLAYER_RADIO_TIP));
-		} else if (!strcmp(shot_popup, "player2_hint")) {
+		} else if (!strcmp(shot_popup, "seat_hint")) {
 			/* A known two-player game or a live multiplayer signal. */
 			shot_notice_head = T(S_MULTIPLAYER_ROW);
 			snprintf(pbody, sizeof pbody, "%s", T(S_PLAYER2_HINT));
 			shot_notice_key = "MENU";
-		} else if (!strcmp(shot_popup, "player2_waiting")) {
+		} else if (!strcmp(shot_popup, "seat_waiting")) {
 			/* ...and the notice while the browser is waited for */
 			shot_notice_head = T(S_MULTIPLAYER_ROW);
 			snprintf(pbody, sizeof pbody, "%s", T(S_PLAYER2_WAITING));

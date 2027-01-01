@@ -165,8 +165,8 @@ LANG = 'fr'
 W, H, FRAMES = 256, 240, 100          # the fixture's (tools/zypernet/codec-check.c)
 FRAME_BYTES = W * H * 4
 SHARE_SIZE = 4096 + 3 * 640 * 480 * 4 + 16384 * 2  # src/zypernet/gameshare.h's ZN_SHARE_SIZE
-PAD_AT, GUESTS_AT = 24, 40             # zn_share_head's pad[0] and guests (tools/zypernet/share-check.c)
-FRAME_AT = 12                          # and frame, the newest frame's number
+PAD_AT, GUESTS_AT = 108, 44            # zn_share_head's input[0] and guests (tools/zypernet/share-check.c)
+FRAME_AT = 28                          # and frame, the newest frame's number
 
 # Libretro's RetroPad bits, the mask's
 B, SELECT, START, UP, DOWN, LEFT, RIGHT, A = 1, 1 << 2, 1 << 3, 1 << 4, 1 << 5, 1 << 6, 1 << 7, 1 << 8
@@ -294,7 +294,7 @@ class Rig:
     def word(self, at):
         return struct.unpack_from('<I', self.m, at)[0]
 
-    pad = property(lambda self: self.word(PAD_AT))
+    pad = property(lambda self: self.word(PAD_AT) & 0xFFFF)
     guests = property(lambda self: self.word(GUESTS_AT))
     frame = property(lambda self: self.word(FRAME_AT))
 

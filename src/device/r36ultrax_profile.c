@@ -72,7 +72,7 @@ const device_profile device_profile_r36ultrax = {
 	 * unit has said which is right (docs/devices/r36s.md) */
 	.rumble = false,
 	.stick_gains = true,
-	.player2 = true,
+	.guests = true,
 	.link_wifi = true,
 	.link_cable = true,
 	/* DC and OTG, each a USB-C port of its own on its bottom edge, the

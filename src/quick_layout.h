@@ -65,7 +65,7 @@ typedef enum {
 	QUICK_SSH,           /* with Developer Mode */
 	QUICK_COLORS,        /* Screen Colors */
 	QUICK_SAVER,         /* Screensaver */
-	QUICK_PLAYER2,       /* over a game */
+	QUICK_MULTIPLAYER,       /* over a game */
 	QUICK_TILES
 } quick_id;
 

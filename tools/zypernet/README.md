@@ -1,6 +1,6 @@
 # ZyperNet 1
 
-[Phone as Player 2](STREAMING.md) uses streaming for six systems. N64 games can stream the GPU picture to the phone during play.
+[A browser as a guest](STREAMING.md) uses streaming for six systems. N64 games can stream the GPU picture to the phone during play.
 [Nintendo DS on a phone](ds/web/README.md) runs a second console in the browser.
 [Multiplayer](MULTIPLAYER.md) describes the launcher, Diatom and broker.
 [Rooms](ROOMS.md) covers nearby discovery, the private internet relay and the [DS radio](ds/README.md).
@@ -228,7 +228,7 @@ The N64 record has 16 bytes, or 48 bytes with a digest.
 Digital profiles retain the original 8 and 40 bytes.
 
 The message `49 01 00 00 00 02 00 08` means P2 holds Start on frame 2.
-The [existing controller profiles](../../src/p2.c) allow `0x01FD` for NES and `0x0FFF` for SNES.
+The [existing controller profiles](../../src/zypernet/launcher/seats.c) allow `0x01FD` for NES and `0x0FFF` for SNES.
 A zero mask releases all buttons. Reject unknown bits, duplicate frames, gaps and the wrong port.
 All core polls during a frame read the same pair of masks. The counter stops before wraparound.
 
@@ -280,10 +280,10 @@ Diatom keeps the emulator-specific interfaces. The broker owns the connection an
 | Remote controller | Guest input and optional audio and video from the host | Only the host runs the game |
 | Native network | Packets between approved peers | The original console or game's network rules |
 
-The launcher runs shared consoles, linked pairs and DS wireless through Diatom. The Player 2 server uses ZyperNet video pacing in the third mode.
+The launcher runs shared consoles, linked pairs and DS wireless through Diatom. The server of the browsers uses ZyperNet video pacing in the third mode.
 For [Game Boy Link Cable](../../src/link.h), a transfer can occur inside a frame.
 Games can use different saves or compatible cartridge editions. A shared RAM check would reject a valid link.
-For [Player 2](../../src/p2.h), a phone can control the host without a local ROM.
+With [a browser as the guest](../../src/zypernet/launcher/browser.h), a phone can control the host without a local ROM.
 Apply exact content and RAM checks only where the mode requires them.
 
 Keep Wi-Fi, hotspot and USB setup in the existing device services.

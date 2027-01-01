@@ -118,7 +118,8 @@ The resident protocol advertises `temporary=1` in `READY`.
 The launcher checks this field before it sends `RUN` with `temporary=1`, `paused=1` and `saves` set to a private directory.
 Diatom uses this directory for both core paths. It bypasses battery and state files.
 The launcher sends `PAUSE` after its startup commands. Diatom then replies `PAUSED`.
-Use `SETPLAYER2` for a browser or `SETUSB2` for a controller. Send `RESUME` to play.
+Use `SETGUEST` with a session ID for a browser or `SETUSB2` for a controller. Send `RESUME` to play.
+Diatom answers `GUEST` with the same `id=`. The shared file holds it too, so a late answer or an old file is never taken for another session.
 The launcher owns the private directory and removes it after `EXIT`.
 
 For a linked mGBA game, the browser receives only the second screen and its sound at 32,768 Hz.

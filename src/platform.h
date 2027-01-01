@@ -872,7 +872,7 @@ bool plat_resident_swap(void);   /* shared: resident.c */
  * through its SCREENS or STYLUS line, taking the new rect and the new paused
  * picture on the way, so the menu's backdrop shows the layout just chosen. */
 bool plat_resident_sync_screens(int timeout_ms);   /* shared: resident.c */
-/* The same for an answer that is a line of its own (SETPLAYER2's PLAYER2):
+/* The same for an answer that is a line of its own (SETGUEST's GUEST):
  * Diatom's lines read through to the first that starts with `prefix`, copied
  * into `out`, the rect, the picture and the levels on the way noted as the
  * others note them. False when none came in `timeout_ms`; 0 reads only the
@@ -1270,7 +1270,7 @@ bool plat_has_wifi(void);   /* optional: false, no radio */
 int  plat_wifi_radio_on(void);   /* optional: -1, no radio */
 bool plat_wifi_radio_leave(long *coming);   /* optional: false, no off */
 /* plat_has_bluetooth, plat_gpu_shaders, plat_speaker_mono,
- * plat_brightness_on_volume, plat_battery_lights and plat_player2: facts
+ * plat_brightness_on_volume, plat_battery_lights and plat_guests: facts
  * about the handheld, answered from its profile (src/device/profile.h). */
 
 /* MENU > Side Lights (src/sidelights.h), where plat_battery_lights says there

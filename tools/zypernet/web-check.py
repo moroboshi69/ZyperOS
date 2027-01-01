@@ -34,7 +34,7 @@ import sys
 import tempfile
 import time
 
-from guests import (CLOSED, PIN_ASK, PLAYER2, ROOT, TAKEN, WAIT, WS, ZYPERNET, Rig, awake, check, knock, run_all,
+from guests import (CLOSED, PIN_ASK, FIRST, ROOT, TAKEN, WAIT, WS, ZYPERNET, Rig, awake, check, knock, run_all,
                     turned_away, wait_for, wrong)
 
 TESTS, SLOW = [], []
@@ -197,7 +197,7 @@ def handshake_refused(tmp):
         for old in ('/p2ws', '/dsws'):
             check(r.get(old, headers=ws)[0] == 404, f'{old} is still there')
         a = WS(r.port, upgrade='WebSocket')
-        check(a.status() == PLAYER2, 'Upgrade: WebSocket (capitals) was not taken')
+        check(a.status() == FIRST, 'Upgrade: WebSocket (capitals) was not taken')
         a.close()
 
 
@@ -225,7 +225,7 @@ def origin_checked(tmp):
         check(r.get('/play/ws', host=f'evil.example:{p}', headers=h)[0] == 302, 'a name opened the socket')
         check(sh.guests == 0, 'a refused origin became player 2')
         a = WS(p)
-        check(a.status() == PLAYER2, 'the page\'s own origin was not player 2')
+        check(a.status() == FIRST, 'the page\'s own origin was not player 2')
         a.close()
         sh.close()
 
@@ -236,7 +236,7 @@ def every_newcomer_is_told(tmp):
     taken before its socket goes"""
     with Rig(tmp) as r:
         a = WS(r.port)
-        check(a.seated() == PLAYER2, 'the first guest was not player 2')
+        check(a.seated() == FIRST, 'the first guest was not player 2')
         with awake(a):
             many = [WS(r.port, answer=False) for _ in range(8)]
             for ws in many:
@@ -272,7 +272,7 @@ def knocks(r):
         ws.close()
         return None
     ws.pin(r.key)
-    return ws if ws.status() == PLAYER2 else None
+    return ws if ws.status() == FIRST else None
 
 
 @test
@@ -293,7 +293,7 @@ def door_first(tmp):
                   f'a browser at the door has guests {sh.guests} and pad {sh.pad:#06x}')
             ws.pin(getattr(r, secret))
             st = ws.seated()
-            check(st == PLAYER2, f'the right {secret} was told {st!r}')
+            check(st == FIRST, f'the right {secret} was told {st!r}')
             check(ws.frame() is not None, f'no frame after the right {secret}')
             check(wait_for(lambda: sh.guests == 1, WAIT), f'guests {sh.guests} after the right {secret}')
             ws.pad(0x0100)
@@ -315,7 +315,7 @@ def what_came_with_the_pin_counts(tmp):
     with Rig(tmp, door='new') as r:
         ws, sh = WS(r.port), r.mapped()
         ws.s.sendall(ws.message(2, b'N' + r.pin.encode()) + ws.message(2, b'V\x01') + ws.message(2, b'P\x01\x00'))
-        check(ws.status() == PIN_ASK and ws.status() == PLAYER2, 'the PIN in one go did not play')
+        check(ws.status() == PIN_ASK and ws.status() == FIRST, 'the PIN in one go did not play')
         check(wait_for(lambda: sh.pad == 1, WAIT), 'the button that came with the PIN was lost')
         check(ws.frame() is not None, 'the picture asked for with the PIN never came')
         ws.close()
@@ -335,7 +335,7 @@ def five_wrong_close_the_pin(tmp):
         for odd in (r.pin[:3], r.pin + '0', 'abcdef'):
             turned_away(r, odd, wrong(3), f'{len(odd)} characters')
         ws, st = knock(r, r.pin)
-        check(st == PLAYER2, f'the right PIN after two wrong was told {st!r}')
+        check(st == FIRST, f'the right PIN after two wrong was told {st!r}')
         # It plays while others guess
         with awake(ws):
             for left in (2, 1):
@@ -347,7 +347,7 @@ def five_wrong_close_the_pin(tmp):
         ws.close()
         check(wait_for(lambda: sh.guests == 0, WAIT), 'the friend left, and is still in guests')
         ws, st = knock(r, r.key)
-        check(st == PLAYER2, f'the key after the fifth wrong PIN was told {st!r}')
+        check(st == FIRST, f'the key after the fifth wrong PIN was told {st!r}')
         ws.close()
         words = r.said()[2:]
         check(words == [f'WRONG {n}' for n in range(1, 6)], f'the launcher was told {words}')
@@ -368,16 +368,16 @@ def the_session_after_it(tmp):
         check((r.key, r.pin, r.wrong) == (first.key, first.pin, 2), 'the next session has another key, PIN or count')
         turned_away(r, another(r.pin), wrong(2), 'the third wrong PIN, after a start')
         ws, st = knock(r, r.pin)
-        check(st == PLAYER2, f'the PIN of the session before was told {st!r}')
+        check(st == FIRST, f'the PIN of the session before was told {st!r}')
         ws.close()
     # Closed by then: a new PIN, which nobody has guessed at, and the same key
     with Rig(tmp, door=first.door_line(5)) as r:
         check(r.key == first.key and r.wrong == 0, 'after a closed PIN the key is another one or the count went on')
         ws, st = knock(r, r.key)
-        check(st == PLAYER2, f'the key after a closed PIN was told {st!r}')
+        check(st == FIRST, f'the key after a closed PIN was told {st!r}')
         ws.close()
         ws, st = knock(r, r.pin)
-        check(st == PLAYER2 or wait_for(lambda: knock(r, r.pin)[1] == PLAYER2, WAIT), f'the new PIN was told {st!r}')
+        check(st == FIRST or wait_for(lambda: knock(r, r.pin)[1] == FIRST, WAIT), f'the new PIN was told {st!r}')
         ws.close()
 
 
@@ -387,7 +387,7 @@ def no_door_and_an_n(tmp):
     sends one only when it is asked"""
     with Rig(tmp) as r:
         ws = WS(r.port)
-        check(ws.status() == PLAYER2, 'with no door the first guest was not player 2')
+        check(ws.status() == FIRST, 'with no door the first guest was not player 2')
         ws.pin('4071')
         check(ws.closed_by_server(), 'an \'N\' that nobody asked for was taken')
         ws.close()
@@ -404,7 +404,7 @@ def options_checked(tmp):
                        (share + ['--again', '1'], f'DOOR {key[1:]}g 4071 0'), (share + ['--again', '1'], f'{key} 4071 0'),
                        (share + ['--again', '1'], f'DOOR {key} 4071 0 '), (share + ['--again', '1'], ''),
                        (share + ['--open', '1', '--again', '1'], f'DOOR {key} 4071 0'), (['--share', 'none'], ''),
-                       ([], ''), (share + ['--pin', '4071'], ''), (share + ['--open', '0'], '')):
+                       ([], ''), (share + ['--pin', '4071'], ''), (share + ['--session', 'short'], ''), (share + ['--open', '0'], '')):
         p = subprocess.run(base + args, input=f'{line}\n'.encode(), capture_output=True, timeout=WAIT)
         check(p.returncode == 1 and p.stdout == b'ERROR config\n' and b'4071' not in p.stderr,
               f'{args} with a line of {len(line)} was taken: {p.returncode} {p.stdout!r}')
@@ -423,7 +423,7 @@ def door_silence(tmp):
         check(took >= 4.9, f'a browser silent at the door was closed after {took:.1f} s, wanted 5')
         ws.close()
         ws, st = knock(r, r.pin)
-        check(st == PLAYER2, f'the next browser with the right PIN was told {st!r}')
+        check(st == FIRST, f'the next browser with the right PIN was told {st!r}')
         ws.close()
 
 

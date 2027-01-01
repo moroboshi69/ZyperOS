@@ -13,7 +13,7 @@ static int g_port80;
 #include "../src/sharefront.c"
 #include "../src/captivedns.h"
 #include "../src/httpd.h"
-#include "../src/p2.h"
+#include "../src/zypernet/launcher/browser.h"
 #include "../src/db.h"
 #include "../src/localaddress.h"
 #include "../src/usblink.h"
@@ -48,12 +48,12 @@ void usblink_after_transfer(db *dev) { (void)dev; }
 static struct { bool on; } g_xs;
 static bool g_port_menu, g_share_on;
 static webway g_via;
-static p2_state g_p2 = P2_OFF;
+static zn_browser_state g_p2 = ZN_BROWSER_OFF;
 static char g_typed[64];
 
 static bool on_cable(void) { return g_via.kind == WEBWAY_CABLE; }
 
-p2_state p2_state_now(void) { return g_p2; }
+zn_browser_state zn_browser_now(void) { return g_p2; }
 static bool screenshare_on(void) { return g_share_on; }
 static const char *screenshare_host(void) { return HOME; }
 static int  screenshare_port(void) { return 81; }
@@ -167,9 +167,9 @@ int main(void)
 	/* File Transfer beside it, or Player 2: port 80 is theirs at once */
 	g_xs.on = true; pass();
 	CHECK(!strcmp(told("iphone-check"), "refused"), "File Transfer's port 80 is not the share's");
-	g_xs.on = false; g_p2 = P2_WAITING; later();
+	g_xs.on = false; g_p2 = ZN_BROWSER_WAITING; later();
 	CHECK(!strcmp(told("iphone-check"), "refused"), "nor Player 2's");
-	g_p2 = P2_OFF; later();
+	g_p2 = ZN_BROWSER_OFF; later();
 	CHECK(!strcmp(told("iphone-check"), sheet), "the share's again after them");
 	/* No name to be had: the page says its number, as the handheld's screen does */
 	g_share_on = false; pass();

@@ -184,7 +184,7 @@ def clean(t):
 
 
 def launcher_code(site, browser):
-    """The very code that the launcher's check expects of src/multiplayer.c"""
+    """The very code that the launcher's check expects of src/zypernet/launcher/session.c"""
     text = (ROOT / 'tools/zypernet/launcher-check.c').read_text(encoding='utf-8')
     words = re.search(r'https://zyperos\.com/play/#"\s*"([\w-]{79})"', text)[1]
     with tab(browser) as t:

@@ -105,8 +105,7 @@ STARTS = {
     "main.c": "the updater and the crash's record, both with no screen",
     "mp4c.c": "MP4's player, which has sound and no screen",
     "platform.c": "plat_spawn_detached itself, for the others here",
-    "multiplayer.c": "ZyperNet's program, which has no screen: nothing else, checked below",
-    "player2.c": "ZyperNet's program again, as the server of Player 2's page",
+    "zypernet/launcher/session.c": "ZyperNet's program, which has no screen: nothing else, checked below",
     "shelf_draw.c": "the quick loader's first use of its file (the R36S), with no screen",
     "shareview_screen.c": "the share's own senders",
     "sysrec.c": "the capture and a recording's encoder, both with no screen",
@@ -137,7 +136,8 @@ SIGN = [
     ("src/shareview_screen.c", "screenshare_leave_finish", "else screenshare_stop_now();", "or ends"),
     ("src/shareview_screen.c", "screenshare_leave_finish", "sharefront_end();", "its name and its door on port 80 go as the launcher leaves"),
     ("src/shareview_screen.c", "screenshare_setup", "hare_before_start(sharefront_let_go);", "port 80 is File Transfer's as soon as it asks for it"),
-    ("src/player2.c", "p2op_spawn", "sharefront_let_go();", "and Player 2's"),
+    ("src/zypernet/launcher/device.c", "zn_setup", "mp_sys.free_port = sharefront_let_go;", "and ZyperNet's"),
+    ("src/zypernet/launcher/session.c", "start", "if (s->phone && mp_sys.free_port) mp_sys.free_port();", "before its program starts for a browser"),
     ("src/ownnet.c", "scan_begin", "if (hotspot_in_use()) return false;", "a scan for a game cannot take over a browser hotspot"),
     ("src/share_screen.c", "share_private_network", "return G.hot || G.joined;", "a Share Games scan leaves the joined network available"),
     ("src/shareview_screen.c", "op_net_addr", "if (link_private_network() || share_private_network()) return false;", "private game networks cannot serve a Wi-Fi share"),
@@ -146,8 +146,8 @@ SIGN = [
     ("src/hotspot.c", "hotspot_poll", 'if (!alive(g_udhcpd)) { g_udhcpd = 0; fail("udhcpd stopped"); break; }', "a failed DHCP child ends the hotspot"),
     ("src/menu_runner.c", "wifi_screen", "if (hotspot_in_use())", "MENU and Wi-Fi Details leave the hotspot alone"),
     ("src/menu_runner.c", "wifi_join_saved", "if (hotspot_in_use()) return false;", "a saved connection cannot take over the hotspot"),
-    ("src/player2.c", "player2_way", "hotspot_available() && !screenshare_uses_network()", "Player 2 cannot offer to replace a Wi-Fi share"),
-    ("src/player2.c", "p2op_hotspot_start", "!screenshare_uses_network() && webway_open(&g_p2_via, HOT_PLAYER, WEBWAY_HOTSPOT)", "Player 2 checks again at startup"),
+    ("src/zypernet/launcher/device.c", "zn_way_first", "hotspot_available() && !screenshare_uses_network()", "Multiplayer cannot offer to replace a Wi-Fi share"),
+    ("src/zypernet/launcher/device.c", "hot_start", "!screenshare_uses_network() && webway_open(&p->web, HOT_ZYPERNET, WEBWAY_HOTSPOT)", "Multiplayer checks again at startup"),
     ("src/shareview_screen.c", "where_page", "if (reopened && !screenshare_on()) break;", "an ended share cannot start again from the TV list"),
     ("src/shareview_screen.c", "poll_at", "address_look(now);", "and the address follows at every look"),
     ("src/shareview_screen.c", "poll_at", "webway_poll(&g_via);", "after the hotspot, whose DNS a phone asks as it joins"),
@@ -226,7 +226,7 @@ def prove(real):
         ("clock_screen.c", "\nstatic void planted(void) { popen(\"x\", \"r\"); }\n", "a program started by popen()"),
         ("clock_screen.c", "\nstatic void planted(char **argv) { spawn_child(argv); }\n", "a program started by spawn.c's helper from a new file"),
         ("resident.c", "\nstatic void planted(char **argv) { diatom_spawn(argv); }\n", "a new caller of diatom_spawn"),
-        ("multiplayer.c", "\nstatic void planted(void) { system(\"x\"); }\n", "a second program in the file that starts ZyperNet's"),
+        ("zypernet/launcher/session.c", "\nstatic void planted(void) { system(\"x\"); }\n", "a second program in the file that starts ZyperNet's"),
         ("clock_screen.c", "\nstatic void planted(void) { screenshare_stop(); }\n", "a share ended past screenshare_leave"),
         ("clock.h", "\nstatic inline void planted(void) { plat_backlight(false, \"in a header\"); }\n", "a way out in a header"),
     ]
@@ -268,9 +268,10 @@ def prove(real):
             ("src/multiplayer_screen.c", "mp_end(&room->session);", "screenshare_leave(SCREENSHARE_WAY_NO_SIGN);\n\tmp_end(&room->session);", "a cancelled room ending a share"),
             ("src/resident.c", "return plat_spawn_detached_pid(argv, NULL, P_ROOT);", "return plat_run(argv, NULL, P_ROOT);", "a foreground restart without the mixer"),
             ("src/resident.c", "return plat_spawn_detached_pid(argv, extra, P_ROOT);", "return plat_run(argv, extra, P_ROOT);", "a foreground restart with the mixer"),
-            ("src/multiplayer.c", "spawn_talk(args, &s->fd)", "execv(exe, args)", "the launcher itself replaced by ZyperNet's program"),
+            ("src/zypernet/launcher/session.c", "mp_sys.spawn(args, &s->fd)", "execv(exe, args)", "the launcher itself replaced by ZyperNet's program"),
             ("src/spawn.c", "\tif (pid > 0) return (long)pid;\n", "", "a program of spawn.c started outside the child"),
-            ("src/multiplayer.c", '!path(exe, sizeof exe, root, "zypernet")', '!path(exe, sizeof exe, root, "diatom")', "ZyperNet's program replaced by one with a display"),
+            ("src/zypernet/launcher/session.c", '!path(exe, sizeof exe, root, "zypernet")', '!path(exe, sizeof exe, root, "diatom")', "ZyperNet's program replaced by one with a display"),
+            ("src/zypernet/launcher/device.c", '"%s/zypernet", P_ROOT', '"%s/diatom", P_ROOT', "and for a browser"),
             ("diatom/port/pixel2.c", "recplane_show(", "recplane_none(", "a Diatom port that puts no pill beside the frame"),
             ("diatom/port/pixel2.c", "\n\trec_beside();", "\n", "a Diatom port that never turns to it"),
             ("diatom/port/rec_host.h", "diatom_port_rec_share", "diatom_port_rec_other", "a Diatom port that does not take a share's word"),
@@ -437,13 +438,20 @@ check(not re.findall(r"\bscreenshare_leave\s*\(", "\n".join(files["multiplayer_s
 # ZyperNet's program serves the connection. spawn_talk gives it a process of
 # its own (spawn.c's child, whose parent returns before the exec), so the
 # launcher keeps the display, including while the players may still cancel.
-broker = body("multiplayer.c", "mp_begin_indexed")
+SESSION = "zypernet/launcher/session.c"
+pair = body(SESSION, "mp_begin_indexed")
 beside = body("spawn.c", "child")
-check(not [x for x in files["multiplayer.c"] if PROGRAM.search(x)] and
-      len(re.findall(r"\bspawn_\w+\s*\(", "\n".join(files["multiplayer.c"]))) == 1 and
-      -1 < at(broker, '!path(exe, sizeof exe, root, "zypernet")') < at(broker, "args[n++] = exe;") <
-      at(broker, "spawn_talk(args, &s->fd)"),
-      "multiplayer.c starts only ZyperNet's program, by spawn_talk")
+check(not [x for x in files[SESSION] if PROGRAM.search(x)] and
+      re.findall(r"\bspawn_talk\b|\bspawn\w*\s*\(", "\n".join(files[SESSION])) == ["spawn_talk", "spawn("] and
+      at(body(SESSION, "start"), "mp_sys.spawn(args, &s->fd)") >= 0 and
+      len(re.findall(r"\bstart\(s, args, n\)", "\n".join(files[SESSION]))) == 2,
+      "session.c starts its program in one place, by spawn_talk")
+check(-1 < at(pair, '!path(exe, sizeof exe, root, "zypernet")') < at(pair, "args[n++] = exe;") and
+      at(body(SESSION, "mp_begin_stream"), "args[n++] = (char *)to->exe;") >= 0 and
+      at(body("zypernet/launcher/browser.c", "serve"), ".exe = zn_calls->zypernet,") >= 0 and
+      -1 < at(body("zypernet/launcher/device.c", "zn_setup"), 'snprintf(g_program, sizeof g_program, "%s/zypernet", P_ROOT);') <
+      at(body("zypernet/launcher/device.c", "zn_setup"), "g_seats.zypernet = g_program;"),
+      "and that program is ZyperNet's, for two handhelds and for a browser")
 check(-1 < at(beside, "pid = fork();") < at(beside, "if (pid > 0) return (long)pid;") < at(beside, "execv(argv[0], argv);") and
       "_exit(127);" in beside[at(beside, "execv(argv[0], argv);") + 1] and at(body("spawn.c", "spawn_talk"), "pid = child(argv, -1, pair[1]);") >= 0,
       "spawn_talk's program runs in a child, and the launcher stays on the screen")
@@ -494,7 +502,7 @@ for name, lines in sorted(files.items()):
     # file that calls one is looked at once by a person, and listed.
     # (spawn_capture is not among them: it runs a tool and waits for what it
     # says, with the launcher on the screen all the while.)
-    if name.endswith(".c") and name != "spawn.c" and any(re.search(r"\b(plat_spawn_detached|spawn_child|spawn_talk|spawn_detached(_with)?)\(", x) for x in lines):
+    if name.endswith(".c") and name != "spawn.c" and any(re.search(r"\b(plat_spawn_detached|spawn_child|spawn_detached(_with)?)\(|\bspawn_talk\b", x) for x in lines):
         check(name in STARTS, "%s starts a program by spawn.c: %s" % (name, STARTS[name]) if name in STARTS else
               "%s starts a program by spawn.c, and is not in this check's STARTS: does that program take the screen?" % name)
     if name not in ("screenshare.c", "sharetv.c", "shareview_screen.c", "screenshare.h", "sharetv.h", "shareview_screen.h"):

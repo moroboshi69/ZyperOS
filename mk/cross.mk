@@ -29,7 +29,7 @@ PROFILE_SRC := src/device/$(DEVICE)_profile.c src/device/td_model.c $(wildcard s
 # and what reads its sticks for the stick calibration, where its build names
 # one (ZYDEV_STICKS, src/device/build.h's `sticks`: src/device/<it>_sticks.c).
 # src/zycast/castfind.c reads a TV's answer for Share Screen's list (src/tvfind.c).
-SRC := $(I18N_TABLES) $(filter-out $(I18N_TABLES),$(wildcard src/*.c)) $(wildcard src/ds/*.c) src/device/$(ZYDEV_BACKEND).c \
+SRC := $(I18N_TABLES) $(filter-out $(I18N_TABLES),$(wildcard src/*.c)) $(wildcard src/ds/*.c) $(wildcard src/zypernet/launcher/*.c) src/device/$(ZYDEV_BACKEND).c \
        $(wildcard src/device/$(ZYDEV_BACKEND)_hw.c) $(PROFILE_SRC) src/zycast/castfind.c \
        $(if $(ZYDEV_STICKS),src/device/$(ZYDEV_STICKS)_sticks.c)
 CC ?= aarch64-linux-gnu-gcc
@@ -94,7 +94,7 @@ endif
 ifneq ($(BOARD_URL),)
 CFLAGS += -DZYPEROS_BOARD_URL='"$(BOARD_URL)"'
 endif
-# The guest's page that Multiplayer's code opens (src/multiplayer.h, MP_PAGE)
+# The guest's page that Multiplayer's code opens (src/zypernet/launcher/session.h, MP_PAGE)
 # is zyperos.com/play. A test of a page that is not there yet names its own in
 # the Makefile's PLAY_URL, on a branch with a version of its own, such as
 # 1.1.3-play.1 (tools/set-version.sh). A version that people get never builds

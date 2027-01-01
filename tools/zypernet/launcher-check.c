@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Two real launcher sessions and brokers, using loopback and a scratch
  * library. Verify the handoff to Diatom without opening a display. */
-#include "multiplayer.h"
+#include "zypernet/launcher/session.h"
 #include "multiplayer_flow.h"
 #include "zypernet/hint.h"
 #include "design.h"
@@ -329,7 +329,7 @@ static void phone_server(void)
 	CHECK(strlen(host.pin) == 4 && strspn(host.pin, "0123456789") == 4 && !mp_accept(&host));
 	stop(&host);
 	CHECK(!host.url[0] && !host.pin[0]);
-	route.open = true;
+	route.way = ZN_WAY_HOTSPOT;
 	choose_port();
 	CHECK(mp_begin_indexed(&host, root, true, "NDS", first, LOOP, NULL, NULL, NULL, &route));
 	expect(&host, MP_SCAN);
@@ -409,6 +409,31 @@ static void phone_lobby(void)
 	}
 }
 
+/* The program says its session first. A line of another one's, or any line
+ * ahead of it, is the end: what an old program still says starts nothing. */
+static void session_id(void)
+{
+	static const struct { const char *says; mp_stage stage; } first_line[] = {
+		{ "SESSION 0123456789abcdef\nPORT 80\nOPEN\n", MP_SCAN }, { "SESSION 0123456789abcdef\nERROR declined\n", MP_ERROR },
+		{ "SESSION fedcba9876543210\nPORT 80\nOPEN\n", MP_ERROR }, { "PORT 80\nOPEN\n", MP_ERROR },
+		{ "SESSION 0123456789abcdef0\n", MP_ERROR }, { "SESSION 0123456789abcdef\nSESSION 0123456789abcdef\n", MP_ERROR },
+	};
+	char a[MP_ID + 1], b[MP_ID + 1];
+
+	for (size_t i = 0; i < sizeof first_line / sizeof *first_line; i++) {
+		int pair[2];
+		CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
+		mp_session s = { .phone = true, .host = true, .fd = pair[0], .ip = LOOP, .profile = mp_system("NDS"), .id = "0123456789abcdef" };
+		CHECK(write(pair[1], first_line[i].says, strlen(first_line[i].says)) == (ssize_t)strlen(first_line[i].says));
+		mp_poll(&s);
+		CHECK(s.stage == first_line[i].stage && (s.stage == MP_SCAN) == (*s.url != 0));
+		CHECK(s.stage != MP_ERROR || s.error == (i == 1 ? MP_DECLINED : MP_FAILED));
+		close(pair[1]);
+		mp_end(&s);
+	}
+	CHECK(mp_new_id(a) && mp_new_id(b) && strcmp(a, b) && strspn(a, "0123456789abcdef") == MP_ID && strlen(b) == MP_ID);
+}
+
 /* The code for zyperos.com/play. site/play/start.js reads this same one in
  * tools/site-guest-check.py. */
 static void secure_code(void)
@@ -421,7 +446,7 @@ static void secure_code(void)
 	};
 	int pair[2];
 	CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
-	mp_session s = { .phone = true, .host = true, .fd = pair[0], .ip = "192.168.1.42", .way = MP_HOTSPOT_WAY, .profile = mp_system("NDS") };
+	mp_session s = { .phone = true, .host = true, .fd = pair[0], .ip = "192.168.1.42", .way = ZN_WAY_HOTSPOT, .profile = mp_system("NDS") };
 	const char *web = "PORT 80\nDIRECT 56396 " PRINT " " KEY "\nDOOR " KEY " 1234 0\n";
 	CHECK(write(pair[1], web, strlen(web)) == (ssize_t)strlen(web));
 	mp_poll(&s);
@@ -507,6 +532,7 @@ int main(int argc, char **argv)
 	      !mp_supported("N64", "game.nds") && !mp_supported("NDS", "game.z64"));
 	hints();
 	phone_lobby();
+	session_id();
 	secure_code();
 	snprintf(cores, sizeof cores, "%s/cores", root);
 	snprintf(helper, sizeof helper, "%s/zypernet", root);

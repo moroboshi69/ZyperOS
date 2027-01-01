@@ -89,7 +89,7 @@
  * And its controller ports: STUBCORE_PORTS=N says it has N (each a joypad,
  * SET_CONTROLLER_INFO), and STUBCORE_DEVICE_LOG=path writes down each
  * device the frontend gives a port, a line each, "port device", so
- * test/player2.py can see the guests' ports given a joypad.
+ * test/guest.py can see the guests' ports given a joypad.
  *
  * And a core as slow as a DS game on the Pixel 2: STUBCORE_FRAME_US=N takes
  * N microseconds in each retro_run (a sleep), and STUBCORE_SKIPPABLE=1 offers a
@@ -1320,7 +1320,7 @@ static bool late_here(void) { return late_at >= 0 && (long)frame >= late_at; }
 /* STUBCORE_INPUT_LOG=path: a line a frame, the frame and the pads as the core
  * read them (1 << each RETRO_DEVICE_ID_JOYPAD_*), ports 0 to 3 in order, so a
  * test can say what the game saw - SELECT given late, a chord's buttons never
- * (test/hotkeys.py), the guests' buttons on ports 1 to 3 (test/player2.py). */
+ * (test/hotkeys.py), the guests' buttons on ports 1 to 3 (test/guest.py). */
 static void input_log(void)
 {
 	static FILE *f;
@@ -1348,7 +1348,7 @@ static void input_log(void)
 		                      RETRO_DEVICE_ID_ANALOG_X),
 		        (int)input_cb(1, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT,
 		                      RETRO_DEVICE_ID_ANALOG_X));
-	if (getenv("STUBCORE_P2_ANALOG"))
+	if (getenv("STUBCORE_GUEST_ANALOG"))
 		for (unsigned i = 0; i < 4; i++)
 			fprintf(f, " %d", (int)input_cb(1, RETRO_DEVICE_ANALOG, i / 2, i % 2));
 	fprintf(f, "\n");

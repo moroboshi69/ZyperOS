@@ -7,7 +7,7 @@ CHECKS += check-samebuttons
 #| Turns turns it on and goes on with the game; while it is on A there opens its page, where A goes on
 #| and B turns it off; Continue says Multiplayer over Take Turns (and over Off) in the pop-up; the
 #| game started again has it off (this play only); and a Genesis game, which no two handhelds share
-#| and whose core is not in `src/p2.c`'s list, has the row, and a list with no handheld and no browser
+#| and whose core is not in `src/zypernet/launcher/seats.c`'s list, has the row, and a list with no handheld and no browser
 
 # Take Turns end to end (tools/samebuttons-check.py): Diatom and its stub
 # built first. Skipped without SDL2.

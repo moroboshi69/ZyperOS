@@ -54,7 +54,7 @@ static void is(const char *what, bool moving, int want)
 
 int main(void)
 {
-	static const hotspot_user users[] = { HOT_FILES, HOT_PLAYER, HOT_WATCH };
+	static const hotspot_user users[] = { HOT_FILES, HOT_ZYPERNET, HOT_WATCH };
 	static const char *const names[] = { "File Transfer", "Player 2", "Share Screen" };
 	char what[96];
 

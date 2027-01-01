@@ -33,11 +33,11 @@
 #include "gridrule.h"   /* gg_page: a list page */
 #include "look.h"
 #include "mp4c.h"
-#include "p2.h"
+#include "zypernet/launcher/browser.h"
 #include "linebreak.h"  /* lb_breaks_at: where Chinese and Japanese may break */
 #include "link_screen.h"
 #include "multiplayer_screen.h"
-#include "player2.h"
+#include "zypernet/launcher/device.h"
 #include "panel.h"
 #include "portmenu.h"
 #include "private.h"
@@ -763,10 +763,10 @@ static void menu_oom(const char *score)
 
 /* A second player has something to play with in a game of `q` on this handheld:
  * its buttons, a browser (a shot draws it on the host), a USB controller */
-static bool p2_row_offered(const system_cfg *q)
+static bool seat_row_offered(const system_cfg *q)
 {
-	return p2_same_offered(q->tag) || p2_offered(q->core, plat_player2() || g_shot_p2) ||
-	       (p2_usb_offered(q->tag) && plat_usb_pad() >= 0);
+	return zn_same_offered(q->tag) || zn_browser_offered(q->core, plat_guests() || g_shot_seat) ||
+	       (zn_usb_offered(q->tag) && plat_usb_pad() >= 0);
 }
 
 void gm_gather(app *a, gm_ui *out)
@@ -823,7 +823,7 @@ void gm_gather(app *a, gm_ui *out)
 		                                      a->view[a->sys_cursor].cursor)];
 
 		const sysview *games = &a->view[a->sys_cursor];
-		const bool second = p2_row_offered(q);
+		const bool second = seat_row_offered(q);
 		u.multiplayer = second || (games->cursor >= 0 && games->cursor < games->list.count &&
 		                           mp_supported(q->tag, sv_game(games, games->cursor)->file));
 		u.quick = ctl_has_states(q->tag) ? quick_slot_get(q->tag) : 0;
@@ -839,7 +839,7 @@ void gm_gather(app *a, gm_ui *out)
 			u.pak = gm_pak_name(pak_get(q, sv_game(&a->view[a->sys_cursor],
 			                                       a->view[a->sys_cursor].cursor)->file));
 		/* Who plays player 2, on a console with a second controller. */
-		if (second) u.multiplayer_value = gm_multiplayer_value(p2_row_choice(), p2_row_state());
+		if (second) u.multiplayer_value = gm_multiplayer_value(zn_row_seat(), zn_row_state());
 		/* The Game Boy's Link Cable, on a shelf with Gambatte, on either
 		 * of its cores (on mGBA it asks to start again on Gambatte, my
 		 * decision of 2026-11-27), with Gambatte on the card, on a device
@@ -1872,7 +1872,7 @@ static mp_action gm_multiplayer(app *a, SDL_Texture *bg, const menu_style *over,
 
 bool gm_multiplayer_here(app *a)
 {
-	return p2_row_offered(&a->sys.systems[shelf_owner(a, a->sys_cursor, a->view[a->sys_cursor].cursor)]);
+	return seat_row_offered(&a->sys.systems[shelf_owner(a, a->sys_cursor, a->view[a->sys_cursor].cursor)]);
 }
 
 bool gm_multiplayer_page(app *a, const menu_style *over, void *ctx)
@@ -2280,7 +2280,7 @@ static void gm_multiplayer_take(app *a, void *ctx, int sel)
 	gm_ctx *c = ctx;
 	gm_ui u;
 
-	if (c->p2_joins == p2_joins() || c->tabs.at != GT_GAME || a->in.pressed[IN_X]) return;
+	if (c->joins == zn_joins() || c->tabs.at != GT_GAME || a->in.pressed[IN_X]) return;
 	gm_gather(a, &u);
 	if (sel == gm_row_at(&u, GT_GAME, GM_MULTIPLAYER)) g_menu_closing = true;
 }
@@ -2292,7 +2292,7 @@ static int gm_menu_build(void *ctx, menu_row *rows, int max,
 	gm_ui u;
 	int n;
 
-	c->p2_joins = p2_joins();
+	c->joins = zn_joins();
 	gm_gather(c->a, &u);
 	/* The menu names its tab in the heading's place (menu_draw draws the
 	 * tab row there, which MENU's does the same), a program's as a game's */
@@ -2798,8 +2798,8 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	 * Multiplayer */
 	if (sel == GM_MULTIPLAYER && (key == IN_LEFT || key == IN_RIGHT)) {
 		const system_cfg *q = &a->sys.systems[shelf_owner(a, a->sys_cursor, a->view[a->sys_cursor].cursor)];
-		if (p2_same_offered(q->tag)) player2_row_step();
-		else if (p2_row_offered(q)) uisound_play(DS_SOUND_DENY);
+		if (zn_same_offered(q->tag)) zn_row_step();
+		else if (seat_row_offered(q)) uisound_play(DS_SOUND_DENY);
 		return MENU_STAY;
 	}
 	/* Its strength, on left and right alone */
@@ -3099,51 +3099,51 @@ static void paused_page(app *a, SDL_Texture *bg)
  * PAUSE a game resumed from a shutdown is sent with (launch). */
 bool g_menu_unasked;
 
-/* Who played player 2 as the in-game menu opened (p2.h's p2_choice), for
- * what is said over the game as it goes on after it (gm_p2_say); -1 when no
+/* Who played player 2 as the in-game menu opened, for
+ * what is said over the game as it goes on after it (gm_seat_say); -1 when no
  * menu of game_menu's is the one going back */
-static int g_p2_was = -1;
+static int g_seat_was = -1;
 
-/* The second player's change said over the game as it goes on (p2.h's
- * p2_said): the pop-up, as the FDS disk's and the Speed's, with the row's own
+/* The second player's change said over the game as it goes on
+ * (zn_seat_said): the pop-up, as the FDS disk's and the Speed's, with the row's own
  * words, or Take Turns over Off when a browser took player 2 from it; and the
  * notice while the browser is waited for, so a game played on after MENU
  * never hides that the handheld waits *(the confusing points of the Player 2
  * Row lab, 2026-12-10)* */
-static void gm_p2_say(void)
+static void gm_seat_say(void)
 {
-	p2_choice now = p2_choice_now();
+	zn_seat now = zn_seat_now();
 	const char *value;
 
-	if (g_p2_was < 0) return;
-	value = gm_multiplayer_value(now, p2_state_now());
-	switch (p2_said((p2_choice)g_p2_was, now)) {
-	case P2_SAY_ROW:
+	if (g_seat_was < 0) return;
+	value = gm_multiplayer_value(now, zn_browser_now());
+	switch (zn_seat_said((zn_seat)g_seat_was, now)) {
+	case ZN_SAY_ROW:
 		popup_say(TOASTART_PAD, T(S_MULTIPLAYER_ROW), value);
-		fprintf(stderr, "player 2: said over the game: %s / %s\n", T(S_MULTIPLAYER_ROW), value);
+		fprintf(stderr, "multiplayer: said over the game: %s / %s\n", T(S_MULTIPLAYER_ROW), value);
 		break;
-	case P2_SAY_SAME_OFF:
+	case ZN_SAY_SAME_OFF:
 		popup_say(TOASTART_PAD, T(S_MULTIPLAYER_TURNS), T(S_MENU_OFF_TITLE));
-		fprintf(stderr, "player 2: said over the game: %s / %s\n", T(S_MULTIPLAYER_TURNS),
+		fprintf(stderr, "multiplayer: said over the game: %s / %s\n", T(S_MULTIPLAYER_TURNS),
 		        T(S_MENU_OFF_TITLE));
 		break;
-	case P2_SAY_USB_OFF: {
+	case ZN_SAY_USB_OFF: {
 		/* The pad is player 1's again */
 		char one[32];
 
 		snprintf(one, sizeof one, T(S_PLAYER2_PLAYER), 1);
 		popup_say(TOASTART_PAD, T(S_MULTIPLAYER_CONTROLLER), one);
-		fprintf(stderr, "player 2: said over the game: %s / %s\n", T(S_MULTIPLAYER_CONTROLLER), one);
+		fprintf(stderr, "multiplayer: said over the game: %s / %s\n", T(S_MULTIPLAYER_CONTROLLER), one);
 		break;
 	}
-	case P2_SAY_NOTHING:
+	case ZN_SAY_NOTHING:
 		break;
 	}
-	if (p2_waiting_said(now, p2_state_now())) {
+	if (zn_browser_waits_for_one(now, zn_browser_now())) {
 		notice_queue_art(NQ_SET, 3000, TOASTART_PAD, TOAST_PLAIN, T(S_MULTIPLAYER_ROW), value);
-		fprintf(stderr, "player 2: the notice says it waits: %s\n", value);
+		fprintf(stderr, "multiplayer: the notice says it waits: %s\n", value);
 	}
-	g_p2_was = -1;
+	g_seat_was = -1;
 }
 
 void game_menu(app *a)
@@ -3157,7 +3157,7 @@ void game_menu(app *a)
 	if (!g_menu_unasked) uisound_play(DS_SOUND_ACCEPT);
 	g_menu_unasked = false;
 	c.a = a;
-	g_p2_was = (int)p2_choice_now();
+	g_seat_was = (int)zn_seat_now();
 	if (pv && *pv) {
 		SDL_Surface *sf = IMG_Load(pv);
 
@@ -3269,7 +3269,7 @@ void game_menu(app *a)
 
 	if (c.resume) gm_resume(a, c.bg);
 	else          gm_after_say();
-	g_p2_was = -1;
+	g_seat_was = -1;
 	if (c.bg) SDL_DestroyTexture(c.bg);
 	/* Nothing presents from here: the next frame on screen is the game's. */
 }
@@ -3365,7 +3365,7 @@ static void gm_resume(app *a, SDL_Texture *bg)
 		loadstate_resume(a, g_gm_after_kind);
 		gm_after_say();
 		/* Player 2's change, over the game from its first frame */
-		gm_p2_say();
+		gm_seat_say();
 		/* And a recording's end, said as the menu or the sheet closed */
 		mk_note_resume();
 #ifdef ZYPEROS_DESK
@@ -3549,7 +3549,7 @@ void game_sheet(app *a)
 
 	c.a = a;
 	if (pv && *pv) c.bg = IMG_LoadTexture(a->r, pv);
-	g_p2_was = (int)p2_choice_now();
+	g_seat_was = (int)zn_seat_now();
 	gm_preview_frame(c.bg);
 	c.st.follow_tint = true;
 	c.st.backdrop = gm_backdrop;
@@ -3571,7 +3571,7 @@ void game_sheet(app *a)
 		plat_resident_line("STOP");
 	}
 	g_ctl_close_menu = false;
-	g_p2_was = -1;
+	g_seat_was = -1;
 	if (c.bg) SDL_DestroyTexture(c.bg);
 }
 

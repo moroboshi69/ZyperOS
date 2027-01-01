@@ -15,7 +15,7 @@
 #include "mp4c.h"
 #include "panel.h"
 #include "platform.h"
-#include "player2.h"
+#include "zypernet/launcher/device.h"
 #include "uisound.h"
 #include "zyperdraw.h"
 
@@ -219,17 +219,17 @@ bool plat_resident_crashed(void) { return t.pair ? t.pair->crashed : t.test == C
 bool plat_resident_stop_asked(void) { return t.stop != 0; }
 void multiplayer_quick_clear(void) { t.cleared = true; }
 void game_idle_say(const app *a) { t.idle = true; }
-bool multiplayer_stream(app *a, const system_cfg *s, const game_entry *g, const char *core, webway *ready)
+bool multiplayer_stream(app *a, const system_cfg *s, const game_entry *g, const char *core, zn_path *ready)
 {
 	CHECK(t.mode == MP_PHONE && t.paused && !strcmp(core, mp_system(s->tag)->core));
 	t.setup++;
 	return t.test != CANCEL;
 }
-bool p2_same_set(bool on) { CHECK(t.mode == MP_TURNS && on && t.paused); t.setup++; return true; }
-bool p2_usb_set(bool on) { CHECK(t.mode == MP_USB && on && t.paused); t.setup++; return true; }
-void p2_game_over(void) { t.end++; }
-void p2_stop(void) { CHECK(t.end); t.released++; }
-bool plat_player2(void) { return true; }
+bool zn_same_set(bool on) { CHECK(t.mode == MP_TURNS && on && t.paused); t.setup++; return true; }
+bool zn_usb_set(bool on) { CHECK(t.mode == MP_USB && on && t.paused); t.setup++; return true; }
+void zn_game_over(void) { t.end++; }
+void zn_browser_stop(void) { CHECK(t.end); t.released++; }
+bool plat_guests(void) { return true; }
 int plat_usb_pad(void) { return t.test == NO_PAD ? 0 : 1; }
 const char *game_folder(const system_cfg *s, const game_entry *g) { return s->tag; }
 const char *game_roms_root(const system_cfg *s, const game_entry *g) { return "/fake/Roms"; }

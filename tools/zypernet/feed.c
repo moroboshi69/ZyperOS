@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Frames into a player 2 share file, as Diatom writes them in a game, for
+/* Frames into a game's share file, as Diatom writes them in a game, for
  * ZyperNet's checks (tools/zypernet/stream-check.py, and the play page's).
  *
  *     zn-feed --share PATH [--fps 60] [--rgba FILE] [--frames N]
  *              [--buttons MASK] [--players N] [--sound RATE]
  *
- * The file is made as Diatom makes it (diatom/src/player2.c): a new file of
- * ZN_SHARE_SIZE, the system's buttons and players (as SETPLAYER2's buttons= and
+ * The file is made as Diatom makes it (diatom/src/guest.c): a new file of
+ * ZN_SHARE_SIZE, the system's buttons and players (as SETGUEST's buttons= and
  * players= would set them: MASK in hex 0x... or decimal, the NES's 0x01FD
  * and 2 by default), the version and then the magic written last, so ZyperNet
  * never sees a half-made one. Then a frame every 1/fps s, with zn_share_write.
@@ -52,7 +52,7 @@ static void on_term(int sig)
 
 static void usage(void)
 {
-	fprintf(stderr, "usage: zn-feed --share PATH [--fps 60] [--rgba FILE] [--frames N]"
+	fprintf(stderr, "usage: zn-feed --share PATH [--id ID] [--fps 60] [--rgba FILE] [--frames N]"
 	                " [--buttons MASK] [--players N] [--sound RATE]\n");
 	exit(2);
 }
@@ -112,7 +112,7 @@ static uint32_t *load_rgba(const char *path, unsigned long *count)
 }
 
 /* The share, made as Diatom makes it */
-static zn_share_head *share_make(const char *path, uint32_t buttons, long players)
+static zn_share_head *share_make(const char *path, const char *id, uint32_t buttons, long players)
 {
 	zn_share_head *hd;
 	void *base;
@@ -134,6 +134,7 @@ static zn_share_head *share_make(const char *path, uint32_t buttons, long player
 		return NULL;
 	}
 	hd = base;
+	memcpy(hd->id, id, sizeof hd->id);
 	__atomic_store_n(&hd->buttons, zn_share_buttons(buttons), __ATOMIC_RELAXED);
 	__atomic_store_n(&hd->players, zn_share_players(players), __ATOMIC_RELAXED);
 	__atomic_store_n(&hd->version, ZN_SHARE_VERSION, __ATOMIC_RELAXED);
@@ -143,7 +144,7 @@ static zn_share_head *share_make(const char *path, uint32_t buttons, long player
 
 int main(int argc, char **argv)
 {
-	const char *share = NULL, *rgba = NULL;
+	const char *share = NULL, *rgba = NULL, *id = "0123456789abcdef";
 	long fps = 60, frames = -1, players = 0, sound = 0;
 	unsigned long long played = 0;
 	uint32_t buttons = 0;
@@ -155,6 +156,7 @@ int main(int argc, char **argv)
 
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--share") && i + 1 < argc) share = argv[++i];
+		else if (!strcmp(argv[i], "--id") && i + 1 < argc && strlen(argv[i + 1]) == ZN_SHARE_ID) id = argv[++i];
 		else if (!strcmp(argv[i], "--fps") && i + 1 < argc) fps = strtol(argv[++i], NULL, 10);
 		else if (!strcmp(argv[i], "--rgba") && i + 1 < argc) rgba = argv[++i];
 		else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = strtol(argv[++i], NULL, 10);
@@ -174,7 +176,7 @@ int main(int argc, char **argv)
 	sigaction(SIGTERM, &sa, NULL);
 	sigaction(SIGINT, &sa, NULL);
 
-	if (!(hd = share_make(share, buttons, players))) return 1;
+	if (!(hd = share_make(share, id, buttons, players))) return 1;
 	period = 1000000000LL / fps;
 	next = now_ns();
 	for (k = 0; !g_term && (frames < 0 || k < (unsigned long)frames); k++) {

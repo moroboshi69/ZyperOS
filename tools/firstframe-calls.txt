@@ -202,7 +202,6 @@ np_look_shot
 np_tape_shot
 npl_tape_said
 on_charger
-p2_setup
 p8_take_now
 page_fonts_init
 page_select a key of the home, no work
@@ -256,7 +255,8 @@ plat_sticks_pushed
 plat_usb_audio_present only at the very first start, right before the tutorial: its first look and sound at full
 plat_video_init
 plat_volume_set_pct only at the very first start, right before the tutorial: its first look and sound at full
-player2_shot_parse a flag of --shot: --player2, what the Multiplayer row says
+zn_setup
+zn_shot_parse a flag of --shot: --seat, what the Multiplayer row says
 playing_clear_later notes the removal, which goes after the first frame
 playing_restore
 pm_after_run

@@ -27,7 +27,8 @@
 #include "web.h"
 
 /* The guests of the game shared at `share`, until it ends. NULL then, or why
- * it could not go on. */
-const char *stream_serve(web_page page, const char *share);
+ * it could not go on. With `session`, the share of that session alone: another
+ * one is left where it is, and waited past. */
+const char *stream_serve(web_page page, const char *share, const char *session);
 
 #endif

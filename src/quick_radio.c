@@ -22,7 +22,7 @@
 #include "devmode_screen.h"
 #include "hotspotuse.h"
 #include "link.h"
-#include "p2.h"
+#include "zypernet/launcher/browser.h"
 #include "mesh_screen.h"
 #include "meshd.h"
 #include "panel.h"
@@ -202,8 +202,8 @@ static wifi_prompt wifi_snapshot(unsigned users)
 {
 	return (wifi_prompt){
 		.owners = users, .adapter = wifi_adapter_id(),
-		.player = users & WU_PLAYER ? p2_radio_session() : 0,
-		.guests = users & WU_PLAYER ? p2_guests() : 0,
+		.player = users & WU_PLAYER ? zn_browser_radio() : 0,
+		.guests = users & WU_PLAYER ? zn_browser_guests() : 0,
 		.link = users & WU_LINK ? link_radio_session() : 0,
 		.files = users & WU_FILES ? xs_radio_session() : 0,
 		.watch = users & WU_WATCH ? screenshare_radio_session() : 0,
@@ -213,19 +213,19 @@ static wifi_prompt wifi_snapshot(unsigned users)
 
 static unsigned wifi_used(void)
 {
-	const p2_link p = p2_link_on();
+	const zn_way p = zn_browser_way();
 	unsigned users = 0;
 
 	if (hotspot_now() == HOTSPOT_UP) {
 		users = WU_HOST;
 		if (hotspot_held(HOT_FILES)) users |= WU_FILES;
-		if (hotspot_held(HOT_PLAYER) && p == P2_HOTSPOT) users |= WU_PLAYER;
+		if (hotspot_held(HOT_ZYPERNET) && p == ZN_WAY_HOTSPOT) users |= WU_PLAYER;
 		if (hotspot_held(HOT_WATCH)) users |= WU_WATCH;
 		if (link_private_network() && link_medium_now() == LINK_WIFI && link_role_now() == LINK_ROLE_SERVER)
 			users |= WU_LINK;
 		return users;
 	}
-	if (p == P2_NETWORK) users |= WU_PLAYER;
+	if (p == ZN_WAY_NETWORK) users |= WU_PLAYER;
 	if (link_private_network() && link_medium_now() == LINK_WIFI && link_role_now() == LINK_ROLE_CLIENT)
 		users |= WU_LINK;
 	if (g_xs.on && !g_xs.cable && !g_xs.phone && !webway_hot(&g_xs.way)) users |= WU_FILES;
@@ -246,20 +246,20 @@ static bool wifi_busy(unsigned users)
 	    hs == HOTSPOT_STARTING || hs == HOTSPOT_FAILED ||
 	    turn == WIFI_TURN_UP || turn == WIFI_TURN_DOWN) return true;
 	if ((users & WU_LINK) && (link_state_now() != LINK_LINKED || (users & ~WU_HOST) != WU_LINK)) return true;
-	if ((users & WU_PLAYER) && (p2_starting() || p2_joining())) return true;
+	if ((users & WU_PLAYER) && zn_browser_coming()) return true;
 	if ((users & WU_FILES) && xs_moving()) return true;
 	if (users & WU_HOST) {
-		if ((p2_link_on() == P2_HOTSPOT) != !!(users & WU_PLAYER) || p2_link_on() == P2_NETWORK) return true;
+		if ((zn_browser_way() == ZN_WAY_HOTSPOT) != !!(users & WU_PLAYER) || zn_browser_way() == ZN_WAY_NETWORK) return true;
 		if (screenshare_uses_hotspot() != !!(users & WU_WATCH) || screenshare_uses_network()) return true;
 		if (g_xs.on && !g_xs.cable && !g_xs.phone && !(users & WU_FILES)) return true;
 		if (sshlink_running() == SSHLINK_NET && sshlink_sessions()) return true;
 		if (users == WU_HOST || hs != HOTSPOT_UP) return true;
-		if (hotspot_held(HOT_PLAYER) && !(users & WU_PLAYER)) return true;
+		if (hotspot_held(HOT_ZYPERNET) && !(users & WU_PLAYER)) return true;
 		if ((users & WU_FILES) && (!g_xs.on || !webway_hot(&g_xs.way))) return true;
 		if ((users & WU_WATCH) && !screenshare_on()) return true;
 		return false;
 	}
-	return hotspot_in_use() || p2_link_on() == P2_HOTSPOT || screenshare_uses_hotspot() ||
+	return hotspot_in_use() || zn_browser_way() == ZN_WAY_HOTSPOT || screenshare_uses_hotspot() ||
 	       (g_xs.on && webway_hot(&g_xs.way)) || (users && turn != WIFI_TURN_ON);
 }
 
@@ -384,7 +384,7 @@ static quick_result wifi_confirmed(app *a, quick_where where)
 	 * question. Never stop another owner if that procedure cannot complete. */
 	if ((users & WU_FILES) && (xs_moving() || !xs_make_way(a))) return QUICK_DENIED;
 	if (users & WU_WATCH) screenshare_stop_wifi();
-	if (users & WU_PLAYER) p2_stop();
+	if (users & WU_PLAYER) zn_browser_stop();
 	if (users & WU_LINK) link_stop();
 	/* The last hotspot owner restores the previous Wi-Fi preference.
 	 * Turning off a joined network is a separate, persistent switch. */

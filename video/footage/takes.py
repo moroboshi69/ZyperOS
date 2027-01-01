@@ -253,7 +253,7 @@ live('look', PS1,
 # hotspot starting, its code waiting, and the friend's phone in
 NES_SNAP = '{art}/Nintendo_-_Nintendo_Entertainment_System/Named_Snaps/Super Mario Bros. 3 (USA).png'
 NES = ('NES', 'Super Mario Bros. 3 (USA).nes')
-shots('player2', [(NES, ['--screen', 'games', '--gamemenu', str(r), '--player2', 'off', '--backdrop', NES_SNAP], 200)
+shots('player2', [(NES, ['--screen', 'games', '--gamemenu', str(r), '--seat', 'off', '--backdrop', NES_SNAP], 200)
                   for r in range(5)] +
       [(NES, ['--screen', 'games', '--multiplayer', 'n64-hotspot-wait', '--backdrop', NES_SNAP], 600),
        (NES, ['--screen', 'games', '--multiplayer', 'n64-hotspot', '--backdrop', NES_SNAP], 1600),
@@ -679,7 +679,7 @@ shots('r36-link', [(PKMN, PKMN_GM + ['--gamemenu', str(r), '--link', 'cable-tile
 # Wi-Fi adapter makes), its start, the code waiting, and the friend's phone
 # in. The strip at the foot of the paused game is Super Mario Bros. 3's own
 # status bar.
-R36_P2 = [(NES, ['--screen', 'games', '--gamemenu', str(r), '--player2', 'off', '--backdrop', NES_SNAP], ms)
+R36_P2 = [(NES, ['--screen', 'games', '--gamemenu', str(r), '--seat', 'off', '--backdrop', NES_SNAP], ms)
           for r, ms in ((0, 500), (1, 220), (2, 220), (3, 220), (4, 800))]
 shots('r36-p2', R36_P2 + [(NES, ['--screen', 'games', '--multiplayer', k, '--backdrop', NES_SNAP], ms)
                           for k, ms in (('webway', 1100), ('n64-hotspot-wait', 700), ('n64-hotspot', 1700), ('n64-joined', 2400))],
@@ -1010,7 +1010,7 @@ shots('brick-update', [(PS1, ['--update'], 2000, update_state('1.1.1-rc.11', BRI
 # menu down to Multiplayer, the ways before A, then A and the
 # code with the PIN, waiting, and the friend's phone in (r36-p2 makes a
 # hotspot; its code and the phone come at the same moments)
-shots('sp-p2', [(NES, ['--screen', 'games', '--gamemenu', str(r), '--player2', 'off', '--backdrop', NES_SNAP], ms)
+shots('sp-p2', [(NES, ['--screen', 'games', '--gamemenu', str(r), '--seat', 'off', '--backdrop', NES_SNAP], ms)
                 for r, ms in ((0, 500), (1, 220), (2, 220), (3, 220), (4, 800))] +
       [(NES, ['--screen', 'games', '--multiplayer', k, '--backdrop', NES_SNAP], ms)
        for k, ms in (('webway', 1800), ('n64-wifi', 1700), ('n64-joined', 2400))],

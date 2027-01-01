@@ -46,7 +46,7 @@
 #include "now.h"
 #include "pace.h"
 #include "flipwatch.h"
-#include "player2.h"
+#include "guest.h"
 #include "rec.h"
 #include "screens.h"
 #include "sgb.h"
@@ -1054,9 +1054,9 @@ static void on_crash(int sig, siginfo_t *si, void *uc)
 	if (g_phase != PHASE_IDLE)
 		diatom_proto_emit_fatal(crash_line(sig, g_phase == PHASE_RUNNING, diatom_vk_unproven()));
 
-	/* Player 2's file goes with the game, so ZyperNet is not left serving a
-	 * picture that will never move again (player2.h) */
-	p2_abandon();
+	/* The guests' file goes with the game, so ZyperNet is not left serving a
+	 * picture that will never move again (guest.h) */
+	guest_abandon();
 
 	/* Then where, for the log: after the launcher has heard, since a stalled
 	 * stderr would block these writes. The code goes to /run before them:
@@ -1086,9 +1086,9 @@ static void on_crash(int sig, siginfo_t *si, void *uc)
  * for: after a normal EXIT there is nothing left to say. */
 static void on_exit_hook(void)
 {
-	/* A core's exit() ends player 2's game too. Not p2_set: a core's thread
+	/* A core's exit() ends the guests' game too. Not guest_set: a core's thread
 	 * may still be drawing into the share, and the process unmaps it anyway. */
-	p2_abandon();
+	guest_abandon();
 	if (g_phase == PHASE_IDLE) return;
 	if (g_phase == PHASE_RUNNING)
 		diatom_proto_send("EXIT\treason=crash\tmsg=core called exit%s", CRASH_DRAW(diatom_vk_unproven()));
@@ -1414,9 +1414,9 @@ void diatom_on_audio_batch_store(const int16_t *data, size_t frames)
 	if (g_clip_video) {
 		rec_sound(data, frames);
 	} else if (!warmup && !diatom_audio_fast() && !diatom_audio_tape_plays()) {
-		/* Recording and Player 2 take the core's original, normal-speed samples. */
+		/* Recording and a guest take the core's original, normal-speed samples. */
 		rec_sound(data, frames);
-		if (!g_core || !g_core->zn_audio) p2_sound(data, frames);
+		if (!g_core || !g_core->zn_audio) guest_sound(data, frames);
 	}
 	diatom_audio_ingest(data, frames, warmup);
 }
@@ -3004,20 +3004,22 @@ static void screens_switch(void)
 	if (on != was) stylus_emit();
 }
 
-/* Guest players, NES player 2 first (player2.h), which the launcher turns
- * on from the in-game menu with the system's buttons and players. On only
+/* Guest players (guest.h), which the launcher turns on from the in-game
+ * menu with its session's ID and the system's buttons and players. On only
  * while a game is loaded: the share is that game's frames, so between games
  * the answer is on=0 rather than a file nothing will draw into. Every game
  * starts with it off and ends with it off (run_session and the frame loop's
  * end). While on, the answer says what it gives, so the launcher hears what
- * Diatom made of what it sent. */
-static void player2_emit(void)
+ * Diatom made of what it sent. `id` is the session asked about: an answer is
+ * its, and one that the launcher reads late is never taken for the next
+ * session's. */
+static void guest_emit(const char *id)
 {
-	if (p2_on())
-		diatom_proto_send("PLAYER2\ton=1\tbuttons=0x%04X\tplayers=%u",
-		                  (unsigned)p2_buttons(), p2_players());
+	if (guest_on() && !strcmp(id, guest_id()))
+		diatom_proto_send("GUEST\tid=%s\ton=1\tbuttons=0x%04X\tplayers=%u",
+		                  id, (unsigned)guest_buttons(), guest_players());
 	else
-		diatom_proto_send("PLAYER2\ton=0");
+		diatom_proto_send("GUEST\tid=%s\ton=0", id);
 }
 
 /* The device each of ports 1 to 3 has been given this game, 0 for none yet
@@ -3042,10 +3044,10 @@ static bool port_give(unsigned port, unsigned device)
  * not got. */
 static void guest_ports(void)
 {
-	for (unsigned port = 1; port < p2_players() && port <= ZN_SHARE_GUESTS; port++) {
+	for (unsigned port = 1; port < guest_players() && port <= ZN_SHARE_GUESTS; port++) {
 		if (g_port_dev[port - 1] == RETRO_DEVICE_JOYPAD) continue;
 		if (port_give(port, RETRO_DEVICE_JOYPAD))
-			printf("diatom: player 2: port %u is a joypad\n", port);
+			printf("diatom: guest: port %u is a joypad\n", port);
 	}
 }
 
@@ -3060,7 +3062,7 @@ static void second_audio(const int16_t *p, size_t n)
 {
 	int16_t out[512 * 2];
 	size_t used = 0;
-	if (!p2_on() || diatom_audio_fast() || __atomic_load_n(&g_audio_warmup, __ATOMIC_ACQUIRE)) return;
+	if (!guest_on() || diatom_audio_fast() || __atomic_load_n(&g_audio_warmup, __ATOMIC_ACQUIRE)) return;
 	for (; n; n--, p += 2) {
 		if (!second_odd) {
 			second_last[0] = p[0];
@@ -3068,11 +3070,11 @@ static void second_audio(const int16_t *p, size_t n)
 		} else {
 			for (int j = 0; j < 2; j++)
 				out[2 * used + j] = (int16_t)(((int)p[j] + second_last[j]) / 2);
-			if (++used == 512) { p2_sound(out, used); used = 0; }
+			if (++used == 512) { guest_sound(out, used); used = 0; }
 		}
 		second_odd = !second_odd;
 	}
-	if (used) p2_sound(out, used);
+	if (used) guest_sound(out, used);
 }
 
 /* One linked game, two live displays. Browser mode publishes board 1
@@ -3081,11 +3083,11 @@ static void linked_picture(void)
 {
 	unsigned w, h, w0, h0;
 	size_t pitch, pitch0;
-	if (!p2_on() && !diatom_input_usb2()) return;
+	if (!guest_on() && !diatom_input_usb2()) return;
 	const uint8_t *right = g_core->zn_screen(1, &w, &h, &pitch);
 	if (!right || !w || !h || w > 240 || h > 160 || pitch < w * 2) return;
-	if (p2_on()) {
-		p2_frame(right, w, h, pitch, RETRO_PIXEL_FORMAT_RGB565);
+	if (guest_on()) {
+		guest_frame(right, w, h, pitch, RETRO_PIXEL_FORMAT_RGB565);
 		return;
 	}
 	const uint8_t *left = g_core->zn_screen(0, &w0, &h0, &pitch0);
@@ -3106,43 +3108,47 @@ static void linked_picture(void)
 	diatom_on_video(pair, w * 2, height, w * 4);
 }
 
-static void player2_set(bool on, uint32_t buttons, long players)
+/* An off is the named session's alone: a late one leaves the next session's
+ * guest where it is */
+static void guest_turn(bool on, const char *id, uint32_t buttons, long players)
 {
+	const bool its = guest_on() && !strcmp(id, guest_id());
+
 	if (g_phase != PHASE_RUNNING) on = false;
-	if (on && !p2_on()) p2_hardware(diatom_hw_active());
-	if (on != p2_on() && p2_set(on, buttons, players)) {
+	if (on && !guest_on()) guest_hardware(diatom_hw_active());
+	if ((on ? !its : its) && guest_set(on, id, buttons, players)) {
 		if (g_core && g_core->zn_audio) {
 			second_odd = false;
 			g_core->zn_audio(on ? second_audio : NULL);
 			if (on) linked_picture(); /* share the paused frame too */
 		}
 		if (on) {
-			printf("diatom: player 2 on, buttons 0x%04X, %u players\n",
-			       (unsigned)p2_buttons(), p2_players());
+			printf("diatom: guests on, buttons 0x%04X, %u players\n",
+			       (unsigned)guest_buttons(), guest_players());
 			/* The guest has port 1 now: Same Buttons goes, so it does
-			 * not come back by itself when the guest's player 2 stops.
+			 * not come back by itself when the guests stop.
 			 * Said by nothing: the launcher turned it off first (its
 			 * SETSAME on=0, answered), so this is only one owner kept */
 			if (diatom_input_usb2()) {
 				diatom_input_set_usb2(false);
-				printf("diatom: a USB pad is player 1: player 2's guest has port 1\n");
+				printf("diatom: a USB pad is player 1: a guest has port 1\n");
 				usb2_emit();
 			}
 			if (diatom_input_same()) {
 				diatom_input_set_same(false);
-				printf("diatom: same buttons off: player 2's guest has port 1\n");
+				printf("diatom: same buttons off: a guest has port 1\n");
 			}
 			guest_ports();
 		} else {
-			printf("diatom: player 2 off\n");
+			printf("diatom: guests off\n");
 		}
 		fflush(stdout);
 	}
-	player2_emit();
+	guest_emit(id);
 }
 
 /* Same Buttons (diatom.h's diatom_input_set_same), which the launcher's
- * in-game Player 2 row turns on and off over the paused game, for this play
+ * in-game Multiplayer row turns on and off over the paused game, for this play
  * of the game only */
 static void usb2_emit(void)
 {
@@ -3152,7 +3158,7 @@ static void usb2_emit(void)
 /* A USB pad as player 2, by the rules of Same Buttons below */
 static void usb2_set(bool on)
 {
-	if (g_phase != PHASE_RUNNING || p2_on()) on = false;
+	if (g_phase != PHASE_RUNNING || guest_on()) on = false;
 	if (on && !diatom_input_usb2() && !port_give(1, g_port0_dev)) {
 		printf("diatom: a USB pad as player 2 refused: the core has no port 1\n");
 		on = false;
@@ -3170,14 +3176,14 @@ static void same_emit(void)
 	diatom_proto_send("SAME\ton=%d", diatom_input_same() ? 1 : 0);
 }
 
-/* On only while a game runs, and never while a guest of player 2 has port
- * 1: refused then, as player 2's on=1 is between games. Port 1 is given port
+/* On only while a game runs, and never while a guest has port
+ * 1: refused then, as SETGUEST's on=1 is between games. Port 1 is given port
  * 0's device first, as the load gave port 0, so the core reads the same
  * controller there (the PlayStation's DualShock, not only a pad); a core
  * that says it has no port 1 cannot have it. */
 static void same_set(bool on)
 {
-	if (g_phase != PHASE_RUNNING || p2_on() || (g_core && g_core->zn_screen)) on = false;
+	if (g_phase != PHASE_RUNNING || guest_on() || (g_core && g_core->zn_screen)) on = false;
 	if (on && !diatom_input_same() && !port_give(1, g_port0_dev)) {
 		printf("diatom: same buttons refused: the core has no port 1\n");
 		on = false;
@@ -3339,8 +3345,8 @@ static bool state_plane_msg(const diatom_msg *m)
 		return true;
 	case DIATOM_MSG_SETFFWD:    g_ffwd_set = !g_temporary && m->on != 0; return true;
 	case DIATOM_MSG_SETSCREEN:  diatom_port_screen_again(); return true;
-	case DIATOM_MSG_PLAYER2:    player2_emit();      return true;
-	case DIATOM_MSG_SETPLAYER2: player2_set(m->on, m->buttons, m->players); return true;
+	case DIATOM_MSG_GUEST:    guest_emit(guest_id()); return true;
+	case DIATOM_MSG_SETGUEST: guest_turn(m->on, m->id, m->buttons, m->players); return true;
 	case DIATOM_MSG_SAME:       same_emit();         return true;
 	case DIATOM_MSG_SETSAME:    same_set(m->on != 0); return true;
 	case DIATOM_MSG_USB2:       usb2_emit();         return true;
@@ -3495,7 +3501,7 @@ static void bg_report(bool wait, bool apply)
 
 static bool game_msg(const diatom_msg *m)
 {
-	if (g_pair && (m->kind == DIATOM_MSG_RESET || m->kind == DIATOM_MSG_SETPLAYER2 ||
+	if (g_pair && (m->kind == DIATOM_MSG_RESET || m->kind == DIATOM_MSG_SETGUEST ||
 	    m->kind == DIATOM_MSG_SETUSB2 || m->kind == DIATOM_MSG_SETSAME)) {
 		diatom_proto_send("ERROR\tcode=%s", g_radio ? "radio" : "match");
 		return true;
@@ -3656,7 +3662,7 @@ static int step_proto_msg(bool *stop, diatom_msg *notice)
  * frame loop's. An OVERLAY ("2 cheats on") is kept in `notice` for the frame
  * loop's start: its time runs from when it is put up, and a Vulkan core's
  * boot is longer than that. The cheats and the second player are not for
- * here: RUN's cheats go in after this, and SETPLAYER2 is refused before
+ * here: RUN's cheats go in after this, and SETGUEST is refused before
  * RUNNING; the launcher sends both from the menu over a game. */
 static void take_waiting_lines(bool *stop, diatom_msg *notice)
 {
@@ -4824,7 +4830,7 @@ static bool last_time(const diatom_session *sn, double fps)
 
 		diatom_env_input_poll();
 		pad = diatom_env_input_state();
-		there = (pad | diatom_env_p2_pad() | diatom_env_pressed()) || levels != levels_was || diatom_env_sticks_pushed();
+		there = (pad | diatom_env_guest_pad() | diatom_env_pressed()) || levels != levels_was || diatom_env_sticks_pushed();
 		levels_was = levels;
 		/* A press that answers Auto Off's line skips nothing */
 		if (!idle_note_input(there, pad != 0) && (pad & ~was)) any = true;
@@ -6639,7 +6645,7 @@ static int run_session_inner(const diatom_session *sn)
 	 * DualShock's sticks read centered. */
 	g_port0_dev = sn->controller ? sn->controller : RETRO_DEVICE_JOYPAD;
 	if (!g_match) g_core->set_controller_port_device(0, g_port0_dev);
-	/* The guests' ports are set when player 2 first turns on (guest_ports),
+	/* The guests' ports are set when SETGUEST first turns on (guest_ports),
 	 * port 1 for Same Buttons when it first turns on (same_set) */
 	memset(g_port_dev, 0, sizeof g_port_dev);
 	/* But for a USB pad that is player 2 from the start */
@@ -6690,7 +6696,7 @@ static int run_session_inner(const diatom_session *sn)
 	 * game resumed at power-on comes before the launcher draws. Capacity 0
 	 * when it will not open, which turns rate control off. */
 	audio_rate = sound_rate(&si, &av);
-	p2_sound_rate(g_core->zn_audio ? 65536 / 2 : (unsigned)(audio_rate + 0.5));
+	guest_sound_rate(g_core->zn_audio ? 65536 / 2 : (unsigned)(audio_rate + 0.5));
 	if (audio_rate != av.timing.sample_rate)
 		printf("diatom: Super Game Boy timing: resampling from %.0f Hz, "
 		       "not the %.0f Hz announced\n", audio_rate, av.timing.sample_rate);
@@ -7452,7 +7458,7 @@ keys:
 		/* Player 2's presses keep the game awake too: in a game played in
 		 * turns, player 1 touches nothing for all of player 2's */
 		{
-			const bool down = buttons != 0 || diatom_env_p2_pad() != 0;
+			const bool down = buttons != 0 || diatom_env_guest_pad() != 0;
 			uint32_t own = DIATOM_BIT(DIATOM_BTN_MENU) | diatom_input_stick_keys(NULL);
 			const uint32_t pressed = diatom_env_pressed();
 			const unsigned levels = diatom_levels_presses();
@@ -8117,9 +8123,9 @@ keys:
 	autorate_end();
 	diatom_port_fast_clock(false, false);
 	diatom_port_power(DIATOM_POWER_FULL);
-	/* And player 2's file goes now, before EXIT, so it is gone by the time
-	 * the launcher hears the game end (player2.h) */
-	p2_set(false, 0, 0);
+	/* And the guests' file goes now, before EXIT, so it is gone by the time
+	 * the launcher hears the game end (guest.h) */
+	guest_set(false, "", 0, 0);
 	/* Same Buttons is this play's alone, and who a USB pad is */
 	diatom_input_set_same(false);
 	diatom_input_set_usb2(false);
@@ -8344,8 +8350,8 @@ static int run_session(const diatom_session *sn)
 	}
 	g_clip_game = sn->clip != NULL;
 	diatom_vk_allow(!sn->no_vulkan);
-	/* Off for every game until the launcher asks (player2.h) */
-	p2_set(false, 0, 0);
+	/* Off for every game until the launcher asks (guest.h) */
+	guest_set(false, "", 0, 0);
 	diatom_input_set_same(false);
 	diatom_input_set_usb2(false);
 	const char *old_system = g_policy.system_dir, *old_save = g_policy.save_dir;

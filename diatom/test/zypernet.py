@@ -55,7 +55,7 @@ class Side:
         self.sock, self.link, self.pad, self.fb = (self.home / n for n in ('d.sock', 'play.sock', 'pad.log', 'd.fb'))
         self.log = self.home / 'log'
         full = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_RENDER_DRIVER='software', SDL_AUDIODRIVER='dummy',
-                    DIATOM_DESKFB=str(self.fb), DIATOM_SURFACE='640x480', DIATOM_P2_SHARE=str(self.home / 'p2'),
+                    DIATOM_DESKFB=str(self.fb), DIATOM_SURFACE='640x480', DIATOM_GUEST_SHARE=str(self.home / 'guest'),
                     STUBCORE_NAME=names.get(system, ''), STUBCORE_INPUT_LOG=str(self.pad), STUBCORE_PORTS='2',
                     STUBCORE_SAVE='128', STUBCORE_SAVE_WRITE='8:42', STUBCORE_INIT_LOG=str(self.home / 'inits'))
         if n64:
@@ -285,7 +285,7 @@ def plays(system, ours, theirs, expected):
         until(lambda: a.last() == expected, f'{expected} in {system}')
         b.ran()
         # Nothing here alone may touch the game, and what is refused is said
-        for line in ('RESET', 'SETPLAYER2\ton=1\tbuttons=0x01FD\tplayers=2', 'SETUSB2\ton=1', 'SETSAME\ton=1'):
+        for line in ('RESET', 'SETGUEST\tid=0123456789abcdef\ton=1\tbuttons=0x01FD\tplayers=2', 'SETUSB2\ton=1', 'SETSAME\ton=1'):
             assert a.ask(line, 'ERROR') == 'ERROR\tcode=match', line
         for line in (f'SAVE\tpath={a.cards}/s', f'LOAD\tpath={a.cards}/s', 'SETOPT\tkey=stubcore_probe\tvalue=no'):
             assert a.ask(line, 'ERROR') == 'ERROR\tcode=temporary', line

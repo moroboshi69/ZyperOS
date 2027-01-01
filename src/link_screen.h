@@ -10,7 +10,7 @@
 #include "link.h"
 #include "panel.h"
 
-/* What a shot shows (--link KIND), made up as Player 2's (--player2) */
+/* What a shot shows (--link KIND), made up as Multiplayer's (--seat) */
 typedef enum {
 	LINK_SHOT_TILES, LINK_SHOT_NO_ADAPTER, LINK_SHOT_STARTING, LINK_SHOT_WAITING,
 	LINK_SHOT_LOOKING, LINK_SHOT_FOUND, LINK_SHOT_JOINING, LINK_SHOT_LINKED,

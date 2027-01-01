@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-#include "multiplayer.h"
-#include "spawn.h"
-#include "design.h"
-#include "zypernet/door.h"
+#include "session.h"
+#include "../../design.h"
+#include "../../spawn.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -14,8 +13,39 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/socket.h>
-#include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
+
+/* The program's time to go on SIGTERM, then SIGKILL, and as long again */
+#define GO_MS 1000
+
+static void sys_signal(long pid, int sig) { kill((pid_t)pid, sig); }
+
+static unsigned sys_now(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (unsigned)((uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u);
+}
+
+static void sys_sleep(unsigned ms)
+{
+	const struct timespec t = { ms / 1000, (long)(ms % 1000) * 1000000L };
+
+	nanosleep(&t, NULL);
+}
+
+static bool sys_random(void *out, size_t n)
+{
+	int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return false;
+	const bool ok = read(fd, out, n) == (ssize_t)n;
+	close(fd);
+	return ok;
+}
+
+mp_system_calls mp_sys = { spawn_talk, sys_signal, spawn_ended, sys_now, sys_sleep, sys_random, NULL };
 
 const mp_profile *mp_system(const char *tag)
 {
@@ -63,15 +93,73 @@ static bool tell(mp_session *s, const char *data, size_t n)
 	return false;
 }
 
+bool mp_new_id(char id[MP_ID + 1])
+{
+	unsigned char b[MP_ID / 2];
+
+	id[0] = 0;
+	if (!mp_sys.random(b, sizeof b)) return false;
+	for (size_t i = 0; i < sizeof b; i++) snprintf(id + 2 * i, 3, "%02x", b[i]);
+	return true;
+}
+
+/* The program with the session's own arguments, and its ID behind them */
+static bool start(mp_session *s, char **args, int n)
+{
+	args[n++] = (char *)"--session";
+	args[n++] = s->id;
+	args[n] = NULL;
+	if (s->phone && mp_sys.free_port) mp_sys.free_port();
+	if ((s->pid = mp_sys.spawn(args, &s->fd)) < 0) {
+		s->pid = 0;
+		return false;
+	}
+	s->stage = MP_WAIT;
+	return true;
+}
+
+/* On the handheld's own hotspot and on the cable nobody else can open the
+ * page. On the network it asks who comes, and goes on with this game's key,
+ * PIN and count where it has them. */
+bool mp_begin_stream(mp_session *s, const mp_stream *to)
+{
+	char *args[24], line[DOOR_LINE + 8];
+	const bool again = to->way == ZN_WAY_NETWORK && to->door && *to->door;
+	int n = 0;
+
+	*s = (mp_session){ .fd = -1, .stage = MP_ERROR, .host = true, .phone = true, .streamed = true, .way = to->way };
+	if (strlen(to->id) != MP_ID || strlen(to->self) >= sizeof s->ip) return false;
+	strcpy(s->id, to->id);
+	strcpy(s->ip, to->self);
+	args[n++] = (char *)to->exe;
+	args[n++] = (char *)"--browser";
+	args[n++] = (char *)"--bind";  args[n++] = s->ip;
+	args[n++] = (char *)"--share"; args[n++] = (char *)to->share;
+	args[n++] = (char *)"--web";   args[n++] = (char *)to->web;
+	args[n++] = (char *)"--lang";  args[n++] = (char *)(to->lang && *to->lang ? to->lang : "en");
+	args[n++] = (char *)"--theme"; args[n++] = (char *)to->theme;
+	if (again || to->way != ZN_WAY_NETWORK) {
+		args[n++] = (char *)(again ? "--again" : "--open");
+		args[n++] = (char *)"1";
+	}
+	if (!start(s, args, n)) return false;
+	if (!again) return true;
+	snprintf(line, sizeof line, "DOOR %s\n", to->door);
+	const bool ok = tell(s, line, strlen(line));
+	memset(line, 0, sizeof line);
+	return ok;
+}
+
 bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *tag, const char *rom,
                       const char *self, const char *peer, mp_library write_index, void *ctx, const mp_route *route)
 {
 	int n = 0;
-	char exe[1024], core[1024], cores[1024], library[128], *args[24];
+	char exe[1024], core[1024], cores[1024], library[128], *args[28];
 	*s = (mp_session){ .fd = -1, .stage = MP_ERROR, .host = host, .profile = mp_system(tag) };
 	s->nearby = route && route->nearby;
 	s->internet = route && route->relay;
 	s->phone = route && route->web;
+	if (s->phone) s->way = route->way;
 	if (s->phone && (!host || s->nearby || s->internet || (peer && *peer) ||
 	    !s->profile || s->profile->transport != MP_RADIO)) return false;
 	if (s->internet && (s->nearby || (!host && (!route->invite || strlen(route->invite) != 8 ||
@@ -79,6 +167,7 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
 	if (!self || !*self || (host && !rom) || (rom && !mp_supported(tag, rom)) ||
 	    !path(exe, sizeof exe, root, "zypernet") || !path(cores, sizeof cores, root, "cores") ||
 	    (host && !core_path(core, sizeof core, root, s->profile))) return false;
+	if (!mp_new_id(s->id)) return false;
 	strcpy(s->dir, "/tmp/zypernet.XXXXXX");
 	if (!mkdtemp(s->dir)) { s->dir[0] = 0; return false; }
 	args[n++] = exe;
@@ -96,7 +185,7 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
 		strcpy(s->ip, self);
 		args[n++] = "--web"; args[n++] = (char *)route->web;
 		args[n++] = "--lang"; args[n++] = (char *)(route->lang ? route->lang : "en");
-		if (route->open) { args[n++] = "--open"; args[n++] = "1"; }
+		if (route->way != ZN_WAY_NETWORK) { args[n++] = "--open"; args[n++] = "1"; }
 	} else {
 		args[n++] = host ? "--core" : "--cores"; args[n++] = host ? core : cores;
 		if (rom) { args[n++] = "--system"; args[n++] = (char *)tag; }
@@ -110,10 +199,7 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
 		if (close(file) || !ok) return false;
 		args[n++] = "--library"; args[n++] = library;
 	}
-	args[n] = NULL;
-
-	if ((s->pid = spawn_talk(args, &s->fd)) < 0) { s->pid = 0; return false; }
-	s->stage = MP_WAIT;
+	if (!start(s, args, n)) return false;
 	if (s->internet && !host) {
 		char line[10];
 		snprintf(line, sizeof line, "%.8s\n", route->invite);
@@ -180,7 +266,11 @@ static bool secure_url(mp_session *s, const char *said)
  * select a file path, start a command or stand in for a player's consent. */
 static void line(mp_session *s, const char *msg)
 {
-	if (!strncmp(msg, "ERROR ", 6)) {
+	if (s->id[0] && !s->known) {
+		/* Its first line: this session's program, and no other one */
+		s->known = !strncmp(msg, "SESSION ", 8) && !strcmp(msg + 8, s->id);
+		if (!s->known) fail(s, MP_FAILED);
+	} else if (!strncmp(msg, "ERROR ", 6)) {
 		const char *why = msg + 6;
 		fail(s, !strcmp(why, "declined") ? MP_DECLINED :
 		        !strcmp(why, "core") || !strcmp(why, "incompatible") ? MP_INCOMPATIBLE :
@@ -212,10 +302,12 @@ static void line(mp_session *s, const char *msg)
 		mp_address(s, NULL, addr, sizeof addr);
 		snprintf(s->url, sizeof s->url, "%s/play/#%.*s", addr, DOOR_KEY, msg + 5);
 		memcpy(s->pin, msg + 6 + DOOR_KEY, DOOR_PIN);
+		if (s->streamed) memcpy(s->door, msg + 5, DOOR_LINE);
 		s->stage = MP_SCAN;
 	} else if (s->phone && !strncmp(msg, "WRONG ", 6)) {
+		if (s->door[0]) s->door[DOOR_LINE - 2] = msg[6];
 		if (atoi(msg + 6) >= DOOR_MAX) memset(s->pin, 0, sizeof s->pin);
-	} else if (s->phone && s->stage == MP_SCAN && !strcmp(msg, "JOINED")) {
+	} else if (s->phone && !s->streamed && s->stage == MP_SCAN && !strcmp(msg, "JOINED")) {
 		s->stage = MP_CHECK;
 	} else if (s->phone && (s->stage == MP_CHECK || s->stage == MP_SEND || s->stage == MP_TRANSFER) && !strcmp(msg, "LEFT")) {
 		/* Gone before the host's YES was read: the next browser may come.
@@ -300,26 +392,39 @@ static void line(mp_session *s, const char *msg)
 	} else fail(s, MP_FAILED);
 }
 
-void mp_poll(mp_session *s)
+/* True when there was something to read */
+static bool hear(mp_session *s)
 {
 	/* READY can span the solo game's save. An EOF or ERROR during
-	 * that handoff still invalidates the launch. The fd is nonblocking. */
-	if (s->fd < 0 || s->stage == MP_ERROR) return;
+	 * that handoff still invalidates the launch. The fd is nonblocking.
+	 * A streamed game's wrong PINs count after a failure too. */
+	if (s->fd < 0 || (s->stage == MP_ERROR && !s->streamed)) return false;
 	char buf[512];
 	ssize_t n = read(s->fd, buf, sizeof buf);
-	if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return;
-	if (n <= 0) { fail(s, MP_NETWORK); return; }
+	if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return false;
+	if (n <= 0) {
+		/* How it ended says whether the game was over (mp_gone) */
+		if (s->streamed) {
+			close(s->fd);
+			s->fd = -1;
+		} else fail(s, MP_NETWORK);
+		return false;
+	}
 	for (ssize_t i = 0; i < n; i++) {
-		if (!buf[i] || s->used + 1 >= sizeof s->input) { fail(s, MP_FAILED); return; }
+		if (!buf[i] || s->used + 1 >= sizeof s->input) { fail(s, MP_FAILED); break; }
 		if (buf[i] == '\n') {
 			s->input[s->used] = 0;
 			line(s, s->input);
 			if (s->phone) memset(s->input, 0, sizeof s->input);
 			s->used = 0;
-			if (s->stage == MP_ERROR) return;
+			if (s->stage == MP_ERROR && !s->streamed) break;
 		} else s->input[s->used++] = buf[i];
 	}
+	if (s->phone) memset(buf, 0, sizeof buf);
+	return true;
 }
+
+void mp_poll(mp_session *s) { hear(s); }
 
 bool mp_pick(mp_session *s)
 {
@@ -366,26 +471,55 @@ bool mp_command(const mp_session *s, const char *root, mp_launch *run)
 	       path(run->socket, sizeof run->socket, s->dir, "play.sock");
 }
 
+void mp_leave(mp_session *s)
+{
+	if (s->pid <= 0 || s->left_at) return;
+	mp_sys.signal(s->pid, SIGTERM);
+	s->left_at = mp_sys.now();
+	if (!s->left_at) s->left_at = 1;
+}
+
+bool mp_gone(mp_session *s, int *status)
+{
+	if (s->pid > 0 && !mp_sys.ended(s->pid, status)) return false;
+	s->pid = 0;
+	return true;
+}
+
 void mp_end(mp_session *s)
 {
 	/* Give a waiting browser the reason for leaving. The broker emits
 	 * its final status after sending the close frame. Never wait on
 	 * a browser round trip or on a game which has already started. */
-	if (s->phone && s->fd >= 0 && (s->stage == MP_SEND || s->stage == MP_LOBBY) &&
+	if (s->phone && !s->streamed && s->fd >= 0 && (s->stage == MP_SEND || s->stage == MP_LOBBY) &&
 	    tell(s, "NO\n", 3) && s->pid > 0) {
 		struct pollfd p = { s->fd, POLLIN, 0 };
 		(void)poll(&p, 1, 60);
 	}
+	/* Only our own unreaped child. SIGTERM cancels a pending accept or TLS
+	 * read. A streamed game's line stays open until then: its last count of
+	 * wrong PINs can come with the end. */
+	if (!s->streamed && s->fd >= 0) { close(s->fd); s->fd = -1; }
+	mp_leave(s);
+	int status;
+	bool killed = false;
+	for (unsigned since = s->left_at; !mp_gone(s, &status); mp_sys.sleep(10)) {
+		if (mp_sys.now() - since < GO_MS) continue;
+		if (killed) {
+			fprintf(stderr, "multiplayer: ZyperNet did not go on SIGKILL either\n");
+			s->pid = 0;
+			break;
+		}
+		fprintf(stderr, "multiplayer: ZyperNet did not go on SIGTERM\n");
+		mp_sys.signal(s->pid, SIGKILL);
+		killed = true;
+		since = mp_sys.now();
+	}
+	while (hear(s)) {}
+	if (s->fd >= 0) { close(s->fd); s->fd = -1; }
 	memset(s->pin, 0, sizeof s->pin);
 	memset(s->url, 0, sizeof s->url);
 	memset(s->secure, 0, sizeof s->secure);
-	if (s->fd >= 0) { close(s->fd); s->fd = -1; }
-	if (s->pid > 0) {
-		/* Only our own unreaped child. Cancel a pending accept or TLS read. */
-		kill((pid_t)s->pid, SIGTERM);
-		while (waitpid((pid_t)s->pid, NULL, 0) < 0 && errno == EINTR) {}
-		s->pid = 0;
-	}
 	if (*s->dir) {
 		static const char *const files[] = { "play.sock", "library" };
 		char file[128];

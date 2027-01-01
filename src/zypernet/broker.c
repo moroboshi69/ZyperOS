@@ -2,7 +2,8 @@
 /* One session: with another handheld (--host, --join), or with a browser
  * (--browser) that plays the game shared at --share (stream.h) or a DS of its
  * own (ds.h). The launcher supplies only local paths and keeps stdin open.
- * WAIT, PAIR digits, TITLE name, SEND/TAKE bytes, READY system. What a browser
+ * Its first line is SESSION and the ID of --session, which the share of a
+ * running game has too. Then WAIT, PAIR digits, TITLE name, SEND/TAKE bytes, READY system. What a browser
  * session says first is in web.h. PAIR and SEND/TAKE require explicit
  * approval. LOBBY is the verified start barrier. The private directory and the
  * Diatom process belong to the launcher. No persistent keys or saves. */
@@ -12,6 +13,7 @@
 #include "radio.h"
 #include "door.h"
 #include "ds.h"
+#include "gameshare.h"
 #include "stream.h"
 #include "room.h"
 #include "cartridge.h"
@@ -44,7 +46,7 @@ enum { ROOMS = 4, PORT = 56396, SETUP_MS = 120000, FIND_MS = 1000, PROBE = 16, T
 
 static struct {
 	bool host, nearby, browser, open, again, explicit_port;
-	const char *web, *lang, *label, *theme, *share;
+	const char *web, *lang, *label, *theme, *share, *session;
 	const char *relay;
 	const char *dir, *rom, *core, *cores, *library;
 	unsigned system, port;
@@ -778,6 +780,7 @@ static bool arguments(int argc, char **argv)
 		else if (cfg.browser && !strcmp(key, "--share")) cfg.share = v;
 		else if (cfg.browser && !strcmp(key, "--open") && !strcmp(v, "1")) cfg.open = true;
 		else if (cfg.browser && !strcmp(key, "--again") && !strcmp(v, "1")) cfg.again = true;
+		else if (!strcmp(key, "--session") && strlen(v) == ZN_SHARE_ID) cfg.session = v;
 		else if (!strcmp(key, "--dir")) cfg.dir = v;
 		else if (!strcmp(key, "--core")) cfg.core = v;
 		else if (!strcmp(key, "--cores")) cfg.cores = v;
@@ -836,7 +839,7 @@ static const char *browser(void)
 	const char *error;
 
 	if (!door()) return "config";
-	if (cfg.share) return stream_serve(page, cfg.share);
+	if (cfg.share) return stream_serve(page, cfg.share, cfg.session);
 	if ((error = radio_cartridge_local(cfg.dir, cfg.rom, &game.cart, &game.size, digest))) return error;
 	display_title(label);
 	return ds_serve(page, &game);
@@ -873,7 +876,11 @@ int main(int argc, char **argv)
 	signal(SIGTERM, cancel);
 	signal(SIGINT, cancel);
 	atexit(cleanup);
-	const char *error = arguments(argc, argv) ? run() : "config";
+	const char *error = "config";
+	if (arguments(argc, argv)) {
+		if (cfg.session) printf("SESSION %s\n", cfg.session);
+		error = run();
+	}
 	peer_close();
 	if (error) printf("ERROR %s\n", error);
 	return error != NULL;

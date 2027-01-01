@@ -793,8 +793,8 @@ def quick_settings(h):
                   "has been seen on a real one")
 
 
-def player2(h):
-    return yes() if h.v("player2") else lacks(h, "player2", "not built and tried on it")
+def guests(h):
+    return yes() if h.v("guests") else lacks(h, "guests", "not built and tried on it")
 
 
 def link_wifi(h):
@@ -1693,7 +1693,7 @@ ROWS = [
         hotspot, ["part:hostapd", "pkg:HOSTAPD", "pkg:RTL8188EU"],
         add="`hostapd` with nl80211 in its image (`board/zyperos/zyperos.config` has it for the Rockchip "
             "images; an A133 image's defconfig names it)",
-        check="`make check-captive`, `make check-p2`",
+        check="`make check-captive`, `make check-zypernet-seats`",
         guide="wi-fi-file-transfer-with-no-network"),
     row("Connections", "Bluetooth",
         "Yes where the profile's `bluetooth` is true",
@@ -1714,21 +1714,21 @@ ROWS = [
         guide="bluetooth",
         needs=[("usb_bluetooth", needs_pkg("BLUEZ5_UTILS"), "Bluetooth from an adapter, and no `bluez5_utils` in its image")]),
     row("Connections", "NES Player 2",
-        "Yes where the profile's `player2` is true (built and tried on it)",
-        player2, ["player2"],
-        add="the profile's `player2` once it is tried",
-        check="`make check-p2`, `make check-zypernet-stream`",
+        "Yes where the profile's `guests` is true (built and tried on it)",
+        guests, ["guests"],
+        add="the profile's `guests` once it is tried",
+        check="`make check-zypernet-seats`, `make check-zypernet-stream`",
         guide="player-2"),
     row("Connections", "Super Nintendo Player 2",
-        "Yes where NES Player 2 is (the profile's `player2`) and a Super Nintendo game was played with a phone on it",
-        player2, ["player2"],
-        add="nothing beside NES Player 2: both of its cores are in `src/p2.c`'s list; a game played with a phone on it",
-        check="`make check-p2`, `make check-zypernet-stream`, `make check-play`",
+        "Yes where NES Player 2 is (the profile's `guests`) and a Super Nintendo game was played with a phone on it",
+        guests, ["guests"],
+        add="nothing beside NES Player 2: both of its cores are in `src/zypernet/launcher/seats.c`'s list; a game played with a phone on it",
+        check="`make check-zypernet-seats`, `make check-zypernet-stream`, `make check-play`",
         guide="player-2", since="1.1.3"),
     row("Connections", "Nintendo 64 Player 2 video",
         "The image includes GPU frame capture and the phone controller server. Video requires a game frame up to 640 × 480",
-        lambda h: player2(h) if h.v("gpu_frames") else gpu_frames(h),
-        ["player2", "gpu_frames"],
+        lambda h: guests(h) if h.v("gpu_frames") else gpu_frames(h),
+        ["guests", "gpu_frames"],
         add="GPU frames and Player 2 for the handheld",
         check="`make check-zypernet`, `make check-play` and `make -C diatom check-gpu-stream`",
         guide="nintendo-64-multiplayer"),

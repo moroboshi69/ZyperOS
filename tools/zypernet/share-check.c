@@ -175,33 +175,32 @@ static void too_big_refused(void)
 	free(b);
 }
 
-/* diatom/test/player2.py, tools/zypernet/stream-check.py and tools/play-check.py map the
+/* diatom/test/guest.py, tools/zypernet/stream-check.py and tools/play-check.py map the
  * file and read it by these offsets */
 static void layout(void)
 {
 	CHECK(sizeof(zn_share_head) <= ZN_SHARE_HEAD);
 	CHECK(ZN_SHARE_SLOT_BYTES == 640u * 480u * 4u);
 	CHECK(ZN_SHARE_GUESTS == 3 && ZN_SHARE_PLAYERS_MAX == 4);
-	CHECK(offsetof(zn_share_head, frame) == 12);
-	CHECK(offsetof(zn_share_head, players) == 16);
-	CHECK(offsetof(zn_share_head, buttons) == 20);
-	CHECK(offsetof(zn_share_head, pad) == 24);
-	CHECK(offsetof(zn_share_head, pad_beat) == 36);
-	CHECK(offsetof(zn_share_head, guests) == 40);
-	CHECK(offsetof(zn_share_head, slot) == 44);
-	CHECK(offsetof(zn_share_head, sound_rate) == 92 && offsetof(zn_share_head, sound_at) == 96);
-	CHECK(offsetof(zn_share_head, demand) == 100 && offsetof(zn_share_head, input) == 104);
+	CHECK(offsetof(zn_share_head, id) == 8 && sizeof ((zn_share_head *)0)->id == ZN_SHARE_ID);
+	CHECK(offsetof(zn_share_head, latest) == 24 && offsetof(zn_share_head, frame) == 28);
+	CHECK(offsetof(zn_share_head, players) == 32);
+	CHECK(offsetof(zn_share_head, buttons) == 36);
+	CHECK(offsetof(zn_share_head, beat) == 40);
+	CHECK(offsetof(zn_share_head, guests) == 44);
+	CHECK(offsetof(zn_share_head, slot) == 48);
+	CHECK(offsetof(zn_share_head, sound_rate) == 96 && offsetof(zn_share_head, sound_at) == 100);
+	CHECK(offsetof(zn_share_head, demand) == 104 && offsetof(zn_share_head, input) == 108);
+	CHECK(offsetof(zn_share_head, stick) == 120 && offsetof(zn_share_head, flags) == 132);
+	CHECK(offsetof(zn_share_head, video_interval_us) == 136);
 }
 
 static void pad_edges(void)
 {
 	zn_share_head *hd = fresh();
 
-	hd->pad[0] = 8;
-	CHECK(zn_share_pad_take(hd, 0) == 8); /* legacy daemon */
-	hd->demand = ZN_SHARE_INPUT;
 	zn_share_pad_put(hd, 0, 0, 1);       /* press and release in one read */
-	CHECK(hd->pad[0] == 0 && zn_share_pad_take(hd, 0) == 1 && !zn_share_pad_take(hd, 0));
+	CHECK((hd->input[0] & 0xffffu) == 0 && zn_share_pad_take(hd, 0) == 1 && !zn_share_pad_take(hd, 0));
 	zn_share_pad_put(hd, 0, 8, 8);
 	zn_share_pad_put(hd, 0, 1, 1);
 	CHECK(zn_share_pad_take(hd, 0) == 9 && zn_share_pad_take(hd, 0) == 1);
@@ -211,16 +210,16 @@ static void pad_edges(void)
 	zn_share_pad_put(hd, 0, 1, 1);
 	zn_share_pad_put(hd, 1, 8, 8);
 	zn_share_pad_clear(hd, 0);
-	CHECK(!hd->pad[0] && !zn_share_pad_take(hd, 0) && zn_share_pad_take(hd, 1) == 8);
+	CHECK(!hd->input[0] && !zn_share_pad_take(hd, 0) && zn_share_pad_take(hd, 1) == 8);
 	free(hd);
 }
 
-/* The rule for what SETPLAYER2 asks, which Diatom applies and ZyperNet and the
+/* The rule for what SETGUEST asks, which Diatom applies and ZyperNet and the
  * feed apply again to what they read */
 static void buttons_and_players(void)
 {
 	CHECK(zn_share_buttons(ZN_SHARE_N64) == 0xfdfbu);
-	CHECK(offsetof(zn_share_head, stick) == 116 && offsetof(zn_share_head, flags) == 128);
+	CHECK(offsetof(zn_share_head, stick) == 120 && offsetof(zn_share_head, flags) == 132);
 	CHECK(ZN_SHARE_PAD_MASK == 0x01FDu && ZN_SHARE_PAD_CEILING == 0x0FFFu);
 	CHECK((ZN_SHARE_PAD_MASK & ~ZN_SHARE_PAD_CEILING) == 0);
 	CHECK(zn_share_buttons(0) == ZN_SHARE_PAD_MASK);

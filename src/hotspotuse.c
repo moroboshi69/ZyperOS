@@ -17,7 +17,7 @@ bool hotspot_acquire(hotspot_user user)
 	} else {
 		if (state != HOTSPOT_UP && state != HOTSPOT_STARTING) return false;
 		if (users & user) return true;
-		if (user != HOT_WATCH && (users & (HOT_PLAYER | HOT_FILES))) return false;
+		if (user != HOT_WATCH && (users & (HOT_ZYPERNET | HOT_FILES))) return false;
 	}
 	users |= user;
 	return true;

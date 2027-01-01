@@ -104,7 +104,7 @@ const device_profile device_profile_brickpro = {
 	/* brick-pad's gain for each stick direction, in sysfs as the R36S's
 	 * joypad has them (src/device/rocknix_sticks.c reads both) */
 	.stick_gains = true,
-	.player2 = true,
+	.guests = true,
 	/* The Link Cable over Wi-Fi and over one USB-C cable, as the Brick's:
 	 * the Brick's image (its kernel's USB host, usbrole), and a tree that
 	 * includes the Brick's and leaves its USB as it is, which TrimUI's own

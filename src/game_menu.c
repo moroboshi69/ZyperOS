@@ -345,14 +345,14 @@ int gm_tab_rows(const gm_ui *u, gm_tab t, gm_row *ids)
 	return n;
 }
 
-const char *gm_multiplayer_value(p2_choice c, p2_state st)
+const char *gm_multiplayer_value(zn_seat c, zn_browser_state st)
 {
 	switch (c) {
-	case P2_CHOICE_PHONE:
-		return T(st == P2_CONNECTED ? S_PLAYER2_CONNECTED : st == P2_WAITING ? S_PLAYER2_WAITING : S_MENU_OFF_TITLE);
-	case P2_CHOICE_SAME: return T(S_MULTIPLAYER_TURNS);
-	case P2_CHOICE_USB:  return T(S_MULTIPLAYER_CONTROLLER);
-	case P2_CHOICE_OFF:  break;
+	case ZN_SEAT_BROWSER:
+		return T(st == ZN_BROWSER_CONNECTED ? S_PLAYER2_CONNECTED : st == ZN_BROWSER_WAITING ? S_PLAYER2_WAITING : S_MENU_OFF_TITLE);
+	case ZN_SEAT_SAME: return T(S_MULTIPLAYER_TURNS);
+	case ZN_SEAT_USB:  return T(S_MULTIPLAYER_CONTROLLER);
+	case ZN_SEAT_OFF:  break;
 	}
 	return T(S_MENU_OFF_TITLE);
 }

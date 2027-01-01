@@ -37,7 +37,7 @@ typedef struct gm_ctx {
 	gm_bufs      bufs;
 	menu_style   st;
 	bool         resume;
-	unsigned     p2_joins; /* before this pass of the Game tab ticks Player 2 */
+	unsigned     joins; /* zn_joins before this pass of the Game tab ticks ZyperNet */
 	/* Over your PICO-8: a Display mode picked and agreed to, so the menu
 	 * ends with PORT_MENU_RESTART (port_restart_ask) */
 	bool         restart;

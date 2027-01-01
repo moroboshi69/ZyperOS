@@ -1429,8 +1429,8 @@ bool plat_resident_sync_line(const char *prefix, char *out, size_t n, int timeou
 	if (dsock < 0) return false;
 	for (;;) {
 		/* Past the time, and with 0 from the start, only the lines that are
-		 * waiting already: Player 2's start reads an old answer away so
-		 * (p2.c). A paused Diatom says nothing unasked, so they are few; the
+		 * waiting already: SETSAME's start reads an old answer away so
+		 * (seats.c). A paused Diatom says nothing unasked, so they are few; the
 		 * count only bounds the loop. */
 		left = timeout_ms - (int)(SDL_GetTicks() - t0);
 		if (left <= 0 && ++late > 64) break;

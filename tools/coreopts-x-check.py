@@ -22,8 +22,8 @@ Game Boy's Gambatte, the Link Cable's core. As every handheld in
 config/handhelds, for each page: a game runs, MENU opens the in-game menu, Down to the page's
 row and A opens the page (the Link Cable by the Multiplayer row's list); B there goes back to the menu, the game still
 paused; A opens it again and X closes it and ends the game as Quit does,
-back on the shelf. The NES has Multiplayer on every handheld, whatever its profile's .player2
-says (src/p2.c). The Link Cable as the Pixel 2 alone: desk mode is the
+back on the shelf. The NES has Multiplayer on every handheld, whatever its profile's .guests
+says (src/zypernet/launcher/seats.c). The Link Cable as the Pixel 2 alone: desk mode is the
 USB-C cable's joiner there (ZYPEROS_DESK_LINK_CABLE=1), and the Brick's
 row is quiet with no Wi-Fi adapter, so it never opens. Each step reads the
 screen and focus (desk state) and the launcher's and Diatom's logs. Skips

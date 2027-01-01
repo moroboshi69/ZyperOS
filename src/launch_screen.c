@@ -105,6 +105,7 @@
 #include "ui.h"
 #include "uisound.h"
 #include "update_screen.h"
+#include "zypernet/launcher/browser.h"
 #include "zyperdraw.h"
 #include "levels.h"
 #include "lidrun.h"
@@ -1788,9 +1789,9 @@ static void game_hand_over(app *a, int o, const system_cfg *s, const char *romfi
 		snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%sframerate=30",
 		         keys[0] ? "\t" : "");
 	/* Who a pad on the USB port plays as from the start (src/outpad.h's
-	 * OUTPAD_PLAYER, src/p2.h's p2_usb_run_key) */
+	 * OUTPAD_PLAYER, src/zypernet/launcher/seats.h's zn_usb_run_key) */
 	{
-		const char *up = p2_usb_run_key(s->tag);
+		const char *up = zn_usb_run_key(s->tag);
 
 		if (up[0] && strlen(keys) + strlen(up) + 2 <= sizeof keys)
 			snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%s%s",
@@ -2671,8 +2672,8 @@ static void launch_on_run(app *a, bool *clean_stop)
 			 * Player 2 goes with it: ZyperNet, Diatom's share, and the hotspot,
 			 * with the Wi-Fi the player had on its way back (hotend.h), or
 			 * the cable's link as it was. */
-			p2_game_over();          /* before the panel's tick: nothing more is said */
-			p2_stop();
+			zn_game_over();          /* before the panel's tick: nothing more is said */
+			zn_browser_stop();
 			/* And the Link Cable: bye to the other handheld, and this
 			 * one's Wi-Fi back as it was */
 			link_game_end(a);
@@ -3062,8 +3063,8 @@ static clip_end launch_clip_run(app *a, int own, const game_entry *g, const char
 		}
 		dlq_game(false);
 		screen_shader_apply();
-		p2_game_over();
-		p2_stop();
+		zn_game_over();
+		zn_browser_stop();
 	}
 	died = sent && (plat_resident_crashed() || !plat_resident_ready());
 	if (died && !plat_run_power_pressed() && !plat_terminating()) {

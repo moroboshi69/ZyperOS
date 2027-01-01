@@ -129,7 +129,7 @@ Run the checks from the repository root.
 ```sh
 make check-zypernet check-zypernet-stream check-play check-zypernet-codec check-zypernet-picture check-zypernet-share check-zypernet-sound check-zypernet-pad
 make -C diatom all stub
-make -C diatom check-player2 check-samebuttons check-copies
+make -C diatom check-guest check-samebuttons check-copies
 ZN_CODEC_SIZES=1 make check-zypernet-codec
 ```
 

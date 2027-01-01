@@ -315,11 +315,11 @@ void     diatom_env_pad_forget(void);
  * screens.h, in the whole frame's -0x7fff..0x7fff. See env.c. */
 void diatom_env_pointer(bool down, int16_t x, int16_t y);
 
-/* Every guest's pad as ports 1 to 3 answered it this frame (player2.h),
- * ORed: the system's bits, 0 while player 2 is off or ZyperNet's beat has
+/* Every guest's pad as ports 1 to 3 answered it this frame (guest.h),
+ * ORed: the system's bits, 0 while no guest is on or ZyperNet's beat has
  * stopped. For the idle timer, since a guest pressing is somebody being
  * there too. */
-uint32_t diatom_env_p2_pad(void);
+uint32_t diatom_env_guest_pad(void);
 
 /* Silence a core's DEBUG/INFO chatter once a game is running, and log each of
  * its warnings only the first time. See core_log in env.c for the measurements
@@ -464,13 +464,13 @@ typedef enum {
 	 * = dpad | plain | toggle | toggle-stick | off; answered STICK on=1|0 */
 	DIATOM_MSG_SETLSTICK,  /* the left stick as the d-pad too, from now:
 	 * `lstick` = dpad, or anything else for off (RUN's key); no answer */
-	/* Guest players, NES player 2 first (player2.h): the frames out and
+	/* Guest players (guest.h): the frames out and
 	 * the guests' buttons in, through a file ZyperNet maps too. Only while a
 	 * game is loaded. */
-	DIATOM_MSG_PLAYER2,    /* report whether it is on, and what it gives */
-	DIATOM_MSG_SETPLAYER2, /* turn it on or off: `on` = 1 | 0; for an on,
-	                        * `buttons` and `players` */
-	/* Same Buttons (ZyperOS's in-game Player 2 row): the handheld's own
+	DIATOM_MSG_GUEST,    /* report whether it is on, and what it gives */
+	DIATOM_MSG_SETGUEST, /* turn it on or off: `on` = 1 | 0 for the
+	                        * session `id`; for an on, `buttons` and `players` */
+	/* Same Buttons (ZyperOS's in-game Multiplayer row): the handheld's own
 	 * buttons are player 2's too, port 1 answering as port 0, for a game
 	 * played in turns on one handheld. Only while a game is loaded, and
 	 * never while a guest has port 1 (env.c's diatom_input_set_same). */
@@ -764,10 +764,12 @@ typedef struct {
 	/* SETHUD: what On-Screen Stats shows and how, as the launcher keeps
 	 * the words (diatom_port_hud_style reads them), and its clock */
 	diatom_hud_words hud;
-	/* SETPLAYER2 on=1: what the system gives a guest, from the launcher's
+	/* SETGUEST: the launcher's session (ZN_SHARE_ID characters in
+	 * src/zypernet/gameshare.h), and for an on what the system gives a guest, from the launcher's
 	 * system table: its RetroPad bits (`buttons=`, hex 0x... or decimal) and
-	 * how many play at once (`players=`). 0 when not said, which player2.h
+	 * how many play at once (`players=`). 0 when not said, which guest.h
 	 * reads as the NES's. */
+	char     id[20];
 	uint32_t buttons;
 	long     players;
 	/* SETAUDIO. An output device named the way the PORT names one, passed
@@ -831,8 +833,8 @@ uint32_t diatom_env_menu_as(void);
 /* Same Buttons: port 1 answers as port 0, its joypad and its sticks, read
  * through the same map, turbo and SELECT chords, so a game played in turns
  * hears the same pad as player 2 (my pick in the Take Turns lab, 2026-12-10:
- * both controllers at once). Port 1 is a guest's while player 2 is on
- * (player2.h): a guest wins over this, whatever it says. Off at every RUN
+ * both controllers at once). Port 1 is a guest's while SETGUEST is on
+ * (guest.h): a guest wins over this, whatever it says. Off at every RUN
  * and every end of a game (main.c), and until said. */
 void diatom_input_set_same(bool on);
 bool diatom_input_same(void);
@@ -841,7 +843,7 @@ bool diatom_input_same(void);
  * 1 is the handheld's own alone; its MENU stays Diatom's. Off, the pad plays
  * as player 1 beside the handheld's buttons. Off at every RUN that does not
  * say usbpad=2 and at every end of a game (main.c); never with Same Buttons
- * or a guest of player 2, who have port 1 then. */
+ * or a guest, who have port 1 then. */
 void diatom_input_set_usb2(bool on);
 bool diatom_input_usb2(void);
 /* A hand on a stick, the handheld's (diatom_port_input_sticks_pushed) or a

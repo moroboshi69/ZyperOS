@@ -265,8 +265,8 @@ static void parse_line(char *line, diatom_msg *out)
 	else if (!strcmp(field, "SETLSTICK"))  out->kind = DIATOM_MSG_SETLSTICK;
 	else if (!strcmp(field, "SETHOTKEYS")) out->kind = DIATOM_MSG_SETHOTKEYS;
 	else if (!strcmp(field, "SETMENU"))    out->kind = DIATOM_MSG_SETMENU;
-	else if (!strcmp(field, "PLAYER2"))    out->kind = DIATOM_MSG_PLAYER2;
-	else if (!strcmp(field, "SETPLAYER2")) out->kind = DIATOM_MSG_SETPLAYER2;
+	else if (!strcmp(field, "GUEST"))    out->kind = DIATOM_MSG_GUEST;
+	else if (!strcmp(field, "SETGUEST")) out->kind = DIATOM_MSG_SETGUEST;
 	else if (!strcmp(field, "SAME"))       out->kind = DIATOM_MSG_SAME;
 	else if (!strcmp(field, "SETSAME"))    out->kind = DIATOM_MSG_SETSAME;
 	else if (!strcmp(field, "USB2"))       out->kind = DIATOM_MSG_USB2;
@@ -305,12 +305,14 @@ static void parse_line(char *line, diatom_msg *out)
 		/* SETLOWBATTERY's second flag: the battery is critical, and the
 		 * disc blinks. "1" or not, as `on`. */
 		else if (!strcmp(field, "blink")) out->blink = (strcmp(v, "1") == 0);
-		/* SETPLAYER2's. A mask reads best in hex and a launcher may well
+		/* SETGUEST's: the launcher's session, and what its guest gets.
+		 * A mask reads best in hex and a launcher may well
 		 * send it so; anything else is decimal, never octal, so 0100 is a
-		 * hundred. Nothing readable is 0, the NES's (player2.h). */
+		 * hundred. Nothing readable is 0, the NES's (guest.h). */
 		else if (!strcmp(field, "buttons"))
 			out->buttons = (uint32_t)(v[0] == '0' && (v[1] == 'x' || v[1] == 'X')
 			                          ? strtoul(v + 2, NULL, 16) : strtoul(v, NULL, 10));
+		else if (!strcmp(field, "id")) snprintf(out->id, sizeof out->id, "%s", v);
 		else if (!strcmp(field, "players")) out->players = strtol(v, NULL, 10);
 		else if (!strcmp(field, "core")) snprintf(out->core, sizeof out->core, "%s", v);
 		/* PREMAP's: the cores to map ahead, by name (core.c) */
@@ -842,20 +844,22 @@ diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running)
 		 * and a SAVE or LOAD while the game runs is answered when its file
 		 * is done, SAVE taking preview= too. A launcher that sees proto=12
 		 * knows the hotkeys are not there to promise. */
-		/* proto=14 adds NES player 2: SETPLAYER2 on=1 while a game runs puts
-		 * its frames in a file ZyperNet maps too and reads port 1 from it
-		 * (player2.h), answered PLAYER2. Additive: an old Diatom ignores
-		 * SETPLAYER2 and never answers it, so the launcher's start waits
-		 * out its half second for PLAYER2 and fails cleanly, telling it
-		 * off in case it answers late (ZyperOS's src/p2.c); the launcher
-		 * does not read proto= for it. Its on=1 takes buttons= (the
-		 * system's RetroPad bits) and players= (2 to 4, the guests ports 1
-		 * to players-1), the NES's 0x01FD and 2 when not said, and PLAYER2
-		 * says both while it is on. */
+		/* proto=14 adds a guest in a browser, SETGUEST id= on=1: while a game
+		 * runs it puts its frames in a file ZyperNet maps too and reads port
+		 * 1 from it (guest.h), answered GUEST with the same id=, the
+		 * launcher's session (ZyperOS's src/zypernet/launcher/browser.c),
+		 * which the file says too. Its on=1 takes buttons= (the system's
+		 * RetroPad bits) and players= (2 to 4, the guests ports 1 to
+		 * players-1), the NES's 0x01FD and 2 when not said, and GUEST says
+		 * both while it is on. An on with another id takes the place of the
+		 * one before; an off with another id does nothing. A Diatom that does
+		 * not know the verb ignores it and never answers, so the launcher's
+		 * start waits out its half second and fails cleanly; the launcher
+		 * does not read proto= for it. */
 		/* SETSAME on=1|0: Same Buttons, the handheld's own buttons player
 		 * 2's too (port 1 answers as port 0), for a game played in turns,
 		 * answered SAME on=1|0; on only while a game runs and no guest of
-		 * SETPLAYER2 has port 1, which an on=1 there turns off. Additive,
+		 * SETGUEST has port 1, which an on=1 there turns off. Additive,
 		 * so proto stays 14: an old Diatom ignores the verb and never
 		 * answers, so the launcher's ask waits out its half second and
 		 * says it did not turn on. */

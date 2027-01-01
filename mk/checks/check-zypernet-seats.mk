@@ -1,12 +1,15 @@
-CHECKS += check-p2
-#| the launcher's side of NES Player 2 (`src/p2.c`), on fakes for every process and protocol
-#| action: Player 2 offered on the NES's core (`fceumm`), with its buttons (0x01FD) and two players,
+CHECKS += check-zypernet-seats
+#| the launcher's side of ZyperNet for a browser in the game that runs, and who plays player 2
+#| (`seats.c`, `browser.c`, `ways.c` and `session.c` in `src/zypernet/launcher`), on fakes for every process, protocol
+#| line and way, with ZyperNet's end of its line a real socket: a browser offered on the NES's core (`fceumm`), with its buttons (0x01FD) and two players,
 #| and on the Super Nintendo's three (`snes9x2010`,
 #| `snes9x_beehive`, `snes9x`), with its buttons (0x0FFF), on every core of a shelf in `config/systems.cfg` that has one of them, on no other core,
 #| and only on a device that has it; the cable when a computer is on it, else the Wi-Fi
 #| network the handheld has joined, else the hotspot when an adapter is in; the page's address on
-#| each link, by number and with the port that ZyperNet says, and none before it serves the page; Diatom's PLAYER2 answer read by its
-#| pairs; on the hotspot `SETPLAYER2 on=1 buttons=0x01FD players=2`, the theme file and the
+#| each link, by number and with the port that ZyperNet says, and none before it serves the page; Diatom's GUEST answer read by its
+#| pairs; an ID for each session, the same in Diatom's lines, in ZyperNet's start and in the question
+#| about the guests, and nothing of another session taken: an older start's answer, a program whose
+#| first line is not this session's, and no session at all without random bytes; on the hotspot `SETGUEST on=1 buttons=0x01FD players=2`, the theme file and the
 #| hotspot, and ZyperNet (`--open`) only once the hotspot is up; on the cable the link,
 #| zyperos.local (asked again while it would not start) and ZyperNet on the device's own cable
 #| address (the Brick's 10.55.0.2 as well as the Pixel 2's 10.42.0.1; none is no start), at once when
@@ -16,7 +19,7 @@ CHECKS += check-p2
 #| will not start then said once over the game; a refusal starts nothing
 #| and leaves no link to close, and no answer in time is told `on=0` too; the stop in the reverse
 #| order after any end of a game (ZyperNet's SIGTERM, SIGKILL a second later if it stays, `on=0`, the
-#| share's file, then the hotspot or zyperos.local and the cable's link), a second stop doing
+#| share's file, then zyperos.local and the hotspot or the cable's link), a second stop doing
 #| nothing; the game's end saying nothing (no notice and nothing to Diatom from a tick after it,
 #| nor when the share goes or ZyperNet ends with 0); a notice as each guest's bit comes and goes, and
 #| none for a bit past the system's players; a failure the tick meets (ZyperNet or the hotspot gone)
@@ -29,18 +32,29 @@ CHECKS += check-p2
 #| and a new PIN at the next start; back from the hotspot, ZyperNet once the address comes, looked
 #| at four times a second, and the failure after 30 s; the address gone or another one a failure
 #| said once; the hotspot instead where it was chosen on that network, and the way last started on
-#| each network kept, newest first, 8 at most; Same Buttons offered on exactly its list of systems by tag (NES, SNES, Genesis, Master
+#| each network kept, newest first, 8 at most; the same ways for two handhelds, with no name and no
+#| computer on the cable, and the other one's cable that comes out an end; Take Turns offered on exactly its list of systems by tag (NES, SNES, Genesis, Master
 #| System, SG-1000, TurboGrafx-16, Atari 2600/5200/7800, ColecoVision, Neo Geo, Arcade, MAME, PS1,
 #| Saturn, Sega CD, 32X, 3DO, Neo Geo CD, MSX2, Vectrex, TIC-80), every system in
 #| `config/systems.cfg` in that list or in the one it is not offered on; `SETSAME` and its `SAME`
 #| answer, an old answer read away first, a refusal and no answer said (and told off); the phone
-#| wins: `SETSAME on=0` before `SETPLAYER2 on=1`, Same Buttons refused with nothing sent while
+#| wins: `SETSAME on=0` before `SETGUEST on=1`, Take Turns refused with nothing sent while
 #| the phone is on, not back after its stop; off at the game's end; and what is said over the game
-#| as it goes on after the menu (the row's words at each change, Same Buttons over Off when the
+#| as it goes on after the menu (the row's words at each change, Take Turns over Off when the
 #| phone took it, the notice while the phone waits); and the controller on the USB port as player
-#| 2: `SETUSB2` and its `USB2` answer by the same rules, taken with none plugged in too, Same
-#| Buttons and it taking port 1 from each other, `SETUSB2 on=0` before the phone's start, a
+#| 2: `SETUSB2` and its `USB2` answer by the same rules, taken with none plugged in too, Take
+#| Turns and it taking port 1 from each other, `SETUSB2 on=0` before the phone's start, a
 #| controller pulled out and plugged in again said over the game once each and only while it is
 #| the choice, off at the game's end, and no RUN key while a pad's default is player 1; and "A friend can play" for Fetch alone, by
 #| its file's name and then its cartridge's, so no other game's start reads its file, and only on a
 #| core and a device where Multiplayer offers Phone or Computer
+
+check-zypernet-seats: build-native/zn-seats-check
+	@./build-native/zn-seats-check
+
+ZN_SEATS := $(addprefix src/zypernet/launcher/,seats.c browser.c ways.c session.c) src/captive.c src/spawn.c
+build-native/zn-seats-check: tools/zypernet/seats-check.c $(ZN_SEATS) $(wildcard src/zypernet/launcher/*.h) \
+                             src/hotspot.h src/webtheme.h src/zypernet/gameshare.h src/zypernet/door.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+	      -o $@ $< $(ZN_SEATS)

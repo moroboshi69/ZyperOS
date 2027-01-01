@@ -107,7 +107,7 @@ def main():
                        "wifi", False)
             fails += ["%s: with short names, %s: %s" % (device, how, text) for how, text in said]
             one(fails, card, device, "Multiplayer with a browser", "SFC", ["game", "on=player-2"],
-                ("--player2", "connected"), "player-2", False)
+                ("--seat", "connected"), "player-2", False)
     for f in fails:
         print("FAIL " + f)
     if not fails:

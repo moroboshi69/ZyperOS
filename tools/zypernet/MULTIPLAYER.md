@@ -11,7 +11,7 @@ Diatom runs the game. A browser opens one page for every system (`res/web/play`)
 | A guest without a selected game | MENU > Connections > Multiplayer | The guest checks its library after pairing. |
 | A phone or a computer on NES, SNES, N64, GB, GBC or GBA | Phone or Computer, then Wi-Fi, hotspot or USB | Browser controls P2. Wi-Fi, hotspot and USB network availability depend on the device. |
 | A USB controller on NES, SNES, N64, GB, GBC or GBA | USB Controller | P1 uses the handheld. P2 uses the controller. The handheld must support USB controllers. |
-| One handheld and a game that takes turns | Take Turns, on a system of `SAME_SYSTEMS` in `src/p2.c` | Both ports read the same buttons. |
+| One handheld and a game that takes turns | Take Turns, on a system of `SAME_SYSTEMS` in `src/zypernet/launcher/seats.c` | Both ports read the same buttons. |
 | Two existing saves or compatible GB and GBC editions | Link Cable in a supported game | The existing Gambatte link keeps separate saves. |
 | Two handhelds with a Nintendo DS game | Two Handhelds, then Host and Join | Both players open local wireless in the game. |
 | A handheld and a browser for Nintendo DS | Phone or Computer, then Wi-Fi, hotspot or USB | The host approves the game copy. A WebAssembly worker runs the guest DS. |

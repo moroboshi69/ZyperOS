@@ -2,7 +2,7 @@
 #ifndef ZYPEROS_MULTIPLAYER_FLOW_H
 #define ZYPEROS_MULTIPLAYER_FLOW_H
 
-#include "multiplayer.h"
+#include "zypernet/launcher/session.h"
 
 /* The broker reports PAIR only once a peer has answered. For a DS
  * browser, SEND follows authentication and the request for a game.

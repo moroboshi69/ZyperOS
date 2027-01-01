@@ -399,7 +399,7 @@ EXTRA = {
     "whatsnew-share": ("demo", "PS1", ["--whatsnew", "share"]),
     "whatsnew-saver": ("demo", "PS1", ["--whatsnew", "saver"]),
     "whatsnew-network": ("demo", "PS1", ["--whatsnew", "network"]),
-    "whatsnew-player2": ("demo", "PS1", ["--whatsnew", "player2"]),
+    "whatsnew-guest": ("demo", "PS1", ["--whatsnew", "guest"]),
     "whatsnew-immich": ("demo", "PS1", ["--whatsnew", "immich"]),
     "whatsnew-help": ("demo", "PS1", ["--whatsnew", "help"]),
     "whatsnew-power": ("demo", "PS1", ["--whatsnew", "power"]),
@@ -979,8 +979,8 @@ for _v in ("off", "needs-wifi", "clash", "battery", "hot", "connecting", "again"
             "--quick", str(_k), "--recording", "3723000", "--mesh", "value-" + _v]))
 for _v in ("connected", "waiting", "turns", "usb"):
     for _k in range(3):
-        EXTRA.setdefault("quick-player2-%s-%d" % (_v, _k + 1), ("demo", "NES", [
-            "--quick", str(_k), "game", "--player2", _v]))
+        EXTRA.setdefault("quick-seat-%s-%d" % (_v, _k + 1), ("demo", "NES", [
+            "--quick", str(_k), "game", "--seat", _v]))
 # Opened over a menu with MENU: both ways back at the foot, on a page with the
 # dots beside them, over the home's menu and over a game's, and where the MENU
 # Button is Hold SELECT, whose words are the key's
@@ -2809,9 +2809,9 @@ SHOT_SETTINGS["hud-pick-corner-bottom-right"] = {"hud": "1"}
 # friend's browser joining and leaving, "A friend can play" as
 # a game for two starts; and the line before Auto Off
 for _kind in ("alone", "saved", "loaded", "save_failed", "srm_failed", "load_failed", "slot_empty", "no_states", "dslang",
-              "corestate", "savechanged", "bios", "bios_from", "battsave", "stick_on", "stick_off", "player2_joined", "player2_left",
-              "player2_stopped", "player2_turns", "player2_off", "player2_turns_off",
-              "player2_waiting", "player2_hint", "multiplayer_radio", "shot", "shader", "display", "cheats", "cheats_one",
+              "corestate", "savechanged", "bios", "bios_from", "battsave", "stick_on", "stick_off", "seat_joined", "seat_left",
+              "seat_stopped", "seat_turns", "seat_off", "seat_turns_off",
+              "seat_waiting", "seat_hint", "multiplayer_radio", "shot", "shader", "display", "cheats", "cheats_one",
               "link_linked", "link_lost", "link_left"):
     EXTRA.setdefault("popup-" + _kind, ("demo", "PS1", ["--popup", _kind]))
 # A Famicom Disk System game's disk as L1 and R1 move it (src/diskpopup.h)
@@ -2910,13 +2910,13 @@ for _kind in ("hub hub-n64 hub-n64phone hub-n64pad hub-gb hub-gba hub-gbpad hub-
     _tag = "GB" if _kind == "no-link" else "NES"
     EXTRA.setdefault("multiplayer-" + _kind, ("demo", _tag, ["--screen", "games", "--multiplayer", _kind]))
 
-# The in-game menu's Multiplayer row (--player2): a browser waited for and
+# The in-game menu's Multiplayer row (--seat): a browser waited for and
 # connected, the turns, the USB controller, and systems with no session
 for _kind in ("waiting", "connected", "turns", "usb"):
-    EXTRA.setdefault("gamemenu-player2-" + _kind, ("demo", "NES", ["--screen", "games", "--gamemenu", "4",
-                                                                     "--player2", _kind]))
+    EXTRA.setdefault("gamemenu-seat-" + _kind, ("demo", "NES", ["--screen", "games", "--gamemenu", "4",
+                                                                     "--seat", _kind]))
 for _name, _tag in (("snes", "SFC"), ("md", "MD")):
-    EXTRA.setdefault("gamemenu-player2-" + _name, ("demo", _tag, ["--screen", "games", "--gamemenu", "4"]))
+    EXTRA.setdefault("gamemenu-seat-" + _name, ("demo", _tag, ["--screen", "games", "--gamemenu", "4"]))
 # The Game Boy's Link Cable (src/link.h, DESIGN.md 11.72): its page over a
 # paused Game Boy game in every state (--link), Host and Join, the host's
 # network starting and waiting, the joiner looking and the hosts found, joining,
@@ -2961,8 +2961,8 @@ MULTIPLAYER_TEXT = {
     "gamemenu-link-lost": "link.value_lost",
     "gamemenu-link-gbc-linked": "link.value_linked",
     "gamemenu-link-gbc-lost": "link.value_lost",
-    "gamemenu-player2-connected": "player2.connected",
-    "gamemenu-player2-waiting": "player2.waiting",
+    "gamemenu-seat-connected": "player2.connected",
+    "gamemenu-seat-waiting": "player2.waiting",
     "multiplayer-sync": "multiplayer.sync",
     "multiplayer-no-usb": "multiplayer.no_usb",
     "multiplayer-busy": "multiplayer.busy",

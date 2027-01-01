@@ -22,7 +22,7 @@
 #include "diatom.h"
 #include "fdsdisk.h"
 #include "mic.h"
-#include "player2.h"
+#include "guest.h"
 #include "stick.h"
 #include "autorate.h"
 #include "textadd.h"
@@ -685,7 +685,7 @@ static bool env_cb(unsigned cmd, void *data)
 		return true;
 	/* How many ports the core has, which is all Diatom reads of it: player
 	 * 2's guests get a joypad on a port only where the core has one
-	 * (main.c's player2_set). Kept per core, as the disc tray is: a
+	 * (main.c's guest_turn). Kept per core, as the disc tray is: a
 	 * resident core may say it only once. */
 	case MASK(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO): {
 		const struct retro_controller_info *ci = data;
@@ -863,11 +863,11 @@ static void turbo_tick(void);
  * after that in the same frame is a repeat and is dropped, so a frame is still
  * one turn of SELECT's chords and of the turbo pulse. */
 static bool g_polled;
-/* The guests' pads (player2.h), read with player 1's: once a frame, and
- * ports 1 to 3 answer from them, g_p2_pad[port - 1], 0 for every port past
- * the system's players. Neither read nor answered while player 2 is off, so
+/* The guests' pads (guest.h), read with player 1's: once a frame, and
+ * ports 1 to 3 answer from them, g_guest_pad[port - 1], 0 for every port past
+ * the system's players. Neither read nor answered while no guest is on, so
  * a game without it polls and reads its pads exactly as before it. */
-static uint32_t g_p2_pad[ZN_SHARE_GUESTS];
+static uint32_t g_guest_pad[ZN_SHARE_GUESTS];
 /* Same Buttons (diatom.h): port 1 answers as port 0 while it is on and no
  * guest has port 1 */
 static bool g_same;
@@ -1064,7 +1064,7 @@ static void cb_input_poll(void)
 	g_polled = true;
 	diatom_env_keys_poll();
 	turbo_tick();
-	if (p2_on()) p2_pads((unsigned)(diatom_port_now_us() / 1000), g_p2_pad);
+	if (guest_on()) guest_pads((unsigned)(diatom_port_now_us() / 1000), g_guest_pad);
 }
 
 uint32_t diatom_env_pressed(void)
@@ -1081,12 +1081,12 @@ void diatom_env_pad_forget(void)
 	g_menu_up = 0;
 }
 
-uint32_t diatom_env_p2_pad(void)
+uint32_t diatom_env_guest_pad(void)
 {
 	uint32_t any = usb_p2();
 
-	if (!p2_on()) return any;
-	for (unsigned k = 0; k < ZN_SHARE_GUESTS; k++) any |= g_p2_pad[k] | p2_stick(k);
+	if (!guest_on()) return any;
+	for (unsigned k = 0; k < ZN_SHARE_GUESTS; k++) any |= g_guest_pad[k] | guest_stick(k);
 	return any;
 }
 
@@ -1539,14 +1539,14 @@ void diatom_input_emit_labels(void)
  * holding the core's R2 modifier would consume those face buttons. */
 static int16_t n64_guest(unsigned k, unsigned device, unsigned index, unsigned id)
 {
-	uint32_t p = g_p2_pad[k];
+	uint32_t p = g_guest_pad[k];
 	if (device == RETRO_DEVICE_JOYPAD) {
 		uint32_t pad = (p & 0x0cfbu) | ((p & 0x0100u) << 4);
 		if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)pad;
 		return id <= 15 && ((pad >> id) & 1u);
 	}
 	if (device != RETRO_DEVICE_ANALOG || id > RETRO_DEVICE_ID_ANALOG_Y) return 0;
-	if (index == RETRO_DEVICE_INDEX_ANALOG_LEFT) return (int16_t)(p2_stick(k) >> (16 * id));
+	if (index == RETRO_DEVICE_INDEX_ANALOG_LEFT) return (int16_t)(guest_stick(k) >> (16 * id));
 	if (index != RETRO_DEVICE_INDEX_ANALOG_RIGHT) return 0;
 	unsigned pair = (p >> (id == RETRO_DEVICE_ID_ANALOG_X ? 14 : 12)) & 3u;
 	return pair == 1 ? -32767 : pair == 2 ? 32767 : 0;
@@ -1593,10 +1593,10 @@ static int16_t input_answer(unsigned port, unsigned device,
 	/* Same Buttons: player 2's joypad and sticks are player 1's, the very
 	 * answer port 0 gets below (the map, turbo, the chords' hidden buttons
 	 * and the stick's d-pad included), so the game hears one pad as both
-	 * controllers. A guest of player 2 has port 1 instead (the phone wins);
+	 * controllers. A guest has port 1 instead (the browser wins);
 	 * the launcher turns this off before it starts one, and an on while one
 	 * plays is refused (main.c), so this only keeps the one owner. */
-	if (port == 1 && g_same && !p2_on() &&
+	if (port == 1 && g_same && !guest_on() &&
 	    (device == RETRO_DEVICE_JOYPAD || device == RETRO_DEVICE_ANALOG))
 		port = 0;
 
@@ -1628,13 +1628,13 @@ static int16_t input_answer(unsigned port, unsigned device,
 	/* Ports 1 to 3 are the guests' joypads, as ZyperNet wrote them: no map, no
 	 * turbo, no chord, since their buttons are the system's alone and none
 	 * of them is Diatom's. 0 past the system's players. Nothing else on
-	 * those ports. While player 2 is off they are 0, as below, and what
+	 * those ports. While no guest is on they are 0, as below, and what
 	 * the pads held when it went off is never read again: the first poll
 	 * once it is on again reads them afresh. */
-	if (port >= 1 && port <= ZN_SHARE_GUESTS && p2_on() && p2_buttons() == ZN_SHARE_N64)
+	if (port >= 1 && port <= ZN_SHARE_GUESTS && guest_on() && guest_buttons() == ZN_SHARE_N64)
 		return n64_guest(port - 1, device, index, id);
-	if (port >= 1 && port <= ZN_SHARE_GUESTS && device == RETRO_DEVICE_JOYPAD && p2_on()) {
-		const uint32_t pad = g_p2_pad[port - 1];
+	if (port >= 1 && port <= ZN_SHARE_GUESTS && device == RETRO_DEVICE_JOYPAD && guest_on()) {
+		const uint32_t pad = g_guest_pad[port - 1];
 
 		if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)pad;
 		return id <= 15 && ((pad >> id) & 1u);
@@ -1746,11 +1746,11 @@ static void cb_video(const void *data, unsigned w, unsigned h, size_t pitch)
 		return;
 	}
 	diatom_on_video(data, w, h, pitch);
-	/* Player 2's copy of the frame (player2.h), after Diatom's own, so the
+	/* The guests' copy of the frame (guest.h), after Diatom's own, so the
 	 * Pixel's picture never waits on it. Nothing for a dupe, for a frame the
-	 * GPU drew, or while player 2 is off. As the core drew it: a game that
-	 * turns its screen (SET_ROTATION) is not one player 2 is offered for. */
-	p2_frame(data, w, h, pitch,
+	 * GPU drew, or while no guest is on. As the core drew it: a game that
+	 * turns its screen (SET_ROTATION) is not one a guest is offered for. */
+	guest_frame(data, w, h, pitch,
 	         g_policy->pixfmt == DIATOM_PIX_RGB565 ? RETRO_PIXEL_FORMAT_RGB565
 	                                               : RETRO_PIXEL_FORMAT_XRGB8888);
 }

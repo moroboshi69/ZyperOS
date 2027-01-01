@@ -74,7 +74,7 @@ const device_profile device_profile_brick = {
 	 * plastron's brick_defconfig) and on the USB cable to a computer
 	 * (usb0, its own address, src/cableid.h). Not yet tried on a Brick
 	 * (1.1.1's test images). */
-	.player2 = true,
+	.guests = true,
 	/* The Link Cable over its own Wi-Fi, with a Brick or a Pixel 2, the
 	 * same hotspot as Player 2's; and over one USB-C cable (link_cable).
 	 * plastron's kernel has its USB host back as TrimUI's firmware has it

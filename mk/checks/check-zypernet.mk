@@ -39,19 +39,20 @@ $(ZN_OUT)/zn-radio-check: $(ZN_LAB)/radio-check.c src/zypernet/peer.c src/zypern
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -DZN_RADIO_PULSE_MS=200 -o $@ $(filter %.c,$^) $$(pkg-config --cflags --libs openssl)
 
-$(ZN_OUT)/zn-launcher-check: $(ZN_LAB)/launcher-check.c src/multiplayer.c src/multiplayer.h src/design.h src/zypernet/profiles.h src/spawn.c src/spawn.h FORCE
+$(ZN_OUT)/zn-launcher-check: $(ZN_LAB)/launcher-check.c src/zypernet/launcher/session.c src/zypernet/launcher/session.h src/zypernet/launcher/ways.h \
+                             src/design.h src/zypernet/profiles.h src/spawn.c src/spawn.h FORCE
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -o $@ $(filter %.c,$^)
 
-$(ZN_OUT)/zn-local-check: $(ZN_LAB)/local-check.c src/multiplayer_local.c src/multiplayer.c src/multiplayer.h \
-                          src/multiplayer_local.h src/zypernet/profiles.h src/rmtree.c src/spawn.c FORCE
+$(ZN_OUT)/zn-local-check: $(ZN_LAB)/local-check.c src/multiplayer_local.c src/zypernet/launcher/session.c src/zypernet/launcher/session.h \
+                          src/multiplayer_local.h src/zypernet/launcher/seats.h src/zypernet/profiles.h src/rmtree.c src/spawn.c FORCE
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -Wno-unused-parameter -o $@ $(filter %.c,$^) \
 	      $$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf)
 
-$(ZN_OUT)/zypernet-check: $(ZN_LAB)/test.c $(ZN_CORE) $(ZN_HEADERS) src/p2.c src/p2.h src/captive.c FORCE
+$(ZN_OUT)/zypernet-check: $(ZN_LAB)/test.c $(ZN_CORE) $(ZN_HEADERS) $(ZN_SEATS) src/zypernet/launcher/seats.h FORCE
 	@mkdir -p $(ZN_OUT)
-	$(CC) $(ZN_FLAGS) -o $@ $< $(ZN_CORE) src/p2.c src/captive.c
+	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -o $@ $< $(ZN_CORE) $(ZN_SEATS)
 
 # No panel or window. Test the share shader against exact pixel values.
 ifeq ($(shell uname -s),Linux)

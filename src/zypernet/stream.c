@@ -33,7 +33,7 @@
 #define EXIT_MS       500    /* for the guests to hear "ended" before this goes */
 #define IDLE_MS       2
 
-static const char *g_share_path;
+static const char *g_share_path, *g_session;
 static zn_share_head *g_share;     /* mapped read-write: a guest's pad goes into it */
 static int g_share_fd = -1;
 static struct stat g_share_st;     /* the file it was, to tell it from a new one */
@@ -52,7 +52,7 @@ static guest g_guest[GUESTS];
 static struct in_addr g_from[GUESTS];   /* each one's address */
 static int g_nguests;              /* slots in use: a guest a port, and LEAVING */
 
-/* A guest's place in the game: port k+1, pad[k] in the share, player k+2 to
+/* A guest's place in the game: port k+1, input[k] in the share, player k+2 to
  * the page. Each its own encoder, so its chain of deltas is the frames it
  * was sent and no other guest's. */
 typedef struct {
@@ -96,7 +96,8 @@ static void on_term(int sig)
 
 /* ---- the share ---------------------------------------------------------- */
 
-/* The share, open and mapped once Diatom has made it whole; false until then */
+/* This session's share, open and mapped once Diatom has made it whole; false
+ * until then */
 static bool share_open(void)
 {
 	struct stat st;
@@ -115,7 +116,7 @@ static bool share_open(void)
 	}
 	/* Diatom writes the magic last (gameshare.h), so with it the rest is there */
 	if (__atomic_load_n(&hd->magic, __ATOMIC_ACQUIRE) != ZN_SHARE_MAGIC ||
-	    hd->version != ZN_SHARE_VERSION) {
+	    hd->version != ZN_SHARE_VERSION || (g_session && memcmp(hd->id, g_session, sizeof hd->id))) {
 		munmap(hd, ZN_SHARE_SIZE);
 		close(fd);
 		return false;
@@ -143,7 +144,7 @@ static bool share_ended(void)
  * entirely until the socket drains or a real ACK frees a slot. */
 static void demand(void)
 {
-	uint32_t flags = ZN_SHARE_INPUT, interval = UINT32_MAX;
+	uint32_t flags = 0, interval = UINT32_MAX;
 	for (int k = 0; k < g_places; k++) {
 		const place *pl = &g_place[k];
 		if (pl->guest < 0) continue;
@@ -178,7 +179,7 @@ static void guests_set(void)
  * never leaves a guest's buttons held */
 static void beat(void)
 {
-	__atomic_store_n(&g_share->pad_beat, g_share->pad_beat + 1u, __ATOMIC_RELEASE);
+	__atomic_store_n(&g_share->beat, g_share->beat + 1u, __ATOMIC_RELEASE);
 }
 
 /* ---- the guests --------------------------------------------------------- */
@@ -549,12 +550,13 @@ static const char *finish(const char *error, const char *state)
 	return error;
 }
 
-const char *stream_serve(web_page page, const char *share)
+const char *stream_serve(web_page page, const char *share, const char *session)
 {
 	struct sigaction sa;
 	long t0, now, last_beat, last_look;
 
 	g_share_path = share;
+	g_session = session;
 	/* The game and the launcher come first; no core is ours alone */
 	errno = 0;
 	if (nice(5) == -1 && errno) fprintf(stderr, "zypernet: nice: %s\n", strerror(errno));

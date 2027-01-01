@@ -24,7 +24,7 @@
 #include "menusnap.h"
 #include "notice.h"
 #include "noticeq.h"
-#include "p2.h"
+#include "zypernet/launcher/seats.h"
 #include "platform.h"
 #include "rahash.h"
 #include "sys_menu.h"
@@ -1030,15 +1030,15 @@ void menu_draw_caption(app *a, const char *heading, const menu_row *rows,
 leave_end panel_leave_run(app *a, void (*backdrop)(app *, void *, float),
                           void *ctx);
 int menu_measure(const menu_row *rows, int n, const char *heading);
-/* What the in-game menu's Multiplayer row says (src/player2.c): who plays
- * player 2 and a browser's state, as Player 2 has them or as a shot made
- * them up (--player2) */
-p2_state  p2_row_state(void);
-p2_choice p2_row_choice(void);
+/* What the in-game menu's Multiplayer row says (src/zypernet/launcher/device.c): who plays
+ * player 2 and a browser's state, as they are or as a shot made them up
+ * (--seat) */
+zn_browser_state zn_row_state(void);
+zn_seat zn_row_seat(void);
 /* Left or Right on the Multiplayer row: Take Turns turned on or off at once,
  * move heard; deny while a friend's phone has player 2, or when the game
  * did not take it */
-void player2_row_step(void);
+void zn_row_step(void);
 /* This suggestion applies only to the ordinary game in the foreground. */
 void multiplayer_hint_begin(const system_cfg *q, const char *folder, const char *file, const char *path);
 void multiplayer_hint_end(void);

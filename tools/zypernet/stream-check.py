@@ -51,8 +51,9 @@ import sys
 import time
 import zlib
 
-from guests import (EOF, FEED, HEAD, MAGIC, PAD_MASK, PIN_ASK, PLAYER2, SIZE, SLOT_AT, SLOT_BYTES, TAKEN, WAIT, WS,
-                    Picture, Rig, Share, awake, check, play, run_all, wait_for)
+from guests import (AUDIO, BUTTONS_AT, DEMAND_AT, EOF, FEED, FLAGS_AT, HEAD, INPUT_AT, INTERVAL_AT, LATEST_AT, MAGIC,
+                    PAD_MASK, PIN_ASK, FIRST, PLAYERS_AT, Picture, Rig, SESSION, SIZE, SLOT_AT, SLOT_BYTES, STICK_AT,
+                    Share, TAKEN, VERSION, VIDEO, WAIT, WS, awake, check, play, run_all, wait_for)
 
 TESTS, SLOW = [], []
 
@@ -72,7 +73,7 @@ def frames_flow_with_acks(tmp):
     with Rig(tmp) as r:
         ws = WS(r.port)
         st = ws.seated()
-        check(st == PLAYER2, f'the first guest was told {st!r}')
+        check(st == FIRST, f'the first guest was told {st!r}')
         f = ws.frame()
         check(f is not None, 'no frame came')
         check(f[0] & 3 == 3, f'the first frame has flags {f[0]}, wanted KEY and PAL')
@@ -255,7 +256,7 @@ def frames_with_moves(tmp):
     want = moves_fixture(fixture)
     with Rig(tmp, feed_args=['--fps', '5', '--rgba', str(fixture)]) as r:
         ws, pic = WS(r.port), Picture()
-        check(ws.seated() == PLAYER2, 'the first guest was not told it is player 2')
+        check(ws.seated() == FIRST, 'the first guest was not told it is player 2')
         seen, wrong = set(), 0
         for _ in range(40):
             f = ws.frame(picture=pic)
@@ -309,20 +310,20 @@ def n64_controls(tmp):
             tap = b'J' + struct.pack('<Hhh', 0xffff, 0, 0)
             held = b'J' + struct.pack('<Hhh', 0x101, -14003, 30123)
             ws.s.sendall(ws.message(2, tap) + ws.message(2, held))
-            check(wait_for(lambda: sh.pad == 0x101 and sh.word(104) == (mask << 16 | 0x101) and
-                           struct.unpack_from('<hh', sh.m, 116) == (-14003, 30123), WAIT),
+            check(wait_for(lambda: sh.pad == 0x101 and sh.word(INPUT_AT) == (mask << 16 | 0x101) and
+                           struct.unpack_from('<hh', sh.m, STICK_AT) == (-14003, 30123), WAIT),
                   'lost or unmasked N64 controls')
             ws.send(2, b'J' + struct.pack('<Hhh', 0, -32768, -32768))
-            check(wait_for(lambda: struct.unpack_from('<hh', sh.m, 116) == (-32767, -32767), WAIT),
+            check(wait_for(lambda: struct.unpack_from('<hh', sh.m, STICK_AT) == (-32767, -32767), WAIT),
                   'N64 axis endpoints exceeded the symmetric range')
             ws.pictures()
             check(ws.frame() is not None, 'the software N64 picture did not start')
-            check(wait_for(lambda: not (sh.pad or sh.word(104) or sh.word(116)), WAIT),
+            check(wait_for(lambda: not (sh.pad or sh.word(INPUT_AT) or sh.word(STICK_AT)), WAIT),
                   'silent N64 guest kept a button or stick held')
             ws.send(2, held)
-            check(wait_for(lambda: sh.word(116), WAIT), 'no second stick')
+            check(wait_for(lambda: sh.word(STICK_AT), WAIT), 'no second stick')
             ws.close()
-            check(wait_for(lambda: not (sh.guests or sh.pad or sh.word(116)), WAIT),
+            check(wait_for(lambda: not (sh.guests or sh.pad or sh.word(STICK_AT)), WAIT),
                   'departing N64 guest left a stick held')
         finally:
             sh.close()
@@ -332,10 +333,10 @@ def n64_controls(tmp):
     with path.open('wb') as f:
         f.truncate(SIZE + 16384 * 2)
         # A full slot ensures a stale picture would be observable.
-        f.write(struct.pack('<6I', MAGIC, 3, 0, 1, 2, mask))
+        f.write(struct.pack('<2I16s4I', MAGIC, VERSION, SESSION.encode(), 0, 1, 2, mask))
         f.seek(SLOT_AT)
         f.write(struct.pack('<4I', 2, 256, 240, 1))
-        f.seek(128)
+        f.seek(FLAGS_AT)
         f.write(struct.pack('<I', 1))
     with Rig(tmp, feed=False, share=path) as r:
         ws = WS(r.listening())
@@ -345,7 +346,7 @@ def n64_controls(tmp):
         ws.send(2, held)
         sh = Share(path)
         try:
-            check(wait_for(lambda: sh.pad == 0x101 and sh.word(104) == 0x01010101, WAIT),
+            check(wait_for(lambda: sh.pad == 0x101 and sh.word(INPUT_AT) == 0x01010101, WAIT),
                   'missing N64 controls')
             check(ws.until(2, 0.15) is None, 'picture despite unavailable video')
         finally:
@@ -359,7 +360,7 @@ def n64_video_demand(tmp):
     path = tmp / 'n64-picture'
     with path.open('wb') as f:
         f.truncate(SIZE + 16384 * 2)
-        f.write(struct.pack('<6I', MAGIC, 3, 0, 0, 2, 0xFDFB))
+        f.write(struct.pack('<2I16s4I', MAGIC, VERSION, SESSION.encode(), 0, 0, 2, 0xFDFB))
     # Every row exceeds a palette. These colors fit neither 16-bit profile.
     row = b''.join(bytes((x & 255, x >> 8, 19, 0)) for x in range(640))
 
@@ -371,7 +372,7 @@ def n64_video_demand(tmp):
         raw = (row[:-4] + bytes((1, 2, frame, 0))) * 480
         sh.m[start:start + SLOT_BYTES] = raw
         struct.pack_into('<I', sh.m, at, frame * 2)
-        struct.pack_into('<2I', sh.m, 8, i, frame)
+        struct.pack_into('<2I', sh.m, LATEST_AT, i, frame)
         return raw
 
     def receive(ws, frame, raw):
@@ -389,37 +390,37 @@ def n64_video_demand(tmp):
             check(ws.status() == PIN_ASK, 'N64 did not ask for PIN')
             ws.pictures()               # nobody yet: it asks for nothing
             ws.pin(r.pin)
-            check(json.loads(ws.status()[1:])['picture'] == 1 and sh.word(100) == 1,
+            check(json.loads(ws.status()[1:])['picture'] == 1 and sh.word(DEMAND_AT) == 0,
                   'video demand before a visible guest')
             ws.pictures()
-            check(wait_for(lambda: sh.word(100) == 5, WAIT), 'no video demand')
+            check(wait_for(lambda: sh.word(DEMAND_AT) == VIDEO, WAIT), 'no video demand')
             for n in (1, 2):
                 receive(ws, n, publish(sh, n))
-            check(wait_for(lambda: sh.word(132) == 0xffffffff, WAIT),
+            check(wait_for(lambda: sh.word(INTERVAL_AT) == 0xffffffff, WAIT),
                   'capture continued with two pictures outstanding')
             # The guest still controls the game while the video window is full.
             ws.send(2, b'J' + struct.pack('<Hhh', 0x101, 41, -9))
             check(wait_for(lambda: sh.pad == 0x101, WAIT), 'video stalled the pad')
             ws.ack(2)
-            check(wait_for(lambda: 0 < sh.word(132) < 0xffffffff, WAIT),
+            check(wait_for(lambda: 0 < sh.word(INTERVAL_AT) < 0xffffffff, WAIT),
                   'no capture cadence after ACK')
             final = publish(sh, 3)
             receive(ws, 3, final)
             ws.ack(3)
             picture_off(ws)
-            check(wait_for(lambda: sh.word(100) == 1 and sh.word(132) == 0, WAIT),
+            check(wait_for(lambda: sh.word(DEMAND_AT) == 0 and sh.word(INTERVAL_AT) == 0, WAIT),
                   'hidden page still demanded capture')
             ws.pictures()
             receive(ws, 3, final)       # paused game, fresh KEY
             ws.ack(3)
-            struct.pack_into('<I', sh.m, 128, 1)  # renderer reports a failure
+            struct.pack_into('<I', sh.m, FLAGS_AT, 1)  # renderer reports a failure
             status = json.loads(ws.status()[1:])
             check(status.get('picture') == 0 and status.get('sound') == 1 and sh.guests == 1,
                   'failed capture did not preserve the seat and sound')
             ws.pictures()
             publish(sh, 4)
             ws.send(2, b'J' + struct.pack('<Hhh', 8, 15, -9))
-            check(wait_for(lambda: sh.pad == 8 and sh.word(100) == 1, WAIT),
+            check(wait_for(lambda: sh.pad == 8 and sh.word(DEMAND_AT) == 0, WAIT),
                   'capture failure stopped input or left stale demand')
             check(ws.until(2, 0.15) is None, 'failed capture let a stale frame through')
         finally:
@@ -436,7 +437,7 @@ def starts_without_video(tmp):
             if door == 'new':
                 check(ws.status() == PIN_ASK, 'a guest came in with no PIN')
                 ws.pin(r.pin)
-            check(ws.status() == PLAYER2, 'no place for the first guest')
+            check(ws.status() == FIRST, 'no place for the first guest')
             check(ws.until(2, 0.25) is None, 'a picture came before the page asked')
             ws.pictures()
             f = ws.frame()
@@ -448,21 +449,21 @@ def starts_without_video(tmp):
 def pad_and_sound_without_video(tmp):
     with Rig(tmp, feed_args=['--sound', '32040']) as r:
         ws, sh = WS(r.port), r.mapped()
-        check(ws.seated() == PLAYER2, 'no ZyperNet capability')
+        check(ws.seated() == FIRST, 'no ZyperNet capability')
         picture_off(ws)
         check(ws.until(2, 0.2) is None, 'video arrived after V0')
-        check(sh.word(100) == 1, 'the game should supply input only')
+        check(sh.word(DEMAND_AT) == 0, 'the game should supply input only')
         # A down and up in one write, including bits the NES never sees.
         ws.s.sendall(ws.message(2, b'P' + bytes([255, 255])) + ws.message(2, b'P' + bytes(2)))
-        check(wait_for(lambda: sh.pad == 0 and sh.word(104) == PAD_MASK << 16, WAIT),
+        check(wait_for(lambda: sh.pad == 0 and sh.word(INPUT_AT) == PAD_MASK << 16, WAIT),
               'lost or unmasked quick tap')
         ws.sound(1)
         audio = ws.until(2, WAIT)
-        check(audio and audio[:1] == b'U' and sh.word(100) == 3, 'no audio with video off')
+        check(audio and audio[:1] == b'U' and sh.word(DEMAND_AT) == AUDIO, 'no audio with video off')
         ws.sound(0)
-        check(wait_for(lambda: sh.word(100) == 1, WAIT), 'no listener, still mixing audio')
+        check(wait_for(lambda: sh.word(DEMAND_AT) == 0, WAIT), 'no listener, still mixing audio')
         ws.close()
-        check(wait_for(lambda: not sh.guests and not sh.word(104), WAIT), 'tap survived disconnect')
+        check(wait_for(lambda: not sh.guests and not sh.word(INPUT_AT), WAIT), 'tap survived disconnect')
         sh.close()
 
 
@@ -471,9 +472,9 @@ def guests_apart(tmp):
     with Rig(tmp, feed_args=['--players', '3', '--sound', '32040']) as r:
         sh = r.mapped()
         a = WS(r.port)
-        check(a.status() == PLAYER2, 'first player missing')
+        check(a.status() == FIRST, 'first player missing')
         b = WS(r.port)
-        check(b.status() == PLAYER2.replace('"player":2', '"player":3'), 'second player missing')
+        check(b.status() == FIRST.replace('"player":2', '"player":3'), 'second player missing')
         for viewer, pad in ((a, b), (b, a)):
             viewer.send(2, b'V' + bytes([1]))
             pic = Picture()
@@ -487,9 +488,9 @@ def guests_apart(tmp):
         a.sound(0)
         a.send(9, b'check')
         check(a.until(10, WAIT) == b'check', 'no pong after U0')
-        check(sh.word(100) == 3 and b.until(2, WAIT)[:1] == b'U', 'one guest muted the other')
+        check(sh.word(DEMAND_AT) == AUDIO and b.until(2, WAIT)[:1] == b'U', 'one guest muted the other')
         b.close()
-        check(wait_for(lambda: sh.word(100) == 1 and sh.guests == 1, WAIT), 'last listener left')
+        check(wait_for(lambda: sh.word(DEMAND_AT) == 0 and sh.guests == 1, WAIT), 'last listener left')
         a.close()
         sh.close()
 
@@ -498,7 +499,7 @@ def guests_apart(tmp):
 def key_of_a_paused_game(tmp):
     with Rig(tmp, feed_args=['--frames', '1']) as r:
         ws = WS(r.port)
-        check(ws.seated() == PLAYER2, 'not player 2')
+        check(ws.seated() == FIRST, 'not player 2')
         picture_off(ws)
         for request in ([1], [0, 1]):
             ws.s.sendall(b''.join(ws.message(2, b'V' + bytes([v])) for v in request))
@@ -517,7 +518,7 @@ def duplicates_stay_home(tmp):
     fixture.write_bytes(bytes([72, 96, 152, 255]) * 256 * 240)
     with Rig(tmp, feed_args=['--rgba', str(fixture)]) as r:
         ws, sh = WS(r.port), r.mapped()
-        check(ws.seated() == PLAYER2, 'not player 2')
+        check(ws.seated() == FIRST, 'not player 2')
         picture_off(ws)
         ws.send(2, b'V' + bytes([1]))
         f = ws.frame()
@@ -535,17 +536,17 @@ def pad_reaches_share(tmp):
         sh = r.mapped()
         # The beat moves: four times, waited for (its rate is idle_wakes_seldom's)
         b0 = sh.beat
-        check(wait_for(lambda: sh.beat - b0 >= 4, WAIT), f'pad_beat moved {sh.beat - b0} with no guest')
+        check(wait_for(lambda: sh.beat - b0 >= 4, WAIT), f'the beat moved {sh.beat - b0} with no guest')
         check(sh.guests == 0, f'guests is {sh.guests} with nobody there')
         ws = WS(r.port)
-        check(ws.seated() == PLAYER2, 'not player 2')
+        check(ws.seated() == FIRST, 'not player 2')
         ws.pad(0x0101)
         check(wait_for(lambda: sh.pad == 0x0101, WAIT), f'pad is {sh.pad:#06x}, wanted 0x0101')
         check(sh.guests == 1, f'guests is {sh.guests} with player 2 there')
         ws.pad(0xFFFF)
         check(wait_for(lambda: sh.pad == PAD_MASK, WAIT), f'pad is {sh.pad:#06x} for 0xffff, wanted 0x01fd')
         b0 = sh.beat
-        check(wait_for(lambda: sh.beat - b0 >= 4, WAIT), f'pad_beat moved {sh.beat - b0} with a guest')
+        check(wait_for(lambda: sh.beat - b0 >= 4, WAIT), f'the beat moved {sh.beat - b0} with a guest')
         ws.close()
         sh.close()
 
@@ -555,7 +556,7 @@ def pad_clears_on_silence(tmp):
     with Rig(tmp) as r:
         sh = r.mapped()
         ws = WS(r.port)
-        check(ws.seated() == PLAYER2, 'not player 2')
+        check(ws.seated() == FIRST, 'not player 2')
         pressed = time.monotonic()
         ws.pad(0x0100)
         check(wait_for(lambda: sh.pad == 0x0100, WAIT), f'pad is {sh.pad:#06x}, wanted 0x0100')
@@ -592,7 +593,7 @@ def pad_clears_on_silence(tmp):
 
         # A hang-up with no close: the same
         b = WS(r.port)
-        check(b.seated() == PLAYER2, 'the next guest was not player 2')
+        check(b.seated() == FIRST, 'the next guest was not player 2')
         f = b.frame()
         check(f and f[0] & 3 == 3, 'the next guest\'s first frame was not KEY and PAL')
         b.pad(0x0040)
@@ -608,7 +609,7 @@ def second_guest_is_taken(tmp):
     with Rig(tmp) as r:
         sh = r.mapped()
         a = WS(r.port)
-        check(a.seated() == PLAYER2, 'the first guest was not player 2')
+        check(a.seated() == FIRST, 'the first guest was not player 2')
         with awake(a):
             b = WS(r.port)
             st = b.seated()
@@ -631,7 +632,7 @@ def second_guest_is_taken(tmp):
 @test
 def buttons_from_the_share(tmp):
     """a system with other buttons (zn-feed --buttons as Diatom's
-    SETPLAYER2 buttons=): the status names them, and the pad is them only"""
+    SETGUEST buttons=): the status names them, and the pad is them only"""
     with Rig(tmp, feed_args=['--buttons', '0x0F03']) as r:
         sh = r.mapped()
         ws = WS(r.port)
@@ -650,7 +651,7 @@ def more_players(tmp):
     with Rig(tmp, feed_args=['--players', '3']) as r:
         sh = r.mapped()
         a, pa = WS(r.port), Picture()
-        check(a.seated() == PLAYER2, 'the first guest was not player 2')
+        check(a.seated() == FIRST, 'the first guest was not player 2')
         check(wait_for(lambda: sh.guests == 0b01, WAIT), f'guests is {sh.guests:#b}, wanted 0b1')
         play(a, pa, 10)
         b, pb = WS(r.port), Picture()
@@ -687,7 +688,7 @@ def more_players(tmp):
         check(sh.pad_of(1) == 0x0040, f'player 3\'s pad is {sh.pad_of(1):#06x}, wanted 0x0040')
         # The lowest free place is the next newcomer's
         d, pd = WS(r.port), Picture()
-        check(d.seated() == PLAYER2, 'the next guest was not player 2')
+        check(d.seated() == FIRST, 'the next guest was not player 2')
         check(wait_for(lambda: sh.guests == 0b11, WAIT), f'guests is {sh.guests:#b}, wanted 0b11')
         f = d.frame(picture=pd)
         check(f is not None and f[0] & 3 == 3, 'the new player 2\'s first frame was not KEY and PAL')
@@ -708,7 +709,7 @@ def ping_and_bad_messages(tmp):
     with Rig(tmp) as r:
         sh = r.mapped()
         ws = WS(r.port)
-        check(ws.seated() == PLAYER2, 'not player 2')
+        check(ws.seated() == FIRST, 'not player 2')
         ws.send(9, b'hi')
         check(ws.until(10, WAIT) == b'hi', 'the ping had no pong')
         for bad in (b'Q12', b'A\x01\x02', b'P\x01', b'P\x01\x00\x00', b'KK', b'K\x00', b'N1234',
@@ -720,7 +721,7 @@ def ping_and_bad_messages(tmp):
             check(wait_for(lambda: sh.pad == 0 and sh.guests == 0, WAIT),
                   f'after {bad!r} pad {sh.pad:#06x} guests {sh.guests}')
             ws = WS(r.port)
-            check(ws.seated() == PLAYER2, f'no player 2 after {bad!r}')
+            check(ws.seated() == FIRST, f'no player 2 after {bad!r}')
         ws.send(1, b'P\x01\x00')
         check(ws.closed_by_server(), 'a text message did not close the guest')
         sh.close()
@@ -735,7 +736,7 @@ def key_on_request(tmp):
     sent again, not the codec's own KEY up to 2 s on"""
     with Rig(tmp, feed_args=['--frames', '20']) as r:
         ws, pic = WS(r.port), Picture()
-        check(ws.seated() == PLAYER2, 'not player 2')
+        check(ws.seated() == FIRST, 'not player 2')
         # Every frame of the feed's 20, acked: the last one is known, so it
         # is waited for rather than a pause of 1.5 s taken for the end
         last = 0
@@ -765,7 +766,7 @@ def key_on_request(tmp):
         ws.close()
     with Rig(tmp) as r:
         ws, pic = WS(r.port), Picture()
-        check(ws.seated() == PLAYER2, 'not player 2')
+        check(ws.seated() == FIRST, 'not player 2')
         play(ws, pic, 4)
         f = ws.frame(picture=pic)
         check(f is not None, 'frames stopped for a guest that acks every one')
@@ -791,7 +792,7 @@ def ended_when_share_goes(tmp):
         with Rig(tmp) as r:
             sh = r.mapped(write=True)
             ws = WS(r.port)
-            check(ws.seated() == PLAYER2, 'not player 2')
+            check(ws.seated() == FIRST, 'not player 2')
             check(ws.frame() is not None, 'no frame came')
             ws.pad(0x0100)
             check(wait_for(lambda: sh.pad == 0x0100, WAIT), 'the pad did not come')
@@ -832,7 +833,7 @@ def ended_when_share_goes(tmp):
 @test
 def feed_writes_buttons_and_players(tmp):
     """zn-feed's --buttons and --players, into the share as Diatom's
-    SETPLAYER2 writes them"""
+    SETGUEST writes them"""
     for args, want in (([], (PAD_MASK, 2)), (['--buttons', '0x0F03', '--players', '3'], (0x0F03, 3)),
                        (['--buttons', '0xF000', '--players', '9'], (PAD_MASK, 2))):
         share = tmp / 'share-header'
@@ -842,12 +843,42 @@ def feed_writes_buttons_and_players(tmp):
             check(wait_for(lambda: share.exists() and share.stat().st_size >= SIZE, WAIT), 'no share file')
             sh = Share(share)
             check(wait_for(lambda: sh.magic == MAGIC, WAIT), 'the share has no magic')
-            got = (sh.word(20), sh.word(16))
+            got = (sh.word(BUTTONS_AT), sh.word(PLAYERS_AT))
             check(got == want, f'zn-feed {args}: buttons and players {got}, wanted {want}')
             sh.close()
         finally:
             feed.send_signal(signal.SIGTERM)
             feed.wait()
+
+
+@test
+def one_session(tmp):
+    """its first line is the launcher's ID for it, and a share with another one,
+    from a start that was given up, is waited past until its own comes"""
+    share = tmp / 'share-old'
+    old = subprocess.Popen([str(FEED), '--share', str(share), '--id', 'fedcba9876543210'],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    new = None
+    try:
+        check(wait_for(lambda: share.exists() and share.stat().st_size >= SIZE and Share(share).magic == MAGIC, WAIT),
+              'no share file')
+        with Rig(tmp, feed=False, share=share, session=SESSION) as r:
+            check(wait_for(r.said, WAIT) == [f'SESSION {SESSION}'], f'it said {r.said()}')
+            time.sleep(0.5)
+            check(r.said() == [f'SESSION {SESSION}'], f'it took the share of another session: {r.said()}')
+            old.send_signal(signal.SIGTERM)
+            old.wait()
+            new = subprocess.Popen([str(FEED), '--share', str(share), '--id', SESSION],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            ws = WS(r.listening())
+            check(ws.seated() == FIRST, 'its own share has no player 2')
+            ws.close()
+    finally:
+        for p in (old, new):
+            if p and p.poll() is None:
+                p.kill()
+            if p:
+                p.wait()
 
 
 @test
@@ -893,7 +924,7 @@ def feed_replays_rgba(tmp):
 def pad_only_guest_is_heard(tmp):
     with Rig(tmp) as r:
         ws, sh = WS(r.port), r.mapped()
-        check(ws.seated() == PLAYER2, 'not player 2')
+        check(ws.seated() == FIRST, 'not player 2')
         picture_off(ws)
         end = time.monotonic() + 5.2
         while time.monotonic() < end:
@@ -912,7 +943,7 @@ def pad_only_guest_is_heard(tmp):
 def stalled_video(tmp):
     with Rig(tmp) as r:
         ws = WS(r.port)
-        check(ws.seated() == PLAYER2, 'not player 2')
+        check(ws.seated() == FIRST, 'not player 2')
         picture_off(ws)
         ws.send(2, b'V' + bytes([1]))
         count = 0
@@ -938,7 +969,7 @@ def quiet_guest_is_dropped(tmp):
         sh = r.mapped()
         t0 = time.monotonic()           # before its clock for the guest starts
         ws = WS(r.port)
-        check(ws.seated() == PLAYER2, 'not player 2')
+        check(ws.seated() == FIRST, 'not player 2')
         check(ws.frame() is not None, 'no frame came')
         gone = wait_for(lambda: sh.guests == 0, WAIT, step=0.05)
         took = time.monotonic() - t0
@@ -960,7 +991,7 @@ def quiet_guest_is_dropped(tmp):
               f'by its own clock ({went}), wanted the first pass 5000 after it began')
         check(ws.hung_up(), 'the quiet guest\'s socket was not closed')
         b = WS(r.port)
-        check(b.seated() == PLAYER2, 'the next guest was not player 2')
+        check(b.seated() == FIRST, 'the next guest was not player 2')
         b.close()
         sh.close()
 
@@ -969,7 +1000,7 @@ def asleep_gives_its_place(tmp, door, come):
     with Rig(tmp, door=door) as r:
         sh = r.mapped()
         old = come(r)
-        check(old.seated() == PLAYER2, 'the first page was not player 2')
+        check(old.seated() == FIRST, 'the first page was not player 2')
         f = old.frame()
         check(f is not None, 'no frame came to the first page')
         old.ack(f[3])
@@ -980,7 +1011,7 @@ def asleep_gives_its_place(tmp, door, come):
         new, pic = come(r), Picture()
         st = new.seated()
         log = r.log.read_text(errors='replace')
-        check(st == PLAYER2, f'the page opened again was told {st!r}: {log!r}')
+        check(st == FIRST, f'the page opened again was told {st!r}: {log!r}')
         check('asleep, and its phone opened the page again' in log,
               f'the first page did not go for being asleep: {log!r}')
         check(old.hung_up(), 'the page asleep kept its socket')
@@ -1022,7 +1053,7 @@ def still_then_on(tmp, seconds, second_page):
     the page says nothing, and it is not silent for that when the game goes on"""
     with Rig(tmp) as r:
         a, pic = WS(r.port), Picture()
-        check(a.seated() == PLAYER2, 'not player 2')
+        check(a.seated() == FIRST, 'not player 2')
         play(a, pic, 5)
         # 0.3 s to an ack, so the second page comes while the first frame
         # after the pause still waits for its own
@@ -1059,7 +1090,7 @@ def acking_guest_stays(tmp):
     with Rig(tmp) as r:
         sh = r.mapped()
         ws = WS(r.port)
-        check(ws.seated() == PLAYER2, 'not player 2')
+        check(ws.seated() == FIRST, 'not player 2')
         end = time.monotonic() + 6.0
         while time.monotonic() < end:
             f = ws.frame()
@@ -1075,7 +1106,7 @@ def pad_only_wakes_seldom(tmp):
     """A quiet pad still wakes for buttons or HTTP, without polling for video."""
     with Rig(tmp) as r:
         sh, ws = r.mapped(), WS(r.port)
-        check(ws.status() == PLAYER2, 'no pad-only guest')
+        check(ws.status() == FIRST, 'no pad-only guest')
         start = sh.beat
         end = time.monotonic() + WAIT
         while sh.beat - start < 40:

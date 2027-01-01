@@ -271,10 +271,10 @@ Yes where the profile's `usb_bluetooth` is true, on a handheld whose Wi-Fi is a 
 
 <details><summary>How the table knows</summary>
 
-Yes where the profile's `player2` is true (built and tried on it).
+Yes where the profile's `guests` is true (built and tried on it).
 
-- Anbernic RG35XX SP: `player2` is on in `rg35xxsp_profile.c`, and `hostapd` is in its image
-- BatleXP G350: `player2` is on in `g350_profile.c`, and `hostapd` is in its image
+- Anbernic RG35XX SP: `guests` is on in `rg35xxsp_profile.c`, and `hostapd` is in its image
+- BatleXP G350: `guests` is on in `g350_profile.c`, and `hostapd` is in its image
 
 </details>
 
@@ -300,9 +300,9 @@ Yes where the profile's `player2` is true (built and tried on it).
 
 <details><summary>How the table knows</summary>
 
-Yes where NES Player 2 is (the profile's `player2`) and a Super Nintendo game was played with a phone on it.
+Yes where NES Player 2 is (the profile's `guests`) and a Super Nintendo game was played with a phone on it.
 
-- TrimUI Brick, TrimUI Smart Pro, R36S, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X, R36 Ultra, R36 Pro, RX6H, K36, R36XX: `player2` is on in its profile, and `src/p2.c` has both of the console's cores
+- TrimUI Brick, TrimUI Smart Pro, R36S, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X, R36 Ultra, R36 Pro, RX6H, K36, R36XX: `guests` is on in its profile, and `src/zypernet/launcher/browser.c` has both of the console's cores
 
 </details>
 

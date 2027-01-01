@@ -530,12 +530,12 @@ static bool multiplayer_has(app *a, quick_where where)
 
 static void multiplayer_state(app *a, quick_where where, quick_state *out)
 {
-	const p2_choice who = p2_row_choice();
+	const zn_seat who = zn_row_seat();
 
 	(void)a;
 	(void)where;
-	out->phase = who == P2_CHOICE_OFF ? QUICK_OFF : QUICK_ON;
-	out->line = gm_multiplayer_value(who, p2_row_state());
+	out->phase = who == ZN_SEAT_OFF ? QUICK_OFF : QUICK_ON;
+	out->line = gm_multiplayer_value(who, zn_row_state());
 }
 
 /* The two choices' names are the list's own, longer than a tile's word in
@@ -561,7 +561,7 @@ static quick_result multiplayer_press(app *a, quick_where where)
 }
 
 const quick_tile quick_tile_multiplayer = {
-	.id = QUICK_PLAYER2, .kind = QUICK_KIND_ACTION, .name = S_MULTIPLAYER_ROW, .mark = "pad",
+	.id = QUICK_MULTIPLAYER, .kind = QUICK_KIND_ACTION, .name = S_MULTIPLAYER_ROW, .mark = "pad",
 	.says = (const str_id[]){ S_MENU_OFF_TITLE, S_PLAYER2_WAITING, S_PLAYER2_CONNECTED, S_COUNT },
 	.slides_w = multiplayer_slides,
 	.has = multiplayer_has, .state = multiplayer_state, .press = multiplayer_press,

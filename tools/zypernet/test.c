@@ -4,7 +4,7 @@
 #include "framepace.h"
 #include "capture.h"
 #include "cableid.h"
-#include "p2.h"
+#include "zypernet/launcher/browser.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -189,7 +189,7 @@ static void timeline(bool host, enum zn_mode mode, unsigned delivery)
 
 static void profiles(void)
 {
-	const p2_system *nes = p2_system_of("fceumm"), *snes = p2_system_of("snes9x2010");
+	const zn_seats *nes = zn_seats_of("fceumm"), *snes = zn_seats_of("snes9x2010");
 	TEST(nes && nes->buttons == zn_buttons(ZN_NES) && nes->players == ZN_PORTS);
 	TEST(snes && snes->buttons == zn_buttons(ZN_SNES) && snes->players == ZN_PORTS);
 	TEST(zn_buttons(ZN_GBA) == 0x0dfd && ZN_ROM_MAX == 32 * 1024 * 1024);

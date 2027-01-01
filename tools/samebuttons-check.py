@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """Take Turns end to end (DESIGN.md 11.43): the in-game menu's Multiplayer row
-and its pages on a game of a system in src/p2.c's list, every handheld. On the
+and its pages on a game of a system in src/zypernet/launcher/seats.c's list, every handheld. On the
 wire and in Diatom it is Same Buttons, both ports on the handheld's own.
 
     make check-samebuttons        (after make native; builds Diatom and its stub)
@@ -30,7 +30,7 @@ menu:
 
 Each step reads the screen and focus (desk state) and the launcher's and
 Diatom's logs. Skips without SDL2 or a built launcher. The browser's side (it
-wins, the pop-up when it took player 2 from Take Turns) is check-p2's, on
+wins, the pop-up when it took player 2 from Take Turns) is check-zypernet-seats's, on
 fakes, and Diatom's port 1 is check-diatom's (test/samebuttons.py).
 """
 import importlib.machinery
@@ -105,9 +105,9 @@ def handhelds():
 
 
 def browser_cores():
-    """The cores the launcher offers a browser on: src/p2.c's own list"""
-    src = (ROOT / 'src/p2.c').read_text()
-    body = re.search(r'p2_system SYSTEMS\[\] = \{(.*?)\n\};', src, re.S)
+    """The cores the launcher offers a browser on: src/zypernet/launcher/seats.c's own list"""
+    src = (ROOT / 'src/zypernet/launcher/seats.c').read_text()
+    body = re.search(r'zn_seats SYSTEMS\[\] = \{(.*?)\n\};', src, re.S)
     return re.findall(r'^\s*\{ "([^"]+)"', body.group(1), re.M) if body else []
 
 
@@ -259,10 +259,10 @@ def run(desk, tmp, device):
     env.pop('ZYPEROS_HEADLESS', None)
     llog = open(llog_path, 'w')
     p = subprocess.Popen([str(BINARY), '--device', device], env=env, stdout=llog, stderr=subprocess.STDOUT)
-    on_l, off_l = 'player 2: same buttons on', 'player 2: same buttons off'
+    on_l, off_l = 'multiplayer: same buttons on', 'multiplayer: same buttons off'
     on_d, off_d = 'diatom: same buttons on, port 1 is port 0', 'diatom: same buttons off'
-    said_on = 'player 2: said over the game: Multiplayer / Take Turns'
-    said_off = 'player 2: said over the game: Multiplayer / Off'
+    said_on = 'multiplayer: said over the game: Multiplayer / Take Turns'
+    said_off = 'multiplayer: said over the game: Multiplayer / Off'
     try:
         end = time.time() + CEILING
         while time.time() < end and not sock.exists() and p.poll() is None:
@@ -377,7 +377,7 @@ def main():
         return 0
     cores = browser_cores()
     check('snes9x2010' in cores and NO_PHONE not in cores,
-          f'src/p2.c offers a browser on snes9x2010 and not on {NO_PHONE} ({", ".join(cores) or "no list found"})')
+          f'src/zypernet/launcher/seats.c offers a browser on snes9x2010 and not on {NO_PHONE} ({", ".join(cores) or "no list found"})')
     desk = desk_module()
     tmp = Path(scratch.folder('zyperos-samebuttons-'))
     try:

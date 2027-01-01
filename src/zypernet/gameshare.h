@@ -7,8 +7,7 @@
 #include <stdint.h>
 #include <string.h>
 
-/* Guest players (NES player 2 first), between Diatom and ZyperNet's
- * browser server (stream.c).
+/* Guest players, between Diatom and ZyperNet's browser server (stream.c).
  *
  * A second player joins from a browser. ZyperNet serves the page, so it
  * needs the game's picture, and Diatom needs the guest's buttons. The two cross
@@ -19,10 +18,10 @@
  * a guest.
  *
  * What a guest gets is the system's: the launcher's system table says which
- * RetroPad buttons it has and how many play at once, SETPLAYER2 tells Diatom,
+ * RetroPad buttons it has and how many play at once, SETGUEST tells Diatom,
  * and Diatom writes them here (buttons, players) for ZyperNet, which tells
  * the page. The NES is 0x01FD and 2. The Pixel's own player is port 0; the
- * guests are ports 1 to players-1, each with its own pad word (pad[k] is port
+ * guests are ports 1 to players-1, each with its own pad word (input[k] is port
  * k+1's) and its bit in guests. One beat for all: it is the server's,
  * not a guest's.
  *
@@ -36,16 +35,19 @@
  * so ZyperNet never has to know the core's format.
  *
  * Diatom writes magic and version last, once the rest of the file is set
- * (players and buttons too), so a reader that sees them sees a file it can
- * use.
+ * (the session's ID, players and buttons too), so a reader that sees them
+ * sees a file it can use. The ID is the one that the launcher gave both
+ * (launcher/session.h): a share with another one is another session's, from a
+ * start that was given up, and nobody takes it.
  *
  * Shared by Diatom, by ZyperNet (src/zypernet/stream.c) and its feed
  * (tools/zypernet/feed.c), and by tools/zypernet/share-check.c. Either license,
  * for the same reason as src/osdbar.c. */
 
-#define ZN_SHARE_PATH       "/tmp/zyperos-p2"
-#define ZN_SHARE_MAGIC      0x50325348u          /* "P2SH" */
-#define ZN_SHARE_VERSION    3u
+#define ZN_SHARE_PATH       "/tmp/zyperos-guest"
+#define ZN_SHARE_MAGIC      0x5A4E4753u          /* "ZNGS" */
+#define ZN_SHARE_VERSION    4u
+#define ZN_SHARE_ID         16                   /* its characters, no end in the header */
 #define ZN_SHARE_SLOTS      3
 #define ZN_SHARE_MAX_W      640
 #define ZN_SHARE_MAX_H      480
@@ -61,7 +63,7 @@
 #define ZN_SHARE_SIZE       (ZN_SHARE_SOUND_AT + ZN_SHARE_SOUND * 2u)
 #define ZN_SHARE_GUESTS      3                   /* ports 1 to 3; port 0 is the Pixel's player */
 #define ZN_SHARE_PLAYERS_MAX (ZN_SHARE_GUESTS + 1)
-/* Legacy P packets contain up to twelve RetroPad buttons. N64's J packet
+/* P packets contain up to twelve RetroPad buttons. N64's J packet
  * has a separate layout selected by this exact mask. Diatom converts its
  * Z trigger and four C buttons to the core's RetroPad controls. */
 #define ZN_SHARE_N64         0xFDFBu  /* A B - Start U D L R Z - L R Cu Cd Cl Cr */
@@ -77,32 +79,28 @@ typedef struct {
 
 typedef struct {
 	uint32_t magic, version;
+	char     id[ZN_SHARE_ID];  /* Diatom: the session's, before the magic */
 	uint32_t latest;           /* Diatom: the slot with the newest whole frame */
 	uint32_t frame;            /* Diatom: frames published, 0 = none yet */
 	uint32_t players;          /* Diatom: 2 to ZN_SHARE_PLAYERS_MAX, before the magic */
 	uint32_t buttons;          /* Diatom: the system's RetroPad bits, before the magic */
-	uint32_t pad[ZN_SHARE_GUESTS];  /* ZyperNet: port k+1's RetroPad bits, within buttons */
-	uint32_t pad_beat;         /* ZyperNet: bumped at least every 100 ms while it runs */
+	uint32_t beat;             /* ZyperNet: bumped at least every 100 ms while it runs */
 	uint32_t guests;           /* ZyperNet: bit k set while a browser plays port k+1 */
 	zn_share_slot slot[ZN_SHARE_SLOTS];
 	uint32_t sound_rate;       /* Diatom: the ring's samples a second, 0 = none yet */
 	uint32_t sound_at;         /* Diatom: samples written since the start, going round at 2^32 */
-	/* A zero demand word means a server older than it: use pad[] and keep
-	 * the sound ring running. */
-	uint32_t demand;
-	uint32_t input[ZN_SHARE_GUESTS]; /* held bits below, unconsumed presses above */
+	uint32_t demand;           /* ZyperNet: what a guest wants now, 0 for nothing */
+	uint32_t input[ZN_SHARE_GUESTS]; /* ZyperNet: port k+1's RetroPad bits, held ones below, unconsumed presses above */
 	uint32_t stick[ZN_SHARE_GUESTS]; /* signed left X (low 16), Y (high 16), one atomic sample */
 	uint32_t flags;            /* Diatom: video can fail during a session */
 	uint32_t video_interval_us; /* ZyperNet: receiver pacing, 0 for no limit */
 } zn_share_head;
 
-#define ZN_SHARE_INPUT  1u  /* input[] valid */
-#define ZN_SHARE_VIDEO  4u  /* a visible guest wants pictures */
 #define ZN_SHARE_AUDIO  2u  /* at least one guest wants sound */
+#define ZN_SHARE_VIDEO  4u  /* a visible guest wants pictures */
 
-/* The daemon updates held buttons and adds rising edges in one atomic word.
- * A down and up between two polls (or in one TCP read) reach one frame.
- * The old pad words keep their exact meaning for an older Diatom. */
+/* ZyperNet updates held buttons and adds rising edges in one atomic word.
+ * A down and up between two polls (or in one TCP read) reach one frame. */
 static inline void zn_share_pad_put(zn_share_head *hd, unsigned k, uint32_t held, uint32_t seen)
 {
 	uint32_t old = __atomic_load_n(&hd->input[k], __ATOMIC_RELAXED);
@@ -112,7 +110,6 @@ static inline void zn_share_pad_put(zn_share_head *hd, unsigned k, uint32_t held
 		next = held | (old & 0xffff0000u) | ((seen & ~old) << 16);
 	} while (!__atomic_compare_exchange_n(&hd->input[k], &old, next, false,
 	                                      __ATOMIC_RELAXED, __ATOMIC_RELAXED));
-	__atomic_store_n(&hd->pad[k], held, __ATOMIC_RELAXED);
 }
 
 /* Disconnect and timeout cancel unconsumed taps too. */
@@ -120,19 +117,16 @@ static inline void zn_share_pad_clear(zn_share_head *hd, unsigned k)
 {
 	__atomic_store_n(&hd->stick[k], 0u, __ATOMIC_RELAXED);
 	__atomic_store_n(&hd->input[k], 0u, __ATOMIC_RELAXED);
-	__atomic_store_n(&hd->pad[k], 0u, __ATOMIC_RELAXED);
 }
 
 static inline uint32_t zn_share_pad_take(zn_share_head *hd, unsigned k)
 {
-	if (!(__atomic_load_n(&hd->demand, __ATOMIC_ACQUIRE) & ZN_SHARE_INPUT))
-		return __atomic_load_n(&hd->pad[k], __ATOMIC_RELAXED);
 	uint32_t v = __atomic_load_n(&hd->input[k], __ATOMIC_RELAXED);
 	if (v >> 16) v = __atomic_fetch_and(&hd->input[k], 0xffffu, __ATOMIC_RELAXED);
 	return (v | (v >> 16)) & 0xffffu;
 }
 
-/* What SETPLAYER2 asked for, as the share holds it: the buttons within the
+/* What SETGUEST asked for, as the share holds it: the buttons within the
  * ceiling, the NES's when none is left (or none was asked); 2 to
  * ZN_SHARE_PLAYERS_MAX players, 2 for anything else. Diatom applies them to what
  * the launcher sends, and ZyperNet again to what it reads, since it sizes its

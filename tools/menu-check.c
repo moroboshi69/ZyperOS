@@ -3266,7 +3266,7 @@ static void ingame_rows(void)
 	   "a tab past the ends reads as the first");
 
 	/* An NES game: its Multiplayer, and no screens, shader or display on this tab */
-	u.multiplayer = true; u.multiplayer_value = gm_multiplayer_value(P2_CHOICE_OFF, P2_OFF);
+	u.multiplayer = true; u.multiplayer_value = gm_multiplayer_value(ZN_SEAT_OFF, ZN_BROWSER_OFF);
 	n = gm_rows(&u, GT_GAME, rows, &b);
 	printf("in-game menu, Game tab:\n");
 	ck(labels_are(rows, n, game, 9),
@@ -4263,7 +4263,7 @@ static void multiplayer_row(void)
 	ck(gm_row_at(&u, GT_GAME, GM_MULTIPLAYER) == -1 && gm_tab_rows(&u, GT_GAME, (gm_row[GM_MAX_ROWS]){ 0 }) == 8,
 	   "no Multiplayer row where nothing can be played by two");
 	u.multiplayer = true;
-	u.multiplayer_value = gm_multiplayer_value(P2_CHOICE_OFF, P2_OFF);
+	u.multiplayer_value = gm_multiplayer_value(ZN_SEAT_OFF, ZN_BROWSER_OFF);
 	n = gm_rows(&u, GT_GAME, rows, &b);
 	at = gm_row_at(&u, GT_GAME, GM_MULTIPLAYER);
 	ck(n == 9, "nine rows with it");
@@ -4273,14 +4273,14 @@ static void multiplayer_row(void)
 	   "Multiplayer, off until it is started");
 	ck(at >= 0 && rows[at].live && b.sound[at] == MENU_SND_OWN,
 	   "a stop whose handler is heard: Left and Right turn Take Turns (or deny), A opens its list");
-	ck(!strcmp(gm_multiplayer_value(P2_CHOICE_OFF, P2_OFF), "Off") &&
-	   !strcmp(gm_multiplayer_value(P2_CHOICE_SAME, P2_OFF), "Take Turns") &&
-	   !strcmp(gm_multiplayer_value(P2_CHOICE_USB, P2_OFF), "USB Controller") &&
-	   !strcmp(gm_multiplayer_value(P2_CHOICE_PHONE, P2_WAITING), "Waiting") &&
-	   !strcmp(gm_multiplayer_value(P2_CHOICE_PHONE, P2_CONNECTED), "Connected"),
+	ck(!strcmp(gm_multiplayer_value(ZN_SEAT_OFF, ZN_BROWSER_OFF), "Off") &&
+	   !strcmp(gm_multiplayer_value(ZN_SEAT_SAME, ZN_BROWSER_OFF), "Take Turns") &&
+	   !strcmp(gm_multiplayer_value(ZN_SEAT_USB, ZN_BROWSER_OFF), "USB Controller") &&
+	   !strcmp(gm_multiplayer_value(ZN_SEAT_BROWSER, ZN_BROWSER_WAITING), "Waiting") &&
+	   !strcmp(gm_multiplayer_value(ZN_SEAT_BROWSER, ZN_BROWSER_CONNECTED), "Connected"),
 	   "its values are the list's own names, and a browser's state");
-	ck(!strcmp(gm_multiplayer_value(P2_CHOICE_OFF, P2_FAILED), "Off"), "and a start that failed reads off");
-	u.multiplayer_value = gm_multiplayer_value(P2_CHOICE_PHONE, P2_CONNECTED);
+	ck(!strcmp(gm_multiplayer_value(ZN_SEAT_OFF, ZN_BROWSER_FAILED), "Off"), "and a start that failed reads off");
+	u.multiplayer_value = gm_multiplayer_value(ZN_SEAT_BROWSER, ZN_BROWSER_CONNECTED);
 	n = gm_rows(&u, GT_GAME, rows, &b);
 	ck(!strcmp(val(&rows[gm_row_at(&u, GT_GAME, GM_MULTIPLAYER)]), "Connected"), "the row says the value it is given");
 	/* Over a port, none */

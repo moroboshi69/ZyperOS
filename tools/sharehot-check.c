@@ -135,25 +135,25 @@ int main(void)
 	state = HOTSPOT_UP;
 	hotspot_release(HOT_FILES);
 	CHECK(hotspot_in_use() && !stops);
-	CHECK(hotspot_acquire(HOT_PLAYER) && starts == 1);
+	CHECK(hotspot_acquire(HOT_ZYPERNET) && starts == 1);
 	CHECK(!hotspot_acquire(HOT_FILES));  /* both need port 80 */
 	hotspot_release(HOT_FILES);
 	CHECK(!stops);
-	hotspot_release(HOT_PLAYER);
+	hotspot_release(HOT_ZYPERNET);
 	CHECK(hotspot_in_use() && !stops);
 	hotspot_release(HOT_WATCH);
 	CHECK(stops == 1 && !hotspot_in_use());
 	/* Reverse order, and a failed radio while two users remain. */
-	CHECK(hotspot_acquire(HOT_PLAYER));
+	CHECK(hotspot_acquire(HOT_ZYPERNET));
 	state = HOTSPOT_UP;
 	CHECK(hotspot_acquire(HOT_WATCH));
 	hotspot_release(HOT_WATCH);
 	CHECK(stops == 1 && hotspot_in_use());
-	hotspot_release(HOT_PLAYER);
+	hotspot_release(HOT_ZYPERNET);
 	CHECK(stops == 2);
 	CHECK(hotspot_acquire(HOT_FILES) && hotspot_acquire(HOT_WATCH));
 	state = HOTSPOT_FAILED;
-	CHECK(!hotspot_acquire(HOT_PLAYER));
+	CHECK(!hotspot_acquire(HOT_ZYPERNET));
 	hotspot_release(HOT_WATCH);
 	CHECK(stops == 2);
 	hotspot_release(HOT_FILES);

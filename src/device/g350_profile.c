@@ -100,7 +100,7 @@ const device_profile device_profile_g350 = {
 	 * Wi-Fi adapter (or a computer / other ZyperOS handheld on the top
 	 * USB-C port, held in device mode when needed via src/usbport.h).
 	 * Untried on a G350 yet */
-	.player2 = true,
+	.guests = true,
 	.link_wifi = true,
 	.link_cable = true,
 	/* Single top USB-C port shared for charging, USB host accessories, and

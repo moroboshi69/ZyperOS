@@ -1,5 +1,5 @@
 CHECKS += check-zypernet-sound
-#| the game's sound for player 2's phone, with no browser: ZyperNet's packer (`src/zypernet/sound.c`) on a
+#| the game's sound for a guest's phone, with no browser: ZyperNet's packer (`src/zypernet/sound.c`) on a
 #| tone, a quiet one, noise and full steps in pieces of every length, a quarter of the bytes and as
 #| far over what it adds as it is meant to be, and what is no message refused; then the page's own
 #| reader and queue (`res/web/play/sound.js`) on the same messages: every sample ZyperNet's, pieces that

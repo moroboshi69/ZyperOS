@@ -317,11 +317,11 @@ static void phonenet_go(app *a)
 	result_message(a, T(S_WHATSNEW_PHONENET), text);
 }
 
-/* player2: Player 2 on a friend's phone. A row of a game's own menu, so
+/* guest: a friend's phone as player 2. A row of a game's own menu, so
  * there is nothing to open from here */
-static void player2_say(char *out, size_t n) { snprintf(out, n, "%s", T(S_WHATSNEW_PLAYER2_LINE)); }
+static void guest_say(char *out, size_t n) { snprintf(out, n, "%s", T(S_WHATSNEW_GUEST_LINE)); }
 
-static void player2_art(app *a, const SDL_Rect *r) { meshart_draw(a->r, MA_PHONE, r, 8, 255); }
+static void guest_art(app *a, const SDL_Rect *r) { meshart_draw(a->r, MA_PHONE, r, 8, 255); }
 
 /* immich: the player's own photo server, with the picture its own page has */
 static void immich_say(char *out, size_t n) { snprintf(out, n, T(S_WHATSNEW_IMMICH_LINE), T(S_SYSMENU_TAB_CONNECTIONS)); }
@@ -381,8 +381,8 @@ static const news NEWS[] = {
 	{ "network", S_MESH_ROW, NULL, network_say, network_art, mesh_row_here, mesh_row_open, 0 },
 	/* phonenet */
 	{ "phonenet", S_WHATSNEW_PHONENET, NULL, phonenet_say, phonenet_art, usb_has, phonenet_go, 0 },
-	/* player2 */
-	{ "player2", S_PLAYER2_ROW, NULL, player2_say, player2_art, plat_player2, NULL, 0 },
+	/* guest */
+	{ "guest", S_PLAYER2_ROW, NULL, guest_say, guest_art, plat_guests, NULL, 0 },
 	/* immich */
 	{ "immich", 0, "Immich", immich_say, immich_art, NULL, immich_row_open, 0 },
 	/* help */

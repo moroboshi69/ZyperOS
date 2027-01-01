@@ -1089,9 +1089,9 @@ def play_shots(chrome,dest,only,manifest):
             def published():
                 # zn_share_head's frame, the frames written (src/zypernet/gameshare.h)
                 try:
-                    with open(share,'rb') as f: head=f.read(16)
+                    with open(share,'rb') as f: head=f.read(32)
                 except OSError: return 0
-                return struct.unpack('<I',head[12:16])[0] if len(head)==16 else 0
+                return struct.unpack('<I',head[28:32])[0] if len(head)==32 else 0
             for _ in range(300):
                 if published()>=PLAY_FRAMES: break
                 time.sleep(0.05)

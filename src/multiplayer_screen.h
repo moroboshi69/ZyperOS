@@ -3,9 +3,9 @@
 #define ZYPEROS_MULTIPLAYER_SCREEN_H
 
 #include "app.h"
-#include "multiplayer.h"
+#include "zypernet/launcher/session.h"
 #include "panel.h"
-#include "webway.h"
+#include "zypernet/launcher/ways.h"
 
 /* A game's details can host or join. Connections can join without a
  * local game. Return true after a launch, so the parent menu exits. */
@@ -18,8 +18,8 @@ typedef enum { MP_BACK, MP_HANDHELDS, MP_WEB, MP_PAD, MP_PASS, MP_LINK, MP_QUIT 
 mp_action multiplayer_ingame(app *a, SDL_Texture *bg, const menu_style *style, void *ctx, const system_cfg *system,
                              const game_entry *game, bool link);
 /* A fresh match on this handheld waits, paused, for its browser on the way
- * that `ready` holds, which is let go here. True when it plays. */
-bool multiplayer_stream(app *a, const system_cfg *system, const game_entry *game, const char *core, webway *ready);
+ * that `ready` holds, which goes to the session. True when it plays. */
+bool multiplayer_stream(app *a, const system_cfg *system, const game_entry *game, const char *core, zn_path *ready);
 /* A match with the other handheld waits for this game's end, its page
  * ("Starting") on the panel: the shelf is not drawn between the two */
 bool multiplayer_next(void);
