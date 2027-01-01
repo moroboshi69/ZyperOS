@@ -501,8 +501,7 @@ R36MAX_SCREEN=SHOT.png blender -t 4 --background --python-exit-code 1 --python t
 The poster uses the Pixel 2 poster's pose, studio and scale (8.807 px a
 millimetre), 880 x 1420 for its 149 mm (`frame_mm = 161.23`). Its screen shows
 `res/readme/r36max/systems.png` (or `R36MAX_SCREEN`), and
-`res/readme/r36max/nowplaying-cassette.png` for `r36max-music.png`; until
-those captures are there, the R36S Plus's, which has the same square screen.
+`res/readme/r36max/nowplaying-cassette.png` for `r36max-music.png`.
 `R36MAX_CLEAR=0` makes the shell solid, `R36MAX_SHELL` sets its colour then
 and `R36MAX_TINT` the clear shell's.
 

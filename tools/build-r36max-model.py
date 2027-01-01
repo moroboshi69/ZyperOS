@@ -27,9 +27,8 @@ y-up. The editable .blend and review renders go in build/r36max-model/; the
 deployment asset goes in design/handhelds/models/r36max.glb. --render also
 draws the poster and its thumbnail in the Pixel 2 poster's pose and scale
 (8.807 px a millimetre), with a square 720x720 home on its screen
-(res/readme/r36max/systems.png, or the R36S Plus's, the same size, until it
-has its own), or R36MAX_SCREEN, and the music section's picture, its Now
-Playing on the screen.
+(res/readme/r36max/systems.png, or R36MAX_SCREEN), and the music section's
+picture, its Now Playing on the screen.
 """
 import functools
 import math
@@ -847,7 +846,7 @@ if '--render' in sys.argv:
     perspective(1420*109/960)
     scene.render.resolution_x=880; scene.render.resolution_y=1420
     scene.render.film_transparent=True
-    SCREENS=next(p for p in (ROOT/'res/readme/r36max',ROOT/'res/readme/r36splus') if (p/'systems.png').is_file())
+    SCREENS=ROOT/'res/readme/r36max'
     picture=os.environ.get('R36MAX_SCREEN', str(SCREENS/'systems.png'))
     nodes=display.node_tree.nodes; nodes.clear()
     image=nodes.new('ShaderNodeTexImage'); image.image=bpy.data.images.load(picture)
