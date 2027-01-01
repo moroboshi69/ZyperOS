@@ -34,6 +34,7 @@
 #include "httpd.h"
 #include "i18n.h"
 #include "keyhints.h"
+#include "levels.h"
 #include "link.h"
 #include "linknet.h"
 #include "linkpanel.h"
@@ -998,6 +999,7 @@ static page_key page_input_guarded(app *a, usbpower_guard *guard, bool has_x)
 	 * pressed in its first half second, is not its answer (ask_settle) */
 	if (guard) ask_settle(a, guard);
 	ui_sounds_follow();
+	levels_keys(&a->in, BOOST_HIDE);
 	if (a->in.quit_requested) { a->running = false; return PK_GONE; }
 	if ((menu_leaving(a) && menu_closing()) || want_quit) return PK_GONE;
 	if (a->in.pressed[IN_POWER] || idle_due(a)) {

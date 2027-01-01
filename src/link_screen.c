@@ -552,6 +552,7 @@ static void page_frame(app *a, SDL_Texture *bg, const link_view *v, int sel)
 {
 	paused_backdrop(a, bg, 1.0f);
 	show(a, v, sel);
+	plat_draw_osd(a->r);
 	plat_present();
 }
 
@@ -784,6 +785,7 @@ link_page_end link_page(app *a, SDL_Texture *bg)
 		/* tools/desk's `state`: the page's heading, as a menu says its own */
 		desk_note_focus(T(S_LINK_ROW), view_tiles(&v) ? sel : host_sel, "");
 #endif
+		plat_draw_osd(a->r);
 		plat_present();
 		ui_frame_rest(8);
 	}
@@ -850,6 +852,7 @@ link_held_end link_held(app *a, SDL_Texture *bg)
 #ifdef ZYPEROS_DESK
 		desk_note_focus(T(S_LINK_ROW), 0, "");
 #endif
+		plat_draw_osd(a->r);
 		plat_present();
 		ui_frame_rest(8);
 	}
@@ -944,6 +947,7 @@ link_lost_end link_lost_ask(app *a, SDL_Texture *bg)
 #ifdef ZYPEROS_DESK
 			desk_note_focus(T(S_LINK_LOST_HEADING), sel, "");
 #endif
+			plat_draw_osd(a->r);
 			plat_present();
 			ui_frame_rest(8);
 		}

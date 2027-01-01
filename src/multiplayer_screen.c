@@ -30,6 +30,7 @@
 #include "ingame_screen.h"
 #include "quickart.h"
 #include "quickart_tex.h"
+#include "levels.h"
 #include "link.h"
 #include "shareview_screen.h"
 #include "sshlink.h"
@@ -70,6 +71,7 @@ static bool input(app *a, bool *power, bool transferring)
 	plat_input_poll(&a->in);
 	mp4_poll();
 	ui_sounds_follow();
+	levels_keys(&a->in, BOOST_HIDE);
 	if (a->in.quit_requested) a->running = false;
 	if (!a->running || want_quit || (g_in_game_menu && plat_resident_stop_asked())) return false;
 	if (a->in.pressed[IN_POWER] || (transferring ? idle_due_home(a) : idle_due(a))) {

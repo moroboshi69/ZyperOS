@@ -19,6 +19,7 @@
 #include "favorites.h"
 #include "i18n.h"
 #include "keyhints.h"
+#include "levels.h"
 #include "link.h"
 #include "linkpanel.h"
 #include "loadstate.h"
@@ -248,6 +249,7 @@ static page_key page_input(app *a)
 {
 	plat_input_poll(&a->in);
 	ui_sounds_follow();
+	levels_keys(&a->in, BOOST_HIDE);
 	if ((menu_leaving(a) && menu_closing()) || want_quit) return PK_GONE;
 	if (a->in.pressed[IN_POWER] || idle_due(a)) {
 		power_off(a);

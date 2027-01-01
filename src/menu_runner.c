@@ -1142,6 +1142,7 @@ bool wifi_join_saved(app *a)
 	while (plat_now_ms() < until && a->running) {
 		if (wifi_status(NULL, 0, NULL, 0) == WIFI_CONNECTED && net_internet(NULL)) return true;
 		plat_input_poll(&a->in);
+		levels_keys(&a->in, BOOST_HIDE);
 		if (a->in.quit_requested) { a->running = false; return false; }
 		if (a->in.pressed[IN_BACK]) { uisound_play(DS_SOUND_BACK); return false; }
 		wait_panel(a, T(S_MENU_WIFI), T(S_WIFI_CONNECTING));

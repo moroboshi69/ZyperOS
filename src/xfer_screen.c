@@ -2594,6 +2594,7 @@ static int xs_ask(app *a, const char *heading, const char *const *labels, const 
 		if (!g_xs.on || !xs_moving()) { choice = -2; break; }
 		plat_input_poll(&a->in);
 		ui_sounds_follow();
+		levels_keys(&a->in, BOOST_HIDE);
 		if (a->in.quit_requested) { a->running = false; choice = -1; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) {
 			panel_close(a, lv, true);
@@ -2711,6 +2712,7 @@ bool xs_before_game(app *a)
 			xs_tick(a);
 			plat_input_poll(&a->in);
 			ui_sounds_follow();
+			levels_keys(&a->in, BOOST_HIDE);
 			if (a->in.quit_requested) { a->running = false; break; }
 			if (menu_leaving(a)) break;
 			if (!panel_frame(a, lv, &k)) continue;

@@ -435,6 +435,7 @@ static int slot_strip(app *a, SDL_Texture *bg, int saving)
 	while (!done && !want_quit) {
 		plat_input_poll(&a->in);
 		ui_sounds_follow();
+		levels_keys(&a->in, BOOST_HIDE);
 
 		/* Each button read once a frame (in_repeat_axis): a repeat is
 		 * true once, so a second read of a held Right was false and the
@@ -473,6 +474,7 @@ static int slot_strip(app *a, SDL_Texture *bg, int saving)
 		tick_theme(a);
 		paused_backdrop(a, bg, 1.0f);
 		slot_draw(a, &sv, sel);
+		plat_draw_osd(a->r);
 		plat_present();
 		ui_frame_rest(8);
 	}
@@ -1130,6 +1132,7 @@ static bool cheevo_detail_screen(app *a, SDL_Texture *bg, bool over_shelf,
 	while (!done && !want_quit && a->running) {
 		plat_input_poll(&a->in);
 		ui_sounds_follow();
+		levels_keys(&a->in, BOOST_HIDE);
 
 		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_ACCEPT]) {
 			uisound_play(DS_SOUND_BACK);
@@ -1162,6 +1165,7 @@ static bool cheevo_detail_screen(app *a, SDL_Texture *bg, bool over_shelf,
 		rb_landed();
 		cheevo_card_draw(a, &k, c->title,
 		                 rb_icon(a->r, chv_source(), c->badge, !got, theme()), fixed);
+		plat_draw_osd(a->r);
 		plat_present();
 		ui_frame_rest(8);
 	}
@@ -1264,6 +1268,7 @@ void synopsis_screen(app *a, const char *title, const char *text,
 	while (!done && !want_quit && a->running) {
 		plat_input_poll(&a->in);
 		ui_sounds_follow();
+		levels_keys(&a->in, BOOST_HIDE);
 		if (a->in.quit_requested) break;
 		if (a->in.pressed[IN_ACCEPT] || a->in.pressed[IN_X]) uisound_play(DS_SOUND_BACK);
 		if (menu_leaving(a) || a->in.pressed[IN_ACCEPT] || a->in.pressed[IN_X]) done = 1;
@@ -1277,6 +1282,7 @@ void synopsis_screen(app *a, const char *title, const char *text,
 		draw_shelf(a);
 		ui_scrim_k(a->r, 0, k);
 		menu_draw_ex(a, title, rows, n, -1, fixed, accent, NULL, false, loop_at);
+		plat_draw_osd(a->r);
 		plat_present();
 		ui_frame_rest(8);
 	}
@@ -1355,6 +1361,7 @@ void cheevos_screen(app *a, SDL_Texture *bg, bool over_shelf)
 	while (!done && !want_quit && a->running) {
 		plat_input_poll(&a->in);
 		ui_sounds_follow();
+		levels_keys(&a->in, BOOST_HIDE);
 
 		if (in_repeat(&a->in, IN_UP))   sel = list_step_heard(a, IN_UP, n, sel);
 		if (in_repeat(&a->in, IN_DOWN)) sel = list_step_heard(a, IN_DOWN, n, sel);
@@ -1418,6 +1425,7 @@ void cheevos_screen(app *a, SDL_Texture *bg, bool over_shelf)
 		/* tools/desk's `state`: the row under the cursor, as a menu says it */
 		desk_note_focus(heading, sel, rows[sel].label ? menu_art_words(rows[sel].label) : "");
 #endif
+		plat_draw_osd(a->r);
 		plat_present();
 		ui_frame_rest(8);
 	}
@@ -1644,6 +1652,7 @@ static void controls_pages(app *a, SDL_Texture *bg, const menu_style *over, void
 		else paused_backdrop(a, bg, k);
 		menu_draw_caption(a, b.head, rows, n, -1, width, a->tint, NULL,
 		                  false, loop_at, count[0] ? count : NULL);
+		plat_draw_osd(a->r);
 		plat_present();
 		ui_frame_rest(8);
 	}

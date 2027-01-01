@@ -7323,6 +7323,7 @@ int confirm_ask_ex(app *a, cq_id q, const char *text, const menu_style *over, vo
 		plat_input_poll(&a->in);
 		if (guard) ask_settle(a, guard);
 		ui_sounds_follow();
+		levels_keys(&a->in, BOOST_HIDE);
 		/* ...and !running: the handheld turned off under a lock over the
 		 * question (src/menukeys_screen.c), which is no longer asked */
 		if (a->in.quit_requested || !a->running) { a->running = false; answer = CQ_NONE; cut = true; break; }
@@ -8201,6 +8202,7 @@ void pick_launch(app *a)
 	enter_system(a);
 	do {
 		plat_input_poll(&a->in);
+		levels_keys(&a->in, BOOST_HIDE);
 		if (a->in.quit_requested) { a->running = false; return; }
 		if (a->in.pressed[IN_POWER]) { power_off(a); return; }
 		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU]) {

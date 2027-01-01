@@ -106,6 +106,12 @@ def test(tmp):
             tap('menu', 'Multiplayer', 'Game')
             paused = frame()
             tap('a', 'Two Handhelds')
+            # The level keys are the paused game's on every page here. The
+            # host's volume is at its top, so VOL+ held opens the boost.
+            cmd('press volup')
+            wait(lambda: 'levels: the volume boost open' in (tmp / 'launch.log').read_text(errors='replace'))
+            cmd('release volup')
+            intact()
             tap('a', 'Host')
             tap('right', 'Join')
             tap('a', 'Nearby Games')
@@ -153,4 +159,4 @@ def test(tmp):
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='zn-pause-') as scratch:
         test(Path(scratch))
-    print('Multiplayer desk: role, cancellation, unavailable Wi-Fi and USB, same game resumed')
+    print('Multiplayer desk: volume keys, role, cancellation, unavailable Wi-Fi and USB, same game resumed')

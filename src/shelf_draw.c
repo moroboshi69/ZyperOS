@@ -2334,6 +2334,7 @@ static void empty_cheer(app *a)
 		bool any = false;
 
 		plat_input_poll(&a->in);
+		levels_keys(&a->in, BOOST_HIDE);
 		if (a->in.quit_requested) { a->running = false; break; }
 		for (int b = 0; b < IN_COUNT && !any; b++) any = a->in.pressed[b];
 		if (any) break;

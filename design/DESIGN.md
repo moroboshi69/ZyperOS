@@ -2470,7 +2470,9 @@ largest; it follows the level in **quick** (out), up and down. It is in
 **accent-ink** for volume and **light** for brightness, and one segment per
 step in the same color over **track**. In **quick** (out) sliding down 14,
 held **hold.bar** after the last press, out in **fade.out**. The same pixels
-on the shelf, over a Diatom game and over a port. Over a port portkeys puts
+on the shelf, over a Diatom game and over a port. Every page of the
+launcher answers the level keys and draws the bar, a question and a code
+page too (`make check-levelkeys`). Over a port portkeys puts
 it, with whatever else is up over the port ("Getting hot", over your PICO-8
 the disc and On-Screen Stats), in one frame on the panel's cursor window on
 the Pixel 2, the R36S and the G350, and on the Brick, the Brick Pro and the
