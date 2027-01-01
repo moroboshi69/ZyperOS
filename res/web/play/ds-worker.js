@@ -262,7 +262,8 @@ function packet(data) {
 	if (data === 'ERROR declined') return end('declined', stage === 'ready' ? 'start' : 'transfer');
 	if (data === 'ERROR checksum') return end('error', 'checksum');
 	if (stage === 'join' && data[0] === 'S') {
-		const { state, left } = JSON.parse(data.slice(1));
+		const { state, left, key } = JSON.parse(data.slice(1));
+		if (state === 'in') return status('in', { key });       // for the next time: the page's to keep
 		if (state === 'taken') return end('full');
 		if (state !== 'pin' || !secret) return back(state, left);
 		link.send(new TextEncoder().encode('N' + secret));

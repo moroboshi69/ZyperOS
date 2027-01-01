@@ -58,6 +58,8 @@ TAKEN = 'S{"state":"taken"}'
 # ...and where it is asked for the key or the PIN first (src/zypernet/web.c)
 PIN_ASK = 'S{"state":"pin"}'
 CLOSED = 'S{"state":"closed"}'
+# A right PIN has the key before its answer: WS.pass_key
+IN = b'S{"state":"in","key":"'
 
 
 def wrong(left):
@@ -259,6 +261,7 @@ class WS:
         answer=False sends the request and leaves the 101 to answered()."""
         self.s = socket.create_connection(('127.0.0.1', port), timeout=WAIT)
         self.key = base64.b64encode(os.urandom(16)).decode()
+        self.pass_key = None
         if origin == '':
             origin = f'http://127.0.0.1:{port}'
         self.s.sendall((f'GET /play/ws HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n'
@@ -363,6 +366,10 @@ class WS:
 
     def status(self, timeout=WAIT):
         t = self.until(1, timeout)
+        if t is not None and t.startswith(IN):
+            check(self.pass_key is None, 'the key came twice')
+            self.pass_key = t[len(IN):-2].decode()
+            t = self.until(1, timeout)
         return t.decode() if t is not None else None
 
     def seated(self, timeout=WAIT):

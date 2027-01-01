@@ -108,12 +108,14 @@ Then one with a door, as on the network the handheld has joined:
     play again by themselves, each sending it again
   - pin_typed: an address typed by hand gets the gate, File Transfer's
     words, with its socket closed and no other opened while it waits; a
-    wrong PIN typed says the tries left, and the right one plays
+    wrong PIN typed says the tries left, and the right one plays and leaves
+    the key with the tab, not the PIN
   - old_link: a link of a game before shows the gate with no word of a wrong
     PIN, which nobody typed, and takes none of the tries
   - pin_closed: wrong PINs typed count down the tries (4, 3, 2, 1 left), and
     the fifth closes the PIN: the page says to ask the host for a new code,
-    the right PIN then too, none is kept, and the code's link still plays
+    the right PIN then too, none is kept, the friend who plays meanwhile
+    comes back by itself after a reload, and the code's link still plays
 
 No device is touched and nothing is fetched from the internet. Chrome is
 needed; without it the check says so and fails. make check runs three
@@ -2003,7 +2005,7 @@ def no_key_asked(tab, rig, fixture, say):
 # ---- the door, on the network the handheld has joined ---------------------
 
 OLD_KEY = '0123456789abcdef' * 2     # a key of a game before
-PIN_KEY = 'zyperos.p2.pin'
+PASS = 'zyperos.play.key'      # where the page keeps its key
 GATE_UP = "!document.getElementById('gate').hidden && document.getElementById('game').hidden"
 GATE_MSG = "document.getElementById('gatemsg').textContent"
 
@@ -2013,7 +2015,7 @@ def wrong_left(say, n):
 
 
 def kept(tab):
-    return tab.js(f'sessionStorage.getItem({json.dumps(PIN_KEY)})')
+    return tab.js(f'sessionStorage.getItem({json.dumps(PASS)})')
 
 
 def type_pin(tab, digits):
@@ -2097,7 +2099,7 @@ def pin_typed(browser, rig, say):
         check(kept(tab) is None, f'a wrong PIN is not kept: {kept(tab)!r}')
         type_pin(tab, rig.pin)
         plays(tab, say, 'the right PIN typed plays')
-        check(kept(tab) == rig.pin, f'and is kept for the tab: {kept(tab)!r}')
+        check(kept(tab) == rig.key, f'and the key is kept for the tab, not the PIN: {kept(tab)!r}')
     finally:
         tab.close()
 
@@ -2119,10 +2121,15 @@ def old_link(browser, rig, say):
 
 
 def pin_closed(browser, rig, say):
-    """Five wrong ones in all, the one of pin_typed too"""
+    """Five wrong ones in all, the one of pin_typed too, while a friend plays
+    who typed the right one: that one comes back after them, by itself"""
     closed = say['play.pin_closed']
-    tab = browser.tab()
+    friend, tab = browser.tab(), browser.tab()
     try:
+        check(friend.open(f'{rig.origin}/play/', before=RECORD), 'the page came up')
+        says_gate(friend, '', "the friend's gate")
+        type_pin(friend, rig.pin)
+        plays(friend, say, 'the friend plays')
         check(rig.wrong() == 1, f'one wrong PIN so far: {rig.wrong()}')
         check(tab.open(f'{rig.origin}/play/', before=RECORD), 'the page came up')
         says_gate(tab, '', 'the gate')
@@ -2136,7 +2143,14 @@ def pin_closed(browser, rig, say):
         check(tab.until(f"window.__pins.length === 5 && {GATE_UP} && {GATE_MSG} === {json.dumps(closed)}"),
               f"and the right one then is turned away too: {tab.js('window.__pins')!r} {tab.js(GATE_MSG)!r}")
         check(kept(tab) is None, f'no PIN kept: {kept(tab)!r}')
+        friend.js('window.__before = true')
+        friend.dt.call('Page.reload')
+        check(friend.until("!window.__before && document.readyState === 'complete' && typeof window.p2 === 'object'"),
+              'reloaded')
+        plays(friend, say, 'the friend comes back and plays, with nothing typed')
+        check(friend.js('window.__pins') == [rig.key], f"with the key: {friend.js('window.__pins')!r}")
     finally:
+        friend.close()
         tab.close()
     tab = browser.tab()
     try:

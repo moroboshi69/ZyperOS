@@ -3,7 +3,7 @@
  * Sound switch and audio permission. The worker owns the game and socket. */
 'use strict';
 
-window.DSGuest = function ({ canvas, game, t, stats, place, secret, atDoor, start, end }) {
+window.DSGuest = function ({ canvas, game, t, stats, place, secret, keep, atDoor, start, end }) {
 	const get = id => document.getElementById(id);
 	const panel = get('dsjoin'), mic = get('blow');
 	const view = DSView.create(canvas);
@@ -68,6 +68,8 @@ window.DSGuest = function ({ canvas, game, t, stats, place, secret, atDoor, star
 			if (direct && !secret()) return say('scan');
 			say('connecting');
 			join();
+		} else if (m.state === 'in') {
+			keep(m.key);
 		} else if (m.state === 'pin' || m.state === 'wrong' || m.state === 'closed' ||
 		           (m.state === 'lost' && FRAME.gate.busy())) {
 			panel.hidden = true;

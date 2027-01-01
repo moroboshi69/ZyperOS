@@ -19,8 +19,11 @@ holds for a Nintendo DS guest too (ds-check.py). What it holds:
     PIN; four wrong PINs are told how many are left, and the fifth closes the
     PIN for everybody, the right one too, and for good; the key still plays, and
     a wrong key counts for nothing; a browser silent for 5 s is closed
+  - a browser with the right PIN gets the key, and with it comes back after
+    five wrong PINs of somebody else
   - the session after it: the same key and PIN, and the count goes on; a PIN that
-    was closed comes back new, the key the same
+    was closed comes back new, the key the same; the next game has a new key,
+    and the old one takes none of its tries
   - neither is ever in the log, and with no door an 'N' is a message that the
     page never sends
 """
@@ -294,6 +297,7 @@ def door_first(tmp):
             ws.pin(getattr(r, secret))
             st = ws.seated()
             check(st == FIRST, f'the right {secret} was told {st!r}')
+            check(ws.pass_key == (r.key if secret == 'pin' else None), f'the right {secret} got the key {ws.pass_key!r}')
             check(ws.frame() is not None, f'no frame after the right {secret}')
             check(wait_for(lambda: sh.guests == 1, WAIT), f'guests {sh.guests} after the right {secret}')
             ws.pad(0x0100)
@@ -336,6 +340,7 @@ def five_wrong_close_the_pin(tmp):
             turned_away(r, odd, wrong(3), f'{len(odd)} characters')
         ws, st = knock(r, r.pin)
         check(st == FIRST, f'the right PIN after two wrong was told {st!r}')
+        friend = ws.pass_key
         # It plays while others guess
         with awake(ws):
             for left in (2, 1):
@@ -346,8 +351,9 @@ def five_wrong_close_the_pin(tmp):
             check(sh.guests == 1, 'the guesses took the friend\'s place')
         ws.close()
         check(wait_for(lambda: sh.guests == 0, WAIT), 'the friend left, and is still in guests')
-        ws, st = knock(r, r.key)
-        check(st == FIRST, f'the key after the fifth wrong PIN was told {st!r}')
+        # The friend typed a PIN, which is closed by now, and has the key
+        ws, st = knock(r, friend)
+        check(st == FIRST, f'the friend who comes back after the fifth wrong PIN was told {st!r}')
         ws.close()
         words = r.said()[2:]
         check(words == [f'WRONG {n}' for n in range(1, 6)], f'the launcher was told {words}')
@@ -370,6 +376,12 @@ def the_session_after_it(tmp):
         ws, st = knock(r, r.pin)
         check(st == FIRST, f'the PIN of the session before was told {st!r}')
         ws.close()
+    # The next game: a page of this one comes by itself and takes no try
+    with Rig(tmp, door='new') as r:
+        check(r.key != first.key, 'two games have one key')
+        for _ in range(6):
+            turned_away(r, first.key, wrong(5), 'the key of the game before')
+        turned_away(r, another(r.pin), wrong(4), 'the first wrong PIN of the next game')
     # Closed by then: a new PIN, which nobody has guessed at, and the same key
     with Rig(tmp, door=first.door_line(5)) as r:
         check(r.key == first.key and r.wrong == 0, 'after a closed PIN the key is another one or the count went on')

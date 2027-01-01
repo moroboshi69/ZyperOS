@@ -12,7 +12,10 @@
  *   - the PIN, four digits, is for a person who types the address. DOOR_MAX
  *     wrong ones in all, from anybody, close it. A machine can take many
  *     addresses, so a count by address would give it more guesses. It has
- *     DOOR_MAX in 10,000, and the key still opens the door.
+ *     DOOR_MAX in 10,000, and the key still opens the door. A right one is
+ *     answered with the key, and the page keeps that (web.c): a friend who
+ *     plays comes back after somebody else closed the PIN, and a page of the
+ *     game before takes no try from the next one.
  *
  * A session that stops and starts again in one game keeps both, and the
  * count, so a page that dropped comes back by itself and a guesser gets no

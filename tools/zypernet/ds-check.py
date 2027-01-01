@@ -150,11 +150,20 @@ def recv(s):
         else: return data.decode() if flags == 129 else data
 
 
+def enter(s, secret, key=None):
+    """through the door, where there is one: a right PIN is told the key for
+    the next time, and the key is told nothing"""
+    if not secret: return
+    assert recv(s) == PIN_ASK
+    send(s, b'N' + secret.encode(), 2)
+    if len(secret) == 4:
+        said = re.fullmatch('S{"state":"in","key":"([0-9a-f]{32})"}', recv(s))
+        assert said and key in (None, said[1])
+
+
 def join(p, s, secret):
     """through the door, where there is one, and told the game's name"""
-    if secret:
-        assert recv(s) == PIN_ASK
-        send(s, b'N' + secret.encode(), 2)
+    enter(s, secret)
     assert line(p, 'JOINED') == 'JOINED'
     assert recv(s) == GAME
 
@@ -183,8 +192,7 @@ def no_game_url():
             send(s, b'N' + token.encode(), 2)
             assert line(p, 'JOINED') == 'JOINED' and recv(s) == GAME
             with ws(addr) as other:
-                assert recv(other) == PIN_ASK
-                send(other, b'N' + pin.encode(), 2)
+                enter(other, pin, token)
                 taken(other)
             for name in ('guest.js', 'ds-worker.js', 'ds-view.js', 'pixel-icons.js', 'pixel-icons.css',
                          'ds-loading.js', 'ds-loading.css', 'menu.ttf', 'title.ttf', 'ds.js', 'ds.wasm', 'zyper.svg'):
@@ -204,9 +212,7 @@ def come(p, addr, secret):
     the place is taken, and tries again as the page does."""
     for _ in range(200):
         s = ws(addr)
-        if secret:
-            assert recv(s) == PIN_ASK
-            send(s, b'N' + secret.encode(), 2)
+        enter(s, secret)
         told = recv(s)
         if told == GAME:
             assert line(p, 'JOINED') == 'JOINED'
@@ -230,9 +236,7 @@ def the_next_guest():
                         line(p, 'SEND ')
                 assert line(p, 'LEFT') == 'LEFT'
                 with ws(addr) as early:
-                    if pin:
-                        assert recv(early) == PIN_ASK
-                        send(early, b'N' + pin.encode(), 2)
+                    enter(early, pin, token)
                     taken(early)
                 if stage == 'late yes': p.stdin.write(b'YES\n')   # said as the guest went
                 p.stdin.write(b'AGAIN\n')

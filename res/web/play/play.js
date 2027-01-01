@@ -23,8 +23,9 @@
  * held; "stopped", the handheld turned multiplayer off with the game going
  * on (the page keeps trying, for when it is turned on again); "ended", the
  * game's end; and on the network the handheld has joined, "pin", the code's
- * key or the PIN asked for, "wrong" with the tries "left", or "closed" (too
- * many wrong PINs: a new one on the handheld), the door, below.
+ * key or the PIN asked for, "in" with the "key" that a right PIN stands for,
+ * "wrong" with the tries "left", or "closed" (too many wrong PINs: a new one
+ * on the handheld), the door, below.
  * To it, binary only: 'A' and a frame's number once that frame is drawn, 'P'
  * and the buttons held, 'V' and 1 or 0 for picture on or off,
  * 'K' for a KEY next when it has no frame to add a
@@ -852,43 +853,43 @@ function letGo() {
  * screen carries a key after "#" (http://192.168.1.73/play/#…), which a
  * browser never sends in a request: read here, taken out of the address bar at
  * once, and kept for the tab (sessionStorage), so a reload, a link that
- * dropped, or Player 2 stopped and started again plays again by itself, as the
- * key is the same all game. It goes on the socket, 'N' and the key, only when
- * it is asked for: never on the hotspot or the cable. An address typed by hand
- * has none, and the gate asks for the PIN: four boxes, as File Transfer's,
- * with no socket open until the fourth digit lands. A wrong one, a closed
- * door and the game's end forget it. */
-const PIN_KEY = 'zyperos.p2.pin';
-const PIN_RE = /^(?:[0-9]{4}|[0-9a-f]{32})$/;
+ * dropped, or multiplayer stopped and started again plays again by itself, as
+ * the key is the same all game. It goes on the socket, 'N' and the key, only
+ * when it is asked for: never on the hotspot or the cable. An address typed by
+ * hand has none, and the gate asks for the PIN: four boxes, as File
+ * Transfer's, with no socket open until the fourth digit lands. A right PIN is
+ * answered with the key, and the page keeps that one: the PIN is sent once,
+ * when it is typed, and never again by itself. So somebody else's wrong PINs do
+ * not keep a friend out who comes back, and an old PIN takes no try from a new
+ * game. A wrong one, a closed door and the game's end forget it. */
+const PASS = 'zyperos.play.key';
+const KEY = /^[0-9a-f]{32}$/;
 const gate = $('gate');
-let pin = '';
+let pass = '';                  /* the key, or the PIN just typed */
 
-function pinLoad() {
+function keyLoad() {
 	const h = location.hash.slice(1);
-	if (PIN_RE.test(h)) pin = h;
 	if (location.hash) history.replaceState(history.state, '', location.pathname + location.search);
-	try {
-		if (pin) sessionStorage.setItem(PIN_KEY, pin);
-		else pin = sessionStorage.getItem(PIN_KEY) || '';
-	} catch (e) { /* no storage: the PIN lasts as long as the page */ }
-	if (!PIN_RE.test(pin)) pin = '';
+	if (KEY.test(h)) return keyKeep(h);
+	try { pass = sessionStorage.getItem(PASS) || ''; } catch (e) { /* no storage: the key lasts as long as the page */ }
+	if (!KEY.test(pass)) pass = '';
 }
 
-function pinKeep(p) {
-	pin = p;
-	try { sessionStorage.setItem(PIN_KEY, p); } catch (e) { /* as long as the page, then */ }
+function keyKeep(key) {
+	pass = key;
+	try { sessionStorage.setItem(PASS, key); } catch (e) { /* as long as the page, then */ }
 }
 
-function pinForget() {
-	pin = '';
-	try { sessionStorage.removeItem(PIN_KEY); } catch (e) { /* nothing kept */ }
+function keyForget() {
+	pass = '';
+	try { sessionStorage.removeItem(PASS); } catch (e) { /* nothing kept */ }
 }
 
 /* To the door, which asked who comes */
-function sendPin(sock) {
-	const b = new Uint8Array(1 + pin.length);
+function sendPass(sock) {
+	const b = new Uint8Array(1 + pass.length);
 	b[0] = 0x4e;
-	for (let i = 0; i < pin.length; i++) b[1 + i] = pin.charCodeAt(i);
+	for (let i = 0; i < pass.length; i++) b[1 + i] = pass.charCodeAt(i);
 	sock.send(b);
 }
 
@@ -913,18 +914,18 @@ function gateDown() {
  * so an old code's shows the gate with no word of a wrong PIN. "lost" is a
  * typed PIN that got no answer. */
 function atDoor(s, left) {
-	const key = pin.length > 4;
+	const key = KEY.test(pass);
 	if (s === 'pin') return gateUp('up', '');
-	if (s === 'lost') return gateUp('unreachable');
-	pinForget();
-	if (key) gateUp('up', '');
+	keyForget();
+	if (s === 'lost') gateUp('unreachable');
+	else if (key) gateUp('up', '');
 	else if (s === 'closed') gateUp('closed', t('play.pin_closed'));
 	else gateUp('wrong', left);
 }
 
-/* The fourth digit landed: the PIN kept, and on its way */
+/* The fourth digit landed: the PIN is on its way */
 function typed(digits) {
-	pinKeep(digits);
+	pass = digits;
 	if (local) return local.join();
 	clearTimeout(retry);
 	if (!ws) connect();
@@ -1066,8 +1067,10 @@ function connect() {
 		try { msg = e.data[0] === 'S' ? JSON.parse(e.data.slice(1)) : null; } catch (err) { /* not ours */ }
 		const s = msg && msg.state;
 		if (s) sock.pendingProfile = null;
-		if (s === 'pin' && pin) {
-			sendPin(sock);
+		if (s === 'pin' && pass) {
+			sendPass(sock);
+		} else if (s === 'in') {
+			keyKeep(msg.key);
 		} else if (s === 'pin' || s === 'wrong' || s === 'closed') {
 			/* Nothing more comes on this socket, and the next PIN typed
 			 * opens its own */
@@ -1091,7 +1094,7 @@ function connect() {
 			show('stopped');
 		} else if (s === 'ended') {
 			/* The next game has a door of its own */
-			pinForget();
+			keyForget();
 			show('ended');
 		}
 	};
@@ -1283,7 +1286,7 @@ function play() {
 	} catch (e) { /* a browser that keeps nothing */ }
 	game.classList.toggle('keyboard', keyboard());
 	FRAME.gate({ onPin: typed });
-	pinLoad();
+	keyLoad();
 	if (dsPage) {
 		game.hidden = true;
 		game.classList.add('ds');
@@ -1292,7 +1295,7 @@ function play() {
 		$('soundsw').hidden = false;
 		canSound = true;
 		local = window.DSGuest({
-			canvas, game, t, stats: p2, place, atDoor, secret: () => site ? site.key || '' : pin,
+			canvas, game, t, stats: p2, place, atDoor, secret: () => site ? site.key || '' : pass, keep: keyKeep,
 			start() {
 				game.hidden = false;
 				$('dsready').hidden = false;
@@ -1301,7 +1304,7 @@ function play() {
 				show('playing', 2);
 				soundAsk();
 			},
-			end() { tuckGuide(); letGo(); pinForget(); show('ended'); soundAsk(); },
+			end() { tuckGuide(); letGo(); keyForget(); show('ended'); soundAsk(); },
 		});
 		return;
 	}

@@ -173,15 +173,23 @@ static const char *knock(const uint8_t *said, size_t n)
 	return "S{\"state\":\"closed\"}";
 }
 
-/* Its slot is free once it is in or told */
+/* Its slot is free once it is in or told. One with the right PIN gets the key
+ * for the next time, before the first word of the game: a page that is in comes
+ * back with it after a link that dropped, and never with a PIN, which others
+ * can close and which the next game has anew. */
 static void answer(newcomer *v, const ws_msg *m, size_t used)
 {
 	const int fd = v->fd;
 	const char *no = knock(m->data + 1, m->len - 1);
+	char key[DOOR_KEY + 1], in[sizeof "S{\"state\":\"in\",\"key\":\"\"}" + DOOR_KEY];
 
 	v->fd = -1;
-	if (no) web_tell(fd, no, 1000);
-	else seat(fd, v->from, v->in + used, v->used - used);
+	if (no) { web_tell(fd, no, 1000); return; }
+	if (m->len - 1 == DOOR_PIN && door_key(key)) {
+		snprintf(in, sizeof in, "S{\"state\":\"in\",\"key\":\"%s\"}", key);
+		put(fd, in, 0);
+	}
+	seat(fd, v->from, v->in + used, v->used - used);
 }
 
 /* The bytes of one at the door, and its time. True when it moved. */
