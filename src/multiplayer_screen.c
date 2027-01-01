@@ -1192,6 +1192,12 @@ done:
 	webway_close(&next_game.stream);
 	if (connected) {
 		room_close(room);
+		/* POWER in the match, as in the session that starts one from
+		 * the shelf */
+		if (a->running && !want_quit && plat_run_power_pressed()) {
+			power_off(a);
+			return;
+		}
 		present_ground(a);   /* launch_on left the shelf to the match */
 	}
 }

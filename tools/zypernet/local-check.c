@@ -77,11 +77,10 @@ bool plat_resident_linklost(void) { return t.pair ? t.pair->lost : t.test == COR
 bool plat_resident_differs(void) { return t.pair && t.pair->differs; }
 const char *plat_resident_error(void) { return t.pair && t.pair->error ? t.pair->error : ""; }
 bool plat_resident_match(void) { return t.test != NO_SUPPORT; }
-bool plat_resident_over(void) { return t.pair && t.pair->keys[t.input] == 'o'; }
-bool plat_resident_sync_line(const char *prefix, char *out, size_t n, int timeout)
+match_word plat_resident_match_word(void)
 {
-	CHECK(!strcmp(prefix, "LINKBACK") && !timeout && t.pair && t.paused);
-	return t.pair->keys[t.input] == 'b';
+	const char key = t.pair ? t.pair->keys[t.input] : 0;
+	return key == 'o' ? MATCH_OVER : key == 'b' ? MATCH_BACK : MATCH_STANDS;
 }
 void link_held_match(app *a) { CHECK(t.pair && t.paused); t.helds++; }
 bool plat_resident_radio(void) { return t.test != NO_SUPPORT; }

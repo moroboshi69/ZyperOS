@@ -229,6 +229,10 @@ static const char *const ANSWERS[] = {
 	 * line it waits for, said after it; then RESUME and R2's turn */
 	"STICK\ton=0\nNOPE\tthere\n",
 	"STICK\ton=1\nPAUSED\n",
+	/* a match paused here: the other handheld's player goes on; goes on
+	 * and is gone at once */
+	"LINKBACK\n",
+	"LEVEL\tkind=volume\tindex=3\tcount=21\tboost=0\nLINKBACK\nEXIT\treason=linklost\n",
 	/* RESUME, and the core crashes as the game ends: the EXIT comes from
 	 * the signal handler, and the socket stays open while it finishes */
 	"EXIT\treason=crash\tsignal=SIGSEGV\n",
@@ -941,6 +945,16 @@ static void check_one_diatom(void)
 }
 #endif
 
+/* The first word there is, as a page that looks at each frame has it */
+static match_word match_said(void)
+{
+	match_word w;
+	unsigned t0 = plat_now_ms();
+
+	while ((w = plat_resident_match_word()) == MATCH_STANDS && plat_now_ms() - t0 < SYNC_MS) SDL_Delay(1);
+	return w;
+}
+
 int main(int argc, char **argv)
 {
 	char path[64], out[256];
@@ -1024,6 +1038,14 @@ int main(int argc, char **argv)
 	      "and kept by the wait loop too, never taken as a line");
 	plat_resident_on_quick(NULL);
 	plat_resident_on_stick(NULL);
+
+	printf("a match under its pause, by what Diatom says unasked:\n");
+	CHECK(plat_resident_match_word() == MATCH_STANDS, "nothing said: it stands");
+	CHECK(plat_resident_line("SETMUTE\ton=0") && match_said() == MATCH_BACK, "LINKBACK: the other player goes on");
+	CHECK(plat_resident_match_word() == MATCH_STANDS, "  ...said once");
+	CHECK(plat_resident_line("SETMUTE\ton=0") && match_said() == MATCH_OVER, "LINKBACK and then EXIT: over, not back");
+	CHECK(plat_resident_match_word() == MATCH_OVER && plat_resident_wait() == RES_EXIT && plat_resident_linklost(),
+	      "  ...and the EXIT is left for the wait loop, which says the link was lost");
 
 	printf("a game whose emulator crashed on the way out:\n");
 	CHECK(plat_resident_line("RESUME"), "RESUME");

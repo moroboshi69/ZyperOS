@@ -115,7 +115,7 @@ static bool continue_match(app *a, bool lid, int *layout)
 	const int quit = layout ? DS_QUIT_ROW : 1;
 	clear_input(a);
 	if (lid) lid_game_held(true);
-	while (a->running && !want_quit && !plat_resident_stop_asked() && !plat_resident_over()) {
+	while (a->running && !want_quit && !plat_resident_stop_asked() && plat_resident_match_word() != MATCH_OVER) {
 		plat_input_poll(&a->in);
 		mp4_poll();
 		ui_sounds_follow();
@@ -181,7 +181,6 @@ static held_end held_match(app *a)
 {
 	const int lv = panel_open();
 	held_end end = HELD_QUIT;
-	char said[16];
 	float k;
 
 	clear_input(a);
@@ -190,8 +189,9 @@ static held_end held_match(app *a)
 		mp4_poll();
 		ui_sounds_follow();
 		levels_keys(&a->in, BOOST_HIDE);
-		if (plat_resident_sync_line("LINKBACK", said, sizeof said, 0)) { end = HELD_ON; break; }
-		if (plat_resident_over()) break;
+		const match_word word = plat_resident_match_word();
+		if (word == MATCH_BACK) { end = HELD_ON; break; }
+		if (word == MATCH_OVER) break;
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { plat_note_power_pressed(); break; }
 		if (a->in.pressed[IN_MENU]) { end = HELD_MENU; break; }
@@ -342,7 +342,7 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 		levels_game_paused(false);
 		g_ctl_game.paused = false;
 		/* Over under the menu: the other handheld is gone */
-		if (pair && plat_resident_over()) continue;
+		if (pair && plat_resident_match_word() == MATCH_OVER) continue;
 		if (go && !plat_resident_stop_asked() && resume_match()) {
 			if (!played && radio && !strcmp(p->tag, "NDS")) radio_tip = true;
 			played = true;

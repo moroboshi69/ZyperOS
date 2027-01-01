@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 import runpy
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -135,15 +136,10 @@ class Handheld:
             pictures.mkdir(parents=True, exist_ok=True)
             self.cmd(f'shot {pictures}/{name}-{self.device}.png')
 
-    def since(self):
-        """What the panel showed since the last call"""
-        lines = self.shown.read_text().splitlines()
-        new, self.seen = lines[getattr(self, 'seen', 0):], len(lines)
-        return new
-
     def close(self):
         for p in (self.launcher, self.diatom):
             if p.poll() is None:
+                p.send_signal(signal.SIGCONT)
                 p.terminate()
         for p in (self.launcher, self.diatom):
             try:
@@ -202,9 +198,11 @@ def saves(h):
 
 def started(h, over):
     """Starting, and then the match: nothing between them"""
-    shown = h.since()
-    assert PAGE in shown, (h.name, shown)
-    after = shown[shown.index(PAGE):]
+    def since():
+        shown = h.shown.read_text().splitlines()
+        return shown[shown.index(PAGE):]
+    h.wait(lambda: since()[-1] == '(game)', "the match's first frame")
+    after = since()
     assert after == [PAGE, '(game)'], (h.name, 'over a game' if over else 'from the shelf', after)
 
 
@@ -215,7 +213,48 @@ def levels(h):
     h.wait(lambda: h.state()['osd'][0] and h.state()['osd'] != before, 'the level bar')
 
 
-def one_match(tmp, devices, host_over, guest_over):
+def told(h):
+    """The one that did not end the match is told why it is over"""
+    h.wait(lambda: h.state()['message'], 'word of the end')
+    h.tap('a')
+
+
+def quit_menu(host, guest):
+    """Quit in the menu"""
+    host.tap('menu', 'Multiplayer', 'Continue')
+    guest.at('Multiplayer', 'The other player paused')
+    host.tap('down', 'Multiplayer', 'Quit')
+    host.tap('a')
+    told(guest)
+
+
+def quit_held(host, guest):
+    """Quit on the one that waits for the other one's menu"""
+    host.tap('menu', 'Multiplayer', 'Continue')
+    guest.at('Multiplayer', 'The other player paused')
+    guest.tap('x')
+    told(host)
+
+
+def power(host, guest):
+    """POWER in the match: off, as from any game"""
+    host.tap('power')
+    assert host.launcher.wait(timeout=host.seconds) is not None
+    told(guest)
+
+
+def silence(host, guest):
+    """The other one is there no more, and nothing says so"""
+    guest.diatom.send_signal(signal.SIGSTOP)
+    told(host)
+    guest.diatom.send_signal(signal.SIGCONT)
+    told(guest)
+
+
+ENDS = {'Quit': quit_menu, 'Quit where it waits': quit_held, 'POWER': power, 'the other one gone': silence}
+
+
+def one_match(tmp, devices, host_over, guest_over, end):
     number = port()
     hs = []
     try:
@@ -255,16 +294,13 @@ def one_match(tmp, devices, host_over, guest_over):
         host.tap('a')
         for h in hs:
             h.runs()
-        # Quit where the other one's menu is waited for ends both
-        host.tap('menu', 'Multiplayer', 'Continue')
-        guest.at('Multiplayer', 'The other player paused')
-        guest.tap('x')
-        host.wait(lambda: host.state()['message'], 'word of the end')
-        host.tap('a')
+        ENDS[end](host, guest)
         for h, was in zip(hs, kept):
-            h.wait(lambda: not h.state()['game'] and not h.state()['message'], 'the shelf')
+            if h.launcher.poll() is None:
+                h.wait(lambda: not h.state()['game'] and not h.state()['message'], 'the shelf')
             assert saves(h) == was, (h.name, 'a match changed a save')
-            h.play('Solo')
+            if h.launcher.poll() is None:
+                h.play('Solo')
     except BaseException:
         for h in hs:
             print(f'--- {h.name} ({h.device}), shown {h.shown.read_text().splitlines()[-12:] if h.shown.exists() else []}',
@@ -275,8 +311,8 @@ def one_match(tmp, devices, host_over, guest_over):
             h.close()
 
 
-CASES = [(('pixel2', 'r36s'), False, False), (('pixel2', 'r36s'), True, True),
-         (('pixel2', 'brick'), False, True), (('brick', 'pixel2'), True, False)]
+CASES = [(('pixel2', 'r36s'), False, False, 'Quit where it waits'), (('pixel2', 'r36s'), True, True, 'Quit'),
+         (('pixel2', 'brick'), False, True, 'the other one gone'), (('brick', 'pixel2'), True, False, 'POWER')]
 
 
 def main():
@@ -287,11 +323,11 @@ def main():
             tmp = Path(scratch) / str(i)
             tmp.mkdir()
             jobs.append((case, pool.submit(one_match, tmp, *case)))
-        for (devices, host_over, guest_over), job in jobs:
+        for (devices, host_over, guest_over, end), job in jobs:
             what = ', '.join(f'{d} {"over a game" if over else "from the shelf"}'
                              for d, over in zip(devices, (host_over, guest_over)))
             error = job.exception()
-            print(f'match desk: {what}: {"FAILED, " + str(error) if error else "passed"}')
+            print(f'match desk: {what}, ended by {end}: {"FAILED, " + str(error) if error else "passed"}')
             failed += bool(error)
     sys.exit(failed > 0)
 

@@ -6,9 +6,11 @@ CHECKS += check-match-desk
 #| The panel goes from the page that says Starting to the match's first frame with nothing between,
 #| as desk mode writes down each screen it presents (`ZYPEROS_DESK_SHOWN`). MENU on one shows its
 #| menu there and "The other player paused" on the other one, no game runs under either, the volume
-#| keys and their bar work on both, both menus at once wait for both players, and Quit on the side
-#| that waits ends the match on both. The games played before it have their saves and states byte
-#| for byte, a game copied for the match is gone, and each handheld plays on alone
+#| keys and their bar work on both, and both menus at once wait for both players. The match ends by
+#| Quit in the menu, by Quit on the side that waits, by POWER, which turns that handheld off, and by
+#| a handheld that says nothing any more; the other one says why each time. After each the games
+#| played before have their saves and states byte for byte, a game copied for the match is gone, and
+#| each handheld plays on alone
 
 # Diatom, its stub and the broker built first. Skipped without SDL2 or OpenSSL.
 check-match-desk: native

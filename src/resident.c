@@ -1459,16 +1459,18 @@ bool plat_resident_sync_line(const char *prefix, char *out, size_t n, int timeou
 	return false;
 }
 
-bool plat_resident_over(void)
+match_word plat_resident_match_word(void)
 {
 	char line[16];
 	const char *next;
+	bool back = false;
 
-	/* What a paused match says unasked is the other handheld's LINKBACK,
-	 * and the levels: read away, to see what is behind them */
-	while (plat_resident_sync_line("LINKBACK", line, sizeof line, 0)) { }
+	/* Both in one look: a second reader after this one could take the line
+	 * that came in between for its own */
+	while (plat_resident_sync_line("LINKBACK", line, sizeof line, 0)) back = true;
 	next = dpeek(0);
-	return dsock < 0 || (next && !strncmp(next, "EXIT", 4));
+	if (dsock < 0 || (next && !strncmp(next, "EXIT", 4))) return MATCH_OVER;
+	return back ? MATCH_BACK : MATCH_STANDS;
 }
 
 bool plat_resident_options(void (*fn)(const char *line, void *ctx), void *ctx,

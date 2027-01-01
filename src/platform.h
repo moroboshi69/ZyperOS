@@ -879,9 +879,11 @@ bool plat_resident_sync_screens(int timeout_ms);   /* shared: resident.c */
  * lines waiting already. Only while paused, as those: a game that is running
  * can send EXIT, and this would eat it. */
 bool plat_resident_sync_line(const char *prefix, char *out, size_t n, int timeout_ms);   /* shared: resident.c */
-/* Only while paused: whether the game is over under the menu, as a match
- * is once the other handheld is gone. Its EXIT is left for the wait. */
-bool plat_resident_over(void);   /* shared: resident.c */
+/* What became of a match under its pause, by the lines that wait: the other
+ * handheld's player goes on, or the match is over, as it is once that one is
+ * gone. Its EXIT is left for the wait. Only while paused. */
+typedef enum { MATCH_STANDS, MATCH_BACK, MATCH_OVER } match_word;
+match_word plat_resident_match_word(void);   /* shared: resident.c */
 /* Ask the resident core for its option table (Diatom's OPTIONS): each
  * OPTION line, and each OPTMORE line carrying on a long one's values, is
  * passed to `fn` until count is met, the last option's OPTMORE lines (its
