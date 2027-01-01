@@ -665,7 +665,7 @@ static bool handhelds(app *a, const mp_under *under, mp_room *keep, const system
 			}
 		}
 		/* SSH over USB keeps the port from the other handheld */
-		if (way == 1 && !phone && !dev_usb_cable_ask(a, menu ? &menu->st : NULL, menu)) {
+		if (way == 1 && !phone && !dev_usb_cable_ask(a, under->style, under->ctx)) {
 			if (plat_run_power_pressed()) break;
 			continue;
 		}
