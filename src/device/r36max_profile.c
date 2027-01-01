@@ -26,6 +26,8 @@ extern const dev_default dev_coreopts_r36s[];
 
 const device_profile device_profile_r36max = {
 	.id = "r36max",
+	.board_models = (const char *const[]){ "R36S clone: R36Max Type 1", "R36S clone: R36Max Type 2",
+	                                       "R36S clone: R36Max Type 3", NULL },
 	.name = "R36Max",
 	.short_name = "R36Max",
 	.kernel = "ROCKNIX",
