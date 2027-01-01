@@ -186,7 +186,7 @@ endif
 # Both the regular executable and the probe play each system against a Diatom
 # that is used: other games, and the same one with a save, came before.
 ZN_CORES ?= ../vendor/cores
-ZN_BROKER := $(BUILD)/zn-broker
+ZN_BROKER := $(BUILD)/zypernet
 ZN_PROBE := $(BUILD)/zn-probe
 .PHONY: check-zypernet-cores
 check-zypernet-cores: $(BIN) $(ZN_PROBE) $(ZN_BROKER)
@@ -204,15 +204,10 @@ check-zypernet-ds: $(BIN) $(STUB) $(ZN_PROBE) $(ZN_BROKER)
 $(ZN_PROBE): $(OBJ) $(RC_OBJ) $(LZ4_OBJ) $(BUILD)/test/zypernet-probe.o
 	$(CC) -o $@ $^ -Wl,--wrap=diatom_core_stop,--wrap=diatom_on_video $(LDFLAGS)
 
-$(ZN_BROKER): $(ZY_SRC)/zypernet/broker.c $(ZY_SRC)/zypernet/peer.c $(ZY_SRC)/zypernet/radio.c \
-              $(ZY_SRC)/zypernet/room.c $(ZY_SRC)/zypernet/cartridge.c $(ZY_SRC)/zypernet/phone.c \
-              $(ZY_SRC)/zypernet/ws.c $(ZY_SRC)/sha1.c $(ZY_SRC)/httpd.c $(ZY_SRC)/cardwork.c \
-              $(ZY_SRC)/zypernet/ws.h $(ZY_SRC)/sha1.h $(ZY_SRC)/httpd.h $(ZY_SRC)/cardwork.h \
-              $(ZY_SRC)/zypernet/zypernet.c $(ZY_SRC)/cableid.c src/zip.c \
-              $(wildcard $(ZY_SRC)/zypernet/*.h) $(ZY_SRC)/cableid.h src/diatom.h
-	@mkdir -p $(BUILD)
-	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -D_GNU_SOURCE -I$(ZY_SRC) -I$(ZY_SRC)/zypernet -o $@ $(filter %.c,$^) \
-	      $$(pkg-config --cflags --libs openssl) -lz $(LZMA_LIBS) -lpthread
+# ZyperNet's program, by the rule and the one list of sources that it has
+.PHONY: $(ZN_BROKER)
+$(ZN_BROKER):
+	@$(MAKE) --no-print-directory -C .. -f mk/zypernet-host.mk ZN_OUT=$(abspath $(BUILD)) $(abspath $(ZN_BROKER))
 
 run-stub: $(BIN) $(STUB)
 	./$(BIN) --core $(STUB)

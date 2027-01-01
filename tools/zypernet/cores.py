@@ -22,7 +22,8 @@ def main():
             "--user=1000:1000", "--tmpfs=/tmp:rw,exec,nosuid", "-w", "/code"]
     for name in ("tools/zypernet", "tools/gblink-rom.py", "tools/n64-drawtest.py", "tools/zycap-gpu-check.c",
                  "res/web/play/ds-view.js", "src", "diatom/src", "diatom/include", "diatom/port", "diatom/Makefile",
-                 "diatom/vendor", "diatom/test", "mk/checks/check-zypernet.mk"):
+                 "diatom/vendor", "diatom/test", "mk/zypernet.mk", "mk/zypernet-host.mk",
+                 "mk/checks/check-zypernet-seats.mk", "mk/checks/check-zypernet.mk"):
         args.extend(["-v", f"{ROOT / name}:/code/{name}:ro"])
     for core in ("fceumm", "snes9x2010"):
         binary = vendor.resolve() / "cores" / f"{core}_libretro.so"
@@ -40,6 +41,12 @@ def main():
     if not expected or not adapter.is_file() or hashlib.sha256(adapter.read_bytes()).hexdigest() != expected[1]:
         sys.exit(f"Build the linked core with mk/build-mgba-zypernet.sh at {adapter}")
     args.extend(["-v", f"{adapter}:/cores/mgba_zypernet_libretro.so:ro"])
+    # The game of one player that a match of two Game Boys comes after
+    alone = Path(os.environ.get("ZYPERNET_MGBA_ALONE", vendor / "cores/mgba_libretro.so")).resolve()
+    expected = re.search(r"^SHA=([0-9a-f]{64})\b", (ROOT / 'mk/build-mgba-bridge.sh').read_text(), re.M)
+    if not expected or not alone.is_file() or hashlib.sha256(alone.read_bytes()).hexdigest() != expected[1]:
+        sys.exit(f"Build the single player's core with mk/build-mgba-bridge.sh at {alone}")
+    args.extend(["-v", f"{alone}:/cores/mgba_libretro.so:ro"])
     ds = Path(os.environ.get("ZYPERNET_DS", vendor / "cores/dsperate_zypernet_libretro.so")).resolve()
     expected = re.search(r"^SHA=([0-9a-f]{64})$", (ROOT / "mk/build-dsperate-zypernet.sh").read_text(), re.M)
     if not expected or not ds.is_file() or hashlib.sha256(ds.read_bytes()).hexdigest() != expected[1]:
@@ -57,7 +64,8 @@ def main():
             args.extend(["-v", f"{library}:/ordinary/{library.name}:ro"])
         args.extend(["-e", "ZN_SIGNAL_CORES=/ordinary"])
     result = subprocess.run(args + ["--entrypoint=/bin/sh", image, "-ec", """
-        make -f mk/checks/check-zypernet.mk --eval='FORCE:' ZN_OUT=/tmp check-zypernet zypernet-lab
+        make -f mk/zypernet-host.mk -f mk/checks/check-zypernet-seats.mk -f mk/checks/check-zypernet.mk \\
+             --eval='FORCE:' ZN_OUT=/tmp check-zypernet zypernet-lab
         python3 tools/zypernet/roms.py /tmp/roms
         python3 tools/zypernet/check.py /tmp/zypernet-lab /cores/fceumm_libretro.so /cores/snes9x2010_libretro.so /tmp/roms /cores/parallel_n64_libretro.so
         make -s -C diatom -j6 BUILD=/tmp/diatom ZN_CORES=/cores check-zypernet-cores check-zypernet
