@@ -231,7 +231,7 @@ OWED = {
 # Files that name X and Y as the pad's and not as a screen's keys: the input
 # itself, what each handheld has, what a game's buttons give, hotkeys, desk mode
 PAD = re.compile(r"^src/(inmodel|inengine|inbutton|platform\w*|profile|controls|ctltab|remap\w*|hotkeys\w*|hkstore|"
-                 r"menubutton|menukeys\w*|devtools_buttons|lstick|pico8|p8pad|portdoc|p2|device/.*|ds/button)\.c$")
+                 r"menubutton|menukeys\w*|devtools_buttons|lstick|pico8|p8pad|portdoc|device/.*|ds/button)\.c$")
 
 # What a hint by X says
 HINT_X = {

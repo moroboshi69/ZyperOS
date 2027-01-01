@@ -133,11 +133,11 @@ const device_profile device_profile_smartpro = {
 	/* sppad's gain for each stick direction (tools/sppad.h), given by the
 	 * calibration (src/device/sppad_sticks.c) */
 	.stick_gains = true,
-	/* NES Player 2 on its own radio's hotspot (hostapd on its XR829,
+	/* A friend's browser in the game, on its own radio's hotspot (hostapd on its XR829,
 	 * plastron's shared defconfig) and on the USB cable to a computer
 	 * (usb0, its own address, src/cableid.h), the Brick's system's. Not yet tried on a Smart Pro */
 	.guests = true,
-	/* The Link Cable over its own Wi-Fi, the same hotspot as Player 2's. Not
+	/* The Link Cable over its own Wi-Fi, the same hotspot as the browser's. Not
 	 * on the USB cable: its kernel is the Brick's, with the USB host
 	 * (src/device/brick_profile.c), but its AXP2202's Type-C logic is off
 	 * (TrimUI's own tree: pmu_usb_typec_used 0), so usbrole never sees a

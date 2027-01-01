@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The hotspot's end, off the launcher's loop.
  *
- * Closing File Transfer's hotspot, Player 2's or the Link Cable's stood the
+ * Closing File Transfer's hotspot or ZyperNet's stood the
  * launcher still: hostapd's moment to put the radio back, the chip's driver
  * out, and the Wi-Fi the player had up again, whose waits have no end of
  * their own. Now this same program is started again beside the launcher

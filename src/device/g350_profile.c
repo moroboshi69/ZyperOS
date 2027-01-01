@@ -96,7 +96,7 @@ const device_profile device_profile_g350 = {
 	/* rocknix-singleadc-joypad with per-direction stick gains in sysfs
 	 * (calibrated across all 8 directions on hardware 2026-12-07) */
 	.stick_gains = true,
-	/* NES Player 2 and the Game Boy Link Cable, as on the R36S: over a USB
+	/* A friend's browser in the game and the Link Cable, as on the R36S: over a USB
 	 * Wi-Fi adapter (or a computer / other ZyperOS handheld on the top
 	 * USB-C port, held in device mode when needed via src/usbport.h).
 	 * Untried on a G350 yet */

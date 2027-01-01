@@ -325,7 +325,7 @@ ko = USB 케이블로 연결한 Android 휴대폰으로 인터넷을 써요.
 ru = Выходите в интернет через Android-телефон по кабелю USB.
 
 [whatsnew.guest_line]
-note = Under Player 2 (player2.row): a friend plays the second player in the browser of their phone; NES games had it before, SNES games are new. MENU is the button. At most three lines, beside its picture.
+note = Under Player 2 (multiplayer.second): a friend plays the second player in the browser of their phone; NES games had it before, SNES games are new. MENU is the button. At most three lines, beside its picture.
 en = A friend can join on a phone in SNES games too. Press MENU in the game.
 zh-Hans = 现在 SNES 游戏也能让朋友用手机加入。在游戏中按 MENU。
 es = En SNES un amigo también puede unirse con un celular. Presiona MENU en el juego.

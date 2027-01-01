@@ -3131,7 +3131,7 @@ static void gm_seat_say(void)
 		/* The pad is player 1's again */
 		char one[32];
 
-		snprintf(one, sizeof one, T(S_PLAYER2_PLAYER), 1);
+		snprintf(one, sizeof one, T(S_MULTIPLAYER_PLAYER), 1);
 		popup_say(TOASTART_PAD, T(S_MULTIPLAYER_CONTROLLER), one);
 		fprintf(stderr, "multiplayer: said over the game: %s / %s\n", T(S_MULTIPLAYER_CONTROLLER), one);
 		break;
@@ -3364,7 +3364,7 @@ static void gm_resume(app *a, SDL_Texture *bg)
 		 * choice does to the game is the resume's load */
 		loadstate_resume(a, g_gm_after_kind);
 		gm_after_say();
-		/* Player 2's change, over the game from its first frame */
+		/* The second player's change, over the game from its first frame */
 		gm_seat_say();
 		/* And a recording's end, said as the menu or the sheet closed */
 		mk_note_resume();

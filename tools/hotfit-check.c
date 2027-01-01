@@ -256,10 +256,10 @@ static int pages(const face *f)
 		for (int k = 0; k < 2; k++)
 			smaller += column(f, k ? "Multiplayer, a DS" : "Multiplayer", (codepage_part[]){
 				{ CODEPAGE_ADDRESS, T(S_SCREENSHARE_ADDRESS), DS_URL[i], NULL },
-				{ CODEPAGE_CELLS, T(S_PLAYER2_PIN), k ? "12345678" : "4071", NULL },
+				{ CODEPAGE_CELLS, T(S_MULTIPLAYER_PIN), k ? "12345678" : "4071", NULL },
 				{ CODEPAGE_WORDS, NULL, T(S_MULTIPLAYER_TRUSTED), NULL } }, 3);
 	for (size_t i = 0; i < sizeof TYPED / sizeof TYPED[0]; i++) {
-		snprintf(line, sizeof line, T(S_PLAYER2_CABLE), TYPED[i]);
+		snprintf(line, sizeof line, T(S_MULTIPLAYER_COMPUTER), TYPED[i]);
 		smaller += column(f, "Share Screen over USB", (codepage_part[]){
 			{ CODEPAGE_ADDRESS, T(S_SCREENSHARE_ADDRESS), TYPED[i], NULL }, { CODEPAGE_CELLS, "PIN", "4071", NULL },
 			{ CODEPAGE_WORDS, NULL, line, NULL } }, 3);

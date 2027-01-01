@@ -1032,7 +1032,7 @@ static void code_show(app *a, code_at at, const char *code, const char *address,
 		else p.rows[p.n++] = (menu_row){ T(S_SCREENSHARE_NEWS_PIN_OFF), NULL, false };
 		p.note = T(smaller ? S_SCREENSHARE_NEWS_SMALLER : pin[0] ? S_SCREENSHARE_SCAN : S_SCREENSHARE_SCAN_ONLY);
 		if (on_cable() && pin[0] && !smaller) {
-			snprintf(computer, sizeof computer, T(S_PLAYER2_CABLE), address);
+			snprintf(computer, sizeof computer, T(S_MULTIPLAYER_COMPUTER), address);
 			p.note = computer;
 		}
 		if (on_hotspot()) {
@@ -1128,7 +1128,7 @@ static code_at browsers_start(watch_way way, bool show)
 			return CODE_HOT_FAILED;
 		}
 	}
-	/* Like Player 2, wait on the page for the gadget's asynchronous bind.
+	/* As Multiplayer's page does, wait here for the gadget's asynchronous bind.
 	 * There is no sender, capture or PIN while waiting. B releases the hold. */
 	if (on_cable() && !op_browser_addr(addr, sizeof addr)) return CODE_USB;
 	/* Invalidate a pending stop on every new sender attempt, even when

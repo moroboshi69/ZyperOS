@@ -22,7 +22,7 @@
  * address to type that the handheld's screen has, not the number the sheet is at.
  *
  * The name is src/mdns.h's, of which there is one for the launcher. File
- * Transfer, Developer Mode's SSH and Player 2 start and stop it for themselves.
+ * Transfer, Developer Mode's SSH and ZyperNet start and stop it for themselves.
  * While one of them has it, it is left as it is, on the link it is on; else the
  * share starts it on Wi-Fi, and stops only what it started.
  *

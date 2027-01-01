@@ -117,7 +117,7 @@ void multiplayer_hint_tick(void)
 	nq_item it = { .kind = NQ_MULTIPLAYER, .art = TOASTART_PAD, .ms = MP_HINT_MS };
 	snprintf(it.key, sizeof it.key, "MENU");
 	snprintf(it.head, sizeof it.head, "%s", T(S_MULTIPLAYER_ROW));
-	snprintf(it.body, sizeof it.body, "%s", T(S_PLAYER2_HINT));
+	snprintf(it.body, sizeof it.body, "%s", T(S_MULTIPLAYER_HINT));
 	nq_push(&g_nq, &it);
 }
 

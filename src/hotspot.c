@@ -361,7 +361,7 @@ static void radio_step(unsigned now)
  * one the waits had: the supplicant's script's own, the radio's
  * (plat_wifi_radio_on), START_MS for hostapd.
  *
- * With `ssid` NULL, File Transfer's and Player 2's: the adapter's name and a
+ * With `ssid` NULL, File Transfer's and a browser guest's: the adapter's name and a
  * new password, made once the radio is on (the Brick's wlan0, whose address
  * the name is from, comes with it) */
 static bool start(bool own_dns, const char *ssid, const char *pass)

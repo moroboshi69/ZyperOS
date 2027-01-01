@@ -135,7 +135,7 @@ def loading(tab, args):
     })()""")
     pct, caption, amount, visible = panel
     assert visible and 0 < pct < 100 and str(pct) in caption and amount.strip(), panel
-    assert tab.js("p2.frame === 0 && dsSteps.at(-1)[0] === 'loading'")
+    assert tab.js("playStats.frame === 0 && dsSteps.at(-1)[0] === 'loading'")
     shot(tab, args, 'partial-transfer')
     tab.js('dsTest.postMessage({resumeProbe:true})')
 
@@ -389,7 +389,7 @@ def session(tmp, args, browser, mode):
         if mode == 'slow':
             assert page.until("document.getElementById('dsjoin').dataset.stage === 'slow'", 10)
             assert page.js("document.querySelector('#dsline').textContent === FRAME.t('play.ds.slow') && "
-                           "document.querySelector('#dsactivity').hidden && !p2.frame && !location.hash")
+                           "document.querySelector('#dsactivity').hidden && !playStats.frame && !location.hash")
             shot(page, args, 'slow')
             # The guest opens the same invitation in a browser that can play.
             worker = tmp / 'web/play/ds-worker.js'
@@ -416,7 +416,7 @@ def session(tmp, args, browser, mode):
         # The tab keeps what let it in, and nothing else, until the match ends
         assert page.js('!location.hash && !localStorage.length && sessionStorage.length === 1')
         assert play.kept(page) == (pin if mode == 'decline' else key)
-        assert page.js('p2.frame === 0')
+        assert page.js('playStats.frame === 0')
         if lcd:
             assert page.until("document.getElementById('dsjoin').dataset.stage === 'request'", 4)
             assert page.js("document.getElementById('dsready').hidden")
@@ -425,7 +425,7 @@ def session(tmp, args, browser, mode):
             proc.stdin.write(b'NO\n')
             line(proc, 'ERROR declined')
             assert page.until("document.getElementById('dsjoin').dataset.stage === 'declined'", 6), page.js('dsSteps')
-            assert page.js("!document.getElementById('dsjoin').hidden && !p2.frame && document.querySelector('#dsline').textContent === FRAME.t('play.ds.declined')")
+            assert page.js("!document.getElementById('dsjoin').hidden && !playStats.frame && document.querySelector('#dsline').textContent === FRAME.t('play.ds.declined')")
             print('DS: local redirect, PIN retry, automatic request and host refusal')
             return
         if mode == 'corrupt':
@@ -436,7 +436,7 @@ def session(tmp, args, browser, mode):
                 out.write(b'x')
             proc.stdin.write(b'YES\n')
             assert page.until("document.querySelector('#dsline').textContent === FRAME.t('play.ds.checksum')")
-            assert page.js('p2.frame === 0')
+            assert page.js('playStats.frame === 0')
             line(proc, 'ERROR ')
             print('DS: corrupt transfer never reached the lobby')
             return
@@ -445,12 +445,12 @@ def session(tmp, args, browser, mode):
             loading(page, args)
             stages(page, rom.stat().st_size)
         line(proc, 'LOBBY NDS')
-        assert page.js('p2.frame === 0')
+        assert page.js('playStats.frame === 0')
         if mode == 'cancel':
             proc.stdin.write(b'NO\n')
             line(proc, 'ERROR declined')
             assert page.until("document.querySelector('#dsline').textContent === FRAME.t('play.ds.canceled')", 6)
-            assert page.js("!document.getElementById('dsjoin').hidden && !p2.frame")
+            assert page.js("!document.getElementById('dsjoin').hidden && !playStats.frame")
             print('DS: host canceled after transfer')
             return
         proc.stdin.write(b'YES\n')  # launcher countdown expires
@@ -471,13 +471,13 @@ def session(tmp, args, browser, mode):
             if reverse:
                 page.key('x', False)
                 assert page.until("window.dsHost === 'accepted'", 5), 'no successful browser CMD slot'
-            assert page.js('p2.frame > 0')
-            print('DS: wireless host', 'browser' if reverse else 'native', 'browser frames', page.js('p2.frame'))
+            assert page.js('playStats.frame > 0')
+            print('DS: wireless host', 'browser' if reverse else 'native', 'browser frames', page.js('playStats.frame'))
             return
         with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as peer:
             peer.settimeout(5)
             peer.connect(str(room / 'play.sock'))
-            assert page.until('p2.frame >= 3')
+            assert page.until('playStats.frame >= 3')
             assert page.drawn()[1] == (256, 384)
             if lcd:
                 guidance(page, args)
@@ -485,7 +485,7 @@ def session(tmp, args, browser, mode):
                     controls(page, args, width, height)
                     layouts(page, args, width)
                     display_modes(page, args, width)
-                assert page.until('p2.sound.played >= 2 && p2.acks === 0')
+                assert page.until('playStats.sound.played >= 2 && playStats.acks === 0')
                 print('DS: QR, transfer, 256x384, all layouts and swaps, stylus, MIC, audio')
             else:
                 for key, word in [('x', 1), ('z', 2)]:

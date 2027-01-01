@@ -3039,7 +3039,7 @@ See [Multiplayer](../tools/zypernet/MULTIPLAYER.md) for connection options and s
 
 ### Take Turns
 
-<div align="center"><img src="../res/readme/player2-same.png" width="420" alt="Multiplayer's Take Turns page over a paused game: the game, one handheld for the two players, and the keys to go on with the game or to stop"></div>
+<div align="center"><img src="../res/readme/multiplayer-turns.png" width="420" alt="Multiplayer's Take Turns page over a paused game: the game, one handheld for the two players, and the keys to go on with the game or to stop"></div>
 
 On every handheld, in a game of a system that had a second controller (NES,
 SNES, Genesis, Master System, SG-1000, TurboGrafx-16, Atari 2600, 5200 and
@@ -3091,7 +3091,7 @@ For Nintendo 64, see [Nintendo 64 multiplayer](#nintendo-64-multiplayer) for pho
 
 <table>
   <tr>
-    <td align="center"><img src="../res/readme/player2-hotspot.png" width="320" alt="Multiplayer's Phone or Computer page on the handheld's own network: a QR code, the network's name and its password, and the keys to go on and to stop"><br><sub>On the handheld: scan to join</sub></td>
+    <td align="center"><img src="../res/readme/multiplayer-hotspot.png" width="320" alt="Multiplayer's Phone or Computer page on the handheld's own network: a QR code, the network's name and its password, and the keys to go on and to stop"><br><sub>On the handheld: scan to join</sub></td>
     <td align="center"><img src="../res/readme/play-phone.png" width="150" alt="The play page on a phone held upright: Player 2, Sound and Picture at the top, the game's picture, SELECT and START under it, then a large d-pad and B and A in pixel art, low on the screen"><br><sub>On the phone</sub></td>
     <td align="center"><img src="../res/readme/play-phone-side.png" width="330" alt="The play page on a phone on its side: the picture the whole height in the middle, SELECT and the d-pad at the left, START, B and A at the right"><br><sub>On its side</sub></td>
   </tr>
@@ -3171,8 +3171,8 @@ Player 2 again. On the hotspot the network's password is
 new each time, so the friend scans the new code first. A browser that
 opened the address by hand on a Wi-Fi network shows four boxes for the PIN
 on the handheld's screen first; After five wrong PINs in all, from
-anyone on the network, the handheld takes no PIN, and the friend's page says
-so: the code still works, or stop it with **B** and start it again for a new
+anyone on the network, the handheld takes no PIN, and its own page and the
+friend's say so: the code still works, or stop it with **B** and start it again for a new
 PIN. A friend who is already playing plays on.
 
 On a computer the keyboard is the pad, and the bar names the keys:

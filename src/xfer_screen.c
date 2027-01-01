@@ -2136,7 +2136,7 @@ static bool xs_open(app *a, int way)
 		timed_message(a, name, &row, 1, 0, MENU_ZYPEROS);
 		return false;
 	}
-	/* A second opener must not reconnect a live stream or Player 2. */
+	/* A second opener must not reconnect a live stream or a browser guest. */
 	if (g_xs.way.first) plat_cable_reconnect();
 	t_link = plat_now_ms();
 	hare_set_logs(xfer_logs_pack);

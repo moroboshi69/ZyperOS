@@ -281,7 +281,7 @@ int gm_tab_rows(const gm_ui *u, gm_tab t, gm_row *ids)
 
 	/* Over a program of its own (u->port), a game's tabs and places, with
 	 * only what the stopped program can do: states where a port has them
-	 * (u->port_states), no discs, Player 2,
+	 * (u->port_states), no discs, Multiplayer,
 	 * cheats or achievements; Reset over your PICO-8 once it has drawn
 	 * (CTRL-R, src/portmenu.h) */
 	if (t == GT_GAME) {
@@ -349,7 +349,7 @@ const char *gm_multiplayer_value(zn_seat c, zn_browser_state st)
 {
 	switch (c) {
 	case ZN_SEAT_BROWSER:
-		return T(st == ZN_BROWSER_CONNECTED ? S_PLAYER2_CONNECTED : st == ZN_BROWSER_WAITING ? S_PLAYER2_WAITING : S_MENU_OFF_TITLE);
+		return T(st == ZN_BROWSER_CONNECTED ? S_MULTIPLAYER_CONNECTED : st == ZN_BROWSER_WAITING ? S_MULTIPLAYER_WAITING : S_MENU_OFF_TITLE);
 	case ZN_SEAT_SAME: return T(S_MULTIPLAYER_TURNS);
 	case ZN_SEAT_USB:  return T(S_MULTIPLAYER_CONTROLLER);
 	case ZN_SEAT_OFF:  break;

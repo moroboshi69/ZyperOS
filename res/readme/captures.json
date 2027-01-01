@@ -1802,7 +1802,7 @@
       "source_commit": "290e724316ff8e5ad873c78d983e8b29f4e0b0b3"
     },
     {
-      "file": "light/player2-hotspot.png",
+      "file": "light/multiplayer-hotspot.png",
       "card": "demo",
       "args": [
         "--theme",
@@ -5897,7 +5897,7 @@
       "note": "The BatleXP G350 at its own 640x480 screen's 4:3, by the Pixel 2 shot's name: tools/readme-shots.py with DEVICE set to 'g350' (--device g350)"
     },
     {
-      "file": "light/player2-same.png",
+      "file": "light/multiplayer-turns.png",
       "card": "demo",
       "args": [
         "--theme",

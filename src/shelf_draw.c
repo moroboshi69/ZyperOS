@@ -446,7 +446,7 @@ bool tick_theme(app *a)
 	}
 	tick_behind(a);
 	dev_ssh_tick();
-	/* NES Player 2's, in the screens over a paused game (its page, the
+	/* ZyperNet's, in the screens over a paused game (its page, the
 	 * in-game menu): on with the game, nothing on the shelf */
 	zn_tick(plat_now_ms());
 	/* Share Screen's: a share that runs is this launcher's, and its news is told */
@@ -480,7 +480,7 @@ bool tick_theme(app *a)
 		if (theme_refresh()) turned = true;
 	}
 	if (!turned && !g_theme_late) return false;
-	/* A turn the game's tick saw is on Player 2's page already */
+	/* A turn the game's tick saw is on the guest's page already */
 	if (turned) zn_browser_theme();
 	theme_changed(a);
 	return true;

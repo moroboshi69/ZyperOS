@@ -507,7 +507,7 @@ static void say_bubble(SDL_Renderer *r, const char *s, float x, float top, float
 
 /* ---- the little things on the stage -------------------------------------------- */
 
-/* Fetch's Player 2 art, on the tutorial's own clock. Expand its palette
+/* Fetch's art for two, on the tutorial's own clock. Expand its palette
  * once, so a game lesson never opens a ROM or reads the player's library. */
 static SDL_Texture *fetch_tex;
 static bool fetch_tried;

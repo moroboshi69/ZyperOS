@@ -4,7 +4,7 @@
 
 port/osdbar.c, osdbar.h, osdbar_marks.h, themefile.c, themefile.h, design.h, panelgamma.c,
 panelgamma.h and panelgamma_sunxi.h, src/zypernet/gameshare.h (the shared file of the
-NES player 2 feature), src/eqdsp.h (the equalizer's five bands) and
+browser guest's), src/eqdsp.h (the equalizer's five bands) and
 port/xrunburst.h (underruns counted into one line a burst), port/speakerquiet.h (the speaker
 silent while a TV plays the sound) and src/homehold.h
 (how long MENU+START is held to go Home), port/recpill.c and recpill.h (a

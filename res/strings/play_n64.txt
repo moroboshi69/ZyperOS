@@ -1,4 +1,4 @@
-# Nintendo 64 on the Player 2 page.
+# Nintendo 64 on the guest's page.
 [play.n64.stick]
 note = Name of the analog stick for a screen reader and the keyboard guide.
 en = Analog stick

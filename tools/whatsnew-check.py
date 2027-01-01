@@ -116,7 +116,7 @@ ROWS = {
     "pads": ("usb_has", ["USB pads and keyboards"], field("pads", "true")),
     "phonenet": ("usb_has", ["A phone's internet over USB"], field("pads", "true")),
     "network": ("mesh_row_here", ["Private Network with Meshnet", "Private Network with Tailscale"], None),
-    "guest": ("plat_guests", ["NES Player 2"], field("guests", "true")),
+    "guest": ("plat_guests", ["NES in a friend's browser"], field("guests", "true")),
     "immich": (None, ["Album backup to Immich"], None),
     "help": (None, None, None),
     "power": ("power_has", ["How long POWER is held to turn it on"], field("pwron", "PWRON_")),

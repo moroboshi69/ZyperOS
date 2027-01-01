@@ -3395,18 +3395,18 @@ static void shot_compose_once(app *a)
 			shot_notice_head = BATTSAVE_HEAD;
 			snprintf(pbody, sizeof pbody, "%s", BATTSAVE_BODY);
 		} else if (!strcmp(shot_popup, "seat_joined") || !strcmp(shot_popup, "seat_left")) {
-			/* A friend's browser joining NES Player 2 or leaving it
-			 * (p2op_notice): the player's name over what happened */
+			/* A friend's browser joining the game or leaving it
+			 * (src/zypernet/launcher/device.c's on_notice): the player's name over what happened */
 			static char head[48];
 
-			snprintf(head, sizeof head, T(S_PLAYER2_PLAYER), 2);
+			snprintf(head, sizeof head, T(S_MULTIPLAYER_PLAYER), 2);
 			shot_notice_head = head;
 			snprintf(pbody, sizeof pbody, "%s",
-			         T(!strcmp(shot_popup, "seat_joined") ? S_PLAYER2_JOINED : S_PLAYER2_LEFT));
+			         T(!strcmp(shot_popup, "seat_joined") ? S_MULTIPLAYER_JOINED : S_MULTIPLAYER_LEFT));
 		} else if (!strcmp(shot_popup, "seat_stopped")) {
-			/* ...and Player 2 stopping by itself during the game */
+			/* ...and ZyperNet stopping by itself during the game */
 			shot_notice_head = T(S_MULTIPLAYER_ROW);
-			snprintf(pbody, sizeof pbody, "%s", T(S_PLAYER2_STOPPED));
+			snprintf(pbody, sizeof pbody, "%s", T(S_MULTIPLAYER_STOPPED));
 		} else if (!strcmp(shot_popup, "seat_turns") || !strcmp(shot_popup, "seat_off")) {
 			/* The second player's change said as the game goes on after
 			 * the menu (ingame_screen.c's gm_seat_say): the row's words */
@@ -3423,12 +3423,12 @@ static void shot_compose_once(app *a)
 		} else if (!strcmp(shot_popup, "seat_hint")) {
 			/* A known two-player game or a live multiplayer signal. */
 			shot_notice_head = T(S_MULTIPLAYER_ROW);
-			snprintf(pbody, sizeof pbody, "%s", T(S_PLAYER2_HINT));
+			snprintf(pbody, sizeof pbody, "%s", T(S_MULTIPLAYER_HINT));
 			shot_notice_key = "MENU";
 		} else if (!strcmp(shot_popup, "seat_waiting")) {
 			/* ...and the notice while the browser is waited for */
 			shot_notice_head = T(S_MULTIPLAYER_ROW);
-			snprintf(pbody, sizeof pbody, "%s", T(S_PLAYER2_WAITING));
+			snprintf(pbody, sizeof pbody, "%s", T(S_MULTIPLAYER_WAITING));
 		} else if (!strncmp(shot_popup, "link_", 5)) {
 			/* The Link Cable's (lop_notice): linked, lost, the other one
 			 * left */

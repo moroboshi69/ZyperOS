@@ -493,7 +493,7 @@ EXTRA = {
     # ...and of a game the launcher has no hash for: a PSP game ("system"),
     # a PlayStation .chd ("file"), one in each screen; the Achievements row
     # is on the in-game menu's Game tab
-    # On the Achievements row (7: under Player 2, which the PlayStation's
+    # On the Achievements row (7: under Multiplayer, which the PlayStation's
     # Game tab has since Same Buttons), so its value is in sight
     "gamemenu-nohash": ("demo", "PS1", ["--gamemenu", "7", "--cheevos-no-hash", "system"]),
     # The Achievements tab (1.0.5), in every state it has: the list (with
@@ -961,7 +961,7 @@ EXTRA.setdefault("quick-cable", ("demo", "PS1", [
 EXTRA.setdefault("quick-cable-ssh", ("demo", "PS1", [
     "--quick", "0", "cable", "on=cable", "--port-kept", "--status", "10:08 24h wifi=off batt=82 date=2026-03-04"]))
 # The same with Private Network signed in and a recording that can be made; over
-# a paused Super Nintendo game, whose menu has Player 2; and while one runs
+# a paused Super Nintendo game, whose menu has Multiplayer; and while one runs
 for _k in range(4):
     EXTRA.setdefault("quick-more-%d" % (_k + 1), ("demo", "PS1", [
         "--quick", str(_k), "net=Home", "--share", "value-none", "--screen-share", "where", "--recording", "off",
@@ -2508,7 +2508,7 @@ EXTRA.setdefault("gamemenu-display-list", ("demo", "PS1", ["--gamemenu", "0", "-
 # on, the game's list (the player's file, libretro's two under their seams,
 # Turn All Off), its end, the first cheat's question, the Achievements tab
 # while paused, and the two lists with none: libretro has none, not checked
-# On the Cheats row itself (6: under Player 2, which the PlayStation's Game
+# On the Cheats row itself (6: under Multiplayer, which the PlayStation's Game
 # tab has since Same Buttons)
 EXTRA.setdefault("cheats-row", ("demo", "PS1", ["--gamemenu", "6", "--cheats"]))
 EXTRA.setdefault("cheats-page", ("demo", "PS1", ["--gamemenu", "0", "--cheats-page", "2"]))
@@ -2805,7 +2805,7 @@ SHOT_SETTINGS["hud-pick-corner-bottom-right"] = {"hud": "1"}
 # game whose resume the shelf's other core left, a game whose in-game save is
 # not the one its resume was made with, and a DS resume made with other BIOS
 # files (with the device that made it, and without); "Battery almost empty",
-# which portkeys shows over a port (DESIGN.md 11.78); and NES Player 2's, a
+# which portkeys shows over a port (DESIGN.md 11.78); and a browser guest's, a
 # friend's browser joining and leaving, "A friend can play" as
 # a game for two starts; and the line before Auto Off
 for _kind in ("alone", "saved", "loaded", "save_failed", "srm_failed", "load_failed", "slot_empty", "no_states", "dslang",
@@ -2961,8 +2961,8 @@ MULTIPLAYER_TEXT = {
     "gamemenu-link-lost": "link.value_lost",
     "gamemenu-link-gbc-linked": "link.value_linked",
     "gamemenu-link-gbc-lost": "link.value_lost",
-    "gamemenu-seat-connected": "player2.connected",
-    "gamemenu-seat-waiting": "player2.waiting",
+    "gamemenu-seat-connected": "multiplayer.connected",
+    "gamemenu-seat-waiting": "multiplayer.waiting",
     "multiplayer-sync": "multiplayer.sync",
     "multiplayer-no-usb": "multiplayer.no_usb",
     "multiplayer-busy": "multiplayer.busy",

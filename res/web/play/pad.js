@@ -626,5 +626,5 @@
 
 	const api = { BIT, DPAD, AB, FOUR, NES, KEYS, CAP, keyBit, fit, layout, guide, land, track, between, pad, gamepad };
 	if (typeof module === 'object' && module.exports) module.exports = api;
-	else root.P2PAD = api;
+	else root.PlayPad = api;
 })(typeof self !== 'undefined' ? self : this);

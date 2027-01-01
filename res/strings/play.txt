@@ -8,7 +8,7 @@
 # printed on the handheld (A, B, SELECT, START), never translated.
 
 [play.name]
-note = The page's name, in the browser's tab until the handheld says which player this browser is, and over the too-old message: a friend plays a game on the handheld as player 2 from a phone or laptop. The handheld's name for it, player2.row: one name everywhere.
+note = The page's name, in the browser's tab until the handheld says which player this browser is, and over the too-old message: a friend plays a game on the handheld as player 2 from a phone or laptop. The handheld's name for it, multiplayer.second: one name everywhere.
 en = Player 2
 zh-Hans = 玩家 2
 es = Jugador 2
@@ -66,7 +66,7 @@ ko = 참가 인원이 가득 찼습니다
 ru = Игра заполнена
 
 [play.state.stopped]
-note = The status when the handheld's player stopped Player 2 while the game goes on (the same words for every player's browser): the page keeps trying every 2 seconds and plays again if it is started again. Player 2 as player2.row names it, never multiplayer.
+note = The status when the handheld's player stopped Player 2 while the game goes on (the same words for every player's browser): the page keeps trying every 2 seconds and plays again if it is started again. Player 2 as multiplayer.second names it, never multiplayer.
 en = The host stopped Player 2
 zh-Hans = 主机已停止玩家 2
 es = El anfitrión detuvo el Jugador 2
@@ -107,7 +107,7 @@ vi = Trang này sẽ tự tham gia khi có chỗ trống.
 ko = 자리가 나면 이 페이지가 자동으로 참가합니다.
 ru = Страница подключится автоматически, как только освободится место.
 [play.state.stopped_sub]
-note = The line under "The host stopped Player 2" on the friend's page: the game goes on at the handheld, the page keeps trying and plays again by itself if the host starts Player 2 again. Player 2 as player2.row names it. Nothing to press.
+note = The line under "The host stopped Player 2" on the friend's page: the game goes on at the handheld, the page keeps trying and plays again by itself if the host starts Player 2 again. Player 2 as multiplayer.second names it. Nothing to press.
 en = The game plays here again when the host starts Player 2.
 zh-Hans = 主机重新开启玩家 2 后，游戏会在这里继续。
 es = El juego vuelve aquí cuando el anfitrión inicie el Jugador 2.
@@ -133,7 +133,7 @@ vi = Bạn có thể đóng trang này.
 ko = 이 페이지를 닫아도 됩니다.
 ru = Вы можете закрыть эту страницу.
 [play.pin_closed]
-note = On the PIN screen, after 5 wrong PINs in all for this game's code, from any browser: the handheld takes no PIN until its player stops Player 2 and starts it again, which makes a new code to scan. "The host" is the handheld's player, as in play.state.stopped; Player 2 as player2.row names it.
+note = On the PIN screen, after 5 wrong PINs in all for this game's code, from any browser: the handheld takes no PIN until its player stops Player 2 and starts it again, which makes a new code to scan. "The host" is the handheld's player, as in play.state.stopped; Player 2 as multiplayer.second names it.
 en = Too many wrong PINs. Ask the host to stop Player 2 and start it again for a new code.
 zh-Hans = PIN 错误次数过多。请让主机停止玩家 2 后再开始，以获取新的代码。
 es = Demasiados PIN incorrectos. Pide al anfitrión que detenga el Jugador 2 y lo inicie de nuevo para tener un código nuevo.

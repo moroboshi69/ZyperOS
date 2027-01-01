@@ -164,11 +164,11 @@ int main(void)
 		CHECK(strstr(sheet, at_end), "which is the one that the sheet's page is told to say");
 	}
 
-	/* File Transfer beside it, or Player 2: port 80 is theirs at once */
+	/* File Transfer beside it, or ZyperNet: port 80 is theirs at once */
 	g_xs.on = true; pass();
 	CHECK(!strcmp(told("iphone-check"), "refused"), "File Transfer's port 80 is not the share's");
 	g_xs.on = false; g_p2 = true; later();
-	CHECK(!strcmp(told("iphone-check"), "refused"), "nor Player 2's");
+	CHECK(!strcmp(told("iphone-check"), "refused"), "nor ZyperNet's");
 	g_p2 = false; later();
 	CHECK(!strcmp(told("iphone-check"), sheet), "the share's again after them");
 	/* No name to be had: the page says its number, as the handheld's screen does */

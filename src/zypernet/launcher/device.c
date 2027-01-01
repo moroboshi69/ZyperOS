@@ -25,7 +25,7 @@
 #include <unistd.h>
 
 /* The way last started on each network (ways.h's zn_way_of), on this handheld.
- * 1.1.2 and before kept it as Player 2's own: read once, and gone then. */
+ * 1.1.2 and before kept it under another name: read once, and gone then. */
 #define ZN_WAY_KEY     "mp.way"
 #define ZN_WAY_KEY_OLD "p2.way"
 #define ZN_WAYS_BUF 512                 /* 8 lines of a letter, 32 bytes and a break */
@@ -81,7 +81,7 @@ void zn_row_step(void)
 
 /* The Wi-Fi network the handheld has joined: its name by Wi-Fi's look, asked
  * when a new address comes and taken from an answer to that question alone,
- * never while Player 2 is on, so it stays for the way back from the hotspot,
+ * never while ZyperNet has a session, so it stays for the way back from the hotspot,
  * whose start took the network away; its address then; the way last started
  * there (ZN_WAY_KEY); and whether the hotspot took it away. */
 static struct {
@@ -199,12 +199,12 @@ static void on_notice(zn_news what, int player)
 		snprintf(head, sizeof head, "%s", T(S_MULTIPLAYER_ROW));
 		fprintf(stderr, "multiplayer: said it stopped\n");
 	} else {
-		snprintf(head, sizeof head, T(S_PLAYER2_PLAYER), player);
+		snprintf(head, sizeof head, T(S_MULTIPLAYER_PLAYER), player);
 		fprintf(stderr, "multiplayer: player %d %s\n", player, what == ZN_JOINED ? "joined" : "left");
 	}
 	notice_queue_art(NQ_SET, 3000, TOASTART_PAD, what == ZN_JOINED ? TOAST_DONE : TOAST_PLAIN, head,
-	                 T(what == ZN_STOPPED ? S_PLAYER2_STOPPED : what == ZN_JOINED ? S_PLAYER2_JOINED
-	                                                                            : S_PLAYER2_LEFT));
+	                 T(what == ZN_STOPPED ? S_MULTIPLAYER_STOPPED : what == ZN_JOINED ? S_MULTIPLAYER_JOINED
+	                                                                            : S_MULTIPLAYER_LEFT));
 }
 
 /* The page's words in the language the handheld is in, as hare's /i18n.js */

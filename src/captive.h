@@ -51,7 +51,7 @@ bool captive_host_is(const char *host, const char *addr);
 void captive_typed(char *out, size_t n, const char *addr, int port);
 
 /* The answer to that check, whichever server of the handheld's has port 80
- * (hare, Share Screen's door, Player 2's): a 302 with these head lines, to
+ * (hare, Share Screen's door, ZyperNet's): a 302 with these head lines, to
  * `page` ("/") at `typed` (captive_typed). It names no key and no PIN, and
  * is not to be kept: the same address is another page's the next time. */
 void captive_way(char *out, size_t n, const char *typed, const char *page);

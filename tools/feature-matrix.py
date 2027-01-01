@@ -267,7 +267,7 @@ def fields_of(body, prefix=""):
     comment is the one on its own line after it, else the one over it; a
     field with neither, right after one with a comment over it and no blank
     line between, has that one where it speaks of the field (a comment over
-    two or three fields: the G350's Player 2 and Link Cable)."""
+    two or three fields: the G350's browser guest and Link Cable)."""
     out = {}
     i, n = 0, len(body)
     pending, group, last_line_end = None, None, 0
@@ -1713,23 +1713,23 @@ ROWS = [
         check="`make check-devices`, `make check-bt`", since="1.1.3",
         guide="bluetooth",
         needs=[("usb_bluetooth", needs_pkg("BLUEZ5_UTILS"), "Bluetooth from an adapter, and no `bluez5_utils` in its image")]),
-    row("Connections", "NES Player 2",
+    row("Connections", "NES in a friend's browser",
         "Yes where the profile's `guests` is true (built and tried on it)",
         guests, ["guests"],
         add="the profile's `guests` once it is tried",
         check="`make check-zypernet-seats`, `make check-zypernet-stream`",
         guide="player-2"),
-    row("Connections", "Super Nintendo Player 2",
-        "Yes where NES Player 2 is (the profile's `guests`) and a Super Nintendo game was played with a phone on it",
+    row("Connections", "Super Nintendo in a friend's browser",
+        "Yes where a Nintendo game is (the profile's `guests`) and a Super Nintendo game was played with a phone on it",
         guests, ["guests"],
-        add="nothing beside NES Player 2: both of its cores are in `src/zypernet/launcher/seats.c`'s list; a game played with a phone on it",
+        add="nothing beside the Nintendo's: both of its cores are in `src/zypernet/launcher/seats.c`'s list; a game played with a phone on it",
         check="`make check-zypernet-seats`, `make check-zypernet-stream`, `make check-play`",
         guide="player-2", since="1.1.3"),
-    row("Connections", "Nintendo 64 Player 2 video",
+    row("Connections", "Nintendo 64 video in a friend's browser",
         "The image includes GPU frame capture and the phone controller server. Video requires a game frame up to 640 × 480",
         lambda h: guests(h) if h.v("gpu_frames") else gpu_frames(h),
         ["guests", "gpu_frames"],
-        add="GPU frames and Player 2 for the handheld",
+        add="GPU frames and the profile's `guests` for the handheld",
         check="`make check-zypernet`, `make check-play` and `make -C diatom check-gpu-stream`",
         guide="nintendo-64-multiplayer"),
     row("Connections", "Link Cable over Wi-Fi",
@@ -2957,8 +2957,8 @@ SITE = {
     "Hotspot (Wi-Fi File Transfer with no network)": ("Wi-Fi File Transfer with no network around", False),
     "Bluetooth": ("Bluetooth", False),
     "Bluetooth from a USB adapter": None,
-    "NES Player 2": ("NES Player 2 on a phone", False),
-    "Super Nintendo Player 2": ("Super Nintendo Player 2 on a phone", False),
+    "NES in a friend's browser": ("NES Player 2 on a phone", False),
+    "Super Nintendo in a friend's browser": ("Super Nintendo Player 2 on a phone", False),
     "Link Cable over Wi-Fi": ("Link Cable over Wi-Fi", False),
     "Link Cable over one USB-C cable": ("Link Cable over one USB-C cable", False),
     "Sync": ("Sync with your other handhelds, phone and computer", False),
@@ -3044,7 +3044,7 @@ SITE = {
     "Recording the whole screen": None,
     "Clock screensaver": None,
     "A screenshot as a game's cover": None,
-    "Nintendo 64 Player 2 video": None,
+    "Nintendo 64 video in a friend's browser": None,
     "Lossless Share Screen": None,
     "Share Screen": None,
     "Share Screen on a TV": None,

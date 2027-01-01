@@ -2499,7 +2499,7 @@ bool plat_wifi_radio_leave(long *coming)
 #endif
 }
 /* Bluetooth, the GPU's shaders, two speakers, F1 and F2 for brightness, the
- * battery on its LEDs, and Player 2: its profile's (src/device/brick_profile.c
+ * battery on its LEDs, and a browser guest: its profile's (src/device/brick_profile.c
  * and smartpro_profile.c), or on the host desktop's. */
 
 /* MENU > Side Lights, on the Brick's LEDs: one line on the card, in the file

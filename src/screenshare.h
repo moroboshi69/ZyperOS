@@ -43,7 +43,7 @@
 #define SCREENSHARE_STATE "/tmp/zyperos-share.state"
 #define SCREENSHARE_DOOR  "/tmp/zyperos-share.door"
 
-/* The ports tried in their order: not File Transfer's or Player 2's 80, so
+/* The ports tried in their order: not File Transfer's or ZyperNet's 80, so
  * the three can run at once. While none of the two needs it, 80 leads here
  * (src/sharefront.h). Low, as a person may have to type one: zystream runs as
  * root, as ZyperNet does on 80, and browsers refuse none of them. */

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* A panel (DESIGN.md 11.3): the **surface** slab in its **edge** frame,
  * lifted off what is behind it, a heading over a rule, and the button hints
- * at its foot. The menus, a question in tiles, the list and Player 2's
+ * at its foot. The menus, a question in tiles, the list and Multiplayer's
  * panel are built on it; each lays out its own heading and rows. Part of the
  * design system (src/ds/, DESIGN.md "Where each part lives"). */
 #ifndef ZYPEROS_DS_PANEL_H

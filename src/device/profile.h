@@ -217,7 +217,7 @@ typedef struct device_profile {
 	 * reader, reads this, so its shots and desk mode show what the handheld
 	 * does */
 	bool stick_gains;
-	bool guests;             /* a friend's browser as player 2 was built and tried on it */
+	bool guests;             /* a friend's browser as a player was built and tried on it */
 	bool link_wifi;          /* the Link Cable over Wi-Fi, the same */
 	/* ...and over one USB-C cable between two of it: a port that can be the
 	 * host for the other (usbrole) and the gadget at its own address (link.h) */
@@ -581,7 +581,7 @@ bool plat_one_light(void);
  * and the Smart Pro. Nothing in a game's menu says it elsewhere. */
 bool plat_guests(void);
 /* Whether the Game Boy's Link Cable over Wi-Fi (src/zypernet/launcher/link.h) is offered here
- * (the profile's link_wifi): its own fact, so Player 2 can come to a device
+ * (the profile's link_wifi): its own fact, so a browser guest can come to a device
  * before the link does. The Pixel 2's, the Brick's and the Smart Pro's. */
 bool plat_link_wifi(void);
 /* Whether the Link Cable can also go over one USB-C cable between two of

@@ -17,7 +17,7 @@ Keys and touches are DevTools input, so the page gets them as a browser's
 own: keydown, and Pointer Events of pointerType "touch". What it holds:
 
   - draws_the_frames: what the canvas shows is the fixture's frame of the
-    number the page says it drew (window.p2.frame), a second in, and again
+    number the page says it drew (window.playStats.frame), a second in, and again
     150 frames on, past a periodic KEY and the fixture going round
   - keyboard_to_pad: every key's button reaches the share (the arrows,
     Z = B, X = A, Shift = SELECT, Enter = START); X and Right together are
@@ -400,7 +400,7 @@ class Tab:
         if before:
             self.dt.call('Page.addScriptToEvaluateOnNewDocument', source=before)
         went = self.dt.call('Page.navigate', url=url)
-        up = self.until("document.readyState === 'complete' && typeof window.p2 === 'object'")
+        up = self.until("document.readyState === 'complete' && typeof window.playStats === 'object'")
         if not up:
             self.not_up(url, went)
         return up
@@ -411,7 +411,7 @@ class Tab:
         answer, and the last words of ZyperNet and of Chrome"""
         print(f'  {url} did not come up. The browser went there: {went.get("errorText") or "yes"}')
         print('  the page: ' + json.dumps(self.js("""({ url: location.href, ready: document.readyState,
-            p2: typeof window.p2, says: document.body ? document.body.innerText.slice(0, 200) : null,
+            stats: typeof window.playStats, says: document.body ? document.body.innerText.slice(0, 200) : null,
             files: performance.getEntriesByType('resource').map((e) =>
                 [e.name.split('/').pop(), e.responseStatus, Math.round(e.startTime), Math.round(e.duration)]) })""")))
         for f in sorted(self.browser.profile.parent.glob('*zypernet.log')) + [self.browser.err]:
@@ -446,7 +446,7 @@ class Tab:
             const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
             let s = '';
             for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode.apply(null, d.subarray(i, i + 0x8000));
-            return { frame: window.p2.frame, w: c.width, h: c.height, px: btoa(s) }; })()""")
+            return { frame: window.playStats.frame, w: c.width, h: c.height, px: btoa(s) }; })()""")
         return got['frame'], (got['w'], got['h']), base64.b64decode(got['px'])
 
     def close(self):
@@ -503,10 +503,10 @@ def player(say, n):
 
 
 def draws_the_frames(tab, rig, fixture, say):
-    check(tab.until('window.p2.frame > 0'), 'the first frame was drawn')
-    check(tab.js("window.p2.worker === true && window.__video[0] === 1"),
+    check(tab.until('window.playStats.frame > 0'), 'the first frame was drawn')
+    check(tab.js("window.playStats.worker === true && window.__video[0] === 1"),
           'the browser negotiated ZyperNet and uses the video worker')
-    first = tab.js('window.p2.frame')
+    first = tab.js('window.playStats.frame')
     check(tab.state() == player(say, 2), f"the page says it is player 2: {tab.state()!r}")
     check(rig.guests == 1, 'ZyperNet has the page as player 2')
     time.sleep(1)
@@ -514,7 +514,7 @@ def draws_the_frames(tab, rig, fixture, say):
     check(ok, f'a second in, the canvas is the frame it says it drew{": " + why if why else ""}')
     # 150 frames on: past the codec's KEY every 120 and the fixture's 100,
     # so the deltas chained right across both
-    check(tab.until(f'window.p2.frame > {first + 150}', 30), f'frames kept coming, 150 past {first}')
+    check(tab.until(f'window.playStats.frame > {first + 150}', 30), f'frames kept coming, 150 past {first}')
     ok, why = matches(fixture, *tab.drawn())
     check(ok, f'past a periodic KEY and the fixture going round, still the right frame{": " + why if why else ""}')
 
@@ -528,7 +528,7 @@ def stream_pixels(tab, root):
     result = tab.js("""(async () => {
         const [file, rgba] = await Promise.all(['bin', 'rgba'].map(async ext =>
             new Uint8Array(await (await fetch(`zn-codec-formats.${ext}.js`)).arrayBuffer())));
-        const v = new DataView(file.buffer), run = new Worker('decoder.js'), local = P2Decode();
+        const v = new DataView(file.buffer), run = new Worker('decoder.js'), local = PlayDecoder();
         const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', {willReadFrequently:true});
         let at = 0, off = 0, frames = 0;
         try {
@@ -1331,9 +1331,9 @@ def regular_displays(tab, rig, fixture, say):
 
     for w, h in [(320, 568), (568, 320)]:
         phone_size(tab, w, h)
-        before = tab.js('p2.frame')
+        before = tab.js('playStats.frame')
         display_modes(tab, held)
-        assert tab.until(f'p2.frame > {before}', 5), 'video stopped after a display change'
+        assert tab.until(f'playStats.frame > {before}', 5), 'video stopped after a display change'
         frame, size, rgba = tab.drawn()
         ok, why = matches(fixture, frame, size, rgba)
         check(ok, f'{w}x{h} standard, overlay, screen-only, gamepad and restored picture {why}'.rstrip())
@@ -1433,7 +1433,7 @@ def keys_guide(browser, rig, say):
               f'a computer has the keys by the buttons and their button in the bar: {t.js(caps)}')
         for key, which in (('x', 'a'), ('z', 'b'), ('Shift', 'select'), ('Enter', 'start'), ('ArrowUp', 'up'), ('ArrowLeft', 'left')):
             t.js(f"document.dispatchEvent(new KeyboardEvent('keydown', {{ key: '{key}', code: 'k{key}', bubbles: true, cancelable: true }}))")
-            now = [cap(which), t.js(f'(mask & P2PAD.BIT.{which}) !== 0'), sum(cap(b) == 'lit' for b in ('a', 'b', 'select', 'start', 'up', 'left'))]
+            now = [cap(which), t.js(f'(mask & PlayPad.BIT.{which}) !== 0'), sum(cap(b) == 'lit' for b in ('a', 'b', 'select', 'start', 'up', 'left'))]
             t.js(f"document.dispatchEvent(new KeyboardEvent('keyup', {{ key: '{key}', code: 'k{key}', bubbles: true, cancelable: true }}))")
             check(now == ['lit', True, 1] and cap(which) == 'on', f'{key} lights its cap alone, with {which}: {now}, then {cap(which)}')
         words = t.js("document.getElementById('keys').textContent")
@@ -1501,7 +1501,7 @@ def picture_off(tab, rig, fixture, say):
     # frames, independent of what the page acknowledges.
     check(tab.js("window.__video.at(-1) === 0"), 'the phone asked the server to stop video')
     frame, _, px = tab.drawn()
-    acks, count = tab.js('[window.p2.acks, window.__got.length]')
+    acks, count = tab.js('[window.playStats.acks, window.__got.length]')
     start = rig.frame
     tab.key('x', True)
     check(wait_for(lambda: rig.pad == A, PAD_WAIT), 'the A button still reaches the game')
@@ -1510,12 +1510,12 @@ def picture_off(tab, rig, fixture, say):
     check(wait_for(lambda: rig.frame >= start + 60, 15), 'the game advanced 60 frames')
     frame2, _, px2 = tab.drawn()
     check(frame2 == frame and px2 == px, 'the picture did not change')
-    check(tab.js(f'window.p2.acks === {acks} && window.__got.length === {count}'),
+    check(tab.js(f'window.playStats.acks === {acks} && window.__got.length === {count}'),
           'the server sent no video and the phone sent no picture acknowledgments')
     check(rig.guests == 1, 'and ZyperNet still has player 2')
     tab.js("document.getElementById('picture').click()")
     check(tab.until('!' + asleep), 'Picture on shows the picture again')
-    check(tab.until(f'window.p2.frame > {frame}'), 'and frames are drawn again')
+    check(tab.until(f'window.playStats.frame > {frame}'), 'and frames are drawn again')
     check(tab.js(f'window.__video.at(-1) === 1 && window.__got[{count}] === 3'),
           'the first picture after V1 has KEY and PAL')
     ok, why = matches(fixture, *tab.drawn())
@@ -1537,14 +1537,14 @@ def video_modes(tab, rig, fixture, say):
         document.getElementById('picture').click()""")
     if not check(tab.until('window.__stalled === 2', 4), 'both video slots are waiting on the decoder'):
         return
-    frame = tab.js('window.p2.frame')
+    frame = tab.js('window.playStats.frame')
     tab.key('x', True)
     check(wait_for(lambda: rig.pad == A, 2), 'A reaches the game while every picture waits')
     tab.key('x', False)
     check(wait_for(lambda: rig.pad == 0, 2), 'release reaches the game before the decoder runs')
-    check(tab.js('window.p2.frame') == frame, 'neither input waited on a picture')
+    check(tab.js('window.playStats.frame') == frame, 'neither input waited on a picture')
     tab.js('window.__failedDecoder.onerror({preventDefault(){}})')
-    check(tab.until(f'window.p2.worker === false && window.p2.frame > {frame}'),
+    check(tab.until(f'window.playStats.worker === false && window.playStats.frame > {frame}'),
           'the main thread recovers after a worker failure')
     ok, why = matches(fixture, *tab.drawn())
     check(ok, f'the fallback draws exact pixels: {why}')
@@ -1556,9 +1556,9 @@ def video_modes(tab, rig, fixture, say):
     check(wait_for(lambda: rig.pad == 0, PAD_WAIT), 'a hidden tab releases its buttons')
     tab.key('x', False)
     check(tab.js("window.__video.at(-1) === 0"), 'the hidden tab stops video')
-    frame = tab.js('window.p2.frame')
+    frame = tab.js('window.playStats.frame')
     tab.js("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
-    check(tab.until(f'window.__video.at(-1) === 1 && window.p2.frame > {frame}'),
+    check(tab.until(f'window.__video.at(-1) === 1 && window.playStats.frame > {frame}'),
           'the visible page has a picture again')
     ok, why = matches(fixture, *tab.drawn())
     check(ok and tab.js('window.__opens') == old, f'the same connection still draws exact pixels: {why}')
@@ -1577,40 +1577,40 @@ def sound(browser, rig, say, root):
                "document.getElementById('picture').checked, document.getElementById('picsw').textContent.trim()]; })()"
         now = tab.js(look)
         check(now == [True, True, say['play.sound'], True, say['play.picture']], f'Sound and Picture are there, both on: {now}')
-        tab.until('window.p2.frame > 20')
-        check(tab.js('window.p2.sound.asked') is False and not tab.js('window.__heard.length'), 'before a touch it asks for no sound, and plays none')
+        tab.until('window.playStats.frame > 20')
+        check(tab.js('window.playStats.sound.asked') is False and not tab.js('window.__heard.length'), 'before a touch it asks for no sound, and plays none')
         x, y = tab.center('#dpad')[:2]
         tab.touch('touchStart', {0: (x, y)})
         tab.touch('touchEnd', {})
-        check(tab.until('window.p2.sound.asked'), 'the first touch turns it on')
-        check(tab.until('window.p2.sound.played > 60'), f"and it plays: {tab.js('window.p2.sound.played')} pieces")
+        check(tab.until('window.playStats.sound.asked'), 'the first touch turns it on')
+        check(tab.until('window.playStats.sound.played > 60'), f"and it plays: {tab.js('window.playStats.sound.played')} pieces")
         tab.js("document.getElementById('picture').click()")
-        got, acks = tab.js('[window.p2.sound.played, window.p2.acks]')
-        check(tab.until(f'window.p2.sound.played > {got + 20}'), 'sound continues without the picture')
-        check(tab.js(f'window.p2.acks <= {acks + 2}'), 'only outstanding pictures can arrive in audio mode')
+        got, acks = tab.js('[window.playStats.sound.played, window.playStats.acks]')
+        check(tab.until(f'window.playStats.sound.played > {got + 20}'), 'sound continues without the picture')
+        check(tab.js(f'window.playStats.acks <= {acks + 2}'), 'only outstanding pictures can arrive in audio mode')
         tab.js("document.getElementById('picture').click()")
-        check(tab.until(f'window.p2.acks > {acks + 3}'), 'picture and sound together again')
+        check(tab.until(f'window.playStats.acks > {acks + 3}'), 'picture and sound together again')
         heard = tab.js('window.__heard')
         rows = [(a, b) for a, b in zip(heard, heard[1:]) if abs(b[0] - a[0] - a[1]) > 1e-4]
-        gaps, left = tab.js('[window.p2.sound.gaps, window.p2.sound.left]')
+        gaps, left = tab.js('[window.playStats.sound.gaps, window.playStats.sound.left]')
         check(len(rows) <= gaps + left, f'each piece starts where the last one ends, but at its {gaps} gaps and {left} left out: {len(rows)} do not')
         check(all(h[0] >= h[3] for h in heard), 'and none in the past')
         check(0.3 < heard[-1][2] < 0.42, f'as loud as the game made it (12000 of 32768): {heard[-1][2]:.2f}')
         tab.js("document.getElementById('sound').click()")
-        check(tab.until('window.p2.sound.asked === false'), 'its switch turns it off')
-        tab.until('window.p2.acks > 0')
-        got, acks = tab.js('[window.p2.sound.got, window.p2.acks]')
-        tab.until(f'window.p2.acks >= {acks + 60}')
-        check(tab.js('window.p2.sound.got') == got, 'and none comes any more, while the frames do')
+        check(tab.until('window.playStats.sound.asked === false'), 'its switch turns it off')
+        tab.until('window.playStats.acks > 0')
+        got, acks = tab.js('[window.playStats.sound.got, window.playStats.acks]')
+        tab.until(f'window.playStats.acks >= {acks + 60}')
+        check(tab.js('window.playStats.sound.got') == got, 'and none comes any more, while the frames do')
         check(tab.open(f'{rig.origin}/play/', before=HEARD) and tab.until("document.getElementById('game').dataset.state === 'playing'"), 'opened again')
         check(tab.js("document.getElementById('sound').checked") is False, 'the phone remembers that it was off')
         tab.touch('touchStart', {0: (x, y)})
         tab.touch('touchEnd', {})
-        acks = tab.js('window.p2.acks')
-        tab.until(f'window.p2.acks >= {acks + 30}')
-        check(tab.js('window.p2.sound.asked') is False, 'and a touch asks for none')
+        acks = tab.js('window.playStats.acks')
+        tab.until(f'window.playStats.acks >= {acks + 30}')
+        check(tab.js('window.playStats.sound.asked') is False, 'and a touch asks for none')
         tab.js("document.getElementById('sound').click()")
-        check(tab.until('window.p2.sound.asked'), 'until it is turned on')
+        check(tab.until('window.playStats.sound.asked'), 'until it is turned on')
         # The bar: the player's name whole beside both switches, in every language
         for w, h in ((390, 844), (360, 740), (320, 568)):
             tab.dt.call('Emulation.setDeviceMetricsOverride', width=w, height=h, deviceScaleFactor=2, mobile=True)
@@ -1652,8 +1652,8 @@ def left_and_back(tab, rig, fixture, say):
     check(tab.until(f"document.getElementById('state') && "
                     f"document.getElementById('state').textContent === {json.dumps(player(say, 2))}", 20),
           f'back, it is player 2 again: {tab.state()!r}')
-    frame = tab.js('window.p2.frame')
-    check(tab.until(f'window.p2.frame > {frame}'), 'and draws the game')
+    frame = tab.js('window.playStats.frame')
+    check(tab.until(f'window.playStats.frame > {frame}'), 'and draws the game')
     check(wait_for(lambda: rig.guests == 1, 30), 'ZyperNet has it as player 2')
 
 
@@ -1663,15 +1663,15 @@ def full_then_player(tab, rig, fixture, say, browser, origin):
     other.open(origin + '/play/')
     check(other.until(f"document.getElementById('state').textContent === {json.dumps(say['play.state.full'])}"),
           f'a second tab is told the game is full: {other.state()!r}')
-    frame = tab.js('window.p2.frame')
-    check(tab.until(f'window.p2.frame > {frame}') and tab.state() == player(say, 2), 'and the first plays on')
+    frame = tab.js('window.playStats.frame')
+    check(tab.until(f'window.playStats.frame > {frame}') and tab.state() == player(say, 2), 'and the first plays on')
     check(rig.guests == 1, 'ZyperNet has one player 2')
     # A full game is tried again, as a lost link is: the slot it waits for
     # may be its own, held by ZyperNet until it finds the old link gone
     tab.close()
     check(other.until(f"document.getElementById('state').textContent === {json.dumps(player(say, 2))}"),
           f'the first tab closed, the second is player 2: {other.state()!r}')
-    check(other.until('window.p2.frame > 0'), 'and draws the game')
+    check(other.until('window.playStats.frame > 0'), 'and draws the game')
     check(wait_for(lambda: rig.guests == 1, 30), 'ZyperNet has it as player 2')
     return other
 
@@ -1946,8 +1946,8 @@ def stopped_then_back(tab, rig, fixture, say, browser, origin):
     check(rig.origin == origin, f'the new ZyperNet is on the page\'s address: {rig.origin}')
     check(tab.until(f"document.getElementById('state').textContent === {json.dumps(player(say, 2))}"),
           f'turned on again, the page is player 2 again by itself: {tab.state()!r}')
-    frame = tab.js('window.p2.frame')
-    check(tab.until(f'window.p2.frame > {frame}'), 'and draws the game')
+    frame = tab.js('window.playStats.frame')
+    check(tab.until(f'window.playStats.frame > {frame}'), 'and draws the game')
 
 
 def ended_message(tab, rig, fixture, say, browser, origin):
@@ -2036,8 +2036,8 @@ def plays(tab, say, what):
     check(tab.until(f"document.getElementById('gate').hidden && "
                     f"document.getElementById('state').textContent === {json.dumps(player(say, 2))}"),
           f'{what}: {tab.state()!r}')
-    frame = tab.js('window.p2.frame')
-    check(tab.until(f'window.p2.frame > {frame}'), 'and draws the game')
+    frame = tab.js('window.playStats.frame')
+    check(tab.until(f'window.playStats.frame > {frame}'), 'and draws the game')
 
 
 def key_from_the_link(browser, rig, say):
@@ -2052,7 +2052,7 @@ def key_from_the_link(browser, rig, say):
         # A reload: the address has no key now, the tab's has
         tab.js('window.__before = true')
         tab.dt.call('Page.reload')
-        check(tab.until("!window.__before && document.readyState === 'complete' && typeof window.p2 === 'object'"),
+        check(tab.until("!window.__before && document.readyState === 'complete' && typeof window.playStats === 'object'"),
               'reloaded')
         plays(tab, say, 'reloaded, it plays again by itself')
         check(tab.js('window.__pins') == [rig.key], f"with the key kept: {tab.js('window.__pins')!r}")
@@ -2145,7 +2145,7 @@ def pin_closed(browser, rig, say):
         check(kept(tab) is None, f'no PIN kept: {kept(tab)!r}')
         friend.js('window.__before = true')
         friend.dt.call('Page.reload')
-        check(friend.until("!window.__before && document.readyState === 'complete' && typeof window.p2 === 'object'"),
+        check(friend.until("!window.__before && document.readyState === 'complete' && typeof window.playStats === 'object'"),
               'reloaded')
         plays(friend, say, 'the friend comes back and plays, with nothing typed')
         check(friend.js('window.__pins') == [rig.key], f"with the key: {friend.js('window.__pins')!r}")

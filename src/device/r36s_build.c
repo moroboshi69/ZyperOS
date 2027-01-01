@@ -8,7 +8,7 @@
  * Its helpers, the Pixel 2's, whose system it runs: Home (MENU+START,
  * tools/zyhome.c, its FN from src/device/r36s_input.h), System Update,
  * PortMaster's ports with portkeys over them (its MENU from its profile's
- * table, its hardware tools/pkdev_r36s.c), NES Player 2's server, your
+ * table, its hardware tools/pkdev_r36s.c), ZyperNet's program, your
  * PICO-8's Shader and Border, and Share Screen's senders, which every
  * handheld its image carries has with it. */
 #include "build.h"

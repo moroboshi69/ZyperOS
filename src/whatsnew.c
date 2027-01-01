@@ -382,7 +382,7 @@ static const news NEWS[] = {
 	/* phonenet */
 	{ "phonenet", S_WHATSNEW_PHONENET, NULL, phonenet_say, phonenet_art, usb_has, phonenet_go, 0 },
 	/* guest */
-	{ "guest", S_PLAYER2_ROW, NULL, guest_say, guest_art, plat_guests, NULL, 0 },
+	{ "guest", S_MULTIPLAYER_SECOND, NULL, guest_say, guest_art, plat_guests, NULL, 0 },
 	/* immich */
 	{ "immich", 0, "Immich", immich_say, immich_art, NULL, immich_row_open, 0 },
 	/* help */

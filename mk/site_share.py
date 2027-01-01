@@ -83,7 +83,7 @@ POSTS = {
     "zyperos-manage-storage": "r36s:storage @1.1.3",
     "zyperos-music-video": "pixel2:nowplaying-cassette @1.1.3",
     "zyperos-nintendo-ds": "brick:shelf @1.1.3",
-    "zyperos-player-2": "brick:player2-hotspot @1.1.3",
+    "zyperos-player-2": "brick:multiplayer-hotspot @1.1.3",
     "zyperos-portmaster": "r36s:ports @1.1.3",
     "zyperos-retroachievements": "brick:cheevos @1.1.3",
     "zyperos-sync": "brick:sync r36s:sync @1.1.3",

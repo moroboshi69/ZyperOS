@@ -271,7 +271,7 @@ typedef enum {
 	 * Display's own page over the paused game (1.1.0) */
 	GM_SCREEN_COLORS,
 	/* Link Cable (src/zypernet/launcher/link.h, DESIGN.md 11.72), a Game Boy or Game Boy
-	 * Color game's on Gambatte, on the Game tab after Player 2's place:
+	 * Color game's on Gambatte, on the Game tab after Multiplayer's place:
 	 * Off, Waiting, Linked or Lost, and A opens its page; quiet, Needs
 	 * Wi-Fi, with no adapter in */
 	GM_LINK,

@@ -247,7 +247,7 @@ static void phone_code(app *a, const mp_session *s, const mp_way *w)
 		 * (hotfit_group). */
 		if (pin) {
 			page.part[page.n++] = at;
-			page.part[page.n++] = (codepage_part){ CODEPAGE_CELLS, T(S_PLAYER2_PIN), s->pin, NULL };
+			page.part[page.n++] = (codepage_part){ CODEPAGE_CELLS, T(S_MULTIPLAYER_PIN), s->pin, NULL };
 		}
 		if (s->asked) page.part[page.n++] = (codepage_part){ CODEPAGE_WORDS, NULL, T(S_MULTIPLAYER_WEB_FIRST), NULL };
 		if (!typed) page.part[page.n++] = (codepage_part){ CODEPAGE_WORDS, NULL, T(S_MULTIPLAYER_PIN_OVER), NULL };
@@ -284,7 +284,7 @@ static void status(app *a, SDL_Texture *bg, const mp_session *s, const mp_way *w
 		rows[MP_GUEST] = (menu_row){ path, step, false };
 	}
 	if (w->waits && w->joins) {
-		snprintf(joins, sizeof joins, T(S_PLAYER2_JOINING), w->joins);
+		snprintf(joins, sizeof joins, T(S_MULTIPLAYER_JOINING), w->joins);
 		sub = *w->joins ? joins : T(S_MULTIPLAYER_NETWORK);
 		look |= MP_PAGE_WAIT;
 	} else if (w->waits) {
@@ -764,9 +764,9 @@ static menu_row hub_row(mp_action action, const char *tag)
 	switch (action) {
 	case MP_HANDHELDS: return (menu_row){ T(S_MULTIPLAYER_TWO), T(together ? S_MULTIPLAYER_SAME : S_MULTIPLAYER_PAIRED), true };
 	case MP_WEB:       return (menu_row){ T(S_MULTIPLAYER_PHONE), T(wireless(tag) ? S_MULTIPLAYER_REMOTE_DS : S_MULTIPLAYER_BROWSER), true };
-	case MP_PAD:       return (menu_row){ T(S_MULTIPLAYER_CONTROLLER), T(together ? S_PLAYER2_USB_HOW : S_MULTIPLAYER_SPLIT), true };
+	case MP_PAD:       return (menu_row){ T(S_MULTIPLAYER_CONTROLLER), T(together ? S_MULTIPLAYER_USB_HOW : S_MULTIPLAYER_SPLIT), true };
 	case MP_LINK:      return (menu_row){ T(S_LINK_ROW), T(S_MULTIPLAYER_LINK_NOTE), true };
-	default:           return (menu_row){ T(S_MULTIPLAYER_TURNS), T(S_PLAYER2_SAME_HOW), true };
+	default:           return (menu_row){ T(S_MULTIPLAYER_TURNS), T(S_MULTIPLAYER_TURNS_HOW), true };
 	}
 }
 
@@ -865,7 +865,7 @@ static void side_playing(app *a, SDL_Texture *bg, mp_action mode, const char *ti
 {
 	const key_hint h[] = { { "A", T(S_MULTIPLAYER_PROCEED) }, { "B", T(S_KEYHINT_STOP) } };
 	const menu_row row = hub_row(mode, tag);
-	side_draw(a, bg, mode, in ? MP_PAGE_LIVE : MP_PAGE_WARN, title, tag, in ? row.label : T(S_PLAYER2_USB_NONE),
+	side_draw(a, bg, mode, in ? MP_PAGE_LIVE : MP_PAGE_WARN, title, tag, in ? row.label : T(S_MULTIPLAYER_USB_NONE),
 	          row.value, NULL, h, k);
 }
 
@@ -905,7 +905,7 @@ static const char *resources(const system_cfg *sys, mp_action action)
 {
 	const mp_profile *p = mp_system(sys->tag);
 	bool radio = p && p->transport == MP_RADIO;
-	if (action == MP_PAD && plat_usb_pad() <= 0) return T(S_PLAYER2_USB_NONE);
+	if (action == MP_PAD && plat_usb_pad() <= 0) return T(S_MULTIPLAYER_USB_NONE);
 	if (!p || !core_ready(sys, p->core) || !plat_resident_temporary() ||
 	    ((action == MP_HANDHELDS || action == MP_WEB || radio) && !installed(P_ROOT, "zypernet", X_OK)) ||
 	    (radio ? !plat_resident_radio() : action == MP_HANDHELDS && !plat_resident_match()))
@@ -1058,7 +1058,7 @@ static void together(app *a, const mp_under *under, const system_cfg *sys, const
 	} else if (on == mode) go = side_page(a, under->bg, mode, g->title, sys->tag, power);
 	else if (on == MP_WEB) problem = T(S_MULTIPLAYER_BUSY);
 	else if (mode == MP_PAD && plat_usb_pad() <= 0)
-		problem = T(plat_usb_pad() < 0 ? S_MULTIPLAYER_UNAVAILABLE : S_PLAYER2_USB_NONE);
+		problem = T(plat_usb_pad() < 0 ? S_MULTIPLAYER_UNAVAILABLE : S_MULTIPLAYER_USB_NONE);
 	else if (!(go = mode == MP_PAD ? zn_usb_set(true) : zn_same_set(true))) problem = T(S_MULTIPLAYER_UNAVAILABLE);
 	if (problem) connection_problem(a, under, problem);
 	if (go) g_menu_closing = true;
@@ -1186,7 +1186,7 @@ bool multiplayer_page(app *a, const system_cfg *system, const game_entry *game)
 			if (!browser_match(a, &shelf, system, game, false, &way, &power)) continue;
 		} else if (mode != MP_HANDHELDS && !wireless(system->tag)) {
 			if (mode == MP_PAD && plat_usb_pad() <= 0) {
-				result_message(a, T(S_MULTIPLAYER_ROW), T(S_PLAYER2_USB_NONE));
+				result_message(a, T(S_MULTIPLAYER_ROW), T(S_MULTIPLAYER_USB_NONE));
 				continue;
 			}
 			if (!fresh(a, NULL, false, mode, system, game, &power)) continue;

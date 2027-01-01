@@ -147,5 +147,5 @@
 
 	const api = { KEY, PAL, WIDE, MOVES, RGB, RGB1555, make, palette, fits, add, words };
 	if (typeof module === 'object' && module.exports) module.exports = api;
-	else root.P2PIC = api;
+	else root.PlayPicture = api;
 })(typeof self !== 'undefined' ? self : this);

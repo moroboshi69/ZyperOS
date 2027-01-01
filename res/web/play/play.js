@@ -63,7 +63,7 @@ document.title = t('play.name');
 
 /* What tools/play-check.py reads: the number of the frame last drawn and the
  * acks sent. The page itself never reads them back. */
-const p2 = window.p2 = { frame: 0, acks: 0 };
+const playStats = window.playStats = { frame: 0, acks: 0 };
 
 const game = $('game');
 const view = $('view');
@@ -113,13 +113,13 @@ function paint({ w, h, pixels }, frame) {
 		place();
 	}
 	ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels), w, h), 0, 0);
-	p2.frame = frame;
+	playStats.frame = frame;
 }
 
 function ack(sock, n) {
 	if (sock !== ws || sock.readyState !== WebSocket.OPEN) return;
 	sock.send(Uint8Array.of(0x41, n & 255, n >>> 8 & 255, n >>> 16 & 255, n >>> 24));
-	p2.acks++;
+	playStats.acks++;
 }
 
 /* A worker owns the delta chain for one continuous run of pictures. The
@@ -158,13 +158,13 @@ function reader(sock) {
 				drain();
 				sock.keyAsked = false;
 				askKey(sock);
-				fallback = P2Decode();
-				p2.worker = false;
+				fallback = PlayDecoder();
+				playStats.worker = false;
 			};
 		} catch (e) { sock.workerFailed = true; }
 	}
-	p2.worker = !!worker;
-	if (!worker) fallback = P2Decode();
+	playStats.worker = !!worker;
+	if (!worker) fallback = PlayDecoder();
 	return {
 		read(buf, n) {
 			pending.push(n);
@@ -201,7 +201,7 @@ function frame(sock, buf) {
 	const v = new DataView(buf);
 	if (v.getUint8(0) !== 0x46) return;
 	const n = v.getUint32(6, true);
-	if (v.getUint8(1) & P2PIC.KEY) sock.keyAsked = false;
+	if (v.getUint8(1) & PlayPicture.KEY) sock.keyAsked = false;
 	if (!sock.video || sock.keyAsked) ack(sock, n);
 	else sock.video.read(buf, n);
 }
@@ -231,11 +231,11 @@ const PAD = [
 	{ bit: 2, id: 'select', label: 'SELECT', place: 'mid' },
 	{ bit: 3, id: 'start', label: 'START', place: 'mid' },
 ];
-const NES = P2PAD.NES;          /* B SELECT START UP DOWN LEFT RIGHT A */
+const NES = PlayPad.NES;          /* B SELECT START UP DOWN LEFT RIGHT A */
 const ALL = PAD.reduce((m, b) => m | 1 << b.bit, 0);
 const ARM = {};                 /* a d-pad direction: its bit */
 for (const b of PAD) if (b.dir) ARM[b.dir] = 1 << b.bit;
-const DPAD = P2PAD.DPAD, AB = P2PAD.AB;
+const DPAD = PlayPad.DPAD, AB = PlayPad.AB;
 
 /* The pad is pixel art (art.js, written by design/tools/genpad.py from
  * design/pixel/pad): one grid for every part, a cell as many whole device
@@ -248,7 +248,7 @@ const DPAD = P2PAD.DPAD, AB = P2PAD.AB;
  * B and A go down into their wells in the same two steps. With Reduce
  * Motion nothing moves. The buttons answer at the touch
  * (pad.js); this only draws. */
-const ART = window.P2ART || { pal: {}, s: {} };
+const ART = window.PlayArt || { pal: {}, s: {} };
 /* The bar's switch and dot are on a grid of their own: 2 CSS px a cell */
 const BAR_CELL = 2;
 /* A step of the lean: flat, half way, all the way, 55 ms apart, so the whole
@@ -273,7 +273,7 @@ for (const id of FACE) press[id] = { step: 0, timer: 0, ox: 0, oy: 0 };
 function keySlide() {
 	let changed = false;
 	for (const id of FACE) {
-		const p = press[id], bit = P2PAD.BIT[id];
+		const p = press[id], bit = PlayPad.BIT[id];
 		let ox = 0, oy = 0;
 		/* Y and X only where they are keys of a diamond */
 		if (L && L[id] && !still.matches) {
@@ -301,7 +301,7 @@ let mask = 0;                   /* the ones held, always within has */
 let ws = null;
 let retry = 0;                  /* the next try's timer */
 /* Every finger down and what it holds (pad.js) */
-const standardPad = P2PAD.pad(() => L, () => has);
+const standardPad = PlayPad.pad(() => L, () => has);
 let fingers = standardPad;
 let n64 = null, stickX = 0, stickY = 0, padX = 0, padY = 0;
 const stickNames = { start: t('play.key.enter'), z: t('play.n64.space') };
@@ -365,7 +365,7 @@ function pollGamepads() {
 					m |= input.bits;
 					const [sx, sy] = input.stick;
 					if (sx*sx+sy*sy > x*x+y*y) { x = sx; y = sy; }
-				} else m |= P2PAD.gamepad(pad);
+				} else m |= PlayPad.gamepad(pad);
 				if (!polling) polling = requestAnimationFrame(pollGamepads);
 			}
 		} catch (err) { /* unavailable in this browser or frame */ }
@@ -423,7 +423,7 @@ function place() {
 	guided = display === 'standard' && keyboard() && $('keysbtn').getAttribute('aria-pressed') === 'true';
 	o.arrows = getComputedStyle($('keysbtn')).display !== 'none';
 	if (n64) L = n64.layout(g.width, g.height, { ...o, noPicture: controllerOnly });
-	else L = guided ? P2PAD.guide(g.width, g.height, o) : P2PAD.layout(g.width, g.height, o);
+	else L = guided ? PlayPad.guide(g.width, g.height, o) : PlayPad.layout(g.width, g.height, o);
 	game.classList.toggle('side', L.side);
 	if (dsPage) game.classList.toggle('compact', L.side && (L.bar.w - L.pic.w) / 2 - L.gut < 192);
 	game.classList.toggle('guide', guided);
@@ -671,7 +671,7 @@ function light() {
 		g.beginPath();
 		g.rect(0, 0, w, h);
 		for (const id of ['dpad', ...buttons.map(b => b.id)]) {
-			if (!(id === 'dpad' ? dir : mask & P2PAD.BIT[id])) continue;
+			if (!(id === 'dpad' ? dir : mask & PlayPad.BIT[id])) continue;
 			const b = L[id] || L.more.find(q => q.id === id);
 			if (!b) continue;
 			if (b.well) g.rect((b.cx - b.well / 2) * k, (b.cy - b.well / 2) * k, b.well * k, b.well * k);
@@ -779,7 +779,7 @@ function move(e) {
  * a page round this one (the site's demo) knows that better: it says so with
  * the event keyslamp, true or false. */
 const MOUSE = window.matchMedia ? window.matchMedia('(hover: hover) and (pointer: fine)') : { matches: false };
-const KEYS_OFF = 'zyperos.p2.keys';
+const KEYS_OFF = 'zyperos.p2.keys';   /* its old name: a friend's browser has it */
 const KEY_NAMES = { shift: t('play.key.shift'), enter: t('play.key.enter') };
 let typed1 = false;             /* a key was pressed here */
 let reach = null;               /* what the page round this one says */
@@ -788,7 +788,7 @@ const keyboard = () => MOUSE.matches || typed1;
 const reaches = () => reach === null ? document.hasFocus() : reach;
 
 function keyName(bit) {
-	const cap = P2PAD.KEYS.find((k) => P2PAD.BIT[k.id] === bit).cap;
+	const cap = PlayPad.KEYS.find((k) => PlayPad.BIT[k.id] === bit).cap;
 	return KEY_NAMES[cap] || cap.toUpperCase();
 }
 
@@ -945,17 +945,17 @@ const SOUND_KEY = 'zyperos.play.sound';
 let soundOn = true, canSound = false, asked = false;
 let audio = null, sounds = null;
 try { soundOn = localStorage.getItem(SOUND_KEY) !== '0'; } catch (err) { /* a private tab: on */ }
-p2.sound = { got: 0, played: 0, asked: false, get gaps() { return sounds ? sounds.gaps : 0; }, get left() { return sounds ? sounds.left : 0; } };
+playStats.sound = { got: 0, played: 0, asked: false, get gaps() { return sounds ? sounds.gaps : 0; }, get left() { return sounds ? sounds.left : 0; } };
 
 function soundAsk() {
 	const want = canSound && soundOn && state === 'playing' && !document.hidden && !!audio && audio.state === 'running';
 	if (local) {
-		p2.sound.asked = want;
+		playStats.sound.asked = want;
 		local.output(want ? audio : null, !document.hidden);
 		return;
 	}
 	if (!ws || ws.readyState !== WebSocket.OPEN || want === asked) return;
-	asked = p2.sound.asked = want;
+	asked = playStats.sound.asked = want;
 	if (sounds) sounds.clear();
 	ws.send(Uint8Array.of(0x55, want ? 1 : 0));
 }
@@ -979,7 +979,7 @@ function soundWake() {
 function soundPiece(b) {
 	const m = GameSound.unpack(b);
 	if (!m || !asked || !audio || audio.state !== 'running') return;
-	p2.sound.got++;
+	playStats.sound.got++;
 	const piece = sounds.push(m, audio.currentTime);
 	if (!piece || !piece.pcm.length) return;
 	const buf = audio.createBuffer(1, piece.pcm.length, audio.sampleRate);
@@ -988,7 +988,7 @@ function soundPiece(b) {
 	src.buffer = buf;
 	src.connect(audio.destination);
 	src.start(piece.start / audio.sampleRate);
-	p2.sound.played++;
+	playStats.sound.played++;
 }
 
 /* ---- the link ----------------------------------------------------------- */
@@ -1009,7 +1009,7 @@ const RETRY_MS = 2000, BACK_MS = 250;
 
 function playing(sock, msg) {
 	gateDown();
-	const next = msg.n64 === 1 ? window.P2N64 : null;
+	const next = msg.n64 === 1 ? window.PlayN64 : null;
 	if (n64 !== next) {
 		fingers.clear();
 		keys.clear();
@@ -1050,7 +1050,7 @@ function connect() {
 	sock.binaryType = 'arraybuffer';
 	sock.onopen = () => {
 		opened = true;
-		asked = p2.sound.asked = false;
+		asked = playStats.sound.asked = false;
 	};
 	sock.onmessage = (e) => {
 		if (ws !== sock) return;
@@ -1078,7 +1078,7 @@ function connect() {
 			sock.close();
 			atDoor(s, msg.left);
 		} else if (s === 'playing') {
-			if (msg.n64 === 1 && !window.P2N64) {
+			if (msg.n64 === 1 && !window.PlayN64) {
 				// Do not load any N64 assets on other systems. Defer V1
 				// until we can receive this session's controls and picture.
 				sock.pendingProfile = msg;
@@ -1199,7 +1199,7 @@ function play() {
 		if (button) return;
 		// A visible overlaid control owns a press until release. Otherwise
 		// let the DS stylus take it, even in Screen Only.
-		if (display === 'overlay' && (n64 || P2PAD).land(L, point(e), has).place) return down(e);
+		if (display === 'overlay' && (n64 || PlayPad).land(L, point(e), has).place) return down(e);
 		if (local && local.down(e)) return;
 		if (display === 'standard') down(e);
 	});
@@ -1226,7 +1226,7 @@ function play() {
 			return;
 		}
 		if (e.ctrlKey || e.metaKey || e.altKey) return;
-		const bit = (n64 || P2PAD).keyBit(e);
+		const bit = (n64 || PlayPad).keyBit(e);
 		if (!(has & bit) && !(n64 && bit >= 65536)) return;
 		if (!typed1) {
 			typed1 = true;
@@ -1295,7 +1295,7 @@ function play() {
 		$('soundsw').hidden = false;
 		canSound = true;
 		local = window.DSGuest({
-			canvas, game, t, stats: p2, place, atDoor, secret: () => site ? site.key || '' : pass, keep: keyKeep,
+			canvas, game, t, stats: playStats, place, atDoor, secret: () => site ? site.key || '' : pass, keep: keyKeep,
 			start() {
 				game.hidden = false;
 				$('dsready').hidden = false;

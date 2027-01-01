@@ -4261,7 +4261,7 @@ static void on_game_tick(void)
 	 * by the next one that asks, through tick_theme: g_theme_late. */
 	if (theme_tick()) {
 		g_theme_late = true;
-		/* and NES Player 2's page, for its next load */
+		/* and the guest's page, for its next load */
 		zn_browser_theme();
 	}
 	/* The low-battery disc over the game, which Diatom draws as this process

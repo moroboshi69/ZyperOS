@@ -407,7 +407,7 @@ def join(site, browser, tmp, program):
             b.say('SEND ')
             assert t.until(f"document.getElementById('dstitle').textContent === {json.dumps(b.title)}", 15)
             assert t.js("document.getElementById('dsprivate').textContent === FRAME.t('play.ds.private')")
-            assert t.js('!location.hash && !sessionStorage.length && !localStorage.length && !p2.frame')
+            assert t.js('!location.hash && !sessionStorage.length && !localStorage.length && !playStats.frame')
             if end == 'refused':
                 b.answer(False)
                 assert t.until(f"{STAGE} === 'declined'", 10), t.js(STAGE)
@@ -431,7 +431,7 @@ def join(site, browser, tmp, program):
             with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as peer:
                 peer.settimeout(10)
                 peer.connect(str(b.room / 'play.sock'))
-                assert t.until('p2.frame >= 3', 30)
+                assert t.until('playStats.frame >= 3', 30)
                 for key, value in (('x', 1), ('z', 2)):
                     for down, want in ((True, value), (False, 0)):
                         t.key(key, down)

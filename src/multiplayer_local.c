@@ -265,7 +265,7 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 	if (!p || (!pair && (p->transport == MP_RADIO || !mp_supported(s->tag, g->file))) ||
 	    (mode == MP_TURNS && (p->transport != MP_SHARED || n64)) ||
 	    (mode == MP_PHONE && !plat_guests())) goto failed;
-	if (mode == MP_USB && plat_usb_pad() <= 0) { error = T(S_PLAYER2_USB_NONE); goto failed; }
+	if (mode == MP_USB && plat_usb_pad() <= 0) { error = T(S_MULTIPLAYER_USB_NONE); goto failed; }
 	/* A tab or a line break must not introduce another RUN key. */
 	if (pair) {
 		if (!mp_command(pair, P_ROOT, &run)) goto failed;
@@ -333,7 +333,7 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 				screens_get(p->tag, &layout, &swap);
 				go = ds_screens(layout, swap);
 			} else if (!pair) go = setup(a, s, g, p, mode, ready);
-			if (!go && mode != MP_PHONE) error = T(mode == MP_USB ? S_PLAYER2_USB_NONE : S_MULTIPLAYER_FAILED);
+			if (!go && mode != MP_PHONE) error = T(mode == MP_USB ? S_MULTIPLAYER_USB_NONE : S_MULTIPLAYER_FAILED);
 		} else if (go && held) {
 			/* Once MENU is pressed here, this player's menu holds the two
 			 * games as the other one's does */

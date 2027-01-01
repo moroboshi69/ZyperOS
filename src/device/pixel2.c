@@ -3241,7 +3241,7 @@ int  plat_wifi_radio_on(void)  { return plat_has_wifi() ? 1 : -1; }
 bool plat_wifi_radio_leave(long *coming) { (void)coming; return false; }
 #endif
 /* Bluetooth, the GPU's shaders, one speaker, brightness on FUNCTION with a
- * volume key (key_event), the side lights and Player 2: its profile's
+ * volume key (key_event), the side lights and a browser guest: its profile's
  * (src/device/pixel2_profile.c). */
 
 /* MENU > Side Lights: one line on the card, in the file plastron's gauge reads

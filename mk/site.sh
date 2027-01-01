@@ -71,7 +71,7 @@ cp "$ROOT/design/export/web/art/favorites.webp" "$OUT/art/"
 # Every screenshot in the light theme; dark/ only for the light-and-dark section
 for f in systems gallery shelf shelf-n64 shelf-snes favorites info cheevos cheevo-notice menu scraper \
          mp4 storage nowplaying portal portmaster battery gamemenu-shader controls-tab controls-hotkeys achtab media folders list grid-favorites home-grid es-shelf info-rename display theme \
-         shaders screensaver play-phone-side player2-hotspot hare charging heat tour-language tour-home \
+         shaders screensaver play-phone-side multiplayer-hotspot hare charging heat tour-language tour-home \
          rename usb-ask update ports-controls cheevos-waiting topbar storage-system storage-music eric-reinsmidt sync; do
 	cp "$ROOT/res/readme/$f.png" "$OUT/img/"
 done

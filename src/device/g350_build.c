@@ -8,7 +8,7 @@
  * Its helpers, the Pixel 2's, whose system it runs: Home (MENU+START,
  * tools/zyhome.c, its M from src/device/g350_input.h), System Update,
  * PortMaster's ports with portkeys over them (its M from its profile's
- * table, its hardware tools/pkdev_g350.c), NES Player 2's server, your
+ * table, its hardware tools/pkdev_g350.c), ZyperNet's program, your
  * PICO-8's Shader and Border, and Share Screen's senders. */
 #include "build.h"
 

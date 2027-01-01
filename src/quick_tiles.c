@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Quick Settings' tiles that wait for nothing (src/quick.h): the song, the
  * two levels, Night Mode, Rumble, LED Lights, Record Screen, Lock Screen,
- * Power Off, Appearance, Auto Off and Player 2. Each is a second door to a value MENU already
+ * Power Off, Appearance, Auto Off and Multiplayer. Each is a second door to a value MENU already
  * has: it reads what the launcher holds and writes as the row does. */
 #include "quick.h"
 
@@ -562,7 +562,7 @@ static quick_result multiplayer_press(app *a, quick_where where)
 
 const quick_tile quick_tile_multiplayer = {
 	.id = QUICK_MULTIPLAYER, .kind = QUICK_KIND_ACTION, .name = S_MULTIPLAYER_ROW, .mark = "pad",
-	.says = (const str_id[]){ S_MENU_OFF_TITLE, S_PLAYER2_WAITING, S_PLAYER2_CONNECTED, S_COUNT },
+	.says = (const str_id[]){ S_MENU_OFF_TITLE, S_MULTIPLAYER_WAITING, S_MULTIPLAYER_CONNECTED, S_COUNT },
 	.slides_w = multiplayer_slides,
 	.has = multiplayer_has, .state = multiplayer_state, .press = multiplayer_press,
 };

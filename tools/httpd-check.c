@@ -778,7 +778,7 @@ int main(void)
 		socklen_t al = sizeof a;
 		int p0 = 0;
 
-		/* ZyperNet's: the handheld's address on the link Player 2 is on, not
+		/* ZyperNet's: the handheld's address on the link its guest is on, not
 		 * the Wi-Fi network the handheld may still be on */
 		CHECK(httpd_start_on("127.0.0.1", &p0, 1), "could not listen on 127.0.0.1");
 		CHECK(httpd_fd() >= 0 && getsockname(httpd_fd(), (struct sockaddr *)&a, &al) == 0,

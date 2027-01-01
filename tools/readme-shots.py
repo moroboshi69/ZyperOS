@@ -28,7 +28,7 @@ light, over the DevTools protocol. --chrome names the browser; --no-page
 leaves those shots out. The server listens on a port the kernel picks while
 it runs.
 
-NES Player 2's play page (res/web/play) is shot the same way, on a phone held
+The guest's page (res/web/play) is shot the same way, on a phone held
 upright and on its side: build-native/zypernet serves it from res/web as
 mk/payload.sh lays it out, over a share that build-native/zn-feed fills with
 its own drawn frames (stripes and a box, no game's picture), and the page
@@ -198,10 +198,10 @@ SHOTS={
     'hotspot':('demo','PS1',['--hotspot','ZyperOS-7A2B','q7mx-3kpa','1 joined','waiting']),
     # Multiplayer's Phone or Computer (src/multiplayer_screen.c) on the
     # handheld's own Wi-Fi: the network's code, nobody joined yet
-    'player2-hotspot':('demo','NES',['--screen','games','--multiplayer','n64-hotspot']),
+    'multiplayer-hotspot':('demo','NES',['--screen','games','--multiplayer','n64-hotspot']),
     # ...and Take Turns on: the handheld's own buttons player 2's too, for a
     # game played in turns
-    'player2-same':('demo','NES',['--screen','games','--multiplayer','playing-turns']),
+    'multiplayer-turns':('demo','NES',['--screen','games','--multiplayer','playing-turns']),
     # What a computer's cable can do, on a release image: Charge Only, Web
     # Portal and Flash Drive, with no development image's Developer (SSH)
     'usb-ask':('demo','PS1',['--usb-cable','1']),
@@ -1061,7 +1061,7 @@ def page_shots(chrome,dest,only,manifest):
             if browser: end_chrome(browser,profile)
             server.stdin.close();server.wait(timeout=10)
 
-# NES Player 2's play page on a phone held upright and on its side, as the
+# The guest's page on a phone held upright and on its side, as the
 # README shows it, at a phone's 390x844 and 844x390 at 3x. Light: the page
 # wears the handheld's theme, which the launcher hands ZyperNet (src/webtheme.h);
 # with none here, it is play.css's own, which is Light's.
@@ -1129,20 +1129,20 @@ def play_shots(chrome,dest,only,manifest):
                         deviceScaleFactor=page['scale'],mobile=page['phone'])
                 dt.call('Emulation.setTouchEmulationEnabled',enabled=page['phone'],maxTouchPoints=5)
                 dt.call('Page.navigate',url=origin+'/play/')
-                # Player 2, the picture drawn, the faces in. A page told the
+                # A player, the picture drawn, the faces in. A page told the
                 # game is full while the last one's place frees tries again
                 # every 2 s, so this waits past a few of those.
                 for _ in range(300):
                     ready=dt.call('Runtime.evaluate',returnByValue=True,awaitPromise=True,
                                   expression="document.fonts.ready.then(()=>document.readyState==='complete'"
-                                             " && typeof window.p2==='object' && window.p2.frame>0"
+                                             " && typeof window.playStats==='object' && window.playStats.frame>0"
                                              " && document.getElementById('game').dataset.state==='playing')")
                     if ready.get('result',{}).get('value'): break
                     time.sleep(0.1)
                 else:
                     seen=dt.call('Runtime.evaluate',returnByValue=True,
                                  expression="[location.href, (document.getElementById('game')||{dataset:{}}).dataset.state,"
-                                            " window.p2 && window.p2.frame]").get('result',{}).get('value')
+                                            " window.playStats && window.playStats.frame]").get('result',{}).get('value')
                     raise RuntimeError(f'{name}: the page did not come up as player 2: {seen}, {log.read_text(errors="replace")!r}')
                 time.sleep(0.5)
                 target=dest/(name+'.png')

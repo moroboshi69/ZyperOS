@@ -16,7 +16,7 @@
  *
  *     src/quick_tiles.c    the song, the levels, Game Volume, Night Mode, Rumble, LED
  *                          Lights, Record Screen, Lock Screen, Power Off,
- *                          Appearance, Auto Off, Player 2
+ *                          Appearance, Auto Off, Multiplayer
  *     src/quick_radio.c    Wi-Fi, Bluetooth, USB Cable, File Transfer,
  *                          Private Network, Share Games, Share Screen, SSH
  *
@@ -47,7 +47,7 @@
 int quick_word_w(const char *s);
 
 /* Where the sheet is open: what stands under it decides which tiles show
- * (Player 2 over a game alone) and what some do (the Private Network rests
+ * (Multiplayer over a game alone) and what some do (the Private Network rests
  * in a game) */
 typedef enum {
 	QUICK_AT_HOME,      /* the home, a shelf, a page of MENU, an app */

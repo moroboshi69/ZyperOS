@@ -216,7 +216,7 @@ void httpd_reply_upgrade(httpd_req *r, const char *extra_headers,
  * user is shown comes from httpd_port(). False if none of them bind. */
 bool httpd_start(const int *ports, int nports);
 /* The same on one address only (dotted IPv4; NULL is every one, as
- * httpd_start): ZyperNet's, the handheld's address on the link Player 2 is on, so
+ * httpd_start): ZyperNet's, the handheld's address on the link its guest is on, so
  * a client on a network the handheld's Wi-Fi is still on cannot reach it at
  * the handheld's address there. False for an address that is none. */
 bool httpd_start_on(const char *ip, const int *ports, int nports);

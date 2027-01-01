@@ -2668,8 +2668,8 @@ static void launch_on_run(app *a, bool *clean_stop)
 			cheats_game_end(died);
 			/* The game is over, and however it ended it ended here: Quit,
 			 * a crash (EXIT reason=crash) or Diatom gone (RES_DEAD), POWER,
-			 * the battery, Auto Off, px2-open's next game, a TERM. NES
-			 * Player 2 goes with it: ZyperNet, Diatom's share, and the hotspot,
+			 * the battery, Auto Off, px2-open's next game, a TERM. A
+			 * browser guest goes with it: ZyperNet, Diatom's share, and the hotspot,
 			 * with the Wi-Fi the player had on its way back (hotend.h), or
 			 * the cable's link as it was. */
 			zn_game_over();          /* before the panel's tick: nothing more is said */
