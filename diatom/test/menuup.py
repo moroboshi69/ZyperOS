@@ -13,7 +13,12 @@ second MENU, for Quick Settings, is only the menu's once the menu is there.
     none has more than one.
   - SELECT tapped under MENU between two frames (RUN menuquick=1) is still
     MENU+SELECT, one pause for Quick Settings, and MENU let go after it opens
-    nothing more: what the look at MENU reads besides is the next poll's.
+    nothing more: what the look at MENU reads besides is the next poll's. The
+    tap ends once Diatom has read it (the frame file's `read`), not after some
+    milliseconds: the file holds the buttons of now, with no queue as a pad's
+    device has, and on a busy computer a tap of 4 ms came and went before
+    Diatom had a turn. Six of them end before another frame is shown, and
+    every tap made on the way to six has to be Quick Settings' too.
   - A button pressed as MENU is down reaches the game as ever.
 
 Needs build/desktop (diatom and stubcore.so) and SKIPS without them, as
@@ -94,6 +99,7 @@ lines("RUNNING")
 until(lambda: os.path.exists(FB) and os.path.getsize(FB) > 64)
 fb = mmap.mmap(os.open(FB, os.O_RDWR), 64)
 polled = lambda: struct.unpack_from("<I", fb, 24)[0]
+seen = lambda: struct.unpack_from("<I", fb, 32)[0]
 frames = lambda: struct.unpack_from("<I", fb, 28)[0]
 def hold(buttons): struct.pack_into("<I", fb, 20, buttons)
 until(lambda: frames() > 30)
@@ -121,20 +127,24 @@ check("...and the game's next frame is not run and shown first", statistics.medi
 check("...at no moment of a frame more than the one the core was in", max(more) <= 1, sorted(more))
 
 # ---- SELECT tapped under MENU between two frames ---------------------------
-bad = []
-for i in range(6):
+bad, between, taps = [], 0, 0
+while between < 6 and taps < 60:
     hold(MENU)
     until(lambda: polled() & MENU)
-    time.sleep(0.030 + i * 0.0031)
+    time.sleep(0.030 + taps % 6 * 0.0031)
+    taps += 1
+    f0 = frames()
     hold(MENU | SELECT)
-    time.sleep(0.004)
+    if not until(lambda: seen() & SELECT): bad.append("SELECT not read")
     hold(0)
+    between += frames() == f0
     got = lines("PAUSED")
     if not got or "for=quick" not in got[-1]: bad.append(got[-1:])
     send("RESUME")
     got = lines("PAUSED", 0.3)
     if any(l.startswith("PAUSED") for l in got): bad.append(["a second pause", got[-1]])
-check("SELECT tapped under MENU between two frames: one pause, Quick Settings'", not bad, bad[:3])
+print(f"         SELECT taps: {taps}, {between} of them between two frames")
+check("SELECT tapped under MENU between two frames: one pause, Quick Settings'", not bad and between == 6, (bad[:3], between, taps))
 
 # ---- and a button pressed as MENU is down is the game's ----------------------
 def pads():

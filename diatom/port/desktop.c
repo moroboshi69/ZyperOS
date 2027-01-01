@@ -1019,6 +1019,7 @@ void diatom_port_input_poll(void)
 	if (g_fb) g_fb_read = __atomic_load_n(&g_fb->buttons, __ATOMIC_ACQUIRE);
 	g_buttons = s | script_held(&tap) | g_fb_read;
 	g_pressed = (g_buttons & ~before) | down | tap;
+	if (g_fb) __atomic_store_n(&g_fb->read, g_buttons, __ATOMIC_RELEASE);
 	if (g_script_slow) diatom_test_clock_spend((uint64_t)g_script_slow * 1000);
 }
 

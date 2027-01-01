@@ -14,7 +14,11 @@
  * copy runs, even when the frame is whole (a seqlock). The launcher writes
  * `buttons`, the DIATOM_BIT()s it holds, which the port reads at each poll as
  * a keyboard's, and reads `polled`, the buttons the last whole frame was made
- * with, to time a press to the frame it changed.
+ * with, to time a press to the frame it changed. `read` is what the port read
+ * last, at each poll and at each look at MENU between two frames. `buttons` is
+ * a place in memory, not a queue as a handheld's kernel has for its pad: one
+ * put there and taken away before the port had a turn was never pressed, so a
+ * script that taps takes its button away once `read` has it.
  *
  * The pixels follow the header: w * h, 4 bytes each, B G R X in memory
  * (SDL's ARGB8888 on a little-endian computer). */
@@ -31,7 +35,8 @@ typedef struct {
 	uint32_t buttons;           /* the launcher's: DIATOM_BIT()s held */
 	uint32_t polled;            /* the port's: the buttons the frame used */
 	uint32_t frames;            /* frames copied in since the port started */
-	uint32_t reserved[8];
+	uint32_t read;              /* the port's: the buttons as it last read them */
+	uint32_t reserved[7];
 } diatom_deskfb;
 
 #define DIATOM_DESKFB_BYTES(w, h) (sizeof(diatom_deskfb) + (size_t)(w) * (size_t)(h) * 4u)
