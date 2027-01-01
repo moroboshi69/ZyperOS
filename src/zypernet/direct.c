@@ -20,9 +20,12 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { LINK_MTU = 1200, INBOX = 64, RECORD = ZN_DIRECT_TAKE, LAST_MS = 300 };
+enum { LINK_MTU = 1200, INBOX = 64, RECORD = ZN_DIRECT_TAKE, LAST_MS = 300,
+       TURN = 32,       /* datagrams in one zn_direct_run: no flood holds the session's loop */
+       CHECKS = 512 };  /* a browser makes two a second until it has its way, and we wait four minutes at most */
 
 typedef struct { uint16_t n; uint8_t op, body[RECORD]; } letter;
+typedef struct { uint8_t id[12]; uint32_t ip; uint16_t port; } signed_check;
 
 struct zn_direct {
 	int fd, port;
@@ -34,6 +37,9 @@ struct zn_direct {
 	zs_channel *channel;
 	struct sockaddr_in to;
 	bool has_to, secure, was_open, failed, held;
+	uint8_t random[32];     /* of the ClientHello that ssl began with */
+	signed_check checks[CHECKS];
+	unsigned checked;
 	/* SCTP hands a message over inside its own call. They wait here for
 	 * the session, which takes one at a time. */
 	letter inbox[INBOX];
@@ -110,16 +116,23 @@ static bool begin(zn_direct *d)
 	return true;
 }
 
-/* A page that was opened again starts over with a new ClientHello. */
-static bool hello(const uint8_t *p, size_t n)
+/* The random of a ClientHello (RFC 6347, 4.2.2), in its first part where a
+ * long one comes in parts, and NULL for every other packet. Each page has its
+ * own, and a packet that is sent again has the same. */
+static const uint8_t *hello(const uint8_t *p, size_t n)
 {
-	return n > 13 && p[0] == 22 && !p[3] && !p[4] && p[13] == 1;
+	const bool first = n >= 59 && p[0] == 22 && !p[3] && !p[4] && p[13] == 1 && !p[19] && !p[20] && !p[21];
+	return first ? p + 27 : NULL;
 }
 
 static void dtls(zn_direct *d, const uint8_t *p, size_t n)
 {
-	if (hello(p, n) && (!d->ssl || d->secure)) {
+	/* Another page than the one before, which may have gone in the middle
+	 * of its handshake: it starts over, unless a guest has the place. */
+	const uint8_t *random = hello(p, n);
+	if (random && (!d->ssl || memcmp(random, d->random, sizeof d->random))) {
 		if (d->held || !begin(d)) return;
+		memcpy(d->random, random, sizeof d->random);
 	}
 	if (!d->ssl || BIO_ctrl_pending(d->in) > 8192) return;
 	BIO_write(d->in, p, (int)n);
@@ -148,6 +161,26 @@ static void dtls(zn_direct *d, const uint8_t *p, size_t n)
  * until the session has taken those that wait. */
 static bool full(const zn_direct *d) { return d->waiting > INBOX / 2; }
 
+/* A check is signed, but not with the address that it comes from, and who is
+ * on the same network can hear it and send it again. Its ID is made for one
+ * check on one way (RFC 8445), so a second one from another address is not the
+ * phone's: a phone with a new address makes a new check. The same one from the
+ * same address is the phone's, as our answer can be lost, and it changes
+ * nothing. 1 for a new one, 0 for one again, -1 for somebody else's. */
+static int checked(zn_direct *d, const uint8_t id[12], const struct sockaddr_in *from)
+{
+	for (unsigned i = 0; i < CHECKS && i < d->checked; i++) {
+		const signed_check *c = &d->checks[i];
+		if (!memcmp(c->id, id, sizeof c->id))
+			return c->ip == from->sin_addr.s_addr && c->port == from->sin_port ? 0 : -1;
+	}
+	signed_check *c = &d->checks[d->checked++ % CHECKS];
+	memcpy(c->id, id, sizeof c->id);
+	c->ip = from->sin_addr.s_addr;
+	c->port = from->sin_port;
+	return 1;
+}
+
 static bool datagram(zn_direct *d)
 {
 	uint8_t b[2048], answer[STUN_OUT];
@@ -164,8 +197,10 @@ static bool datagram(zn_direct *d)
 		memcpy(a.ip, &from.sin_addr.s_addr, 4);
 		if (!same && d->held) return true;
 		if (stun_answer(b, (size_t)n, d->ufrag, d->key, &a, answer, &use) != STUN_OUT) return true;
-		if (!d->has_to || use) { d->to = from; d->has_to = true; }
-		d->heard = d->now;
+		const int fresh = checked(d, b + 8, &from);
+		if (fresh < 0) return true;
+		if (fresh && (!d->has_to || use)) { d->to = from; d->has_to = true; }
+		if (fresh) d->heard = d->now;
 		(void)sendto(d->fd, answer, STUN_OUT, 0, (struct sockaddr *)&from, sizeof from);
 		return true;
 	}
@@ -239,9 +274,13 @@ const uint8_t *zn_direct_print(const zn_direct *d) { return d->print; }
 void zn_direct_run(zn_direct *d, int64_t now)
 {
 	d->now = now;
-	while (datagram(d)) {}
+	for (int i = 0; i < TURN && datagram(d); i++) {}
 	channel_tick(now);
-	if (d->ssl && !d->secure && DTLSv1_handle_timeout(d->ssl) > 0) flush(d);
+	if (d->ssl && !d->secure) {
+		const int again = DTLSv1_handle_timeout(d->ssl);
+		if (again > 0) flush(d);
+		else if (again < 0) forget(d);      /* its last try */
+	}
 	if (d->channel && channel_ready(d->channel)) d->was_open = true;
 	if (d->channel && channel_failed(d->channel)) {
 		d->failed = d->was_open;

@@ -6,6 +6,8 @@ CHECKS += check-zypernet
 #| A simulated resident checks the phone, USB controller and Take Turns paths.
 #| The tests check session setup, ROM transfer consent, checksums, controller ports,
 #| late inputs, lost connections, state differences and video pacing for each guest.
+#| With usrsctp, the DS guest's data channel meets phones that leave halfway, come back and send what
+#| they heard on the air.
 
 ZN_SRC = src/zypernet/zypernet.c src/cableid.c
 ZN_HEADERS = src/zypernet/zypernet.h src/zypernet/stream.h src/zypernet/capture.h src/cableid.h
@@ -15,9 +17,10 @@ ZN_OUT ?= build-native
 ZN_DL = $(if $(filter Linux,$(shell uname -s)),-ldl,)
 
 ZN_TLS := $(shell pkg-config --exists openssl liblzma 2>/dev/null && echo yes)
+ZN_SCTP := $(shell pkg-config --exists openssl usrsctp 2>/dev/null && echo yes)
 ZN_SDL := $(shell pkg-config --exists sdl2 SDL2_image SDL2_ttf 2>/dev/null && echo yes)
 check-zypernet: $(ZN_OUT)/zypernet-check $(if $(ZN_TLS),$(ZN_OUT)/zypernet $(ZN_OUT)/zn-launcher-check $(ZN_OUT)/zn-radio-check $(ZN_OUT)/zn-cartridge-check) \
-                $(if $(ZN_SDL),$(ZN_OUT)/zn-local-check)
+                $(if $(ZN_SCTP),$(ZN_OUT)/zn-direct-check) $(if $(ZN_SDL),$(ZN_OUT)/zn-local-check)
 	@$<
 	@if command -v node >/dev/null; then node $(ZN_LAB)/ds/view-check.js; else echo "skipped: DS screen layouts, Node required"; fi
 ifeq ($(ZN_TLS),yes)
@@ -29,6 +32,11 @@ ifeq ($(ZN_TLS),yes)
 	@python3 -B $(ZN_LAB)/rooms-check.py $(ZN_OUT)/zn-launcher-check $(abspath $(ZN_OUT)/zypernet)
 else
 	@echo "skipped: ZyperNet broker tests, OpenSSL and liblzma required"
+endif
+ifeq ($(ZN_SCTP),yes)
+	@$(ZN_OUT)/zn-direct-check
+else
+	@echo "skipped: DS data channel, OpenSSL and usrsctp required"
 endif
 ifeq ($(ZN_SDL),yes)
 	@$(ZN_OUT)/zn-local-check
@@ -43,6 +51,12 @@ $(ZN_OUT)/zn-cartridge-check: $(ZN_LAB)/cartridge-check.c src/zypernet/cartridge
 $(ZN_OUT)/zn-radio-check: $(ZN_LAB)/radio-check.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/radio.h src/zypernet/peer.h
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -DZN_RADIO_PULSE_MS=200 -o $@ $(filter %.c,$^) $$(pkg-config --cflags --libs openssl)
+
+$(ZN_OUT)/zn-direct-check: $(ZN_LAB)/direct-check.c src/zystream/channel.c src/zystream/stun.c src/sha1.c src/zypernet/direct.c \
+                           src/zypernet/direct.h src/zystream/channel.h src/zystream/stun.h src/sha1.h
+	@mkdir -p $(ZN_OUT)
+	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -DZS_SCTP -o $@ $(filter-out src/zypernet/direct.c,$(filter %.c,$^)) \
+	      $$(pkg-config --cflags --libs openssl usrsctp) -lpthread
 
 $(ZN_OUT)/zn-launcher-check: $(ZN_LAB)/launcher-check.c src/multiplayer.c src/multiplayer.h src/design.h src/zypernet/profiles.h src/spawn.c src/spawn.h FORCE
 	@mkdir -p $(ZN_OUT)
