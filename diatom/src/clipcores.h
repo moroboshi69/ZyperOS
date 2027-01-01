@@ -39,7 +39,7 @@ static const struct { const char *core, *sum; bool plays; } CLIP_CORES[] = {
 	{ "mednafen_supergrafx_beehive", "fe5e86f404dc09995ff62cdc3e44dbb7586f601e6ade774ee07d1835016fbb38", true },
 	{ "mednafen_vb",                 "2c9234c534126af7d35a276773339079c335a8cf8f67df176e0d46442d4f550a", true },
 	{ "mednafen_wswan",              "700b6eb5678a3283db9818cf22c68783d0d7f1607142b1d069c366eab81dfbaa", true },
-	{ "mgba",                        "8cd19c254cc179fc10b50c441669906267c5581db794c5798c37a930160511fc", true },
+	{ "mgba",                        "677b84899abc31e675314d92aa97177426b20dcdcb64737361b27d04239875df", true },
 	{ "opera",                       "6d849ed4e515663601a4518f1dbe66a9af9cb82f9e8d7a7bcf73042d8e0947f2", true },
 	{ "pcsx_rearmed",                "1c41c080e3528da428546967c94cc268ef4895eb1951d3bc4c0ee50951a66793", true }, /* eleven in 1392 of one game, none in the other five */
 	{ "picodrive",                   "d0956ac7138ba4f8e5e849d4bd8c544f27108c17a03ea4944e56cc04a9c8028e", true },
