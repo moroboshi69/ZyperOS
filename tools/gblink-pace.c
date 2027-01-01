@@ -86,10 +86,8 @@
 #include <unistd.h>
 #ifdef __APPLE__
 #include <mach/mach.h>
-#include <netinet/tcp.h>
 #else
 #include <dirent.h>
-#include <linux/tcp.h>                /* struct tcp_info with its byte counts */
 #endif
 
 #include "gblink-pair.h"

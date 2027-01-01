@@ -8,7 +8,13 @@
  * and their launchers give it to the two games. */
 #include <arpa/inet.h>
 #include <netinet/in.h>
+/* The kernel's own on Linux: its tcp_info has the byte counts that
+ * gblink-pace.c reads, and no file can have glibc's beside it */
+#ifdef __linux__
+#include <linux/tcp.h>
+#else
 #include <netinet/tcp.h>
+#endif
 #include <stdbool.h>
 #include <string.h>
 #include <sys/socket.h>
