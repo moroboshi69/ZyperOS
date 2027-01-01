@@ -41,7 +41,8 @@ added after the chain (neither goes through the player's equalizer either).
 ```
 the game or port, the song, the menu music
   -> each: the player's equalizer              (src/eqdsp.h, MENU > Sound > Equalizer)
-  -> the mix of them, then the volume boost once (src/mixbus.c)
+  -> the game and the song: each its own volume boost, then the game's level
+  -> the mix of them, held under the ceiling   (src/mixbus.c)
   -> trim -> 8 bands -> compressor -> limiter  (src/eqtune.h, the speaker's tuning)
   -> the interface's own sounds added          (src/mixbus.c)
   -> the codec -> the speaker

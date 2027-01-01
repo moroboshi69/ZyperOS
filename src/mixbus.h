@@ -19,8 +19,8 @@ typedef struct {
 	 * frames. No other producer can add to this time. */
 	uint64_t presented;
 	/* The volume's boost (src/boost.h) as this source was told it, dB. A
-	 * source never applies it: the worker does, once, to the game and the
-	 * music together. */
+	 * source never applies it: the worker does, to the game and to the
+	 * music, each by itself. */
 	int boost;
 	unsigned playing;    /* music continues, or an ALSA line has started */
 	int16_t data[MIX_CAP * 2];
