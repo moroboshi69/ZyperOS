@@ -47,10 +47,9 @@ BR2_PACKAGE_DROPBEAR_LOCALOPTIONS_FILE="$(BR2_EXTERNAL_PX2_PATH)/board/zyperos/d
 # for good here (no otg manager in this kernel, the Type-C chip not driven),
 # so the link is all usbrole follows
 BR2_PACKAGE_USBROLE=y
-# No Flash Drive (package/usbdrive) yet, which the Smart Pro has. The port
-# itself can be a USB drive (its UDC and the kernel's mass storage gadget,
-# CONFIG_USB_CONFIGFS_MASS_STORAGE, are there): Flash Drive comes with its
-# facts (board/<id>/usbdrive.h)
+# Flash Drive: the games partition as a USB drive, with this board's facts
+# (board/smartpros/usbdrive.h)
+BR2_PACKAGE_USBDRIVE=y
 # The hardware watchdog, petted by hwdog (docs/porting.md, step 4)
 BR2_PACKAGE_HWDOG=y
 # The battery and ZyperOS's Side Lights on the LEDs (package/gauge, this
@@ -99,9 +98,13 @@ BR2_PACKAGE_WPA_SUPPLICANT_WPA3=y
 # Sync's engine (MENU > Connections > Sync, src/syncd.h): Syncthing, which
 # the launcher runs only while Sync is on and never during a game
 BR2_PACKAGE_SYNCTHING=y
+# A Java phone game's save states (diatom/src/procstate.h): its game is a
+# process of its own, which CRIU writes to files and makes again from them
+BR2_PACKAGE_ZYPEROS_CRIU=y
 # Private Network's Meshnet program (MENU > Connections > Private Network,
 # meshnet/), which the launcher runs only once a player signed in
 BR2_PACKAGE_ZYPER_MESHNET=y
+BR2_PACKAGE_ZYPER_TAILSCALE=y
 # The hotspot for File Transfer over Wi-Fi (ZyperOS's src/hotspot.c)
 BR2_PACKAGE_HOSTAPD=y
 BR2_PACKAGE_HOSTAPD_DRIVER_NL80211=y

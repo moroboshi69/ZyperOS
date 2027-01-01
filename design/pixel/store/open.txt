@@ -1,0 +1,20 @@
+# The shop of shut.txt with its shutter up: two shelves of keys in the
+# store's colors. The shutter that runs in its window is parts/shutter.
+..dddddddddddddddd..
+.lllWWWlllWWWlllWWW.
+llllWWWlllWWWlllWWWW
+llllWWWlllWWWlllWWWW
+LLLLwwwLLLwwwLLLwwww
+..bbbbbbbbbbbbbbbb..
+..bssssssssssssssb..
+..bssssssssssssssb..
+..bssssssssssssssb..
+..blllss@@@ssyyysb..
+..blllss@@@ssyyysb..
+..bLLLss&&&ssYYYsb..
+..bggggggggggggggb..
+..bsgggggsslllllsb..
+..bsgwwwgsslssslsb..
+..bsgggggsslllllsb..
+..bsdddddssLLLLLsb..
+..BBBBBBBBBBBBBBBB..

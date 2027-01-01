@@ -33,6 +33,9 @@ on_exit() {
 trap on_exit EXIT
 cp "$SO" "$W/core.so"
 python3 "$ROOT/tools/n64-drawtest.py" "$W/draw.z64"
+if [ "$(basename "$SO")" = parallel_n64_libretro.so ]; then
+	python3 "$ROOT/tools/n64-drawtest.py" "$W/delay.z64" --fp-delay
+fi
 echo "what $(basename "$SO") leaves each time a game that draws ends"
 docker run --rm --platform linux/arm64 -v "$ROOT:/src:ro" -v "$W:/w" $IMAGE sh -c '
 # the joined draws keep the most of a game: judged with them on (the system folder is /tmp)
@@ -40,5 +43,8 @@ echo on > /tmp/n64-joined-draws.txt &&
 gcc -std=gnu11 -O1 -Wall -Wextra -Werror -rdynamic -I/src/diatom/src -o /w/check /src/tools/n64-start-check.c \
 	-Wl,--no-as-needed -lGLESv2 -ldl -lpthread &&
 timeout 120 /w/check /w/core.so /w/draw.z64 > /w/out 2>&1; rc=$?
-grep -a "^  start\|core+\|alive in\|refused\|no retro_" /w/out; exit $rc'
+if [ "$rc" = 0 ] && [ -f /w/delay.z64 ]; then
+	CHECK_FP_DELAY=1 timeout 30 /w/check /w/core.so /w/delay.z64 3 60 >>/w/out 2>&1; rc=$?
+fi
+grep -a "^  COP1 delay\|^  start\|core+\|alive in\|refused\|no retro_" /w/out; exit $rc'
 DONE=1

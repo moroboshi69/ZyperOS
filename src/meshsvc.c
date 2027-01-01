@@ -4,4 +4,4 @@
 
 #include "meshsvc.h"
 
-const mesh_service *const mesh_services[] = { &meshsvc_meshnet, NULL };
+const mesh_service *const mesh_services[] = { &meshsvc_tailscale, &meshsvc_meshnet, NULL };

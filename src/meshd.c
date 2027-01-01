@@ -4,6 +4,9 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <ifaddrs.h>
+#include <limits.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <signal.h>
@@ -44,7 +47,10 @@ static struct {
 	char name[64], sock[108];
 	const mesh_service *have[4];
 	int nhave;
-	const mesh_service *svc;   /* signed in to, or signing out of */
+	bool (*has)(const char *part);
+	bool looked;               /* have and nhave are known (look_for) */
+	const mesh_service *svc;   /* the program's: signed in to, or signing out of */
+	const mesh_service *want;  /* and the one after it, the same but in a change of service */
 	bool signed_in, on, in_game;
 	mesh_run run;
 	uint32_t lan_ip;
@@ -62,8 +68,10 @@ static struct {
 	size_t in_len;
 	bool in_skip;              /* the rest of a line too long to be one */
 	/* what it has still to be told */
-	char token[MESH_TOKEN_LEN + 1];
-	bool gave_token, refresh, network, leave;
+	bool ask;                  /* a sign-in: with the token, or by link with none */
+	char token[160], server[160];
+	bool gave, refresh, network, leave, cancel;
+	bool linking;              /* a sign-in by link, until it is on the network */
 	bool needed;               /* a start of the launcher does not hold it back */
 	/* what the launcher last drew */
 	bool changed;
@@ -94,6 +102,23 @@ static bool kept(const mesh_service *svc)
 	dir_of(svc, dir, sizeof dir);
 	snprintf(path, sizeof path, "%s/%s", dir, svc->state);
 	return access(path, F_OK) == 0;
+}
+
+/* A folder of a program's own, and the folders in it: a service's library may
+ * keep some */
+static void remove_dir(const char *dir, int deep)
+{
+	char path[1024];
+	struct dirent *e;
+	DIR *d = opendir(dir);
+
+	while (d && (e = readdir(d))) {
+		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+		if (snprintf(path, sizeof path, "%s/%s", dir, e->d_name) >= (int)sizeof path) continue;
+		if (unlink(path) && deep) remove_dir(path, deep - 1);
+	}
+	if (d) closedir(d);
+	rmdir(dir);
 }
 
 /* The names in the engine's own folder, on the card and not in memory alone */
@@ -135,21 +160,12 @@ static void mark_out(const mesh_service *svc)
 
 static void forget_files(const mesh_service *svc)
 {
-	char dir[512], path[800];
-	struct dirent *e;
-	DIR *d;
+	char dir[512], path[600];
 
 	dir_of(svc, dir, sizeof dir);
-	if ((d = opendir(dir))) {
-		while ((e = readdir(d))) {
-			snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
-			unlink(path);
-		}
-		closedir(d);
-		rmdir(dir);
-	}
+	remove_dir(dir, 3);
 	/* The mark is the last to go, and only from a folder that is gone on the
-	 * card too. With none there, unlink has nothing to do */
+	 * card too. With none there is nothing to take away, and unlink says so */
 	mark_of(svc, path, sizeof path);
 	if (access(dir, F_OK) && sync_names()) unlink(path);
 	snprintf(path, sizeof path, "%s/mesh", P_USERDATA);
@@ -221,7 +237,7 @@ static void word_now(void)
 
 	/* What the program said before it was given the new sign-in is of the
 	 * network before */
-	if (g.token[0] || (g.st.state != MS_UP && g.st.state != MS_KNOWN_ONLY)) return;
+	if (g.ask || (g.st.state != MS_UP && g.st.state != MS_KNOWN_ONLY)) return;
 	word_path(g.svc, path, sizeof path);
 	if (g.other && g.st.state == MS_UP) {
 		word_new(path, g.word);
@@ -269,10 +285,12 @@ static void end_left_over(void)
 	if (fscanf(f, "%ld", &pid) != 1) pid = 0;
 	fclose(f);
 	unlink(path);
-	if (pid <= 1 || kill((pid_t)pid, 0)) return;
-	/* Another program may have its number by now */
-	snprintf(path, sizeof path, "/proc/%ld/cmdline", pid);
-	if ((f = fopen(path, "r"))) {
+	if (pid <= 1 || pid > INT_MAX || kill((pid_t)pid, 0)) return;
+	/* Another program may have its number by now: ended only by its name,
+	 * where the system can tell it */
+	if (!access("/proc/self/cmdline", F_OK)) {
+		snprintf(path, sizeof path, "/proc/%ld/cmdline", pid);
+		if (!(f = fopen(path, "r"))) return;
 		len = fread(cmdline, 1, sizeof cmdline - 1, f);
 		fclose(f);
 		for (i = 0; i < len; i++) if (!cmdline[i]) cmdline[i] = ' ';
@@ -324,7 +342,7 @@ static void start(void)
 	FILE *f;
 
 	g.may_start = false;
-	g.gave_token = false;
+	g.gave = false;
 	g.in_len = 0;
 	g.in_skip = false;
 	dir_of(g.svc, dir, sizeof dir);
@@ -397,6 +415,7 @@ static void gone(void)
 	g.network = false;
 	if (g.ending) {
 		if (g.forget) forget_files(g.svc);
+		g.svc = g.want;
 		g.ending = g.forget = false;
 		g.may_start = true;
 		fprintf(stderr, "mesh: ended\n");
@@ -432,6 +451,11 @@ static void end(bool forget, unsigned grace)
 static void quit_it(bool forget)
 {
 	end(forget, QUIT_MS);
+	/* The link goes with the program that has it open */
+	if (g.st.state == MS_LINK) {
+		g.st.link[0] = '\0';
+		set_state(MS_JOINING, MW_NONE);
+	}
 	say("{\"do\":\"quit\"}\n");
 	/* Not connected yet: it finds nobody there */
 	close_fd(&g.listener);
@@ -446,7 +470,7 @@ static void refused(mesh_why why)
 	memset(&g.st, 0, sizeof g.st);
 	g.word[0] = '\0';
 	set_state(MS_NEED_TOKEN, why);
-	g.signed_in = false;
+	g.signed_in = g.linking = false;
 	g.run = MR_SIGNED_OUT;
 	mark_out(g.svc);
 	quit_it(true);
@@ -457,9 +481,16 @@ static void heard(const char *line)
 	mesh_status s;
 
 	if (g.ending || !meshline_read(line, &s)) return;
+	/* One started again while the player's phone was waited for: it knows
+	 * nothing of that sign-in, only of the one before it, if any */
+	if (g.linking && !g.gave && ((s.state == MS_NEED_TOKEN && s.why == MW_NONE) || s.state == MS_ENDED)) {
+		g.ask = true;
+		return;
+	}
+	if (s.state == MS_UP || s.why == MW_APPROVE) g.linking = false;
 	if (s.state == MS_NEED_TOKEN) {
-		/* What it says before it has read the token it was just given */
-		if (s.why == MW_NONE && (g.gave_token || g.token[0])) return;
+		/* What it says before it has read what it was just given */
+		if (s.why == MW_NONE && (g.gave || g.ask)) return;
 		refused(s.why);
 		return;
 	}
@@ -508,7 +539,7 @@ static void listen_to_it(void)
 
 static void tell_it(void)
 {
-	char line[128];
+	char line[400];
 
 	if (g.conn < 0 || g.stopped) return;
 	if (g.leave) {
@@ -516,24 +547,48 @@ static void tell_it(void)
 		return;
 	}
 	if (g.ending) return;
-	if (g.token[0]) {
-		snprintf(line, sizeof line, "{\"do\":\"token\",\"token\":\"%s\"}\n", g.token);
+	if (g.ask) {
+		/* What goes in has no quote in it (meshrule_token, _key, _server) */
+		snprintf(line, sizeof line, "{\"do\":\"%s\"%s%s%s%s%s%s}\n", g.token[0] ? "token" : "link",
+		         g.token[0] ? ",\"token\":\"" : "", g.token, g.token[0] ? "\"" : "",
+		         g.server[0] ? ",\"server\":\"" : "", g.server, g.server[0] ? "\"" : "");
 		if (say(line)) {
 			wipe(g.token, sizeof g.token);
-			g.gave_token = true;
-			g.network = g.refresh = false;
+			g.ask = false;
+			g.gave = true;
+			g.network = g.refresh = g.cancel = false;
 		}
 		wipe(line, sizeof line);
 	}
+	/* signed out after it is no word from before the sign-in: another server's
+	 * took the one there was off the card */
+	if (g.cancel && say("{\"do\":\"cancel\"}\n")) g.cancel = g.gave = false;
 	if (g.network && say("{\"do\":\"network\"}\n")) g.network = g.refresh = false;
 	if (g.refresh && say("{\"do\":\"refresh\"}\n")) g.refresh = false;
 }
 
 /* ---- the launcher's side ------------------------------------------------------ */
 
+/* The services this image has. Only a handheld with a sign-in needs them at a
+ * start; for any other, whoever asks first has them looked for. */
+static void look_for(void)
+{
+	const char *other;
+	int i;
+
+	if (g.looked) return;
+	g.looked = true;
+	for (i = 0; mesh_services[i] && g.nhave < (int)(sizeof g.have / sizeof g.have[0]); i++) {
+		other = getenv(mesh_services[i]->env);
+		if ((g.has && g.has(mesh_services[i]->id)) || (other && *other)) g.have[g.nhave++] = mesh_services[i];
+	}
+	if (!g.nhave) g.run = MR_NO_ENGINE;
+}
+
 void meshd_init(const char *name, bool (*has)(const char *part))
 {
-	const char *sock = getenv("ZYPEROS_MESH_SOCKET"), *other;
+	const char *sock = getenv("ZYPEROS_MESH_SOCKET");
+	char dir[512];
 	int i;
 
 	LOCK();
@@ -544,18 +599,22 @@ void meshd_init(const char *name, bool (*has)(const char *part))
 	g.conn = g.listener = -1;
 	snprintf(g.name, sizeof g.name, "%s", name && *name ? name : "ZyperOS");
 	snprintf(g.sock, sizeof g.sock, "%s", sock && *sock ? sock : "/tmp/zyper-mesh.sock");
-	for (i = 0; mesh_services[i] && g.nhave < (int)(sizeof g.have / sizeof g.have[0]); i++) {
-		other = getenv(mesh_services[i]->env);
-		if ((has && has(mesh_services[i]->id)) || (other && *other)) g.have[g.nhave++] = mesh_services[i];
-	}
+	g.has = has;
 	end_left_over();
-	for (i = 0; mesh_services[i]; i++) clear_left(mesh_services[i]);
-	for (i = 0; i < g.nhave && !g.svc; i++)
-		if (kept(g.have[i])) g.svc = g.have[i];
+	/* A sign-out takes this folder too, so with none this one look at the card
+	 * is all that a start costs */
+	snprintf(dir, sizeof dir, "%s/mesh", P_USERDATA);
+	if (!access(dir, F_OK)) {
+		look_for();
+		for (i = 0; mesh_services[i]; i++) clear_left(mesh_services[i]);
+		for (i = 0; i < g.nhave && !g.svc; i++)
+			if (kept(g.have[i])) g.svc = g.have[i];
+	}
+	g.want = g.svc;
 	g.signed_in = g.svc != NULL;
 	g.on = !g.signed_in || db_get_int(db_dev(), KEY_ON, 1) == 1;
 	g.may_start = true;
-	g.run = !g.nhave ? MR_NO_ENGINE : !g.signed_in ? MR_SIGNED_OUT : !g.on ? MR_OFF : MR_NO_NETWORK;
+	g.run = g.looked && !g.nhave ? MR_NO_ENGINE : !g.signed_in ? MR_SIGNED_OUT : !g.on ? MR_OFF : MR_NO_NETWORK;
 	UNLOCK();
 }
 
@@ -567,7 +626,7 @@ bool meshd_tick(const mesh_facts *f, unsigned now_ms)
 	char value[96];
 
 	LOCK();
-	if (!g.nhave || g.shot) { UNLOCK(); return false; }
+	if ((g.looked && !g.nhave) || g.shot) { UNLOCK(); return false; }
 	if (g.pid && !alive()) {
 		/* its last words first: why it went */
 		listen_to_it();
@@ -592,6 +651,7 @@ bool meshd_tick(const mesh_facts *f, unsigned now_ms)
 		if (g.pid) end(true, LEAVE_MS);
 		else {
 			forget_files(g.svc);
+			g.svc = g.want;
 			g.leave = false;
 		}
 	} else if (g.ending) {
@@ -632,15 +692,32 @@ uint32_t meshd_lan_ip(void)
 	return ok ? ntohl(me.sin_addr.s_addr) : 0;
 }
 
+bool meshd_range_taken(void)
+{
+	struct ifaddrs *all, *a;
+	bool taken = false;
+
+	if (getifaddrs(&all)) return false;
+	for (a = all; a && !taken; a = a->ifa_next) {
+		if (!a->ifa_addr || a->ifa_addr->sa_family != AF_INET || !(a->ifa_flags & IFF_UP) || !strcmp(a->ifa_name, MESH_IF)) continue;
+		taken = meshrule_shared(ntohl(((struct sockaddr_in *)(void *)a->ifa_addr)->sin_addr.s_addr));
+	}
+	freeifaddrs(all);
+	return taken;
+}
+
 int meshd_services(const mesh_service **out, int max)
 {
 	int i;
 
+	LOCK();
+	look_for();
+	UNLOCK();
 	for (i = 0; i < g.nhave && i < max; i++) out[i] = g.have[i];
 	return i;
 }
 
-const mesh_service *meshd_service(void) { return g.signed_in ? g.svc : NULL; }
+const mesh_service *meshd_service(void) { return g.signed_in || g.st.why != MW_NONE ? g.want : NULL; }
 bool meshd_signed_in(void)              { return g.signed_in; }
 bool meshd_on(void)                     { return g.on; }
 long meshd_pid(void)                    { return g.pid; }
@@ -690,17 +767,24 @@ void meshd_value(char *out, size_t n)
 	UNLOCK();
 }
 
-void meshd_sign_in(const mesh_service *svc, const char *token)
+void meshd_sign_in(const mesh_service *svc, const char *token, const char *server)
 {
 	char path[600];
 
 	LOCK();
-	if (!svc) svc = g.svc ? g.svc : g.nhave ? g.have[0] : NULL;
-	if (svc && strlen(token) == MESH_TOKEN_LEN) {
-		/* Another service is signed out of first (the page sees to it) */
-		if (!g.pid) g.svc = svc;
+	if (!token) token = "";
+	if (strlen(token) < sizeof g.token && strlen(server) < sizeof g.server) {
+		/* Another service is signed out of first (the page sees to it), and
+		 * its program may still be telling it so */
+		g.want = svc;
+		if (!g.pid && !g.leave) g.svc = svc;
+		g.ask = true;
+		g.linking = !*token;
+		g.cancel = false;
 		snprintf(g.token, sizeof g.token, "%s", token);
+		snprintf(g.server, sizeof g.server, "%s", server);
 		if (!g.signed_in) memset(&g.st, 0, sizeof g.st);
+		g.st.link[0] = '\0';
 		/* Off the card first: the power gone from here on, it cannot
 		 * name a network it was not made for */
 		word_path(svc, path, sizeof path);
@@ -718,8 +802,8 @@ void meshd_sign_in(const mesh_service *svc, const char *token)
 void meshd_shot(const mesh_service *svc, mesh_run run, const mesh_status *st)
 {
 	LOCK();
-	g.shot = true;
-	g.svc = g.have[0] = svc;
+	g.shot = g.looked = true;
+	g.svc = g.want = g.have[0] = svc;
 	g.nhave = 1;
 	g.run = run;
 	g.st = *st;
@@ -739,6 +823,13 @@ void meshd_set_on(bool on)
 		g.refresh = on;   /* its first word, once it runs: a new list */
 		g.changed = true;
 	}
+	UNLOCK();
+}
+
+void meshd_need(void)
+{
+	LOCK();
+	g.needed = true;
 	UNLOCK();
 }
 
@@ -767,6 +858,7 @@ void meshd_sign_out(void)
 		g.signed_in = false;
 		g.leave = true;
 		g.run = MR_SIGNED_OUT;
+		g.ask = g.cancel = g.linking = false;
 		wipe(g.token, sizeof g.token);
 		memset(&g.st, 0, sizeof g.st);
 		g.word[0] = '\0';
@@ -774,6 +866,22 @@ void meshd_sign_out(void)
 		db_del(db_dev(), KEY_ON);
 	}
 	UNLOCK();
+}
+
+void meshd_cancel(void)
+{
+	bool before;
+
+	LOCK();
+	before = g.signed_in && kept(g.want);
+	if (before) {
+		g.ask = g.linking = false;
+		g.cancel = g.pid > 0;
+		wipe(g.token, sizeof g.token);
+		set_state(g.pid ? MS_ENDED : MS_JOINING, MW_NONE);
+	}
+	UNLOCK();
+	if (!before) meshd_sign_out();
 }
 
 void meshd_game_begin(void)
@@ -845,6 +953,23 @@ bool mesh_carries(const char *host)
 	return yes;
 }
 
+mesh_found mesh_device_named(const char *name, char *addr, size_t n, bool *online)
+{
+	mesh_found f;
+
+	LOCK();
+	f = meshrule_device(&g.st, up(), g.svc ? g.svc->end : NULL, name, addr, n, online);
+	UNLOCK();
+	return f;
+}
+
+void mesh_name_end(char *out, size_t n)
+{
+	LOCK();
+	meshrule_end(&g.st, g.svc ? g.svc->end : "", out, n);
+	UNLOCK();
+}
+
 bool mesh_network(char *out, size_t n)
 {
 	bool yes;
@@ -871,6 +996,10 @@ int meshd_private(const mesh_status *s, const char **out, int max)
 {
 	int n = 0, i;
 
+	if (s->link[0] && n < max) out[n++] = s->link;
+	/* its host, which its address has in it too */
+	if (s->server[0] && n < max) out[n++] = strstr(s->server, "://") ? strstr(s->server, "://") + 3 : s->server;
+	if (s->account[0] && n < max) out[n++] = s->account;
 	if (s->name[0] && n < max) out[n++] = s->name;
 	if (s->addr[0] && n < max) out[n++] = s->addr;
 	for (i = 0; i < s->ndev; i++) {

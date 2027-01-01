@@ -96,12 +96,18 @@ static void row(SDL_Renderer *r, const ds_rows *in, void *ctx, int i, int y, boo
 {
 	TTF_Font *f = page_font(PAGE_META), *small = page_font(PAGE_CHROME);
 	const int cy = y + in->row_h / 2;
-	SDL_Color ink = focus ? (on_fill ? ui_col(theme()->on_accent, 255) : UI_TEXT) : UI_TEXT_SOFT;
-	SDL_Color dim = focus && on_fill ? ui_col(theme()->on_accent, 255) : UI_TEXT_DIM;
+	SDL_Color ink = focus && on_fill ? ui_col(theme()->on_accent, 255)
+	                                : focus || in->accent ? UI_TEXT : UI_TEXT_SOFT;
+	const int tone = in->tone_of ? in->tone_of(ctx, i) : DS_ROWS_DIM;
+	SDL_Color dim = focus && on_fill      ? ui_col(theme()->on_accent, 255)
+	              : tone == DS_ROWS_LIVE ? ui_col(theme()->accent_ink, 255)
+	              : tone == DS_ROWS_WARN ? ui_col(theme()->warning, 255)
+	                                     : in->accent ? UI_TEXT_SOFT : UI_TEXT_DIM;
 	const char *name = in->name_of(ctx, i), *end = in->end_of ? in->end_of(ctx, i) : NULL;
 	int x1 = in->col.x + in->col.w, nx = in->col.x + in->lead_w, mark = in->mark_of ? in->mark_of(ctx, i) : -1;
 	int room;
 
+	if (!focus && in->done_of && in->done_of(ctx, i)) ink = UI_TEXT_DIM;
 	if (in->lead && in->lead_w > 0)
 		in->lead(ctx, r, i, (SDL_Rect){ in->col.x, y, in->lead_w, in->row_h }, focus, ink);
 	if (end && end[0]) {
@@ -116,7 +122,7 @@ static void row(SDL_Renderer *r, const ds_rows *in, void *ctx, int i, int y, boo
 		x1 -= DS_HINT_GAP;
 	}
 	/* None (Highlight): no plate, so the focused name stands in a little */
-	if (focus && look_focus() == LOOK_FOCUS_NONE) nx += DS_HINT_GAP;
+	if (focus && !in->accent && look_focus() == LOOK_FOCUS_NONE) nx += DS_HINT_GAP;
 	room = x1 - DS_HINT_GAP - nx;
 	if (room <= 0) return;
 	if (focus && ui_text_width(f, name) > room) {
@@ -137,7 +143,7 @@ static void row(SDL_Renderer *r, const ds_rows *in, void *ctx, int i, int y, boo
 uint32_t ds_rows_draw(ds_rows_motion *m, SDL_Renderer *r, const ds_rows *in, void *ctx,
                       uint32_t now, uint32_t phase)
 {
-	const ds_focus_marks mk = ds_focus_marks_of(DS_FOCUS_COVER);
+	const int focus = in->accent ? LOOK_FOCUS_BAR : look_focus();
 	const int px = in->col.x - DS_ROWS_PLATE_OUT, pw = in->col.w + 2 * DS_ROWS_PLATE_OUT;
 	uint32_t wait = UINT32_MAX;
 	float top, plate;
@@ -149,12 +155,12 @@ uint32_t ds_rows_draw(ds_rows_motion *m, SDL_Renderer *r, const ds_rows *in, voi
 	plate = lerp_out(m->plate_from, m->plate_to, since_of(m, now));
 
 	SDL_RenderSetClipRect(r, &(SDL_Rect){ 0, in->col.y, px + pw + DS_ROWS_PLATE_OUT, in->rows * in->row_h });
-	if (in->count > 0 && mk.focus != LOOK_FOCUS_NONE) {
+	if (in->count > 0 && focus != LOOK_FOCUS_NONE) {
 		SDL_Rect pl = { px, in->col.y + (int)lroundf((plate - top) * in->row_h), pw, in->row_h };
 
-		if (mk.focus == LOOK_FOCUS_BORDER)
+		if (focus == LOOK_FOCUS_BORDER)
 			ds_focus_ring_in(r, (SDL_FRect){ (float)pl.x, (float)pl.y, (float)pl.w, (float)pl.h }, ROWS_RADIUS, 255);
-		else if (mk.focus == LOOK_FOCUS_LIFT) {
+		else if (focus == LOOK_FOCUS_LIFT) {
 			ui_lift_focus(r, &pl, false, 1);
 			ui_round_rect(r, &pl, ROWS_RADIUS, ui_col(theme()->surface, 255));
 		} else
@@ -163,8 +169,11 @@ uint32_t ds_rows_draw(ds_rows_motion *m, SDL_Renderer *r, const ds_rows *in, voi
 	first = (int)floorf(top);
 	for (i = first; i <= first + in->rows && i < in->count; i++) {
 		if (i < 0) continue;
-		row(r, in, ctx, i, in->col.y + (int)lroundf((i - top) * in->row_h), i == in->cursor,
-		    mk.focus == LOOK_FOCUS_BAR, phase, &wait);
+		const int y = in->col.y + (int)lroundf((i - top) * in->row_h);
+		if (in->draw_row)
+			in->draw_row(ctx, r, i, (SDL_Rect){in->col.x, y, in->col.w, in->row_h}, i == in->cursor, phase, &wait);
+		else
+			row(r, in, ctx, i, y, i == in->cursor, focus == LOOK_FOCUS_BAR, phase, &wait);
 	}
 	SDL_RenderSetClipRect(r, NULL);
 	/* More above, more below: the menus' small triangles */

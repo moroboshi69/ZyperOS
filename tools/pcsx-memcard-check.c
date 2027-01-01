@@ -31,6 +31,13 @@
  * in it, and the game runs on from it. FLAG is 8 there, as the buildbot core
  * always had it, since one side has no record of the card.
  *
+ * With older.state and older.srm in the work dir (mk/pcsx-memcard-check.sh
+ * puts them there): a played run's state and card from the core ZyperOS
+ * built before the pin moved, with the same patch, resumed in this one. The
+ * game reads FLAG 0, the card it saved to: the resume point and the card of
+ * a player who updates ZyperOS carry over (Diatom hands the older core's
+ * state over by its STATE_READS row, diatom/src/save.c).
+ *
  * Then one game after another in the same process, as Diatom plays them: it
  * keeps the core loaded. Upstream formats the cards in retro_init alone, so
  * the next game, with no .srm yet, had the last one's card in slot 1:
@@ -307,18 +314,20 @@ static int played(const char *tag, int how)
 	return fails;
 }
 
-enum { SAME, CHANGED, OTHER_CORE, THIS_CORE };
+enum { SAME, CHANGED, OTHER_CORE, THIS_CORE, OLDER };
 
 /* The next start: the .srm, then the state `tag` kept. CHANGED: another
  * sector written on the card since the state was made. OTHER_CORE: the
  * state is from the other build, patched or not, which records the cards
- * differently or not at all */
+ * differently or not at all. OLDER: the state is the older build's, which
+ * records the cards as this one does */
 static int resumed(const char *tag, int how)
 {
 	SYM(bool, retro_unserialize, (const void *, size_t))
 	const char *what = how == CHANGED ? "resumed over a changed card"
 	                 : how == OTHER_CORE ? "the other core's state, resumed in this one"
-	                 : how == THIS_CORE ? "this core's state, resumed in the other one" : "resumed";
+	                 : how == THIS_CORE ? "this core's state, resumed in the other one"
+	                 : how == OLDER ? "the older build's state, resumed in this one" : "resumed";
 	char statef[600], srmf[600];
 	size_t n, sn;
 	uint8_t *srm, *s;
@@ -512,6 +521,15 @@ int main(int argc, char **argv)
 		/* Its state in this core, and this core's in it */
 		bad |= in_child(core, resumed, "other", OTHER_CORE);
 		bad |= in_child(other, resumed, "core", THIS_CORE);
+	}
+	{
+		char statef[600], srmf[600];
+
+		files("older", statef, srmf);
+		if (access(statef, R_OK) == 0 && access(srmf, R_OK) == 0) {
+			printf("and the older build's state and card, kept in tools/\n");
+			bad |= in_child(core, resumed, "older", OLDER);
+		}
 	}
 	printf("one game after another in the loaded core\n");
 	bad |= in_child(core, next_game, "next", 0);

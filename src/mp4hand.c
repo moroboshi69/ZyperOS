@@ -81,10 +81,10 @@ bool mp4hand_write(const char *path, const mp4hand *h)
 	 * the same queue at the same place */
 	clock_gettime(CLOCK_REALTIME, &now);
 	fprintf(f, "%s\nid\t%d.%lld.%09ld\n", MP4HAND_MAGIC, (int)getpid(), (long long)now.tv_sec, now.tv_nsec);
-	fprintf(f, "state\t%s\nat\t%.1f\nmode\t%d\nseed\t%u\nbook\t%d\nvideos\t%d\n"
+	fprintf(f, "state\t%s\nat\t%.1f\nmode\t%d\nseed\t%u\nbook\t%d\nvideos\t%d\neach\t%d\n"
 	        "names\t%d\nall\t%d\nspeed\t%.2f\nsleep\t%d\nsleepdue\t%lld\n"
 	        "root\t%s\nartist\t%s\nalbum\t%s\nn\t%d\npos\t%d\n",
-	        STATES[h->state], h->at, h->mode, h->seed, h->book, h->videos,
+	        STATES[h->state], h->at, h->mode, h->seed, h->book, h->videos, h->each,
 	        h->names_each, h->all, h->speed, h->sleep, h->sleep_due,
 	        h->root, h->artist, h->album, h->n, h->n ? h->pos : 0);
 	fputs("order\t", f);
@@ -208,11 +208,12 @@ bool mp4hand_read(const char *path, mp4hand *h)
 			ok = end != val && !*end && !errno && s <= 0xffffffffUL;
 			h->seed = (unsigned)s;
 		} else if (!strcmp(line, "book") || !strcmp(line, "videos") || !strcmp(line, "names") ||
-		           !strcmp(line, "all")) {
+		           !strcmp(line, "all") || !strcmp(line, "each")) {
 			ok = int_of(val, 0, 1, &v);
 			if (line[0] == 'b') h->book = v;
 			else if (line[0] == 'v') h->videos = v;
 			else if (line[0] == 'n') h->names_each = v;
+			else if (line[0] == 'e') h->each = v;
 			else h->all = v;
 		} else if (!strcmp(line, "speed")) {
 			ok = num_of(val, &h->speed) && h->speed > 0;

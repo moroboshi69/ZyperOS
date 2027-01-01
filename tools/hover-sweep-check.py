@@ -46,8 +46,12 @@ CASES = [
      THEME),
     ("brick", "demo", "PS1", True, "brick", {}, [],
      {("menu", "Home Screen"), ("menu", "Battery Icon"), ("menu", "Language")} | THEME),
+    # MP4's shelf of covers: View shows as on a system. Player Look and Tape
+    # Style draw a picture of the choice beside the list and change nothing
+    # behind it (a hover with `draw` alone), so the sweep has nothing of
+    # theirs to show
     ("mp4", "media", "MP4", False, "pixel2", {}, [],
-     {("system", "Show")}),
+     {("system", "View")}),
 ]
 
 
@@ -96,6 +100,7 @@ def main():
         with tempfile.TemporaryDirectory() as tmp:
             plain, plain_tree = shoot(card_kind, shelf, focus, device, settings, extra, False, tmp)
             r, sweep_tree = shoot(card_kind, shelf, focus, device, settings, extra, True, tmp)
+        print("%s: swept" % name, flush=True)
         if r.returncode:
             fails.append("%s: the launcher ended with %d: %s" % (name, r.returncode, r.stdout[-400:]))
             continue

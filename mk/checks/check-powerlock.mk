@@ -5,7 +5,7 @@ CHECKS += check-powerlock
 #| playing a click of POWER locks the handheld and the song goes on (no PAUSE or STOP to the daemon)
 #| on Now Playing (Press and Hold), behind the home and over a game (PAUSE, then the lock), and the
 #| lock says how to turn off; POWER held shows the hold's pill and then turns the handheld off, on Now
-#| Playing and through the lock (over a game the game stopped first). The lock over your PICO-8
+#| Playing and through the lock (over a game, its menu or MP4 opened from it the game stopped first). The lock over your PICO-8
 #| reads MP4 heard from the equalizer's shared file's cut: it says how to turn off, and POWER held
 #| is POWER to portkeys (portkeys's click is check-portkeys-flow's). A video playing locks the same,
 #| the video going on and the screen lit. With no song, or a song or a video

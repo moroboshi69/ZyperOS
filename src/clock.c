@@ -55,6 +55,17 @@ static const str_id MONTHS_SHORT[12] = {
 	S_CLOCK_SHORT_SEP, S_CLOCK_SHORT_OCT, S_CLOCK_SHORT_NOV, S_CLOCK_SHORT_DEC,
 };
 
+const char *clock_month_dated(int mon)
+{
+	static const str_id DATED[12] = {
+		S_CLOCK_DATED_JAN, S_CLOCK_DATED_FEB, S_CLOCK_DATED_MAR, S_CLOCK_DATED_APR,
+		S_CLOCK_DATED_MAY, S_CLOCK_DATED_JUN, S_CLOCK_DATED_JUL, S_CLOCK_DATED_AUG,
+		S_CLOCK_DATED_SEP, S_CLOCK_DATED_OCT, S_CLOCK_DATED_NOV, S_CLOCK_DATED_DEC,
+	};
+
+	return T(DATED[mon < 0 || mon > 11 ? 0 : mon]);
+}
+
 static int days_in(int year, int mon)
 {
 	static const int days[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };

@@ -1,0 +1,45 @@
+# What a kernel that states a level for apps must be built with: the one list,
+# for every board and every level. The number in a board's linux/apps-level is
+# that kernel's own: it goes up for a repair, mostly a patch, which no option
+# shows and which is not checked here. This list is what the box's own program
+# asks of any kernel (ZyperOS's tools/zyrun.c and tools/zyapp.c), whatever the
+# number.
+#
+# A line is OPTION=y or OPTION=n, the option without CONFIG_. =y is built in: a
+# module is a no, as nothing loads one before an app. =n is off, or an option
+# that kernel does not have. "named" after it: Kconfig leaves the option off
+# where nobody names it, so a kernel's sources that do not name it lack it.
+#
+# Read by scripts/apps-level.sh, which every kernel build with a
+# linux/apps-level runs on the config the kernel was made with (its .config,
+# not the file it was made from), and which stops the build where one is
+# missing; the TrimUI images hold the kernel they take to it once more.
+# ZyperOS's make check-appslevel reads it too, over each kernel's sources.
+
+# The filter on an app's system calls. Not "named": 4.9 leaves it off by
+# itself, later kernels do not, and the Simulator's config leaves out what is
+# the default there
+SECCOMP=y
+SECCOMP_FILTER=y
+# The most processes and threads an app may have
+CGROUPS=y named
+CGROUP_PIDS=y named
+# Its capabilities given up (capset), and the other users that own the nodes
+# it may read and not open for writing
+MULTIUSER=y
+# Its pack: one squashfs file, compressed with xz, on a loop device made for
+# it, whose node devtmpfs makes
+BLK_DEV_LOOP=y named
+DEVTMPFS=y named
+SQUASHFS=y named
+SQUASHFS_XZ=y named
+# Its root, /dev and /tmp, each with a size it cannot pass
+TMPFS=y named
+# /proc of its own processes alone, and /sys read only
+PROC_FS=y
+SYSFS=y
+# The keeper beside it: told of the app's end, and of a card that leaves
+SIGNALFD=y
+INOTIFY_USER=y
+# An app that was given the internet has no group, which this refuses a socket
+ANDROID_PARANOID_NETWORK=n

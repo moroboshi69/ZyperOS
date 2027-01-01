@@ -5,8 +5,10 @@
 # code, dram_sun50i_a133_dxrec.h as the patch adds it, runs on the host with
 # a made-up unit and card (tools/smartpro-dxrec-check.c), and again changed
 # so it scans at every start, takes another unit's record, or does not scan
-# again when the saved values fail the check, which has to fail. The patch, the defconfig and the card's layout: the record on, only
-# from the card, in a sector of the gap between the boot loader and the boot
+# again when the saved values fail the check, which has to fail. The
+# committed boot loader is the one that starts on a Smart Pro. The patch, the
+# defconfig and the card's layout: the record on, only from the card, in a
+# sector of the gap between the boot loader and the boot
 # partition that the installer's update writes with the image's zeros, and
 # none of it in the Brick's boot loader.
 set -u
@@ -100,6 +102,26 @@ grep -q '^+	return mctl_dx_init_saved(&config);' "$P" &&
 	grep -q '^+#include "dram_sun50i_a133_dxrec.h"' "$P" &&
 	ok "SPL starts through the record, only from the card's 128 KiB, on the configured sector" ||
 	bad "the DRAM driver does not start through mctl_dx_init_saved() from the card's 128 KiB"
+
+# 3b. The committed boot loader is the one that starts: 1.1.2's and
+# 1.1.3-rc.1's file. 1.1.3-rc.2's gave the card's driver memory before the
+# DRAM is up, and a card written with it did not start
+# (docs/devices/smartpro.md, "The scan, once per unit"). A new boot loader
+# takes this line only after a card freshly written with it has started on a
+# real Smart Pro, twice from fully off
+STARTS=458f550df63c95e5791b2fb9d5dae2110a20bd307d800a173140ed5a1c986ba6
+if [ "$(python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' \
+	$B/smartpro/bootloader/u-boot-sunxi-with-spl.bin)" = "$STARTS" ]; then
+	ok "the committed boot loader is the one that starts on a Smart Pro (1.1.2's and 1.1.3-rc.1's)"
+else
+	bad "the committed boot loader is not one that has started on a real Smart Pro from a freshly written card"
+fi
+if sed -n 's/^+//p' "$P" | awk '/^static void \*dxrec_card\(void\)/ { on = 1 } on { print } on && /^}/ { exit }' |
+	grep -q 'gd->malloc_limit'; then
+	bad "patch 0003 gives the card's driver memory before the DRAM is up, as 1.1.3-rc.2's: its card job then runs through the scan"
+else
+	ok "patch 0003 is that boot loader's: SPL's early pool keeps its size of 0 until the DRAM is up"
+fi
 
 # 4. The sector: past the committed boot loader at 128 KiB, before the boot
 # partition at 4 MiB, in the span an update writes (128 KiB to the root)

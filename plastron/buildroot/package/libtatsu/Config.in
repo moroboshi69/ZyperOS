@@ -1,0 +1,10 @@
+config BR2_PACKAGE_LIBTATSU
+	bool "libtatsu"
+	select BR2_PACKAGE_LIBCURL
+	select BR2_PACKAGE_LIBPLIST
+	help
+	  A library that only libimobiledevice's tools use, and that its
+	  configure asks for with or without them. Nothing of it goes
+	  into the image. Only for package/libimobiledevice.
+
+	  https://github.com/libimobiledevice/libtatsu

@@ -5,4 +5,5 @@ CHECKS += check-strings
 #| `res/web/i18n/` what `tools/i18n.py` writes, and `src/i18n_tables.c` not committed (the build
 #| writes it from `res/strings`, so no two pull requests conflict over its offsets)
 #| and written again when a file of `res/strings` goes, by the rule of each makefile that has it
-#| (`tools/i18n-rule-check.sh`)
+#| (`tools/i18n-rule-check.sh`); and no translated text cut by the C buffer it is written into
+#| (`tools/i18n-fit.py`)

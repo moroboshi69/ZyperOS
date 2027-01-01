@@ -106,7 +106,12 @@ static void round_trip(void)
 	h.state = MH_STOPPED;
 	ck(mp4hand_write(path, &h) && mp4hand_read(path, &b) && b.videos && b.state == MH_STOPPED,
 	   "videos, stopped");
+	ck(!b.each, "episodes follow each other");
 	mp4hand_free(&b);
+	h.each = true;
+	ck(mp4hand_write(path, &h) && mp4hand_read(path, &b) && b.videos && b.each, "films, which do not");
+	mp4hand_free(&b);
+	h.each = false;
 	h.videos = false;
 	h.names_each = h.all = true;
 	h.artist[0] = h.album[0] = '\0';
@@ -254,12 +259,20 @@ static void refused_in(void)
 
 static void keeps(void)
 {
+	unsetenv("ZYPEROS_MIX_PCM");
 	printf("the programs MP4 plays on over:\n");
 	ck(port_keeps_mp4(P8_CORE), "your PICO-8, by its script (pico8.h's P8_CORE)");
 	ck(port_menu_for(P8_CORE), "which has the in-game menu, where SELECT opens MP4");
 	ck(!port_keeps_mp4("run:ZyperOS/openbor/OpenBOR.sh") && !port_keeps_mp4("run:Emus/flycast/Flycast.sh") &&
 	   !port_keeps_mp4("port") && !port_keeps_mp4("fake08") && !port_keeps_mp4(NULL),
 	   "and no other: OpenBOR, the standalone Flycast, a port, a core, none");
+	setenv("ZYPEROS_MIX_PCM", "1", 1);
+	ck(port_keeps_mp4("port") && port_keeps_mp4(P8_CORE) &&
+	   port_keeps_mp4("run:ZyperOS/openbor/OpenBOR.sh") && port_keeps_mp4("run:Emus/flycast/Flycast.sh"),
+	   "the shared output keeps MP4 over ports and standalone emulators");
+	ck(!port_keeps_mp4("app") && !port_keeps_mp4("fake08") && !port_keeps_mp4(NULL),
+	   "the port handover does not apply to apps or libretro");
+	unsetenv("ZYPEROS_MIX_PCM");
 }
 
 int main(void)

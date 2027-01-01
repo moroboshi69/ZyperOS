@@ -175,7 +175,7 @@ static void read_file(const char *path, read_ctx *c)
 
 			if (snprintf(key, sizeof key, "sess.%s\t%s", fl[1], fl[2]) >= (int)sizeof key) continue;
 			set_add(c->theirs, key);
-			if (db_has(c->lib, key)) continue;
+			if (db_has(c->lib, key) || db_aside_has(c->lib, key)) continue;
 			snprintf(val, sizeof val, "%ld\t%s", strtol(fl[3], NULL, 10), fl[4]);
 			if (db_set_str(c->lib, key, val)) c->res->sessions++;
 		}
@@ -319,7 +319,8 @@ bool synclists_merge(db *lib, const char *dir, const char *self, const char *nam
 
 		snprintf(key, sizeof key, "fav.%s\t%s", favs.v[i].tag, favs.v[i].file);
 		have = db_has(lib, key);
-		if (favs.v[i].on && !have) { favs.v[i].on = 0; favs.v[i].at = now; }
+		/* One whose game is being looked for was not taken off */
+		if (favs.v[i].on && !have && !db_aside_has(lib, key)) { favs.v[i].on = 0; favs.v[i].at = now; }
 	}
 
 	/* The others: a newer word replaces this one's; their sessions added */
@@ -332,7 +333,7 @@ bool synclists_merge(db *lib, const char *dir, const char *self, const char *nam
 		if (favs.v[i].local) continue;
 		snprintf(key, sizeof key, "fav.%s\t%s", favs.v[i].tag, favs.v[i].file);
 		have = db_has(lib, key);
-		if (favs.v[i].on && !have && db_set_str(lib, key, "1")) res.favs_on++;
+		if (favs.v[i].on && !have && !db_aside_has(lib, key) && db_set_str(lib, key, "1")) res.favs_on++;
 		if (!favs.v[i].on && have && db_del(lib, key)) res.favs_off++;
 	}
 

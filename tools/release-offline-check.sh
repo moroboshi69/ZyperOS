@@ -9,6 +9,10 @@
 # is a folder that is not there. The stand-in vendor has no cores, which is
 # what release.sh looks at next: its word for that is the word that it came
 # past the checks. Nothing is built.
+#
+# A release has one stop more, Share Screen to a TV that no real TV has shown
+# (tools/screenshare-tv-check.py --release). The rows set its switch and its
+# list of TVs themselves, so they say the same whatever the source has today.
 set -eu
 cd "$(dirname "$0")/.."
 ROOT=$PWD
@@ -27,6 +31,7 @@ bad=0
 mkdir "$T/repo" "$T/vendor"
 for f in Makefile config/devices src/device/brick_profile.c \
 	installer/src-tauri/Cargo.toml installer/src-tauri/Cargo.lock android/app/build.gradle.kts \
+	src/device/build.h tools/screenshare-tv-check.py \
 	tools/release.sh tools/release-devices.sh tools/check-version.sh tools/set-version.sh; do
 	mkdir -p "$T/repo/$(dirname "$f")"
 	cp "$ROOT/$f" "$T/repo/$f"
@@ -39,6 +44,18 @@ git config user.email check@localhost
 git config commit.gpgsign false
 git remote add origin "$T/not-there"
 
+# No real TV is named there, also when the source names one
+sed 's/^if __name__ == "__main__":$/SEEN = {}\
+&/' "$ROOT/tools/screenshare-tv-check.py" > tools/screenshare-tv-check.py
+grep -qx 'SEEN = {}' tools/screenshare-tv-check.py ||
+	{ echo "  BAD  no place in tools/screenshare-tv-check.py to say that no TV was seen"; exit 1; }
+
+# tv VALUE: DEV_SHARE_TV as VALUE, DEV_HELPER_ZYCAST for on and 0 for off
+tv() {
+	sed "s/^#define DEV_SHARE_TV .*/#define DEV_SHARE_TV $1/" "$ROOT/src/device/build.h" > src/device/build.h
+	grep -qx "#define DEV_SHARE_TV $1" src/device/build.h ||
+		{ echo "  BAD  no switch DEV_SHARE_TV in src/device/build.h"; exit 1; }
+}
 # at VERSION: the repository at that version, committed
 at() {
 	sh tools/set-version.sh "$1" > /dev/null
@@ -61,13 +78,19 @@ row() {
 	fi
 }
 
+tv DEV_HELPER_ZYCAST
 at 9.9.9-kit.1
 row "a kit that is only built comes past its checks with no network" "no cores in $T/vendor/cores" --kit brick
 row "a kit that is published stops without one, before the build" "$T/not-there" --kit brick --publish
+at 9.9.9
+row "a release with Share Screen to a TV on, which no real TV has shown, stops" "release.sh: Share Screen to a TV is on and no real TV has shown it"
+# By the check's own answer, and not because it could not run
+grep -qF "SEEN names no real TV" "$T/said" || { echo "  BAD  ... and not by the word of tools/screenshare-tv-check.py"; bad=1; }
+tv 0
 at 9.9.9
 row "a release that is only built comes past its checks too" "no cores in $T/vendor/cores"
 row "a release that is published stops without one, before the build" "$T/not-there" --publish
 
 [ $bad = 0 ] || exit 1
-echo "ok: tools/release.sh asks GitHub only when it publishes"
+echo "ok: tools/release.sh asks GitHub only when it publishes, and stops for a TV part that no TV has shown"
 DONE=1

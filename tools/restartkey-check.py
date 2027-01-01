@@ -182,11 +182,9 @@ def main():
               any('I left Wi-Fi off' in d for d in w.drawn()) and not any('RESET' in d for d in w.drawn()),
               'the adapter is what he says, and that Wi-Fi is off')
 
-    # A handheld that restarts on a computer's cable: Computer Connected comes
-    # over the home seconds after Zyper said it, and stays until it is
-    # answered. On an R36S he was gone under it (2026-12-24, a launcher from
-    # before he waited for a press through a late pass).
-    print('Computer Connected over him:')
+    # A handheld that restarts on a computer's cable: the toast comes over the
+    # home seconds after Zyper said it, and he stays until he is answered
+    print('a computer on the cable while he speaks:')
     port = tmp / 'cable'
     usbmode = module('usbmode_check', ROOT / 'tools/usbmode-check.py')
     usbmode.cable(port, 'nothing')
@@ -194,13 +192,10 @@ def main():
         w = r.w
         check(w.up('systems') and r.said('lastboot: said HE'), 'Zyper says it first')
         usbmode.put(port / 'peer', 'computer\n')
-        check(dw.until(lambda: w.at('Computer Connected')), 'then a computer: its window over him')
-        time.sleep(0.5)
-        w.press('b')
-        check(dw.until(lambda: w.at('systems')) and 'lastboot: put away' not in w.text(),
-              "B: the window's press, not his: back on the home")
+        check(dw.cable_told(w) and w.at('systems') and 'lastboot: put away' not in w.text(),
+              'then a computer: told of on a toast, and he is still there')
         w.press('x')
-        check(r.said('lastboot: X opened Report a Bug'), 'and he is still there: X opens Report a Bug')
+        check(r.said('lastboot: X opened Report a Bug'), 'X opens Report a Bug')
 
     print('a crash of ZyperOS itself:')
     with Run(binary, env, tmp, 'crash', crash) as r:

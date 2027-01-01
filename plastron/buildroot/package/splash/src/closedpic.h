@@ -95,8 +95,10 @@ static inline int closedpic_load(const char *base, uint32_t *out, unsigned w, un
 #include <poll.h>
 #include <sys/ioctl.h>
 
-/* Until POWER is pressed on any input device that has it: the pad's, the
- * PMIC's power key */
+#include "device/evown.h"   /* ZyperOS's src/ */
+
+/* Until POWER is pressed on any of the handheld's own input devices that has
+ * it: the pad's, the PMIC's power key */
 static inline void closedpic_wait_power(void)
 {
 	struct pollfd fds[16];
@@ -112,7 +114,7 @@ static inline void closedpic_wait_power(void)
 		snprintf(path, sizeof path, "/dev/input/%s", e->d_name);
 		int fd = open(path, O_RDONLY | O_CLOEXEC);
 		if (fd < 0) continue;
-		if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys) >= 0 &&
+		if (evown_fd(fd) && ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys) >= 0 &&
 		    keys[KEY_POWER / (8 * sizeof(long))] >> (KEY_POWER % (8 * sizeof(long))) & 1) {
 			fds[n].fd = fd;
 			fds[n++].events = POLLIN;

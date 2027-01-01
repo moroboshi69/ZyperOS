@@ -1,0 +1,86 @@
+=== a chapter as a careful tool writes it
+<html><head><title>Not text</title><link rel="stylesheet" href="../css/book.css"/>
+<style>h1 { text-align: center; page-break-before: always; margin: 2em 0 1em } p.first { text-indent: 0 }
+.sc { font-variant: small-caps } .pagenum { display: none }</style></head>
+<body><h1 id="ch1">Chapter I<br/>Down the Rabbit-Hole</h1>
+<p class="first"><span class="sc">Alice</span> was <i>very</i> tired<span class="pagenum">[12]</span>,
+  and of having <b>nothing <i>at all</i></b> to do.</p>
+<p>So she was considering<a id="p2"/> in her own mind.<a href="notes.xhtml#n1" epub:type="noteref"><sup>1</sup></a></p>
+</body></html>
+---
+T h1 break align=center top=200 bottom=100 |Chapter I\nDown the Rabbit-Hole| [0+30 b]
+T indent=0 |Alice was very tired, and of having nothing at all to do.| [0+5 c] [10+4 i] [36+8 b] [44+6 ib]
+T indent=100 |So she was considering in her own mind.1| [39+1 ^>0]
+#ch1 0 0
+#p2 2 22
+>0 OEBPS/text/notes.xhtml#n1 note
+=== what HTML closes by itself, and stray closes
+<body><p>one<p>two</div><p>three <b>bold<p>four</b> after</p></p></i>
+tail text
+<ul><li>a<li>b<ul><li>inner</ul><li>c</ul><ol start="7"><li>seven</li><li>eight</li></ol>
+---
+T |one|
+T |two|
+T |three bold| [6+4 b]
+T |four after|
+T |tail text|
+T item left=150 |a|
+T item left=150 |b|
+T item left=300 |inner|
+T item left=150 |c|
+T item=7 left=150 |seven|
+T item=8 left=150 |eight|
+=== spaces fold, a block's ends have none
+<body><p>  a   <i> b </i>  c  </p><div>
+   direct text   <span>in a div</span>
+   <p>inner</p>   more direct   </div><p>   </p><p></p><pre>  keep
+   these   spaces
+</pre>
+---
+T |a b c| [2+2 i]
+T |direct text in a div|
+T |inner|
+T |more direct|
+T pre |  keep\n   these   spaces| [0+24 m]
+=== quotes, poems, rules and pictures
+<body><blockquote><p>Quoted.</p><blockquote><p>Deeper.</p></blockquote></blockquote>
+<div class="poem" style="margin-left: 3em; text-align: left"><p>Line one,<br/>line two.</p></div>
+<hr/><p>Before <img src="../images/a%20b.jpg" alt="A &amp; B"/> after.</p>
+<svg><image xlink:href="cover.png"/></svg><div style="page-break-after: always">x</div><p>new page</p>
+---
+T left=200 |Quoted.|
+T left=400 |Deeper.|
+T left=300 align=start |Line one,\nline two.|
+R ||
+T |Before|
+P src=OEBPS/images/a b.jpg |A & B|
+T |after.|
+P src=OEBPS/text/cover.png ||
+T |x|
+T break |new page|
+=== a first letter drawn as a picture
+<body><div class="figleft"><img src="a.png" alt="A"/></div><div class="unindent">LICE was beginning.</div>
+<p><img src="t.png" alt="T"/>HE next.</p><p>x <img src="c.png" alt="a longer alt"/> y</p><div><img src="z.png" alt="Z"/></div><hr/>
+---
+T |ALICE was beginning.|
+T |THE next.|
+T |x|
+P src=OEBPS/text/c.png |a longer alt|
+T |y|
+T |Z|
+R ||
+=== a table, a list of terms, a link out, hidden parts
+<body><table><tr><th>Name</th><th>Year</th></tr><tr><td>Alice</td><td>1865</td><td></td><td>x</td></tr></table>
+<dl><dt>Term<dd>Meaning</dl><p><a href="http://example.org/">out</a> <a href="#here">in</a> <a name="here">x</a></p>
+<p hidden>gone</p><div style="display:none"><p>gone <b>too</b></p></div><p style="visibility:hidden">gone</p>
+<ruby>漢<rt>kan</rt>字<rt>ji</rt></ruby><script>if (a<b) x("</p>")</script><p>CAF&Eacute; <span style="text-transform:uppercase">caf&eacute; ç</span></p>
+---
+T cells |Name\tYear| [0+9 b]
+T cells |Alice\t1865\tx|
+T |Term| [0+4 b]
+T left=150 |Meaning|
+T |out in x| [4+2 >0]
+T |漢字|
+T |CAFÉ CAFÉ Ç|
+#here 4 7
+>0 #here

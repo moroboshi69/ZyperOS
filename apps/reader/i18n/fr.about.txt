@@ -1,0 +1,9 @@
+Books fait de votre console un livre de poche.
+
+Mettez vos livres dans le dossier Books de la carte et ils sont sur l'étagère avec leurs couvertures. Il ouvre les livres EPUB et FB2, et aussi les fichiers texte et HTML. Quatre classiques sont fournis, chacun dans sa langue : Alice's Adventures in Wonderland, The Adventures of Sherlock Holmes, Dom Casmurro et Don Quijote.
+
+Il garde votre page dans chaque livre. Fermez-le, jouez un moment, éteignez la console : le livre s'ouvre là où vous vous êtes arrêté. Les signets gardent les pages que vous voulez retrouver.
+
+La page est comme vous la voulez : la taille du texte, la police, l'interligne, les marges et une page claire ou sombre. L1 et R1 tournent la page, L2 et R2 passent au chapitre suivant. Détails (X) contient les réglages du texte, le sommaire, la recherche et les signets. Les notes et les images s'ouvrent sur la page.
+
+Ce qu'il ne fait pas : il n'a pas de boutique et ne télécharge rien. Il n'ouvre pas les livres protégés par DRM, les fichiers PDF, les bandes dessinées ni les livres audio. Il ne peut pas encore afficher les livres en arabe, en hébreu ou en hindi.

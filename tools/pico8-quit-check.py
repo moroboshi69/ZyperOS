@@ -37,6 +37,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+import scratch
+
+scratch.programs()             # those it starts end with it
+
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE = 'zyperos-p8fx-gl'
 # Well inside the 2 s the group's TERM waits, and far over the device's
@@ -109,7 +113,7 @@ def run(tmp, script, signal_name):
                 check(False, f'launch.sh has {pat!r}')
         # /tmp/ first: the scratch folder is itself under /tmp on Linux, and
         # the card's path put in first would be moved again
-        return (text.replace('/tmp/', f'{d}/tmp/').replace('/mnt/SDCARD', str(card))
+        return (text.replace('/tmp/', f'{d}/tmp/').replace('/mnt/SDCARD', str(card)).replace('/sys/', f'{d}/sys/')
                 .replace('/usr/share/zyperos/card', str(d / 'seed')).replace('/dev/kmsg', str(d / 'kmsg'))
                 .replace('/usr/lib/zyperos/portroot', str(d / 'portroot')))
 

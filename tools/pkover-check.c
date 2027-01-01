@@ -228,8 +228,27 @@ int main(void)
 	}
 	{
 		pk_scene s = { .lw = LW, .lh = LH };
+		pk_rect u;
+		pk_window w;
+
+		solid(hudpx, 100, 20, 0xFF102030u);
+		solid(note, 60, 30, 0xFF708090u);
+		s.layer[PK_LAYER_HUD] = (pk_layer){ hudpx, 520, 14, 100, 20 };
+		s.layer[PK_LAYER_REC] = (pk_layer){ note, 566, 14, 60, 30 };
+		u = pkover_union(&s);
+		w = pkover_window(u, true, LW);
+		pkover_render(&s, u, w, true, buf_out, scratch);
+		CHECK(at(u, w, true, 530, 20) == 0xFF102030u && at(u, w, true, 570, 20) == 0xFF708090u,
+		      "a recording's pill over the line");
+	}
+	{
+		pk_scene s = { .lw = LW, .lh = LH };
 
 		CHECK(pkover_union(&s).w == 0, "nothing up: no picture");
+		/* A 30 pixel sign on the small panel, then the five pixel gap. */
+		s.layer[PK_LAYER_REC] = (pk_layer){ scratch, 580, 0, 60, 30 };
+		s.disc = true;
+		CHECK(pkover_union(&s).y == 0 && pkover_union(&s).h == 54, "space below the corner for the low battery disc");
 	}
 
 	printf("frames a second, from the framebuffer at each blank:\n");

@@ -136,6 +136,7 @@ if multiprocessing.parent_process() is None:
     CALM = tempfile.mkdtemp(prefix='zyperos-mergetrain-calm-')
     os.environ.update(CHECK_TIMING_DIR=CALM + '/timing', CHECK_LIGHT_LOCK=CALM + '/light.lock')
 os.environ.pop('CHECK_TIMING_BOX', None)
+os.environ.pop('CI', None)                  # a train on GitHub's runner says no timing (merge-train.py's SAY), and what it says is held here
 os.environ.pop('SHOTS_ENGLISH', None)       # somebody's shell may have it: the stand-ins ask with it and without
 
 spec = importlib.util.spec_from_file_location('merge_train', ROOT / 'tools' / 'merge-train.py')
@@ -1009,6 +1010,10 @@ def moved(tmp):
             for said, bad in pool.imap(moved_case, range(len(MOVED)), chunksize=1):
                 print(said, end='')
                 fails.extend(bad)
+            # Its processes end by themselves: the pool's own end kills them,
+            # and waited for ever on one of GitHub's runners (2026-12-27)
+            pool.close()
+            pool.join()
     finally:
         mt.RECHECKED = old
 
@@ -1456,13 +1461,18 @@ def counted(tmp):
         got = mt.run_checks(tree, here / 'tmp', ['check-a', 'check-ab'], 'macOS')[0]
         mt.run_group = cmd
         check(got == {'check-a': True, 'check-ab': True}, f'counted: checks run alone, a run that died among them ({got})')
+        # The list this check itself was run from (make check CHECKS="...") is
+        # in the environment, and it is not the tree's
         (tree / 'Makefile').write_text('check:\n\t@true\n')
-        try:
-            mt.to_run(tree)
-            err = None
-        except mt.Stop as e:
-            err = str(e)
-        check(err and 'it is empty' in err, f'counted: a tree with no list stops the train ({err})')
+        for named in (None, 'check-a check-mergetrain'):
+            os.environ.pop('CHECKS', None)
+            if named:
+                os.environ['CHECKS'] = named
+            try:
+                err = 'it said ' + ' '.join(mt.to_run(tree))
+            except mt.Stop as e:
+                err = str(e)
+            check('it is empty' in err, f'counted: a tree with no list stops the train, run with CHECKS={named} ({err})')
     finally:
         os.environ.clear()
         os.environ.update(env)

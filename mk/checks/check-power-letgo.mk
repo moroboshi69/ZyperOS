@@ -9,5 +9,5 @@ CHECKS += check-power-letgo
 #
 # An R36S started from its charging screen did nothing at the first POWER on
 # the home, and turned off at the second (2026-12-23)
-check-power-letgo: native
+check-power-letgo: native build-native/charging-check
 	@python3 tools/power-letgo-check.py

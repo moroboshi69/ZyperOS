@@ -9,7 +9,7 @@
 #include "db.h"
 #include "textadd.h"
 
-static const char *const SRC[AS_SOURCES] = { "lr", "ss", "sg" };
+static const char *const SRC[AS_OWN + 1] = { "lr", "ss", "sg", "own" };
 static const char *const KIND[AK_KINDS] = { "box", "box3d", "title", "shot", "fan" };
 
 const char *artsrc_name(as_source s)
@@ -33,7 +33,7 @@ bool artsrc_format(const art_source *s, char *out, size_t n)
 
 	if (!out || !n) return false;
 	out[0] = '\0';
-	if (!s || s->src < 0 || s->src >= AS_SOURCES || s->kind < 0 || s->kind >= AK_KINDS) return false;
+	if (!s || s->src < 0 || s->src > AS_OWN || s->kind < 0 || s->kind >= AK_KINDS) return false;
 	if (!plain(s->region) || !plain(s->by)) return false;
 	if (!text_addf(out, n, &at, "%s|%s|%s|%s", SRC[s->src], KIND[s->kind], s->region, s->by) ||
 	    (s->size > 0 && !text_addf(out, n, &at, "|%lld %lld", s->size, s->small))) {
@@ -80,7 +80,7 @@ bool artsrc_parse(const char *v, art_source *out)
 	    !part(&v, file, sizeof file))
 		return false;
 	if (file[0] && sscanf(file, "%lld %lld", &out->size, &out->small) != 2) out->size = out->small = 0;
-	for (i = 0; i < AS_SOURCES; i++) if (!strcmp(src, SRC[i])) out->src = (as_source)i;
+	for (i = 0; i <= AS_OWN; i++) if (!strcmp(src, SRC[i])) out->src = (as_source)i;
 	for (i = 0; i < AK_KINDS; i++) if (!strcmp(kind, KIND[i])) break;
 	if (out->src == AS_NONE || i == AK_KINDS) { out->src = AS_NONE; return false; }
 	out->kind = (as_kind)i;

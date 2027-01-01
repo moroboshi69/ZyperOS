@@ -223,6 +223,66 @@ static bool room(pl_list *l)
 	return true;
 }
 
+/* ---- the songs by their paths ---------------------------------------------- */
+
+static unsigned path_hash(const char *s)
+{
+	unsigned h = 2166136261u;
+
+	for (; *s; s++) h = (h ^ (unsigned char)*s) * 16777619u;
+	return h;
+}
+
+void pl_index_free(pl_index *x)
+{
+	free(x->slot);
+	memset(x, 0, sizeof *x);
+}
+
+/* Song `i` of `l` into the table, which has room for it */
+static void index_put(pl_index *x, const pl_list *l, int i)
+{
+	unsigned at = path_hash(l->songs[i]) & (unsigned)(x->slots - 1);
+
+	while (x->slot[at] >= 0) at = (at + 1) & (unsigned)(x->slots - 1);
+	x->slot[at] = i;
+}
+
+/* Room for `n` songs: twice as many places, the songs so far put again */
+static bool index_room(pl_index *x, const pl_list *l, int n, int have)
+{
+	int slots = x->slots ? x->slots : 64, i, *bigger;
+
+	if (n * 2 <= x->slots) return true;
+	while (slots < n * 2) slots *= 2;
+	if (!(bigger = malloc((size_t)slots * sizeof *bigger))) return false;
+	free(x->slot);
+	x->slot = bigger;
+	x->slots = slots;
+	for (i = 0; i < slots; i++) x->slot[i] = -1;
+	for (i = 0; i < have; i++) index_put(x, l, i);
+	return true;
+}
+
+bool pl_index_make(pl_index *x, const pl_list *l)
+{
+	pl_index_free(x);
+	return index_room(x, l, l->n > 0 ? l->n : 1, l->n);
+}
+
+int pl_index_find(const pl_index *x, const pl_list *l, const char *song)
+{
+	unsigned at;
+
+	if (!x->slots || !song) return -1;
+	at = path_hash(song) & (unsigned)(x->slots - 1);
+	while (x->slot[at] >= 0) {
+		if (x->slot[at] < l->n && !strcmp(l->songs[x->slot[at]], song)) return x->slot[at];
+		at = (at + 1) & (unsigned)(x->slots - 1);
+	}
+	return -1;
+}
+
 /* At the end: what was kept after the last song is before this one now */
 static bool push(pl_list *l, const char *song)
 {
@@ -467,6 +527,12 @@ bool pl_read(const char *card, const char *name, pl_list *out)
 	blk run = { 0 };         /* the notes since the last line that was not a note */
 	size_t own = 0, got;     /* where in `run` the next song's own notes begin */
 	bool has_own = false, first = true, cut = false;
+	/* The songs read so far by their paths, for "the same song twice". Each
+	 * line was looked for in a walk of the list before: a playlist of five
+	 * thousand songs was twelve million comparisons at each read. With no
+	 * memory for the table, the walk. */
+	pl_index seen = { 0 };
+	bool tabled = true;
 	long size;
 
 	memset(out, 0, sizeof *out);
@@ -513,7 +579,7 @@ bool pl_read(const char *card, const char *name, pl_list *out)
 			}
 			if (!blk_join(&before, &run)) { free(mine); out->part = true; break; }
 			/* The same song twice in a file is in the list once */
-			if (pl_find(out, song) >= 0) {
+			if ((tabled ? pl_index_find(&seen, out, song) : pl_find(out, song)) >= 0) {
 				free(mine);
 			} else if (!push(out, song)) {
 				free(mine);
@@ -522,6 +588,8 @@ bool pl_read(const char *card, const char *name, pl_list *out)
 			} else {
 				out->kept[out->n - 1] = blk_take(&before);
 				out->note[out->n - 1] = mine;
+				if (tabled && index_room(&seen, out, out->n, out->n - 1)) index_put(&seen, out, out->n - 1);
+				else tabled = false;
 			}
 		} else {
 			/* No song of the card (a path from a computer's own disk, one
@@ -537,6 +605,7 @@ bool pl_read(const char *card, const char *name, pl_list *out)
 		if (out->kept || room(out)) out->kept[out->n] = blk_take(&before);
 		else out->part = true;
 	}
+	pl_index_free(&seen);
 	free(before.s);
 	free(run.s);
 	free(text);

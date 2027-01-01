@@ -49,10 +49,35 @@ hung_panic_off() {
 # first frame, and stop below at a clean stop.
 ZYSTART=$CARD/.plastron/starting.txt
 ZYSESSION=$CARD/.plastron/session.txt
+# The word that a start found a closed file it could not read whole (`note`,
+# below): the next start has the files read before anything else
+CLOSED_WORD=$CARD/.plastron/closed-files.txt
 stage() {
 	echo "$1" 2> /dev/null > ${SPLASH_STAGE:-/tmp/splash-stage}
 	echo "zyboot: stage=$1" 2> /dev/null > ${KMSG:-/dev/kmsg}
 	[ -f "$ZYSTART" ] && echo "stage=$1" 2> /dev/null >> "$ZYSTART"
+	[ "$1" = L1 ] && stage_slow
+}
+# The card's stage (C1, datapart: the games partition mounted, and what runs
+# before the launcher) took half a second or more: one line in the kernel's
+# log, so that a slow start names its part. It is 0.15 s on a card that
+# answers; 2.5 s were seen on one that does not (the Board's 409). Builtins
+# only, on every start: two reads and a subtraction.
+stage_slow() {
+	local a b d f
+	[ -r "${ZYBOOT_C1:-/tmp/zyboot-c1}" ] && [ -r "${ZYBOOT_UPTIME:-/proc/uptime}" ] || return 0
+	read -r a _ < "${ZYBOOT_C1:-/tmp/zyboot-c1}" || return 0
+	read -r b _ < "${ZYBOOT_UPTIME:-/proc/uptime}" || return 0
+	case $a$b in *[!0-9.]*) return 0 ;; esac
+	# Hundredths of a second: "12.34" is 1234. The two digits after the dot
+	# lose a leading zero first, or the shell reads them as octal
+	case $a in *.??) ;; *) return 0 ;; esac
+	case $b in *.??) ;; *) return 0 ;; esac
+	f=${a#*.}; f=${f#0}; a=$(( ${a%.*} * 100 + ${f:-0} ))
+	f=${b#*.}; f=${f#0}; b=$(( ${b%.*} * 100 + ${f:-0} ))
+	d=$((b - a))
+	[ "$d" -ge 50 ] && echo "zyboot: slow: the card's stage took $((d * 10)) ms" 2> /dev/null > ${KMSG:-/dev/kmsg}
+	return 0
 }
 
 # The boot animation says what is going on while ZyperOS is copied, about a
@@ -107,6 +132,142 @@ setup_end() {
 	cpu_was=
 }
 
+# The free games a new card comes with (ZyperOS's res/starter), which wait in
+# its empty second system slot, root B, as a squashfs (post-image-slots.sh).
+# Only for a card that has never had anything on it: no Roms folder and no
+# settings yet (launch.sh makes .userdata/shared at every card's first run;
+# .userdata alone can be crashlog's or datapart's report, written before
+# this). That is written down first (STARTER_DUE), so a copy cut short is
+# done again at the next start, though Roms is there by then. A System
+# Update writes its system over root B, so none ever brings them.
+#
+# starter_find mounts root B when they are due, before the splash measures the
+# copy, which counts STARTER with ZyperOS's own files. starter_copy puts them
+# on the card, their list last, which is how the launcher knows them. One that
+# fails (no room, a card that can't be written) takes back what it copied and
+# is not due again: launch.sh is about to be there, and a copy due on a card
+# in use would bring back deleted games.
+STARTER=/run/starter
+STARTER_DUE=$CARD/.plastron/starter-due
+SYSTEM_FILE=/etc/zyperos/system
+
+# The device root B is on: partition part-root-b of the card $CARD is on
+starter_dev() {
+	local dev rest mnt n=
+	while read -r dev mnt rest; do
+		[ "$mnt" = "$CARD" ] && break
+		dev=
+	done < "${MOUNTS:-/proc/mounts}"
+	[ -n "$dev" ] || return 1
+	while read -r rest mnt; do
+		[ "$rest" = part-root-b ] && n=$mnt
+	done < "$SYSTEM_FILE"
+	[ -n "$n" ] || return 1
+	echo "${dev%[0-9]}$n"
+}
+
+starter_find() {
+	local dev
+	if [ ! -e "$STARTER_DUE" ]; then
+		[ -e "$CARD/Roms" ] || [ -e "$CARD/.userdata/shared" ] && return 1
+		mkdir -p "$CARD/.plastron" && : > "$STARTER_DUE" || return 1
+		sync
+	fi
+	dev=$(starter_dev) && mkdir -p "$STARTER" &&
+		mount -t squashfs -o ro "$dev" "$STARTER" 2> /dev/null &&
+		[ -f "$STARTER/starter.txt" ] && return 0
+	umount "$STARTER" 2> /dev/null
+	rm -f "$STARTER_DUE"
+	echo "zyperos: no starter games in this card's second slot" > "${KMSG:-/dev/kmsg}"
+	return 1
+}
+
+starter_copy() {
+	local ok= kind folder file rest
+	setup_mark "copying the starter games"
+	mkdir -p "$CARD/.userdata/shared" &&
+		cp -R "$STARTER/Licenses" "$CARD/" &&
+		cp -R "$STARTER/Roms" "$CARD/" && sync &&
+		cp "$STARTER/starter.txt" "$CARD/.userdata/shared/starter.txt" && ok=1
+	[ -n "$ok" ] || rm -f "$CARD/.userdata/shared/starter.txt"
+	[ -n "$ok" ] || while IFS='|' read -r kind folder file rest; do
+		case $kind in
+		game) rm -f "$CARD/Roms/$folder/$file" "$CARD/Roms/$folder/.media/${file%.*}.png" ;;
+		video) rm -f "$CARD/Roms/$folder/.media/$file" ;;
+		esac
+	done < "$STARTER/starter.txt"
+	[ -n "$ok" ] || rm -rf "$CARD/Licenses/Free Games"
+	umount "$STARTER" 2> /dev/null
+	sync
+	rm -f "$STARTER_DUE"
+	[ -n "$ok" ] || { echo "zyperos: couldn't copy the starter games" > "${KMSG:-/dev/kmsg}"; return 1; }
+	echo "zyperos: starter games copied onto the card" > "${KMSG:-/dev/kmsg}"
+}
+
+# A card the Installer made has ZyperOS on it already, so seed never runs
+# there and starter_copy never brings its games. The Installer asks for them
+# with the word "installer" in STARTER_DUE; seed's own file is empty, so one
+# a cut copy left asks for nothing here. One test on a start without it.
+starter_asked() {
+	local who=
+	[ -f "$STARTER_DUE" ] || return 1
+	read -r who < "$STARTER_DUE"
+	[ "${who%%[!a-z]*}" = installer ]
+}
+
+# The games onto a card that is whole, before ZyperOS starts. The Installer
+# may have put the player's own files there: a file that is there stays as it
+# is, and none is ever taken away. All of them first into STARTER_NEW and
+# synced, then each renamed into its place, the list last. So a power cut
+# leaves a folder of whole files or none, the next start does the rest, and
+# STARTER_DUE goes only once the list is there. With the list there the copy
+# was whole, whatever a cut did to STARTER_DUE, and deleted games stay
+# deleted. No room, or a card that takes no write: ZyperOS starts without
+# them, and the next start looks again.
+STARTER_NEW=$CARD/.plastron/starter-new
+starter_late() {
+	# No SEED for the splash's bar, which adds STARTER by itself
+	local SEED=- list=/tmp/zyperos-starter.list has=$CARD/.userdata/shared/starter.txt f ok= clus
+	rm -rf "${STARTER_NEW:?}"
+	if [ ! -f "$has" ]; then
+		starter_find || return 0
+		# In whole clusters, as room_for; and 4 MB for the settings
+		clus=$(kb_of "$CARD/ZyperOS/VERSION")
+		[ "$clus" -gt 0 ] && [ "$clus" -le 1024 ] || clus=32
+		ROOM_NEED=$(sizes "$STARTER" | awk -v c="$clus" '{ n += int(($1 + c * 1024 - 1) / (c * 1024)) * c + c } END { print n + 4096 }')
+		ROOM_HAS=$(df -k "$CARD" | awk 'END { print $(NF - 2) }')
+		if [ "$ROOM_HAS" -lt "$ROOM_NEED" ]; then
+			umount "$STARTER" 2> /dev/null
+			echo "zyperos: no room for the starter games ($ROOM_NEED KB needed, $ROOM_HAS KB free)" > "${KMSG:-/dev/kmsg}"
+			return 0
+		fi
+		hung_panic_off
+		splash_copy setup
+		setup_begin setup
+		setup_mark "copying the starter games"
+		mkdir -p "$STARTER_NEW" "$CARD/.userdata/shared" &&
+			cp -R "$STARTER/Licenses" "$STARTER/Roms" "$STARTER/starter.txt" "$STARTER_NEW/" && sync &&
+			( cd "$STARTER_NEW" && find Licenses Roms -type f ) > "$list" && ok=1
+		umount "$STARTER" 2> /dev/null
+		[ -z "$ok" ] || while read -r f; do
+			[ -e "$CARD/$f" ] && continue
+			mkdir -p "$CARD/${f%/*}" && mv "$STARTER_NEW/$f" "$CARD/$f" || { ok=; break; }
+		done < "$list"
+		[ -n "$ok" ] && sync && mv "$STARTER_NEW/starter.txt" "$has" && sync || ok=
+		rm -rf "${STARTER_NEW:?}"
+		rm -f "$list"
+		if [ -z "$ok" ]; then
+			echo "zyperos: couldn't copy the starter games" > "${KMSG:-/dev/kmsg}"
+			setup_end "the starter games' copy failed"
+			return 0
+		fi
+		echo "zyperos: starter games copied onto the card" > "${KMSG:-/dev/kmsg}"
+		setup_end "done, the starter games are on the card"
+	fi
+	rm -f "$STARTER_DUE"
+	sync
+}
+
 # A new card's copy, or one cut short: there is no launch.sh to keep. Only
 # ever adds: ZyperOS keeps its own state in ZyperOS/ (where it was, what
 # was playing), and the Roms, Bios and Saves folders may already hold the
@@ -116,6 +277,9 @@ setup_end() {
 # which launch.sh sources, is copied with the rest before it, so a card with
 # launch.sh has its device.sh too.
 seed() {
+	local starter=
+	# Asked for by the Installer: starter_late's, after this
+	[ "${1:-setup}" = setup ] && ! starter_asked && starter_find && starter=1
 	splash_copy "${1:-setup}"
 	mkdir -p "$CARD/ZyperOS" || return 1
 	setup_mark "copying ZyperOS/"
@@ -129,6 +293,7 @@ seed() {
 		[ "${d##*/}" = ZyperOS ] && continue
 		cp -R "$d" "$CARD/" || return 1
 	done
+	[ -n "$starter" ] && starter_copy
 	setup_mark "copied; writing it all to the card (sync)"
 	retired
 	sync
@@ -448,7 +613,40 @@ no_start_note() {
 		echo "zyperos: why it did not start is on the card, zyperos-no-start.txt" 2> /dev/null > /dev/kmsg
 }
 
+# The one cgroup2 mount of the system, made here, once, before anything of
+# ZyperOS starts, and never made or taken away while a game, a port or an
+# app runs. It is for an app's process limit (ZyperOS's src/zyrun.h, "How
+# many processes"): zyapp makes a group an app's run under zyperos-apps
+# there and moves that one process in. Everything else stays in the root
+# group, where this leaves it, and no controller is turned on here. A
+# kernel with no control groups has no /sys/fs/cgroup, and nothing is
+# mounted.
+groups_mount() {
+	[ -d /sys/fs/cgroup ] || return 0
+	grep -q '^[^ ]* /sys/fs/cgroup cgroup2 ' /proc/mounts && return 0
+	mount -t cgroup2 -o nosuid,nodev,noexec cgroup2 /sys/fs/cgroup 2> /dev/null ||
+		echo "zyperos: no cgroup2 at /sys/fs/cgroup: apps do not start" > /dev/kmsg
+}
+
+# What a device's own work after the start found (init.d/brick, closed_read):
+# its report on the card, and a word for the next start, which may come before
+# the player has seen anything. Nothing on a card that is not there now (USB
+# Drive has it): the device asks again once it is back
+later_note() {
+	no_start_note
+	grep -q " $CARD " "${ZYPEROS_MOUNTS:-/proc/mounts}" 2> /dev/null || return 0
+	mkdir -p "${CLOSED_WORD%/*}" && echo "read them whole at the next start" > "$CLOSED_WORD" && sync
+}
+
 start() {
+	# The start before found a closed file that does not read whole: read
+	# again now, while nothing plays, by the device's own script. All well
+	# (the installer's Update): the word goes. Not: that script has said so,
+	# as when one is missing
+	if [ -f "$CLOSED_WORD" ] && [ ! -f /tmp/zyperos-no-start ] && [ -x /etc/init.d/closed ] &&
+	   /etc/init.d/closed again; then
+		rm -f "$CLOSED_WORD"
+	fi
 	# A device's own start said ZyperOS can't run on this card (the Brick's
 	# init.d/brick, when its closed files are missing, the player's own copy
 	# the ZyperOS Installer adds): its splash says so, and nothing starts
@@ -539,10 +737,14 @@ start() {
 			fi
 		fi
 	fi
+	starter_asked && card_whole && starter_late
 	hung_panic_off
+	groups_mount
 	if card_whole; then
 		stage L1
-		sh "$LAUNCH" < /dev/null > /dev/null 2>&1 &
+		# Only this image's splash knows the --still handoff. A newer
+		# launch.sh on an older image must not wait for it.
+		SPLASH_STILL_SYNC=1 sh "$LAUNCH" < /dev/null > /dev/null 2>&1 &
 		echo $! > $PID
 		steady_memory < /dev/null > /dev/null 2>&1 &
 	else
@@ -653,4 +855,5 @@ stop() {
 case "$1" in
 start) start ;;
 stop) stop ;;
+note) later_note ;;
 esac

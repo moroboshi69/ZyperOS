@@ -9,7 +9,7 @@ void pklayer_landscape(const pklayer_panel *p, int *lw, int *lh)
 }
 
 bool pklayer_put(const pklayer_ops *ops, const pklayer_panel *p, const pk_scene *s, uint32_t *out,
-                 size_t out_px, uint32_t *scratch, size_t scratch_px, pk_window *win)
+                 size_t out_px, uint32_t *scratch, size_t scratch_px, pk_window *win, bool share)
 {
 	pk_rect u = pkover_union(s);
 
@@ -20,5 +20,5 @@ bool pklayer_put(const pklayer_ops *ops, const pklayer_panel *p, const pk_scene 
 	*win = pkover_window(u, p->turned, p->ph);
 	if ((size_t)win->bw * (size_t)win->bh > out_px) return false;
 	pkover_render(s, u, *win, p->turned, out, scratch);
-	return ops->show(out, win->bw, win->bh, win->x, win->y, win->w, win->h);
+	return ops->show(out, win->bw, win->bh, win->x, win->y, win->w, win->h, share);
 }

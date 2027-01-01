@@ -36,13 +36,13 @@ SPLASH_SOURCE_C = splash-fb.c
 # folder, so plastron's build.sh is told to watch them too, and builds the
 # splash again when one changes
 SPLASH_CFLAGS = -iquote /zyperos/src
-SPLASH_PLASTRON_INPUTS = /zyperos/src/brightseed.h /zyperos/src/device/brick_levels.h
+SPLASH_PLASTRON_INPUTS = /zyperos/src/brightseed.h /zyperos/src/device/brick_levels.h /zyperos/src/device/evown.h
 SPLASH_PICTURES = $(if $(SPLASH_PICTURES_DIR),$(SPLASH_PKGDIR)/$(SPLASH_PICTURES_DIR),$(SPLASH_PKGDIR))
 SPLASH_LIBS = -lz
 # The picture for a card without the closed files (splash-fb.c's missing),
 # one a language, and the letters of the start's line, from ZyperOS's
 # design/tools/genclosed.py
-# And Beard's frames, for a card whose Appearance asks for them
+# And Light's frames, for a card whose Appearance asks for them
 # (splash-fb.c, theme_light), where the panel has them: where it has none,
 # splash-fb.c plays frames.bin whatever the choice
 define SPLASH_INSTALL_FIRST_START
@@ -57,7 +57,10 @@ SPLASH_DEPENDENCIES = libdrm zlib host-pkgconf
 SPLASH_SOURCE_C = splash.c
 # A new card's backlight where the kernel leaves it at 0 (Config.in,
 # splash.c's bright_apply); 0, none, unless the board's config names one
-SPLASH_CFLAGS = -DSPLASH_FIRST_BRIGHT=$(or $(BR2_PACKAGE_SPLASH_FIRST_BRIGHT),0)
+# And ZyperOS's src/device/evown.h, whose power key ends the missing-files
+# picture (src/closedpic.h)
+SPLASH_CFLAGS = -iquote /zyperos/src -DSPLASH_FIRST_BRIGHT=$(or $(BR2_PACKAGE_SPLASH_FIRST_BRIGHT),0)
+SPLASH_PLASTRON_INPUTS = /zyperos/src/device/evown.h
 SPLASH_ART = $(if $(SPLASH_PICTURES_DIR),$(SPLASH_PICTURES_DIR)/,)
 SPLASH_LIBS = $$($(PKG_CONFIG_HOST_BINARY) --cflags --libs libdrm) -lz -lm
 # The first start's line and bar over the loop (splash.c, copy_start), in
@@ -66,7 +69,7 @@ SPLASH_LIBS = $$($(PKG_CONFIG_HOST_BINARY) --cflags --libs libdrm) -lz -lm
 # Smart Pro S's, closed-missing*.bin, splash.c's NO_START, ZyperOS's
 # design/tools/genclosed.py; the package's top holds the Brick's, which a
 # board with no folder of its own never takes), and
-# Beard's frames and line, for a card whose Appearance asks for them
+# Light's frames and line, for a card whose Appearance asks for them
 # (splash.c, theme_light). And each other panel's the image runs, in a
 # folder named for its size (BR2_PACKAGE_SPLASH_PANELS: the R36S Plus's
 # 720x720 and the R46H's 1024x768 on the R36S's card), which splash.c takes when the panel comes up

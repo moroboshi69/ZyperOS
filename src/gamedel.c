@@ -19,6 +19,7 @@
 #include "dscache.h"
 #include "favorites.h"
 #include "library.h"
+#include "portkeep.h"
 #include "sheet.h"
 #include "stats.h"
 #include "leftover.h"
@@ -217,38 +218,6 @@ int gd_backups(const char *dir, const char *const *names, int n,
 	return found;
 }
 
-static void too_long_dir(gd_plan *p, const char *dir)
-{
-	if (p->why != GD_OK) return;
-	p->why = GD_TOO_MANY;
-	snprintf(p->bad, sizeof p->bad, "%.*s", GD_PATH - 1, dir);
-}
-
-/* Delete's: each backup a path of the plan */
-typedef struct {
-	gd_plan    *p;
-	const char *dir;
-} bak_del;
-
-static void bak_add(void *ctx, int which, const char *entry)
-{
-	bak_del *b = ctx;
-
-	(void)which;
-	plan_add(b->p, GD_FILE, "%s/%s", b->dir, entry);
-}
-
-static void backups_add(gd_plan *p, const char *dir, const char *const *names, int n)
-{
-	bak_del b = { p, dir };
-
-	if (p->why != GD_OK) return;
-	if (gd_backups(dir, names, n, bak_add, &b) < 0 && p->why == GD_OK) {
-		p->why = GD_TOO_MANY;
-		snprintf(p->bad, sizeof p->bad, "%s", dir);
-	}
-}
-
 /* What the states folder calls a game: its launch file's base, or on a
  * hooked shelf its folder's name, and a PSP game's folder name for its
  * EBOOT.PBP (persist_base in main.c) */
@@ -405,15 +374,65 @@ static void plan_hold(gd_plan *p, const gd_card *card, const char *romdir)
 	if (p->why == GD_OK) p->n = k;
 }
 
-static void plan_hold(gd_plan *p, const gd_card *card, const char *romdir);
-static bool shares_name(const gd_other *o, int n, const char *folder, const char *name);
+static const char *const SLOTS[] = { "auto", "1", "2", "3", "4", "5", "6", "undo" };
+static const char *const PORT_ENDS[] = KEEP_ENDS;
+
+/* Its states, their pictures and saved rewinds (.rew), the six slots, Auto and Undo Load's
+ * (slot_state_path in main.c), unless Sync keeps them or another game has
+ * them too, and what a port's have beside them (src/portkeep.h). A port's go
+ * with Sync on too: Sync never had them (src/syncfolders.c), and the save
+ * files they go on with are in the port's folder, which goes */
+static void add_states(gd_plan *p, const gd_card *card, const gd_game *g, const gd_other *others,
+                       int nothers, const char *base, bool port)
+{
+	const gd_kind kind = port ? GD_STATE : GD_FILE;
+	size_t i;
+
+	if (card->keep_saves && !port) return;
+	if (shares_state(others, nothers, g->folder, base)) { p->kept++; return; }
+	for (i = 0; i < sizeof SLOTS / sizeof SLOTS[0]; i++) {
+		plan_add(p, kind, "%s/%s/%s.%s.state", card->states, g->folder, base, SLOTS[i]);
+		plan_add(p, kind, "%s/%s/%s.%s.png", card->states, g->folder, base, SLOTS[i]);
+		plan_add(p, kind, "%s/%s/%s.%s.bmp", card->states, g->folder, base, SLOTS[i]);   /* of before: src/picname.h */
+		plan_add(p, kind, "%s/%s/%s.%s.rew", card->states, g->folder, base, SLOTS[i]);
+		/* and what a cut in the writing of either left */
+		if (!port) continue;
+		plan_add(p, kind, "%s/%s/%s.%s.state.tmp", card->states, g->folder, base, SLOTS[i]);
+		plan_add(p, kind, "%s/%s/%s.%s.png.tmp", card->states, g->folder, base, SLOTS[i]);
+		plan_add(p, kind, "%s/%s/%s.%s.bmp.tmp", card->states, g->folder, base, SLOTS[i]);
+	}
+	for (i = 0; port && i < sizeof PORT_ENDS / sizeof PORT_ENDS[0]; i++)
+		plan_add(p, kind, "%s/%s/%s.%s", card->states, g->folder, base, PORT_ENDS[i]);
+	/* and the language a DS game's Auto was left in (src/dsresume.h) */
+	if (!port) plan_add(p, GD_FILE, "%s/%s/%s.auto.lang", card->states, g->folder, base);
+}
+
+
+bool gd_port_states(const char *states, const char *folder, const char *file)
+{
+	const char *base = state_base(file, "", false);
+	char   p[GD_PATH];
+	size_t i;
+
+	for (i = 0; i < sizeof SLOTS / sizeof SLOTS[0]; i++)
+		if (snprintf(p, sizeof p, "%s/%s/%s.%s.state", states, folder, base, SLOTS[i]) < (int)sizeof p &&
+		    access(p, F_OK) == 0)
+			return true;
+	for (i = 0; i < sizeof PORT_ENDS / sizeof PORT_ENDS[0]; i++)
+		if (snprintf(p, sizeof p, "%s/%s/%s.%s", states, folder, base, PORT_ENDS[i]) < (int)sizeof p &&
+		    access(p, F_OK) == 0)
+			return true;
+	return false;
+}
 
 /* A port's plan: its script, the folders its port.json or its GAMEDIR names
- * (src/portinfo.h) that no other port on the shelf names too, and its cover
- * and snap. PortMaster's is its script and its folder, made for its size
+ * (src/portinfo.h) that no other port on the shelf names too, its states,
+ * and its cover and snap. PortMaster's is its script and its folder, made for its size
  * and refused (GD_RUNTIME); a port nothing names a folder for has its
- * script alone, and is refused (GD_PORT_UNKNOWN). A port keeps its saves in
- * its own folders, so nothing of Saves/ or the states is its. */
+ * script and its states alone, and is refused (GD_PORT_UNKNOWN). A port keeps
+ * its saves in its own folders, so nothing of Saves/ is its. Its states go
+ * with it: put back, it would go on from one of them, over save files that
+ * are gone. */
 static bool port_plan(const gd_card *card, const gd_game *g, const gd_other *others,
                       int nothers, gd_plan *p, const char *romdir)
 {
@@ -457,6 +476,7 @@ static bool port_plan(const gd_card *card, const gd_game *g, const gd_other *oth
 	free(ports);
 	free(mine);
 	free(theirs);
+	add_states(p, card, g, others, nothers, state_base(g->file, g->name, false), true);
 	if (shares_name(others, nothers, g->folder, g->name)) {
 		p->kept++;
 	} else {
@@ -466,6 +486,7 @@ static bool port_plan(const gd_card *card, const gd_game *g, const gd_other *oth
 	}
 	plan_add(p, GD_EMPTY_DIR, "%s/.media/.before", romdir);
 	plan_add(p, GD_EMPTY_DIR, "%s/.media", romdir);
+	plan_add(p, GD_EMPTY_DIR, "%s/%s", card->states, g->folder);
 	if (p->why != GD_OK) return false;
 	plan_hold(p, card, romdir);
 	if (p->why != GD_OK) return false;
@@ -482,7 +503,6 @@ bool gd_plan_make(const gd_card *card, const gd_game *g,
 {
 	static sheet_names mine, theirs;
 	static bool shared[SHEET_NAMES];
-	static const char *const SLOTS[] = { "auto", "1", "2", "3", "4", "5", "6", "undo" };
 	static const char *const MEDIA[] = { "png", "mp4", "png.part", "mp4.part", "mp4.snap",
 	                                     "mp4.snap.part", "png.sgdb", "png.sgdb.part", "png.new", "png.new.part", "png.tmp", "png.pick",
 	                                     "png.swap", "png.swap2", "png.kept", "png.kept2" };
@@ -620,12 +640,11 @@ bool gd_plan_make(const gd_card *card, const gd_game *g,
 	} else if (shares_stem(others, nothers, stem)) {
 		p->kept++;
 	} else {
-		/* and a cartridge's clock beside its save, which Diatom keeps
-		 * there too (src/syncd.c's syncd_save_dir reads both places) */
-		static const char *const FLAT[] = { "srm", "sav", "dsv", "rtc" };
-		static const char *const SYS[] = { "srm", "rtc" };
-		char flat[4][LIB_NAME + 8], sys[2][LIB_NAME + 8], dir[GD_PATH];
-		const char *names[4];
+		/* and a cartridge's clock and the disc it was left on beside its
+		 * save, which Diatom keeps there too (src/syncd.c's syncd_save_dir
+		 * reads both places; diatom/src/lastdisc.h) */
+		static const char *const FLAT[] = { "srm", "sav", "dsv", "rtc", "disc" };
+		static const char *const SYS[] = { "srm", "rtc", "disc" };
 
 		{
 			char srm[GD_PATH];
@@ -641,22 +660,6 @@ bool gd_plan_make(const gd_card *card, const gd_game *g,
 		 * (src/syncd.h's syncd_save_dir) */
 		for (i = 0; i < sizeof SYS / sizeof SYS[0]; i++)
 			plan_add(p, GD_FILE, "%s/%s/%s.%s", card->saves, g->folder, stem, SYS[i]);
-		/* and the installer's backups of each (gd_backups) */
-		if (card->backups) {
-			for (i = 0; i < sizeof FLAT / sizeof FLAT[0]; i++) {
-				snprintf(flat[i], sizeof flat[i], "%s.%s", stem, FLAT[i]);
-				names[i] = flat[i];
-			}
-			backups_add(p, card->saves, names, (int)(sizeof FLAT / sizeof FLAT[0]));
-			for (i = 0; i < sizeof SYS / sizeof SYS[0]; i++) {
-				snprintf(sys[i], sizeof sys[i], "%s.%s", stem, SYS[i]);
-				names[i] = sys[i];
-			}
-			if (snprintf(dir, sizeof dir, "%s/%s", card->saves, g->folder) >= (int)sizeof dir)
-				too_long_dir(p, dir);
-			else
-				backups_add(p, dir, names, (int)(sizeof SYS / sizeof SYS[0]));
-		}
 		if (!strcmp(core, "fbneo")) {
 			static const char *const FB[] = { "nv", "hi", "fs", "memcard" };
 
@@ -688,36 +691,8 @@ bool gd_plan_make(const gd_card *card, const gd_game *g,
 		}
 	}
 
-	/* 3. Its states and their pictures, the six slots, Auto and Undo Load's (slot_state_path
-	 * in main.c), and the console's states folder if that leaves it empty */
-	if (card->keep_saves) {
-		/* Sync on: they stay */
-	} else if (shares_state(others, nothers, g->folder, sbase)) {
-		p->kept++;
-	} else {
-		for (i = 0; i < sizeof SLOTS / sizeof SLOTS[0]; i++) {
-			plan_add(p, GD_FILE, "%s/%s/%s.%s.state", card->states, g->folder, sbase, SLOTS[i]);
-			plan_add(p, GD_FILE, "%s/%s/%s.%s.bmp", card->states, g->folder, sbase, SLOTS[i]);
-		}
-		/* and the installer's backups of each, a state's picture's with it */
-		if (card->backups) {
-			char nm[2 * (sizeof SLOTS / sizeof SLOTS[0])][LIB_PATH + 16], dir[GD_PATH];
-			const char *names[2 * (sizeof SLOTS / sizeof SLOTS[0])];
-
-			for (i = 0; i < sizeof SLOTS / sizeof SLOTS[0]; i++) {
-				snprintf(nm[2 * i], sizeof nm[0], "%s.%s.state", sbase, SLOTS[i]);
-				snprintf(nm[2 * i + 1], sizeof nm[0], "%s.%s.bmp", sbase, SLOTS[i]);
-				names[2 * i] = nm[2 * i];
-				names[2 * i + 1] = nm[2 * i + 1];
-			}
-			if (snprintf(dir, sizeof dir, "%s/%s", card->states, g->folder) >= (int)sizeof dir)
-				too_long_dir(p, dir);
-			else
-				backups_add(p, dir, names, (int)(2 * (sizeof SLOTS / sizeof SLOTS[0])));
-		}
-		/* and the language a DS game's Auto was left in (src/dsresume.h) */
-		plan_add(p, GD_FILE, "%s/%s/%s.auto.lang", card->states, g->folder, sbase);
-	}
+	/* 3. Its states, and the console's states folder if that leaves it empty */
+	add_states(p, card, g, others, nothers, sbase, false);
 
 	/* 4. Its cover and video snap, and what a fetch stopped halfway leaves
 	 * (src/net.c's .part, ssrun.c's .snap, sgdbrun.c's .sgdb, mediafile.c's
@@ -906,9 +881,25 @@ static bool beside_stayed(const gd_plan *p, const gd_done *d, int i)
 	return false;
 }
 
+/* A port's state, `at` in the plan, that may be on the data of one still to
+ * go: aside, since to delete both would harm the card. 1, 0 it is not, -1 */
+static int state_twin(const gd_plan *p, int at)
+{
+	struct stat st;
+	int i, r;
+
+	if (lstat(p->path[at], &st) || !st.st_size) return 0;
+	for (i = at + 1; i < p->n; i++)
+		if (p->kind[i] == GD_STATE && !lstat(p->path[i], &st) && st.st_size &&
+		    (r = keep_twin(p->path[at], p->path[i])))
+			return r;
+	/* or on that of one kept aside earlier */
+	return keep_apart(p->path[at]);
+}
+
 void gd_plan_run(const gd_plan *p, gd_done *out)
 {
-	int i;
+	int i, twin;
 
 	memset(out, 0, sizeof *out);
 	if (p->why != GD_OK || p->n <= 0) return;
@@ -918,6 +909,11 @@ void gd_plan_run(const gd_plan *p, gd_done *out)
 	out->game_gone = out->went[0] != GD_STAYED;
 	if (!out->game_gone) { out->failed = 1; return; }
 	for (i = 1; i < p->n; i++) {
+		if (p->kind[i] == GD_STATE && (twin = state_twin(p, i))) {
+			out->went[i] = twin > 0 ? GD_WENT : GD_STAYED;
+			if (twin < 0) out->failed++;
+			continue;
+		}
 		out->went[i] = beside_stayed(p, out, i) ? GD_STAYED
 		                                        : (unsigned char)run_one(p->path[i], (gd_kind)p->kind[i], p->top, out);
 		if (out->went[i] == GD_STAYED) out->failed++;
@@ -935,6 +931,11 @@ int gd_forget_with(const char *folder, const char *tag, const char *file, bool k
 	int n = 0;
 
 	if (db_game_del(db_lib(), folder, file)) n++;
+	/* What a rename left under this name is no rename's any more */
+	snprintf(key, sizeof key, DB_LEFT_ROW "cheats.%s.%s", tag, file);
+	db_del(db_lib(), key);
+	snprintf(key, sizeof key, DB_LEFT_ROW "fav.%s\t%s", tag, file);
+	db_del(db_lib(), key);
 	/* The game's own buttons and its D-pad as Stick go with it */
 	snprintf(key, sizeof key, "map.%s.%s", tag, file);
 	if (db_del(db_lib(), key)) n++;
@@ -943,11 +944,18 @@ int gd_forget_with(const char *folder, const char *tag, const char *file, bool k
 	/* and its own hotkeys (src/hkstore.h) */
 	snprintf(key, sizeof key, "hotkeys.%s.%s", tag, file);
 	if (db_del(db_lib(), key)) n++;
+	snprintf(key, sizeof key, "hotkeys2.%s.%s", tag, file);
+	db_del(db_lib(), key);
 	/* And its own Rumble level (src/rumble.h) */
 	snprintf(key, sizeof key, "rumble.%s.%s", tag, file);
 	if (db_del(db_lib(), key)) n++;
 	/* And its own Left Stick as D-pad (src/lstick.h) */
 	snprintf(key, sizeof key, "lstick.%s.%s", tag, file);
+	if (db_del(db_lib(), key)) n++;
+	/* And the rate Frame Rate's Auto left it at (src/gamerate.h) */
+	snprintf(key, sizeof key, "rate.%s.%s", tag, file);
+	if (db_del(db_lib(), key)) n++;
+	snprintf(key, sizeof key, "n64timing.%s.%s", tag, file);
 	if (db_del(db_lib(), key)) n++;
 	/* And its cheats' switches, the first cheat's question and the crash
 	 * question (src/cheats.h, DESIGN.md 11.66) */

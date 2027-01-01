@@ -1,12 +1,18 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* See logpack.h. */
 #include "logpack.h"
+#include "boardtest.h"   /* BTEST_LOG_NAME */
+#include "logsaved.h"
+#include "reportcard.h"  /* REPORT_CARD_DIR */
 #include "pminstall.h"   /* PM_FOLDER, PM_LOG */
+#include "portcmd.h"
+#include "spawn.h"
 
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <ftw.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -264,6 +270,37 @@ static void mask_ipv4(char *line, size_t cap)
 	}
 }
 
+/* IPv6 addresses: a run of hex digits, colons and dots with two colons or
+ * more and a pair of them or a hex letter in it (a time, 12:00:00, has
+ * neither), and its zone after a %, each "x:x" */
+static void mask_ipv6(char *line, size_t cap)
+{
+	size_t i;
+
+	for (i = 0; line[i]; i++) {
+		size_t e = i, colons = 0;
+		bool v6 = false;
+
+		if (i > 0 && (isalnum((unsigned char)line[i - 1]) || line[i - 1] == ':' || line[i - 1] == '.')) continue;
+		if (!isxdigit((unsigned char)line[i]) && line[i] != ':') continue;
+		for (; isxdigit((unsigned char)line[e]) || line[e] == ':' || line[e] == '.'; e++) {
+			if (line[e] == ':') {
+				colons++;
+				if (line[e + 1] == ':') v6 = true;
+			} else if (isalpha((unsigned char)line[e])) {
+				v6 = true;
+			}
+		}
+		if (line[e] == '%')
+			for (e++; isalnum((unsigned char)line[e]); e++) {}
+		if (colons >= 2 && v6 && !isalnum((unsigned char)line[e])) {
+			line_splice(line, cap, line + i, e - i, "x:x");
+			i += 2;
+			if (i >= strlen(line)) break;
+		}
+	}
+}
+
 static void mask_syslog_line(char *line, size_t cap)
 {
 	char *p;
@@ -294,6 +331,16 @@ static void mask_syslog_line(char *line, size_t cap)
 				mask_span(line, cap, at, strcspn(line + at, "\r\n"));
 			}
 	}
+}
+
+/* A line of Board Tests' results (src/boardtest.h). What the script printed is
+ * set in two spaces there, and can name what a system log does: it is masked
+ * as that is. The test's own lines, its words and the answers, stay */
+static void mask_board_tests(char *line, size_t cap)
+{
+	if (strncmp(line, "  ", 2)) return;
+	mask_syslog_line(line, cap);
+	mask_ipv6(line, cap);
 }
 
 int logpack_syslog(const char *raw, char *out, size_t cap,
@@ -384,34 +431,88 @@ void logpack_mask_syncthing(char *line, size_t cap)
 		if (i >= strlen(line)) break;
 	}
 	mask_ipv4(line, cap);
-	/* IPv6 addresses: a run of hex digits, colons and dots with two colons
-	 * or more and a pair of them or a hex letter in it (a time, 12:00:00,
-	 * has neither), and its zone after a %, each "x:x" */
-	for (i = 0; line[i]; i++) {
-		size_t e = i, colons = 0;
-		bool v6 = false;
-
-		if (i > 0 && (isalnum((unsigned char)line[i - 1]) || line[i - 1] == ':' || line[i - 1] == '.')) continue;
-		if (!isxdigit((unsigned char)line[i]) && line[i] != ':') continue;
-		for (; isxdigit((unsigned char)line[e]) || line[e] == ':' || line[e] == '.'; e++) {
-			if (line[e] == ':') {
-				colons++;
-				if (line[e + 1] == ':') v6 = true;
-			} else if (isalpha((unsigned char)line[e])) {
-				v6 = true;
-			}
-		}
-		if (line[e] == '%')
-			for (e++; isalnum((unsigned char)line[e]); e++) {}
-		if (colons >= 2 && v6 && !isalnum((unsigned char)line[e])) {
-			line_splice(line, cap, line + i, e - i, "x:x");
-			i += 2;
-			if (i >= strlen(line)) break;
-		}
-	}
+	mask_ipv6(line, cap);
 }
 
 /* ---- the pack ------------------------------------------------------------- */
+
+/* launch.sh rotates .1 through .9. During the handoff the last log
+ * can still be .prev. Select and filter exactly the same files. */
+static bool boot_log(const char *name)
+{
+	static const char base[] = "zyperos.log";
+	const char *suffix;
+
+	if (strncmp(name, base, sizeof base - 1)) return false;
+	suffix = name + sizeof base - 1;
+	return !*suffix || !strcmp(suffix, ".prev") ||
+	       (suffix[0] == '.' && suffix[1] >= '1' && suffix[1] <= '9' && !suffix[2]);
+}
+
+typedef enum { CMD_NONE, CMD_BOOT, CMD_PORT } cmd_source;
+
+/* launch.sh appends the exit status even when the last write did not
+ * finish its line. Only split a trailing marker with a decimal status.
+ * Preserve the marker while masking the preceding fragment separately. */
+static char *command_exit(char *raw)
+{
+	static const char marker[] = "port: ended, ";
+	char *end = raw + strcspn(raw, "\r\n"), *p = end;
+
+	while (p > raw && p[-1] >= '0' && p[-1] <= '9') p--;
+	if (p == end || (size_t)(p - raw) < sizeof marker - 1) return NULL;
+	p -= sizeof marker - 1;
+	return !memcmp(p, marker, sizeof marker - 1) ? p : NULL;
+}
+
+/* A progress label can supply the first ": " before a helper's path.
+ * Look for the numbered exec diagnostic without guessing where the
+ * path starts. Keep ordinary numbered progress and file errors. */
+static bool numbered_exec(const char *raw)
+{
+	const char *p = raw;
+
+	while ((p = strstr(p, ": exec: "))) {
+		const char *digits = p;
+
+		while (digits > raw && digits[-1] >= '0' && digits[-1] <= '9') digits--;
+		if (digits < p && digits - raw >= 2 && !memcmp(digits - 2, ": ", 2)) return true;
+		p += 8;
+	}
+	return false;
+}
+
+/* A shell error in the boot log can come from startup or an App.
+ * Mask it there too, but only label a marked port run, a port's own
+ * log or an explicit summary as a port diagnostic. */
+static void command_record(char *line, size_t cap, const char *raw, cmd_source source,
+                           bool *in_port, portcmd_list *seen)
+{
+	char word[PORTCMD_SIZE];
+	const char *name;
+
+	if (source == CMD_BOOT) {
+		if (!strncmp(raw, "port: /", 7)) {
+			*in_port = true;
+			seen->used = 0;
+		} else if (!strncmp(raw, "app: ", 5)) {
+			*in_port = false;
+		}
+	}
+	name = portcmd_read(raw, word, true);
+	/* A progress fragment can run straight into a shell or wrapper
+	 * diagnostic. The command's start is ambiguous: keep no raw text
+	 * from that record. This fallback applies only to the report copy. */
+	if (!name && (((strstr(raw, "sh: ") || numbered_exec(raw)) &&
+	              (strstr(raw, ": not found") || strstr(raw, ": command not found"))) ||
+	             (strstr(raw, "can't execute '") && strstr(raw, "': No such file or directory"))))
+		name = PORTCMD_OTHER;
+	if (!name) memcpy(line, raw, strlen(raw) + 1);
+	else if (!*in_port && strncmp(raw, PORTCMD_PREFIX, sizeof PORTCMD_PREFIX - 1))
+		snprintf(line, cap, "shell: missing command %s\n", name);
+	else if (portcmd_seen(seen, name)) line[0] = 0;
+	else snprintf(line, cap, PORTCMD_PREFIX "%s\n", name);
+}
 
 /* `in` copied to `to`, every line masked, and closed. With `tail` above 0,
  * only the last `tail` bytes of a longer file, from its first whole line:
@@ -419,12 +520,14 @@ void logpack_mask_syncthing(char *line, size_t cap)
  * starts), and the pack must stay small whatever its size. */
 static bool copy_masked_from(FILE *in, const char *to,
                              const char *const *secrets, int n, long tail,
-                             void (*more)(char *, size_t))
+                             void (*more)(char *, size_t), cmd_source source)
 {
 	FILE *out;
 	char *raw = NULL, *line = NULL;
 	size_t rawcap = 0, cap = 0;
 	ssize_t len;
+	portcmd_list seen = { 0 };
+	bool in_port = source == CMD_PORT;
 
 	if (!(out = fopen(to, "w"))) { fclose(in); return false; }
 	if (tail > 0 && fseek(in, 0, SEEK_END) == 0 && ftell(in) > tail) {
@@ -452,10 +555,54 @@ static bool copy_masked_from(FILE *in, const char *to,
 			line = more_room;
 			cap = room;
 		}
-		memcpy(line, raw, (size_t)len + 1);
-		logpack_mask_line(line, cap, secrets, n);
-		if (more) more(line, cap);
-		fputs(line, out);
+		if (source == CMD_NONE) {
+			memcpy(line, raw, (size_t)len + 1);
+			logpack_mask_line(line, cap, secrets, n);
+			if (more) more(line, cap);
+			fputs(line, out);
+			continue;
+		}
+		if (memchr(raw, 0, (size_t)len)) continue;
+		/* A progress update can end in CR alone. Never send any bytes
+		 * past the record we parsed. Keep ordinary CR and CRLF intact.
+		 * Older summaries can follow unfinished output without a break. */
+		for (char *part = raw; *part; ) {
+			char *next = part + strcspn(part, "\r\n"), *tag, *ended;
+			char saved, word[PORTCMD_SIZE];
+
+			if (*next == '\r') next++;
+			if (*next == '\n') next++;
+			saved = *next;
+			*next = 0;
+			ended = command_exit(part);
+			if (ended) *ended = 0;
+			tag = strstr(part, PORTCMD_PREFIX);
+			/* A diagnostic can itself contain the summary marker.
+			 * In that case mask the entire diagnostic, including its path. */
+			if (tag && tag != part && !portcmd_read(part, word, true)) {
+				*tag = 0;
+				command_record(line, cap, part, source, &in_port, &seen);
+				logpack_mask_line(line, cap, secrets, n);
+				fputs(line, out);
+				if (*line && line[strlen(line) - 1] != '\n') fputc('\n', out);
+				*tag = PORTCMD_PREFIX[0];
+				part = tag;
+			}
+			command_record(line, cap, part, source, &in_port, &seen);
+			if (ended) {
+				/* Rejoin before masking. No part of an exit line should
+				 * bypass the normal filters, even across the boundary. */
+				size_t used = strlen(line);
+
+				*ended = 'p';
+				snprintf(line + used, cap - used, "%s", ended);
+				if (source == CMD_BOOT) in_port = false;
+			}
+			logpack_mask_line(line, cap, secrets, n);
+			fputs(line, out);
+			*next = saved;
+			part = next;
+		}
 	}
 	free(raw);
 	free(line);
@@ -470,7 +617,10 @@ static bool copy_masked(const char *from, const char *to,
 {
 	FILE *in = fopen(from, "r");
 
-	return in && copy_masked_from(in, to, secrets, n, tail, more);
+	const char *name = strrchr(from, '/');
+
+	return in && copy_masked_from(in, to, secrets, n, tail, more,
+	                              boot_log(name ? name + 1 : from) ? CMD_BOOT : CMD_NONE);
 }
 
 /* ---- the ports' own logs -------------------------------------------------- */
@@ -526,7 +676,7 @@ static bool pack_one_port_log(int pfd, const char *folder, const char *name, con
 	snprintf(path, sizeof path, "%s/ports/%s", dir, folder);
 	if (mkdir(path, 0755) != 0 && errno != EEXIST) { fclose(in); return false; }
 	snprintf(path, sizeof path, "%s/ports/%s/%s", dir, folder, name);
-	if (!copy_masked_from(in, path, secrets, n, tail, NULL)) return false;
+	if (!copy_masked_from(in, path, secrets, n, tail, NULL, CMD_PORT)) return false;
 	when.actime = when.modtime = st.st_mtime;
 	utime(path, &when);
 	return true;
@@ -656,7 +806,7 @@ static bool pack_setup(const logpack_setup *s, const char *dir, const char *cons
 
 	if (!s || !s->len || !(mem = fmemopen(s->text, s->len, "r"))) return false;
 	snprintf(path, sizeof path, "%s/" LOGPACK_SETUP, dir);
-	return copy_masked_from(mem, path, secrets, n, 0, NULL);
+	return copy_masked_from(mem, path, secrets, n, 0, NULL, CMD_NONE);
 }
 
 static bool run(char *const argv[])
@@ -666,6 +816,7 @@ static bool run(char *const argv[])
 
 	if (pid < 0) return false;
 	if (pid == 0) {
+		spawn_unblock();
 		execvp(argv[0], argv);
 		_exit(127);
 	}
@@ -674,24 +825,43 @@ static bool run(char *const argv[])
 	return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
+/* Those of them that grow, so their ends only: wifi.log, Sync's engine's own
+ * and Board Tests' results */
+static bool grows(const char *name)
+{
+	return !strncmp(name, "wifi.log", 8) || !strcmp(name, "syncthing.log") || !strcmp(name, BTEST_LOG_NAME);
+}
+
+/* What a file's lines are masked with beyond logpack_mask_line, or NULL */
+static void (*more_for(const char *name))(char *, size_t)
+{
+	if (!strcmp(name, "syncthing.log")) return logpack_mask_syncthing;
+	if (!strcmp(name, BTEST_LOG_NAME)) return mask_board_tests;
+	return NULL;
+}
+
 /* Which files of the logs folder go in: every boot's zyperos.log, the USB
  * port's plugs (usblog.h), the Wi-Fi supplicant's joins and drops (wifi.log
  * and wifi.log.1, /etc/init.d/wpa_supplicant on the Pixel 2), Sync's engine's
- * own (syncthing.log, src/syncd.c: why it stopped is only there), and the card
+ * own (syncthing.log, src/syncd.c: why it stopped is only there), Board Tests'
+ * results (board-tests.log, src/boardtest.h), and the card
  * checks after a power-off that left the card dirty (card-check.txt,
  * plastron's /etc/init.d/datapart: what fsck.exfat found and did), and the
  * second card's (second-card-check.txt, plastron's cardslot: its check at
  * each mount and a Repair's, where a check that left errors is told), and the
  * battery's level and voltage at each start, jump and power-off (battery.log,
- * plastron's battlog on the Brick, the Brick Pro and the Smart Pro: whether a
- * battery runs down while the handheld is off is only there). The system log
+ * plastron's battlog on the Brick, the Brick Pro, the Smart Pro, the Smart
+ * Pro S and the RG35XX SP: whether a battery runs down while the handheld is
+ * off is only there, and on the last two what a charge does). The system log
  * is not one of them: logpack_build takes it as text, never from the card */
 static bool packed(const char *name)
 {
-	return !strncmp(name, "zyperos.log", 10) || !strcmp(name, "usb.log") ||
+	return boot_log(name) || !strcmp(name, "usb.log") ||
 	       !strcmp(name, "kernel.log") ||
 	       !strcmp(name, "wifi.log") || !strcmp(name, "wifi.log.1") ||
 	       !strcmp(name, "syncthing.log") ||
+	       /* Board Tests' results (src/boardtest.h) */
+	       !strcmp(name, BTEST_LOG_NAME) ||
 	       !strcmp(name, "card-check.txt") || !strcmp(name, "second-card-check.txt") ||
 	       !strcmp(name, "battery.log") ||
 	       /* and the reports of a panic or a reset before a start
@@ -700,15 +870,89 @@ static bool packed(const char *name)
 	        !strcmp(name + strlen(name) - 4, ".txt"));
 }
 
+/* A folder and all in it, removed */
+static void gone(const char *path)
+{
+	char *argv[] = { (char *)"rm", (char *)"-rf", (char *)path, NULL };
+
+	run(argv);
+}
+
+/* What is in the pack so far, as the Board counts it: the bytes of its files,
+ * and its files and folders. One pack at a time (logpack_build) */
+static long long g_text;
+static int g_entries;
+
+static int count(const char *path, const struct stat *st, int type, struct FTW *at)
+{
+	(void)path;
+	(void)at;
+	if (type == FTW_F) g_text += (long long)st->st_size;
+	g_entries++;
+	return 0;
+}
+
+/* The pack saved before, into `dir` in its own folder, named in `had`: all of
+ * it, or none. about.txt is still to come, one file of a few KB (its caller's
+ * buffer, src/xfer_screen.c) */
+static bool pack_saved(const logpack_saved *s, const char *dir, char *had, size_t n)
+{
+	const long long about = 64L * 1024;
+	char path[1024];
+
+	g_text = 0;
+	g_entries = 0;
+	if (nftw(dir, count, 8, FTW_PHYS) != 0) return false;
+	if (logsaved_open(s->path, dir, LOGPACK_BOARD_TEXT - g_text - about, LOGPACK_BOARD_FILES - g_entries - 1, had, n))
+		return true;
+	if (had[0]) {
+		snprintf(path, sizeof path, "%s/%s", dir, had);
+		gone(path);
+	}
+	return false;
+}
+
+/* about.txt: the caller's lines, then the setup record's and the saved
+ * pack's. It names the same things a log does, so it is masked too. Line by
+ * line and blank lines kept: strtok ran two newlines into one and lost the
+ * gap before the shelves. */
+static void pack_about(const char *dir, const char *about, const logpack_setup *setup, const logpack_saved *saved,
+                       const char *had, const char *const *secrets, int n)
+{
+	const char *line = about ? about : "";
+	char path[1024];
+	FILE *f;
+
+	snprintf(path, sizeof path, "%s/about.txt", dir);
+	if (!(f = fopen(path, "w"))) return;
+	while (*line) {
+		const char *nl = strchr(line, '\n');
+		size_t len = nl ? (size_t)(nl - line) : strlen(line);
+		char buf[1024];
+
+		snprintf(buf, sizeof buf, "%.*s", (int)(len < sizeof buf ? len : sizeof buf - 1), line);
+		logpack_mask_line(buf, sizeof buf, secrets, n);
+		fprintf(f, "%s\n", buf);
+		line += len + (nl ? 1 : 0);
+	}
+	if (setup) fprintf(f, "\nSetup record: %s\n", setup->say);
+	if (saved && saved->in) fprintf(f, "\nSaved by Report a Bug before: %s\n", had);
+	else if (saved)
+		fprintf(f, "\nSaved by Report a Bug before: not in this pack, still on the card in %s\n", REPORT_CARD_DIR);
+	fclose(f);
+}
+
 const char *logpack_system_logs[LOGPACK_SYSTEM_LOGS] = { "/tmp/sppad.log", NULL };
 
 static bool pack_build(const char *logs_dir, const char *update_dir, const char *ports_dir, const logpack_setup *setup,
-                       const char *about, const char *syslog, const char *const *secrets, int n,
+                       logpack_saved *saved, const char *about, const char *syslog, const char *const *secrets, int n,
                        const char *folder, const char *out, char *err, size_t en)
 {
 	char stage[] = "/tmp/zyperos-logpack.XXXXXX", dir[512], path[1024], from[1024];
 	DIR *d;
 	struct dirent *e;
+	char had[256];
+	struct stat st;
 	FILE *f;
 	int logs = 0;
 	bool ok;
@@ -723,12 +967,8 @@ static bool pack_build(const char *logs_dir, const char *update_dir, const char 
 			if (!packed(e->d_name)) continue;
 			snprintf(from, sizeof from, "%s/%s", logs_dir, e->d_name);
 			snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
-			/* wifi.log and Syncthing's own grow for as long as they
-			 * run: their ends */
-			if (copy_masked(from, path, secrets, n,
-			                strncmp(e->d_name, "wifi.log", 8) && strcmp(e->d_name, "syncthing.log")
-			                ? 0 : LOGPACK_WIFI_TAIL,
-			                strcmp(e->d_name, "syncthing.log") ? NULL : logpack_mask_syncthing)) logs++;
+			if (copy_masked(from, path, secrets, n, grows(e->d_name) ? LOGPACK_WIFI_TAIL : 0,
+			                more_for(e->d_name))) logs++;
 		}
 		closedir(d);
 	}
@@ -772,26 +1012,12 @@ static bool pack_build(const char *logs_dir, const char *update_dir, const char 
 	}
 	logs += pack_ports(ports_dir, dir, secrets, n);
 	if (pack_setup(setup, dir, secrets, n)) logs++;
-	snprintf(path, sizeof path, "%s/about.txt", dir);
-	if ((f = fopen(path, "w"))) {
-		const char *line = about ? about : "";
-
-		/* about.txt names the same things a log does, so it is masked too.
-		 * Line by line and blank lines kept: strtok ran two newlines into
-		 * one and lost the gap before the shelves. */
-		while (*line) {
-			const char *nl = strchr(line, '\n');
-			size_t len = nl ? (size_t)(nl - line) : strlen(line);
-			char buf[1024];
-
-			snprintf(buf, sizeof buf, "%.*s", (int)(len < sizeof buf ? len : sizeof buf - 1), line);
-			logpack_mask_line(buf, sizeof buf, secrets, n);
-			fprintf(f, "%s\n", buf);
-			line += len + (nl ? 1 : 0);
-		}
-		if (setup) fprintf(f, "\nSetup record: %s\n", setup->say);
-		fclose(f);
+	had[0] = '\0';
+	if (saved) {
+		saved->in = pack_saved(saved, dir, had, sizeof had);
+		if (saved->in) logs++;
 	}
+	pack_about(dir, about, setup, saved, had, secrets, n);
 	if (!logs) { snprintf(err, en, "no logs found"); ok = false; goto out; }
 
 	{
@@ -800,14 +1026,20 @@ static bool pack_build(const char *logs_dir, const char *update_dir, const char 
 
 		remove(out);
 		ok = run(argv);
+		/* More than the Board takes, or no room in /tmp for the two: the
+		 * logs of now go without the ones saved before */
+		if (saved && saved->in && (!ok || stat(out, &st) != 0 || st.st_size > LOGPACK_BOARD_SIZE)) {
+			snprintf(path, sizeof path, "%s/%s", dir, had);
+			gone(path);
+			saved->in = false;
+			pack_about(dir, about, setup, saved, had, secrets, n);
+			remove(out);
+			ok = run(argv);
+		}
 		if (!ok) snprintf(err, en, "tar failed");
 	}
 out:
-	{
-		char *argv[] = { (char *)"rm", (char *)"-rf", stage, NULL };
-
-		run(argv);
-	}
+	gone(stage);
 	return ok;
 }
 
@@ -815,14 +1047,14 @@ out:
  * Report a Bug packs on a thread of its own while File Transfer's Download
  * logs packs on the screens' (logpack.h) */
 bool logpack_build(const char *logs_dir, const char *update_dir, const char *ports_dir, const logpack_setup *setup,
-                   const char *about, const char *syslog, const char *const *secrets, int n,
+                   logpack_saved *saved, const char *about, const char *syslog, const char *const *secrets, int n,
                    const char *folder, const char *out, char *err, size_t en)
 {
 	static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;
 	bool ok;
 
 	pthread_mutex_lock(&one);
-	ok = pack_build(logs_dir, update_dir, ports_dir, setup, about, syslog, secrets, n, folder, out, err, en);
+	ok = pack_build(logs_dir, update_dir, ports_dir, setup, saved, about, syslog, secrets, n, folder, out, err, en);
 	pthread_mutex_unlock(&one);
 	return ok;
 }

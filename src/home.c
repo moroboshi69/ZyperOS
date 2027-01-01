@@ -12,11 +12,15 @@
 #include "ui.h"
 #include "texload.h"
 #include "topbar.h"
+#include "startearly.h"
+#include "startword.h"
 #include <SDL_image.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#include <sys/stat.h>
 #include "systemart_data.h"
 #include "homerest.h"
 #include "textadd.h"
@@ -25,12 +29,23 @@
  * covers; a shot, which has no loader, takes every one at once, for the
  * Grid home shows eighteen (main.c) */
 int home_asks = 8;
+/* The first picture (first_picture): the stills alone, no moving art */
+bool home_stills_only;
+/* The stills of a picture drawn before the graphics are there, for the
+ * graphics' own renderer after it: decoded once */
+bool home_stills_keep;
+/* ...and of them no more than that picture shows (home_stills_first): each
+ * pass asks for eight, so three passes made 24 for a row that shows seven
+ * on a 4:3 canvas */
+static int stills_most = HOME_STILLS;
+static struct { int asset; SDL_Surface *s, *shade; } kept[HOME_STILLS];
 static TTF_Font *page_fonts[PAGE_FONTS];
 /* The same six in the cuts of Noto Sans SC, JP and KR, for 简体中文, 日本語
- * and 한국어 (src/ui.h, ui_fonts_for, ui_font_set 1 through 3): each opened
- * the first time its language is on, and kept */
-static TTF_Font *page_fonts_cjk[4][PAGE_FONTS];
-static bool page_cjk_tried[4];
+ * and 한국어, and in Inter for Русский (src/ui.h, ui_fonts_for, every
+ * ui_font_set but Lexend's): each opened the first time its language is on,
+ * and kept */
+static TTF_Font *page_fonts_cjk[UI_FONT_SETS][PAGE_FONTS];
+static bool page_cjk_tried[UI_FONT_SETS];
 static void page_fonts_cjk_open(int set)
 {
     static const int sizes[] = {DS_TYPE_CHROME,DS_TYPE_SUPPORT,DS_TYPE_SUPPORT,DS_TYPE_GAME_TITLE,DS_TYPE_TOPBAR,DS_TYPE_TOPBAR_CLOCK};
@@ -64,7 +79,7 @@ void page_fonts_quit(void)
     ui_text_memo_clear();
     for(int i=0;i<PAGE_FONTS;i++) {
         if(page_fonts[i]) { ui_face_close(page_fonts[i]); page_fonts[i]=NULL; }
-        for(int k=1;k<4;k++) if(page_fonts_cjk[k][i]) { ui_face_close(page_fonts_cjk[k][i]); page_fonts_cjk[k][i]=NULL; }
+        for(int k=1;k<UI_FONT_SETS;k++) if(page_fonts_cjk[k][i]) { ui_face_close(page_fonts_cjk[k][i]); page_fonts_cjk[k][i]=NULL; }
     }
     memset(page_cjk_tried, 0, sizeof page_cjk_tried);
 }
@@ -109,7 +124,8 @@ const char *home_label(const char *key, const char *canonical)
     if (key && !strcmp(key, "FAV")) return T(S_HOME_FAVORITES);
     if (key && !strcmp(key, "RECENT")) return T(S_HOME_RECENTS);
     if (key && !strcmp(key, "COLL")) return T(S_HOME_COLLECTIONS);
-    if (key && !strcmp(key, "SHOT")) return T(S_HOME_SCREENSHOTS);
+    if (key && !strcmp(key, "SHOT")) return T(S_ALBUM_NAME);
+    if (key && !strcmp(key, "ADD")) return T(S_STARTER_ADD);
     if (key && !strcmp(key, "ALL")) return T(S_HOME_ALL_GAMES);
     for (unsigned i = 0; key && i < sizeof labels / sizeof *labels; i++)
         if (!strcmp(key, labels[i].key)) return labels[i].name;
@@ -117,6 +133,8 @@ const char *home_label(const char *key, const char *canonical)
     if (canonical && canonical[0] && strlen(canonical) <= 12) return canonical;
     return key && key[0] ? key : T(S_HOME_SYSTEM);
 }
+
+static int home_row_half(void);
 
 float home_position(const home *h, uint32_t now)
 { return h->from + (h->target-h->from)*ds_out((float)(now-h->moved)/DS_MS_MOVE); }
@@ -129,7 +147,8 @@ void home_reset(home *h, int cursor, int count, uint32_t now)
     h->input_at = now; h->skip = 0; h->rested = false;
     h->grid_cols = 0;              /* the grid placed again on its next frame */
     h->grid_ax = -1;
-    row_reset(&h->motion,cursor,count,now);
+    h->zooming = h->zoom_new = false;
+    row_reset(&h->motion,cursor,count,home_row_half(),now);
 }
 void home_select(home *h, int cursor, int count, int direction, uint32_t now)
 {
@@ -166,6 +185,9 @@ unsigned char home_group_key(const char *tag, const char *core, const char *name
     if (!strcmp(tag, "COLL")) return 4;
     if (!strcmp(tag, "SHOT")) return 5;
     if (!strcmp(tag, "ALL")) return 6;
+    if (!strcmp(tag, "APPS")) return 7;
+    if (!strcmp(tag, "MP4")) return 8;
+    if (!strcmp(tag, "ADD")) return 9;
     if (!strcmp(core, "port")) return 2;
     for (const char *p = name; *p; p++) {
         unsigned char c = (unsigned char)*p;
@@ -177,7 +199,7 @@ unsigned char home_group_key(const char *tag, const char *core, const char *name
 int home_letter_jump(const unsigned char *keys, int count, int cursor, int dir)
 {
     /* A group is a run of equal keys, so the shelf's order is all it needs:
-     * Favorites and Ports have keys of their own and are runs of one. */
+     * Each special shelf has its own key, independent of the language. */
     if (count <= 1 || cursor < 0 || cursor >= count) return cursor < 0 ? 0 : cursor;
     unsigned char key = keys[cursor];
     int i;
@@ -209,6 +231,7 @@ bool home_song_update(home_song *song, bool active, bool paused, const char *tit
     return changed;
 }
 
+static bool pack_still(int id);
 static int asset_for(const char *key)
 {
     /* Asset keys use the existing art basename; identity stays the ROM tag. */
@@ -254,10 +277,9 @@ static bool valid(int i)
  * thousand sums, and nothing per frame. */
 #define SHADE_RAD 3
 #define SHADE_PAD (3 * SHADE_RAD)
-static SDL_Texture *silhouette(SDL_Renderer *r, SDL_Surface *s)
+static SDL_Surface *silhouette(SDL_Surface *s)
 {
     SDL_Surface *c = SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_ARGB8888, 0), *o = NULL;
-    SDL_Texture *t = NULL;
     int w = s->w / 2, hh = s->h / 2, W = w + 2 * SHADE_PAD, H = hh + 2 * SHADE_PAD;
     float *a = c ? calloc((size_t)W * H, sizeof *a) : NULL, *line = a ? malloc(sizeof *line * (size_t)(W > H ? W : H)) : NULL;
 
@@ -281,17 +303,11 @@ static SDL_Texture *silhouette(SDL_Renderer *r, SDL_Surface *s)
             row[x] = (Uint32)lroundf((v < 0 ? 0 : v > 1 ? 1 : v) * 255) << 24 | 0xFFFFFFu;
         }
     }
-    t = SDL_CreateTextureFromSurface(r, o);
-    if (t) {
-        SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
-        SDL_SetTextureScaleMode(t, SDL_ScaleModeLinear);
-    }
 done:
-    if (o) SDL_FreeSurface(o);
     if (c) SDL_FreeSurface(c);
     free(a);
     free(line);
-    return t;
+    return o;
 }
 /* The phase the sprite has been waiting for a press till DS_MS_HOME_REST,
  * in its own count (the skip included) */
@@ -346,17 +362,34 @@ static bool atlas_size(const sa_asset *a, int *w, int *h)
     *h += a->rows*a->rh;
     return true;
 }
-static bool install(home_texture *t, SDL_Renderer *r, SDL_Surface **sp, bool atlas)
+static SDL_Texture *shade_texture(SDL_Renderer *r, SDL_Surface *o)
+{
+    SDL_Texture *t = o ? SDL_CreateTextureFromSurface(r, o) : NULL;
+
+    if (t) {
+        SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(t, SDL_ScaleModeLinear);
+    }
+    return t;
+}
+/* `shade` a still's own, made before (kept), or NULL: made here */
+static bool install(home_texture *t, SDL_Renderer *r, SDL_Surface **sp, bool atlas, SDL_Surface *shade)
 {
     SDL_Surface *s = *sp;
     const sa_asset *a = valid(t->asset) ? &SA_ASSETS[t->asset] : NULL;
     int w, ht;
     t->done = true;
+    if (atlas && t->tex) { SDL_DestroyTexture(t->tex); t->tex=NULL; }   /* its first pose, pack_pose */
     if (!s || !a || !a->cell) return false;
     if (!atlas) {
         if (s->w != (int)SA_STILL || s->h != (int)SA_STILL) return false;
         t->tex = SDL_CreateTextureFromSurface(r,s);
-        if (t->tex) t->shade = silhouette(r, s);
+        if (t->tex) {
+            SDL_Surface *o = shade ? shade : silhouette(s);
+
+            t->shade = shade_texture(r, o);
+            if (o && !shade) SDL_FreeSurface(o);
+        }
     } else {
         if (!atlas_size(a,&w,&ht) || s->w != w || s->h != ht) return false;
         /* The regions are kept in the texture's format, so a pose is one
@@ -403,11 +436,20 @@ bool home_accept(home *h, SDL_Renderer *r, int shelf, int asset, SDL_Surface **s
     if (shelf != HOME_LOADER_ATLAS && shelf != HOME_LOADER_STILL) return false;
     if (shelf == HOME_LOADER_ATLAS) {
         /* One slot holds an atlas (take_atlas), so one takes the surface */
-        if (h->atlas.asset == asset && !h->atlas.done) install(&h->atlas,r,s,true);
+        if (h->atlas.asset == asset && !h->atlas.done) install(&h->atlas,r,s,true,NULL);
         for(int i=0;i<HOME_NEAR;i++)
-            if (h->near[i].asset == asset && !h->near[i].done) install(&h->near[i],r,s,true);
-    } else for(int i=0;i<HOME_STILLS;i++)
-        if(h->still[i].asset == asset && !h->still[i].done) install(&h->still[i],r,s,false);
+            if (h->near[i].asset == asset && !h->near[i].done) install(&h->near[i],r,s,true,NULL);
+    } else {
+        SDL_Surface *shade = home_stills_keep && *s ? silhouette(*s) : NULL;
+
+        for(int i=0;i<HOME_STILLS;i++)
+            if(h->still[i].asset == asset && !h->still[i].done) install(&h->still[i],r,s,false,shade);
+        if (home_stills_keep && *s)
+            for(int i=0;i<HOME_STILLS;i++) if(!kept[i].s) {
+                kept[i].asset=asset; kept[i].s=*s; kept[i].shade=shade; *s=NULL; shade=NULL; break;
+            }
+        if (shade) SDL_FreeSurface(shade);
+    }
     return true;
 }
 static void request(home_texture *t, SDL_Renderer *r, const char *root, bool atlas)
@@ -416,12 +458,28 @@ static void request(home_texture *t, SDL_Renderer *r, const char *root, bool atl
     const sa_asset *a = &SA_ASSETS[t->asset];
     const char *relative = atlas ? a->atlas : a->still;
     if (!relative || !*relative) { t->done = true; return; }
+    if (!atlas) {
+        bool have=false;
+
+        for(int i=0;i<HOME_STILLS;i++) if(kept[i].s && kept[i].asset==t->asset) have=true;
+        /* The partition's for a picture before the graphics alone: past it the
+         * loader's threads read the PNGs, off the frame */
+        if(!have && !(home_stills_only && pack_still(t->asset)) && home_pack_only) { home_pack_missed=true; return; }
+        for(int i=0;i<HOME_STILLS;i++) if(kept[i].s && kept[i].asset==t->asset) {
+            install(t,r,&kept[i].s,false,kept[i].shade);
+            if(home_stills_keep) return;
+            SDL_FreeSurface(kept[i].s); kept[i].s=NULL;
+            if(kept[i].shade) SDL_FreeSurface(kept[i].shade);
+            kept[i].shade=NULL;
+            return;
+        }
+    }
     char path[2048]; snprintf(path,sizeof path,"%s/%s",root,relative);
     if(texload_want(atlas ? HOME_LOADER_ATLAS : HOME_LOADER_STILL,t->asset,path,NULL)) return;
     /* --shot has no workers. Also log the exceptional worker-start failure path. */
     uint64_t start = SDL_GetPerformanceCounter();
     SDL_Surface *s = IMG_Load(path);
-    install(t,r,&s,atlas);
+    install(t,r,&s,atlas,NULL);
     if(s) SDL_FreeSurface(s);
     fprintf(stderr,"home: cold %s %.2f ms\n",relative,
             (SDL_GetPerformanceCounter()-start)*1000.0/SDL_GetPerformanceFrequency());
@@ -436,6 +494,401 @@ static home_texture take_atlas(home_texture *pool, int n, int asset)
     }
     return (home_texture){ .asset=asset };
 }
+/* Every shelf's icon as finished pixels in the room behind the image,
+ * for a start that draws the home before the card is there and before any
+ * PNG is read: the still, its shadow, and the first pose at its full size.
+ *
+ * Two places, the one in use never written: a block with the head and an
+ * index in the order of the shelves, then each icon on a block of its own. A
+ * still is words of 32 bits: its rows (a count of runs, 0 for the row above
+ * again; a run of an opaque color is one word, its length over the color, any
+ * other its length alone and the color after it), then the shadow's alpha, a
+ * byte each. A pose is its rows as they are. Another version's or another
+ * table's is nothing. The size and a sum of each PNG are with it, looked at
+ * well after the start (home_pack_make): other icons, and it is made again
+ * in the other place, its head last. */
+#define PACK_MAGIC ICONS_MAGIC
+#define PACK_AT(k) ((off_t)ROOM_AT(ROOM_ICONS(k)))
+#define PACK_ROOM  ((off_t)ROOM_AT(ROOM_ICONS_BLOCKS))
+#define PACK_MOST ICONS_MOST
+typedef struct room_icon pack_item;
+typedef struct room_icons pack_head;
+typedef union { struct { pack_head h; pack_item it[PACK_MOST]; } p; Uint8 block[4096]; } pack_first;
+static pack_first pack;
+static int  pack_fd=-1, pack_place=-1;
+static int  pack_on;                   /* atomic */
+bool home_pack_only, home_pack_missed;
+static struct { int asset; SDL_Surface *s; } pose0={ .asset=-1 };
+/* The names in this build's table, in their order */
+static Uint32 stills_table(void)
+{
+    Uint32 t=2166136261u;
+
+    for(int i=0;i<(int)SA_ASSET_COUNT;i++)
+        for(const char *c=SA_ASSETS[i].still ? SA_ASSETS[i].still : "";;c++) { t=(t^(Uint8)*c)*16777619u; if(!*c) break; }
+    return t;
+}
+/* The size and a sum of its bytes, not its time: an image's files may all
+ * have the one time, and a new drawing the size of the old */
+static bool still_file(const char *root, int id, Uint32 *size, Uint32 *sum)
+{
+    static Uint8 b[32768];
+    char path[2048];
+    size_t n;
+    FILE *f;
+
+    *size=0; *sum=2166136261u;
+    if(!SA_ASSETS[id].still || !*SA_ASSETS[id].still) return false;
+    snprintf(path,sizeof path,"%s/%s",root,SA_ASSETS[id].still);
+    if(!(f=fopen(path,"rb"))) return false;
+    setvbuf(f,NULL,_IONBF,0);
+    while((n=fread(b,1,sizeof b,f))>0) {
+        *size+=(Uint32)n;
+        for(size_t i=0;i<n;i++) *sum=(*sum^b[i])*16777619u;
+    }
+    fclose(f);
+    return *size>0;
+}
+static bool pack_read(int fd, int k, pack_first *b)
+{
+    return pread(fd,b,sizeof *b,PACK_AT(k))==(ssize_t)sizeof *b && b->p.h.magic==PACK_MAGIC &&
+           b->p.h.assets==SA_ASSET_COUNT && b->p.h.table==stills_table() && b->p.h.n<=PACK_MOST &&
+           !strncmp(b->p.h.version,ZYPEROS_VERSION,sizeof b->p.h.version);
+}
+/* `fd` the partition, this file's from here on */
+bool home_pack_open(int fd)
+{
+    pack_first b;
+
+    if(fd<0) return false;
+    pack_fd=fd;
+    for(int k=0;k<2;k++) if(pack_read(fd,k,&b) && (pack_place<0 || b.p.h.turn>pack.p.h.turn)) { pack=b; pack_place=k; }
+    __atomic_store_n(&pack_on,pack_place>=0,__ATOMIC_RELEASE);
+    return pack_place>=0;
+}
+static const pack_item *pack_find(int id)
+{
+    if(!__atomic_load_n(&pack_on,__ATOMIC_ACQUIRE)) return NULL;
+    for(Uint32 i=0;i<pack.p.h.n;i++) if(pack.p.it[i].id==id) return &pack.p.it[i];
+    return NULL;
+}
+/* A still and its shadow out of its words */
+static bool still_unpack(const Uint32 *at, const Uint32 *end, SDL_Surface **still, SDL_Surface **shade)
+{
+    const int w=SA_STILL, h=SA_STILL, sw=w/2+2*SHADE_PAD, sh=h/2+2*SHADE_PAD;
+    SDL_Surface *s, *o;
+
+    s=SDL_CreateRGBSurfaceWithFormat(0,w,h,32,SDL_PIXELFORMAT_ARGB8888);
+    o=SDL_CreateRGBSurfaceWithFormat(0,sw,sh,32,SDL_PIXELFORMAT_ARGB8888);
+    if(!s || !o) goto bad;
+    for(int y=0;y<h;y++) {
+        Uint32 *row=(Uint32 *)((Uint8 *)s->pixels+(size_t)y*s->pitch), runs;
+        int x=0;
+
+        if(at>=end) goto bad;
+        if(!(runs=*at++)) {
+            if(!y) goto bad;
+            memcpy(row,(Uint8 *)row-s->pitch,(size_t)w*4);
+            continue;
+        }
+        for(;runs;runs--) {
+            Uint32 len, color;
+
+            if(at>=end) goto bad;
+            if((len=*at>>24)) color=*at|0xFF000000u;
+            else {
+                len=*at++;
+                if(at>=end) goto bad;
+                color=*at;
+            }
+            at++;
+            if(len>(Uint32)(w-x)) goto bad;
+            for(;len;len--) row[x++]=color;
+        }
+        if(x!=w) goto bad;
+    }
+    if((size_t)(end-at)<((size_t)sw*sh+3)/4) goto bad;
+    for(int y=0;y<sh;y++) {
+        Uint32 *row=(Uint32 *)((Uint8 *)o->pixels+(size_t)y*o->pitch);
+        const Uint8 *in=(const Uint8 *)at+(size_t)y*sw;
+
+        for(int x=0;x<sw;x++) row[x]=(Uint32)in[x]<<24|0xFFFFFFu;
+    }
+    *still=s; *shade=o;
+    return true;
+bad:
+    if(s) SDL_FreeSurface(s);
+    if(o) SDL_FreeSurface(o);
+    return false;
+}
+/* `w` room for STILL_WORDS */
+#define STILL_WORDS (1u<<17)
+static bool still_read(int id, Uint32 *w, SDL_Surface **still, SDL_Surface **shade)
+{
+    const pack_item *p=pack_find(id);
+
+    return p && p->words<=STILL_WORDS &&
+           pread(pack_fd,w,(size_t)p->words*4,PACK_AT(pack_place)+p->at)==(ssize_t)p->words*4 &&
+           still_unpack(w,w+p->words,still,shade);
+}
+/* An asset's first pose at its full size */
+static SDL_Surface *pose_read(int id)
+{
+    const pack_item *p=pack_find(id);
+    SDL_Surface *s;
+
+    if(!p || !p->cell || p->cell>512 || p->cell!=SA_ASSETS[id].cell) return NULL;
+    s=SDL_CreateRGBSurfaceWithFormat(0,(int)p->cell,(int)p->cell,32,SDL_PIXELFORMAT_ARGB8888);
+    if(s && (s->pitch!=(int)p->cell*4 ||
+             pread(pack_fd,s->pixels,(size_t)p->cell*p->cell*4,PACK_AT(pack_place)+p->pose)!=(ssize_t)p->cell*p->cell*4)) {
+        SDL_FreeSurface(s);
+        s=NULL;
+    }
+    return s;
+}
+/* The last home's icons, unpacked on two threads while the main one opens
+ * the faces: the ones the record names, then the focus's first pose. Whoever
+ * needs one that nobody has begun does the next ones itself meanwhile. */
+#define AHEAD 9
+static struct { int id; bool pose, got; SDL_sem *done; SDL_Surface *s, *shade; } ahead[AHEAD];
+static int ahead_n, ahead_next;
+static SDL_Thread *ahead_threads[2];
+static bool ahead_one(Uint32 *w)
+{
+    int i=__atomic_fetch_add(&ahead_next,1,__ATOMIC_RELAXED);
+
+    if(i>=ahead_n) return false;
+    if(ahead[i].pose) ahead[i].s=pose_read(ahead[i].id);
+    else if(w) still_read(ahead[i].id,w,&ahead[i].s,&ahead[i].shade);
+    SDL_SemPost(ahead[i].done);
+    return true;
+}
+static int ahead_run(void *u)
+{
+    Uint32 *w=malloc((size_t)STILL_WORDS*4);
+
+    (void)u;
+    start_early_first(-10);
+    while(ahead_one(w)) { }
+    free(w);
+    return 0;
+}
+void home_pack_ahead(const Sint32 *ids, int n)
+{
+    if(ahead_n || !__atomic_load_n(&pack_on,__ATOMIC_ACQUIRE)) return;
+    ahead_next=0;
+    for(int i=0;i<=n && ahead_n<AHEAD;i++) {
+        int id=ids[i<n ? i : 0];
+        bool have=!valid(id);
+
+        for(int j=0;i<n && j<ahead_n;j++) if(ahead[j].id==id) have=true;
+        if(have) continue;
+        ahead[ahead_n].id=id;
+        ahead[ahead_n].pose=i==n;
+        ahead[ahead_n].got=false;
+        ahead[ahead_n].s=ahead[ahead_n].shade=NULL;
+        if(!(ahead[ahead_n].done=SDL_CreateSemaphore(0))) break;
+        ahead_n++;
+    }
+    for(int k=0;k<2 && ahead_n;k++) ahead_threads[k]=start_early_thread(ahead_run,"zyperos-ahead",NULL);
+}
+/* Its place among them once it is ready, given out one time, or -1 */
+static int ahead_take(int id, bool pose)
+{
+    int i=0;
+
+    while(i<ahead_n && (ahead[i].got || ahead[i].id!=id || ahead[i].pose!=pose)) i++;
+    if(i==ahead_n) return -1;
+    if(SDL_SemTryWait(ahead[i].done)!=0) {
+        Uint32 *w=malloc((size_t)STILL_WORDS*4);
+
+        while(ahead_one(w) && SDL_SemValue(ahead[i].done)==0) { }
+        free(w);
+        SDL_SemWait(ahead[i].done);
+    }
+    ahead[i].got=true;
+    return i;
+}
+/* What nobody asked for is given back */
+void home_pack_ahead_end(void)
+{
+    __atomic_fetch_add(&ahead_next,AHEAD,__ATOMIC_RELAXED);
+    for(int k=0;k<2;k++) { if(ahead_threads[k]) SDL_WaitThread(ahead_threads[k],NULL); ahead_threads[k]=NULL; }
+    for(int i=0;i<ahead_n;i++) {
+        if(!ahead[i].got && ahead[i].s) SDL_FreeSurface(ahead[i].s);
+        if(!ahead[i].got && ahead[i].shade) SDL_FreeSurface(ahead[i].shade);
+        SDL_DestroySemaphore(ahead[i].done);
+    }
+    ahead_n=0;
+}
+/* Its still among the kept ones, from the partition */
+static bool pack_still(int id)
+{
+    SDL_Surface *s=NULL, *shade=NULL;
+    int k=0, i;
+
+    while(k<HOME_STILLS && kept[k].s) k++;
+    if(k==HOME_STILLS) return false;
+    if((i=ahead_take(id,false))>=0) { s=ahead[i].s; shade=ahead[i].shade; }
+    if(!s) {
+        Uint32 *w=malloc((size_t)STILL_WORDS*4);
+
+        if(w) still_read(id,w,&s,&shade);
+        free(w);
+    }
+    if(!s) return false;
+    kept[k].asset=id; kept[k].s=s; kept[k].shade=shade;
+    return true;
+}
+/* The focus's first pose at its full size, until its atlas is in */
+static void pack_pose(home_texture *t, SDL_Renderer *r)
+{
+    if(t->tex || t->done || !valid(t->asset)) return;
+    if(pose0.asset!=t->asset && home_stills_only && pack_find(t->asset)) {
+        int i=ahead_take(t->asset,true);
+        SDL_Surface *s=i>=0 ? ahead[i].s : NULL;
+
+        if(!s) s=pose_read(t->asset);
+        if(pose0.s) SDL_FreeSurface(pose0.s);
+        pose0.s=s;
+        pose0.asset=s ? t->asset : -1;
+    }
+    if(pose0.asset!=t->asset || !(t->tex=SDL_CreateTextureFromSurface(r,pose0.s))) return;
+    SDL_SetTextureBlendMode(t->tex,SDL_BLENDMODE_BLEND);
+    SDL_SetTextureScaleMode(t->tex,SDL_ScaleModeNearest);
+}
+/* The shelf's design, for what is to be read early (first_write) */
+int home_asset(const char *key) { return asset_for(key); }
+
+static Uint32 file_size(const char *root, const char *name)
+{
+    char path[2048];
+    struct stat st;
+
+    snprintf(path,sizeof path,"%s/%s",root,name ? name : "");
+    return name && *name && stat(path,&st)==0 ? (Uint32)st.st_size : 0;
+}
+static size_t still_words(Uint32 *w, SDL_Surface *c, SDL_Surface *o)
+{
+    size_t at=0;
+
+    for(int y=0;y<c->h;y++) {
+        const Uint32 *row=(const Uint32 *)((const Uint8 *)c->pixels+(size_t)y*c->pitch);
+        size_t head=at++;
+
+        w[head]=0;
+        if(y && !memcmp(row,(const Uint8 *)row-c->pitch,(size_t)c->w*4)) continue;
+        for(int x=0;x<c->w;) {
+            int to=x+1;
+
+            while(to<c->w && to-x<255 && row[to]==row[x]) to++;
+            if(row[x]>>24==255) w[at++]=(Uint32)(to-x)<<24|(row[x]&0xFFFFFFu);
+            else { w[at++]=(Uint32)(to-x); w[at++]=row[x]; }
+            w[head]++;
+            x=to;
+        }
+    }
+    for(int y=0;y<o->h;y++) {
+        const Uint32 *row=(const Uint32 *)((const Uint8 *)o->pixels+(size_t)y*o->pitch);
+        Uint8 *to=(Uint8 *)(w+at)+(size_t)y*o->w;
+
+        for(int x=0;x<o->w;x++) to[x]=(Uint8)(row[x]>>24);
+    }
+    return at+((size_t)o->w*o->h+3)/4;
+}
+static bool put_at(int fd, const void *b, size_t n, off_t at) { return pwrite(fd,b,n,at)==(ssize_t)n; }
+
+/* On a thread of its own, long after the picture: whether each of `ids` is
+ * there and its PNGs are the ones it was made from; if not, all of them made
+ * again in the place that is not in use. */
+bool home_pack_make(const char *root, const int *ids, int n)
+{
+    static pack_first now;
+    const int k=pack_place==0;
+    off_t at=4096;
+    bool same=pack_place>=0;
+    Uint32 *w;
+
+    if(pack_fd<0 || n<=0) return false;
+    if(n>PACK_MOST) n=PACK_MOST;
+    memset(&now,0,sizeof now);
+    now.p.h.magic=PACK_MAGIC; now.p.h.assets=SA_ASSET_COUNT; now.p.h.table=stills_table();
+    now.p.h.turn=pack_place>=0 ? pack.p.h.turn+1 : 1;
+    snprintf(now.p.h.version,sizeof now.p.h.version,"%s",ZYPEROS_VERSION);
+    for(int i=0;i<n;i++) {
+        pack_item *p=&now.p.it[now.p.h.n];
+        const pack_item *was=NULL;
+        bool have=!valid(ids[i]);
+
+        for(Uint32 j=0;j<now.p.h.n;j++) if(now.p.it[j].id==ids[i]) have=true;
+        if(have) continue;
+        p->id=ids[i];
+        if(!still_file(root,ids[i],&p->size,&p->sum)) continue;
+        p->atlas=file_size(root,SA_ASSETS[ids[i]].atlas);
+        for(Uint32 j=0;pack_place>=0 && j<pack.p.h.n;j++) if(pack.p.it[j].id==ids[i]) was=&pack.p.it[j];
+        if(was && (was->size!=p->size || was->sum!=p->sum || was->atlas!=p->atlas)) {
+            /* Other drawings: none of these from here on */
+            __atomic_store_n(&pack_on,0,__ATOMIC_RELEASE);
+            was=NULL;
+        }
+        if(!was) same=false;
+        now.p.h.n++;
+    }
+    /* An icon with no pixels may have failed for a passing reason (memory, one
+     * bad read): a second try, one for a version, else each start made them all */
+    if(same && !pack.p.h.again)
+        for(Uint32 i=0;i<pack.p.h.n;i++) if(!pack.p.it[i].words) { same=false; now.p.h.again=1; }
+    if(same || !now.p.h.n) return false;
+    if(!(w=malloc((size_t)1<<19))) return false;
+    if(!put_at(pack_fd,&(pack_first){ 0 },4096,PACK_AT(k))) { free(w); return false; }
+    /* Every still first, then the poses while they fit: one shelf without its
+     * still and the picture before the card is there is not drawn at all */
+    for(Uint32 i=0;i<now.p.h.n;i++) {
+        pack_item *p=&now.p.it[i];
+        char path[2048];
+        SDL_Surface *raw, *c=NULL, *o=NULL;
+        bool ok;
+
+        snprintf(path,sizeof path,"%s/%s",root,SA_ASSETS[p->id].still);
+        if((raw=IMG_Load(path))) { c=SDL_ConvertSurfaceFormat(raw,SDL_PIXELFORMAT_ARGB8888,0); SDL_FreeSurface(raw); }
+        if((ok=c && c->w==(int)SA_STILL && c->h==(int)SA_STILL && (o=silhouette(c)))) {
+            p->at=(Uint32)at;
+            p->words=(Uint32)still_words(w,c,o);
+            ok=at+(off_t)p->words*4<=PACK_ROOM && put_at(pack_fd,w,(size_t)p->words*4,PACK_AT(k)+at);
+            if(ok) at+=((off_t)p->words*4+4095)&~(off_t)4095;
+        }
+        if(c) SDL_FreeSurface(c);
+        if(o) SDL_FreeSurface(o);
+        /* One that cannot be kept stays in the index with no pixels, so not
+         * every start makes all of them again for it (h.again) */
+        if(!ok) p->at=p->words=0;
+    }
+    for(Uint32 i=0;i<now.p.h.n;i++) {
+        pack_item *p=&now.p.it[i];
+        const sa_asset *a=&SA_ASSETS[p->id];
+        const off_t size=(off_t)a->cell*a->cell*4;
+        char path[2048];
+        SDL_Surface *raw, *big=NULL;
+
+        if(!p->words || !a->atlas || !*a->atlas || !a->cell || a->cell>512 || at+size>PACK_ROOM) continue;
+        snprintf(path,sizeof path,"%s/%s",root,a->atlas);
+        if((raw=IMG_Load(path))) { big=SDL_ConvertSurfaceFormat(raw,SDL_PIXELFORMAT_ARGB8888,0); SDL_FreeSurface(raw); }
+        if(big && big->w>=a->cell && big->h>=a->cell) {
+            p->pose=(Uint32)at;
+            p->cell=a->cell;
+            for(int y=0;y<a->cell && p->cell;y++)
+                if(!put_at(pack_fd,(Uint8 *)big->pixels+(size_t)y*big->pitch,(size_t)a->cell*4,PACK_AT(k)+at+(off_t)y*a->cell*4)) p->pose=p->cell=0;
+            at+=(size+4095)&~(off_t)4095;
+        }
+        if(big) SDL_FreeSurface(big);
+    }
+    free(w);
+    /* What is cut short has no head */
+    if(!now.p.h.n || fsync(pack_fd) || !put_at(pack_fd,&now,sizeof now,PACK_AT(k)) || fsync(pack_fd)) return false;
+    fprintf(stderr,"home: %u icons' pixels kept, %d KB\n",(unsigned)now.p.h.n,(int)(at/1024));
+    return true;
+}
+
 void home_prepare(home *h, SDL_Renderer *r, const char *root,
                   const home_item *items, int count, int cursor, uint32_t now)
 {
@@ -463,6 +916,7 @@ void home_prepare(home *h, SDL_Renderer *r, const char *root,
         for(int j=0;j<n;j++) if(wanted[j]==id) found=true;
         if(!found) wanted[n++]=id;
     }
+    if(home_stills_only && home_stills_keep && n>stills_most) n=stills_most;
     for(int j=0;j<HOME_STILLS;j++) {
         bool keep=false;
         for(int k=0;k<n;k++) if(h->still[j].asset == wanted[k]) keep=true;
@@ -494,9 +948,16 @@ void home_prepare(home *h, SDL_Renderer *r, const char *root,
         h->near[i]= side[i]==focus || (i && side[i]==side[0])
                   ? (home_texture){ .asset=-1 } : take_atlas(pool,1+HOME_NEAR,side[i]);
     for(int i=0;i<1+HOME_NEAR;i++) release(&pool[i]);
+    pack_pose(&h->atlas,r);
+    if(home_stills_only) return;
     for(int i=0;i<HOME_NEAR;i++) request(&h->near[i],r,root,true);
     /* Keep the active atlas last, so it is decoded first. */
     request(&h->atlas,r,root,true);
+}
+bool home_stills_in(const home *h)
+{
+    for(int i=0;i<HOME_STILLS;i++) if(valid(h->still[i].asset) && !h->still[i].done) return false;
+    return true;
 }
 static SDL_Texture *still(const home *h, int asset)
 { for(int i=0;i<HOME_STILLS;i++) if(h->still[i].asset==asset) return h->still[i].tex; return NULL; }
@@ -511,6 +972,24 @@ static unsigned frame_at(const sa_asset *a, uint32_t elapsed, uint32_t *wait)
         phase-=a->frames[i].ms;
     }
     return a->frames[0].tile;
+}
+/* A still's square over a name whose middle is at `mid`, moved sideways so
+ * that what stands there is the drawing's body (sa_asset's mid): Add your
+ * games' plus and sparks hang out at the right, and with its whole picture
+ * in the middle the cartridge stood left of its name. To the panel's nearest
+ * pixel, as many wide as it was. */
+static SDL_FRect on_body(const home_item *item, SDL_FRect st, float mid)
+{
+    const int id = asset_for(item->key);
+    const float k = ds_focus_k();
+    int l, wide;
+
+    if (!valid(id) || SA_ASSETS[id].mid * 2 == SA_ASSETS[id].cell) return st;
+    wide = fg_px(st.x + st.w, k) - fg_px(st.x, k);
+    l = fg_px(mid - st.w * SA_ASSETS[id].mid / SA_ASSETS[id].cell, k);
+    st.x = (float)fg_unit(l, k);
+    st.w = fg_unit(l + wide, k) - st.x;
+    return st;
 }
 static void sprite(home *h, SDL_Renderer *r, const home_item *item,
                    SDL_FRect dst, bool active, uint32_t phase, uint32_t *wait, float opacity)
@@ -552,9 +1031,8 @@ static void sprite(home *h, SDL_Renderer *r, const home_item *item,
     }
 }
 /* A system's still lifted (Highlight, src/ds/focus.h): its own soft shadow
- * under `dst`, `lift` deep, at `k` of its strength. Beard: leaning a third
- * of the way to the accent's ink, a little under the machine; Salt &
- * Pepper: a light in the accent round it. */
+ * under `dst`, `lift` deep, at `k` of its strength. Light: leaning a third
+ * of the way to the accent's ink, a little under the machine; Dark: a light in the accent round it. */
 static void sprite_shade(const home *h, SDL_Renderer *r, const home_item *item, SDL_FRect dst,
                          int lift, float k)
 {
@@ -619,14 +1097,30 @@ static int home_foot_keys(SDL_Renderer *r, home_layout layout, int x)
     page_hint(r,"START",next,sx,canvas_foot_y(),false,false);
     return sx+page_hint_width("START",next,false);
 }
-/* The place ("7 / 9", w wide) in the middle of the foot, or keyhints' gap
- * right of the keys where a long word would meet it there (Italian's "In
- * evidenza" by the Grid's "12 / 21") */
-static int home_foot_mid(int keys_end, int w)
+/* SELECT's hint at the foot's right end, `margin` from the edge: Quick
+ * Settings opens on every card */
+static int home_foot_select_x(int margin)
 {
-    int mid=ZYPEROS_SCREEN_W/2;
+    return ZYPEROS_SCREEN_W-margin-page_hint_width("SELECT",T(S_QUICK_NAME),false);
+}
+static void home_foot_select(SDL_Renderer *r, int margin)
+{
+    page_hint(r,"SELECT",T(S_QUICK_NAME),home_foot_select_x(margin),canvas_foot_y(),false,false);
+}
+/* The middle of the place ("7 / 9", w wide) at the foot, between the keys at
+ * its left, which end at keys_end, and the one at its right, which starts at
+ * right: the screen's middle where keyhints' gap is free at both sides, else
+ * beside the keys that would meet it (Italian's "In evidenza" by the Grid's
+ * "12 / 21"), else the middle of the room between them (Portuguese's words
+ * at both ends). -1, and no place, where the room has not half the gap at
+ * each side. */
+static int home_foot_mid(int keys_end, int right, int w)
+{
+    int lo=keys_end+DS_HINTS_GAP+(w+1)/2, hi=right-DS_HINTS_GAP-(w+1)/2, mid=ZYPEROS_SCREEN_W/2;
 
-    return mid-w/2<keys_end+DS_HINTS_GAP ? keys_end+DS_HINTS_GAP+(w+1)/2 : mid;
+    if(right-keys_end<w+DS_HINTS_GAP) return -1;
+    if(lo>hi) return (keys_end+right)/2;
+    return mid<lo ? lo : mid>hi ? hi : mid;
 }
 /* These draws alter only the draw color/blend. Targets, scale, viewport and
  * clipping stay untouched, including when a menu draws the home into a target. */
@@ -652,6 +1146,9 @@ static void restore_state(SDL_Renderer *r,draw_state s)
  * name HOME_GALLERY_NAME under the underline's top. */
 #define HOME_MARGIN        DS_MARGIN                  /* 64 */
 #define HOME_TOP           (DS_HEADER + DS_SECTION)   /* the content under the top bar (96) */
+/* The words at the home's foot, drawn once so that their pixels are there */
+void home_texts_ahead(SDL_Renderer *r, home_layout layout) { home_foot_keys(r,layout,HOME_MARGIN); }
+
 /* The still, its name and the row (or the gallery) are one piece: on a
  * canvas taller than 768 it goes to the room's middle (canvas_row_y), the top
  * bar and the foot keeping to their edges */
@@ -668,7 +1165,6 @@ static void restore_state(SDL_Renderer *r,draw_state s)
 #define HOME_GALLERY_STILL 384    /* 1.5 times its 256 cell */
 #define HOME_GALLERY_DOWN  24
 #define HOME_GALLERY_NAME  50
-#define HOME_SELECT_X      (ZYPEROS_SCREEN_W-240) /* SELECT's hint on the foot (Spotlight) */
 #define HOME_GALLERY_A_X   (ZYPEROS_SCREEN_W-256) /* the gallery's A, kept there while it ends by the inset */
 /* The cover's still, by the canvas's right edge (src/canvas.h) */
 static inline SDL_FRect home_focus(void)
@@ -682,6 +1178,17 @@ static inline SDL_FRect home_focus(void)
 #define HOME_ROW_Y       ((int)(FOCUS.y+FOCUS.h)+HOME_ROW_UNDER)          /* 600 */
 #define HOME_GALLERY_Y   (HOME_PIECE_TOP+HOME_GALLERY_DOWN+HOME_GALLERY_STILL/2) /* 312 */
 
+/* The row's sprites either side of the focused one (canvas_row_half): three
+ * on a 4:3 canvas, five on the Smart Pro's 1624. The gallery has the same
+ * seats and draws those its canvas has room for: one either side on 4:3, two
+ * on 16:9, where they reach the edges. */
+#define HOME_ROW_SIDE 112         /* a neighbour's side in the row */
+static int home_row_half(void)
+{
+    int n=canvas_row_half(HOME_ROW_PITCH,HOME_ROW_PITCH,HOME_ROW_SIDE,ROW_HALF);
+    return n<ROW_HALF_MAX?n:ROW_HALF_MAX;
+}
+
 /* The row's sprites as home_draw draws them, in its order: the others, then
  * the cursor's over them */
 typedef struct { int item; SDL_FRect dst; bool active; float alpha; } row_draw;
@@ -694,9 +1201,9 @@ static int row_draws(const home *h,bool gallery,int count,int cursor,uint32_t no
         int i=slots[k].item;
         if((i==cursor)!=(pass==1) || i<0 || i>=count) continue;
         float d=slots[k].offset;
-        if(fabsf(d)>4.5f) continue;
+        if(fabsf(d)>row_edge(&h->motion)) continue;
         float focus=fmaxf(0,1-fabsf(d));
-        float size=gallery ? 208+176*focus : 112+16*focus;
+        float size=gallery ? 208+176*focus : HOME_ROW_SIDE+16*focus;
         float x=HOME_MID_X+d*(gallery?HOME_GALLERY_PITCH:HOME_ROW_PITCH);
         /* Gallery's focused sprite is 384 (1.5x its 256 cell) at 120..504: its
          * underline sits 8 under it and the title 22 under that (review P2). */
@@ -706,6 +1213,11 @@ static int row_draws(const home *h,bool gallery,int count,int cursor,uint32_t no
                              gallery && i==cursor, slots[k].alpha };
     }
     return n;
+}
+
+void home_stills_first(home_layout layout)
+{
+    stills_most = layout==HOME_GRID ? HOME_STILLS : 1+2*home_row_half();
 }
 
 static SDL_Rect content_rect(const home *h)
@@ -847,6 +1359,8 @@ static void row_paint(home *h,SDL_Renderer *r,const home_item *items,const row_d
         float f=gallery?(d.w-208)/176.0f:(d.w-112)/16.0f, a=row[k].alpha;
         if(f<0) f=0;
         if(f>1) f=1;
+        /* the gallery's name is under the focused still, in its middle */
+        if(gallery) d=on_body(&items[row[k].item],d,d.x+d.w/2);
         if(marks.lift==DS_FOCUS_LIFT_HIGH) { d.y-=8*f; sprite_shade(h,r,&items[row[k].item],d,marks.lift,f); }
         if(marks.focus==LOOK_FOCUS_NONE) a*=.6f+.4f*f;
         sprite(h,r,&items[row[k].item],d,row[k].active,phase,wait,a);
@@ -1006,10 +1520,22 @@ uint32_t home_draw_focus(home *h,SDL_Renderer *r,const home_item *items,int coun
 #define HG_BAND_TOP (592 + canvas_more_h())   /* the band keeps to the foot; the grid takes the room */
 #define HG_TILE_PAD 8        /* the focus's tile round its cell and its underline */
 
-gh_geom home_grid_geom(int count)
+gh_geom home_grid_geom(const home *h, int count)
 {
-    return gh_layout(count, HG_MARGIN, HG_TOP, ZYPEROS_SCREEN_W - 2 * HG_MARGIN,
-                     HG_FOOT - HG_TOP, DS_GRID_GAP);
+    return gh_layout_at(count, HG_MARGIN, HG_TOP, ZYPEROS_SCREEN_W - 2 * HG_MARGIN,
+                        HG_FOOT - HG_TOP, DS_GRID_GAP, h->zoom);
+}
+
+/* A tile's name in a cell `cw` wide. Add your games is words, and in the
+ * smaller cells wider than its place at the least type: its short name
+ * there. The band has the whole one. */
+static const char *hg_label(const home_item *item, int cw)
+{
+    const char *name = home_label(item->key, item->name);
+
+    if (item->key && !strcmp(item->key, "ADD") &&
+        ui_text_width(page_font(PAGE_CHROME), name) > cw + DS_GRID_GAP - 8) return T(S_STARTER_ADD_SHORT);
+    return name;
 }
 
 /* A name's face by its type (GH_NAME_*): chrome, support or meta */
@@ -1030,6 +1556,38 @@ static int hg_window(const gh_geom *g, int cursor, int top)
     if (top > last) top = last;
     if (top < 0) top = 0;
     return top;
+}
+
+/* L2 and R2 (home_grid_zoom): the grid drawn last grows or shrinks into the
+ * new one about the focused system, in ms.move on out, as Album's pictures
+ * and the shelf Grid's covers do (src/gamegrid.c's zoom_to). A size turned
+ * again on the way goes on from where the tiles are. */
+bool home_grid_zoom(home *h, int count, int dir, uint32_t now)
+{
+    const int n = count < HOME_STILLS ? count : HOME_STILLS;
+    const int zoom = gh_zoom_step(count, ZYPEROS_SCREEN_W - 2 * HG_MARGIN, DS_GRID_GAP, h->zoom, dir);
+    const int cur = h->grid_cursor;
+
+    if (zoom < 0) return false;
+    h->zoom = zoom;
+    h->zooming = h->grid_live && !h->grid_gliding && h->grid_was_n == n && cur >= 0 && cur < n;
+    if (h->zooming) {
+        h->zoom_from = h->grid_was[cur];
+        h->zoom_on = cur;
+        h->zoom_clip = h->grid_clip;
+        h->zoom_at = now;
+        h->zoom_new = true;
+    }
+    return true;
+}
+
+/* The window of a new size: the focused system's row as near to where it
+ * stood as the rows there are allow */
+static int hg_zoom_window(const home *h, const gh_geom *g, int cursor)
+{
+    const int row = (int)lroundf((h->zoom_from.y - g->y) / (g->ch + g->gap)), top = cursor / g->cols - row;
+
+    return hg_window(g, cursor, top < 0 ? 0 : top);
 }
 
 static float hg_eased(float from, float to, uint32_t since, int ms)
@@ -1059,8 +1617,9 @@ static void hg_follow(home *h, const gh_geom *g, int cursor, uint32_t now)
     gh_cell(g, cursor, &x, &y);
     if (h->grid_cols != g->cols || h->grid_n != g->n || h->grid_still != g->still ||
         h->grid_cursor < 0 || h->grid_cursor >= g->n) {
-        int t = hg_window(g, cursor, -1);
+        int t = h->zoom_new ? hg_zoom_window(h, g, cursor) : hg_window(g, cursor, -1);
 
+        h->zoom_new = false;
         h->grid_cols = g->cols;
         h->grid_n = g->n;
         h->grid_still = g->still;
@@ -1188,15 +1747,30 @@ static void hg_focus(home *h, SDL_Renderer *r, const SDL_FRect *cell, float stil
     }
 }
 
-/* One tile: its still `s` square in the middle of its cell, `cw` wide at
+/* The focus's growth of a still (ds_focus_tile), its body over the name's
+ * middle at `mid` at both ends of it and so all the way */
+static SDL_FRect hg_still(const home_item *item, SDL_FRect cell, float mid, const ds_focus_marks *m, float w)
+{
+    const SDL_FRect a = on_body(item, cell, mid);
+    SDL_FRect b;
+
+    if (w <= 0) return a;
+    b = on_body(item, ds_focus_tile(cell, m, 1), mid);
+    if (w >= 1) return b;
+    return (SDL_FRect){ a.x + (b.x - a.x) * w, a.y + (b.y - a.y) * w,
+                        a.w + (b.w - a.w) * w, a.h + (b.h - a.h) * w };
+}
+
+/* One tile: its still `s` square, its body in the middle of its cell, `cw` wide at
  * (x, y), and its name under it in `font`, `alpha` of it. `w` is its weight
  * in the focus's glide: the still grows to Highlight's size on whole pixels
  * and rises on its own shadow with it, the name follows the still's foot
  * and turns from **text-soft** to **text**, and a tile out of focus steps
- * back (src/ds/focus.h). */
+ * back (src/ds/focus.h). While the grid changes size (`come` under 1) its
+ * name is set for the cell it is going to, `room` wide, and comes in. */
 static void hg_tile(home *h, SDL_Renderer *r, const home_item *item, const char *name,
-                    TTF_Font *font, int box, float x, float y, float s, float cw, bool focus,
-                    float w, const ds_focus_marks *m, float alpha, uint32_t phase, uint32_t *wait)
+                    TTF_Font *font, int box, float x, float y, float s, float cw, int room, bool focus,
+                    float w, const ds_focus_marks *m, float alpha, float come, uint32_t phase, uint32_t *wait)
 {
     char fit[64];
     SDL_Color c = UI_TEXT, soft = UI_TEXT_SOFT;
@@ -1206,15 +1780,19 @@ static void hg_tile(home *h, SDL_Renderer *r, const home_item *item, const char 
 
     if (alpha <= 0) return;
     sm.ring = sm.bar = false;
-    st = ds_focus_tile((SDL_FRect){ roundf(cx - s / 2.0f), y, s, s }, &sm, w);
+    st = hg_still(item, (SDL_FRect){ roundf(cx - s / 2.0f), y, s, s }, cx, &sm, w);
+    /* A name of words, Add your games, is longer than a console's: a type
+     * down until it is whole */
+    if (ui_text_width(font, name) > room + DS_GRID_GAP - 8 && font == ui_font(UI_F_META)) font = page_font(PAGE_META);
+    if (ui_text_width(font, name) > room + DS_GRID_GAP - 8) font = page_font(PAGE_CHROME);
     alpha *= fg_dim_still(w);
     sprite_shade(h, r, item, st, m->lift, w * alpha);
     sprite(h, r, item, st, focus, phase, wait, alpha);
-    ui_fit_text(font, name, fit, sizeof fit, (int)cw + DS_GRID_GAP - 8);
+    ui_fit_text(font, name, fit, sizeof fit, room + DS_GRID_GAP - 8);
     c.r = (Uint8)lroundf(soft.r + (c.r - soft.r) * w);
     c.g = (Uint8)lroundf(soft.g + (c.g - soft.g) * w);
     c.b = (Uint8)lroundf(soft.b + (c.b - soft.b) * w);
-    c.a = (Uint8)lroundf(255 * alpha);
+    c.a = (Uint8)lroundf(255 * alpha * come);
     ui_text(r, font, fit, (int)lroundf(cx),
             ui_cap_y(font, (int)lroundf(st.y + st.h) + GH_NAME_GAP + box / 2), 0, c);
 }
@@ -1223,14 +1801,14 @@ static uint32_t home_grid_draw(home *h, SDL_Renderer *r, const home_item *items,
                                int cursor, const char *count_label, const char *open_label,
                                uint32_t now, uint32_t phase, uint32_t *wait)
 {
-    gh_geom g = home_grid_geom(count);
+    gh_geom g = home_grid_geom(h, count);
     const ds_focus_marks marks = ds_focus_marks_of(DS_FOCUS_STILL);
     TTF_Font *label = hg_name_font(g.name), *title = page_font(PAGE_GAME_TITLE);
     TTF_Font *meta = page_font(PAGE_META);
     int pitch = g.ch + g.gap, n = count < HOME_STILLS ? count : HOME_STILLS;
 
     if (cursor >= n) cursor = n - 1;
-    float top, fx, fy, k = 1, fade = 1;
+    float top, fx, fy, k = 1, fade = 1, left = 0, z = 1;
     bool gliding;
     SDL_FRect focus;
     SDL_Rect clip;
@@ -1247,7 +1825,9 @@ static uint32_t home_grid_draw(home *h, SDL_Renderer *r, const home_item *items,
         fx = hg_eased(h->grid_fx, (float)x, hg_since(h, now), DS_MS_QUICK);
         fy = hg_eased(h->grid_fy, (float)y, hg_since(h, now), DS_MS_QUICK);
     }
-    if (hg_since(h, now) < DS_MS_MOVE || (gliding && !h->grid_held)) *wait = 0;
+    if (gliding || h->zoom_on >= n || now - h->zoom_at >= DS_MS_MOVE) h->zooming = false;
+    if (h->zooming) left = 1 - ds_out((float)(now - h->zoom_at) / DS_MS_MOVE);
+    if (hg_since(h, now) < DS_MS_MOVE || h->zooming || (gliding && !h->grid_held)) *wait = 0;
 
     /* Each tile where it is now: its cell, or on its way there from the
      * grid drawn before */
@@ -1269,6 +1849,21 @@ static uint32_t home_grid_draw(home *h, SDL_Renderer *r, const home_item *items,
     }
     focus = gliding ? (SDL_FRect){ at[cursor].x, at[cursor].y, at[cursor].cw, at[cursor].ch }
                     : (SDL_FRect){ fx, fy - top * pitch, (float)g.cw, (float)g.ch };
+    /* ...or the whole new grid at the size of the one before, coming to its
+     * own about the system in focus when the size was turned */
+    if (h->zooming) {
+        const home_tile *f = &h->zoom_from;
+        const float bx = at[h->zoom_on].x + g.cw / 2.0f, by = at[h->zoom_on].y;
+        const float cx = bx + left * (f->x + f->cw / 2 - bx), cy = by + left * (f->y - by);
+
+        z = 1 + left * (f->s / g.still - 1);
+        for (int i = 0; i < n; i++) {
+            at[i].x = cx + (at[i].x - bx) * z;
+            at[i].y = cy + (at[i].y - by) * z;
+            at[i].s *= z; at[i].cw *= z; at[i].ch *= z;
+        }
+        focus = (SDL_FRect){ cx + (focus.x - bx) * z, cy + (focus.y - by) * z, focus.w * z, focus.h * z };
+    }
 
     /* The window of rows: a gap round the rows in sight, from the foot of
      * the row above to the top of the row below, so the focus's marks have
@@ -1277,9 +1872,20 @@ static uint32_t home_grid_draw(home *h, SDL_Renderer *r, const home_item *items,
      * another gap round it for its blur. A grid with every row in sight is
      * not cut. */
     clip = (SDL_Rect){ 0, g.y - g.gap, ZYPEROS_SCREEN_W, (g.win - 1) * pitch + g.ch + 2 * g.gap };
-    if (g.rows > g.win)
+    /* While the size changes it opens or closes from the one before, so no
+     * row is whole one frame and cut the next, and the tiles that come and
+     * go at the sides keep clear of the edges and the rail */
+    if (h->zooming) {
+        clip.x = HG_MARGIN - g.gap;
+        clip.w = ZYPEROS_SCREEN_W - 2 * clip.x;
+        clip.y += (int)lroundf(left * (h->zoom_clip.y - clip.y));
+        clip.h += (int)lroundf(left * (h->zoom_clip.h - clip.h));
+    }
+    h->grid_clip = clip;
+    const bool cut = g.rows > g.win || h->zooming;
+    if (cut)
         SDL_RenderSetClipRect(r, &(SDL_Rect){ clip.x, clip.y - g.gap, clip.w, clip.h + 2 * g.gap });
-    hg_focus(h, r, &focus, (float)g.still, g.box, &marks, false, g.rows > g.win ? &clip : NULL);
+    hg_focus(h, r, &focus, g.still * z, g.box, &marks, false, cut ? &clip : NULL);
     /* A system that left fades out where it was */
     if (gliding)
         for (int j = 0; j < h->grid_from_n; j++) {
@@ -1290,25 +1896,26 @@ static uint32_t home_grid_draw(home *h, SDL_Renderer *r, const home_item *items,
             if (kept) continue;
             hg_tile(h, r, &(home_item){ f->key, f->name, f->accent }, f->name, hg_name_font(f->font),
                     f->font == GH_NAME_META ? 40 : f->font == GH_NAME_SUPPORT ? 36 : 28,
-                    f->x, f->y, f->s, f->cw, false, 0, &marks, 1 - fade, phase, wait);
+                    f->x, f->y, f->s, f->cw, (int)f->cw, false, 0, &marks, 1 - fade, 1, phase, wait);
         }
     for (int i = 0; i < n; i++) {
-        const char *name = home_label(items[i].key, items[i].name);
+        const char *name = hg_label(&items[i], g.cw);
         float alpha = gliding && h->grid_map[i] < 0 ? k : 1;
 
         if (at[i].y >= clip.y + clip.h || at[i].y + at[i].ch <= clip.y) continue;
         hg_tile(h, r, &items[i], name, label, g.box, at[i].x, at[i].y, at[i].s, at[i].cw,
+                h->zooming ? g.cw : (int)at[i].cw,
                 i == cursor, gliding ? (i == cursor ? 1.0f : 0.0f) : ds_focus_weight(&h->grid_w, i, cursor, hg_since(h, now)),
-                &marks, alpha, phase, wait);
+                &marks, alpha, 1 - left, phase, wait);
     }
-    hg_focus(h, r, &focus, (float)g.still, g.box, &marks, true, NULL);
+    hg_focus(h, r, &focus, g.still * z, g.box, &marks, true, NULL);
     SDL_RenderSetClipRect(r, NULL);
     /* What it drew, for a glide when the systems change */
     for (int i = 0; i < n; i++) {
         home_tile *w = &h->grid_was[i];
 
         snprintf(w->key, sizeof w->key, "%s", items[i].key ? items[i].key : "");
-        snprintf(w->name, sizeof w->name, "%s", home_label(items[i].key, items[i].name));
+        snprintf(w->name, sizeof w->name, "%s", hg_label(&items[i], g.cw));
         w->accent = items[i].accent;
         w->x = at[i].x; w->y = at[i].y; w->s = at[i].s; w->cw = at[i].cw; w->ch = at[i].ch;
         w->font = g.name;
@@ -1347,19 +1954,17 @@ static uint32_t home_grid_draw(home *h, SDL_Renderer *r, const home_item *items,
         ui_text(r, meta, count_label ? count_label : "", HG_MARGIN, ui_cap_y(meta, fy2), -1, UI_TEXT_DIM);
     }
     /* The foot, as Spotlight's: MENU and START at the left, the place in
-     * the middle, SELECT at the right when MP4 has something to play (h->mp4),
+     * the middle, SELECT at the right,
      * on the one foot (DS_FOOT_Y, the shelf grid's) */
-    {
+    if (!h->covered) {
         char index[32];
         int end = home_foot_keys(r, HOME_GRID, HG_MARGIN);
         TTF_Font *chrome = page_font(PAGE_CHROME);
 
         snprintf(index, sizeof index, "%d / %d", cursor + 1, count);
-        ui_text_tabular(r, chrome, index, home_foot_mid(end, ui_text_tabular_width(chrome, index)),
-                        ui_cap_y(chrome, canvas_foot_y()), 0, UI_TEXT_DIM);
-        if (h->mp4)
-            page_hint(r, "SELECT", "MP4", ZYPEROS_SCREEN_W - HG_MARGIN - page_hint_width("SELECT", "MP4", false),
-                      canvas_foot_y(), false, false);
+        end = home_foot_mid(end, home_foot_select_x(HG_MARGIN), ui_text_tabular_width(chrome, index));
+        if (end >= 0) ui_text_tabular(r, chrome, index, end, ui_cap_y(chrome, canvas_foot_y()), 0, UI_TEXT_DIM);
+        home_foot_select(r, HG_MARGIN);
     }
     return *wait;
 }
@@ -1429,29 +2034,39 @@ uint32_t home_draw(home *h,SDL_Renderer *r,home_layout layout,
     int title_x=gallery?HOME_MID_X:HOME_MARGIN+HOME_TEXT_IN,
         title_y=gallery?under_y+HOME_GALLERY_NAME:HOME_STILL_MID_Y-HOME_LINE;
     /* Unknown tags are fitted only as a last resort; configured labels use title size. */
-    char fitted[128]; ui_fit_text(ui_font(UI_F_TITLE),label,fitted,sizeof fitted,gallery?880:440);
-    ui_text(r,ui_font(UI_F_TITLE),fitted,title_x,ui_cap_y(ui_font(UI_F_TITLE),title_y),gallery?0:-1,
+    /* Words in the title's place, Add your games, take the size under it when
+     * they are wider than its room, so none is cut. */
+    TTF_Font *ft=ui_font(UI_F_TITLE);
+    if(ui_text_width(ft,label)>(gallery?880:440)) ft=page_font(PAGE_GAME_TITLE);
+    char fitted[128]; ui_fit_text(ft,label,fitted,sizeof fitted,gallery?880:440);
+    ui_text(r,ft,fitted,title_x,ui_cap_y(ft,title_y),gallery?0:-1,
             ui_fade(UI_TEXT,came));
     ui_text(r,page_font(PAGE_META),count_label?count_label:"",title_x,
             ui_cap_y(page_font(PAGE_META),title_y+HOME_LINE),gallery?0:-1,ui_fade(UI_TEXT_DIM,came));
     /* Bar's bar where the underline always was: a pill, on whole pixels */
     if(marks.bar) ds_focus_bar(r,(SDL_FRect){HOME_MID_X-64,(float)under_y-8,128,0},255);
-    char index[32]; snprintf(index,sizeof index,"%d / %d",cursor+1,count);
-    int keys_end=home_foot_keys(r,layout,HOME_MARGIN);
-    ui_text(r,page_font(PAGE_CHROME),index,home_foot_mid(keys_end,ui_text_width(page_font(PAGE_CHROME),index)),
-            ui_cap_y(page_font(PAGE_CHROME),canvas_foot_y()),0,UI_TEXT_DIM);   /* on the hints' line */
-    /* SELECT only when MP4 has something to play (home.mp4) */
-    if(!gallery && h->mp4) page_hint(r,"SELECT","MP4",HOME_SELECT_X,canvas_foot_y(),false,false);
-    /* The gallery's A hint starts at 768 and keeps there while it ends by 1000;
-     * a longer label (the pseudo-locale's) slides left to end there instead of
-     * running off the screen */
-    const char *open=open_label?open_label:T(S_HOME_OPEN_GAMES);
-    int open_x=gallery?HOME_GALLERY_A_X:HOME_MARGIN+HOME_TEXT_IN;
-    if(gallery) {
-        int total=ui_button_width("A",40)+12+ui_text_width(page_font(PAGE_ACTION),open);
-        if(open_x+total>ZYPEROS_SCREEN_W-DS_INSET) open_x=ZYPEROS_SCREEN_W-DS_INSET-total;
+    /* A menu supplies its own keys. The shelf's would peek out below it. */
+    if(!h->covered) {
+        char index[32]; snprintf(index,sizeof index,"%d / %d",cursor+1,count);
+        int keys_end=home_foot_keys(r,layout,HOME_MARGIN);
+        /* The gallery's right end is A's */
+        if(!gallery) home_foot_select(r,HOME_MARGIN);
+        /* The gallery's A hint starts at 768 and keeps there while it ends by 1000;
+         * a longer label (the pseudo-locale's) slides left to end there instead of
+         * running off the screen */
+        const char *open=open_label?open_label:T(S_HOME_OPEN_GAMES);
+        int open_x=gallery?HOME_GALLERY_A_X:HOME_MARGIN+HOME_TEXT_IN;
+        if(gallery) {
+            int total=ui_button_width("A",40)+12+ui_text_width(page_font(PAGE_ACTION),open);
+            if(open_x+total>ZYPEROS_SCREEN_W-DS_INSET) open_x=ZYPEROS_SCREEN_W-DS_INSET-total;
+        }
+        /* On the hints' line, clear of the gallery's A or SELECT at its right */
+        int index_x=home_foot_mid(keys_end,gallery?open_x:home_foot_select_x(HOME_MARGIN),
+                                  ui_text_width(page_font(PAGE_CHROME),index));
+        if(index_x>=0) ui_text(r,page_font(PAGE_CHROME),index,index_x,
+                               ui_cap_y(page_font(PAGE_CHROME),canvas_foot_y()),0,UI_TEXT_DIM);
+        page_hint(r,"A",open,open_x,gallery?canvas_foot_y():HOME_STILL_MID_Y+HOME_A_DOWN,true,false);
     }
-    page_hint(r,"A",open,open_x,gallery?canvas_foot_y():HOME_STILL_MID_Y+HOME_A_DOWN,true,false);
     if(animate && row_moving(&h->motion,now)) wait=0;
     if(!animate) wait=UINT32_MAX;
     restore_state(r,saved);

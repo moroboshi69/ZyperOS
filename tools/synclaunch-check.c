@@ -23,7 +23,14 @@
  *     it (neither version has the other's change): its conflict copy is on
  *     its way, so the start holds until it is on the card, then goes on;
  *     the Brick gone first, nothing holds; the save come with the Brick's
- *     change in it, nothing holds.
+ *     change in it, nothing holds;
+ *   - a question of the start not answered, or answered half, says
+ *     nothing: the start is Checking and asks again, one that holds goes on
+ *     holding, and with the Brick gone nothing holds;
+ *   - a newer save known to be on its way holds the start for as long as it
+ *     is, also while another question gets no answer;
+ *   - no answer for 6 s ends either wait and the game starts; with the
+ *     Wi-Fi off, Sync off or Syncthing gone there is no wait.
  *
  *   - a start asked while the folders of the game before are scanned, each
  *     scan slow: answered before they are all done, and the others asked
@@ -46,6 +53,7 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -70,7 +78,7 @@ unsigned plat_now_ms(void)
 	return (unsigned)(ts.tv_sec * 1000u + ts.tv_nsec / 1000000u);
 }
 
-long plat_spawn_detached_pid(char *const argv[], const char *const envkv[], const char *workdir)
+long plat_spawn_own(char *const argv[], const char *const envkv[], const char *workdir)
 {
 	char *env[256];
 	int n = 0, k;
@@ -78,7 +86,7 @@ long plat_spawn_detached_pid(char *const argv[], const char *const envkv[], cons
 	for (k = 0; envkv && envkv[k] && n < 200; k++) env[n++] = (char *)envkv[k];
 	for (k = 0; environ[k] && n < 255; k++) env[n++] = environ[k];
 	env[n] = NULL;
-	return spawn_detached(argv, env, workdir);
+	return spawn_own(argv, env, workdir);
 }
 
 bool wifi_remember(const char *ssid, const char *key_mgmt, const char *psk)
@@ -512,6 +520,104 @@ int main(int argc, char **argv)
 		CHECK(answer == 0, "the Brick's save came (this one's version has its change): the start goes on (answer %d)",
 		      answer);
 		syncd_fetch_done();
+
+		/* Syncthing too busy to answer: not known is never "nothing on its
+		 * way". The save's question first, then answered */
+#define COMING(seq) "\"incoming\": {\"folder\": \"zyperos-saves-genesis\", \"file\": \"" SAVE "\", \"from\": \"" PEER \
+		    "\", \"seq\": " seq "}"
+#define KEPT(n) "\"kept\": {\"folder\": \"zyperos-saves-genesis\", \"file\": \"" SAVE "\", \"version\": [{\"id\": \"A\"," \
+		" \"value\": " n "}]}"
+#define ON "\"connected\": [\"" PEER "\"]"
+		world("{" PEER_WORLD ", " ON ", " COMING("19") ", \"unanswered\": [\"/rest/db/file\"]}");
+		pass(300);
+		from[0] = '\0';
+		answer = keep_asking(600, 2, from, sizeof from);
+		CHECK(answer == 2 && !strcmp(from, "Brick 0C11"), "a newer save, its question not answered: the start holds, "
+		      "Checking the Brick (answer %d, from \"%s\")", answer, from);
+		world("{" PEER_WORLD ", " ON ", " COMING("19") "}");
+		answer = keep_asking(800, 1, from, sizeof from);
+		CHECK(answer == 1, "answered now: the newer save, the start holds for it (answer %d)", answer);
+		/* The connections not answered: the Brick is not away */
+		world("{" PEER_WORLD ", " ON ", " COMING("19") ", \"unanswered\": [\"/rest/system/connections\"]}");
+		answer = keep_asking(800, 1, from, sizeof from);
+		CHECK(answer == 1, "the connections not answered: the Brick still counts, the start holds (answer %d)", answer);
+		/* This one's own kept, and nothing answered about it for a while:
+		 * the copy waited for is not forgotten */
+		world("{" PEER_WORLD ", " ON ", " KEPT("4") ", \"unanswered\": [\"/rest/db/file\"]}");
+		answer = keep_asking(800, 1, from, sizeof from);
+		CHECK(answer == 1, "made apart, its question not answered: the start goes on holding (answer %d)", answer);
+		world("{" PEER_WORLD ", " ON ", " KEPT("4") "}");
+		answer = keep_asking(800, 1, from, sizeof from);
+		CHECK(answer == 1, "answered now: its conflict copy is on its way, the start holds (answer %d)", answer);
+		/* The Brick gone: nobody to wait for, answered or not */
+		world("{" PEER_WORLD ", " KEPT("4") ", \"unanswered\": [\"/rest/db/file\"]}");
+		pass(300);
+		syncd_fetch_done();
+		answer = keep_asking(800, 0, from, sizeof from);
+		printf("synclaunch-check: %-38s answer %d\n", "not answered, the Brick gone", answer);
+		CHECK(answer == 0, "not answered, and the Brick gone: the start goes on (answer %d)", answer);
+		syncd_fetch_done();
+		/* Half an answer, then nothing more: not an answer either */
+		world("{" PEER_WORLD ", " ON ", " COMING("21") ", \"cut\": [\"/rest/db/file\"]}");
+		pass(300);
+		s = start_game("half an answer");
+		CHECK(s.answer == 2, "half an answer: the start holds, Checking the Brick (answer %d)", s.answer);
+		/* The newer save is known to be on its way, and another question
+		 * is never answered: no silence, so the hold has no end of its own */
+		{
+			unsigned t0;
+
+			world("{" PEER_WORLD ", " ON ", " COMING("22") ", \"unanswered\": [\"/rest/stats/device\"]}");
+			pass(300);
+			t0 = plat_now_ms();
+			while ((answer = keep_asking(100, 1, from, sizeof from)) != 0 && plat_now_ms() - t0 < 9000) { }
+			CHECK(answer == 1, "a newer save on its way, the devices' times not answered: the start holds past 6 s "
+			      "(answer %d after %u ms)", answer, plat_now_ms() - t0);
+			world("{" PEER_WORLD ", " ON "}");
+			answer = keep_asking(800, 0, from, sizeof from);
+			CHECK(answer == 0, "that save is here: the start goes on (answer %d)", answer);
+			syncd_fetch_done();
+		}
+		/* No answer at all, each question waited to its end: the start
+		 * goes on by itself, from nothing known and from a hold */
+		for (int held = 0; held < 2; held++) {
+			unsigned t0, ms;
+
+			world("{" PEER_WORLD ", " ON ", " COMING("23") "}");
+			pass(300);
+			if (held) {
+				answer = keep_asking(800, 1, from, sizeof from);
+				CHECK(answer == 1, "a newer save: the start holds for it (answer %d)", answer);
+			}
+			world("{" PEER_WORLD ", " ON ", " COMING("23") ", \"cut\": [\"/rest/\"]}");
+			t0 = plat_now_ms();
+			do {
+				int pct;
+
+				answer = syncd_fetching("Genesis", GAME, GAME ".zip", "", from, sizeof from, &pct);
+				syncd_tick(&facts, plat_now_ms());
+				usleep(16000);
+			} while (answer != 0 && plat_now_ms() - t0 < 15000);
+			ms = plat_now_ms() - t0;
+			syncd_fetch_done();
+			printf("synclaunch-check: %-38s answer %d after %4u ms\n", held ? "no answer more, in a hold" : "no answer at all",
+			       answer, ms);
+			CHECK(answer == 0 && ms > 4000 && ms < 8000, "%s: the start goes on after 6 s (answer %d after %u ms)",
+			      held ? "no answer more, in a hold" : "no answer at all", answer, ms);
+		}
+		world("{" PEER_WORLD ", " ON ", " COMING("23") "}");
+		pass(2500);
+		answer = keep_asking(800, 1, from, sizeof from);
+		CHECK(answer == 1, "answering again: a start holds for the newer save (answer %d)", answer);
+		syncd_fetch_done();
+		/* The Wi-Fi off: no wait */
+		facts.network = facts.radio = false;
+		pass(300);
+		s = start_game("Wi-Fi off");
+		CHECK(s.answer == 0 && s.ms < 100, "Wi-Fi off: no wait (answer %d after %u ms)", s.answer, s.ms);
+		facts.network = facts.radio = true;
+		pass(1500);
+#undef KEPT
 	}
 
 	/* The start went on without the network, and the game saved. The
@@ -568,6 +674,40 @@ int main(int argc, char **argv)
 		      (!strcmp(got[1], "played without the network") && !strcmp(got[0], "the Brick's newer save")),
 		      "both saves whole: \"%s\" and \"%s\"", got[0], got[1]);
 		remove(copy);
+	}
+
+	/* Syncthing gone, then Sync off: no wait. Last, as nothing syncs after
+	 * them. A newer save holds a start first, so there is a wait to end. */
+	{
+		char from[SYNCD_NAME] = "";
+		unsigned t0, ms;
+		int answer, pct;
+
+		world("{" PEER_WORLD ", " ON ", " COMING("29") "}");
+		told(300);
+		answer = keep_asking(800, 1, from, sizeof from);
+		CHECK(answer == 1, "a newer save again: the start holds for it (answer %d)", answer);
+		syncd_fetch_done();
+		/* Asked every frame, as a start does: its requests fail a moment
+		 * before the launcher's pass can see that the process ended, and
+		 * until then the start is Checking the Brick */
+		syncd_engine_signal(SIGKILL);
+		t0 = plat_now_ms();
+		do {
+			answer = syncd_fetching("Genesis", GAME, GAME ".zip", "", from, sizeof from, &pct);
+			syncd_tick(&facts, plat_now_ms());
+			usleep(16000);
+		} while (answer != 0 && plat_now_ms() - t0 < 10000);
+		ms = plat_now_ms() - t0;
+		syncd_fetch_done();
+		printf("synclaunch-check: %-38s answer %d after %4u ms\n", "Syncthing gone", answer, ms);
+		CHECK(answer == 0 && ms < 1000, "Syncthing gone: no wait (answer %d after %u ms)", answer, ms);
+		syncd_set_on(false);
+		pass(300);
+		s = start_game("Sync off");
+		CHECK(s.answer == 0 && s.ms < 100, "Sync off: no wait (answer %d after %u ms)", s.answer, s.ms);
+#undef COMING
+#undef ON
 	}
 
 	syncd_quit();

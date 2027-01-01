@@ -449,7 +449,10 @@ int main(void)
 		char *gr = main_fn("src/ingame_screen.c", "static void gm_resume(app *a, SDL_Texture *bg)\n{");
 		char *pl = main_fn("src/main.c", "leave_end panel_leave_run(");
 
-		ck(gm && gr && pl, "src/ingame_screen.c has game_menu and gm_resume, and src/main.c "
+		/* the paused frame, black around it, presented: a page of it */
+		char *pp = main_fn("src/ingame_screen.c", "static void paused_page(app *a, SDL_Texture *bg)\n{");
+
+		ck(gm && gr && pl && pp, "src/ingame_screen.c has game_menu, gm_resume and paused_page, and src/main.c "
 		                   "panel_leave_run (run from the top of the tree)");
 		if (pl) {
 			long poll = first(pl, "plat_input_poll(&a->in)");
@@ -463,23 +466,22 @@ int main(void)
 			   "Auto Off back, and a press ends it before the frame is drawn");
 			ck(first(pl, "LEAVE_POWER") > poll, "and says when power came");
 		}
-		if (gm && gr) {
+		if (gm && gr && pp) {
 			long leave = first(gm, "panel_leave_run(");
 			long power = first(gm, "LEAVE_POWER");
 			long stop = first(gm, "gm_power(");
 			long cut = first(gm, "mm_leaving_cut();");
 			long back = first(gm, "if (c.resume) gm_resume(a, c.bg);");
-			/* the pages: the paused frame, black around it, presented */
-			long frame = first(gr, "draw_paused_frame(a, bg);");
-			long pages = frame >= 0 && strstr(gr + frame, "plat_present()")
-			           ? (long)(strstr(gr + frame, "plat_present()") - gr) : -1;
+			long frame = first(pp, "draw_paused_frame(a, bg);");
+			long shown = first(pp, "plat_present()");
+			long pages = first(gr, "paused_page(a, bg);");
 			long handover = first(gr, "loadstate_resume(");
 			long resume = first(gr, "plat_resident_line(\"RESUME\");");
 			const char *after = handover >= 0 ? gr + handover : "";
 			const char *no = leave >= 0 ? strstr(gm + leave, "c.resume = false") : NULL;
 
 			ck(leave >= 0 && power > leave && stop > power && cut > stop &&
-			   back > cut && pages > frame && handover > pages && resume > handover,
+			   back > cut && frame >= 0 && shown > frame && pages >= 0 && handover > pages && resume > handover,
 			   "game_menu draws its close, stops the game on power in it, then drops "
 			   "what is left of it, then hands the pages back with the paused frame, "
 			   "then lets the display go (RESUMING), then sends RESUME");

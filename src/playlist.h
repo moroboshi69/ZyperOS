@@ -59,6 +59,16 @@ void pl_free(pl_list *l);
 
 /* Where `song` is in the list, or -1 */
 int  pl_find(const pl_list *l, const char *song);
+
+/* A list's songs by their paths with no walk of the list, for a list that is
+ * asked about often (the favorites, for each row a page draws) or is long.
+ * Made for the list as it stands, and true of it until the list changes: make
+ * it again then. Begin one with { 0 }. */
+typedef struct { int *slot; int slots; } pl_index;
+bool pl_index_make(pl_index *x, const pl_list *l);
+/* Where `song` is in `l`, or -1 */
+int  pl_index_find(const pl_index *x, const pl_list *l, const char *song);
+void pl_index_free(pl_index *x);
 /* At its end; false when it is in it already or there was no memory */
 bool pl_add(pl_list *l, const char *song);
 /* False for a place that is not in the list, or with no memory (nothing

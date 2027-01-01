@@ -56,6 +56,7 @@ PAGES = {
     "/tip/": row("tip", "tip", "ZyperOS is free.<br>Enjoy it.", "pixel2:systems", art=("zyper",)),
     "/blog/": row("blog", "pages", "ZyperOS Blog", "brick:systems pixel2:systems r36s:systems"),
     "/docs/": docs("docs", "Build for ZyperOS", "pixel2:systems brick:systems", "docs/home"),
+    "/docs/apps/*": docs("docs-apps", "Make an app", "pixel2:systems @1.1.3"),
     "/docs/system/*": docs("docs-system", "How ZyperOS works", "pixel2:systems"),
     "/docs/porting/*": docs("docs-porting", "Port to a handheld", "all"),
     "/docs/contributing/*": docs("docs-contributing", "Contribute", "brick:systems"),
@@ -151,7 +152,11 @@ def problems(pictures, addresses, posts):
                 continue
             out.append("%s is shared with the home's picture: give it a row in %s of mk/site_share.py, then run tools/site-og.py"
                        % (address, "POSTS" if post else "PAGES"))
+    # A book of the docs that docs/nav.txt hides (`switch NAME hidden`) has its row and no page yet
+    hidden = re.findall(r"^switch (\w+) hidden$", (ROOT / "docs" / "nav.txt").read_text(encoding="utf-8"), re.M)
     for a in PAGES:
+        if a in ["/docs/%s/*" % name for name in hidden]:
+            continue
         if a.endswith("*") and not any(p.startswith(a[:-1]) for p in addresses) or not a.endswith("*") and a not in addresses:
             out.append("mk/site_share.py: no page has the address %s" % a)
     for slug in POSTS:

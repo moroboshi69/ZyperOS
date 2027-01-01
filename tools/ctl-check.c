@@ -132,6 +132,33 @@ static void check_split(void)
 	                     sizeof file, err, sizeof err), "a name beginning with two dots");
 }
 
+/* An app's path: its folder under Apps, and nothing more than its pack */
+static void check_app(void)
+{
+	static const char A[] = "/mnt/SDCARD/Apps";
+	static const char *const good[] = {
+		"/mnt/SDCARD/Apps/block-drop", "/mnt/SDCARD/Apps/block-drop/", "/mnt/SDCARD/Apps/block-drop/app.zyper",
+	};
+	static const char *const bad[] = {
+		"/mnt/SDCARD/Apps", "/mnt/SDCARD/Apps/", "/mnt/SDCARD/Apps//block-drop", "/mnt/SDCARD/Appsx/block-drop",
+		"/mnt/SDCARD/Roms/Apps/block-drop", "/mnt/SDCARD/Apps/block-drop/data", "/mnt/SDCARD/Apps/block-drop//",
+		"/mnt/SDCARD/Apps/block-drop/app.zyper/x", "/mnt/SDCARD/Apps/block-drop/../../Roms/NES/a.nes",
+		"Apps/block-drop", "",
+	};
+	char id[33], small[8];
+
+	printf("  an app's path:\n");
+	for (size_t i = 0; i < sizeof good / sizeof good[0]; i++)
+		CHECK(ctl_path_app(A, good[i], id, sizeof id) && !strcmp(id, "block-drop"), "its folder: '%s'", good[i]);
+	for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++)
+		CHECK(!ctl_path_app(A, bad[i], id, sizeof id), "not an app's: '%s'", bad[i]);
+	/* The name whole or not at all: what it is, an id or not, is the
+	 * launcher's to ask (zypack_id_ok) */
+	CHECK(ctl_path_app(A, "/mnt/SDCARD/Apps/..", id, sizeof id) && !strcmp(id, ".."),
+	      "a name that is no id is still the name, for the launcher to refuse");
+	CHECK(!ctl_path_app(A, "/mnt/SDCARD/Apps/block-drop", small, sizeof small), "a name longer than its room: none");
+}
+
 static void check_real(void)
 {
 	char root[] = "/tmp/ctl-check-XXXXXX", roms[300], p[400], out[400], err[160];
@@ -491,6 +518,7 @@ int main(int argc, char **argv)
 	printf("ctl-check:\n");
 	check_parse();
 	check_split();
+	check_app();
 	check_real();
 	check_find();
 	check_socket();

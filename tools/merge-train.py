@@ -201,7 +201,8 @@ GENERATED = {
         "diatom/port/osdbar.c", "diatom/port/osdbar.h", "diatom/port/themefile.c", "diatom/port/themefile.h",
         "diatom/port/panelgamma.c", "diatom/port/panelgamma.h", "diatom/port/panelgamma_sunxi.h",
         "diatom/src/p2share.h", "diatom/src/eqdsp.h", "diatom/port/boost.h", "diatom/port/xrunburst.h",
-        "diatom/port/canvasfit.h", "diatom/src/homehold.h"),
+        "diatom/port/canvasfit.h", "diatom/src/homehold.h", "diatom/src/procstates.h",
+        "diatom/src/recsum.h"),
 }
 
 # The lists every PR that adds a check adds a line to, side by side: joined
@@ -221,7 +222,7 @@ AFTER = [(("python3", "tools/building-doc.py", "--write"), ("docs/building.md",)
 # Linux half proves it (reads_script), check-mergetrain holds its names
 RECHECKED = {
     "portal/": ("check-design", "check-design-files", "check-writer-names", "check-db-close",
-                "check-scratch"),
+                "check-scratch", "check-log-room"),
     "tools/board-report.py": ("check-writer-names", "check-db-close", "check-scratch"),
     ".github/workflows/pr-board.yml": ("check-writer-names",),
 }
@@ -769,9 +770,11 @@ SAY = calm.Calm("a merge train", silent=bool(os.environ.get("CI")))
 
 def to_run(tree, line="make check"):
     """The checks this make line has to run in the tree: make's own CHECKS
-    without the line's CHECKS_SKIP. Asked of the tree, not of the run"""
+    without the line's CHECKS_SKIP. Asked of the tree, not of the run: inside
+    `make check CHECKS="..."` that list is in the environment, and a Makefile
+    with no list would answer with it"""
     m = re.search(r'\bCHECKS_SKIP=(?:"([^"]*)"|(\S*))', line)
-    env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL") + SMALLER}
+    env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "CHECKS") + SMALLER}
     r = subprocess.run(["make", "-s", "--no-print-directory", "-f", "Makefile", "-f", "-", "say-the-checks"] +
                        (["CHECKS_SKIP=" + (m.group(1) or m.group(2) or "")] if m else []), cwd=tree, env=env, text=True,
                        input="say-the-checks:\n\t@echo $(filter-out $(CHECKS_SKIP),$(CHECKS))\n", capture_output=True)

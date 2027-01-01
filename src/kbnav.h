@@ -167,5 +167,7 @@ int kp_digits(const char *seed, char *out, int n, int places);
  * delete or a step that took one left a name that is no text. The ends stay. */
 int kb_left(const char *s, int cur);
 int kb_right(const char *s, int cur);
+/* How many of them are in the first `n` bytes */
+int kb_letters(const char *s, int n);
 
 #endif

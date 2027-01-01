@@ -1,0 +1,32 @@
+From: plastron
+Subject: [PATCH] drm/sun4i: the H616's third channel is its CRTC's cursor plane
+
+Each of the DE33's two mixers is given three channels: a video one below, the
+primary, and a UI one over it. The last was an overlay plane that nothing
+uses, and the CRTC had no cursor plane, so DRM_IOCTL_MODE_CURSOR answered
+ENXIO: no level bar over a port, no pill of a recording and no sign of a
+share, which ZyperOS puts on the cursor window (src/recplane.h,
+tools/portkeys.c), as on the RK3326 handhelds.
+
+A UI channel takes ARGB8888 with rows of any length at any size up to the
+picture's, and the blender's mode is ONE, INV_SRC_ALPHA: colors multiplied by
+their alpha, as the cursor window has them. sun4i_crtc_init has always looked
+for a cursor plane and gives it to drm_crtc_init_with_planes, which sets its
+possible CRTC.
+
+Not run on a unit yet.
+---
+diff --git a/drivers/gpu/drm/sun4i/sun50i_planes.c b/drivers/gpu/drm/sun4i/sun50i_planes.c
+index a99c011..d0438e9 100644
+--- a/drivers/gpu/drm/sun4i/sun50i_planes.c
++++ b/drivers/gpu/drm/sun4i/sun50i_planes.c
+@@ -58,6 +58,9 @@ sun50i_planes_setup(struct device *dev, struct drm_device *drm,
+ 
+ 		if ((i == 0 && map->num_ch == 1) || i == 1)
+ 			type = DRM_PLANE_TYPE_PRIMARY;
++		else if (i == 2)
++			/* A UI channel over the primary one: the cursor's */
++			type = DRM_PLANE_TYPE_CURSOR;
+ 		else
+ 			type = DRM_PLANE_TYPE_OVERLAY;
+ 

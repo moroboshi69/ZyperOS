@@ -1,14 +1,19 @@
-/* SPDX-License-Identifier: GPL-3.0-only */
+/* SPDX-License-Identifier: GPL-3.0-only OR MPL-2.0 */
 /* The A133's display engine's layer of ZyperOS's own: what portkeys shows
  * over a port (the volume bar, "Getting hot", over your PICO-8 the disc and
  * On-Screen Stats) on the Brick, the Brick Pro and the Smart Pro, whose panel
- * is no DRM display with a cursor window to borrow (tools/pklayer.h).
+ * is no DRM display with a cursor window to borrow (tools/pklayer.h); and the
+ * sign of a recording or of a share at the home and in a game, the launcher's
+ * and Diatom's (src/sunxisign.h). One layer for the three, as they share the
+ * Pixel 2's cursor window: one of them has the display at a time, and each
+ * takes its picture down before it lets go of it.
  *
  * The engine, Allwinner's disp2 (the kernel's drivers/video/fbdev/sunxi/disp2),
  * blends four channels of four layers each onto the panel. fb0 is channel 1,
  * layer 0, at zorder 0 (dev_fb.c), and every program's flip pans that layer
  * alone (sunxi_fb_pan_display reads its config back and sets it again); no
- * other program of ours sets a layer. TrimUI's own system shows its volume,
+ * other program of ours sets a layer, and the GPU's display half (dc_sunxi)
+ * only pans fb0. TrimUI's own system shows its volume,
  * brightness and battery notices the same way: its trimui_osdd sets channel 2
  * and channel 3, layer 0, at zorder 8 and 12, above fb0's, with the engine's
  * layer commands on /dev/disp. So channel 2, layer 0, at zorder 8 is the
@@ -24,17 +29,41 @@
  * A layer's change is written at the next vertical blank (the vsync
  * interrupt's disp_sync_all), never in the middle of a frame.
  *
+ * A SHARE'S SIGN SAYS THAT IT IS ONE. A layer's config has a number, `id`, that
+ * the driver keeps, gives back (DISP_LAYER_GET_CONFIG2) and does nothing with;
+ * a layer turned off has none. A share's sign has sunxi_sign_id's there: that
+ * it is one, and the program that put it up. The capture reads it for each
+ * picture (src/zycap/fb/fbdev.c, sunxi_sign_up), and gives a share none
+ * without it, as src/recplane.h's mark on a DRM display.
+ *
+ * ONE LOCK. The driver copies a config through one buffer for every program and
+ * takes no lock for SET_CONFIG2 or GET_CONFIG2, so a question asked while
+ * another program sets its layer could change what that one sets. All of ours
+ * ask and set under one lock file, held around the ioctl alone. Whoever sets
+ * waits a moment for it and then sets all the same: a program stopped in
+ * between must not take the bar away. Whoever asks and does not get it has no
+ * answer, which is no sign.
+ *
  * Header only, so a build for a handheld with no such engine links none of it:
  * the launcher's Brick file turns the layer off as it starts
- * (src/device/brick.c), and portkeys's backend shows and hides it
- * (tools/pklayer_sunxi.c). tools/pklayer-check.c holds it. */
+ * (src/device/brick.c), portkeys's backend shows and hides it
+ * (tools/pklayer_sunxi.c), and so does src/sunxisign.c.
+ * tools/pklayer-check.c and tools/sunxisign-check.c hold it.
+ *
+ * Under either license above, as src/recplane.h: Diatom carries a copy. */
 #ifndef ZYPEROS_SUNXI_LAYER_H
 #define ZYPEROS_SUNXI_LAYER_H
 
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <sys/file.h>
+#include <sys/types.h>
+#include <unistd.h>
 
 /* /dev/disp's commands (include/video/sunxi_display2.h): a plain number,
  * and four unsigned longs, the screen first. The screen's size is the ioctl's
@@ -42,6 +71,7 @@
 #define SUNXI_DISP_GET_SCN_WIDTH     0x07
 #define SUNXI_DISP_GET_SCN_HEIGHT    0x08
 #define SUNXI_DISP_LAYER_SET_CONFIG2 0x49
+#define SUNXI_DISP_LAYER_GET_CONFIG2 0x4a
 
 /* The overlay's layer, and its place among the engine's: above fb0's (0) */
 #define SUNXI_OVERLAY_CHANNEL 2
@@ -196,17 +226,122 @@ static inline void sunxi_layer_args(unsigned long a[4], const sunxi_layer_config
 	a[3] = 0;
 }
 
+/* ION as the 4.9 kernel has it (drivers/staging/android/uapi/ion.h): a
+ * handle for an allocation, a dma-buf fd shared from it, the handle let go
+ * of (the dma-buf keeps the memory). The heap is the device tree's heap_cma,
+ * id 4 (ION_HEAP_TYPE_DMA). */
+struct sunxi_ion_alloc  { size_t len, align; unsigned int heap_id_mask, flags; int handle; };
+struct sunxi_ion_fd     { int handle, fd; };
+struct sunxi_ion_handle { int handle; };
+#define SUNXI_ION_IOC_ALLOC 0xc0204900u
+#define SUNXI_ION_IOC_FREE  0xc0044901u
+#define SUNXI_ION_IOC_SHARE 0xc0084904u
+#define SUNXI_ION_HEAP_CMA  (1u << 4)
+_Static_assert(sizeof(struct sunxi_ion_alloc) == 32, "ion_allocation_data is 32 bytes on arm64");
+
 /* /dev/disp's ioctl, so a check can stand in for the driver */
 typedef int (*sunxi_ioctl_fn)(int fd, unsigned long request, void *arg);
+
+/* The one lock of the layer, by its file: the number to let go of
+ * (sunxi_layer_unlock), -1 where it was not to be had in SUNXI_LAYER_TRIES ms */
+#ifndef SUNXI_LAYER_LOCK
+#define SUNXI_LAYER_LOCK "/tmp/zyperos-layer.lock"
+#endif
+#define SUNXI_LAYER_TRIES 20
+static inline int sunxi_layer_lock(void)
+{
+	static int fd = -1;
+	int i;
+
+	if (fd < 0 && (fd = open(SUNXI_LAYER_LOCK, O_RDWR | O_CREAT | O_CLOEXEC, 0600)) < 0) return -1;
+	for (i = 0; flock(fd, LOCK_EX | LOCK_NB) < 0; i++) {
+		if ((errno != EWOULDBLOCK && errno != EINTR) || i >= SUNXI_LAYER_TRIES) return -1;
+		usleep(1000);
+	}
+	return fd;
+}
+static inline void sunxi_layer_unlock(int lock)
+{
+	if (lock >= 0) flock(lock, LOCK_UN);
+}
 
 /* `c` on the display engine through /dev/disp `disp`: 0 taken, -1 not */
 static inline int sunxi_layer_set(int disp, sunxi_ioctl_fn io, const sunxi_layer_config2 *c)
 {
 	unsigned long a[4];
+	int lock, r, why;
 
 	if (disp < 0) return -1;
 	sunxi_layer_args(a, c);
-	return io(disp, SUNXI_DISP_LAYER_SET_CONFIG2, a) < 0 ? -1 : 0;
+	lock = sunxi_layer_lock();
+	r = io(disp, SUNXI_DISP_LAYER_SET_CONFIG2, a) < 0 ? -1 : 0;
+	why = errno;
+	sunxi_layer_unlock(lock);
+	errno = why;
+	return r;
+}
+
+/* What the overlay's layer has now: false for no answer */
+static inline bool sunxi_layer_get(int disp, sunxi_ioctl_fn io, sunxi_layer_config2 *c)
+{
+	unsigned long a[4];
+	int lock;
+	bool got;
+
+	memset(c, 0, sizeof *c);
+	c->channel = SUNXI_OVERLAY_CHANNEL;
+	c->layer_id = SUNXI_OVERLAY_LAYER;
+	if (disp < 0 || (lock = sunxi_layer_lock()) < 0) return false;
+	/* One entry: the driver copies as many as it is told, into room for 16 */
+	sunxi_layer_args(a, c);
+	got = io(disp, SUNXI_DISP_LAYER_GET_CONFIG2, a) >= 0;
+	sunxi_layer_unlock(lock);
+	return got;
+}
+
+/* The `id` of a share's sign that this program puts up; 0 for no share's */
+#define SUNXI_SIGN_SHARE 0xA5C00000u       /* ten bits, over the program's number */
+#define SUNXI_SIGN_PID   0x003fffffu       /* the largest that Linux gives one */
+static inline uint32_t sunxi_sign_id(bool share, long pid)
+{
+	return share && pid > 1 && pid <= (long)SUNXI_SIGN_PID ? SUNXI_SIGN_SHARE | (uint32_t)pid : 0;
+}
+
+/* `c`, as the engine gave it, is a share's sign that a player sees on a panel
+ * of pw x ph: on, over fb0's layer, whole on the panel, and put up by a
+ * program that still runs */
+#define SUNXI_SIGN_LEAST 8                 /* pixels a side: no speck is a sign */
+static inline bool sunxi_sign_up(const sunxi_layer_config2 *c, int pw, int ph)
+{
+	const sunxi_rect *w = &c->info.screen_win;
+	const pid_t pid = (pid_t)(c->info.id & SUNXI_SIGN_PID);
+
+	if (!c->enable || c->channel != SUNXI_OVERLAY_CHANNEL || c->layer_id != SUNXI_OVERLAY_LAYER) return false;
+	if ((c->info.id & ~SUNXI_SIGN_PID) != SUNXI_SIGN_SHARE || pid <= 1) return false;
+	if (c->info.mode != 0 || c->info.zorder == 0 || (c->info.alpha_mode != 0 && !c->info.alpha_value)) return false;
+	if (pw <= 0 || ph <= 0 || w->x < 0 || w->y < 0 || w->w < SUNXI_SIGN_LEAST || w->h < SUNXI_SIGN_LEAST) return false;
+	if ((int64_t)w->x + w->w > pw || (int64_t)w->y + w->h > ph) return false;
+	return kill(pid, 0) == 0 || errno == EPERM;
+}
+
+/* One allocation through /dev/ion's file `ion`, on the CMA heap: its dma-buf,
+ * -1 for none. The handle is let go of at once, the dma-buf keeping the
+ * memory; one the kernel would not let go of goes with /dev/ion's file, which
+ * the caller closes right after. */
+static inline int sunxi_ion_buffer(int ion, sunxi_ioctl_fn io, size_t len)
+{
+	struct sunxi_ion_alloc al = { len, 0, SUNXI_ION_HEAP_CMA, 0, 0 };
+	struct sunxi_ion_fd sh;
+	struct sunxi_ion_handle fr;
+	bool ok;
+
+	if (io(ion, SUNXI_ION_IOC_ALLOC, &al) < 0) return -1;
+	sh.handle = al.handle;
+	sh.fd = -1;
+	ok = io(ion, SUNXI_ION_IOC_SHARE, &sh) >= 0 && sh.fd >= 0;
+	fr.handle = al.handle;
+	io(ion, SUNXI_ION_IOC_FREE, &fr);
+	return ok ? sh.fd : -1;
 }
 
 /* The overlay's layer off: as the launcher starts, as portkeys starts and

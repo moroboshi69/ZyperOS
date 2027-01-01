@@ -1,0 +1,19 @@
+ParallelN64 334998e, ARM64: deliver a COP1 exception in a branch delay slot.
+
+The ARM64 translator passes the branch address to fp_exception_ds. A debug
+break at the entry stops the host before the guest receives the exception.
+Perfect Dark (USA, Rev 1) and the delay-slot version of n64-drawtest both
+hit that instruction (SIGTRAP at core+0x19cdf8 in the previous build).
+
+Use the handler already here, as linkage_arm.S does. Cause has BD and CE=1
+set, with ExcCode 11. The common path records EPC, sets Status.EXL and
+dispatches to 0x80000180. The test checks all three registers and resumes
+the interrupted branch with COP1 enabled.
+
+--- a/mupen64plus-core/src/r4300/new_dynarec/arm64/linkage_aarch64.S
++++ b/mupen64plus-core/src/r4300/new_dynarec/arm64/linkage_aarch64.S
+@@ -450,4 +450,3 @@
+ GLOBAL_FUNCTION(fp_exception_ds):
+-    brk    0
+     mov    w2, #0x90000000 /* Set high bit if delay slot */
+     b      .F1

@@ -99,6 +99,13 @@
   box-shadow: 0 0 0 2px var(--edge) inset, var(--bar-lift);
   display: flex; align-items: center; padding-left: 20px;
 }
+.zs .rec-pill {
+  position: absolute; top: 0; right: 0; box-sizing: border-box; border-radius: 0 0 0 14px; background: var(--surface);
+  box-shadow: 2px -2px 0 var(--edge) inset; display: flex; align-items: center; white-space: nowrap;
+  font-size: 28px; font-variant-numeric: tabular-nums; color: var(--text);
+}
+.zs .rec-pill svg { flex: none; overflow: visible; }
+.zs .rec-pill span { font-size: 27px; color: var(--text-soft); }
 .zs .bar svg { width: 44px; height: 44px; flex: none; }
 .zs .bar .segs { display: flex; gap: 4px; margin-left: 20px; width: 338px; }
 .zs .bar .segs i { flex: 1; height: 16px; border-radius: 3px; background: var(--track); }
@@ -152,7 +159,7 @@
 .zs .welcome { position: absolute; inset: 0; text-align: center; }
 .zs .welcome svg { position: absolute; left: 362px; top: 120px; width: 300px; height: 316px; }
 
-/* Zyper in Beard: his beard is the light ground's own white, so he casts the
+/* Zyper in Light: his chin tuft is the light ground's own white, so he casts the
    focus-small shadow (DESIGN.md 10) to keep his outline. */
 .zs[data-theme="light"] .zy, .zs[data-theme="light"] .zcorner,
 .zs[data-theme="light"] .welcome svg, .zs[data-theme="light"] .empty svg {

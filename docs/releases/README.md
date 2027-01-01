@@ -48,6 +48,10 @@ check-release-devices` checks both). From the list:
 - `tools/release.sh` builds each device with plastron's `make release-<id>`,
   names, signs and checks its files, and writes one `SHA256SUMS` over all of
   them.
+- `tools/release.sh` stops, before it signs a device's system list and again
+  before it publishes, unless the system pack is its card image's own system
+  (`tools/system-pack.py`): the same kernel and boot files, the same root,
+  and a root that fits the 512 MiB slot of the cards in use.
 - The release workflow refuses a draft whose `SHA256SUMS` lacks a listed
   device's image.
 - ZyperOS Installer offers the devices the newest release has an image
@@ -244,6 +248,14 @@ of "Making one" says: what is missing then can still go into the image.
    (no `.rpm`, its version has a hyphen) and publishes it.
 4. A version like `1.1.1-rc.8` is refused by a plain `tools/release.sh`
    and by `--kit`: only `--rc` makes one.
+
+A candidate can be for some of the devices in `config/devices`:
+`tools/release.sh --rc "brick smartpro"`, with and without the two
+`--publish` forms. It carries those devices' images, packs and lists only.
+On the Test channel every other device stays with the newest candidate that
+has its files, as it does for a candidate without System Update's files, and
+the candidate's installer offers the images it has. A release is always for
+all of them.
 
 A test card (`tools/test-card.sh`, a tag `test/v<version>`) is never a
 release candidate: the Test channel takes only tags `v<a.b.c>-rc.<n>`.

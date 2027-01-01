@@ -14,17 +14,18 @@
 import { wrongIn } from "./kept.js";
 import { READS, dayKey, readsNow } from "./reads.js";
 import { now, getSetting, putSetting, inMain } from "./db.js";
-import { reviewRows, statesOf, didSteps, conf, isOn, REPORTER_DAYS, DID_DAYS, EARLY, earlyOf } from "./zyperbot-queue.js";
+import { reviewRows, statesOf, didSteps, conf, isOn, REPORTER_DAYS, DID_DAYS, EARLY, earlyOf, reportRows, reportsOf, reportsPart, didReports } from "./zyperbot-queue.js";
 import { plannedVersions, newestFinal, cmpVersion } from "./plans.js";
-import { githubState, githubMark, CHANGED, begunRows, unfinished, missingOf } from "./github.js";
+import { githubState, githubMark, newestOf, CHANGED, begunRows, unfinished, missingOf } from "./github.js";
 import { machinesNow, SILENT_MS } from "./machines.js";
 import { openAlarms, alarmNotes, writeAlarms } from "./alarms.js";
-import { forYou, forYouSources, dutyOf, waitsForYou } from "./for-you.js";
+import { forYou, forYouSources, dutyOf, waitsForYou, ONLY_MINE } from "./for-you.js";
+import { roleSince } from "./auth/oauth.js";
 import { zone, dayStart, byDay } from "./zone.js";
 import { maintainersOf } from "./claims.js";
-import { newestOf, lapsed, allHolds } from "./pull-holds.js";
+import { lapsed, allHolds } from "./pull-holds.js";
 import { releaseNow, stoppedSince, releaseRows, isReleaseRow } from "./release.js";
-import { waitingReports } from "./runs.js";
+import { publicRoad, keepRoad } from "./road.js";
 
 const MIN = 60000, DAY = 86400000;
 export const STATION_IDS = ["reports", "triage", "backlog", "work", "prs", "slots", "train", "main", "tests", "testers", "release"];
@@ -226,8 +227,8 @@ export function line(snap, zone = "UTC") {
   const prs = gh ? gh.open : [], outside = prs.filter(p => p.outside && !p.draft), conflict = prs.filter(p => p.mergeable === "CONFLICTING");
   // What contributors wait for from us (waitsOf in src/github.js), the oldest wait first.
   // held: a maintainer said Not yet to it, and that counts (src/pull-holds.js)
-  const holdsNow = snap.holds || [], isHeld = p => holdsNow.some(h => h.pr === p.n && !lapsed(h, newestOf(p.waits), t));
-  const theirs = prs.flatMap(p => (p.waits || []).map(w => ({ pr: p.n, title: p.title, author: p.author, waits_for: w.what, since: w.since, last: newestOf([w]), held: isHeld(p) }))).sort((a, b) => a.since - b.since);
+  const holdsNow = snap.holds || [], isHeld = p => holdsNow.some(h => h.pr === p.n && !lapsed(h, newestOf(p.waits), t, snap.final));
+  const theirs = prs.flatMap(p => (p.waits || []).map(w => ({ pr: p.n, title: p.title, author: p.author, waits_for: w.what, since: w.since, last: newestOf([w]), did: w.did, held: isHeld(p) }))).sort((a, b) => a.since - b.since);
   const theirPrs = new Set(theirs.map(w => w.pr)), undecided = theirs.filter(w => !w.held), theirN = what => undecided.filter(w => w.waits_for === what).length, hours = at => (t - at) / 3600000;
   const theirsLate = undecided.some(w => hours(w.since) >= (w.waits_for === "run" ? ALARM.approveHours : ALARM.contributorHours));
   const red = prs.filter(p => p.ci === "red").length, drafts = prs.filter(p => p.draft).length;
@@ -322,7 +323,8 @@ export function line(snap, zone = "UTC") {
     { key: "contributors", on: undecided.length >= ALARM.contributors, level: theirsLate ? "bad" : "warn", st: "prs", f: { runs: theirN("run"), reviews: theirN("review"), answers: theirN("answer"), since: undecided.length ? undecided[0].since : null } },
     { key: "review", on: ready + snap.drafts >= ALARM.review, level: "warn", st: "triage", f: { ready, drafts: snap.drafts } },
     { key: "flaky", on: !!flaky[0] && flaky[0].n >= ALARM.flaky, level: "warn", st: "train", f: flaky[0] || {}, machine: from(m => (m.state.flaky || []).some(f => f.check === flaky[0].check)) },
-    { key: "bot", on: bot.stopped || bot.day >= bot.cap, level: "bad", st: "triage", f: bot.why ? { why: bot.why } : {} },
+    // Its key or model refused: a person repairs that. The day's reads used: it goes on by itself
+    { key: "bot", on: bot.stopped || bot.day >= bot.cap, level: bot.stopped ? "bad" : "warn", st: "triage", f: bot.stopped ? (bot.why ? { why: bot.why } : {}) : bot.day >= bot.cap ? { day: bot.day, cap: bot.cap } : {} },
     { key: "reporter", on: !!oldAsk && (t - oldAsk) / DAY >= ALARM.askDays, level: "warn", st: "testers", f: { since: oldAsk } },
     { key: "disk", on: disk != null && disk < ALARM.diskGb, level: "bad", st: "slots", f: { gb: disk }, machine: from(m => (m.state.gauges || {}).disk_free_gb === disk) },
     { key: "machine", on: silent.length > 0, level: "bad", st: "slots", f: silent.length ? { name: silent[0].name, seen: silent[0].seen_at } : {}, machine: silent.length ? silent[0].id : null },
@@ -354,7 +356,7 @@ export function line(snap, zone = "UTC") {
   // machine's report) there is no lane. A post waits since it was ready
   const posted = fresh.filter(it => state(it) === "review").map(it => { const s = snap.states.get(it.id) || {}; return { id: it.id, at: Math.min(t, s.at || it.created), kind: it.kind, title: it.title, hh: it.hh, silent: !!s.silent }; });
   const duty = me.id ? dutyOf(me, snap.machines, t) : null;
-  const lane = me.id && snap.forYou ? forYou({ now: t, me, duty, sources: snap.forYou, holds: holdsNow, items: open, posts: posted, theirs, alarms, notes: snap.notes || [], sessions, trains, prs, machines: snap.machines }) : [];
+  const lane = me.id && snap.forYou ? forYou({ now: t, me, duty, sources: snap.forYou, holds: holdsNow, items: open, posts: posted, theirs, alarms, notes: snap.notes || [], sessions, trains, prs, machines: snap.machines, final: snap.final, read: gh ? gh.at : 0, env: snap.repo }) : [];
 
   // ---- what is in each station now, five rows at most, and every
   // contributor who waits (20 at most)
@@ -397,7 +399,7 @@ export function line(snap, zone = "UTC") {
   // ---- the log: the Board's last steps and the last merges, newest first
   const log = [...snap.events.map(e => ({ t: e.t, id: e.id, text: e.text })), ...(gh ? gh.merged.slice(0, 8).map(p => ({ t: p.merged, pr: p.n })) : [])].sort((a, b) => b.t - a.t).slice(0, 10);
 
-  return { now: t, version, final: snap.final, stations, by, held: stations.find(s => s.lamp === "bad") || null, warned: stations.some(s => s.lamp === "warn"), forYou: lane, duty, triage,
+  return { now: t, version, final: snap.final, stations, by, held: stations.find(s => s.lamp === "bad") || null, warned: stations.some(s => s.lamp === "warn"), forYou: lane.filter(r => !r.apart), lane, onlyMine: !!(snap.forYou && snap.forYou.onlyMine), forAll: lane.filter(r => r.apart).length, duty, triage,
     autoN: stations.filter(s => s.mode === "auto").length, alarms, rows, unplanned: unplanned.slice(0, 50).map(it => ({ id: it.id, title: it.title, kind: it.kind })), sessions, names, classes, holds, light: lightOf(live), unlisted: waitN - waiting.length, contributors: theirs, first: firstWork(items, version, prs), notes: (snap.notes || []).map(n => ({ ...n, st: (tiles.find(a => a.key === n.key) || {}).st })),
     top: { posts, merges: gh ? merges : null, rel: rel.map(it => ({ id: it.id, stage: it.stage })), done: relDone },
     machines: snap.machines, gates, log, reads, release: out, sources: { github: gh ? { at: gh.at, failed: !!gh.failed } : null } };
@@ -424,13 +426,13 @@ const POSTED = "r.status NOT IN ('draft', 'hidden') AND (r.origin_provider IS NU
 // see (New posts, Urgent), so this file is the only one that reads it, and
 // each way in is a maintainer's: the page and its stamp, the MCP's tool, and
 // the timer's and a report's own answer.
-const BOARD = "control_room_board", BOARD_FORM = 6;
+const BOARD = "control_room_board", BOARD_FORM = 7;
 const ITEM = "r.id, r.kind, r.title, r.status, r.handheld, r.planned_for, r.asked, r.asked_at, r.needs_design, r.urgent, r.created_at, r.updated_at, r.votes_n";
 async function readBoard(env, t) {
   const db = env.DB, all = async (sql, ...b) => (await db.prepare(sql).bind(...b).all()).results,
     // The last seven days of any zone begin after this
     from = t - 8 * DAY;
-  const [reqs, claims, links, made, tickets, reviews, tries, sent, fresh, did, reports, imports, events, planned] = await Promise.all([
+  const [reqs, claims, links, made, tickets, reviews, tries, sent, fresh, did, reports, checks, counted, imports, events, planned] = await Promise.all([
     // The released ones by their own index, which is empty but for a release's day
     all(`SELECT ${ITEM} FROM requests r WHERE r.status IN ${OPEN} UNION ALL SELECT ${ITEM} FROM requests r INDEXED BY requests_out
       WHERE r.status = 'released' AND r.planned_for IS NOT NULL AND r.released_in IS NULL`),
@@ -447,7 +449,10 @@ async function readBoard(env, t) {
     db.prepare("SELECT COUNT(*) AS n FROM bot_sent").first(),
     reviewRows(env),
     didSteps(db, from),
-    waitingReports(db),
+    reportRows(db),
+    // ZyperBot's reads of test reports (src/reports-bot.js), and what it counted itself
+    all("SELECT created_at AS at, calls, verdict IS NOT NULL OR error IS NOT NULL AS read, acted_at IS NOT NULL AND undone_at IS NULL AS acted, undone_at IS NOT NULL AS undone FROM report_reviews WHERE created_at > ?", from),
+    didReports(db, from),
     db.prepare("SELECT COUNT(*) AS n, MIN(created_at) AS since FROM requests WHERE status = 'draft'").first(),
     all("SELECT e.created_at AS t, e.request_id AS id, e.text FROM events e JOIN requests r ON r.id = e.request_id WHERE r.status NOT IN ('hidden', 'draft', 'new') ORDER BY e.created_at DESC, e.id DESC LIMIT 10"),
     plannedVersions(db),
@@ -466,7 +471,7 @@ async function readBoard(env, t) {
       design: !!r.needs_design, urgent: !!r.urgent, created: r.created_at, updated: r.updated_at, votes: r.votes_n, who: c.who, act: c.act, prs: prs.get(r.id) || [],
       // Somebody asks to work on it, and that waits for a maintainer's OK and for nothing else: its design is agreed
       ...(c.asked && r.status === "accepted" && !r.needs_design ? { ask: { at: c.asked, names: c.names.join(", ") } } : {}) }; });
-  return { items, volunteers, linked: [...new Set(links.filter(p => p.state === "open" || p.state === "draft").map(p => p.number))], posts, reviews, tries: tries.map(x => x.at), sent: sent.n, fresh, did, reports, imports, events, planned };
+  return { items, volunteers, linked: [...new Set(links.filter(p => p.state === "open" || p.state === "draft").map(p => p.number))], posts, reviews, tries: tries.map(x => x.at), sent: sent.n, fresh, did, reports, checks, counted, imports, events, planned };
 }
 // old: how old it may be when a table changed since, for a caller that looks
 // each few minutes anyway
@@ -501,7 +506,7 @@ export async function snapshot(env, person, t = now(), old = 0, asKept = false) 
     person ? alarmNotes(db, t) : [],
     person ? forYouSources(env, person, t) : null,
     // Not in the kept part: a few rows, and with no viewer too, for the alarm
-    allHolds(db),
+    allHolds(db, env, t),
   ]);
   // An event that GitHub cannot send again ends when the Board has what it would have
   // given: over, whose rows the timer takes away (recordAlarms). Nearly always there is none
@@ -511,31 +516,33 @@ export async function snapshot(env, person, t = now(), old = 0, asKept = false) 
     (missing ? undone : over).push({ ...e, bones: missing === "bones" });
   }
   const set = Object.fromEntries(sets.results.map(x => [x.key, x.value])), { daily, max } = conf(env), key = await isOn(env);
-  const after = (list, ms) => list.filter(x => (x.at ?? x) > t - ms), week = after(board.reviews, 7 * DAY);
-  const used = after(board.reviews, DAY).length + after(board.tries, DAY).length + board.sent, stopped = !!set.zyperbot_stopped || !key;
+  const after = (list, ms) => list.filter(x => (x.at ?? x) > t - ms), week = after([...board.reviews, ...board.checks.filter(x => x.read)], 7 * DAY);
+  const onReports = after(board.checks, DAY).reduce((a, x) => a + x.calls, 0);
+  const used = after(board.reviews, DAY).length + after(board.tries, DAY).length + board.sent + onReports, stopped = !!set.zyperbot_stopped || !key;
   // What the API said when it refused the key or the model (src/zyperbot.js)
   let why = null;
   try { why = JSON.parse(set.zyperbot_stopped).why; } catch {}
   const states = statesOf(board.fresh, { on: !stopped && used < daily, bot: Number(set.zyperbot_person) || 0, max, early: earlyOf(set[EARLY]), t });
+  const reports = reportsOf(board.reports, { on: !stopped && used < daily && onReports < reportsPart(daily), max, t }).filter(r => !r.bot);
   const lastDay = after(board.posts, DAY), sum = k => week.reduce((a, x) => a + (x[k] ? 1 : 0), 0);
-  return { now: t, viewer: person ? { id: person.id, name: person.name, login: person.github || null } : {}, items: board.items, volunteers: board.volunteers, states, did: after(board.did.map(x => ({ ...x, at: x.acted_at })), DID_DAYS * DAY), linked: new Set(board.linked),
+  return { now: t, viewer: person ? { id: person.id, name: person.name, login: person.github || null } : {}, items: board.items, volunteers: board.volunteers, states, did: after([...board.did, ...board.counted].map(x => ({ ...x, at: x.acted_at })), DID_DAYS * DAY).sort((a, b) => b.at - a.at), linked: new Set(board.linked),
     bot: { day: used, cap: daily, stopped, week: week.length, acted: sum("acted"), undone: sum("undone"), why },
-    drafts: waiting ? waiting.drafts.length : drafts.n, forYou: waiting && { ...waiting, reports: board.reports, imports: board.imports }, reports: board.reports.length, posts: board.posts, lastDay: { bugs: lastDay.filter(x => x.kind === "bug").length, ideas: lastDay.filter(x => x.kind === "idea").length, tickets: lastDay.filter(x => x.ticket).length },
-    planned: board.planned, final, gh, machines, events: board.events, alarms, notes, holds, wrong: wrongIn(set.kept_checked), release: releaseNow(sets.results.filter(isReleaseRow)), stopped: stoppedSince(sets.results), unfinished: undone, over: over.map(e => e.key), cutShouts: Number(set.shouts_cut) || 0, reads: readsNow(env, set[dayKey(t)], t) };
+    drafts: waiting ? waiting.drafts.length : drafts.n, forYou: waiting && { ...waiting, reports, imports: board.imports }, reports: reports.length, posts: board.posts, lastDay: { bugs: lastDay.filter(x => x.kind === "bug").length, ideas: lastDay.filter(x => x.kind === "idea").length, tickets: lastDay.filter(x => x.ticket).length },
+    planned: board.planned, final, repo: { REPO: env.REPO }, gh, machines, events: board.events, alarms, notes, holds, wrong: wrongIn(set.kept_checked), release: releaseNow(sets.results.filter(isReleaseRow)), stopped: stoppedSince(sets.results), unfinished: undone, over: over.map(e => e.key), cutShouts: Number(set.shouts_cut) || 0, reads: readsNow(env, set[dayKey(t)], t) };
 }
 
 // A short string that changes when what the page shows can have changed. An
 // open page asks for it each 15 seconds, so it is a few rows: the count of
 // changes in the Board's own tables (the drafts are in it), the newest
-// alarm and note, how many alarms are on, the last step of this viewer's decisions, what anyone said Not yet to, each machine's last report and which are silent now
+// alarm and note, how many alarms are on, the last step of this viewer's decisions, what anyone said Not yet to, whether the viewer has Only mine and it counts, each machine's last report and which are silent now
 export async function stamp(env, person, t = now()) {
   const [r, machines] = await Promise.all([
     env.DB.prepare(`SELECT (SELECT SUM(n) FROM changes) AS c, (SELECT MAX(id) FROM alarms) AS a,
       (SELECT COUNT(*) FROM alarms WHERE off_at IS NULL) AS o, (SELECT MAX(id) FROM alarm_notes) AS n,
       (SELECT MAX(id) FROM decision_steps WHERE person_id = ?1) AS s,
-      (SELECT MAX(id) FROM pull_holds) AS h`).bind(person.id).first(),
+      (SELECT MAX(id) FROM pull_holds) AS h, ${ONLY_MINE} AS m`).bind(person.id, roleSince(t)).first(),
     env.DB.prepare("SELECT id, seen_at FROM machines ORDER BY id").all()]);
-  return [r.c, r.a, r.o, r.n, r.s, r.h, ...machines.results.map(m => `${m.id}:${m.seen_at || 0}${m.seen_at && t - m.seen_at > SILENT_MS ? "s" : ""}`)].map(v => v ?? 0).join(".");
+  return [r.c, r.a, r.o, r.n, r.s, r.h, r.m, ...machines.results.map(m => `${m.id}:${m.seen_at || 0}${m.seen_at && t - m.seen_at > SILENT_MS ? "s" : ""}`)].map(v => v ?? 0).join(".");
 }
 // The whole one: the Board's part and GitHub's. The page takes the first
 // before it reads and the second after, since its own read can be the new one
@@ -578,6 +585,8 @@ const KEPT = "control_room_alarms", KEPT_MS = 5 * MIN, KEPT_LEAST_MS = MIN;
 export async function recordAlarms(env, t = now(), old = 0) {
   const snap = await snapshot(env, null, t, old), room = line(snap);
   await writeAlarms(env.DB, room.alarms, snap.alarms, t);
+  // What everyone may see of the next version's road, from this same read
+  try { await keepRoad(env, publicRoad(snap, room)); } catch (e) { console.error("road:", e && e.message || e); }
   if (snap.over.length) await env.DB.batch(snap.over.map(key => env.DB.prepare("DELETE FROM webhook_deliveries WHERE id = ?").bind(key)));
   const open = await openAlarms(env.DB);
   const alarms = room.alarms.map(a => { const k = open.get(a.key); return { key: a.key, level: a.level, on: !!k, since: k ? k.on_since : null, taken_client: (k && k.taken_client) || null }; });

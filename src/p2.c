@@ -4,18 +4,23 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "hotspot.h"
+#include "outpad.h"
 #include "p2.h"
 #include "p2share.h"
 #include "webtheme.h"
 #include "p2d/door.h"
 
-/* The systems Player 2 is offered on (p2.h says how one is added). The NES
- * alone for now: the page's pad is the NES's, and the codec sends a picture
- * of 256 colours at most (src/p2d/codec.h), which is the NES's palette. */
+/* The systems Player 2 is offered on (p2.h says how one is added): the NES,
+ * and the Super Nintendo on every core of its shelf (Snes9x Beehive's
+ * controllers, frames and states are libretro's Snes9x's, whose fork it is). */
 static const p2_system SYSTEMS[] = {
-	{ "fceumm", 0x01FDu, 2 },
+	{ "fceumm", 0x01FDu, 2, false },
+	{ "snes9x2010", 0x0FFFu, 2, true },
+	{ "snes9x", 0x0FFFu, 2, true },
+	{ "snes9x_beehive", 0x0FFFu, 2, true },
 };
 
 /* The systems Same Buttons is offered on (p2.h), by their tags in
@@ -48,6 +53,28 @@ const p2_system *p2_system_of(const char *core)
 	for (i = 0; core && i < sizeof SYSTEMS / sizeof SYSTEMS[0]; i++)
 		if (!strcmp(core, SYSTEMS[i].core)) return &SYSTEMS[i];
 	return NULL;
+}
+
+bool p2_hint_named(const char *tag, const char *file)
+{
+	const char *slash = file ? strrchr(file, '/') : NULL, *p, *dot;
+
+	if (!tag || !file || strcmp(tag, "SFC")) return false;
+	if (slash) file = slash + 1;
+	if (!(dot = strrchr(file, '.')) || strcasecmp(dot, ".sfc")) return false;
+	for (p = file; p < dot; p++)
+		if (!strncasecmp(p, "fetch", 5)) return true;
+	return false;
+}
+
+bool p2_hint_for(const char *tag, const char *file, const char *core, bool device)
+{
+	return p2_offered(core, device) && p2_hint_named(tag, file);
+}
+
+bool p2_hint_is(const char *name)
+{
+	return !memcmp(name, "FETCH                ", P2_HINT_NAME);
 }
 
 bool p2_offered(const char *core, bool device)
@@ -184,6 +211,13 @@ bool p2_answer(const char *line, bool *on, unsigned *buttons, int *players)
 static const p2_ops *g_ops;
 /* Same Buttons, on for this play of the game (p2_same_set) */
 static bool g_same;
+/* The pad on the USB port as player 2 for this play (p2_usb_set); whether
+ * one was plugged in at the last look (-1: not looked yet), and when */
+static bool g_usb;
+static int  g_usb_in = -1;
+static unsigned g_usb_at;
+static unsigned g_joins, g_p2_session;
+#define USB_LOOK_MS 500
 
 static struct {
 	p2_state st;
@@ -250,6 +284,8 @@ static void guests_now(unsigned bits, unsigned now_ms)
 			g.gone_at[k] = 0;
 			if (!(g.guests & b)) {
 				g.guests |= b;
+				g_p2_session++;
+				if (k == 0) g_joins++;
 				if (g_ops->notice) g_ops->notice(P2_JOINED, (int)k + 2);
 			}
 		} else if (g.guests & b) {
@@ -273,7 +309,7 @@ static void guests_now(unsigned bits, unsigned now_ms)
  * PIN does (src/p2d/door.h). */
 static bool spawn_p2d(const char *addr, bool dns)
 {
-	char *argv[20];
+	char *argv[24];
 	const char *lang = g_ops->lang ? g_ops->lang() : "en";
 	int n = 0;
 
@@ -285,6 +321,7 @@ static bool spawn_p2d(const char *addr, bool dns)
 	if (dns) argv[n++] = (char *)"--dns";
 	argv[n++] = (char *)"--lang";  argv[n++] = (char *)(lang && *lang ? lang : "en");
 	argv[n++] = (char *)"--theme"; argv[n++] = (char *)WEBTHEME_FILE;
+	if (g.sys && g.sys->moves) argv[n++] = (char *)"--moves";
 	if (g.net) {
 		argv[n++] = (char *)"--pin";   argv[n++] = g_pin;
 		argv[n++] = (char *)"--wrong"; argv[n++] = (char *)P2_WRONG_FILE;
@@ -302,8 +339,7 @@ static bool spawn_p2d(const char *addr, bool dns)
 
 /* What stops at once, from the tick or a start that failed: the guests are
  * gone, p2d is told to go (not waited for), and Diatom stops sharing the
- * game. The hotspot and the cable stay for p2_stop, whose wait for the Wi-Fi
- * to come back is no tick's to take. From the tick, during the game, one
+ * game. Hand DNS back once the child is gone. From the tick, during the game, one
  * notice says Player 2 stopped (its guests with it); a start that failed is
  * said by the page it was started from. */
 static void fail_now(const char *why, bool tell)
@@ -322,6 +358,10 @@ static void fail_now(const char *why, bool tell)
 	}
 	g.starting = g.joining = false;
 	g.st = P2_FAILED;
+	if (g.hot && g.pid <= 0) {
+		g_ops->hotspot_stop();
+		g.hot = false;
+	}
 }
 
 /* The network's address is there: zyperos.local on it, probed for first
@@ -341,6 +381,8 @@ static bool net_on(const char *addr, bool tell)
 	return true;
 }
 
+unsigned p2_radio_session(void) { return g_p2_session; }
+
 bool p2_start(const char *core, p2_link l)
 {
 	const p2_system *s = p2_system_of(core);
@@ -351,6 +393,7 @@ bool p2_start(const char *core, p2_link l)
 
 	if (!g_ops || !s || l == P2_NO_LINK) return false;
 	if (g.st == P2_WAITING || g.st == P2_CONNECTED) return true;
+	g_p2_session++;
 	p2_stop();                         /* what a failure left */
 	/* Diatom answers every SETPLAYER2, the on=0 of a stop or a failure too,
 	 * and nothing reads its lines while the game is paused under the page
@@ -369,6 +412,8 @@ bool p2_start(const char *core, p2_link l)
 		g_same = false;
 		fprintf(stderr, "player 2: same buttons not said off; the phone's on=1 turns it off\n");
 	}
+	/* And the pad on the USB port is player 1's again, the same way */
+	if (g_usb && !p2_usb_set(false)) g_usb = false;
 	/* On the network the game's PIN first, made once in a game, so a page
 	 * that comes back after a stop and a start still has the right one.
 	 * p2d's count of wrong PINs for it lasts as long (P2_WRONG_FILE), so a
@@ -508,6 +553,9 @@ static bool net_tick(unsigned now_ms)
 		if (now_ms - g.net_at < JOIN_LOOK_MS) return false;
 		g.net_at = now_ms;
 		if (g_ops->net_addr(ip, sizeof ip)) return net_on(ip, true);
+		/* The join's time is the join's: from the supplicant's start, not
+		 * from the hotspot's end before it */
+		if (g_ops->net_turning()) g.join_at = now_ms;
 		if (now_ms - g.join_at >= JOIN_MS) fail_now("the network did not come back", true);
 		return false;
 	}
@@ -520,11 +568,22 @@ static bool net_tick(unsigned now_ms)
 	return true;
 }
 
+static void usb_tick(unsigned now_ms);
+
 void p2_tick(unsigned now_ms)
 {
 	int status = 0, bits;
 
-	if (!g_ops || g.over || (g.st != P2_WAITING && g.st != P2_CONNECTED)) return;
+	if (!g_ops) return;
+	usb_tick(now_ms);
+	/* A failed hotspot can still have a child on port 53. Do not wait in
+	 * a frame, and do not let its claim outlive the process. */
+	if (g.st == P2_FAILED && g.hot && g.pid > 0 && g_ops->ended(g.pid, &status)) {
+		g.pid = -1;
+		g_ops->hotspot_stop();
+		g.hot = false;
+	}
+	if (g.over || (g.st != P2_WAITING && g.st != P2_CONNECTED)) return;
 	if (g.link == P2_HOTSPOT) {
 		int hs = g_ops->hotspot_poll();
 
@@ -582,7 +641,8 @@ void p2_game_over(void)
 {
 	memset(g_pin, 0, sizeof g_pin);
 	/* Same Buttons is this play's alone, and Diatom's ends with the game */
-	g_same = false;
+	g_same = g_usb = false;
+	g_usb_in = -1;
 	if (g.st != P2_OFF) game_ended(NULL);
 }
 
@@ -650,6 +710,7 @@ bool     p2_starting(void)  { return g.starting; }
 bool     p2_joining(void)   { return g.joining; }
 const char *p2_pin(void)    { return g_pin; }
 unsigned p2_guests(void)    { return g.guests; }
+unsigned p2_joins(void)     { return g_joins; }
 int      p2_players(void)   { return g.players; }
 
 const char *p2_join_url(void)
@@ -658,7 +719,15 @@ const char *p2_join_url(void)
 
 	switch (p2_link_on()) {
 	case P2_HOTSPOT: return "http://" P2_HOTSPOT_ADDR "/play/";
-	case P2_CABLE:   return "http://zyperos.local/play/";
+	case P2_CABLE: {
+		const char *ip = g_ops->cable_addr;
+		const char *name;
+
+		if (!ip || !*ip) return "";
+		name = g.mdns && !g.cable_wait && g_ops->cable_name ? g_ops->cable_name(ip) : NULL;
+		snprintf(url, sizeof url, "http://%s/play/", name && *name ? name : ip);
+		return url;
+	}
 	case P2_NETWORK:
 		if (g.joining || !g.addr[0]) return "";
 		snprintf(url, sizeof url, "http://%s/play/", g.addr);
@@ -681,12 +750,14 @@ const char *p2_join_code(void)
 
 /* ---- Same Buttons -------------------------------------------------------- */
 
-bool p2_same_answer(const char *line, bool *on)
+/* Diatom's answer `word` ("SAME", "USB2"), "WORD\ton=1" */
+static bool port1_answer(const char *line, const char *word, bool *on)
 {
+	const size_t w = strlen(word);
 	const char *p;
 
-	if (!line || strncmp(line, "SAME\t", 5)) return false;
-	for (p = line + 5; *p; ) {
+	if (!line || strncmp(line, word, w) || line[w] != '\t') return false;
+	for (p = line + w + 1; *p; ) {
 		size_t len = strcspn(p, "\t");
 
 		if (len > 3 && !strncmp(p, "on=", 3)) {
@@ -699,51 +770,101 @@ bool p2_same_answer(const char *line, bool *on)
 	return false;
 }
 
-bool p2_same_set(bool on)
+bool p2_same_answer(const char *line, bool *on)
 {
-	char ans[64];
+	return port1_answer(line, "SAME", on);
+}
+
+/* Port 1 to one of the handheld's own two, or back (`*is`, `other` the one
+ * it takes it from): SET`word`, its answer read */
+static bool port1_set(const char *word, const char *what, bool *is, bool *other, bool on)
+{
+	char ask[32], pre[16], ans[64];
 	bool now = false;
 	int i;
 
 	if (!g_ops) return false;
-	/* The phone wins: while a friend's phone can join, Same Buttons is not
-	 * offered, and the page and the row say deny */
+	/* The phone wins: while a friend's phone can join, neither is offered,
+	 * and the page and the row say deny */
 	if (on && (g.st == P2_WAITING || g.st == P2_CONNECTED)) return false;
+	snprintf(pre, sizeof pre, "%s\t", word);
 	/* As p2_start's PLAYER2: an answer nothing read is not this one's */
-	for (i = 0; i < STALE_MAX && g_ops->answer("SAME\t", ans, sizeof ans, 0); i++)
-		fprintf(stderr, "player 2: an old same buttons answer read away: %s\n", ans);
-	if (!g_ops->resident(on ? "SETSAME\ton=1" : "SETSAME\ton=0")) {
-		fprintf(stderr, "player 2: no game to ask for same buttons\n");
+	for (i = 0; i < STALE_MAX && g_ops->answer(pre, ans, sizeof ans, 0); i++)
+		fprintf(stderr, "player 2: an old %s answer read away: %s\n", what, ans);
+	snprintf(ask, sizeof ask, "SET%s\ton=%d", word, on);
+	if (!g_ops->resident(ask)) {
+		fprintf(stderr, "player 2: no game to ask for %s\n", what);
 		return false;
 	}
-	if (!g_ops->answer("SAME\t", ans, sizeof ans, ANSWER_MS) || !p2_same_answer(ans, &now)) {
+	if (!g_ops->answer(pre, ans, sizeof ans, ANSWER_MS) || !port1_answer(ans, word, &now)) {
 		/* No answer in time is no answer: one that comes late would turn
 		 * the buttons into player 2's with nothing saying so */
-		fprintf(stderr, "player 2: the game did not answer same buttons\n");
-		if (on) g_ops->resident("SETSAME\ton=0");
-		g_same = false;
+		fprintf(stderr, "player 2: the game did not answer %s\n", what);
+		if (on) {
+			snprintf(ask, sizeof ask, "SET%s\ton=0", word);
+			g_ops->resident(ask);
+		}
+		*is = false;
 		return !on;
 	}
-	g_same = now;
-	fprintf(stderr, "player 2: same buttons %s\n", now ? "on" : "off");
+	*is = now;
+	if (now) *other = false;
+	fprintf(stderr, "player 2: %s %s\n", what, now ? "on" : "off");
 	return now == on;
 }
 
-bool p2_same_on(void)
+bool p2_same_set(bool on) { return port1_set("SAME", "same buttons", &g_same, &g_usb, on); }
+bool p2_same_on(void)     { return g_same; }
+
+/* ---- a USB controller ----------------------------------------------------- */
+
+bool p2_usb_set(bool on)
 {
-	return g_same;
+	const bool was = g_usb;
+	const bool ok = port1_set("USB2", "the usb pad", &g_usb, &g_same, on);
+
+	/* What is plugged in as it starts is not news; a change after it is */
+	g_usb_in = g_usb && g_ops && g_ops->usb_pad ? g_ops->usb_pad() > 0 : -1;
+	if (ok && on && !was && g_usb_in > 0) g_joins++;
+	return ok;
+}
+
+bool p2_usb_on(void) { return g_usb; }
+
+const char *p2_usb_run_key(const char *tag)
+{
+	g_usb = OUTPAD_PLAYER == 2 && p2_same_offered(tag);
+	g_usb_in = -1;
+	return g_usb ? "usbpad=2" : "";
+}
+
+/* The pad as player 2 pulled out, or one plugged in again: said over the
+ * game as a friend's phone leaving and joining is */
+static void usb_tick(unsigned now_ms)
+{
+	int in;
+
+	if (!g_usb || !g_ops->usb_pad || now_ms - g_usb_at < USB_LOOK_MS) return;
+	g_usb_at = now_ms;
+	in = g_ops->usb_pad() > 0;
+	if (g_usb_in >= 0 && in != g_usb_in) {
+		if (in) g_joins++;
+		g_ops->notice(in ? P2_JOINED : P2_LEFT, 2);
+	}
+	g_usb_in = in;
 }
 
 p2_choice p2_choice_now(void)
 {
 	if (g.st == P2_WAITING || g.st == P2_CONNECTED) return P2_CHOICE_PHONE;
-	return g_same ? P2_CHOICE_SAME : P2_CHOICE_OFF;
+	return g_same ? P2_CHOICE_SAME : g_usb ? P2_CHOICE_USB : P2_CHOICE_OFF;
 }
 
 p2_say p2_said(p2_choice was, p2_choice now)
 {
 	if (was == now) return P2_SAY_NOTHING;
-	if (now == P2_CHOICE_PHONE) return was == P2_CHOICE_SAME ? P2_SAY_SAME_OFF : P2_SAY_NOTHING;
+	if (now == P2_CHOICE_PHONE)
+		return was == P2_CHOICE_SAME ? P2_SAY_SAME_OFF : was == P2_CHOICE_USB ? P2_SAY_USB_OFF : P2_SAY_NOTHING;
 	return P2_SAY_ROW;
 }
 

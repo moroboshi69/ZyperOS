@@ -42,6 +42,7 @@
 #include <linux/input.h>
 #include "padmap.h"   /* the keys as Diatom's buttons, from the launcher's table */
 #include "../../src/device/brick_input.h"
+#include "../../src/device/evown.h"   /* the handheld's own devices, not one plugged in */
 #include <math.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -60,15 +61,24 @@
 #include "panelunits.h"
 #include "hud.h"
 #include "osdbar.h"
+#include "ovplace.h"
 #include "panelgamma.h"
 #include "panelgamma_sunxi.h"
 #include "cpuborder.h"
 #include "fbrefresh.h"
+#include "page_pick.h"
 #include "port_clock.h"
+#include "padwait.h"
 #include "port_cpufreq.h"
+#include "speakerquiet.h"
+#include "sunxisign.h"
+#include "bar_theme.h"
 #include "themefile.h"
+#include "mixgame.h"
+#include "usbpad.h"
 
 #define AUDIO_RATE 48000
+static mix_game g_mix = MIX_GAME_NONE;
 /* Capacity in FRAMES (one frame = two int16 samples). 4096 at 48kHz is ~85ms,
  * with rate control aiming to hold it near half that. Same figure as desktop:
  * nothing about the device argues for a different one yet. */
@@ -107,8 +117,9 @@ static bool                      g_pan_broken; /* pan failed; draw to front */
  *   g_page_front    on glass (last pan that completed)
  *   g_page_inflight being panned right now, -1 if none
  *   g_page_pending  published by present(), waiting for the thread, -1 if none
- * present() draws into any page holding none of those roles; when all three
- * are taken it steals g_page_pending back, which is safe precisely because the
+ * present() draws into a page holding none of those roles, the one that left
+ * the panel the longest ago (g_page_ages, page_pick.h); when all three are
+ * taken it steals g_page_pending back, which is safe precisely because the
  * thread only takes pending under the same lock. Latest wins, nothing waits. */
 static pthread_t        g_flip_thread;
 static pthread_mutex_t  g_flip_mx = PTHREAD_MUTEX_INITIALIZER;
@@ -117,6 +128,8 @@ static pthread_cond_t   g_flip_idle = PTHREAD_COND_INITIALIZER;
 static int              g_page_front;
 static int              g_page_inflight = -1;
 static int              g_page_pending  = -1;
+static page_ages        g_page_ages;
+static bool             g_page_plain[3];        /* a loading picture's (diatom_port_loading) */
 static bool             g_flip_stop;
 static bool             g_flip_running;
 
@@ -127,6 +140,8 @@ static uint32_t          g_buttons;
 /* MENU as the host says it besides MENU's own key (diatom_port_input_menu):
  * the buttons that are MENU too, and MENU held by its rule */
 static uint32_t g_menu_also;
+static uint64_t g_menu_up;          /* when MENU came up in the last poll (padwait.h) */
+static bool     g_pad_mono;         /* the pad says its times by CLOCK_MONOTONIC */
 static bool     g_menu_held;
 
 void diatom_port_input_menu(uint32_t also, bool held)
@@ -136,9 +151,15 @@ void diatom_port_input_menu(uint32_t also, bool held)
 }
 
 /* MENU held, its own key or the player's MENU Button */
-static bool menu_down(void)
+static bool menu_own(void)
 {
 	return (g_buttons & (DIATOM_BIT(DIATOM_BTN_MENU) | g_menu_also)) || g_menu_held;
+}
+
+/* Or a USB pad's: whoever holds it, a volume key is brightness then */
+static bool menu_down(void)
+{
+	return menu_own() || (usbpad_held() & (DIATOM_BIT(DIATOM_BTN_MENU) | g_menu_also));
 }
 /* The pad's sticks, where it has them (the Smart Pro's, ABS_X and ABS_Y,
  * ABS_RX and ABS_RY from tools/sppad.c; the Brick Pro's, the same axes from
@@ -471,6 +492,12 @@ static void input_scan(void)
 
 		snprintf(path, sizeof path, "/dev/input/event%d", i);
 		if ((fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0) continue;
+		/* The handheld's own alone (evown.h): a keyboard plugged in may send
+		 * POWER and the volume keys, and a pad is not the handheld's */
+		if (!evown_fd(fd)) {
+			close(fd);
+			continue;
+		}
 		memset(keys, 0, sizeof keys);
 		memset(sw, 0, sizeof sw);
 		ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys);
@@ -479,6 +506,7 @@ static void input_scan(void)
 			struct input_absinfo ax;
 
 			g_pad_fd = fd;
+			g_pad_mono = diatom_pad_clock(fd);
 			if (ioctl(fd, EVIOCGABS(ABS_X), &ax) == 0 && ax.maximum > 0)
 				g_axis_max = ax.maximum;
 		}
@@ -499,15 +527,19 @@ static void jack_open(void)
 		                "volume will use the speaker ladder\n");
 }
 
-static int jack_present(void)
+/* 1 a plug in, 0 none, -1 not known: the node was not found, or the read failed */
+static int jack_state(void)
 {
 	unsigned long bits[SW_NLONGS];
 
-	if (g_jack_fd < 0) return 0;
+	if (g_jack_fd < 0) return -1;
 	memset(bits, 0, sizeof bits);
-	if (ioctl(g_jack_fd, EVIOCGSW(sizeof bits), bits) < 0) return 0;
+	if (ioctl(g_jack_fd, EVIOCGSW(sizeof bits), bits) < 0) return -1;
 	return BIT_IS_SET(bits, SW_HEADPHONE_INSERT) ? 1 : 0;
 }
+
+/* For the volume's window: a jack not known is the speaker's */
+static int jack_present(void) { return jack_state() == 1; }
 
 /* Which window the level maps into. See HP_RAW_TOP above: headphones and the
  * speaker want different ceilings AND different floors, so both ends move. */
@@ -597,20 +629,45 @@ static void gain_apply(void);
  * and the host asks from the frame loop. */
 static bool g_jack_moved;
 
+/* The speaker silent while a TV plays the sound (speakerquiet.h): the
+ * launcher's word, and whether it cut the speaker at the last write */
+static spkquiet g_tv_quiet;
+static bool     g_tv_quiet_was;
+
+static bool tv_quiet_now(void)
+{
+	char dev[128];
+	bool dac;
+
+	if (!spkquiet_holds(&g_tv_quiet, (unsigned)(diatom_port_now_us() / 1000u))) return false;
+	/* The device as the launcher names it: "usb" for a DAC, empty or
+	 * "default" for the codec, else a Bluetooth headset (SETAUDIO) */
+	diatom_port_audio_get(dev, sizeof dev);
+	dac = !strcmp(dev, "usb");
+	return spkquiet_cuts(true, g_tv_quiet.all, jack_state(), dac, !dac && dev[0] && strcmp(dev, "default"));
+}
+
 static void gain_jack_poll(void)
 {
-	if (jack_present() == g_jack_was || g_level < 0) return;
+	if (g_level < 0) return;
+	if (jack_present() == g_jack_was) {
+		/* A TV that began to play the sound, or stopped */
+		if (tv_quiet_now() != g_tv_quiet_was) gain_apply();
+		return;
+	}
 	if (g_jack_was >= 0) __atomic_store_n(&g_jack_moved, true, __ATOMIC_RELAXED);
 	gain_apply();
 }
 
 static void gain_apply(void)
 {
-	bool cut = g_level <= 0 || g_muted;
+	bool tv  = tv_quiet_now();
+	bool cut = spkquiet_cut(g_level, g_muted, tv);
 	long v = cut ? GAIN_RAW_MAX : level_to_raw(g_level);
 	long quiet = cut ? HP_CTL_QUIET : 0;
 
 	g_jack_was = jack_present();
+	g_tv_quiet_was = tv;
 	if (gain_io(&v, 1) < 0) return;
 	ctl_io(HP_CTL, &quiet, 1);
 
@@ -633,7 +690,8 @@ static void gain_apply(void)
 	 * that day. Not "Headphone Switch", tried the same day: with it and
 	 * SPEAKER_CTL both off the codec stops taking samples, and the audio
 	 * thread waits on it - a game froze switching to a headset until the
-	 * mute came off. */
+	 * mute came off. A TV that plays the sound cuts the speaker the same
+	 * way, never with headphones in (tv_quiet_now). */
 }
 
 /* The hold's segments by now: the bar kept up while they fill, then
@@ -671,7 +729,7 @@ static void osd_show(int kind, int level, int max)
 	 * theme is the launcher's, in a file, read again on every press, so a
 	 * change while the bar is up shows on the next one. */
 	ds_theme colors;
-	int theme = themefile_read_bar(THEME_FILE, &colors);
+	int theme = bar_theme(&colors);
 	uint64_t now = diatom_port_now_us();
 	float a, rise;
 
@@ -752,7 +810,8 @@ static int bright_read(void)
 #define DOT_R  9
 #define DOT_IN 34
 static bool g_lowbat, g_lowbat_blink;
-static bool g_dot_painted[FB_PAGES];
+static int g_dot_painted[FB_PAGES];  /* y of the previous disc, or zero */
+static int dot_center_y(void);
 
 /* Shown this frame: always when low, the even seconds when blinking. */
 static bool dot_visible(void)
@@ -782,12 +841,12 @@ static inline uint32_t bd_px(int x, int y)
 	return g_bd_px ? g_bd_px[(size_t)y * g_vinfo.xres + (size_t)x] : g_opaque;
 }
 
-static void dot_page(uint8_t *base, diatom_rect dst, bool draw)
+static void dot_page(uint8_t *base, diatom_rect dst, int cy, bool draw)
 {
 	const unsigned ro = g_vinfo.red.offset, go = g_vinfo.green.offset;
 	const unsigned bo = g_vinfo.blue.offset;
 	const uint32_t red = (224u << ro) | (72u << go) | (72u << bo) | g_opaque;
-	const int cx = (int)g_vinfo.xres - DOT_IN, cy = DOT_IN;
+	const int cx = (int)g_vinfo.xres - DOT_IN;
 	int dy;
 
 	for (dy = -DOT_R; dy <= DOT_R; dy++) {
@@ -806,6 +865,16 @@ static void dot_page(uint8_t *base, diatom_rect dst, bool draw)
 				row[x] = bd_px(x, y);
 		}
 	}
+}
+
+static void dot_update(int page, uint8_t *base, diatom_rect dst, bool draw)
+{
+	const int cy = draw ? dot_center_y() : 0;
+	const int was = g_dot_painted[page];
+
+	if (was && was != cy) dot_page(base, dst, was, false);
+	if (cy) dot_page(base, dst, cy, true);
+	g_dot_painted[page] = cy;
 }
 
 void diatom_port_low_battery(bool on, bool blink)
@@ -830,8 +899,12 @@ static uint32_t *g_ov_under;
 static size_t    g_ov_under_cap;     /* in pixels */
 static bool      g_ov_live;          /* drawn this frame: decided once, in present */
 
-static int ov_x0(void) { return ((int)g_vinfo.xres - g_ov_w) / 2; }
-static int ov_y0(void) { return (int)g_vinfo.yres - g_ov_h - (int)g_vinfo.yres / 24; }
+static int ov_x0(void) { return ov_place_x((int)g_vinfo.xres, g_ov_w); }
+static bool g_bar_live;              /* the level bar's, below: bar_frame decides it before the blit */
+static int ov_y0(void)
+{
+	return ov_place_y(panel_unit_scale((int)g_vinfo.xres, (int)g_vinfo.yres), g_bar_live);
+}
 
 static void cpu_overlay(const uint8_t *bgra, int w, int h, unsigned ms)
 {
@@ -928,20 +1001,29 @@ static void clear_overlay(uint8_t *base, diatom_rect r, diatom_rect dst)
 	}
 }
 
-/* The notice's part of one page's present: draw it, or take off what an
- * earlier one left. */
-static void overlay_page(uint8_t *base, int page, diatom_rect dst)
+/* The notice's part of one page's present, in two: what an earlier one left
+ * is taken off before anything else is drawn, as the level bar comes to where
+ * the notice was and sends it lower; and the notice is drawn last. */
+static diatom_rect ov_rect(void) { return (diatom_rect){ ov_x0(), ov_y0(), g_ov_w, g_ov_h }; }
+
+static void overlay_off(uint8_t *base, int page, diatom_rect dst)
 {
-	diatom_rect now = { ov_x0(), ov_y0(), g_ov_w, g_ov_h };
+	const diatom_rect now = ov_rect();
 	diatom_rect *was = &g_ov_painted[page];
 
 	if (was->w > 0 && (!g_ov_live || memcmp(was, &now, sizeof now) != 0)) {
 		clear_overlay(base, *was, dst);
 		was->w = 0;
 	}
+}
+
+static void overlay_page(uint8_t *base, int page)
+{
+	const diatom_rect now = ov_rect();
+
 	if (g_ov_live && now.x >= 0 && now.y >= 0) {
 		draw_overlay(base);
-		*was = now;
+		g_ov_painted[page] = now;
 	}
 }
 
@@ -988,7 +1070,7 @@ static void bar_frame(void)
 	static bool drawn_any;
 	static int drawn_theme;
 	static float drawn_alpha;
-	static unsigned colors_seen;
+	static unsigned colors_seen, drawn_gen;
 	const float s = panel_unit_scale((int)g_vinfo.xres, (int)g_vinfo.yres);
 	const uint64_t now = diatom_port_now_us();
 	osdbar_look look;
@@ -1009,13 +1091,12 @@ static void bar_frame(void)
 	if (colors_seen != g_osd_colors_gen) {
 		osdbar_colors(g_osd_theme, &g_osd_colors);
 		colors_seen = g_osd_colors_gen;
-		drawn_any = false;
 	}
 	/* The look (the level, its mark moving, the boost past the top) painted
 	 * again when it moves; the fade alone is osdbar_render_look's
 	 * conversion of what it painted last */
 	osd_look_now(&look);
-	if (!drawn_any || memcmp(&look, &drawn, sizeof look) ||
+	if (!drawn_any || memcmp(&look, &drawn, sizeof look) || drawn_gen != osdbar_gen() ||
 	    g_osd_theme != drawn_theme || alpha != drawn_alpha) {
 		osdbar_size(s, &g_bar_w, &g_bar_h);
 		osdbar_render_look(g_bar_px, g_bar_w, g_bar_h, g_bar_w, s, g_osd_theme, &look,
@@ -1024,6 +1105,7 @@ static void bar_frame(void)
 		drawn_any = true;
 		drawn_theme = g_osd_theme;
 		drawn_alpha = alpha;
+		drawn_gen = osdbar_gen();
 	}
 	/* In the panel's middle, as the launcher puts it in its canvas's
 	 * (OSDBAR_X_ON) */
@@ -1122,6 +1204,14 @@ static int flip_drain(void)
 	return front;
 }
 
+/* Under g_flip_mx: the panel shows this page now, and the one before it has
+ * left the panel */
+static void page_on_glass(int page)
+{
+	if (page != g_page_front) page_left(&g_page_ages, g_page_front);
+	g_page_front = page;
+}
+
 static uint8_t *page_base(int page)
 {
 	return g_fb + (size_t)page * g_vinfo.yres * g_finfo.line_length;
@@ -1183,16 +1273,34 @@ static void park(diatom_park park_mode, int front)
 		return;
 	}
 	pthread_mutex_lock(&g_flip_mx);
-	g_page_front = pg;
+	page_on_glass(pg);
 	pthread_mutex_unlock(&g_flip_mx);
 }
+
+static void rec_beside_off(void);
 
 static void cpu_present_stop(diatom_park park_mode)
 {
 	int front;
 	bool was_presenting;
 
+	rec_beside_off();
 	if (!g_fb) return;
+	/* A page that still waits for the pan before it is dropped, as the GPU
+	 * path's is (drop_waiting): the launcher has the frame in its preview,
+	 * and a refresh sooner. Not the game's first one, nor one over a
+	 * loading picture. */
+	if (park_mode == DIATOM_PARK_KEEP) {
+		int over;
+
+		pthread_mutex_lock(&g_flip_mx);
+		over = mailbox_under(g_page_front, g_page_inflight, __atomic_load_n(&g_on_glass, __ATOMIC_RELAXED));
+		if (over >= 0 && !g_page_plain[over]) {
+			g_page_pending = -1;
+			pthread_cond_broadcast(&g_flip_idle);
+		}
+		pthread_mutex_unlock(&g_flip_mx);
+	}
 	front = flip_drain();
 
 	was_presenting = g_presented;
@@ -1210,6 +1318,7 @@ static void cpu_present_stop(diatom_park park_mode)
 	 * the flip thread is idle - but the pan does not happen. */
 	if (!was_presenting) return;
 	park(park_mode, front);
+	__atomic_store_n(&g_on_glass, false, __ATOMIC_RELAXED);
 }
 
 
@@ -1303,11 +1412,13 @@ static void *flip_worker(void *arg)
 		v.activate = FB_ACTIVATE_VBL;
 		if (ioctl(g_fb_fd, FBIOPAN_DISPLAY, &v) != 0)
 			diatom_port_log(DIATOM_LOG_WARN, "pan failed in flip thread");
-		else
+		else {
 			vbl_mark(diatom_port_now_us());
+			__atomic_store_n(&g_on_glass, true, __ATOMIC_RELAXED);
+		}
 
 		pthread_mutex_lock(&g_flip_mx);
-		g_page_front    = page;
+		page_on_glass(page);
 		g_page_inflight = -1;
 		pthread_cond_broadcast(&g_flip_idle);
 	}
@@ -1342,6 +1453,7 @@ static bool audio_open(const char *name)
 {
 	SDL_AudioSpec want, have;
 
+	if (mix_enabled()) return mixgame_join(&g_mix, 1.0f);
 	if (g_audio) { SDL_CloseAudioDevice(g_audio); g_audio = 0; }
 	if (name && *name) setenv("AUDIODEV", name, 1);
 	else               unsetenv("AUDIODEV");
@@ -1386,7 +1498,7 @@ bool diatom_port_audio_set(const char *name, char *actual, size_t cap)
 	 * whatever is queued and costs a fresh A2DP stream setup. Repeated writes
 	 * are not hypothetical - a launcher that recomputes its routing on a timer
 	 * sends one whenever it thinks the answer might have moved. */
-	if (g_audio && !strcmp(want, g_audio_dev)) {
+	if ((mixgame_there(&g_mix) || g_audio) && !strcmp(want, g_audio_dev)) {
 		diatom_port_audio_get(actual, cap);
 		return true;
 	}
@@ -1418,7 +1530,7 @@ bool diatom_port_audio_set(const char *name, char *actual, size_t cap)
  * nothing when it fails. */
 bool diatom_port_audio_start(void)
 {
-	if (g_audio) return true;
+	if (mixgame_there(&g_mix) || g_audio) return true;
 	if (audio_open(NULL)) {
 		g_audio_dev[0] = '\0';
 		return true;
@@ -1535,6 +1647,7 @@ bool diatom_port_init(diatom_port_caps *out)
 
 void diatom_port_shutdown(void)
 {
+	mixgame_leave(&g_mix);
 	int i;
 
 	/* The motor stopped and its pin low, whatever the game left asked */
@@ -1571,7 +1684,9 @@ void diatom_port_shutdown(void)
 	 * The volume LEVEL is still deliberately not restored - that is a user
 	 * setting and belongs wherever they left it. */
 	if (g_mixer_fd >= 0) {
-		long on = !g_muted;
+		/* Nor while a TV plays the sound: the launcher, which has the
+		 * codec next, lets the speaker go when the TV does */
+		long on = !g_muted && !tv_quiet_now();
 		ctl_io(SPEAKER_CTL, &on, 1);
 		close(g_mixer_fd);
 		g_mixer_fd = -1;
@@ -1579,6 +1694,8 @@ void diatom_port_shutdown(void)
 	/* Brightness is NOT restored: it is a user setting and the launcher
 	 * re-applies its own on resume anyway. Unlike the speaker switch, leaving
 	 * it strands nothing - the launcher's own control can always move it. */
+	rec_beside_off();
+	sunxisign_forget();
 	if (g_disp_fd >= 0) { close(g_disp_fd); g_disp_fd = -1; }
 	if (g_fb)         munmap(g_fb, g_fb_size);
 	if (g_fb_fd >= 0) close(g_fb_fd);
@@ -2011,6 +2128,56 @@ static hud_style g_hud_style;
 #define HUD_ZONE_B       "gpu_thermal_zone"
 #define HUD_BATTERY_FILE "/sys/class/power_supply/axp2202-battery/capacity"
 #include "hud_host.h"
+#include "rec_host.h"   /* a recording's pill, on both paths */
+
+/* The pill of a recording of the whole screen, and a share's sign (rec_host.h),
+ * on the display engine's own layer over the frame's (sunxisign.h), by the
+ * path that drew the frame. Nobody records or shares: two flags read a frame,
+ * and nothing asked of the display. */
+static pthread_mutex_t g_beside_mx = PTHREAD_MUTEX_INITIALIZER;
+static bool            g_beside_up;
+static sunxisign_panel g_beside_panel = { .disp = -1 };
+
+static void rec_beside_down(void)
+{
+	if (g_beside_up) sunxisign_hide(&g_beside_panel);
+	__atomic_store_n(&g_beside_up, false, __ATOMIC_RELAXED);
+	__atomic_store_n(&g_rec_refused, false, __ATOMIC_RELAXED);
+}
+
+/* At a stop, before another program has the display */
+static void rec_beside_off(void)
+{
+	pthread_mutex_lock(&g_beside_mx);
+	rec_beside_down();
+	pthread_mutex_unlock(&g_beside_mx);
+}
+
+/* `under`: where On-Screen Stats end in the pill's corner, 0 for not there */
+static void rec_beside(int under)
+{
+	static rec_drawn d;
+	const float k = panel_unit_scale((int)g_vinfo.xres, (int)g_vinfo.yres);
+	bool moved;
+	int x, y;
+
+	if (!__atomic_load_n(&g_rec_on, __ATOMIC_RELAXED) && !__atomic_load_n(&g_beside_up, __ATOMIC_RELAXED)) return;
+	pthread_mutex_lock(&g_beside_mx);
+	if (!rec_paint(&d, true, k, &moved)) {
+		rec_beside_down();
+	} else if (moved || !g_beside_up) {
+		bool up;
+
+		if (g_beside_panel.disp < 0) sunxisign_panel_of(g_disp_fd, &g_beside_panel);
+		recpill_place(k, d.w, (int)g_vinfo.xres, under, __atomic_load_n(&g_lowbat, __ATOMIC_RELAXED), &x, &y);
+		up = sunxisign_show(&g_beside_panel, d.px, d.w, d.h, x, y, recpill_live(d.look.share));
+		/* One refused leaves none of the one before it either */
+		if (!up && g_beside_up) sunxisign_hide(&g_beside_panel);
+		__atomic_store_n(&g_beside_up, up, __ATOMIC_RELAXED);
+		__atomic_store_n(&g_rec_refused, recpill_live(d.look.share) && !up, __ATOMIC_RELAXED);
+	}
+	pthread_mutex_unlock(&g_beside_mx);
+}
 
 static void port_logf(diatom_log_level lvl, const char *fmt, ...)
 	__attribute__((format(printf, 2, 3)));
@@ -2192,18 +2359,17 @@ static void gl_stop(void)
 	g_egl_display = EGL_NO_DISPLAY;
 }
 
-/* A page holding no role in the flip mailbox; when all are taken, the pending
- * one, which the flip thread has not started: a frame nobody saw. The CPU
- * path's choice too (present). */
+/* A page holding no role in the flip mailbox, the one that left the panel the
+ * longest ago (page_pick.h); when all are taken, the pending one, which the
+ * flip thread has not started: a frame nobody saw. The CPU path's choice too
+ * (present). */
 static int page_take(void)
 {
 	int page;
 
 	pthread_mutex_lock(&g_flip_mx);
-	for (page = 0; page < g_pages; page++)
-		if (page != g_page_front && page != g_page_inflight && page != g_page_pending)
-			break;
-	if (page == g_pages) {
+	page = page_pick(&g_page_ages, g_pages, g_page_front, g_page_inflight, g_page_pending);
+	if (page < 0) {
 		page = g_page_pending;
 		g_page_pending = -1;
 	}
@@ -2248,6 +2414,7 @@ static void show_frame(void)
 	pthread_cond_signal(&g_flip_cv);
 	pthread_mutex_unlock(&g_flip_mx);
 	g_gl_page = -1;
+	rec_beside(g_hud_on ? g_rec_under : 0);
 }
 
 static void park(diatom_park park_mode, int front);
@@ -2256,6 +2423,7 @@ static void park(diatom_park park_mode, int front);
  * where the launcher's two pages are not (park) */
 static void give_display(void)
 {
+	rec_beside_off();
 	park(DIATOM_PARK_KEEP, flip_drain());
 }
 
@@ -2270,7 +2438,9 @@ static void give_display(void)
 #define diatom_port_gpu_proc  gl_gpu_proc
 bool gl_gpu_begin(const diatom_gpu_spec *spec);
 void *gl_gpu_proc(const char *name);
+#define PRESENT_SIGN() rec_beside(0)
 #include "gles_present.h"
+#undef PRESENT_SIGN
 #undef diatom_port_gpu_begin
 #undef diatom_port_gpu_proc
 
@@ -2452,11 +2622,12 @@ static void hud_cpu_update(void)
 	g_hudc_rect = (diatom_rect){ x, y, w, h };
 }
 
-static void hud_page(uint8_t *base, int page, diatom_rect dst)
+/* Pixels painted (straight alpha, r.w a row) onto a page at `r`, w 0 for
+ * none, and taken off it where they were; `was` is that page's place */
+static void px_page(uint8_t *base, diatom_rect dst, const uint32_t *px, diatom_rect r, diatom_rect *was)
 {
 	const unsigned ro = g_vinfo.red.offset, go = g_vinfo.green.offset;
 	const unsigned bo = g_vinfo.blue.offset;
-	diatom_rect *was = &g_hudc_painted[page], r = g_hudc_rect;
 	int yy, xx;
 
 	if (was->w > 0 && (r.w == 0 || memcmp(was, &r, sizeof r) != 0)) {
@@ -2467,7 +2638,7 @@ static void hud_page(uint8_t *base, int page, diatom_rect dst)
 	clear_overlay(base, r, dst);
 	for (yy = 0; yy < r.h; yy++) {
 		uint32_t *row = (uint32_t *)(base + (size_t)(r.y + yy) * g_finfo.line_length) + r.x;
-		const uint32_t *src = g_hudc_px + (size_t)yy * (size_t)r.w;
+		const uint32_t *src = px + (size_t)yy * (size_t)r.w;
 
 		for (xx = 0; xx < r.w; xx++) {
 			const uint32_t q = src[xx];
@@ -2486,6 +2657,48 @@ static void hud_page(uint8_t *base, int page, diatom_rect dst)
 		}
 	}
 	*was = r;
+}
+
+static int dot_center_y(void)
+{
+	const float k = panel_unit_scale((int)g_vinfo.xres, (int)g_vinfo.yres);
+	const int below = recpill_floor(k) + DOT_R;
+
+	return __atomic_load_n(&g_rec_on, __ATOMIC_RELAXED) && below > DOT_IN ? below : DOT_IN;
+}
+
+static void hud_page(uint8_t *base, int page, diatom_rect dst)
+{
+	diatom_rect box = g_hudc_rect;
+
+	if (box.w && g_hudc_style.corner == HUD_TOP_RIGHT && __atomic_load_n(&g_rec_on, __ATOMIC_RELAXED)) {
+		const int top = recpill_floor(panel_unit_scale((int)g_vinfo.xres, (int)g_vinfo.yres));
+
+		if (box.y < top) box.y = top;
+	}
+	px_page(base, dst, g_hudc_px, box, &g_hudc_painted[page]);
+}
+
+/* A recording's pill on the CPU path, the same way (rec_host.h). Pages with
+ * none on them cost a flag and a width read. */
+static rec_drawn   g_recc;
+static diatom_rect g_recc_painted[FB_PAGES];
+
+static void rec_page(uint8_t *base, int page, diatom_rect dst)
+{
+	const float k = panel_unit_scale((int)g_vinfo.xres, (int)g_vinfo.yres);
+	diatom_rect r = { 0, 0, 0, 0 };
+	bool moved;
+
+	if (rec_paint(&g_recc, false, k, &moved)) {
+		const bool stats = g_hudc_rect.w > 0 && g_hudc_style.corner == HUD_TOP_RIGHT;
+
+		r.w = g_recc.w;
+		r.h = g_recc.h;
+		recpill_place(k, r.w, (int)g_vinfo.xres, stats ? g_hudc_rect.y + g_hudc_rect.h : 0, g_lowbat, &r.x, &r.y);
+		if (r.x < 0 || r.y < 0 || r.y + r.h > (int)g_vinfo.yres) r.w = 0;
+	}
+	if (r.w || g_recc_painted[page].w) px_page(base, dst, g_recc.px, r, &g_recc_painted[page]);
 }
 
 /* The planes and the strength are held for both paths: the CPU path reads
@@ -2507,6 +2720,16 @@ void diatom_port_overlay(const uint8_t *bgra, int w, int h, unsigned ms)
 {
 	cpu_overlay(bgra, w, h, ms);
 	if (g_thread_running) gl_overlay(bgra, w, h, ms);
+	g_ov_controls = false;
+}
+void diatom_port_controls(const uint8_t *bgra, int x, int y, int w, int h)
+{
+	if (!bgra && !g_ov_controls) return;
+	cpu_overlay(bgra, w, h, OV_STAYS);
+	if (g_thread_running) gl_controls(bgra, x, y, w, h);
+	g_ov_controls = bgra != NULL;
+	g_ov_x = x;
+	g_ov_y = y;
 }
 
 /* The Border to both: the CPU path keeps the picture and makes its
@@ -2639,16 +2862,16 @@ static void cpu_present(const void *src, int w, int h, size_t pitch,
 	if (g_pan_broken) {
 		blit(page_base(g_page_front), src, w, h, pitch, fmt, dst);
 		if (g_plain) return;
+		overlay_off(page_base(g_page_front), g_page_front, dst);
 		bar_page(page_base(g_page_front), g_page_front, dst);
 		{
 			bool dot = dot_visible();
 
 			if (dot || g_dot_painted[g_page_front]) {
-				dot_page(page_base(g_page_front), dst, dot);
-				g_dot_painted[g_page_front] = dot;
+				dot_update(g_page_front, page_base(g_page_front), dst, dot);
 			}
 		}
-		overlay_page(page_base(g_page_front), g_page_front, dst);
+		overlay_page(page_base(g_page_front), g_page_front);
 		return;
 	}
 
@@ -2668,11 +2891,14 @@ static void cpu_present(const void *src, int w, int h, size_t pitch,
 		g_bar_painted[page] = (diatom_rect){ 0, 0, 0, 0 };
 		g_dot_painted[page] = false;
 		g_hudc_painted[page] = (diatom_rect){ 0, 0, 0, 0 };
+		g_recc_painted[page] = (diatom_rect){ 0, 0, 0, 0 };
 		goto publish;
 	}
+	overlay_off(page_base(page), page, dst);
 	/* On-Screen Stats first, so the bar, the disc and a notice go over it */
 	hud_cpu_update();
 	hud_page(page_base(page), page, dst);
+	rec_page(page_base(page), page, dst);
 	/* Painted, or unpainted. A page keeps whatever was last written outside
 	 * dst, so the bar has to be taken off the same page it was put on - and
 	 * only here, where this page is the one being prepared and no one is
@@ -2684,16 +2910,16 @@ static void cpu_present(const void *src, int w, int h, size_t pitch,
 		bool dot = dot_visible();
 
 		if (dot || g_dot_painted[page]) {
-			dot_page(page_base(page), dst, dot);
-			g_dot_painted[page] = dot;
+			dot_update(page, page_base(page), dst, dot);
 		}
 	}
-	overlay_page(page_base(page), page, dst);
+	overlay_page(page_base(page), page);
 
 publish:
 	pthread_mutex_lock(&g_flip_mx);
 	g_presented = true;
 	g_page_pending = page;
+	g_page_plain[page] = g_plain;
 	pthread_cond_signal(&g_flip_cv);
 	pthread_mutex_unlock(&g_flip_mx);
 
@@ -2715,15 +2941,14 @@ publish:
  * flight, before the CPU writes a page; and the pages cleared, as the CPU path
  * draws only inside the picture and keeps track of what it painted around it,
  * which a page the GPU drew wholly would leave wrong. */
-void diatom_port_present(const void *src, int w, int h, size_t pitch,
-                         diatom_pixfmt fmt, diatom_rect dst,
-                         diatom_filter filter)
+static const void *present_either(const void *src, void **pixels, size_t *cap, int w, int h, size_t pitch,
+                                  diatom_pixfmt fmt, diatom_rect dst, diatom_filter filter)
 {
 	bool gpu = gl_wanted(filter, dst);
 
 	if (!src || w <= 0 || h <= 0) {
 		if (!gpu) cpu_present(src, w, h, pitch, fmt, dst, filter);
-		return;
+		return NULL;
 	}
 	/* The display's gamma table at the take (nothing presented since the
 	 * last stop), and a night's start or end after it, whichever path draws */
@@ -2743,8 +2968,29 @@ void diatom_port_present(const void *src, int w, int h, size_t pitch,
 		g_gl_last = gpu;
 		g_gpu_seq_seen = g_gpu_seq;
 	}
-	if (gpu) gl_present(src, w, h, pitch, fmt, dst, filter);
-	else     cpu_present(src, w, h, pitch, fmt, dst, filter);
+	if (gpu && pixels) return gl_present_swap(pixels, cap, w, h, pitch, fmt, dst, filter);
+	if (gpu) {
+		gl_present(src, w, h, pitch, fmt, dst, filter);   /* its sign as its frame goes up: show_frame */
+	} else {
+		cpu_present(src, w, h, pitch, fmt, dst, filter);
+		rec_beside(g_hudc_rect.w > 0 && g_hudc_style.corner == HUD_TOP_RIGHT ? g_hudc_rect.y + g_hudc_rect.h : 0);
+	}
+	return NULL;
+}
+
+void diatom_port_present(const void *src, int w, int h, size_t pitch,
+                         diatom_pixfmt fmt, diatom_rect dst,
+                         diatom_filter filter)
+{
+	present_either(src, NULL, NULL, w, h, pitch, fmt, dst, filter);
+}
+
+/* The GPU path takes the buffer; the CPU's paints from it where it is and
+ * keeps none, so there it stays the host's */
+const void *diatom_port_present_swap(void **pixels, size_t *cap, int w, int h, size_t pitch,
+                                     diatom_pixfmt fmt, diatom_rect dst, diatom_filter filter)
+{
+	return present_either(*pixels, pixels, cap, w, h, pitch, fmt, dst, filter);
 }
 
 /* What the panel shows (diatom_port.h): the page fb0 is panned to now, the
@@ -2787,6 +3033,7 @@ size_t diatom_port_audio_write(const int16_t *frames, size_t n)
 {
 	size_t queued, room;
 
+	if (mix_enabled()) return mixgame_write(&g_mix, frames, n);
 	/* Never blocks; drops on overflow. A blocking write would pace the whole
 	 * program off the audio clock, which rules out dynamic rate control.
 	 *
@@ -2828,8 +3075,27 @@ size_t diatom_port_audio_write(const int16_t *frames, size_t n)
 	return n;
 }
 
+void diatom_port_audio_discard(void)
+{
+	if (mix_enabled()) mixgame_discard(&g_mix);
+	else if (g_audio) SDL_ClearQueuedAudio(g_audio);
+}
+
+bool diatom_port_audio_boost(int db)
+{
+	if (!mix_enabled()) return false;
+	mixgame_boost(&g_mix, db);
+	return true;
+}
+
+bool diatom_port_audio_aside(const int16_t *mono, size_t n, float left, float right)
+{
+	return mixgame_pop(&g_mix, mono, n, left, right);
+}
+
 size_t diatom_port_audio_queued(void)
 {
+	if (mix_enabled()) return mixgame_queued(&g_mix);
 	if (!g_audio) return 0;
 	return SDL_GetQueuedAudioSize(g_audio) / AUDIO_FRAME_BYTES;
 }
@@ -2943,6 +3209,7 @@ void diatom_port_input_poll(void)
 	/* Every press since the last poll, a tap gone up again too
 	 * (diatom_port_input_pressed) */
 	g_pressed = 0;
+	g_menu_up = 0;
 	while (g_pad_fd >= 0 && (n = read(g_pad_fd, ev, sizeof ev)) > 0) {
 		for (i = 0; i < (size_t)n / sizeof ev[0]; i++) {
 			if (ev[i].type == EV_SYN && ev[i].code == SYN_DROPPED) {
@@ -2976,12 +3243,16 @@ void diatom_port_input_poll(void)
 					g_pressed |= DIATOM_BIT(keymap[k].btn);
 				} else {
 					g_buttons &= ~DIATOM_BIT(keymap[k].btn);
+					if (g_pad_mono && !g_menu_up &&
+					    (DIATOM_BIT(keymap[k].btn) & (DIATOM_BIT(DIATOM_BTN_MENU) | g_menu_also)))
+						g_menu_up = diatom_pad_us(&ev[i]);
 				}
 			}
 		}
 	}
 	/* And a key a resync found down whose press was in the events dropped */
 	g_pressed |= g_buttons & ~before;
+	usbpad_poll(menu_own(), g_menu_also);
 
 	while (g_keys_fd >= 0 && (n = read(g_keys_fd, ev, sizeof ev)) > 0) {
 		for (i = 0; i < (size_t)n / sizeof ev[0]; i++) {
@@ -3009,6 +3280,7 @@ void diatom_port_input_poll(void)
 
 uint32_t diatom_port_input_state(void) { return g_buttons; }
 uint32_t diatom_port_input_pressed(void) { return g_pressed; }
+uint64_t diatom_port_input_menu_up(void) { return g_menu_up ? g_menu_up : usbpad_menu_up(); }
 
 bool diatom_port_input_axes(int16_t axes[4])
 {
@@ -3255,6 +3527,7 @@ void diatom_port_input_reset(void)
 	memset(g_vol_key, 0, sizeof g_vol_key);
 	g_pressed = 0;
 	pad_resync();
+	usbpad_reset();
 }
 
 /* ---------- levels: the hardware under them --------------------------------- */
@@ -3289,6 +3562,10 @@ int diatom_port_level_read(diatom_level_kind kind)
 		 * the level the hardware is at, read here the first frame after a
 		 * handover, before any press writes one. */
 		if (gain_io(&v, 0) < 0) return -1;
+		/* Cut for a TV, the register says nothing of the player's level:
+		 * unknown until the launcher's SETLEVEL, which follows each RUN
+		 * and RESUME, or the launcher would be told 0 */
+		if (v == GAIN_RAW_MAX && tv_quiet_now()) return -1;
 		g_level = raw_to_level((int)v);
 		return g_level;
 	case DIATOM_LEVEL_BRIGHTNESS:
@@ -3348,7 +3625,7 @@ uint32_t diatom_port_level_keys(void)
 			out |= g_vol_key[k].bright ? as_bright[k] : as_volume[k];
 		g_vol_key[k].pressed = false;
 	}
-	return out;
+	return out | usbpad_level_keys();
 }
 
 void diatom_port_level_shown(diatom_level_kind kind, int pos, int positions)
@@ -3419,7 +3696,7 @@ void diatom_port_menu_hold(bool on, unsigned ms, unsigned at, const char *mark)
 	uint64_t now = diatom_port_now_us();
 
 	if (on) {
-		const int theme = themefile_read_bar(THEME_FILE, &colors);
+		const int theme = bar_theme(&colors);
 
 		hold_start(3, ms, at, theme, &colors);
 		return;
@@ -3436,7 +3713,7 @@ void diatom_port_home_hold(bool on, unsigned ms, unsigned at)
 	uint64_t now = diatom_port_now_us();
 
 	if (on) {
-		hold_start(4, ms, at, themefile_read_bar(THEME_FILE, &colors), &colors);
+		hold_start(4, ms, at, bar_theme(&colors), &colors);
 		return;
 	}
 	if (g_hold_kind == 4) g_hold_on = false;
@@ -3448,7 +3725,7 @@ void diatom_port_home_hold(bool on, unsigned ms, unsigned at)
 void diatom_port_power_hold(bool on, unsigned ms, unsigned at, bool done)
 {
 	ds_theme colors;
-	int theme = themefile_read_bar(THEME_FILE, &colors);
+	int theme = bar_theme(&colors);
 	uint64_t now = diatom_port_now_us();
 
 	if (on) {
@@ -3516,6 +3793,16 @@ uint64_t diatom_port_now_us(void)
 
 void diatom_port_sleep_us(double us) { diatom_nanosleep_us(us); }
 
+bool diatom_port_input_wait(double us)
+{
+	struct pollfd p[2 + USBPAD_FDS];
+	int n = 0;
+
+	if (g_pad_fd >= 0)  p[n++] = (struct pollfd){ .fd = g_pad_fd,  .events = POLLIN };
+	if (g_keys_fd >= 0) p[n++] = (struct pollfd){ .fd = g_keys_fd, .events = POLLIN };
+	return diatom_wait_fds(p, n + usbpad_fds(p + n), us);
+}
+
 void diatom_port_log(diatom_log_level lvl, const char *msg)
 {
 	static const char *tag[] = { "debug", "info", "warn", "error" };
@@ -3539,9 +3826,16 @@ void diatom_port_mute_set(bool on)
 
 bool diatom_port_mute_get(void) { return g_muted; }
 
+/* Its jack is read: the speaker alone */
+void diatom_port_speaker_quiet_set(bool on) { spkquiet_ask(&g_tv_quiet, on, false); }
+bool diatom_port_speaker_quiet_get(void) { return g_tv_quiet.asked; }
+
 /* The Brick has no GPU clock to hold: the CPU alone */
 /* Its display is SDL's, which says nothing of when a frame was shown */
 unsigned diatom_port_refreshes_missed(void) { return 0; }
+
+/* By either path: both go through the flip thread */
+bool diatom_port_on_glass(void) { return __atomic_load_n(&g_on_glass, __ATOMIC_RELAXED); }
 
 void diatom_port_fast_clock(bool cpu, bool gpu)
 {

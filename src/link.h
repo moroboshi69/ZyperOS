@@ -300,6 +300,9 @@ typedef struct {
 	char bssid[LINK_BSSID_MAX];
 } link_heard;
 
+/* scan_poll's word for a scan that was to wait and then would not start */
+#define LINK_SCAN_REFUSED (-2)
+
 typedef struct {
 	/* One protocol line to Diatom, as plat_resident_line sends it */
 	bool (*resident)(const char *line);
@@ -314,7 +317,8 @@ typedef struct {
 	void (*hotspot_stop)(void);
 	/* A Wi-Fi scan not waited for, as wifi_scan_start, _poll and
 	 * _take_named: the links' networks heard, one a radio, into `out`,
-	 * their count */
+	 * their count. One asked for while Wi-Fi is being turned starts after
+	 * that, in its poll, which says LINK_SCAN_REFUSED when it would not */
 	bool (*scan_start)(void);
 	int  (*scan_poll)(void);
 	int  (*scan_take)(link_heard *out, int max);
@@ -446,10 +450,12 @@ bool         link_scanned(void);
  * it does, nothing else of the launcher's listens on Wi-Fi (Developer
  * Mode's SSH and zyperos.local stop: src/devmode_screen.c) */
 bool         link_holds_radio(void);
+/* A scan alone does not replace the current Wi-Fi network. */
+bool         link_private_network(void);
 /* What the link is on, LINK_NONE while off */
 link_medium  link_medium_now(void);
-/* A network is up for the link (the hotspot, or the host's joined): its
- * stop brings the Wi-Fi back, a second or two, said on a panel first */
+/* The host's network is joined for the link: its stop is waited for, a second
+ * or two, said on a panel first. The hotspot's is not (hotend.h). */
 bool         link_owes_wifi(void);
 /* The code this handheld's network takes while it hosts, "" otherwise:
  * its page shows it */
@@ -457,4 +463,6 @@ const char  *link_code(void);
 /* The host being joined or asked (LINK_JOIN_JOINING, LINK_JOIN_ASKING) */
 const char  *link_joining_name(void);
 
+/* Changes when the radio owner is replaced during a confirmation. */
+unsigned link_radio_session(void);
 #endif

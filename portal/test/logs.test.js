@@ -215,11 +215,11 @@ describe("how to get them, and asking for them", () => {
     expect(t).toContain("Download logs");
     expect(t).toContain("Last Restart");
     // 1.1.2 and older keep no such file: their logs are only in the card's logs folder
-    const small = t.match(/<p class="small"><b>[\s\S]*?<\/p>/g).map(x => x.replace(/<[^>]+>/g, "").replace(/&gt;/g, ">"));
+    const small = t.match(/<p class="small"><b>[\s\S]*?<\/p>/g).map(x => Array.from(x.matchAll(/>([^<>]+)/g), m => m[1]).join(""));
     expect(small[0]).toMatch(/^No Wi-Fi\? From version 1\.1\.3, .* saves the logs on the card as zyperos-logs\.tar\.gz, in the folder ZyperOS\/logs\. Add that file here\.$/);
     expect(small[1]).toMatch(/^Screen black, or no Wi-Fi on a version before 1\.1\.3\? Turn the handheld off .* folder /);
     expect(t).not.toContain("top of the card");
-    expect(await (await call("/board/new?kind=bug")).text()).toContain("Your logs and pictures, after you send");
+    expect(await (await call("/board/new?kind=bug")).text()).toContain("Your logs and pictures");
   });
 
   it("the form says beside Send that files are added on the next page, signed out and signed in", async () => {

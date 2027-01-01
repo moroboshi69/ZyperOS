@@ -19,7 +19,13 @@ const char *menu_keys_names(const char *label)
 
 bool menu_glyph_is(const char *value)
 {
-	return value && value[0] == MENU_GLYPH_MARK[0] && value[1] == MENU_GLYPH_MARK[1] && value[2] >= 'A';
+	return value && value[0] == MENU_GLYPH_MARK[0] &&
+	       (value[1] == MENU_GLYPH_MARK[1] || value[1] == MENU_GLYPH_META_MARK[1]) && value[2] >= '@';
+}
+
+bool menu_glyph_is_meta(const char *value)
+{
+	return menu_glyph_is(value) && value[1] == MENU_GLYPH_META_MARK[1];
 }
 
 int menu_glyph_of(const char *value)
@@ -35,6 +41,36 @@ const char *menu_glyph_words(const char *value)
 void menu_glyph_value(int glyph, const char *words, char *out, size_t n)
 {
 	snprintf(out, n, "%s%c%s", MENU_GLYPH_MARK, 'A' + glyph, words ? words : "");
+}
+
+void menu_glyph_meta_value(int glyph, const char *words, char *out, size_t n)
+{
+	snprintf(out, n, "%s%c%s", MENU_GLYPH_META_MARK, 'A' + glyph, words ? words : "");
+}
+
+void menu_meta_value(const char *words, char *out, size_t n)
+{
+	menu_glyph_meta_value(-1, words, out, n);
+}
+
+bool menu_art_is(const char *label)
+{
+	return label && label[0] == MENU_ART_MARK[0] && label[1] == MENU_ART_MARK[1] && label[2] >= 'A';
+}
+
+int menu_art_of(const char *label)
+{
+	return menu_art_is(label) ? label[2] - 'A' : -1;
+}
+
+const char *menu_art_words(const char *label)
+{
+	return menu_art_is(label) ? label + 3 : label;
+}
+
+void menu_art_label(int art, const char *words, char *out, size_t n)
+{
+	snprintf(out, n, "%s%c%s", MENU_ART_MARK, 'A' + art, words ? words : "");
 }
 
 int menu_step_sel(const menu_row *rows, int n, int sel, int dir)

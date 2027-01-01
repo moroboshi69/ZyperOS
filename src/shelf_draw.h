@@ -91,6 +91,9 @@ extern heatpop_state g_heatpop;
 extern unsigned last_tint_ms;
 Uint32 anim_ticks(void);
 bool snap_new_picture(void);
+/* B puts the preview away. A grid size change cancels even a pending one. */
+void grid_preview_cancel(void);
+bool grid_preview_back(void);
 /* The shelf drawn last was the Video view (DESIGN.md 11.57) with its snap
  * playing: somebody watching, which holds the screensaver's countdown as
  * music does (saver_screen.c) */
@@ -99,9 +102,19 @@ bool no_games(const app *a);
 int games_on_card(const app *a);
 void cheer_zyper(SDL_Renderer *r, float cx, float cy, float h, float alpha, void *ctx);
 void empty_keys(app *a);
+/* The two ways to add games as a page: the home's Add your games, or
+ * (`after`) the one that follows the first free game played, once
+ * (src/starter.h). add_page_shot: every shelf drawn as it, for a shot. */
+void add_page(app *a, bool after);
+void add_page_shot(bool after);
+void add_page_leave(void);
 void empty_watch(app *a, bool empty);
 unsigned song_hold(const char *head, const char *body);
 void song_watch(void);
+/* A note of ZyperOS's own in the song pop-up's slab, two lines, for
+ * hold-long, whatever Song Pop-up is set to: shown at the main loop's next
+ * pass over a shelf (song_watch). A song that comes takes the slab. */
+void shelf_note_say(const char *head, const char *body);
 void song_popup_draw(app *a, unsigned now);
 /* The library's pop-up (src/libpop.h, DESIGN.md 11.79): its life, which the
  * start's read of the card again moves (lib_read_step); drawn by render,

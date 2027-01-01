@@ -11,9 +11,8 @@
  * as MP4's shelf browses it: artists, their albums, and each
  * album's tracks. A book is an album that came from Audiobooks - an author,
  * the book, its files - and is read by the same two shapes; what differs is
- * what the launcher does with it. So is a folder of videos - a series and its
- * episodes, or a season - and Videos has one shape more: a video straight in
- * the folder, the way a film usually sits, is an album of its own (`solo`).
+ * what the launcher does with it. Videos is read deeper and by more than its
+ * folders, below.
  *
  * READ FROM THE FOLDERS, NOT THE TAGS. The launcher does not link FFmpeg - the
  * daemon does, and asking it about every file on the card would be a request
@@ -27,11 +26,36 @@
  *                                      it - a podcast, a compilation - which is
  *                                      its own artist with one album
  *
+ * VIDEOS is read at any depth, as people keep it (Videos/TV/<show>/Season 1/
+ * and Videos/Movies/<film>/ as much as a file straight in Videos), and is made
+ * of shows, music videos and films:
+ *
+ *   A show is one album (`show`) with every episode of every season in the
+ *   order they are watched, so the queue is the whole show and a season's last
+ *   episode is followed by the next one's first. A folder is a show when it
+ *   has season folders, or when its files have episode numbers; season folders
+ *   with the show's name in front ("Night Ferry S02") beside each other are
+ *   one show too, and so are files of one show in a folder of many.
+ *   Music Videos and Music Clips hold individual clips, also in an
+ *   artist folder. A folder choice takes precedence over the name.
+ *   Any other video is a film (`solo`), an album of one.
+ *   A folder that holds only folders is not on the shelf: what is in it is.
+ *
+ * What a name says is src/vidname.h's.
+ *
  * Tracks sort by file name, which puts "01 ..." before "02 ..."; the number
- * is then taken off the name that is shown. Pure: directory reads and nothing
- * else, so tools/mp4lib-check.c can hand it a folder and look. */
+ * is then taken off the name that is shown. Pure: directory reads and the
+ * videos' kept list (ml_videos), so tools/mp4lib-check.c can hand it a folder and look. */
 
-typedef struct { char name[128]; char path[LIB_PATH]; } ml_track;
+/* `season` and `episode` are a show's: season 0 is its Specials, episode -1 a
+ * file with no number. `titled`: `name` is the episode's own title; without
+ * one it is only its number ("S01E03"), and a page says Episode 3. */
+typedef struct {
+	char name[128];
+	char path[LIB_PATH];
+	short season, episode;
+	bool titled;
+} ml_track;
 
 /* The three kinds MP4's one shelf holds, each from its own folder. ML_ALL is
  * no album's kind but a shelf's: every album of every kind on one shelf, which
@@ -45,11 +69,20 @@ typedef enum { ML_MUSIC, ML_BOOKS, ML_VIDEOS, ML_KINDS, ML_ALL = ML_KINDS } ml_k
  * Album Art leaves it alone, and its cover is the one the launcher puts at
  * Music/.media/Singles.png. Now Playing shows the playing song's own picture
  * when its file carries one (np_cover). */
-/* `solo`: one video file straight in Videos/, an album of one named after it.
- * It shares its folder with every other film there, so it is told apart by
- * its file rather than its folder (ml_album_of, ml_cover_base). `book` is
- * kind == ML_BOOKS, kept for everything written before videos. */
-typedef struct { char name[128]; int first, n; bool book, singles, solo; ml_kind kind; } ml_album;  /* tracks[first..] */
+/* `solo`: a film, an album of one video. `show`: every episode of one show.
+ * `own`: the folder is this film's or this show's alone, so its picture and
+ * its cover's place are the folder's; without it they go by the name, beside
+ * whatever else is in there. `dir` is how much of the first track's path is
+ * that folder, `year` what a film's or a show's name says (0 for nothing).
+ * `book` is kind == ML_BOOKS, kept for everything written before videos. */
+typedef struct {
+	char name[128];
+	int first, n;                       /* tracks[first..] */
+	bool book, singles, solo, show, own, clip;
+	short year;
+	int dir;
+	ml_kind kind;
+} ml_album;
 #define ML_SINGLES "Singles"
 typedef struct { char name[128]; int first, n; bool book; ml_kind kind; } ml_artist; /* albums[first..] */
 
@@ -70,6 +103,41 @@ bool ml_scan(const char *root, ml_lib *out);
  * "Audiobooks/..." and "Videos/..." - and so is everything built from them.
  * False only when none of the folders is there. */
 bool ml_scan_card(const char *card, ml_lib *out);
+
+/* The videos of <card>/Videos as a list: each one's path from the card, ended
+ * by a NUL, one after another in the order a read finds them, folders at any
+ * depth. Everything the shelf shows of them comes from this list, so a start
+ * makes the shelf from the last one it kept and reads the folders after its
+ * first frame (src/shelfbuild.c). `folder`: Videos/ is there. */
+typedef struct {
+	char  *text;
+	size_t len, cap;
+	int    n;
+	bool   folder;
+} ml_videos;
+
+void ml_videos_read(const char *card, ml_videos *out);
+bool ml_videos_same(const ml_videos *a, const ml_videos *b);
+bool ml_videos_copy(const ml_videos *from, ml_videos *to);
+void ml_videos_free(ml_videos *v);
+/* Kept in `path`, whole or not at all. A file that is missing, cut short or
+ * not this is no list: false, and `out` is empty. */
+bool ml_videos_save(const char *path, const ml_videos *v);
+bool ml_videos_load(const char *path, ml_videos *out);
+/* A folder choice applies to its children unless a closer choice wins.
+ * Music videos are single tracks, never episodes or films. */
+typedef enum { ML_FOLDER_AUTO, ML_FOLDER_CLIPS, ML_FOLDER_SHOW, ML_FOLDER_FILMS } ml_folder_type;
+typedef struct ml_folder_rule {
+	struct ml_folder_rule *next;
+	ml_folder_type type;
+	char rel[LIB_PATH];
+} ml_folder_rule;
+
+void ml_clip_artist(const ml_track *t, char *out, size_t n);
+bool ml_scan_card_typed(const char *card, const ml_videos *v, ml_lib *out, const ml_folder_rule *rules);
+
+/* ml_scan_card with the videos of `v`, and Videos/ not read */
+bool ml_scan_card_with(const char *card, const ml_videos *v, ml_lib *out);
 
 /* How many albums of one kind: books, or music; ML_ALL, every album. */
 int ml_count(const ml_lib *l, bool books);
@@ -107,7 +175,8 @@ bool ml_tidy_folder(const char *name, const char *artist, char *out, size_t n);
 
 /* The album `track` - a path relative to the root - is in, or -1. By folder,
  * not by name: two artists can each have a "Greatest Hits", and the folder is
- * the one thing that tells them apart. */
+ * the one thing that tells them apart. A video by its file: a show's are in
+ * many folders and a folder has many films. */
 int ml_album_of(const ml_lib *l, const char *track);
 
 /* Where album `al`'s cover is kept, without its extension: in a .media folder
@@ -123,11 +192,23 @@ void ml_cover_base(const char *root, const ml_lib *l, int al, char *out, size_t 
  * its own in Music/Singles/.media. */
 void ml_file_cover_base(const char *root, const char *path, char *out, size_t n);
 
-/* A picture kept in album `al`'s own folder: cover or folder, .jpg or .png,
+/* A picture kept in album `al`'s own folder: cover, folder or poster, .jpg or .png,
  * in any case, and failing those the folder's only picture - a book is often
  * a folder of files and one image named after the book. For an album whose
  * files carry no picture of their own. */
 bool ml_folder_image(const char *root, const ml_lib *l, int al, char *out, size_t n);
+
+/* One video's own picture: where the frame MP4 takes of it is kept, without
+ * its extension (.media beside the file, named after it), and a picture kept
+ * beside it under its name (Film.jpg, or Film-thumb.jpg as Kodi names them) */
+void ml_video_base(const char *root, const ml_lib *l, int track, char *out, size_t n);
+bool ml_video_image(const char *root, const ml_lib *l, int track, char *out, size_t n);
+
+/* A show's seasons, in the order they are watched (Specials last): how many,
+ * and the `k`th's number, its first episode's place in the album and how many
+ * it has. False past the last. */
+int ml_seasons(const ml_lib *l, int al);
+bool ml_season(const ml_lib *l, int al, int k, int *season, int *first, int *n);
 
 /* The orders MP4's shelf can be in, which its menu's Sort By steps through.
  *

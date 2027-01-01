@@ -49,6 +49,8 @@ PortMaster is the port store that Linux handhelds share. ZyperOS installs PortMa
 
 - **On the card** it is `Roms/Ports/PortMaster`, with each port's script in `Roms/Ports`.
 - **Every port reads `control.txt` first,** for where things are and which handheld it is on. PortMaster writes one for the system it believes it is on, and none of its own knows ZyperOS. So `launch.sh` copies ZyperOS's over it before each port. The source is `res/portmaster/control.txt`.
+- **There is no sudo:** everything runs as root, and `control.txt` says so with an empty `ESUDO`. The ports in PortMaster's list follow it. Some made elsewhere ask for `sudo` all the same, so a port, and nothing else, finds one at the end of its PATH that runs its command as it is (`res/portmaster/sudo`).
+- **The CPU's settings come back:** a port may set the governor and the clocks' limits. When it has ended, `launch.sh` puts back what it found as the port started (the highest clock is the CPU's own, as Linux shows it cut while the chip is hot), `ondemand`'s `sampling_rate` and `up_threshold` too, which the kernel forgets when the governor changes (`cpu_keep`, `cpu_back`).
 - **Each handheld says what it is** in `sd/pixel2/portmaster.txt` and its like: its name, its chip, its screen's size, its pad.
 - **The install** is a page of the launcher, `src/pminstall.c`. It takes the files over HTTPS from PortMaster's releases alone, and checks each one's size and its sum. With no Wi-Fi, a copy in `Roms/Ports/PortMaster-offline` installs the same way.
 

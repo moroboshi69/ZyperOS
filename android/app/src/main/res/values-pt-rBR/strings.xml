@@ -22,7 +22,6 @@
     <string name="the_usb_drive_was_unplugged">A unidade USB foi desconectada</string>
     <string name="to_recover_unplug">Para recuperar, desconecte sua unidade USB, conecte-a novamente e conceda a permissão para acessá-la novamente.</string>
     <string name="usb_device_reconnected_resuming">Dispositivo USB reconectado, retomando</string>
-    <string name="the_usb_device_content_does_not_match_the_image">O conteúdo do dispositivo USB não corresponde à imagem</string>
     <string name="missing_permission_to_access_the_usb_device">Falta de permissão para acessar o dispositivo USB</string>
     <string name="this_is_unexpected_it_s_probably_a_bug_please_report_it">Isso não era esperado, provavelmente é um bug. Por favor, relate-o!</string>
     <string name="plug_in_the_same_usb">Conecte o mesmo dispositivo USB que você usou antes!</string>

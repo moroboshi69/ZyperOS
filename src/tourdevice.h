@@ -138,8 +138,11 @@ void tourdev_free(void);
  * middle), how big (screen units a millimetre), how far turned and tilted,
  * as a td_pose; `on`, its screen lit with the play page on it (res/web/play),
  * else dark. The phone is a small one's measures (64 x 131.5 mm); the
- * laptop is half a 13-inch one's. */
-typedef enum { TD_PEER_PHONE, TD_PEER_LAPTOP } td_peer_kind;
+ * laptop is half a 13-inch one's. And a game pad, for the pad on the
+ * handheld's USB port: no maker's shape, a rounded slab with a d-pad, four
+ * round buttons and two small ones (118 x 58 mm); `on`, one is plugged in,
+ * else it is drawn faint. */
+typedef enum { TD_PEER_PHONE, TD_PEER_LAPTOP, TD_PEER_PAD } td_peer_kind;
 
 typedef struct {
 	td_peer_kind kind;

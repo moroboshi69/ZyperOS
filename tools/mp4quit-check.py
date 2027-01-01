@@ -111,6 +111,18 @@ def no_song_popup(card):
         db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('bgm.popup','off')")
 
 
+def demo_album(w):
+    """From the Music utility list, open First Light through the Artists tab.
+    The album and its first track share a name. Check the page at every step."""
+    return (w.at('MP4 / Music', 'Playlists') and
+            w.step('down', 'MP4 / Music', 'Artists') and
+            w.step('a', 'MP4 / Music / Artists', 'Demo Library') and
+            w.step('a', 'Artists / Demo Library', 'All Songs') and
+            w.step('down', 'Artists / Demo Library', 'First Light') and
+            w.step('a', 'Demo Library / First Light') and
+            w.at('Demo Library / First Light') and 'All Songs' in w.drawn())
+
+
 def resume_row(card):
     """The power-off row as it stands while the launcher runs, read only"""
     try:
@@ -199,13 +211,12 @@ def run(desk, tmp, card, name, paused, by):
             if ok:
                 ok = waited(on_screen('home'), 'the home on the screen')
             if ok:
-                key('select')
-                ok = waited(lambda: drawn('MP4 / Library'), 'SELECT: MP4\'s Library drawn')
+                ok = (walk.to_mp4_category(dsock, 'Music') and
+                      waited(lambda: focus() == ('MP4 / Music', 'Playlists'), 'Music: the utility list'))
             if ok:
                 ok = waited(on_screen('library'), 'MP4\'s Library on the screen')
             if ok:
-                # Its third row (Playlists, Artists, Albums): the shelf (its
-                # START's word only it draws)
+                # Albums returns to the browser that opened this list.
                 # Each row waited for: two presses read in one late pass are
                 # one step
                 for row in ('Artists', 'Albums'):
@@ -213,12 +224,13 @@ def run(desk, tmp, card, name, paused, by):
                     ok = ok and waited(lambda: focus()[1] == row, f'DOWN: {row}')
             if ok:
                 key('a')
-                ok = waited(lambda: drawn('Grid'), 'Albums: MP4\'s shelf drawn')
+                ok = waited(lambda: focus() == ('MP4 / Music / Albums', 'First Light'), 'Albums: First Light selected')
             if ok:
-                ok = waited(on_screen('shelf'), 'MP4\'s shelf on the screen')
+                ok = waited(on_screen('albums'), 'MP4 album browser on the screen')
             if ok:
                 key('a')
-                ok = waited(lambda: drawn('Open Road'), 'A: the album\'s songs drawn')
+                ok = waited(lambda: focus() == ('Demo Library / First Light', 'First Light') and drawn('Open Road'),
+                            'A: the album\'s songs drawn')
             if ok:
                 key('a')
                 ok = (waited(sent('PLAY'), 'A on a song: PLAY sent') and
@@ -263,9 +275,10 @@ def run(desk, tmp, card, name, paused, by):
                     check(clean, f'{how}: the home\'s header has no MP4 mark and no track, only the clock '
                           f'(shot: {shots["now"]})')
                     check(row is None, f'{how}: the power-off row is gone, nothing to open at a start ({row!r})')
-                    key('select')
-                    check(waited(foot_of('library'), 'SELECT again: MP4\'s Library, as at its first open'),
-                          f'{how}: SELECT opens MP4 afresh on its Library, not on a Now Playing left loaded')
+                    check(walk.to_mp4_category(dsock, 'Music') and
+                          focus() == ('MP4 / Music', 'Playlists') and
+                          waited(foot_of('library'), 'SELECT again: MP4\'s Library, as at its first open'),
+                          f'{how}: SELECT, then A on the song\'s tile, opens MP4 afresh with Music available, not on a Now Playing left loaded')
             walk.ask(dsock, 'quit')
             p.wait(timeout=CEILING)
         except (OSError, subprocess.TimeoutExpired, ValueError) as e:

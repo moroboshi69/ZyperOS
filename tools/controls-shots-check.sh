@@ -144,6 +144,19 @@ while [ "$p" -lt 5 ]; do
 done
 port_shot "port-past" --theme light --screen games --gamecontrols 5 PRT
 same "a port: a page past the end is the first" "port-past" "port-0"
+# A d-pad that types four key words is wider than the panel: its row slides,
+# so all of it can be read (DESIGN.md 1: text that does not fit scrolls).
+# A port made here, not a fixture, so that no other check counts it
+mv "$D/Roms/Ports/Star Farm.sh" "$D/Roms/Ports/starfarm" "$D/aside/" || exit 1
+mkdir -p "$D/Roms/Ports/longkeys" || exit 1
+printf '#!/bin/bash\n$GPTOKEYB "longkeys" -c "/$directory/ports/longkeys/longkeys.gptk" &\n' \
+	>"$D/Roms/Ports/Long Keys.sh"
+printf 'up = up\ndown = down\nleft = mouse_left\nright = mouse_right\n' \
+	>"$D/Roms/Ports/longkeys/longkeys.gptk"
+port_shot "keys-long" --theme light --screen games --gamecontrols 0 PRT --phase 0
+port_shot "keys-long-later" --theme light --screen games --gamecontrols 0 PRT --phase 4000
+other "a port's row too long for its panel does not slide" "keys-long" "keys-long-later"
+rm -r "$D/Roms/Ports/Long Keys.sh" "$D/Roms/Ports/longkeys" || exit 1
 mv "$D/aside/"* "$D/Roms/Ports/" || exit 1
 
 echo "every Controls page fits the panel, measured with the font"
@@ -190,7 +203,7 @@ done
 echo "the home's Controls pages, each its own"
 for th in light dark; do
 	p=0
-	while [ "$p" -lt 6 ]; do
+	while [ "$p" -lt 8 ]; do
 		shot "home-$p-$th" --theme "$th" --screen games --controls "$p"
 		[ "$p" -gt 0 ] && other "home page $p ($th) is page $((p - 1))" "home-$p-$th" "home-$((p - 1))-$th"
 		p=$((p + 1))

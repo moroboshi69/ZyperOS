@@ -12,4 +12,9 @@
  * shows. */
 #define MP4_AUDIO_EXTS "mp3", "m4a", "m4b", "mp4", "aac", "flac", "ogg", "oga", "opus", "wav"
 
+/* And for a video, under Videos/: the containers the device's FFmpeg opens
+ * that carry pictures people keep: MP4 and its relatives, Matroska and WebM,
+ * AVI, MPEG program and transport streams. */
+#define MP4_VIDEO_EXTS "mp4", "m4v", "mov", "mkv", "webm", "avi", "mpg", "mpeg", "ts"
+
 #endif

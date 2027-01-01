@@ -39,6 +39,7 @@ static void note(char what)
 static bool refuse;
 bool diatom_port_gpu_begin(const diatom_gpu_spec *spec) { (void)spec; return context_up = !refuse; }
 void diatom_port_gpu_end(void) { note('x'); context_up = false; }
+bool diatom_port_gpu_resize(int max_w, int max_h) { (void)max_w; (void)max_h; return true; }
 uintptr_t diatom_port_gpu_target(void) { return 1; }
 void *diatom_port_gpu_proc(const char *sym) { (void)sym; return NULL; }
 
@@ -50,13 +51,17 @@ void diatom_env_pixfmt_settle(diatom_core *c) { (void)c; }
 void diatom_env_rotation_begin(void) {}
 void diatom_env_set_game_info_ext(const struct retro_game_info_ext *ext) { (void)ext; }
 void diatom_gbclock_note(const unsigned char *rom, size_t size) { (void)rom; (void)size; }
+void diatom_lastdisc_name(diatom_core *c) { (void)c; }
+bool diatom_lastdisc_refused(bool closing) { (void)closing; return false; }   /* never told another disc */
 void diatom_loading_progress(double frac) { (void)frac; }
 void diatom_loading_stage(loadpic_stage stage) { (void)stage; }
 void diatom_mic_reset(void) {}
 void diatom_options_forget(const void *owner) { (void)owner; }
+const char *diatom_options_get(const char *key) { (void)key; return NULL; }
 void diatom_rumble_reset(void) {}
 void diatom_sgb_apply(const unsigned char *rom, size_t size) { (void)rom; (void)size; }
 bool diatom_zip_damaged(void) { return false; }
+void ps_before_start(void) {}
 bool diatom_zip_is(const char *path) { (void)path; return false; }
 bool diatom_zip_load(const char *path, void **out, size_t *out_len, char *name, size_t name_len)
 { (void)path; (void)out; (void)out_len; (void)name; (void)name_len; return false; }
@@ -122,6 +127,26 @@ static void refused(void)
 	refuse = false;
 }
 
+/* A game its core refuses: the core that runs one game per load is closed as
+ * after a game, or the next one starts on what the refused one left */
+static bool core_load(const struct retro_game_info *game) { (void)game; note('l'); return false; }
+static void refused_game(const char *name, const char *want, bool open, const char *what)
+{
+	diatom_core c = { .path = "made-up", .shipped = true, .initialized = true,
+	                  .get_system_info = core_info, .get_system_av_info = core_av, .load_game = core_load,
+	                  .unload_game = core_unload, .deinit = core_end, .run = core_run };
+	char line[200];
+
+	library = name;
+	c.handle = dlopen(NULL, RTLD_NOW);
+	memset(seq, 0, sizeof seq);
+	context_up = false;
+	CHECK(!diatom_core_start(&c, NULL), "a game its core refuses does not start");
+	diatom_core_stop(&c);
+	snprintf(line, sizeof line, "  %s: %s (%s, wanted %s)", name, what, seq, want);
+	CHECK(!strcmp(seq, want) && !!c.handle == open, line);
+}
+
 int main(void)
 {
 	printf("a game that drew with the GPU, put down\n");
@@ -131,6 +156,8 @@ int main(void)
 	game("PPSSPP", true, "udex", "ends with its context up, and stays open");
 	game("mGBA", false, "U", "a core that drew in software only unloads its game");
 	refused();
+	refused_game("ParaLLEl N64", "LE", false, "ends and is closed");
+	refused_game("mGBA", "L", true, "stays as it was");
 	if (failures) { printf("%d failed\n", failures); return 1; }
 	return 0;
 }

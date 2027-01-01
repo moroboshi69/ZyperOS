@@ -13,6 +13,7 @@
  * file a resident the launcher started again is written to
  * (plat_resident_note_pid). No SDL window: SDL_GetTicks only. */
 #include <limits.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -64,22 +65,38 @@ const device_profile *plat_profile(void) { return &worn; }
 void device_display_take(void) {}
 unsigned device_game_wait(unsigned ms) { return ms; }
 void device_levels_forget(void) {}
-bool device_power_pressed(void) { return false; }
+static bool power_now;        /* POWER, pressed once */
+bool device_power_pressed(void)
+{
+	bool was = power_now;
+
+	power_now = false;
+	return was;
+}
 /* POWER's hold (src/powerhold.h): none under way, and no click with music */
 int plat_power_hold(void) { return -1; }
 bool plat_power_clicked(void) { return false; }
+bool plat_display_changed(void) { return false; }
 bool plat_power_by_music(void) { return false; }
 int  plat_brightness_get(void) { return -1; }
 void plat_brightness_set(int level) { (void)level; }
-int  plat_coreopt_count(const char *tag) { (void)tag; return 0; }
-const char *plat_coreopt(const char *tag, int i) { (void)tag; (void)i; return NULL; }
+int  plat_coreopt_count(const char *tag) { return !strcmp(tag, "N64"); }
+const char *plat_coreopt(const char *tag, int i)
+{
+	(void)tag; (void)i;
+	return "parallel-n64-framerate=fullspeed";
+}
 void plat_coreopts_invalidate(void) {}
 bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
 /* The FN switch (src/fnswitch.h): none here */
 bool fns_poll(bool own_volume) { (void)own_volume; return false; }
 bool fns_ffwd_held(void) { return false; }
 bool plat_muted(void) { return false; }
+bool plat_speaker_quiet_on(void) { return false; }
 void plat_set_power_pressed(bool on) { (void)on; }
+/* When the pause's MENU was let go (PAUSED up=), as the menu over it is told */
+static uint64_t pause_from = 1;
+void plat_input_from(uint64_t us) { pause_from = us; }
 void plat_side_lights_say(const char *line) { (void)line; }
 bool plat_terminating(void) { return false; }
 const char *plat_turbo_map(const char *tag) { (void)tag; return NULL; }
@@ -119,15 +136,31 @@ int  side_lights_level_line(char *out, size_t cap, bool volume, int val, int max
 	return 0;
 }
 
+/* The clock, and one a check turns itself, so no row counts on how fast this
+ * computer is (the way out below) */
+static bool own_clock;
+static unsigned own_ms;
+
 unsigned plat_now_ms(void)
 {
 	struct timespec t;
 
+	if (own_clock) return own_ms;
 	clock_gettime(CLOCK_MONOTONIC, &t);
 	return (unsigned)(t.tv_sec * 1000 + t.tv_nsec / 1000000);
 }
 
 /* What the on_stick callback heard: R2's turns, not the answers */
+static int refused_calls;
+static char refused_said[64];
+
+static void heard_refused(int what, const char *p)
+{
+	if (what != PLAT_QUICK_RESUME_REFUSED) return;
+	refused_calls++;
+	snprintf(refused_said, sizeof refused_said, "%s", p);
+}
+
 static int stick_calls;
 static bool stick_last;
 
@@ -166,17 +199,19 @@ static void heard_hotkey(const char *key, const char *path)
 /* What it says to the Nth command line it reads, after READY */
 static const char *const ANSWERS[] = {
 	/* SETPLAYER2 on=1: a picture first, a state the core refused (REFUSED,
-	 * as a game starts), then the answer */
-	"PREVIEW\tpath=/tmp/resident-check.png\nREFUSED\tpath=/tmp/Game One.auto.state\n"
+	 * as a game starts), its first frame on the panel (SHOWN), then the
+	 * answer */
+	"PREVIEW\tpath=/tmp/resident-check.png\nREFUSED\tpath=/tmp/Game One.auto.state\nSHOWN\n"
 	"PLAYER2\ton=1\tbuttons=0x01FD\tplayers=2\n",
 	/* SETPLAYER2 on=1 again: the game ended first */
-	"EXIT\treason=user\n",
+	"EXIT\treason=user\tstate=none\n",
 	/* the third: nothing at all */
 	"",
 	/* SETSTICK from the Controls tab: its answer; then RESUME, and R2 turns
-	 * the d-pad back in the game before MENU pauses it again */
+	 * the d-pad back in the game, whose first frame came (SHOWN), before
+	 * MENU pauses it again */
 	"STICK\ton=1\n",
-	"STICK\ton=0\nREFUSED\tpath=/tmp/Game Two.auto.state\nPAUSED\n",
+	"SHOWN\nSTICK\ton=0\nREFUSED\tpath=/tmp/Game Two.auto.state\nRUNNING\nPAUSED\n",
 	/* SETSTICK again, its answer taken by a paused reader on its way to the
 	 * line it waits for, said after it; then RESUME and R2's turn */
 	"STICK\ton=0\nNOPE\tthere\n",
@@ -231,16 +266,21 @@ static const char *const GAME_ANSWERS[] = {
 	"HOTKEY\tkey=shot\nSHOT\tpath=/tmp/Screenshots/SNES/Game 2026-11-20 21.40.05.png\n"
 	"HOTKEY\tkey=shot\nPAUSED\n",
 	/* the game's own save, which the card did not take: in play, a state's
-	 * failure after it, and as a game ends; then MENU. RUNNING first, as a
+	 * failure after it, and as a game ends, with the state it leaves; then MENU. RUNNING first, as a
 	 * game says it: an ERROR before it is a game that did not start */
 	"RUNNING\n"
 	"ERROR\tcode=srm_failed\tended=0\tmsg=/tmp/Saves/GB/Game One.srm\n"
 	"ERROR\tcode=save_failed\tmsg=/tmp/Game One.2.state\n"
-	"ERROR\tcode=srm_failed\tended=1\tmsg=/tmp/Saves/GB/Game One.srm\nPAUSED\n",
+	"ERROR\tcode=srm_failed\tended=1\tmsg=/tmp/Saves/GB/Game One.srm\n"
+	"ERROR\tcode=state_failed\tmsg=/tmp/Game One.auto.state\nPAUSED\n",
 	/* each pause Diatom says what it is for (PAUSE_FOR below), one a RESUME */
 	"PAUSED\tfor=quit\n", "PAUSED\tfor=reset\n", "PAUSED\tfor=lock\n", "PAUSED\tfor=link\n",
 	"PAUSED\tfor=linklost\n", "PAUSED\tfor=abcdefghijklmno\trumble=1\n",
 	"PAUSED\tfor=abcdefghijklmnop\n",
+	/* MENU's own, which says when it was let go; and one that says no time */
+	"PAUSED\tup=172800123456\n", "PAUSED\n",
+	/* the launcher's own PAUSE, for the lid: a RESUME, then nothing until it */
+	"",
 };
 /* What each of those pauses is for, as plat_resident_paused_for gives it:
  * every reason diatom/src/main.c sets in g_pause_for (16 bytes), the longest
@@ -248,6 +288,13 @@ static const char *const GAME_ANSWERS[] = {
 static const char *const PAUSE_FOR[] = {
 	"quit", "reset", "lock", "link", "linklost", "abcdefghijklmno", "",
 };
+
+/* The lid, shut from the game's first tick on (src/lidrun.c asks likewise) */
+static int g_lid_asked;
+static void lid_shuts(void)
+{
+	if (plat_resident_pause_for("lid")) g_lid_asked++;
+}
 
 static void fake_game(int listener)
 {
@@ -266,6 +313,20 @@ static void fake_game(int listener)
 		while ((nl = memchr(buf, '\n', used))) {
 			size_t len = (size_t)(nl - buf) + 1;
 
+			/* The lid's save flush, answered once the SRAM is written */
+			if (!strncmp(buf, "FLUSH", 5)) {
+				if (write(c, "FLUSHED\n", 8) != 8) _exit(1);
+			}
+			/* ...its state, with a level said before the answer; and one
+			 * that cannot be written */
+			if (!strncmp(buf, "SAVE\t", 5)) {
+				const char *a = strstr(buf, "full.state") && strstr(buf, "full.state") < nl
+				    ? "ERROR\tcode=save_failed\tmsg=/tmp/full.state\n"
+				    : VOL_LEVEL(2) "SAVED\tpath=/tmp/lid.state\n";
+
+				if (write(c, a, strlen(a)) != (ssize_t)strlen(a)) _exit(1);
+			}
+			if (!strncmp(buf, "PAUSE\n", 6) && write(c, "PAUSED\n", 7) != 7) _exit(1);
 			if (!strncmp(buf, "RESUME", 6) && k < (int)(sizeof GAME_ANSWERS / sizeof GAME_ANSWERS[0])) {
 				const char *a = GAME_ANSWERS[k++];
 
@@ -275,6 +336,117 @@ static void fake_game(int listener)
 			used -= len;
 		}
 	}
+}
+
+/* POWER in a game: STOP, and what Diatom does before its EXIT. `writes`: it
+ * says that it is writing to the card (WRITING on=1), and that it is done once
+ * the check says so; `ends`: then its EXIT, or it hangs. Each line is said to
+ * the check too (way_said), after it is on the socket: the check turns the
+ * clock only from there on. */
+static int way_said[2] = { -1, -1 }, way_go[2] = { -1, -1 };
+
+static void fake_way_out(int listener, bool writes, bool ends)
+{
+	char buf[256], x;
+	int c = accept(listener, NULL, NULL);
+	size_t used = 0;
+
+	if (c < 0) _exit(1);
+	if (write(c, "READY\tproto=14\tstate=idle\n", 26) != 26) _exit(1);
+	for (;;) {
+		ssize_t n = read(c, buf + used, sizeof buf - used - 1);
+
+		if (n <= 0) _exit(0);
+		buf[used += (size_t)n] = '\0';
+		if (strstr(buf, "STOP\n")) break;
+	}
+	if (writes && write(c, "WRITING\ton=1\n", 13) != 13) _exit(1);
+	if (write(way_said[1], "w", 1) != 1) _exit(1);
+	if (writes) {
+		if (read(way_go[0], &x, 1) != 1) _exit(0);
+		if (write(c, "WRITING\ton=0\n", 13) != 13) _exit(1);
+		if (ends && write(c, "EXIT\treason=user\n", 17) != 17) _exit(1);
+		if (write(way_said[1], "d", 1) != 1) _exit(1);
+	}
+	while (read(c, buf, sizeof buf) > 0) {}
+	_exit(0);
+}
+
+/* The wait loop's own pass: a second goes by at each, once the line said
+ * before it has been read. `way_writes_s`: how long the writing takes */
+static int way_writes_s, way_passes;
+static char way_at;           /* 0 STOP is on its way, 'w' writing, 'g' told to end, 'd' done */
+static bool way_press;        /* POWER is not pressed yet */
+static bool way_fresh;        /* said since the last pass: read at the next */
+
+static void way_tick(void)
+{
+	struct pollfd p = { way_said[0], POLLIN, 0 };
+	char x;
+
+	/* Pressed in the game: a press from before the wait is stale to it */
+	if (way_press) {
+		way_press = false;
+		power_now = true;
+	}
+	if (way_fresh) {
+		way_fresh = false;
+		return;
+	}
+	if ((way_at == 0 || way_at == 'g') && poll(&p, 1, 0) > 0 && read(way_said[0], &x, 1) == 1) {
+		way_at = x;
+		way_passes = 0;
+		way_fresh = true;
+		return;
+	}
+	if (way_at == 0 || way_at == 'g') return;
+	own_ms += 1000;
+	way_passes++;
+	if (way_at == 'w' && way_writes_s && way_passes == way_writes_s) {
+		way_at = 'g';
+		if (write(way_go[1], "g", 1) != 1) _exit(1);
+	}
+}
+
+/* A game that POWER ends: what the wait loop says of it */
+static int way_out(bool writes, bool ends, int writes_s)
+{
+	char path[64];
+	struct sockaddr_un a;
+	int listener, r;
+	pid_t pid;
+
+	snprintf(path, sizeof path, "/tmp/zyperos-resident-check-way-%d.sock", (int)getpid());
+	unlink(path);
+	listener = socket(AF_UNIX, SOCK_STREAM, 0);
+	memset(&a, 0, sizeof a);
+	a.sun_family = AF_UNIX;
+	snprintf(a.sun_path, sizeof a.sun_path, "%s", path);
+	if (listener < 0 || bind(listener, (struct sockaddr *)&a, sizeof a) != 0 || listen(listener, 1) != 0 ||
+	    pipe(way_said) != 0 || pipe(way_go) != 0) {
+		printf("FAIL: no socket at %s\n", path);
+		exit(1);
+	}
+	if ((pid = fork()) == 0) fake_way_out(listener, writes, ends);
+	close(listener);
+	setenv("ZYPEROS_DIATOM_SOCKET", path, 1);
+	way_at = 0;
+	way_passes = 0;
+	way_fresh = false;
+	way_writes_s = writes_s;
+	own_ms = plat_now_ms();
+	CHECK(plat_resident_line("RESUME"), "a game runs");
+	own_clock = true;
+	plat_resident_on_tick(way_tick);
+	way_press = true;
+	r = plat_resident_wait();
+	plat_resident_on_tick(NULL);
+	own_clock = false;
+	kill(pid, SIGKILL);
+	waitpid(pid, NULL, 0);
+	unlink(path);
+	close(way_said[0]); close(way_said[1]); close(way_go[0]); close(way_go[1]);
+	return r;
 }
 
 /* A Diatom asked for its options: a list longer than a line goes on in
@@ -324,20 +496,25 @@ static void option_line(const char *line, void *ctx)
 /* What the fake below says to a STEP line (a check's own, no command of
  * Diatom's): nothing, unless a check sets it before the fork */
 static const char *refusing_later = "";
+static const char *want_rate;
 /* It dies right after its answer to a RUN, as a crash does (_exit) */
 static bool refusing_dies;
+/* Its READY: a Diatom from before SHOWN, unless a check says otherwise */
+static const char *refusing_ready = "READY\tproto=14\tstate=idle\n";
 
 /* A Diatom whose core would not load: it answers a RUN with the ERROR its
  * real one sends (diatom/src/corefail.h), a STEP with refusing_later, and
  * any other line with nothing */
 static void fake_refusing(int listener, const char *error)
 {
+	bool pak = false;
+	const char *rate = "";
 	char buf[1024];
 	size_t used = 0;
 	int c = accept(listener, NULL, NULL);
 
 	if (c < 0) _exit(1);
-	if (write(c, "READY\tproto=14\tstate=idle\n", 26) != 26) _exit(1);
+	if (write(c, refusing_ready, strlen(refusing_ready)) != (ssize_t)strlen(refusing_ready)) _exit(1);
 	for (;;) {
 		ssize_t n = read(c, buf + used, sizeof buf - used - 1);
 		char *nl;
@@ -347,7 +524,14 @@ static void fake_refusing(int listener, const char *error)
 		while ((nl = memchr(buf, '\n', used))) {
 			size_t len = (size_t)(nl - buf) + 1;
 
+			if (want_rate && !strncmp(buf, "SETOPT\t", 7)) {
+				*nl = 0;
+				if (!strcmp(buf, "SETOPT\tkey=parallel-n64-pak1\tvalue=memory")) pak = true;
+				if (!strcmp(buf, "SETOPT\tkey=parallel-n64-framerate\tvalue=original")) rate = "original";
+				if (!strcmp(buf, "SETOPT\tkey=parallel-n64-framerate\tvalue=fullspeed")) rate = "fullspeed";
+			}
 			if (!strncmp(buf, "RUN\t", 4)) {
+				if (want_rate && (!pak || strcmp(rate, want_rate))) _exit(1);
 				if (write(c, error, strlen(error)) != (ssize_t)strlen(error)) _exit(1);
 				if (refusing_dies) _exit(0);
 			} else if (!strncmp(buf, "STEP\n", 5)) {
@@ -413,6 +597,16 @@ static int refused_by(const char *error, plat_start_error *e, bool *got, int mod
 	run.tag = "SNES";
 	run.core = "/mnt/SDCARD/ZyperOS/cores/bsnes_libretro.so";
 	run.rom = "/mnt/SDCARD/Roms/SNES/Game.sfc";
+	if (want_rate) {
+		run.tag = "N64";
+		run.core = "/tmp/parallel_n64_libretro.so";
+		run.rom = "/tmp/test.z64";
+		if (!strcmp(want_rate, "original")) {
+			run.option_key = "parallel-n64-framerate";
+			run.option_value = "original";
+		}
+		plat_resident_opt("parallel-n64-pak1", "memory");
+	}
 	if (!plat_resident_send(&run)) { printf("FAIL: the game was not sent\n"); failures++; r = -1; }
 	else {
 		if (mode >= 3) {
@@ -737,6 +931,8 @@ int main(int argc, char **argv)
 	CHECK(plat_resident_refused(out, sizeof out) && !strcmp(out, "/tmp/Game One.auto.state"),
 	      "and a resume the core refused, on the way, is kept for the launcher");
 	CHECK(!plat_resident_refused(out, sizeof out), "  ...given once");
+	CHECK(plat_resident_shown() && !plat_resident_shown(),
+	      "and the game's first frame on the panel (SHOWN), once too");
 
 	printf("a game that ended before the answer:\n");
 	CHECK(plat_resident_line("SETPLAYER2\ton=1\tbuttons=0x01FD\tplayers=2"), "the line goes");
@@ -748,6 +944,7 @@ int main(int argc, char **argv)
 	 * 500 ms of 1000 (2026-11-24). */
 	CHECK(plat_now_ms() - t0 < SYNC_MS / 2, "and it does not wait out its time for one");
 	CHECK(plat_resident_wait() == RES_EXIT, "the EXIT is left for the wait loop, which ends the game");
+	CHECK(plat_resident_left_none(), "and it says that the game left no state (state=none)");
 
 	printf("nothing at all:\n");
 	CHECK(plat_resident_line("SETPLAYER2\ton=0"), "the line goes");
@@ -762,8 +959,8 @@ int main(int argc, char **argv)
 	CHECK(plat_resident_wait() == RES_PAUSED, "the game is paused again");
 	CHECK(stick_calls == 1 && !stick_last,
 	      "the answer reached no callback (no pop-up); R2's turn back did");
-	CHECK(plat_resident_refused(out, sizeof out) && !strcmp(out, "/tmp/Game Two.auto.state"),
-	      "a REFUSED in the game is kept by the wait loop too, never taken as a line");
+	CHECK(!plat_resident_shown(), "a SHOWN from before the pause says nothing of the panel after it");
+	plat_resident_on_quick(heard_refused);
 	CHECK(plat_resident_set_stick("toggle"), "SETSTICK again");
 	/* Its answer before the line waited for, so the reader has read past it
 	 * when it returns: a wait of 200 ms for a line never sent left it
@@ -774,6 +971,11 @@ int main(int argc, char **argv)
 	CHECK(plat_resident_line("RESUME"), "RESUME");
 	CHECK(plat_resident_wait() == RES_PAUSED, "paused again");
 	CHECK(stick_calls == 2 && stick_last, "and still R2's turn alone is heard");
+	CHECK(refused_calls == 1 && !strcmp(refused_said, "/tmp/Game Two.auto.state"),
+	      "a REFUSED in the game is said over it, once");
+	CHECK(plat_resident_refused(out, sizeof out) && !strcmp(out, "/tmp/Game Two.auto.state"),
+	      "and kept by the wait loop too, never taken as a line");
+	plat_resident_on_quick(NULL);
 	plat_resident_on_stick(NULL);
 
 	printf("a game whose emulator crashed on the way out:\n");
@@ -810,6 +1012,10 @@ int main(int argc, char **argv)
 		kept_vol_boost = 0;
 		n_game_boosts = 0;
 		boosts_at_take = -1;
+		CHECK(plat_resident_ready(), "the resident is there");
+		/* The lid's save flush: FLUSH sent, FLUSHED taken, and nothing of
+		 * the game's own lines disturbed */
+		CHECK(plat_resident_flush(500), "the lid's save flush is answered");
 		CHECK(plat_resident_line("RESUME"), "RESUME");
 		CHECK(plat_resident_wait() == RES_PAUSED, "the game plays, then MENU pauses it");
 		CHECK(boosts_were(first, 6),
@@ -840,8 +1046,8 @@ int main(int argc, char **argv)
 	plat_resident_on_quick(heard_quick);
 	CHECK(plat_resident_line("RESUME") && plat_resident_wait() == RES_PAUSED, "the game goes on, then MENU pauses it");
 	CHECK(!strcmp(quick_heard, "srm:/tmp/Saves/GB/Game One.srm state:/tmp/Game One.2.state "
-	                           "lost:/tmp/Saves/GB/Game One.srm"),
-	      "heard as it is in play and as the game ends, and apart from a state's");
+	                           "lost:/tmp/Saves/GB/Game One.srm lost:/tmp/Game One.auto.state"),
+	      "heard as it is in play and as the game ends, apart from a slot's, and the state it leaves");
 	if (!quick_heard[0]) printf("         heard nothing\n");
 	plat_resident_on_quick(NULL);
 	/* What a pause is for decides what the launcher opens over it
@@ -858,9 +1064,62 @@ int main(int argc, char **argv)
 		if (strcmp(plat_resident_paused_for(), PAUSE_FOR[i]))
 			printf("         read: \"%s\"\n", plat_resident_paused_for());
 	}
+	/* The presses the menu over it opens with begin there (plat_input_open);
+	 * with no time said none does, and never at an earlier pause's */
+	printf("when each pause's MENU was let go:\n");
+	CHECK(plat_resident_line("RESUME") && plat_resident_wait() == RES_PAUSED && pause_from == 172800123456u,
+	      "PAUSED up= is the time it says, whole");
+	CHECK(plat_resident_line("RESUME") && plat_resident_wait() == RES_PAUSED && pause_from == 0,
+	      "PAUSED with none is 0, not the last one's");
+	/* The lid shut over the game: the launcher's own PAUSE, whose PAUSED names
+	 * no reason; the save and the state, each answered, the level said on the
+	 * way kept for the next wait; and a state that could not be written said */
+	plat_resident_on_tick(lid_shuts);
+	g_lid_asked = 0;
+	CHECK(plat_resident_line("RESUME") && plat_resident_wait() == RES_PAUSED &&
+	      !strcmp(plat_resident_paused_for(), "lid"), "the lid's pause is read as the lid's");
+	CHECK(g_lid_asked == 1, "  ...asked once, not at every tick");
+	n_game_boosts = 0;
+	CHECK(plat_resident_save("/tmp/lid.state", 2000), "the paused game's state is written, a level said before it");
+	CHECK(!plat_resident_save("/tmp/full.state", 2000), "a state that cannot be written is no success");
+	CHECK(plat_resident_flush(2000), "and the save after both is still answered");
+	CHECK(!plat_resident_save("", 2000), "no path: nothing asked");
+	plat_resident_on_tick(NULL);
 	kill(pid, SIGTERM);
 	waitpid(pid, NULL, 0);
 	unlink(path);
+
+	/* POWER in a game, and a card that is slow to take its state: a state
+	 * of 18 MB can take a slow card 10 s, and Diatom is not ended while it
+	 * says that it writes. One that hangs is, 5 s after STOP, or after the
+	 * last it wrote */
+	printf("POWER in a game, on a card that is slow to take its state:\n");
+	{
+		int r = way_out(true, true, 12);
+
+		CHECK(r == RES_EXIT && way_at == 'g',
+		      "Diatom writes for 12 s and is let finish: its EXIT ends the game");
+		r = way_out(false, false, 0);
+		CHECK(r == RES_DEAD && way_passes >= 5 && way_passes <= 6, "one that hangs and says nothing is ended after 5 s, as ever");
+		r = way_out(true, false, 12);
+		CHECK(r == RES_DEAD && way_at == 'd' && way_passes >= 5 && way_passes <= 6,
+		      "one that hangs once it has written is ended 5 s after that");
+		r = way_out(true, true, 0);
+		CHECK(r == RES_DEAD && way_at == 'w' && way_passes >= 30 && way_passes <= 31,
+		      "and one that says it writes and never ends is ended after 30 s");
+	}
+
+	{
+		plat_start_error e;
+		bool got;
+		want_rate = "original";
+		CHECK(refused_by("RUNNING\nEXIT\treason=user\n", &e, &got, 0) == RES_EXIT,
+		      "N64: game timing wins and the Controller Pak arrives before RUN");
+		want_rate = "fullspeed";
+		CHECK(refused_by("RUNNING\nEXIT\treason=user\n", &e, &got, 0) == RES_EXIT,
+		      "N64: next game keeps the shelf timing and its Pak");
+		want_rate = NULL;
+	}
 
 	/* A core that would not load: Diatom's ERROR before RUNNING says why, and
 	 * the launcher keeps it for the shelf (src/startfail.h) instead of falling
@@ -893,7 +1152,8 @@ int main(int argc, char **argv)
 		r = refused_by("ERROR\tcode=core_missing\tmsg=no core given\n", &e, &got, 0);
 		CHECK(r == RES_DEAD && !got, "another refusal is the log's: nothing to take");
 		r = refused_by("ERROR\tcode=rom_unreadable\tmsg=core refused the rom\n", &e, &got, 0);
-		CHECK(r == RES_DEAD && !got, "a game its core refused: the log's too");
+		CHECK(r == RES_DEAD && got && !strcmp(e.code, "rom_unreadable") && e.why[0] == '\0',
+		      "a game its core refused: there to take, no why (the launcher looks for firmware)");
 		r = refused_by("ERROR\tcode=rom_unreadable\tmsg=the zip is damaged\twhy=damaged\n", &e, &got, 0);
 		CHECK(r == RES_DEAD && got && !strcmp(e.code, "rom_unreadable") && !strcmp(e.why, "damaged"),
 		      "a game whose zip is damaged: there to take");
@@ -956,6 +1216,29 @@ int main(int argc, char **argv)
 		CHECK(r == RES_DEAD && !strcmp(plat_resident_error(), "crash"),
 		      "and after the loading picture saw the socket's end");
 		refusing_dies = false;
+	}
+
+	/* A launcher and a Diatom of two versions, as a folder whose copy was
+	 * cut short has: a recording's hold ends with the game either way */
+	printf("the game's first frame, from a Diatom that says it and one that does not:\n");
+	{
+		plat_start_error e;
+		bool got;
+
+		refused_by("RUNNING\nEXIT\treason=user\n", &e, &got, 0);
+		CHECK(plat_resident_shown(), "one from before SHOWN: its RUNNING is taken for it");
+		refused_by("ERROR\tcode=core_missing\tmsg=no core given\n", &e, &got, 0);
+		CHECK(!plat_resident_shown(), "  ...and a game that never ran showed nothing");
+		refusing_ready = "READY\tproto=14\tstate=idle\tshown=1\n";
+		refused_by("RUNNING\nEXIT\treason=user\n", &e, &got, 0);
+		CHECK(!plat_resident_shown(), "one that says shown=1: RUNNING alone is not its first frame");
+		CHECK(!plat_resident_begins(), "and one that does not say begins=1 is not asked to begin a recording");
+		refused_by("RUNNING\nSHOWN\nEXIT\treason=user\n", &e, &got, 0);
+		CHECK(plat_resident_shown(), "  ...its SHOWN is");
+		refusing_ready = "READY\tproto=14\tstate=idle\tshown=1\tbegins=1\n";
+		refused_by("RUNNING\nEXIT\treason=user\n", &e, &got, 0);
+		CHECK(plat_resident_begins(), "one that says begins=1 is");
+		refusing_ready = "READY\tproto=14\tstate=idle\n";
 	}
 
 	/* A load that failed after its LOADING (src/loadstate.h): the ERROR ends

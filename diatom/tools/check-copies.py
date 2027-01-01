@@ -2,13 +2,20 @@
 # SPDX-License-Identifier: MPL-2.0
 """Are the launcher's files that Diatom carries copies of still copies?
 
-port/osdbar.c, osdbar.h, themefile.c, themefile.h, design.h, panelgamma.c,
+port/osdbar.c, osdbar.h, osdbar_marks.h, themefile.c, themefile.h, design.h, panelgamma.c,
 panelgamma.h and panelgamma_sunxi.h, src/p2share.h (the shared file of the
 NES player 2 feature), src/eqdsp.h (the equalizer's five bands) and
-port/xrunburst.h (underruns counted into one line a burst), src/homehold.h
-(how long MENU+START is held to go Home), src/safemove.h (a rename written
+port/xrunburst.h (underruns counted into one line a burst), port/speakerquiet.h (the speaker
+silent while a TV plays the sound) and src/homehold.h
+(how long MENU+START is held to go Home), port/recpill.c and recpill.h (a
+recording's pill), port/recplane.c and recplane.h (that pill beside the
+frame), port/sunxisign.c, sunxisign.h and sunxi_layer.h (the same where the
+display is the A133's engine), src/recproto.h (what Diatom and zyrec say), port/sharesign.h
+(whether somebody watches the screen live), src/safemove.h (a rename written
 out to the card), src/leftover.h (a leftover that may be its file's own
-data) and src/textadd.h (text added to what a buffer holds), are
+data) src/textadd.h (text added to what a buffer holds),
+src/coreoptmax.h (the most options of one core), src/picname.h (which file is
+a state's picture) and src/picpng.h (a frame as a PNG), are
 ZyperOS's src/ files of the same names, which is
 where they are changed: the launcher, the Pixel 2's and the Brick's ports and
 portkeys draw the volume bar and read the theme from the same code, and the
@@ -47,12 +54,18 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT.parent / "src"
 # (folder under diatom/, file): the copy is diatom/<folder>/<file>, its source src/<file>
 COPIES = (
-    ("port", "osdbar.c"), ("port", "osdbar.h"), ("port", "themefile.c"),
+    ("port", "osdbar.c"), ("port", "osdbar.h"), ("port", "osdbar_marks.h"), ("port", "toastplace.h"), ("port", "themefile.c"),
     ("port", "themefile.h"), ("port", "design.h"), ("port", "panelgamma.c"),
     ("port", "panelgamma.h"), ("port", "panelgamma_sunxi.h"), ("src", "p2share.h"),
     ("src", "eqdsp.h"), ("port", "boost.h"), ("port", "xrunburst.h"),
-    ("port", "canvasfit.h"), ("src", "homehold.h"), ("src", "safemove.h"),
-    ("src", "leftover.h"), ("src", "textadd.h"),
+    ("port", "canvasfit.h"), ("src", "homehold.h"), ("port", "speakerquiet.h"),
+    ("port", "pixel2speaker.h"),
+    ("port", "recpill.c"), ("port", "recpill.h"), ("port", "recplane.c"), ("port", "recplane.h"),
+    ("port", "sunxisign.c"), ("port", "sunxisign.h"), ("port", "sunxi_layer.h"),
+    ("src", "recproto.h"), ("port", "sharesign.h"),
+    ("src", "procstates.h"), ("src", "recsum.h"),
+    ("src", "safemove.h"), ("src", "leftover.h"), ("src", "textadd.h"), ("src", "coreoptmax.h"),
+    ("src", "picname.h"), ("src", "picpng.h"),
 )
 
 if not SRC.is_dir():

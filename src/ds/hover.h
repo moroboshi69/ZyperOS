@@ -43,6 +43,12 @@
  * page's heading, drawn as the show leaves it (On-Screen Stats' band: the
  * stats over the paused game where the choice puts them).
  *
+ * `press`: asked each pass before the list has its buttons, the cursor on
+ * `k`: a picture shown over the list takes them (Screensaver Shows' demo,
+ * which any button but Up, Down and A puts away), and true says it took one.
+ *
+ * `over`: drawn last each frame, over the list and its panel.
+ *
  * Part of the design system (src/ds/): no app.h, no panel.h; `ctx` is the
  * caller's (the app). */
 #ifndef ZYPEROS_DS_HOVER_H
@@ -57,6 +63,8 @@ typedef struct ds_hover {
 	void (*tick)(void *ctx);
 	void (*end)(void *ctx);
 	void (*at)(void *ctx, int k);
+	bool (*press)(void *ctx, int k);
+	void (*over)(void *ctx);
 	unsigned rest_ms;
 	bool own_sound;
 	bool keep_header;

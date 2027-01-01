@@ -35,4 +35,5 @@ CHECKS += check-pkkeys
 #| port's copy of the joypad (tools/pkcopy.c): what a pad sends, never a play of its motor, which
 #| read back would play for ever; and SELECT held as
 #| the MENU Button on the settings pill (`pkkeys_select_hold`): from its press, full as MENU, gone
-#| let go, made a chord or taken by MENU's chord
+#| let go, made a chord or taken by MENU's chord. Over an app a shot has no shutter, whatever
+#| UI Sounds says, and the buzz as over a port

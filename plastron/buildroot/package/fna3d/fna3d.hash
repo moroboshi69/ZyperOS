@@ -1,0 +1,9 @@
+# Locally calculated: upstream publishes no checksum for GitHub's archives
+# of tag 22.03 and of the two commits it names for its submodules
+sha256  ee1f73e9f0b38932faa962c988e59c01e2d1cbae462266aaf09459f25993bae7  fna3d-22.03.tar.gz
+sha256  985c3dba2f738a986e4e1f87d1dc3624673faead22f9c21719137cd634237186  mojoshader-76293ed6d5c4bb33875abb92979309e2797cc6ed.tar.gz
+sha256  a574cabbf572ed5534fd73550f054dc2546d095c36b73e7a30a59721cfea2194  Vulkan-Headers-85470b32ad5d0d7d67fdf411b6e7b502c09c9c52.tar.gz
+# Computed locally from the extracted tarballs
+sha256  d32be8125e925e3166c1f241c5828f75723fa8434ec2d13b41096bb6e2fbadae  LICENSE
+sha256  d75ddde90b0a73c3cbd653da22fd9a9e6b004b3adfa4db125c711c806f6e1666  MojoShader/LICENSE.txt
+sha256  cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  Vulkan-Headers/LICENSE.txt

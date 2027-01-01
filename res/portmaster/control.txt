@@ -46,6 +46,20 @@ case $pm_script in
 esac
 unset pm_script
 
+# GTA III and Vice City (PortMaster-MV's gta3 and gtavc) ask for an OpenGL ES
+# 3.2 context, and where the driver has 3.1, as Mesa has for the Mali-G31,
+# they stop at "gladLoadGLLoader failed": their graphics library, librw,
+# looks only whether the window opened, and never tries the lower versions it
+# lists. They use nothing of 3.2 (the functions they load stop at 3.1, and
+# their shaders are 310 es), so for these two alone Mesa is told to take the
+# request. Known by the source their scripts name, on either card and under
+# any file name. The repair belongs in librw's startSDL2 (ask for 3.1, and
+# make the context before a version counts as found): once the ports have it,
+# this goes. A driver that is not Mesa does not read the variable.
+if [ -f "$0" ] && grep -qs "^# Built from https://github.com/nosro1/re3 " "$0"; then
+  export MESA_GLES_VERSION_OVERRIDE="${MESA_GLES_VERSION_OVERRIDE:-3.2}"
+fi
+
 # Everything runs as root here, so no sudo, and gptokeyb is told to kill its
 # program by number (-1) rather than through sudo.
 ESUDO=""
@@ -118,6 +132,13 @@ fi
 # and its sticks in its own file (the R36S: its A cap sends BTN_EAST, and two
 # sticks), which go in the same file instead.
 #
+# That line comes twice. SDL since 2.26 puts the CRC-16 of the pad's name in
+# its GUID (the second four digits, and the crc: field), and takes the first.
+# What compares the whole GUID and knows of no CRC takes the second, which has
+# none: gilrs, the controllers of games in Rust, an SDL before 2.26 that a port
+# brings along, Godot. With no line of its own such a port goes by where the
+# buttons sit, and on the R36S its A is the B cap and its X the Y cap.
+#
 # The hotkey is SELECT, not guide: MENU is ZyperOS's in-game menu (portkeys),
 # BTN_TRIGGER_HAPPY1 on the Pixel 2, which SDL's mapping takes for no guide,
 # and BTN_MODE on the Brick and the R36S. SELECT + START closes a port.
@@ -128,12 +149,14 @@ get_controls() {
   param_device="$PM_PARAM_DEVICE"
   export HOTKEY="back"
   export SDL_GAMECONTROLLERCONFIG_FILE="/tmp/gamecontrollerdb.txt"
-  if [ -n "${PM_SDL_LINE:-}" ]; then
-    printf '%s\n' "$PM_SDL_LINE" > /tmp/gamecontrollerdb.txt
+  sdl_controllerconfig="${PM_SDL_LINE:-}"
+  if [ -n "$sdl_controllerconfig" ]; then
+    sdl_controllerconfig="$sdl_controllerconfig
+$(printf '%s\n' "$PM_SDL_LINE" | sed 's/^\(....\)..../\10000/; s/crc:[^,]*,//')"
+    printf '%s\n' "$sdl_controllerconfig" > /tmp/gamecontrollerdb.txt
   else
     : > /tmp/gamecontrollerdb.txt
   fi
-  sdl_controllerconfig="${PM_SDL_LINE:-}"
 }
 
 source $controlfolder/device_info.txt

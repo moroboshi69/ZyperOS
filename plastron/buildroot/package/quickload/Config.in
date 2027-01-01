@@ -1,0 +1,11 @@
+config BR2_PACKAGE_QUICKLOAD
+	bool "quickload"
+	depends on BR2_PACKAGE_BUSYBOX
+	help
+	  Linux's half of the quick loader (board/r36s/u-boot/quick): at the
+	  end of a session it leaves a record on the card that says where the
+	  next start's kernel and device tree lie, and the loader reads them
+	  straight from there. Good for one start. Without a record, or with
+	  one that does not fit the card any more, the boot script starts the
+	  handheld as ever. Only a board it was proven on gets one
+	  (quickload.sh, proven).

@@ -52,6 +52,10 @@ sh /src/scripts/qemu-key-check.sh "$OUTPUT/target" "$OUTPUT/images/rootfs.squash
 python3 -I /src/scripts/ports-own-cxx.py "$OUTPUT/target" "$OUTPUT/.config" ||
 	stop "ports would not start on this image as they do on the devices"
 
+# Limit Test is on a test card alone (scripts/release.sh)
+[ ! -e "$OUTPUT/target/usr/share/zyperos/card/Apps/limit-test" ] || sh /zyperos/tools/limit-test-card.sh --version "$VERSION" ||
+	stop "Limit Test is in the image of $VERSION"
+
 # U-Boot is built outside Buildroot (scripts/build-qemu-uboot.sh), so
 # legal-info has no source for it: the tarball it is built from, the
 # fragment and the script, beside the rest

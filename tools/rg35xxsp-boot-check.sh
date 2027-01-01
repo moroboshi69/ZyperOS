@@ -8,10 +8,8 @@
 #
 # What it holds: the prelude reads rg35xxsp-boot.txt from the card's boot
 # partition and picks one of the two panel device trees (plus by default, v2
-# when the file says so); a slot with its files loads and boots; a slot whose
-# Image.lz4 is missing (an update cut short, a file put there by hand) falls
-# back to the other slot, whose own root and slot go on the kernel's line; and
-# a card with neither slot boots nothing and says so.
+# when the file says so); a slot with its files loads and boots. A slot that
+# does not start is refused-start-check.sh's, for every board.
 #
 #   tools/rg35xxsp-boot-check.sh [SCRIPT]
 #
@@ -19,7 +17,8 @@
 # dumped with `tail -c +65`), so what the card carries can be checked too.
 #
 # The stubs are exactly the script's vocabulary: setenv, run, load, unlz4,
-# env import, booti, and sh's test/echo/if. A command the script gains that
+# setexpr, mw.b, setexpr.l and mw.l on port H's registers, env import, booti,
+# and sh's test/echo/if. A command the script gains that
 # this does not know makes the run fail loudly, never pass.
 set -u
 cd "$(dirname "$0")/.."
@@ -85,11 +84,61 @@ dry() {
 			return 1
 		}
 		unlz4() { echo "unlz4 $1 -> $2 (at most $3)"; return 0; }
-		# env import -t ADDR LEN: the KEY=VALUE lines at ADDR, as U-Boot's
+		# setexpr NAME A + B, B in hex as U-Boot takes it; an address stays ADDR+N, for mw.b
+		setexpr() {
+			[ "$3" = + ] || exit 9
+			case $2 in
+			0x*) eval "$1=$2+$4" ;;
+			*) eval "$1=$(($2 + $4))" ;;
+			esac
+		}
+		mw_b() { # ADDR+N 0a: a line's end right behind a file of N bytes
+			[ "$2" = 0a ] && [ "${1#*+}" = "$(wc -c < "$MEM/${1%+*}" | tr -d ' ')" ] || exit 9
+			echo >> "$MEM/${1%+*}"
+		}
+		# Port H's registers, where the memory's pins are, as made-up memory: the
+		# data register answers $STRAP only while the four pins are inputs, pulled up
+		reg() { cat "$MEM/reg-$(printf %x "$1")" 2>/dev/null || echo "$2"; }
+		peek() {
+			case $(($1)) in
+			$((0x0300b10c)))
+				if [ $(($(peek 0x0300b0fc) & 0xff000000 | $(peek 0x0300b100) & 0xf0f)) -eq 0 ] &&
+					[ $(($(peek 0x0300b118) & 0x33f000)) -eq $((0x115000)) ]; then
+					echo $((${STRAP:-0x5c0} | 0x3))
+				else
+					echo 3
+				fi ;;
+			$((0x0300b0fc))) reg 0x0300b0fc $((0x77777722)) ;;
+			$((0x0300b100))) reg 0x0300b100 $((0x77777777)) ;;
+			$((0x0300b118))) reg 0x0300b118 $((0x00222005)) ;;
+			*) echo "a register the check does not know: $1" >&2; exit 9 ;;
+			esac
+		}
+		# U-Boot's own: a number is hex, with 0x or without, and so is the result
+		num() { case $1 in \**) peek "${1#\*}" ;; 0x*) echo $(($1)) ;; *) echo $((0x$1)) ;; esac; }
+		setexpr_l() {
+			name=$1
+			v=$(num "$2") || exit 9
+			case ${3:-} in
+			'') ;;
+			'&') v=$((v & $(num "$4"))) ;;
+			'|') v=$((v | $(num "$4"))) ;;
+			*) exit 9 ;;
+			esac
+			eval "$name=$(printf %x "$v")"
+		}
+		mw_l() {
+			case $1 in 0x0300b0fc | 0x0300b100 | 0x0300b118) ;; *) exit 9 ;; esac
+			num "$2" > "$MEM/reg-$(printf %x "$1")"
+		}
+		# env import -t -r ADDR LEN: the KEY=VALUE lines at ADDR, as U-Boot's, with
+		# Windows' line ends too (what -r does to the text: plastron/scripts/ubootsh.py)
 		env() {
 			case $1 in
 			import)
-				echo "env import -t $3 $4"
+				[ "$2 $3" = "-t -r" ] && [ "$5" = "$(wc -c < "$MEM/$4" | tr -d ' ')" ] || exit 9
+				echo "env import -t -r $4 $5"
+				tr -d '\r' < "$MEM/$4" > "$MEM/text"
 				while IFS= read -r line; do
 					case $line in
 					'' | '#'*) continue ;;
@@ -97,12 +146,13 @@ dry() {
 					case $line in
 					*=*) setenv "${line%%=*}" "${line#*=}" ;;
 					esac
-				done < "$MEM/$3"
+				done < "$MEM/text"
 				;;
 			*) return 1 ;;
 			esac
 		}
 		booti() {
+			echo "port H $(printf '%x %x %x' "$(peek 0x0300b0fc)" "$(peek 0x0300b100)" "$(peek 0x0300b118)")"
 			echo "booti $1 $2 $3"
 			echo "bootargs $bootargs"
 			exit 0
@@ -112,9 +162,11 @@ dry() {
 			eval "$v"
 		}
 		if ! grep -q 'rg35xxsp-boot.txt' "$SCRIPT"; then
-			. "$PRELUDE"
+			sed -E 's/(mw|setexpr)\.([bl])/\1_\2/g' "$PRELUDE" > "$MEM/prelude" # a dot is no letter of a name in sh
+			. "$MEM/prelude"
 		fi
-		. "$SCRIPT"
+		sed -E 's/(mw|setexpr)\.([bl])/\1_\2/g' "$SCRIPT" > "$MEM/script"
+		. "$MEM/script"
 		echo "no boot"
 	)
 }
@@ -141,42 +193,18 @@ expect "a card with no boot text gets the plus panel's device tree" "$out" \
 	"load /a/Image.lz4" "unlz4 0x44000000 -> 0x40200000" "load /a/initramfs.cpio.gz" "load /a/rg35xxsp.dtb" \
 	"zyperos.root=/dev/mmcblk0p2 zyperos.slot=a" "booti 0x40200000 0x4FF00000:"
 case $out in
-*"did not boot"* | *"no boot"*) bad "a whole slot a does not fall back" ;;
-*) ok "a whole slot a does not fall back" ;;
+*"no boot"*) bad "a whole slot a boots at the first try" ;;
+*) ok "a whole slot a boots at the first try" ;;
 esac
 
-# 2. Slot a without its kernel, slot b whole: the other slot boots, and the
-# kernel's line names the slot that ran, not the one bootstate chose
-D=$T/broken-a
-stage "$D" a/Image a/initramfs.cpio.gz a/rg35xxsp.dtb a/rg35xxsp-v2panel.dtb \
-	b/Image b/Image.lz4 b/initramfs.cpio.gz b/rg35xxsp.dtb b/rg35xxsp-v2panel.dtb
-out=$(dry "$D" a)
-expect "a slot a with no Image.lz4 falls back to slot b" "$out" \
-	"load /a/Image.lz4: no such file" "boot: slot a did not boot" \
-	"load /b/Image.lz4" "zyperos.root=/dev/mmcblk0p4 zyperos.slot=b" "booti"
+# The memory's pins on the kernel's line, and port H as it was before
+for s in 5c0 580; do
+	out=$(STRAP=0x$s; dry "$D" a)
+	expect "the memory's pins, $s, on the kernel's line, and port H as it was" "$out" \
+		" zystrap=$s" "port H 77777722 77777777 222005"
+done
 
-# 3. Slot b without its kernel: the same the other way round
-D=$T/broken-b
-stage "$D" a/Image a/Image.lz4 a/initramfs.cpio.gz a/rg35xxsp.dtb a/rg35xxsp-v2panel.dtb \
-	b/Image b/initramfs.cpio.gz b/rg35xxsp.dtb b/rg35xxsp-v2panel.dtb
-out=$(dry "$D" b)
-expect "a slot b with no Image.lz4 falls back to slot a" "$out" \
-	"load /b/Image.lz4: no such file" "boot: slot b did not boot" \
-	"load /a/Image.lz4" "zyperos.root=/dev/mmcblk0p2 zyperos.slot=a" "booti"
-
-# 4. Neither slot: nothing boots, and the script says so rather than stopping
-# silently
-D=$T/broken-both
-stage "$D" a/Image b/Image
-out=$(dry "$D" a)
-expect "a card with neither slot says both failed" "$out" \
-	"boot: slot a did not boot" "boot: slot b did not boot" "boot: neither slot booted"
-case $out in
-*"booti"*) bad "a card with neither slot boots nothing" ;;
-*) ok "a card with neither slot boots nothing" ;;
-esac
-
-# 5. rg35xxsp-boot.txt: the prelude loads it and imports it, and zy_panel=v2
+# 2. rg35xxsp-boot.txt: the prelude loads it and imports it, and zy_panel=v2
 # loads the v2 panel's device tree
 D=$T/v2
 stage "$D" rg35xxsp-boot.txt a/Image a/Image.lz4 a/initramfs.cpio.gz \
@@ -185,14 +213,14 @@ stage "$D" rg35xxsp-boot.txt a/Image a/Image.lz4 a/initramfs.cpio.gz \
 printf '%s\n' '#zy_panel=plus' 'zy_panel=v2' > "$D/rg35xxsp-boot.txt"
 out=$(dry "$D" a)
 expect "zy_panel=v2 on the card loads the v2 panel's device tree" "$out" \
-	"load /rg35xxsp-boot.txt" "env import -t 0x40200000" \
+	"load /rg35xxsp-boot.txt" "env import -t -r 0x40200000" \
 	"load /a/rg35xxsp-v2panel.dtb" "zyperos.root=/dev/mmcblk0p2 zyperos.slot=a" "booti"
 case $out in
 *"load /a/rg35xxsp.dtb"*) bad "zy_panel=v2 does not keep the plus panel's tree" ;;
 *) ok "zy_panel=v2 does not keep the plus panel's tree" ;;
 esac
 
-# 6. An explicit plus, and a name the card does not know, are the plus panel's
+# 3. An explicit plus, and a name the card does not know, are the plus panel's
 # device tree
 D=$T/plus
 stage "$D" rg35xxsp-boot.txt a/Image a/Image.lz4 a/initramfs.cpio.gz \

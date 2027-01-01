@@ -28,6 +28,9 @@ no half here (PORTS), and when, on any of them:
     LCD No Backlight, and under 100%, its bright quarter is not top left;
   - a DS frame's top screen is not at the top, or a GPU core's frame, drawn
     GL's way up or top down, is not the picture to the pixel;
+  - a GPU core's frame that grows or shrinks in the middle of its game is not
+    the picture to the pixel from that frame on, or the frame before it is
+    not whole on the panel meanwhile;
   - the Border, a notice, the level bar, On-Screen Stats or the low-battery
     disc is drawn anywhere but in its place, or not at all, or a notice
     upside down; the bar and the line at the launcher's scale, the
@@ -64,6 +67,8 @@ PORTS = {"brick": ("diatom/port/brick.c", "UPRIGHT_BRICK"),
          "g350": ("diatom/port/pixel2.c", "UPRIGHT_G350"),
          # the R36S Plus on the R36S's image: the R36S's port, its square panel
          "r36splus": ("diatom/port/pixel2.c", "UPRIGHT_R36SPLUS"),
+         # the R36Max on the R36S's image: the R36S's port, its square panel
+         "r36max": ("diatom/port/pixel2.c", "UPRIGHT_R36MAX"),
          # the R36H on the R36S's image: the R36S's port and panels
          "r36h": ("diatom/port/pixel2.c", "UPRIGHT_R36H"),
          # the Powkiddy RGB20S on the R36S's image: the R36S's port, its
@@ -75,6 +80,13 @@ PORTS = {"brick": ("diatom/port/brick.c", "UPRIGHT_BRICK"),
          "r36hpromax": ("diatom/port/pixel2.c", "UPRIGHT_R36HPROMAX"),
          # the R36 Ultra X, on it too
          "r36ultrax": ("diatom/port/pixel2.c", "UPRIGHT_R36ULTRAX"),
+         # The four 640x480 boards and the 720x720 R36 Ultra share the
+         # R36S port. The test uses their panel and lit height below.
+         "k36": ("diatom/port/pixel2.c", "UPRIGHT_K36"),
+         "r36pro": ("diatom/port/pixel2.c", "UPRIGHT_R36PRO"),
+         "r36xx": ("diatom/port/pixel2.c", "UPRIGHT_R36XX"),
+         "rx6h": ("diatom/port/pixel2.c", "UPRIGHT_RX6H"),
+         "r36ultra": ("diatom/port/pixel2.c", "UPRIGHT_R36ULTRA"),
          # port/rg35xxsp.c is port/pixel2.c with its keys, on its 640x480
          # panel as it scans
          "rg35xxsp": ("diatom/port/pixel2.c", "UPRIGHT_RG35XXSP"),
@@ -156,7 +168,7 @@ def run(cc, B):
         exe = B / ("upright-" + name)
         build = ("%s -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -D%s %s "
                  "-Idiatom/include -Idiatom/src -Idiatom/port $(pkg-config --cflags egl glesv2 sdl2) "
-                 "-o %s diatom/test/upright_test.c diatom/port/osdbar.c diatom/port/hud.c "
+                 "-o %s diatom/test/upright_test.c diatom/port/osdbar.c diatom/port/hud.c diatom/port/recpill.c diatom/port/themefile.c "
                  "$(pkg-config --libs egl glesv2 sdl2) -lm -lpthread"
                  % (cc, model, flag or "", exe))
         r = sh(build, cwd=ROOT)

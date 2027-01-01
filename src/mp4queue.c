@@ -68,6 +68,7 @@ bool muq_init(muq *q, int n, int start, muq_mode mode, unsigned seed)
 	q->n = q->order ? n : 0;
 	q->pos = 0;
 	q->mode = mode;
+	q->each = false;
 	q->seed = seed;
 	if (n > 0 && !q->order) return false;
 	if (start < 0 || start >= q->n) start = 0;
@@ -111,8 +112,15 @@ static int onward(muq *q)
 	}
 }
 
+/* What plays at the end of one of those that do not follow each other */
+static int again(const muq *q)
+{
+	return q->mode == MUQ_REPEAT_ALL || q->mode == MUQ_REPEAT_ONE ? muq_current(q) : -1;
+}
+
 int muq_ended(muq *q)
 {
+	if (q->each) return again(q);
 	if (q->mode == MUQ_REPEAT_ONE) return muq_current(q);
 	return onward(q);
 }
@@ -156,6 +164,7 @@ void muq_set_mode(muq *q, muq_mode m)
 int muq_upcoming(const muq *q)
 {
 	if (q->n == 0) return -1;
+	if (q->each) return again(q);
 	if (q->mode == MUQ_REPEAT_ONE) return q->order[q->pos];
 	if (q->pos + 1 < q->n) return q->order[q->pos + 1];
 	if (q->mode == MUQ_REPEAT_ALL) return q->order[0];
@@ -204,13 +213,4 @@ int muq_jump(muq *q, int pos)
 	if (pos < 0 || pos >= q->n) return -1;
 	q->pos = pos;
 	return q->order[pos];
-}
-
-muq_mode muq_video_repeat_next(muq_mode m)
-{
-	switch (m) {
-	case MUQ_REPEAT_ONE: return MUQ_REPEAT_ALL;
-	case MUQ_REPEAT_ALL: return MUQ_IN_ORDER;
-	default:             return MUQ_REPEAT_ONE;
-	}
 }

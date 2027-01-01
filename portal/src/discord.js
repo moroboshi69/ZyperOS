@@ -4,6 +4,7 @@
 // best-effort, and with no DISCORD_GUILD_ID (the try-out) it does nothing.
 import { html, done, outside } from "./http.js";
 import { now } from "./db.js";
+import { AS_BOT } from "./history.js";
 import { reviewStates, ownCheck } from "./zyperbot-queue.js";
 import { currentPerson } from "./auth/session.js";
 import { page, notFound } from "./pages/layout.js";
@@ -99,10 +100,11 @@ export async function giveTreat(env, personId) {
   return e && e.code === 10007 ? "absent" : "later";
 }
 
-// A shout-out waits in shouts for the day's one post (dailyPost); one for each (kind, ref)
-export async function queueShout(env, ctx, personId, kind, ref, text) {
-  await env.DB.prepare("INSERT OR IGNORE INTO shouts (person_id, kind, ref, text, created_at) VALUES (?, ?, ?, ?, ?)")
-    .bind(personId, kind, personId ? `${personId}:${ref}` : ref, text, now()).run();
+// A shout-out waits in shouts for the day's one post (dailyPost); one for each (kind, ref). hold: not
+// for that many ms (not_before), for what may still be taken back
+export async function queueShout(env, ctx, personId, kind, ref, text, hold = 0) {
+  await env.DB.prepare("INSERT OR IGNORE INTO shouts (person_id, kind, ref, text, created_at, not_before) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(personId, kind, personId ? `${personId}:${ref}` : ref, text, now(), hold ? now() + hold : null).run();
 }
 
 // #general gets one post a day at most with all that people reached, and at a
@@ -124,7 +126,7 @@ export async function dailyPost(env, t = now()) {
   for (const d of (await db.prepare("SELECT id FROM shouts WHERE kind = 'day' AND sent_at IS NULL").all()).results) await undoDay(db, d.id);
   const rows = (await db.prepare(`SELECT s.id, s.text, p.name, p.blocked, p.deleted_at, p.shoutouts, p.seasoned_at, ${MAINT} AS maint,
       (SELECT provider_id FROM identities WHERE person_id = p.id AND provider = 'discord') AS discord
-    FROM shouts s JOIN people p ON p.id = s.person_id WHERE s.sent_at IS NULL ORDER BY s.id LIMIT 200`).all()).results;
+    FROM shouts s JOIN people p ON p.id = s.person_id WHERE s.sent_at IS NULL AND (s.not_before IS NULL OR s.not_before <= ?) ORDER BY s.id LIMIT 200`).bind(t).all()).results;
   const drop = [], ids = [], lines = [];
   let size = 60;
   for (const s of rows) {
@@ -313,7 +315,8 @@ const KINDS = { bug: "bug", idea: "idea" };
 // alone: nothing of a maintainer's item is posted on Discord.
 export async function tellPending(env, ctx = { waitUntil() {} }) {
   const db = env.DB, t = now();
-  const own = (await db.prepare(`SELECT r.id, r.person_id, b.why FROM requests r JOIN bot_reviews b ON b.request_id = r.id
+  // One in ZyperBot's name: the bell of the maintainer whose tool wrote it
+  const own = (await db.prepare(`SELECT r.id, COALESCE((SELECT d.person_id FROM mcp_drafts d WHERE d.request_id = r.id AND d.tool = 'post' AND ${AS_BOT}), r.person_id) AS person_id, b.why FROM requests r JOIN bot_reviews b ON b.request_id = r.id
     WHERE ${ownCheck(t)} AND b.action = 'flag' AND r.review_told_at IS NULL ORDER BY r.created_at LIMIT 5`).all()).results;
   for (const r of own) {
     if (!(await db.prepare("UPDATE requests SET review_told_at = ? WHERE id = ? AND review_told_at IS NULL RETURNING id").bind(t, r.id).first())) continue;

@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "zyperdraw.h"
+#include "startwrites.h"
+#include "boardtest_screen.h"
 #include "zyper.h"
 #include "link_screen.h"
 
@@ -8,6 +10,7 @@
 #include "charging.h"
 #include "artscrape.h"
 #include "radl.h"
+#include "record.h"
 #include "cheatsdl.h"
 #include "dlq.h"
 #include "battery_poll.h"
@@ -30,7 +33,7 @@
 /* Zyper as pixel art, from the Zyper module (src/zyper.h): his head's
  * frames, kept as textures, a texel a cell, and drawn a whole number of the
  * panel's pixels a cell on whole pixels, so every cell is sharp and square
- * at every size and on every handheld; his shadow on Beard; and his whole
+ * at every size and on every handheld; his shadow on Light; and his whole
  * body for Try It.
  *
  * A frame is a pose on a grid (zy_look and n): the first time one is asked
@@ -58,7 +61,7 @@ static unsigned g_zf_clock;
 static bool same_look(const zy_look *a, const zy_look *b)
 {
 	return a->tilt == b->tilt && a->tongue == b->tongue && a->tdx == b->tdx &&
-	       a->ears == b->ears && a->asleep == b->asleep && a->squash == b->squash &&
+	       a->ears == b->ears && a->asleep == b->asleep && a->worried == b->worried && a->squash == b->squash &&
 	       a->shut == b->shut && a->pant == b->pant && a->outline == b->outline;
 }
 
@@ -196,18 +199,34 @@ void draw_zyper_scaled(SDL_Renderer *r, float cx, float cy, float h, const zr_po
 void draw_zyper(SDL_Renderer *r, float cx, float cy, float h,
                 float tilt, float tongue, float dim, Uint8 alpha)
 {
-	const zr_pose p = { tilt, tongue, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f };
+	const zr_pose p = { tilt, tongue, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f };
 
 	draw_zyper_pose(r, cx, cy, h, &p, dim, alpha);
 }
 
-/* His shadow on Beard, DESIGN.md 10: there his beard is the ground's own
+bool zyper_cells_box(SDL_Renderer *r, float cx, float cy, float h, float tilt, float tongue,
+                     SDL_Rect *box, int *cell)
+{
+	const zr_pose p = { tilt, tongue, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f };
+	const zy_look o = zy_look_at(&p);
+	const float sc = render_scale(r);
+	int n, cpx, gx, gy, i;
+
+	zy_grid(h, sc, &n, &cpx);
+	if ((i = frame_for(r, n, &o)) < 0 || !g_zf[i].tex) return false;
+	zy_origin(n, cpx, sc, cx, cy, &gx, &gy);
+	*box = (SDL_Rect){ gx + g_zf[i].i0 * cpx, gy + g_zf[i].j0 * cpx, g_zf[i].w * cpx, g_zf[i].h * cpx };
+	*cell = cpx;
+	return true;
+}
+
+/* His shadow on Light, DESIGN.md 10: there his chin tuft is the ground's own
  * white, and he casts the **focus-small** shadow, 8 down, blurred 20, ink at
- * 18%, the way everything in Beard is lifted. Salt & Pepper casts none.
+ * 18%, the way everything in Light is lifted. Dark casts none.
  *
  * In his own shape: his cells at the size he is drawn, untilted with the
  * tongue out and the cell round him, filled into a grid a texel to
- * BLUR_UNIT units, blurred by focus-small's three boxes as Beard's other
+ * BLUR_UNIT units, blurred by focus-small's three boxes as Light's other
  * shadows are (blur_shadow_size, blur_box3_by), and kept as a white texture
  * whose alpha is the shadow, tinted **ink** as it is drawn. The tongue, the
  * eyes and the brows are all inside his outline, so his rest pose casts the
@@ -216,7 +235,7 @@ void draw_zyper(SDL_Renderer *r, float cx, float cy, float h,
  * is gone: the shadow is soft, as the lab's was.
  *
  * Its blur is baked, so it is the shadow of one drawn size: one each for
- * the sizes he is drawn at on Beard, made the first time each is asked for
+ * the sizes he is drawn at on Light, made the first time each is asked for
  * and dropped with the other textures, before the renderer goes. The fill
  * and the blur take 0.3 ms for the menu's and 2 ms for the power-off's on
  * the host, a few times that on the handheld: the frame that first asks is
@@ -309,7 +328,7 @@ out:
 
 /* The shadow under Zyper drawn at (cx, cy), `h` tall and cocked `tilt`, at
  * `k` of its strength: 1, or 1 - dim as he goes into the ground. Drawn
- * before him, on Beard only. It stays where he stands: a hop or a breath
+ * before him, on Light only. It stays where he stands: a hop or a breath
  * lifts him off it. */
 void zyper_shadow_draw(SDL_Renderer *r, float cx, float cy, float h,
                        float tilt, float k)
@@ -476,9 +495,8 @@ bool battery_now(int *pct, bool *charging)
 	/* The cable ends a discharge: its average, if trusted, is the use the
 	 * next one starts from. Before the reading below clears it */
 	if (g_battery.charging && !was) battery_use_keep();
-	/* A full charge asked for ends with the cable out, or full */
+	/* Y belongs to this cable. At 100% the charger ends the charge itself. */
 	if (was && !g_battery.charging) charge_full_end();
-	if (g_battery.valid && g_battery.pct >= 100) charge_full_end();
 	was = g_battery.charging;
 	/* Every reading goes to the time-left estimate, whatever draws or does
 	 * not: the falls it learns from happen with the screen as it is. It
@@ -529,6 +547,11 @@ void battery_eta_keep(void)
 	else db_del(db_dev(), BATT_ETA_KEY);
 }
 
+static void eta_forget(void)
+{
+	db_del(db_dev(), BATT_ETA_KEY);
+}
+
 void battery_eta_restore(void)
 {
 	char line[BATT_ETA_SAVED];
@@ -543,8 +566,12 @@ void battery_eta_restore(void)
 	if (!db_get_str(db_dev(), BATT_ETA_KEY, line, sizeof line, "") || !line[0]) return;
 	batt_eta_load(&g_eta, line);
 	/* Taken back once: a start that ends without a power-off (a crash, a
-	 * power cut) leaves nothing for the next one to trust */
-	db_del(db_dev(), BATT_ETA_KEY);
+	 * power cut) leaves nothing for the next one to trust. The row goes
+	 * after the first frame (src/startwrites.h): it is a database write, and
+	 * the card's answer must not hold the home. A cut in the moment before
+	 * it leaves the row as a cut early in a start always did; the power-off,
+	 * which writes the row again, waits for the list first */
+	startwrites_add("the battery's kept use", eta_forget);
 	fprintf(stderr, "battery: the use since the last charge kept from before the power-off (%s)%s\n", line,
 	        g_eta.kept ? "" : ": not read");
 }
@@ -596,8 +623,8 @@ bool battery_empty(void)
  * Downloads lanes (covers, videos, names and details, achievements, cheats),
  * System Update's download and install, PortMaster's installer, the library
  * read again, the second card read, checked, repaired or listed, Storage's
- * walk, File Transfer's copies, MP4's covers, an SSH session - holds Auto
- * Off the way the charger does. A job that is a state of its own is asked
+ * walk, File Transfer's copies, MP4's covers, a Board Test, an SSH session -
+ * holds Auto Off the way the charger does. A job that is a state of its own is asked
  * here, each from its own state; a job that is a loop says so with
  * task_note. A new job is one of the two, never a clock reset of its own:
  * three of them held the clock each their own way and the rest did not hold
@@ -617,6 +644,8 @@ bool long_task_busy(void)
 		.cheats       = cheats_running(),
 		.portmaster   = pm_installing(),
 		.library      = lib_read_busy(),
+		.recording    = record_runs(),
+		.board_test   = boardtest_on(),
 		.in_game      = dlq_in_game(),
 	};
 	const char *what = task_holding(&asked, plat_now_ms());
@@ -656,7 +685,7 @@ bool idle_held(void)
  * the answer means. A device left alone does what the power button does -
  * already the rule for Diatom's IDLE during a game. `grep -n idle_due` is the
  * list of screens that honor it, and it should have no gaps. */
-bool idle_due(app *a)
+static bool idle_ask(app *a, int seconds)
 {
 	bool input = false;
 	int b;
@@ -665,7 +694,7 @@ bool idle_due(app *a)
 	 * them, and a warning that comes due over a menu waits for the home */
 	heat_tick();
 	if (battery_empty()) return true;
-	a->idle.seconds = a->auto_off;
+	a->idle.seconds = seconds;
 	for (b = 0; b < IN_COUNT && !input; b++)
 		input = a->in.pressed[b] || a->in.down[b];
 	/* A stick off its dead middle is a hand on the device too, a button or
@@ -679,5 +708,20 @@ bool idle_due(app *a)
 	/* Music playing HOLDS the clock the way the charger does, rather than
 	 * counting as input: an album is somebody using the device with nobody
 	 * touching it, and when it stops the countdown starts fresh. */
-	return idle_check(&a->idle, plat_now_ms(), input, idle_held() || mp4c_playing());
+	{
+		/* So does a shut lid, which has its own time and its own rules for
+		 * a power-off (src/lid.h): a game that could not be saved is kept */
+		const bool plays = mp4c_playing(), held = idle_held() || plays || plat_lid_shut();
+		const unsigned now = plat_now_ms();
+		const bool due = idle_check(&a->idle, now, input, held);
+
+		/* ...and it is use for a share that nobody touches (src/shareidle.h),
+		 * which the charger and the other holds are not */
+		if (plays) idle_use(&a->idle, now);
+		return due;
+	}
 }
+
+bool idle_due(app *a) { return idle_ask(a, a->auto_off); }
+
+bool idle_due_home(app *a) { return idle_ask(a, 0); }

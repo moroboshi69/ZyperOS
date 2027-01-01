@@ -1,0 +1,33 @@
+# The libraries of the system that an app of API level 1 may need: the names
+# a program or a library of a pack may have among its needed libraries
+# (DT_NEEDED) without carrying the library itself. Every image that runs
+# level 1 has each of them, under this name, for as long as level 1 lives.
+# Any other library an app needs is a file of its own pack, in lib/aarch64/.
+# `zyper check` and the catalog hold a pack to this list. A level only adds.
+#
+# The C library and what the compiler adds
+ld-linux-aarch64.so.1
+libc.so.6
+libm.so.6
+libpthread.so.0
+libdl.so.2
+librt.so.1
+libgcc_s.so.1
+libatomic.so.1
+# What an app draws, sounds and reads its buttons with
+libSDL2-2.0.so.0
+libSDL2_ttf-2.0.so.0
+# HTTP and HTTPS, for an app with the internet permission: libcurl's easy
+# and multi interfaces, with TLS and the two protocols "http" and "https".
+# That is what every image's libcurl has; nothing else of it is promised
+# (no compressed transfers, no HTTP/2, no other protocol). The certificates
+# are zy_ca_file's file, as CURLOPT_CAINFO. The TLS library under it is NOT
+# in this list: its name changes with its major version, so an app that
+# speaks TLS by itself carries its own.
+libcurl.so.4
+# H.264 and HEVC video (zyper/video.h), the system's own: a pack never carries
+# it. What it needs itself (FFmpeg) is not in this list, since those names
+# change with every version.
+libzyvideo.so.1
+# The SDK's own library (a pack carries the one it was built with, too)
+libzyper.so.1

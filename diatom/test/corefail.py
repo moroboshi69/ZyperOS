@@ -19,7 +19,10 @@ dlerror gave, which the launcher draws in the player's language
 and the full dlerror in the log, and a good core after all of them, still run.
 
 A game whose zip is damaged is said the same way (code=rom_unreadable,
-why=damaged), and a whole one of the same game runs.
+why=damaged), and a whole one of the same game runs. So is a Beehive pack
+(.hive, a zip its core reads itself) that the core refused and that is cut
+short, or whose manifest or an entry's place is not the directory's; a whole
+one it refused says no reason.
 
 Builds the cores with the C compiler (cc) and SKIPS without it, and without
 build/desktop (diatom and stubcore.so), as check-resident does. A Mac's dlerror
@@ -111,7 +114,8 @@ log = open(f"{TMP}/d.err", "w")
 # it the stub takes the zip as it is, and a damaged one runs
 p = subprocess.Popen([BIN, "--socket", sock, "--save", TMP, "--system", TMP],
                      env=dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software",
-                              SDL_AUDIODRIVER="dummy", STUBCORE_EXTRACT="1"),
+                              SDL_AUDIODRIVER="dummy", STUBCORE_EXTRACT="1",
+                              STUBCORE_REFUSE=".hive"),
                      stdout=subprocess.DEVNULL, stderr=log)
 # The waits are the wall clock's, and only waits: each ends as soon as what
 # it waits for is there (3 to 8 s until 2026-11-24)
@@ -154,6 +158,29 @@ data[data.index(b"STUB") + 20] ^= 1
 with open(BAD, "wb") as f:
     f.write(data)
 
+# A Beehive pack, whole and damaged four ways. The stub refuses every one
+def pack(name, change=None):
+    path = f"{TMP}/{name}.hive"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as z:
+        z.writestr("manifest.json", b'{"format": "beehive"}')
+        z.writestr("data.zst", bytes(range(256)) * 400)
+    if change:
+        d = bytearray(open(path, "rb").read())
+        change(d)
+        with open(path, "wb") as f: f.write(d)
+    return path
+
+def cut(d): del d[len(d) // 2:]
+def turned(d): d[d.index(b'"beehive"') + 3] ^= 1
+def lost(d): d[:16384] = bytes(16384)
+def unnamed(d):
+    i = d.rindex(b"PK\x01\x02")
+    d[i:i + 4] = bytes(4)
+
+PACKS = [("cut short", pack("Cut", cut)), ("with its manifest changed", pack("Turned", turned)),
+         ("with its first blocks lost", pack("Lost", lost)), ("with its directory broken", pack("Dir", unnamed))]
+WHOLE = pack("Whole")
+
 def refused(core, rom=ROM):
     s.sendall(f"RUN\tcore={core}\trom={rom}\n".encode())
     line, seen = lines_until("ERROR", 30.0)
@@ -188,6 +215,13 @@ try:
     check("and the same zip whole runs", line is not None, line)
     s.sendall(b"STOP\n")
     lines_until("EXIT", 30.0)
+
+    for how, path in PACKS:
+        f = refused(STUB, path)
+        check(f"a refused pack {how}: why=damaged",
+              f and f.get("code") == "rom_unreadable" and f.get("why") == "damaged", f)
+    f = refused(STUB, WHOLE)
+    check("a refused pack that is whole: no reason", f and f.get("code") == "rom_unreadable" and "why" not in f, f)
 
     # After all of them a good core still runs
     s.sendall(f"RUN\tcore={STUB}\trom={ROM}\n".encode())

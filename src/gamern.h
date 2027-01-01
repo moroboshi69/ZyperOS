@@ -82,6 +82,7 @@ typedef enum {
 	GR_SAME,         /* the name it has */
 	GR_TAKEN,        /* another game, or a file one of the paths would take */
 	GR_KEEPS_NAME,   /* an arcade set, a BIOS set, a port */
+	GR_WAITS,        /* Sync still waits for one of its files (src/synchold.h) */
 	GR_GONE,         /* the game's own file is not on the card */
 	GR_TOO_MANY,     /* more paths than a plan holds; a path too long; a
 	                  * folder of its backups that can't be read */
@@ -99,7 +100,7 @@ gr_why gr_shown_set(const char *folder, const char *file, const char *name, cons
  * gives back: the stored title, else lib_title of `name` */
 void gr_shown_plain(const char *folder, const char *file, const char *name, char *out, size_t n);
 
-#define GR_MAX 96
+#define GR_MAX 104
 #define GR_ES  24
 
 /* A step with Sync on, made before the game's own file moves */
@@ -125,6 +126,7 @@ typedef struct {
 	unsigned char carry[GR_MAX];     /* gr_carry */
 	unsigned char left[GR_MAX];      /* gr_left */
 	char          saves[GD_PATH], states[GD_PATH];   /* the roots, for the older copies */
+	unsigned      shared;            /* gd_card.keep_saves: what Sync shares */
 	/* The step this one stays with: what is beside a save, and the older of
 	 * a game's two saves, never take the new name alone. 0 for none */
 	unsigned char after[GR_MAX];
@@ -167,7 +169,36 @@ void gr_plan_run(const gr_plan *p, gr_done *d);
 /* Its rows in the card's library database (db_lib()) after the files: the
  * games table's (its title emptied, db_game_move), its favorite, its play
  * sessions, its Pak and where its covers came from. How many rows moved. */
+/* One game's launch path changed */
+struct db;
+
+/* `aside`: the rows are set aside for it (db_aside) instead of moved to
+ * `new_file`. `shared` (gr_synced): a row that Sync shares stays under `file`
+ * too, as the game's saves do, and one that an earlier rename left under
+ * `new_file` goes when `file` has none.
+ * One that goes there is sent as taken away, and another device still has the
+ * game under that name */
+typedef struct { const char *tag, *file, *new_file, *aside; unsigned shared; } gr_keyed;
+/* The library's settings keyed by a game's system and launch path (favorite,
+ * play sessions, its own choices), for `n` games at once. How many moved */
+int gr_follow_many(const gr_keyed *m, int n);
+/* Its Core choice, which the device's database keeps */
+void gr_follow_core(const char *tag, const char *file, const char *new_file, unsigned shared);
+void gr_core_aside(const char *why, const char *tag, const char *file);
+/* The rows of `d` set aside for `why` come back under `new_file`; `file` is
+ * the launch path they had, where what Sync shares comes back too, and one
+ * that an earlier rename left under `new_file` goes when none was aside.
+ * `tag` NULL: the game's rows were not set aside. A collection's mark
+ * ("coll.") only goes */
+void gr_bring_back(struct db *d, const char *why, const char *tag, const char *file, const char *new_file,
+                   unsigned shared);
+/* Every launch path that has something kept by it: the settings above for
+ * `tag`, the library's rows of `folder`. One may be told more than once */
+void gr_kept_files(const char *tag, const char *folder, void (*fn)(const char *file, void *ctx),
+                   void *ctx);
+/* Every launch path of `tag` under which a rename left a row (DB_LEFT_ROW) */
+void gr_stayed_files(const char *tag, void (*fn)(const char *file, void *ctx), void *ctx);
 int gr_follow(const char *folder, const char *tag, const char *file, const char *name,
-              const char *new_file, const char *new_name);
+              const char *new_file, const char *new_name, unsigned shared);
 
 #endif

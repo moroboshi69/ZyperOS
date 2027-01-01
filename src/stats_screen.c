@@ -183,7 +183,7 @@ bool stats_screen(app *a)
 			 * is being looked at anyway. */
 			long longest = 0, last = 0, secs = 0;
 			int lost = 0, n = 0;
-			char lg[16], ag[16];
+			char lg[32], ag[32];
 			size_t at;
 
 			stats_at(cursor, NULL, NULL, &secs, &n);
@@ -213,7 +213,7 @@ bool stats_screen(app *a)
 		if (a->in.quit_requested) { a->running = false; return false; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); return false; }
 		if (menu_leaving(a)) done = true;
-		if (a->in.pressed[IN_SELECT]) mp4_open(a, NULL, NULL);
+		page_select(a, NULL);
 
 		/* A goes to the row under the cursor: the game on its own shelf, or in
 		 * by-system mode that system's. Not a launch.

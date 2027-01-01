@@ -76,6 +76,23 @@ void night_cfg_clamp(night_cfg *n);
  * same: no night. On: always. Off: none, warmth 0. */
 void night_schedule(const night_cfg *n, time_t now, panelgamma_night *out);
 
+/* Whether n has the screen warm at `now`: On, or By Hours inside a night */
+bool night_warm(const night_cfg *n, time_t now);
+
+/* One press of a switch that only turns Night Mode on and off (Quick
+ * Settings' tile): the mode after it at `now`. By Hours is never lost by it:
+ * `*timed` says the press before took it away, and is said again for the
+ * next.
+ *
+ *   - Off goes back to what it was turned off from: By Hours, in the day too,
+ *     where the screen warms at the hour, or On.
+ *   - By Hours turns the screen the other way: Off inside a night, On
+ *     outside one.
+ *   - On turns Off. On that a press made from By Hours goes back to By Hours
+ *     where that is not warm now, and is Off until the next press inside a
+ *     night. */
+night_mode night_turned(const night_cfg *n, bool *timed, time_t now);
+
 /* The first start of 1.0.6 or later over a 1.0.5 device's settings: what to
  * write.
  *

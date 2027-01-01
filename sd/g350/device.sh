@@ -17,9 +17,17 @@ HAS_PORTMASTER=1   # its files in this payload (ZyperOS/portmaster, src/device/g
 HAS_PORTKEYS=1     # portkeys in this payload: its M from its profile, tools/pkdev_g350.c
 HAS_PORT_STILL=1   # the loading screen held by plastron's splash, at the panel's own 640x480
 HAS_PORT_TURN=0    # its panel is landscape (640x480), not turned
+HAS_APPS=1         # apps from the Apps shelf: zyrun and zyapp in its image, the system call filter in its kernel
 HAS_ZYHOME=1       # MENU+START held: zyhome reads its M from src/device/g350_input.h
 HAS_USBDRIVE=1     # plastron's usbdrive with board/g350/usbdrive.h
 HAS_OFF_PENDING=1  # its power-off has the Pixel 2's last step (plastron's lastoff)
+HAS_PORT_CLOCKS=1  # ondemand, as plastron's S01governor sets it
+# The level its apps need its kernel to state (src/zyrun.h, "What a kernel
+# states about apps"). Raised with plastron's board/g350/linux/apps-level, in
+# one change.
+APPS_KERNEL=1
+# Every app of the store opens here, in a release too (launch.sh's apps_open)
+APPS_OPEN=1
 # Your PICO-8 (ZyperOS/pico8/PICO-8.sh): retrogame_joypad as SDL knows it,
 # matching src/device/g350_input.h's G350_SDL_PAD
 export ZYPEROS_SDL_PAD="19009b4d4b4800000111000000010000,retrogame_joypad," ZYPEROS_SDL_PAD_CRC=4d9b \

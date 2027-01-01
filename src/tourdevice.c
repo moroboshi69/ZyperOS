@@ -27,6 +27,11 @@
 
 #include "clamp.h"
 #include "design.h"
+#include "device/k36_measures.h"
+#include "device/r36pro_measures.h"
+#include "device/r36xx_measures.h"
+#include "device/r36ultra_measures.h"
+#include "device/rx6h_measures.h"
 #include "device/r36h_measures.h"   /* LAND_R36H */
 #include "device/r36hpromax_measures.h"   /* LAND_R36HPROMAX */
 #include "device/r46h_measures.h"   /* LAND_R46H */
@@ -38,6 +43,7 @@
 #include "ui.h"
 #include "device/r36splus_measures.h"   /* SLAB_R36SPLUS */
 #include "device/r36ultrax_measures.h"  /* SLAB_R36ULTRAX */
+#include "device/r36max_measures.h"    /* SLAB_R36MAX */
 #include "device/brickpro_measures.h"   /* SLAB_BRICKPRO */
 #include "device/rgb20s_measures.h"   /* SLAB_RGB20S */
 #include "device/rg35xxsp_measures.h"   /* SLAB_RG35XXSP */
@@ -165,10 +171,13 @@ static unsigned lit_raw(const tour *t, tour_step s)
 	case TOUR_A:      return 1u << TD_A;
 	case TOUR_B:      return 1u << TD_B;
 	case TOUR_X:      return 1u << TD_X;
-	case TOUR_FAV:    return 1u << TD_A;
+	case TOUR_FAV:    return 1u << TD_Y;
 	case TOUR_MENU:   return 1u << TD_MENU;
-	case TOUR_QUIT:   return 1u << TD_MENU | 1u << TD_X;
-	case TOUR_SHOT:   return 1u << TD_MENU | chord_key_bit(0);
+	case TOUR_QUIT:   return t->game == TG_SHEET ? 1u << TD_B : 1u << TD_MENU | 1u << TD_X;
+	case TOUR_QUICK:  return t->game == TG_RETURN || (t->game == TG_SHEET && !t->done)
+	                         ? 1u << TD_B : 1u << TD_MENU;
+	case TOUR_SHOT:
+	case TOUR_RECORD: return 1u << TD_MENU | chord_key_bit(0);
 	case TOUR_LOCK:   return 1u << TD_MENU | chord_key_bit(1);
 	case TOUR_UNLOCK: return 1u << TD_SELECT | 1u << TD_START;
 	case TOUR_SELECT: return 1u << TD_SELECT | 1u << TD_L2 | 1u << TD_R2;
@@ -1024,7 +1033,7 @@ static void td_colors(view *v)
 	const ds_theme *th = theme();
 	const bool dark = theme_index() == DS_DARK;
 
-	/* DESIGN.md 11.10's roles: Beard's keys a step darker so the shape of
+	/* DESIGN.md 11.10's roles: Light's keys a step darker so the shape of
 	 * the face reads on its light body */
 	v->body = ui_rgb(th->surface);
 	v->line = ui_rgb(th->edge);
@@ -1149,6 +1158,8 @@ static float tourdev_fit(const td_model *m, float *cx, float *cy)
 static void tourdev_pose(const tour *t, uint32_t now, float op, td_pose *out)
 {
 	const td_model *m = t->model;
+	/* (Record a Game lights what Take a Screenshot does, so the lock's last
+	 * keys are the same whether it came or not) */
 	const tour_step prev = t->step > TOUR_FIRST_LESSON ? (tour_step)(t->step - 1) : t->step;
 	const unsigned f0 = faces_of(m, lit_of(t, prev)), f1 = faces_of(m, lit_of(t, t->step));
 	/* From where the last lesson's was as this one came on, a spinning one
@@ -1224,6 +1235,43 @@ static void tourdev_pose(const tour *t, uint32_t now, float op, td_pose *out)
 
 /* ---- the TrimUI Brick and the R36S ----------------------------------------------- */
 
+/* Two grips with a hollow between them, in place of a flat thick part: one
+ * row of them, from their lip down. At height `z` the grips reach `deep`
+ * behind the face and the hollow is `hollow` wide either side of the
+ * middle. */
+typedef struct { float z, deep, hollow; } grip_row;
+
+typedef struct {
+	const grip_row *rows;
+	int   n;
+	/* Their upper edge, (x, depth behind the face, z): from the body's side,
+	 * where the grip begins to stand out, round under the shoulders to the
+	 * hollow. Its points at `rail` are where the grip's own lines start:
+	 * the body's side, the two sides of its crest and the hollow */
+	const float (*rim)[3];
+	int   n_rim, rail[4];
+	float floor;                       /* the hollow's depth behind the face */
+	float crest;                       /* the crest's outer side, its x */
+	float slope;                       /* from the hollow up to the crest, across */
+} slab_grips;
+
+/* A shoulder as a curved lever: one row of it seen from its side, `deep`
+ * behind the face, its back and its underside this far under its top. It is
+ * as wide as its key down to row `side`, and from there its lip is round,
+ * out to the last row at its middle. Each millimetre towards the body's side
+ * is `fall` lower. */
+typedef struct { float deep, back, under; } lever_row;
+
+typedef struct {
+	const lever_row *rows;
+	int   n, side;
+	float fall;
+} slab_lever;
+
+/* An opening in the bottom edge, about (x, its depth behind the face): `w`
+ * along the edge and `h` across it, in a ring `ring` wide (0 none) */
+typedef struct { float x, deep, w, h, ring; } slab_hole;
+
 /* The slab handhelds' art (TD_ART_BRICK, TD_ART_BRICKPRO, TD_ART_R36S, TD_ART_R36SPLUS, TD_ART_G350,
  * TD_ART_RGB20S, TD_ART_R36ULTRAX, TD_ART_RG35XXSP): a body of two blocks, the thin part, the whole outline
  * from the front, and behind it a thicker part below a ledge across the
@@ -1275,12 +1323,21 @@ static void tourdev_pose(const tour *t, uint32_t now, float op, td_pose *out)
  * deep and the grip to 22.0, the ledge lower (z 5.3) and the shoulders
  * taller blocks on it; the Brick's pills, marks, grilles, slider over
  * POWER and light bar; two sticks with a light ring round each; HOME, a
- * pill under the volume keys; ribs across the grip's back. */
+ * pill under the volume keys; ribs across the grip's back.
+ *
+ * The R36Max: 83 x 149, the thin part 14.0 deep and behind it two round
+ * grips to 32.0 with a hollow between them, the four shoulders curved levers
+ * over their edge; the square glass from near the top edge, the speaker a
+ * football pitch between the d-pad and A B X Y, whose caps are square; FN a
+ * football in the middle, SELECT and START hearts under it, the sticks in
+ * the lower corners; POWER and the reset key on the left, the two volume
+ * keys in one opening on the right, a card slot in each side, and the ports
+ * in the bottom edge. */
 typedef struct {
 	float w, top, rt, rb, rb_r;        /* the body, its half height, its corners (rb_r 0: same as rb) */
 	float front, thin, back, ledge;    /* depths from the middle; the ledge's z */
 	/* The glass, and the lit screen centred in it */
-	float glass_w, glass_h, glass_x, glass_z, glass_r, screen_w, screen_h;
+	float glass_w, glass_h, glass_x, glass_z, glass_r, screen_w, screen_h, screen_z;
 	float arm;                         /* the d-pad's arms, half as wide as they are */
 	float pill_h;                      /* F1 and F2, pills this tall */
 	/* SELECT and START as angled pills (ss_pill_h 0: round) */
@@ -1317,7 +1374,8 @@ typedef struct {
 	float bar_w;                       /* the light bar along the top edge (0 none) */
 	/* The shoulders: blocks from just behind the thin part to the back,
 	 * from under the ledge (where the back shows their faces) up to their
-	 * tops; a press takes a top this far down */
+	 * tops; a press takes a top this far down. key_low is a height, as the
+	 * ledge is, and never over it (tourdev_box_check) */
 	float key_low, key_press;
 	/* How far the shoulders stand out past the back (0: flush) */
 	float key_out;
@@ -1334,6 +1392,24 @@ typedef struct {
 	 * one about A B X Y's middle (0 none); a ring this much wider than
 	 * MENU, SELECT and START round each (0 none) */
 	float hinge_low, hinge_top, well_r, key_ring;
+	/* A B X Y as square caps, their corners this round (0: round caps);
+	 * SELECT and START as hearts; MENU's cap a football */
+	float cap_r;
+	bool  ss_heart, menu_ball;
+	/* A football pitch for the speaker, about (0, grille_z): half as wide
+	 * and half as tall as it is (0 none) */
+	float pitch_w, pitch_h;
+	/* The side keys' corners (0: pills); the two volume keys in one opening
+	 * of the side; the reset a key as the others are, reset_r half as long */
+	float side_r;
+	bool  vol_well, reset_key;
+	/* A card slot in each side, its height left and right, its depth behind
+	 * the face and its length (0 none) */
+	float card_z[2], card_in, card_l;
+	const slab_hole *holes;            /* the bottom edge's openings */
+	int   n_holes;
+	const slab_grips *grips;           /* NULL: the thick part is one block */
+	const slab_lever *levers;          /* L1's and R1's, L2's and R2's; NULL: blocks */
 } slab;
 
 static const slab SLAB_BRICK = {
@@ -1416,6 +1492,42 @@ static const slab SLAB_R36SPLUS = {
 	.key_low = R36SP_KEY_LOW, .key_press = 1.2f, .key_out = R36SP_KEY_OUT,
 	.panel_w = R36SP_PANEL_W, .panel_h = R36SP_PANEL_H, .panel_z = R36SP_PANEL_Z,
 	.rib_z = R36SP_RIB_Z, .rib_gap = R36SP_RIB_GAP, .rib_w = R36SP_RIB_W, .rib_n = R36SP_RIB_N,
+};
+
+/* The R36Max's two grips, its shoulders' levers and its bottom edge, and
+ * all its measures, in src/device/r36max_measures.h */
+static const grip_row R36MAX_GRIP_ROWS[] = R36MX_GRIP_ROWS;
+static const float R36MAX_GRIP_RIM[][3] = R36MX_GRIP_RIM;
+static const slab_grips R36MAX_GRIPS = {
+	.rows = R36MAX_GRIP_ROWS, .n = (int)(sizeof R36MAX_GRIP_ROWS / sizeof R36MAX_GRIP_ROWS[0]),
+	.rim = R36MAX_GRIP_RIM, .n_rim = (int)(sizeof R36MAX_GRIP_RIM / sizeof R36MAX_GRIP_RIM[0]),
+	.rail = R36MX_GRIP_RAIL, .floor = R36MX_GRIP_FLOOR, .crest = R36MX_GRIP_CREST, .slope = R36MX_GRIP_SLOPE,
+};
+static const lever_row R36MAX_L1[] = R36MX_L1_ROWS, R36MAX_L2[] = R36MX_L2_ROWS;
+static const slab_lever R36MAX_LEVERS[2] = {
+	{ R36MAX_L1, (int)(sizeof R36MAX_L1 / sizeof R36MAX_L1[0]), R36MX_L1_SIDE, R36MX_L1_FALL },
+	{ R36MAX_L2, (int)(sizeof R36MAX_L2 / sizeof R36MAX_L2[0]), R36MX_L2_SIDE, R36MX_L2_FALL },
+};
+static const slab_hole R36MAX_HOLES[] = R36MX_HOLES;
+
+static const slab SLAB_R36MAX = {
+	.w = R36MX_BODY_W, .top = R36MX_BODY_H / 2.0f, .rt = R36MX_CORNER_TOP, .rb = R36MX_CORNER_BOT,
+	.front = -R36MX_DEPTH / 2.0f, .thin = -R36MX_DEPTH / 2.0f + R36MX_THIN, .back = R36MX_DEPTH / 2.0f,
+	/* No block and no ledge: its grips' edge and its levers stand for them */
+	.glass_w = R36MX_GLASS_W, .glass_h = R36MX_GLASS_H, .glass_x = 0.0f, .glass_z = R36MX_GLASS_Z,
+	.glass_r = 2.0f, .screen_w = R36MX_SCREEN, .screen_h = R36MX_SCREEN,
+	.arm = 3.75f,
+	.cap_r = R36MX_CAP_ROUND, .ss_heart = true, .menu_ball = true,
+	.grille_z = R36MX_GRILLE_Z, .pitch_w = R36MX_PITCH_W, .pitch_h = R36MX_PITCH_H,
+	.mic_z = R36MX_LED_Z, .mic_r = .45f,
+	.stick_x = R36MX_STICK_X, .stick_z = R36MX_STICK_Z, .stick_well = R36MX_STICK_WELL,
+	.stick_cap = R36MX_STICK_CAP,
+	.vol_w = R36MX_SIDE_W, .power_pill = true, .side_r = R36MX_SIDE_ROUND, .vol_well = true,
+	.reset_z = R36MX_RESET_Z, .reset_r = R36MX_RESET_R, .reset_key = true,
+	.card_z = { R36MX_CARD_L_Z, R36MX_CARD_R_Z }, .card_in = R36MX_CARD_IN, .card_l = R36MX_CARD_L,
+	.holes = R36MAX_HOLES, .n_holes = (int)(sizeof R36MAX_HOLES / sizeof R36MAX_HOLES[0]),
+	.panel_w = R36MX_LABEL_W, .panel_h = R36MX_LABEL_H, .panel_z = R36MX_LABEL_Z,
+	.grips = &R36MAX_GRIPS, .levers = R36MAX_LEVERS, .key_press = 1.2f,
 };
 
 /* Its measures, each with where it comes from, in
@@ -1556,6 +1668,136 @@ static const slab SLAB_RG35XXSP = {
 	.well_r = RG35XXSP_WELL_R, .key_ring = RG35XXSP_KEY_RING,
 };
 
+/* Match the front origins in the three Blender builds and the models' side
+ * keys. A slab has one rear step. Use the grip depth at the shoulders. */
+static const slab SLAB_K36 = {
+	.w = K36_BODY_W, .top = K36_BODY_H / 2.0f, .rt = K36_CORNER_TOP, .rb = K36_CORNER_BOT,
+	.front = -K36_CREST_D / 2.0f, .thin = K36_THIN_D - K36_CREST_D / 2.0f,
+	.back = K36_CREST_D / 2.0f, .ledge = K36_L1_FOOT + 3.2f,
+	.glass_w = K36_GLASS_W, .glass_h = K36_GLASS_H, .glass_z = K36_GLASS_Z, .glass_r = K36_GLASS_R,
+	.screen_z = K36_SCREEN_Z, .screen_w = K36_SCREEN_W, .screen_h = K36_SCREEN_H,
+	.arm = K36_DPAD_ARM / 2.0f,
+	.ss_pill_h = K36_PILL_H, .menu_pill_h = K36_PILL_H,
+	.mic_z = K36_MIC_Z, .mic_r = .45f,
+	.stick_x = K36_STICK_X, .stick_z = K36_STICK_Z, .stick_well = K36_STICK_WELL,
+	.stick_cap = K36_STICK_CAP, .stick_ring = 1.6f,
+	.vol_w = K36_SIDE_W, .power_pill = true,
+	.reset_z = K36_RESET_Z, .reset_r = K36_RESET_L / 2.0f,
+	.key_low = K36_L1_FOOT, .key_press = 1.2f, .key_out = K36_TRIG_D - K36_CREST_D,
+};
+
+/* The R36 Pro's grille is a football pitch. Join narrow vertical slots
+ * to suggest the goals and the two halves of the centre circle. */
+#define PRO_PAIR(x, z, len) { -(x), R36PRO_PITCH_Z + (z), (len) }, { (x), R36PRO_PITCH_Z + (z), (len) }
+static const float R36PRO_SLOTS[][3] = {
+	PRO_PAIR(R36PRO_GOAL_X - R36PRO_GOAL_T / 2.0f, 0, R36PRO_GOAL_H),
+	PRO_PAIR(R36PRO_GOAL_X + .25f, 3.85f, R36PRO_GOAL_T),
+	PRO_PAIR(R36PRO_GOAL_X + .25f, -3.85f, R36PRO_GOAL_T),
+	PRO_PAIR(R36PRO_GOAL_X + 1.3f, 3.85f, R36PRO_GOAL_T),
+	PRO_PAIR(R36PRO_GOAL_X + 1.3f, -3.85f, R36PRO_GOAL_T),
+	PRO_PAIR(1.15f, 3.0f, R36PRO_CIRCLE_T),
+	PRO_PAIR(1.15f, -3.0f, R36PRO_CIRCLE_T),
+	PRO_PAIR(2.3f, 2.25f, R36PRO_CIRCLE_T),
+	PRO_PAIR(2.3f, -2.25f, R36PRO_CIRCLE_T),
+	PRO_PAIR(3.1f, 0, 4.2f),
+};
+#undef PRO_PAIR
+static const slab SLAB_R36PRO = {
+	.w = R36PRO_BODY_W, .top = R36PRO_BODY_H / 2.0f, .rt = R36PRO_CORNER_TOP, .rb = R36PRO_CORNER_BOT,
+	.front = -R36PRO_GRIP_D / 2.0f, .thin = R36PRO_THIN_D - R36PRO_GRIP_D / 2.0f,
+	.back = R36PRO_WAIST_D - R36PRO_GRIP_D / 2.0f, .ledge = R36PRO_L1_CREST,
+	.glass_w = R36PRO_GLASS_W, .glass_h = R36PRO_GLASS_H, .glass_z = R36PRO_GLASS_Z, .glass_r = .95f,
+	.screen_w = R36PRO_SCREEN_W, .screen_h = R36PRO_SCREEN_H,
+	.arm = R36PRO_DPAD_ARM / 2.0f,
+	.slots = R36PRO_SLOTS, .n_slots = sizeof R36PRO_SLOTS / sizeof R36PRO_SLOTS[0],
+	.slot_h = R36PRO_CIRCLE_T, .slot_deg = 90.0f,
+	.mic_z = R36PRO_MIC_Z, .mic_r = .4f,
+	.stick_x = R36PRO_STICK_X, .stick_z = R36PRO_STICK_Z, .stick_well = R36PRO_STICK_WELL / 2.0f,
+	.stick_cap = R36PRO_STICK_CAP / 2.0f,
+	.vol_w = R36PRO_SIDE_W, .power_pill = true,
+	.reset_z = R36PRO_RESET_Z, .reset_r = R36PRO_SIDE_W / 2.0f,
+	.key_low = R36PRO_L1_FOOT, .key_press = 1.2f, .key_out = R36PRO_L2_D - R36PRO_WAIST_D,
+	.panel_w = R36PRO_LABEL_W, .panel_h = R36PRO_LABEL_H, .panel_z = R36PRO_LABEL_Z,
+};
+
+/* Midpoints and end-to-end lengths from tools/build-r36xx-model.py,
+ * including the 1.35 mm round ends. The five slots share one angle. */
+static const float R36XX_SLOTS[][3] = {
+	{ -5.0f, -8.0f, 4.74f }, { -2.95f, -10.05f, 10.54f }, { -.1f, -11.05f, 13.44f },
+	{ 2.95f, -12.3f, 10.05f }, { 5.0f, -14.25f, 4.39f },
+};
+static const slab SLAB_R36XX = {
+	.w = R36XX_BODY_W, .top = R36XX_BODY_H / 2.0f, .rt = R36XX_CORNER_TOP, .rb = R36XX_CORNER_BOT,
+	.front = -R36XX_LOW_D / 2.0f, .thin = R36XX_THIN_D - R36XX_LOW_D / 2.0f,
+	.back = R36XX_CREST_D - R36XX_LOW_D / 2.0f, .ledge = R36XX_L1_FOOT + 3.2f,
+	.glass_w = R36XX_GLASS_W, .glass_h = R36XX_GLASS_H, .glass_z = R36XX_GLASS_Z, .glass_r = R36XX_GLASS_R,
+	.screen_z = R36XX_SCREEN_Z, .screen_w = R36XX_SCREEN_W, .screen_h = R36XX_SCREEN_H,
+	.arm = R36XX_DPAD_ARM / 2.0f,
+	.ss_pill_h = R36XX_PILL_W, .ss_pill_deg = R36XX_PILL_TURN,
+	.slots = R36XX_SLOTS, .n_slots = 5, .slot_h = 1.35f, .slot_deg = 45.0f,
+	/* Centre dot for the light beside SELECT and START. */
+	.mic_z = R36XX_LED_Z, .mic_r = 1.0f,
+	.stick_x = R36XX_STICK_X, .stick_z = R36XX_STICK_Z, .stick_well = R36XX_STICK_WELL,
+	.stick_cap = R36XX_STICK_CAP, .stick_ring = 1.6f,
+	.vol_w = R36XX_SIDE_W, .power_pill = true,
+	.reset_z = R36XX_RESET_Z, .reset_r = R36XX_RESET_L / 2.0f,
+	.key_low = R36XX_L1_FOOT, .key_press = 1.2f, .key_out = R36XX_TRIG_D - R36XX_CREST_D,
+	.rib_z = R36XX_BAR_Z, .rib_gap = R36XX_BAR_DZ, .rib_w = R36XX_BAR_W, .rib_n = 5,
+};
+
+/* Five speaker slots. The number of holes in each row and the 1.1 mm
+ * slot ends are the ones in tools/build-r36ultra-model.py. */
+#define R36ULTRA_SLOT(row, holes) { 0, R36ULTRA_HOLES_Z + (row) * R36ULTRA_HOLES_DZ, (holes - 1) * R36ULTRA_HOLES_DX + 1.1f }
+static const float R36ULTRA_SLOTS[][3] = {
+	R36ULTRA_SLOT(2, 5), R36ULTRA_SLOT(1, 7), R36ULTRA_SLOT(0, 9),
+	R36ULTRA_SLOT(-1, 7), R36ULTRA_SLOT(-2, 5),
+};
+#undef R36ULTRA_SLOT
+
+/* The lower block has the battery door's depth. Its ledge meets the
+ * trigger crest, 5.6 mm above the foot (tools/build-r36ultra-model.py,
+ * trigger). CREST_Z is the lower peak of the curved shell at the side. */
+static const slab SLAB_R36ULTRA = {
+	.w = R36ULTRA_BODY_W, .top = R36ULTRA_BODY_H / 2.0f,
+	.rt = R36ULTRA_CORNER_TOP, .rb = R36ULTRA_CORNER_BOT,
+	.front = -R36ULTRA_LOW_D / 2.0f, .thin = R36ULTRA_THIN_D - R36ULTRA_LOW_D / 2.0f,
+	.back = R36ULTRA_LOW_D / 2.0f, .ledge = R36ULTRA_TRIG_FOOT + 5.6f,
+	.glass_w = R36ULTRA_GLASS_W, .glass_h = R36ULTRA_GLASS_H, .glass_z = R36ULTRA_GLASS_Z,
+	.glass_r = R36ULTRA_GLASS_R, .screen_z = R36ULTRA_SCREEN_Z,
+	.screen_w = R36ULTRA_SCREEN_W, .screen_h = R36ULTRA_SCREEN_H,
+	.arm = R36ULTRA_DPAD_ARM / 2.0f, .ss_pill_h = R36ULTRA_PILL_H, .menu_pill_h = R36ULTRA_PILL_H,
+	.slots = R36ULTRA_SLOTS, .n_slots = sizeof R36ULTRA_SLOTS / sizeof R36ULTRA_SLOTS[0], .slot_h = 1.1f,
+	.mic_z = R36ULTRA_MIC_Z, .mic_r = .4f,
+	.stick_x = R36ULTRA_STICK_X, .stick_z = R36ULTRA_STICK_Z, .stick_well = R36ULTRA_STICK_WELL,
+	.stick_cap = R36ULTRA_STICK_CAP, .stick_ring = R36ULTRA_STICK_WELL - R36ULTRA_LIGHT_R,
+	.vol_w = R36ULTRA_SIDE_W, .power_pill = true,
+	.reset_z = R36ULTRA_RESET_Z, .reset_r = R36ULTRA_RESET_L / 2.0f,
+	.key_low = R36ULTRA_TRIG_FOOT, .key_press = 1.2f, .key_out = R36ULTRA_TRIG_D - R36ULTRA_LOW_D,
+	.panel_w = R36ULTRA_LABEL_W, .panel_h = R36ULTRA_LABEL_H, .panel_z = R36ULTRA_LABEL_Z,
+	.rib_z = R36ULTRA_BRICK_Z, .rib_gap = R36ULTRA_BRICK_DZ, .rib_w = 2.0f * R36ULTRA_DOOR_X, .rib_n = 5,
+};
+
+/* Draw and locate a key on the same front plane. */
+static const slab *slab_of(td_art art)
+{
+	switch (art) {
+	case TD_ART_BRICK: return &SLAB_BRICK;
+	case TD_ART_BRICKPRO: return &SLAB_BRICKPRO;
+	case TD_ART_R36S: return &SLAB_R36S;
+	case TD_ART_R36SPLUS: return &SLAB_R36SPLUS;
+	case TD_ART_G350: return &SLAB_G350;
+	case TD_ART_RGB20S: return &SLAB_RGB20S;
+	case TD_ART_R36ULTRAX: return &SLAB_R36ULTRAX;
+	case TD_ART_RG35XXSP: return &SLAB_RG35XXSP;
+	case TD_ART_K36: return &SLAB_K36;
+	case TD_ART_R36PRO: return &SLAB_R36PRO;
+	case TD_ART_R36XX: return &SLAB_R36XX;
+	case TD_ART_R36ULTRA: return &SLAB_R36ULTRA;
+	case TD_ART_R36MAX: return &SLAB_R36MAX;
+	default: return NULL;
+	}
+}
+
 /* The slab being drawn (slab_draw) */
 static const slab *g_slab = &SLAB_BRICK;
 
@@ -1600,6 +1842,115 @@ static void face_shape(const view *v, SDL_FPoint *p, int n, SDL_Color f, SDL_Col
 		return;
 	}
 	shape(v, p, n, f, e, w);
+}
+
+/* face_shape for a face that may be concave (shape_any) */
+static void face_any(const view *v, SDL_FPoint *p, int n, SDL_Color f, SDL_Color e, float w)
+{
+	n = dedup(p, n);
+	if (n < 3) return;
+	if (thinness(p, n) < w) {
+		fill_any(v->r, p, n, e);
+		return;
+	}
+	shape_any(v, p, n, f, e, w);
+}
+
+/* Which rows of a face between two curves show, `l` on its left and `r` on
+ * its right as it faces the viewer, `n` points each from its top down: from
+ * the first that turns to the viewer, *i0, to the end of the last, *i1.
+ * False where more of it is turned away than shows. */
+static bool rows_shown(const SDL_FPoint *l, const SDL_FPoint *r, int n, int *i0, int *i1)
+{
+	float seen = 0.0f, away = 0.0f;
+	int i;
+
+	*i0 = *i1 = -1;
+	for (i = 0; i + 1 < n; i++) {
+		const SDL_FPoint q[4] = { l[i], r[i], r[i + 1], l[i + 1] };
+		const float a = area2(q, 4);
+
+		if (a <= 0.0f) {
+			away -= a;
+			continue;
+		}
+		/* A row over it turned away hides the top, one that is only thin
+		 * is its top */
+		if (*i0 < 0) *i0 = away > 1.0f ? i : 0;
+		*i1 = i + 1;
+		seen += a;
+	}
+	return *i0 >= 0 && seen > away;
+}
+
+/* Where curve `c` (`n` points from its top down) is lowest on the screen
+ * about its point `i1`, after `i0`: past there it is behind itself */
+static int curve_low(const SDL_FPoint *c, int n, int i0, int i1)
+{
+	while (i1 > i0 + 1 && c[i1 - 1].y >= c[i1].y) i1--;
+	while (i1 + 1 < n && c[i1 + 1].y > c[i1].y) i1++;
+	return i1;
+}
+
+/* What is between two curves, from their points `i0` to `i1`, filled row by
+ * row, so neither curve has to be convex */
+static void rows_fill(const view *v, const SDL_FPoint *l, const SDL_FPoint *r, int i0, int i1, SDL_Color f)
+{
+	SDL_Vertex vx[MAXP];
+	int idx[3 * MAXP], i, ni = 0;
+
+	if (2 * (i1 - i0 + 1) > MAXP || f.a == 0) return;
+	for (i = i0; i <= i1; i++) {
+		const int q = 2 * (i - i0);
+
+		vx[q] = (SDL_Vertex){ l[i], f, { 0, 0 } };
+		vx[q + 1] = (SDL_Vertex){ r[i], f, { 0, 0 } };
+		if (i == i1) break;
+		idx[ni++] = q; idx[ni++] = q + 1; idx[ni++] = q + 2;
+		idx[ni++] = q + 1; idx[ni++] = q + 3; idx[ni++] = q + 2;
+	}
+	geometry(v->r, vx, 2 * (i1 - i0 + 1), idx, ni);
+}
+
+/* The edge of a shape filled already, astride its outline */
+static void edge(const view *v, const SDL_FPoint *p, int n, SDL_Color e)
+{
+	SDL_FPoint in[MAXP], out[MAXP];
+
+	offset(p, n, -DS_FRAME / 2.0f, in);
+	offset(p, n, DS_FRAME / 2.0f, out);
+	band(v->r, out, in, n, e, e);
+}
+
+/* The face between those curves as far as it shows, its bottom row round
+ * down to `low` on the screen where that is lower, edged */
+static void rows_face(const view *v, const SDL_FPoint *l, const SDL_FPoint *r, int n,
+                      float low, SDL_Color f, SDL_Color e)
+{
+	SDL_FPoint p[MAXP], foot[MAXP];
+	int i0, i1, il, ir, i, last, m = 0, nf = 0;
+
+	if (2 * n + 5 > MAXP || !rows_shown(l, r, n, &i0, &i1)) return;
+	il = curve_low(l, n, i0, i1);
+	ir = curve_low(r, n, i0, i1);
+	last = il < ir ? il : ir;
+	for (i = i0; i <= il; i++) p[m++] = l[i];
+	for (i = last; i <= il; i++) foot[nf++] = l[i];
+	for (i = 1; low > (l[il].y + r[ir].y) / 2.0f && i < 6; i++) {
+		const SDL_FPoint a = l[il], b = r[ir];
+		const float t = (float)i / 6.0f, k = 4.0f * t * (1.0f - t);
+
+		p[m++] = foot[nf++] = (SDL_FPoint){ a.x + (b.x - a.x) * t,
+		                                    a.y + (b.y - a.y) * t + (low - (a.y + b.y) / 2.0f) * k };
+	}
+	for (i = ir; i >= last; i--) foot[nf++] = r[i];
+	for (i = ir; i >= i0; i--) p[m++] = r[i];
+	m = dedup(p, m);
+	/* Edge-on: its neighbour's edge is there */
+	if (m < 3 || thinness(p, m) < DS_FRAME) return;
+	rows_fill(v, l, r, i0, last, f);
+	fill(v->r, foot, dedup(foot, nf), f);
+	edge(v, p, m, e);
 }
 
 /* The front's outline in (x, z), counterclockwise from the bottom right: the
@@ -1703,12 +2054,68 @@ static int round_pts(const view *v, int k, float press, float y, SDL_FPoint *p)
 	return disc(v, 0, pa->x, y, pa->z, pa->r * (1.0f - 0.08f * press), p);
 }
 
-/* A slab front key: round, an angled pill for SELECT/START when the slab
- * sets ss_pill_h, or a level pill for MENU when it sets menu_pill_h (a
- * crescent with menu_crescent: its top edge straight, the half ellipse under
- * it as wide and as tall as the key) */
+/* A heart about (0, 0), 1 half as wide as it is, as (x, z) points round from
+ * the notch in its top. Its count. */
+static int heart(float *ab)
+{
+	/* The right half, from under the notch to over the tip */
+	static const float HALF[14][2] = {
+		{ .09f, .74f }, { .25f, .82f }, { .42f, .85f }, { .6f, .83f }, { .78f, .74f }, { .92f, .58f },
+		{ .99f, .38f }, { 1.0f, .2f }, { .93f, .05f }, { .78f, -.12f }, { .56f, -.34f }, { .34f, -.56f },
+		{ .15f, -.75f }, { .05f, -.82f } };
+	int i;
+
+	ab[0] = 0.0f; ab[1] = .69f;
+	ab[30] = 0.0f; ab[31] = -.84f;
+	for (i = 0; i < 14; i++) {
+		ab[2 + 2 * i] = HALF[i][0];
+		ab[3 + 2 * i] = HALF[i][1];
+		ab[32 + 2 * i] = -HALF[13 - i][0];
+		ab[33 + 2 * i] = HALF[13 - i][1];
+	}
+	return 30;
+}
+
+/* A slab front key: round, a square cap with round corners for A B X Y when
+ * the slab sets cap_r, a heart for SELECT and START with ss_heart, an angled
+ * pill for them when it sets ss_pill_h, or a level pill for MENU when it
+ * sets menu_pill_h (a crescent with menu_crescent: its top edge straight, the
+ * half ellipse under it as wide and as tall as the key) */
 static int bk_round_pts(const view *v, int k, float press, SDL_FPoint *p)
 {
+	const bool cap = g_slab->cap_r > 0.0f && (k == TD_A || k == TD_B || k == TD_X || k == TD_Y);
+
+	if (cap || (g_slab->ss_heart && (k == TD_SELECT || k == TD_START))) {
+		const td_part *pa = &v->part[k];
+		const float q = 1.0f - 0.08f * press, s = cap ? q : q * pa->r;
+		float ab[MAXP * 2];
+		const int n = cap ? rrect(2.0f * pa->r, 2.0f * pa->r, g_slab->cap_r, 0.0f, 4, ab) : heart(ab);
+		int i;
+
+		for (i = 0; i < n; i++) p[i] = at(v, pa->x + s * ab[i * 2], BK_FRONT, pa->z + s * ab[i * 2 + 1]);
+		return n;
+	}
+	if (g_slab == &SLAB_R36PRO) {
+		const td_part *pa = &v->part[k];
+		const float q = 1.0f - 0.08f * press;
+		if (k == TD_A || k == TD_B || k == TD_X || k == TD_Y)
+			return front_rr(v, 2 * pa->r * q, 2 * pa->r * q, R36PRO_KEY_R * q,
+			                pa->x, BK_FRONT, pa->z, p);
+		if (k == TD_SELECT || k == TD_START) {
+			/* Same heart outline as tools/build-r36pro-model.py, from the
+			 * notch around the left lobe. Scale its height to the cap. */
+			const int n = 40;
+			int i;
+
+			for (i = 0; i < n; i++) {
+				const float a = 2.0f * (float)M_PI * i / n;
+				const float s = sinf(a), z = 13 * cosf(a) - 5 * cosf(2*a) - 2 * cosf(3*a) - cosf(4*a);
+				p[i] = at(v, pa->x - s*s*s * pa->r * q, BK_FRONT,
+				          pa->z + ((z + 17.0f) / 28.9f - .5f) * R36PRO_HEART_H * q);
+			}
+			return n;
+		}
+	}
 	if (k == TD_MENU && g_slab->menu_pill_h > 0.0f && g_slab->menu_crescent) {
 		const td_part *pa = &v->part[k];
 		const float q = 1.0f - 0.08f * press;
@@ -1826,6 +2233,67 @@ static void icon(const view *v, int k, float y, float size)
 	}
 }
 
+/* A football on MENU's cap: five patches round its middle, in MENU's dots'
+ * colors */
+static void bk_ball(const view *v)
+{
+	const td_part *pa = &v->part[TD_MENU];
+	const float q = (1.0f - 0.08f * v->press[TD_MENU]) * pa->r;
+	const SDL_Color c = col(v, ui_mix(v->dot, v->on_accent, v->on[TD_MENU]), 1.0f);
+	SDL_FPoint p[6];
+	int i, j;
+
+	for (i = 0; i < 5; i++) {
+		const float t = (float)M_PI * (.7f + .4f * (float)i);
+
+		for (j = 0; j < 6; j++) {
+			const float a = t + (float)M_PI * ((float)j + .5f) / 3.0f;
+
+			p[j] = at(v, pa->x + q * (.57f * cosf(t) + .31f * cosf(a)), BK_FRONT,
+			          pa->z + q * (.57f * sinf(t) + .31f * sinf(a)));
+		}
+		fill(v->r, p, 6, c);
+	}
+}
+
+/* A football pitch in the face about (0, grille_z), as the grilles' marks
+ * are: its outline and its halfway line, the penalty areas and the centre
+ * circle */
+static void bk_pitch(const view *v)
+{
+	const float w = g_slab->pitch_w, h = g_slab->pitch_h, z = g_slab->grille_z, th = .5f;
+	const float bar[5][4] = { { 0.0f, h, 2.0f * w, th }, { 0.0f, -h, 2.0f * w, th },
+	                          { -w, 0.0f, th, 2.0f * h + th }, { w, 0.0f, th, 2.0f * h + th },
+	                          { 0.0f, 0.0f, th, 2.0f * h } };
+	/* A penalty area, open to the goal line: of the half width and height */
+	const float AREA[8][2] = { { .95f, .74f }, { .62f, .74f }, { .62f, -.74f }, { .95f, -.74f },
+	                           { .95f, -.48f }, { .77f, -.48f }, { .77f, .48f }, { .95f, .48f } };
+	const SDL_Color c = col(v, v->mark, 1.0f);
+	SDL_FPoint p[MAXP];
+	int i, s, n;
+
+	for (i = 0; i < 5; i++) {
+		n = front_rr(v, bar[i][2], bar[i][3], 0.0f, bar[i][0], BK_FRONT, z + bar[i][1], p);
+		fill(v->r, p, dedup(p, n), c);
+	}
+	for (s = -1; s <= 1; s += 2) {
+		for (i = 0; i < 8; i++) p[i] = at(v, (float)s * w * AREA[i][0], BK_FRONT, z + h * AREA[i][1]);
+		fill_any(v->r, p, 8, c);
+		/* Half the circle, a gap short of the halfway line */
+		for (i = 0, n = 0; i <= 12; i++, n++) {
+			const float a = (float)M_PI * (.09f + .82f * (float)i / 12.0f);
+
+			p[n] = at(v, (float)s * .62f * h * sinf(a), BK_FRONT, z + .62f * h * cosf(a));
+		}
+		for (i = 12; i >= 0; i--, n++) {
+			const float a = (float)M_PI * (.14f + .72f * (float)i / 12.0f);
+
+			p[n] = at(v, (float)s * .38f * h * sinf(a), BK_FRONT, z + .38f * h * cosf(a));
+		}
+		fill_any(v->r, p, n, c);
+	}
+}
+
 /* The front's glass and the screen in it, and the speaker grilles */
 static void bk_front_face(const view *v)
 {
@@ -1835,7 +2303,8 @@ static void bk_front_face(const view *v)
 	n = front_rr(v, g_slab->glass_w, g_slab->glass_h, g_slab->glass_r, g_slab->glass_x, BK_FRONT,
 	             g_slab->glass_z, pt);
 	face_shape(v, pt, n, col(v, v->glass, 1.0f), col(v, 0, 0.0f), 0.0f);
-	n = front_rr(v, g_slab->screen_w, g_slab->screen_h, 0.3f, g_slab->glass_x, BK_FRONT, g_slab->glass_z, pt);
+	n = front_rr(v, g_slab->screen_w, g_slab->screen_h, 0.3f, g_slab->glass_x, BK_FRONT,
+	             g_slab->screen_z ? g_slab->screen_z : g_slab->glass_z, pt);
 	face_shape(v, pt, n, col(v, v->screen, 1.0f), col(v, 0, 0.0f), 0.0f);
 	for (i = 0; g_slab->grille_n > 1 && i < 2; i++)
 		for (j = 0; j < 2 * g_slab->grille_n; j++) {
@@ -1855,6 +2324,7 @@ static void bk_front_face(const view *v)
 		for (j = 0; j < n; j++) pt[j] = at(v, x + ab[j * 2], BK_FRONT, z + ab[j * 2 + 1]);
 		face_shape(v, pt, n, col(v, v->mark, 1.0f), col(v, 0, 0.0f), 0.0f);
 	}
+	if (g_slab->pitch_w > 0.0f) bk_pitch(v);
 	if (g_slab->mic_r > 0.0f) {
 		n = disc(v, 0, 0.0f, BK_FRONT, g_slab->mic_z, g_slab->mic_r, pt);
 		fill(v->r, pt, n, col(v, v->mark, 1.0f));
@@ -1977,6 +2447,7 @@ static void bk_front_keys(const view *v)
 		n = bk_round_pts(v, BK_ROUND[i], v->press[BK_ROUND[i]], pt);
 		face_shape(v, pt, n, key_fill(v, BK_ROUND[i]), key_edge(v, BK_ROUND[i]), DS_FRAME);
 	}
+	if (g_slab->menu_ball) bk_ball(v);
 	if (g_slab->icon > 0.0f) {
 		icon(v, TD_SELECT, BK_FRONT, g_slab->icon);
 		icon(v, TD_START, BK_FRONT, g_slab->icon);
@@ -1998,11 +2469,12 @@ static void halos(const view *v, const spot *spots, int from, int to)
 }
 
 /* A rounded rect on a side face (`side` -1 left, 1 right), at (y, z) on it,
- * `w` across and `h` along */
+ * `w` across and `h` along, its ends round or its corners side_r */
 static int bk_side_rr(const view *v, int side, float w, float h, float y, float z, SDL_FPoint *p)
 {
 	float ab[MAXP * 2];
-	const int n = rrect(w, h, fminf(w, h) / 2.0f, 0.0f, 4, ab);
+	const float r = g_slab->side_r > 0.0f ? g_slab->side_r : fminf(w, h) / 2.0f;
+	const int n = rrect(w, h, r, 0.0f, 4, ab);
 	int i;
 
 	for (i = 0; i < n; i++) p[i] = at(v, side * BK_SIDE, y + ab[i * 2], z + ab[i * 2 + 1]);
@@ -2094,6 +2566,44 @@ static void bk_side_spots(const view *v, spot *spots, int *ns)
 	}
 }
 
+/* A side's card slot, and the finger's scoop behind its middle */
+static void bk_card(const view *v, int side)
+{
+	const float y = BK_FRONT + g_slab->card_in, z = g_slab->card_z[side > 0], l = g_slab->card_l;
+	SDL_FPoint p[MAXP];
+	int i, n;
+
+	for (i = 0; i <= 12; i++) {
+		const float a = (float)M_PI * (float)i / 12.0f;
+
+		p[i] = at(v, (float)side * BK_SIDE, y + 1.9f * sinf(a), z + .28f * l * cosf(a));
+	}
+	face_shape(v, p, 13, col(v, v->mark, 1.0f), col(v, 0, 0.0f), 0.0f);
+	n = bk_side_rr(v, side, 1.1f, l, y, z, p);
+	face_shape(v, p, n, col(v, v->glass, 1.0f), col(v, 0, 0.0f), 0.0f);
+}
+
+/* The bottom edge's openings, where the tilt shows it */
+static void bk_bottom(const view *v)
+{
+	SDL_FPoint p[MAXP];
+	float ab[MAXP * 2];
+	int i, j, k, n;
+
+	if (v->sq >= 0.0f) return;
+	for (i = 0; i < g_slab->n_holes; i++) {
+		const slab_hole *o = &g_slab->holes[i];
+
+		for (k = o->ring > 0.0f ? 0 : 1; k < 2; k++) {
+			const float w = o->w + (k ? 0.0f : 2.0f * o->ring), h = o->h + (k ? 0.0f : 2.0f * o->ring);
+
+			n = rrect(w, h, h / 2.0f, 0.0f, 6, ab);
+			for (j = 0; j < n; j++) p[j] = at(v, o->x + ab[j * 2], BK_FRONT + o->deep + ab[j * 2 + 1], -BK_TOP);
+			face_shape(v, p, n, col(v, k ? v->glass : v->mark, 1.0f), col(v, 0, 0.0f), 0.0f);
+		}
+	}
+}
+
 /* The side that shows, its keys on its own plane: the volume keys with
  * their + and -; HOME, a pill as they are, where the model has it (the
  * Brick Pro's); POWER, and what is drawn by it and never lit, the Brick's
@@ -2105,6 +2615,14 @@ static void bk_side_keys(const view *v)
 	int n, i;
 
 	if (!bk_side_shows(v)) return;
+	if (g_slab->card_l > 0.0f) bk_card(v, side);
+	if (g_slab->vol_well && bk_side_of(v, TD_VOLUP) == side) {
+		const td_part *up = &v->part[TD_VOLUP], *dn = &v->part[TD_VOLDN];
+		const float z0 = dn->z - dn->r, z1 = up->z + up->r;
+
+		n = bk_side_rr(v, side, g_slab->vol_w + 2.0f, z1 - z0 + 2.0f, up->x, (z0 + z1) / 2.0f, pt);
+		face_shape(v, pt, n, col(v, v->mark, 1.0f), col(v, 0, 0.0f), 0.0f);
+	}
 	if (bk_side_of(v, TD_VOLUP) == side)
 		for (i = TD_VOLUP; i <= TD_VOLDN; i++) {
 			const td_part *pa = &v->part[i];
@@ -2132,7 +2650,10 @@ static void bk_side_keys(const view *v)
 			n = bk_side_rr(v, side, w - 0.8f, l / 2.0f, pw->x, g_slab->fn_z + l / 4.0f - 0.4f, pt);
 			face_shape(v, pt, n, col(v, v->key, 1.0f), col(v, v->key_line, 1.0f), DS_FRAME);
 		}
-		if (g_slab->reset_r > 0.0f) {
+		if (g_slab->reset_key) {
+			n = bk_side_rr(v, side, g_slab->vol_w, 2.0f * g_slab->reset_r, pw->x, g_slab->reset_z, pt);
+			face_shape(v, pt, n, col(v, v->key, 1.0f), col(v, v->key_line, 1.0f), DS_FRAME);
+		} else if (g_slab->reset_r > 0.0f) {
 			n = disc(v, side, (float)side * BK_SIDE, pw->x, g_slab->reset_z, g_slab->reset_r, pt);
 			face_shape(v, pt, n, col(v, v->glass, 1.0f), col(v, 0, 0.0f), 0.0f);
 		}
@@ -2249,6 +2770,203 @@ static int bk_ledge_block(const view *v, float x0, float x1, float top, SDL_Colo
 	return n;
 }
 
+/* How far in a bottom corner of radius `r` takes a line down the body at
+ * height `z` */
+static float corner_in(float z, float r)
+{
+	const float d = z + BK_TOP - r;
+
+	return d < 0.0f ? r - sqrtf(fmaxf(0.0f, r * r - d * d)) : 0.0f;
+}
+
+/* Grip line `j` at row `r`: 0 on the body's side, 1 and 2 the crest's two
+ * sides, 3 at the hollow, 4 along the crest's middle; on the side `s` (-1
+ * left, 1 right) */
+static SDL_FPoint grip_at(const view *v, const grip_row *r, int j, int s)
+{
+	const slab_grips *g = g_slab->grips;
+	/* The crest's sides go back into the body's corner as it ends */
+	const float half = BK_W / 2.0f - corner_in(r->z, BK_RB), up = r->deep - 2.0f - (BK_THIN - BK_FRONT);
+	const float out = half - clampf(up, 0.0f, BK_W / 2.0f - g->crest), in = r->hollow + g->slope;
+	const float x[5] = { half, out, in, r->hollow, (out + in) / 2.0f };
+	const float y[5] = { BK_THIN - BK_FRONT, r->deep - 2.0f, r->deep - 2.0f, fminf(g->floor, r->deep - 2.0f), r->deep };
+
+	return at(v, (float)s * x[j], BK_FRONT + y[j], r->z);
+}
+
+/* The grip's face between its lines `j` and `j` + 1 as two curves from its
+ * top down, `p[0]` along line `j` and `p[1]` along the next. Its upper edge
+ * goes from the line that starts higher down to the other, so that one's
+ * curve is the edge first, and the higher one's has a point level with each
+ * of the edge's. Their count. */
+static int grip_face(const view *v, int j, int s, SDL_FPoint p[2][MAXP / 2])
+{
+	const slab_grips *g = g_slab->grips;
+	const int a = g->rail[j], b = g->rail[j + 1], hi = g->rim[a][2] >= g->rim[b][2] ? 0 : 1;
+	const float *top = g->rim[hi ? b : a];
+	const SDL_FPoint t0 = at(v, (float)s * top[0], BK_FRONT + top[1], top[2]), t1 = grip_at(v, g->rows, j + hi, s);
+	int i, n = 0;
+
+	for (i = 0; i <= b - a; i++, n++) {
+		const float *q = g->rim[hi ? b - i : a + i];
+		const float k = clampf((top[2] - q[2]) / (top[2] - g->rows[0].z), 0.0f, 1.0f);
+
+		p[hi][n] = (SDL_FPoint){ t0.x + (t1.x - t0.x) * k, t0.y + (t1.y - t0.y) * k };
+		p[!hi][n] = at(v, (float)s * q[0], BK_FRONT + q[1], q[2]);
+	}
+	for (i = 0; i < g->n; i++, n++) {
+		p[0][n] = grip_at(v, &g->rows[i], j, s);
+		p[1][n] = grip_at(v, &g->rows[i], j + 1, s);
+	}
+	return n;
+}
+
+/* The back over the grips: from the top edge down to their upper edge, one
+ * face with the bowl the shoulders stand in */
+static void bk_bowl(const view *v, const float *xz, int n)
+{
+	const slab_grips *g = g_slab->grips;
+	SDL_FPoint p[MAXP], side[2][MAXP / 2];
+	int i, h, m = 0;
+
+	/* Each side from the top edge down: its half of the outline's top, then
+	 * the grips' edge to the hollow */
+	for (i = n - 1; i >= 0; i--) {
+		if (xz[2 * i] <= 0.0f || xz[2 * i + 1] <= 0.0f) continue;
+		for (h = 0; h < 2; h++) side[h][m] = at(v, h ? -xz[2 * i] : xz[2 * i], BK_THIN, xz[2 * i + 1]);
+		m++;
+	}
+	for (i = 0; i < g->n_rim; i++, m++) {
+		const float *q = g->rim[i];
+
+		for (h = 0; h < 2; h++) side[h][m] = at(v, h ? -q[0] : q[0], BK_FRONT + q[1], q[2]);
+	}
+	rows_fill(v, side[0], side[1], 0, m - 1, col(v, v->body, 1.0f));
+	for (i = 0; i < m; i++) p[i] = side[0][i];
+	for (i = 0; i < m; i++) p[m + i] = side[1][m - 1 - i];
+	m = dedup(p, 2 * m);
+	if (m > 2 && thinness(p, m) >= DS_FRAME) edge(v, p, m, col(v, v->line, 1.0f));
+}
+
+/* The two grips and the hollow between them, the farther first */
+static void bk_grips(const view *v)
+{
+	const slab_grips *g = g_slab->grips;
+	const SDL_Color line = col(v, v->line, 1.0f);
+	SDL_FPoint p[2][MAXP / 2];
+	int i, j, h, n;
+
+	/* The hollow's floor */
+	if (v->cp < 0.0f) {
+		const float *top = g->rim[g->rail[3]];
+
+		for (h = 0; h < 2; h++) {
+			p[h][0] = at(v, h ? -top[0] : top[0], BK_FRONT + top[1], top[2]);
+			for (i = 0; i < g->n; i++) p[h][i + 1] = grip_at(v, &g->rows[i], 3, h ? -1 : 1);
+		}
+		rows_face(v, p[0], p[1], g->n + 1, 0.0f, col(v, v->body, 1.0f), line);
+	}
+	for (h = 0; h < 2; h++) {
+		const int s = (v->sp > 0.0f) == (h > 0) ? 1 : -1;
+
+		/* From the front only their sides can show */
+		for (j = 0; j < (v->cp < 0.0f ? 3 : 1); j++) {
+			float low = 0.0f;
+
+			n = grip_face(v, j, s, p);
+			/* The crest is round: its lowest point on the screen is its
+			 * middle's */
+			for (i = 0; j == 1 && i < g->n; i++) low = fmaxf(low, grip_at(v, &g->rows[i], 4, s).y);
+			/* Its line nearer the body's side is its left one on the right
+			 * grip, seen from behind */
+			rows_face(v, p[s < 0], p[s > 0], n, low, col(v, j == 1 ? v->body : v->side, 1.0f), line);
+		}
+	}
+}
+
+/* A curved lever for shoulder `k`, pressed `press` of the way: the faces of
+ * it that turn to the viewer, in `f` and `e`, where `draw` says to draw
+ * them. What it reaches into `pts` (up to MAXP), their count. */
+static int bk_lever(const view *v, int k, float press, SDL_Color f, SDL_Color e, SDL_FPoint *pts, bool draw)
+{
+	enum { LIP = 12 };
+	const td_part *pa = &v->part[k];
+	const slab_lever *lv = &g_slab->levers[k == TD_L2 || k == TD_R2];
+	const lever_row *w = &lv->rows[lv->side], *tip = &lv->rows[lv->n - 1];
+	const float s = pa->x < 0.0f ? -1.0f : 1.0f, top = pa->z - BK_KEY_PRESS * press;
+	SDL_FPoint back[2][MAXP / 4], under[2][MAXP / 4], lip[2][LIP + 1], p[MAXP];
+	int i, j, h, i0, i1, n = 0, m;
+
+	/* Its sides' two curves, the right one (x more) first */
+	for (h = 0; h < 2; h++)
+		for (i = 0; i <= lv->side; i++) {
+			const float dx = h ? -pa->r : pa->r, z = top - lv->fall * dx * s;
+
+			back[h][i] = at(v, pa->x + dx, BK_FRONT + lv->rows[i].deep, z - lv->rows[i].back);
+			under[h][i] = at(v, pa->x + dx, BK_FRONT + lv->rows[i].deep, z - lv->rows[i].under);
+		}
+	/* The lip, round from the one side to the other */
+	for (j = 0; j <= LIP; j++) {
+		const float a = (float)M_PI * (float)j / LIP, dx = pa->r * cosf(a);
+		const float y = w->deep + (tip->deep - w->deep) * sinf(a), z = top - lv->fall * dx * s;
+
+		for (i = lv->side; i + 2 < lv->n && lv->rows[i + 1].deep < y; i++) {}
+		{
+			const lever_row *q = &lv->rows[i];
+			const float t = clampf((y - q[0].deep) / (q[1].deep - q[0].deep), 0.0f, 1.0f);
+
+			lip[0][j] = at(v, pa->x + dx, BK_FRONT + y, z - q[0].back - t * (q[1].back - q[0].back));
+			lip[1][j] = at(v, pa->x + dx, BK_FRONT + y, z - q[0].under - t * (q[1].under - q[0].under));
+		}
+	}
+	for (h = 0; h < 2; h++) {
+		for (i = 0; i <= lv->side; i++) { pts[n++] = back[h][i]; pts[n++] = under[h][i]; }
+		for (j = 0; j <= LIP; j++) pts[n++] = lip[h][j];
+	}
+	if (!draw) return n;
+	/* Its underside, its side, its back and its lip, where each shows */
+	for (h = 0; h < 2; h++) {
+		const float x = pa->x + (h ? -pa->r : pa->r);
+
+		if (h ? v->ex >= x : v->ex <= x) continue;
+		m = 0;
+		for (i = 0; i <= lv->side; i++) p[m++] = back[h][i];
+		for (i = lv->side; i >= 0; i--) p[m++] = under[h][i];
+		face_any(v, p, m, f, e, DS_FRAME);
+	}
+	if (rows_shown(back[0], back[1], lv->side + 1, &i0, &i1)) {
+		m = 0;
+		for (i = i0; i <= i1; i++) p[m++] = back[0][i];
+		for (j = 1; i1 == lv->side && j < LIP; j++) p[m++] = lip[0][j];
+		for (i = i1; i >= i0; i--) p[m++] = back[1][i];
+		face_any(v, p, m, f, e, DS_FRAME);
+	}
+	if (rows_shown(under[1], under[0], lv->side + 1, &i0, &i1)) {
+		m = 0;
+		for (i = i0; i <= i1; i++) p[m++] = under[1][i];
+		for (j = LIP - 1; i1 == lv->side && j > 0; j--) p[m++] = lip[1][j];
+		for (i = i1; i >= i0; i--) p[m++] = under[0][i];
+		face_any(v, p, m, f, e, DS_FRAME);
+	}
+	/* The lip's columns from its right: each between its back's edge and its
+	 * underside's */
+	i0 = i1 = -1;
+	for (j = 0; j < LIP; j++) {
+		const SDL_FPoint q[4] = { lip[0][j], lip[0][j + 1], lip[1][j + 1], lip[1][j] };
+
+		if (area2(q, 4) <= 0.0f) continue;
+		if (i0 < 0) i0 = j;
+		i1 = j + 1;
+	}
+	if (i0 >= 0) {
+		m = 0;
+		for (j = i0; j <= i1; j++) p[m++] = lip[0][j];
+		for (j = i1; j >= i0; j--) p[m++] = lip[1][j];
+		face_any(v, p, m, f, e, DS_FRAME);
+	}
+	return n;
+}
+
 /* A shoulder's ends, from its place in the model, inside the body's sides */
 static void bk_shoulder_x(const view *v, int k, float *x0, float *x1)
 {
@@ -2265,7 +2983,7 @@ static void bk_ledge(const view *v, spot *spots, int *ns)
 	/* Left to right: L1, L2, the housing (TD_KEYS), R2, R1 */
 	static const int ORDER[5] = { TD_L1, TD_L2, TD_KEYS, TD_R2, TD_R1 };
 	const float vis = shows(-v->cp);
-	SDL_FPoint pt[24];
+	SDL_FPoint pt[MAXP];
 	int i, n, first = *ns;
 	/* Lit only as far as the back shows, as their rings and halos are: from
 	 * the front a lit one is a sliver of its end past the body's side */
@@ -2281,7 +2999,8 @@ static void bk_ledge(const view *v, spot *spots, int *ns)
 		if (k == TD_KEYS || v->on[k] <= 0.0f) continue;
 		bk_shoulder_x(v, k, &x0, &x1);
 		/* About the key at rest, so the ring holds still as it presses */
-		n = bk_ledge_block(v, x0, x1, v->part[k].z, key_fill(v, k), key_fill(v, k), key_edge(v, k), pt, false);
+		if (g_slab->levers) n = bk_lever(v, k, 0.0f, key_fill(v, k), key_edge(v, k), pt, false);
+		else n = bk_ledge_block(v, x0, x1, v->part[k].z, key_fill(v, k), key_fill(v, k), key_edge(v, k), pt, false);
 		if (n) spots[(*ns)++] = spot_of(v, k, pt, n, vis);
 	}
 	halos(v, spots, first, *ns);
@@ -2305,6 +3024,8 @@ static void bk_ledge(const view *v, spot *spots, int *ns)
 					p[j] = at(v, ab[j * 2], BK_BACK, (BK_KEY_LOW + BK_LEDGE) / 2.0f + ab[j * 2 + 1]);
 				face_shape(v, p, m, col(v, v->glass, 1.0f), col(v, 0, 0.0f), 0.0f);
 			}
+		} else if (g_slab->levers) {
+			bk_lever(v, k, v->press[k], key_fill(v, k), key_edge(v, k), pt, true);
 		} else {
 			float x0, x1;
 
@@ -2331,11 +3052,14 @@ static void slab_draw(view *v, const slab *sl)
 		/* From the front: the thick part's back and the ledge behind the
 		 * thin part, which covers them but at the sides; then the thin
 		 * part, its front's and its side's lit keys' halos, their keys */
-		block(v, low, nl, BK_THIN, BK_BACK, BK_LEDGE, BK_W / 2.0f, false, true);
+		if (!g_slab->grips) block(v, low, nl, BK_THIN, BK_BACK, BK_LEDGE, BK_W / 2.0f, false, true);
 		bk_ledge(v, spots, &ns);
+		/* The grips' sides stand out past the shoulders */
+		if (g_slab->grips) bk_grips(v);
 		first = ns;
 		block(v, full, nf, BK_FRONT, BK_THIN, BK_TOP, BK_W / 2.0f - BK_RT, true, true);
 		bk_bar(v);
+		bk_bottom(v);
 		if (v->cp > 0.0f) {
 			bk_front_face(v);
 			bk_front_spots(v, spots, &ns);
@@ -2347,17 +3071,24 @@ static void slab_draw(view *v, const slab *sl)
 	} else {
 		/* From the back: the thin part, its side's keys, then the thick
 		 * part in front of it, its ledge and the shoulders on it */
-		const float THIN_Z[1] = { BK_TOP - 4.5f }, THICK_Z[2] = { 3.0f, -BK_TOP + 4.5f };
+		const float THICK_Z[2] = { 3.0f, -BK_TOP + 4.5f };
+		const float THIN_Z[2] = { BK_TOP - 4.5f, g_slab->grips ? g_slab->grips->rim[0][2] + 2.0f : 0.0f };
 
 		block(v, full, nf, BK_FRONT, BK_THIN, BK_TOP, BK_W / 2.0f - BK_RT, true, true);
+		if (g_slab->grips) bk_bowl(v, full, nf);
 		bk_bar(v);
-		bk_screws(v, BK_THIN, BK_W / 2.0f - 4.5f, THIN_Z, 1);
+		bk_bottom(v);
+		bk_screws(v, BK_THIN, BK_W / 2.0f - 4.5f, THIN_Z, g_slab->grips ? 2 : 1);
 		bk_back_marks(v, true);
 		bk_side_spots(v, spots, &ns);
 		halos(v, spots, 0, ns);
 		bk_side_keys(v);
-		block(v, low, nl, BK_THIN, BK_BACK, BK_LEDGE, BK_W / 2.0f, false, true);
-		bk_screws(v, BK_BACK, BK_W / 2.0f - 4.5f, THICK_Z, 2);
+		if (g_slab->grips) {
+			bk_grips(v);
+		} else {
+			block(v, low, nl, BK_THIN, BK_BACK, BK_LEDGE, BK_W / 2.0f, false, true);
+			bk_screws(v, BK_BACK, BK_W / 2.0f - 4.5f, THICK_Z, 2);
+		}
 		bk_back_marks(v, false);
 		bk_ledge(v, spots, &ns);
 	}
@@ -2413,7 +3144,7 @@ typedef struct {
 	 * R46H's grips), 0 for r */
 	float r_bot;
 	/* The glass and the lit picture in it */
-	float glass_w, glass_h, glass_z, glass_r, screen_w, screen_h, screen_r;
+	float glass_w, glass_h, glass_z, glass_r, screen_w, screen_h, screen_r, screen_z;
 	/* The d-pad's arms, half as wide as they are; SELECT's and START's
 	 * marks (0 none) */
 	float arm, icon;
@@ -2569,10 +3300,36 @@ static const land LAND_R36HPROMAX = {
 	.holes = R36HPROMAX_HOLES, .n_holes = (int)(sizeof R36HPROMAX_HOLES / sizeof R36HPROMAX_HOLES[0]),
 };
 
+/* RX6H. The landscape block approximates the flared grips. The opening
+ * sizes and the three depth bands follow tools/build-rx6h-model.py.
+ * Reset is a round recess in the bottom, never a top-edge control. */
+static const struct land_hole RX6H_HOLES[] = {
+	{ LH_SLOT, RX6H_RESET_X, 4.4f, 4.4f },
+	{ LH_SLOT, RX6H_TF_X, 11.8f, 1.4f },
+	{ LH_USBC, RX6H_DC_X, 9.4f, 3.7f },
+	{ LH_JACK, RX6H_JACK_X, 5.4f, 5.4f },
+	{ LH_USBC, RX6H_OTG_X, 9.4f, 3.7f },
+};
+static const land LAND_RX6H = {
+	.w = RX6H_BODY_W, .top = RX6H_BODY_H / 2.0f, .r = 26.0f, .r_bot = 20.0f,
+	.front = -RX6H_GRIP_D / 2.0f, .back = RX6H_GRIP_D / 2.0f,
+	.glass_w = RX6H_GLASS_W, .glass_h = RX6H_GLASS_H, .glass_z = RX6H_GLASS_Z, .glass_r = RX6H_GLASS_R,
+	.screen_w = RX6H_SCREEN_W, .screen_h = RX6H_SCREEN_H, .screen_z = RX6H_SCREEN_Z, .screen_r = .3f,
+	.arm = RX6H_DPAD_ARM, .selstart_h = RX6H_SELSTART_H,
+	.ring_out = RX6H_STICK_WELL, .ring_in = RX6H_STICK_WELL - 1.4f,
+	.row_y0 = 4.6f - RX6H_GRIP_D / 2.0f, .row_y1 = 11.2f - RX6H_GRIP_D / 2.0f,
+	.rear_y0 = 11.9f - RX6H_GRIP_D / 2.0f, .rear_y1 = 25.2f - RX6H_GRIP_D / 2.0f,
+	.mid_y0 = RX6H_PORT_D - 1.0f - RX6H_GRIP_D / 2.0f,
+	.mid_y1 = RX6H_PORT_D + 2.2f - RX6H_GRIP_D / 2.0f, .key_press = .6f,
+	.plate_x = RX6H_LABEL_X, .plate_z = RX6H_LABEL_Z, .plate_w = RX6H_LABEL_W, .plate_h = RX6H_LABEL_H,
+	.holes = RX6H_HOLES, .n_holes = sizeof RX6H_HOLES / sizeof RX6H_HOLES[0],
+};
+
 /* The landscape art's measures for `art`, NULL for an art of another kind */
 static const land *land_of(td_art art)
 {
 	switch (art) {
+	case TD_ART_RX6H:       return &LAND_RX6H;
 	case TD_ART_SMARTPRO:   return &LAND_SMARTPRO;
 	case TD_ART_R36H:       return &LAND_R36H;
 	case TD_ART_R46H:       return &LAND_R46H;
@@ -2647,7 +3404,8 @@ static void sp_front_face(const view *v)
 
 	n = front_rr(v, SP_GLASS_W, SP_GLASS_H, g_land->glass_r, 0.0f, SP_FRONT, SP_GLASS_Z, pt);
 	face_shape(v, pt, n, col(v, v->glass, 1.0f), col(v, 0, 0.0f), 0.0f);
-	n = front_rr(v, SP_SCREEN_W, SP_SCREEN_H, g_land->screen_r, 0.0f, SP_FRONT, SP_GLASS_Z, pt);
+	n = front_rr(v, SP_SCREEN_W, SP_SCREEN_H, g_land->screen_r, 0.0f, SP_FRONT,
+	             g_land->screen_z ? g_land->screen_z : SP_GLASS_Z, pt);
 	face_shape(v, pt, n, col(v, v->screen, 1.0f), col(v, 0, 0.0f), 0.0f);
 	for (i = 0; i < 2; i++)
 		for (j = 0; j < g_land->spk_n; j++) {
@@ -3132,16 +3890,8 @@ static void draw_view(SDL_Renderer *r, view *vp)
 
 	if (!v.m) return;
 	v.r = r;
-	if (v.m->art == TD_ART_BRICK || v.m->art == TD_ART_R36S || v.m->art == TD_ART_R36SPLUS ||
-	    v.m->art == TD_ART_BRICKPRO || v.m->art == TD_ART_G350 || v.m->art == TD_ART_RGB20S ||
-	    v.m->art == TD_ART_R36ULTRAX || v.m->art == TD_ART_RG35XXSP) {
-		slab_draw(&v, v.m->art == TD_ART_G350 ? &SLAB_G350 :
-			      v.m->art == TD_ART_RG35XXSP ? &SLAB_RG35XXSP :
-			      v.m->art == TD_ART_R36S ? &SLAB_R36S :
-			      v.m->art == TD_ART_R36SPLUS ? &SLAB_R36SPLUS :
-			      v.m->art == TD_ART_RGB20S ? &SLAB_RGB20S :
-			      v.m->art == TD_ART_R36ULTRAX ? &SLAB_R36ULTRAX :
-			      v.m->art == TD_ART_BRICKPRO ? &SLAB_BRICKPRO : &SLAB_BRICK);
+	if (slab_of(v.m->art)) {
+		slab_draw(&v, slab_of(v.m->art));
 		flush(r);
 		return;
 	}
@@ -3518,9 +4268,10 @@ bool td_key_spot(const td_pose *p, td_key k, SDL_FRect *out)
 	if (art == TD_ART_PIXEL2) y = BODY_FRONT;
 	else if (land_of(art))
 		y = land_of(art)->front;
+	else if (slab_of(art))
+		y = slab_of(art)->front;
 	else
-		y = (art == TD_ART_G350 ? &SLAB_G350 : art == TD_ART_R36S ? &SLAB_R36S : art == TD_ART_R36SPLUS ? &SLAB_R36SPLUS
-		     : art == TD_ART_R36ULTRAX ? &SLAB_R36ULTRAX : art == TD_ART_BRICKPRO ? &SLAB_BRICKPRO : art == TD_ART_RG35XXSP ? &SLAB_RG35XXSP : &SLAB_BRICK)->front;
+		return false;
 	c = at(&v, pa->x, y, pa->z);
 	rx = pa->r * v.s * v.cp;
 	ry = pa->r * v.s * v.cq;
@@ -3640,6 +4391,15 @@ int tourdev_box_check(const td_model *m, int *measured)
 		}
 	fprintf(stderr, "handheld-box: the tutorial's reaches x %.1f to %.1f, y %.1f to %.1f of its %d x %d box\n",
 	        reach.x, reach.x + reach.w, reach.y, reach.y + reach.h, box.w, box.h);
+	/* The slab just drawn, this handheld's where it is one: its shoulders'
+	 * backs start at the ledge or under it. Over it they hang in the air,
+	 * their ends alone reaching down: the R36S's 5.4, copied to a handheld
+	 * with a lower ledge */
+	if (g_slab->key_low > g_slab->ledge) {
+		fprintf(stderr, "HANDHELD-BOX: the shoulders' backs start %.1f mm over the ledge (key_low %.1f, "
+		        "ledge %.1f)\n", g_slab->key_low - g_slab->ledge, g_slab->key_low, g_slab->ledge);
+		bad++;
+	}
 	/* The same in the model's own sizes, as its keep_tour is written: the
 	 * smallest that holds every pose, whatever the box is now */
 	k = tourdev_fit(m, &cx, &cy);
@@ -3671,11 +4431,18 @@ int tourdev_box_check(const td_model *m, int *measured)
 #define LT_LID   98.0f
 #define LT_LEAN  0.21f   /* the lid leant back, radians (12 degrees) */
 #define LT_LOW   (-46.0f) /* the base's underside: the whole about its middle */
+/* The game pad: a rounded slab, nobody's shape */
+#define GP_W     118.0f
+#define GP_H     58.0f
+#define GP_D     16.0f
+#define GP_R     20.0f
+#define GP_FAINT 0.4f    /* with none plugged in */
 
 static void peer_view(view *v, const td_peer *o)
 {
 	const float phi = o->deg * (float)M_PI / 180.0f;
-	const float w = o->kind == TD_PEER_PHONE ? PH_W : LT_W, h = o->kind == TD_PEER_PHONE ? PH_H : LT_LID;
+	const float w = o->kind == TD_PEER_PHONE ? PH_W : o->kind == TD_PEER_PAD ? GP_W : LT_W;
+	const float h = o->kind == TD_PEER_PHONE ? PH_H : o->kind == TD_PEER_PAD ? GP_H : LT_LID;
 
 	memset(v, 0, sizeof *v);
 	v->cx = o->cx;
@@ -3690,7 +4457,7 @@ static void peer_view(view *v, const td_peer *o)
 	v->ey = -v->eye * v->cq * v->yc;
 	v->ez = v->eye * v->ps;
 	v->cp = faces(v, 0.0f, -1.0f, 0.0f, 0.0f);
-	v->op = 1.0f;
+	v->op = o->kind == TD_PEER_PAD && !o->on ? GP_FAINT : 1.0f;
 	td_colors(v);
 }
 
@@ -3809,6 +4576,34 @@ static void peer_laptop(view *v, bool on)
 	}
 }
 
+/* A game pad, its face to the eye: the d-pad at the left, four round buttons
+ * as a diamond at the right, two small ones between them */
+static void peer_pad(view *v)
+{
+	float ab[MAXP * 2];
+	SDL_FPoint p[MAXP];
+	const float front = -GP_D / 2.0f, y = front - 0.1f;
+	const float lx = -GP_W / 4.0f - 3.0f, rx = GP_W / 4.0f + 3.0f;
+	int n = rrect(GP_W, GP_H, GP_R, 0.0f, 5, ab), k;
+
+	block(v, ab, n, front, GP_D / 2.0f, GP_H / 2.0f, GP_W / 2.0f - GP_R, true, false);
+	if (v->cp <= 0.0f) return;
+	n = front_rr(v, 24.0f, 8.0f, 1.5f, lx, y, 0.0f, p);
+	fill(v->r, p, n, col(v, v->key, 1.0f));
+	n = front_rr(v, 8.0f, 24.0f, 1.5f, lx, y, 0.0f, p);
+	fill(v->r, p, n, col(v, v->key, 1.0f));
+	for (k = 0; k < 4; k++) {
+		const float dx = k == 0 ? -10.0f : k == 1 ? 10.0f : 0.0f, dz = k == 2 ? 10.0f : k == 3 ? -10.0f : 0.0f;
+
+		n = front_rr(v, 10.0f, 10.0f, 5.0f, rx + dx, y, dz, p);
+		fill(v->r, p, n, col(v, v->key, 1.0f));
+	}
+	for (k = 0; k < 2; k++) {
+		n = front_rr(v, 9.0f, 3.5f, 1.75f, k ? 6.5f : -6.5f, y, -7.0f, p);
+		fill(v->r, p, n, col(v, v->key, 1.0f));
+	}
+}
+
 static void peer_draw(SDL_Renderer *r, const td_peer *o)
 {
 	view v;
@@ -3816,6 +4611,7 @@ static void peer_draw(SDL_Renderer *r, const td_peer *o)
 	peer_view(&v, o);
 	v.r = r;
 	if (o->kind == TD_PEER_PHONE) peer_phone(&v, o->on);
+	else if (o->kind == TD_PEER_PAD) peer_pad(&v);
 	else peer_laptop(&v, o->on);
 	flush(r);
 }

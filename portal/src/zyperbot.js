@@ -45,6 +45,7 @@ import { html, done, redirect } from "./http.js";
 import { currentPerson } from "./auth/session.js";
 import { notFound } from "./pages/layout.js";
 import { go } from "./pages/parts.js";
+import { BY_AS_BOT } from "./history.js";
 import { NAME, isOn, conf, used, reviewStates, ownCheck, ownToCheck, byMaint, AS_LEFT, DID_DAYS, takeEarly, notEarly } from "./zyperbot-queue.js";
 export { NAME, isOn };
 
@@ -216,7 +217,7 @@ const line = (s, max) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, ma
 // ask's own words still say how to send each thing). Read as NFKC, so wide
 // and look-alike punctuation counts: an at sign, a scheme, any name.name
 // (a domain), an IP address
-const LINKISH = /@|:\/\/|[\p{L}\p{N}_-]\.[\p{L}][\p{L}\p{N}-]*|\d+\.\d+\.\d+\.\d+|[\u2024\u2027\uFE52\uFF0E\u3002]/u;
+export const LINKISH = /@|:\/\/|[\p{L}\p{N}_-]\.[\p{L}][\p{L}\p{N}-]*|\d+\.\d+\.\d+\.\d+|[\u2024\u2027\uFE52\uFF0E\u3002]/u;
 const safeNote = s => { const t = line(s, 300); return LINKISH.test(t.normalize("NFKC")) ? "" : t; };
 const flag = why => ({ action: "flag", why: line(why, WHY_MAX) });
 // The items it may name (merge, related): the index and "nearest", by id
@@ -225,7 +226,7 @@ export const seenOf = (index, input) => new Map([...index.rows, ...input.nearest
 // call. seen: the items it was shown, by id
 // second: its read after the reporter answered (no second ask)
 // How sure it is; a step below ZYPERBOT_CONFIDENCE (high unless set) is a maintainer's
-const LEVELS = ["low", "medium", "high"];
+export const LEVELS = ["low", "medium", "high"];
 export const barOf = env => LEVELS.includes(env.ZYPERBOT_CONFIDENCE) ? env.ZYPERBOT_CONFIDENCE : "high";
 export function decide(msg, seen, opts = {}) {
   const d = read(msg, seen, opts);
@@ -304,13 +305,13 @@ async function act(env, ctx, r, d) {
 
 // The API refused the key, or a model it does not know or may not use: a
 // setting to fix. No more this tick; the alarm bot says why until a review goes
-const refused = e => e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError || e instanceof Anthropic.NotFoundError;
-async function stopped(env, e) {
+export const refused = e => e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError || e instanceof Anthropic.NotFoundError;
+export async function stopped(env, e) {
   console.error("zyperbot: the API refused the key or the model", e.status, e.message);
   await putSetting(env.DB, "zyperbot_stopped", JSON.stringify({ at: now(), why: line(e.message, WHY_MAX) }));
   return { stop: true };
 }
-const newClient = env => new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, timeout: TIMEOUT, maxRetries: TRIES });
+export const newClient = env => new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, timeout: TIMEOUT, maxRetries: TRIES });
 // Not read yet, or read once and answered since
 const toRead = id => `SELECT r.* FROM requests r LEFT JOIN bot_reviews b ON b.request_id = r.id WHERE r.id = ${Number(id)} AND (r.status = 'new' OR ${ownCheck(now())}) AND r.lang IS NOT NULL AND (b.request_id IS NULL OR b.requeued_at IS NOT NULL)`;
 
@@ -487,10 +488,13 @@ export async function earlyRoute(req, env, id) {
 }
 
 // What ZyperBot did itself in the last 7 days (didSteps in zyperbot-queue.js), a
-// list of the Triage station, each with an Undo
-export const didList = rows => (rows.length ? html`<div><h3>${tr("ZyperBot did")} <span class="cnt">${rows.length}</span></h3><ul class="zbrows">${rows.map(x => html`<li class="zbrow"><div>
-${go(`/board/${x.id}`, html`<b>#${x.id}</b> ${x.title}`)}<p class="small"><b>${STEP[x.action](x)}</b> · ${x.why || ""}</p></div>
-<form method="post" action="${`/board/inbox/${x.id}/zyperbot/undo`}"><button class="btn">${tr("Undo")}</button></form></li>`)}</ul></div>` : "");
+// list of the Triage station, each with an Undo: a post's step, or a test report that it
+// counted (src/reports-bot.js), whose Undo is on the report's own address (src/runs.js)
+const didRow = x => x.report ? { to: `/board/t/${x.version}/report/${x.report}`, what: html`<b>${tr("{name}'s {v} report", { name: x.name, v: x.version })}</b>`, step: tr("Count its bones"), back: html`<input type="hidden" name="back" value="triage">` }
+  : { to: `/board/${x.id}`, what: html`<b>#${x.id}</b> ${x.title}`, step: STEP[x.action](x), undo: `/board/inbox/${x.id}/zyperbot/undo`, back: "" };
+export const didList = rows => (rows.length ? html`<div><h3>${tr("ZyperBot did")} <span class="cnt">${rows.length}</span></h3><ul class="zbrows">${rows.map(x => ({ ...x, ...didRow(x) })).map(x => html`<li class="zbrow"><div>
+${go(x.to, x.what)}<p class="small"><b>${x.step}</b> · ${x.why || ""}</p></div>
+<form method="post" action="${x.undo || `${x.to}/undo`}">${x.back}<button class="btn">${tr("Undo")}</button></form></li>`)}</ul></div>` : "");
 
 // Undo (a maintainer in the Triage station): the post goes back to New, as before
 // ZyperBot's step: an accept's points back, a merge's votes back, a close's
@@ -519,7 +523,8 @@ export async function undoRoute(req, env, ctx, id) {
     await setStatus(env.DB, id, b.own ? "accepted" : "new", back, { merged_into: null }, p.id);
   }
   if (b.action === "close") {
-    await env.DB.prepare("UPDATE comments SET hidden = 1 WHERE request_id = ? AND person_id = ? AND created_at >= ?").bind(id, bot, b.acted_at - 60000).run();
+    // Its own words of the close, not a maintainer's in its name
+    await env.DB.prepare(`UPDATE comments AS c SET hidden = 1 WHERE request_id = ? AND person_id = ? AND created_at >= ? AND NOT ${BY_AS_BOT}`).bind(id, bot, b.acted_at - 60000).run();
     await setStatus(env.DB, id, "new", back, { close_reason: null }, p.id);
   }
   await env.DB.prepare("UPDATE bot_reviews SET undone_at = ? WHERE request_id = ?").bind(now(), id).run();

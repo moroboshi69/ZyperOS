@@ -10,9 +10,39 @@ on an R36S.
 The programs are deleted one by one, and the shaders with them, as
 parallel-n64's master does for the programs and the fragment shaders.
 
+The same file also keeps the uniform locations of the previous program
+after linking a new one. Select the new entry, as the cache-hit path does.
+On Mesa a constant colour otherwise went to the next program's scalar
+alphaRef location and raised GL_INVALID_OPERATION.
+
 --- a/glide2gl/src/Glitch64/glitch64_combiner.c
 +++ b/glide2gl/src/Glitch64/glitch64_combiner.c
-@@ -522,6 +522,8 @@
+@@ -440,9 +440,5 @@
+ static void append_shader_program(shader_program_key *shader)
+ {
+-   int curr_index;
+-   int                   index = number_of_programs;
+-
+-   if (current_shader)
+-      curr_index = current_shader->index;
++   int index = number_of_programs;
+ 
+    shader->index = index;
+@@ -459,10 +455,10 @@
+       shader_programs = new_ptr;
+    }
+ 
+-   if (current_shader)
+-      current_shader = &shader_programs[curr_index];
+-
+    shader_programs[index] = *shader;
++   /* finish_shader_program_setup has already bound the new program.
++    * Its uniform locations belong to this entry, even after realloc. */
++   current_shader = &shader_programs[index];
+ 
+    ++number_of_programs;
+ }
+@@ -522,6 +518,8 @@
  
     glLinkProgram(shader->program_object);
     check_link(shader->program_object);
@@ -21,7 +51,7 @@ parallel-n64's master does for the programs and the fragment shaders.
     glUseProgram(shader->program_object);
  
     shader_find_uniforms(shader);
-@@ -754,11 +756,16 @@
+@@ -754,11 +752,16 @@
        {
           if (glIsProgram(s->program_object))
              glDeleteProgram(s->program_object);

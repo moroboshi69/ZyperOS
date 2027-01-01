@@ -14,6 +14,14 @@
 #include "menumotion.h"  /* mm_pose */
 #include "ds/panel.h"     /* ds_pass: the caller's panel pass */
 
+/* These bits travel with the mark in a list panel's closing snapshot. */
+enum {
+	DS_LIST_DISABLED = 1 << 14, DS_LIST_OFF = 1 << 15, DS_LIST_ON = 1 << 16,
+	DS_LIST_SWITCH = DS_LIST_ON | DS_LIST_OFF,
+	DS_LIST_FLAGS = DS_LIST_SWITCH | DS_LIST_DISABLED,
+	DS_LIST_SWITCH_ROOM = 96
+};
+
 typedef enum {
 	DS_TILES_ROW,    /* tiles side by side: a mark and a name on two lines */
 	DS_TILES_GRID,   /* two to a row, a name on one line (Computer Connected) */
@@ -30,9 +38,13 @@ typedef struct {
 	 * A legend is packed button hints (keyhints.h) or a line of text. */
 	const menu_row *rows;
 	int n;
-	/* A mark a tile, a ui_glyph (src/ds/glyph.h) in the tiles' order;
-	 * UI_GLYPH_COUNT, or `marks` NULL, for none */
+	/* A mark a tile, a ui_glyph (src/ds/glyph.h) in the tiles' order, or
+	 * pixel art (src/ds/pixelmark.h, DS_PIXELMARK_*), larger, over a name on one
+	 * line; UI_GLYPH_COUNT, or `marks` NULL, for none */
 	const int *marks;
+	/* A mark past the glyphs, for a panel that has drawings of its own (the
+	 * DS_TILES_LIST style alone); NULL: glyphs only */
+	void (*art_draw)(SDL_Renderer *r, int mark, int cx, int cy, bool lit);
 	int sel;
 	const char *legend;   /* when no note gives one */
 	bool hints;           /* the hints shown: false while a question that came by itself waits */

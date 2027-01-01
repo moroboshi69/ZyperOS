@@ -2,6 +2,11 @@
 /build/
 /build-native/
 /out/
+# The app SDK's own build for a computer (make sdk, sdk/Makefile), and what
+# its example keeps beside itself there
+/sdk/build/
+# The reader app's own checks for a computer (apps/reader/Makefile)
+/apps/reader/build/
 # The string tables, written by tools/i18n.py from res/strings whenever a
 # build needs them (Makefile, I18N_SRC). Committed, their offsets moved with
 # every string added, and every pull request that touched a string
@@ -15,8 +20,9 @@
 /vendor/
 
 # ScreenScraper credentials: the developer pair the build compiles in, and the
-# account check-ss logs in with. Read by the Makefile and tools/ss-check.c.
+# account ss-live logs in with. Read by the Makefile and tools/ss-live.c.
 /.screenscraper.env
+/.tmdb.env
 
 # Python
 __pycache__/

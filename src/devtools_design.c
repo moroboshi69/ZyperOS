@@ -244,14 +244,14 @@ static zr_pose head_pose(int i, int pose, unsigned now, unsigned t)
 	zr_pose p = zr_pose_at(&g_ds.rig[i], now);
 
 	switch (pose) {
-	case ZH_LOWBATT: p.tilt = 18.0f; p.tongue = 0.0f; break;
+	case ZH_LOWBATT: p.tilt = 18.0f; p.tongue = 0.0f; p.worry = 1.0f; break;
 	case ZH_PIN: p.blink = 1.0f; break;
-	case ZH_WRONG: p.tilt = -8.0f; p.tongue = 0.0f; break;
+	case ZH_WRONG: p.tilt = -8.0f; p.tongue = 0.0f; p.worry = 1.0f; break;
 	case ZH_OFF: p.tilt = 0.0f; p.tongue = 0.0f; break;
 	case ZH_CHARGE: {
 		const float ph = (float)(t % DS_MS_ZYPER_SLEEP) / (float)DS_MS_ZYPER_SLEEP;
 
-		p = (zr_pose){ ZYPER_TILT_DEG, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f };
+		p = (zr_pose){ ZYPER_TILT_DEG, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f };
 		p.dy = -3.0f * (0.5f - 0.5f * cosf(2.0f * (float)M_PI * ph));
 		break;
 	}

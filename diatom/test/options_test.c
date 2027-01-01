@@ -32,6 +32,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "coreoptmax.h"
 #include "diatom.h"
 
 static int g_fail, g_pass;
@@ -43,7 +44,7 @@ static void check(int ok, const char *what)
 }
 
 /* What went out, a line each */
-#define LINES 256
+#define LINES (CORE_OPTIONS_MAX + 64)
 static char g_line[LINES][1100];
 static int  g_n, g_long;
 
@@ -60,7 +61,16 @@ void diatom_proto_send(const char *fmt, ...)
 	if (g_n < LINES) snprintf(g_line[g_n++], sizeof g_line[0], "%s", buf);
 }
 
-void diatom_port_log(diatom_log_level lvl, const char *msg) { (void)lvl; (void)msg; }
+/* The warnings said, and the last one */
+static int  g_warned;
+static char g_warning[512];
+
+void diatom_port_log(diatom_log_level lvl, const char *msg)
+{
+	if (lvl != DIATOM_LOG_WARN) return;
+	g_warned++;
+	snprintf(g_warning, sizeof g_warning, "%s", msg);
+}
 
 /* `name`'s field on `line`, up to the next tab, into `out` */
 static const char *field(const char *line, const char *name, char *out, size_t n)
@@ -269,6 +279,59 @@ static void legacy(void)
 	check(!diatom_options_get("dsperate_jit"), "legacy: a forgotten core has no options");
 }
 
+/* A core that declares as many options as fit, and one that declares three
+ * more: the last ones dropped, said once by name and once by how many, and
+ * nothing said when it then declares fewer again */
+static void full(void)
+{
+	static struct retro_core_option_v2_definition many[CORE_OPTIONS_MAX + 4];
+	static struct retro_core_options_v2 v2 = { NULL, many };
+	static char key[CORE_OPTIONS_MAX + 3][16];
+	int i;
+
+	for (i = 0; i < CORE_OPTIONS_MAX + 3; i++) {
+		snprintf(key[i], sizeof key[i], "many_%d", i);
+		many[i].desc = "Many";
+		many[i].values[0].value = "off";
+		many[i].values[1].value = "on";
+		many[i].default_value = "off";
+		if (i < CORE_OPTIONS_MAX) many[i].key = key[i];
+	}
+	diatom_options_bind(many);
+	g_warned = 0;
+	diatom_options_define_v2(&v2);
+	g_n = 0;
+	diatom_options_emit();
+	check(g_n == CORE_OPTIONS_MAX + 1 && !g_warned, "a table's worth of options all go out, nothing said");
+	check(diatom_options_get(key[CORE_OPTIONS_MAX - 1]) != NULL, "the last of them too");
+
+	for (i = CORE_OPTIONS_MAX; i < CORE_OPTIONS_MAX + 3; i++) many[i].key = key[i];
+	diatom_options_define_v2(&v2);
+	g_n = 0;
+	diatom_options_emit();
+	check(g_n == CORE_OPTIONS_MAX + 1 && !diatom_options_get(key[CORE_OPTIONS_MAX]), "three more are dropped");
+	check(g_warned == 2 && strstr(g_warning, "options: 3 of the core's "), "and the log says how many");
+
+	many[CORE_OPTIONS_MAX].key = NULL;
+	g_warned = 0;
+	diatom_options_define_v2(&v2);
+	check(!g_warned, "declared again without them, nothing is said");
+
+	/* And as many named by the launcher before a core has declared any */
+	diatom_options_clear_pending();
+	diatom_options_forget(many);
+	g_warned = 0;
+	for (i = 0; i < CORE_OPTIONS_MAX; i++)
+		if (!diatom_options_set(key[i], "on")) break;
+	check(i == CORE_OPTIONS_MAX && !g_warned, "a table's worth of options can be named before the core has any");
+	check(!diatom_options_set(key[CORE_OPTIONS_MAX], "on") && g_warned == 1 && strstr(g_warning, key[CORE_OPTIONS_MAX]),
+	      "one more is refused, and the log names it");
+	diatom_options_bind(many);
+	diatom_options_define_v2(&v2);
+	check(!strcmp(diatom_options_get(key[CORE_OPTIONS_MAX - 1]), "on"), "the last one named reaches the core");
+	diatom_options_clear_pending();
+}
+
 /* What a core shows and hides (SET_CORE_OPTIONS_DISPLAY and its callback), as
  * PPSSPP and Mupen64Plus-Next do it */
 static int g_asked;
@@ -364,6 +427,49 @@ static void shown(void)
 	check(!g_asked && says("short", "1"), "a core opened again is not asked through its last callback");
 }
 
+/* PPSSPP reads the backend once at load. A live pick must not claim the
+ * GPU context changed with it. */
+static bool gpu, vk;
+bool diatom_hw_active(void) { return gpu; }
+const void *diatom_vk_interface(void) { return vk ? &vk : NULL; }
+
+static void backend(void)
+{
+	static const struct retro_variable vars[] = {
+		{ "ppsspp_backend", "Backend; opengl|vulkan" },
+		{ "other", "Other; opengl|vulkan" },
+		{ NULL, NULL },
+	};
+	const char *key = vars[0].key, *l;
+
+	diatom_options_clear_pending();
+	diatom_options_bind(vars);
+	diatom_options_define_vars(vars);
+	diatom_options_set(key, "vulkan");
+	gpu = true;
+	g_n = 0;
+	diatom_options_emit();
+	l = option_line(key);
+	check(l && strstr(l, "\tvalue=vulkan\t") && strstr(l, "\tactive=opengl\t"),
+	      "OpenGL ES fallback and the Vulkan preference are separate");
+	l = option_line("other");
+	check(l && !strstr(l, "\tactive="), "a different option gets no renderer");
+
+	vk = true;
+	diatom_options_set(key, "opengl");
+	g_n = 0;
+	diatom_options_emit();
+	l = option_line(key);
+	check(l && strstr(l, "\tvalue=opengl\t") && strstr(l, "\tactive=vulkan\t"),
+	      "the Vulkan context stays through an OpenGL pick");
+	check(!strcmp(diatom_options_get(key), "opengl"), "the core keeps the requested option");
+	gpu = vk = false;
+	g_n = 0;
+	diatom_options_emit();
+	l = option_line(key);
+	check(l && !strstr(l, "\tactive="), "no hardware context, no hardware name");
+}
+
 int main(void)
 {
 	static char vals[20000], labs[20000], want[20000];
@@ -445,7 +551,9 @@ int main(void)
 	check(!strncmp(g_line[g_n - 1], "OPTION\tkey=wordy\t", 17), "and the lines end with the last option");
 
 	legacy();
+	full();
 	shown();
+	backend();
 
 	printf("options: %d passed, %d failed\n", g_pass, g_fail);
 	return g_fail ? 1 : 0;

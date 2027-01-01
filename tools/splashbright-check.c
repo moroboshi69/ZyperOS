@@ -224,7 +224,7 @@ int main(void)
 		CHECK(apply && strstr(apply, "splash_bright_disp_first(w, FIRST_BRIGHT, a)") && !strstr(apply, "\"-\")) return"),
 		      "splash-fb.c's bright_apply: \"-\" lights the panel at it, as it ships");
 		CHECK(mk && strstr(mk, "SPLASH_CFLAGS = -iquote /zyperos/src\n") &&
-		      strstr(mk, "SPLASH_PLASTRON_INPUTS = /zyperos/src/brightseed.h /zyperos/src/device/brick_levels.h\n") &&
+		      strstr(mk, "SPLASH_PLASTRON_INPUTS = /zyperos/src/brightseed.h /zyperos/src/device/brick_levels.h ") &&
 		      strstr(mk, "-Wall -Wextra $(SPLASH_CFLAGS)"),
 		      "splash.mk: builds splash-fb.c against both headers, and again when one changes");
 		free(fb); free(apply); free(mk); free(seed); free(db); free(first); free(rung); free(word);

@@ -55,7 +55,19 @@ typedef struct {
 	 * the song that plays. In **accent-ink**, the row's ink while focused
 	 * on a plate. NULL for none on any row. */
 	int (*mark_of)(void *ctx, int i);
+	/* What the end's words are said in (ds_rows_tone), and whether the row
+	 * is done with, its name in **text-dim**: an episode that is watched.
+	 * NULL for **text-dim** and for none. A focused row on a plate has its
+	 * ink all the same. */
+	int  (*tone_of)(void *ctx, int i);
+	bool (*done_of)(void *ctx, int i);
+	/* Optional two-line content. The row engine still owns the window and focus. */
+	void (*draw_row)(void *ctx, SDL_Renderer *r, int i, SDL_Rect rect, bool focus, unsigned phase, uint32_t *wait);
+	bool accent;             /* The media page uses a filled selection with contrasting text. */
 } ds_rows;
+
+/* **text-dim**; **accent-ink**, something under way; **warning** */
+enum { DS_ROWS_DIM, DS_ROWS_LIVE, DS_ROWS_WARN };
 
 /* Reset to the cursor, with no motion: a page opened, its list changed */
 void ds_rows_reset(ds_rows_motion *m, int cursor, int count, int rows);

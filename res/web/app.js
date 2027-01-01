@@ -162,8 +162,9 @@ const onCard2 = (path) => !!path && !!(rootOf(path) || {}).card2;
 
 /* Every non-200 is an error with the server's own words in it. The routes
  * answer in plain text precisely so this can show them without a schema. */
-async function api(method, path, body) {
-	const r = await fetch(path, { method, body, credentials: 'same-origin' });
+async function api(method, path, body, signal, visit) {
+	const r = await fetch(path, { method, body, signal, credentials: 'same-origin' });
+	if (visit !== undefined && visit !== goSeq) return null;
 	if (r.status === 401) { showGate(endedWords()); throw new Error('unauthorized'); }
 	if (!r.ok) throw Object.assign(new Error((await r.text()).split('\n')[1] || r.statusText),
 	                               { status: r.status });
@@ -208,6 +209,9 @@ const boxes = [...$('boxes').querySelectorAll('input')];
 boxes.forEach((b, i) => b.setAttribute('aria-label', i ? t('gate.digit', i + 1) : t('gate.digit_first', 1)));
 const zy = $('gatezy');
 let checking = false;
+/* Every return to sign-in ends the previous PIN and report callbacks.
+ * The initial cookie refusal keeps the same gate and any typed digits. */
+let gateVisit = 0;
 let blinkTimer = 0;
 
 function pinDigits() { return boxes.map((b) => b.value).join(''); }
@@ -224,11 +228,27 @@ function focusFirstEmpty() {
  * ended, which may be a File Transfer the handheld opened again over the
  * other link: its name asked again (askLink). */
 function showGate(msg, keep) {
+	nextPlace();
+	movieReturn = null;
+	movieSuspended = false;
+	clearMovies();
+	/* A path on the next card may mean a different file. Jobs waiting
+	 * for another PIN keep their own folders and files in the queue. */
+	dragEnd(false);
+	moveClose();
+	pickNone();
+	albumShown(false);
+	$('albumdays').replaceChildren();
+	$('list').replaceChildren();
+	pics = [];
+	entries = [];
 	closeMenu(true);
 	closeDialog(null);
 	$('app').hidden = true;
 	$('gate').hidden = false;
 	if (!keep) {
+		gateVisit++;
+		clearReport();
 		askLink();
 		gateSay(msg || '', false);
 		boxes.forEach((b) => { b.value = ''; });
@@ -334,21 +354,35 @@ boxes.forEach((b, i) => {
 });
 $('pinform').addEventListener('submit', (e) => { e.preventDefault(); afterType(); });
 
+/* Cookie restoration and the PIN can both succeed on the first page.
+ * Only the first to leave the gate starts the page and reads its report.
+ * An expired session opens the gate again (showGate). */
+async function enterApp() {
+	if ($('gate').hidden) return;
+	$('gate').hidden = true;
+	$('app').hidden = false;
+	await start();
+}
+
 async function sendPin(pin) {
-	if (checking) return;
+	if (checking || $('gate').hidden) return;
+	const visit = gateVisit;
 	checking = true;
 	$('boxes').classList.add('busy');
 	let r;
 	try {
 		r = await fetch('/api/auth', { method: 'POST', body: pin });
 	} catch (err) {
-		return wrongPin(t('gate.unreachable'));
+		if (visit === gateVisit) wrongPin(t('gate.unreachable'));
+		return;
 	}
+	if (visit !== gateVisit) return;
 	if (r.status === 429) return wrongPin(t('gate.locked'));
 	if (!r.ok) {
 		/* "wrong PIN, 4 tries left" from the device: the count, if it says
 		 * one; at the fifth it says to wait instead. */
 		const said = await r.text().catch(() => '');
+		if (visit !== gateVisit) return;
 		if (/wait/.test(said)) return wrongPin(t('gate.locked'));
 		const left = /(\d+) tr(y|ies) left/.exec(said);
 		return wrongPin(left ? tn('gate.wrong_left', +left[1]) : t('gate.wrong'));
@@ -357,12 +391,11 @@ async function sendPin(pin) {
 	zy.classList.add('hop');
 	clearTimeout(blinkTimer);
 	setTimeout(async () => {
+		if (visit !== gateVisit) return;
 		zy.classList.remove('hop');
 		checking = false;
-		$('gate').hidden = true;
-		$('app').hidden = false;
-		try { await start(); } catch (err) { /* the gate is back up */ }
-		if ($('gate').hidden) resumeWaiting();
+		try { await enterApp(); } catch (err) { /* the gate is back up */ }
+		if (visit === gateVisit && $('gate').hidden) resumeWaiting();
 	}, still.matches ? 0 : ms('zyper-hop'));
 }
 
@@ -370,12 +403,14 @@ async function sendPin(pin) {
  * digits stay up in the warning color for as long, so the mistake can be
  * seen, and then clear for the next try. */
 function wrongPin(msg) {
+	const visit = gateVisit;
 	gateSay(msg, false);
 	$('boxes').classList.remove('busy');
 	$('boxes').classList.add('bad');
 	zy.classList.remove('shut');
 	zy.classList.add('tilt');
 	setTimeout(() => {
+		if (visit !== gateVisit) return;
 		zy.classList.remove('tilt');
 		boxes.forEach((b) => { b.value = ''; });
 		$('boxes').classList.remove('bad');
@@ -471,8 +506,39 @@ function places() {
 			nav.append(b);
 		}
 	}
-	const on = $('chips').querySelector('.on');
-	if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+	/* Album after the card's folders: a place that looks and downloads */
+	for (const [id, rows] of hasAlbum ? [['places', true], ['chips', false]] : []) {
+		const b = document.createElement('button');
+		b.type = 'button';
+		b.textContent = t('album');
+		b.dataset.album = '';
+		if (rows) {
+			const i = document.createElement('img');
+			i.alt = '';
+			i.onerror = () => i.remove();
+			i.src = '/icons/SCREENSHOTS.png';
+			b.prepend(i);
+		}
+		b.onclick = () => { if (!inAlbum) openAlbum(); };
+		$(id).append(b);
+	}
+	/* Borders after it: a picture a system, looked at and put in */
+	for (const [id, rows] of hasBorders ? [['places', true], ['chips', false]] : []) {
+		const b = document.createElement('button');
+		b.type = 'button';
+		b.textContent = t('borders');
+		b.dataset.borders = '';
+		if (rows) {
+			const i = document.createElement('img');
+			i.alt = '';
+			i.onerror = () => i.remove();
+			i.src = '/icons/BORDERS.png';
+			b.prepend(i);
+		}
+		b.onclick = () => { if (!inBorders) openBorders(); };
+		$(id).append(b);
+	}
+	chipSeen();
 }
 
 /* `hist` says what this navigation does to browser history:
@@ -501,14 +567,36 @@ function open(path) {
  * older one that lands last does not take the page back to where it was. */
 let goSeq = 0;
 
+function nextPlace() {
+	clearTimeout(albumAsk);
+	albumAsk = 0;
+	return ++goSeq;
+}
+
+async function placeData(path, seq) {
+	if (seq !== goSeq) return null;
+	try {
+		const r = await api('GET', path, undefined, undefined, seq);
+		if (!r) return null;
+		const data = await r.json();
+		return seq === goSeq ? data : null;
+	} catch (err) {
+		if (seq !== goSeq && err.message !== 'unauthorized') return null;
+		throw err;
+	}
+}
+
 async function go(path, hist) {
 	if (path === SETTINGS) return openSettings(hist);
+	if (path === ALBUM && hasAlbum) return openAlbum(hist);
+	if (path === BORDERS && hasBorders) return openBorders(hist);
 	if (!path) path = roots.length ? roots[0].path : 'roms';
-	const seq = ++goSeq;
-	let r;
+	const seq = nextPlace();
+	let data;
 	try {
-		r = await api('GET', '/api/list?p=' + enc(path) + (showHidden ? '&hidden=1' : ''));
+		data = await placeData('/api/list?p=' + enc(path) + (showHidden ? '&hidden=1' : ''), seq);
 	} catch (err) {
+		if (err.message === 'unauthorized') throw err;
 		if (seq !== goSeq) return;
 		/* The second card not in: its place, empty, saying so */
 		if (err.status !== 410 || !onCard2(path)) throw err;
@@ -516,9 +604,8 @@ async function go(path, hist) {
 		drawRoom();
 		return;
 	}
-	const data = await r.json();
-	if (seq !== goSeq) return;
-	if (data.path !== cwd) selected.clear();
+	if (!data || seq !== goSeq) return;
+	if (data.path !== cwd) { selected.clear(); lastPicked = null; }
 	cwd = data.path;
 	settingsShown(false);
 	/* Sorted: vfat's readdir order is creation order, which is no order at all
@@ -544,6 +631,8 @@ async function go(path, hist) {
  * empty, its mark crossed over the handheld's words, and no upload or new
  * folder (the handheld refuses them all the same) */
 function cardOut(path, why, hist) {
+	nextPlace();
+	lastPicked = null;
 	placeState(path, true, why);
 	selected.clear();
 	cwd = path;
@@ -599,7 +688,10 @@ $('showhidden').addEventListener('change', () => {
 });
 
 function settingsShown(on) {
+	clearMovies();
 	inSettings = on;
+	albumShown(false);
+	bordersShown(false);
 	$('settings').hidden = !on;
 	$('list').hidden = on;
 	$('tools').hidden = on;
@@ -615,7 +707,7 @@ function settingsShown(on) {
 
 function openSettings(hist) {
 	/* Newer than any listing still in flight, which must not close it */
-	goSeq++;
+	nextPlace();
 	settingsShown(true);
 	const nav = $('crumbs');
 	const here = document.createElement('span');
@@ -642,6 +734,480 @@ function openSettings(hist) {
 }
 $('setgo').addEventListener('click', () => { if (!inSettings) openSettings(); });
 
+/* ---- Album ------------------------------------------------------------------
+ *
+ * What the handheld's Album lists: the screenshots, OpenBOR's own, and the
+ * card's Pictures, a heading a day, the newest first. A tap picks one, and
+ * the bar downloads it as it is, or several as one ZIP that this page makes
+ * (stored, not packed: a PNG and a JPEG are packed already), so the
+ * handheld only ever sends files. Nothing here changes the card. */
+const ALBUM = 'album';
+let hasAlbum = false, inAlbum = false;
+let pics = [];                      /* { p, w, n } */
+const albumPicked = new Set();
+let albumAsk = 0, albumBusy = false;
+
+function albumShown(on) {
+	inAlbum = on;
+	$('albumpage').hidden = !on;
+	if (!on) {
+		albumPicked.clear();
+		albumBar();
+		clearTimeout(albumAsk);
+	}
+	$('newfolder').hidden = on;
+	document.body.classList.toggle('inalbum', on);
+}
+
+/* A place that is no folder of the card is open: nothing is dropped, listed
+ * again or picked behind it */
+const aside = () => inAlbum || inBorders;
+
+/* On a phone the open place's chip in sight: now, and again once the letters
+ * are in, which are wider than the ones that stood in for them */
+function chipSeen() {
+	const see = () => {
+		const on = $('chips').querySelector('.on');
+		if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+	};
+	see();
+	if (document.fonts.status !== 'loaded') document.fonts.ready.then(see);
+}
+
+/* The head, the sidebar and the history of a place that is no folder */
+function placeHead(path, name, hist) {
+	const here = document.createElement('span');
+	here.className = 'here';
+	here.textContent = name;
+	$('crumbs').replaceChildren(here);
+	places();
+	for (const b of document.querySelectorAll('#places button, #chips button')) {
+		const on = path in b.dataset;
+		b.classList.toggle('on', on);
+		if (on) b.setAttribute('aria-current', 'page');
+		else b.removeAttribute('aria-current');
+	}
+	chipSeen();
+	const url = '#' + path;
+	if (hist === 'replace') history.replaceState({ path }, '', url);
+	else if (hist !== 'none') history.pushState({ path }, '', url);
+}
+
+async function openAlbum(hist) {
+	const seq = nextPlace();
+	settingsShown(true);        /* the list, its tools and the drop line give way */
+	inSettings = false;
+	$('settings').hidden = true;
+	$('setgo').classList.remove('on');
+	$('setgo').removeAttribute('aria-current');
+	albumShown(true);
+	placeHead(ALBUM, t('album'), hist);
+	pics = [];
+	$('albumdays').textContent = '';
+	albumNote('');
+	await albumRead(0, seq);
+}
+
+function albumNote(text) {
+	$('albumnote').hidden = !text;
+	$('albumnote').textContent = text;
+}
+
+/* The list, asked again while the handheld reads the card */
+async function albumRead(turn, seq) {
+	const data = await placeData('/api/album', seq);
+	if (!data || seq !== goSeq || !inAlbum) return;
+	if (data.wait) {
+		if (turn > 1) albumNote(t('album.reading'));
+		albumAsk = setTimeout(() => albumRead(turn + 1, seq).catch((err) => {
+			if (err.message !== 'unauthorized') toast(err.message, true);
+		}), 300);
+		return;
+	}
+	pics = data.items || [];
+	albumNote(pics.length ? '' : t('album.empty'));
+	albumDraw();
+}
+
+/* Today and yesterday by their names, a day of this year without it */
+function dayName(w) {
+	const d = new Date(w.slice(0, 10) + 'T12:00:00'), now = new Date();
+	const ago = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12) - d) / 864e5);
+	const lang = window.ZYPEROS_LANG || 'en';
+	if (ago === 0 || ago === 1) {
+		const s = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }).format(-ago, 'day');
+		return s.charAt(0).toLocaleUpperCase(lang) + s.slice(1);
+	}
+	return d.toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long',
+	                                    year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+}
+
+/* File Transfer video. The handheld streams the open file. One browser
+ * decoder supplies a small still to each visible tile in turn. A preview
+ * takes its place, with controls and no automatic playback. */
+const movieType = (path) => {
+	const ext = /\.(mp4|m4v|webm|mov)$/i.exec(path);
+	if (!ext) return '';
+	return ({ mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' })[ext[1].toLowerCase()];
+};
+let movieObserver = null, frameJob = null, movieDialog = null;
+const visibleMovies = new Set();
+const movieTiles = new WeakMap();
+let movieSuspended = false, movieReturn = null;
+
+function releaseMovie(v) {
+	v.onloadedmetadata = v.onloadeddata = v.onseeked = v.onerror = null;
+	v.pause();
+	v.removeAttribute('src');
+	v.load();
+	v.remove();
+}
+
+function frameNext() {
+	if (frameJob || movieDialog || movieSuspended || document.hidden || albumBusy || $('app').hidden) return;
+	const tile = [...visibleMovies].find((node) => node.isConnected && !movieTiles.get(node).done);
+	if (!tile) return;
+	const job = movieTiles.get(tile);
+	const v = document.createElement('video');
+	let limit;
+	const finish = (keep) => {
+		if (frameJob !== job) return;
+		clearTimeout(limit);
+		frameJob = null;
+		job.done = keep;
+		job.stop = null;
+		releaseMovie(v);
+		if (keep) setTimeout(frameNext, 0);
+	};
+	frameJob = job;
+	job.stop = () => finish(false);
+	if (!v.canPlayType(job.type)) { finish(true); return; }
+	v.muted = true;
+	v.playsInline = true;
+	v.preload = 'metadata';
+	v.onerror = () => finish(true);
+	limit = setTimeout(() => finish(true), 8000);
+	v.onloadedmetadata = () => {
+		/* Some browsers only fetch the header until the first seek. */
+		if (v.readyState < 2 && v.duration > 0) {
+			try { v.currentTime = Math.min(0.1, v.duration / 2); } catch (_) { finish(true); }
+		}
+	};
+	v.onloadeddata = v.onseeked = () => {
+		if (frameJob !== job || v.seeking || v.readyState < 2) return;
+		try {
+			if (!v.videoWidth || !v.videoHeight || !visibleMovies.has(tile) || !tile.isConnected) return;
+			const c = document.createElement('canvas');
+			const scale = Math.min(1, 192 / Math.max(v.videoWidth, v.videoHeight));
+			c.width = Math.max(1, Math.round(v.videoWidth * scale));
+			c.height = Math.max(1, Math.round(v.videoHeight * scale));
+			c.setAttribute('aria-hidden', 'true');
+			c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+			tile.prepend(c);
+			job.still = c;
+		} catch (_) { /* The play mark and original download remain. */ }
+		finally { finish(true); }
+	};
+	v.src = job.url + '&preview=1';
+}
+
+function forgetFrame(tile, leaving = true) {
+	const job = movieTiles.get(tile);
+	if (leaving) visibleMovies.delete(tile);
+	if (frameJob === job) job.stop();
+	if (job.still) {
+		job.still.remove();
+		job.still.width = job.still.height = 0;
+		job.still = null;
+		job.done = false;
+	}
+}
+
+function clearMovies() {
+	if (movieObserver) movieObserver.disconnect();
+	movieObserver = null;
+	for (const tile of visibleMovies) forgetFrame(tile);
+	if (movieDialog) closeDialog(null);
+}
+
+function movieButton(name, url, type, pick) {
+	const button = document.createElement('button');
+	button.type = 'button';
+	button.className = 'movie-play';
+	button.title = t('video.preview', name);
+	button.setAttribute('aria-label', button.title);
+	button.textContent = '▶';
+	const tile = pick || button;
+	const job = { type, url, name, button, done: false };
+	button.onclick = () => { if (!albumBusy) previewMovie(job); };
+	if ('IntersectionObserver' in window) {
+		if (!movieObserver) movieObserver = new IntersectionObserver((changes, observer) => {
+			if (observer !== movieObserver) return;
+			for (const c of changes) {
+				if (c.isIntersecting && c.target.isConnected) visibleMovies.add(c.target);
+				else forgetFrame(c.target);
+			}
+			frameNext();
+		});
+		movieTiles.set(tile, job);
+		movieObserver.observe(tile);
+	}
+	return button;
+}
+
+async function previewMovie(job) {
+	if (document.hidden || $('app').hidden) return;
+	if (movieSuspended) {
+		await resumeMovies();
+		if (movieSuspended || document.hidden || $('app').hidden || !job.button.isConnected) return;
+	}
+	if (frameJob) frameJob.stop();
+	const answer = ask({ title: job.name, yes: t('act.download') });
+	const v = document.createElement('video');
+	movieDialog = v;
+	$('dlgform').classList.add('preview');
+	v.controls = true;
+	v.playsInline = true;
+	v.preload = 'metadata';
+	v.setAttribute('aria-label', job.name);
+	const unavailable = () => {
+		if (movieDialog !== v) return;
+		releaseMovie(v);
+		$('dlgtext').textContent = t('video.unavailable');
+	};
+	/* The browser can reuse media without asking the server again.
+	 * Check before opening and on a later seek error. Only the current
+	 * dialog may take the page back to the PIN. */
+	const signedIn = async () => {
+		try {
+			const r = await fetch('/api/list', { credentials: 'same-origin', cache: 'no-store' });
+			if (movieDialog !== v) return false;
+			if (r.status === 401) showGate(endedWords());
+			return r.ok;
+		} catch (_) { return false; }
+	};
+	if (await signedIn() && v.canPlayType(job.type)) {
+		v.onerror = () => { unavailable(); signedIn(); };
+		$('dlgfield').before(v);
+		v.src = job.url + '&preview=1';
+		v.focus();
+	} else unavailable();
+	if (await answer) save(job.url, job.name);
+}
+
+/* Keep the observer, never a decoded picture or player, across a tab
+ * switch or a trip through the back/forward cache. Only the latest return
+ * may enable decoding. Do not rerun startup or read the report again. */
+function suspendMovies() {
+	if ($('app').hidden) return;
+	movieSuspended = true;
+	movieReturn = null;
+	for (const tile of visibleMovies) forgetFrame(tile, false);
+	if (movieDialog) closeDialog(null);
+}
+
+async function resumeMovies() {
+	if (!movieSuspended || movieReturn || document.hidden || $('app').hidden) return;
+	const token = movieReturn = {};
+	try {
+		const r = await fetch('/api/state', { credentials: 'same-origin', cache: 'no-store' });
+		if (movieReturn !== token || document.hidden) return;
+		if (r.status === 401) { showGate(endedWords()); return; }
+		if (!r.ok) return;
+		movieSuspended = false;
+		frameNext();
+	} catch (_) { /* Stay blank until the next check succeeds. */ }
+	finally { if (movieReturn === token) movieReturn = null; }
+}
+
+document.addEventListener('visibilitychange', () => {
+	if (document.hidden) suspendMovies();
+	else resumeMovies();
+});
+addEventListener('pagehide', suspendMovies);
+addEventListener('pageshow', resumeMovies);
+
+const albumFile = (p) => '/api/album/file?p=' + enc(p);
+const picName = (e) => e.n.replace(/\s*[([].*$/, '') || e.n;
+
+function albumDraw() {
+	clearMovies();
+	const all = document.createDocumentFragment();
+	let day = '', box = null;
+	for (const e of pics) {
+		if (e.w.slice(0, 10) !== day) {
+			day = e.w.slice(0, 10);
+			const h = document.createElement('h2');
+			h.textContent = dayName(e.w);
+			box = document.createElement('div');
+			box.className = 'day';
+			all.append(h, box);
+		}
+		const b = document.createElement('button');
+		b.type = 'button';
+		b.className = 'pic' + (e.p.startsWith('Pictures/') ? ' photo' : '');
+		b.dataset.p = e.p;
+		b.title = picName(e) + ' · ' + e.w.slice(11);
+		b.setAttribute('aria-label', b.title);
+		b.setAttribute('aria-pressed', 'false');
+		const type = movieType(e.p);
+		if (/\.clip$/i.test(e.p)) {
+			const s = document.createElement('span');
+			s.className = 'len';
+			s.textContent = '▶';
+			b.append(s);
+		}
+		if (!type) {
+			const i = document.createElement('img');
+			i.alt = '';
+			i.loading = 'lazy';
+			i.decoding = 'async';
+			i.src = albumFile(e.p) + '&thumb=1';
+			b.append(i);
+		}
+		b.onclick = () => {
+			if (albumBusy) return;
+			if (albumPicked.has(e.p)) albumPicked.delete(e.p); else albumPicked.add(e.p);
+			b.setAttribute('aria-pressed', albumPicked.has(e.p) ? 'true' : 'false');
+			albumBar();
+		};
+		if (type) {
+			/* Siblings, never a button inside another button. The tile
+			 * still picks the original for a download or a ZIP. */
+			const clip = document.createElement('div');
+			clip.className = 'clip';
+			clip.append(b, movieButton(e.p.split('/').pop(), albumFile(e.p), type, b));
+			box.append(clip);
+		} else box.append(b);
+	}
+	$('albumdays').replaceChildren(all);
+	albumBar();
+}
+
+function albumBar() {
+	$('albumbar').hidden = !inAlbum || !albumPicked.size;
+	$('albumcount').textContent = tn('sel.count', albumPicked.size);
+	$('albumall').hidden = albumPicked.size >= pics.length;
+}
+
+function albumPick(on) {
+	if (albumBusy) return;
+	albumPicked.clear();
+	if (on) for (const e of pics) albumPicked.add(e.p);
+	for (const b of $('albumdays').querySelectorAll('.pic')) b.setAttribute('aria-pressed', on ? 'true' : 'false');
+	albumBar();
+}
+$('albumclear').onclick = () => albumPick(false);
+$('albumall').onclick = () => albumPick(true);
+
+function save(href, name) {
+	const a = document.createElement('a');
+	a.href = href;
+	a.download = name;
+	document.body.append(a);
+	a.click();
+	a.remove();
+}
+
+const CRC = (() => {
+	const c = new Uint32Array(256);
+	for (let n = 0; n < 256; n++) {
+		let k = n;
+		for (let i = 0; i < 8; i++) k = k & 1 ? 0xedb88320 ^ (k >>> 1) : k >>> 1;
+		c[n] = k >>> 0;
+	}
+	return c;
+})();
+function crc32(u8) {
+	let c = 0xffffffff;
+	for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 255] ^ (c >>> 8);
+	return (c ^ 0xffffffff) >>> 0;
+}
+
+/* A ZIP of files stored as they are: each its header and its bytes, then
+ * the list of them all. `add` says whether there was room under a ZIP's
+ * four gigabytes. */
+function zip() {
+	const parts = [], heads = [];
+	let at = 0, n = 0;
+	const head = (sig, f, off) => {
+		const local = sig === 0x04034b50, b = new DataView(new ArrayBuffer(local ? 30 : 46));
+		let i = 0;
+		const u16 = (v) => { b.setUint16(i, v, true); i += 2; }, u32 = (v) => { b.setUint32(i, v, true); i += 4; };
+		u32(sig);
+		if (!local) u16(20);
+		u16(20); u16(0x0800); u16(0); u16(f.time); u16(f.date); u32(f.crc); u32(f.size); u32(f.size); u16(f.name.length); u16(0);
+		if (!local) { u16(0); u16(0); u16(0); u32(0); u32(off); }
+		return new Uint8Array(b.buffer);
+	};
+	return {
+		add(path, when, u8) {
+			const name = new TextEncoder().encode(path);
+			const [y, mo, d, h, mi] = when.split(/[- :]/).map(Number);
+			const f = { name, size: u8.length, crc: crc32(u8), time: h << 11 | mi << 5, date: Math.max(0, y - 1980) << 9 | mo << 5 | d };
+			if (at + u8.length + 200 + 2 * name.length > 0xfff00000 || n === 65000) return false;
+			/* A Blob a file, so a browser can keep them out of its memory */
+			parts.push(new Blob([head(0x04034b50, f, 0), name, u8]));
+			heads.push(head(0x02014b50, f, at), name);
+			at += 30 + name.length + u8.length;
+			n++;
+			return true;
+		},
+		done() {
+			const size = heads.reduce((s, h) => s + h.length, 0), e = new DataView(new ArrayBuffer(22));
+			e.setUint32(0, 0x06054b50, true);
+			e.setUint16(8, n, true);
+			e.setUint16(10, n, true);
+			e.setUint32(12, size, true);
+			e.setUint32(16, at, true);
+			return new Blob([...parts, ...heads, new Uint8Array(e.buffer)], { type: 'application/zip' });
+		},
+	};
+}
+
+function saveZip(z, k) {
+	const url = URL.createObjectURL(z.done());
+	save(url, 'Album' + (k > 1 ? ' ' + k : '') + '.zip');
+	setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+async function albumGet() {
+	const want = pics.filter((e) => albumPicked.has(e.p));
+	if (!want.length || albumBusy) return;
+	if (want.length === 1) {
+		save(albumFile(want[0].p), want[0].p.split('/').pop());
+		albumPick(false);
+		return;
+	}
+	albumBusy = true;
+	if (frameJob) frameJob.stop();
+	$('albumget').disabled = $('albumall').disabled = $('albumclear').disabled = true;
+	try {
+		let z = zip(), k = 1;
+		for (let i = 0; i < want.length; i++) {
+			$('albumcount').textContent = t('album.getting', i + 1, want.length);
+			const u8 = new Uint8Array(await (await api('GET', albumFile(want[i].p) + '&thumb=1')).arrayBuffer());
+			const name = want[i].p.replace(/^Saves\/openbor\/ScreenShots\//, 'OpenBOR/');
+			if (!z.add(name, want[i].w, u8)) {
+				saveZip(z, k++);
+				z = zip();
+				z.add(name, want[i].w, u8);
+			}
+		}
+		saveZip(z, k);
+		albumBusy = false;
+		albumPick(false);
+	} catch (err) {
+		if (err.message !== 'unauthorized') toast(err.message, true);
+	} finally {
+		albumBusy = false;
+		frameNext();
+		$('albumget').disabled = $('albumall').disabled = $('albumclear').disabled = false;
+		albumBar();
+	}
+}
+$('albumget').onclick = albumGet;
+
 /* Back and forward. Always 'none': the browser has already moved its own
  * pointer through the stack. A queue in flight is unaffected, because each
  * job carries the folder it was bound to at enqueue. */
@@ -654,9 +1220,13 @@ addEventListener('popstate', (e) => {
  * fragment naming a folder that has since gone falls back to ROMs; an expired
  * cookie is rethrown, or the gate would be raised twice. */
 async function start() {
+	const visit = gateVisit;
 	const r = await api('GET', '/api/list');
 	const data = await r.json();
+	if (visit !== gateVisit) return;
 	roots = data.entries;
+	hasAlbum = !!data.album;
+	hasBorders = !!data.borders;
 	info = { ssh: data.ssh || '' };
 	$('ssh').hidden = !info.ssh;
 	$('sshcmd').textContent = info.ssh ? 'ssh ' + info.ssh : '';
@@ -665,12 +1235,180 @@ async function start() {
 		await go(want, 'replace');
 	} catch (err) {
 		if (err.message === 'unauthorized') throw err;
+		if (visit !== gateVisit) return;
 		await go('', 'replace');
 	}
+	if (visit !== gateVisit) return;
 	drawArt();
 	drawSgdb();
 	drawRoom();
 	drawReport();
+}
+
+
+/* ---- Borders ----------------------------------------------------------------
+ *
+ * Border's Your Own (DESIGN.md 11.59): the picture around each system's games,
+ * drawn as the handheld shows it, the game's place dark in it. One is put in
+ * by the button, a tap on an empty screen, or a drop on it. A picture that
+ * does not fit the handheld's screen is said so on the card, before a byte
+ * goes; the handheld looks again before it writes (src/border_share.c). */
+const BORDERS = 'borders';
+let hasBorders = false, inBorders = false;
+let screen_ = { w: 0, h: 0 };
+let borderFor = null;               /* the system the file picker is open for */
+
+function bordersShown(on) {
+	inBorders = on;
+	$('borderpage').hidden = !on;
+	if (on) { $('newfolder').hidden = true; document.body.classList.add('inalbum'); }
+}
+
+async function openBorders(hist) {
+	nextPlace();
+	settingsShown(true);
+	inSettings = false;
+	$('settings').hidden = true;
+	$('setgo').classList.remove('on');
+	$('setgo').removeAttribute('aria-current');
+	bordersShown(true);
+	placeHead(BORDERS, t('borders'), hist);
+	$('borderlist').textContent = '';
+	$('bordernote').textContent = '';
+	await bordersRead();
+}
+
+async function bordersRead(seq = goSeq) {
+	const data = await placeData('/api/borders', seq);
+	if (!data || seq !== goSeq || !inBorders) return;
+	screen_ = { w: data.w, h: data.h };
+	$('bordernote').textContent = data.items.length ? t('borders.note', data.w, data.h) : t('borders.empty');
+	/* Those with a picture first, then the home's order */
+	$('borderlist').replaceChildren(...data.items.sort((a, b) => !!b.pic - !!a.pic).map(borderCard));
+}
+
+function borderCard(e) {
+	const li = document.createElement('li');
+	const shot = document.createElement('button');
+	const foot = document.createElement('div');
+	const name = document.createElement('span');
+	const said = document.createElement('p');
+	li.className = 'border' + (e.pic ? '' : ' none');
+	shot.type = 'button';
+	shot.className = 'shot';
+	shot.style.aspectRatio = screen_.w + ' / ' + screen_.h;
+	shot.setAttribute('aria-label', e.pic ? t('borders.change_for', e.n) : t('borders.add_for', e.n));
+	shot.onclick = () => borderPick(e, li);
+	if (e.pic) {
+		const i = document.createElement('img');
+		i.alt = '';
+		i.loading = 'lazy';
+		i.decoding = 'async';
+		i.src = '/api/borders/file?s=' + enc(e.f) + '&v=' + e.pic;
+		shot.append(i);
+	}
+	if (e.g) {
+		const g = document.createElement('span');
+		const pc = (n, of) => (100 * n / of) + '%';
+		g.className = 'game';
+		g.style.left = pc(e.g[0], screen_.w);
+		g.style.top = pc(e.g[1], screen_.h);
+		g.style.width = pc(e.g[2], screen_.w);
+		g.style.height = pc(e.g[3], screen_.h);
+		shot.append(g);
+	}
+	if (!e.pic) {
+		const plus = document.createElement('span');
+		plus.className = 'plus';
+		plus.textContent = t('borders.add');
+		shot.append(plus);
+	}
+	const icon = document.createElement('img');
+	icon.alt = '';
+	icon.onerror = () => icon.remove();
+	icon.src = '/icons/' + e.i + '.png';
+	name.className = 'name';
+	name.textContent = e.n;
+	foot.className = 'foot';
+	foot.append(icon, name);
+	if (e.pic) {
+		const more = document.createElement('button');
+		more.type = 'button';
+		more.className = 'iconbtn i i-dots';
+		more.setAttribute('aria-label', t('list.more_for', e.n));
+		more.setAttribute('aria-haspopup', 'menu');
+		more.onclick = () => openMenu([item(t('borders.change'), 'art', () => borderPick(e, li)),
+			...(e.own ? [item(t('act.remove'), 'bin', () => borderOff(e), 'danger')] : [])], more, li);
+		foot.append(more);
+	}
+	said.className = 'said';
+	said.setAttribute('role', 'status');
+	said.textContent = e.room ? '' : t('borders.no_room');
+	li.append(shot, foot, said);
+	li.addEventListener('dragover', (ev) => { ev.preventDefault(); ev.stopPropagation(); li.classList.add('over'); });
+	li.addEventListener('dragleave', (ev) => { if (!li.contains(ev.relatedTarget)) li.classList.remove('over'); });
+	li.addEventListener('drop', (ev) => {
+		ev.preventDefault();
+		ev.stopPropagation();
+		li.classList.remove('over');
+		dragDepth = 0;
+		dragUI(false);
+		borderPut(e, li, ev.dataTransfer.files[0]);
+	});
+	return li;
+}
+
+function borderPick(e, li) {
+	borderFor = { e, li };
+	$('borderpicker').click();
+}
+$('borderpicker').onchange = (ev) => {
+	const f = ev.target.files[0];
+	ev.target.value = '';
+	if (f && borderFor) borderPut(borderFor.e, borderFor.li, f);
+};
+
+/* Why a picture cannot be a border, or '' : src/border.c's border_png_fit,
+ * and that the browser can draw it */
+async function borderWhy(f) {
+	const d = new DataView(await f.slice(0, 24).arrayBuffer());
+	if (d.byteLength < 24 || d.getUint32(0) !== 0x89504e47 || d.getUint32(4) !== 0x0d0a1a0a ||
+	    d.getUint32(12) !== 0x49484452) return t('borders.not_png');
+	const w = d.getUint32(16), h = d.getUint32(20);
+	if (w > 4096 || h > 4096 || w < screen_.w || h < screen_.h ||
+	    Math.abs(w * screen_.h - h * screen_.w) * 100 > h * screen_.w)
+		return t('borders.not_fit', w, h, screen_.w, screen_.h);
+	try { (await createImageBitmap(f)).close(); } catch (err) { return t('borders.not_png'); }
+	return '';
+}
+
+async function borderPut(e, li, f) {
+	if (!f) return;
+	const said = li.querySelector('.said');
+	const why = await borderWhy(f);
+	said.classList.toggle('bad', !!why);
+	said.textContent = why;
+	if (why) return;
+	li.classList.add('busy');
+	try {
+		const put = trailed('/api/borders?s=' + enc(e.f), f);
+		await api('PUT', put.url, put.body);
+		toast(t('borders.on', e.n));
+		await bordersRead();
+	} catch (err) {
+		li.classList.remove('busy');
+		if (err.message === 'unauthorized') return;
+		said.classList.add('bad');
+		said.textContent = err.message;
+	}
+}
+
+async function borderOff(e) {
+	if (!await ask({ title: t('borders.remove_ask', e.n), yes: t('act.remove'), danger: true })) return;
+	try {
+		await api('POST', '/api/borders/remove?s=' + enc(e.f));
+		await bordersRead();
+	} catch (err) { if (err.message !== 'unauthorized') toast(err.message, true); }
 }
 
 /* ---- Report a Bug -----------------------------------------------------------
@@ -679,18 +1417,31 @@ async function start() {
  * handheld's Report a Bug saves its logs on the card (src/reportsend.h). This
  * computer has the internet it lacks: the page posts them to the Board, as
  * the handheld would have, and opens the form the handheld's code opens, its
- * ticket in the link, so the report has them. The handheld removes its copy
+ * ticket in the link, so the report has them. Both buttons get a pack made at
+ * that moment, the logs of now with the saved ones in it (src/hare.c), as the
+ * box can stay for days. The handheld removes its copy
  * once the Board has them. The new tab is opened on the press, before the
  * send, as a browser opens a tab only for a press. */
 let report = null;        /* /api/report: { on, link, board, bytes, when } */
 
+function clearReport() {
+	report = null;
+	$('report').hidden = true;
+	$('reportopen').hidden = true;
+	$('reportlink').removeAttribute('href');
+	$('reportmsg').textContent = '';
+}
+
 async function drawReport() {
+	const visit = gateVisit;
+	let next = null;
 	try {
-		report = await (await api('GET', '/api/report')).json();
+		next = await (await api('GET', '/api/report')).json();
 	} catch (err) {
-		if (err.message === 'unauthorized') throw err;
-		report = null;
+		if (err.message === 'unauthorized') return;
 	}
+	if (visit !== gateVisit) return;
+	report = next;
 	const on = !!(report && report.on);
 	$('report').hidden = !on;
 	if (!on) return;
@@ -703,6 +1454,7 @@ async function drawReport() {
 
 $('reportgo').addEventListener('click', async () => {
 	if (!report || !report.on) return;
+	const sendingReport = report;
 	const tab = window.open('about:blank', '_blank');
 	if (tab) tab.opener = null;
 	const say = (words) => { $('reportmsg').textContent = words; };
@@ -713,10 +1465,12 @@ $('reportgo').addEventListener('click', async () => {
 	let ticket = '';
 	try {
 		const pack = await (await api('GET', '/api/report/pack')).blob();
+		if (report !== sendingReport) { if (tab) tab.close(); return; }
 		$('reportfill').style.width = '45%';
 		const r = await fetch(report.board.replace(/\/$/, '') + '/tickets', {
 			method: 'POST', body: pack, headers: { 'Content-Type': 'application/gzip' }, mode: 'cors' });
 		const body = (await r.text()).trim();
+		if (report !== sendingReport) { if (tab) tab.close(); return; }
 		if (r.status === 201 && /^[a-z2-9]{10}$/.test(body)) ticket = body;
 		else {
 			if (tab) tab.close();
@@ -726,9 +1480,10 @@ $('reportgo').addEventListener('click', async () => {
 			return;
 		}
 	} catch (err) {
-		if (err.message === 'unauthorized') { if (tab) tab.close(); throw err; }
 		if (tab) tab.close();
-		say(t('report.offline'));
+		if (err.message === 'unauthorized' || report !== sendingReport) return;
+		/* The handheld could not make the pack: its words, not the Board's */
+		say(err.status ? err.message : t('report.offline'));
 		$('reportbar').hidden = true;
 		$('reportacts').hidden = false;
 		return;
@@ -740,8 +1495,8 @@ $('reportgo').addEventListener('click', async () => {
 	$('reportopen').hidden = false;
 	$('reportbar').hidden = true;
 	say(t('report.sent'));
-	try { await api('POST', '/api/report/sent'); } catch (err) { if (err.message === 'unauthorized') throw err; }
-	report = null;
+	try { await api('POST', '/api/report/sent'); } catch (_) { /* api handles expiry */ }
+	if (report === sendingReport) report = null;
 });
 
 const thumb = (path) => '/api/file?thumb=1&p=' + enc(path);
@@ -772,6 +1527,7 @@ function draw() {
 		/* Ctrl or Cmd with a press picks the row, Shift the rows from the
 		 * last one picked; while any is picked, a press on a row is a pick */
 		li.addEventListener('click', (ev) => {
+			if (ev.target.closest('.movie-play')) return;
 			const mod = ev.ctrlKey || ev.metaKey || ev.shiftKey;
 			if (!mod && !selected.size) return;
 			if (!selected.size && ev.target.closest('.iconbtn')) return;
@@ -791,7 +1547,10 @@ function draw() {
 		 * game's own folder's (a disc set's), a folder's pixel art, or a
 		 * file's mark. A game's is the one the shelf shows, its own or
 		 * EmulationStation's: the device names it (src/hare.c, game_art). */
-		if (e.dir && e.covers && e.covers.length > 1) {
+		const type = !e.dir && movieType(e.path);
+		if (type) {
+			li.append(movieButton(e.name, '/api/file?p=' + enc(e.path), type));
+		} else if (e.dir && e.covers && e.covers.length > 1) {
 			const g = document.createElement('span');
 			g.className = 'cover grid';
 			for (const p of e.covers.slice(0, 4)) g.append(img('', thumb(p)));
@@ -1072,7 +1831,7 @@ function pickNone() {
 }
 
 function drawPicked() {
-	const on = selected.size > 0 && !inSettings;
+	const on = selected.size > 0 && !inSettings && !aside();
 	$('list').classList.toggle('picking', on);
 	$('app').classList.toggle('picking', on);
 	for (const row of document.querySelectorAll('#list li.row')) {
@@ -1096,7 +1855,7 @@ $('selmove').onclick = () => moveTo([...selected]);
 $('seldel').onclick = () => delMany([...selected]);
 
 addEventListener('keydown', (ev) => {
-	if (ev.defaultPrevented || drag || inSettings || !$('dialog').hidden || !$('movedlg').hidden ||
+	if (ev.defaultPrevented || drag || inSettings || aside() || !$('dialog').hidden || !$('movedlg').hidden ||
 	    !$('menu').hidden || !$('app').offsetParent) return;
 	if (ev.target.closest && ev.target.closest('input, textarea, select')) return;
 	const mod = ev.ctrlKey || ev.metaKey;
@@ -1113,7 +1872,7 @@ addEventListener('keydown', (ev) => {
 });
 
 function dragDown(ev, e, li) {
-	if (ev.button !== 0 || ev.target.closest('.iconbtn') || drag) return;
+	if (ev.button !== 0 || ev.target.closest('.iconbtn, .movie-play') || drag) return;
 	heldTouch = false;
 	drag = { paths: selected.has(e.path) ? [...selected] : [e.path], name: e.name, entry: e,
 	         id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY,
@@ -1465,6 +2224,12 @@ function ask({ title, text = '', field = null, yes, no = t('cancel'), danger = f
 
 function closeDialog(v) {
 	if ($('dialog').hidden) return;
+	if (movieDialog) {
+		releaseMovie(movieDialog);
+		movieDialog = null;
+		$('dlgform').classList.remove('preview');
+		setTimeout(frameNext, 0);
+	}
 	$('dialog').hidden = true;
 	document.body.classList.remove('held');
 	const d = dlgDone;
@@ -1486,10 +2251,47 @@ async function rename(e) {
 	const to = await ask({ title: e.dir ? t('rename.folder') : t('rename.file'), field: e.name, yes: t('act.rename') });
 	if (!to || to === e.name) return;
 	try {
-		await api('POST', '/api/rename?p=' + enc(e.path) + '&to=' + enc(to));
-		toast(t('ops.renamed'));
-		await go(cwd, 'none');
-	} catch (err) { toast(err.message, true); }
+		const r = await within(4000, s => api('POST', '/api/rename?p=' + enc(e.path) + '&to=' + enc(to), undefined, s));
+		if (r.status === 202) await renameAsked(await r.text());
+		else toast(t('ops.renamed'));
+	} catch (err) {
+		/* no status: no answer, and the list says what is there */
+		toast(err.status ? err.message : t('ops.rename_unknown'), true);
+		if (err.status) return;
+	}
+	await go(cwd, 'none');
+}
+
+/* `ask` given up on after `ms`: a handheld on another screen answers nothing
+ * until it comes back to the page */
+async function within(ms, ask) {
+	const stop = new AbortController();
+	const timer = setTimeout(() => stop.abort(), ms);
+	try { return await ask(stop.signal); }
+	finally { clearTimeout(timer); }
+}
+
+/* A game's rename is the handheld's to do (202 and a number): asked for by
+ * that number until it is over. "Nothing was renamed" only when the handheld
+ * says so; with no word from it the page does not know, and the list it reads
+ * again shows the name there is */
+async function renameAsked(n) {
+	const until = Date.now() + 20000;
+	while (Date.now() < until) {
+		await new Promise(done => setTimeout(done, 500));
+		let state, said;
+		try {
+			const r = await within(4000, s => api('GET', '/api/renamed?n=' + n, undefined, s));
+			[state, said] = (await r.text()).split('\n');
+		} catch (err) {
+			if (err.status) break;
+			continue;
+		}
+		if (state === 'asked' || state === 'working') continue;
+		if (state === 'done') return toast(said || t('ops.renamed'), !!said);
+		return toast(state === 'refused' ? said : t('ops.rename_dropped'), true);
+	}
+	toast(t('ops.rename_unknown'), true);
 }
 
 /* A file, or an empty folder, is asked about by name. A folder with anything
@@ -1725,13 +2527,13 @@ async function followCard2(st) {
 		places();
 		crumbs();
 		/* Its folder open as it went: ROMs instead */
-		if (cwd && !rootOf(cwd) && !inSettings) go('', 'none').catch(() => {});
+		if (cwd && !rootOf(cwd) && !inSettings && !aside()) go('', 'none').catch(() => {});
 		return;
 	}
 	if (!place) return;
 	const out = !st.card2.in;
 	placeState(place.path, out, st.card2.why);
-	if (!onCard2(cwd) || inSettings) return;
+	if (!onCard2(cwd) || inSettings || aside()) return;
 	if (out && $('cardout').hidden) cardOut(cwd.split('/')[0], place.why, 'none');
 	else if (!out && !$('cardout').hidden) go(cwd, 'none').catch(() => {});
 }
@@ -2020,7 +2822,7 @@ function next() {
 			queue.length = 0; samples.length = 0; drawQueue();
 		} }, 2500);
 		drawQueue();
-		if (!inSettings) go(cwd, 'none').catch(() => {});
+		if (!inSettings && !aside()) go(cwd, 'none').catch(() => {});
 		drawArt();
 		drawRoom();
 		const refused = held ? [] : queue.filter((j) => j.taken);
@@ -2081,7 +2883,8 @@ const pausedJob = () => queue.find((j) => j.state === 'paused');
 const backJob = () => queue.find((j) => j.state === 'sending' && j.back &&
 	performance.now() - j.back < RESUME.back);
 
-/* What the handheld has of the file: { have, done }; or an Error -
+/* What the handheld has of the file: { have, done, taken? }, `taken` the words
+ * it would refuse the file with, when the name has one; or an Error -
  * 'unauthorized' (it forgot this browser), 'old' (a handheld that cannot go
  * on with a file), one with a status for a refusal in its words, and any
  * other for no answer at all */
@@ -2133,6 +2936,7 @@ async function begin(job) {
 		return;
 	}
 	if (st.done) return finish(job);
+	if (st.taken) { job.taken = true; return fail(job, st.taken); }
 	send(job, st.have);
 }
 
@@ -2267,6 +3071,8 @@ async function askAgain(job) {
 		job.xhr = null;
 		x.abort();
 	}
+	/* The answer that did not arrive may have been this one */
+	if (st.taken) { job.taken = true; return fail(job, st.taken); }
 	job.back = performance.now();
 	send(job, st.have);
 }
@@ -2654,7 +3460,7 @@ function dragUI(on) {
 
 addEventListener('dragenter', (e) => {
 	e.preventDefault();
-	if (++dragDepth === 1 && !$('app').hidden && !inSettings) dragUI(true);
+	if (++dragDepth === 1 && !$('app').hidden && !inSettings && !aside()) dragUI(true);
 });
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; dragUI(false); } });
@@ -2664,7 +3470,7 @@ addEventListener('drop', (e) => {
 	dragUI(false);
 	/* Settings has no folder to drop into: the update's own zone takes its
 	 * files, and a drop anywhere else there is nothing */
-	if (!$('app').hidden && !inSettings) dropped(e.dataTransfer);
+	if (!$('app').hidden && !inSettings && !aside()) dropped(e.dataTransfer);
 });
 
 
@@ -2944,7 +3750,7 @@ async function getCovers() {
 		lastRun = sentences(t('art.last_stopped', err.message), failNote(fails));
 	} finally {
 		artBusy = false;
-		if (!inSettings) go(cwd, 'none').catch(() => {});
+		if (!inSettings && !aside()) go(cwd, 'none').catch(() => {});
 		drawArt();
 	}
 }
@@ -3037,7 +3843,8 @@ const RELEASES = 'https://api.github.com/repos/tarikbc/ZyperOS/releases/latest';
 const RELEASE_LIST = 'https://api.github.com/repos/tarikbc/ZyperOS/releases?per_page=30';
 let upd = null;           /* the handheld: /api/update */
 let rel = null;           /* GitHub's newest: { version, notes, assets: name -> { size, url } } */
-let relWhy = '';          /* why there is none */
+let pickedVersion = '';   /* release of the selected files, not of the last page shown */
+let updateDraw = 0;       /* only the latest request may paint its answer */
 const upFiles = new Map();  /* name -> the File dropped for it */
 let upBusy = '';          /* what the page is doing for the update now */
 let upPct = 0, upLeft = '';
@@ -3053,20 +3860,22 @@ function vcmp(a, b) {
 	return pa.localeCompare(pb, undefined, { numeric: true });
 }
 
-async function newest() {
-	if (rel || relWhy) return;
+function releaseError(r) {
+	if (r.status === 403 || r.status === 429) return t('gh.limit');
+	return t('gh.answered_stop', r.status);
+}
+
+async function newest(d) {
 	try {
 		/* window.ZYPEROS_RELEASES: another answer, for tools/portal-check.py */
 		const r = await fetch(window.ZYPEROS_RELEASES || RELEASES, { headers: { Accept: 'application/vnd.github+json' } });
-		if (r.status === 404) { relWhy = t('update.no_release'); return; }
-		if (r.status === 403 || r.status === 429) { relWhy = t('gh.limit'); return; }
-		if (!r.ok) { relWhy = t('gh.answered_stop', r.status); return; }
-		rel = relOf(await r.json());
+		if (!r.ok) return { why: r.status === 404 ? t('update.no_release') : releaseError(r) };
+		const stable = relOf(await r.json());
+		if (d.channel !== 'test') return { release: stable };
+		return await newestTest(stable, d);
 	} catch (e) {
-		relWhy = t('update.no_github');
-		return;
+		return { why: t('update.no_github') };
 	}
-	if (upd && upd.channel === 'test') rel = await newestTest(rel);
 }
 
 function relOf(j) {
@@ -3078,35 +3887,52 @@ function relOf(j) {
 /* The Test channel's pick (update/channel.c's rule): a published
  * pre-release tagged v<a.b.c>-rc.<n> with this handheld's list, the newest,
  * when newer than the latest release; never a draft, a test card or a kit.
- * No list to read: the latest release, as on Stable */
-async function newestTest(stable) {
+ * With no list, a newer stable release is still useful. An older or
+ * equal one cannot tell a tester that the handheld is up to date. */
+async function newestTest(stable, d) {
+	/* A fallback can help now, but a later look must ask for candidates again. */
+	const failed = why => offersUpdate(stable, d)
+		? { release: { ...stable, fallback: true } } : { why };
 	try {
 		const r = await fetch(window.ZYPEROS_RELEASE_LIST || RELEASE_LIST, { headers: { Accept: 'application/vnd.github+json' } });
-		if (!r.ok) return stable;
-		const list = 'ZyperOS-' + upd.device + '-update.txt';
+		if (!r.ok) return failed(releaseError(r));
+		const releases = await r.json();
+		if (!Array.isArray(releases)) return failed(t('update.no_github'));
 		let rc = null;
-		for (const j of await r.json()) {
+		for (const j of releases) {
 			if (j.draft || !j.prerelease || !/^v\d+\.\d+\.\d+-rc\.\d+$/.test(j.tag_name || '')) continue;
-			if (!(j.assets || []).some((a) => a.name === list)) continue;
 			const c = relOf(j);
+			if (!needed(c, d).length) continue;
 			if (!rc || vcmp(c.version, rc.version) > 0) rc = c;
 		}
-		return rc && vcmp(rc.version, stable.version) > 0 ? rc : stable;
+		return { release: rc && vcmp(rc.version, stable.version) > 0 ? rc : stable };
 	} catch (e) {
-		return stable;
+		return failed(t('update.no_github'));
 	}
 }
 
 /* The files this handheld needs from the newest release: the folder's list
  * and pack, and on a card with two system slots the system's too, when the
  * release has them */
-function needed() {
-	if (!rel || !upd) return [];
-	const v = rel.version, d = upd.device;
-	const want = ['ZyperOS-' + d + '-update.txt', 'ZyperOS-v' + v + '-' + d + '-update.zpk'];
-	const sys = ['ZyperOS-' + d + '-system.txt', 'ZyperOS-v' + v + '-' + d + '-system.zpk'];
-	if (upd.slots && sys.every((n) => rel.assets[n])) want.push(...sys);
-	return want.filter((n) => rel.assets[n]);
+function updatePair(device, version, kind) {
+	return ['ZyperOS-' + device + '-' + kind + '.txt', 'ZyperOS-v' + version + '-' + device + '-' + kind + '.zpk'];
+}
+
+function needed(r = rel, d = upd) {
+	if (!r || !d) return [];
+	const pair = kind => updatePair(d.device, r.version, kind);
+	const present = name => r.assets[name];
+	const folder = pair('update');
+	if (!folder.every(present)) return [];
+	const system = pair('system');
+	return d.slots && system.every(present) ? folder.concat(system) : folder;
+}
+
+/* The same check for Stable, Test and a failed Test list. An older system
+ * only counts if this release actually has both files for its slot. */
+function offersUpdate(r, d, files = needed(r, d)) {
+	return files.length > 0 && (vcmp(r.version, d.installed) > 0 ||
+		(files.length === 4 && vcmp(r.version, d.system || '0') > 0));
 }
 
 const el = (tag, cls, text) => {
@@ -3141,14 +3967,28 @@ const WORK = { checking: t('update.work_checking'), copying: t('update.work_copy
                downloading: t('update.work_unpacking'), verifying: t('update.work_verifying'),
                installing: t('update.work_installing') };
 
-async function drawUpdate() {
+async function drawUpdate(refresh = true) {
+	const draw = ++updateDraw;
 	let d;
 	try {
 		const r = await fetch('/api/update', { credentials: 'same-origin', cache: 'no-store' });
+		if (draw !== updateDraw) return;
 		if (r.status === 401) { showGate('Session ended. Enter the PIN again.'); return; }
 		if (!r.ok) { $('update').hidden = true; return; }   /* not on this page: over Wi-Fi */
 		d = await r.json();
 	} catch (e) { return; }
+	return showUpdate(d, draw, refresh);
+}
+
+/* A poll during a transfer and a visit to Settings can each be the first
+ * to see a different handheld or channel. Compare before replacing upd. */
+async function showUpdate(d, draw, refresh) {
+	if (draw !== updateDraw) return;
+	if (upd && (d.channel !== upd.channel || d.device !== upd.device || d.on !== upd.on ||
+	            d.installed !== upd.installed || d.system !== upd.system || d.slots !== upd.slots)) {
+		rel = null;
+		clearUpdateFiles();
+	}
 	upd = d;
 	$('update').hidden = false;
 	const body = $('updbody');
@@ -3197,20 +4037,28 @@ async function drawUpdate() {
 	               stopped: t('update.stopped') };
 	if (upBusy === 'done' && said[d.state]) nodes.push(flag(said[d.state], d.state === 'error'));
 
-	await newest();
-	if (!rel) {
-		nodes.push(el('p', '', relWhy || t('update.looking')));
-		nodes.push(dropZone([]));
-		body.replaceChildren(...nodes);
-		return;
+	if (!rel || (refresh && rel.fallback)) {
+		body.replaceChildren(...nodes, el('p', '', t('update.looking')));
+		const result = await newest(d);
+		if (draw !== updateDraw) return;
+		rel = result.release || null;
+		if (!rel) {
+			body.replaceChildren(...nodes, el('p', '', result.why), dropZone([]));
+			return;
+		}
 	}
 	const want = needed();
+	/* A list has no version in its name. Once matched, it can only travel
+	 * with that release. A failed lookup says nothing about the selection. */
+	if ((pickedVersion && pickedVersion !== rel.version) ||
+	    [...upFiles.keys()].some(name => !want.includes(name))) clearUpdateFiles();
+	if (upFiles.size) pickedVersion = rel.version;
 	if (!want.length) {
 		nodes.push(el('p', '', t('update.none_for', rel.version)));
 		body.replaceChildren(...nodes);
 		return;
 	}
-	if (vcmp(rel.version, d.installed) <= 0 && !(d.slots && vcmp(rel.version, d.system || '0') > 0)) {
+	if (!offersUpdate(rel, d, want)) {
 		nodes.push(el('p', '', t('update.newest', d.installed)));
 		body.replaceChildren(...nodes);
 		return;
@@ -3254,9 +4102,20 @@ function upLinks(want) {
 function dropZone(want) {
 	const z = el('div', 'dz');
 	const list = el('div', 'files');
-	for (const n of want) list.append(el('span', upFiles.has(n) ? 'have' : '', (upFiles.has(n) ? '✓ ' : '') + n));
-	if (!want.length) list.append(el('span', '', t('update.files', 'ZyperOS-' + (upd ? upd.device : 'pixel2') + '-update.txt')));
+	for (const n of want.length ? want : upFiles.keys())
+		list.append(el('span', upFiles.has(n) ? 'have' : '', (upFiles.has(n) ? '✓ ' : '') + n));
+	if (!want.length && !upFiles.size) list.append(el('span', '', t('update.files', 'ZyperOS-' + upd.device + '-update.txt')));
 	z.append(list, btn(t('update.choose'), 'pri', () => $('updpicker').click()));
+	if (!want.length) z.append(btn(t('queue.retry'), '', () => drawUpdate()));
+	else if (want.every(n => upFiles.has(n))) {
+		/* Files picked during an outage can now be checked against the
+		 * release. A refresh alone must never start an installation. */
+		const send = btn(t('tool.upload'), 'pri', async () => {
+			send.disabled = true;
+			try { await upSend(want); } finally { send.disabled = false; }
+		});
+		z.append(send);
+	}
 	z.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); z.classList.add('over'); });
 	z.addEventListener('dragleave', () => z.classList.remove('over'));
 	z.addEventListener('drop', (e) => {
@@ -3271,21 +4130,46 @@ function dropZone(want) {
 }
 $('updpicker').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; upTake(f); };
 
-/* Files dropped or chosen: kept by name, and sent once all are here. A file
- * with another name is not one of the update's, and the handheld would
- * refuse it, so it is refused here first. */
+function clearUpdateFiles() {
+	upFiles.clear();
+	pickedVersion = '';
+}
+
+/* Before the release is known, a list names only the handheld. A pack
+ * also names its version. Return null for anything else. */
+function offlineUpdateVersion(name) {
+	const m = /^ZyperOS-v(\d+\.\d+\.\d+(?:-rc\.\d+)?)-/.exec(name);
+	const version = m ? m[1] : '';
+	if (version.includes('-') && upd.channel !== 'test') return null;
+	for (const kind of upd.slots ? ['update', 'system'] : ['update']) {
+		const [list, pack] = updatePair(upd.device, version, kind);
+		if (name === list || (version && name === pack)) return version;
+	}
+	return null;
+}
+
 function upTake(files) {
+	if (!upd || !upd.on || upd.running || upd.state === 'ready' || upBusy === 'send' || upBusy === 'wait') return;
 	const want = needed();
-	const odd = [];
+	const picked = new Map(), odd = [];
+	let version = '';
 	for (const f of files) {
 		/* A browser that saved a second copy as "name (1).zpk" */
 		const name = f.name.replace(/ \(\d+\)(\.[a-z]+)$/, '$1');
-		if (want.length ? want.includes(name) : /^ZyperOS-.*\.(txt|zpk)$/.test(name)) upFiles.set(name, f);
-		else odd.push(f.name);
+		const v = rel ? (want.includes(name) ? rel.version : null) : offlineUpdateVersion(name);
+		if (v === null || (version && v && version !== v)) { odd.push(f.name); continue; }
+		if (v) version = v;
+		picked.set(name, f);
 	}
-	if (odd.length) toast(t('update.odd', odd.join(t('sep.list'))), true);
-	if (rel && want.length && want.every((n) => upFiles.has(n))) upSend(want);
-	else drawUpdate();
+	/* Never pair a replacement list with the old pack if its replacement
+	 * pack was refused. Validate the whole batch before changing anything. */
+	if (odd.length) { toast(t('update.odd', odd.join(t('sep.list'))), true); return; }
+	if (!picked.size) return;
+	if (version && pickedVersion && version !== pickedVersion) clearUpdateFiles();
+	if (version) pickedVersion = version;
+	for (const [name, file] of picked) upFiles.set(name, file);
+	if (rel && offersUpdate(rel, upd, want) && want.every(n => upFiles.has(n))) return upSend(want);
+	return drawUpdate(false);
 }
 
 /* One file to the handheld, with its progress */
@@ -3302,18 +4186,26 @@ function upPut(name, file, progress) {
 	});
 }
 
+/* A changed target discards rel, even if its version number is the same. */
+function requireOffer(offer) {
+	if (rel !== offer) throw new Error(t('update.stopped'));
+}
+
 async function upSend(want) {
-	if (upBusy === 'send') return;
+	if (!rel || upBusy === 'send' || upBusy === 'wait') return;
+	const offer = rel;
+	upBusy = 'send';
+	++updateDraw;   /* discard any earlier release lookup still in flight */
 	/* Room for them on the card, first */
 	const total = want.reduce((n, f) => n + upFiles.get(f).size, 0);
 	try {
 		const st = await state();
 		if (st.free >= 0 && usable(st) < total) {
+			upBusy = '';
 			toast(t('update.no_room', human(total), human(usable(st))), true);
 			return;
 		}
-	} catch (e) { if (e.message === 'unauthorized') return; }
-	upBusy = 'send';
+	} catch (e) { if (e.message === 'unauthorized') { upBusy = ''; return; } }
 	samples.length = 0;
 	let done = 0;
 	const tick = (at) => {
@@ -3327,21 +4219,24 @@ async function upSend(want) {
 	};
 	try {
 		for (const n of want) {
+			requireOffer(offer);
+			const file = upFiles.get(n);
 			tick.last = 0;
 			sample(true);
-			await upPut(n, upFiles.get(n), tick);
-			done += upFiles.get(n).size;
+			await upPut(n, file, tick);
+			done += file.size;
 		}
 		/* The handheld checks them as a release, then installs */
+		requireOffer(offer);
 		upBusy = 'wait';
 		await api('POST', '/api/update/check');
-		await upSettle();
-		if (upd && upd.state === 'available') {
-			upBusy = 'wait';
+		const checked = await upSettle(offer);
+		requireOffer(offer);
+		if (checked.state === 'available') {
 			await api('POST', '/api/update/install');
-			await upSettle();
+			await upSettle(offer);
 		}
-		upFiles.clear();
+		clearUpdateFiles();
 	} catch (err) {
 		if (err.message !== 'unauthorized') toast(err.message, true);
 	}
@@ -3351,18 +4246,23 @@ async function upSend(want) {
 
 /* Until the update program is done with what it was asked: its lock held, or
  * its status not yet moved past what it said before it started */
-async function upSettle() {
+async function upSettle(offer) {
 	const since = upd ? upd.time : 0;
 	for (let i = 0; i < 3600; i++) {
 		await new Promise((ok) => setTimeout(ok, 1000));
+		requireOffer(offer);
+		const draw = ++updateDraw;
 		const r = await fetch('/api/update', { credentials: 'same-origin', cache: 'no-store' });
 		if (!r.ok) throw new Error(t('update.no_answer'));
-		upd = await r.json();
-		drawUpdate();
-		if (!upd.running && upd.time !== since && !WORK[upd.state]) return;
-		if (i >= 15 && !upd.running && upd.time === since)
+		const d = await r.json();
+		if (draw !== updateDraw) continue;
+		await showUpdate(d, draw, false);
+		requireOffer(offer);
+		if (!d.running && d.time !== since && !WORK[d.state]) return d;
+		if (i >= 15 && !d.running && d.time === since)
 			throw new Error(t('update.not_started'));
 	}
+	throw new Error(t('update.no_answer'));
 }
 
 /* While the handheld works on it, its bar follows */
@@ -3419,20 +4319,16 @@ function toast(msg, bad, action) {
 /* A reload should not always mean re-entering the PIN: the cookie may still be
  * good. Ask for the roots, and only show the gate if that is refused. */
 (async () => {
-	let refused = false;
+	const visit = gateVisit;
+	const r = await fetch('/api/list', { credentials: 'same-origin' }).catch(() => null);
+	/* Only the first gate owns this reply. The PIN may have opened the
+	 * page already, even if a later expiry has put up a new gate. */
+	if (visit !== gateVisit || $('gate').hidden) return;
+	if (!r || !r.ok) return showGate('', true);   /* keep any digits already typed */
 	try {
-		const r = await fetch('/api/list', { credentials: 'same-origin' });
-		if (!r.ok) { refused = true; throw new Error(); }
-		$('gate').hidden = true;
-		$('app').hidden = false;
-		await start();
+		await enterApp();
 	} catch (e) {
 		/* An expired session has put the gate up already, with its words */
-		if (e.message === 'unauthorized') return;
-		/* The gate has been up since the page came, and the PIN may be half
-		 * typed already: it stays. A PIN typed and let in before the handheld
-		 * answered has taken the page past the gate, and is not asked again. */
-		if (refused) { if (!$('gate').hidden) showGate('', true); }
-		else showGate('');
+		if (visit === gateVisit && e.message !== 'unauthorized') showGate('');
 	}
 })();

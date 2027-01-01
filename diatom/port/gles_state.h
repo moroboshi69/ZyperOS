@@ -71,6 +71,7 @@ static bool             g_blanking;
 static const char      *g_capture_path;     /* a capture asked for, and its answer */
 static bool             g_capture_ok;
 static bool             g_presented;        /* anything presented since the last stop */
+static volatile bool    g_on_glass;         /* ...and on the panel (diatom_port_on_glass) */
 
 /* Startup handshake: the EGL context belongs to the thread, so the thread
  * builds it and init waits to hear whether that worked. */
@@ -91,7 +92,7 @@ static bool   g_prog_failed[DIATOM_FILTER_COUNT];
  * so a frame at 100% draws with the program above and nothing more. */
 static GLuint g_prog_soft[DIATOM_FILTER_COUNT];
 static bool   g_soft_failed[DIATOM_FILTER_COUNT];
-static GLuint g_frame_tex, g_overlay_tex, g_osdbar_tex, g_hud_tex;
+static GLuint g_frame_tex, g_overlay_tex, g_osdbar_tex, g_hud_tex, g_rec_tex;
 /* The Border (diatom_port_border): the host's picture, copied, uploaded on
  * the presenting thread when it moved, drawn under the game while on. Under
  * g_mx, as the overlay is. */
@@ -133,6 +134,8 @@ static GLuint     g_gpu_read_fb;                 /* gpu_read's, for any slot */
 static int        g_gpu_attached = -1;           /* the slot whose texture g_gpu_fb holds */
 static EGLSyncKHR g_gpu_done[MAILBOX_FRAMES];    /* under g_mx */
 static int        g_gpu_w, g_gpu_h;
+static int        g_gpu_tex_w[MAILBOX_FRAMES], g_gpu_tex_h[MAILBOX_FRAMES];  /* each slot's, now */
+static GLenum     g_gpu_depth_fmt;
 static bool       g_gpu_top_down;                /* the core draws its first row at the top */
 static int        g_gpu_drawing = -1;            /* the slot the core draws into; under g_mx */
 static int        g_gpu_last = -1;               /* the slot of the last GPU frame presented */

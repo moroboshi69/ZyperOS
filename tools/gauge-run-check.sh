@@ -193,6 +193,13 @@ setting "$NEW one=off"; hup
 both 0 0 "and Off again: dark at once"
 stop
 both 0 0 "Off, stopped: it leaves both dark"
+# Every light dark, said to the gauge before this one (the launcher's file,
+# src/sidelights.h's SIDE_LIGHTS_DARK_FILE)
+: > "$R/run/gauge-dark"; printf x > "$B/brightness"; setting "$NEW"; start
+both 0 0 "started again while every light is dark: dark"
+rm "$R/run/gauge-dark"; echo "dark off" > "$R/run/gauge"
+both 0 1 "told dark off: the blue again"
+stop
 
 echo "a Y3506's tree: the blue alone named, the red not known to light"
 none; tree led-low-color blue; dark; setting "$NEW"; rm "$T/sys/dc/online"; start

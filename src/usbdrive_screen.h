@@ -4,15 +4,15 @@
 
 /* The cable's screens: MENU > USB Drive's page (plastron's usbdrive,
  * DESIGN.md 11.18) and the drawing it shares with File Transfer's moving
- * page, the questions a plug asks (Computer Connected, What did you plug
- * in?, USB Accessories' offer), its log, and the replug notice. The code is
+ * page, the word on a computer (Computer Connected), the questions a plug
+ * asks (What did you plug in?, USB Accessories' offer), its log, and the replug notice. The code is
  * src/usbdrive_screen.c. */
 #include "app.h"
 #include "ds/page.h"
 #include "panel.h"
 #include "usbdrive_pics.h"   /* the pictures' size, and a unit's place on them */
 
-enum { UD_CONNECTED, UD_FINISHING, UD_FAILED, UD_CONFIRM, UD_FRAMES };
+enum { UD_CONNECTED, UD_FINISHING, UD_FAILED, UD_CONFIRM, UD_HELD, UD_FRAMES };
 
 #define UD_TILE_W    DS_PAGE_TILE_W                             /* 472 */
 
@@ -36,7 +36,7 @@ typedef struct { int pad, mark, speed, total, bar; } ud_rows;
 /* Something on the USB port wants power and gives none (usbpower.h): a
  * DAC, a Wi-Fi adapter, a keyboard, a computer whose port took the sink
  * side, or a phone, which the handheld cannot tell apart without feeding it.
- * Asked once per plug over the shelf, as Computer Connected is (DESIGN.md
+ * Asked once per plug over the shelf, as a question that comes by itself is (DESIGN.md
  * 11.36): three tiles, USB Accessory, Computer and Phone, starting on
  * Computer, so a quick A or B never feeds a computer. USB Accessory asks
  * usbrole for host for this plug (it says yes only while no power comes
@@ -67,15 +67,12 @@ typedef struct {
 } replug_state;
 
 /* What main.c uses of it; each is described where it is defined */
-extern bool shot_usb_drive;
 extern const ud_rows UD_PAGE;
 extern int shot_usbdrive_vals;
 extern bool shot_drive_two;
 extern const int UP_MARK[UP_TILES];
 extern unsigned g_power_ask;
 extern replug_state g_replug;
-int usb_ask_tiles(menu_row tiles[4], int what[4], int marks[4], bool dev);
-int usb_ask_rows(menu_row rows[7], int n, const char *ssh_ip, char *line, size_t ln);
 int ud_total(unsigned long long b, int *tok, int max);
 int ud_rate(unsigned long long b, int *tok, int max);
 void ud_tile(SDL_Renderer *r, const SDL_Rect *q, const ud_rows *at, bool in, bool active,
@@ -93,20 +90,32 @@ bool usb_drive_second(void);
  * card slot */
 void usb_drive_start(void);
 /* Flash Drive (DESIGN.md 11.18): its pictures saved, ZyperOS leaves and
- * launch.sh starts plastron's usbdrive; from Computer Connected's tile, and
+ * launch.sh starts plastron's usbdrive; from the USB cable's list, and
  * on a port that is a host by default from File Transfer's question */
 void usb_drive(app *a);
 /* Whether File Transfer over the cable asks Web Portal or Flash Drive
  * (usbport_xfer_ask), on this image */
 bool usb_xfer_ask(bool cable, bool met, bool configured);
 bool usb_drive_atlas(app *a, const char *raw, const char *txt, FILE *shot);
-void usb_ask(app *a);
 int usb_power_rows(menu_row rows[UP_TILES + 1]);
 void usb_offer_show(app *a);
 void phone_link_follow(void);
 void power_follow(void);
+/* A computer on the cable (DESIGN.md 11.18): the handheld charges, nothing
+ * opens, and a toast says it once per plug, with what the cable does and,
+ * where `key`, the button that opens Quick Settings, whose USB Cable tile has
+ * the other choices. From each loop of the launcher's own screens, and never
+ * over a game: usb_computer_look alone, in the dark, lets the link go and
+ * leaves the word for the lit screen. */
+void usb_computer_look(void);
+void usb_computer_say(app *a, bool key);
+/* What the cable does by itself, the toast's second line: "" on a port that
+ * does not charge (usb_cable_charges) */
+const char *usb_computer_line(void);
+/* The toast itself, `line` under its news */
+void usb_computer_toast(const char *line, bool key);
 /* What a plug on the USB port asks, from any screen that waits on the
- * player (the shelf, MP4's): a computer's question, once per plug, and
+ * player (the shelf, MP4's): nothing for a computer (usb_computer_say), and
  * "What did you plug in?" for something that wants power, a USB DAC
  * among them (2026-11-24: a DAC plugged in while MP4 played was never
  * asked about, so it stayed unpowered). True when one was asked: the

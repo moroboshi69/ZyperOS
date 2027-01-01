@@ -12,7 +12,8 @@
 #    a shell: / an overlay whose room is the tmpfs's (256 MB), a file written
 #    in / there and gone after, every other mount there with its type and
 #    options, /tmp the same folder, the working folder and the process kept
-#    (an exec, so launch.sh's PORT_PID and group stay the port's). Elsewhere,
+#    (an exec, so launch.sh's PORT_PID and group stay the port's), and a file
+#    in the folder of an iPhone's pairing not there. Elsewhere,
 #    or without the right to mount, it says it skipped.
 set -u
 cd "$(dirname "$0")/.."
@@ -45,6 +46,12 @@ grep -q '^PORT_ROOT=/usr/lib/zyperos/portroot$' $L &&
 	ok "launch.sh starts a port through it where the image has it" ||
 	bad "launch.sh's run_port does not start a port through /usr/lib/zyperos/portroot"
 
+grep -q '^#define PORTROOT_HIDDEN "/run/iphone"$' src/portroot.h &&
+	grep -q '^#define IPHONE_DIR  *PORTROOT_HIDDEN$' src/device/usbhost.c &&
+	grep -q 'hide(NEW PORTROOT_HIDDEN, PORTROOT_HIDDEN)' tools/portroot.c &&
+	ok "the folder a port finds empty is the one an iPhone's pairing goes to" ||
+	bad "an iPhone's pairing (src/device/usbhost.c) is not in the folder portroot hides"
+
 # 3.
 echo "portroot around a shell"
 ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -O1 -g -Isrc -o build-native/portroot \
@@ -73,11 +80,19 @@ else
 		$AS chmod 777 "$T"
 		$AS mkdir "$T/port folder"
 		mark=/portroot-check.$$
+		# An iPhone's pairing, made up, where this computer has no such folder
+		# and /run is a mount of its own
+		pairing=
+		if mounted /run && [ ! -e /run/iphone ]; then
+			$AS mkdir -m 0700 /run/iphone && $AS sh -c 'echo key > /run/iphone/check' && pairing=1
+		fi
 		# Outside first, as the port would be started: mounts but /, each
 		# "point type options"
 		# shellcheck disable=SC2016 # the shells' own $$, $1 and $5
 		inner='echo $$ > "$1/pid.in"; pwd > "$1/pwd"; stat -f -c "%T %b %S %a" / > "$1/statfs"
 			echo kept > '"$mark"' && cat '"$mark"' > "$1/wrote"
+			ls -A /run/iphone > "$1/iphone" 2>&1
+			echo no > /run/iphone/new 2> /dev/null && echo written >> "$1/iphone"
 			echo seen > /tmp/'"${T##*/}"'.tmp
 			awk '"'"'{ for (i = 7; $i != "-"; i++); print $5, $(i + 1), $6 }'"'"' /proc/self/mountinfo | sort > "$1/in"'
 		# shellcheck disable=SC2016
@@ -108,6 +123,18 @@ else
 			bad "a file written in /tmp in there is not in /tmp here"
 		fi
 		$AS rm -f "/tmp/${T##*/}.tmp"
+		if [ -z "$pairing" ]; then
+			echo "  skipped: no /run of its own here to put an iPhone's pairing in"
+		else
+			[ -f "$T/iphone" ] && [ ! -s "$T/iphone" ] &&
+				ok "an iPhone's pairing is not there: its folder is empty and takes no file" ||
+				bad "an iPhone's pairing in there: $(cat "$T/iphone" 2> /dev/null)"
+			[ "$($AS cat /run/iphone/check 2> /dev/null)" = key ] &&
+				ok "and it is still the system's own out here" ||
+				bad "the pairing is gone out here too"
+			$AS rm -f /run/iphone/check
+			$AS rmdir /run/iphone
+		fi
 		[ "$(cat "$T/pwd" 2> /dev/null)" = "$T/port folder" ] && ok "the working folder is kept" ||
 			bad "the working folder in there is '$(cat "$T/pwd" 2> /dev/null)', not '$T/port folder'"
 		[ -s "$T/pid.in" ] && [ "$(cat "$T/pid.in")" = "$(cat "$T/pid.out" 2> /dev/null)" ] &&

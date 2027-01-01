@@ -228,12 +228,54 @@ static void files(void)
 			pcm = buf ? uisound_wav(buf, n, &frames) : NULL;
 			snprintf(what, sizeof what, "%s reads, and is under a second", path);
 			ck(pcm && frames > 0 && frames < UIS_RATE, what);
+			if (pcm && (s == DS_SOUND_SHARE_JOIN || s == DS_SOUND_SHARE_LEAVE)) {
+				const int ms = s == DS_SOUND_SHARE_JOIN ? 220 : 240;
+				bool first = false, gap = false, second = false;
+
+				for (int i = 0; i < frames; i++) {
+					if (!pcm[i]) continue;
+					if (i < UIS_RATE * 92 / 1000) first = true;
+					else if (i < UIS_RATE / 10) gap = true;
+					else second = true;
+				}
+				ck(frames == UIS_RATE * ms / 1000 && first && !gap && second,
+				   "both viewer notes fit the border motion, with the second at 100 ms");
+			}
 			free(pcm);
 			free(buf);
 		}
 }
 
-/* The Screenshot hotkey's shutter (DESIGN.md 9 and 11.61): the one sound
+/* A toast's sound (DESIGN.md 9 and 11.7) */
+static void toasts(void)
+{
+	static const ds_sound WANT[] = { DS_SOUND_TOAST, DS_SOUND_TOAST_FAILED, DS_SOUND_TOAST_WARNING,
+	                                 DS_SOUND_ACHIEVEMENT };
+	uis_toasts l;
+	int k;
+
+	printf("a toast's sound:\n");
+	for (k = 0; k < 4; k++) {
+		const bool in_game = k == UIS_TOAST_FAILED || k == UIS_TOAST_ACHIEVEMENT;
+
+		l = (uis_toasts){ 0 };
+		ck(is(uisound_toast(&l, DS_VOICE_WOOD, k, false, false, 10), WANT[k], 1.0f), "each on the launcher's screens has its own");
+		l = (uis_toasts){ 0 };
+		ck(uisound_toast(&l, DS_VOICE_WOOD, k, true, false, 10).level == (in_game ? 1.0f : 0.0f),
+		   "over a game a failure and an achievement alone");
+		l = (uis_toasts){ 0 };
+		ck(uisound_toast(&l, UIS_OFF, k, in_game, false, 10).level == 0.0f, "none under UI Sounds Off");
+		ck(uisound_toast(&l, DS_VOICE_WOOD, k, in_game, true, 10).level == 0.0f, "none while MP4 is heard");
+		ck(uisound_toast(&l, DS_VOICE_WOOD, k, in_game, false, 10).level == 1.0f, "...and one kept silent does not silence the next");
+		ck(uisound_toast(&l, DS_VOICE_WOOD, k, in_game, false, 10 + UIS_TOAST_AGAIN_MS - 1).level == 0.0f, "the same again at once is not heard");
+		ck(uisound_toast(&l, DS_VOICE_WOOD, k, in_game, false, 10 + UIS_TOAST_AGAIN_MS).level == 1.0f, "...and later it is");
+	}
+	l = (uis_toasts){ 0 };
+	uisound_toast(&l, DS_VOICE_WOOD, UIS_TOAST_ACHIEVEMENT, true, false, 10);
+	ck(uisound_toast(&l, DS_VOICE_WOOD, UIS_TOAST_FAILED, true, false, 20).level == 1.0f, "a failure right after an achievement is heard");
+}
+
+/* The Screenshot hotkey's shutter (DESIGN.md 9 and 11.61): a sound
  * heard over a game, a shot's own, at its level under every voice and none
  * at Off; and the file it plays, in every voice the same short click. */
 static void shutter(void)
@@ -318,6 +360,7 @@ int main(void)
 	where();
 	files();
 	shutter();
+	toasts();
 	mix();
 	if (fails) { printf("\n%d interface sound check(s) failed\n", fails); return 1; }
 	printf("\nok: each press plays what DESIGN.md says, where it may be heard\n");

@@ -9,6 +9,7 @@
 #
 #   tools/qemu-run.sh start [-n NAME] [--window] [--sound] [--fresh] [--size 4G]
 #                           [--image DIR] [--no-test-rom] [--charger] [--uboot]
+#                           [--lan LAN]
 #   tools/qemu-run.sh ssh   [-n NAME] [COMMAND...]
 #   tools/qemu-run.sh shot  [-n NAME] [FILE.png]       (px2-shot, as a PNG)
 #   tools/qemu-run.sh dump  [-n NAME] [FILE.png]       (what QEMU's display shows)
@@ -30,7 +31,8 @@
 #                                                       into image/)
 #
 # NAME defaults to $ZYPEROS_QEMU_NAME, then "zyperos". The card copy and the
-# sockets live in $ZYPEROS_QEMU_HOME/NAME (~/Library/Caches/zyperos-qemu).
+# sockets live in $ZYPEROS_QEMU_HOME/NAME (~/Library/Caches/zyperos-qemu on a
+# Mac; on Linux $XDG_CACHE_HOME/zyperos-qemu, ~/.cache/zyperos-qemu with none).
 # The image comes from --image, $ZYPEROS_QEMU_IMAGE, plastron/out/qemu
 # beside this repository's main checkout, or $ZYPEROS_QEMU_HOME/image, a copy
 # kept for every checkout on the Mac.
@@ -88,12 +90,31 @@
 # measured 2026-11-19 on one card, a menu press took 111-258 ms to show on
 # TCG against 9-12 ms on hvf, and a held key moved it at 3 frames a second
 # against 75 (docs/qemu.md).
+#
+# On Linux. start, ssh, shot and stop are the same commands, for a machine
+# that tries an app in the VM with nobody at it. Without --uboot the CPU is
+# the computer's own through KVM where it can be (an aarch64 Linux whose
+# /dev/kvm this user may open), and QEMU's own (TCG) everywhere else: on
+# x86_64 always, since no hypervisor there runs an aarch64 guest. A start on
+# TCG is given the time --uboot's is. shot writes its PNG with python3
+# (tools/qemu/ppm-png.py) where there is no sips. It needs
+# qemu-system-aarch64 and qemu-img, ssh, scp and ssh-keygen, python3, and an
+# nc that takes -U (netcat-openbsd). --window, --sound and --charger with
+# --uboot are the Mac's.
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
-STATE_HOME=${ZYPEROS_QEMU_HOME:-$HOME/Library/Caches/zyperos-qemu}
+OS=$(uname -s)
+# The user's folder for what can be made again, as each system names it
+if [ "$OS" = Darwin ]; then
+	CACHE_HOME=$HOME/Library/Caches
+else
+	CACHE_HOME=${XDG_CACHE_HOME:-$HOME/.cache}
+fi
+STATE_HOME=${ZYPEROS_QEMU_HOME:-$CACHE_HOME/zyperos-qemu}
 NAME=${ZYPEROS_QEMU_NAME:-zyperos}
+STARTED=        # the QEMU this script has started itself (running)
 # The SSH key (see the top): the one for the VMs, made by the first start,
 # when there is no other
 VM_KEY=$STATE_HOME/ssh/zyperos_qemu
@@ -123,6 +144,30 @@ root_a() {
 
 die() { echo "qemu-run: $*" >&2; exit 1; }
 
+# A file's time and size, and its time in words: stat is BSD's on a Mac and
+# GNU's on Linux, and the two share no option
+if [ "$OS" = Darwin ]; then
+	file_stamp() { stat -f '%m %z' "$1"; }
+	file_when() { stat -f '%Sm' -t '%Y-%m-%d %H:%M' "$1"; }
+else
+	file_stamp() { stat -c '%Y %s' "$1"; }
+	file_when() { date -d "@$(stat -c '%Y' "$1")" '+%Y-%m-%d %H:%M'; }
+fi
+
+# The CPU the VM gets when QEMU starts the kernel itself: the computer's own,
+# through its hypervisor, where one runs an aarch64 guest (hvf on a Mac; KVM
+# on an aarch64 Linux whose /dev/kvm this user may open). Everywhere else
+# QEMU's own, TCG, which is several times slower (the top has the numbers).
+vm_cpu() {
+	if [ "$OS" = Darwin ]; then
+		echo "-accel hvf -cpu host"
+	elif [ "$(uname -m)" = aarch64 ] && [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+		echo "-accel kvm -cpu host"
+	else
+		echo "-accel tcg,thread=multi -cpu max"
+	fi
+}
+
 default_image() {
 	common=$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2> /dev/null) || common=$REPO/.git
 	beside=$(dirname "$(dirname "$common")")/plastron/out/qemu
@@ -137,13 +182,18 @@ vm_dir() { echo "$STATE_HOME/$NAME"; }
 
 # The number in qemu.pid outlives a VM that ended with the computer or by
 # itself, and may be any other program's by now: it counts while it is this
-# VM's QEMU, or this script about to become it
+# VM's QEMU, or this script about to become it. In the middle of an exec a
+# program has no words for ps yet (Linux says "[name]"), so the one this script
+# has started itself (STARTED) counts for as long as it has not ended
 running() {
 	pid=$(cat "$(vm_dir)/qemu.pid" 2> /dev/null) || return 1
 	case $(ps -ww -o command= -p "$pid" 2> /dev/null) in
 	*"ZyperOS ($NAME)"*|*qemu-run*) return 0 ;;
 	esac
-	return 1
+	[ "$pid" = "$STARTED" ] || return 1
+	case $(ps -o stat= -p "$pid" 2> /dev/null) in
+	""|*Z*) return 1 ;;
+	esac
 }
 
 port() { cat "$(vm_dir)/ssh.port" 2> /dev/null || die "no VM named $NAME (start it first)"; }
@@ -192,7 +242,7 @@ free_port() {
 prepare_card() {
 	dir=$(vm_dir)
 	img=$IMAGE/sdcard.img
-	stamp=$(stat -f '%m %z' "$img")
+	stamp=$(file_stamp "$img")
 	if [ -n "$FRESH" ] || [ ! -f "$dir/card.img" ]; then
 		rm -f "$dir/card.img" "$dir/image.stamp"
 		cp -c "$img" "$dir/card.img" 2> /dev/null || cp "$img" "$dir/card.img"
@@ -207,7 +257,7 @@ prepare_card() {
 		[ "$(root_a "$dir/card.img")" = "$1 $2" ] ||
 			die "$NAME's card has system slots of another size than this image's (root A $(root_a "$dir/card.img"), the image's $1 $2 in sectors): start it with --fresh, which makes a new card"
 		echo "qemu-run: a newer image: its system goes on $NAME's card, the games partition stays"
-		dd if="$img" of="$dir/card.img" bs=1m skip=$SYSTEM_START_MIB seek=$SYSTEM_START_MIB \
+		dd if="$img" of="$dir/card.img" bs=1048576 skip=$SYSTEM_START_MIB seek=$SYSTEM_START_MIB \
 			count=$((($1 + $2) / 2048 - SYSTEM_START_MIB)) conv=notrunc 2> /dev/null
 	fi
 	echo "$stamp" > "$dir/image.stamp"
@@ -268,8 +318,48 @@ power_on_reason() {
 	[ -n "$ok" ] || die "could not write the power-on reason onto $NAME's boot partition"
 }
 
+# A network of two VMs (start --lan LAN), for what two handhelds do with
+# one another on one Wi-Fi: each VM's second card sends its frames to the
+# other's as datagrams on this Mac's loopback (QEMU's dgram network), on a
+# pair of ports that are the LAN's name's, so the two VMs started with that
+# name are on it and nothing else is. Two, since a datagram has one other
+# end: QEMU's multicast network, which takes any number, carries nothing
+# between two QEMUs on a Mac's loopback (tried on QEMU 11.1, 2026-12-22).
+# The first VM of a LAN is 10.77.G.2 and the second 10.77.G.3, G the LAN's,
+# kept in each VM's folder so a later start has the same address. The card's second network interface
+# has no address of its own in the image (nothing there knows of it), so
+# start gives it one once SSH answers.
+lan_args() {
+	case $LAN in *[!A-Za-z0-9_-]*|'') die "start: --lan takes a name of letters, digits, - and _" ;; esac
+	lan_g=$(( $(printf %s "$LAN" | cksum | cut -d' ' -f1) % 200 + 20 ))
+	lan_base=$((27700 + lan_g * 2))
+	lan_dir=$STATE_HOME/.lan-$LAN
+	mkdir -p "$lan_dir"
+	lan_n=
+	[ -f "$dir/lan" ] && [ "$(sed -n 1p "$dir/lan")" = "$LAN" ] && lan_n=$(sed -n 2p "$dir/lan")
+	if [ -z "$lan_n" ]; then
+		lan_n=2
+		while [ -e "$lan_dir/$lan_n" ] && [ "$(cat "$lan_dir/$lan_n")" != "$NAME" ]; do lan_n=$((lan_n + 1)); done
+	fi
+	[ "$lan_n" -le 3 ] || die "start: the LAN $LAN has its two VMs ($(cat "$lan_dir/2"), $(cat "$lan_dir/3")): prune one, or name another LAN"
+	lan_port=$((lan_base + lan_n - 2))
+	lan_peer=$((lan_base + 3 - lan_n))
+	echo "$NAME" > "$lan_dir/$lan_n"
+	lan_addr=10.77.$lan_g.$lan_n
+	lan_mac=$(printf '52:54:00:77:%02x:%02x' "$lan_g" "$lan_n")
+	printf '%s\n%s\n%s\n' "$LAN" "$lan_n" "$lan_addr" > "$dir/lan"
+}
+
+# The LAN's interface is the one with the MAC start gave it, whatever the
+# kernel named it
+lan_up() {
+	vm_ssh "for i in /sys/class/net/*; do [ \"\$(cat \$i/address 2> /dev/null)\" = $lan_mac ] || continue; n=\${i##*/}; ip addr add $lan_addr/24 brd + dev \$n && ip link set \$n up && echo \$n; done" > "$dir/lan.if" 2> /dev/null
+	[ -s "$dir/lan.if" ] || die "$NAME's second network card did not come up (see $dir/qemu.log)"
+	echo "qemu-run: $NAME is $lan_addr on the LAN $LAN ($(cat "$dir/lan.if"))"
+}
+
 cmd_start() {
-	WINDOW= SOUND= FRESH= SIZE=4G IMAGE=${ZYPEROS_QEMU_IMAGE:-} TEST_ROM=1 NEW_CARD= CHARGER=
+	WINDOW= SOUND= FRESH= SIZE=4G IMAGE=${ZYPEROS_QEMU_IMAGE:-} TEST_ROM=1 NEW_CARD= CHARGER= LAN=
 	UBOOT=${ZYPEROS_QEMU_UBOOT:-}
 	while [ $# -gt 0 ]; do
 		case $1 in
@@ -281,6 +371,7 @@ cmd_start() {
 		--no-test-rom) TEST_ROM= ;;
 		--charger) CHARGER=1 ;;
 		--uboot) UBOOT=1 ;;
+		--lan) LAN=$2; shift ;;
 		*) die "start: unknown option $1" ;;
 		esac
 		shift
@@ -288,7 +379,8 @@ cmd_start() {
 	[ -n "$IMAGE" ] || IMAGE=$(default_image)
 	[ -f "$IMAGE/sdcard.img" ] && [ -f "$IMAGE/Image" ] ||
 		die "no sdcard.img and Image in $IMAGE: 'tools/qemu-run.sh fetch' downloads the latest release's, 'make qemu' in plastron builds one, or pass --image DIR"
-	command -v qemu-system-aarch64 > /dev/null || die "no qemu-system-aarch64: brew install qemu"
+	command -v qemu-system-aarch64 > /dev/null ||
+		die "no qemu-system-aarch64: brew install qemu on a Mac, sudo apt install qemu-system-arm qemu-utils on Debian or Ubuntu"
 	if [ ! -f "$KEY" ] && [ "$KEY" = "$VM_KEY" ]; then
 		mkdir -p "$(dirname "$KEY")"
 		chmod 700 "$(dirname "$KEY")"
@@ -344,6 +436,17 @@ cmd_start() {
 	else
 		audio="-audiodev none,id=snd"
 	fi
+	# --lan LAN: a second network card, on a network the VMs started with
+	# the same LAN share and nothing else is on, as two handhelds on one
+	# Wi-Fi are (lan_args, lan_up above). The first card stays what it is:
+	# SSH and the web port from this Mac, and the way out.
+	lan=
+	if [ -n "$LAN" ]; then
+		lan_args
+		lan="-netdev dgram,id=lan,local.type=inet,local.host=127.0.0.1,local.port=$lan_port,remote.type=inet,remote.host=127.0.0.1,remote.port=$lan_peer -device virtio-net-pci,netdev=lan,mac=$lan_mac"
+	else
+		rm -f "$dir/lan"
+	fi
 	# The last run's console kept beside this one's, for a shutdown or a
 	# crash looked at after the fact
 	[ -f "$dir/serial.log" ] && mv -f "$dir/serial.log" "$dir/serial.log.1"
@@ -355,8 +458,9 @@ cmd_start() {
 	# shellcheck disable=SC2086
 	# How it starts, as the positional arguments (the -append line has spaces).
 	# --uboot: through U-Boot on QEMU's own CPU (TCG), the card's own
-	# boot.scr and its slots; else the image's kernel, slot A, on hvf (the top
-	# says why, and what each costs)
+	# boot.scr and its slots; else the image's kernel, slot A, on the
+	# computer's own CPU where a hypervisor gives it (vm_cpu; the top says
+	# why, and what each costs)
 	if [ -n "$UBOOT" ]; then
 		set -- -accel tcg,thread=multi -cpu max -bios "$dir/u-boot.bin"
 		accel=
@@ -365,7 +469,13 @@ cmd_start() {
 	else
 		set -- -kernel "$dir/Image" \
 			-append "root=/dev/vda2 rootfstype=squashfs ro rootwait console=ttyAMA0 panic=30$charge_arg"
-		accel="-accel hvf -cpu host"
+		accel=$(vm_cpu)
+		case $accel in
+		*tcg*)
+			WAIT=900
+			echo "qemu-run: no hypervisor here for an aarch64 guest: $NAME runs on TCG, several times slower"
+			;;
+		esac
 	fi
 	nohup qemu-system-aarch64 \
 		-name "ZyperOS ($NAME)" \
@@ -375,6 +485,7 @@ cmd_start() {
 		-device virtio-blk-pci,drive=card \
 		-netdev user,id=net,hostfwd=tcp:127.0.0.1:$p-:22,hostfwd=tcp:127.0.0.1:$web-:80 \
 		-device virtio-net-pci,netdev=net \
+		$lan \
 		-device virtio-gpu-pci,xres=640,yres=480 \
 		-device virtio-keyboard-pci \
 		$audio -device virtio-sound-pci,audiodev=snd,streams=1 \
@@ -389,9 +500,11 @@ cmd_start() {
 		-vnc unix:"$dir/vnc.sock" \
 		-monitor none -parallel none \
 		$display > "$dir/qemu.log" 2>&1 &
-	echo $! > "$dir/qemu.pid"
+	STARTED=$!
+	echo "$STARTED" > "$dir/qemu.pid"
 	echo "qemu-run: $NAME booting (SSH on 127.0.0.1:$p, serial log $dir/serial.log)"
 	wait_ssh
+	[ -n "$LAN" ] && lan_up
 	wait_zyperos
 	if [ -n "$NEW_CARD" ] && [ -n "$TEST_ROM" ]; then
 		python3 "$HERE/qemu/make-test-nes.py" "$dir/test.nes"
@@ -406,7 +519,12 @@ cmd_shot() {
 	out=${1:-$(vm_dir)/shot.png}
 	vm_ssh 'px2-shot /tmp/qemu-shot.ppm > /dev/null' || die "px2-shot failed"
 	vm_scp "root@127.0.0.1:/tmp/qemu-shot.ppm" "$(vm_dir)/shot.ppm"
-	sips -s format png "$(vm_dir)/shot.ppm" --out "$out" > /dev/null || die "couldn't make $out"
+	# sips is the Mac's own; elsewhere python3 writes the PNG
+	if command -v sips > /dev/null 2>&1; then
+		sips -s format png "$(vm_dir)/shot.ppm" --out "$out" > /dev/null || die "couldn't make $out"
+	else
+		python3 "$HERE/qemu/ppm-png.py" "$(vm_dir)/shot.ppm" "$out" || die "couldn't make $out"
+	fi
 	echo "$out"
 }
 
@@ -465,7 +583,7 @@ vm_size() { du -sh "$1" 2> /dev/null | awk '{ print $1 }'; }
 # When anything in a VM's folder last changed: a start, or the card written
 last_used() {
 	newest=$(ls -t "$1" | head -1)
-	stat -f '%Sm' -t '%Y-%m-%d %H:%M' "$1/$newest"
+	file_when "$1/$newest"
 }
 
 stopped_vms() {
@@ -628,6 +746,7 @@ info)
 	echo "vnc     $dir/vnc.sock"
 	echo "display $(cat "$dir/display" 2> /dev/null || echo vnc) (the simulator's way to the screen: dbus, through qmp.sock, or vnc)"
 	echo "qemu    $dir/qemu.log"
+	[ -f "$dir/lan" ] && echo "lan     $(sed -n 1p "$dir/lan"): $(sed -n 3p "$dir/lan") (start --lan: the VMs with this name reach one another there)"
 	;;
 *) die "unknown command $CMD (start ssh shot dump input open quit status sim roms deploy stop kill list info prune fetch)" ;;
 esac

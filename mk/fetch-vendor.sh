@@ -78,32 +78,31 @@ fetch_core() { # name sha256
 #   mednafen_pce_fast  Beetle PCE Fast v1.31.0.0 (no commit in the binary)
 #   mednafen_ngp       Beetle NeoPop v1.29.0.0 a50d5ac
 #
-# Snes9x 2010 and Genesis Plus GX were two more of them (7db129b and b7e79b3)
-# until 2026-11-16, when both moved to the buildbot's build of that day, each
-# file as its zip holds it, for fixes upstream had made since:
+# Snes9x 2010 was one more of them (7db129b) until 2026-11-16, when it moved to
+# the buildbot's build of that day, the file as its zip holds it, for a fix
+# upstream had made since:
 #
 #   snes9x2010       Snes9x 2010 1.52.4 fe690dd    a9a50ce: the NEON additive
 #                    colour math was not capped at the master brightness, so
 #                    fades went too bright (Axelay's sky band). This tree also
 #                    has a PPU render thread (snes9x_2010_threaded_ppu), off by
 #                    default; ZyperOS sets nothing, so it stays off.
-#   genesis_plus_gx  Genesis Plus GX v1.7.4 b9c2316   29ba0a8: the 68k's VRAM
-#                    reads in Mode 4 (Master System, Game Gear, SG-1000)
-#                    regressed; f726723: 68k delays on Z80 accesses to its
-#                    bus, reverted (Soldiers of Fortune's title screen,
-#                    Animaniacs' intro).
 #
-# Both write the same states the builds before them wrote: neither changed the
-# save side (Snes9x 2010's snapshot.c fields, Genesis Plus GX's state.c and
-# every *_context_save), so Diatom takes an old build's states for them
-# (STATE_TWINS in diatom/src/save.c).
+# It writes the same states the build before it wrote (its snapshot.c fields),
+# so Diatom takes an old build's states for it (STATE_READS in
+# diatom/src/save.c).
+#
+# genesis_plus_gx IS NOT FETCHED any more: mk/build-small-cores.sh builds the
+# commit the buildbot's was pinned at, with the repair of its state loading
+# (mk/patches/genesis_plus_gx-load-tiles.patch).
 fetch_core fceumm            94203b0be9c3a28acb32f2086415a01f20ab0e3b035a8fce5f079e64048d7123
 fetch_core snes9x2010        bdd5af86a9f7cc6191a929e2eb70625fc710aa918239f57dfd3dcd52857c1c55
 # mgba IS NOT FETCHED: it is built, like the other cores the comments below
 # name. Run
 # mk/build-mgba-bridge.sh instead; it builds this exact commit plus upstream's
 # own fix for a crash the buildbot core still has, and two more of upstream's
-# fixes (the GBA's FIFO DMA sound, a save state's RTC data).
+# fixes (the GBA's FIFO DMA sound, a save state's RTC data), and
+# mk/patches/mgba-same-save.patch.
 #
 #   fetch_core mgba            abde7a0764f08fa0cc2c7d3d9a29b9d1245a9f3b7df0e7a594b74df642ee53c6
 #
@@ -115,9 +114,9 @@ fetch_core snes9x2010        bdd5af86a9f7cc6191a929e2eb70625fc710aa918239f57dfd3
 #
 # RESTORE THE LINE ABOVE AND DELETE THE BRIDGE the day that fork syncs, with
 # the buildbot's file in a new cores release (mk/release-cores.sh). The
-# official binary will contain exactly the change we are carrying.
+# official binary will contain upstream's changes we are carrying, not our
+# patch: run mk/mgba-save-check.sh on it first.
 # mk/build-mgba-bridge.sh says what to re-verify when swapping back.
-fetch_core genesis_plus_gx   88e03c9f590bbfbf70808c136922a3d4518f7d1df78dca8fe9b640fc2c48c70c
 # Unlike the other binaries, Beetle PCE Fast's carries no commit. Its source is
 # beetle-pce-fast-libretro bebe2b13a840fbfd45cb501f5cd0efe01bdb1735: built from
 # that commit with the buildbot's setup (Ubuntu 20.04, GCC
@@ -179,13 +178,14 @@ fetch_core neocd             684caf31de3f1efe3c7fa583d0d5db61ce00097c6e8311fa34d
 
 # The PlayStation, PCSX-ReARMed (libretro/pcsx_rearmed 7b0e8f8, which ZyperOS
 # shipped up to 1.0.5 as the buildbot built it, 07cb263f...), IS NOT FETCHED
-# since 1.0.6: mk/build-pcsx-rearmed.sh builds it from the same commit with
-# the buildbot's toolchain and its patches, mk/patches/pcsx_rearmed-* (a game
+# since 1.0.6: mk/build-pcsx-rearmed.sh builds it (e18c574 now) with the
+# buildbot's toolchain and its patches, mk/patches/pcsx_rearmed-* (a game
 # saw a new memory card after every start from its auto state; one with no save
 # yet got the last game's card; the frameskip on "auto" lost pictures; a
-# playlist had eight discs at most). Wants a
-# BIOS in Bios/, scph5501.bin for US discs, which systems.cfg names as the
-# shelf's disc bios.
+# playlist had eight discs at most; a .pbp could start on its second disc; a
+# reset after a change of disc could end in a black screen). Wants a BIOS in
+# Bios/, scph5501.bin for US discs, which systems.cfg names as the shelf's disc
+# bios.
 
 # DSperate, the Nintendo DS shelf's libretro core, is not on the buildbot at
 # all: mk/build-dsperate.sh builds it, pinned by sha256 like these.
@@ -197,6 +197,13 @@ fetch_core neocd             684caf31de3f1efe3c7fa583d0d5db61ce00097c6e8311fa34d
 # snes9x2010 above, which stays the default), IS NOT FETCHED either:
 # mk/build-small-cores.sh builds it from a pinned commit and pins its sha256,
 # as it does gambatte. Its license row is in THIRD-PARTY-LICENSES.md.
+
+# snes9x_beehive, genesis_plus_gx_beehive, mednafen_supergrafx_beehive and
+# yabasanshiro_beehive, the Beehive forks on the SNES, Genesis, Sega CD,
+# TurboGrafx-16 and Saturn shelves (Beehive packs, .hive), ARE NOT
+# FETCHED either: mk/build-small-cores.sh (the Saturn's,
+# mk/build-yabasanshiro-beehive.sh) builds each from a pinned commit of its
+# fork and pins its sha256. Their license rows are in THIRD-PARTY-LICENSES.md.
 
 # gpsp, the Game Boy Advance shelf's second core (libretro's gpSP, beside
 # mgba above, which stays the default), IS NOT FETCHED either: the
@@ -231,6 +238,33 @@ fetch_core pokemini          38b87e0912697ce6c2a1fde11c2c12ef2d807e2e26c462f4c64
 fetch_core bluemsx           cb6a7d33d93a23e4089f5cf3d44406b6e45dadc2d0ba429fa7157012d2ac301b
 fetch_core opera             6d849ed4e515663601a4518f1dbe66a9af9cb82f9e8d7a7bcf73042d8e0947f2
 fetch_core mame2003_plus     81c74e5f1497ba2380706112675c122f8d909272bb99540e0752fe8e2e86a269
+
+# blueMSX's databases and its three C-BIOS machines, from its own tree at the
+# commit the core above is built from: git checks every object by its hash, so
+# the commit names all of it. The core falls back to a C-BIOS machine for a
+# cartridge when the machine it chose is not in Bios/Machines (libretro.c,
+# retro_load_game), so an MSX2 cartridge starts with no BIOS brought. Those
+# paths and no others: the same tree's Machines/Shared Roms holds the BIOS of
+# real MSX computers, which is their makers' and never ships with ZyperOS
+# (mk/payload.sh refuses it). A new core's commit goes here too, and
+# mk/msx-bios-check.sh then plays a cartridge on both.
+MSX_PIN=e3086eb5d36d77fa11704cf53dc176686e70127d
+if [ "$(cat "$VENDOR/bluemsx/.pin" 2> /dev/null)" = "$MSX_PIN" ]; then
+	echo "  ok      blueMSX's C-BIOS machines"
+else
+	rm -rf "$DL/bluemsx" "$DL/msx"
+	git init -q "$DL/bluemsx"
+	git -C "$DL/bluemsx" remote add origin https://github.com/libretro/blueMSX-libretro
+	git -C "$DL/bluemsx" fetch -q --depth 1 --filter=blob:none origin "$MSX_PIN"
+	git -C "$DL/bluemsx" archive -o "$DL/bluemsx.tar" "$MSX_PIN:system/bluemsx" Databases \
+		"Machines/MSX - C-BIOS" "Machines/MSX2 - C-BIOS" "Machines/MSX2+ - C-BIOS"
+	mkdir "$DL/msx"
+	tar -C "$DL/msx" -xf "$DL/bluemsx.tar"
+	echo "$MSX_PIN" > "$DL/msx/.pin"
+	rm -rf "$VENDOR/bluemsx"
+	cp -R "$DL/msx" "$VENDOR/bluemsx"
+	echo "  fetched blueMSX's C-BIOS machines"
+fi
 
 echo "vendor/cores ready:"
 ls "$VENDOR/cores"

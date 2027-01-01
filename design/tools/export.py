@@ -43,6 +43,9 @@ size a page shows it at, in CSS pixels:
                      head needs their 32 cells to look like Zyper
   things/NAME.png    design/pixel/things with the cell of outline round them,
                      3 px a cell: the blog's steps of an item (board-art.py)
+  asks/NAME.png      design/pixel/asks with the cell of outline round them,
+                     3 px a cell: what an app asks for, 42 px as the
+                     launcher's rows show them on the smallest panel
 
 Glyphs, toys and stations are one-color art: they take the color of the text round them
 (design/pixel/README.md). Their PNG is a mask, black where a cell is ink and
@@ -92,8 +95,8 @@ WEB_SCALES = (1, 2, 3)
 WEB_LOCKUP = {"n": 17, "cpx": 2, "pad": 3, "width": 162}
 # The word alone as big as in that lockup
 WORD_H = 31
-# Pixels a cell at 1x, and whether the cell of outline goes round it
-SPRITES = {"glyphs": (1, False), "toys": (2, False), "stations": (2, False), "ranks": (2, True), "things": (3, True)}
+# Pixels a cell at 1x; the cell of outline goes round colored art (px.OUTLINED)
+SPRITES = {"glyphs": 1, "toys": 2, "stations": 2, "ranks": 2, "things": 3, "asks": 3}
 MASK = "#000000"
 ART = {"lockup": "brand/lockup.png", "lockup-light": "brand/lockup-light.png",
        "lineup": "illustrations/lineup.png", "favorites": "systems/original/animations/FAVORITES-still.png"}
@@ -120,10 +123,10 @@ def outputs():
         yield "web/" + named("wordmark", s), G.png_word(WORD_H, s)
     for name, src in ART.items():
         yield "web/art/%s.webp" % name, Image.open(ROOT / "design" / src).convert("RGBA")
-    for folder, (cell, outline) in SPRITES.items():
+    for folder, cell in SPRITES.items():
         for txt in sorted((px.PIXEL / folder).glob("*.txt")):
             rows = px.load("%s/%s" % (folder, txt.stem))
-            if outline:
+            if folder in px.OUTLINED:
                 rows = px.outlined(rows)
             for s in WEB_SCALES:
                 yield "web/%s/%s" % (folder, named(txt.stem, s)), px.png(rows, cell * s, MASK)

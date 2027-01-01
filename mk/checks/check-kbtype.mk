@@ -3,7 +3,7 @@ CHECKS += check-kbtype
 #| `keymap_text_button`), under the address sanitizer: printable ASCII alone kept, in order, a
 #| character of two or three bytes dropped whole, the queue's room never passed, takes of any size
 #| oldest first, the moved text's place wiped; while it types, its letters, digits and symbols no
-#| button, Enter, Backspace, Escape and Left and Right the keyboard's done, delete, cancel and cursor
+#| button, Enter, Backspace, Escape, Tab and Left and Right the keyboard's done, delete, cancel, show and cursor
 
 check-kbtype: build-native/kbtype-check
 	@./build-native/kbtype-check

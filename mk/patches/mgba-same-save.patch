@@ -1,0 +1,95 @@
+--- a/src/gb/core.c
++++ b/src/gb/core.c
+@@ -1234,13 +1234,47 @@
+ 	}
+ 	*sram = view;
+ 	return size;
++}
++
++// ZyperOS: whether the save memory a state holds is what the save file holds.
++// If it is, nothing needs masking: the game goes on in the real save, and what
++// it writes is there at once. If it is not, the state's stays masked until the
++// game has written and paused, and a write from before the load is no write of
++// this game's: what it wrote is in the real save already.
++// (Clearing that mark at each load is right where a state is loaded because the
++// player asked. A frontend that loads one every frame, for run-ahead or rewind,
++// would clear it each time, and no write would ever come back.)
++// Only the save memory itself counts, not what stands behind it (a clock), and
++// a state with less of it is not the same.
++static bool _GBSavedataSame(struct GB* gb, const void* sram, size_t size) {
++	uint8_t buffer[2048];
++	size_t at = 0;
++	struct VFile* vf = gb->sramRealVf;
++	if (!vf || !gb->sramSize || size < gb->sramSize || vf->seek(vf, 0, SEEK_SET) != 0) {
++		return false;
++	}
++	while (at < gb->sramSize) {
++		size_t n = gb->sramSize - at < sizeof(buffer) ? gb->sramSize - at : sizeof(buffer);
++		if (vf->read(vf, buffer, n) != (ssize_t) n || memcmp(buffer, (const uint8_t*) sram + at, n)) {
++			return false;
++		}
++		at += n;
++	}
++	return true;
+ }
+ 
+ static bool _GBCoreSavedataRestore(struct mCore* core, const void* sram, size_t size, bool writeback) {
+ 	struct GB* gb = core->board;
+ 	if (!writeback) {
+ 		struct VFile* vf = VFileMemChunk(sram, size);
++		bool same = _GBSavedataSame(gb, sram, size);
+ 		GBSavedataMask(gb, vf, true);
++		if (same) {
++			gb->sramMaskWriteback = false;
++			GBSavedataUnmask(gb);
++		} else {
++			gb->sramDirty = 0;
++		}
+ 		return true;
+ 	}
+ 	struct VFile* vf = gb->sramVf;
+--- a/src/gba/core.c
++++ b/src/gba/core.c
+@@ -1490,6 +1490,25 @@
+ 	return size;
+ }
+ 
++// ZyperOS: as _GBSavedataSame in src/gb/core.c. A state of another size than
++// the save's type has is not the same.
++static bool _GBASavedataSame(struct GBASavedata* savedata, const void* sram, size_t size) {
++	uint8_t buffer[2048];
++	size_t at = 0;
++	struct VFile* vf = savedata->realVf;
++	if (!vf || !size || size != GBASavedataSize(savedata) || vf->seek(vf, 0, SEEK_SET) != 0) {
++		return false;
++	}
++	while (at < size) {
++		size_t n = size - at < sizeof(buffer) ? size - at : sizeof(buffer);
++		if (vf->read(vf, buffer, n) != (ssize_t) n || memcmp(buffer, (const uint8_t*) sram + at, n)) {
++			return false;
++		}
++		at += n;
++	}
++	return true;
++}
++
+ static bool _GBACoreSavedataRestore(struct mCore* core, const void* sram, size_t size, bool writeback) {
+ 	struct VFile* vf = VFileMemChunk(sram, size);
+ 	if (!vf) {
+@@ -1501,7 +1520,15 @@
+ 		success = GBASavedataLoad(&gba->memory.savedata, vf);
+ 		vf->close(vf);
+ 	} else {
+-		GBASavedataMask(&gba->memory.savedata, vf, true);
++		struct GBASavedata* savedata = &gba->memory.savedata;
++		bool same = _GBASavedataSame(savedata, sram, size);
++		GBASavedataMask(savedata, vf, true);
++		if (same) {
++			savedata->maskWriteback = false;
++			GBASavedataUnmask(savedata);
++		} else {
++			savedata->dirty = 0;
++		}
+ 	}
+ 	return success;
+ }

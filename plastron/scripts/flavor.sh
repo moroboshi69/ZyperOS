@@ -11,6 +11,10 @@
 #              PROPRIETARY.txt); NAME where not given
 #   SOC        its SoC family, where a script does one family's work (the
 #              A133's kernel, built outside Buildroot): a133, rk3326
+#   KERNEL     a kernel built outside Buildroot: the make target that builds
+#              it, and its folder in the volume; none where Buildroot does
+#   KERNEL_INPUTS  what that kernel is built from, each a path under plastron/
+#              (scripts/kernel-inputs.sh)
 #   DEFCONFIG  configs/<this>, the system's Buildroot config
 #   FRAGMENTS  the config fragments merged over it, in order, each a file
 #              under buildroot/board/
@@ -25,7 +29,7 @@
 #              docs/updates.md, "The kernel's form")
 #   IMAGE_NEEDS  programs a release's image must carry, under its root
 #
-# Sourced by build.sh, release.sh and build-brick-kernel.sh in the
+# Sourced by build.sh, release.sh and the kernels' build scripts in the
 # container, where the boards are /src/buildroot/board, and by ZyperOS's
 # tools/release.sh with PLASTRON_BOARDS set. ZyperOS's make
 # check-plastron-flavors holds every file to its defconfig and fragments.
@@ -51,4 +55,17 @@ flavor_of_device() {
 # flavor_get FILE KEY: its value, empty when the file does not say it
 flavor_get() {
 	sed -n "s/^$2=//p" "$1"
+}
+
+# flavor_lib32 CONFIG: armhf PanVK requires an explicit request in the parent image.
+# The gl32 bridge implements OpenGL ES alone and has no 32-bit Mesa driver.
+flavor_lib32() {
+	if grep -q '^BR2_PACKAGE_LIB32_GL32=y' "$1"; then
+		echo lib32gl
+	elif grep -qx 'BR2_PACKAGE_LIB32_PANVK=y' "$1" &&
+	     grep -qx 'BR2_PACKAGE_MESA3D_PX2_PANVK=y' "$1"; then
+		echo lib32vk
+	else
+		echo lib32
+	fi
 }

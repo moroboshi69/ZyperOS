@@ -30,9 +30,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The suite in ten parts at once, one Ubuntu runner each (make check with
-  # CHECK_SHARD=I/10, tools/check-run.py --shard), check-i18n-shots shooting a
-  # tenth of its screens in each. Every part runs to its end whatever
+  # The suite in twenty parts at once, one Ubuntu runner each (make check with
+  # CHECK_SHARD=I/20, tools/check-run.py --shard), check-i18n-shots shooting its
+  # own share of the screens in each. Every part runs to its end whatever
   # another does, so one push says every failure. It ran on
   # macOS until 2026-12-03, four macos-15 runners that often waited longer
   # in the queue than the suite takes (on main, 40 minutes queued, then
@@ -41,15 +41,15 @@ jobs:
   # runs this job's make line in Docker, runs the whole suite at once.
   #
   # On main, on a pull request from a fork and by hand (docs/building.md),
-  # not on this repository's own pull requests: the ten parts are 214 of a
-  # push's 235 minutes, the account runs 20 jobs at once, and pushes asked for
+  # not on this repository's own pull requests: the parts were 214 of a
+  # push's 235 minutes with ten of them, the account runs 20 jobs at once, and pushes asked for
   # four times what that gives (2026-12-24), so no run came to its end. The
   # merge train runs the suite in Ubuntu before main moves, on arm64 where it
   # runs on an Apple silicon Mac: the handhelds' kind, not this runner's
   # x86_64, which is what the x86_64 part below is for. A fork whose
   # repository is gone counts as a fork. No name: of its own: GitHub shows a
   # skipped job's with its ${{ }} as written, and the parts are
-  # "check-linux (1)" to "(10)" without one.
+  # "check-linux (1)" to "(20)" without one.
   check-linux:
     if: >-
       github.event.action != 'closed' &&
@@ -59,14 +59,17 @@ jobs:
     # check-i18n-shots is most of a part, and grows with every handheld,
     # language and screen: four parts took 21 to 25 minutes on 2026-12-03 and
     # over 45 by 2026-12-16 (docs/building.md says when to add a part). Eight
-    # took 22 to 35 on 2026-12-23, by how fast a runner they got.
+    # took 22 to 35 on 2026-12-23, by how fast a runner they got. Six of ten
+    # ran past their 38 minutes on 2026-12-27, and of sixteen the first, with
+    # English of every screen, was the last to end at 37 on 2026-12-29. Of
+    # eighteen the first ran past its 38 in three runs of main (2026-12-31).
     # apt-get takes from 23 s to almost 6 minutes (over ten on some runners,
     # 2026-11-19)
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -75,11 +78,11 @@ jobs:
       # .dtbo is dtc's build of its .dts); Chrome for the portal and the
       # play page is the runner's own (tools/readme-shots.py finds
       # google-chrome)
-      - name: SDL2, SQLite, xz, ALSA, curl, OpenSSL, BusyBox, dtc and the GPU headers (check-diatom-ports) for the host launcher, Diatom and the checks
+      - name: SDL2, FFmpeg (check-zyvideo), SQLite, xz, ALSA, curl, OpenSSL, BusyBox, dtc and the GPU headers (check-diatom-ports) for the host launcher, Diatom and the checks
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq pkg-config libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev \
-            libsqlite3-dev liblzma-dev zlib1g-dev libasound2-dev libcurl4-openssl-dev libssl-dev \
+            libavcodec-dev libswscale-dev libsqlite3-dev liblzma-dev zlib1g-dev libasound2-dev libcurl4-openssl-dev libssl-dev \
             busybox device-tree-compiler libegl-dev libgles-dev libgbm-dev libdrm-dev
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -89,13 +92,23 @@ jobs:
       - name: Pillow for the image checks
         run: python -m pip install --require-hashes -r .github/ci-requirements.txt
 
+      # check-docs-tutorial runs the SDK of the release that the tutorial
+      # names, out of its tag, and the checkout above has no tags
+      - name: The release the tutorial names
+        run: |
+          tag=$(sed -n 's/^git clone .*--branch \([^ ]*\) .*/\1/p' sdk/docs/start.md)
+          [ -z "$tag" ] || git fetch --depth 1 origin "refs/tags/$tag:refs/tags/$tag" || echo "no tag $tag yet: the check decides"
+
       # A limit of its own, under the job's: a step that runs out of time
       # fails, and the logs below are kept, where a job that does is
-      # cancelled, and they were not
-      - name: make check, part ${{ matrix.shard }} of 10
-        timeout-minutes: 38
+      # cancelled, and they were not. It is what part 18 needs on a slow
+      # runner: 24 minutes of check-i18n-shots, then check-site-p2, which
+      # measures real time and so starts only once the rest have ended, for 12
+      # and more (2027-01-01: stopped at 38 in it, with no check red)
+      - name: make check, part ${{ matrix.shard }} of 20
+        timeout-minutes: 50
         env:
-          CHECK_SHARD: ${{ matrix.shard }}/10
+          CHECK_SHARD: ${{ matrix.shard }}/20
         run: make check
 
       - name: Keep the logs
@@ -110,14 +123,32 @@ jobs:
   # built with GCC, Diatom's own checks (its bounds, pixel and loading ones),
   # and every check built with the address or undefined behavior sanitizer,
   # which find what the size of a type, a char's sign or a read past a buffer
-  # does here and not on arm64. About 8 minutes, 5 of them check-diatom
-  # (2026-12-23).
+  # does here and not on arm64. Three parts, one runner each: check-sync measures
+  # real time and so runs alone, once every other check of its run has ended.
+  # Behind check-diatom's ten to twelve minutes that made one part of 16 minutes
+  # on a fast runner, and on a slow one its 18 ran out in the second the last
+  # check passed (2026-12-29). Diatom's own checks alone ran past them two days
+  # later: Rewind's and the recorder's, half of that time, have a part now.
   x86_64:
     if: >-
       github.event_name == 'pull_request' && github.event.action != 'closed' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: diatom
+            checks: check-diatom
+          - part: rewind
+            checks: check-diatom-rewind check-diatom-rec
+          - part: sync
+            checks: >-
+              check-sync check-fuzz check-cableid check-clients check-keyhints
+              check-lstick check-macfiles check-mdns check-pace check-pathat
+              check-phonelink check-sppad check-stickpad check-udcpeer
+              check-usbdrive check-usblog check-usbpower check-usbrole
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -126,17 +157,15 @@ jobs:
 
       - name: make check, the ones where the processor counts
         timeout-minutes: 18
-        run: >-
-          make check CHECKS="check-diatom check-fuzz check-cableid check-clients
-          check-keyhints check-lstick check-macfiles check-mdns check-pace check-pathat
-          check-phonelink check-sppad check-stickpad check-sync check-udcpeer
-          check-usbdrive check-usblog check-usbpower check-usbrole"
+        env:
+          PART_CHECKS: ${{ matrix.checks }}
+        run: make check CHECKS="$PART_CHECKS"
 
       - name: Keep the logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: check-logs-x86_64
+          name: check-logs-x86_64-${{ matrix.part }}
           path: build-native/check-logs/
 
   # The suite's one line on a pull request, green only when every Linux part

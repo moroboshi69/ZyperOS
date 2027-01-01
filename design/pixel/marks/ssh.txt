@@ -1,0 +1,17 @@
+# SSH: a terminal with its prompt and cursor, as glyphs/term on 16 cells.
+................
+................
+XXXXXXXXXXXXXXXX
+XXXXXXXXXXXXXXXX
+XX............XX
+XX.XX.........XX
+XX..XX........XX
+XX...XX.......XX
+XX..XX........XX
+XX.XX...XXXX..XX
+XX............XX
+XX............XX
+XXXXXXXXXXXXXXXX
+xxxxxxxxxxxxxxxx
+................
+................

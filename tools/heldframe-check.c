@@ -19,6 +19,7 @@
 
 #include <SDL.h>
 #include <errno.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -70,7 +71,20 @@ static int           shown;
 static void wdog_feed(void) { }
 static void plat_grab_frame(SDL_Renderer *r, const plat_under *u) { (void)r; (void)u; }
 static void plat_overlay_present(SDL_Renderer *r) { (void)r; }
-static void take_from_splash(void) { }
+static bool take_from_splash(void) { return true; }
+/* The first home out of the kernel's frame buffer (tools/kernelfb-check.c) */
+static bool kernelfb_black(void) { return true; }
+/* The first picture's own way to the screen, before the display is taken
+ * (plat_soft_begin): never on here, soft_ren stays NULL */
+static SDL_Renderer *soft_ren __attribute__((unused));
+static struct { uint32_t pitch, w, h; uint64_t size; } pic_buf __attribute__((unused));
+static pthread_t     video_thread __attribute__((unused));
+static bool          video_thread_known __attribute__((unused));
+static void pic_whole(void) { }
+static void soft_present(void) { }
+static void soft_let_go(void) { }
+static void soft_forget(void) { }
+static void start_early_mark(const char *name) { (void)name; }
 static void signal_splash(int sig) { (void)sig; }
 static bool take_back(unsigned max_ms, int *err) { return displayback_master(3, max_ms, err) >= 0; }
 static void show_screen(void)

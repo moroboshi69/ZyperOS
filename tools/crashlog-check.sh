@@ -42,7 +42,7 @@ run() {
 	if [ "$on_source" = ask ]; then unset RK817_ON; else export RK817_ON="$on_source"; fi
 	PSTORE=$T/pstore RCU_PANIC=$T/rcu RUN_REPORT=$T/run-report CRASH_DIR=$T/logs CRASH_KEEP=3 \
 		LASTBOOT=$T/lastboot ZYSTART=$T/card/.plastron/starting.txt CMDLINE=$T/cmdline \
-		ZYSTART_SYNC_PID=$T/sync-pid KMSG=$T/kmsg sh "$CRASHLOG" > "$T/out" 2>&1
+		ZYSTART_SYNC_PID=$T/sync-pid KMSG=$T/kmsg CRASHLOG_DONE=$T/done sh "$CRASHLOG" > "$T/out" 2>&1
 	# the marker's sync, in crashlog's background, done before the next step
 	if [ -s "$T/sync-pid" ]; then
 		while kill -0 "$(cat "$T/sync-pid")" 2> /dev/null; do sleep 0.05; done
@@ -156,7 +156,7 @@ echo "the launcher's own crash (crashlog --launcher, src/crashrec.h)"
 fresh
 printf 'crash: SIGSEGV (code 1) at 0x10 in thread zyperos, pid 812, ZyperOS 1.1.1\ncrash: backtrace, each frame the binary and its offset (addr2line -e with this build):\n/mnt/SDCARD/ZyperOS/zyperos(+0x8a1c4)[0x5585e8a1c4]\r\n/lib/libc.so.6(+0x2773c)[0x7f9a12773c]\n' > "$T/record"
 launcher() {
-	PSTORE=$T/pstore RCU_PANIC=$T/rcu RUN_REPORT=$T/run-report CRASH_DIR=$T/logs CRASH_KEEP=3 \
+	PSTORE=$T/pstore RCU_PANIC=$T/rcu RUN_REPORT=$T/run-report CRASH_DIR=$T/logs CRASH_KEEP=3 CRASHLOG_DONE=$T/done \
 		sh "$CRASHLOG" --launcher "$T/record" > "$T/out" 2>&1
 }
 launcher
@@ -281,6 +281,17 @@ usb_reset "a reset as it comes up a second time" wifi=usb \
 usb_reset "a reset with no adapter" "" '[    9.000000] rk817: battery 87\n'
 usb_reset "the launcher's own watchdog as it comes up" "" \
 	"$UP"'[  121.000000] zyperos: watchdog: the loop has not come round for 60 s: the screen off, an emergency sync, and a restart\n'
+# Its Bluetooth says the same with lines of its own, beside Wi-Fi's
+BT='[    6.100000] bluetooth: a USB adapter comes up\n'
+bt_reset() {
+	usb_reset "$1" "$2" "$4"
+	got=$(sed -n '/^bt=/p' "$T/lastboot")
+	[ "$got" = "$3" ] && ok "$1: ${3:-no bt=}" || bad "$1: '$got', wanted '$3'"
+}
+bt_reset "Bluetooth, as it comes up" "" bt=usb "$BT"
+bt_reset "Bluetooth, up for its time" "" "" "$BT"'[   36.100000] bluetooth: a USB adapter up for 30 s\n'
+bt_reset "Bluetooth, turned off" "" "" "$BT"'[   12.000000] bluetooth: a USB adapter goes down\n'
+bt_reset "both as they come up" wifi=usb bt=usb "$UP$BT"
 fresh
 printf '<0>[    4.9] Kernel panic - not syncing: Fatal exception\n' > "$T/pstore/dmesg-ramoops-0"
 printf "[    4.451000] zyperos: first frame at 4.451 s\n$UP" > "$T/pstore/console-ramoops-0"

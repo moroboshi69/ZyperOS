@@ -14,6 +14,7 @@
 #include "profile.h"
 #include "brick_input.h"
 #include "pixel2_input.h"
+#include "rk3326_rate.h"
 
 /* The Brick's controls (brick_buttons.h: F1 and F2 for brightness), drawn as
  * the borrowed handheld prints them, the Pixel 2's: SELECT and START round
@@ -69,10 +70,13 @@ const device_profile device_profile_desktop = {
 	.model = &td_model_pixel2,
 	.model_borrowed = true,
 	.bluetooth = true,
+	.tile_switches = { .wifi = true, .bluetooth = true },
 	.gpu_shaders = true,
 	.gpu_frames = true,
 	.coreopts = dev_coreopts_pixel2,
+	.rate30 = RK3326_RATE30,
 	.speaker_mono = false,
+	.speaker_quiet = SPEAKER_QUIET_NOT_PROVEN,
 	.rumble = true,   /* none, but the host shows the rows the Pixel 2 has */
 	.player2 = false,
 	.usb_shared_port = false,
@@ -85,4 +89,6 @@ const device_profile device_profile_desktop = {
 	/* None: the computer has no battery of the launcher's (a test file's
 	 * level alone, plat_battery) */
 	.batt_empty_mv = 0,
+	.lid = DEV_LID_NONE,    /* no lid */
+	.lid_off_s = 0,
 };

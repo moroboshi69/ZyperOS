@@ -8,4 +8,6 @@ CHECKS += check-levels
 #| tap (the arm-tap at Rumble's level, none at Off) on the step that lands on the top and as the
 #| boost opens, none for presses or a hold already there, and each volume step's pop
 #| (`uisound_pop`) at the level the device has by then, none at 0, none for the brightness, +3 dB
-#| a cell with MP4 heard and none in the menus with nothing heard (needs SDL2's headers)
+#| a cell with MP4 heard and none in the menus with nothing heard; and Right on a level's tile of
+#| Quick Settings (`levels_hold`), which is that level's own key: the same presses and holds leave the
+#| same level, cells, taps and pops by the one and the other (needs SDL2's headers)

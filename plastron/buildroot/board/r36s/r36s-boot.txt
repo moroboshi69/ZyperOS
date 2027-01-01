@@ -1,7 +1,7 @@
 # The R36S card's boot settings, read by its boot script before it
 # starts Linux. Edit on any computer; a line starting with # is off.
 # ZyperOS Installer writes the lines for the board you pick on its Board
-# step, and Update card changes the board and keeps your games.
+# step, and Update ZyperOS changes the board and keeps your games.
 #
 # BLACK SCREEN? R36S units come with different screens (panels), and the
 # card cannot tell which one yours has. With nothing set here it drives
@@ -52,6 +52,9 @@
 #   R36 Ultra, its first stock card            ultrav1
 #   R36 Ultra, its V2 stock card               ultrav2
 #   R36 Ultra X (GRC802-MB V1.1-20260305)      ultrax
+#   R36Max, Type 1 (with the amplifier)        r36maxt1
+#   R36Max, Type 2 (no amplifier, PWM0 light)  r36maxt2
+#   R36Max, Type 3 (no amplifier)              r36maxt3
 #   Y3506_V05_20251215, marked 2551 (Panel 3)  ss2551
 #   Y3506_V05_20251215, marked 2601 (Panel 5)  ss2601
 #   Y3506, its Panel 1, 2 or 4                 ssp1 (ssp2, ssp4)
@@ -66,15 +69,25 @@
 # says what works.
 #zy_clone=v2p1
 #
+# The K36, XiFan R36 Pro, RX6H and R36 Ultra use these lines. Pick only
+# one line for your board from the list above. The line also tells
+# ZyperOS which handheld you have.
+#zy_clone=k36p1
+#zy_clone=k36p4
+#zy_clone=r36prop4
+#zy_clone=rx6h
+#zy_clone=ultrav1
+#zy_clone=ultrav2
+#
 # AN R36 ULTRA X? An upright case with a 4.5 in screen and two grips on its
 # back; its board says GRC802-MB V1.1-20260305. It takes this line alone, its
 # # taken off: it drives its screen and tells ZyperOS which handheld it is.
 #zy_clone=ultrax
 #
 # AN R36XX? It is the R36S's board with a Wi-Fi chip of its own. Take the #
-# off this line, so the card powers that chip (ZyperOS's
-# docs/devices/r36s.md, "The R36XX"). It goes with a zy_panel line, never
-# with a zy_clone line.
+# off this line to power the chip and tell ZyperOS you have an R36XX.
+# Keep the zy_panel line. Do not use a zy_clone line with it.
+# See docs/devices/r36s.md, "The R36XX".
 #zy_board=r36xx
 #
 # A POWKIDDY RGB20S? Its board is the R36S's with another screen and a
@@ -137,6 +150,12 @@
 # speaker stays silent with nothing in the jack: try HP.
 #zy_audio=SPK
 #
+# THE FAST START: after a clean power-off the home comes before the rest of
+# the system has started. A black screen, wrong colours or a start that hangs,
+# and only then? Take the # off this line: every start is a plain one, a
+# little slower and as in ZyperOS 1.1.2. Put the # back for the fast start.
+#zy_start=plain
+#
 # The device tree: ZyperOS's (the boot card first among the SD cards), or
 # ROCKNIX's own, unchanged (its card is then mmcblk1, and the system will
 # not find its root).
@@ -148,6 +167,16 @@
 # A restart by the chip itself (its watchdog) also restarts the power chip,
 # so the card comes back from it. For a clone where that starts nothing:
 #zy_pmicrst=0
+#
+# THE QUICK LOADER: after three starts the R36S starts with a second loader
+# that is a little sooner, first for one start on trial. Take the # off the
+# line below and it stays with the first one; a handheld that already has the
+# quick one goes back at the start after next.
+# A screen that stays dark: hold POWER for ten seconds and start again. Still
+# dark? Update ZyperOS in ZyperOS Installer brings the first loader back and
+# keeps your games. Then, before the first start, take the # off this line on
+# the card: without it the quick one is tried again after three starts.
+#zy_quick=0
 #
 # The board ZyperOS Installer made this card for, by its id there (v21,
 # v12-panel4, a clone's): MENU > Help > Report a Bug names it, as a panel

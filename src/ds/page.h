@@ -52,9 +52,9 @@ typedef enum {
 	 * each **title**, **label** where it does not fit, sliding past that
 	 * (File Transfer: the address and the PIN) */
 	DS_HEAD_TWO,
-	/* The heading in **title**, and where `sub` is given a smaller line under
-	 * it in **meta** **text-soft** with a mark before it; each cut to the
-	 * page's side (the Scraper) */
+	/* The heading in **title** (**label** where it does not fit), and where
+	 * `sub` is given a smaller line under it in **meta** **text-soft** with a
+	 * mark before it; each cut to the page's side (the Scraper) */
 	DS_HEAD_SUB,
 	/* ...the line under it what went wrong, in **warning** */
 	DS_HEAD_SUB_WARN,
@@ -77,6 +77,32 @@ typedef struct {
 /* Up to four of them centred on line_y, DS_PAGE_LINE_GAP apart, closer where
  * they are wider than the page */
 void ds_page_line(SDL_Renderer *r, const ds_page_frame *f, const ds_line_item *it, int n);
+
+/* A page's list: rows DS_PAGE_ROW apart in the body, each what it is about
+ * at the left and what is known of it at the right (Share Games' games,
+ * DESIGN.md 11.101). The page keeps the window; it says what is hidden in its
+ * own words (ds_page_quiet). */
+#define DS_PAGE_ROW_BAR 1000   /* a row's bar, full */
+typedef struct {
+	const char *name;    /* **menu** **text**, cut where it is too long */
+	const char *value;   /* **meta** **text-soft** at the right, or NULL */
+	const char *art;     /* a system's art before the name (home_art_key), NULL for none... */
+	bool art_room;       /* ...its room kept all the same, so the names stand in one column */
+	bool tick;           /* a tick before the value: it is in */
+	int bar;             /* a small bar before the value, 0 to DS_PAGE_ROW_BAR; -1 for none */
+	bool warn;           /* that bar in **warning**: it waits */
+	bool dead;           /* it does not move: **text-dim**, its art as quiet */
+	bool turns;          /* a choice Left and Right turn: a mark each side of its value */
+	bool focus;          /* the cursor is on it: the **accent** fill, its words **on-accent** */
+} ds_page_row;
+/* `row` with its top at `y`, between the frame's sides */
+void ds_page_row_draw(SDL_Renderer *r, const ds_page_frame *f, const ds_page_row *row, int y);
+
+/* The quiet line of a list, its middle at `cy`: `left` in **meta**
+ * **text-dim** from the rows' inset, and `right` at its right end, `mark`
+ * before it (UI_GLYPH_COUNT for none); NULL or "" for neither */
+void ds_page_quiet(SDL_Renderer *r, const ds_page_frame *f, const char *left, ui_glyph mark, const char *right,
+                   int cy);
 
 /* Rows as one line of **meta** across the page centred on `cy`: a note in
  * **text-soft**, or label and value pairs, the label **text-dim** and the

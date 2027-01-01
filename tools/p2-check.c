@@ -36,6 +36,8 @@ static bool     g_diatom_on;
 /* SETSAME's answer: 1 a Diatom that takes it while no guest has port 1,
  * 0 one that refuses it, -1 one that never answers (from before it) */
 static int      g_same_ans = 1;
+/* The pads on the USB port, as plat_usb_pad says them: 1, 0 for none */
+static int      g_fake_pad;
 static bool     g_resident_ok = true;
 static bool     g_hotspot_ok = true;
 static bool     g_mdns_ok = true;
@@ -90,6 +92,13 @@ static bool f_resident(const char *line)
 
 		g_queue[g_queued++] = on ? "SAME\ton=1" : "SAME\ton=0";
 	}
+	/* SETUSB2, by the same answers: Diatom takes it with no pad plugged in
+	 * too, and refuses it only while a guest has port 1 */
+	if (!strncmp(line, "SETUSB2\t", 8) && g_same_ans >= 0 && g_queued < QUEUE_MAX) {
+		bool on = strstr(line, "\ton=1") != NULL && g_same_ans == 1 && !g_diatom_on;
+
+		g_queue[g_queued++] = on ? "USB2\ton=1" : "USB2\ton=0";
+	}
 	return true;
 }
 
@@ -117,6 +126,8 @@ static void f_hotspot_stop(void)   { say("hotspot_stop"); }
 static void f_cable_up(void)       { say("cable_up"); }
 static void f_cable_down(void)     { say("cable_down"); }
 static bool f_cable_ready(void)    { g_ready_asks++; return g_cable_ready; }
+static const char *cable_name = "zyperos.local", *cable_ip = "10.42.0.1";
+static const char *f_cable_name(const char *ip) { return !strcmp(ip, cable_ip) ? cable_name : NULL; }
 static bool f_mdns_start(void)     { say("mdns_start"); return g_mdns_ok; }
 static void f_mdns_poll(unsigned now) { (void)now; }
 static void f_mdns_stop(void)      { say("mdns_stop"); }
@@ -187,6 +198,10 @@ static bool f_pin_wrong_clear(void)
 	return true;
 }
 
+static bool g_turning;      /* the Wi-Fi on its way on */
+static bool f_net_turning(void) { return g_turning; }
+static int f_usb_pad(void) { return g_fake_pad; }
+
 static const p2_ops FAKE = {
 	f_resident, f_answer, f_theme,
 	f_hotspot_start, f_hotspot_poll, f_hotspot_stop,
@@ -195,7 +210,9 @@ static const p2_ops FAKE = {
 	f_spawn, f_signal, f_ended,
 	f_now, f_sleep, f_guests, f_unshare, f_notice, f_lang,
 	f_net_addr, f_net_mdns_start, f_pin, f_pin_wrong, f_pin_wrong_clear,
-	"/card/ZyperOS/p2d", "/card/ZyperOS/res/web", "10.42.0.1",
+	f_net_turning,
+	f_usb_pad,
+	"/card/ZyperOS/p2d", "/card/ZyperOS/res/web", "10.42.0.1", f_cable_name,
 };
 
 /* A fresh start for each case: everything off, the fakes as they begin */
@@ -209,6 +226,7 @@ static void fresh(void)
 	g_queued = 0;
 	g_diatom_on = false;
 	g_same_ans = 1;
+	g_fake_pad = 0;
 	g_resident_ok = g_hotspot_ok = g_mdns_ok = g_cable_ready = true;
 	g_ready_asks = 0;
 	g_spawn_fails = g_alive = g_ignores_term = false;
@@ -222,6 +240,7 @@ static void fresh(void)
 	g_wrong = g_wrong_clears = 0;
 	g_wrong_clear_at = -1;
 	g_wrong_clear_ok = true;
+	g_turning = false;
 }
 
 /* The log from line `from` is exactly `want`, NULL ended */
@@ -265,23 +284,72 @@ static void ticks(unsigned ms)
 
 /* ---- the checks --------------------------------------------------------- */
 
-/* The system table: the NES's core alone, with its buttons and two players */
-static void offered_only_on_nes(void)
+/* The system table: the NES's core, with its buttons and two players and
+ * its frames as they always were, and the Super Nintendo's three cores, with
+ * its buttons and its frames with moves; no other */
+static void offered_on_its_systems(void)
 {
-	const p2_system *s = p2_system_of("fceumm");
+	const p2_system *s = p2_system_of("fceumm"), *t = p2_system_of("snes9x2010"), *u = p2_system_of("snes9x"),
+	                *b = p2_system_of("snes9x_beehive");
 
 	CHECK(p2_offered("fceumm", true));
-	CHECK(!p2_offered("snes9x2010", true) && !p2_offered("mgba", true) &&
-	      !p2_offered("genesis_plus_gx", true));
-	CHECK(!p2_offered("", true) && !p2_offered(NULL, true) && !p2_offered("fceumm2", true));
+	CHECK(p2_offered("snes9x2010", true) && p2_offered("snes9x", true) && p2_offered("snes9x_beehive", true));
+	CHECK(!p2_offered("mgba", true) && !p2_offered("genesis_plus_gx", true) && !p2_offered("mednafen_pce_fast", true));
+	CHECK(!p2_offered("", true) && !p2_offered(NULL, true) && !p2_offered("fceumm2", true) && !p2_offered("snes9x2005", true));
 	/* ...and on a device that has it: not the Brick, which never ran it */
-	CHECK(!p2_offered("fceumm", false));
-	CHECK(s && s->buttons == 0x01FDu && s->players == 2);
-	CHECK(!p2_system_of("snes9x2010"));
+	CHECK(!p2_offered("fceumm", false) && !p2_offered("snes9x2010", false));
+	CHECK(s && s->buttons == 0x01FDu && s->players == 2 && !s->moves);
+	CHECK(t && t->buttons == 0x0FFFu && t->players == 2 && t->moves);
+	CHECK(u && u->buttons == 0x0FFFu && u->players == 2 && u->moves);
+	CHECK(b && b->buttons == 0x0FFFu && b->players == 2 && b->moves);
 	/* Nothing starts on a core it is not offered on, or with no link */
 	fresh();
-	CHECK(!p2_start("snes9x2010", P2_HOTSPOT) && p2_state_now() == P2_OFF && g_nlog == 0);
+	CHECK(!p2_start("mgba", P2_HOTSPOT) && p2_state_now() == P2_OFF && g_nlog == 0);
 	CHECK(!p2_start("fceumm", P2_NO_LINK) && p2_state_now() == P2_OFF && g_nlog == 0);
+}
+
+/* A shelf of config/systems.cfg with one core in the table has them all there,
+ * alike: a game's Core row moves it from one to the next, and its friend's
+ * phone must not go with the core. (Snes9x Beehive joined the SNES's shelf with
+ * no row, and Fetch on it said that a friend can play with no way to.) */
+static void offered_on_the_whole_shelf(void)
+{
+	char line[512];
+	FILE *f = fopen("config/systems.cfg", "r");
+	int shelves = 0;
+
+	CHECK(f != NULL);
+	while (f && fgets(line, sizeof line, f)) {
+		const char *core[16], *name = line + 4;
+		const p2_system *first = NULL;
+		char *p = line;
+		int field, n = 0, i;
+
+		if (strncmp(line, "sys|", 4)) continue;
+		for (field = 0; field < 3 && p; field++)
+			if ((p = strchr(p, '|')) != NULL) *p++ = '\0';
+		if (!p) continue;
+		p[strcspn(p, "|\n")] = '\0';
+		for (p = strtok(p, ","); p; p = strtok(NULL, ",")) {
+			CHECK(n < 16);
+			if (n < 16) core[n++] = p;
+		}
+		for (i = 0; i < n && !first; i++) first = p2_system_of(core[i]);
+		if (!first) continue;
+		shelves++;
+		for (i = 0; i < n; i++) {
+			const p2_system *s = p2_system_of(core[i]);
+
+			if (!s) printf("  %s: %s has a row in src/p2.c's SYSTEMS and %s has none\n",
+			               name, first->core, core[i]);
+			CHECK(s != NULL);
+			CHECK(!s || (s->buttons == first->buttons && s->players == first->players &&
+			             s->moves == first->moves));
+		}
+	}
+	if (f) fclose(f);
+	/* The NES's and the Super Nintendo's */
+	CHECK(shelves == 2);
 }
 
 /* Same Buttons' systems (p2.h): exactly the lab's list, by the system's
@@ -400,6 +468,108 @@ static void same_buttons(void)
 	/* This play only: the game's end takes it */
 	p2_game_over();
 	CHECK(!p2_same_on() && p2_choice_now() == P2_CHOICE_OFF);
+}
+
+/* The controller on the USB port as player 2: SETUSB2 and its USB2 answer by
+ * Same Buttons' rules, each of the two taking port 1 from the other, taken
+ * with none plugged in too, the phone winning, this play only; and while it
+ * is on, a controller pulled out and plugged in again said over the game */
+static void usb_controller(void)
+{
+	static const char *const on[] = { "resident SETUSB2\ton=1", "answer USB2\t", NULL };
+	static const char *const off[] = { "resident SETUSB2\ton=0", "answer USB2\t", NULL };
+	static const char *const silent[] = { "resident SETUSB2\ton=1", "answer USB2\t",
+	                                      "resident SETUSB2\ton=0", NULL };
+	static const char *const phone[] = { "resident SETUSB2\ton=0", "answer USB2\t", SET_ON,
+	                                     "answer PLAYER2\t", "theme", "hotspot_start", NULL };
+	static const char *const left[] = { "notice 2 left", NULL };
+	static const char *const joined[] = { "notice 2 joined", NULL };
+	int n;
+
+	fresh();
+	g_fake_pad = 1;
+	CHECK(!p2_usb_on() && p2_choice_now() == P2_CHOICE_OFF);
+	CHECK(p2_usb_set(true) && log_is(0, on));
+	CHECK(p2_usb_on() && p2_choice_now() == P2_CHOICE_USB);
+	n = g_nlog;
+	CHECK(p2_usb_set(false) && log_is(n, off));
+	CHECK(!p2_usb_on() && p2_choice_now() == P2_CHOICE_OFF);
+
+	/* One owner of port 1: each on is the other off, with no second line */
+	fresh();
+	g_fake_pad = 1;
+	CHECK(p2_same_set(true) && p2_usb_set(true));
+	CHECK(p2_usb_on() && !p2_same_on() && p2_choice_now() == P2_CHOICE_USB);
+	CHECK(p2_same_set(true) && p2_same_on() && !p2_usb_on() && p2_choice_now() == P2_CHOICE_SAME);
+
+	/* A Diatom that refuses it, and one that never answers (told off) */
+	fresh();
+	g_same_ans = 0;
+	CHECK(!p2_usb_set(true) && !p2_usb_on() && log_is(0, on));
+	fresh();
+	g_same_ans = -1;
+	CHECK(!p2_usb_set(true) && !p2_usb_on() && log_is(0, silent));
+
+	/* Pulled out, it stays the choice and the game says so; plugged in
+	 * again, that too. Nothing is said of what was there as it started,
+	 * nor twice */
+	fresh();
+	g_fake_pad = 1;
+	CHECK(p2_usb_set(true));
+	n = g_nlog;
+	ticks(2000);
+	CHECK(g_nlog == n);
+	g_fake_pad = 0;
+	ticks(1000);
+	CHECK(log_is(n, left) && p2_usb_on() && p2_choice_now() == P2_CHOICE_USB);
+	n = g_nlog;
+	ticks(2000);
+	CHECK(g_nlog == n);
+	g_fake_pad = 1;
+	ticks(1000);
+	CHECK(log_is(n, joined) && p2_usb_on());
+	/* Off: nothing more is said of the plug */
+	CHECK(p2_usb_set(false));
+	n = g_nlog;
+	g_fake_pad = 0;
+	ticks(2000);
+	CHECK(g_nlog == n);
+	/* Taken with none plugged in: it waits, and the first one in is said */
+	CHECK(p2_usb_set(true) && p2_usb_on());
+	n = g_nlog;
+	g_fake_pad = 1;
+	ticks(1000);
+	CHECK(log_is(n, joined));
+
+	/* The phone wins: the controller is player 1's again before Diatom
+	 * shares the game, and it is refused while a phone can join */
+	fresh();
+	g_fake_pad = 1;
+	CHECK(p2_usb_set(true));
+	n = g_nlog;
+	CHECK(p2_start("fceumm", P2_HOTSPOT) && log_is(n, phone));
+	CHECK(!p2_usb_on() && p2_choice_now() == P2_CHOICE_PHONE);
+	n = g_nlog;
+	CHECK(!p2_usb_set(true) && g_nlog == n && !p2_usb_on());
+	p2_stop();
+	CHECK(p2_choice_now() == P2_CHOICE_OFF && !p2_usb_on());
+	CHECK(p2_usb_set(true) && p2_usb_on());
+
+	/* This play only: the game's end takes it */
+	p2_game_over();
+	CHECK(!p2_usb_on() && p2_choice_now() == P2_CHOICE_OFF);
+
+	/* The default is src/outpad.h's one line: player 1, so no RUN key, on a
+	 * system with a second controller too */
+	CHECK(!p2_usb_run_key("FC")[0] && !p2_usb_on());
+	CHECK(!p2_usb_run_key("GB")[0] && !p2_usb_on());
+
+	/* What is said as the game goes on: the row's words at each change, and
+	 * the controller back as player 1 when the phone took player 2 */
+	CHECK(p2_said(P2_CHOICE_OFF, P2_CHOICE_USB) == P2_SAY_ROW && p2_said(P2_CHOICE_USB, P2_CHOICE_OFF) == P2_SAY_ROW);
+	CHECK(p2_said(P2_CHOICE_SAME, P2_CHOICE_USB) == P2_SAY_ROW && p2_said(P2_CHOICE_USB, P2_CHOICE_USB) == P2_SAY_NOTHING);
+	CHECK(p2_said(P2_CHOICE_USB, P2_CHOICE_PHONE) == P2_SAY_USB_OFF);
+	CHECK(!p2_waiting_said(P2_CHOICE_USB, P2_OFF));
 }
 
 /* What is said over the game as it goes on after the menu: the pop-up at
@@ -559,6 +729,27 @@ static void start_order_hotspot(void)
 	CHECK(p2_start("fceumm", P2_HOTSPOT) && g_nlog == 5);
 }
 
+/* A Super Nintendo game: its buttons asked of Diatom, and p2d told that its
+ * frames go with moves; an NES game's p2d is never told so (above) */
+static void start_snes(void)
+{
+	static const char *const want[] = { "resident SETPLAYER2\ton=1\tbuttons=0x0FFF\tplayers=2", "answer PLAYER2\t",
+	                                    "theme", "hotspot_start", NULL };
+	static const char *const then[] = { P2D_HOT " --moves", NULL };
+
+	for (int k = 0; k < 2; k++) {
+		fresh();
+		g_answer = "PLAYER2\ton=1\tbuttons=0x0FFF\tplayers=2";
+		CHECK(p2_start(k ? "snes9x" : "snes9x2010", P2_HOTSPOT));
+		CHECK(log_is(0, want));
+		g_hs = HOTSPOT_UP;
+		ticks(100);
+		CHECK(log_is(4, then));
+		CHECK(p2_state_now() == P2_WAITING && p2_players() == 2);
+	}
+	fresh();
+}
+
 /* On the cable: Diatom, the theme, the link, zyperos.local and p2d at once
  * when the cable's address is there already, with it and no DNS */
 static void start_order_cable(void)
@@ -584,6 +775,15 @@ static void start_order_cable(void)
 		fresh();
 		CHECK(p2_start("fceumm", P2_CABLE));
 		CHECK(log_is(0, brick));
+		CHECK(!strcmp(p2_join_url(), "http://10.55.0.2/play/"));
+		cable_ip = "10.55.0.2";
+		cable_name = "zyperos-2.local";
+		CHECK(!strcmp(p2_join_url(), "http://zyperos-2.local/play/") && !*p2_join_code());
+		cable_name = NULL;
+		CHECK(!strcmp(p2_join_url(), "http://10.55.0.2/play/"));
+		cable_name = "zyperos.local";
+		CHECK(!strcmp(p2_join_url(), "http://zyperos.local/play/"));
+		cable_ip = "10.42.0.1";
 		/* and no address at all is no p2d: a failed start, nothing bound */
 		ops.cable_addr = NULL;
 		fresh();
@@ -597,11 +797,13 @@ static void start_order_cable(void)
 	fresh();
 	g_mdns_ok = false;
 	CHECK(p2_start("fceumm", P2_CABLE));
+	CHECK(!strcmp(p2_join_url(), "http://10.42.0.1/play/") && !*p2_join_code());
 	ticks(500);
 	CHECK(g_nlog == 6);
 	g_mdns_ok = true;
 	ticks(600);
 	CHECK(g_nlog == 7 && !strcmp(g_log[6], "mdns_start"));
+	CHECK(!strcmp(p2_join_url(), "http://zyperos.local/play/") && !*p2_join_code());
 	ticks(2000);
 	CHECK(g_nlog == 7);
 }
@@ -625,7 +827,7 @@ static void cable_waits_for_its_address(void)
 	CHECK(p2_start("fceumm", P2_CABLE));
 	CHECK(log_is(0, want));
 	CHECK(p2_state_now() == P2_WAITING && p2_link_on() == P2_CABLE && !p2_starting());
-	CHECK(!strcmp(p2_join_url(), "http://zyperos.local/play/"));
+	CHECK(!strcmp(p2_join_url(), "http://10.42.0.1/play/"));
 	/* Not there for half a second: no p2d, and the cable looked at in
 	 * every tick, so the link's work goes on during the game too */
 	asks = g_ready_asks;
@@ -636,6 +838,7 @@ static void cable_waits_for_its_address(void)
 	g_cable_ready = true;
 	ticks(100);
 	CHECK(log_is(5, then) && p2_state_now() == P2_WAITING);
+	CHECK(!strcmp(p2_join_url(), "http://zyperos.local/play/"));
 	asks = g_ready_asks;
 	ticks(1000);
 	CHECK(g_nlog == 6 && g_ready_asks == asks);
@@ -743,11 +946,11 @@ static void refused(void)
 	CHECK(!p2_start("fceumm", P2_HOTSPOT) && p2_state_now() == P2_FAILED);
 	CHECK(g_nlog == 1 && !strcmp(g_log[0], SET_ON) && p2_link_on() == P2_NO_LINK);
 	/* The hotspot that will not start: Diatom turned off again at once, and
-	 * the hotspot is still the link to close (hotspot_stop cleans up) */
+	 * and the failed hotspot released before the page closes */
 	fresh();
 	g_hotspot_ok = false;
 	CHECK(!p2_start("fceumm", P2_HOTSPOT) && p2_state_now() == P2_FAILED);
-	CHECK(p2_link_on() == P2_HOTSPOT);
+	CHECK(p2_link_on() == P2_NO_LINK);
 	p2_stop();
 	{
 		static const char *const w[] = { SET_ON, "answer PLAYER2\t", "theme", "hotspot_start",
@@ -1062,10 +1265,30 @@ static void blip_says_nothing(void)
 
 /* The hotspot that failed to come up, or went: P2_FAILED, a notice that it
  * stopped, Diatom off at once, p2d stopped without waiting, and the hotspot
- * left to p2_stop, which blocks while the Wi-Fi comes back */
+ * released as soon as no child holds its DNS port */
 static void hotspot_failures(void)
 {
 	int at;
+
+	/* The launcher must recover DNS while Share Screen keeps the AP.
+	 * Neither a failed spawn nor an exited child can still own port 53. */
+	for (int crash = 0; crash <= 1; crash++) {
+		fresh();
+		CHECK(p2_start("fceumm", P2_HOTSPOT));
+		g_hs = HOTSPOT_UP;
+		g_spawn_fails = !crash;
+		ticks(100);
+		if (crash) {
+			g_alive = false;
+			g_exit = -1;
+			ticks(100);
+		}
+		CHECK(p2_state_now() == P2_FAILED && p2_link_on() == P2_NO_LINK);
+		CHECK(g_nlog && !strcmp(g_log[g_nlog - 1], "hotspot_stop"));
+		at = g_nlog;
+		p2_stop();
+		CHECK(g_nlog == at);
+	}
 
 	fresh();
 	CHECK(p2_start("fceumm", P2_HOTSPOT));
@@ -1073,16 +1296,13 @@ static void hotspot_failures(void)
 	g_hs = HOTSPOT_FAILED;
 	ticks(100);
 	{
-		static const char *const want[] = { "notice stopped", SET_OFF, NULL };
+		static const char *const want[] = { "notice stopped", SET_OFF, "hotspot_stop", NULL };
 		CHECK(log_is(at, want) && p2_state_now() == P2_FAILED && !p2_starting());
-		CHECK(p2_link_on() == P2_HOTSPOT);
+		CHECK(p2_link_on() == P2_NO_LINK);
 	}
 	at = g_nlog;
 	p2_stop();
-	{
-		static const char *const want[] = { "hotspot_stop", NULL };
-		CHECK(log_is(at, want));
-	}
+	CHECK(g_nlog == at);
 	/* Up with p2d, then hostapd gone */
 	fresh();
 	CHECK(p2_start("fceumm", P2_HOTSPOT));
@@ -1096,11 +1316,10 @@ static void hotspot_failures(void)
 		CHECK(log_is(at, want) && p2_state_now() == P2_FAILED);
 	}
 	at = g_nlog;
+	ticks(100);
+	CHECK(g_nlog == at + 1 && !strcmp(g_log[at], "hotspot_stop"));
 	p2_stop();
-	{
-		static const char *const want[] = { "hotspot_stop", NULL };
-		CHECK(log_is(at, want));
-	}
+	CHECK(g_nlog == at + 1);
 	/* A start after a failure stops what was left first, and reads away
 	 * Diatom's answer to the failure's on=0 */
 	fresh();
@@ -1110,7 +1329,7 @@ static void hotspot_failures(void)
 	at = g_nlog;
 	CHECK(p2_start("fceumm", P2_HOTSPOT));
 	{
-		static const char *const want[] = { "hotspot_stop", "waiting PLAYER2\ton=0", SET_ON,
+		static const char *const want[] = { "waiting PLAYER2\ton=0", SET_ON,
 		                                    "answer PLAYER2\t", "theme", "hotspot_start", NULL };
 		CHECK(log_is(at, want));
 	}
@@ -1152,7 +1371,7 @@ static void restart_reads_its_own_answer(void)
 	at = g_nlog;
 	CHECK(p2_start("fceumm", P2_HOTSPOT));
 	{
-		static const char *const want[] = { "hotspot_stop", "waiting PLAYER2\ton=0", SET_ON,
+		static const char *const want[] = { "waiting PLAYER2\ton=0", SET_ON,
 		                                    "answer PLAYER2\t", "theme", "hotspot_start", NULL };
 		CHECK(log_is(at, want));
 	}
@@ -1348,7 +1567,8 @@ static void pin_count_lasts(void)
 /* Back from the handheld's own Wi-Fi the network has no address yet: p2d
  * once it has, the address looked at four times a second, not every tick,
  * and "Starting" meanwhile (p2_joining); the failure after 30 s, said once
- * over the game; a stop or the game's end first, and no p2d after them */
+ * over the game, and none of the 30 while the hotspot's end still gives the
+ * Wi-Fi back; a stop or the game's end first, and no p2d after them */
 static void network_joins(void)
 {
 	static const char *const begun[] = { SET_ON, "answer PLAYER2\t", "theme", NULL };
@@ -1384,6 +1604,20 @@ static void network_joins(void)
 	CHECK(g_nlog == 5);
 	p2_stop();
 	CHECK(g_nlog == 5 && p2_state_now() == P2_OFF);
+
+	/* The hotspot's end first, longer than a join has */
+	fresh();
+	g_net[0] = '\0';
+	g_turning = true;
+	CHECK(p2_start("fceumm", P2_NETWORK));
+	ticks(40000);
+	CHECK(g_nlog == 3 && p2_joining());
+	g_turning = false;
+	ticks(29000);
+	CHECK(g_nlog == 3 && p2_joining());
+	ticks(1300);
+	CHECK(log_is(3, gone) && p2_state_now() == P2_FAILED);
+	p2_stop();
 
 	/* Stopped while it joins, then the address: nothing after the stop */
 	fresh();
@@ -1464,22 +1698,108 @@ static void theme_follows(void)
 	CHECK(g_nlog == 0);
 }
 
+/* "A friend can play": only Fetch's own file, by its name and then by the
+ * cartridge's, and no other game's start looks into its file */
+static void hint_only_fetch(void)
+{
+	char name[P2_HINT_NAME + 1] = "FETCH                ";
+
+	CHECK(p2_hint_named("SFC", "Fetch.sfc") && p2_hint_named("SFC", "Free Games/Fetch (World).SFC"));
+	CHECK(p2_hint_named("SFC", "ZyperOS - fetch v2.sfc"));
+	CHECK(!p2_hint_named("SFC", "Another Game.sfc") && !p2_hint_named("SFC", "Fetch/Another Game.sfc"));
+	CHECK(!p2_hint_named("SFC", "Fetch.zip") && !p2_hint_named("SFC", "Fetch") && !p2_hint_named("SFC", "a.fetch"));
+	CHECK(!p2_hint_named("NES", "Fetch.sfc") && !p2_hint_named(NULL, "Fetch.sfc") && !p2_hint_named("SFC", NULL));
+	CHECK(p2_hint_is(name));
+	name[5] = 'E';
+	CHECK(!p2_hint_is(name) && !p2_hint_is("ANOTHER GAME         "));
+	/* Only where its Player 2 page has the friend's phone: on the core it runs
+	 * on and on this device, or the pop-up says what nobody can do. Same
+	 * Buttons alone is no friend's phone */
+	CHECK(p2_hint_for("SFC", "Fetch.sfc", "snes9x2010", true) && p2_hint_for("SFC", "Fetch.sfc", "snes9x", true));
+	CHECK(p2_hint_for("SFC", "Fetch.sfc", "snes9x_beehive", true));
+	CHECK(!p2_hint_for("SFC", "Fetch.sfc", "snes9x2005", true) && !p2_hint_for("SFC", "Fetch.sfc", NULL, true));
+	CHECK(!p2_hint_for("SFC", "Fetch.sfc", "snes9x2010", false));
+	CHECK(!p2_hint_for("SFC", "Another Game.sfc", "snes9x2010", true));
+}
+
+/* The page and its row go back to the game on a new player 2 only. */
+static void menu_joins(void)
+{
+	unsigned opened;
+	const p2_link ways[] = { P2_CABLE, P2_NETWORK, P2_HOTSPOT };
+
+	for (unsigned i = 0; i < sizeof ways / sizeof ways[0]; i++) {
+		fresh();
+		opened = p2_joins();
+		CHECK(p2_start("fceumm", ways[i]));
+		g_hs = HOTSPOT_UP;
+		g_guests = 2;       /* no player 2 */
+		ticks(500);
+		CHECK(p2_joins() == opened);
+		g_guests = 1;
+		ticks(500);
+		CHECK(p2_joins() == opened + 1);
+		/* Reopened: a guest who is there is no join, nor is a short blip */
+		opened = p2_joins();
+		ticks(500);
+		g_guests = 0;
+		ticks(500);
+		g_guests = 1;
+		ticks(500);
+		CHECK(p2_joins() == opened);
+		/* Gone for good, then back on the same start: a join */
+		g_guests = 0;
+		ticks(6000);
+		CHECK(p2_state_now() == P2_WAITING && p2_joins() == opened);
+		g_guests = 1;
+		ticks(500);
+		CHECK(p2_state_now() == P2_CONNECTED && p2_joins() == opened + 1);
+		p2_stop();
+		CHECK(p2_joins() == opened + 1);
+	}
+
+	fresh();
+	opened = p2_joins();
+	g_spawn_fails = true;
+	CHECK(!p2_start("fceumm", P2_CABLE) && p2_joins() == opened);
+	fresh();
+	g_fake_pad = 1;
+	CHECK(p2_same_set(true) && p2_joins() == opened);
+	g_same_ans = 0;
+	CHECK(!p2_usb_set(true) && p2_joins() == opened);
+	g_same_ans = 1;
+	CHECK(p2_usb_set(true) && p2_joins() == opened + 1);
+	opened = p2_joins();
+	g_fake_pad = 0;
+	ticks(1000);
+	g_fake_pad = 1;
+	ticks(1000);
+	CHECK(p2_joins() == opened + 1);
+	opened = p2_joins();
+	CHECK(p2_usb_set(false) && p2_joins() == opened);
+	g_fake_pad = 0;
+	CHECK(p2_usb_set(true) && p2_joins() == opened);
+}
+
 int main(void)
 {
 	/* p2.c's lines are the launcher's log; the check says only what failed */
 	if (!freopen("/dev/null", "w", stderr)) return 1;
 	p2_use(&FAKE);
-	offered_only_on_nes();
+	offered_on_its_systems();
+	offered_on_the_whole_shelf();
 	link_choice();
 	join_urls();
 	answers();
 	start_order_hotspot();
+	start_snes();
 	start_order_cable();
 	cable_waits_for_its_address();
 	refused();
 	p2_stop_after_any_end();
 	game_end_is_quiet();
 	guest_notices();
+	menu_joins();
 	blip_says_nothing();
 	hotspot_failures();
 	restart_reads_its_own_answer();
@@ -1492,7 +1812,9 @@ int main(void)
 	network_failures();
 	same_systems();
 	same_buttons();
+	usb_controller();
 	same_said();
+	hint_only_fetch();
 	if (fails) { printf("p2: %d failed\n", fails); return 1; }
 	printf("p2: ok\n");
 	return 0;

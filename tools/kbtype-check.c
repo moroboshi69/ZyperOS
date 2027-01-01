@@ -8,8 +8,8 @@
  * than one byte is dropped whole, never half of it. The queue keeps its order
  * across takes of any size and never runs past its room. And while it types,
  * a keyboard's letters are no button: "x" is text, not A. Enter, Backspace,
- * Escape and the two arrows are START, B, MENU, L1 and R1, the keyboard's
- * done, delete, cancel and cursor.
+ * Escape, Tab and the two arrows are START, B, MENU, SELECT, L1 and R1, the
+ * keyboard's done, delete, cancel, show and cursor.
  *
  * Built with the address sanitizer, so a write past the queue fails here. */
 #include "../src/kbtype.h"
@@ -89,6 +89,7 @@ int main(void)
 	      "Enter is done (START)");
 	check(keymap_text_button(SDL_SCANCODE_BACKSPACE) == IN_BACK, "Backspace deletes (B)");
 	check(keymap_text_button(SDL_SCANCODE_ESCAPE) == IN_MENU, "Escape cancels (MENU)");
+	check(keymap_text_button(SDL_SCANCODE_TAB) == IN_SELECT, "Tab shows a password and hides it (SELECT)");
 	check(keymap_text_button(SDL_SCANCODE_LEFT) == IN_L1 && keymap_text_button(SDL_SCANCODE_RIGHT) == IN_R1,
 	      "Left and Right move the cursor (L1, R1)");
 	check(keymap_text_button(SDL_SCANCODE_UP) == IN_NONE && keymap_text_button(SDL_SCANCODE_DOWN) == IN_NONE,

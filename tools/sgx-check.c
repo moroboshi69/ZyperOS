@@ -1,5 +1,6 @@
-/* A built Beetle SuperGrafx core, loaded and run as Diatom runs it
- * (mk/mednafen_supergrafx-check.sh, which mk/build-small-cores.sh runs on the
+/* A built Beetle SuperGrafx core, or its Beehive fork, loaded and run as
+ * Diatom runs it (mk/mednafen_supergrafx-check.sh and
+ * mk/mednafen_supergrafx_beehive-check.sh, which mk/build-small-cores.sh runs on the
  * core it builds, before it is installed).
  *
  * Beetle SuperGrafx is the PC Engine shelf's second core, for the
@@ -7,7 +8,9 @@
  * itself (no game needed), whose code maps the console's RAM and counts in
  * its first byte for ever, and holds:
  *
- *   - the core names itself "Beetle SuperGrafx", the name src/corestate.c
+ *   - the Beehive fork refuses a pack it cannot read and goes on: the card
+ *     is then run by the same core;
+ *   - the core names itself by the name given, the one src/corestate.c
  *     keeps for it (a resume point is one core's own), and wants the game's
  *     path;
  *   - the card named .sgx runs as a SuperGrafx game: the console's RAM is
@@ -18,9 +21,14 @@
  *   - the CPU runs it: the count moves while frames are run, 60 of them,
  *     each a picture;
  *   - a state saved, the game run on, the state loaded: the count is the
- *     saved one.
+ *     saved one;
+ *   - a second game in the same run of the core, which Diatom keeps from
+ *     game to game: it draws and counts as the first. Its sound buffers had
+ *     no memory, and it crashed at its first sound
+ *     (mk/patches/mednafen_supergrafx-second-game.patch), so the card has a
+ *     channel of the sound chip on.
  *
- *   sgx-check core.so workdir sgx|pce
+ *   sgx-check core.so workdir sgx|pce name
  *
  * Exit 0 when all hold. */
 #define _GNU_SOURCE
@@ -104,12 +112,23 @@ static int16_t input(unsigned a, unsigned b, unsigned c, unsigned d) { (void)a; 
  *   78        sei
  *   A9 F8     lda #$F8        the console's RAM, bank $F8,
  *   53 02     tam #$02        at $2000 (MPR1)
+ *   A9 FF     lda #$FF        the console's chips, bank $FF,
+ *   53 01     tam #$01        at $0000 (MPR0)
+ *   A9 FF     lda #$FF
+ *   8D 01 08  sta $0801       the sound chip: all the balance,
+ *   8D 05 08  sta $0805       the first channel's too,
+ *   A9 DF     lda #$DF        and it on, played by hand (DDA), loudest
+ *   8D 04 08  sta $0804
  *   EE 00 20  inc $2000       its first byte counted
- *   80 FB     bra -5          for ever
+ *   AD 00 20  lda $2000       and played
+ *   8D 06 08  sta $0806
+ *   80 F5     bra -11         for ever
  */
 static int write_card(const char *path)
 {
-	static const uint8_t code[] = { 0x78, 0xA9, 0xF8, 0x53, 0x02, 0xEE, 0x00, 0x20, 0x80, 0xFB };
+	static const uint8_t code[] = { 0x78, 0xA9, 0xF8, 0x53, 0x02,
+		0xA9, 0xFF, 0x53, 0x01, 0xA9, 0xFF, 0x8D, 0x01, 0x08, 0x8D, 0x05, 0x08, 0xA9, 0xDF, 0x8D, 0x04, 0x08,
+		0xEE, 0x00, 0x20, 0xAD, 0x00, 0x20, 0x8D, 0x06, 0x08, 0x80, 0xF5 };
 	static uint8_t rom[8192];
 	FILE *f;
 
@@ -131,8 +150,8 @@ int main(int argc, char **argv)
 	size_t i, n;
 	int sgx;
 
-	if (argc != 4 || (strcmp(argv[3], "sgx") && strcmp(argv[3], "pce"))) {
-		fprintf(stderr, "usage: %s core.so workdir sgx|pce\n", argv[0]);
+	if (argc != 5 || (strcmp(argv[3], "sgx") && strcmp(argv[3], "pce"))) {
+		fprintf(stderr, "usage: %s core.so workdir sgx|pce name\n", argv[0]);
 		return 2;
 	}
 	sgx = !strcmp(argv[3], "sgx");
@@ -174,12 +193,24 @@ int main(int argc, char **argv)
 	retro_init();
 	retro_get_system_info(&si);
 	printf("%s %s, count.%s\n", si.library_name, si.library_version, argv[3]);
-	check(!strcmp(si.library_name, "Beetle SuperGrafx"),
+	check(!strcmp(si.library_name, argv[4]),
 	      "it names itself \"%s\", as src/corestate.c keeps it", si.library_name);
 	check(si.need_fullpath, "it wants the game's path (Diatom stages a zipped game for it)");
 
 	memset(&game, 0, sizeof game);
 	game.path = card;
+	if (strstr(argv[4], "Beehive")) {
+		char pack[512];
+		FILE *f;
+
+		snprintf(pack, sizeof pack, "%s/broken.hive", argv[2]);
+		f = fopen(pack, "wb");
+		if (!f || fputs("not a pack", f) < 0 || fclose(f)) { perror(pack); return 2; }
+		game.path = pack;
+		fflush(stdout);
+		check(!retro_load_game(&game), "a pack it cannot read is refused");
+		game.path = card;
+	}
 	if (!retro_load_game(&game)) { printf("  FAIL the core did not load the card\n"); return 1; }
 
 	n = retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM);
@@ -204,6 +235,17 @@ int main(int argc, char **argv)
 	      "a state saved at %u, 30 frames on, loaded: %u again", saved, ram[0]);
 	free(state);
 
+	retro_unload_game();
+	printf("a second game:\n");
+	fflush(stdout);
+	if (!retro_load_game(&game)) { printf("  FAIL the core did not load the card again\n"); return 1; }
+	ram = retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+	frames = 0;
+	retro_run();
+	c0 = ram[0];
+	for (i = 0; i < 59; i++) retro_run();
+	c1 = ram[0];
+	check(frames == 60 && c1 != c0, "it draws its 60 frames, and counts: %u, then %u", c0, c1);
 	retro_unload_game();
 	retro_deinit();
 	printf(fails ? "%d FAILED\n" : "all ok\n", fails);

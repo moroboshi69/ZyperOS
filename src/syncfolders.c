@@ -161,32 +161,55 @@ bool syncfolders_json(const sync_folder *f, const char *self, const char *const 
 	return w >= 0 && (size_t)w < n - k;
 }
 
-/* The folder's ignore lines, NULL after the last; NULL for the BIOS folder */
-static const char *const *ignore_lines(const sync_folder *f)
+/* A group's ignore lines, NULL after the last; NULL for the BIOS folder. With
+ * `psp`, the PSP's saves' */
+static const char *const *lines_of(sync_group group, bool psp)
 {
 	/* The library is a live database of this card's (Favorites and
 	 * Play Time go apart, src/synclists.h); the undo slot is the state
-	 * before this handheld's last load, nobody else's */
-	static const char *const STATES[] = { "/library.db", "/library.db-*", "*.undo.state", "*.undo.bmp",
-	                                      "*.state.tmp", "*.bmp.tmp",
+	 * before this handheld's last load, nobody else's; and a Java
+	 * game's states load only on the card that made them
+	 * (diatom/src/statekey.h), known by the game's own ending,
+	 * whatever its Roms folder is called, and one cut off as it was
+	 * written (.tmp) too. A port's, by its script's ending, are the
+	 * same kind (src/portstates.h), with the mark of a used one */
+	static const char *const STATES[] = { "/library.db", "/library.db-*", "*.undo.state", "*.undo.png", "*.undo.bmp",
+	                                      "(?i)*.jar.*.state*", "(?i)*.jar.*.png*", "(?i)*.jar.*.bmp*",
+	                                      "(?i)*.kjx.*.state*", "(?i)*.kjx.*.png*", "(?i)*.kjx.*.bmp*",
+	                                      "(?i)*.sh.*.state*", "(?i)*.sh.*.png*", "(?i)*.sh.*.bmp*",
+	                                      "*.state.tmp", "*.png.tmp", "*.bmp.tmp", "*.rew.tmp",
 	                                      SYNCFOLDERS_IGNORE_TMP, SYNCFOLDERS_IGNORE_KEPT, SYNCFOLDERS_IGNORE_PART,
-	                                      NULL };
+	                                      SYNCFOLDERS_IGNORE_CHK, NULL };
 	/* A file beside a save, moved aside by Diatom
 	 * (diatom/src/save.c, set_aside) is this card's own, and so is one it is
-	 * still writing, or that has no name yet. The PSP's list is the same one
-	 * from a line earlier */
+	 * still writing, or that has no name yet, a Java game's record too. The PSP's list is the same one
+	 * from a line earlier. And the disc a game was left on
+	 * (diatom/src/lastdisc.h): two handhelds would only make conflict copies
+	 * of it, which nobody is asked about, and the auto state that goes with
+	 * the save has its own disc in it */
 	static const char *const PSP[] = { SYNCFOLDERS_IGNORE_PSP,
-	                                   SYNCFOLDERS_IGNORE_TMP, "*.srm.unread*", "*.srm.tmp", "*.rtc.tmp",
-	                                   SYNCFOLDERS_IGNORE_KEPT, SYNCFOLDERS_IGNORE_PART, NULL };
+	                                   SYNCFOLDERS_IGNORE_TMP, "*.srm.unread*", "*.srm.tmp", "*.rtc.tmp", "*.disc", "*.disc.tmp", SYNCFOLDERS_IGNORE_RECORD, SYNCFOLDERS_IGNORE_PORT,
+	                                   SYNCFOLDERS_IGNORE_KEPT, SYNCFOLDERS_IGNORE_PART, SYNCFOLDERS_IGNORE_CHK, NULL };
 	static const char *const REST[] = { SYNCFOLDERS_IGNORE_TMP, SYNCFOLDERS_IGNORE_KEPT, SYNCFOLDERS_IGNORE_PART,
-	                                      NULL };
+	                                      SYNCFOLDERS_IGNORE_CHK, NULL };
+
+	if (group == SG_BIOS) return NULL;
+	if (group == SG_STATES) return STATES;
+	if (group != SG_SAVES) return REST;
+	return psp ? PSP : PSP + 1;
+}
+
+const char *const *syncfolders_ignore_lines(sync_group group)
+{
+	return lines_of(group, false);
+}
+
+static const char *const *ignore_lines(const sync_folder *f)
+{
 	size_t l = strlen(f->id);
 
-	if (f->group == SG_BIOS) return NULL;
-	if (f->group == SG_STATES) return STATES;
-	if (f->group != SG_SAVES) return REST;
 	/* The PSP's saves, its Roms folder's name ending in PSP or (PSP) */
-	return l > 4 && !strcmp(f->id + l - 4, "-psp") ? PSP : PSP + 1;
+	return lines_of(f->group, l > 4 && !strcmp(f->id + l - 4, "-psp"));
 }
 
 /* The line at `p` is `want`, its end trimmed */

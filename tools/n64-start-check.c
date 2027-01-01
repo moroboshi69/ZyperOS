@@ -75,7 +75,7 @@ int munmap(void *p, size_t n) { out(p); return (int)syscall(SYS_munmap, p, n); }
 /* ---- the stand-in GL: names, and the rule that a shader lives while a program holds it ---- */
 #define NAMES 65536
 static struct { char kind; bool gone; int held, sh[4], nsh; } obj[NAMES];
-static unsigned last, used, draws, drawn_with, programs;
+static unsigned last, used, draws, drawn_with, programs, invalid_programs;
 static const char kinds[] = "psbtfrvqmy";
 static void drop(unsigned n)
 {
@@ -110,6 +110,12 @@ void glUseProgram(unsigned p)
 {
 	unsigned was = used;
 
+	/* A deleted program lives until it is unbound. GL refuses to
+	 * restore its name after the frontend has used another one. */
+	if (p && !glIsProgram(p)) {
+		if (!invalid_programs++) printf("  start %d: glUseProgram on dead program %u: FAIL\n", start, p);
+		return;
+	}
 	if (p) obj[p].held++;
 	used = p;
 	if (was) { obj[was].held--; drop(was); }
@@ -160,7 +166,7 @@ static int alive(void) { unsigned i; int n = 0; for (i = 1; i <= last; i++) n +=
 static struct retro_hw_render_callback hw;
 static struct { char key[96], value[96]; } opt[256];
 static int nopt, frames, said;
-static bool loud;
+static bool loud, fp_delay;
 
 static retro_proc_address_t proc(const char *n) { return (retro_proc_address_t)eglGetProcAddress(n); }
 static uintptr_t screen(void) { return 0; }
@@ -240,6 +246,16 @@ static int play(const char *core, struct retro_game_info *g, int n)
 	get_system_av_info(&av);
 	hw.context_reset();
 	for (i = 0; i < n; i++) run();
+	if (fp_delay) {
+		F(void *, get_memory_data, unsigned)
+		F(size_t, get_memory_size, unsigned)
+		const uint32_t *ram = get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+		if (!ram || get_memory_size(RETRO_MEMORY_SYSTEM_RAM) < 0x280c) return 2;
+		/* This core keeps RDRAM in host word order. */
+		const uint32_t *e = ram + 0x2800 / 4;
+		printf("  COP1 delay: Cause %08x EPC %08x Status %08x\n", e[0], e[1], e[2]);
+		if (e[0] != 0x9000002c || e[1] != 0x8000040c || e[2] != 0x10000002) return 1;
+	}
 	unload_game();                  /* diatom_core_stop's order */
 	if (hw.context_destroy) hw.context_destroy();
 	deinit();
@@ -289,6 +305,8 @@ int main(int c, char **v)
 	if (c < 3 || !(f = fopen(v[2], "rb"))) { printf("usage: %s CORE ROM [starts] [pictures] [limit]\n", v[0]); return 2; }
 	setvbuf(stdout, NULL, _IONBF, 0);
 	sigaction(SIGSEGV, &(struct sigaction){ .sa_sigaction = crash, .sa_flags = SA_SIGINFO }, NULL);
+	sigaction(SIGTRAP, &(struct sigaction){ .sa_sigaction = crash, .sa_flags = SA_SIGINFO }, NULL);
+	fp_delay = getenv("CHECK_FP_DELAY") != NULL;
 	loud = getenv("LOUD") != NULL;
 	g.path = v[2]; fseek(f, 0, SEEK_END); g.size = ftell(f); rewind(f);
 	g.data = malloc(g.size);
@@ -298,12 +316,13 @@ int main(int c, char **v)
 		int gl = alive(), l;
 		size_t m;
 
-		start = i; draws = drawn_with = programs = 0; frames = 0;
+		start = i; invalid_programs = draws = drawn_with = programs = 0; frames = 0;
 		if ((k = play(v[1], &g, pictures))) return k;
 		m = left(i, false); l = alive() - gl;
 		printf("  start %d: %d pictures, %u draws, %u of them with a program, %u programs; left behind: %zu bytes, %d GL objects%s\n",
-		       i, frames, draws, drawn_with, programs, m, l, i <= 2 ? " (not judged)" : m > limit || l ? " FAIL" : " ok");
-		if (i > 2 && (m > limit || l)) bad = 1;
+		       i, frames, draws, drawn_with, programs, m, l,
+		       invalid_programs ? " FAIL" : i <= 2 ? " (not judged)" : m > limit || l ? " FAIL" : " ok");
+		if (invalid_programs || (i > 2 && (m > limit || l))) bad = 1;
 		if (drawn_with < (unsigned)pictures / 4 || programs < 3) { printf("  start %d drew too little to say anything: FAIL\n", i); bad = 1; }
 		if (i == starts) {
 			unsigned j;

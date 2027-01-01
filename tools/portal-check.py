@@ -101,6 +101,7 @@ import argparse
 import base64
 import http.server
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -109,11 +110,16 @@ import shutil
 import socket
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
 from types import SimpleNamespace
 import urllib.request
+
+import scratch
+
+scratch.programs()             # those it starts end with it
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('readme_shots', ROOT / 'tools/readme-shots.py')
@@ -349,7 +355,7 @@ def fresh(page, url):
 def signed_in(page, server, path='roms'):
     fresh(page, f'{server.origin}/#{path}')
     page.until("document.readyState === 'complete' && typeof sendPin === 'function'")
-    page.js(f"sendPin({json.dumps(server.pin)})")
+    page.js(f"if (!document.getElementById('gate').hidden) sendPin({json.dumps(server.pin)})")
     return page.until("!document.getElementById('app').hidden && "
                       "(document.querySelectorAll('#list li').length > 0 || !document.getElementById('settings').hidden)")
 
@@ -479,6 +485,106 @@ BRICK_FILES = ['ZyperOS-brick-update.txt', 'ZyperOS-v0.4.1-brick-update.zpk',
                'ZyperOS-brick-system.txt', 'ZyperOS-v0.4.1-brick-system.zpk']
 
 
+def channel_checks(page, base):
+    """#517: keep the same browser, including the files picked while GitHub was down."""
+    page.js("""(() => {
+        const original = window.fetch;
+        window.answers = { channel: 'stable', installed: '0.4.1', system: '0.4.1' };
+        window.fetch = async (url, opts) => {
+            if (url === window.ZYPEROS_RELEASES && window.offline) throw new TypeError('offline');
+            if (url === window.ZYPEROS_RELEASE_LIST && window.listDown) return new Response('', {status: 429});
+            const r = await original(url, opts);
+            if (url !== '/api/update') return r;
+            return Response.json({ ...await r.json(), ...window.answers });
+        };
+        window.recheck = async (channel, broken, installed = '0.4.1') => {
+            Object.assign(answers, { channel, installed });
+            window.listDown = broken;
+            await drawUpdate();
+            return document.getElementById('updbody').innerText;
+        };
+    })()""")
+    check('0.4.1 is the newest' in page.js("recheck('stable', false)"),
+          'Test to Stable in one page: no candidate')
+    check('hourly limit' in page.js("recheck('test', true)"),
+          'Stable to Test: a failed list cannot say the handheld is up to date')
+    check('0.5.0-rc.10 is out' in page.js("recheck('test', false)"),
+          'Test again: when the list comes back so does the candidate')
+    check('0.4.1 is out' in page.js("recheck('test', true, '0.4.0')") and
+          '0.5.0-rc.10 is out' in page.js("recheck('test', false, '0.4.0')"),
+          'a newer Stable release during an outage does not hide a candidate on the next look')
+
+    # Pick through the real file input. Count the handoff instead of sending a release.
+    names = ['ZyperOS-pixel2-update.txt', 'ZyperOS-v0.5.0-rc.10-pixel2-update.zpk']
+    page.js("window.sends = []; window.realSend = upSend; upSend = names => sends.push(names)")
+    page.js("recheck('stable', false, '0.4.0')")
+    check('0.4.1 is out' in page.js("recheck('test', true, '0.4.0')"), 'Stable fallback before losing the connection')
+    page.js("window.offline = true; drawUpdate()")
+    picker = page.dt.call('Runtime.evaluate', expression="document.getElementById('updpicker')")
+    for name in names:
+        (base / name).write_text('fixture')
+    page.dt.call('DOM.setFileInputFiles', objectId=picker['result']['objectId'], files=[str(base / n) for n in names])
+    check(page.until("document.querySelectorAll('#updbody .dz .have').length === 2 && !sends.length", 5),
+          'the picker keeps both files during the outage without sending them')
+    page.js("window.offline = window.listDown = false; document.querySelector('#updbody .dz button:last-child').click()")
+    upload = "Array.from(document.querySelectorAll('#updbody .dz button')).find(b => b.textContent === 'Upload')"
+    check(page.until(f"!!({upload}) && !sends.length", 5), 'recovery offers the complete selection without sending it')
+    check(page.js("""(async () => {
+        const list = 'ZyperOS-pixel2-update.txt';
+        await upTake([new File(['wrong'], list), new File(['wrong'], 'ZyperOS-v0.5.0-rc.9-pixel2-update.zpk')]);
+        return !sends.length && await upFiles.get(list).text() === 'fixture';
+    })()"""), 'reject the whole replacement if its pack is for another version')
+    check(page.js(f"({upload})?.click(); sends") == [names], 'one Upload sends both names without a second selection')
+
+    # The first notice of a channel change can come from the poll after
+    # checking the files. No install may follow that change.
+    result = page.js("""(async () => {
+        upSend = window.realSend;
+        const requests = [];
+        upPut = async name => { requests.push(name); };
+        api = async (method, path) => {
+            requests.push(path);
+            Object.assign(answers, { channel: 'stable', state: 'available', time: upd.time + 1 });
+        };
+        await upSend(needed());
+        await drawUpdate();
+        return [requests, upd.channel, upFiles.size, [...document.querySelectorAll('#updbody .dl a')].map(a => a.download)];
+    })()""")
+    check(result == [names + ['/api/update/check'], 'stable', 0, ['ZyperOS-pixel2-update.txt', 'ZyperOS-v0.4.1-pixel2-update.zpk']],
+          'a channel change during the check shows only Stable and stops before Install')
+
+
+def system_channel_checks(page):
+    """The Brick already has the folder, but its system slot still needs all four files."""
+    got = page.js("""(async () => {
+        const original = window.fetch;
+        const links = () => [...document.querySelectorAll('#updbody .dl a')].map(a => a.download);
+        const before = links();
+        let broken = true, offline = false;
+        window.fetch = async (url, opts) => {
+            if (offline && url === window.ZYPEROS_RELEASES) throw new TypeError('offline');
+            if (url === RELEASE_LIST) return broken ? new Response('', { status: 429 }) : Response.json([]);
+            const r = await original(url, opts);
+            if (url !== '/api/update') return r;
+            return Response.json({ ...await r.json(), channel: 'test' });
+        };
+        try {
+            await drawUpdate();
+            const fallback = links();
+            await upTake(fallback.slice(0, 3).map(name => new File(['part'], name)));
+            offline = true;
+            await drawUpdate();
+            const selected = () => document.querySelectorAll('#updbody .dz .have').length;
+            const kept = selected();
+            offline = broken = false;
+            await drawUpdate();
+            return [before, fallback, links(), kept, selected()];
+        } finally { window.fetch = original; await drawUpdate(); }
+    })()""")
+    check(got[:3] == [BRICK_FILES] * 3, 'an older system: all four files on Stable, on Test with 429 and after recovery')
+    check(got[3:] == [3, 3], 'three files stay selected if the same four-file release returns after an outage')
+
+
 class Downloads:
     """GitHub's release downloads, on another address than the page's as
     github.com is: /download/NAME sends on to /assets/NAME, which answers
@@ -576,28 +682,221 @@ class Board:
         self.httpd.server_close()
 
 
+def saved_pack(path, folder, files):
+    """A pack as Report a Bug saves it (src/logpack.c): `files`, {name: text},
+    in the one folder it has"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(path, 'w:gz', format=tarfile.GNU_FORMAT) as t:
+        d = tarfile.TarInfo(folder)
+        d.type, d.mode = tarfile.DIRTYPE, 0o755
+        t.addfile(d)
+        for name, text in files.items():
+            f = tarfile.TarInfo(f'{folder}/{name}')
+            f.size, f.mtime = len(text), 1798495380
+            t.addfile(f, io.BytesIO(text.encode()))
+
+
+def pack_files(data):
+    """{name without the pack's own folder: text} of a pack the page gave, None
+    for what is no .tar.gz"""
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data)) as t:
+            return {m.name.partition('/')[2]: t.extractfile(m).read().decode() for m in t if m.isfile()}
+    except (tarfile.TarError, OSError, EOFError):
+        return None
+
+
+# "Download Them" as its link does it: the status, the file's name, its bytes
+DOWNLOAD_THEM = """(async () => {
+    const r = await fetch(document.getElementById('reportdl').href);
+    const b = new Uint8Array(await r.arrayBuffer());
+    let s = '';
+    for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768));
+    return [r.status, (r.headers.get('content-disposition') || '').replace(/^.*filename="|"$/g, ''), btoa(s)];
+})()"""
+
+
+def report_hold_cookie(page, server, valid=True):
+    """Hold the real cookie reply while the player types through the visible gate."""
+    page.dt.call('Page.enable')
+    hook = page.dt.call('Page.addScriptToEvaluateOnNewDocument', source="""(() => {
+        const request = window.fetch;
+        let first = true;
+        window.fetch = function (path) {
+            if (!first || path !== '/api/list') return request.apply(this, arguments);
+            first = false;
+            return request.apply(this, arguments).then((reply) => new Promise((resume, reject) => {
+                window.cookieStatus = reply.status;
+                window.releaseCookie = (drop) => drop ? reject(new TypeError('Failed to fetch')) : resume(reply);
+            }));
+        };
+    })()""")['identifier']
+    try:
+        fresh(page, f'{server.origin}/#roms')
+        if not page.until("document.readyState === 'complete' && typeof releaseCookie === 'function'"):
+            raise RuntimeError('the initial cookie reply never came')
+    finally:
+        page.dt.call('Page.removeScriptToEvaluateOnNewDocument', identifier=hook)
+        page.dt.call('Page.disable')
+    if not page.js(f"cookieStatus === {200 if valid else 401} && !document.getElementById('gate').hidden"):
+        raise RuntimeError('the cookie trial needs the expected session and a visible PIN gate')
+    page.js("""(() => {
+        const open = window.start, draw = window.drawReport;
+        window.starts = window.reportReads = 0;
+        window.start = function (...args) {
+            starts++;
+            return window.startDone = open.apply(this, args);
+        };
+        window.drawReport = function (...args) {
+            reportReads++;
+            return window.reportDone = draw.apply(this, args);
+        };
+        document.querySelector('#boxes input').focus();
+    })()""")
+
+
+def report_pin_race(page, server, valid=True):
+    report_hold_cookie(page, server, valid)
+    for d in server.pin:
+        page.dt.call('Input.dispatchKeyEvent', type='keyDown', key=d, code='Digit' + d, text=d,
+                     windowsVirtualKeyCode=48 + int(d))
+        page.dt.call('Input.dispatchKeyEvent', type='keyUp', key=d, code='Digit' + d,
+                     windowsVirtualKeyCode=48 + int(d))
+    return page.until("starts === 1 && reportReads === 1 && document.getElementById('gate').hidden && "
+                      "!document.getElementById('app').hidden && !document.getElementById('report').hidden")
+
+
+def report_release_cookie(page, drop=False):
+    # A separate browser task lets the startup continuation run. Await its actual requests.
+    page.js(f"releaseCookie({json.dumps(drop)})")
+    page.js("Promise.resolve(window.startDone).then(() => window.reportDone).then(() => true)")
+
+
+def report_gate_expired(page):
+    page.dt.call('Network.clearBrowserCookies')
+    if not page.js("""api('GET', '/api/list').then(() => false, err => err.message === 'unauthorized' &&
+                      !$('gate').hidden && $('app').hidden && document.activeElement === boxes[0])"""):
+        raise RuntimeError('a current refusal did not open the PIN gate')
+
+
+def report_gate_lifetime(page, server, delay):
+    """Deliver the PIN result or its animation after a newer gate has two digits."""
+    report_hold_cookie(page, server)
+    page.js("""(() => {
+        const request = window.fetch, schedule = window.setTimeout;
+        window.fetch = function (path, ...args) {
+            if (path !== '/api/auth') return request(path, ...args);
+            window.fetch = request;
+            return request(path, ...args).then(r => new Promise((resume, reject) => {
+                window.pinReply = (fail) => fail ? reject(new TypeError('Failed to fetch')) : resume(r);
+            }));
+        };
+        window.setTimeout = function (fn, ms, ...args) {
+            if (zy.classList.contains('hop') || zy.classList.contains('tilt')) {
+                window.pinTimer = () => fn(...args);
+                return 0;
+            }
+            return schedule(fn, ms, ...args);
+        };
+        window.restoreTimer = () => { window.setTimeout = schedule; };
+    })()""")
+    page.js(f"void (window.pinDone = sendPin({json.dumps(server.pin)}))")
+    if not page.until("typeof pinReply === 'function'"):
+        raise RuntimeError('missing PIN response')
+    if delay in ('hop', 'tilt'):
+        page.js(f"pinReply({json.dumps(delay == 'tilt')})")
+        if not page.until("typeof pinTimer === 'function'"):
+            raise RuntimeError('missing PIN animation')
+    page.js("releaseCookie(false)")
+    if not page.until("starts === 1 && reportReads === 1 && $('gate').hidden"):
+        raise RuntimeError('the cookie did not open the page')
+    page.js("startDone.then(() => reportDone).then(() => true)")
+    report_gate_expired(page)
+    page.js("fill(0, '12')")
+    if delay in ('reply', 'error'):
+        page.js(f"pinReply({json.dumps(delay == 'error')})")
+    page.js("pinDone.then(() => window.pinTimer && pinTimer()).then(restoreTimer)")
+    check(page.js("""starts === 1 && reportReads === 1 && !$('gate').hidden && $('app').hidden &&
+                     pinDigits() === '12' && document.activeElement === boxes[2] && !checking &&
+                     !$('boxes').classList.contains('bad')"""),
+          f'an old PIN {delay} leaves the new gate and digits alone')
+    page.js(f"sendPin({json.dumps(server.pin)})")
+    if not page.until("$('gate').hidden && !$('app').hidden && !$('report').hidden"):
+        raise RuntimeError('the new PIN did not reopen the page')
+
+
+def report_ticket_reentry(page, server):
+    """Hold the first roots request of a new session before its report can load."""
+    report_gate_expired(page)
+    page.js("""(() => {
+        const request = window.fetch;
+        window.fetch = function (path, ...args) {
+            if (path !== '/api/list') return request(path, ...args);
+            window.fetch = request;
+            return request(path, ...args).then(r => new Promise(resume => {
+                window.releaseRoots = () => resume(r);
+            }));
+        };
+    })()""")
+    page.js(f"sendPin({json.dumps(server.pin)})")
+    if not page.until("typeof releaseRoots === 'function' && starts === 2 && reportReads === 1"):
+        raise RuntimeError('missing new roots request')
+    check(page.js("""$('gate').hidden && !$('app').hidden && $('report').hidden && $('reportopen').hidden &&
+                     !$('reportlink').hasAttribute('href') && !$('reportmsg').textContent && report === null"""),
+          'the next entry shows no old report or ticket while waiting for roots')
+    page.js("releaseRoots()")
+    check(page.until("reportReads === 2 && !$('report').hidden && $('reportopen').hidden && !$('reportacts').hidden"),
+          'the next entry loads its own report once')
+
+
 def report_logs(page, card, web):
     """Report a Bug's logs, saved on the card with no way out
     (src/reportsend.h): over the folders, sent to the Board through this
-    computer, the form opened with their ticket, the card's copy gone"""
+    computer, the form opened with their ticket, the card's copy gone. The box
+    can stay for days, so each of its buttons gives the logs of that moment,
+    the saved ones in them"""
     print("Report a Bug's logs on the card, sent through the computer:")
     board = Board()
+    os.environ['COPYFILE_DISABLE'] = '1'     # a Mac's tar: no ._ files beside the logs
     pack, link = card / 'ZyperOS/logs/zyperos-logs.tar.gz', card / '.userdata/pixel2/report-logs.txt'
-    data = bytes([0x1f, 0x8b]) + bytes(range(256)) * 40
+    log = card / '.userdata/pixel2/logs/zyperos.log'
+    then = 'zyperos-logs-2026-12-28-2203'
+    dated = r'zyperos-logs-\d{4}-\d\d-\d\d-\d{4}'
+
+    def download():
+        status, name, data = page.js(DOWNLOAD_THEM)
+        return status, name, pack_files(base64.b64decode(data))
     try:
         server = Server(card, web, 'usb', 'update=off', 'report=' + board.origin + '/board')
         check(signed_in(page, server) and page.until("document.getElementById('report').hidden === true"),
               'with none on the card, nothing of it shows')
         server.stop()
-        pack.parent.mkdir(parents=True, exist_ok=True)
-        pack.write_bytes(data)
+        saved_pack(pack, then, {'zyperos.log': 'the crash of the 28th\n', 'kernel.log': 'the kernel at that moment\n'})
         link.parent.mkdir(parents=True, exist_ok=True)
         link.write_text(board.origin + '/board/r?h=pixel2&v=1.1.2&r=K1W\n')
+        log.parent.mkdir(parents=True, exist_ok=True)
         server = Server(card, web, 'usb', 'update=off', 'report=' + board.origin + '/board')
         check(signed_in(page, server) and page.until("!document.getElementById('report').hidden"),
               'the logs on the card show over the folders')
         msg = page.js("document.getElementById('reportmsg').textContent")
-        check('10 KB' in msg, f'with their size: {msg}')
+        check(page.js(f'human({pack.stat().st_size})') in msg, f'with their size: {msg}')
+
+        # A crash, a download, another crash, another download (Board 529:
+        # each gave the pack of the day before, the same bytes each time)
+        for crash in ('the first crash of the 29th\n', 'the second crash of the 29th\n'):
+            log.write_text(crash)
+            status, name, files = download()
+            check(status == 200 and files and files.get('zyperos.log') == crash,
+                  f'Download Them after {crash.strip()}: the logs of now, {files and files.get("zyperos.log")!r}')
+            check(re.fullmatch(dated + r'\.tar\.gz', name) and name[:23] != then[:23], f'named for the day: {name}')
+            check(files and files.get(then + '/zyperos.log') == 'the crash of the 28th\n' and
+                  files.get(then + '/kernel.log') == 'the kernel at that moment\n' and
+                  f'Saved by Report a Bug before: {then}\n' in files.get('about.txt', ''),
+                  f'the saved ones in it, and about.txt says where: {sorted(files or {})}')
+            # What the Board asks of every name in an archive (portal/src/scrub.js)
+            check(files and all(re.search(r'\.(log|txt)(\.\d{1,3})?$', n) for n in files), 'log files alone, no archive in it')
+        check(pack.exists() and link.exists(), 'a download takes nothing off the card')
+
         # The Board's limit first: said, and the logs stay
         board.status = 429
         page.js("document.getElementById('reportgo').click()")
@@ -607,7 +906,10 @@ def report_logs(page, card, web):
         board.status = 201
         page.js("document.getElementById('reportgo').click()")
         check(page.until("!document.getElementById('reportopen').hidden", 15), 'the Board took them')
-        check(board.preflight and board.got == data, 'sent as they are on the card, with the CORS preflight')
+        got = pack_files(board.got) or {}
+        check(board.preflight and got.get('zyperos.log') == crash and
+              got.get(then + '/zyperos.log') == 'the crash of the 28th\n',
+              f'sent with the logs of now and the saved ones, with the CORS preflight: {sorted(got)}')
         href = page.js("document.getElementById('reportlink').href")
         check(href == board.origin + '/board/r?h=pixel2&v=1.1.2&r=K1W&t=abcdefghjk', f'the form, with the ticket: {href}')
         for _ in range(50):
@@ -617,11 +919,69 @@ def report_logs(page, card, web):
         check(not pack.exists() and not link.exists(), 'the card keeps no copy once the Board has them')
         check(signed_in(page, server) and page.until("document.getElementById('report').hidden === true"),
               'and, loaded again, the page shows nothing of it')
+
+        # One that cannot go in: the logs of now all the same, the file's name
+        # says so, and the card keeps what the Board did not get
+        whole = bytes([0x1f, 0x8b]) + bytes(range(256)) * 40
+        pack.write_bytes(whole)
+        board.got = None
+        check(report_pin_race(page, server), 'a damaged one shows after PIN entry with a pending cookie reply')
+        status, name, files = download()
+        check(status == 200 and files and files.get('zyperos.log') == crash and
+              re.fullmatch(dated + r'-without-saved\.tar\.gz', name) and
+              'not in this pack, still on the card in ZyperOS/logs' in files.get('about.txt', ''),
+              f'the logs of now, and the name says it is not in them: {name}')
+        page.js("document.getElementById('reportgo').click()")
+        sent = page.until("!document.getElementById('reportopen').hidden && report === null", 15)
+        check((pack_files(board.got) or {}).get('zyperos.log') == crash, 'the Board took the logs of now')
+        report_release_cookie(page)
+        check(sent and page.js("""!document.getElementById('reportopen').hidden &&
+              document.getElementById('reportmsg').textContent === t('report.sent') &&
+              document.getElementById('reportacts').hidden &&
+              new URL(document.getElementById('reportlink').href).searchParams.get('t') === 'abcdefghjk'"""),
+              'a late cookie reply keeps the sent result and ticket visible')
+        check(page.js("starts === 1 && reportReads === 1"), 'one startup and one report read after a send')
+        report_ticket_reentry(page, server)
+        for delay in ('reply', 'error', 'hop', 'tilt'):
+            report_gate_lifetime(page, server, delay)
+        # Both a rejected fetch and a real refusal can arrive after the PIN won.
+        for dropped, outcome in ((True, 'network error'), (False, '401')):
+            if not dropped:
+                page.dt.call('Network.clearBrowserCookies')
+            if not report_pin_race(page, server, valid=dropped):
+                raise RuntimeError('PIN did not open the report')
+            page.js("document.getElementById('reportgo').click()")
+            sent = page.until("!document.getElementById('reportopen').hidden && report === null", 15)
+            report_release_cookie(page, drop=dropped)
+            check(sent and page.js("""document.getElementById('gate').hidden && !document.getElementById('app').hidden &&
+                  !document.getElementById('report').hidden && !document.getElementById('reportopen').hidden &&
+                  document.getElementById('reportmsg').textContent === t('report.sent') &&
+                  document.getElementById('reportacts').hidden && starts === 1 && reportReads === 1"""),
+                  f'a late cookie {outcome} keeps the sent result and ticket visible')
+
+        check(report_pin_race(page, server) and pack.read_bytes() == whole,
+              'and the card keeps the one it did not get')
+
+        # None can be made: the handheld's words, not that the Board is away
+        log.unlink()
+        page.js("document.getElementById('reportgo').click()")
+        error = "document.getElementById('reportmsg').textContent === 'the logs could not be packed'"
+        failed = page.until(error)
+        report_release_cookie(page)
+        check(failed and page.js(error + " && !document.getElementById('reportacts').hidden && "
+                                 "document.getElementById('reportopen').hidden"),
+              'no pack made: said as it is')
+        check(page.js("starts === 1 && reportReads === 1"), 'one startup and one report read after an error')
+        page.dt.call('Network.clearBrowserCookies')
+        check(page.js("""api('GET', '/api/list').then(() => false, err => err.message === 'unauthorized' &&
+              !document.getElementById('gate').hidden && document.getElementById('app').hidden)"""),
+              'a current 401 still opens the PIN gate')
         server.stop()
     finally:
         board.close()
         pack.unlink(missing_ok=True)
         link.unlink(missing_ok=True)
+        log.unlink(missing_ok=True)
 
 
 # The release list on the Test channel (docs/updates.md, "Channels"): rc.9
@@ -634,7 +994,7 @@ RELEASE_LIST = [_rel('test/v0.9.0-memtest.1'), _rel('v0.9.0-rc.1', draft=True), 
 
 # ---- the second card ----------------------------------------------------------
 
-LANGS = ('en', 'zh-Hans', 'es', 'pt-BR', 'fr', 'de', 'ja', 'it', 'vi', 'ko')
+LANGS = ('en', 'zh-Hans', 'es', 'pt-BR', 'fr', 'de', 'ja', 'it', 'vi', 'ko', 'ru')
 SHOTS = ROOT / 'build-native/portal-shots'
 
 
@@ -832,6 +1192,452 @@ def second_card(page, card, web, base):
     print(f'  (the pictures: {SHOTS.relative_to(ROOT)}/)')
 
 
+def album(page, card, web):
+    """The page's Album: the pictures by day, a pick, one downloaded as it is
+    and three as a ZIP that opens, and no way out of Album's own folders"""
+    import datetime
+    import io
+    import urllib.error
+    import struct
+    import urllib.request
+    import zipfile
+    import zlib
+
+    def solid(w, h, rgb):
+        """A plain RGB PNG, no Pillow"""
+        def chunk(kind, data):
+            return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
+        return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+                + chunk(b'IDAT', zlib.compress((b'\0' + bytes(rgb) * w) * h)) + chunk(b'IEND', b''))
+
+    today = datetime.date.today()
+    files = {
+        f'Screenshots/SNES/Alpha (USA) {today} 21.40.05.png': (256, 224, (200, 60, 40)),
+        f'Screenshots/SNES/Bravo (USA) {today - datetime.timedelta(1)} 20.10.00.png': (256, 224, (40, 160, 90)),
+        'Screenshots/ZyperOS/ZyperOS 2025-03-09 10.04.31.png': (640, 480, (30, 30, 40)),
+        'Pictures/trip/Lighthouse.png': (300, 400, (90, 120, 200)),
+    }
+    for f, (w, h, rgb) in files.items():
+        (card / f).parent.mkdir(parents=True, exist_ok=True)
+        (card / f).write_bytes(solid(w, h, rgb))
+    os.utime(card / 'Pictures/trip/Lighthouse.png', (1700000000, 1700000000))
+    (card / 'Pictures/._Lighthouse.png').write_bytes(b'a Mac left this')
+    rec = f'Screenshots/SNES/Alpha (USA) {today - datetime.timedelta(2)} 21.40.05.mp4'
+    (card / rec).write_bytes(b'\0\0\0\x18ftypisom' + bytes(4000))
+    clip = f'Screenshots/SNES/Alpha (USA) {today - datetime.timedelta(2)} 21.30.00.clip'
+    (card / clip).write_bytes(solid(256, 224, (120, 90, 160)))
+    (card / 'Pictures/notes.txt').write_text('no picture')
+    (card / 'Pictures/out.png').symlink_to('/etc/hosts')
+    print('Album on the page:')
+    server = Server(card, web, 'usb', 'update=off', 'album')
+    try:
+        check(signed_in(page, server), 'the page came up past the PIN')
+        check(page.js("[...document.querySelectorAll('#places button')].pop().textContent") == 'Album', 'Album is the last of the places')
+        # Use the browser's encoder to create a tiny test video on the test card.
+        movie = page.js("""new Promise((ok, fail) => {
+            const c = document.createElement('canvas');
+            c.width = 160; c.height = 90;
+            const g = c.getContext('2d'), stream = c.captureStream(12), chunks = [];
+            const rec = new MediaRecorder(stream, {mimeType: 'video/webm;codecs=vp8'});
+            rec.ondataavailable = e => chunks.push(e.data);
+            rec.onerror = fail;
+            rec.onstop = () => {
+                stream.getTracks().forEach(track => track.stop());
+                const reader = new FileReader();
+                reader.onload = () => ok(reader.result.split(',')[1]);
+                reader.readAsDataURL(new Blob(chunks));
+            };
+            rec.start();
+            const paint = () => { g.fillStyle = '#e43021'; g.fillRect(0, 0, 160, 90); };
+            paint();
+            const timer = setInterval(paint, 70);
+            setTimeout(() => { clearInterval(timer); rec.stop(); }, 1700);
+        })""")
+        preview = card / 'Roms/NES/Preview.WebM'
+        preview.write_bytes(base64.b64decode(movie))
+        far = card / 'Roms/NES/ZZ last.webm'
+        far.write_bytes(preview.read_bytes())
+        page.js("""(() => {
+            const src = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+            window.testVideos = new Set();
+            window.peak = 0;
+            Object.defineProperty(HTMLMediaElement.prototype, 'src', {...src, set(url) {
+                src.set.call(this, url);
+                if (!url.includes('preview=1')) return;
+                testVideos.add(this);
+                peak = Math.max(peak, [...testVideos].filter(v => v.hasAttribute('src')).length);
+            }});
+        })()""")
+        last = "document.querySelector('#list [data-path=\"roms/NES/ZZ last.webm\"]')"
+        page.js("""(() => {
+            const style = document.createElement('style');
+            style.textContent = '#list [data-path$="ZZ last.webm"] { margin-top: 130vh; }';
+            document.head.append(style);
+        })()""")
+        page.js("go('roms/NES')")
+        row = "document.querySelector('#list [data-path=\"roms/NES/Preview.WebM\"]')"
+        check(page.until(row + "?.querySelector('.movie-play canvas')?.width === 160", 12), 'a file row gets a small frame')
+        check(page.js("![...testVideos].some(v => v.src.includes('ZZ') || v.hasAttribute('src')) && testVideos.size === 1"),
+              'only one visible row used a decoder and released it')
+        page.js(last + ".scrollIntoView()")
+        check(page.until(last + "?.querySelector('canvas')?.width === 160", 10), 'scrolling in creates a frame')
+        check(page.js(row + ".querySelector('canvas') === null"), 'scrolling away clears a frame')
+        page.js(row + ".scrollIntoView()")
+        check(page.until(row + "?.querySelector('canvas')?.width === 160", 10), 'the first frame returns')
+        far.unlink()
+        page.js(row + ".querySelector('.name').click()")
+        check(page.js("!document.getElementById('menu').hidden"), 'the file name still opens the menu')
+        page.js("closeMenu(true)")
+        playable = page.js(row + ".querySelector('.movie-play') !== null")
+        check(playable, 'the row has a separate preview button')
+        if not playable:
+            return
+        page.js(row + ".querySelector('.movie-play').click()")
+        check(page.until("""(() => {const v = document.querySelector('#dialog video');
+            return v && v.controls && v.paused && !v.autoplay && v.readyState >= 1;})()""", 10),
+              'the player shows controls and waits for Play')
+        page.js("document.querySelector('#dialog video').currentTime = 0.1")
+        check(page.until("!document.querySelector('#dialog video').seeking && document.querySelector('#dialog video').readyState >= 2", 8),
+              'the synthetic recording seeks without playing')
+        page.js("window.testVideo = document.querySelector('#dialog video'); testVideo.muted = true; testVideo.play()")
+        check(page.until("testVideo.currentTime >= 0.45", 6), 'Play advances the synthetic recording')
+        page.js("testVideo.pause()")
+        shot(page, 'video-player')
+        page.dt.call('Emulation.setDeviceMetricsOverride', width=375, height=667, deviceScaleFactor=1, mobile=True)
+        shot(page, 'video-phone', dark=True)
+        page.dt.call('Emulation.setDeviceMetricsOverride', width=1280, height=800, deviceScaleFactor=1, mobile=False)
+        page.js("window.oldPlayer = document.querySelector('#dialog video'); document.getElementById('dlgno').click()")
+        check(page.js("!oldPlayer.isConnected && !oldPlayer.hasAttribute('src') && oldPlayer.paused"), 'cancel releases the decoder')
+        # Preview is separate from both the row menu and multi-selection.
+        page.js(row + ".dispatchEvent(new MouseEvent('click', {ctrlKey:true, bubbles:true}))")
+        page.js(row + ".querySelector('.movie-play').click()")
+        check(page.until(row + ".classList.contains('sel') && !!document.querySelector('#dialog video')", 5),
+              'play keeps a selected file selected')
+        page.js("closeDialog(null); pickNone()")
+        page.js("window.testFrame = " + row + ".querySelector('canvas')")
+        page.js("go('roms')")
+        check(page.js("!!testFrame && !testFrame.isConnected && testFrame.width === 0"),
+              'leaving a folder releases its frame')
+        page.js("go('roms/NES')")
+        # Delay one reply, not the next visit to the same place.
+        page.js("""window.deferListing = (path, data) => {
+            const original = window.fetch;
+            window.fetch = (url, opts) => {
+                if (!String(url).startsWith(path)) return original(url, opts);
+                window.fetch = original;
+                return new Promise(resolve => { window.releaseListing = () => resolve(new Response(JSON.stringify(data))); });
+            };
+        }; true""")
+        page.js("""deferListing('/api/list?', {path:'roms',entries:[]});
+            window.oldFolder = go('roms'); openAlbum()""")
+        page.until("document.querySelectorAll('#albumdays .pic').length === 6", 8)
+        page.js("document.querySelector('#albumdays .movie-play').click()")
+        page.until("document.getElementById('dlgtext').textContent.includes('Download')", 6)
+        page.js("releaseListing(); oldFolder")
+        check(page.js("inAlbum && !document.getElementById('dialog').hidden"), 'a late folder cannot replace the Album player')
+        page.js("closeDialog(null); go('roms')")
+        page.js("""deferListing('/api/album', {items:[]});
+            window.oldAlbum = openAlbum(); go('roms')""")
+        page.js("openAlbum()")
+        page.until("document.querySelectorAll('#albumdays .pic').length === 6", 8)
+        page.js("releaseListing(); oldAlbum")
+        check(page.js("document.querySelectorAll('#albumdays .pic').length === 6"), 'an earlier Album visit cannot clear a later one')
+        page.js("""deferListing('/api/album', {wait:true});
+            window.lateWait = openAlbum(); go('roms')""")
+        page.js("openAlbum()")
+        page.js("window.priorTimer = albumAsk; releaseListing(); lateWait")
+        check(page.js("albumAsk === priorTimer"), 'a late Album wait cannot arm another timer')
+        page.js("""deferListing('/api/list?', {path:'card2',entries:[]});
+            window.cardReply = go('card2'); cardOut('card2','removed','none')""")
+        page.js("releaseListing(); cardReply")
+        check(page.js("!document.getElementById('cardout').hidden"), 'a late reply cannot reopen a removed card')
+        page.js("go('roms/NES')")
+        check(page.until(row + "?.querySelector('canvas')?.width === 160", 10), 'a frame before suspension')
+        page.js("""window.frozenFrame = document.querySelector('.movie-play canvas');
+            dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}))""")
+        check(page.js("!frozenFrame.isConnected && frozenFrame.width === 0"), 'history discards the original canvas')
+        # Hold the page's own check. No request from the test can raise the gate.
+        page.js("""(() => {
+            const original = window.fetch;
+            window.fetch = (url, opts) => {
+                if (url !== '/api/state') return original(url, opts);
+                window.fetch = original;
+                return original(url, opts).then(r => new Promise(resolve => {
+                    window.finishReturn = () => resolve(r);
+                }));
+            };
+            dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+        })()""")
+        if page.until("typeof finishReturn === 'function'", 5):
+            page.js(row + ".querySelector('.movie-play').click()")
+            check(page.js("!document.querySelector('video, .movie-play canvas') && document.getElementById('dialog').hidden"),
+                  'no player or frame before the return check completes')
+            page.js("finishReturn()")
+        else:
+            check(False, 'the page rechecks a cached session')
+        check(page.until(row + "?.querySelector('canvas')?.width === 160", 8), 'a valid return restores a thumbnail')
+        page.js("""deferListing('/api/list?', {path:'roms',entries:[]});
+            window.beforeGate = go('roms'); true""")
+        page.js(row + ".dispatchEvent(new MouseEvent('click', {ctrlKey:true, bubbles:true}))")
+        page.js("window.retry = {state:'paused'}; queue.push(retry)")
+        page.dt.call('Network.clearBrowserCookies')
+        page.js(row + ".querySelector('.movie-play').click()")
+        gated = page.until("!document.getElementById('gate').hidden && document.getElementById('dialog').hidden", 5)
+        check(gated, 'an expired video session asks for the PIN again')
+        check(page.js("selected.size === 0 && lastPicked === null && queue.includes(retry)"), 'the PIN clears picks and keeps the waiting upload')
+        page.js("if (queue.includes(retry)) queue.splice(queue.indexOf(retry), 1); releaseListing(); beforeGate")
+        check(page.js("cwd === 'roms/NES'"), 'the gate discards a previous folder reply')
+        if not gated:
+            return
+        page.js(f"sendPin({json.dumps(server.pin)})")
+        restored = page.until(row + "?.querySelector('.movie-play canvas')?.width === 160", 12)
+        check(restored, 'signing in again restores the thumbnail')
+        if not restored:
+            return
+        check(page.js(row + ".getAttribute('aria-selected') !== 'true' && selected.size === 0"), 'a matching path after sign-in stays unselected')
+        page.js(row + ".querySelector('.movie-play').click()")
+        check(page.until("document.querySelector('#dialog video')?.readyState >= 1", 8), 'the preview works again')
+        original_tab = page.dt.call('Target.getTargetInfo')['targetInfo']['targetId']
+        page.js("window.expiredPlayer = document.querySelector('#dialog video')")
+        other = page.dt.call('Target.createTarget', url='about:blank')['targetId']
+        try:
+            check(page.until("document.hidden", 4), 'a second tab hides the playing page')
+            check(page.js("!expiredPlayer.isConnected && !expiredPlayer.hasAttribute('src') && !document.querySelector('.movie-play canvas')"),
+                  'hiding a tab drops the buffered player and frame')
+            page.dt.call('Network.clearBrowserCookies')
+            page.dt.call('Target.activateTarget', targetId=original_tab)
+            gated = page.until("!document.getElementById('gate').hidden && document.getElementById('dialog').hidden", 6)
+            check(gated, 'the page checks the session itself on return')
+        finally:
+            page.dt.call('Target.closeTarget', targetId=other)
+        if not gated:
+            return
+        page.js(f"sendPin({json.dumps(server.pin)})")
+        check(page.until(row + "?.querySelector('.movie-play canvas')?.width === 160", 12), 'the second sign-in restores the row')
+        page.js("""window.frozenFrame = document.querySelector('.movie-play canvas');
+            dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}))""")
+        check(page.js("!frozenFrame.isConnected && frozenFrame.width === 0"), 'history cannot retain an old frame')
+        page.dt.call('Network.clearBrowserCookies')
+        page.js("dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))")
+        check(page.until("!document.getElementById('gate').hidden && !document.querySelector('.movie-play canvas')", 6),
+              'restoring a history entry asks for the PIN before any frame')
+        page.js(f"sendPin({json.dumps(server.pin)})")
+        check(page.until(row + "?.querySelector('.movie-play canvas')?.width === 160", 12), 'the third sign-in restores the row')
+        check(page.js("peak === 1"), 'only one decoder has a preview source at a time')
+        # Let Chrome decide between a cached page and a fresh document.
+        page.js(row + ".querySelector('.movie-play').click()")
+        check(page.until("document.querySelector('#dialog video')?.readyState >= 1", 8), 'a player before Back')
+        page.js("window.beforeBack = document.querySelector('#dialog video')")
+        page.dt.call('Page.navigate', url='about:blank')
+        page.until("location.href === 'about:blank'")
+        page.dt.call('Network.clearBrowserCookies')
+        page.dt.back()
+        check(page.until("""location.href.startsWith('http') && document.readyState === 'complete' &&
+              !document.getElementById('gate').hidden && document.getElementById('dialog').hidden &&
+              !document.querySelector('.movie-play canvas') && !document.querySelector('video')""", 8),
+              'Back keeps the previous player and frames out of the next session')
+        print('  history:', 'cached' if page.js('!!window.beforeBack') else 'loaded again')
+        page.js(f"sendPin({json.dumps(server.pin)})")
+        check(page.until(row + "?.querySelector('.movie-play canvas')?.width === 160", 12), 'the row returns after Back and sign-in')
+        preview.unlink()
+        page.js("go('roms')")
+        page.js("document.querySelector('#places button[data-album]').click()")
+        check(page.until("document.querySelectorAll('#albumpage .pic').length === 6", 10), 'its four pictures, a recording and a clip, no Mac file, no text file, no link')
+        got = page.js("({ heads: [...document.querySelectorAll('#albumpage h2')].map((h) => h.textContent), "
+                      "first: document.querySelector('#albumpage .pic').dataset.p, hash: location.hash, list: document.getElementById('list').hidden, "
+                      "bar: document.getElementById('albumbar').hidden })")
+        check(got['heads'][:2] == ['Today', 'Yesterday'] and len(got['heads']) == 5 and '2025' in got['heads'][3], f"a heading a day ({got['heads']})")
+        check(got['first'].startswith('Screenshots/SNES/Alpha') and got['hash'] == '#album' and got['list'] and got['bar'], 'the newest first, a place of its own')
+        check(page.until("[...document.querySelectorAll('#albumpage .pic img')].every((i) => i.complete && i.naturalWidth > 1)", 10), 'every picture drawn')
+        check(page.js("[...document.querySelectorAll('#albumpage .pic')].filter((b) => b.dataset.p.endsWith('.clip')).map((b) => [!!b.querySelector('img'), !!b.querySelector('.len')])") == [[True, True]],
+              'a clip its picture, with the play mark')
+        shot(page, 'album')
+        page.js("document.querySelectorAll('#albumpage .pic').forEach((b, i) => { if (i < 3) b.click(); })")
+        check(page.js("document.getElementById('albumcount').textContent") == '3 selected' and
+              page.js("document.querySelectorAll('#albumpage .pic[aria-pressed=true]').length") == 3, 'a tap picks')
+        page.js("document.querySelector('#albumdays .movie-play').click()")
+        check(page.until("document.getElementById('dlgtext').textContent.includes('Download')", 10),
+              'a damaged recording offers its original file')
+        check(page.js("document.getElementById('dlgyes').textContent") == 'Download', 'the dialog still offers Download')
+        page.js('''document.addEventListener('click', function intercept(e) {
+            if (!e.target.matches('a[download]')) return;
+            e.preventDefault();
+            window.original = e.target.getAttribute('href');
+            document.removeEventListener('click', intercept, true);
+        }, true); document.getElementById('dlgyes').click()''')
+        check(page.until("window.original === albumFile(" + json.dumps(rec) + ")", 5), 'Download uses the complete original')
+        check(page.js("document.getElementById('albumcount').textContent") == '3 selected', 'preview leaves the picks alone')
+        shot(page, 'album-picked', dark=True)
+        page.js("""(() => { window.saved = []; const was = URL.createObjectURL;
+            URL.createObjectURL = (b) => { window.saved.push(b); return was.call(URL, b); };
+            document.getElementById('albumget').click(); })()""")
+        check(page.until("window.saved.length === 1 && document.getElementById('albumbar').hidden", 15), 'Download makes one ZIP and puts the picks down')
+        b64 = page.js("""new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]);
+            r.readAsDataURL(window.saved[0]); })""")
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(b64))) as z:
+            names = z.namelist()
+            check(z.testzip() is None and len(names) == 3 and all(z.read(n) == (card / n).read_bytes() for n in names),
+                  f'which opens, each file to the byte ({names})')
+        cookie = page.js('document.cookie')
+        page.js("document.querySelector('#places button').click()")
+        check(page.until("document.getElementById('albumpage').hidden && !document.getElementById('list').hidden && !document.getElementById('newfolder').hidden", 10),
+              'and a folder again')
+        out = page.js("""Promise.all(['Pictures/out.png', 'Pictures/notes.txt', 'Pictures/../Roms/x.png', '.album/deleted/a.png',
+            'Screenshots/../ZyperOS/zyperos.png', '/etc/hosts.png', 'Roms/NES/.media/x.png', 'Pictures/._Lighthouse.png'].map((p) =>
+            fetch('/api/album/file?p=' + encodeURIComponent(p)).then((r) => r.status)))""")
+        check(all(s in (400, 403, 404) for s in out), f'no file but Album\'s is sent ({out})')
+        got = page.js("fetch('/api/album/file?p=' + encodeURIComponent(" + json.dumps(rec) + ")).then((r) => r.blob().then((b) => [r.status, b.size, b.type]))")
+        check(got == [200, 4012, 'video/mp4'], f'a recording of its list downloads, as a video ({got})')
+        ranges = page.js("""(async () => {
+            const request = async (query, range) => {
+                const r = await fetch('/api/album/file?p=' + encodeURIComponent(""" + json.dumps(rec) + """) + query,
+                    {headers:{Range:range}});
+                return [r.status, r.headers.get('Content-Range'), (await r.arrayBuffer()).byteLength];
+            };
+            return [await request('&preview=1', 'bytes=4-7'), await request('&preview=1', 'bytes=4012-'),
+                    await request('&thumb=1', 'bytes=2-4'), await request('', 'bytes=0-1')];
+        })()""")
+        check(ranges == [[206, 'bytes 4-7/4012', 4], [416, 'bytes */4012', 0], [200, None, 4012], [200, None, 4012]],
+              f'only the video preview takes a range ({ranges})')
+        got = page.js("Promise.all(['', '&thumb=1'].map((t) => fetch('/api/album/file?p=' + encodeURIComponent(" + json.dumps(clip) + ") + t).then((r) => r.headers.get('content-type'))))")
+        check(got == ['application/octet-stream', 'image/png'], f'a clip downloads as a file of its own, its tile a picture ({got})')
+        try:
+            code = urllib.request.urlopen(f'{server.origin}/api/album').status
+        except urllib.error.HTTPError as e:
+            code = e.code
+        check(code in (401, 403), f'and nothing without the PIN ({code})')
+    finally:
+        server.stop()
+
+
+def borders(page, card, web):
+    """The page's Borders (src/border_share.h) on a 640x480 screen: what each
+    system has, a picture that does not fit refused on the page and by the
+    handheld with nothing written, one that fits put in, changed and removed,
+    NextUI's shown and never removed"""
+    import struct
+    import urllib.error
+    import zlib
+
+    def png(w, h, level=9):
+        def chunk(kind, data):
+            return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+        rows = b''.join(b'\0' + bytes((x ^ y) & 255 for x in range(w)) for y in range(h))
+        return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 0, 0, 0, 0)) +
+                chunk(b'IDAT', zlib.compress(rows, level)) + chunk(b'IEND', b''))
+
+    fits, wide, small, big = png(640, 480), png(1280, 720), png(320, 240), png(1280, 960)
+    # One whose size is a whole number of 128 KiB takes the page's trailer
+    raw = png(640, 480, 0)
+    pad = 131072 * (len(raw) // 131072 + 1) - len(raw) - 12
+    even = raw[:-12] + struct.pack('>I', pad) + b'teXt' + bytes(pad) + struct.pack('>I', zlib.crc32(b'teXt' + bytes(pad))) + raw[-12:]
+    (card / 'Overlays/GBC').mkdir(parents=True)
+    (card / 'Overlays/GBC/shell.png').write_bytes(fits)
+    print('Borders on the page:')
+    server = Server(card, web, 'usb', 'update=off', 'album', 'borders')
+    cards = "[...document.querySelectorAll('#borderlist li')]"
+    said = lambda i: page.js(f"{cards}[{i}].querySelector('.said').textContent")
+
+    def drop(i, data, name='mine.png'):
+        page.js(f"""(() => {{ const d = new DataTransfer();
+            d.items.add(new File([Uint8Array.from(atob('{base64.b64encode(data).decode()}'), (c) => c.charCodeAt(0))], '{name}'));
+            {cards}[{i}].dispatchEvent(new DragEvent('drop', {{ bubbles: true, cancelable: true, dataTransfer: d }})); }})()""")
+
+    # The list is drawn anew once the card has the change: the cards of before
+    # carry a mark, so a wait ends on the new ones and not on what stood there
+    mark = lambda: page.js(f"{cards}.forEach((l) => {{ l.dataset.before = '' }})")
+    anew = "document.querySelector('#borderlist li') && !document.querySelector('#borderlist li[data-before]')"
+
+    def files():
+        return sorted(str(p.relative_to(card)) for p in (card / 'Borders').rglob('*') if p.is_file())
+
+    try:
+        check(signed_in(page, server), 'the page came up past the PIN')
+        check(page.js("[...document.querySelectorAll('#places button')].pop().textContent") == 'Borders', 'Borders after Album')
+        page.js("document.querySelector('#places button[data-borders]').click()")
+        check(page.until(f"{cards}.length === 4", 10), 'a screen for each system')
+        got = page.js(f"""({{ names: {cards}.map((l) => l.querySelector('.name').textContent), hash: location.hash,
+            note: document.getElementById('bordernote').textContent, none: {cards}.map((l) => l.classList.contains('none')),
+            menus: {cards}.filter((l) => l.querySelector('.iconbtn')).length,
+            list: document.getElementById('list').hidden, up: scrollY }})""")
+        check(got['names'] == ['Game Boy Color', 'Game Boy', 'Game Boy Advance', 'NES'] and got['none'] == [False, True, True, True],
+              f"the one with a picture first ({got['names']})")
+        check('640 x 480' in got['note'] and got['hash'] == '#borders' and got['list'] and got['up'] == 0, 'what fits is said, a place of its own')
+        check('fills the screen' in said(3) and not said(1), 'and where Display leaves no room')
+        shot(page, 'borders')
+        page.js(f"{cards}[0].querySelector('.iconbtn').click()")
+        check(page.js("document.querySelectorAll('#menu button').length") == 1, "NextUI's own can be changed, not removed")
+        page.js("closeMenu(true)")
+
+        drop(1, wide)
+        check(page.until(f"{cards}[1].querySelector('.said').textContent.includes('1280 x 720')", 5), f'another shape is refused ({said(1)})')
+        shot(page, 'borders-refused', dark=True)
+        drop(1, small)
+        check(page.until(f"{cards}[1].querySelector('.said').textContent.includes('320 x 240')", 5), 'a smaller one too')
+        drop(1, b'GIF89a and no more than that, really', 'x.png')
+        check(page.until(f"{cards}[1].querySelector('.said').textContent.includes('PNG')", 5), 'and what is no PNG')
+        drop(1, fits[:len(fits) // 2])
+        page.js("new Promise((ok) => setTimeout(ok, 400))")
+        check(page.until(f"{cards}[1].querySelector('.said').textContent.includes('PNG')", 5) and not files(), 'or half of one: nothing written')
+
+        put = lambda folder, data: page.js(f"""fetch('/api/borders?s=' + encodeURIComponent({json.dumps(folder)}), {{ method: 'PUT',
+            body: Uint8Array.from(atob('{base64.b64encode(data).decode()}'), (c) => c.charCodeAt(0)) }}).then((r) => r.status)""")
+        out = [put('Game Boy', wide), put('Game Boy', small), put('Game Boy', fits[:-9]), put('Game Boy', b'no'),
+               put('../Roms', fits), put('Borders', fits), put('', fits)]
+        check(all(s == 400 for s in out) and not files(), f'the handheld refuses them itself, and any folder but a system\'s ({out})')
+
+        drop(1, fits)
+        check(page.until(f"{cards}.filter((l) => !l.classList.contains('none')).length === 2", 10), 'one that fits is in')
+        check(files() == ['Borders/Game Boy/Border.png'] and (card / 'Borders/Game Boy/Border.png').read_bytes() == fits, 'to the byte')
+        check(page.until(f"[...document.querySelectorAll('#borderlist .shot img')].every((i) => i.complete && i.naturalWidth === 640)", 10),
+              'and drawn, with NextUI\'s')
+        (card / 'Borders/Game Boy/Border.png').rename(card / 'Borders/Game Boy/A name of mine.png')
+        at = page.js(f"{cards}.findIndex((l) => l.querySelector('.name').textContent === 'Game Boy')")
+        mark()
+        drop(at, even)
+        check(page.until(anew, 10) and
+              files() == ['Borders/Game Boy/A name of mine.png'] and (card / files()[0]).read_bytes() == even,
+              f'another takes its place under its name, {len(even) // 131072} times 128 KiB to the byte')
+        check(put('Game Boy Advance', big) == 200 and 'Borders/Game Boy Advance/Border.png' in files(), 'a larger one of the shape too')
+        # Two on their way at once, a piece of each in turn
+        note = b'teXt' + b'\1' * pad
+        other = raw[:-12] + struct.pack('>I', pad) + note + struct.pack('>I', zlib.crc32(note)) + raw[-12:]
+        throttle(page, 400000)
+        two = page.js("Promise.all([" + ', '.join(f"""fetch('/api/borders?s=' + encodeURIComponent('{n}'), {{ method: 'PUT',
+            body: Uint8Array.from(atob('{base64.b64encode(d).decode()}'), (c) => c.charCodeAt(0)) }}).then((r) => r.status)"""
+            for n, d in (('Game Boy', even), ('Game Boy Advance', other))) + '])')
+        throttle(page, -1)
+        check(two == [200, 200] and (card / 'Borders/Game Boy/A name of mine.png').read_bytes() == even and
+              (card / 'Borders/Game Boy Advance/Border.png').read_bytes() == other, f'two sent at once, each whole in its own place ({two})')
+        off = page.js("""Promise.all(['Game Boy Color', 'NES', '../Roms'].map((s) => fetch('/api/borders/remove?s=' + encodeURIComponent(s),
+            { method: 'POST' }).then((r) => r.status)))""")
+        check(off == [400, 400, 400] and (card / 'Overlays/GBC/shell.png').is_file(), f"NextUI's is never deleted ({off})")
+        page.js(f"{cards}[{at}].querySelector('.iconbtn').click()")
+        page.js("[...document.querySelectorAll('#menu button')].pop().click()")
+        check(page.until("!document.getElementById('dialog').hidden", 5), 'Remove asks')
+        mark()
+        page.js("document.getElementById('dlgyes').click()")
+        check(page.until(f"{anew} && {cards}.filter((l) => !l.classList.contains('none')).length === 2", 10) and
+              files() == ['Borders/Game Boy Advance/Border.png'], 'and the picture is gone, no other')
+        page.dt.call('Emulation.setDeviceMetricsOverride', width=390, height=844, deviceScaleFactor=2, mobile=True)
+        page.js('location.reload()')
+        check(page.until("!!document.querySelector('#chips .on') && document.fonts.status === 'loaded' && (() => { "
+                         "const r = document.querySelector('#chips .on').getBoundingClientRect(); "
+                         "return document.querySelector('#chips .on').textContent === 'Borders' && r.left >= 0 && r.right <= innerWidth; })()", 10),
+              'on a phone, the page opened again: its chip whole in sight')
+        page.dt.call('Emulation.setDeviceMetricsOverride', width=1280, height=800, deviceScaleFactor=1, mobile=False)
+        page.js("document.querySelector('#places button').click()")
+        check(page.until("document.getElementById('borderpage').hidden && !document.getElementById('list').hidden && !document.getElementById('newfolder').hidden", 10),
+              'and a folder again')
+        try:
+            code = urllib.request.urlopen(f'{server.origin}/api/borders').status
+        except urllib.error.HTTPError as e:
+            code = e.code
+        check(code in (401, 403), f'and nothing without the PIN ({code})')
+    finally:
+        server.stop()
+
+
 def throttle(page, up):
     """Uploads at `up` bytes a second, or as fast as they go (-1)"""
     page.dt.call('Network.emulateNetworkConditions', offline=False, latency=0,
@@ -937,6 +1743,9 @@ def time_left_and_stop(page, server, card):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--chrome', default=rs.CHROME)
+    ap.add_argument('--album', action='store_true', help='the page\'s Album alone')
+    ap.add_argument('--borders', action='store_true', help='the page\'s Borders alone')
+    ap.add_argument('--report', action='store_true', help='Report a Bug\'s logs alone')
     args = ap.parse_args()
     if not Path(args.chrome).is_file():
         print(f'FAIL: no browser at {args.chrome} (--chrome PATH)')
@@ -954,6 +1763,16 @@ def main():
         (card / 'Roms/NES/.media').mkdir()
         page = Page(args.chrome, base)
         try:
+            if args.report:
+                report_logs(page, card, web)
+                return 1 if failures else 0
+            if not args.borders:
+                album(page, card, web)
+            if args.album:
+                return 1 if failures else 0
+            borders(page, card, web)
+            if args.borders:
+                return 1 if failures else 0
             print('the waits on the page:')
             waits(page)
             print('the folders, their art, and what is hidden:')
@@ -1244,6 +2063,8 @@ def main():
                       ('Test: the newest release candidate, no test card, draft or kit' if chan == 'test'
                        else 'Stable: the latest release, the list not read') + ': ' +
                       str(page.js("document.getElementById('updbody').innerText.split('\\n')[0]")))
+                if chan == 'test':
+                    channel_checks(page, base)
                 server.stop()
 
             # A Brick on 0.4.1 whose system is still 0.4.0: four files, the
@@ -1285,6 +2106,7 @@ def main():
                                  ".test(document.getElementById('updbody').textContent)"),
                       'a system behind its folder: the heading names the system\'s version: ' +
                       str(page.js("document.getElementById('updbody').innerText.split('\\n')[0]")))
+                system_channel_checks(page)
                 step1 = "document.querySelectorAll('#updbody .steps > li:first-child .i-down')"
                 links = page.js(f"[...{step1}].map((a) => [a.textContent, a.href || ''])") or []
                 check(links == [[n, f'{github.origin}/download/{n}'] for n in BRICK_FILES],

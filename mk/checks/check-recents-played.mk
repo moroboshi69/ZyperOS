@@ -1,3 +1,4 @@
+#@ skips: mac
 CHECKS += check-recents-played
 #| a program of its own reaches Recents and Played (src/stats.h, "a program of its own"):
 #| launch.sh's run_port with stand-ins runs `zyperos.elf --port-played` as the program ends, before
@@ -11,4 +12,6 @@ CHECKS += check-recents-played
 #| Played on the PICO-8 shelf, with no time there; a launcher that starts with the note still there
 #| closes it as a quit before Recents is built; OpenBOR's module and a port on Recents the same
 #| way, Splore with its own system's line, PortMaster itself no note and no row; Recents' Games not
-#| counting Splore. Shots go to build-native/recents-played-shots/ (builds the host launcher)
+#| counting Splore; --port-played keeping OpenGL for a port whose start with Vulkan drew nothing
+#| (`src/portgfx.h`), from the key launch.sh left, the key left again for the launcher's pop-up, and nothing for a line that is no such key. Shots
+#| go to build-native/recents-played-shots/ (builds the host launcher)

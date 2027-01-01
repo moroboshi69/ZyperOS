@@ -60,9 +60,11 @@ static unsigned g_bands_ms;
 static bool    g_names_each;        /* the queue names each track's own; see mp4c_names_by */
 static void  (*g_names_fn)(const char *, char *, size_t, char *, size_t);
 static char  **g_q;                 /* the queue, relative paths, ours */
+static unsigned g_qleft;            /* mp4c_queue_left */
 static int     g_qn;
 static muq     g_order;             /* which of them plays when: the mode */
 static muq_mode g_mode = MUQ_IN_ORDER;
+static int      g_aside_mode = -1;     /* the mode of the songs beside the queue as they start, -1 none */
 static muq_mode g_video_mode = MUQ_IN_ORDER;   /* videos' own: no shuffle */
 static int     g_pending;           /* a PLAY waiting for the connection */
 static bool    g_advanced;          /* the next track is asked for; see event() */
@@ -73,11 +75,23 @@ static bool    g_book;              /* the queue is a book: in order, always */
 static bool    g_videos;            /* or videos: in order too */
 static bool    g_videos_call;       /* inside mp4c_play_videos */
 static double  g_start_at;          /* where the first PLAY of a queue starts */
+static double  g_began;             /* where the last one sent did, see mp4c_began_at */
+static double (*g_place_fn)(const char *track);   /* see mp4c_places_by */
+static double (*g_speed_fn)(const char *track);   /* see mp4c_speeds_by */
 static bool    g_start_held;        /* and that it opens held, paused (mp4c_hold_next) */
 static bool    g_held_sent;         /* a held PLAY sent and not yet answered */
 static bool    g_ran_out;           /* see mp4c_take_ran_out */
+static bool    g_stop_at_end;       /* see mp4c_stop_at_end */
+static bool    g_over;              /* see mp4c_take_over */
+static bool    g_failed;            /* see mp4c_take_failed */
 static char    g_ended[LIB_PATH];   /* the last file that played out, see mp4c_take_ended */
 static bool    g_unnamed;           /* a PLAY whose file the daemon has not named yet */
+static bool    g_told;              /* a META since the file was asked for */
+/* The files of the last PLAY and of the one before it */
+static char    g_played[LIB_PATH], g_before[LIB_PATH];
+static unsigned g_play_id;         /* the PLAY whose answers still apply */
+static bool     g_again;           /* the next PLAY is another round of the same video */
+static unsigned g_round;           /* see mp4c_round_of */
 /* The path the player was given for the track that plays, when the queue's
  * has changed since (the file was moved on the card, mp4c_tracks_moved): the
  * player names the track by this one. "" when they are the same. */
@@ -94,6 +108,7 @@ static int     g_nch;
 /* A seek on its way: where to, and when it was asked for. See seek_to. */
 static bool    g_seeking;
 static double  g_seek_to;
+static double  g_wind;              /* the rate a video winds at, 0 none */
 static unsigned g_seek_ms;
 /* When g_now.at was last said, for mp4c_at_live */
 static unsigned g_at_ms;
@@ -115,6 +130,7 @@ static void   (*g_before_heard)(void);
 static void seek_to(double t);
 static void line_file(const char *line, char *out, size_t n);
 static void index_unsent(void);
+static unsigned run_new(void);
 
 void mp4c_init(const char *mp4_bin, const char *root)
 {
@@ -128,6 +144,7 @@ void mp4c_init(const char *mp4_bin, const char *root)
 static char g_snap_sent[1024], g_snap_want[1024];
 static int  g_snap_vol, g_snap_want_vol;
 static bool g_snap_hold, g_snap_want_hold;
+static unsigned g_snap_request, g_snap_want_request;
 
 /* A connection lost with a track on: its state and the second it was heard
  * at. The next connection's first word says whether the daemon is the one
@@ -187,6 +204,7 @@ static void drop(const char *why, int err)
 	/* Nor what it plays: its first word says */
 	g_unnamed = false;
 	g_snap_sent[0] = '\0';
+	g_wind = 0;
 	/* And it starts in stereo, so whatever was asked of the old one has to
 	 * be asked again. */
 	g_chan_sent[0] = '\0';
@@ -272,6 +290,38 @@ static int connected(void)
 	return 0;
 }
 
+static bool (*g_title_fn)(const char *track, char *title, size_t n);
+
+static void (*g_tracks_fn)(const char *, int *, int *);
+static void (*g_subs_fn)(const char *, int, double, double, const char *);
+static int g_sound_now = -1;
+
+void mp4c_tracks_by(void (*fn)(const char *track, int *sound, int *subs)) { g_tracks_fn = fn; }
+void mp4c_subs_by(void (*fn)(const char *track, int stream, double at, double dur, const char *text)) { g_subs_fn = fn; }
+int  mp4c_sound_now(void) { return g_sound_now; }
+
+void mp4c_sound(int stream)
+{
+	g_sound_now = stream;
+	sendf("SOUND\tstream=%d", stream);
+}
+
+void mp4c_subs(int stream) { sendf("SUBS\tstream=%d", stream); }
+
+void mp4c_titles_by(bool (*fn)(const char *track, char *title, size_t n)) { g_title_fn = fn; }
+
+/* A video's title as the library has it; false for anything else */
+static bool video_title_of(const char *q, char *title, size_t n)
+{
+	return g_videos && g_title_fn && q && g_title_fn(q, title, n);
+}
+
+void mp4c_name_of(const char *q, char *title, size_t n)
+{
+	if (!video_title_of(q, title, n))
+		ml_track_name(strrchr(q, '/') ? strrchr(q, '/') + 1 : q, title, (int)n);
+}
+
 /* What Now Playing shows of track `q`, the queue's current, before the
  * daemon has said a word of it: its file's name until META, the queue's
  * names, where it starts */
@@ -284,8 +334,7 @@ static void one_line(char *s)
 
 static void now_for(const char *q)
 {
-	ml_track_name(strrchr(q, '/') ? strrchr(q, '/') + 1 : q,
-	              g_now.title, sizeof g_now.title);
+	mp4c_name_of(q, g_now.title, sizeof g_now.title);
 	if (g_names_each && g_names_fn) {
 		g_names_fn(q, g_now.artist, sizeof g_now.artist, g_now.album, sizeof g_now.album);
 	} else {
@@ -293,6 +342,7 @@ static void now_for(const char *q)
 		snprintf(g_now.album, sizeof g_now.album, "%s", g_album);
 	}
 	g_now.vw = g_now.vh = 0;            /* until META says it has a picture */
+	g_told = false;
 	g_now.at = g_start_at;
 	g_now.speed = g_speed;
 	g_now.len = 0;
@@ -302,11 +352,17 @@ static void now_for(const char *q)
 
 static void play_current(void)
 {
-	int t = muq_current(&g_order);
+	int t = muq_current(&g_order), sound = -1, subs = -1;
+	char tracks[48] = "";
 	const char *q;
+	const unsigned last = g_play_id;
+	const bool again = g_again;
 
+	g_again = false;
 	if (t < 0 || t >= g_qn) return;
 	q = g_q[t];
+	g_round = 0;
+	g_stop_at_end = g_over = g_failed = false;
 	/* Until the daemon names this file, a second it reports is the one of
 	 * the file before, sent as this PLAY was on its way */
 	g_unnamed = true;
@@ -316,7 +372,13 @@ static void play_current(void)
 	/* Held until the daemon has said which output it is on - its READY
 	 * announcement ends with SINK - or the route below has nothing to go by
 	 * and the first track of a fresh daemon starts on the speaker. */
-	if (!connected() || !g_sink_said[0]) { g_pending = 1; return; }
+	if (!connected() || !g_sink_said[0]) {
+		g_pending = 1;
+		/* The player's screen is up already: this file's name and place,
+		 * not the last one's */
+		now_for(q);
+		return;
+	}
 	g_pending = 0;
 	/* Routed BEFORE the PLAY goes, so the track starts where it is heard
 	 * rather than on the speaker for however long the route takes. The
@@ -325,28 +387,68 @@ static void play_current(void)
 	if (g_before_heard) g_before_heard();
 	/* Only the queue's first PLAY starts part way: every track after it is
 	 * one the queue moved on to, from its beginning. */
-	sendf("PLAY\tpath=%s/%s\tat=%.1f\tspeed=%.2f%s", g_root, q, g_start_at, g_speed,
-	      g_start_held ? "\tpaused=1" : "");
+	if (g_videos && g_tracks_fn) g_tracks_fn(q, &sound, &subs);
+	if (sound >= 0 || subs >= 0) snprintf(tracks, sizeof tracks, "\tsound=%d\tsubs=%d", sound, subs);
+	g_play_id = run_new();
+	g_wind = 0;                    /* a new file begins at its own pace */
+	sendf("PLAY\tpath=%s/%s\tat=%.1f\tspeed=%.2f%s%s\tplay=%u", g_root, q, g_start_at, g_speed,
+	      g_start_held ? "\tpaused=1" : "", tracks, g_play_id);
+	if (again && !strcmp(q, g_played)) g_round = last;
+	snprintf(g_before, sizeof g_before, "%s", g_played);
+	snprintf(g_played, sizeof g_played, "%s", q);
+	g_sound_now = sound;
 	g_nch = 0;                     /* the new file says its own */
 	/* Until META says otherwise, the name the file has. */
 	now_for(q);
 	if (g_start_held) g_now.state = MU_PAUSED;
 	g_held_sent = g_start_held;
+	g_began = g_start_at;
 	g_start_at = 0;
 	g_start_held = false;
 	g_seeking = false;
+}
+
+/* The queue has moved on from track `was`: a video goes on from the place it
+ * was left at, as one that is picked does. The same one again (Repeat One) and
+ * a song start at their beginning. */
+static void play_on(int was)
+{
+	const int t = muq_current(&g_order);
+	const bool other = g_videos && t >= 0 && t < g_qn && t != was;
+
+	g_again = g_videos && t == was;
+	g_start_at = other && g_place_fn ? g_place_fn(g_q[t]) : 0;
+	/* A show has one speed; a film its own */
+	if (other && g_order.each && g_speed_fn) g_speed = g_speed_fn(g_q[t]);
+	play_current();
+}
+
+/* Nothing comes after what ended. The daemon is told: to it the end of a song
+ * is not the end of the music, and a game over it stays at its level until
+ * the next one sounds. A video's last picture stays, and its daemon knows. */
+static void music_over(void)
+{
+	g_now.state = MU_STOPPED;
+	if (!g_videos) sendf("STOP");
 }
 
 /* The next track the queue's mode names, or the end. `failed` is a track that
  * would not play rather than one that finished - see muq_failed. */
 static void advance(bool failed)
 {
-	if ((failed ? muq_failed(&g_order) : muq_ended(&g_order)) >= 0) {
-		play_current();
+	const int was = muq_current(&g_order);
+
+	if (!failed && g_stop_at_end) {
+		g_stop_at_end = false;
+		music_over();
+		g_ran_out = true;
+		g_over = g_videos;
+	} else if ((failed ? muq_failed(&g_order) : muq_ended(&g_order)) >= 0) {
+		play_on(was);
 		g_advanced = true;
 	} else {
-		g_now.state = MU_STOPPED;
-		if (!failed) g_ran_out = true;
+		music_over();
+		if (!failed) { g_ran_out = true; g_over = g_videos; }
 	}
 }
 
@@ -383,6 +485,8 @@ static struct {
 	unsigned run;               /* this run's number (run_new) */
 	unsigned sent_ms;
 	int  done, n, songs;
+	int  videos;            /* as the daemon last said: the run's writes of the videos' index */
+	bool videos_new;        /* ...and one not taken yet */
 } g_idx;
 
 /* A number of its own for each run asked for, which the daemon says back in
@@ -429,6 +533,15 @@ static void event(const char *line)
 {
 	char v[256];
 
+	/* ERROR and its stopped STATE can already be in flight when the
+	 * launcher chooses a new video, even the same file a second time.
+	 * Older daemons send no play number. A handover adopts the daemon's. */
+	if (!strncmp(line, "ERROR\t", 6) || !strncmp(line, "STATE\t", 6) || !strncmp(line, "END\t", 4)) {
+		field(line, "play", v, sizeof v);
+		const unsigned play = (unsigned)strtoul(v, NULL, 10);
+		if (play && g_play_id && play != g_play_id) return;
+		if (play && !g_play_id && g_adopt) g_play_id = play;
+	}
 	if (!strncmp(line, "READY", 5)) {
 		show_send();
 		if (g_pending) play_current();
@@ -445,6 +558,9 @@ static void event(const char *line)
 		field(line, "done", v, sizeof v);  g_idx.done = atoi(v);
 		field(line, "n", v, sizeof v);     g_idx.n = atoi(v);
 		field(line, "songs", v, sizeof v); g_idx.songs = atoi(v);
+		field(line, "videos", v, sizeof v);
+		if (atoi(v) > g_idx.videos) g_idx.videos_new = true;
+		g_idx.videos = atoi(v);
 		field(line, "end", v, sizeof v);
 		if (atoi(v) && g_idx.wanted) {
 			field(line, "changed", v, sizeof v);
@@ -461,7 +577,7 @@ static void event(const char *line)
 				g_idx.wanted = true;
 				g_idx.run = run_new();
 				g_idx.heard = false;
-				g_idx.done = g_idx.n = g_idx.songs = 0;
+				g_idx.done = g_idx.n = g_idx.songs = g_idx.videos = 0;
 			}
 		}
 	} else if (!strncmp(line, "BANDS", 5)) {
@@ -549,23 +665,32 @@ static void event(const char *line)
 			if (i + 1 > g_nch) g_nch = i + 1;
 		}
 	} else if (!strncmp(line, "META", 4)) {
+		int cur;
+
 		/* The CHAPTER lines follow, and are this file's alone. */
 		g_nch = 0;
 		/* The file's own tags win where it has them; the folder names stand
 		 * in where it does not, which on this card is the artist almost
 		 * every time - the rips carry an album tag and no artist one. */
 		field(line, "title", v, sizeof v);
-		if (v[0]) snprintf(g_now.title, sizeof g_now.title, "%s", v);
+		/* The queue's own word for the track: META comes before the STATE
+		 * that says it plays, and until then mp4c_path has none */
+		cur = muq_current(&g_order);
+		if (v[0] && !video_title_of(cur >= 0 && cur < g_qn ? g_q[cur] : NULL, g_now.title, sizeof g_now.title))
+			snprintf(g_now.title, sizeof g_now.title, "%s", v);
 		field(line, "artist", v, sizeof v);
 		if (v[0]) snprintf(g_now.artist, sizeof g_now.artist, "%s", v);
 		field(line, "album", v, sizeof v);
 		if (v[0]) snprintf(g_now.album, sizeof g_now.album, "%s", v);
 		field(line, "len", v, sizeof v);
 		g_now.len = atof(v);
+		field(line, "sound", v, sizeof v);
+		g_sound_now = v[0] ? atoi(v) : -1;
 		/* "640x360", or "0x0" - and nothing from a daemon older than video. */
 		field(line, "video", v, sizeof v);
 		if (sscanf(v, "%dx%d", &g_now.vw, &g_now.vh) != 2 || g_now.vw <= 0 || g_now.vh <= 0)
 			g_now.vw = g_now.vh = 0;
+		g_told = true;
 	} else if (!strncmp(line, "POS", 3)) {
 		double at;
 
@@ -598,9 +723,27 @@ static void event(const char *line)
 		 * counts nothing: with Repeat All a queue of such files was asked
 		 * for without end. */
 		if (at > g_play_from + 0.5) { g_gave = true; g_skips = 0; }
+	} else if (!strncmp(line, "SUB", 3)) {
+		static char text[1024];
+		char path[LIB_PATH * 2], *p;
+		double at;
+		int stream;
+
+		if (!g_subs_fn) return;
+		line_file(line, path, sizeof path);
+		field(line, "stream", v, sizeof v); stream = atoi(v);
+		field(line, "at", v, sizeof v);     at = atof(v);
+		field(line, "for", v, sizeof v);
+		field(line, "text", text, sizeof text);
+		/* A line's end comes as 0x1f: a real one ends the message */
+		for (p = text; *p; p++) if (*p == 0x1f) *p = '\n';
+		g_subs_fn(path, stream, at, atof(v), text);
 	} else if (!strncmp(line, "END", 3)) {
 		line_file(line, g_ended, sizeof g_ended);
 		g_skips = 0;
+		/* The file before ran out as this one was asked for: its end, which
+		 * moves nothing on. The "stopped" behind it is that one's too */
+		if (g_unnamed && !strcmp(g_ended, g_before) && strcmp(g_ended, g_played)) { g_advanced = true; return; }
 		advance(false);
 	} else if (!strncmp(line, "SINK", 4)) {
 		field(line, "device", g_sink_said, sizeof g_sink_said);
@@ -654,14 +797,25 @@ static void event(const char *line)
 		 * folder problem, and walking it at a frame a track says nothing.
 		 * Not one opened held (mp4c_hold_next): the next track's PLAY
 		 * would play, and nobody pressed anything; it stops there. */
-		if (g_held_sent) { g_held_sent = false; g_now.state = MU_STOPPED; }
+		if (g_videos) {
+			/* Nor a video: the next episode in place of the one asked
+			 * for, or after half of one, tells what was not seen yet.
+			 * It stops there, and the player says which (vplay_ended) */
+			g_held_sent = g_asked = false;
+			g_now.state = MU_STOPPED;
+			g_over = g_failed = true;
+			/* The decoder may have failed before it saw a picture.
+			 * Tell it no PLAY follows, even then. */
+			sendf("STOP");
+		}
+		else if (g_held_sent) { g_held_sent = false; music_over(); }
 		/* A book's file that failed after it gave sound (the card would
 		 * not read on): the book stops there with its place, where the next
 		 * file would be played from its start and the place written over
 		 * with that */
-		else if (g_book && g_gave) g_now.state = MU_STOPPED;
+		else if (g_book && g_gave) music_over();
 		else if (++g_skips < 8) advance(true);
-		else g_now.state = MU_STOPPED;
+		else music_over();
 	}
 }
 
@@ -715,6 +869,7 @@ static bool adopt_state(const char *line, const char *state)
 		free(g_q);
 		g_q = NULL;
 		g_qn = 0;
+		g_qleft++;
 		muq_free(&g_order);
 	}
 	return false;
@@ -762,7 +917,8 @@ static void headset_keys(void)
 static void snap_send(void);
 static void bands_lapse(void);
 
-void mp4c_poll(void)
+/* What the daemon has said since the last look, and what it is to be told */
+static void look(void)
 {
 	ssize_t got;
 	unsigned now;
@@ -807,6 +963,16 @@ void mp4c_poll(void)
 	index_send(now);
 }
 
+static void (*g_polled_fn)(void);    /* see mp4c_polled_by */
+
+void mp4c_polled_by(void (*fn)(void)) { g_polled_fn = fn; }
+
+void mp4c_poll(void)
+{
+	look();
+	if (g_polled_fn) g_polled_fn();
+}
+
 void mp4c_play(const char *const *paths, int n, int start, double at, bool book,
                 double speed, const char *artist, const char *album)
 {
@@ -816,6 +982,7 @@ void mp4c_play(const char *const *paths, int n, int start, double at, bool book,
 	free(g_q);
 	g_q = calloc((size_t)(n > 0 ? n : 1), sizeof *g_q);
 	g_qn = 0;
+	g_qleft++;
 	if (!g_q) return;
 	for (i = 0; i < n; i++) {
 		/* A tab or a newline is structure on the wire; a name holding one
@@ -832,7 +999,7 @@ void mp4c_play(const char *const *paths, int n, int start, double at, bool book,
 	if (!g_videos_call) g_videos = false;
 	g_speed = speed >= 0.5 && speed <= 2.0 ? speed : 1.0;
 	muq_init(&g_order, k, start >= 0 && start < k ? start : 0,
-	         book ? MUQ_IN_ORDER : g_videos ? g_video_mode : g_mode, plat_now_ms() * 2654435761u + 1);
+	         book ? MUQ_IN_ORDER : g_videos ? g_video_mode : g_aside_mode >= 0 ? (muq_mode)g_aside_mode : g_mode, plat_now_ms() * 2654435761u + 1);
 	g_lost.live = false;
 	g_skips = 0;
 	g_start_at = at > 0 ? at : 0;
@@ -884,6 +1051,7 @@ bool mp4c_hand_out(mp4hand *h)
 	h->seed = g_order.seed;
 	h->book = g_book;
 	h->videos = g_videos;
+	h->each = g_order.each;
 	h->names_each = g_names_each;
 	h->speed = g_speed;
 	snprintf(h->root, sizeof h->root, "%s", g_root);
@@ -892,7 +1060,9 @@ bool mp4c_hand_out(mp4hand *h)
 	return true;
 }
 
-void mp4c_hand_in(const mp4hand *h)
+/* The queue is `h`'s from here on, in place of the one there was; false for
+ * one with no tracks, or another card's, which leaves none */
+static bool queue_take(const mp4hand *h)
 {
 	int i, k = 0;
 
@@ -900,22 +1070,18 @@ void mp4c_hand_in(const mp4hand *h)
 	free(g_q);
 	g_q = NULL;
 	g_qn = 0;
+	g_qleft++;
 	muq_free(&g_order);
 	g_pending = 0;
+	g_play_id = 0;
 	g_adopt = 0;
 	g_advanced = g_start_held = g_held_sent = g_ran_out = false;
 	g_ended[0] = '\0';
 	g_skips = 0;
 	g_start_at = 0;
 	g_nch = 0;
-	/* A whole announcement from the daemon, which only a new connection
-	 * gets: mp4c_poll connects again, as there is a queue to look after */
-	drop("a queue handed over", 0);
 	g_lost.live = false;           /* the queue taken is as its file says, and as the daemon finds it */
-	if (!h || h->n <= 0 || strcmp(h->root, g_root)) {
-		g_now.state = MU_OFF;
-		return;
-	}
+	if (!h || h->n <= 0 || strcmp(h->root, g_root)) return false;
 	g_q = calloc((size_t)h->n, sizeof *g_q);
 	if (g_q && muq_init(&g_order, h->n, 0, (muq_mode)h->mode, h->seed))
 		for (k = 0; k < h->n && (g_q[k] = strdup(h->track[k])); k++) ;
@@ -924,12 +1090,13 @@ void mp4c_hand_in(const mp4hand *h)
 		free(g_q);
 		g_q = NULL;
 		muq_free(&g_order);
-		return;
+		return false;
 	}
 	g_qn = h->n;
 	memcpy(g_order.order, h->order, (size_t)h->n * sizeof *h->order);
 	g_order.pos = h->pos;
 	g_order.seed = h->seed;
+	g_order.each = h->each;
 	g_book = h->book;
 	g_videos = h->videos;
 	g_speed = h->speed >= 0.5 && h->speed <= 2.0 ? h->speed : 1.0;
@@ -942,20 +1109,121 @@ void mp4c_hand_in(const mp4hand *h)
 	g_play_from = -1;
 	now_for(g_q[muq_current(&g_order)]);
 	g_start_at = 0;
+	return true;
+}
+
+void mp4c_hand_in(const mp4hand *h)
+{
+	/* A whole announcement from the daemon, which only a new connection
+	 * gets: mp4c_poll connects again, as there is a queue to look after */
+	drop("a queue handed over", 0);
+	if (!queue_take(h)) {
+		g_now.state = MU_OFF;
+		return;
+	}
 	g_now.state = h->state == MH_PLAYING ? MU_PLAYING : h->state == MH_PAUSED ? MU_PAUSED : MU_STOPPED;
 	g_at_ms = plat_now_ms();
 	if (h->state != MH_STOPPED) g_adopt = g_now.state;
 }
 
+/* The queue put by for a video beside it (mp4c_aside), or for songs */
+static bool    g_aside, g_aside_had, g_aside_song;
+static mp4hand g_aside_queue;
+
+bool mp4c_aside_on(void) { return g_aside; }
+bool mp4c_waiting(void) { return g_pending || g_asked; }
+bool mp4c_opening(void) { return g_videos && g_unnamed && g_asked; }
+
+static void aside_begin(bool song)
+{
+	if (!g_aside) g_aside_had = mp4c_hand_out(&g_aside_queue);
+	g_aside = true;
+	g_aside_song = song;
+}
+
+static void aside(const char *path, double at, bool held)
+{
+	const muq_mode was = g_video_mode;
+
+	/* The same one again, held at its end: its last picture stays up until
+	 * the new one is out (mp4c_round_of) */
+	g_again = g_aside && held;
+	aside_begin(false);
+	g_video_mode = MUQ_IN_ORDER;
+	g_start_held = held;
+	mp4c_play_videos(&path, 1, 0, at, 1.0, "", "");
+	g_video_mode = was;
+}
+
+void mp4c_aside(const char *path, double at) { aside(path, at, false); }
+void mp4c_aside_held(const char *path, double at) { aside(path, at, true); }
+
+/* Until another is opened: aside() begins each in order. A video's alone:
+ * songs beside it have their own way round. */
+void mp4c_aside_loop(bool on) { if (g_aside && !g_aside_song) muq_set_mode(&g_order, on ? MUQ_REPEAT_ONE : MUQ_IN_ORDER); }
+bool mp4c_aside_loops(void) { return g_aside && !g_aside_song && g_order.mode == MUQ_REPEAT_ONE; }
+
+void mp4c_aside_songs(const char *const *paths, int n, bool shuffled)
+{
+	aside_begin(true);
+	g_aside_mode = shuffled ? MUQ_SHUFFLE : MUQ_REPEAT_ALL;
+	mp4c_play(paths, n, shuffled && n > 0 ? (int)((plat_now_ms() * 2654435761u >> 7) % (unsigned)n) : 0, 0, false, 1.0, NULL, NULL);
+	g_aside_mode = -1;
+}
+
+void mp4c_aside_quiet(void)
+{
+	aside_begin(true);
+	mp4c_stop();
+}
+
+void mp4c_aside_over(void)
+{
+	if (!g_aside || !g_aside_song) return;
+	g_aside = false;
+	mp4hand_free(&g_aside_queue);
+}
+
+void mp4c_aside_end(void)
+{
+	const mp4hand *h = &g_aside_queue;
+
+	if (!g_aside) return;
+	g_aside = false;
+	/* What played goes on over it, or waits where it was: a PLAY takes the
+	 * place of what the daemon has, so there is no STOP before it whose
+	 * "stopped" would come after. Nothing to go back to, and it stops. */
+	if (!queue_take(g_aside_had ? h : NULL) || h->state == MH_STOPPED) {
+		mp4c_stop();
+	} else {
+		g_start_at = h->at;
+		g_start_held = h->state == MH_PAUSED;
+		play_current();
+	}
+	mp4hand_free(&g_aside_queue);
+}
+
 void mp4c_play_videos(const char *const *paths, int n, int start, double at,
-                       const char *artist, const char *album)
+                       double speed, const char *artist, const char *album)
 {
 	g_videos = g_videos_call = true;
-	mp4c_play(paths, n, start, at, false, 1.0, artist, album);
+	mp4c_play(paths, n, start, at, false, speed, artist, album);
 	g_videos_call = false;
 }
 
+void mp4c_play_films(const char *const *paths, int n, int start, double at, double speed)
+{
+	mp4c_play_videos(paths, n, start, at, speed, NULL, NULL);
+	g_order.each = true;
+}
+
 bool mp4c_is_videos(void) { return g_videos; }
+
+void mp4c_places_by(double (*fn)(const char *track)) { g_place_fn = fn; }
+
+void mp4c_speeds_by(double (*fn)(const char *track)) { g_speed_fn = fn; }
+
+double mp4c_began_at(void) { return g_began; }
 
 void mp4c_names_by(void (*fn)(const char *track, char *artist, size_t an,
                                char *album, size_t aln))
@@ -965,11 +1233,30 @@ void mp4c_names_by(void (*fn)(const char *track, char *artist, size_t an,
 
 bool mp4c_video(void) { return g_now.vw > 0 && g_now.state != MU_OFF; }
 
+bool mp4c_video_page(void)
+{
+	if (!g_videos || g_qn <= 0) return mp4c_video();
+	return g_now.vw > 0 || !g_told || g_unnamed;
+}
+
+bool mp4c_to_play(void)
+{
+	if (g_unnamed) return !g_start_held && !g_held_sent;
+	return (g_lost.live ? g_lost.state : g_now.state) == MU_PLAYING;
+}
+
+static unsigned g_shown;            /* see mp4c_video_shown */
+
+unsigned mp4c_video_shown(void) { return g_shown; }
+
 void mp4c_video_show(bool on)
 {
+	g_shown += on && !g_show_want;
 	g_show_want = on;
 	show_send();
 }
+
+bool mp4c_video_asked(void) { return g_show_want; }
 
 void mp4c_bands_keep(void)
 {
@@ -1004,20 +1291,24 @@ bool mp4c_bands(uint8_t out[MP4C_BANDS], unsigned *age_ms)
 static void snap_send(void)
 {
 	if (g_fd < 0) return;
-	if (!strcmp(g_snap_sent, g_snap_want) && g_snap_vol == g_snap_want_vol &&
+	if (g_snap_request == g_snap_want_request && !strcmp(g_snap_sent, g_snap_want) &&
+	    g_snap_vol == g_snap_want_vol &&
 	    g_snap_hold == g_snap_want_hold)
 		return;
 	snprintf(g_snap_sent, sizeof g_snap_sent, "%s", g_snap_want);
 	g_snap_vol = g_snap_want_vol;
 	g_snap_hold = g_snap_want_hold;
-	sendf("SNAP\tpath=%s\tvol=%d\thold=%d", g_snap_sent, g_snap_vol, g_snap_hold ? 1 : 0);
+	g_snap_request = g_snap_want_request;
+	sendf("SNAP\tpath=%s\tvol=%d\thold=%d\trequest=%u", g_snap_sent, g_snap_vol,
+	      g_snap_hold ? 1 : 0, g_snap_request);
 }
 
-void mp4c_snap(const char *path, int vol, bool hold)
+void mp4c_snap(const char *path, int vol, bool hold, unsigned request)
 {
 	/* A tab or a line break would end the line's field or the line */
 	if (!path || strpbrk(path, "\t\n")) path = "";
 	snprintf(g_snap_want, sizeof g_snap_want, "%s", path);
+	g_snap_want_request = *path ? request : 0;
 	g_snap_want_vol = vol;
 	g_snap_want_hold = *path && hold;
 	/* A stop with no daemon needs no daemon */
@@ -1027,8 +1318,16 @@ void mp4c_snap(const char *path, int vol, bool hold)
 
 void mp4c_toggle(void)
 {
-	if (g_now.state == MU_PLAYING) sendf("PAUSE");
-	else if (g_now.state == MU_PAUSED) {
+	/* A video that is still opening is what it will be (mp4c_to_play), not
+	 * what the one before it was: held as it opens, and let go again, where
+	 * a second PLAY would open it from the start */
+	const bool opens = mp4c_opening();
+
+	if (opens ? !g_held_sent : g_now.state == MU_PLAYING) {
+		g_held_sent = opens;
+		sendf("PAUSE");
+	} else if (opens || g_now.state == MU_PAUSED) {
+		g_held_sent = false;
 		g_asked = true;
 		if (g_before_heard) g_before_heard();   /* see play_current */
 		sendf("RESUME");
@@ -1036,9 +1335,21 @@ void mp4c_toggle(void)
 	else if (g_qn > 0) play_current();
 }
 
+void mp4c_go_on(void)
+{
+	if (g_unnamed ? !mp4c_to_play() : g_now.state != MU_PLAYING) mp4c_toggle();
+}
+
 void mp4c_on_before_heard(void (*fn)(void)) { g_before_heard = fn; }
 
 bool mp4c_named(void) { return !g_unnamed; }
+
+unsigned mp4c_round_of(void) { return g_round; }
+
+unsigned mp4c_play_id(void)
+{
+	return mp4c_named() && (g_now.state == MU_PLAYING || g_now.state == MU_PAUSED) ? g_play_id : 0;
+}
 bool mp4c_lost(void) { return g_lost.live; }
 
 bool mp4c_heard(void) { return g_now.state == MU_PLAYING || g_asked; }
@@ -1115,12 +1426,14 @@ const char *mp4c_sink_now(void)
 
 void mp4c_next(void)
 {
+	const int was = muq_current(&g_order);
+
 	if (g_book && g_nch > 1) {
 		int c = mp4c_chapter_now();
 
 		if (c + 1 < g_nch) { seek_to(g_ch_at[c + 1]); return; }
 	}
-	if (muq_next(&g_order) >= 0) play_current();
+	if (muq_next(&g_order) >= 0) play_on(was);
 }
 
 /* Seek, and hold the shown position there until the daemon says it landed:
@@ -1130,6 +1443,7 @@ static void seek_to(double t)
 	g_now.at = t;                  /* shown at once, confirmed by a POS */
 	g_at_ms = plat_now_ms();
 	g_seeking = true;
+	g_wind = 0;                    /* the daemon ends one for a seek */
 	g_seek_to = t;
 	g_seek_ms = plat_now_ms();
 	sendf("SEEK\tat=%.1f", t);
@@ -1137,6 +1451,8 @@ static void seek_to(double t)
 
 void mp4c_prev(void)
 {
+	const int was = muq_current(&g_order);
+
 	/* The way every player does it: three seconds in, "back" means the start
 	 * of this track; before that it means the one before - and where there is
 	 * none before, the start of this one again. */
@@ -1148,7 +1464,7 @@ void mp4c_prev(void)
 		if (c > 0)                { seek_to(g_ch_at[c - 1]); return; }
 	}
 	if (g_now.at > 3.0 || muq_prev(&g_order) < 0) seek_to(0);
-	else play_current();
+	else play_on(was);
 }
 
 void mp4c_seek_by(double delta)
@@ -1161,17 +1477,56 @@ void mp4c_seek_by(double delta)
 	seek_to(t);
 }
 
+void mp4c_wind(double x)
+{
+	/* Nothing to wind until the file is open: the state is the one's before */
+	if (x == g_wind || g_unnamed || (g_now.state != MU_PLAYING && g_now.state != MU_PAUSED)) return;
+	/* A seek on its way is over: the picture is what counts now */
+	g_seeking = false;
+	g_wind = x;
+	sendf("WIND\tx=%g", x);
+}
+
+double mp4c_winding(void) { return g_wind; }
+
+void mp4c_step(int by)
+{
+	if (!g_unnamed && g_now.state == MU_PAUSED && g_wind == 0) sendf("STEP\tby=%d", by);
+}
+
 void mp4c_stop(void)
 {
 	g_lost.live = false;
+	g_play_id = run_new();  /* disregard late answers to the stopped PLAY */
 	sendf("STOP");
 	/* Stopped here at once rather than when the daemon says so: what reads
 	 * MP4 as heard (the top bar's mark and track, the menu music held quiet,
 	 * SELECT opening Now Playing) lets go on the next frame, and a STOP with
 	 * no daemon to hear it still stops. Nothing waits to be played either. */
 	g_pending = 0;
-	g_asked = g_start_held = g_held_sent = false;
+	g_asked = g_start_held = g_held_sent = g_unnamed = false;
 	if (g_now.state == MU_PLAYING || g_now.state == MU_PAUSED) g_now.state = MU_STOPPED;
+}
+
+bool mp4c_uses_video_folder(const char *dir)
+{
+	if (!g_videos || !dir || !*dir) return false;
+	const size_t len = strlen(dir);
+	for (int i = 0; i < g_qn; i++)
+		if (!strncmp(dir, g_q[i], len) && g_q[i][len] == '/') return true;
+	return false;
+}
+
+/* STOP alone keeps a queue that the next press can start again. Once a
+ * folder changes type, neither its order nor its end rule is valid. */
+void mp4c_discard_videos(void)
+{
+	if (!g_videos) return;
+	queue_take(NULL);
+	/* Clear the queue before STOP so its late-reply guard survives. */
+	mp4c_stop();
+	g_videos = g_stop_at_end = g_over = g_failed = false;
+	g_now = (mu_now){ .state = MU_STOPPED };
 }
 
 bool mp4c_cover_ask(const char *track, const char *base)
@@ -1243,7 +1598,7 @@ void mp4c_index_ask(void)
 	g_idx.wanted = true;
 	g_idx.run = run_new();
 	g_idx.sent = g_idx.heard = g_idx.ended = false;
-	g_idx.done = g_idx.n = g_idx.songs = 0;
+	g_idx.done = g_idx.n = g_idx.songs = g_idx.videos = 0;
 	if (connected()) index_send(plat_now_ms());
 }
 
@@ -1258,6 +1613,14 @@ bool mp4c_index_take(bool *changed)
 	g_idx.ended = false;
 	if (changed) *changed = g_idx.changed;
 	return true;
+}
+
+bool mp4c_index_videos_take(void)
+{
+	const bool r = g_idx.videos_new;
+
+	g_idx.videos_new = false;
+	return r;
 }
 
 bool mp4c_length_ask(const char *dir)
@@ -1290,6 +1653,7 @@ void mp4c_shot_now(const char *const *paths, int n, int index, muq_mode mode, co
 	for (i = 0; i < g_qn; i++) free(g_q[i]);
 	free(g_q);
 	g_qn = 0;
+	g_qleft++;
 	if (!(g_q = calloc((size_t)(n > 0 ? n : 1), sizeof *g_q))) return;
 	for (i = 0; i < n; i++)
 		if ((g_q[g_qn] = strdup(paths[i]))) g_qn++;
@@ -1300,6 +1664,21 @@ void mp4c_shot_now(const char *const *paths, int n, int index, muq_mode mode, co
 	g_now = *now;
 	g_now.index = g_order.pos;
 	g_now.count = g_qn;
+}
+
+/* ...and a queue of videos */
+void mp4c_shot_videos(const char *const *paths, int n, int index, const mu_now *now)
+{
+	mp4c_shot_now(paths, n, index, MUQ_IN_ORDER, now);
+	g_videos = true;
+}
+
+bool mp4c_same_songs(const char *const *paths, int n)
+{
+	if (g_videos || g_book || n != g_qn) return false;
+	for (int i = 0; i < n; ++i)
+		if (strcmp(paths[i], g_q[i])) return false;
+	return true;
 }
 
 const char *mp4c_track(int i)
@@ -1322,6 +1701,7 @@ void mp4c_tracks_moved(bool (*now)(const char *path, char *out, size_t n, void *
 		if (i == cur && !g_said_as[0]) snprintf(g_said_as, sizeof g_said_as, "%s", g_q[i]);
 		free(g_q[i]);
 		g_q[i] = s;
+		g_qleft++;             /* its old folder has one song less in it */
 	}
 }
 
@@ -1355,6 +1735,8 @@ bool mp4c_queue_put(const char *path, bool next)
 	return true;
 }
 
+unsigned mp4c_queue_left(void) { return g_qleft; }
+
 bool mp4c_queue_remove(int i)
 {
 	int t = muq_remove(&g_order, i), k;
@@ -1363,6 +1745,7 @@ bool mp4c_queue_remove(int i)
 	free(g_q[t]);
 	for (k = t; k + 1 < g_qn; k++) g_q[k] = g_q[k + 1];
 	g_qn--;
+	g_qleft++;
 	g_now.index = g_order.pos;
 	g_now.count = g_qn;
 	return true;
@@ -1372,6 +1755,14 @@ bool mp4c_queue_jump(int i)
 {
 	if (g_book || g_videos || i == g_order.pos || muq_jump(&g_order, i) < 0) return false;
 	play_current();
+	return true;
+}
+
+bool mp4c_clip_jump(int i)
+{
+	const int was = muq_current(&g_order);
+	if (!g_videos || g_order.each || i == g_order.pos || muq_jump(&g_order, i) < 0) return false;
+	play_on(was);
 	return true;
 }
 
@@ -1434,6 +1825,26 @@ bool mp4c_take_ended(char *out, size_t n)
 	return true;
 }
 
+void mp4c_stop_at_end(bool on) { g_stop_at_end = on; }
+
+bool mp4c_take_over(void)
+{
+	bool r = g_over;
+
+	g_over = false;
+	return r;
+}
+
+void mp4c_drop_over(void) { if (!g_failed) g_over = false; }
+
+bool mp4c_take_failed(void)
+{
+	bool r = g_failed;
+
+	g_failed = false;
+	return r;
+}
+
 muq_mode mp4c_mode(void) { return g_mode; }
 
 void mp4c_set_video_mode(muq_mode m)
@@ -1453,11 +1864,11 @@ double mp4c_at_live(void)
 {
 	double at = g_now.at, since;
 
-	if (g_now.state != MU_PLAYING || !g_at_ms) return at;
+	if (g_now.state != MU_PLAYING || g_wind != 0 || !g_at_ms) return at;
 	/* On from the last report at the speed it plays, but never more than
 	 * a report and a half past it: a daemon that has stopped saying is not
 	 * run away from */
-	since = (double)(plat_now_ms() - g_at_ms) / 1000.0 * (g_book ? g_speed : 1.0);
+	since = (double)(plat_now_ms() - g_at_ms) / 1000.0 * g_speed;
 	if (since > 1.5) since = 1.5;
 	at += since;
 	return g_now.len > 0 && at > g_now.len ? g_now.len : at;

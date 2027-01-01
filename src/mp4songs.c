@@ -104,7 +104,53 @@ void ms_free(ms_lib *m)
 	free(m->artists);
 	free(m->albums_of);
 	free(m->names);
+	free(m->slot);
 	memset(m, 0, sizeof *m);
+}
+
+/* A path's place to begin at in the table (FNV-1a) */
+static unsigned path_hash(const char *s)
+{
+	unsigned h = 2166136261u;
+
+	for (; *s; s++) h = (h ^ (unsigned char)*s) * 16777619u;
+	return h;
+}
+
+/* The songs into the table of their paths: twice as many places as songs,
+ * a song at the first free place from its own */
+static bool paths_index(const ml_lib *l, ms_lib *m)
+{
+	int i, slots = 16;
+
+	free(m->slot);
+	m->slots = 0;
+	while (slots < m->nsongs * 2) slots *= 2;
+	if (!(m->slot = malloc((size_t)slots * sizeof *m->slot))) return false;
+	m->slots = slots;
+	for (i = 0; i < slots; i++) m->slot[i] = -1;
+	for (i = 0; i < m->nsongs; i++) {
+		unsigned at = path_hash(l->tracks[m->songs[i].track].path) & (unsigned)(slots - 1);
+
+		while (m->slot[at] >= 0) at = (at + 1) & (unsigned)(slots - 1);
+		m->slot[at] = i;
+	}
+	return true;
+}
+
+bool ms_paths_again(const ml_lib *l, ms_lib *m) { return paths_index(l, m); }
+
+int ms_song_at(const ml_lib *l, const ms_lib *m, const char *path)
+{
+	unsigned at;
+
+	if (!l || !m || !m->slots || !path) return -1;
+	at = path_hash(path) & (unsigned)(m->slots - 1);
+	while (m->slot[at] >= 0) {
+		if (!strcmp(l->tracks[m->songs[m->slot[at]].track].path, path)) return m->slot[at];
+		at = (at + 1) & (unsigned)(m->slots - 1);
+	}
+	return -1;
 }
 
 bool ms_build(const ml_lib *l, const mi_index *ix, ms_lib *out)
@@ -225,6 +271,7 @@ bool ms_build(const ml_lib *l, const mi_index *ix, ms_lib *out)
 		g_l = l;
 		qsort(&out->albums_of[ar->first], (size_t)ar->n, sizeof *out->albums_of, by_year);
 	}
+	if (!paths_index(l, out)) goto bad;
 	free(by);
 	free(names);
 	return true;

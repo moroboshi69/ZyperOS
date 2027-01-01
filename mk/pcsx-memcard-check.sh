@@ -4,7 +4,10 @@
 # writes itself, which writes the card in slot 1, and loads the core's state of
 # it over the same card (FLAG must be the saved one, not "new card") and over a
 # changed one (FLAG must be "new card"). Then states cross between the core and
-# the buildbot's build of the same commit, both ways, and must load.
+# another build, both ways, and must load. Last, a state and its card that the
+# core before the last pin move made (7b0e8f8, the same patch;
+# tools/pcsx-memcard-7b0e8f8.state.gz and .srm.gz) resume in the core with
+# FLAG as saved: a player's resume point carries over a ZyperOS update.
 # mk/patches/pcsx_rearmed-memcard-resume.patch is what makes the first hold;
 # the buildbot core fails it. Last, one game after another in the loaded core:
 # the next one's cards must be empty, its own .srm is what it plays with, and a
@@ -13,8 +16,8 @@
 #   sh mk/pcsx-memcard-check.sh [core.so [other.so]]
 #
 # core.so is vendor/cores/pcsx_rearmed_libretro.so unless given. other.so is
-# the buildbot core ZyperOS shipped up to 1.0.5, from the cores release it is
-# still in, held to its sha256.
+# the buildbot core ZyperOS shipped up to 1.0.5 (7b0e8f8), from the cores
+# release it is still in, held to its sha256.
 #
 # mk/build-pcsx-rearmed.sh runs it on the core it builds, before installing
 # it, with its own build of the unpatched tree as other.so. Compiled and run
@@ -44,6 +47,8 @@ on_exit() {
 }
 trap on_exit EXIT
 cp "$SO" "$W/core.so"
+gzip -dc "$ROOT/tools/pcsx-memcard-7b0e8f8.state.gz" > "$W/older.state"
+gzip -dc "$ROOT/tools/pcsx-memcard-7b0e8f8.srm.gz" > "$W/older.srm"
 if [ -n "$OTHER" ]; then
 	cp "$OTHER" "$W/other.so"
 else

@@ -118,6 +118,11 @@ device_script.write_text(device_script.read_text().replace('"./models/pixel2.glb
 for filename in ('hero.js', 'player-two.js'):
     script = out / filename
     script.write_text(script.read_text().replace("import('./pixel2.js')", "import('./pixel2.js?v=" + version('pixel2.js') + "')"))
+# The demo's art, which player-two.js loads when its section comes near
+script = out / 'player-two.js'
+text = script.read_text()
+assert text.count("'player-two-art.js'") == 1, "player-two.js names its art another way"
+script.write_text(text.replace("'player-two-art.js'", "'player-two-art.js?v=" + version('player-two-art.js') + "'"))
 page = out / 'index.html'
 page.write_text(re.sub(r'(?:landing\.(?:css|js)|features\.(?:css|js)|music\.js|hero\.js|player-two\.(?:css|js)|models/pixel2-poster\.webp|img/[\w/-]+\.png)(?=")',
                        lambda match: match[0] + '?v=' + version(match[0]), page.read_text()))
@@ -140,11 +145,6 @@ PY
 day=$(git -C "$ROOT" log -1 --format=%cs -- site/index.html 2>/dev/null || true)
 [ -n "$day" ] || day=$(date -u +%Y-%m-%d)
 python3 "$ROOT/mk/blog.py" --out "$OUT" --home-lastmod "$day"
-# The developer docs (mk/docs.py, python3's standard library): the pages
-# docs/nav.txt lists, under /docs/, added to the sitemap that mk/blog.py just
-# wrote. They take the shared header below, whose Developers entry leads to
-# them.
-python3 "$ROOT/mk/docs.py" --out "$OUT"
 # The 404 page in each language, before the header: each gets it in its words
 python3 "$ROOT/mk/site_i18n.py" --out "$OUT" --lost
 # One shared, static header on the landing page, standalone pages and blog.
@@ -154,6 +154,9 @@ python3 "$ROOT/mk/site_header.py" --out "$OUT"
 python3 "$ROOT/mk/site_i18n.py" --out "$OUT"
 # The YouTube videos on the home page of each language (site/videos.json)
 python3 "$ROOT/mk/site_videos.py" --out "$OUT"
+# Developer pages share the documentation rail, language menu and search.
+# Assemble them after the marketing header, using the native media export.
+python3 "$ROOT/mk/docs_preview.py" --site "$OUT"
 # A share picture's address carries a version of its content (?v=), so apps
 # that keep one for an address (Discord, X) fetch the new one when it changes
 python3 - "$OUT" <<'PY'

@@ -264,3 +264,11 @@ int kb_right(const char *s, int cur)
 	while (kb_inside(s[cur])) cur++;
 	return cur;
 }
+
+int kb_letters(const char *s, int n)
+{
+	int i, all = 0;
+
+	for (i = 0; i < n; i++) all += !kb_inside(s[i]);
+	return all;
+}

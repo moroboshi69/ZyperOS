@@ -37,6 +37,9 @@ typedef struct {
      * **warning** first on the line under its name ("Needs disksys.rom in
      * Bios"); NULL or "" for none */
     const char *needs;
+    /* That line is no warning but news of the focused entry, in
+     * **accent-ink**: an app with an update waiting (DESIGN.md 11.102) */
+    bool needs_ink;
     /* Splore's entry on the PICO-8 shelf (src/pico8.h): while your PICO-8 is
      * not on the card, A says How to Add and the line Not installed
      * (`howto`); once it is, A says Open (`opens`). Neither resumes. */
@@ -79,7 +82,7 @@ typedef struct {
     /* A shelf of another kind's own words (MP4's albums, DESIGN.md 11.67):
      * A's word for the focused entry, and the foot's hints whole; NULL and
      * 0 for a games shelf's */
-    const char *a_word;
+    const char *a_word;           /* "" where A does nothing: no hint (Send's pick mode) */
     const key_hint *foot;
     int nfoot;
     /* The focused game is a second card's while its card is out (DESIGN.md
@@ -89,6 +92,16 @@ typedef struct {
 } games_info;
 void games_reset(games_row *row,int cursor,int count,uint32_t now);
 void games_select(games_row *row,int cursor,int count,int direction,uint32_t now);
+/* The seats either side of the focused cover (canvas_row_half): the covers'
+ * row's, the last of them unseen, the one a cover slides in from; or, with
+ * `video`, the Video view's band's. Three each on a 4:3 canvas; on the Smart
+ * Pro's 1624 five and seven. */
+int games_half(bool video);
+/* Where L1 (dir -1) and R1 (+1) land from `cursor` on the covers and the
+ * Video view's band of `n` games: GAMES_JUMP on, round the ends, the same on
+ * every canvas and never the game it started on, unless it is the only one */
+#define GAMES_JUMP 7
+int games_jump(int cursor, int n, int dir);
 float games_position(const games_row *row,uint32_t now);
 bool games_moving(const games_row *row,uint32_t now);
 int games_slots(const games_row *row,uint32_t now,games_slot slots[GAMES_WINDOW]);

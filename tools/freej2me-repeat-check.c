@@ -51,6 +51,7 @@
 
 static const char *sysdir, *savedir;
 static int fails, down;
+static double every_ms = REPEAT_EVERY_MS;       /* between two repeats, by upstream's rule for the last hold's frames */
 static unsigned long frames;
 static uint32_t sq[5];          /* the five squares KeyProbe paints */
 static unsigned fw, fh;         /* the last frame's size */
@@ -149,13 +150,20 @@ static double now_ms(void)
 	return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
 }
 
-/* One frame at 60 Hz, as a frontend paces them; the time it was asked for */
+/* One frame at 60 Hz, as a frontend paces them; the time it was asked for.
+ * One that comes late, on a busy computer or while Java starts, sets the pace
+ * anew: the frames after it are not run at once to catch up, which made a
+ * hold of a second last 134 ms */
 static double frame(void)
 {
 	double t;
 
 	clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
 	t = now_ms();
+	if (t - (next.tv_sec * 1e3 + next.tv_nsec / 1e6) > FRAME_NS / 1e6) {
+		next.tv_sec = (time_t)(t / 1e3);
+		next.tv_nsec = (long)((t - next.tv_sec * 1e3) * 1e6);
+	}
 	core_run();
 	next.tv_nsec += FRAME_NS;
 	if (next.tv_nsec >= 1000000000L) { next.tv_sec++; next.tv_nsec -= 1000000000L; }
@@ -174,7 +182,7 @@ static void idle(int n)
  * asks for its frame with the key down: the requests at t[1] .. t[n]. */
 static int hold(int n)
 {
-	double t[HOLD_FRAMES + 1], since;
+	double t[HOLD_FRAMES + 1], since, first = 0, last = 0;
 	int expect = 0;
 
 	down = 1;
@@ -184,10 +192,12 @@ static int hold(int n)
 	since = t[0];
 	for (int i = 1; i <= n; i++) {
 		if (t[i] - since >= REPEAT_START_MS) {
-			expect++;
+			if (!expect++) first = t[i];
+			last = t[i];
 			since = t[i] - REPEAT_START_MS + REPEAT_EVERY_MS;
 		}
 	}
+	every_ms = expect > 1 ? (last - first) / (expect - 1) : REPEAT_EVERY_MS;
 	printf("  held %d frames, %.0f ms from press to release\n", n, t[n] - t[0]);
 	return expect;
 }
@@ -253,8 +263,8 @@ int main(int argc, char **argv)
 	      "its first repeat comes about %d ms after the press (%u ms)", REPEAT_START_MS, sq[3]);
 	if (sq[2] > 1 && sq[3] != 0xFFFFFF) {
 		double every = (double)(sq[4] - sq[3]) / (sq[2] - 1);
-		check(every >= REPEAT_EVERY_MS - 6 && every <= REPEAT_EVERY_MS * 2,
-		      "then one about every %d ms (%.1f ms)", REPEAT_EVERY_MS, every);
+		check(every >= every_ms - 6 && every <= every_ms * 2,
+		      "then one about every %.0f ms, as the rule gives for these frames (%.1f ms)", every_ms, every);
 	}
 
 	SYM(retro_unload_game)();

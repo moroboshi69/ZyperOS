@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "i18n.h"
+#include "meshrule.h"
 #include "meshsvc.h"
 
 static void args(const char **argv, int max, const char *sock, const char *dir, const char *name, char *buf, int n)
@@ -23,8 +25,16 @@ static void args(const char **argv, int max, const char *sock, const char *dir, 
 const mesh_service meshsvc_meshnet = {
 	.id = "meshnet",
 	.name = "Meshnet",
+	.account = "Nord",
+	.maker = "NordVPN",
+	.pic = "linux",
+	.end = ".nord",
 	.program = "/usr/bin/zyper-meshnet",
 	.env = "ZYPEROS_MESHNET",
 	.args = args,
 	.state = "state.json",
+	.token = meshrule_token,
+	.s_token = S_MESH_TOKEN,
+	.s_bad = S_MESH_TOKEN_BAD,
+	.s_refused = S_MESH_TOKEN_REFUSED,
 };

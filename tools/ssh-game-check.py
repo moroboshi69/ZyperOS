@@ -15,7 +15,7 @@ and tools/mp4resume-start.py's stand-in Diatom for the game:
   - as the R36S, Developer Mode and SSH over USB on, back into a game: the
     link is bound with the game up, a computer takes it, SSH waits until
     usb0 has the handheld's own address and is started then, and nothing is
-    asked over the game; the game left, the home asks Computer Connected
+    said over the game; the game left, the home tells of the computer
     once;
   - the same with the start on the home, as it always was;
   - SSH over USB off, or Developer Mode off: the port is a host all along
@@ -41,7 +41,9 @@ from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ASKED = 'Computer Connected'
+# SSH cannot start on this computer, so the toast's line is Charge Only's
+TOLD = r'usb: told of a computer: '
+USB = 'SSH over USB'      # devmode.usb: the message's heading, and the tile's name while A turns it on
 fails = []
 
 
@@ -106,6 +108,7 @@ class Run:
                           prep=(lambda _root: None) if r36s else um.cable)
         self.w = self.s.walk
         self.root = root
+        self.card = tmp / f'card-{name}'      # the copy it runs on
 
     def bound(self):
         return (self.root / 'gadget/UDC').read_text().strip() == 'fake.udc'
@@ -155,14 +158,70 @@ def walk(binary, tmp, base, name, label, device, keys, game, linked):
         check(dw.until(lambda: r.s.said(r'devmode: SSH (on|did not start)'), 5),
               'usb0 has its address: SSH is started for it')
         if not game:
-            check(dw.until(lambda: r.w.at(ASKED), 5), f'{ASKED} asks, as at every plug')
+            check(dw.until(lambda: r.s.said(TOLD), 8), "told of on a toast, as at every plug")
             return
-        check(not r.w.at(ASKED) and r.w.state().get('focus') == 'Continue', 'nothing asked over the game')
+        check(not r.s.said('usb: told of') and r.w.state().get('focus') == 'Continue', 'nothing said over the game')
         r.w.press('a')
         check(dw.until(lambda: any(l.startswith('RESUME') for l in r.diatom.lines), 5), 'Continue: the game goes on')
         r.diatom.end()
-        check(dw.until(lambda: r.w.at(ASKED), 10), f'the game left, {ASKED} asks')
+        check(dw.until(lambda: r.s.said(TOLD), 10), "the game left: told of on a toast")
         check(r.bound(), 'and the link is bound still')
+    finally:
+        r.stop()
+
+
+def setting(r, key):
+    with closing(sqlite3.connect(r.card / 'userdata/zyperos.db')) as db:
+        row = db.execute('SELECT value FROM settings WHERE key=?', (key,)).fetchone()
+    return row[0] if row else None
+
+
+def tile(binary, tmp, base, name, label, device, adapter=False):
+    """Quick Settings' SSH, one switch for both ways: off, nothing of either
+    is left; on, both are; and the Developer page's rows are the same two"""
+    print(f'{label}:')
+    r = Run(binary, tmp, base, name, device, ('devmode', 'devmode.wifi') + (() if adapter else ('devmode.usb',)), False)
+    r36s = device == 'r36s'
+    ways = lambda: (setting(r, 'devmode.wifi') == '1',
+                    setting(r, 'devmode.usb') == '1' if r36s else setting(r, 'devmode.nocable') != '1')
+    try:
+        check(dw.until(lambda: um.shelf(r.w)), 'the home is up')
+        if adapter:
+            (r.root / 'bus/1-1').mkdir()
+        else:
+            check(dw.until(r.bound, 5), 'the link is bound')
+        r.w.press('select')
+        check(dw.until(lambda: r.w.at(dw.SHEET)), 'Quick Settings')
+        seen = dw.sheet_tiles(r.w, 'SSH')
+        ok = r.w.state().get('focus') == 'SSH'
+        check(ok, f"SSH's tile ({seen})")
+        if not ok:
+            return
+        r.w.press('a')
+        check(dw.until(lambda: ways() == (False, False), 5), f'A: off, over Wi-Fi and over USB ({ways()})')
+        check(dw.until(lambda: not r.bound(), 5), 'the link is let go')
+        if r36s:
+            check(dw.until(lambda: not (r.root / 'usbrole/device').exists(), 5), 'and the port')
+        time.sleep(1)                   # five looks: nothing brings it back
+        check(not r.bound(), 'and it stays so')
+        r.w.press('a')
+        want = (True, not adapter)
+        check(dw.until(lambda: ways() == want, 5),
+              'A again: on over Wi-Fi, and over USB not while the adapter is in the port' if adapter else 'A again: on, both ways')
+        if not adapter:
+            check(dw.until(r.bound, 5), 'the link is bound again')
+            return
+        check(dw.until(lambda: USB in r.w.drawn(), 5), 'said: SSH over USB stays off while something is in the port')
+        r.w.press('b')
+        check(dw.until(lambda: r.w.at(dw.SHEET, 'SSH'), 5), 'B: the sheet again, on its tile')
+        (r.root / 'bus/1-1').rmdir()
+        check(dw.until(lambda: r.w.at(dw.SHEET, USB), 5), f'the adapter out: the tile is "{USB}"')
+        time.sleep(1)                   # five looks: it is the player's to turn on
+        check(ways() == want and not r.bound(), 'and nothing is turned on by itself')
+        r.w.press('a')
+        check(dw.until(lambda: ways() == (True, True), 5), f'A: on over USB as well ({ways()})')
+        check(dw.until(r.bound, 5), 'the link is bound')
+        check(dw.until(lambda: r.w.at(dw.SHEET, 'SSH'), 5), 'and the tile is SSH again')
     finally:
         r.stop()
 
@@ -189,6 +248,10 @@ def main():
                   ('dev-off', 'the R36S, Developer Mode off, back into a game', 'r36s', (), True, False),
                   ('pixel2', 'the Pixel 2, Developer Mode on, back into a game', 'pixel2', on, True, True)):
             walk(binary, tmp, cards[a[2]], *a)
+        for a in (('tile-r36s', "Quick Settings' SSH, the R36S", 'r36s'),
+                  ('tile-pixel2', "Quick Settings' SSH, the Pixel 2", 'pixel2'),
+                  ('tile-adapter', "Quick Settings' SSH, the R36S with a Wi-Fi adapter in", 'r36s', True)):
+            tile(binary, tmp, cards[a[2]], *a)
     finally:
         if not fails:
             shutil.rmtree(tmp, ignore_errors=True)

@@ -1,0 +1,15 @@
+# plastron's cardslot on the RG35XX SP (package/cardslot): its second card slot,
+# TF2, as games storage beside the system card in TF1.
+#
+# DISK: TF2 is the controller at 4022000, mmc1 by the aliases of the tree
+# (sun50i-h700-anbernic-rg35xx-2024.dts, which rg35xxsp's tree includes), so
+# the kernel names its card mmcblk1 whatever is in TF1. Its card-detect pin is
+# PE22, active low, so the card going in or out is an event. Its supply stays
+# on in sleep (patches/linux/0159).
+DISK=mmcblk1
+# SLOT: as printed beside the slot (TF2), as ZyperOS's profile names it
+# (src/device/rg35xxsp_profile.c slot2_name)
+SLOT=TF2
+# A check's report after a power cut goes beside the system card's own
+# (etc/default/datapart's CHECK_LOG), on the system card
+CHECK_LOG=/mnt/SDCARD/.userdata/rg35xxsp/logs/second-card-check.txt

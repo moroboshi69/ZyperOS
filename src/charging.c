@@ -237,7 +237,7 @@ bool ch_full_offered(const ch_reading *r, int saved, bool active)
 
 ch_full_do ch_full_step(const ch_reading *r, int saved, bool active, bool y_pressed, bool was_lit)
 {
-	if (active) return !r->online || r->full || r->pct >= 100 ? CH_FULL_END : CH_FULL_NONE;
+	if (active) return r->online ? CH_FULL_NONE : CH_FULL_END;
 	return y_pressed && was_lit && ch_full_offered(r, saved, active) ? CH_FULL_START : CH_FULL_NONE;
 }
 

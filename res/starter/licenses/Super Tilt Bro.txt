@@ -1,0 +1,40 @@
+Super Tilt Bro., by Sylvain Gadrat (sgadrat)
+For the NES
+
+License: WTFPL, version 2
+Page and source: https://github.com/sgadrat/super-tilt-bro
+The author on passing the game on: "There is absolutely no issue redistributing the game." (https://itch.io/post/11601778)
+
+Characters by others: Sinbad by Zi Ye (CC BY-SA 3.0), Kiki by Tyson Tan (GPL or CC BY-SA), Pepper by David Revoy (CC BY 4.0), VGSage from VideoGameSage, and Sunny by Matt Hughson, from Super Sunny World. No license is named for the last two.
+Music by others: Tuï and Kilirane (CC BY), Fusolis by Liam Zaffora-Reeder, LemonyBard (CC BY 4.0), A Sagely Concerto by Liam Zaffora-Reeder (no license named), and I Like Jump Rope and Perihelium by Ozzed, https://ozzed.net (CC BY-SA 3.0).
+
+The whole license text is on this card, in Licenses/Free Games/Super Tilt Bro.txt.
+
+------------------------------------------------------------------------
+WTFPL
+
+            DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE
+                    Version 2, December 2004
+
+ Copyright (C) 2004 Sam Hocevar <sam@hocevar.net>
+
+ Everyone is permitted to copy and distribute verbatim or modified
+ copies of this license document, and changing it is allowed as long
+ as the name is changed.
+
+            DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE
+   TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION
+
+  0. You just DO WHAT THE FUCK YOU WANT TO.
+
+------------------------------------------------------------------------
+Creative Commons Attribution 4.0
+https://creativecommons.org/licenses/by/4.0/
+
+@include LICENSES/CC-BY-4.0.txt
+
+------------------------------------------------------------------------
+Creative Commons Attribution-ShareAlike 3.0
+https://creativecommons.org/licenses/by-sa/3.0/
+
+@include LICENSES/CC-BY-SA-3.0.txt

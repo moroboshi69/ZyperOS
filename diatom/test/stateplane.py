@@ -333,8 +333,9 @@ st, pv = f"{tmp}/game.state", f"{tmp}/game.bmp"
 send(f"RUN\tcore={ROOT}/build/desktop/stubcore.so\texit_state={st}\tpreview={pv}")
 print("RUN(persist) ->", drain(3.0))
 send("STOP"); got = drain(3.0)
-check_that("exit emits PREVIEW then EXIT, in that order",
-           len(got) >= 2 and got[-2].startswith("PREVIEW\tpath=") and got[-1].startswith("EXIT"),
+check_that("exit emits WRITING, PREVIEW, WRITING's end and then EXIT, in that order",
+           len(got) >= 4 and got[-4] == "WRITING\ton=1" and got[-3].startswith("PREVIEW\tpath=")
+           and got[-2] == "WRITING\ton=0" and got[-1].startswith("EXIT"),
            got)
 check_that("exit state and preview are on disk and non-empty",
            pathlib.Path(st).stat().st_size > 0 and pathlib.Path(pv).stat().st_size > 0,
@@ -581,6 +582,17 @@ check_that("and it is still held on the next ask",
 send("SETMUTE\ton=true"); got = drain(2.0)
 check_that("a value that is not 1 releases rather than holds",
            any(l == "MUTE\ton=0" for l in got), got)
+
+# The speaker silent while a TV plays: held like the mute, on the host as state
+send("SPEAKERQUIET"); got = drain(1.0)
+check_that("SPEAKERQUIET answers before anyone has set it",
+           any(l == "SPEAKERQUIET\ton=0" for l in got), got)
+send("SETSPEAKERQUIET\ton=1"); got = drain(1.0)
+check_that("SETSPEAKERQUIET is acknowledged with the new state",
+           any(l == "SPEAKERQUIET\ton=1" for l in got), got)
+send("SETSPEAKERQUIET\ton=true"); got = drain(1.0)
+check_that("and a value that is not 1 lets the speaker play",
+           any(l == "SPEAKERQUIET\ton=0" for l in got), got)
 
 # Quiet. Unlike mute this one IS this host's to do, so the sound itself is
 # checked, below, once the process has gone and the tap is flushed.

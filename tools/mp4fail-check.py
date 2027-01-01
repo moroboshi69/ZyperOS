@@ -38,6 +38,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+import scratch
+
+scratch.programs()             # those it starts end with it
+
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / 'build-native/zyperos'
 fails = []
@@ -169,20 +173,10 @@ def run(desk, tmp, card):
             ok = (waited(lambda: dsock.exists() or p.poll() is not None, 'the launcher up') and
                   dsock.exists() and waited(lambda: drawn('Open games'), 'the home drawn'))
             if ok:
-                key('select')
-                ok = waited(lambda: drawn('MP4 / Library'), 'SELECT: MP4 opens on its Library')
-            if ok:
-                # Playlists, then Artists; the artist; All Songs, then its first album; its first song
-                key('down')
-                key('a')
-                ok = waited(lambda: drawn('Music / Artists'), 'A on Artists: the artists')
-            if ok:
-                key('a')
-                ok = waited(lambda: drawn('All Songs'), 'A on the artist: its page')
-            if ok:
-                key('down')
-                key('a')
-                ok = waited(lambda: drawn('Open Road'), 'A on its first album: the album\'s songs')
+                w = walk.Walk(dsock, p, logp)
+                ok = (walk.to_mp4_category(dsock, 'Music') and quit_check.demo_album(w) and
+                      waited(lambda: w.at('Demo Library / First Light', 'First Light') and drawn('Open Road'),
+                             'A on the first album: its songs, with First Light selected'))
             if ok:
                 key('a')
                 ok = (waited(lambda: names() == ['01 First Light.mp3'], 'A on the first song: PLAY sent for it') and

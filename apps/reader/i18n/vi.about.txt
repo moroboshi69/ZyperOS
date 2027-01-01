@@ -1,0 +1,9 @@
+Books biến máy chơi game cầm tay của bạn thành một cuốn sách bỏ túi.
+
+Hãy đặt sách vào thư mục Books trên thẻ nhớ, và sách sẽ nằm trên kệ cùng với bìa. Ứng dụng mở sách EPUB và FB2, và cả tệp văn bản và HTML. Có sẵn bốn tác phẩm kinh điển, mỗi cuốn bằng ngôn ngữ gốc: Alice's Adventures in Wonderland, The Adventures of Sherlock Holmes, Dom Casmurro và Don Quijote.
+
+Ứng dụng giữ trang của bạn trong từng cuốn sách. Đóng sách, chơi một ván game, tắt máy: sách sẽ mở lại đúng chỗ bạn dừng. Dấu trang giữ những trang bạn muốn tìm lại.
+
+Trang sách theo ý bạn: cỡ chữ, kiểu chữ, giãn dòng, lề, và trang sáng hoặc tối. L1 và R1 lật trang, L2 và R2 sang chương kế tiếp. Chi tiết (X) có cài đặt văn bản, mục lục, tìm kiếm và dấu trang. Chú thích và hình ảnh mở ngay trên trang.
+
+Những gì ứng dụng không làm: không có cửa hàng và không tải gì về. Không mở sách bị khóa DRM, tệp PDF, truyện tranh hay sách nói. Ứng dụng chưa hiển thị được sách tiếng Ả Rập, tiếng Do Thái hay tiếng Hindi.

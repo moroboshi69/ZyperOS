@@ -67,6 +67,7 @@ static const struct { sync_group g; bool lib; const char *key; } SETTINGS[] = {
 	{ SG_LOOK, false, "names" },
 	{ SG_LOOK, false, "battery_icon" },
 	{ SG_LOOK, false, "saver" },
+	{ SG_LOOK, false, "saver.shows" },
 	{ SG_LOOK, false, "recents.picture" },
 	{ SG_LOOK, false, "sort." },
 	{ SG_LOOK, false, "view." },
@@ -451,7 +452,9 @@ bool syncgroups_merge(db *dev, db *lib, unsigned mask, const char *dir, const ch
 		rec_value(r, cur.v[i].value);
 	}
 	for (i = 0; i < recs.n; i++)
-		if (recs.v[i].present && rec_find(&cur, recs.v[i].lib, recs.v[i].key) < 0) {
+		/* One whose game is being looked for was not taken away */
+		if (recs.v[i].present && rec_find(&cur, recs.v[i].lib, recs.v[i].key) < 0 &&
+		    !db_aside_has(recs.v[i].lib ? lib : dev, recs.v[i].key)) {
 			/* Back to its default here */
 			recs.v[i].present = false;
 			recs.v[i].at = now;
@@ -484,6 +487,11 @@ bool syncgroups_merge(db *dev, db *lib, unsigned mask, const char *dir, const ch
 
 		if (r->local) continue;
 		if (r->present && (!here || strcmp(cur.v[at].value, r->value))) {
+			char left[1024];
+
+			/* Another's choice now, and no more what a rename left there */
+			snprintf(left, sizeof left, DB_LEFT_ROW "%s", r->key);
+			if (here) db_del(to, left);
 			if (db_set_str(to, r->key, r->value)) res.changed[r->g]++;
 		} else if (!r->present && here) {
 			if (db_del(to, r->key)) res.changed[r->g]++;

@@ -1,0 +1,11 @@
+# Where an app's key stands on the Apps symbol, with none on it
+.gg.gg.gg.
+g........g
+g........g
+..........
+g........g
+g........g
+..........
+g........g
+g........g
+.gg.gg.gg.

@@ -14,7 +14,8 @@ game started again on Gambatte.
     and more, seen and heard, then paused.
   - Paused, nothing more on the panel; RESUME, and the game goes on, its
     frames and its sound; and Auto Off, sent before the PAUSE, counts after
-    it (IDLE with nothing pressed).
+    it (IDLE with nothing pressed). After RUNNING its first frame on the
+    panel is said, once (SHOWN): what the launcher drew last is gone then.
   - STOP before the PAUSE: the game ends with nothing shown or heard, and its
     state is written on the way out, as from the menu.
   - Without paused=1 a game runs at once, as ever, and a PAUSE then pauses it.
@@ -151,6 +152,7 @@ check("...every line sent with the game taken first (its display mode's DISPLAY 
       bool(disp) and got.index(disp[-1]) < k.index("PAUSED"), got)
 check("...and the PREVIEW the menu is drawn over, before PAUSED",
       "PREVIEW" in k and k.index("PREVIEW") < k.index("PAUSED") and os.path.exists(PREVIEW), got)
+check("...and no SHOWN: the display is the launcher's again, whatever that frame did", "SHOWN" not in k, got)
 at = shown()
 send("RESUMING")
 send("RESUME")
@@ -159,7 +161,11 @@ check("paused, nothing more shown until RESUME", at == f0 + 1, f"{at - f0} frame
 check("RESUME: the game goes on", "RUNNING" in kinds(got) and until(lambda: shown() > at + 10),
       f"{shown() - at} frames after RESUME")
 check("...its sound too", until(lambda: heard(a1)[0] > 0), heard(a1))
+got = lines("SHOWN")
+check("...and its first frame on the panel is said, once the display had it (SHOWN)",
+      kinds(got)[-1:] == ["SHOWN"] and shown() > at, got)
 got = lines("IDLE", 15)
+check("...and never again until the next RESUME", "SHOWN" not in kinds(got), got)
 check("Auto Off sent before the PAUSE counts after it (IDLE, nothing pressed)", "IDLE" in kinds(got), got)
 send("STOP")
 lines("EXIT")

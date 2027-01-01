@@ -9,17 +9,17 @@
  * BTN_THUMBR have no caps, so neither is a button here.
  *
  * Its motor is the joypad's own: the device tree gives the rocknix joypad
- * PWM channel 2 with pwm-names "enable", so a kernel with that driver makes
- * the pad an FF_RUMBLE device, and pixel2.c's rumble, opened on the pad it
- * finds by BTN_SOUTH and reported as the port's caps, is this handheld's
- * motor. This kernel does not build the driver yet (its port is the
- * maintainer next step), so the port finds no pad and no motor: the
- * launcher profile says rumble false until it is tried on a unit.
+ * PWM channel 2 with pwm-names "enable", so its driver makes the pad an
+ * FF_RUMBLE device, and pixel2.c's rumble, opened on the pad it finds by
+ * BTN_SOUTH and reported as the port's caps, is this handheld's motor.
+ * Nobody has felt it on a unit yet.
  *
- * No headphone jack read (RK_JACK 0): its device tree has no jack switch, the
- * SoC's own codec (allwinner,sun50i-h616-codec) being the sound, and ZyperOS's
- * launcher reads none either (its src/device/rg35xxsp.c), so the volume keeps
- * the speaker's window.
+ * Its headphone jack's switch is read (RK_JACK 1), as ZyperOS's launcher reads
+ * it (its src/device/rg35xxsp.c): the SoC's own codec
+ * (allwinner,sun50i-h616-codec) makes it from hp-det-gpios on PI3
+ * (plastron/buildroot/board/rg35xxsp/dts), and the volume takes the
+ * headphones' window while it says headphones. That window is the speaker's
+ * numbers (ZyperOS's src/device/rg35xxsp_levels.h).
  *
  * No DDR ceiling (RK_DMC 0): its device tree has no DMC node, so there is no
  * /sys/class/devfreq/dmc to write.
@@ -41,10 +41,12 @@
  *
  * Its sound is SDL2's, as the Pixel 2's, and its codec the SoC's H616
  * (allwinner,sun50i-h616-codec, mainline's sun4i-codec): the level is its
- * "DAC Playback Volume" and its DAC, line-out and speaker switches are the
- * route (ZyperOS's src/device/rg35xxsp_levels.h), where the Pixel 2 writes the
- * RK817's "Master Playback Volume". Its 2 dB headroom is the RK817's figure,
- * a conservative start on this codec, not a measurement. */
+ * "DAC Playback Volume" and its DAC switch and line out are the route
+ * (ZyperOS's src/device/rg35xxsp_levels.h), where the Pixel 2 writes the
+ * RK817's "Master Playback Volume". The speaker's pin, "Speaker Switch", is
+ * the system's jackswitch daemon's, not ours, as the RK817's "Playback Mux"
+ * is on the Pixel 2. Its 2 dB headroom is the RK817's figure, a conservative
+ * start on this codec, not a measurement. */
 #define RK_PORT          "rg35xxsp"
 #include "../../src/device/rg35xxsp_input.h"
 #include "../../src/device/rg35xxsp_levels.h"
@@ -61,7 +63,7 @@
 #define USB_ATT_TOP      RG35XXSP_USB_ATT_TOP
 #define USB_ATT_BOTTOM   RG35XXSP_USB_ATT_BOTTOM
 #define RK_HEADROOM      RG35XXSP_HEADROOM
-/* The codec's line out and speaker on before any level is heard */
+/* The codec's DAC switch and line out on before any level is heard */
 #define RK_AUDIO_ROUTE() sp_audio_route()
 static void sp_audio_route(void);
 #define RK_KEYS          RG35XXSP_KEYS
@@ -74,7 +76,7 @@ static void sp_audio_route(void);
 #define RK_HUD_ZONE_B    "gpu-thermal"
 #define RK_HUD_BATTERY   "/sys/class/power_supply/battery/capacity"
 #define RK_STICKS        0
-#define RK_JACK          0
+#define RK_JACK          1
 #define RK_DMC           0
 /* Its own windows, from the H616 codec's controls above, not the RK817's */
 #define RK_LEVELS        1
@@ -84,12 +86,15 @@ static void sp_audio_route(void);
 
 #include "pixel2.c"
 
-/* The H616 codec's route: the DAC switch closed, the line out on at the
- * unit's own -19.5 dB and the speaker pin connected, so the DAC's level
- * reaches LINEOUT and the speaker. Same as the launcher's (ZyperOS's
- * src/device/rg35xxsp.c); a rejection is logged and the level is still
- * written. The DAC switch is a register-backed DAPM mixer switch the driver
- * never initialises, so it is written even though the unit read it on. */
+/* The H616 codec's route: the DAC switch closed and the line out on at
+ * 0 dB (rg35xxsp_levels.h), so the DAC's level reaches LINEOUT, which the
+ * board gives the speaker's amplifier and the jack alike. Same as the launcher's
+ * (ZyperOS's src/device/rg35xxsp.c); a rejection is logged and the level is
+ * still written. The DAC switch is a register-backed DAPM mixer switch the
+ * driver never initialises, so it is written even though the unit read it on.
+ * "Speaker Switch" is not written: jackswitch has it off while headphones are
+ * in, and a write of on at each game's start turned the speaker back on over
+ * them. */
 static void sp_audio_route(void)
 {
 	long v;
@@ -100,6 +105,4 @@ static void sp_audio_route(void)
 	ctl_io(RG35XXSP_LINEOUT_CTL, &v, 1);
 	v = RG35XXSP_LINEOUT_EN;
 	ctl_io(RG35XXSP_LINEOUT_SWITCH_CTL, &v, 1);
-	v = RG35XXSP_SPEAKER_EN;
-	ctl_io(RG35XXSP_SPEAKER_CTL, &v, 1);
 }

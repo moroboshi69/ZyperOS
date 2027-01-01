@@ -1,0 +1,19 @@
+# A text file's page: a sheet with a folded corner, four lines of text and a
+# shaded foot, and one cell of edge all round in the lines' grey. page-plain.txt
+# is the same sheet with no line.
+.DDDDDDDDDDD....
+.DPPPPPPPPPD....
+.DPPPPPPPPPDD...
+.DPPPPPPPPPPDD..
+.DPPPPPPPPPPPPD.
+.DPDDDDDDDDPPPD.
+.DPPPPPPPPPPPPD.
+.DPDDDDDDDDDDPD.
+.DPPPPPPPPPPPPD.
+.DPDDDDDDDDDDPD.
+.DPPPPPPPPPPPPD.
+.DPDDDDDDPPPPPD.
+.DPPPPPPPPPPPPD.
+.DPPPPPPPPPPPPD.
+.DFFFFFFFFFFFFD.
+.DDDDDDDDDDDDDD.

@@ -21,26 +21,26 @@ static int fails;
 
 /* The card: two artists' folders, a flat folder, Singles, and a book */
 static ml_track T[] = {
-	{ "First Light", "Music/Low Tide/First Light/01 First Light.mp3" },      /* 0 */
-	{ "Open Road", "Music/Low Tide/First Light/02 Open Road.mp3" },
-	{ "Home Again", "Music/Low Tide/First Light/03 Home Again.mp3" },
-	{ "Blue Hour", "Music/Low Tide/Blue Hour/A Blue Hour.mp3" },              /* 3 */
-	{ "Windows Down", "Music/Low Tide/Blue Hour/B Windows Down.mp3" },
-	{ "Track A", "Music/Mixtape/a.mp3" },                                     /* 5 */
-	{ "Track B", "Music/Mixtape/b.mp3" },
-	{ "Loose One", "Music/Singles/Loose One.mp3" },                           /* 7 */
-	{ "Loose Two", "Music/Singles/Loose Two.mp3" },
-	{ "Loose Three", "Music/Singles/Loose Three.mp3" },
-	{ "Chapter 1", "Audiobooks/Treasure Island/01.mp3" },                     /* 10 */
-	{ "Quiet", "Music/kestrel/Northbound/01 Quiet.mp3" },                     /* 11 */
+	{ .name = "First Light", .path = "Music/Low Tide/First Light/01 First Light.mp3" },      /* 0 */
+	{ .name = "Open Road", .path = "Music/Low Tide/First Light/02 Open Road.mp3" },
+	{ .name = "Home Again", .path = "Music/Low Tide/First Light/03 Home Again.mp3" },
+	{ .name = "Blue Hour", .path = "Music/Low Tide/Blue Hour/A Blue Hour.mp3" },              /* 3 */
+	{ .name = "Windows Down", .path = "Music/Low Tide/Blue Hour/B Windows Down.mp3" },
+	{ .name = "Track A", .path = "Music/Mixtape/a.mp3" },                                     /* 5 */
+	{ .name = "Track B", .path = "Music/Mixtape/b.mp3" },
+	{ .name = "Loose One", .path = "Music/Singles/Loose One.mp3" },                           /* 7 */
+	{ .name = "Loose Two", .path = "Music/Singles/Loose Two.mp3" },
+	{ .name = "Loose Three", .path = "Music/Singles/Loose Three.mp3" },
+	{ .name = "Chapter 1", .path = "Audiobooks/Treasure Island/01.mp3" },                     /* 10 */
+	{ .name = "Quiet", .path = "Music/kestrel/Northbound/01 Quiet.mp3" },                     /* 11 */
 };
 static ml_album AL[] = {
-	{ "First Light", 0, 3, false, false, false, ML_MUSIC },
-	{ "Blue Hour", 3, 2, false, false, false, ML_MUSIC },
-	{ "Mixtape", 5, 2, false, false, false, ML_MUSIC },
-	{ "Singles", 7, 3, false, true, false, ML_MUSIC },
-	{ "Treasure Island", 10, 1, true, false, false, ML_BOOKS },
-	{ "Northbound", 11, 1, false, false, false, ML_MUSIC },
+	{ .name = "First Light", .first = 0, .n = 3, .kind = ML_MUSIC },
+	{ .name = "Blue Hour", .first = 3, .n = 2, .kind = ML_MUSIC },
+	{ .name = "Mixtape", .first = 5, .n = 2, .kind = ML_MUSIC },
+	{ .name = "Singles", .first = 7, .n = 3, .singles = true, .kind = ML_MUSIC },
+	{ .name = "Treasure Island", .first = 10, .n = 1, .book = true, .kind = ML_BOOKS },
+	{ .name = "Northbound", .first = 11, .n = 1, .kind = ML_MUSIC },
 };
 static ml_artist AR[] = {
 	{ "Low Tide", 0, 2, false, ML_MUSIC },
@@ -88,8 +88,38 @@ static void folders_only(void)
 	CHECK(!strcmp(m.songs[m.az[0]].title, "Blue Hour") && !strcmp(m.songs[m.az[m.nsongs - 1]].title, "Windows Down"),
 	      "A to Z runs %s to %s", m.songs[m.az[0]].title, m.songs[m.az[m.nsongs - 1]].title);
 	CHECK(!m.albums[0].ms && !m.albums[0].year && !m.total_ms, "lengths with no index");
+	/* A song by its file's path: each one found at its own place, and a file that is no
+	 * song of the music (the book's, one not on the card, none) found nowhere */
+	for (i = 0; i < m.nsongs; i++)
+		CHECK(ms_song_at(&L, &m, L.tracks[m.songs[i].track].path) == i, "song %d by its path: %d", i,
+		      ms_song_at(&L, &m, L.tracks[m.songs[i].track].path));
+	for (i = 0; i < L.ntracks; i++) {
+		int k, at = -1;
+
+		for (k = 0; k < m.nsongs; k++)
+			if (m.songs[k].track == i) at = k;
+		CHECK(ms_song_at(&L, &m, L.tracks[i].path) == at, "the library's file %d (%s): %d for %d", i, L.tracks[i].path,
+		      ms_song_at(&L, &m, L.tracks[i].path), at);
+	}
+	{       /* a file renamed under the table: found by its new path once the table is made again, at its place, with its title */
+		ml_track *t = &L.tracks[m.songs[0].track];
+		char was[sizeof t->path], title[256];
+		const int first = m.songs[0].track;
+
+		snprintf(was, sizeof was, "%s", t->path);
+		snprintf(title, sizeof title, "%s", m.songs[0].title);
+		snprintf(t->path, sizeof t->path, "%s", "Music/Low Tides/another name.mp3");
+		CHECK(ms_paths_again(&L, &m), "no table made again");
+		CHECK(ms_song_at(&L, &m, t->path) == 0, "a renamed song is not found by its new path");
+		CHECK(ms_song_at(&L, &m, was) == -1, "a renamed song is found by its old path");
+		CHECK(m.songs[0].track == first && !strcmp(m.songs[0].title, title), "a rename changed a song's place or title");
+		snprintf(t->path, sizeof t->path, "%s", was);
+		CHECK(ms_paths_again(&L, &m) && ms_song_at(&L, &m, was) == 0, "the name back again is not found");
+	}
+	CHECK(ms_song_at(&L, &m, "Music/Low Tide/Nowhere/01 None.mp3") == -1 && ms_song_at(&L, &m, "") == -1 &&
+	      ms_song_at(&L, &m, NULL) == -1, "a file that is no song was found");
 	ms_free(&m);
-	CHECK(!m.songs && !m.nsongs, "a freed library keeps something");
+	CHECK(!m.songs && !m.nsongs && !m.slot && ms_song_at(&L, &m, L.tracks[0].path) == -1, "a freed library keeps something");
 }
 
 static void with_tags(const char *file)
@@ -131,7 +161,7 @@ static void with_tags(const char *file)
 	      m.songs[m.order[m.albums[0].first + 2]].track == 0, "First Light does not play by its numbers");
 	CHECK(!strcmp(m.songs[0].title, "First Light (Tag)") && !strcmp(m.songs[2].title, "Home Again"),
 	      "a title is the tag's, and the file's name where the tag has none");
-	CHECK(m.albums[0].ms == 616000 && m.albums[0].year == 2021, "First Light is %d ms of %d", m.albums[0].ms, m.albums[0].year);
+	CHECK(m.albums[0].ms == 616000 && m.albums[0].year == 2021, "First Light is %lld ms of %d", m.albums[0].ms, m.albums[0].year);
 	CHECK(m.albums[1].ms == 0 && m.albums[1].year == 2023, "an album with a length not known has a whole length");
 	CHECK(!strcmp(m.songs[4].artist, "Low Tide feat. Ada"), "a song is by its album's artist over its own tag");
 	CHECK(!strcmp(m.songs[5].artist, "One"), "a mixtape's song lost its artist");
@@ -174,6 +204,6 @@ int main(void)
 	unlink(file);
 	if (fails) { fprintf(stderr, "mp4songs-check: %d failed\n", fails); return 1; }
 	printf("mp4songs-check: a card with no index by its folders, the tags' titles, numbers, lengths and years, "
-	       "who an album is by, Singles' own artists, books left out, the letter of a name\n");
+	       "who an album is by, Singles' own artists, books left out, a song found by its path, the letter of a name\n");
 	return 0;
 }

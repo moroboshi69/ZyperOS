@@ -1,13 +1,24 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+#include "startparent.h"
+#include "usbport.h"
+#include "apps_screen.h"
 #include "launch_screen.h"
 #include "shelf_draw.h"
 #include "meshd.h"
+#include "share_screen.h"
 #include "sync_screen.h"
 #include "syncd.h"
+#include "immichd.h"
 #include "loadstate.h"
+#include "clipcontrols.h"
+#include "tapewords.h"
+#include "gamerate.h"
+#include "gridcovers.h"
 #include "lstick.h"
 #include "link_screen.h"
 
+#include "album_read.h"
+#include "albummend.h"
 #include "aout_route.h"
 #include "app.h"
 #include "card2_shelf.h"
@@ -17,19 +28,22 @@
 #include "biosfile.h"
 #include "gamefile.h"
 #include "gbabios.h"
+#include "crashcode.h"
 #include "ctl.h"
 #include "hkstore.h"
 #include "ctl_channel.h"
 #include "device.h"
 #include "dl_screen.h"
 #include "dlq.h"
-#include "ds/pop.h"
+#include "hometoast.h"
 #include "dscache.h"
 #include "dsv.h"
 #include "ingame_screen.h"
 #include "menukeys_screen.h"
+#include "quick.h"
 #include "cheats_screen.h"
 #include "hudmenu_screen.h"
+#include "hotkeys_screen.h"
 #include "i18n.h"
 #include "mp4c.h"
 #include "net.h"
@@ -48,33 +62,53 @@
 #include "portclosed.h"
 #include "report_screen.h"
 #include "portdoc.h"
+#include "portgfx.h"
+#include "portvk.h"
 #include "portload.h"
 #include "portmenu.h"
+#include "portown.h"
+#include "portzip_run.h"
+#include "port_saves.h"
+#include "private.h"
 #include "mp4hand.h"
 #include "rabadge.h"
 #include "rafetch.h"
 #include "rahashjob.h"
+#include "raplaying.h"
 #include "raqueue.h"
 #include "remap.h"
+#include "rmtree.h"
 #include "rumble.h"
 #include "remapstore.h"
 #include "resumesave.h"
+#include "statetake.h"
 #include "syncconfl.h"
 #include "../diatom/include/diatom_save.h"
+#include "shareview_screen.h"
 #include "shelfbuild.h"
+#include "shelf_draw.h"
 #include "shots_screen.h"
+#include "record.h"
+#include "sheetdoor.h"
 #include "shotname.h"
 #include "startfail.h"
 #include "coreopts_page.h"
 #include "vkstart.h"
 #include "stats.h"
+#include "zypack.h"
+#include "store_run.h"
+#include "appenv.h"
+#include "card2.h"
+#include "look.h"
 #include "strength.h"
 #include "ui.h"
 #include "uisound.h"
 #include "update_screen.h"
 #include "zyperdraw.h"
 #include "levels.h"
+#include "lidrun.h"
 #include "wdog.h"
+#include "vidtape.h"
 
 #include <SDL.h>
 #include <SDL_image.h>
@@ -135,8 +169,89 @@ static void respawn_resident(app *a)
  * fields: launch.sh splits the line by hand, not with read, which would run
  * two tabs together. A launch.sh from before 1.0.7 reads three fields and
  * gives the fourth to the tag, which no menu has: the old launch.sh is never
- * beside this launcher, which ships with it. */
+ * beside this launcher, which ships with it.
+ *
+ * An eighth, after PortMaster's second-card folder and the headset (below),
+ * for a port that starts with
+ * Vulkan (src/portgfx.h): an FNA game's own libFNA3D.so.0, which launch.sh
+ * covers with ZyperOS's while the port runs, or "vulkan" for a port that is
+ * given the system's second Mesa. None for every other port. */
 #define PORT_REQUEST "/tmp/zyperos_port"
+
+/* ...and what launch.sh is told for a start with Vulkan, into `lib` (NULL for
+ * not asked): where the port's own FNA3D is, or PORTGFX_VULKAN */
+static const char *port_graphics_lib(const system_cfg *s, const char *root, const char *folder,
+                                     const char *file, char *lib, size_t n)
+{
+	char dir[LIB_PATH * 2], key[CFG_STR + LIB_PATH + 16], kept[16] = "", own[LIB_PATH * 4];
+
+	/* The system's libraries first, a stat each: a handheld with none reads
+	 * no port's folders for this */
+	const bool fna = portgfx_system(), second = portvk_system(false), start = lib != NULL;
+	const char *word;
+	portvk_kind kind;
+
+	if (strcmp(s->core, PORT_CORE) || (!fna && !second)) return "";
+	portgfx_key(s->tag, file, key, sizeof key);
+	db_get_str(db_dev(), key, kept, sizeof kept, "");
+	word = portgfx_word(kept, plat_profile()->vulkan_ports, file, true);
+	/* A start with OpenGL, which most are, reads nothing of the port */
+	if (start && strcmp(word, PORTGFX_VULKAN)) return word;
+	/* A port with save states starts the same way each time, with OpenGL,
+	 * whatever was picked before it had them: no state of a port that
+	 * draws with Vulkan was ever saved and loaded. Asked of the port and
+	 * not of this start's hand-over, which can fail (port_saves_hand) */
+	if (port_saves_has(s, file)) return "";
+	snprintf(dir, sizeof dir, "%s/%s", root, folder);
+	if (!lib) { lib = own; n = sizeof own; }
+	/* An FNA game by its FNA3D, where ZyperOS's has every function of it
+	 * (portgfx_fits); any other by its program (src/portvk.h) */
+	if (portgfx_fna(dir, file, lib, n)) {
+		if (!fna || !portgfx_fits(lib)) return "";
+	} else {
+		/* Of the name of a measured game and not that game */
+		word = portgfx_word(kept, plat_profile()->vulkan_ports, file, false);
+		if (start && strcmp(word, PORTGFX_VULKAN)) return word;
+		if (!second || (kind = portvk_port(dir, file)) == PORTVK_NONE ||
+		    (kind == PORTVK_GL && !portvk_system(true))) return "";
+		snprintf(lib, n, "%s", PORTGFX_VULKAN);
+	}
+	return word;
+}
+
+const char *port_graphics(const system_cfg *s, const char *root, const char *folder, const char *file)
+{
+	return port_graphics_lib(s, root, folder, file, NULL, 0);
+}
+
+void port_graphics_step(const system_cfg *s, const char *root, const char *folder, const char *file)
+{
+	const char *now = port_graphics(s, root, folder, file), *to;
+	char key[CFG_STR + LIB_PATH + 16], dir[LIB_PATH * 2];
+
+	if (!now[0]) return;
+	to = portgfx_other(now);
+	snprintf(dir, sizeof dir, "%s/%s", root, folder);
+	portgfx_key(s->tag, file, key, sizeof key);
+	if (!strcmp(to, portgfx_word(NULL, plat_profile()->vulkan_ports, file, portgfx_fna(dir, file, NULL, 0))))
+		db_del(db_dev(), key);
+	else db_set_str(db_dev(), key, to);
+	fprintf(stderr, "port: %s/%s draws with %s\n", s->folder, file, portgfx_name(to));
+}
+
+void port_graphics_said(app *a)
+{
+	char key[CFG_STR + LIB_PATH + 16], mine[CFG_STR + LIB_PATH + 16];
+	const game_list *l = &a->view[a->sys_cursor].list;
+	int at = a->view[a->sys_cursor].cursor;
+
+	if (portgfx_failed_key(plat_flag(PORTGFX_SAID), key, sizeof key) && a->screen == SCREEN_GAMES && l->count > 0) {
+		portgfx_key(a->sys.systems[shelf_owner(a, a->sys_cursor, at)].tag, l->items[at].file, mine, sizeof mine);
+		if (!strcmp(key, mine)) shelf_note_say(l->items[at].title, T(S_GAMEMENU_GRAPHICS_OPENGL_NOW));
+	}
+	unlink(plat_flag(PORTGFX_SAID));
+}
+
 bool is_port(const system_cfg *s)
 {
 	return !strcmp(s->core, PORT_CORE) ||
@@ -224,19 +339,28 @@ void port_shots_save(const char *shots)
 
 void p8_keys_save(const system_cfg *s, const char *file, const char *shots)
 {
-	char text[CFG_STR * 6], run[200], kept[CFG_STR * 4] = "";
+	char text[CFG_STR * 6], run[200], line[CFG_STR * 4 + 16], kept[sizeof line] = "";
 	hk_table hk;
 
 	/* The folder the hand-over named, kept by the menu, which comes back to
-	 * a card with no shelf of its own */
+	 * a card with no shelf of its own. Its line whole, to its end: one that
+	 * did not fit `line` was cut by the read, and a path cut short is
+	 * another folder, so none is kept from it */
 	if (!shots) {
 		FILE *f = fopen(plat_flag(PORT_KEYS_FILE), "r");
-		char line[CFG_STR * 4 + 16];
 
 		while (f && fgets(line, sizeof line, f))
 			if (!strncmp(line, "shots\t", 6)) {
-				line[strcspn(line, "\n")] = '\0';
-				snprintf(kept, sizeof kept, "%s", line + 6);
+				size_t n = strcspn(line, "\n");
+
+				if (line[n] != '\n') {
+					fprintf(stderr, "port: the screenshots' folder in %s is too long a line; none kept\n",
+					        PORT_KEYS_FILE);
+					kept[0] = '\0';
+					continue;
+				}
+				line[n] = '\0';
+				memcpy(kept, line + 6, n - 6 + 1);
 			}
 		if (f) fclose(f);
 		shots = kept;
@@ -261,7 +385,8 @@ void p8_keys_save(const system_cfg *s, const char *file, const char *shots)
 
 				snprintf(path, sizeof path, PORT_SHADER_POPUP, names[i], t == DS_DARK ? "dark" : "light");
 				if (shots == kept && access(plat_flag(path), F_OK) == 0) continue;
-				notice_render(T(S_HOTKEYS_POPUP_SHADER), T(p8fx_shader_text(names[i])), plat_flag(path), t);
+				notice_render(&(notice){ .head = T(S_HOTKEYS_POPUP_SHADER), .body = T(p8fx_shader_text(names[i])),
+				                         .art = TOASTART_TV }, plat_flag(path), t);
 			}
 	}
 }
@@ -305,10 +430,56 @@ void p8_pad_save(const system_cfg *s, const char *file)
 		fprintf(stderr, "port: couldn't write %s\n", P8_PAD_FILE);
 }
 
+/* What portkeys shows over a program of its own, rendered as the launcher
+ * hands over to it, a port or an app, this process not being there to
+ * render then (src/portmenu.h) */
+static void handover_notices(void)
+{
+	/* "Getting hot", in either theme, as Auto can turn it while the
+	 * program runs */
+	const notice hot = { .head = HEAT_HEAD, .body = HEAT_BODY, .art = TOASTART_HOT, .tone = TOAST_WARNING };
+	/* And "Battery almost empty", for portkeys to show at the critical
+	 * battery: a port is saved by the player, in it. One with save states
+	 * too (src/portstates.h): whether it can be saved as it ends is known
+	 * only then */
+	const notice low = { .head = BATTSAVE_HEAD, .body = BATTSAVE_BODY, .art = TOASTART_BATTERY_LOW,
+	                     .tone = TOAST_WARNING };
+	/* And that a share stopped, for portkeys, which ends one after an hour
+	 * with no button */
+	const notice share = { .head = T(S_SCREENSHARE_ROW), .body = T(S_SCREENSHARE_NEWS_STOPPED), .art = TOASTART_TV };
+
+	notice_render(&hot, PORT_HEAT_LIGHT, DS_LIGHT);
+	notice_render(&hot, PORT_HEAT_DARK, DS_DARK);
+	notice_render(&low, PORT_BATT_LIGHT, DS_LIGHT);
+	notice_render(&low, PORT_BATT_DARK, DS_DARK);
+	notice_render(&share, PORT_SHARE_LIGHT, DS_LIGHT);
+	notice_render(&share, PORT_SHARE_DARK, DS_DARK);
+}
+
+/* A failed handover cancels the request and returns saves to their owner. */
+static bool output_refused(app *a, const char *request, const char *name, bool listed)
+{
+	fprintf(stderr, "launch: audio handover failed; %s does not start\n", name);
+	unlink(plat_flag(request));
+	unlink(plat_flag(MP4HAND_PATH));
+	if (!strcmp(request, PORT_REQUEST)) {
+		port_saves_unhand();
+		if (listed) playing_clear();
+	}
+	unlink(plat_flag(STATS_PORT_NOTE));
+	unlink(plat_flag(PORT_RETURN));
+	ctl_port_clear(ctl_dir());
+	bgm_hold(BGM_HOLD_GAME, false);
+	result_message(a, name, T(S_LAUNCH_COULDNT_START));
+	return false;
+}
+
 /* `core` in place of the shelf's own: Splore runs on your PICO-8 whichever
  * core the shelf plays its carts on */
 static void launch_port_core(app *a, const system_cfg *s, const char *file, const char *core,
                              const char *roms, const char *folder);
+/* The start goes back into this port by itself (launch, app.resume_menu) */
+static bool g_port_back;
 
 /* A port, or a game of a shelf run as one: in `roms`/`folder`, its own
  * card's (a second card's game of a system run as a program keeps its file
@@ -324,8 +495,11 @@ static void launch_port_core(app *a, const system_cfg *s, const char *file, cons
 	char path[LIB_PATH * 2], missing[CFG_STR], pm_ports[LIB_PATH] = "";
 	const char *dmode = DMODES[0].name;
 	FILE *f;
-	bool ok;
+	bool ok, listed;
 
+	/* A port's zip going in by itself: not PortMaster beside it, nor the
+	 * port half there (src/portzip.h) */
+	if (!strcmp(s->core, PORT_CORE) && portzip_refuses(file)) return;
 	/* PortMaster's entry while PortMaster is not on the card, asked of the
 	 * card now: its page, which installs it (src/pminstall.h). And while
 	 * its installer runs, a reinstall left going on its page: its page
@@ -370,6 +544,34 @@ static void launch_port_core(app *a, const system_cfg *s, const char *file, cons
 		if (card2_offered() && card2_read(card2_state_path(), &c2))
 			card2_pm_dir(db_dev(), &c2, card2_mount_path(), pm_ports, sizeof pm_ports);
 	}
+	/* Before the request: once that is there launch.sh starts the port, even
+	 * after a crash here, and an Auto state not marked as used would then go
+	 * back over what is played now, at the start after it */
+	{
+		/* A port with states is in the "playing" record, as a game is
+		 * (src/place.c), and written anew before the port can start: what
+		 * goes wrong in a start back into it leaves a record with no
+		 * "off", and the start after it is the home. With no record on the
+		 * card none may stay from before either */
+		const bool back = g_port_back;
+
+		/* Keep the decision that created the record. The card can change
+		 * before a failed handover needs to undo it. */
+		listed = port_saves_has(s, file);
+		const bool rec = listed && playing_set(a);
+
+		g_port_back = false;
+		if (listed && !rec) playing_clear();
+		if (listed && !port_saves_hand(s, folder, file, g_ctl_fresh, back, rec ? playing_record() : "")) playing_clear();
+		else if (!listed) port_saves_hand(s, folder, file, g_ctl_fresh, false, "");
+		/* Nobody pressed A for it: from its beginning it does not start */
+		if (back && !port_saves_back()) {
+			port_saves_unhand();
+			playing_clear();
+			result_message(a, s->name, port_saves_why(PS_failed, false));
+			return;
+		}
+	}
 	/* Written whole, then renamed into place: launch.sh reads it the moment
 	 * this process is gone, and half a path would run nothing. (In
 	 * ZYPEROS_FLAG_DIR on a computer, plat_flag, where a check reads it.) */
@@ -379,29 +581,59 @@ static void launch_port_core(app *a, const system_cfg *s, const char *file, cons
 	 * portkeys with --menu (src/portmenu.h). A standalone emulator's script
 	 * gets the game as its argument, the second field; a port's script is
 	 * the game, and its second field is empty (port_menu_for). The fifth,
-	 * "mp4", is for a program MP4 plays on over (port_keeps_mp4: your
-	 * PICO-8): launch.sh stops MP4 for every other. The sixth, PortMaster's
+	 * "mp4", keeps the music playing (port_keeps_mp4). The sixth, PortMaster's
 	 * alone, is the second card's folder it installs ports in. The seventh is
 	 * the Bluetooth headset the sound goes to (aout_port_headset), which the
-	 * system's default never is: launch.sh makes it the port's */
+	 * system's default never is: launch.sh makes it the port's. The eighth,
+	 * for a port that starts with Vulkan, is its own libFNA3D.so.0, which
+	 * launch.sh covers with ZyperOS's, or "vulkan" (src/portgfx.h). The fields go
+	 * as far as the last one that says something */
 	{
 		const aout_state ao = aout_now();
-		const char *headset = aout_port_headset(&ao, port_keeps_mp4(core));
-		char more[LIB_PATH + 160] = "";
+		const bool keep = port_keeps_mp4(core);
+		const char *music = keep ? PORT_KEEPS_MP4 : "";
+		const char *headset = aout_port_headset(&ao, keep);
+		bool run = !strncmp(core, RUN_PREFIX, strlen(RUN_PREFIX));
+		char lib[LIB_PATH * 4] = "", more[LIB_PATH * 5 + 160] = "";
+		bool vulkan = !run && !strcmp(port_graphics_lib(s, roms, folder, file, lib, sizeof lib), PORTGFX_VULKAN);
 
-		if (port_keeps_mp4(core)) snprintf(more, sizeof more, "\t%s", PORT_KEEPS_MP4);
-		else if (headset[0])      snprintf(more, sizeof more, "\t\t%s\t%s", pm_ports, headset);
-		else if (pm_ports[0])     snprintf(more, sizeof more, "\t\t%s", pm_ports);
-		if (!strncmp(core, RUN_PREFIX, strlen(RUN_PREFIX)))
+		if (!vulkan) lib[0] = '\0';
+		/* None left from another port's start: this one's is written
+		 * below, once its loading page is up */
+		unlink(plat_flag(PORTOWN_LIST));
+		if (!run) {
+			FILE *note;
+
+			/* The port's key, for a Vulkan start that draws nothing
+			 * (src/portgfx.h); none left from another port's start */
+			unlink(plat_flag(PORTGFX_NOTE));
+			if (vulkan && (note = fopen(plat_flag(PORTGFX_NOTE), "w"))) {
+				char key[CFG_STR + LIB_PATH + 16];
+
+				portgfx_key(s->tag, file, key, sizeof key);
+				fprintf(note, "%s\n", key);
+				fclose(note);
+			}
+		}
+		/* The last populated field determines the length. MP4 and the
+		 * second card can both be present in the same request. */
+		if (lib[0])           snprintf(more, sizeof more, "\t%s\t%s\t%s\t%s", music, pm_ports, headset, lib);
+		else if (headset[0])  snprintf(more, sizeof more, "\t%s\t%s\t%s", music, pm_ports, headset);
+		else if (pm_ports[0]) snprintf(more, sizeof more, "\t%s\t%s", music, pm_ports);
+		else if (keep)        snprintf(more, sizeof more, "\t%s", music);
+		if (run)
 			ok = f && fprintf(f, "%s/%s\t%s\t%s\t%s%s\n", P_CARD, core + strlen(RUN_PREFIX), path,
 			                  port_menu_for(core) ? s->tag : "", dmode, more) > 0;
 		else
 			ok = f && fprintf(f, "%s\t\t%s\t%s%s\n", path, port_menu_for(core) ? s->tag : "", dmode, more) > 0;
 	}
 	if (f && fclose(f) != 0) ok = false;
+	stq_stand_back();
 	if (!ok || rename(plat_flag(PORT_REQUEST ".tmp"), plat_flag(PORT_REQUEST)) != 0) {
 		fprintf(stderr, "port: couldn't write %s\n", PORT_REQUEST);
 		unlink(plat_flag(PORT_REQUEST ".tmp"));
+		port_saves_unhand();
+		if (listed) playing_clear();
 		if (a->in.pressed[IN_ACCEPT]) uisound_play(DS_SOUND_DENY);
 		result_message(a, s->name, T(S_LAUNCH_COULDNT_START));
 		return;
@@ -409,11 +641,10 @@ static void launch_port_core(app *a, const system_cfg *s, const char *file, cons
 	/* A's answer, now that the port will start, and before remember_place
 	 * waits on the card. */
 	if (a->in.pressed[IN_ACCEPT]) uisound_play(DS_SOUND_ACCEPT);
+	albmend_stop();                           /* the card is the game's; the home goes on with it */
+	album_count_stop();
 	bgm_hold(BGM_HOLD_GAME, true);              /* faded under the loading screen */
 	fprintf(stderr, "port: %s\n", path);
-	/* What px2-open's status says while no launcher runs to say it, with
-	 * launch.sh's process for its quit (src/ctl.h) */
-	ctl_port_write(ctl_dir(), (int)getppid(), (long)time(NULL), path);
 	/* Its play time, which launch.sh closes as it ends (stats.h, "a program
 	 * of its own"): the game on Recents, its time on Played. Not PortMaster
 	 * itself, which installs games and is none; Splore is where its carts
@@ -422,37 +653,51 @@ static void launch_port_core(app *a, const system_cfg *s, const char *file, cons
 		if (!stats_hand_over(s->tag, file, plat_flag(STATS_PORT_NOTE), (long)time(NULL), stats_mono_ms()))
 			fprintf(stderr, "port: couldn't write %s; this play is not timed\n", STATS_PORT_NOTE);
 	}
-	/* The shelf comes back on this game, and an audiobook keeps its place:
-	 * launch.sh stops MP4 too, as the port needs the sound card and the
-	 * memory, but over your PICO-8 (below). */
+	/* The shelf comes back on this game, and an audiobook keeps its place. */
 	remember_place(a);
 	{
 		FILE *r = fopen(plat_flag(PORT_RETURN), "w");
 		if (r) fclose(r);
 	}
 	book_keep(true);
-	/* MP4 kept playing over it (your PICO-8): its queue to the follower
-	 * launch.sh starts beside it, and the resume row kept, for a power-off
-	 * over the program (src/mp4hand.h). Any other port takes the sound
-	 * (launch.sh stops MP4's daemon), and the launcher that comes back after
-	 * it is no start after a power-off: nothing opens MP4 by itself then
-	 * (src/mp4resume.h) */
+	/* A shared port hands MP4 to its follower. Even an empty queue
+	 * identifies a menu that can start music. Roll back on failure. */
 	unlink(plat_flag(MP4HAND_PATH));
-	if (port_keeps_mp4(core)) mp4_hand_save();
-	else                      resume_clear();
-	/* And PICO-8 quiet from its first sound while MP4 plays; never another */
+	if (port_keeps_mp4(core)) {
+		if (!mp4_hand_save()) { output_refused(a, PORT_REQUEST, s->name, listed); return; }
+	} else resume_clear();
+	/* POWER follows whether MP4 plays, as does the older PICO-8 cut. */
 	port_quiet_hand(port_keeps_mp4(core));
+	port_back_screen(a, true);
 	anim_launch(a);
+	/* A share goes on into the port where portkeys is there to hold it and to
+	 * show that the screen is shared; else the loading page says that it
+	 * stopped */
+	screenshare_leave(SCREENSHARE_WAY_PORT);
 	port_loading_screen(a, s);
-	/* "Getting hot" for portkeys to show over the port, which this process
-	 * is not there to render then (src/portmenu.h), in either theme, as Auto
-	 * can turn it while the port runs */
-	notice_render_mark(HEAT_HEAD, HEAT_BODY, NOTICE_MARK_HEAT, PORT_HEAT_LIGHT, DS_LIGHT);
-	notice_render_mark(HEAT_HEAD, HEAT_BODY, NOTICE_MARK_HEAT, PORT_HEAT_DARK, DS_DARK);
-	/* And "Battery almost empty", for portkeys to show at the critical
-	 * battery: a port has no save state, so the player saves in it */
-	notice_render_mark(BATTSAVE_HEAD, BATTSAVE_BODY, NOTICE_MARK_BATTERY, PORT_BATT_LIGHT, DS_LIGHT);
-	notice_render_mark(BATTSAVE_HEAD, BATTSAVE_BODY, NOTICE_MARK_BATTERY, PORT_BATT_DARK, DS_DARK);
+	/* The port's own libraries that cannot load here, for which launch.sh lets
+	 * the system's stand in (src/portown.h). Looked for only now, after A's
+	 * sound and with the loading page up: a port with hundreds of libraries on
+	 * a slow card takes seconds. launch.sh reads the list once this process is
+	 * gone; without one the port starts as it is. None for a port with save
+	 * states: no state of one with a library covered was ever saved and
+	 * loaded */
+	if (!listed && strncmp(core, RUN_PREFIX, strlen(RUN_PREFIX))) {
+		const long long from = stats_mono_ms();
+		char dir[LIB_PATH * 2];
+		int own;
+
+		snprintf(dir, sizeof dir, "%s/%s", roms, folder);
+		own = portown_write(plat_flag(PORTOWN_LIST), dir, file);
+		if (own < 0) fprintf(stderr, "port: couldn't write %s\n", PORTOWN_LIST);
+		else fprintf(stderr, "port: its own libraries read in %lld ms, %d cannot load here\n", stats_mono_ms() - from, own);
+	}
+	/* What px2-open's status says while no launcher runs to say it, with
+	 * launch.sh's process for its quit (src/ctl.h) */
+	start_parent_wait();
+	usbport_keep_again();
+	ctl_port_write(ctl_dir(), (int)start_parent(), (long)time(NULL), path);
+	handover_notices();
 	/* Your PICO-8's hotkeys and buttons (src/portmenu.h, src/p8pad.h): what
 	 * portkeys and PICO-8.sh are handed, and "Screenshot saved" with room
 	 * for the shot, in both themes, as Diatom's pop-up has it (on_hotkey) */
@@ -465,6 +710,7 @@ static void launch_port_core(app *a, const system_cfg *s, const char *file, cons
 		char shots[CFG_STR * 4], name[LIB_NAME], folder[CFG_STR * 2];
 		const sysview *v = &a->view[a->sys_cursor];
 		const bool p8 = !strcmp(core, P8_CORE) && port_hotkeys(s->tag);
+		const char *in = s->folder;
 		size_t i;
 
 		/* Where MENU's screenshot goes over any port (src/menukeys.h, the
@@ -472,11 +718,13 @@ static void launch_port_core(app *a, const system_cfg *s, const char *file, cons
 		 * Diatom game's shot is; Splore and PICO-8's own start are
 		 * PICO-8's */
 		snprintf(name, sizeof name, "%s", p8 ? "PICO-8" : s->folder);
-		if (!splore_file(file) && v->list.count > 0 && !strcmp(sv_game(v, v->cursor)->file, file))
+		if (!splore_file(file) && v->list.count > 0 && !strcmp(sv_game(v, v->cursor)->file, file)) {
 			snprintf(name, sizeof name, "%s", sv_game(v, v->cursor)->name);
+			in = game_system_folder(s, sv_game(v, v->cursor));
+		}
 		for (i = 0; name[i]; i++)
 			if (name[i] == '/' || name[i] == '\t' || name[i] == '\\') name[i] = '-';
-		snprintf(folder, sizeof folder, "Screenshots/%s", s->folder);
+		snprintf(folder, sizeof folder, "Screenshots/%s", in);
 		snprintf(shots, sizeof shots, "%s/%s/%s", P_CARD, folder, name);
 		if (p8) {
 			p8_keys_save(s, file, shots);
@@ -484,10 +732,13 @@ static void launch_port_core(app *a, const system_cfg *s, const char *file, cons
 		} else {
 			port_shots_save(shots);
 		}
-		notice_render_ex(T(S_HOTKEYS_SHOT_SAVED), folder, NULL, NOTICE_SLOT, 0, 0, plat_flag(PORT_SHOT_LIGHT),
-		                 DS_LIGHT);
-		notice_render_ex(T(S_HOTKEYS_SHOT_SAVED), folder, NULL, NOTICE_SLOT, 0, 0, plat_flag(PORT_SHOT_DARK),
-		                 DS_DARK);
+		{
+			const notice shot = { .head = T(S_HOTKEYS_SHOT_SAVED), .body = folder, .slot = true };
+
+			notice_render(&shot, plat_flag(PORT_SHOT_LIGHT), DS_LIGHT);
+			notice_render(&shot, plat_flag(PORT_SHOT_DARK), DS_DARK);
+		}
+		record_words_port(a->r);
 		/* MENU's lock over it needs nothing rendered now: portkeys starts
 		 * the launcher for it, and the lock is this one's (port_lock) */
 	}
@@ -495,7 +746,175 @@ static void launch_port_core(app *a, const system_cfg *s, const char *file, cons
 	 * library its script loads before SDL (src/p8fx.h), Off and no border
 	 * written too, so what is drawn is never an earlier start's */
 	if (!strcmp(core, P8_CORE)) p8fx_send(a, (int)(s - a->sys.systems));
+	if (port_keeps_mp4(core) ? !aout_port_handoff() : !aout_port_release()) {
+		output_refused(a, PORT_REQUEST, s->name, listed);
+		return;
+	}
+	/* The share into portkeys's hands, or a sender that has not ended yet
+	 * ended: none outlives the launcher with nobody to hold it */
+	screenshare_leave_finish();
 	a->running = false;
+}
+
+/* An app from the Apps shelf (docs/apps.md), handed to launch.sh as a port
+ * is: the launcher names it in APP_REQUEST and exits, and launch.sh's
+ * run_app starts it in its box (tools/zyapp.c, tools/zyrun.c) with portkeys
+ * beside it, then starts the launcher again. The request is one line, a tab
+ * between its two fields: the app's id, which is its folder under Apps, and
+ * the Display word a port's request has fourth (NULL for the first mode's).
+ * The id is held to its rule here (src/zypack.h), before it is written, and
+ * again by launch.sh and by zyapp before either makes a path of it.
+ *
+ * What a port's hand-over leaves for portkeys, this one leaves too: its two
+ * notices, where MENU's screenshot goes (Screenshots/Apps/<id>), and no
+ * hotkeys, no pad and no menu place of a program before it. And its play
+ * time, which launch.sh closes as it ends (src/stats.h, "a program of its
+ * own"): the app on Recents, its time on Played, under the Apps shelf's tag
+ * and its id.
+ *
+ * Started from a shelf with the cursor on it (A on the Apps shelf, or on
+ * Recents), it has a port's loading screen (DESIGN.md 11.11), its icon
+ * where a port has its cover, and the shelf comes back on it (PORT_RETURN).
+ * Started any other way (the control channel, before any screen lists it)
+ * it has no still, and none of an earlier program's either. False, said,
+ * when nothing was handed over.
+ *
+ * And what the player set, for the app's own drawing (src/appenv.h): the
+ * theme as it is now, the language, the clock's form, UI Sounds' voice, the
+ * motor's level, the battery icon and the handheld's facts, in one small
+ * file zyapp turns into the app's environment. The second card too, when
+ * one is in and its games are used: only that card is ever put in an app's
+ * box, and only for an app with the card permission (src/zyrun.h, "A card
+ * in the box"). */
+#define APP_REQUEST "/tmp/zyperos_app"
+
+static bool app_env_there(const char *path)
+{
+	return access(path, R_OK) == 0;
+}
+
+/* The file written whole, before the request that names the app: no start
+ * finds half of it, or an app before's. False, said, where it is not
+ * written; the app then starts with the library's own defaults, and the
+ * file of an app before is gone all the same. */
+static bool app_env_write(void)
+{
+	const look *l = look_now();
+	const int th = theme_index() == DS_DARK ? DS_DARK : DS_LIGHT, voice = uisound_setting();
+	char text[1024];
+	card2_state c2;
+	appenv e = {
+		.device = plat_profile()->id,
+		.no_video = !plat_plays_video(),
+		.dark = th == DS_DARK,
+		.tone = DS_TONE_ID[th][l->tone[th] >= 0 && l->tone[th] < DS_TONES ? l->tone[th] : 0],
+		.accent = DS_ACCENT_ID[l->accent >= 0 && l->accent < DS_ACCENTS ? l->accent : 0],
+		.lang = lang_code(i18n_lang()),
+		.voice = voice >= 0 && voice < UIS_OFF ? uisound_setting_id(voice) : NULL,
+		.sound_level = 100,
+		.clock24 = g_clock24,
+		.zone = getenv("TZ"),
+		.rumble_pct = rumble_level_pct(rumble_menu()),
+		.battery_icon = BATT_IDS[g_batt_mode >= 0 && g_batt_mode < BATT_MODES ? g_batt_mode : BATT_PCT],
+		.there = app_env_there,
+	};
+
+	if (card2_read(card2_state_path(), &c2) && c2.state == CARD2_MOUNTED && c2.serial[0] &&
+	    card2_use(db_dev(), c2.serial) == CARD2_USE_ON)
+		e.card2 = c2.serial;
+	if (appenv_text(&e, text, sizeof text) && write_whole(plat_flag(APPENV_FILE), text)) return true;
+	unlink(plat_flag(APPENV_FILE));
+	fprintf(stderr, "app: couldn't write %s; it starts with the library's own look\n", APPENV_FILE);
+	return false;
+}
+
+bool launch_app(app *a, const char *id, const char *display)
+{
+	char path[LIB_PATH], shots[CFG_STR * 4];
+	const char *d = display && *display ? display : DMODES[0].name;
+	const sysview *v = a->sys.count > 0 ? &a->view[a->sys_cursor] : NULL;
+	const system_cfg *shelf = NULL;
+	const char *c;
+	bool ok;
+	FILE *f;
+
+	/* The cursor is on this app, on a shelf */
+	if (!apps_has()) return false;
+	if (v && a->screen == SCREEN_GAMES && v->cursor >= 0 && v->cursor < v->list.count && id &&
+	    !strcmp(sv_game(v, v->cursor)->file, id) &&
+	    is_apps(&a->sys.systems[shelf_owner(a, a->sys_cursor, v->cursor)]))
+		shelf = &a->sys.systems[shelf_owner(a, a->sys_cursor, v->cursor)];
+
+	for (c = d; (*c >= 'a' && *c <= 'z') || *c == '-'; c++) ;
+	if (!zypack_id_ok(id) || *c) {
+		fprintf(stderr, "app: \"%s\" is no app's id, or \"%s\" no Display word; nothing started\n",
+		        id ? id : "", d);
+		return false;
+	}
+	app_env_write();
+	/* Written whole, then renamed into place, as a port's request is */
+	f = fopen(plat_flag(APP_REQUEST ".tmp"), "w");
+	ok = f && fprintf(f, "%s\t%s\n", id, d) > 0;
+	if (f && fclose(f) != 0) ok = false;
+	stq_stand_back();
+	if (!ok || rename(plat_flag(APP_REQUEST ".tmp"), plat_flag(APP_REQUEST)) != 0) {
+		fprintf(stderr, "app: couldn't write %s\n", APP_REQUEST);
+		unlink(plat_flag(APP_REQUEST ".tmp"));
+		if (a->in.pressed[IN_ACCEPT]) uisound_play(DS_SOUND_DENY);
+		result_message(a, id, T(S_LAUNCH_COULDNT_START));
+		return false;
+	}
+	if (a->in.pressed[IN_ACCEPT]) uisound_play(DS_SOUND_ACCEPT);
+	albmend_stop();
+	album_count_stop();
+	bgm_hold(BGM_HOLD_GAME, true);
+	snprintf(path, sizeof path, "%s/Apps/%s", P_CARD, id);
+	fprintf(stderr, "app: %s\n", path);
+	/* What px2-open's status says while no launcher runs to say it, with
+	 * launch.sh's process for its quit (src/ctl.h) */
+	start_parent_wait();
+	usbport_keep_again();
+	ctl_port_write(ctl_dir(), (int)start_parent(), (long)time(NULL), path);
+	if (!stats_hand_over(APPS_TAG, id, plat_flag(STATS_PORT_NOTE), (long)time(NULL), stats_mono_ms()))
+		fprintf(stderr, "app: couldn't write %s; this play is not timed\n", STATS_PORT_NOTE);
+	remember_place(a);
+	if (shelf) {
+		FILE *r = fopen(plat_flag(PORT_RETURN), "w");
+
+		if (r) fclose(r);
+	}
+	book_keep(true);
+	/* launch.sh stops MP4 for it, as for a port that does not keep it */
+	unlink(plat_flag(MP4HAND_PATH));
+	resume_clear();
+	port_quiet_hand(false);
+	/* A share goes on into the app, as into a port; portkeys hides the app
+	 * from it (port_seen) */
+	port_back_screen(a, shelf != NULL);
+	if (shelf) anim_launch(a);
+	screenshare_leave(SCREENSHARE_WAY_PORT);
+	if (shelf) {
+		port_loading_screen(a, shelf);
+	} else {
+		port_loading_none();
+	}
+	handover_notices();
+	unlink(plat_flag(PORT_KEYS_FILE));
+	unlink(plat_flag(P8_PAD_FILE));
+	unlink(plat_flag(PORT_MENU_MEM));
+	snprintf(shots, sizeof shots, "%s/Screenshots/Apps/%s", P_CARD, id);
+	port_shots_save(shots);
+	{
+		const notice shot = { .head = T(S_HOTKEYS_SHOT_SAVED), .body = "Screenshots/Apps", .slot = true };
+
+		notice_render(&shot, plat_flag(PORT_SHOT_LIGHT), DS_LIGHT);
+		notice_render(&shot, plat_flag(PORT_SHOT_DARK), DS_DARK);
+	}
+	record_words_port(a->r);
+	if (!aout_port_release()) return output_refused(a, APP_REQUEST, id, false);
+	screenshare_leave_finish();
+	a->running = false;
+	return true;
 }
 
 /* ---------- Your PICO-8 and Splore (src/pico8.h, DESIGN.md 11.55) -------- */
@@ -521,7 +940,7 @@ static void p8_page_screen(app *a)
 		aout_apply(false);
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); break; }
-		if (a->in.pressed[IN_SELECT]) mp4_open(a, NULL, NULL);
+		page_select(a, NULL);
 		levels_keys(&a->in, BOOST_HIDE);
 		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU]) {
 			uisound_play(DS_SOUND_BACK);
@@ -529,6 +948,7 @@ static void p8_page_screen(app *a)
 		}
 		if (a->in.pressed[IN_ACCEPT] && update_page_key(&p, "A") == SUA_NONE)
 			uisound_play(DS_SOUND_DENY);
+		if (g_menu_closing) break;          /* the sheet wants the shelf (sheet_shelf) */
 		tick_tint(a);
 		tick_theme(a);
 		update_page_draw(a, T(S_PICO8_PAGE_TITLE), &p, np, nnotes, icon);
@@ -635,7 +1055,8 @@ static void pm_status_path(char *out, size_t n)
 	snprintf(out, n, "%s", e && *e ? e : PM_STATUS_DIR "/status");
 }
 
-/* The installer holds its lock, beside the status file, while it runs */
+/* The installer holds its lock, beside the status file, while it runs. The
+ * one of a port's zip holds it too, and is not this page's to follow */
 static bool pm_locked(void)
 {
 	char p[LIB_PATH], *slash;
@@ -648,7 +1069,7 @@ static bool pm_locked(void)
 	if ((fd = open(p, O_RDONLY | O_CLOEXEC)) < 0) return false;
 	busy = flock(fd, LOCK_SH | LOCK_NB) != 0;
 	close(fd);
-	return busy;
+	return busy && !portzip_busy();
 }
 
 /* A way out to the internet: Wi-Fi, or a default route on another link
@@ -714,7 +1135,7 @@ bool pm_installing(void)
 		at = t ? t : 1;
 		/* Python takes a moment to start and take its lock: a run just
 		 * begun counts, as the page counts it (pm_view_read) */
-		busy = pm_locked() || (g_pm_started && t - g_pm_started < 5000);
+		busy = pm_locked() || portzip_busy() || (g_pm_started && t - g_pm_started < 5000);
 	}
 	return busy;
 }
@@ -826,7 +1247,7 @@ static void pm_install_loop(app *a, const system_cfg *s, SDL_Texture *icon)
 		aout_apply(false);
 		if (a->in.quit_requested) { a->running = false; return; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); return; }
-		if (a->in.pressed[IN_SELECT]) mp4_open(a, NULL, NULL);
+		page_select(a, NULL);
 		levels_keys(&a->in, BOOST_HIDE);
 		if (a->in.pressed[IN_ACCEPT]) act = update_page_key(&p, "A");
 		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU]) {
@@ -836,6 +1257,7 @@ static void pm_install_loop(app *a, const system_cfg *s, SDL_Texture *icon)
 		if (a->in.pressed[IN_ACCEPT] && act == SUA_NONE) uisound_play(DS_SOUND_DENY);
 		switch (act) {
 		case SUA_DOWNLOAD:
+			if (portzip_refuses(NULL)) break;
 			uisound_play(DS_SOUND_ACCEPT);
 			pm_spawn(s, g_pm_repair);
 			g_pm_asked = true;
@@ -853,6 +1275,7 @@ static void pm_install_loop(app *a, const system_cfg *s, SDL_Texture *icon)
 			break;
 		}
 
+		if (g_menu_closing) break;          /* the sheet wants the shelf (sheet_shelf) */
 		tick_tint(a);
 		tick_theme(a);
 		{
@@ -1003,9 +1426,23 @@ void port_after_run(app *a)
 	const char *file;
 	usbpower_guard guard;
 	port_ran ran;
+	struct statvfs card;
+	long long room = -1;
 	cq_id q;
 	int r, i;
 
+	{
+		/* The start that went back into a port by itself after a power-off,
+		 * and could not load its state: nothing ran, and A tries it again */
+		ps_code code;
+
+		if (port_saves_back_failed(&code)) {
+			unlink(plat_flag(PORT_RAN));
+			if (a->screen != SCREEN_GAMES || v->cursor < 0 || v->cursor >= v->list.count) return;
+			result_message(a, sv_game(v, v->cursor)->title, port_saves_why(code, false));
+			return;
+		}
+	}
 	if (!port_ran_read(plat_flag(PORT_RAN), &ran)) return;
 	unlink(plat_flag(PORT_RAN));
 	/* MENU+START went to the home: he left it, whatever it said */
@@ -1017,7 +1454,8 @@ void port_after_run(app *a)
 	for (i = 0; i < sys_kept(a) && !libs[0]; i++)
 		if (!strcmp(a->sys.systems[i].core, PORT_CORE) && pm_on_card(a->sys.systems[i].folder))
 			snprintf(libs, sizeof libs, "%s/%s/%s/libs", P_ROMS, a->sys.systems[i].folder, PM_FOLDER);
-	q = port_closed_why(&ran, log, libs, name, sizeof name);
+	if (statvfs(P_CARD, &card) == 0) room = (long long)card.f_bavail * (long long)card.f_frsize;
+	q = port_closed_why(&ran, log, libs, room, name, sizeof name);
 	if (q == CQ_COUNT) {
 		if (name[0]) fprintf(stderr, "launch: %s closed after %ld s: no runtime %s\n", file, ran.seconds, name);
 		return;
@@ -1069,13 +1507,56 @@ void core_return(app *a, const core_loan *l)
 		snprintf(a->sys.systems[i].core, sizeof a->sys.systems[i].core, "%s", l->was);
 }
 
+/* The game made safe as the lid shuts over it (lid_on_save), paused: its save
+ * on the card, and its state where its end would write it, with the Auto
+ * card's picture beside it as its end has it. A sleep that never wakes, the
+ * battery run flat in a bag, then starts again from here. */
+typedef struct {
+	const char       *state;
+	app              *a;
+	int               sys;
+	const game_entry *g;
+	const char       *lang;     /* a DS game's language; "" for none */
+} lid_game;
+
+#define LID_FLUSH_MS 3000u
+#define LID_STATE_MS 20000u   /* a large state on a slow card; the watchdog's dark time is 60 s */
+
+/* Whether both are on the card. A core that keeps no state answers false: the
+ * lid must not turn the handheld off over a game that would start afresh. */
+static bool lid_save(void *ctx)
+{
+	const lid_game *lg = ctx;
+	unsigned t0 = plat_now_ms(), flushed;
+	bool save, state;
+	char card[LIB_PATH * 2];
+
+	/* Still loading, or over: nothing of it to keep yet */
+	if (!plat_resident_started()) return true;
+	save = plat_resident_flush(LID_FLUSH_MS);
+	flushed = plat_now_ms() - t0;
+	state = plat_resident_save(lg->state, LID_STATE_MS);
+	if (state) {
+		preview_path(lg->a, lg->sys, lg->g, card, sizeof card);
+		pause_picture_keep(card);
+		/* As the game's end does: a state with no language beside it is
+		 * judged by an older one's */
+		ds_resume_record(lg->state, lg->lang, NULL, false);
+	}
+	fprintf(stderr, "lid: the game's save %s in %u ms, its state %s in %u ms\n",
+	        save ? "on the card" : "NOT on the card", flushed,
+	        state ? "written" : "NOT written", plat_now_ms() - t0 - flushed);
+	return save && state;
+}
+
 void launch(app *a)
 {
 	sysview *v = &a->view[a->sys_cursor];
 	const system_cfg *s;
-	char own[CFG_STR];
+	char own[CFG_STR], tag[sizeof s->tag], file[LIB_PATH];
 	core_loan loan;
-	bool swap;
+	long before = 0, after = 0, last;
+	bool swap, starter;
 	int o;
 
 	if (v->list.count <= 0 || v->cursor < 0 || v->cursor >= v->list.count) {
@@ -1087,6 +1568,17 @@ void launch(app *a)
 	if (card2_shelf_deny(sv_game(v, v->cursor))) return;
 	o = shelf_owner(a, a->sys_cursor, v->cursor);
 	s = &a->sys.systems[o];
+	/* An app, from wherever the launcher starts the entry under the cursor
+	 * (Recents, Random Game, the control channel): started as A on the Apps
+	 * shelf starts it, or said why not (src/apps_screen.h) */
+	if (is_apps(s)) {
+		apps_open(a, o, sv_game(v, v->cursor));
+		return;
+	}
+	starter = shelf_starter(a, o, sv_game(v, v->cursor)) != NULL;
+	snprintf(tag, sizeof tag, "%s", s->tag);
+	snprintf(file, sizeof file, "%s", sv_game(v, v->cursor)->file);
+	stats_lookup(tag, file, &before, &last);
 	swap = !g_launch_core_named && core_game_get(s, sv_game(v, v->cursor)->file, own, sizeof own) &&
 	       strcmp(own, s->core);
 	if (swap) {
@@ -1096,6 +1588,16 @@ void launch(app *a)
 	}
 	launch_on(a);
 	if (swap) core_return(a, &loan);
+	/* Back from the first free game a new card came with, once: how to add
+	 * the player's own (src/starter.h). Only where it was played, and never
+	 * where there are games of theirs already, or a second card may still
+	 * bring them: then the next return asks again. */
+	if (starter && a->running && !want_quit && !own_games(a) && card2_shelf_coming() == CARD2_COMING_NONE &&
+	    !db_get_int(db_dev(), "starter.after", 0) &&
+	    stats_lookup(tag, file, &after, &last) && after > before) {
+		db_set_int(db_dev(), "starter.after", 1);
+		add_page(a, true);
+	}
 }
 /* A resume the start does not hand Diatom (another language, another
  * core, another BIOS, another battery save) is kept, its picture with it:
@@ -1104,10 +1606,12 @@ void launch(app *a)
  * for a save Sync had just brought, went under the title screen's state).
  * Into the older copies of the states' folder, where Two Saves keeps the
  * one not picked (src/syncconfl.h): its root .stversions, which Syncthing
- * does not sync and keeps 30 days. */
+ * does not sync and keeps 30 days. A copy, so the watchdog is told: behind a
+ * running game this thread is away from its loop until it is written. */
 void keep_refused_resume(const char *st)
 {
-	char dir[1024], vdir[1200], bmp[600];
+	static const char *const WITH[] = { "png", "bmp", "rew" };   /* its picture, and its saved rewind */
+	char dir[1024], vdir[1200], with[600];
 	const char *slash = strrchr(st, '/'), *z = strstr(st, "/.zyperos/");
 	size_t sl;
 
@@ -1117,13 +1621,20 @@ void keep_refused_resume(const char *st)
 		snprintf(vdir, sizeof vdir, "%.*s/.stversions%.*s", (int)(z - st + 9), st, (int)(slash - (z + 9)), z + 9);
 	else
 		snprintf(vdir, sizeof vdir, "%s/.stversions", dir);
-	if (!syncconfl_set_aside(dir, vdir, slash + 1)) return;
+	wdog_hold("Sync");
+	if (!syncconfl_set_aside(dir, vdir, slash + 1)) {
+		wdog_release();
+		return;
+	}
 	fprintf(stderr, "resume: %s kept in %s, not written over\n", slash + 1, vdir);
 	sl = strlen(slash + 1);
 	if (sl > 6 && !strcmp(slash + 1 + sl - 6, ".state")) {
-		snprintf(bmp, sizeof bmp, "%.*s.bmp", (int)(sl - 6), slash + 1);
-		syncconfl_set_aside(dir, vdir, bmp);
+		for (size_t i = 0; i < sizeof WITH / sizeof *WITH; i++) {
+			snprintf(with, sizeof with, "%.*s.%s", (int)(sl - 6), slash + 1, WITH[i]);
+			syncconfl_set_aside(dir, vdir, with);
+		}
 	}
+	wdog_release();
 }
 
 
@@ -1141,6 +1652,20 @@ static bool launch_again(app *a, const char *tag, const char *file, sysview **v,
 		return false;
 	}
 	*s = &a->sys.systems[*o];
+	return true;
+}
+
+/* After the core refused `file`, a Beehive pack: the firmware that may be why,
+ * in the words the shelf says a missing or wrong BIOS in, and to the log;
+ * false when none is missing, and for any other game (bios_check_refused) */
+static bool refused_bios(const system_cfg *s, const char *file, const char *bios, char *out, size_t n)
+{
+	bios_result br;
+
+	if (bios_check_refused(s, file, bios, &br) == BIOS_OK) return false;
+	bios_message(&br, out, n);
+	fprintf(stderr, "launch: %s refused by its core; Bios/%s %s\n", s->name, br.name,
+	        br.state == BIOS_MISSING ? "is not there" : "is the wrong size");
 	return true;
 }
 
@@ -1187,29 +1712,53 @@ static files_state own_files(const system_cfg *s)
 	return r;
 }
 
+/* System `o`'s display mode, its shader and the shader's strength, as Diatom
+ * takes them: on RUN and on the SETDISPLAY behind it, in the same words. */
+static void display_keys(const app *a, int o, char *out, size_t n)
+{
+	snprintf(out, n, "mode=%s\tfilter=%s\tstrength=%d", DMODES[a->view[o].dmode].name,
+	         SHADERS[a->view[o].shader].name, strength_clamp(a->view[o].strength));
+}
+
 /* What a game's start hands Diatom of the player's, for the RUN that follows:
  * RUN's keys beyond the usual, the button map and the one option of the
  * game's own. The only place that says so: each start calls it, a second one
  * after an emulator that died too, since plat_resident_send uses them up.
  * `g`: the game as its shelf has it, `romfile` its file; `paused`: held at its first frame;
- * `gba_use`: the BIOS a Game Boy Advance resume needs, "" for the player's. */
-static void game_hand_over(app *a, const system_cfg *s, const char *romfile, const game_entry *g,
+ * `gba_use`: the BIOS a Game Boy Advance resume needs, "" for the player's;
+ * `first_disc`: on the first of its discs, not on the one it was left on;
+ * `clip`: a clip's own keys (launch_clip), NULL for a game to play, which has
+ * its cheats, its recordings and the clips made of it. `o`: the system's place
+ * on the shelf, as a clip's `s` is a copy with the core it was made with. */
+static void game_hand_over(app *a, int o, const system_cfg *s, const char *romfile, const game_entry *g,
                            const char *save, const char *saves_dir, const char *gba_use,
-                           bool paused, bool cheats_without)
+                           bool paused, bool cheats_without, bool first_disc, const char *clip)
 {
 	/* The RUN keys this game needs beyond the usual: a DS game's two
 	 * screens, the system's clock ceiling, controller type and d-pad
 	 * stick, and its button map (config.h: power, controller, stick,
 	 * map) */
-	char keys[1536] = "", stick[24];
+	char keys[1600] = "", stick[24], shots[CFG_STR * 4];
 	rm_table sent;
 	char map[320];
 	bool stick_on = rms_stick_get(s, romfile);
 
+	/* Its display mode and shader, so that its first frame has them however
+	 * late the lines behind RUN are read. An older Diatom ignores them here
+	 * and has them from the SETDISPLAY behind it. They, its battery save's
+	 * folder (saves=, where it is not Saves/ itself) and a clip's own are the
+	 * first keys, as a line that is full leaves out what comes last */
+	display_keys(a, o, keys, sizeof keys);
+	snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "\t");
+	if (strcmp(saves_dir, save))
+		snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "saves=%s\t", saves_dir);
+	if (clip) snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%s\t", clip);
 	/* The motor at the player's Rumble level (the game's own, its
 	 * system's or MENU's) times the system's share (src/rumble.h) */
 	cfg_run_keys_at(s, g_game_dual, pacing_id(pacing_load(s)),
-	                rumble_run_pct(s->rumble, rumble_scope(s->tag, romfile)), keys, (int)sizeof keys);
+	                rumble_run_pct(s->rumble, rumble_scope(s->tag, romfile)),
+	                keys + strlen(keys), (int)(sizeof keys - strlen(keys)));
+	if (keys[0] && keys[strlen(keys) - 1] == '\t') keys[strlen(keys) - 1] = '\0';
 	/* The whole table, whatever the card holds for the game or its
 	 * system (rms_sent): Diatom is sent no turbo of its own */
 	rms_sent(s, romfile, stick_on, &sent);
@@ -1224,11 +1773,26 @@ static void game_hand_over(app *a, const system_cfg *s, const char *romfile, con
 	 * its own, while Left Stick as D-pad is on for the game: its own,
 	 * its system's, or the old MENU row's (src/lstick.h) */
 	{
-		const char *ls = lstick_run_key(s, lstick_here(plat_profile()), lstick_scope(s->tag, romfile));
+		const char *ls = lstick_run_key(s, lstick_scope(s->tag, romfile));
 
 		if (ls[0] && strlen(keys) + strlen(ls) + 2 <= sizeof keys)
 			snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%s%s",
 			         keys[0] ? "\t" : "", ls);
+	}
+	/* Where Frame Rate's Auto starts a PSP game (src/gamerate.h):
+	 * nothing for up to 60, Diatom's own */
+	if (s->late_skip && gamerate_start(s->tag, romfile, plat_profile()->rate30) == 30 &&
+	    strlen(keys) + 14 <= sizeof keys)
+		snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%sframerate=30",
+		         keys[0] ? "\t" : "");
+	/* Who a pad on the USB port plays as from the start (src/outpad.h's
+	 * OUTPAD_PLAYER, src/p2.h's p2_usb_run_key) */
+	{
+		const char *up = p2_usb_run_key(s->tag);
+
+		if (up[0] && strlen(keys) + strlen(up) + 2 <= sizeof keys)
+			snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%s%s",
+			         keys[0] ? "\t" : "", up);
 	}
 	/* Super Game Boy, the shelf's (src/sgbmode.h): Diatom reads the
 	 * game's header for it. Off sends nothing, as before. */
@@ -1241,30 +1805,20 @@ static void game_hand_over(app *a, const system_cfg *s, const char *romfile, con
 	if (s->exts[0] && strlen(keys) + strlen(s->exts) + 8 <= sizeof keys)
 		snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%skinds=%s",
 		         keys[0] ? "\t" : "", s->exts);
-	/* The player's hotkeys for this game (src/hkstore.h), sent only
-	 * when they are not ZyperOS's own, so a player who never set one
-	 * sends what was always sent; and where a screenshot goes,
+	/* The player's hotkeys for this game (src/hkstore.h), and Rewind
+	 * and Speed's half of the same table; and where a screenshot goes,
 	 * Screenshots/<System>/<Game>, Diatom adding the time, with every
 	 * game, so a key given in its Controls tab works at once */
 	{
-		hk_table hk, def;
-		char run[200], name[LIB_NAME], shots[CFG_STR * 4];
+		char run[200], speed[160], name[LIB_NAME];
 
-		hks_get(HKS_GAME, s->tag, romfile, &hk);
-		hk_default(&def);
-		if (!hk_equal(&hk, &def)) {
-			hk_run(&hk, run, sizeof run);
-			if (strlen(keys) + strlen(run) + 10 <= sizeof keys)
-				snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%shotkeys=%s",
-				         keys[0] ? "\t" : "", run);
-		}
-		/* Fast Forward's speed, where it is not 2x, Diatom's own */
-		if (hk.ff != def.ff && strlen(keys) + 16 <= sizeof keys)
-			snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%sffspeed=%s",
-			         keys[0] ? "\t" : "", hk_ff_word(hk.ff));
+		hotkeys_run(s, romfile, run, sizeof run, speed, sizeof speed);
+		if (strlen(keys) + strlen(run) + strlen(speed) + 12 <= sizeof keys)
+			snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%shotkeys=%s\t%s",
+			         keys[0] ? "\t" : "", run, speed);
 		{
 			/* The game's part of the name as src/shotname.h has it,
-			 * which the Screenshots shelf reads back */
+			 * which Album reads back */
 			shot_game_part(g->name, name, sizeof name);
 			snprintf(shots, sizeof shots, "%s/%s/%s/%s", P_CARD, SHOT_DIR,
 			         game_system_folder(s, g), name);
@@ -1285,6 +1839,13 @@ static void game_hand_over(app *a, const system_cfg *s, const char *romfile, con
 			snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%smenukeys=%s",
 			         keys[0] ? "\t" : "", mk);
 	}
+	/* MENU+SELECT pauses for Quick Settings (PAUSED for=quick, game_sheet),
+	 * where it opens over a game */
+	if (!clip && sheet_opens(SHEET_GAME) && strlen(keys) + 13 <= sizeof keys)
+		snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%smenuquick=1", keys[0] ? "\t" : "");
+	/* A hold of the screenshot's chord is a recording, on a handheld
+	 * that makes them (src/record.h) */
+	if (!clip) record_run_keys(s, shots, keys, sizeof keys);
 	/* The MENU Button where it is not the handheld's own key
 	 * (src/menubutton.h): R3, L3 or SELECT held is MENU in the game too,
 	 * and the game never sees it. None where it is the key's own, as
@@ -1294,10 +1855,16 @@ static void game_hand_over(app *a, const system_cfg *s, const char *romfile, con
 		         keys[0] ? "\t" : "", mb_word(mk_menu_button()));
 	/* The cheats that are on for this game, handed over as it loads
 	 * (src/cheats_screen.h): cheats= on RUN, none for most games */
-	cheats_game_begin(s, game_system_folder(s, g), romfile, cheats_without, keys, sizeof keys);
+	if (!clip) cheats_game_begin(s, game_system_folder(s, g), romfile, cheats_without, keys, sizeof keys);
+	/* What a clip saved from its rewind says it is of */
+	if (!clip && strlen(keys) + strlen(game_folder(s, g)) + strlen(romfile) + 10 <= sizeof keys)
+		snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%sclipof=%s/%s",
+		         keys[0] ? "\t" : "", game_folder(s, g), romfile);
 	/* Its loading picture's file and times (src/loadstate.h): drawn
 	 * only if Diatom is still loading after hold-load and asks */
 	loadstate_start(a, keys, sizeof keys);
+	/* The words over a rewind in the player's language (src/tapewords.h) */
+	tapewords_run_keys(keys, sizeof keys);
 	/* Paused at once (above): nothing of the game seen or heard before
 	 * the frame it is paused at, the first on the panel; the PAUSE
 	 * after the game's other lines, below, ends them (Diatom's
@@ -1306,13 +1873,13 @@ static void game_hand_over(app *a, const system_cfg *s, const char *romfile, con
 	if (paused && strlen(keys) + 10 <= sizeof keys)
 		snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%spaused=1",
 		         keys[0] ? "\t" : "");
-	/* Its battery save's folder (saves=), where it is not Saves/ itself */
-	if (strcmp(saves_dir, save) && strlen(keys) + strlen(saves_dir) + 8 <= sizeof keys)
-		snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%ssaves=%s",
-		         keys[0] ? "\t" : "", saves_dir);
 	/* Its Vulkan start crashed on this version: OpenGL ES (vkstart.h) */
 	if (vkstart_failed(s->tag, romfile, ZYPEROS_VERSION) && strlen(keys) + 12 <= sizeof keys)
 		snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%snovulkan=1",
+		         keys[0] ? "\t" : "");
+	/* A game on several discs starts on its first one (diatom/src/lastdisc.h) */
+	if (first_disc && strlen(keys) + 13 <= sizeof keys)
+		snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%sfirstdisc=1",
 		         keys[0] ? "\t" : "");
 	if (keys[0]) plat_resident_run_keys(keys);
 	rm_format(&sent, map, sizeof map);
@@ -1361,10 +1928,20 @@ static void launch_on_run(app *a);
  * its loading and the in-game menu too (src/latework.h) */
 static void launch_on(app *a)
 {
+	stq_stand_back();
 	late_work_game_open();
 	launch_on_run(a);
 	late_work_game_close();
 }
+
+/* The covers of a shelf's Grid ahead of its rows in sight let go: the game
+ * gets their memory (DESIGN.md 11.47) */
+static void shelf_rest(app *a, sysview *v)
+{
+	if (v->grid && v->gm.set) evict_grid(v, gg_cols(&v->gm), true);
+	gridcovers_rest(a, v);
+}
+
 static void launch_on_run(app *a)
 {
 	/* The game has the screen, and the CPU: no snap under it */
@@ -1390,7 +1967,7 @@ static void launch_on_run(app *a)
 	bool start_failed = false;
 	/* Diatom died with the game, however far it had come: a new one is
 	 * started at the shelf */
-	bool died = false;
+	bool died = false, vk_died = false;    /* the last try's Diatom; on Vulkan */
 	/* It died as it was played, with nobody asking it to stop; and there was
 	 * no Diatom to give it to */
 	bool by_itself = false, no_diatom = false;
@@ -1403,6 +1980,9 @@ static void launch_on_run(app *a)
 	files_state files = FILES_FINE;
 	/* Its Vulkan start crashed with a damaged file, written again since */
 	bool vk_by_file = false;
+	/* The game ended itself and left no state */
+	bool own_end = false, ended_at_once = false;
+	unsigned run_at = 0;
 	char core_msg[320] = "";
 	/* The game and its system by name, for when the shelves have moved */
 	char picked[LIB_PATH], tag[CFG_STR], title[LIB_NAME];
@@ -1431,15 +2011,20 @@ static void launch_on_run(app *a)
 	/* Not beside File Transfer: the game takes the loop that moves the files
 	 * (2026-11-06). Closed for it, or the player says when. */
 	if (!xs_before_game(a)) return;
+	/* ...and while Share Games' games move (src/share_screen.h) */
+	if (!share_before_game(a)) return;
+	/* A DraStic save (ROGUE OS's) taken over the first time, before Sync's
+	 * question: it is one of the game's saves then */
+	snprintf(save, sizeof save, "%s/Saves", P_CARD);
+	if (two_screens(s)) dsv_import(save, picked);
 	/* Sync (src/sync_screen.h): a newer save of the game from another device
 	 * first, while the loading picture says so, and two saves of it met
 	 * asked about; B on that question leaves the game unstarted */
 	if (!sync_before_game(a, a->sys_cursor, v->cursor)) return;
 	/* Either may have moved the shelves */
 	if (!launch_again(a, tag, picked, &v, &o, &s)) return;
-	/* The grid's rows ahead let go: the game gets their memory
-	 * (DESIGN.md 11.47) */
-	if (v->grid && v->gm.set) evict_grid(v, gg_cols(&v->gm), true);
+	/* A port and Splore start from here on */
+	shelf_rest(a, v);
 
 	snprintf(core, sizeof core, "%s/cores/%s_libretro.so", P_ROOT, s->core);
 	/* Captured once, beside the path it goes into: play time is keyed on the
@@ -1482,9 +2067,14 @@ static void launch_on_run(app *a)
 
 		snprintf(dir, sizeof dir, "%s/%s", game_roms_root(s, sv_game(v, v->cursor)),
 		         game_folder(s, sv_game(v, v->cursor)));
-		if (port_needs_pm(a, s, dir, sv_game(v, v->cursor))) return;
-		launch_port_core(a, s, romfile, s->core, game_roms_root(s, sv_game(v, v->cursor)),
-		                 game_folder(s, sv_game(v, v->cursor)));
+		/* Back into it after a power-off: read and cleared here, as a
+		 * game's is below, whatever the start comes to */
+		g_port_back = a->resume_menu;
+		a->resume_menu = false;
+		if (!port_needs_pm(a, s, dir, sv_game(v, v->cursor)))
+			launch_port_core(a, s, romfile, s->core, game_roms_root(s, sv_game(v, v->cursor)),
+			                 game_folder(s, sv_game(v, v->cursor)));
+		g_port_back = false;
 		return;
 	}
 
@@ -1494,7 +2084,6 @@ static void launch_on_run(app *a)
 	 * system card's, as every game's (DESIGN.md "A second card") */
 	snprintf(rom, sizeof rom, "%s/%s/%s", game_roms_root(s, sv_game(v, v->cursor)),
 	         game_folder(s, sv_game(v, v->cursor)), romfile);
-	snprintf(save, sizeof save, "%s/Saves", P_CARD);
 	snprintf(bios, sizeof bios, "%s/Bios", P_CARD);
 
 	/* The game's own file, before anything is sent or started for it: an
@@ -1531,13 +2120,11 @@ static void launch_on_run(app *a)
 		}
 	}
 
-	/* A DS game: two screens in one frame, a DraStic save (ROGUE OS's) to
-	 * take over the first time, and frames left undrawn when they run late -
-	 * DSperate's 3D is the heaviest thing a Cortex-A35 is asked to draw, and
-	 * a skipped drawing keeps the game at its speed where a late frame slows
-	 * it. */
+	/* A DS game: two screens in one frame, and frames left undrawn when they
+	 * run late - DSperate's 3D is the heaviest thing a Cortex-A35 is asked to
+	 * draw, and a skipped drawing keeps the game at its speed where a late
+	 * frame slows it. */
 	g_game_dual = two_screens(s);
-	if (g_game_dual) dsv_import(save, romfile);
 	/* The game stopped by itself last time while cheats were on: asked
 	 * first, the cursor on Without Cheats, which starts it with none this
 	 * time and keeps them set for later (DESIGN.md 11.66). B: not started. */
@@ -1588,7 +2175,10 @@ static void launch_on_run(app *a)
 	 * And a file of the wrong size as well as no file: the core would start
 	 * a 0-byte saturn_bios.bin to a black screen with no sound. Looked at in
 	 * the core's order, so a bad first name is said even beside a good later
-	 * one the core never reaches (src/biosfile.h). */
+	 * one the core never reaches (src/biosfile.h).
+	 *
+	 * And a file the core would start without, when it is no dump: DSperate
+	 * refuses every DS game for a 0-byte firmware.bin. */
 	{
 		const char *gf = sv_game(v, v->cursor)->file;
 		bios_result br;
@@ -1619,6 +2209,12 @@ static void launch_on_run(app *a)
 		}
 	}
 
+	/* The save picked on Two Saves is the game's still (src/sync_screen.h) */
+	if (!sync_starts(a, sv_game(v, v->cursor)->title)) return;
+	/* Whatever was asked or said since stood over the shelf, which read its
+	 * covers again behind it: nothing draws it from here to the game */
+	shelf_rest(a, v);
+
 	/* A's answer, once nothing is left that can refuse the launch: the
 	 * work below reads files and is not to be waited for. Only for A: a game
 	 * resumed at boot, or started by ZYPEROS_AUTOLAUNCH, had no press. */
@@ -1628,6 +2224,9 @@ static void launch_on_run(app *a)
 	 * preview live beside each other, the launch hands both over, and a game
 	 * always comes up where it was left. */
 	state_path(a, o, sv_game(v, v->cursor), st, sizeof st);
+	/* One written whole as the power went, before it had its name
+	 * (src/statetake.h): it is the game's state from here on */
+	state_take(st);
 	/* Not a resume a DS game would come back from in another language than
 	 * the one Game Language says now (src/dsresume.h) */
 	ds_fresh = ds_resume_fresh(s, romfile, st, ds_lang, sizeof ds_lang);
@@ -1649,13 +2248,21 @@ static void launch_on_run(app *a)
 
 		/* The file Diatom reads, named by Diatom's own function, in the
 		 * folder it is handed both ways (RUN saves= and --saves) */
-		save_fresh = diatom_save_file(srm, sizeof srm, saves_dir[0] ? saves_dir : save, rom, ".srm") &&
-		             rsv_save_changed(st, srm);
+		save_fresh = (diatom_save_file(srm, sizeof srm, saves_dir[0] ? saves_dir : save, rom, ".srm") &&
+		              rsv_save_changed(st, srm)) ||
+		             /* A Java game's records are its battery save */
+		             rsv_records_changed(st);
 		if (save_fresh)
 			fprintf(stderr, "resumesave: %s: its battery save is not the one its auto state "
 			        "was made with: starting it from the save\n", romfile);
 	}
-	if (ds_fresh || core_fresh || bios_fresh || save_fresh) keep_refused_resume(st);
+	struct stat kept;
+	if ((ds_fresh || core_fresh || bios_fresh || save_fresh) && !stat(st, &kept)) {
+		/* POWER pressed meanwhile stays the start's to read, as before */
+		sync_copy_sign(a, kept.st_size);
+		keep_refused_resume(st);
+		sync_copy_over();
+	}
 	/* Not for a start without the resume */
 	if (save_fresh || g_ctl_fresh) gba_use[0] = '\0';
 	ds_had = ds_lang[0] && stat(st, &ds_before) == 0;
@@ -1665,6 +2272,7 @@ static void launch_on_run(app *a)
 	pause_preview_path(pv, sizeof pv);
 	/* and the frame its card will show once played (src/cardart.h) */
 	card_frame_path(a, o, sv_game(v, v->cursor), cf, sizeof cf);
+	pic_there(cf, sizeof cf);   /* one of before is not written again */
 	persist_dir_ensure(a, o, sv_game(v, v->cursor));
 
 	/* Achievements, if this game has any. Most of a library does not, and that
@@ -1712,10 +2320,10 @@ static void launch_on_run(app *a)
 			 * arrives. */
 			if (!first_play) sync_begin(chv_game(), set);
 
-			/* No "startsession" request, deliberately. It drives the "currently
+			/* No "startsession" request here: it drives the "currently
 			 * playing" indicator on the website and nothing on the device, and
-			 * it is another 320ms request - which is the exact trade this whole
-			 * path exists to refuse. */
+			 * it is another 320ms request. It goes out behind the game once
+			 * that runs, on its own thread - see src/raplaying.h. */
 
 			chv_active_path(active, sizeof active);
 			if (chv_write_active(active)) {
@@ -1741,14 +2349,20 @@ static void launch_on_run(app *a)
 		memset(&it, 0, sizeof it);
 		it.kind = NQ_ALERT;
 		it.ms = 4000;
-		if (bios_fresh && bios_from[0]) snprintf(it.head, sizeof it.head, T(S_POPUP_BIOS_HEAD_FROM), bios_from);
-		else
-			snprintf(it.head, sizeof it.head, "%s",
-			         ds_fresh ? T(S_POPUP_DSLANG_HEAD) : core_fresh ? T(S_POPUP_CORESTATE_HEAD) :
-			         bios_fresh ? T(S_POPUP_BIOS_HEAD) : T(S_POPUP_SAVECHANGED_HEAD));
+		snprintf(it.head, sizeof it.head, "%s",
+		         ds_fresh ? T(S_POPUP_DSLANG_HEAD) : core_fresh ? T(S_POPUP_CORESTATE_HEAD) :
+		         bios_fresh ? T(S_POPUP_BIOS_HEAD) : T(S_POPUP_SAVECHANGED_HEAD));
+		/* The computer it came from, but not in a recording: the pump
+		 * says which of the two it is to be (notice_pump) */
+		if (bios_fresh && bios_from[0]) {
+			memcpy(it.bare, it.head, sizeof it.bare);
+			snprintf(it.head, sizeof it.head, T(S_POPUP_BIOS_HEAD_FROM), bios_from);
+		}
 		snprintf(it.body, sizeof it.body, "%s",
 		         ds_fresh ? T(S_POPUP_DSLANG_BODY) : core_fresh ? T(S_POPUP_CORESTATE_BODY) :
 		         bios_fresh ? T(S_POPUP_BIOS_BODY) : T(S_POPUP_SAVECHANGED_BODY));
+		it.art = ds_fresh || core_fresh || bios_fresh ? TOASTART_CASSETTE : TOASTART_FLOPPY;
+		it.tone = ds_fresh || core_fresh || bios_fresh ? TOAST_PLAIN : TOAST_WARNING;
 		nq_push(&g_nq, &it);
 	}
 	if (active[0] || (chv_count() > 0 && !first_play)) {
@@ -1756,12 +2370,24 @@ static void launch_on_run(app *a)
 
 		memset(&it, 0, sizeof it);
 		it.kind = NQ_SET;
+		it.art = TOASTART_TROPHY;
 		it.ms = 3000;
 		snprintf(it.head, sizeof it.head, T(S_CHEEVOLIST_UNLOCKED), chv_earned(), chv_count());
 		snprintf(it.body, sizeof it.body, "%s", chv_game_title());
 		nq_push(&g_nq, &it);
 	}
+	{
+		char dir[sizeof rom];
 
+		snprintf(dir, sizeof dir, "%s/%s", game_roms_root(s, sv_game(v, v->cursor)),
+		         game_folder(s, sv_game(v, v->cursor)));
+		player2_hint(s, dir, romfile);
+	}
+
+	/* What this game writes, noted by Sync while the rest of the start goes
+	 * on (src/synchold.h); syncd_game_begin waits for it. No way back to the
+	 * shelf from here but through syncd_game_end, which shuts it. */
+	sync_game_note(a, a->sys_cursor, v->cursor);
 	remember_place(a);
 	/* Before the launch, not after: a device that loses power during the load
 	 * was still playing this game. */
@@ -1771,11 +2397,13 @@ static void launch_on_run(app *a)
 	 * makes a sound of its own. */
 	uisound_release();
 	/* Menu music fades out under the launch; the shelf lets it go again */
+	albmend_stop();                           /* the card is the game's; the home goes on with it */
+	album_count_stop();
 	bgm_hold(BGM_HOLD_GAME, true);
 
 	/* Whether this game should be heard - quiet while MP4 plays, Diatom's
 	 * QUIET. Stated before the RUN goes out, which sends it. */
-	plat_resident_quiet(mp4c_playing());
+	plat_resident_quiet(aout_game_quiet(mp4c_playing()));
 	/* And whether the battery is low, so the disc is over its first frame. */
 	plat_resident_low_battery(battery_level());
 
@@ -1813,13 +2441,31 @@ static void launch_on_run(app *a)
 		aout_before_launch();
 		/* Sync's engine and Private Network's stopped for the game: no CPU at
 		 * all while it runs */
-		syncd_game_begin();
+		sync_game_begin(a);
+		immichd_game_begin();
 		meshd_game_begin();
-		/* Beside the RUN they go with, so what is on now is what is sent */
-		game_hand_over(a, s, romfile, sv_game(v, v->cursor), save, saves_dir, gba_use,
-		               want_menu || link_open, cheats_without);
+		/* Nothing comes from another handheld any more: the save picked on
+		 * Two Saves is the game's still, and its state where it is handed
+		 * over. Not at a second try: Sync has been stopped since the first,
+		 * and what is there is this game's own */
+		if (!tries && !sync_stands(!(ds_fresh || core_fresh || bios_fresh || save_fresh || g_ctl_fresh))) {
+			core_said = true;
+			snprintf(core_msg, sizeof core_msg, "%s", T(S_LAUNCH_COULDNT_START));
+			break;
+		}
+		/* Beside the RUN they go with, so what is on now is what is sent.
+		 * On its first disc when the player starts it over, not when it only
+		 * has no auto state to go on from; and at a second try after an
+		 * emulator that died as it loaded, in case it was the disc the game
+		 * was left on that did it. Not one that died on Vulkan, or with a
+		 * file that has been written again since. */
+		game_hand_over(a, o, s, romfile, sv_game(v, v->cursor), save, saves_dir, gba_use,
+		               want_menu || link_open, cheats_without,
+		               g_ctl_fresh || (tries && died && !vk_died && files != FILES_REPAIRED), NULL);
 		if (plat_resident_send(&(plat_game_run){
 		        .tag = s->tag, .core = core, .rom = rom,
+		        .option_key = N64_FRAMERATE,
+		        .option_value = n64_framerate(db_lib(), s->tag, s->core, romfile),
 		        .resume = ds_fresh || core_fresh || bios_fresh || save_fresh || g_ctl_fresh ? "" : st,
 		        .exit_state = st, .preview = pv, .card = cf,
 		        .console = console, .cheevos = active[0] ? active : NULL })) {
@@ -1851,18 +2497,25 @@ static void launch_on_run(app *a)
 			 * opened or written - the launch path does no I/O for this, on
 			 * purpose, because a millisecond bought here is the first of
 			 * several. See stats.h. */
-			stats_begin(s->tag, romfile, plat_now_ms());
+			run_at = plat_now_ms();
+			stats_begin(s->tag, romfile, run_at);
 
-			/* Straight after RUN and the levels, and for the same reason: the
-			 * mode is Diatom's own global and survives from the last game, so
-			 * a system that has never been set would otherwise inherit
-			 * whatever the previous one chose. Ordered on the same socket, so
-			 * it lands before the first frame. The shader with it, Diatom's
-			 * global as well. */
-			plat_resident_line("SETDISPLAY\tmode=%s\tfilter=%s\tstrength=%d",
-			                   DMODES[a->view[o].dmode].name,
-			                   SHADERS[a->view[o].shader].name,
-			                   strength_clamp(a->view[o].strength));
+			/* The game, told to RetroAchievements once it says RUNNING, from
+			 * a thread of its own (on_game_tick looks). A first play has no
+			 * set yet: on_game_tick gives it when one lands. */
+			if (!first_play && chv_count() > 0)
+				ra_playing_game(chv_game(), chv_game_hash(), chv_game_title());
+
+			/* Straight after RUN and the levels: the mode and the shader
+			 * again, for a Diatom from before RUN's were read
+			 * (game_hand_over). It starts each game in its own default, and
+			 * reads this line some frames into the game. */
+			{
+				char look[80];
+
+				display_keys(a, o, look, sizeof look);
+				plat_resident_line("SETDISPLAY\t%s", look);
+			}
 			/* Its Border (src/border.h), the system's, after the mode it
 			 * fills around: Diatom drops it at each RUN, so a system with
 			 * none is black around as before. Off sends nothing more. */
@@ -1890,17 +2543,8 @@ static void launch_on_run(app *a)
 			 * above, which is where the first version put it and is the same
 			 * mistake the paragraph below describes: that branch is the one a
 			 * game with no achievements never takes, so Auto Off only ever
-			 * worked for games that happened to have a cached set.
-			 *
-			 * Unless on the charger - the feature exists to stop a game
-			 * running unattended on battery, and plugged in there is no
-			 * battery reason and no cost to leaving it. on_game_tick keeps
-			 * this true if the cable changes mid-game. */
-			g_idle_secs = a->auto_off;
-			g_idle_charging = idle_held();
-			plat_resident_line("SETIDLE\tms=%d",
-			                   (g_idle_secs > 0 && !g_idle_charging)
-			                       ? g_idle_secs * 1000 : 0);
+			 * worked for games that happened to have a cached set. */
+			game_idle_say(a);
 
 			/* The first play of this game: nothing was cached, so there is a
 			 * set to go and find. Out here and not inside the chv_load branch
@@ -1949,6 +2593,7 @@ static void launch_on_run(app *a)
 			/* The downloads behind the screens wait while the game runs
 			 * (src/dlq.h): no frame of it is spent on them */
 			dlq_game(true);
+			lid_on_save(lid_save, &(lid_game){ st, a, o, sv_game(v, v->cursor), ds_lang });
 			for (;;) {
 				r = plat_resident_wait();
 				if (r == RES_PAUSED) {
@@ -1958,6 +2603,7 @@ static void launch_on_run(app *a)
 					/* The volume keys over it are the game's (src/levels.h):
 					 * a press down empties a cell, as in the game */
 					levels_game_paused(true);
+					ra_playing_pause(true);
 					/* A hotkey's pause (src/hotkeys.h): Quit stops the
 					 * game as MENU then X does, Reset Game asks first;
 					 * MENU's lock chord locks over it (src/menukeys.h);
@@ -1965,8 +2611,11 @@ static void launch_on_run(app *a)
 					if (!strcmp(why, "quit")) gm_quit();
 					else if (!strcmp(why, "reset")) game_reset_ask(a);
 					else if (!strcmp(why, "lock")) game_lock(a);
+					else if (!strcmp(why, "quick")) game_sheet(a);
 					/* POWER clicked with music playing: the same lock */
 					else if (!strcmp(why, "power")) { mk_lock_by_power(); game_lock(a); }
+					/* The lid shut over it: held until it opens */
+					else if (!strcmp(why, "lid")) game_lid(a);
 					/* The other linked handheld's menu: this game is
 					 * held until it goes on (DESIGN.md 11.72) */
 					else if (!strcmp(why, "link")) game_link_held(a);
@@ -1976,17 +2625,24 @@ static void launch_on_run(app *a)
 					else game_menu(a);
 					link_open = false;
 					levels_game_paused(false);
+					ra_playing_pause(false);
 					g_ctl_game.paused = false;
 					continue;
 				}
 				break;
 			}
+			lid_on_save(NULL, NULL);
+			ra_playing_stop();
 			dlq_game(false);
+			record_game_over();
 			g_ctl_game.on = false;
 			screen_shader_apply();
 			resident = (r == RES_EXIT);
 			died = plat_resident_crashed() || (r == RES_DEAD && (plat_resident_started() ||
 			       !plat_resident_error()[0] || !strcmp(plat_resident_error(), "crash")));
+			/* Before any way off, POWER's own or the system's: a game that
+			 * stood still is not the next start's (src/place.c) */
+			playing_ended(!died);
 			/* Its core crashed as it started on Vulkan, which can be after
 			 * RUNNING, in its first frame: no more a game played than one
 			 * that never ran, so it is tried again, on OpenGL ES now */
@@ -2000,18 +2656,23 @@ static void launch_on_run(app *a)
 			               !plat_resident_stop_asked() && !plat_run_power_pressed() && !plat_terminating();
 			by_itself = died && !start_failed && plat_resident_started() && !plat_resident_stop_asked();
 			if (vk_crashed) resident = false;
+			vk_died = vk_crashed;
+			/* The game's own Exit (a Java game's): where it was left before is
+			 * no place to go on from. One that ended as it began says so, as
+			 * it can be an error that looks like an Exit */
+			own_end = resident && plat_resident_left_none();
+			if (own_end) keep_refused_resume(st);
+			ended_at_once = own_end && plat_now_ms() - run_at < 20000;
 			/* A game that stopped by itself with cheats on asks at its next
 			 * start whether to start without them */
 			cheats_game_end(died);
 			/* The game is over, and however it ended it ended here: Quit,
 			 * a crash (EXIT reason=crash) or Diatom gone (RES_DEAD), POWER,
 			 * the battery, Auto Off, px2-open's next game, a TERM. NES
-			 * Player 2 goes with it: p2d, Diatom's share, and the hotspot
-			 * with the Wi-Fi the player had back (a second or two, said as
-			 * File Transfer says it) or the cable's link as it was. */
+			 * Player 2 goes with it: p2d, Diatom's share, and the hotspot,
+			 * with the Wi-Fi the player had on its way back (hotend.h), or
+			 * the cable's link as it was. */
 			p2_game_over();          /* before the panel's tick: nothing more is said */
-			if (p2_link_on() == P2_HOTSPOT)
-				wait_panel(a, T(S_PLAYER2_ROW), T(S_XFER_CLOSING_HOTSPOT));
 			p2_stop();
 			/* And the Link Cable: bye to the other handheld, and this
 			 * one's Wi-Fi back as it was */
@@ -2021,13 +2682,15 @@ static void launch_on_run(app *a)
 			 * Diatom wrote the state it belongs to, so the two cannot drift.
 			 * Between exits the card keeps the previous session's frame, which
 			 * is exactly what resuming would give you. */
-			if (resident) {
+			if (resident && !own_end) {
 				char ap[LIB_PATH * 2];
 
 				preview_path(a, o, sv_game(v, v->cursor),
 				             ap, sizeof ap);
-				copy_file(plat_resident_last_preview(), ap);
+				pause_picture_keep(ap);
 			}
+			/* Its last reader; the memory is the shelf's again */
+			unlink(pv);
 
 			/* The game is over, so this is the one write that is synced -
 			 * on the path where the player is waiting for the shelf rather
@@ -2102,6 +2765,15 @@ static void launch_on_run(app *a)
 						fprintf(stderr, "launch: %s refused: %s is damaged\n", s->name, romfile);
 					core_said = true;
 					start_failed = false;
+				} else if (load_error && !strcmp(se.code, "rom_unreadable") &&
+				           refused_bios(s, romfile, bios, core_msg, sizeof core_msg)) {
+					/* The core refused a pack, and its console's BIOS is
+					 * missing: said now that it has failed, never before
+					 * (bios_check_refused). A pack never has that BIOS in
+					 * it, so a new Diatom would be refused the same way;
+					 * a game that may is tried again, below. */
+					core_said = true;
+					start_failed = false;
 				} else {
 					fprintf(stderr, "resident emulator stopped answering (%s)\n",
 					        plat_resident_error()[0] ? plat_resident_error()
@@ -2120,6 +2792,23 @@ static void launch_on_run(app *a)
 		snprintf(core_msg, sizeof core_msg, "%s", T(S_LAUNCH_CARD_DAMAGED));
 	}
 
+	/* The core refused the game, in a new Diatom too, and the BIOS set it looks
+	 * for in Bios/ is not there: the file is named (Board #323, an Atomiswave
+	 * shelf with no awbios.zip, 2026-12-22), and nothing asked about its core's
+	 * settings, as why is known. Only then: a game's own zip may have the set
+	 * in it, and a core left in a bad state refuses that one once. */
+	if (start_failed && !no_diatom && !strcmp(plat_resident_error(), "rom_unreadable")) {
+		bios_result br;
+
+		if (bios_set_missing(s, rom, bios, &br)) {
+			bios_message(&br, core_msg, sizeof core_msg);
+			fprintf(stderr, "launch: %s: %s refused the game, and there is no Bios/%s\n",
+			        s->name, s->core, br.name);
+			core_said = true;
+			start_failed = false;
+		}
+	}
+
 	/* The emulator died with the game or as it ended (EXIT reason=crash, a
 	 * Saturn quit, whose core crashed in its unload, 2026-11-15). A new one
 	 * is started here, at the shelf, so the next game finds it up, or waits
@@ -2129,6 +2818,8 @@ static void launch_on_run(app *a)
 		 * would answer, and respawn_resident would start none */
 		if (!plat_resident_wait_gone(2000))
 			fprintf(stderr, "resident emulator crashed and is still running after 2 s\n");
+		/* Whether its code was still the card's, in the log (crashcode.h) */
+		else crashcode_start(CRASHCODE_DIATOM, NULL);
 		respawn_resident(a);
 	}
 
@@ -2140,6 +2831,8 @@ static void launch_on_run(app *a)
 	/* Sync's engine goes on, and the game's folders are scanned at once: its
 	 * save leaves as it ends (src/syncd.h) */
 	syncd_game_end(game_folder(s, sv_game(v, v->cursor)));
+	/* ...and what it took goes to Immich */
+	immichd_game_end();
 	meshd_game_end();
 	/* The zipped DS games DSperate unpacked beside this one, kept under its
 	 * own frontend's cap, this game's copy kept (src/dscache.h) */
@@ -2173,9 +2866,9 @@ static void launch_on_run(app *a)
 		game_entry *g = sv_game(v, v->cursor);
 		int o = shelf_owner(a, a->sys_cursor, v->cursor);
 
-		if (v->tex[v->cursor] && !has_box_art(game_roms_root(&a->sys.systems[o], g),
-		                                      game_folder(&a->sys.systems[o], g), g->name)) {
-			SDL_DestroyTexture(v->tex[v->cursor]);
+		if (!has_box_art(game_roms_root(&a->sys.systems[o], g), game_folder(&a->sys.systems[o], g), g->name)) {
+			gridcovers_changed_one(a, a->sys_cursor, v->cursor);
+			if (v->tex[v->cursor]) SDL_DestroyTexture(v->tex[v->cursor]);
 			v->tex[v->cursor] = NULL;
 		}
 	}
@@ -2203,6 +2896,9 @@ static void launch_on_run(app *a)
 	/* Power was pressed during the game. The emulator no longer handles that
 	 * key itself, so the press arrived here. */
 	if (plat_run_power_pressed()) { power_off(a); return; }
+	/* A TV came or went during it, which ended the game (diatom_wait): back
+	 * into it on the display there is now, as after a power-off */
+	if (plat_display_changed()) { display_handoff(a); return; }
 
 	/* Past both power checks, so this is a real return to the shelf rather
 	 * than a shutdown. Everything above leaves the marker standing, which is
@@ -2216,11 +2912,18 @@ static void launch_on_run(app *a)
 	} else {
 		/* The game just played first on Recents (src/homesys.h) */
 		refresh_recents_shelf(a);
-		if (srm_lost_take()) ds_pop_say(UI_GLYPH_CARD, T(S_POPUP_SRM_FAILED_HEAD), plat_now_ms());
+		if (srm_lost_take())
+			hometoast_show(&(notice){ .head = T(S_POPUP_SRM_FAILED_HEAD), .body = T(S_POPUP_SRM_FAILED_BODY),
+			                          .art = TOASTART_CARD, .tone = TOAST_FAILED, .whole = true }, NULL, NULL, 0);
 	}
-	/* Its shots on the Screenshots shelf, the first one making it
-	 * (DESIGN.md 11.68): read again only after a game that took one */
-	if (shots_take_new()) refresh_shots_shelf(a);
+	if (ended_at_once) {
+		tick_theme(a);
+		render(a);
+		result_message(a, title, T(S_LAUNCH_ENDED));     /* by name: Recents may have moved the shelves */
+	}
+	/* Its shots in Album's group on the home, the first one making it
+	 * (DESIGN.md 11.68): added to its number, and no folder is read */
+	shelf_album_pass(a);
 
 	/* Its core's picks of the player's, asked about over the shelf once
 	 * a start ended before its first frame (DESIGN.md 11.65): the question
@@ -2230,7 +2933,7 @@ static void launch_on_run(app *a)
 		render(a);
 		/* Its system where it is now: Recents or Screenshots may have come */
 		o = sys_at_tag(a, tag);
-		if (o < 0 || !coreopts_start_failed(a, &a->sys.systems[o]))
+		if (o < 0 || !coreopts_start_failed(a, &a->sys.systems[o], romfile))
 			game_said(a, title, T(no_diatom ? S_LAUNCH_COULDNT_START : S_SYSMENU_CORE_SETTINGS_START));
 	} else if (by_itself || no_diatom) {
 		/* Back at the shelf with no press of the player's: said, so it does
@@ -2250,4 +2953,162 @@ static void launch_on_run(app *a)
 	g_ctl_shelf_pass = false;
 	render(a);
 	fprintf(stderr, "exit: back in %u ms\n", plat_now_ms() - t_back0);
+}
+
+/* The folder a clip's core writes its save in, emptied for each: nobody's */
+#define CLIP_SAVES "/tmp/zyperos-clip"
+
+static clip_end launch_clip_run(app *a, int own, const game_entry *g, const char *path, const char *name, const char *file, int nav,
+                                void (*menu)(app *a, void *ctx), void *ctx, char *msg, size_t n)
+{
+	/* In the core it was made with, which can be another than the one the
+	 * game is played with now */
+	system_cfg sys = a->sys.systems[own];
+	const system_cfg *s = &sys;
+	char core[CFG_STR * 2], rom[LIB_PATH * 2], pv[LIB_PATH * 2], save[CFG_STR * 2], bios[CFG_STR * 2], bin[CFG_STR * 2];
+	char keys[1000];
+	const char *tmp = plat_flag(CLIP_SAVES);
+	clip_end end = CLIP_END_NOT;
+	unsigned long long have;
+	gamefile_state gs;
+	bios_result br;
+	bool died, sent = false;
+
+	snprintf(msg, n, "%s", T(S_LAUNCH_COULDNT_START));
+	snprintf(sys.core, sizeof sys.core, "%s", file);
+	snprintf(core, sizeof core, "%s/cores/%s_libretro.so", P_ROOT, s->core);
+	snprintf(rom, sizeof rom, "%s/%s/%s", game_roms_root(s, g), game_folder(s, g), g->file);
+	snprintf(save, sizeof save, "%s/Saves", P_CARD);
+	snprintf(bios, sizeof bios, "%s/Bios", P_CARD);
+	snprintf(bin, sizeof bin, "%s/zyrec", P_ROOT);
+	if ((gs = gamefile_check(rom, &have)) != GAMEFILE_OK) {
+		gamefile_message(gs, have, msg, n);
+		return end;
+	}
+	if (bios_check_file(s, g->file, lib_is_disc(g->file), bios, &br) != BIOS_OK) {
+		bios_message(&br, msg, n);
+		return end;
+	}
+	if (!rm_tree(tmp) || mkdir(tmp, 0700) != 0) {
+		fprintf(stderr, "clip: no folder for its save: %s: %s\n", tmp, strerror(errno));
+		return end;
+	}
+	if (snprintf(keys, sizeof keys, "clip=%s\tclipnav=%d\tclipvhs=%d%s%s", path, nav, vidtape_on(VT_OF_CLIP), access(bin, X_OK) == 0 ? "\tclipenc=" : "",
+	             access(bin, X_OK) == 0 ? bin : "") >= (int)sizeof keys) {
+		fprintf(stderr, "clip: %s is too long a path\n", path);
+		return end;
+	}
+	clipcontrols_run_key(a->r, name, keys, sizeof keys);
+	fprintf(stderr, "clip: %s, of %s/%s on %s\n", path, game_system_folder(s, g), g->file, s->core);
+	/* Nothing is earned in one: a game's set that is still being fetched, and
+	 * an account's answer, would be handed to it as they land (on_game_tick) */
+	g_game_set[0] = '\0';
+	sync_abandon();
+	g_watch_ms = 0;
+	g_game_dual = two_screens(s);
+	quick_none();
+	nq_clear(&g_nq);
+	pause_preview_path(pv, sizeof pv);
+	uisound_release();
+	albmend_stop();
+	album_count_stop();
+	bgm_hold(BGM_HOLD_GAME, true);
+	plat_resident_quiet(aout_game_quiet(mp4c_playing()));
+	plat_resident_low_battery(battery_level());
+	if (game_resident()) {
+		aout_before_launch();
+		sync_game_begin(a);
+		immichd_game_begin();
+		meshd_game_begin();
+		game_hand_over(a, own, s, g->file, g, save, tmp, "", false, false, false, keys);
+		sent = plat_resident_send(&(plat_game_run){
+		        .tag = s->tag, .core = core, .rom = rom, .option_key = N64_FRAMERATE,
+		        .option_value = n64_framerate(db_lib(), s->tag, s->core, g->file), .preview = pv });
+	}
+	if (sent) {
+		hm_state hs;
+		char look[80];
+
+		screen_shader_apply();
+		display_keys(a, own, look, sizeof look);
+		plat_resident_line("SETDISPLAY\t%s", look);
+		if (border_load(a, own) != BORDER_OFF) border_send(a, own);
+		hm_load(&hs);
+		hm_send(&hs);
+		if (g_game_dual) {
+			int lay;
+			bool sw;
+
+			screens_get(s->tag, &lay, &sw);
+			plat_resident_line("SETSCREENS\tlayout=%s\tswap=%d", gm_layout_names[lay], sw ? 1 : 0);
+		}
+		game_idle_say(a);
+		dlq_game(true);
+		while (plat_resident_wait() == RES_PAUSED) {
+			const char *why = plat_resident_paused_for();
+
+			levels_game_paused(true);
+			if (!strcmp(why, "quit")) gm_quit();
+			else if (!strcmp(why, "reset")) game_reset_ask(a);
+			else if (!strcmp(why, "lock")) game_lock(a);
+			else if (!strcmp(why, "power")) { mk_lock_by_power(); game_lock(a); }
+			else if (!strcmp(why, "lid")) game_lid(a);
+			else menu(a, ctx);
+			levels_game_paused(false);
+		}
+		dlq_game(false);
+		screen_shader_apply();
+		p2_game_over();
+		p2_stop();
+	}
+	died = sent && (plat_resident_crashed() || !plat_resident_ready());
+	if (died && !plat_run_power_pressed() && !plat_terminating()) {
+		if (!plat_resident_wait_gone(2000))
+			fprintf(stderr, "resident emulator crashed and is still running after 2 s\n");
+		else crashcode_start(CRASHCODE_DIATOM, NULL);
+		respawn_resident(a);
+	}
+	{
+		const char *go = plat_resident_clip_go(), *why = plat_resident_clip_why();
+
+		if (!strcmp(go, "prev")) end = CLIP_END_PREV;
+		else if (!strcmp(go, "next")) end = CLIP_END_NEXT;
+		else if (!strcmp(go, "back")) end = CLIP_END_BACK;
+		else if (!strcmp(why, "version")) snprintf(msg, n, "%s", T(S_ALBUM_CLIP_VERSION));
+		else if (!strcmp(why, "saves")) snprintf(msg, n, "%s", T(S_ALBUM_CLIP_SAVES));
+		else if (!strcmp(why, "broken")) snprintf(msg, n, "%s", T(S_ALBUM_CLIP_BROKEN));
+		/* Quit, or the end of a game played on from it */
+		else if (sent && !died && plat_resident_started()) end = CLIP_END_BACK;
+		if (end == CLIP_END_NOT) fprintf(stderr, "clip: not shown: %s\n", why[0] ? why : plat_resident_error());
+	}
+	/* Its save was nobody's: nothing to say of it on the shelf */
+	(void)srm_lost_take();
+	(void)rm_tree(tmp);
+	/* Quiet still for the clip it goes on to */
+	if (end != CLIP_END_PREV && end != CLIP_END_NEXT) bgm_hold(BGM_HOLD_GAME, false);
+	syncd_game_end(NULL);
+	immichd_game_end();
+	meshd_game_end();
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	/* The ways off, as a game's (launch_on_run), but none comes back into it */
+	if (access(plat_flag(ZYPEROS_POWEROFF_FLAG), F_OK) == 0 || want_quit) {
+		a->running = false;
+		return CLIP_END_AWAY;
+	}
+	if (plat_run_power_pressed()) { power_off(a); return CLIP_END_AWAY; }
+	if (plat_display_changed()) { display_handoff(a); return CLIP_END_AWAY; }
+	return end;
+}
+
+clip_end launch_clip(app *a, int own, const game_entry *g, const char *path, const char *name, const char *file, int nav,
+                     void (*menu)(app *a, void *ctx), void *ctx, char *msg, size_t n)
+{
+	clip_end end;
+
+	stq_stand_back();
+	late_work_game_open();
+	end = launch_clip_run(a, own, g, path, name, file, nav, menu, ctx, msg, n);
+	late_work_game_close();
+	return end;
 }

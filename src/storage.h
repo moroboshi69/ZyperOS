@@ -34,6 +34,7 @@
  * runs (st_stop first). */
 
 #include "config.h"
+#include "zypack.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -86,6 +87,11 @@ typedef struct {
 	unsigned long long music, videos, books, bgm, bios, zyperos, emulators;
 	unsigned long long saves, states;/* Saves/ and the states folder, whole */
 	int nmusic, nvideos, nbooks, nbgm;
+	/* Apps/, whole, and how many apps it holds: measured where the image
+	 * starts apps (st_paths.apps), 0 elsewhere. Other's in the bar, as
+	 * Bios/ is. */
+	unsigned long long apps;
+	int napps;
 	st_sys sys[ST_MAX_SYS];
 	int nsys;
 	unsigned long long cat[STC_COUNT];
@@ -133,6 +139,11 @@ typedef struct {
 	 * card's and a jump in it means something changed unseen; a host's
 	 * scratch folder shares a disk with everything else */
 	bool own_fs;
+	/* The image starts apps (its "has" line, never a handheld's name): the
+	 * card's Apps folder is measured as a row of its own. Where it does
+	 * not, nothing reads Apps/, and what a card holds there is in Other
+	 * unnamed, as any folder no system reads. */
+	bool apps;
 } st_paths;
 
 /* The systems the walk measures, by folder (systems.cfg's, MP4's none), and
@@ -186,6 +197,32 @@ unsigned long long st_delete_media(const st_paths *p, st_media_kind k, const cha
 
 /* The root folder of a kind under the card: "Music", "Videos", "Audiobooks" */
 const char *st_media_root(st_media_kind k);
+
+/* The card's apps (src/appshelf.h, docs/apps.md "On the card"), for Apps'
+ * row and its page. An app is a folder of Apps/ by appshelf.h's rule alone -
+ * an id, a folder of its own and no link, a plain pack in it - so a name
+ * someone else chose ("..", a link named as an app, 200 letters) is no app
+ * here, as it is none on the shelf. AN APP'S BYTES ARE WHAT REMOVE APP GIVES
+ * BACK: apps_size's own sum of its folder, its saves with it, the clusters
+ * its folders hold too, a link in its data as itself and never followed.
+ * Read again each walk, as a port's are: an app writes its saves into its
+ * own folder, where no folder's time says so. What else Apps/ holds - the
+ * store's list, the shared runtimes, a download not checked yet, a folder
+ * that is no app - is walked as any folder is, and the card's `apps` is the
+ * two together, so the page's rows come to it. */
+typedef struct {
+	char id[ZYPACK_ID_MAX + 1];       /* its folder's name under Apps/ */
+	unsigned long long bytes;
+} st_app;
+
+/* A copy of the apps as the last walk found them, malloc'd (free it): how
+ * many. From the cache too, so a page opened at once has them. */
+int st_apps(st_app **out);
+/* One app's bytes, when the walk has them */
+bool st_app_bytes(const char *id, unsigned long long *bytes);
+/* Remove App took `id` (apps_remove, with the walk stopped): it and its
+ * bytes leave the numbers at once, before the next walk says so */
+void st_app_removed(const char *id);
 
 /* A Storage list's order, which X steps through (2026-11-08: X changes
  * the order: by size, A to Z or last played). Size is the largest first; A to Z by name, case not counting;
@@ -338,6 +375,25 @@ unsigned st2_walks(void);
  * card's copy, never a save or a state. With the walks stopped. The bytes
  * given back, and how many games' copies went. */
 unsigned long long st2_delete_both(const st2_paths *p, const systems_cfg *cfg, int *games);
+
+/* ---- the size of some paths --------------------------------------------------
+ *
+ * What Send To says of the files and folders to go (src/share_screen.c): their
+ * lengths, which is what goes, not the clusters they hold. Counted as the
+ * cards are, on a thread behind everything, only while the page that shows it
+ * is up, and with no cache: the folders are the player's own. Links are not
+ * followed and dot names are left out, as the send leaves them. One count at
+ * a time, on the launcher's thread; `paths` and its strings are the caller's
+ * and stay until st_sum_stop. */
+#define ST_SUM_MAX 64            /* what is past it is not counted */
+void st_sum_start(const char *const *paths, int n);
+/* The bytes, once the count has ended; false until then, and with none begun */
+bool st_sum_now(unsigned long long *bytes);
+/* The bytes of the i-th path, once it has been counted; they are counted in
+ * their order */
+bool st_sum_item(int i, unsigned long long *bytes);
+/* Ask the count to end and wait for it. Nothing when none was begun. */
+void st_sum_stop(void);
 
 /* A media suffix of a cover or a video snap, or of what a fetch stopped
  * halfway left (src/gamedel.c's list): its length in `name`, 0 for none.

@@ -5,12 +5,15 @@
 
 #include "aout_route.h"
 #include "app.h"
+#include "apps_screen.h"
 #include "bgm.h"
 #include "card2.h"
 #include "card2io.h"
 #include "card2lib.h"
 #include "card2_shelf.h"
-#include "ds/pop.h"
+#include "cardwork.h"
+#include "hometoast.h"
+#include "menukeys_screen.h"   /* mk_card_full */
 #include "gamedel_screen.h"
 #include "gameinfo_screen.h"
 #include "home.h"
@@ -53,12 +56,15 @@
  * page is open and cached on the card, so the page opens at once with the
  * last numbers and moves to the new ones as the walk reports; it is drawn
  * by src/storage_page.c. A on a game is Delete Game's own question
- * (game_delete, DESIGN.md 11.31). My picks in the Storage lab
+ * (game_delete, DESIGN.md 11.31), and A on an app Remove App's
+ * (apps_remove_ask, DESIGN.md 11.105). My picks in the Storage lab
  * (2026-11-07). */
 
 enum {
 	SR_ART, SR_STATES, SR_DSCOPIES, SR_SYSTEM, SR_VIDEOS, SR_MUSIC, SR_BOOKS, SR_BIOS, SR_ZYPEROS,
-	SR_OTHER, SR_SNAPS, SR_GAME, SR_ORPHAN, SR_REST, SR_MEDIA, SR_BGM,
+	SR_OTHER, SR_FREE, SR_SNAPS, SR_GAME, SR_ORPHAN, SR_REST, SR_MEDIA, SR_BGM,
+	/* Apps on the card's page, and an app on Apps' page */
+	SR_APPS, SR_APP,
 	/* The second card's own rows (DESIGN.md 11.32) */
 	SR_C2_USE, SR_C2_PM, SR_C2_EJECT, SR_C2_BOTH, SR_C2_UNREAD, SR_C2_REPAIR
 };
@@ -71,6 +77,17 @@ typedef struct {
 	char key[24];
 	SDL_Texture *tex;
 } store_icon;
+
+/* An app on Apps' page: what its row and Remove App's question say of it,
+ * copied from the shelf's own (src/appshelf.h's app_item), since Remove App
+ * reads the shelf again under the page */
+typedef struct {
+	char id[ZYPACK_ID_MAX + 1];
+	char name[ZYPACK_TEXT(ZYPACK_NAME_CHARS)];
+	char what[ZYPACK_TEXT(ZYPACK_WHAT_CHARS)];
+	char folder[ZYPACK_FOLDER_MAX + 1];   /* its card folder, "" for none */
+	apps_line line;                       /* the line under its name on the shelf */
+} store_app;
 
 typedef struct {
 	app *a;
@@ -96,6 +113,9 @@ typedef struct {
 	int media;                    /* a media folder's page (st_media_kind), else -1 */
 	st_media *med;                /* its items */
 	int nmed;
+	bool apps;                    /* Apps' page */
+	store_app *app;               /* its apps */
+	int napp;
 	st_sort sort;                 /* the list's order, read as its rows are made */
 	st_paths paths;
 	store_icon icons[ST_MAX_SYS + 8];
@@ -111,6 +131,7 @@ typedef struct {
 	int card;
 	card2_state cs;
 	unsigned cs_gen;
+	bool c2_read_only;       /* the kernel stopped its writes (card2_read_only) */
 	st2_paths paths2;
 	char serial[sizeof ((card2_state *)0)->serial];
 	/* Eject asked of cardslot, its answer not in yet: the state's seq it
@@ -360,7 +381,8 @@ static void store_request(store_view *v)
 	for (i = 0; v->cfg_ok && i < v->cfg.count; i++)
 		if (!strcmp(v->cfg.systems[i].core, "port") && v->cfg.systems[i].folder[0])
 			v->sys.ports = v->cfg.systems[i].folder;
-	v->paths = (st_paths){ P_CARD, P_ROMS, P_SHARED, P_ROOT, store_own_fs(P_CARD) };
+	/* Apps/ is measured where the image starts apps, and only there */
+	v->paths = (st_paths){ P_CARD, P_ROMS, P_SHARED, P_ROOT, store_own_fs(P_CARD), apps_has() };
 }
 
 /* Whether the second card's tab has a card to measure: mounted (and under
@@ -377,12 +399,13 @@ static bool store_waiting(const store_view *v)
 	return v->ejecting || v->repairing;
 }
 
-/* Repair is offered where the card is damaged: folders cannot be read, or
- * its check found errors (the check after a repair, else the one at its
- * read: cardslot's left, else its checked and status) */
+/* Repair is offered where the card is damaged: folders cannot be read, the
+ * kernel made it read-only over an error it met since, or its check found
+ * errors (the check after a repair, else the one at its read: cardslot's
+ * left, else its checked and status) */
 static bool store_repair_offered(const store_view *v)
 {
-	if (v->c.unread_n > 0) return true;
+	if (v->c.unread_n > 0 || v->c2_read_only) return true;
 	return v->cs.repaired >= 0 ? v->cs.left > 0 : v->cs.checked && v->cs.status > 0;
 }
 
@@ -445,9 +468,13 @@ static unsigned long long store_zyperos(const st_card *c)
 	return c->zyperos + c->emulators + c->partitions;
 }
 
+/* Other's row: the bar's Other less the folders in it that have a row of
+ * their own, BIOS and Apps */
 static unsigned long long store_other(const st_card *c)
 {
-	return c->cat[STC_OTHER] > c->bios ? c->cat[STC_OTHER] - c->bios : 0;
+	unsigned long long rows = c->bios + c->apps;
+
+	return c->cat[STC_OTHER] > rows ? c->cat[STC_OTHER] - rows : 0;
 }
 
 /* A row's own bytes, for the card's order */
@@ -464,8 +491,15 @@ static unsigned long long store_row_bytes(store_view *v, int kind, int index)
 	case SR_MUSIC:   return c->music + c->bgm;
 	case SR_BOOKS:   return c->books;
 	case SR_BIOS:    return c->bios;
+	case SR_APPS:    return c->apps;
 	case SR_ZYPEROS: return store_zyperos(c);
 	case SR_OTHER:   return store_other(c);
+	case SR_FREE: {
+		unsigned long long b = 0;
+
+		for (int i = 0; i < starter_count(); i++) b += starter_at(i)->bytes;
+		return b;
+	}
 	default:         return 0;
 	}
 }
@@ -507,7 +541,10 @@ int g_store_sort_shot = -1;
 
 static void store_sort_key(const store_view *v, char *out, size_t n)
 {
-	if (v->media >= 0) {
+	if (v->apps) {
+		/* as a system's, by its tag */
+		snprintf(out, n, "%s", "storage.sort." APPS_TAG);
+	} else if (v->media >= 0) {
 		snprintf(out, n, "storage.sort.media.%s", st_media_root((st_media_kind)v->media));
 	} else if (v->page >= 0) {
 		const system_cfg *s = store_cfg((store_view *)v, v->c.sys[v->page].folder);
@@ -583,7 +620,7 @@ static long store_fixture_last(const char *name)
 	static const struct { const char *word; int days; } AGO[] = {
 		{ "Castlevania", 1 }, { "Crash", 6 }, { "Tekken", 30 },
 		{ "PlayStation", 1 }, { "Nintendo DS", 3 }, { "Game Boy Advance", 12 }, { "SNES", 40 },
-		{ "Super Nintendo", 40 },
+		{ "Super Nintendo", 40 }, { "Block Drop", 2 }, { "Page Turner", 9 },
 	};
 	size_t i;
 
@@ -638,6 +675,79 @@ static int store_fixture_media(int kind, st_media **out)
 	return n;
 }
 
+/* The stand-in card's apps, for a shot: the examples of DESIGN.md 11.102 to
+ * 11.105, sized as apps are, one stopped, one pushed over the cable and one
+ * with a card folder, and beside them what the store keeps in Apps/ */
+static const struct {
+	const char *id, *name, *what, *folder;
+	apps_line line;
+	unsigned kb;
+} FIX_APPS[] = {
+	{ "moss-quest", "Moss Quest", "Adventure game", "", APPLINE_STOPPED, 38200 },
+	{ "page-turner", "Page Turner", "Book reader", "Books", APPLINE_WHAT, 12400 },
+	{ "block-drop", "Block Drop", "Puzzle game", "", APPLINE_WHAT, 1800 },
+	{ "lap-timer", "Lap Timer", "Stopwatch", "", APPLINE_FROM_CARD, 640 },
+	{ "dice-tray", "Dice Tray", "Dice roller", "", APPLINE_WHAT, 420 },
+};
+#define FIX_APPS_N    ((int)(sizeof FIX_APPS / sizeof FIX_APPS[0]))
+#define FIX_APPS_REST 21000000ull
+
+/* The apps Apps' page lists: the Apps shelf's own as it last read them
+ * (apps_item: no read of the card on a frame), without the store's entry;
+ * a shot's are its stand-ins */
+static void store_apps_read(store_view *v)
+{
+	app *a = v->a;
+	const game_list *gl;
+	int at, i;
+
+	free(v->app);
+	v->app = NULL;
+	v->napp = 0;
+	if (v->fixture) {
+		if (!(v->app = calloc((size_t)FIX_APPS_N, sizeof *v->app))) return;
+		for (i = 0; i < FIX_APPS_N; i++) {
+			store_app *o = &v->app[v->napp++];
+
+			snprintf(o->id, sizeof o->id, "%s", FIX_APPS[i].id);
+			snprintf(o->name, sizeof o->name, "%s", FIX_APPS[i].name);
+			snprintf(o->what, sizeof o->what, "%s", FIX_APPS[i].what);
+			snprintf(o->folder, sizeof o->folder, "%s", FIX_APPS[i].folder);
+			o->line = FIX_APPS[i].line;
+		}
+		return;
+	}
+	if ((at = shelf_apps_at(a)) < 0) return;
+	gl = sys_games(&a->view[at]);
+	if (gl->count <= 0 || !(v->app = calloc((size_t)gl->count, sizeof *v->app))) return;
+	for (i = 0; i < gl->count; i++) {
+		const app_item *it = apps_item(&gl->items[i]);
+		store_app *o;
+
+		if (!it) continue;
+		o = &v->app[v->napp++];
+		snprintf(o->id, sizeof o->id, "%s", it->id);
+		snprintf(o->name, sizeof o->name, "%s", it->name);
+		snprintf(o->what, sizeof o->what, "%s", it->what);
+		if (it->known) snprintf(o->folder, sizeof o->folder, "%s", it->folder);
+		o->line = apps_line_of(it);
+	}
+}
+
+/* An app's bytes, what Remove App gives back, when the walk has them */
+static bool store_app_size(store_view *v, const store_app *ap, unsigned long long *out)
+{
+	int i;
+
+	if (!v->fixture) return st_app_bytes(ap->id, out);
+	for (i = 0; i < FIX_APPS_N; i++)
+		if (!strcmp(FIX_APPS[i].id, ap->id)) {
+			*out = FIX_APPS[i].kb * 1000ull;
+			return true;
+		}
+	return false;
+}
+
 /* A media page's whole: its folder, and Music's the menu's own tracks too
  * (Menu Music), as the card's Music row counts them */
 static unsigned long long store_media_bytes(const st_card *c, int kind)
@@ -689,8 +799,11 @@ static void store_row_look(store_view *v, sp_row *r)
 	case SR_MUSIC:   r->name = T(S_STORAGE_MUSIC);  r->icon = SP_ICON_TEX; r->tex = store_tex(v, STORE_ART_MUSIC); break;
 	case SR_BOOKS:   r->name = T(S_STORAGE_BOOKS);  r->icon = SP_ICON_TEX; r->tex = store_tex(v, STORE_ART_BOOKS); break;
 	case SR_BIOS:    r->name = T(S_STORAGE_BIOS);   r->icon = SP_ICON_TEX; r->tex = store_tex(v, STORE_ART_BIOS); break;
+	/* Apps wears the home's art for it, as a system's row does */
+	case SR_APPS:    r->name = T(S_APPS_TITLE); r->icon = SP_ICON_TEX; r->tex = store_tex(v, home_art_key(APPS_TAG)); break;
 	case SR_ZYPEROS: r->name = T(S_STORAGE_CAT_ZYPEROS); r->icon = SP_ICON_ZYPER; break;
 	case SR_OTHER:   r->name = T(S_STORAGE_CAT_OTHER); r->icon = SP_ICON_TEX; r->tex = store_tex(v, "FOLDER"); break;
+	case SR_FREE:    r->name = T(S_STARTER_ROW); r->icon = SP_ICON_NONE; break;
 	case SR_SNAPS:   r->name = T(S_STORAGE_DELETE_SNAPS); r->icon = SP_ICON_NONE; break;
 	case SR_C2_USE:  r->name = T(S_STORAGE_CARD2_USE); r->icon = SP_ICON_NONE; break;
 	case SR_C2_PM:   r->name = T(S_STORAGE_CARD2_PM); r->icon = SP_ICON_NONE; break;
@@ -754,10 +867,29 @@ static void store_caption(store_view *v, sp_row *r)
 		break;
 	case SR_BOOKS:  snprintf(r->caption, sizeof r->caption, TN(S_SHELF_BOOKS, c->nbooks), c->nbooks); break;
 	case SR_BIOS:   snprintf(r->caption, sizeof r->caption, "%s", T(S_STORAGE_BIOS_CAPTION)); break;
+	case SR_APPS:   snprintf(r->caption, sizeof r->caption, TN(S_APPS_COUNT, c->napps), c->napps); break;
+	case SR_APP: {
+		/* The line under its name on the shelf (DESIGN.md 11.102): what it
+		 * is, or its state, which wins */
+		const store_app *ap = r->index < v->napp ? &v->app[r->index] : NULL;
+
+		if (!ap) break;
+		snprintf(r->caption, sizeof r->caption, "%s",
+		         ap->line == APPLINE_WHAT        ? ap->what
+		         : ap->line == APPLINE_FROM_CARD ? T(S_APPS_FROM_CARD)
+		         : ap->line == APPLINE_LEFT      ? T(S_APPS_LEFT)
+		         : ap->line == APPLINE_BROKEN    ? T(S_APPS_BROKEN)
+		         : ap->line == APPLINE_STOPPED   ? T(S_APPS_STOPPED)
+		         : ap->line == APPLINE_UPDATE    ? T(S_APPS_UPDATE) : "");
+		break;
+	}
 	case SR_ZYPEROS: snprintf(r->caption, sizeof r->caption, "%s", T(S_STORAGE_ZYPEROS_CAPTION)); break;
 	case SR_OTHER:
 		snprintf(r->caption, sizeof r->caption, "%s",
 		         T(v->card == STORE_SECOND ? S_STORAGE_CARD2_OTHER_CAPTION : S_STORAGE_OTHER_CAPTION));
+		break;
+	case SR_FREE:
+		snprintf(r->caption, sizeof r->caption, TN(S_STARTER_ROW_CAPTION, starter_count()), starter_count());
 		break;
 	case SR_C2_USE:
 		snprintf(r->caption, sizeof r->caption, "%s",
@@ -814,7 +946,8 @@ static void store_caption(store_view *v, sp_row *r)
 		break;
 	case SR_REST:
 		snprintf(r->caption, sizeof r->caption, "%s",
-		         T(v->media >= 0 ? S_STORAGE_MEDIA_REST_CAPTION : S_STORAGE_REST_CAPTION));
+		         T(v->apps ? S_STORAGE_APPS_REST_CAPTION
+		           : v->media >= 0 ? S_STORAGE_MEDIA_REST_CAPTION : S_STORAGE_REST_CAPTION));
 		break;
 	case SR_GAME: {
 		int sh = store_shelf(v->a, c->sys[v->page].folder);
@@ -871,6 +1004,7 @@ static st_key store_key(store_view *v, const sp_row *r)
 	case SR_SYSTEM: return st_key_of(r->kind, v->c.sys[r->index].folder);
 	case SR_MEDIA:  return st_key_of(r->kind, v->med[r->index].rel);
 	case SR_ORPHAN: return st_key_of(r->kind, v->orph[r->index].folder);
+	case SR_APP:    return st_key_of(r->kind, v->app[r->index].id);
 	case SR_GAME: {
 		int sh = store_shelf(v->a, v->c.sys[v->page].folder);
 
@@ -878,6 +1012,17 @@ static st_key store_key(store_view *v, const sp_row *r)
 	}
 	default: return st_key_of(r->kind, NULL);   /* one of each */
 	}
+}
+
+/* The kernel tells no program that it stopped a card's writes, so it is asked
+ * each time the second card's rows are made: after a walk, a delete, a tab */
+static void store_look_read_only(store_view *v)
+{
+	bool now = store_c2_in(v) && card2_read_only(v->cs.mount[0] ? v->cs.mount : card2_mount_path());
+
+	if (now && !v->c2_read_only)
+		fprintf(stderr, "storage: the second card is read-only: the kernel stopped its writes over an error\n");
+	v->c2_read_only = now;
 }
 
 static void store_rows(store_view *v)
@@ -889,10 +1034,50 @@ static void store_rows(store_view *v)
 	st_item *it;
 
 	if (was) was_key = v->rows[v->pg.sel].key;
+	if (v->card == STORE_SECOND && !v->fixture) store_look_read_only(v);
 	v->nrows = 0;
 	v->cap_for = -1;
 	v->sort = store_sort_mode(v);
-	if (v->media >= 0) {
+	if (v->apps) {
+		/* Apps' page: each app of the shelf by what Remove App gives back,
+		 * then what is in Apps/ that is no app's folder (the store's list,
+		 * the shared runtimes, a download not checked yet), so the rows
+		 * come to the folder's whole */
+		unsigned long long owned = 0;
+		bool all_sized = true;
+
+		store_apps_read(v);
+		if (v->napp > 0 && (it = malloc((size_t)v->napp * sizeof *it))) {
+			for (i = 0; i < v->napp; i++) {
+				unsigned long long b = 0;
+				bool ok = store_app_size(v, &v->app[i], &b);
+				long secs = 0, last = 0;
+
+				/* An app's play is kept as a game's, under Apps' tag and
+				 * its id: read only for the order that needs it */
+				if (v->sort == ST_SORT_LAST) {
+					if (v->fixture) last = store_fixture_last(v->app[i].name);
+					else stats_lookup(APPS_TAG, v->app[i].id, &secs, &last);
+				}
+				it[n++] = (st_item){ SR_APP, i, ok ? b : 0, ok, v->app[i].name, last };
+				if (ok) owned += b;
+				else all_sized = false;
+			}
+			st_sort_items(it, n, v->sort);
+			for (i = 0; i < n; i++) {
+				sp_row *r = store_add(v);
+
+				if (!r) break;
+				r->kind = SR_APP;
+				r->index = it[i].index;
+				r->name = v->app[it[i].index].name;
+				if (it[i].sized) store_bytes(it[i].bytes, r->value, sizeof r->value);
+				r->icon = SP_ICON_NONE;
+			}
+			free(it);
+		}
+		if (all_sized) store_rest(v, c->apps, owned);
+	} else if (v->media >= 0) {
 		/* A media folder's page: its albums, films or books, Music's menu
 		 * tracks, and what none of them holds, so the rows come to the
 		 * folder's whole */
@@ -1045,7 +1230,7 @@ static void store_rows(store_view *v)
 				                     v->fixture ? store_fixture_last(name) : store_sys_last(v, c->sys[i].folder) };
 			}
 		{
-			static const int MORE[] = { SR_VIDEOS, SR_MUSIC, SR_BOOKS, SR_BIOS, SR_ZYPEROS, SR_OTHER };
+			static const int MORE[] = { SR_VIDEOS, SR_MUSIC, SR_BOOKS, SR_BIOS, SR_APPS, SR_ZYPEROS, SR_OTHER };
 
 			for (i = 0; i < (int)(sizeof MORE / sizeof MORE[0]); i++) {
 				unsigned long long b = store_row_bytes(v, MORE[i], 0);
@@ -1069,6 +1254,18 @@ static void store_rows(store_view *v)
 			store_row_look(v, r);
 		}
 		free(it);
+		/* The free games a new card came with, all of them at once, after
+		 * a rule: they are in their systems' rows above too */
+		if (starter_count() > 0) {
+			sp_row *r;
+
+			if (v->nrows > 0) v->rows[v->nrows - 1].rule_after = true;
+			if ((r = store_add(v))) {
+				r->kind = SR_FREE;
+				store_bytes(store_row_bytes(v, SR_FREE, 0), r->value, sizeof r->value);
+				store_row_look(v, r);
+			}
+		}
 	} else {
 		const st_sys *s = &c->sys[v->page];
 		int sh = store_shelf(v->a, s->folder), cnt = sh >= 0 ? sys_games(&v->a->view[sh])->count : 0;
@@ -1283,12 +1480,37 @@ static void store_page(store_view *v)
 	p->nrows = v->nrows;
 	/* A card's page on a handheld with two slots: the tab row in place of
 	 * the heading (a system's or a media folder's page keeps its own) */
-	if (v->two && v->page < 0 && v->media < 0) {
+	if (v->two && v->page < 0 && v->media < 0 && !v->apps) {
 		p->tabs = &v->tabs;
 		p->tabs_p = ds_tabs_p(&v->tabs, anim_now());
 	}
 	if (v->card == STORE_SECOND && v->page < 0 && v->media < 0) {
 		store_page_second(v, p);
+		return;
+	}
+	if (v->apps) {
+		/* Apps' page, as a media folder's: its name and the home's art for
+		 * it, its size and how many apps, and the bar its share of the
+		 * card, in Other's color, whose part of the bar it is */
+		sp_row look;
+		char val[24];
+
+		memset(&look, 0, sizeof look);
+		look.kind = SR_APPS;
+		store_row_look(v, &look);
+		p->heading = look.name;
+		p->head_tex = look.tex;
+		p->used_fmt = "%s";
+		store_bytes(c->apps, p->used, sizeof p->used);
+		snprintf(p->right, sizeof p->right, TN(S_APPS_COUNT, c->napps), c->napps);
+		p->whole = c->total;
+		store_bytes(c->apps, val, sizeof val);
+		store_part(p, c->apps, ui_col(th->text_dim, 255), look.name, val, false);
+		if (p->nrows > 0) p->sort_label = store_sort_label(v->sort);
+		if (p->nrows > 0 && v->cap_for != p->sel) {
+			store_caption(v, &v->rows[p->sel]);
+			v->cap_for = p->sel;
+		}
 		return;
 	}
 	if (v->media >= 0) {
@@ -1388,7 +1610,7 @@ static void store_page(store_view *v)
 }
 
 /* Zyper for the page: his face on ZyperOS's row (tongue out), and over the
- * first walk with his head cocked and his shadow on Beard (tongue in) */
+ * first walk with his head cocked and his shadow on Light (tongue in) */
 void store_zyper(SDL_Renderer *r, float cx, float cy, float h, float tilt, bool shadow)
 {
 	if (shadow) zyper_shadow_draw(r, cx, cy, h, tilt, 1.0f);
@@ -1416,7 +1638,6 @@ static void store_draw(app *a, store_view *v)
 		ui_scrim(a->r, 0);
 		menu_message(a, T(S_STORAGE_CARD2_REPAIR), row, MENU_ZYPEROS);
 	}
-	ds_pop_draw(a->r, plat_now_ms());
 }
 
 static void store_base(app *a, void *ctx)
@@ -1449,6 +1670,53 @@ static void store_said(app *a, const char *heading, unsigned long long bytes, st
 	result_message(a, heading, said);
 }
 
+/* Eject's or Repair's request to cardslot. A File Transfer just stopped can have
+ * a last write on its way to the card, which keeps the card in use, and cardslot
+ * would refuse: then the request is the next job on the card's line
+ * (src/cardwork.h), made whether or not this page is still open. False when
+ * cardslot did not take it; what the line's job finds is store_let_go_tick's */
+static struct { cardwork w; const char *word; bool on, taken, failed; } g_letgo;
+
+static void letgo_job(cardwork *w)
+{
+	(void)w;
+	g_letgo.taken = card2_request(g_letgo.word);
+}
+
+static void letgo_over(cardwork *w)
+{
+	(void)w;
+	g_letgo.on = false;
+	g_letgo.failed = !g_letgo.taken;
+}
+
+static bool store_let_go(const char *word)
+{
+	struct stat st;
+
+	cardwork_poll();
+	g_letgo.failed = false;
+	if (g_letgo.on) return true;
+	if (cardwork_idle() || stat(card2_mount_path(), &st) != 0) return card2_request(word);
+	g_letgo.word = word;
+	g_letgo.on = true;
+	cardwork_add(cardwork_line(st.st_dev), &g_letgo.w, letgo_job, letgo_over);
+	return true;
+}
+
+/* The page's look at that job, once a pass: cardslot did not take the request */
+static void store_let_go_tick(store_view *v)
+{
+	if (g_letgo.on) cardwork_poll();
+	if (!g_letgo.failed) return;
+	g_letgo.failed = false;
+	if (!v->ejecting && !v->repairing) return;
+	fprintf(stderr, "storage: %s: cardslot did not take the request\n", v->ejecting ? "eject" : "repair");
+	v->ejecting = v->repairing = false;
+	uisound_play(DS_SOUND_DENY);
+	store_refresh(v);
+}
+
 /* Eject: everything of the launcher's that has the second card open lets go
  * of it (the library's read, this page's walk, the Web Portal:
  * card2_on_let_go), then cardslot is asked. Its answer comes in its state
@@ -1457,7 +1725,7 @@ static void store_said(app *a, const char *heading, unsigned long long bytes, st
 static void store_eject(store_view *v)
 {
 	card2_let_go();
-	if (!card2_request("eject")) {
+	if (!store_let_go("eject")) {
 		/* Nothing reads cardslot's FIFO: nothing is asked, nothing waits */
 		fprintf(stderr, "storage: eject: cardslot did not take the request\n");
 		uisound_play(DS_SOUND_DENY);
@@ -1479,7 +1747,7 @@ static void store_eject(store_view *v)
 static void store_repair(store_view *v)
 {
 	card2_let_go();
-	if (!card2_request("repair")) {
+	if (!store_let_go("repair")) {
 		fprintf(stderr, "storage: repair: cardslot did not take the request\n");
 		uisound_play(DS_SOUND_DENY);
 		store_refresh(v);
@@ -1539,7 +1807,7 @@ static void store_act_second(store_view *v, sp_row *r)
 			break;
 		}
 		uisound_play(DS_SOUND_MOVE);
-		ds_pop_say(UI_GLYPH_CARD, T(on ? S_STORAGE_CARD2_JOINED : S_STORAGE_CARD2_LEFT), plat_now_ms());
+		hometoast_say(TOASTART_SD, TOAST_PLAIN, T(on ? S_STORAGE_CARD2_JOINED : S_STORAGE_CARD2_LEFT), true);
 		store_rows(v);
 		break;
 	}
@@ -1554,7 +1822,7 @@ static void store_act_second(store_view *v, sp_row *r)
 			break;
 		}
 		uisound_play(DS_SOUND_MOVE);
-		ds_pop_say(UI_GLYPH_CARD, T(on ? S_STORAGE_CARD2_PM_JOINED : S_STORAGE_CARD2_PM_LEFT), plat_now_ms());
+		hometoast_say(TOASTART_SD, TOAST_PLAIN, T(on ? S_STORAGE_CARD2_PM_JOINED : S_STORAGE_CARD2_PM_LEFT), true);
 		store_rows(v);
 		break;
 	}
@@ -1589,7 +1857,7 @@ static void store_act_second(store_view *v, sp_row *r)
 	case SR_C2_UNREAD:
 		/* Nothing here reads them: deny, and why */
 		uisound_play(DS_SOUND_DENY);
-		ds_pop_say(UI_GLYPH_CARD, T(S_STORAGE_CARD2_UNREAD_WHY), plat_now_ms());
+		hometoast_say(TOASTART_SD, TOAST_WARNING, T(S_STORAGE_CARD2_UNREAD_WHY), true);
 		break;
 	default:
 		/* The second card's systems and folders are only read here: its
@@ -1597,6 +1865,58 @@ static void store_act_second(store_view *v, sp_row *r)
 		uisound_play(DS_SOUND_DENY);
 		break;
 	}
+}
+
+/* Every free game a new card came with deleted (src/starter.h), each as
+ * Delete Game deletes one: its saves, cover and rows with it, the shelf put
+ * right after it. The bytes that went; `kept` how many would not go. A file of
+ * the player's own with the name and the size of one stays, goes off the list
+ * of free games and is no failure. */
+static unsigned long long store_free_delete(app *a, int *kept)
+{
+	starter_game all[STARTER_MAX];
+	char list[LIB_PATH];
+	int n = starter_count(), i, si, k;
+	bool forgot = false;
+	unsigned long long b = 0;
+
+	*kept = 0;
+	snprintf(list, sizeof list, "%s/starter.txt", P_SHARED);
+	for (i = 0; i < n; i++) all[i] = *starter_at(i);
+	for (i = 0; i < n; i++) {
+		char said[256];
+		char path[LIB_PATH * 3];
+		int same;
+		bool gone = false, met = false;
+
+		snprintf(path, sizeof path, "%s/%s/%s", P_ROMS, all[i].folder, all[i].file);
+		same = starter_same(path, &all[i]);
+		if (same <= 0) {
+			fprintf(stderr, "storage: %s %s, kept\n", all[i].file, same ? "cannot be read" : "is the player's own");
+			if (same || !starter_forget(list, all[i].folder, all[i].file)) (*kept)++;
+			else forgot = true;
+			continue;
+		}
+		for (si = 0; si < sys_kept(a) && !met; si++) {
+			const game_list *gl = sys_games_c(&a->view[si]);
+
+			if (a->view[si].owner || !a->sys.systems[si].folder[0]) continue;
+			for (k = 0; k < gl->count && !met; k++)
+				if (!gl->items[k].card && !gl->items[k].folder && !strcmp(gl->items[k].file, all[i].file) &&
+				    !strcmp(game_folder(&a->sys.systems[si], &gl->items[k]), all[i].folder)) {
+					game_entry g = gl->items[k];
+
+					/* the shelves have moved after it: `gl` is not read again */
+					met = true;
+					gone = game_delete_now(a, si, &g, false, said, sizeof said);
+					break;
+				}
+		}
+		if (gone) b += all[i].bytes;
+		else (*kept)++;
+	}
+	if (forgot) starter_read(list, P_ROMS);
+	return b;
 }
 
 /* A on the focused row */
@@ -1638,6 +1958,25 @@ static void store_act(store_view *v)
 		wdog_release();
 		fprintf(stderr, "storage: unused art: %d files, %llu bytes\n", files, b);
 		store_said(a, T(S_STORAGE_UNUSED_ART), b, S_GAMEMENU_DELETED);
+		store_after(v);
+		break;
+	}
+	case SR_FREE: {
+		cq_id ask = game_delete_keeps_saves() ? CQ_STORE_FREE_SYNC : CQ_STORE_FREE;
+		unsigned long long b;
+		int kept, had = starter_count();
+
+		uisound_play(DS_SOUND_ACCEPT);
+		cq_text(ask, q, sizeof q, had);
+		if (!confirm_ask(a, ask, q)) break;
+		st_stop();
+		wait_panel(a, T(S_STARTER_ROW), T(S_GAMEMENU_DELETING));
+		wdog_hold("Storage");            /* many games deleted (wdog.h) */
+		b = store_free_delete(a, &kept);
+		wdog_release();
+		fprintf(stderr, "storage: free games: %d of %d deleted, %llu bytes\n", had - kept, had, b);
+		if (kept) result_message(a, T(S_STARTER_ROW), T(kept == had ? S_GAMEMENU_DELETE_FAILED : S_GAMEMENU_DELETE_PARTLY));
+		else store_said(a, T(S_STARTER_ROW), b, S_GAMEMENU_DELETED);
 		store_after(v);
 		break;
 	}
@@ -1708,6 +2047,43 @@ static void store_act(store_view *v)
 		v->nrows = 0;
 		store_rows(v);
 		break;
+	case SR_APPS:
+		/* Its page: the apps, by size */
+		uisound_play(DS_SOUND_ACCEPT);
+		v->main_sel = v->pg.sel;
+		v->apps = true;
+		v->pg.sel = 0;
+		memset(&v->m, 0, sizeof v->m);
+		v->nrows = 0;
+		store_rows(v);
+		break;
+	case SR_APP: {
+		char id[ZYPACK_ID_MAX + 1], said[192];
+		int sel = v->pg.sel;
+
+		if (r->index >= v->napp) { uisound_play(DS_SOUND_DENY); break; }
+		uisound_play(DS_SOUND_ACCEPT);
+		snprintf(id, sizeof id, "%s", v->app[r->index].id);
+		/* Remove App, as the shelf asks it (DESIGN.md 11.105), with the
+		 * walk stopped: it reads each app's folder */
+		st_stop();
+		if (apps_remove_ask(a, id, said, sizeof said)) {
+			/* Off the numbers, the shelf and this list in place, before the
+			 * message is said over them: the row after it under the cursor,
+			 * or the one before at the end */
+			st_app_removed(id);
+			refresh_apps_shelf(a);
+			store_request(v);
+			st_snapshot(&v->c);
+			v->gen = v->c.gen;
+			v->nrows = 0;
+			store_rows(v);
+			v->pg.sel = sel < v->nrows ? sel : v->nrows ? v->nrows - 1 : 0;
+		}
+		if (said[0] && a->running) result_message(a, T(S_APPS_REMOVE), said);
+		store_refresh(v);
+		break;
+	}
 	case SR_MEDIA: {
 		const st_media *m = r->index < v->nmed ? &v->med[r->index] : NULL;
 		char rel[2 * ST_FOLDER + 2], abs[CFG_STR * 4];
@@ -1870,7 +2246,7 @@ static void store_card_moved(store_view *v)
 	if (v->ejecting) {
 		if (v->cs.state == CARD2_EJECTED) {
 			v->ejecting = false;
-			ds_pop_say(UI_GLYPH_CARD_OUT, T(S_STORAGE_CARD2_EJECTED), plat_now_ms());
+			hometoast_say(TOASTART_SD, TOAST_DONE, T(S_STORAGE_CARD2_EJECTED), false);
 		} else if (v->cs.state != CARD2_MOUNTED) {
 			/* pulled out, or read again, before the answer */
 			v->ejecting = false;
@@ -1969,9 +2345,11 @@ static void store_close(store_view *v)
 	free(v->rows);
 	free(v->games);
 	free(v->med);
+	free(v->app);
 	v->rows = NULL;
 	v->games = NULL;
 	v->med = NULL;
+	v->app = NULL;
 }
 
 /* The page as a base, as MP4's shelf is: the screen's, and --storage
@@ -2011,13 +2389,13 @@ void storage_screen(app *a)
 		aout_apply(false);
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { st_stop(); power_off(a); break; }
-		if (a->in.pressed[IN_SELECT]) {
-			const unsigned lib = g_mp4_gen;
+		{
+			const unsigned lib = shelves_gen();
 
-			mp4_open(a, NULL, NULL);
+			page_select(a, NULL);
 			/* Rescan in MP4's menu reads every shelf again, and the rows
 			 * hold games by their place in one */
-			if (g_mp4_gen != lib) library_moved(v);
+			if (shelves_gen() != lib) library_moved(v);
 		}
 		levels_keys(&a->in, BOOST_HIDE);
 
@@ -2026,6 +2404,7 @@ void storage_screen(app *a)
 		if (v->two) {
 			card2_follow();
 			if (card2_gen() != v->cs_gen) store_card_moved(v);
+			store_let_go_tick(v);
 		}
 		/* The walk's latest numbers, and the rows from them when they
 		 * moved. After a repair, the walk of the card mounted again ended
@@ -2064,16 +2443,18 @@ void storage_screen(app *a)
 		if (store_waiting(v)) {
 			/* Nothing but POWER and MENU until cardslot answers */
 		} else if (v->two && (a->in.pressed[IN_L1] || a->in.pressed[IN_R1])) {
-			/* The cards' tabs turn on a card's page; a system's or a media
-			 * folder's page has none */
-			if (v->page < 0 && v->media < 0) store_turn(v, a->in.pressed[IN_R1] ? 1 : -1);
+			/* The cards' tabs turn on a card's page; a system's, a media
+			 * folder's or Apps' page has none */
+			if (v->page < 0 && v->media < 0 && !v->apps) store_turn(v, a->in.pressed[IN_R1] ? 1 : -1);
 			else uisound_play(DS_SOUND_DENY);
 		} else if (a->in.pressed[IN_BACK]) {
 			uisound_play(DS_SOUND_BACK);
-			if (v->page < 0 && v->media < 0) break;
-			/* From a system or a media folder back to the card, on its row */
+			if (v->page < 0 && v->media < 0 && !v->apps) break;
+			/* From a system, a media folder or Apps back to the card, on
+			 * its row */
 			v->page = -1;
 			v->media = -1;
+			v->apps = false;
 			v->pg.sel = v->main_sel;
 			memset(&v->m, 0, sizeof v->m);
 			v->nrows = 0;
@@ -2138,8 +2519,11 @@ void storage_screen(app *a)
  * question from the system's page), delete-open (that question opening,
  * with --shot-at, as the page opens it: shot_motion), first (the first
  * walk), music, videos or books (a media folder's page), media-delete (the
- * question for Music's first album) or videos-delete (for the first film). ROW is the focused row, by number
- * or by what it is (videos, music, books, bios, zyperos, other, rest, bgm).
+ * question for Music's first album) or videos-delete (for the first film);
+ * and where the image starts apps (its "has" line, ZYPEROS_SYSTEM_FILE
+ * here), apps (Apps' page) or apps-remove (Remove App's question over it,
+ * for the focused app). ROW is the focused row, by number or by what it is
+ * (videos, music, books, bios, zyperos, other, rest, bgm, apps).
  * --storage-sort size|az|last puts every list in that order. */
 const char *shot_storage;
 int shot_storage_sel = -1;
@@ -2179,6 +2563,12 @@ static void store_fixture(store_view *v, bool measured)
 	c->books = 900000000ull;
 	c->nbooks = 2;
 	c->bios = 300000000ull;
+	/* Its apps, where the image starts them: no row for them elsewhere */
+	if (apps_has()) {
+		c->apps = FIX_APPS_REST;
+		for (i = 0; i < FIX_APPS_N; i++) c->apps += FIX_APPS[i].kb * 1000ull;
+		c->napps = FIX_APPS_N;
+	}
 	for (i = 0; i < (int)(sizeof SYS / sizeof SYS[0]) && i < ST_MAX_SYS; i++) {
 		st_sys *s = &c->sys[c->nsys];
 
@@ -2207,6 +2597,8 @@ static void store_fixture(store_view *v, bool measured)
 		/* Partway through the first walk: the PlayStation's games */
 		for (k = 1; k < c->nsys; k++) memset(&c->sys[k], 0, sizeof c->sys[k]);
 		c->music = c->videos = c->books = c->bgm = c->bios = c->zyperos = c->partitions = 0;
+		c->apps = 0;
+		c->napps = 0;
 		c->saves = c->states = 0;
 		c->sys[0].states = c->sys[0].saves = 0;
 		c->sys[0].games = 28300000000ull;
@@ -2300,6 +2692,8 @@ static bool store_shot_second(store_view *v, const char *name)
 		v->cs.checked = true;
 		v->cs.status = 1;
 	}
+	/* It read well, and the kernel made it read-only since */
+	v->c2_read_only = !strcmp(name, "card2-read-only");
 	/* Three games on both cards, for the plural's words */
 	if (!strcmp(name, "card2-many") || !strcmp(name, "card2-both-many")) {
 		v->c.both = 96000000ull;
@@ -2375,6 +2769,8 @@ void storage_shot(app *a)
 		if (!strcmp(name, "music") || !strcmp(name, "media-delete")) v.media = STM_MUSIC;
 		if (!strcmp(name, "videos") || !strcmp(name, "videos-delete")) v.media = STM_VIDEOS;
 		if (!strcmp(name, "books")) v.media = STM_BOOKS;
+		/* Apps' page, where the card's page has its row */
+		if (!strcmp(name, "apps") || !strcmp(name, "apps-remove")) v.apps = v.c.apps > 0;
 		if (!strcmp(name, "system") || !strcmp(name, "delete") || !strcmp(name, "delete-open")) {
 			for (i = 0; i < v.c.nsys; i++)
 				if (!strcmp(v.c.sys[i].folder, "PlayStation")) v.page = i;
@@ -2405,7 +2801,7 @@ void storage_shot(app *a)
 		for (i = 0; i < v.nrows && v.card == STORE_SYSTEM; i++)
 			if (v.page < 0 && v.rows[i].kind == SR_SYSTEM) { v.pg.sel = i; break; }
 		if (v.page >= 0) v.pg.sel = v.nrows > 2 ? 2 : 0;
-		if (v.media >= 0) v.pg.sel = 0;
+		if (v.media >= 0 || v.apps) v.pg.sel = 0;
 		if (!strcmp(name, "art") || !strcmp(name, "states") || !strcmp(name, "ds"))
 			for (i = 0; i < v.nrows; i++)
 				if (v.rows[i].kind == (!strcmp(name, "art") ? SR_ART : !strcmp(name, "ds") ? SR_DSCOPIES : SR_STATES))
@@ -2422,7 +2818,7 @@ void storage_shot(app *a)
 			static const struct { const char *name; int kind; } ROWS[] = {
 				{ "videos", SR_VIDEOS }, { "music", SR_MUSIC }, { "books", SR_BOOKS },
 				{ "bios", SR_BIOS }, { "zyperos", SR_ZYPEROS }, { "other", SR_OTHER },
-				{ "rest", SR_REST }, { "bgm", SR_BGM },
+				{ "rest", SR_REST }, { "bgm", SR_BGM }, { "apps", SR_APPS }, { "free", SR_FREE },
 				{ "eject", SR_C2_EJECT }, { "both", SR_C2_BOTH }, { "system", SR_SYSTEM },
 				{ "unread", SR_C2_UNREAD }, { "repair", SR_C2_REPAIR },
 				{ "pm", SR_C2_PM },
@@ -2430,7 +2826,7 @@ void storage_shot(app *a)
 			size_t k;
 
 			for (k = 0; k < sizeof ROWS / sizeof ROWS[0]; k++)
-				if (!strcmp(shot_storage_row, ROWS[k].name) && (k < 8 || v.card == STORE_SECOND))
+				if (!strcmp(shot_storage_row, ROWS[k].name) && (k < 9 || v.card == STORE_SECOND))
 					for (i = v.nrows - 1; i >= 0; i--)
 						if (v.rows[i].kind == ROWS[k].kind) v.pg.sel = i;
 		}
@@ -2442,21 +2838,21 @@ void storage_shot(app *a)
 		/* The pop-ups the second card's tab says, at rest: Use for Games
 		 * turned, Eject done */
 		if (v.card == STORE_SECOND && !strncmp(name, "card2-pop-", 10)) {
-			unsigned t = plat_now_ms() - DS_MS_QUICK;
-
 			if (!strcmp(name, "card2-pop-left")) {
 				v.fix_use = 0;
 				store_rows(&v);
 			}
-			if (!strcmp(name, "card2-pop-joined")) ds_pop_say(UI_GLYPH_CARD, T(S_STORAGE_CARD2_JOINED), t);
-			else if (!strcmp(name, "card2-pop-pm")) ds_pop_say(UI_GLYPH_CARD, T(S_STORAGE_CARD2_PM_JOINED), t);
-			else if (!strcmp(name, "card2-pop-pm-off")) ds_pop_say(UI_GLYPH_CARD, T(S_STORAGE_CARD2_PM_LEFT), t);
-			else if (!strcmp(name, "card2-pop-unread")) ds_pop_say(UI_GLYPH_CARD, T(S_STORAGE_CARD2_UNREAD_WHY), t);
-			else if (!strcmp(name, "card2-pop-left")) ds_pop_say(UI_GLYPH_CARD, T(S_STORAGE_CARD2_LEFT), t);
-			else ds_pop_say(UI_GLYPH_CARD_OUT, T(S_STORAGE_CARD2_EJECTED), t);
+			if (!strcmp(name, "card2-pop-joined")) hometoast_say(TOASTART_SD, TOAST_PLAIN, T(S_STORAGE_CARD2_JOINED), true);
+			else if (!strcmp(name, "card2-pop-pm")) hometoast_say(TOASTART_SD, TOAST_PLAIN, T(S_STORAGE_CARD2_PM_JOINED), true);
+			else if (!strcmp(name, "card2-pop-pm-off")) hometoast_say(TOASTART_SD, TOAST_PLAIN, T(S_STORAGE_CARD2_PM_LEFT), true);
+			else if (!strcmp(name, "card2-pop-unread")) hometoast_say(TOASTART_SD, TOAST_WARNING, T(S_STORAGE_CARD2_UNREAD_WHY), true);
+			else if (!strcmp(name, "card2-pop-left")) hometoast_say(TOASTART_SD, TOAST_PLAIN, T(S_STORAGE_CARD2_LEFT), true);
+			else hometoast_say(TOASTART_SD, TOAST_DONE, T(S_STORAGE_CARD2_EJECTED), false);
 		}
 	}
+	if (!strcmp(name, "full-pop")) mk_card_full();
 	store_draw(a, &v);
+	hometoast_shot(a->r);
 	if (v.card == STORE_SECOND && (!strcmp(name, "card2-both") || !strcmp(name, "card2-both-many"))) {
 		/* Games on Both Cards' question, over the second card's tab */
 		store_bytes(v.c.both, sz, sizeof sz);
@@ -2527,6 +2923,16 @@ void storage_shot(app *a)
 		cq_text(m->folder ? CQ_STORE_MEDIA_FOLDER : CQ_STORE_MEDIA_FILE, q, sizeof q, m->name, sz);
 		ui_scrim(a->r, 0);
 		confirm_preview(a, m->folder ? CQ_STORE_MEDIA_FOLDER : CQ_STORE_MEDIA_FILE, q);
+	} else if (!strcmp(name, "apps-remove") && v.nrows > 0 && v.rows[v.pg.sel].kind == SR_APP) {
+		/* Remove App's question, as the shelf asks it (apps_remove_ask),
+		 * over Apps' page */
+		const store_app *ap = &v.app[v.rows[v.pg.sel].index];
+		cq_id which = ap->folder[0] ? CQ_APP_REMOVE_FOLDER : CQ_APP_REMOVE;
+
+		if (ap->folder[0]) cq_text(which, q, sizeof q, ap->name, ap->folder);
+		else cq_text(which, q, sizeof q, ap->name);
+		ui_scrim(a->r, 0);
+		confirm_preview(a, which, q);
 	} else if (!strcmp(name, "done")) {
 		char said[96];
 		menu_row row;

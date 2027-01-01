@@ -37,9 +37,9 @@
 #include <unistd.h>
 
 #include <openssl/evp.h>
-#include <openssl/pem.h>
 
 #include "update.h"
+#include "../src/signed/listsign.h"
 
 static bool fail(char *err, size_t n, const char *fmt, const char *a, int line)
 {
@@ -177,21 +177,6 @@ static char *word(char **p)
 	return s;
 }
 
-static bool b64_64(const char *in, unsigned char out[64])
-{
-	unsigned char buf[96];
-	size_t n = strlen(in);
-	int got;
-
-	/* 64 bytes are 88 characters with two '=' of padding; EVP_DecodeBlock
-	 * counts the padding as two zero bytes, which are dropped here */
-	if (n != 88 || in[86] != '=' || in[87] != '=') return false;
-	got = EVP_DecodeBlock(buf, (const unsigned char *)in, (int)n);
-	if (got != 66) return false;
-	memcpy(out, buf, 64);
-	return true;
-}
-
 bool up_manifest_parse(const char *text, size_t len, up_manifest *m, char *err, size_t errn)
 {
 	char *copy, *line, *next;
@@ -236,15 +221,14 @@ bool up_manifest_parse(const char *text, size_t len, up_manifest *m, char *err, 
 			if (strcmp(kw, "sign")) { fail(err, errn, "%s after end", kw, lineno); free(copy); return false; }
 			id = word(&p);
 			sig = word(&p);
-			if (!id || !sig || *p || strlen(id) != 16 || !b64_64(sig, m->sig)) {
+			if (!id || !sig || *p || strlen(id) != 16 || !listsign_sig_from_b64(sig, strlen(sig), m->sig)) {
 				free(copy);
 				return fail(err, errn, "bad sign line", NULL, lineno);
 			}
-			for (i = 0; i < 16; i++)
-				if (!((id[i] >= '0' && id[i] <= '9') || (id[i] >= 'a' && id[i] <= 'f'))) {
-					free(copy);
-					return fail(err, errn, "bad key id", NULL, lineno);
-				}
+			if (!listsign_keyid_ok(id)) {
+				free(copy);
+				return fail(err, errn, "bad key id", NULL, lineno);
+			}
 			memcpy(m->keyid, id, 17);
 			signed_ = true;
 			continue;
@@ -389,63 +373,26 @@ void up_sha256_hex(const unsigned char d[32], char out[UP_SHA_HEX + 1])
 	out[UP_SHA_HEX] = 0;
 }
 
-static EVP_PKEY *read_key(const char *path)
-{
-	FILE *f = fopen(path, "r");
-	EVP_PKEY *k;
-	if (!f) return NULL;
-	k = PEM_read_PUBKEY(f, NULL, NULL, NULL);
-	fclose(f);
-	if (k && EVP_PKEY_id(k) != EVP_PKEY_ED25519) { EVP_PKEY_free(k); k = NULL; }
-	return k;
-}
-
-static bool key_id_of(EVP_PKEY *k, char out[17])
-{
-	unsigned char raw[32], d[32];
-	size_t n = sizeof raw;
-	unsigned int dn = 0;
-	char hex[UP_SHA_HEX + 1];
-
-	if (EVP_PKEY_get_raw_public_key(k, raw, &n) != 1 || n != 32) return false;
-	if (EVP_Digest(raw, 32, d, &dn, EVP_sha256(), NULL) != 1) return false;
-	up_sha256_hex(d, hex);
-	memcpy(out, hex, 16);
-	out[16] = 0;
-	return true;
-}
-
+/* The key's id and the signature's check are src/signed/listsign.c's, which
+ * the app store's list shares (src/signed/appcat_kept.c) */
 bool up_key_id(const char *pem_path, char out[17])
 {
-	EVP_PKEY *k = read_key(pem_path);
-	bool ok = k && key_id_of(k, out);
-	EVP_PKEY_free(k);
-	return ok;
+	return listsign_key_id(pem_path, out);
 }
 
 bool up_manifest_verify(const up_manifest *m, const char *keys_dir, char *err, size_t errn)
 {
-	char path[512], id[17];
-	EVP_PKEY *k;
-	EVP_MD_CTX *ctx;
-	bool ok;
-
-	snprintf(path, sizeof path, "%s/%s.pem", keys_dir, m->keyid);
-	k = read_key(path);
-	if (!k) return fail(err, errn, "signed with key %s, which this system does not have", m->keyid, 0);
-	/* The file's name is only where to look: the key inside must be the one
-	 * the manifest names */
-	if (!key_id_of(k, id) || strcmp(id, m->keyid)) {
-		EVP_PKEY_free(k);
+	switch (listsign_verify(m->text, m->body_len, m->sig, m->keyid, keys_dir)) {
+	case LISTSIGN_OK:
+		return true;
+	case LISTSIGN_NO_KEY:
+		return fail(err, errn, "signed with key %s, which this system does not have", m->keyid, 0);
+	case LISTSIGN_OTHER_KEY:
 		return fail(err, errn, "key file %s holds another key", m->keyid, 0);
+	case LISTSIGN_NO_MATCH:
+		break;
 	}
-	ctx = EVP_MD_CTX_new();
-	ok = ctx && EVP_DigestVerifyInit(ctx, NULL, NULL, NULL, k) == 1 &&
-	     EVP_DigestVerify(ctx, m->sig, 64, (const unsigned char *)m->text, m->body_len) == 1;
-	EVP_MD_CTX_free(ctx);
-	EVP_PKEY_free(k);
-	if (!ok) return fail(err, errn, "the signature does not match", NULL, 0);
-	return true;
+	return fail(err, errn, "the signature does not match", NULL, 0);
 }
 
 bool up_sha256_file(const char *path, char out[UP_SHA_HEX + 1], bool drop)

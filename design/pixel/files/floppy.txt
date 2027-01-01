@@ -1,0 +1,17 @@
+# A save where the system's design does not open: a floppy disk.
+................
+................
+..fffffffffff...
+..ffmmmmmmffff..
+..ffmmmmfmffff..
+..ffmmmmfmffff..
+..ffmmmmmmffff..
+..ffffffffffff..
+..ffffffffffff..
+..fHHHHHHHHHHf..
+..fHHHHHHHHHHf..
+..fHHHHHHHHHHf..
+..fHHHHHHHHHHf..
+..ffffffffffff..
+................
+................

@@ -33,16 +33,15 @@ Then one look on the wall clock, the real sleep: a 1 ms core at 3x never
 over the step. Only that: a busy machine makes a run slower, never faster,
 so it holds under any load, and how much slower says nothing of the pacing.
 
-Sound is not judged here: SDL's dummy driver drains its queue slower than
-the clock, and drops at 1x too. The silence fast forward pushes (one turn's
-wall-clock time) is checked on a device, where step_report's count is real.
+On the test clock, record what the virtual device played. Check the
+frequency and level of the stub's tone and continuity across periods.
 
 Needs build/desktop (diatom and stubcore.so) and SKIPS without it, as
 check-hotkeys does. SDL's dummy drivers: no window, no sound.
 
     python3 test/fastforward.py
 """
-import os, re, socket, subprocess, sys, time
+import array, os, re, socket, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, f"{ROOT}/../tools")
@@ -59,7 +58,7 @@ def check(name, ok, got=None):
     print(("  ok   " if ok else "  FAIL ") + name + ("" if ok else f"\n         got  {got}"))
     if not ok: fails.append(name)
 
-def run(tag, frame_us, presses, seconds=4.0, skippable=False, clock=True):
+def run(tag, frame_us, presses, seconds=4.0, skippable=False, clock=True, mute=False, **stub):
     """One game: SELECT+R2 `presses` times from poll 30, then `seconds` at that
     step, STOP. On the test clock unless `clock` is False, its seconds then
     Diatom's own, counted in the stub's frames (STUBCORE_SHOWN_LOG). Returns
@@ -77,7 +76,8 @@ def run(tag, frame_us, presses, seconds=4.0, skippable=False, clock=True):
                SDL_AUDIODRIVER="dummy", DIATOM_INPUT_SCRIPT=";".join(steps),
                STUBCORE_FRAME_US=str(frame_us), STUBCORE_SHOWN_LOG=shown)
     env.pop("DIATOM_TEST_CLOCK", None)
-    if clock: env["DIATOM_TEST_CLOCK"] = "0"
+    if clock:
+        env.update(DIATOM_TEST_CLOCK="0", DIATOM_TEST_PLAYED=out + ".pcm", **stub)
     if skippable: env["STUBCORE_SKIPPABLE"] = "1"
     with open(out, "w") as f:
         p = subprocess.Popen([BIN, "--socket", sock, "--save", TMP, "--system", TMP],
@@ -92,7 +92,7 @@ def run(tag, frame_us, presses, seconds=4.0, skippable=False, clock=True):
     s.connect(sock)
     s.settimeout(0.1)
     buf, speeds = b"", []
-    s.sendall(f"RUN\tcore={STUB}\n".encode())
+    s.sendall(f"RUN\tcore={STUB}\tffmute={int(mute)}\n".encode())
 
     def pump(until, done=lambda: False):
         nonlocal buf
@@ -141,6 +141,28 @@ def run(tag, frame_us, presses, seconds=4.0, skippable=False, clock=True):
     step, held, turn_speed, clock_x, dropped, short_s, short_n, turns, lost = reps[-1]
     # Max has no step: said "max", kept here as SPEED_MAX_HALVES' ceiling
     step = 32.0 if step == "max" else float(step[:-1])
+    if clock:
+        pcm = array.array("h", open(out + ".pcm", "rb").read())[::2]
+        # The last complete half second is well past the launch and speed
+        # hotkeys, including at Max. A silent period fails even if the
+        # remaining tone has the right frequency.
+        samples = pcm[-24000:]
+        peaks = [max(map(abs, samples[i:i+240])) for i in range(0, len(samples), 240)]
+        hz = 2 * sum(a <= 0 < b for a, b in zip(samples, samples[1:]))
+        # clock_x includes the preceding step's final sleep. This window
+        # contains only steady full turns, whose duration the test controls.
+        speed = limit_of(frame_us) if presses == 4 else min(presses_step(presses), limit_of(frame_us))
+        want = 440 * speed
+        check(tag + " has no refused fast writes", int(dropped) == 0, dropped)
+        if mute or "STUBCORE_NO_AUDIO" in stub:
+            check(tag + " stays silent", len(samples) == 24000 and not max(peaks), peaks[:3])
+        elif "STUBCORE_HIGH_TONE" in stub:
+            check(tag + " rejects frequencies above output Nyquist",
+                  len(samples) == 24000 and max(peaks) < 110, peaks[:3])
+        else:
+            check(tag + " plays a continuous tone at the achieved speed",
+                  len(samples) == 24000 and min(peaks) > 1400 and near(hz, want),
+                  (hz, want, min(peaks, default=0)))
     return (step, float(clock_x), int(dropped), sum(costs) / len(costs),
             float(held), float(short_s), int(short_n), int(turns), float(turn_speed), float(lost))
 
@@ -170,9 +192,17 @@ for presses, want in ((1, 1.5), (3, 3.0)):
           r and (r, short_of(r)))
     if r: print(f"       {r[1]:.2f}x, {short_of(r)}")
 
+for name, options in (("high", dict(STUBCORE_HIGH_RATE="1")),
+                      ("single", dict(STUBCORE_SINGLE_AUDIO="1")),
+                      ("missing", dict(STUBCORE_NO_AUDIO="1")),
+                      ("alias", dict(STUBCORE_HIGH_TONE="1")),
+                      ("mute", dict(mute=True))):
+    result = run(name, 1000, 2, **options)
+    check(name + " reaches 2x", result is not None and near(result[1], 2.0))
+
 # Max (2026-11-23): no step, so every turn is short of the ceiling and the
 # loop never sleeps after one; on the test clock a 1 ms core runs past 3x
-r = run("max", 1000, 4)
+r = run("max", 1000, 4, seconds=8)
 check("a 1 ms core at Max never sleeps, and runs past 3x",
       r is not None and r[0] == 32.0 and r[5] == 0 and r[1] > 3.3, r and (r, short_of(r)))
 if r: print(f"       {r[1]:.2f}x at Max, {short_of(r)}")
@@ -198,6 +228,83 @@ check("the 9 ms core at 1.5x reaches it, and holds it: no turn short, no time lo
       r is not None and r[0] == 1.5 and near(r[1], 1.5) and r[6] == 0 and r[9] == 0,
       r and (r, short_of(r)))
 if r: print(f"       {r[1]:.2f}x, {short_of(r)}")
+
+# Successive single steps in both directions, then a return to the
+# ordinary filter. Listen across the seams, including the whole step at
+# 2x. Every 5 ms slice contains a full wave at 440 Hz.
+path = f"{TMP}/toggles.pcm"
+script = ("30:select;33:select+r2;36:select;39:select+r2;42:;"
+          "334:select;337:select+l2;340:select;343:select+l2;346:")
+env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy",
+           SDL_RENDER_DRIVER="software", DIATOM_INPUT_SCRIPT=script,
+           DIATOM_TEST_CLOCK="0", DIATOM_TEST_PLAYED=path, STUBCORE_FRAME_US="1000")
+subprocess.run([BIN, "--core", STUB, "--frames", "500", "--save", TMP, "--system", TMP],
+               env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+played = array.array("h", open(path, "rb").read())[::2]
+check("no silent slices between ordinary speed, 1.5x, 2x and back",
+      len(played) >= 5 * 48000 and all(max(map(abs, played[i:i+240])) > 1400
+                                      for i in range(4800, len(played)-240, 240)))
+for part, signal, hz in (("before", played[4800:19200], 440),
+                         ("during", played[48000:96000], 880),
+                         ("after", played[-48000:], 440)):
+    observed = 48000 * sum(a <= 0 < b for a, b in zip(signal, signal[1:])) / len(signal)
+    check(part + " the speed changes", near(observed, hz), observed)
+
+# A state loaded and a reset in play: what was queued plays out and the next
+# frame's sound stands behind it. A queue emptied there played nothing until
+# the next frame had filled it, 11 ms at the least.
+def moved(tag, line, answer):
+    sock, path, shown = (f"{TMP}/{tag}.{end}" for end in ("sock", "pcm", "shown"))
+    env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy",
+               SDL_RENDER_DRIVER="software", DIATOM_TEST_CLOCK="0",
+               DIATOM_TEST_PLAYED=path, STUBCORE_FRAME_US="1000", STUBCORE_SHOWN_LOG=shown)
+    env.pop("DIATOM_INPUT_SCRIPT", None)
+    p = subprocess.Popen([BIN, "--socket", sock, "--save", TMP, "--system", TMP], env=env,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    end = time.time() + 30
+    while not os.path.exists(sock) and time.time() < end: time.sleep(0.05)
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(sock)
+    s.settimeout(0.05)
+    said = b""
+    def until(done, secs=30):
+        nonlocal said
+        stop = time.time() + secs
+        while not done() and time.time() < stop:
+            try: said += s.recv(65536)
+            except socket.timeout: pass
+        return done()
+    def frames():
+        try: return sum(1 for _ in open(shown))
+        except OSError: return 0
+    s.sendall(f"RUN\tcore={STUB}\n".encode())
+    until(lambda: frames() > 120)
+    s.sendall(f"SAVE\tpath={TMP}/{tag}.state\n".encode())
+    until(lambda: b"SAVED" in said)
+    count = 0
+    for _ in range(3):
+        want, before = frames() + 30, said.count(answer)
+        s.sendall(line.replace("STATE", f"{TMP}/{tag}.state").encode() + b"\n")
+        count += until(lambda: said.count(answer) > before)
+        until(lambda: frames() > want)
+    s.sendall(b"STOP\n")
+    until(lambda: b"ENDED" in said or b"EXIT" in said, 3)
+    s.sendall(b"QUIT\n")
+    try: p.wait(30)
+    except subprocess.TimeoutExpired: p.kill()
+    heard = array.array("h", open(path, "rb").read())[::2]
+    # Between the start's own silence and the stop's
+    first = next((i for i, v in enumerate(heard) if abs(v) > 1400), 0)
+    last = len(heard) - next((i for i, v in enumerate(reversed(heard)) if abs(v) > 1400), 0)
+    quiet = longest = 0
+    for v in heard[first:last]:
+        quiet = quiet + 1 if v == 0 else 0
+        longest = max(longest, quiet)
+    check(f"{tag}: three in play, and not a millisecond of silence", count == 3 and last - first > 48000 and longest < 48,
+          f"{count} answered, {longest / 48:.1f} ms of silence in {(last - first) / 48000:.1f} s")
+
+moved("a state loaded", "LOAD\tpath=STATE", b"LOADED")
+moved("a reset", "RESET", b"RESETDONE")
 
 # The wall clock, the real sleep: never over the step, a busy machine or
 # not, to the report's rounding and the one turn of debt the loop keeps

@@ -1,24 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""check-mp4views: START on MP4's shelf turns its View (DESIGN.md 11.67), on
-the real launcher: desk mode in SDL's dummy window, as check-desk runs it, so
-no window opens, on the README's media card, driven over its control socket.
-SELECT opens MP4 from the home, on its Library (DESIGN.md 11.92), whose Albums row is the shelf; START let
-go there turns Covers to Grid to List and round (never Video: an album has no snap), each kept as view.MP4 in the handheld's database; SELECT with
-START, in either order, is the lock's pair and turns nothing, and its SELECT
-closes nothing either. build-native/zyperos must be built (make native)."""
+"""Walk MP4's Music tabs on each handheld in the headless launcher.
+The browser remembers each tab's selection. Opening an Albums or Artists
+shortcut changes tabs in place. START and both lock chords must leave the
+browser, its selection and the stored game shelf view intact."""
 import importlib.machinery
 import importlib.util
-import json
 import os
 import shutil
-import socket
 import sqlite3
 from contextlib import closing
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,52 +37,11 @@ def module(name, path):
     return mod
 
 
-def ask(sock, line, timeout=10):
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.settimeout(timeout)
-    s.connect(str(sock))
-    s.sendall((line + '\n').encode())
-    out = b''
-    while True:
-        b = s.recv(4096)
-        if not b:
-            break
-        out += b
-    return json.loads(out.decode() or '{}')
-
-
-def tap(sock, key):
-    """One press and no repeat, however slowly the launcher draws: desk
-    mode's own tap (src/device/desk.c), down at once and let go by a timer's
-    event 40 ms on. The let-go is read at a poll after the one that read the
-    press, so the pass that read it sees the key down; and it comes long
-    before the repeat's 300 ms (src/keyrepeat.h), so no pass sees it held
-    that long. A press held instead for two drawn frames repeated on a slow
-    runner (2026-11-21, CI: a tap of Down two groups on, Right three games)"""
-    ask(sock, f'tap {key} 40')
-
-
-def until(get, ok, secs=5.0):
-    """get() again until ok(it) holds or `secs` pass (a busy computer draws
-    late); the last one got"""
-    end = time.time() + secs
-    got = get()
-    while not ok(got) and time.time() < end:
-        time.sleep(0.1)
-        got = get()
-    return got
-
-
 def view(card):
     """MP4's shelf's View as the handheld's database keeps it"""
     with closing(sqlite3.connect(card / 'userdata/zyperos.db')) as db, db:
         row = db.execute("SELECT value FROM settings WHERE key='view.MP4'").fetchone()
     return row[0] if row else 'covers'
-
-
-def settle(sock):
-    # A slow runner draws 12 frames in more than the socket's usual 10 s
-    ask(sock, 'wait-frames 12', timeout=60)
 
 
 def run(desk, rs, tmp, device):
@@ -106,50 +59,46 @@ def run(desk, rs, tmp, device):
     log = open(tmp / f'{device}.log', 'w')
     p = subprocess.Popen([str(BINARY), '--device', device], env=env, stdout=log, stderr=subprocess.STDOUT)
     try:
-        for _ in range(200):
-            if sock.exists() or p.poll() is not None:
-                break
-            time.sleep(0.05)
-        check(sock.exists(), f'{device}: the control socket is up')
-        if not sock.exists():
-            print((tmp / f'{device}.log').read_text()[-2000:])
-            return
-        settle(sock)
-        # SELECT opens MP4 from the home, as from anywhere: the Library, then
-        # its third row (Playlists, Artists, Albums), the shelf. Each press
-        # after the one before it is seen to have landed: one sent as a page
-        # opens is let go by. Its START word, Grid, only the shelf draws
         w = dw.Walk(sock, p, tmp / f'{device}.log')
-        ok = (w.up('systems') and w.step('select', 'MP4 / Library') and w.to('down', 'Albums', 'MP4 / Library') and
-              w.press('a') and dw.until(lambda: 'Grid' in w.drawn()))
-        check(ok, f'{device}: SELECT, then Albums: MP4\'s shelf ({w.state().get("screen")}, {w.state().get("focus")})')
-        settle(sock)
-        check(view(card) == 'covers', f'{device}: MP4 opens on Covers, as it ships')
-        for want in ('grid', 'list', 'covers', 'grid'):
-            tap(sock, 'start')
-            got = until(lambda: view(card), lambda v: v == want)
-            check(got == want, f'{device}: START let go turns it to {want.title()} ({got})')
-        # The lock's pair, both at once and START first: no turn, and
-        # MP4 still open (its SELECT closed nothing), so START turns again
-        ask(sock, 'press select+start')
-        settle(sock)
-        ask(sock, 'release select+start')
-        settle(sock)
-        check(view(card) == 'grid', f'{device}: SELECT with START turns nothing ({view(card)})')
-        ask(sock, 'press start')
-        settle(sock)
-        ask(sock, 'press select')
-        settle(sock)
-        ask(sock, 'release select')
-        ask(sock, 'release start')
-        settle(sock)
-        check(view(card) == 'grid', f'{device}: START, then SELECT joining it, turns nothing ({view(card)})')
-        tap(sock, 'start')
-        got = until(lambda: view(card), lambda v: v == 'list')
-        check(got == 'list', f'{device}: MP4 still open after the pair: START turns it on ({got})')
-        shot = tmp / f'{device}-list.png'
-        check(ask(sock, f'shot {shot}').get('ok') and shot.is_file(), f'{device}: the List drawn')
-        ask(sock, 'quit')
+        albums, artists, library = 'MP4 / Music / Albums', 'MP4 / Music / Artists', 'MP4 / Music'
+        ok = (w.up('systems') and dw.to_mp4_category(sock, 'Music') and w.at(library, 'Playlists') and
+              w.to('down', 'Albums', library) and w.step('a', albums, 'First Light'))
+        check(ok, f'{device}: Music opens the album browser with First Light selected ({w.state()})')
+        if not ok:
+            return
+        original = view(card)
+        check(original == 'covers', f'{device}: the default shelf view is Covers')
+        ok = (w.step('right', albums, 'Night Drive') and w.step('r1', artists, 'Demo Library') and
+              w.step('l1', albums, 'Night Drive') and w.step('right', albums, 'Quiet Hours') and
+              w.step('right', albums, 'First Light') and w.step('left', albums, 'Quiet Hours'))
+        check(ok, f'{device}: the album row wraps both ways and keeps its cursor across tabs ({w.state()})')
+        ok = (ok and w.step('up', library, 'Playlists') and w.step('down', library, 'Artists') and
+              w.step('a', artists, 'Demo Library') and w.step('down', library, 'Playlists') and
+              w.to('down', 'Albums', library) and w.step('a', albums, 'Quiet Hours'))
+        check(ok, f'{device}: library shortcuts switch tabs and keep the album selection ({w.state()})')
+        if not ok:
+            return
+
+        def unchanged():
+            return w.at(albums, 'Quiet Hours') and view(card) == original
+
+        check(w.press('start') and unchanged(), f'{device}: START leaves the album and shelf view unchanged')
+        check(w.press('select+start') and unchanged(), f'{device}: SELECT with START changes nothing')
+        dw.ask(sock, 'press start')
+        held = dw.until(lambda: 'start' in w.state().get('held', []))
+        dw.ask(sock, 'press select')
+        joined = dw.until(lambda: {'start', 'select'} <= set(w.state().get('held', [])))
+        dw.ask(sock, 'release select')
+        dw.ask(sock, 'release start')
+        released = dw.until(lambda: not {'start', 'select'} & set(w.state().get('held', [])))
+        check(held and joined and released and unchanged(), f'{device}: START then SELECT changes nothing')
+        check(w.step('left', albums, 'Night Drive') and view(card) == original,
+              f'{device}: MP4 stays open and responds to the next press after the chord')
+        shot = tmp / f'{device}-albums.png'
+        check(dw.ask(sock, f'shot {shot}').get('ok') and shot.is_file(), f'{device}: the album browser draws')
+        check(w.step('b', 'MP4 / Library', 'Music') and w.step('b', 'systems') and p.poll() is None,
+              f'{device}: one Back reaches MP4 Home and the next closes it')
+        dw.ask(sock, 'quit')
         try:
             p.wait(timeout=10)
         except subprocess.TimeoutExpired:
@@ -180,7 +129,7 @@ def main():
     if fails:
         print(f'check-mp4views: {len(fails)} failed (logs in {tmp})')
         return 1
-    print('ok: START turns MP4\'s shelf Covers, Grid, List and round, and the lock\'s pair turns nothing')
+    print('ok: Music tabs keep their selection and lock chords leave the album browser open')
     return 0
 
 

@@ -36,8 +36,12 @@
 #                with prboom.wad, the engine's own data, compiled into the core
 #                (src/d_main.c at the pin), so no file of it goes in Bios/.
 #                Patched: prboom-turn-speed.patch, the d-pad's turn at the
-#                original game's keyboard speed rather than half of it, and
-#                prboom-sticks.patch, the two sticks in the classic layout.
+#                original game's keyboard speed rather than half of it,
+#                prboom-sticks.patch, the two sticks in the classic layout,
+#                prboom-draw-tables.patch, the drawing tables freed when a
+#                game ends, and prboom-state-title.patch, a level's save
+#                state that the title no longer covers (mk/prboom-check.sh
+#                checks these two).
 #   snes9x       SNES (libretro's Snes9x 1.63, its libretro/ folder), the
 #                second core of the SNES shelf beside snes9x2010, which
 #                stays the default (config/systems.cfg). C++, as gambatte,
@@ -57,7 +61,39 @@
 #                which stays the default (config/systems.cfg): Mednafen's
 #                pce_fast with the SuperGrafx, which Beetle PCE Fast lacks.
 #                The commit ROCKNIX pins, the same source sha256. C++, its
-#                CHD reader libretro-common's own. Not patched, so no stamp.
+#                CHD reader libretro-common's own. Patched:
+#                mednafen_supergrafx-second-game.patch, the second game in
+#                one run of the core, which crashed at its first sound.
+#   genesis_plus_gx  Genesis, Master System, Game Gear and SG-1000 (Genesis
+#                Plus GX), the commit the buildbot's build of 2026-11-16 was
+#                pinned at (b9c2316), for two fixes since the build before it:
+#                29ba0a8, the 68k's VRAM reads in Mode 4, and f726723, 68k
+#                delays on Z80 accesses to its bus reverted (Soldiers of
+#                Fortune's title screen, Animaniacs' intro).
+#                Patched: genesis_plus_gx-load-tiles.patch, the picture after
+#                a state is loaded in Game Gear and Mark III mode, one flat
+#                color without it, and genesis_plus_gx-version.patch, the
+#                version the buildbot's says, so the states it wrote load.
+#                mk/genesis_plus_gx-check.sh holds the build to its picture.
+#   genesis_plus_gx_beehive  Genesis Plus GX with Beehive packs (.hive), for
+#                the Genesis and the Sega CD (moroboshi69/
+#                genesis-plus-gx-beehive). Patched:
+#                genesis_plus_gx_beehive-disc-save.patch, a Sega CD disc's
+#                save given to Diatom as PicoDrive gives it, one a game,
+#                where it kept one of its own for a whole region; and
+#                genesis_plus_gx_beehive-no-cart.patch, its backup RAM
+#                cartridge set to Disabled, as src/coreopts.c sets it, no
+#                cartridge, where RAM no file kept was left in its place.
+#   mednafen_supergrafx_beehive  Beetle SuperGrafx with Beehive packs (.hive), for
+#                PC Engine CD games (moroboshi69/beetle-supergrafx-beehive, on
+#                the commit above): the shelf's third core. Patched:
+#                mednafen_supergrafx_beehive-last-track.patch, a sector after
+#                the last track's end a gap of that track, where on a disc of
+#                99 tracks it read past the tracks; and
+#                mednafen_supergrafx_beehive-second-game.patch, the second
+#                game in one run of the core, which crashed at its first
+#                sound; and mednafen_supergrafx_beehive-damaged-pack.patch,
+#                a pack it cannot read refused, which ended the program.
 #
 # A core's patches are mk/patches/<core>-*.patch, applied in name order to the
 # unpacked source; a core built with any gets its stamp (mk/core-stamp.sh), so
@@ -74,7 +110,8 @@
 #        mk/build-small-cores.sh --missing [work dir]
 # With core names after the work dir, only those are built. --missing builds
 # the ones config/systems.cfg names that the vendor folder does not have yet,
-# and when it has them all it is done at once, Docker never started:
+# with the packer (mk/build-beehive.sh) and the Saturn's Beehive core
+# (mk/build-yabasanshiro-beehive.sh) among them, and when it has them all it is done at once, Docker never started:
 # tools/release.sh, tools/px2-payload.sh and plastron's card builds run it
 # first, so a core added here reaches every machine that makes a card with no
 # step to remember (gambatte, in 1.0.7). The cores go into ZYPEROS_VENDOR's
@@ -91,20 +128,33 @@ ONLY=" $* "
 # name | repository | commit | source sha256 | core sha256 | folder the
 # Makefile is in (. for the top) | make arguments
 CORES='
+genesis_plus_gx|libretro/Genesis-Plus-GX|b9c2316441978d4015ba30e9a95d9b0e6f8ee981|3b0bc557a33239fd8c1fad9faf4a509858e3ea6afe7711a35c3c3f4b24425d8e|ea6023c4f9050f92ba5c7f007449a9bf8e4d470d6b8631a6ce5034cca7ba89c7|.|-f Makefile.libretro
 mednafen_vb|libretro/beetle-vb-libretro|d5ae54c8e23b573a3b34e888b2d48a588027e92c|ccbed557d3f316c9123f81d1ca5357c5f12100bad6aea3326caefca2a1c08189|2c9234c534126af7d35a276773339079c335a8cf8f67df176e0d46442d4f550a|.|HAVE_OPENGL=0 HAVE_GLES=0 GIT_VERSION=d5ae54c
 vecx|libretro/libretro-vecx|dccff5402a16d1ea7c112095a8e42632bf149506|684808db7e9d3a81647e25e8a7e34df3e0f62ed317df578143055c6536d23a32|cc8dfcab7c79929414f46a2f067729f42d7fbe88ed079c4bf95dfedbedf3b0fa|.|HAS_GPU=0 GIT_VERSION=dccff54 -f Makefile.libretro
 gearcoleco|drhelius/Gearcoleco|063fa52151581b356f466905c74a79f9df8d19d7|00c6e98f504141961aec63bb26c3e8f21533b65f5c91eb489e8565d5856a8baa|4028827a2c9160fbbc5589badc3e4a1acd95dbe60b61a9802a410072b23b5699|platforms/libretro|GIT_VERSION=063fa52
 gambatte|libretro/gambatte-libretro|77f2567d718b8973d02caa2daa8dce4953faf811|45e63bc79390093b78de025172ea289ded139f4ecf1e8072242f34d7dd540338|5ccc7507884f5521bafa9178362ca72ec05108a94ec517f0904983db161da1b8|.|GIT_VERSION=77f2567
-prboom|libretro/libretro-prboom|4849268e7342494193f2bbf2d0128a751cf58da7|36a069cf09053388d719e2694a509cb8d2d152137b66adbef8fccba8373f8879|94aed9e00862fc6c51f7228856db63915ae1abbbcf9b545370d0a6c0dae432f8|.|GIT_VERSION=4849268
+prboom|libretro/libretro-prboom|4849268e7342494193f2bbf2d0128a751cf58da7|36a069cf09053388d719e2694a509cb8d2d152137b66adbef8fccba8373f8879|0d552bca1d1d41ffaeb8e2cd8de078f9f69fb22d9a69328df6907956fc6eb419|.|GIT_VERSION=4849268
 snes9x|libretro/snes9x|204ea1c0b851f960cbf223075eb1c25641cb483c|506b07a775401f9357258fdae0fb0638a6e0f82093657d294aa51c046dcee67c|a7a6434d1de91d01725b320f992dac49a1501169ff7dbe6cae56177bb9efeaa4|libretro|GIT_VERSION=204ea1c
 gpsp|libretro/gpsp|5819380c2ffb0900219d700a382ee68c464ebb99|1dfc919966cd58ce1d8f2580041d9bffe2e313d9442260c713ed0286a048a733|35a4971dd3c9685eae2018b688371dc343674b9a4597a87fc60bd92017d9fbea|.|platform=arm64 GIT_VERSION=5819380
-mednafen_supergrafx|libretro/beetle-supergrafx-libretro|9c11dcd213a79d57d2c86313971631af801f2cdc|7fbe720bd6173bac54e76b1f772b11179a3c5aae0f2d6e14f040df71311e2976|68913c2fbdc8f5ec6120185774a9fb1dc7b7d08002a328d85992c75832ba7c0f|.|GIT_VERSION=9c11dcd
+mednafen_supergrafx|libretro/beetle-supergrafx-libretro|9c11dcd213a79d57d2c86313971631af801f2cdc|7fbe720bd6173bac54e76b1f772b11179a3c5aae0f2d6e14f040df71311e2976|be2bbc6cb991d87739e0cbe3005621b5a96cea6d206060f0baf7173bb14d0d70|.|GIT_VERSION=9c11dcd
+snes9x_beehive|moroboshi69/snes9x-beehive|7b319758be75fddef27b2c3c07baaa4d6957e01a|89d8041b150e4bb5717c66b96b81e6853e39bd7db1bfb8289baa64cf4127b40e|899c9e0146005e87ad99e395606c065fa939608e4b2d66cf3b3207380713f6a4|libretro|GIT_VERSION=7b31975
+genesis_plus_gx_beehive|moroboshi69/genesis-plus-gx-beehive|8ffea7cdfc3b5c4436860cdd39a4180793b32de8|97c160fce493325c19ff0cc495bd458006ce7f68cc9f77e2f99fe2eb7e8e2e0e|9fae038c59d9848866f8ecda2031cb28b8a8b2dd8028aa1700e1c9c02e4355bf|.|GIT_VERSION=8ffea7c -f Makefile.libretro
+mednafen_supergrafx_beehive|moroboshi69/beetle-supergrafx-beehive|171ecd7c02010f776794b26474b05e052bcd168d|327a19f8ef7d4f3b6574d3e3bbb8a6e00b80cac4f3dfad68f014d1aee9d26dbe|fe5e86f404dc09995ff62cdc3e44dbb7586f601e6ade774ee07d1835016fbb38|.|GIT_VERSION=171ecd7
 '
 
 if [ -n "$MISSING" ]; then
+	# beehive, the packer for the Beehive cores' .hive packs, is not a core
+	# but goes on the card beside them (mk/build-beehive.sh): every card
+	# build's --missing here brings it too
+	ZYPEROS_VENDOR="$VENDOR" sh "$ROOT/mk/build-beehive.sh" --missing
 	# the libretro cores the shelves name, as mk/payload.sh reads them
 	want=" $(awk -F'|' '$1=="sys"{n=split($4, c, ","); for (i = 1; i <= n; i++) {
 	             gsub(/^[ \t]+|[ \t]+$/,"",c[i]); print c[i] } }' "$ROOT/config/systems.cfg" | sort -u | tr '\n' ' ')"
+	# the Saturn's Beehive core has a script of its own (OpenGL ES 3), and
+	# comes with every card build as the other Beehive cores do
+	case $want in *" yabasanshiro_beehive "*)
+		ZYPEROS_VENDOR="$VENDOR" sh "$ROOT/mk/build-yabasanshiro-beehive.sh" --missing ;;
+	esac
 	ONLY=" "
 	for name in $(echo "$CORES" | cut -d'|' -f1); do
 		case $want in *" $name "*) ;; *) continue ;; esac

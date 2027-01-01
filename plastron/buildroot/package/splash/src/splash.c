@@ -26,8 +26,8 @@
  * lockup and a bar that fills as the copy lands on the card, over the loop
  * (ZyperOS's DESIGN.md 11.20, first-start.bin; see copy_ask below).
  *
- * In the theme the player chose (ZyperOS's DESIGN.md 11.21): Beard's frames
- * and line (frames-light.bin, first-start-light.bin) or Salt & Pepper's.
+ * In the theme the player chose (ZyperOS's DESIGN.md 11.21): Light's frames
+ * and line (frames-light.bin, first-start-light.bin) or Dark's.
  * For the panel it finds: an image that runs more than one panel carries
  * each other one's pictures in a folder named for its mode (the R36S's card
  * on an R36S Plus, /usr/share/splash/720x720), taken when the panel comes up
@@ -76,6 +76,12 @@
  * panel shows this buffer and not at all while it shows anything else, and
  * drawn once the screen has been up 5 s in a row, so a quick start shows
  * nothing new (portout.h, out_tick below; ZyperOS's DESIGN.md 11.11).
+ *
+ * With SPLASH_DREW=FILE3 it makes FILE3, empty, once something else has been
+ * on the panel for a minute in all, the in-game menu not counted: a port that
+ * was there to be played, whatever it draws with. A picture that a port shows
+ * for a few seconds before the game is not one (drew.h; launch.sh's
+ * PORT_VK_DREW).
  */
 #define _GNU_SOURCE             /* nftw */
 #include <dirent.h>
@@ -100,17 +106,19 @@
 #include "drmcard.h"
 #include "bright.h"
 #include "closedpic.h"
+#include "drew.h"
 #include "paneldir.h"
 #include "portout.h"
 #include "slowio.h"
 #include "zytheme.h"
 
 #define COPY_ASK   "/tmp/splash-copy"
+#define STARTER_DIR "/run/starter"
 /* The start's word that the card can't start: a TrimUI handheld's init
  * (init.d/smartpros) writes it when the card lacks its closed files */
 #define NO_START   "/tmp/zyperos-no-start"
 #define BACKGROUND 0xff111310   /* the Brick's boot screen, if there are no frames */
-#define GROUND_LIGHT 0xffe6e4da /* Beard's ground, ZyperOS's DESIGN.md 3.1 */
+#define GROUND_LIGHT 0xffe6e4da /* Light's ground, ZyperOS's DESIGN.md 3.1 */
 
 static volatile sig_atomic_t stop;
 
@@ -358,6 +366,9 @@ static int copy_start(void)
 	copy.written0 = copy_written();
 	copy_sum = 0;
 	nftw(source, copy_add, 16, FTW_PHYS);
+	/* A new card's free games go with it, mounted here by zyperos.init before
+	 * it asked (its STARTER); no such folder on any other copy */
+	if (!update) nftw(STARTER_DIR, copy_add, 16, FTW_PHYS);
 	copy.total = copy_sum;
 	if (!copy.total) return -1;
 
@@ -446,10 +457,10 @@ static void flip_done(int fd, unsigned seq, unsigned sec, unsigned usec, void *d
 static int still(const char *path);
 
 /*
- * Beard (1) or Salt & Pepper (0), as the launcher would pick it: zytheme is
+ * Light (1) or Dark (0), as the launcher would pick it: zytheme is
  * the Appearance setting's word (ZyperOS's src/theme.h), anything else and
- * nothing at all Beard, the launcher's default, which is also what a card
- * with no choice yet starts in. Auto is Salt & Pepper in the Night Hours its
+ * nothing at all Light, the launcher's default, which is also what a card
+ * with no choice yet starts in. Auto is Dark in the Night Hours its
  * word carries (auto-1260-420: 21:00 to 7:00; a 1.0.5 launcher's plain auto,
  * 19:00 to 7:00), local time in zyzone (the clock's zone; the kernel set the
  * clock from the RTC, which keeps UTC), as theme_resolve_min has it
@@ -600,7 +611,7 @@ static void slow_tick(uint32_t *pixels, double now, int light, int copying)
 		slow_run_init(&slow, turned ? frame_h : frame_w, turned ? frame_w : frame_h, frame_w, turned,
 		              light ? 0xffe6e4da : 0xff111310, light ? 0xff3d403e : 0xffc3c3ba,
 		              light ? 0xff5a5d5a : 0xff969998);
-		/* The card's check's bar in Beard's track and accent-ink */
+		/* The card's check's bar in Light's track and accent-ink */
 		if (light) {
 			slow.track = 0xffcfcdc2;
 			slow.fill = 0xff476b00;
@@ -663,7 +674,7 @@ int main(int argc, char **argv)
 	log_to_kernel("splash: started\n");
 
 	light = light_ground = theme_light(why, sizeof why);
-	snprintf(line0, sizeof(line0), "splash: %s (%s)%s\n", light_ground ? "Beard" : "Salt & Pepper",
+	snprintf(line0, sizeof(line0), "splash: %s (%s)%s\n", light_ground ? "Light" : "Dark",
 		 why, charging ? ", a charger's start: the ground only" : "");
 	log_to_kernel(line0);
 
@@ -694,7 +705,7 @@ int main(int argc, char **argv)
 	/* This panel's pictures: the folder named for its mode where the image
 	 * runs more than one panel (the R36S's card on an R36S Plus,
 	 * /usr/share/splash/720x720), the top's otherwise; the theme's frames
-	 * there, Salt & Pepper's where it has no Beard's (src/paneldir.h) */
+	 * there, Dark's where it has no Light's (src/paneldir.h) */
 	{
 		char dir[128], at[320];
 
@@ -1058,7 +1069,14 @@ static int still(const char *path)
 	}
 	fclose(f);
 	if (drmModeSetCrtc(fd, crtc, b.fb, 0, 0, &conn->connector_id, 1, &mode)) return 1;
-	drmDropMaster(fd);
+	if (drmDropMaster(fd)) return 1;
+	/* launch.sh must not count any of our card opens as the port's.
+	 * On failure exit closes the pipe instead, also before the start. */
+	const char *ready = getenv("SPLASH_READY_FD");
+	if (ready && !strcmp(ready, "3")) {
+		if (write(3, "ready\n", 6) != 6) return 1;
+		close(3);
+	}
 	log_to_kernel("splash: holding a port's loading screen\n");
 	/* After a minute, the same screen saying how to leave, when launch.sh
 	 * gave one (see the top of the file): read whole first, so a short file
@@ -1085,12 +1103,14 @@ static int still(const char *path)
 	double due = since_boot() + wait;
 	int ours = 1;
 
-	while (pic || out.on) {
+	drew_open(since_boot());
+	while (pic || out.on || drew.file) {
 		/* Until the picture after a minute is due, a look at the output a
-		 * few times a second; with no output, the whole wait at once */
-		if (out.on) {
+		 * few times a second, and at whose picture is up; with neither,
+		 * the whole wait at once */
+		if (out.on || drew.file) {
 			double left = pic ? due - since_boot() : 1e9;
-			double tick = (ours ? OUT_TICK_MS : OUT_AWAY_MS) / 1e3;
+			double tick = (out.on && ours ? OUT_TICK_MS : OUT_AWAY_MS) / 1e3;
 
 			if (left > tick) left = tick;
 			if (left > 0) {
@@ -1100,7 +1120,7 @@ static int still(const char *path)
 		} else {
 			while (wait) wait = sleep(wait);
 		}
-		if (pic && (!out.on || since_boot() >= due)) {
+		if (pic && ((!out.on && !drew.file) || since_boot() >= due)) {
 			drmModeCrtc *c;
 
 			/* The line as it is now goes in with it, so the swap shows no
@@ -1136,6 +1156,7 @@ static int still(const char *path)
 			pic = NULL;
 		}
 		if (out.on) ours = out_tick(fd, crtc, &b, pitch);
+		if (drew.file) drew_tick(since_boot(), fd, crtc, b.fb);
 	}
 	/* The picture lasts as long as the buffer: stay until launch.sh says */
 	for (;;)

@@ -49,6 +49,42 @@ Cloudflare's Email Service. Its look is the site's: `public/board/board.css`
 carries the tokens `make design` writes (`design/tools/designdef.py`), and
 `tools/gen-header.mjs` copies the site's header and list of handhelds in.
 
+## When an item takes a vote
+
+`src/vote-rule.js` has the rule once, for the pages, the steps and, as SQL, the
+database. A vote says what comes next, so an idea takes one while nobody has
+chosen it: no version has it and nobody works on it. After that its button is
+Follow, then Test this, and its votes stand in words. No vote is ever taken away.
+A late one, from a page that was open before, does not count; its person follows the
+item while it is on its way, and one line says so.
+
+A bug is not voted on. "Same here" is a row of `votes` too, with the handheld its
+person has it on (`votes.handheld`, migration 0055; empty on the rows from before),
+and stays open while the bug is worked on. `requests.same_on` has the handhelds of
+the votes that count, kept by a trigger, so the page reads no vote.
+
+Vote and Follow without an account go to the sign-in. What was pressed is in the
+cookie `zb_want` for half an hour: only the Board's own form sets it, only the
+sign-in page that names the item keeps it, and the next page after the sign-in does
+it. Anyone whose votes count can say "Still broken"; a young account follows first.
+Its pull requests are then a part of the item only. "The fix is good" in Manage gives
+the links of the last time back.
+
+## The next test version's road
+
+The version's page and the first page show how far the next test version is.
+`publicRoad` in `src/road.js` makes it when the alarms are written, from what they
+have read, into one row of `settings` (`road`): the step, two counts, the numbers of
+items and merged pull requests. That row is public, so it has no machine, job,
+handheld or title in it. With no row the pages are as they were before.
+
+- Work ends when the version's pull request is there, titled `1.1.3-rc.3: ...`.
+  Checks ends when it is merged. While a second one is open it is Checks again.
+- Build and Testing on handhelds need the machine's report to say `release`:
+  `{ version, done: [[device, at]], tried: [{ device, ok, at }] }`. With no such
+  report the page stays at Build and names both.
+- Release is GitHub's: a version that is out keeps the road for a day.
+
 ## How a text is drawn
 
 A post and a comment are kept as they were typed. `public/board/richtext.js` draws one
@@ -182,6 +218,22 @@ it merges the post when it is sure (Undo puts it back on the board), and says so
 on that maintainer's bell when it is not. A post for a new handheld game console
 is accepted, one item a model, so people can vote.
 
+A maintainer's tool can write in ZyperBot's name: `post` and `comment` take
+`as: "zyperbot"` (`src/mcp/writes.js`), for words that are the Board's and not
+one person's. Nobody else can, and `for` and `as` do not go together. It waits
+as a draft for that maintainer's OK, whose line says **Goes out as: ZyperBot**.
+
+- A post goes on the board as Accepted, with no vote and no follower, and ZyperBot
+  reads it as a maintainer's own, above. When it may be on the Board already, the
+  bell of the maintainer who wrote it says so.
+- A comment is heard by the people who hear a maintainer's, and it answers no ask.
+- In public the author is ZyperBot. A maintainer reads in the item's history who
+  wrote it, and with which tool, also of a comment that is hidden now. The approved
+  draft says so, and the timer keeps it when other finished drafts go after 90 days
+  (`AS_BOT` in `src/history.js`).
+- ZyperBot gets no bones, no rank, no toy and no notice (`BOT_ID` in `src/db.js`),
+  and there is no reporter to ask: `ask_reporter` says so and changes nothing.
+
 From a new post to its row in the Control Room (For you, below):
 
 1. The post is translated (as before) and waits for ZyperBot. It has no
@@ -241,6 +293,45 @@ drafts). It sends only the post's title, text and fields, the reporter's own
 comments after its ask, and the Board's index and nearest items: never logs,
 pictures, videos or who posted (only that a maintainer did, when so).
 
+**Test reports.** ZyperBot also checks the test reports that wait for a check
+(`src/reports-bot.js`): the sent ones whose logs do not name the version, for the logs of
+the others prove them. The timer reads two of them a tick, the oldest first, each once and
+alone, after the posts. ZyperBot says `real`, `not_real` or `unsure`, how sure it is, and
+why in one line (`report_reviews`). A report with no note and no logs, from a tester with
+no proved report, is never counted, whatever the answer says: the code holds that.
+
+- **Real, and as sure as `ZYPERBOT_CONFIDENCE` asks**: ZyperBot counts the report itself,
+  in its own name, and its bones count at once, as from a maintainer's **Count its bones**.
+  They are not held for the Undo window, as a post's are: they would miss the season's end.
+  The open Triage station lists it for 7 days with an **Undo**, which puts the bones, the
+  rank and the report back as they were.
+- **It proves nothing for a rank.** A rank that asks for a test report with logs
+  (Tracker and up) waits for logs that name the version, a fixed bug, or a person: a
+  maintainer who agrees with ZyperBot presses **Undo**, then **Count its bones**. When its
+  bones raise somebody who had such a proof before, the rank and its Discord role come at
+  once, and the line in #general after the 7 days (`shouts.not_before`). An Undo before a
+  line went out takes the line away too, also after a person's count.
+- **Anything else** is a row for the coordinator, with ZyperBot's line. ZyperBot turns no
+  report down itself. It does not read a report again after an Undo, a person's or its own.
+
+The row in `report_reviews` is there before a call goes out, so two ticks at once ask once,
+and a call that was cut short counts for the day; it is asked again after 15 minutes, three
+times in all. The answer is kept before it is carried out, and the count of a report and of
+its bones is one transaction, so the next tick ends what a stop left open, with no new
+call. A call ends after 60 seconds, and none begins in a tick that is 5 minutes old (the
+posts got no answer then), so the timer's other jobs keep their time.
+
+A report is no row while it waits for ZyperBot, for `ZYPERBOT_WAIT_MAX` minutes at most;
+with ZyperBot off it is one at once. Reports count toward `ZYPERBOT_DAILY`, and take half
+of it at most. Claude gets the version, the handheld and its board, whether logs came with
+it, the minutes from the first answer to the sending, the tests with their answers and
+notes, and how many other reports of that tester were proved or turned down (without the
+ones that ZyperBot counted): never the logs, and never who the tester is.
+
+Who answered a report, with which tool and when is on its page for the maintainers, and in
+the MCP's `test_reports`. The tool `check_report` (maintainers) gives the same three
+answers as the page: `count`, `not_a_test` and `undo`. Nobody checks their own report.
+
 Use a key for the Board alone, in a Claude Console workspace of its own with
 a monthly spend limit, so a key that leaks costs no more than that limit and
 is revoked without touching anything else. The key lives only in the Worker's
@@ -251,13 +342,16 @@ output tokens; what a day may cost, by `ZYPERBOT_DAILY`.
 
 Without the key it is off, and every post is a row as before. When
 the API refuses the key or the model, the Control Room's alarm **ZyperBot is
-stopped** says so, and it tries again each tick.
+stopped** says so, and it tries again each tick. When the reads of the last 24
+hours are used, the alarm is a warning, **ZyperBot used its reads**: it goes on by
+itself when the oldest of them is a day old.
 `wrangler.toml` sets:
 
 - `ZYPERBOT_CONFIDENCE`: how sure ZyperBot must be to take a step itself
   (`high`; `medium` lets more through); below it, the post is a maintainer's.
-- `ZYPERBOT_DAILY`: reviews and failed tries in 24 hours at most (40; `"0"`
-  turns it off); a post stops being tried after 3 calls with no answer.
+- `ZYPERBOT_DAILY`: reviews and failed tries in 24 hours at most, of posts and
+  test reports together (100; `"0"` turns it off); a post or a report stops
+  being tried after 3 calls with no answer.
 - `ZYPERBOT_BATCH_SIZE` (5) and `ZYPERBOT_BATCH_WAIT` (120 minutes): when a
   batch goes. At about 20 posts a day, about 4 batches, and a post reaches a
   maintainer about 2 hours 15 minutes after it came in, at most.
@@ -274,6 +368,232 @@ search, for a review by hand. What the last week cost:
 
 ```sh
 npx wrangler d1 execute board --remote --command "SELECT COUNT(*) AS reviews, SUM(cost_micro) / 1e6 AS dollars, AVG(cost_micro) / 1e6 AS per_post FROM bot_reviews WHERE created_at > (unixepoch() - 7 * 86400) * 1000"
+```
+
+## Apps, the Board's side of the app store
+
+The store's catalog is a repository of its own (`ZyperOS-Apps`), where each
+pull request sends one app ([docs/apps.md](../docs/apps.md), "The catalog").
+Every decision about an app is made and kept here (`src/apps.js`), and the
+catalog follows: the Board sets the required status `board/decision` on a
+pull request's last commit, and writes `stops.txt`, `left.txt` and an
+entry's `board` line on its `main`.
+
+**It is off.** Until `APPS = "on"` is in `wrangler.toml`, no route of it
+answers, the timer does nothing for it, no page shows an app, and a
+maintainer's tools have none of its tools. The migration only adds tables, and
+with the setting off none of them is read, so a deploy that comes before the
+migration breaks no page.
+
+How one version of an app goes, with the setting on:
+
+1. **In.** The catalog's webhook (`/board/hooks/apps`, `src/apps-hook.js`)
+   tells of a pull request and of the status `checks` on a commit. A
+   delivery only says where to look: the Board keeps a number, a commit and
+   an account's number from it, never a title or a text, and asks GitHub
+   itself for everything a decision rests on.
+2. **What it decides on, and nothing else.** A pull request that changes one
+   `apps/<id>/app.txt` and no other file (GitHub's list of its files, whole:
+   the pull request's own count must be the number listed); whose last
+   commit has the commit status `checks`, green, set by GitHub Actions' own
+   account, by its login, its kind and its number (`APPS_ACTIONS_BOT_ID`;
+   the catalog sets the status from `main`; a job named `checks` is a check
+   run, which a pull request can bring, and is never asked for); and whose
+   report, read only from the run that status points to, is of this app and
+   of the source's commit the entry names, with `passed` worked out from its
+   checks. Anything else (two files, another account's status, an answer
+   that lacks a field, a report that does not read) is no decision: never a
+   yes. A report that cannot be trusted is a maintainer's row, and cannot be
+   approved.
+3. **The item.** When the checks first pass, the app gets its item, in its
+   sender's name (the Board person with the GitHub account that sent it, or
+   theirs at their first sign-in), on the board at once. Its page shows the
+   report's facts: what it is, its size, what it asks for and why, the
+   pictures, the source and what changed. A new version is a comment in the
+   same item. The Apps area (`/board/apps`) lists every app with its state.
+4. **ZyperBot** reads the report's facts and a summary of the source's
+   changes on the next timer tick (`src/apps-bot.js`), with the model, the
+   key and the day's share its review of posts has. Its whole answer is
+   `clear` or `flag`, with reasons from a fixed list. The Board adds the
+   reasons it finds by itself in the report. One reason from either, and it
+   is a maintainer's. The internet for the first time, the whole card
+   (`asks card`, in every version, new or not) and a process start always
+   are, whatever ZyperBot answers: words in a submission can talk it into a
+   clear, and a clear alone approves none of those. With no key, every
+   version is a maintainer's.
+5. **Owner approval.** The store owner approves each new app and each
+   update on the Board. A clear review has no deadline. Both clear and
+   flagged reviews appear in the Control Room. Old deadlines have no
+   effect. The next scheduled pass clears them.
+
+   The Board requires a signed-in maintainer with the linked GitHub
+   account number in `APPS_OWNER_GITHUB_ID`. Use the Approve button on
+   the item or in the Control Room. The browser must send
+   `Sec-Fetch-Mode: navigate` and `Sec-Fetch-User: ?1` with the form.
+   A tool cannot use this button through the Board API.
+
+   The decision names the app, pull request, sender, head, source commit,
+   build, report and latest decision on the page. The Board checks the
+   session, the report and the pull request again before success and
+   before merge. It sends GitHub the reviewed head for the squash merge.
+   A new report or hold stops the merge. A failed merge requires a new
+   decision. The Board requests a pending status on the original commit.
+   Confirm that GitHub took this change if the connection failed.
+
+6. **Moderation.** Maintainers can refuse a version with a reason, hold
+   it or set aside reports. A new commit, closure or new pull request
+   does not remove open reports, holds or refusals. Only a decision
+   that covers those entries can close them. Setting a flag aside gives
+   no approval.
+7. **Report this app** opens the bug form with the app ID. A new report
+   flags the app for review.
+8. **Stop**, on the item: a reason in one line and a build: the one typed,
+   or the one in the store as the page showed it (a tool names it). A page
+   that shows another build than the store has now is old, and is refused.
+   A build that is merged and on its way to the store counts as the store's
+   here, and the form says so.
+   A build below the store's leaves the store's build running, so it needs
+   its own tick, and the answer says so. A stop never lowers a stop that
+   is there: only Undo does. The Board commits the app's line to the catalog's
+   `stops.txt`, which publishes a new list at once; the item says Stopped
+   and why, and its maker and followers hear. Undo takes the line out.
+   **Leaving** is the same for `left.txt`: a maintainer's step, the maker's
+   own on the item, or the merge of a pull request that deletes the entry.
+
+Every one of these is a row of `app_decisions`: who or what (the Board's own
+rules, ZyperBot, a maintainer, the maker, a report), when, what, why, and who
+undid it. An app's item lists them.
+
+**Whose an id is.** An id is its maker's from the day a version of it is
+published: the maker is the account whose pull request was merged and
+published first, as that pull request's row kept it at the merge. A version
+that is merged and not in the store yet holds the id: no other pull request
+takes the record in that time, and the ones that waited are judged again
+after the publish. Until an app is in the store its id is only lent to the
+sender of the version being decided. A pull request that stands there with no report that passed
+holds no id, and an app that was never in the store gives the id up when it
+is taken back or refused. For an app in the store, a version from another
+account is a maintainer's, and the maker's own does not wait behind it.
+
+**The sender and the source's owner.** Whoever's pull request is published
+becomes an app's maker, so the sender has to be the account the source's
+address names as its owner on GitHub (any case). A version from any other
+account (a member of the organization that owns the repository, a source
+kept on another host, someone else's repository) is a maintainer's, every
+time, until a maintainer approved a version of that app from that account
+and from that source, and it was merged: the approval's row names the
+account, the merged pull request's row names the source that went out, and
+the account's next version from the same source finds both. Another
+repository from the same account is looked at again.
+
+**One head per pull request.** A commit status applies to the commit.
+The Board requires one open pull request to main for the reviewed head.
+A second pull request at that commit prevents approval. An incomplete
+list of open pull requests also prevents approval.
+
+**One step at a time.** The merge of what was approved, a stop, a leave and
+an Undo each take the app's record first, in one statement, and give it
+back on every way out. The merge's own statement says what the yes was for
+(approved, that pull request at that commit, nothing a person left
+unanswered), so a stop or an Undo that came since the yes is seen, and it
+is kept until the pull request's row says merged. An Undo reads the app,
+its pull request and the newest decision again once it holds the record.
+While one step holds the app another answers "try again" and writes
+nothing; a step that never came back holds it for a minute at most.
+
+**A delivery that never came.** On the timer the Board reads the catalog's
+open pull requests (the 50 last changed) and takes any whose commit or whose
+`checks` it has not seen, a close it did not hear of, and the last publish
+run's end while a merged version waits for one: each the way its delivery
+would have gone, with the same questions to GitHub, and a bounded number of
+them a pass.
+
+A trusted pending status stays in the review queue. The scheduled read also
+checks older open rows that recorded no result. A lost status response can
+leave a successful status on GitHub. For the same open head, the Board can
+withdraw a stale success or an unanswered status with a pending status.
+It never repeats the approval or merge.
+
+The Board keeps the build of every merge, with or without an owner decision.
+The catalog publishes what is on its main, so Stop has to know that build.
+When the record holds no report of the merged commit, the Board takes a newer
+build from the public `built.txt` after the next publish run. This gives no
+approval, no maker and no notice. After a merge request with a lost answer,
+the Board asks GitHub how the pull request ended. A merge at the reviewed
+commit keeps the approval.
+
+A successful publish run starts a check of the catalog release's public
+`built.txt`. The app ID, build, source commit, pack digest and API level
+must match the owner decision. A missing entry leaves the version waiting.
+This check concerns the Board's publication notice. The handheld still
+checks its signed list and the pack itself.
+
+Tools can list reviews with `app_decisions` and draft refusals with
+`app_refuse`. They cannot approve apps. With publication off, the Board
+hides Stop, removal of a published app, Undo of either step and `app_stop`.
+A maker can still close an open submission. Reviewers can still refuse
+an update or hold it.
+
+What a deploy with Apps on needs, once:
+
+1. **The migration** `0041_apps.sql`: the tables `apps`, `app_pulls` and
+   `app_decisions`, and nothing else. To take it back: turn the setting
+   off, then `DROP TABLE app_decisions; DROP TABLE app_pulls; DROP TABLE
+   apps;` (the items made for apps stay, as plain items).
+2. **The Board's GitHub App**, installed on the catalog's repository alone,
+   with these repository permissions: Commit statuses read and write (it
+   sets `board/decision` and reads `checks`), Contents read and write
+   (`stops.txt`, `left.txt`, the `board` line, the merge), Pull requests
+   read and write (the merge), Actions read (the report's artifact),
+   Metadata read. Its id goes in
+   `APPS_APP_ID` and its installation's in `APPS_APP_INSTALLATION` (both in
+   `wrangler.toml`); its private key, as PKCS#8 (`openssl pkcs8 -topk8
+   -nocrypt -in the-file-github-gave.pem`), in the secret `APPS_APP_KEY`.
+   To read it back before the setting is on: `curl -s -X POST -H
+   "Authorization: Bearer $IMPORT_TOKEN" https://zyperos.com/board/admin/apps-key`
+   asks GitHub, by reading alone, for the installation by the App's own
+   proof and for the repositories a read-only token of it sees. It must
+   say `"ok": true` with the App's name, the account and the catalog as
+   the one repository; a wrong key, id or installation says why. It never
+   says the key, the proof or a token.
+   The Board makes a token for each call with only that call's rights: one
+   that reads never writes. For a try-out without the App, two fine-grained
+   tokens for that one repository do the same: `APPS_READ_TOKEN` (Actions,
+   Commit statuses, Contents, Pull requests: read) and `APPS_WRITE_TOKEN`
+   (Commit statuses, Contents and Pull requests: write).
+3. **The catalog's ruleset** (`rulesets/main.json` there): the App's id as
+   the `integration_id` of `board/decision`, so no other token's status of
+   that name counts, and the App on the bypass list, so it can write the
+   three files to `main`. A status set with a try-out token is not the
+   App's, and meets no such ruleset.
+4. **The webhook**, in the catalog's Settings > Webhooks: payload URL
+   `https://zyperos.com/board/hooks/apps`, content type JSON, a secret of
+   its own (not this repository's), and the events Pull requests, Statuses
+   and Workflow runs. The secret goes in `APPS_WEBHOOK_SECRET`.
+5. **The number of GitHub Actions' own account**, in `APPS_ACTIONS_BOT_ID`
+   in `wrangler.toml`: read it from GitHub at the deploy and set it
+   (`gh api 'users/github-actions[bot]' --jq .id`). The status `checks`
+   counts only from the account with that number, that login and the kind
+   Bot. With none set, the Board decides nothing.
+6. Confirm the owner's GitHub account number in `APPS_OWNER_GITHUB_ID`.
+   Confirm the catalog repository in `APPS_REPO`.
+   Both `APPS` and `APPS_PUBLISH` start off.
+   `APPS = "on"` enables intake, review and pending or failure statuses.
+   Rehearse with an isolated Board and catalog first.
+   `APPS_PUBLISH = "on"` also allows successful statuses, merges and
+   changes to catalog files. These include stops and withdrawals.
+   To suspend all app changes, turn both settings off.
+   This does not reverse completed merges or published releases.
+
+```sh
+npx wrangler secret put APPS_WEBHOOK_SECRET
+npx wrangler secret put APPS_APP_KEY
+```
+
+What a week of ZyperBot's app reviews cost:
+
+```sh
+npx wrangler d1 execute board --remote --command "SELECT COUNT(*) AS reviews, SUM(cost_micro) / 1e6 AS dollars FROM app_decisions WHERE by = 'zyperbot' AND created_at > (unixepoch() - 7 * 86400) * 1000"
 ```
 
 ## Deploy
@@ -425,6 +745,11 @@ moves many items and each asks GitHub, so the work is not done in the webhook's 
    all of them in one Discord message or email. On the bell the release is one line, with
    its items under it.
 
+A release has a pull request when its tag has the merge, or the pull request's own last
+commit as GitHub kept it at the merge (`has` in `src/github.js`): a release candidate's tag
+can be on that commit, with the merge into `main` beside it. One that is not merged never
+counts.
+
 An item that GitHub does not answer for is tried on 3 ticks, after the others. Then it is
 left to a person, and the Release station names it. Redeliver, on GitHub, has those tried
 again, and changes nothing else: the same event twice, a tick cut short anywhere, two
@@ -574,6 +899,15 @@ logs, 50 in all), the person's day, and what is in an archive. A log is kept as 
 sent it, the developers on the item's approved claim and maintainers. The comment says
 only how many came with it, and a hidden comment leaves its log under Logs.
 
+The form of a new post has the same button (`filesField` in `src/pages/new.js`). Its files
+are not part of the form: the page's script sends the post first, reads its number
+from the answer (`x-zb-async`), then sends each file to `/board/:id/media` or `/board/:id/logs`,
+as the item's page does, so they have the same limits, checks and private logs. The page
+stays until all is there: after a refusal, "Is it one of these?" or an ended sign-in the
+files are still picked, and a file the item did not take is named. A file does not live
+through a sign-in, so a visitor signs in first; their words are kept in the browser. With
+no script the form says that files go on the next page.
+
 A maintainer can remove one log for good (`removeLog`): the file, its links and who read
 it go, the history says who did it, and its sender is told. A log's slot is one past the
 last one's, so the next upload has a place.
@@ -603,14 +937,37 @@ then on. A comment is whole or not there: a file that is refused refuses the com
 the page gives the words back. The page's script says which files are taken when they are
 picked, in the server's words.
 
+## The form's link, from the handheld and the Installer
+
+`/board/r` opens the form filled in (`shortReport` in `src/pages/new.js`). Each value is
+checked, and anything else is left out. Nothing is sent until the person presses Send.
+A handheld with no row in `site/devices.json` goes by the one whose card it runs
+(`config/handhelds`, "r36max r36s"), and `b` picks its board there.
+
+| Key | What |
+|---|---|
+| `h`, `v` | the handheld's id and the version |
+| `b`, `c`, `p` | the board's id, a clone's, or a panel's |
+| `r` | the Last Restart code (a bug) |
+| `t` | the ticket of the logs sent to `/board/tickets` (a bug) |
+| `a` | the app a bug is about |
+| `k=i` | an idea; without it, a bug |
+| `from=installer` | ZyperOS Installer made the link: the form says "Filled in from the Installer." |
+| `title`, `body` | words to start with, plain text: at most 120 and 5000 characters |
+
+The title and description are not in the address that a sign-in or the language switch
+comes back to: a sign-in keeps that address in a cookie, which holds 4 KB. The browser
+keeps them, as it keeps every post that is not sent yet, with what the person changed.
+With no script, or in another browser, the form comes back without them. "Installer:"
+alone, which is how the Installer starts its titles, is not a title yet.
+
 ## The README's live pictures
 
 The project's README shows two pictures the Board draws (`src/readme.js`),
-in the launcher's light theme (Beard) and, with `-dark`, its dark one (Salt
-& Pepper):
+in the launcher's Light theme and, with `-dark`, its Dark theme:
 
 - `/board/readme.png` and `/board/readme-dark.png` (1280 x 700): the five
-  open ideas with the most votes, then up to four items in progress or ready
+  ideas to vote on with the most votes, then up to four items in progress or ready
   to test (the newest step first) and, while there is room, the latest
   released ones.
 - `/board/readme-community.png` and `/board/readme-community-dark.png`
@@ -1029,7 +1386,7 @@ for the lane:
 | `close-<id>` | a reporter who asks to close what others share | on the row, as on the item's page |
 | `claim-<id>` | somebody who asks to work on an item whose design is agreed | on the row, as on the item's page |
 | `prlink-<number>` | a contributor's pull request with no Board item (`unlinked_prs`) | on the row: Link, Make an item, Not needed |
-| `report-<id>` | a test report without logs of its build | on the report's own page |
+| `report-<id>` | a test report without logs of its build that ZyperBot did not count, with its line | on the report's own page, or with `check_report` |
 | `publish` | the posts moved from Discord and GitHub that are not published, with their count | at `/board/control-room/drafts` |
 | `alarm-<key>` | an alarm that is on and whose last note asks them by name | by its alarm |
 
@@ -1058,17 +1415,38 @@ row. As with a decision, only the person's own browser says it or takes it back;
 (`{ pr, author, title, said_at, note, until }`). A hold goes when its pull request is
 open no more, or after 90 days.
 
+**Only mine.** The kinds `pull`, `post`, `close`, `claim`, `prlink`, `report` and
+`publish` wait for any maintainer, so each maintainer's lane has them. At the top of the
+lane a maintainer picks Everything, which is how it starts, or Only mine
+(`people.only_mine`, `migrations/0051_only_mine.sql`; `POST /board/control-room/lane`,
+from their own browser only). With Only mine such a row is in their lane only when it is
+about them: a pull request, a close ask or an ask to work on an item that they work on or
+that a waiting draft of theirs is on, a pull request that such a draft would link, a new
+post that a draft of theirs is on, a pull request that they said "Not yet" to, which
+was promised to come back, and one that another maintainer's "Not yet" counts for, which
+waits in no list of that one. The lane says how many it leaves out, and they
+count in no number of that maintainer's lane or bar. No row may be in nobody's lane: the
+pick is refused while no other maintainer has Everything, and one that was made counts no
+more when the last of those leaves, is blocked or loses the role. A role is asked again
+once a day, as its person comes by or their machine reports; one that was not asked in the
+last day is no proof, so its person does not count as another maintainer until it is, and
+an open page turns to Everything as that day ends. The stations and
+the alarms are the same for everyone. `control_room` then has `only_mine: { left_out }`.
+The pick changes nothing in `coordinator_rows`: a coordinator hears of every row that
+waits for any maintainer, for a day as always, whatever its maintainer's page shows.
+
 **With the coordinator.** A maintainer may run one long session that coordinates
 their others. Its machine names it in each report (`coordinator: { session, host,
 beat }`, the part of the same name in the script's config), and the Board remembers
 the last one a machine named. While the newest beat from the maintainer's own machines
 is at most 90 minutes old, the coordinator is on duty, and the routine rows wait with
 it first, in a fold under the others that the count leaves out: `draft`, `post`,
-`close`, `pull`, `claim`, `prlink`, `report`, `publish`, and a session that waits for an answer or stopped after a refused
+`close`, `pull`, `claim`, `prlink`, `publish`, and a session that waits for an answer or stopped after a refused
 step. The maintainer may still answer one there. These are always the maintainer's own: a
 decision, an alarm that asks them, a session that asks for a permission or shows a
 form, and the coordinator's own session. A row that waited more than a day moves up,
-and says so. With no coordinator on duty there is one list, with everything.
+and says so. With no coordinator on duty there is one list, with everything but the test
+reports: a `report` row is the coordinator's, on duty or not, and never moves up.
 `control_room` says with whom each row is (`with`: `you` or `coordinator`) and when one
 moves up (`up_at`); the read tool `coordinator_rows` gives the coordinator's rows alone,
 with `on_duty` and `on_duty_until`.
@@ -1092,7 +1470,9 @@ link to a row that is gone (`?row=post-<id>`, `item-`, `close-`, `claim-` or
 leads here, and `/board/inbox/<id>` to that post's row (`test/old-addresses.test.js`); the addresses of its forms are the same.
 
 A moderator (the Moderator role on Discord) may close, merge and hide a post and ask
-its reporter, on the item's page, and does not see the Control Room. Nobody has that
+its reporter, on the item's page, and does not see the Control Room. A hidden item and
+a draft are not there for them: merging into one answers as for a number that nothing
+has (`mergeInto` in `src/maint.js`). Nobody has that
 role today: with the first one, this role needs a view of the posts alone.
 
 **Decisions** (`src/decisions.js`, `migrations/0039_decisions.sql`,
@@ -1150,6 +1530,39 @@ What an answer may do, each rule in the statement that writes it:
    that signs in again is a new one, so a session that gives the `session` it asked with,
    through a tool of the same name, has its decisions back. One asked with no session
    cannot be given back: the session asks again and withdraws the old one.
+5. For its first ten seconds (`UNDO_MS`) an answer is the person's alone. It is stored
+   at once, so a page that closes loses nothing, but until then its session reads the
+   decision as `open`, `next` says for how long, `decision_progress` refuses, and a
+   machine's report does not have it.
+
+**An answer needs no reload** (`public/board/board.js`). As it is pressed, the row leaves
+the list, the count goes down and the step goes to the Board in the background (it goes
+to its end though the tab closes). A notification says what was answered, with Undo for
+those ten seconds; its time stands still while the pointer or the focus is on it. Three
+show at most, and one that had to go loses nothing: its row, in the fold Answered, has
+Undo until its session takes the answer. Undo, and an answer that did not go through (it
+changed meanwhile, no sign-in, no connection), put the row back open, as it was left, and
+the second one says why. The lane is then read again, unless something is being
+written in it; a page of it from before the last step is never shown (`ZB.sends`). A
+new post, a draft, a claim and a close ask go the same way with no Undo, since the
+Board tells people about them at once. "Not yet" on a pull request has Undo. Without
+the script each form works with a reload.
+
+**A reply about a contributor's pull request and that pull request are one row** while the
+reply waits for the answer, and until it went out: the decision's row, with the pull
+request's title, what it waits for, and the older of the two waits. The count has it
+once, and the alarm Contributors wait counts pull requests alone. `?row=pr-<n>` opens it.
+When the reply says which version the pull request waits for, the session gives
+`later: { after, plan }` with `ask` or `revise`: `after` is that version, and `plan` the
+one its open Board items are then planned for (left out when it has none). `ask`
+refuses a version that the Board does not have, or one that is out. The row has a third
+answer then, **Send it and put it away** (key `later`, the suggested one when the asker puts it
+first): the reply goes out as with Send it, the pull request is out of this maintainer's
+lists until `after` is out or its author does something new, however long that is, and
+`plan` is set as the session takes the answer. The hold is kept in the decision (`held`, `seen`,
+`migrations/0054_send_it_later.sql`) and counts while the answer does: Undo, a revise, a
+withdraw, or a day in which no session took it bring the pull request back, with the
+reason. After the reply went out, Undo on the pull request's row in Answered brings it back.
 
 An answered row is quiet in the fold Answered, with how far it is; an hour after it is
 done it is a line under the rows, for a day. Each step is kept in `decision_steps`, with the tool and its sign-in,

@@ -40,7 +40,9 @@ export async function limit(env, who, write) {
   return null;
 }
 
-function allowed(t, person, scope) {
+function allowed(t, person, scope, env) {
+  // A tool of a part that is turned off (Apps: src/apps.js) is not there
+  if (t.on && !t.on(env)) return false;
   if (!scope.includes(t.scope === "read" ? "board:read" : t.scope === "approve" ? "board:approve" : "board:write")) return false;
   if (t.maint && !person.roles.has("maint")) return false;
   if (t.dev && !person.roles.has("dev")) return false;
@@ -118,10 +120,10 @@ export const mcp = {
       }
       case "ping": return reply(msg.id, {});
       case "tools/list":
-        return reply(msg.id, { tools: TOOLS.filter(t => allowed(t, person, scope)).map(t => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.input, annotations: { readOnlyHint: t.scope === "read" } })) });
+        return reply(msg.id, { tools: TOOLS.filter(t => allowed(t, person, scope, env)).map(t => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.input, annotations: { readOnlyHint: t.scope === "read" } })) });
       case "tools/call": {
         const t = TOOLS.find(x => x.name === p.name);
-        if (!t || !allowed(t, person, scope)) return fail(msg.id, -32602, "No such tool for this sign-in.");
+        if (!t || !allowed(t, person, scope, env)) return fail(msg.id, -32602, "No such tool for this sign-in.");
         const s = sid ? await env.DB.prepare("SELECT * FROM mcp_sessions WHERE id = ? AND person_id = ?").bind(sid, person.id).first() : null;
         if (s) await env.DB.prepare("UPDATE mcp_sessions SET last_at = ? WHERE id = ?").bind(now(), sid).run();
         const out = await callTool(env, ctx, person, name, s, scope, t, p, msg.id);
@@ -173,10 +175,10 @@ async function modern(req, env, ctx, msg, p, meta, person, scope, name) {
         ttlMs: 3600000, cacheScope: "private" });
     case "ping": return done({});
     case "tools/list":
-      return done({ tools: TOOLS.filter(t => allowed(t, person, scope)).map(t => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.input, annotations: { readOnlyHint: t.scope === "read" } })) });
+      return done({ tools: TOOLS.filter(t => allowed(t, person, scope, env)).map(t => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.input, annotations: { readOnlyHint: t.scope === "read" } })) });
     case "tools/call": {
       const t = TOOLS.find(x => x.name === p.name);
-      if (!t || !allowed(t, person, scope)) return failM(msg.id, -32602, "No such tool for this sign-in.", 200);
+      if (!t || !allowed(t, person, scope, env)) return failM(msg.id, -32602, "No such tool for this sign-in.", 200);
       const out = await callTool(env, ctx, person, name, null, scope, t, p, msg.id);
       return out instanceof Response ? out : done(out);
     }

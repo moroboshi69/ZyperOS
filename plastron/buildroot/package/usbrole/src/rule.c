@@ -551,7 +551,7 @@ int ur_fed_cap(ur_fed *f, int vbus, int configuration)
 
 int ur_module_alias(const char *alias)
 {
-	return !strncmp(alias, "usb:", 4) || !strncmp(alias, "sdio:", 5);
+	return !strncmp(alias, "usb:", 4) || !strncmp(alias, "hid:", 4) || !strncmp(alias, "sdio:", 5);
 }
 
 const char *ur_fed_word(int told, int data, int configuration)

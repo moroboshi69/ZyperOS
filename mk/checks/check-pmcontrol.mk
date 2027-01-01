@@ -6,7 +6,8 @@ CHECKS += check-pmcontrol
 #| ports at its top), `$directory` that card's games root, from the script's own path, and its
 #| GAMEDIR its own folder there, beside the script; `$controlfolder` the system card's PortMaster
 #| from either. A port that picks its gl4es settings by CFW_NAME or by CFWNAME, as 23 ports spell
-#| it, takes libgl_ZyperOS.txt
+#| it, takes libgl_ZyperOS.txt. GTA III and Vice City, by the line their scripts begin with, tell
+#| Mesa OpenGL ES 3.2 (MESA_GLES_VERSION_OVERRIDE), and no other port does
 
 check-pmcontrol:
 	@sh tools/pmcontrol-check.sh

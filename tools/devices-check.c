@@ -72,6 +72,15 @@ static bool canvas_takes(int aw, int ah)
 
 static void whole(const device_profile *p)
 {
+	/* The RG35XX SP is the one clamshell: every other says that it has no lid,
+	 * so nothing of src/lidrun.c runs there */
+	{
+		const bool clam = !strcmp(p->id, "rg35xxsp");
+		char w[128];
+
+		snprintf(w, sizeof w, "%s: %s", p->id, clam ? "a lid, and the sleep behind it" : "no lid");
+		ck(clam ? p->lid == DEV_LID_SLEEPS && p->lid_off_s > 0 : p->lid == DEV_LID_NONE && !p->lid_off_s, w);
+	}
 	char what[128];
 	int i, j;
 
@@ -90,6 +99,12 @@ static void whole(const device_profile *p)
 	 * narrowest or widest */
 	snprintf(what, sizeof what, "%s: a screen of a shape the canvas is made for (1:1 to 2:1)", p->id);
 	ck(canvas_takes(p->screen.aspect_w, p->screen.aspect_h), what);
+	/* The memory that its video was measured with (dev_plays_video): whole or
+	 * not there, and only beside a video */
+	snprintf(what, sizeof what, "%s: its video's memory has a devfreq folder and a rate in Hz, or neither", p->id);
+	ck(p->video_memory.devfreq
+	       ? p->video && !strncmp(p->video_memory.devfreq, "/sys/class/devfreq/", 19) && p->video_memory.hz >= 100000000
+	       : !p->video_memory.hz, what);
 	snprintf(what, sizeof what, "%s: the panel's own pixels are its aspect", p->id);
 	ck((p->screen.turn % 180 ? p->screen.panel_h * p->screen.aspect_h == p->screen.panel_w * p->screen.aspect_w
 	                         : p->screen.panel_w * p->screen.aspect_h == p->screen.panel_h * p->screen.aspect_w),
@@ -159,7 +174,7 @@ static void pixel2(void)
 	ck(p->model == &td_model_pixel2 && !p->model_borrowed && !p->bluetooth && p->gpu_shaders && p->gpu_frames &&
 	   p->speaker_mono && p->player2 && p->link_wifi && p->link_cable && p->usb_shared_port &&
 	   p->wifi == DEV_WIFI_ADAPTER,
-	   "pixel2: its own model, no Bluetooth, GPU shaders and frames, one speaker, Player 2, the Link Cable on "
+	   "pixel2: its own model, USB Bluetooth, GPU shaders and frames, one speaker, Player 2, the Link Cable on "
 	   "Wi-Fi and the USB cable, a shared port, adapter Wi-Fi");
 	ck(!strcmp(p->short_name, "Pixel 2"), "pixel2: a Pixel 2 to the other handheld (\"Pixel 2 7F2A\")");
 	ck(menu && !strcmp(menu->label, "MENU") && menu->cap == DEV_CAP_ROUND && menu->icon == DEV_ICON_DOTS,
@@ -355,7 +370,7 @@ static void r36s(void)
 	   "r36s: MENU is the round key printed FN");
 	ck(!dev_button_of(p, IN_BRIGHTUP) && !dev_button_of(p, IN_BRIGHTDN), "r36s: no brightness keys of its own");
 	ck(p->model == &td_model_r36s && !p->model_borrowed && !p->bluetooth && !p->rumble && p->speaker_mono &&
-	   p->player2 && p->wifi == DEV_WIFI_ADAPTER, "r36s: its own model, no Bluetooth, no motor, one speaker, "
+	   p->player2 && p->wifi == DEV_WIFI_ADAPTER, "r36s: its own model, USB Bluetooth, no motor, one speaker, "
 	   "Player 2 (the hotspot on an adapter, or a computer on the held port), Wi-Fi only on an adapter");
 	{
 		bool rumble = false, any = false;
@@ -397,9 +412,15 @@ static void r36s(void)
 			memset(&a.screen, 0, sizeof a.screen);
 			memset(&b.screen, 0, sizeof b.screen);
 			a.panel_twin = b.panel_twin = NULL;
+			ck(p->usb_bluetooth && !t->usb_bluetooth, "USB Bluetooth on adapter profiles only");
+			a.usb_bluetooth = b.usb_bluetooth = false;
 			a.wifi = b.wifi = DEV_WIFI_NONE;
 			a.throttle.def_c = b.throttle.def_c = 0;
-			ck(!memcmp(&a, &b, sizeof a), "r36s: its panel_twin the R36S in all but the screen, the Wi-Fi and Slow Down At's default");
+			ck(p->video && !t->video, "r36s: video for apps as measured on an R36S; none on its panel_twin, which nobody measured");
+			a.video = b.video = NULL;
+			memset(&a.video_memory, 0, sizeof a.video_memory);
+			memset(&b.video_memory, 0, sizeof b.video_memory);
+			ck(!memcmp(&a, &b, sizeof a), "r36s: its panel_twin the R36S in all but the screen, the Wi-Fi, video and Slow Down At's default");
 			ck(p->throttle.def_c == 90 && t->throttle.def_c == 85,
 			   "r36s: Slow Down At's default 90 C, measured on an R36S; its panel_twin's the tree's 85 C");
 			ck(t->wifi == DEV_WIFI_BUILTIN,
@@ -441,6 +462,102 @@ static void r36s(void)
 	}
 }
 
+/* What an app may need, by the profile worn: the store's tabs, an install
+ * that waited and zystore all have it from plat_app_needs */
+static void app_needs(void)
+{
+	static const struct { const char *id, *has; } WANT[] = {
+		{ "pixel2", "video" },   /* measured (its profile's `video`), and no stick */
+		{ "brick", "" },         /* neither */
+		{ "smartpro", "stick" }, /* two sticks, and nobody measured its video */
+		{ "r36s", "stick" },     /* its video too, on a board with the memory clock of the measured one alone */
+	};
+	const char *was = plat_profile()->id;
+	char text[APPNEEDS_TEXT], what[128];
+
+	for (size_t i = 0; i < sizeof WANT / sizeof WANT[0]; i++) {
+		appneeds h, back;
+		bool same;
+
+		if (!plat_profile_select(WANT[i].id)) { ck(false, WANT[i].id); continue; }
+		h = plat_app_needs();
+		appneeds_text(&h, text);
+		back = appneeds_read(text);
+		same = back.n == h.n;
+		for (int k = 0; same && k < h.n; k++) same = back.word[k] == h.word[k];
+		snprintf(what, sizeof what, "%s: what an app may need and it has is \"%s\" (it says \"%s\")", WANT[i].id, WANT[i].has, text);
+		ck(!strcmp(text, WANT[i].has) && same, what);
+	}
+	plat_profile_select(was);
+}
+
+/* One file of a scratch devfreq folder; none where `text` is NULL */
+static void devfreq_says(const char *dir, const char *file, const char *text)
+{
+	char path[128];
+	FILE *f;
+
+	snprintf(path, sizeof path, "%s/%s", dir, file);
+	unlink(path);
+	if (text && (f = fopen(path, "w"))) { fputs(text, f); fclose(f); }
+}
+
+/* The boards of one handheld that differ in their memory: only one as fast as
+ * the measured one's plays a video for an app, and a no has its line in the
+ * log */
+static void plays_video(void)
+{
+	static const dev_video ONE[] = { { "h264", 640, 480, 60, true }, { NULL, 0, 0, 0, false } };
+	static const struct { const char *steps, *now, *why, *what; } BOARD[] = {
+		{ "528000000 \n", "528000000\n", "", "the measured board's one step, and the memory at it: it plays" },
+		{ "528000000\n", "333000000\n", "video: off, memory 333 MHz, measured at 528",
+		  "the same step on the list and the memory never moved to it: it does not" },
+		{ "528000000\n", NULL, "video: off, the kernel tells no memory clock, measured at 528 MHz",
+		  "...nor where the kernel does not tell what it runs at" },
+		{ "194000000 328000000 666000000\n", "194000000\n", "", "the highest of several is above it, whatever it runs at now: it plays" },
+		{ "666000000 194000000\n", "194000000\n", "", "...in any order" },
+		{ "333000000\n", "333000000\n", "video: off, memory 333 MHz, measured at 528", "a slower memory: it does not" },
+		{ "194000000 333000000\n", "333000000\n", "video: off, memory 333 MHz, measured at 528", "...nor one with two slower steps" },
+		{ "", "528000000\n", "video: off, the kernel tells no memory clock, measured at 528 MHz", "an empty list: it does not" },
+		{ "auto 666000000\n", "666000000\n", "video: off, the kernel tells no memory clock, measured at 528 MHz",
+		  "a list that starts with no number: it does not" },
+		{ NULL, NULL, "video: off, the kernel tells no memory clock, measured at 528 MHz",
+		  "a board whose kernel moves no memory clock: it does not" },
+	};
+	char dir[] = "/tmp/zy-memory-XXXXXX", why[96];
+	device_profile p = { .video = ONE };
+
+	if (!mkdtemp(dir)) { ck(false, "a scratch folder for the memory's clock"); return; }
+	ck(dev_plays_video(&p, why, sizeof why) && !why[0], "video: a handheld whose boards are all as the measured one plays what it says");
+	p.video_memory.devfreq = dir;
+	p.video_memory.hz = 528000000;
+	for (size_t i = 0; i < sizeof BOARD / sizeof BOARD[0]; i++) {
+		char what[320];
+		bool plays;
+
+		devfreq_says(dir, "available_frequencies", BOARD[i].steps);
+		devfreq_says(dir, "cur_freq", BOARD[i].now);
+		plays = dev_plays_video(&p, why, sizeof why);
+		snprintf(what, sizeof what, "video: %s (it says \"%s\")", BOARD[i].what, why);
+		ck(plays == !BOARD[i].why[0] && !strcmp(why, BOARD[i].why), what);
+	}
+	/* Half of it: no board plays, with the folder there or not */
+	p.video_memory.hz = 0;
+	ck(!dev_plays_video(&p, why, sizeof why) && why[0], "video: a folder named and no rate: no board plays, not one with no folder either");
+	devfreq_says(dir, "available_frequencies", "528000000\n");
+	devfreq_says(dir, "cur_freq", "528000000\n");
+	ck(!dev_plays_video(&p, why, sizeof why) && why[0], "...nor one whose memory runs");
+	p.video_memory.devfreq = NULL;
+	p.video_memory.hz = 528000000;
+	ck(!dev_plays_video(&p, why, sizeof why) && why[0], "...nor with a rate and no folder");
+	devfreq_says(dir, "available_frequencies", NULL);
+	devfreq_says(dir, "cur_freq", NULL);
+	rmdir(dir);
+	p.video_memory.hz = 0;
+	p.video = NULL;
+	ck(!dev_plays_video(&p, why, sizeof why) && !why[0], "video: a handheld nobody measured plays none, and the log has no line of it");
+}
+
 static void rg35xxsp(void)
 {
 	const device_profile *p = &device_profile_rg35xxsp;
@@ -462,12 +579,15 @@ static void rg35xxsp(void)
 	   "rg35xxsp: brightness on MENU+VOL, MENU on press, Home, no taps or battery lights, no stick");
 	ck(p->model == &td_model_rg35xxsp && !p->model_borrowed && p->model->art == TD_ART_RG35XXSP &&
 	   !p->bluetooth && p->gpu_shaders && p->gpu_frames &&
-	   p->speaker_mono && !p->rumble && !p->player2 && !p->usb_shared_port && p->wifi == DEV_WIFI_BUILTIN,
+	   p->speaker_mono && p->rumble && !p->usb_shared_port && p->wifi == DEV_WIFI_BUILTIN,
 	   "rg35xxsp: its own drawing (rg35xxsp_model.c), no Bluetooth, GPU shaders and frames, one speaker, "
-	   "no motor until one is felt, no Player 2, a port of its own and built-in Wi-Fi");
-	ck(!p->fn_switch && !p->screen_colors && p->batt_empty_mv == 0,
-	   "rg35xxsp: no mute switch, no Screen Colors (this kernel has no gamma table), and no empty "
-	   "voltage until its cutoff is measured");
+	   "the joypad's motor, a port of its own and built-in Wi-Fi");
+	ck(p->player2 && p->link_wifi && !p->link_cable,
+	   "rg35xxsp: Player 2 and the Link Cable over its own Wi-Fi; not on the USB cable (usbrole never makes "
+	   "its port the host)");
+	ck(!p->fn_switch && p->screen_colors && p->batt_empty_mv == 0,
+	   "rg35xxsp: no mute switch, Screen Colors on its LCD timing controller's gamma table, and no "
+	   "empty voltage until its cutoff is measured");
 	ck(menu && !strcmp(menu->label, "MENU") && menu->cap == DEV_CAP_ROUND && menu->icon == DEV_ICON_NONE,
 	   "rg35xxsp: MENU is the word on a round key");
 	ck(!dev_button_of(p, IN_BRIGHTUP) && !dev_button_of(p, IN_BRIGHTDN) &&
@@ -505,8 +625,8 @@ static void rg35xxsp(void)
 			any = true;
 			if (strstr(d->key, "pak1") || strstr(d->key, "rumble")) rumble++;
 		}
-		ck(any && rumble == 0,
-		   "rg35xxsp: the Pixel 2's core options, and none of its rumble options while no pad is there");
+		ck(any && rumble == 1,
+		   "rg35xxsp: the Pixel 2's core options, PrBoom's rumble, and the N64's Controller Pak as in 1.1.2");
 	}
 	ck(zones_are(p->thermal_zones, "cpu-thermal", "gpu-thermal"),
 	   "rg35xxsp: its chip's zones, its device tree's cpu-thermal and gpu-thermal");
@@ -609,6 +729,59 @@ static void r36splus(void)
 	 * has none and takes an adapter */
 	ck(p->wifi == DEV_WIFI_BUILTIN && r->wifi == DEV_WIFI_ADAPTER,
 	   "r36splus: Wi-Fi inside (DEV_WIFI_BUILTIN), the R36S's from an adapter");
+}
+
+/* The R36Max: the R36S's clone board hardware in a vertical case with a
+ * 4.0 in 720x720 panel and no built-in radio, which the R36S's image carries
+ * (config/handhelds). Its three boards differ in the panel's lines and the
+ * speaker, one profile for all; everything else is the R36S's, and its
+ * drawing is from public photos and shop pictures (docs/devices/r36max.md). */
+static void r36max(void)
+{
+	const device_profile *p = &device_profile_r36max, *r = &device_profile_r36s;
+	bool keys = p->n_buttons == r->n_buttons && p->input.n_keys == r->input.n_keys;
+	int i;
+
+	ck(!strcmp(p->id, "r36max") && !strcmp(p->name, "R36Max") && !strcmp(p->short_name, "R36Max"),
+	   "r36max: its id and names");
+	ck(p->screen.panel_w == 720 && p->screen.panel_h == 720 && p->screen.turn == 0 && p->screen.aspect_w == 1 &&
+	   p->screen.aspect_h == 1 && near(p->screen.active_w_mm, 71.8f) && near(p->screen.active_h_mm, 71.8f) &&
+	   p->screen.still,
+	   "r36max: a 720x720 panel, not turned, 4.0 in of glass at 1:1");
+	ck(p->model == &td_model_r36max && !p->model_borrowed && p->model->art == TD_ART_R36MAX,
+	   "r36max: its own 3D drawing (r36max_model.c)");
+	ck(!strcmp(p->kernel, r->kernel) &&
+	   !strcmp(p->userdata, r->userdata) && !strcmp(p->boot_label, r->boot_label),
+	   "r36max: the R36S's kernel, card folder and boot label: the R36S's image");
+	for (i = 0; keys && i < p->n_buttons; i++)
+		keys = p->buttons[i].id == r->buttons[i].id && !strcmp(p->buttons[i].label, r->buttons[i].label) &&
+		       p->buttons[i].cap == r->buttons[i].cap && p->buttons[i].icon == r->buttons[i].icon;
+	for (i = 0; keys && i < p->input.n_keys; i++)
+		keys = !memcmp(&p->input.keys[i], &r->input.keys[i], sizeof p->input.keys[i]);
+	ck(keys && !memcmp(p->input.stick, r->input.stick, sizeof p->input.stick) &&
+	   !memcmp(&p->chords, &r->chords, sizeof p->chords) && !strcmp(p->sdl_pad.guid, r->sdl_pad.guid) &&
+	   !strcmp(p->sdl_pad.name, r->sdl_pad.name) && p->sdl_pad.dpad == r->sdl_pad.dpad &&
+	   p->sdl_pad.a == r->sdl_pad.a,
+	   "r36max: the R36S's keys, sticks, chords and pad: the clone tree's pins");
+	for (i = 0; p->thermal_zones[i] && r->thermal_zones[i]; i++)
+		if (strcmp(p->thermal_zones[i], r->thermal_zones[i])) break;
+	ck(!p->thermal_zones[i] && !r->thermal_zones[i] && p->coreopts == r->coreopts &&
+	   p->bluetooth == r->bluetooth && p->gpu_shaders == r->gpu_shaders && p->gpu_frames == r->gpu_frames &&
+	   p->speaker_mono == r->speaker_mono && p->boost_vol_cells == r->boost_vol_cells &&
+	   p->fn_switch == r->fn_switch && p->fn_switch_job == r->fn_switch_job &&
+	   p->rumble == r->rumble && p->stick_gains == r->stick_gains &&
+	   p->player2 == r->player2 && p->link_wifi == r->link_wifi && p->link_cable == r->link_cable &&
+	   p->usb_shared_port == r->usb_shared_port && !memcmp(&p->usb_port, &r->usb_port, sizeof p->usb_port) &&
+	   p->no_charge_limit == r->no_charge_limit &&
+	   p->throttle.trip == r->throttle.trip && p->throttle.tree_c == r->throttle.tree_c &&
+	   p->throttle.def_c == 85 &&
+	   p->screen_colors == r->screen_colors && p->side_lights == r->side_lights && p->one_light == r->one_light &&
+	   p->batt_empty_mv == r->batt_empty_mv,
+	   "r36max: the R36S's chip, sound, power, light, USB and sensors (85 C default: unmeasured)");
+	ck(p->card_slots == r->card_slots && p->slot2_name && r->slot2_name && !strcmp(p->slot2_name, r->slot2_name),
+	   "r36max: the R36S's two card slots, the second named as the R36S's");
+	ck(p->wifi == DEV_WIFI_ADAPTER, "r36max: no built-in radio, a USB adapter on the OTG port");
+	ck(p->gpio != r->gpio && p->n_gpio > 0, "r36max: its own GPIO table (r36max_gpio.h)");
 }
 
 /* The R36H: the R36S's board in a landscape case with no FN key, which the
@@ -1079,7 +1252,7 @@ static void g350(void)
 	   !p->usb_port.host_default && p->usb_port.host_demand && !p->usb_port.udc_peer &&
 	   p->wifi == DEV_WIFI_ADAPTER,
 	   "g350: its own model, PWM0 rumble, stick gains, mono speaker, external charger IC (no charge limit), "
-	   "no Bluetooth, cold-device / demand-host USB-C port with USB Wi-Fi adapter, Player 2 and Link Cable");
+	   "USB Bluetooth, cold-device / demand-host USB-C port with USB Wi-Fi adapter, Player 2 and Link Cable");
 	{
 		bool rumble = false, any = false;
 		int i;
@@ -1131,6 +1304,7 @@ static void answers(void)
 		ck(plat_profile_select(at->id), "a profile to answer from");
 		p = plat_profile();
 		snprintf(what, sizeof what, "%s: the platform answers from its profile", at->id);
+		ck(p->usb_bluetooth == (p->wifi == DEV_WIFI_ADAPTER), "USB Bluetooth follows adapter-capable profiles");
 		ck(plat_has_bluetooth() == p->bluetooth && plat_gpu_shaders() == p->gpu_shaders &&
 		   plat_gpu_frames() == p->gpu_frames &&
 		   plat_speaker_mono() == p->speaker_mono && plat_boost_vol_cells() == p->boost_vol_cells &&
@@ -1665,12 +1839,16 @@ static void builds(void)
 	   px->part_games == 3, "pixel2: MBR, boot 1, roots 2 and 4, games 3");
 	ck(!strcmp(br->table, "gpt") && br->part_boot == 1 && br->part_root_a == 2 && br->part_root_b == 4 &&
 	   br->part_games == 5, "brick: GPT, boot 1, roots 2 and 4 (the Pixel 2's numbers), state 3, games 5");
-	ck(px->helpers == (DEV_HELPER_PORTKEYS | DEV_HELPER_ZYHOME | DEV_HELPER_UPDATE | DEV_HELPER_P2D |
-	                   DEV_HELPER_PORTS | DEV_HELPER_P8FX),
-	   "pixel2: portkeys, zyhome, System Update, Player 2, ports, your PICO-8's shader library");
-	ck(br->helpers == (DEV_HELPER_PORTKEYS | DEV_HELPER_ZYHOME | DEV_HELPER_UPDATE | DEV_HELPER_BTPLAYER | DEV_HELPER_BTALSA |
-	                   DEV_HELPER_P2D | DEV_HELPER_PORTS | DEV_HELPER_P8FX),
-	   "brick: portkeys, zyhome, System Update, btplayer, Bluetooth sound, Player 2, ports, your PICO-8's shader library");
+	ck(px->helpers == (DEV_HELPER_PORTKEYS | DEV_HELPER_ZYHOME | DEV_HELPER_UPDATE | DEV_HELPER_TESTS | DEV_HELPER_P2D |
+	                   DEV_HELPER_PORTS | DEV_HELPER_BTPLAYER | DEV_HELPER_BTALSA | DEV_HELPER_P8FX | DEV_HELPER_ZYCAP | DEV_HELPER_ZYSTREAM | DEV_SHARE_TV | DEV_HELPER_APPS |
+	                   DEV_HELPER_STORE),
+	   "pixel2: portkeys, zyhome, System Update, Tests and Fixes, Bluetooth player and sound, Player 2, ports, your PICO-8's shader library, zycap, "
+	   "Share Screen's senders, apps, the store");
+	ck(br->helpers == (DEV_HELPER_PORTKEYS | DEV_HELPER_ZYHOME | DEV_HELPER_UPDATE | DEV_HELPER_TESTS | DEV_HELPER_BTPLAYER | DEV_HELPER_BTALSA |
+	                   DEV_HELPER_P2D | DEV_HELPER_PORTS | DEV_HELPER_P8FX | DEV_HELPER_ZYCAP | DEV_HELPER_ZYSTREAM | DEV_SHARE_TV |
+	                   DEV_HELPER_APPS | DEV_HELPER_STORE),
+	   "brick: portkeys, zyhome, System Update, Tests and Fixes, btplayer, Bluetooth sound, Player 2, ports, your PICO-8's shader "
+	   "library, zycap, Share Screen's senders, and the tools for apps and the store, which its kernel is asked about at each start");
 	/* Home is MENU+START where zyhome runs, and only there: the profile's
 	 * chord and the build's helper say the same on every handheld */
 	{
@@ -1682,6 +1860,12 @@ static void builds(void)
 			         HANDHELDS[i].p->id);
 			ck(HANDHELDS[i].b &&
 			   HANDHELDS[i].p->chords.home_chord == ((HANDHELDS[i].b->helpers & DEV_HELPER_ZYHOME) != 0), what);
+			/* The store's engine installs apps, so it is in the images
+			 * that start them and in no other */
+			snprintf(what, sizeof what, "%s: the store's engine where its image starts apps, and only there",
+			         HANDHELDS[i].p->id);
+			ck(HANDHELDS[i].b && ((HANDHELDS[i].b->helpers & DEV_HELPER_STORE) != 0) ==
+			                     ((HANDHELDS[i].b->helpers & DEV_HELPER_APPS) != 0), what);
 		}
 	}
 	ck(!strcmp(px->backend, "pixel2") && !strcmp(br->backend, "brick"), "pixel2 and brick: each its own platform layer");
@@ -1696,9 +1880,21 @@ static void builds(void)
 	   "smartpro: the Brick's platform layer and Diatom port");
 	ck(!strcmp(sp->table, "gpt") && sp->part_boot == 1 && sp->part_root_a == 2 && sp->part_root_b == 4 &&
 	   sp->part_games == 5, "smartpro: the Brick's card layout");
-	ck(sp->helpers == (DEV_HELPER_PORTKEYS | DEV_HELPER_ZYHOME | DEV_HELPER_UPDATE | DEV_HELPER_BTPLAYER |
-	                   DEV_HELPER_BTALSA | DEV_HELPER_SPPAD | DEV_HELPER_P2D | DEV_HELPER_PORTS | DEV_HELPER_P8FX),
-	   "smartpro: the Brick's helpers (ports, PICO-8's library, Home, portkeys, Player 2's p2d), and sppad");
+	ck(sp->helpers == (DEV_HELPER_PORTKEYS | DEV_HELPER_ZYHOME | DEV_HELPER_UPDATE | DEV_HELPER_TESTS | DEV_HELPER_BTPLAYER |
+	                   DEV_HELPER_BTALSA | DEV_HELPER_SPPAD | DEV_HELPER_P2D | DEV_HELPER_PORTS | DEV_HELPER_P8FX |
+	                   DEV_HELPER_ZYCAP | DEV_HELPER_ZYSTREAM | DEV_SHARE_TV | DEV_HELPER_APPS | DEV_HELPER_STORE),
+	   "smartpro: the Brick's helpers (ports, PICO-8's library, Home, portkeys, Player 2's p2d, the tools for "
+	   "apps and the store), and sppad");
+
+	/* A port that is a host at rest feeds what is in it and takes nothing: a
+	 * computer on it does not charge the battery, and no word may say so
+	 * (an R36S-V21 on a Mac, 2026-12-28: 255 mA out, its 5 V off) */
+	for (int i = 0; i < N_HANDHELDS; i++) {
+		char what[128];
+
+		snprintf(what, sizeof what, "%s: Charge Only only where the port charges", HANDHELDS[i].p->id);
+		ck(HANDHELDS[i].p->usb_port.no_charge == HANDHELDS[i].p->usb_port.host_default, what);
+	}
 
 	/* A device's build is its profile's, and its card folder is its id:
 	 * mk/cross.mk names the build's .userdata folder by it
@@ -1739,6 +1935,7 @@ static void builds(void)
 					ck(d->usb_port.host_default == o->usb_port.host_default &&
 					   d->usb_port.host_demand == o->usb_port.host_demand &&
 					   d->usb_port.udc_peer == o->usb_port.udc_peer &&
+					   d->usb_port.no_charge == o->usb_port.no_charge &&
 					   d->usb_port.cable_hint == o->usb_port.cable_hint, what);
 				}
 				continue;
@@ -1759,7 +1956,7 @@ static void builds(void)
 		   r->part_root_b == px->part_root_b && r->part_games == px->part_games, "r36s: the Pixel 2's card");
 		ck(r->helpers == px->helpers,
 		   "r36s: the Pixel 2's helpers: portkeys, zyhome, System Update, Player 2, ports, your PICO-8's "
-		   "shader library");
+		   "shader library, Share Screen's senders");
 	}
 	{
 		const dev_build *g = &device_build_g350;
@@ -1772,7 +1969,7 @@ static void builds(void)
 		   g->part_root_b == px->part_root_b && g->part_games == px->part_games, "g350: the Pixel 2's card");
 		ck(g->helpers == px->helpers,
 		   "g350: the Pixel 2's helpers: portkeys, zyhome, System Update, Player 2, ports, your PICO-8's "
-		   "shader library");
+		   "shader library, Share Screen's senders");
 	}
 	/* The Shader list's pictures each payload carries: the panel's
 	 * landscape size, which the launcher reads them by (the Pixel 2 and
@@ -1891,6 +2088,87 @@ static void menu_look(void)
 	   "g350: ROCKNIX's kernel, \"The G350 kernel\"");
 }
 
+/* Family overlays share the boot image, not the controller layout. Read
+ * the same two inputs the early launcher and portkeys see before launch.sh. */
+static void family_boot(void)
+{
+	char folder[] = "/tmp/zy-family-XXXXXX", model[128], cmd[128];
+	const device_profile *original = plat_profile();
+	FILE *f;
+
+	if (!mkdtemp(folder)) { perror("mkdtemp"); exit(1); }
+	snprintf(model, sizeof model, "%s/model", folder);
+	snprintf(cmd, sizeof cmd, "%s/cmdline", folder);
+	setenv("ZYPEROS_MODEL_FILE", model, 1);
+	setenv("ZYPEROS_CMDLINE_FILE", cmd, 1);
+	for (int n = 0; plat_profile_at(n); n++) {
+		const device_profile *p = plat_profile_at(n);
+		for (const char *const *at = p->board_models; at && *at; at++) {
+			f = fopen(model, "wb");
+			if (!f) { perror(model); exit(1); }
+			fwrite(*at, 1, strlen(*at) + 1, f);
+			fclose(f);
+			f = fopen(cmd, "w");
+			if (!f) { perror(cmd); exit(1); }
+			fputs("root=card xzyperos.handheld=unknown zyperos.handheld= \n", f);
+			fclose(f);
+			plat_profile_select("r36s");
+			ck(plat_profile_boot() && plat_profile() == p, "older boot identifies the exact model from its overlay");
+			f = fopen(cmd, "w");
+			if (!f) { perror(cmd); exit(1); }
+			fputs("zyperos.handheld=r36splus\n", f);
+			fclose(f);
+			ck(plat_profile_boot() && plat_profile() == &device_profile_r36splus, "explicit boot id takes priority");
+		}
+	}
+	unlink(cmd);
+	unlink(model);
+	rmdir(folder);
+	unsetenv("ZYPEROS_CMDLINE_FILE");
+	unsetenv("ZYPEROS_MODEL_FILE");
+	plat_profile_select(original->id);
+}
+
+static void family_profile(const device_profile *p, const td_model *drawing, int height, int slots,
+                           int inside, int fn, const char *id, const char *name)
+{
+	const dev_button *menu = dev_button_of(p, IN_MENU);
+	ck(!strcmp(p->id, id) && !strcmp(p->name, name), "family profile name and id");
+	ck(p->model == drawing && !p->model_borrowed && p->board_models && p->board_models[0],
+	   "family profile owns a drawing and an overlay identity");
+	ck(p->screen.panel_w == (height == 720 ? 720 : 640) && p->screen.panel_h == height &&
+	   p->screen.turn == 0, "family profile uses the native panel");
+	ck(!strcmp(p->userdata, "r36s") && !strcmp(p->boot_label, "R36SBOOT"), "the R36S image and card layout");
+	ck(p->card_slots == slots && p->wifi == (inside ? DEV_WIFI_BUILTIN : DEV_WIFI_ADAPTER), "card slots and radio");
+	ck(dev_button_of(p, IN_L3) && dev_button_of(p, IN_R3) &&
+	   (fn ? menu && !strcmp(menu->label, "FN") : !menu), "stick buttons and actual FN key");
+}
+
+static void k36(void)
+{
+	family_profile(&device_profile_k36, &td_model_k36, 480, 2, 0, 1, "k36", "K36");
+}
+
+static void r36pro(void)
+{
+	family_profile(&device_profile_r36pro, &td_model_r36pro, 480, 2, 0, 1, "r36pro", "R36 Pro");
+}
+
+static void r36xx(void)
+{
+	family_profile(&device_profile_r36xx, &td_model_r36xx, 480, 2, 1, 1, "r36xx", "R36XX");
+}
+
+static void r36ultra(void)
+{
+	family_profile(&device_profile_r36ultra, &td_model_r36ultra, 720, 1, 1, 1, "r36ultra", "R36 Ultra");
+}
+
+static void rx6h(void)
+{
+	family_profile(&device_profile_rx6h, &td_model_rx6h, 480, 1, 0, 0, "rx6h", "RX6H");
+}
+
 static void choosing(void)
 {
 	ck(plat_profile() == &device_profile_desktop, "the host starts as desktop");
@@ -1912,7 +2190,7 @@ static void choosing(void)
 #define ZY_ID(id) #id ", "
 		static const char want[] = ZY_HANDHELDS(ZY_ID) "desktop";
 #undef ZY_ID
-		char ids[sizeof want + 16];
+		char ids[PLAT_PROFILE_IDS_CAP];
 
 		plat_profile_ids(ids, sizeof ids);
 		ck(!strcmp(ids, want), "the linked ids, for --device's error");
@@ -2067,6 +2345,8 @@ static const struct { const char *id; void (*facts)(void); } FACTS[] = {
 	{ "pixel2", pixel2 }, { "brick", brick }, { "smartpro", smartpro }, { "r36s", r36s }, { "rg35xxsp", rg35xxsp }, { "g350", g350 },
 	{ "smartpros", smartpros }, { "r36splus", r36splus }, { "r36h", r36h }, { "rgb20s", rgb20s }, { "brickpro", brickpro },
 	{ "r46h", r46h }, { "r36hpromax", r36hpromax }, { "r36ultrax", r36ultrax },
+	{ "k36", k36 }, { "r36pro", r36pro }, { "r36xx", r36xx }, { "r36ultra", r36ultra }, { "rx6h", rx6h },
+	{ "r36max", r36max },
 };
 
 /* HANDHELDS' builds: the image's whose id is the handheld's, else the one
@@ -2127,12 +2407,15 @@ int main(void)
 	answers();
 	tutorial();
 	places();
+	app_needs();
+	plays_video();
 	system_has();
 	thermal();
 	throttle_trips();
 	sdl_pads();
 	builds();
 	menu_look();
+	family_boot();
 	choosing();
 	canvas();
 	size_floor();

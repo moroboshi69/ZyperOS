@@ -16,10 +16,18 @@
  *   - turned off and on; signed out while it runs, while it is stopped,
  *     while it is off, and while it answers nothing: gone, its folder too;
  *   - taken off the network elsewhere: signed out here, and why;
+ *   - by a link (Tailscale's): the link is the page's and in no log; stopped,
+ *     nothing is left; signed in, the sign-in that ended waits for the
+ *     player, and a new one stopped leaves it so; the player's own server;
+ *     a program that has to start again while the code waits is asked for
+ *     another, by itself or at Try Again;
+ *   - signed out of one service and at once in to the other: each its own
+ *     program and folder;
  *   - the word that names the network: the same after a lost Wi-Fi, off and
  *     on and a restart; another after each sign-in, off the card from its
  *     first moment; none while nothing is carried;
- *   - the launcher ends: so does it; one an older launcher left is ended;
+ *   - the launcher ends: so does it; one an older launcher left is ended,
+ *     and no other program whose number its file has;
  *   - a sign-out cut at any step, by a crash or with the power, is signed out
  *     at the next start, with nothing on the card; a sign-in cut before it
  *     was one leaves nothing either;
@@ -34,6 +42,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -184,7 +193,7 @@ static char *token(char c)
 static void join(char c)
 {
 	good();
-	meshd_sign_in(NULL, token(c));
+	meshd_sign_in(&meshsvc_meshnet, token(c), "");
 	UNTIL(now_status().state == MS_UP && meshd_run() == MR_RUN);
 }
 
@@ -210,7 +219,7 @@ static void joins(void)
 	mesh_status s;
 
 	good();
-	meshd_sign_in(NULL, token('a'));
+	meshd_sign_in(&meshsvc_meshnet, token('a'), "");
 	OK(meshd_signed_in() && now_status().state == MS_JOINING, "joining at once");
 	meshd_value(value, sizeof value);
 	OK(!strcmp(value, "Connecting..."), "\"%s\"", value);
@@ -230,7 +239,7 @@ static void joins(void)
 static void refused(void)
 {
 	good();
-	meshd_sign_in(NULL, token('b'));
+	meshd_sign_in(&meshsvc_meshnet, token('b'), "");
 	UNTIL(now_status().state == MS_NEED_TOKEN);
 	OK(now_status().why == MW_TOKEN && !meshd_signed_in(), "why %d", now_status().why);
 	UNTIL(!meshd_pid());
@@ -238,9 +247,9 @@ static void refused(void)
 	PASSES(20);
 	OK(!meshd_pid() && now_status().why == MW_TOKEN, "started again, or the reason lost");
 	/* and one right after, while the first still ends */
-	meshd_sign_in(NULL, token('b'));
+	meshd_sign_in(&meshsvc_meshnet, token('b'), "");
 	UNTIL(now_status().state == MS_NEED_TOKEN);
-	meshd_sign_in(NULL, token('a'));
+	meshd_sign_in(&meshsvc_meshnet, token('a'), "");
 	UNTIL(now_status().state == MS_UP);
 	leave();
 }
@@ -250,7 +259,7 @@ static void game(void)
 	long pid;
 
 	good();
-	meshd_sign_in(NULL, token('e'));
+	meshd_sign_in(&meshsvc_meshnet, token('e'), "");
 	UNTIL(logged("token e") == 1);
 	pid = meshd_pid();
 	OK(now_status().state == MS_JOINING, "joining");
@@ -373,7 +382,7 @@ static void off(void)
 	/* and a sign-in while the sign-out runs */
 	join('a');
 	meshd_sign_out();
-	meshd_sign_in(NULL, token('a'));
+	meshd_sign_in(&meshsvc_meshnet, token('a'), "");
 	pass();
 	OK(meshd_signed_in() && now_status().state == MS_JOINING, "joining again");
 	UNTIL(now_status().state == MS_UP);
@@ -385,7 +394,7 @@ static void off(void)
 	meshd_set_on(false);
 	UNTIL(!meshd_pid());
 	meshd_sign_out();
-	meshd_sign_in(NULL, token('a'));
+	meshd_sign_in(&meshsvc_meshnet, token('a'), "");
 	UNTIL(now_status().state == MS_UP);
 	leave();
 }
@@ -430,19 +439,137 @@ static void removed(void)
 	OK(!on_card(), "its folder is left");
 }
 
+static void links(void)
+{
+	const mesh_service *have[4];
+	int starts = logged("args"), asked;
+
+	OK(meshd_services(have, 4) == 2 && have[0] == &meshsvc_tailscale, "the services");
+	good();
+	meshd_sign_in(&meshsvc_tailscale, NULL, "");
+	OK(meshd_signed_in() && now_status().state == MS_JOINING && meshd_service() == &meshsvc_tailscale, "asked for");
+	UNTIL(now_status().state == MS_LINK);
+	OK(!strcmp(now_status().link, "https://login.example.com/a/secretlink"), "%s", now_status().link);
+	OK(logged("args") == starts + 1 && logged("link") == 1, "started once, one link");
+	/* B on the code's page */
+	meshd_cancel();
+	OK(!meshd_signed_in(), "a sign-in stopped is one");
+	UNTIL(!meshd_pid());
+	OK(!on_card(), "its folder is left");
+
+	/* another network with such addresses while the code waits for a phone:
+	 * no old code, and a new one by itself once that network is gone */
+	meshd_sign_in(&meshsvc_tailscale, NULL, "");
+	UNTIL(now_status().state == MS_LINK);
+	facts.range_taken = true;
+	UNTIL(!meshd_pid());
+	OK(meshd_signed_in() && now_status().state == MS_JOINING && !now_status().link[0], "its code is still said");
+	asked = logged("link");
+	facts.range_taken = false;
+	UNTIL(now_status().state == MS_LINK);
+	OK(logged("link") == asked + 1, "asked %d times", logged("link") - asked);
+	/* and one that ended by itself, at Try Again */
+	signal_it(meshd_pid(), SIGKILL);
+	UNTIL(now_status().state == MS_FAILED);
+	OK(meshd_signed_in(), "signed out by a program that ended");
+	meshd_retry();
+	UNTIL(now_status().state == MS_LINK);
+	OK(logged("link") == asked + 2, "asked %d times", logged("link") - asked);
+	meshd_cancel();
+	UNTIL(!meshd_pid());
+	OK(!on_card(), "its folder is left");
+
+	/* a phone signs in, at the player's own server */
+	meshd_sign_in(&meshsvc_tailscale, NULL, "https://vpn.example.com");
+	UNTIL(now_status().state == MS_LINK);
+	UNTIL(now_status().state == MS_UP);
+	OK(logged("link https://vpn.example.com") == 1 && on_card(), "its server");
+	{
+		const char *names[MESH_PRIVATE];
+		mesh_status s = now_status();
+		int n = meshd_private(&s, names, MESH_PRIVATE), host = 0;
+
+		while (n--) host += !strcmp(names[n], "vpn.example.com");
+		OK(host == 1, "a log line with the server's name alone keeps it");
+	}
+	/* the launcher ends and starts: the same one, by itself */
+	meshd_quit();
+	meshd_init("Pixel 2", NULL);
+	OK(meshd_service() == &meshsvc_tailscale, "forgotten at the next start");
+	asked = logged("link");
+	UNTIL(now_status().state == MS_UP);
+	OK(logged("link") == asked, "a link nobody asked for");
+
+	/* the sign-in ends, and waits for the player */
+	meshd_refresh();
+	UNTIL(now_status().state == MS_ENDED);
+	OK(meshd_signed_in() && !mesh_carries("100.88.14.3"), "ended");
+	meshd_sign_in(&meshsvc_tailscale, NULL, "");
+	UNTIL(now_status().state == MS_LINK);
+	/* the program starts again there: it says that the old one ended, and the
+	 * player waits for the new one's code */
+	facts.range_taken = true;
+	UNTIL(!meshd_pid());
+	facts.range_taken = false;
+	asked = logged("link");
+	UNTIL(now_status().state == MS_LINK);
+	OK(logged("link") == asked + 1, "asked %d times", logged("link") - asked);
+	meshd_cancel();
+	UNTIL(now_status().state == MS_ENDED);
+	/* stopped, it is not asked for again */
+	facts.range_taken = true;
+	UNTIL(!meshd_pid());
+	facts.range_taken = false;
+	UNTIL(now_status().state == MS_ENDED && meshd_pid());
+	PASSES(20);
+	OK(logged("link") == asked + 1 && now_status().state == MS_ENDED, "a stopped sign-in came back");
+	OK(meshd_signed_in() && on_card(), "a new one stopped takes the old one with it");
+	/* one at another server, whose program took the old one off the card: no
+	 * page asks to renew what is gone */
+	meshd_sign_in(&meshsvc_tailscale, NULL, "https://gone.example.com");
+	UNTIL(now_status().state == MS_LINK);
+	meshd_cancel();
+	UNTIL(!meshd_signed_in());
+	OK(now_status().state == MS_NEED_TOKEN && now_status().why == MW_NONE, "signed out: %d", now_status().state);
+	UNTIL(!meshd_pid());
+	OK(!on_card(), "its folder is left");
+	/* an auth key, refused */
+	meshd_sign_in(&meshsvc_tailscale, "bskey-auth-bbbbbbbbb", "");
+	UNTIL(now_status().state == MS_NEED_TOKEN);
+	OK(now_status().why == MW_TOKEN && meshd_service() == &meshsvc_tailscale, "whose word it was");
+	UNTIL(!meshd_pid());
+
+	/* out of one, and at once in to the other */
+	meshd_sign_in(&meshsvc_tailscale, "askey-auth-aaaaaaaaa", "");
+	UNTIL(now_status().state == MS_UP);
+	meshd_sign_out();
+	meshd_sign_in(&meshsvc_meshnet, token('a'), "");
+	OK(meshd_service() == &meshsvc_meshnet, "the other one");
+	UNTIL(now_status().state == MS_UP);
+	{
+		char path[700];
+
+		snprintf(path, sizeof path, "%s/meshnet/state.json", state_dir);
+		OK(access(path, F_OK) == 0, "not in its own folder");
+		snprintf(path, sizeof path, "%s/tailscale", state_dir);
+		OK(access(path, F_OK) != 0, "the first one's folder is left");
+	}
+	leave();
+}
+
 static void launcher_ends(void)
 {
 	long pid;
-	const char *names[2 + 2 * MESH_DEVICES];
+	const char *names[MESH_PRIVATE];
 	mesh_status s;
 	int n;
 
 	join('a');
 	s = now_status();
-	n = meshd_private(&s, names, 2 + 2 * MESH_DEVICES);
-	OK(n == 4, "%d names", n);
-	for (int i = 0; i < 4 && n == 4; i++)
-		OK(!strcmp(names[i], ((const char *[]){ "pixel-2", "100.101.7.42", "den-pc", "100.88.14.3" })[i]), "%s", names[i]);
+	n = meshd_private(&s, names, MESH_PRIVATE);
+	OK(n == 5, "%d names", n);
+	for (int i = 0; i < 5 && n == 5; i++)
+		OK(!strcmp(names[i], ((const char *[]){ "ana@example.com", "pixel-2", "100.101.7.42", "den-pc", "100.88.14.3" })[i]), "%s", names[i]);
 
 	pid = meshd_pid();
 	facts.battery = 1;
@@ -466,8 +593,47 @@ static void launcher_ends(void)
 	meshd_quit();
 }
 
+static int looks;
+static bool looked_for(const char *part) { (void)part; looks++; return true; }
+
 /* The launcher starts: the program, which reads the card, waits until that is
  * over, unless the player wants the network now */
+/* What the number in an older launcher's file names is another program: it
+ * goes on */
+static void another(void)
+{
+	char path[700];
+	pid_t it = fork();
+	int i, st;
+
+	if (!it) {
+		execlp("sleep", "sleep", "60", (char *)NULL);
+		_exit(127);
+	}
+	OK(it > 0, "no other program");
+	if (it <= 0) return;
+	usleep(200000);   /* sleep by now, and not this check's own name */
+	snprintf(path, sizeof path, "%s/sock.pid", dir);
+	for (i = 0; i < 2; i++) {
+		FILE *f;
+
+		/* a number too large for one, whose low half is its; then its own,
+		 * where the system tells a program's name */
+		if (i && access("/proc/self/cmdline", F_OK)) break;
+		if (!(f = fopen(path, "w"))) { OK(false, "no file"); break; }
+		fprintf(f, "%lld\n", (i ? 0LL : 1LL << 32) + (long long)it);
+		fclose(f);
+		meshd_init("Pixel 2", NULL);
+		OK(access(path, F_OK) != 0, "the file is left");
+		if (waitpid(it, &st, WNOHANG)) {
+			OK(false, "another program was ended (%d)", i);
+			return;
+		}
+	}
+	signal_it(it, SIGKILL);
+	waitpid(it, &st, 0);
+}
+
 static void held_back(void)
 {
 	char value[96];
@@ -475,7 +641,7 @@ static void held_back(void)
 
 	join('a');
 	meshd_quit();
-	for (int by = 0; by < 4; by++) {
+	for (int by = 0; by < 5; by++) {
 		meshd_init("Pixel 2", NULL);
 		good();
 		facts.starting = true;
@@ -486,9 +652,10 @@ static void held_back(void)
 		OK(meshd_run() == MR_RUN && !strcmp(value, "Connecting..."), "%d: \"%s\"", by, value);
 		switch (by) {
 		case 0: facts.starting = false; break;
-		case 1: meshd_refresh(); break;
-		case 2: meshd_set_on(false); pass(); meshd_set_on(true); break;
-		case 3: meshd_sign_in(NULL, token('a')); break;
+		case 1: meshd_need(); break;
+		case 2: meshd_refresh(); break;
+		case 3: meshd_set_on(false); pass(); meshd_set_on(true); break;
+		case 4: meshd_sign_in(&meshsvc_meshnet, token('a'), ""); break;
 		}
 		UNTIL(now_status().state == MS_UP);
 		OK(logged("args") == starts + 1, "%d: started %d times", by, logged("args") - starts);
@@ -506,6 +673,27 @@ static void held_back(void)
 	good();
 	PASSES(20);
 	OK(!meshd_pid(), "started after a cut sign-out");
+	meshd_quit();
+}
+
+/* Signed in to nothing, a start asks nothing of the image: only whoever wants
+ * to know what it has */
+static void one_look(void)
+{
+	const mesh_service *have[4];
+
+	looks = 0;
+	good();
+	meshd_init("Pixel 2", looked_for);
+	PASSES(20);
+	OK(!looks && meshd_run() == MR_SIGNED_OUT, "%d looks at a start", looks);
+	OK(meshd_services(have, 4) == 2 && looks == 2, "%d looks", looks);
+	OK(meshd_services(have, 4) == 2 && looks == 2, "looked for again");
+	put("meshnet/state.json", token('a'));
+	meshd_init("Pixel 2", looked_for);
+	OK(meshd_signed_in() && looks == 4, "a sign-in on the card not seen");
+	UNTIL(now_status().state == MS_UP);
+	leave();
 	meshd_quit();
 }
 
@@ -545,7 +733,7 @@ static void which(void)
 
 	/* a new sign-in over the one that is there: it can be another account's */
 	given = logged("token a");
-	meshd_sign_in(NULL, token('a'));
+	meshd_sign_in(&meshsvc_meshnet, token('a'), "");
 	OK(access(path, F_OK), "the word before is on the card in the middle of a new sign-in");
 	UNTIL(logged("token a") == given + 1 && now_status().state == MS_UP && mesh_network(b, sizeof b) && strcmp(a, b));
 	OK(!access(path, F_OK), "the new one is not on the card");
@@ -580,6 +768,12 @@ static void cut(bool power)
 		for (int i = 0; i < 200 && state_of(pid) != '?'; i++) usleep(10000);
 		snprintf(path, sizeof path, "%s/sock.pid", dir);
 		unlink(path);
+	} else if (pid) {
+		/* A launcher takes longer to come back than its program to start.
+		 * Until that is over Linux has no name for it: not ended then */
+		snprintf(path, sizeof path, "pid %ld\n", pid);
+		for (int i = 0; i < 200 && !logged(path); i++) usleep(10000);
+		OK(logged(path), "the program never ran");
 	}
 	meshd_init("Pixel 2", NULL);
 	good();
@@ -602,9 +796,12 @@ static void put(const char *name, const char *text)
 	FILE *f;
 
 	mkdir(state_dir, 0700);
-	snprintf(path, sizeof path, "%s/meshnet", state_dir);
-	mkdir(path, 0700);
 	snprintf(path, sizeof path, "%s/%s", state_dir, name);
+	for (char *c = path + strlen(state_dir) + 1; (c = strchr(c, '/')); c++) {
+		*c = '\0';
+		mkdir(path, 0700);
+		*c = '/';
+	}
 	if ((f = fopen(path, "w"))) { fputs(text, f); fclose(f); }
 	OK(f != NULL, "%s not written", path);
 }
@@ -647,7 +844,7 @@ static void out_and_cut(void)
 		stays_out("then a game", power);
 		/* the service's no, not the player's */
 		good();
-		meshd_sign_in(NULL, token('b'));
+		meshd_sign_in(&meshsvc_meshnet, token('b'), "");
 		UNTIL(now_status().state == MS_NEED_TOKEN);
 		cut(power);
 		stays_out("a refused token", power);
@@ -664,12 +861,11 @@ static void out_and_cut(void)
 	cut(false);
 	stays_out("between two files", 0);
 	put("meshnet.signed-out", "");
-	snprintf(path, sizeof path, "%s/meshnet", state_dir);
-	rmdir(path);
 	cut(false);
 	stays_out("the mark alone", 0);
 
 	/* files that do not go: signed out all the same */
+	snprintf(path, sizeof path, "%s/meshnet", state_dir);
 	put("meshnet/state.json", token('a'));
 	put("meshnet.signed-out", "");
 	chmod(path, 0500);
@@ -699,6 +895,29 @@ static void in_and_cut(void)
 	cut(true);
 	stays_out("a first sign-in, half written", 0);
 
+	/* Tailscale's library writes its key before the sign-in is one, and keeps
+	 * folders of its own */
+	put("tailscale/tailscaled.state", "a key");
+	put("tailscale/certs/one", "");
+	cut(true);
+	stays_out("a sign-in by link before its phone", 0);
+	good();
+	meshd_sign_in(&meshsvc_tailscale, NULL, "");
+	UNTIL(now_status().state == MS_LINK);
+	put("tailscale/tailscaled.state", "a key");
+	cut(false);
+	stays_out("a sign-in by link before its phone", 1);
+
+	/* out of one service and in to the other, cut before the first is gone */
+	for (int step = 0; step < 6; step++) {
+		join('a');
+		meshd_sign_out();
+		meshd_sign_in(&meshsvc_tailscale, NULL, "");
+		PASSES(step);
+		cut(step & 1);
+		stays_out("from one service to the other", step);
+	}
+
 	join('a');
 	put("meshnet/state.json.tmp", token('b'));
 	snprintf(path, sizeof path, "%s/meshnet/state.json.tmp", state_dir);
@@ -713,7 +932,7 @@ static void secrets(const char *said)
 {
 	char cmd[1200];
 
-	snprintf(cmd, sizeof cmd, "grep -Eq 'aaaaaaaa|bbbbbbbb|dddddddd|eeeeeeee|rrrrrrrr|xxxxxxxx|den-pc|100[.](88|101)' '%s' '%s'", log_path, said);
+	snprintf(cmd, sizeof cmd, "grep -Eq 'aaaaaaaa|bbbbbbbb|dddddddd|eeeeeeee|rrrrrrrr|xxxxxxxx|den-pc|secretlink|100[.](88|101)' '%s' '%s'", log_path, said);
 	OK(system(cmd) != 0, "a token, a name or an address in a log");
 	OK(!logged("heard"), "what the program prints goes to the log");
 }
@@ -732,6 +951,7 @@ int main(int argc, char **argv)
 	snprintf(said, sizeof said, "%s/said", dir);
 	setenv("MESH_FAKE_LOG", log_path, 1);
 	setenv("ZYPEROS_MESHNET", fake, 1);
+	setenv("ZYPEROS_TAILSCALE", fake, 1);
 	snprintf(path, sizeof path, "%s/sock", dir);
 	setenv("ZYPEROS_MESH_SOCKET", path, 1);
 	snprintf(path, sizeof path, "%s/dev.db", dir);
@@ -750,9 +970,12 @@ int main(int argc, char **argv)
 	off();
 	deaf();
 	removed();
+	links();
 	which();
 	launcher_ends();
+	another();
 	held_back();
+	one_look();
 	out_and_cut();
 	in_and_cut();
 	secrets(said);

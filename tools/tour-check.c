@@ -40,20 +40,21 @@ static bool near(float a, float b) { return a - b < 0.002f && b - a < 0.002f; }
 /* The right key for each lesson. */
 static const tour_key RIGHT[TOUR_STEPS] = {
 	[TOUR_WELCOME] = TK_A, [TOUR_MOVE] = TK_RIGHT, [TOUR_A] = TK_A, [TOUR_B] = TK_B,
-	[TOUR_FAV] = TK_A, [TOUR_X] = TK_X, [TOUR_MENU] = TK_MENU, [TOUR_SELECT] = TK_SELECT,
+	[TOUR_FAV] = TK_Y, [TOUR_X] = TK_X, [TOUR_MENU] = TK_MENU, [TOUR_SELECT] = TK_SELECT, [TOUR_QUICK] = TK_MENU,
 	/* MENU first, then X (walk presses MENU); the screenshot's chord; the
 	 * lock's, taken by the tutorial; the unlock is a hold (walk holds it) */
-	[TOUR_QUIT] = TK_X, [TOUR_SHOT] = TK_SHOT, [TOUR_LOCK] = TK_LOCK, [TOUR_UNLOCK] = TK_KEYS,
+	[TOUR_QUIT] = TK_X, [TOUR_SHOT] = TK_SHOT, [TOUR_RECORD] = TK_KEYS, [TOUR_LOCK] = TK_LOCK, [TOUR_UNLOCK] = TK_KEYS,
 	[TOUR_VOL] = TK_VOL, [TOUR_BRIGHT] = TK_BRIGHT, [TOUR_POWER] = TK_POWER,
-	[TOUR_THEME] = TK_A, [TOUR_HOME] = TK_A, [TOUR_SOUNDS] = TK_A, [TOUR_MUSIC] = TK_A,
+	[TOUR_THEME] = TK_A, [TOUR_HOME] = TK_A, [TOUR_SAVER] = TK_A, [TOUR_SOUNDS] = TK_A, [TOUR_MUSIC] = TK_A,
 	[TOUR_FINISH] = TK_A,
 };
 
 /* The step after `s` in a walk: the sticks step only with `sticks`, the
  * menu music's only with `music` */
-static tour_step walk_next(tour_step s, bool sticks, bool music)
+static tour_step walk_next(tour_step s, bool sticks, bool music, bool record)
 {
 	s = (tour_step)(s + 1);
+	if (s == TOUR_RECORD && !record) s = TOUR_LOCK;
 	if (s == TOUR_STICKS && !sticks) s = TOUR_THEME;
 	if (s == TOUR_MUSIC && !music) s = TOUR_FINISH;
 	return s;
@@ -62,26 +63,29 @@ static tour_step walk_next(tour_step s, bool sticks, bool music)
 /* The whole tour, pressed through: the welcome's A, two moves, a press per
  * lesson, the sticks' measure kept where the handheld has the step
  * (`sticks`), a look and an A per choice, the finish's A; each rewarded
- * and the next on by itself. With menu music on the card (`music`), four
+ * and the next on by itself; Record a Game's two holds where the handheld
+ * records (`record`). With menu music on the card (`music`), four
  * choices, else three. */
-static void walk(bool fn, bool music, bool sticks)
+static void walk(bool fn, bool music, bool sticks, bool record)
 {
 	tour t;
 	uint32_t now = T0;
 	int s, rewards = 0;
 	const tour_step last = music ? TOUR_MUSIC : TOUR_SOUNDS;
 
-	printf("the whole tour, %s, %s, %s:\n", fn ? "MENU+VOL brightness" : "F1/F2 brightness",
-	       music ? "menu music" : "no menu music", sticks ? "the sticks step" : "no sticks");
+	printf("the whole tour, %s, %s, %s, %s:\n", fn ? "MENU+VOL brightness" : "F1/F2 brightness",
+	       music ? "menu music" : "no menu music", sticks ? "the sticks step" : "no sticks",
+	       record ? "recording" : "no recording");
 	/* From the welcome: the language step before it has a check of its own */
 	tour_pose(&t, TOUR_WELCOME, now, 0, -1, DEV(fn));
 	tour_set_music(&t, music);
 	tour_set_sticks(&t, sticks);
+	tour_set_record(&t, record, true);
 	ck(t.step == TOUR_WELCOME && !t.over, "it starts on the welcome");
 	now += 300;
 	ck(tour_press(&t, TK_A, now) == DS_SOUND_ACCEPT, "A on the welcome is accept");
 	ck(t.step == TOUR_MOVE, "and the move step comes on");
-	for (s = TOUR_MOVE; s <= (int)last; s = walk_next((tour_step)s, sticks, music)) {
+	for (s = TOUR_MOVE; s <= (int)last; s = walk_next((tour_step)s, sticks, music, record)) {
 		int snd;
 
 		ck(t.step == (tour_step)s, "the steps come in 11.10's order");
@@ -100,6 +104,12 @@ static void walk(bool fn, bool music, bool sticks)
 			now += 200;
 		}
 		ck(tour_takes_power(&t) == (s == TOUR_POWER), "POWER is the tour's in its step only");
+		if (s == TOUR_QUICK) {
+			ck(tour_press(&t, TK_MENU, now) == DS_SOUND_ACCEPT && !t.done, "open the menu");
+			now += 400;
+			ck(tour_press(&t, TK_MENU, now) == DS_SOUND_ACCEPT && !t.done, "open Quick Settings");
+			now += 400;
+		}
 		if (s == TOUR_QUIT) {
 			ck(tour_press(&t, TK_MENU, now) == DS_SOUND_ACCEPT && !t.done,
 			   "Leave a Game: MENU opens the menu, and the step waits for X");
@@ -110,6 +120,13 @@ static void walk(bool fn, bool music, bool sticks)
 			   "Unlock the Screen: SELECT and START held start its bar");
 			snd = tour_hold(&t, true, true, now + 2000);
 			now += 2000;
+		} else if (s == TOUR_RECORD) {
+			tour_press(&t, TK_SHOT, now);
+			now += DS_MS_HOLD_RECORD;
+			ck(tour_record_hold(&t, true, now) == DS_SOUND_ACCEPT && !t.done,
+			   "Record a Game: held, it starts, and the step waits for the stop");
+			now += 1000;
+			snd = tour_press(&t, TK_SHOT, now);
 		} else if (s == TOUR_STICKS) {
 			/* The measure kept: the caller says so */
 			ck(tour_press(&t, TK_A, now) == DS_SOUND_DENY && !t.done, "the sticks step: A is a wrong press");
@@ -130,10 +147,10 @@ static void walk(bool fn, bool music, bool sticks)
 			ck(t.kept[tour_choice_of((tour_step)s)] == 1, "A keeps the choice looked at");
 		now += DS_MS_TOUR_REWARD;
 		tour_tick(&t, now);
-		ck(t.step == walk_next((tour_step)s, sticks, music), "and then the next step comes on by itself");
+		ck(t.step == walk_next((tour_step)s, sticks, music, record), "and then the next step comes on by itself");
 		ck(t.had_reward && t.last_step == (tour_step)s, "with the last reward still going");
 	}
-	ck(rewards == TOUR_LESSONS + sticks + TOUR_CHOICES - !music, "a reward a lesson, the sticks and a choice");
+	ck(rewards == TOUR_LESSONS - !record + sticks + TOUR_CHOICES - !music, "a reward a lesson, the sticks and a choice");
 	ck(t.step == TOUR_FINISH, "the finish follows the last choice");
 	ck(tour_press(&t, TK_A, now + 599) == TOUR_QUIET && !t.over,
 	   "the finish is deaf for 600 ms, so the A of the last reward does not end it");
@@ -142,51 +159,167 @@ static void walk(bool fn, bool music, bool sticks)
 	ck(tour_press(&t, TK_A, now + 900) == TOUR_QUIET, "a tour that is over takes no press");
 }
 
+/* Pose the screensaver step on choice `pick`, the focus just come to rest at
+ * T0, every choice with a demo */
+static void demo_pose(tour *t, int pick)
+{
+	tour_pose(t, TOUR_SAVER, T0, 2000, -1, DEV(false));
+	tour_set_demos(t, 7);
+	if (pick) tour_pose_pick(t, pick, T0, 0);
+	else tour_press(t, TK_LEFT, T0), tour_press(t, TK_RIGHT, T0);
+}
+
+/* A screensaver shown: the line round it, its square growing, and what each
+ * button does while it is up. */
+static void demos(void)
+{
+	const uint32_t full = T0 + DS_MS_HOLD_DEMO, up = full + DS_MS_DEMO_OPEN;
+	tour t;
+	int of = -1, k;
+
+	printf("a screensaver shown:\n");
+	for (k = 0; k < 3; k++) {
+		demo_pose(&t, k);
+		ck(tour_demo_line(&t, T0) == 0.0f && fabsf(tour_demo_line(&t, T0 + DS_MS_HOLD_DEMO / 2) - 0.5f) < 0.01f,
+		   "the line fills in hold-demo, evenly");
+		tour_tick(&t, full - 1);
+		ck(tour_demo_at(&t, full - 1, NULL) == 0.0f && tour_demo_want(&t, full - 1) == k, "until it is whole the square stays, its show made ready");
+		tour_tick(&t, full);
+		ck(tour_demo_want(&t, full) == k, "the frame it is whole in keeps what was made ready");
+		ck(tour_demo_line(&t, full) == 0.0f && tour_demo_at(&t, up, &of) == 1.0f && of == k, "then it grows in demo-open");
+		ck(tour_demo_want(&t, up) == k && !t.done && !t.wrong, "and runs, nothing kept by it");
+		tour_tick(&t, up + 60000);
+		ck(tour_demo_at(&t, up + 60000, NULL) == 1.0f, "for as long as nothing is pressed");
+	}
+	/* Any button but A, LEFT and RIGHT */
+	for (k = 0; k < TK_KEYS; k++) {
+		int snd;
+
+		if (k == TK_A || k == TK_LEFT || k == TK_RIGHT) continue;
+		demo_pose(&t, 1);
+		tour_tick(&t, full);
+		snd = tour_press(&t, (tour_key)k, up);
+		if (k == TK_VOL || k == TK_BRIGHT || k == TK_POWER || k == TK_HOME || k == TK_LOCK || k == TK_SHOT) {
+			ck(snd == TOUR_QUIET && tour_demo_at(&t, up + DS_MS_DEMO_SHUT, NULL) == 1.0f, "the levels, POWER, HOME and MENU's chords leave it up");
+			continue;
+		}
+		ck(snd == DS_SOUND_BACK && !t.wrong && !t.over && !t.done && t.pick[2] == 1, "any other button is back: no wrong press, no skip, nothing kept");
+		ck(tour_demo_at(&t, up + DS_MS_DEMO_SHUT, NULL) == 0.0f, "and it is in its square again in demo-shut");
+		tour_tick(&t, up + 60000);
+		ck(tour_demo_at(&t, up + 60000, NULL) == 0.0f && tour_demo_line(&t, up + 60000) == 0.0f && tour_demo_want(&t, up + 60000) == -1,
+		   "where it stays, with nothing running");
+		ck(tour_press(&t, TK_START, up + 60000) == DS_SOUND_BACK && t.over && t.skipped, "START there skips, as ever");
+	}
+	demo_pose(&t, 1);
+	tour_tick(&t, full);
+	ck(tour_press(&t, TK_RIGHT, up) == DS_SOUND_MOVE && t.pick[2] == 2 && tour_demo_at(&t, up, &of) == 1.0f && of == 1,
+	   "RIGHT goes on to the next, this one going back from where it is");
+	ck(tour_demo_line(&t, up + DS_MS_HOLD_DEMO / 2) > 0.4f && tour_demo_want(&t, up + 10) == 2, "whose line starts");
+	tour_tick(&t, up + DS_MS_HOLD_DEMO);
+	ck(tour_demo_at(&t, up + DS_MS_HOLD_DEMO + DS_MS_DEMO_OPEN, &of) == 1.0f && of == 2, "and it is shown in its turn");
+	demo_pose(&t, 1);
+	tour_tick(&t, full);
+	ck(tour_press(&t, TK_B, full + 40) == DS_SOUND_BACK && tour_demo_at(&t, full + 40, NULL) > 0.0f && tour_demo_at(&t, full + 40, NULL) < 1.0f,
+	   "closed as it opens, it goes back from where it is");
+	demo_pose(&t, 1);
+	tour_tick(&t, full);
+	ck(tour_press(&t, TK_A, up) == DS_SOUND_REWARD && t.done && t.kept[2] == 1 && tour_demo_at(&t, up + DS_MS_DEMO_SHUT, NULL) == 0.0f,
+	   "A keeps it, and it goes back for the check");
+	tour_tick(&t, up + DS_MS_TOUR_REWARD);
+	ck(t.step == TOUR_SOUNDS && tour_demo_want(&t, up + DS_MS_TOUR_REWARD) == -1, "then the next step, with nothing running");
+	demo_pose(&t, 1);
+	ck(tour_press(&t, TK_A, T0 + 500) == DS_SOUND_REWARD && t.done && tour_demo_want(&t, T0 + 600) == -1, "A in the square keeps it, and nothing is made ready any more");
+	demo_pose(&t, 1);
+	ck(tour_press(&t, TK_X, T0 + 2000) == DS_SOUND_DENY && tour_demo_line(&t, T0 + 2000) == 0.0f, "a wrong press in the square starts the line again");
+	demo_pose(&t, 1);
+	tour_set_demos(&t, 5);
+	tour_tick(&t, full);
+	ck(tour_demo_line(&t, full) == 0.0f && tour_demo_at(&t, up, NULL) == 0.0f && tour_demo_want(&t, up) == -1, "one with nothing to show has no line and stays small");
+	demo_pose(&t, 1);
+	tour_tick(&t, full);
+	tour_tick(&t, up);
+	tour_set_demos(&t, 0);
+	tour_tick(&t, up + 10);
+	ck(tour_demo_at(&t, up + 10 + DS_MS_DEMO_SHUT, NULL) == 0.0f && tour_demo_line(&t, up + 9000) == 0.0f && !t.done && !t.wrong,
+	   "and one with nothing left to show, the chip hot, goes back in its square");
+	tour_pose(&t, TOUR_THEME, T0, 2000, -1, DEV(false));
+	tour_set_demos(&t, 7);
+	tour_tick(&t, up);
+	ck(tour_demo_line(&t, up) == 0.0f && tour_demo_at(&t, up, NULL) == 0.0f, "and no other step has any of it");
+}
+
 /* The choices: where they start, how LEFT and RIGHT go round, what A keeps,
  * the wrong press's answer, the strip, and START. */
 static void choices(void)
 {
 	tour t;
-	const int at[TOUR_CHOICES] = { 1, 0, 2, 7 };
+	const int at[TOUR_CHOICES] = { 1, 0, 2, 2, 7 };
 	int c;
 
 	printf("the choices:\n");
 	ck(tour_choice_count(TOUR_THEME) == 2 && tour_choice_count(TOUR_HOME) == 3 &&
-	   tour_choice_count(TOUR_SOUNDS) == 4 && tour_choice_count(TOUR_MUSIC) == 2 &&
-	   tour_choice_count(TOUR_POWER) == 0, "Theme 2, Home Screen 3, Sounds 4, Menu Music 2");
+	   tour_choice_count(TOUR_SAVER) == 3 && tour_choice_count(TOUR_SOUNDS) == 4 && tour_choice_count(TOUR_MUSIC) == 2 &&
+	   tour_choice_count(TOUR_POWER) == 0, "Theme 2, Home Screen 3, Screensaver 3, Sounds 4, Menu Music 2");
 	ck(!strcmp(tour_choice_name(TOUR_HOME, 2), "Grid"), "Home Screen's third is Grid");
 	ck(!strcmp(tour_choice_name(TOUR_THEME, 1), "Dark") &&
 	   !strcmp(tour_choice_name(TOUR_HOME, 1), "Gallery") &&
+	   !strcmp(tour_choice_name(TOUR_SAVER, 0), "Clock") &&
+	   !strcmp(tour_choice_name(TOUR_SAVER, 1), "Game Videos") &&
+	   !strcmp(tour_choice_name(TOUR_SAVER, 2), "Album") &&
 	   !strcmp(tour_choice_name(TOUR_SOUNDS, 3), "Off") &&
 	   !strcmp(tour_choice_name(TOUR_MUSIC, 0), "On") &&
 	   !strcmp(tour_choice_name(TOUR_SOUNDS, 4), ""), "named as MENU's rows name them");
 	ck(tour_choice_of(TOUR_POWER) < 0 && tour_choice_of(TOUR_FINISH) < 0 &&
-	   tour_choice_of(TOUR_THEME) == 0 && tour_choice_of(TOUR_MUSIC) == 3,
-	   "the four after the power step are the choices");
+	   tour_choice_of(TOUR_THEME) == 0 && tour_choice_of(TOUR_MUSIC) == 4,
+	   "the five after the power step are the choices");
 
 	tour_pose(&t, TOUR_THEME, T0, 2000, -1, DEV(false));
 	tour_choices_from(&t, at);
 	ck(t.pick[0] == 1 && t.kept[0] == 1, "a choice starts on the setting as it is");
-	ck(t.kept[3] == 0, "and one out of range is the first");
+	ck(t.kept[4] == 0, "and one out of range is the first");
 	tour_pose(&t, TOUR_SOUNDS, T0, 2000, -1, DEV(false));
 	tour_choices_from(&t, at);
-	t.pick[2] = t.kept[2];
+	t.pick[3] = t.kept[3];
 	t.pos = 2;
 	t.pos_from = 2.0f;
-	ck(tour_press(&t, TK_RIGHT, T0) == DS_SOUND_MOVE && t.pick[2] == 3, "RIGHT is the next");
+	ck(tour_press(&t, TK_RIGHT, T0) == DS_SOUND_MOVE && t.pick[3] == 3, "RIGHT is the next");
 	ck(near(tour_focus_pos(&t, T0), 2.0f) && near(tour_focus_pos(&t, T0 + DS_MS_MOVE), 3.0f),
 	   "the focus slides to it in move");
-	ck(tour_press(&t, TK_RIGHT, T0 + 50) == DS_SOUND_EDGE && t.pick[2] == 0,
+	ck(tour_press(&t, TK_RIGHT, T0 + 50) == DS_SOUND_EDGE && t.pick[3] == 0,
 	   "and past the last it comes round to the first, on edge");
-	ck(tour_press(&t, TK_LEFT, T0 + 100) == DS_SOUND_EDGE && t.pick[2] == 3,
+	ck(tour_press(&t, TK_LEFT, T0 + 100) == DS_SOUND_EDGE && t.pick[3] == 3,
 	   "LEFT past the first comes round to the last");
-	ck(t.kept[2] == 2 && !t.done, "looking keeps nothing");
+	ck(t.kept[3] == 2 && !t.done, "looking keeps nothing");
 	ck(tour_press(&t, TK_B, T0 + 150) == DS_SOUND_DENY && t.wrong &&
 	   !strcmp(t.hint, "That's B. Try LEFT, RIGHT or A."), "any other button is a wrong press");
 	ck(tour_press(&t, TK_UP, T0 + 200) == DS_SOUND_DENY, "UP too");
-	ck(tour_press(&t, TK_A, T0 + 250) == DS_SOUND_REWARD && t.done && t.kept[2] == 3,
+	ck(tour_press(&t, TK_A, T0 + 250) == DS_SOUND_REWARD && t.done && t.kept[3] == 3,
 	   "A keeps the one looked at, rewarded");
 	ck(tour_seen(&t), "a tour in its choices is seen");
+
+	/* The screensaver's step on a handheld whose clock was never set: its
+	 * note is what the caller gives it while Clock is the one looked at, and
+	 * the step's own on the others and once the clock is set */
+	{
+		static const char first[] = "Set the clock first: MENU > Date & Time.";
+		int saver[TOUR_CHOICES] = { 0 };
+
+		tour_pose(&t, TOUR_SAVER, T0, 2000, -1, DEV(false));
+		tour_choices_from(&t, saver);
+		ck(!strcmp(tour_choice_note(&t), "Change it later in MENU > Screensaver."), "the screensaver's note, the clock set");
+		tour_set_clock_first(&t, first);
+		ck(t.pick[2] == 0 && tour_choice_note(&t) == first, "with the clock never set and Clock looked at, it says to set it");
+		tour_press(&t, TK_RIGHT, T0);
+		ck(t.pick[2] == 1 && !strcmp(tour_choice_note(&t), "Change it later in MENU > Screensaver."),
+		   "on Game Videos the step's own note is back");
+		tour_press(&t, TK_LEFT, T0 + 50);
+		ck(tour_choice_note(&t) == first, "and on Clock again it says so again");
+		tour_set_clock_first(&t, NULL);
+		ck(!strcmp(tour_choice_note(&t), "Change it later in MENU > Screensaver."), "the time known, the step's own note");
+		tour_pose(&t, TOUR_THEME, T0, 2000, -1, DEV(false));
+		tour_set_clock_first(&t, first);
+		ck(tour_choice_note(&t) != first, "no other choice step says it");
+	}
 
 	tour_pose(&t, TOUR_HOME, T0, 2000, -1, DEV(false));
 	tour_choices_from(&t, at);
@@ -196,22 +329,26 @@ static void choices(void)
 	   "START skips with the one looked at not kept, for the caller to put back");
 
 	tour_start(&t, T0, DEV(false));
-	ck(tour_segments(&t) == TOUR_LESSONS + TOUR_CHOICES - 1 && tour_segment(&t) == -1,
-	   "no menu music: 17 segments, and the welcome has none");
+	ck(tour_segments(&t) == TOUR_LESSONS - 1 + TOUR_CHOICES - 1 && tour_segment(&t) == -1,
+	   "no menu music: 19 segments, and the welcome has none");
 	tour_set_music(&t, true);
-	ck(tour_segments(&t) == TOUR_LESSONS + TOUR_CHOICES && TOUR_LESSONS + TOUR_CHOICES == 18,
-	   "with it, 18");
+	ck(tour_segments(&t) == TOUR_LESSONS - 1 + TOUR_CHOICES && TOUR_LESSONS - 1 + TOUR_CHOICES == 20,
+	   "with it, 20");
 	for (c = TOUR_MOVE; c <= TOUR_MUSIC; c++) {
 		if (c == TOUR_STICKS) continue;
 		tour_pose(&t, (tour_step)c, T0, 2000, -1, DEV(false));
 		tour_set_music(&t, true);
-		ck(tour_segment(&t) == c - TOUR_MOVE - (c > TOUR_STICKS),
+		ck(c == TOUR_RECORD || tour_segment(&t) == c - TOUR_MOVE - (c > TOUR_STICKS) - (c > TOUR_RECORD),
 		   "a step's segment is its place after the welcome");
+		tour_set_record(&t, true, true);
+		ck(tour_segment(&t) == c - TOUR_MOVE - (c > TOUR_STICKS), "...counting Record a Game where it comes");
 		tour_set_sticks(&t, true);
 		ck(tour_segment(&t) == c - TOUR_MOVE, "...counting the sticks step where it comes");
 	}
 	tour_set_sticks(&t, true);
-	ck(tour_segments(&t) == 19, "with the sticks step, 19");
+	ck(tour_segments(&t) == 21 + (t.record ? 1 : 0), "with the sticks step, 21");
+	tour_set_record(&t, true, true);
+	ck(tour_segments(&t) == 22, "and with Record a Game, 22");
 	tour_pose(&t, TOUR_SOUNDS, T0, 2000, 0, DEV(false));
 	tour_set_music(&t, true);
 	tour_tick(&t, T0 + DS_MS_TOUR_REWARD);
@@ -344,7 +481,7 @@ static void wrong(void)
 
 	tour_pose(&t, TOUR_FAV, T0, 2000, -1, DEV(false));
 	ck(tour_press(&t, TK_X, T0) == DS_SOUND_DENY, "in a lesson is deny");
-	ck(!strcmp(t.hint, "That's X. Try A."), "That's X. Try A.");
+	ck(!strcmp(t.hint, "That's X. Try Y."), "That's X. Try Y.");
 	ck(!t.done && t.step == TOUR_FAV, "and the step still waits");
 	ck(tour_wrong_on(&t, T0 + DS_MS_HOLD_SHORT + DS_MS_FADE_OUT - 1) &&
 	   !tour_wrong_on(&t, T0 + DS_MS_HOLD_SHORT + DS_MS_FADE_OUT),
@@ -356,7 +493,7 @@ static void wrong(void)
 	ck(tour_wrong_pulse(&t, T0 + DS_MS_TOUR_PULSE) == 0.0f &&
 	   tour_wrong_pulse(&t, T0 + DS_MS_TOUR_PULSE / 4) > 0.8f,
 	   "the pulse is tour-pulse long");
-	ck(tour_press(&t, TK_A, T0 + 10) == DS_SOUND_REWARD && !t.wrong,
+	ck(tour_press(&t, TK_Y, T0 + 10) == DS_SOUND_REWARD && !t.wrong,
 	   "the right press after it is rewarded and the answer goes");
 
 	tour_pose(&t, TOUR_MOVE, T0, 2000, -1, DEV(false));
@@ -661,7 +798,7 @@ static void buttons(void)
 		{ TOUR_MOVE, IN_UP, DS_SOUND_DENY }, { TOUR_MOVE, IN_DOWN, DS_SOUND_DENY },
 		{ TOUR_MOVE, IN_LEFT, DS_SOUND_MOVE }, { TOUR_MOVE, IN_RIGHT, DS_SOUND_MOVE },
 		{ TOUR_A, IN_ACCEPT, DS_SOUND_REWARD }, { TOUR_B, IN_BACK, DS_SOUND_REWARD },
-		{ TOUR_X, IN_X, DS_SOUND_REWARD }, { TOUR_FAV, IN_ACCEPT, DS_SOUND_REWARD },
+		{ TOUR_X, IN_X, DS_SOUND_REWARD }, { TOUR_FAV, IN_Y, DS_SOUND_REWARD },
 		{ TOUR_MENU, IN_MENU, DS_SOUND_REWARD }, { TOUR_SELECT, IN_SELECT, DS_SOUND_REWARD },
 		{ TOUR_VOL, IN_VOLUP, DS_SOUND_REWARD }, { TOUR_VOL, IN_VOLDN, DS_SOUND_REWARD },
 		{ TOUR_BRIGHT, IN_BRIGHTUP, DS_SOUND_REWARD },
@@ -711,6 +848,20 @@ static void buttons(void)
 	pressed[IN_SELECT] = true;
 	ck(tour_buttons(&t, pressed, NULL, 0, T0, snd) == 1 && t.over,
 	   "a press after START in the same frame reaches no tour that is over");
+	/* The foot's A Choose: on each step with choices, whose line asks for one,
+	 * and on no other; the language's row has its own A */
+	{
+		int s3;
+
+		for (s3 = 0; s3 < TOUR_STEPS; s3++) {
+			const tour_info *in = tour_step_info((tour_step)s3);
+
+			ck(tour_a_chooses((tour_step)s3) == (tour_choice_of((tour_step)s3) >= 0) &&
+			   (!tour_a_chooses((tour_step)s3) || !in->label), in->title);
+		}
+		ck(!tour_a_chooses(TOUR_LANG) && !tour_a_chooses(TOUR_A), "not on the language's page nor on Open It");
+	}
+
 	/* L2 and R2 are wrong presses in every lesson that asks for another
 	 * button, each answered as any misclick is: deny, Zyper's failure, the
 	 * button named, the one to try. The lessons are all of them but the
@@ -741,10 +892,28 @@ static void buttons(void)
 	pressed[IN_L2] = true;
 	pressed[IN_R2] = true;
 	ck(tour_buttons(&t, pressed, NULL, 0, T0, snd) == 2 && t.wrong && !t.done,
-	   "even in Music, whose note names them: its line asks for SELECT, and a shoulder "
+	   "even in Quick Settings, whose note names them: its line asks for SELECT, and a shoulder "
 	   "taken there read as right (the Pixel 2 test of 1.1.1-test.3)");
-	ck(!strcmp(tour_step_info(TOUR_SELECT)->note, "L2/R2 play the previous or next song."),
-	   "Music's note says what L2/R2 do");
+	ck(!strcmp(tour_step_info(TOUR_SELECT)->note, "L2/R2 change the song, or a Grid's size."),
+	   "Quick Settings' note says what L2/R2 do");
+	tour_press(&t, TK_SELECT, T0);
+	tour_tick(&t, T0 + DS_MS_TOUR_REWARD);
+	ck(tour_press(&t, TK_MENU, T0 + 2000) == DS_SOUND_ACCEPT &&
+	   tour_press(&t, TK_MENU, T0 + 8000) == DS_SOUND_ACCEPT && !t.done,
+	   "after SELECT, practice MENU then MENU without a time limit");
+	ck(tour_press(&t, TK_B, T0 + 8100) == DS_SOUND_BACK && !t.done &&
+	   tour_press(&t, TK_B, T0 + 8300) == DS_SOUND_REWARD && t.done,
+	   "B to the menu, B to play");
+	tour_tick(&t, T0 + 8300 + DS_MS_TOUR_REWARD);
+	ck(t.step == TOUR_VOL, "Volume follows the practice");
+	tour_menu_held(true);
+	tour_pose(&t, TOUR_QUICK, T0, 2000, -1, DEV(false));
+	ck(tour_press(&t, TK_MENU, T0) == DS_SOUND_ACCEPT &&
+	   tour_press(&t, TK_SELECT, T0 + 400) == DS_SOUND_ACCEPT && t.game == TG_SHEET,
+	   "Hold SELECT for MENU, tap SELECT for Quick Settings");
+	ck(tour_press(&t, TK_MENU, T0 + 2000) == DS_SOUND_REWARD && t.done,
+	   "a further hold closes both and completes the exercise");
+	tour_menu_held(false);
 	/* Leave a Game's MENU, then X, both in one frame that came late: taken
 	 * in the order they came, it lands; in the buttons' order X came first,
 	 * a wrong press, and the lesson stayed (check-tour-chords on a slow CI
@@ -790,7 +959,7 @@ static void every_key(void)
 				case TOUR_MOVE:
 					/* a first move is a move: the step wants two */
 					break;
-				case TOUR_QUIT:   break;       /* MENU opens, below */
+				case TOUR_QUIT: case TOUR_QUICK: break; /* MENU opens, below */
 				case TOUR_LOCK:   lands = key == TK_LOCK; break;
 				/* MENU, or MENU pressed for the screenshot its note names */
 				case TOUR_MENU:   lands = key == TK_MENU || key == TK_SHOT; break;
@@ -809,7 +978,7 @@ static void every_key(void)
 				     : st == TOUR_MOVE && (key == TK_LEFT || key == TK_RIGHT || key == TK_L1 ||
 				                           key == TK_R1)
 				       ? -2   /* a move or the edge's sound */
-				     : st == TOUR_QUIT && key == TK_MENU ? DS_SOUND_ACCEPT
+				     : (st == TOUR_QUIT || st == TOUR_QUICK) && key == TK_MENU ? DS_SOUND_ACCEPT
 				     : DS_SOUND_DENY;
 				tour_pose(&t, st, T0, 2000, -1, DEV(fn));
 				snd = tour_press(&t, key, T0);
@@ -923,7 +1092,7 @@ static void zyper(void)
 	before = tour_zyper_now(&t, T0 + DS_MS_MOVE / 2).drop;
 	tour_pose(&t, TOUR_FAV, T0, 2000, -1, DEV(false));
 	tour_press(&t, TK_X, T0);
-	tour_press(&t, TK_A, T0 + DS_MS_MOVE / 2);
+	tour_press(&t, TK_Y, T0 + DS_MS_MOVE / 2);
 	after = tour_zyper_now(&t, T0 + DS_MS_MOVE / 2).drop;
 	ck(before > 0.0f && near(before, after), "a reward replacing a wrong press does not snap him");
 	tour_pose(&t, TOUR_FAV, T0, 2000, -1, DEV(false));
@@ -1033,6 +1202,49 @@ static void copy(void)
 	ck(DS_MS_TOUR_REWARD == 1100, "a reward is 1.1 s (11.10)");
 }
 
+/* Record a Game: MENU+L1 held starts the stand-in recording, and a press
+ * ends it */
+static void record_lesson(void)
+{
+	const uint32_t H = DS_MS_HOLD_RECORD;
+	uint32_t at = T0;
+	tour t;
+
+	tour_pose(&t, TOUR_RECORD, T0, 2000, -1, DEV(true));
+	tour_set_record(&t, true, true);
+	ck(tour_step_info(TOUR_RECORD)->glyph == TG_KEYS && !strcmp(tour_step_info(TOUR_RECORD)->label, "MENU+L1"),
+	   "its glyph is the screenshot's");
+	ck(!strcmp(tour_step_info(TOUR_RECORD)->line, "Hold MENU+L1 to record, press to stop."), "its line");
+	ck(tour_record_hold(&t, true, at) == TOUR_QUIET && !t.record_from, "held with no press of it: nothing");
+	ck(tour_press(&t, TK_MENU, at) == DS_SOUND_DENY && !strcmp(t.hint, "That's MENU. Try MENU+L1."), "MENU alone");
+	ck(tour_press(&t, TK_L1, at) == DS_SOUND_DENY && !strcmp(t.hint, "That's L1. Hold MENU too."), "L1 alone");
+	ck(tour_press(&t, TK_SHOT, at) == TOUR_QUIET && !t.wrong && !t.done, "the two down: his answer goes, no reward yet");
+	ck(tour_record_hold(&t, true, at + H - 1) == TOUR_QUIET && !t.moves, "not held long enough yet");
+	ck(tour_record_hold(&t, false, at + H - 1) == DS_SOUND_DENY && t.wrong &&
+	   !strcmp(t.hint, "Hold MENU+L1 longer."), "let go too soon: hold it longer");
+	ck(tour_record_hold(&t, false, at + 2 * H) == TOUR_QUIET, "said once");
+	at += 3 * H;
+	tour_press(&t, TK_SHOT, at);
+	ck(tour_record_hold(&t, true, at + H) == DS_SOUND_ACCEPT && t.moves == 1 && !t.done && !t.wrong,
+	   "held hold-record: the recording starts, no reward yet");
+	ck(tour_record_ms(&t, at + H) == 0 && tour_record_ms(&t, at + H + 1500) == 1500, "its time runs from there");
+	ck(tour_record_hold(&t, true, at + 9 * H) == TOUR_QUIET && !t.done, "held on, the same hold does not end it");
+	ck(tour_part_press(&t, TP_L1, at + 9 * H) == 0.0f, "and the loop no longer presses");
+	at += 10 * H;
+	ck(tour_press(&t, TK_SHOT, at) == DS_SOUND_REWARD && t.done, "a press ends it: the reward");
+	ck(tour_record_ms(&t, at + 5 * H) == tour_record_ms(&t, at), "its time stops as it ends");
+	ck(tour_press(&t, TK_SHOT, at + 2 * H) == TOUR_QUIET && !t.record_from, "then it is done");
+
+	/* The loop: both held to its start, and again to its end */
+	tour_pose(&t, TOUR_RECORD, T0, 500 + TOUR_RECORD_ON_AT - 100, -1, DEV(true));
+	ck(tour_part_press(&t, TP_MENU, T0) > 0.5f && tour_part_press(&t, TP_L1, T0) > 0.5f &&
+	   tour_record_ms(&t, T0) < 0, "the loop holds both before its recording starts");
+	ck(tour_record_ms(&t, T0 + 400) >= 0 && tour_part_press(&t, TP_L1, T0 + 1000) == 0.0f,
+	   "it goes on with both let go");
+	tour_pose(&t, TOUR_RECORD, T0, 500 + TOUR_RECORD_OFF_AT + 60, -1, DEV(true));
+	ck(tour_part_press(&t, TP_MENU, T0) > 0.5f && tour_part_press(&t, TP_L1, T0) > 0.5f, "and both are pressed to end it");
+}
+
 /* MENU's other two jobs, the lessons after Settings: Leave a Game (MENU,
  * then X) and Lock the Screen (MENU and its button, taken and opened by
  * the launcher) */
@@ -1041,10 +1253,10 @@ static void menu_jobs(void)
 	tour t;
 
 	printf("Leave a Game and Lock the Screen:\n");
-	ck(TOUR_QUIT == TOUR_MENU + 1 && TOUR_SHOT == TOUR_QUIT + 1 && TOUR_LOCK == TOUR_SHOT + 1 && TOUR_UNLOCK == TOUR_LOCK + 1 &&
-	   TOUR_SELECT == TOUR_UNLOCK + 1,
+	ck(TOUR_QUIT == TOUR_MENU + 1 && TOUR_SHOT == TOUR_QUIT + 1 && TOUR_RECORD == TOUR_SHOT + 1 && TOUR_LOCK == TOUR_RECORD + 1 && TOUR_UNLOCK == TOUR_LOCK + 1 &&
+	   TOUR_SELECT == TOUR_UNLOCK + 1 && TOUR_QUICK == TOUR_SELECT + 1,
 	   "they come after Settings, the unlock after the lock, before Music");
-	ck(TOUR_LESSONS == 14, "fourteen lessons now");
+	ck(TOUR_LESSONS == 16, "sixteen lessons, Record a Game among them");
 	tour_pose(&t, TOUR_QUIT, T0, 2000, -1, DEV(true));
 	ck(tour_step_info(TOUR_QUIT)->glyph == TG_KEYS && !strcmp(tour_step_info(TOUR_QUIT)->label, "MENU, X"),
 	   "Leave a Game's glyph is MENU, a comma and X");
@@ -1056,13 +1268,17 @@ static void menu_jobs(void)
 	ck(tour_press(&t, TK_L2, T0 + 12) == DS_SOUND_DENY && !strcmp(t.hint, "That's L2. Try MENU.") &&
 	   tour_press(&t, TK_R2, T0 + 14) == DS_SOUND_DENY && !strcmp(t.hint, "That's R2. Try MENU."),
 	   "L2 and R2 too, as in every lesson that asks for another button");
-	ck(tour_press(&t, TK_MENU, T0 + 20) == DS_SOUND_ACCEPT && t.moves == 1 && !t.done && !t.wrong,
+	ck(tour_press(&t, TK_MENU, T0 + 20) == DS_SOUND_ACCEPT && t.game == TG_MENU && !t.done && !t.wrong,
 	   "MENU opens the menu over the game, accept");
 	ck(tour_press(&t, TK_A, T0 + 30) == DS_SOUND_DENY && !strcmp(t.hint, "That's A. Try X."),
 	   "with it open, try X");
-	ck(tour_press(&t, TK_B, T0 + 40) == DS_SOUND_BACK && t.moves == 0, "B closes it, back");
-	ck(tour_press(&t, TK_MENU, T0 + 50) == DS_SOUND_ACCEPT && t.moves == 1, "MENU again");
-	ck(tour_press(&t, TK_MENU, T0 + 60) == DS_SOUND_BACK && t.moves == 0, "and MENU closes it too");
+	ck(tour_press(&t, TK_B, T0 + 40) == DS_SOUND_BACK && t.game == TG_PLAY, "B closes it, back");
+	ck(tour_press(&t, TK_MENU, T0 + 50) == DS_SOUND_ACCEPT && t.game == TG_MENU, "MENU again");
+	ck(tour_press(&t, TK_MENU, T0 + 60) == DS_SOUND_ACCEPT && t.game == TG_SHEET, "MENU again: Quick Settings");
+	ck(tour_press(&t, TK_X, T0 + 61) == DS_SOUND_DENY && !t.done, "X cannot quit through the sheet");
+	ck(tour_press(&t, TK_B, T0 + 62) == DS_SOUND_BACK && t.game == TG_MENU, "B returns to the menu");
+	ck(tour_press(&t, TK_SELECT, T0 + 63) == DS_SOUND_ACCEPT && t.game == TG_SHEET, "SELECT still opens the sheet");
+	ck(tour_press(&t, TK_MENU, T0 + 64) == DS_SOUND_BACK && t.game == TG_PLAY, "MENU closes both");
 	ck(!tour_key_checked(&t, 0) && !tour_key_checked(&t, 1), "the menu closed: neither glyph checked");
 	tour_press(&t, TK_MENU, T0 + 70);
 	ck(tour_quit_menu_in(&t), "MENU counted: its glyph has the check");
@@ -1086,12 +1302,17 @@ static void menu_jobs(void)
 	/* MENU, and no X for 3 s: the menu closes and the lesson starts over
 	 * (the Pixel 2 test of 1.1.1-test.3) */
 	tour_pose(&t, TOUR_QUIT, T0, 2000, -1, DEV(true));
+	tour_press(&t, TK_MENU, T0);
+	tour_press(&t, TK_MENU, T0 + 500);
+	tour_tick(&t, T0 + 2 * TOUR_QUIT_WAIT_MS);
+	ck(t.game == TG_SHEET, "the quit lesson never dismisses Quick Settings on a timer");
+	tour_pose(&t, TOUR_QUIT, T0, 2000, -1, DEV(true));
 	ck(!tour_quit_menu_in(&t), "no check before MENU");
 	tour_press(&t, TK_MENU, T0);
 	tour_tick(&t, T0 + TOUR_QUIT_WAIT_MS - 1);
-	ck(t.moves == 1 && tour_quit_menu_in(&t), "the menu waits for X up to 3 s");
+	ck(t.game == TG_MENU && tour_quit_menu_in(&t), "the menu waits for X up to 3 s");
 	tour_tick(&t, T0 + TOUR_QUIT_WAIT_MS);
-	ck(TOUR_QUIT_WAIT_MS == 3000 && t.moves == 0 && !tour_quit_menu_in(&t) && !t.done,
+	ck(TOUR_QUIT_WAIT_MS == 3000 && t.game == TG_PLAY && !tour_quit_menu_in(&t) && !t.done,
 	   "then it closes, its check gone, and the lesson starts over");
 	ck(tour_press(&t, TK_X, T0 + TOUR_QUIT_WAIT_MS + 10) == DS_SOUND_DENY &&
 	   !strcmp(t.hint, "That's X. Press MENU first."), "so X is MENU first again");
@@ -1103,7 +1324,7 @@ static void menu_jobs(void)
 	tour_tick(&t, T0 + 2000);
 	tour_press(&t, TK_X, T0 + 2900);
 	tour_tick(&t, T0 + TOUR_QUIT_WAIT_MS + 100);
-	ck(t.done && t.moves == 1, "an X in time is kept, the wait over");
+	ck(t.done && t.game == TG_MENU, "an X in time is kept, the wait over");
 
 	tour_pose(&t, TOUR_QUIT, T0, 500 + TOUR_QUIT_MENU_AT + 80, -1, DEV(true));
 	ck(tour_part_press(&t, TP_MENU, T0) > 0.5f && tour_part_press(&t, TP_X, T0) == 0.0f,
@@ -1134,6 +1355,16 @@ static void menu_jobs(void)
 	   !strcmp(tour_step_info(TOUR_SHOT)->line, "Hold MENU, then press R1 to take one."),
 	   "with Screenshot on R1 in Hotkeys, the lesson says R1");
 	tour_menu_keys(IN_L1, IN_L2, "MENU+L1", "MENU+L2");
+	tour_tick(&t, T0);
+	/* Record a Game: only where the handheld records */
+	tour_pose(&t, TOUR_SHOT, T0, 4000, 300, DEV(true));
+	tour_tick(&t, T0 + DS_MS_TOUR_REWARD);
+	ck(t.step == TOUR_LOCK, "a handheld that records nothing goes on to the lock");
+	tour_pose(&t, TOUR_SHOT, T0, 4000, 300, DEV(true));
+	tour_set_record(&t, true, true);
+	tour_tick(&t, T0 + DS_MS_TOUR_REWARD);
+	ck(t.step == TOUR_RECORD, "one that records has Record a Game first");
+	record_lesson();
 	tour_lock_hold(2000);
 	tour_pose(&t, TOUR_LOCK, T0, 2000, -1, DEV(true));
 	ck(tour_step_info(TOUR_LOCK)->glyph == TG_KEYS && !strcmp(tour_step_info(TOUR_LOCK)->label, "MENU+L2"),
@@ -1449,11 +1680,12 @@ static void other_way(void)
 int main(void)
 {
 	language();
-	walk(false, false, false);
-	walk(true, true, false);
-	walk(false, true, true);
+	walk(false, false, false, false);
+	walk(true, true, false, true);
+	walk(false, true, true, true);
 	sticks();
 	choices();
+	demos();
 	deaf();
 	start_skips();
 	wrong();

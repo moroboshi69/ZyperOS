@@ -29,6 +29,7 @@ import os
 import re
 import shutil
 import socket
+import sqlite3
 import json
 import subprocess
 import sys
@@ -36,7 +37,13 @@ import tempfile
 import time
 from pathlib import Path
 
+import scratch
+
+scratch.programs()             # those it starts end with it
+
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+import deskwalk as dw  # noqa: E402
 BINARY = ROOT / 'build-native/zyperos'
 DELAY_MS = 3000
 # Far beyond the slowest computer's answer: reached only when it never comes
@@ -79,13 +86,17 @@ def put(path, text):
 
 
 def cable(root, bound, state, carrier, answers):
-    put(root / 'peer', 'computer\n')
+    """The cable as the launcher reads it. Who is on it comes last, as on a
+    handheld, where the gadget is bound as the power comes in: a launcher that
+    is up looks five times a second, and between the two it let go of a link
+    not bound yet, which was then bound behind it"""
     put(root / 'gadget/UDC', 'fake.udc\n' if bound else '\n')
     put(root / 'udc/fake.udc/state', state + '\n')
     put(root / 'udc/fake.udc/soft_connect', '')
     put(root / 'net/usb0/carrier', '1\n' if carrier else '0\n')
     put(root / 'address', '1\n' if carrier else '0\n')
     put(root / 'answers', '1\n' if answers else '0\n')
+    put(root / 'peer', 'computer\n')
 
 
 def children(pid):
@@ -119,10 +130,18 @@ def until(get, ok):
     return got
 
 
-def run(desk, tmp, name, bound, state, carrier, answers, expect, delay=DELAY_MS):
+def run(desk, tmp, name, bound, state, carrier, answers, expect, delay=DELAY_MS, dev=False):
     print(f'{name}:')
     card = tmp / f'card-{name}'
     desk.make_card(card, 'pixel2', False)
+    if dev:
+        # Developer Mode keeps the link through Charge Only, so File Transfer
+        # finds it up; every other plug has let it go
+        db = sqlite3.connect(card / 'userdata/zyperos.db')
+        with db:
+            db.execute('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY NOT NULL,value TEXT NOT NULL)')
+            db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('devmode','1')")
+        db.close()
     root = tmp / f'cable-{name}'
     cable(root, bound, state, carrier, answers)
     sock = Path(tempfile.gettempdir()) / f'zyperos-xferopen-{os.getpid()}-{name}.sock'
@@ -147,20 +166,15 @@ def run(desk, tmp, name, bound, state, carrier, answers, expect, delay=DELAY_MS)
             check(False, f'{name}: the control socket is up')
             print(logf.read_text()[-2000:])
             return
-        # The computer on the cable is asked about once the shelf is up
-        m = wait_for(logf, r'usb: a computer is on the cable', timeout=15)
-        check(m is not None, f'{name}: the computer on the cable is asked about')
-        # The question up and taking presses, then its next tile under the
-        # cursor: a press while it opens is let go by, and one that comes with
-        # Right's is A on the tile before
-        def tile():
-            s = ask(sock, 'state')
-            return s.get('focus') if s.get('screen') == 'Computer Connected' else None
-        first = until(tile, bool)
-        check(bool(first), f'{name}: Computer Connected is up ({first})')
-        ask(sock, 'tap right')
-        second = until(tile, lambda t: t not in (None, first))
-        check(second not in (None, first), f'{name}: Right steps to its next tile ({first}, {second})')
+        # The computer on the cable is told of once the shelf is up, and the
+        # USB Cable tile's list has File Transfer, the cursor on it
+        w = dw.Walk(sock, p, logf)
+        if dev:      # there as the launcher starts: no plug, and not told of
+            check(w.up(), f'{name}: the home, the link kept for Developer Mode')
+        else:
+            check(w.up() and dw.cable_told(w), f'{name}: the computer on the cable is told of')
+        check(w.step('select', dw.SHEET) and dw.sheet_tiles(w, dw.CABLE) is not None and
+              w.step('a', dw.CABLE, 'Web Portal'), f'{name}: the USB Cable tile, its list on Web Portal')
         mark = len(logf.read_text(errors='replace'))
         t_press = time.time()
         lat = ask(sock, 'latency a')
@@ -283,8 +297,8 @@ def main():
     try:
         run(desk, tmp, 'off', False, 'not attached', False, False, 'bind')
         run(desk, tmp, 'power', False, 'not attached', False, False, 'power', delay=8000)
-        run(desk, tmp, 'configured', True, 'configured', True, True, 'still')
-        run(desk, tmp, 'dropped', True, 'configured', True, False, 'fresh')
+        run(desk, tmp, 'configured', True, 'configured', True, True, 'still', dev=True)
+        run(desk, tmp, 'dropped', True, 'configured', True, False, 'fresh', dev=True)
     finally:
         if not fails:
             shutil.rmtree(tmp, ignore_errors=True)

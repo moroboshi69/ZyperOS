@@ -1,0 +1,17 @@
+# Wi-Fi File Transfer.
+................
+.XXXXXX.........
+.XXXXXXXX.......
+.XXXXXXXXXXXXXX.
+.XX..........XX.
+.XX....XX....XX.
+.XX...XXXX...XX.
+.XX..XXXXXX..XX.
+.XX....XX....XX.
+.XX....XX....XX.
+.XX....XX....XX.
+.XX..........XX.
+.XXXXXXXXXXXXXX.
+.xxxxxxxxxxxxxx.
+................
+................

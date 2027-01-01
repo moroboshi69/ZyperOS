@@ -10,6 +10,15 @@
 #                              stdout: a hook that loads FILE (the PCMs;
 #                              a headset's too, bt-alsa.sh's bt_port_sound)
 #
+# With ZYPEROS_RELAY=1 (a port that has save states, launch.sh) the chain
+# starts with ZyperOS's relay (plastron's zyperos-eq, zyrelay.c), which can
+# close everything below it, the card with it, and open it again: "default"
+# is plug -> the relay -> pcm.zyperos_out -> the rest as it is without one.
+# The relay opens pcm.zyperos_out by that name each time, so a state loaded
+# later plays into what this file says that day; a headset's config
+# (--headset PCM, for bt_port_sound) has the same names. ZYPEROS_RELAY=FILE:
+# a check's build of the relay.
+#
 # The config's "default" is plug -> alsa-lib's ladspa PCM, running ZyperOS's
 # plugin (plastron's zyperos-eq, PLUGIN) -> plug -> SLAVE, the dmix every
 # other program mixes into ("mixed" on the Pixel 2, its ipc_key the same), so
@@ -60,6 +69,78 @@ CONF
 	exit 0
 fi
 
+# The port's "default" into PCM $1 (at $2, its rate and channels, where it is
+# known: a headset's codec says its own): through the relay, or a plug alone.
+# The relay's file as each program's own loader finds it: $LIB is glibc's, lib64
+# (a link to lib) in a 64-bit program and lib32 in an armhf one
+relay=
+case ${ZYPEROS_RELAY:-} in
+'') ;;
+1)	so=alsa-lib/libasound_module_pcm_zyrelay.so
+	if [ -s "/usr/lib/$so" ] && { [ ! -d /usr/lib32 ] || [ -s "/usr/lib32/$so" ]; }; then
+		relay="/usr/\$LIB/$so"
+	fi ;;
+*)	relay=$ZYPEROS_RELAY ;;
+esac
+port_default() {
+	[ -n "$relay" ] || { plug_to '!default' "$1" "${2:-}"; return; }
+	cat <<CONF
+pcm_type.zyrelay {
+	lib "$relay"
+}
+
+CONF
+	plug_to '!default' zyperos_relay mix
+	cat <<CONF
+
+# Lets go of the sound card for a save state, and takes it back
+pcm.zyperos_relay {
+	type zyrelay
+	slave.pcm "zyperos_out"
+	rate 48000
+	channels 2
+	format FLOAT_LE
+}
+
+CONF
+	plug_to zyperos_out "$1" "${2:-}"
+}
+plug_to() {
+	if [ -z "${3:-}" ]; then
+		printf 'pcm.%s {\n\ttype plug\n\tslave.pcm "%s"\n}\n' "$1" "$2"
+		return
+	fi
+	cat <<CONF
+pcm.$1 {
+	type plug
+	slave {
+		pcm "$2"
+		rate 48000
+		channels 2
+	}
+}
+CONF
+}
+
+if [ "${1:-}" = --mix ]; then
+	# The slave goes away with the relay on a save. Read the new
+	# session's socket name from this config on restore, not the
+	# saved process's environment. ALSA's plug converts each line.
+	so=${2:-'/usr/$LIB/alsa-lib/libasound_module_pcm_zymix.so'}
+	cat <<CONF
+pcm_type.zymix { lib "$so" }
+pcm.zyperos_game { type zymix session "${ZYPEROS_MIX_V1:?no audio session}" }
+CONF
+	port_default zyperos_game mix
+	exit 0
+fi
+
+if [ "${1:-}" = --headset ]; then
+	echo "# This port's sound on a headset (ZyperOS's sd/zyperos/eq-port.sh)"
+	port_default "${2:?eq-port.sh --headset: which PCM}"
+	exit 0
+fi
+
 slave=${1:?eq-port.sh: which PCM the port mixes into}
 # Where alsa-lib looks for the plugin, by its label, folder by folder: the
 # system's own, then the 32-bit one, for the ports that are armhf programs
@@ -76,14 +157,9 @@ fi
 cat <<CONF
 # The equalizer over this port's sound (ZyperOS's sd/zyperos/eq-port.sh),
 # the program's rate and channels made the mix's first
-pcm.!default {
-	type plug
-	slave {
-		pcm "zyperos_eq"
-		rate 48000
-		channels 2
-	}
-}
+CONF
+port_default zyperos_eq mix
+cat <<CONF
 
 pcm.zyperos_eq {
 	type ladspa

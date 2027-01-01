@@ -55,9 +55,9 @@ static int word(const char *s, const char *const *words, int n)
 
 bool meshline_read(const char *line, mesh_status *out)
 {
-	/* In the enums' order; the words are meshnet/proto.rs's */
-	static const char *const STATE[] = { "need_token", "joining", "up", "known_only", "failed" };
-	static const char *const WHY[] = { "", "token", "offline", "service", "tunnel", "full", "removed" };
+	/* In the enums' order; the words are meshnet/proto.rs's and tailnet/lines.go's */
+	static const char *const STATE[] = { "need_token", "joining", "up", "known_only", "failed", "link", "ended" };
+	static const char *const WHY[] = { "", "token", "offline", "service", "tunnel", "full", "removed", "approve", "card" };
 	mesh_status s;
 	char w[32];
 	jsv root, self, devices, it = { 0 }, d;
@@ -66,10 +66,10 @@ bool meshline_read(const char *line, mesh_status *out)
 	if (!whole(line)) return false;
 	memset(&s, 0, sizeof s);
 	root = js_root(line, strlen(line));
-	if (!text(root, "state", w, sizeof w) || (i = word(w, STATE, 5)) < 0) return false;
+	if (!text(root, "state", w, sizeof w) || (i = word(w, STATE, 7)) < 0) return false;
 	s.state = (mesh_state)i;
 	if (!text(root, "why", w, sizeof w)) return false;
-	i = word(w, WHY, 7);
+	i = word(w, WHY, 9);
 	s.why = i < 0 ? MW_SERVICE : (mesh_why)i;
 	if (!js_member(root, "self", &self) || !text(self, "name", s.name, sizeof s.name) ||
 	    !text(self, "addr", s.addr, sizeof s.addr) || !js_member(root, "devices", &devices))
@@ -83,8 +83,15 @@ bool meshline_read(const char *line, mesh_status *out)
 			return false;
 		dev->online = js_member(d, "online", &v) && js_is_true(v);
 		dev->seen = js_member(d, "seen", &v) ? js_int(v) : 0;
+		text(d, "net", dev->net, sizeof dev->net);
 		s.ndev++;
 	}
+	/* A link cut to fit leads nowhere */
+	if (s.state == MS_LINK && (!text(root, "link", s.link, sizeof s.link) || !s.link[0] || strlen(s.link) == sizeof s.link - 1))
+		return false;
+	text(root, "server", s.server, sizeof s.server);
+	text(root, "account", s.account, sizeof s.account);
+	text(root, "net", s.net, sizeof s.net);
 	*out = s;
 	return true;
 }

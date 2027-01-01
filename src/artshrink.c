@@ -46,17 +46,19 @@
  * none carried a meaningful alpha channel.
  *
  * Written to a temporary and renamed, so a power cut during the encode leaves
- * the original rather than half a file. */
-static void shrink_now(const char *path)
+ * the original rather than half a file.
+ *
+ * `was` is the file as it was when it was asked for: by now another can have
+ * its place, and the player's own put back is not to be made smaller. */
+static void shrink_now(const char *path, const struct stat *was)
 {
 	SDL_Surface *raw, *src, *dst;
 	char tmp[ARTSHRINK_PATH_MAX];
 	Uint32 t0 = SDL_GetTicks();
-	struct stat was;
 	int tw, th, x, y;
 	double k, sx, sy;
 
-	if (card2io_stat(path, &was) != 0 || !(raw = card2_img_load(path))) return;
+	if (!mf_file_same(path, was) || !(raw = card2_img_load(path))) return;
 	if (raw->w <= ART_MAX_PX && raw->h <= ART_MAX_PX) {
 		SDL_FreeSurface(raw);
 		return;
@@ -126,7 +128,7 @@ static void shrink_now(const char *path)
 		        strrchr(path, '/') ? strrchr(path, '/') + 1 : path);
 		/* Another cover can have taken its place since, or the one before it
 		 * have been put back: theirs is not to be written over */
-		if (!mf_file_shrunk(path, tmp, &was)) card2io_unlink(tmp);
+		if (!mf_file_shrunk(path, tmp, was)) card2io_unlink(tmp);
 	} else {
 		card2io_unlink(tmp);
 	}
@@ -175,6 +177,7 @@ static void shrink_now(const char *path)
  * and those should not carry an idle thread. */
 struct job {
 	struct job *next;
+	struct stat was;
 	char        path[];
 };
 
@@ -198,7 +201,7 @@ static int worker(void *unused)
 		if (!g_head) g_tail = NULL;
 		SDL_UnlockMutex(g_lock);
 
-		shrink_now(j->path);
+		shrink_now(j->path, &j->was);
 		free(j);
 
 		SDL_LockMutex(g_lock);
@@ -229,16 +232,18 @@ void art_shrink(const char *path)
 {
 	size_t      n;
 	struct job *j;
+	struct stat was;
 
-	if (!path) return;
+	if (!path || card2io_stat(path, &was) != 0) return;
 	/* No thread to be had: do it here rather than not at all. It stalls the
 	 * frame, but a launcher that cannot start a thread cannot decode card art
 	 * off the frame either, and has larger problems than one slow cover. */
-	if (!started()) { shrink_now(path); return; }
+	if (!started()) { shrink_now(path, &was); return; }
 
 	n = strlen(path) + 1;
 	if (!(j = malloc(sizeof *j + n))) return;   /* best effort: stays full size */
 	j->next = NULL;
+	j->was = was;
 	memcpy(j->path, path, n);
 
 	SDL_LockMutex(g_lock);

@@ -91,7 +91,7 @@ static void one_row(void)
 /* The three questions' hints in each language, packed and read back */
 static void packed(void)
 {
-	static const str_id B[] = { S_KEYHINT_CHARGE_ONLY, S_XFER_TILE_COMPUTER, S_KEYHINT_KEEP_GOING,
+	static const str_id B[] = { S_KEYHINT_CLOSE, S_XFER_TILE_COMPUTER, S_KEYHINT_KEEP_GOING,
 	                            S_KEYHINT_NOT_NOW };
 	char out[256], buf[256];
 	key_hint back[KEYHINTS_MAX];

@@ -3,12 +3,13 @@
 #define ZYPEROS_MESHART_H
 
 /* Private Network's pictures: a device as a thing in pixels (design/pixel/things),
- * and this handheld with the player's other devices round it. */
+ * and this handheld with the player's other devices round it. Share Screen's two
+ * pages draw their things by it too (src/sharepanel.c), the TV theirs alone. */
 
 #include <SDL.h>
 #include <stdbool.h>
 
-typedef enum { MA_HANDHELD, MA_LAPTOP, MA_PHONE, MA_SERVER } meshart_thing;
+typedef enum { MA_HANDHELD, MA_LAPTOP, MA_PHONE, MA_SERVER, MA_KEY, MA_TV } meshart_thing;
 
 /* What stands for a device, by the system its service says it runs */
 meshart_thing meshart_of(const char *os);

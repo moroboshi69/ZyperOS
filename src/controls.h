@@ -15,8 +15,8 @@
  * so. Eric's, 2026-09-18.
  *
  * The controls that need it most are the ones no screen announces. SELECT
- * opens MP4 from anywhere, the volume keys and F1/F2 work everywhere, and Y
- * sets the play mode on one MP4 screen of four. Each of those is learned, or
+ * opens Quick Settings outside play, the volume keys and F1/F2 work
+ * everywhere, and Y sets the play mode on one MP4 screen of four. Each of those is learned, or
  * read in a README that is not on the Brick. This page is where a player who
  * has only the handheld can look them up.
  *
@@ -29,14 +29,15 @@
  * tools/controls-check.c can link it and read what these pages contain
  * without a renderer. */
 
-/* Six pages, because six rows is what a panel holds under its heading and
+/* Eight pages, because six rows is what a panel holds under its heading and
  * the shelf's seven buttons do not fit on one: the pad and the shoulders move
  * you, the face buttons act on what you moved to. In a game has two, the
- * game's own keys and the hotkeys (SELECT and a shoulder, 2026-11-07). Which
- * page of the six is said at the heading's right, "2 / 6", as every panel of
- * pages says it (DESIGN.md 11.3); there is no footer. */
+ * game's own keys and the hotkeys (SELECT and a shoulder, 2026-11-07), and
+ * so has Album: its page and the player of a game's clips. The eight are the
+ * panel's tabs (DESIGN.md 11.3); there is no footer. */
 typedef enum {
-	CTL_MOVING, CTL_SHELF, CTL_GAME, CTL_HOTKEYS, CTL_MP4, CTL_ANYWHERE, CTL_PAGES
+	CTL_MOVING, CTL_SHELF, CTL_GAME, CTL_HOTKEYS, CTL_MP4, CTL_ALBUM, CTL_CLIP,
+	CTL_ANYWHERE, CTL_PAGES
 } ctl_page;
 
 /* Room for the longest page and its footer, with a little spare. */
@@ -60,6 +61,12 @@ int ctl_rows(ctl_page p, menu_row *out);
  * flashing the battery on lights of the device's own, which the shelf's
  * page then says. The Brick's until it is set. */
 void ctl_set_chords(const dev_chords *c);
+
+/* Album's own buttons as its Shortcuts have them (src/albumkeys.h), two a
+ * job by their printed names: Zoom Out and In, and the tab or the day before
+ * and after. `show`: START is none of the four, and starts the slideshow.
+ * As Album ships until it is set. */
+void ctl_set_album(const char *const zoom[2], const char *const turn[2], bool show);
 
 /* ---------- in a game: the in-game menu's Controls row ---------------------
  *
@@ -132,8 +139,8 @@ enum { CTL_STICK_TABLE, CTL_STICK_OFF, CTL_STICK_ON };
  * menu_row holds pointers. */
 typedef struct {
 	char head[48];
-	char key[CTL_MAX_ROWS][16];
-	char val[CTL_MAX_ROWS][64];
+	char key[CTL_MAX_ROWS][48];
+	char val[CTL_MAX_ROWS][160];
 	char note[96];
 } ctl_buf;
 
@@ -141,6 +148,8 @@ typedef struct {
  * Game's on the home's page, the game's in force on a game's. NULL is
  * ZyperOS's own, as before it is set. */
 void ctl_set_hotkeys(const hk_table *t);
+/* And what L2 and R2 do with no SELECT in the game they are of (hotkeys_alone) */
+void ctl_set_alone(const char *l2, const char *r2);
 
 /* ---------- the pages in glyphs (DESIGN.md 11.9) ----------------------------
  *
@@ -196,10 +205,20 @@ int ctl_game_rows(const ctl_game *g, int page, menu_row *out, ctl_buf *b);
  * (src/portmenu.h). */
 bool ctl_game_known(const char *tag);
 
+/* Whether the handheld's L2 and R2 do nothing in a game of this system on
+ * this core, or something Rewind and Fast Forward may have them from, with no
+ * SELECT held (Diatom's alone=): what L2 and R2 Alone's Auto comes to. Only
+ * cores looked at are here; any other keeps its buttons until the player
+ * turns it on. */
+bool ctl_free_triggers(const char *tag, const char *ext, const char *core);
+/* Whether the system's games have nothing on L2 and R2 as ZyperOS sends them,
+ * so L2 and R2 Alone on On takes nothing from them */
+bool ctl_spare_triggers(const char *tag);
+
 /* Whether a system's core keeps save states, so its in-game menu has a quick
  * slot and SELECT+R1 and SELECT+L1 save and load it: every system Diatom
- * runs but ScummVM and J2ME, whose cores keep none (FreeJ2ME-Plus's
- * retro_serialize_size is 0, read 2026-11-07). Diatom asks the core too, and
+ * runs but ScummVM and TIC-80, whose cores keep none, and J2ME's on a
+ * handheld that cannot save its process (src/procstates.h). Diatom asks too, and
  * under SELECT gives a core with none its R1 and L1 (diatom/src/chord.h). */
 bool ctl_has_states(const char *tag);
 

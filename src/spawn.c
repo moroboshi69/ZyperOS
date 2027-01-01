@@ -2,6 +2,9 @@
 /* See spawn.h. The Wi-Fi's wpa_cli and Bluetooth's bluetoothctl, NES
  * Player 2's p2d, and the launcher's detached children (MP4, a resident
  * Diatom started again). */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE   /* pipe2 */
+#endif
 #include "spawn.h"
 
 #include <errno.h>
@@ -47,6 +50,7 @@ int spawn_capture(char *const argv[], char *out, size_t cap, int timeout_s)
 		dup2(fd[1], STDOUT_FILENO);
 		dup2(fd[1], STDERR_FILENO);
 		close(fd[1]);
+		spawn_unblock();
 		execv(argv[0], argv);
 		_exit(127);
 	}
@@ -87,15 +91,13 @@ int spawn_capture(char *const argv[], char *out, size_t cap, int timeout_s)
 
 /* Between fork and exec only system calls: the launcher has threads, and
  * nothing else is safe in the child of one (sshlink.c's dropbear the same). */
-long spawn_child(char *const argv[])
+static long child(char *const argv[], int listener)
 {
 	struct sigaction dfl;
 	struct rlimit lim;
-	sigset_t none;
 	pid_t pid;
 	int null, fd, maxfd, sig;
 
-	sigemptyset(&none);
 	memset(&dfl, 0, sizeof dfl);
 	dfl.sa_handler = SIG_DFL;
 	maxfd = getrlimit(RLIMIT_NOFILE, &lim) == 0 && lim.rlim_cur != RLIM_INFINITY &&
@@ -105,21 +107,34 @@ long spawn_child(char *const argv[])
 	if (pid > 0) return (long)pid;
 
 #ifdef __linux__
-	/* It ends with the launcher, whatever ends that */
-	prctl(PR_SET_PDEATHSIG, SIGTERM);
-	if (getppid() == 1) _exit(1);
+	/* A server follows its connected clients across launcher exits. */
+	if (listener < 0) {
+		prctl(PR_SET_PDEATHSIG, SIGTERM);
+		if (getppid() == 1) _exit(1);
+	}
 #endif
 	null = open("/dev/null", O_RDONLY);
 	if (null >= 0) { dup2(null, 0); if (null > 2) close(null); }
-	/* Nothing of the launcher's past stderr: its display, its sockets, a
-	 * port it listens on */
-	for (fd = 3; fd < maxfd; fd++) close(fd);
+	/* Pass only the requested listener, never the display or a client
+	 * connection. dup2 to the same descriptor keeps CLOEXEC. */
+	if (listener >= 0) {
+		if (dup2(listener, 3) < 0 || fcntl(3, F_SETFD, 0) < 0) _exit(127);
+	}
+	for (fd = listener >= 0 ? 4 : 3; fd < maxfd; fd++) close(fd);
 	/* An ignored signal stays ignored across exec, and a blocked one blocked */
-	sigprocmask(SIG_SETMASK, &none, NULL);
+	spawn_unblock();
 	for (sig = 1; sig < NSIG; sig++)
 		if (sig != SIGKILL && sig != SIGSTOP) sigaction(sig, &dfl, NULL);
 	execv(argv[0], argv);
 	_exit(127);
+}
+
+long spawn_child(char *const argv[]) { return child(argv, -1); }
+
+long spawn_server(char *const argv[], int listener)
+{
+	if (listener < 3) { errno = EINVAL; return -1; }
+	return child(argv, listener);
 }
 
 /* All of n bytes, or fewer at end of file: what was read, -1 on an error */
@@ -160,20 +175,30 @@ static ssize_t read_all(int fd, void *buf, size_t n)
  * only the middle child's. The program writes its own pid first, then execs;
  * the write end is close-on-exec, so a done exec is the end of the pipe, and a
  * failed one sends its errno before the end. One writer, so the two cannot
- * arrive out of order. A pid written down for a program that never ran is
+ * arrive out of order. Close-on-exec from the one call that makes it, on
+ * Linux: another thread may start a program between two, which would keep the
+ * write end, and this one would wait for that program's end. A pid written down for a program that never ran is
  * what made launch.sh start a second resident Diatom (2026-11-14), and a pid
- * file is only worth what it names. */
-long spawn_detached(char *const argv[], char *const envp[], const char *workdir)
+ * file is only worth what it names.
+ *
+ * `keep` is the one descriptor that is not closed. The caller has it
+ * close-on-exec, so that no other program gets it; the mark is taken off in
+ * the program alone (fcntl is async-signal-safe too). */
+static long spawn_away(char *const argv[], char *const envp[], const char *workdir, int keep, bool own)
 {
 	struct rlimit lim;
 	int fd[2], top, err = 0;
-	pid_t mid, pid = -1;
+	pid_t mid, pid = -1;     /* `mid`: the middle child, or for `own` the program itself */
 
 	top = getrlimit(RLIMIT_NOFILE, &lim) == 0 && lim.rlim_cur != RLIM_INFINITY &&
 	      lim.rlim_cur < 65536 ? (int)lim.rlim_cur : 65536;
+#ifdef __linux__
+	if (pipe2(fd, O_CLOEXEC) < 0) return -1;
+#else
 	if (pipe(fd) < 0) return -1;
 	fcntl(fd[0], F_SETFD, FD_CLOEXEC);
 	fcntl(fd[1], F_SETFD, FD_CLOEXEC);
+#endif
 	mid = fork();
 	if (mid < 0) {
 		close(fd[0]);
@@ -182,15 +207,17 @@ long spawn_detached(char *const argv[], char *const envp[], const char *workdir)
 	}
 	if (mid == 0) {
 		close(fd[0]);
-		if (fork() == 0) {
+		if (own || fork() == 0) {
 			int i;
 
 			pid = getpid();
 			if (write(fd[1], &pid, sizeof pid) < 0) { /* the parent reads none */ }
 			setsid();
 			for (i = 3; i < top; i++)
-				if (i != fd[1]) close(i);
+				if (i != fd[1] && i != keep) close(i);
+			if (keep >= 0) fcntl(keep, F_SETFD, 0);
 			if (workdir && chdir(workdir) != 0) { /* still try */ }
+			spawn_unblock();
 			if (envp) execve(argv[0], argv, envp);
 			else execv(argv[0], argv);
 			err = errno;
@@ -204,12 +231,29 @@ long spawn_detached(char *const argv[], char *const envp[], const char *workdir)
 	/* Then the end of the pipe (the exec done), or the exec's errno */
 	if (pid > 0 && read_all(fd[0], &err, sizeof err) == (ssize_t)sizeof err) pid = -1;
 	close(fd[0]);
-	while (waitpid(mid, NULL, 0) < 0 && errno == EINTR) { }
+	/* The middle child is done; one's own is waited for only if it never ran */
+	if (!own || pid <= 0)
+		while (waitpid(mid, NULL, 0) < 0 && errno == EINTR) { }
 	if (pid <= 0) {
 		errno = err ? err : ECHILD;
 		return -1;
 	}
 	return (long)pid;
+}
+
+long spawn_detached(char *const argv[], char *const envp[], const char *workdir)
+{
+	return spawn_away(argv, envp, workdir, -1, false);
+}
+
+long spawn_detached_with(char *const argv[], char *const envp[], const char *workdir, int keep)
+{
+	return spawn_away(argv, envp, workdir, keep, false);
+}
+
+long spawn_own(char *const argv[], char *const envp[], const char *workdir)
+{
+	return spawn_away(argv, envp, workdir, -1, true);
 }
 
 bool spawn_ended(long pid, int *status)
@@ -222,4 +266,14 @@ bool spawn_ended(long pid, int *status)
 	if (r == 0) return false;
 	if (status) *status = r < 0 ? -1 : WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 	return true;
+}
+
+int spawn_wait(long pid)
+{
+	int st = 0;
+
+	if (pid <= 0) return -1;
+	while (waitpid((pid_t)pid, &st, 0) < 0)
+		if (errno != EINTR) return -1;
+	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }

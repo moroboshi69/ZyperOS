@@ -221,6 +221,9 @@ const char *ur_facts_head(int said, const char *facts, const char *last);
  * with a value, else 0 and out "". A board names its diagnostics this way
  * (FACTS_REGULATORS, FACTS_PX30_USB2PHY: its rootfs-overlay's file). */
 int ur_default(const char *text, const char *key, char *out, unsigned long n);
+/* The most usbrole reads of that file, its end included. A key past it is
+ * missing, which the log says, and the check holds each board's file to it. */
+#define UR_DEFAULTS_MAX 8192
 
 /* A regulator's sysfs facts as words, into out: "enabled, 5000000 uV,
  * 1 user"; each part left out when its file was not read (NULL), "-" when
@@ -357,7 +360,9 @@ int ur_switch_event(const char *msg, unsigned long len, char *name, unsigned lon
 int ur_switch_config(const char *const *dirs, const char *id);
 
 /* 1 for a device alias usbrole loads a driver for, as udev would: a USB
- * device's ("usb:v0BDAp8179..."), and an SDIO card's ("sdio:c00v0296d5347"),
+ * device's ("usb:v0BDAp8179..."), the pad's or the keyboard's behind one
+ * ("hid:b0003g0001v0000054Cp00000CE6"), which usbhid makes once it is loaded
+ * and whose own driver is a module too, and an SDIO card's ("sdio:c00v0296d5347"),
  * a Wi-Fi chip soldered on the board's sdio slot (Rockchip's RK915 on the
  * R36S clones that carry one) whose driver is a module too. Nothing else. */
 int ur_module_alias(const char *alias);

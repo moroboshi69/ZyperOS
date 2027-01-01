@@ -60,7 +60,8 @@ static bool search_gather(search_run_state *s)
 		const sysview *v = &a->view[i];
 		const game_list *gl = sys_games_c(v);
 
-		if (is_mp4(&a->sys.systems[i]) || v->owner) continue;
+		/* Nor Apps: Search Games finds games */
+		if (is_mp4(&a->sys.systems[i]) || is_apps(&a->sys.systems[i]) || v->owner) continue;
 		/* Every game, in its folders too: the hit is an index of
 		 * sys_games, which pick_launch opens the folder of */
 		for (k = 0; k < gl->count; k++)

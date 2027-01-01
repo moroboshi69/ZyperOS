@@ -4,8 +4,10 @@
 
 /* Private Network's screens (DESIGN.md 11.98; src/meshd.h is the engine):
  * MENU > Connections > Private Network, the services this image has, the
- * page before a sign-in with its picture, the one a phone gives the token
- * through, the wait, the network's devices, and one device's details. */
+ * page before a sign-in with its picture, the one with the code a phone
+ * signs in with (Tailscale's own page, or ours for Meshnet's token), the
+ * other ways, the wait, the network's devices, one device's details, and
+ * the sign-in that ended. */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -18,6 +20,9 @@ void mesh_start(void);
 bool mesh_row_here(void);
 const char *mesh_row_value(void);
 void mesh_row_open(app *a);
+/* File Transfer opens over the page and needs the server: its code goes, and
+ * B is back on the page before it. A token given already goes on */
+void mesh_code_end(void);
 
 /* A shot's or a check's made-up network (--mesh KIND), and its page drawn;
  * false for a kind there is none of */

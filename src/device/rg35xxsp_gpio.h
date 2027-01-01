@@ -6,10 +6,12 @@
  * board/rg35xxsp/dts/sun50i-h700-anbernic-rg35xx-sp-zyperos.dts names them:
  * its rocknix-singleadc-joypad node's 17 keys (each active low, the unit's
  * own labels and codes, A and B as the unit wires them) and the sticks'
- * ADC mux, which the SP has no stick for but the tree still names. POWER is
- * the PMIC's own key and the volume keys the upstream SP tree's gpio-keys,
- * whose pins are in the kernel's sun50i-h700-anbernic-rg35xx-sp.dts and not
- * restated here; the lid switch is the same tree's. */
+ * ADC mux, which the SP has no stick for but the tree still names; and the
+ * headphone jack's detect line, the codec's hp-det-gpios, which that tree
+ * states. POWER is the PMIC's own key and the volume keys the upstream SP
+ * tree's gpio-keys, whose pins are in the kernel's
+ * sun50i-h700-anbernic-rg35xx-sp.dts and not restated here; the lid switch
+ * is the same tree's. */
 #include "devgpio.h"
 
 static const dev_gpio RG35XXSP_GPIO[] = {
@@ -37,6 +39,10 @@ static const dev_gpio RG35XXSP_GPIO[] = {
 	 * unit's tree names both pins all the same */
 	{ 257, "PI1", "amux-a",          DEV_GPIO_OTHER, false, true, DEV_PULL_NONE, "rocknix-singleadc-joypad", IN_NONE },
 	{ 258, "PI2", "amux-b",          DEV_GPIO_OTHER, false, true, DEV_PULL_NONE, "rocknix-singleadc-joypad", IN_NONE },
+	/* The headphone jack's detect line: active high, 1 with headphones in
+	 * (read on a unit; the tree's comment). No pin config of its own in
+	 * the tree, so no pull is asked for. */
+	{ 259, "PI3", "hp-det",          DEV_GPIO_OTHER, false, false, DEV_PULL_NONE, "sun4i-codec", IN_NONE },
 };
 
 #endif

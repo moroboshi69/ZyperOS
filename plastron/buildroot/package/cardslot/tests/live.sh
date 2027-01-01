@@ -142,4 +142,74 @@ echo "  then: $(st); $(sed -n 's/^\(repaired\|left\|refused\) /\1 /p' /run/cards
 echo "  /gba after: $(ls /mnt/SDCARD2/gba 2>&1 | grep -c '\.gba$') games; /snes: $(ls /mnt/SDCARD2/snes 2>&1 | wc -l)"
 stop
 echo "  after it, a read-only look: $(fsck.exfat -n mac.img 2>&1 | grep -c ERROR) error(s)"
+echo "== an exFAT card marked not unmounted cleanly: the start takes the mark off where the check finds nothing"
+cat > /tmp/craft.py <<'PY'
+# craft.py IMAGE sys|1a|1b|2. sys: the bitmap's, up-case table's and root
+# folder's first clusters free in the bitmap (not compared by -n). The others
+# change the set of the root's last file: 1a its first entry deleted and the
+# rest not, 1b one bit of its first entry's type, 2 an empty vendor allocation
+# entry with NoFatChain in the set (2b is 2 on a card with no folder in the
+# root: with one after it, -n fails there, its changed buffer not writable)
+import struct, sys
+f = open(sys.argv[1], 'r+b'); b = f.read(512)
+heap, root = struct.unpack_from('<I', b, 88)[0], struct.unpack_from('<I', b, 96)[0]
+bps, spc = 1 << b[108], 1 << b[109]
+def at(c): return (heap + (c - 2) * spc) * bps
+f.seek(at(root)); d = bytearray(f.read(bps * spc))
+if sys.argv[2] == 'sys':
+    first = {d[i]: struct.unpack_from('<I', d, i + 20)[0] for i in range(0, len(d), 32) if d[i] in (0x81, 0x82)}
+    for c in (first[0x81], first[0x82], root):
+        off, bit = at(first[0x81]) + (c - 2) // 8, (c - 2) % 8
+        f.seek(off); v = f.read(1)[0]; assert v >> bit & 1
+        f.seek(off); f.write(bytes([v & ~(1 << bit)]))
+    sys.exit()
+i = [i for i in range(0, len(d), 32) if d[i] == 0x85][-1]
+if sys.argv[2] == '1a': d[i] = 0x05
+if sys.argv[2] == '1b': d[i] = 0x95
+if sys.argv[2] in ('2', '2b'):
+    n = d[i + 1] + 1; end = i + 32 * n
+    assert d[end] == 0
+    d[end:end + 32] = bytes([0xE1, 0x03]) + bytes([1] * 16) + bytes(14)
+    d[i + 1] = n
+    s = 0
+    for k in range(32 * (n + 1)):
+        if k in (2, 3): continue
+        s = (((s << 15) | (s >> 1)) + d[i + k]) & 0xFFFF
+    struct.pack_into('<H', d, i + 2, s)
+f.seek(at(root)); f.write(d)
+PY
+truncate -s 64M clean.img
+$T/lib/ld-linux-aarch64.so.1 --library-path $T/lib:$T/usr/lib $T/usr/sbin/mkfs.exfat -L FLAGGED clean.img >/dev/null
+mkdir -p /tmp/flagm; mount -t exfat -o loop clean.img /tmp/flagm
+mkdir /tmp/flagm/gba; head -c 100000 /dev/urandom > /tmp/flagm/gba/game.gba
+head -c 70000 /dev/urandom > /tmp/flagm/last.bin; umount /tmp/flagm
+truncate -s 64M flat.img
+$T/lib/ld-linux-aarch64.so.1 --library-path $T/lib:$T/usr/lib $T/usr/sbin/mkfs.exfat -L FLAGGED flat.img >/dev/null
+mount -t exfat -o loop flat.img /tmp/flagm; head -c 70000 /dev/urandom > /tmp/flagm/last.bin; umount /tmp/flagm
+for c in flag sys 1a 1b 2 2b; do
+	if [ $c = 2b ]; then cp flat.img $c.img; else cp clean.img $c.img; fi
+	[ $c != flag ] && python3 /tmp/craft.py $c.img $c
+	printf '\002' | dd of=$c.img bs=1 seek=106 conv=notrunc 2>/dev/null
+	cp $c.img ${c}0.img
+	echo "  card $c:"
+	fsck.exfat -n $c.img >/tmp/n.txt 2>&1; n="$? $(grep -c ERROR /tmp/n.txt) $(grep -c 'files corrupted' /tmp/n.txt)"
+	case $c in 1a) w="0 2 0"; st=4 ;; 1b) w="0 3 0"; st=4 ;; 2) w="8 0 1"; st=8 ;; 2b) w="0 0 1"; st=4 ;; *) w="0 0 0"; st=0 ;; esac
+	if [ "$n" = "$w" ]; then echo "    ok: a read-only look: status, error lines, count lines $n"; else echo "    FAIL: a read-only look: status, error lines, count lines $n, wanted $w"; sed 's/^/    | /' /tmp/n.txt; fi
+	# what a plain mount of the same card gives (the kernel refuses one whose
+	# bitmap calls its own clusters free)
+	cp ${c}0.img k.img
+	if mount -t exfat -o ro,loop k.img /tmp/flagm 2>/dev/null; then end=mounted; umount /tmp/flagm; else end=failed; fi
+	[ $c = sys ] || [ $end = mounted ] || echo "    FAIL: the kernel alone does not mount card $c"
+	start $c.img; waitfor $end
+	got=$(sed -n 's/^status //p' /run/cardslot/state)
+	if [ "$(st)" = $end ] && [ "$got" = $st ]; then echo "    ok: $end, status $got"; else echo "    FAIL: $(st), status $got; wanted $end, status $st"; fi
+	stop
+	echo "    bytes the start changed (place from 1, old, new): $(cmp -l ${c}0.img $c.img | tr -s ' ' | tr '\n' ';' | cut -c1-200)"
+	case $c in
+	flag|sys) wanted="106 2 0" ;;
+	*) wanted="" ;;
+	esac
+	got=$(cmp -l ${c}0.img $c.img | awk '{printf "%s%s %d %d", s, $1 - 1, $2, $3; s=";"}')
+	if [ "$got" = "$wanted" ]; then echo "    ok: ${wanted:-nothing} changed"; else echo "    FAIL: $got changed, wanted ${wanted:-nothing}"; fi
+done
 echo "== cardslot's own lines (its stderr, where /dev/kmsg is not writable)"; sed 's/^/  /' /tmp/cs.err | head -40

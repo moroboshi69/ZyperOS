@@ -69,6 +69,11 @@ seconds ago}) for the others, Syncthing's zero time (1970) for one never
 seen. A change of the world's "devices" or "left_paused" is a change of its
 config: a ConfigSaved event, as Syncthing sends one.
 
+The world's "unanswered" are beginnings of the paths it gives no answer to
+(the connection closed with nothing said), and its "cut" of the ones it
+answers half of and then keeps waiting, as a Syncthing too busy for its card
+does.
+
 The card's free space is the world's "free_mb" of "total_mb" (720 of 118000,
 a full game card, by default): as Syncthing does, every folder is in error
 ("insufficient space on disk for database") while the free space is under
@@ -76,8 +81,24 @@ minHomeDiskFree, which is 1 % until it is set (in % of the card, or in MB),
 told by a StateChanged event as it goes in and out. The world's
 "seed_folders" are the folders a config made before already has.
 
+The world's "index" ({"<folder ID>": {"root", "files": {"<path>": {"text",
+"peer", "mod"}}}}) is what Syncthing knew of a folder before it started: each file
+as it was, "peer" the bytes another device has ("" none has it), "mod" their time; "slow", the
+seconds an answer on one file of it takes. As
+Syncthing 2.2.0's scan does (lib/model/folder.go), it looks as it starts and
+at each POST /rest/db/scan, by the folder's .stignore as it is then: a file
+not there is noted "LOOK DELETE", one an ignore line holds "LOOK HELD", one
+held before and let go of while it is not there "LOOK BACK" (and the peer's
+bytes are put there, unless the world's "away" says no device is reached),
+an empty one that is sent "LOOK EMPTY". /rest/db/browse and /rest/db/file
+answer for it from the peers' files. "away": true, no device connected.
+
 Standard library only.
 """
+import base64
+import calendar
+import fnmatch
+import hashlib
 import json
 import os
 import sys
@@ -93,6 +114,8 @@ WORLD = os.environ.get("ZYPEROS_SYNC_FAKE_WORLD", "")
 SAVE_S = int(os.environ.get("ZYPEROS_SYNC_FAKE_SAVE_MS", "0") or 0) / 1000.0
 REST_S = int(os.environ.get("ZYPEROS_SYNC_FAKE_REST_MS", "0") or 0) / 1000.0
 SCAN_S = int(os.environ.get("ZYPEROS_SYNC_FAKE_SCAN_MS", "0") or 0) / 1000.0
+# longer than src/stapi.h's STAPI_WAIT_MS
+CUT_S = 3.0
 SELF = "MFZWI3D-BONSGYC-YLTMRWG-C43ENR5-QXGZDMM-FZWI3DP-BONSGYY-LTMRWAD"
 OTHER = "P56IOI7-MZJNU2Y-IQGDREY-DM2MGTI-MGL3BXN-PQ6W5BM-TBBZ4TJ-XZWICQ2"
 
@@ -117,7 +140,7 @@ def shared_with(fid, did):
 
 
 def connected_ids():
-    return [d for d in [OTHER] + list(world("connected") or []) if d not in paused]
+    return [] if world("away") else [d for d in [OTHER] + list(world("connected") or []) if d not in paused]
 
 
 def iso(t):
@@ -249,6 +272,87 @@ def case_state():
         "globalBytes": 1228800, "globalFiles": 100}}})
 
 
+def ignored(root, rel):
+    """By the folder's .stignore, the first line that matches"""
+    try:
+        with open(os.path.join(root, ".stignore")) as f:
+            lines = f.read().split("\n")
+    except OSError:
+        return False
+    for ln in lines:
+        if not ln or ln.startswith("//"):
+            continue
+        no, pat = ln.startswith("!"), ln.lstrip("!")
+        name, any_case = rel, pat.startswith("(?i)")
+        if any_case:
+            name, pat = rel.lower(), pat[4:].lower()
+        if not pat.startswith("/"):
+            name = os.path.basename(name)
+        want, pat = pat.lstrip("/"), ""
+        i = 0
+        while i < len(want):
+            c = want[i]
+            if c == "\\" and i + 1 < len(want):
+                i += 1
+                pat += "[%s]" % want[i] if want[i] in "[*?" else want[i]
+            else:
+                pat += c
+            i += 1
+        if name.count("/") == pat.count("/") and fnmatch.fnmatchcase(name, pat):
+            return not no
+    return False
+
+
+def look(only=None):
+    for fid, ix in (world("index") or {}).items():
+        if only and fid != only:
+            continue
+        for rel, f in ix["files"].items():
+            path, key = os.path.join(ix["root"], rel), "#held " + fid + rel
+            if ignored(ix["root"], rel):
+                state[key] = True
+                note("LOOK HELD " + rel)
+            elif not os.path.exists(path):
+                if state.get(key) or state.get("#back " + rel):
+                    note("LOOK BACK " + rel)
+                    state["#back " + rel] = True
+                    if f.get("peer") and not world("away"):
+                        with open(path, "w") as o:
+                            o.write(f["peer"])
+                        if f.get("mod"):
+                            t = calendar.timegm(time.strptime(f["mod"], "%Y-%m-%dT%H:%M:%SZ"))
+                            os.utime(path, (t, t))
+                        state.pop("#back " + rel)
+                        add_event("ItemFinished", {"folder": fid, "item": rel, "error": None, "type": "file",
+                                                   "action": "update"})
+                else:
+                    note("LOOK DELETE " + rel)
+                state[key] = False
+            else:
+                state[key] = False
+                if not os.path.getsize(path):
+                    note("LOOK EMPTY " + rel)
+        note("LOOKED " + fid)
+
+
+def browse(files):
+    """/rest/db/browse's tree of the files another device has"""
+    top = []
+    for rel, f in files.items():
+        if not f.get("peer"):
+            continue
+        at, parts = top, rel.split("/")
+        for d in parts[:-1]:
+            have = [e for e in at if e["name"] == d]
+            if not have:
+                have = [{"name": d, "type": "FILE_INFO_TYPE_DIRECTORY", "children": []}]
+                at.append(have[0])
+            at = have[0]["children"]
+        at.append({"name": parts[-1], "type": "FILE_INFO_TYPE_FILE", "size": len(f["peer"]),
+                   "modTime": f.get("mod", "2026-12-01T10:00:00Z")})
+    return top
+
+
 def health():
     """Each folder's state, as Syncthing's health check sets it"""
     free = float(world("free_mb") or 720)
@@ -309,6 +413,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.events(q)
         if REST_S:
             time.sleep(REST_S)
+        if any(self.path.startswith(x) for x in world("unanswered") or []):
+            self.close_connection = True
+            return None
+        if any(self.path.startswith(x) for x in world("cut") or []):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"global": {"name": "')
+            time.sleep(CUT_S)
+            self.close_connection = True
+            return None
         if p == "/rest/db/scan" and (SCAN_S or world("scan_ms")):
             time.sleep(float(world("scan_ms") or 0) / 1000.0 or SCAN_S)
         with lock:
@@ -412,13 +526,34 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, {})
         if p == "/rest/db/browse" and q.get("folder") == ["zyperos-bios"]:
             g = world("bios_global") or {}
-            return self.answer(200, [{"name": k, "size": v["size"], "modTime": v.get("modTime", "2026-12-01T10:00:00Z"),
-                                      "type": "FILE_INFO_TYPE_FILE"} for k, v in g.items()])
+            def leaf(name, v):
+                return {"name": name, "size": v["size"], "modTime": v.get("modTime", "2026-12-01T10:00:00Z"),
+                        "type": "FILE_INFO_TYPE_FILE"}
+            tree, dirs = [leaf(k, v) for k, v in g.items() if "/" not in k], {}
+            for k, v in g.items():
+                if "/" in k:
+                    d, name = k.split("/", 1)
+                    dirs.setdefault(d, []).append(leaf(name, v))
+            return self.answer(200, tree + [{"name": d, "size": 0, "type": "FILE_INFO_TYPE_DIRECTORY", "children": c}
+                                            for d, c in dirs.items()])
         if p == "/rest/db/file" and q.get("folder") == ["zyperos-bios"]:
             g = (world("bios_global") or {}).get((q.get("file") or [""])[0])
             if not g:
                 return self.answer(404)
             return self.answer(200, {"global": dict(g, deleted=False), "local": {}, "availability": []})
+        ix = (world("index") or {}).get((q.get("folder") or [""])[0])
+        if p == "/rest/db/browse" and ix:
+            return self.answer(200, browse(ix["files"]))
+        if p == "/rest/db/file" and ix:
+            f = ix["files"].get((q.get("file") or [""])[0]) or {}
+            if not f.get("peer"):
+                return self.answer(404)
+            note("FILE " + (q.get("file") or [""])[0])
+            time.sleep(world("slow") or 0)
+            h = base64.b64encode(hashlib.sha256(hashlib.sha256(f["peer"].encode()).digest()).digest()).decode()
+            return self.answer(200, {"global": {"deleted": False, "blocksHash": h}, "local": {}, "availability": []})
+        if p == "/rest/db/scan":
+            look((q.get("folder") or [None])[0])
         inc = world("incoming") or {}
         if p == "/rest/db/file" and inc and q.get("folder") == [inc.get("folder")] and \
                 q.get("file") == [inc.get("file")]:
@@ -465,5 +600,6 @@ for f in world("seed_folders") or []:
     folders[f["id"]] = f
 if os.environ.get("ZYPEROS_SYNC_FAKE_FAIL") == "1":
     sys.exit(1)
+look()
 ThreadingHTTPServer.daemon_threads = True
 ThreadingHTTPServer((ADDR.hostname, ADDR.port), Handler).serve_forever()

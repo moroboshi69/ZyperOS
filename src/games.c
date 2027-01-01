@@ -18,7 +18,10 @@ void games_reset(games_row *r,int cursor,int count,uint32_t now)
 {
     *r=(games_row){.initialized=true,.cursor=cursor,.count=count,
                    .from=cursor,.target=cursor,.moved=now};
-    row_reset(&r->motion,cursor,count,now);
+    /* One motion for both views, START turning one into the other: as many
+     * seats as the wider of the two has */
+    const int covers=games_half(false),band=games_half(true);
+    row_reset(&r->motion,cursor,count,covers>band?covers:band,now);
 }
 float games_position(const games_row *r,uint32_t now)
 { return r->from+(r->target-r->from)*ds_out((float)(now-r->moved)/DS_MS_MOVE); }
@@ -103,17 +106,50 @@ shelf_frame games_frame(void)
  * 390 out. A turned cover is narrower, which is what lets five fit the width
  * with the focused one at its size; the far pair stands partly past the edge
  * for the widest boxes, as MP4's do. The last seat shows nothing: the cover
- * that slides in next comes from it, decoded already. */
+ * that slides in next comes from it, decoded already. A wider canvas has
+ * more pairs (cover_pairs) between the far pair and that seat: the far
+ * pair's size, turn and alpha, COVER_PITCH apart as it is from the near one. */
 typedef struct { float x,scale,turn,alpha; } cover_seat;
-#define GAMES_SEATS 4
-static const cover_seat SEATS[GAMES_SEATS]={
-    {0,1,0,1},{290,.72f,.82f,.59f},{458,.56f,.82f,.48f},{560,.5f,.82f,0},
+#define COVER_PAIRS 2      /* in sight on a 4:3 canvas */
+#define COVER_FAR   458    /* the far pair's middle from the row's */
+#define COVER_PITCH 168    /* the far pair from the near one, and each past it */
+#define COVER_WIDE  146    /* the widest box there, turned: 384 x .56 x cos .82 */
+static const cover_seat SEATS[COVER_PAIRS+1]={
+    {0,1,0,1},{290,.72f,.82f,.59f},{COVER_FAR,.56f,.82f,.48f},
 };
+/* The pairs in sight: two on a 4:3 canvas, four on the Smart Pro's 1624 */
+static int cover_pairs(void)
+{
+    int n=COVER_PAIRS-1+canvas_row_half(COVER_FAR,COVER_PITCH,COVER_WIDE,1);
+    return n<ROW_HALF_MAX-1?n:ROW_HALF_MAX-1;
+}
+int games_half(bool video)
+{
+    if(!video) return cover_pairs()+1;
+    int n=canvas_row_half(DS_VIDEO_STEP,DS_VIDEO_STEP,DS_VIDEO_COVER_W,ROW_HALF);
+    return n<ROW_HALF_MAX?n:ROW_HALF_MAX;
+}
+int games_jump(int cursor,int n,int dir)
+{
+    if(n<1) return 0;
+    /* A shelf the jump goes round exactly: one step less */
+    int by=GAMES_JUMP%n?GAMES_JUMP:GAMES_JUMP-1;
+    return ((cursor+dir*by)%n+n)%n;
+}
+static cover_seat seat_of(int i)
+{
+    const int last=cover_pairs();
+    if(i<=COVER_PAIRS) return SEATS[i];
+    cover_seat s=SEATS[COVER_PAIRS];
+    if(i<=last) { s.x+=(i-COVER_PAIRS)*COVER_PITCH; return s; }
+    return (cover_seat){s.x+(last-COVER_PAIRS)*COVER_PITCH+102,.5f,s.turn,0};
+}
 static cover_seat seat_at(float offset)
 {
-    float d=fminf(fabsf(offset),GAMES_SEATS-1);
-    int i=(int)d; if(i>=GAMES_SEATS-1) i=GAMES_SEATS-2;
-    float k=d-i; const cover_seat *a=&SEATS[i],*b=&SEATS[i+1];
+    const int last=cover_pairs()+1;
+    float d=fminf(fabsf(offset),last);
+    int i=(int)d; if(i>=last) i=last-1;
+    float k=d-i; const cover_seat sa=seat_of(i),sb=seat_of(i+1),*a=&sa,*b=&sb;
     return (cover_seat){a->x+(b->x-a->x)*k,a->scale+(b->scale-a->scale)*k,
                         a->turn+(b->turn-a->turn)*k,a->alpha+(b->alpha-a->alpha)*k};
 }
@@ -268,10 +304,12 @@ uint32_t games_draw(games_row *row,SDL_Renderer *r,const games_info *info,
 
     const ds_focus_marks marks=ds_focus_marks_of(DS_FOCUS_COVER);
     games_slot slots[GAMES_WINDOW]; int n=games_slots(row,now,slots);
+    const int last_seat=games_half(false);
     for(int i=0;i<n;i++) {
         /* Asked out to the last seat, where a cover shows nothing: so the
-         * one that slides in next is decoded before it is seen */
-        if(fabsf(slots[i].offset)>GAMES_SEATS-1) continue;
+         * one that slides in next is decoded before it is seen. One that
+         * came to it by several quick steps is a hair off it. */
+        if(fabsf(slots[i].offset)>last_seat+.01f) continue;
         int w=0,h=0; float cb=1;
         SDL_Texture *t=texture(ctx,slots[i].item,&w,&h,&cb);
         if(!t || w<=0 || h<=0) continue;
@@ -411,7 +449,7 @@ uint32_t games_draw(games_row *row,SDL_Renderer *r,const games_info *info,
     const char *a_word=info->a_word?info->a_word:
                        T(info->folder>0||info->opens?S_GAMES_OPEN:info->howto?S_PICO8_HOW_TO_ADD:info->install?S_PORTMASTER_INSTALL:
                          info->resumable?S_GAMES_RESUME:S_GAMES_PLAY);
-    int hint_x=SHELF_HINT_X, hint_w=page_hint_width("A",a_word,true), hint_end=sf.keys.x+sf.keys.w;
+    int hint_x=SHELF_HINT_X, hint_w=*a_word?page_hint_width("A",a_word,true):0, hint_end=sf.keys.x+sf.keys.w;
     if(info->count && info->grey && hint_x+hint_w>hint_end) hint_x=hint_end-hint_w;
     const int origin_right=GAMES_ORIGIN_RIGHT-(SHELF_HINT_X-hint_x);
     int tx=sf.title.x,tw=hint_x-SHELF_TITLE_END-sf.title.x;
@@ -466,7 +504,7 @@ uint32_t games_draw(games_row *row,SDL_Renderer *r,const games_info *info,
     if(games_line[0]) x=meta_part(r,chrome,games_line,x,my);
     if(info->install||info->howto) x=meta_part(r,chrome,T(S_PORTMASTER_NOT_INSTALLED),x,my);
     /* Firmware it cannot start without, in **warning**: what A would say */
-    if(info->needs && *info->needs) x=meta_part_in(r,chrome,info->needs,x,my,ui_col(theme()->warning,255));
+    if(info->needs && *info->needs) x=meta_part_in(r,chrome,info->needs,x,my,ui_col(info->needs_ink?theme()->accent_ink:theme()->warning,255));
     if(info->played && *info->played) {
         char text[64]; snprintf(text,sizeof text,T(S_GAMES_PLAYED),info->played);
         x=meta_part(r,chrome,text,x,my);
@@ -477,7 +515,7 @@ uint32_t games_draw(games_row *row,SDL_Renderer *r,const games_info *info,
     }
     /* and how many of its cheats are on (DESIGN.md 11.66), last */
     if(info->cheats && *info->cheats) meta_part(r,chrome,info->cheats,x,my);
-    if(info->count) page_hint(r,"A",a_word,hint_x,GAMES_TITLE_Y+SHELF_HINT_DY,true,false);
+    if(info->count && *a_word) page_hint(r,"A",a_word,hint_x,GAMES_TITLE_Y+SHELF_HINT_DY,true,false);
     /* The foot, spread from B at the left to X at the right (DESIGN.md
      * 11.4): START turns the shelf into the grid, the next View (11.47) */
     key_hint foot[4]; int nf=0;

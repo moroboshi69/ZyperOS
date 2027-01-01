@@ -9,7 +9,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+
+#include "../mp4index.h"
 
 /* More than any album has; a folder past it is answered from these. */
 #define TAGS_MAX_FILES 200
@@ -128,6 +131,12 @@ int tags_lyrics_to(const char *path, const char *file)
 	return r;
 }
 
+/* Not the file's fault: the card did not give it, or the system had no room */
+static bool not_now(int r)
+{
+	return r == AVERROR(EIO) || r == AVERROR(ENOMEM) || r == AVERROR(EMFILE) || r == AVERROR(ENFILE);
+}
+
 int tags_of_song(const char *path, tags_song *out)
 {
 	AVFormatContext *f = NULL;
@@ -135,7 +144,7 @@ int tags_of_song(const char *path, tags_song *out)
 
 	memset(out, 0, sizeof *out);
 	if ((r = avformat_open_input(&f, path, NULL, NULL)) < 0)
-		return r == AVERROR(EIO) || r == AVERROR(ENOMEM) || r == AVERROR(EMFILE) || r == AVERROR(ENFILE) ? -2 : -1;
+		return not_now(r) ? -2 : -1;
 	if ((si = audio_stream(f)) < 0) { avformat_close_input(&f); return 0; }
 	tag_of(f, si, "title", out->title, sizeof out->title);
 	tag_of(f, si, "artist", out->artist, sizeof out->artist);
@@ -154,6 +163,71 @@ int tags_of_song(const char *path, tags_song *out)
 		/* A damaged header can say any length: one the index does not
 		 * keep is not known, as a file that says none */
 		if (ms <= MI_MS_MAX) out->ms = (int)ms;
+	}
+	avformat_close_input(&f);
+	return 1;
+}
+
+/* The stream with the picture that moves: not a cover carried as one */
+static int picture_stream(const AVFormatContext *f)
+{
+	unsigned i;
+
+	for (i = 0; i < f->nb_streams; i++)
+		if (f->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO &&
+		    !(f->streams[i]->disposition & AV_DISPOSITION_ATTACHED_PIC))
+			return (int)i;
+	return -1;
+}
+
+static int fps_milli_of(const AVStream *st)
+{
+	const AVRational r = st->avg_frame_rate;
+
+	return r.num > 0 && r.den > 0 ? (int)(av_q2d(r) * 1000 + 0.5) : 0;
+}
+
+int tags_of_video(const char *path, tags_video *out)
+{
+	AVFormatContext *f = NULL;
+	const AVCodecParameters *p;
+	unsigned i;
+	int si, r;
+
+	memset(out, 0, sizeof *out);
+	if ((r = avformat_open_input(&f, path, NULL, NULL)) < 0) return not_now(r) ? -2 : -1;
+	si = picture_stream(f);
+	/* MP4 and Matroska say it all in the header; AVI and the MPEG streams
+	 * leave the picture, its rate or the length to be found */
+	if (si < 0 || f->streams[si]->codecpar->width <= 0 || !fps_milli_of(f->streams[si]) ||
+	    f->duration == AV_NOPTS_VALUE) {
+		r = avformat_find_stream_info(f, NULL);
+		si = picture_stream(f);
+	}
+	/* What was left out is not to be taken for the file's own word */
+	if (not_now(r) || (f->pb && not_now(f->pb->error))) { avformat_close_input(&f); return -2; }
+	if (si < 0) { avformat_close_input(&f); return 0; }
+	p = f->streams[si]->codecpar;
+	out->w = p->width > 0 ? p->width : 0;
+	out->h = p->height > 0 ? p->height : 0;
+	out->fps_milli = fps_milli_of(f->streams[si]);
+	snprintf(out->codec, sizeof out->codec, "%s", avcodec_get_name(p->codec_id));
+	if (f->duration != AV_NOPTS_VALUE && f->duration > 0)
+		out->ms = (int)(f->duration / (AV_TIME_BASE / 1000));
+	for (i = 0; i < f->nb_streams; i++) {
+		const AVStream *st = f->streams[i];
+		const enum AVMediaType kind = st->codecpar->codec_type;
+		const AVCodecDescriptor *d = avcodec_descriptor_get(st->codecpar->codec_id);
+		const AVDictionaryEntry *lang = av_dict_get(st->metadata, "language", NULL, 0),
+		                        *name = av_dict_get(st->metadata, "title", NULL, 0);
+		mi_track t = { .stream = (int)i };
+
+		if (kind != AVMEDIA_TYPE_AUDIO && kind != AVMEDIA_TYPE_SUBTITLE) continue;
+		t.text = kind == AVMEDIA_TYPE_SUBTITLE && d && (d->props & AV_CODEC_PROP_TEXT_SUB);
+		snprintf(t.lang, sizeof t.lang, "%s", lang && strcmp(lang->value, "und") ? lang->value : "");
+		snprintf(t.title, sizeof t.title, "%s", name ? name->value : "");
+		if (kind == AVMEDIA_TYPE_AUDIO) mi_track_put(out->sound, sizeof out->sound, &t);
+		else                            mi_track_put(out->subs, sizeof out->subs, &t);
 	}
 	avformat_close_input(&f);
 	return 1;

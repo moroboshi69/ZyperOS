@@ -98,6 +98,36 @@ public final class BootLines {
         fat.put("", r.bootTxt, R36sBoot.keep(text, kept(fat, r, lines)).getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * The card's own start lines {@code lines} put in the image's r36s-boot.txt, for an update with its
+     * board picked or kept (null: the card has none, nothing is written).
+     */
+    public static void own(BootFat fat, InstallerData.R36s r, R36sBoot.OwnLines lines) throws IOException {
+        if (lines == null) return;
+        String text = text(fat.read(r.bootTxt));
+        if (text == null) throw new CoreException(CoreException.Kind.IMAGE, "its boot partition has no " + r.bootTxt);
+        fat.put("", r.bootTxt, R36sBoot.withOwn(text, lines).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * The card's own start lines {@code own} that go on {@code handheld}'s card, or null: for a card written with
+     * the image of a handheld with boards (the R36S's, which the RGB20S's card is too), whatever the board picked
+     */
+    public static R36sBoot.OwnLines ownFor(InstallerData data, InstallerData.Handheld handheld, R36sBoot.OwnLines own) {
+        return own != null && data.imageOf(handheld).boards ? own : null;
+    }
+
+    /** Whether r36s-boot.txt reads back with the card's own start lines {@code lines} as {@link #own} put them */
+    public static void checkOwn(BootFat fat, InstallerData.R36s r, R36sBoot.OwnLines lines) throws IOException {
+        if (lines == null) return;
+        String text = text(fat.read(r.bootTxt));
+        R36sBoot.OwnLines back = text == null ? null : R36sBoot.ownLines(text);
+        boolean ok = back != null
+                && (lines.start == null || lines.start.equals(back.start))
+                && (lines.quick == null || lines.quick.equals(back.quick));
+        if (!ok) throw new CoreException(CoreException.Kind.READ_BACK, r.bootTxt);
+    }
+
     /** Whether r36s-boot.txt reads back with the card's own lines {@code lines} as {@link #keepBoard} put them */
     public static void checkKeptBoard(BootFat fat, InstallerData.R36s r, R36sBoot.CardLines lines) throws IOException {
         if (lines == null) return;

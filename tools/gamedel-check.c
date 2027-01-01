@@ -83,6 +83,20 @@ static bool there(const char *rel)
 	return lstat(p, &st) == 0;
 }
 
+/* Check the bytes too: a restore can leave the previous save under the same name. */
+static bool still_holds(const char *rel, const char *text)
+{
+	char p[1200], buf[128];
+	FILE *f;
+	bool same;
+
+	path_of(p, sizeof p, rel);
+	if (!(f = fopen(p, "rb"))) return false;
+	same = fread(buf, 1, sizeof buf, f) == strlen(text) && feof(f) && !memcmp(buf, text, strlen(text));
+	fclose(f);
+	return same;
+}
+
 /* ---- the card listed, before and after ----------------------------------- */
 
 typedef struct { char **p; int n, cap; } listing;
@@ -259,6 +273,11 @@ static void rows_for(const shelf *s, const char *file, const char *title)
 	/* its own Left Stick as D-pad (src/lstick.h) */
 	snprintf(key, sizeof key, "lstick.%s.%s", s->tag, file);
 	CHECK(db_set_str(db_lib(), key, "off"));
+	/* the rate Frame Rate's Auto left it at (src/gamerate.h) */
+	snprintf(key, sizeof key, "rate.%s.%s", s->tag, file);
+	CHECK(db_set_str(db_lib(), key, "30"));
+	snprintf(key, sizeof key, "n64timing.%s.%s", s->tag, file);
+	CHECK(db_set_str(db_lib(), key, "original"));
 	/* and its cheats that are on (src/cheats.h) */
 	snprintf(key, sizeof key, "cheats.%s.%s", s->tag, file);
 	CHECK(db_set_str(db_lib(), key, "0badf00d"));
@@ -320,6 +339,11 @@ static void rows_there(const char *what, const shelf *s, const char *file, bool 
 	sk = db_has(db_lib(), key);
 	snprintf(key, sizeof key, "lstick.%s.%s", s->tag, file);
 	lk = db_has(db_lib(), key);
+	/* the rate goes and stays with it */
+	snprintf(key, sizeof key, "rate.%s.%s", s->tag, file);
+	CHECK(db_has(db_lib(), key) == lk);
+	snprintf(key, sizeof key, "n64timing.%s.%s", s->tag, file);
+	CHECK(db_has(db_lib(), key) == lk);
 	snprintf(key, sizeof key, "cheats.%s.%s", s->tag, file);
 	ck = db_has(db_lib(), key);
 	if (want) {
@@ -358,6 +382,7 @@ static gd_other g_others[256];
 static bool delete_game(const shelf *s, const char *file, const char *name, gd_why *why,
                         gd_done *done)
 {
+	/* Even a card set up for Rename must never add backups to a delete. */
 	gd_card card = { roms, saves, states, cheats, g_keep_saves, true };
 	gd_game g = { s->folder, s->tag, s->core, s->exts, file, name, 0 };
 	int n = others_of(s->folder, file, g_others, 256);
@@ -442,6 +467,25 @@ static void make_ports(void)
 	put("Roms/Ports/stardewvalley/gamedata/Stardew Valley.exe", "exe");
 	put("Roms/Ports/stardewvalley/conf/save.dat", "save");
 	put("Roms/Ports/.media/StardewValley.png", "png");
+	/* its states, with all that src/portkeep.h has beside them; and those of
+	 * a port whose name only starts the same. Each has a size of its own: two
+	 * of one size and time could be one data, and are set aside, not deleted */
+	put("shared/.zyperos/Ports/StardewValley.sh.auto.state", "state+");
+	put("shared/.zyperos/Ports/StardewValley.sh.auto.bmp", "bmp++");
+	put("shared/.zyperos/Ports/StardewValley.sh.auto.state.used", "1+++");
+	put("shared/.zyperos/Ports/StardewValley.sh.6.state", "state++++");
+	put("shared/.zyperos/Ports/StardewValley.sh.undo.state", "state+++++");
+	put("shared/.zyperos/Ports/StardewValley.sh.now.state", "state++++++");
+	put("shared/.zyperos/Ports/StardewValley.sh.base.state", "state+++++++");
+	put("shared/.zyperos/Ports/StardewValley.sh.kept.state", "state++++++++");
+	put("shared/.zyperos/Ports/StardewValley.sh.kept2.state", "state+++++++++");
+	put("shared/.zyperos/Ports/StardewValley.sh.kept3.state", "state++++++++++");
+	put("shared/.zyperos/Ports/StardewValley.sh.played.states", "note+++++++++++++");
+	put("shared/.zyperos/Ports/StardewValley.sh.played.states.tmp", "note++++++++++++++");
+	put("shared/.zyperos/Ports/StardewValley.sh.left.states", "how it left its files");
+	put("shared/.zyperos/Ports/StardewValley.sh.6.state.bak", "state older++++++++++++");
+	put("shared/.zyperos/Ports/StardewValley.sh2.kept.state", "state");
+	put("shared/.zyperos/Ports/Celeste.sh.kept.state", "state");
 	put("Roms/Ports/Celeste.sh", "#!/bin/bash\nexport GAMEDIR=/$directory/ports/celeste/\ncd $GAMEDIR\n");
 	put("Roms/Ports/celeste/Celeste.exe", "exe");
 	put("Roms/Ports/PortMaster.sh", "");
@@ -497,7 +541,10 @@ static void make_card(void)
 	put("shared/.zyperos/Game Boy/Tetris (World).gb.auto.state", "state");
 	put("shared/.zyperos/Game Boy/Tetris (World).gb.auto.bmp", "bmp");
 	put("shared/.zyperos/Game Boy/Tetris (World).gb.1.state", "state");
-	put("shared/.zyperos/Game Boy/Tetris (World).gb.1.bmp", "bmp");
+	put("shared/.zyperos/Game Boy/Tetris (World).gb.1.png", "png");
+	put("shared/.zyperos/Game Boy/Tetris (World).gb.1.bmp", "bmp");   /* and one from before: src/picname.h */
+	put("shared/.zyperos/Game Boy/Tetris (World).gb.auto.rew", "rew");              /* a saved rewind */
+	put("shared/.zyperos/Game Boy/Tetris (World).gb.1.rew", "rew");
 	put("shared/.zyperos/Game Boy/Tetris (World).gb.undo.state", "state");   /* Undo Load's */
 
 	put("Roms/Game Boy/Tetris (World) (Rev 1).gb", "tetris 1.1");
@@ -520,6 +567,7 @@ static void make_card(void)
 	put("Roms/Game Boy/.cheevos/Pokemon (USA).none", "");
 	put("Roms/Game Boy Color/Pokemon (USA).gbc", "gold");
 	put("Saves/Pokemon (USA).srm", "srm");
+	put("Saves/Pokemon (USA).srm.bak2", "shared backup");
 
 	/* PlayStation: the multi-disc set in its folder */
 	snprintf(m3u, sizeof m3u, "Final Fantasy VII (USA) (Disc 1).chd\r\n"
@@ -665,41 +713,6 @@ int main(void)
 	refused("a key that climbs out is refused:",
 	        PS1, "../Game Boy/Tetris (World).gb", "Tetris (World)", GD_OUTSIDE);
 
-	/* Its save in the console's folder, its clock in both places and the
-	 * installer's backups go; another game's backup and names that only
-	 * start like one stay */
-	put("Roms/Game Boy/Pokemon Gold.gb", "rom");
-	put("Saves/Game Boy/Pokemon Gold.srm", "save");
-	put("Saves/Game Boy/Pokemon Gold.rtc", "clock");
-	put("Saves/Game Boy/Pokemon Gold.srm.bak", "older");
-	put("Saves/Game Boy/Pokemon Gold.srm.bak3", "oldest");
-	put("Saves/Pokemon Gold.rtc", "flat clock");
-	put("Saves/Pokemon Gold.srm.bak", "flat older");
-	put("shared/.zyperos/Game Boy/Pokemon Gold.gb.1.state.bak", "state older");
-	put("shared/.zyperos/Game Boy/Pokemon Gold.gb.1.bmp.bak", "picture older");
-	put("Saves/Game Boy/Pokemon Gold (Rev 1).srm.bak", "the other's");
-	put("Saves/Game Boy/Pokemon Gold.srm.bak1", "not a backup");
-	put("Saves/Game Boy/Pokemon Gold.srm.bakup", "not a backup");
-	rows_for(GB, "Pokemon Gold.gb", "Pokemon Gold");
-	{
-		static const char *const gone[] = {
-			"Roms/Game Boy/Pokemon Gold.gb",
-			"Saves/Game Boy/Pokemon Gold.srm",
-			"Saves/Game Boy/Pokemon Gold.rtc",
-			"Saves/Game Boy/Pokemon Gold.srm.bak",
-			"Saves/Game Boy/Pokemon Gold.srm.bak3",
-			"Saves/Pokemon Gold.rtc",
-			"Saves/Pokemon Gold.srm.bak",
-			"shared/.zyperos/Game Boy/Pokemon Gold.gb.1.state.bak",
-			"shared/.zyperos/Game Boy/Pokemon Gold.gb.1.bmp.bak",
-			NULL
-		};
-		deleted("its saves in the console's folder, its clock and the installer's backups:",
-		        GB, "Pokemon Gold.gb", "Pokemon Gold", gone, 9);
-		CHECK(there("Saves/Game Boy/Pokemon Gold (Rev 1).srm.bak") &&
-		      there("Saves/Game Boy/Pokemon Gold.srm.bak1") && there("Saves/Game Boy/Pokemon Gold.srm.bakup"));
-	}
-
 	/* 1.0.5: games kept in folders of games (src/shelfdir.h). A game goes
 	 * alone, never the folder it is kept in; a disc set in one goes with its
 	 * own folder; a sheet's tracks beside it in the folder go with it. */
@@ -785,8 +798,11 @@ int main(void)
 			"Saves/Tetris (World).sav",
 			"shared/.zyperos/Game Boy/Tetris (World).gb.auto.state",
 			"shared/.zyperos/Game Boy/Tetris (World).gb.auto.bmp",
+			"shared/.zyperos/Game Boy/Tetris (World).gb.auto.rew",
 			"shared/.zyperos/Game Boy/Tetris (World).gb.1.state",
+			"shared/.zyperos/Game Boy/Tetris (World).gb.1.png",
 			"shared/.zyperos/Game Boy/Tetris (World).gb.1.bmp",
+			"shared/.zyperos/Game Boy/Tetris (World).gb.1.rew",
 			"shared/.zyperos/Game Boy/Tetris (World).gb.undo.state",
 			"Cheats/Game Boy/Tetris (World).cht",
 			"Cheats/Game Boy/Tetris (World).gb.cht",
@@ -796,7 +812,7 @@ int main(void)
 			NULL
 		};
 		deleted("a cartridge: Tetris (World).gb, and not its Rev 1 beside it:",
-		        GB, "Tetris (World).gb", "Tetris (World)", gone, 19);
+		        GB, "Tetris (World).gb", "Tetris (World)", gone, 22);
 		rows_there("the cartridge's neighbour", GB, "Tetris (World) (Rev 1).gb", true);
 	}
 	{
@@ -810,6 +826,7 @@ int main(void)
 		deleted("a cartridge whose .srm a Game Boy Color game of its name writes too:",
 		        GB, "Pokemon (USA).gb", "Pokemon (USA)", gone, 3);
 		CHECK(there("Saves/Pokemon (USA).srm"));
+		CHECK(still_holds("Saves/Pokemon (USA).srm.bak2", "shared backup"));
 	}
 	{
 		static const char *const gone[] = {
@@ -903,6 +920,70 @@ int main(void)
 		deleted("the shelf's last game, with the folders it leaves empty:",
 		        GB, "Tetris (World) (Rev 1).gb", "Tetris (World) (Rev 1)", gone, 8);
 		CHECK(there("Roms/Game Boy/"));          /* the console's folder stays */
+	}
+
+	/* Sync off, no other game of the name. A player already had .bak, so
+	 * the installer used .bak2. Restore swapped it with the current save.
+	 * The same goes for a state and its picture. A backup may stand alone. */
+	{
+		static const char *const gone[] = {
+			"Roms/Game Boy/Pokemon Gold.gb",
+			"Saves/Game Boy/Pokemon Gold.srm",
+			"Saves/Game Boy/Pokemon Gold.rtc",
+			"Saves/Pokemon Gold.rtc",
+			"Saves/Game Boy/Pokemon Gold.disc",
+			"Saves/Pokemon Gold.disc",
+			"shared/.zyperos/Game Boy/Pokemon Gold.gb.1.state",
+			"shared/.zyperos/Game Boy/Pokemon Gold.gb.1.bmp",
+			NULL
+		};
+		static const struct { const char *path, *text; } kept[] = {
+			{ "Saves/Pokemon Gold.srm.bak", "player's only copy" },
+			{ "Saves/Pokemon Gold.sav.bak3", "older save" },
+			{ "Saves/Pokemon Gold.dsv.bak", "older DS save" },
+			{ "Saves/Pokemon Gold.rtc.bak", "older clock" },
+			{ "Saves/Game Boy/Pokemon Gold.srm.bak", "player's backup" },
+			{ "Saves/Game Boy/Pokemon Gold.srm.bak2", "save before restore" },
+			{ "Saves/Game Boy/Pokemon Gold.rtc.bak3", "clock in its folder" },
+			{ "shared/.zyperos/Game Boy/Pokemon Gold.gb.1.state.bak", "state before restore" },
+			{ "shared/.zyperos/Game Boy/Pokemon Gold.gb.1.bmp.bak", "picture before restore" },
+			{ "Saves/Game Boy/Pokemon Gold (Rev 1).srm.bak", "the other's" },
+			{ "Saves/Game Boy/Pokemon Gold.srm.bak1", "another file" },
+			{ "Saves/Game Boy/Pokemon Gold.srm.bakup", "another file" }
+		};
+
+		put("Roms/Game Boy/Pokemon Gold.gb", "rom");
+		put("Saves/Game Boy/Pokemon Gold.srm", "restored save");
+		put("Saves/Game Boy/Pokemon Gold.rtc", "clock");
+		put("Saves/Pokemon Gold.rtc", "flat clock");
+		put("Saves/Game Boy/Pokemon Gold.disc", "its disc");
+		put("Saves/Pokemon Gold.disc", "its flat disc");
+		put("shared/.zyperos/Game Boy/Pokemon Gold.gb.1.state", "restored state");
+		put("shared/.zyperos/Game Boy/Pokemon Gold.gb.1.bmp", "restored picture");
+		for (size_t i = 0; i < sizeof kept / sizeof kept[0]; i++) put(kept[i].path, kept[i].text);
+		rows_for(GB, "Pokemon Gold.gb", "Pokemon Gold");
+		deleted("Sync off: its saves, clocks, state and picture go, every backup stays:",
+		        GB, "Pokemon Gold.gb", "Pokemon Gold", gone, 8);
+		for (size_t i = 0; i < sizeof kept / sizeof kept[0]; i++)
+			CHECK(still_holds(kept[i].path, kept[i].text));
+	}
+
+	/* Two copies on one shelf use the same state and save. */
+	{
+		static const char *const gone[] = { "Roms/Game Boy/Rom Hacks/Shared.gb", NULL };
+
+		put("Roms/Game Boy/Shared.gb", "original");
+		put("Roms/Game Boy/Rom Hacks/Shared.gb", "hack");
+		put("Saves/Game Boy/Shared.srm", "shared save");
+		put("Saves/Game Boy/Shared.srm.bak", "other save");
+		put("shared/.zyperos/Game Boy/Shared.gb.1.state", "shared state");
+		put("shared/.zyperos/Game Boy/Shared.gb.1.state.bak2", "other state");
+		deleted("two folders on one shelf: keep the shared save, state and backups:",
+		        GB, "Rom Hacks/Shared.gb", "Shared", gone, 1);
+		CHECK(still_holds("Saves/Game Boy/Shared.srm", "shared save"));
+		CHECK(still_holds("Saves/Game Boy/Shared.srm.bak", "other save"));
+		CHECK(still_holds("shared/.zyperos/Game Boy/Shared.gb.1.state", "shared state"));
+		CHECK(still_holds("shared/.zyperos/Game Boy/Shared.gb.1.state.bak2", "other state"));
 	}
 
 	{
@@ -1004,6 +1085,9 @@ int main(void)
 		put("Saves/Kirby (USA).srm", "srm");
 		put("Saves/Game Boy/Kirby (USA).srm", "srm");
 		put("shared/.zyperos/Game Boy/Kirby (USA).gb.auto.state", "state");
+		put("Saves/Kirby (USA).srm.bak", "player's backup");
+		put("Saves/Game Boy/Kirby (USA).srm.bak2", "previous save");
+		put("shared/.zyperos/Game Boy/Kirby (USA).gb.auto.state.bak", "previous state");
 		put("Cheats/Game Boy/Kirby (USA).cht", "cht");
 		put("Cheats/Game Boy/Kirby (USA).gb.cht", "cht");
 		put("Cheats/Game Boy/.libretro/Kirby (USA)/Kirby (USA) (Game Genie).cht", "cht");
@@ -1015,6 +1099,9 @@ int main(void)
 		CHECK(there("Saves/Kirby (USA).srm"));
 		CHECK(there("Saves/Game Boy/Kirby (USA).srm"));
 		CHECK(there("shared/.zyperos/Game Boy/Kirby (USA).gb.auto.state"));
+		CHECK(still_holds("Saves/Kirby (USA).srm.bak", "player's backup"));
+		CHECK(still_holds("Saves/Game Boy/Kirby (USA).srm.bak2", "previous save"));
+		CHECK(still_holds("shared/.zyperos/Game Boy/Kirby (USA).gb.auto.state.bak", "previous state"));
 		CHECK(there("Cheats/Game Boy/Kirby (USA).cht"));
 		CHECK(there("Cheats/Game Boy/Kirby (USA).gb.cht"));
 		CHECK(there("Cheats/Game Boy/.libretro/Kirby (USA)/Kirby (USA) (Game Genie).cht"));
@@ -1051,17 +1138,65 @@ int main(void)
 			"Roms/Ports/stardewvalley/gamedata/Stardew Valley.exe",
 			"Roms/Ports/stardewvalley/conf/", "Roms/Ports/stardewvalley/conf/save.dat",
 			"Roms/Ports/.media/StardewValley.png", "Roms/Ports/.media/",
+			"shared/.zyperos/Ports/StardewValley.sh.auto.state",
+			"shared/.zyperos/Ports/StardewValley.sh.auto.bmp",
+			"shared/.zyperos/Ports/StardewValley.sh.auto.state.used",
+			"shared/.zyperos/Ports/StardewValley.sh.6.state",
+			"shared/.zyperos/Ports/StardewValley.sh.undo.state",
+			"shared/.zyperos/Ports/StardewValley.sh.now.state",
+			"shared/.zyperos/Ports/StardewValley.sh.base.state",
+			"shared/.zyperos/Ports/StardewValley.sh.kept.state",
+			"shared/.zyperos/Ports/StardewValley.sh.kept2.state",
+			"shared/.zyperos/Ports/StardewValley.sh.kept3.state",
+			"shared/.zyperos/Ports/StardewValley.sh.played.states",
+			"shared/.zyperos/Ports/StardewValley.sh.played.states.tmp",
+			"shared/.zyperos/Ports/StardewValley.sh.left.states",
 			NULL
 		};
-		deleted("a port: its script and the folder its port.json names, with its cover:",
-		        PRT, "StardewValley.sh", "StardewValley", gone, 5);
+		deleted("a port: its script, folder, cover and states go, the backup stays:",
+		        PRT, "StardewValley.sh", "StardewValley", gone, 18);
+		CHECK(still_holds("shared/.zyperos/Ports/StardewValley.sh.6.state.bak", "state older++++++++++++"));
 	}
 	{
 		static const char *const gone[] = {
-			"Roms/Ports/Celeste.sh", "Roms/Ports/celeste/", "Roms/Ports/celeste/Celeste.exe", NULL
+			"Roms/Ports/Celeste.sh", "Roms/Ports/celeste/", "Roms/Ports/celeste/Celeste.exe",
+			"shared/.zyperos/Ports/Celeste.sh.kept.state", NULL
 		};
-		deleted("a port with no port.json: the folder its script's GAMEDIR names:",
-		        PRT, "Celeste.sh", "Celeste", gone, 2);
+		/* Sync on: its state goes all the same, unlike a game's */
+		put("shared/.zyperos/Ports/Celeste.sh.auto.state.bak2", "older state");
+		g_keep_saves = true;
+		deleted("a port with no port.json: the folder its script's GAMEDIR names, its state too with Sync on:",
+		        PRT, "Celeste.sh", "Celeste", gone, 3);
+		g_keep_saves = false;
+		CHECK(still_holds("shared/.zyperos/Ports/Celeste.sh.auto.state.bak2", "older state"));
+	}
+	{
+		/* A power cut in a rename left two of its states on one data (a hard
+		 * link here): on the card to delete both would harm it, so one goes
+		 * aside under a hidden name, and the other, which has its data still,
+		 * is too (src/leftover.h) */
+		char from[1200], to[1200];
+		gd_why why;
+		gd_done done;
+
+		printf("a port with two states on one data: both are aside, the rest is deleted:\n");
+		put("Roms/Ports/Cut.sh", "#!/bin/bash\nGAMEDIR=\"/$directory/ports/cut\"\n");
+		put("Roms/Ports/cut/cut.dat", "dat");
+		put("shared/.zyperos/Ports/Cut.sh.kept.state", "a state");
+		put("shared/.zyperos/Ports/Cut.sh.auto.state", "another state");
+		path_of(from, sizeof from, "shared/.zyperos/Ports/Cut.sh.auto.state");
+		path_of(to, sizeof to, "shared/.zyperos/Ports/Cut.sh.now.state");
+		CHECK(link(from, to) == 0);
+		CHECK(delete_game(PRT, "Cut.sh", "Cut", &why, &done));
+		CHECK(why == GD_OK && done.failed == 0 && done.files == 3);
+		CHECK(!there("shared/.zyperos/Ports/Cut.sh.auto.state"));
+		CHECK(!there("shared/.zyperos/Ports/Cut.sh.now.state"));
+		CHECK(!there("shared/.zyperos/Ports/Cut.sh.kept.state"));
+		CHECK(there("shared/.zyperos/Ports/.Cut.sh.now.state.zyperos-kept"));
+		path_of(to, sizeof to, "shared/.zyperos/Ports/.Cut.sh.now.state.zyperos-kept");
+		CHECK(unlink(to) == 0);
+		path_of(to, sizeof to, "shared/.zyperos/Ports/.Cut.sh.now.state.zyperos-kept2");
+		CHECK(unlink(to) == 0);
 	}
 	{
 		static const char *const gone[] = {
@@ -1090,8 +1225,8 @@ int main(void)
 	        GD_PORT_UNKNOWN);
 	{
 		/* ...but PortMaster's plan is made, folder and all, for its size */
-		gd_card card = { roms, saves, states, cheats, false, true };
-		gd_game g = { PRT->folder, PRT->tag, PRT->core, PRT->exts, "PortMaster.sh", "PortMaster" };
+		gd_card card = { roms, saves, states, cheats, false, false };
+		gd_game g = { PRT->folder, PRT->tag, PRT->core, PRT->exts, "PortMaster.sh", "PortMaster", 0 };
 		int n = others_of(PRT->folder, "PortMaster.sh", g_others, 256);
 		char want[600];
 		bool has = false;

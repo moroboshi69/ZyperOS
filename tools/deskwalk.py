@@ -14,14 +14,21 @@ runner busy with other checks the walk is slower, and says the same
 - A string that an earlier step may have drawn too is waited for with
   Walk.afresh() before the step and Walk.drawn_afresh() after it.
 - The ceiling (CEILING) is far beyond the slowest runner's answer, and is
-  reached only when the event never comes."""
+  reached only when the event never comes.
+- Every program that the script starts is ended with it, however it ends
+  (tools/scratch.py)."""
 import json
 import os
 import socket
 import subprocess
+import sys
 import time
 from pathlib import Path
 
+sys.path.insert(1, str(Path(__file__).resolve().parent))
+import scratch                  # noqa: E402  (beside this file, wherever it is loaded from)
+
+scratch.programs()
 CEILING = 30
 
 
@@ -52,6 +59,21 @@ def ask(sock, line, timeout=10):
             break
         out += b
     return json.loads(out.decode() or '{}')
+
+
+def hang_up(door, thread):
+    """A stand-in's listening socket closed, and with it `thread`, which stands
+    in its accept(). On a Mac close() ends both. On Linux the thread stays in
+    the kernel, on a number that the next socket gets, and the kernel calls
+    accept() again on that number after a signal (a child's end will do): the
+    stand-in of the case before then had the next one's launcher, and told it
+    of its own song (check-port-music, "initial adoption")"""
+    try:
+        door.shutdown(socket.SHUT_RDWR)     # ends accept() on Linux; a Mac refuses it
+    except OSError:
+        pass
+    door.close()
+    thread.join()
 
 
 def tap(sock, key):
@@ -96,6 +118,139 @@ def afresh(sock):
 def fresh(log):
     """`log` from the last afresh() on; all of it with none"""
     return log.split('fit: afresh\n')[-1]
+
+
+def pin(sock):
+    """File Transfer's PIN once its page shows one, '' before. Asked of the
+    launcher, not read off its log: the page draws the figures one by one and
+    the log says a string once, so a PIN with a figure twice can be one of
+    seven there, and File Transfer takes five wrong ones and then none for half
+    a minute (check-report-walk, 2026-12-30: 1, 3 and 7 drawn, and none of the
+    first five was it)"""
+    return ask(sock, 'pin').get('pin', '')
+
+
+SHEET = 'Quick Settings'        # the sheet's name on the desk (src/quick.c)
+
+
+def to_mp4(sock):
+    """MP4 from wherever SELECT is Quick Settings: SELECT, and A on the song's
+    tile, the sheet's first, where its cursor begins on a card with music. The
+    one place that knows the way, for every walk that wants MP4 up; what MP4
+    opens on (its Library, or Now Playing) is the walk's own to wait for.
+    False when the sheet never came, or began on another tile"""
+    def sheet():
+        s = ask(sock, 'state')
+        return s.get('screen') == SHEET and s.get('cursor') == 0
+    ask(sock, 'press select')
+    ask(sock, 'release select')
+    if not until(sheet):
+        return False
+    ask(sock, 'press a')
+    ask(sock, 'release a')
+    return True
+
+def mp4_category(sock, name):
+    """From the MP4 Home panel, Down selects the current kind. Visit the
+    available categories once, waiting for each change of focus."""
+    def state():
+        return ask(sock, 'state')
+    if not until(lambda: state().get('screen') == 'MP4 / Library'):
+        return False
+    if not tap(sock, 'down') or not until(lambda: state().get('cursor', 0) > 0):
+        return False
+    first = state().get('cursor')
+    while state().get('focus') != name:
+        was = state().get('cursor')
+        if not tap(sock, 'right') or not until(lambda: state().get('cursor') != was):
+            return False
+        if state().get('cursor') == first:
+            return False
+    if not tap(sock, 'a'):
+        return False
+    if name == 'Videos':
+        # A single type lands on its own tab. There is no menu before the artwork.
+        return until(lambda: state().get('screen') in
+                     ('MP4 / Videos / All', 'MP4 / Videos / Shows', 'MP4 / Videos / Films', 'MP4 / Videos / Music Videos'))
+    if name == 'Music':
+        # Music opens on the albums. The full library is one press below it.
+        if not until(lambda: state().get('screen') == 'MP4 / Music / Albums') or not tap(sock, 'down'):
+            return False
+    return until(lambda: state().get('screen') == 'MP4 / ' + name)
+
+
+def to_mp4_category(sock, name):
+    """Open MP4 through Quick Settings with no player loaded, then choose a category."""
+    return to_mp4(sock) and mp4_category(sock, name)
+
+
+
+CABLE = 'USB Cable'      # the tile, and its list (src/usbcable_screen.c)
+TOLD = 'Computer Connected'
+
+
+def cable_told(w, after=0, most=None):
+    """A computer plugged in was told of on a toast (usb_computer_say)"""
+    say = lambda: 'usb: told of a computer: ' in w.text()[after:]
+    return until(say) if most is None else until(say, most)
+
+
+def cable_choose(w, choice='Web Portal'):
+    """From the home, or a page: SELECT, the USB Cable tile, and `choice` in
+    its list pressed"""
+    if not w.step('select', SHEET):
+        return False
+    sheet_tiles(w, CABLE)
+    if w.state().get('focus') != CABLE or not w.step('a', CABLE, 'Web Portal'):
+        return False
+    if choice != 'Web Portal' and not w.to('down', choice, CABLE, most=4):
+        return False
+    w.press('a')
+    return True
+
+
+def sheet_tiles(w, name=None):
+    """Quick Settings' tiles, in the order the cursor met them, `w` (a Walk)
+    with the sheet up: every direction tried from every tile, by the ways it
+    has found; stopped on `name`, when one is given"""
+    keys = ('down', 'right', 'up', 'left')
+
+    def here():
+        s = w.state()
+        return s.get('cursor'), s.get('focus')
+
+    def press(key):
+        was = here()
+        w.press(key)
+        until(lambda: here()[0] != was[0], 0.4)
+        until(lambda: here()[1] != was[1], 0.4) if here()[0] != was[0] else None
+        return here()
+    at, ways, seen = here(), {}, []
+    while at[1] != name:
+        if at[1] not in seen:
+            seen.append(at[1])
+        # the nearest tile with a direction not tried, by the ways known
+        paths, found = [(at, [])], None
+        been = {at}
+        while paths and found is None:
+            t, path = paths.pop(0)
+            new = [k for k in keys if (t, k) not in ways]
+            if new:
+                found = path + new[:1]
+                break
+            for k in keys:
+                to = ways[(t, k)]
+                if to not in been:
+                    been.add(to)
+                    paths.append((to, path + [k]))
+        if found is None:
+            return seen
+        for k in found:
+            was, at = at, press(k)
+            ways[(was, k)] = at
+            if at[1] == name:
+                break
+    return seen + [name]
 
 
 class Walk:
@@ -148,6 +303,13 @@ class Walk:
     def press(self, key):
         """A press and a let-go; False when the launcher has gone"""
         return tap(self.sock, key)
+
+    def mp4(self, screen=None):
+        """to_mp4, and the page of MP4's it opened"""
+        try:
+            return to_mp4(self.sock) and until(lambda: self.proc.poll() is not None or self.at(screen))
+        except (OSError, ValueError):
+            return False
 
     def step(self, key, screen=None, focus=None, then=None):
         """`key`, then a wait until the panel is as said and then() (when

@@ -5,11 +5,10 @@
  *
  * None is measured on an SP yet. Its H700 has the Pixel 2's GPU (a Mali-G31
  * under Panfrost), so it starts with the Pixel 2's options
- * (src/device/pixel2_coreopts.c), whose measurements are written there.
- * Left out: the Pixel 2's rumble (the N64's Rumble Pak in the controller,
- * PrBoom's rumble). The joypad's motor is on PWM channel 2, but its driver is
- * not in this kernel yet, so neither the launcher's buzz nor Diatom's port
- * runs it, and the core options keep the cores' own defaults. */
+ * (src/device/pixel2_coreopts.c), whose measurements are written there, and
+ * PrBoom's rumble on the joypad's motor (PWM channel 2). Left out: the N64's
+ * Rumble Pak in the controller, until the motor is felt on a unit. 1.1.2 has
+ * the Controller Pak there, and games save to it. */
 #include "profile.h"
 
 const dev_default dev_coreopts_rg35xxsp[] = {
@@ -47,5 +46,7 @@ const dev_default dev_coreopts_rg35xxsp[] = {
 	{ "coreopt.PSP.ppsspp_skip_gpu_readbacks",            "enabled" },
 	{ "coreopt.PSP.ppsspp_texture_anisotropic_filtering", "disabled" },
 	{ "coreopt.PSP.ppsspp_texture_scaling_level",         "disabled" },
+	/* PrBoom's rumble, off by its own default: a shot or a hit is felt */
+	{ "coreopt.DOOM.prboom-rumble",  "enabled" },
 	{ NULL, NULL },
 };

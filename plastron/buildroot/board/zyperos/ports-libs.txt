@@ -58,6 +58,14 @@ libsharpyuv.so.0    webp         BR2_PACKAGE_WEBP        libwebp.so.7, so Blupim
 libwebpmux.so.3     webp         BR2_PACKAGE_WEBP_MUX    libwebp's writing half, beside its demux one, for a port built with all of libwebp (none seen yet)
 libSDL2_net-2.0.so.0 sdl2_net    BR2_PACKAGE_SDL2_NET    14 ports, Aleph One's Marathons, Rocks'n'Diamonds and Wolf3D among them
 libSDL2_gfx-1.0.so.0 sdl2_gfx    BR2_PACKAGE_SDL2_GFX    13 ports, FreeCiv among them (1.1.2: "bin/freeciv-sdl2: error while loading shared libraries: libSDL2_gfx-1.0.so.0")
+libharfbuzz.so.0    harfbuzz     BR2_PACKAGE_HARFBUZZ     SuperTuxKart and Warzone 2100, text shaping
+libass.so.9         libass       BR2_PACKAGE_LIBASS      YTC's libmpv.so.2, subtitles
+libfribidi.so.0     libfribidi   BR2_PACKAGE_LIBFRIBIDI  libass, bidirectional text
+libWildMidi.so.2    wildmidi     BR2_PACKAGE_WILDMIDI    Fade to Black (f2bgl)
+libbsd.so.0         libbsd       BR2_PACKAGE_LIBBSD      Hades (hdloader, aarch64)
+libmd.so.0          libmd        -                       libbsd.so.0
+libzip.so.5         libzip       BR2_PACKAGE_LIBZIP      Native aarch64 ZIP support for port loaders including the Hades setup
+libgmp.so.10        gmp          BR2_PACKAGE_GMP         Minetest's bin/luanti, in the data.tar.gz it unpacks at its first start ("./bin/luanti: error while loading shared libraries: libgmp.so.10")
 libpixman-1.so.0    pixman       BR2_PACKAGE_PIXMAN      RPG Maker ports' mkxp-z, Pokemon Reborn's and Hylics' among them (1.1.2: "./mkxp-z.aarch64: error while loading shared libraries: libpixman-1.so.0")
 libcairo.so.2       cairo        BR2_PACKAGE_CAIRO       the libtheora 19 ports carry from Debian and Ubuntu, To the Moon's and Bos Wars' among them
 libxml2.so.2        libxml2-compat BR2_PACKAGE_LIBXML2_COMPAT Armagetron Advanced (1.1.2: "./armagetronad.aarch64: error while loading shared libraries: libxml2.so.2"), X-Moto and mReader

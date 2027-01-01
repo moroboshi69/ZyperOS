@@ -13,4 +13,18 @@
  * renamed; `said` the message either way, empty for none */
 bool game_rename(app *a, int owner, const game_entry *g, char *said, size_t n, char *now, size_t nown);
 
+/* A rename the File Transfer page asked for, when one waits (hare.h): done
+ * here by the rules of Rename, or refused with a sentence. Called where no
+ * screen holds a game's entry: the main loop, the charging screen's and File
+ * Transfer's own */
+void game_rename_asked(app *a);
+
+/* A game, or a folder of games, the page moves or renames (hare_set_move):
+ * the sentence that refuses it, or NULL; and after, what was noted followed */
+const char *game_moving(const char *from, const char *to);
+void game_moved(void);
+/* The moves noted and not finished (gr_moves_finish), with the second card as
+ * it is now; `start_card` at a start, NULL later */
+int games_moved_finish(const char *start_card);
+
 #endif

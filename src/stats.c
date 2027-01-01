@@ -23,6 +23,7 @@ static char     g_file[STATS_FILE_MAX];
 static long     g_start;          /* unix time, the key's middle segment */
 static unsigned g_t0;             /* now_ms at RUN, for the elapsed seconds */
 static unsigned g_written;        /* now_ms of the last row written, 0 = none */
+static unsigned g_away;           /* ms of it the lid was shut (stats_away) */
 static bool     g_running;
 
 /* The millisecond clock is in the key, not for ordering but for UNIQUENESS.
@@ -45,7 +46,7 @@ static void session_key(char *out, size_t n, long start, unsigned t0,
  * clock subtracts correctly rather than producing a session of 49 days. */
 static long elapsed_s(unsigned now_ms)
 {
-	return (long)((now_ms - g_t0) / 1000u);
+	return (long)((now_ms - g_t0 - g_away) / 1000u);
 }
 
 static void write_row(unsigned now_ms, const char *state)
@@ -71,6 +72,7 @@ void stats_begin(const char *tag, const char *file, unsigned now_ms)
 	g_start   = (long)time(NULL);
 	g_t0      = now_ms;
 	g_written = 0;
+	g_away    = 0;
 	g_running = true;
 }
 
@@ -81,10 +83,15 @@ void stats_tick(unsigned now_ms)
 	/* Nothing at all until the session is worth recording, so backing
 	 * straight out of a game leaves no row behind. */
 	if (!g_written) {
-		if (now_ms - g_t0 >= STATS_MARK_MS) write_row(now_ms, "open");
+		if (now_ms - g_t0 - g_away >= STATS_MARK_MS) write_row(now_ms, "open");
 		return;
 	}
 	if (now_ms - g_written >= STATS_CKPT_MS) write_row(now_ms, "open");
+}
+
+void stats_away(unsigned ms)
+{
+	if (g_running) g_away += ms;
 }
 
 void stats_end(const char *reason, unsigned now_ms)
@@ -123,8 +130,9 @@ void stats_recover(void)
 
 	/* Collected before anything is written. Rewriting rows while enumerating
 	 * the same prefix is asking a question and changing the answer at once -
-	 * the same care fav_save needs for its deletions. */
-	db_each_prefix(db_lib(), "sess.", collect_open, &open);
+	 * the same care fav_save needs for its deletions. The open ones come from
+	 * an index of their own (db.h): a start does not read the history here. */
+	db_each_open_session(db_lib(), collect_open, &open);
 	while ((r = open)) {
 		open = r->next;
 		/* The seconds stay as they were: the last checkpoint is the most that
@@ -385,52 +393,58 @@ static int by_seconds(const void *a, const void *b)
 	return strcmp(x->file, y->file);      /* stable enough to read twice */
 }
 
+/* stats_recent's order: the one started last first, then by file and system,
+ * so which games are in does not hang on the order they are read in */
+static int by_last(const void *a, const void *b)
+{
+	const stats_recent_row *x = a, *y = b;
+	int c;
+
+	if (x->last != y->last) return x->last < y->last ? 1 : -1;
+	return (c = strcmp(x->file, y->file)) ? c : strcmp(x->tag, y->tag);
+}
+
 /* stats_recent's pass: the rows kept so far, newest-first once done */
 typedef struct {
 	stats_recent_row *out;
 	int n, max;
 } recent_ctx;
 
-static bool recent_fold(const char *key, const char *value, void *ctx)
+static bool recent_fold(const char *key, void *ctx)
 {
 	const char *rest = key + strlen("sess.");
 	const char *dot = strchr(rest, '.'), *tab;
 	recent_ctx *r = ctx;
-	char tag[STATS_TAG_MAX];
-	long start;
-	int i, oldest = -1;
+	stats_recent_row row;
+	size_t digits;
+	int i, worst = 0;
 
-	(void)value;
 	if (!dot) return true;
-	start = strtol(rest, NULL, 10);
+	digits = (size_t)(dot - rest);
+	row.last = strtol(rest, NULL, 10);
 	if (!(dot = strchr(dot + 1, '.'))) return true;
 	if (!(tab = strchr(dot + 1, '\t'))) return true;
 	if ((size_t)(tab - dot - 1) >= STATS_TAG_MAX || !tab[1]) return true;
-	snprintf(tag, sizeof tag, "%.*s", (int)(tab - dot - 1), dot + 1);
-	for (i = 0; i < r->n; i++) {
-		if (!strcmp(r->out[i].tag, tag) && !strcmp(r->out[i].file, tab + 1)) {
-			if (start > r->out[i].last) r->out[i].last = start;
+	snprintf(row.tag, sizeof row.tag, "%.*s", (int)(tab - dot - 1), dot + 1);
+	snprintf(row.file, sizeof row.file, "%s", tab + 1);
+	for (i = 1; i < r->n; i++)
+		if (by_last(&r->out[i], &r->out[worst]) > 0) worst = i;
+	/* Enough games, and this start is before every one of theirs: so is
+	 * each one still to come, as the keys come down from here. Ten digits
+	 * is what a clock says from 2001 to 2286; one that was never set says
+	 * fewer, and its key stands anywhere among them, so it is weighed as it
+	 * comes and nothing is concluded from it. */
+	if (r->n == r->max && digits == 10 && row.last < r->out[worst].last) return false;
+	for (i = 0; i < r->n; i++)
+		if (!strcmp(r->out[i].tag, row.tag) && !strcmp(r->out[i].file, row.file)) {
+			if (row.last > r->out[i].last) r->out[i].last = row.last;
 			return true;
 		}
-		if (oldest < 0 || r->out[i].last < r->out[oldest].last) oldest = i;
-	}
-	/* A new game: in, or in place of the one started longest ago when that
-	 * one is older */
-	if (r->n < r->max) i = r->n++;
-	else if (oldest >= 0 && start > r->out[oldest].last) i = oldest;
-	else return true;
-	snprintf(r->out[i].tag, sizeof r->out[i].tag, "%s", tag);
-	snprintf(r->out[i].file, sizeof r->out[i].file, "%s", tab + 1);
-	r->out[i].last = start;
+	/* A new game: in, or in place of the one that comes last, when it comes
+	 * before that */
+	if (r->n < r->max) r->out[r->n++] = row;
+	else if (by_last(&row, &r->out[worst]) < 0) r->out[worst] = row;
 	return true;
-}
-
-static int by_last(const void *a, const void *b)
-{
-	const stats_recent_row *x = a, *y = b;
-
-	if (x->last != y->last) return x->last < y->last ? 1 : -1;
-	return strcmp(x->file, y->file);
 }
 
 int stats_recent(stats_recent_row *out, int max)
@@ -438,15 +452,18 @@ int stats_recent(stats_recent_row *out, int max)
 	recent_ctx r = { out, 0, max };
 
 	if (!out || max <= 0) return 0;
-	db_each_prefix(db_lib(), "sess.", recent_fold, &r);
+	db_each_key_down(db_lib(), "sess.", recent_fold, &r);
 	qsort(out, (size_t)r.n, sizeof *out, by_last);
 	return r.n;
 }
+
+static bool g_held, g_held_done;   /* stats_hold; the rows are the ones it asked for */
 
 int stats_summarize(stats_window w, bool by_system, long now)
 {
 	fold_ctx f;
 
+	g_held_done = false;            /* another question's rows from here on */
 	f.cutoff = stats_window_start(w, now);
 	f.by_system = by_system;
 	g_nrows = 0;
@@ -456,6 +473,23 @@ int stats_summarize(stats_window w, bool by_system, long now)
 	db_each_prefix(db_lib(), "sess.", fold, &f);
 	qsort(g_rows, g_nrows, sizeof g_rows[0], by_seconds);
 	return g_nrows;
+}
+
+void stats_hold(bool on)
+{
+	/* Held on already: what it has stays (the start's own thread, main.c) */
+	if (!on || !g_held) g_held_done = false;
+	g_held = on;
+}
+
+int stats_summarize_once(stats_window w, bool by_system, long now)
+{
+	int n;
+
+	if (g_held && g_held_done) return g_nrows;
+	n = stats_summarize(w, by_system, now);
+	g_held_done = g_held;
+	return n;
 }
 
 bool stats_at(int i, const char **tag, const char **file,
@@ -536,8 +570,7 @@ void stats_ago(long then, long now, char *out, size_t n)
 	else                snprintf(out, n, T(S_STATS_MONTHS_AGO), days / 30);
 }
 
-/* The clock for today and yesterday, as the Screenshots shelf has always put
- * it after the day (src/shots_screen.c, shots_facts): 24-hour "21:40", or
+/* The clock for today and yesterday, after the day: 24-hour "21:40", or
  * 12-hour "9:40 PM" with no leading zero */
 void stats_when(long then, long now, bool clock24, char *out, size_t n)
 {

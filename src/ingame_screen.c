@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "ingame_screen.h"
+#include "shareview_screen.h"
 #include "menukeys_screen.h"
 #include "hkstore.h"
+#include "hotkeys_screen.h"
 #include "hudmenu_screen.h"
 #include "dmodepreview.h"
 #include "menu_pick.h"
@@ -11,6 +13,7 @@
 #include "launch_screen.h"
 #include "p8fx.h"
 #include "p8fx_send.h"
+#include "port_saves.h"
 
 #include "achtab_screen.h"
 #include "cheats_screen.h"
@@ -34,6 +37,8 @@
 #include "link_screen.h"
 #include "panel.h"
 #include "portmenu.h"
+#include "private.h"
+#include "sheetdoor.h"
 #include "rabadge.h"
 #include "rafetch.h"
 #include "remapstore.h"
@@ -52,6 +57,8 @@
 #include "ds/hover.h"
 #include "ds/preview.h"
 #include "levels.h"
+#include "lidrun.h"
+#include "stats.h"
 #include "loadstate.h"
 #include <stdarg.h>
 #include <unistd.h>
@@ -128,8 +135,7 @@ static void draw_paused_frame(app *a, SDL_Texture *bg)
 
 /* What every screen over a paused game sits on - the in-game menu, the save
  * slots, the achievements: the frame where the game is, on **ink** where it
- * is not, under **scrim.game**, which is as heavy in Beard as in Salt &
- * Pepper because the game is content and not part of the theme (DESIGN.md
+ * is not, under **scrim.game**, which is as heavy in Light as in Dark because the game is content and not part of the theme (DESIGN.md
  * 3.4). The in-game menu had the shelf's lighter scrim, and the slots and
  * achievements beside it the heavy one, over the same paused game. The
  * scrim at `k` of its strength, which is 1 but while the in-game menu opens
@@ -137,7 +143,7 @@ static void draw_paused_frame(app *a, SDL_Texture *bg)
  *
  * And the status corner over it all, as on the shelf (DESIGN.md 11.12): this
  * process draws these screens, so it draws the corner (in the game, Diatom
- * draws its disc). In Salt & Pepper, as scrim.game is dark in both themes,
+ * draws its disc). In Dark, as scrim.game is dark in both themes,
  * with the clock in **text**, since a white frame under the scrim leaves
  * text-soft at 4.4:1. Each of these screens' loops draws every frame, so the
  * blink needs nothing more. */
@@ -181,10 +187,10 @@ void slot_when(char *out, size_t n, const struct tm *tm)
 /* Drawing only, so one frame of it can be rendered by --shot without a game
  * running or a device in hand.
  *
- * IN SALT & PEPPER'S ROLES, WHATEVER THEME IS ON. There is no panel here: the
+ * IN DARK'S ROLES, WHATEVER THEME IS ON. There is no panel here: the
  * heading, the picture, its name and time and the dots sit straight on
  * **scrim.game**, which is ink at 73% over a paused game in both themes, so
- * the ground they are read against is dark in Beard too. Beard's charcoal on
+ * the ground they are read against is dark in Light too. Light's charcoal on
  * it had nothing to stand out from. The in-game menu beside it is a panel,
  * which brings its own surface and needs none of this. */
 void slot_draw(app *a, const slot_view *sv, int sel)
@@ -232,7 +238,7 @@ void slot_draw(app *a, const slot_view *sv, int sel)
 	frame = (SDL_Rect){ img.x - bw, img.y - bw, img.w + bw * 2, img.h + bw * 2 };
 
 	/* A thumbnail's lift, DESIGN.md 7 (focus-small), in the system's color:
-	 * Salt & Pepper's, a glow, on this ground in both themes - Beard's ink
+	 * Dark's, a glow, on this ground in both themes - Light's ink
 	 * shadow on ink at 73% lifts nothing. */
 	ui_lift_in(a->r, &frame, a->tint, UI_LIFT_FOCUS_SMALL, DS_DARK);
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
@@ -271,8 +277,7 @@ void slot_draw(app *a, const slot_view *sv, int sel)
 	        ui_col(dk->text_dim, 255));
 
 	/* The dot rail: where you are among the slots, without showing every
-	 * picture. The one you are on in the system's color as a mark - Salt &
-	 * Pepper's mark, on this ground - a slot you can land on in **text-dim**,
+	 * picture. The one you are on in the system's color as a mark - Dark's mark, on this ground - a slot you can land on in **text-dim**,
 	 * held back so it never matches the mark of a system with no color, and
 	 * one you cannot in faint **track**. Three steps that stay apart over a
 	 * dark game and a bright one, which the scrim leaves at ink to mid grey. */
@@ -298,16 +303,74 @@ void slot_draw(app *a, const slot_view *sv, int sel)
 	}
 }
 
-/* Returns the chosen slot (SLOT_AUTO, or 1..GM_SLOTS) or 0 for backed out. */
+/* Over a port (src/port_saves.h): the strip stays up while the port is saved
+ * or loaded, the slot's time giving way to what is going on */
+typedef struct {
+	app         *a;
+	SDL_Texture *bg;
+	slot_view   *sv;       /* NULL: no strip, Undo Load's own row and a port's end */
+	int          sel;
+	bool         saving, power;
+} port_work;
+
+static void port_work_draw(void *ctx)
+{
+	port_work *w = ctx;
+	app *a = w->a;
+
+	/* Nothing can stop it halfway; POWER is kept for after it */
+	plat_input_poll(&a->in);
+	if (a->in.pressed[IN_POWER]) w->power = true;
+	levels_keys(&a->in, BOOST_HIDE);
+	tick_theme(a);
+	paused_backdrop(a, w->bg, 1.0f);
+	if (w->sv) slot_draw(a, w->sv, w->sel);
+	else
+		ui_text(a->r, ui_font(UI_F_MENU), T(w->saving ? S_PORTSAVE_BUSY_SAVE : S_PORTSAVE_BUSY_LOAD), ZYPEROS_SCREEN_W / 2,
+		        ui_cap_y(ui_font(UI_F_MENU), ZYPEROS_SCREEN_H / 2), 0, ui_col(theme_at(DS_DARK)->text, 255));
+	plat_draw_osd(a->r);
+	plat_present();
+	ui_frame_rest(8);
+}
+
+/* Save to, or Load from, `slot`, seen through to its end. The reason said
+ * when it is not done. True: the game goes on, from there. */
+static bool port_work_do(port_work *w, int slot)
+{
+	app *a = w->a;
+	ps_code code = PS_failed;
+	bool ok;
+
+	if (w->sv) {
+		w->sv->have[w->sel] = 1;
+		snprintf(w->sv->when[w->sel], sizeof w->sv->when[0], "%s",
+		         w->saving ? T(S_PORTSAVE_BUSY_SAVE) : T(S_PORTSAVE_BUSY_LOAD));
+	}
+	ok = w->saving ? port_saves_save(slot, port_work_draw, w, &code)
+	               : port_saves_load(slot, port_work_draw, w, &code);
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	if (w->power) plat_note_power_pressed();
+	else if (!ok) {
+		uisound_play(DS_SOUND_DENY);
+		result_message(a, w->saving ? T(S_GAMEMENU_SAVE) : T(S_GAMEMENU_LOAD), port_saves_why(code, w->saving));
+	}
+	return ok;
+}
+
+/* Returns the chosen slot (SLOT_AUTO, or 1..GM_SLOTS) or 0 for backed out.
+ * Over a port, the slot once it is saved or loaded: 0 when it was not. */
 static int slot_strip(app *a, SDL_Texture *bg, int saving)
 {
 	slot_view sv = { .aspect = 4.0f / 3.0f, .saving = saving };
+	const bool port = g_port_menu;
+	/* A port's menu is a process of its own, whose shelves are not read */
 	sysview *v = &a->view[a->sys_cursor];
-	game_entry *g = sv_game(v, v->cursor);
+	game_entry *g = port ? NULL : sv_game(v, v->cursor);
 	/* The game's own system, not the shelf: from Favorites the shelf is
 	 * Favorites, which has no folder, and the slots came out loose in .zyperos/
 	 * - a second set the system's shelf never saw. Reported 2026-09-24. */
-	int o = shelf_owner(a, a->sys_cursor, v->cursor);
+	int o = port ? 0 : shelf_owner(a, a->sys_cursor, v->cursor);
 	int i, sel = -1, chosen = 0, done = 0;
 	bool   have_b[GM_SLOTS + 1] = { false };
 	char pth[LIB_PATH * 2];
@@ -316,7 +379,8 @@ static int slot_strip(app *a, SDL_Texture *bg, int saving)
 		int slot = gm_slot_at(i);
 		struct stat st;
 
-		slot_state_path(a, o, g, slot, pth, sizeof pth);
+		if (port) port_saves_slot(slot, pth, sizeof pth, NULL, 0);
+		else slot_state_path(a, o, g, slot, pth, sizeof pth);
 		sv.have[i] = (stat(pth, &st) == 0 && st.st_size > 0);
 		if (sv.have[i]) {
 			have_b[i] = true;
@@ -334,8 +398,9 @@ static int slot_strip(app *a, SDL_Texture *bg, int saving)
 				slot_when(sv.when[i], sizeof sv.when[i], tm);
 			}
 
-			slot_preview_path(a, o, g, slot, pth, sizeof pth);
-			SDL_Surface *sf = IMG_Load(pth);
+			if (port) port_saves_slot(slot, NULL, 0, pth, sizeof pth);
+			else slot_preview_path(a, o, g, slot, pth, sizeof pth);
+			SDL_Surface *sf = pic_there(pth, sizeof pth) ? IMG_Load(pth) : NULL;
 			if (sf) {
 				sv.thumb[i] = SDL_CreateTextureFromSurface(a->r, sf);
 				SDL_FreeSurface(sf);
@@ -407,6 +472,12 @@ static int slot_strip(app *a, SDL_Texture *bg, int saving)
 		slot_draw(a, &sv, sel);
 		plat_present();
 		ui_frame_rest(8);
+	}
+
+	if (port && done == 1) {
+		port_work w = { a, bg, &sv, sel, saving != 0, false };
+
+		if (!port_work_do(&w, chosen)) done = -1;
 	}
 
 	for (i = 0; i <= GM_SLOTS; i++)
@@ -652,6 +723,46 @@ static void gm_step_border(app *a, int d)
  * Same split as everywhere else. */
 /* What the in-game menu shows, gathered: for its rows, and for where each
  * row is (gm_row_at), which the quick slot's row moves */
+/* What an app that wants the network lacks (g_port_net_wanted), looked at as
+ * the menu's rows are: Wi-Fi's state from menu_wifi's memory, never a fork a
+ * frame. A computer has no radio to ask, and says it with ZYPEROS_DESK_NET
+ * (off, down), for a picture of the row and for tools/port-menu-check.py. */
+static gm_app_net app_net_lacks(void)
+{
+	const char *e = getenv("ZYPEROS_DESK_NET");
+
+	if (!g_port_net_wanted) return GM_NET_NONE;
+	if (e && *e) return !strcmp(e, "off") ? GM_NET_OFF : !strcmp(e, "down") ? GM_NET_DOWN : GM_NET_NONE;
+	if (!plat_has_wifi() || net_internet(NULL)) return GM_NET_NONE;
+	return menu_wifi(NULL, 0) == WIFI_OFF ? GM_NET_OFF : GM_NET_DOWN;
+}
+
+/* What this process starts while Wi-Fi comes on (the supplicant and its
+ * driver's helpers) lives on after the menu, and a process hands its place
+ * in the kernel's queue for memory to what it starts. The menu's is the
+ * first (PORT_MENU_OOM), which Wi-Fi must not be for as long as it is on:
+ * the ordinary place while it starts them, then the menu's own again. */
+static void menu_oom(const char *score)
+{
+#ifdef __linux__
+	FILE *f = fopen("/proc/self/oom_score_adj", "w");
+
+	if (f) {
+		fputs(score, f);
+		fclose(f);
+	}
+#else
+	(void)score;
+#endif
+}
+
+/* Player 2 has something to offer for a game of `q` on this handheld (a shot
+ * draws the phone's on the host) */
+static bool p2_row_offered(const system_cfg *q)
+{
+	return p2_same_offered(q->tag) || p2_offered(q->core, plat_player2() || g_shot_p2);
+}
+
 void gm_gather(app *a, gm_ui *out)
 {
 	gm_ui u;
@@ -667,6 +778,10 @@ void gm_gather(app *a, gm_ui *out)
 	u.border = gm_border_value(a);
 	u.border_color = u.border ? border_color_value(a, (int)(owner_view(a) - a->view)) : NULL;
 	u.hud = db_get_int(db_dev(), HUD_KEY, 0) == 1;
+	/* Share Screen, where the image has its sender: over a game, and over a
+	 * port while a share that went into it runs (screenshare_row_here) */
+	u.screenshare = screenshare_row_here() ? screenshare_row_value() : NULL;
+	u.screenshare_quiet = !screenshare_row_live();
 	u.earned = chv_earned();
 	u.total  = chv_count();
 	/* g_game_set is the game running's, written at every launch, and
@@ -679,6 +794,9 @@ void gm_gather(app *a, gm_ui *out)
 	u.screens = g_game_dual;
 	u.port   = g_port_menu;
 	u.waiting = g_port_waiting;
+	u.app_net = app_net_lacks();
+	u.port_states = g_port_menu && !g_port_waiting && port_saves_here();
+	if (u.port_states) u.undo = port_saves_has_undo();
 	/* Over your PICO-8, whose picture follows the Display row, and over
 	 * which portkeys draws On-Screen Stats */
 	u.port_display = g_port_menu && a->sys_cursor >= 0 && a->sys_cursor < a->sys.count &&
@@ -714,7 +832,7 @@ void gm_gather(app *a, gm_ui *out)
 		 * handheld, since it needs no radio; and NES Player 2 on a phone,
 		 * on the cores the system table offers it on and on a device that
 		 * has it (a shot draws it on the host) */
-		if (p2_same_offered(q->tag) || p2_offered(q->core, plat_player2() || g_shot_p2)) {
+		if (p2_row_offered(q)) {
 			u.player2 = true;
 			u.player2_value = gm_player2_value(p2_row_choice(), p2_row_state(), p2_row_link());
 		}
@@ -981,7 +1099,9 @@ static bool cheevo_detail_screen(app *a, SDL_Texture *bg, bool over_shelf,
 	memset(&a->in, 0, sizeof a->in);
 	lv = panel_open();
 
-	while (!done && !want_quit) {
+	/* a->running: POWER in the MP4 that SELECT opens here ended the launcher,
+	 * and this page with it */
+	while (!done && !want_quit && a->running) {
 		plat_input_poll(&a->in);
 		ui_sounds_follow();
 
@@ -996,7 +1116,7 @@ static bool cheevo_detail_screen(app *a, SDL_Texture *bg, bool over_shelf,
 		/* Only over the shelf. Over a game this card is the in-game menu's,
 		 * and MP4 would need that menu's power rule, which this screen does
 		 * not have to give it. SELECT from the in-game menu itself works. */
-		if (over_shelf && a->in.pressed[IN_SELECT]) mp4_open(a, NULL, NULL);
+		if (over_shelf && page_select(a, NULL) == SELECT_RESUME) { done = 1; close_all = true; }
 		/* Same reasoning as the list below: this screen is not inside
 		 * plat_resident_wait, so nothing else is watching power for it. Over
 		 * the shelf there is no game to stop, and stopping one is not what
@@ -1121,7 +1241,7 @@ void synopsis_screen(app *a, const char *title, const char *text,
 		if (a->in.quit_requested) break;
 		if (a->in.pressed[IN_ACCEPT] || a->in.pressed[IN_X]) uisound_play(DS_SOUND_BACK);
 		if (menu_leaving(a) || a->in.pressed[IN_ACCEPT] || a->in.pressed[IN_X]) done = 1;
-		if (a->in.pressed[IN_SELECT]) mp4_open(a, NULL, NULL);
+		page_select(a, NULL);
 		/* Nothing else watches power for this screen, the same as every other
 		 * loop the launcher runs outside plat_resident_wait. */
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); break; }
@@ -1204,7 +1324,9 @@ void cheevos_screen(app *a, SDL_Texture *bg, bool over_shelf)
 	memset(&a->in, 0, sizeof a->in);
 	lv = panel_open();
 
-	while (!done && !want_quit) {
+	/* a->running: POWER in the MP4 that SELECT opens here ended the launcher,
+	 * and this page with it */
+	while (!done && !want_quit && a->running) {
 		plat_input_poll(&a->in);
 		ui_sounds_follow();
 
@@ -1227,7 +1349,7 @@ void cheevos_screen(app *a, SDL_Texture *bg, bool over_shelf)
 			sel = to;
 		}
 		if (menu_leaving(a)) done = 1;
-		if (over_shelf && a->in.pressed[IN_SELECT]) mp4_open(a, NULL, NULL);
+		if (over_shelf) page_select(a, NULL);
 		/* A used to close this screen. It opens the achievement instead,
 		 * which is the only thing on it there was ever anything more to say
 		 * about; BACK and MENU still close, so nothing lost a way out. */
@@ -1268,7 +1390,7 @@ void cheevos_screen(app *a, SDL_Texture *bg, bool over_shelf)
 		g_row_icon = NULL;
 #ifdef ZYPEROS_DESK
 		/* tools/desk's `state`: the row under the cursor, as a menu says it */
-		desk_note_focus(heading, sel, rows[sel].label ? rows[sel].label : "");
+		desk_note_focus(heading, sel, rows[sel].label ? menu_art_words(rows[sel].label) : "");
 #endif
 		plat_present();
 		ui_frame_rest(8);
@@ -1433,13 +1555,19 @@ static void controls_pages(app *a, SDL_Texture *bg, const menu_style *over, void
 		/* The hotkeys this game plays with (src/hkstore.h) */
 		sysview *sv = &a->view[a->sys_cursor];
 		hk_table hk;
+		const char *l2 = NULL, *r2 = NULL;
 
-		if (sv->list.count > 0 && sv->cursor >= 0 && sv->cursor < sv->list.count)
-			hks_get(HKS_GAME, a->sys.systems[shelf_owner(a, a->sys_cursor, sv->cursor)].tag,
-			        sv_game(sv, sv->cursor)->file, &hk);
-		else
+		if (sv->list.count > 0 && sv->cursor >= 0 && sv->cursor < sv->list.count) {
+			const system_cfg *s = &a->sys.systems[shelf_owner(a, a->sys_cursor, sv->cursor)];
+			const char *file = sv_game(sv, sv->cursor)->file;
+
+			hks_get(HKS_GAME, s->tag, file, &hk);
+			hotkeys_alone(s, file, &l2, &r2, NULL);
+		} else {
 			hks_get(HKS_EVERY, NULL, NULL, &hk);
+		}
 		ctl_set_hotkeys(&hk);
+		ctl_set_alone(l2, r2);
 	}
 	pages = ctl_game_pages(&g);
 	width = game_controls_width(a, &g);
@@ -1695,6 +1823,21 @@ void gm_preview_frame(SDL_Texture *bg)
 	g_gm_frame = bg;
 }
 
+bool gm_player2_here(app *a)
+{
+	return p2_row_offered(&a->sys.systems[shelf_owner(a, a->sys_cursor, a->view[a->sys_cursor].cursor)]);
+}
+
+bool gm_player2_page(app *a, const menu_style *over, void *ctx)
+{
+	if (player2_page(a, g_gm_frame, over, ctx)) {
+		/* Its X: Quit, and every menu over the game closes with it */
+		gm_quit();
+		g_ctl_close_menu = true;
+	}
+	return g_ctl_close_menu || !a->running || plat_run_power_pressed();
+}
+
 /* --gm-source WxH[@ASPECT]: the core's picture a shot's frame stands for */
 int    shot_gm_src_w, shot_gm_src_h;
 double shot_gm_aspect;
@@ -1815,7 +1958,7 @@ static void qs_draw(void *app_, int k, int x, int y, int w, int h)
 
 		g_qs_tried[k] = true;
 		slot_preview_path(a, o, g, k + 1, pth, sizeof pth);
-		if ((sf = IMG_Load(pth))) {
+		if (pic_there(pth, sizeof pth) && (sf = IMG_Load(pth))) {
 			g_qs_tex[k] = SDL_CreateTextureFromSurface(a->r, sf);
 			SDL_FreeSurface(sf);
 		}
@@ -2086,6 +2229,18 @@ const menu_choice *gm_choices(app *a, const gm_ui *u)
 	return g_gm_choice;
 }
 
+/* B can leave the phone waiting on the Player 2 row. Only a join while
+ * that row has focus goes back to the game, never one in another screen. */
+static void gm_player2_take(app *a, void *ctx, int sel)
+{
+	gm_ctx *c = ctx;
+	gm_ui u;
+
+	if (c->p2_joins == p2_joins() || c->tabs.at != GT_GAME || a->in.pressed[IN_X]) return;
+	gm_gather(a, &u);
+	if (sel == gm_row_at(&u, GT_GAME, GM_PLAYER2)) g_menu_closing = true;
+}
+
 static int gm_menu_build(void *ctx, menu_row *rows, int max,
                          const char **heading)
 {
@@ -2093,6 +2248,7 @@ static int gm_menu_build(void *ctx, menu_row *rows, int max,
 	gm_ui u;
 	int n;
 
+	c->p2_joins = p2_joins();
 	gm_gather(c->a, &u);
 	/* The menu names its tab in the heading's place (menu_draw draws the
 	 * tab row there, which MENU's does the same), a program's as a game's */
@@ -2644,8 +2800,25 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		return MENU_DONE;
 	case GM_SAVE:
 	case GM_LOAD: {
-		int slot = slot_strip(a, c->bg, sel == GM_SAVE);
+		int slot;
 
+		if (g_port_menu && sel == GM_SAVE) {
+			ps_code code;
+
+			/* Not now, a port that starts, loads or plays a video:
+			 * the reason at once, and the menu stays */
+			if (!port_saves_can(&code)) {
+				uisound_play(DS_SOUND_DENY);
+				result_message(a, T(S_GAMEMENU_SAVE), port_saves_why(code, true));
+				return plat_run_power_pressed() ? MENU_DONE : MENU_STAY;
+			}
+		}
+		slot = slot_strip(a, c->bg, sel == GM_SAVE);
+		/* A port's is done in the strip: it goes on, from there */
+		if (slot && g_port_menu) {
+			c->resume = true;
+			return MENU_DONE;
+		}
 		if (slot) {
 			sysview *sv = &a->view[a->sys_cursor];
 			int o = shelf_owner(a, a->sys_cursor, sv->cursor);   /* see slot_strip */
@@ -2656,11 +2829,11 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 			if (sel == GM_SAVE) {
 				gm_after(LOADSTATE_CONTINUE, "SAVE\tpath=%s", sp);
 				/* The paused frame is what the save holds, and Diatom already
-				 * wrote it as the pause preview: copy it beside the state so
+				 * wrote it as the pause preview: kept beside the state so
 				 * the strip can show what is inside the slot. */
 				slot_preview_path(a, o, sv_game(sv, sv->cursor),
 				                  slot, pp, sizeof pp);
-				copy_file(plat_resident_last_preview(), pp);
+				pause_picture_keep(pp);
 			} else {
 				char up[LIB_PATH * 2];
 
@@ -2705,7 +2878,7 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	 * accept is the row's own to play (MENU_SND_OWN) */
 	case GM_PLAYER2:
 		uisound_play(DS_SOUND_ACCEPT);
-		if (player2_page(a, c->bg)) {
+		if (player2_page(a, c->bg, &c->st, c)) {
 			gm_quit();
 			return MENU_DONE;
 		}
@@ -2756,6 +2929,16 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	case GM_SCREEN_COLORS:
 		screen_colors_page(a, gm_backdrop, gm_power, c);
 		break;
+	/* The share goes on when its screen closes: back to this menu, and to the game */
+	case GM_SCREENSHARE:
+		uisound_play(DS_SOUND_ACCEPT);
+		if (screenshare_row_open_over(a, gm_backdrop, gm_power, c)) return MENU_DONE;
+		/* X on its pages is Quit, as on this menu's rows (gm_x_row) */
+		if (screenshare_quit_asked()) {
+			gm_quit();
+			return MENU_DONE;
+		}
+		break;
 	/* The Achievements tab, one L1 away: the row turns to it, the list
 		 * or the sentence that says why there is none (1.0.5). It opened the
 		 * list as a screen of its own before the tab. */
@@ -2775,6 +2958,13 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	/* Back to the game as it was before the last load. Kept: the row stays,
 	 * and goes back to the same moment until the next load writes over it */
 	case GM_UNDO: {
+		if (g_port_menu) {
+			port_work w = { a, c->bg, NULL, 0, false, false };
+
+			if (!port_work_do(&w, SLOT_UNDO)) return plat_run_power_pressed() ? MENU_DONE : MENU_STAY;
+			c->resume = true;
+			return MENU_DONE;
+		}
 
 		char up[LIB_PATH * 2];
 
@@ -2783,6 +2973,18 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		c->resume = true;
 		return MENU_DONE;
 	}
+	case GM_WIFI:
+		/* The player's press, as MENU > Wi-Fi's own: the saved network, or
+		 * the list. With a network joined the app goes on, which is what
+		 * it was wanted for; with none, back on the row */
+		menu_oom("0");
+		wifi_join_any(a);
+		menu_oom(PORT_MENU_OOM);
+		if (plat_run_power_pressed() || !a->running) return MENU_DONE;
+		if (wifi_status(NULL, 0, NULL, 0) != WIFI_CONNECTED) return MENU_STAY;
+		fprintf(stderr, "port menu: Wi-Fi is on and joined; the app goes on\n");
+		c->resume = true;
+		return MENU_DONE;
 	case GM_RESET:
 		/* Over your PICO-8: asked first, as Reset Game's hotkey asks over
 		 * a game, and done by portkeys once PICO-8 goes on (CTRL-R) */
@@ -2811,6 +3013,18 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 
 static void gm_resume(app *a, SDL_Texture *bg);
 
+/* The paused frame alone, where the game has it on the panel, presented */
+static void paused_page(app *a, SDL_Texture *bg)
+{
+	g_frame_no++;
+	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_NONE);
+	SDL_SetRenderDrawColor(a->r, DIATOM_PAGE.r, DIATOM_PAGE.g, DIATOM_PAGE.b, 255);
+	SDL_RenderClear(a->r);
+	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
+	draw_paused_frame(a, bg);
+	plat_present();
+}
+
 /* The next in-game menu was asked for by the launcher, not by a press: the
  * PAUSE a game resumed from a shutdown is sent with (launch). */
 bool g_menu_unasked;
@@ -2835,19 +3049,28 @@ static void gm_p2_say(void)
 	value = gm_player2_value(now, p2_state_now(), p2_link_on());
 	switch (p2_said((p2_choice)g_p2_was, now)) {
 	case P2_SAY_ROW:
-		popup_say(T(S_PLAYER2_ROW), value);
+		popup_say(TOASTART_PAD, T(S_PLAYER2_ROW), value);
 		fprintf(stderr, "player 2: said over the game: %s / %s\n", T(S_PLAYER2_ROW), value);
 		break;
 	case P2_SAY_SAME_OFF:
-		popup_say(T(S_PLAYER2_SAME), T(S_MENU_OFF_TITLE));
+		popup_say(TOASTART_PAD, T(S_PLAYER2_SAME), T(S_MENU_OFF_TITLE));
 		fprintf(stderr, "player 2: said over the game: %s / %s\n", T(S_PLAYER2_SAME),
 		        T(S_MENU_OFF_TITLE));
 		break;
+	case P2_SAY_USB_OFF: {
+		/* The pad is player 1's again: Controller over Player 1 */
+		char one[32];
+
+		snprintf(one, sizeof one, T(S_PLAYER2_PLAYER), 1);
+		popup_say(TOASTART_PAD, T(S_PLAYER2_USB), one);
+		fprintf(stderr, "player 2: said over the game: %s / %s\n", T(S_PLAYER2_USB), one);
+		break;
+	}
 	case P2_SAY_NOTHING:
 		break;
 	}
 	if (p2_waiting_said(now, p2_state_now())) {
-		notice_queue(NQ_SET, 0, 3000, T(S_PLAYER2_ROW), value, NULL, 0, 0);
+		notice_queue_art(NQ_SET, 3000, TOASTART_PAD, TOAST_PLAIN, T(S_PLAYER2_ROW), value);
 		fprintf(stderr, "player 2: the notice says it waits: %s\n", value);
 	}
 	g_p2_was = -1;
@@ -2894,6 +3117,9 @@ void game_menu(app *a)
 		int n, k;
 
 		c.st.tabs = &c.tabs;
+		c.st.quick_menu = true;
+		c.st.over_play = true;
+		c.st.take = gm_player2_take;
 		c.st.sel_out = &c.seen;
 		/* The handheld beside the Controls tab's rows, and as it leaves */
 		c.st.side = ctlscr_side;
@@ -2905,7 +3131,7 @@ void game_menu(app *a)
 		g_menu_epoch++;
 	}
 
-	/* B and MENU are the runner's, and both mean Continue here. The runner has
+	/* B and the sheet's close-both action mean Continue. The runner has
 	 * to be the one to say so: it flushes the input on its way out, so asking
 	 * a->in afterwards would always say no button was pressed. MENU from a
 	 * screen this menu opened - the save slots, Achievements - comes back as
@@ -2975,6 +3201,13 @@ void game_menu(app *a)
  * and the level said, RESUMING, what the choice does, RESUME */
 static void gm_resume(app *a, SDL_Texture *bg)
 {
+	/* A paused game must save before the launcher moves to the other
+	 * display. Do not give its old display back just to stop it again. */
+	if (plat_display_changed()) {
+		gm_after_say();
+		plat_resident_line("STOP");
+		return;
+	}
 	{
 		const char *pv = plat_resident_last_preview();
 		SDL_Texture *own = NULL;
@@ -3002,22 +3235,37 @@ static void gm_resume(app *a, SDL_Texture *bg)
 		 *
 		 * Twice because this process alternates two pages and one present only
 		 * clears the one it lands on. Before RESUME and never after:
-		 * afterwards Diatom is drawing, and this would be a second presenter. */
+		 * afterwards Diatom is drawing, and this would be a second presenter.
+		 * And while a capture of the system still waits to hear that this
+		 * menu's last secret has left the panel, so that the video has the
+		 * paused frame too: with one of these not seen to land it is the
+		 * game's first frame that says it (src/private.h's
+		 * private_covered). */
 		if (!bg && pv && *pv) bg = own = IMG_LoadTexture(a->r, pv);
-		for (k = 0; k < 2; k++) {
-			g_frame_no++;
-			SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_NONE);
-			SDL_SetRenderDrawColor(a->r, DIATOM_PAGE.r, DIATOM_PAGE.g, DIATOM_PAGE.b, 255);
-			SDL_RenderClear(a->r);
-			SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
-			draw_paused_frame(a, bg);
-			plat_present();
+		/* A lock asked for as the last of the screens over the game closed
+		 * (mk_lock_now): here, with the game still paused, and it goes on
+		 * once the lock is opened. Turned off under it, it does not. */
+		if (mk_lock_take()) {
+			const bool off = mk_lock_game(a);
+
+			if (off || want_quit || !a->running) {
+				if (off) {
+					gm_power(a, NULL);
+				} else {
+					gm_after_say();
+					plat_resident_line("STOP");
+				}
+				if (own) SDL_DestroyTexture(own);
+				return;
+			}
 		}
+		for (k = 0; k < 2 || (k < 6 && private_wants_frame()); k++)
+			paused_page(a, bg);
 		if (own) SDL_DestroyTexture(own);
-		/* SELECT in this menu opens MP4, so the music may have started or
-		 * stopped while the game was paused. Said before the game moves, not
+		/* SELECT in this menu opens Quick Settings, and MP4 from it, so the
+		 * music may have started or stopped while the game was paused. Said before the game moves, not
 		 * a tick after it. */
-		plat_resident_quiet(mp4c_playing());
+		plat_resident_quiet(aout_game_quiet(mp4c_playing()));
 		/* And the volume and the mute switch, both of which this menu had.
 		 *
 		 * On RESUME Diatom forgets its volume and reads it back from the
@@ -3028,6 +3276,9 @@ static void gm_resume(app *a, SDL_Texture *bg)
 		 * does, leaves Diatom nothing to guess. The mute goes first, or the
 		 * level would turn the sound back on with the switch still down. */
 		plat_resident_line("SETMUTE\ton=%d", plat_muted() ? 1 : 0);
+		/* And the speaker quiet for a TV, before the level for the same
+		 * reason (src/speakerquiet.h) */
+		plat_resident_line("SETSPEAKERQUIET\ton=%d", plat_speaker_quiet_on() ? 1 : 0);
 		/* Continue's back is the last interface sound until the menu
 		 * opens again: the output is let go the moment it ends. */
 		uisound_release();
@@ -3037,6 +3288,15 @@ static void gm_resume(app *a, SDL_Texture *bg)
 		gm_after_say();
 		/* Player 2's change, over the game from its first frame */
 		gm_p2_say();
+		/* And a recording's end, said as the menu or the sheet closed */
+		mk_note_resume();
+#ifdef ZYPEROS_DESK
+		/* tools/desk's `state` names no menu once the game goes on. The next
+		 * answer is the next menu's first poll, which may take many requests:
+		 * with the closed one's row still said, a check pressed there, and
+		 * the press was dropped with the game's (unseen_presses) */
+		desk_note_focus("", -1, "");
+#endif
 		plat_resident_line("RESUME");
 		/* Each with its boost past the top (src/levels.h), which this menu's
 		 * keys may have filled or folded: the brightness's opens here too,
@@ -3053,6 +3313,9 @@ static void gm_resume(app *a, SDL_Texture *bg)
 		}
 	}
 }
+
+void game_go_on(app *a, SDL_Texture *bg) { gm_resume(a, bg); }
+void game_power_off(app *a) { (void)gm_power(a, NULL); }
 
 /* Reset Game's hotkey (src/hotkeys.h): Diatom paused the game for it
  * (PAUSED for=reset), and this asks, as Delete Game does, over the paused
@@ -3197,12 +3460,47 @@ void game_link_lost(app *a)
 	if (c.bg) SDL_DestroyTexture(c.bg);
 }
 
+/* MENU+SELECT in a game: Diatom paused it for that (PAUSED for=quick), and
+ * Quick Settings opens over the paused frame. The game goes on as the sheet
+ * closes, whatever closed it but POWER and the launcher's own end. */
+void game_sheet(app *a)
+{
+	gm_ctx c = { 0 };
+	const char *pv = plat_resident_last_preview();
+	bool gone;
+
+	c.a = a;
+	if (pv && *pv) c.bg = IMG_LoadTexture(a->r, pv);
+	g_p2_was = (int)p2_choice_now();
+	gm_preview_frame(c.bg);
+	c.st.follow_tint = true;
+	c.st.backdrop = gm_backdrop;
+	c.st.on_power = gm_power;
+	/* The sheet comes down over what is on the screen: the game's frame, as
+	 * it was as it paused, on this process's page */
+	paused_page(a, c.bg);
+	g_menu_closing = false;
+	g_in_game_menu = true;
+	gone = sheet_open(a, &c.st, &c) == SELECT_GONE;
+	g_in_game_menu = false;
+	gm_preview_frame(NULL);
+	if (!gone) {
+		gm_resume(a, c.bg);
+	} else if (!plat_run_power_pressed() && !g_ctl_close_menu) {
+		/* The launcher is quitting: the game ends as its menu ends it.
+		 * POWER (gm_power) and px2-open's quit have said STOP */
+		gm_after_say();
+		plat_resident_line("STOP");
+	}
+	g_ctl_close_menu = false;
+	g_p2_was = -1;
+	if (c.bg) SDL_DestroyTexture(c.bg);
+}
+
 /* MENU's lock chord in a game (src/menukeys.h): Diatom paused the game for
  * it (PAUSED for=lock), and the handheld locks as on every screen, the
  * screen dark until SELECT and START are held; then back to the game where
- * it was. Over the paused frame, the preview Diatom wrote before PAUSED as
- * for its menu, read once here: the game under the lock's panel as under the
- * in-game menu, and the frame the resume hands back. Auto Off while it is
+ * it was. Keep Diatom's preview for resume. Auto Off while it is
  * locked stops the game as POWER over its menu does (gm_power), and the
  * handheld turns off after it. */
 void game_lock(app *a)
@@ -3210,7 +3508,50 @@ void game_lock(app *a)
 	const char *pv = plat_resident_last_preview();
 	SDL_Texture *frame = pv && *pv ? IMG_LoadTexture(a->r, pv) : NULL;
 
-	if (mk_lock_game(a, frame))
+	if (mk_lock_game(a))
+		gm_power(a, NULL);
+	else if (want_quit || !a->running)
+		plat_resident_line("STOP");
+	else
+		gm_resume(a, frame);
+	if (frame) SDL_DestroyTexture(frame);
+}
+
+/* The lid shut over the game (src/lidrun.h), which paused for it: held here
+ * until it opens, asleep or dark while music plays. Its frame, in every poll,
+ * saves, sleeps and lights; nothing is drawn but the game's own frame, once,
+ * for the light POWER puts on. The time is not the game's (lid_run). Off
+ * by the battery, by the hours asleep, by POWER held or by Auto Off is the
+ * game's STOP, as over the lock. */
+void game_lid(app *a)
+{
+	const char *pv = plat_resident_last_preview();
+	SDL_Texture *frame = pv && *pv ? IMG_LoadTexture(a->r, pv) : NULL;
+	bool off = false;
+
+	lid_game_held(true);
+	memset(&a->in, 0, sizeof a->in);
+	plat_menu_pill(false);
+	paused_backdrop(a, frame, 0.0f);
+	plat_present();
+	while (!want_quit && a->running) {
+		/* As every screen over a paused game: the Link Cable's beat goes
+		 * on, and a transfer or Sync at work says so (task_note), which
+		 * is what keeps the shut handheld awake for it. Before the poll,
+		 * whose lid frame asks. */
+		tick_theme(a);
+		plat_input_poll(&a->in);
+		mp4_poll();
+		aout_apply(false);
+		if (a->in.quit_requested) { a->running = false; break; }
+		levels_keys(&a->in, BOOST_FILL);
+		if (idle_due(a) || a->in.pressed[IN_POWER]) { off = true; break; }
+		if (!plat_lid_shut()) break;
+		SDL_Delay(30);
+	}
+	plat_menu_pill(true);
+	lid_game_held(false);
+	if (off)
 		gm_power(a, NULL);
 	else if (want_quit || !a->running)
 		plat_resident_line("STOP");
@@ -3221,18 +3562,13 @@ void game_lock(app *a)
 
 /* MENU's lock chord over a program of its own (src/portmenu.h's
  * PORT_MENU_LOCK_ARG): portkeys stopped it and started this process for the
- * lock alone, which is game_lock's over a Diatom game. Over the frame it
- * stopped on, which portkeys keeps for the lock as for the menu, so the
- * panel shows over the game as the in-game menu does, not over a blank
- * ground. Auto Off while it is locked says POWER, and portkeys ends the
+ * lock alone. Auto Off while locked says POWER, and portkeys ends the
  * program and turns the handheld off as for POWER over its menu; a TERM to
  * this process is no answer, and the program goes on (port_menu's rule). */
 int port_lock(app *a)
 {
-	SDL_Texture *frame = port_still();
-	bool off = mk_lock_port(a, frame);
+	bool off = mk_lock_port(a);
 
-	if (frame) SDL_DestroyTexture(frame);
 	if (off && !want_quit) return PORT_MENU_POWER;
 	return PORT_MENU_CONTINUE;
 }
@@ -3302,6 +3638,8 @@ int port_menu(app *a)
 		if (g_gm_mem.tab >= c.tabs.count) g_gm_mem.tab = GT_GAME;
 		c.tabs.at = c.tabs.from = g_gm_mem.tab;
 		c.st.tabs = &c.tabs;
+		c.st.quick_menu = true;
+		c.st.over_play = true;
 		c.st.sel_out = &c.seen;
 		if (gm_ctltab(&u)) {
 			c.st.side = ctlscr_side;
@@ -3351,6 +3689,8 @@ int port_menu(app *a)
 		if (how == LEAVE_POWER) gm_power(a, &c);
 		if (how == LEAVE_QUIT) c.resume = true;      /* asked to stop: the game goes on */
 	}
+	/* A lock asked for as the menu closed, before the program goes on */
+	if (c.resume && !plat_run_power_pressed() && mk_lock_take() && mk_lock_port(a)) gm_power(a, &c);
 	mm_leaving_cut();
 	if (c.st.side) ctlscr_close();
 	if (p8) {
@@ -3366,6 +3706,88 @@ int port_menu(app *a)
 	/* A TERM to this process is not the player's Quit: the game goes on, or
 	 * ends with the system that sent it */
 	return c.resume || want_quit ? PORT_MENU_CONTINUE : PORT_MENU_QUIT;
+}
+
+/* What was played since it was last saved goes with a port that ends now: the
+ * reason, and the way back to it, the cursor on that. POWER pressed by a
+ * pocket is not answered: after half a minute the handheld goes off, as it
+ * does at once with POWER again, or an empty battery */
+#define PORT_OFF_ASK_S 30
+static int port_unsaved_ask(app *a, ps_code code, int how)
+{
+	const cq_id q = how == PORT_MENU_POWER ? CQ_PORT_OFF_UNSAVED : CQ_PORT_QUIT_UNSAVED;
+	const int off = a->auto_off;
+	gm_ctx c = { 0 };
+	char why[512];
+	int r;
+
+	c.a = a;
+	c.bg = port_still();
+	c.st.follow_tint = true;
+	c.st.backdrop = gm_backdrop;
+	c.st.on_power = gm_power;
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+	/* The press that asked for it is answered: from here one is a new one */
+	plat_set_power_pressed(false);
+	if (how == PORT_MENU_POWER) a->auto_off = PORT_OFF_ASK_S;
+	uisound_play(DS_SOUND_DENY);
+	r = confirm_ask_ex(a, q, port_saves_why_ends(code, why, sizeof why), &c.st, &c, NULL);
+	a->auto_off = off;
+	if (c.bg) SDL_DestroyTexture(c.bg);
+	if (plat_run_power_pressed()) return PORT_MENU_POWER;
+	return r == CQ_RIGHT || want_quit || !a->running ? how : PORT_MENU_CONTINUE;
+}
+
+int port_ends_unsaved(app *a, const char *word, int how)
+{
+	char line[64];
+
+	snprintf(line, sizeof line, "no %s", word);
+	return port_unsaved_ask(a, ps_code_of(line), how);
+}
+
+/* The port ends from here: "Saving…" over its frame while its Auto state is
+ * written */
+int port_end_save(app *a, int how)
+{
+	port_work w = { a, NULL, NULL, 0, true, false };
+	ps_code code = PS_failed;
+	bool saved;
+
+	if (!port_saves_here()) return how;
+	/* POWER while a load ran: the port has to go on first, and portkeys
+	 * saves it then */
+	if (port_saves_waits()) return how;
+	w.bg = port_still();
+	saved = port_saves_auto(g_port_waiting, port_work_draw, &w, &code);
+	if (w.bg) SDL_DestroyTexture(w.bg);
+	if (w.power) how = PORT_MENU_POWER;       /* pressed while it was saved */
+	if (saved && how == PORT_MENU_POWER) port_saves_off();
+	/* Nothing was played yet, or the system ends it: nobody to ask */
+	if (saved || g_port_waiting || code == PS_starting || want_quit || !a->running) return how;
+	return port_unsaved_ask(a, code, how);
+}
+
+/* A load that the port could not go on from (portkeys, PORT_MENU_WHY_ARG):
+ * the game before it plays on, and this says why, over its frame */
+int port_why(app *a, const char *word)
+{
+	gm_ctx c = { 0 };
+	char line[64];
+
+	c.a = a;
+	c.bg = port_still();
+	snprintf(line, sizeof line, "no %s", word);
+	plat_input_flush();
+	paused_backdrop(a, c.bg, 1.0f);
+	c.st.follow_tint = true;
+	c.st.backdrop = gm_backdrop;
+	c.st.on_power = gm_power;
+	uisound_play(DS_SOUND_DENY);
+	result_message_over(a, T(S_GAMEMENU_LOAD), port_saves_why(ps_code_of(line), false), &c.st, &c);
+	if (c.bg) SDL_DestroyTexture(c.bg);
+	return plat_run_power_pressed() ? PORT_MENU_POWER : PORT_MENU_CONTINUE;
 }
 
 void gm_rows_report(app *a)

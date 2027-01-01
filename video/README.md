@@ -34,6 +34,11 @@ sh scripts/finish.sh MASTER          # the master, site/zyperos-tour.mp4 and the
 
 `npm run preview` opens Remotion Studio to scrub the timeline.
 
+Zyper in the pixel videos is drawn by five copies of `pixel.ts` (`src/r112`,
+`src/r36-112`, `src/r36s`, `src/trimui`, `src/tu-112`), kept by hand after
+`src/zyperhead.c` and `src/zyperbody.c`. After a change to one, before a
+render: `npm run typecheck`, and a still of him asleep and one of a blink.
+
 The `scripts/finish*.sh` scripts write their masters outside the repository:
 give the folder (or, for `finish.sh` and `finish-reddit.sh`, the master's file)
 as the first argument, or set `VIDEO_OUT` to the folder.

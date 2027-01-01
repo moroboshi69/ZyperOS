@@ -36,7 +36,9 @@
 
 #include "design.h"
 
-typedef enum { AB_FAVORITE, AB_ALBUM, AB_BOOK, AB_VIDEO, AB_KINDS } ab_kind;
+/* AB_PICKED: a tick, on a game picked to send while the shelf is in Share
+ * Games' pick mode (src/share_screen.h) */
+typedef enum { AB_FAVORITE, AB_ALBUM, AB_BOOK, AB_VIDEO, AB_PICKED, AB_KINDS } ab_kind;
 
 /* None: what a caller answers for a card with no badge */
 #define AB_NONE (-1)
@@ -49,7 +51,7 @@ typedef enum { AB_FAVORITE, AB_ALBUM, AB_BOOK, AB_VIDEO, AB_KINDS } ab_kind;
  * the middle of the disc at AB_D */
 #define AB_GLYPH 24
 /* The shadow under the disc: down AB_SHADOW_Y, softened over AB_SHADOW_BLUR,
- * of ink at these opacities (0-255) in Beard and in Salt & Pepper, and the
+ * of ink at these opacities (0-255) in Light and in Dark, and the
  * room it needs round the disc in the texture */
 #define AB_SHADOW_Y      2
 #define AB_SHADOW_BLUR   6

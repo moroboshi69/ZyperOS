@@ -80,7 +80,7 @@ const device_profile device_profile_r36ultrax = {
 	.usb_shared_port = true,
 	/* The R36S's OTG port and its policy (r36s_profile.c says why): the
 	 * R36S's image holds it a host (its usbrole's ROLE=host) */
-	.usb_port = { .host_default = true, .udc_peer = true, .cable_hint = S_XFER_CABLE_A_TO_C },
+	.usb_port = { .pads = true, .host_default = true, .udc_peer = true, .cable_hint = S_XFER_CABLE_A_TO_C, .no_charge = true },
 	/* One card slot, on its right side: the lines the R36S has TF2 on are
 	 * its Wi-Fi chip's here (its overlay's sdio) */
 	.card_slots = 1,
@@ -102,4 +102,6 @@ const device_profile device_profile_r36ultrax = {
 	/* The port's 5 V: a GPIO 5 V switch, the controller's vbus-supply (the
 	 * clone tree's) */
 	.usb_5v = "vcc_host",
+	.lid = DEV_LID_NONE,    /* no lid */
+	.lid_off_s = 0,
 };

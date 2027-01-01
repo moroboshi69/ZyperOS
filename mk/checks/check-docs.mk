@@ -9,7 +9,11 @@ CHECKS += check-docs
 #| ones blog.css lacks are design/tools/designdef.py's, and no color stands outside the two token
 #| blocks; each table of the pages' translations (site/i18n/docs/) is a list of texts for a page
 #| and a language there are, and a translation keeps its English text's code, links, tags and
-#| names (a text with no translation shows in English, and fails nothing)
+#| names (a text with no translation shows in English, and fails nothing), and no text lacks a
+#| translation that another page's table has; all of it with every part docs/nav.txt hides
+#| (`switch`) in place, and again without them, when no page, search row, sitemap
+#| or llms.txt line of the build leads to a hidden page; in both no link goes to an address
+#| docs/nav.txt calls closed
 
 check-docs:
 	@python3 mk/docs.py --check

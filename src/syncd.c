@@ -8,6 +8,7 @@
 #include <net/if.h>
 #include <netinet/in.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +16,7 @@
 #include <strings.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/time.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -26,8 +28,12 @@
 #include "device/profile.h"
 #include "i18n.h"
 #include "platform.h"
+#include "posename.h"
 #include "rajson.h"
+#include "spawn.h"
+#include "resumesave.h"
 #include "atomic.h"
+#include "coresave.h"
 #include "stapi.h"
 #include "syncbios.h"
 #include "synccase.h"
@@ -35,7 +41,11 @@
 #include "taskhold.h"
 #include "syncfile.h"
 #include "syncfolders.h"
+#include "picname.h"
+#include "synchold.h"
+#include "syncpsp.h"
 #include "synclists.h"
+#include "syncolder.h"
 #include "syncpair.h"
 #include "syncpeers.h"
 #include "wifi.h"
@@ -46,6 +56,9 @@
 #define ASK_MS        1000     /* a pairing datagram said again while unanswered */
 #define NEAR_KEEP_MS  6000     /* a handheld not heard for this long is off the list */
 #define FETCH_MS      250      /* a game's newer save asked about again while its start waits */
+/* The longest a start waits with Syncthing not answering: three requests that
+ * each wait to their end, one look at the devices */
+#define FETCH_UNHEARD_MS (3 * STAPI_WAIT_MS)
 #define CASE_Q        16       /* paths Syncthing could not take for their case, looked at a pass */
 #define CASE_KEPT     64       /* names renamed to another device's case, kept as they are */
 #define CASE_NAME     1200     /* a clash's name on the card: synccase_clash's local and remote */
@@ -121,7 +134,8 @@ static struct {
 	int nsys;
 	stapi api;
 	char bin[512], home[600], log[600];
-	long pid;
+	long pid;                     /* this process's own child: alive(), engine_signal() */
+	bool ended;                   /* and it has ended: its number may be another's by now */
 	bool stopped, ready, configured, failed;
 	/* when the engine last went on (started, or continued after a stop),
 	 * by plat_now_ms: a device away is named only once it had
@@ -148,10 +162,13 @@ static struct {
 	 * ones its last read found */
 	char evconn[SYNCD_DEVICES][SYNCD_ID];
 	int nevconn;
+	/* questions of Sync's thread (get) Syncthing gave no answer to, one
+	 * more each: a start reads whether one of its own was among them */
+	unsigned unanswered;
 	/* the start's facts to read from Syncthing once (it started, an event
 	 * was lost, the folders or the devices changed): Sync's thread's */
 	bool settle_dirty;
-	unsigned next_poll;
+	unsigned next_poll;     /* an actual tick even for "now" since zero can be days ahead */
 	sync_run run;
 	bool in_game;
 	syncd_device dev[SYNCD_DEVICES];
@@ -194,9 +211,10 @@ static struct {
 	/* a game's start: is a newer save on its way, and two saves met; its
 	 * system's BIOS files on their way */
 	struct {
-		bool on, known, need, asking, bios_need;
+		bool on, known, need, asking, bios_need, gave_up;
 		char folder[256], stem[512], base[512], from[SYNCD_NAME], bios[512];
 		unsigned next;
+		unsigned heard;         /* the last time every question of it was answered, its start before */
 		/* the newer copy the start waited for: its Syncthing folder and
 		 * name, its version, the device that had it, and the game's file
 		 * on the card (a conflict copy of it looked for there) */
@@ -230,6 +248,24 @@ static struct {
 	 * launcher's thread at a game's end, both under `mu` */
 	struct { char root[SYNCFOLDERS_PATH], rel[CASE_NAME]; } kept[CASE_KEPT];
 	int nkept;
+	/* what is open while a game runs (src/synchold.h): the note written on
+	 * a thread of its own as the start goes on, waited for before Diatom
+	 * has the game; and folders that may have a hold to let go of */
+	pthread_t note_th;
+	unsigned begin_ms;      /* when the game's start began to wait for it, 0 = none waits */
+	bool note_on, note_open, noting, note_off;
+	long long note_real, note_mono;
+	synchold_names note;
+	syncpsp_marks psp;     /* the PSP saves held as its game started */
+	bool holds, holds_dirty;
+	bool holds_wait;   /* something is held until every device's list is in */
+	/* not started, as what was open could not be held: SPACE or FOLDER */
+	syncd_trouble_kind hold_trouble;
+	/* The card made ready for Syncthing's start (prep_worker) */
+	int prep;
+	bool prep_on, prep_again;
+	syncd_trouble_kind prep_trouble;
+	pthread_t prep_th;
 	/* Sync's thread and its jobs */
 	pthread_t th;
 	bool th_on, th_exit, wake, quit_asked, quitting, copy_asked;
@@ -251,8 +287,23 @@ static struct {
 #define LOCK()   pthread_mutex_lock(&mu)
 #define UNLOCK() pthread_mutex_unlock(&mu)
 
+/* What is held and what is noted (src/synchold.h): the notes, the hold lines
+ * and the files let go of, one thread at a time. Taken after `mu` or alone,
+ * never `mu` after it. While `hold_game_on` a game is about to start or
+ * runs, and the files are its own: nothing is let go of, renamed or put
+ * away. */
+static pthread_mutex_t hold_mu = PTHREAD_MUTEX_INITIALIZER;
+static atomic_bool hold_game_on;
+/* A step under `hold_mu` that a game must not start in the middle of: a file
+ * of its own renamed, or held before it writes one. Set before hold_game_on
+ * is read, as a start sets that one before it reads this. */
+static atomic_bool hold_step;
+
 static int bios_prepare(bool hold_all, char (*was)[SYNCBIOS_REL], int nwas);
 static void names_keep(void);
+static int ignores_keep(const char *root, const char *json);
+static bool hold_cut_locked(bool make);
+static bool lines_every(void);
 static void abs_after(struct timespec *ts, unsigned ms);
 
 static long long now_s(void)
@@ -352,9 +403,23 @@ static void private_dir(char *out, size_t n)  { path_of(out, n, P_SHARED, "sync/
 
 /* ---- the process --------------------------------------------------------- */
 
+/* Syncthing is this process's own child (plat_spawn_own), so the kernel
+ * gives its number to nobody until alive() has seen it end. After that the
+ * number is no longer Syncthing's and nothing is sent to it: the kernel can
+ * end Syncthing in a game, to free memory, and any process can have its
+ * number by the time the next game starts. alive() and engine_signal() are
+ * the only two that use the number for that, both under `mu`, so one never
+ * sends between the other's look and its answer. */
 static bool alive(void)
 {
-	return g.pid > 0 && kill((pid_t)g.pid, 0) == 0;
+	if (g.pid <= 0 || g.ended) return false;
+	g.ended = spawn_ended(g.pid, NULL);
+	return !g.ended;
+}
+
+static bool engine_signal(int sig)
+{
+	return alive() && kill((pid_t)g.pid, sig) == 0;
 }
 
 /* A key for the REST API: 32 letters and digits from the kernel's random,
@@ -377,26 +442,100 @@ static void api_key(void)
 	close(fd);
 }
 
-/* The launcher's thread: a fork and an exec, no wait on Syncthing (its
- * first answer is Sync's thread's to wait for) */
+/* What must be right on the card before Syncthing looks at it, on a thread of
+ * its own: each folder's lines may be written, and the launcher's draws */
+enum { PREP_NONE, PREP_ON, PREP_DONE };
+
+static void core_end(void);
+
+static void *prep_worker(void *arg)
+{
+	syncd_trouble_kind why = SYNCD_TROUBLE_NONE;
+	unsigned t0 = plat_now_ms();
+	bool ok = false, again;
+	struct statvfs fs;
+
+	(void)arg;
+	pthread_mutex_lock(&hold_mu);
+	/* A game noted meanwhile: its note is not an earlier one's. All again after it. */
+	hold_step = true;
+	/* A pick the power cut off is ended before anything is held by its name */
+	if (!(again = hold_game_on)) core_end();
+	if (!again) ok = hold_cut_locked(true);
+	hold_step = false;
+	pthread_mutex_unlock(&hold_mu);
+	/* What to do about it, said on Sync's row and page */
+	if (!again && !ok)
+		why = !statvfs(P_CARD, &fs) && (unsigned long long)fs.f_bavail * fs.f_frsize < 1u << 20
+		          ? SYNCD_TROUBLE_SPACE : SYNCD_TROUBLE_FOLDER;
+	if (ok) again = !lines_every();
+	fprintf(stderr, "sync: the folders made ready for Syncthing in %u ms%s\n", plat_now_ms() - t0,
+	        again ? ", not all: a game started, or Sync ends" : "");
+	LOCK();
+	g.prep_again = again;
+	g.prep_trouble = why;
+	g.prep = PREP_DONE;
+	UNLOCK();
+	return NULL;
+}
+
+/* Its thread's end taken in. Under `mu`, with g.prep PREP_DONE: nothing it
+ * still waits for. */
+static void prep_join(void)
+{
+	if (g.prep_on) pthread_join(g.prep_th, NULL);
+	g.prep_on = false;
+	g.prep = PREP_NONE;
+}
+
+/* The launcher's thread: what is needed first, then start_now at a later
+ * pass */
 static void start(void)
 {
-	char addr[64], key[96], *argv[7];
-	const char *env[5];
-	char oom[64];
-	FILE *f;
-
-	if (alive()) return;
+	if (alive() || g.prep == PREP_ON) return;
+	if (g.prep == PREP_DONE) prep_join();
 	api_key();
 	if (!g.api.key[0]) return;
 	/* Syncthing scans every folder as it starts: Bios/'s ignore lines right
 	 * before it does, so a file of a wrong size put on the card meanwhile
 	 * is never sent (src/syncbios.h) */
 	if (g.mask & (1u << SG_BIOS)) bios_prepare(false, NULL, -1);
+	syncfile_mkdirs(g.home);
+	g.hold_trouble = SYNCD_TROUBLE_NONE;
+	g.pid = 0;
+	g.ready = g.configured = g.failed = false;
+	g.prep = PREP_ON;
+	if ((g.prep_on = !pthread_create(&g.prep_th, NULL, prep_worker, NULL))) return;
+	UNLOCK();
+	prep_worker(NULL);
+	LOCK();
+}
+
+/* A fork and an exec, no wait on Syncthing (its first answer is Sync's
+ * thread's to wait for) */
+static void start_now(void)
+{
+	char addr[64], key[96], *argv[7];
+	const char *env[5];
+	char oom[64];
+	FILE *f;
+
+	prep_join();
+	if (g.prep_again) {
+		start();
+		return;
+	}
+	/* What was still open when the handheld went off is held first
+	 * (src/synchold.h), and Syncthing starts once it is */
+	if (g.prep_trouble != SYNCD_TROUBLE_NONE) {
+		g.hold_trouble = g.prep_trouble;
+		fprintf(stderr, "sync: not started: what was still open could not be held\n");
+		g.failed = true;
+		return;
+	}
 	/* and the names Sync shares in another case than the games' own, as a
 	 * game left them if the handheld went off in it (names_keep) */
 	names_keep();
-	syncfile_mkdirs(g.home);
 	path_of(oom, sizeof oom, P_USERDATA, "logs");
 	syncfile_mkdirs(oom);
 	snprintf(addr, sizeof addr, "STGUIADDRESS=http://127.0.0.1:%d", g.api.port);
@@ -417,9 +556,10 @@ static void start(void)
 	argv[4] = g.home;
 	argv[5] = g.log;
 	argv[6] = NULL;
-	g.pid = plat_spawn_detached_pid(argv, env, g.home);
+	g.pid = plat_spawn_own(argv, env, g.home);
+	g.ended = false;
 	g.stopped = false;
-	g.run_ms = plat_now_ms();
+	g.next_poll = g.run_ms = plat_now_ms();
 	g.ready = g.configured = g.failed = false;
 	g.ev_since = 0;
 	g.ev_gen++;
@@ -430,6 +570,7 @@ static void start(void)
 	g.nfs = 0;
 	g.settle_dirty = true;
 	g.folders_dirty = g.devices_dirty = g.lists_dirty = g.settings_dirty = true;
+	g.holds_dirty = true;
 	/* and the devices checked once it answers, whatever its events say */
 	g.status_dirty = true;
 	if (g.pid <= 0) {
@@ -450,18 +591,16 @@ static void start(void)
 
 static void stop_process(void)
 {
-	if (!alive() || g.stopped || g.quitting) return;
-	kill((pid_t)g.pid, SIGSTOP);
+	if (g.stopped || g.quitting || !engine_signal(SIGSTOP)) return;
 	g.stopped = true;
 	syncstat_halt(&g.st, now_s());
 }
 
 static void cont_process(void)
 {
-	if (!alive() || !g.stopped) return;
-	kill((pid_t)g.pid, SIGCONT);
+	if (!g.stopped || !engine_signal(SIGCONT)) return;
 	g.stopped = false;
-	g.run_ms = plat_now_ms();
+	g.next_poll = g.run_ms = plat_now_ms();
 	/* What was up to date is not known after a stop (syncstat_halt): the
 	 * devices checked again at once, so a short stop that changes nothing
 	 * (no event at all) still ends in a check */
@@ -474,30 +613,34 @@ static void cont_process(void)
  * of while it waits. */
 static void quit_locked(void)
 {
-	long pid = g.pid;
 	stapi api = g.api;
+	bool told;
 	int i;
 
-	if (pid <= 0 || kill((pid_t)pid, 0)) {
+	if (!alive()) {
 		g.pid = 0;
 		g.ready = g.configured = false;
 		return;
 	}
 	g.quitting = true;
 	if (g.stopped) {
-		kill((pid_t)pid, SIGCONT);
+		engine_signal(SIGCONT);
 		g.stopped = false;
 	}
 	UNLOCK();
-	if (!stapi_do(&api, "POST", "/rest/system/shutdown", NULL)) kill((pid_t)pid, SIGTERM);
-	for (i = 0; i < 100 && !kill((pid_t)pid, 0); i++) {
+	told = stapi_do(&api, "POST", "/rest/system/shutdown", NULL);
+	LOCK();
+	if (!told) engine_signal(SIGTERM);
+	/* 5 s for its end, then a second more once it is killed */
+	for (i = 0; i < 120 && alive(); i++) {
 		struct timespec ts = { 0, 50 * 1000000L };
 
+		if (i == 100) engine_signal(SIGKILL);
+		UNLOCK();
 		nanosleep(&ts, NULL);
+		LOCK();
 	}
-	if (!kill((pid_t)pid, 0)) kill((pid_t)pid, SIGKILL);
-	LOCK();
-	if (g.pid == pid) g.pid = 0;
+	g.pid = 0;
 	g.ready = g.configured = g.quitting = false;
 	fprintf(stderr, "sync: Syncthing stopped\n");
 }
@@ -529,11 +672,16 @@ static char *rest(const char *method, const char *path, const char *body, int *s
 	return b;
 }
 
+/* A question's answer, or NULL: a refusal (404, no such file) is an answer
+ * too; none at all, or one of Syncthing's own errors, is counted. One not
+ * asked, or of a Syncthing that ended, is not: nobody is there to answer */
 static char *get(const char *path)
 {
 	int st;
+	bool asked = can_ask();
 	char *b = rest("GET", path, NULL, &st);
 
+	if (asked && (st < 0 || st >= 500) && can_ask() && alive()) g.unanswered++;
 	if (st != 200) { free(b); return NULL; }
 	return b;
 }
@@ -779,13 +927,17 @@ static void devices_read(void)
 	char paused[SYNCD_DEVICES][SYNCD_ID];
 	int n = 0, ncfg = 0, np = 0;
 
-	if (!cfg) {
+	/* One of them not answered: the devices as last read, and read again.
+	 * With no word on the connections every device would count as away */
+	if (!cfg || !con || !stats) {
+		free(cfg);
 		free(con);
 		free(stats);
+		g.devices_dirty = true;
 		return;
 	}
-	if (stats) st = js_root(stats, strlen(stats));
-	if (con) {
+	st = js_root(stats, strlen(stats));
+	{
 		jsv root = js_root(con, strlen(con));
 
 		js_member(root, "connections", &conns);
@@ -1076,7 +1228,7 @@ static bool folders_apply(void)
 {
 	static sync_folder plan[SYNCFOLDERS_MAX], where[SYNCFOLDERS_MAX];
 	static char peers[SYNCD_DEVICES][SYNCD_ID], json[8192];
-	static bool changed[SYNCFOLDERS_MAX], present[SYNCFOLDERS_MAX], ignores[SYNCFOLDERS_MAX];
+	static bool changed[SYNCFOLDERS_MAX], present[SYNCFOLDERS_MAX], ignores[SYNCFOLDERS_MAX], kept[SYNCFOLDERS_MAX];
 	const char *dirs[SYNCD_SYSTEMS], *cores[8], *pp[SYNCD_DEVICES];
 	syncfolders_card c = { P_CARD, P_SHARED };
 	char my_id[SYNCD_ID], dropped[SYNCFOLDERS_MAX][SYNCFOLDERS_ID];
@@ -1163,6 +1315,28 @@ static bool folders_apply(void)
 		first = false;
 	}
 	text_add(&body, "]", 1);
+	/* The ignore lines of a folder with something held in it
+	 * (src/synchold.h), which Syncthing would write over: written here, and
+	 * before the config has the change, so one that could not be is tried
+	 * again with it as Syncthing next starts */
+	for (i = 0; i < n; i++) {
+		char p[SYNCFOLDERS_PATH + 16], *t, *own;
+		size_t tn;
+		int r = 0;
+
+		if (ignores[i]) {
+			/* What its owner wrote stays; the hold goes back in by itself */
+			snprintf(p, sizeof p, "%s/.stignore", where[i].path);
+			t = syncfile_read(p, 1 << 20, &tn);
+			own = synchold_put(t, "");
+			if (!own) r = -1;
+			else if (syncfolders_ignores_json(&where[i], own, json, sizeof json)) r = ignores_keep(where[i].path, json);
+			free(own);
+			free(t);
+		}
+		kept[i] = r > 0;
+		if (r < 0) body.bad = true;
+	}
 	LOCK();
 	if (change && !body.bad) ok = rdo("PUT", "/rest/config/folders", body.b);
 	else if (body.bad) ok = false;
@@ -1175,6 +1349,11 @@ static bool folders_apply(void)
 		bool post;
 
 		if (!ignores[i]) continue;
+		/* Written before (kept): the scan reads them */
+		if (kept[i]) {
+			if (rpath(path, sizeof path, "/rest/db/scan?folder=", where[i].id, NULL, NULL)) rdo("POST", path, NULL);
+			continue;
+		}
 		snprintf(path, sizeof path, "%s/.stignore", where[i].path);
 		there = syncfile_read(path, 1 << 20, &len);
 		post = syncfolders_ignores_json(&where[i], there, json, sizeof json);
@@ -1184,7 +1363,10 @@ static bool folders_apply(void)
 	if (ok) {
 		bool bios = false;
 
-		/* who the folders are shared with, and their facts for a start */
+		/* who the folders are shared with, and their facts for a start. A
+		 * hold waits on their lists: with one of them taken out it may wait
+		 * on nobody any more, and no event says so */
+		if (np != g.npeers) g.holds_dirty = true;
 		for (g.npeers = 0; g.npeers < np; g.npeers++)
 			snprintf(g.peers[g.npeers], SYNCD_ID, "%s", peers[g.npeers]);
 		g.planned = true;
@@ -1430,6 +1612,10 @@ static bool events_take(const char *b)
 		    (!strcmp(type, "ItemFinished") || (g.bios_waits && !strcmp(type, "FolderCompletion"))))
 			g.bios_dirty = true;
 		if (g.bios_waits && !strcmp(type, "DeviceConnected")) g.bios_dirty = true;
+		/* A hold waits on another device's list, or on a file to come */
+		if (g.holds && (!strcmp(type, "FolderCompletion") || !strcmp(type, "ItemFinished") ||
+		                !strcmp(type, "RemoteIndexUpdated")))
+			g.holds_dirty = true;
 		if (!strcmp(type, "DeviceConnected") || !strcmp(type, "DeviceDisconnected")) {
 			if (js_member(d, "id", &v) && js_str(v, dev, sizeof dev)) {
 				int i;
@@ -1972,6 +2158,7 @@ static void fetch_read(void)
 	char sdir_c[900], sfile_c[600], tdir_c[900], tfile_c[600];
 	unsigned mask = g.mask;
 	bool need = false, asking, bios_need = false, want_state = false, conflict = false;
+	unsigned unanswered = g.unanswered;
 	int i;
 
 	snprintf(folder, sizeof folder, "%s", g.fetch.folder);
@@ -2058,6 +2245,26 @@ static void fetch_read(void)
 	}
 	/* Still the same start's question */
 	if (!g.fetch.on || strcmp(folder, g.fetch.folder) || strcmp(stem, g.fetch.stem)) return;
+	/* A question of it not answered (a card or a Syncthing too busy) says
+	 * nothing, least of all that nothing is on its way: a start that holds
+	 * goes on holding for what it knew, one that knew nothing yet is
+	 * Checking the connected device, and both ask again, for
+	 * FETCH_UNHEARD_MS at most (syncd_fetching). With no device connected
+	 * there is nobody to wait for. An answer that the newer save is needed,
+	 * or that a device has not said its word, is one, whatever else was not
+	 * answered beside it: that time bounds silence alone. */
+	if (g.unanswered == unanswered || need || asking) g.fetch.heard = plat_now_ms();
+	if (!need && !asking && g.unanswered != unanswered) {
+		if (g.fetch.known && g.fetch.need) {
+			g.fetch.next = plat_now_ms() + FETCH_MS;
+			return;
+		}
+		for (i = 0; i < g.ndev && !asking; i++)
+			if (g.dev[i].connected && peer_is(g.dev[i].id)) {
+				asking = true;
+				snprintf(from, sizeof from, "%s", g.dev[i].name);
+			}
+	}
 	if (wfid[0] && wver[0] && wdev[0]) {
 		/* the copy waited for, kept for the time it is no longer needed */
 		confl_dirs(folder, stem, base, sdir_c, sizeof sdir_c, sfile_c, sizeof sfile_c, tdir_c, sizeof tdir_c, tfile_c,
@@ -2325,6 +2532,245 @@ static void kept_add(const char *root, const char *rel)
 	LOCK();
 }
 
+/* ---- what was still open as the handheld went off (src/synchold.h) ------- */
+
+#define HOLD_RELS 32
+
+static void note_path(char *out, size_t n) { path_of(out, n, P_USERDATA, "sync/open-game"); }
+static void case_note_path(char *out, size_t n) { path_of(out, n, P_USERDATA, "sync/open-rename"); }
+
+static bool hold_said(const char *root, int n)
+{
+	if (n > 0) fprintf(stderr, "sync: %s: %d held, still open at the last start's end\n", root, n);
+	else if (n < 0) fprintf(stderr, "sync: %s: could not hold what was open: %s\n", root, strerror(errno));
+	return n >= 0;
+}
+
+/* The files a game writes, from the folders Sync shares: its battery save
+ * and clock in its system's folder of Saves/, its states and their pictures
+ * in the states' folder. The undo slot is not shared. */
+typedef struct {
+	char root[2][800], rel[2][HOLD_RELS][SYNCHOLD_NAME];
+	const char *p[2][HOLD_RELS];
+	int n[2];
+} game_files;
+
+static void files_of(const synchold_names *g_, game_files *f)
+{
+	static const char *const SAVE[] = { ".srm", ".rtc" }, *const PART[] = { "state", "png", "bmp", "rew" };
+	int i, k;
+
+	f->n[0] = f->n[1] = 0;
+	snprintf(f->root[0], sizeof f->root[0], "%s/Saves/%.255s", P_CARD, g_->a);
+	snprintf(f->root[1], sizeof f->root[1], "%s/.zyperos", P_SHARED);
+	for (i = 0; g_->a[0] && g_->b[0] && i < 2; i++)
+		snprintf(f->rel[0][f->n[0]++], SYNCHOLD_NAME, "%.900s%s", g_->b, SAVE[i]);
+	/* the auto state, then slots 1 to 6 (src/game_menu.h's GM_SLOTS) */
+	for (i = 0; g_->c[0] && i <= 6; i++)
+		for (k = 0; k < 4; k++) {
+			char slot[4] = "";
+
+			if (i) snprintf(slot, sizeof slot, "%d", i);
+			snprintf(f->rel[1][f->n[1]++], SYNCHOLD_NAME, "%.900s.%s.%s", g_->c, i ? slot : "auto", PART[k]);
+		}
+	for (k = 0; k < 2; k++)
+		for (i = 0; i < f->n[k]; i++) f->p[k][i] = f->rel[k][i];
+}
+
+/* What the cores keep in folders of their own (SYNCFOLDERS_CORE_DIRS), by the
+ * time of a game: held after one that did not end as usual, or flushed as a game ends.
+ * Which core a game ran on is not asked: every one of the few there are. */
+#define CORE_DEEP 3
+
+static bool hold_cores(long long since)
+{
+	char root[800];
+	bool ok = true;
+	int i;
+
+	for (i = 0; SYNCFOLDERS_CORE_DIRS[i]; i++) {
+		snprintf(root, sizeof root, "%s/Saves/%s", P_CARD, SYNCFOLDERS_CORE_DIRS[i]);
+		ok &= hold_said(root, synchold_empty(root, since, CORE_DEEP));
+	}
+	return ok;
+}
+
+static bool psp_game(const synchold_names *n) { return !strcasecmp(n->a, SYNCFOLDERS_PSP); }
+
+static void psp_root(char *out, size_t n) { path_of(out, n, P_CARD, "Saves/" SYNCFOLDERS_PSP); }
+
+static bool hold_psp(long long since)
+{
+	char root[800];
+
+	psp_root(root, sizeof root);
+	return hold_said(root, syncpsp_hold(root, since));
+}
+
+/* A game's files held where one of them is not there */
+static bool hold_game(const synchold_names *n)
+{
+	game_files *f = malloc(sizeof *f);
+	bool ok = true;
+	int k;
+
+	if (!f) return false;
+	files_of(n, f);
+	for (k = 0; k < 2; k++) ok &= hold_said(f->root[k], synchold_files(f->root[k], f->p[k], f->n[k]));
+	free(f);
+	/* a card's times are two seconds apart at worst */
+	if (psp_game(n)) ok &= hold_psp(n->at ? n->at - 4 : 0);
+	return hold_cores(n->at ? n->at - 4 : 0) && ok;
+}
+
+/* Every save and state not there held: a note that names no game says a
+ * game was open and not which */
+static bool hold_every(void)
+{
+	static const char *const SAVE[] = { ".srm", ".rtc" }, *const STATE[] = { ".state", ".png", ".bmp", ".rew" };
+	char root[800];
+	bool ok = hold_cores(0);
+	int i;
+
+	for (i = 0; i < g.nsys; i++) {
+		snprintf(root, sizeof root, "%s/Saves/%s", P_CARD, g.systems[i]);
+		ok &= hold_said(root, synchold_all(root, SAVE, 2, 0));
+	}
+	ok &= hold_psp(0);
+	snprintf(root, sizeof root, "%s/.zyperos", P_SHARED);
+	return hold_said(root, synchold_all(root, STATE, 4, 1)) && ok;
+}
+
+/* A folder's ignore lines (`json`, as /rest/db/ignores takes them) written
+ * under what is held in it: 1, 0 with nothing held, -1 when they could not
+ * be */
+static int ignores_keep(const char *root, const char *json)
+{
+	char *held, *lines = malloc(strlen(json) + 1), l[1100];
+	int r = 0;
+	size_t n = 0;
+	jsv arr, it = { 0 }, e;
+
+	if (!lines) return -1;
+	lines[0] = '\0';
+	if (js_member(js_root(json, strlen(json)), "ignore", &arr))
+		while (js_next(arr, &it, &e))
+			if (js_str(e, l, sizeof l)) {
+				size_t k = strlen(l);
+
+				memcpy(lines + n, l, k);
+				n += k;
+				lines[n++] = '\n';
+				lines[n] = '\0';
+			}
+	pthread_mutex_lock(&hold_mu);
+	if (!(held = synchold_load(root))) r = -1;
+	else if (*held) r = synchold_write(root, held, lines) ? 1 : -1;
+	if (r < 0) fprintf(stderr, "sync: %s: its ignore lines could not be written: %s\n", root, strerror(errno));
+	pthread_mutex_unlock(&hold_mu);
+	free(held);
+	free(lines);
+	return r;
+}
+
+/* What an earlier start left open, held: before Syncthing starts, so before
+ * its first look at the folders, and before a game's own note is written
+ * over that one (Sync may not have started since, with no network). A note
+ * is shut only once what it named is held on the card. False when something could not be held. `make`: the
+ * note's file made for the next game's start. `hold_mu` held. */
+static bool hold_cut_locked(bool make)
+{
+	char p[700];
+	synchold_names *n = malloc(sizeof *n);
+	synchold_state s;
+	bool ok = true;
+
+	if (!n) return false;
+	/* A rename between two spellings: ended first, else both names held */
+	case_note_path(p, sizeof p);
+	if ((s = synchold_read(p, n)) != SYNCHOLD_SHUT) {
+		const char *two[2] = { n->b, n->c };
+
+		if (s == SYNCHOLD_UNKNOWN) ok = hold_every();
+		else if (synccase_end(n->a, n->b, n->c)) synchold_sync(n->a, &two[1], 1, 0);
+		else ok = hold_said(n->a, synchold_files(n->a, two, 2));
+		if (ok) synchold_shut(p);
+	}
+	note_path(p, sizeof p);
+	if (ok && (s = synchold_read(p, n)) != SYNCHOLD_SHUT) {
+		fprintf(stderr, "sync: a game did not end as usual%s\n", s == SYNCHOLD_OPEN ? "" : ", its note does not say which");
+		if ((ok = s == SYNCHOLD_OPEN ? hold_game(n) : hold_every())) synchold_shut(p);
+	} else if (ok && make) synchold_make(p);   /* there for the next game's start, which then only writes in it */
+	free(n);
+	return ok;
+}
+
+/* The folders Syncthing has from before Sync knew of one of their ignore
+ * lines get it too, before it looks (a new folder's go with it,
+ * folders_apply). `hold_mu` a folder at a time: a game's start waits for one
+ * at most, and so does syncd_quit. False when either came meanwhile. */
+static bool lines_one(const char *root, sync_group group, bool *game)
+{
+	bool ok = true;
+
+	LOCK();
+	*game = g.th_exit;
+	UNLOCK();
+	if (*game) return false;
+	pthread_mutex_lock(&hold_mu);
+	if (!(*game = hold_game_on)) ok = synchold_more(root, syncfolders_ignore_lines(group));
+	pthread_mutex_unlock(&hold_mu);
+	if (!ok) fprintf(stderr, "sync: %s: its ignore lines could not be written: %s\n", root, strerror(errno));
+	return !*game;
+}
+
+static bool lines_every(void)
+{
+	/* Outside Saves/, all of one kind */
+	static const char *const REST[] = { "lists", "settings", "private" };
+	char root[800];
+	bool game = false;
+	size_t k;
+	int i;
+
+	for (i = 0; !game && i < g.nsys; i++) {
+		snprintf(root, sizeof root, "%s/Saves/%s", P_CARD, g.systems[i]);
+		lines_one(root, SG_SAVES, &game);
+	}
+	for (i = 0; !game && SYNCFOLDERS_CORE_DIRS[i]; i++) {
+		snprintf(root, sizeof root, "%s/Saves/%s", P_CARD, SYNCFOLDERS_CORE_DIRS[i]);
+		lines_one(root, SG_SAVES, &game);
+	}
+	for (k = 0; !game && k < sizeof REST / sizeof REST[0]; k++) {
+		snprintf(root, sizeof root, "%s/sync/%s", P_SHARED, REST[k]);
+		lines_one(root, SG_LISTS, &game);
+	}
+	snprintf(root, sizeof root, "%s/Cheats", P_CARD);
+	if (!game) lines_one(root, SG_GAMEOPTS, &game);
+	snprintf(root, sizeof root, "%s/.zyperos", P_SHARED);
+	return !game && lines_one(root, SG_STATES, &game);
+}
+
+/* synccase_rename with its note: two renames, the second one done at the next start
+ * where it was not. `hold_mu` held. */
+static bool case_rename(const char *root, const char *local, const char *remote)
+{
+	synchold_names n;
+	char p[700];
+	bool ok;
+
+	case_note_path(p, sizeof p);
+	n.at = 0;
+	snprintf(n.a, sizeof n.a, "%s", root);
+	if (snprintf(n.b, sizeof n.b, "%s", local) >= (int)sizeof n.b ||
+	    snprintf(n.c, sizeof n.c, "%s", remote) >= (int)sizeof n.c || !synchold_open(p, &n))
+		return false;
+	ok = synccase_rename(root, local, remote);
+	if (ok) synchold_sync(root, (const char *const[]){ remote }, 1, 0);
+	synchold_shut(p);
+	return ok;
+}
+
 /* Each kept name as Sync shares it again, where a write under the game's
  * own spelling renamed it (Linux's exfat names a file replaced by a rename
  * as the name it last looked the file up by, the game's own: measured on a
@@ -2335,13 +2781,15 @@ static void names_keep(void)
 {
 	int n = g.nkept, i;
 
+	pthread_mutex_lock(&hold_mu);
 	for (i = 0; i < n; i++) {
 		char local[CASE_NAME], remote[CASE_NAME];
 
 		if (!synccase_clash(g.kept[i].root, g.kept[i].rel, local, sizeof local, remote, sizeof remote)) continue;
-		if (synccase_rename(g.kept[i].root, local, remote))
+		if (case_rename(g.kept[i].root, local, remote))
 			fprintf(stderr, "sync: \"%s\" written as \"%s\": the shared name kept\n", remote, local);
 	}
+	pthread_mutex_unlock(&hold_mu);
 }
 
 /* ---- one name for files that differ only in case (src/synccase.h) -------- */
@@ -2376,7 +2824,7 @@ static void case_pass(void)
 	for (i = 0; i < nq; i++) {
 		char root[SYNCFOLDERS_PATH] = "", local[CASE_NAME], remote[CASE_NAME], path[256];
 		long long lt = 0, rt = 0;
-		bool clash, done;
+		bool clash, done = false, game;
 
 		for (k = 0; k < g.nfp; k++)
 			if (!strcmp(g.fp[k].id, q[i].folder)) snprintf(root, sizeof root, "%s", g.fp[k].path);
@@ -2391,8 +2839,17 @@ static void case_pass(void)
 			continue;
 		}
 		UNLOCK();
-		done = synccase_rename(root, local, remote);
+		pthread_mutex_lock(&hold_mu);
+		hold_step = true;
+		if (!(game = hold_game_on)) done = case_rename(root, local, remote);
+		hold_step = false;
+		pthread_mutex_unlock(&hold_mu);
 		LOCK();
+		/* A game has the files now: this one and the rest after it */
+		if (game) {
+			for (; i < nq && g.ncq < CASE_Q; i++) memcpy(&g.cq[g.ncq++], &q[i], sizeof q[i]);
+			return;
+		}
 		fprintf(stderr, "sync: %s: \"%s\" %s \"%s\", the name the other device has\n", q[i].folder, local,
 		        done ? "renamed" : "could not be renamed", remote);
 		/* and kept so as the game writes its files again */
@@ -2495,9 +2952,49 @@ static bool browse_find(jsv tree, const char *rel, long long *size, long long *m
 	return false;
 }
 
-/* Another device's list of the folder is in: one connected device that
+/* A paired device last seen longer ago than the older copies stay
+ * (SYNCFOLDERS_KEEP_S) is waited for no more: whether `d` is one. The time is this handheld's own, which
+ * may be wrong with nothing on the network: only while another paired device
+ * is connected. One seen later than now was seen now; one never seen (a
+ * computer introduced it) may have saves nobody here knows of. Under `mu`. */
+static bool long_gone(int d)
+{
+	int i;
+
+	if (g.dev[d].connected || g.dev[d].seen <= 0 || (long long)time(NULL) - g.dev[d].seen <= SYNCFOLDERS_KEEP_S) return false;
+	for (i = 0; i < g.ndev && !(g.dev[i].paired && g.dev[i].connected); i++) { }
+	return i < g.ndev;
+}
+
+/* The list of `folder` of every device the folders are shared with is in:
+ * each connected now, and none still to give its word. Under `mu`. */
+static bool all_lists_in(const char *folder)
+{
+	char ids[SYNCD_DEVICES][SYNCD_ID];
+	int n = g.npeers < SYNCD_DEVICES ? g.npeers : SYNCD_DEVICES, nd = 0, i, d;
+
+	for (i = 0; i < n; i++) {
+		for (d = 0; d < g.ndev && !syncpair_same(g.dev[d].id, g.peers[i]); d++) { }
+		if (d < g.ndev && long_gone(d)) continue;
+		if (d == g.ndev || !g.dev[d].connected) return false;
+		snprintf(ids[nd++], SYNCD_ID, "%s", g.peers[i]);
+	}
+	for (i = 0; i < nd; i++) {
+		char path[256], st[32] = "", *b;
+		jsv v;
+
+		if (!rpath(path, sizeof path, "/rest/db/completion?folder=", folder, "&device=", ids[i]) || !(b = get(path)))
+			return false;
+		if (js_member(js_root(b, strlen(b)), "remoteState", &v)) js_str(v, st, sizeof st);
+		free(b);
+		if (!st[0] || !strcmp(st, "unknown")) return false;
+	}
+	return g.npeers <= SYNCD_DEVICES;
+}
+
+/* Another device's list of `folder` is in: one connected device that
  * shares it has given its list, and none that shares it is still to */
-static bool bios_lists_in(void)
+static bool lists_in(const char *folder)
 {
 	char ids[SYNCD_DEVICES][SYNCD_ID];
 	int nd = 0, i, d, valid = 0, unknown = 0;
@@ -2508,7 +3005,7 @@ static bool bios_lists_in(void)
 		char path[256], st[32] = "", *b;
 		jsv r, v;
 
-		if (!rpath(path, sizeof path, "/rest/db/completion?folder=" SYNCBIOS_FOLDER "&device=", ids[i], NULL, NULL) ||
+		if (!rpath(path, sizeof path, "/rest/db/completion?folder=", folder, "&device=", ids[i]) ||
 		    !(b = get(path)))
 			return false;
 		r = js_root(b, strlen(b));
@@ -2554,9 +3051,9 @@ static void bios_pass(void)
 		cj = syncbios_judge(g.fw, g.nfw, name, files[i].size);
 		if (there) nj = syncbios_judge(g.fw, g.nfw, name, (long long)st.st_size);
 		if (syncbios_copy_wins(cj, there, nj)) {
-			if (syncbios_aside(root, name, st.st_mtime) && !rename(q, p))
+			if (syncbios_aside(root, name) && !rename(q, p))
 				fprintf(stderr, "sync: Bios/%s: the good copy kept, the wrong size in the older copies\n", name);
-		} else if (syncbios_aside(root, files[i].rel, files[i].mtime))
+		} else if (syncbios_aside(root, files[i].rel))
 			fprintf(stderr, "sync: Bios/%s: a conflict copy put in the older copies\n", name);
 		moved = true;
 	}
@@ -2575,7 +3072,7 @@ static void bios_pass(void)
 		for (k = 0; k < nh && !h; k++) h = !strcmp(held[k], files[i].rel);
 		if (h || syncbios_judge(g.fw, g.nfw, files[i].rel, files[i].size) == SBJ_BAD) left++;
 	}
-	in = left && bios_lists_in();
+	in = left && lists_in(SYNCBIOS_FOLDER);
 	if (in && (tree_b = get("/rest/db/browse?folder=" SYNCBIOS_FOLDER "&levels=6"))) tree = js_root(tree_b, strlen(tree_b));
 	for (i = 0; in && tree_b && i < n; i++) {
 		syncbios_global gl = { 0 };
@@ -2619,7 +3116,7 @@ static void bios_pass(void)
 			moved = true;
 			break;
 		case SBS_ASIDE:
-			if (syncbios_aside(root, files[i].rel, files[i].mtime))
+			if (syncbios_aside(root, files[i].rel))
 				fprintf(stderr, "sync: Bios/%s: %s, this one in the older copies\n", files[i].rel,
 				        lj == SBJ_BAD ? "a wrong size; the good one comes" : "another one is shared; it comes");
 			moved = true;
@@ -2674,6 +3171,374 @@ static void bios_pass(void)
 		g.bios_seen = seen;
 		rdo("POST", "/rest/db/scan?folder=" SYNCBIOS_FOLDER, NULL);
 	}
+}
+
+/* A file of a folder and its global copy the same bytes, by Syncthing's
+ * blocksHash: 1 the same, 0 not, -1 no answer (Syncthing stopped for a
+ * game). `path` its place on the card. Under `mu`, let go of. */
+static int global_same(const char *folder, const char *rel, const char *path)
+{
+	char q[SYNCHOLD_NAME * 3 + 200], want[64] = "", have[64] = "", *b;
+	bool same;
+	jsv gv, v;
+
+	if (!rpath(q, sizeof q, "/rest/db/file?folder=", folder, "&file=", rel) || !(b = get(q))) return -1;
+	if (js_member(js_root(b, strlen(b)), "global", &gv) && js_member(gv, "blocksHash", &v)) js_str(v, want, sizeof want);
+	free(b);
+	UNLOCK();
+	same = want[0] && syncbios_blocks_hash(path, have, sizeof have) && !strcmp(want, have);
+	LOCK();
+	return same;
+}
+
+/* A held file that is here, compared with the global copy */
+typedef struct {
+	char *rel;
+	long long size, mtime;
+	bool same;
+} let_cmp;
+
+/* One held folder being let go of: asked of first (`asking`: Syncthing's
+ * answers and the files' bytes, which take time), then done in one go under
+ * `hold_mu`, by what was asked */
+typedef struct {
+	const char *id, *root, *was;    /* its hold as it is */
+	char *now;                      /* and as it will be */
+	char stamp[32], me[8];
+	int apart, waits, kept;
+	bool asking, again;
+	bool in, all;                   /* a device's list is in, every one's */
+	bool core;                      /* a core's own folder */
+	let_cmp *cmp;
+	int ncmp;
+	char **done;                    /* names let go of */
+	int ndone;
+} letting;
+
+static void let_done(letting *l, const char *rel)
+{
+	char **t = realloc(l->done, sizeof *t * (size_t)(l->ndone + 1));
+
+	if (!t) return;
+	l->done = t;
+	if ((t[l->ndone] = strdup(rel))) l->ndone++;
+}
+
+static void let_ask(letting *l, const char *rel, const char *path, const struct stat *st)
+{
+	int same = global_same(l->id, rel, path);
+	let_cmp *t;
+
+	/* No answer: not compared, so left as it is */
+	if (same < 0 || !(t = realloc(l->cmp, sizeof *t * (size_t)(l->ncmp + 1)))) return;
+	l->cmp = t;
+	t += l->ncmp;
+	if (!(t->rel = strdup(rel))) return;
+	l->ncmp++;
+	t->size = (long long)st->st_size;
+	t->mtime = (long long)st->st_mtime;
+	t->same = same;
+}
+
+/* A file of a save held or waited for as a whole: let_psp's */
+static bool in_whole(const letting *l, const char *rel)
+{
+	char dir[SYNCHOLD_NAME];
+	const char *slash = strrchr(rel, '/');
+
+	if (!slash) return false;
+	snprintf(dir, sizeof dir, "%.*s", (int)(slash - rel) + 1, rel);
+	return synchold_holds(l->was, dir) || synchold_waits(l->was, dir);
+}
+
+/* The files another device has of `save` ("SAVEDATA/<save>/"), from
+ * /rest/db/browse's tree, no conflict copy; none when there are too many */
+static int psp_shared(jsv tree, const char *save, syncpsp_file *f, int max)
+{
+	jsv it = { 0 }, e, v;
+	size_t w = strcspn(save, "/");
+	int n = 0;
+
+	while (js_next(tree, &it, &e)) {
+		char name[SYNCHOLD_NAME], ty[48] = "", when[48] = "";
+
+		if (!js_member(e, "name", &v) || !js_str(v, name, sizeof name)) continue;
+		if (js_member(e, "type", &v)) js_str(v, ty, sizeof ty);
+		if (*save) {
+			if (strstr(ty, "DIRECTORY") && strlen(name) == w && !strncasecmp(name, save, w))
+				return js_member(e, "children", &v) ? psp_shared(v, save + w + 1, f, max) : 0;
+			continue;
+		}
+		if (strstr(ty, "DIRECTORY") || strstr(name, ".sync-conflict-")) continue;
+		/* Another device's names: none that leaves the folder */
+		if (n == max || strchr(name, '/') || snprintf(f[n].name, sizeof f->name, "%s", name) >= (int)sizeof f->name) return 0;
+		f[n].size = js_member(e, "size", &v) ? js_int(v) : -1;
+		f[n].mtime = js_member(e, "modTime", &v) && js_str(v, when, sizeof when) ? iso_time(when) : 0;
+		n++;
+	}
+	return n;
+}
+
+/* The PSP saves held or waited for as a whole (src/syncpsp.h). `b`:
+ * /rest/db/browse's answer, NULL with no other device */
+static void let_psp(letting *l, const char *b)
+{
+	syncpsp_file *f = malloc(sizeof *f * SYNCPSP_FILES);
+	char save[SYNCHOLD_NAME];
+	const char *at = l->was;
+	bool wait;
+
+	while (synchold_next_in(&at, save, sizeof save, &wait)) {
+		int n = f && b ? psp_shared(js_root(b, strlen(b)), save, f, SYNCPSP_FILES) : 0;
+		syncpsp_next to = f ? syncpsp_let(l->root, save, wait, f, n, l->in, l->all) : SYNCPSP_STAYS;
+
+		if (to != SYNCPSP_DONE) l->now = synchold_add(l->now, save, f ? to == SYNCPSP_COMES : wait);
+		if (to == SYNCPSP_STAYS) l->kept++;
+		else let_done(l, save);
+		if (to == SYNCPSP_COMES) l->waits++;
+	}
+	free(f);
+}
+
+/* A global copy of a held or waited-for file, `rel`. Here too with other
+ * bytes, it was written with the shared one not known (a game started
+ * before that came back): kept beside it as a conflict copy, so the shared
+ * one comes under the name and the next start asks (Two Saves). An empty
+ * one goes to the older copies. Not here: waited for. */
+static void let_one(letting *l, const char *rel, long long size)
+{
+	char p[SYNCHOLD_NAME * 2], q[SYNCHOLD_NAME * 2 + 64], line[SYNCHOLD_NAME * 2 + 4];
+	struct stat st;
+	const char *dot, *slash;
+	int i;
+
+	/* A name no line can be written for: another device's, never touched */
+	if (!synchold_line(rel, line, sizeof line) || in_whole(l, rel)) return;
+	if (!synchold_holds(l->was, rel) && !synchold_waits(l->was, rel)) return;
+	if (snprintf(p, sizeof p, "%s/%s", l->root, rel) >= (int)sizeof p) return;
+	/* A core's, empty in the shared list: that is how it is, or this one's
+	 * is the better. It goes as any other, whoever is connected. One the
+	 * core wrote again goes a save's way, below: it may be a new
+	 * one, so both are kept. */
+	if (l->core && !size && !stat(p, &st)) {
+		if (!l->asking) let_done(l, rel);
+		return;
+	}
+	if (!l->in) return;
+	if (l->asking) {
+		if (!synchold_waits(l->was, rel) && !stat(p, &st) && st.st_size > 0) let_ask(l, rel, p, &st);
+		return;
+	}
+	if (stat(p, &st)) {
+		bool gone = errno == ENOENT;
+		struct stat t;
+
+		/* Not known to be gone; or written and with its name still to come: the game's start ends
+		 * that, and nothing takes its name first */
+		snprintf(q, sizeof q, "%s.tmp", p);
+		if (!gone || (!stat(q, &t) && t.st_size > 0)) {
+			l->now = synchold_add(l->now, rel, false);
+			l->kept++;
+			return;
+		}
+		l->now = synchold_add(l->now, rel, true);
+		l->waits++;
+		let_done(l, rel);
+		return;
+	}
+	/* Waited for, and come */
+	if (synchold_waits(l->was, rel)) { let_done(l, rel); return; }
+	if (st.st_size == 0) {
+		if (syncbios_aside(l->root, rel)) {
+			l->now = synchold_add(l->now, rel, true);
+			l->waits++;
+			let_done(l, rel);
+		} else {
+			l->now = synchold_add(l->now, rel, false);
+			l->kept++;
+		}
+		return;
+	}
+	for (i = 0; i < l->ncmp && strcmp(l->cmp[i].rel, rel); i++) { }
+	/* Not compared, or written since: again at the next pass */
+	if (i == l->ncmp || l->cmp[i].size != (long long)st.st_size || l->cmp[i].mtime != (long long)st.st_mtime) {
+		l->now = synchold_add(l->now, rel, false);
+		l->kept++;
+		l->again = true;
+		return;
+	}
+	if (l->cmp[i].same) { let_done(l, rel); return; }
+	slash = strrchr(p, '/');
+	dot = strrchr(p, '.');
+	if (!dot || dot < slash) dot = p + strlen(p);
+	snprintf(q, sizeof q, "%.*s.sync-conflict-%s-%s%s", (int)(dot - p), p, l->stamp, l->me, dot);
+	if (rename(p, q)) {
+		l->now = synchold_add(l->now, rel, false);
+		l->kept++;
+		return;
+	}
+	fprintf(stderr, "sync: %s: written here before another device's came: that one comes back under this name, "
+	        "this one is kept as %s\n", p, strrchr(q, '/') + 1);
+	l->now = synchold_add(l->now, rel, true);
+	l->apart++;
+	let_done(l, rel);
+}
+
+/* Each file of a folder's global list, /rest/db/browse's tree */
+static void let_tree(letting *l, jsv tree, const char *sub, int depth)
+{
+	jsv it = { 0 }, e, v;
+
+	while (js_next(tree, &it, &e)) {
+		char name[SYNCHOLD_NAME], rel[SYNCHOLD_NAME], ty[48] = "";
+
+		if (!js_member(e, "name", &v) || !js_str(v, name, sizeof name)) continue;
+		/* Another device's names: none that leaves the folder */
+		if (strchr(name, '/') || !strcmp(name, "..") || !strcmp(name, ".")) continue;
+		if (snprintf(rel, sizeof rel, "%s%s%s", sub, *sub ? "/" : "", name) >= (int)sizeof rel) continue;
+		if (js_member(e, "type", &v)) js_str(v, ty, sizeof ty);
+		if (strstr(ty, "DIRECTORY")) {
+			if (depth < 3 && js_member(e, "children", &v)) let_tree(l, v, rel, depth + 1);
+		} else let_one(l, rel, js_member(e, "size", &v) ? js_int(v) : -1);
+	}
+}
+
+/* The held files with no global copy, by name or by a whole folder's lines:
+ * an empty one stays held, and so does one whose write is still to be
+ * ended; anything else is this card's own, or nowhere,
+ * once every device's list is in (holds_pass).
+ * False when the folder can't be read: then nothing is let go of. */
+static bool let_own(letting *l, const char *sub, int depth)
+{
+	char p[SYNCHOLD_NAME * 2], rel[SYNCHOLD_NAME];
+	struct dirent *e;
+	bool ok = true;
+	DIR *d;
+
+	if (snprintf(p, sizeof p, "%s/%s", l->root, sub) >= (int)sizeof p || !(d = opendir(p))) return false;
+	while (ok && (e = readdir(d))) {
+		struct stat st;
+		size_t n;
+		bool tmp;
+
+		if (e->d_name[0] == '.' ||
+		    snprintf(rel, sizeof rel, "%s%s%s", sub, *sub ? "/" : "", e->d_name) >= (int)sizeof rel ||
+		    snprintf(p, sizeof p, "%s/%s", l->root, rel) >= (int)sizeof p)
+			continue;
+		n = strlen(rel);
+		tmp = n > 4 && !strcmp(rel + n - 4, ".tmp");
+		if (tmp) rel[n - 4] = '\0';
+		/* By its name first: a folder of thousands of states is not looked
+		 * at file by file with a game's start waiting */
+		if (e->d_type != DT_DIR && e->d_type != DT_UNKNOWN && !synchold_holds(l->was, rel)) continue;
+		if (stat(p, &st)) continue;
+		if (S_ISDIR(st.st_mode)) {
+			if (tmp) rel[n - 4] = '.';
+			if (depth < 3) ok = let_own(l, rel, depth + 1);
+			continue;
+		}
+		if (!synchold_holds(l->was, rel) || in_whole(l, rel)) continue;
+		if (st.st_size > 0) {
+			if (!tmp) continue;
+			p[strlen(p) - 4] = '\0';
+			if (!stat(p, &st)) continue;
+		} else if (tmp) continue;
+		if (synchold_holds(l->now, rel) || synchold_waits(l->now, rel)) continue;
+		l->now = synchold_add(l->now, rel, false);
+		l->kept++;
+	}
+	closedir(d);
+	return ok;
+}
+
+/* The holds let go of, each folder's once another device's list of it is in
+ * (or it is shared with nobody), and what no list has once every device's
+ * is: only then is it known what comes back, and
+ * what a file here was written beside. With the others away it stays held. Under `mu`, let go of for the
+ * requests and the card's work. */
+static void holds_pass(void)
+{
+	bool wait = false;
+	int i;
+
+	if (!g.planned) return;
+	g.holds = g.holds_dirty = false;
+	for (i = 0; i < g.nfp && can_ask(); i++) {
+		char id[SYNCFOLDERS_ID], root[SYNCFOLDERS_PATH], path[256], *held, *b = NULL;
+		sync_group grp;
+		letting l = { 0 };
+		time_t t = time(NULL);
+		struct tm tm;
+		bool ok = false;
+		char *is;
+		int k;
+
+		snprintf(id, sizeof id, "%s", g.fp[i].id);
+		snprintf(root, sizeof root, "%s", g.fp[i].path);
+		grp = syncfolders_group_of(id);
+		if (grp != SG_SAVES && grp != SG_STATES) continue;
+		UNLOCK();
+		held = synchold_load(root);
+		LOCK();
+		if (!held || !*held) { free(held); continue; }
+		g.holds = true;
+		l.core = !strncmp(id, "zyperos-saves-core-", 19);
+		l.in = !g.npeers || lists_in(id);
+		/* The list as this one has it, others away or not, is enough for a
+		 * core's file that is empty in it */
+		if ((!l.in && !l.core) || (g.npeers && !(rpath(path, sizeof path, "/rest/db/browse?folder=", id, "&levels=", "4") &&
+		                                         (b = get(path))))) {
+			wait |= synchold_any(held);
+			free(held);
+			continue;
+		}
+		l.id = id;
+		l.root = root;
+		l.was = held;
+		l.now = strdup("");
+		localtime_r(&t, &tm);
+		strftime(l.stamp, sizeof l.stamp, "%Y%m%d-%H%M%S", &tm);
+		snprintf(l.me, sizeof l.me, "%.7s", g.my_short);
+		/* No other device has it: known only with every one's list */
+		l.all = l.in && all_lists_in(id);
+		l.asking = true;
+		if (b) let_tree(&l, js_root(b, strlen(b)), "", 0);
+		l.asking = false;
+		UNLOCK();
+		/* What was asked may be old by now: nothing with a game noted, or
+		 * with the hold changed by one that was */
+		pthread_mutex_lock(&hold_mu);
+		is = synchold_load(root);
+		hold_step = true;
+		if (!hold_game_on && is && !strcmp(is, held)) {
+			if (b) let_tree(&l, js_root(b, strlen(b)), "", 0);
+			let_psp(&l, b);
+			ok = let_own(&l, "", 0);
+			if (ok && !l.all) l.now = synchold_keep(l.now, held, (const char *const *)l.done, l.ndone);
+			ok = ok && !synchold_same(l.now, held) && synchold_save(root, l.now);
+			wait |= !l.all && synchold_any(ok ? l.now : held);
+		}
+		hold_step = false;
+		pthread_mutex_unlock(&hold_mu);
+		free(is);
+		for (k = 0; k < l.ncmp; k++) free(l.cmp[k].rel);
+		free(l.cmp);
+		for (k = 0; k < l.ndone; k++) free(l.done[k]);
+		free(l.done);
+		LOCK();
+		if (l.again) g.holds_dirty = true;
+		if (ok) {
+			fprintf(stderr, "sync: %s: let go of, %d to come back, %d kept apart, %d still held\n", id, l.waits + l.apart,
+			        l.apart, l.kept);
+			if (rpath(path, sizeof path, "/rest/db/scan?folder=", id, NULL, NULL)) rdo("POST", path, NULL);
+		}
+		free(l.now);
+		free(b);
+		free(held);
+	}
+	/* Syncthing stopped meanwhile (a game): the rest at its next pass */
+	if (!can_ask()) g.holds_dirty = true;
+	else g.holds_wait = wait;
 }
 
 /* What a game's start reads, from Syncthing once (src/syncd.h's
@@ -2817,17 +3682,19 @@ static void pass(void)
 		g.by.known = true;
 	}
 	if (g.bios_dirty && g.bios_folder) bios_pass();
+	if (g.holds_dirty) holds_pass();
 	if (g.ncq) case_pass();
 }
 
 /* The saves of the games in one Roms folder, and in its folders (a set
  * kept in folders, a game's discs), into its system's folder of Saves/:
  * each <game>.srm the card has flat in Saves/ that is not there yet, and
- * its .rtc with it (over a clock alone there, which goes with no save); a
- * .rtc with no save copied, only where there is none. How many it copied. */
+ * its .rtc with it (over a clock alone there, which goes with no save) and
+ * the disc it was left on (.disc, diatom/src/lastdisc.h); one of those with no
+ * save copied, only where there is none. How many it copied. */
 static int copy_dir_saves(const char *roms, const char *dir, int depth)
 {
-	static const char *const EXT[] = { ".srm", ".rtc" };
+	static const char *const EXT[] = { ".srm", ".rtc", ".disc" };
 	char from[1400], to[1400], sub[1400];
 	DIR *d;
 	struct dirent *e;
@@ -2848,7 +3715,7 @@ static int copy_dir_saves(const char *roms, const char *dir, int depth)
 		}
 		snprintf(stem, sizeof stem, "%.*s", (int)(dot && dot != e->d_name ? dot - e->d_name
 		                                                                 : (long)strlen(e->d_name)), e->d_name);
-		for (k = 0, srm_in = false; k < 2; k++) {
+		for (k = 0, srm_in = false; k < (int)(sizeof EXT / sizeof *EXT); k++) {
 			if (snprintf(from, sizeof from, "%s/Saves/%s%s", P_CARD, stem, EXT[k]) >= (int)sizeof from ||
 			    snprintf(to, sizeof to, "%s/%s%s", dir, stem, EXT[k]) >= (int)sizeof to)
 				continue;
@@ -2924,7 +3791,7 @@ static void *worker(void *arg)
 			continue;
 		}
 		/* Jobs for a Syncthing that is not running, nor starting */
-		if (g.nq && !(runs && (g.ready || !g.failed)) && !(g.run == SR_GAME && g.pid > 0)) jobs_fail();
+		if (g.nq && !(g.run == SR_RUN && g.prep) && !(runs && (g.ready || !g.failed)) && !(g.run == SR_GAME && g.pid > 0)) jobs_fail();
 		if (runs && !g.failed &&
 		    (g.wake || (g.nq && g.ready) || (int)(now - g.next_poll) >= 0 ||
 		     (g.fetch.on && g.ready && (int)(now - g.fetch.next) >= 0))) {
@@ -2990,6 +3857,10 @@ void syncd_init(const char *name, bool engine, const char *const *systems, const
 	g.last_kept = strtoll(last, NULL, 10);
 	syncstat_init(&g.st, g.last_kept);
 	g.run = g.engine ? (g.on ? SR_NO_NETWORK : SR_OFF) : SR_NO_ENGINE;
+	g.in_game = g.note_open = g.noting = false;
+	pthread_mutex_lock(&hold_mu);
+	hold_game_on = false;
+	pthread_mutex_unlock(&hold_mu);
 	UNLOCK();
 	kept_load();
 }
@@ -3009,11 +3880,13 @@ static bool busy_locked(void)
 /* The row's words: Starting while Syncthing comes up, Could Not Start when
  * it ended or refused before it answered, else the run's (src/syncrule.h).
  * Under `mu`. */
-static void value_locked(char *out, size_t n)
+static bool value_locked(char *out, size_t n)
 {
 	const char *why = g.on && g.engine && g.ready ? any_error() : NULL;
 
-	if (g.on && g.engine && g.run == SR_RUN && g.failed) snprintf(out, n, "%s", T(S_SYNC_START_FAILED));
+	if (g.on && g.engine && g.run == SR_RUN && g.failed)
+		snprintf(out, n, "%s", g.hold_trouble == SYNCD_TROUBLE_SPACE ? T(S_SYNC_VALUE_CARD_FULL)
+		                        : g.hold_trouble ? T(S_SYNC_VALUE_FOLDER_ERROR) : T(S_SYNC_START_FAILED));
 	/* A folder Syncthing will not sync: said, never Not Synced Yet */
 	else if (why) snprintf(out, n, "%s", strstr(why, "insufficient space") ? T(S_SYNC_VALUE_CARD_FULL)
 	                                                                     : T(S_SYNC_VALUE_FOLDER_ERROR));
@@ -3025,8 +3898,9 @@ static void value_locked(char *out, size_t n)
 		              : g.run == SR_RUN && g.pid > 0 && !g.stopped ? (long long)(unsigned)(plat_now_ms() - g.run_ms) / 1000
 		              : 0;
 
-		syncstat_value(&g.st, g.run, now_s(), ran, out, n);
+		return syncstat_value(&g.st, g.run, now_s(), ran, out, n);
 	}
+	return false;
 }
 
 bool syncd_tick(const syncd_facts *f, unsigned now_ms)
@@ -3040,7 +3914,9 @@ bool syncd_tick(const syncd_facts *f, unsigned now_ms)
 	if (g.shot) return false;
 	LOCK();
 	{
-		sync_facts sf = { g.on, g.engine, f->radio, f->network, g.in_game, f->battery, f->charging, f->hot };
+		/* From a game's note on: a start in between would take the note for
+		 * an earlier game's */
+		sync_facts sf = { g.on, g.engine, f->radio, f->network, g.in_game || g.noting, f->battery, f->charging, f->hot };
 		sync_run was = g.run;
 
 		g.run = syncrule_run(&sf);
@@ -3054,6 +3930,7 @@ bool syncd_tick(const syncd_facts *f, unsigned now_ms)
 			if (!g.quitting && !g.quit_asked) {
 				if (!alive()) {
 					if (was != SR_RUN || !g.started_once) start();
+					else if (g.prep == PREP_DONE) start_now();
 					else if (g.pid) {
 						fprintf(stderr, "sync: Syncthing ended by itself; see %s\n", g.log);
 						if (!g.ready) g.failed = true;
@@ -3173,7 +4050,7 @@ void syncd_set_on(bool on)
 		g.folders_dirty = g.devices_dirty = g.lists_dirty = g.settings_dirty = true;
 		g.copy_asked = true;
 	}
-	g.next_poll = 0;
+	g.next_poll = plat_now_ms();
 	poke();
 	UNLOCK();
 }
@@ -3187,16 +4064,19 @@ void syncd_set_group(sync_group grp, bool on)
 	if (grp == SG_SAVES && on && g.on) g.copy_asked = true;
 	if (grp == SG_LISTS) g.lists_dirty = true;
 	else if (grp != SG_SAVES && grp != SG_STATES) g.settings_dirty = true;
-	g.next_poll = 0;
+	g.next_poll = plat_now_ms();
 	poke();
 	UNLOCK();
 }
 
-void syncd_value(char *out, size_t n)
+bool syncd_value(char *out, size_t n)
 {
+	bool named;
+
 	LOCK();
-	value_locked(out, n);
+	named = value_locked(out, n);
 	UNLOCK();
+	return named;
 }
 
 sync_mark syncd_mark(int *pct)
@@ -3238,7 +4118,10 @@ int syncd_devices(syncd_device *out, int max)
 	int i;
 
 	LOCK();
-	for (i = 0; i < g.ndev && i < max; i++) out[i] = g.dev[i];
+	for (i = 0; i < g.ndev && i < max; i++) {
+		out[i] = g.dev[i];
+		out[i].save_waits = g.holds_wait && out[i].paired && !out[i].connected && !long_gone(i);
+	}
 	UNLOCK();
 	return i;
 }
@@ -3279,7 +4162,7 @@ syncd_job syncd_sync_now(void)
 	else if (!g.shot && g.on && g.engine && g.run == SR_RUN && !g.failed) {
 		worker_up();
 		j = g.now_job = job_put(JOB_NOW, NULL, NULL, NULL, false);
-		g.next_poll = 0;
+		g.next_poll = plat_now_ms();
 	}
 	UNLOCK();
 	return j;
@@ -3303,7 +4186,8 @@ syncd_trouble_kind syncd_trouble(long *free_mb, long *need_mb)
 	if (free_mb) *free_mb = -1;
 	if (need_mb) *need_mb = SYNCFOLDERS_MIN_FREE_MB;
 	LOCK();
-	if (g.ready && (why = any_error())) {
+	if (g.on && g.run == SR_RUN && g.failed && g.hold_trouble) k = g.hold_trouble;
+	else if (g.ready && (why = any_error())) {
 		k = strstr(why, "insufficient space") ? SYNCD_TROUBLE_SPACE : SYNCD_TROUBLE_FOLDER;
 		/* "current 12.3 MB < required 64 MB": what Syncthing found free */
 		if (k == SYNCD_TROUBLE_SPACE && free_mb && (cur = strstr(why, "current "))) {
@@ -3559,7 +4443,7 @@ static bool there(const char *path)
 
 void syncd_save_dir(const char *folder, const char *stem, char *out, size_t n)
 {
-	char sys[700], sys_srm[1400], sys_rtc[1400], flat_srm[1400], flat_rtc[1400];
+	char sys[700], sys_srm[1400], sys_rtc[1400], flat_srm[1400], flat_rtc[1400], sys_disc[1400], flat_disc[1400];
 	bool in_sys, in_flat;
 
 	snprintf(sys, sizeof sys, "%s/Saves/%s", P_CARD, folder ? folder : "");
@@ -3608,6 +4492,11 @@ void syncd_save_dir(const char *folder, const char *stem, char *out, size_t n)
 	}
 	if (there(flat_rtc) && (in_flat || !there(sys_rtc)) && !syncfile_copy(flat_rtc, sys_rtc))
 		fprintf(stderr, "sync: could not copy %s into %s\n", flat_rtc, sys);
+	/* and the disc it was left on (diatom/src/lastdisc.h), as its clock */
+	snprintf(sys_disc, sizeof sys_disc, "%s/%s.disc", sys, stem);
+	snprintf(flat_disc, sizeof flat_disc, "%s/Saves/%s.disc", P_CARD, stem);
+	if (there(flat_disc) && (in_flat || !there(sys_disc)) && !syncfile_copy(flat_disc, sys_disc))
+		fprintf(stderr, "sync: could not copy %s into %s\n", flat_disc, sys);
 	LOCK();
 	g.folders_dirty = true;
 	UNLOCK();
@@ -3682,8 +4571,19 @@ int syncd_fetching(const char *folder, const char *stem, const char *state_base,
 		snprintf(g.fetch.stem, sizeof g.fetch.stem, "%s", stem);
 		snprintf(g.fetch.base, sizeof g.fetch.base, "%s", state_base ? state_base : "");
 		snprintf(g.fetch.bios, sizeof g.fetch.bios, "%s", bios ? bios : "");
-		g.fetch.next = plat_now_ms();
+		g.fetch.next = g.fetch.heard = plat_now_ms();
 		poke();
+	}
+	/* Syncthing gave no whole answer for that long, the first one too: what
+	 * is on its way is not known and will not be, so the game starts with
+	 * what this handheld has, as B does. A copy that comes later meets this
+	 * one's own in Two Saves. */
+	if (plat_now_ms() - g.fetch.heard >= FETCH_UNHEARD_MS) {
+		if (!g.fetch.gave_up) fprintf(stderr, "sync: no answer from Syncthing for %u ms: the start goes on\n",
+		                              plat_now_ms() - g.fetch.heard);
+		g.fetch.gave_up = true;
+		UNLOCK();
+		return 0;
 	}
 	r = !g.fetch.known ? -1 : g.fetch.asking ? 2 : g.fetch.bios_need ? 3 : g.fetch.need ? 1 : 0;
 	if (r >= 1 && from && fn) snprintf(from, fn, "%s", g.fetch.from);
@@ -3851,32 +4751,293 @@ static int game_sessions(const char *tag, const char *file, syncconfl_session *s
 	return c.n;
 }
 
-bool syncd_conflict_find(const char *folder, const char *stem, const char *state_base, const char *tag,
-                         const char *file, syncd_conflict out[2])
+/* The names an auto state's picture can have: the .png, and the .bmp of before
+ * (src/picname.h) */
+static void pictures_of(const char *state_base, char out[2][SYNCCONFL_NAME])
 {
-	char sdir[800], sfile[SYNCCONFL_NAME], tdir[800], tfile[SYNCCONFL_NAME], bfile[SYNCCONFL_NAME];
-	char me[SYNCPAIR_SHORT_MAX];
-	syncconfl_session *ss;
-	syncconfl_version v[2];
-	bool has_state = state_base && *state_base;
-	int ns, n, i;
+	snprintf(out[0], SYNCCONFL_NAME, "%.500s.auto.png", state_base);
+	snprintf(out[1], SYNCCONFL_NAME, "%.500s.auto.bmp", state_base);
+}
+
+long long syncd_conflict_bytes(const char *folder, const char *stem, const char *state_base)
+{
+	char sdir[800], sfile[SYNCCONFL_NAME], tdir[800], tfile[SYNCCONFL_NAME], bfile[2][SYNCCONFL_NAME];
+	long long all;
+
+	if (!folder) return 0;
+	confl_dirs(folder, stem, state_base, sdir, sizeof sdir, sfile, sizeof sfile, tdir, sizeof tdir, tfile, sizeof tfile);
+	all = syncconfl_bytes(sdir, sfile);
+	if (!state_base || !*state_base) return all;
+	pictures_of(state_base, bfile);
+	return all + syncconfl_bytes(tdir, tfile) + syncconfl_bytes(tdir, bfile[0]) + syncconfl_bytes(tdir, bfile[1]);
+}
+
+/* What is made beside a pick's files, and the rounding of each to a cluster
+ * (128 KB on a big card) */
+#define PICK_SLACK (1024LL * 1024)
+
+long syncd_conflict_short(const char *folder, const char *stem, const char *state_base)
+{
+	char sdir[800], sfile[SYNCCONFL_NAME], tdir[800], tfile[SYNCCONFL_NAME], bfile[2][SYNCCONFL_NAME];
+	struct statvfs sv = { 0 }, tv = { 0 };
+	struct stat ss = { 0 }, ts = { 0 };
+	long long save, state = 0, lacks, more;
+	bool s_known, t_known;
+
+	if (!folder) return 0;
+	confl_dirs(folder, stem, state_base, sdir, sizeof sdir, sfile, sizeof sfile, tdir, sizeof tdir, tfile, sizeof tfile);
+	save = syncconfl_bytes(sdir, sfile) + PICK_SLACK;
+	if (state_base && *state_base) {
+		pictures_of(state_base, bfile);
+		state = syncconfl_bytes(tdir, tfile) + syncconfl_bytes(tdir, bfile[0]) + syncconfl_bytes(tdir, bfile[1]) + PICK_SLACK;
+	}
+	s_known = !stat(sdir, &ss) && !statvfs(sdir, &sv);
+	t_known = state && !stat(tdir, &ts) && !statvfs(tdir, &tv);
+	/* The saves and the states on one card, or each on its own */
+	if (s_known && t_known && ss.st_dev == ts.st_dev) {
+		save += state;
+		t_known = false;
+	}
+	lacks = s_known ? save - (long long)sv.f_bavail * (long long)sv.f_frsize : 0;
+	more = t_known ? state - (long long)tv.f_bavail * (long long)tv.f_frsize : 0;
+	if (more > lacks) lacks = more;
+	return lacks > 0 ? (long)((lacks + (1 << 20) - 1) >> 20) : 0;
+}
+
+long syncd_conflict_core_short(const char *folder, const char *stem, const char *state_base, const syncd_conflict *pick)
+{
+	struct statvfs fs;
+	long long lacks;
+
+	if (!folder || !pick || !pick->core.n || statvfs(P_CARD, &fs)) return 0;
+	lacks = syncd_conflict_bytes(folder, stem, state_base) + pick->core.bytes + 2 * PICK_SLACK -
+	        (long long)fs.f_bavail * (long long)fs.f_frsize;
+	return lacks > 0 ? (long)((lacks + (1 << 20) - 1) >> 20) : 0;
+}
+
+bool syncd_conflict_to_end(const char *folder, const char *stem, const char *state_base)
+{
+	char sdir[800], sfile[SYNCCONFL_NAME], tdir[800], tfile[SYNCCONFL_NAME];
 
 	if (!folder || !(g.mask & ((1u << SG_SAVES) | (1u << SG_STATES)))) return false;
 	confl_dirs(folder, stem, state_base, sdir, sizeof sdir, sfile, sizeof sfile, tdir, sizeof tdir, tfile, sizeof tfile);
-	snprintf(bfile, sizeof bfile, "%.500s.auto.bmp", has_state ? state_base : "");
+	return syncconfl_to_end(sdir, sfile) || (state_base && *state_base && syncconfl_to_end(tdir, tfile));
+}
+
+/* What was found out about a game's files (syncconfl_known), in this handheld's
+ * settings (sync.known.<folder>/<game>): the last numbers, newest first */
+#define KNOWN_KEPT 32
+
+static void known_key(char *key, size_t n, const char *folder, const char *stem)
+{
+	snprintf(key, n, "sync.known.%s/%s", folder, stem);
+}
+
+static bool known(void *ctx, unsigned long long what, bool learn)
+{
+	const char *key = ctx;
+	char have[17 * KNOWN_KEPT + 1], one[17], v[sizeof have + 18];
+
+	db_get_str(db_dev(), key, have, sizeof have, "");
+	snprintf(one, sizeof one, "%016llx", what);
+	if (strstr(have, one)) return true;
+	if (!learn) return false;
+	snprintf(v, sizeof v, "%s %.*s", one, 17 * (KNOWN_KEPT - 1) - 1, have);
+	return db_set_str(db_dev(), key, v);
+}
+
+/* ---- the files a game's core keeps itself (src/coresave.h) ---------------- */
+
+static void core_root(char *out, size_t n) { path_of(out, n, P_CARD, "Saves"); }
+
+static void core_end(void)
+{
+	char saves[800];
+
+	core_root(saves, sizeof saves);
+	coresave_end(saves);
+}
+
+/* The core's files of each version the question has: a version is one
+ * handheld's, so the two must be the same two handhelds'. Else they stay. */
+static void core_join(const char *stem, const coresave_version v[2], syncd_conflict out[2])
+{
+	int a = strcmp(out[0].by, v[0].by) ? 1 : 0;
+
+	if (!out[0].by[0] || !out[1].by[0] || strcmp(out[0].by, v[a].by) || strcmp(out[1].by, v[!a].by)) {
+		fprintf(stderr, "sync: %s: the core's own files are %s's and %s's, not these two's: they stay\n", stem,
+		        v[0].by[0] ? v[0].by : "?", v[1].by[0] ? v[1].by : "?");
+		return;
+	}
+	out[0].core = v[a].files;
+	out[1].core = v[!a].files;
+}
+
+/* Two versions of the core's files alone, as the question's two. The auto
+ * state there is goes with the handheld that made it, and the other version is
+ * a save alone. False: nobody is known to have made it, so no pick would be
+ * whole, and it is no question. */
+static bool core_alone(const char *folder, const char *stem, const char *state_base, const syncconfl_session *ss, int ns,
+                       const coresave_version v[2], const char *me, syncd_conflict out[2])
+{
+	char sdir[800], sfile[SYNCCONFL_NAME], tdir[800], tfile[SYNCCONFL_NAME], p[1500], at[1500], srm[1500], by[8];
+	syncconfl_mark save = { -1, 0 };
+	struct stat st;
+	int has = -1, first, i;
+
+	confl_dirs(folder, stem, state_base, sdir, sizeof sdir, sfile, sizeof sfile, tdir, sizeof tdir, tfile, sizeof tfile);
+	snprintf(srm, sizeof srm, "%s/%s", sdir, sfile);
+	if (!stat(srm, &st)) save = (syncconfl_mark){ (long long)st.st_size, st.st_mtime };
+	snprintf(p, sizeof p, "%s/%s", tdir, tfile);
+	if (state_base && *state_base && !stat(p, &st)) {
+		if (syncconfl_played_at(ss, ns, st.st_mtime, by)) has = !strcmp(by, v[0].by) ? 0 : !strcmp(by, v[1].by) ? 1 : -1;
+		if (has < 0) {
+			fprintf(stderr, "sync: %s: two versions of its core's own files, and whose its state is is not known: they stay\n",
+			        stem);
+			return false;
+		}
+	}
+	first = has >= 0 ? has : v[1].when > v[0].when;
+	for (i = 0; i < 2; i++) {
+		const coresave_version *c = &v[i ? !first : first];
+
+		memset(&out[i], 0, sizeof out[i]);
+		out[i].f.mtime = c->when;
+		out[i].save_is = save;
+		out[i].state_is.size = -1;
+		out[i].core = c->files;
+		memcpy(out[i].by, c->by, sizeof out[i].by);
+		if (!i && has >= 0) {
+			out[i].f.mtime = st.st_mtime;
+			out[i].state_is = (syncconfl_mark){ (long long)st.st_size, st.st_mtime };
+			out[i].resumes = !rsv_save_changed(p, srm);
+			memcpy(out[i].state, tfile, sizeof out[i].state);
+			snprintf(p, sizeof p, "%s/%.500s.auto.png", tdir, state_base);
+			if (pic_find(p, at, sizeof at)) snprintf(out[i].bmp, sizeof out[i].bmp, "%s", strrchr(at, '/') + 1);
+		}
+		memcpy(out[i].f.name, out[i].state, sizeof out[i].f.name);
+		out[i].mine = c->by[0] && !strcmp(c->by, me);
+		name_of(c->by, out[i].where, sizeof out[i].where);
+	}
+	return true;
+}
+
+/* A file of the pick put in place. A folder that is not there has nothing of
+ * the game: an arcade game's system has none for saves */
+static bool pick_into(const char *dir, const char *vdir, const char *file, const char *keep)
+{
+	struct stat st;
+
+	if ((!keep || !strcmp(keep, file)) && stat(dir, &st) && errno == ENOENT) return true;
+	return syncconfl_resolve_into(dir, vdir, file, keep);
+}
+
+/* The picture of the version picked, "" for none, under the name of its kind;
+ * the game's other pictures, of both kinds, into the older copies */
+static bool pick_picture(const char *dir, const char *vdir, char file[2][SYNCCONFL_NAME], const char *keep)
+{
+	const size_t l = strlen(keep);
+	const int is = l > 4 && !strcasecmp(keep + l - 4, ".bmp");
+
+	return pick_into(dir, vdir, file[is], *keep ? keep : NULL) && pick_into(dir, vdir, file[!is], NULL);
+}
+
+/* Whether `dir` has no file named `file`; false too when it can't say */
+static bool none_there(const char *dir, const char *file)
+{
+	char p[1400];
+	struct stat st;
+
+	return snprintf(p, sizeof p, "%s/%s", dir, file) < (int)sizeof p && lstat(p, &st) && errno == ENOENT;
+}
+
+/* The one version there is of a game with a conflict copy: 1 when its save or
+ * its auto state is there only as such a copy, with nothing under the game's
+ * own name. A device deleted the file as another one changed it, or the power
+ * went between a pick's save and its state. There is one answer, so nothing is
+ * asked: it is to be the game's before the start, which would have nothing.
+ * 0: the game starts as always, also from beside a copy that can't be read,
+ * which stays; a state that can't be read keeps no save back */
+static int only_one(const char *sdir, const char *sfile, const char *tdir, const char *tfile, syncconfl_version *v, char *key)
+{
+	char tmp[SYNCCONFL_NAME + 8];
+	/* A save Diatom wrote whole that has not got its name is the game's, and
+	 * its start takes it (diatom/src/save.c) */
+	const bool lone = v->save[0] && strcmp(v->save, sfile) && none_there(sdir, sfile) &&
+	                  snprintf(tmp, sizeof tmp, "%s.tmp", sfile) < (int)sizeof tmp && none_there(sdir, tmp);
+	const bool left = tfile && v->state[0] && strcmp(v->state, tfile) && v->resumes && none_there(tdir, tfile);
+
+	if (!lone && (!left || (v->save[0] && strcmp(v->save, sfile)))) return 0;
+	if (lone && !syncolder_reads(sdir, v->save)) {
+		fprintf(stderr, "sync: %s is all there is, and can't be read: it stays\n", v->save);
+		syncconfl_unread(sdir, sfile, known, key);
+		return 0;
+	}
+	if (tfile && v->state[0] && !syncolder_reads(tdir, v->state)) {
+		fprintf(stderr, "sync: %s can't be read: the save goes alone\n", v->state);
+		if (!lone) {
+			syncconfl_unread(tdir, tfile, known, key);
+			return 0;
+		}
+		v->state[0] = v->bmp[0] = '\0';
+		v->state_is = (syncconfl_mark){ -1, 0 };
+		v->resumes = false;
+	}
+	return 1;
+}
+
+int syncd_conflict_find(const char *folder, const char *stem, const char *state_base, const char *tag,
+                        const char *file, syncd_conflict out[2])
+{
+	char sdir[800], sfile[SYNCCONFL_NAME], tdir[800], tfile[SYNCCONFL_NAME], bfile[2][SYNCCONFL_NAME];
+	char tv[900], reads[800], me[SYNCPAIR_SHORT_MAX], key[1400];
+	syncconfl_session *ss;
+	syncconfl_version v[2];
+	bool has_state = state_base && *state_base, ended;
+	coresave_version cv[2];
+	int ns, n, i, cores = 0;
+
+	if (!folder || !(g.mask & ((1u << SG_SAVES) | (1u << SG_STATES)))) return 0;
+	confl_dirs(folder, stem, state_base, sdir, sizeof sdir, sfile, sizeof sfile, tdir, sizeof tdir, tfile, sizeof tfile);
+	pictures_of(has_state ? state_base : "", bfile);
+	/* The save the game will read, where it will read it: the first time with
+	 * Sync that copies it in from Saves/, and the question is of that one */
+	syncd_save_dir(folder, stem, reads, sizeof reads);
+	/* A pick that was not ended first: it is no question any more */
+	ended = syncconfl_end(sdir, sfile);
+	if (has_state) {
+		snprintf(tv, sizeof tv, "%s/.zyperos/.stversions/%s", P_SHARED, folder);
+		ended &= syncconfl_end_in(tdir, tv, tfile);
+		ended &= syncconfl_end_in(tdir, tv, bfile[0]);
+		ended &= syncconfl_end_in(tdir, tv, bfile[1]);
+	}
+	if (!ended) fprintf(stderr, "sync: %s: a pick made before could not be ended\n", stem);
 	/* The card's files alone: who played each version is Play Time's
 	 * record, not a copy's name (src/syncconfl.h) */
-	if (!(ss = calloc(SYNCD_SESSIONS, sizeof *ss))) return false;
-	ns = tag && file ? game_sessions(tag, file, ss, SYNCD_SESSIONS) : 0;
+	ss = calloc(SYNCD_SESSIONS, sizeof *ss);
+	ns = ss && tag && file ? game_sessions(tag, file, ss, SYNCD_SESSIONS) : 0;
+	known_key(key, sizeof key, folder, stem);
 	n = syncconfl_game_versions(&(syncconfl_game){ sdir, sfile, has_state ? tdir : NULL, has_state ? tfile : NULL,
-	                                               bfile },
+	                                               bfile[0], bfile[1], known, key },
 	                            ss, ns, v, 2);
-	free(ss);
-	if (n < 2) return false;
+	if (g.mask & (1u << SG_SAVES)) {
+		core_root(tv, sizeof tv);
+		cores = coresave_find(tv, tag, file, stem, ss, ns, cv);
+		if (cores == 1) fprintf(stderr, "sync: %s: whose its core's own files are is not known: they stay\n", stem);
+		if (cores < 0) fprintf(stderr, "sync: %s: a pick of its core's own files could not be ended\n", stem);
+	}
 	LOCK();
 	snprintf(me, sizeof me, "%.7s", g.my_short);
 	UNLOCK();
-	for (i = 0; i < 2; i++) {
+	if (n >= 0 && n < 2 && cores == 2 && (cv[0].asks || cv[1].asks) &&
+	    core_alone(folder, stem, state_base, ss, ns, cv, me, out)) {
+		free(ss);
+		return 2;
+	}
+	free(ss);
+	if (n < 0 || cores < 0) return -1;
+	if (n == 1) n = only_one(sdir, sfile, tdir, has_state ? tfile : NULL, &v[0], key);
+	for (i = 0; i < n; i++) {
 		memset(&out[i], 0, sizeof out[i]);
 		/* The same sizes both sides (SYNCCONFL_NAME), each ended */
 		out[i].f.mtime = v[i].when;
@@ -3886,10 +5047,13 @@ bool syncd_conflict_find(const char *folder, const char *stem, const char *state
 		memcpy(out[i].bmp, v[i].bmp, sizeof out[i].bmp);
 		memcpy(out[i].by, v[i].by, sizeof out[i].by);
 		out[i].resumes = v[i].resumes;
+		out[i].save_is = v[i].save_is;
+		out[i].state_is = v[i].state_is;
 		out[i].mine = v[i].by[0] && !strcmp(v[i].by, me);
 		name_of(v[i].by, out[i].where, sizeof out[i].where);
 	}
-	return true;
+	if (n == 2 && cores == 2) core_join(stem, cv, out);
+	return n;
 }
 
 void syncd_conflict_picture(const char *folder, const syncd_conflict *c, char *out, size_t n)
@@ -3898,62 +5062,326 @@ void syncd_conflict_picture(const char *folder, const syncd_conflict *c, char *o
 	if (folder && c && c->bmp[0]) snprintf(out, n, "%s/.zyperos/%s/%s", P_SHARED, folder, c->bmp);
 }
 
-/* `keep` in `dir` (the file's own name, or one of its conflict copies)
- * still there: the question was asked a moment ago, and a file renamed or
- * gone since is never acted on by its old name */
-static bool keep_ok(const char *dir, const char *keep)
+static void note_join(void)
 {
-	char p[1600];
-	struct stat st;
+	if (!g.note_on) return;
+	pthread_join(g.note_th, NULL);
+	g.note_on = false;
+}
 
-	snprintf(p, sizeof p, "%s/%s", dir, keep);
-	if (!stat(p, &st) && S_ISREG(st.st_mode)) return true;
-	fprintf(stderr, "sync: %s is not there any more: nothing moved\n", keep);
+/* A starting game's files that Sync let go of and that have not come: held
+ * again (src/synchold.h), and every such one of the cores' own folders, which
+ * do not say whose a file is. Nothing on the usual start: a small file read
+ * in each folder. */
+static void hold_waited(const synchold_names *n)
+{
+	game_files *f = malloc(sizeof *f);
+	int k, i;
+
+	if (f) files_of(n, f);
+	for (k = 0; f && k < 2; k++) {
+		char *held = synchold_load(f->root[k]), p[SYNCHOLD_NAME * 2];
+		bool more = false;
+		struct stat st;
+
+		for (i = 0; held && *held && i < f->n[k]; i++) {
+			snprintf(p, sizeof p, "%s/%s", f->root[k], f->rel[k][i]);
+			if (!synchold_waits(held, f->rel[k][i]) || !stat(p, &st)) continue;
+			held = synchold_add(held, f->rel[k][i], false);
+			more = true;
+		}
+		if (more) synchold_save(f->root[k], held);
+		free(held);
+	}
+	free(f);
+	for (k = 0; SYNCFOLDERS_CORE_DIRS[k]; k++) {
+		char root[800];
+
+		snprintf(root, sizeof root, "%s/Saves/%s", P_CARD, SYNCFOLDERS_CORE_DIRS[k]);
+		if (synchold_again(root) < 0)
+			fprintf(stderr, "sync: %s: what is still to come could not be held: %s\n", root, strerror(errno));
+	}
+}
+
+/* The same for the PSP's saves, each as a whole, and what is held noted */
+static void hold_waited_psp(const synchold_names *n)
+{
+	char root[800];
+
+	g.psp.n = 0;
+	if (!psp_game(n)) return;
+	psp_root(root, sizeof root);
+	if (syncpsp_start(root, &g.psp) < 0)
+		fprintf(stderr, "sync: %s: what is still to come could not be held: %s\n", root, strerror(errno));
+}
+
+/* The clock, and one that no change of the time moves and that goes on in
+ * sleep (macOS's monotonic one does) */
+static void note_clocks(long long *real, long long *mono)
+{
+	struct timespec ts;
+
+#ifdef CLOCK_BOOTTIME
+	clock_gettime(CLOCK_BOOTTIME, &ts);
+#else
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+#endif
+	*mono = (long long)ts.tv_sec;
+	*real = now_s();
+#ifdef SYNCHOLD_CHECK_SLOW
+	/* tools/synchold-check.c: the clock set meanwhile */
+	*real += synchold_check_clock;
+#endif
+}
+
+/* The files the game wrote out on the card, then its note shut. Under `mu`
+ * (Syncthing stopped: nothing waits) and `hold_mu`. */
+static void note_shut(void)
+{
+	game_files *f;
+	char p[700];
+	long long real, mono, moved, since;
+	int k;
+
+	if (!g.note_open) return;
+	g.note_open = false;
+	/* Written since the note, by their times (a card's are two seconds
+	 * apart at worst): with the clock put back meanwhile from what it says
+	 * then, put forward from the note as ever. Not one of before it: the
+	 * cores' folders have every game's. */
+	note_clocks(&real, &mono);
+	moved = (real - g.note_real) - (mono - g.note_mono);
+	since = g.note_real + (moved < 0 ? moved : 0) - 4;
+	if ((f = malloc(sizeof *f))) {
+		files_of(&g.note, f);
+		for (k = 0; k < 2; k++) synchold_sync(f->root[k], f->p[k], f->n[k], since);
+		free(f);
+	}
+	for (k = 0; SYNCFOLDERS_CORE_DIRS[k]; k++) {
+		snprintf(p, sizeof p, "%s/Saves/%s", P_CARD, SYNCFOLDERS_CORE_DIRS[k]);
+		synchold_sync_new(p, since, CORE_DEEP);
+	}
+	if (psp_game(&g.note)) {
+		int n;
+
+		psp_root(p, sizeof p);
+		if ((n = syncpsp_end(p, since, &g.psp)))
+			fprintf(stderr, "sync: %s: %s\n", p, n > 0 ? "a save that was held is written again" : strerror(errno));
+	}
+	note_path(p, sizeof p);
+	if (!synchold_shut(p)) fprintf(stderr, "sync: could not shut the game's note: %s\n", strerror(errno));
+}
+
+/* `keep` in `dir` (the file's own name, or one of its conflict copies) is the
+ * file the question showed still: one that was renamed, replaced or gone since
+ * is never acted on by its old name */
+static bool keep_ok(const char *dir, const char *keep, const syncconfl_mark *as)
+{
+	if (syncconfl_is(dir, keep, as)) return true;
+	fprintf(stderr, "sync: %s is not the one that was asked about any more: nothing moved\n", keep);
 	return false;
 }
 
 bool syncd_conflict_pick(const char *folder, const char *stem, const char *state_base, const syncd_conflict *pick)
 {
-	char sdir[800], sfile[SYNCCONFL_NAME], tdir[800], tfile[SYNCCONFL_NAME], bfile[SYNCCONFL_NAME];
-	char sv[900], tv[900];
+	char sdir[800], sfile[SYNCCONFL_NAME], tdir[800], tfile[SYNCCONFL_NAME], bfile[2][SYNCCONFL_NAME];
+	char sv[900], tv[900], key[1400], cores[800];
+	const char *save;
 	bool ok = true, has_state = state_base && *state_base;
 
 	if (!folder || !pick) return false;
 	confl_dirs(folder, stem, state_base, sdir, sizeof sdir, sfile, sizeof sfile, tdir, sizeof tdir, tfile, sizeof tfile);
-	snprintf(bfile, sizeof bfile, "%.500s.auto.bmp", has_state ? state_base : "");
+	pictures_of(has_state ? state_base : "", bfile);
 	snprintf(sv, sizeof sv, "%s/.stversions", sdir);
 	snprintf(tv, sizeof tv, "%s/.zyperos/.stversions/%s", P_SHARED, folder);
-	/* Each file of the version looked at first: one gone since the
-	 * question moves nothing at all */
-	if ((pick->save[0] && !keep_ok(sdir, pick->save)) || (pick->state[0] && !keep_ok(tdir, pick->state)) ||
-	    (pick->bmp[0] && !keep_ok(tdir, pick->bmp)))
+	/* Each file of the version looked at first: one gone, or another one since
+	 * the question, moves nothing at all. A state with no save of its own goes
+	 * on beside the save the game has */
+	save = pick->save[0] ? pick->save : sfile;
+	if (!keep_ok(sdir, save, &pick->save_is) || (has_state && pick->state[0] && !keep_ok(tdir, pick->state, &pick->state_is)))
 		return false;
+	core_root(cores, sizeof cores);
+	if (!coresave_there(cores, &pick->core)) {
+		fprintf(stderr, "sync: %s: its core's own files are not the ones that were asked about any more: nothing moved\n", stem);
+		return false;
+	}
+	/* A state that can't be read is no answer, and its save goes with it */
+	if (has_state && pick->state[0] && !syncolder_reads(tdir, pick->state)) {
+		fprintf(stderr, "sync: %s can't be read: nothing moved\n", pick->state);
+		ok = false;
+	}
 	/* Its save, its auto state and its picture under the game's own names,
 	 * every other copy into the older copies. A version with no state of
 	 * its own (a save alone) takes every state away with it: the game
-	 * starts from that save, as picked. */
-	if (pick->save[0]) ok &= syncconfl_resolve_into(sdir, sv, sfile, pick->save);
-	else ok &= syncconfl_resolve_into(sdir, sv, sfile, sfile);
-	if (has_state) {
-		ok &= syncconfl_resolve_into(tdir, tv, tfile, pick->state[0] ? pick->state : NULL);
-		ok &= syncconfl_resolve_into(tdir, tv, bfile, pick->state[0] && pick->bmp[0] ? pick->bmp : NULL);
+	 * starts from that save, as picked. A save that could not be put there
+	 * leaves the state too: the two go together. */
+	ok = ok && pick_into(sdir, sv, sfile, save);
+	if (ok && has_state) {
+		ok = pick_into(tdir, tv, tfile, pick->state[0] ? pick->state : NULL);
+		/* The picture starts nothing: without it the card shows none, or the other's */
+		if (ok && !pick_picture(tdir, tv, bfile, pick->state[0] ? pick->bmp : ""))
+			fprintf(stderr, "sync: %s: its picture was not put in place\n", stem);
 	}
+	/* The core's own files last: with the power cut before them their copies
+	 * are there still, and the question comes again, of the state that is in
+	 * place now. Once they are begun the next start ends them (core_end). */
+	ok = ok && coresave_take(cores, &pick->core);
+	/* Nor is it asked about again where not one of them can be read: no
+	 * answer would start the game, so the next start is as with no copy */
+	known_key(key, sizeof key, folder, stem);
+	if (ok || !syncconfl_any_reads(sdir, sfile)) syncconfl_unread(sdir, sfile, known, key);
+	if (has_state && (ok || !syncconfl_any_reads(tdir, tfile))) syncconfl_unread(tdir, tfile, known, key);
 	return ok;
+}
+
+bool syncd_conflict_starts(const char *folder, const char *stem, const char *state_base, int found,
+                           const syncd_conflict *pick)
+{
+	char sdir[800], sfile[SYNCCONFL_NAME], tdir[800], tfile[SYNCCONFL_NAME], cores[800];
+
+	if (!found) return true;
+	if (found < 0 || !folder || !pick) return false;
+	confl_dirs(folder, stem, state_base, sdir, sizeof sdir, sfile, sizeof sfile, tdir, sizeof tdir, tfile, sizeof tfile);
+	core_root(cores, sizeof cores);
+	return syncconfl_is(sdir, sfile, &pick->save_is) && coresave_is(cores, &pick->core) &&
+	       (!state_base || !*state_base || syncconfl_is(tdir, tfile, &pick->state_is));
+}
+
+/* How far the note's thread is: what must be held is, and all of it */
+static atomic_bool note_held, note_done;
+static atomic_uint note_held_ms;     /* when it was */
+
+static void *note_worker(void *arg)
+{
+	char p[700];
+
+	(void)arg;
+	/* g.note is set before this and left alone until it is joined, and
+	 * g.note_open is this one's */
+	note_path(p, sizeof p);
+	pthread_mutex_lock(&hold_mu);
+	/* Sync on and not started yet, the first time: no folder for it */
+	if (!g.note_off) syncfile_mkdirs(g.home);
+	/* One still open from an earlier start, Sync not started since: held
+	 * now. When it can't be, it is not written over, and this game goes
+	 * with no note of its own */
+	if (!hold_cut_locked(!g.note_off)) {
+		pthread_mutex_unlock(&hold_mu);
+		fprintf(stderr, "sync: the game is not noted: what was still open could not be held\n");
+		note_done = true;
+		return NULL;
+	}
+	/* A file of it let go of and still to come: held again first, so that
+	 * both are there after it */
+	hold_waited(&g.note);
+	hold_waited_psp(&g.note);
+	note_held_ms = plat_now_ms();
+	note_held = true;
+	if (g.note_off) {
+		pthread_mutex_unlock(&hold_mu);
+		note_done = true;
+		return NULL;
+	}
+	note_clocks(&g.note_real, &g.note_mono);
+	g.note.at = g.note_real;
+	if (!(g.note_open = synchold_open(p, &g.note)))
+		fprintf(stderr, "sync: could not note the game: %s\n", strerror(errno));
+	pthread_mutex_unlock(&hold_mu);
+	note_done = true;
+	return NULL;
+}
+
+void syncd_game_note(const char *folder, const char *stem, const char *state_base)
+{
+	note_join();
+	LOCK();
+	g.noting = true;
+	g.note_open = false;
+	/* No step begins from here on that a start would have to wait for */
+	hold_game_on = true;
+	/* With Sync off no note of this game; but what was left open while it was
+	 * on, or what is still to come, is held before this game writes over it,
+	 * for when it is on again. A few small files read, nothing written else.
+	 * The one start that does write it takes longer than the others: the
+	 * hold must be on the card before the game opens. */
+	g.note_off = !g.on || !(g.mask & ((1u << SG_SAVES) | (1u << SG_STATES)));
+	if (g.engine && !g.shot) {
+		snprintf(g.note.a, sizeof g.note.a, "%s", folder ? folder : "");
+		snprintf(g.note.b, sizeof g.note.b, "%s", stem ? stem : "");
+		snprintf(g.note.c, sizeof g.note.c, "%s", state_base ? state_base : "");
+		note_held = note_done = false;
+		g.note_on = !pthread_create(&g.note_th, NULL, note_worker, NULL);
+		if (!g.note_on) note_worker(NULL);
+	}
+	UNLOCK();
+}
+
+/* The most a game's start waits for a card that takes its time with the note
+ * alone, ms, from the start or from when what must be held first is, the later
+ * one: what any call of Sync's may hold the launcher (tools/syncd-check.c).
+ * The note goes on beside the game then, and is on the card a moment after
+ * its start. */
+#define NOTE_WAIT_MS 500
+
+/* The note has had its time, on the launcher's thread. The clock last: read
+ * before note_held_ms it could be behind it. */
+static bool note_late(void)
+{
+	unsigned held_at, now;
+
+	if (!note_held) return false;
+	held_at = note_held_ms;
+	now = plat_now_ms();
+	return now - held_at >= NOTE_WAIT_MS && now - g.begin_ms >= NOTE_WAIT_MS;
+}
+
+bool syncd_game_begin_in(unsigned ms)
+{
+	unsigned t0 = plat_now_ms(), dt;
+
+	LOCK();
+	/* Asked again: the same start */
+	if (!g.begin_ms) g.begin_ms = t0 ? t0 : 1;
+	/* And with no note of it (a game Sync has no names for) */
+	hold_game_on = true;
+	g.in_game = true;
+	g.fetch.on = false;
+	if (g.run == SR_RUN) g.run = SR_GAME;
+	/* First, so the card is not Syncthing's too meanwhile */
+	stop_process();
+	UNLOCK();
+	/* What must be done before the game has its files, however long; the
+	 * note no longer than NOTE_WAIT_MS. Joined as the game ends if not now. */
+	while (hold_step || (g.note_on && !note_done && !note_late())) {
+		if (plat_now_ms() - t0 >= ms) return false;
+		usleep(500);
+	}
+	if (!g.note_on || note_done) note_join();
+	if ((dt = plat_now_ms() - g.begin_ms) > 1)
+		fprintf(stderr, "sync: the game's start waited %u ms for its note%s\n", dt, g.note_on ? ", which goes on" : "");
+	g.begin_ms = 0;
+	return true;
 }
 
 void syncd_game_begin(void)
 {
-	LOCK();
-	g.in_game = true;
-	g.fetch.on = false;
-	if (g.run == SR_RUN) g.run = SR_GAME;
-	stop_process();
-	UNLOCK();
+	while (!syncd_game_begin_in(1000)) { }
+}
+
+bool syncd_hold_open(void)
+{
+	bool ok;
+
+	if (!g.on) return true;
+	pthread_mutex_lock(&hold_mu);
+	ok = hold_cut_locked(false);
+	pthread_mutex_unlock(&hold_mu);
+	return ok;
 }
 
 void syncd_game_over(void)
 {
-	if (g.in_game) syncd_game_end(NULL);
+	if (g.in_game || g.noting) syncd_game_end(NULL);
 }
 
 void syncd_game_end(const char *folder)
@@ -3961,11 +5389,18 @@ void syncd_game_end(const char *folder)
 	char my_short[SYNCPAIR_SHORT_MAX], name[SYNCD_NAME], slug[64];
 	unsigned mask;
 
+	/* A start that ended before Diatom had the game: its note first */
+	note_join();
 	LOCK();
 	/* The names Sync renamed to another device's case, as they were
 	 * before the game wrote its files: before Syncthing goes on */
 	if (g.engine && g.on) names_keep();
-	g.in_game = false;
+	pthread_mutex_lock(&hold_mu);
+	note_shut();
+	hold_game_on = false;
+	pthread_mutex_unlock(&hold_mu);
+	g.holds_dirty = true;
+	g.in_game = g.noting = false;
 	if (!g.engine || !g.on) { UNLOCK(); return; }
 	g.lists_dirty = g.settings_dirty = true;
 	if (!alive() || !g.ready) { UNLOCK(); return; }
@@ -3996,7 +5431,7 @@ void syncd_game_end(const char *folder)
 	/* A core may write in Bios/ (a Dreamcast's settings): looked at, then
 	 * scanned, by Sync's own look */
 	if (mask & (1u << SG_BIOS)) g.bios_dirty = true;
-	g.next_poll = 0;
+	g.next_poll = plat_now_ms();
 	UNLOCK();
 }
 
@@ -4058,6 +5493,16 @@ long syncd_engine_pid(void)
 	return p;
 }
 
+bool syncd_engine_signal(int sig)
+{
+	bool sent;
+
+	LOCK();
+	sent = engine_signal(sig);
+	UNLOCK();
+	return sent;
+}
+
 bool syncd_ready(void)
 {
 	bool r;
@@ -4079,7 +5524,10 @@ void syncd_quit(void)
 	pthread_cond_broadcast(&cv);
 	UNLOCK();
 	if (th) pthread_join(g.th, NULL);
+	if (g.prep_on) pthread_join(g.prep_th, NULL);
 	LOCK();
+	g.prep_on = false;
+	g.prep = PREP_NONE;
 	g.th_on = false;
 	/* Syncthing's stop ends the events' wait too (its connections close) */
 	quit_locked();
@@ -4116,7 +5564,7 @@ static const char *shot_peer(void)
 {
 	const char *p = getenv("ZYPEROS_SHOT_SYNC_PEER");
 
-	return p && *p ? p : "Brick 0C11";
+	return pose_name(p && *p ? p : "Brick 0C11");
 }
 
 void syncd_shot(const char *kind)
@@ -4161,10 +5609,10 @@ void syncd_shot(const char *kind)
 	g.dev[0].known = true;
 	g.dev[0].to_send = !strcmp(kind, "devices-up-to-date") ? 0 : !strcmp(kind, "devices-one") ? 1 : 3;
 	snprintf(g.dev[1].id, sizeof g.dev[1].id, "%s", SHOT_PC);
-	snprintf(g.dev[1].name, sizeof g.dev[1].name, "Den PC");
+	snprintf(g.dev[1].name, sizeof g.dev[1].name, "%s", pose_name("Den PC"));
 	snprintf(g.dev[2].id, sizeof g.dev[2].id, "%s", SHOT_OTHER);
-	snprintf(g.dev[2].name, sizeof g.dev[2].name, "Pixel 2 3B90");
-	snprintf(g.dev[2].via, sizeof g.dev[2].via, "Den PC");
+	snprintf(g.dev[2].name, sizeof g.dev[2].name, "%s", pose_name("Pixel 2 3B90"));
+	snprintf(g.dev[2].via, sizeof g.dev[2].via, "%s", pose_name("Den PC"));
 	g.dev[0].paired = g.dev[1].paired = g.dev[2].paired = true;
 	g.dev[1].seen = now - 9 * 60;
 	/* Den PC away three hours, the Pixel 2 met two days ago, the Brick up
@@ -4176,6 +5624,7 @@ void syncd_shot(const char *kind)
 	}
 	/* Den PC gone a moment ago */
 	if (!strcmp(kind, "devices-seen-now")) g.dev[1].seen = now - 20;
+	g.holds_wait = !strcmp(kind, "devices-save-waits");
 	if (!strcmp(kind, "devices-one")) {
 		g.dev[1].connected = g.dev[1].known = g.dev[2].connected = g.dev[2].known = true;
 		g.dev[1].to_get = 1;
@@ -4185,7 +5634,7 @@ void syncd_shot(const char *kind)
 	snprintf(g.near[0].id, sizeof g.near[0].id, "%s", SHOT_BRICK);
 	snprintf(g.near[0].name, sizeof g.near[0].name, "%s", shot_peer());
 	snprintf(g.near[1].id, sizeof g.near[1].id, "%s", SHOT_OTHER);
-	snprintf(g.near[1].name, sizeof g.near[1].name, "Pixel 2 3B90");
+	snprintf(g.near[1].name, sizeof g.near[1].name, "%s", pose_name("Pixel 2 3B90"));
 	if (!strcmp(kind, "handheld-looking") || !strcmp(kind, "computer-looking")) {
 		g.nnear = 0;
 	}
@@ -4194,9 +5643,9 @@ void syncd_shot(const char *kind)
 	 * by their address */
 	g.nfound = 0;
 	if (strcmp(kind, "computer-looking") && strcmp(kind, "computer-wifi-off") && strcmp(kind, "computer-starting")) {
-		shot_found(0, SHOT_PC, "Den PC", "192.168.1.23", true);
-		shot_found(1, SHOT_NAS, "", "192.168.1.40", false);
-		shot_found(2, SHOT_PHONE, "Living Room Media Server and Backups", "192.168.1.61", true);
+		shot_found(0, SHOT_PC, pose_name("Den PC"), pose_name("192.168.1.23"), true);
+		shot_found(1, SHOT_NAS, "", pose_name("192.168.1.40"), false);
+		shot_found(2, SHOT_PHONE, pose_name("Living Room Media Server and Backups"), pose_name("192.168.1.61"), true);
 		g.nfound = 3;
 	}
 	snprintf(g.hub_id, sizeof g.hub_id, "%s", SHOT_PC);
@@ -4222,7 +5671,7 @@ void syncd_shot(const char *kind)
 		}
 	}
 	g.shot_ask[0] = '\0';
-	if (!strcmp(kind, "away-asks")) snprintf(g.shot_ask, sizeof g.shot_ask, "Den PC");
+	if (!strcmp(kind, "away-asks")) snprintf(g.shot_ask, sizeof g.shot_ask, "%s", pose_name("Den PC"));
 	/* The row's words in each state */
 	syncstat_init(&g.st, now - 125);
 	if (!strcmp(kind, "value-syncing")) {
@@ -4246,7 +5695,7 @@ void syncd_shot(const char *kind)
 		g.st.up_at = now - 20;
 	} else if (!strcmp(kind, "value-away") || !strcmp(kind, "page-away")) {
 		/* Den PC not reached for 3 h, the engine running long */
-		snprintf(g.st.away, sizeof g.st.away, "Den PC");
+		snprintf(g.st.away, sizeof g.st.away, "%s", pose_name("Den PC"));
 		g.st.away_seen = now - 3 * 3600 - 300;
 	}
 	/* Sync Now pressed, its job not done yet: its row says so */

@@ -14,10 +14,9 @@
 #   fork, github.com/libretro/mgba, unsynced since 2026-08-06.
 #
 # So this builds libretro's own tree at the exact commit the pin is built from,
-# applies only upstream's own fixes, and hardens it to match the official
-# build. No patch of ours is in it. Since the bridge exists anyway, it carries
-# two more of upstream's fixes for bugs the pinned tree has, each as upstream
-# wrote it:
+# applies upstream's own fixes and one patch of ours, and hardens it to match
+# the official build. Since the bridge exists anyway, it carries two more of
+# upstream's fixes for bugs the pinned tree has, each as upstream wrote it:
 #
 #   685023e  GBA audio: a FIFO DMA the game programs 16-bit stepped its source
 #            by 2 bytes while moving 4-byte words (since upstream 2deb4aa6f
@@ -29,9 +28,16 @@
 #            in a save state (sizeof(state), a pointer, for sizeof(*state)).
 #            Only the load side changes; what a state holds does not.
 #
+# And mk/patches/mgba-same-save.patch: a state whose save memory is the save
+# file's goes on in that save, where mGBA plays on in a copy until the game has
+# written and paused. A state with another save keeps the copy, as before. What
+# a state holds does not change, nor the version the core says it is.
+# mk/mgba-save-check.sh holds the core to it.
+#
 # WHEN LIBRETRO SYNCS: restore the `fetch_core mgba` line in fetch-vendor.sh,
 # delete this script, and verify a save state made on this core still loads on
-# the official one, and that the synced tree has all three fixes.
+# the official one, and that the synced tree has all three fixes and the patch
+# (mk/mgba-save-check.sh on the official core).
 #
 # Needs: docker. Its image is mk/mgba-bridge.Dockerfile, built here; after
 # the first time, Docker has it cached.
@@ -44,7 +50,7 @@ PIN=e31759b24e7a4e3899285ff720d7b573ac328ae7   # libretro/mgba, what CORES.md pi
 FIXES="543a197582c30364584d773a974d7f991892fa43:src/gb/mbc.c
 685023e05d90d87050fb357f46f7bd2d907083f5:src/gba/audio.c
 8485192285a42e8c4d68c0d372ef9c1b6008d80a:src/core/interface.c"
-SHA=fa58e9e986344d446e4cf21ef874ec88f8a93aefd287ae0c624a5a6dec839b06   # the core this builds
+SHA=8cd19c254cc179fc10b50c441669906267c5581db794c5798c37a930160511fc   # the core this builds
 
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
 docker build -q -f "$ROOT/mk/mgba-bridge.Dockerfile" -t mgba-xbuild "$ROOT/mk" >/dev/null
@@ -64,6 +70,8 @@ for fix in $FIXES; do
 	git fetch -q --depth 2 up "${fix%%:*}"
 	git show "${fix%%:*}" -- "${fix#*:}" | git apply
 done
+git checkout -q -- src/gb/core.c src/gba/core.c
+git apply "$ROOT/mk/patches/mgba-same-save.patch"
 # project(mGBA) declares C and CXX; there is no cross g++ in the image and the
 # libretro core is pure C, so it does not need one. perl rather than sed -i,
 # which takes a backup suffix on BSD and not on GNU - written with sed first,
@@ -108,7 +116,10 @@ if [ "$GOT" != "$SHA" ]; then
 	echo "  update SHA here." >&2
 	exit 1
 fi
+sh "$ROOT/mk/mgba-save-check.sh" "$SRC/bl/mgba_libretro.so"
 mkdir -p "$ROOT/vendor/cores"
 cp "$SRC/bl/mgba_libretro.so" "$ROOT/vendor/cores/mgba_libretro.so"
-echo "  built  mgba (bridge, $PIN +$(for fix in $FIXES; do printf ' %.7s' "$fix"; done))"
+# Which patch is in it, for mk/payload.sh to hold it to (mk/core-stamp.sh)
+sh "$ROOT/mk/core-stamp.sh" write mgba
+echo "  built  mgba (bridge, $PIN +$(for fix in $FIXES; do printf ' %.7s' "$fix"; done) mgba-same-save.patch)"
 echo "  sha256 $GOT"

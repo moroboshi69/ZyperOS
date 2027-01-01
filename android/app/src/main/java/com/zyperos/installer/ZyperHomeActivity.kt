@@ -50,7 +50,7 @@ import kotlin.random.Random
 
 /**
  * The installer's home: the desktop installer's page on a phone (Pages), in ZyperOS's design
- * (DESIGN.md): Beard or Salt & Pepper as the phone's theme says, Lexend, lime for the choice that
+ * (DESIGN.md): Light or Dark as the phone's theme says, Lexend, lime for the choice that
  * is on and the action, warning for what erases and what went wrong. Its card is a USB card reader
  * plugged into the phone: the readers are listed as they come and go, and Android asks the player
  * once a reader is chosen. The prepared image goes to the writer (WorkerService), whose screen
@@ -64,6 +64,11 @@ class ZyperHomeActivity : ComponentActivity() {
             if (uri != null) vm.useImage(uri)
         }
 
+    private val pickStockTree =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) vm.useStockFile(uri)
+        }
+
     private lateinit var permissionIntent: PendingIntent
 
     /** A reader plugged in or out, or Android's answer for one: the list again */
@@ -75,10 +80,6 @@ class ZyperHomeActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.auto(AColor.TRANSPARENT, AColor.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        // A first start: what earlier writes left (never while a write goes on, never the image
-        // handed to the writer). The writer itself says when a card is written (Writes,
-        // Preparer.written): never an intent, which another app could send
-        if (savedInstanceState == null) vm.clean()
         // Android's answer comes back as this broadcast; the reader's state is asked of
         // UsbManager then, so the intent carries nothing and can't be changed
         permissionIntent = PendingIntent.getBroadcast(
@@ -122,7 +123,11 @@ class ZyperHomeActivity : ComponentActivity() {
         override fun device(id: String) = vm.chooseDevice(id)
         override fun card(key: String) = vm.chooseCard(key)
         override fun action(a: Action) = vm.chooseAction(a)
+        override fun dark() = vm.chooseDark()
         override fun board(id: String) = vm.chooseBoard(id)
+        override fun stockCard() = vm.readStockCard()
+        // Android knows no type for a .dtb, so every file shows
+        override fun stockFile() = pickStockTree.launch(arrayOf("*/*"))
         override fun panel(id: String) = vm.choosePanel(id)
         override fun motor() = vm.toggleMotor()
         override fun release() = vm.chooseRelease()
@@ -152,7 +157,7 @@ class ZyperHomeActivity : ComponentActivity() {
 
     /** Android's question before it puts the new app in place (SelfUpdate.answer) */
     private fun askAndroid(ask: Intent) {
-        if (Writes.busy.get()) return SelfUpdate.hold(this)
+        if (Writes.busy.value) return SelfUpdate.hold(this)
         SelfUpdate.asked()
         try {
             startActivity(ask)
@@ -217,7 +222,7 @@ class ZyperHomeActivity : ComponentActivity() {
         val device = vm.descriptor(s.cardKey)
         if (plan == null || device == null || !vm.pages.ready(s)) return vm.interrupted()
         vm.launched()
-        if (Writes.busy.get()) return
+        if (Writes.busy.value) return
         if (plan.action == Action.UPDATE) {
             UpdateRegistry.arm(UpdateJob(p.name, p.handheld.updateSkip, vm.data.updateThrough, p.handheld.bootLabel))
         } else {
@@ -225,7 +230,7 @@ class ZyperHomeActivity : ComponentActivity() {
         }
         // A reader kept from the last write goes back to the writer, which claims it itself
         CardHold.release()
-        Writes.handed = Handed(plan, vm.pages.flow(s))
+        Writes.handed = Handed(plan, vm.pages.flow(s), vm.pages.selected(s)?.card?.id, plan.cardSize)
         val uri = ImageProvider.serve(this, ImageProvider.Served(p.head, p.headLen, p.size, p.name, p.source))
         val jobId = Random.nextInt()
         startForegroundServiceCompat(getStartJobIntent(uri, device, jobId, 0, false, this, WorkerService::class.java))

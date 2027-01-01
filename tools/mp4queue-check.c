@@ -130,6 +130,29 @@ static void shuffle(void)
 	muq_free(&q);
 }
 
+/* Films: the others of their list by L1 and R1 alone. The end of one is the
+ * end, and both repeats play it again */
+static void films(void)
+{
+	muq q;
+
+	printf("films, which do not follow each other\n");
+	muq_init(&q, 3, 0, MUQ_IN_ORDER, 1);
+	CHECK(!q.each, "a queue's tracks follow each other until it is said otherwise");
+	q.each = true;
+	CHECK(muq_upcoming(&q) == -1, "nothing comes after a film");
+	CHECK(muq_ended(&q) == -1 && muq_current(&q) == 0, "its end is the end");
+	CHECK(muq_next(&q) == 1 && muq_next(&q) == 2, "R1 goes to the next film, and the next");
+	CHECK(muq_next(&q) == -1 && muq_current(&q) == 2, "R1 on the last goes nowhere");
+	CHECK(muq_prev(&q) == 1, "L1 goes back one");
+	muq_set_mode(&q, MUQ_REPEAT_ALL);
+	CHECK(muq_upcoming(&q) == 1 && muq_ended(&q) == 1, "repeat all plays the film again");
+	muq_set_mode(&q, MUQ_REPEAT_ONE);
+	CHECK(muq_upcoming(&q) == 1 && muq_ended(&q) == 1, "and so does repeat one");
+	CHECK(muq_next(&q) == 2, "R1 still moves on");
+	muq_free(&q);
+}
+
 static void changing_mode(void)
 {
 	muq q;
@@ -169,17 +192,6 @@ static void empty(void)
 	      "answers nothing, and does not fall over");
 	muq_set_mode(&q, MUQ_IN_ORDER);
 	muq_free(&q);
-}
-
-/* Y on a video turns MP4's Repeat as its MENU's row does (2026-11-19: Y
- * changes it): Off, One, All and round */
-static void video_repeat(void)
-{
-	printf("videos' Repeat, Y on a video\n");
-	CHECK(muq_video_repeat_next(MUQ_IN_ORDER) == MUQ_REPEAT_ONE, "Off goes to One");
-	CHECK(muq_video_repeat_next(MUQ_REPEAT_ONE) == MUQ_REPEAT_ALL, "One goes to All");
-	CHECK(muq_video_repeat_next(MUQ_REPEAT_ALL) == MUQ_IN_ORDER, "All goes round to Off");
-	CHECK(muq_video_repeat_next(MUQ_SHUFFLE) == MUQ_REPEAT_ONE, "a mode Repeat has not goes to One");
 }
 
 /* Up Next: a track put in plays next or last and the one playing stays; one
@@ -224,11 +236,11 @@ int main(void)
 	printf("mp4queue: the play modes\n");
 	in_order();
 	repeat_all();
+	films();
 	repeat_one();
 	shuffle();
 	changing_mode();
 	empty();
-	video_repeat();
 	up_next();
 	if (failures) {
 		printf("\n%d failure%s\n", failures, failures == 1 ? "" : "s");

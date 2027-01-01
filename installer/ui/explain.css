@@ -1,0 +1,26 @@
+/* What a word means: the window (explain.js) */
+.ex { position: fixed; inset: 0; z-index: 210; display: grid; place-items: center; background: rgba(var(--ink-rgb), var(--scrim-menu)); }
+.ex-card { display: flex; flex-direction: column; box-sizing: border-box; width: min(520px, calc(100vw - 40px)); max-height: calc(100vh - 32px); padding: 20px 24px 16px; background: var(--surface); border: var(--frame) solid var(--edge); border-radius: var(--radius-panel); box-shadow: var(--panel-lift); }
+.ex-card.wide { width: min(680px, calc(100vw - 40px)); }
+.ex-card header { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.ex-card header img { flex: none; width: 60px; height: 60px; } .ex-card header img.px { width: 40px; height: 40px; image-rendering: pixelated; }
+.ex-card h2 { margin: 0 0 4px; font-size: 20px; } .ex-card header p { margin: 0; color: var(--text-soft); line-height: 1.45; }
+.ex-body { display: grid; gap: 12px; min-height: 0; overflow: auto; }
+.ex-body > dl { display: grid; gap: 2px; margin: 0; line-height: 1.45; } .ex-body > dl dt { font-weight: 600; } .ex-body > dl dd { margin: 0 0 10px; color: var(--text-soft); }
+.ex-card h3 { margin: 0 0 7px; font-size: var(--label); } .ex-body section > p { margin: 0 0 6px; color: var(--text-soft); font-size: var(--meta); line-height: 1.45; }
+.ex-size { padding: 13px 16px; border-radius: var(--radius-row); background: var(--ground); } .ex-size small { color: var(--text-soft); }
+.ex-bar { display: grid; grid-template-columns: 46px 1fr 62px; align-items: center; gap: 10px; margin: 5px 0; } .ex-bar b { text-align: right; font-variant-numeric: tabular-nums; }
+.ex-bar i { height: 15px; border-radius: 5px; background: #8d8f8a; } .ex-bar i.hive { width: 24.3%; background: #f0b429; }
+.ex-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .ex-two section { padding: 13px 16px; border: 1px solid var(--edge); border-radius: var(--radius-row); } .ex-two section.on { border-color: #f0b429; }
+.ex-two dl { display: grid; grid-template-columns: 74px 1fr; gap: 5px 8px; margin: 0; font-size: var(--meta); line-height: 1.35; } .ex-two dt { color: var(--text-dim); } .ex-two dd { margin: 0; }
+.ex-card footer { display: flex; justify-content: flex-end; gap: 10px; padding-top: 14px; }
+/* the links that open it */
+.ex-link { padding: 4px 0; min-height: 0; border: 0; background: none; font: inherit; font-size: var(--meta); color: var(--accent-ink); cursor: pointer; white-space: nowrap; } .ex-link:hover { text-decoration: underline; }
+.ex-x { all: unset; margin-left: auto; align-self: flex-start; width: 30px; height: 30px; text-align: center; font-size: 22px; line-height: 28px; color: var(--text-dim); border-radius: 8px; cursor: pointer; } .ex-x:hover { color: var(--text); } .ex-x:focus-visible { outline: 2px solid var(--accent-ink); }
+.ex-card footer > i { flex: 1; }
+/* Report a Bug's window (help.js): what is sent, a line each */
+.ex-body > dl.ex-sent { grid-template-columns: max-content 1fr; gap: 0; padding: 2px 14px; border: 1px solid var(--edge); border-radius: var(--radius-row); font-size: var(--meta); }
+.ex-body > dl.ex-sent > * { margin: 0; padding: 7px 0; border-top: 1px solid var(--edge); font-weight: 400; } .ex-body > dl.ex-sent > :nth-child(-n+2) { border-top: 0; }
+.ex-body > dl.ex-sent dt { padding-right: 18px; color: var(--text-dim); } .ex-body > dl.ex-sent dd { color: var(--text); overflow-wrap: anywhere; }
+.ex-small { margin: 0; color: var(--text-soft); font-size: var(--meta); line-height: 1.45; }
+.ex-bad { margin: 0; padding: 10px 14px; border: 1px solid var(--danger, #e5484d); border-radius: var(--radius-row); line-height: 1.45; } .ex-bad[hidden] { display: none; }

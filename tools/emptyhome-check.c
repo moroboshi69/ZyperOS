@@ -40,8 +40,8 @@ int main(void)
 			}
 			eh_words(&s, EH_USB, &t, buf, sizeof buf);
 			CHECK(strstr(t.step[2], s.cable_addr) != NULL);
-			/* Only a port that only charges asks the question */
-			CHECK(!strcmp(t.step[1], dev ? "Press A" : "Choose File Transfer"));
+			/* No plug opens anything: A does, on every port */
+			CHECK(!strcmp(t.step[1], "Press A"));
 			if (!s.ok[EH_USB])
 				CHECK(!strcmp(t.why, dev ? "Plug into a computer first." : "Unplug the Wi-Fi adapter."));
 			eh_words(&s, EH_WIFI, &t, buf, sizeof buf);
@@ -64,7 +64,7 @@ int main(void)
 			eh_words(&s, EH_USB, &t, buf, sizeof buf);
 			CHECK(t.steps == 3);
 			CHECK(!strcmp(t.step[0], "Plug into a computer"));
-			CHECK(!strcmp(t.step[1], "Choose File Transfer"));
+			CHECK(!strcmp(t.step[1], "Press A"));
 			CHECK(strstr(t.step[2], s.cable_addr) != NULL);
 			CHECK((t.why == NULL) == s.ok[EH_USB]);
 			if (!s.ok[EH_USB])

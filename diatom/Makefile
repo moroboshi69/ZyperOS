@@ -46,7 +46,7 @@ ifeq ($(REPLAY),1)
 BUILD := build/$(PORT)-replay
 CFLAGS += -DDIATOM_REPLAY
 endif
-SRC   := src/main.c src/cheevos.c src/cheats.c src/core.c src/env.c src/scale.c src/audio.c src/save.c src/proto.c src/options.c src/zip.c src/levels.c src/screens.c src/chord.c src/stick.c src/hw.c src/now.c src/emumeter.c src/corefail.c src/player2.c src/statefile.c src/pace.c src/flipwatch.c src/fdsdisk.c src/sgb.c src/gbclock.c src/border.c src/loadpic.c src/loading.c src/thname.c src/mic.c port/$(PORT).c
+SRC   := src/main.c src/cheevos.c src/cheats.c src/core.c src/env.c src/scale.c src/audio.c src/save.c src/proto.c src/options.c src/zip.c src/levels.c src/screens.c src/chord.c src/stick.c src/hw.c src/now.c src/emumeter.c src/corefail.c src/player2.c src/statefile.c src/procfile.c src/procstate.c src/procclock.c src/procrecords.c src/statekey.c src/pace.c src/flipwatch.c src/fdsdisk.c src/sgb.c src/gbclock.c src/border.c src/loadpic.c src/loading.c src/thname.c src/mic.c src/framerate.c src/autorate.c src/gpubusy.c src/rewind.c src/tapelook.c src/tapewords.c src/tapesound.c src/clipfile.c src/clipfoot.c src/rewsave.c src/lastdisc.c port/$(PORT).c src/rec.c
 # Expanded where it is used, not here: a port's block below adds its own files
 # to SRC (the Pixel 2's bar, port/osdbar.c), and := took the list before they
 # were in it, so they were never built and the link failed.
@@ -127,7 +127,7 @@ STUB := $(BUILD)/stubcore.so
 
 stub: $(STUB)
 
-$(STUB): test/stubcore.c
+$(STUB): test/stubcore.c src/diatom_rate.h
 	@mkdir -p $(BUILD)
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2 -Isrc \
 	      -shared -fPIC -o $@ $< -lm $(STUB_LIBS)
@@ -148,7 +148,11 @@ $(BUILD)/%.o: %.c
 # backend exists. Cheap to check, so check it.
 # Mechanical checks, each guarding a rule that decays the moment nothing fails
 # when it is broken: check-seam has held since day one for exactly that reason.
-check: check-seam check-options check-copies check-corefacts check-rates check-cheevos check-screens check-chord check-fdsdisk check-sgb check-fdssgb check-border check-cpuborder check-fbrefresh check-border-e2e check-pace check-levelfeel check-emumeter check-corefail check-corefail-e2e check-flipwatch check-stick check-bounds check-zipmethods check-rumble check-statefile check-proto check-port check-power check-power-e2e check-flipwatch-e2e check-fastforward check-lateskip check-stateplane check-resident check-premap check-hotkeys check-idlesticks check-coreend check-thname check-heaptrim check-rtc check-gbclock check-savesdir check-cardframe check-now check-hudspeed check-displaylock check-rumble-e2e check-player2 check-samebuttons check-states check-statereads check-cheats check-shotfeel check-loadpic check-loading check-startpaused check-mic check-vkshare check-vkfallback check-stopwaiting check-crashline check-mailbox check-heappolicy check-warmup check-replay
+check: check-seam check-options check-copies check-corefacts check-rates check-cheevos check-screens check-chord check-fdsdisk check-sgb check-fdssgb check-border check-cpuborder check-framerate check-framerate-e2e check-fbrefresh check-border-e2e check-pace check-levelfeel check-emumeter check-corefail check-corefail-e2e check-flipwatch check-stick check-bounds check-zipmethods check-rumble check-statefile check-procfile check-procrecords check-proto check-port check-power check-power-e2e check-flipwatch-e2e check-fastforward check-lateskip check-stateplane check-resident check-premap check-hotkeys check-idlesticks check-idleline check-coreend check-thname check-heaptrim check-rtc check-gbclock check-savesdir check-cardframe check-now check-hudspeed check-displaylock check-rumble-e2e check-player2 check-samebuttons check-states check-statereads check-cheats check-shotfeel check-loadpic check-pixrow check-loading check-startpaused check-mic check-menuquick check-menuup check-vkshare check-vkfallback check-stopwaiting check-crashline check-mailbox check-pagepick check-heappolicy check-warmup check-replay check-crashcode check-frameswap check-procclock check-procstate
+# The two longest, half of the time all of them take. ZyperOS runs each as a check
+# of its own (check-diatom-rewind, check-diatom-rec) and names here what it
+# leaves out for that; make check in this folder runs them all.
+check: $(filter-out $(APART),check-rewind check-rec)
 
 # A game's loading picture (src/loadpic.h): the launcher's file read, one the
 # wrong size or for another request refused, and its frames - the load-in
@@ -165,6 +169,19 @@ $(LOADPIC_TEST): test/loadpic_test.c src/loadpic.c src/loadpic.h
 	@mkdir -p $(BUILD)
 	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
 	      -fno-omit-frame-pointer -Isrc -o $@ test/loadpic_test.c src/loadpic.c -lm
+
+# A preview's rows (src/pixrow.h), sixteen pixels at a time on an ARM core:
+# byte for byte the pixel-by-pixel rule's, every RGB565 value, at every width
+# around the sixteen, under ASan and UBSan. Offline: the header alone.
+PIXROW_TEST := $(BUILD)/pixrow-test
+
+check-pixrow: $(PIXROW_TEST)
+	@./$(PIXROW_TEST)
+
+$(PIXROW_TEST): test/pixrow_test.c src/pixrow.h
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+	      -fno-omit-frame-pointer -Isrc -o $@ test/pixrow_test.c
 
 # The loading picture end to end (test/loading.py): a stub core whose load
 # takes longer than the hold asks for the picture, a stand-in launcher writes
@@ -184,6 +201,30 @@ check-loading: all stub
 check-startpaused: all stub
 	@python3 test/startpaused.py $(BIN) $(STUB)
 .PHONY: check-startpaused
+
+# The lines that wait behind a RUN (test/startlines.py): the display's mode,
+# filter and strength in force before RUNNING, from a SETDISPLAY in the same
+# write and from RUN itself; a later achievement set over RUN's own; a
+# notice put up once the game goes, not in the warmup; STOP among them, out
+# in the first frame, none shown; and a launcher that goes away behind them,
+# the game going on. Counted and read, never timed.
+check: check-startlines
+check-startlines: all stub
+	@python3 test/startlines.py $(BIN) $(STUB)
+.PHONY: check-startlines
+
+# The state a game leaves as it ends (RUN exit_state=), on a card that takes
+# it and on one that does not: the one from before whole, with its own
+# picture, and ERROR code=state_failed before EXIT (test/endstate.py)
+check: check-endstate
+check-endstate: all stub
+	@python3 test/endstate.py $(BIN) $(STUB)
+.PHONY: check-endstate
+# A crash's code, kept as it was in memory for the launcher to hold beside the
+# card's (src/crashcode.h): a core with one wrong instruction in memory only.
+check-crashcode: all stub
+	@python3 test/crashcode.py $(BIN) $(STUB)
+.PHONY: check-crashcode
 
 # Does a RetroAchievements address reach the byte it names? Offline, needs no
 # core and no ROM, and links only cheevos.c plus the vendored runtime - so it
@@ -229,6 +270,69 @@ $(CHORD_TEST): test/chord_test.c src/chord.c src/chord.h include/diatom_port.h
 	@mkdir -p $(BUILD)
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2 \
 	      -Iinclude -Isrc -o $@ test/chord_test.c src/chord.c
+
+# Rewind (src/rewind.h): every frame of the last ones gone back to and found
+# as it was, bit for bit, on a machine of the test's own, with undo, a state
+# that changes size, a full tape and a core that refuses; under the address
+# sanitizer and, for the packing's thread, the thread sanitizer. Its picture
+# (src/tapelook.h) at every size. Then the key held and let go, end to end
+# against the stub core. test/rewind_core.c does the first with a real core
+# and a game, by hand (make rewind-core).
+RW_SRC := src/rewind.c $(LZ4_DIR)/lz4.c
+RW_INC := -Isrc -I$(LZ4_DIR)
+RW_CC  := $(CC) -std=gnu11 -Wall -Wextra -O1 -g -fno-omit-frame-pointer
+
+check-rewind: $(BUILD)/rewind-asan $(BUILD)/rewind-tsan $(BUILD)/tapelook-test $(BUILD)/tapesound-test $(BUILD)/tapeback-test $(BUILD)/clipfile-test $(BUILD)/clipfoot-test
+	@./$(BUILD)/clipfoot-test
+	@./$(BUILD)/clipfile-test $(BUILD)/clipfile-test.clip
+	@./$(BUILD)/rewind-asan
+	@./$(BUILD)/rewind-tsan
+	@./$(BUILD)/tapelook-test
+	@./$(BUILD)/tapesound-test
+	@./$(BUILD)/tapeback-test
+	$(FRESH_IF_BUILT)
+	@python3 test/rewind.py
+	@python3 test/rewindsaves.py
+	@python3 test/rewindlimits.py
+	@python3 test/rewindkept.py
+	@python3 test/clips.py
+	@python3 test/clipsaves.py
+
+# A clip's controls (src/clipfoot.h)
+$(BUILD)/clipfoot-test: test/clipfoot_test.c src/clipfoot.c src/clipfoot.h src/tapelook.c src/tapelook.h src/tapewords.c src/tapewords.h
+	@mkdir -p $(BUILD)
+	$(RW_CC) -fsanitize=address,undefined $(RW_INC) -Iinclude -o $@ test/clipfoot_test.c src/clipfoot.c src/tapelook.c src/tapewords.c -lz -lm
+
+# A clip's file (src/clipfile.h), and a picture's writer (src/picpng.h)
+$(BUILD)/clipfile-test: test/clipfile_test.c src/clipfile.c src/clipfile.h src/picpng.h
+	@mkdir -p $(BUILD)
+	$(RW_CC) -fsanitize=address,undefined $(RW_INC) -o $@ test/clipfile_test.c src/clipfile.c -lz
+
+$(BUILD)/rewind-asan: test/rewind_test.c src/rewind.c src/rewind.h
+	@mkdir -p $(BUILD)
+	$(RW_CC) -fsanitize=address,undefined $(RW_INC) -o $@ test/rewind_test.c $(RW_SRC) -lpthread
+
+$(BUILD)/rewind-tsan: test/rewind_test.c src/rewind.c src/rewind.h
+	@mkdir -p $(BUILD)
+	$(RW_CC) -fsanitize=thread $(RW_INC) -o $@ test/rewind_test.c $(RW_SRC) -lpthread
+
+$(BUILD)/tapelook-test: test/tapelook_test.c src/tapelook.c src/tapelook.h src/tapefont.h src/tapewords.c src/tapewords.h
+	@mkdir -p $(BUILD)
+	$(RW_CC) -fsanitize=address,undefined $(RW_INC) -o $@ test/tapelook_test.c src/tapelook.c src/tapewords.c -lm
+
+$(BUILD)/tapesound-test: test/tapesound_test.c src/tapesound.c src/tapesound.h
+	@mkdir -p $(BUILD)
+	$(RW_CC) -fsanitize=address,undefined $(RW_INC) -o $@ test/tapesound_test.c src/tapesound.c -lm
+
+$(BUILD)/tapeback-test: test/tapeback_test.c src/audio.c src/pace.c src/pace.h src/tapesound.c src/tapesound.h src/eqdsp.h src/diatom.h include/diatom_port.h
+	@mkdir -p $(BUILD)
+	$(RW_CC) -Wno-unused-parameter -fsanitize=address,undefined -Iinclude $(RW_INC) -o $@ test/tapeback_test.c src/audio.c src/pace.c src/tapesound.c -lm -lpthread
+
+rewind-core: $(BUILD)/rewind-core
+$(BUILD)/rewind-core: test/rewind_core.c src/rewind.c src/rewind.h
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -Wall -Wextra -O2 $(RW_INC) -o $@ test/rewind_core.c $(RW_SRC) -lpthread $(STUB_LIBS)
+.PHONY: check-rewind rewind-core
 
 # OPTIONS lines (src/options.c): a list longer than a line carries on in
 # OPTMORE lines, whole values only (Gambatte's Internal Palette ended in "Sp",
@@ -295,12 +399,34 @@ $(MAILBOX_TEST): test/mailbox_test.c port/mailbox_pick.h port/vk_turn.h
 	@mkdir -p $(BUILD)
 	$(CC) -std=gnu11 -Wall -Wextra -O1 -g $(BOUNDS_SAN) -o $@ test/mailbox_test.c
 
+# The framebuffer page the Brick's port draws next (port/page_pick.h): the
+# one that left the panel the longest ago, so a recording of the whole screen
+# or Share Screen, which copy the page on the panel, are not drawn over in the
+# middle of a copy a refresh too soon. Then port/brick.c itself, which needs
+# the device to build: page_take takes the header's page, and every page that
+# leaves the panel is counted. Offline: the header alone.
+PAGEPICK_TEST := $(BUILD)/pagepick-test
+
+.PHONY: check-pagepick
+check-pagepick: $(PAGEPICK_TEST)
+	@./$(PAGEPICK_TEST)
+	@awk '/^static int page_take\(/,/^}/' port/brick.c | grep -q 'page_pick(&g_page_ages' || \
+		{ echo "  FAIL port/brick.c: page_take does not take the page that left the panel the longest ago"; exit 1; }
+	@awk '/^static void page_on_glass\(/,/^}/' port/brick.c | grep -q 'page_left(&g_page_ages, g_page_front)' && \
+	[ "$$(grep -c 'g_page_front *= ' port/brick.c)" = 2 ] || \
+		{ echo "  FAIL port/brick.c: a page leaves the panel and is not counted (page_on_glass, and the start's page 0, alone set g_page_front)"; exit 1; }
+	@echo "pagepick: port/brick.c draws into the page that left the panel the longest ago"
+
+$(PAGEPICK_TEST): test/pagepick_test.c port/page_pick.h
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -g $(BOUNDS_SAN) -o $@ test/pagepick_test.c
+
 OPTIONS_TEST := $(BUILD)/options-test
 
 check-options: $(OPTIONS_TEST)
 	@./$(OPTIONS_TEST)
 
-$(OPTIONS_TEST): test/options_test.c src/options.c src/diatom.h
+$(OPTIONS_TEST): test/options_test.c src/options.c src/coreoptmax.h src/diatom.h
 	@mkdir -p $(BUILD)
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O1 -g $(BOUNDS_SAN) \
 	      -Iinclude -Isrc -o $@ test/options_test.c src/options.c
@@ -431,10 +557,10 @@ check-levelfeel: $(LEVELFEEL_TEST)
 	@./$(LEVELFEEL_TEST)
 
 $(LEVELFEEL_TEST): test/levelfeel_test.c src/levels.c src/levels.h src/audio.c src/pace.c src/pace.h \
-                   src/eqdsp.h src/diatom.h port/boost.h port/osdbar.h include/diatom_port.h
+                   src/tapesound.c src/tapesound.h src/eqdsp.h src/diatom.h port/boost.h port/osdbar.h include/diatom_port.h
 	@mkdir -p $(BUILD)
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2 \
-	      -Iinclude -Isrc -o $@ test/levelfeel_test.c src/levels.c src/audio.c src/pace.c -lm -lpthread
+	      -Iinclude -Isrc -o $@ test/levelfeel_test.c src/levels.c src/audio.c src/pace.c src/tapesound.c -lm -lpthread
 
 # The frames a game emulated, and the pictures it drew, from the calls to
 # retro_run and the sound the core made (src/emumeter.h): Speed is the
@@ -571,6 +697,53 @@ $(STATEFILE_TEST): test/statefile_test.c src/statefile.c src/statefile.h $(LZ4_D
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2 -g $(BOUNDS_SAN) \
 	      -Isrc -I$(LZ4_DIR) -o $@ test/statefile_test.c src/statefile.c $(LZ4_DIR)/lz4.c
 
+# A process state's file (src/procfile.h), J2ME's: written from a folder and
+# read back, and broken ones refused
+PROCFILE_TEST := $(BUILD)/procfile-test
+.PHONY: check-procfile
+check-procfile: $(PROCFILE_TEST)
+	@ASAN_OPTIONS=detect_leaks=0 ./$(PROCFILE_TEST)
+
+$(PROCFILE_TEST): test/procfile_test.c src/procfile.c src/procfile.h src/leftover.h src/safemove.h src/recsum.h src/statekey.c src/statekey.h src/statefile.c src/statefile.h $(LZ4_DIR)/lz4.c $(LZ4_DIR)/lz4.h
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2 -g $(BOUNDS_SAN) \
+	      -Isrc -I$(LZ4_DIR) -o $@ test/procfile_test.c src/procfile.c src/statekey.c src/statefile.c $(LZ4_DIR)/lz4.c
+
+# A Java game's save or load that fails, at every place it can
+# (src/procstate.c)
+PROCSTATE_TEST := $(BUILD)/procstate-test
+.PHONY: check-procstate
+check-procstate: $(PROCSTATE_TEST)
+	@./$(PROCSTATE_TEST)
+
+$(PROCSTATE_TEST): test/procstate_test.c src/procstate.c src/procstate.h src/procstates.h src/procclock.c src/procclock.h src/procrecords.c src/procrecords.h src/recsum.h src/leftover.h src/safemove.h src/procfile.c src/procfile.h src/statekey.c src/statefile.c $(LZ4_DIR)/lz4.c
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -D_GNU_SOURCE -Wall -Wextra -Wno-unused-parameter -O2 -g \
+	      -Isrc -Iinclude -Ivendor -I$(LZ4_DIR) -o $@ test/procstate_test.c src/procclock.c src/procrecords.c src/procfile.c src/statekey.c src/statefile.c $(LZ4_DIR)/lz4.c
+
+# A Java game's records put back by a load, cut off at every step
+# (src/procrecords.h)
+PROCRECORDS_TEST := $(BUILD)/procrecords-test
+.PHONY: check-procrecords
+check-procrecords: $(PROCRECORDS_TEST)
+	@ASAN_OPTIONS=detect_leaks=0 ./$(PROCRECORDS_TEST)
+
+$(PROCRECORDS_TEST): test/procrecords_test.c src/procrecords.c src/procrecords.h src/recsum.h src/leftover.h src/safemove.h src/procfile.c src/procfile.h src/statekey.c src/statefile.c $(LZ4_DIR)/lz4.c
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2 -g $(BOUNDS_SAN) \
+	      -Isrc -I$(LZ4_DIR) -o $@ test/procrecords_test.c src/procfile.c src/statekey.c src/statefile.c $(LZ4_DIR)/lz4.c
+
+# A Java game's clock over a restart on a kernel with no time namespaces
+# (src/procclock.h), by itself
+PROCCLOCK_TEST := $(BUILD)/procclock-test
+.PHONY: check-procclock
+check-procclock: $(PROCCLOCK_TEST)
+	@./$(PROCCLOCK_TEST)
+
+$(PROCCLOCK_TEST): test/procclock_test.c src/procclock.c src/procclock.h src/procstates.h src/rec.c src/rec.h src/recproto.h
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -D_GNU_SOURCE -Wall -Wextra -O2 -g -Isrc -Iinclude -o $@ test/procclock_test.c src/rec.c -lpthread
+
 # Deliberately NOT part of `check`. It needs a build and it runs in real time -
 # Diatom paces to the core's frame rate, so 300 frames costs five seconds of
 # wall clock and the suite costs about twenty. `check` is what runs before every
@@ -650,17 +823,44 @@ check-premap:
 .PHONY: check-premap
 
 # What Diatom runs now (src/now.h): the file there exactly while a game is
-# loaded, and its counters written again only while a tool asks. On
-# check-stateplane's terms: the stub core, a few seconds, skipped unbuilt.
-check-now:
+# loaded, and its counters written again only while a tool asks. First two
+# Diatoms that start a game at once, each with its own (test/now_test.c). The
+# rest on check-stateplane's terms: the stub core, a few seconds, skipped unbuilt.
+NOW_TEST := $(BUILD)/now-test
+check-now: $(NOW_TEST)
+	@./$(NOW_TEST)
 	$(FRESH_IF_BUILT)
 	@python3 test/now.py
+$(NOW_TEST): test/now_test.c src/now.c src/now.h
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -Isrc -o $@ test/now_test.c
 .PHONY: check-now
 
 # On-Screen Stats' FPS and Speed end to end (src/emumeter.h): the stub core that
 # repeats every second picture, or whose call is two frames long, is at 1.00x
 # and 30 fps; a slow one is under 1x, and fast forward at its step. On
 # check-stateplane's terms: the stub core, about a minute, skipped unbuilt.
+# A screen recording (src/rec.h) end to end against the stub core, with an
+# encoder of the check's own (test/fakerec.c): MENU's chord let go, held and
+# held again; every frame and all the sound handed over, each at its place;
+# the game going on with an encoder that is slow, stuck, dead or not there; and
+# each way it ends by itself (test/rec.py).
+check-rec: $(BUILD)/fakerec
+	@$(MAKE) -s PORT=desktop all stub
+	@python3 test/rec.py
+.PHONY: check-rec
+
+# The game's rate with the slow encoder and the stuck one: on the clock, so it
+# is not in `check` but the root's check-recrate, which runs with nothing beside it
+check-recrate: $(BUILD)/fakerec
+	@$(MAKE) -s PORT=desktop all stub
+	@python3 test/rec.py --rate
+.PHONY: check-recrate
+
+$(BUILD)/fakerec: test/fakerec.c src/recproto.h
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -Wall -Wextra -O2 -Isrc -o $@ test/fakerec.c -lz
+
 check-hudspeed:
 	$(FRESH_IF_BUILT)
 	@python3 test/hudspeed.py
@@ -699,12 +899,23 @@ check-states:
 # STATE_READS), end to end: the stub core as DSperate v3.4.1 resumes a
 # v3.0.5 state and refuses another version's, v3.0.5 refuses a v3.4.1 state,
 # and another core with the same versions refuses it; Snes9x 2010 and Genesis
-# Plus GX the same for their builds before 2026-11-16. On check-stateplane's
-# terms: a few seconds, skipped unbuilt.
+# Plus GX the same for their builds before 2026-11-16, YabaSanshiro for
+# those that did not name their commit, and PCSX-ReARMed for the one before
+# its e18c574 pin. On check-stateplane's terms: a few seconds, skipped
+# unbuilt.
 check-statereads:
 	$(FRESH_IF_BUILT)
 	@python3 test/statereads.py
 .PHONY: check-statereads
+
+# The disc a game on several discs was left on: the stub core's tray, a game
+# left on disc 2 and started again without a state, in the same Diatom and in
+# a new one. On check-stateplane's terms: a few seconds, skipped unbuilt.
+check: check-lastdisc
+check-lastdisc:
+	$(FRESH_IF_BUILT)
+	@python3 test/lastdisc.py
+.PHONY: check-lastdisc
 
 # SELECT's hotkeys end to end (src/chord.h): the pad by script, what the stub
 # core read written down, the quick slot's SAVE and LOAD answered while the
@@ -742,6 +953,23 @@ check-replay:
 	@python3 test/replay.py
 .PHONY: check-replay
 
+# SELECT under MENU in a game (RUN menuquick=1, test/menuquick.py): one pause,
+# said as for Quick Settings, the SELECT never the game's, MENU, SELECT and
+# MENU+L1 by themselves as ever, and no such chord unless RUN says it.
+# Skipped unbuilt.
+check-menuquick:
+	$(FRESH_IF_BUILT)
+	@python3 test/menuquick.py
+.PHONY: check-menuquick
+
+# MENU let go to PAUSED (test/menuup.py): before the game's next frame, not
+# after it, and nothing else pressed under MENU lost to that look. Skipped
+# unbuilt.
+check-menuup:
+	$(FRESH_IF_BUILT)
+	@python3 test/menuup.py
+.PHONY: check-menuup
+
 # Auto Off in a game played with the sticks alone (test/idlesticks.py): a
 # stick off its dead middle, the left or the right, whatever the core does
 # with it, is somebody there, and IDLE comes only once they rest. Skipped
@@ -750,6 +978,14 @@ check-idlesticks:
 	$(FRESH_IF_BUILT)
 	@python3 test/idlesticks.py
 .PHONY: check-idlesticks
+
+# The line before Auto Off (test/idleline.py): ALONE so long before IDLE, the
+# press that answers it never the game's or Diatom's own keys', and IDLE no
+# sooner than without it. Skipped unbuilt.
+check-idleline:
+	$(FRESH_IF_BUILT)
+	@python3 test/idleline.py
+.PHONY: check-idleline
 
 # A screenshot felt and heard as it is taken (test/shotfeel.py): one buzz a
 # shot at RUN rumble='s level and none at 0, HOTKEY key=shot as it is taken
@@ -856,10 +1092,10 @@ SAVEGAMES_TEST := $(BUILD)/savegames-test
 check: check-savegames
 check-savegames: $(SAVEGAMES_TEST)
 	@./$(SAVEGAMES_TEST)
-$(SAVEGAMES_TEST): test/savegames_test.c test/savealone.h src/save.c src/safemove.h src/leftover.h src/diatom.h src/gbclock.c src/statefile.c $(LZ4_DIR)/lz4.c
+$(SAVEGAMES_TEST): test/savegames_test.c test/savealone.h src/save.c src/safemove.h src/leftover.h src/onesector.h src/picname.h src/picpng.h src/diatom.h src/gbclock.c src/statefile.c $(LZ4_DIR)/lz4.c
 	@mkdir -p $(BUILD)
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2 -g -Isrc -Iinclude -I$(LZ4_DIR) \
-	      -o $@ test/savegames_test.c src/gbclock.c src/statefile.c $(LZ4_DIR)/lz4.c -lpthread
+	      -o $@ test/savegames_test.c src/gbclock.c src/statefile.c $(LZ4_DIR)/lz4.c -lpthread -lz
 .PHONY: check-savegames
 
 # A battery save written back (src/save.c, by itself, on a card that can fill
@@ -870,10 +1106,10 @@ SAVETAIL_TEST := $(BUILD)/savetail-test
 check: check-savetail
 check-savetail: $(SAVETAIL_TEST)
 	@./$(SAVETAIL_TEST)
-$(SAVETAIL_TEST): test/savetail_test.c test/savealone.h src/save.c src/safemove.h src/leftover.h src/diatom.h src/gbclock.c src/statefile.c $(LZ4_DIR)/lz4.c
+$(SAVETAIL_TEST): test/savetail_test.c test/savealone.h src/save.c src/safemove.h src/leftover.h src/onesector.h src/picname.h src/picpng.h src/diatom.h src/gbclock.c src/statefile.c $(LZ4_DIR)/lz4.c
 	@mkdir -p $(BUILD)
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2 -g -Isrc -Iinclude -I$(LZ4_DIR) \
-	      -o $@ test/savetail_test.c src/gbclock.c src/statefile.c $(LZ4_DIR)/lz4.c -lpthread
+	      -o $@ test/savetail_test.c src/gbclock.c src/statefile.c $(LZ4_DIR)/lz4.c -lpthread -lz
 .PHONY: check-savetail
 
 # The frame for the launcher's card of a game with no art: written once, a
@@ -963,6 +1199,42 @@ check-fastforward:
 	@python3 test/fastforward.py
 .PHONY: check-fastforward
 
+# The PSP's Frame Rate on Auto (src/framerate.h): the rule against seconds
+# of made-up games, then again with each of its numbers taken out, which must
+# fail; and the GPU's time from a made-up /proc and /sys (src/gpubusy.h).
+# Count the GPU reads that Auto requests, including turns in fast forward.
+AUTORATE_TEST := $(BUILD)/autorate-test
+FRAMERATE_TEST := $(BUILD)/framerate-test
+GPUBUSY_TEST   := $(BUILD)/gpubusy-test
+
+check-framerate: $(FRAMERATE_TEST) $(GPUBUSY_TEST) $(AUTORATE_TEST)
+	@./$(FRAMERATE_TEST)
+	@python3 test/framerate_mutate.py $(CC)
+	@./$(GPUBUSY_TEST) $(BUILD)/gpubusy-root
+	@./$(AUTORATE_TEST)
+
+$(AUTORATE_TEST): test/autorate_test.c src/autorate.c src/autorate.h src/diatom_rate.h src/framerate.c src/framerate.h src/gpubusy.h src/diatom.h
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -Wall -Wextra -O2 -Iinclude -Isrc -o $@ test/autorate_test.c src/autorate.c src/framerate.c
+
+$(FRAMERATE_TEST): test/framerate_test.c src/framerate.c src/framerate.h
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2 \
+	      -Isrc -o $@ test/framerate_test.c src/framerate.c -lm
+
+$(GPUBUSY_TEST): test/gpubusy_test.c src/gpubusy.c src/gpubusy.h
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2 \
+	      -Isrc -o $@ test/gpubusy_test.c src/gpubusy.c
+
+# The same end to end (test/framerate.py): the stub as PPSSPP on the desktop
+# port's test clock, held at 30 and let go again, with its sound and its
+# speed whole. On check-stateplane's terms: skipped unbuilt.
+check-framerate-e2e:
+	$(FRESH_IF_BUILT)
+	@python3 test/framerate.py
+.PHONY: check-framerate check-framerate-e2e
+
 # frameskip=late and frameskip=steady at 1x, end to end: the stub core slow
 # for a stretch (STUBCORE_FRAME_US_AT) writes which frames Diatom had drawn
 # (STUBCORE_SHOWN_LOG); late leaves out up to two in a row, steady exactly
@@ -974,6 +1246,15 @@ check-lateskip:
 	$(FRESH_IF_BUILT)
 	@python3 test/lateskip.py
 .PHONY: check-lateskip
+
+# A frame's buffer handed to the port in exchange for an old one, and the
+# frames left undrawn never copied (test/frameswap.py): the previews are the
+# picture on the panel, never the old buffer, which the desktop port fills
+# with a color of its own. On check-lateskip's terms.
+check-frameswap:
+	$(FRESH_IF_BUILT)
+	@python3 test/frameswap.py
+.PHONY: check-frameswap
 
 # Does core-facts.md still describe the cores we ship? It was measured on the
 # device, which needs the hardware and the user's ROMs; this is the half that

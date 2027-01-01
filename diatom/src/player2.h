@@ -48,6 +48,14 @@ unsigned p2_players(void);
  * the GPU drew. */
 void p2_frame(const void *data, unsigned w, unsigned h, size_t pitch, int fmt);
 
+/* The game's sound into the share's ring, for a guest who asks p2d for it:
+ * `frames` of stereo as the core gave them, at the rate said with
+ * p2_sound_rate (once a game, the core's own). Only what the speaker gets:
+ * nothing while the game runs fast or the sound warms up. A copy, never a
+ * wait; nothing while player 2 is off. */
+void p2_sound_rate(unsigned rate);
+void p2_sound(const int16_t *stereo, size_t frames);
+
 /* Every guest's RetroPad bits, pads[k] port k+1's, each within the system's
  * buttons. 0 for a port no guest may play (players-1 and up), and every one
  * 0 while off, before p2d's first beat, and once its beat has stood still

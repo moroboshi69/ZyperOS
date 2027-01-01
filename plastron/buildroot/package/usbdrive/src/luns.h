@@ -50,6 +50,16 @@ int luns_on(const char *g, const luns_drive *d, int n);
  * failed (the rest are still done). */
 bool luns_off(const char *g);
 
+/* Whether the gadget lets every card be mounted here: the function is gone
+ * (configfs closes its LUNs' files with it), or it is still there and each
+ * of its LUNs says it has no file, which is how the kernel shows a closed
+ * one. A LUN whose file cannot be read counts as open. luns_off can end with
+ * one open: the kernel refuses to empty a LUN's file while the computer locks
+ * its medium (EBUSY), and the function's folder stays while the function is
+ * in a configuration. Asked before each mount: f_mass_storage opens the
+ * partition for no one alone, so the kernel would let both write it. */
+bool luns_free(const char *g);
+
 /* Whether any of the first `n` LUNs still has its file: the computer has not
  * ejected every drive yet */
 bool luns_any_file(const char *g, int n);

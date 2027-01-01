@@ -41,10 +41,10 @@
 #     kernel's NCM queues no receive (u_ether's gether_connect starts it
 #     only for a running netdev), so nothing a computer sends reaches the
 #     handheld: no SSH, no File Transfer, no IPv6 link-local;
-#  5. Computer Connected is not asked for a handheld: usbrole says which
+#  5. Computer Connected is not said of a handheld: usbrole says which
 #     host configured the gadget (fed= in its state line, ur_fed_word, the
 #     same words the launcher reads) at each change of the UDC's state, and
-#     the launcher's look waits for it and takes "handheld" as answered
+#     the launcher's look waits for it and says nothing of "handheld"
 #     (the plugs themselves are replayed by check-usblink, the lines by
 #     check-usbpower, the words by check-usbrole);
 #  6. USB Drive offers the drive alone: usbdrive's export sets every
@@ -478,7 +478,7 @@ else
 fi
 
 # 5. Computer Connected: not for a handheld
-grep -q 'computer=%d role=%s auto=%d paused=%d fed=%s\\n",' $R/usbrole.c &&
+grep -q 'computer=%d role=%s auto=%d paused=%d fed=%s there=%s contact=%u\\n",' $R/usbrole.c &&
 	awk '/^static void fed_look\(void\)/ { f = 1 } f && /fed_word = ur_fed_word\(told, fed\.data_was, conf\);/ { w = 1 }
 	     f && /^}/ { exit } END { exit !w }' $R/usbrole.c &&
 	ok "usbrole's state line says fed= (ur_fed_word of the data port's power and the gadget's configuration)" ||
@@ -497,13 +497,13 @@ LWORDS=$(sed -n 's/.*static const char \*const words\[\] = { \(.*\) };.*/\1/p' s
 [ -n "$WORDS" ] && [ "$WORDS" = "$LWORDS" ] &&
 	ok "usbrole's fed= words are the launcher's ($WORDS)" ||
 	bad "usbrole's fed= words '$WORDS' are not the launcher's '$LWORDS'"
-grep -q 'g_want = !g_asked && fed_lets_ask();' src/usblink.c &&
-	awk '/^static bool fed_lets_ask\(void\)/ { f = 1 } f && /p\.fed == USBPOWER_FED_HANDHELD/ { h = 1 } h && /g_asked = true;/ { a = 1 }
+grep -q 'g_want = !g_said && fed_lets_say();' src/usblink.c &&
+	awk '/^static bool fed_lets_say\(void\)/ { f = 1 } f && /p\.fed == USBPOWER_FED_HANDHELD/ { h = 1 } h && /g_said = true;/ { a = 1 }
 	     f && /^}/ { exit } END { exit !a }' src/usblink.c &&
 	grep -q 'bool plat_usb_power(usb_power \*out) { return usbpower_read(USBROLE_RUN, out); }' src/device/usbhost.c &&
 	grep -q '^#include "usbhost.c"$' src/device/pixel2.c &&
-	ok "the launcher asks only once usbrole says, and takes a handheld's configuration as answered (the Pixel 2 reads usbrole's state)" ||
-	bad "src/usblink.c does not wait for fed= before Computer Connected, or does not take \"handheld\" as answered"
+	ok "the launcher tells of a computer only once usbrole says, and never of a handheld (the Pixel 2 reads usbrole's state)" ||
+	bad "src/usblink.c does not wait for fed= before Computer Connected, or does not take \"handheld\" as no computer"
 
 # 6. USB Drive: the drive is the gadget's one configuration
 D=plastron/buildroot/package/usbdrive

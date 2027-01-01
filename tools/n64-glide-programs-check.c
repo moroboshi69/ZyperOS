@@ -62,11 +62,28 @@ void rglShaderSource(GLuint s, GLsizei c, const GLchar **t, const GLint *l) { (v
 void rglCompileShader(GLuint s) { (void)s; }
 void rglLinkProgram(GLuint p) { (void)p; }
 void rglBindAttribLocation(GLuint p, GLuint i, const GLchar *n) { (void)p; (void)i; (void)n; }
-GLint rglGetUniformLocation(GLuint p, const GLchar *n) { (void)p; (void)n; return 0; }
-void rglUniform1f(GLint l, GLfloat a) { (void)l; (void)a; }
-void rglUniform1i(GLint l, GLint a) { (void)l; (void)a; }
-void rglUniform3f(GLint l, GLfloat a, GLfloat b, GLfloat c) { (void)l; (void)a; (void)b; (void)c; }
-void rglUniform4f(GLint l, GLfloat a, GLfloat b, GLfloat c, GLfloat d) { (void)l; (void)a; (void)b; (void)c; (void)d; }
+/* Real locations may name a different uniform in every program. Give
+ * each program its own range so a stale upload cannot pass by chance. */
+static int wrong_program;
+GLint rglGetUniformLocation(GLuint p, const GLchar *n)
+{
+	static const char *const names[] = { "vertexOffset", "textureSizes", "fogModeEndScale",
+		"texture0", "texture1", "exactSizes", "constant_color", "ccolor0", "ccolor1",
+		"chroma_color", "lambda", "fogColor", "alphaRef" };
+	unsigned i;
+
+	for (i = 0; i < sizeof names / sizeof names[0]; i++)
+		if (!strcmp(n, names[i])) return (GLint)(p * 32 + i);
+	return -1;
+}
+static void upload(GLint l)
+{
+	if (l >= 0 && (GLuint)l / 32 != used) wrong_program++;
+}
+void rglUniform1f(GLint l, GLfloat a) { upload(l); (void)a; }
+void rglUniform1i(GLint l, GLint a) { upload(l); (void)a; }
+void rglUniform3f(GLint l, GLfloat a, GLfloat b, GLfloat c) { upload(l); (void)a; (void)b; (void)c; }
+void rglUniform4f(GLint l, GLfloat a, GLfloat b, GLfloat c, GLfloat d) { upload(l); (void)a; (void)b; (void)c; (void)d; }
 void rglBlendFuncSeparate(GLenum a, GLenum b, GLenum c, GLenum d) { (void)a; (void)b; (void)c; (void)d; }
 void rglEnable(GLenum c) { (void)c; }
 
@@ -79,6 +96,18 @@ int main(void)
 		for (i = 1; i < PROGRAMS; i++) {
 			color_combiner_key = i;   /* another combine mode: a program of its own */
 			compile_shader();
+			grConstantColorValue(0x12345678);
+		}
+		/* Return through the cache too, in the opposite order. */
+		for (i = PROGRAMS - 1; i > 0; i--) {
+			color_combiner_key = i;
+			compile_shader();
+			grConstantColorValue(0xabcdef00);
+		}
+		if (wrong_program) {
+			printf("  game %d: FAIL %d uniform uploads to the wrong program\n", g, wrong_program);
+			bad = 1;
+			wrong_program = 0;
 		}
 		printf("  game %d: %d programs and %d shaders in use, ", g, alive('p'), alive('s'));
 		if (alive('p') != PROGRAMS) { printf("FAIL not the %d it was to make\n", PROGRAMS); return 1; }

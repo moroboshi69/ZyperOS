@@ -215,6 +215,14 @@ ended = [l for l in r.got if l.startswith("EXIT")]
 check("a core that shuts itself down ends its game, with no STOP sent",
       ended == ["EXIT\treason=user"], r.got[-6:])
 check("and its state on exit is written, as a quit's is", os.path.exists(state), os.listdir(TMP))
+# One that leaves nothing to save says so (a Java game's own Exit)
+r.close()
+r = Run("quit-none", STUBCORE_SHUTDOWN_AT="90", STUBCORE_NO_STATE="1")
+r.pump(30, "READY")
+r.send(f"RUN\tcore={STUB}\texit_state={TMP}/quit-none.state")
+r.pump(30, "EXIT")
+ended = [l for l in r.got if l.startswith("EXIT")]
+check("with no state written, its EXIT says state=none", ended == ["EXIT\treason=user\tstate=none"], r.got[-6:])
 r.send(f"RUN\tcore={STUB}")
 r.pump(30, "RUNNING")
 check("and the next game runs in the same Diatom", "RUNNING" in r.got[r.got.index(ended[0]) if ended else 0:], r.got[-4:])

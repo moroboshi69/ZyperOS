@@ -10,6 +10,7 @@
  * their drivers, usbrole's folder. */
 #include <arpa/inet.h>
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <net/if.h>
 #include <netinet/in.h>
@@ -19,11 +20,13 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include "phoneclient.h"
 #include "phonelink.h"
+#include "portroot.h"
 #include "spawn.h"
 #include "usbpeer.h"
 #include "usbpower.h"
@@ -72,6 +75,22 @@ bool plat_usb_host_demand(bool on)
 	return ok;
 }
 
+/* The interface's IPv4 address, "" for none */
+static void netdev_addr(const char *name, char *ip, size_t n)
+{
+	struct ifreq ifr;
+	int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+
+	ip[0] = '\0';
+	if (fd < 0) return;
+	memset(&ifr, 0, sizeof ifr);
+	snprintf(ifr.ifr_name, sizeof ifr.ifr_name, "%s", name);
+	ifr.ifr_addr.sa_family = AF_INET;
+	if (ioctl(fd, SIOCGIFADDR, &ifr) == 0)
+		inet_ntop(AF_INET, &((struct sockaddr_in *)&ifr.ifr_addr)->sin_addr, ip, (socklen_t)n);
+	close(fd);
+}
+
 static bool netdev_up(const char *ifname)
 {
 	char path[96], buf[32];
@@ -96,7 +115,7 @@ bool plat_phone_link(bool act, char *ifname, size_t in, char *ip, size_t n)
 	const char *np[16], *dp[16];
 	DIR *d = opendir("/sys/class/net");
 	struct dirent *e;
-	int count = 0, k, fd;
+	int count = 0, k;
 
 	if (ifname && in) ifname[0] = '\0';
 	if (ip && n) ip[0] = '\0';
@@ -134,28 +153,156 @@ bool plat_phone_link(bool act, char *ifname, size_t in, char *ip, size_t n)
 	}
 	if (act) phoneclient_follow(name);
 	if (ifname && in) snprintf(ifname, in, "%s", name);
-	if (ip && n && (fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)) >= 0) {
-		struct ifreq ifr;
-
-		memset(&ifr, 0, sizeof ifr);
-		snprintf(ifr.ifr_name, sizeof ifr.ifr_name, "%s", name);
-		ifr.ifr_addr.sa_family = AF_INET;
-		if (ioctl(fd, SIOCGIFADDR, &ifr) == 0)
-			inet_ntop(AF_INET, &((struct sockaddr_in *)&ifr.ifr_addr)->sin_addr, ip, (socklen_t)n);
-		close(fd);
-	}
+	/* An iPhone whose Personal Hotspot went off keeps its interface and its
+	 * address: with no link it is no way out, so it is not said to be one */
+	if (ip && n && (!act || phoneclient_linked())) netdev_addr(name, ip, n);
 	return true;
 }
 
-/* The device on the port's bus is an iPhone (or an iPad): the bus's first
- * device, while the port is a host */
+/* An iPhone (or an iPad) on the port's bus, behind a hub too: its name there
+ * ("1-1", "1-1.2"), while the port is a host */
+static bool iphone_find(char *dev, size_t n)
+{
+	DIR *d = opendir("/sys/bus/usb/devices");
+	struct dirent *e;
+	bool found = false;
+
+	while (d && !found && (e = readdir(d))) {
+		char path[300], v[16], id[16];
+
+		/* the devices alone: not the root hubs (usb1) nor the interfaces (1-1:1.0) */
+		if (e->d_name[0] < '0' || e->d_name[0] > '9' || strchr(e->d_name, ':')) continue;
+		snprintf(path, sizeof path, "/sys/bus/usb/devices/%s/idVendor", e->d_name);
+		if (!usbhost_read(path, v, sizeof v)) continue;
+		snprintf(path, sizeof path, "/sys/bus/usb/devices/%s/idProduct", e->d_name);
+		if (!usbhost_read(path, id, sizeof id) || !phonelink_is_iphone(v, id)) continue;
+		snprintf(dev, n, "%.31s", e->d_name);
+		found = true;
+	}
+	if (d) closedir(d);
+	return found;
+}
+
 bool plat_usb_iphone(void)
 {
-	char v[16], prod[64];
+	char dev[32];
 
-	return usbhost_read("/sys/bus/usb/devices/1-1/idVendor", v, sizeof v) &&
-	       usbhost_read("/sys/bus/usb/devices/1-1/product", prod, sizeof prod) &&
-	       phonelink_is_iphone(v, prod);
+	return iphone_find(dev, sizeof dev);
+}
+
+/* An iPhone's network (phonelink.h). usbmuxd turns on the iPhone's USB
+ * configuration that has the network in it, asks the iPhone to trust the
+ * handheld and pairs once the player says so on it; the kernel's ipheth then
+ * has its answer, and plat_phone_link takes it from there. It starts for an
+ * iPhone the player asked to go online through and goes with that iPhone.
+ *
+ * What a pairing leaves is a key that opens more of the iPhone than its
+ * internet, so it is kept in memory (/run, a tmpfs) and never on the card: the
+ * iPhone asks again after the handheld was off. usbmuxd's own socket gives
+ * that key to whoever asks for it, so both are in a folder only root
+ * opens, and which a port finds empty (portroot.h). */
+#define IPHONE_MUXD     "/usr/sbin/usbmuxd"
+#define IPHONE_MUXD_PID "/var/run/usbmuxd.pid"
+#define IPHONE_DIR      PORTROOT_HIDDEN
+#define IPHONE_KEYS     IPHONE_DIR "/keys"
+#define IPHONE_SOCKET   IPHONE_DIR "/socket"
+#define IPHONE_ANSWER   IPHONE_DIR "/answer"   /* the player's, for this plug (phonelink_answer) */
+
+bool plat_iphone_net(void) { return access(IPHONE_MUXD, X_OK) == 0; }
+
+/* That process is usbmuxd, and not another one with a number it had */
+static bool iphone_muxd_is(pid_t pid)
+{
+	char path[48], comm[32];
+
+	if (pid <= 0) return false;
+	snprintf(path, sizeof path, "/proc/%d/comm", (int)pid);
+	return usbhost_read(path, comm, sizeof comm) && !strcmp(comm, "usbmuxd\n");
+}
+
+static pid_t iphone_muxd_running(void)
+{
+	char buf[16] = "";
+	pid_t pid;
+
+	if (!usbhost_read(IPHONE_MUXD_PID, buf, sizeof buf)) return 0;
+	pid = (pid_t)atoi(buf);
+	return iphone_muxd_is(pid) ? pid : 0;
+}
+
+static bool iphone_folder(void)
+{
+	if ((mkdir(IPHONE_DIR, 0700) == 0 || errno == EEXIST) && chmod(IPHONE_DIR, 0700) == 0) return true;
+	fprintf(stderr, "usb: an iPhone: no folder for its pairing: %s\n", strerror(errno));
+	return false;
+}
+
+/* This plug's name for phonelink_answer */
+static bool iphone_plug(char *plug, size_t n)
+{
+	char dev[32], path[96], num[16], serial[64] = "";
+
+	if (!iphone_find(dev, sizeof dev)) return false;
+	snprintf(path, sizeof path, "/sys/bus/usb/devices/%s/devnum", dev);
+	if (!usbhost_read(path, num, sizeof num)) return false;
+	snprintf(path, sizeof path, "/sys/bus/usb/devices/%s/serial", dev);
+	usbhost_read(path, serial, sizeof serial);
+	num[strcspn(num, "\n")] = serial[strcspn(serial, "\n")] = '\0';
+	snprintf(plug, n, "%s %s %s", dev, num, serial);
+	return true;
+}
+
+int plat_iphone_answered(void)
+{
+	char plug[128], kept[160];
+
+	if (!iphone_plug(plug, sizeof plug) || !usbhost_read(IPHONE_ANSWER, kept, sizeof kept)) return -1;
+	return phonelink_answer(kept, plug);
+}
+
+void plat_iphone_answer(bool yes)
+{
+	char plug[128];
+	FILE *f;
+
+	if (!iphone_plug(plug, sizeof plug) || !iphone_folder()) return;
+	if (!(f = fopen(IPHONE_ANSWER, "we"))) {
+		fprintf(stderr, "usb: an iPhone: its answer not kept: %s\n", strerror(errno));
+		return;
+	}
+	fprintf(f, "%s\n%s\n", plug, yes ? "yes" : "no");
+	if (fclose(f)) fprintf(stderr, "usb: an iPhone: its answer not kept: %s\n", strerror(errno));
+}
+
+void plat_iphone_pair(bool on)
+{
+	static bool started;      /* for this iPhone: one that ended by itself is not started again */
+	static pid_t ending;      /* told to end: the next one starts once it did, and has the iPhone */
+	pid_t pid = iphone_muxd_running();
+
+	if (!on) {
+		started = false;
+		if (access(IPHONE_ANSWER, F_OK) == 0) unlink(IPHONE_ANSWER);
+		if (!pid) return;
+		kill(pid, SIGTERM);
+		/* it never takes its file out itself, and its number is used again */
+		unlink(IPHONE_MUXD_PID);
+		ending = pid;
+		fprintf(stderr, "usb: the iPhone's pairing done with: usbmuxd ended\n");
+		return;
+	}
+	if (pid || started || !plat_iphone_net() || iphone_muxd_is(ending)) return;
+	ending = 0;
+	started = true;
+	{
+		/* usbmuxd pairs through its own socket, which the library finds by
+		 * the environment */
+		char *argv[] = { "/usr/bin/env", "USBMUXD_SOCKET_ADDRESS=UNIX:" IPHONE_SOCKET, IPHONE_MUXD,
+		                 "--background", "--socket", IPHONE_SOCKET, "--config-dir", IPHONE_KEYS, NULL };
+
+		if (!iphone_folder()) return;
+		fprintf(stderr, "usb: an iPhone: usbmuxd started, for its trust (%d)\n", spawn_capture(argv, NULL, 0, 3));
+	}
 }
 
 /* ...or another ZyperOS handheld, the Link Cable's other end: its gadget's

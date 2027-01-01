@@ -5,7 +5,8 @@
  * the records written. Or for a file that comes to media_meanwhile while the
  * records are written, as File Transfer brings one. media_list_full is a
  * system card with no room for the renames' list, and media_unsynced a card
- * that renames and does not write out. The launcher has no such hook. */
+ * that renames and does not write out. And with
+ * src/coverkeep.c. The launcher has no such hook. */
 #include "../src/artsrc.h"
 #include "../src/card2io.h"
 
@@ -84,3 +85,40 @@ static bool cut_records(const char *folder, const char *name, const art_source *
 #define card2io_list_full cut_list_full
 #define artsrc_records cut_records
 #include "../src/mediafile.c"
+
+/* And the way of one to Pictures, a card of its own with media_two_cards */
+bool media_two_cards;
+#undef card2io_rename
+
+static int cut_move(const char *from, const char *to)
+{
+	if (step()) return -1;
+	if (media_two_cards && strstr(from, ".kept")) {
+		errno = EXDEV;
+		return -1;
+	}
+	return card2io_rename(from, to);
+}
+
+static bool cut_copy(const char *from, const char *to)
+{
+	FILE *f;
+
+	/* Half of it there, then nothing more */
+	if (media_cut == 1 && (f = fopen(to, "wb"))) {
+		fputs("ha", f);
+		fclose(f);
+	}
+	return !step() && card2io_copy(from, to);
+}
+
+static int cut_unlink(const char *path)
+{
+	if (strstr(path, ".kept") && step()) return -1;
+	return card2io_unlink(path);
+}
+
+#define card2io_rename cut_move
+#define card2io_copy cut_copy
+#define card2io_unlink cut_unlink
+#include "../src/coverkeep.c"

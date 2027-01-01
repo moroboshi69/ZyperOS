@@ -12,6 +12,7 @@
  * clamshell, measured from published photos until a unit is measured. */
 #include "profile.h"
 #include "pwron_chips.h"
+#include "try_rec.h"
 #include "rg35xxsp_input.h"
 #include "rg35xxsp_gpio.h"
 
@@ -69,6 +70,7 @@ const device_profile device_profile_rg35xxsp = {
 		.panel_w = 640, .panel_h = 480, .turn = 0,
 		.active_w_mm = 70.0f, .active_h_mm = 52.5f,
 		.aspect_w = 4, .aspect_h = 3,
+		.separate_kms = true, /* display engine and Panfrost register independently */
 		.still = true,
 	},
 	.chords = {
@@ -94,9 +96,13 @@ const device_profile device_profile_rg35xxsp = {
 	.gpu_frames = true,
 	.coreopts = dev_coreopts_rg35xxsp,
 	.speaker_mono = true,   /* one speaker */
+	/* Its device file cuts nothing for a TV yet (src/device/rg35xxsp.c) */
+	.speaker_quiet = SPEAKER_QUIET_NOT_PROVEN,
 	.fn_switch = false,     /* no side switch */
-	/* Two card slots on the SP; the second (TF2) is not read yet */
-	.card_slots = 1,
+	/* Two card slots on the SP; TF2 holds games beside the system card
+	 * (board/rg35xxsp's /etc/default/cardslot) */
+	.card_slots = 2,
+	.slot2_name = "TF2",
 	.gpio = RG35XXSP_GPIO,
 	.n_gpio = (int)(sizeof RG35XXSP_GPIO / sizeof RG35XXSP_GPIO[0]),
 	/* The port's 5 V: a GPIO 5 V switch (PI16) off the AXP717's boost,
@@ -104,22 +110,34 @@ const device_profile device_profile_rg35xxsp = {
 	.usb_5v = "usb0-vbus",
 	/* The joypad's motor is on PWM channel 2 and the pad is its
 	 * FF_RUMBLE device (plastron's dts: pwms "enable"; the kernel builds
-	 * the single-ADC joypad driver): false until a unit has felt the
-	 * buzz. */
-	.rumble = false,
-	.player2 = false,       /* not built or tried on it */
+	 * the single-ADC joypad driver). Nobody has felt it on a unit yet */
+	.rumble = true,
+	/* NES Player 2 on its own radio's hotspot (hostapd on its RTL8821CS, the
+	 * network Wi-Fi File Transfer makes) and on the USB cable to a computer,
+	 * with p2d in its payload. No unit has played it yet
+	 * (docs/devices/rg35xxsp.md, "Player 2 and the Link Cable") */
+	.player2 = true,
+	/* The Link Cable over its own Wi-Fi, the same hotspot as Player 2's.
+	 * Not on the USB cable: usbrole never makes its port the host
+	 * (board/rg35xxsp's /etc/default/usbrole, ROLE=device) */
+	.link_wifi = true,
+	.link_cable = false,
 	/* Its USB-C is the port to a computer and its charger; the Wi-Fi radio
 	 * is built in, so no adapter shares the port and nothing is unplugged
 	 * for the cable (the Pixel 2's and R36S's shared port is not this) */
 	.usb_shared_port = false,
-	/* This kernel has no gamma table: mainline sun4i-drm has no DRM
-	 * GAMMA_LUT and does not build the sunxi node (/dev/disp), so the
-	 * Screen Colors and Night Mode rows would offer controls that do
-	 * nothing. */
-	.screen_colors = false,
+	/* The LCD timing controller's gamma table (kernel patch 0164), not
+	 * seen on a unit yet */
+	.screen_colors = true,
 	.wifi = DEV_WIFI_BUILTIN,
 	.pwron = &PWRON_AXP717,
 	.thermal_zones = rg35xxsp_zones,
 	/* None until a real SP's cutoff is measured: the level's rule alone */
 	.batt_empty_mv = 0,
+	.rec_systems = try_rec,
+	/* A clamshell: the switch (gpio-keys-lid, PE7), and the sleep behind it.
+	 * Its owners' tests of it are in docs/devices/rg35xxsp.md. A file named
+	 * lid-off.txt on the card turns the sleep off (sd/rg35xxsp/device.sh). */
+	.lid = DEV_LID_SLEEPS,
+	.lid_off_s = 5 * 60,
 };

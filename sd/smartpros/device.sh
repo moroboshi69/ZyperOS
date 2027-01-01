@@ -12,7 +12,7 @@
 # keeps a remembered headset connected and tells ZyperOS where the sound can
 # go. Ports run as on the Pixel 2, on its DRM display: PortMaster's files,
 # portkeys, the loading screen held, and a port's picture turned onto its
-# panel. What it does not have yet: Flash Drive.
+# panel.
 
 export USERDATA_PATH=$SDCARD/.userdata/smartpros
 export SDL_VIDEODRIVER=kmsdrm SDL_RENDER_DRIVER=opengles2
@@ -32,6 +32,14 @@ HAS_PORTMASTER=1   # its files in this payload (ZyperOS/portmaster, src/device/s
 HAS_PORTKEYS=1     # portkeys in this payload: its keys, POWER and MENU over a port (tools/pkdev_smartpros.c)
 HAS_PORT_STILL=1   # plastron's DRM splash holds the loading screen (--still), as on the Pixel 2
 HAS_PORT_TURN=1    # its 720x1280 panel is mounted turned: plastron's SDL2 turns a port's frames onto it
+HAS_USBDRIVE=1     # Flash Drive: the image's usbdrive, with its facts (plastron's board/smartpros/usbdrive.h)
+HAS_APPS=1         # apps from the Apps shelf: zyrun and zyapp in its image, the system call filter in its kernel
+# The level its apps need its kernel to state (src/zyrun.h, "What a kernel
+# states about apps"). Raised with plastron's board/smartpros/linux/apps-level,
+# in one change.
+APPS_KERNEL=1
+# Every app of the store opens here, in a release too (launch.sh's apps_open)
+APPS_OPEN=1
 # Your PICO-8 (ZyperOS/pico8/PICO-8.sh): its panel off the DRM display, as on
 # the Pixel 2, and sppad's pad as SDL knows it (BUS_VIRTUAL, "Smart Pro S
 # Gamepad", its CRC-16 9969), the d-pad's four from SDL's button 11
@@ -60,6 +68,19 @@ bt_on() {
 	command -v bt_write_asoundrc > /dev/null && bt_write_asoundrc
 	sleep 3          # let both profiles register with BlueZ before any connect
 	command -v bt_reconnect > /dev/null && bt_reconnect
+}
+
+# What the memory runs with, and what the boot loader's search found on this
+# unit (U-Boot patch 0006, docs/devices/smartpros.md): each byte lane's window
+# of delays that work, the configured one and the one in use
+device_log() {
+	d=${DRAM_NODE:-/proc/device-tree/dram}
+	[ -r "$d/zyperos,dx-tune" ] || return 0
+	cell() { od -An -tx1 "$d/$1" | tr -d ' \n'; }
+	{
+		echo "smartpros: memory at $(printf %d "0x$(cell dram_clk)") MHz, dram_tpr11 0x$(cell dram_tpr11), dram_tpr12 0x$(cell dram_tpr12)"
+		echo "smartpros: memory delays $(tr -d '\0' < "$d/zyperos,dx-tune")"
+	} >> "$LOG"
 }
 
 # The headsets' ALSA config and the reconnect loop, bt-alsa.sh's, which
@@ -92,4 +113,14 @@ device_resident() {
 # And the radios at all only when one of them was left on (boot.env)
 device_radios() {
 	{ [ "$WIFI" = 1 ] || [ "$BLUETOOTH" = 1 ]; } && radios_after_splash
+}
+
+# Once the home has stood for ten seconds with no game running, or as a
+# launcher ends that drew no home (launch.sh, late_no_home): the closed files
+# read whole, which the start leaves out (plastron's init.d/smartpros, closed_read:
+# a bad one stops ZyperOS and says so, as at the start, once the launcher
+# answers that nothing runs). At the lowest priority, and with nothing of the
+# card held open, the log neither: USB Drive may want the card meanwhile.
+device_late() {
+	nice -n 19 /etc/init.d/smartpros closed < /dev/null > /dev/null 2>&1
 }

@@ -1,6 +1,6 @@
 {
  "R36H Pro Max Custom Firmware: ZyperOS on the HL-R45H-V22": "R36H Pro Max 第三方固件：HL-R45H-V22 上的 ZyperOS",
- "ZyperOS 1.1.3 runs on the R36H Pro Max, board HL-R45H-V22: its 4.2 in 1024x768 screen, its own Wi-Fi, how to install it, and what works.": "ZyperOS 1.1.3 可在 R36H Pro Max（主板 HL-R45H-V22）上运行：4.2 英寸 1024x768 屏幕、内置 Wi-Fi、安装方法，以及哪些功能可用。",
+ "From version 1.1.3, ZyperOS runs on the R36H Pro Max, board HL-R45H-V22: its 4.2 in 1024x768 screen, its own Wi-Fi, how to install it, and what works.": "从 1.1.3 版本起，ZyperOS 可在 R36H Pro Max（主板 HL-R45H-V22）上运行：4.2 英寸 1024x768 屏幕、内置 Wi-Fi、安装方法，以及哪些功能可用。",
  "The R36H Pro Max on the R36S's card: its 1024x768 screen and its own Wi-Fi.": "使用 R36S 存储卡的 R36H Pro Max：1024x768 屏幕和内置 Wi-Fi。",
  "R36H Pro Max": "R36H Pro Max",
  "The R36H Pro Max is a landscape handheld with the R36S's chip, a 4.2 in 1024x768 screen, two sticks, an FN key and Wi-Fi built in. From 1.1.3 the R36S's card runs it as a handheld of its own: About ZyperOS says R36H Pro Max, the tutorial and the Controls tab draw it, and FN is MENU. In ZyperOS Installer pick R36S, then <strong>HL-R45H-V22</strong> at the Board step.": "R36H Pro Max 是一款横版掌机，采用与 R36S 相同的芯片，配有 4.2 英寸 1024x768 屏幕、两个摇杆、FN 键和内置 Wi-Fi。从 1.1.3 起，R36S 的存储卡会把它当作独立的机型运行：关于 ZyperOS 显示 R36H Pro Max，教程和控制标签页会画出它的样子，FN 就是 MENU。在 ZyperOS Installer 中选择 R36S，然后在 Board 步骤选择 <strong>HL-R45H-V22</strong>。",

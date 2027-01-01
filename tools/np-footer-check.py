@@ -36,8 +36,8 @@ def ink_cols(im, box, tol=60):
 
 def main():
     r = subprocess.run([sys.executable, str(ROOT / 'tools/readme-shots.py'), '--no-page', '--out', str(OUT), *NAMES],
-                       cwd=ROOT, capture_output=True, text=True)
-    assert r.returncode == 0, r.stderr[-1500:] + r.stdout[-1500:]
+                       cwd=ROOT, stderr=subprocess.PIPE, text=True)   # it says each shot as it takes it
+    assert r.returncode == 0, r.stderr[-3000:]
     def img(theme, name):
         return Image.open(OUT / theme / f'{name}.png').convert('RGB')
 

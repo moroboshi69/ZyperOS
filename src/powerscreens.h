@@ -46,6 +46,7 @@ bool lowbatt_gate(app *a);
 /* One frame of the charging screen */
 void chg_draw(app *a, unsigned now, float dim, float k);
 /* A start the charger made: true when POWER held goes on with it */
+bool charge_boot(void);   /* this start is a charger's */
 bool charge_boot_gate(app *a);
 /* At a power-off: the charging screen in place of black, on the charger */
 bool charge_instead(app *a);
@@ -54,5 +55,8 @@ bool charge_instead(app *a);
  * `busy` holds that back, a job behind the dark. */
 void charge_dark_began(void);
 bool charge_dark_over(app *a, bool busy);
+/* The same ten minutes under the screensaver, counted from charge_dark_began
+ * too: its charge is over, and it need not go on */
+bool charge_home_full(void);
 
 #endif

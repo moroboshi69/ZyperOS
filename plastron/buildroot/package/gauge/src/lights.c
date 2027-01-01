@@ -708,6 +708,7 @@ int lights_one(const struct lights_cfg *c, struct lights_state *s, long now, int
 {
 	/* L_DARK while no part has anything to say */
 	int red = L_DARK, w = IDLE_MS, previewing = 0;
+	const int off = s->dark && c->one_goes_dark;
 
 	/* On the cable: red while it charges, green when full or held */
 	if (s->known && s->plugged && c->bar)
@@ -735,6 +736,13 @@ int lights_one(const struct lights_cfg *c, struct lights_state *s, long now, int
 		}
 	}
 
+	/* Dark, where this light can be: as the four lights', nothing of that
+	 * shows or wakes the gauge, and the low red below neither */
+	if (off) {
+		red = L_DARK;
+		w = IDLE_MS;
+	}
+
 	/* MENU > Side Lights' preview over all of that */
 	if (s->pv_part != PV_NONE) {
 		if (now - s->pv_last >= PREVIEW_HOLD_MS) {
@@ -751,12 +759,12 @@ int lights_one(const struct lights_cfg *c, struct lights_state *s, long now, int
 	s->asked_at = -1;   /* L2+R2: not offered on one light */
 
 	/* The low battery's red flash through everything but the preview */
-	if (low_red(c, s, now, &w) && !previewing)
+	if (!off && low_red(c, s, now, &w) && !previewing)
 		red = L_RED;
 
 	*wait = w;
 	if (red == L_DARK) {
-		if (c->one_off)
+		if (c->one_off || off)
 			return L_DARK;
 		red = 0;
 	}
@@ -764,7 +772,12 @@ int lights_one(const struct lights_cfg *c, struct lights_state *s, long now, int
 	return c->one_red ? red ^ L_RED : red;
 }
 
-int lights_one_rest(const struct lights_cfg *c) { return c->one_off ? L_DARK : c->one_red ? L_RED : 0; }
+int lights_one_rest(const struct lights_cfg *c, const struct lights_state *s)
+{
+	if (c->one_off || (s->dark && c->one_goes_dark))
+		return L_DARK;
+	return c->one_red ? L_RED : 0;
+}
 
 void lights_one_leds(int bits, int off, int alone, int *red, int *other)
 {

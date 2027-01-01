@@ -60,9 +60,9 @@ static bool read_bar(const char *s, size_t n, ds_theme *bar)
 	return true;
 }
 
-int themefile_read_bar(const char *path, ds_theme *bar)
+int themefile_read_look(const char *path, ds_theme *bar, bool *square)
 {
-	/* A word, and the bar's line under it, is under seventy bytes. A file
+	/* A word, the bar's line under it and the corners', is under seventy bytes. A file
 	 * as long as this is not ours, and is not read further to find out: it
 	 * is the default, which is also what makes the read one syscall, on
 	 * every key press of a program that has no time to spare for a file. */
@@ -71,6 +71,7 @@ int themefile_read_bar(const char *path, ds_theme *bar)
 	int fd, theme = DS_LIGHT;
 
 	if (bar) *bar = DS_THEME[DS_LIGHT];
+	if (square) *square = false;
 	if (!path) return DS_LIGHT;
 	/* O_NONBLOCK: a FIFO left at this name makes a plain open wait for a
 	 * writer that may never come, on the key press that asked. With it the
@@ -80,6 +81,18 @@ int themefile_read_bar(const char *path, ds_theme *bar)
 	n = read(fd, buf, sizeof buf);
 	close(fd);
 	if (n <= 0 || n >= (ssize_t)sizeof buf) return DS_LIGHT;
+
+	/* The last line, when it is the corners', is taken off first */
+	{
+		ssize_t end = n, at;
+
+		while (end && isspace((unsigned char)buf[end - 1])) end--;
+		for (at = end; at && buf[at - 1] != '\n'; at--) {}
+		if (at && is_word(buf + at, (size_t)(end - at), "square")) {
+			if (square) *square = true;
+			n = at;
+		}
+	}
 
 	/* The bar's line, when there is one, starts with "bar" at the start of
 	 * a line; the word is everything before it, read as it always was. A
@@ -107,6 +120,11 @@ int themefile_read_bar(const char *path, ds_theme *bar)
 	return theme;
 }
 
+int themefile_read_bar(const char *path, ds_theme *bar)
+{
+	return themefile_read_look(path, bar, NULL);
+}
+
 int themefile_read(const char *path)
 {
 	return themefile_read_bar(path, NULL);
@@ -118,6 +136,11 @@ bool themefile_write(const char *path, int theme)
 }
 
 bool themefile_write_bar(const char *path, int theme, const ds_theme *bar)
+{
+	return themefile_write_look(path, theme, bar, false);
+}
+
+bool themefile_write_look(const char *path, int theme, const ds_theme *bar, bool square)
 {
 	char text[96];
 	char tmp[1024];
@@ -131,12 +154,13 @@ bool themefile_write_bar(const char *path, int theme, const ds_theme *bar)
 		                      bar->light, bar->ink };
 
 		snprintf(text, sizeof text,
-		         "%s\nbar %02x%02x%02x %02x%02x%02x %02x%02x%02x %02x%02x%02x %02x%02x%02x %02x%02x%02x\n",
+		         "%s\nbar %02x%02x%02x %02x%02x%02x %02x%02x%02x %02x%02x%02x %02x%02x%02x %02x%02x%02x\n%s",
 		         theme == DS_DARK ? "dark" : "light",
 		         c[0].r, c[0].g, c[0].b, c[1].r, c[1].g, c[1].b, c[2].r, c[2].g, c[2].b,
-		         c[3].r, c[3].g, c[3].b, c[4].r, c[4].g, c[4].b, c[5].r, c[5].g, c[5].b);
+		         c[3].r, c[3].g, c[3].b, c[4].r, c[4].g, c[4].b, c[5].r, c[5].g, c[5].b,
+		         square ? "square\n" : "");
 	} else {
-		snprintf(text, sizeof text, "%s\n", theme == DS_DARK ? "dark" : "light");
+		snprintf(text, sizeof text, "%s\n%s", theme == DS_DARK ? "dark" : "light", square ? "square\n" : "");
 	}
 	if (!path) { errno = EINVAL; return false; }
 	if (snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp) {

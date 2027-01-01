@@ -17,6 +17,7 @@ beforeEach(async () => {
     if (u.includes("challenges.cloudflare.com/turnstile")) return Response.json({ success: true });
     let m = u.match(/\/compare\/(\w+)\.\.\.([^?]+)\?per_page=1&page=2$/);
     if (m) { compares++; return Response.json({ status: (contains[decodeURIComponent(m[2])] || []).includes(m[1]) ? "ahead" : "diverged" }); }
+    if (/\/pulls\/\d+$/.test(u)) return new Response("", { status: 404 });
     if (u.includes("/releases")) return Response.json(releases);
     if (u === "https://discord.com/api/v10/users/@me/channels") return Response.json({ id: "dm" });
     if (u === "https://discord.com/api/v10/channels/dm/messages") { dms.push(JSON.parse(init.body).content); return Response.json({}); }

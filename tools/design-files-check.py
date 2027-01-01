@@ -30,8 +30,17 @@ KINDS = {".png", ".svg", ".webp", ".jpg", ".jpeg", ".gif", ".ico", ".icns",
 # Of those, the kinds that live in design/ alone
 ONLY_HERE = {".ttf", ".otf", ".woff", ".woff2", ".glb", ".gltf", ".wav"}
 
+# An app's pack is built from the app's own folder and from nothing beside it
+# (the catalog takes that folder alone, with no network), so a typeface that
+# only the app draws with is in its folder. The system never draws with it.
+BOOKS = "the typeface of a book's page in Books, no part of the system's design"
+
 # path: why it may be where it is
 ALLOWED = {
+    "apps/reader/data/faces/Literata-Bold.ttf": BOOKS,
+    "apps/reader/data/faces/Literata-BoldItalic.ttf": BOOKS,
+    "apps/reader/data/faces/Literata-Italic.ttf": BOOKS,
+    "apps/reader/data/faces/Literata-Regular.ttf": BOOKS,
 }
 
 

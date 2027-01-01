@@ -36,6 +36,12 @@ whose folders cannot be read: Cannot Be Read then Repair, last in either
 order; one whose check found errors: Repair alone, last; a sound card:
 neither.
 
+Apps, only where the image starts them ("apps" in the has line): a row of
+the card among the others by the order; its page the stand-in apps in each
+of X's orders, Last Played too (an app's play is kept as a game's), with
+Other Files last. On an image that starts no apps the card has no such
+row, and Apps' page asked for is the card's.
+
 src/storage.c's own orders and the media rows' bytes are held by
 tools/storage-check.c; this is that they reach the page. Needs the host
 build (SDL2), and skips cleanly without it.
@@ -67,6 +73,10 @@ BOOKS_BY_SIZE = ["Pride and Prejudice", "The Time Machine"]
 CARD2_TOP = ["Use for Games", "Use for PortMaster", "Eject", "Games on Both Cards"]
 CARD2_BY_SIZE = ["PlayStation", "PSP", "Dreamcast", "Nintendo DS", "Nintendo 64", "SNES", "Other",
                  "Game Boy Advance"]
+# The stand-in card's apps (FIX_APPS): by size, and by when each was played
+# last (Block Drop, then Page Turner, then the rest by size)
+APPS_BY_SIZE = ["Moss Quest", "Page Turner", "Block Drop", "Lap Timer", "Dice Tray", "Other Files"]
+APPS_BY_LAST = ["Block Drop", "Page Turner", "Moss Quest", "Lap Timer", "Dice Tray", "Other Files"]
 
 
 def az(names):
@@ -106,6 +116,9 @@ def main():
         with_cardslot.write_text("has cardslot\n")
         without = Path(t) / "system-without"
         without.write_text("has usbdrive hostapd\n")
+        # ...and starts apps, or not ("apps" there, src/apps_screen.h)
+        with_apps = Path(t) / "system-apps"
+        with_apps.write_text("has cardslot apps\n")
 
         def rows(theme, page, order, *more, system=with_cardslot):
             out = Path(t) / ("%s-%s-%s%s-%s.png" % (page, order, theme, "".join(more), system.name))
@@ -209,9 +222,49 @@ def main():
             said, names = rows(theme, "card2-checked", "size", "--device", "r36s")
             if names is not None and (names[-1:] != ["Repair"] or "Cannot Be Read" in names):
                 fail("%s/card2-checked: not Repair alone, last: %s" % (theme, names))
+            # A card that read well and that the kernel made read-only since
+            said, names = rows(theme, "card2-read-only", "size", "--device", "r36s")
+            if names is not None and (names[-1:] != ["Repair"] or "Cannot Be Read" in names):
+                fail("%s/card2-read-only: not Repair alone, last: %s" % (theme, names))
             said, names = rows(theme, "card2", "size", "--device", "r36s")
             if names is not None and ("Cannot Be Read" in names or "Repair" in names):
                 fail("%s/card2: Cannot Be Read or Repair on a sound card: %s" % (theme, names))
+
+            # Apps, where the image starts them: a row of the card by the
+            # order, and its page
+            for order in ("size", "az", "last"):
+                said, names = rows(theme, "main", order, system=with_apps)
+                said, plain = rows(theme, "main", order)
+                if names is None or plain is None:
+                    continue
+                if "Apps" in plain:
+                    fail("%s/main/%s: Apps is a row on an image that starts no apps: %s" % (theme, order, plain))
+                if names.count("Apps") != 1 or [n for n in names if n != "Apps"] != plain:
+                    fail("%s/main/%s, an image with apps: not the list with Apps in it once: %s" % (theme, order, names))
+                rest = names[len(RECS):]
+                if order == "size" and rest[-1:] != ["Apps"]:
+                    fail("%s/main/size, an image with apps: Apps (74 MB) is not its smallest row: %s" % (theme, rest[-3:]))
+                if order == "az" and not az(rest):
+                    fail("%s/main/az, an image with apps: not A to Z: %s" % (theme, rest))
+            for order, label, want in (("size", "Size", APPS_BY_SIZE), ("last", "Last Played", APPS_BY_LAST),
+                                       ("az", "A to Z", None)):
+                said, names = rows(theme, "apps", order, system=with_apps)
+                if names is None:
+                    continue
+                if said != label:
+                    fail("%s/apps/%s: the hint says %r, not %r" % (theme, order, said, label))
+                if want and names != want:
+                    fail("%s/apps/%s: %s" % (theme, order, names))
+                if not want and (names[-1:] != ["Other Files"] or not az(names[:-1]) or
+                                 sorted(names) != sorted(APPS_BY_SIZE)):
+                    fail("%s/apps/az: not A to Z with Other Files last: %s" % (theme, names))
+            said, names = rows(theme, "apps-remove", "size", system=with_apps)
+            if names is not None and names != APPS_BY_SIZE:
+                fail("%s/apps-remove: Remove App's question is not over Apps' page: %s" % (theme, names))
+            said, names = rows(theme, "apps", "size")
+            said, plain = rows(theme, "main", "size")
+            if names is not None and plain is not None and names != plain:
+                fail("%s/apps, an image that starts no apps: not the card's page: %s" % (theme, names[:4]))
 
         print("MENU > System's Storage row: both cards' room left with a second card in")
 
@@ -251,8 +304,8 @@ def main():
         print("storage-pages: %d FAILED" % fails)
         return 1
     print("ok: every Storage list is in X's order, the media pages list their albums, films and books,\n"
-          "the second card's tab its own rows first, MENU's row both cards' room, and nothing is cut,\n"
-          "in both themes")
+          "the second card's tab its own rows first, Apps a row and a page only where the image starts apps,\n"
+          "MENU's row both cards' room, and nothing is cut, in both themes")
     return 0
 
 

@@ -56,6 +56,8 @@ void stats_begin(const char *tag, const char *file, unsigned now_ms);
 
 /* From the game tick. Writes at most one unsynced row, and usually nothing. */
 void stats_tick(unsigned now_ms);
+/* `ms` of the session were not played: the lid was shut over the game */
+void stats_away(unsigned ms);
 
 /* EXIT. The one write that is synced, on the path where the player is already
  * waiting for the shelf rather than for a game. `reason` is Diatom's own EXIT
@@ -149,6 +151,9 @@ long stats_window_start(stats_window w, long now);
  * Returns the number of rows. Cheap enough to call on every view change: it
  * is one pass over the session rows, and there are hundreds, not millions. */
 int  stats_summarize(stats_window w, bool by_system, long now);
+/* The same, once while stats_hold is on: sort_all asks for every shelf */
+int  stats_summarize_once(stats_window w, bool by_system, long now);
+void stats_hold(bool on);
 
 /* tag is the system, and file is the ROM - empty when the rows were folded
  * by system, because a system is not one file. */
@@ -172,9 +177,10 @@ bool stats_lookup(const char *tag, const char *file,
                   long *seconds, long *last);
 
 /* The games started last, newest first: each game once, by when it was last
- * started, up to `max` of them into `out`. Walks the session rows themselves
- * rather than a summary, so a card with more than STATS_MAX games played
- * still has its newest ones. For the home's Recents (src/shelfbuild.c).
+ * started, up to `max` of them into `out`; fewer asked are the first of
+ * more. Walks the session rows themselves rather than a summary, so a card
+ * with more than STATS_MAX games played still has its newest ones, from the
+ * newest back and no further than it takes. For the home's Recents (src/shelfbuild.c).
  * Returns how many. */
 typedef struct {
 	char tag[STATS_TAG_MAX];
@@ -197,8 +203,7 @@ void stats_format(long seconds, char *out, size_t n);
 /* "3h ago", "2d ago", "today", "never". `out` takes at least 16 bytes. */
 void stats_ago(long then, long now, char *out, size_t n);
 
-/* When, as the Screenshots shelf says when a shot was taken (DESIGN.md
- * 11.68) and Recents when a game was last played (11.48): stats_ago's words,
+/* When, as Recents says when a game was last played (DESIGN.md 11.48): stats_ago's words,
  * and for today and yesterday the clock as MENU > Clock has it ("today
  * 21:40", "yesterday 9:05 PM", "3d ago"). `out` takes at least 32 bytes. */
 void stats_when(long then, long now, bool clock24, char *out, size_t n);

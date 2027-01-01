@@ -1,0 +1,171 @@
+ParallelN64 334998e, after the joined-draws patch. On RK3326 with
+Panfrost, avoid uploading a small texture before a draw needs it.
+Keep a bounded private copy until use, deletion or a context reset.
+Other paths and formats use the existing immediate upload.
+
+--- a/glide2gl/src/Glitch64/geometry.c
++++ b/glide2gl/src/Glitch64/geometry.c
+@@ -139,6 +139,7 @@
+
+    /* avoid infinite loop in sgl*BindBuffer */
+    vbuf_drawing = true;
++   bgl_upload_bound();
+
+    if (vbuf_vbo)
+    {
+@@ -409,6 +410,87 @@
+    return bgl_state != 0;
+ }
+
++/* Every entry belongs to one newly generated texture. Glide64 can replace a
++ * whole series of tiles before drawing with any of them. Copy their small
++ * images now and allocate driver storage on the first draw that uses them. */
++#define BGL_IMAGE_CAP (4u * 1024u * 1024u)
++typedef struct {
++   GLint internal;
++   GLsizei w,h;
++   GLenum fmt,type;
++   size_t cost;
++   unsigned char pixels[];
++} bgl_image;
++static bgl_image *bgl_images[BGL_TEXS];
++static size_t bgl_bytes;
++
++static void bgl_drop_image(GLuint id)
++{
++   if (id < BGL_TEXS && bgl_images[id]) {
++      bgl_bytes -= bgl_images[id]->cost;
++      free(bgl_images[id]);
++      bgl_images[id] = NULL;
++   }
++}
++static void bgl_clear_images(void)
++{
++   unsigned i;
++   for (i = 1; bgl_bytes && i < BGL_TEXS; i++)
++      bgl_drop_image(i);
++}
++bool bgl_hold_image(GLuint id, GLint internal, GLsizei w, GLsizei h,
++                    GLenum fmt, GLenum type, const void *pixels)
++{
++   unsigned bpp;
++   size_t cost;
++   bgl_image *image;
++
++   if (!id || id >= BGL_TEXS || !bgl_on()) return false;
++   bgl_drop_image(id);
++   /* Ordinary tightly packed rows only, independent of unpack alignment.
++    * The plugin has no unpack buffer and uses the default row length. */
++   if (!pixels || w <= 0 || w > 256 || h <= 0 || h > 256 ||
++       (w & 3) || w*h > 4096 || internal != (GLint)fmt) return false;
++   if ((fmt == GL_RGBA || fmt == 0x80e1 /* BGRA_EXT */) && type == GL_UNSIGNED_BYTE)
++      bpp=4;
++   else if ((fmt == GL_LUMINANCE_ALPHA && type == GL_UNSIGNED_BYTE) ||
++            (fmt == GL_RGBA && type == GL_UNSIGNED_SHORT_5_5_5_1))
++      bpp=2;
++   else return false;
++   cost = sizeof(*image) + (size_t)w*h*bpp;
++   if (cost > BGL_IMAGE_CAP - bgl_bytes) return false;
++   image = (bgl_image*)malloc(cost);
++   if (!image) return false;
++   image->cost=cost; image->w=w; image->h=h;
++   image->internal=internal; image->fmt=fmt; image->type=type;
++   memcpy(image->pixels,pixels,cost-sizeof(*image));
++   bgl_images[id]=image;
++   bgl_bytes+=cost;
++   return true;
++}
++
++void bgl_upload_bound(void)
++{
++   unsigned u;
++   GLenum unit;
++   if (!bgl_bytes) return;
++   unit = bgl_app.unit_set ? bgl_app.unit : GL_TEXTURE0;
++   for (u=0;u<2;u++) {
++      GLuint id = bgl_app.tex[u];
++      bgl_image *p;
++      if (!bgl_app.tex_set[u] || !id || id>=BGL_TEXS) continue;
++      p=bgl_images[id];
++      if (!p) continue;
++      if (unit!=GL_TEXTURE0+u) {
++         unit=GL_TEXTURE0+u;
++         glActiveTexture(unit);
++      }
++      glTexImage2D(GL_TEXTURE_2D,0,p->internal,p->w,p->h,0,p->fmt,p->type,p->pixels);
++      bgl_drop_image(id);
++   }
++   if (bgl_app.unit_set && bgl_app.unit!=unit) glActiveTexture(bgl_app.unit);
++}
++
+ /* GL's own context state is not known any more (a new frame: the frontend
+  * drew in between); what program and texture objects hold is still known */
+ static void bgl_forget_context(void)
+@@ -422,6 +504,7 @@
+  * the viewport once, before init_geometry, and never again. */
+ static void bgl_reset(void)
+ {
++   bgl_clear_images();
+    memset(bgl_prog, 0, sizeof(bgl_prog));
+    memset(bgl_tex, -1, sizeof(bgl_tex));
+    bgl_des.prog_set   = 0;
+@@ -810,6 +893,7 @@
+    GLsizei i;
+
+    glGenTextures(n, t);
++   for (i = 0; i < n; i++) bgl_drop_image(t[i]);
+    for (i = 0; i < n; i++)
+       if (t[i] < BGL_TEXS)
+          memset(&bgl_tex[t[i]], -1, sizeof(bgl_texture));
+@@ -822,6 +906,7 @@
+
+    bgl_sync();
+    glDeleteTextures(n, t);
++   for (i = 0; i < n; i++) bgl_drop_image(t[i]);
+    for (i = 0; i < n; i++)
+    {
+       if (t[i] < BGL_TEXS)
+--- a/glide2gl/src/Glitch64/gl_batch.h
++++ b/glide2gl/src/Glitch64/gl_batch.h
+@@ -15,6 +15,8 @@
+ #define GL_BATCH_H
+
+ void bgl_sync(void);
++void bgl_upload_bound(void);
++bool bgl_hold_image(GLuint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *);
+ void bgl_UseProgram(GLuint program);
+ void bgl_Uniform1i(GLint loc, GLint v);
+ void bgl_Uniform1f(GLint loc, GLfloat v);
+@@ -86,11 +88,11 @@
+ #define glDeleteProgram bgl_DeleteProgram
+ /* at once, after what is batched */
+ #undef glDrawArrays
+-#define glDrawArrays (bgl_sync(), rglDrawArrays)
++#define glDrawArrays (bgl_sync(), bgl_upload_bound(), rglDrawArrays)
+ #undef glClear
+ #define glClear (bgl_sync(), rglClear)
+ #undef glTexSubImage2D
+-#define glTexSubImage2D (bgl_sync(), rglTexSubImage2D)
++#define glTexSubImage2D (bgl_sync(), bgl_upload_bound(), rglTexSubImage2D)
+ #undef glVertexAttribPointer
+ #define glVertexAttribPointer (bgl_sync(), rglVertexAttribPointer)
+ #undef glEnableVertexAttribArray
+--- a/glide2gl/src/Glitch64/glitch64_textures.c
++++ b/glide2gl/src/Glitch64/glitch64_textures.c
+@@ -385,10 +385,13 @@
+    remove_tex(startAddress+1, startAddress+1+(width * height * factor));
+
+    add_tex(startAddress+1);
+-   glBindTexture(GL_TEXTURE_2D, get_tex_id(startAddress+1));
+-
+-   glTexImage2D(GL_TEXTURE_2D, 0, gltexfmt, width, height, 0, glpixfmt, glpackfmt, info->data);
++   {
++      GLuint id = get_tex_id(startAddress+1);
++      glBindTexture(GL_TEXTURE_2D, id);
++      if (!bgl_hold_image(id, gltexfmt, width, height, glpixfmt, glpackfmt, info->data))
++         glTexImage2D(GL_TEXTURE_2D, 0, gltexfmt, width, height, 0, glpixfmt, glpackfmt, info->data);
++   }
+    info->width = width;
+    info->height = height;
+
+ grtexsource:

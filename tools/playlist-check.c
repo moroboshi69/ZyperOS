@@ -372,6 +372,48 @@ static void kept(const char *card)
 		free(text);
 		free(back);
 	}
+	/* A list's songs by their paths with no walk: each at its place, a song that is not in
+	 * it nowhere, and the table made again after the list changed */
+	{
+		pl_index x = { 0 };
+		char name[64];
+
+		for (i = 0; i < 3000; i++) {
+			snprintf(name, sizeof name, "Music/A/%04d.mp3", (i * 7) % 3000);
+			CHECK(pl_add(&l, name), "song %d of three thousand", i);
+		}
+		CHECK(pl_index_make(&x, &l), "the table of a list");
+		for (i = 0; i < l.n; i++)
+			if (pl_index_find(&x, &l, l.songs[i]) != i) break;
+		CHECK(i == l.n, "song %d is not found at its place", i);
+		CHECK(pl_index_find(&x, &l, "Music/A/3000.mp3") == -1 && pl_index_find(&x, &l, "") == -1 &&
+		      pl_index_find(&x, &l, NULL) == -1, "a song that is not in the list was found");
+		CHECK(pl_remove(&l, 0) && pl_index_make(&x, &l) && pl_index_find(&x, &l, "Music/A/0000.mp3") == -1 &&
+		      pl_index_find(&x, &l, l.songs[0]) == 0 && pl_index_find(&x, &l, l.songs[l.n - 1]) == l.n - 1,
+		      "the table made again after a song left");
+		pl_index_free(&x);
+		CHECK(pl_index_find(&x, &l, l.songs[0]) == -1, "a freed table finds a song");
+		pl_free(&l);
+		CHECK(pl_index_make(&x, &l) && pl_index_find(&x, &l, "Music/A/0001.mp3") == -1, "the table of a list of no songs");
+		pl_index_free(&x);
+	}
+	/* A file with the same song many times among five thousand: each in the list once */
+	{
+		const size_t cap = 10000 * 24 + 64;
+		char *text = malloc(cap);
+		size_t len = 0;
+
+		if (text) {
+			len += (size_t)snprintf(text + len, cap - len, "#EXTM3U\n");
+			for (i = 0; i < 10000; i++) len += (size_t)snprintf(text + len, cap - len, "../Twice/%04d.mp3\n", i % 5000);
+			put(card, "Twice.m3u8", text, len);
+			CHECK(pl_read(card, "Twice", &l) && l.n == 5000 && !l.part && !strcmp(l.songs[0], "Music/Twice/0000.mp3") &&
+			      !strcmp(l.songs[4999], "Music/Twice/4999.mp3"), "five thousand songs each on two lines: %d in the list", l.n);
+			pl_free(&l);
+			CHECK(pl_delete(card, "Twice"), "that list deleted");
+			free(text);
+		}
+	}
 	/* More playlists than a page lists: the first of them by name, not any of them, and
 	 * one name with both ends once */
 	{

@@ -52,7 +52,7 @@ static int rgb_near(uint32_t p, ds_rgb c, int tol)
 	return abs(r - c.r) + abs(g - c.g) + abs(b - c.b) <= tol;
 }
 
-static const char *const NAME[AB_KINDS] = { "favorite", "album", "book", "video" };
+static const char *const NAME[AB_KINDS] = { "favorite", "album", "book", "video", "picked" };
 
 int main(void)
 {
@@ -152,11 +152,11 @@ int main(void)
 			}
 		}
 	}
-	/* A theme that is not one draws Beard's, and nothing for no size */
+	/* A theme that is not one draws Light's, and nothing for no size */
 	ab_render(px[0], ab_buf_side(AB_D), ab_buf_side(AB_D), AB_D, 7, AB_FAVORITE);
 	ab_render(px[1], ab_buf_side(AB_D), ab_buf_side(AB_D), AB_D, DS_LIGHT, AB_FAVORITE);
 	CHECK(!memcmp(px[0], px[1], sizeof(uint32_t) * ab_buf_side(AB_D) * ab_buf_side(AB_D)),
-	      "an unknown theme does not draw Beard's badge");
+	      "an unknown theme does not draw Light's badge");
 	ab_render(px[0], ab_buf_side(0), ab_buf_side(0), 0, DS_LIGHT, AB_FAVORITE);
 	for (d = 0; d < ab_buf_side(0) * ab_buf_side(0); d++)
 		CHECK(!px[0][d], "a badge of no size drew something");

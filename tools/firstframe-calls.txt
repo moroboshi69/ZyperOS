@@ -2,18 +2,23 @@
 # One name a line, then a word on why it runs there when the name does not say.
 # A new name is a decision: can it wait for late_work_may() (src/latework.h)?
 IMG_Init
-SDL_CreateThread
+SDL_CreateSemaphore the early threads wait on it for the look and the theme
 SDL_Delay
 SDL_WaitThread
 access
+add_page_shot a picture's argument (--ways with add): not in a normal start
+after_picture what the home does not need, after its first picture; a start without one has it here
 alsa_try_main
 aout_apply
 aout_load
 aout_on_shelf
 appearance_id
 appearance_parse
+apps_closed back from a port, whether Apps has a shelf to come back to: two looks into the has line, which is in memory
+apps_no_say why an app did not start, said once: only after a frame of the home (last_render), so none of it is before the first
+apps_receive never before the first frame: last_render says that one was drawn
+apps_tick before the start is over it only compares the look's number in memory: the store, the card and the packs' files wait for late_work_start_over() inside it
 art_begin
-art_es_media
 art_status
 art_step
 atof
@@ -31,7 +36,13 @@ bgm_set_on
 bgm_set_track
 bgm_set_volume
 bgm_volume_parse
+boardtest_early only when a test was cut short: its question comes up on the home, before the player goes on
+boardtest_early_due one look for the file such a test leaves, as testbuild_offer_due
+boot_theme_begin one flag: this process is the launcher
+btest_running only when boardtest_early is due
+btjob_main Bluetooth's slow work, a process of its own
 canvas_init
+capjoin_behind
 captive_wifi_qr
 card2_mount_path
 card2_shelf_first a second card's kept list on the first frame (src/card2_shelf.h): read from the system card, no scan of the second card, no wait for it
@@ -45,18 +56,20 @@ cf_stage
 cfg_load_systems
 cfg_two_sticks_set before cfg_load_systems, which takes a map2| line by it
 channels_load
+charge_boot a start on the charger draws its own screen first
 charge_boot_gate
-charge_dark_began
 charge_dark_over
-charge_dark_poll
-charge_limit_apply
 charge_limit_load
+charge_limit_sync the charger needs the saved limit before the charging screen opens
 chv_earned_load
 cli_asks
+clipcontrols_write a check's run alone (--shot with --clipcontrols, tools/clipcontrols-check.py): writes a picture and ends, never on a handheld
 clock24_load
 core_load
 coreopts_migrate
 cover_answers
+crashcode_main a mode of its own, no home
+crashcode_start a start after a crash only: a process beside, not waited for
 crashrec_install
 crashrec_path
 crashrec_waiting
@@ -70,25 +83,31 @@ db_get_int
 db_get_str
 db_has
 db_init
+db_init_beside the databases open beside the scan
 db_lib
 db_paths_ready
 db_set_str
 db_shutdown
 db_write_boot_env
+desk_asks three pointers kept, desk mode only
 dev_ssh_tick
-devmode_unlocked
+dev_usb_on
 devmode_usb
+display_handoff a TV that came or went before the first frame: this start would draw on the display that is gone
 display_load
 dl_news_watch
 dlq_on_step
 dlq_wait
 downloads_test
+draw_shelf a pose alone: --shelf-press l2 or r2 with --shot-at
 ds_keys_set
 empty_watch
+es_art_hooks Box Art's questions about EmulationStation's pictures, set once at the start, before a page or a run can ask: function pointers kept in memory, no look at the card
 fav_load
 fclose
 fgetc
 fgets
+first_picture the home itself, by the processor
 flat_albums_waiting
 fmaxf
 fminf
@@ -98,24 +117,34 @@ fprintf
 fread
 game_delete_now
 game_names_load
+game_rename_asked only with File Transfer on, which a screen opens: never called before the frame
 gamerows_dump
 gamerows_put
+games_moved_finish a move from the File Transfer page that did not end, ended before Favorites and Recents are built by the games' paths; with no note, as nearly always, one read by the library's index: 0.2 ms on an R36S, 0.75 ms (at most 1.1) with 8000 more settings rows and the file not in memory
 games_reset
 games_select
 getenv
 heat_init
 heat_watch
+home_pack_open the home's pictures, read with one read
 home_parse
 home_reset
+home_saved_write after the first picture: the next start's home
 home_select
 home_song_update
 home_touch
+home_zoom_load the Grid's size, which the first home is drawn at
 homesys_load
 homesys_setup
+hotend_main the hotspot's end, run beside the launcher as this program again: a run with its own argument, no home
 hw_note_gl
 i18n_lang
 i18n_set
-idle_due
+icons_kept_begin after the first picture: the next start's icons
+idle_due_home the empty battery's stop, asked each pass
+immich_start  copies the names of the systems, and asks nothing of a card or a network
+immichd_load  a few settings: Album is on the home for a server's photos alone, too
+is_apps back from a port, whether it was one of Apps: a tag compared
 jumppop_hide behind a MENU press on the home only: no work in a start
 kfollow_main
 klog_open
@@ -128,6 +157,7 @@ levels_keys
 lib_read_again
 lib_read_step
 lib_saves_at the scan picks the copy of a game that has its save by these two folders' names: two strings copied, nothing read
+lid_init a launcher that starts again with the lid shut is dark from its first picture: the profile, and one small file in /tmp
 link_desk_holds_idle
 link_setup
 link_shot_parse
@@ -144,8 +174,11 @@ mb_no_key
 mb_parse
 mdns_use_own
 memset
+menu_closing a flag, no read
 mesh_shot_set a picture's argument (--mesh): not in a normal start
 mesh_start a cut sign-out ends before anything of it is shown or run; one look at the card with no sign-in, its program waits for late_work_start_over()
+mix_enabled reads the inherited audio mode to defer the shared output until the first draw
+mix_worker a separate --audio-mix process only, never called by the home or a game
 mk_init
 mk_wear_menu_button
 mkdir
@@ -153,16 +186,16 @@ mm_reset
 mp4_file_albums
 mp4_follow_main
 mp4_hand_take
-mp4_open
 mp4_poll
 mp4_resume_open
+mp4_resume_queue restore the paused queue before the game starts or Now Playing opens
 mp4_setup
-mp4c_playing
 mp4keys_last_migrate
 mp4keys_migrate
 mp4keys_tag_migrate
 mp4l_from_key
 mp4t_from_key
+musicdl_running one flag read: a download of covers and lyrics holds the filing of albums up
 net_set_ca_path
 night_migrate_db
 no_games
@@ -173,109 +206,164 @@ on_charger
 p2_setup
 p8_take_now
 page_fonts_init
+page_select a key of the home, no work
 paths_init
 phone_link_follow
-plat_backlight
+pick_folder_main the launcher started for the folder picker alone (--pick-folder): a program of its own that draws no home, and main() returns with it
+plat_brightness_set only at the very first start, right before the tutorial: its first look and sound at full
 plat_cable_id
 plat_card_slots
 plat_clock_zone
 plat_coreopt
 plat_coreopt_count
+plat_display_changed the same: asked in every pass, as POWER is
+plat_each_poll sets a pointer
 plat_flag
-plat_input_flush
+plat_headphones_known only at the very first start, right before the tutorial: its first look and sound at full
+plat_headphones_present only at the very first start, right before the tutorial: its first look and sound at full
 plat_input_init
 plat_input_poll
 plat_input_settle
 plat_now_ms
+plat_on_display_wait keeps one function pointer, before the first look at the HDMI port
 plat_on_input_wait
+plat_on_power_asked
 plat_profile
 plat_profile_boot
 plat_profile_ids
 plat_profile_select
 plat_renderer
+plat_resident_on_alone a hook set: one pointer
 plat_resident_on_battery_empty
 plat_resident_on_disk
 plat_resident_on_hotkey
+plat_resident_on_idle a hook set: one pointer
 plat_resident_on_loading
 plat_resident_on_progress
 plat_resident_on_quick
+plat_resident_on_rate
 plat_resident_on_speed
 plat_resident_on_stick
 plat_resident_on_tick
 plat_resident_on_unlock
 plat_resident_ready
 plat_screen_kept
+plat_set_frame sets two pointers
 plat_set_overlay
 plat_settings_init
 plat_spawn_detached
 plat_sticks_pushed
+plat_usb_audio_present only at the very first start, right before the tutorial: its first look and sound at full
 plat_video_init
-playing_clear
+plat_volume_set_pct only at the very first start, right before the tutorial: its first look and sound at full
+playing_clear_later notes the removal, which goes after the first frame
 playing_restore
 pm_after_run
 port_after_run back from a port that closed as it started: why, with the shelf it came back to, as pm_after_run; on any other start one look for its record in the flags
+port_graphics_said back from a port whose Vulkan drew nothing: said with the shelf it came back to; on any other start one look for the note in the flags
 port_menu_main
 port_played_main
 port_quiet_hand
+port_rec_main the recording of a port, a process of its own
+portzip_shelf_due one flag, set only by portzip_tick
+portzip_tick starts only when late_work_may() says so
+pose_code a pose's flags alone (--player2, --shot): a start on a handheld has none
+pose_name a pose's flags alone (--player2, --shot): a start on a handheld has none
 power_button_load
 power_off
 prime_home
 prime_window
 printf
+private_name a pose's flags alone (--player2, --shot): a start on a handheld has none
 progress_popups_load
+putdown_home the shelf's one idle clock: a few compares
+putdown_home_light the light back up as the home is left
+putdown_home_passed one stamp
+putdown_load three settings, before the home's clock starts
 puts
+quick_asked a flag of desk mode
+quick_door sets a flag
+quick_open only when desk mode asked for the sheet
 ra_creds_load
 ra_flush_poll
 ra_flush_take_sent
 ra_flush_watch
 ra_news_watch
+ra_playing_load by the account just read, so beside it: one more look in the settings already in memory
 ra_sent_news
 ram_idle_set
+record_shot a flag of --shot: --recording, the time its pill says
+recsign_share_shot a flag of --shot
+recsign_shot a flag of --shot
 redraw_now
-refresh_shots_shelf
-remove
 render
-rescan_all
 restart_said_keys a key of the home, no work
 restore_place
 result_message
-resume_start
 saver_load
+saver_memory_slow two flags read, once the screensaver took the pass
 saver_pass
-saver_stop
 scan_thread
 scraper_after_run
 scraper_page
+screen_start the display, the renderer and the input
+screenshare_poll its look at two small files, as the shelf's loop
+screenshare_setup where the senders are: paths only
+screenshare_sound_start before the first write of the level, or a quiet speaker stays
 setenv
 sgdb_have_key
 sgdb_key_load
+share_polls asks a flag, in the loop
+share_send_app_set a flag of --share-send-app
+share_send_file_set a flag of --share-send
+share_shelf_due asks a flag, in the loop
+share_shot_parse a flag of --shot
+share_shot_set a flag of --share
+share_start tells the engine its folders; it listens from the home's own pass
+share_tick in the loop, while another handheld's games come
+sheet_door sets a pointer
+shelf_album_pass
 shelf_folders_from_card
 shelf_letter_jump
 shelf_open_dir
 shelf_owner
 shelf_reveal
+shelves_card2_rebuild only once an album moved under its artist, which takes the player's answer to a question asked in this loop: never on its first pass
 shot_card2_set
 shot_loadstate_take
 shot_motion
 shot_portload_take
+shot_quick_word a word of --quick, a shot's alone
 shot_status_parse
-shots_delete_now
-shots_shelf
-shots_take_new
+side_lights_dark_start lights the player made dark must not be lit until the work that waits; one look for a file, and a word to the gauge only when they are dark
 signal
 snap_new_picture
-snap_off
 snprintf
+soft_ahead the home itself, by the processor
+soft_drop the picture before it, let go
+soft_home the home itself, by the processor
+soft_saved the last home, before the card is there
 song_keys
 song_watch
 sort_all
 sort_load
+sounds_start after the first picture, or as ever
+spktune_init the speaker's tuning, before the shared output opens its device and looks for its file: one small file read, one mapped in /run; no more where the handheld has none
 ss_creds_load
 ss_run_videos
 ss_signed_in
 sscanf
 sshlink_stop
+start_early the start before the scripts, its gate
+start_early_mark the log's times and the home's word
+start_early_on whether it is such a start
+start_early_pic whether a first picture is on the panel, for the home to be drawn over: a look at a file in memory
+start_early_thread the scan's thread, with an early start's priority
+start_early_threads_end their priority given back
+start_early_video the display's thread, joined
 start_rcu
+start_state_open the kept home's place in the system partition
+startwrites_go right before a game, the tutorial or MP4, which come in the home's place
 stats_handed_back
 stats_mono_ms
 stats_recover
@@ -289,14 +377,18 @@ strncmp
 strrchr
 strstr
 strtol
+sums_thread the shelves' order beside the cores
 sv_game the game under the cursor, in the picture and auto-launch branches only
 sync_poll
 sync_shot_set
 sync_start
+sysrec_kept mends only when late_work_may() says so
 system_order_apply
 system_order_load
 t_mark
+t_step a line in the log
 take_shot
+tapewords_write a check's run alone (--tapewords, tools/tapewords-check.py): writes a file and ends, never on a handheld
 testbuild_offer
 testbuild_offer_due
 texload_ready
@@ -315,6 +407,8 @@ tour_run
 tour_wanted
 ui_fonts_for
 ui_init
+ui_open the faces before the renderer
+ui_pixels_begin the texts' pixels are drawn before the renderer is there
 uisound_init
 uisound_set
 uisound_setting_id
@@ -327,11 +421,11 @@ up_news_watch
 update_games
 update_systems
 usb_auto_load
+usb_computer_look
 usb_offer_show
 usb_questions
 usblink_dev_image
 usblink_developer
-usblink_follow
 usblink_port_start
 usblink_release_dev
 usblink_sync
@@ -339,6 +433,7 @@ usleep
 view_load
 wdog_start
 wifi_scan
+wifi_ssid_said the --wifi argument's lines on a terminal: not in a normal start
 wifi_status
 wifi_up
 xs_moving

@@ -1,10 +1,12 @@
 # The TrimUI Smart Pro S's kernel config (scripts/build-smartpros-kernel.sh),
 # as savedefconfig writes it, with CONFIG_WATCHDOG=y, CONFIG_SWAP=y,
-# CONFIG_SQUASHFS_ZLIB=y, CONFIG_INET_DIAG=y and CONFIG_INET_TCP_DIAG=y said
+# CONFIG_SQUASHFS_ZLIB=y, CONFIG_INET_DIAG=y, CONFIG_INET_TCP_DIAG=y,
+# CONFIG_SECCOMP=y and CONFIG_SECCOMP_FILTER=y said
 # outright, which make check-hwdog-devices, make check-zram, make
 # check-portkernel (PortMaster's runtimes are squashfs files with gzip,
-# mounted through a loop device) and make check-link-cut (the Link Cable's
-# cut, SOCK_DESTROY) read here. It started as
+# mounted through a loop device), make check-link-cut (the Link Cable's
+# cut, SOCK_DESTROY) and make check-zyapp (the system call filter an app's
+# box is held by, which Linux 5.15 turns on by itself) read here. It started as
 # TrimUI's own config, read from their 1.0.1 kernel (the IKCONFIG copy in
 # boot.fex), made again with olddefconfig in this tree, then changed for
 # ZyperOS:
@@ -38,7 +40,13 @@
 #   its group may have, so that an app cannot use up the handheld's;
 # - for a save state of a port, whose process CRIU writes to files and makes
 #   again from them: CHECKPOINT_RESTORE and FHANDLE. The namespaces, the
-#   time one among them, UNIX_DIAG and cgroups were TrimUI's already.
+#   time one among them, UNIX_DIAG and cgroups were TrimUI's already;
+# - for Flash Drive: task I/O accounting (TASKSTATS, TASK_XACCT,
+#   TASK_IO_ACCOUNTING), as the Brick's kernel has it: usbdrive counts what
+#   the computer writes from the gadget thread's /proc/PID/io.
+# The system call filter an app's box is held by (SECCOMP, SECCOMP_FILTER)
+# and TIME_NS, which Linux 5.15 turns on by itself, are said outright for
+# make check-appkernel and make check-savekernel, which read them here.
 CONFIG_AW_BSP=y
 CONFIG_AW_KERNEL_ORIGIN=y
 CONFIG_ARCH_SUN55I=y
@@ -121,6 +129,9 @@ CONFIG_POSIX_MQUEUE=y
 CONFIG_NO_HZ=y
 CONFIG_HIGH_RES_TIMERS=y
 CONFIG_PREEMPT=y
+CONFIG_TASKSTATS=y
+CONFIG_TASK_XACCT=y
+CONFIG_TASK_IO_ACCOUNTING=y
 CONFIG_CGROUPS=y
 CONFIG_MEMCG=y
 CONFIG_CGROUP_SCHED=y
@@ -130,6 +141,7 @@ CONFIG_CPUSETS=y
 CONFIG_CGROUP_DEVICE=y
 CONFIG_CGROUP_CPUACCT=y
 CONFIG_NAMESPACES=y
+CONFIG_TIME_NS=y
 CONFIG_CHECKPOINT_RESTORE=y
 CONFIG_BLK_DEV_INITRD=y
 CONFIG_EXPERT=y
@@ -165,6 +177,8 @@ CONFIG_MODULE_UNLOAD=y
 CONFIG_CMA=y
 CONFIG_CMA_AREAS=32
 CONFIG_SWAP=y
+CONFIG_SECCOMP=y
+CONFIG_SECCOMP_FILTER=y
 CONFIG_ZSMALLOC=y
 CONFIG_NET=y
 CONFIG_PACKET=y

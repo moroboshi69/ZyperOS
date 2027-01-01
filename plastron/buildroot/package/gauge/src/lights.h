@@ -68,6 +68,10 @@ struct lights_cfg {
 	 * whose light can go dark (its node's led-goes-dark). An older gauge
 	 * reads it as the colour the light ships with. */
 	int one_off;
+	/* That light can go dark: its node says so, not the line (gauge.c). On
+	 * one that cannot, "dark on" changes nothing, so its low red still
+	 * shows. */
+	int one_goes_dark;
 };
 
 enum { REST_OFF, REST_STEADY, REST_BREATHE };
@@ -210,6 +214,9 @@ int lights_level_bits(int pct);
  * part in its own colours above, and L_DARK while none has anything to say,
  * a red flash's gaps included.
  *
+ * "dark on", where the light can go dark, is the four lights' rule: no part
+ * shows, the low red included, and the rest colour neither; a preview does.
+ *
  * L_RED for red, 0 for green, L_DARK for neither; *wait as lights_frame's.
  */
 int lights_one(const struct lights_cfg *c, struct lights_state *s, long now, int *wait);
@@ -221,10 +228,11 @@ int lights_one(const struct lights_cfg *c, struct lights_state *s, long now, int
  * lit on a dark one, and "full" is dark there. */
 void lights_one_leds(int bits, int off, int alone, int *red, int *other);
 
-/* The one light with nothing to say: its colour at rest, L_RED, 0 or L_DARK. What
- * the gauge leaves on it as it stops (gauge.c, SIGTERM), as a stock card's
- * light keeps its colour to the end. */
-int lights_one_rest(const struct lights_cfg *c);
+/* The one light with nothing to say: its colour at rest, L_RED, 0 or L_DARK, and
+ * L_DARK while it is told to be dark. What the gauge leaves on it as it
+ * stops (gauge.c, SIGTERM), as a stock card's light keeps its colour to the
+ * end. */
+int lights_one_rest(const struct lights_cfg *c, const struct lights_state *s);
 
 /* The setting as one light reads it: Battery Level and Volume and Brightness
  * off whatever the line says, so their lines are not taken (a level line

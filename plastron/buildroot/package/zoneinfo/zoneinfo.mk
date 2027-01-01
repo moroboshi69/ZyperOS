@@ -11,9 +11,11 @@
 # Date & Time's Auto found was right. So this builds the newest release
 # exactly as Buildroot's tzdata.mk builds its own: the same zones, zic -b fat
 # with Buildroot's host zic (2026b, which Buildroot's master also builds its
-# tzdata 2026e with), posix/ and right/, the .tab files and leap-seconds.list,
-# each posix zone linked at the top, and /etc/localtime at Etc/UTC
-# (BR2_TARGET_LOCALTIME's default). The hash is the one in the release's
+# tzdata 2026e with), posix/, the .tab files and leap-seconds.list, each
+# posix zone linked at the top (so posix/ holds the files themselves), and
+# /etc/localtime at Etc/UTC (BR2_TARGET_LOCALTIME's default). Not right/, the
+# same zones counting leap seconds, for a clock kept in TAI: the handhelds'
+# clocks are UTC, and nothing names it. The hash is the one in the release's
 # announcement on tz-announce.
 ZONEINFO_VERSION = 2026f
 ZONEINFO_SOURCE = tzdata$(ZONEINFO_VERSION).tar.gz
@@ -33,7 +35,6 @@ define ZONEINFO_BUILD_CMDS
 	(cd $(@D); \
 		for zone in $(ZONEINFO_ZONELIST); do \
 			$(ZIC) -b fat -d _output/posix $$zone || exit 1; \
-			$(ZIC) -b fat -d _output/right -L leapseconds $$zone || exit 1; \
 		done; \
 	)
 endef

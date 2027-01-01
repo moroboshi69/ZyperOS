@@ -12,10 +12,12 @@ import { en } from "./i18n.js";
 import { parseLinks } from "./pr-links.js";
 import { RELEASE_IMAGES } from "./gen/devices.js";
 
-async function verify(req, env, body) {
-  if (!env.GITHUB_WEBHOOK_SECRET) return false;
+// A delivery's signature, against the webhook's secret: this repository's
+// here, the catalog's in src/apps-hook.js
+export async function signed(req, secret, body) {
+  if (!secret) return false;
   const sig = req.headers.get("X-Hub-Signature-256") || "";
-  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.GITHUB_WEBHOOK_SECRET || ""), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const want = "sha256=" + [...new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(body)))].map(b => b.toString(16).padStart(2, "0")).join("");
   if (sig.length !== want.length) return false;
   let d = 0;
@@ -100,12 +102,35 @@ async function contains(env, sha, tag, cache) {
   return cache[k];
 }
 
+// The last commit of a merged pull request: GitHub keeps it as it was at the merge.
+// Null when GitHub says that it is not merged, or merged as another commit than ours
+async function headOf(env, n, sha, cache) {
+  const k = "head of " + n;
+  if (!(k in cache)) {
+    const r = await gh(env, `/pulls/${n}`, { signal: inTime(env) });
+    if (!r.ok && r.status !== 404) throw new Error("GitHub pull request: " + r.status);
+    const p = r.ok ? await r.json() : null;
+    cache[k] = p && p.merged === true && p.merge_commit_sha === sha && p.head && p.head.sha || null;
+  }
+  return cache[k];
+}
+
+// A release has a merged pull request when its tag has the merge, or the pull
+// request's own last commit: a tag can be on that commit, and the merge into main
+// is then beside it (1.1.3-rc.1). GitHub is asked for that commit only when the
+// merge is not in the tag. After a squash it is in no tag, so the merge alone counts
+async function has(env, f, tag, cache) {
+  if (await contains(env, f.sha, tag, cache)) return true;
+  const head = await headOf(env, f.number, f.sha, cache);
+  return !!head && contains(env, head, tag, cache);
+}
+
 // The merged "Fixes" PRs of a request and when the last one merged, or null
 // while any is not merged. One that was closed is no link any more (onPull)
 async function fixes(db, id) {
-  const rows = (await db.prepare("SELECT state, merge_sha, merged_at FROM prs WHERE request_id = ? AND rel = 'fixes' AND state != 'closed'").bind(id).all()).results;
+  const rows = (await db.prepare("SELECT number, state, merge_sha, merged_at FROM prs WHERE request_id = ? AND rel = 'fixes' AND state != 'closed'").bind(id).all()).results;
   if (!rows.length || rows.some(x => x.state !== "merged" || !x.merge_sha)) return null;
-  return { shas: rows.map(x => x.merge_sha), mergedAt: Math.max(...rows.map(x => x.merged_at || 0)) };
+  return { merges: rows.map(x => ({ number: x.number, sha: x.merge_sha })), mergedAt: Math.max(...rows.map(x => x.merged_at || 0)) };
 }
 
 // Move a request only from where it is expected to be, so two deliveries at
@@ -147,7 +172,7 @@ export async function advance(env, ctx, id, rels, cache, work = null, since = 0)
   for (const x of rels) {
     if ((x.pre ? rc : fin) || (f.mergedAt && x.at && x.at < f.mergedAt)) continue;
     let all = true;
-    for (const s of f.shas) if (!(await contains(env, s, x.tag, cache))) { all = false; break; }
+    for (const m of f.merges) if (!(await has(env, m, x.tag, cache))) { all = false; break; }
     if (all) { if (x.pre) rc = x.tag; else fin = x.tag; }
   }
   if (!fin && !rc) return;
@@ -419,7 +444,7 @@ export const markChanged = (env, alarms, t = now()) => env.DB.prepare(`INSERT IN
 
 export async function webhook(req, env, ctx) {
   const body = await req.text();
-  if (!(await verify(req, env, body))) return json({ error: "bad signature" }, 401);
+  if (!(await signed(req, env.GITHUB_WEBHOOK_SECRET, body))) return json({ error: "bad signature" }, 401);
   const id = req.headers.get("X-GitHub-Delivery") || "";
   const ev = req.headers.get("X-GitHub-Event"), seen = env.DB.prepare("INSERT OR IGNORE INTO webhook_deliveries (id, received_at) VALUES (?, ?)").bind(id, now());
   // A release's number is kept with its work, in one transaction (src/release.js),
@@ -557,25 +582,29 @@ const ms = v => Date.parse(v) || 0;
 // it, so the first of them says when; a commit with no checks (a pull request
 // in conflict has none) has only its own date, which can be before its push.
 // Only the last push is known, not the ones before it.
+// did: what the newest of theirs was, "pushed", "asked", "ready" or "wrote"
 function waitsOf(p, who) {
   const last = (nodes(p.commits)[0] || {}).commit || {}, suites = nodes(last.checkSuites), out = [];
   const held = suites.filter(s => s.conclusion === "ACTION_REQUIRED" && s.workflowRun).map(s => ms(s.createdAt));
-  if (held.length) out.push({ what: "run", since: Math.min(...held), last: Math.max(...held) });
+  if (held.length) out.push({ what: "run", since: Math.min(...held), last: Math.max(...held), did: "pushed" });
   if (p.isDraft) return out;
   const said = [...nodes(p.comments).map(c => ({ ...c, at: ms(c.createdAt) })), ...nodes(p.reviews).map(r => ({ ...r, at: ms(r.submittedAt) }))].filter(x => x.at && x.author);
-  const asks = nodes(p.timelineItems).filter(e => e.actor && e.actor.login === who).map(e => ({ at: ms(e.createdAt), kind: "review", ready: e.__typename === "ReadyForReviewEvent" }));
+  const asks = nodes(p.timelineItems).filter(e => e.actor && e.actor.login === who).map(e => ({ at: ms(e.createdAt), kind: "review", ready: e.__typename === "ReadyForReviewEvent", did: e.__typename === "ReadyForReviewEvent" ? "ready" : "asked" }));
   // While it was a draft nobody was asked to look: the wait starts at the opening, or when it last left draft
   const opened = Math.max(ms(p.createdAt), ...asks.filter(a => a.ready).map(a => a.at));
   const ours = Math.max(0, ...said.filter(x => x.author.__typename !== "Bot" && x.author.login !== who && !isOutside(false, x.authorAssociation)).map(x => x.at));
   // A push is theirs unless another account made its commit (a maintainer who brought the branch up to date)
   const by = last.author && last.author.user ? last.author.user.login : who;
   const pushed = by === who ? (suites.length ? Math.min(...suites.map(s => ms(s.createdAt))) : ms(last.committedDate)) : 0;
-  const theirs = [{ at: opened, kind: "review" }, { at: pushed, kind: "review" }, ...asks, ...said.filter(x => x.author.login === who).map(x => ({ at: x.at, kind: "answer" }))]
+  const theirs = [{ at: opened, kind: "review" }, { at: pushed, kind: "review", did: "pushed" }, ...asks, ...said.filter(x => x.author.login === who).map(x => ({ at: x.at, kind: "answer", did: "wrote" }))]
     .filter(x => x.at >= opened && x.at > ours).sort((a, b) => a.at - b.at);
   // One that nobody here ever answered waits for its review, whatever was said last
-  if (theirs.length) out.push({ what: ours ? theirs.at(-1).kind : "review", since: theirs[0].at, last: theirs.at(-1).at });
+  if (theirs.length) out.push({ what: ours ? theirs.at(-1).kind : "review", since: theirs[0].at, last: theirs.at(-1).at, ...(theirs.at(-1).did ? { did: theirs.at(-1).did } : {}) });
   return out;
 }
+// The contributor's newest word among what a pull request waits for. A read
+// kept from before it was told has only the oldest
+export const newestOf = waits => Math.max(...waits.map(w => w.last ?? w.since));
 const openPull = p => {
   const roll = ((p.commits && p.commits.nodes && p.commits.nodes[0] && p.commits.nodes[0].commit.statusCheckRollup) || {}).state;
   const bot = !!p.author && p.author.__typename === "Bot", outside = isOutside(bot, p.authorAssociation);
@@ -594,7 +623,7 @@ async function readGithub(env, t, last) {
   const merges = after => `out: search(query: ${q(`repo:${repo} is:pr is:merged merged:>=${utcDay(from)}`)}, type: ISSUE, first: 100${after ? `, after: ${q(after)}` : ""}) { pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { mergedAt } } }`;
   const pulls = after => `open: pullRequests(states: OPEN, first: 100, orderBy: { field: CREATED_AT, direction: ASC }${after ? `, after: ${q(after)}` : ""}) { pageInfo { hasNextPage endCursor } nodes { ${PR_FIELDS} } }`;
   const first = await graphql(env, `query { repository(owner: ${q(owner)}, name: ${q(name)}) { ${pulls()}
-    merged: pullRequests(states: MERGED, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { number title createdAt mergedAt } }
+    merged: pullRequests(states: MERGED, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { number title createdAt mergedAt author { login __typename } authorAssociation } }
     releases(first: 40, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { tagName isPrerelease isDraft publishedAt } } }
     ${merges()} }`);
   const out = last ? last.out.filter(x => x >= first8 && x < from) : [];
@@ -617,7 +646,7 @@ async function readGithub(env, t, last) {
   const running = await timedGet(env, "/actions/runs?status=in_progress&per_page=1"), queued = await timedGet(env, "/actions/runs?status=queued&per_page=1");
   const count = x => (x && Number.isInteger(x.total_count) ? x.total_count : null);
   return { form: STATE_FORM, at: t, open: pullsNow, out,
-    merged: first.repository.merged.nodes.filter(p => p.mergedAt).map(p => ({ n: p.number, title: String(p.title || "").slice(0, 200), created: Date.parse(p.createdAt) || 0, merged: Date.parse(p.mergedAt) || 0 })).sort((a, b) => b.merged - a.merged),
+    merged: first.repository.merged.nodes.filter(p => p.mergedAt).map(p => ({ n: p.number, title: String(p.title || "").slice(0, 200), created: Date.parse(p.createdAt) || 0, merged: Date.parse(p.mergedAt) || 0, author: p.author ? p.author.login : "", outside: !!p.author && isOutside(p.author.__typename === "Bot", p.authorAssociation) })).sort((a, b) => b.merged - a.merged),
     releases: first.repository.releases.nodes.filter(x => !x.isDraft && x.publishedAt).map(x => ({ tag: x.tagName, pre: !!x.isPrerelease, at: Date.parse(x.publishedAt) || 0 })),
     runs: count(running) == null || count(queued) == null ? null : { running: count(running), queued: count(queued) } };
 }

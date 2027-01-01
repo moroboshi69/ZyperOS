@@ -9,13 +9,15 @@ A game in a core is the work of two programs. The launcher never stops for it, a
 - **The launcher** knows the card: the game's file, its system, its core, its settings, where its saves go.
 - **Diatom** loads the core and runs the game. [What runs beside the launcher](running.md) says who starts it.
 
-They talk over one Unix socket, `/tmp/diatom.sock`, with one connection that stays open from game to game. Each message is one line of text: a word, then pairs of a name and a value, with tabs between them.
+They talk over one Unix socket, `/tmp/diatom.sock`, with one connection that stays open from game to game. While the launcher that opened it runs, Diatom turns every other program away from it. Each message is one line of text: a word, then pairs of a name and a value, with tabs between them.
 
 | The launcher sends | Diatom answers |
 |---|---|
 | `RUN` with the core, the game and how to start it | `RUNNING`, or `ERROR` with the reason |
 | `PAUSE`, `RESUME`, `STOP` | `PAUSED`, `RUNNING`, `EXIT` with the reason |
 | `SAVE` and `LOAD` with a file's path | `SAVED`, `LOADED`, or `ERROR` |
+
+As a game ends, Diatom writes its save, its state and its picture before it says `EXIT`. It says `WRITING on=1` when it starts and `WRITING on=0` when they are on the card. A Diatom that does not answer `STOP` in 5 seconds is ended by the launcher. One that says it writes gets 30 seconds, because a large state can take a slow card more than 5.
 
 `ERROR` means that the game never started. `EXIT` means that it ran and stopped. A word or a name that Diatom does not know is passed over and not refused, so a newer launcher can talk to an older Diatom.
 

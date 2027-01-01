@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -42,7 +43,7 @@ static bool is_hex(char c)
 	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 }
 
-/* SHA-256, FIPS 180-4: plain and small, as src/p2d/sha1.c is SHA-1; the
+/* SHA-256, FIPS 180-4: plain and small, as src/sha1.c is SHA-1; the
  * boot helper runs before anything else and links nothing but libc */
 static const uint32_t K256[64] = {
 	0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -417,13 +418,16 @@ static void parents_of(const char *path)
 	mkdir(dir, 0755);
 }
 
-/* `value` kept at `path` unless a value is there already: written beside
- * it, then linked in, which never replaces one. What `path` holds after,
- * into `out`; false when it holds nothing. */
+/* `value` kept at `path` unless a file is there already: written beside
+ * it, then renamed in under a lock on the folder, so two at once keep one.
+ * Never link(): FAT32 and exFAT, the card's file systems, have none, and a
+ * value the card never kept was another one at each start. What `path`
+ * holds after, into `out`; false when it holds nothing. */
 static bool keep_at(const char *path, const char *value, char *out, size_t n)
 {
-	char tmp[320], line[24];
-	int fd;
+	char tmp[320], line[24], dir[300];
+	char *slash;
+	int fd, lock = -1;
 
 	parents_of(path);
 	snprintf(tmp, sizeof tmp, "%s.%ld", path, (long)getpid());
@@ -432,9 +436,14 @@ static bool keep_at(const char *path, const char *value, char *out, size_t n)
 		bool whole = write(fd, line, strlen(line)) == (ssize_t)strlen(line) && fsync(fd) == 0;
 
 		close(fd);
-		/* Taken already (EEXIST): the one there is read back below */
-		if (whole && link(tmp, path) != 0) { }
-		unlink(tmp);
+		snprintf(dir, sizeof dir, "%s", path);
+		if ((slash = strrchr(dir, '/')) && slash != dir) {
+			*slash = '\0';
+			if ((lock = open(dir, O_RDONLY | O_CLOEXEC)) >= 0) flock(lock, LOCK_EX);
+		}
+		/* Taken already: the one there is read back below */
+		if (!whole || access(path, F_OK) == 0 || rename(tmp, path) != 0) unlink(tmp);
+		if (lock >= 0) close(lock);
 	}
 	return read_word(path, out, n) && made_ok(out);
 }

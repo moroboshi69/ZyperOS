@@ -41,8 +41,9 @@ first start forgets the tutorial. So this shoots the host build headless
     landscape one, each lesson's keys lit where the drawing puts them and
     no other key, its MENU the MENU Button's R3; on the R36H Pro Max
     (--device r36hpromax) its own landscape one, its MENU the FN key on its
-    top edge; on the R36 Ultra X (--device r36ultrax) its own, the volume on
-    the left and POWER on the right; on the TrimUI Brick Pro
+    top edge; the RX6H uses R3 and has two volume keys on top. The K36
+    and R36 Ultra X have volume on the left and POWER on the right. The
+    R36 Pro, R36XX and R36 Ultra reverse those sides. On the TrimUI Brick Pro
     (--device brickpro) its own the same way, its shoulders from the back;
     and a handheld in config/handhelds with a model of its own and no row
     in HANDHELD fails;
@@ -52,6 +53,8 @@ first start forgets the tutorial. So this shoots the host build headless
     the left and Dark at the right in Theme, whatever the screen's theme),
     and are the same on the Pixel 2 as on the host (the Brick's chords): no
     handheld, nothing moved;
+  - a screensaver shown in its step is the whole one, smaller, on a 640x480
+    panel, the Brick's, a 16:9 one and a square one;
 
 and it starts the launcher itself, headless, on a fresh database, where the
 tutorial must be drawn before the shelf (tour_run says "tour: the first
@@ -85,6 +88,11 @@ zc = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(zc)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from handhelds import ids  # noqa: E402
+from i18n import CODES  # noqa: E402
+
+import scratch
+
+scratch.programs()             # those it starts end with it
 
 EAR, TONGUE = zc.EAR, zc.TONGUE
 ACCENT = (190, 242, 60)                       # **accent**, both themes
@@ -187,13 +195,19 @@ MENU_DOT = {"light": (61, 64, 62), "dark": (150, 153, 152)}      # text-soft, te
 INSET = 24                      # **inset**: text from every screen edge
 WORDS = (1024 - INSET, 480, 1024, 660)  # right of the title, line and note
 LIT_SIDE = {"move": "lr", "a": "r", "b": "r", "fav": "r", "x": "r", "menu": "r",
-            "quit": "R", "shot": "lr", "lock": "lr", "unlock": "lr",
+            "quit": "R", "shot": "lr", "record": "lr", "lock": "lr", "unlock": "lr",
             "select": "lr", "vol": "l", "bright": "lr", "power": "r"}
 # The shoulders on the top edge, L1/R1 outside and L2/R2 inside: the ones a
 # lesson's note names stand up lit (Move Around's L1/R1 and Music's L2/R2
 # tilted back to show the top, the lock's L2 facing front with MENU a tab).
 SHOULDERS = ("l1", "r1", "l2", "r2")
-LIT_SHOULDERS = {"move": ("l1", "r1"), "select": ("l2", "r2"), "shot": ("l1",), "lock": ("l2",)}
+# When a lesson's picture is taken, in ms: at 2000 its keys are up, but Record
+# a Game's are held then and sit pressed in, their lit faces a line. At 6000
+# they are up again, and a handheld with its shoulders on the back, turned
+# round to show L1 from 2100 on, faces front again (src/device/td_model.c's
+# td_swing: from 5700 to 7500)
+AT = {"record": "6000"}
+LIT_SHOULDERS = {"move": ("l1", "r1"), "select": ("l2", "r2"), "shot": ("l1",), "record": ("l1",), "lock": ("l2",)}
 
 
 def key_places(img, color):
@@ -269,7 +283,8 @@ def shifted_same(p2, brick, box):
 
 def handheld_box(*device):
     """--handheld-box tour: the handheld measured in every lesson and every
-    frame of the turn into it against its kept texture's box"""
+    frame of the turn into it against its kept texture's box, and on a back
+    ledge its shoulders' backs start at the ledge or under it"""
     path = os.path.join(D, "box.png")
     p = subprocess.run([BIN, "--shot", path, "--theme", "light", *device, "--handheld-box", "tour"],
                        env=env(), cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -306,10 +321,10 @@ def pixel2():
     # Each lesson's pose, the same in both themes: where its keys are
     where = {}
     for step in LIT_SIDE:
-        where[step] = places("p2-%s-ids" % step, "--fn-volume", "--tour", step, "2000")
+        where[step] = places("p2-%s-ids" % step, "--fn-volume", "--tour", step, AT.get(step, "2000"))
     for th in ("light", "dark"):
         for step, side in LIT_SIDE.items():
-            img = shot("p2-%s-%s" % (step, th), "--theme", th, "--fn-volume", "--tour", step, "2000")
+            img = shot("p2-%s-%s" % (step, th), "--theme", th, "--fn-volume", "--tour", step, AT.get(step, "2000"))
             if img is None or where[step] is None:
                 continue
             left, right = count(img, ACCENT, COLUMN_L), count(img, ACCENT, COLUMN_R)
@@ -348,7 +363,7 @@ def pixel2():
         # rest (Power), in both themes: down the key's middle, the column
         # through its middle dot, from the key's top to its bottom there
         for step, dot in (("menu", ON_ACCENT), ("power", MENU_DOT[th])):
-            img = shot("p2-%s-%s" % (step, th), "--theme", th, "--fn-volume", "--tour", step, "2000")
+            img = shot("p2-%s-%s" % (step, th), "--theme", th, "--fn-volume", "--tour", step, AT.get(step, "2000"))
             at = where[step]
             if img is None or at is None:
                 continue
@@ -368,8 +383,8 @@ def pixel2():
         # and what plays on it, the glyph and the words, moved and otherwise
         # the same; the host has no handheld.
         for step in ("menu", "power"):
-            brick = shot("brick-%s-%s" % (step, th), "--theme", th, "--tour", step, "2000")
-            p2 = shot("p2-%s-%s" % (step, th), "--theme", th, "--fn-volume", "--tour", step, "2000")
+            brick = shot("brick-%s-%s" % (step, th), "--theme", th, "--tour", step, AT.get(step, "2000"))
+            p2 = shot("p2-%s-%s" % (step, th), "--theme", th, "--fn-volume", "--tour", step, AT.get(step, "2000"))
             if None in (brick, p2):
                 continue
             ck(count(brick, ACCENT, (0, 82, 172, 442)) == 0,
@@ -390,8 +405,8 @@ def pixel2():
                "%s: on the Pixel 2 the longest answer stays clear of START: skip" % th)
         # Not on the welcome or the finish: those are the host's, pixel for pixel.
         for step in ("welcome", "finish"):
-            brick = shot("brick-%s-%s" % (step, th), "--theme", th, "--tour", step, "2000")
-            p2 = shot("p2-%s-%s" % (step, th), "--theme", th, "--fn-volume", "--tour", step, "2000")
+            brick = shot("brick-%s-%s" % (step, th), "--theme", th, "--tour", step, AT.get(step, "2000"))
+            p2 = shot("p2-%s-%s" % (step, th), "--theme", th, "--fn-volume", "--tour", step, AT.get(step, "2000"))
             if None not in (brick, p2):
                 off = sum(1 for y in range(0, 768, 4) for x in range(0, 1024, 4)
                           if zc.px(p2, x, y) != zc.px(brick, x, y))
@@ -411,8 +426,8 @@ def pixel2():
 # --fn-volume does
 def devices():
     for step in ("move", "menu", "bright"):
-        a = shot("dev-pixel2-%s" % step, "--theme", "light", "--device", "pixel2", "--tour", step, "2000")
-        b = shot("was-pixel2-%s" % step, "--theme", "light", "--fn-volume", "--tour", step, "2000")
+        a = shot("dev-pixel2-%s" % step, "--theme", "light", "--device", "pixel2", "--tour", step, AT.get(step, "2000"))
+        b = shot("was-pixel2-%s" % step, "--theme", "light", "--fn-volume", "--tour", step, AT.get(step, "2000"))
         if None in (a, b):
             continue
         off = sum(1 for y in range(0, 768, 2) for x in range(0, 1024, 2)
@@ -428,7 +443,7 @@ def devices():
 # from the back, turned round, where L1 and L2 are at the right - and the
 # glass only from the front. Its F1 and F2 one ring, MENU the bottom row's.
 BRICK_LIT_SIDE = {"move": "l", "a": "r", "b": "r", "fav": "r", "x": "r", "menu": "l",
-                  "quit": "lr", "shot": "c", "lock": "c", "unlock": "c",
+                  "quit": "lr", "shot": "c", "record": "c", "lock": "c", "unlock": "c",
                   "select": "c", "vol": "l", "bright": "lr", "power": "r"}
 # The lessons whose keys are on the back ledge and the front (the d-pad with
 # L1/R1, SELECT with L2/R2): front first, held there at 2000 ms, then round to
@@ -436,7 +451,7 @@ BRICK_LIT_SIDE = {"move": "l", "a": "r", "b": "r", "fav": "r", "x": "r", "menu":
 # with both shoulders lit
 BRICK_SPIN = ("move", "select")
 BRICK_BACK_MS = "4000"
-GLASS = (17, 19, 16)            # **ink**, Beard's glass
+GLASS = (17, 19, 16)            # **ink**, Light's glass
 
 
 def smartpro():
@@ -448,7 +463,7 @@ def smartpro():
     # block's 184 and 660 moved as the block is (down)
     for th in ("light", "dark"):
         for step, side in SMARTPRO_LIT_SIDE.items():
-            img = shot("sp-%s-%s" % (step, th), "--theme", th, "--device", "smartpro", "--tour", step, "2000")
+            img = shot("sp-%s-%s" % (step, th), "--theme", th, "--device", "smartpro", "--tour", step, AT.get(step, "2000"))
             if img is None:
                 continue
             mid = down((COLUMN_R[0], COLUMN_R[1], WIDE_R, COLUMN_R[3]), img)
@@ -462,7 +477,7 @@ def smartpro():
 # Where each lesson's lit keys are on the Smart Pro: the d-pad and L/R both
 # ends, A B X Y and START's lesson's SELECT at the right, MENU at the left,
 # the volume keys right of the middle, POWER left of it
-SMARTPRO_LIT_SIDE = {"move": "lr", "a": "r", "fav": "r", "menu": "l", "quit": "lr", "shot": "l", "lock": "l", "unlock": "r",
+SMARTPRO_LIT_SIDE = {"move": "lr", "a": "r", "fav": "r", "menu": "l", "quit": "lr", "shot": "l", "record": "l", "lock": "l", "unlock": "r",
                      "vol": "r", "power": "l"}
 
 
@@ -475,7 +490,7 @@ def brick():
         own = {}
         for step, side in BRICK_LIT_SIDE.items():
             img = own[step] = shot("brick-own-%s-%s" % (step, th), "--theme", th, "--device", "brick",
-                                   "--tour", step, "2000")
+                                   "--tour", step, AT.get(step, "2000"))
             if img is None:
                 continue
             left, right = count(img, ACCENT, COLUMN_L), count(img, ACCENT, COLUMN_R)
@@ -506,7 +521,7 @@ def brick():
         # Brick's, the word on it (src/ds/button.h, from its profile's table), where the
         # host draws the Pixel 2's three dots, so there it must differ
         for step in ("menu", "power"):
-            host = shot("brick-%s-%s" % (step, th), "--theme", th, "--tour", step, "2000")
+            host = shot("brick-%s-%s" % (step, th), "--theme", th, "--tour", step, AT.get(step, "2000"))
             if None in (own[step], host):
                 continue
             off = shifted_same(own[step], host, (STAGE[0], 60, STAGE[2] - 4, 660))
@@ -525,7 +540,7 @@ def brick():
 # d-pad's lesson lights L1 and R1 too, whose paddles stand out past the
 # back, so R1's edge shows on the right: the left half is judged alone.
 R36S_LIT_SIDE = {"move": "L", "a": "r", "b": "r", "fav": "r", "x": "r", "menu": "c",
-                 "quit": "cr", "shot": "c", "lock": "c", "unlock": "c",
+                 "quit": "cr", "shot": "c", "record": "c", "lock": "c", "unlock": "c",
                  "select": "c", "vol": "r", "bright": "cr", "power": "l"}
 
 
@@ -554,6 +569,14 @@ def r36splus():
     slab_lessons("r36splus", R36S_LIT_SIDE)
 
 
+def r36max():
+    """The R36Max's own handheld: the R36S's layout with its ball FN, hearts
+    for SELECT and START over the sticks, and four levers over its two grips"""
+    print("on the R36Max: its own handheld beside each lesson, its key lit where it is, "
+          "the shoulders from the back")
+    slab_lessons("r36max", R36S_LIT_SIDE)
+
+
 def rgb20s():
     """The Powkiddy RGB20S's own handheld: the R36S's kind of body with its
     own layout (the sticks under the glass, FN a pill under SELECT and START,
@@ -565,36 +588,33 @@ def rgb20s():
     slab_lessons("rgb20s", R36S_LIT_SIDE)
 
 
-# The R36 Ultra X (--device r36ultrax, src/device/r36ultrax_model.c), its own
-# upright handheld: the R36S's order of keys, SELECT, START and FN pills in
-# the middle, but the volume on its left side and POWER on its right, as the
-# G350's. Both are short, a few pixels of light each on its canvas (1344 x
-# 1008, the block at its own size), so each lesson's keys are judged on their
-# own faces, as the Brick Pro's: the front at 2000 ms, then the shoulders'
-# lessons turned round to the back.
+# These upright models share the R36 Ultra X's lesson keys. Its side
+# buttons give only a few pixels of light on a 1344 x 1008 canvas, so
+# compare each key with its own face at 2000 ms and the shoulders from
+# the back when the handheld turns.
 # Over the R36H's (R36H_LIT): the lessons its FN and its shoulders change.
 R36ULTRAX_LIT = {"move": ("dpad", "l3"), "menu": ("menu",), "quit": ("x", "menu"), "shot": ("menu",),
-                 "lock": ("menu",), "select": ("select",), "bright": ("voldn", "volup", "menu")}
+                 "record": ("menu",), "lock": ("menu",), "select": ("select",), "bright": ("voldn", "volup", "menu")}
 R36ULTRAX_BACK = {"move": ("l1", "r1"), "select": ("l2", "r2")}
 
 
-def r36ultrax():
-    print("on the R36 Ultra X: its own handheld beside each lesson, each lesson's keys lit where the "
-          "drawing puts them, and no other, the shoulders from the back")
-    handheld_box("--device", "r36ultrax")
-    lit_keys("r36ultrax", {**R36H_LIT, **R36ULTRAX_LIT})
-    lit_keys("r36ultrax", R36ULTRAX_BACK, ms=BRICK_BACK_MS, front=False)
-    # Lit where the drawing puts them is not yet on the handheld's own side
+def upright_lessons(dev, volume_side):
+    """The K36 and Ultra X have the rocker on the left. The other three
+    have it on the right. Each has FN on the front, shoulders on the back."""
+    print("on %s: each lesson's keys lit, shoulders from the back, volume on the %s" % (dev, volume_side))
+    handheld_box("--device", dev)
+    lit_keys(dev, {**R36H_LIT, **R36ULTRAX_LIT})
+    lit_keys(dev, R36ULTRAX_BACK, ms=BRICK_BACK_MS, front=False)
+    # Check the real sides too. A mirrored drawing can still light its own keys.
     for th in ("light", "dark"):
-        for step, side in (("vol", "l"), ("power", "r")):
-            img = shot("r36ultrax-side-%s-%s" % (step, th), "--theme", th, "--device", "r36ultrax",
-                       "--tour", step, "2000")
+        for step, side in (("vol", volume_side), ("power", "right" if volume_side == "left" else "left")):
+            img = shot("%s-side-%s-%s" % (dev, step, th), "--theme", th, "--device", dev, "--tour", step, "2000")
             if img is None:
                 continue
             left, right = count(img, ACCENT, down(COLUMN_L, img)), count(img, ACCENT, down(COLUMN_R, img))
-            ck((left > 5, right > 5) == (side == "l", side == "r"),
-               "r36ultrax %s %s: the lit key is on the %s of the handheld (lit pixels left %d, right %d)"
-               % (th, step, "left" if side == "l" else "right", left, right))
+            ck((left > 5, right > 5) == (side == "left", side == "right"),
+               "%s %s %s: the lit key is on the %s of the handheld (lit pixels left %d, right %d)"
+               % (dev, th, step, side, left, right))
 
 
 # The BatleXP G350 (--device g350, src/device/g350_model.c), its own
@@ -604,7 +624,7 @@ def r36ultrax():
 # right, the shoulders on its back ledge. Leave a Game lights M and X, the
 # lock M, Brightness M and the rocker: the left half at least.
 G350_LIT_SIDE = {"move": "l", "a": "r", "b": "r", "fav": "r", "x": "r", "menu": "c",
-                 "quit": "cr", "shot": "c", "lock": "c", "unlock": "c",
+                 "quit": "cr", "shot": "c", "record": "c", "lock": "c", "unlock": "c",
                  "select": "c", "vol": "l", "bright": "cl", "power": "r"}
 
 
@@ -622,7 +642,7 @@ def g350():
 # behind the lid, seen from the back. The G350's sides: Leave a Game lights
 # MENU and X, Brightness MENU and the volume key
 RG35XXSP_LIT_SIDE = {"move": "l", "a": "r", "b": "r", "fav": "r", "x": "r", "menu": "c",
-                     "quit": "cr", "shot": "c", "lock": "c", "unlock": "c",
+                     "quit": "cr", "shot": "c", "record": "c", "lock": "c", "unlock": "c",
                      "select": "c", "vol": "l", "bright": "cl", "power": "r"}
 
 
@@ -644,7 +664,7 @@ def slab_lessons(dev, lit_side):
     for th in ("light", "dark"):
         for step, side in lit_side.items():
             img = shot("%s-own-%s-%s" % (dev, step, th), "--theme", th, "--device", dev,
-                       "--tour", step, "2000")
+                       "--tour", step, AT.get(step, "2000"))
             if img is None:
                 continue
             left, right = count(img, ACCENT, down(COLUMN_L, img)), count(img, ACCENT, down(COLUMN_R, img))
@@ -729,7 +749,9 @@ def choice_box(n, i):
     return (104 + i * 436, 96, 380, 285)
 
 
-CHOICE_N = {"theme": 2, "home": 3, "sounds": 4, "music": 2}
+# The screensaver demo's: a small 4:3 panel, 1:1, 16:9 and the square one
+DEMO_ON = ("pixel2", "brick", "smartpro", "r36splus")
+CHOICE_N = {"theme": 2, "home": 3, "saver": 3, "sounds": 4, "music": 2}
 
 
 def ring_px(img, b):
@@ -801,6 +823,54 @@ def choices():
                "%s sounds: and Zyper is up with his bubble" % th)
 
 
+def size(img):
+    bpp, rows = img
+    return len(rows[0]) // bpp, len(rows)
+
+
+def mean(img, u, v, box):
+    """The mean color round (u, v), parts of `box`."""
+    x0, y0, w, h = box
+    x1, x2 = (int(x0 + w * (u + d)) for d in (-0.02, 0.02))
+    y1, y2 = (int(y0 + h * (v + d)) for d in (-0.02, 0.02))
+    at = [zc.px(img, x, y) for y in range(y1, y2) for x in range(x1, x2)]
+    return [sum(p[i] for p in at) / len(at) for i in range(3)]
+
+
+def saver_demos():
+    """A screensaver shown in its step is the screensaver whole, smaller: the
+    clock's picture in the demo's place against the clock's on the whole
+    screen, part by part, on every shape of canvas and panel scale."""
+    print("a screensaver shown: Clock whole in its nine tenths of the screen")
+    for dev in DEMO_ON:
+        at = ("--device", dev, "--theme", "dark", "--saver", "clock", "10:20")
+        img = shot("c-demo-" + dev, "--tour", "saver", "2000", "--tour-pick", "0",
+                   "--tour-demo", "3080", *at)
+        real = shot("c-demo-" + dev + "-whole", *at)
+        if None in (img, real):
+            continue
+        cw, ch = size(img)
+        w, h = cw * 0.9, ch * 0.9
+        box = ((cw - w) / 2, (ch - h) / 5, w, h)   # tourdraw.c's demo()
+        off = [(u, v) for v in (0.1, 0.3, 0.5, 0.7, 0.9) for u in (0.05, 0.25, 0.5, 0.75, 0.95)
+               if max(abs(a - b) for a, b in zip(mean(img, u, v, box),
+                                                 mean(real, u, v, (0, 0) + size(real)))) > 24]
+        ck(not off, "%s: %d of 25 parts are not the clock's: %s" % (dev, len(off), off))
+    print("and from the Shows list of MENU's Screensaver page, in the same place")
+    for dev in DEMO_ON:
+        at = ("--device", dev, "--theme", "dark")
+        img = shot("c-demo-" + dev + "-tour", "--tour", "saver", "2000", "--tour-pick", "0", "--tour-demo", "3080", *at)
+        menu = shot("c-demo-" + dev + "-menu", "--look-page", "putdown-home", "1",
+                    "--pick-at", "0", "--pick-demo", "3080", *at)
+        if None in (img, menu):
+            continue
+        cw, ch = size(img)
+        box = ((cw - cw * 0.9) / 2, (ch - ch * 0.9) / 5, cw * 0.9, ch * 0.9)
+        off = [(u, v) for v in (0.5, 0.7, 0.9) for u in (0.05, 0.25, 0.5, 0.75, 0.95)
+               if max(abs(a - b) for a, b in zip(mean(img, u, v, box), mean(menu, u, v, box))) > 40]
+        ck(len(off) < 3, "%s: %d of 15 parts of the menu's are not the tutorial's: %s" % (dev, len(off), off))
+
+
 # Each handheld's own drawing in the lessons, by its id: a row for every
 # handheld in config/handhelds whose profile has a model of its own (its
 # .model, not borrowed: as check-model asks); one with a model and no row
@@ -814,8 +884,8 @@ def choices():
 # them (--tour-ids) and no other: **accent** or the ring's **accent-ink** on
 # the key's own face. The top edge's keys are too small to fill with accent;
 # their ring's ink is on them.
-R36H_LIT = {"move": ("dpad", "l3", "l1", "r1"), "a": ("a",), "b": ("b",), "fav": ("a",), "x": ("x",),
-            "menu": ("r3",), "quit": ("x", "r3"), "shot": ("l1", "r3"), "lock": ("l2", "r3"), "unlock": ("select", "start"),
+R36H_LIT = {"move": ("dpad", "l3", "l1", "r1"), "a": ("a",), "b": ("b",), "fav": ("y",), "x": ("x",),
+            "menu": ("r3",), "quit": ("x", "r3"), "shot": ("l1", "r3"), "record": ("l1", "r3"), "lock": ("l2", "r3"), "unlock": ("select", "start"),
             "select": ("select", "l2", "r2"), "vol": ("voldn", "volup"),
             "bright": ("voldn", "volup", "r3"), "power": ("power",)}
 ACCENT_INK = {"light": (71, 107, 0), "dark": (190, 242, 60)}    # **accent-ink**
@@ -879,6 +949,14 @@ def r36h():
     lit_keys("r36h", R36H_LIT)
 
 
+# The RX6H also uses R3 for MENU. Its two volume buttons and POWER sit
+# between the shoulders on the top edge.
+def rx6h():
+    print("on the RX6H: the top keys, both sticks and R3 for MENU")
+    handheld_box("--device", "rx6h")
+    planted("rx6h", lit_keys("rx6h", R36H_LIT))
+
+
 # The R46H (--device r46h, src/device/r46h_model.c), its own landscape
 # handheld: the d-pad over the left stick, A B X Y over the right one, SELECT
 # and START round beside the glass's top corners, the R36H's keys on its top
@@ -894,7 +972,7 @@ def r46h():
 # own landscape handheld: the R46H's front, and on its top edge L2 and R2
 # behind L1 and R1, the volume keys and FN, its MENU.
 R36HPROMAX_LIT = {**R36H_LIT, "menu": ("menu",), "quit": ("x", "menu"), "shot": ("l1", "menu"),
-                  "lock": ("l2", "menu"), "bright": ("voldn", "volup", "menu")}
+                  "record": ("l1", "menu"), "lock": ("l2", "menu"), "bright": ("voldn", "volup", "menu")}
 
 
 def r36hpromax():
@@ -911,8 +989,8 @@ def r36hpromax():
 # shoulders on its back ledge. Each lesson's keys lit where the drawing puts
 # them and no other, the front at 2000 ms, then the shoulders' lessons
 # turned round to the back.
-BRICKPRO_LIT = {"move": ("dpad", "l3"), "a": ("a",), "b": ("b",), "fav": ("a",), "x": ("x",),
-                "menu": ("menu",), "quit": ("x", "menu"), "shot": ("menu",), "lock": ("menu",), "unlock": ("select", "start"),
+BRICKPRO_LIT = {"move": ("dpad", "l3"), "a": ("a",), "b": ("b",), "fav": ("y",), "x": ("x",),
+                "menu": ("menu",), "quit": ("x", "menu"), "shot": ("menu",), "record": ("menu",), "lock": ("menu",), "unlock": ("select", "start"),
                 "select": ("select",), "vol": ("voldn", "volup"), "bright": ("f1", "f2"),
                 "power": ("power",)}
 BRICKPRO_BACK = {"move": ("l1", "r1"), "select": ("l2", "r2")}
@@ -931,8 +1009,8 @@ def brickpro():
 # block's left edge, 448 on the block): its sticks are keys, L3 and R3, the left one lit with the
 # d-pad it moves as, and HOME stands on its top edge beside POWER. Each
 # lesson's keys, by name, lit where the drawing puts them and no other.
-SMARTPROS_LIT = {"move": ("dpad", "l3", "l1", "r1"), "a": ("a",), "b": ("b",), "fav": ("a",), "x": ("x",),
-                 "menu": ("menu",), "quit": ("x", "menu"), "shot": ("l1", "menu"), "lock": ("l2", "menu"), "unlock": ("select", "start"),
+SMARTPROS_LIT = {"move": ("dpad", "l3", "l1", "r1"), "a": ("a",), "b": ("b",), "fav": ("y",), "x": ("x",),
+                 "menu": ("menu",), "quit": ("x", "menu"), "shot": ("l1", "menu"), "record": ("l1", "menu"), "lock": ("l2", "menu"), "unlock": ("select", "start"),
                  "select": ("select", "l2", "r2"), "vol": ("voldn", "volup"),
                  "bright": ("voldn", "volup", "menu"), "power": ("power",), "sticks": ("l3",)}
 
@@ -946,7 +1024,11 @@ def smartpros():
 
 HANDHELD = {"pixel2": lambda: (pixel2(), devices()), "brick": brick, "smartpro": smartpro, "r36s": r36s,
             "g350": g350, "r36splus": r36splus, "r36h": r36h, "rgb20s": rgb20s, "brickpro": brickpro, "smartpros": smartpros,
-            "r46h": r46h, "r36hpromax": r36hpromax, "r36ultrax": r36ultrax, "rg35xxsp": rg35xxsp}
+            "r46h": r46h, "r36hpromax": r36hpromax, "rg35xxsp": rg35xxsp,
+            "r36ultrax": lambda: upright_lessons("r36ultrax", "left"), "k36": lambda: upright_lessons("k36", "left"),
+            "r36pro": lambda: upright_lessons("r36pro", "right"), "r36xx": lambda: upright_lessons("r36xx", "right"),
+            "r36ultra": lambda: upright_lessons("r36ultra", "right"), "rx6h": rx6h,
+            "r36max": r36max}
 
 
 def has_model(dev):
@@ -954,6 +1036,75 @@ def has_model(dev):
         text = f.read()
     return (re.search(r"^\s*\.model\s*=\s*&td_model_\w+", text, re.M) is not None and
             re.search(r"^\s*\.model_borrowed\s*=\s*true", text, re.M) is None)
+
+
+def step_names():
+    """The steps' names on the command line, src/main.c's, in their order."""
+    with open(os.path.join(ROOT, "src", "main.c"), encoding="utf-8") as f:
+        block = re.search(r"TOUR_STEP_NAMES\[TOUR_STEPS\] = \{(.*?)\};", f.read(), re.S).group(1)
+    return re.findall(r'"([a-z]+)"', block)
+
+
+# The steps where A chooses what is in focus: "A Choose" at the foot, left of
+# START's. The language's row has an A of its own, and a lesson draws its key.
+CHOOSES = ("theme", "home", "saver", "sounds", "music")
+
+
+def choose_hint():
+    """Check both hints and the wrong answer in every language we ship."""
+    print("the foot: A Choose beside START and clear of the answer in %d languages" % len(CODES))
+
+    def ink(img, x0, x1, top=706):
+        return [x for x in range(x0, x1) if any(zc.px(img, x, y) != GROUND["light"] for y in range(top, 746))]
+
+    for lang in CODES:
+        args = ("--lang", lang, "--theme", "light", "--tour-music", "--tour")
+        lesson = shot("foot-%s-a" % lang, *args, "a", "2000")
+        if lesson is None:
+            continue
+        skip = ink(lesson, 500, 1024)
+        ck(skip, "%s: the A lesson has START's hint" % lang)
+        if not skip:
+            continue
+        start = min(skip)
+        # Which steps have no choice is independent of the language. Check
+        # them once, and use each language's own START position for the rest.
+        if lang == "en":
+            for step in step_names():
+                if step in CHOOSES or step in ("a", "finish", "sticks"):
+                    continue  # reference above, confetti, or the stick's Y hint
+                img = shot("foot-en-" + step, *args, step, "2000")
+                if img is not None:
+                    ck(not ink(img, 500, start - 4), "%s: no hint left of START" % step)
+
+        lefts = {}
+        for step in CHOOSES:
+            name = "foot-%s-%s" % (lang, step)
+            img = shot(name, *args, step, "2000")
+            wrong = shot(name + "-wrong", *args, step, "3000", "--tour-wrong", "b", "420")
+            if img is None or wrong is None:
+                continue
+            left = ink(img, 500, start - 4)
+            ck(left and max(left) < start - 12, "%s: A Choose clear of START at %d" % (name, start))
+            ck(ink(img, start, 1024) == skip, "%s: START stays in place" % name)
+            if not left:
+                continue
+            lefts[step] = min(left)
+            end = max(xs(wrong, TEXT["light"], (BUBBLE[0], 660, 1024, 690)), default=0)
+            ck(end, "%s: B gets an answer" % name)
+            # Each hint yields only when the bubble comes within 8 pixels
+            # (tourdraw.c, hint_left). Below its bottom at 716 we can see
+            # even a hint that the bubble would otherwise cover.
+            keep = min(left) if end + 8 <= min(left) else start if end + 8 <= start else 1024
+            ck(ink(wrong, 500, 1024, 720) == ink(img, keep, 1024, 720),
+               "%s: answer ends at %d, expected hints from %d" % (name, end, keep))
+            if lang == "en":
+                ck(keep == min(left), "%s: the short answer leaves both hints" % name)
+            if lang == "ru":
+                ck(end > 700 and not ink(wrong, end + 2, 1024),
+                   "%s: nothing beside the long answer ending at %d" % (name, end))
+        ck(len(lefts) == len(CHOOSES) and len(set(lefts.values())) == 1,
+           "%s: A Choose in the same place on each step (%s)" % (lang, lefts))
 
 
 def each_handheld():
@@ -1032,9 +1183,14 @@ def main():
     ck(st == 0, "--set tour.done=1 is a setting it knows")
     ck(first_start() == "shelf", "with tour.done set, the shelf comes first")
 
+    choose_hint()
+    if "--foot" in sys.argv:
+        print("%d failed" % fails)
+        return 1 if fails else 0
     each_handheld()
     quit_checks()
     choices()
+    saver_demos()
 
     if fails:
         print("\n%d tutorial shot check(s) FAILED; the shots are in %s" % (fails, D))

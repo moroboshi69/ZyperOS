@@ -27,7 +27,10 @@ if not (os.path.exists(BIN) and os.path.exists(STUB)):
 
 TMP = scratch.folder("diatom-border-")
 ENV = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software", SDL_AUDIODRIVER="dummy",
-           DIATOM_SURFACE="640x480")
+           DIATOM_SURFACE="640x480",
+           # The buffer the port gives back is filled with a yellow-green the
+           # stub never draws: a blur made of it shows (test/frameswap.py)
+           DIATOM_TEST_SWAP="1")
 fails = []
 
 
@@ -106,6 +109,9 @@ if px:
     sm = sum(sum(p) for p in side) / len(side)
     check("blur: around the game, not black", c != (0, 0, 0), c)
     check("and darker than the game on the whole", sm < gm, (round(sm), round(gm)))
+    red, blue = (sum(p[i] for p in side) / len(side) for i in (0, 2))
+    check("and made of the frame on the panel, not of the buffer the port gave back",
+          red < 2 * blue, (round(red), round(blue)))
 
 # How often: once in six frames presented (BORDER_BLUR_EVERY), never while the
 # picture covers the surface. Each blur goes to the port, and a port that

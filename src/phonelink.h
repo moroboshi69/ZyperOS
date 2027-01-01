@@ -12,8 +12,9 @@
  * from the phone's DHCP server on that link, and with it the phone's
  * internet (the top bar's link mark), and MENU's USB File Transfer opens on
  * it, for the phone's own browser. An iPhone shares its network only with a
- * computer it trusts (paired, through Apple's usbmuxd), which the handheld
- * cannot be: it gets a message instead.
+ * computer it trusts. usbmuxd, on the images that have it (plastron's
+ * package/usbmuxd), asks it to and pairs with it, and its network then comes
+ * as any phone's (plat_iphone_pair); without it an iPhone gets a message.
  *
  * The rules, apart from the device files so tools/phonelink-check.c reaches
  * them: which network interface is a phone's, its name, and which device on
@@ -48,11 +49,26 @@ int phonelink_pick(const char *const *names, const char *const *drivers, int n);
 #define PHONELINK_GONE "/usr/share/udhcpc/default.script.d/gone-links"
 bool phonelink_left(const char *resolv);
 
-/* The device on the bus, by its idVendor and product strings, is an iPhone
- * or an iPad: Apple's (05ac) and not a Mac (a Mac whose port took the side
- * that waits for power shows up as "Mac", which usbrole stops feeding).
- * Both as read from sysfs: a trailing newline or space is left out */
-bool phonelink_is_iphone(const char *vendor, const char *product);
+/* The device on the bus, by its idVendor and idProduct, is an iPhone or an
+ * iPad: Apple's (05ac) and one of the numbers usbmuxd takes for them (its
+ * usb.h, 1290 to 12bf). Apple's headphone adapter, EarPods, keyboards and
+ * Macs have others. Both as read from sysfs: a trailing newline or space is
+ * left out */
+bool phonelink_is_iphone(const char *vendor, const char *product_id);
+
+/* The answer kept for the iPhone on the port ("PLUG\nyes\n" or
+ * "PLUG\nno\n" in `kept`), so that the next launcher, after a port, does not
+ * ask again: 1 yes, 0 no, -1 when it is for another plug or there is none.
+ * `plug` names this one: the bus's number for the device, new at each plug,
+ * and its serial number */
+int phonelink_answer(const char *kept, const char *plug);
+
+/* Asked to go online through the iPhone `since` ms ago, and still no network:
+ * its player said Don't Trust, or Personal Hotspot is off. The question,
+ * which says what to do on the iPhone, comes again, and Go Online has the
+ * iPhone ask again */
+#define PHONELINK_IPHONE_MS 60000u
+bool phonelink_iphone_again(unsigned since, bool online);
 
 /* The device on the bus is another ZyperOS handheld, by its manufacturer
  * string as read from sysfs ("ZyperOS", plastron's S40usbgadget): the Link
@@ -79,5 +95,9 @@ bool phonelink_new(char last[64], const char *ifname, const char *ip);
  * link having its carrier (phoneclient.h): the table lists its route without
  * one too, and the kernel then goes by the next. */
 bool phonelink_way_out(bool wifi, const char *route, bool phone_linked, bool *metered);
+
+/* A way out on another link than `ifname` (Wi-Fi's), whatever their metrics:
+ * one that is there while Wi-Fi is not */
+bool phonelink_way_beside(const char *route, const char *ifname, bool phone_linked);
 
 #endif

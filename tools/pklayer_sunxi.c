@@ -73,22 +73,10 @@
 #include <sys/mman.h>
 #endif
 
-/* ION as the 4.9 kernel has it (drivers/staging/android/uapi/ion.h): a
- * handle for an allocation, a dma-buf fd shared from it, the handle let go
- * of (the dma-buf keeps the memory). The heap is the device tree's heap_cma,
- * id 4 (ION_HEAP_TYPE_DMA). */
-struct pk_ion_alloc  { size_t len, align; unsigned int heap_id_mask, flags; int handle; };
-struct pk_ion_fd     { int handle, fd; };
-struct pk_ion_handle { int handle; };
-#define PK_ION_IOC_ALLOC 0xc0204900u
-#define PK_ION_IOC_FREE  0xc0044901u
-#define PK_ION_IOC_SHARE 0xc0084904u
-#define PK_ION_HEAP_CMA  (1u << 4)
-_Static_assert(sizeof(struct pk_ion_alloc) == 32, "ion_allocation_data is 32 bytes on arm64");
 #ifdef __linux__
-_Static_assert(PK_ION_IOC_ALLOC == _IOWR('I', 0, struct pk_ion_alloc) &&
-               PK_ION_IOC_FREE == _IOWR('I', 1, struct pk_ion_handle) &&
-               PK_ION_IOC_SHARE == _IOWR('I', 4, struct pk_ion_fd), "ION's commands");
+_Static_assert(SUNXI_ION_IOC_ALLOC == _IOWR('I', 0, struct sunxi_ion_alloc) &&
+               SUNXI_ION_IOC_FREE == _IOWR('I', 1, struct sunxi_ion_handle) &&
+               SUNXI_ION_IOC_SHARE == _IOWR('I', 4, struct sunxi_ion_fd), "ION's commands");
 #endif
 
 /* What fb_g2d_rot_create writes in fb0's var.rotate for degree0 3
@@ -192,27 +180,6 @@ static void buffers_free(void)
 	L.cur = L.prev = -1;
 }
 
-/* One allocation on `ion`, on the CMA heap: its dma-buf, -1 for none. The
- * handle is let go of at once, the dma-buf keeping the memory; one the
- * kernel would not let go of goes with the client, /dev/ion's file, which
- * buffers() closes right after. */
-static int ion_buffer(int ion, size_t len)
-{
-	const pklayer_sys *os = pklayer_sunxi_sys;
-	struct pk_ion_alloc al = { len, 0, PK_ION_HEAP_CMA, 0, 0 };
-	struct pk_ion_fd sh;
-	struct pk_ion_handle fr;
-	int ok;
-
-	if (os->ioctl(ion, PK_ION_IOC_ALLOC, &al) < 0) return -1;
-	sh.handle = al.handle;
-	sh.fd = -1;
-	ok = os->ioctl(ion, PK_ION_IOC_SHARE, &sh) >= 0 && sh.fd >= 0;
-	fr.handle = al.handle;
-	os->ioctl(ion, PK_ION_IOC_FREE, &fr);
-	return ok ? sh.fd : -1;
-}
-
 /* The three buffers, at the first frame */
 static bool buffers(void)
 {
@@ -230,7 +197,7 @@ static bool buffers(void)
 	}
 	L.size = len;
 	for (k = 0; k < BUFS; k++)
-		if ((L.fd[k] = ion_buffer(ion, len)) < 0 || !(L.map[k] = os->map(L.fd[k], len))) break;
+		if ((L.fd[k] = sunxi_ion_buffer(ion, os->ioctl, len)) < 0 || !(L.map[k] = os->map(L.fd[k], len))) break;
 	os->close(ion);
 	if (k < BUFS) {
 		fprintf(stderr, "portkeys: no memory for the overlay's buffers (%s); no overlay\n", strerror(errno));
@@ -241,7 +208,7 @@ static bool buffers(void)
 	return true;
 }
 
-static bool sx_show(const uint32_t *px, int bw, int bh, int x, int y, int w, int h)
+static bool sx_show(const uint32_t *px, int bw, int bh, int x, int y, int w, int h, bool share)
 {
 	sunxi_layer_config2 c;
 	int k;
@@ -259,6 +226,7 @@ static bool sx_show(const uint32_t *px, int bw, int bh, int x, int y, int w, int
 		return true;
 	}
 	memcpy(L.map[k], px, (size_t)bw * (size_t)bh * 4);
+	c.info.id = sunxi_sign_id(share, (long)getpid());
 	if (sunxi_layer_set(L.disp, pklayer_sunxi_sys->ioctl, &c) < 0) {
 		fprintf(stderr, "portkeys: the overlay's layer refused a frame (%s)\n", strerror(errno));
 		return false;

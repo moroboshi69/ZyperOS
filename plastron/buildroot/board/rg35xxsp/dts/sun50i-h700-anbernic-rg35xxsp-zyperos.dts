@@ -24,6 +24,13 @@
 
 / {
 	/*
+	 * The headphone jack was read on a unit, out and in (&codec, below), so
+	 * jackswitch may turn the speaker off by it (package/jackswitch's
+	 * JACK_PROVEN).
+	 */
+	zyperos,jack-proven;
+
+	/*
 	 * The 2024 tree's 15 GPIO buttons, which the unit does not have: its
 	 * joypad below claims the same pads (PA0-PA12, PE0, PE3), and two
 	 * drivers cannot hold one GPIO. 0140 deleted this node; so do we.
@@ -276,15 +283,51 @@
 };
 
 /*
- * The SP has no headphone jack, but the 2024 tree gives the codec
- * hp-det-gpios (PI3, the Plus's jack detect). On this board the pin is not a
- * jack: left in, the codec makes a "Headphone Jack" input device that can
- * read plugged and put the sound on the headphone path, where nothing is
- * wired. Deleting the property stops the jack from existing at all, so the
- * speaker is the only output (src/device/rg35xxsp.c's RK_JACK 0 says the
- * launcher reads no switch either). The line out and speaker switches are
- * turned on by sp_audio_route.
+ * The headphone jack's detect line: PI3, active high. The SP has a 3.5 mm
+ * jack on its bottom edge, and every tree for the board reads its switch on
+ * this pin:
+ *
+ * - Anbernic's own tree for the SP (model "Anbernic RG35XX-SP", as muOS and
+ *   Knulli ship it) has hp-det-gpio on port 8 (PI), pin 3, in its codec
+ *   node, beside the amplifier's enable on PI5 and its supply on cldo1;
+ * - mainline has it for the whole series in the 2024 tree this file
+ *   inherits, hp-det-gpios = <&pio 8 3 GPIO_ACTIVE_HIGH>, with the routing
+ *   "Speaker" and "Headphone" both from LINEOUT (commit b2163b513e97,
+ *   "h700: Add hp-det-gpios for Anbernic RG35XX", which carries a
+ *   Tested-by). The commit that enabled the codec names the SP among the
+ *   variants tested, with "a separate mux and GPIO-controlled (PI5) power
+ *   amplifier to support both a headphone jack and onboard speakers"
+ *   (86a8f1aef970);
+ * - ROCKNIX boots the SP with that tree, the property left in.
+ *
+ * Read on a unit (2026-12-24): PI3 as an input is 0 with nothing in the jack
+ * and 1 with headphones in, which is mainline's active high. With this line
+ * the kernel makes "H616 Audio Codec Headphone Jack", and with jackswitch
+ * the speaker goes quiet as headphones go in, they play, and it returns as
+ * they come out, through restarts.
+ *
+ * The 2024 tree already gives the codec this property; it is written here
+ * again so this file says which pin and polarity the SP is built with. This
+ * tree deleted it before, saying the SP had no jack and that the sound would
+ * leave the speaker. The driver only turns its "Headphone" pin on and off
+ * with the switch and never moves the speaker (sun4i-codec.c's
+ * sun4i_headphone_jack_pins), so with the amplifier on the sound is on the
+ * speaker and the jack both (86a8f1aef970 says so). The speaker is turned off
+ * with headphones in by plastron's jackswitch, which owns "Speaker Switch"
+ * (package/jackswitch), as alsa-ucm-conf's sun4i-h616 HiFi.conf does for
+ * ROCKNIX.
  */
 &codec {
-	/delete-property/ hp-det-gpios;
+	hp-det-gpios = <&pio 8 3 GPIO_ACTIVE_HIGH>; /* PI3 */
+};
+
+/*
+ * The lid's bounce, held where the hardware is: gpio-keys keeps each key for
+ * debounce-interval ms before it reports it, so one close is one EV_SW. The
+ * upstream tree sets none, and the driver's default is 5 ms (gpio_keys.c); the
+ * launcher used to carry a 300 ms guard of its own between two sleeps. With
+ * it here, src/lid.c holds no guard at all.
+ */
+&{/gpio-keys-lid/lid-switch} {
+	debounce-interval = <300>;
 };

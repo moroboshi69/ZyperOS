@@ -143,8 +143,23 @@ for name in CFW_NAME CFWNAME; do
 		bad "asking by $name, it takes \"$got\", not libgl_ZyperOS.txt"
 done
 
+# GTA III and Vice City ask for OpenGL ES 3.2 where Mesa has 3.1: Mesa's
+# version is said for those two, known by the line their scripts begin with,
+# and for no other port
+echo "the OpenGL ES version Mesa is told, by port:"
+es() { # NAME LINE [VALUE]: a port whose script has LINE as its second, and the value it already has
+	printf '#!/bin/bash\n%s\nsource "%s/control.txt" > /dev/null 2>&1\necho "[${MESA_GLES_VERSION_OVERRIDE-none}]"\n' "$2" "$PM" > "$T/card/Roms/ports/$1.sh"
+	( cd "$T/card/Roms/ports" && unset MESA_GLES_VERSION_OVERRIDE && { [ -z "${3:-}" ] || export MESA_GLES_VERSION_OVERRIDE="$3"; } && bash "$T/card/Roms/ports/$1.sh" )
+}
+want() { [ "$2" = "$3" ] && ok "$1: $3" || bad "$1: $2, not $3"; }
+want "Vice City" "$(es 'Grand Theft Auto Vice City' '# Built from https://github.com/nosro1/re3 (branch miami-sdl2)')" "[3.2]"
+want "GTA III, its script under another name" "$(es 'gta three' '# Built from https://github.com/nosro1/re3 (branch sdl2)')" "[3.2]"
+want "Vice City with a version of its own" "$(es 'Vice' '# Built from https://github.com/nosro1/re3 (branch miami-sdl2)' 3.1)" "[3.1]"
+want "another port" "$(es 'Odd' '# Built from https://github.com/nosro1/librw')" "[none]"
+want "a port that only names it further on" "$(es 'Odd 2' 'echo "# Built from https://github.com/nosro1/re3 (branch sdl2)" > /dev/null')" "[none]"
+
 if [ "$fails" -ne 0 ]; then
 	echo "check-pmcontrol: $fails failed"
 	exit 1
 fi
-echo "ok pmcontrol: a port on the system card finds its folder in /roms/ports as it always did, one on the second card beside its script there, and PortMaster on the system card from either"
+echo "ok pmcontrol: a port on the system card finds its folder in /roms/ports as it always did, one on the second card beside its script there, PortMaster on the system card from either, and OpenGL ES 3.2 said for GTA III and Vice City alone"

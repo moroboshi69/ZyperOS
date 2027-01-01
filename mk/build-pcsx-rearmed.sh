@@ -11,6 +11,15 @@
 # card's hash and FLAG in the state: a card that is the same when the state
 # is loaded gets its FLAG back, and a changed one is still marked new.
 #
+# From 1.0.6 to 1.1.2 the pin was 7b0e8f8. It is e18c574 (2026-12-14) now,
+# for upstream's arm64 assembly of the neon GPU (150f3cb "gpu_neon: arm64 asm
+# conversion", 53986bc): on aarch64 the GPU drew through psx_gpu_simd.c's C
+# before it. The state format is the same (libpcsxcore/misc.c and every
+# freeze function are unchanged, SaveVersion 0x8b410006), and the core says
+# a new library_version, so Diatom hands it the old core's auto states only
+# by its STATE_READS row (diatom/src/save.c). mk/pcsx-memcard-check.sh loads
+# a state the 7b0e8f8 core made into each core this script builds.
+#
 # mk/patches/pcsx_rearmed-memcard-fresh.patch: upstream formats the cards once,
 # in retro_init, and Diatom keeps the core loaded between games, so a game with
 # no .srm yet started with the last game's card in slot 1. Now each game's load
@@ -25,29 +34,40 @@
 # mk/patches/pcsx_rearmed-discs.patch: 128 discs in an .m3u, not 8, as many
 # names as the launcher reads of a playlist (mk/pcsx-discs-check.sh).
 #
-# The patches are the only difference from the core ZyperOS shipped. The
-# buildbot's compiler (mk/pcsx-rearmed.Dockerfile: Ubuntu 22.04's gcc-12
-# 12.3.0, as the core's .comment says), its Makefile.libretro platform=unix
-# (ari64, gpu=neon), its git describe (r26l-137-g7b0e8f8, which the state
-# header and the start line carry; a tarball has no git, so a stand-in answers
-# for it) and its build date (frontend/main.c prints __DATE__, so
-# SOURCE_DATE_EPOCH is the date that core prints): with those, the tree
-# WITHOUT the patches builds the buildbot's file byte for byte, and this
-# script stops if it does not. Then the patched tree, which
+# mk/patches/pcsx_rearmed-pbp-first-disc.patch: a .pbp with several discs
+# starts on its first one, also after another .pbp was left on its second:
+# upstream keeps that choice from one load to the next, and Diatom keeps the
+# core loaded (mk/pcsx-discs-check.sh).
+#
+# mk/patches/pcsx_rearmed-reset.patch: a reset starts the disc that is in.
+# With a real BIOS file upstream's could stop on a black screen when the disc was
+# changed in the same menu, and within 2 s of the change it ended in the BIOS's
+# own menu (mk/pcsx-discs-check.sh, with a BIOS made up for it).
+#
+# The patches are the only difference from the buildbot's build of the same
+# commit. The buildbot's compiler (mk/pcsx-rearmed.Dockerfile: Ubuntu 24.04's
+# gcc-12 12.4.0, as the core's .comment says), its Makefile.libretro
+# platform=unix (ari64, gpu=neon), its git describe (r26l-178-ge18c574,
+# which the state header and the start line carry; a tarball has no git, so
+# a stand-in answers for it) and its build date (frontend/main.c prints
+# __DATE__, so SOURCE_DATE_EPOCH is the date that core prints): with those,
+# the tree WITHOUT the patches builds the buildbot's file byte for byte, and
+# this script stops if it does not. Then the patched tree, which
 # mk/pcsx-memcard-check.sh checks against the unpatched one and
 # mk/pcsx-frameskip-check.sh and mk/pcsx-discs-check.sh on their own before
-# it is installed, held to its sha256 like every core ZyperOS builds.
+# it is installed, held to its
+# sha256 like every core ZyperOS builds.
 #
 # Usage: mk/build-pcsx-rearmed.sh [work dir]
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=${1:-/tmp/zyperos-pcsx-rearmed}
-PIN=7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e
-TAR_SHA=4f47bd98bac6cdf62dd4f7a56069b0b0d9999aa6800e636334d1788c5cf38ccf
-BUILDBOT_SHA=07cb263f1af645ea60906dbdc8d00ba32cd735bde60cf7d8fbc210118e169808   # PIN as the buildbot built it
-SHA=90b507727445df60918fda5721e4c6c201cd1f0cb45d2d1c5cd8a91847460346            # PIN with mk/patches/pcsx_rearmed-*
-DESCRIBE=r26l-137-g7b0e8f8
-EPOCH=1793689647            # "build time: Nov  3 2026 07:07:27", the buildbot core's
+PIN=e18c57469424764a191275868fa292da5899cb42
+TAR_SHA=cab06e724c17d0b5122dcfa735d548f92fc5debc17a3a726ab792b8572024aff
+BUILDBOT_SHA=eff66f88f785f13f521646077f81aa603f178dd3d5ab7f12068bcebdd5359b8d   # PIN as the buildbot built it
+SHA=1c41c080e3528da428546967c94cc268ef4895eb1951d3bc4c0ee50951a66793            # PIN with mk/patches/pcsx_rearmed-*
+DESCRIBE=r26l-178-ge18c574
+EPOCH=1797836059            # "build time: Dec 21 2026 06:54:19", the buildbot core's
 IMAGE=zyperos-pcsx-rearmed
 SO=pcsx_rearmed_libretro.so
 

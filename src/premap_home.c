@@ -115,7 +115,9 @@ static void gather(app *a, premap_list *out)
 
 		/* On the home: before sys.count (the systems turned off are after
 		 * it, app.parked), and a system's shelf, not a group's or MP4's */
-		sys[i] = (premap_sys){ s->tag, s->core, (i < a->sys.count || all) && !a->view[i].owner && !is_mp4(s) };
+		/* A shelf with a core of its own: not a group, not MP4, not Apps */
+		sys[i] = (premap_sys){ s->tag, s->core,
+		                       (i < a->sys.count || all) && !a->view[i].owner && !is_mp4(s) && !is_add(s) && s->core[0] };
 		homes += sys[i].home;
 		if (!a->view[i].owner && !is_mp4(s) && cfg_core_count(s) > 1) {
 			char prefix[CFG_STR + 8];

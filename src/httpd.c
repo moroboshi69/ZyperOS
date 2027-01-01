@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,6 +21,7 @@
 #include <time.h>
 #include <zlib.h>
 
+#include "cardwork.h"
 #include "httpd.h"
 #include "monoclock.h"
 #include "xfer.h"
@@ -52,10 +54,53 @@
 /* ...and what it has from there to the end of its request's head. One that
  * sends a letter now and then is never silent, and is not at work either */
 #define HEAD_MS       5000
+/* How much of a refused body is read and dropped before the connection ends.
+ * The page sends a file under 8 MiB without asking first (res/web/app.js,
+ * RESUME.min), so this is twice what it sends unasked */
+#define DRAIN_MAX    (16L * 1024 * 1024)
 
+/* A body on its way to a card (httpd_want_body_in): what arrived waits in blocks
+ * for the card's line (src/cardwork.h), and with every one of them full nothing
+ * more is read from the socket, so the client is held back by TCP and never the
+ * loop by the card. A block is as much as one write to a card takes at best */
+#define BLOCK        (1024 * 1024)
+#define BLOCKS       3
+
+/* C_ASK: the handler's first call to be made again (httpd_again). C_CARD: the
+ * body is here, and its file's last bytes are on their way to the card, or the
+ * handler's second call is to be made again */
 typedef enum {
-	C_FREE, C_HEAD, C_BODY, C_RESP, C_FILE, C_DRAIN
+	C_FREE, C_HEAD, C_ASK, C_BODY, C_CARD, C_RESP, C_FILE, C_DRAIN
 } conn_state;
+
+struct sink;
+typedef struct {
+	cardwork     w;
+	struct sink *s;
+	bool         out;           /* on the line */
+	off_t        at;
+	size_t       n;
+	char         b[BLOCK];
+} block;
+
+/* The file a body goes into. The loop's, but for what its jobs read and write:
+ * the descriptors, and the two atomics. It outlives its request by the jobs it
+ * still has on the line */
+typedef struct sink {
+	cardwork    end;
+	int         line, fd, dir;
+	char        name[NAME_MAX + 1];
+	bool        keep;           /* kept when the request breaks */
+	off_t       from, good;     /* where the body starts, and the end of what is surely there */
+	off_t       at;             /* of the next byte that arrives */
+	block      *b[BLOCKS], *filling;
+	int         out;            /* blocks on the line */
+	bool        ending, ended;  /* its last job added, and run */
+	bool        left;           /* its request is gone */
+	atomic_bool broken;         /* ...before the file was whole on the card */
+	atomic_bool unwanted;       /* httpd_discard */
+	atomic_int  err;            /* errno of what did not go onto the card */
+} sink;
 
 struct httpd_req {
 	/* --- request ---------------------------------------------------- */
@@ -67,16 +112,10 @@ struct httpd_req {
 
 	/* --- what the handler asked for ----------------------------------- */
 	httpd_body_mode mode;
-	char  sink[XFER_PATH_MAX];  /* the path, or with sink_in its name in sink_dir */
-	FILE *sink_f;
-	/* httpd_want_body_in: the folder the sink is in, opened by the caller
-	 * with no link followed, and the sink only ever named in it */
-	bool  sink_in;
-	int   sink_dir;
-	/* httpd_want_body_in: where the body starts in the sink, and the sink
-	 * kept when the request breaks */
-	long long sink_at;
-	bool  sink_keep;
+	char  sink[XFER_PATH_MAX];  /* the path, or its name in the folder it was opened in */
+	FILE *sink_f;               /* HTTPD_BODY_FILE by a path: a file of the launcher's own, in RAM */
+	sink *card;                 /* httpd_want_body_in */
+	long long sink_at;          /* ...and where the body starts in it */
 	char *mem;                  /* HTTPD_BODY_MEM, malloc'd */
 	size_t mem_len;
 	long  body_got;
@@ -88,7 +127,7 @@ struct httpd_req {
 	char  *resp_body;
 	size_t resp_body_len, resp_body_sent;
 	FILE  *resp_f;              /* streaming a file out */
-	long   resp_f_left;
+	long long resp_f_left;
 	bool   replied;
 	httpd_taken taken;          /* a 101: who gets the socket once it is out */
 	void  *taken_ctx;
@@ -97,6 +136,8 @@ struct httpd_req {
 	int    tag;                 /* the handler's own, see httpd_set_tag */
 	unsigned idle_ms;           /* httpd_set_idle, or 0: IDLE_MS */
 	bool   seen;                /* the handler has been called for it */
+	bool   again;               /* httpd_again, in the handler's last call */
+	bool   waited;              /* this call of the handler was made before */
 	bool   ended;               /* httpd_end has been told */
 };
 
@@ -114,6 +155,7 @@ typedef struct {
 	unsigned    head_ms;        /* C_HEAD with words in it: when the first of them came */
 	unsigned    since_ms;
 	bool        close_after;
+	long        drain_left;      /* C_DRAIN: how much more is read and dropped */
 	char        peer[48];        /* the client's address, as text */
 	httpd_req   r;
 } conn;
@@ -151,7 +193,9 @@ static const char *status_text(int s)
 {
 	switch (s) {
 	case 200: return "OK";
+	case 202: return "Accepted";
 	case 204: return "No Content";
+	case 206: return "Partial Content";
 	case 304: return "Not Modified";
 	case 400: return "Bad Request";
 	case 401: return "Unauthorized";
@@ -162,6 +206,7 @@ static const char *status_text(int s)
 	case 410: return "Gone";
 	case 412: return "Precondition Failed";
 	case 413: return "Payload Too Large";
+	case 416: return "Range Not Satisfiable";
 	case 429: return "Too Many Requests";
 	case 500: return "Internal Server Error";
 	case 503: return "Service Unavailable";
@@ -238,33 +283,173 @@ void httpd_want_body(httpd_req *r, httpd_body_mode mode, const char *sink_path)
 		snprintf(r->sink, sizeof r->sink, "%s", sink_path);
 }
 
+const char *httpd_body_path(const httpd_req *r) { return r->sink; }
+
+/* ---- a body's file on a card ------------------------------------------- */
+
+static void sink_free(sink *s)
+{
+	int i;
+
+	for (i = 0; i < BLOCKS; i++) free(s->b[i]);
+	free(s);
+}
+
+static void block_job(cardwork *w)
+{
+	block *b = (block *)w;
+	sink  *s = b->s;
+
+	/* After one that did not go, none does: the file ends there */
+	if (s->err || s->unwanted) return;
+	if (cardwork_write(s->fd, b->b, b->n, b->at) != 0) s->err = errno;
+	else s->good = b->at + (off_t)b->n;
+}
+
+static void block_over(cardwork *w)
+{
+	block *b = (block *)w;
+
+	b->out = false;
+	b->n = 0;
+	b->s->out--;
+}
+
+/* The file written out and closed, and gone when it is not to be kept. By its
+ * name in its folder: what a path names may have become a link since, and
+ * unlinkat takes the name itself, never what it points at.
+ *
+ * One that is kept ends where the card refused a byte: the kernel tells of a
+ * write that failed once, so the next request's own sync would not, and it would
+ * go on after bytes that are not there */
+static void end_job(cardwork *w)
+{
+	sink *s = (sink *)w;
+	bool gone;
+
+	if (!s->err && !s->unwanted && fsync(s->fd) != 0) {
+		s->err = errno;
+		s->good = s->from;
+	}
+	gone = s->err && (!s->keep || ftruncate(s->fd, s->good) != 0);
+	if (close(s->fd) != 0 && !s->err) s->err = errno;
+	if (!s->keep && (s->broken || s->unwanted)) gone = true;
+	if (gone || (s->err && !s->keep)) unlinkat(s->dir, s->name, 0);
+	close(s->dir);
+}
+
+static void end_over(cardwork *w)
+{
+	sink *s = (sink *)w;
+
+	s->ended = true;
+	if (s->left) sink_free(s);
+}
+
+static void sink_hand(sink *s)
+{
+	block *b = s->filling;
+
+	s->filling = NULL;
+	b->s = s;
+	b->at = s->at - (off_t)b->n;
+	b->out = true;
+	s->out++;
+	cardwork_add(s->line, &b->w, block_job, block_over);
+}
+
+/* As much of `n` bytes as there is room for, 0 when the card is behind. -1 with
+ * no memory for a first block */
+static ssize_t sink_put(sink *s, const char *p, size_t n)
+{
+	size_t put = 0;
+
+	while (put < n) {
+		size_t take;
+		int    i;
+
+		if (s->filling && s->filling->n == BLOCK) {
+			if (!cardwork_open()) break;
+			sink_hand(s);
+		}
+		for (i = 0; i < BLOCKS && !s->filling; i++) {
+			if (!s->b[i] && !(s->b[i] = calloc(1, sizeof *s->b[i]))) break;
+			if (!s->b[i]->out) s->filling = s->b[i];
+		}
+		if (!s->filling) {
+			if (!s->b[0]) return -1;
+			break;
+		}
+		take = BLOCK - s->filling->n;
+		if (take > n - put) take = n - put;
+		memcpy(s->filling->b + s->filling->n, p + put, take);
+		s->filling->n += take;
+		s->at += (off_t)take;
+		put += take;
+	}
+	return (ssize_t)put;
+}
+
+/* What has arrived and fills no block, once the card has nothing else of it */
+static void sink_flow(sink *s)
+{
+	if (s->filling && s->filling->n && !s->out && !s->ending && cardwork_open()) sink_hand(s);
+}
+
+/* No more bytes come */
+static void sink_end(sink *s)
+{
+	if (s->ending) return;
+	s->ending = true;
+	if (s->filling && s->filling->n) sink_hand(s);
+	cardwork_add(s->line, &s->end, end_job, end_over);
+}
+
+/* Its request is gone: what arrived still goes onto the card, and the file is
+ * closed, without anybody waiting for it */
+static void sink_leave(sink *s)
+{
+	s->left = s->broken = true;
+	if (s->ended) sink_free(s);
+	else sink_end(s);
+}
+
 bool httpd_want_body_in(httpd_req *r, int dir_fd, const char *name, int fd, long long at)
 {
+	struct stat st;
+	sink *s = NULL;
 	int dir;
 
 	if (fd < 0) return false;
-	if (!name || !*name || strchr(name, '/') ||
-	    snprintf(r->sink, sizeof r->sink, "%s", name) >= (int)sizeof r->sink ||
+	if (!name || !*name || strchr(name, '/') || strlen(name) > NAME_MAX ||
 	    (dir = fcntl(dir_fd, F_DUPFD_CLOEXEC, 0)) < 0) {
 		close(fd);
 		return false;
 	}
 	/* The end past `at` goes whether or not a byte follows (a trailer of a
 	 * broken try, say); the first `at` bytes are the point */
-	if ((at >= 0 && (ftruncate(fd, (off_t)at) != 0 || lseek(fd, (off_t)at, SEEK_SET) != (off_t)at)) ||
-	    !(r->sink_f = fdopen(fd, "wb"))) {
+	if ((at >= 0 && ftruncate(fd, (off_t)at) != 0) || fstat(fd, &st) != 0 || !(s = calloc(1, sizeof *s))) {
 		close(fd);
-		if (at < 0) unlinkat(dir, r->sink, 0);       /* the new file goes */
+		if (at < 0) unlinkat(dir, name, 0);       /* the new file goes */
 		close(dir);
 		return false;
 	}
+	s->fd = fd;
+	s->dir = dir;
+	s->line = cardwork_line(st.st_dev);
+	s->keep = at >= 0;
+	s->at = s->from = s->good = at < 0 ? 0 : (off_t)at;
+	snprintf(s->name, sizeof s->name, "%s", name);
+	snprintf(r->sink, sizeof r->sink, "%s", name);
 	r->mode = HTTPD_BODY_FILE;
-	r->sink_in = true;
-	r->sink_dir = dir;
-	r->sink_at = at < 0 ? 0 : at;
-	r->sink_keep = at >= 0;
+	r->card = s;
+	r->sink_at = (long long)s->at;
 	return true;
 }
+
+void httpd_again(httpd_req *r) { r->again = true; }
+bool httpd_waited(const httpd_req *r) { return r->waited; }
+bool httpd_waiting(const httpd_req *r) { return r->again && !r->replied; }
 
 long httpd_body_got(const httpd_req *r) { return r->body_got; }
 void httpd_set_idle(httpd_req *r, unsigned ms) { r->idle_ms = ms; }
@@ -272,12 +457,12 @@ void httpd_set_idle(httpd_req *r, unsigned ms) { r->idle_ms = ms; }
 /* ---- writing a response --------------------------------------------- */
 
 static void build_head(httpd_req *r, int status, const char *type,
-                       long len, const char *extra)
+                       long long len, const char *extra)
 {
 	r->status = status;
 	r->resp_head_len = (size_t)snprintf(r->resp_head, sizeof r->resp_head,
 		"HTTP/1.1 %d %s\r\n"
-		"Content-Length: %ld\r\n"
+		"Content-Length: %lld\r\n"
 		"Content-Type: %s\r\n"
 		/* No caching unless a route says otherwise (the page's own files,
 		 * httpd_reply_static, and the folders' pictures). The listing
@@ -316,7 +501,7 @@ void httpd_reply(httpd_req *r, int status, const char *content_type,
 		r->resp_body_len = len;
 	}
 	build_head(r, status, content_type ? content_type : "application/octet-stream",
-	           (long)len, extra_headers);
+	           (long long)len, extra_headers);
 }
 
 void httpd_reply_status(httpd_req *r, int status, const char *text)
@@ -356,27 +541,113 @@ bool httpd_reply_file(httpd_req *r, const char *path, const char *content_type,
 	return httpd_reply_fd(r, fd, content_type, extra_headers);
 }
 
-bool httpd_reply_fd(httpd_req *r, int fd, const char *content_type, const char *extra_headers)
+/* Decimal positions in the request are untrusted. Reject a number that
+ * cannot fit, including one that would wrap back into the file. */
+static bool video_number(const char **at, long long *out)
+{
+	const char *p = *at;
+	long long v = 0;
+
+	if (*p < '0' || *p > '9') return false;
+	do {
+		int digit = *p++ - '0';
+		if (v > (LLONG_MAX - digit) / 10) return false;
+		v = v * 10 + digit;
+	} while (*p >= '0' && *p <= '9');
+	*at = p;
+	*out = v;
+	return true;
+}
+
+/* A closed, open or suffix range, inclusive at both ends. Never join two
+ * ranges or two fields. The caller gives us a nonnegative file size. */
+static bool video_span(const httpd_req *r, const char *value, long long size,
+                       long long *first, long long *count)
+{
+	const char *p;
+	long long start, last = size - 1;
+	int fields = 0;
+
+	for (p = r->head; *p; p += strlen(p) + 1)
+		if (!ci_cmp(p, "Range:", 6) && ++fields > 1) return false;
+	if (!size || ci_cmp(value, "bytes=", 6)) return false;
+	p = value + 6;
+	if (*p == '-') {
+		long long suffix;
+		p++;
+		if (!video_number(&p, &suffix) || !suffix) return false;
+		start = suffix < size ? size - suffix : 0;
+	} else {
+		if (!video_number(&p, &start) || start >= size || *p != '-') return false;
+		p++;
+		if (*p >= '0' && *p <= '9') {
+			if (!video_number(&p, &last) || last < start) return false;
+			if (last >= size) last = size - 1;
+		}
+	}
+	while (*p == ' ' || *p == '\t') p++;
+	if (*p) return false;
+	*first = start;
+	*count = last - start + 1;
+	return true;
+}
+
+static bool reply_fd(httpd_req *r, int fd, const char *content_type, const char *extra_headers, bool video)
 {
 	struct stat st;
+	long long size, first = 0, count;
+	int status = 200;
+	char extra[160];
 
 	/* A file its caller could not open: the caller has said why */
 	if (fd < 0) return false;
 	if (r->replied) { close(fd); return false; }
-	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 0) {
 		close(fd);
 		httpd_reply_status(r, 404, "no such file");
 		return false;
+	}
+	size = count = (long long)st.st_size;
+	if (video) {
+		const char *range = httpd_header(r, "Range");
+		extra_headers = "Accept-Ranges: bytes\r\n";
+		/* These replies have no validator for If-Range. */
+		if (range && !httpd_header(r, "If-Range")) {
+			if (!video_span(r, range, size, &first, &count)) {
+				close(fd);
+				snprintf(extra, sizeof extra, "Accept-Ranges: bytes\r\nContent-Range: bytes */%lld\r\n", size);
+				httpd_reply(r, 416, content_type, NULL, 0, extra);
+				return false;
+			}
+			if (lseek(fd, (off_t)first, SEEK_SET) != (off_t)first) {
+				close(fd);
+				httpd_reply_status(r, 500, "cannot seek in that file");
+				return false;
+			}
+			status = 206;
+			snprintf(extra, sizeof extra, "Accept-Ranges: bytes\r\nContent-Range: bytes %lld-%lld/%lld\r\n",
+			         first, first + count - 1, size);
+			extra_headers = extra;
+		}
 	}
 	if (!(r->resp_f = fdopen(fd, "rb"))) {
 		close(fd);
 		httpd_reply_status(r, 403, "cannot read that");
 		return false;
 	}
-	r->resp_f_left = (long)st.st_size;
-	build_head(r, 200, content_type ? content_type : "application/octet-stream",
-	           (long)st.st_size, extra_headers);
+	r->resp_f_left = count;
+	build_head(r, status, content_type ? content_type : "application/octet-stream", count, extra_headers);
 	return true;
+}
+
+bool httpd_reply_fd(httpd_req *r, int fd, const char *content_type, const char *extra_headers)
+{
+	return reply_fd(r, fd, content_type, extra_headers, false);
+}
+
+bool httpd_reply_video_fd(httpd_req *r, int fd, const char *content_type)
+{
+	return reply_fd(r, fd, content_type, NULL, true);
 }
 
 /* ---- a 101, and the socket handed over ---------------------------------- */
@@ -571,33 +842,26 @@ bool httpd_reply_static(httpd_req *r, const char *path, const char *content_type
 
 static void req_reset(httpd_req *r)
 {
+	/* And take the part-file with it.
+	 *
+	 * A transfer that dies halfway - a closed lid, a dropped connection,
+	 * the idle timeout - used to leave "name.part" on the card forever.
+	 * It is filtered out of listings, so the folder reads as empty while
+	 * rmdir keeps answering "that folder is not empty", and there is no
+	 * name in the interface for the thing standing in the way. The route
+	 * renames the part-file into place on success, so by the time a
+	 * completed request gets here this path is already gone and the
+	 * remove is a no-op.
+	 *
+	 * Unless it is kept for the next request to go on from
+	 * (httpd_want_body_in): then the route that keeps it is the one that
+	 * removes it, when nobody goes on (src/hare.c). On a card, all of it is
+	 * the line's to do (end_job), and nothing here waits for it. */
 	if (r->sink_f) {
 		fclose(r->sink_f);
-		/* And take the part-file with it.
-		 *
-		 * A transfer that dies halfway - a closed lid, a dropped connection,
-		 * the idle timeout - used to leave "name.part" on the card forever.
-		 * It is filtered out of listings, so the folder reads as empty while
-		 * rmdir keeps answering "that folder is not empty", and there is no
-		 * name in the interface for the thing standing in the way. The route
-		 * renames the part-file into place on success, so by the time a
-		 * completed request gets here this path is already gone and the
-		 * remove is a no-op.
-		 *
-		 * Unless it is kept for the next request to go on from
-		 * (httpd_want_body_in): then the route that keeps it is the one that
-		 * removes it, when nobody goes on (src/hare.c).
-		 *
-		 * By its name in its folder when it was opened there
-		 * (httpd_want_body_in): what a path names may have become a link
-		 * since, and unlinkat takes the name itself, never what it points
-		 * at. */
-		if (!r->sink_keep) {
-			if (r->sink_in) unlinkat(r->sink_dir, r->sink, 0);
-			else remove(r->sink);
-		}
+		remove(r->sink);
 	}
-	if (r->sink_in) close(r->sink_dir);
+	if (r->card)     sink_leave(r->card);
 	if (r->resp_f)   fclose(r->resp_f);
 	free(r->mem);
 	free(r->resp_body);
@@ -653,6 +917,12 @@ void httpd_drop(httpd_req *r)
 		conn_close(c);
 		return;
 	}
+}
+
+void httpd_discard(httpd_req *r)
+{
+	if (r->card) r->card->unwanted = true;
+	httpd_drop(r);
 }
 
 void httpd_each(void (*fn)(httpd_req *r, void *ctx), void *ctx)
@@ -735,25 +1005,28 @@ static bool parse_head(conn *c, char *block)
 	return true;
 }
 
-/* Everything the handler asked to keep. False means the connection is done
- * for - the disk refused, or the client sent more than it said. */
-static bool sink_bytes(conn *c, const char *buf, size_t n)
+/* Everything the handler asked to keep: how much of it was taken, 0 while the
+ * card is behind. -1 means the connection is done for - the disk refused, or the
+ * client sent more than it said. */
+static ssize_t sink_bytes(conn *c, const char *buf, size_t n)
 {
 	httpd_req *r = &c->r;
+
+	if (r->card) return r->card->err ? -1 : sink_put(r->card, buf, n);
 
 	if (r->mode == HTTPD_BODY_MEM) {
 		char *grown;
 
-		if (r->mem_len + n > HTTPD_MEM_MAX) return false;
+		if (r->mem_len + n > HTTPD_MEM_MAX) return -1;
 		/* Into a temporary: a realloc that fails leaves the old buffer
 		 * where it was, and r->mem is still what frees it */
 		grown = realloc(r->mem, r->mem_len + n + 1);
-		if (!grown) return false;
+		if (!grown) return -1;
 		r->mem = grown;
 		memcpy(r->mem + r->mem_len, buf, n);
 		r->mem_len += n;
 		r->mem[r->mem_len] = '\0';
-		return true;
+		return (ssize_t)n;
 	}
 	if (r->mode == HTTPD_BODY_FILE) {
 		if (!r->sink_f) {
@@ -762,13 +1035,13 @@ static bool sink_bytes(conn *c, const char *buf, size_t n)
 			 * is not written through either */
 			int fd = open(r->sink, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0666);
 
-			if (fd < 0) return false;
-			if (!(r->sink_f = fdopen(fd, "wb"))) { close(fd); return false; }
+			if (fd < 0) return -1;
+			if (!(r->sink_f = fdopen(fd, "wb"))) { close(fd); return -1; }
 		}
-		if (fwrite(buf, 1, n, r->sink_f) != n) return false;
-		return true;
+		if (fwrite(buf, 1, n, r->sink_f) != n) return -1;
+		return (ssize_t)n;
 	}
-	return true;                               /* HTTPD_BODY_NONE: discarded */
+	return (ssize_t)n;                         /* HTTPD_BODY_NONE: discarded */
 }
 
 static void begin_response(conn *c)
@@ -778,6 +1051,60 @@ static void begin_response(conn *c)
 	if (r->sink_f) { fclose(r->sink_f); r->sink_f = NULL; }
 	if (!r->replied) httpd_reply_status(r, 500, "the route set no reply");
 	c->st = C_RESP;
+}
+
+/* The handler's first call, and what it said: an answer, a body to take, or to
+ * be called again */
+static void ask_first(conn *c, httpd_handler fn, void *ctx)
+{
+	c->r.waited = c->st == C_ASK;
+	c->r.again = false;
+	fn(&c->r, false, ctx);
+	if (c->r.again && !c->r.replied) {
+		c->st = C_ASK;
+		return;
+	}
+	/* Whether an answer now ends the connection depends on whether a body is
+	 * still coming. A GET has none, so replying here is simply a fast
+	 * answer and the next request may already be in the buffer behind
+	 * it. A refused PUT has one, and those bytes are about to arrive
+	 * with nothing willing to read them - after which this connection
+	 * cannot find where the next request starts, so it closes.
+	 *
+	 * Conflating the two closed the connection after every GET, which
+	 * looked exactly like the pipelining bug this consumer was written
+	 * to fix and was in fact a second one hiding behind it. */
+	if (c->r.replied) {
+		if (c->r.content_len > 0) c->close_after = true;
+		c->st = C_RESP;
+		return;
+	}
+	c->st = C_BODY;
+}
+
+/* The body is here and, with a file on a card, on it: the handler's second call */
+static void ask_second(conn *c, httpd_handler fn, void *ctx)
+{
+	httpd_req *r = &c->r;
+
+	if (r->card) {
+		int err;
+
+		if (!r->card->ended) return;
+		err = r->card->err;
+		sink_free(r->card);
+		r->card = NULL;
+		if (err) {
+			httpd_reply_status(r, 507, "could not write that to the card");
+			c->st = C_RESP;
+			return;
+		}
+	}
+	r->again = false;
+	fn(r, true, ctx);
+	r->waited = true;
+	if (r->again && !r->replied) return;
+	begin_response(c);
 }
 
 /* Everything already in c->buf, without touching the socket.
@@ -815,32 +1142,17 @@ static bool consume(conn *c, httpd_handler fn, void *ctx)
 			c->used -= head_bytes;
 
 			/* First call: the handler says what to do with the body, and may
-			 * answer outright instead.
-			 *
-			 * Whether that ends the connection depends on whether a body is
-			 * still coming. A GET has none, so replying here is simply a fast
-			 * answer and the next request may already be in the buffer behind
-			 * it. A refused PUT has one, and those bytes are about to arrive
-			 * with nothing willing to read them - after which this connection
-			 * cannot find where the next request starts, so it closes.
-			 *
-			 * Conflating the two closed the connection after every GET, which
-			 * looked exactly like the pipelining bug this consumer was written
-			 * to fix and was in fact a second one hiding behind it. */
+			 * answer outright instead. */
 			c->r.seen = true;
-			fn(&c->r, false, ctx);
-			if (c->r.replied) {
-				if (c->r.content_len > 0) c->close_after = true;
-				c->st = C_RESP;
-				return true;
-			}
-			c->st = C_BODY;
+			ask_first(c, fn, ctx);
+			if (c->st != C_BODY) return true;
 			continue;
 		}
 
 		if (c->st == C_BODY) {
 			long   left = c->r.content_len - c->r.body_got;
 			size_t use;
+			ssize_t took;
 
 			if (left <= 0) {
 				/* The body's file closed, and so written out, BEFORE the
@@ -851,19 +1163,23 @@ static bool consume(conn *c, httpd_handler fn, void *ctx)
 				 * upload never showed it, because its handler only renames
 				 * the file, and the bytes landed under the new name after. */
 				if (c->r.sink_f) { fclose(c->r.sink_f); c->r.sink_f = NULL; }
-				fn(&c->r, true, ctx);
-				begin_response(c);
+				if (c->r.card) sink_end(c->r.card);
+				c->r.waited = false;
+				c->st = C_CARD;
+				ask_second(c, fn, ctx);
 				return true;
 			}
 			if (c->used == 0) return true;        /* need more from the socket */
 			use = c->used;
 			if ((long)use > left) use = (size_t)left;
-			if (!sink_bytes(c, c->buf, use)) {
+			if ((took = sink_bytes(c, c->buf, use)) < 0) {
 				httpd_reply_status(&c->r, 507, "could not write that to the card");
 				c->close_after = true;
 				c->st = C_RESP;
 				return true;
 			}
+			if (!took) return true;               /* the card is behind */
+			use = (size_t)took;
 			c->r.body_got += (long)use;
 			memmove(c->buf, c->buf + use, c->used - use);
 			c->used -= use;
@@ -884,6 +1200,12 @@ static bool pump_read(conn *c, httpd_handler fn, void *ctx, int *did)
 
 		if (!consume(c, fn, ctx)) return false;
 		if (c->st != C_HEAD && c->st != C_BODY) return true;
+		if (c->st == C_BODY && c->used) {
+			/* What is here waits for the card: no more is read, and the
+			 * client is not the silent one */
+			c->last_ms = now_ms32();
+			return true;
+		}
 		if (budget == 0) return true;
 
 		want = sizeof c->buf - 1 - c->used;
@@ -912,6 +1234,35 @@ static void end_request(conn *c, bool whole, httpd_end end, void *ctx)
 {
 	if (end && c->r.seen && !c->r.ended) end(&c->r, whole, ctx);
 	c->r.ended = true;
+}
+
+/* The rest of a refused body, read and dropped, so that a client still
+ * sending it gets to its answer. Returns false to close: all of it came,
+ * DRAIN_MAX was reached, or the client hung up. */
+static bool pump_drain(conn *c, int *did)
+{
+	size_t budget = POLL_BUDGET;
+
+	while (budget > 0 && c->drain_left > 0) {
+		char    drop[CHUNK];
+		size_t  want = sizeof drop;
+		ssize_t got;
+
+		if (want > budget) want = budget;
+		if ((long)want > c->drain_left) want = (size_t)c->drain_left;
+		got = recv(c->fd, drop, want, 0);
+		if (got == 0) return false;
+		if (got < 0) {
+			if (errno == EINTR) continue;
+			return errno == EAGAIN || errno == EWOULDBLOCK;
+		}
+		*did = 1;
+		g_in += (unsigned long)got;
+		budget -= (size_t)got;
+		c->drain_left -= (long)got;
+		c->last_ms = now_ms32();
+	}
+	return c->drain_left > 0;
 }
 
 /* Write what is queued, up to the budget. Returns false to close. */
@@ -966,7 +1317,21 @@ static bool pump_write(conn *c, httpd_end end, void *ctx, int *did)
 				hand_over(c);
 				return true;
 			}
-			if (c->close_after) return false;
+			if (c->close_after) {
+				long left = r->content_len - r->body_got - (long)c->used;
+
+				if (left <= 0) return false;
+				/* Closed with a body still coming, the connection is reset,
+				 * and a browser that is still sending never reads the answer
+				 * (a taken name, a full card). So only the writing side ends
+				 * here, and the rest is taken and dropped. */
+				shutdown(c->fd, SHUT_WR);
+				req_reset(r);
+				c->used = 0;
+				c->drain_left = left < DRAIN_MAX ? left : DRAIN_MAX;
+				c->st = C_DRAIN;
+				return true;
+			}
 			/* The request is finished; the connection's buffer is not
 			 * necessarily empty. Anything still in it is the next request,
 			 * and httpd_poll consumes it without waiting for POLLIN. */
@@ -988,14 +1353,14 @@ static bool pump_write(conn *c, httpd_end end, void *ctx, int *did)
 					/* Nothing went out: rewind both the counter and the file
 					 * so this chunk is read again next time. */
 					r->resp_f_left += (long)len;
-					fseek(r->resp_f, -(long)len, SEEK_CUR);
+					if (fseeko(r->resp_f, -(off_t)len, SEEK_CUR) != 0) return false;
 				}
 				return true;
 			}
 			if (errno == EINTR) {
 				if (src == filebuf) {
 					r->resp_f_left += (long)len;
-					fseek(r->resp_f, -(long)len, SEEK_CUR);
+					if (fseeko(r->resp_f, -(off_t)len, SEEK_CUR) != 0) return false;
 				}
 				continue;
 			}
@@ -1015,7 +1380,7 @@ static bool pump_write(conn *c, httpd_end end, void *ctx, int *did)
 			 * remainder is read again. */
 			size_t back = len - (size_t)put;
 			r->resp_f_left += (long)back;
-			fseek(r->resp_f, -(long)back, SEEK_CUR);
+			if (fseeko(r->resp_f, -(off_t)back, SEEK_CUR) != 0) return false;
 		}
 	}
 	return true;
@@ -1106,7 +1471,7 @@ bool httpd_body_progress(long long *got, long long *total)
 	for (i = 0; i < MAX_CONN; i++) {
 		const conn *c = &g_conn[i];
 
-		if (c->fd < 0 || c->st != C_BODY || c->r.mode != HTTPD_BODY_FILE) continue;
+		if (c->fd < 0 || (c->st != C_BODY && c->st != C_CARD) || c->r.mode != HTTPD_BODY_FILE) continue;
 		*got = add_ll(*got, add_ll(c->r.sink_at, c->r.body_got));
 		*total = add_ll(*total, add_ll(c->r.sink_at, c->r.content_len));
 	}
@@ -1177,7 +1542,9 @@ int httpd_poll(httpd_handler fn, httpd_end end, void *ctx)
 	int i, did = 0;
 	unsigned now = now_ms32();
 
-	if (g_listen < 0) return 0;
+	/* What the cards' lines have done since the last call */
+	if (cardwork_poll() > 0) did = 1;
+	if (g_listen < 0) return did;
 
 	/* Accept everything waiting, rather than one per frame: a browser opens
 	 * the page and immediately asks for the stylesheet, the script and the
@@ -1233,16 +1600,33 @@ int httpd_poll(httpd_handler fn, httpd_end end, void *ctx)
 		bool  live = true;
 
 		if (c->fd < 0) continue;
-		if (c->st == C_HEAD || c->st == C_BODY)
+		if (c->st == C_ASK) {
+			char one;
+
+			/* A client that gave up asking (the page waits four seconds)
+			 * leaves its place to the next one */
+			if (!c->r.content_len && recv(c->fd, &one, 1, MSG_PEEK) == 0) live = false;
+			else ask_first(c, fn, ctx);
+		}
+		if (c->st == C_CARD) ask_second(c, fn, ctx);
+		if (live && (c->st == C_HEAD || c->st == C_BODY))
 			live = pump_read(c, fn, ctx, &did);
+		if (live && c->st == C_BODY && c->r.card) sink_flow(c->r.card);
 		if (live && c->st == C_RESP)
 			live = pump_write(c, end, ctx, &did);
+		if (live && c->st == C_DRAIN)
+			live = pump_drain(c, &did);
 		if (!live) {
 			end_request(c, false, end, ctx);
 			conn_close(c);
 			continue;
 		}
 		if (c->fd < 0) continue;          /* handed over after a 101 */
+		/* It waits for the card, and not for its client */
+		if (c->st == C_ASK || c->st == C_CARD) {
+			c->last_ms = now_ms32();
+			continue;
+		}
 
 		/* A FRESH reading, not the `now` taken before this connection did its
 		 * work. pump_read and pump_write stamp last_ms from their own call to

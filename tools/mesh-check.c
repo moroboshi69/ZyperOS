@@ -59,6 +59,47 @@ static void runs(void)
 	f = GOOD; f.battery = -1;                    OK(meshrule_run(&f) == MR_RUN, "an unknown battery runs");
 }
 
+static bool says(const char *path, const char *words)
+{
+	char text[16384] = "";
+	FILE *f = fopen(path, "r");
+
+	if (f) {
+		text[fread(text, 1, sizeof text - 1, f)] = '\0';
+		fclose(f);
+	}
+	return strstr(text, words) != NULL;
+}
+
+/* What Tailscale's program says, as its own test wrote it (tailnet/run_test.go) */
+static void tailscale_lines(void)
+{
+	static char line[64 * 1024];
+	static mesh_status s[7];
+	FILE *f = fopen("tailnet/testdata/lines.txt", "r");
+	int n = 0;
+
+	OK(f != NULL, "no tailnet/testdata/lines.txt");
+	if (!f) return;
+	while (n < 7 && fgets(line, sizeof line, f)) {
+		line[strcspn(line, "\n")] = '\0';
+		OK(meshline_read(line, &s[n]), "line %d is none", n + 1);
+		n++;
+	}
+	OK(n == 7 && !fgets(line, sizeof line, f), "%d lines", n);
+	fclose(f);
+	OK(s[0].state == MS_UP && s[0].ndev == MESH_DEVICES && strlen(s[0].name) == 63 && strlen(s[0].server) == 159 &&
+	   !strcmp(s[0].addr, "100.127.255.254"), "the largest one: %d devices", s[0].ndev);
+	OK(!strcmp(s[0].account, "ana@example.com") && !s[2].account[0], "whose network it is: %s", s[0].account);
+	OK(strlen(s[0].dev[63].name) == 63 && !strcmp(s[0].dev[63].addr, "100.127.255.163") && !s[0].dev[63].online, "its last device");
+	OK(s[1].state == MS_LINK && !strcmp(s[1].link, "https://login.tailscale.com/a/1a2b?x=1&y=<2>") &&
+	   !strcmp(s[1].server, "http://vpn.example.com:8080"), "the link: %s", s[1].link);
+	OK(s[2].state == MS_JOINING && s[2].why == MW_APPROVE && !strcmp(s[2].name, "pixel-2"), "the approval");
+	OK(s[3].state == MS_ENDED && s[3].ndev == 1 && !strncmp(s[3].dev[0].name, "den \"pc\" \\ <1>", 14), "the name: %s", s[3].dev[0].name);
+	OK(s[4].state == MS_FAILED && s[4].why == MW_TUNNEL && s[5].state == MS_FAILED && s[5].why == MW_CARD &&
+	   s[6].state == MS_NEED_TOKEN && s[6].why == MW_TOKEN, "the last three");
+}
+
 /* The private network's interface stays up while its program is stopped */
 static void online(void)
 {
@@ -68,8 +109,6 @@ static void online(void)
 	struct ifaddrs mesh = { .ifa_name = (char *)MESH_IF, .ifa_flags = IFF_UP, .ifa_addr = (struct sockaddr *)&v4 };
 	struct ifaddrs lo = { .ifa_next = &mesh, .ifa_name = (char *)"lo", .ifa_flags = IFF_UP | IFF_LOOPBACK,
 	                      .ifa_addr = (struct sockaddr *)&v4 };
-	char text[8192] = "";
-	FILE *f = fopen("meshnet/tunnel.rs", "r");
 
 	OK(!net_way_up(NULL), "no interface");
 	OK(!net_way_up(&lo), "the private network alone is no way out");
@@ -83,11 +122,8 @@ static void online(void)
 	wlan.ifa_flags = 0;
 	OK(!net_way_up(&lo), "Wi-Fi that is down");
 
-	if (f) {
-		text[fread(text, 1, sizeof text - 1, f)] = '\0';
-		fclose(f);
-	}
-	OK(strstr(text, "const NAME: &str = \"" MESH_IF "\";"), "meshnet/tunnel.rs makes another interface than " MESH_IF);
+	OK(says("meshnet/tunnel.rs", "const NAME: &str = \"" MESH_IF "\";"), "Meshnet makes another interface than " MESH_IF);
+	OK(says("tailnet/tunnel.go", "ifName = \"" MESH_IF "\""), "Tailscale makes another interface than " MESH_IF);
 }
 
 static void clashes(void)
@@ -102,6 +138,10 @@ static void clashes(void)
 		f.lan_ip = T[i].ip;
 		OK((meshrule_run(&f) == MR_CLASH) == T[i].clash, "%08x", T[i].ip);
 	}
+	/* a Wi-Fi with the range, and the way out is the phone on the cable */
+	f = GOOD;
+	f.range_taken = true;
+	OK(meshrule_run(&f) == MR_CLASH, "the range on the other network");
 }
 
 /* The status bar's mark: connected, on but not connected, and what waits for
@@ -136,6 +176,7 @@ static void words(void)
 		{ MR_RUN, MS_NEED_TOKEN, "Sign in" },            { MR_RUN, MS_JOINING, "Connecting..." },
 		{ MR_RUN, MS_UP, "Connected" },                  { MR_RUN, MS_KNOWN_ONLY, "Sign in again" },
 		{ MR_RUN, MS_FAILED, "Could not connect" },      { MR_GAME, MS_UP, "Connecting..." },
+		{ MR_RUN, MS_LINK, "Sign in" },                  { MR_RUN, MS_ENDED, "Sign in again" },
 	};
 	mesh_status s = { 0 };
 	char got[64];
@@ -181,12 +222,22 @@ static void lines(void)
 		{ "joining", "offline", MS_JOINING, MW_OFFLINE },   { "known_only", "token", MS_KNOWN_ONLY, MW_TOKEN },
 		{ "failed", "service", MS_FAILED, MW_SERVICE },     { "failed", "tunnel", MS_FAILED, MW_TUNNEL },
 		{ "failed", "full", MS_FAILED, MW_FULL },           { "failed", "new-word", MS_FAILED, MW_SERVICE },
+		{ "joining", "approve", MS_JOINING, MW_APPROVE },   { "ended", "", MS_ENDED, MW_NONE },
 	};
 	for (size_t i = 0; i < sizeof WORDS / sizeof WORDS[0]; i++) {
 		snprintf(big, sizeof big, "{\"state\":\"%s\",\"why\":\"%s\",\"self\":{\"name\":\"\",\"addr\":\"\"},\"devices\":[]}",
 		         WORDS[i].state, WORDS[i].why);
 		OK(meshline_read(big, &s) && s.state == WORDS[i].s && s.why == WORDS[i].w && !s.ndev, "%s/%s", WORDS[i].state, WORDS[i].why);
 	}
+
+	/* a sign-in's link, whole or not at all, and the player's own server */
+	OK(meshline_read("{\"state\":\"link\",\"why\":\"\",\"link\":\"https://login.tailscale.com/a/1a2b?x=1&y=2\",\"server\":\"https://vpn.example.com\","
+	                 "\"self\":{\"name\":\"\",\"addr\":\"\"},\"devices\":[]}", &s) && s.state == MS_LINK &&
+	   !strcmp(s.link, "https://login.tailscale.com/a/1a2b?x=1&y=2") && !strcmp(s.server, "https://vpn.example.com"), "a link: %s", s.link);
+	snprintf(big, sizeof big, "{\"state\":\"link\",\"why\":\"\",\"link\":\"https://%0300d\",\"self\":{\"name\":\"\",\"addr\":\"\"},\"devices\":[]}", 7);
+	was = s;
+	OK(!meshline_read(big, &s) && !memcmp(&s, &was, sizeof s), "half a link taken");
+	OK(!meshline_read("{\"state\":\"link\",\"why\":\"\",\"self\":{\"name\":\"\",\"addr\":\"\"},\"devices\":[]}", &s), "a link that is not there");
 
 	/* more devices than the page keeps, and a name cut between letters */
 	strcpy(big, UP);
@@ -224,6 +275,50 @@ static void tokens(void)
 	OK(!meshrule_token(T, out, MESH_TOKEN_LEN) && !out[0], "no room");
 }
 
+/* An auth key, and the player's own server, as typed */
+/* The form of one of Tailscale's, made up: in two parts, so that no search for lost keys takes it for a real one */
+#define AUTH_KEY "tskey-" "auth-kEXAMPLE12CNTRL-NotAKey34"
+
+static void keys(void)
+{
+	char out[256];
+
+	OK(meshrule_key(" " AUTH_KEY " \n", out, sizeof out) && !strcmp(out, AUTH_KEY), "a key: %s", out);
+	OK(meshrule_key("0123456789abcdef0123456789abcdef0123456789abcdef", out, sizeof out), "an own server's old key");
+	OK(!meshrule_key("", out, sizeof out) && !out[0] && !meshrule_key("short", out, sizeof out), "too short");
+	OK(!meshrule_key("tskey-" "auth-\"},{", out, sizeof out) && !out[0], "what a line cannot carry");
+	OK(!meshrule_key(AUTH_KEY, out, 10) && !out[0], "no room");
+
+	static const struct { const char *in, *want; } S[] = {
+		{ "vpn.example.com", "https://vpn.example.com" }, { " https://vpn.example.com/ ", "https://vpn.example.com" },
+		{ "HTTPS://Vpn.Example.com:8443", "https://vpn.example.com:8443" }, { "http://192.168.1.4:8080", "http://192.168.1.4:8080" },
+		{ "", NULL }, { "https://", NULL }, { "vpn", NULL }, { "ftp://vpn.example.com", NULL }, { "vpn.example.com/a b", NULL },
+		{ "me:pw@vpn.example.com", NULL }, { "vpn.example.com\"", NULL }, { "vpn.example.com:99999x", NULL },
+	};
+	for (size_t i = 0; i < sizeof S / sizeof S[0]; i++) {
+		const bool ok = meshrule_server(S[i].in, out, sizeof out);
+
+		OK(ok == !!S[i].want && !strcmp(out, S[i].want ? S[i].want : ""), "\"%s\" is \"%s\"", S[i].in, out);
+	}
+}
+
+/* The page keeps the server the player typed, until the program names another */
+static void server_said(void)
+{
+	mesh_status was, now;
+
+	memset(&was, 0, sizeof was);
+	memset(&now, 0, sizeof now);
+	OK(!meshrule_server_said(&was, &now), "the service's own said");
+	snprintf(now.server, sizeof now.server, "https://vpn.example.com");
+	OK(meshrule_server_said(&was, &now), "the player's own not said");
+	was = now;
+	now.state = MS_LINK;
+	OK(!meshrule_server_said(&was, &now), "the same one said again, over what was typed since");
+	now.server[0] = '\0';
+	OK(!meshrule_server_said(&was, &now), "none said, over what was typed");
+}
+
 static void carries(void)
 {
 	mesh_status s;
@@ -245,6 +340,81 @@ static void carries(void)
 	OK(meshrule_carries(&s, true, "100.88.14.3"), "a known device after the sign-in ended");
 	s.state = MS_JOINING;
 	OK(!meshrule_carries(&s, true, "100.88.14.3"), "carried while joining");
+}
+
+/* A device by its name (meshrule_device): typed, and looked up at each use */
+static void named(void)
+{
+	static const char *const N = ".nord", *const T = ".ts.net";
+	static const struct { const char *end, *name; mesh_found is; const char *addr; } ROW[] = {
+		{ ".nord", "den-pc", MD_FOUND, "100.88.14.3" }, { ".nord", "den-pc.nord", MD_FOUND, "100.88.14.3" }, { ".nord", "DEN-PC.Nord", MD_FOUND, "100.88.14.3" },
+		{ ".ts.net", "den-pc.ts.net", MD_FOUND, "100.88.14.3" },
+		/* A part of a name, more than one, none */
+		{ ".nord", "den", MD_UNKNOWN, "" }, { ".nord", "den-pc2", MD_UNKNOWN, "" }, { ".nord", "nobody.nord", MD_UNKNOWN, "" }, { ".nord", ".nord", MD_UNKNOWN, "" }, { ".nord", "", MD_UNKNOWN, "" },
+		/* The other service's names, and a home's */
+		{ ".nord", "den-pc.tail1234.ts.net", MD_UNKNOWN, "" }, { ".ts.net", "den-pc.nord", MD_UNKNOWN, "" }, { ".nord", "den-pc.lan", MD_UNKNOWN, "" },
+	};
+	mesh_status s;
+	char addr[16];
+	bool online = false;
+
+	OK(meshline_read(UP PC "]}", &s), "a status");
+	for (size_t i = 0; i < sizeof ROW / sizeof *ROW; i++) {
+		const mesh_found f = meshrule_device(&s, true, ROW[i].end, ROW[i].name, addr, sizeof addr, &online);
+
+		OK(f == ROW[i].is && !strcmp(addr, ROW[i].addr), "[%s] at %s: %d, [%s]", ROW[i].name, ROW[i].end, f, addr);
+	}
+	OK(meshrule_device(&s, true, N, "den-pc", addr, sizeof addr, &online) == MD_FOUND && online, "connected now");
+	{
+		/* A device of the player's and one of the same first name that is
+		 * shared from another network: each only by its own whole name */
+		static const char *const PC2 = "{\"name\":\"den-pc\",\"addr\":\"100.77.1.2\",\"os\":\"linux\",\"online\":true,\"seen\":0,\"net\":\"tail9.ts.net\"}";
+		static const struct { const char *name; bool own; mesh_found is; const char *addr; } NET[] = {
+			{ "den-pc.tail1234.ts.net", true, MD_FOUND, "100.88.14.3" }, { "Den-PC.Tail9.ts.net", true, MD_FOUND, "100.77.1.2" }, { "den-pc", true, MD_FOUND, "100.88.14.3" },
+			{ "den-pc.ts.net", true, MD_FOUND, "100.88.14.3" }, { "den-pc.tail5.ts.net", true, MD_UNKNOWN, "" }, { "den-pc.x.tail9.ts.net", true, MD_UNKNOWN, "" },
+			/* The player's own is gone: the other one never takes its place */
+			{ "den-pc.tail1234.ts.net", false, MD_UNKNOWN, "" }, { "den-pc", false, MD_UNKNOWN, "" }, { "den-pc.ts.net", false, MD_UNKNOWN, "" }, { "den-pc.tail9.ts.net", false, MD_FOUND, "100.77.1.2" },
+		};
+		mesh_status two;
+		char line[900], end[100];
+
+		for (size_t i = 0; i < sizeof NET / sizeof *NET; i++) {
+			snprintf(line, sizeof line, "%s%s%s%s],\"net\":\"tail1234.ts.net\"}", UP, NET[i].own ? PC : "", NET[i].own ? "," : "", PC2);
+			OK(meshline_read(line, &two), "two networks");
+			OK(meshrule_device(&two, true, T, NET[i].name, addr, sizeof addr, NULL) == NET[i].is && !strcmp(addr, NET[i].addr), "[%s], own %d: [%s]", NET[i].name, NET[i].own, addr);
+		}
+		meshrule_end(&two, T, end, sizeof end);
+		OK(!strcmp(end, ".tail1234.ts.net"), "a bare word is kept with its whole network: [%s]", end);
+		meshrule_end(&s, N, end, sizeof end);
+		OK(!strcmp(end, ".nord"), "no network said: the service's end: [%s]", end);
+		snprintf(two.net, sizeof two.net, "home.example.org");
+		meshrule_end(&two, T, end, sizeof end);
+		OK(!strcmp(end, T), "a server of the player's own with another end: [%s]", end);
+		/* A network not said is no network to be of */
+		OK(meshrule_device(&s, true, T, "den-pc.tail1234.ts.net", addr, sizeof addr, NULL) == MD_UNKNOWN, "a whole name with no network said");
+	}
+	s.dev[0].online = false;
+	OK(meshrule_device(&s, true, N, "den-pc", addr, sizeof addr, &online) == MD_FOUND && !online, "one that is off is found, and said to be off");
+	/* Its number changes: the next look has the new one */
+	snprintf(s.dev[0].addr, sizeof s.dev[0].addr, "100.88.14.9");
+	OK(meshrule_device(&s, true, N, "den-pc", addr, sizeof addr, NULL) == MD_FOUND && !strcmp(addr, "100.88.14.9"), "its new number: [%s]", addr);
+	OK(meshrule_device(&s, true, N, "den-pc", addr, 5, NULL) != MD_FOUND, "a number longer than its room is not cut");
+	s.dev[0].addr[0] = '\0';
+	OK(meshrule_device(&s, true, N, "den-pc", addr, sizeof addr, NULL) == MD_NO_ADDRESS && !addr[0], "no number yet");
+	snprintf(s.dev[0].addr, sizeof s.dev[0].addr, "100.88.14.3");
+	s.dev[1] = s.dev[0];
+	s.ndev = 2;
+	OK(meshrule_device(&s, true, N, "den-pc", addr, sizeof addr, NULL) == MD_TWO && !addr[0], "two of one name");
+	s.ndev = 1;
+	/* What a device calls itself: capitals and spaces */
+	snprintf(s.dev[0].name, sizeof s.dev[0].name, "Den PC");
+	OK(meshrule_device(&s, true, T, "den pc", addr, sizeof addr, NULL) == MD_FOUND, "a name with a space");
+	snprintf(s.dev[0].name, sizeof s.dev[0].name, "den-pc");
+	s.state = MS_KNOWN_ONLY;
+	OK(meshrule_device(&s, true, N, "den-pc", addr, sizeof addr, NULL) == MD_FOUND, "nobody new let in: up all the same");
+	OK(meshrule_device(&s, false, N, "den-pc", addr, sizeof addr, NULL) == MD_NO_NETWORK && !addr[0], "off");
+	s.state = MS_JOINING;
+	OK(meshrule_device(&s, true, N, "den-pc", addr, sizeof addr, NULL) == MD_NO_NETWORK, "on its way up");
 }
 
 /* The page's focus when the list changes under it: 0 is this handheld, and the
@@ -346,6 +516,11 @@ static void turns(void)
 	 * stay, and the page says it */
 	s.state = MS_KNOWN_ONLY; s.why = MW_TOKEN;
 	OK(meshrule_turn(true, MR_RUN, &s) == MN_REFUSED, "a new token refused while known devices connect");
+	/* a phone signs in, or the last word of the sign-in before */
+	s.state = MS_LINK; s.why = MW_NONE;
+	OK(meshrule_turn(true, MR_RUN, &s) == MN_WAIT, "a link");
+	s.state = MS_ENDED;
+	OK(meshrule_turn(true, MR_RUN, &s) == MN_WAIT, "ended before it was told of the new one");
 	s.state = MS_FAILED; s.why = MW_FULL;
 	OK(meshrule_turn(true, MR_RUN, &s) == MN_FAILED, "failed");
 	OK(meshrule_turn(false, MR_SIGNED_OUT, &s) == MN_ENDED, "signed out by it");
@@ -416,8 +591,12 @@ int main(void)
 	words();
 	marks();
 	lines();
+	tailscale_lines();
 	tokens();
+	keys();
+	server_said();
 	carries();
+	named();
 	stays();
 	speed();
 	speed_read();

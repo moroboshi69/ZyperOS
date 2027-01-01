@@ -1,12 +1,14 @@
 #!/bin/sh
 # What a core leaves on the heap each time it is opened and closed again:
 # tools/core-init-leak-check.c opens it, initializes it, puts it down and
-# closes it eight times, as Diatom does between two games of a core that runs
+# closes it ten times, as Diatom does between two games of a core that runs
 # one game per load. Mupen64Plus-Next built before
 # mk/patches/mupen64plus-next-cothread-delete.patch fails it: 8 MiB a round,
 # its cothread's stack.
 #
-#   sh mk/core-init-leak-check.sh core.so
+#   sh mk/core-init-leak-check.sh core.so [game]
+#
+# With a game, each round plays its first 300 frames (mk/prboom-check.sh).
 #
 # mk/build-mupen64plus-next.sh runs it on the core it builds, before
 # installing it. Compiled and run in the build's own arm64 image, which has
@@ -14,9 +16,10 @@
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SO=$1
+GAME=${2:-}
 IMAGE=zyperos-flycast2021
 
-[ -f "$SO" ] || { echo "usage: $0 core.so" >&2; exit 2; }
+[ -f "$SO" ] || { echo "usage: $0 core.so [game]" >&2; exit 2; }
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
 docker image inspect $IMAGE >/dev/null 2>&1 ||
 	{ echo "no $IMAGE image: mk/build-mupen64plus-next.sh builds it" >&2; exit 1; }
@@ -30,8 +33,9 @@ on_exit() {
 }
 trap on_exit EXIT
 cp "$SO" "$W/core.so"
+if [ -n "$GAME" ]; then cp "$GAME" "$W/$(basename "$GAME")"; GAME="/w/$(basename "$GAME")"; fi
 echo "what $(basename "$SO") leaves each time it is opened and closed"
-docker run --rm --platform linux/arm64 -v "$ROOT:/src:ro" -v "$W:/w" $IMAGE bash -c '
+docker run --rm --platform linux/arm64 -e GAME="$GAME" -v "$ROOT:/src:ro" -v "$W:/w" $IMAGE bash -c '
 gcc -std=gnu11 -O1 -Wall -Wextra -Werror -I/src/diatom/src -o /w/check /src/tools/core-init-leak-check.c -ldl &&
-/w/check /w/core.so'
+/w/check /w/core.so ${GAME:+"$GAME"}'
 DONE=1

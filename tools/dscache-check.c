@@ -416,7 +416,7 @@ static void the_storage(void)
 	PATHF(shared, "%s/shared", root);
 	PATHF(zroot, "%s/ZyperOS", root);
 	mkdirs(zroot);
-	sp = (st_paths){ root, roms, shared, zroot, false };
+	sp = (st_paths){ root, roms, shared, zroot, false, false };
 	PATHF(f, "%s/Chrono Trigger (USA).zip", nds);
 	put_real(f, 256 * 1024);
 	PATHF(d, "%s/.dsperate", nds);

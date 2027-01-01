@@ -6,6 +6,10 @@
  * (src/uisound_out.c) and the menu music (src/bgm_out.c), wherever the
  * system's sound goes.
  *
+ * In a shared session both players use their own mixbus inputs. The
+ * worker owns the physical output alongside Diatom and MP4. The rest
+ * of this interface describes the legacy path.
+ *
  * A device the system mixes - the codec's "default", a dmix, or a DAC's
  * "usb" (aout_device_mixed) - each player opens for itself, through
  * src/pcm_out.c, as before. A Bluetooth headset it does not: bluealsa 3.1
@@ -22,6 +26,7 @@
  * players have it again once the other has let go (src/aout_route.c). */
 
 #include "pcm_out.h"
+#include "mixbus.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -30,6 +35,7 @@
  * the mix's 48 kHz); the rest is this output's own. One per player, on the
  * player's own thread. */
 typedef struct {
+	mix_client bus;    /* shared process output, when enabled */
 	pcm_out   out;      /* the player's settings, and its own output on a mixed device */
 	bool      joined;   /* in the launcher's mix instead */
 	bool      cut;      /* ...and cut from it: the headset went (a hand-over, a failure) */

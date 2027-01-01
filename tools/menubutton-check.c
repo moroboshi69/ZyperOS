@@ -79,6 +79,7 @@ static void s_set(void *c, in_button b, bool d)
 }
 static void s_hold(void *c, in_button b, bool d) { ((sim *)c)->down[b] = d; }
 static void s_press(void *c, in_button b) { ((sim *)c)->pressed[b] = true; }
+static void s_unpress(void *c, in_button b) { ((sim *)c)->pressed[b] = false; }
 static void s_hand(void *c, in_button b, bool d) { ((sim *)c)->held[b] = d; }
 
 /* MENU's chords: L1 the screenshot, as ZyperOS's own */
@@ -100,7 +101,7 @@ static void rig_init(rig *r, const device_profile *p, in_button as)
 	r->p = p;
 	r->e.take = take;
 	ie_init(&r->e, p);
-	r->sk = (ie_sink){ &r->st, s_set, s_hold, s_press, s_hand };
+	r->sk = (ie_sink){ &r->st, s_set, s_hold, s_press, s_unpress, s_hand };
 	r->now = 100000u;
 	g_shots = 0;
 	ie_menu_as(&r->e, &r->sk, as);
@@ -207,10 +208,13 @@ static void choices(const device_profile *p)
 	   "%s: SELECT's and R3's words", p->id);
 	ck(mb_stand_in(MB_OWN) == IN_NONE && mb_stand_in(MB_R3) == IN_R3 && mb_stand_in(MB_SELECT) == IN_SELECT,
 	   "%s: the stand-ins", p->id);
-	/* Shown as its own key wherever it has one; else as the choice */
-	for (i = 0; i < n; i++)
-		ck(mb_shown(p, o[i]) == (own ? MB_OWN : o[i]), "%s: %s shown as %s", p->id, mb_word(o[i]),
-		   own ? "its own key" : "itself");
+	/* Teach the selected stick, even beside FN. A working key still gives
+	 * Hold SELECT a short way in. */
+	for (i = 0; i < n; i++) {
+		const mb_choice shown = own && o[i] == MB_SELECT ? MB_OWN : o[i];
+
+		ck(mb_shown(p, o[i]) == shown, "%s: %s shown as %s", p->id, mb_word(o[i]), mb_word(shown));
+	}
 }
 
 /* ---- a unit without the MENU key its profile prints ------------------------- */
@@ -243,7 +247,8 @@ static void no_key(const device_profile *p)
 		ck(!strcmp(s, mb_word(o[i])), "%s, no MENU key: %s kept as its word ('%s')", p->id, mb_word(o[i]), s);
 		mb_no_key(false);
 		ck(mb_parse(p, s) == o[i], "%s: and %s reads back without the fact", p->id, s);
-		ck(mb_shown(p, o[i]) == MB_OWN, "%s: its key there after all: %s shown as the key", p->id, s);
+		ck(mb_shown(p, o[i]) == (o[i] == MB_SELECT ? MB_OWN : o[i]),
+		   "%s: recovering its own key keeps a chosen stick visible: %s", p->id, s);
 		mb_no_key(true);
 	}
 	ck(mb_parse(p, "menu") == mb_default(p) && mb_parse(p, "") == mb_default(p),
@@ -622,6 +627,9 @@ static void glyph(const device_profile *p)
 	   "%s: MENU Button SELECT held: MENU drawn as SELECT", p->id);
 	if (count_of(p, IN_R3)) {
 		ds_keys_menu_as(IN_R3);
+		if (count_of(p, IN_MENU))
+			ck(!strcmp(ds_key_of(DS_MENU_KEY).text, dev_menu_word(p)),
+			   "%s: the physical key is still a distinct Hotkeys choice", p->id);
 		k = ds_key_of("MENU");
 		ck(k.shape == DS_KEY_STICK && !strcmp(k.text, "R3"), "%s: MENU Button R3: MENU drawn as R3's stick", p->id);
 	}
@@ -694,8 +702,16 @@ int main(void)
 			{ "r36hpromax", "menu r3 l3 select" },
 			/* The R36 Ultra X: the R36S's keys, FN a pill */
 			{ "r36ultrax", "menu r3 l3 select" },
+			/* All five have both stick clicks. Only RX6H lacks FN. */
+			{ "r36ultra", "menu r3 l3 select" },
+			{ "r36pro", "menu r3 l3 select" },
+			{ "rx6h", "r3 l3 select" },
+			{ "k36", "menu r3 l3 select" },
+			{ "r36xx", "menu r3 l3 select" },
 			/* The Powkiddy RGB20S: the R36S's keys, FN a pill */
 			{ "rgb20s", "menu r3 l3 select" },
+			/* The R36Max: the clone tree's keys, as the R36S's */
+			{ "r36max", "menu r3 l3 select" },
 			{ "g350", "menu r3 l3 select" },
 			/* The Brick Pro: the Brick's MENU, and its two sticks' presses */
 			{ "brickpro", "menu r3 l3 select" },

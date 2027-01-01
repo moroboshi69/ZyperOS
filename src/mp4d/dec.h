@@ -22,8 +22,13 @@ typedef struct dec dec;
 
 /* Open `path` and position it at `at` seconds, playing at `speed` (1.0 is
  * normal; 0.5-2.0 is what anyone uses, and atempo changes it without changing
- * pitch). NULL on failure, with the reason in `err`. */
-dec *dec_open(const char *path, double at, double speed, char *err, size_t errn);
+ * pitch). `sound` is the stream to hear, -1 for the file's own first choice,
+ * which one the file has not is too. NULL on failure, with the reason in
+ * `err`. */
+/* A read that waits for bytes from far away (far.h) asks this, and ends where
+ * it says so. NULL, as it starts, for never. */
+extern bool (*dec_stop)(void *ctx);
+dec *dec_open(const char *path, double at, double speed, int sound, char *err, size_t errn);
 
 /* Up to `max` frames into `buf` (a frame is one sample per channel). Returns
  * how many, 0 at the end of the file, <0 on an error the file cannot recover
@@ -31,6 +36,9 @@ dec *dec_open(const char *path, double at, double speed, char *err, size_t errn)
 int dec_read(dec *d, int16_t *buf, int max);
 /* Whether dec_read has given a sample since the file was opened */
 bool dec_gave(const dec *d);
+
+/* The stream it plays, -1 for a file with no sound */
+int dec_sound(const dec *d);
 
 /* Where the output is, in the FILE's seconds - which is not the number of
  * seconds played once the speed is not 1. */

@@ -108,6 +108,10 @@ static float glyph_sd(ab_kind kind, float x, float y)
 
 		return screen > -play ? screen : -play;
 	}
+	case AB_PICKED:
+		/* A tick: down to its corner, then up twice as far to the right */
+		return minf(ds_sd_segment(x, y, 5, 12.5f, 10, 17.5f),
+		            ds_sd_segment(x, y, 10, 17.5f, 19.5f, 7)) - 2.75f;
 	default:
 		return 1e9f;
 	}

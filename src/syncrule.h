@@ -172,8 +172,9 @@ sync_mark syncstat_mark(const syncstat *s, sync_run r, int *pct);
  * not seen, Synced 2 min ago, Not synced yet, Battery low, Cooling
  * down). `ran_s`: how long the engine has run since it last went on (0
  * while it is stopped): a device away is named only once the engine had
- * SYNCSTAT_AWAY_S to reach it, never as it wakes. */
-void syncstat_value(const syncstat *s, sync_run r, long long now, long long ran_s, char *out, size_t n);
+ * SYNCSTAT_AWAY_S to reach it, never as it wakes. True when the words hold
+ * that device's name, which is private (src/private.h). */
+bool syncstat_value(const syncstat *s, sync_run r, long long now, long long ran_s, char *out, size_t n);
 
 /* When this one last saw a device that is not connected, for the Devices
  * page: Seen just now, Seen 9 min ago, Seen 3 h ago, Seen 2 d ago */

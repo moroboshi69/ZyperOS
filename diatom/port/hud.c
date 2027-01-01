@@ -48,8 +48,8 @@ static const float PAD_Y[HUD_SIZES] = { 10, 8 };
 #define BAR_L ((1024 - 452) / 2)
 #define BAR_R (BAR_L + 452)
 #define BAR_B (22 + 64)
-#define DISC_IN 54   /* 34 / 0.625 */
-#define DISC_R  15   /* 9 / 0.625, rounded up */
+#define DISC_IN DS_LOW_DISC_IN   /* 34 / 0.625 */
+#define DISC_R  DS_LOW_DISC_R    /* 9 / 0.625, rounded up */
 
 int hud_find(const char *const *ids, int n, const char *id)
 {
@@ -486,7 +486,7 @@ void hud_render(uint32_t *px, int w, int h, int stride, float scale, const char 
 	memset(soft, 0, sizeof(float) * (size_t)w * (size_t)h);
 	pads(sty, scale, &padx, &pady);
 
-	/* The text's color; a light one takes Salt & Pepper's pill when the
+	/* The text's color; a light one takes Dark's pill when the
 	 * theme's is light, so it always reads */
 	switch (sty->color) {
 	case HUD_WHITE:  ink = (ds_rgb){ 255, 255, 255 }; break;

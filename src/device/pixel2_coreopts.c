@@ -51,6 +51,32 @@ const dev_default dev_coreopts_pixel2[] = {
 	{ "coreopt.N64.parallel-n64-cpucore", "dynamic_recompiler" },
 	{ "coreopt.N64.parallel-n64-screensize", "320x240" },
 	{ "coreopt.N64.parallel-n64-pak1", "rumble" },
+	/* arqN64, the Nintendo 64's core on Vulkan (mk/build-arq-n64.sh): the set
+	 * its six games were measured with on a Pixel 2 (2026-12-27, one minute
+	 * from the start of each). Behind the clock at the end, beside
+	 * ParallelN64: Super Mario 64 0.2 s to 1.9, Mario Kart 64 0.5 to 2.7,
+	 * Majora's Mask 1.4 to 5.2, F-Zero X 2.7 to 4.1. With the core's own
+	 * defaults Super Mario 64 ran at 44% of its speed. A picture shown twice
+	 * is copied once, and the display lists and the sound have a CPU core of
+	 * their own (mk/patches/arq_n64-*.patch). Where Vulkan does not start,
+	 * the core draws with OpenGL ES. */
+	{ "coreopt.N64.arq_n64_renderer",       "vulkan" },
+	{ "coreopt.N64.arq_n64_accuracy",       "fle" },
+	{ "coreopt.N64.arq_n64_gl_shaders",     "fast" },
+	{ "coreopt.N64.arq_n64_gl_fb_effects",  "fast" },
+	{ "coreopt.N64.arq_n64_gl_coverage",    "disabled" },
+	{ "coreopt.N64.arq_n64_repeats",        "enabled" },
+	{ "coreopt.N64.arq_n64_rsp_thread",     "ahead" },
+	{ "coreopt.N64.arq_n64_sound_thread",   "enabled" },
+	/* The whole picture, as the other two cores give it: the core cuts a
+	 * thirtieth off each side. */
+	{ "coreopt.N64.arq_n64_crop_overscan",  "disabled" },
+	/* The Rumble Pak in, and the motor on: the core has a switch for each.
+	 * And no swap of the stick and the d-pad on START with the d-pad, which a
+	 * game's own buttons press. */
+	{ "coreopt.N64.arq_n64_pak1",           "rumble" },
+	{ "coreopt.N64.arq_n64_rumble",         "enabled" },
+	{ "coreopt.N64.arq_n64_swap_hotkeys",   "disabled" },
 	/* The PlayStation's DualShock (config/systems.cfg, controller|PS1) turns
 	 * analog on a button combo, L1+R1+SELECT by default, which a game's own
 	 * buttons can press. On L3+R3 it cannot be: the Pixel 2 has neither,

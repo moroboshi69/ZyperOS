@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The USB port's policy and its hold (usbport.h) */
 #include "usbport.h"
+#include "startparent.h"
 
+#include <pthread.h>
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -183,7 +185,7 @@ void usbport_hold(bool on)
 			fprintf(stderr, "usb: the port held for a computer, but no device role in %u ms: "
 			        "the link asked for anyway (its pull-up waits for the device role)\n", took);
 	} else if (g_hand) {
-		pid_t to = getppid();
+		pid_t to = start_parent();
 
 		g_hand = false;
 		g_kept = false;
@@ -201,10 +203,24 @@ void usbport_hold(bool on)
 	}
 }
 
-void usbport_keep(bool on)
+/* The kept port's answer, waited for and said: it changes nothing, so it may
+ * be a thread's (usbport_keep_start) */
+static void *keep_wait(void *arg)
+{
+	unsigned took = 0;
+
+	(void)arg;
+	if (wait_device(USBPORT_ROLE_WAIT_MS, &took))
+		fprintf(stderr, "usb: the port kept for a computer (SSH over USB): a device in %u ms, its 5 V off first\n", took);
+	else
+		fprintf(stderr, "usb: the port kept for a computer (SSH over USB), but no device role in %u ms\n", took);
+	return NULL;
+}
+
+static void keep(bool on, bool thread)
 {
 	char path[300];
-	unsigned took = 0;
+	pthread_t t;
 
 	if (!plat_usb_port()->host_default || on == g_kept) return;
 	g_kept = on;
@@ -220,16 +236,14 @@ void usbport_keep(bool on)
 			fprintf(stderr, "usb: SSH over USB: usbrole's folder made, usbrole not started yet\n");
 		/* launch.sh's id: it lives from the start to the power-off, through
 		 * a port (which the launcher leaves for) and a launcher's restart */
-		if (!request_write(getppid())) {
+		if (!request_write(start_parent())) {
 			g_kept = false;
 			fprintf(stderr, "usb: SSH over USB: the request for usbrole could not be written\n");
 			return;
 		}
 		g_held = true;
-		if (wait_device(USBPORT_ROLE_WAIT_MS, &took))
-			fprintf(stderr, "usb: the port kept for a computer (SSH over USB): a device in %u ms, its 5 V off first\n", took);
-		else
-			fprintf(stderr, "usb: the port kept for a computer (SSH over USB), but no device role in %u ms\n", took);
+		if (!thread || pthread_create(&t, NULL, keep_wait, NULL)) keep_wait(NULL);
+		else pthread_detach(t);
 		return;
 	}
 	/* Off: a screen that holds it now keeps it, by this launcher's id */
@@ -241,6 +255,15 @@ void usbport_keep(bool on)
 	g_held = false;
 	unlink(path);
 	fprintf(stderr, "usb: SSH over USB off: the port let go, a host again once no computer's session is on it\n");
+}
+
+void usbport_keep(bool on) { keep(on, false); }
+void usbport_keep_start(void) { keep(true, true); }
+
+void usbport_keep_again(void)
+{
+	if (g_kept && !g_xfer && !request_write(start_parent()))
+		fprintf(stderr, "usb: SSH over USB: the request for usbrole could not be written again\n");
 }
 
 bool usbport_kept(void)
@@ -260,10 +283,10 @@ bool usbport_keep_found(void)
 	k = read(fd, text, sizeof text - 1);
 	close(fd);
 	text[k > 0 ? k : 0] = '\0';
-	if (strtol(text, NULL, 10) != (long)getppid()) return false;
+	if (strtol(text, NULL, 10) != (long)start_parent()) return false;
 	g_kept = g_held = true;
 	g_xfer = g_hand = false;
-	fprintf(stderr, "usb: the port still kept for a computer (SSH over USB), by %ld\n", (long)getppid());
+	fprintf(stderr, "usb: the port still kept for a computer (SSH over USB), by %ld\n", (long)start_parent());
 	return true;
 }
 
@@ -278,6 +301,7 @@ const usb_port *usbport_of(const struct device_profile *p)
 
 	port.host_default = p && p->usb_port.host_default;
 	port.host_demand = p && p->usb_port.host_demand;
+	port.pads = p && p->usb_port.pads;
 	port.peer = p && p->usb_port.udc_peer ? usbport_udc_peer : NULL;
 	port.cable_hint = p ? (str_id)p->usb_port.cable_hint : (str_id)0;
 	return &port;
@@ -318,11 +342,72 @@ bool usbport_reset(void)
 	return was;
 }
 
+bool usbport_rests(void)
+{
+	return plat_usb_port()->host_default && !g_held;
+}
+
+/* usbrole's word for what is on a port that rests (usbpower.h, there=). A
+ * line from while it was a device says nothing of the host it is now */
+static usb_peer rest_peer(void)
+{
+	usb_power p;
+
+	if (!usbpower_read(g_run, &p) || !p.host) return USB_PEER_UNKNOWN;
+	return p.there == USBPOWER_THERE_COMPUTER ? USB_PEER_COMPUTER
+	     : p.there == USBPOWER_THERE_CHARGER ? USB_PEER_CHARGER
+	     : p.there == USBPOWER_THERE_NOTHING ? USB_PEER_NONE : USB_PEER_UNKNOWN;
+}
+
+/* The number of the computer on the port, -1 for none told */
+static int contact_now(void)
+{
+	usb_power p;
+
+	return plat_usb_port()->host_default && usbpower_read(g_run, &p) ? p.contact : -1;
+}
+
+void usbport_tell(void)
+{
+	char path[300], tmp[310], text[24];
+	const int n = contact_now();
+	int fd, k;
+	bool ok;
+
+	if (n < 0) return;
+	snprintf(path, sizeof path, "%s/told", g_run);
+	snprintf(tmp, sizeof tmp, "%s.new", path);
+	k = snprintf(text, sizeof text, "%d\n", n);
+	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (fd < 0) return;
+	ok = write(fd, text, (size_t)k) == k;
+	close(fd);
+	if (!ok || rename(tmp, path) != 0) unlink(tmp);
+}
+
+bool usbport_told(void)
+{
+	char path[300], text[24];
+	const int n = contact_now();
+	ssize_t got = 0;
+	int fd;
+
+	if (n < 0) return false;
+	/* 0: a computer usbrole met as something else had the port, no plug */
+	if (n == 0) return true;
+	snprintf(path, sizeof path, "%s/told", g_run);
+	if ((fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)) < 0) return false;
+	got = read(fd, text, sizeof text - 1);
+	close(fd);
+	text[got > 0 ? got : 0] = '\0';
+	return got > 0 && atoi(text) == n;
+}
+
 usb_peer usbport_peer(void)
 {
 	const usb_port *p = plat_usb_port();
 
-	if (p->host_default && !g_held) return USB_PEER_UNKNOWN;
+	if (usbport_rests()) return rest_peer();
 	return p->peer ? p->peer() : USB_PEER_UNKNOWN;
 }
 

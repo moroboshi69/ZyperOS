@@ -28,7 +28,8 @@ window, on the README's demonstration card, no account linked:
     keyboard plugged into the handheld types there (tools/desk's `type`):
     refused before the keyboard opens and after it goes; "Zy per1" in the
     user name, "\u00e9!" adding the ! alone (a character of two bytes dropped
-    whole), A's key after them, and "pw" in the password.
+    whole), A's key after them, and "pw" in the password, which the state says as
+    two stars.
 Every wait is for an event, never a time or a count of frames
 (tools/deskwalk.py): the panel a key lands on, as desk's `state` says it
 (a menu's heading and the row under the cursor, Downloads' and the
@@ -206,8 +207,9 @@ def achievements_walk(binary, desk, tmp, base):
               f'{name}: A types the key under the cursor after them ({w.state().get("focus")})')
         w.press('start')        # Done
         check(s.drew('Password'), f'{name}: Done: the password next')
-        check(dw.ask(w.sock, 'type pw').get('typed') == 2 and dw.until(lambda: w.state().get('focus') == 'pw'),
-              f'{name}: the password field takes a keyboard\'s text too ({w.state().get("focus")})')
+        # A password's letters are never said, only how many there are
+        check(dw.ask(w.sock, 'type pw').get('typed') == 2 and dw.until(lambda: w.state().get('focus') == '**'),
+              f'{name}: the password field takes a keyboard\'s text too, said as stars ({w.state().get("focus")})')
         check(w.step('menu', 'RetroAchievements', 'Account'),
               f'{name}: MENU leaves the keyboard: back on Account')
         check(not dw.ask(w.sock, 'type y').get('ok'),

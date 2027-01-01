@@ -78,7 +78,7 @@ etc/init.d/S40usbgadget
 usr/lib/zyperos/cableid
 usr/sbin/usbrole
 etc/default/usbrole
-# In no image of a handheld with no headphone jack switch (the RG35XX SP's)
+# In no image whose defconfig leaves the package out
 maybe usr/sbin/jackswitch
 # In no image of a handheld with no side lights (the G350's)
 maybe usr/sbin/gauge

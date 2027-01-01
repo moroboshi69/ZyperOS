@@ -23,6 +23,21 @@
  * The first pair that holds a path is the one that moves it, so a file that
  * has its own pair comes before the folder it was in.
  *
+ * A SHIELD is a pair whose two places are the same: "this path stays where
+ * it is". It is for a thing that did not go with its folder (it came home,
+ * or nothing proves where it is): it stands BEFORE the folder's pair, and
+ * so it is the first pair that holds the thing's path, and the folder's
+ * pair does not carry what is kept for it to a place it never had. pm_path
+ * answers the path itself for it. A shield moves nothing by itself: a go
+ * of shields alone is said to nobody and not written down, and a shield is
+ * no "end where another pair begins" for a go's being plain. It says
+ * nothing of the card either: the thing may be at no place that anybody
+ * knows, so a shield is never left out for a place that is empty. The order is
+ * the caller's and is kept: a shield that stands AFTER its folder's pair
+ * shields nothing, as a file's own pair after its folder's moves nothing.
+ * Only a go the card already has (pm_moved, pm_moved_parts) can hold one;
+ * pm_move, which renames, takes no pair that goes nowhere.
+ *
  * THE RULES a listener keeps:
  *   - It gets the whole go in one call: it reads its store once, changes
  *     every path at or under a `from` (pm_path), and writes it once.
@@ -75,6 +90,8 @@
 #define PM_MAX   4096
 #define PM_PATH  2048             /* a whole path */
 #define PM_TRIES 5                /* the launcher's starts after which a go is given up for a listener whose store is lost */
+#define PM_ID    40               /* the room for an id a caller keeps in the note, with its end */
+#define PM_IDS   64               /* the most of them */
 
 typedef struct { const char *from, *to; } pm_pair;
 
@@ -116,7 +133,8 @@ void pm_root(const char *root);
 
 /* `path` at or under one of the go's `from`s, as the same path at or under
  * its `to`, into `out`: the first pair that holds it. False for a path no
- * pair holds, and for one that does not fit. */
+ * pair holds, and for one that does not fit. Where that pair is a shield,
+ * `out` is `path` itself: true, and nothing to change. */
 bool pm_path(const pm_pair *p, int n, const char *path, char *out, size_t size);
 
 /* The card has these moves already. How many pairs were said (their `to` on
@@ -127,6 +145,60 @@ int pm_moved(const pm_pair *p, int n);
 /* How many goes are written down still: said to some listeners, and owed to
  * one that could not write */
 int pm_owed(void);
+
+/* ---- a go in its parts, from a caller with a list of its own ----
+ *
+ * A caller that keeps its own list of what moved (an app's moves, which
+ * the launcher reads when the app has ended: src/movedlist.h) has two
+ * needs that pm_moved does not meet. Its go can be long, and a listener is
+ * told on the thread that draws, so it says the go in PARTS, a part a
+ * frame; and its own list must go away at the right moment, or a cut
+ * makes it say the same go again, which swaps a swap back.
+ *
+ * pm_moved_parts writes ALL the parts down as goes in one write, in their
+ * order, before anybody is told, with the caller's `id`s kept in the note
+ * (text of digits, small letters and a dash, under PM_ID bytes; PM_IDS at
+ * the most). Then it calls `noted`, in which the caller takes its own list
+ * away and answers whether it is gone. Only after that is any listener
+ * told, and not by this call: pm_say_one says the first go that is written
+ * down, a go a call, and answers how many are left (pm_owed's number), so
+ * the caller says one a frame; a start's pm_recover finishes what a cut
+ * left, as for any go.
+ *
+ *   - A cut before the note is whole: nothing had begun, the caller's
+ *     list is there, and the next start begins again.
+ *   - A cut between the note and the caller's list going: the note has
+ *     the ids (pm_note_has), so the caller knows that its list was said,
+ *     takes it away with no go, and forgets the ids (pm_note_forget).
+ *   - `noted` answers yes: the ids go from the note at once. It answers no
+ *     (the list could not be removed): the ids STAY, with no go of their
+ *     own, for as long as the caller leaves them; the note's file stays
+ *     for them, and they hold nothing up: pm_owed counts goes, and pm_move
+ *     asks the same.
+ *   - The note cannot be written: `noted` is asked first, and the parts
+ *     are said at once without a note where it answers yes; where it
+ *     answers no, nothing is said (-3), since with neither a note nor the
+ *     list gone the go would be said again.
+ *
+ * How many pairs were written down (their `to` on the card); 0 where no
+ * part moves anything (the caller's list is taken away all the same); -1
+ * for parts that are none, of which nothing was written: over PM_MAX in
+ * all, a pair that is no pair, an id that is none. */
+typedef struct { const pm_pair *p; int n; } pm_part;
+int pm_moved_parts(const pm_part *part, int nparts, const char *const *id, int nid, bool (*noted)(void *ctx), void *ctx);
+/* The first go that is written down and has a listener to tell, said; how
+ * many goes are written down after it. No start is counted by it. -1 where
+ * goes are written down and NO listener took one in this call: the go at
+ * hand is owed to a listener that cannot write its store now. The caller stops
+ * there, since a call more changes nothing, and leaves the rest to the
+ * next start (pm_recover), which is what the note is for. */
+int pm_say_one(void);
+/* Whether the note keeps `id`; and `id` taken out of it, NULL for every
+ * one. A caller that finds one of its ids in the note and has no list for
+ * it any more takes the id out: nothing else does, and the note has room
+ * for PM_IDS of them. */
+bool pm_note_has(const char *id);
+void pm_note_forget(const char *id);
 
 /* These files or folders are gone from the card for good: a delete, not a
  * move. Whole paths as a pair's are; one that is still on the card is left

@@ -51,17 +51,29 @@ int main(void)
 		CHECK(phonelink_pick(names, drivers, 0) == -1, "a link picked from nothing");
 	}
 
-	/* An iPhone (or an iPad): Apple's and not a Mac */
-	CHECK(phonelink_is_iphone("05ac", "iPhone"), "an iPhone not seen");
-	CHECK(phonelink_is_iphone("05ac", "iPad"), "an iPad not seen");
-	CHECK(!phonelink_is_iphone("05ac", "Mac"), "a Mac taken for an iPhone");
-	CHECK(!phonelink_is_iphone("05ac", "MacBook Pro"), "a MacBook Pro taken for an iPhone");
-	CHECK(!phonelink_is_iphone("05ac", "MacBook Air"), "a MacBook Air taken for an iPhone");
-	CHECK(!phonelink_is_iphone("05ac", "iMac"), "an iMac taken for an iPhone");
-	CHECK(!phonelink_is_iphone("05ac\n", "MacBook Pro\n"), "a MacBook Pro taken for an iPhone as sysfs reads it");
-	CHECK(!phonelink_is_iphone("18d1", "QCS_KALAMAP-HDK_CID:0437_SN:9C6287A0"), "the Thor taken for an iPhone");
-	CHECK(!phonelink_is_iphone("05ac", NULL), "Apple with no product taken for an iPhone");
-	CHECK(!phonelink_is_iphone(NULL, "iPhone"), "no vendor taken for an iPhone");
+	/* An iPhone (or an iPad): Apple's, with a number usbmuxd takes for one */
+	CHECK(phonelink_is_iphone("05ac", "12a8"), "an iPhone not seen");
+	CHECK(phonelink_is_iphone("05ac", "12ab"), "an iPad not seen");
+	CHECK(phonelink_is_iphone("05ac", "1290") && phonelink_is_iphone("05ac", "12bf"), "the range's ends not seen");
+	CHECK(!phonelink_is_iphone("05ac", "128f") && !phonelink_is_iphone("05ac", "12c0"), "past the range's ends");
+	CHECK(!phonelink_is_iphone("05ac", "0267") && !phonelink_is_iphone("05ac", "110a"),
+	      "an Apple keyboard or headphone adapter taken for an iPhone");
+	CHECK(!phonelink_is_iphone("05ac", "1905"), "a Mac taken for an iPhone");
+	CHECK(!phonelink_is_iphone("18d1", "12a8"), "another maker's taken for an iPhone");
+	CHECK(!phonelink_is_iphone("05ac", NULL) && !phonelink_is_iphone(NULL, "12a8"), "no number or no maker");
+	CHECK(!phonelink_is_iphone("05ac", "iPhone") && !phonelink_is_iphone("05ac", "12a") &&
+	      !phonelink_is_iphone("05ac", "12a8f") && !phonelink_is_iphone("05ac", "\n"), "no number of four digits");
+	/* the answer kept for a plug, for the launcher after a port */
+	CHECK(phonelink_answer("1-1 4 abc\nyes\n", "1-1 4 abc") == 1, "the kept yes not read");
+	CHECK(phonelink_answer("1-1 4 abc\nno\n", "1-1 4 abc") == 0, "the kept no not read");
+	CHECK(phonelink_answer("1-1 4 abc\nyes\n", "1-1 5 abc") < 0, "another plug's answer taken");
+	CHECK(phonelink_answer("1-1 41 abc\nyes\n", "1-1 4") < 0, "a longer plug's answer taken");
+	CHECK(phonelink_answer("1-1 4 abc\n", "1-1 4 abc") < 0 && phonelink_answer("", "1-1 4 abc") < 0 &&
+	      phonelink_answer(NULL, "1-1 4 abc") < 0 && phonelink_answer("\nyes\n", "") < 0, "no answer taken for one");
+	/* asked again when no network came */
+	CHECK(!phonelink_iphone_again(PHONELINK_IPHONE_MS - 1, false), "asked again too early");
+	CHECK(phonelink_iphone_again(PHONELINK_IPHONE_MS, false), "never asked again");
+	CHECK(!phonelink_iphone_again(PHONELINK_IPHONE_MS * 2, true), "asked again with its network up");
 	/* Another ZyperOS handheld's gadget (the Link Cable's other end), by the
 	 * maker plastron's S40usbgadget gives it, as sysfs reads it: no phone */
 	CHECK(phonelink_is_handheld("ZyperOS\n") && phonelink_is_handheld("ZyperOS"),
@@ -71,14 +83,9 @@ int main(void)
 	      "a phone's maker, or none, taken for a ZyperOS handheld");
 	/* As sysfs gives them: each file ends in a newline (seen on the device,
 	 * 2026-11-13: the iPhone on the bus and no iPhone message) */
-	CHECK(phonelink_is_iphone("05ac\n", "iPhone\n"), "an iPhone not seen as sysfs reads it");
-	CHECK(phonelink_is_iphone("05ac\n", "iPad\n"), "an iPad not seen as sysfs reads it");
-	CHECK(!phonelink_is_iphone("05ac\n", "Mac\n"), "a Mac taken for an iPhone as sysfs reads it");
-	CHECK(!phonelink_is_iphone("18d1\n", "QCS_KALAMAP-HDK_CID:0437_SN:9C6287A0\n"),
-	      "the Thor taken for an iPhone as sysfs reads it");
-	CHECK(!phonelink_is_iphone("05ac0\n", "iPhone\n"), "another vendor that starts 05ac taken for Apple");
-	CHECK(!phonelink_is_iphone("05ac\n", "\n"), "Apple with an empty product taken for an iPhone");
-	CHECK(!phonelink_is_iphone("05ac\n", "Mac \n"), "a Mac with a trailing space taken for an iPhone");
+	CHECK(phonelink_is_iphone("05ac\n", "12a8\n"), "an iPhone not seen as sysfs reads it");
+	CHECK(!phonelink_is_iphone("05ac\n", "1905\n"), "a Mac taken for an iPhone as sysfs reads it");
+	CHECK(!phonelink_is_iphone("05ac0\n", "12a8\n"), "another vendor that starts 05ac taken for Apple");
 
 	/* Once per link: said when the address comes (the phone message goes),
 	 * not again while the same link stays, again for a new address or
@@ -121,6 +128,15 @@ int main(void)
 		snprintf(t, sizeof t, "%swlan0\t00000000\t0101A8C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\n"
 		         "phone0\t00000000\tF82F2C0A\t0003\t0\t0\t10\t00000000\t0\t0\t0\n", HDR);
 		CHECK(phonelink_way_out(true, t, true, &metered) && !metered, "the phone taken over Wi-Fi's lower metric");
+		CHECK(phonelink_way_beside(t, "wlan0", true), "the phone beside Wi-Fi's lower metric not a way out");
+		CHECK(!phonelink_way_beside(t, "wlan0", false), "a phone's link that is down a way out beside Wi-Fi");
+		snprintf(t, sizeof t, "%swlan0\t00000000\t0101A8C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\n", HDR);
+		CHECK(!phonelink_way_beside(t, "wlan0", true), "Wi-Fi's own route, left from a drop, taken for another way out");
+		snprintf(t, sizeof t, "%seth0\t00000000\t0202000A\t0003\t0\t0\t100\t00000000\t0\t0\t0\n", HDR);
+		CHECK(phonelink_way_beside(t, "wlan0", true), "a wired adapter's network not a way out beside Wi-Fi");
+		CHECK(!phonelink_way_beside("", "wlan0", true), "a way out beside Wi-Fi from an empty table");
+		snprintf(t, sizeof t, "%swlan0\t00000000\t0101A8C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\n"
+		         "phone0\t00000000\tF82F2C0A\t0003\t0\t0\t10\t00000000\t0\t0\t0\n", HDR);
 		/* the top bar's link mark asks with Wi-Fi left out (net_via_phone):
 		 * the route alone says whose it is */
 		CHECK(phonelink_way_out(false, t, true, &metered) && !metered, "the link mark over Wi-Fi's lower metric");

@@ -60,12 +60,25 @@ typedef struct {
 	int       *albums_of;                 /* the artists' albums, ml_lib album each */
 	long long  total_ms;                  /* every song's length that is known: past an int's on a card of some 9,000 songs */
 	char      *names;                     /* the artists' names */
+	int       *slot;     int slots;       /* the songs by their paths (ms_song_at) */
 } ms_lib;
 
 /* Build `out` from the library and the index (`ix` may be NULL or empty).
  * False when there was no memory; `out` is then empty. */
 bool ms_build(const ml_lib *l, const mi_index *ix, ms_lib *out);
 void ms_free(ms_lib *m);
+
+/* The song whose file is `path` (from the card, as the library has it): its
+ * place in `m->songs`, or -1 for a file that is no song of the library's
+ * music. Found in a table of the paths, not by a walk of the albums: a
+ * playlist's page asks for each of its songs, and Up Next for each row at
+ * each frame. */
+int ms_song_at(const ml_lib *l, const ms_lib *m, const char *path);
+
+/* The library's files have other paths, written into `l` in place (a rename
+ * by File Transfer): the table made again from them. The songs stay at their
+ * places, with their titles. False with no memory: no song is found then. */
+bool ms_paths_again(const ml_lib *l, ms_lib *m);
 
 /* The songs by `artist`, into `out` (at most `max`): its albums' in order,
  * then Singles' by it, by title. Returns how many. */

@@ -5,13 +5,17 @@ repository, before every build. None of them is kept in git (.gitignore):
 each one has a single home elsewhere, and this copies it from there.
 
     ui/fonts/menu.ttf, title.ttf, OFL.txt   Lexend, from design/fonts
-    ui/zyper.svg, zyper-wrong.svg, zyper-land.svg, mark.svg, mark-light.svg
-                                            Zyper and the lettering, from res/web
+    ui/mark.svg, mark-light.svg             the lettering, from res/web
                                             (design/tools/genzyper.py writes them there)
+    ui/px/                                  the site's pixel icons the page shows, from
+                                            site/pixel/icons, and the installer's own, from
+                                            icons/ (tools/pixel-icons.py)
     ui/3d/                                  the site's 3D handhelds: site/pixel2.js (the
                                             renderer), site/devices.json (each handheld's
                                             model, poster, frame and light), each model's
-                                            .glb and poster from design/handhelds/models,
+                                            .glb from design/handhelds/packed
+                                            (tools/pack-models.py) and its poster from
+                                            design/handhelds/models,
                                             and the ZyperOS screen the site puts on each
                                             model first (res/readme/<captures>/systems.png,
                                             as mk/site_devices.py copies it to the site's
@@ -38,10 +42,10 @@ Python's standard library only.
 """
 from pathlib import Path
 import argparse
-import filecmp
 import json
 import re
 import shutil
+import subprocess
 import sys
 
 INSTALLER = Path(__file__).resolve().parent.parent
@@ -49,6 +53,8 @@ REPO = INSTALLER.parent
 UI = INSTALLER / 'ui'
 SITE = REPO / 'site'
 MODELS = REPO / 'design' / 'handhelds'
+# The models packed for the installer, about 30% smaller (tools/pack-models.py)
+PACKED = MODELS / 'packed'
 READMES = REPO / 'res' / 'readme'
 THREE = UI / 'vendor' / 'three'
 # The files the page takes as they are: its place in ui/, and its home
@@ -56,14 +62,29 @@ PLAIN = {
     'fonts/menu.ttf': REPO / 'design' / 'fonts' / 'menu.ttf',
     'fonts/title.ttf': REPO / 'design' / 'fonts' / 'title.ttf',
     'fonts/OFL.txt': REPO / 'design' / 'fonts' / 'OFL.txt',
-    'zyper.svg': REPO / 'res' / 'web' / 'zyper.svg',
-    'zyper-wrong.svg': REPO / 'res' / 'web' / 'zyper-wrong.svg',
-    'zyper-land.svg': REPO / 'res' / 'web' / 'zyper-land.svg',
     'mark.svg': REPO / 'res' / 'web' / 'mark.svg',
     'mark-light.svg': REPO / 'res' / 'web' / 'mark-light.svg',
 }
+# The site's pixel icons where the page shows one, in place of its own mark
+# (design/tools/site-pixel-icons.py: 20 cells drawn at 4 pixels a cell, so
+# the page shows them at 20 px, one pixel a cell)
+for _icon in ('cart', 'boxart'):
+    PLAIN[f'px/{_icon}.png'] = SITE / 'pixel' / 'icons' / f'{_icon}.png'
+# and the installer's own, for the kinds of file the site's have none for
+# (tools/pixel-icons.py draws them as the site's are drawn)
+for _icon in ('songs', 'menu-music', 'audiobook', 'video', 'album', 'bios', 'bios-missing', 'cant-copy',
+              'saves', 'compress', 'coll', 'states', 'library', 'settings', 'wifi', 'accounts', 'fav', 'verify', 'sdcard'):
+    PLAIN[f'px/{_icon}.png'] = INSTALLER / 'icons' / f'{_icon}.png'
+# A packed model's geometry is quantized: its Screen node holds the scale and
+# the mesh is that node's child, where the site's renderer looks for the mesh
+# itself. The scale is the same on every axis, so the screen's shape is kept.
+# Written into the page's own copy; a renderer with neither line stops here
+SCREEN = 'const display = model.getObjectByName("Screen");'
+SCREEN_PACKED = '''const named = model.getObjectByName("Screen");
+		let display = named?.isMesh ? named : null;
+		named?.traverse(o => { if (!display && o.isMesh) display = o; });'''
 # The folders this fills alone: anything else in them goes
-OWNED = ('fonts', '3d')
+OWNED = ('fonts', '3d', 'px')
 # The files site/pixel2.js needs from three.js, by their place in its package
 # (r186 on ships no .min.js: the module and its core as they are)
 THREE_FILES = ['LICENSE', 'package.json', 'build/three.module.js', 'build/three.core.js',
@@ -78,7 +99,7 @@ def fail(msg):
 
 def installer_devices():
     """app.js's DEVICES ids: the handhelds the installer knows"""
-    js = (UI / 'app.js').read_text()
+    js = (UI / 'app.js').read_text(encoding='utf-8')
     m = re.search(r'/\* devices \*/(.*?)/\* /devices \*/', js, re.S)
     if not m:
         fail("ui/app.js has no /* devices */ list")
@@ -91,18 +112,31 @@ def files():
     want['3d/pixel2.js'] = SITE / 'pixel2.js'
     want['3d/devices.json'] = SITE / 'devices.json'
     known = installer_devices()
-    for d in json.loads((SITE / 'devices.json').read_text())['devices']:
+    for d in json.loads((SITE / 'devices.json').read_text(encoding='utf-8'))['devices']:
         if d['id'] not in known:
             continue
         # models/<id>.glb on the site, as in design/handhelds
-        for key in ('glb', 'poster'):
-            want['3d/' + d['model'][key]] = MODELS / d['model'][key]
+        want['3d/' + d['model']['poster']] = MODELS / d['model']['poster']
+        want['3d/' + d['model']['glb']] = PACKED / Path(d['model']['glb']).name
         # The site's first screen on it (site/landing.js, shot()): its own
         # capture, or its swap for that screen, or the page's own
         name = d.get('swap', {}).get('systems', 'systems')
         sub = f"{d['captures']}/" if d.get('captures') else ''
         want[f'3d/img/{sub}{name}.png'] = READMES / f'{sub}{name}.png'
     return want
+
+
+def content(src):
+    """What a file is in ui/: its bytes, and the renderer's with the packed models' screen"""
+    data = src.read_bytes()
+    if src != SITE / 'pixel2.js':
+        return data
+    line, packed = SCREEN.encode(), SCREEN_PACKED.encode()
+    if packed in data:
+        return data
+    if data.count(line) != 1:
+        fail('site/pixel2.js finds the screen another way: look at SCREEN_PACKED')
+    return data.replace(line, packed)
 
 
 def missing(want):
@@ -116,7 +150,10 @@ def check():
         print(f'design-files: {line}', file=sys.stderr)
     if bad:
         sys.exit(1)
+    content(want['3d/pixel2.js'])
     print(f'design-files: the {len(want)} files the page takes are all there')
+    # The packed models packed from the models as they are now
+    subprocess.run([sys.executable, str(INSTALLER / 'tools' / 'pack-models.py'), '--check'], check=True)
 
 
 def copy():
@@ -129,10 +166,11 @@ def copy():
     n = 0
     for k, src in want.items():
         dest = UI / k
-        if dest.is_file() and filecmp.cmp(src, dest, shallow=False):
+        data = content(src)
+        if dest.is_file() and dest.read_bytes() == data:
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, dest)
+        dest.write_bytes(data)
         n += 1
     for top in OWNED:
         root = UI / top
@@ -149,7 +187,7 @@ def copy():
 
 def three(src):
     src = Path(src)
-    pkg = json.loads((src / 'package.json').read_text())
+    pkg = json.loads((src / 'package.json').read_text(encoding='utf-8'))
     if pkg.get('name') != 'three':
         fail(f'{src} is not three.js')
     # Every file there before the old copy goes, so a version that lacks

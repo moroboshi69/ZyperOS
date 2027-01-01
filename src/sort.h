@@ -66,19 +66,14 @@ static const sort_order SORTS[] = {
  * default, as a list reads; then Name, Last Played and System */
 static const int SORT_COLL_ORDERS[] = { SORT_LIST, 0, 2, SORT_SYSTEM };
 #define SORT_COLL ((int)(sizeof SORT_COLL_ORDERS / sizeof SORT_COLL_ORDERS[0]))
-/* Screenshots' (DESIGN.md 11.68): Recently Added first, the newest shot,
- * as it ships; then Name and System, each game's newest first
- * (src/shots_screen.c's shots_sort) */
-static const int SORT_SHOTS_ORDERS[] = { 3, 0, SORT_SYSTEM };
-#define SORT_SHOTS ((int)(sizeof SORT_SHOTS_ORDERS / sizeof SORT_SHOTS_ORDERS[0]))
 /* All Games' (DESIGN.md 11.88): a games shelf's four, Name first as it
  * ships, and System, the home's order of the systems, A to Z in each */
 static const int SORT_ALL_ORDERS[] = { 0, 1, 2, 3, SORT_SYSTEM };
 #define SORT_ALL ((int)(sizeof SORT_ALL_ORDERS / sizeof SORT_ALL_ORDERS[0]))
 /* Which orders a shelf's Sort By steps round: a games shelf's, a
- * collection's, Screenshots' or All Games' (sort_choices' `set`; true is a
- * collection's, as it was a flag) */
-enum { SORT_SET_SHELF, SORT_SET_COLL, SORT_SET_SHOTS, SORT_SET_ALL };
+ * collection's or All Games' (sort_choices' `set`; true is a collection's,
+ * as it was a flag) */
+enum { SORT_SET_SHELF, SORT_SET_COLL, SORT_SET_ALL };
 
 /* Order i's label in the language that is on, what the row shows; past the
  * ends, by name's */
@@ -100,8 +95,7 @@ static inline int sort_index(const char *name)
 /* How many orders the shelf's Sort By offers: set SORT_SET_*'s */
 static inline int sort_choices(int set)
 {
-	return set == SORT_SET_SHOTS ? SORT_SHOTS : set == SORT_SET_COLL ? SORT_COLL
-	     : set == SORT_SET_ALL ? SORT_ALL : SORT_SHELF;
+	return set == SORT_SET_COLL ? SORT_COLL : set == SORT_SET_ALL ? SORT_ALL : SORT_SHELF;
 }
 
 /* Its k-th, the order's index in SORTS */
@@ -110,8 +104,7 @@ static inline int sort_choice(int set, int k)
 	int n = sort_choices(set);
 
 	k = (k % n + n) % n;
-	return set == SORT_SET_SHOTS ? SORT_SHOTS_ORDERS[k] : set == SORT_SET_COLL ? SORT_COLL_ORDERS[k]
-	     : set == SORT_SET_ALL ? SORT_ALL_ORDERS[k] : k;
+	return set == SORT_SET_COLL ? SORT_COLL_ORDERS[k] : set == SORT_SET_ALL ? SORT_ALL_ORDERS[k] : k;
 }
 
 /* Where order `i` is in the shelf's row; its first when it offers none */
@@ -215,7 +208,7 @@ static inline void sort_apply(game_entry *v, int n, int order, const char *tag)
 	if (order < 0 || order >= SORT_COUNT) order = 0;
 
 	if (sort_needs_stats(order)) {
-		stats_summarize(STATS_ALL, false, (long)time(NULL));
+		stats_summarize_once(STATS_ALL, false, (long)time(NULL));
 		for (i = 0; i < n; i++) {
 			v[i].play_secs = 0;
 			v[i].last_played = 0;
@@ -289,17 +282,18 @@ static int sort_by_system(const void *pa, const void *pb)
 	return sort_by_name(pa, pb);
 }
 
+static inline bool sort_owned_as_held(game_entry *v, int *owner, int n, int order);
+
 static inline bool sort_apply_owned(game_entry *v, int *owner, int n, int order,
                                     const char *const *tags)
 {
-	struct sort_pair *p;
 	int i;
 
 	if (!v || !owner || n <= 0) return true;
 	if (order < 0 || order >= SORT_COUNT) order = 0;
 
 	if (sort_needs_stats(order)) {
-		stats_summarize(STATS_ALL, false, (long)time(NULL));
+		stats_summarize_once(STATS_ALL, false, (long)time(NULL));
 		for (i = 0; i < n; i++) {
 			v[i].play_secs = 0;
 			v[i].last_played = 0;
@@ -307,7 +301,19 @@ static inline bool sort_apply_owned(game_entry *v, int *owner, int n, int order,
 			             &v[i].play_secs, &v[i].last_played);
 		}
 	}
+	return sort_owned_as_held(v, owner, n, order);
+}
 
+/* The same by what the entries hold already, no session read: Recents by
+ * Last Played as it was just built (sort_all), whose entries came with when
+ * each game was started last */
+static inline bool sort_owned_as_held(game_entry *v, int *owner, int n, int order)
+{
+	struct sort_pair *p;
+	int i;
+
+	if (!v || !owner || n <= 0) return true;
+	if (order < 0 || order >= SORT_COUNT) order = 0;
 	p = malloc(sizeof *p * (size_t)n);
 	if (!p) return false;
 	for (i = 0; i < n; i++) { p[i].e = v[i]; p[i].owner = owner[i]; }
@@ -364,7 +370,7 @@ static inline bool sort_apply_places(game_entry **g, int *owner, int n, int orde
 	if (!g || !owner || n <= 0) return true;
 	if (order < 0 || order >= SORT_COUNT) order = 0;
 	if (sort_needs_stats(order)) {
-		stats_summarize(STATS_ALL, false, (long)time(NULL));
+		stats_summarize_once(STATS_ALL, false, (long)time(NULL));
 		for (i = 0; i < n; i++) {
 			g[i]->play_secs = 0;
 			g[i]->last_played = 0;

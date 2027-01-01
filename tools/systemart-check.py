@@ -169,11 +169,15 @@ class BuildTests(unittest.TestCase):
         export(art, "RECENTS", moving, [(0, 400), (1, 400)])
         export(art, "COLLECTIONS", moving, [(0, 400), (1, 400)])
         export(art, "SCREENSHOTS", moving, [(0, 400), (1, 400)])
+        export(art, "APPS", moving, [(0, 400), (1, 400)])
         export(art, "ALLGAMES", moving, [(0, 400), (1, 400)])
         export(art, "MP4", moving, [(0, 400), (1, 400)])
         export(art, "FOLDER_SMALL", [pose()], [(0, 1000)])
         export(art, "ADD", [pose()], [(0, 1000)])
-        for key in ("ROMS", "MUSIC", "BOOKS", "VIDEOS", "BIOS", "SAVES", "STATES", "BGM"):
+        self.scene = art.parent / "pixel/ADD/scene.json"       # where its body stands
+        self.scene.parent.mkdir(parents=True)
+        self.scene.write_text(json.dumps({"key": "ADD", "body": [54, 116]}))
+        for key in ("ROMS", "MUSIC", "BOOKS", "VIDEOS", "BIOS", "SAVES", "STATES", "BGM", "BORDERS"):
             export(art, key, [pose()], [(0, 1000)])
 
     def tearDown(self):
@@ -184,10 +188,10 @@ class BuildTests(unittest.TestCase):
         program = r'''
 #include "systemart_data.h"
 #include <string.h>
-_Static_assert(SA_ASSET_COUNT == 17, "every shelf, the folder and the card's folders, nothing else");
+_Static_assert(SA_ASSET_COUNT == 19, "every shelf, the folder and the card's folders, nothing else");
 _Static_assert(SA_CELL == 256 && SA_STILL == 128, "cell and still sizes");
 int main(void) {
-    const sa_asset *a = &SA_ASSETS[8], *f = &SA_ASSETS[7], *b = &SA_ASSETS[2];
+    const sa_asset *a = &SA_ASSETS[10], *f = &SA_ASSETS[9], *b = &SA_ASSETS[3];
     if (strcmp(a->key, "GB") || strcmp(a->atlas, "system-icons/GB.png") ||
         strcmp(a->still, "system-icons/GB-still.png")) return 1;
     if (a->cell != 256 || a->cols != 2 || a->rows != 1 || a->nframes != 3 ||
@@ -197,15 +201,18 @@ int main(void) {
     if (a->rx != 100 || a->ry != 60 || a->rw != 10 || a->rh != 8) return 4;
     if (strcmp(f->key, "FOLDER") || f->rw || f->nframes != 1 || f->duration_ms) return 5;
     if (strcmp(b->key, "BGM") || strcmp(b->still, "system-icons/BGM-still.png") || b->rw) return 6;
-    const sa_asset *m = &SA_ASSETS[10], *mp4 = &SA_ASSETS[9];
+    const sa_asset *m = &SA_ASSETS[12], *mp4 = &SA_ASSETS[11];
     if (strcmp(m->key, "MUSIC") || strcmp(m->still, "system-icons/MUSIC-still.png") ||
         m->rw || m->nframes != 1 || m->duration_ms) return 7;
     if (strcmp(mp4->key, "MP4") || mp4->nframes != 2) return 8;
-    if (strcmp(SA_ASSETS[11].key, "RECENTS") || SA_ASSETS[11].nframes != 2) return 9;
-    if (strcmp(SA_ASSETS[5].key, "COLLECTIONS") || SA_ASSETS[5].nframes != 2) return 10;
-    if (strcmp(SA_ASSETS[14].key, "SCREENSHOTS") || SA_ASSETS[14].nframes != 2) return 11;
+    if (strcmp(SA_ASSETS[13].key, "RECENTS") || SA_ASSETS[13].nframes != 2) return 9;
+    if (strcmp(SA_ASSETS[7].key, "COLLECTIONS") || SA_ASSETS[7].nframes != 2) return 10;
+    if (strcmp(SA_ASSETS[16].key, "SCREENSHOTS") || SA_ASSETS[16].nframes != 2) return 11;
     if (strcmp(SA_ASSETS[0].key, "ADD") || SA_ASSETS[0].rw || SA_ASSETS[0].nframes != 1) return 12;
     if (strcmp(SA_ASSETS[1].key, "ALLGAMES") || SA_ASSETS[1].nframes != 2) return 13;
+    if (strcmp(SA_ASSETS[2].key, "APPS") || SA_ASSETS[2].nframes != 2) return 14;
+    /* the body's middle, a mark hanging out beside it; the cell's for the others */
+    for (unsigned i = 0; i < SA_ASSET_COUNT; i++) if (SA_ASSETS[i].mid != (i ? 128 : 112)) return 15;
     return 0;
 }
 '''
@@ -214,6 +221,12 @@ int main(void) {
                         "-I" + str(self.root / "src"), "-o", str(binary), "-"],
                        input=program, text=True, check=True, capture_output=True)
         subprocess.run([str(binary)], check=True)
+
+    def test_a_body_outside_the_cell_or_with_no_middle_fails(self):
+        for body in ([200, 100], [-2, 40], [54, 115], [54, 0], [54.0, 116]):
+            self.scene.write_text(json.dumps({"key": "ADD", "body": body}))
+            with self.assertRaises(sa.ArtError):
+                sa.compile_asset(self.root / sa.ART, "ADD")
 
     def test_output_limit_fails_before_writes(self):
         with patch.object(sa, "MAX_OUTPUT_BYTES", 100):

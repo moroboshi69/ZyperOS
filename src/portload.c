@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+#include "apps_screen.h"
 #include "portload.h"
 
 #include "blur.h"
@@ -43,6 +44,9 @@
 /* The letters and the box splash draws the port's latest output with, at
  * the screen's foot (port_out_write, plastron's splash/src/portout.h) */
 #define PORT_LOADING_OUT "/tmp/zyperos_loading_out"
+
+/* The shelf the launcher comes back on, for launch.sh (port_back_screen) */
+#define PORT_BACK "/tmp/zyperos_back.raw"
 
 /* Which line the next draw writes: the start's, or the one after a minute */
 bool g_port_loading_later;
@@ -504,8 +508,8 @@ static float load_read_out(app *a, const load_layout *L)
  * `mark`, moved toward **text** a step of LOAD_BAND_STEPS at a time until it
  * has a mark's 3:1 against every pixel under the band, read back from the
  * frame, and at the most all the way to **text**. Toward text in both themes,
- * since text is what reads on each one's ground: the dark of Beard, the light
- * of Salt & Pepper. Its contrast into `worst` and the steps it took into
+ * since text is what reads on each one's ground: the dark of Light, the light
+ * of Dark. Its contrast into `worst` and the steps it took into
  * `moved`; `mark` as it is, and a `worst` of 0, when the frame cannot be
  * read. A mark that reads already does not move. */
 static unsigned load_band_fit(app *a, const load_layout *L, unsigned mark, float *worst,
@@ -536,20 +540,20 @@ static unsigned load_band_fit(app *a, const load_layout *L, unsigned mark, float
  * color as its band is.
  *
  * The words keep 4.5:1 and the band 3:1 over any cover. The lab's scrim does
- * that for **text**, but at its 70% a white cover under Salt & Pepper's
- * ground leaves **text-dim** at 2.4:1 and a black one under Beard's at 2.5:1;
+ * that for **text**, but at its 70% a white cover under Dark's
+ * ground leaves **text-dim** at 2.4:1 and a black one under Light's at 2.5:1;
  * held to 4.5:1 there it needs 87% and 93%, which over most covers hides the
  * backdrop it is for. So the scrim keeps the lab's gradient and is raised
  * only as far as this cover's words need: the frame is drawn and read back
  * under each line before the words go on - the backdrop, its scrim, and the
  * cover's lift where it reaches them - and while any is short the scrim's
  * floor comes up a step and the frame is drawn again. Most covers need no
- * step; a white one under Salt & Pepper or a dark one under Beard about ten.
+ * step; a white one under Dark or a dark one under Light about ten.
  * A frame that cannot be read back is drawn with the scrim whole, on the
  * plain ground. The band does not raise the scrim: where it is short its
  * color moves toward **text** until it reads (load_band_fit), which also
  * holds a system's color that is pale on the plain ground itself, as
- * Nintendo DS's silver is on Beard.
+ * Nintendo DS's silver is on Light.
  *
  * True when it held: every one of them at what it is owed, read back and
  * not assumed, and neither the words nor the cover in Zyper's frame, which
@@ -566,6 +570,13 @@ SDL_Texture *loading_cover(app *a, int i, int *tw, int *th, float *cb, bool *own
 	/* The shelf's card when it has one for this theme, and otherwise one
 	 * read or made now, as the shelf would with no worker: the shelf may not
 	 * have drawn it yet, or holds the card of the theme that was. */
+	/* An app's icon (src/apps_screen.h), made now where the shelf has not
+	 * drawn it yet */
+	if ((!cover || tex_stale(cover)) && is_apps(&a->sys.systems[o]) &&
+	    (cover = apps_cover_now(a, o, sv_game(v, i), tw, th))) {
+		*cb = 1.0f;
+		*own = true;
+	}
 	if (!cover || tex_stale(cover)) {
 		char art[LIB_PATH * 3], prev[LIB_PATH * 3];
 
@@ -575,6 +586,7 @@ SDL_Texture *loading_cover(app *a, int i, int *tw, int *th, float *cb, bool *own
 			             game_folder(&a->sys.systems[o], sv_game(v, i)), sv_game(v, i)->name, art,
 			             sizeof art);
 		preview_path(a, o, sv_game(v, i), prev, sizeof prev);
+		pic_there(prev, sizeof prev);
 		cover = load_image(a->r, art, tw, th, cb);
 		if (!cover) cover = load_image(a->r, prev, tw, th, cb);
 		if (!cover) {
@@ -940,6 +952,31 @@ bool port_out_write(const char *path, SDL_Point still)
 	return true;
 }
 
+/* No still: a program that is handed over with no loading screen of its own
+ * (an app, until its shelf draws one) starts under none of an earlier one's */
+void port_loading_none(void)
+{
+	unlink(PORT_LOADING);
+	unlink(PORT_LOADING_LATER);
+	unlink(PORT_LOADING_OUT);
+}
+
+void port_back_screen(app *a, bool shelf)
+{
+	const screen_id was = a->screen;
+	SDL_Point still;
+
+	unlink(PORT_BACK);
+	if (!plat_still_size(&still)) return;
+	/* Drawn anew and never shown: the last frame may have a menu, the volume
+	 * bar or a pop-up on it, which the next launcher does not come back with */
+	if (shelf && a->view[a->sys_cursor].list.count > 0) a->screen = SCREEN_GAMES;
+	plat_draw_to_screen();
+	draw_shelf(a);
+	a->screen = was;
+	if (!plat_save_back(PORT_BACK)) unlink(PORT_BACK);
+}
+
 /* The still for the game under the cursor, written for splash, and the same
  * with the line after a minute, for splash a minute in (1.0.6: a port that
  * hung under the still looked the same as one starting, and nothing said how
@@ -956,6 +993,9 @@ void port_loading_screen(app *a, const system_cfg *s)
 	if (!plat_save_screen(PORT_LOADING_LATER)) unlink(PORT_LOADING_LATER);
 	g_port_loading_later = false;
 	port_loading_draw(a, s, a->view[a->sys_cursor].cursor);
+	/* A share that ended for the port is said here, at the top: on the start's
+	 * still alone, so it is gone after a minute at the latest */
+	mk_say_into(a->r);
 	unlink(PORT_LOADING);
 	held = plat_save_screen(PORT_LOADING);
 	if (!held) plat_present();

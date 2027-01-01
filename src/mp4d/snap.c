@@ -5,6 +5,7 @@
  * exactly as it is. */
 #include "snap.h"
 #include "dec.h"
+#include "../mixbus.h"
 #include "../mp4frame.h"
 #include "../snapframe.h"
 
@@ -38,7 +39,7 @@ static uint32_t  g_serial;
 static struct {
 	pthread_mutex_t mu;
 	pthread_cond_t  cv;
-	unsigned        req;
+	unsigned        req, request; /* local change counter and client identity */
 	char            path[1024];
 	int             vol;
 	bool            hold;     /* snap.h: the first picture out, then wait */
@@ -155,7 +156,7 @@ static void plane(uint8_t *dst, uint32_t w, uint32_t h, const uint8_t *src, int 
 	for (y = 0; y < h; y++) memcpy(dst + (size_t)y * w, src + (size_t)y * pitch, w);
 }
 
-static void publish(sdec *d, double pts)
+static void publish(sdec *d, double pts, unsigned request)
 {
 	AVFrame *f = d->fr;
 	uint32_t w = (uint32_t)f->width, h = (uint32_t)f->height, ow = w, oh = h;
@@ -197,7 +198,7 @@ static void publish(sdec *d, double pts)
 	g_shm->slot[s].pts = pts;
 	g_shm->sar_num = f->sample_aspect_ratio.num > 0 ? (uint32_t)f->sample_aspect_ratio.num : 1;
 	g_shm->sar_den = f->sample_aspect_ratio.den > 0 ? (uint32_t)f->sample_aspect_ratio.den : 1;
-	mpf_publish(g_shm, s);
+	mpf_publish_play(g_shm, s, request);
 }
 
 static double mono(void)
@@ -222,7 +223,7 @@ static void wait_until(double when)
 static void *sthread(void *arg)
 {
 	sdec *d = NULL;
-	unsigned seen = 0;
+	unsigned seen = 0, request = 0;
 	double start = 0, first = -1, last = 0;
 
 	(void)arg;
@@ -239,6 +240,7 @@ static void *sthread(void *arg)
 			char path[1024];
 
 			seen = S.req;
+			request = S.request;
 			snprintf(path, sizeof path, "%s", S.path);
 			pthread_mutex_unlock(&S.mu);
 			sdec_close(d);
@@ -264,6 +266,7 @@ static void *sthread(void *arg)
 			r = sdec_next(d, &pts);
 		}
 		pthread_mutex_lock(&S.mu);
+		if (S.quit || S.req != seen) continue;
 		if (r <= 0) {
 			/* A clip that will not decode: shown as far as it got. */
 			pthread_mutex_unlock(&S.mu);
@@ -278,7 +281,7 @@ static void *sthread(void *arg)
 			/* Held (snap.h): this picture out at once, then nothing until
 			 * the launcher lets it go, and its clock starts from there */
 			pthread_mutex_unlock(&S.mu);
-			publish(d, pts);
+			publish(d, pts, request);
 			pthread_mutex_lock(&S.mu);
 			while (!S.quit && S.req == seen && S.hold) pthread_cond_wait(&S.cv, &S.mu);
 			start = mono() - (pts - first);
@@ -294,7 +297,7 @@ static void *sthread(void *arg)
 		while (!S.quit && S.req == seen && mono() < due) wait_until(due);
 		if (S.quit || S.req != seen) continue;
 		pthread_mutex_unlock(&S.mu);
-		publish(d, pts);
+		publish(d, pts, request);
 		pthread_mutex_lock(&S.mu);
 	}
 	pthread_mutex_unlock(&S.mu);
@@ -304,8 +307,8 @@ static void *sthread(void *arg)
 
 /* ---- the sound, when it is not muted ------------------------------------
  *
- * Its own thread, decoder (dec.c, a second instance of it) and ALSA handle on
- * "default", the system's mix, so it plays beside a button's tick without
+ * Its own thread, decoder (dec.c, a second instance of it) and shared
+ * preview input or legacy default PCM. It plays beside a button's tick without
  * either knowing. The write paces it; the picture runs on the wall clock
  * from the same moment, which keeps the two together across a clip of a few
  * seconds. A new request drops what is queued at once. */
@@ -322,6 +325,7 @@ static void *athread(void *arg)
 	while (!S.quit) {
 		char path[1024], err[128];
 		snd_pcm_t *pcm = NULL;
+		mix_client preview = { 0 };
 		dec *d = NULL;
 		int vol;
 
@@ -333,10 +337,11 @@ static void *athread(void *arg)
 		snprintf(path, sizeof path, "%s", S.path);
 		vol = S.vol;
 		pthread_mutex_unlock(&S.mu);
-		if (path[0] && vol > 0 && (d = dec_open(path, 0, 1.0, err, sizeof err)) &&
-		    snd_pcm_open(&pcm, "default", SND_PCM_STREAM_PLAYBACK, 0) == 0 &&
-		    snd_pcm_set_params(pcm, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED,
-		                       DEC_CHANNELS, DEC_RATE, 0, 100000) == 0) {
+		if (path[0] && vol > 0 && (d = dec_open(path, 0, 1.0, -1, err, sizeof err)) &&
+		    (mix_enabled() ? mix_join(&preview, MIX_PREVIEW) :
+		     (snd_pcm_open(&pcm, "default", SND_PCM_STREAM_PLAYBACK, 0) == 0 &&
+		      snd_pcm_set_params(pcm, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED,
+		                         DEC_CHANNELS, DEC_RATE, 0, 100000) == 0))) {
 			/* Held: opened and ready, and silent until the picture goes */
 			pthread_mutex_lock(&S.mu);
 			while (!S.quit && S.req == seen && S.hold) pthread_cond_wait(&S.cv, &S.mu);
@@ -353,15 +358,21 @@ static void *athread(void *arg)
 				if (n <= 0) {
 					/* The end: round again from the start, as the picture does */
 					dec_close(d);
-					if (!(d = dec_open(path, 0, 1.0, err, sizeof err))) break;
+					if (!(d = dec_open(path, 0, 1.0, -1, err, sizeof err))) break;
 					continue;
 				}
 				if (vol < 100)
 					for (i = 0; i < n * DEC_CHANNELS; i++) buf[i] = (int16_t)(buf[i] * vol / 100);
-				if (snd_pcm_writei(pcm, buf, (snd_pcm_uframes_t)n) < 0)
+				if (preview.q) {
+					if (!mix_write_all(&preview, buf, n)) {
+						fprintf(stderr, "snap: shared output stopped\n");
+						break;
+					}
+				} else if (snd_pcm_writei(pcm, buf, (snd_pcm_uframes_t)n) < 0)
 					snd_pcm_recover(pcm, -EPIPE, 1);
 			}
-			snd_pcm_drop(pcm);
+			if (preview.q) mix_leave(&preview, false);
+			else snd_pcm_drop(pcm);
 		}
 		if (pcm) snd_pcm_close(pcm);
 		if (d) dec_close(d);
@@ -419,14 +430,15 @@ void snap_quit(void)
 	g_started = false;
 }
 
-void snap_play(const char *path, int vol, bool hold)
+void snap_play(const char *path, int vol, bool hold, unsigned request)
 {
 	if (!g_started) return;
 	if (!path) path = "";
 	if (vol < 0) vol = 0;
 	if (vol > 100) vol = 100;
 	pthread_mutex_lock(&S.mu);
-	if (strcmp(S.path, path) != 0 || S.vol != vol) {
+	if (S.request != request || strcmp(S.path, path) != 0 || S.vol != vol) {
+		S.request = request;
 		snprintf(S.path, sizeof S.path, "%s", path);
 		S.vol = vol;
 		S.hold = hold;

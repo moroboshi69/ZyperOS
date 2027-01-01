@@ -12,8 +12,16 @@
 
 #include <stdbool.h>
 
+#include "coreoptmax.h"
 #include "db.h"
 #include "device/profile.h"   /* dev_default */
+
+/* ParallelN64 reads this at load. A game's choice is layered over old
+ * shelf picks, never over the option of a different core. */
+#define N64_FRAMERATE "parallel-n64-framerate"
+const char *n64_framerate(db *lib, const char *tag, const char *core, const char *file);
+bool n64_framerate_put(db *lib, const char *file, const char *value, const char *inherited);
+bool n64_framerate_any(db *lib);
 
 /* One option as it is sent: its system's tag ("" for every system) and
  * "option=value" */
@@ -24,6 +32,10 @@ typedef struct { char tag[8]; char kv[192]; } coreopt;
  * for a key with no tag, a tag of 8 characters or more, a pair too long for
  * `kv` (half a pair would still look meant), or a full set. */
 bool coreopt_add(coreopt *set, int *n, int max, const char *key, const char *value);
+
+/* The player's rows in `lib`, every system's, into `set` (`*n` of `max`).
+ * How many had no room, which stderr says too. */
+int coreopts_read(db *lib, coreopt *set, int *n, int max);
 
 /* The defaults under what `set` holds: the device's `dev` (ending in
  * { NULL, NULL }; NULL for none), then every device's, each only where
@@ -78,8 +90,8 @@ int coreopts_reset(db *lib, const char *tag, const char *const *opts, int n);
 
 /* The longest option name a pick is kept for */
 #define COREOPTS_KEY 96
-/* The most picks a system's core is taken to have */
-#define COREOPTS_PICKS 128
+/* The most picks a system's core is taken to have: one an option */
+#define COREOPTS_PICKS CORE_OPTIONS_MAX
 #define COREOPTS_KEYS_KEY "coreopts.keys."
 /* The picks the player kept after the question: "coreopts.kept.<tag>.<core>" */
 #define COREOPTS_KEPT_KEY "coreopts.kept."
@@ -102,9 +114,11 @@ int coreopts_core_picks(db *lib, const char *tag, const char *core, const char *
  * these `n` picks (coreopts_core_picks): whether to ask to put them back.
  * Not with none, and not again for the very picks, values and all, the
  * player kept after the question last time (coreopts_start_kept). */
-bool coreopts_start_asks(db *lib, const char *tag, const char *core, char (*picks)[COREOPTS_KEY], int n);
+bool coreopts_start_asks(db *lib, const char *tag, const char *core, const char *file,
+                         char (*picks)[COREOPTS_KEY], int n);
 /* The player kept them (Cancel): the question waits for picks that differ */
-void coreopts_start_kept(db *lib, const char *tag, const char *core, char (*picks)[COREOPTS_KEY], int n);
+void coreopts_start_kept(db *lib, const char *tag, const char *core, const char *file,
+                         char (*picks)[COREOPTS_KEY], int n);
 
 /* Once on a card (COREOPTS_MIGRATED_KEY says it was): the rows 1.0.5 seeded
  * and nobody changed - each "coreopt." row whose value is every device's

@@ -21,9 +21,13 @@
 #include <unistd.h>
 
 #include "cheevos.h"
+#include "clipcores.h"
 #include "corefail.h"
 #include "diatom.h"
+#include "procclock.h"
+#include "procstate.h"
 #include "gbclock.h"
+#include "lastdisc.h"
 #include "loading.h"
 #include "mic.h"
 #include "sgb.h"
@@ -104,8 +108,9 @@ static const char *dbg_base(const char *p)
  * "cores/x.so" in <ZyperOS>/.files. Where there is no index to read (a card
  * from before System Update, a desktop build), or one with no entry in it, there
  * is nothing to say a core was not shipped, and it is taken to be: the cores
- * stay open between games as they always did. */
-static bool core_is_shipped(const char *path)
+ * stay open between games as they always did. `sum` is the sha256 the index has
+ * for it, "" where it has none. */
+static bool core_is_shipped(const char *path, char sum[CORE_SUM])
 {
 	const char *file = strrchr(path, '/'), *dir, *rel;
 	char idx[1100], line[1300];
@@ -114,6 +119,7 @@ static bool core_is_shipped(const char *path)
 	struct stat st;
 	FILE *f;
 
+	sum[0] = '\0';
 	if (!file || file == path) return true;
 	for (dir = file - 1; dir > path && *dir != '/'; dir--)
 		;
@@ -133,6 +139,7 @@ static bool core_is_shipped(const char *path)
 		any = true;
 		if (!strcmp(sp2 + 1, rel)) {
 			size = strtoull(sp1 + 1, NULL, 10);
+			snprintf(sum, CORE_SUM, "%.64s", line);
 			listed = true;
 			break;
 		}
@@ -187,6 +194,18 @@ static bool bind_core(diatom_core *c)
 
 		if (p) memcpy(&c->link_pause, &p, sizeof p);
 	}
+	/* FreeJ2ME-Plus's, ZyperOS's patch too: all three or none */
+	{
+		void *l = dlsym(c->handle, "retro_freej2me_let_go");
+		void *g = dlsym(c->handle, "retro_freej2me_go_on");
+		void *t = dlsym(c->handle, "retro_freej2me_take_up");
+
+		if (l && g && t) {
+			memcpy(&c->proc_let_go, &l, sizeof l);
+			memcpy(&c->proc_go_on, &g, sizeof g);
+			memcpy(&c->proc_take_up, &t, sizeof t);
+		}
+	}
 
 	return true;
 }
@@ -197,7 +216,7 @@ bool diatom_core_open(diatom_core *c, const char *path)
 
 	memset(c, 0, sizeof *c);
 	c->path = path;
-	c->shipped = core_is_shipped(path);
+	c->shipped = core_is_shipped(path, c->sum);
 
 	t0 = dbg_now_ms();
 	c->handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
@@ -661,6 +680,9 @@ static bool core_start_once(diatom_core *c, const char *rom_path)
 	if (!c->initialized) {
 		double t0 = dbg_now_ms();
 
+		/* FreeJ2ME-Plus starts its process in here, not in load_game */
+		if (c->proc_let_go) ps_before_start();
+		if (c->proc_let_go) pc_starts();
 		c->init();
 		c->initialized = true;
 		fprintf(stderr, "diatom: retro_init %-25s %6.1f ms\n",
@@ -782,6 +804,8 @@ static bool core_start_once(diatom_core *c, const char *rom_path)
 		diatom_loading_stage(diatom_zip_is(rom_path) && takes_archives(&si)
 		                     ? LOADPIC_UNPACK : LOADPIC_LOAD);
 
+		/* The disc it was left on, which a core takes before the load alone */
+		diatom_lastdisc_name(c);
 		ok = c->load_game(&gi);
 		fprintf(stderr, "diatom: retro_load_game %-21s %6.1f ms\n",
 		        dbg_base(c->path), dbg_now_ms() - t0);
@@ -894,20 +918,106 @@ static bool one_game_per_load(const diatom_core *c)
 	                           !strcmp(si.library_name, "Flycast"));
 }
 
+/* The cores that write their game's own save to the card themselves and show
+ * Diatom none of it (RETRO_MEMORY_SAVE_RAM is empty). Beetle NeoPop and
+ * PokeMini write the file as the game is left, and Handy as its next one
+ * starts, from what they hold then, and their states hold the save too: gone
+ * back past a save, the one on the card is the older one again, and nothing
+ * here can see it. The others keep it to themselves as well; what a state of
+ * theirs does to it is not settled for each, and they are taken for the same.
+ * PrBoom, and PCSX-ReARMed and Stella 2014 for the cards they hold, have no
+ * save in a state, so it stays as it is.
+ *
+ * DSperate shows the DS game's own, and not the one of a GBA game in its
+ * second slot (dsperate_gba_game). A core ZyperOS did not ship is one nobody
+ * here has read: main.c asks for a battery it can see there. */
+bool diatom_core_hides_save(const diatom_core *c)
+{
+	static const char *const HIDES[] = {
+		"Handy", "Beetle NeoPop", "PokeMini", "MAME 2003-Plus", "blueMSX", "Opera", "fake-08"
+	};
+	static const char FBNEO[] = "FinalBurn Neo";      /* and its subset, where it has one */
+	struct retro_system_info si;
+	const char *gba;
+	size_t i;
+
+	memset(&si, 0, sizeof si);
+	c->get_system_info(&si);
+	if (!si.library_name) return false;
+	for (i = 0; i < sizeof HIDES / sizeof *HIDES; i++)
+		if (!strcmp(si.library_name, HIDES[i])) return true;
+	if (!strncmp(si.library_name, FBNEO, sizeof FBNEO - 1)) return true;
+	gba = diatom_options_get("dsperate_gba_game");
+	return gba && *gba && strcmp(gba, "none");
+}
+
+/* Whether a clip of this core's game plays as it was played: from its states,
+ * with the buttons that were held, run again. That is measured on the core's
+ * own file (mk/clipcores-check.sh), so another build of it is another core
+ * here, and one nobody measured has no clips. A computer's build has no index
+ * to tell by, and each core there has them. */
+bool diatom_core_replays(const diatom_core *c)
+{
+	size_t i;
+
+	if (!c->sum[0]) return c->shipped;
+	for (i = 0; i < sizeof CLIP_CORES / sizeof *CLIP_CORES; i++)
+		if (CLIP_CORES[i].plays && !strcmp(c->sum, CLIP_CORES[i].sum)) return c->shipped;
+	return false;
+}
+
+/* retro_deinit, where the core was initialized */
+static void put_down(diatom_core *c)
+{
+	if (!c->initialized) return;
+	c->deinit();
+	if (c->proc_let_go) pc_ended();
+	c->initialized = false;
+}
+
+/* The core put down and its library closed. Its option table goes first: it
+ * borrows the library's strings. */
+static void close_library(diatom_core *c)
+{
+	put_down(c);
+	diatom_options_forget(c);
+	dlclose(c->handle);
+	c->handle = NULL;
+}
+
+void diatom_core_close_heard(const char *path)
+{
+	int i;
+
+	pthread_mutex_lock(&g_resident_lock);
+	i = path ? resident_slot_locked(path) : -1;
+	if (i >= 0 && g_resident[i].save_heard && g_resident[i].handle && !g_resident[i].game_loaded) close_library(&g_resident[i]);
+	pthread_mutex_unlock(&g_resident_lock);
+}
+
 /* A game whose core could not get its frames shown on Vulkan is loaded once
  * more. The core asks whether Vulkan works here as it loads, hears no
  * (diatom_vk_ready), and draws with OpenGL ES. Put down and initialized again
  * in between, as between two games on the GPU (diatom_core_stop). Not for a
- * core that must also be unloaded: only the registry opens a core again. */
+ * core that must also be unloaded: only the registry opens a core again. That
+ * core is closed here, as after a game: ParaLLEl N64 keeps a dead emulator
+ * from a ROM it refused, and its next game would start on it. */
 bool diatom_core_start(diatom_core *c, const char *rom_path)
 {
 	if (core_start_once(c, rom_path)) return true;
-	if (!diatom_hw_vulkan_failed() || one_game_per_load(c)) return false;
-	fprintf(stderr, "diatom: the game loads again, on OpenGL ES\n");
-	if (c->initialized) {
-		c->deinit();
-		c->initialized = false;
+	/* Refused on the disc the game was left on: its first one, in another
+	 * load, as the next game's is after any that a core refused */
+	if (!diatom_hw_vulkan_failed() && diatom_lastdisc_refused(one_game_per_load(c)) && !one_game_per_load(c)) {
+		fprintf(stderr, "diatom: the game loads again, on its first disc\n");
+		if (core_start_once(c, rom_path)) return true;
 	}
+	if (one_game_per_load(c)) {
+		close_library(c);
+		return false;
+	}
+	if (!diatom_hw_vulkan_failed()) return false;
+	fprintf(stderr, "diatom: the game loads again, on OpenGL ES\n");
+	put_down(c);
 	return core_start_once(c, rom_path);
 }
 
@@ -934,25 +1044,13 @@ void diatom_core_stop(diatom_core *c)
 		 * a resident Diatom ran no emulation at all (2026-11-04). Its
 		 * retro_init takes 0.1 ms. flycast2021 is now unloaded as well
 		 * (one_game_per_load): retro_init did not reset its render state. */
-		if (gpu && c->initialized) {
-			c->deinit();
-			c->initialized = false;
-		}
+		if (gpu) put_down(c);
 		/* Its context last: a core may delete its GL objects only as it
 		 * ends, and both N64 cores do (hw.c) */
 		diatom_hw_end();
 		/* And the core that runs one game per load is put down and
-		 * unloaded; the registry opens it again for its next game. Its
-		 * option table goes first: it borrows the library's strings. */
-		if (one_game_per_load(c)) {
-			if (c->initialized) {
-				c->deinit();
-				c->initialized = false;
-			}
-			diatom_options_forget(c);
-			dlclose(c->handle);
-			c->handle = NULL;
-		}
+		 * unloaded; the registry opens it again for its next game */
+		if (one_game_per_load(c)) close_library(c);
 	}
 	/* Last, once the core has unloaded its game and, if it is put down,
 	 * ended too: nothing of it reads the staged file after this. */

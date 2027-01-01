@@ -33,7 +33,6 @@
     <string name="an_unknown_error_occurred">Ein unbekannter Fehler ist aufgetreten: %1$s</string>
     <string name="the_usb_drive_was_unplugged">Das USB-Laufwerk wurde entfernt</string>
     <string name="the_usb_drive_stopped_responding">Das USB-Laufwerk reagiert nicht mehr</string>
-    <string name="the_usb_device_content_does_not_match_the_image">Der Inhalt des USB-Geräts stimmt nicht mit dem Datenträgerabbild überein</string>
     <string name="i_did_not_unplug_it">Ich habe es nicht ausgesteckt!</string>
     <string name="how_did_this_happen">Wie ist das passiert?</string>
     <string name="perhaps_your_usb_port_is_dirty">Vielleicht ist Ihr USB-Anschluss verschmutzt, Ihr Adapter ist defekt oder Ihr Gerät kann nicht genügend Strom liefern. Erwägen Sie, einen anderen Adapter oder ein anderes Gerät auszuprobieren.</string>

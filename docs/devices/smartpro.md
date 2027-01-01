@@ -19,6 +19,10 @@ more updates this list.
 
 - Wi-Fi of its own, its own hotspot for File Transfer, and Bluetooth
   headphones for game sound.
+- A tuning for its two speakers, `res/speaker/smartpro.tune`, which MENU >
+  Sound > Improved Speaker turns off and on
+  ([speaker tuning](../speaker-tuning.md)). Made by ear on a unit on 1.1.2,
+  not measured with a microphone.
 - Its 1280x720 panel, mounted turned, filled in 16:9; both sticks reach games,
   and **Sticks** calibrates them (below).
   The kernel turns each page of fb0 onto the panel with the G2D, which probes
@@ -57,12 +61,23 @@ more updates this list.
   takes its words green first, red and green traded from the rings', which
   its device tree's `led_grb` tells the kernel), and the low-battery cutoff
   at 3400 mV.
+- The battery's temperature, in `axp2202-battery`'s `temp`, and the limits it
+  charges by, as on the Brick and the Brick Pro (kernel patch 0086, `make
+  check-battery-temp`): TrimUI's tree names them, 0 to 50 C with half the
+  current under 16 C, and the PMIC keeps them with the handheld off too.
 - NES Player 2 and the Link Cable over Wi-Fi. No Link Cable over a cable:
   the Brick's kernel has the USB host, but its AXP2202's Type-C logic is off
   (`pmu_usb_typec_used` 0 in TrimUI's tree), so usbrole never makes its port
   a host.
 - The charging screen when a charger goes in while it is off
   (`CONFIG_TRIMUI_CHARGER_STARTS` in its U-Boot).
+- What it asks of the cable, as TrimUI's kernel does it with the Type-C logic
+  off (kernel patch 0018): 500 mA at each plug-in and at the start, and the
+  tree's `pmu_usbad_cur`, 2500 mA, 5 s after a plug-in and 20 s after a
+  start, unless a computer reset the bus in between. Ours alone: the second
+  step waits for a battery whose temperature is known, its readings steady
+  and between the limits it charges by. The kernel's log says which: `usb
+  input: no computer on the cable, 2500 mA`, or why `500 mA stay`.
 - A computer sees "TrimUI Smart Pro" on the USB cable, and Developer Mode
   reads `.userdata/smartpro/developer`.
 - The release checks its image has dropbear and dropbearkey (`IMAGE_NEEDS`
@@ -73,8 +88,8 @@ more updates this list.
   player's unit (2026-12-14). Which side is on is taken as the Brick's: the way
   that reads 1.
 - Not yet seen on a unit: where each group of LEDs starts in the stick rings
-  and which way it runs (one line in the gauge file), the Charge Limit and the
-  charging screen.
+  and which way it runs (one line in the gauge file), the Charge Limit, the
+  charging screen, and a whole charge with a charger's 2500 mA.
 
 ## The sticks
 
@@ -191,7 +206,27 @@ it (`arch/arm/mach-sunxi/dram_sun50i_a133_dxrec.h` in the patch, which
    partial scan is never saved, so the next start scans again.
 
 So a new card, a card written again, a new boot loader, or a card moved to
-another Smart Pro scans once, on its first start.
+another Smart Pro would scan once, on its first start.
+
+**The committed boot loader never gets that far: it scans at every start.**
+The card driver allocates its state, and SPL has no memory for that at this
+point: with `SPL_STACK_R` and `SPL_SYS_MALLOC_SIMPLE`, `spl_init()` leaves the
+early pool's size (`gd->malloc_limit`) at 0 until SPL moves its stack into
+DRAM, after all of the above. The card is not found, no record is read or
+saved, and the start goes on with the values just scanned (the packs say 2.37
+to 2.49 s before the kernel). This is the boot loader of 1.1.2 and
+1.1.3-rc.1, and it starts.
+
+1.1.3-rc.2's gave the pool its size there, and a card written with it did not
+start on a Smart Pro. With memory for it, `mmc_init()` also puts a job in U-Boot's
+cyclic list (`mmc_cyclic_cd_poll()`, inside the `struct mmc` just allocated),
+which every `udelay()` runs. The scan sets the DRAM up again under it, and the
+job reads the card driver's BSS there; then the save starts the card again in
+the same memory, cleared, with the job still in the list, and the next
+`udelay()` calls address 0. So the pool has no size again. No boot loader goes
+into an image before a card freshly written with it has started on a real
+Smart Pro; `make check-smartpro-dxrec` holds the committed file to the one
+that has.
 
 ## When the saved values fail
 
@@ -212,7 +247,10 @@ start, and it is the path every first start already takes.
 
 ## Where the values show
 
-The serial log (the UART pads, 1500000 baud):
+The serial log (the UART pads, 1500000 baud). With the committed boot loader
+each start says `no saved DX delays, the card did not read`, scans, and says
+`not saved, the card did not read`; the rest of this part is a boot loader
+whose card driver has its memory:
 
 ```
 DRAM:
@@ -266,6 +304,12 @@ carries:
 ```
 dram: 792 MHz, dram_tpr11 0x211b151e, dram_tpr12 0x14141312
 ```
+
+After ZyperOS's first frame the script adds what the boot loader did, for the
+same pack: `dram record: this boot loader's, in use` (the saved delays, or the
+start that scanned and saved them), `none, this start scanned`, or whose
+record is there and not in use; and U-Boot's own times, `uboot board_init_f`
+first, which is where SPL ended, with or without a scan.
 
 ## What two units showed
 

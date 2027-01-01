@@ -16,14 +16,16 @@
 
 #include "../src/portclosed.h"
 #include "../src/portwhy.h"
+#include "../src/portcmd.h"
 #include "../src/i18n.h"
+#include "pkdrew.h"
 
 static int fails, count;
 
 static const char *const NAMES[] = {
 	"no cause", "library", "a bad library", "the port's library too old", "the system's library too old", "runtime",
 	"a bad runtime", "program",
-	"RetroArch", "PortMaster", "memory", "files", "crash",
+	"RetroArch", "PortMaster", "memory", "files", "room", "crash", "error",
 };
 
 /* What is said of a port with this in its log that ran so long */
@@ -69,6 +71,8 @@ static const char *put(const char *name, const char *text)
 
 /* The question after a run (src/portclosed.h): launch.sh's record `ran` and
  * the log `text`, read from their files */
+static long long room = 1ll << 30;   /* the card's free bytes, for asks */
+
 static void asks(const char *what, const char *ran, const char *text, cq_id q, const char *name)
 {
 	char log[256], got[64] = "";
@@ -77,12 +81,79 @@ static void asks(const char *what, const char *ran, const char *text, cq_id q, c
 
 	count++;
 	snprintf(log, sizeof log, "%s", put("zyperos.log", text));
-	if (port_ran_read(put("ran", ran), &r)) a = port_closed_why(&r, log, dir, got, sizeof got);
+	if (port_ran_read(put("ran", ran), &r)) a = port_closed_why(&r, log, dir, room, got, sizeof got);
 	if (a == q && !strcmp(got, name)) return;
 	printf("  FAIL %s: %s \"%s\", not %s \"%s\"\n", what, a < CQ_COUNT ? cq_of(a)->name : "nothing", got,
 	       q < CQ_COUNT ? cq_of(q)->name : "nothing", name);
 	fails++;
 }
+
+#ifdef __linux__
+/* Exercise the kernel queue itself. No look between open and close, even
+ * between the two runs when Vulkan gives way to OpenGL. */
+static void touch_read(const char *path)
+{
+	FILE *f = fopen(path, "r");
+
+	if (!f || fclose(f)) { perror(path); exit(1); }
+}
+
+static void watch_checks(void)
+{
+	char ran[300], dri[300], card[320], gpu[320], fb[300];
+	pk_drew d;
+
+	snprintf(ran, sizeof ran, "%s", put("ran", ""));
+	snprintf(dri, sizeof dri, "%s/dri", dir);
+	if (mkdir(dri, 0755)) { perror(dri); exit(1); }
+	snprintf(card, sizeof card, "%s", put("dri/card0", ""));
+	snprintf(gpu, sizeof gpu, "%s", put("dri/renderD128", ""));
+	snprintf(fb, sizeof fb, "%s", put("fb0", ""));
+
+#define WATCH() pk_drew_watch(&d, ran, dri, fb)
+#define BEGIN() touch_read(ran)
+#define END() put("ran", "0 1\n" P "X.sh\n")
+#define CHECK_WATCH(what, want) do { \
+	count++; \
+	if (pk_drew_empty(&d) != (want)) { printf("  FAIL watch: %s\n", what); fails++; } \
+} while (0)
+	WATCH(); BEGIN(); END();
+	CHECK_WATCH("no graphics", true);
+	WATCH(); touch_read(card); BEGIN(); touch_read("/dev/null"); END();
+	CHECK_WATCH("splash before the script and another file during it", true);
+	WATCH(); BEGIN(); touch_read(card); END();
+	CHECK_WATCH("brief DRM open", false);
+	WATCH(); BEGIN(); touch_read(gpu); END();
+	CHECK_WATCH("brief GPU open", false);
+	WATCH(); BEGIN(); touch_read(fb); END();
+	CHECK_WATCH("brief framebuffer open", false);
+	WATCH(); BEGIN(); touch_read(card); END(); BEGIN(); END();
+	CHECK_WATCH("Vulkan only opened the device", true);
+	WATCH(); BEGIN(); END(); BEGIN(); touch_read(fb); END();
+	CHECK_WATCH("OpenGL opened the device", false);
+	WATCH(); END();
+	CHECK_WATCH("missed the start", false);
+	WATCH(); BEGIN();
+	CHECK_WATCH("missed the end", false);
+	WATCH(); BEGIN(); unlink(fb); END();
+	CHECK_WATCH("lost a watch", false);
+	WATCH(); BEGIN(); END();
+	CHECK_WATCH("DRM only", true);
+	unlink(card);
+	unlink(gpu);
+	rmdir(dri);
+	WATCH(); BEGIN(); END();
+	CHECK_WATCH("no display to watch", false);
+	put("fb0", "");
+	WATCH(); BEGIN(); END();
+	CHECK_WATCH("framebuffer only", true);
+	unlink(fb);
+#undef CHECK_WATCH
+#undef END
+#undef BEGIN
+#undef WATCH
+}
+#endif
 
 static void questions(void)
 {
@@ -102,6 +173,33 @@ static void questions(void)
 	asks("RetroArch", RAN, SAID(P "X.sh: line 9: retroarch: command not found"), CQ_WHY_RETROARCH, "");
 	asks("PortMaster", RAN, SAID(P "X.sh: line 9: /roms/ports/PortMaster/control.txt: " NOFILE), CQ_WHY_PORTMASTER, "");
 	asks("a crash", RAN, SAID(P "X.sh: line 9: 77 Segmentation fault      ./x"), CQ_WHY_CRASH, "");
+	asks("a script that gave up with no word", "2 4\n" P "X.sh\n",
+	     "port: " P "X.sh\nportkeys: MENU Button menu (the launcher's)\nDISPLAY_WIDTH=640\nANALOG_STICKS=2\n```\nport: ended, 4\nportkeys: no graphics opened during the run\nthe launcher's own first line\n", CQ_WHY_ERROR, "");
+#ifdef __linux__
+	watch_checks();
+#else
+	printf("  skipped: a port's graphics seen as they open, the kernel's queue of them is Linux's\n");
+#endif
+#define OLD_ERROR "port: " P "X.sh\nport: ended, 4\nportkeys: no graphics opened during the run\n"
+#define ERROR_END "port: ended, 4\n" PORTWHY_EMPTY "\n"
+#define RAN_X "2 4\n" P "X.sh\n"
+	asks("another script, same status", "2 4\n" P "Y.sh\n", OLD_ERROR, CQ_COUNT, "");
+	asks("end without start", RAN_X, ERROR_END, CQ_COUNT, "");
+	asks("partial number", RAN_X, "port: " P "X.sh\nport: ended, 4garbage\n" PORTWHY_EMPTY "\n", CQ_COUNT, "");
+	asks("signed status", RAN_X, "port: " P "X.sh\nport: ended, +4\n" PORTWHY_EMPTY "\n", CQ_COUNT, "");
+	asks("overflow", RAN_X, "port: " P "X.sh\nport: ended, 4294967300\n" PORTWHY_EMPTY "\n", CQ_COUNT, "");
+	asks("longer script", RAN_X, "port: " P "X.sh.old\n" ERROR_END, CQ_COUNT, "");
+	asks("later script", RAN_X, OLD_ERROR "port: " P "Y.sh\n" ERROR_END, CQ_COUNT, "");
+	asks("menu label", RAN_X, "port: " P "X.sh (the in-game menu, PRT)\n" ERROR_END, CQ_WHY_ERROR, "");
+	asks("Display restart", RAN_X, "port: " P "X.sh again, Display pixel-perfect\n" ERROR_END, CQ_WHY_ERROR, "");
+	asks("OpenGL restart", RAN_X, "port: " P "X.sh again, with OpenGL\n" ERROR_END, CQ_WHY_ERROR, "");
+	asks("spaces in script", "2 4\n" P "My X.sh\n", "port: " P "My X.sh\n" ERROR_END, CQ_WHY_ERROR, "");
+	asks("specific diagnosis", RAN_X, LACKS ERROR_END, CQ_WHY_LIBRARY, "libFLAC.so.8");
+	asks("success with a stale log", RAN, OLD_ERROR, CQ_COUNT, "");
+	asks("signal with a stale log", "3 143\n" P "X.sh\n", OLD_ERROR, CQ_COUNT, "");
+	asks("different error in the record", "3 1\n" P "X.sh\n", OLD_ERROR, CQ_COUNT, "");
+	asks("a failed monitor", "2 4\n" P "X.sh\n",
+	     "port: " P "X.sh\nportkeys: MENU Button menu (the launcher's)\nport: ended, 4\n", CQ_COUNT, "");
 	asks("nothing sure", RAN, SAID("./x: no such level"), CQ_COUNT, "");
 	asks("the last port's cause is not this one's", RAN, SAID("hello"), CQ_COUNT, "");
 	asks("one that was played", "21 0\n" P "X.sh\n", SAID(P "X.sh: line 9: 77 Segmentation fault      ./x"), CQ_COUNT, "");
@@ -125,6 +223,25 @@ static void questions(void)
 	asks("a long line's end is no line", RAN, text, CQ_COUNT, "");
 	snprintf(text, sizeof text, "%s%s\n" P "X.sh: line 9: 77 Segmentation fault      ./x", START, big);
 	asks("a cause after a long line, and no line end", RAN, text, CQ_WHY_CRASH, "");
+	/* No room: Minetest's own unpacking on a full card (an R36S), and the same
+	 * words with room on the card, which are of another filesystem (/tmp) */
+#define SEVENZIP "Characteristics = GNU LongName ASCII\n\n\nSystem ERROR:\nerrno=28 : No space left on device"
+	asks("no room, on a card that has it", RAN, SAID(SEVENZIP), CQ_COUNT, "");
+	room = 0;
+	asks("no room", RAN, SAID(SEVENZIP), CQ_WHY_ROOM, "");
+	asks("no room after minutes of unpacking", "400 1\n" P "X.sh\n", SAID(SEVENZIP), CQ_WHY_ROOM, "");
+	asks("a full card, and a port that says nothing of it", RAN, SAID("hello"), CQ_COUNT, "");
+	asks("a crash on a full card", RAN, SAID(P "X.sh: line 9: 77 Bus error      ./x"), CQ_WHY_ROOM, "");
+	asks("a library on a full card", RAN, SAID("./x" LOADING "libFLAC.so.8" CANNOT), CQ_WHY_LIBRARY, "libFLAC.so.8");
+	room = PORT_ROOM;
+	asks("the last 64 MB", RAN, SAID(SEVENZIP), CQ_WHY_ROOM, "");
+	asks("a crash with 64 MB free", RAN, SAID(P "X.sh: line 9: 77 Bus error      ./x"), CQ_WHY_CRASH, "");
+	room = PORT_ROOM + 1;
+	asks("more than that", RAN, SAID(SEVENZIP), CQ_COUNT, "");
+	room = -1;
+	asks("room not known", RAN, SAID(SEVENZIP), CQ_COUNT, "");
+	asks("a crash, room not known", RAN, SAID(P "X.sh: line 9: 77 Bus error      ./x"), CQ_WHY_CRASH, "");
+	room = 1ll << 30;
 	/* The record not there, cut off, or none */
 	asks("an empty record", "", SAID("./x" LOADING "libx.so.1" CANNOT), CQ_COUNT, "");
 	asks("a record cut off", "3 0\n" P "X", SAID("./x" LOADING "libx.so.1" CANNOT), CQ_COUNT, "");
@@ -168,8 +285,10 @@ static int read_log(const char *path)
 		}
 		l[n] = 0;
 		if (!strncmp(l, "port: /", 7) || c == EOF) {
-			if (portwhy_say(&w, 0)) printf("%s\t%s\t%s\t%s\n", path, port, NAMES[w.cause], w.name);
-			snprintf(port, sizeof port, "%s", l);
+			portwhy_cause cause = portwhy_say(&w, 0);
+
+			if (cause) printf("%s\t%s\t%s\t%s\n", path, port, NAMES[cause], w.name);
+			snprintf(port, sizeof port, "%.*s", (int)sizeof port - 1, l);
 		}
 		portwhy_line(&w, l, (size_t)n);
 		n = 0;
@@ -177,6 +296,60 @@ static int read_log(const char *path)
 	}
 	fclose(f);
 	return 0;
+}
+
+/* A retry and a helper inside the same run, a stale line from another,
+ * and no new process, command probe or change of the exit diagnosis. */
+static void missing_commands(void)
+{
+	static const char old[] = "bash: line 9: stale: command not found\n";
+	static const char want[] =
+		"\n" PORTCMD_PREFIX "dialog\n" PORTCMD_PREFIX "xrandr\n" PORTCMD_PREFIX "jq\n"
+		PORTCMD_PREFIX "wget\n" PORTCMD_PREFIX "file\n" PORTCMD_PREFIX "taskset\n"
+		PORTCMD_PREFIX "helper-v2\n" PORTCMD_PREFIX PORTCMD_OTHER "\n";
+	char offset[32], text[1024] = { 0 };
+	FILE *in = tmpfile(), *out = tmpfile();
+	size_t i;
+
+	count++;
+	if (!in || !out) { fails++; goto done; }
+	fputs(old, in);
+	snprintf(offset, sizeof offset, "%zu", sizeof old - 1);
+	fputs(P "A Port.sh: line 31: dialog: command not found\r\n"
+	      "/roms/ports/PortMaster/funcs.txt: line 1: xrandr: command not found\n"
+	      "port: ended, 0\nport: /roms/ports/A Port.sh again, with OpenGL\n"
+	      "/bin/sh: 1: jq: not found\n"
+	      "sh: exec: jq: not found\n"
+	      "env: can't execute 'wget': No such file or directory\n"
+	      "/synthetic card/port.sh: 2: file: not found\n"
+	      "./sudo: 55: exec: taskset: not found\n"
+	      "bash: line 2: helper-v2: command not found\n"
+	      "bash: line 2: /private/name --arg: command not found\n"
+	      "bash: line 2: tool --arg: command not found\n"
+	      "sh: --option: not found\n"
+	      "bash: line 2: abc=def: command not found\n"
+	      "port: missing command made-up\n"
+	      "file: No such file or directory\n"
+	      "command -v fake\n"
+	      "a library not found\n", in);
+	fputs("sh: binary: not found", in);
+	fputc(0, in);
+	fputs("sh: skipped: not found\n", in);
+	for (i = 0; i < 2300; i++) fputc('x', in);
+	fputs("sh: truncated: not found\n", in);
+	fputs("sh: no-newline: not found", in);
+	portcmd_notes(in, "-1", out);
+	portcmd_notes(in, "1junk", out);
+	portcmd_notes(in, "999999999999999999999999", out);
+	portcmd_notes(in, offset, out);
+	rewind(out);
+	if (fread(text, 1, sizeof text - 1, out) != sizeof want - 1 || strcmp(text, want)) {
+		printf("  FAIL missing command notes differ\n");
+		fails++;
+	}
+done:
+	if (out) fclose(out);
+	if (in) fclose(in);
 }
 
 int main(int argc, char **argv)
@@ -189,6 +362,7 @@ int main(int argc, char **argv)
 		return bad;
 	}
 	printf("check-portwhy:\n");
+	missing_commands();
 
 	/* The loader: a library nobody has */
 	is("./nblood" LOADING "libFLAC.so.8" CANNOT "\n", PORTWHY_LIBRARY, "libFLAC.so.8");
@@ -262,9 +436,56 @@ int main(int argc, char **argv)
 	after(3600, OOM("4120", "game") "port: ended, 137\n", PORTWHY_MEMORY, "");
 	after(3600, "port: ended, 137\n" OOM("4120", "game"), PORTWHY_MEMORY, "");
 	is("port: ended, 137\n", PORTWHY_NONE, "");
+	/* Its own exit code, all there is of a script that gave up: not 0, no
+	 * signal (gptokeyb's quit is 143, a script's own tee 141), nor of one the
+	 * player ended; however long it took. A line that says why goes before
+	 * it, and the next port's start forgets it */
+#define KEYS "port: " P "X.sh\nportkeys: MENU Button menu (the launcher's)\n"
+#define EMPTY "portkeys: no graphics opened during the run\n"
+#define FRAME "portkeys: the port's first frame"
+	/* Only a completed watch can rule out even a short-lived game. */
+	is(KEYS "port: ended, 1\n", PORTWHY_NONE, "");
+	is(KEYS "portkeys: no keys left to read\nport: ended, 4\n", PORTWHY_NONE, "");
+	is(EMPTY "port: ended, 4\n", PORTWHY_NONE, "");
+	is("port: ended, 4\n" KEYS, PORTWHY_NONE, "");
+	is("port: ended, 1\n" EMPTY, PORTWHY_NONE, "");
+	is(KEYS "port: ended, 1\n" EMPTY, PORTWHY_ERROR, "");
+	is(KEYS "port: ended, 4\n" EMPTY, PORTWHY_ERROR, "");
+	is(KEYS "port: ended, 127\n" EMPTY, PORTWHY_ERROR, "");
+	after(400, KEYS "port: ended, 1\n" EMPTY, PORTWHY_ERROR, "");
+	is(KEYS "port: ended, 0\n" EMPTY, PORTWHY_NONE, "");
+	is(KEYS "port: ended, 128\n" EMPTY, PORTWHY_NONE, "");
+	is(KEYS "port: ended, 141\n" EMPTY, PORTWHY_NONE, "");
+	is(KEYS "port: ended, 143\n" EMPTY, PORTWHY_NONE, "");
+	is(KEYS "port: ended, \n" EMPTY, PORTWHY_NONE, "");
+	is(KEYS "port: Quit in the in-game menu, ending it\nport: ended, 4\n" EMPTY, PORTWHY_NONE, "");
+	is(KEYS "port: powering off (POWER or the battery), ending it\nport: ended, 1\n" EMPTY, PORTWHY_NONE, "");
+	is(KEYS P "X.sh: line 9: 77 Segmentation fault      ./x\nport: ended, 4\n" EMPTY, PORTWHY_CRASH, "");
+	is(KEYS "port: ended, 4\n" EMPTY "port: " P "Y.sh\n" KEYS "port: ended, 0\n", PORTWHY_NONE, "");
+	is("port: ended, 4\n", PORTWHY_NONE, "");
+	is(KEYS FRAME "\nport: ended, 1\n" EMPTY, PORTWHY_NONE, "");
+	is(KEYS FRAME ", its resume: none\nport: ended, 1\n" EMPTY, PORTWHY_NONE, "");
+	is(KEYS "port: ended, 1\n" FRAME "\n" EMPTY, PORTWHY_NONE, "");
+	is(KEYS "portkeys: the port draws, pid 1971\nport: ended, 1\n" EMPTY, PORTWHY_NONE, "");
+	is(KEYS "portkeys: showing the bar over pid 1971 (640x480)\nport: ended, 1\n" EMPTY, PORTWHY_NONE, "");
+	is(KEYS FRAME "\n" P "X.sh: line 9: 77 Segmentation fault      ./x\nport: ended, 1\n" EMPTY, PORTWHY_CRASH, "");
+	is(KEYS LACKS FRAME "\nport: ended, 1\n" EMPTY, PORTWHY_LIBRARY, "libFLAC.so.8");
+	/* One portkeys through both attempts, a new run even with the same path. */
+#define AGAIN "port: " P "X.sh again, with OpenGL\n"
+	is(KEYS FRAME "\nport: ended, 139\n" AGAIN "port: ended, 4\n" EMPTY, PORTWHY_ERROR, "");
+	is(KEYS LACKS "port: ended, 139\n" AGAIN "port: ended, 1\n" EMPTY, PORTWHY_ERROR, "");
+	is(KEYS "port: ended, 139\n" AGAIN LACKS "port: ended, 1\n" EMPTY, PORTWHY_LIBRARY, "libFLAC.so.8");
+	is(KEYS "port: ended, 139\n" AGAIN FRAME "\nport: ended, 1\n" EMPTY, PORTWHY_NONE, "");
 	is(OOM("911", "syncthing") "port: ended, 137\n", PORTWHY_NONE, "");
 	is(OOM("4120", "game") "port: ended, 0\n", PORTWHY_NONE, "");
 	is("port: Quit in the in-game menu, ending it\n" OOM("4120", "game") "port: ended, 137\n", PORTWHY_NONE, "");
+	/* No room for a write, by the shell, 7-Zip, Python and Rust; the game shown
+	 * after it went on without */
+	is(P "X.sh: line 9: echo: write error: No space left on device", PORTWHY_ROOM, "");
+	is("errno=28 : No space left on device", PORTWHY_ROOM, "");
+	is("OSError: [Errno 28] No space left on device: '/roms/ports/x/data'", PORTWHY_ROOM, "");
+	is("Error: No space left on device (os error 28)", PORTWHY_ROOM, "");
+	is("errno=28 : No space left on device\nportkeys: showing the bar over pid 77\n", PORTWHY_NONE, "");
 	/* What comes after the port is not its own */
 	is("port: ended, 0\n[   91.5] exFAT-fs (mmcblk0p5): error, invalid access to FAT\n" LACKS, PORTWHY_NONE, "");
 	is(LACKS "port: ended, 0\n", PORTWHY_LIBRARY, "libFLAC.so.8");

@@ -11,7 +11,10 @@
  * One WebSocket, /p2ws. From the handheld, a frame as a binary message
  * (src/p2d/codec.h: 'F', the flags, the size, the frame's number, a palette
  * when one changed, then the frame's palette indices, raw-deflated and XORed
- * with the frame before unless it is a KEY), and the status as text, "S" and
+ * with the frame before unless it is a KEY; a system after the NES has
+ * frames with MOVES, each 16 by 16 block XORed with the frame before moved
+ * as the game scrolled it, and WIDE ones, 5-6-5 pixels with no palette, for
+ * a picture of more than 256 colors), and the status as text, "S" and
  * a line of JSON: {"state":"playing","player":N,"buttons":M}, this browser
  * is player N with the game's buttons M; "taken", every player's place
  * held; "stopped", the handheld turned multiplayer off with the game going
@@ -22,7 +25,9 @@
  * the handheld), the PIN, below.
  * To it, binary only: 'A' and a frame's number once that frame is drawn, 'P'
  * and the buttons held, 'K' for a KEY next when it has no frame to add a
- * delta to, 'N' and the PIN's digits when it is asked for them. p2d sends a frame only while fewer than two wait
+ * delta to, 'U' and 1 or 0 for the game's sound too or no more of it, 'N' and
+ * the PIN's digits when it is asked for them. The sound comes as a binary
+ * message of its own ('U', src/p2d/sound.h) to a page that asked. p2d sends a frame only while fewer than two wait
  * for their ack, and drops a guest that holds one unacked and says nothing
  * for 5 s, so every frame is acked, drawn or not: with Picture off or the
  * tab hidden, at once.
@@ -81,13 +86,12 @@ function show(s, player) {
 
 /* ---- the picture --------------------------------------------------------- */
 
-const KEY = 1, PAL = 2;
+const KEY = P2PIC.KEY, PAL = P2PIC.PAL;
 const canvas = $('screen');
 const ctx = canvas.getContext('2d', { alpha: false });
-/* The palette as ImageData's words: R, G, B, 255 in memory */
-const pal = new Uint32Array(256).fill(0xff000000);
-let idx = null;                 /* the last frame's palette indices */
-let iw = 0, ih = 0;             /* their size */
+/* The picture: its palette and the last frame, as picture.js keeps them
+ * (pic.idx is null while there is no frame to add a delta to) */
+const pic = P2PIC.make();
 let image = null, words32 = null;
 let pictureOn = true;
 
@@ -100,14 +104,14 @@ async function inflate(bytes) {
 }
 
 function paint() {
-	if (!image || canvas.width !== iw || canvas.height !== ih) {
-		canvas.width = iw;
-		canvas.height = ih;
-		image = ctx.createImageData(iw, ih);
+	if (!image || canvas.width !== pic.w || canvas.height !== pic.h) {
+		canvas.width = pic.w;
+		canvas.height = pic.h;
+		image = ctx.createImageData(pic.w, pic.h);
 		words32 = new Uint32Array(image.data.buffer);
 		place();
 	}
-	for (let i = 0; i < idx.length; i++) words32[i] = pal[idx[i]];
+	P2PIC.words(pic, words32);
 	ctx.putImageData(image, 0, 0);
 }
 
@@ -119,10 +123,10 @@ function askKey(sock) {
 	sock.send(Uint8Array.of(0x4b));
 }
 
-/* Drawing again (Picture off switched off, the tab shown) with no frame to
+/* Drawing again (Picture switched on again, the tab shown) with no frame to
  * add a delta to: the KEY asked for now, so the picture is back at once */
 function resume() {
-	if (drawing() && !idx) askKey(ws);
+	if (drawing() && !pic.idx) askKey(ws);
 }
 
 /* One frame message from `sock`, in its turn: a delta needs the frame before
@@ -138,7 +142,7 @@ async function frame(sock, buf) {
 	try {
 		await take(sock, b, n);
 	} catch (e) {
-		idx = null;             /* a frame that did not unpack: the next delta asks for a KEY */
+		pic.idx = null;         /* a frame that did not unpack: the next delta asks for a KEY */
 	}
 	if (sock.readyState === WebSocket.OPEN) {
 		sock.send(Uint8Array.of(0x41, n & 255, n >>> 8 & 255, n >>> 16 & 255, n >>> 24));
@@ -150,32 +154,17 @@ async function take(sock, b, n) {
 	const v = new DataView(b.buffer);
 	const flags = b[1], w = v.getUint16(2, true), h = v.getUint16(4, true);
 	let at = 10;
-	if (flags & PAL) {
-		const count = v.getUint16(at, true);
-		at += 2;
-		if (count > 256 || at + count * 3 > b.length) throw new Error('a palette cut short');
-		for (let i = 0; i < count; i++, at += 3)
-			pal[i] = (0xff000000 | b[at + 2] << 16 | b[at + 1] << 8 | b[at]) >>> 0;
-	}
-	const key = flags & KEY;
-	if (key) sock.keyAsked = false;
+	if (flags & PAL) at = P2PIC.palette(pic, b, at);
+	if (flags & KEY) sock.keyAsked = false;
 	if (!drawing()) {
-		idx = null;
+		pic.idx = null;
 		return;
 	}
-	if (!key && !(idx && w === iw && h === ih)) {
+	if (!P2PIC.fits(pic, flags, w, h)) {
 		askKey(sock);
 		return;
 	}
-	const d = await inflate(b.subarray(at));
-	if (d.length !== w * h) throw new Error('a frame of the wrong size');
-	if (key) {
-		idx = d;
-		iw = w;
-		ih = h;
-	} else {
-		for (let i = 0; i < d.length; i++) idx[i] ^= d[i];
-	}
+	P2PIC.add(pic, flags, w, h, await inflate(b.subarray(at)));
 	paint();
 	p2.frame = n;
 }
@@ -186,7 +175,9 @@ async function take(sock, b, n) {
  * one p2d puts in the share) and its label; a computer's keys for them are
  * pad.js's (KEYS). `dpad` is an arm of the d-pad;
  * `face` B and A, the right half's; `more` a game's other round buttons, in
- * a row over them; `mid` the pills. A game draws, reads and sends only the
+ * a row over them, or, in a game that has Y, X, B and A, Y and X in a diamond
+ * with those two and L and R as bars over the halves (pad.js says which);
+ * `mid` the pills. A game draws, reads and sends only the
  * buttons in its mask (`has`): the NES's until the status names others.
  * Where each is, and which a finger holds, is pad.js's. */
 const PAD = [
@@ -212,7 +203,7 @@ const DPAD = P2PAD.DPAD, AB = P2PAD.AB;
 /* The pad is pixel art (art.js, written by design/tools/genpad.py from
  * design/pixel/pad): one grid for every part, a cell as many whole device
  * pixels as pad.js's layout says, a cell of outline round each part. Two
- * sets of the same shapes: beard, off-white keys, on a light page, and ink
+ * sets of the same shapes: off-white keys on a light page and dark keys
  * on a dark one. A held part is the accent, sunk, and the d-pad leans to
  * the held side, as a real one tips on its pivot: the art has the leaned
  * d-pad for each of the eight directions, half way and all the way, and
@@ -236,16 +227,19 @@ const lean = { dir: '', step: 0, timer: 0 };
  * most, so it stays in its well. */
 const PRESS_DOWN_MS = 24, PRESS_UP_MS = 45;
 const KEY_SLIDE = 0.12, KEY_SLIDE_MAX = 2;
-const press = { a: { step: 0, timer: 0, ox: 0, oy: 0 }, b: { step: 0, timer: 0, ox: 0, oy: 0 } };
+const FACE = ['a', 'b', 'x', 'y'];
+const press = {};
+for (const id of FACE) press[id] = { step: 0, timer: 0, ox: 0, oy: 0 };
 
 /* How far each held key is moved by its finger, in cells; true when that
  * changed */
 function keySlide() {
 	let changed = false;
-	for (const id of ['a', 'b']) {
-		const p = press[id], bit = id === 'a' ? P2PAD.BIT.a : P2PAD.BIT.b;
+	for (const id of FACE) {
+		const p = press[id], bit = P2PAD.BIT[id];
 		let ox = 0, oy = 0;
-		if (L && !still.matches) {
+		/* Y and X only where they are keys of a diamond */
+		if (L && L[id] && !still.matches) {
 			for (const f of fingers.fingers.values()) {
 				if (f.place !== 'face' || !(f.bits & bit) || !f.p) continue;
 				const cap = (v) => Math.max(-KEY_SLIDE_MAX, Math.min(KEY_SLIDE_MAX, Math.round(v * KEY_SLIDE / L.cell)));
@@ -314,10 +308,12 @@ function place() {
 	box(dpad, d.cx - d.d / 2, d.cy - d.d / 2, d.d, d.d);
 	for (const e of buttons) {
 		const id = e.id;
-		if (id === 'a' || id === 'b') {
+		if (L[id] && L[id].r) {
+			/* B and A, and a diamond's Y and X */
 			box(e, L[id].cx - L[id].r, L[id].cy - L[id].r, 2 * L[id].r, 2 * L[id].r);
 			e.style.fontSize = Math.round(L[id].r * 0.66) + 'px';
-		} else if (id === 'select' || id === 'start') {
+		} else if (L[id]) {
+			/* SELECT and START, and a diamond's L and R */
 			box(e, L[id].x, L[id].y, L[id].w, L[id].h);
 		} else {
 			const m = L.more.find((x) => x.id === id);
@@ -374,36 +370,18 @@ function drawNap(t) {
 	g.globalAlpha = 1;
 	g.fillStyle = ART.pal.s;
 	g.fillRect(0, 0, w, h);
-	/* Lying down, then dozing off, then asleep since `slept` ms */
-	const lie = token('--t-move', 160), doze = token('--t-zyper-doze', 600);
-	const slept = moving ? t - lie - doze : 0;
-	let body;
-	if (slept >= 0) {
-		const breath = moving ? 0.5 - 0.5 * Math.cos(2 * Math.PI * slept / token('--t-zyper-sleep', 4000)) : 0;
-		body = sprite('nap-' + Math.round(breath * (N.frames - 1)));
-	} else if (t < lie) {
-		body = sprite('down-' + Math.min(N.down - 1, Math.floor(t / lie * N.down)));
-	} else {
-		const u = (t - lie) / doze;
-		body = sprite(u >= 0.6 ? 'doze-shut' : 'doze-' + Math.round((1 - (1 - u) ** 5) * (N.doze - 1)));
-	}
-	/* In the middle, a little low and to the left: his z's have the room
-	 * over him and to his right */
-	const x0 = Math.round((w / c - body[0].length) / 2 - 3) * c, y0 = Math.round((h / c - body.length) / 2 + 1) * c;
-	put(body, x0, y0);
-	const period = token('--t-zyper-z', 3000);
-	for (let z = 0; z < 3 && slept >= 0; z++) {
-		const rs = sprite('zee-' + z);
-		const ph = moving ? (slept + z * period / 3) % period / period : 0.5;
-		const dx = Math.round(1 + z * 7 + ph), dy = Math.round(2 + z * 5 + ph * 3);
-		g.globalAlpha = Math.sin(Math.PI * ph) * (moving ? Math.min(1, slept / 900) : 1);
-		/* its lower left corner, right of and up from the top of his head */
-		put(rs, x0 + (N.zee[0] + dx) * c, y0 + (N.zee[1] - dy - rs.length) * c);
+	const layers = window.zyperNap(N, t, moving, (name, fallback) => token('--t-' + name, fallback));
+	const body = sprite(layers[0][0]);
+	const x0 = Math.round((w / c - body[0].length) / 2 - 3) * c;
+	const y0 = Math.round((h / c - body.length) / 2 + 1) * c;
+	for (const [key, dx, dy, alpha] of layers) {
+		g.globalAlpha = alpha;
+		put(sprite(key), x0 + dx * c, y0 + dy * c);
 	}
 	g.globalAlpha = 1;
 }
 
-/* Asleep from now (Picture off switched on), or awake: ten pictures a second
+/* Asleep from now (Picture switched off), or awake: show every settling pose, then sample the native breath
  * while the page shows, one when nothing may move */
 function sleep() {
 	if (napRaf) cancelAnimationFrame(napRaf);
@@ -411,12 +389,14 @@ function sleep() {
 	if (pictureOn) return;
 	napFrom = performance.now();
 	napAt = 0;
+	const settling = token('--t-move', 160) + token('--t-zyper-doze', 600);
 	const step = (now) => {
 		napRaf = 0;
 		if (pictureOn) return;
-		if (!napAt || now - napAt >= 100) {
+		if (!napAt || napAt - napFrom < settling || Math.floor((now-napFrom)/20) !== Math.floor((napAt-napFrom)/20)) {
 			napAt = now;
-			drawNap(now - napFrom);
+			// The first frame timestamp can precede the toggle event.
+			drawNap(Math.max(0, now - napFrom));
 		}
 		if (!still.matches) napRaf = requestAnimationFrame(step);
 	};
@@ -476,7 +456,7 @@ function light() {
 	if (!colors) palette();
 	const g = cv.getContext('2d');
 	g.clearRect(0, 0, w, h);
-	const set = dark ? 'ink' : 'beard';
+	const set = dark ? 'dark' : 'light';
 	const c = Math.max(1, Math.round(L.cell * k)), cb = Math.max(1, Math.round(BAR_CELL * k));
 	/* A sprite with its middle at (cx, cy) CSS px, moved by whole cells */
 	const blit = (name, cx, cy, cell, dx, dy) => {
@@ -527,9 +507,11 @@ function light() {
 	for (const e of buttons) {
 		if (e.hidden) continue;
 		const id = e.id, held = (mask & 1 << e.dataset.bit) !== 0;
-		if (id === 'a' || id === 'b') {
+		if (L[id] && L[id].r) {
 			/* Down at the touch itself and all the way a moment after; up a
-			 * step at a time after the lift */
+			 * step at a time after the lift. A diamond's four keys are the
+			 * smaller ones (key-*), each in its own well */
+			const key = L.four ? 'key-' + id : id;
 			const p = press[id], bit = 1 << e.dataset.bit;
 			if (still.matches) p.step = 0;
 			else if (held && p.step === 0) p.step = 1;
@@ -541,11 +523,14 @@ function light() {
 					light();
 				}, held ? PRESS_DOWN_MS : PRESS_UP_MS);
 			}
-			blit(set + '-well-round', L[id].cx, L[id].cy, c);
-			blit(p.step > 0 ? id + '-press-' + p.step : held ? id + '-held' : set + '-' + id, L[id].cx, L[id].cy, c,
+			blit(set + (L.four ? '-well-key' : '-well-round'), L[id].cx, L[id].cy, c);
+			blit(p.step > 0 ? key + '-press-' + p.step : held ? key + '-held' : set + '-' + key, L[id].cx, L[id].cy, c,
 				held ? p.ox : 0, held ? p.oy : 0);
-		} else if (id === 'select' || id === 'start') {
-			blit(held ? id + '-held' : set + '-' + id, L[id].x + L[id].w / 2, L[id].y + L[id].h / 2, c);
+		} else if (L[id]) {
+			/* SELECT and START; a diamond's L and R, L as wide as what is
+			 * under it (the d-pad's well upright, a column on its side) */
+			const name = id === 'l' && L.side ? 'l-wide' : id;
+			blit(held ? name + '-held' : set + '-' + name, L[id].x + L[id].w / 2, L[id].y + L[id].h / 2, c);
 		}
 	}
 	/* The keys' caps, on cells of their own, each with its button */
@@ -558,8 +543,11 @@ function light() {
 		const r = e.getBoundingClientRect();
 		return [r.left + r.width / 2 - gr.left, r.top + r.height / 2 - gr.top];
 	};
-	let at = mid(document.querySelector('.switch i'));
-	blit($('picoff').checked ? 'switch-on' : 'switch-off', at[0], at[1], cb);
+	let at;
+	for (const id of canSound ? ['sound', 'picture'] : ['picture']) {
+		at = mid($(id).nextElementSibling);
+		blit($(id).checked ? 'switch-on' : 'switch-off', at[0], at[1], cb);
+	}
 	if (keyboard()) {
 		at = mid($('keysbtn').querySelector('i'));
 		g.globalAlpha = guided ? 1 : 0.45;
@@ -763,6 +751,61 @@ function typed(digits) {
 	if (!ws) connect();
 }
 
+/* ---- the sound ----------------------------------------------------------- */
+
+/* The game's sound, on from the friend's first touch: a browser lets a page
+ * make a sound only after one. A phone where the switch was turned off stays
+ * off, the next game too. The handheld says that it sends sound at all
+ * ("playing" with "sound"); the switch is there only then.
+ *
+ * Asked for only while it is heard: not with the switch off, the tab hidden
+ * or the browser holding the audio back (a call, a locked phone), so nobody's
+ * link carries what nobody hears. */
+const SOUND_KEY = 'zyperos.play.sound';
+let soundOn = true, canSound = false, asked = false;
+let audio = null, sounds = null;
+try { soundOn = localStorage.getItem(SOUND_KEY) !== '0'; } catch (err) { /* a private tab: on */ }
+p2.sound = { got: 0, played: 0, asked: false, get gaps() { return sounds ? sounds.gaps : 0; }, get left() { return sounds ? sounds.left : 0; } };
+
+function soundAsk() {
+	const want = canSound && soundOn && state === 'playing' && !document.hidden && !!audio && audio.state === 'running';
+	if (!ws || ws.readyState !== WebSocket.OPEN || want === asked) return;
+	asked = p2.sound.asked = want;
+	if (sounds) sounds.clear();
+	ws.send(Uint8Array.of(0x55, want ? 1 : 0));
+}
+
+/* A touch, a click or a key: the browser may start the audio now. It is a
+ * page's sound like any other: the phone's volume holds, and an iPhone set to
+ * silent plays none */
+function soundWake() {
+	if (!canSound || !soundOn) return;
+	const Audio = window.AudioContext || window.webkitAudioContext;
+	if (!audio) {
+		if (!Audio) return;
+		try { audio = new Audio({ latencyHint: 'interactive' }); } catch (err) { return; }
+		sounds = P2SND.queue(audio.sampleRate);
+		audio.onstatechange = soundAsk;
+	}
+	if (audio.state === 'running') soundAsk();
+	else if (audio.state !== 'closed') audio.resume().then(soundAsk, () => { /* the next touch */ });
+}
+
+function soundPiece(b) {
+	const m = P2SND.unpack(b);
+	if (!m || !asked || !audio || audio.state !== 'running') return;
+	p2.sound.got++;
+	const piece = sounds.push(m, audio.currentTime);
+	if (!piece || !piece.pcm.length) return;
+	const buf = audio.createBuffer(1, piece.pcm.length, audio.sampleRate);
+	buf.getChannelData(0).set(piece.pcm);
+	const src = audio.createBufferSource();
+	src.buffer = buf;
+	src.connect(audio.destination);
+	src.start(piece.start / audio.sampleRate);
+	p2.sound.played++;
+}
+
 /* ---- the link ----------------------------------------------------------- */
 
 /* The status and the frames, the frames in their order. Ended is the end:
@@ -786,11 +829,16 @@ function connect() {
 	sock.binaryType = 'arraybuffer';
 	sock.onopen = () => {
 		opened = true;
+		asked = p2.sound.asked = false;
 		sendPad();
 	};
 	sock.onmessage = (e) => {
 		if (typeof e.data !== 'string') {
 			const buf = e.data;
+			if (new Uint8Array(buf, 0, Math.min(1, buf.byteLength))[0] === 0x55) {
+				soundPiece(new Uint8Array(buf));
+				return;
+			}
 			frames = frames.then(() => frame(sock, buf));
 			return;
 		}
@@ -815,10 +863,16 @@ function connect() {
 		} else if (s === 'playing') {
 			gateDown();
 			/* A new player's first frame is a KEY with its palette */
-			idx = null;
+			pic.idx = null;
 			/* The game's buttons, which p2d names; an NES's if it does not */
 			setButtons(typeof msg.buttons === 'number' ? msg.buttons : NES);
 			show('playing', Number.isInteger(msg.player) ? msg.player : 2);
+			if (canSound !== (msg.sound === 1)) {
+				canSound = msg.sound === 1;
+				$('soundsw').hidden = !canSound;
+				light();
+			}
+			soundAsk();
 		} else if (s === 'taken') {
 			show('full');
 		} else if (s === 'stopped') {
@@ -899,7 +953,7 @@ function play() {
 	const scheme = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 	if (scheme && scheme.addEventListener) scheme.addEventListener('change', () => { colors = null; light(); });
 
-	/* Every touch on the page is the pad's, but one on Picture off. Its
+	/* Every touch on the page is the pad's, but one on a switch. Its
 	 * moves and its lift come here even off the page, and a finger the
 	 * system takes away (a call, a swipe from the screen's edge) is let go
 	 * as a lift is. */
@@ -950,7 +1004,7 @@ function play() {
 	});
 	if (MOUSE.addEventListener) MOUSE.addEventListener('change', keyboardHere);
 	$('keysbtn').addEventListener('click', () => keysShow(!guided));
-	document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); else resume(); });
+	document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); else resume(); soundAsk(); });
 	window.addEventListener('pagehide', leave);
 	window.addEventListener('pageshow', back);
 
@@ -960,14 +1014,24 @@ function play() {
 
 	/* Picture off: the friend watches the handheld, and the phone is the
 	 * pad. Nothing on the page moves: Zyper sleeps where the picture was. */
-	$('picoff').addEventListener('change', (e) => {
-		pictureOn = !e.target.checked;
+	$('picture').addEventListener('change', (e) => {
+		pictureOn = e.target.checked;
 		game.classList.toggle('picoff', !pictureOn);
 		place();
 		sleep();
 		resume();
 	});
 	if (still.addEventListener) still.addEventListener('change', sleep);
+	/* Sound, as the phone was left */
+	$('sound').checked = soundOn;
+	$('sound').addEventListener('change', (e) => {
+		soundOn = e.target.checked;
+		try { localStorage.setItem(SOUND_KEY, soundOn ? '1' : '0'); } catch (err) { /* this visit only */ }
+		light();
+		soundAsk();
+		soundWake();
+	});
+	for (const kind of ['pointerup', 'touchend', 'click', 'keydown']) document.addEventListener(kind, soundWake, { capture: true, passive: true });
 
 	FRAME.gate({ onPin: typed });
 	pinLoad();

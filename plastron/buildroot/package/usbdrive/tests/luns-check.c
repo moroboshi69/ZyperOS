@@ -11,7 +11,9 @@
  *     (fsg_lun_drop unregisters it), which is counted here as a failure.
  * Then the drive's two LUNs made and removed in order, the export's end
  * only once both drives are ejected (luns_any_file, through drive.c's own
- * rule), and B taking both drives' media away. */
+ * rule), B taking both drives' media away, and no card free to mount while
+ * a LUN has one open (luns_free): the kernel's refusals played by -Dwrite=
+ * fake_write (a medium the computer locked) and a link that stays. */
 #include <dirent.h>
 #include <errno.h>
 #include <limits.h>
@@ -30,6 +32,7 @@ int fake_mkdir(const char *path, mode_t mode);
 int fake_rmdir(const char *path);
 int fake_symlink(const char *target, const char *path);
 int fake_unlink(const char *path);
+ssize_t fake_write(int fd, const void *buf, size_t n);
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { printf("  FAIL "); printf(__VA_ARGS__); printf("\n"); fails++; } } while (0)
@@ -38,6 +41,8 @@ static char G[PATH_MAX];          /* the stand-in gadget */
 static char said[32][128];        /* what was done to the tree, in order */
 static int nsaid;
 static int busy, dropped;         /* a LUN made while linked; removed while linked */
+static bool locked;               /* the computer locked the medium: a LUN's file cannot be emptied */
+static bool stays;                /* the function's link would not go out of c.1 */
 static int refuse;                /* -1 none, or the LUN whose file the kernel will not open */
 
 #define FN "functions/mass_storage.0"
@@ -204,7 +209,16 @@ int fake_symlink(const char *target, const char *path)
 int fake_unlink(const char *path)
 {
 	note("unlink %s", path);
+	if (stays) { errno = EBUSY; return -1; }
 	return unlink(path);
+}
+
+/* luns.c empties an attribute with one newline: the kernel's fsg_store_file
+ * answers EBUSY while the computer prevents the medium's removal */
+ssize_t fake_write(int fd, const void *buf, size_t n)
+{
+	if (locked && n == 1 && *(const char *)buf == '\n') { errno = EBUSY; return -1; }
+	return write(fd, buf, n);
 }
 
 static void fresh(void)
@@ -218,6 +232,7 @@ static void fresh(void)
 	mkdir(at("configs"), 0755);
 	mkdir(at("configs/c.1"), 0755);
 	nsaid = busy = dropped = 0;
+	locked = stays = false;
 	refuse = -1;
 }
 
@@ -360,6 +375,36 @@ int main(int argc, char **argv)
 	fresh();
 	CHECK(luns_on(G, both, 0) == 0 && luns_on(G, both, LUNS_MAX + 1) == 0 && !there(FN),
 	      "made with no drive, or with more than LUNS_MAX");
+
+	printf("a card is free to mount only when no LUN has it open\n");
+	fresh();
+	CHECK(luns_free(G), "not free with no function made");
+	luns_on(G, both, 2);
+	CHECK(!luns_free(G), "free while both drives are the computer's");
+	eject(0);
+	CHECK(!luns_free(G), "free with the second card's drive still open");
+	eject(1);
+	CHECK(luns_free(G), "not free with both files closed");
+	put(at(FN "/lun.0/file"), "/dev/mmcblk0p3");
+	CHECK(luns_off(G) && luns_free(G), "not free after the function came down whole");
+
+	fresh();
+	luns_on(G, both, 1);
+	locked = stays = true;
+	CHECK(!luns_off(G), "a let-go the kernel refused was called whole");
+	CHECK(!strcmp(attr(0, "file"), "/dev/mmcblk0p3"), "the stand-in let the locked medium go");
+	CHECK(!luns_free(G), "free with the medium locked and the function still linked: two would write one card");
+	stays = false;
+	luns_off(G);
+	CHECK(!there(FN) && luns_free(G), "not free once the function went, and its file with it");
+
+	fresh();
+	luns_on(G, both, 2);
+	stays = true;
+	CHECK(!luns_off(G) && there(FN), "the link that stays did not keep the function");
+	CHECK(luns_free(G), "not free with every file closed");
+	unlink(at(FN "/lun.0/file"));
+	CHECK(!luns_free(G), "free with a file that cannot be read");
 
 	printf("the drive's serial: the NCM address's 12 hex digits while it is a drive, then empty again\n");
 	{

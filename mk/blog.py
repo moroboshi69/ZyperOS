@@ -849,6 +849,9 @@ def render_handheld(page, pages, posts, assets, used, I):
         "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
         "author": AUTHOR, "url": page["url"], "image": SITE + card[0],
         "sameAs": ["https://github.com/tarikbc/ZyperOS"]}
+    # A version that is not out yet is no version of the software to name
+    if not page["out"]:
+        del software["softwareVersion"]
     if not page["offer"]:
         for key in ("downloadUrl", "installUrl", "offers"):
             del software[key]
@@ -1528,9 +1531,10 @@ def check(out, posts):
                     problems.append("%s: hreflang links missing for %s" % (f.relative_to(out), ", ".join(sorted(h for h, _ in want - links))))
                 if '<html lang="%s"' % L.hreflang not in text:
                     problems.append("%s: not <html lang=\"%s\">" % (f.relative_to(out), L.hreflang))
-    # The translations: no em dash, as the English
-    for f in sorted((ROOT / "site" / "i18n").glob("*/**/*.json")):
-        if "—" in f.read_text(encoding="utf-8"):
+    # The translations: no em dash, as the English. Russian alone may have it:
+    # its grammar puts one where English has "is"
+    for f in sorted((ROOT / "site" / "i18n").glob("**/*.json")):
+        if f.stem != "ru" and "—" in f.read_text(encoding="utf-8"):
             problems.append("%s: an em dash; use a comma, a colon or two sentences" % f.relative_to(ROOT))
     return problems
 
@@ -1582,12 +1586,14 @@ def run_check():
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "site"
         subprocess.run(["sh", str(ROOT / "mk" / "site.sh"), str(out)], check=True, stdout=subprocess.DEVNULL)
+        print("the site built", flush=True)
         # The home page's languages: every text of the page in each (mk/site_i18n.py)
         spec = importlib.util.spec_from_file_location("site_i18n", ROOT / "mk" / "site_i18n.py")
         site_i18n = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(site_i18n)
         # The posts' and handheld pages' languages: every text of each in each
         render_all()
+        print("the posts and the handheld pages drawn in each language", flush=True)
         problems = check(out, posts) + tip_problems(out) + site_i18n.check(out) + blog_i18n.problems()
         # What a handheld page says works, held to the release's own table (mk/devices_page.py)
         problems += devices_page.claims(load_handhelds(posts), devices_page.data())

@@ -8,6 +8,7 @@
  *   'P' + u16   the buttons it holds now, RetroPad bits
  *   'K'         a KEY next: it drew nothing for a while (Picture off, the
  *               tab hidden), so it has no frame to add a delta to
+ *   'U' + u8    1: the game's sound too (sound.h); 0: no more of it
  *   'N' + 1..8  the game's PIN, its digits as text, once p2d asked for it
  *               (main.c's --pin: on the network the handheld has joined)
  *
@@ -16,8 +17,11 @@
  * never send is a page that is not ours. A ping gets its pong and a close its
  * close here, without the caller.
  *
- * What goes to it: status as text (main.c's "S" and a line of JSON), and
- * frames as binary (codec.h). Two frames at most wait for an ack, so a slow
+ * What goes to it: status as text (main.c's "S" and a line of JSON),
+ * frames as binary (codec.h), and the sound of a guest that asked, binary
+ * too. A piece of sound is small and late at once, so it goes before a frame
+ * that has not started; one that finds the last one still here is not made,
+ * and its samples wait in the share. Two frames at most wait for an ack, so a slow
  * link gets fewer frames rather than a queue of old ones, and Diatom never
  * waits whatever the guest does. A frame is encoded only when the socket can
  * take it now (guest_ready), so the one waiting is the share's newest and a
@@ -32,6 +36,14 @@
  * all of them with player 2 held and the same friend's reload told it is
  * taken. A page that is there acks every frame it is sent.
  *
+ * Its silence starts at its last byte or at the frame that waits, the later
+ * of the two (guest_silent_since): while the game stands still, its menu open
+ * or the handheld paused, there is no frame to ack and nothing to say.
+ *
+ * One quiet for GUEST_NAP_MS is asleep (guest_asleep): a phone stops the page
+ * it no longer shows, and says nothing. It keeps its place for the time above,
+ * unless the same phone opens the page again (main.c's seat).
+ *
  * The socket is non-blocking and every call does a bounded amount, as in
  * src/httpd.h: p2d's loop is one thread. */
 #ifndef P2D_GUEST_H
@@ -41,9 +53,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "sound.h"
+
 #define GUEST_HEAD     10    /* the longest frame head, ws_frame_head's */
 #define GUEST_FLIGHT   2     /* frames sent and not acked, at most */
 #define GUEST_QUIET_MS 5000  /* a frame unacked and not a byte from it */
+#define GUEST_NAP_MS   1000  /* the same, for so long: its page is asleep */
 #define GUEST_PIN_MAX  8     /* an 'N' message's digits, at most */
 
 typedef struct {
@@ -56,6 +71,8 @@ typedef struct {
 	size_t   out_cap;               /* the message's most bytes */
 	size_t   out_start;             /* where the frame's head begins in out */
 	size_t   out_at, out_end;       /* still to go; out_end 0 for no frame */
+	uint8_t  snd[GUEST_HEAD + P2SND_MAX];  /* a piece of sound, its head before it */
+	size_t   snd_start, snd_at, snd_end;   /* as out's; snd_end 0 for none */
 	uint32_t last_frame;            /* the newest frame put to it */
 	uint32_t flight[GUEST_FLIGHT];  /* sent and not acked */
 	int      nflight;
@@ -64,6 +81,8 @@ typedef struct {
 	bool     shut;                  /* our close is out, since shut_ms */
 	long     shut_ms;
 	long     in_ms;                 /* when it last sent a byte, or came */
+	long     wait_ms;               /* when a frame went out with none unacked */
+	long     quiet_ms;              /* went for its silence: since when; else 0 */
 	bool     dead;                  /* drop it: the socket failed or it flooded */
 	const char *why;                /* why it went, for p2d's log; NULL while here */
 } guest;
@@ -71,6 +90,7 @@ typedef struct {
 typedef struct {
 	int  pad;                       /* the last 'P' read, -1 when none came */
 	bool key;                       /* a 'K' came */
+	int  sound;                     /* the last 'U' read, 0 or 1, -1 when none came */
 	bool moved;                     /* a byte went either way */
 	bool pin_said;                  /* an 'N' came: the first one's digits */
 	char pin[GUEST_PIN_MAX];        /* ...as it sent them, not terminated */
@@ -85,6 +105,14 @@ void guest_open(guest *g, int fd, long now_ms);
 
 /* The socket closed, the slot free */
 void guest_drop(guest *g);
+
+/* Since when it owes a word: the later of its last byte and the frame that
+ * went out with none unacked; only with a frame unacked (nflight) */
+long guest_silent_since(const guest *g);
+
+/* A frame unacked for GUEST_NAP_MS and not a byte from it since, read or
+ * still in its socket (a p2d that ran late has not read it yet) */
+bool guest_asleep(const guest *g, long now_ms);
 
 /* A text message, queued; false when there is no room or it is closing */
 bool guest_text(guest *g, const char *s);
@@ -108,7 +136,12 @@ bool guest_ready(guest *g);
 /* Where the next frame's message goes and its room; then guest_frame_put
  * with its length sends it on its way */
 uint8_t *guest_frame_room(guest *g, size_t *cap);
-void guest_frame_put(guest *g, size_t len, uint32_t frame);
+void guest_frame_put(guest *g, size_t len, uint32_t frame, long now_ms);
+
+/* Where a piece of sound goes (P2SND_MAX bytes), NULL while the last one is
+ * still here or the guest is closing; then guest_sound_put with its length */
+uint8_t *guest_sound_room(guest *g);
+void guest_sound_put(guest *g, size_t len);
 
 /* Moves the guest along: writes what is queued, reads what came, answers
  * pings and closes, counts acks. The newest pad in `news`. False when the

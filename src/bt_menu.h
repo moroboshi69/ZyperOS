@@ -23,6 +23,7 @@ typedef struct {
 	unsigned char id[BT_MAX];  /* which device each is, kept by its address (menu_ids_keep) */
 	bt_state  state;
 	bool      scanning;
+	const char *busy;      /* what a job does now; NULL when none runs */
 	char      note[96];    /* what just happened; empty for the key legend */
 	char      vals[BT_MAX][32];
 } bt_ui;
@@ -42,8 +43,14 @@ int bt_menu_list(bt_ui *u, const bt_device *dev, int n, int sel);
  * which is drawn over every window. */
 int bt_menu_place(bt_ui *u, int sel, int visible);
 
+/* When the switch's new setting is saved. Built-in Bluetooth: before the
+ * stack's start and whatever comes of it, for launch.sh to try again at the
+ * next boot. A USB adapter's: once it has switched. Asked before the switch
+ * (`done` false) and after it. */
+bool bt_pref_now(bool usb, bool done, bool switched);
+
 /* The footer text for the current cursor: what just happened if anything did,
- * otherwise what the buttons do HERE. A pairs a device that is only in range
+ * what a job does while one runs, otherwise what the buttons do HERE. A pairs a device that is only in range
  * and connects one already bonded, and X has nothing to forget until it is -
  * so a fixed legend would be wrong two rows out of three. */
 const char *bt_menu_footer(const bt_ui *u);

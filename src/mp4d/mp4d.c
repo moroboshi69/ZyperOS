@@ -18,9 +18,19 @@
  *   in   PLAY    path=  [at=]  [speed=]   open and play, from `at` seconds;
  *                [paused=1]                  or open there and hold it, paused,
  *                                            no sound (MP4's resume, 11.67)
+ *                [sound=]  [subs=]           the streams to hear and to read the
+ *                                            words of, -1 or none said for the
+ *                                            file's own first sound and no words
+ *        SOUND   stream=                     another sound track of what is open,
+ *        SUBS    stream=                     another text track, or -1
  *        PAUSE | RESUME | STOP
  *        SEEK    at=
  *        SPEED   x=                          0.5-2.0, pitch preserved
+ *        WIND    x=                          a video rewound (below 0) or run
+ *                                            forward, x of its seconds a second,
+ *                                            with no sound; 0 plays or holds on
+ *                                            from there
+ *        STEP    by=1|-1                     paused: the picture after, or before
  *        SINK    device=                     an ALSA name; "default" is dmix
  *        CHANNELS mode=                      stereo | mono | left | right
  *        EQ      bands=  live=1|0            the equalizer's five bands, dB
@@ -38,9 +48,12 @@
  *        INDEX   card=  run=                 read every song's tags (index.h);
  *                                            run is the asker's number for it
  *        INDEX   stop=1                      stop that run
- *   out  READY   proto=8                     3 added CHANNELS, 4 VIDEO, 5 EQ, 6 BANDS,
- *                                            7 PLAY paused=1, 8 INDEX's run
- *        INDEX   done= n= songs= end= changed= run=
+ *   out  READY   proto=12                    3 added CHANNELS, 4 VIDEO, 5 EQ, 6 BANDS,
+ *                                            7 PLAY paused=1, 8 INDEX's run,
+ *                                            9 SOUND and SUBS, 10 PLAY's optional
+ *                                            play= echoed in STATE, ERROR and END,
+ *                                            12 WIND and STEP (11 is given, and not here)
+ *        INDEX   done= n= songs= end= changed= run= videos=
  *                                            where the run stands; the last one
  *                                            again to each new connection
  *        CHANNELS mode=                      the mix in force, after each CHANNELS
@@ -51,11 +64,16 @@
  *        BANDS   v=                            32 levels of what is heard, two hex
  *                                              digits each, 30 times a second
  *                                              while playing and asked for
+ *        SUB     path=  stream=  at=  for=  text=       words of the text track, as the
+ *                                              picture reaches them (some again
+ *                                              after a seek); 0x1f for a line's
+ *                                              end, `for` 0 when not said
  *        END     path=                         the file ran out by itself
  *        SINK    device=                       the one in use, after each SINK
  *                                              and on STATUS; "default" when a
  *                                              device would not open
- *        ERROR   why=
+ *        ERROR   why= path=                    it would not open, or could not be
+ *                                              read to its end (a card pulled out)
  *        COVER   base=  file=                  what was written; "" if nothing
  *        ARTIST  dir=  name=                   from the tags; "" if no clear
  *                                              answer (tags.h)
@@ -80,9 +98,11 @@
 #include "bands.h"
 #include "cover.h"
 #include "dec.h"
+#include "far.h"
 #include "index.h"
 #include "../eqdsp.h"
 #include "pcm.h"
+#include "../mixbus.h"
 #include "tags.h"
 #include "vid.h"
 #include "snap.h"
@@ -93,7 +113,7 @@
 
 typedef enum { ST_STOPPED, ST_PLAYING, ST_PAUSED } st;
 typedef enum { C_NONE, C_PLAY, C_PAUSE, C_RESUME, C_STOP, C_SEEK, C_SPEED,
-               C_SINK } cmd;
+               C_SINK, C_SOUND, C_SUBS, C_WIND, C_STEP } cmd;
 
 /* Everything the two threads share, under one lock. The player thread owns
  * the decoder and the output; the main thread owns the socket. Neither
@@ -103,8 +123,13 @@ static struct {
 	pthread_cond_t  cv;
 
 	st     state;
+	unsigned play;                    /* the launcher's identifier for this PLAY */
 	char   path[PATH_MAX_];
 	double heard, len, speed;
+	double wind;                      /* the rate a video winds at, 0 none */
+	bool   step;                      /* a STEP whose picture is not out yet */
+	int    sound;                     /* the stream asked for, -1 the file's first */
+	int    heard_si;                  /* ...and the one that plays */
 	/* What the file says about itself, copied out when it opens so the
 	 * socket thread never reaches into the decoder the player thread is
 	 * using. 256 chapters is more than any book this card will carry. */
@@ -113,11 +138,14 @@ static struct {
 	int    vw, vh;                    /* the picture's size; 0 for sound alone */
 	double ch_at[256];
 	char   ch_title[256][96];
-	int    ev_meta, ev_end, ev_state, ev_sink;   /* for the main thread to announce */
+	bool   at_place;    /* a PLAY that started part way, nothing given yet */
+	bool   client;               /* a launcher listens */
+	bool   opening;              /* a PLAY of a file far away, not open yet (reopen) */
+	int    ev_meta, ev_end, ev_state, ev_sink, ev_at;   /* for the main thread to announce */
 	char   ev_err[160];
 	char   sink[128];                 /* g_dev, for the main thread to report */
 } S = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER,
-        .sink = "default" };
+        .sink = "default", .sound = -1 };
 
 /* Commands waiting for the player thread, in order.
  *
@@ -128,9 +156,9 @@ static struct {
  * the book never started. Found by doing exactly that on 2026-09-18.
  *
  * So repeats of the SAME verb still merge, where the newest is the only one
- * that means anything - SEEK, SPEED, SINK - and everything else waits its turn. */
+ * that means anything - SEEK, SPEED, SINK, SOUND, SUBS - and everything else waits its turn. */
 #define QCAP 16
-typedef struct { cmd c; char path[PATH_MAX_]; char dev[128]; double at, speed; bool paused; } qcmd;
+typedef struct { cmd c; char path[PATH_MAX_]; char dev[128]; double at, speed; bool paused; int sound, subs; unsigned play; } qcmd;
 static qcmd Q[QCAP];
 static int  q_head, q_len;               /* under S.mu */
 
@@ -139,7 +167,7 @@ static void q_push(const qcmd *in)
 	int last = (q_head + q_len - 1) % QCAP;
 
 	if (q_len > 0 && Q[last].c == in->c &&
-	    (in->c == C_SEEK || in->c == C_SPEED || in->c == C_SINK)) {
+	    (in->c == C_SEEK || in->c == C_SPEED || in->c == C_SINK || in->c == C_SOUND || in->c == C_SUBS || in->c == C_WIND)) {
 		Q[last] = *in;
 		return;
 	}
@@ -239,7 +267,13 @@ static void eq_follow(eq_state *e, int16_t *buf, int n)
 			took = a;
 		}
 	}
-	eq_gain(e, __atomic_load_n(&g_gain_want, __ATOMIC_RELAXED));
+	{
+		/* One output for the game and the music: the boost goes on the two
+		 * together there (src/mixbus.c), and on neither before */
+		const int db = __atomic_load_n(&g_gain_want, __ATOMIC_RELAXED);
+
+		eq_gain(e, pcm_boost(db) ? 0 : db);
+	}
 	eq_run(e, buf, n);
 }
 
@@ -285,29 +319,87 @@ static void drop(void)
 	bands_drop();
 }
 
+/* ...and the music with it: a pause, a stop */
+static void rest(void)
+{
+	drop();
+	pcm_rest();
+}
+
+/* A game stays at Game Volume between songs, even if the player must
+ * skip a broken track. A video, or a player without a launcher to ask
+ * for the next track, has no such handover. */
+static void finish(void)
+{
+	if (S.vw || !S.client) pcm_rest();
+	S.state = ST_STOPPED;
+	S.ev_state = 1;
+}
+
 static void fail(const char *why)
 {
 	snprintf(S.ev_err, sizeof S.ev_err, "%s", why);
-	S.state = ST_STOPPED;
-	S.ev_state = 1;
+	finish();
 	wake();
 }
 
+/* A file from far away (far.h) waits for the network, and a command that came
+ * meanwhile does not wait behind it: the read ends (g_cut), the command has
+ * its turn, and what still plays then is opened again at its place. A PLAY
+ * that is not open yet is ended by another or a STOP alone, since a PAUSE of
+ * what does not play yet says nothing. Read with no lock: a word late is the
+ * next look, five milliseconds on. */
+static bool g_cut, g_first;              /* player thread only */
+/* A PLAY whose sound waits for its picture (vid_ready). The sound opened first
+ * and went on alone, and the picture began behind it: a file this CPU just
+ * keeps up with, 1080p, showed a few pictures a second until it had caught up,
+ * seconds later. A seek does not wait: it has the pictures on its way. */
+static bool g_await;                     /* player thread only */
+static bool cut_now(void *ctx)
+{
+	const int n = __atomic_load_n(&q_len, __ATOMIC_RELAXED);
+
+	(void)ctx;
+	if (g_quit) return g_cut = true;
+	for (int i = 0; i < n; i++) {
+		const cmd c = Q[(q_head + i) % QCAP].c;
+
+		if (!g_first || c == C_PLAY || c == C_STOP) return g_cut = true;
+	}
+	return false;
+}
+
 /* Open S.path at `at`, replacing whatever is open. Called with the lock held;
- * opening is a few milliseconds and nothing else is waiting on it. */
+ * opening is a few milliseconds and nothing else is waiting on it. One that
+ * is far away takes as long as its network does, so the lock is let go. */
 static int reopen(double at)
 {
-	char err[160];
+	const bool away = far_is(S.path);
+	char err[160], path[PATH_MAX_];
 
 	dec_close(g_dec);
-	g_dec = dec_open(S.path, at, S.speed, err, sizeof err);
+	g_dec = NULL;
+	g_cut = false;
+	snprintf(path, sizeof path, "%s", S.path);
+	S.opening = away && g_first;
+	if (away) pthread_mutex_unlock(&S.mu);
+	g_dec = dec_open(path, at, S.speed, S.sound, err, sizeof err);
+	if (away) pthread_mutex_lock(&S.mu);
+	S.opening = false;
+	if (g_cut) {
+		dec_close(g_dec);
+		g_dec = NULL;
+		S.heard = at;
+		return 0;
+	}
 	if (!g_dec) { vid_close(); fail(err); return 0; }
 	S.len = dec_len(g_dec);
 	S.heard = at;
+	S.heard_si = dec_sound(g_dec);
 	/* The picture to the same place. vid_sync leaves a picture alone that is
 	 * already there, so a pause and resume, which reopens the sound, does
 	 * not make the video seek. */
-	if (dec_video(g_dec, &S.vw, &S.vh)) vid_sync(S.path, at);
+	if (dec_video(g_dec, &S.vw, &S.vh)) vid_sync(S.path, at, S.play);
 	else                                vid_close();
 	return 1;
 }
@@ -333,33 +425,98 @@ static void snapshot(void)
 	}
 }
 
+/* The shared output has this player: connected before, or now. Without one
+ * the output is the player's own, open since it started. A connection is
+ * made again when a failed output cut it, or its worker ended; to the worker
+ * a new one is a reason to try a failed device again. */
+static bool out_ready(void)
+{
+	if (!mix_enabled() || (pcm_is_open() && !pcm_lost())) return true;
+	return pcm_open(g_dev);
+}
+
 static void handle(const qcmd *q)
 {
 	static const char *const names[] = { "none", "PLAY", "PAUSE", "RESUME", "STOP",
-	                                     "SEEK", "SPEED", "SINK" };
+	                                     "SEEK", "SPEED", "SINK", "SOUND", "SUBS", "WIND", "STEP" };
 
 	if (q->c != C_NONE)
 		pcm_note("%s%s%s", names[q->c], q->c == C_SINK ? " " : "",
 		         q->c == C_SINK ? q->dev : "");
+	S.step = false;
+	/* A winding ends where it is, with whatever is asked that moves or
+	 * holds the film */
+	if (S.wind != 0 && q->c != C_WIND && q->c != C_SINK && q->c != C_SUBS) {
+		S.heard = vid_wind_at();
+		S.wind = 0;
+		vid_wind(0, S.heard, S.len);
+	}
 	switch (q->c) {
 	case C_NONE:
 		break;
+	case C_WIND:
+		if (S.state == ST_STOPPED || !S.vw || q->speed == S.wind) break;
+		if (q->speed != 0) {
+			/* As a jump: nothing waits for the place a PLAY began at */
+			S.at_place = g_await = false;
+			if (S.wind == 0) rest();
+			vid_wind(q->speed, S.heard, S.len > 1 ? S.len - 1 : 0);
+			S.wind = q->speed;
+			break;
+		}
+		S.heard = vid_wind_at();
+		S.wind = 0;
+		vid_wind(0, S.heard, S.len);
+		if (S.state == ST_PLAYING) {
+			if (!out_ready()) say("%s", pcm_error());
+			drop();
+			reopen(S.heard);
+		} else {
+			vid_sync(S.path, S.heard, S.play);
+		}
+		S.ev_at = 1;
+		wake();
+		break;
+	case C_STEP:
+		if (S.state != ST_PAUSED || !S.vw) break;
+		vid_step(q->at > 0 ? 1 : -1);
+		S.step = true;
+		break;
 	case C_PLAY:
+		/* Retire the previous file's unsent answers before any operation
+		 * that can fail, for local files as well as remote ones. */
+		S.ev_end = S.ev_state = S.ev_meta = 0;
+		S.ev_err[0] = '\0';
+		S.play = q->play;
 		snprintf(S.path, sizeof S.path, "%s", q->path);
+		/* The daemon may be up for metadata before the first draw. The
+		 * launcher establishes a shared route immediately before PLAY. */
+		if (!out_ready()) {
+			fail(pcm_error());
+			break;
+		}
 		/* A PLAY with no speed means normal speed. It used to mean "whatever
 		 * the last one was", and speed is a property of a book, not of the
 		 * daemon: a 1.5x set for one audiobook played every song after it
 		 * rushed. Found on the device 2026-09-18, the first time the launcher
 		 * rather than a test drove it. */
 		S.speed = q->speed > 0 ? q->speed : 1.0;
+		/* The file's own streams: as the speed, never the last file's */
+		S.sound = q->sound;
+		vid_subs(q->subs);
 		drop();
+		g_first = true;
 		if (reopen(q->at)) {
+			g_first = false;
+			g_await = true;
 			snapshot();
+			S.at_place = q->at > 0;
 			/* Held where it opened, nothing written to the device: a
 			 * RESUME plays from S.heard, which reopen set to `at`, and a
 			 * video's first picture there goes out paused as after a
 			 * seek (vid.c) - MP4 back after a power-off (11.67) */
 			S.state = q->paused ? ST_PAUSED : ST_PLAYING;
+			if (q->paused) pcm_rest();
 			S.ev_meta = S.ev_state = 1;
 			wake();
 		}
@@ -369,17 +526,22 @@ static void handle(const qcmd *q)
 		/* What has been HEARD, not what the decoder reached: the queue is
 		 * thrown away, so resuming from the decoder's position would skip
 		 * the 200 ms that never played - a word, in an audiobook. */
-		drop();
+		rest();
 		S.state = ST_PAUSED;
 		S.ev_state = 1;
 		wake();
 		break;
 	case C_RESUME:
 		if (S.state != ST_PAUSED) break;
-		if (reopen(S.heard)) { S.state = ST_PLAYING; S.ev_state = 1; wake(); }
+		if (!out_ready()) say("%s", pcm_error());
+		/* Ended by the next command, it plays all the same: that one has its
+		 * turn, and the player opens it again */
+		if (reopen(S.heard) || g_cut) { S.state = ST_PLAYING; S.ev_state = 1; wake(); }
 		break;
 	case C_SEEK:
 		if (S.state == ST_STOPPED) break;
+		S.at_place = false;
+		g_await = false;
 		drop();
 		if (!reopen(q->at)) break;
 		wake();
@@ -390,6 +552,18 @@ static void handle(const qcmd *q)
 		if (S.state == ST_STOPPED) break;
 		drop();
 		reopen(S.heard);
+		break;
+	case C_SOUND:
+		if (q->sound == S.sound) break;
+		S.sound = q->sound;
+		if (S.state == ST_STOPPED) break;
+		drop();
+		reopen(S.heard);
+		break;
+	case C_SUBS:
+		/* The picture's thread reads the words. Its turn is after the PLAY it
+		 * was sent behind, whose own track would undo it. */
+		vid_subs(q->subs);
 		break;
 	case C_SINK: {
 		/* Tried for up to a second before falling back, because a headset
@@ -405,7 +579,7 @@ static void handle(const qcmd *q)
 		 * a headset that came back under the same name, and a reopen here
 		 * would put a gap in a song that never left it. Diatom's port does
 		 * the same for the same reason. */
-		if (!strcmp(q->dev, g_dev) && pcm_is_open()) {
+		if (!strcmp(q->dev, g_dev) && pcm_is_open() && !pcm_lost()) {
 			S.ev_sink = 1;
 			wake();
 			break;
@@ -445,7 +619,7 @@ static void handle(const qcmd *q)
 		break;
 	}
 	case C_STOP:
-		drop();
+		rest();
 		dec_close(g_dec);
 		g_dec = NULL;
 		vid_close();
@@ -463,13 +637,16 @@ static void *player(void *arg)
 
 	(void)arg;
 	eq_init(&eq, DEC_RATE);
-	if (!pcm_open(g_dev)) say("%s", pcm_error());
+	if (!mix_enabled() && !pcm_open(g_dev)) say("%s", pcm_error());
+	dec_stop = cut_now;
 	pthread_mutex_lock(&S.mu);
 	while (!g_quit) {
 		int n;
 		bool lost = false;
 
-		while (q_len == 0 && S.state != ST_PLAYING && !g_quit)
+		/* A song whose output's worker ended waits here too, where it was
+		 * heard last: the launcher starts another and says so with a SINK */
+		while (q_len == 0 && S.wind == 0 && !S.step && (S.state != ST_PLAYING || (mix_enabled() && !pcm_is_open())) && !g_quit)
 			pthread_cond_wait(&S.cv, &S.mu);
 		if (q_len > 0) {
 			qcmd q = Q[q_head];
@@ -477,10 +654,32 @@ static void *player(void *arg)
 			q_head = (q_head + 1) % QCAP;
 			q_len--;
 			handle(&q);
-			vid_clock(S.heard, S.state == ST_PLAYING);
+			vid_clock(S.heard, S.state == ST_PLAYING, S.speed);
 			continue;
 		}
+		/* The picture alone moves: where it is, said as it goes */
+		if (S.wind != 0 || S.step) {
+			struct timespec ts = { 0, (S.step ? 4 : 50) * 1000000L };
+
+			if (S.wind != 0) { S.heard = vid_wind_at(); wake(); }
+			else if (vid_stepped(&S.heard)) { S.step = false; S.ev_at = 1; wake(); continue; }
+			pthread_mutex_unlock(&S.mu);
+			nanosleep(&ts, NULL);
+			pthread_mutex_lock(&S.mu);
+			continue;
+		}
+		/* A command ended a read, and it still plays */
+		if (g_cut && S.state == ST_PLAYING) { drop(); reopen(S.heard); continue; }
 		if (S.state != ST_PLAYING || !g_dec) continue;
+		if (g_await && !vid_ready()) {
+			struct timespec ts = { 0, 5 * 1000000L };
+
+			pthread_mutex_unlock(&S.mu);
+			nanosleep(&ts, NULL);
+			pthread_mutex_lock(&S.mu);
+			continue;
+		}
+		g_await = false;
 
 		/* Decode and write WITHOUT the lock: the write blocks for as long as
 		 * the device takes to drain, and a command arriving meanwhile must
@@ -496,6 +695,7 @@ static void *player(void *arg)
 		 * copy of 1024 frames, measured or not (bands.h) */
 		if (n > 0) bands_feed(buf, n, pcm_queued());
 		pthread_mutex_lock(&S.mu);
+		if (g_cut) continue;
 
 		/* A headset that went away mid-song: the default, and on from what was
 		 * heard, the way Diatom's port falls back when its sink dies. Reported
@@ -503,6 +703,25 @@ static void *player(void *arg)
 		 * write that failed skipped one: a headset switched off ran through the
 		 * album, measured 2026-09-25. SINK says where it went, and the launcher
 		 * sends the headset back when it reconnects. */
+		if (lost && mix_enabled() && g_dec) {
+			const bool gone = pcm_lost();
+
+			if (gone) drop();
+			else      rest();
+			pcm_close();
+			if (gone) {
+				say("the shared output ended; waiting for the next");
+				if (pcm_open(g_dev)) reopen(S.heard);
+				continue;
+			}
+			/* A route failure belongs to the whole mix. Keep the track
+			 * at the last heard position instead of skipping the album. */
+			say("%s; pausing shared playback", pcm_error());
+			S.state = ST_PAUSED;
+			S.ev_state = 1;
+			wake();
+			continue;
+		}
 		if (lost && strcmp(g_dev, "default") && g_dec) {
 			say("%s; the headset went, falling back to default", pcm_error());
 			snprintf(g_dev, sizeof g_dev, "default");
@@ -517,8 +736,22 @@ static void *player(void *arg)
 		if (n > 0) {
 			double h = dec_pos(g_dec) - (double)pcm_queued() * S.speed / DEC_RATE;
 
+			S.at_place = false;
 			S.heard = h > 0 ? h : 0;
-			vid_clock(S.heard, true);
+			vid_clock(S.heard, true, S.speed);
+			continue;
+		}
+		/* The place a PLAY was to start from is past the file's end: another
+		 * file has its name now, a shorter one. From its beginning, or it
+		 * was over before it was seen, marked watched, and the next began.
+		 * By what the file gives and not by its length, which is a guess
+		 * for some, and a book's place past a guess is a true one. */
+		if (n == 0 && S.at_place && !dec_gave(g_dec)) {
+			say("nothing at the place asked for: from the start");
+			S.at_place = false;
+			/* The exhausted seek released the first wait. A fresh
+			 * picture at zero must precede this PLAY's first sound. */
+			if (reopen(0)) g_await = S.vw > 0;
 			continue;
 		}
 		/* The file opened and gave no sound at all, well before its length (its
@@ -544,14 +777,20 @@ static void *player(void *arg)
 				pthread_mutex_lock(&S.mu);
 				waited += 10;
 			}
+			/* It is what plays on that decides: a next one asked for here is
+			 * the end of nothing, or the launcher took END for the one it had
+			 * just asked for, and an episode was skipped and marked watched.
+			 * After a command that lets this one play on the end comes again */
+			if (q_len > 0 && !g_quit) continue;
+			finish();
+			S.ev_end = 1;
 			dec_close(g_dec);
 			g_dec = NULL;
-			S.state = ST_STOPPED;
-			S.ev_end = S.ev_state = 1;
-			vid_clock(S.heard, false);
+			vid_clock(S.heard, false, S.speed);
 			wake();
 			continue;
 		}
+		if (mix_enabled()) pcm_drop();
 		fail(pcm_error()[0] ? pcm_error() : "the file stopped decoding");
 		dec_close(g_dec);
 		g_dec = NULL;
@@ -581,6 +820,15 @@ static void arg(const char *line, const char *key, char *out, size_t n)
 			return;
 		}
 	}
+}
+
+/* A stream's number: -1 for none said, as for one that says so */
+static int arg_stream(const char *line, const char *key)
+{
+	char v[16];
+
+	arg(line, key, v, sizeof v);
+	return v[0] ? atoi(v) : -1;
 }
 
 /* A value going OUT, with the two characters the protocol uses as structure
@@ -634,7 +882,7 @@ static bool client_let_go(int *cfd, size_t *have)
 	g_client_stuck = 0;
 	if (*cfd < 0) return false;
 	say("the client does not read, or has gone: let go");
-	snap_play(NULL, 0, false);       /* nobody is looking at a snap */
+	snap_play(NULL, 0, false, 0);       /* nobody is looking at a snap */
 	g_bands_on = 0;                  /* and at no bars */
 	close(*cfd);
 	*cfd = -1;
@@ -652,28 +900,38 @@ static void announce(int fd, int all)
 	char a[PATH_MAX_], b[256], c[256];
 
 	pthread_mutex_lock(&S.mu);
+	/* The path is the new file's and the rest is the last one's: whatever
+	 * was said now would be taken for the answer to the PLAY. Where the sound
+	 * goes is neither's, and a launcher that connects waits to hear it. */
+	if (S.opening) {
+		if (S.ev_sink || all) send_line(fd, "SINK\tdevice=%s", clean(S.sink, a, sizeof a));
+		S.ev_sink = 0;
+		pthread_mutex_unlock(&S.mu);
+		return;
+	}
 	if (S.ev_meta || (all && S.state != ST_STOPPED)) {
 		int i;
 
-		send_line(fd, "META\ttitle=%s\tartist=%s\talbum=%s\tlen=%.1f\tchapters=%d\tvideo=%dx%d",
+		send_line(fd, "META\ttitle=%s\tartist=%s\talbum=%s\tlen=%.1f\tchapters=%d\tvideo=%dx%d\tsound=%d",
 		          clean(S.title, a, sizeof a), clean(S.artist, b, sizeof b),
-		          clean(S.album, c, sizeof c), S.len, S.nch, S.vw, S.vh);
+		          clean(S.album, c, sizeof c), S.len, S.nch, S.vw, S.vh, S.heard_si);
 		for (i = 0; i < S.nch; i++)
 			send_line(fd, "CHAPTER\ti=%d\tat=%.1f\ttitle=%s", i, S.ch_at[i],
 			          clean(S.ch_title[i], a, sizeof a));
 	}
 	if (S.ev_err[0]) {
-		send_line(fd, "ERROR\twhy=%s", clean(S.ev_err, a, sizeof a));
+		send_line(fd, "ERROR\twhy=%s\tpath=%s\tplay=%u", clean(S.ev_err, b, sizeof b),
+		          clean(S.path, a, sizeof a), S.play);
 		say("error: %s", S.ev_err);
 	}
-	if (S.ev_end) send_line(fd, "END\tpath=%s", clean(S.path, a, sizeof a));
+	if (S.ev_end) send_line(fd, "END\tpath=%s\tplay=%u", clean(S.path, a, sizeof a), S.play);
 	if (S.ev_state || all)
-		send_line(fd, "STATE\tstate=%s\tpath=%s", st_name(S.state),
-		          clean(S.path, a, sizeof a));
-	if (all || S.state == ST_PLAYING)
+		send_line(fd, "STATE\tstate=%s\tpath=%s\tplay=%u", st_name(S.state),
+		          clean(S.path, a, sizeof a), S.play);
+	if (all || S.state == ST_PLAYING || S.wind != 0 || S.ev_at)
 		send_line(fd, "POS\tat=%.1f\tlen=%.1f", S.heard, S.len);
 	if (S.ev_sink || all) send_line(fd, "SINK\tdevice=%s", clean(S.sink, a, sizeof a));
-	S.ev_meta = S.ev_end = S.ev_state = S.ev_sink = 0;
+	S.ev_meta = S.ev_end = S.ev_state = S.ev_sink = S.ev_at = 0;
 	S.ev_err[0] = '\0';
 	pthread_mutex_unlock(&S.mu);
 }
@@ -685,8 +943,22 @@ static void index_say(int fd, int all)
 	index_status st;
 
 	if (index_take(&st, all != 0))
-		send_line(fd, "INDEX\tdone=%d\tn=%d\tsongs=%d\tend=%d\tchanged=%d\trun=%u", st.done, st.n, st.songs,
-		          st.end ? 1 : 0, st.changed ? 1 : 0, st.run);
+		send_line(fd, "INDEX\tdone=%d\tn=%d\tsongs=%d\tend=%d\tchanged=%d\trun=%u\tvideos=%d", st.done, st.n, st.songs,
+		          st.end ? 1 : 0, st.changed ? 1 : 0, st.run, st.videos);
+}
+
+/* The words the picture's thread has read since it was last asked */
+static void subs_say(int fd)
+{
+	static vid_sub s;
+	char *p, a[PATH_MAX_ + 8];
+
+	while (vid_sub_take(&s)) {
+		for (p = s.text; *p; p++)
+			if (*p == '\n') *p = 0x1f;
+			else if (*p == '\t' || *p == '\r') *p = ' ';
+		send_line(fd, "SUB\tpath=%s\tstream=%d\tat=%.3f\tfor=%.3f\ttext=%s", clean(s.path, a, sizeof a), s.stream, s.at, s.dur, s.text);
+	}
 }
 
 static void command(int fd, const char *line)
@@ -770,14 +1042,13 @@ static void command(int fd, const char *line)
 	if (!strncmp(line, "SNAP", 4)) {
 		/* A game's video snap on the shelf (snap.h): its own thread and
 		 * frames, nothing to do with what is playing. Empty path stops. */
-		char p[PATH_MAX_];
-
-		char h[8];
+		char p[PATH_MAX_], h[8], request[16];
 
 		arg(line, "path", p, sizeof p);
 		arg(line, "vol", v, sizeof v);
 		arg(line, "hold", h, sizeof h);
-		snap_play(p, atoi(v), atoi(h) != 0);
+		arg(line, "request", request, sizeof request);
+		snap_play(p, atoi(v), atoi(h) != 0, (unsigned)strtoul(request, NULL, 10));
 		return;
 	}
 	if (!strncmp(line, "BANDS", 5)) {
@@ -837,10 +1108,13 @@ static void command(int fd, const char *line)
 		return;
 	}
 	if (!strncmp(line, "PLAY", 4)) {
+		arg(line, "play", v, sizeof v); q.play = (unsigned)strtoul(v, NULL, 10);
 		arg(line, "path", q.path, sizeof q.path);
 		arg(line, "at", v, sizeof v);    q.at = atof(v);
 		arg(line, "speed", v, sizeof v); q.speed = atof(v);
 		arg(line, "paused", v, sizeof v); q.paused = v[0] == '1';
+		q.sound = arg_stream(line, "sound");
+		q.subs = arg_stream(line, "subs");
 		if (q.path[0]) q.c = C_PLAY;
 	} else if (!strncmp(line, "PAUSE", 5))  q.c = C_PAUSE;
 	else if (!strncmp(line, "RESUME", 6))   q.c = C_RESUME;
@@ -853,6 +1127,20 @@ static void command(int fd, const char *line)
 		arg(line, "x", v, sizeof v);
 		q.speed = atof(v);
 		q.c = C_SPEED;
+	} else if (!strncmp(line, "WIND", 4)) {
+		arg(line, "x", v, sizeof v);
+		q.speed = atof(v);
+		if (q.speed >= -64 && q.speed <= 64) q.c = C_WIND;
+	} else if (!strncmp(line, "STEP", 4)) {
+		arg(line, "by", v, sizeof v);
+		q.at = atof(v);
+		q.c = C_STEP;
+	} else if (!strncmp(line, "SOUND", 5)) {
+		q.sound = arg_stream(line, "stream");
+		q.c = C_SOUND;
+	} else if (!strncmp(line, "SUBS", 4)) {
+		q.subs = arg_stream(line, "stream");
+		q.c = C_SUBS;
 	} else if (!strncmp(line, "SINK", 4)) {
 		arg(line, "device", q.dev, sizeof q.dev);
 		if (q.dev[0]) q.c = C_SINK;
@@ -964,7 +1252,7 @@ static bool watch(void)
 	double heard;
 
 	if (pthread_mutex_trylock(&S.mu) != 0) {
-		if (++misses == 5) stalled("the player has held its lock for 5 s");
+		if (++misses == 5 && !far_waits()) stalled("the player has held its lock for 5 s");
 		return false;
 	}
 	misses = 0;
@@ -973,7 +1261,7 @@ static bool watch(void)
 	snprintf(why, sizeof why, "playing on %s, stuck at %.1f s for 5 s", S.sink, heard);
 	pthread_mutex_unlock(&S.mu);
 
-	if (!playing || heard != last_heard) {
+	if (!playing || heard != last_heard || far_waits()) {
 		last_heard = heard;
 		since = now;
 		reported = 0;
@@ -1047,12 +1335,22 @@ int main(void)
 	fcntl(g_wake[1], F_SETFL, O_NONBLOCK);
 
 	S.speed = 1.0;
-	if (!vid_init()) say("no video: sound only");
+	if (!vid_init(wake)) say("no video: sound only");
 	if (!snap_init()) say("no video snaps");
 	pthread_create(&th, NULL, player, NULL);
 	say("listening on %s", SOCK_PATH);
 
 	while (!g_quit) {
+		/* Whoever would have asked for the next song has gone: it is over */
+		if (S.client != (cfd >= 0)) {
+			pthread_mutex_lock(&S.mu);
+			S.client = cfd >= 0;
+			if (!S.client && S.state == ST_STOPPED) {
+				q_push(&(qcmd){ .c = C_STOP });
+				pthread_cond_signal(&S.cv);
+			}
+			pthread_mutex_unlock(&S.mu);
+		}
 		struct pollfd p[3] = {
 			{ lfd, POLLIN, 0 }, { g_wake[0], POLLIN, 0 }, { cfd, POLLIN, 0 },
 		};
@@ -1075,7 +1373,7 @@ int main(void)
 				have = 0;
 				g_bands_on = 0;           /* until this one asks */
 				g_client_stuck = 0;       /* the one before it, if it was */
-				send_line(cfd, "READY\tproto=8");
+				send_line(cfd, "READY\tproto=12");
 				announce(cfd, 1);
 				index_say(cfd, 1);
 			}
@@ -1084,13 +1382,14 @@ int main(void)
 			while (read(g_wake[0], buf, sizeof buf) > 0) { }
 			announce(cfd, 0);
 			index_say(cfd, 0);
+			subs_say(cfd);
 		}
 		if (cfd >= 0 && (p[2].revents & (POLLIN | POLLHUP | POLLERR))) {
 			ssize_t got = recv(cfd, buf + have, sizeof buf - have - 1, 0);
 
 			if (got <= 0) {
 				/* The launcher gone: nobody is looking at a snap */
-				snap_play(NULL, 0, false);
+				snap_play(NULL, 0, false, 0);
 				g_bands_on = 0;           /* and at no bars */
 				close(cfd); cfd = -1; have = 0; continue;
 			}

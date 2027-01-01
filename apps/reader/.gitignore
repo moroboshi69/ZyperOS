@@ -1,0 +1,4 @@
+# The files of sources.txt: fetched by tools/sources.sh, never in the history
+/data/faces/NotoSansJP-Regular.otf
+/data/faces/NotoSansSC-Regular.otf
+*.part

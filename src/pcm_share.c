@@ -147,6 +147,11 @@ bool pcm_share_open(pcm_share *s, const char *dev)
 	bool ok;
 
 	s->joined = false;
+#ifdef __linux__
+	if (mix_enabled())
+		return s->out.rate == MIX_RATE &&
+		       mix_join(&s->bus, !strcmp(s->out.who, "bgm") ? MIX_MENU : MIX_UI);
+#endif
 	if (aout_device_mixed(dev)) return pcm_out_open(&s->out, dev);
 	if (s->out.rate != MIX_RATE || !ready()) return false;
 	if (!s->ring) {
@@ -210,6 +215,9 @@ bool pcm_share_open(pcm_share *s, const char *dev)
 
 bool pcm_share_write(pcm_share *s, const int16_t *buf, int frames)
 {
+#ifdef __linux__
+	if (s->bus.q) return mix_write_all(&s->bus, buf, frames);
+#endif
 	if (!s->joined) return pcm_out_write(&s->out, buf, frames);
 	SDL_LockMutex(M.lock);
 	while (frames > 0 && !s->cut) {
@@ -229,6 +237,9 @@ long pcm_share_delay(pcm_share *s)
 {
 	long d;
 
+#ifdef __linux__
+	if (s->bus.q) return mix_pending(&s->bus);
+#endif
 	if (!s->joined) return pcm_out_delay(&s->out);
 	SDL_LockMutex(M.lock);
 	d = (long)(s->w - s->r);
@@ -240,6 +251,9 @@ void pcm_share_close(pcm_share *s, bool drain)
 {
 	int k;
 
+#ifdef __linux__
+	if (s->bus.q) { mix_leave(&s->bus, drain); return; }
+#endif
 	if (!s->joined) { pcm_out_close(&s->out, drain); return; }
 	SDL_LockMutex(M.lock);
 	while (drain && !s->cut && s->w != s->r && M.at[0]) SDL_CondWait(M.cv, M.lock);

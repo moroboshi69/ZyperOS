@@ -1,0 +1,9 @@
+config BR2_PACKAGE_ZYPEROS_ONECLOCK
+	bool "zyperos-oneclock"
+	depends on BR2_PACKAGE_ZYPEROS_CRIU
+	help
+	  A library for a program that CRIU saves on a kernel with no
+	  time namespaces (before Linux 5.6): the program's clocks go
+	  on from where they stood when it is loaded after a restart.
+	  Diatom starts a Java game with it, and only on such a kernel
+	  (diatom/src/procclock.h). For the A133's Linux 4.9 alone.

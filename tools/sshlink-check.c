@@ -381,6 +381,31 @@ int main(void)
 		      SSHLINK_OFF, "a lockout on the cable came back before a replug");
 	}
 
+	printf("  SSH over USB turned off (cable_off):\n");
+	{
+		sshlink_plan p = { SSHLINK_CABLE, false };
+		sshlink_facts f = { .cable = true, .cable_off = true };
+		int k;
+
+		CHECK(sshlink_step(&p, &f, SSHLINK_CABLE) == SSHLINK_OFF, "turned off, the cable's SSH goes on");
+		p.mode = SSHLINK_OFF;
+		CHECK(sshlink_step(&p, &f, SSHLINK_OFF) == SSHLINK_OFF, "turned off, it came back at the next look");
+		f.cable_off = false;
+		CHECK(sshlink_step(&p, &f, SSHLINK_OFF) == SSHLINK_CABLE, "turned on again, it waits for a replug");
+		/* Off is off, whatever else is there: never on the cable alone */
+		for (k = 0; k < 8; k++) {
+			sshlink_facts g = { .cable = true, .cable_off = true, .radio = k & 1, .over_wifi = (k >> 1) & 1,
+			                    .link = (k >> 2) & 1 };
+			sshlink_plan q = { SSHLINK_OFF, false };
+			sshlink_mode m = sshlink_step(&q, &g, SSHLINK_OFF), o = sshlink_want_port(&g, true);
+
+			CHECK(m == SSHLINK_OFF || (m == SSHLINK_NET && g.radio && g.over_wifi),
+			      "off on the cable, SSH runs (radio %d over_wifi %d link %d)", g.radio, g.over_wifi, g.link);
+			CHECK(o == SSHLINK_OFF || (o == SSHLINK_NET && g.radio && g.over_wifi),
+			      "off on the cable, a port has SSH (radio %d over_wifi %d link %d)", g.radio, g.over_wifi, g.link);
+		}
+	}
+
 	printf("  look after look (sshlink_step, as dev_ssh_tick runs it):\n");
 	{
 		/* A plug, a lockout, a replug, a radio: what runs after each look,

@@ -133,6 +133,21 @@ void p2_frame(const void *data, unsigned w, unsigned h, size_t pitch, int fmt)
 	p2s_write(g_base, data, w, h, pitch, fmt);
 }
 
+/* The game's sound for a guest: into the share's ring as it is made, a copy
+ * and nothing else. Never a wait: with no guest, or a late one, it goes
+ * over the oldest (p2share.h). The rate is the core's, said once a game. */
+static uint32_t g_sound_rate;
+
+void p2_sound_rate(unsigned rate) { g_sound_rate = rate; }
+
+void p2_sound(const int16_t *stereo, size_t frames)
+{
+	void *base = g_base;
+
+	if (!base || !g_sound_rate) return;
+	p2s_sound_write(base, stereo, frames, g_sound_rate);
+}
+
 void p2_pads(unsigned now_ms, uint32_t pads[P2S_GUESTS])
 {
 	p2s_head *hd = g_base;

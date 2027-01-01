@@ -26,6 +26,14 @@
 #include "../src/device/brick_input.h"
 #include "../src/device/r36s_input.h"
 #include "../src/device/pixel2_levels.h"
+#include "../src/device/rg35xxsp_levels.h"
+
+static int pixel2_raw(int level) { return bright_ladder[level]; }
+static int h700_raw(int level)
+{
+	static const int pwm[] = RG35XXSP_BRIGHT_LADDER;
+	return pwm[level];
+}
 #include "../src/eqdsp.h"
 #include "../src/keyrepeat.h"
 #include "pkfeel.h"
@@ -755,9 +763,25 @@ static void the_database(bool boost)
 	snprintf(bl, sizeof bl, "%s/brightness", dir);
 	snprintf(share, sizeof share, "%s/eq", dir);
 
-	/* The launcher saved 4 and 7, and exited for the port */
+	/* A saved position on the card is a step, not the old raw gain. */
 	d = db_open(path, DB_DEVICE);
 	ck(d != NULL, "db: the launcher opens a scratch device database");
+	if (!d) return;
+	db_set_int(d, "volume", 10);
+	db_close(d);
+	{
+		sqlite3 *saved = NULL;
+		pk_levels levels = { 0 };
+		ck(sqlite3_open_v2(path, &saved, SQLITE_OPEN_READONLY, NULL) == SQLITE_OK, "db: saved Pixel 2 level");
+		pk_levels_load(saved, bl, pixel2_raw, &levels);
+		ck(levels.vol == 10 && px2_gain_raw(levels.vol, 0) == 220 &&
+		   pixel2_speaker_level(220) == levels.vol, "db: the saved midpoint stays at step 10");
+		sqlite3_close(saved);
+	}
+
+	/* The launcher saved 4 and 7, and exited for the port */
+	d = db_open(path, DB_DEVICE);
+	ck(d != NULL, "db: reopen the launcher database");
 	if (!d) return;
 	db_set_int(d, "volume", 4);
 	db_set_int(d, "brightness", 7);
@@ -766,7 +790,7 @@ static void the_database(bool boost)
 	/* portkeys opens it as main() does and loads the levels */
 	rig_init(&r, -1, -1);
 	ck(sqlite3_open_v2(path, &r.db, SQLITE_OPEN_READWRITE, NULL) == SQLITE_OK, "db: portkeys opens it");
-	pk_levels_load(r.db, bl, bright_ladder, &r.l);
+	pk_levels_load(r.db, bl, pixel2_raw, &r.l);
 	ck(r.l.vol == 4 && r.l.bright == 7, "db: portkeys loads 4 and 7; got %d and %d", r.l.vol, r.l.bright);
 	if (boost) {
 		pk_boost_init(&bo, share);
@@ -815,11 +839,18 @@ static void the_database(bool boost)
 		fclose(f);
 	}
 	sqlite3_open_v2(path, &r.db, SQLITE_OPEN_READWRITE, NULL);
-	pk_levels_load(r.db, bl, bright_ladder, &r.l);
+	pk_levels_load(r.db, bl, pixel2_raw, &r.l);
 	ck(r.l.bright == 9, "db: no brightness saved, the panel at %d: rung 9; got %d", bright_ladder[9] + 3, r.l.bright);
+	f = fopen(bl, "w");
+	if (f) {
+		fprintf(f, "%d\n", h700_raw(10) - 5);
+		fclose(f);
+	}
+	pk_levels_load(r.db, bl, h700_raw, &r.l);
+	ck(r.l.bright == 10, "db: nearest H700 PWM rung for 1848 must be 10, got %d", r.l.bright);
 	sqlite3_close(r.db);
 	unlink(bl);
-	pk_levels_load(NULL, bl, bright_ladder, &r.l);
+	pk_levels_load(NULL, bl, pixel2_raw, &r.l);
 	ck(r.l.vol == -1 && r.l.bright == BRIGHT_MAX / 2, "db: none at all: volume untouched, brightness the middle; got %d, %d",
 	   r.l.vol, r.l.bright);
 
@@ -907,6 +938,11 @@ static void the_ladder(void)
 	static const long mine[] = { SPK_ATT_TOP, SPK_ATT_BOTTOM, HP_ATT_TOP, HP_ATT_BOTTOM };
 	size_t i;
 
+	ck(pixel2_headphone_gain(-1) && pixel2_headphone_gain(1) && !pixel2_headphone_gain(0),
+	   "Pixel 2 speaker gain requires a confirmed empty jack");
+	for (int pos = 0; pos <= 20; pos++)
+		ck(pixel2_speaker_level((int)px2_gain_raw(pos, 0)) == pos,
+		   "Pixel 2 speaker: position %d survives the game handover", pos);
 	ck(px2_gain_raw(0, 0) == 0 && px2_gain_raw(0, 1) == 0, "ladder: position 0 is the cut, raw 0");
 	ck(px2_gain_raw(20, 0) == 255, "ladder: speaker top is raw 255; got %ld", px2_gain_raw(20, 0));
 	ck(px2_gain_raw(1, 0) == 163 && px2_gain_raw(2, 0) == 168,
@@ -914,6 +950,15 @@ static void the_ladder(void)
 	   px2_gain_raw(1, 0), px2_gain_raw(2, 0));
 	ck(px2_gain_raw(3, 0) >= 171 && px2_gain_raw(3, 0) <= 174,
 	   "ladder: speaker position 3 about the old floor; got %ld", px2_gain_raw(3, 0));
+	ck(px2_gain_raw(5, 0) == 188 && px2_gain_raw(10, 0) == 220,
+	   "Pixel 2 speaker: quarter and half, got %ld and %ld", px2_gain_raw(5, 0), px2_gain_raw(10, 0));
+	for (int pos = 1; pos <= 20; pos++) {
+		long jack = 255 - aout_level_to_raw(pos, 20, 11, 188);
+		ck(px2_gain_raw(pos, 1) == jack, "Pixel 2 jack level %d stays at %ld", pos, jack);
+		if (pos > 1)
+			ck(px2_gain_raw(pos, 0) - px2_gain_raw(pos - 1, 0) <= 7,
+			   "Pixel 2 speaker: large jump to position %d", pos);
+	}
 	for (i = 1; i < 20; i++)
 		ck(px2_gain_raw((int)i + 1, 0) > px2_gain_raw((int)i, 0),
 		   "ladder: speaker position %zu louder than %zu", i + 1, i);
@@ -1023,7 +1068,7 @@ static bool rig_boost(rig *r, pk_boost *bo, const scratch *sc)
 {
 	rig_init(r, -1, -1);
 	if (sqlite3_open_v2(sc->db, &r->db, SQLITE_OPEN_READWRITE, NULL) != SQLITE_OK) return false;
-	pk_levels_load(r->db, "/nonexistent", bright_ladder, &r->l);
+	pk_levels_load(r->db, "/nonexistent", pixel2_raw, &r->l);
 	pk_boost_init(bo, sc->share);
 	r->bo = bo;
 	r->now = 10000;
@@ -1074,6 +1119,41 @@ static void the_boost_is_apply(void)
 					}
 	ck(!bad, "boost: every plain step as pk_apply makes it, BOOST_TOP on the step that lands on a top "
 	   "(%d differ)", bad);
+}
+
+/* Stop the follower halfway through changing bands. portkeys can attach
+ * or change the gain at that very point. Neither action owns the bands. */
+static void boost_during_route(void)
+{
+	const int8_t bands[EQ_BANDS] = { 4, -1, 2, 1, 3 };
+	int8_t got[EQ_BANDS];
+	pk_boost bo, other;
+	scratch sc;
+	rig r;
+
+	if (!scratch_make(&sc, VOL_MAX, 7, 2, -1) || !rig_boost(&r, &bo, &sc)) {
+		ck(0, "boost during a route change: setup");
+		return;
+	}
+	volatile eq_share *s = bo.share;
+	eq_share_put(s, bands, -1);
+	eq_share_cut_put(s, 1);
+	const uint32_t writing = ++s->seq;
+	s->db[0] = -3;
+	hold(&r, PK_KEY_VOLUMEDOWN, 80, 150);
+	ck(s->seq == writing && s->gain == BOOST_DB_CELL && file_gain(sc.share, NULL) == -1,
+	   "a volume step during a route change must not publish or change the band's counter");
+	pk_boost_init(&other, sc.share);
+	ck(pk_boost_share(&other) && s->seq == writing && s->db[0] == -3 && eq_share_cut_get(s),
+	   "a second mapping must not clear a band update in progress");
+	pk_boost_free(&other);
+	ck(pk_boost_share(&bo), "the running port can still write its gain");
+	s->db[1] = 5;
+	++s->seq;
+	ck(file_gain(sc.share, got) == BOOST_DB_CELL && got[0] == -3 && got[1] == 5 &&
+	   !memcmp(got + 2, bands + 2, EQ_BANDS - 2), "the new route and gain are both readable");
+	rig_done(&r);
+	scratch_drop(&sc);
 }
 
 /* Three presses on the top: open, the gain in the file, kept; a held key
@@ -1557,7 +1637,7 @@ static void the_screenshot_feel(void)
 					if (channels[c]) db_set_str(d, "channels", channels[c]);
 					db_close(d);
 					sqlite3_open_v2(sc.db, &q, SQLITE_OPEN_READONLY, NULL);
-					pk_shot_feel(q, dac, wired, &f);
+					pk_shot_feel(q, dac, wired, false, &f);
 					uisound_sides(aout_channels_parse(channels[c] ? channels[c] : "auto"), aout_resolve(&st),
 					              &wl, &wr);
 					ck(f.buzz_pct == want_pct,
@@ -1574,6 +1654,16 @@ static void the_screenshot_feel(void)
 					   "feel: Audio Channels %s on %s, sides %d %d; got %d %d",
 					   channels[c] ? channels[c] : "(none)", dac ? "a DAC" : wired ? "headphones" : "the speaker",
 					   wl, wr, f.left, f.right);
+					/* Over an app: the same buzz, and no voice whatever
+					 * UI Sounds says */
+					{
+						pk_feel over;
+
+						pk_shot_feel(q, dac, wired, true, &over);
+						ck(over.voice == -1 && over.buzz_pct == want_pct,
+						   "feel: over an app, UI Sounds %s: no shutter (voice -1), and the buzz as over a "
+						   "port; got voice %d, %d%%", sounds[b] ? sounds[b] : "(none)", over.voice, over.buzz_pct);
+					}
 					sqlite3_close(q);
 					scratch_drop(&sc);
 				}
@@ -1590,10 +1680,13 @@ static void the_screenshot_feel(void)
 	{
 		pk_feel f;
 
-		pk_shot_feel(NULL, false, false, &f);
+		pk_shot_feel(NULL, false, false, false, &f);
 		ck(f.buzz_pct == rumble_level_pct(RUMBLE_DEFAULT) && f.voice == DS_VOICE_DEFAULT &&
 		   !strcmp(f.device, "default") && f.left && f.right,
 		   "feel: with no database, the launcher's defaults: a full buzz and Wood's shutter, both sides");
+		pk_shot_feel(NULL, false, false, true, &f);
+		ck(f.voice == -1 && f.buzz_pct == rumble_level_pct(RUMBLE_DEFAULT),
+		   "feel: over an app the shutter has no voice, with the launcher's defaults too, and the buzz is whole");
 	}
 }
 
@@ -2097,6 +2190,8 @@ static void the_menu_button(void)
 	pkkeys_menu_keys(&r.k, IN_L1, IN_L2);
 	pkkeys_menu_as(&r.k, IN_R3);
 	ck(pkkeys_relevant(&r.k, (uint16_t)r3, 1), "R3 as MENU: R3 is read");
+	ck(pkkeys_menu(&r.k, (uint16_t)r3) && pkkeys_menu(&r.k, (uint16_t)dev_code_of(&r36s, IN_MENU)) &&
+	   !pkkeys_menu(&r.k, (uint16_t)sel), "R3 as MENU: R3 and MENU are MENU, SELECT is not");
 	r.now = 1000;
 	tap(&r, r3, 80);
 	ck(pkkeys_menu_tapped(&r.k), "R3 as MENU: its tap is the menu");
@@ -2113,6 +2208,7 @@ static void the_menu_button(void)
 	ck(pkkeys_menu_acts(&r.k) == 1u << MK_SHOT && !pkkeys_menu_tapped(&r.k),
 	   "R3+L1: the screenshot, and R3 opens nothing");
 	pkkeys_menu_as(&r.k, IN_NONE);
+	ck(!pkkeys_menu(&r.k, (uint16_t)r3), "MENU Button back to FN: R3 is not MENU");
 	r.now = 3000;
 	tap(&r, r3, 80);
 	ck(!pkkeys_menu_tapped(&r.k), "MENU Button back to FN: R3 is nothing of MENU's");
@@ -2121,6 +2217,7 @@ static void the_menu_button(void)
 	pkkeys_menu_as(&r.k, IN_SELECT);
 	ck(pkkeys_relevant(&r.k, (uint16_t)sel, 1) && pkkeys_relevant(&r.k, (uint16_t)a, 1),
 	   "SELECT held as MENU: SELECT and every button are read");
+	ck(pkkeys_menu(&r.k, (uint16_t)sel) && !pkkeys_menu(&r.k, (uint16_t)a), "and SELECT is MENU, A is not");
 	r.now = 10000;
 	tap(&r, sel, 200);
 	ck(!pkkeys_menu_tapped(&r.k), "a short SELECT: nothing of MENU's");
@@ -2237,19 +2334,76 @@ static void the_menu_chords(void)
 	pass(&r, &e, 1, 113000);
 	acts = pkkeys_menu_acts(&r.k);
 	ck(acts == 1u << MK_LOCK && !pkkeys_menu_tapped(&r.k), "MENU+L2: the lock, and MENU opens nothing (%x)", acts);
+	/* The two in one report, L1 said first, as the Brick's pad has them */
+	{
+		pk_key both[2] = { ev(200000, l1, 1), ev(200000, PK_BTN_MENU, 1) };
+
+		r.now = 200;
+		pass(&r, both, 2, 200001);
+		acts = pkkeys_menu_acts(&r.k);
+		ck(acts == 1u << MK_SHOT && pkkeys_shot_hold(&r.k, 800) == 600,
+		   "L1 and MENU in one report, L1 first: the screenshot, held from there (%x)", acts);
+		both[0] = ev(210000, l1, 0);
+		both[1] = ev(210000, PK_BTN_MENU, 0);
+		pass(&r, both, 2, 210001);
+		ck(!pkkeys_menu_tapped(&r.k) && pkkeys_shot_hold(&r.k, 900) == -1, "and MENU opens nothing");
+		e = ev(220000, l1, 1);
+		pass(&r, &e, 1, 220001);
+		e = ev(230000, PK_BTN_MENU, 1);
+		pass(&r, &e, 1, 230001);
+		both[0] = ev(240000, l1, 0);
+		both[1] = ev(240000, PK_BTN_MENU, 0);
+		pass(&r, both, 2, 240001);
+		ck(!pkkeys_menu_acts(&r.k) && pkkeys_menu_tapped(&r.k), "L1 a report before MENU is the port's, and MENU the menu");
+	}
 	r.now = 300;
 	tap(&r, l1, 80);
 	ck(!pkkeys_menu_acts(&r.k) && !pkkeys_menu_tapped(&r.k), "L1 alone: nothing of MENU's");
 	tap(&r, PK_BTN_MENU, 80);
 	ck(!pkkeys_menu_acts(&r.k) && pkkeys_menu_tapped(&r.k), "MENU alone: the menu, as before");
+	/* The screenshot's hold, from its button's press to the first let-go of
+	 * the two; the lock's is none, and neither is one found down */
+	{
+		static const int first[2] = { 0, 1 };
+		int i;
+
+		for (i = 0; i < 2; i++) {
+			const int64_t t0 = 1000 + i * 2000;
+			const uint16_t code = first[i] ? PK_BTN_MENU : (uint16_t)l1;
+
+			r.now = t0;
+			e = ev(t0 * 1000, PK_BTN_MENU, 1);
+			pass(&r, &e, 1, t0 * 1000 + 1);
+			ck(pkkeys_shot_hold(&r.k, t0 + 50) == -1, "MENU alone holds no screenshot");
+			e = ev((t0 + 100) * 1000, l1, 1);
+			pass(&r, &e, 1, (t0 + 100) * 1000 + 1);
+			ck(pkkeys_shot_hold(&r.k, t0 + 100) == 0 && pkkeys_shot_hold(&r.k, t0 + 700) == 600,
+			   "MENU+L1 held: from L1's press (%d)", pkkeys_shot_hold(&r.k, t0 + 700));
+			e = ev((t0 + 800) * 1000, code, 0);
+			pass(&r, &e, 1, (t0 + 800) * 1000 + 1);
+			ck(pkkeys_shot_hold(&r.k, t0 + 900) == -1, "%s let go: held no more", first[i] ? "MENU" : "L1");
+			e = ev((t0 + 850) * 1000, first[i] ? l1 : PK_BTN_MENU, 0);
+			pass(&r, &e, 1, (t0 + 850) * 1000 + 1);
+			pkkeys_menu_acts(&r.k);
+			ck(!pkkeys_menu_tapped(&r.k), "and MENU opens nothing");
+		}
+		r.now = 5500;
+		e = ev(5500000, PK_BTN_MENU, 1);
+		pass(&r, &e, 1, 5500001);
+		e = ev(5510000, l1, 1);
+		pass(&r, &e, 1, 5510001);
+		pkkeys_menu_state(&r.k, true);
+		ck(pkkeys_shot_hold(&r.k, 6200) == -1, "events lost under it: no hold");
+		pkkeys_menu_acts(&r.k);
+	}
 	/* Kept through a resync; moved to R2 with the lock */
 	pkkeys_reset(&r.k);
 	pkkeys_menu_keys(&r.k, IN_L1, IN_R2);
-	r.now = 600;
-	e = ev(600000, PK_BTN_MENU, 1);
-	pass(&r, &e, 1, 600001);
-	e = ev(605000, r2, 1);
-	pass(&r, &e, 1, 606000);
+	r.now = 7000;
+	e = ev(7000000, PK_BTN_MENU, 1);
+	pass(&r, &e, 1, 7000001);
+	e = ev(7005000, r2, 1);
+	pass(&r, &e, 1, 7006000);
 	ck(pkkeys_menu_acts(&r.k) == 1u << MK_LOCK && r.k.mk[MK_SHOT] == IN_L1,
 	   "the lock moved to R2 is MENU+R2, the screenshot kept on L1");
 }
@@ -2286,6 +2440,7 @@ int main(void)
 	the_boost_is_apply();
 	the_boost_taps(false);
 	the_boost_taps(true);
+	boost_during_route();
 	the_boost_hold();
 	the_boost_bright();
 	the_boost_closing();

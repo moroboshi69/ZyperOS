@@ -54,6 +54,30 @@ void night_keep(const night_cfg *in)
 	night_theme_hours(&n);
 }
 
+#define TIMED_KEY "night.timed"
+
+static void timed_keep(bool timed)
+{
+	if (timed) db_set_int(db_dev(), TIMED_KEY, 1);
+	else if (db_has(db_dev(), TIMED_KEY)) db_del(db_dev(), TIMED_KEY);
+}
+
+void night_pick(night_cfg *n, night_mode m)
+{
+	n->mode = m;
+	timed_keep(false);
+	night_keep(n);
+}
+
+void night_turn(night_cfg *n, time_t now)
+{
+	bool timed = db_get_int(db_dev(), TIMED_KEY, 0) == 1;
+
+	n->mode = night_turned(n, &timed, now);
+	timed_keep(timed);
+	night_keep(n);
+}
+
 void night_migrate_db(void)
 {
 	db *d = db_dev();

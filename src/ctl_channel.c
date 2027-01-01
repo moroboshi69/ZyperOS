@@ -9,10 +9,14 @@
 #include "panel.h"
 #include "menukeys_screen.h"
 #include "platform.h"
+#include "apps_screen.h"
+#include "putdown_home.h"
 #include "shelfbuild.h"
 #include "launch_screen.h"
+#include "zypack.h"
 
 #include <stdio.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -73,7 +77,7 @@ static void ctl_find(app *a, const char *folder, const char *file, int *si, int 
 
 	*gi = -1;
 	for (i = 0; i < n; i++)
-		folders[i] = a->view[i].owner || is_mp4(&a->sys.systems[i]) ? NULL
+		folders[i] = a->view[i].owner || is_mp4(&a->sys.systems[i]) || is_add(&a->sys.systems[i]) ? NULL
 		                                                             : a->sys.systems[i].folder;
 	/* Another of a shelf's folders (src/library.h) is that shelf */
 	for (i = 0; i < n; i++)
@@ -173,11 +177,10 @@ static bool ctl_resolve(app *a, const ctl_cmd *c, bool rescan, ctl_target *t,
 			break;
 		}
 	}
-	/* A disc that needs firmware, as launch refuses it, said here instead of
-	 * in a message on the handheld that nobody over SSH would see */
-	if (strcmp(t->core, PORT_CORE) && strncmp(t->core, RUN_PREFIX, strlen(RUN_PREFIX)) &&
-	    bios_needs(s, sys_games(&a->view[si])->items[gi].file,
-	               lib_is_disc(sys_games(&a->view[si])->items[gi].file))) {
+	/* A game whose firmware is not there or not a dump, as launch refuses it,
+	 * said here instead of in a message on the handheld that nobody over SSH
+	 * would see */
+	if (strcmp(t->core, PORT_CORE) && strncmp(t->core, RUN_PREFIX, strlen(RUN_PREFIX))) {
 		const char *gf = sys_games(&a->view[si])->items[gi].file;
 		char bios[CFG_STR * 2];
 		bios_result br;
@@ -193,14 +196,47 @@ static bool ctl_resolve(app *a, const ctl_cmd *c, bool rescan, ctl_target *t,
 			 * order, the file it would use (src/biosfile.h) */
 			*code = "bad-bios";
 			snprintf(msg, mn, "%s: Bios/%s is %llu bytes; it should be %u%s%s%s", s->name, br.name,
-			         br.have, br.want, br.good[0] ? " (delete it to use " : "", br.good,
-			         br.good[0] ? ")" : "");
+			         br.have, br.want,
+			         br.good[0] ? " (delete it to use " : br.spare ? " (games start without it" : "",
+			         br.good, br.good[0] || br.spare ? ")" : "");
 			return false;
 		case BIOS_OK:
 			break;
 		}
 	}
 	return true;
+}
+
+/* An open that names an app, `<card>/Apps/<id>` (docs/apps.md): 1 with its
+ * id, held to an id's rule and its pack on the card; 0 for a path that is no
+ * app's; -1, with the code and the reason, for an app that cannot be opened.
+ * No shelf is asked: the launcher hands it to launch.sh by its id
+ * (launch_app), so an app can be started before any screen lists it. */
+static int ctl_app(const ctl_cmd *c, char *id, size_t n, const char **code, char *msg, size_t mn)
+{
+	char apps[CFG_STR * 2], pack[CFG_STR * 2 + 80];
+	char name[64];
+
+	snprintf(apps, sizeof apps, "%s/Apps", P_CARD);
+	if (!ctl_path_app(apps, c->path, name, sizeof name)) return 0;
+	if (!apps_has()) {
+		*code = "not-ready";
+		snprintf(msg, mn, "Apps unavailable");
+		return -1;
+	}
+	if (!zypack_id_ok(name)) {
+		*code = "bad-path";
+		snprintf(msg, mn, "%s: %s is not an app's id", c->path, name);
+		return -1;
+	}
+	snprintf(pack, sizeof pack, "%s/%s/app.zyper", apps, name);
+	if (access(pack, R_OK) != 0) {
+		*code = "no-file";
+		snprintf(msg, mn, "%s: no such app on the card (no %s)", c->path, pack);
+		return -1;
+	}
+	snprintf(id, n, "%s", name);
+	return 1;
 }
 
 /* As A on it: its shelf, its card, the launch. The core is the shelf's for
@@ -210,6 +246,7 @@ static void ctl_open_now(app *a, const ctl_target *t, bool fresh)
 	core_loan loan;
 
 	core_lend(a, t->sys, t->core, &loan);
+	putdown_home_light("an open");
 	memset(&a->in, 0, sizeof a->in);
 	g_pick.shelf = t->sys;
 	g_pick.game = t->game;
@@ -294,6 +331,34 @@ bool ctl_poll(app *a, int at)
 		ctl_answer(cfd, "ok\tquit=%s", g_ctl_game.path);
 		return false;
 	}
+	/* An app: by its id, with no shelf to find it on */
+	{
+		char id[ZYPACK_ID_MAX + 1];
+		int is = ctl_app(&c, id, sizeof id, &code, msg, sizeof msg);
+
+		if (is < 0) {
+			fprintf(stderr, "ctl: refused, %s\n", msg);
+			ctl_answer(cfd, "error\tcode=%s\tmsg=%s", code, msg);
+			return false;
+		}
+		if (is > 0 && at == CTL_AT_SHELF) {
+			ctl_answer(cfd, "ok\topening=%s\tapp=%s\tport=1", c.path, id);
+			memset(&a->in, 0, sizeof a->in);
+			return launch_app(a, id, NULL);
+		}
+		if (is > 0 && g_ctl_game.on) {
+			g_ctl_next = c;
+			g_ctl_next_on = true;
+			ctl_stop_game();
+			ctl_answer(cfd, "ok\tquit=%s\topening=%s", g_ctl_game.path, c.path);
+			return false;
+		}
+		if (is > 0) {
+			ctl_answer(cfd, "error\tcode=busy\tmsg=another screen is open over the shelf "
+			                "(a menu, MP4, a message): B back to the shelf first");
+			return false;
+		}
+	}
 	if (!ctl_resolve(a, &c, at == CTL_AT_SHELF, &t, &code, msg, sizeof msg)) {
 		fprintf(stderr, "ctl: refused, %s\n", msg);
 		ctl_answer(cfd, "error\tcode=%s\tmsg=%s", code, msg);
@@ -340,6 +405,20 @@ bool ctl_shelf_turn(app *a)
 		ctl_target t;
 
 		g_ctl_next_on = false;
+		{
+			char id[ZYPACK_ID_MAX + 1];
+			int is = ctl_app(&c, id, sizeof id, &code, msg, sizeof msg);
+
+			if (is < 0) {
+				fprintf(stderr, "ctl: the open after the quit refused, %s\n", msg);
+				return false;
+			}
+			if (is > 0) {
+				fprintf(stderr, "ctl: opening the app %s, the game before it over\n", id);
+				memset(&a->in, 0, sizeof a->in);
+				return launch_app(a, id, NULL);
+			}
+		}
 		if (!ctl_resolve(a, &c, true, &t, &code, msg, sizeof msg)) {
 			fprintf(stderr, "ctl: the open after the quit refused, %s\n", msg);
 			return false;

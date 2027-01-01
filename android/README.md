@@ -7,8 +7,8 @@ steps and checks, with no computer. By [Jason3x](https://github.com/Jason3x),
 built on [EtchDroid](https://github.com/EtchDroid/EtchDroid)'s USB writer.
 
 Its screens are in ZyperOS's design ([DESIGN.md](../design/DESIGN.md): Lexend, the
-Beard and Salt & Pepper themes, lime for what is on), at the desktop
-installer's sizes and with its motion, in the firmware's ten languages
+Light and Dark themes, lime for what is on), at the desktop
+installer's sizes and with its motion, in the firmware's eleven languages
 ([res/strings/GLOSSARY.md](../res/strings/GLOSSARY.md)).
 
 ## Download
@@ -39,19 +39,36 @@ page.
    and its name. Where the desktop lists the computer's cards, the phone sees
    a card only through its reader.
 3. **What to do:**
-   - **Update card**, the default where the card has ZyperOS for this
+   - **Update ZyperOS**, the default where the card has ZyperOS for this
      handheld (else it says why not): the image is written from its
      bootloader through its system partition only, after the card's own
      partition table and boot partition's name say it is this handheld's
      ZyperOS card (the desktop's `plan_update`). The games partition and the
      table are never written.
-   - **Erase and install:** the whole card. Never chosen by itself.
+   - **Fix a dark screen**, an R36S's card that Update ZyperOS can take:
+     Update ZyperOS, with `zy_start=plain` and `zy_quick=0` written in
+     `r36s-boot.txt` once each whatever the card had, as the desktop does.
+   - **Install ZyperOS:** the whole card, erased. Never chosen by itself.
 4. **Board** (the R36S): the name printed on its board (the R36S Plus's and
    the R36H's among them), a clone board, or a panel by its name; its lines
    go into the image's `r36s-boot.txt` (the R36H's boards also name it), and
    an image with no overlay for it is refused. Beside a genuine board (Not
    sure too), a rumble motor its owner added, off until chosen, adds the
-   motor's line (`zy_board=motor`).
+   motor's line (`zy_board=motor`). An update keeps the card's own
+   `zy_start=plain` (its last line) and `zy_quick=0` (any line of it)
+   whatever the board, *Not sure* and the RGB20S too, once each.
+   *Read my stock card* reads the card the
+   R36S came with, in the same reader, and shows the boards it fits, by the
+   device tree its boot partition starts (`core/StockTree.java`); *Choose a
+   .dtb file* does it from a copy of the tree. The only board is picked; of
+   several the player picks one, or *Not sure*, before going on. Where the
+   name printed on a board and its tree disagree about the panel, the tree is
+   right, as it drives that screen. The stock card is never the card written:
+   with the reader open and nothing written yet, the writer checks that the
+   card is the one chosen, by its size, its table and its last volume's serial
+   number (`core/WriteGuard.java`), and another card read where the chosen one
+   was is chosen again on the Card step first. Two blank cards of one size are
+   alike to it.
 5. **ZyperOS:** the latest release's image for the handheld, downloaded and
    used only when the release's `SHA256SUMS` names it and it is exactly its
    size and its sum; or an image file on the phone, `.img` or `.img.xz`, used
@@ -122,7 +139,7 @@ page, and the release goes on once the test build is uninstalled.
 |---|---|
 | `app/src/main/java/com/zyperos/installer/` | The installer: its pages and their rules (`Pages.kt`, the desktop's `app.js`), the card readers, the release download, the image made ready for the card, the image handed to the writer, the Flash Drive check, the reader kept after a write, the app's own update (`SelfUpdate.kt`) |
 | `app/src/main/java/com/zyperos/installer/ui/` | The pages, the working and finished screens, in ZyperOS's design |
-| `app/src/main/java/com/zyperos/installer/core/` | Plain Java, no Android, held by the unit tests: the update's plan, which release's app is newer (`AppUpdate`), a card's table and labels, the boot partition's FAT edits, the image's closed-file lists (its squashfs), the R36S's board line, the home's systems, the shared data |
+| `app/src/main/java/com/zyperos/installer/core/` | Plain Java, no Android, held by the unit tests: the update's plan, which release's app is newer (`AppUpdate`), a card's table and labels, the boot partition's FAT edits, the image's closed-file lists (its squashfs), the R36S's board line and its board from a stock card's device tree (`StockTree`), the home's systems, the shared data |
 | `app/src/main/java/eu/depau/etchdroid/` | EtchDroid's USB writer: the write and the read-back, and its screen, which wears the installer's working and finished screens |
 | `app/build.gradle.kts`'s `designRes`, `designAssets` | The font, its license, Zyper on the finished screen, and the handhelds' list and posters, taken at build time from where they are made (`design/fonts`, `res/web/zyper*.svg`, `site/devices.json`, `design/handhelds/models`) into `build/generated`; the app keeps no copy |
 | `design/export/android/res/` | The lockup at each density and in each theme, drawn by `design/tools/export.py`; the app's res has the folder too |

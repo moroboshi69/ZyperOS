@@ -92,6 +92,16 @@ typedef struct {
     signed char grid_map[HOME_STILLS];
     uint32_t grid_glide;
     bool grid_live, grid_gliding, grid_held;
+    /* The Grid's size of the player's own (gh_layout_at's zoom, 0 the grid's
+     * choice; L2 and R2, HOME_ZOOM_KEY), and its glide to a new one: the
+     * focused system's tile as it was drawn when the size was turned, and the
+     * rows in sight cut as they were then */
+    int zoom;
+    home_tile zoom_from;
+    int zoom_on;                    /* that system */
+    SDL_Rect zoom_clip, grid_clip;
+    uint32_t zoom_at;
+    bool zooming, zoom_new;         /* on its way; not placed yet */
     /* Spotlight's and Gallery's row as drawn last (row_was: each sprite's
      * system and place; row_live: the last home drawn was one of them), and
      * an arrival from it (DESIGN.md 11.79): armed by home_arrive, run from
@@ -107,13 +117,6 @@ typedef struct {
     char came[160];
     /* A menu is over the home (the caller's, each frame) */
     bool covered;
-    /* MP4 has something to play, so the foot offers SELECT (the caller's,
-     * each frame). With nothing on the card SELECT only plays deny
-     * (mp4_open), and a key the foot names must do what it says: a card
-     * with its Music folder misplaced showed "SELECT MP4" on the home and
-     * SELECT did nothing (2026-11-28, on the Pixel 2 test of 1.1.1-rc.3).
-     * The empty home's foot already followed this (eh_state.music). */
-    bool mp4;
 } home;
 
 /* The approved 640px previews use these sizes on the 1024px logical canvas. */
@@ -158,13 +161,9 @@ void home_select(home *h, int cursor, int count, int direction, uint32_t now);
  * goes one less than the row: two systems are a step apart, one is none. */
 #define HOME_JUMP 3
 int home_jump(int cursor, int count, int dir);
-/* A system's group on the A to Z home: the first letter or digit of its name,
- * upper-cased, and a group of its own for Favorites (tag FAV) and for Ports
- * (core "port"), which the order puts first and last whatever they are called
- * (cfg_sort_systems). */
 /* Up and down on the home, with MENU > System Order on A to Z: `keys` is each
- * system's group (its name's first letter, or a key of its own for Favorites
- * and Ports), in the row's order. Down is the first system of the next group;
+ * system's group (its name's first letter, or a separate key for each
+ * special shelf), in the row's order. Down is the first system of the next group;
  * up is the first of the cursor's own group, or of the previous one when it is
  * already there. Round the ends as home_jump goes, and the cursor stays put
  * when the whole row is one group. Pure: the caller builds `keys` on the press. */
@@ -186,6 +185,26 @@ bool home_accept(home *h, SDL_Renderer *r, int shelf, int asset, SDL_Surface **s
  * back, the stills only */
 void home_focus_preview(home *h, SDL_Renderer *r, const home_item *items, SDL_Rect box, int focus);
 void home_free(home *h);
+extern bool home_stills_only;
+extern bool home_stills_keep;
+void home_stills_first(home_layout layout);   /* how many of them this layout shows */
+/* None of the stills asked for is still on its way: a home drawn now has no
+ * dash for one that is only late */
+bool home_stills_in(const home *h);
+/* Every shelf's icon as finished pixels in the room behind the image (`fd`,
+ * home.c's from then on). With home_pack_only an icon that is not there is not
+ * asked of the card, and home_pack_missed says so. home_pack_make, on a thread
+ * long after the picture, brings it up to date for the shelves' designs. */
+extern bool home_pack_only, home_pack_missed;
+bool home_pack_open(int fd);
+/* The icons `ids` of an early start's first home, unpacked beside the main
+ * thread; the end waits for the threads and gives back what was not used */
+void home_pack_ahead(const Sint32 *ids, int n);
+void home_pack_ahead_end(void);
+bool home_pack_make(const char *root, const int *ids, int n);
+int home_asset(const char *key);
+/* An early start's: the foot's words made ready */
+void home_texts_ahead(SDL_Renderer *r, home_layout layout);
 /* Spotlight's focused sprite alone, for a frame where nothing else on the
  * home has changed (main.c, focus frames): whether that is so - Spotlight,
  * the row still - the part of its square any of its frames can touch, which
@@ -203,7 +222,12 @@ uint32_t home_draw_focus(home *h, SDL_Renderer *r, const home_item *items, int c
  * home's room): Up and Down move a row (gh_row_step), L1 and R1 a screenful
  * (src/shelf_keys.c) */
 extern int home_asks;
-gh_geom home_grid_geom(int count);
+gh_geom home_grid_geom(const home *h, int count);
+/* L2 and R2 there: the stills a size smaller (`dir` 1) or larger (-1), the
+ * focused system staying in its place as Album's pictures do. False at
+ * either end. */
+bool home_grid_zoom(home *h, int count, int dir, uint32_t now);
+#define HOME_ZOOM_KEY "home.zoom"
 /* A press, a held button or a pushed stick at `now`, as the launcher's loop
  * sees one. Wakes a sprite that rested: its loop goes on from where it rested
  * (the same pose, no jump) at once, and rests again after DS_MS_HOME_REST. */

@@ -1,0 +1,5 @@
+# What this kernel states about apps: `zyapps=N` in its version text (uname -v),
+# from the number below. An app from the store runs only where the kernel states
+# at least the APPS_KERNEL of the handheld's device.sh. The Simulator runs the
+# Pixel 2's (sd/pixel2/device.sh), so this number follows the Pixel 2's kernel's.
+1

@@ -170,9 +170,9 @@ static bool pad_node(const char *p, size_t len)
 
 int portroot_pad(const char *spec, int (*fn)(const char *real, const char *copy, void *ctx), void *ctx)
 {
-	char real[PORTROOT_PAD_MAX][64], copy[PORTROOT_PAD_MAX][64];
+	char real[PORTROOT_PAD_MAX][64], copy[PORTROOT_PAD_MAX][64], hide[PORTROOT_HIDE_MAX][64];
 	const char *p = spec;
-	int n = 0;
+	int n = 0, h = 0;
 
 	/* Every pair read and found good first: none bound from text that is
 	 * wrong further on */
@@ -184,6 +184,14 @@ int portroot_pad(const char *spec, int (*fn)(const char *real, const char *copy,
 		if (!*p) break;
 		end = strchr(p, ' ');
 		if (!end) end = p + strlen(p);
+		if (*p == '-') {
+			a = (size_t)(end - ++p);
+			if (h == PORTROOT_HIDE_MAX || !pad_node(p, a) || a >= sizeof hide[0]) return PORTROOT_BADLINE;
+			memcpy(hide[h], p, a);
+			hide[h++][a] = '\0';
+			p = end;
+			continue;
+		}
 		eq = memchr(p, '=', (size_t)(end - p));
 		if (!eq || n == PORTROOT_PAD_MAX) return PORTROOT_BADLINE;
 		a = (size_t)(eq - p);
@@ -200,5 +208,7 @@ int portroot_pad(const char *spec, int (*fn)(const char *real, const char *copy,
 	}
 	for (int i = 0; i < n; i++)
 		if (fn(real[i], copy[i], ctx) != 0) return PORTROOT_STOPPED;
+	for (int i = 0; i < h; i++)
+		if (fn(hide[i], NULL, ctx) != 0) return PORTROOT_STOPPED;
 	return n;
 }

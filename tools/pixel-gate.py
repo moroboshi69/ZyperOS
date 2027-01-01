@@ -4,7 +4,7 @@
     make pixel-gate                         against origin/main, both themes,
                                             every language
     python3 tools/pixel-gate.py --base REF  against REF
-    python3 tools/pixel-gate.py --lang en --theme light menu usb-ask
+    python3 tools/pixel-gate.py --lang en --theme light menu usb-cable
                                             one language, one theme, some shots
     python3 tools/pixel-gate.py --device brick
                                             as the Brick (the Pixel 2 by default,

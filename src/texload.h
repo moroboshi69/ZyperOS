@@ -6,6 +6,7 @@
 #include <SDL.h>
 
 #include "covertile.h" /* cover_tile_look: a cover made a list's small tile */
+#include "appicon.h"   /* appicon_order: an app's icon, made on a worker */
 #include "ui.h"   /* ui_card_order: the card a worker draws where there is no file */
 
 /* Decoding card art off the render thread.
@@ -44,6 +45,9 @@ bool texload_running(void);
  * rebuilt and its indices no longer mean what they meant. Results already
  * decoded are dropped rather than installed against the wrong game. */
 void texload_bump(void);
+/* Another number after each bump: who asked under the one before it, and
+ * keeps what it asked for, asks again */
+unsigned texload_gen(void);
 
 /* Drop every request not started yet. Unlike texload_bump nothing is disowned:
  * a decode already under way still lands and is installed, because the shelf
@@ -51,6 +55,8 @@ void texload_bump(void);
  * that has moved on, so the next requests are not served behind a place nobody
  * is looking at any more. */
 void texload_forget(void);
+/* The same for one `sys`: the rest of what waits stays in its order */
+void texload_unwant(int sys);
 
 /* Decode for (sys, idx), trying `first` then `second`. Either may be NULL.
  * Ignored if that card is already queued, in flight, or waiting to be taken,
@@ -107,11 +113,34 @@ bool texload_want_tile(int sys, int idx, const char *first, const char *second,
  * card `card` describes, made on a worker (src/screencard.h); it comes back
  * as art of no theme, NULL when the picture cannot be read. False with no
  * workers. */
+/* A picture read whole and made no larger than `max_side` on its longer
+ * side (src/albumfit.h), delivered as any other with no theme: Album's
+ * tiles and its viewer's picture (DESIGN.md 11.68). One that cannot be read
+ * is delivered with no surface. */
+/* ...and with `max_side` below 0, made for a tile of that side
+ * (albumfit_tile) */
+bool texload_want_fit(int sys, int idx, const char *path, int max_side);
 bool texload_want_screen(int sys, int idx, const char *frame, const char *cover,
                          const ui_card_order *card);
 
 bool texload_want_or_draw(int sys, int idx, const char *first,
                           const char *second, const ui_card_order *card);
+
+/* texload_want_or_draw for a cell of a shelf's Grid, `w` x `h` (canvas units,
+ * src/gridcovers.h): a picture comes made to it on the worker
+ * (gg_cell_shrink), so the frame uploads a cell's pixels and not the file's,
+ * and a card as its ground alone (ui_card_ground_take), `card` set, for the
+ * cell to set the name on. */
+bool texload_want_cell(int sys, int idx, const char *first, const char *second,
+                       const ui_card_order *card, int w, int h);
+
+/* An app's icon for slot (sys, idx) of the Apps shelf (src/appicon.h): the
+ * picture at `path` (NULL for none) made the shelf's cover on a worker, as
+ * `icon` orders it, asked in theme `theme_ix`. A maker's picture comes back
+ * as art of no theme; a plate of the order's own colors (no picture, the
+ * store's entry) as that theme's, so a change of theme asks for it again.
+ * False with no workers: the caller makes it (appicon_make). */
+bool texload_want_icon(int sys, int idx, const char *path, const appicon_order *icon, int theme_ix);
 
 /* One finished picture. `surf` is the caller's to free; NULL when no file
  * could be read and no card was drawn, which means the caller should draw its

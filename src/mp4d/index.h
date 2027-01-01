@@ -14,6 +14,9 @@
  * processor and the card both (src/storage.c's walk_behind), and playing a
  * song costs it nothing but time.
  *
+ * The videos first (<card>/Videos, into its own .media/index.tsv), as a card
+ * has few of them and their rows wait for it.
+ *
  * Two passes. The first lists the songs as the launcher's scan finds them
  * (Music/<artist>/<album>/<tracks> and Music/<name>/<tracks>, src/mp4lib.h)
  * and keeps the line of every one whose size and time are still the file's.
@@ -28,6 +31,11 @@
  * each time: a first run over fifty thousand songs wrote 9 MB two hundred
  * and fifty times, 2 GB to the card for a file of 10 MB. */
 #define INDEX_SAVE_MS 60000
+/* The videos' is saved this often on the way, and the launcher reads it
+ * again each time: not at every video, which are as many times all its rows */
+#ifndef INDEX_VIDEOS_SAVE_MS
+#define INDEX_VIDEOS_SAVE_MS 15000
+#endif
 
 /* Start a run over `card`, for the asker's number `asker`. One at a time: a
  * run under way for the same card goes on, as this asker's from here (its
@@ -48,6 +56,7 @@ typedef struct {
 	int  songs;        /* songs in the index so far */
 	bool end;          /* the run is over */
 	bool changed;      /* ...and it wrote the file */
+	int  videos;       /* how many times this run wrote the videos' index */
 	unsigned run;      /* whose run: the number it was asked for with */
 } index_status;
 

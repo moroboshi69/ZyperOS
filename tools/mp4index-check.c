@@ -70,6 +70,36 @@ static void round_trip(void)
 	mi_free(&ix);
 }
 
+/* The videos' index, and the lists of tracks in it */
+static void videos(void)
+{
+	char sound[256] = "", subs[256] = "", tiny[24] = "";
+	mi_track t, eng = { 1, false, "eng", "Stereo" }, jpn = { 2, false, "jpn", "" },
+	         text = { 3, true, "por", "Forçadas\tpt" }, pic = { 4, false, "", "Signs" };
+	mi_video in[2] = { { "Videos/Night Ferry/S01E01.mkv", 7340032, 1766400000, 1320000, 1280, 720, 23976, "h264", sound, subs },
+	                   { "Videos/Broken.avi", 12, 13, 0, 0, 0, 0, "", "", "" } };
+	mi_videos ix;
+	mi_index songs;
+	const mi_video *v;
+
+	CHECK(mi_track_put(sound, sizeof sound, &eng) && mi_track_put(sound, sizeof sound, &jpn), "two sound tracks");
+	CHECK(mi_track_put(subs, sizeof subs, &text) && mi_track_put(subs, sizeof subs, &pic), "two subtitle tracks");
+	CHECK(!mi_track_put(tiny, 12, &text) && !tiny[0], "a track with no room is left out whole");
+	CHECK(mi_videos_write(g_file, in, 2) && mi_videos_load(g_file, &ix) && ix.n == 2, "two videos there and back");
+	v = mi_video_find(&ix, in[0].path);
+	CHECK(v && v->ms == 1320000 && v->w == 1280 && v->h == 720 && v->fps_milli == 23976 && !strcmp(v->codec, "h264"),
+	      "the video came back changed");
+	CHECK(v && mi_track_at(v->sound, 1, &t) && t.stream == 2 && !strcmp(t.lang, "jpn") && !t.title[0], "the second sound track");
+	CHECK(v && mi_track_at(v->subs, 0, &t) && t.text && !strcmp(t.title, "Forçadaspt"), "a text track, a tab in its name dropped");
+	CHECK(v && mi_track_at(v->subs, 1, &t) && !t.text && t.stream == 4 && !t.lang[0], "a picture track");
+	CHECK(v && !mi_track_at(v->subs, 2, &t), "no third");
+	v = mi_video_find(&ix, in[1].path);
+	CHECK(v && !v->w && !mi_track_at(v->sound, 0, &t), "one that would not open has nothing");
+	CHECK(!mi_video_find(&ix, "Videos/None.mkv"), "a video that is not there was found");
+	mi_videos_free(&ix);
+	CHECK(!mi_load(g_file, &songs), "the videos' index was taken for the songs'");
+}
+
 /* A damaged file can say any length, number or year. The reader refuses a
  * file with one out of its range, so the writer must never write one: it
  * is written as not known, and the other songs keep their index */
@@ -103,6 +133,36 @@ static void impossible_numbers(void)
 		      g->lyrics == MI_LYRICS_TAG, "the largest numbers the reader takes did not come back");
 	}
 	mi_free(&ix);
+}
+
+/* The same of a video: its size, its rate and its length are its file's word */
+static void impossible_videos(void)
+{
+	mi_video in[3] = {
+		{ "Videos/Negative.mkv", -5, -7, -1, -2, -3, -4, "h264", "", "" },
+		{ "Videos/Huge.mkv", 10, 20, INT_MAX, INT_MAX, MI_SIDE_MAX + 1, INT_MAX, "hevc", "", "" },
+		{ "Videos/Most.mkv", 10, 20, MI_MS_MAX, MI_SIDE_MAX, MI_SIDE_MAX, MI_FPS_MAX, "av1", "", "" },
+	};
+	mi_videos ix;
+	int i;
+
+	CHECK(mi_videos_write(g_file, in, 3), "videos with impossible numbers were not written");
+	CHECK(mi_videos_load(g_file, &ix), "one video with an impossible number made the file no index");
+	CHECK(ix.n == 3, "%d videos read back of three with impossible numbers", ix.n);
+	for (i = 0; i < 2 && i < ix.n; i++) {
+		const mi_video *v = &ix.videos[i];
+
+		CHECK(!v->ms && !v->w && !v->h && !v->fps_milli && v->size >= 0 && v->mtime >= 0,
+		      "video %d kept a number the reader refuses: %d ms, %d x %d, %d", i, v->ms, v->w, v->h, v->fps_milli);
+		CHECK(!strcmp(v->codec, in[i].codec), "video %d lost its format with its numbers", i);
+	}
+	if (ix.n == 3) {
+		const mi_video *v = &ix.videos[2];
+
+		CHECK(v->ms == MI_MS_MAX && v->w == MI_SIDE_MAX && v->h == MI_SIDE_MAX && v->fps_milli == MI_FPS_MAX,
+		      "the largest numbers the reader takes did not come back for a video");
+	}
+	mi_videos_free(&ix);
 }
 
 static void many(void)
@@ -181,7 +241,9 @@ int main(void)
 	snprintf(g_file, sizeof g_file, "%s/index.tsv", g_dir);
 	{ char cmd[300]; snprintf(cmd, sizeof cmd, "mkdir -p '%s'", g_dir); if (system(cmd)) return 2; }
 	round_trip();
+	videos();
 	impossible_numbers();
+	impossible_videos();
 	many();
 	not_an_index();
 	numbers();

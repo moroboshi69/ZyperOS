@@ -20,6 +20,8 @@ set -u
 cd "$(dirname "$0")/.."
 
 P=mk/patches/parallel-n64-glide64-joined-draws.patch
+I=mk/patches/parallel-n64-defer-textures.patch
+T=mk/patches/parallel-n64-texture-size.patch
 PIN=334998e6129debe50f7ef9c5cd1e995460ae2da8
 TAR_SHA=8fa8b47f718c8f8d003108c22c67b906995c8315aa9dd385eb413bb70b68d7d7
 TAR=${N64_SRC:-/tmp/zyperos-parallel-n64}/parallel-n64-$PIN.tar.gz
@@ -51,7 +53,8 @@ for t in pin patched; do
 		"parallel-n64-$PIN/include" "parallel-n64-$PIN/libretro-common/include" "parallel-n64-$PIN/libretro" "parallel-n64-$PIN/Graphics" ||
 		{ bad "the pin's archive did not unpack"; break; }
 done
-if [ "$fails" = 0 ] && (cd "$D/patched" && patch -s -p1 < "../../../$P"); then
+if [ "$fails" = 0 ] && (cd "$D/patched" && patch -s -p1 < "../../../$P" && patch -s -p1 < "../../../$I" &&
+    patch -s -p1 < "../../../$T"); then
 	ok "the patch fits parallel-n64 334998e"
 else
 	bad "$P does not fit parallel-n64 334998e"
@@ -67,6 +70,11 @@ gcc $F -DBGL_COMPATIBLE="\"/tmp/board\"" $(inc /w/patched) -o /tmp/joined /t/n64
 bad=0; to=0; tj=0; tc=0
 mali="Mali-G31 MC1 (Panfrost)"; tsp="PowerVR Rogue GE8300"
 rk="gamekiddy,gkd-pixel2\0rockchip,rk3326\0"; h700="anbernic,rg35xx-sp\0allwinner,sun50i-h700\0"; a133="trimui,brick\0allwinner,sun50i-a133\0"
+printf "$rk" > /tmp/board
+gcc $F -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections -I/w/patched $(inc /w/patched) -o /tmp/sizes /t/n64-texture-size-check.c -lm
+/tmp/sizes
+N64_GPU=$mali N64_CHECK_IMAGES=1 /tmp/joined /tmp/tex-on 1
+N64_GPU=$tsp N64_CHECK_IMAGES=0 /tmp/joined /tmp/tex-off 1
 for seed in 1 3 5 7 9 11 13 15 17 19 21 23 25 27 29 31; do
 	/tmp/orig /tmp/o.$seed $seed 200000 > /tmp/o.txt
 	printf "$rk" > /tmp/board; N64_GPU=$mali /tmp/joined /tmp/j.$seed $seed 200000 > /tmp/j.txt
@@ -101,6 +109,8 @@ says off "$rk" "$mali" "off\n"; says on "$rk" "$mali" "maybe\n"; says off "$h700
 exit $bad' > "$D/run.out" 2>&1
 	if [ $? = 0 ]; then
 		set -- $(grep '^draws ' "$D/run.out")
+		ok "360 texture conversion cases across formats, aspect ratios and screen sizes"
+		ok "texture image lifetime, both texture units and immediate fallback"
 		ok "16 seeds: every triangle with the same state and in the same order; draw calls $2 -> $3"
 		ok "off: the pin's own GL calls, all $4 of them"
 		ok "on for the RK3326 under Panfrost alone; n64-joined-draws.txt goes before both"

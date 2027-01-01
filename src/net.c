@@ -1,14 +1,18 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* See net.h for why this shells out to curl and why the request is a file. */
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
 #include <ctype.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <signal.h>
@@ -21,6 +25,7 @@
 #include "monoclock.h"
 #include "net.h"
 #include "safemove.h"
+#include "spawn.h"
 
 #define RA_URL "https://retroachievements.org/dorequest.php"
 
@@ -139,8 +144,8 @@ static void cfg_header(FILE *f, const char *header)
 }
 
 static bool write_get_config(const char *path, const char *url,
-                            const char *body_path, int timeout_s,
-                            const char *header, const char *upload)
+                            const char *body_path, const char *head_path,
+                            int timeout_s, const char *header, const char *upload)
 {
 	FILE *f;
 	int fd;
@@ -182,6 +187,9 @@ static bool write_get_config(const char *path, const char *url,
 	 * works on any of them. */
 	fprintf(f, "write-out = "); cfg_quote(f, "%{http_code}"); fputc('\n', f);
 	if (body_path) { fprintf(f, "output = "); cfg_quote(f, body_path); fputc('\n', f); }
+	/* The reply's headers, for net_async_retry_after: write-out names a
+	 * header only from curl 7.84 on */
+	if (head_path) { fprintf(f, "dump-header = "); cfg_quote(f, head_path); fputc('\n', f); }
 	fprintf(f, "max-time = %d\n", timeout_s);
 	if (g_ca[0]) { fprintf(f, "cacert = "); cfg_quote(f, g_ca); fputc('\n', f); }
 	fprintf(f, "user-agent = "); cfg_quote(f, NET_UA); fputc('\n', f);
@@ -261,6 +269,11 @@ static bool write_config(const char *path, const char *url, bool get,
 /* curl -K cfg started, stdin /dev/null and stdout `out_fd`: its pid, or -1.
  * Everything it is asked is in the config, and nothing in argv, which any
  * process can read. */
+/* This config and no other: curl reads a .curlrc of its own first, from HOME
+ * and wherever its environment says, and one of those can send a request with
+ * a key in it through anybody's proxy. The q has to be in the first word. */
+#define CURL_ASK (char *)"-qK"
+
 /* curl with stdout on `out_fd`, and stderr on `err_fd` where it is one (an
  * upload's progress bar, net_async_percent); the launcher's otherwise */
 static pid_t spawn_curl_err(const char *bin, const char *cfg, int out_fd, int err_fd)
@@ -268,12 +281,13 @@ static pid_t spawn_curl_err(const char *bin, const char *cfg, int out_fd, int er
 	pid_t pid = fork();
 
 	if (pid == 0) {
-		char *argv[] = { (char *)bin, (char *)"-K", (char *)cfg, NULL };
+		char *argv[] = { (char *)bin, CURL_ASK, (char *)cfg, NULL };
 		int devnull = open("/dev/null", O_RDONLY);
 
 		if (devnull >= 0) { dup2(devnull, 0); close(devnull); }
 		dup2(out_fd, 1);
 		if (err_fd >= 0) dup2(err_fd, 2);
+		spawn_unblock();
 		execv(bin, argv);
 		_exit(127);
 	}
@@ -409,16 +423,26 @@ static long answer_of(net_got g, int *http)
 	return g.exit == 0 && h >= 200 && h <= 299 && g.whole ? g.len : -1;
 }
 
-/* The first eight bytes of every PNG */
+/* A PNG from its first eight bytes to its last chunk, IEND. A 404's page has
+ * neither, and a file that a time limit, a lost line or a signal cut short
+ * begins as one and does not end: curl says so of its last file alone. */
 static bool is_png(const char *path)
 {
 	static const unsigned char sig[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n' };
 	unsigned char b[8];
+	struct stat st;
 	FILE *f = fopen(path, "rb");
-	bool ok;
+	bool ok = false;
 
 	if (!f) return false;
-	ok = fread(b, 1, 8, f) == 8 && !memcmp(b, sig, 8);
+	if (fstat(fileno(f), &st) == 0 && fread(b, 1, 8, f) == 8 && !memcmp(b, sig, 8)) {
+		/* A chunk: its length, its name, that many bytes, a sum of four */
+		for (long long at = 8; !ok && fread(b, 1, 8, f) == 8; ) {
+			at += 12 + ((long long)b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3]);
+			if (at > st.st_size || fseeko(f, (off_t)at, SEEK_SET) != 0) break;
+			ok = !memcmp(b + 4, "IEND", 4);
+		}
+	}
 	fclose(f);
 	return ok;
 }
@@ -447,6 +471,7 @@ int net_get_pngs(const char *const *urls, const char *const *paths, int n,
 	fprintf(f, "user-agent = "); cfg_quote(f, NET_UA); fputc('\n', f);
 	for (i = 0; i < n; i++) {
 		snprintf(part, sizeof part, "%s.part", paths[i]);
+		unlink(part);     /* one an earlier run left may be another picture */
 		fprintf(f, "url = "); cfg_quote(f, urls[i]); fputc('\n', f);
 		fprintf(f, "output = "); cfg_quote(f, part); fputc('\n', f);
 	}
@@ -525,6 +550,10 @@ typedef struct {
 	/* An upload's progress bar, curl's stderr (net_async_percent); empty
 	 * for every other request */
 	char  prog[580];
+	/* The headers of a net_get_async_after's reply, empty for every other
+	 * request, and the Retry-After in them: seconds, or -1 */
+	char  head[580];
+	int   retry;
 } async_slot;
 
 static async_slot g_slot[NET_SLOTS];
@@ -633,13 +662,38 @@ void net_async_abort(void)
 	if (A->part[0]) unlink(A->part);
 	if (A->st[0]) { unlink(A->st); A->st[0] = '\0'; }
 	if (A->prog[0]) { unlink(A->prog); A->prog[0] = '\0'; }
+	if (A->head[0]) { unlink(A->head); A->head[0] = '\0'; }
 	A->post[0] = '\0';
 	A->dest[0] = '\0';
 	A->part[0] = '\0';
 }
 
+/* The seconds a reply's Retry-After asks for, or -1: none there, or a date,
+ * which is of no use to a handheld whose clock may be wrong. Of the last
+ * reply in the file: one before it was a redirect's. */
+static int take_retry_after(const char *path)
+{
+	char line[512];
+	FILE *f = fopen(path, "r");
+	int s = -1;
+
+	if (!f) return -1;
+	while (fgets(line, sizeof line, f)) {
+		if (!strncmp(line, "HTTP/", 5)) s = -1;
+		else if (!strncasecmp(line, "Retry-After:", 12)) {
+			char *end;
+			long v = strtol(line + 12, &end, 10);
+
+			while (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n') end++;
+			s = end > line + 12 && !*end && v >= 0 ? (int)(v > 86400 ? 86400 : v) : -1;
+		}
+	}
+	fclose(f);
+	return s;
+}
+
 static bool fetch_async(const char *url, const char *path, int timeout_s,
-                        const char *header, const char *upload);
+                        const char *header, const char *upload, bool heads);
 
 bool net_get_async(const char *url, const char *path, int timeout_s)
 {
@@ -649,20 +703,26 @@ bool net_get_async(const char *url, const char *path, int timeout_s)
 bool net_get_async_hdr(const char *url, const char *path, int timeout_s,
                        const char *header)
 {
-	return fetch_async(url, path, timeout_s, header, NULL);
+	return fetch_async(url, path, timeout_s, header, NULL, false);
+}
+
+bool net_get_async_after(const char *url, const char *path, int timeout_s)
+{
+	return fetch_async(url, path, timeout_s, NULL, NULL, true);
 }
 
 bool net_post_file_async(const char *url, const char *file, const char *header,
                          const char *path, int timeout_s)
 {
 	if (!file || !*file || !url_ok(file)) return false;
-	return fetch_async(url, path, timeout_s, header, file);
+	return fetch_async(url, path, timeout_s, header, file, false);
 }
 
 /* An async request whose reply lands at `path` once it is all there: a GET,
- * or with `upload` a POST of that file */
+ * or with `upload` a POST of that file; its headers kept for the poll with
+ * `heads` */
 static bool fetch_async(const char *url, const char *path, int timeout_s,
-                        const char *header, const char *upload)
+                        const char *header, const char *upload, bool heads)
 {
 	const char *bin = curl_bin();
 	int fd, efd = -1;
@@ -688,15 +748,31 @@ static bool fetch_async(const char *url, const char *path, int timeout_s,
 		A->dest[0] = '\0';
 		return false;
 	}
-	if (!write_get_config(A->cfg, url, A->part, timeout_s, header, upload)) {
-		A->dest[0] = '\0';
+	A->head[0] = '\0';
+	if (heads) snprintf(A->head, sizeof A->head, "%s.part.head", path);
+	if (!write_get_config(A->cfg, url, A->part, heads ? A->head : NULL, timeout_s, header, upload)) {
+		A->dest[0] = A->head[0] = '\0';
 		return false;
 	}
 	snprintf(A->st, sizeof A->st, "%s.part.http", path);   /* the part's own name, .http after */
 
 	A->http = 0;
+	A->retry = -1;
 	fd = open_new(A->st, O_WRONLY, 0644);
-	if (fd < 0) { unlink(A->cfg); A->dest[0] = '\0'; return false; }
+	if (fd < 0) { unlink(A->cfg); A->dest[0] = A->head[0] = '\0'; return false; }
+	/* The headers' file is made here, as the others are, for curl to write */
+	if (heads) {
+		const int hfd = open_new(A->head, O_WRONLY, 0600);
+
+		if (hfd < 0) {
+			close(fd);
+			unlink(A->st);
+			unlink(A->cfg);
+			A->dest[0] = A->head[0] = '\0';
+			return false;
+		}
+		close(hfd);
+	}
 	/* An upload's progress bar goes to a file of its own beside the part */
 	A->prog[0] = '\0';
 	if (upload) {
@@ -712,6 +788,7 @@ static bool fetch_async(const char *url, const char *path, int timeout_s,
 		unlink(A->cfg);
 		unlink(A->part);
 		if (A->prog[0]) { unlink(A->prog); A->prog[0] = '\0'; }
+		if (A->head[0]) { unlink(A->head); A->head[0] = '\0'; }
 		A->pid = -1;
 		A->dest[0] = '\0';
 		return false;
@@ -760,6 +837,12 @@ int net_async_poll(void)
 		unlink(A->prog);
 		A->prog[0] = '\0';
 	}
+	A->retry = -1;
+	if (A->head[0]) {
+		A->retry = take_retry_after(A->head);
+		unlink(A->head);
+		A->head[0] = '\0';
+	}
 
 	/* A GET renames into place here rather than in the child, because only
 	 * the parent knows the request succeeded. curl -f exits non-zero on an
@@ -775,6 +858,11 @@ int net_async_poll(void)
 int net_async_http(void)
 {
 	return A->http;
+}
+
+int net_async_retry_after(void)
+{
+	return A->retry;
 }
 
 int net_async_percent(void)
@@ -806,6 +894,458 @@ int net_async_ms(void)   { return A->ms; }
 int net_async_exit(void) { return A->exit; }
 
 #undef A
+
+/* ---- a whole request, from a worker ------------------------------------- */
+
+/* Quoted inside a form's own value, where a name with a comma, a semicolon
+ * or a quote in it would end it: curl reads "..." there, a backslash before
+ * a quote and a backslash */
+static void form_quote(char *out, size_t n, const char *v)
+{
+	size_t at = 0;
+
+	if (n < 3) { if (n) *out = '\0'; return; }
+	out[at++] = '"';
+	for (; *v && at + 4 < n; v++) {
+		if (*v == '"' || *v == '\\') out[at++] = '\\';
+		out[at++] = *v;
+	}
+	out[at++] = '"';
+	out[at] = '\0';
+}
+
+/* The url's host and port */
+static bool url_host(const char *url, char *host, size_t n, int *port)
+{
+	const char *p = strstr(url, "://");
+	size_t l;
+
+	if (!p) return false;
+	*port = !strncmp(url, "https:", 6) ? 443 : 80;
+	p += 3;
+	l = strcspn(p, ":/?#");
+	if (!l || l >= n) return false;
+	memcpy(host, p, l);
+	host[l] = '\0';
+	if (p[l] == ':') *port = atoi(p + l + 1);
+	return true;
+}
+
+/* A name is never looked up for a request that has its own interface: a name
+ * server is on another, and would hear it */
+static bool way_known(const char *url, const char *iface, const char *addr)
+{
+	struct in_addr in;
+	char host[256];
+	int port;
+
+	if (addr && inet_pton(AF_INET, addr, &in) != 1) return false;
+	return !iface || addr || (url_host(url, host, sizeof host, &port) && inet_pton(AF_INET, host, &in) == 1);
+}
+
+static void cfg_addr(FILE *f, const char *url, const char *addr)
+{
+	char host[256], is[300];
+	int port;
+
+	if (!addr || !url_host(url, host, sizeof host, &port)) return;
+	snprintf(is, sizeof is, "%s:%d:%s", host, port, addr);
+	fprintf(f, "resolve = "); cfg_quote(f, is); fputc('\n', f);
+}
+
+/* What every one of these configs starts with: quiet, web addresses only,
+ * no redirect, the interface, the store, who asks, and the headers */
+static void cfg_common(FILE *f, const char *iface, const char *const *header, int nheader)
+{
+	fprintf(f, "silent\nfail\n");
+	cfg_protocols(f);
+	fprintf(f, "connect-timeout = %d\n", NET_CONNECT_S);
+	if (iface) {
+		/* The socket is the interface's own (SO_BINDTODEVICE): with it gone,
+		 * before the request or in the middle of one, the kernel has no
+		 * other way for what it holds. curl ends there (45). */
+		char name[64];
+
+		snprintf(name, sizeof name, "if!%s", iface);
+		fprintf(f, "interface = "); cfg_quote(f, name); fputc('\n', f);
+	}
+	if (g_ca[0]) { fprintf(f, "cacert = "); cfg_quote(f, g_ca); fputc('\n', f); }
+	fprintf(f, "user-agent = "); cfg_quote(f, NET_UA); fputc('\n', f);
+	for (int i = 0; i < nheader; i++) cfg_header(f, header[i]);
+}
+
+static bool write_request(const char *path, const net_req *q)
+{
+	static const char *const METHOD[] = { "GET", "POST", "PUT", "DELETE" };
+	int fd = open_new(path, O_WRONLY, 0600);
+	FILE *f = fd >= 0 ? fdopen(fd, "w") : NULL;
+	bool ok;
+
+	if (!f) { if (fd >= 0) close(fd); return false; }
+	cfg_common(f, q->iface, q->header, NET_HEADERS);
+	cfg_addr(f, q->url, q->addr);
+	/* The status after the body on a stdout made 0600 here, as write_config
+	 * has it: a reply can carry a token */
+	fprintf(f, "write-out = "); cfg_quote(f, "\n%{http_code}"); fputc('\n', f);
+	if (q->timeout_s > 0) fprintf(f, "max-time = %d\n", q->timeout_s);
+	else fprintf(f, "speed-limit = 100\nspeed-time = %d\n", NET_STALL_S);
+	if (q->max > 0) fprintf(f, "max-filesize = %ld\n", q->max);
+	if (q->method != NET_GET) { fprintf(f, "request = "); cfg_quote(f, METHOD[q->method]); fputc('\n', f); }
+	if (q->json) {
+		cfg_header(f, "Content-Type: application/json");
+		fprintf(f, "data-binary = "); cfg_quote(f, q->json); fputc('\n', f);
+	}
+	for (int i = 0; i < q->nparts; i++) {
+		const net_part *p = &q->part[i];
+		char kv[2600], at[1200], as[600];
+
+		if (p->file) {
+			form_quote(at, sizeof at, p->file);
+			form_quote(as, sizeof as, p->as ? p->as : "file");
+			snprintf(kv, sizeof kv, "%s=@%s;filename=%s;type=%s", p->name, at, as, p->type ? p->type : "application/octet-stream");
+			fprintf(f, "form = ");
+		} else {
+			snprintf(kv, sizeof kv, "%s=%s", p->name, p->value ? p->value : "");
+			fprintf(f, "form-string = ");
+		}
+		cfg_quote(f, kv);
+		fputc('\n', f);
+	}
+	fprintf(f, "url = "); cfg_quote(f, q->url); fputc('\n', f);
+	ok = !ferror(f);
+	return fclose(f) == 0 && ok;
+}
+
+/* curl started with stdout on `out_fd`, no file it writes over `most` bytes
+ * (0 for no bound: whatever a server says its reply's size is, the kernel
+ * holds it), and an end of `tell` that closes as it ends, which is also its
+ * stderr */
+static pid_t spawn_bound(const char *bin, const char *cfg, int out_fd, int tell[2], long most)
+{
+	pid_t pid;
+
+#ifdef __linux__
+	/* In one step: another thread's child begun between two would keep an
+	 * end of it, and this would wait for that child to go */
+	if (pipe2(tell, O_CLOEXEC) != 0) return -1;
+#else
+	if (pipe(tell) != 0) return -1;
+	fcntl(tell[0], F_SETFD, FD_CLOEXEC);
+	fcntl(tell[1], F_SETFD, FD_CLOEXEC);
+#endif
+	pid = fork();
+	if (pid == 0) {
+		char *argv[] = { (char *)bin, CURL_ASK, (char *)cfg, NULL };
+		int devnull = open("/dev/null", O_RDWR);
+
+		if (most > 0) setrlimit(RLIMIT_FSIZE, &(struct rlimit){ (rlim_t)most, (rlim_t)most });
+		if (devnull >= 0) dup2(devnull, 0);
+		if (out_fd >= 0) dup2(out_fd, 1);
+		else if (devnull >= 0) dup2(devnull, 1);
+		dup2(tell[1], 2);
+		spawn_unblock();
+		execv(bin, argv);
+		_exit(127);
+	}
+	close(tell[1]);
+	if (pid < 0) close(tell[0]);
+	return pid;
+}
+
+/* Something to read of `fd`, or it closed; false when `stop` says so first */
+static bool wait_fd(int fd, bool (*stop)(void *), void *ctx)
+{
+	for (;;) {
+		struct pollfd p = { .fd = fd, .events = POLLIN };
+		int k;
+
+		if (stop && stop(ctx)) return false;
+		k = poll(&p, 1, 100);
+		if (k > 0 || (k < 0 && errno != EINTR)) return true;
+	}
+}
+
+/* The head of an answer as curl's `include` hands it over: its status, and
+ * what it says of the body. False for one that is not whole. */
+static bool head_read(char *h, int *http, long long *at, long long *size)
+{
+	long long len = 0, a, b, all;
+	char *save = NULL;
+
+	*http = 0;
+	*at = *size = 0;
+	for (char *l = strtok_r(h, "\r\n", &save); l; l = strtok_r(NULL, "\r\n", &save)) {
+		if (!strncasecmp(l, "HTTP/", 5)) {
+			const char *p = strchr(l, ' ');
+
+			*http = p ? atoi(p + 1) : 0;
+		} else if (!strncasecmp(l, "Content-Length:", 15)) {
+			len = atoll(l + 15);
+		} else if (!strncasecmp(l, "Content-Range:", 14) && sscanf(l + 14, " bytes %lld-%lld/%lld", &a, &b, &all) == 3) {
+			*at = a;
+			*size = all;
+		}
+	}
+	if (*http == 200) *size = len;
+	return *http >= 100 && *http <= 599;
+}
+
+bool net_stream(const net_req *q, long long from, net_begins begins, net_data data)
+{
+	const char *bin = curl_bin();
+	char cfg[sizeof NET_TMP + 64], head[8192], *piece;
+	size_t nhead = 0;
+	int pfd[2], tell[2], st;
+	bool began = false, on = true;
+	net_req own = *q;
+	FILE *f;
+	pid_t pid;
+
+	if (!bin || !url_ok(q->url) || !way_known(q->url, q->iface, q->addr)) return false;
+	for (int i = 0; i < NET_HEADERS; i++)
+		if (q->header[i] && !url_ok(q->header[i])) return false;
+	if (!(piece = malloc(65536))) return false;
+	own.method = NET_GET;
+	own.json = NULL;
+	own.nparts = 0;
+	own.max = 0;
+	own.timeout_s = 0;
+	tmp_config(cfg, sizeof cfg);
+	/* It may wait for as long as the player is held, so curl's own word on a
+	 * slow one is taken back; and a refusal's head is read here. */
+	if (!write_request(cfg, &own) || !(f = fopen(cfg, "a"))) { unlink(cfg); free(piece); return false; }
+	fprintf(f, "no-fail\ninclude\nno-buffer\nspeed-limit = 0\nspeed-time = 0\nwrite-out = \"\"\nrange = \"%lld-\"\n", from);
+	if (fclose(f) != 0) { unlink(cfg); free(piece); return false; }
+#ifdef __linux__
+	if (pipe2(pfd, O_CLOEXEC) != 0) { unlink(cfg); free(piece); return false; }
+#else
+	if (pipe(pfd) != 0) { unlink(cfg); free(piece); return false; }
+	fcntl(pfd[0], F_SETFD, FD_CLOEXEC);
+	fcntl(pfd[1], F_SETFD, FD_CLOEXEC);
+#endif
+	pid = spawn_bound(bin, cfg, pfd[1], tell, 0);
+	close(pfd[1]);
+	if (pid > 0) {
+		close(tell[0]);
+		while (on) {
+			struct pollfd p = { .fd = pfd[0], .events = POLLIN };
+			ssize_t r = 0;
+			int waited = 0, k = 0;
+
+			while (!(q->stop && q->stop(q->ctx)) && waited < NET_QUIET_S * 10 && (k = poll(&p, 1, 100)) <= 0) {
+				if (k < 0 && errno != EINTR) break;
+				waited++;
+			}
+			if (k <= 0) break;
+			if (began) {
+				r = read(pfd[0], piece, 65536);
+				if (r > 0) on = data(q->ctx, piece, (size_t)r);
+			} else {
+				char *end;
+
+				r = read(pfd[0], head + nhead, sizeof head - 1 - nhead);
+				if (r > 0) {
+					nhead += (size_t)r;
+					head[nhead] = '\0';
+				}
+				while (r > 0 && !began && on && (end = strstr(head, "\r\n\r\n"))) {
+					const size_t past = (size_t)(end + 4 - head);
+					long long at, size;
+					int http;
+
+					*end = '\0';
+					on = head_read(head, &http, &at, &size);
+					memmove(head, head + past, nhead - past + 1);
+					nhead -= past;
+					/* "100 Continue" and its like: the answer is the next */
+					if (!on || http < 200) continue;
+					began = true;
+					if (http >= 300) fprintf(stderr, "net: answered HTTP %d\n", http);
+					on = begins(q->ctx, http, at, size) && (!nhead || data(q->ctx, head, nhead));
+				}
+				if (!began && nhead >= sizeof head - 1) on = false;
+			}
+			if (r == 0 || (r < 0 && errno != EINTR)) break;
+		}
+		kill(pid, SIGKILL);
+		while (waitpid(pid, &st, 0) < 0 && errno == EINTR) ;
+	}
+	close(pfd[0]);
+	unlink(cfg);
+	free(piece);
+	if (!began && !(q->stop && q->stop(q->ctx))) fprintf(stderr, "net: no answer\n");
+	return began;
+}
+
+bool net_request(const net_req *q, net_reply *out)
+{
+	const char *bin = curl_bin();
+	char cfg[sizeof NET_TMP + 64], tmp[sizeof NET_TMP + 80], junk[256];
+	int fd, tell[2], st = 0;
+	struct stat sb;
+	pid_t pid;
+
+	memset(out, 0, sizeof *out);
+	out->exit = -1;
+	if (!bin || !url_ok(q->url) || !way_known(q->url, q->iface, q->addr)) return false;
+	for (int i = 0; i < NET_HEADERS; i++)
+		if (q->header[i] && !url_ok(q->header[i])) return false;
+	for (int i = 0; i < q->nparts; i++)
+		if (q->part[i].file && !url_ok(q->part[i].file)) return false;
+	tmp_config(cfg, sizeof cfg);
+	snprintf(tmp, sizeof tmp, "%s.body", cfg);
+	if (!write_request(cfg, q)) { unlink(cfg); return false; }
+	if ((fd = open_new(tmp, O_RDWR, 0600)) < 0) { unlink(cfg); return false; }
+	pid = spawn_bound(bin, cfg, fd, tell, q->max > 0 ? q->max + 16 : 0);
+	if (pid > 0) {
+		/* Its stderr says nothing (silent), and closes as it ends */
+		for (;;) {
+			ssize_t r;
+
+			if (!wait_fd(tell[0], q->stop, q->ctx)) {
+				out->stopped = true;
+				kill(pid, SIGKILL);
+				break;
+			}
+			r = read(tell[0], junk, sizeof junk);
+			if (r == 0 || (r < 0 && errno != EINTR)) break;
+		}
+		close(tell[0]);
+		while (waitpid(pid, &st, 0) < 0 && errno == EINTR) ;
+		if (!out->stopped && WIFEXITED(st)) out->exit = WEXITSTATUS(st);
+	}
+	unlink(cfg);
+	if (!out->stopped && fstat(fd, &sb) == 0) {
+		long body = (long)sb.st_size;
+		char tail[4];
+
+		if (body >= 4 && pread(fd, tail, 4, body - 4) == 4 && tail[0] == '\n' && isdigit((unsigned char)tail[1]) &&
+		    isdigit((unsigned char)tail[2]) && isdigit((unsigned char)tail[3])) {
+			int h = (tail[1] - '0') * 100 + (tail[2] - '0') * 10 + (tail[3] - '0');
+
+			body -= 4;
+			/* As answer_of: a status is an answer only where the exchange
+			 * ended whole (0), or `fail` ended it for that status (22) */
+			if ((out->exit == 0 || out->exit == 22) && h >= 100 && h <= 599) out->http = h;
+			/* A server that says no before it has read all of a file, and
+			 * closes: curl could not send the rest (55), or read a reset
+			 * after the answer (56), and the answer is what it said */
+			if ((out->exit == 55 || out->exit == 56) && h >= 400 && h <= 599) out->http = h;
+		}
+		if (out->http >= 200 && out->http <= 299 && out->exit == 0 && (q->max <= 0 || body <= q->max) &&
+		    (out->body = malloc((size_t)body + 1))) {
+			if (pread(fd, out->body, (size_t)body, 0) == (ssize_t)body) {
+				out->body[body] = '\0';
+				out->len = body;
+			} else {
+				free(out->body);
+				out->body = NULL;
+			}
+		}
+	}
+	close(fd);
+	unlink(tmp);
+	/* Which it was, for the log: never where, what was sent or what came back */
+	if (!out->stopped && !out->http) fprintf(stderr, "net: no answer (curl exit %d)\n", out->exit);
+	else if (out->http >= 300) fprintf(stderr, "net: answered HTTP %d\n", out->http);
+	return out->http != 0;
+}
+
+void net_reply_wipe(net_reply *r)
+{
+	if (r->body) {
+		volatile char *p = r->body;
+
+		for (long i = 0; i < r->len; i++) p[i] = 0;
+		free(r->body);
+	}
+	r->body = NULL;
+	r->len = 0;
+}
+
+int net_fetch(const net_item *it, int n, const char *iface, const char *addr, const char *const *header, int nheader, long max,
+              net_item_done done, bool (*stop)(void *ctx), void *ctx)
+{
+	const char *bin = curl_bin();
+	char cfg[sizeof NET_TMP + 64], part[1100], line[64], buf[256];
+	int fd, tell[2], i = 0, st;
+	size_t at = 0;
+	pid_t pid;
+	FILE *f;
+
+	if (!bin || n <= 0) return 0;
+	for (int k = 0; k < n; k++)
+		if (!url_ok(it[k].url) || !url_ok(it[k].path) || strlen(it[k].path) > 1024 || !way_known(it[k].url, iface, addr)) return 0;
+	for (int k = 0; k < nheader; k++)
+		if (!url_ok(header[k])) return 0;
+	tmp_config(cfg, sizeof cfg);
+	if ((fd = open_new(cfg, O_WRONLY, 0600)) < 0) return 0;
+	if (!(f = fdopen(fd, "w"))) { close(fd); unlink(cfg); return 0; }
+	cfg_common(f, iface, header, nheader);
+	cfg_addr(f, it[0].url, addr);
+	fprintf(f, "speed-limit = 100\nspeed-time = 20\nmax-filesize = %ld\n", max);
+	/* A line as each ends, on stderr, which is the pipe and which curl never
+	 * holds back, as it does its stdout: the status, and curl's own word on
+	 * the transfer, since one cut short has a status too */
+	fprintf(f, "write-out = "); cfg_quote(f, "%{stderr}%{http_code} %{exitcode}\n"); fputc('\n', f);
+	for (int k = 0; k < n; k++) {
+		snprintf(part, sizeof part, "%s.part", it[k].path);
+		unlink(part);
+		fprintf(f, "url = "); cfg_quote(f, it[k].url); fputc('\n', f);
+		fprintf(f, "output = "); cfg_quote(f, part); fputc('\n', f);
+	}
+	if (fclose(f) != 0 || (pid = spawn_bound(bin, cfg, -1, tell, max)) < 0) { unlink(cfg); return 0; }
+	for (;;) {
+		ssize_t r;
+
+		if (!wait_fd(tell[0], stop, ctx)) { kill(pid, SIGKILL); break; }
+		r = read(tell[0], buf, sizeof buf);
+		if (r < 0 && errno == EINTR) continue;
+		if (r <= 0) break;
+		for (ssize_t k = 0; k < r; k++) {
+			int http = 0, ex = -1;
+			bool there;
+
+			if (buf[k] != '\n') {
+				if (at + 1 < sizeof line) line[at++] = buf[k];
+				continue;
+			}
+			line[at] = '\0';
+			at = 0;
+			if (i >= n || sscanf(line, "%d %d", &http, &ex) != 2) continue;
+			snprintf(part, sizeof part, "%s.part", it[i].path);
+			there = http == 200 && ex == 0 && rename(part, it[i].path) == 0;
+			if (!there) unlink(part);
+			done(ctx, i++, http, there);
+		}
+	}
+	close(tell[0]);
+	while (waitpid(pid, &st, 0) < 0 && errno == EINTR) ;
+	unlink(cfg);
+	/* Whatever was on its way as it ended */
+	for (int k = i; k < n; k++) {
+		snprintf(part, sizeof part, "%s.part", it[k].path);
+		unlink(part);
+	}
+	return i;
+}
+
+int net_addresses(unsigned *out, int max)
+{
+	struct ifaddrs *ifa, *p;
+	int n = 0;
+
+	if (getifaddrs(&ifa) != 0) return 0;
+	for (p = ifa; p && n < max; p = p->ifa_next) {
+		if (!p->ifa_addr || p->ifa_addr->sa_family != AF_INET) continue;
+		if (!(p->ifa_flags & IFF_UP) || (p->ifa_flags & IFF_LOOPBACK)) continue;
+		/* The private network's is no network around the handheld */
+		if (p->ifa_name && !strcmp(p->ifa_name, MESH_IF)) continue;
+		out[n++] = ntohl(((struct sockaddr_in *)(void *)p->ifa_addr)->sin_addr.s_addr);
+	}
+	freeifaddrs(ifa);
+	return n;
+}
 
 bool net_way_up(const struct ifaddrs *all)
 {

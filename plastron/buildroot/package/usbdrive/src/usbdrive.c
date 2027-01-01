@@ -9,7 +9,7 @@
  * the pictures ZyperOS drew for it before it left, in its language and theme
  * (raw, the panel's own 480x640 turned, as splash --still shows them):
  * connected.raw ("Connected as a USB drive. Eject it on the computer to
- * finish."), finishing.raw and failed.raw. LAUNCH is launch.sh on the card,
+ * finish."), finishing.raw, failed.raw and held.raw. LAUNCH is launch.sh on the card,
  * run again once the card is back. Everything here is the image's, so
  * nothing holds the card while it is the computer's.
  *
@@ -68,6 +68,7 @@
 #include "cardslot.h"   /* package/cardslot: the second card's files */
 #include "cfgaside.h"
 #include "device.h"
+#include "device/evown.h"   /* ZyperOS's src/: the handheld's own keys */
 #include "drive.h"
 #include "drivestat.h"
 #include "gbind.h"
@@ -81,7 +82,7 @@
 #define PART       DEV_PART
 #define GADGET     DEV_GADGET
 #define PART_STAT  DEV_PART_STAT
-#define BACKLIGHT  "/sys/class/backlight/backlight/brightness"
+#define BACKLIGHT  DEV_BACKLIGHT
 #define GAUGE_FIFO "/run/gauge"   /* the side lights' gauge (package/gauge) */
 #define BRIGHT_OUT "/tmp/zyperos_usbdrive_bright"   /* the rung, for ZyperOS to keep */
 #define BAR_MS     1500u                            /* the bar up this long after a press */
@@ -271,7 +272,9 @@ static void bright_start(void)
 	n = fread(text, 1, sizeof text - 1, f);
 	fclose(f);
 	text[n] = '\0';
-	if (!at_parse_bright(text, live.on ? live.l.w : 640, live.on ? live.l.h : 480, &bri.b)) {
+	/* The bar is drawn on the live page alone: without it, no page to hold
+	 * the bar to, and the ladder is what counts */
+	if (!at_parse_bright(text, live.on ? live.l.w : 0, live.on ? live.l.h : 0, &bri.b)) {
 		say("usbdrive: bright.txt is not usable: no brightness\n", NULL);
 		return;
 	}
@@ -468,6 +471,19 @@ static void live_follow(void)
 	live_way(&live.d.out, AT_SLOT_MARK_OUT, AT_G_OUT_ON, AT_G_OUT_OFF, AT_SLOT_SPEED_OUT, AT_SLOT_TOTAL_OUT);
 }
 
+/* The first forced_eject can wait for a write. Put the waiting picture
+ * straight on the current buffer before handing it to splash: starting a
+ * child alone does not mean it has drawn a frame. No more rows follow. */
+static void finish_live(void)
+{
+	char path[PATH_MAX + 32];
+
+	if (!live.on || still > 0) return;
+	snprintf(path, sizeof path, "%s/finishing.raw", frames);
+	if (at_load(path, live.l.w, live.l.h, DEV_TURNED, live.page))
+		panel_update(live.page, 0, 0, live.l.w, live.l.h);
+}
+
 /* The live page down: whatever splash put up since is on glass */
 static void live_stop(void)
 {
@@ -571,7 +587,8 @@ static bool card_off(void)
 static void card_on(void)
 {
 	/* datapart's own start: checked first when the computer left it dirty */
-	if (system("/etc/init.d/datapart start > /dev/null 2>&1")) say("usbdrive: the card did not mount again\n", NULL);
+	if (system("/etc/init.d/datapart start > /dev/null 2>&1") || !mounted())
+		say("usbdrive: the card did not mount again\n", NULL);
 }
 
 /* Whether `dev` or a partition of it is mounted; true when /proc/mounts
@@ -585,6 +602,27 @@ static bool dev_mounted(const char *dev)
 	while (f && !on && fgets(line, sizeof line, f)) on = sc_mounted(line, dev);
 	if (f) fclose(f);
 	return on;
+}
+
+/* Whether the kernel still has a file system on `dev`. This process's list
+ * of mounts does not say so of one mounted in another mount namespace, nor
+ * of one let go with MNT_DETACH that something still uses; an exclusive open
+ * does: a mount holds its device that way, so the open is refused (EBUSY)
+ * until the last one is gone. Any other error is a device that cannot be
+ * told free: taken, so not exported. */
+static bool dev_taken(const char *dev)
+{
+	int fd = open(dev, O_RDONLY | O_EXCL | O_CLOEXEC);
+
+	if (fd < 0) {
+		char why[96];
+
+		snprintf(why, sizeof why, "%s: %s", dev, strerror(errno));
+		say("usbdrive: not free: %s\n", why);
+		return true;
+	}
+	close(fd);
+	return false;
 }
 
 /* The second card for lun.1, on a handheld with a second card slot: held
@@ -611,7 +649,7 @@ static void second_hold(void)
 		say("usbdrive: the second card was held with no device to give: the system card alone\n", NULL);
 		return;
 	}
-	if (!drv_may_export(dev_mounted(card2_file), 0)) {
+	if (!drv_may_export(dev_mounted(card2_file), 0, dev_taken(card2_file))) {
 		say("usbdrive: %s is still mounted: the system card alone\n", card2_file);
 		return;
 	}
@@ -762,7 +800,7 @@ static int power_open(void)
 
 		snprintf(path, sizeof path, "/dev/input/event%d", i);
 		if ((fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0) continue;
-		if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys) >= 0 && (keys[KEY_POWER / 8] & (1 << (KEY_POWER % 8)))) {
+		if (evown_fd(fd) && ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys) >= 0 && (keys[KEY_POWER / 8] & (1 << (KEY_POWER % 8)))) {
 			ioctl(fd, EVIOCGRAB, 1);
 			return fd;
 		}
@@ -783,17 +821,22 @@ static bool power_pressed(int fd)
 
 /* The joypad (A, B, FUNCTION) and the volume keys, read but not grabbed:
  * nothing else reads them while ZyperOS is away */
+static bool input_has(int fd, int code)
+{
+	unsigned char keys[KEY_MAX / 8 + 1] = { 0 };
+
+	return fd >= 0 && ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys) >= 0 && (keys[code / 8] & (1 << (code % 8)));
+}
+
 static int input_with(int code)
 {
 	for (int i = 0; i < 32; i++) {
 		char path[32];
-		unsigned char keys[KEY_MAX / 8 + 1] = { 0 };
 		int fd;
 
 		snprintf(path, sizeof path, "/dev/input/event%d", i);
 		if ((fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0) continue;
-		if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys) >= 0 && (keys[code / 8] & (1 << (code % 8))))
-			return fd;
+		if (evown_fd(fd) && input_has(fd, code)) return fd;
 		close(fd);
 	}
 	return -1;
@@ -863,6 +906,58 @@ static void back_to_zyperos(const char *launch)
 	_exit(1);
 }
 
+static void power_off(void)
+{
+	if (still > 0) { kill(still, SIGTERM); waitpid(still, NULL, 0); }
+	execl("/sbin/poweroff", "poweroff", (char *)NULL);
+	_exit(1);
+}
+
+/* A drive that would not let its card go: the computer may still write it,
+ * so it is not mounted here, and without it there is no ZyperOS to go back
+ * to. The page says to take the cable out and press POWER; the power-off
+ * closes the drive, and the next start checks and mounts the card. The port
+ * stays held: it is no host while the gadget may still be bound. */
+static void held(void)
+{
+	char p[PATH_MAX + 32];
+	int fd = power_open();
+
+	say("usbdrive: a drive still has its card open: not mounted here, off with POWER\n", NULL);
+	/* A ZyperOS from before this page left none */
+	snprintf(p, sizeof p, "%s/held.raw", frames);
+	show(access(p, R_OK) ? "failed.raw" : "held.raw");
+	while (!power_pressed(fd)) {
+		struct pollfd pf = { fd, POLLIN, 0 };
+
+		poll(&pf, 1, -1);
+	}
+	say("usbdrive: POWER\n", NULL);
+	power_off();
+}
+
+/* The one way back to ZyperOS: the cards mounted again only when no drive
+ * has one open (luns.h's luns_free), whatever ended the export or refused
+ * it. Two that write one exFAT at once wreck it. */
+static void card_home(const char *launch)
+{
+	if (!luns_free(GADGET)) held();
+	port_let_go();
+	if (!mounted()) card_on();
+	second_release();
+	back_to_zyperos(launch);
+}
+
+/* Nothing was shared: said for a moment, then back */
+static void not_shared(const char *launch)
+{
+	if (luns_free(GADGET)) {
+		show("failed.raw");
+		sleep(5);
+	}
+	card_home(launch);
+}
+
 int main(int argc, char **argv)
 {
 	drv_wait w = { 0 };
@@ -883,22 +978,16 @@ int main(int argc, char **argv)
 	show("finishing.raw");
 	port_hold();
 	say("usbdrive: the card for the computer: freeing it\n", NULL);
-	/* Fail closed: not exported unless unmounted and nothing holds it */
-	if (!card_off() || !drv_may_export(mounted(), holders(0))) {
+	/* Fail closed: not exported unless unmounted, nothing holds it and the
+	 * kernel has no file system on it */
+	if (!card_off() || !drv_may_export(mounted(), holders(0), dev_taken(PART))) {
 		say("usbdrive: the card is still in use: not exported\n", NULL);
-		show("failed.raw");
-		sleep(5);
-		if (!mounted()) card_on();
-		back_to_zyperos(argv[2]);
+		not_shared(argv[2]);
 	}
 	second_hold();
 	if (!export_on()) {
 		export_off();
-		show("failed.raw");
-		sleep(5);
-		card_on();
-		second_release();
-		back_to_zyperos(argv[2]);
+		not_shared(argv[2]);
 	}
 	say(luns > 1 ? "usbdrive: both cards are the computer's\n" : "usbdrive: the card is the computer's\n", NULL);
 	/* ZyperOS's page for two drives names both */
@@ -922,13 +1011,10 @@ int main(int argc, char **argv)
 	bright_start();
 	pfd = power_open();
 	pad = input_with(DEV_KEY_A);
-#ifdef USBDRIVE_BRICK
-	/* The Brick's volume keys are its gamepad's (brick-pad): a second
+	/* The volume keys are a device of their own (the Pixel 2's, the Smart
+	 * Pro's LRADC) or the gamepad's (the Brick's brick-pad), where a second
 	 * reader of the same device would see each press twice */
-	vol = -1;
-#else
-	vol = input_with(KEY_VOLUMEUP);
-#endif
+	vol = input_has(pad, KEY_VOLUMEUP) ? -1 : input_with(KEY_VOLUMEUP);
 	keys.level = bri.on ? bri.b.level : 0;
 	keys.max = bri.on ? bri.b.rungs - 1 : 0;
 	while (end == DRV_STAY) {
@@ -962,10 +1048,6 @@ int main(int argc, char **argv)
 				show(connected);
 			}
 		} else if (act == DRV_A_EJECT) {
-			/* Each drive's medium taken away, as a computer sees a card
-			 * pulled from its reader: it lets go of them, then the export
-			 * ends as an eject */
-			luns_eject(GADGET, luns);
 			end = DRV_PIXEL;
 			break;
 		}
@@ -994,29 +1076,29 @@ int main(int argc, char **argv)
 	/* The side lights back to the battery at once */
 	if (live.d.lit) gauge_say("move 0 0");
 	say(end == DRV_EJECTED ? "usbdrive: ejected by the computer\n"
-	    : end == DRV_PIXEL ? "usbdrive: ejected on the handheld\n"
+	    : end == DRV_PIXEL ? "usbdrive: eject requested on the handheld\n"
 	    : end == DRV_UNPLUGGED ? "usbdrive: the cable came out\n"
 	    : end == DRV_SUSPENDED ? "usbdrive: the computer let the bus go: the cable came out, or it went to sleep\n"
 	    : end == DRV_POWER ? "usbdrive: POWER\n" : "usbdrive: no computer took it\n", NULL);
+	if (end == DRV_PIXEL) finish_live();
 	show("finishing.raw");
+	/* A request, not proof of release. Even if a drive refuses it,
+	 * export_off, sync and card_home's ownership check still apply. */
+	if (end == DRV_PIXEL) luns_eject(GADGET, luns);
 	/* splash has the display now; the live page's buffer can go */
 	usleep(100000);
 	live_stop();
 	export_off();
 	sync();
-	/* Unbound: the port can be a host again (the link off first, then the
-	 * hold, as File Transfer's close does) */
-	port_let_go();
 	if (pfd >= 0) { ioctl(pfd, EVIOCGRAB, 0); close(pfd); }
 	if (pad >= 0) close(pad);
 	if (vol >= 0) close(vol);
+	/* Unbound: the port can be a host again (the link off first, then the
+	 * hold, as File Transfer's close does) */
 	if (end == DRV_POWER) {
-		if (still > 0) { kill(still, SIGTERM); waitpid(still, NULL, 0); }
-		execl("/sbin/poweroff", "poweroff", (char *)NULL);
-		return 1;
+		port_let_go();
+		power_off();
 	}
-	card_on();
-	second_release();
-	back_to_zyperos(argv[2]);
+	card_home(argv[2]);
 	return 0;
 }

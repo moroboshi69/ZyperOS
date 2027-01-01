@@ -55,6 +55,10 @@ BR2_PACKAGE_SDL2_OPENGLES=y
 BR2_PACKAGE_SDL2_IMAGE=y
 BR2_PACKAGE_SDL2_MIXER=y
 BR2_PACKAGE_SDL2_TTF=y
+# The armhf builds use these directly, including on gl32. The libraries
+# from the main image only serve aarch64 processes.
+BR2_PACKAGE_SDL2_GFX=y
+BR2_PACKAGE_SDL2_NET=y
 BR2_PACKAGE_LIBPULSE=y
 BR2_PACKAGE_OPENAL=y
 BR2_PACKAGE_LIBVORBIS=y

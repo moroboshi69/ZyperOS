@@ -146,6 +146,27 @@ static void check_setting(const char *dir)
 	CHECK(!devmode_wifi(d), "SSH over Wi-Fi turned on with Developer Mode off");
 	devmode_set(d, true);
 	CHECK(!devmode_wifi(d), "a choice made while locked came back with the unlock");
+	/* SSH over the cable: on with Developer Mode where the port is a
+	 * device already, until it is turned off, which is kept; and off takes
+	 * the R36S's kept port with it, on any handheld */
+	CHECK(devmode_cable(d), "Developer Mode on, and no SSH over the cable");
+	devmode_set_usb(d, true);
+	devmode_set_cable(d, false);
+	CHECK(!devmode_cable(d), "SSH over the cable off was not kept");
+	CHECK(!devmode_usb(d), "SSH over the cable off left the port kept for it");
+	db_shutdown();
+	if (!db_init(dev, lib, NULL)) { printf("no database\n"); failures++; return; }
+	d = db_dev();
+	CHECK(!devmode_cable(d), "SSH over the cable off did not survive a restart");
+	devmode_set_cable(d, true);
+	CHECK(devmode_cable(d), "SSH over the cable on was not kept");
+	CHECK(!devmode_usb(d), "SSH over the cable on keeps a port that is a host by default");
+	devmode_set_cable(d, false);
+	devmode_set(d, false);
+	CHECK(!devmode_cable(d), "SSH over the cable with Developer Mode off");
+	devmode_set(d, true);
+	CHECK(devmode_cable(d), "the next unlock came back with SSH over the cable off");
+	CHECK(!devmode_cable(NULL), "no database reads as SSH over the cable on");
 	devmode_set(d, false);
 	CHECK(!devmode_wifi(NULL), "no database reads as SSH over Wi-Fi on");
 	db_shutdown();

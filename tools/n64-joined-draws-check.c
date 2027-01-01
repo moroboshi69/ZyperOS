@@ -147,6 +147,85 @@ void compile_shader(void) { }
 #define NEWPROG bgl_CreateProgram
 #endif
 
+#ifndef ORIG
+/* An image supplied to a new name must survive reuse of its source buffer.
+ * Check both texture units, deletion, name reuse and a context reset. */
+static unsigned uploads;
+static unsigned char seen[NTEX];
+void glTexImage2D(GLenum target, GLint level, GLint internal, GLsizei w, GLsizei h,
+                  GLint border, GLenum format, GLenum type, const void *data)
+{
+   if (G.unit < 0 || G.unit > 1 || G.tex[G.unit] >= NTEX || !data ||
+       target != GL_TEXTURE_2D || level || border || w != 32 || h != 32 ||
+       internal != GL_RGBA || format != GL_RGBA || type != GL_UNSIGNED_BYTE)
+      abort();
+   seen[G.tex[G.unit]] = ((const unsigned char *)data)[4095];
+   uploads++;
+}
+
+static int check_images(int joined)
+{
+   static unsigned char scratch[4096];
+   static VERTEX v[4];
+   GLuint t[332];
+   unsigned i;
+
+   GENTEX(332, t);
+   for (i = 0; i < 332; i++)
+   {
+      memset(scratch, 1 + i % 250, sizeof scratch);
+      P(ActiveTexture)(GL_TEXTURE0);
+      P(BindTexture)(GL_TEXTURE_2D, t[i]);
+      if (!bgl_hold_image(t[i], GL_RGBA, 32, 32, GL_RGBA, GL_UNSIGNED_BYTE, scratch))
+      {
+         SYNC();
+         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 32, 32, 0, GL_RGBA, GL_UNSIGNED_BYTE, scratch);
+      }
+   }
+   memset(scratch, 0, sizeof scratch);
+   if (uploads != (joined ? 0 : 332)) return 1;
+   P(BindTexture)(GL_TEXTURE_2D, t[0]);
+   P(ActiveTexture)(GL_TEXTURE1);
+   P(BindTexture)(GL_TEXTURE_2D, t[331]);
+   grDrawVertexArrayContiguous(GR_TRIANGLE_STRIP, 4, v);
+   vbo_disable();
+   if (uploads != (joined ? 2 : 332) || seen[t[0]] != 1 ||
+       seen[t[331]] != 82 || G.unit != 1) return 1;
+   if (!joined) return 0;
+
+   /* Reuse the name of an image we discarded before drawing. */
+   GLuint old = t[4];
+   DELTEX(1, &old);
+   GENTEX(1, &t[4]);
+   if (old != t[4]) return 1;
+   P(ActiveTexture)(GL_TEXTURE0);
+   P(BindTexture)(GL_TEXTURE_2D, t[4]);
+   grDrawVertexArrayContiguous(GR_TRIANGLE_STRIP, 4, v);
+   vbo_disable();
+   if (uploads != 2) return 1;
+   scratch[4095] = 233;
+   if (!bgl_hold_image(t[4], GL_RGBA, 32, 32, GL_RGBA, GL_UNSIGNED_BYTE, scratch)) return 1;
+   P(BindTexture)(GL_TEXTURE_2D, t[4]);
+   grDrawVertexArrayContiguous(GR_TRIANGLE_STRIP, 4, v);
+   vbo_disable();
+   if (uploads != 3 || seen[t[4]] != 233) return 1;
+
+   /* Unsupported inputs fall back to the immediate upload. */
+   if (bgl_hold_image(0, GL_RGBA, 32, 32, GL_RGBA, GL_UNSIGNED_BYTE, scratch) ||
+       bgl_hold_image(20000, GL_RGBA, 32, 32, GL_RGBA, GL_UNSIGNED_BYTE, scratch) ||
+       bgl_hold_image(t[6], GL_RGBA, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, scratch) ||
+       bgl_hold_image(t[6], GL_RGBA, 32, 32, GL_RGBA, GL_UNSIGNED_BYTE, NULL)) return 1;
+   free_geometry();
+   init_geometry();
+   P(ActiveTexture)(GL_TEXTURE0);
+   P(BindTexture)(GL_TEXTURE_2D, t[7]);
+   grDrawVertexArrayContiguous(GR_TRIANGLE_STRIP, 4, v);
+   vbo_disable();
+   free_geometry();
+   return uploads != 3;
+}
+#endif
+
 static uint32_t rs = 1;
 static uint32_t rnd(void) { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return rs; }
 static unsigned pick(unsigned n) { return rnd() % n; }
@@ -165,6 +244,9 @@ int main(int argc, char **argv)
    (void)late_open;
    P(Viewport)(0, 0, 320, 240);
    init_geometry();
+#ifndef ORIG
+   if (getenv("N64_CHECK_IMAGES")) return check_images(atoi(getenv("N64_CHECK_IMAGES")));
+#endif
    /* The original joins its very first 3-vertex polygons to the fan that
     * follows them (its buffer starts as a triangle list and draws all of it
     * as that fan). One fan first puts it past that, in both builds. */

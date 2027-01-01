@@ -1,6 +1,6 @@
 /* The developer docs' look, for every page mk/docs.py writes under /docs/.
- * It is the site's own (site/blog.css, site/header.css): Beard for a visitor
- * in light mode, Salt & Pepper in dark mode, Lexend, and DESIGN.md's corners
+ * It is the site's own (site/blog.css, site/header.css): Light for a visitor
+ * in light mode, Dark in dark mode, Lexend, and DESIGN.md's corners
  * (card 22, panel 28, row 14, chip 8) and its 80 ms press on the quintic
  * ease-out. The two token blocks are site/blog.css's, value for value, with
  * four of the design's that blog.css does not have (light, favorite, warning
@@ -9,7 +9,7 @@
  * colored with tokens too: accent-ink, light, favorite and text-dim.
  * The header's own styles, and Lexend, come with the header (header.css). */
 
-/* Beard */
+/* Light */
 :root {
   --ground: #e6e4da; --surface: #f5f4ee; --raised: #d9d7cc; --edge: #c9c7bc; --track: #cfcdc2;
   --text: #1a1c1a; --text-soft: #3d403e; --text-dim: #5a5d5a;
@@ -23,7 +23,7 @@
   --bar: 57px;
   color-scheme: light;
 }
-/* Salt & Pepper */
+/* Dark */
 @media (prefers-color-scheme: dark) {
   :root {
     --ground: #111310; --surface: #1d201e; --raised: #303433; --edge: #3a3e3c; --track: #3f4341;
@@ -145,6 +145,8 @@ h1 { margin: 0; font: 600 40px/1.12 var(--font); text-wrap: balance; }
 code { font: 400 .87em/1.4 var(--mono); padding: 2px 6px; border-radius: 6px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--edge); overflow-wrap: anywhere; }
 /* A short command or name stays on one line */
 code.nb { white-space: nowrap; overflow-wrap: normal; }
+td code, td code.nb { overflow-wrap: break-word; }	/* a short name keeps its column as wide as itself */
+.table-wrap.wide td code { white-space: nowrap; overflow-wrap: normal; }	/* a handheld's --as name is one word */
 a.codelink { text-decoration: none; }
 a.codelink code { color: var(--accent-ink); }
 a.codelink:hover code { box-shadow: inset 0 0 0 2px var(--accent-ink); }
@@ -323,6 +325,12 @@ figcaption { font-size: 14.5px; color: var(--text-dim); line-height: 1.45; max-w
 .diagram { padding: 22px 24px 12px; border-radius: 22px; box-shadow: inset 0 0 0 2px var(--edge); }
 .diagram > h3 { margin: 0; font: 600 18px/1.3 var(--font); }
 .diagram > .dia-sub { margin-top: 2px; font-size: 14.5px; color: var(--text-dim); max-width: none; }
+
+/* A color token's own color, beside its value */
+.swatch { display: inline-block; width: 14px; height: 14px; margin-right: 8px; border-radius: 4px; box-shadow: 0 0 0 2px var(--edge); vertical-align: -2px; }
+.table-wrap.wide table { min-width: 760px; }
+.table-wrap.tokens td:nth-child(2) { white-space: nowrap; }
+.table-wrap.tokens td:nth-child(2) code { overflow-wrap: normal; }
 
 /* ---- The filter over the table of checks ---- */
 .filter { display: flex; align-items: center; gap: 16px; max-width: none !important; }

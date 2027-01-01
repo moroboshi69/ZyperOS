@@ -26,6 +26,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+import scratch
+
+scratch.programs()             # those it starts end with it
+
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / 'build-native/zyperos'
 fails = []
@@ -85,28 +89,12 @@ def run(desk, tmp, card):
             ok = (waited(lambda: dsock.exists() or p.poll() is not None, 'the launcher up') and dsock.exists() and
                   waited(lambda: 'Open games' in w.drawn(), 'the home drawn'))
             if ok:
-                w.press('select')
-                ok = waited(lambda: 'MP4 / Library' in w.drawn(), 'SELECT: MP4 opens on its Library')
+                ok = walk.to_mp4_category(dsock, 'Music')
+                check(ok, 'SELECT, A on the song: MP4 Home, then Music')
             if ok:
-                w.press('down')        # no song plays: Playlists, then Artists
-                ok = waited(lambda: front()[1] == 'Artists', 'DOWN: Artists')
-            if ok:
-                w.press('a')
-                ok = waited(lambda: 'Music / Artists' in w.drawn(), 'A on Artists: the artists')
-            if ok:
-                w.press('a')
-                ok = waited(lambda: 'All Songs' in w.drawn(), 'A on an artist: its page, All Songs first')
-            if ok:
-                # All Songs, then its albums by name: First Light. The album's
-                # first song has its name too, so the page is known by its
-                # heading: read by the name alone, the artist's page was taken
-                # for the album's when the launcher drew late
-                w.press('down')
-                ok = waited(lambda: front()[1] == 'First Light', 'DOWN: First Light')
-            if ok:
-                artist = front()[0]
-                w.press('a')
-                ok = waited(lambda: front()[0] not in ('', artist) and front()[1] == 'First Light', 'A on its first album: the album\'s page, on its first song')
+                ok = (quit_check.demo_album(w) and
+                      waited(lambda: front() == ('Demo Library / First Light', 'First Light'),
+                             'A on the first album: First Light selected'))
             check(ok, 'an album\'s page is in front, the cursor on a song')
             page = front()
 

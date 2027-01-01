@@ -4,19 +4,21 @@
 11.92): desk mode in SDL's dummy window, as check-mp4quit runs it, on the
 README's media card against check-pico8-mp4's stand-in daemon.
 
-SELECT opens MP4 on its Library; Artists opens the artists, an artist its
+Quick Settings opens MP4 Home. Music opens Albums. Down opens the library.
+Artists selects the Artists tab. An artist opens its
 page (All Songs, then its albums), an album its songs. All Songs has the
 cover of the song under the cursor. A on a song plays the
 album from it and opens Now Playing; Up there opens Lyrics, the song's words
 from the .lrc file beside it, and Down goes back; B goes back to the album. X on another
 song opens its details, and Play Next puts it after the song playing: SELECT
-opens Now Playing from the page, R1 there plays the song put next, and R1
+is Quick Settings on the page, whose song is Now Playing, R1 there plays the song put next, and R1
 again the song that was next before. X there opens the song's details, whose
-Sleep Timer A turns from Off to End of Song. Down on Now Playing opens Up Next;
-SELECT there, and on Now Playing, closes that screen alone
-(back to the album's page, not out of MP4). Search in the Library takes words on
+Sleep Timer A turns from Off to End of Song. SELECT on Now Playing is Quick
+Settings too, and B on it Now Playing again. Down on Now Playing opens Up Next;
+the sheet's song there is the tape under it, and B closes Now Playing back to
+the album's page. Search in the Library takes words on
 the keyboard and lists the songs they find. MENU on a page is MP4's menu,
-whatever system SELECT was pressed on. Y on a song makes it a favorite,
+whatever system SELECT was pressed on. Favorite in a song's Details marks it,
 written to Music/Playlists/Favorites.m3u8 as a line a computer's player
 reads, and Playlists lists the favorites with that song. B from page to page
 leaves MP4 to the home. A favorite moved up in the favorites keeps its place
@@ -69,16 +71,16 @@ CEILING = walk.CEILING
 FOOT = quit_check.FOOT
 NAME_ASKED = 'Playlist Name'                          # mp4.pl_name, the keyboard's title
 NAME_BAD = 'That name cannot be used. Try another.'   # res/strings/mp4.txt, mp4.pl_name_bad
-LIBRARY = 'MP4 / Library'                             # the headings of MP4's pages, as `state` says them
+LIBRARY = 'MP4 / Music'                             # the headings of MP4's pages, as `state` says them
 NOW = 'Now Playing'
 UP_NEXT = 'Now Playing / Up Next'
 LISTS = 'Music / Playlists'
 WHOLE = ['Go to Album']   # mp4.more_album: the last row of a song's Details on a page
 # A song another process counted in the record of plays (src/mp4plays.h): one this walk never plays
 OTHER_PLAY = 'Music/Demo Library/Night Drive/02 Open Road.mp3'
-# The middle of the cover at an album page's left, in a shot's pixels (DESIGN.md's music-cover, 320 units
-# under the shelf's line): columns and rows inside it, whatever its corners
-COVER = (60, 190, 150, 280)
+# Inside the left edge of the 356-unit cover, clear of its rounded corners
+# and the centered cassette drawn while the worker reads the real picture.
+COVER = (60, 95, 150, 280)
 
 
 def run(desk, tmp, card):
@@ -222,18 +224,16 @@ def run(desk, tmp, card):
                   dsock.exists() and waited(lambda: drawn('Open games'), 'the home drawn') and
                   waited(on_screen('home'), 'the home on the screen'))
             if ok:
-                key('select')
-                ok = waited(lambda: drawn('MP4 / Library'), 'SELECT: MP4 opens on its Library')
-            check(ok, 'SELECT from the home opens the Library')
+                ok = (walk.to_mp4_category(dsock, 'Music') and
+                      waited(lambda: front(LIBRARY, 'Playlists'), 'Down on Albums: the Music library'))
+            check(ok, "SELECT, and A on the song's tile, open MP4, then Music")
             if ok:
                 # No song plays: the rows are Playlists, then Artists
                 ok = to('down', 'Down: Artists', LIBRARY, 'Artists')
             if ok:
-                key('a')
-                ok = waited(lambda: drawn('Music / Artists'), 'A on Artists: the artists')
+                ok = to('a', 'A on Artists: the Artists tab', 'MP4 / Music / Artists', 'Demo Library')
             if ok:
-                key('a')
-                ok = waited(lambda: drawn('All Songs'), 'A on an artist: its page, All Songs first')
+                ok = to('a', 'A on an artist: its page, All Songs first', 'Artists / Demo Library', 'All Songs')
             check(ok, 'Artists, then an artist: All Songs and its albums')
             if ok:
                 # All Songs is three albums' songs, three each: the cover is the album of the song under the
@@ -307,8 +307,23 @@ def run(desk, tmp, card):
             if ok:
                 ok = waited(lambda: front(album, 'Home Again') and foot_of('album')(), 'the album\'s page under its details again')
             if ok:
-                ok = to('select', 'SELECT: Now Playing over the page', NOW)
-            check(ok, 'SELECT opens Now Playing from a page')
+                ok = to('select', 'SELECT on the page: Quick Settings', walk.SHEET)
+            if ok:
+                ok = to('b', 'B on it: the page again', album, 'Home Again')
+            check(ok, 'SELECT on a page of MP4\'s is Quick Settings, and B the page again')
+            if ok:
+                ok = walk.to_mp4(dsock) and waited(lambda: front(NOW), 'SELECT, A on the song: Now Playing')
+            check(ok, 'its song opens Now Playing from the page')
+            if ok:
+                ok = (to('b', 'B: the page again', album, 'Home Again') and
+                      to('x', 'X: the song\'s details', 'Home Again') and
+                      walk.to_mp4(dsock) and waited(lambda: front(NOW), 'SELECT over the details, A on the song'))
+            check(ok, 'and from a song\'s details, which close')
+            if ok:
+                ok = to('select', 'SELECT on Now Playing: Quick Settings', walk.SHEET)
+            if ok:
+                ok = to('b', 'B on it: Now Playing again', NOW)
+            check(ok, 'SELECT on Now Playing is Quick Settings, and B Now Playing again')
             if ok:
                 key('r1')
                 ok = waited(played(2, '03 Home Again.mp3'), 'R1: the song put next plays')
@@ -355,12 +370,13 @@ def run(desk, tmp, card):
                 ok = waited(lambda: drawn('Removed from Up Next') and front(UP_NEXT), 'A on its first row: said so')
             check(ok, 'X on Up Next opens the song\'s details, and Remove from Up Next takes it out')
             if ok:
-                ok = (to('select', 'SELECT on Up Next: Now Playing', NOW) and
-                      to('select', 'SELECT on Now Playing: the album\'s page, MP4 still open', album) and
-                      waited(foot_of('album'), 'the album\'s page as it was'))
-            check(ok, 'SELECT on Up Next and on Now Playing closes that screen alone')
+                ok = walk.to_mp4(dsock) and waited(lambda: front(NOW), 'SELECT, A on the song: back to the tape')
             if ok:
-                # Y on the page's song (the third, where the cursor was left): a favorite,
+                ok = (to('b', 'B: the album\'s page, MP4 still open', album) and
+                      waited(foot_of('album'), 'the album\'s page as it was'))
+            check(ok, 'the sheet\'s song on Up Next is the tape under it, one Now Playing and no second')
+            if ok:
+                # Favorite in the third song's Details, where the cursor was left,
                 # kept as a playlist a computer reads
                 key('x')
                 ok = (waited(lambda: desk_walk.at(focus='Play Next'), 'X on the page\'s song: its Details') and
@@ -372,17 +388,16 @@ def run(desk, tmp, card):
                              '03 Home Again.mp3' in fav.read_text(), 'the favorite written to Favorites.m3u8'))
             check(ok, 'Favorite in a song\'s details makes it one, a line of Music/Playlists/Favorites.m3u8')
             if ok:
-                # The album, the artist, the artists: the Library. A song plays: Now Playing,
-                # Playlists, Artists (the cursor's row)
+                # Back returns to the Artists tab. Up opens the utility list
+                # with Playlists selected even when Now Playing is present.
                 ok = (waited(lambda: front(album), 'the album\'s page under the Details again') and
-                      waited(lambda: desk_walk.step('b', 'Artists / '), 'B: the artist') and
-                      to('b', 'B: the artists', 'Music / Artists') and
-                      to('b', 'B: the Library', LIBRARY, 'Artists') and
-                      to('up', 'Up: Playlists', LIBRARY, 'Playlists') and
+                      to('b', 'B: the artist', 'Artists / Demo Library', 'First Light') and
+                      to('b', 'B: the Artists tab', 'MP4 / Music / Artists', 'Demo Library') and
+                      to('up', 'Up: the Library', LIBRARY, 'Playlists') and
                       to('a', 'A on Playlists: the playlists', LISTS))
             if ok:
                 key('a')               # its first row, the favorites
-                ok = (waited(lambda: drawn('Playlists / Favorites'), 'A on Favorites: its page') and
+                ok = (waited(lambda: front('Playlists / Favorites', 'First Light'), 'A on Favorites: its page') and
                       waited(lambda: drawn('3 songs'), 'the favorites: the card\'s two and the new one') and
                       waited(on_screen('favs'), 'the favorites on the screen'))
             check(ok and fav_songs() == ['01 First Light.mp3', '02 Open Road.mp3', '03 Home Again.mp3'],
@@ -443,7 +458,9 @@ def run(desk, tmp, card):
                 ok = waited(lambda: desk_walk.at(NAME_ASKED) and cursor() == opens_on, 'after the message: the keyboard again')
             if ok:
                 key('menu')
-                ok = waited(lambda: desk_walk.at('Music / Playlists', 'New Playlist'), 'MENU on the keyboard: the playlists again')
+                # Named while the keyboard still goes down over it, and a press then is let go by
+                ok = (waited(lambda: desk_walk.at('Music / Playlists', 'New Playlist'), 'MENU on the keyboard: the playlists again') and
+                      waited(foot_of('lists'), 'the keyboard is gone'))
             check(ok, 'and asks for the name again, until MENU gives the playlist up')
             if ok:
                 ok = to('up', 'Up: Menu Music', LISTS, 'Menu Music')
@@ -457,7 +474,7 @@ def run(desk, tmp, card):
                 check(ok and sent and '/Menu Music/Tune A.mp3' in sent[-1],
                       'Playlists has Menu Music, which plays the Menu Music folder\'s songs in the player (Board 18)')
             if ok:
-                ok = (to('select', 'SELECT: Now Playing closes, the playlists', LISTS, 'Menu Music') and
+                ok = (to('b', 'B: Now Playing closes, the playlists', LISTS, 'Menu Music') and
                       waited(foot_of('lists'), 'the playlists as they were'))
             if ok:
                 # Road Trip, one of the card's own, the row over Menu Music: its second song moved
@@ -520,23 +537,38 @@ def run(desk, tmp, card):
                     ok = (to('b', 'B: the Library again', LIBRARY) and
                           waited(foot_of('library'), 'the Library as it was'))
             if ok:
-                # Search, the row over Shuffle All: Up from Playlists goes round to it. The keyboard
-                # opens on Q, and Q typed finds the songs of the album Quiet Hours
-                ok = (moved('up', 'Up to Search', 3) and
-                      waited(lambda: front(LIBRARY, 'Search'), 'Up from Playlists: round to Search') and
+                # B restores the Music category. Left wraps to Search.
+                ok = (to('b', 'B: the same Artists tab', 'MP4 / Music / Artists', 'Demo Library') and
+                      to('b', 'B: MP4 Home', 'MP4 / Library', 'Music') and
+                      to('left', 'Left to Search', 'MP4 / Library', 'Search') and
+                      waited(on_screen('search-tile'), 'the Search tile') and
                       to('a', 'A on Search: the keyboard', 'Search'))
             if ok:
                 key('a')
                 ok = waited(lambda: desk_walk.state().get('focus', '').lower() == 'q', 'A on the keyboard: Q typed')
             if ok:
                 key('start')
-                ok = waited(lambda: drawn('Music / Search'), 'START: what it found')
+                ok = waited(lambda: front('Music / Search') and drawn('Quiet Hours'), 'START: songs from Quiet Hours')
             check(ok and drawn('q'), 'Search in the Library finds songs by what is typed, their album\'s name too')
             keep('search')
             if ok:
-                ok = (to('b', 'B: the keyboard again, the words still in it', 'Search') and
-                      to('menu', 'MENU on the keyboard: the Library again', LIBRARY) and
-                      waited(foot_of('library'), 'the Library as it was'))
+                ok = to('b', 'B: the keyboard again, the words still in it', 'Search')
+            if ok:
+                for k in ('b', 'right', 'right', 'a', 'start'):   # Q taken out, E typed: in songs and in videos
+                    key(k)
+                ok = waited(lambda: front('Music / Search') and drawn('Songs') and drawn('e'),
+                            'E typed: a tab for songs, a tab for videos')
+                ok = ok and to('r1', 'R1: the videos', 'MP4 / Videos / Search', 'Sintel') and waited(
+                    on_screen('found-videos'), 'the videos on the screen')
+                keep('found-videos')
+                ok = ok and to('l1', 'L1: the songs', 'Music / Search') and waited(
+                    on_screen('found-songs'), 'the songs on the screen')
+                keep('found-songs')
+            check(ok, 'where Search finds songs and videos, L1 and R1 turn between them')
+            if ok:
+                ok = (to('b', 'B: the keyboard again', 'Search') and
+                      to('menu', 'MENU on the keyboard: MP4 Home', 'MP4 / Library', 'Search') and
+                      waited(foot_of('search-tile'), 'Search stays selected'))
             if ok:
                 key('b')
                 ok = waited(foot_of('home'), 'B from the Library: the home')
@@ -566,6 +598,10 @@ def main():
     try:
         card = tmp / 'card'
         rs.media_card(card)
+        # Use a different real cover on each album. Albums without art now
+        # share one cassette, which cannot prove that the selection followed.
+        for album, image in (('First Light', 'evening-mile'), ('Night Drive', 'orbit'), ('Quiet Hours', 'quiet-hours')):
+            shutil.copyfile(rs.MP4_ART / 'albums' / (image + '.jpg'), card / 'Music/Demo Library' / album / 'cover.jpg')
         desk.card_sounds(card)
         quit_check.no_song_popup(card)
         # The first song's words, as a computer's player keeps them: a line a time
@@ -592,7 +628,7 @@ def main():
         print(f'check-music-pages: {len(fails)} failed (logs and shots in {tmp})')
         return 1
     print('check-music-pages: the Library, an artist, an album, a song played, Lyrics, Play Next, the Sleep Timer, '
-          'Up Next, SELECT closing one screen, a favorite, the favorites\' order kept, the plays another process counted kept, Menu Music, MP4\'s menu on a page, Search, and B back to the home')
+          'Up Next, SELECT for Quick Settings on each, a favorite, the favorites\' order kept, the plays another process counted kept, Menu Music, MP4\'s menu on a page, Search, and B back to the home')
     return 0
 
 

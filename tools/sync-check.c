@@ -52,6 +52,7 @@
  *
  *   build-native/sync-check */
 #include "../src/syncconfl.h"
+#include "syncthin.h"
 #include "../src/atomic.h"
 #include "../src/syncbios.h"
 #include "../src/synccase.h"
@@ -66,6 +67,7 @@
 
 #include <arpa/inet.h>
 #include <dirent.h>
+#include <fnmatch.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -74,6 +76,20 @@
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/vfs.h>
+
+/* The kind of card this check says it is on (check_odd_second), in front of
+ * libc's own statfs */
+static long card_type;
+int statfs(const char *path, struct statfs *st)
+{
+	(void)path;
+	memset(st, 0, sizeof *st);
+	st->f_type = card_type;
+	return 0;
+}
+#endif
 
 static int failures, checks;
 
@@ -226,13 +242,13 @@ static void check_up_to_date(void)
 	syncstat_check(&st, two, 2, true, t);
 	CHECK(!st.up && st.last_done == t && !strcmp(st.away, "Den PC") && st.away_seen == t - 3 * 3600,
 	      "one not reached: not up to date, synced with the Brick now, Den PC kept by name");
-	syncstat_value(&st, SR_RUN, t, 60, v, sizeof v);
+	CHECK(!syncstat_value(&st, SR_RUN, t, 60, v, sizeof v), "no name in the words yet, and it says so");
 	CHECK(!strcmp(v, "Synced just now"), "the engine on a minute: Den PC not named yet (it may come), got %s", v);
-	syncstat_value(&st, SR_RUN, t + 120, SYNCSTAT_AWAY_S, v, sizeof v);
+	CHECK(syncstat_value(&st, SR_RUN, t + 120, SYNCSTAT_AWAY_S, v, sizeof v), "Den PC is in the words, and it says so");
 	snprintf(want, sizeof want, T(S_SYNC_VALUE_AWAY), "Den PC");
 	CHECK(!strcmp(v, want) && !strcmp(v, "Den PC: not seen"),
 	      "the engine on SYNCSTAT_AWAY_S: \"%s\", got \"%s\"", want, v);
-	syncstat_value(&st, SR_WAIT_BATTERY, t + 120, SYNCSTAT_AWAY_S, v, sizeof v);
+	CHECK(!syncstat_value(&st, SR_WAIT_BATTERY, t + 120, SYNCSTAT_AWAY_S, v, sizeof v), "a wait names nobody");
 	CHECK(!strcmp(v, "Battery low"), "a wait says the wait, got %s", v);
 	/* Away just under the line: not named; just over: named */
 	two[0].seen = t - SYNCSTAT_AWAY_S + 1;
@@ -559,6 +575,33 @@ static void check_groups(void)
 	syncgroups_merge(dbb, lb, all, dir, "BBBBBBB", "Brick 0C11", "brick", 4100, NULL, 0, NULL, NULL, &r);
 	CHECK(!db_has(lb, "coreopt.GB.mgba_gb_model") && r.changed[SG_GAMEOPTS] == 0,
 	      "the Brick, another model, never had it");
+	/* The rows of a moved game that is being looked for (src/gamern_ask.h)
+	 * are not told as taken away, nor written again under its old name */
+	db_aside(la, "a move", "cheats.NDS.Moss Knight.nds");
+	syncgroups_merge(da, la, all, dir, "AAAAAAA", "Pixel 2 7F2A", "pixel2", 4200, NULL, 0, NULL, NULL, &r);
+	CHECK(file_has(p1, "set\tgameopts\tL\tcheats.NDS.Moss Knight.nds\t1000\t1\t0,2"), "a cheat's row set aside is still on");
+	CHECK(!db_has(la, "cheats.NDS.Moss Knight.nds"), "and no new game of that name gets it");
+	syncgroups_merge(dbb, lb, all, dir, "BBBBBBB", "Brick 0C11", "brick", 4300, NULL, 0, NULL, NULL, &r);
+	CHECK(db_has(lb, "cheats.NDS.Moss Knight.nds"), "and on the Brick too");
+	db_set_str(lb, "cheats.NDS.Moss Knight.nds", "1");
+	syncgroups_merge(dbb, lb, all, dir, "BBBBBBB", "Brick 0C11", "brick", 4400, NULL, 0, NULL, NULL, &r);
+	syncgroups_merge(da, la, all, dir, "AAAAAAA", "Pixel 2 7F2A", "pixel2", 4500, NULL, 0, NULL, NULL, &r);
+	db_get_str(la, "cheats.NDS.Moss Knight.nds", v, sizeof v, "");
+	CHECK(!strcmp(v, "1"), "the Brick's newer word is taken, got %s", v);
+	CHECK(db_aside_back(la, "a move", "cheats.NDS.Moss Knight.nds", "cheats.NDS.Moss.nds"), "the game is found");
+	db_get_str(la, "cheats.NDS.Moss Knight.nds", v, sizeof v, "");
+	CHECK(!strcmp(v, "1"), "and the newer word stays, got %s", v);
+	/* A row that a rename left under the old name (DB_LEFT_ROW) is that
+	 * rename's until another handheld chooses something else there */
+	db_set_str(la, DB_LEFT_ROW "cheats.NDS.Moss Knight.nds", "1");
+	syncgroups_merge(da, la, all, dir, "AAAAAAA", "Pixel 2 7F2A", "pixel2", 4600, NULL, 0, NULL, NULL, &r);
+	CHECK(db_has(la, DB_LEFT_ROW "cheats.NDS.Moss Knight.nds"), "nothing new from the others, and the mark stays");
+	db_set_str(lb, "cheats.NDS.Moss Knight.nds", "2");
+	syncgroups_merge(dbb, lb, all, dir, "BBBBBBB", "Brick 0C11", "brick", 4700, NULL, 0, NULL, NULL, &r);
+	syncgroups_merge(da, la, all, dir, "AAAAAAA", "Pixel 2 7F2A", "pixel2", 4800, NULL, 0, NULL, NULL, &r);
+	db_get_str(la, "cheats.NDS.Moss Knight.nds", v, sizeof v, "");
+	CHECK(!strcmp(v, "2"), "the Brick's newer cheats are taken, got %s", v);
+	CHECK(!db_has(la, DB_LEFT_ROW "cheats.NDS.Moss Knight.nds"), "and they are the Brick's: the rename's mark is gone");
 
 	/* Accounts and networks, their own folder, with their group on on both */
 	{
@@ -624,20 +667,26 @@ static void check_folders(void)
 		      strstr(json, "\"ignorePerms\":true") && strstr(json, "\"modTimeWindowS\":2") &&
 		      strstr(json, "{\"deviceID\":\"P56IOI7"), "Staggered for 30 days, exFAT's rules, shared: %s", json);
 		CHECK(syncfolders_ignores_json(&f[0], NULL, json, sizeof json) && strstr(json, "\"/library.db\"") &&
-		      strstr(json, "\"*.undo.state\"") && strstr(json, "\"*.state.tmp\",\"*.bmp.tmp\"") && strstr(json, SYNCFOLDERS_IGNORE_TMP) &&
-		      strstr(json, "\".*.zyperos-kept*\"") && strstr(json, "\".files-part-*\""), "the states' ignores: %s", json);
+		      strstr(json, "\"*.undo.state\"") && strstr(json, "\"(?i)*.jar.*.state*\"") && strstr(json, "\"(?i)*.kjx.*.state*\"") &&
+		      strstr(json, "\"(?i)*.sh.*.state*\"") && strstr(json, "\"(?i)*.sh.*.png*\"") &&
+		      strstr(json, "\"*.undo.png\",\"*.undo.bmp\"") &&
+		      strstr(json, "\"*.state.tmp\",\"*.png.tmp\",\"*.bmp.tmp\",\"*.rew.tmp\"") && strstr(json, SYNCFOLDERS_IGNORE_TMP) &&
+		      strstr(json, "\".*.zyperos-kept*\"") && strstr(json, "\".files-part-*\"") &&
+		      strstr(json, "\"FILE*.CHK\""), "the states' ignores: %s", json);
 		CHECK(syncfolders_ignores_json(&(sync_folder){ "zyperos-cheats", "C", "/x", SG_GAMEOPTS }, NULL, json, sizeof json) &&
-		      strstr(json, "\".files-part-*\""), "the cheats' ignores: %s", json);
+		      strstr(json, "\".files-part-*\"") && strstr(json, "\"FILE*.CHK\""), "the cheats' ignores: %s", json);
 		/* A kept name (src/leftover.h) stays on its own card: a delete sent
 		 * back for it would be the delete of one of two names on one data */
 		CHECK(syncfolders_ignores_json(&(sync_folder){ "zyperos-saves-x", "S", "/x", SG_SAVES }, NULL, json, sizeof json) &&
-		      strstr(json, "\".*.zyperos-kept*\""), "the saves' ignores: %s", json);
+		      strstr(json, "\".*.zyperos-kept*\"") && strstr(json, "\"*.zynew\"") && strstr(json, "\"*.zytmp\""), "the saves' ignores: %s", json);
+		CHECK(!fnmatch(".*.zyperos-kept*", ".1.zyperos-kept", 0) && !fnmatch(".*.zyperos-kept*", ".9.zyperos-kept", 0) &&
+		      fnmatch(".*.zyperos-kept*", "1.zyperos-kept.srm", 0), "and the numbered kept names are among them");
 	}
 	/* The PSP's shader caches: this handheld's own, never sent. A card that
 	 * synced before the line was there gets it, its owner's lines kept */
 	{
-#define SAVES_LINES "\"*.zyperos-new\",\"*.srm.unread*\",\"*.srm.tmp\",\"*.rtc.tmp\",\".*.zyperos-kept*\",\".files-part-*\""
-		static const char SAVES_TEXT[] = "*.zyperos-new\n*.srm.unread*\n*.srm.tmp\n*.rtc.tmp\n.*.zyperos-kept*\n.files-part-*\n";
+#define SAVES_LINES "\"*.zyperos-new\",\"*.srm.unread*\",\"*.srm.tmp\",\"*.rtc.tmp\",\"*.disc\",\"*.disc.tmp\",\"*.zynew\",\"*.zytmp\",\".*.zyperos-kept*\",\".files-part-*\",\"FILE*.CHK\""
+		static const char SAVES_TEXT[] = "*.zyperos-new\n*.srm.unread*\n*.srm.tmp\n*.rtc.tmp\n*.disc\n*.disc.tmp\n*.zynew\n*.zytmp\n.*.zyperos-kept*\n.files-part-*\nFILE*.CHK\n";
 		sync_folder p = { "zyperos-saves-psp", "PSP", "/x", SG_SAVES }, s = { "zyperos-saves-snes", "SNES", "/y", SG_SAVES };
 		char text[400];
 
@@ -661,13 +710,13 @@ static void check_folders(void)
 		sync_folder q = { "zyperos-saves-x", "Saves \"A\"\\B", "/x", SG_SAVES };
 
 		CHECK(syncfolders_ignores_json(&q, NULL, json, sizeof json) &&
-		      !strcmp(json, "{\"ignore\":[\"" SYNCFOLDERS_IGNORE_TMP "\",\"*.srm.unread*\",\"*.srm.tmp\",\"*.rtc.tmp\",\".*.zyperos-kept*\",\".files-part-*\"]}"),
+		      !strcmp(json, "{\"ignore\":[\"" SYNCFOLDERS_IGNORE_TMP "\",\"*.srm.unread*\",\"*.srm.tmp\",\"*.rtc.tmp\",\"*.disc\",\"*.disc.tmp\",\"*.zynew\",\"*.zytmp\",\".*.zyperos-kept*\",\".files-part-*\",\"FILE*.CHK\"]}"),
 		      "a system's saves leave out what Diatom keeps beside one: %s", json);
-		CHECK(syncfolders_ignored(&q, "*.srm.unread*\n// mine\n*.srm.tmp\n*.rtc.tmp\n.*.zyperos-kept*\n.files-part-*\n" SYNCFOLDERS_IGNORE_TMP "\n") &&
-		      syncfolders_ignored(&q, SYNCFOLDERS_IGNORE_TMP "\r\n.*.zyperos-kept*\r\n.files-part-*\r\n*.rtc.tmp\r\n*.srm.tmp\r\n*.srm.unread*"),
+		CHECK(syncfolders_ignored(&q, "*.srm.unread*\n// mine\n*.srm.tmp\n*.rtc.tmp\n*.disc\n*.disc.tmp\n*.zynew\n*.zytmp\n.*.zyperos-kept*\n.files-part-*\nFILE*.CHK\n" SYNCFOLDERS_IGNORE_TMP "\n") &&
+		      syncfolders_ignored(&q, SYNCFOLDERS_IGNORE_TMP "\r\n.*.zyperos-kept*\r\n.files-part-*\r\nFILE*.CHK\r\n*.rtc.tmp\r\n*.disc\r\n*.disc.tmp\r\n*.zynew\r\n*.zytmp\r\n*.srm.tmp\r\n*.srm.unread*"),
 		      "all its lines there, in any order, others beside them");
 		CHECK(!syncfolders_ignored(&q, SYNCFOLDERS_IGNORE_TMP "\n") &&
-		      !syncfolders_ignored(&q, SYNCFOLDERS_IGNORE_TMP "\n*.srm.tmp\n*.rtc.tmp\n.*.zyperos-kept*\n.files-part-*\n// *.srm.unread*\n*.srm.unread*x\n") &&
+		      !syncfolders_ignored(&q, SYNCFOLDERS_IGNORE_TMP "\n*.srm.tmp\n*.rtc.tmp\n*.disc\n*.disc.tmp\n*.zynew\n*.zytmp\n.*.zyperos-kept*\n.files-part-*\nFILE*.CHK\n// *.srm.unread*\n*.srm.unread*x\n") &&
 		      !syncfolders_ignored(&q, "") && !syncfolders_ignored(&q, NULL),
 		      "one missing, or only in a remark or a longer line");
 		CHECK(syncfolders_json(&q, "S", NULL, 0, json, sizeof json) && strstr(json, "Saves \\\"A\\\"\\\\B"),
@@ -689,6 +738,25 @@ static void write_bytes(const char *path, size_t n, unsigned mul, time_t mtime)
 	tv[0].tv_sec = tv[1].tv_sec = mtime;
 	tv[0].tv_usec = tv[1].tv_usec = 0;
 	utimes(path, tv);
+}
+
+/* The older copies of `size` bytes at Bios/'s root */
+static int older_copies(const char *root, long long size)
+{
+	char p[1200];
+	struct stat st;
+	struct dirent *e;
+	DIR *d;
+	int n = 0;
+
+	snprintf(p, sizeof p, "%s/.stversions", root);
+	d = opendir(p);
+	while (d && (e = readdir(d))) {
+		snprintf(p, sizeof p, "%s/.stversions/%s", root, e->d_name);
+		n += !stat(p, &st) && S_ISREG(st.st_mode) && (long long)st.st_size == size;
+	}
+	if (d) closedir(d);
+	return n;
 }
 
 static void check_bios(void)
@@ -756,7 +824,8 @@ static void check_bios(void)
 	snprintf(bad[0], SYNCBIOS_REL, "firmware.bin");
 	snprintf(bad[1], SYNCBIOS_REL, "bios7.bin");
 	syncbios_ignores(text, sizeof text, held, 3, bad, 2);
-	CHECK(strstr(text, ".*.zyperos-kept*\n") && strstr(text, ".files-part-*\n") && strstr(text, "*.zyperos-new\n") && strstr(text, "\n/bios9.bin\n") && strstr(text, "\n/dc/a\\[1\\]\\*.bin\n") &&
+	CHECK(strstr(text, ".*.zyperos-kept*\n") && strstr(text, ".files-part-*\n") && strstr(text, "\nFILE*.CHK\n") &&
+	      strstr(text, "*.zyperos-new\n") && strstr(text, "\n/bios9.bin\n") && strstr(text, "\n/dc/a\\[1\\]\\*.bin\n") &&
 	      strstr(text, "\n/bios7.bin\n") && strstr(text, "/firmware.bin") &&
 	      !strstr(strstr(text, "/firmware.bin") + 1, "/firmware.bin"),
 	      "held and wrong sizes, a name once, escaped: %s", text);
@@ -765,6 +834,10 @@ static void check_bios(void)
 	      "the held names read back: %d", n);
 	syncbios_ignores(text, sizeof text, NULL, 0, bad, 1);
 	CHECK(syncbios_held(text, got, 4) == 0 && strstr(text, "\n/firmware.bin\n"), "a wrong size is not held: %s", text);
+	snprintf(held[0], SYNCBIOS_REL, "a.bin\n!b.bin");
+	snprintf(bad[0], SYNCBIOS_REL, "c.bin\r*");
+	syncbios_ignores(text, sizeof text, held, 1, bad, 1);
+	CHECK(!strstr(text, "b.bin") && !strchr(text, '\r'), "a name with a line break makes no line: %s", text);
 
 	/* Syncthing's blocksHash (vectors from Python's hashlib, the same as
 	 * Syncthing 2.2.0 gives for those bytes) */
@@ -804,6 +877,11 @@ static void check_bios(void)
 	/* a BIOS file being copied to the card */
 	snprintf(p, sizeof p, "%s/.zyperos-bios.zyperos-new", root);
 	write_bytes(p, 1, 1, 1797000000);
+	/* what the card check named, at the root and in a folder */
+	snprintf(p, sizeof p, "%s/FILE0000000.CHK", root);
+	write_bytes(p, 1, 1, 1797000000);
+	snprintf(p, sizeof p, "%s/dc/FILE0000001.CHK", root);
+	write_bytes(p, 1, 1, 1797000000);
 	/* one of Files' on the way: a file, and a folder with files in it */
 	snprintf(p, sizeof p, "%s/.files-part-abc", root);
 	write_bytes(p, 1, 1, 1797000000);
@@ -824,12 +902,12 @@ static void check_bios(void)
 
 	/* Set aside into the older copies, the folder's path kept, never over
 	 * another */
-	CHECK(syncbios_aside(root, "dc/dc_boot.bin", 1797000000), "set aside");
+	CHECK(syncbios_aside(root, "dc/dc_boot.bin"), "set aside");
 	snprintf(p, sizeof p, "%s/dc/dc_boot.bin", root);
 	CHECK(!exists(p), "gone from its place");
 	snprintf(p, sizeof p, "%s/dc/dc_boot.bin", root);
 	write_bytes(p, 10, 2, 1797000000);
-	CHECK(syncbios_aside(root, "dc/dc_boot.bin", 1797000000), "another of the same second set aside");
+	CHECK(syncbios_aside(root, "dc/dc_boot.bin"), "another of the same second set aside");
 	{
 		DIR *d;
 		int k = 0;
@@ -838,10 +916,55 @@ static void check_bios(void)
 		if ((d = opendir(p))) {
 			struct dirent *e;
 
-			while ((e = readdir(d))) k += !strncmp(e->d_name, "dc_boot~", 8) && strstr(e->d_name, ".bin");
+			while ((e = readdir(d))) {
+				time_t at = time(NULL) - 300;
+				char name[64];
+
+				if (strncmp(e->d_name, "dc_boot~", 8) || !strstr(e->d_name, ".bin")) continue;
+				k++;
+				/* The names sort as the times do */
+				syncconfl_version_name("dc_boot.bin", at, name, sizeof name);
+				CHECK(strcmp(e->d_name, name) > 0, "named by the time it went there: %s", e->d_name);
+			}
 			closedir(d);
 		}
 		CHECK(k == 2, "both in .stversions/dc, under Syncthing's version names: %d", k);
+	}
+	/* A file alone there: its older copy stays the 30 days */
+	{
+		int k;
+
+		snprintf(p, sizeof p, "%s/old.bin", root);
+		write_bytes(p, 30, 3, 1577880000);
+		CHECK(syncbios_aside(root, "old.bin"), "a file set aside");
+		for (k = 0; k < SYNCTHIN_TIMES; k++) {
+			syncthin(root, SYNCTHIN_AT[k]);
+			CHECK(older_copies(root, 30) == 1, "there %ld seconds later", SYNCTHIN_AT[k]);
+		}
+		syncthin(root, SYNCFOLDERS_KEEP_S + 60);
+		CHECK(!older_copies(root, 30), "and gone past the 30 days");
+	}
+	/* Two of one name in a minute, beside one from ten minutes before */
+	{
+		time_t t = time(NULL) - 600;
+		char v[200];
+		int k, i;
+
+		for (i = 31; i < 33; i++) {
+			snprintf(p, sizeof p, "%s/near.bin", root);
+			write_bytes(p, (size_t)i, 4, 1577880000);
+			CHECK(syncbios_aside(root, "near.bin"), "set aside: %d", i);
+		}
+		syncconfl_version_name("near.bin", t, v, sizeof v);
+		snprintf(p, sizeof p, "%s/.stversions/%s", root, v);
+		write_bytes(p, 33, 4, 1577880000);
+		for (k = 0; k < SYNCTHIN_TIMES; k++) {
+			syncthin(root, SYNCTHIN_AT[k]);
+			for (i = 31; i < 34; i++)
+				CHECK(older_copies(root, i) == 1, "%d bytes: there %ld seconds later", i, SYNCTHIN_AT[k]);
+		}
+		syncthin(root, SYNCFOLDERS_KEEP_S + 60);
+		CHECK(!older_copies(root, 31) && !older_copies(root, 32) && !older_copies(root, 33), "and gone past the 30 days");
 	}
 }
 
@@ -1222,6 +1345,36 @@ static void check_security(void)
 	}
 }
 
+/* A file's odd second, which an older kernel's FAT shows until it lets go of
+ * the file, and the card never keeps: the save that was picked is the same
+ * one a second younger, on FAT alone, and in that direction alone */
+static void check_odd_second(void)
+{
+#ifdef __linux__
+	static const struct { long type, was, now; bool is; } c[] = {
+		{ 0x4d44, 1797475031, 1797475031, true }, { 0x4d44, 1797475031, 1797475030, true },
+		{ 0x4d44, 1797475030, 1797475030, true }, { 0x4d44, 1797475030, 1797475031, false },
+		{ 0x4d44, 1797475031, 1797475032, false }, { 0x4d44, 1797475030, 1797475028, false },
+		{ 0x4d44, 1797475031, 1797475029, false },
+		{ 0x2011BAB0, 1797475031, 1797475030, false }, { 0x2011BAB0, 1797475031, 1797475031, true },
+	};
+	char p[400];
+	size_t i;
+
+	at("Odd Second.srm", p, sizeof p);
+	for (i = 0; i < sizeof c / sizeof c[0]; i++) {
+		syncconfl_mark m = { 8, c[i].was }, longer = { 9, c[i].was };
+
+		card_type = c[i].type;
+		write_file(p, "the save", c[i].now);
+		CHECK(syncconfl_is(scratch, "Odd Second.srm", &m) == c[i].is, "card %lx, picked at %ld, now %ld: %s",
+		      c[i].type, c[i].was, c[i].now, c[i].is ? "the same save" : "another one");
+		CHECK(!syncconfl_is(scratch, "Odd Second.srm", &longer), "another length is another save");
+	}
+	card_type = 0;
+#endif
+}
+
 int main(void)
 {
 	snprintf(scratch, sizeof scratch, "/tmp/zyperos-sync-check-XXXXXX");
@@ -1233,6 +1386,7 @@ int main(void)
 	check_folders();
 	check_conflict();
 	check_who_played();
+	check_odd_second();
 	check_bios();
 	check_case();
 	check_security();

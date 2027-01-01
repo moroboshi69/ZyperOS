@@ -27,6 +27,17 @@ board. The file says only what the chain does not.
 
   node                          comes from
   ----------------------------  -------------------------------------------
+  codec's hp-det-gpios (PI3)    stated here, as mainline states it for the
+                                series (b2163b513e97: <&pio 8 3
+                                GPIO_ACTIVE_HIGH>) and as the stock tree has
+                                it (hp-det-gpio on PI3). The rest of &codec
+                                is inherited from 2024.dts: the routing of
+                                "Speaker" and "Headphone" both from LINEOUT
+                                and the amplifier's enable on PI5; its supply
+                                (cldo1) is patch 0163's. Read on a unit: 0
+                                with the jack empty, 1 with headphones in.
+  zyperos,jack-proven           chosen here, for that reading: jackswitch
+                                turns a speaker off only on such a board
   display-engine, mixer0,       sun50i-h616.dtsi (patch 0002 adds
   mixer1, tcon_top, tcon_lcd0   the DE33 half: mixer, TCON TOP and the LCD
                                 TCON). 2024.dts enables &de and &tcon_lcd0;
@@ -56,7 +67,10 @@ board. The file says only what the chain does not.
                                 (pwm-names "enable", rumble boosts), and
                                 poll-interval 10 for input_setup_polling().
   gpio-keys-lid                 inherited: sun50i-h700-anbernic-rg35xx-sp.dts
-                                (PE7, SW_LID, wakeup-source).
+                                (PE7, SW_LID, wakeup-source). ZyperOS adds
+                                debounce-interval 300 ms to its lid-switch:
+                                the launcher keeps no bounce guard of its own
+                                (src/lid.c).
   gpio-keys-volume              inherited: 2024.dts (volume up/down on PE1/PE2).
   gpadc channel 0               sun50i-h616.dtsi's node, enabled here with
                                 channel@0 as the unit's tree has it; the

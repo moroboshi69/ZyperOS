@@ -1,0 +1,37 @@
+From: Yang Wen <anmuxixixi@gmail.com>
+Date: Sun, 1 Feb 2026 22:20:01 +0800
+Subject: [PATCH] fsck: change 0x80 entries to deleted file entries to avoid
+ bogus dentry
+
+fsck.exfat turns 0x80 dentries into UNUSED, causing
+bogus dentry errors during file creation. Convert them
+into deleted file entries instead.
+
+Signed-off-by: Yang Wen <anmuxixixi@gmail.com>
+Reviewed-by: Hyunchul Lee <hyc.lee@gmail.com>
+Signed-off-by: Namjae Jeon <linkinjeon@kernel.org>
+Upstream: https://github.com/exfatprogs/exfatprogs/commit/dc4e13c21290c969ac9a57be105f860527eab6b7
+[ZyperOS: the same change, laid on 1.2.9]
+---
+diff --git a/fsck/fsck.c b/fsck/fsck.c
+index b92c81f..0f05d0e 100644
+--- a/fsck/fsck.c
++++ b/fsck/fsck.c
+@@ -936,7 +936,7 @@ skip_dset:
+ 			break;
+ 		if (need_delete) {
+ 			exfat_de_iter_get_dirty(iter, i, &dentry);
+-			dentry->type &= EXFAT_DELETE;
++			dentry->type = EXFAT_DELETE;
+ 		}
+ 	}
+ 	*skip_dentries = i;
+@@ -1407,7 +1407,7 @@ static int read_children(struct exfat_fsck *fsck, struct exfat_inode *dir)
+ 				struct exfat_dentry *dentry;
+ 
+ 				exfat_de_iter_get_dirty(de_iter, 0, &dentry);
+-				dentry->type &= EXFAT_DELETE;
++				dentry->type = EXFAT_DELETE;
+ 			}
+ 			break;
+ 		}

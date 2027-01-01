@@ -16,7 +16,7 @@ CHECKS += check-usbfed
 #| when the link is let go takes usb0 down, its own address off and the cable's udhcpd stopped,
 #| S40usbgadget giving usb0 the unit's own MACs from the boot helper before any bind; and
 #| Computer Connected not for a handheld: usbrole's `fed=` written at each change of the UDC's
-#| state, in the launcher's words, and the launcher waiting for it and taking "handheld" as answered;
+#| state, in the launcher's words, and the launcher waiting for it and saying nothing of "handheld";
 #| and USB Drive offering the drive alone: usbdrive sets the other configurations (the Pixel 2's
 #| c.2) aside before the drive goes in c.1 and makes them again after (a Mac set c.2 beside it)
 

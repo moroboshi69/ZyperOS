@@ -11,7 +11,7 @@ slot's round trip as the launcher drives it.
     1x again when it is already there; past 3x is Max, said x=max.
   - Fast Forward (ffwd): one press from 1x to RUN ffspeed='s speed (2x
     without one, SETHOTKEYS ffspeed= while it runs), one from any fast step
-    back to 1x.
+    to the next, and from Max back to 1x.
   - MENU+R1 steps nothing any more: R1 under MENU is the game's.
   - A SAVE sent while the game runs (the launcher's answer to the hotkey) is
     written on Diatom's thread, answered SAVED, with its picture beside it,
@@ -68,7 +68,9 @@ if not (os.path.exists(BIN) and os.path.exists(STUB)):
 
 TMP = scratch.folder("diatom-hotkeys-")
 SOCK, LOG = f"{TMP}/d.sock", f"{TMP}/input.log"
-STATE, PIC = f"{TMP}/Game.1.state", f"{TMP}/Game.1.bmp"
+STATE, PIC = f"{TMP}/Game.1.state", f"{TMP}/Game.1.png"
+OLD = f"{TMP}/Game.1.bmp"             # the slot's picture from an older version
+with open(OLD, "wb") as f: f.write(b"BM of before")
 UNDO = f"{TMP}/Game.undo.state"
 
 # The pad, a poll at a time (a poll is a frame at 1x). Each step holds its
@@ -163,7 +165,8 @@ check("SELECT+L1, pressed in one poll, says HOTKEY key=load once",
       got.count("HOTKEY\tkey=load") == 1, got)
 check("a SAVE while the game runs is answered SAVED", f"SAVED\tpath={STATE}" in got, got)
 check("and its picture is written beside the state",
-      os.path.exists(STATE) and os.path.exists(PIC) and open(PIC, "rb").read(2) == b"BM",
+      os.path.exists(STATE) and os.path.exists(PIC) and open(PIC, "rb").read(4) == b"\x89PNG"
+      and not os.path.exists(OLD),
       os.listdir(TMP))
 check("a LOAD of it while the game runs is answered LOADED", f"LOADED\tpath={STATE}" in got, got)
 check("Undo Load's SAVE sent just before it is written and answered first",
@@ -456,17 +459,16 @@ bits, ax = live_run("hkbad", "60:select;63:select+r1;67:;", "SETHOTKEYS\tkeys=sh
 check("a bad SETHOTKEYS: ok=0, and the keys as they were (SELECT+R1 still saves)",
       "HOTKEYS\tok=0" in got and "HOTKEY\tkey=save" in got, got)
 
-# Fast Forward (ffwd), one press each way: from 1x to the speed it is given
-# (RUN ffspeed=, 2x without one), from any fast step back to 1x, one SELECT+R2
-# reached too. And Max, past 3x: SELECT+R2 reaches it and stays, SELECT+L2
+# Fast Forward (ffwd): from 1x to the speed it is given (RUN ffspeed=, 2x
+# without one), then each press the next step, and 1x after Max. And Max, past 3x: SELECT+R2 reaches it and stays, SELECT+L2
 # steps back to 3x.
 def speeds():
     return [l[8:] for l in got if l.startswith("SPEED\tx=")]
 bits, ax = live_run("ff", "40:select;43:select+y;47:;70:select;73:select+y;77:;"
                     "100:select;103:select+r2;107:;130:select;133:select+y;137:;",
                     "", 170, "\thotkeys=save:r1,load:l1,faster:r2,slower:l2,ffwd:y")
-check("ffwd: SELECT+Y goes to 2x with no ffspeed=, back to 1x, and from SELECT+R2's 1.5x to 1x",
-      speeds() == ["2", "1", "1.5", "1"], speeds())
+check("ffwd: SELECT+Y goes to 2x with no ffspeed=, then 3x; SELECT+R2 to Max, and SELECT+Y after it to 1x",
+      speeds() == ["2", "3", "max", "1"], speeds())
 check("ffwd: the game never sees that SELECT or Y", not any(bits[i] & (Y | SEL) for i in range(40, 50)), bits[38:52])
 # At Max a turn of the stub runs up to 64 polls, so the presses are a few
 # hundred polls apart, each in a turn of its own, as a hand's are
@@ -477,16 +479,16 @@ check("ffspeed=max: SELECT+Y goes to Max, said x=max; SELECT+L2 steps back to 3x
       "SELECT+R2 past 3x is Max again, and stays", speeds() == ["max", "3", "max", "max"], speeds())
 bits, ax = live_run("ffset", "60:select;63:select+x;67:;90:select;93:select+x;97:;",
                     "SETHOTKEYS\tkeys=ffwd:x\tffspeed=1.5\n", 130)
-check("SETHOTKEYS keys=ffwd:x ffspeed=1.5: SELECT+X goes to 1.5x and back",
-      "HOTKEYS\tok=1" in got and speeds() == ["1.5", "1"], (got, speeds()))
+check("SETHOTKEYS keys=ffwd:x ffspeed=1.5: SELECT+X goes to 1.5x, then 2x",
+      "HOTKEYS\tok=1" in got and speeds() == ["1.5", "2"], (got, speeds()))
 # The launcher's FN switch on Fast Forward (SETFFWD, ZyperOS's src/fnswitch.h):
 # said after the RUN, the game goes to its speed at its next turn with no
-# press, and Fast Forward's hotkey still turns it back
+# press, and Fast Forward's hotkey still steps it
 bits, ax = live_run("ffhold", "", "SETFFWD\ton=1\n", 60, "\tffspeed=3")
 check("SETFFWD on=1 after RUN ffspeed=3: 3x at once, no press", speeds() == ["3"], speeds())
 bits, ax = live_run("ffholdkey", "60:select;63:select+y;67:;", "SETFFWD\ton=1\n", 100,
                     "\thotkeys=faster:r2,slower:l2,ffwd:y")
-check("SETFFWD on=1, then Fast Forward's hotkey: 2x, then 1x", speeds() == ["2", "1"], speeds())
+check("SETFFWD on=1, then Fast Forward's hotkey: 2x, then 3x", speeds() == ["2", "3"], speeds())
 bits, ax = live_run("ffsteps", "40:select;43:select+r2;46:select;49:select+r2;52:select;"
                     "55:select+r2;58:select;61:select+r2;64:select;67:select+r2;70:;",
                     "", 110)

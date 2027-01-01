@@ -251,6 +251,11 @@ bool card2_changed(void)
 	return moved;
 }
 
+bool card2_read_only(const char *mount)
+{
+	return access(mount, W_OK) != 0 && errno == EROFS;
+}
+
 bool card2_games_root(const char *mount, char *out, size_t n)
 {
 	DIR *d = opendir(mount);

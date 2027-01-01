@@ -10,6 +10,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.test.platform.app.InstrumentationRegistry
+import com.zyperos.installer.core.StockTree
 import com.zyperos.installer.ui.Actions
 import com.zyperos.installer.ui.FinishedPage
 import com.zyperos.installer.ui.InstallerScreen
@@ -32,7 +33,9 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.ui.Modifier
 import com.zyperos.installer.ui.Header
 import com.zyperos.installer.ui.WriteTrack
+import eu.depau.etchdroid.BuildConfig
 import eu.depau.etchdroid.R
+import eu.depau.etchdroid.utils.exception.VerificationFailedException
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -90,12 +93,12 @@ class PagesPictures {
                 if (w != null || e != null) {
                     // The writer's screen, as ProgressActivity draws it
                     Column(Modifier.fillMaxSize().background(z.ground)) {
-                        Header(z, "1.1.2", object : Actions {})
+                        Header(z, BuildConfig.VERSION_NAME, object : Actions {})
                         WriteTrack(z, pages.flow(state))
                         if (w != null) Working(z, w, object : Actions {}) else FinishedPage(z, finishedOf(e!!), object : Actions {})
                     }
                 } else {
-                    InstallerScreen(state, pages, z, object : Actions {}, "1.1.2", posters, updateChip)
+                    InstallerScreen(state, pages, z, object : Actions {}, BuildConfig.VERSION_NAME, posters, updateChip)
                 }
               }
             }
@@ -118,6 +121,8 @@ class PagesPictures {
         shot("03-action-erase", on(fresh, Step.ACTION))
         val r36s = base("r36s", reader.copy(card = CardInfo(31_914_983_424, device = "r36s", started = false))).copy(action = Action.FRESH)
         shot("04-board", on(r36s, Step.BOARD))
+        shot("04-board-stock", on(r36s.copy(stock = StockRead(
+            StockTree.Found(StockTree.Kind.READ, listOf("v12-panel0", "panel-0"), "rk3326-r36s-linux.dtb"), inPlace = 1)), Step.BOARD))
         shot("05-source", on(update, Step.SOURCE))
         shot("06-extras", on(update, Step.EXTRAS))
         shot("07-systems", on(fresh.copy(systemsOff = setOf("N64", "PSP", "DC")), Step.SYSTEMS))
@@ -125,7 +130,7 @@ class PagesPictures {
         val erase = on(fresh, Step.REVIEW)
         shot("08-review-erase", erase.copy(eraseFor = pages.eraseKey(pages.selected(erase))))
         val plan = pages.plan(update)!!
-        shot("09-working", on(update, Step.REVIEW).copy(screen = Screen.WORKING, work = Work(plan, Stage.DOWNLOAD, 30_000_000, 74_000_000)))
+        shot("09-working", on(update, Step.REVIEW).copy(screen = Screen.WORKING, work = Work(plan, stage = Stage.DOWNLOAD, done = 30_000_000, total = 74_000_000)))
         // The writer's screen, writing
         state = on(update, Step.REVIEW)
         writer = WorkingView(
@@ -143,6 +148,10 @@ class PagesPictures {
         writerEnd = Finished(false, wrote = false, plan = plan, message = Raw("The card stopped answering while it was written (Input/output error). Try another reader or card."))
         compose.waitForIdle()
         save("10-finished-failed")
+        val differs = VerificationFailedException(16_842_757, 3_221_225_472, 507, 16_777_216, "01f8ffff", "00f8ffff", false)
+        writerEnd = Finished(false, wrote = true, plan = plan, message = Raw(differs.getUiMessage(context)), technical = differs.technical)
+        compose.waitForIdle()
+        save("10-finished-differs")
         // The app's own update: the header's chip in each of its states
         val chips = listOf(
             "11-update-available" to UpdateView(UpdateKind.AVAILABLE, "1.1.3"),

@@ -38,6 +38,10 @@ import threading
 import time
 from pathlib import Path
 
+import scratch
+
+scratch.programs()             # those it starts end with it
+
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / 'build-native/zyperos'
 fails = []
@@ -207,8 +211,7 @@ def run(desk, tmp, card):
                   dsock.exists() and waited(lambda: drawn('Open games'), 'the home drawn') and
                   waited(on_screen('home'), 'the home on the screen'))
             if ok:
-                key('select')
-                ok = waited(lambda: drawn('MP4 / Library'), 'SELECT: MP4 opens on its Library')
+                ok = walk.to_mp4(dsock) and waited(lambda: w.at('MP4 / Library'), 'SELECT, A on the song: MP4 on its Library')
             if ok:
                 ok = (waited(lambda: daemon.asked(), 'the Library asks for the tags\' run') and
                       waited(daemon.answered.is_set, 'the launcher goes on'))
@@ -232,8 +235,7 @@ def run(desk, tmp, card):
                     walk.until(on_screen('after-b'))
                 ok = ok and waited(foot_of('home'), 'B: the home again')
             if ok:
-                key('select')
-                ok = waited(lambda: not foot_of('home')(), 'SELECT: the Library again, of the card read again')
+                ok = walk.to_mp4_category(dsock, 'Music')
             check(ok and daemon.asked() == asked[:1], f'no second run is asked for while the first goes ({daemon.asked()})')
             if ok:
                 # The stand-in has said the other run's end by now, before
@@ -249,17 +251,8 @@ def run(desk, tmp, card):
                 (card / 'Music/.media').mkdir(parents=True, exist_ok=True)
                 (card / 'Music/.media/index.tsv').write_text(index_text(card))
                 daemon.run_end(asked[-1])
-                # Playlists, then Artists; the artist; All Songs, then its album
-                key('down')
-                key('a')
-                ok = waited(lambda: drawn('Music / Artists'), 'A on Artists: the artists')
-            if ok:
-                key('a')
-                ok = waited(lambda: drawn('All Songs'), 'A on the artist: its page')
-            if ok:
-                key('down')
-                key('a')
-                ok = waited(lambda: drawn(TITLE), f'the album\'s page with the title of the song\'s tags, {TITLE!r}')
+                ok = (quit_check.demo_album(w) and
+                      waited(lambda: drawn(TITLE), f'the album page shows the song tag {TITLE!r}'))
             check(ok, 'the end of the launcher\'s own run is taken: the tags it read are shown')
             check(len(daemon.asked()) == 2, f'and no run more is asked for ({daemon.asked()})')
         finally:

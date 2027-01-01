@@ -98,6 +98,9 @@ def run(tag, rumble):
                                   SDL_AUDIODRIVER="dummy", DIATOM_TEST_CLOCK="0",
                                   DIATOM_INPUT_SCRIPT=SCRIPT,
                                   STUBCORE_INPUT_LOG=ilog, STUBCORE_IMAGE=IMAGE,
+                                  # the buffer the port gives back is written over: a
+                                  # shot of it is not the picture (test/frameswap.py)
+                                  DIATOM_TEST_SWAP="1",
                                   DIATOM_RUMBLE_LOG=rlog, DIATOM_RUMBLE_LOG_US="1",
                                   DIATOM_AUDIO_LOG=alog),
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

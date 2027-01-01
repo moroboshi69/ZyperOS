@@ -78,6 +78,8 @@ typedef struct {
 	/* The focused entry's facts, as the cover row has them; `needs` its
 	 * firmware the card lacks, in **warning** */
 	const char *played, *origin, *needs;
+	/* `needs` is news, not a warning: in **accent-ink** (an app's update) */
+	bool needs_ink;
 	bool has_achievements, resumable, install, inside;
 	const char *cheats;   /* "2 cheats on" (src/cheats_screen.h), NULL or "" for none */
 	bool cheats_crashed;  /* ...and it stopped last time with them on: a line of its own */
@@ -89,6 +91,12 @@ typedef struct {
 	const char *a_word;
 	const key_hint *foot;
 	int nfoot;
+	/* The focused entry's picture is a plate, an app's icon (DESIGN.md
+	 * 11.102), not a cover: it stands whole over its details, its foot on
+	 * their top, and no ground fades over it. A cover melts into the page
+	 * at its foot; a plate with a small picture in its middle would lose
+	 * that picture's lower part. */
+	bool plate;
 	/* Entry i's art badge (src/artbadge.h): what it is, on a shelf of
 	 * kinds (MP4's All); NULL, or AB_NONE for i, for none */
 	int (*badge_of)(void *ctx, int i);
@@ -115,6 +123,13 @@ void gl_reset(gl_motion *m, int cursor, int count);
  * does. What it returns is when to draw again, as games_draw's. */
 uint32_t gl_draw(gl_motion *m, SDL_Renderer *r, const gl_info *info,
                  cf_tex_fn texture, void *ctx, uint32_t now, uint32_t phase);
+
+/* The motion alone, for a list of another kind drawn as the List view's
+ * rows (the store's, DESIGN.md 11.103): followed to `cursor` as gl_draw
+ * follows it, and where the window's top and the plate are at `now`, in
+ * rows */
+void gl_motion_follow(gl_motion *m, int cursor, int count, unsigned every, uint32_t now);
+void gl_motion_at(const gl_motion *m, uint32_t now, float *top, float *plate);
 
 /* Whether it is moving at `now`, for when the focused entry's facts are
  * read (they wait for it to settle, as the cover row's do) */

@@ -401,6 +401,91 @@ public class BootLinesTest {
         }
     }
 
+    /** An update keeps the card's own start lines with its board picked or kept: once each in the image's file, read back */
+    @Test
+    public void anUpdatesStartLinesGoInWithTheBoardPickedOrKeptAndReadBack() throws Exception {
+        InstallerData.R36s r = Repo.data().r36s;
+        R36sBoot.OwnLines own = new R36sBoot.OwnLines("plain", "0");
+        for (boolean kept : new boolean[]{false, true}) {
+            File img = r36s("panel-4.dtbo", "panel-4v22.dtbo", "board-r46h.dtbo", "light-blue.dtbo");
+            try (RandomAccessFile f = new RandomAccessFile(img, "rw")) {
+                BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+                if (kept) BootLines.keepBoard(fat, r, CARD); else BootLines.board(fat, r, r.board("hl-r36h-v21"));
+                BootLines.own(fat, r, own);
+                fat.flush();
+                BootLines.checkOwn(fat, r, own);
+                String text = read(fat, "r36s-boot.txt");
+                assertEquals(own, R36sBoot.ownLines(text));
+                int start = 0, quick = 0;
+                for (String line : text.split("\n", -1)) {
+                    if (line.startsWith("zy_start=")) start++;
+                    if (line.startsWith("zy_quick=")) quick++;
+                }
+                assertEquals(1, start);
+                assertEquals(1, quick);
+                // The board's lines are still there
+                assertEquals("4v22", R36sBoot.panelIn(text));
+                assertEquals("r36h", R36sBoot.handheldIn(text));
+                // Not the lines read back
+                assertThrows(CoreException.class, () -> BootLines.checkOwn(fat, r, new R36sBoot.OwnLines(null, "1")));
+            }
+        }
+        // A card with no board line at all, as many older cards are: nothing of the board kept, the start lines put in
+        File bare = r36s("panel-4v22.dtbo");
+        try (RandomAccessFile f = new RandomAccessFile(bare, "rw")) {
+            BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+            BootLines.keepBoard(fat, r, null);
+            BootLines.own(fat, r, own);
+            fat.flush();
+            BootLines.checkOwn(fat, r, own);
+            assertEquals(own, R36sBoot.ownLines(read(fat, "r36s-boot.txt")));
+        }
+        // None: nothing written
+        File img = r36s("panel-4v22.dtbo");
+        try (RandomAccessFile f = new RandomAccessFile(img, "rw")) {
+            BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+            byte[] before = fat.read("r36s-boot.txt");
+            BootLines.own(fat, r, null);
+            BootLines.checkOwn(fat, r, null);
+            assertArrayEquals(before, fat.read("r36s-boot.txt"));
+        }
+    }
+
+    /** The start lines go by the image the card is written with: the R36S's, for the R36S and the RGB20S it carries; no other */
+    @Test
+    public void theStartLinesGoByTheImageTheCardIsWrittenWith() throws Exception {
+        InstallerData d = Repo.data();
+        R36sBoot.OwnLines own = new R36sBoot.OwnLines("plain", "0");
+        assertEquals(own, BootLines.ownFor(d, d.handheld("r36s"), own));
+        assertEquals("the RGB20S, on the R36S's image", own, BootLines.ownFor(d, d.handheld("rgb20s"), own));
+        for (String id : new String[]{"pixel2", "brick", "brickpro", "smartpro", "smartpros", "g350", "rg35xxsp"}) {
+            assertNull(id, BootLines.ownFor(d, d.handheld(id), own));
+        }
+        assertNull(BootLines.ownFor(d, d.handheld("r36s"), null));
+    }
+
+    /** The start lines a card's own r36s-boot.txt has, read from the card's own bytes */
+    @Test
+    public void aCardsOwnBootFileSaysWhichStartLinesItHas() throws Exception {
+        InstallerData d = Repo.data();
+        InstallerData.R36s r = d.r36s;
+        String label = d.handheld("r36s").bootLabel;
+        File img = r36s("panel-4v22.dtbo");
+        try (RandomAccessFile f = new RandomAccessFile(img, "rw")) {
+            BootFat fat = BootFat.open(f, BootFatTest.PART_AT);
+            fat.put("", "r36s-boot.txt", (read(fat, "r36s-boot.txt") + "zy_start=plain\r\nzy_quick=0\r\n").getBytes(StandardCharsets.UTF_8));
+            fat.flush();
+        }
+        CardProbe.Disk disk = disk(java.nio.file.Files.readAllBytes(img.toPath()));
+        CardProbe.Card card = CardProbe.read(disk, java.util.Collections.singletonList(label));
+        assertEquals(new R36sBoot.OwnLines("plain", "0"), CardProbe.ownLinesOf(disk, card, r));
+        // A card whose file sets neither, or no system, or no handheld data: nothing, no error
+        CardProbe.Disk bareDisk = disk(java.nio.file.Files.readAllBytes(r36s().toPath()));
+        assertNull(CardProbe.ownLinesOf(bareDisk, CardProbe.read(bareDisk, java.util.Collections.singletonList(label)), r));
+        assertNull(CardProbe.ownLinesOf(disk, CardProbe.read(disk, java.util.Collections.emptyList()), r));
+        assertNull(CardProbe.ownLinesOf(disk, card, null));
+    }
+
     /** A card whose boot partition holds r36s-boot.txt: the lines it has, read from the card's own bytes */
     @Test
     public void aCardsOwnBootFileSaysWhichBoardLinesItHas() throws Exception {

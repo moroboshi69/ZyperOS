@@ -1,0 +1,17 @@
+# List and Details' two pictures for the store (make-shots.py)
+20 X press            # Details, for the first tea
++20 DOWN press
++4 A press            # Favorite
++20 DOWN press
++4 DOWN press
++4 DOWN press
++4 X press
++20 DOWN press
++4 A press            # a second favorite
++20 UP press
++4 UP press
++40 shot 1            # the list, two hearts in it
++2 X press            # Details, for the tea under the cursor
++30 shot 2
++2 B press
++20 quit

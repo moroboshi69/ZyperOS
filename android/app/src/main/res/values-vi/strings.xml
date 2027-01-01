@@ -38,7 +38,6 @@
     <string name="an_unknown_error_occurred">Đã xảy ra lỗi không rõ: %1$s</string>
     <string name="the_usb_drive_was_unplugged">Ổ USB đã bị rút ra</string>
     <string name="the_usb_drive_stopped_responding">Ổ USB đã ngừng phản hồi</string>
-    <string name="the_usb_device_content_does_not_match_the_image">Nội dung thiết bị USB không khớp với ảnh đĩa</string>
     <string name="service_timeout_message">Quá trình ghi có vẻ đã bị kẹt. Hãy thử lại.</string>
     <string name="worker_null_device_error">Đã bắt đầu ghi nhưng tiếc là một số thông tin bị mất giữa chừng. Hãy thử lại.</string>
 </resources>

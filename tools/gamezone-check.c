@@ -59,6 +59,7 @@ bool device_power_pressed(void) { return false; }
 /* POWER's hold (src/powerhold.h): none under way, and no click with music */
 int plat_power_hold(void) { return -1; }
 bool plat_power_clicked(void) { return false; }
+bool plat_display_changed(void) { return false; }
 bool plat_power_by_music(void) { return false; }
 int  plat_brightness_get(void) { return -1; }
 void plat_brightness_set(int level) { (void)level; }
@@ -71,7 +72,9 @@ bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
 bool fns_poll(bool own_volume) { (void)own_volume; return false; }
 bool fns_ffwd_held(void) { return false; }
 bool plat_muted(void) { return false; }
+bool plat_speaker_quiet_on(void) { return false; }
 void plat_set_power_pressed(bool on) { (void)on; }
+void plat_input_from(uint64_t us) { (void)us; }
 void plat_side_lights_say(const char *line) { (void)line; }
 bool plat_terminating(void) { return false; }
 const char *plat_turbo_map(const char *tag) { (void)tag; return NULL; }

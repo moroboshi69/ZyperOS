@@ -133,7 +133,28 @@ bool mf_before_path(const char *roms, const char *folder, const char *stem,
  * <stem>.png.kept. False with nothing lost, on a full card too. */
 bool mf_file_use(const char *roms, const char *folder, const char *stem, const char *from,
                  const art_source *as, char *dest, int destn);
+/* Whether a change can be made for a game of this name at all: the files a
+ * change stands on have longer names than the cover, and a card takes no name
+ * over 255 bytes. False is the reason to tell, not "check the card". */
+bool mf_file_name_fits(const char *stem);
 bool mf_file_put_back(const char *roms, const char *folder, const char *stem);
+/* One of the game's own screenshots as its cover. One that takes the place of
+ * another screenshot leaves Before alone, so Before is the cover from before
+ * the screenshots however many are tried; the screenshot it replaces is still
+ * in Screenshots. mf_file_use over a screenshot leaves it alone too, when
+ * there is one. `when` is the shot's time, which the record keeps. */
+bool mf_file_use_own(const char *roms, const char *folder, const char *stem, const char *from,
+                     long when, char *dest, int destn);
+/* The time (shot_secs) of the screenshot that is the cover, -1 when it is
+ * none: the record's, while the cover is still the file that was recorded
+ * (one put there by hand since has another size) */
+long mf_file_own_when(const char *roms, const char *folder, const char *stem);
+/* The game had no cover before the screenshot: it has none again. False when
+ * the cover is no screenshot. */
+bool mf_file_own_off(const char *roms, const char *folder, const char *stem);
+/* A cover fetched by a run, at `path` already: where it came from, with the
+ * file's size, before or after art_shrink had it */
+void mf_file_record(const char *folder, const char *stem, const char *path, const art_source *as);
 /* What a false or -1 from here did not say, since mf_notes_clear (each of the
  * two above calls it first). mf_card_full: a cover was refused because the
  * system card, with the renames' list, is full (card2io_list_full).
@@ -148,6 +169,8 @@ void mf_notes_clear(void);
  * covers they are of, by the files' sizes. A cover put there by hand has
  * none. */
 void mf_file_settle(const char *roms, const char *folder, const char *stem);
+/* Is the file at `path` still the one `was` says? */
+bool mf_file_same(const char *path, const struct stat *was);
 /* art_shrink's last step, on its own thread: `tmp`, made of the file `was`
  * at `path`, takes its place, its size in the record before it does. False,
  * nothing changed, when `path` is another file by now: a cover picked, or put

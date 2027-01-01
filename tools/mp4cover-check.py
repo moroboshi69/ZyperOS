@@ -4,20 +4,13 @@
 not once a frame while the album's card waits for its picture
 (src/mp4_screen.c's cover_file and g_found).
 
-The shelf asks for a card's cover each frame until the card has its picture.
-An album whose cover is a picture in its own folder had that folder listed
-at each of those calls: card reads on the thread that draws, for every card
-that waits, which is every card a held direction brings on.
+The native album browser requests art asynchronously. This walk uses three
+large, differently colored covers and checks the pixels of all three before
+measuring the steady state. The launcher's general artwork flag alone cannot
+say whether the MP4 thumbnail worker has finished.
 
-The real launcher in desk mode's dummy window, as check-music-pages runs it,
-on the README's media card against the stand-in daemon. Each of the three
-albums gets a large cover.png in its folder, which takes many frames to
-decode, and no cover in its songs (the stand-in says so). The walk opens the
-shelf of albums from the Library and waits until every card has its picture.
-The launcher counts its looks on the card for a cover and says the count to
-the desk (`state`'s cover_looks): from before the shelf to all pictures in,
-it is no more than three an album, however many frames went by; and it does
-not grow while a direction is held over the shelf after that.
+The card lookup counter must stay within three reads per album during the
+first visit, and must not increase while Right is held across all three.
 
 Every wait is for an event, never a time. build-native/zyperos must be built
 (make native)."""
@@ -32,11 +25,16 @@ import tempfile
 import zlib
 from pathlib import Path
 
+import scratch
+
+scratch.programs()             # those it starts end with it
+
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / 'build-native/zyperos'
 fails = []
 
 ALBUMS = ('First Light', 'Night Drive', 'Quiet Hours')
+COLORS = tuple((40 + 60 * k, 90, 160 - 40 * k) for k in range(len(ALBUMS)))
 SIDE = 3000                      # a cover's side: a decode of many frames
 EACH = 3                         # the most looks an album may take: for a file MP4 keeps, for its size, and one to spare
 
@@ -45,6 +43,7 @@ def check(ok, what):
     print(f'  {"ok  " if ok else "FAIL"} {what}')
     if not ok:
         fails.append(what)
+    return ok
 
 
 def module(name, path):
@@ -87,7 +86,6 @@ def run(desk, tmp, card):
                ZYPEROS_MP4_SOCKET=str(msock), ZYPEROS_EQ_FILE=str(tmp / 'eq'))
     env.pop('ZYPEROS_HEADLESS', None)
     logp = tmp / 'launcher.log'
-    shots = {}
 
     def log():
         return logp.read_text(errors='replace')
@@ -106,16 +104,15 @@ def run(desk, tmp, card):
     def shot(tag):
         path = tmp / f'{tag}.png'
         walk.ask(dsock, f'shot {path}')
-        shots[tag] = path
         return path
 
-    def on_screen(tag, was=None):
-        """A screen's foot the same in two shots, and not `was`: it stands"""
+    def on_screen(tag):
+        """A stable footer in two successive frames"""
         seen = []
 
         def ok():
             seen.append(quit_check.rows(shot(tag), *FOOT))
-            return any(seen[-1]) and seen[-1] != was and len(seen) > 1 and seen[-2] == seen[-1]
+            return any(seen[-1]) and len(seen) > 1 and seen[-2] == seen[-1]
         return ok
 
     with open(logp, 'w') as out:
@@ -130,43 +127,90 @@ def run(desk, tmp, card):
             a, b = w.state(), w.state()
             return a.get('art') is True and b.get('art') is True and a.get('cover_looks') == b.get('cover_looks')
 
+        def covers_ready():
+            # A line through the center of the covers, above the text and
+            # below the feature image. Each fixture must fill a real card.
+            bpp, pixels = quit_check.png.load(str(shot('covers')), 337)
+            line = pixels[336]
+            return all(sum(all(abs(line[x + k] - rgb[k]) <= 2 for k in range(3))
+                           for x in range(0, len(line), bpp)) >= 70 for rgb in COLORS)
+
         try:
             ok = (waited(lambda: dsock.exists() or p.poll() is not None, 'the launcher up') and
                   dsock.exists() and waited(lambda: drawn('Open games'), 'the home drawn') and
-                  # The home's pictures in before the Library opens: one that is ready later waits
-                  # for a shelf to take it, the Library takes none, and `art` stays false over it
-                  waited(settled, 'the home\'s pictures in'))
-            if ok:
-                w.press('select')
-                ok = waited(lambda: drawn('MP4 / Library'), 'SELECT: MP4 opens on its Library') and \
-                    waited(on_screen('library'), 'the Library on the screen')
-            if ok:
-                ok = w.to('down', 'Albums', 'MP4')
-                check(ok, f'Down to Albums in the Library ({w.state().get("focus")})')
-            if ok:
-                ok = waited(settled, 'the Library still') and looks() >= 0
-                check(ok, f'the launcher says its looks for a cover to the desk ({looks()})')
+                  waited(settled, 'the home pictures are ready'))
             if ok:
                 before = looks()
-                library = quit_check.rows(shots['library'], *FOOT)
-                w.press('a')
-                ok = (waited(on_screen('shelf', library), 'A on Albums: the shelf of albums') and
-                      waited(settled, 'every album\'s picture on its card'))
+                ok = check(before >= 0, 'the launcher counts card reads') and check(walk.to_mp4(dsock), 'open MP4 from Quick Settings')
+                ok = ok and waited(lambda: w.at('MP4 / Library'), 'MP4 Home')
+            if ok:
+                ok = w.step('down', 'MP4 / Library', 'Music') and w.step('a', 'MP4 / Music / Albums', ALBUMS[0])
+                check(ok, 'Music opens the album browser directly')
+            if ok:
+                ok = waited(on_screen('albums'), 'the album controls') and waited(covers_ready, 'all three decoded covers')
             if ok:
                 took = looks() - before
-                check(took <= EACH * len(ALBUMS),
+                check(0 < took <= EACH * len(ALBUMS),
                       f'{len(ALBUMS)} albums with a cover in their folder: {took} looks on the card until their '
                       f'pictures were in (no more than {EACH} an album)')
                 check(not [l for l in log().splitlines() if 'a cover too large to show' in l],
                       'and none of the three was turned away for its size')
-                # A direction held over the shelf, its cards all in: not one look more
+                # Move across the covers while all three remain visible.
                 at = looks()
                 walk.ask(dsock, 'press right')
                 ok = (waited(lambda: 'right' in w.state().get('held', []), 'Right held: the launcher has it down') and
-                      waited(on_screen('held'), 'the shelf at rest under the held direction') and waited(settled, 'no picture asked for'))
+                      waited(lambda: w.at('MP4 / Music / Albums', ALBUMS[-1]), 'last album selected') and
+                      waited(on_screen('held'), 'the held direction settles') and waited(covers_ready, 'covers stay visible'))
                 held = looks() - at
                 walk.ask(dsock, 'release right')
-                check(ok and held == 0, f'a direction held over the shelf: {held} looks on the card')
+                check(ok and held == 0, f'Right held over the album browser: {held} looks on the card')
+            check(ok, 'completed the album browser walk')
+            if ok:
+                # All Songs has three consecutive tracks on each album.
+                # Capture the selected record at both boundaries of a held
+                # scroll. Compare the sleeve itself, not a generic art flag.
+                songs = 'Demo Library / All Songs'
+                ok = (w.step('r1', 'MP4 / Music / Artists', 'Demo Library') and
+                      w.step('a', 'Artists / Demo Library', 'All Songs') and
+                      w.step('a', songs, 'First Light'))
+                check(ok, 'open the mixed song list')
+            if ok:
+                def sleeve():
+                    bpp, pixels = quit_check.png.load(str(shot('sleeve')), 211)
+                    rgb = pixels[210][136*bpp:136*bpp+3]
+                    return next((k for k, color in enumerate(COLORS)
+                                 if all(abs(rgb[j] - color[j]) <= 2 for j in range(3))), -1)
+
+                def cursor():
+                    return w.state().get('cursor', -1)
+
+                # Visit each first so disk or decoder speed cannot fail
+                # the cache test. Use the selected row's own title order.
+                for i in range(9):
+                    if i:
+                        w.press('down')
+                    if i % 3 == 0:
+                        ok = waited(lambda: cursor() == i and sleeve() == i // 3, f'sleeve at {i}')
+                        if not ok:
+                            break
+                if ok:
+                    for key, edges in [('up', (5, 2)), ('down', (3, 6))]:
+                        walk.ask(dsock, 'press ' + key)
+                        try:
+                            for edge in edges:
+                                passed = (lambda: cursor() <= edge) if key == 'up' else (lambda: cursor() >= edge)
+                                if not waited(passed, f'{key} to album at {edge}'):
+                                    break
+                                got = sleeve()
+                                check(got == edge // 3, f'held {key}, song {edge}: cover {got}, expected {edge // 3}')
+                        finally:
+                            walk.ask(dsock, 'release ' + key)
+                        if key == 'up':
+                            for _ in range(3):
+                                if cursor() == 0:
+                                    break
+                                w.press('up')
+                            check(cursor() == 0, 'start the downward scroll on the first song')
             walk.ask(dsock, 'quit')
             p.wait(timeout=CEILING)
         except (OSError, subprocess.TimeoutExpired, ValueError) as e:
@@ -194,7 +238,7 @@ def main():
         desk.card_sounds(card)
         quit_check.no_song_popup(card)
         for k, album in enumerate(ALBUMS):
-            big_png(card / 'Music/Demo Library' / album / 'cover.png', SIDE, (40 + 60 * k, 90, 160 - 40 * k))
+            big_png(card / 'Music/Demo Library' / album / 'cover.png', SIDE, COLORS[k])
         subprocess.run([str(BINARY), '--set', 'tour.done=1'], env=desk.card_env(card, None), check=True,
                        stdout=subprocess.DEVNULL)
         run(desk, tmp, card)

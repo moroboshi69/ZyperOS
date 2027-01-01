@@ -31,7 +31,8 @@ run on a tester's unit from 1.1.2's release candidates.
 | Screen Colors, Night Mode (the display's gamma table) | built, never run |
 | NES Player 2 (its hotspot, the USB cable), Link Cable over Wi-Fi | built, never run |
 | Ports (PortMaster), portkeys, your PICO-8's Shader and Border | built, never run |
-| Flash Drive (the card as a USB drive) | not built yet: the USB cable's link has no owner here (its usbgadget leaves it to usbrole, which this image has not) |
+| Share Screen, Record Anywhere (the sign on a free overlay plane over the frame, as the driver has no cursor window; over a port there is no sign yet, so a share says there that the port cannot be shown) | built, never run |
+| Flash Drive (the card as a USB drive) | Not tried yet: built, never run |
 | Link Cable on a USB cable, USB host, video out | off, not built for it yet |
 
 ## What is done
@@ -40,9 +41,10 @@ run on a tester's unit from 1.1.2's release candidates.
   the Brick's card layout and post scripts, so System Update, rootswitch and
   ZyperOS Installer treat it as they treat the Brick.
 - **The kernel**: Allwinner's 5.15.147 BSP for the A523, as Radxa publishes
-  it, with three patches: Arm's Mali kbase built into the kernel, the panel
-  driver asking the panel which of TrimUI's nine modules it is, and the LED
-  controller taking every LED in one write (`/sys/class/led/frame`).
+  it, with the patches in `board/smartpros/linux/patches`, among them Arm's
+  Mali kbase built into the kernel, the panel driver asking the panel which
+  of TrimUI's nine modules it is, and the LED controller taking every LED in
+  one write (`/sys/class/led/frame`).
 - **The boot loader**: mainline U-Boot and Jernej Skrabec's A523 BL31, from
   128 KiB into the card, with the DRAM values mainline's A523 boards boot
   with.
@@ -96,8 +98,10 @@ run on a tester's unit from 1.1.2's release candidates.
 - **NES Player 2 and the Link Cable over Wi-Fi**, as on the Smart Pro: p2d
   in its payload, on its own radio's hotspot (the AIC8800 as an access
   point, its Wi-Fi script's `radio`) and on the USB cable to a computer.
-  Not the Link Cable on a USB cable: its port's role is its Type-C chip's
-  (HUSB311), which nothing here drives yet.
+  Not the Link Cable on a USB cable: it has two USB-C ports, and the role of
+  the bottom one, where it charges and a computer goes, is its Type-C chip's
+  (HUSB311), which nothing here drives yet. The top one is a host port of its
+  own in TrimUI's tree (`ehci1`, `ohci1`, its 5 V switched by PE6), off here.
 - **Ports**, as on the Pixel 2, whose DRM display it shares. What they need
   of this image, and what gives it: the ports' part of the system
   (`board/zyperos/ports.config`, bash and the libraries and commands
@@ -134,10 +138,10 @@ programs, unless a line says otherwise.
 | FN switch | PL11, polled; TrimUI sends it as SW_TABLET_MODE. Here: MENU > System > FN Switch picks its job, Mute on a new card, as the Brick's | trimui_inputd, trimui_scened |
 | Rumble | pwm-vibrator, PWM0 channel 7 (PK23), 50000 ns | TrimUI's tree |
 | LEDs | 17 on the LED controller (PH19), power PK18: the middle one (0), the left stick's ring (1-8), the right's (9-16); TrimUI's frames are red-first words, each channel at 60 at most | TrimUI's tree and kernel (its LED thread) |
-| Fan | pwm-fan, PWM0 channel 10 (PB6), 40000 ns, inverted. TrimUI's `thermald` sets it every 5 s from the hottest of three zones: off under 42 C, states 11 to 21 at 42, 48, 51, 54, 57, 60, 63, 66, 70 and 75 C. Here the kernel's thermal zones do the same with active trips | thermald |
+| Fan | pwm-fan, PWM0 channel 10 (PB6), 40000 ns, inverted. TrimUI's `thermald` sets it every 5 s from the hottest of three zones: off under 42 C, states 11 to 21 at 42, 48, 51, 54, 57, 60, 63, 66, 70 and 75 C. Here the kernel's thermal zones do the same with active trips, each let go 3 C under where it starts (`linux/patches/0011`), so a zone that stays near one does not start and stop the fan each second (`make check-fan-steps`; not tried on a unit yet) | thermald |
 | Sound | the A523's own codec: line out to the speakers' amplifier (PH6), HPOUT to the jack, the jack read by the codec. TrimUI sets LINEOUT Gain to 23 at each start | TrimUI's tree, runtrimui.sh |
 | Wi-Fi, Bluetooth | AIC8800D80 on SDIO1 (PG0-PG5), enables PL7, PM5 and PM1; the bus at up to 150 MHz, the D80's clock in AIC's own driver (TrimUI's tree allows 208 MHz, where some units lose the chip's firmware upload to write CRC errors); Bluetooth on UART1 at 1500000 | TrimUI's tree and scripts, AIC's driver |
-| Battery | 5000 mAh, 4.2 V, 1000 mA charge | TrimUI's tree |
+| Battery | 5000 mAh, 4.2 V, 1000 mA charge. The power chip's gauge counts to 4.30 V, the end of TrimUI's battery model, so a charge to 4.2 V ends at 88 in it: `pmu_bat_full_soc` in the tree says so and the driver shows that as 100% (`linux/patches/0012`, `make check-axp2202-full-soc`; not tried on a unit yet) | TrimUI's tree |
 | DRAM | LPDDR4 at 1200 MHz, 1 GB | boot0's table |
 | Storage | microSD on SDC0 (card detect PF6), eMMC on SDC2, which this system keeps off | TrimUI's tree |
 | Boot | the boot ROM reads the card first, from 128 KiB on a GPT card | a third party's notes (github.com/MidG971/trimui_smart_pro_s at c6f267d) |
@@ -161,6 +165,67 @@ console shows SPL finding its 1 GiB and the boot going on to Linux
 (github.com/MidG971/trimui_smart_pro_s, `uboot/DRAM-PARAMS.md`).
 `make check-smartpros-boot` holds the defconfig and the committed SPL to
 them, and reads a built image's boot area with `SMARTPROS_IMG=<image>`.
+
+### The memory's delays
+
+Each byte lane of the memory has a delay for writes (TPR11) and one for reads
+(TPR12). Which steps work depends on the board and its chips. TrimUI's boot0
+(firmware 1.0.1, "Soft Training") looks for them at every start and takes the
+middle: it moves one lane's delay, sends patterns through the memory and
+compares, down to one step at a time; a window under 7 steps is a failure.
+Mainline's driver has no such search, and the values above come from other
+boards. A unit whose window lies a little to the side can get wrong bytes now
+and then, which would fit the crashes of #219; not proven yet.
+
+`u-boot/patches/0006-a523-dram-dx-tune.patch` (`DRAM_SUNXI_A523_DX_TUNE`) has
+SPL look at every start:
+
+1. The setup as before, with the configured values, and the size.
+2. Reads: from the configured step down, then up, all four lanes at once, to
+   the last step that works; four more steps say if that is an edge. Then
+   writes the same way, and reads again when a write delay moved. The traffic
+   is as heavy as boot0's: the data cache off and bursts of 128 bytes, with
+   runs of 32 bits down to one inverted word by word, a walking one, a walking
+   zero and a random run, in both halves of the memory.
+3. A lane whose configured value is within an eighth of the window's width of
+   its middle keeps it, so a unit that is well set stays as it is. Another gets
+   the middle, as TrimUI's.
+4. The setup again with the values found, and a longer test.
+
+Every configured value stays when anything is not clear: they fail the test
+themselves, an edge where good and bad steps mix, a window under 7 steps, a
+second gone, or values that fail the longer test. It changes no clock and no
+voltage. Patch 0007 gives the memory's own read calibration, which waited for
+ever, a tenth of a second.
+
+U-Boot puts what SPL found in the kernel's tree (`/dram`: `dram_clk`,
+`dram_tpr11`, `dram_tpr12`, the vendor's names, and `zyperos,dx-tune`), and
+each start's log has it:
+
+```
+smartpros: memory at 1200 MHz, dram_tpr11 0xc7c5c4c2, dram_tpr12 0x353f302f
+smartpros: memory delays moved in 182 ms; read 23-3b 2f, 24-3c 30, 33-4b 33>3f, 29-41 35; write ae-d6 c2, ...
+```
+
+For lanes 0 to 3: the steps that work, the configured one, and after `>` the
+one in use when it is another. `<` before or `>` right after a window says the
+range ended there, `?` that its edge is not clear. `make check-smartpros-dxtune`
+runs the search on made-up memories.
+
+The first Smart Pro S that ran it, at 1200 MHz and in eight starts, the same
+within a step each time:
+
+| Lane | Steps that read | Configured | Steps that write | Configured | Middle |
+|---|---|---|---|---|---|
+| 0 | 1c-45 | 2f | bc-e7 | c2 | d1 |
+| 1 | 1c-43 | 30 | bb-e3 | c4 | cf |
+| 2 | 20-48 | 33 | b9-e5 | c5 | cf |
+| 3 | 20-49 | 35 | bb-e5 | c7 | d0 |
+
+The configured reads lie in the middle and stayed. The configured writes all
+lie 9 to 15 steps too low, lane 0's with 6 steps of room in 44, so all four
+moved. After that none of 128 copies of 64 MiB came out different. How far the
+windows of two units lie apart is not known.
 
 ## The kernel
 
@@ -193,6 +258,11 @@ partition's `closed/`. Without it (a card written from the image by another
 tool) the splash shows the missing-files picture in the boot screen's
 language, with a QR code to zyperos.com/fix/, until POWER turns it off, and
 the card's `zyperos-no-start.txt` says what to do and why.
+The start checks the library's size alone, and it is read whole ten seconds
+after the home. One that does not read gives the same picture once nothing
+runs: ZyperOS answers from the home, never over a game, a port or USB Drive.
+A power-off before that leaves a word on the card, and the next start reads
+the file first.
 
 ### What to send back
 
@@ -234,4 +304,72 @@ the card's `zyperos-no-start.txt` says what to do and why.
 Which way the panel's quarter turn goes; which panel module each unit has;
 whether linux-firmware's AIC8800D80 files (v6.9.1.1) suit the BSP's driver,
 whose own firmware in TrimUI's system is another build; how warm the fan's
-curve keeps it.
+curve keeps it, and what warms it on the charger. Off on a charger, it is
+awake on the charging screen, as this kernel has no sleep yet. battery.log
+(in **Download logs**) says which part it is: with the cable in it has a line
+every ten minutes, with the power chip's temperature (`chip`, tenths of a
+degree), the processor's (`cpub`, `cpul`, `gpu`, thousandths), the fan's step,
+the current into the battery in mA (`ma`) and the charger's current limit in
+mA. Up to 1.1.3-rc.2 `chip` and `ma` are one old number in every line: TrimUI's
+boot0 turns the two measurements on at each start, this boot loader does not,
+and the driver now does (`linux/patches/0013`, `make check-measure-start`; not
+tried on a unit yet). The chip has one pair of data registers for its own
+temperature and the battery's, and two drivers read them: each could say the
+other's number when both were read at once, and one lock now keeps them apart
+(`linux/patches/0014`).
+
+Two of its numbers say nothing here. `vbus` is 0, as TrimUI's system does not
+measure the charger's voltage either. `temp` is `-`, and Developer Tools' Power
+and USB has no **Battery Heat**, as long as the thermistor is off, as TrimUI's
+system leaves it: the driver then says no temperature (`linux/patches/0016`).
+Before that patch both said the chip's fixed 25.4 C as the battery's. A unit whose
+thermistor stays measured (below) says its real number in both.
+
+### The thermistor
+
+TrimUI's U-Boot turns the thermistor off on this handheld at each start
+(`ntc_status` 0 in its own device tree, 1 in the Brick's, the Brick Pro's and
+the Smart Pro's) and gives the power chip a fixed 25.4 C, which the charge
+limits then watch. The chip keeps that through a power-off, so it is still there
+under this system, and the kernel here leaves it.
+
+The chip does not keep it when it loses all its power (an empty or unplugged
+battery, or POWER held for 16 seconds): by its data sheet every register is then
+back at its default, the thermistor's measurement on. Whether a unit has a
+thermistor at all is not known. One log had 29.3 C, a likely number for a battery
+with one. With the measurement on and none there, an open pin reads as too cold
+and one on ground as too hot, and the battery is not charged.
+
+So the driver looks at the pin when a start finds it measured (`ntc_status` 0 in
+this board's tree, `linux/patches/0015`, `make check-measure-start`; not tried on
+a unit yet):
+
+- Over 2781 mV, the tree's -15 C, the pin is open. Under 20 mV it is on ground:
+  the tree's table ends at 80 C with 83 mV, and 20 mV is a limit of our own, about
+  140 C on the same curve. The driver then writes what TrimUI's U-Boot writes, and
+  the chip keeps it, for a charge with the handheld off too.
+- Any other pin can have a thermistor. It stays measured, and the charge is
+  watched. What it costs: a real one that is under -15 C at any start that finds
+  it measured, not only the first, is taken for none until the next loss of all
+  power.
+- A read that fails, two readings that do not agree, a converter that has not run
+  yet (the battery's voltage is still 0) and a chip that has found no battery
+  change nothing. The chip looks for a battery only with a charger in, so the
+  first start after a loss of power can be one without. The driver then keeps the
+  pin out of the charger, and the next start looks again.
+
+The USB driver reads the power chip's own temperature through the same registers
+10 ms after it has registered, which falls into this look at the pin. One lock
+holds the select, the wait and both readings together (`linux/patches/0014`), so
+the pin's number is never the chip's.
+
+The kernel's log has one line on it at each start, which tells what a unit has:
+
+- `battery thermistor: battery 3900 mV, pin not measured, left so`: TrimUI's state.
+- `battery thermistor: battery 3900 mV, pin 428 and 428 mV, left on`: a thermistor,
+  or a fixed resistor of about its size.
+- `battery thermistor: battery 3900 mV, pin 3300 and 3300 mV, turned off`: none.
+- `battery thermistor: no battery, left as it is`: the chip has found none.
+
+The boot loader does not do it as well: it runs at the same starts as the kernel,
+and an update does not write it.

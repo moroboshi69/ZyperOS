@@ -1,0 +1,483 @@
+Vulkan's pictures in images shared with Diatom, and each of them once.
+
+Diatom shows a Vulkan core's frames only from images the core shares with it
+(diatom/src/diatom_vk.h, whose definitions this carries as they are there).
+arqN64 hands over a plain image, which Diatom cannot show. With this it asks
+Diatom whether the handheld's Vulkan is ready, draws with OpenGL ES when it is
+not, and else makes one LINEAR RGBA8 image for each sync index, whose memory
+leaves as a dma-buf. A larger picture than any before makes them again.
+
+Repeated Pictures (arq_n64_repeats, off by the core's default): a game that
+draws 30 frames a second shows each for two of the video interface's. The
+second one is neither copied nor handed over again; Diatom is told that the
+frame is the last one's.
+
+GPL-2.0-or-later, as the code it changes. For arqN64 1.9.3 (88239f4) with its
+Arqulators submodule (759487a) in arqulators/.
+
+--- a/arqulators/gfx/diatom_vk.h
++++ b/arqulators/gfx/diatom_vk.h
+@@ -0,0 +1,53 @@
++/* ZyperOS's own environment calls for a core that draws with Vulkan, and
++ * shares the images it draws into with the frontend, so the frame reaches
++ * the panel with no copy (src/vkhw.c, port/vk_gpu.h). PPSSPP's libretro core
++ * asks them (mk/patches/ppsspp-shared-swapchain.patch, which carries this
++ * file's definitions as they are here). A frontend that does not answer
++ * leaves the core as it is upstream.
++ *
++ *   DIATOM_ENV_VK_OFFERED  bool *, out: this handheld shows Vulkan cores
++ *                          (the port can, and the system has a driver); the
++ *                          core leaves Vulkan out of its options where not
++ *   DIATOM_ENV_VK_READY    bool *, out: this boot's Vulkan check passed
++ *                          (run at the first ask); a core told no draws with
++ *                          OpenGL ES, and a yes means Diatom wants its
++ *                          images shared
++ *   DIATOM_ENV_VK_IMAGES   const struct diatom_vk_images *, in: the images
++ *                          the core draws into, one per sync index, after it
++ *                          made them (and again whenever it makes new ones);
++ *                          Diatom takes its own copy of each fd
++ *
++ * Numbers in libretro's private range, after the Link Cable's 0x5A4C and
++ * 0x5A4D (src/diatom.h). */
++#ifndef DIATOM_VK_H
++#define DIATOM_VK_H
++
++#include <stdint.h>
++
++#define DIATOM_ENV_VK_OFFERED (0x20000 | 0x5A56)   /* RETRO_ENVIRONMENT_PRIVATE | 0x5A56 */
++#define DIATOM_ENV_VK_READY   (0x20000 | 0x5A57)
++#define DIATOM_ENV_VK_IMAGES  (0x20000 | 0x5A58)
++
++#define DIATOM_VK_IMAGES_VERSION  1
++#define DIATOM_VK_IMAGES_MAX      3
++/* DRM_FORMAT_ABGR8888, VK_FORMAT_R8G8B8A8_UNORM's bytes */
++#define DIATOM_VK_FOURCC_ABGR8888 0x34324241u
++
++struct diatom_vk_image {
++	int      fd;        /* the image's memory as a dma-buf; Diatom takes its own dup */
++	uint32_t index;     /* the sync index it is drawn at */
++	uint64_t image;     /* the VkImage, as set_image names it */
++	uint64_t modifier;  /* DRM format modifier, 0 = linear */
++	uint32_t offset;    /* plane 0, bytes */
++	uint32_t pitch;
++};
++
++struct diatom_vk_images {
++	uint32_t version;   /* DIATOM_VK_IMAGES_VERSION */
++	uint32_t count;     /* 1..DIATOM_VK_IMAGES_MAX, one per sync index */
++	uint32_t width, height;
++	uint32_t fourcc;    /* DIATOM_VK_FOURCC_ABGR8888 */
++	struct diatom_vk_image images[DIATOM_VK_IMAGES_MAX];
++};
++
++#endif
+--- a/arqulators/gfx/gfx-vulkan.h
++++ b/arqulators/gfx/gfx-vulkan.h
+@@ -53,6 +53,17 @@
+ // Flushes the commands that drew the picture and hands it to the frontend (set_image). Call
+ // retro_video_refresh_t with RETRO_HW_FRAME_BUFFER_VALID after it.
+ void gfxVkShow(GfxDevice* device, GfxTexture* picture);
++// For a frontend that shows a core's frames only from images shared with it: makes the pictures now, one
++// for each sync index, as LINEAR RGBA8 images whose memory leaves as dma-bufs, and hands them over with
++// environment (DIATOM_ENV_VK_IMAGES). gfxVkPicture then gives these, for a picture in their top left
++// corner of up to width by height. False if any step failed; the pictures are then as without it.
++bool gfxVkShare(GfxDevice* device, int width, int height, bool (*environment)(unsigned command, void* data));
++// How many times the pictures were made and shared. A frontend shows none drawn before it took the new ones.
++int gfxVkShares(GfxDevice* device);
++// A number that changes when a command writes the texture (a pass on it, a program that
++// stores into it, an upload, a copy or a blit into it). Only targets of one pass share one: for textures
++// drawn in passes of their own, the same number is the same texture, not written since.
++uint64_t gfxVkWritten(GfxTexture* texture);
+ 
+ // ---- Windows (devices created with a surface)
+ 
+--- a/arqulators/gfx/vk/commands.c
++++ b/arqulators/gfx/vk/commands.c
+@@ -739,6 +739,7 @@
+ // the copy goes ahead of them so the pass can carry on; otherwise it goes in order with them. Call
+ // gvkTransferDone after the copy.
+ VkCommandBuffer gvkTransferIntoTexture(struct VkDev* d, struct VkTex* t) {
++	t->written = ++d->writes;
+ 	struct VkUse const use = { t, gvkLayoutFor(t, USE_INTO) };
+ 	if (t->used == d->chunk || beginsBefore(d, t)) {
+ 		return gvkTransferUsing(d, &use, 1);
+@@ -854,6 +855,13 @@
+ 			d->pass.local |= 1u << c;
+ 		}
+ 	}
++	++d->writes;
++	for (int i = 0; i < FRAMEBUFFER_VIEWS; ++i) {
++		struct VkTex* t = i < ATTACHMENTS ? d->pass.textures[i] : d->pass.resolves[i - ATTACHMENTS];
++		if (t) {
++			t->written = d->writes;
++		}
++	}
+ 	d->pass.open = true;
+ 	d->viewport = (VkViewport) { 0.0f, 0.0f, (float) width, (float) height, 0.0f, 1.0f };
+ 	d->scissor = (VkRect2D) { { 0, 0 }, { (uint32_t) width, (uint32_t) height } };
+@@ -1453,6 +1461,9 @@
+ 				use = USE_GENERAL;
+ 				d->pass.general |= 1u << k;
+ 			}
++		}
++		if (type == GFX_BIND_STORAGE_TEXTURE) {
++			t->written = ++d->writes;
+ 		}
+ 		uses[n++] = (struct VkUse) { t, gvkLayoutFor(t, use) };
+ 	}
+--- a/arqulators/gfx/vk/device.c
++++ b/arqulators/gfx/vk/device.c
+@@ -7,6 +7,7 @@
+ // out what the GPU can do, keeping pipelines between runs, and handing the picture to the frontend.
+ 
+ #include "vk.h"
++#include "diatom_vk.h"
+ 
+ #include <dlfcn.h>
+ #include <stdio.h>
+@@ -997,6 +998,111 @@
+ 	free(d);
+ }
+ 
++// ---- Pictures shared with the frontend
++
++static void shareStop(struct VkDev* d, struct diatom_vk_images* list, bool drop) {
++	for (int i = 0; i < DIATOM_VK_IMAGES_MAX; ++i) {
++		if (list->images[i].fd >= 0) {
++			close(list->images[i].fd);
++		}
++		if (drop && d->pictures[i].texture) {
++			gvkTextureFree(d, d->pictures[i].texture);
++			d->pictures[i].texture = NULL;
++		}
++	}
++}
++
++// One LINEAR RGBA8 image in memory of its own that can be exported, linked as a texture of the device.
++static struct VkTex* sharedTexture(struct VkDev* d, int width, int height) {
++	static const uint64_t linear = 0; // DRM_FORMAT_MOD_LINEAR
++	VkImageDrmFormatModifierListCreateInfoEXT const modifiers = { VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT, NULL, 1, &linear };
++	VkExternalMemoryImageCreateInfo const external = { VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO, &modifiers,
++		                                               VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT };
++	VkImageCreateInfo const info = { VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, &external, 0, VK_IMAGE_TYPE_2D, VK_FORMAT_R8G8B8A8_UNORM,
++		                             { (uint32_t) width, (uint32_t) height, 1 }, 1, 1, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
++		                             VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
++		                             VK_SHARING_MODE_EXCLUSIVE, 0, NULL, VK_IMAGE_LAYOUT_UNDEFINED };
++	struct VkTex* t = calloc(1, sizeof *t);
++	if (!t) {
++		return NULL;
++	}
++	if (d->vk.CreateImage(d->device, &info, NULL, &t->image) != VK_SUCCESS) {
++		free(t);
++		return NULL;
++	}
++	VkMemoryRequirements needs;
++	d->vk.GetImageMemoryRequirements(d->device, t->image, &needs);
++	uint32_t type = UINT32_MAX;
++	for (uint32_t i = 0; i < d->memory.memoryTypeCount && type == UINT32_MAX; ++i) {
++		if ((needs.memoryTypeBits >> i & 1) && (d->memory.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) {
++			type = i;
++		}
++	}
++	VkMemoryDedicatedAllocateInfo const dedicated = { VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO, NULL, t->image, VK_NULL_HANDLE };
++	VkExportMemoryAllocateInfo const exported = { VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO, &dedicated, VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT };
++	VkMemoryAllocateInfo const allocate = { VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, &exported, needs.size, type };
++	VkImageViewCreateInfo view = { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, NULL, 0, t->image, VK_IMAGE_VIEW_TYPE_2D, info.format,
++		                           { VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY },
++		                           { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
++	if (type == UINT32_MAX || d->vk.AllocateMemory(d->device, &allocate, NULL, &t->memory) != VK_SUCCESS ||
++	    d->vk.BindImageMemory(d->device, t->image, t->memory, 0) != VK_SUCCESS ||
++	    d->vk.CreateImageView(d->device, &view, NULL, &t->view) != VK_SUCCESS) {
++		d->vk.DestroyImage(d->device, t->image, NULL);
++		d->vk.FreeMemory(d->device, t->memory, NULL);
++		free(t);
++		return NULL;
++	}
++	t->vkFormat = info.format, t->format = GFX_FORMAT_RGBA8, t->aspect = VK_IMAGE_ASPECT_COLOR_BIT;
++	t->width = width, t->height = height, t->samples = 1, t->usage = GFX_TEXTURE_SAMPLED | GFX_TEXTURE_TARGET;
++	t->layout = VK_IMAGE_LAYOUT_UNDEFINED, t->owns = OWNS_MEMORY | OWNS_VIEW;
++	GVK_LINK(d->textures, t);
++	return t;
++}
++
++bool gfxVkShare(GfxDevice* device, int width, int height, bool (*environment)(unsigned command, void* data)) {
++	struct VkDev* d = DEV(device);
++	PFN_vkGetMemoryFdKHR const memoryFd = (PFN_vkGetMemoryFdKHR) d->vk.GetDeviceProcAddr(d->device, "vkGetMemoryFdKHR");
++	PFN_vkGetImageSubresourceLayout const layoutOf = (PFN_vkGetImageSubresourceLayout) d->vk.GetDeviceProcAddr(d->device, "vkGetImageSubresourceLayout");
++	uint32_t const mask = d->frontend ? d->frontend->get_sync_index_mask(d->frontend->handle) : 0;
++	int const count = __builtin_popcount(mask);
++	if (!memoryFd || !layoutOf || count < 1 || count > DIATOM_VK_IMAGES_MAX) {
++		gfxFail(device, "no pictures shared: %d sync indices, or no vkGetMemoryFdKHR", count);
++		return false;
++	}
++	struct diatom_vk_images list = { .version = DIATOM_VK_IMAGES_VERSION, .count = (uint32_t) count, .width = (uint32_t) width,
++		                             .height = (uint32_t) height, .fourcc = DIATOM_VK_FOURCC_ABGR8888 };
++	for (int i = 0; i < DIATOM_VK_IMAGES_MAX; ++i) {
++		list.images[i].fd = -1;
++	}
++	for (int i = 0; i < count; ++i) {
++		if (d->pictures[i].texture) {
++			gvkDestroyTexture(device, (GfxTexture*) d->pictures[i].texture);
++		}
++		struct VkTex* const t = d->pictures[i].texture = sharedTexture(d, width, height);
++		VkMemoryGetFdInfoKHR const get = { VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR, NULL, t ? t->memory : VK_NULL_HANDLE,
++			                               VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT };
++		int fd = -1;
++		if (!t || memoryFd(d->device, &get, &fd) != VK_SUCCESS || fd < 0) {
++			gfxFail(device, "no pictures shared: image %d of %dx%d %s", i, width, height, t ? "not exported" : "not made");
++			shareStop(d, &list, true);
++			return false;
++		}
++		VkImageSubresource const plane = { VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT, 0, 0 };
++		VkSubresourceLayout layout = { 0 };
++		layoutOf(d->device, t->image, &plane, &layout);
++		list.images[i] = (struct diatom_vk_image) { fd, (uint32_t) i, (uint64_t) (uintptr_t) t->image, 0, (uint32_t) layout.offset, (uint32_t) layout.rowPitch };
++	}
++	bool const taken = environment(DIATOM_ENV_VK_IMAGES, &list);
++	// The frontend keeps its own copy of each descriptor.
++	shareStop(d, &list, !taken);
++	if (!taken) {
++		gfxFail(device, "no pictures shared: the frontend refused them");
++	}
++	d->shareWith = environment;
++	++d->shares;
++	return d->shared = taken;
++}
++
+ // ---- The picture
+ 
+ GfxTexture* gfxVkPicture(GfxDevice* device, int width, int height, enum GfxFormat format) {
+@@ -1011,6 +1117,17 @@
+ 	}
+ 	d->picture = index;
+ 	struct VkTex* t = d->pictures[index].texture;
++	if (d->shared && t && format == t->format && (width > t->width || height > t->height)) {
++		// A larger picture than any before: all are made again at a size it fits. The frontend takes them
++		// after this frame and shows the next one drawn into them.
++		int const w = width > t->width ? width : t->width, h = height > t->height ? height : t->height;
++		t = gfxVkShare(device, w, h, d->shareWith) ? d->pictures[index].texture : NULL;
++		// Refused: no picture from here on, and not copies of the last one's size that nothing shows.
++		d->shared = true;
++	}
++	if (d->shared) {
++		return t && format == t->format ? (GfxTexture*) t : NULL;
++	}
+ 	if (!t || t->width != width || t->height != height || t->format != format) {
+ 		if (t) {
+ 			gvkDestroyTexture(device, (GfxTexture*) t);
+@@ -1030,6 +1147,12 @@
+ 	// The frontend samples the picture, so it goes in the sampled layout.
+ 	struct VkUse const use = { t, gvkLayoutFor(t, USE_SAMPLED) };
+ 	gvkBarrier(d, gvkMain(d), &use, 1, true, 0);
++	if (d->shared) {
++		// Released to the frontend's GL, which reads the memory itself.
++		VkImageMemoryBarrier const release = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, NULL, VK_ACCESS_MEMORY_WRITE_BIT, 0, t->layout, t->layout,
++			                                   d->family, VK_QUEUE_FAMILY_FOREIGN_EXT, t->image, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
++		d->vk.CmdPipelineBarrier(gvkMain(d), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, 1, &release);
++	}
+ 	t->used = d->chunk;
+ 	gvkFlush(device);
+ 	if (d->frontend) {
+@@ -1042,6 +1165,18 @@
+ 		};
+ 		d->frontend->set_image(d->frontend->handle, image, 0, NULL, VK_QUEUE_FAMILY_IGNORED);
+ 	}
++	if (d->shared) {
++		// The next picture in it is drawn whole, so what GL leaves there is dropped, not acquired back.
++		t->layout = VK_IMAGE_LAYOUT_UNDEFINED;
++	}
++}
++
++int gfxVkShares(GfxDevice* device) {
++	return DEV(device)->shares;
++}
++
++uint64_t gfxVkWritten(GfxTexture* texture) {
++	return TEX(texture)->written;
+ }
+ 
+ VkDevice gfxVkDevice(GfxDevice* device) {
+--- a/arqulators/gfx/vk/memory.c
++++ b/arqulators/gfx/vk/memory.c
+@@ -383,6 +383,10 @@
+ 	if (t->owns & OWNS_IMAGE) {
+ 		vmaDestroyImage(d->allocator, t->image, t->allocation);
+ 	}
++	if (t->owns & OWNS_MEMORY) {
++		d->vk.DestroyImage(d->device, t->image, NULL);
++		d->vk.FreeMemory(d->device, t->memory, NULL);
++	}
+ 	free(t);
+ }
+ 
+@@ -478,6 +482,7 @@
+ // Puts a copy's two textures in the layouts it reads and writes them in. If both are the same texture,
+ // it goes in the general layout, which allows both.
+ static VkCommandBuffer copying(struct VkDev* d, struct VkTex* to, struct VkTex* from) {
++	to->written = ++d->writes;
+ 	struct VkUse const uses[2] = { { from, gvkLayoutFor(from, to == from ? USE_GENERAL : USE_FROM) },
+ 		                           { to, gvkLayoutFor(to, to == from ? USE_GENERAL : USE_INTO) } };
+ 	return gvkTransferUsing(d, uses, 2);
+--- a/arqulators/gfx/vk/vk.h
++++ b/arqulators/gfx/vk/vk.h
+@@ -135,7 +135,11 @@
+ 	int width, height, samples;
+ 	unsigned usage;
+ 	VmaAllocation allocation;
++	// Memory of its own, outside VMA, for an image shared with the frontend (gfxVkShare).
++	VkDeviceMemory memory;
+ 	uint64_t used, early;
++	// The device's count of writes when a command last wrote it (gfxVkWritten).
++	uint64_t written;
+ 	struct VkTex *prev, *next;
+ 	// layout is the layout the commands recorded so far leave it in (see "Layouts" in commands.c).
+ 	// fixed marks a core's image, which always stays in the layout the core gave it. owns says which
+@@ -158,7 +162,7 @@
+ // the pass ends).
+ enum { PENDING_MAX = 16 };
+ 
+-enum { OWNS_IMAGE = 1, OWNS_VIEW = 2, SWAP_IMAGES = 8 };
++enum { OWNS_IMAGE = 1, OWNS_VIEW = 2, OWNS_MEMORY = 4, SWAP_IMAGES = 8 };
+ 
+ // Integer formats, which can't be blended, filtered or resolved.
+ static inline bool gvkInteger(int format) {
+@@ -372,6 +376,12 @@
+ 		struct retro_vulkan_image image;
+ 	} pictures[PICTURES];
+ 	int picture;
++	// The pictures are images shared with the frontend, made once at one size (gfxVkShare).
++	bool shared;
++	bool (*shareWith)(unsigned command, void* data);
++	// How often they were made and taken, and the count of texture writes recorded (VkTex's written).
++	int shares;
++	uint64_t writes;
+ 	// A core this device acts as the frontend for (frontend.c): what the core is given, and what it asks
+ 	// the next submission to include.
+ 	struct VkCore* core;
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -11,6 +11,7 @@
+ #include "rdp.h"
+ #include "gfx-gl.h"
+ #include "gfx-vulkan.h"
++#include "diatom_vk.h"
+ 
+ #include "libretro.h"
+ #include "files.h"
+@@ -156,6 +157,9 @@
+ 	{ "arq_n64_frameskip", "Frame Skip", NULL,
+ 	  "Skips drawing frames for full speed on slow devices. Auto: only when it falls behind.",
+ 	  NULL, "system_performance", { { "disabled", "Off" }, { "auto", "Auto" }, { "enabled", "Every Other Frame" }, { NULL, NULL } }, "disabled" },
++	{ "arq_n64_repeats", "Repeated Pictures", NULL,
++	  "With Vulkan. A picture shown for two frames is copied to the screen once.",
++	  NULL, "system_performance", { { "disabled", "Off" }, { "enabled", "On" }, { NULL, NULL } }, "disabled" },
+ 	{ "arq_n64_rsp_thread", "Threaded RSP", NULL,
+ 	  "With Fast. Runs the RSP on a core of its own: faster for some games.",
+ 	  NULL, "system_performance", { { "disabled", "Off" }, { "enabled", "On" }, { NULL, NULL } }, "disabled" },
+@@ -905,8 +909,23 @@
+ static GfxTexture* cpuPicture;
+ static int cpuPictureWidth, cpuPictureHeight;
+ 
++// The frontend shows the pictures from images shared with it (askVulkanContext).
++static bool sharePictures;
++
++// The last picture handed over (showVulkan).
++static struct {
++	uint64_t written;
++	int rect[4], w, h, shares, repeats;
++} shown;
++
++// The next picture is handed over whatever it is.
++static void showAgain(void) {
++	memset(&shown, 0, sizeof(shown));
++}
++
+ static void vulkanReset(void) {
+ 	hwReady = false;
++	showAgain();
+ 	if (!environment(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, (void*) &vulkan) || !vulkan ||
+ 	    vulkan->interface_type != RETRO_HW_RENDER_INTERFACE_VULKAN || vulkan->interface_version != RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION) {
+ 		logMessage(RETRO_LOG_ERROR, "the frontend's Vulkan interface is missing or of another version");
+@@ -919,6 +938,9 @@
+ 		logMessage(RETRO_LOG_ERROR, error);
+ 		return;
+ 	}
++	if (sharePictures && !gfxVkShare(vulkanDevice, 320 * glScale(), 240 * glScale(), environment)) {
++		logMessage(RETRO_LOG_ERROR, "the pictures aren't shared with the frontend");
++	}
+ 	hwReady = true;
+ 	if (machine) {
+ 		rdpStartRenderers(machine);
+@@ -938,6 +960,7 @@
+ 		n64GpuRelease(machine);
+ 	}
+ 	hwReady = false;
++	showAgain();
+ 	if (vulkanDevice) {
+ 		gfxDestroyTexture(vulkanDevice, cpuPicture);
+ 		cpuPicture = NULL, cpuPictureWidth = cpuPictureHeight = 0;
+@@ -956,6 +979,13 @@
+ 	if (!strcmp(renderer(), "cpu") || (!vulkanChosen() && preferred != RETRO_HW_CONTEXT_VULKAN)) {
+ 		return false;
+ 	}
++	// A frontend that shows Vulkan's pictures only from shared images says whether it can, or that it
++	// could not show this game's a moment ago. The game then draws with GL.
++	bool ready = false;
++	sharePictures = environment(DIATOM_ENV_VK_READY, &ready);
++	if (sharePictures && !ready) {
++		return sharePictures = false;
++	}
+ 	hw = (struct retro_hw_render_callback) { 0 };
+ 	hw.context_type = RETRO_HW_CONTEXT_VULKAN;
+ 	hw.version_major = VK_API_VERSION_1_0;
+@@ -966,7 +996,9 @@
+ 		return false;
+ 	}
+ 	struct retro_hw_render_context_negotiation_interface support = { RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN, 0 };
+-	if (environment(RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT, &support) && support.interface_version >= 2) {
++	// A frontend that asks for shared pictures takes the interface's version 1, and passes the extensions
++	// they need to create_device.
++	if (sharePictures || (environment(RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT, &support) && support.interface_version >= 2)) {
+ 		static const VkApplicationInfo app = { VK_STRUCTURE_TYPE_APPLICATION_INFO, NULL, "arqN64", 1, "arqN64", 1, VK_API_VERSION_1_1 };
+ 		environment(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE, (void*) gfxVkNegotiation(&app));
+ 	}
+@@ -976,7 +1008,19 @@
+ // Sends a rectangle (x, y, width, height) of a texture on vulkanDevice to the frontend at w by h. It's
+ // copied into the frontend's image, which is then handed over. Without an image, the frontend shows the
+ // last frame again.
++//
++// With Repeated Pictures, a picture the frontend has already, and that nothing has drawn on since, isn't
++// copied and handed over again: the frontend is told that this frame is the last one's. A game that draws
++// 30 frames a second shows each of them for two of the VI's. After three in a row it goes out once more: a
++// frontend that showed a menu in between has let go of it.
+ static void showVulkan(GfxTexture* from, const int rect[4], int w, int h) {
++	uint64_t const written = from ? gfxVkWritten(from) : 0;
++	if (vulkanDevice && written && written == shown.written && w == shown.w && h == shown.h && !memcmp(rect, shown.rect, sizeof(shown.rect)) &&
++	    shown.repeats < 3 && optionIs(environment, "arq_n64_repeats", "enabled")) {
++		++shown.repeats;
++		videoRefresh(NULL, (unsigned) w, (unsigned) h, 0);
++		return;
++	}
+ 	GfxTexture* image = vulkanDevice ? gfxVkPicture(vulkanDevice, w, h, GFX_FORMAT_RGBA8) : NULL;
+ 	if (image) {
+ 		gfxBlitTexture(vulkanDevice, image, (const int[4]) { 0, 0, w, h }, from, rect, GFX_NEAREST);
+@@ -984,6 +1028,11 @@
+ 		// That ended the renderer's pass, since it's on the same device.
+ 		glrForget(machine);
+ 	}
++	// Pictures shared a moment ago are not on the screen yet, so what went into them goes out once more.
++	int const shares = vulkanDevice ? gfxVkShares(vulkanDevice) : 0;
++	shown.written = image && shares == shown.shares ? written : 0;
++	shown.repeats = 0, shown.shares = shares, shown.w = w, shown.h = h;
++	memcpy(shown.rect, rect, sizeof(shown.rect));
+ 	videoRefresh(image ? RETRO_HW_FRAME_BUFFER_VALID : NULL, (unsigned) w, (unsigned) h, 0);
+ }
+ 
+@@ -2097,6 +2146,7 @@
+ 		glesResume();
+ 	}
+ 	bool loaded = n64StateLoad(machine, data, size, quickState());
++	showAgain();
+ 	if (own) {
+ 		glesYield();
+ 	}

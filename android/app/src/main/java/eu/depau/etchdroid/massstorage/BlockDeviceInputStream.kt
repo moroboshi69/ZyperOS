@@ -442,7 +442,8 @@ class BlockDeviceInputStream(
     }
 
     /**
-     * Closes the stream, shutting down the I/O thread.
+     * A normal return confirms the worker has stopped. Closing the channel alone
+     * cannot stop a native transfer already in progress.
      */
     override suspend fun closeAsync() {
         // The IO thread (and thus the channel) is only started on first read; nothing
@@ -463,7 +464,7 @@ class BlockDeviceInputStream(
         // flight when the caller moves on: the underlying libusb handle is not safe against
         // concurrent transfers and would crash natively.
         withTimeoutOrNull(IO_THREAD_JOIN_TIMEOUT_MS) { mIoThreadJob?.join() }
-            ?: Log.w(TAG, "I/O worker did not terminate before close")
+            ?: throw IOException("I/O worker did not terminate before close")
     }
 
     /**

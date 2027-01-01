@@ -98,6 +98,9 @@ pub struct Device {
 pub struct Status {
     pub state: State,
     pub why: Why,
+    /// Whose network it is, empty where Nord's list does not say
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub account: String,
     #[serde(rename = "self")]
     pub me: Me,
     pub devices: Vec<Device>,
@@ -146,6 +149,7 @@ mod tests {
         let s = Status {
             state: State::Up,
             why: Why::None,
+            account: String::new(),
             me: Me {
                 name: "pixel-2".into(),
                 addr: "100.101.7.42".into(),

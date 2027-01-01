@@ -1,0 +1,529 @@
+Display lists and sound on a second CPU core.
+
+On the RK3326 the emulation thread is the limit and the other CPU cores are
+nearly idle. Threaded RSP makes a display list on a thread of its own, but the
+game waits for it after at most 8192 cycles, so little is gained. "Ahead" lets
+the game run on until about when the task ends (three quarters of the last
+one's time) and waits there. Threaded Sound gives the audio task to the same
+thread and waits for it at a fixed emulated time. All waits are at emulated
+times, so a run does not depend on how fast the thread was. A state, a yield,
+a new task and the end of the game find no task half done.
+
+Both are off by the core's default. ZyperOS turns them on for the GKD Pixel 2
+(src/device/pixel2_coreopts.c).
+
+GPL-2.0-or-later, as the code it changes. After arq_n64-shared-pictures.patch.
+
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -162,6 +162,9 @@
+ 	  NULL, "system_performance", { { "disabled", "Off" }, { "enabled", "On" }, { NULL, NULL } }, "disabled" },
+ 	{ "arq_n64_rsp_thread", "Threaded RSP", NULL,
+ 	  "With Fast. Runs the RSP on a core of its own: faster for some games.",
++	  NULL, "system_performance", { { "disabled", "Off" }, { "enabled", "On" }, { "ahead", "Ahead" }, { NULL, NULL } }, "disabled" },
++	{ "arq_n64_sound_thread", "Threaded Sound", NULL,
++	  "With Fast. Runs the sound's tasks on a core of their own.",
+ 	  NULL, "system_performance", { { "disabled", "Off" }, { "enabled", "On" }, { NULL, NULL } }, "disabled" },
+ 	{ "arq_n64_rdp_threads", "Renderer Threads", NULL,
+ 	  "With the CPU renderer. Cores drawing beside the emulation; Auto takes up to 3.",
+@@ -393,6 +396,7 @@
+ 		{ "arq_n64_gfx_rsp", true },
+ 		{ "arq_n64_hle_timing", !optionIs(environment, "arq_n64_gfx_rsp", "rsp") },
+ 		{ "arq_n64_rsp_thread", hle },
++		{ "arq_n64_sound_thread", hle },
+ 		{ "arq_n64_rdp_threads", !strcmp(renderer(), "cpu") },
+ 		{ "arq_n64_pak1_card", optionIs(environment, "arq_n64_pak1", "memory") || !optionValue(environment, "arq_n64_pak1") },
+ 		{ "arq_n64_pak2_card", optionIs(environment, "arq_n64_pak2", "memory") || !optionValue(environment, "arq_n64_pak2") },
+@@ -523,8 +527,11 @@
+ 		return optionIs(environment, "arq_n64_hle_timing", "short") ? "short" : "console";
+ 	}
+ 	if (!strcmp(name, "N64_RSP_THREAD")) {
+-		return optionIs(environment, "arq_n64_rsp_thread", "enabled") ? "1" : "0";
++		return optionIs(environment, "arq_n64_rsp_thread", "ahead") ? "2" : optionIs(environment, "arq_n64_rsp_thread", "enabled") ? "1" : "0";
+ 	}
++	if (!strcmp(name, "N64_SOUND_THREAD")) {
++		return optionIs(environment, "arq_n64_sound_thread", "enabled") ? "1" : "0";
++	}
+ 	if (!strcmp(name, "N64_GL_FB_EFFECTS")) {
+ 		return optionIs(environment, "arq_n64_gl_fb_effects", "fast") ? "fast" : "exact";
+ 	}
+@@ -1882,7 +1889,7 @@
+ // The settings the machine was made with that the game can take while it runs; and the Expansion
+ // Pak's, which the game sizes its memory by as it boots.
+ static const char* const madeWith[] = { "N64_ACCURACY", "N64_OVERCLOCK", "N64_GPU_SCALE", "N64_GL_SCALE", "N64_GL_SCALING", "N64_SLICE", "N64_RDP_GL",
+-	                                    "N64_RDP_GPU", "N64_VI_GPU", "N64_GFX_RSP", "N64_HLE_TIMING", "N64_RSP_THREAD", "N64_GL_FB_EFFECTS",
++	                                    "N64_RDP_GPU", "N64_VI_GPU", "N64_GFX_RSP", "N64_HLE_TIMING", "N64_RSP_THREAD", "N64_SOUND_THREAD", "N64_GL_FB_EFFECTS",
+ 	                                    "N64_GL_MSAA", "N64_WIDESCREEN", "N64_GL_FILTER", "N64_GL_SEAL", "N64_GL_SHADERS", "N64_FRAMESKIP",
+ 	                                    "N64_RDP_THREADS", "N64_GL_COVERAGE", "N64_GL_DEPTH_BACK" };
+ static char madeValues[sizeof(madeWith) / sizeof(*madeWith)][16];
+--- a/src/audio_hle/audio_hle.c
++++ b/src/audio_hle/audio_hle.c
+@@ -153,14 +153,14 @@
+ 
+ /* The audio task in DMEM (type 2), or a graphics task of video_frames.c's or hvqm.c's, run on dram when its microcode is
+  * known: the cycles its microcode takes. 0 leaves it alone. */
+-static uint64_t audioHleRun(struct N64* n, uint8_t* dram)
++static ucode_func_t audioHleSet(struct N64* n, uint8_t* dram)
+ {
+     uint32_t type = be32(&n->sp.mem[0xFC0]);
+     if (type != 1 && type != 2) {
+-        return 0;
++        return NULL;
+     }
+     if (!n->hleAudio && !(n->hleAudio = calloc(1, sizeof(struct hle_t)))) {
+-        return 0;
++        return NULL;
+     }
+     struct hle_t* hle = n->hleAudio;
+     hle->dram = dram;
+@@ -171,10 +171,16 @@
+     for (unsigned i = 0; i < 0x1000; ++i) {
+         hle->dmem[i ^ S8] = n->sp.mem[i];
+     }
+-    ucode_func_t run = type == 2 ? try_audio_task_detection(hle) : try_video_task_detection(hle);
++    return type == 2 ? try_audio_task_detection(hle) : try_video_task_detection(hle);
++}
++
++static uint64_t audioHleRun(struct N64* n, uint8_t* dram)
++{
++    ucode_func_t const run = audioHleSet(n, dram);
+     if (!run) {
+         return 0;
+     }
++    struct hle_t* hle = n->hleAudio;
+     run(hle);
+     hle_written(hle);
+     /* Video frames take their microcode's time on the RSP, which a game's threads wait out (its music
+@@ -188,8 +194,21 @@
+ {
+     struct N64* n = hle->user_defined;
+     if (hle->written_end > hle->written_start && hle->dram == n->rdram)
+-        n64RdramWrite(n, hle->written_start, hle->written_end - hle->written_start);
++        rspThreadSoundWritten(n, hle->written_start, hle->written_end - hle->written_start);
+     hle->written_start = hle->written_end = 0;
++}
++
++/* The audio task in DMEM made ready for the RSP's thread (which then calls audioHleOn): what runs it,
++ * or NULL when its microcode isn't known. */
++audio_hle_run audioHleReady(struct N64* n)
++{
++    return be32(&n->sp.mem[0xFC0]) == 2 ? audioHleSet(n, n->rdram) : NULL;
++}
++
++void audioHleOn(struct N64* n, audio_hle_run run)
++{
++    run(n->hleAudio);
++    hle_written(n->hleAudio);
+ }
+ 
+ /* The audio (or video) task in DMEM run here, done a little later; false leaves it to the RSP. */
+--- a/src/bus.c
++++ b/src/bus.c
+@@ -121,8 +121,12 @@
+ 		for (int i = 0; graphics && n->accuracy == ACCURACY_MLE && i < n->sp.gfxHighCount; ++i) {
+ 			high |= n->sp.gfxHigh[i] == hleUcodeHash(n);
+ 		}
++		// A task started over one still on the thread finds that one done, its commands with the RDP.
++		rspThreadHleJoin(n);
++		rspThreadSoundJoin(n);
+ 		bool const threaded = graphics && n->accuracy == ACCURACY_HLE && !n->gfxRsp && n->rspThread && rspThreadHleStart(n, hleUcodeHash(n));
+-		if (threaded || (n->accuracy == ACCURACY_HLE && ((!n->gfxRsp && hleGraphics(n, false)) || audioHle(n))) || ((high || (graphics && n->accuracy != ACCURACY_HLE && !n->gfxRsp)) && hleGraphics(n, false))) {
++		bool const sounds = !graphics && n->accuracy == ACCURACY_HLE && rspThreadSoundStart(n);
++		if (threaded || sounds || (n->accuracy == ACCURACY_HLE && ((!n->gfxRsp && hleGraphics(n, false)) || audioHle(n))) || ((high || (graphics && n->accuracy != ACCURACY_HLE && !n->gfxRsp)) && hleGraphics(n, false))) {
+ 			n64Event(n, n->sp.hleDoneAt);
+ 			n->stats.gfxHle += graphics;
+ 		} else {
+@@ -187,6 +191,10 @@
+ 			*s |= 0x80u << sig;
+ 		}
+ 	}
++	// Asked to yield (signal 0) while its list is made on the thread: made now, so that it can.
++	if (v & (1u << 10)) {
++		rspThreadHleJoin(n);
++	}
+ 	if ((v & 0x01FFFE00u) && !rspThreadHleBusy(n)) {
+ 		hleSignalled(n);
+ 	}
+@@ -469,7 +477,7 @@
+ // SP memory and registers, DP and MI registers: what the RSP (and the RDP it drives) can change or see.
+ // With the RSP on its own thread its interrupt reaches MI only as it is caught up: MI is the CPU's.
+ static inline bool rspShared(const struct N64* n, uint32_t addr) {
+-	return addr >= 0x04000000 && addr < (n->rspThread ? 0x04300000u : 0x04400000u);
++	return addr >= 0x04000000 && addr < (rspThreadLow(n) ? 0x04300000u : 0x04400000u);
+ }
+ 
+ uint32_t busRead32(struct N64* n, uint32_t addr) {
+@@ -796,6 +804,8 @@
+ 			n->viWindowShown = true;
+ 		}
+ 		if ((addr & 0xFF) == 0x04 && n->skip.on && (v & 0xFFFFFF) != n->skip.shown[0]) {
++			// A list being made asks which images are shown.
++			rspThreadHleSettle(n);
+ 			memmove(n->skip.shown + 1, n->skip.shown, sizeof(n->skip.shown[0]) * 3);
+ 			n->skip.shown[0] = v & 0xFFFFFF;
+ 		}
+--- a/src/hle.c
++++ b/src/hle.c
+@@ -2137,7 +2137,7 @@
+ 	memset(h->segments, 0, sizeof(h->segments));
+ 	memset(h->objStatus, 0, sizeof(h->objStatus));
+ 	h->clipRatios[0] = seen->clip[0], h->clipRatios[1] = seen->clip[1], h->clipRatio = seen->clip[2], h->clipRatios[2] = seen->clip[3];
+-	const char* widescreen = n->settings ? n->settings("N64_WIDESCREEN") : getenv("N64_WIDESCREEN");
++	const char* widescreen = rspThreadOn() ? rspThreadWidescreen(n) : n->settings ? n->settings("N64_WIDESCREEN") : getenv("N64_WIDESCREEN");
+ 	h->squeeze = !widescreen ? 1 : !strcmp(widescreen, "16:9") ? 0.75f : !strcmp(widescreen, "16:10") ? 1 / 1.2f : 1;
+ 	h->rectHalf = false;
+ 	static const float identity[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+--- a/src/n64.c
++++ b/src/n64.c
+@@ -63,6 +63,8 @@
+ 
+ void n64Destroy(struct N64* n) {
+ 	if (n) {
++		// Nothing is drawn any more: the GPU may be gone already.
++		rspThreadHleDrop(n);
+ 		rspThreadStop(n);
+ 		blocksFree(n);
+ 		jitFree(n);
+@@ -251,11 +253,14 @@
+ 	// cycles in MLE); MLE's 1024 are too short for the thread to gain.
+ 	rspThreadStop(n);
+ 	const char* rspThread = setting(n, "N64_RSP_THREAD");
+-	if (n->accuracy == ACCURACY_HLE && n->slice && rspThread && rspThread[0] == '1') {
++	const char* sound = setting(n, "N64_SOUND_THREAD");
++	int const lists = rspThread && (rspThread[0] == '1' || rspThread[0] == '2') ? rspThread[0] - '0' : 0;
++	bool const soundOn = sound && sound[0] == '1';
++	if (n->accuracy == ACCURACY_HLE && n->slice && (lists || soundOn)) {
+ 		const char* window = setting(n, "N64_RSP_WINDOW");
+ 		n->rspWindow = window ? strtoull(window, NULL, 0) : n->slice;
+ 		n->rspWindowAt = 0;
+-		rspThreadStart(n);
++		rspThreadStart(n, lists, soundOn);
+ 	}
+ }
+ 
+@@ -416,6 +421,9 @@
+ 		if (n->sp.hleDoneAt && n->cycles >= n->sp.hleDoneAt && rspThreadHleBusy(n)) {
+ 			rspThreadHleJoin(n);
+ 		}
++		if (n->sp.hleDoneAt && n->cycles >= n->sp.hleDoneAt) {
++			rspThreadSoundJoin(n);
++		}
+ 		if (n->sp.hleDoneAt && n->cycles >= n->sp.hleDoneAt && hleWaiting(n)) {
+ 			hleResume(n);
+ 		} else if (n->sp.hleDoneAt && n->cycles >= n->sp.hleDoneAt) {
+@@ -480,6 +488,9 @@
+ 		}
+ 	}
+ 	if (n->rspThread) {
++		// The frontend, a state and the picture find no list half made.
++		rspThreadHleSettle(n);
++		rspThreadSoundJoin(n);
+ 		rspThreadJoin(n);
+ 	}
+ 	uint64_t intrAt = viIntrAt(n, start);
+--- a/src/n64.h
++++ b/src/n64.h
+@@ -814,7 +814,7 @@
+ void rspRunTo(struct N64*, uint64_t until);
+ 
+ // rspthread.c
+-void rspThreadStart(struct N64*);
++void rspThreadStart(struct N64*, int lists, bool sound);
+ void rspThreadStop(struct N64*);
+ // The end of a slice: the window done and the next started, when one is due.
+ void rspThreadSlice(struct N64*);
+@@ -830,7 +830,17 @@
+ bool rspThreadHleStart(struct N64*, uint32_t ucode);
+ bool rspThreadHleBusy(struct N64*);
+ void rspThreadHleSpan(struct N64*, uint64_t span);
++// Its list is made (waits for the thread), and its end known: before the main thread touches what it works on.
++void rspThreadHleSettle(struct N64*);
+ void rspThreadHleJoin(struct N64*);
++// The task goes, its commands with it: another machine comes (a state), or none.
++void rspThreadHleDrop(struct N64*);
++const char* rspThreadWidescreen(struct N64*);
++// The audio task on the thread (N64_SOUND_THREAD): started, its writes told, and waited for.
++bool rspThreadSoundStart(struct N64*);
++bool rspThreadLow(const struct N64*);
++void rspThreadSoundWritten(struct N64*, uint32_t addr, uint32_t len);
++void rspThreadSoundJoin(struct N64*);
+ bool rspThreadQueue(struct N64*, const uint64_t* words, size_t count);
+ void hleThreadFeed(struct N64*, const uint64_t* words, const size_t* flushes, size_t flushCount, size_t* flush, size_t* fed, size_t upTo, uint64_t end);
+ static inline void n64Event(struct N64* n, uint64_t at) {
+@@ -878,6 +888,10 @@
+ void hleUcodeName(struct N64*, char* out, size_t size);
+ // audio_hle/audio_hle.c
+ bool audioHle(struct N64*);
++struct hle_t;
++typedef void (*audio_hle_run)(struct hle_t*);
++audio_hle_run audioHleReady(struct N64*);
++void audioHleOn(struct N64*, audio_hle_run run);
+ void audioCheckStart(struct N64*);
+ void audioCheckEnd(struct N64*);
+ // The GL state the renderer last set is unknown (the frontend drew in its context).
+--- a/src/rspthread.c
++++ b/src/rspthread.c
+@@ -52,6 +52,19 @@
+ 	size_t* flushes;
+ 	size_t flushCount, flushSpace, hleFlush, hleFed;
+ 	bool hleReady;
++	// N64_RSP_THREAD=2: the CPU runs on until about when the task ends, and only then waits for its list.
++	// Otherwise it waits at the end of the slice the task started in.
++	bool ahead;
++	// The setting as the task started: the frontend is asked on the main thread only.
++	char widescreen[8];
++	// Whether graphics tasks may run on the thread (N64_RSP_THREAD), and audio tasks (N64_SOUND_THREAD).
++	bool lists, sound;
++	// The audio task there, what runs it, and the RDRAM it wrote, which the main thread tells the RDP
++	// and the compiled code about at the join.
++	atomic_bool soundJob;
++	audio_hle_run soundRun;
++	uint32_t (*written)[2];
++	size_t writtenCount, writtenSpace;
+ };
+ 
+ static void hleSlice(struct N64*, struct RspThread*);
+@@ -100,7 +113,9 @@
+ 	struct RspThread* t = n->rspThread;
+ 	onThread = true;
+ 	while (await(t, IDLE, &t->sleeping) == RUN) {
+-		if (atomic_load(&t->hleJob)) {
++		if (atomic_load(&t->soundJob)) {
++			audioHleOn(n, t->soundRun);
++		} else if (atomic_load(&t->hleJob)) {
+ 			t->hleResult = hleGraphics(n, false);
+ 		} else {
+ 			n->catchingUp = true;
+@@ -112,7 +127,7 @@
+ 	return NULL;
+ }
+ 
+-void rspThreadStart(struct N64* n) {
++void rspThreadStart(struct N64* n, int lists, bool sound) {
+ 	struct RspThread* t = calloc(1, sizeof(*t));
+ 	if (!t) {
+ 		return;
+@@ -120,9 +135,16 @@
+ 	pthread_mutex_init(&t->lock, NULL);
+ 	pthread_cond_init(&t->wake, NULL);
+ 	pthread_cond_init(&t->done, NULL);
++	t->lists = lists, t->ahead = lists == 2, t->sound = sound;
++	// The list of an audio task's writes is never empty with no room for the first one.
++	if (sound && !(t->written = malloc((t->writtenSpace = 256) * sizeof(*t->written)))) {
++		t->writtenSpace = 0;
++		t->sound = false;
++	}
+ 	n->rspThread = t;
+ 	if (pthread_create(&t->thread, NULL, run, n)) {
+ 		n->rspThread = NULL;
++		free(t->written);
+ 		free(t);
+ 	}
+ }
+@@ -133,6 +155,7 @@
+ 		return;
+ 	}
+ 	rspThreadHleJoin(n);
++	rspThreadSoundJoin(n);
+ 	rspThreadJoin(n);
+ 	set(t, QUIT, &t->sleeping);
+ 	pthread_join(t->thread, NULL);
+@@ -141,6 +164,7 @@
+ 	pthread_cond_destroy(&t->done);
+ 	free(t->words);
+ 	free(t->flushes);
++	free(t->written);
+ 	free(t);
+ 	n->rspThread = NULL;
+ }
+@@ -162,6 +186,13 @@
+ 	if (onThread || t->answering) {
+ 		return;
+ 	}
++	// An audio task there too, unless something ended it.
++	if (atomic_load(&t->soundJob)) {
++		if (n->sp.hleDoneAt) {
++			return;
++		}
++		rspThreadSoundJoin(n);
++	}
+ 	// A graphics task there is waited for at its end only.
+ 	if (atomic_load(&t->hleJob)) {
+ 		if (atomic_load_explicit(&t->state, memory_order_acquire) == ASK) {
+@@ -182,8 +213,17 @@
+ 	}
+ }
+ 
++// Whether the RSP itself runs on the thread too (Threaded RSP), not audio tasks alone.
++bool rspThreadLow(const struct N64* n) {
++	return n->rspThread && n->rspThread->lists;
++}
++
+ void rspThreadSlice(struct N64* n) {
+ 	struct RspThread* t = n->rspThread;
++	if (!t->lists) {
++		rspCatchUp(n);
++		return;
++	}
+ 	if (atomic_load_explicit(&t->state, memory_order_acquire) == ASK) {
+ 		answer(n, t);
+ 	}
+@@ -247,6 +287,8 @@
+ void rdpKick(struct N64* n) {
+ 	struct RspThread* t = n->rspThread;
+ 	if (!onThread) {
++		// The GL renderer's corners wait in one queue with a list being made.
++		rspThreadHleSettle(n);
+ 		rdpRun(n);
+ 		return;
+ 	}
+@@ -294,10 +336,12 @@
+ 	for (int i = 0; i < t->hleUcodeCount && !good; ++i) {
+ 		good = t->hleUcodes[i] == ucode;
+ 	}
+-	if (!good || atomic_load(&t->hleJob) || (n->dp.status & 2)) {
++	if (!good || !t->lists || atomic_load(&t->hleJob) || (n->dp.status & 2)) {
+ 		return false;
+ 	}
+ 	rspThreadJoin(n);
++	const char* widescreen = n->settings ? n->settings("N64_WIDESCREEN") : getenv("N64_WIDESCREEN");
++	snprintf(t->widescreen, sizeof(t->widescreen), "%s", widescreen ? widescreen : "");
+ 	t->hleStart = n->cycles;
+ 	t->hleSpan = 0;
+ 	t->hleReady = false;
+@@ -339,6 +383,13 @@
+ 	return true;
+ }
+ 
++void rspThreadHleSettle(struct N64* n) {
++	struct RspThread* t = n->rspThread;
++	if (t && t->ahead && !onThread && !t->answering && atomic_load(&t->hleJob)) {
++		hleReady(n, t);
++	}
++}
++
+ // The RDP takes the commands as it would have at the task's start, a part at a time as the task
+ // goes on, as the RSP would hand them over.
+ static void hleFeed(struct N64* n, struct RspThread* t, size_t upTo) {
+@@ -366,8 +417,102 @@
+ 	}
+ }
+ 
++// An audio task's time in cycles on the thread: 1.4 ms. The console's RSP takes one to three.
++enum { SOUND_CYCLES = 1 << 17 };
++
++// The audio task just started, on the thread when its microcode is known. It ends at a fixed time, where
++// the main thread waits for it, so a run doesn't depend on how fast the thread was. A game leaves the
++// task's buffers alone until then, as on the console.
++bool rspThreadSoundStart(struct N64* n) {
++	struct RspThread* t = n->rspThread;
++	if (!t || !t->sound) {
++		return false;
++	}
++	rspThreadJoin(n);
++	t->soundRun = audioHleReady(n);
++	if (!t->soundRun) {
++		return false;
++	}
++	t->writtenCount = 0;
++	atomic_store(&t->soundJob, true);
++	set(t, RUN, &t->sleeping);
++	++n->stats.audioHleTasks;
++	n->sp.hleDoneAt = n->cycles + SOUND_CYCLES;
++	return true;
++}
++
++void rspThreadSoundWritten(struct N64* n, uint32_t addr, uint32_t len) {
++	struct RspThread* t = n->rspThread;
++	if (!onThread) {
++		n64RdramWrite(n, addr, len);
++		return;
++	}
++	if (t->writtenCount == t->writtenSpace) {
++		size_t const space = t->writtenSpace ? t->writtenSpace * 2 : 256;
++		uint32_t(*more)[2] = realloc(t->written, space * sizeof(*more));
++		if (!more) {
++			// No room: one range over everything the task wrote so far.
++			uint32_t from = addr, to = addr + len;
++			for (size_t i = 0; i < t->writtenCount; ++i) {
++				from = t->written[i][0] < from ? t->written[i][0] : from;
++				to = t->written[i][0] + t->written[i][1] > to ? t->written[i][0] + t->written[i][1] : to;
++			}
++			if (t->writtenCount) {
++				t->written[0][0] = from, t->written[0][1] = to - from;
++				t->writtenCount = 1;
++			}
++			return;
++		}
++		t->written = more, t->writtenSpace = space;
++	}
++	t->written[t->writtenCount][0] = addr, t->written[t->writtenCount++][1] = len;
++}
++
++static void soundWait(struct RspThread* t) {
++	await(t, RUN, &t->waiting);
++	atomic_store(&t->soundJob, false);
++}
++
++void rspThreadSoundJoin(struct N64* n) {
++	struct RspThread* t = n->rspThread;
++	if (!t || onThread || !atomic_load(&t->soundJob)) {
++		return;
++	}
++	soundWait(t);
++	for (size_t i = 0; i < t->writtenCount; ++i) {
++		n64RdramWrite(n, t->written[i][0], t->written[i][1]);
++	}
++	t->writtenCount = 0;
++}
++
++void rspThreadHleDrop(struct N64* n) {
++	struct RspThread* t = n->rspThread;
++	if (t && atomic_load(&t->soundJob)) {
++		soundWait(t);
++		t->writtenCount = 0;
++	}
++	if (!t || !atomic_load(&t->hleJob)) {
++		return;
++	}
++	while (await(t, RUN, &t->waiting) == ASK) {
++		answer(n, t);
++	}
++	atomic_store(&t->hleJob, false);
++	t->wordCount = t->flushCount = 0;
++	t->hleReady = false;
++	glrQueueClear(n);
++}
++
++const char* rspThreadWidescreen(struct N64* n) {
++	return n->rspThread->widescreen;
++}
++
+ // Each slice, the commands of the task's time so far.
+ static void hleSlice(struct N64* n, struct RspThread* t) {
++	// Ahead, by the emulated time alone, so that a run doesn't depend on how fast the thread was.
++	if (atomic_load(&t->hleJob) && t->ahead && !t->hleReady && n->cycles < n->sp.hleDoneAt) {
++		return;
++	}
+ 	if (!atomic_load(&t->hleJob) || !hleReady(n, t) || !t->hleSpan) {
+ 		return;
+ 	}
+--- a/src/state.c
++++ b/src/state.c
+@@ -199,6 +199,7 @@
+ 	}
+ 	if (n->rspThread) {
+ 		rspThreadHleJoin(n);
++		rspThreadSoundJoin(n);
+ 		rspThreadJoin(n);
+ 	}
+ 	// What the renderers and the GPU drew goes to RDRAM first.
+@@ -300,6 +301,8 @@
+ 	if (!was) {
+ 		return false;
+ 	}
++	// A list on the RSP's thread is the running machine's, not the state's.
++	rspThreadHleDrop(n);
+ 	bool const keepGl = quick && n->glr;
+ 	if (!keepGl) {
+ 		rdpWait(n);

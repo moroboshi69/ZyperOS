@@ -25,7 +25,8 @@
  * and for the lock stops the program and starts the launcher to lock over it
  * (src/portmenu.h's PORT_MENU_LOCK_ARG, mk_lock_port). Never START,
  * which is Home with MENU (MENU+START held, tools/zyhome.c), nor SELECT,
- * the d-pad or a volume key (MENU+volume is the Pixel 2's brightness). The
+ * which is Quick Settings with MENU in a game (src/sheetdoor.h), nor the
+ * d-pad or a volume key (MENU+volume is the Pixel 2's brightness). The
  * buttons are src/hotkeys.h's, by the same names. */
 #include "hotkeys.h"
 

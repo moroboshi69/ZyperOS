@@ -155,7 +155,14 @@ static char *req(const stapi *s, const char *method, const char *path, const cha
 		}
 		r = recv(fd, buf + n, cap - n - 1, 0);
 		if (r < 0 && errno == EINTR) continue;
-		if (r <= 0) break;
+		/* Cut short (nothing more within the wait): no answer, never half
+		 * of one read as a whole one */
+		if (r < 0) {
+			close(fd);
+			free(buf);
+			return NULL;
+		}
+		if (!r) break;
 		n += (size_t)r;
 	}
 	close(fd);

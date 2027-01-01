@@ -4,9 +4,9 @@
  * What it holds:
  *   - every row's text is copied, so the screen that drew it can rebuild its
  *     rows, or be gone, and the copy still says what was on screen;
- *   - the row marks (MENU_NOTE_MARK, MENU_BODY_MARK, MENU_HR_MARK,
- *     MENU_GAP_MARK) and a rule's NULL label are kept as they are, since
- *     menu_panel tells the kinds of row by them;
+ *   - the row marks (MENU_NOTE_MARK, MENU_QUIET_MARK, MENU_GAP_MARK...) and a
+ *     rule's NULL label are kept as they are, since menu_panel tells the
+ *     kinds of row by them;
  *   - the heading, the colors, the cursor, the width, the accent and the loop
  *     are kept, and Zyper's rig by value with his clock;
  *   - a list of MENUSNAP_ROWS rows, and text to the last byte of
@@ -93,6 +93,25 @@ int main(void)
 	ck(!strcmp(s.rows[0].label, "Wi-Fi") && !strcmp(s.heading, "ZyperOS") &&
 	   s.zy.hop_at == 1234,
 	   "and the copy says what was drawn after the screen's own rows change");
+
+	/* Send To's rows (DESIGN.md 11.101): the way with its mark, and the two
+	 * quiet notes */
+	{
+		char way[32];
+		menu_row to[3];
+
+		menu_glyph_meta_value(7, "Wi-Fi", way, sizeof way);
+		to[0] = (menu_row){ "Brick 0C11", way, true };
+		to[1] = MENU_WAIT("Looking for more");
+		to[2] = MENU_QUIET("3 games");
+		ok = menusnap_take(&s, NULL, to, 3, 0, 0, 0u, NULL, false, 0, NULL, 0u);
+		way[0] = '\0';
+		ck(ok && menu_glyph_is(s.rows[0].value) && menu_glyph_is_meta(s.rows[0].value) &&
+		   menu_glyph_of(s.rows[0].value) == 7 && !strcmp(menu_glyph_words(s.rows[0].value), "Wi-Fi"),
+		   "a value's mark in meta is kept with its words");
+		ck(s.rows[1].value == MENU_WAIT_MARK && s.rows[2].value == MENU_QUIET_MARK && ROW_IS_NOTE(s.rows[1]) &&
+		   ROW_IS_QUIET(s.rows[2]) && !ROW_IS_BODY(s.rows[2]), "a quiet note and one that waits keep their marks");
+	}
 
 	ok = menusnap_take(&s, NULL, rows, 2, -1, 0, 0u, NULL, false, 0, NULL, 0u);
 	ck(ok && s.heading == NULL && !s.has_vcolors && !s.zyper && s.n == 2,

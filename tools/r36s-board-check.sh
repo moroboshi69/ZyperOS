@@ -47,7 +47,8 @@ grep -q '^#define RK_JACK[[:space:]]*0' src/device/r36s.c &&
 # window; the mark reads the same switch, plat_headphones_present)
 P=src/device/pixel2.c
 jp=$(awk '/^void plat_audio_jack_poll\(void\)/ { on = 1 } on { print } on && /^}/ { exit }' "$P")
-echo "$jp" | grep -q 'audio: headphone jack %s' && echo "$jp" | grep -q 'hp != said' &&
+echo "$jp" | grep -q 'audio: headphone jack %s' &&
+	echo "$jp" | tr '\n' ' ' | grep -Eq '([a-z_]+) != said\) \{[^}]*said = \1;' &&
 	ok "the launcher logs each change of the jack's switch (plat_audio_jack_poll)" ||
 	bad "pixel2.c's plat_audio_jack_poll does not log the jack's switch when it changes"
 grep -q '^bool plat_headphones_present(void) { return jack_present() != 0; }' "$P" &&
@@ -147,7 +148,7 @@ grep -q '^#define PKDEV_LEVELS_H[[:space:]]*"device/r36s_levels.h"' "$K" &&
 	grep -q '^#define PKDEV_JACK[[:space:]]*0' "$K" &&
 	grep -q "^#define PKDEV_DC_ONLINE[[:space:]]*\"$DC\"" "$K" &&
 	grep -q '^#include "pkdev_pixel2.c"' "$K" &&
-	grep -q 'px2_gain_raw(vol, PKDEV_JACK && jack)' tools/pkdev_pixel2.c &&
+	grep -q 'px2_gain_raw(quiet ? 0 : vol, PKDEV_JACK && jack)' tools/pkdev_pixel2.c &&
 	ok "portkeys over a port: the R36S's levels, no jack, the DC port's charger (tools/pkdev_r36s.c)" ||
 	bad "tools/pkdev_r36s.c does not give portkeys the R36S's levels, RK_JACK 0's speaker window and $DC"
 

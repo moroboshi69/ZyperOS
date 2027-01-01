@@ -41,22 +41,27 @@ extern const int XS_MARKS[2][3];
 const char *const *xs_words(int which);
 /* Download logs' pack (src/logpack.h), as File Transfer makes it: written
  * to /tmp, its path and its file's name into `path` and `name`; false where
- * it could not be made. Developer Tools' Logs page saves the same pack. */
+ * it could not be made. Developer Tools' Logs page saves the same pack. The
+ * one Report a Bug saved on the card is in it (src/reportcard.h) until that is
+ * with the Board; where it does not fit, the file's name says so. */
 bool xfer_logs_pack(char *path, size_t pn, char *name, size_t nn);
 /* The same pack in two halves, for a pack made on a thread of its own
  * (MENU > Help > Report a Bug): what goes in, gathered on the screens'
  * thread (the names to hide, about.txt, the kernel's and the system's
  * logs: the launcher's state); then the pack written to `out` from it, on
  * any thread, tar as long as it takes; then freed. The pack's file name is
- * xfer_logs_name's. */
+ * xfer_logs_name's, once it is made. `with_saved`: the pack Report a Bug saved
+ * on the card goes in too, if there is one; xfer_logs_has_saved, once made,
+ * whether it did. */
 typedef struct xfer_logs_kit xfer_logs_kit;
-xfer_logs_kit *xfer_logs_gather(void);
+xfer_logs_kit *xfer_logs_gather(bool with_saved);
+bool xfer_logs_has_saved(const xfer_logs_kit *k);
 const char *xfer_logs_name(const xfer_logs_kit *k);
 bool xfer_logs_build(xfer_logs_kit *k, const char *out);
 void xfer_logs_free(xfer_logs_kit *k);
-void hare_head(char *out, size_t n, int room, const char *name, const char *addr,
+void hare_head(char *out, size_t n, int room, bool cable, const char *name, const char *addr,
                const char *pin);
-void xs_way_set(bool cable, bool phone, const char *name, const char *addr, const char *away, const char *pin);
+void xs_way_set(bool cable, bool phone, bool there, const char *name, const char *addr, const char *away, const char *pin);
 /* The way in's rows; `cable_note`, a line under the Cable row while it
  * waits (the port's cable_hint, usbport.h), NULL for none */
 int xs_way_rows(menu_row *out, const link_steps *s, bool cable, const char *cable_note,
@@ -73,8 +78,7 @@ int xs_step_rows(app *a, menu_row *out, char lines[3][LB_LINE], char *hint, size
                  const link_steps *s, int h, bool cable, const char *legend);
 void hot_panel(app *a, const char *heading, const menu_row *rows, int n,
                mm_pose pose);
-void hot_preview(app *a, const char *ssid, const char *pass,
-                 const char *phones, const char *now);
+void hot_preview(app *a, const char *ssid, const char *pass, int joined, const char *now);
 void xs_move_set(const xs_flow flow[2], long long got, long long of);
 int xs_page_rows(menu_row *out, const char *who, const char *ssh, const char *now, str_id word);
 void move_page(app *a, const char *heading, const menu_row *rows, int n, mm_pose pose);
@@ -91,7 +95,7 @@ enum { XS_VIEW_IN, XS_VIEW_LOAD, XS_VIEW_STEPS, XS_VIEW_NEWS, XS_VIEW_HOT, XS_VI
  * xs_step_rows, xs_page_rows), `head` the heading, `load_k` the bar's fill */
 void xs_view_draw(app *a, int view, const char *head, const menu_row *rows, int n,
                   float load_k);
-void hare_preview(app *a, const char *name, const char *addr, const char *pin,
+void hare_preview(app *a, bool cable, const char *name, const char *addr, const char *pin,
                   const char *who, const char *ssh, const char *now, str_id word);
 void up_cable_tidy(void);
 /* System Update's own rule: this image takes updates (the program, the
@@ -102,6 +106,9 @@ bool up_supported(char *why, size_t wn);
 #define UP_HANDHELD_FILE ".zyperos-handheld"
 bool up_handheld_write(void);
 bool xs_moving(void);
+/* File Transfer's page is open, in sight or with the sheet over it: the
+ * cable is its own (usb_computer_look) */
+bool xs_page_open(void);
 /* The card read again behind the shelves, Zyper's pop-up saying so
  * (DESIGN.md 11.79): lib_read_step once a pass of the shelf's loop (the
  * start's read after its first frame, `drawn`; the count; a read that is done
@@ -114,9 +121,13 @@ void lib_read_again(app *a, bool asked);
  * (long_task_busy). A count the thread takes back as it ends, so it cannot
  * be left set. */
 bool lib_read_busy(void);
+/* The library can still change, including a finished read not yet applied. */
+bool lib_read_pending(void);
 void xs_tick(app *a);
 bool xs_shelf_due(void);
 void xs_mark(status_marks *m);
 int xs_finish_rows(menu_row *rows, char *line, size_t ln, const char *file);
 
+/* Changes when the radio owner is replaced during a confirmation. */
+unsigned xs_radio_session(void);
 #endif

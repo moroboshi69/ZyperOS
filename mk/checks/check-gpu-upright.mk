@@ -11,9 +11,10 @@ CHECKS += check-gpu-upright
 #| its first byte, the same at the TrimUI Smart Pro's 1280x720 (the Brick's port, on a panel wider
 #| than 4:3), the GKD Pixel 2's window surface (a pbuffer) from its top row, its portrait panel
 #| turned, and the R36S's and the BatleXP G350's (the Pixel 2's port) at their 640x480, not turned. A frame at Nearest the
-#| picture to the pixel; at Sharp, Sharp-Shimmerless, CRT, CRT Curved, Scanlines, LCD Grid and LCD
+#| picture to the pixel, copied and handed over in exchange for an old buffer; at Sharp, Sharp-Shimmerless, CRT, CRT Curved, Scanlines, LCD Grid and LCD
 #| No Backlight, and under 100%, its bright quarter top left; a DS frame's top screen at the top; a
-#| GPU core's frame, drawn GL's way up and top down, to the pixel; the Border's quarters, a notice,
+#| GPU core's frame, drawn GL's way up and top down, to the pixel, and at twice its size and back in
+#| the middle of its game, whole from that frame on; the Border's quarters, a notice,
 #| the level bar, On-Screen Stats and the low-battery disc each in its place and nowhere else, the
 #| bar and the line at the launcher's scale (the height over 768: 0.9375 on the Smart Pro); a
 #| capture of a frame and of a GPU core's frame the right way up. Without the Brick's

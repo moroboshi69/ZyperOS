@@ -9,15 +9,26 @@
 #include <stdio.h>
 
 static mi_index g_ix;
+static mi_videos g_videos;       /* the videos', loaded with it */
 static bool     g_loaded;        /* tried: g_ix is what the card had */
 static unsigned g_gen = 1;
 static unsigned g_ran_for;       /* the library (g_mp4_gen) the last run was asked for, +1 */
 static const char *g_shot;
 
+static void load_videos(void)
+{
+	char file[LIB_PATH * 2];
+
+	mi_videos_free(&g_videos);
+	snprintf(file, sizeof file, "%s/Videos/" MI_FILE, g_mp4_root);
+	mi_videos_load(file, &g_videos);
+}
+
 static void load(void)
 {
 	char file[LIB_PATH * 2];
 
+	load_videos();
 	mi_free(&g_ix);
 	if (g_shot) snprintf(file, sizeof file, "%s", g_shot);
 	else        snprintf(file, sizeof file, "%s/Music/" MI_FILE, g_mp4_root);
@@ -44,6 +55,11 @@ void mp4idx_step(void)
 {
 	bool changed;
 
+	/* The videos' index is there before the run ends */
+	if (mp4c_index_videos_take() && g_loaded) {
+		load_videos();
+		g_gen++;
+	}
 	if (!mp4c_index_take(&changed)) return;
 	if (changed || !g_loaded) load();
 }
@@ -52,6 +68,12 @@ const mi_song *mp4idx_song(const char *path)
 {
 	if (!g_loaded) load();
 	return mi_find(&g_ix, path);
+}
+
+const mi_video *mp4idx_video(const char *path)
+{
+	if (!g_loaded) load();
+	return mi_video_find(&g_videos, path);
 }
 
 const mi_index *mp4idx_get(void)

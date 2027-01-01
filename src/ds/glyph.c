@@ -239,13 +239,69 @@ static void g_build(ui_glyph g, g_shape *s)
 		g_fill(s, (g_tri){ 0.42f, 0.36f, 0.42f, 0.64f, 0.65f, 0.50f });
 		return;
 	}
-	if (g == UI_GLYPH_CLOUD) {
+	if (g == UI_GLYPH_CAPTIONS) {
+		/* The film's screen, with two C's in it */
+		int i;
+
+		g_line(s, 0.14f, 0.20f, 0.86f, 0.20f, G_W);
+		g_line(s, 0.86f, 0.20f, 0.92f, 0.26f, G_W);
+		g_line(s, 0.92f, 0.26f, 0.92f, 0.74f, G_W);
+		g_line(s, 0.92f, 0.74f, 0.86f, 0.80f, G_W);
+		g_line(s, 0.86f, 0.80f, 0.14f, 0.80f, G_W);
+		g_line(s, 0.14f, 0.80f, 0.08f, 0.74f, G_W);
+		g_line(s, 0.08f, 0.74f, 0.08f, 0.26f, G_W);
+		g_line(s, 0.08f, 0.26f, 0.14f, 0.20f, G_W);
+		for (i = 0; i < 2; i++) {
+			const float x = 0.24f + 0.30f * i;
+
+			g_line(s, x + 0.20f, 0.39f, x + 0.04f, 0.39f, G_W);
+			g_line(s, x + 0.04f, 0.39f, x, 0.43f, G_W);
+			g_line(s, x, 0.43f, x, 0.57f, G_W);
+			g_line(s, x, 0.57f, x + 0.04f, 0.61f, G_W);
+			g_line(s, x + 0.04f, 0.61f, x + 0.20f, 0.61f, G_W);
+		}
+		return;
+	}
+	if (g == UI_GLYPH_CLOUD || g == UI_GLYPH_CLOUD_UP || g == UI_GLYPH_CLOUD_OFF || g == UI_GLYPH_CLOUD_OK) {
 		/* A cloud: a flat foot, a small bump each side and a big one on
 		 * top - ScreenScraper, the one asked over the internet */
 		g_line(s, 0.26f, 0.74f, 0.76f, 0.74f, G_W);
 		g_arc(s, 0.26f, 0.60f, 0.14f, 0.5f * pi, 1.5f * pi);
 		g_arc(s, 0.50f, 0.48f, 0.21f, 1.05f * pi, 1.95f * pi);
 		g_arc(s, 0.76f, 0.60f, 0.14f, 1.5f * pi, 2.5f * pi);
+		if (g == UI_GLYPH_CLOUD_UP) {
+			g_line(s, 0.50f, 0.64f, 0.50f, 0.44f, G_W);
+			g_line(s, 0.41f, 0.53f, 0.50f, 0.44f, G_W);
+			g_line(s, 0.59f, 0.53f, 0.50f, 0.44f, G_W);
+		} else if (g == UI_GLYPH_CLOUD_OFF) {
+			g_line(s, 0.16f, 0.18f, 0.86f, 0.86f, G_W);
+		} else if (g == UI_GLYPH_CLOUD_OK) {
+			g_line(s, 0.38f, 0.54f, 0.47f, 0.63f, G_W);
+			g_line(s, 0.47f, 0.63f, 0.63f, 0.45f, G_W);
+		}
+		return;
+	}
+	if (g == UI_GLYPH_PICTURE) {
+		/* A print, wider than it is tall: a hill beside a smaller one,
+		 * and the sun over them */
+		g_line(s, 0.12f, 0.20f, 0.88f, 0.20f, G_W);
+		g_line(s, 0.88f, 0.20f, 0.88f, 0.80f, G_W);
+		g_line(s, 0.88f, 0.80f, 0.12f, 0.80f, G_W);
+		g_line(s, 0.12f, 0.80f, 0.12f, 0.20f, G_W);
+		g_line(s, 0.12f, 0.74f, 0.36f, 0.48f, G_W);
+		g_line(s, 0.36f, 0.48f, 0.56f, 0.68f, G_W);
+		g_line(s, 0.56f, 0.68f, 0.66f, 0.58f, G_W);
+		g_line(s, 0.66f, 0.58f, 0.88f, 0.78f, G_W);
+		g_line(s, 0.66f, 0.38f, 0.66f, 0.38f, 1.6f * G_W);
+		return;
+	}
+	if (g == UI_GLYPH_KEY) {
+		/* A key: its ring at the lower left, its stem up to the right,
+		 * and two teeth */
+		g_arc(s, 0.33f, 0.66f, 0.17f, 0.0f, 2.0f * pi);
+		g_line(s, 0.45f, 0.54f, 0.86f, 0.13f, G_W);
+		g_line(s, 0.72f, 0.27f, 0.84f, 0.39f, G_W);
+		g_line(s, 0.61f, 0.38f, 0.71f, 0.48f, G_W);
 		return;
 	}
 	if (g == UI_GLYPH_BOOK) {
@@ -444,6 +500,23 @@ static void g_build(ui_glyph g, g_shape *s)
 			g_line(s, p[i][0], p[i][1], p[(i + 1) % 5][0], p[(i + 1) % 5][1], G_W);
 		g_line(s, 0.50f, 0.38f, 0.74f, 0.62f, G_W);
 		g_line(s, 0.74f, 0.38f, 0.50f, 0.62f, G_W);
+		return;
+	}
+	if (g == UI_GLYPH_SEND || g == UI_GLYPH_RECEIVE) {
+		/* A handheld upright, its screen filled, and an arrow to the right:
+		 * out of it (Send), or into it from the left (Receive), from the
+		 * Share Games lab's two marks */
+		const float x0 = g == UI_GLYPH_SEND ? 0.10f : 0.50f, x1 = x0 + 0.40f;
+		const float ax = g == UI_GLYPH_SEND ? 0.62f : 0.08f;
+
+		g_line(s, x0, 0.24f, x1, 0.24f, G_W);
+		g_line(s, x1, 0.24f, x1, 0.84f, G_W);
+		g_line(s, x1, 0.84f, x0, 0.84f, G_W);
+		g_line(s, x0, 0.84f, x0, 0.24f, G_W);
+		g_fill(s, (g_tri){ x0 + 0.09f, 0.33f, x1 - 0.09f, 0.33f, x1 - 0.09f, 0.53f });
+		g_fill(s, (g_tri){ x0 + 0.09f, 0.33f, x1 - 0.09f, 0.53f, x0 + 0.09f, 0.53f });
+		g_line(s, ax, 0.54f, ax + 0.16f, 0.54f, G_W);
+		g_head(s, ax + 0.30f, 0.54f, 1.0f, 0.0f);
 		return;
 	}
 	if (g == UI_GLYPH_EJECT) {

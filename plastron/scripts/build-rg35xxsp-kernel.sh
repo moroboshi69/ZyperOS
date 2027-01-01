@@ -120,20 +120,22 @@ if [ -d /work ] && [ -w /work ]; then BASE=/work; else BASE=${PLASTRON_BASE:-${T
 DIR=${KERNEL_DIR:-$BASE/rg35xxsp-kernel}
 SRC=$DIR/$LINUX
 OUT=$DIR/out
-export KBUILD_BUILD_VERSION=1 KBUILD_BUILD_USER=plastron KBUILD_BUILD_HOST=plastron
+# What it states about apps, as the image's kernel does (board/zyperos/apps-level.mk)
+APPS_LEVEL=$(sh "$(dirname "$0")/apps-level.sh" "$BOARD/linux/apps-level")
+export KBUILD_BUILD_VERSION="1 zyapps=$APPS_LEVEL" KBUILD_BUILD_USER=plastron KBUILD_BUILD_HOST=plastron
 export KBUILD_BUILD_TIMESTAMP="Sun Nov 29 00:00:00 UTC 2026"
 
 . "$(dirname "$0")/lock.sh"
 mkdir -p "$DIR/dl"
 plastron_lock "$DIR"
 
+. "$(dirname "$0")/fetch.sh"
 # $1 the name in dl/, $2 its URL, $3 its sha256. A download that is not what
 # was pinned stops the build; a mismatch is never retried as if it might be
 # right the second time.
 fetch() {
 	if [ ! -f "$DIR/dl/$1" ]; then
-		wget -q -O "$DIR/dl/$1.part" "$2"
-		mv "$DIR/dl/$1.part" "$DIR/dl/$1"
+		plastron_fetch rg35xxsp-kernel "$DIR/dl/$1" "$2"
 	fi
 	if ! _sum=$(echo "$3  $DIR/dl/$1" | sha256sum -c - 2>&1); then
 		echo "rg35xxsp-kernel: $DIR/dl/$1 is not $2" \
@@ -144,8 +146,7 @@ fetch() {
 
 TARBALL=$DIR/dl/$LINUX.tar.xz
 if [ ! -f "$TARBALL" ]; then
-	wget -q -O "$TARBALL.part" "$LINUX_URL"
-	mv "$TARBALL.part" "$TARBALL"
+	plastron_fetch rg35xxsp-kernel "$TARBALL" "$LINUX_URL"
 fi
 # $TARBALL as kernel.org published it, or one line saying what it is instead
 if ! _sum=$(echo "$LINUX_SHA256  $TARBALL" | sha256sum -c - 2>&1); then
@@ -241,6 +242,9 @@ ARCH=arm64 scripts/kconfig/merge_config.sh -m -O "$OUT" "$OUT/.config" \
 k olddefconfig
 # Every line of the fragment, against the config that came out of olddefconfig
 check_fragment "$OUT/.config" || exit 1
+# The level it states about apps is kept by the config it was made with
+# (board/zyperos/apps-level.needs), or nothing is built
+sh "$(dirname "$0")/apps-level.sh" "$BOARD/linux/apps-level" "$OUT/.config" > /dev/null || exit 1
 
 k Image $DTBS
 cp "$OUT/arch/arm64/boot/Image" "$DIR/"

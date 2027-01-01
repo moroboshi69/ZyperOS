@@ -7,6 +7,7 @@
 
 #include "hotspot.h"
 #include "link.h"
+#include "ownnet.h"    /* the limits of a scan and a join, which Share Games keeps too */
 #include "wipe.h"
 
 /* A hello again while the host has not answered, and how long it has */
@@ -14,10 +15,10 @@
 #define ANSWER_MS  10000
 /* Joining the host's network and taking an address: the supplicant's own
  * wait is twenty seconds (wifi_connect), and the address comes after */
-#define JOIN_MS    30000
+#define JOIN_MS    OWNNET_JOIN_MS
 /* The list is scanned again this often while it is looked at: a host
  * started after the Join page opened shows without a key */
-#define RESCAN_MS  3000
+#define RESCAN_MS  OWNNET_RESCAN_MS
 /* The cable's host: its address comes on the gadget's usb0 a moment after
  * the bind (the bind and the address are the platform's, in the
  * background), and on a handheld whose gadget was never bound since its
@@ -467,8 +468,12 @@ static void lost(link_news why)
 	if (!g.over && g_ops->notice) g_ops->notice(why, g.peer);
 }
 
+static unsigned g_link_session;
+unsigned link_radio_session(void) { return g_link_session; }
+
 static void linked(void)
 {
+	g_link_session++;
 	g.st = LINK_LINKED;
 	g.heard_at = g.sent_at = now();
 	fprintf(stderr, "link: linked with %s at %s as the %s\n", g.peer, g.peer_addr,
@@ -521,11 +526,11 @@ bool link_host_cable(const char *game)
 	snprintf(g.game, sizeof g.game, "%s", game ? game : "");
 	g.role = LINK_ROLE_SERVER;
 	g.host_addr = g_cable_self;
-	g.cable_host = true;
 	if (!g_cable_self[0]) {
 		fail(LINK_FAIL_CABLE, "this handheld has no address of its own on the cable");
 		return false;
 	}
+	g.cable_host = true;   /* the call below, even a failed one, owes one close */
 	if (!g_ops->cable_host_up()) {
 		fail(LINK_FAIL_CABLE, "the cable's network did not come up");
 		return false;
@@ -805,6 +810,7 @@ void link_tick(unsigned now_ms)
 		if (g.scanning) {
 			r = g_ops->scan_poll();
 			if (r == 1) { take_hosts(); g.scanning = false; g.scan_at = t; }
+			else if (r == LINK_SCAN_REFUSED && !g.scanned) fail(LINK_FAIL_NETWORK, "no scan would start");
 			else if (r < 0) { g.scanning = false; g.scan_at = t; g.scanned = true; }
 		} else if (t - g.scan_at >= RESCAN_MS) {
 			g.scanning = g_ops->scan_start();
@@ -906,6 +912,7 @@ void link_game_over(void)
 void link_stop(void)
 {
 	if (!g_ops) return;
+	g_link_session++;
 	/* Twice: a datagram can be lost, and the other one would wait
 	 * LINK_LOST_MS for a beat to say what this says at once */
 	if (g.st == LINK_LINKED && g.sock >= 0) {
@@ -942,8 +949,9 @@ int          link_host_count(void)  { return g.nhosts; }
 const char  *link_host_name(int i)  { return i >= 0 && i < g.nhosts ? g.hosts[i].name : ""; }
 bool         link_scanned(void)     { return g.scanned; }
 const char  *link_joining_name(void) { return g.joining; }
-bool         link_owes_wifi(void)   { return g.hot || g.joined; }
-bool         link_holds_radio(void) { return g.hot || g.joined || g.looked; }
+bool         link_owes_wifi(void)   { return g.joined; }
+bool         link_private_network(void) { return g.hot || g.joined; }
+bool         link_holds_radio(void) { return link_private_network() || g.looked; }
 link_medium  link_medium_now(void)
 {
 	if (g.st == LINK_OFF) return LINK_NONE;

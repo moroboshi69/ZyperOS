@@ -138,6 +138,27 @@ static int pages_naming(const char *button)
 	return seen;
 }
 
+/* SELECT is Quick Settings: anywhere at a press, in a game from its menu */
+static void quick_settings(void)
+{
+	static const struct { ctl_page page; const char *key; } AT[] = {
+		{ CTL_ANYWHERE, "SELECT" }, { CTL_GAME, "MENU, MENU" },
+	};
+	size_t k;
+	int i;
+
+	printf("Quick Settings\n");
+	for (k = 0; k < sizeof AT / sizeof AT[0]; k++) {
+		menu_row rows[CTL_MAX_ROWS];
+		int n = ctl_rows(AT[k].page, rows), seen = 0;
+
+		for (i = 0; i < n; i++)
+			seen += rows[i].label && rows[i].value && !strcmp(rows[i].label, AT[k].key) &&
+			        !strcmp(rows[i].value, "Quick Settings");
+		ck(seen == 1, AT[k].key);
+	}
+}
+
 static void every_button_somewhere(void)
 {
 	char msg[128];
@@ -256,6 +277,18 @@ static void rows_fit(void)
 		}
 }
 
+/* A favorite is marked in the details X opens, by Y: the shelf's page says
+ * so right under X, which it says is the details */
+static void favorite_is_x_then_y(void)
+{
+	menu_row rows[CTL_MAX_ROWS];
+	int n = ctl_rows(CTL_SHELF, rows), i, at = 0;
+
+	for (i = 1; i < n; i++) if (!strcmp(rows[i].label, "X, Y")) at = i;
+	ck(at && !strcmp(rows[at].value, "Favorite") && !strcmp(rows[at - 1].label, "X"),
+	   "the shelf's page has X, then Y for a favorite, under X's details");
+}
+
 /* The shelf has one fixed set of axes. */
 static void horizontal_controls(void)
 {
@@ -269,12 +302,48 @@ static void horizontal_controls(void)
 	   "up and down jump by letter, or 3 systems by release date");
 }
 
+static const char *value_of(ctl_page p, const char *key)
+{
+	static menu_row rows[CTL_MAX_ROWS];
+	int n = ctl_rows(p, rows);
+
+	for (int i = 0; i < n; i++)
+		if (rows[i].label && !strcmp(rows[i].label, key)) return rows[i].value;
+	return "";
+}
+
+/* Album's page has the buttons its Shortcuts gave it, and the videos' pages
+ * the shared player's: held, L2 and R2 run back and forward in both, and one
+ * picture at a time and slow motion are a clip's alone */
+static void album_and_clips(void)
+{
+	static const char *const ZOOM[] = { "START", "R1" }, *const TURN[] = { "L2", "L1" };
+	static const char *const WAS_ZOOM[] = { "L2", "R2" }, *const WAS_TURN[] = { "L1", "R1" };
+	menu_row rows[CTL_MAX_ROWS];
+	char keys[CTL_KEYS_MAX];
+	int n;
+
+	printf("Album's page and a clip's\n");
+	ck(!strcmp(value_of(CTL_ALBUM, "Y"), "Sort By") && !strcmp(value_of(CTL_ALBUM, "X"), "Details"), "Y is Sort By, X is Details");
+	ck(!strcmp(value_of(CTL_ALBUM, "L2/R2"), "Zoom") && !strcmp(value_of(CTL_ALBUM, "L1/R1"), "Tab or day"), "the shortcuts as they ship");
+	ck(value_of(CTL_ALBUM, "START")[0], "START is the slideshow");
+	ctl_set_album(ZOOM, TURN, false);
+	ck(!strcmp(value_of(CTL_ALBUM, "START/R1"), "Zoom") && !strcmp(value_of(CTL_ALBUM, "L2/L1"), "Tab or day"), "the shortcuts a player changed");
+	ck(!value_of(CTL_ALBUM, "START")[0], "no slideshow on a START that zooms");
+	n = ctl_rows(CTL_ALBUM, rows);
+	for (int i = 0; i < n; i++) ck(ctl_keys_of(rows[i].label, keys, sizeof keys), rows[i].label);
+	ctl_set_album(WAS_ZOOM, WAS_TURN, true);
+	ck(!strcmp(value_of(CTL_MP4, "L2/R2"), "Rewind, fast forward") && !strcmp(value_of(CTL_CLIP, "L2/R2"), "Rewind, fast forward"), "L2 and R2 on a video");
+	ck(!strcmp(value_of(CTL_MP4, "X"), "Details") && !value_of(CTL_MP4, "MENU, X")[0], "X on MP4's page");
+	ck(!strcmp(value_of(CTL_CLIP, "Y"), "Slow motion") && !strcmp(value_of(CTL_CLIP, "Left/Right"), "Jump, or one picture"), "a clip's own two");
+}
+
 static void pages_are_named(void)
 {
 	int p, q;
 
 	printf("the pages\n");
-	ck(CTL_PAGES == 6, "six pages");
+	ck(CTL_PAGES == 8, "eight pages");
 	for (p = 0; p < CTL_PAGES; p++) {
 		ck(ctl_page_name((ctl_page)p) && ctl_page_name((ctl_page)p)[0],
 		   "every page is named");
@@ -472,8 +541,8 @@ static void in_a_game(void)
 				ck(pages >= 2 && !strcmp(heads[pages - 2], "Controls: Hotkeys"), msg);
 				/* The speed on every system; a quick save and load where its
 				 * core keeps a state, and nowhere else */
-				snprintf(msg, sizeof msg, "%s: SELECT+R2/L2 are not Faster and Slower", s->tag);
-				ck(says(all, n, "SELECT+R2", "Faster") && says(all, n, "SELECT+L2", "Slower"), msg);
+				snprintf(msg, sizeof msg, "%s: SELECT+L2/R2 are not Rewind and Fast Forward", s->tag);
+				ck(says(all, n, "SELECT+L2", "Rewind") && says(all, n, "SELECT+R2", "Fast Forward"), msg);
 				snprintf(msg, sizeof msg, "%s: quick save %s, its core %s states", s->tag,
 				         says(all, n, "SELECT+R1", "Quick save") ? "said" : "not said",
 				         ctl_has_states(s->tag) ? "keeps" : "keeps no");
@@ -571,7 +640,7 @@ static void in_a_game(void)
 			{ "SFC",  "", "sfc", "SELECT+R1", "Quick save" },
 			{ "SFC",  "", "sfc", "SELECT+L1", "Quick load" },
 			{ "SFC",  "", "sfc", "(note)", "SELECT alone stays the game's" },
-			{ "SCUMMVM", "", "scummvm", "SELECT+R2", "Faster" },
+			{ "SCUMMVM", "", "scummvm", "SELECT+R2", "Fast Forward" },
 			{ "NDS",  "", "nds", "L2", "Other screen" },
 			{ "NDS",  "", "nds", "R2", "Stylus on/off" },
 			/* the Microphone, held: a DS game's hotkey alone */
@@ -675,6 +744,41 @@ static void in_a_game(void)
 			ck(offered == !gpsp, msg);
 		}
 	}
+	/* L2 and R2 Alone (hotkeys_alone): the cores that leave the two free,
+	 * and a page that says what they do then in place of the game's */
+	{
+		static const struct { const char *tag, *ext, *core; bool free; } T_[] = {
+			{ "GBA", "gba", "mgba", true }, { "GBA", "gba", "gpsp", true },
+			{ "PCE", "pce", "mednafen_pce_fast", true }, { "PCE", "pce", "mednafen_supergrafx", true },
+			{ "SFC", "sfc", "snes9x", true }, { "32X", "32x", "picodrive", true },
+			{ "PS1", "chd", "pcsx_rearmed", false }, { "NDS", "nds", "dsperate", false },
+			{ "WS", "ws", "mednafen_wswan", false }, { "VB", "vb", "mednafen_vb", false },
+			{ "A5200", "a52", "a5200", true }, { "SATURN", "chd", "yabasanshiro", false },
+			{ "A2600", "a26", "stella2014", false }, { "3DO", "chd", "opera", true },
+			{ "WSC", "wsc", "mednafen_wswan", false },
+		};
+		ctl_game g = { "GBA", "Game Boy Advance", "GBA", "", turbo_of("GBA"), "gba" };
+		seen_row all[64];
+		size_t t;
+		int n;
+
+		for (t = 0; t < sizeof T_ / sizeof T_[0]; t++) {
+			snprintf(msg, sizeof msg, "%s on %s: L2 and R2 are %s", T_[t].tag, T_[t].core,
+			         T_[t].free ? "free" : "the game's");
+			ck(ctl_free_triggers(T_[t].tag, T_[t].ext, T_[t].core) == T_[t].free, msg);
+		}
+		/* On takes nothing from these games: neither button does anything
+		 * there. The Naomi has games with eight buttons. */
+		ck(ctl_spare_triggers("DC") && ctl_spare_triggers("PSP"), "Dreamcast and PSP games have nothing on L2 and R2");
+		ck(ctl_spare_triggers("GW"), "nor have Game & Watch games");
+		ck(!ctl_spare_triggers("PS1") && !ctl_spare_triggers("N64") && !ctl_spare_triggers("NAOMI") &&
+		   !ctl_spare_triggers("A2600") && !ctl_spare_triggers(NULL), "PlayStation, N64, Naomi and Atari 2600 games may");
+		ctl_set_alone("Rewind", "Fast Forward");
+		n = game_rows(&g, all, 64, NULL);
+		ck(!says(all, n, "L2/R2", "Turbo L/R") && !says(all, n, "L2", "Turbo L"),
+		   "GBA with L2 and R2 Alone: no Turbo L or R is said");
+		ctl_set_alone(NULL, NULL);
+	}
 	/* The Saturn's page from systems.cfg's own map|SATURN, not a copy: each
 	 * face cap its letter, and C on R1 and Z on L1 as YabaSanshiro's
 	 * standalone and Beetle Saturn put them (check-remap holds the table) */
@@ -737,6 +841,7 @@ static void in_a_game(void)
 		n = game_rows(&g, all, 64, NULL);
 		ck(says(all, n, "POWER", "Save and turn off"), "a Diatom game's POWER saves");
 		ck(says(all, n, "MENU, X", "Quit"), "a Diatom game's X in the menu is Quit too");
+		ck(!says(all, n, "MENU, SELECT", NULL), "SELECT in the menu is on the home's page, not on the game's");
 	}
 	/* The standalone Flycast under the menu: its buttons are its own
 	 * settings', so In a game alone, with no hotkeys */
@@ -846,13 +951,16 @@ int main(void)
 	pages_are_named();
 	keys_as_glyphs();
 	legends_are_one_form();
+	favorite_is_x_then_y();
 	horizontal_controls();
+	album_and_clips();
 	for (int d = 0; d < 2; d++) {
 		pixel = d == 1;
 		chords = pixel ? &device_profile_pixel2.chords : &device_profile_brick.chords;
 		ctl_set_chords(chords);
 		printf("on the %s:\n", pixel ? "Pixel 2" : "Brick");
 		every_button_somewhere();
+	quick_settings();
 		no_page_repeats();
 		rows_fit();
 	}

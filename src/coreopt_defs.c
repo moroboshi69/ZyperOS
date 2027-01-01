@@ -228,6 +228,7 @@ bool codef_parse_line(const char *line, codef *o)
 	copy_field(o->key, sizeof o->key, line, "key");
 	if (!o->key[0]) return false;
 	copy_field(o->value, sizeof o->value, line, "value");
+	copy_field(o->active, sizeof o->active, line, "active");
 	copy_field(o->deflt, sizeof o->deflt, line, "default");
 	copy_field(o->desc, sizeof o->desc, line, "desc");
 	copy_field(vals, sizeof vals, line, "values");
@@ -257,6 +258,20 @@ bool codef_parse_more(const char *line, codef *o)
 	return true;
 }
 
+void codefs_line(codefs *s, const char *line)
+{
+	codef o;
+
+	if (s->n > 0 && codef_parse_more(line, &s->opt[s->n - 1])) return;
+	if (!codef_parse_line(line, &o)) return;
+	if (s->n >= CODEFS_MAX) {
+		fprintf(stderr, "coreopts: more than %d options, dropping %s\n", CODEFS_MAX, o.key);
+		codef_clear(&o);
+		return;
+	}
+	s->opt[s->n++] = o;
+}
+
 bool codefs_load_file(codefs *out, const char *path)
 {
 	FILE *f;
@@ -268,16 +283,8 @@ bool codefs_load_file(codefs *out, const char *path)
 	f = fopen(path, "r");
 	if (!f) return false;
 	while (fgets(line, sizeof line, f)) {
-		codef o;
-
 		line[strcspn(line, "\r\n")] = '\0';
-		if (out->n > 0 && codef_parse_more(line, &out->opt[out->n - 1])) continue;
-		if (!codef_parse_line(line, &o)) continue;
-		if (out->n >= CODEFS_MAX) {
-			codef_clear(&o);
-			break;
-		}
-		out->opt[out->n++] = o;
+		codefs_line(out, line);
 	}
 	fclose(f);
 	return out->n > 0;
@@ -538,6 +545,40 @@ int codef_value_step(const codef *o, int cur, int dir)
 	n = o->nvals;
 	if (cur < 0 || cur >= n) cur = 0;
 	return (cur + (dir < 0 ? -1 : 1) + n) % n;
+}
+
+/* `value` as buttons together: whether every word of it is one and there are
+ * two or more, and whether `button` is among them */
+static bool combo_read(const char *value, const char *button, bool *has)
+{
+	static const char *const BUTTONS[] = {
+		"up", "down", "left", "right", "a", "b", "x", "y",
+		"l", "r", "l1", "r1", "l2", "r2", "l3", "r3", "start", "select",
+	};
+	int words = 0;
+
+	*has = false;
+	if (!value) return false;
+	for (;;) {
+		const size_t len = strcspn(value, "+");
+		size_t i;
+
+		for (i = 0; i < sizeof BUTTONS / sizeof BUTTONS[0]; i++)
+			if (strlen(BUTTONS[i]) == len && !strncmp(value, BUTTONS[i], len)) break;
+		if (i == sizeof BUTTONS / sizeof BUTTONS[0]) return false;
+		if (button && !strcmp(BUTTONS[i], button)) *has = true;
+		words++;
+		if (!value[len]) break;
+		value += len + 1;
+	}
+	return words > 1;
+}
+
+bool codef_combo_has(const char *value, const char *button)
+{
+	bool has;
+
+	return combo_read(value, button, &has) && has;
 }
 
 void codef_db_key(const char *tag, const char *option, char *out, size_t n)

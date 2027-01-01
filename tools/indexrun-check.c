@@ -60,6 +60,14 @@ int tags_of_song(const char *path, tags_song *out)
 	return 1;
 }
 
+/* No video on this card */
+int tags_of_video(const char *path, tags_video *out)
+{
+	(void)path;
+	memset(out, 0, sizeof *out);
+	return 0;
+}
+
 /* One wait on the condition, mu held; false at the ceiling */
 static bool wait_more(const struct timespec *until)
 {

@@ -1,0 +1,121 @@
+beehive, the packer: a game is never lost to its own pack.
+
+`beehive pack GAME.chd -o GAME.chd` put the finished pack in the game's
+place. An output that is one of the game's files, by the same path, another
+path to it, a link or a hard link, is refused before anything is written
+(game.rs). And a finished file is synced before it takes its name, so a power
+cut on a card leaves the file that was there or the whole new one; the PSP
+.chd already was (psp.rs).
+
+mk/beehive-check.sh holds both, and that a full card or a stopped run leaves
+no pack behind.
+
+--- a/packager/src/chd_write.rs
++++ b/packager/src/chd_write.rs
+@@ -291,7 +291,8 @@
+         done += n as u64;
+         progress(Progress::Data { done: (done * HUNK as u64).min(logical), total: logical });
+     }
+-    chd.finish().map_err(chd_error)?.into_inner().map_err(|e| anyhow!("can't write {}: {e}", path.display()))?;
++    let file = chd.finish().map_err(chd_error)?.into_inner().map_err(|e| anyhow!("can't write {}: {e}", path.display()))?;
++    file.sync_all().with_context(|| format!("can't write {}", path.display()))?;
+ 
+     progress(Progress::Verifying);
+     check_chd(path, &layout, &metadata, &sums, raw.finalize().into(), cancel)
+--- a/packager/src/discgame.rs
++++ b/packager/src/discgame.rs
+@@ -743,7 +743,8 @@
+                 bail!("track {} changed size on disk while packing", t.entry.number);
+             }
+         }
+-        zip.finish()?.flush()?;
++        // On the card before it takes its name: a power cut leaves the old file or the whole pack
++        zip.finish()?.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+     }
+ 
+     check(cancel)?;
+--- a/packager/src/game.rs
++++ b/packager/src/game.rs
+@@ -142,6 +142,15 @@
+         }
+     }
+ 
++    /// Fails when `output` is one of the game's own files, by whatever path: what is made
++    /// would take that file's place, and the game would be gone.
++    fn check_output(&self, output: &Path) -> Result<()> {
++        match self.files().iter().find(|f| same_file(f, output)) {
++            Some(f) => bail!("{} is the game's own file ({}); choose another output", output.display(), f.display()),
++            None => Ok(()),
++        }
++    }
++
+     /// Packs the game into `output`; see [`crate::pack::pack_game`].
+     pub fn pack(
+         &self,
+@@ -150,6 +159,7 @@
+         progress: &(dyn Fn(Progress) + Sync),
+         cancel: &AtomicBool,
+     ) -> Result<PackReport> {
++        self.check_output(output)?;
+         match self {
+             Game::Msu1(g) => crate::pack::pack_game(g, output, opts, progress, cancel),
+             Game::MsuMd(g) | Game::SegaCd(g) | Game::PceCd(g) | Game::Saturn(g) => {
+@@ -185,6 +195,7 @@
+         progress: &(dyn Fn(Progress) + Sync),
+         cancel: &AtomicBool,
+     ) -> Result<PackReport> {
++        self.check_output(output)?;
+         if let Game::Psp(p) = self {
+             progress(Progress::Found {
+                 rom: p.image.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+@@ -210,10 +221,6 @@
+             let ext = rom.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_else(|| "md".into());
+             (rom, output.with_extension(ext))
+         });
+-        let same_file = |a: &Path, b: &Path| match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+-            (Ok(a), Ok(b)) => a == b,
+-            _ => false,
+-        };
+         if let Some((rom, dest)) = &rom_copy {
+             if dest.exists() && !same_file(rom, dest) && std::fs::read(rom)? != std::fs::read(dest)? {
+                 bail!("a different ROM named {} is already there", dest.display());
+@@ -241,6 +248,27 @@
+             tracks: g.toc.tracks.len(),
+             also_written,
+         })
++    }
++}
++
++/// Are `a` and `b` one file on disk: the same path once links are followed, or two names of
++/// one file (a hard link, or a FAT card's name in another case)? False when either isn't there.
++fn same_file(a: &Path, b: &Path) -> bool {
++    #[cfg(unix)]
++    {
++        use std::os::unix::fs::MetadataExt;
++        // Both held open while they're compared, so neither's number is given to another file
++        if let (Ok(a), Ok(b)) = (std::fs::File::open(a), std::fs::File::open(b)) {
++            if let (Ok(a), Ok(b)) = (a.metadata(), b.metadata()) {
++                if a.dev() == b.dev() && a.ino() == b.ino() {
++                    return true;
++                }
++            }
++        }
++    }
++    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
++        (Ok(a), Ok(b)) => a == b,
++        _ => false,
+     }
+ }
+ 
+--- a/packager/src/pack.rs
++++ b/packager/src/pack.rs
+@@ -478,7 +478,8 @@
+             }
+             std::fs::remove_file(&t.file)?;
+         }
+-        zip.finish()?.flush()?;
++        // On the card before it takes its name: a power cut leaves the old file or the whole pack
++        zip.finish()?.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+     }
+ 
+     check(cancel)?;

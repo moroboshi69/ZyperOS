@@ -48,9 +48,11 @@ unused rows out; that pass is a step of a release (docs/releases/README.md).
 `make check-docs` fails on what is wrong and not on what is missing: a table
 that is not a list of texts, a translation whose code, key, link or place
 for a value is not the English text's, a tag that does not close, a name
-that must stay and is gone (NAMES).
+that must stay and is gone (NAMES), and a translation in another page's table
+than its text's (misplaced).
 """
 import argparse
+import functools
 import html
 import importlib.util
 import json
@@ -158,18 +160,26 @@ def ranges(page):
     return out
 
 
-_SEGS = {}
+def angles(kind, english):
+    """An attribute is read with its entities undone (a page's description):
+    its < and > are written as entities again, so that a translation of it can
+    have them and no table has a row that reads as a tag"""
+    return english.replace('<', '&lt;').replace('>', '&gt;') if kind == 'attr' else english
 
 
+def attribute(said):
+    return html.escape(said.replace('&lt;', '<').replace('&gt;', '>'), quote=True)
+
+
+# A page is read once: each language asks for its texts, and so does each pass
+# of mk/docs.py --check, for which most pages are the same
+@functools.lru_cache(maxsize=4096)
 def segs(page):
     """Every text of a built page: (kind, start, end, English, own). own:
     the text is the page's own and not the frame's. In the frame a link, a
     label and a small word are each a text alone, so that a title has one
     row whatever is around it; the page's <title> is left out (localize
     writes it from the title's own row)."""
-    got = _SEGS.get(id(page))
-    if got is not None and got[0] is page:
-        return got[1]
     S = site()
     rs = ranges(page)
     title = re.search(r'<title>.*?</title>', page, re.S)
@@ -192,10 +202,8 @@ def segs(page):
                     continue
             if kind == 'attr' and re.search(r'(name="description"|property="og:description") content="$', page[max(0, start - 60):start]):
                 own = True
-            out.append((kind, start, end, english, own))
-    _SEGS.clear()
-    _SEGS[id(page)] = (page, out)
-    return out
+            out.append((kind, start, end, angles(kind, english), own))
+    return tuple(out)
 
 
 def texts(page, own=None):
@@ -220,7 +228,7 @@ def say(page, words, mark=True):
         k = key(english)
         if words.get(k):
             said = words[k]
-            page = page[:start] + (html.escape(said, quote=True) if kind == 'attr' else said) + page[end:]
+            page = page[:start] + (attribute(said) if kind == 'attr' else said) + page[end:]
             continue
         if not needs(k):
             continue
@@ -243,9 +251,9 @@ def say_fragment(htm, words):
     search rows: its texts as running text, nothing marked"""
     S = site()
     for kind, start, end, english in sorted(S.segments(htm, skip(), S.INLINE), key=lambda s: s[1], reverse=True):
-        said = words.get(key(english))
+        said = words.get(key(angles(kind, english)))
         if said:
-            htm = htm[:start] + (html.escape(said, quote=True) if kind == 'attr' else said) + htm[end:]
+            htm = htm[:start] + (attribute(said) if kind == 'attr' else said) + htm[end:]
     return htm
 
 
@@ -409,6 +417,7 @@ def closes(text):
     return not stack
 
 
+@functools.lru_cache(maxsize=None)     # a table is read again for each page and each search row
 def unsound(english, said):
     """What makes a translation unfit for a page, or None: its tags are not
     exactly its English text's, one does not close, or a < or > stands
@@ -469,6 +478,23 @@ def faults(names):
     return out
 
 
+def misplaced(pages):
+    """A text whose table lacks it while another table of the same language
+    has its translation: a row that did not move when its text became the
+    frame's, or a page's. --prune would throw it away."""
+    src = sources(pages)
+    out = []
+    for L in langs():
+        rows = {name: table(name, L['code']) for name in src}
+        for name, want in src.items():
+            for k in want:
+                other = next((n for n in rows if n != name and rows[n].get(k)), None) if not rows[name].get(k) else None
+                if other:
+                    out.append(f'site/i18n/docs/{name}/{L["code"]}.json lacks "{k[:60]}", and site/i18n/docs/{other}/{L["code"]}.json '
+                               f'has its translation: move the row there')
+    return out
+
+
 def todo(pages, only=None):
     """{code: {table name: (missing texts, unused texts)}}"""
     src = sources(pages)
@@ -495,7 +521,7 @@ def main():
     ap.add_argument('--prune', action='store_true', help='take the unused rows out of every table')
     args = ap.parse_args()
     docs = _module('docs')
-    pages = docs.english_pages()
+    pages = docs.every_page()
     if args.source:
         src = sources(pages)
         if args.source not in src:

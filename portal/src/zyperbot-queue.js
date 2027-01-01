@@ -6,7 +6,8 @@
 // model refused, the day's reviews spent) or a post has waited
 // ZYPERBOT_WAIT_MAX for it, the post is ready as it was before ZyperBot.
 // Kept apart from zyperbot.js so the pages read it without the API client.
-import { now, getSetting, reservedName } from "./db.js";
+import { now, getSetting, reservedName, BOT_ID } from "./db.js";
+import { tr } from "./i18n.js";
 
 export const NAME = "ZyperBot";
 // Whether a name that somebody else brings reads as ZyperBot's: whatever its
@@ -34,7 +35,7 @@ export const isOn = async env => !!env.ANTHROPIC_API_KEY;
 export async function used(env) {
   const day = now() - DAY;
   return (await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM bot_reviews WHERE created_at > ?) + (SELECT COUNT(*) FROM bot_tries WHERE created_at > ?)
-    + (SELECT COUNT(*) FROM bot_sent) AS n`).bind(day, day).first()).n;
+    + (SELECT COUNT(*) FROM bot_sent) + (SELECT COALESCE(SUM(calls), 0) FROM report_reviews WHERE created_at > ?) AS n`).bind(day, day, day).first()).n;
 }
 // ZyperBot takes posts now: on, its key and model not refused, reviews left today
 export async function active(env) {
@@ -69,7 +70,8 @@ export const notEarly = (db, id) => db.prepare("UPDATE settings SET value = (SEL
 // maintainer took early
 // This is the one rule: For you, the bar's count, the MCP's inbox, #mod-log and
 // the Triage station all ask statesOf
-export const byMaint = "EXISTS (SELECT 1 FROM identities i JOIN role_cache rc ON rc.github_id = i.provider_id WHERE i.person_id = r.person_id AND i.provider = 'github' AND rc.role = 'maint')";
+// By a maintainer: under their own name, or ZyperBot's (as: "zyperbot" in mcp/writes.js)
+export const byMaint = `(r.person_id = ${BOT_ID} OR EXISTS (SELECT 1 FROM identities i JOIN role_cache rc ON rc.github_id = i.provider_id WHERE i.person_id = r.person_id AND i.provider = 'github' AND rc.role = 'maint'))`;
 // A maintainer's own post, on the board as Accepted from the start: for its
 // first day, while nobody works on it, ZyperBot reads it once, for the same
 // thing already on the Board and nothing else. SQL on requests r
@@ -119,3 +121,33 @@ export function statesOf(rows, { on, bot, max, early = new Set(), t = now() }) {
   }
   return out;
 }
+
+// ---- test reports (src/reports-bot.js reads them). A sent report that its logs do not
+// prove waits for a check: with ZyperBot first, for ZYPERBOT_WAIT_MAX at most and only
+// while it takes reports, and then it is a row for the coordinator, with ZyperBot's line.
+// It is still read after that time, when its turn comes. SQL on reports r and people pe
+export const WAITS = "r.sent_at IS NOT NULL AND r.logs_ok = 0 AND r.checked = 0 AND pe.blocked = 0 AND pe.deleted_at IS NULL";
+// The reports' part of the day's reviews: half of them, so the posts keep the rest
+export const reportsPart = daily => Math.floor(daily / 2);
+export async function roomForReport(env) {
+  const { daily } = conf(env), mine = (await env.DB.prepare("SELECT COALESCE(SUM(calls), 0) AS n FROM report_reviews WHERE created_at > ?").bind(now() - DAY).first()).n;
+  return mine < reportsPart(daily) && await used(env) < daily;
+}
+export const reportRows = async db => (await db.prepare(`SELECT r.id, r.version, r.handheld, r.board, r.sent_at, r.checked_at, pe.name, v.verdict, v.confidence, v.why, v.error, v.created_at AS read_at
+    FROM reports r JOIN people pe ON pe.id = r.person_id LEFT JOIN report_reviews v ON v.report_id = r.id WHERE ${WAITS} ORDER BY r.sent_at`).all()).results;
+// bot: it is with ZyperBot now. at: since when it waits for a person, or will. An answer that
+// was taken back (checked_at) is a person's again since then
+export const reportsOf = (rows, { on, max, t = now() }) => rows.map(x => {
+  const read = !!(x.verdict || x.error), at = x.checked_at || (read ? x.read_at : on ? x.sent_at + max : x.sent_at);
+  return { ...x, at, bot: !x.checked_at && !read && on && at > t };
+});
+export async function reportsNow(env) {
+  const on = await isOn(env) && !(await getSetting(env.DB, "zyperbot_stopped")) && await roomForReport(env);
+  return reportsOf(await reportRows(env.DB), { on, max: conf(env).max });
+}
+// What it says of one, in a line; the same words as on its page's buttons
+export const reportSays = v => tr("{name}: {step}.", { name: NAME, step: v.verdict === "real" ? tr("Count its bones") : v.verdict === "not_real" ? tr("Not a real test") : v.verdict ? tr("Needs your call") : tr("Could not review it") });
+// The reports it counted itself since a time, while that stands and there is something to
+// take back (their logs did not prove them since): beside its steps on posts
+export const didReports = async (db, from) => (await db.prepare(`SELECT v.report_id AS report, r.version, pe.name, v.why, v.acted_at FROM report_reviews v JOIN reports r ON r.id = v.report_id JOIN people pe ON pe.id = r.person_id
+    WHERE v.created_at > ? AND v.acted_at IS NOT NULL AND v.undone_at IS NULL AND r.checked = 1 AND r.logs_ok = 0 ORDER BY v.acted_at DESC LIMIT ?`).bind(from, DID_MAX).all()).results;

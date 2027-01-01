@@ -46,6 +46,7 @@ typedef struct {
 	 * the way back from a failure. One, because nothing queues. */
 	int      booked;
 	unsigned booked_at;
+	bool     worried;                     /* a failure, until he settles */
 	unsigned seed;                        /* the blinks' own dice */
 } zr_rig;
 
@@ -63,6 +64,8 @@ typedef struct {
 	                 * rig leaves it open */
 	float pant;     /* how far through a pant's beat, 0 to 1 and back: the
 	                 * tongue drops a cell at the top of each */
+	float worry;    /* 0 or 1: the shut mouth turned down, from a failure
+	                 * until he is sent back to rest */
 } zr_pose;
 
 /* At rest at `now`, nothing booked, the first blink 1.2 to 3.7 s on. `seed`

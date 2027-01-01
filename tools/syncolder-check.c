@@ -22,11 +22,11 @@
 #include "../src/syncconfl.h"
 #include "../src/syncolder.h"
 /* syncconfl.c here, so that a save can come while one is put back: right
- * after the save there went to the older copies */
-static bool aside_and_come(const char *d, const char *name, const char *to, const char *file);
-#define syncolder_aside aside_and_come
+ * after the save there was copied into the older copies */
+static bool copy_and_come(const char *d, const char *name, const char *to, const char *file, syncolder_was *made);
+#define syncolder_copy copy_and_come
 #include "../src/syncconfl.c"
-#undef syncolder_aside
+#undef syncolder_copy
 #include "syncthin.h"
 
 static int bad, seen;
@@ -119,14 +119,18 @@ static void stay(const char *what, const char *const *want)
 
 static int comes;    /* this many saves come, one after each older copy made */
 
-static bool aside_and_come(const char *d, const char *name, const char *to, const char *file)
+static bool copy_and_come(const char *d, const char *name, const char *to, const char *file, syncolder_was *made)
 {
-	char text[32];
-	const bool ok = syncolder_aside(d, name, to, file);
+	char text[32], from[1200], at[1200];
+	const bool ok = syncolder_copy(d, name, to, file, made);
 
 	if (ok && comes > 0) {
+		/* as Syncthing does it: written beside it, then renamed over it */
 		snprintf(text, sizeof text, "came %d", comes--);
-		put(d, name, text, 2500);
+		put(d, ".syncthing.came.tmp", text, 2500);
+		snprintf(from, sizeof from, "%s/.syncthing.came.tmp", d);
+		snprintf(at, sizeof at, "%s/%s", d, name);
+		if (rename(from, at)) { perror(at); exit(2); }
 	}
 	return ok;
 }
@@ -170,6 +174,17 @@ static void two_saves(void)
 	version(F, "last good", 5 * 3600);
 	CHECK(syncconfl_resolve(dir, F, F) && has(dir, F, "mine"), "mine kept");
 	stay("two not picked", THREE);
+
+	/* A save alone picked, its game never played here: the folder of the
+	 * states is not there yet, and no state is in the pick's way */
+	{
+		char none[700], older[700];
+
+		snprintf(none, sizeof none, "%s/states", dir);
+		snprintf(older, sizeof older, "%s/states older", dir);
+		CHECK(syncconfl_resolve_into(none, older, F ".auto.state", NULL), "no state to put away, and no folder for one");
+		CHECK(access(none, F_OK), "no folder made for a state that is not there");
+	}
 }
 
 static void set_aside(void)

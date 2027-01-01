@@ -1,0 +1,16 @@
+# Saves' two pictures for the store (make-shots.py)
+20 A press
++4 A press
++4 A press
++4 DOWN press
++4 A press            # Count by Ten: On
++4 UP press
++4 A press
++10 shot 1            # a change that waits for its save
++2 pause
++4 resume
++6 X press            # Details
++20 A press           # Reset Progress asks first
++30 shot 2
++2 B press
++20 quit

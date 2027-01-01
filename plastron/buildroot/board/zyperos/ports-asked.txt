@@ -84,7 +84,7 @@ libnghttp2.so.14           no-few        5  enigma meandmyshadow moonlightnew ne
 libswresample.so.3         listed        5  chicoryact ctp2 fares jimmyslostfruits ...
 libudev.so.1               listed        5  moonlight moonlightnew openhexagon tomb.raider.1 ...
 libGLESv1_CM.so.1          gpu           4  bzflag descent descent2 magicalbroom
-libgmp.so.10               no-few        4  enigma meandmyshadow netsurf warzone2100
+libgmp.so.10               listed        4  enigma meandmyshadow netsurf warzone2100
 libgomp.so.1               listed        4  doomengines icytower openmw wargus
 libidn2.so.0               no-few        4  enigma hurrican meandmyshadow netsurf
 libEGL.so                  system        3  avp moonlight tomb.raider.1
@@ -102,7 +102,7 @@ libavahi-client.so.3       no-few        2  moonlight moonlightnew
 libavahi-common.so.3       no-few        2  moonlight moonlightnew
 libdrm.so.2                system        2  anarch openmw
 libgcrypt.so.20            no-few        2  enigma openmw
-libharfbuzz.so.0           no-few        2  supertuxkart warzone2100
+libharfbuzz.so.0           listed        2  supertuxkart warzone2100
 liblzma.so.5               system        2  hurrican thelegendoflumina
 librga.so.2                no-few        2  jediacademy jedioutcast
 libssl.so.1.1              no-old        2  hurrican moonlight
@@ -114,14 +114,14 @@ libQt6OpenGL.so.6          no-few        1  dustracing2d
 libQt6Sql.so.6             no-few        1  dustracing2d
 libQt6Xml.so.6             no-few        1  dustracing2d
 libSDL2.so                 system        1  biolab
-libWildMidi.so.2           no-few        1  fade_to_black
+libWildMidi.so.2           listed        1  fade_to_black
 libXcomposite.so.1         no-x11        1  xskat
 libXdamage.so.1            no-x11        1  xskat
 libXfixes.so.3             no-x11        1  xskat
 libXi.so.6                 no-x11        1  tsc
 libXmu.so.6                no-x11        1  firemadness
 libXrender.so.1            no-x11        1  xskat
-libass.so.9                no-few        1  ytc
+libass.so.9                listed        1  ytc
 libbluray.so.2             no-few        1  openmw
 libchromaprint.so.1        no-few        1  openmw
 libffi.so.7                no-old        1  netsurf

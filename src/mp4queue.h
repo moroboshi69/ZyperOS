@@ -28,6 +28,7 @@ typedef struct {
 	int     *order;   /* order[pos] is the track playing */
 	int      n, pos;
 	muq_mode mode;
+	bool     each;    /* tracks that do not follow each other: see muq_ended */
 	unsigned seed;    /* the shuffle's generator, here so a check can fix it */
 } muq;
 
@@ -41,7 +42,9 @@ void muq_free(muq *q);
 int muq_current(const muq *q);
 
 /* The track ran out by itself: what plays now, or -1 to stop. Repeat one plays
- * it again. */
+ * it again. With `each` (films, set after muq_init) the end of one is the end
+ * whatever comes after it in the order, and repeat all plays it again as
+ * repeat one does; only muq_next and muq_prev go to the others. */
 int muq_ended(muq *q);
 
 /* The track would not play: what to try instead, or -1. As muq_ended, except
@@ -87,10 +90,5 @@ int muq_remove(muq *q, int pos);
 /* The order's place `pos` is the one playing now: its track, or -1 for a
  * place that is not there */
 int muq_jump(muq *q, int pos);
-
-/* Videos' Repeat (MP4's MENU > Repeat, Y on a video): the mode after `m`,
- * Off (in order), One, All and round, the row's own order; a mode Repeat
- * has not (shuffle, music's) goes on to One */
-muq_mode muq_video_repeat_next(muq_mode m);
 
 #endif

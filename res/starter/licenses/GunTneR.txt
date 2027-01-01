@@ -1,0 +1,14 @@
+GunTneR, by Langel Bookbinder (LoBlast)
+For the NES
+
+License: CC BY-SA 4.0
+Page and source: https://github.com/langel/guntner
+The game file is the author's, unchanged. Its cover and its clip on this card are made from it, under the same license.
+
+The whole license text is on this card, in Licenses/Free Games/GunTneR.txt.
+
+------------------------------------------------------------------------
+Creative Commons Attribution-ShareAlike 4.0
+https://creativecommons.org/licenses/by-sa/4.0/
+
+@include LICENSES/CC-BY-SA-4.0.txt

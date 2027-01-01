@@ -20,14 +20,22 @@
  * name=<it> version=<it>` (corefail.h): why is machine, library, version,
  * symbol or other, name the library's file or the function's, so the launcher
  * can say it on the screen. An older launcher reads the ERROR and no more.
- * A game whose zip is damaged is `ERROR code=rom_unreadable why=damaged`.
+ * A game whose zip or Beehive pack is damaged is `ERROR code=rom_unreadable
+ * why=damaged`.
+ *
+ * As a game ends Diatom writes its save, its state and its picture to the
+ * card before EXIT: `WRITING on=1` as it begins and `WRITING on=0` once they are
+ * there, so a launcher that ends a Diatom which does not answer STOP gives
+ * this one the time. An older launcher ignores both.
  *
  * A state RUN hands over that the core refuses is `REFUSED path=<it>`: the
  * game starts without it, and the launcher keeps that file from the auto
  * state the game writes as it ends. An older launcher ignores the line.
  *
- * One connection at a time, and THE NEWEST WINS. A connect while one is held
- * displaces it, and the old one is reported as a hangup.
+ * One connection at a time, and THE NEWEST LAUNCHER WINS. A connect while one
+ * is held displaces it, and the old one is reported as a hangup, when the
+ * process that made the old one is gone, or is the one that connects again.
+ * While it lives, another process is turned away (accept_newest).
  *
  * This comment used to say a second connect was "accepted and closed
  * immediately", trusting a dead launcher to reach EOF even on SIGKILL. The
@@ -37,10 +45,14 @@
  * it open after the launcher died. The restarted launcher then blocked in
  * connect before its first frame, and the Brick sat frozen on 2026-09-18.
  */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE   /* struct ucred */
+#endif
 #include <errno.h>
 #include <pthread.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,6 +65,7 @@
 
 static int  g_listen = -1;
 static int  g_conn   = -1;
+static struct peer { long pid; unsigned long long born; } g_peer;   /* who made g_conn; pid 0 is not known */
 static int  g_wake   = -1;   /* see diatom_proto_wake_fd */
 static int  g_watch  = -1;   /* see diatom_proto_watch_fd */
 static bool g_watch_ready;
@@ -231,6 +244,8 @@ static void parse_line(char *line, diatom_msg *out)
 	else if (!strcmp(field, "SETAUDIO"))   out->kind = DIATOM_MSG_SETAUDIO;
 	else if (!strcmp(field, "MUTE"))       out->kind = DIATOM_MSG_MUTE;
 	else if (!strcmp(field, "SETMUTE"))    out->kind = DIATOM_MSG_SETMUTE;
+	else if (!strcmp(field, "SPEAKERQUIET"))    out->kind = DIATOM_MSG_SPEAKERQUIET;
+	else if (!strcmp(field, "SETSPEAKERQUIET")) out->kind = DIATOM_MSG_SETSPEAKERQUIET;
 	else if (!strcmp(field, "QUIET"))      out->kind = DIATOM_MSG_QUIET;
 	else if (!strcmp(field, "SETQUIET"))   out->kind = DIATOM_MSG_SETQUIET;
 	else if (!strcmp(field, "SPEED"))      out->kind = DIATOM_MSG_SPEED;
@@ -253,6 +268,8 @@ static void parse_line(char *line, diatom_msg *out)
 	else if (!strcmp(field, "SETPLAYER2")) out->kind = DIATOM_MSG_SETPLAYER2;
 	else if (!strcmp(field, "SAME"))       out->kind = DIATOM_MSG_SAME;
 	else if (!strcmp(field, "SETSAME"))    out->kind = DIATOM_MSG_SETSAME;
+	else if (!strcmp(field, "USB2"))       out->kind = DIATOM_MSG_USB2;
+	else if (!strcmp(field, "SETUSB2"))    out->kind = DIATOM_MSG_SETUSB2;
 	else if (!strcmp(field, "SETPOWERHOLD")) out->kind = DIATOM_MSG_SETPOWERHOLD;
 	else if (!strcmp(field, "SETHUD"))       out->kind = DIATOM_MSG_SETHUD;
 	else if (!strcmp(field, "SETRUMBLE"))    out->kind = DIATOM_MSG_SETRUMBLE;
@@ -261,6 +278,9 @@ static void parse_line(char *line, diatom_msg *out)
 	else if (!strcmp(field, "SETFFWD"))      out->kind = DIATOM_MSG_SETFFWD;
 	else if (!strcmp(field, "SETSCREEN"))    out->kind = DIATOM_MSG_SETSCREEN;
 	else if (!strcmp(field, "SETPOP"))       out->kind = DIATOM_MSG_SETPOP;
+	else if (!strcmp(field, "SETREC"))     { out->kind = DIATOM_MSG_SETREC; out->recwhole = -1; }
+	else if (!strcmp(field, "SETCLIP"))      out->kind = DIATOM_MSG_SETCLIP;
+	else if (!strcmp(field, "FLUSH"))        out->kind = DIATOM_MSG_FLUSH;
 	else {
 		log_(DIATOM_LOG_WARN, "proto: ignoring unknown verb '%s'", field);
 		out->kind = DIATOM_MSG_NONE;
@@ -275,7 +295,7 @@ static void parse_line(char *line, diatom_msg *out)
 		v = eq + 1;
 		if      (!strcmp(field, "device"))
 			snprintf(out->device, sizeof out->device, "%s", v);
-		/* SETMUTE's and SETQUIET's only argument. Anything that is not "1"
+		/* SETMUTE's, SETSPEAKERQUIET's and SETQUIET's only argument. Anything that is not "1"
 		 * is off, so a launcher that sends "true" gets sound rather than
 		 * silence - the safe direction to be wrong in, because a device stuck
 		 * making sound can be quieted again, and one stuck silent looks
@@ -336,6 +356,7 @@ static void parse_line(char *line, diatom_msg *out)
 		else if (!strcmp(field, "screens")) out->screens = (int)strtol(v, NULL, 10);
 		else if (!strcmp(field, "frameskip"))
 			snprintf(out->frameskip, sizeof out->frameskip, "%s", v);
+		else if (!strcmp(field, "framerate")) out->framerate = (int)strtol(v, NULL, 10);
 		else if (!strcmp(field, "power"))
 			snprintf(out->power, sizeof out->power, "%s", v);
 		else if (!strcmp(field, "pace"))
@@ -356,15 +377,55 @@ static void parse_line(char *line, diatom_msg *out)
 			snprintf(out->stick, sizeof out->stick, "%s", v);
 		else if (!strcmp(field, "lstick"))
 			snprintf(out->lstick, sizeof out->lstick, "%s", v);
+		else if (!strcmp(field, "usbpad"))
+			out->usbpad = (int)strtol(v, NULL, 10);
 		/* RUN's hotkeys= and SETHOTKEYS' keys=, one slot */
 		else if (!strcmp(field, "hotkeys") || !strcmp(field, "keys"))
 			snprintf(out->hotkeys, sizeof out->hotkeys, "%s", v);
+		else if (!strcmp(field, "ffmute"))
+			out->ffmute = !strcmp(v, "1");
+		else if (!strcmp(field, "rewind"))
+			out->rewind = (int)strtol(v, NULL, 10);
+		else if (!strcmp(field, "slow"))
+			out->slow = !strcmp(v, "0.75") ? 0.75 : !strcmp(v, "0.5") ? 0.5 : !strcmp(v, "0.25") ? 0.25 : 0.0;
+		else if (!strcmp(field, "vhs"))
+			out->vhs = !strcmp(v, "1");
+		else if (!strcmp(field, "rewsave"))
+			out->rewsave = !strcmp(v, "1");
+		else if (!strcmp(field, "lasttime"))
+			out->lasttime = !strcmp(v, "always") ? 2 : !strcmp(v, "day") ? 1 : 0;
+		else if (!strcmp(field, "alone"))
+			out->alone = (strstr(v, "l2") ? DIATOM_BIT(DIATOM_BTN_L2) : 0) |
+			             (strstr(v, "r2") ? DIATOM_BIT(DIATOM_BTN_R2) : 0);
 		else if (!strcmp(field, "ffspeed"))
 			snprintf(out->ffspeed, sizeof out->ffspeed, "%s", v);
 		else if (!strcmp(field, "shots"))
 			snprintf(out->shots, sizeof out->shots, "%s", v);
+		else if (!strcmp(field, "clipof"))
+			snprintf(out->clipof, sizeof out->clipof, "%s", v);
+		else if (!strcmp(field, "clip"))
+			snprintf(out->clip, sizeof out->clip, "%s", v);
+		else if (!strcmp(field, "clipenc"))
+			snprintf(out->clipenc, sizeof out->clipenc, "%s", v);
+		else if (!strcmp(field, "clipfoot"))
+			snprintf(out->clipfoot, sizeof out->clipfoot, "%s", v);
+		else if (!strcmp(field, "clipnav")) out->clipnav = (int)strtol(v, NULL, 10);
+		else if (!strcmp(field, "do")) snprintf(out->clipdo, sizeof out->clipdo, "%s", v);
+		else if (!strcmp(field, "loop") || !strcmp(field, "clipto")) out->clipon = (int)strtol(v, NULL, 10);
+		else if (!strcmp(field, "clipvhs")) out->clipvhs = (int)strtol(v, NULL, 10);
+		else if (!strcmp(field, "tapewords"))
+			snprintf(out->tapewords, sizeof out->tapewords, "%s", v);
+		else if (!strcmp(field, "rec"))
+			snprintf(out->rec, sizeof out->rec, "%s", v);
+		else if (!strcmp(field, "recgpu")) out->recgpu = (strcmp(v, "1") == 0);
+		else if (!strcmp(field, "recms")) out->recms = (unsigned)strtoul(v, NULL, 10);
+		else if (!strcmp(field, "recagain")) out->recagain = v[0] == '1';
+		else if (!strcmp(field, "end")) out->recend = v[0] == '1';
+		else if (!strcmp(field, "begin")) out->recbegin = v[0] == '1';
+		else if (!strcmp(field, "recwhole")) out->recwhole = v[0] == '1' ? 1 : v[0] == '2' ? 2 : 0;
 		else if (!strcmp(field, "menukeys"))
 			snprintf(out->menukeys, sizeof out->menukeys, "%s", v);
+		else if (!strcmp(field, "menuquick")) out->menuquick = v[0] == '1';
 		else if (!strcmp(field, "menu"))
 			snprintf(out->menu, sizeof out->menu, "%s", v);
 		else if (!strcmp(field, "menumark"))
@@ -374,6 +435,7 @@ static void parse_line(char *line, diatom_msg *out)
 		/* RUN's: the game starts paused (diatom.h) */
 		else if (!strcmp(field, "paused")) out->paused = (strcmp(v, "1") == 0);
 		else if (!strcmp(field, "novulkan")) out->novulkan = (strcmp(v, "1") == 0);
+		else if (!strcmp(field, "firstdisc")) out->firstdisc = (strcmp(v, "1") == 0);
 		else if (!strcmp(field, "layout"))
 			snprintf(out->layout, sizeof out->layout, "%s", v);
 		else if (!strcmp(field, "swap")) snprintf(out->swap, sizeof out->swap, "%s", v);
@@ -394,6 +456,8 @@ static void parse_line(char *line, diatom_msg *out)
 		/* SETPOWERHOLD's other number, how far the hold has got, into the
 		 * other integer slot, as ms is into count */
 		else if (!strcmp(field, "at"))    out->index = (int)strtol(v, NULL, 10);
+		/* SETIDLE's other number, how long before to say ALONE, the same */
+		else if (!strcmp(field, "warn"))  out->index = (int)strtol(v, NULL, 10);
 		else if (!strcmp(field, "done"))  out->done = (strcmp(v, "1") == 0);
 		else if (!strcmp(field, "mode"))  snprintf(out->dmode,  sizeof out->dmode,  "%s", v);
 		else if (!strcmp(field, "filter"))snprintf(out->dfilter,sizeof out->dfilter,"%s", v);
@@ -451,22 +515,92 @@ bool diatom_proto_stop_waiting(void)
 	return false;
 }
 
-/* Take the connection that is waiting. True when it displaced one: the
- * launcher that connected last is the one that is alive, whatever is still
- * holding the other end of the old one. */
-static bool accept_newest(void)
+/* When a process started, in the system's own ticks, or 0: it is gone, or it
+ * is dead and only waits for its parent. With its number it says who it is, as
+ * a number is used again. Where /proc is not there (a Mac), 1 while it lives. */
+static unsigned long long born(long pid)
+{
+#ifdef __linux__
+	char path[40], buf[1024], *p;
+	ssize_t n;
+	int fd, f;
+
+	snprintf(path, sizeof path, "/proc/%ld/stat", pid);
+	if ((fd = open(path, O_RDONLY | O_CLOEXEC)) < 0) return 0;
+	n = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	if (n <= 0) return 0;
+	buf[n] = '\0';
+	/* The second field, the name, is in brackets and may hold anything. The
+	 * third is the state, the twenty-second the start. */
+	if (!(p = strrchr(buf, ')')) || strlen(p) < 3 || strchr("ZXx", p[2])) return 0;
+	for (f = 2; p && f < 22; f++) p = strchr(p + 1, ' ');
+	return p ? strtoull(p + 1, NULL, 10) : 0;
+#else
+	return kill((pid_t)pid, 0) == 0 || errno == EPERM;
+#endif
+}
+
+/* The process that made a connection, as the system noted it at its connect:
+ * one it started later may hold the same end, and is not it. */
+static struct peer peer_of(int fd)
+{
+	struct peer who = { 0, 0 };
+#if defined(__linux__)
+	struct ucred uc;
+	socklen_t n = sizeof uc;
+
+	if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &uc, &n) == 0) who.pid = uc.pid;
+#elif defined(LOCAL_PEERPID)
+	pid_t pid;
+	socklen_t n = sizeof pid;
+
+	if (getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &n) == 0) who.pid = pid;
+#endif
+	if (who.pid > 0) who.born = born(who.pid);
+	return who;
+}
+
+/* Whether the launcher holds its connection: the process that made it lives,
+ * and has not closed it, which the poll may not have come to yet. */
+static bool launcher_there(void)
+{
+	struct pollfd p = { g_conn, POLLHUP, 0 };   /* asked for: a Mac says it only then */
+
+	if (g_conn < 0 || !g_peer.born || born(g_peer.pid) != g_peer.born) return false;
+	poll(&p, 1, 0);
+	return !(p.revents & (POLLHUP | POLLERR));
+}
+
+/* Take the connection that is waiting: 1 when it displaced one, 0 when there
+ * was none, -1 when none was taken. The launcher that connected last is the
+ * one that is alive, whatever is still holding the other end of the old one.
+ * But only another launcher may displace one, and there is another only when
+ * the old one's process is gone. A program that opened this socket over SSH
+ * took the launcher's place in the middle of a game, and the launcher ended
+ * the game as crashed (Board #140, 2026-12-29). */
+static int accept_newest(void)
 {
 	int fd = accept(g_listen, NULL, NULL);
-	bool displaced = false;
+	int displaced = 0;
+	struct peer who;
 
-	if (fd < 0) return false;
+	if (fd < 0) return -1;
+	who = peer_of(fd);
+	if (launcher_there() && who.pid != g_peer.pid) {
+		log_(DIATOM_LOG_WARN, "proto: another program (process %ld) wants the launcher's place; "
+		     "the launcher (%ld) is alive, so it is turned away", who.pid, g_peer.pid);
+		close(fd);
+		return -1;
+	}
 	if (g_conn >= 0) {
 		log_(DIATOM_LOG_WARN, "proto: a newer launcher connected; dropping the old connection");
 		close(g_conn);
-		displaced = true;
+		displaced = 1;
 	}
 	fcntl(fd, F_SETFL, O_NONBLOCK);
 	g_conn = fd;
+	g_peer = who;
 	g_used = 0;           /* whatever the old one had half-sent is not ours */
 	log_(DIATOM_LOG_INFO, "proto: launcher connected");
 	return displaced;
@@ -480,7 +614,7 @@ bool diatom_proto_watch_ready(void) { return g_watch_ready; }
 diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running)
 {
 	struct pollfd p[4];
-	int n = 0, li = -1, ci = -1, wi = -1, xi = -1;
+	int n = 0, li = -1, ci = -1, wi = -1, xi = -1, displaced = -1;
 	ssize_t got;
 
 	memset(out, 0, sizeof *out);
@@ -511,9 +645,8 @@ diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running)
 		return DIATOM_MSG_NONE;
 	}
 
-	if (li >= 0 && (p[li].revents & POLLIN)) {
-		bool displaced = accept_newest();
-
+	if (li >= 0 && (p[li].revents & POLLIN)) displaced = accept_newest();
+	if (displaced >= 0) {
 		/* Tell a fresh launcher whether the screen is already spoken for.
 		 * Without this, a launcher restarted by launch.sh while a game runs
 		 * would draw its shelf over live output. */
@@ -582,6 +715,14 @@ diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running)
 		 * starting on the d-pad's side, and what turns the side is a
 		 * button the map gives `stick` or `stickhold`, the PSP's R2
 		 * among them, no longer R2 by itself under toggle. */
+		/* SETSPEAKERQUIET on= (later): the handheld's speaker silent while a
+		 * TV plays its sound (port/speakerquiet.h), answered SPEAKERQUIET
+		 * on=. Held across RUN like quiet. Additive: an old Diatom ignores
+		 * it and the speaker plays beside the TV. */
+		/* RUN tapewords=PATH: the words over a rewind and fast forward in
+		 * the player's language, drawn by the launcher (tapewords.h);
+		 * absent, English. Additive, so proto stays 14: an old Diatom
+		 * ignores the key and says them in English. */
 		/* SETHOTKEYS keys= (later, with RUN hotkeys= and shots=): which
 		 * button SELECT is held with for each hotkey, the four the
 		 * shoulders had and five more (shot, shader, display, reset,
@@ -601,6 +742,49 @@ diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running)
 		 * the game's while it is MENU's, and MENU then opens nothing.
 		 * Additive: an old Diatom ignores it and MENU's buttons stay the
 		 * game's; an old launcher sends none, and nothing changes. */
+		/* RUN menuquick=1 (later): SELECT pressed under a held MENU pauses the
+		 * game as MENU does, PAUSED for=quick, for the launcher to open its
+		 * Quick Settings over it and RESUME. That SELECT is never the
+		 * game's, and MENU then opens nothing. A field of its own, since an
+		 * old Diatom refuses the whole of a menukeys= with a name it does
+		 * not know. Additive: an old Diatom ignores it, and SELECT under
+		 * MENU is the game's; an old launcher sends none. */
+		/* RUN rec= (later, with a screen recording, src/rec.h): menukeys='s
+		 * screenshot chord is then a press or a hold. A press says what it
+		 * did, as it is let go. A hold starts a recording and says HOTKEY
+		 * key=rec, which the launcher answers with SETREC path=, the pill's
+		 * words; held again it ends, as it does by itself with the card
+		 * nearly full, its file at 4 GB, at the game's end and at SETREC end=1
+		 * (a pause is left out of it, and it goes on), and REC path= says the file once it is whole, or ERROR
+		 * code=rec_failed that there is none. The card nearly full is said
+		 * too, REC end=room path= and room=0 in the ERROR, and the file's
+		 * size, REC end=size path=, so the player hears why; and the
+		 * game's end, REC end=game path= and end=game in the ERROR, as
+		 * nothing said over the game is seen any more. While the
+		 * screen is shared (port/sharesign.h) a first hold records
+		 * nothing and is HOTKEY key=recshared. With rec=off a hold is HOTKEY
+		 * key=norec, before the screenshot's own two. Additive: an old
+		 * Diatom ignores it and the chord is its press; an old launcher
+		 * sends none, and nothing changes. */
+		/* SETREC begin=1 (later): a recording with no hold, asked for over the
+		 * paused game. It begins with the first frame after RESUME, so
+		 * nothing of the pause is in it, and is said from there as a hold's:
+		 * HOTKEY key=rec, recwhole or recshared; where none can be made, ERROR
+		 * code=rec_failed with an empty msg=. Nothing while one runs, and an
+		 * end=1 before RESUME takes it back. An old Diatom ignores it and
+		 * answers nothing, so READY says begins=1 where it is known. */
+		/* PAUSED recms= (later): how long the recording of the game that
+		 * rests with it has run, without its pauses, for the launcher to
+		 * show. Additive: an old launcher ignores it; an old Diatom sends
+		 * none, and the launcher says On. */
+		/* RUN recwhole= (later, with a recording of the whole screen, which
+		 * is the launcher's): a hold in a game that rec= does not make says
+		 * HOTKEY key=recwhole and takes no screenshot, and so does every
+		 * hold while the launcher has said, there or by SETREC recwhole=2,
+		 * that one runs. recms=, beside a 2 and again once it is known, is
+		 * how long it has run, for its pill. Additive: an old Diatom ignores
+		 * them and says norec; an old launcher sends none, and nothing
+		 * changes. */
 		/* RUN menu= (later, with the launcher's MENU Button): r3 or l3, that
 		 * stick's press is MENU and never the game's; select, SELECT alone
 		 * held a second is MENU (chord.h). Additive: an old Diatom ignores
@@ -623,6 +807,13 @@ diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running)
 		 * ffwd key. Not for Max: SELECT+R2 past 3x reaches it under any
 		 * launcher, and one that reads x as a number says 0x; the two
 		 * ship together. */
+		/* RUN and SETHOTKEYS rewind=, slow=, vhs= and alone= (later): a
+		 * twelfth hotkey, rewind, held to go back and tapped for slow
+		 * motion, SPEED x=0.75, 0.5 or 0.25 while it is on; and ffwd is
+		 * tapped to stay on and held for as long. SPEED with `drawn=1`
+		 * says Diatom has put the speed's words on the picture itself.
+		 * Additive: an old launcher sends none and has none of it, but for
+		 * ffwd held, which it never told from a tap. */
 		/* Later still, the Microphone: an eleventh hotkey, mic, Y from
 		 * the start, held and not pressed: from its chord until its key
 		 * is let go, a core with a microphone open
@@ -655,6 +846,11 @@ diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running)
 		 * so proto stays 14: an old Diatom ignores the verb and never
 		 * answers, so the launcher's ask waits out its half second and
 		 * says it did not turn on. */
+		/* SETUSB2 on=1|0: a pad plugged into the handheld is player 2, or
+		 * plays as player 1 beside the handheld's buttons, answered USB2
+		 * on=1|0; on only while a game runs, no guest has port 1 and the
+		 * core has one. RUN usbpad=2 starts a game with it on. Additive, as
+		 * SETSAME is. */
 		/* SETPOWERHOLD on=1 ms= at= | on=0 [done=1]: POWER held over a game,
 		 * with the launcher's Power Button on Hold; the port draws the
 		 * settings pill filling on its own clock (diatom_port_power_hold).
@@ -729,7 +925,13 @@ diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running)
 		 * (main.c's start_paused). Additive, so proto stays 14: an old
 		 * Diatom ignores the key and reads the PAUSE about ten frames
 		 * into the game, as before; an old launcher sends none. */
-		diatom_proto_send("READY\tproto=14\tstate=%s", running ? "running" : "idle");
+		/* shown=1: SHOWN follows each RUNNING, once the first frame since
+		 * the launcher let the display go is on the panel. A key and no new
+		 * proto, as the launcher asks for just this: one that hears none
+		 * takes RUNNING itself for it, or a recording begun over a private
+		 * page would wait for a line that never comes, the game black in
+		 * it. An old launcher ignores the key and the line. */
+		diatom_proto_send("READY\tproto=14\tstate=%s\tshown=1\tbegins=1", running ? "running" : "idle");
 		/* A displaced launcher is a vanished one, and every loop already
 		 * knows what that means - the in-game menu resumes the game. Said
 		 * after READY, so the new launcher hears where things stand first. */

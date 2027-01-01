@@ -1,6 +1,6 @@
 # What docs/feature-matrix.md cannot read from a source, one line a cell:
 #
-#     handheld | row | none, unbuilt, waiting, untried, part or choice | words // details | links
+#     handheld | row | none, unbuilt, waiting, untried, unread, part or choice | words // details | links
 #
 # none      the handheld lacks the part it needs: the cell says No (hardware)
 # unbuilt   the handheld could have it and ZyperOS does not do it there yet:
@@ -9,6 +9,10 @@
 #           on a real one: Not tried yet
 # untried   it is on in its image, and nobody has said it works on a real
 #           one: Not tried yet
+# unread    for the rows of Hardware and drivers alone: a fact that only a
+#           real unit can say, and no source says it yet (its
+#           line in config/handheld-facts is missing): Not known yet. The
+#           handheld runs ZyperOS all the same
 # part      it has some of it: Partly, or how much
 # choice    it is left out on purpose: No (by choice)
 #
@@ -56,7 +60,13 @@ r36splus | * | seen | an owner uses it each day on 1.1.2, with photos | board/24
 r36h | * | seen | a tester says that its screen, its keys and its sound work | pull/739
 rgb20s | * | seen | its porter saw its screen and tried every key | pull/800
 r36ultrax | * | seen | an owner played its games on a test card of 1.1.2, with photos | board/272
+r36ultra | * | seen | an owner tested both panel timings and Wi-Fi on the square screen | board/220
+r36pro | * | seen | an owner ran 1.1.2 on K36 Panel 4 with a sound issue; its new board option still needs a test | board/319
+rx6h | * | seen | an owner tested the screen, both sticks and sound with the RX6H overlay on 1.1.2 | pull/1557
+k36 | * | seen | an owner tested the display and keys on 1.1.2-rc.1 with an overlay from the stock tree | pull/798
+r36xx | * | seen | an owner tested Wi-Fi on the R36XX-V31 with its board setting | pull/769
 r46h | * | work | 1.1.2 starts on it and its screen stays dark | board/229 pull/1177 pull/1215
+r36max | * | work | its card can be written, and nobody has started one on a real unit yet | board/230 pull/1359
 rg35xxsp | * | seen | an owner saw the start animation on two starts | pull/951
 
 # Connections
@@ -66,11 +76,31 @@ r36h | Wi-Fi | part | it has no Wi-Fi inside, so it takes a USB adapter
 rgb20s | Wi-Fi | part | it has no Wi-Fi inside, so it takes a USB adapter
 r46h | Wi-Fi | part | some have Wi-Fi inside, and the others take a USB adapter
 * | Bluetooth | none | it has no Bluetooth radio
+pixel2 | Bluetooth from a USB adapter | untried | it is built in, and nobody has played sound from a Pixel 2 through an adapter yet | board/126 pull/1459
+r36s | Bluetooth from a USB adapter | untried | it is built in, and nobody has played sound from an R36S through an adapter yet | board/126 pull/1459
+r36h | Bluetooth from a USB adapter | untried | it is built in, and nobody has played sound from an R36H through an adapter yet | board/126 pull/1459
+rgb20s | Bluetooth from a USB adapter | untried | it is built in, and nobody has played sound from an RGB20S through an adapter yet | board/126 pull/1459
+r46h | Bluetooth from a USB adapter | untried | it is built in, and nobody has played sound from an R46H through an adapter yet | board/126 pull/1459
+brick | Bluetooth from a USB adapter | none | it has Bluetooth of its own
+brickpro | Bluetooth from a USB adapter | none | it has Bluetooth of its own
+smartpro | Bluetooth from a USB adapter | none | it has Bluetooth of its own
+smartpros | Bluetooth from a USB adapter | none | it has Bluetooth of its own
+* | Bluetooth from a USB adapter | unbuilt | nothing has been made for an adapter on it yet | board/126
 rg35xxsp | Bluetooth | unbuilt | its Wi-Fi chip has Bluetooth too, and ZyperOS does not run that half yet // the chip is an RTL8821CS; its image has no driver or tools for the radio | board/126
-rg35xxsp | Hotspot (Wi-Fi File Transfer with no network) | untried | nobody has used its own network yet // `hostapd` with nl80211 is in its image (`board/rg35xxsp/rg35xxsp.config`)
-rg35xxsp | NES Player 2 | unbuilt | nobody has turned it on and played it there yet
+rg35xxsp | NES Player 2 | untried | nobody has played it on an RG35XX SP yet // `player2` is on in `rg35xxsp_profile.c`, and `hostapd` is in its image | board/449 pull/1593
 g350 | NES Player 2 | untried | nobody has played it on a G350 yet // `player2` is on in `g350_profile.c`, and `hostapd` is in its image
-rg35xxsp | Link Cable over Wi-Fi | unbuilt | nobody has turned it on and played it there yet
+rg35xxsp | Super Nintendo Player 2 | untried | it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on an RG35XX SP yet // `player2` is on in its profile, and `src/p2.c` has both of the console's cores | board/394 board/449 pull/1425 pull/1593
+brick | Super Nintendo Player 2 | untried | it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on a Brick yet // `player2` is on in its profile, and `src/p2.c` has both of the console's cores | board/394 pull/1425
+brickpro | Super Nintendo Player 2 | untried | it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on a Brick Pro yet // `player2` is on in its profile, and `src/p2.c` has both of the console's cores | board/394 pull/1425
+smartpro | Super Nintendo Player 2 | untried | it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on a Smart Pro yet // `player2` is on in its profile, and `src/p2.c` has both of the console's cores | board/394 pull/1425
+smartpros | Super Nintendo Player 2 | untried | it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on a Smart Pro S yet // `player2` is on in its profile, and `src/p2.c` has both of the console's cores | board/394 pull/1425
+r36s | Super Nintendo Player 2 | untried | it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on an R36S yet // `player2` is on in its profile, and `src/p2.c` has both of the console's cores | board/394 pull/1425
+g350 | Super Nintendo Player 2 | untried | it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on a G350 yet // `player2` is on in its profile, and `src/p2.c` has both of the console's cores | board/394 pull/1425
+r36splus | Super Nintendo Player 2 | untried | it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on an R36S Plus yet // `player2` is on in its profile, and `src/p2.c` has both of the console's cores | board/394 pull/1425
+r36h | Super Nintendo Player 2 | untried | it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on an R36H yet // `player2` is on in its profile, and `src/p2.c` has both of the console's cores | board/394 pull/1425
+rgb20s | Super Nintendo Player 2 | untried | it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on an RGB20S yet // `player2` is on in its profile, and `src/p2.c` has both of the console's cores | board/394 pull/1425
+r46h | Super Nintendo Player 2 | untried | it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on an R46H yet // `player2` is on in its profile, and `src/p2.c` has both of the console's cores | board/394 pull/1425
+rg35xxsp | Link Cable over Wi-Fi | untried | nobody has played it on an RG35XX SP yet // `link_wifi` is on in `rg35xxsp_profile.c` | pull/1593
 g350 | Link Cable over Wi-Fi | untried | nobody has played it on a G350 yet // `link_wifi` is on in `g350_profile.c`
 rg35xxsp | Link Cable over one USB-C cable | unbuilt | its USB port only connects to a computer for now // its board's `etc/default/usbrole` says `ROLE=device`
 smartpro | Link Cable over one USB-C cable | unbuilt | its USB port only connects to a computer for now
@@ -91,21 +121,121 @@ rgb20s | Private Network with Meshnet | untried | it is built in, and nobody has
 brickpro | Private Network with Meshnet | untried | it is built in, and nobody has signed in on a Brick Pro yet | board/246 pull/1265
 r46h | Private Network with Meshnet | untried | it is built in, and nobody has signed in on an R46H yet | board/246 pull/1265
 r36ultrax | Private Network with Meshnet | untried | it is built in, and nobody has signed in on an R36 Ultra X yet | board/246 pull/1265
+r36ultra | Private Network with Meshnet | untried | it is built in, and nobody has signed in on the R36 Ultra yet | board/246 pull/1265
+r36pro | Private Network with Meshnet | untried | it is built in, and nobody has signed in on the R36 Pro yet | board/246 pull/1265
+rx6h | Private Network with Meshnet | untried | it is built in, and nobody has signed in on the RX6H yet | board/246 pull/1265
+k36 | Private Network with Meshnet | untried | it is built in, and nobody has signed in on the K36 yet | board/246 pull/1265
+r36xx | Private Network with Meshnet | untried | it is built in, and nobody has signed in on the R36XX yet | board/246 pull/1265
+r36hpromax | Private Network with Meshnet | untried | it is built in, and nobody has signed in on an R36H Pro Max yet | board/246 pull/1265
+brick | Private Network with Tailscale | untried | it is built in, and nobody has signed in on a Brick yet | board/246
+smartpro | Private Network with Tailscale | untried | it is built in, and nobody has signed in on a Smart Pro yet | board/246
+rg35xxsp | Private Network with Tailscale | untried | it is built in, and nobody has signed in on an RG35XX SP yet | board/246
+g350 | Private Network with Tailscale | untried | it is built in, and nobody has signed in on a G350 yet | board/246
+smartpros | Private Network with Tailscale | untried | it is built in, and nobody has signed in on a Smart Pro S yet | board/246
+r36splus | Private Network with Tailscale | untried | it is built in, and nobody has signed in on an R36S Plus yet | board/246
+r36h | Private Network with Tailscale | untried | it is built in, and nobody has signed in on an R36H yet | board/246
+rgb20s | Private Network with Tailscale | untried | it is built in, and nobody has signed in on an RGB20S yet | board/246
+brickpro | Private Network with Tailscale | untried | it is built in, and nobody has signed in on a Brick Pro yet | board/246
+r46h | Private Network with Tailscale | untried | it is built in, and nobody has signed in on an R46H yet | board/246
+r36ultrax | Private Network with Tailscale | untried | it is built in, and nobody has signed in on an R36 Ultra X yet | board/246
+r36ultra | Private Network with Tailscale | untried | it is built in, and nobody has signed in on the R36 Ultra yet | board/246
+r36pro | Private Network with Tailscale | untried | it is built in, and nobody has signed in on the R36 Pro yet | board/246
+rx6h | Private Network with Tailscale | untried | it is built in, and nobody has signed in on the RX6H yet | board/246
+k36 | Private Network with Tailscale | untried | it is built in, and nobody has signed in on the K36 yet | board/246
+r36xx | Private Network with Tailscale | untried | it is built in, and nobody has signed in on the R36XX yet | board/246
+r36hpromax | Private Network with Tailscale | untried | it is built in, and nobody has signed in on an R36H Pro Max yet | board/246
+rg35xxsp | Share Screen | untried | a tester of 1.1.3-rc.1 on an RG35XX SP said that it did not work, and nobody has tried it there since // its display is DRM, which `zycap` reads, and the sign is on the cursor window its kernel gives it (`patches/linux/0165-drm-sun4i-the-h616s-third-channel-is-the-cursor-plane.patch`) | board/96
+smartpros | Share Screen | untried | a tester of 1.1.3-rc.1 on a Smart Pro S said that it did not work, and nobody has tried it there since // its display is DRM, which `zycap` reads, and the sign is on a free layer of it (`src/recplane.c`) | board/96
+r36splus | Share Screen | untried | it is built in, and nobody has shared the screen of an R36S Plus yet | board/96
+r46h | Share Screen | untried | it is built in, and nobody has shared the screen of an R46H yet | board/96
+r36ultra | Share Screen | untried | it is built in, and nobody has shared the screen of the R36 Ultra yet | board/96
+r36pro | Share Screen | untried | it is built in, and nobody has shared the screen of the R36 Pro yet | board/96
+rx6h | Share Screen | untried | it is built in, and nobody has shared the screen of the RX6H yet | board/96
+k36 | Share Screen | untried | it is built in, and nobody has shared the screen of the K36 yet | board/96
+r36xx | Share Screen | untried | it is built in, and nobody has shared the screen of the R36XX yet | board/96
+pixel2 | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of a Pixel 2 yet | board/96
+brick | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of a TrimUI Brick yet | board/96
+smartpro | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of a TrimUI Smart Pro yet | board/96
+r36s | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of an R36S yet | board/96
+rg35xxsp | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of an RG35XX SP yet | board/96
+g350 | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of a G350 yet | board/96
+smartpros | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of a Smart Pro S yet | board/96
+r36splus | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of an R36S Plus yet | board/96
+r36h | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of an R36H yet | board/96
+rgb20s | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of an RGB20S yet | board/96
+brickpro | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of a TrimUI Brick Pro yet | board/96
+r46h | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of an R46H yet | board/96
+r36hpromax | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of an R36H Pro Max yet | board/96
+r36ultrax | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of an R36 Ultra X yet | board/96
+r36ultra | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of the R36 Ultra yet | board/96
+r36pro | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of the R36 Pro yet | board/96
+rx6h | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of the RX6H yet | board/96
+k36 | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of the K36 yet | board/96
+r36xx | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of the R36XX yet | board/96
+pixel2 | Share Games | untried | it is built in, and nobody has sent a game from a Pixel 2 yet | board/19 pull/901
+brick | Share Games | untried | it is built in, and nobody has sent a game from a Brick yet | board/19 pull/901
+smartpro | Share Games | untried | it is built in, and nobody has sent a game from a Smart Pro yet | board/19 pull/901
+r36s | Share Games | untried | it is built in, and nobody has sent a game from an R36S yet | board/19 pull/901
+rg35xxsp | Share Games | untried | it is built in, and nobody has sent a game from an RG35XX SP yet | board/19 pull/901
+g350 | Share Games | untried | it is built in, and nobody has sent a game from a G350 yet | board/19 pull/901
+smartpros | Share Games | untried | it is built in, and nobody has sent a game from a Smart Pro S yet | board/19 pull/901
+r36splus | Share Games | untried | it is built in, and nobody has sent a game from an R36S Plus yet | board/19 pull/901
+r36h | Share Games | untried | it is built in, and nobody has sent a game from an R36H yet | board/19 pull/901
+rgb20s | Share Games | untried | it is built in, and nobody has sent a game from an RGB20S yet | board/19 pull/901
+brickpro | Share Games | untried | it is built in, and nobody has sent a game from a Brick Pro yet | board/19 pull/901
+r46h | Share Games | untried | it is built in, and nobody has sent a game from an R46H yet | board/19 pull/901
+r36ultrax | Share Games | untried | it is built in, and nobody has sent a game from an R36 Ultra X yet | board/19 pull/901
+r36ultra | Share Games | untried | it is built in, and nobody has sent a game from the R36 Ultra yet | board/19 pull/901
+r36pro | Share Games | untried | it is built in, and nobody has sent a game from the R36 Pro yet | board/19 pull/901
+rx6h | Share Games | untried | it is built in, and nobody has sent a game from the RX6H yet | board/19 pull/901
+k36 | Share Games | untried | it is built in, and nobody has sent a game from the K36 yet | board/19 pull/901
+r36xx | Share Games | untried | it is built in, and nobody has sent a game from the R36XX yet | board/19 pull/901
 * | USB Wi-Fi adapter turned off with the handheld | none | its Wi-Fi is built in, so it has no adapter to turn off
 r36h | USB Wi-Fi adapter turned off with the handheld | untried | it is built in, and nobody has turned an R36H off with an adapter in it and looked yet | board/289 pull/1040
 rgb20s | USB Wi-Fi adapter turned off with the handheld | untried | it is built in, and nobody has turned an RGB20S off with an adapter in it and looked yet | board/289 pull/1040
 r46h | USB Wi-Fi adapter turned off with the handheld | untried | it is built in, and nobody has turned an R46H off with an adapter in it and looked yet | board/289 pull/1040
-rg35xxsp | Flash Drive | unbuilt | the program is there and kept off, because it does not know this handheld's USB port yet // the board's own USB facts (`usbdrive.h`) are missing | board/92 pull/978
-smartpros | Flash Drive | unbuilt | its system can do it, and the program is not in yet // the board's own USB facts (`usbdrive.h`) are missing | board/366 pull/1222
 r36splus | Flash Drive | untried | its Wi-Fi shares the USB port's lines, and nobody has seen a computer on that port yet // `usbdrive` is in the R36S's image, which it runs (`board/r36s/usbdrive.h`, `HAS_USBDRIVE=1`)
-* | A phone's internet over USB | unbuilt | its system leaves out the driver of a phone's network
 smartpro | A phone's internet over USB | unbuilt | its USB port gives no power, so a phone does not start on it // the Type-C logic of its AXP2202 is off, as in TrimUI's own tree, and its kernel leaves out the driver of a phone's network
 smartpros | A phone's internet over USB | unbuilt | its USB port only connects to a computer for now
 rg35xxsp | A phone's internet over USB | unbuilt | its USB port only connects to a computer for now
 g350 | A phone's internet over USB | untried | nobody has tried a phone on a G350 yet // `CONFIG_USB_NET_RNDIS_HOST=m` in `board/px2/linux-px2.config`, and `usbrole` makes its port a host (`ROLE=demand`)
 r36splus | A phone's internet over USB | untried | its Wi-Fi shares the USB port's lines, and nobody has seen a phone on that port yet // `CONFIG_USB_NET_RNDIS_HOST=m` in `board/px2/linux-px2.config`, and its port is a host (`ROLE=host`, the R36S's image)
 r46h | A phone's internet over USB | untried | it works on the R36S, the R36H and the RGB20S, and nobody has tried it on an R46H yet
-* | USB pads and keyboards | unbuilt | its system leaves out the driver of USB pads and keyboards
+smartpro | An iPhone's internet over USB | unbuilt | its USB port gives no power, and its image does not have the part that pairs with an iPhone
+smartpros | An iPhone's internet over USB | unbuilt | its USB port only connects to a computer for now
+rg35xxsp | An iPhone's internet over USB | unbuilt | its USB port only connects to a computer for now
+pixel2 | An iPhone's internet over USB | untried | nobody has tried an iPhone on it yet // `BR2_PACKAGE_USBMUXD` in `px2_defconfig`, and `CONFIG_USB_IPHETH` in its kernel
+brick | An iPhone's internet over USB | untried | nobody has tried an iPhone on it yet // `BR2_PACKAGE_USBMUXD` in `brick_defconfig`, and `CONFIG_USB_IPHETH` in its kernel
+brickpro | An iPhone's internet over USB | untried | nobody has tried an iPhone on it yet // `BR2_PACKAGE_USBMUXD` in `brick_defconfig`, and `CONFIG_USB_IPHETH` in its kernel
+g350 | An iPhone's internet over USB | untried | nobody has tried an iPhone on it yet // `BR2_PACKAGE_USBMUXD` in `g350_defconfig`, and `CONFIG_USB_IPHETH` in its kernel
+r36s | An iPhone's internet over USB | untried | nobody has tried an iPhone on it yet // `BR2_PACKAGE_USBMUXD` in `r36s_defconfig`, and `CONFIG_USB_IPHETH` in its kernel
+r36splus | An iPhone's internet over USB | untried | nobody has tried an iPhone on it yet // `BR2_PACKAGE_USBMUXD` in `r36s_defconfig`, and `CONFIG_USB_IPHETH` in its kernel
+r36h | An iPhone's internet over USB | untried | nobody has tried an iPhone on it yet // `BR2_PACKAGE_USBMUXD` in `r36s_defconfig`, and `CONFIG_USB_IPHETH` in its kernel
+rgb20s | An iPhone's internet over USB | untried | nobody has tried an iPhone on it yet // `BR2_PACKAGE_USBMUXD` in `r36s_defconfig`, and `CONFIG_USB_IPHETH` in its kernel
+r46h | An iPhone's internet over USB | untried | nobody has tried an iPhone on it yet // `BR2_PACKAGE_USBMUXD` in `r36s_defconfig`, and `CONFIG_USB_IPHETH` in its kernel
+r36hpromax | An iPhone's internet over USB | untried | nobody has tried an iPhone on it yet // `BR2_PACKAGE_USBMUXD` in `r36s_defconfig`, and `CONFIG_USB_IPHETH` in its kernel
+r36ultrax | An iPhone's internet over USB | untried | nobody has tried an iPhone on it yet // `BR2_PACKAGE_USBMUXD` in `r36s_defconfig`, and `CONFIG_USB_IPHETH` in its kernel
+r36ultra | An iPhone's internet over USB | untried | nobody has tried an iPhone on it yet // `BR2_PACKAGE_USBMUXD` in `r36s_defconfig`, and `CONFIG_USB_IPHETH` in its kernel
+r36pro | An iPhone's internet over USB | untried | nobody has tried an iPhone on it yet // `BR2_PACKAGE_USBMUXD` in `r36s_defconfig`, and `CONFIG_USB_IPHETH` in its kernel
+rx6h | An iPhone's internet over USB | untried | nobody has tried an iPhone on it yet // `BR2_PACKAGE_USBMUXD` in `r36s_defconfig`, and `CONFIG_USB_IPHETH` in its kernel
+k36 | An iPhone's internet over USB | untried | nobody has tried an iPhone on it yet // `BR2_PACKAGE_USBMUXD` in `r36s_defconfig`, and `CONFIG_USB_IPHETH` in its kernel
+r36xx | An iPhone's internet over USB | untried | the built-in Wi-Fi chip shares the USB lines, and a test must confirm access to an external device
+pixel2 | USB pads and keyboards | untried | nobody has plugged one into a GKD Pixel 2 yet | board/402
+r36s | USB pads and keyboards | untried | a gamepad did not work in a test of 1.1.3-rc.1 on an R36S clone board, and nobody has seen one work | board/402
+g350 | USB pads and keyboards | untried | nobody has plugged one into a G350 yet | board/402
+r36splus | USB pads and keyboards | untried | nobody has plugged one into an R36S Plus yet | board/402
+r36h | USB pads and keyboards | untried | nobody has plugged one into an R36H yet | board/402
+rgb20s | USB pads and keyboards | untried | nobody has plugged one into an RGB20S yet | board/402
+r46h | USB pads and keyboards | untried | nobody has plugged one into an R46H yet | board/402
+r36ultrax | USB pads and keyboards | untried | nobody has plugged one into an R36 Ultra X yet | board/402
+r36ultra | USB pads and keyboards | untried | nobody has plugged one into the R36 Ultra yet | board/402
+r36pro | USB pads and keyboards | untried | nobody has plugged one into the R36 Pro yet | board/402
+rx6h | USB pads and keyboards | untried | nobody has plugged one into the RX6H yet | board/402
+k36 | USB pads and keyboards | untried | nobody has plugged one into the K36 yet | board/402
+r36xx | USB pads and keyboards | untried | the built-in Wi-Fi chip shares the USB lines, and a test must confirm access to an external device | board/402
+r36hpromax | USB pads and keyboards | untried | its USB ports have not been tried | board/402
+brick | USB pads and keyboards | untried | nobody has plugged one into a Brick yet | board/402
+brickpro | USB pads and keyboards | untried | nobody has plugged one into a Brick Pro yet | board/402
 rg35xxsp | USB pads and keyboards | unbuilt | its USB port only connects to a computer for now // its kernel has the drivers
 smartpro | USB pads and keyboards | unbuilt | its USB port gives no power, and its system leaves out the driver
 smartpros | USB pads and keyboards | unbuilt | its USB port only connects to a computer for now
@@ -118,33 +248,42 @@ r36h | Sound on a USB-C DAC | untried | it works on the Pixel 2, and nobody has 
 rgb20s | Sound on a USB-C DAC | untried | it works on the Pixel 2, and nobody has tried a DAC on an RGB20S yet // `CONFIG_SND_USB_AUDIO=y` in `board/px2/linux-px2.config`, and its port is a host (`ROLE=host`, `board/r36s`)
 r46h | Sound on a USB-C DAC | untried | it works on the Pixel 2, and nobody has tried a DAC on an R46H yet
 r36ultrax | Sound on a USB-C DAC | untried | it works on the Pixel 2, and nobody has tried a DAC on an R36 Ultra X yet | board/272
-rg35xxsp | File Transfer over the cable | unbuilt | its page opens over Wi-Fi and not over the cable, and the repair is not in ZyperOS yet | board/257 pull/1314
-rg35xxsp | SSH over the cable | unbuilt | the computer gets no address over its cable, and the repair is not in ZyperOS yet | board/257 pull/1314
+r36ultra | Sound on a USB-C DAC | untried | it works on the Pixel 2, and nobody has tried a DAC on the R36 Ultra yet
+r36pro | Sound on a USB-C DAC | untried | it works on the Pixel 2, and nobody has tried a DAC on the R36 Pro yet
+rx6h | Sound on a USB-C DAC | untried | it works on the Pixel 2, and nobody has tried a DAC on the RX6H yet
+r36xx | Sound on a USB-C DAC | untried | the built-in Wi-Fi chip shares the USB lines, and a test must confirm access to an external device
 r36splus | File Transfer over the cable | untried | its Wi-Fi shares the USB port's lines, and nobody has seen a computer on that port yet // the R36S's image, which it runs, gives the cable its network (`S40usbgadget`)
 r36ultrax | File Transfer over the cable | untried | it works on the R36S, and nobody has tried a computer on an R36 Ultra X's port yet | board/272
+r36ultra | File Transfer over the cable | untried | it works on the R36S, and nobody has tried a computer on the R36 Ultra's port yet
+r36pro | File Transfer over the cable | untried | it works on the R36S, and nobody has tried a computer on the R36 Pro's port yet
+rx6h | File Transfer over the cable | untried | it works on the R36S, and nobody has tried a computer on the RX6H's port yet
+k36 | File Transfer over the cable | untried | it works on the R36S, and nobody has tried a computer on the K36's port yet
+r36xx | File Transfer over the cable | untried | the built-in Wi-Fi chip shares the USB lines, and a test must confirm access to an external device
 r36splus | SSH over the cable | untried | its Wi-Fi shares the USB port's lines, and nobody has seen a computer on that port yet
 
 # Controls
 * | Battery on the lights (L2+R2) | none | it has no lights that can show the battery's four levels
 * | Stick calibration | none | it has no sticks
-r36s | Rumble | part | it has no motor of its own, and one its owner adds works once the switch for it is on in ZyperOS Installer // the Board step's "A rumble motor added to this R36S"
+r36s | Rumble | part | it has no motor of its own, and one its owner adds works once the switch for it is on in ZyperOS Installer // the Board step's "Has a rumble motor"
 r36h | Rumble | none | it has no motor
-rg35xxsp | Rumble | waiting | it has a motor, and ZyperOS keeps it off until somebody has felt it
+rg35xxsp | Rumble | untried | nobody has felt it on an RG35XX SP yet // the pad's driver (`FF_RUMBLE`, `5-rocknix-joypad.patch`), on the motor its tree names | pull/1593
 r46h | Rumble | untried | nobody has felt it yet, and some units may have no motor
 * | FN Switch | none | it has no such switch
+* | Quick Settings (SELECT) | part | the tile of a radio opens the page with its switch, until the tile's own switch was seen to work on a real one // `tile_switches` in its profile
 
 # Display
-rg35xxsp | Screen Colors and Night Mode | unbuilt | its display driver cannot change the colors yet // it has no gamma table
+rg35xxsp | Screen Colors and Night Mode | untried | nobody has seen its colors change on an RG35XX SP yet // its kernel gives the timing controller's gamma table (`patches/linux/0164-drm-sun4i-the-lcd-tcon-gamma-table.patch`) | pull/1375 pull/1593
 * | PSP on Vulkan | unbuilt | it draws PSP with OpenGL ES, as before | board/95 board/140
 g350 | PSP on Vulkan | untried | it is built in, and nobody has played a PSP game with it on a G350 yet | board/140 pull/1091
 r36splus | PSP on Vulkan | untried | it is built in, and nobody has played a PSP game with it on an R36S Plus yet | board/140 pull/1091
-r36h | PSP on Vulkan | untried | it is built in, and nobody has played a PSP game with it on an R36H yet | board/140 pull/1091
-rgb20s | PSP on Vulkan | untried | it is built in, and nobody has played a PSP game with it on an RGB20S yet | board/140 pull/1091
 r46h | PSP on Vulkan | untried | it is built in, and nobody has played a PSP game with it on an R46H yet | board/140 pull/1091
 r36ultrax | PSP on Vulkan | untried | it is built in, and nobody has played a PSP game with it on an R36 Ultra X yet | board/140 pull/1091
-r36hpromax | PSP on Vulkan | untried | it is built in, and nobody has played a PSP game with it on an R36H Pro Max yet | board/140 pull/1091
+r36ultra | PSP on Vulkan | untried | it is built in, and nobody has played a PSP game with it on the R36 Ultra yet | board/140 pull/1091
+r36pro | PSP on Vulkan | untried | it is built in, and nobody has played a PSP game with it on the R36 Pro yet | board/140 pull/1091
+rx6h | PSP on Vulkan | untried | it is built in, and nobody has played a PSP game with it on the RX6H yet | board/140 pull/1091
+k36 | PSP on Vulkan | untried | it is built in, and nobody has played a PSP game with it on the K36 yet | board/140 pull/1091
+r36xx | PSP on Vulkan | untried | it is built in, and nobody has played a PSP game with it on the R36XX yet | board/140 pull/1091
 * | Picture on a TV | none | it has no video output
-rg35xxsp | Picture on a TV | unbuilt | it has a mini HDMI port, and ZyperOS shows nothing on it yet | board/101 pull/955
 brickpro | Picture on a TV | unbuilt | its back USB-C port can carry a picture, and ZyperOS does not use it yet | board/88
 smartpros | Picture on a TV | unbuilt | its USB-C port can carry a picture, and ZyperOS does not use it yet // DisplayPort through its HUSB311 Type-C chip
 
@@ -154,21 +293,96 @@ r36splus | Headphones noticed when they go in | unbuilt | the R36S's card reads 
 r36h | Headphones noticed when they go in | unbuilt | the R36S's card reads no jack, and nobody has looked whether this one gives a signal
 rgb20s | Headphones noticed when they go in | unbuilt | the R36S's card reads no jack, and nobody has looked whether this one gives a signal
 r46h | Headphones noticed when they go in | unbuilt | the R36S's card reads no jack, and nobody has looked whether this one gives a signal
-rg35xxsp | Headphones noticed when they go in | unbuilt | ZyperOS reads no headphone jack on it, and whether it has one is to be looked at first // its tree says it has none, its maker's drawing shows one
 smartpros | Headphones noticed when they go in | untried | nobody has plugged headphones into a Smart Pro S yet // `smartpros.c` reads the jack (`RK_JACK 1`)
 r36ultrax | Headphones noticed when they go in | unbuilt | its jack gives a signal, and the R36S's card does not read it yet | board/272
+r36ultra | Headphones noticed when they go in | unbuilt | the jack signal still needs confirmation and the launcher cannot show a headphone mark | board/220
+r36pro | Headphones noticed when they go in | unbuilt | the jack signal still needs confirmation and the speaker stays on with headphones | board/319
+rx6h | Headphones noticed when they go in | unbuilt | the sound switch can read the jack but the launcher cannot show a headphone mark yet // The newer switch uses JACK_PROVEN for this board | pull/1557
+k36 | Headphones noticed when they go in | unbuilt | the launcher cannot show a headphone mark and the jack signal needs a test | pull/798
+r36xx | Headphones noticed when they go in | unbuilt | the launcher cannot show a headphone mark and the jack signal needs a test | pull/769
+pixel2 | Fast Forward Sound | untried | listening through speed changes still needs a handheld test // see `design/audio-testing.md` | board/14
+brick | Fast Forward Sound | untried | listening through speed changes still needs a handheld test // see `design/audio-testing.md` | board/14
+brickpro | Fast Forward Sound | untried | listening through speed changes still needs a handheld test // see `design/audio-testing.md` | board/14
+smartpro | Fast Forward Sound | untried | listening through speed changes still needs a handheld test // see `design/audio-testing.md` | board/14
+smartpros | Fast Forward Sound | untried | listening through speed changes still needs a handheld test // see `design/audio-testing.md` | board/14
+r36s | Fast Forward Sound | untried | listening through speed changes still needs a handheld test // see `design/audio-testing.md` | board/14
+g350 | Fast Forward Sound | untried | listening through speed changes still needs a handheld test // see `design/audio-testing.md` | board/14
+r36splus | Fast Forward Sound | untried | listening through speed changes still needs a handheld test // see `design/audio-testing.md` | board/14
+r36h | Fast Forward Sound | untried | listening through speed changes still needs a handheld test // see `design/audio-testing.md` | board/14
+rgb20s | Fast Forward Sound | untried | listening through speed changes still needs a handheld test // see `design/audio-testing.md` | board/14
+r46h | Fast Forward Sound | untried | listening through speed changes still needs a handheld test // see `design/audio-testing.md` | board/14
+rg35xxsp | Fast Forward Sound | untried | listening through speed changes still needs a handheld test // see `design/audio-testing.md` | board/14
+r36hpromax | Fast Forward Sound | untried | listening through speed changes still needs a handheld test // see `design/audio-testing.md` | board/14
+r36ultrax | Fast Forward Sound | untried | listening through speed changes still needs a handheld test // see `design/audio-testing.md` | board/14
+r36ultra | Fast Forward Sound | untried | listening through speed changes still needs a handheld test // see `design/audio-testing.md` | board/14
+r36pro | Fast Forward Sound | untried | listening through speed changes still needs a handheld test // see `design/audio-testing.md` | board/14
+rx6h | Fast Forward Sound | untried | listening through speed changes still needs a handheld test // see `design/audio-testing.md` | board/14
+k36 | Fast Forward Sound | untried | listening through speed changes still needs a handheld test // see `design/audio-testing.md` | board/14
+r36xx | Fast Forward Sound | untried | listening through speed changes still needs a handheld test // see `design/audio-testing.md` | board/14
+pixel2 | Game Volume | untried | playing music and a game together still needs a handheld test // see `design/audio-testing.md` | board/126
+brick | Game Volume | untried | playing music and a game together still needs a handheld test // see `design/audio-testing.md` | board/126
+smartpro | Game Volume | untried | playing music and a game together still needs a handheld test // see `design/audio-testing.md` | board/126
+smartpros | Game Volume | untried | playing music and a game together still needs a handheld test // see `design/audio-testing.md` | board/126
+g350 | Game Volume | untried | playing music and a game together still needs a handheld test // see `design/audio-testing.md` | board/126
+r36splus | Game Volume | untried | playing music and a game together still needs a handheld test // see `design/audio-testing.md` | board/126
+r36h | Game Volume | untried | playing music and a game together still needs a handheld test // see `design/audio-testing.md` | board/126
+rgb20s | Game Volume | untried | playing music and a game together still needs a handheld test // see `design/audio-testing.md` | board/126
+r46h | Game Volume | untried | playing music and a game together still needs a handheld test // see `design/audio-testing.md` | board/126
+rg35xxsp | Game Volume | untried | playing music and a game together still needs a handheld test // see `design/audio-testing.md` | board/126
+r36hpromax | Game Volume | untried | playing music and a game together still needs a handheld test // see `design/audio-testing.md` | board/126
+r36ultrax | Game Volume | untried | playing music and a game together still needs a handheld test // see `design/audio-testing.md` | board/126
+r36ultra | Game Volume | untried | playing music and a game together still needs a handheld test // see `design/audio-testing.md` | board/126
+r36pro | Game Volume | untried | playing music and a game together still needs a handheld test // see `design/audio-testing.md` | board/126
+rx6h | Game Volume | untried | playing music and a game together still needs a handheld test // see `design/audio-testing.md` | board/126
+k36 | Game Volume | untried | playing music and a game together still needs a handheld test // see `design/audio-testing.md` | board/126
+r36xx | Game Volume | untried | playing music and a game together still needs a handheld test // see `design/audio-testing.md` | board/126
+brick | Rewind and Slow Motion | untried | it is the same on every handheld, and nobody has tried a game with it on a Brick yet | pull/1665
+smartpro | Rewind and Slow Motion | untried | it is the same on every handheld, and nobody has tried a game with it on a Smart Pro yet | pull/1665
+rg35xxsp | Rewind and Slow Motion | untried | it is the same on every handheld, and nobody has tried a game with it on an RG35XX SP yet | pull/1665
+g350 | Rewind and Slow Motion | untried | it is the same on every handheld, and nobody has tried a game with it on a G350 yet | pull/1665
+smartpros | Rewind and Slow Motion | untried | it is the same on every handheld, and nobody has tried a game with it on a Smart Pro S yet | pull/1665
+r36h | Rewind and Slow Motion | untried | it is the same on every handheld, and nobody has tried a game with it on an R36H yet | pull/1665
+rgb20s | Rewind and Slow Motion | untried | it is the same on every handheld, and nobody has tried a game with it on an RGB20S yet | pull/1665
+brickpro | Rewind and Slow Motion | untried | it is the same on every handheld, and nobody has tried a game with it on a Brick Pro yet | pull/1665
+r46h | Rewind and Slow Motion | untried | it is the same on every handheld, and nobody has tried a game with it on an R46H yet | pull/1665
+r36hpromax | Rewind and Slow Motion | untried | it is the same on every handheld, and nobody has tried a game with it on an R36H Pro Max yet | pull/1665
+r36ultrax | Rewind and Slow Motion | untried | it is the same on every handheld, and nobody has tried a game with it on an R36 Ultra X yet | pull/1665
+r36ultra | Rewind and Slow Motion | untried | it is the same on every handheld, and nobody has tried a game with it on the R36 Ultra yet | pull/1665
+r36pro | Rewind and Slow Motion | untried | it is the same on every handheld, and nobody has tried a game with it on the R36 Pro yet | pull/1665
+rx6h | Rewind and Slow Motion | untried | it is the same on every handheld, and nobody has tried a game with it on the RX6H yet | pull/1665
+k36 | Rewind and Slow Motion | untried | it is the same on every handheld, and nobody has tried a game with it on the K36 yet | pull/1665
+r36xx | Rewind and Slow Motion | untried | it is the same on every handheld, and nobody has tried a game with it on the R36XX yet | pull/1665
 brick | Music player | untried | it is the same on every handheld, and nobody has opened its Library on a Brick yet | board/311 pull/1121
 smartpro | Music player | untried | it is the same on every handheld, and nobody has opened its Library on a Smart Pro yet | board/311 pull/1121
-r36s | Music player | untried | it is the same on every handheld, and nobody has opened its Library on an R36S yet | board/311 pull/1121
 rg35xxsp | Music player | untried | it is the same on every handheld, and nobody has opened its Library on an RG35XX SP yet | board/311 pull/1121
 g350 | Music player | untried | it is the same on every handheld, and nobody has opened its Library on a G350 yet | board/311 pull/1121
 smartpros | Music player | untried | it is the same on every handheld, and nobody has opened its Library on a Smart Pro S yet | board/311 pull/1121
 r36splus | Music player | untried | it is the same on every handheld, and nobody has opened its Library on an R36S Plus yet | board/311 pull/1121
 r36h | Music player | untried | it is the same on every handheld, and nobody has opened its Library on an R36H yet | board/311 pull/1121
 rgb20s | Music player | untried | it is the same on every handheld, and nobody has opened its Library on an RGB20S yet | board/311 pull/1121
-brickpro | Music player | untried | it is the same on every handheld, and nobody has opened its Library on a Brick Pro yet | board/311 pull/1121
 r46h | Music player | untried | it is the same on every handheld, and nobody has opened its Library on an R46H yet | board/311 pull/1121
 r36ultrax | Music player | untried | it is the same on every handheld, and nobody has opened its Library on an R36 Ultra X yet | board/311 pull/1121
+r36ultra | Music player | untried | it is the same on every handheld, and nobody has opened its Library on the R36 Ultra yet | board/311 pull/1121
+r36pro | Music player | untried | it is the same on every handheld, and nobody has opened its Library on the R36 Pro yet | board/311 pull/1121
+rx6h | Music player | untried | it is the same on every handheld, and nobody has opened its Library on the RX6H yet | board/311 pull/1121
+k36 | Music player | untried | it is the same on every handheld, and nobody has opened its Library on the K36 yet | board/311 pull/1121
+r36xx | Music player | untried | it is the same on every handheld, and nobody has opened its Library on the R36XX yet | board/311 pull/1121
+smartpro | Shows and films in MP4 | untried | it is the same on every handheld, and nobody has played a show on a Smart Pro yet
+rg35xxsp | Shows and films in MP4 | untried | it is the same on every handheld, and nobody has played a show on an RG35XX SP yet
+g350 | Shows and films in MP4 | untried | it is the same on every handheld, and nobody has played a show on a G350 yet
+smartpros | Shows and films in MP4 | untried | it is the same on every handheld, and nobody has played a show on a Smart Pro S yet
+r36splus | Shows and films in MP4 | untried | it is the same on every handheld, and nobody has played a show on an R36S Plus yet
+r36h | Shows and films in MP4 | untried | it is the same on every handheld, and nobody has played a show on an R36H yet
+rgb20s | Shows and films in MP4 | untried | it is the same on every handheld, and nobody has played a show on an RGB20S yet
+r46h | Shows and films in MP4 | untried | it is the same on every handheld, and nobody has played a show on an R46H yet
+r36ultrax | Shows and films in MP4 | untried | it is the same on every handheld, and nobody has played a show on an R36 Ultra X yet
+r36ultra | Shows and films in MP4 | untried | it is the same on every handheld, and nobody has played a show on the R36 Ultra yet
+r36pro | Shows and films in MP4 | untried | it is the same on every handheld, and nobody has played a show on the R36 Pro yet
+rx6h | Shows and films in MP4 | untried | it is the same on every handheld, and nobody has played a show on the RX6H yet
+k36 | Shows and films in MP4 | untried | it is the same on every handheld, and nobody has played a show on the K36 yet
+r36xx | Shows and films in MP4 | untried | it is the same on every handheld, and nobody has played a show on the R36XX yet
+r36hpromax | Shows and films in MP4 | untried | it is the same on every handheld, and nobody has played a show on an R36H Pro Max yet
+* | Improved Speaker | unbuilt | nobody has made a tuning for its speaker yet // docs/speaker-tuning.md says how one is made
 r36s | Volume boost | part | four steps are as loud as its speaker goes and still sounds good
 
 # Power and lights
@@ -185,6 +399,53 @@ g350 | A full battery turns it off | untried | nobody has seen one turn off afte
 r46h | A full battery turns it off | untried | nobody has seen one turn off after a full charge yet // docs/devices/r36s.md says not tried on a unit
 * | A full battery turns it off | choice | its power chip charges the battery, so it does not need this // `plat_charge_over` is for a charger beside that chip (`src/device/pixel2.c`)
 r36ultrax | A full battery turns it off | untried | nobody has seen one turn off after a full charge yet | board/272
+r36ultra | A full battery turns it off | untried | nobody has seen one turn off after a full charge yet
+r36pro | A full battery turns it off | untried | nobody has seen one turn off after a full charge yet
+rx6h | A full battery turns it off | untried | nobody has seen one turn off after a full charge yet
+k36 | A full battery turns it off | untried | nobody has seen one turn off after a full charge yet
+r36xx | A full battery turns it off | untried | nobody has seen one turn off after a full charge yet
+g350 | A kernel that starts sooner | untried | it is in its image, and nobody has started one with it yet // the R36S's kernel and the same U-Boot | board/353
+r36splus | A kernel that starts sooner | untried | it is in its image, and nobody has started one with it yet // the R36S's kernel and the same U-Boot | board/353
+r36h | A kernel that starts sooner | untried | it is in its image, and nobody has started one with it yet // the R36S's kernel and the same U-Boot | board/353
+rgb20s | A kernel that starts sooner | untried | it is in its image, and nobody has started one with it yet // the R36S's kernel and the same U-Boot | board/353
+r36hpromax | A kernel that starts sooner | untried | it is in its image, and nobody has started one with it yet // the R36S's kernel and the same U-Boot | board/353
+r36ultrax | A kernel that starts sooner | untried | it is in its image, and nobody has started one with it yet // the R36S's kernel and the same U-Boot | board/353
+r36ultra | A kernel that starts sooner | untried | it is in its image, and nobody has started one with it yet // the R36S's kernel and the same U-Boot | board/353
+r36pro | A kernel that starts sooner | untried | it is in its image, and nobody has started one with it yet // the R36S's kernel and the same U-Boot | board/353
+rx6h | A kernel that starts sooner | untried | it is in its image, and nobody has started one with it yet // the R36S's kernel and the same U-Boot | board/353
+k36 | A kernel that starts sooner | untried | it is in its image, and nobody has started one with it yet // the R36S's kernel and the same U-Boot | board/353
+r36xx | A kernel that starts sooner | untried | it is in its image, and nobody has started one with it yet // the R36S's kernel and the same U-Boot | board/353
+r46h | A kernel that starts sooner | untried | it is in its image, and nobody has started one with it yet // the R36S's kernel and the same U-Boot | board/353
+brick | The last home first at a start | unbuilt | its first program is made for the R36S and the GKD Pixel 2 so far, and each handheld needs its own picture and power chip in it
+brickpro | The last home first at a start | unbuilt | its first program is made for the R36S and the GKD Pixel 2 so far, and each handheld needs its own picture and power chip in it
+smartpro | The last home first at a start | unbuilt | its first program is made for the R36S and the GKD Pixel 2 so far, and each handheld needs its own picture and power chip in it
+smartpros | The last home first at a start | unbuilt | its first program is made for the R36S and the GKD Pixel 2 so far, and each handheld needs its own picture and power chip in it
+rg35xxsp | The last home first at a start | unbuilt | its first program is made for the R36S and the GKD Pixel 2 so far, and each handheld needs its own picture and power chip in it
+g350 | The last home first at a start | unbuilt | its first program is made for the R36S and the GKD Pixel 2 so far, and each handheld needs its own picture and power chip in it
+r36s | A loader that starts sooner | part | it is made for the RK3326 with DDR3, and a board of the family with another chip or memory (the R36 Ultra X) keeps the first loader
+pixel2 | A loader that starts sooner | unbuilt | its second loader is made for the R36S so far, and each chip and memory needs its own
+g350 | A loader that starts sooner | unbuilt | its second loader is made for the R36S so far, and each chip and memory needs its own
+brick | A loader that starts sooner | unbuilt | its second loader is made for the R36S so far, and this chip has another first loader
+brickpro | A loader that starts sooner | unbuilt | its second loader is made for the R36S so far, and this chip has another first loader
+smartpro | A loader that starts sooner | unbuilt | its second loader is made for the R36S so far, and this chip has another first loader
+smartpros | A loader that starts sooner | unbuilt | its second loader is made for the R36S so far, and this chip has another first loader
+rg35xxsp | A loader that starts sooner | unbuilt | its second loader is made for the R36S so far, and this chip has another first loader
+r36splus | A loader that starts sooner | part | it is for its boards with DDR3 memory, as in the R36S's image, which it runs
+r36h | A loader that starts sooner | part | it is for its boards with DDR3 memory, as in the R36S's image, which it runs
+rgb20s | A loader that starts sooner | part | it is for its boards with DDR3 memory, as in the R36S's image, which it runs
+r36hpromax | A loader that starts sooner | part | it is for its boards with DDR3 memory, as in the R36S's image, which it runs
+r46h | A loader that starts sooner | part | it is for its boards with DDR3 memory, as in the R36S's image, which it runs
+r36splus | The last home first at a start | untried | it is in the R36S's image, which it runs, and nobody has tried it on one yet
+r36h | The last home first at a start | untried | it is in the R36S's image, which it runs, and nobody has tried it on one yet
+rgb20s | The last home first at a start | untried | it is in the R36S's image, which it runs, and nobody has tried it on one yet
+r36hpromax | The last home first at a start | untried | it is in the R36S's image, which it runs, and nobody has tried it on one yet
+r36ultrax | The last home first at a start | untried | it is in the R36S's image, which it runs, and nobody has tried it on one yet
+r36ultra | The last home first at a start | untried | it is in the R36S's image, which it runs, and nobody has tried it on one yet
+r36pro | The last home first at a start | untried | it is in the R36S's image, which it runs, and nobody has tried it on one yet
+rx6h | The last home first at a start | untried | it is in the R36S's image, which it runs, and nobody has tried it on one yet
+k36 | The last home first at a start | untried | it is in the R36S's image, which it runs, and nobody has tried it on one yet
+r36xx | The last home first at a start | untried | it is in the R36S's image, which it runs, and nobody has tried it on one yet
+r46h | The last home first at a start | untried | it is in the R36S's image, which it runs, and nobody has tried it on one yet
 * | Saves before the battery cuts out | waiting | the battery's level alone turns it off until somebody measures how low its battery really goes // the voltage where it cuts out under load
 * | LED Lights | none | it has no lights that ZyperOS can set
 r36s | LED Lights | part | its one light shows charging, low battery and files moving, and cannot show levels
@@ -206,6 +467,11 @@ r36h | How long POWER is held to turn it on | untried | it works on the R36S, an
 rgb20s | How long POWER is held to turn it on | untried | it works on the R36S, and nobody has tried it on an RGB20S yet | board/345
 r46h | How long POWER is held to turn it on | untried | it works on the R36S, and nobody has tried it on an R46H yet | board/345
 r36ultrax | How long POWER is held to turn it on | untried | it works on the R36S, and nobody has tried it on an R36 Ultra X yet | board/345
+r36ultra | How long POWER is held to turn it on | untried | it works on the R36S, and nobody has tried it on the R36 Ultra yet | board/345
+r36pro | How long POWER is held to turn it on | untried | it works on the R36S, and nobody has tried it on the R36 Pro yet | board/345
+rx6h | How long POWER is held to turn it on | untried | it works on the R36S, and nobody has tried it on the RX6H yet | board/345
+k36 | How long POWER is held to turn it on | untried | it works on the R36S, and nobody has tried it on the K36 yet | board/345
+r36xx | How long POWER is held to turn it on | untried | it works on the R36S, and nobody has tried it on the R36XX yet | board/345
 * | Safe power off from a freeze | unbuilt | holding POWER in a freeze cuts the power without saving the card first // how long its power chip takes to cut it is to be read first
 brick | Safe power off from a freeze | untried | nobody has held POWER through a freeze on one yet | board/250
 brickpro | Safe power off from a freeze | untried | nobody has held POWER through a freeze on one yet | board/250
@@ -218,12 +484,11 @@ smartpros | Slow Down At | untried | the menu has 60, 65 and 70 degrees, and nob
 * | Slow Down At | unbuilt | it slows down when it is hot at a heat of its own, which no menu row moves yet // its kernel's trips are at other degrees than the RK3326's
 * | Sleep | choice | Auto Off and POWER turn it off, and the next start comes back to the game
 * | Closing the lid | none | it has no lid
-rg35xxsp | Closing the lid | unbuilt | ZyperOS does not notice yet that its lid is closed
+rg35xxsp | Closing the lid | untried | its sleep and its wake have not been tried on one yet
 
 # Storage
 * | A card without its closed files says what to do | none | its card has no closed files, which only the TrimUI handhelds need
 * | Second card slot | none | it has one card slot
-rg35xxsp | Second card slot | unbuilt | it has a second slot, and ZyperOS does not read it yet
 rgb20s | Second card slot | untried | nobody has tried a card in it yet // `card_slots` is 2 in `rgb20s_profile.c`, and `cardslot` is in the R36S's image, which it runs
 r46h | Second card slot | untried | nobody has tried a card in it yet
 
@@ -241,29 +506,249 @@ rgb20s | Search page and All Games | untried | it is the same on every handheld,
 brickpro | Search page and All Games | untried | it is the same on every handheld, and nobody has opened it on a Brick Pro yet | board/27 board/90 pull/1111
 r46h | Search page and All Games | untried | it is the same on every handheld, and nobody has opened it on an R46H yet | board/27 board/90 pull/1111
 r36ultrax | Search page and All Games | untried | it is the same on every handheld, and nobody has opened it on an R36 Ultra X yet | board/27 board/90 pull/1111
-rg35xxsp | PortMaster ports | unbuilt | its system has none of the parts that ports need yet // no bash among them | board/117
-rg35xxsp | PICO-8 Shader and Border | unbuilt | your own PICO-8 runs as a port, and it runs no ports yet | board/117
-* | Rumble in ports | unbuilt | a port asks the pad for rumble, and this one's pad offers none yet | board/128 pull/1168
+r36ultra | Search page and All Games | untried | it is the same on every handheld, and nobody has opened it on the R36 Ultra yet | board/27 board/90 pull/1111
+r36pro | Search page and All Games | untried | it is the same on every handheld, and nobody has opened it on the R36 Pro yet | board/27 board/90 pull/1111
+rx6h | Search page and All Games | untried | it is the same on every handheld, and nobody has opened it on the RX6H yet | board/27 board/90 pull/1111
+k36 | Search page and All Games | untried | it is the same on every handheld, and nobody has opened it on the K36 yet | board/27 board/90 pull/1111
+r36xx | Search page and All Games | untried | it is the same on every handheld, and nobody has opened it on the R36XX yet | board/27 board/90 pull/1111
+pixel2 | Free games on a new card | untried | nobody has started a new card with them on a Pixel 2 yet | board/292
+brick | Free games on a new card | untried | nobody has started a new card with them on a Brick yet | board/292
+smartpro | Free games on a new card | untried | nobody has started a new card with them on a Smart Pro yet | board/292
+r36s | Free games on a new card | untried | nobody has started a new card with them on an R36S yet | board/292
+rg35xxsp | Free games on a new card | untried | nobody has started a new card with them on an RG35XX SP yet | board/292
+g350 | Free games on a new card | untried | nobody has started a new card with them on a G350 yet | board/292
+smartpros | Free games on a new card | untried | nobody has started a new card with them on a Smart Pro S yet | board/292
+r36splus | Free games on a new card | untried | nobody has started a new card with them on an R36S Plus yet | board/292
+r36h | Free games on a new card | untried | nobody has started a new card with them on an R36H yet | board/292
+rgb20s | Free games on a new card | untried | nobody has started a new card with them on an RGB20S yet | board/292
+brickpro | Free games on a new card | untried | nobody has started a new card with them on a Brick Pro yet | board/292
+r46h | Free games on a new card | untried | nobody has started a new card with them on an R46H yet | board/292
+r36ultrax | Free games on a new card | untried | nobody has started a new card with them on an R36 Ultra X yet | board/292
+r36ultra | Free games on a new card | untried | nobody has started a new card with them on the R36 Ultra yet | board/292
+r36pro | Free games on a new card | untried | nobody has started a new card with them on the R36 Pro yet | board/292
+rx6h | Free games on a new card | untried | nobody has started a new card with them on the RX6H yet | board/292
+k36 | Free games on a new card | untried | nobody has started a new card with them on the K36 yet | board/292
+r36xx | Free games on a new card | untried | nobody has started a new card with them on the R36XX yet | board/292
+pixel2 | Beehive packs | untried | it is the same on every handheld, and nobody has played a pack on a Pixel 2 yet | board/435 pull/860
+brick | Beehive packs | untried | it is the same on every handheld, and nobody has played a pack on a Brick yet | board/435 pull/860
+brickpro | Beehive packs | untried | it is the same on every handheld, and nobody has played a pack on a Brick Pro yet | board/435 pull/860
+smartpro | Beehive packs | untried | it is the same on every handheld, and nobody has played a pack on a Smart Pro yet | board/435 pull/860
+smartpros | Beehive packs | untried | it is the same on every handheld, and nobody has played a pack on a Smart Pro S yet | board/435 pull/860
+r36s | Beehive packs | untried | it is the same on every handheld, and nobody has played a pack on an R36S yet | board/435 pull/860
+r36h | Beehive packs | untried | it is the same on every handheld, and nobody has played a pack on an R36H yet | board/435 pull/860
+r36hpromax | Beehive packs | untried | it is the same on every handheld, and nobody has played a pack on an R36H Pro Max yet | board/435 pull/860
+r36ultrax | Beehive packs | untried | it is the same on every handheld, and nobody has played a pack on an R36 Ultra X yet | board/435 pull/860
+r36ultra | Beehive packs | untried | it is the same on every handheld, and nobody has played a pack on the R36 Ultra yet | board/435 pull/860
+r36pro | Beehive packs | untried | it is the same on every handheld, and nobody has played a pack on the R36 Pro yet | board/435 pull/860
+rx6h | Beehive packs | untried | it is the same on every handheld, and nobody has played a pack on the RX6H yet | board/435 pull/860
+k36 | Beehive packs | untried | it is the same on every handheld, and nobody has played a pack on the K36 yet | board/435 pull/860
+r36xx | Beehive packs | untried | it is the same on every handheld, and nobody has played a pack on the R36XX yet | board/435 pull/860
+rgb20s | Beehive packs | untried | it is the same on every handheld, and nobody has played a pack on an RGB20S yet | board/435 pull/860
+r46h | Beehive packs | untried | it is the same on every handheld, and nobody has played a pack on an R46H yet | board/435 pull/860
+g350 | Beehive packs | untried | it is the same on every handheld, and nobody has played a pack on a G350 yet | board/435 pull/860
+rg35xxsp | Beehive packs | untried | it is the same on every handheld, and nobody has played a pack on an RG35XX SP yet | board/435 pull/860
+r36splus | Beehive packs | untried | a Saturn pack played on an R36 Plus with builds of the cores that its author made, and nobody has played one with the cores on the card yet | board/435 pull/860
+pixel2 | MSX2 cartridges start with no BIOS brought | untried | its card has the free BIOS, and nobody has started a cartridge with it on a Pixel 2 yet | board/316 pull/1174
+brick | MSX2 cartridges start with no BIOS brought | untried | its card has the free BIOS, and nobody has started a cartridge with it on a Brick yet | board/316 pull/1174
+smartpro | MSX2 cartridges start with no BIOS brought | untried | its card has the free BIOS, and nobody has started a cartridge with it on a Smart Pro yet | board/316 pull/1174
+r36s | MSX2 cartridges start with no BIOS brought | untried | its card has the free BIOS, and nobody has started a cartridge with it on an R36S yet | board/316 pull/1174
+rg35xxsp | MSX2 cartridges start with no BIOS brought | untried | its card has the free BIOS, and nobody has started a cartridge with it on an RG35XX SP yet | board/316 pull/1174
+g350 | MSX2 cartridges start with no BIOS brought | untried | its card has the free BIOS, and nobody has started a cartridge with it on a G350 yet | board/316 pull/1174
+smartpros | MSX2 cartridges start with no BIOS brought | untried | its card has the free BIOS, and nobody has started a cartridge with it on a Smart Pro S yet | board/316 pull/1174
+r36splus | MSX2 cartridges start with no BIOS brought | untried | its card has the free BIOS, and nobody has started a cartridge with it on an R36S Plus yet | board/316 pull/1174
+r36h | MSX2 cartridges start with no BIOS brought | untried | its card has the free BIOS, and nobody has started a cartridge with it on an R36H yet | board/316 pull/1174
+rgb20s | MSX2 cartridges start with no BIOS brought | untried | its card has the free BIOS, and nobody has started a cartridge with it on an RGB20S yet | board/316 pull/1174
+brickpro | MSX2 cartridges start with no BIOS brought | untried | its card has the free BIOS, and nobody has started a cartridge with it on a Brick Pro yet | board/316 pull/1174
+r46h | MSX2 cartridges start with no BIOS brought | untried | its card has the free BIOS, and nobody has started a cartridge with it on an R46H yet | board/316 pull/1174
+rg35xxsp | PICO-8 Shader and Border | unbuilt | nobody has tried your own PICO-8 as a port there yet // `DEV_HELPER_P8FX` is off in `rg35xxsp_build.c` | board/117
+brick | Rumble in ports | untried | it rumbles in games, and nobody has said yet that it does in a port // on portkeys' copy of the pad (`tools/pkcopy.c`), by PH3, its motor's line | board/128 pull/1168
+brickpro | Rumble in ports | untried | it rumbles in games, and nobody has said yet that it does in a port // on portkeys' copy of the pad (`tools/pkcopy.c`), by PH3, its motor's line | board/128 pull/1168
+smartpro | Rumble in ports | untried | it rumbles in games, and nobody has said yet that it does in a port // on portkeys' copy of the pad (`tools/pkcopy.c`), by PH3, its motor's line | board/128 pull/1168
+smartpros | Rumble in ports | untried | it rumbles in games, and nobody has said yet that it does in a port // on portkeys' copy of the pad (`tools/pkcopy.c`), by its `pwm-vibrator` | board/128 pull/1168
 r36s | Rumble in ports | untried | a motor its owner adds is on its pad, and nobody has said yet that it rumbles in a port // the pad's driver offers rumble to a port (`FF_RUMBLE`, `5-rocknix-joypad.patch`), on the motor of `board-motor.dts`
 r36splus | Rumble in ports | untried | a motor its owner adds is on its pad, and nobody has said yet that it rumbles in a port // the pad's driver offers rumble to a port (`FF_RUMBLE`, `5-rocknix-joypad.patch`), on the motor of `board-motor.dts`
 r36h | Rumble in ports | none | it has no motor
-rg35xxsp | Rumble in ports | unbuilt | it runs no ports yet | board/117
+r36hpromax | Rumble in ports | waiting | its board has a motor's line, and nothing shook on the one unit tried: whether it has a motor is not known
+rg35xxsp | Rumble in ports | untried | nobody has felt it on an RG35XX SP yet // the pad's driver offers rumble to a port (`FF_RUMBLE`, `5-rocknix-joypad.patch`), on the motor its tree names | board/117 pull/1593
 g350 | Rumble in ports | untried | it rumbles in games, and nobody has said yet that it does in a port // the pad's driver offers rumble to a port (`FF_RUMBLE`, `5-rocknix-joypad.patch`), on the motor its tree names
 rgb20s | Rumble in ports | untried | it rumbles in games, and nobody has said yet that it does in a port // the pad's driver offers rumble to a port (`FF_RUMBLE`, `5-rocknix-joypad.patch`), on the motor of `board-rgb20s.dts`
 r46h | Rumble in ports | untried | nobody has felt it yet, and some units may have no motor
 r36ultrax | Rumble in ports | unbuilt | its board has a line for a motor, and ZyperOS does not drive it yet | board/272
-* | 32-bit ports | unbuilt | the driver of its graphics chip is its maker's, for 64-bit programs alone | board/81
-rg35xxsp | 32-bit ports | unbuilt | it runs no ports yet | board/117
+r36ultra | Rumble in ports | none | the board has no motor for ZyperOS to drive
+r36pro | Rumble in ports | none | the board has no motor for ZyperOS to drive
+rx6h | Rumble in ports | none | the board has no motor for ZyperOS to drive
+k36 | Rumble in ports | none | the board has no motor for ZyperOS to drive
+r36xx | Rumble in ports | none | the board has no motor for ZyperOS to drive
+r36max | Rumble in ports | none | the board has no motor for ZyperOS to drive // its three stock trees name none: PWM0, the motor's line on other boards, is off on Type 1 and Type 3 and lights the screen on Type 2
+brick | 32-bit ports | untried | nobody has said yet how a 32-bit port runs on it // its image has the libraries (`ports-lib32gl.config`), which draw through `gl32/` | board/81
+brickpro | 32-bit ports | untried | nobody has said yet how a 32-bit port runs on it // its image has the libraries (`ports-lib32gl.config`), which draw through `gl32/` | board/81
+smartpro | 32-bit ports | untried | nobody has said yet how a 32-bit port runs on it // its image has the libraries (`ports-lib32gl.config`), which draw through `gl32/` | board/81
+smartpros | 32-bit ports | untried | nobody has said yet how a 32-bit port runs on it // its image has the libraries (`ports-lib32gl.config`), which draw through `gl32/` | board/81
+pixel2 | App store | untried | it opens every app, and nobody has run Limit Test on a Pixel 2 yet // `zyapp` and `zystore` are in its image, and its kernel states level 1 | board/124 pull/1635
+brick | App store | untried | it opens every app, and nobody has run Limit Test on a Brick yet // `zyapp` and `zystore` are in its image, and its kernel states level 1 | board/124 pull/1635
+smartpro | App store | untried | it opens every app, and nobody has run Limit Test on a Smart Pro yet // `zyapp` and `zystore` are in its image, and its kernel states level 1 | board/124 pull/1635
+g350 | App store | untried | it opens every app, and nobody has run Limit Test on a G350 yet // `zyapp` and `zystore` are in its image, and its kernel states level 1 | board/124 pull/1635
+smartpros | App store | untried | it opens every app, and nobody has run Limit Test on a Smart Pro S yet // `zyapp` and `zystore` are in its image, and its kernel states level 1 | board/124 pull/1635
+rg35xxsp | App store | untried | it opens every app, and nobody has run Limit Test on an RG35XX SP yet // `zyapp` and `zystore` are in its image, and its kernel states level 1 | board/124 pull/1635
+pixel2 | Files, with its text editor | untried | it is an app of the store, and nobody has said yet that it opens on a Pixel 2 // `zyapp` is in its image | board/22 pull/1635
+brick | Files, with its text editor | untried | it is an app of the store, and nobody has said yet that it opens on a Brick // `zyapp` is in its image | board/22 pull/1635
+smartpro | Files, with its text editor | untried | it is an app of the store, and nobody has said yet that it opens on a Smart Pro // `zyapp` is in its image | board/22 pull/1635
+rg35xxsp | Files, with its text editor | untried | it is an app of the store, and nobody has said yet that it opens on an RG35XX SP // `zyapp` is in its image | board/22 pull/1635
+pixel2 | Book reader | untried | it is an app of the store, and nobody has said yet that it opens on a Pixel 2 // `zyapp` is in its image | board/253 pull/1635
+brick | Book reader | untried | it is an app of the store, and nobody has said yet that it opens on a Brick // `zyapp` is in its image | board/253 pull/1635
+smartpro | Book reader | untried | it is an app of the store, and nobody has said yet that it opens on a Smart Pro // `zyapp` is in its image | board/253 pull/1635
+g350 | Book reader | untried | it is an app of the store, and nobody has said yet that it opens on a G350 // `zyapp` is in its image | board/253 pull/1635
+rg35xxsp | Book reader | untried | it is an app of the store, and nobody has said yet that it opens on an RG35XX SP // `zyapp` is in its image | board/253 pull/1635
+* | Video in apps | unbuilt | what it plays for an app is to be measured on one first | pull/1635
+pixel2 | Video in apps | untried | it is measured, and nobody has seen an app play video on a Pixel 2 yet // `video` is in `pixel2_profile.c` | pull/1635
+r36s | Save states for Java games | untried | nobody has saved and loaded a Java game on one yet // its image has CRIU (`BR2_PACKAGE_ZYPEROS_CRIU`), which writes the game to files and makes it again | board/80
+r36splus | Save states for Java games | untried | nobody has saved and loaded a Java game on one yet // its image has CRIU (`BR2_PACKAGE_ZYPEROS_CRIU`), which writes the game to files and makes it again | board/80
+r36h | Save states for Java games | untried | nobody has saved and loaded a Java game on one yet // its image has CRIU (`BR2_PACKAGE_ZYPEROS_CRIU`), which writes the game to files and makes it again | board/80
+rgb20s | Save states for Java games | untried | nobody has saved and loaded a Java game on one yet // its image has CRIU (`BR2_PACKAGE_ZYPEROS_CRIU`), which writes the game to files and makes it again | board/80
+r46h | Save states for Java games | untried | nobody has saved and loaded a Java game on one yet // its image has CRIU (`BR2_PACKAGE_ZYPEROS_CRIU`), which writes the game to files and makes it again | board/80
+r36hpromax | Save states for Java games | untried | nobody has saved and loaded a Java game on one yet // its image has CRIU (`BR2_PACKAGE_ZYPEROS_CRIU`), which writes the game to files and makes it again | board/80
+r36ultrax | Save states for Java games | untried | nobody has saved and loaded a Java game on one yet // its image has CRIU (`BR2_PACKAGE_ZYPEROS_CRIU`), which writes the game to files and makes it again | board/80
+r36ultra | Save states for Java games | untried | nobody has saved and loaded a Java game on one yet // its image has CRIU (`BR2_PACKAGE_ZYPEROS_CRIU`), which writes the game to files and makes it again | board/80
+r36pro | Save states for Java games | untried | nobody has saved and loaded a Java game on one yet // its image has CRIU (`BR2_PACKAGE_ZYPEROS_CRIU`), which writes the game to files and makes it again | board/80
+rx6h | Save states for Java games | untried | nobody has saved and loaded a Java game on one yet // its image has CRIU (`BR2_PACKAGE_ZYPEROS_CRIU`), which writes the game to files and makes it again | board/80
+k36 | Save states for Java games | untried | nobody has saved and loaded a Java game on one yet // its image has CRIU (`BR2_PACKAGE_ZYPEROS_CRIU`), which writes the game to files and makes it again | board/80
+r36xx | Save states for Java games | untried | nobody has saved and loaded a Java game on one yet // its image has CRIU (`BR2_PACKAGE_ZYPEROS_CRIU`), which writes the game to files and makes it again | board/80
+g350 | Save states for Java games | untried | nobody has saved and loaded a Java game on one yet // its image has CRIU (`BR2_PACKAGE_ZYPEROS_CRIU`), which writes the game to files and makes it again | board/80
+rg35xxsp | Save states for Java games | untried | nobody has saved and loaded a Java game on one yet // its image has CRIU (`BR2_PACKAGE_ZYPEROS_CRIU`), which writes the game to files and makes it again | board/80
+brick | Save states for Java games | untried | nobody has saved and loaded a Java game on one yet // its image has CRIU (`BR2_PACKAGE_ZYPEROS_CRIU`), which writes the game to files and makes it again, and `package/zyperos-oneclock` for its clocks | board/80
+brickpro | Save states for Java games | untried | nobody has saved and loaded a Java game on one yet // its image has CRIU (`BR2_PACKAGE_ZYPEROS_CRIU`), which writes the game to files and makes it again, and `package/zyperos-oneclock` for its clocks | board/80
+smartpro | Save states for Java games | untried | nobody has saved and loaded a Java game on one yet // its image has CRIU (`BR2_PACKAGE_ZYPEROS_CRIU`), which writes the game to files and makes it again, and `package/zyperos-oneclock` for its clocks | board/80
+smartpros | Save states for Java games | untried | nobody has saved and loaded a Java game on one yet // its image has CRIU (`BR2_PACKAGE_ZYPEROS_CRIU`), which writes the game to files and makes it again | board/80
+pixel2 | Save states in ports | part | a port comes on the list once somebody has saved and loaded it on one | board/80
+r36s | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80
+r36splus | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80
+r36h | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80
+rgb20s | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80
+r46h | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80
+r36max | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80
+r36hpromax | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80
+r36ultrax | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80
+r36ultra | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80
+r36pro | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80
+rx6h | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80
+k36 | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80
+r36xx | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80
+g350 | Save states in ports | untried | nobody has saved and loaded a port on one yet // its image has CRIU and the SDL2 for it (`package/sdl2-states`), for the ports on `sd/zyperos/portstates.txt` | board/80
+smartpros | Save states in ports | unbuilt | the closed driver of its graphics chip does not let go of a port, so nothing can be saved // the open driver (Panfrost with Mesa) | board/80
+rg35xxsp | Save states in ports | unbuilt | its image has no SDL2 that can save a port yet // `package/sdl2-states` | board/80
+* | Save states in ports | unbuilt | its graphics driver does not let go of a port yet, and its kernel stops the clock of a saved one // `package/sdl2-states` and the clock library in `tools/portstate.c` | board/80
+pixel2 | Vulkan for ports | untried | it drew two games with the part put in by hand, and nobody has picked it from the menu yet // FNA3D (`BR2_PACKAGE_FNA3D=y`) and the second Mesa (`BR2_PACKAGE_MESA3D_VULKAN=y`) are in its image, and a start with no picture goes back to OpenGL
+r36s | Vulkan for ports | untried | it drew three games with the parts put in by hand, and nobody has picked it from the menu yet // `BR2_PACKAGE_FNA3D=y` and `BR2_PACKAGE_MESA3D_VULKAN=y` in its image's defconfig
+g350 | Vulkan for ports | untried | nobody has started a port with it on a G350 yet // `BR2_PACKAGE_FNA3D=y` and `BR2_PACKAGE_MESA3D_VULKAN=y` in its image's defconfig
+r36splus | Vulkan for ports | untried | nobody has started a port with it on an R36S Plus yet // both parts are in the R36S's image, which it runs
+r36h | Vulkan for ports | untried | nobody has started a port with it on an R36H yet // both parts are in the R36S's image, which it runs
+rgb20s | Vulkan for ports | untried | nobody has started a port with it on an RGB20S yet // both parts are in the R36S's image, which it runs
+r46h | Vulkan for ports | untried | nobody has started a port with it on an R46H yet // both parts are in the R36S's image, which it runs
+r36hpromax | Vulkan for ports | untried | nobody has started a port with it on an R36H Pro Max yet // both parts are in the R36S's image, which it runs
+r36ultrax | Vulkan for ports | untried | nobody has started a port with it on an R36 Ultra X yet // both parts are in the R36S's image, which it runs
+r36ultra | Vulkan for ports | untried | nobody has started a port with it on the R36 Ultra yet // the R36S image includes both FNA3D and Vulkan for other ports
+r36pro | Vulkan for ports | untried | nobody has started a port with it on the R36 Pro yet // the R36S image includes both FNA3D and Vulkan for other ports
+rx6h | Vulkan for ports | untried | nobody has started a port with it on the RX6H yet // the R36S image includes both FNA3D and Vulkan for other ports
+k36 | Vulkan for ports | untried | nobody has started a port with it on the K36 yet // the R36S image includes both FNA3D and Vulkan for other ports
+r36xx | Vulkan for ports | untried | nobody has started a port with it on the R36XX yet // the R36S image includes both FNA3D and Vulkan for other ports
+* | Vulkan for ports | unbuilt | its image does not have the parts that these ports draw with // `BR2_PACKAGE_FNA3D` and `BR2_PACKAGE_MESA3D_VULKAN`, and a Vulkan driver for its graphics chip
+brick | Vulkan for ports | unbuilt | the graphics driver of its chip's maker has no Vulkan // `package/pvr-ge8300` installs no Vulkan library and no loader file | board/95
+brickpro | Vulkan for ports | unbuilt | the graphics driver of its chip's maker has no Vulkan // `package/pvr-ge8300` installs no Vulkan library and no loader file | board/95
+smartpro | Vulkan for ports | unbuilt | the graphics driver of its chip's maker has no Vulkan // `package/pvr-ge8300` installs no Vulkan library and no loader file | board/95
 * | Desktop OpenGL for ports | unbuilt | the driver of its graphics chip is its maker's, which has no desktop OpenGL
-rg35xxsp | Desktop OpenGL for ports | unbuilt | it runs no ports yet | board/117
-* | Screen recording | unbuilt | what a recording costs a game on it is to be measured first | board/343
-pixel2 | Screen recording | unbuilt | it is built and measured on the Pixel 2, and comes in with the Album | board/343
-r36s | Screen recording | unbuilt | it is built for the R36S, and comes in with the Album // its 720x720 board, the R36 Ultra's, gets the same list: the same chip, not measured on that board | board/343 pull/1162
-g350 | Screen recording | unbuilt | it has the R36S's chip, and follows once a recording is measured on that | board/343
-r36splus | Screen recording | unbuilt | it has the R36S's chip, and follows once a recording is measured on that | board/343
-r36h | Screen recording | unbuilt | it has the R36S's chip, and follows once a recording is measured on that | board/343
-rgb20s | Screen recording | unbuilt | it has the R36S's chip, and follows once a recording is measured on that | board/343
-r46h | Screen recording | unbuilt | it has the R36S's chip, and follows once a recording is measured on that | board/343
+rg35xxsp | Desktop OpenGL for ports | untried | nobody has played a port that needs it on an RG35XX SP yet // libglvnd is in its image | board/117
+brick | A screenshot as a game's cover | untried | it is built in, and nobody has tried it on a Brick yet | board/21
+smartpro | A screenshot as a game's cover | untried | it is built in, and nobody has tried it on a Smart Pro yet | board/21
+r36s | A screenshot as a game's cover | untried | it is built in, and nobody has tried it on an R36S yet | board/21
+rg35xxsp | A screenshot as a game's cover | untried | it is built in, and nobody has tried it on an RG35XX SP yet | board/21
+g350 | A screenshot as a game's cover | untried | it is built in, and nobody has tried it on a G350 yet | board/21
+smartpros | A screenshot as a game's cover | untried | it is built in, and nobody has tried it on a Smart Pro S yet | board/21
+r36splus | A screenshot as a game's cover | untried | it is built in, and nobody has tried it on an R36S Plus yet | board/21
+r36h | A screenshot as a game's cover | untried | it is built in, and nobody has tried it on an R36H yet | board/21
+rgb20s | A screenshot as a game's cover | untried | it is built in, and nobody has tried it on an RGB20S yet | board/21
+brickpro | A screenshot as a game's cover | untried | it is built in, and nobody has tried it on a Brick Pro yet | board/21
+r46h | A screenshot as a game's cover | untried | it is built in, and nobody has tried it on an R46H yet | board/21
+r36hpromax | A screenshot as a game's cover | untried | it is built in, and nobody has tried it on an R36H Pro Max yet | board/21
+r36ultrax | A screenshot as a game's cover | untried | it is built in, and nobody has tried it on an R36 Ultra X yet | board/21
+r36ultra | A screenshot as a game's cover | untried | it is built in, and nobody has tried it on the R36 Ultra yet | board/21
+r36pro | A screenshot as a game's cover | untried | it is built in, and nobody has tried it on the R36 Pro yet | board/21
+rx6h | A screenshot as a game's cover | untried | it is built in, and nobody has tried it on the RX6H yet | board/21
+k36 | A screenshot as a game's cover | untried | it is built in, and nobody has tried it on the K36 yet | board/21
+r36xx | A screenshot as a game's cover | untried | it is built in, and nobody has tried it on the R36XX yet | board/21
+smartpro | Album | untried | it is built in, and nobody has used it on a Smart Pro yet | board/57
+r46h | Album | untried | it is built in, and nobody has used it on an R46H yet | board/57
+r36ultrax | Album | untried | it is built in, and nobody has used it on an R36 Ultra X yet | board/57
+r36ultra | Album | untried | it is built in, and nobody has used it on the R36 Ultra yet | board/57
+r36pro | Album | untried | it is built in, and nobody has used it on the R36 Pro yet | board/57
+rx6h | Album | untried | it is built in, and nobody has used it on the RX6H yet | board/57
+k36 | Album | untried | it is built in, and nobody has used it on the K36 yet | board/57
+r36xx | Album | untried | it is built in, and nobody has used it on the R36XX yet | board/57
+brick | Album backup to Immich | untried | it is built in, and nobody has backed up from a Brick yet | board/57
+smartpro | Album backup to Immich | untried | it is built in, and nobody has backed up from a Smart Pro yet | board/57
+r36s | Album backup to Immich | untried | it is built in, and nobody has backed up from an R36S yet | board/57
+rg35xxsp | Album backup to Immich | untried | it is built in, and nobody has backed up from an RG35XX SP yet | board/57
+g350 | Album backup to Immich | untried | it is built in, and nobody has backed up from a G350 yet | board/57
+smartpros | Album backup to Immich | untried | it is built in, and nobody has backed up from a Smart Pro S yet | board/57
+r36splus | Album backup to Immich | untried | it is built in, and nobody has backed up from an R36S Plus yet | board/57
+r36h | Album backup to Immich | untried | it is built in, and nobody has backed up from an R36H yet | board/57
+rgb20s | Album backup to Immich | untried | it is built in, and nobody has backed up from an RGB20S yet | board/57
+brickpro | Album backup to Immich | untried | it is built in, and nobody has backed up from a Brick Pro yet | board/57
+r46h | Album backup to Immich | untried | it is built in, and nobody has backed up from an R46H yet | board/57
+r36hpromax | Album backup to Immich | untried | it is built in, and nobody has backed up from an R36H Pro Max yet | board/57
+r36ultrax | Album backup to Immich | untried | it is built in, and nobody has backed up from an R36 Ultra X yet | board/57
+r36ultra | Album backup to Immich | untried | it is built in, and nobody has backed up from the R36 Ultra yet | board/57
+r36pro | Album backup to Immich | untried | it is built in, and nobody has backed up from the R36 Pro yet | board/57
+rx6h | Album backup to Immich | untried | it is built in, and nobody has backed up from the RX6H yet | board/57
+k36 | Album backup to Immich | untried | it is built in, and nobody has backed up from the K36 yet | board/57
+r36xx | Album backup to Immich | untried | it is built in, and nobody has backed up from the R36XX yet | board/57
+brick | Album on Wi-Fi File Transfer's page | untried | it is built in, and nobody has opened it from a Brick yet | board/281
+smartpro | Album on Wi-Fi File Transfer's page | untried | it is built in, and nobody has opened it from a Smart Pro yet | board/281
+r36s | Album on Wi-Fi File Transfer's page | untried | it is built in, and nobody has opened it from an R36S yet | board/281
+rg35xxsp | Album on Wi-Fi File Transfer's page | untried | it is built in, and nobody has opened it from an RG35XX SP yet | board/281
+g350 | Album on Wi-Fi File Transfer's page | untried | it is built in, and nobody has opened it from a G350 yet | board/281
+smartpros | Album on Wi-Fi File Transfer's page | untried | it is built in, and nobody has opened it from a Smart Pro S yet | board/281
+r36splus | Album on Wi-Fi File Transfer's page | untried | it is built in, and nobody has opened it from an R36S Plus yet | board/281
+r36h | Album on Wi-Fi File Transfer's page | untried | it is built in, and nobody has opened it from an R36H yet | board/281
+rgb20s | Album on Wi-Fi File Transfer's page | untried | it is built in, and nobody has opened it from an RGB20S yet | board/281
+brickpro | Album on Wi-Fi File Transfer's page | untried | it is built in, and nobody has opened it from a Brick Pro yet | board/281
+r46h | Album on Wi-Fi File Transfer's page | untried | it is built in, and nobody has opened it from an R46H yet | board/281
+r36hpromax | Album on Wi-Fi File Transfer's page | untried | it is built in, and nobody has opened it from an R36H Pro Max yet | board/281
+r36ultrax | Album on Wi-Fi File Transfer's page | untried | it is built in, and nobody has opened it from an R36 Ultra X yet | board/281
+r36ultra | Album on Wi-Fi File Transfer's page | untried | it is built in, and nobody has opened it from the R36 Ultra yet | board/281
+r36pro | Album on Wi-Fi File Transfer's page | untried | it is built in, and nobody has opened it from the R36 Pro yet | board/281
+rx6h | Album on Wi-Fi File Transfer's page | untried | it is built in, and nobody has opened it from the RX6H yet | board/281
+k36 | Album on Wi-Fi File Transfer's page | untried | it is built in, and nobody has opened it from the K36 yet | board/281
+r36xx | Album on Wi-Fi File Transfer's page | untried | it is built in, and nobody has opened it from the R36XX yet | board/281
+brick | Clock screensaver | untried | it is built in, and nobody has seen it on a Brick yet | board/403
+smartpro | Clock screensaver | untried | it is built in, and nobody has seen it on a Smart Pro yet | board/403
+rg35xxsp | Clock screensaver | untried | it is built in, and nobody has seen it on an RG35XX SP yet | board/403
+g350 | Clock screensaver | untried | it is built in, and nobody has seen it on a G350 yet | board/403
+smartpros | Clock screensaver | untried | it is built in, and nobody has seen it on a Smart Pro S yet | board/403
+r36splus | Clock screensaver | untried | it is built in, and nobody has seen it on an R36S Plus yet | board/403
+r36h | Clock screensaver | untried | it is built in, and nobody has seen it on an R36H yet | board/403
+rgb20s | Clock screensaver | untried | it is built in, and nobody has seen it on an RGB20S yet | board/403
+brickpro | Clock screensaver | untried | it is built in, and nobody has seen it on a Brick Pro yet | board/403
+r46h | Clock screensaver | untried | it is built in, and nobody has seen it on an R46H yet | board/403
+r36hpromax | Clock screensaver | untried | it is built in, and nobody has seen it on an R36H Pro Max yet | board/403
+r36ultrax | Clock screensaver | untried | it is built in, and nobody has seen it on an R36 Ultra X yet | board/403
+r36ultra | Clock screensaver | untried | it is built in, and nobody has seen it on the R36 Ultra yet | board/403
+r36pro | Clock screensaver | untried | it is built in, and nobody has seen it on the R36 Pro yet | board/403
+rx6h | Clock screensaver | untried | it is built in, and nobody has seen it on the RX6H yet | board/403
+k36 | Clock screensaver | untried | it is built in, and nobody has seen it on the K36 yet | board/403
+r36xx | Clock screensaver | untried | it is built in, and nobody has seen it on the R36XX yet | board/403
+* | Recording the whole screen | waiting | it is built in, and is off until a game is measured to keep its speed under it | board/343
+brick | Recording the whole screen | waiting | it is built in, and is off until a game is measured to keep its speed under it // its panel is read by the CPU (src/zycap/fb/fbdev.c) | board/343
+brickpro | Recording the whole screen | waiting | it is built in, and is off until a game is measured to keep its speed under it // its panel is read by the CPU (src/zycap/fb/fbdev.c) | board/343
+smartpro | Recording the whole screen | waiting | it is built in, and is off until a game is measured to keep its speed under it // its panel is read by the CPU (src/zycap/fb/fbdev.c) | board/343
+smartpros | Recording the whole screen | waiting | it is built in, and is off until a game is measured to keep its speed under it // `zycap` reads its DRM display | board/343
+rg35xxsp | Recording the whole screen | waiting | it is built in, and is off until a game is measured to keep its speed under it // `zycap` reads its DRM display | board/343
+* | Screen recording | waiting | it is built in, and a release keeps it off until a recording in a game is measured on it | board/343
+g350 | Screen recording | waiting | it is built in, and a release keeps it off until a recording in a game is measured on it | board/343
+r36splus | Screen recording | waiting | it is built in, and a release keeps it off until a recording in a game is measured on it | board/343
+r36h | Screen recording | waiting | it is built in, and a release keeps it off until a recording in a game is measured on it | board/343
+rgb20s | Screen recording | waiting | it is built in, and a release keeps it off until a recording in a game is measured on it | board/343
+r46h | Screen recording | waiting | it is built in, and a release keeps it off until a recording in a game is measured on it | board/343
+r36ultrax | Screen recording | unbuilt | it has no list of systems to record yet | board/343
 
 # Developer Tools
 smartpros | The USB port's 5 V | unbuilt | its USB port gives no power yet
@@ -271,22 +756,176 @@ smartpros | The USB port's 5 V | unbuilt | its USB port gives no power yet
 r36hpromax | * | seen | an owner runs the R36S's card on one, with its screen, sticks, sound and Wi-Fi | board/91 pull/1203
 r36hpromax | Hotspot (Wi-Fi File Transfer with no network) | untried | its own chip joined a network on the one unit tried; its hotspot has not been seen there
 r36ultrax | Hotspot (Wi-Fi File Transfer with no network) | untried | its Wi-Fi joins a network, and nobody has used its own network yet | board/272
+r36ultra | Hotspot (Wi-Fi File Transfer with no network) | untried | the built-in Wi-Fi chip needs a hotspot test
+r36pro | Hotspot (Wi-Fi File Transfer with no network) | untried | a USB Wi-Fi adapter needs a hotspot test on this handheld
+rx6h | Hotspot (Wi-Fi File Transfer with no network) | untried | a USB Wi-Fi adapter needs a hotspot test on this handheld
+k36 | Hotspot (Wi-Fi File Transfer with no network) | untried | a USB Wi-Fi adapter needs a hotspot test on this handheld
+r36xx | Hotspot (Wi-Fi File Transfer with no network) | untried | the built-in Wi-Fi chip needs a hotspot test
 r36hpromax | NES Player 2 | untried | on, and nobody has played it on one
+r36hpromax | Super Nintendo Player 2 | untried | it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on an R36H Pro Max yet // `player2` is on in its profile, and `src/p2.c` has both of the console's cores | board/394 pull/1425
 r36ultrax | NES Player 2 | untried | nobody has played it on an R36 Ultra X yet | board/272
+r36ultra | NES Player 2 | untried | nobody has played it on the R36 Ultra yet
+r36pro | NES Player 2 | untried | nobody has played it on the R36 Pro yet
+rx6h | NES Player 2 | untried | nobody has played it on the RX6H yet
+k36 | NES Player 2 | untried | nobody has played it on the K36 yet
+r36xx | NES Player 2 | untried | nobody has played it on the R36XX yet
+r36ultrax | Super Nintendo Player 2 | untried | it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on an R36 Ultra X yet // `player2` is on in its profile, and `src/p2.c` has both of the console's cores | board/272 board/394 pull/1425
+r36ultra | Super Nintendo Player 2 | untried | it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on the R36 Ultra yet // `player2` is on in its profile, and `src/p2.c` has both of the console's cores | board/272 board/394 pull/1425
+r36pro | Super Nintendo Player 2 | untried | it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on the R36 Pro yet // `player2` is on in its profile, and `src/p2.c` has both of the console's cores | board/272 board/394 pull/1425
+rx6h | Super Nintendo Player 2 | untried | it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on the RX6H yet // `player2` is on in its profile, and `src/p2.c` has both of the console's cores | board/272 board/394 pull/1425
+k36 | Super Nintendo Player 2 | untried | it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on the K36 yet // `player2` is on in its profile, and `src/p2.c` has both of the console's cores | board/272 board/394 pull/1425
+r36xx | Super Nintendo Player 2 | untried | it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on the R36XX yet // `player2` is on in its profile, and `src/p2.c` has both of the console's cores | board/272 board/394 pull/1425
 r36hpromax | Link Cable over Wi-Fi | untried | on, and nobody has played it on one
 r36ultrax | Link Cable over Wi-Fi | untried | nobody has played it on an R36 Ultra X yet | board/272
+r36ultra | Link Cable over Wi-Fi | untried | nobody has played it on the R36 Ultra yet
+r36pro | Link Cable over Wi-Fi | untried | nobody has played it on the R36 Pro yet
+rx6h | Link Cable over Wi-Fi | untried | nobody has played it on the RX6H yet
+k36 | Link Cable over Wi-Fi | untried | nobody has played it on the K36 yet
+r36xx | Link Cable over Wi-Fi | untried | nobody has played it on the R36XX yet
 r36hpromax | Link Cable over one USB-C cable | untried | its USB ports have not been tried
 r36ultrax | Link Cable over one USB-C cable | untried | it works on the R36S, and nobody has tried it on an R36 Ultra X yet | board/272
+r36ultra | Link Cable over one USB-C cable | untried | it works on the R36S, and nobody has tried it on the R36 Ultra yet
+r36pro | Link Cable over one USB-C cable | untried | it works on the R36S, and nobody has tried it on the R36 Pro yet
+rx6h | Link Cable over one USB-C cable | untried | it works on the R36S, and nobody has tried it on the RX6H yet
+k36 | Link Cable over one USB-C cable | untried | it works on the R36S, and nobody has tried it on the K36 yet
+r36xx | Link Cable over one USB-C cable | untried | the built-in Wi-Fi chip shares the USB lines, and a test must confirm access to an external device
+r36hpromax | Share Games | untried | on, and nobody has sent a game from one yet
 r36hpromax | Flash Drive | untried | its USB ports have not been tried
 r36ultrax | Flash Drive | untried | it works on the R36S, and nobody has tried a computer on an R36 Ultra X's port yet | board/272
+r36ultra | Flash Drive | untried | it works on the R36S, and nobody has tried a computer on the R36 Ultra's port yet
+r36pro | Flash Drive | untried | it works on the R36S, and nobody has tried a computer on the R36 Pro's port yet
+rx6h | Flash Drive | untried | it works on the R36S, and nobody has tried a computer on the RX6H's port yet
+k36 | Flash Drive | untried | it works on the R36S, and nobody has tried a computer on the K36's port yet
+r36xx | Flash Drive | untried | the built-in Wi-Fi chip shares the USB lines, and a test must confirm access to an external device
 r36hpromax | A phone's internet over USB | untried | the R36S's, not tried there either
 r36ultrax | A phone's internet over USB | untried | it works on the R36S, and nobody has tried a phone on an R36 Ultra X's port yet | board/272
+r36ultra | A phone's internet over USB | untried | it works on the R36S, and nobody has tried a phone on the R36 Ultra's port yet
+r36pro | A phone's internet over USB | untried | it works on the R36S, and nobody has tried a phone on the R36 Pro's port yet
+rx6h | A phone's internet over USB | untried | it works on the R36S, and nobody has tried a phone on the RX6H's port yet
+k36 | A phone's internet over USB | untried | it works on the R36S, and nobody has tried a phone on the K36's port yet
+r36xx | A phone's internet over USB | untried | the built-in Wi-Fi chip shares the USB lines, and a test must confirm access to an external device
 r36hpromax | SSH over the cable | untried | its USB ports have not been tried; SSH over Wi-Fi worked on one
 r36ultrax | SSH over the cable | untried | it works on the R36S, and nobody has tried a computer on an R36 Ultra X's port yet | board/272
+r36ultra | SSH over the cable | untried | it works on the R36S, and nobody has tried a computer on the R36 Ultra's port yet
+r36pro | SSH over the cable | untried | it works on the R36S, and nobody has tried a computer on the R36 Pro's port yet
+rx6h | SSH over the cable | untried | it works on the R36S, and nobody has tried a computer on the RX6H's port yet
+k36 | SSH over the cable | untried | it works on the R36S, and nobody has tried a computer on the K36's port yet
+r36xx | SSH over the cable | untried | the built-in Wi-Fi chip shares the USB lines, and a test must confirm access to an external device
 r36hpromax | Rumble | waiting | its board has a motor's line, and nothing shook on the one unit tried: whether it has a motor is not known
 r36ultrax | Rumble | unbuilt | its board has a line for a motor, and ZyperOS does not drive it yet | board/272
+r36ultra | Rumble | none | the board has no motor for ZyperOS to drive
+r36pro | Rumble | none | the board has no motor for ZyperOS to drive
+rx6h | Rumble | none | the board has no motor for ZyperOS to drive
+k36 | Rumble | none | the board has no motor for ZyperOS to drive
+r36xx | Rumble | none | the board has no motor for ZyperOS to drive
+r36max | Rumble | none | the board has no motor for ZyperOS to drive // its three stock trees name none: PWM0, the motor's line on other boards, is off on Type 1 and Type 3 and lights the screen on Type 2
 r36hpromax | LED Lights | untried | one light beside the glass in the maker's picture, not seen lit
 r36ultrax | LED Lights | untried | nobody has said what its light shows yet | board/272
+r36ultra | LED Lights | part | the single light can show red, blue or off but cannot show a level | board/220
+r36pro | LED Lights | untried | a test must confirm the colors on the handheld
+rx6h | LED Lights | untried | a test must confirm the colors on the handheld
+k36 | LED Lights | untried | a test must confirm the colors on the handheld
+r36xx | LED Lights | untried | a test must confirm the colors on the handheld
 r36hpromax | LED Lights' Color | untried | not seen lit on one
 r36ultrax | LED Lights' Color | untried | nobody has said what its light shows yet | board/272
+r36ultra | LED Lights' Color | part | the single light can show red, blue or off but cannot show a level | board/220
+r36pro | LED Lights' Color | untried | a test must confirm the colors on the handheld
+rx6h | LED Lights' Color | untried | a test must confirm the colors on the handheld
+k36 | LED Lights' Color | untried | a test must confirm the colors on the handheld
+r36xx | LED Lights' Color | untried | a test must confirm the colors on the handheld
 r36hpromax | Second card slot | untried | no card has been tried in it
+r36hpromax | Free games on a new card | untried | nobody has started a new card with them on an R36H Pro Max yet | board/292
+r36hpromax | MSX2 cartridges start with no BIOS brought | untried | its card has the free BIOS, and nobody has started a cartridge with it on an R36H Pro Max yet | board/316 pull/1174
+r36ultrax | MSX2 cartridges start with no BIOS brought | untried | its card has the free BIOS, and nobody has started a cartridge with it on an R36 Ultra X yet | board/316 pull/1174
+r36ultra | MSX2 cartridges start with no BIOS brought | untried | its card has the free BIOS, and nobody has started a cartridge with it on the R36 Ultra yet | board/316 pull/1174
+r36pro | MSX2 cartridges start with no BIOS brought | untried | its card has the free BIOS, and nobody has started a cartridge with it on the R36 Pro yet | board/316 pull/1174
+rx6h | MSX2 cartridges start with no BIOS brought | untried | its card has the free BIOS, and nobody has started a cartridge with it on the RX6H yet | board/316 pull/1174
+k36 | MSX2 cartridges start with no BIOS brought | untried | its card has the free BIOS, and nobody has started a cartridge with it on the K36 yet | board/316 pull/1174
+r36xx | MSX2 cartridges start with no BIOS brought | untried | its card has the free BIOS, and nobody has started a cartridge with it on the R36XX yet | board/316 pull/1174
+
+# ---- Hardware and drivers
+* | Memory | unread | nobody has read it from one yet
+rg35xxsp | OpenGL ES | unread | nobody has read it from one yet
+* | Desktop OpenGL in the driver | unbuilt | the driver of its graphics chip is its maker's, which has no desktop OpenGL // the chip itself could: Mesa has open drivers for the Mali-G57 (Panfrost) and, unfinished, for the GE8300 (its PowerVR driver)
+* | Vulkan | unbuilt | its graphics driver is built with no Vulkan part yet | board/95
+brick | Vulkan | unbuilt | the maker's driver as ZyperOS carries it has no Vulkan part
+smartpro | Vulkan | unbuilt | the maker's driver as ZyperOS carries it has no Vulkan part
+smartpros | Vulkan | unbuilt | ZyperOS sets up no Vulkan for its maker's driver yet // its library is also there under the name a Vulkan loader asks for (`libmali.so.1`), and no loader file is installed
+
+# The video player that MP4 and Album share, rewind clips, and Album's new parts
+pixel2 | Album: Select Several, Sort By and slideshow music | untried | it is the same on every handheld, and nobody has tried these on it yet | board/638
+brick | Album: Select Several, Sort By and slideshow music | untried | it is the same on every handheld, and nobody has tried these on it yet | board/638
+smartpro | Album: Select Several, Sort By and slideshow music | untried | it is the same on every handheld, and nobody has tried these on it yet | board/638
+r36s | Album: Select Several, Sort By and slideshow music | untried | it is the same on every handheld, and nobody has tried these on it yet | board/638
+rg35xxsp | Album: Select Several, Sort By and slideshow music | untried | it is the same on every handheld, and nobody has tried these on it yet | board/638
+g350 | Album: Select Several, Sort By and slideshow music | untried | it is the same on every handheld, and nobody has tried these on it yet | board/638
+smartpros | Album: Select Several, Sort By and slideshow music | untried | it is the same on every handheld, and nobody has tried these on it yet | board/638
+r36splus | Album: Select Several, Sort By and slideshow music | untried | it is the same on every handheld, and nobody has tried these on it yet | board/638
+r36h | Album: Select Several, Sort By and slideshow music | untried | it is the same on every handheld, and nobody has tried these on it yet | board/638
+rgb20s | Album: Select Several, Sort By and slideshow music | untried | it is the same on every handheld, and nobody has tried these on it yet | board/638
+brickpro | Album: Select Several, Sort By and slideshow music | untried | it is the same on every handheld, and nobody has tried these on it yet | board/638
+r46h | Album: Select Several, Sort By and slideshow music | untried | it is the same on every handheld, and nobody has tried these on it yet | board/638
+r36hpromax | Album: Select Several, Sort By and slideshow music | untried | it is the same on every handheld, and nobody has tried these on it yet | board/638
+r36ultrax | Album: Select Several, Sort By and slideshow music | untried | it is the same on every handheld, and nobody has tried these on it yet | board/638
+r36ultra | Album: Select Several, Sort By and slideshow music | untried | it is the same on every handheld, and nobody has tried these on it yet | board/638
+r36pro | Album: Select Several, Sort By and slideshow music | untried | it is the same on every handheld, and nobody has tried these on it yet | board/638
+rx6h | Album: Select Several, Sort By and slideshow music | untried | it is the same on every handheld, and nobody has tried these on it yet | board/638
+k36 | Album: Select Several, Sort By and slideshow music | untried | it is the same on every handheld, and nobody has tried these on it yet | board/638
+r36xx | Album: Select Several, Sort By and slideshow music | untried | it is the same on every handheld, and nobody has tried these on it yet | board/638
+pixel2 | One video player in MP4 and Album | untried | it is the same on every handheld, and nobody has tried the shared player on it yet | board/637 pull/1690
+brick | One video player in MP4 and Album | untried | it is the same on every handheld, and nobody has tried the shared player on it yet | board/637 pull/1690
+smartpro | One video player in MP4 and Album | untried | it is the same on every handheld, and nobody has tried the shared player on it yet | board/637 pull/1690
+r36s | One video player in MP4 and Album | untried | it is the same on every handheld, and nobody has tried the shared player on it yet | board/637 pull/1690
+rg35xxsp | One video player in MP4 and Album | untried | it is the same on every handheld, and nobody has tried the shared player on it yet | board/637 pull/1690
+g350 | One video player in MP4 and Album | untried | it is the same on every handheld, and nobody has tried the shared player on it yet | board/637 pull/1690
+smartpros | One video player in MP4 and Album | untried | it is the same on every handheld, and nobody has tried the shared player on it yet | board/637 pull/1690
+r36splus | One video player in MP4 and Album | untried | it is the same on every handheld, and nobody has tried the shared player on it yet | board/637 pull/1690
+r36h | One video player in MP4 and Album | untried | it is the same on every handheld, and nobody has tried the shared player on it yet | board/637 pull/1690
+rgb20s | One video player in MP4 and Album | untried | it is the same on every handheld, and nobody has tried the shared player on it yet | board/637 pull/1690
+brickpro | One video player in MP4 and Album | untried | it is the same on every handheld, and nobody has tried the shared player on it yet | board/637 pull/1690
+r46h | One video player in MP4 and Album | untried | it is the same on every handheld, and nobody has tried the shared player on it yet | board/637 pull/1690
+r36hpromax | One video player in MP4 and Album | untried | it is the same on every handheld, and nobody has tried the shared player on it yet | board/637 pull/1690
+r36ultrax | One video player in MP4 and Album | untried | it is the same on every handheld, and nobody has tried the shared player on it yet | board/637 pull/1690
+r36ultra | One video player in MP4 and Album | untried | it is the same on every handheld, and nobody has tried the shared player on it yet | board/637 pull/1690
+r36pro | One video player in MP4 and Album | untried | it is the same on every handheld, and nobody has tried the shared player on it yet | board/637 pull/1690
+rx6h | One video player in MP4 and Album | untried | it is the same on every handheld, and nobody has tried the shared player on it yet | board/637 pull/1690
+k36 | One video player in MP4 and Album | untried | it is the same on every handheld, and nobody has tried the shared player on it yet | board/637 pull/1690
+r36xx | One video player in MP4 and Album | untried | it is the same on every handheld, and nobody has tried the shared player on it yet | board/637 pull/1690
+pixel2 | Immich videos in the video player | untried | nobody has played a video from an Immich server in the shared player on it yet | board/637
+brick | Immich videos in the video player | untried | nobody has played a video from an Immich server in the shared player on it yet | board/637
+smartpro | Immich videos in the video player | untried | nobody has played a video from an Immich server in the shared player on it yet | board/637
+r36s | Immich videos in the video player | untried | nobody has played a video from an Immich server in the shared player on it yet | board/637
+rg35xxsp | Immich videos in the video player | untried | nobody has played a video from an Immich server in the shared player on it yet | board/637
+g350 | Immich videos in the video player | untried | nobody has played a video from an Immich server in the shared player on it yet | board/637
+smartpros | Immich videos in the video player | untried | nobody has played a video from an Immich server in the shared player on it yet | board/637
+r36splus | Immich videos in the video player | untried | nobody has played a video from an Immich server in the shared player on it yet | board/637
+r36h | Immich videos in the video player | untried | nobody has played a video from an Immich server in the shared player on it yet | board/637
+rgb20s | Immich videos in the video player | untried | nobody has played a video from an Immich server in the shared player on it yet | board/637
+brickpro | Immich videos in the video player | untried | nobody has played a video from an Immich server in the shared player on it yet | board/637
+r46h | Immich videos in the video player | untried | nobody has played a video from an Immich server in the shared player on it yet | board/637
+r36hpromax | Immich videos in the video player | untried | nobody has played a video from an Immich server in the shared player on it yet | board/637
+r36ultrax | Immich videos in the video player | untried | nobody has played a video from an Immich server in the shared player on it yet | board/637
+r36ultra | Immich videos in the video player | untried | nobody has played a video from an Immich server in the shared player on it yet | board/637
+r36pro | Immich videos in the video player | untried | nobody has played a video from an Immich server in the shared player on it yet | board/637
+rx6h | Immich videos in the video player | untried | nobody has played a video from an Immich server in the shared player on it yet | board/637
+k36 | Immich videos in the video player | untried | nobody has played a video from an Immich server in the shared player on it yet | board/637
+r36xx | Immich videos in the video player | untried | nobody has played a video from an Immich server in the shared player on it yet | board/637
+pixel2 | Clips from a rewind | untried | it is the same on every handheld, and nobody has saved and played a clip on it yet | board/588 pull/1690
+brick | Clips from a rewind | untried | it is the same on every handheld, and nobody has saved and played a clip on it yet | board/588 pull/1690
+smartpro | Clips from a rewind | untried | it is the same on every handheld, and nobody has saved and played a clip on it yet | board/588 pull/1690
+r36s | Clips from a rewind | untried | it is the same on every handheld, and nobody has saved and played a clip on it yet | board/588 pull/1690
+rg35xxsp | Clips from a rewind | untried | it is the same on every handheld, and nobody has saved and played a clip on it yet | board/588 pull/1690
+g350 | Clips from a rewind | untried | it is the same on every handheld, and nobody has saved and played a clip on it yet | board/588 pull/1690
+smartpros | Clips from a rewind | untried | it is the same on every handheld, and nobody has saved and played a clip on it yet | board/588 pull/1690
+r36splus | Clips from a rewind | untried | it is the same on every handheld, and nobody has saved and played a clip on it yet | board/588 pull/1690
+r36h | Clips from a rewind | untried | it is the same on every handheld, and nobody has saved and played a clip on it yet | board/588 pull/1690
+rgb20s | Clips from a rewind | untried | it is the same on every handheld, and nobody has saved and played a clip on it yet | board/588 pull/1690
+brickpro | Clips from a rewind | untried | it is the same on every handheld, and nobody has saved and played a clip on it yet | board/588 pull/1690
+r46h | Clips from a rewind | untried | it is the same on every handheld, and nobody has saved and played a clip on it yet | board/588 pull/1690
+r36hpromax | Clips from a rewind | untried | it is the same on every handheld, and nobody has saved and played a clip on it yet | board/588 pull/1690
+r36ultrax | Clips from a rewind | untried | it is the same on every handheld, and nobody has saved and played a clip on it yet | board/588 pull/1690
+r36ultra | Clips from a rewind | untried | it is the same on every handheld, and nobody has saved and played a clip on it yet | board/588 pull/1690
+r36pro | Clips from a rewind | untried | it is the same on every handheld, and nobody has saved and played a clip on it yet | board/588 pull/1690
+rx6h | Clips from a rewind | untried | it is the same on every handheld, and nobody has saved and played a clip on it yet | board/588 pull/1690
+k36 | Clips from a rewind | untried | it is the same on every handheld, and nobody has saved and played a clip on it yet | board/588 pull/1690
+r36xx | Clips from a rewind | untried | it is the same on every handheld, and nobody has saved and played a clip on it yet | board/588 pull/1690

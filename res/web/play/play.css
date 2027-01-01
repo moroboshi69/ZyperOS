@@ -142,7 +142,28 @@
 	image-rendering: pixelated;
 	z-index: 1;
 }
-/* The bar's switch and the status dot are that art too */
+/* Sound and Picture side by side at the bar's right. A narrow phone has the
+ * player's name beside both in ten languages: smaller words, closer; and if
+ * something has to give, it is the status, never a switch */
+.switches { display: flex; align-items: center; gap: 14px; flex: none; }
+.game .bar { column-gap: 10px; }
+.game .state { min-width: 0; }
+.game .state span { overflow: hidden; text-overflow: ellipsis; }
+.game .switch { gap: 8px; }
+.game .switch[hidden] { display: none; }
+@media (max-width: 400px) {
+	.switches { gap: 10px; }
+	.game .switch { gap: 6px; }
+	.game .switch, .game .state { font-size: 13px; }
+}
+/* The narrowest (320): the longest name, Italian's, wants 24 px more */
+@media (max-width: 340px) {
+	.game .bar { column-gap: 6px; }
+	.switches, .game .state { gap: 6px; }
+	.game .switch { gap: 4px; }
+	.game .switch, .game .state { font-size: 12px; }
+}
+/* The bar's switches and the status dot are that art too */
 .game .switch i, .game .state i { visibility: hidden; }
 .game .state i { width: 12px; height: 12px; }
 .game .switch i { width: 44px; }
@@ -191,7 +212,7 @@
 	text-align: center;
 	font-size: var(--fs-meta);
 	letter-spacing: 0.02em;
-	/* on the frame's ink in both of the page's schemes: the beard's off-white */
+	/* on the frame's ink in both of the page's schemes: the ivory color */
 	color: rgba(228, 226, 216, 0.62);
 }
 .game.picoff .nap, .game.picoff .napname { display: block; }

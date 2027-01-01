@@ -8,6 +8,12 @@
  *        <TAB> year <TAB> lyrics <TAB> title <TAB> artist <TAB> album artist
  *        <TAB> album <TAB> genre
  *
+ * and the videos':
+ *
+ *   ZyperOS video index 1
+ *   video <TAB> path <TAB> size <TAB> mtime <TAB> ms <TAB> width <TAB> height
+ *         <TAB> fps x 1000 <TAB> codec <TAB> sound tracks <TAB> subtitle tracks
+ *
  * Every text field escaped as the saved library's are (src/savedlib.c):
  * backslash, tab, newline and return as \\ \t \n \r. An escape is never
  * longer than what it stands for, so a line is unescaped where it lies and
@@ -22,6 +28,7 @@
 #include <string.h>
 
 #define MI_MAGIC "ZyperOS music index 1"
+#define MI_VIDEOS_MAGIC "ZyperOS video index 1"
 /* No index comes near these; a file past them is not one */
 #define MI_MAX   (64L << 20)
 #define MI_SONGS 500000
@@ -67,7 +74,7 @@ static void put_text(FILE *f, const char *s)
 	}
 }
 
-/* A number as the reader takes it (mi_load): one out of its range is not
+/* A number as the readers take it (mi_load, mi_videos_load): one out of its range is not
  * known, never a line that makes the whole file no index */
 static int known(int v, int most)
 {
@@ -191,23 +198,42 @@ static unsigned hash_of(const char *s)
 	return h;
 }
 
-/* The table mi_find walks: open addressing, at most half full */
-static bool table(mi_index *ix)
+/* Entry i's path in either index: the first field of both */
+static const char *path_at(const void *all, size_t each, int i)
+{
+	return *(const char *const *)(const void *)((const char *)all + (size_t)i * each);
+}
+
+/* The table a path is looked up in: open addressing, at most half full */
+static bool table(const void *all, size_t each, int n, int **slot, int *count)
 {
 	int i, slots = 16;
 
-	while (slots < ix->n * 2) slots *= 2;
-	ix->slot = malloc((size_t)slots * sizeof *ix->slot);
-	if (!ix->slot) return false;
-	ix->slots = slots;
-	for (i = 0; i < slots; i++) ix->slot[i] = -1;
-	for (i = 0; i < ix->n; i++) {
-		unsigned at = hash_of(ix->songs[i].path) & (unsigned)(slots - 1);
+	while (slots < n * 2) slots *= 2;
+	*slot = malloc((size_t)slots * sizeof **slot);
+	if (!*slot) return false;
+	*count = slots;
+	for (i = 0; i < slots; i++) (*slot)[i] = -1;
+	for (i = 0; i < n; i++) {
+		unsigned at = hash_of(path_at(all, each, i)) & (unsigned)(slots - 1);
 
-		while (ix->slot[at] >= 0) at = (at + 1) & (unsigned)(slots - 1);
-		ix->slot[at] = i;
+		while ((*slot)[at] >= 0) at = (at + 1) & (unsigned)(slots - 1);
+		(*slot)[at] = i;
 	}
 	return true;
+}
+
+static int look_up(const void *all, size_t each, const int *slot, int slots, const char *path)
+{
+	unsigned at;
+
+	if (!slots || !path) return -1;
+	at = hash_of(path) & (unsigned)(slots - 1);
+	while (slot[at] >= 0) {
+		if (!strcmp(path_at(all, each, slot[at]), path)) return slot[at];
+		at = (at + 1) & (unsigned)(slots - 1);
+	}
+	return -1;
 }
 
 bool mi_load(const char *file, mi_index *out)
@@ -248,7 +274,7 @@ bool mi_load(const char *file, mi_index *out)
 	}
 	/* What is left after the last whole line is a file cut short */
 	if (at != end) goto bad;
-	if (!table(out)) goto bad;
+	if (!table(out->songs, sizeof *out->songs, out->n, &out->slot, &out->slots)) goto bad;
 	return true;
 bad:
 	mi_free(out);
@@ -265,13 +291,148 @@ void mi_free(mi_index *ix)
 
 const mi_song *mi_find(const mi_index *ix, const char *path)
 {
-	unsigned at;
+	int i = ix ? look_up(ix->songs, sizeof *ix->songs, ix->slot, ix->slots, path) : -1;
 
-	if (!ix || !ix->slots || !path) return NULL;
-	at = hash_of(path) & (unsigned)(ix->slots - 1);
-	while (ix->slot[at] >= 0) {
-		if (!strcmp(ix->songs[ix->slot[at]].path, path)) return &ix->songs[ix->slot[at]];
-		at = (at + 1) & (unsigned)(ix->slots - 1);
+	return i >= 0 ? &ix->songs[i] : NULL;
+}
+
+/* ---------- the videos' ---------- */
+
+bool mi_videos_write(const char *file, const mi_video *videos, int n)
+{
+	FILE *f = atomic_open(file, 0644);
+	int i;
+
+	if (!f) return false;
+	fputs(MI_VIDEOS_MAGIC "\n", f);
+	for (i = 0; i < n; i++) {
+		const mi_video *v = &videos[i];
+
+		fputs("video\t", f);
+		put_text(f, v->path);
+		fprintf(f, "\t%lld\t%lld\t%d\t%d\t%d\t%d\t", v->size > 0 ? v->size : 0, v->mtime > 0 ? v->mtime : 0,
+		        known(v->ms, MI_MS_MAX), known(v->w, MI_SIDE_MAX), known(v->h, MI_SIDE_MAX),
+		        known(v->fps_milli, MI_FPS_MAX));
+		put_text(f, v->codec);
+		fputc('\t', f);
+		put_text(f, v->sound);
+		fputc('\t', f);
+		put_text(f, v->subs);
+		fputc('\n', f);
 	}
-	return NULL;
+	if (ferror(f)) {
+		atomic_abort(f, file);
+		return false;
+	}
+	return atomic_commit(f, file);
+}
+
+bool mi_videos_load(const char *file, mi_videos *out)
+{
+	char *at, *end, *line, *s, *w;
+	long size = 0;
+	int cap = 0;
+
+	memset(out, 0, sizeof *out);
+	if (!file || !(out->buf = read_all(file, &size))) return false;
+	at = out->buf;
+	end = out->buf + size;
+	line = next_line(&at, end);
+	if (!line || strcmp(line, MI_VIDEOS_MAGIC)) goto bad;
+	while ((s = line = next_line(&at, end))) {
+		mi_video *v;
+
+		if (!(w = field(&s)) || strcmp(w, "video")) goto bad;
+		if (out->n == cap) {
+			int more = cap ? cap * 2 : 64;
+			mi_video *bigger;
+
+			if (more > MI_SONGS || !(bigger = realloc(out->videos, (size_t)more * sizeof *bigger))) goto bad;
+			out->videos = bigger;
+			cap = more;
+		}
+		v = &out->videos[out->n];
+		memset(v, 0, sizeof *v);
+		if (!(v->path = field(&s)) || !v->path[0] ||
+		    !number(&s, (long long)1 << 62, &v->size) || !number(&s, (long long)1 << 62, &v->mtime) ||
+		    !small(&s, MI_MS_MAX, &v->ms) || !small(&s, MI_SIDE_MAX, &v->w) || !small(&s, MI_SIDE_MAX, &v->h) ||
+		    !small(&s, MI_FPS_MAX, &v->fps_milli) || !(v->codec = field(&s)) || !(v->sound = field(&s)) ||
+		    !(v->subs = field(&s)) || s)
+			goto bad;
+		out->n++;
+	}
+	if (at != end) goto bad;
+	if (!table(out->videos, sizeof *out->videos, out->n, &out->slot, &out->slots)) goto bad;
+	return true;
+bad:
+	mi_videos_free(out);
+	return false;
+}
+
+void mi_videos_free(mi_videos *ix)
+{
+	free(ix->videos);
+	free(ix->slot);
+	free(ix->buf);
+	memset(ix, 0, sizeof *ix);
+}
+
+const mi_video *mi_video_find(const mi_videos *ix, const char *path)
+{
+	int i = ix ? look_up(ix->videos, sizeof *ix->videos, ix->slot, ix->slots, path) : -1;
+
+	return i >= 0 ? &ix->videos[i] : NULL;
+}
+
+/* A track is "<stream><US>t or p<US>language<US>title<RS>", ASCII's own unit
+ * and record separators, which are in no name */
+static void put_plain(char *out, size_t n, const char *s)
+{
+	size_t k = 0;
+
+	for (; *s && k + 1 < n; s++)
+		if ((unsigned char)*s >= 0x20) out[k++] = *s;
+	/* No half of a letter at the end */
+	while (k && *s && ((unsigned char)*s & 0xc0) == 0x80 && ((unsigned char)out[k - 1] & 0x80)) {
+		const bool lead = ((unsigned char)out[--k] & 0xc0) == 0xc0;
+
+		if (lead) break;
+	}
+	out[k] = '\0';
+}
+
+bool mi_track_put(char *list, size_t n, const mi_track *t)
+{
+	const size_t have = strlen(list);
+	char lang[sizeof t->lang], title[sizeof t->title];
+
+	put_plain(lang, sizeof lang, t->lang);
+	put_plain(title, sizeof title, t->title);
+	if (snprintf(list + have, n - have, "%d\x1f%c\x1f%s\x1f%s\x1e", t->stream, t->text ? 't' : 'p', lang, title) <
+	    (int)(n - have))
+		return true;
+	list[have] = '\0';
+	return false;
+}
+
+bool mi_track_at(const char *list, int i, mi_track *out)
+{
+	const char *end, *a, *b, *c;
+
+	memset(out, 0, sizeof *out);
+	while (list && (end = strchr(list, '\x1e'))) {
+		if (i-- == 0) {
+			if (!(a = memchr(list, '\x1f', (size_t)(end - list))) ||
+			    !(b = memchr(a + 1, '\x1f', (size_t)(end - a - 1))) ||
+			    !(c = memchr(b + 1, '\x1f', (size_t)(end - b - 1))))
+				return false;
+			out->stream = atoi(list);
+			out->text = a[1] == 't';
+			snprintf(out->lang, sizeof out->lang, "%.*s", (int)(c - b - 1), b + 1);
+			snprintf(out->title, sizeof out->title, "%.*s", (int)(end - c - 1), c + 1);
+			return true;
+		}
+		list = end + 1;
+	}
+	return false;
 }

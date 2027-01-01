@@ -12,7 +12,9 @@
  * says the tmpfs's room and a write to / goes to RAM. Every other mount is
  * moved across whole, with what is mounted on it: the card, the second card,
  * /tmp, /run, /dev, /proc, /sys, as they were and with their options (the
- * second card's nodev and nosuid among them). Nothing mounted in here goes
+ * second card's nodev and nosuid among them); on /run's folder with an
+ * iPhone's pairing, where there is one, goes an empty tmpfs
+ * (PORTROOT_HIDDEN). Nothing mounted in here goes
  * back out, so a port's runtime (a squashfs of PortMaster's libs) and its
  * folders bound into $HOME go with the namespace, when its last process
  * ends.
@@ -129,10 +131,15 @@ static int move_one(const char *point, void *ctx)
 }
 
 /* The port's pad (src/portroot.h, portroot_pad): the copy's node where the
- * joypad's is, /dev/null over the copy's own */
+ * joypad's is, /dev/null over the copy's own; and over a USB pad's node, which
+ * may be pulled out by now: the port starts all the same */
 static int bind_pad(const char *real, const char *copy, void *ctx)
 {
 	(void)ctx;
+	if (!copy) {
+		if (mount("/dev/null", real, NULL, MS_BIND, NULL) != 0) fail("/dev/null over", real);
+		return 0;
+	}
 	if (mount(copy, real, NULL, MS_BIND, NULL) != 0) {
 		fail("the port's pad at", real);
 		return 1;
@@ -151,7 +158,7 @@ static int bind_pad(const char *real, const char *copy, void *ctx)
 static int pad_hide(void)
 {
 	const char *spec = getenv(PORTPAD_ENV);
-	char was[256];
+	char was[1024];
 	int r;
 
 	if (!spec) return 0;
@@ -165,6 +172,19 @@ static int pad_hide(void)
 	}
 	if (r < 0) return 1;
 	fprintf(stderr, "portroot: the port reads portkeys's copy of the joypad (%s)\n", was);
+	return 0;
+}
+
+/* An empty folder over the system's, where it has one: the image makes it
+ * only once an iPhone was paired, and nothing pairs one while a port runs
+ * (the launcher does, and it is not running then) */
+static int hide(const char *path, const char *shown)
+{
+	struct stat st;
+
+	if (stat(path, &st) != 0) return errno == ENOENT ? 0 : fail("reading", shown);
+	if (mount("tmpfs", path, "tmpfs", MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC, "size=4k,mode=0700") != 0)
+		return fail("hiding", shown);
 	return 0;
 }
 
@@ -245,6 +265,7 @@ int main(int argc, char **argv)
 		errno = EINVAL;
 		return fail("reading", MOUNTINFO);
 	}
+	if (hide(NEW PORTROOT_HIDDEN, PORTROOT_HIDDEN) != 0) return 1;
 	if (umount2(OLD, MNT_DETACH) != 0) return fail("letting go of the old root", NULL);
 	/* Into the overlay; the tmpfs, on top of it after pivot_root, let go
 	 * (the overlay keeps its upper folder) */

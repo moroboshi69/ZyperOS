@@ -36,16 +36,20 @@
 void meshd_init(const char *name, bool (*has)(const char *part));
 
 /* Every pass out of a game. Of the facts, only the ones from outside are
- * read: network, charging, hot, battery, lan_ip (meshd_lan_ip) and
- * starting. True when what the row or the page say changed. A sign-in, the
- * page and the switch do not wait for the launcher's start. */
+ * read: network, charging, hot, battery, lan_ip (meshd_lan_ip), range_taken
+ * (meshd_range_taken) and starting. True when what the row or the page say
+ * changed. */
 bool meshd_tick(const mesh_facts *f, unsigned now_ms);
 /* This handheld's own address on the way out to the internet, 0 for none */
 uint32_t meshd_lan_ip(void);
+/* A network here, the Wi-Fi's or a phone's on the cable, whichever of them
+ * leads to the internet, has the private network's own range */
+bool meshd_range_taken(void);
 
 /* The services this image has, up to max */
 int meshd_services(const mesh_service **out, int max);
-/* The one signed in to, NULL for none */
+/* The one signed in to, or that has just signed this handheld out
+ * (meshd_status says why); NULL for none */
 const mesh_service *meshd_service(void);
 
 bool meshd_signed_in(void);
@@ -60,11 +64,19 @@ mesh_mark meshd_mark(void);
 /* The program's pid while there is one, 0 for none */
 long meshd_pid(void);
 
-/* Sign in to a service with a token, one meshrule_token made whole; NULL is
- * the one signed in to, or the first there is */
-void meshd_sign_in(const mesh_service *svc, const char *token);
+/* Sign in to a service with a token its own `token` made whole, or by a link
+ * for a phone (NULL): the status has it in a moment. `server` is the player's
+ * own, one meshrule_server made whole, or "". */
+void meshd_sign_in(const mesh_service *svc, const char *token, const char *server);
+/* Stop a sign-in: what was on the card before it stays, and with nothing
+ * there this is a sign-out */
+void meshd_cancel(void);
 /* Off and on again, still signed in */
 void meshd_set_on(bool on);
+/* Something the player opened wants the network now: its program does not wait
+ * for the launcher's start to be over (mesh_facts.starting). A sign-in, the
+ * network's own page and its switch say so by themselves. From any thread. */
+void meshd_need(void);
 /* The device list, asked for now; and that with a new start, if it ended by
  * itself */
 void meshd_refresh(void);
@@ -82,6 +94,10 @@ void meshd_quit(void);
 /* What is sent to host, an address, goes over the private network now
  * (meshrule_carries) */
 bool mesh_carries(const char *host);
+/* The device that a typed name is (meshrule_device) */
+mesh_found mesh_device_named(const char *name, char *addr, size_t n, bool *online);
+/* What the devices' names end in on the network signed in to; "" for none */
+void mesh_name_end(char *out, size_t n);
 /* Which network carries it: every one of them gives out the same addresses, so
  * an address alone can be another device after a sign-in elsewhere. A random
  * word of 32 letters and digits, made when a sign-in is up and new for each,
@@ -96,8 +112,9 @@ void meshd_note_closed(int fd, const char *peer, unsigned open_ms);
 /* A shot's or a check's made-up network, nothing run and nothing asked */
 void meshd_shot(const mesh_service *svc, mesh_run run, const mesh_status *st);
 
-/* What a log pack must never say: every name and address in s, up to max.
+/* What a log pack must never say: every name, account, address and link in s, up to max.
  * They point into s. */
+#define MESH_PRIVATE (5 + 2 * MESH_DEVICES)
 int meshd_private(const mesh_status *s, const char **out, int max);
 
 #endif

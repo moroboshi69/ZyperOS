@@ -228,11 +228,17 @@ const char *card2_twin_folder(const char *sys_roms, const char *home, const char
  * that name would take a game off the shelf */
 bool card2_game_twice(const system_cfg *s, const char *sys_roms, const char *root,
                       const char *folder, const char *file);
+/* The same on either card: whether a rename of the game in `folder` onto
+ * `file` would put a second game of that launch path on the shelf, which keeps
+ * one game's rows for both */
+bool card2_game_taken(const system_cfg *s, const char *sys_roms, const char *root,
+                      const char *folder, const char *file);
 
 /* cardslot's state as the launcher last read it (src/card2.h), followed in
  * one place: card2_follow takes card2_changed's news and reads the file
  * again when it moved, true then. Every loop that follows the card calls it
- * (the shelf's, Storage's): card2_changed's news are taken once, by
+ * (the shelf's, Storage's), and the top bar's mark on every other page
+ * (card2_shelf_busy): card2_changed's news are taken once, by
  * whichever asks first, so none calls card2_changed itself. card2_gen
  * counts the reads that changed what it says, so a part can tell it moved
  * while another loop ran. */

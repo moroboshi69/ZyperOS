@@ -14,7 +14,8 @@
  * launcher, Diatom and what init starts see the image's own root, as before.
  * What a port writes in / is in RAM and goes when it ends; the card, /tmp,
  * /dev, /proc, /sys, /run and every other mount are the same mounts, moved
- * across, their options as they were. */
+ * across, their options as they were, but for one folder of /run
+ * (PORTROOT_HIDDEN). */
 #ifndef PORTROOT_H
 #define PORTROOT_H
 
@@ -26,6 +27,14 @@
  * the room statvfs("/") says and the most a port can put there, not what it
  * costs; a port that writes nothing in / takes a few pages. */
 #define PORTROOT_TMPFS_SIZE "256m"
+
+/* The folder of /run a port finds empty: an iPhone's pairing (src/device/
+ * usbhost.c), a key that opens more of the iPhone than its internet, which
+ * no game needs. An empty tmpfs that takes no writes is on it in the port's
+ * mount namespace alone. This keeps a port's files and backups from picking
+ * the key up; it is no wall against a program that looks for it, as a port
+ * runs as root and root can reach the system's own mounts. */
+#define PORTROOT_HIDDEN "/run/iphone"
 
 /* One line of /proc/self/mountinfo: the mount's id, its parent's and its
  * mount point, the kernel's octal escapes in it turned back (\040 a space,
@@ -58,9 +67,14 @@ bool portroot_has_overlay(const char *filesystems);
  * /dev/null over the copy's own, so it finds one pad, not two. Each pair to
  * fn, which returns 0 to go on. How many; PORTROOT_BADLINE for text that is
  * not such pairs (and fn called for none of them), PORTROOT_STOPPED where
- * fn stopped it. NULL or "" is none. */
+ * fn stopped it. NULL or "" is none.
+ *
+ * And "-NODE" for a USB pad's node that the copy plays for: /dev/null over it,
+ * so the port does not choose it, silent as it is while portkeys holds it. To
+ * fn with `copy` NULL; not counted. */
 #define PORTROOT_PAD_DIR "/dev/input/"
 #define PORTROOT_PAD_MAX 4
+#define PORTROOT_HIDE_MAX 16
 int portroot_pad(const char *spec, int (*fn)(const char *real, const char *copy, void *ctx), void *ctx);
 
 #endif

@@ -135,7 +135,7 @@ EOF
 	# chip's firmware). INSMOD_FAIL names one that does not, as the Smart
 	# Pro's driver said when its chip did not answer. With INSMOD_HOLD=N the
 	# last one is still loading until the lock has been asked for N times
-	# (10 s at most, when finish ends the job)
+	# (10 s at most, when finish ends the job), and notes whose lock it is then
 	cat > "$T/bin/insmod" << EOF
 #!/bin/sh
 sleep 0.1
@@ -145,6 +145,7 @@ if [ -n "\${INSMOD_HOLD:-}" ] && [ "\${1##*/}" = xr829_wlan.ko ]; then
 		sleep 0.1
 		i=\$((i + 1))
 	done
+	cat "$T/run/wpa_supplicant.lock" > "$T/held" 2> /dev/null
 fi
 if [ "\${1##*/}" = "\${INSMOD_FAIL:-}.ko" ]; then
 	echo "insmod: can't insert '\$1': Connection timed out" >&2
@@ -225,9 +226,9 @@ EOF
 	PIDF=$T/run/wpa_supplicant.pid
 }
 
-svc() { sh "$SCRIPT" "$@" > /dev/null 2>&1; }
+svc() { ${WIFI_SH:-sh} "$SCRIPT" "$@" > /dev/null 2>&1; }
 # The script's standard error, which its callers put in the log, in said
-svc_said() { sh "$SCRIPT" "$@" 2> "$T/said" > /dev/null; }
+svc_said() { ${WIFI_SH:-sh} "$SCRIPT" "$@" 2> "$T/said" > /dev/null; }
 said() { grep -qxF -- "$1" "$T/said"; }
 tries() { grep -c . "$T/tries"; }
 did() { grep -qx "$1" "$T/actions"; }
@@ -271,6 +272,9 @@ finish() {
 	wait "$guard" 2> /dev/null
 }
 
+# What the launcher reads (src/wifinow.h)
+word() { cat "$T/run/wpa_supplicant.lock" 2> /dev/null; }
+
 # What every script does; $1 is px2 or brick
 common() {
 	svc start &
@@ -278,8 +282,8 @@ common() {
 	named && [ $st1 -eq 0 ] && [ "$(tries)" -eq 1 ] &&
 		ok "start: one supplicant, its PID file names it" ||
 		bad "start: status $st1, $(tries) supplicant(s) started, PID file '$(cat "$PIDF" 2> /dev/null)'"
-	if [ "$1" = brick ]; then
-		did "insmod xr829_wlan.ko" && did "ifconfig wlan0 up" && grep -qx "wlan0 start" "$T/dhcp.log" &&
+	if [ "$1" != px2 ]; then
+		did "insmod $LAST.ko.*" && did "ifconfig wlan0 up" && grep -qx "wlan0 start" "$T/dhcp.log" &&
 			ok "start: the chip's modules in, wlan0 up, the DHCP client's owner beside it" ||
 			bad "start: '$(tr '\n' ',' < "$T/actions")', wifi-dhcp '$(cat "$T/dhcp.log")'"
 	else
@@ -288,6 +292,8 @@ common() {
 			ok "start: wlan0 up, the DHCP client's owner and the watcher beside it" ||
 			bad "start: '$(tr '\n' ',' < "$T/actions")', wifi-dhcp '$(cat "$T/dhcp.log")'"
 	fi
+
+	[ "$(word)" = up ] && ok "start: its lock's file says up" || bad "start: its lock's file says '$(word)'"
 
 	svc start &
 	finish $!
@@ -306,8 +312,9 @@ common() {
 	gone && [ ! -e "$PIDF" ] && grep -qx "wlan0 stop" "$T/dhcp.log" && did "ifconfig wlan0 down" &&
 		ok "stop: the supplicant ended, its PID file gone, the DHCP client's owner ended, wlan0 down" ||
 		bad "stop: supplicant $([ -d "$T/sock" ] && echo running || echo ended), PID file $([ -e "$PIDF" ] && echo kept || echo gone)"
-	if [ "$1" = brick ]; then
-		did "rmmod xr829_wlan" && ok "stop: the chip's module out (its power with it)" ||
+	[ "$(word)" = down ] && ok "stop: its lock's file says down" || bad "stop: its lock's file says '$(word)'"
+	if [ "$1" != px2 ]; then
+		did "rmmod $LAST" && ok "stop: the chip's module out (its power with it)" ||
 			bad "stop: the chip's module left in"
 	fi
 
@@ -327,6 +334,63 @@ common() {
 	finish $!
 	gone && ok "a stop after two starts at once ends the supplicant" ||
 		bad "a stop after two starts at once left the supplicant running: nothing can stop it"
+
+	# A start that fails: wlan0 does not come up, as with the adapter pulled
+	mv "$T/bin/ifconfig" "$T/bin/ifconfig.good"
+	printf '#!/bin/sh\nexit 1\n' > "$T/bin/ifconfig"
+	chmod +x "$T/bin/ifconfig"
+	svc start &
+	finish $!
+	[ $st1 -ne 0 ] && [ "$(word)" = failed ] && ok "a start that fails: a status, and the word" ||
+		bad "a start that fails: status $st1, its lock's file says '$(word)'"
+	mv "$T/bin/ifconfig.good" "$T/bin/ifconfig"
+	svc stop
+
+	# A step that hangs: its bound, and a failure
+	hangs wpa_supplicant
+	hung start wpa_supplicant failed
+	works wpa_supplicant
+	svc start &
+	finish $!
+	[ $st1 -eq 0 ] && [ "$(word)" = up ] && ok "and the next start works" ||
+		bad "the start after one that hung: status $st1, its lock's file says '$(word)'"
+	if [ "$1" = px2 ]; then h=ifconfig; else h=rmmod; fi
+	hangs $h
+	hung stop $h kept
+	works $h
+	svc stop
+	[ "$(word)" = down ] && ok "and the next stop works" || bad "the stop after one that hung: '$(word)'"
+	mkdir -p "$T/run/wpa_supplicant"
+	: > "$T/run/wpa_supplicant/wlan0"
+	svc stop
+	[ "$(word)" = kept ] && ok "a stop with a supplicant still there: kept, never down" ||
+		bad "a stop with a supplicant still there: its lock's file says '$(word)'"
+	rm -rf "$T/run/wpa_supplicant"
+}
+
+# The stand-in $1 hangs as one stuck in the kernel does: killed, something
+# with all that it was given is still there
+hangs() {
+	mv "$T/bin/$1" "$T/bin/$1.good"
+	cat > "$T/bin/$1" << EOF
+#!/bin/sh
+trap '' TERM
+( trap '' TERM; exec sleep 60 ) &
+echo \$! >> "$T/procs"
+wait
+EOF
+	chmod +x "$T/bin/$1"
+}
+works() { mv "$T/bin/$1.good" "$T/bin/$1"; }
+
+# $1 with $2 hanging ends by itself, its standard error (read to its end, as
+# launch.sh does) says so, and the lock's file says $3
+hung() {
+	( WIFI_STEP_S=1 ${WIFI_SH:-sh} "$SCRIPT" "$1" 2>&1 > /dev/null | cat > "$T/said" ) &
+	finish $!
+	[ $st1 -eq 0 ] && [ "$(word)" = "$3" ] && grep -q "^wifi: not ended after 1 s: $2 " "$T/said" &&
+		ok "a $1 whose $2 hangs: ended at its bound, said, and the word is $3" ||
+		bad "a $1 whose $2 hangs: status $st1, the word '$(word)', said '$(cat "$T/said")'"
 }
 
 ${CC:-cc} -std=gnu11 -D_GNU_SOURCE -Wall -Wextra -Werror -o "$CABLEID" tools/cableid.c src/cableid.c \
@@ -334,6 +398,7 @@ ${CC:-cc} -std=gnu11 -D_GNU_SOURCE -Wall -Wextra -Werror -o "$CABLEID" tools/cab
 
 echo "wifi start and stop, the Pixel 2's and the R36S's (board/px2 init.d/wpa_supplicant):"
 setup px2 "$ROOT/plastron/buildroot/board/px2/rootfs-overlay/etc/init.d/wpa_supplicant"
+LAST=
 common px2
 # A USB adapter's Wi-Fi in the kernel's log (WIFI_KMSG): coming up, up for
 # WIFI_SETTLE seconds, going down, which crashlog reads after a reset
@@ -381,6 +446,7 @@ unset WIFI_KMSG WIFI_SETTLE
 
 echo "wifi start and stop, the Brick's and the Smart Pro's (board/brick init.d/wpa_supplicant):"
 setup brick "$ROOT/plastron/buildroot/board/brick/rootfs-overlay/etc/init.d/wpa_supplicant"
+LAST=xr829_wlan
 common brick
 # The hotspot's radio, then a stop as it is still loading the modules (the
 # hotspot closed as it opened, or Wi-Fi turned off then): the stop waits,
@@ -396,9 +462,12 @@ export INSMOD_HOLD
 svc radio &
 a=$!
 until_ok grep -q '^insmod ' "$T/actions" || bad "radio loaded no module in 100 looks"
+[ "$(word)" = radio ] && ok "radio at work: its lock's file says radio" || bad "radio at work: '$(word)'"
 svc stop &
 b=$!
 finish $a $b
+held=$(cat "$T/held" 2> /dev/null)
+[ "$held" = radio ] && ok "and still does with a stop waiting" || bad "with a stop waiting: '$held'"
 unset INSMOD_HOLD
 in=$(at "insmod xr829_wlan.ko")
 up=$(at "ifconfig wlan0 up")
@@ -475,7 +544,7 @@ else
 	# and the chip still comes up
 	: > "$T/actions"
 	svc stop
-	WIFI_CABLEID=$T/no-such-helper sh "$SCRIPT" radio > /dev/null 2> "$T/radio.err"
+	WIFI_CABLEID=$T/no-such-helper ${WIFI_SH:-sh} "$SCRIPT" radio > /dev/null 2> "$T/radio.err"
 	st=$?
 	[ $st -eq 0 ] && [ "$(given)" = none ] && did "insmod xr829_wlan.ko" && grep -q 'XR829' "$T/radio.err" &&
 		ok "no helper: no macaddr=, it says so, and the chip comes up" ||
@@ -562,7 +631,7 @@ for how in radio start; do
 		said "wifi: the chip's sdd_xr829.bin is not on the card (closed/$sdd_name)" &&
 		said "wifi: the chip's boot_xr829.bin is whole (its SHA-256 is the system's)" &&
 		said "wifi: the chip's fw_xr829_bt.bin is whole (its SHA-256 is the system's)" &&
-		said "wifi: to put the chip's files back: Update card in the ZyperOS Installer on a computer, or a System Update to a newer system (each checks every file's SHA-256)" &&
+		said "wifi: to put the chip's files back: Update ZyperOS in the ZyperOS Installer on a computer, or a System Update to a newer system (each checks every file's SHA-256)" &&
 		ok "$how, the radio not up: each firmware file whole, damaged (both sums) or missing, and how to put them back" ||
 		bad "$how, the radio not up: the firmware's lines: '$(grep "chip's" "$T/said")'"
 	[ "$(grep -c '^dmesg$' "$T/looks")" -eq 1 ] && [ "$(grep -c '^sha256sum$' "$T/looks")" -eq 3 ] &&
@@ -589,6 +658,11 @@ st=$?
 	ok "a radio whose chip ran its firmware: the kernel lines, no file's bytes read" ||
 	bad "a radio whose chip ran its firmware: status $st, looks '$(tr '\n' ',' < "$T/looks")', said '$(cat "$T/said")'"
 svc stop
+
+echo "wifi start and stop, the Smart Pro S's (board/smartpros init.d/wpa_supplicant):"
+setup smartpros "$ROOT/plastron/buildroot/board/smartpros/rootfs-overlay/etc/init.d/wpa_supplicant"
+LAST=aic8800_fdrv
+common smartpros
 
 if [ $fails -gt 0 ]; then
 	echo "wifi start and stop: $fails check(s) failed"

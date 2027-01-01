@@ -97,15 +97,21 @@ ZYPEROS_MK = BR / "package" / "zyperos" / "zyperos.mk"
 
 GAPS = HERE / "config" / "feature-gaps"
 COMING = HERE / "config" / "feature-coming"
+MEASURED = HERE / "config" / "handheld-facts"
 SITE_DATA = HERE / "site" / "features.json"
 
 YES, PARTLY, NO = "Yes", "Partly", "No"
 HARDWARE, CHOICE = "No (hardware)", "No (by choice)"
-UNBUILT, UNTRIED = "Not built yet", "Not tried yet"
+UNBUILT, UNTRIED, UNREAD = "Not built yet", "Not tried yet", "Not known yet"
 # config/feature-gaps' words for them. untried is on in its image; waiting is
-# off there until somebody has felt or measured it on a real one
+# off there until somebody has felt or measured it on a real one. unread is
+# no feature's word: a fact of the hardware that only a unit can say, with no
+# log pack of one read for it. The handheld runs ZyperOS all the same, so
+# "Not tried yet" would say the wrong thing of it
 GAP_STATES = {"none": HARDWARE, "choice": CHOICE, "unbuilt": UNBUILT, "waiting": UNTRIED, "untried": UNTRIED,
-              "part": PARTLY}
+              "unread": UNREAD, "part": PARTLY}
+# The groups whose rows are facts a unit says of itself (config/handheld-facts): unread is theirs alone
+UNIT_FACTS = {"Hardware and drivers"}
 GAP_WORDS = ", ".join(list(GAP_STATES)[:-1]) + " or " + list(GAP_STATES)[-1]
 
 
@@ -455,6 +461,7 @@ class Image:
             raise SystemExit(f"feature-matrix: {len(found)} flavors say DEVICE={image} "
                              "(plastron/buildroot/board/*/*.flavor)")
         self.board, facts = found[0]
+        self.facts = facts
         self.files = [BR / "configs" / facts["DEFCONFIG"]] + \
             [BR / "board" / f for f in facts.get("FRAGMENTS", "").split()]
         self.config, self.where = {}, {}
@@ -604,7 +611,13 @@ class Handheld:
         if body is None:
             raise SystemExit(f"feature-matrix: no device_profile_{hid} in {rel(self.path)}")
         self.values = values
-        self.said = fields_of(expanded(body, field_macros(text)))
+        # Some boards share part of their initializer in a family header.
+        # Read those fields as well as the ones declared in the profile.
+        macros = {}
+        for header in re.findall(r'^#include "(\w+_family\.h)"', text, re.M):
+            macros.update(field_macros((self.path.parent / header).read_text()))
+        macros.update(field_macros(text))
+        self.said = fields_of(expanded(body, macros))
         self.profiles = profiles
         self.name = self.v("name") or hid
         self.short = self.v("short_name") or self.name
@@ -701,13 +714,23 @@ def site_entries():
 class Cell:
     """why: the reason in one plain sentence, for people who test. how: what
     the tool read, with its file and field, for people who build. gap: its
-    word in config/feature-gaps, None where it has no line"""
+    word in config/feature-gaps, None where it has no line. base and note: a
+    fact's value and the one word after it (whose driver it is), apart, for
+    the site, which says the value as it is and the word in each language"""
     def __init__(self, state, text=None, why=None, gap=None, links=(), how=None):
         self.state, self.text, self.why, self.gap, self.links, self.how = state, text or state, why, gap, links, how
+        self.base, self.note = None, None
 
 
 def yes(text=None):
     return Cell(YES, text)
+
+
+def fact(base, note=None):
+    """Yes with a value, and the one word that says whose it is"""
+    cell = yes(f"{base}, {note}" if note else base)
+    cell.base, cell.note = base, note
+    return cell
 
 
 def partly(text, how, why=None):
@@ -756,6 +779,20 @@ def bluetooth(h):
     return yes() if h.v("bluetooth") else lacks(h, "bluetooth", "no Bluetooth")
 
 
+def quick_settings(h):
+    pages = [name for name, there, field in (("Wi-Fi", has_wifi(h), "tile_switches.wifi"),
+                                             ("Bluetooth", h.v("bluetooth") or h.v("usb_bluetooth"),
+                                              "tile_switches.bluetooth"))
+             if there and not h.v(field)]
+    if not pages:
+        return yes()
+    said = " and ".join(pages)
+    return partly(f"{said} by {'their' if len(pages) > 1 else 'its'} page",
+                  f"its profile's `tile_switches` is off for {said}",
+                  f"A on the {said} tile{'s' if len(pages) > 1 else ''} opens the page with the switch, until the switch "
+                  "has been seen on a real one")
+
+
 def player2(h):
     return yes() if h.v("player2") else lacks(h, "player2", "not built and tried on it")
 
@@ -774,12 +811,26 @@ def sync(h):
     return no(h.img.why_off("BR2_PACKAGE_SYNCTHING", "Syncthing"))
 
 
-def private_network(h):
-    if "meshnet" not in h.img.parts:
-        return no(h.img.why_off("BR2_PACKAGE_ZYPER_MESHNET", "the Meshnet program"))
+def share_games(h):
+    if has_wifi(h) or h.v("link_cable"):
+        return yes()
+    return no("no Wi-Fi, and its port is not a host for another")
+
+
+def private_network(h, part, program):
+    if part not in h.img.parts:
+        return no(h.img.why_off(f"BR2_PACKAGE_ZYPER_{part.upper()}", program))
     if not h.img.kernel_on("TUN"):
         return no("its kernel leaves out the tunnel that the program needs (`CONFIG_TUN`)")
     return yes()
+
+
+def share_screen(h):
+    return yes() if h.helper("DEV_HELPER_ZYSTREAM") else unhelped(h, "DEV_HELPER_ZYSTREAM", "sender for Share Screen")
+
+
+def share_screen_tv(h):
+    return yes() if h.helper("DEV_HELPER_ZYCAST") else unhelped(h, "DEV_HELPER_ZYCAST", "sender to a TV")
 
 
 def everywhere(h):
@@ -795,6 +846,12 @@ def adapter_off(h):
     return no("its kernel has no patch that turns the adapter off at power-off")
 
 
+def bluetooth_adapter(h):
+    if h.v("usb_bluetooth"):
+        return yes()
+    return no("its Wi-Fi is built in, so nothing has been made for an adapter (`usb_bluetooth` in its profile)")
+
+
 def closed_missing(h):
     rows, _ = h.installer
     mine = rows.get(h.id) or rows.get(h.image_id) or {}
@@ -804,6 +861,13 @@ def closed_missing(h):
     if (folder / "closed-missing.bin").exists():
         return yes()
     return no(f"its image's boot screen has no picture for it (`{rel(folder)}/closed-missing.bin`)")
+
+
+def free_games(h):
+    card = BR / "board" / h.img.board / "genimage.cfg"
+    if re.search(r'image\s*=\s*"starter\.squashfs"', card.read_text()):
+        return yes()
+    return no(f"its card's image has no free games in the second system slot (`{rel(card)}`)")
 
 
 def flash_drive(h):
@@ -824,9 +888,19 @@ def phone_net(h):
     return yes()
 
 
+def iphone_net(h):
+    if phone_net(h).state != YES:
+        return phone_net(h)
+    if not h.img.on("BR2_PACKAGE_USBMUXD"):
+        return no(h.img.why_off("BR2_PACKAGE_USBMUXD", "usbmuxd"))
+    if not h.img.kernel_on("USB_IPHETH"):
+        return no("its kernel leaves out the driver of an iPhone's network (`CONFIG_USB_IPHETH`)")
+    return yes()
+
+
 def usb_pads(h):
     if h.img.usb_host() and h.img.kernel_on("USB_HID"):
-        return yes()
+        return yes() if h.v("usb_port.pads") else no("its profile's `usb_port.pads` is off")
     if not h.img.usb_host():
         return no("its port is never a USB host (its board's `etc/default/usbrole`, `ROLE=device`)")
     return no("its kernel leaves out USB keyboards and pads (`CONFIG_USB_HID`)")
@@ -914,16 +988,41 @@ def cable_files(h):
 
 
 def port_rumble(h):
-    """A port asks the pad it reads, so the motor has to be the pad's"""
+    """A port asks the pad it reads: portkeys' copy of the joypad, which has
+    any motor ZyperOS itself runs (tools/pkcopy.c)"""
     if not h.helper("DEV_HELPER_PORTS"):
         return unhelped(h, "DEV_HELPER_PORTS", "PortMaster")
     if not h.v("rumble") and not added_motor(h):
         return no("its profile's `rumble` is off")
-    return yes() if h.img.kernel_adds("has_rumble") else no("its pad's driver has no force feedback")
+    return yes()
 
 
 # The systems whose games it records, a field that comes with the recorder
 REC = [f for f in profile_fields() if f in ("rec_systems", "rec_measured")]
+# What `rec_measured` can say, REC_GAMES and REC_SCREEN, each its bit
+REC_BITS = {m.group(1): int(m.group(2)) for m in
+            re.finditer(r"^#define (REC_\w+)\s+(\d+)u$", (ROOT / "src/device/profile.h").read_text(), re.M)}
+
+
+def rec_measured(h, what):
+    return "rec_measured" not in REC or bool(h.v("rec_measured") & REC_BITS[what])
+
+
+def everywhere(h):
+    return yes()
+
+
+def by_wifi(h):
+    return yes() if has_wifi(h) else lacks(h, "wifi", "no Wi-Fi")
+
+
+def whole_screen(h):
+    if not h.helper("DEV_HELPER_ZYCAP"):
+        return unhelped(h, "DEV_HELPER_ZYCAP", "whole-screen recorder")
+    if not rec_measured(h, "REC_SCREEN"):
+        return no("it is in its image, and on in test versions alone: its profile's `rec_measured` has no `REC_SCREEN`, so "
+                  "nobody measured what it costs a game on it")
+    return yes()
 
 
 def recording(h):
@@ -933,10 +1032,19 @@ def recording(h):
         return no("no recorder in this tree: the profile has no `rec_systems`")
     if not h.v("rec_systems"):
         return no("its profile has no `rec_systems`")
-    if "rec_measured" in REC and not h.v("rec_measured"):
-        return no("its list of systems is the test one, on in test versions alone: its profile's `rec_measured` is 0, so "
-                  "nobody measured a recording on it")
+    if not rec_measured(h, "REC_GAMES"):
+        return no("its list of systems is the test one, on in test versions alone: its profile's `rec_measured` has no "
+                  "`REC_GAMES`, so nobody measured a game's recording on it")
     return yes()
+
+
+def board_ids(profile):
+    """Installer board IDs assigned to a profile in config/family-boards."""
+    family = ROOT / "config/family-boards"
+    if not family.is_file():
+        return set()
+    return {board for line in family.read_text().splitlines()
+            if line.split()[:1] == [profile] for board in line.split()[1:]}
 
 
 def added_motor(h):
@@ -945,6 +1053,13 @@ def added_motor(h):
     no handheld of their own and are no clone's (installer/src-tauri/src/r36s.rs,
     motor_fits)"""
     boards = json.loads(INSTALLER_DATA.read_text()).get(h.image_id, {})
+    # A family row can have a longer name than the handheld, or several
+    # boards. Use their IDs and motor_fits' three conditions. Older release
+    # trees without this table use the original name match below.
+    ids = board_ids(h.id) if boards.get("motor") else set()
+    if ids:
+        return any(b["id"] in ids and not (b.get("clone") or b.get("parts") or b.get("handheld"))
+                   for b in boards.get("boards", ()))
     clone = any(b.get("clone") and b["name"] == h.v("name") for b in boards.get("boards", ()))
     return bool(boards.get("motor")) and h.id not in boards.get("handhelds", ()) and not clone
 
@@ -1011,6 +1126,16 @@ def boost(h):
     return yes(f"{full} cells")
 
 
+def speaker_tune(h):
+    f = HERE / "res" / "speaker" / f"{h.id}.tune"
+    if not f.exists():
+        return no(f"no `{rel(f)}`")
+    unread = jack(h)
+    if unread.state == NO:
+        return partly("Headphones too", unread.how)
+    return yes()
+
+
 def equalizer(h):
     if h.img.on("BR2_PACKAGE_ZYPEROS_EQ"):
         return yes()
@@ -1057,6 +1182,32 @@ def light_color(h):
 
 def watchdog(h):
     return yes() if h.img.on("BR2_PACKAGE_HWDOG") else no(h.img.why_off("BR2_PACKAGE_HWDOG", "hwdog"))
+
+
+def lz4_kernel(h):
+    """The kernel's file in the image is the compressed one: the form its
+    flavor adds beside the plain one, or the only one it has"""
+    if h.img.facts.get("SYSTEM_BOOT_LZ4") or "Image.lz4" in h.img.facts.get("SYSTEM_BOOT", "").split():
+        return yes()
+    return no("its flavor names no compressed kernel (`SYSTEM_BOOT_LZ4`)")
+
+
+def fast_start(h):
+    if h.img.on("BR2_PACKAGE_ZYSTART"):
+        return yes()
+    return no(h.img.why_off("BR2_PACKAGE_ZYSTART", "zystart"))
+
+
+def quick_loader(h):
+    """The switch asks the chip and its memory, never the board's name"""
+    if not h.img.on("BR2_PACKAGE_QUICKLOAD"):
+        return no(h.img.why_off("BR2_PACKAGE_QUICKLOAD", "quickload"))
+    text = (ROOT / "plastron/buildroot/package/quickload/src/quickload.sh").read_text()
+    boards = re.search(r'BOARDS="([^"]*)"', text).group(1)
+    asks = "quickload asks the chip for an RK3326 with DDR3 (`chip`), and its line `BOARDS` "
+    if boards != "all":
+        return partly("On the boards seen with it", asks + "names " + ", ".join(boards.split()))
+    return partly("With DDR3 memory", asks + "has all")
 
 
 def turn_on(h):
@@ -1122,6 +1273,59 @@ def ports32(h):
     return no(h.img.why_off("BR2_PACKAGE_LIB32", "the 32-bit libraries"))
 
 
+def apps_open(h):
+    """Whether its card's start script opens every app in a release (APPS_OPEN=1)"""
+    text = (ROOT / "sd" / h.image_id / "device.sh").read_text()
+    return re.findall(r"^APPS_OPEN=(\S*)", text, re.M) == ["1"]
+
+
+def apps(h, helper="DEV_HELPER_APPS"):
+    """What launch.sh's apps_open asks of a release"""
+    on, words = h.img.sh("HAS_APPS")
+    if not on:
+        return no(f"`HAS_APPS=0` in `sd/{h.image_id}/device.sh`" + (f": {words}" if words else ""))
+    if not h.helper(helper):
+        return unhelped(h, helper, "app store" if helper == "DEV_HELPER_STORE" else "tools for apps")
+    if not apps_open(h):
+        return no(f"it is not open in a release yet (`APPS_OPEN` in `sd/{h.image_id}/device.sh`)")
+    return yes()
+
+
+def app_video(h):
+    if not h.v("video"):
+        return no("its profile's `video` is empty until it is measured with `tools/zyvideo-bench.c`")
+    return apps(h)
+
+
+def java_states(h):
+    if h.img.on("BR2_PACKAGE_ZYPEROS_CRIU"):
+        return yes()
+    return no(h.img.why_off("BR2_PACKAGE_ZYPEROS_CRIU", "CRIU"))
+
+
+def port_states(h):
+    if not h.helper("DEV_HELPER_PORTS"):
+        return unhelped(h, "DEV_HELPER_PORTS", "PortMaster")
+    if not h.img.on("BR2_PACKAGE_ZYPEROS_CRIU"):
+        return no(h.img.why_off("BR2_PACKAGE_ZYPEROS_CRIU", "CRIU"))
+    if not h.img.on("BR2_PACKAGE_SDL2_STATES"):
+        return no(h.img.why_off("BR2_PACKAGE_SDL2_STATES", "the SDL2 that lets go of the display"))
+    names = [s for s in (ROOT / "sd/zyperos/portstates.txt").read_text().splitlines() if s and s[0] != "#"]
+    if not names:
+        return no("no port is on `sd/zyperos/portstates.txt` yet")
+    return partly(f"{len(names)} port{'s' if len(names) > 1 else ''}", "the ports on `sd/zyperos/portstates.txt`")
+
+
+def port_vulkan(h):
+    if not h.helper("DEV_HELPER_PORTS"):
+        return unhelped(h, "DEV_HELPER_PORTS", "PortMaster")
+    if not h.img.on("BR2_PACKAGE_FNA3D"):
+        return no(h.img.why_off("BR2_PACKAGE_FNA3D", "ZyperOS's FNA3D"))
+    if not h.img.on("BR2_PACKAGE_MESA3D_VULKAN"):
+        return no(h.img.why_off("BR2_PACKAGE_MESA3D_VULKAN", "the second Mesa, for ports that are not made with FNA"))
+    return yes()
+
+
 def desktop_gl(h):
     if not h.helper("DEV_HELPER_PORTS"):
         return unhelped(h, "DEV_HELPER_PORTS", "PortMaster")
@@ -1140,6 +1344,10 @@ def update(h):
     if h.helper("DEV_HELPER_UPDATE"):
         return yes()
     return no(f"its image's build (`src/device/{h.image_id}_build.c`) carries no `DEV_HELPER_UPDATE`")
+
+
+def board_tests(h):
+    return yes() if h.helper("DEV_HELPER_TESTS") else unhelped(h, "DEV_HELPER_TESTS", "program for Board Tests")
 
 
 def gpio(h):
@@ -1261,6 +1469,202 @@ def ends(*tails):
 # line's parts ("part:"). `needs` is [(said, has, why)]: a handheld whose
 # profile says `said` (None: every handheld) and whose image fails `has`
 # contradicts itself.
+# ---- hardware and drivers ---------------------------------------------------
+
+# A flavor's SOC, as its handheld's page names the chip
+CHIPS = {"rk3326": "Rockchip RK3326", "a133": "Allwinner A133", "a523": "Allwinner A523",
+         "h616": "Allwinner H700"}
+# The GPU's driver, by the package of plastron that an image carries: what it
+# is called, whose it is (open, or the chip maker's own, which comes as
+# programs with no source), and the GPU where the package is for one alone
+GPU_DRIVERS = [
+    ("MESA3D_PX2", "mesa3d-px2", "Mesa {driver}", "open", None),
+    ("PVR_GE8300", "pvr-ge8300", "PowerVR", "the maker's", "PowerVR GE8300"),
+    ("MALI_G57", "mali-g57", "Mali", "the maker's", "Mali-G57"),
+]
+FACT_AT = re.compile(r"board/\d+$|log \d{4}-\d\d-\d\d, (ZyperOS|Linux) [\w.-]+$|read \d{4}-\d\d-\d\d, (ZyperOS|Linux) [\w.-]+$|"
+                     r"docs/devices/\w+\.md$")
+FACT_KINDS = {"memory": r"\d+", "memory.clone": r"\d+", "gpu": r"[\w -]+", "gles": r"\d\.\d"}
+# A fact that a handheld has a line for each time it was seen
+FACT_MANY = {"memory.clone"}
+_measured = []
+
+
+def measured():
+    """({(handheld, fact): (value, where its log is)}, what is wrong with
+    config/handheld-facts): what a unit said of itself in a log pack"""
+    if not _measured:
+        out, bad = {}, []
+        ids = [hid for hid, _ in handhelds.rows()]
+        for n, line in enumerate(MEASURED.read_text().splitlines() if MEASURED.exists() else [], 1):
+            if not line.strip() or line.startswith("#"):
+                continue
+            parts, where = [x.strip() for x in line.split("|")], f"{rel(MEASURED)}:{n}"
+            if len(parts) != 4 or parts[0] not in ids or parts[1] not in FACT_KINDS:
+                bad.append(f"{where} is no `handheld | {', '.join(FACT_KINDS)} | value | where its log is`, with a "
+                           "handheld of config/handhelds")
+            elif not re.fullmatch(FACT_KINDS[parts[1]], parts[2]):
+                bad.append(f"{where}: {parts[2]} is no value of {parts[1]}")
+            elif not FACT_AT.match(parts[3]):
+                bad.append(f"{where}: its log is a Board item's, as `board/243`, or `log 2026-12-14, ZyperOS 1.1.2`: "
+                           "the pack's day and version, never who sent it; `read` in place of `log` for a handheld "
+                           "asked itself, or the page of docs/devices that says it")
+            elif parts[1] in FACT_MANY:
+                out.setdefault((parts[0], parts[1]), []).append((parts[2], parts[3]))
+            elif (parts[0], parts[1]) in out:
+                bad.append(f"{where} says {parts[0]}'s {parts[1]} again")
+            else:
+                out[(parts[0], parts[1])] = (parts[2], parts[3])
+        _measured.append((out, bad))
+    return _measured[0]
+
+
+def log_of(at):
+    return (f"Board item {at[6:]}" if at.startswith("board/") else f"`{at}`" if at.startswith("docs/") else
+            f"read from one on {at[5:]}" if at.startswith("read ") else f"a log pack of {at[4:]}")
+
+
+def unit_said(h, fact, own=False):
+    """(value, how the table knows) of a fact a unit said: its own log's, or,
+    for what the image decides, the log of the handheld whose image it runs"""
+    facts = measured()[0]
+    if (h.id, fact) in facts:
+        value, at = facts[(h.id, fact)]
+        return value, f"{'from our own page of it, not read from a unit' if at.startswith('docs/') else 'a unit said it'} ({log_of(at)})"
+    if not own and h.carried and (h.image_id, fact) in facts:
+        value, at = facts[(h.image_id, fact)]
+        other = h.profiles.get(h.image_id)
+        return value, (f"its image is the {other.short if other else h.image_id}'s, and a unit of that one said it "
+                       f"({log_of(at)}); no log of its own yet")
+    return None, None
+
+
+def unsaid(what):
+    """No in the table's own terms, which config/feature-gaps' `unread` turns into Not known yet"""
+    return no(f"no line of `{rel(MEASURED)}` says {what}: no log pack of one was read for it")
+
+
+def package_version(package):
+    """A plastron package's version, from its .mk; None where the tree read has no such package"""
+    path = BR / "package" / package / f"{package}.mk"
+    m = re.search(r"^%s_VERSION = (\S+)" % package.upper().replace("-", "_"), path.read_text(), re.M) if path.exists() else None
+    return m.group(1) if m else None
+
+
+def gpu_package(h):
+    return next((d for d in GPU_DRIVERS if h.img.on("BR2_PACKAGE_" + d[0])), None)
+
+
+def mesa_option(name, image=None):
+    """What plastron's Mesa is built with for -D<name>=, "" for none of it. A
+    part the .mk gives only where an option of the package is on, as
+    `$(if $(BR2_PACKAGE_X),part)`, counts for an image that has that option"""
+    path = BR / "package" / "mesa3d-px2" / "mesa3d-px2.mk"
+    m = re.search(r"-D%s=(.*?)[ \t]*\\?$" % re.escape(name), path.read_text(), re.M) if path.exists() else None
+    if not m:
+        return ""
+    value = re.sub(r"\$\(if \$\((\w+)\),((?:\$\(comma\)|[\w-])*)\)",
+                   lambda x: x.group(2).replace("$(comma)", ",") if image and image.on(x.group(1)) else "", m.group(1))
+    if "$" in value:
+        raise SystemExit(f"feature-matrix: {rel(path)}'s -D{name}= has make words that mesa_option does not read: {m.group(1)}")
+    return value
+
+
+# Mesa's Vulkan drivers, as people call them
+VULKAN_NAMES = {"panfrost": "PanVK"}
+
+
+def chip(h):
+    soc = h.img.facts.get("SOC", "")
+    if not soc:
+        return no(f"its image's flavor (`plastron/buildroot/board/{h.img.board}`) names no SOC")
+    return yes(CHIPS.get(soc, soc.upper()))
+
+
+def memory(h):
+    value, how = unit_said(h, "memory", own=True)
+    if not value:
+        return unsaid("how much memory its kernel sees")
+    cell = yes(f"{round(int(value) / 1024)} GB")
+    others = measured()[0].get((h.id, "memory.clone"), [])
+    cell.how = f"{'it has' if 'docs/' in how else 'its kernel saw'} {value} MB: {how}" + (
+        "; clone boards that wear its profile can have another amount: " +
+        " and ".join(f"{mb} MB ({log_of(at)})" for mb, at in others) + " were seen" if others else "")
+    return cell
+
+
+def kernel(h):
+    own = h.img.config.get("BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE")
+    version = own or h.img.config.get("BR2_DEFAULT_KERNEL_VERSION")
+    if not version:
+        return no("its image's config names no kernel version")
+    # A maker's kernel is known by its headers' version, whose last number can be another than the kernel's own
+    cell = fact(f"Linux {version}") if own else fact(f"Linux {'.'.join(version.split('.')[:2])}", "the maker's")
+    cell.how = ("plastron builds it from that version's source (`BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE`)" if own else
+                f"its chip maker's kernel, as the comment over `BR2_DEFAULT_KERNEL_VERSION` says; its headers are {version}'s")
+    return cell
+
+
+def gpu(h):
+    driver = gpu_package(h)
+    value, how = unit_said(h, "gpu")
+    if value:
+        cell = yes(value)
+        cell.how = how
+        return cell
+    if driver and driver[4]:
+        cell = yes(driver[4])
+        cell.how = f"its image's driver is for that one alone (`package/{driver[1]}`); no log of a unit yet"
+        return cell
+    return unsaid("which GPU its driver finds")
+
+
+def gpu_driver(h):
+    driver = gpu_package(h)
+    if not driver:
+        return no("its image carries no GPU driver that the table knows (`GPU_DRIVERS` in tools/feature-matrix.py)")
+    version = package_version(driver[1]) or ""
+    # Imagination's and Arm's versions end in a build's number
+    short = re.match(r"\d+\.\d+|r\d+p\d+", version).group(0) if driver[3] != "open" and re.match(r"\d+\.\d+|r\d+p\d+", version) else version
+    name = driver[2].format(driver=mesa_option("gallium-drivers", h.img).split(",")[0].capitalize())
+    cell = fact(f"{name} {short}".replace("  ", " ").strip(), driver[3])
+    cell.how = f"`BR2_PACKAGE_{driver[0]}` in its image, version {version or 'not said'} in `package/{driver[1]}/{driver[1]}.mk`"
+    return cell
+
+
+def gles(h):
+    value, how = unit_said(h, "gles")
+    if not value:
+        return unsaid("which OpenGL ES its driver gives")
+    cell = yes(value)
+    cell.how = how
+    return cell
+
+
+def driver_gl(h):
+    driver = gpu_package(h)
+    if driver and driver[3] == "open":
+        if mesa_option("opengl", h.img) == "true" and mesa_option("gallium-drivers", h.img):
+            return yes()
+        return no("plastron's Mesa is built without desktop OpenGL (`-Dopengl` in `package/mesa3d-px2/mesa3d-px2.mk`)")
+    return no(f"its driver is {'`package/' + driver[1] + '`' if driver else 'none the table knows'}, which brings "
+              "OpenGL ES alone")
+
+
+def vulkan(h):
+    driver = gpu_package(h)
+    if driver and driver[3] == "open":
+        got = mesa_option("vulkan-drivers", h.img).split(",")[0]
+        if got:
+            cell = fact(VULKAN_NAMES.get(got, got.capitalize()), "Mesa's")
+            cell.how = "`-Dvulkan-drivers=` in `package/mesa3d-px2/mesa3d-px2.mk`, as its image's options give it"
+            return cell
+        return no("plastron's Mesa is built with no Vulkan driver for its image (`-Dvulkan-drivers=` in "
+                  "`package/mesa3d-px2/mesa3d-px2.mk`)")
+    return no(f"its driver's package (`package/{driver[1]}`) installs no Vulkan library and no loader file"
+              if driver else "its image carries no GPU driver that the table knows")
+
+
 def row(group, name, rule, decide, reads=(), add="", check="", guide=None, needs=None, since=None):
     """since: the first release that has the feature, for one that no release has yet"""
     return {"since": since, "group": group, "name": name, "rule": rule, "decide": decide, "reads": set(reads),
@@ -1302,6 +1706,13 @@ ROWS = [
         needs=[("bluetooth", needs_pkg("BLUEZ5_UTILS"), "Bluetooth, and no `bluez5_utils` in its image"),
                ("bluetooth", lambda h: h.helper("DEV_HELPER_BTALSA"),
                 "Bluetooth, and no `DEV_HELPER_BTALSA` in its image's build")]),
+    row("Connections", "Bluetooth from a USB adapter",
+        "Yes where the profile's `usb_bluetooth` is true, on a handheld whose Wi-Fi is a USB adapter",
+        bluetooth_adapter, ["usb_bluetooth"],
+        add="the profile's `usb_bluetooth`; `bluez5_utils` and `bluez-alsa` in its image, and `btusb` in its kernel",
+        check="`make check-devices`, `make check-bt`", since="1.1.3",
+        guide="bluetooth",
+        needs=[("usb_bluetooth", needs_pkg("BLUEZ5_UTILS"), "Bluetooth from an adapter, and no `bluez5_utils` in its image")]),
     row("Connections", "NES Player 2",
         "Yes where the profile's `player2` is true (built and tried on it)",
         player2, ["player2", "DEV_HELPER_P2D"],
@@ -1310,6 +1721,12 @@ ROWS = [
         guide="player-2",
         needs=[("player2", lambda h: h.helper("DEV_HELPER_P2D"),
                 "Player 2, and no `DEV_HELPER_P2D` (its server) in its image's build")]),
+    row("Connections", "Super Nintendo Player 2",
+        "Yes where NES Player 2 is (the profile's `player2`) and a Super Nintendo game was played with a phone on it",
+        player2, ["player2"],
+        add="nothing beside NES Player 2: both of its cores are in `src/p2.c`'s list; a game played with a phone on it",
+        check="`make check-p2`, `make check-p2d`, `make check-play`",
+        guide="player-2", since="1.1.3"),
     row("Connections", "Link Cable over Wi-Fi",
         "Yes where the profile's `link_wifi` is true",
         link_wifi, ["link_wifi"],
@@ -1335,9 +1752,41 @@ ROWS = [
     row("Connections", "Private Network with Meshnet",
         "Yes where its image carries the Meshnet program (the \"has\" line's `meshnet`) and its kernel has the "
         "tunnel it needs (`CONFIG_TUN`)",
-        private_network, ["part:meshnet", "pkg:ZYPER_MESHNET"],
+        lambda h: private_network(h, "meshnet", "the Meshnet program"), ["part:meshnet", "pkg:ZYPER_MESHNET"],
         add="`BR2_PACKAGE_ZYPER_MESHNET=y` in its image's defconfig, and `CONFIG_TUN` in its kernel",
         check="`make check-mesh`, `make check-mesh-page`", since="1.1.3"),
+    row("Connections", "Share Games",
+        "Yes where it has Wi-Fi (the profile's `wifi`) or a USB-C port that can be the host for the other "
+        "handheld (`link_cable`)",
+        share_games, ["wifi", "link_cable"],
+        add="nothing of its own: the profile's `wifi`, and `link_cable` for one USB-C cable between two",
+        check="`make check-share`, `make check-sharecable`, `make check-sendgame`", since="1.1.3"),
+    row("Connections", "Private Network with Tailscale",
+        "Yes where its image carries the Tailscale program (the \"has\" line's `tailscale`) and its kernel has the "
+        "tunnel it needs (`CONFIG_TUN`)",
+        lambda h: private_network(h, "tailscale", "the Tailscale program"), ["part:tailscale", "pkg:ZYPER_TAILSCALE"],
+        add="`BR2_PACKAGE_ZYPER_TAILSCALE=y` in its image's defconfig, and `CONFIG_TUN` in its kernel",
+        check="`make check-mesh`, `make check-mesh-walk`", since="1.1.3"),
+    row("Connections", "Album backup to Immich",
+        "Yes where it has Wi-Fi, built in or by an adapter (the profile's `wifi`)",
+        by_wifi, ["wifi"],
+        add="nothing of its own, where it has Wi-Fi", check="`make check-immich`, `make check-immich-walk`", since="1.1.3"),
+    row("Connections", "Album on Wi-Fi File Transfer's page",
+        "Yes where it has Wi-Fi, built in or by an adapter (the profile's `wifi`)",
+        by_wifi, ["wifi"],
+        add="nothing of its own, where it has Wi-Fi", check="`make check-album`", since="1.1.3"),
+    row("Connections", "Share Screen",
+        "Yes where its image's build carries `DEV_HELPER_ZYSTREAM`: the screen and the sound live in a browser",
+        share_screen, ["DEV_HELPER_ZYSTREAM"],
+        add="`DEV_HELPER_ZYSTREAM` in its build, `zyperos/sharescreen.config` among its flavor's `FRAGMENTS`, and the sign's "
+            "layer (`plat_sign_show`)",
+        check="`make check-screenshare`, `make check-zystream`, and one try on it", since="1.1.3"),
+    row("Connections", "Share Screen on a TV",
+        "Yes where its image's build carries `DEV_HELPER_ZYCAST`, which one line, `DEV_SHARE_TV`, gives to each image with "
+        "`DEV_HELPER_ZYSTREAM`; the profile's `speaker_quiet` says what goes silent while the TV plays",
+        share_screen_tv, ["DEV_HELPER_ZYCAST", "speaker_quiet"],
+        add="`DEV_SHARE_TV` beside `DEV_HELPER_ZYSTREAM` in its build; `speaker_quiet` once it was heard on one",
+        check="`make check-zycast`, `make check-screenshare-tv`, and one try with a TV", since="1.1.3"),
     row("Connections", "USB Wi-Fi adapter turned off with the handheld",
         "Yes where its Wi-Fi is a USB adapter (the profile's `wifi`) and its kernel turns the adapter off at "
         "power-off (the rtw88 patch among its kernel's patches)",
@@ -1359,10 +1808,18 @@ ROWS = [
         add="`CONFIG_USB_NET_RNDIS_HOST` in its kernel and a port that powers a phone; `plat_phone_link` in its "
             "platform layer (`src/device/usbhost.c`)",
         check="`make check-usbrole`", guide="plugging-something-in"),
+    row("Connections", "An iPhone's internet over USB",
+        "Yes where an Android phone's is, the image has the part that pairs with an iPhone (`usbmuxd`) and its "
+        "kernel has the driver of an iPhone's network (`CONFIG_USB_IPHETH`)",
+        iphone_net, ["pkg:USBMUXD", "pkg:LIBIMOBILEDEVICE", "pkg:LIBIMOBILEDEVICE_GLUE", "pkg:LIBTATSU",
+                     "pkg:LIBUSBMUXD"],
+        add="what an Android phone's needs, `BR2_PACKAGE_USBMUXD` in its defconfig and `CONFIG_USB_IPHETH` in its "
+            "kernel", check="`make check-phonelink`", guide="plugging-something-in"),
     row("Connections", "USB pads and keyboards",
-        "Yes where its port can be a USB host and its kernel has `CONFIG_USB_HID`",
-        usb_pads, ["pkg:USBROLE"],
-        add="`CONFIG_USB_HID` in its kernel and a port that powers one", check=""),
+        "Yes where its port can be a USB host, its kernel has `CONFIG_USB_HID` and the profile's `usb_port.pads` is on",
+        usb_pads, ["pkg:USBROLE", "usb_port.pads"],
+        add="`CONFIG_USB_HID` in its kernel, a port that powers one, and `usb_port.pads` in its profile",
+        check="`make check-outpad`, `make check-ownkeys`", guide="a-usb-pad-or-keyboard"),
     row("Connections", "Sound on a USB-C DAC",
         "Yes where its port can be a USB host and its kernel has `CONFIG_SND_USB_AUDIO`",
         usb_dac, ["pkg:USBROLE"],
@@ -1411,6 +1868,13 @@ ROWS = [
             "its Diatom port",
         check="`make check-rumble`, `make check-devices`",
         guide="rumble"),
+    row("Controls", "Quick Settings (SELECT)",
+        "Yes on every handheld: the launcher's own. Where the profile's `tile_switches` leaves Wi-Fi or Bluetooth out, "
+        "A on that tile opens the page with the switch",
+        quick_settings, ["tile_switches.wifi", "tile_switches.bluetooth", "usb_bluetooth"],
+        add="the profile's `tile_switches`, each once its tile's switch was seen on one",
+        check="`make check-quick`, `make check-quick-fit`, `make check-select-walk`", guide="quick-settings",
+        since="1.1.3"),
     row("Controls", "MENU on a handheld with no MENU key",
         "Yes on every handheld: the launcher's own. The tutorial's MENU lesson finds a unit whose key is missing, and "
         "the button the player answers with is MENU from then on (`mb_no_key`, `src/menubutton.h`)",
@@ -1450,17 +1914,80 @@ ROWS = [
         add="`BR2_PACKAGE_MESA3D_PX2_PANVK` in its image (Mali-G31 with Panfrost), and `coreopt.PSP.ppsspp_backend` in "
             "its core options (`src/device/pixel2_coreopts.c`)",
         check="`make check-diatom`", since="1.1.3"),
+    row("Display", "Album",
+        "Yes on every handheld: shared code, with nothing of the hardware in it",
+        everywhere, [],
+        add="nothing", check="`make check-album`, `make check-album-walk`, `make check-clip-walk`", since="1.1.3"),
+    row("Display", "Album: Select Several, Sort By and slideshow music",
+        "Yes on every handheld: shared code, with nothing of the hardware in it. Select Several in Album's MENU, "
+        "Sort By on Y, and music in the slideshow beside MP4's queue",
+        everywhere, [],
+        add="nothing", check="`make check-album-walk`, `make check-mp4aside`", since="1.1.3"),
+    row("Display", "Recording the whole screen",
+        "Yes where its image's build carries `DEV_HELPER_ZYCAP`: the home, the menus, heavier games and ports; and "
+        "`rec_measured` says that a game was measured on that handheld to keep its speed under it",
+        whole_screen, ["DEV_HELPER_ZYCAP"],
+        add="`DEV_HELPER_ZYCAP` in its build, where its display is a DRM panel or the A133's framebuffer, and `REC_SCREEN` in "
+            "`rec_measured` once it passed what `src/recsys.h` asks", check="`make check-zycap`, `make check-sysrec`", since="1.1.3"),
+    row("Display", "Clock screensaver",
+        "Yes on every handheld: shared code, with nothing of the hardware in it",
+        everywhere, [],
+        add="nothing", check="`make check-saver`", since="1.1.3"),
     row("Display", "Picture on a TV",
         "Yes where its device file moves the picture to a display that is plugged in (`plat_display_changed`)",
         video_out, [],
         add="the kernel's driver of its video output, and `plat_display_changed` in its platform layer",
         check=""),
+    row("Display", "Russian language",
+        "Yes on every handheld: the launcher's own. MENU, the tutorial and Zyper speak it, drawn in Inter, as Lexend "
+        "has no Cyrillic (`design/fonts/ru-menu.ttf`)",
+        everywhere, add="nothing: it comes with the launcher", check="`make check-strings`, `make check-i18n-shots`",
+        since="1.1.3"),
 
     row("Sound", "Music player",
         "Yes on every handheld: the launcher's own. MP4's Library with its artists, albums and playlists, lyrics and "
         "the Sleep Timer (`src/mp4index.c`)",
         everywhere, add="nothing: it comes with the launcher", check="`make check-music-pages`, `make check-mp4index`",
         since="1.1.3"),
+    row("Sound", "Shows and films in MP4",
+        "Yes on every handheld: the launcher's own. Videos/ as shows with their seasons, films and Continue Watching "
+        "(`src/vidwatch.c`); the profile's `video_big` is the smallest video measured as too big for it",
+        everywhere, ["video_big"],
+        add="nothing: it comes with the launcher; `video_big` once the videos it cannot keep up with are measured",
+        check="`make check-video-pages`, `make check-vidwatch`", since="1.1.3"),
+    row("Sound", "One video player in MP4 and Album",
+        "Yes on every handheld: the launcher's own. Both apps open it: rewind and fast forward on L2 and R2, and for "
+        "recordings and clips one picture at a time and slow motion, a loop and the VHS Effect",
+        everywhere, add="nothing: it comes with the launcher", check="`make check-video-opens`, `make check-video-pages`",
+        since="1.1.3"),
+    row("Sound", "Immich videos in the video player",
+        "Yes where it has Wi-Fi, built in or by an adapter (the profile's `wifi`): Album opens a video of your Immich "
+        "server in the same player",
+        by_wifi, ["wifi"],
+        add="nothing of its own, where it has Wi-Fi", check="`make check-immich-walk`", since="1.1.3"),
+    row("Sound", "Fast Forward Sound",
+        "Diatom plays the samples a core supplies at the speed the game reaches",
+        everywhere, add="nothing. Diatom and the launcher's hotkeys provide it",
+        check="`make -C diatom check-fastforward`, `make check-hotkeys`", guide="in-a-game"),
+    row("Sound", "Rewind and Slow Motion",
+        "Yes on every handheld: Diatom keeps the game's last moments in memory, and systems.cfg's `rewind|` lines say "
+        "which systems rewind from the start. Not for a system whose cores draw with the GPU. X in a rewind keeps the last "
+        "half minute as a clip, which Album plays in the same core, for each core that was measured to play it as it was "
+        "(`diatom/src/clipcores.h`)",
+        everywhere, add="nothing. Diatom and the launcher's Rewind and Speed page provide it. A core of its own build gets its row with "
+                        "`mk/clipcores-check.sh`",
+        check="`make -C diatom check-rewind`, `make check-hotkeys`, `make check-clipcores`", guide="in-a-game"),
+    row("Sound", "Clips from a rewind",
+        "Yes on every handheld: X while you hold Rewind saves the last 30 seconds, Album plays it and the game can be "
+        "played on from any moment. Only with an emulator that was measured to play one back "
+        "(`diatom/src/clipcores.h`)",
+        everywhere, add="nothing. A new or changed core is measured first (`mk/clipcores-check.sh`)",
+        check="`make check-clipcores`, `make check-clip-walk`", since="1.1.3"),
+    row("Sound", "Game Volume",
+        "A song and a game at once: Quick Settings has the game's level under the song when the launcher, Diatom "
+        "and mp4d share one output",
+        everywhere, add="nothing to the profile. Build the launcher, Diatom and mp4d together so `mk/payload.sh` includes `mix-v1`",
+        check="`make check-pcmmix` on Linux, `make check-audioout`", guide="mp4"),
     row("Sound", "Speakers",
         "Mono where the profile's `speaker_mono` is true, else stereo; a mono case can have two speakers on the "
         "one path",
@@ -1478,6 +2005,12 @@ ROWS = [
         boost, ["boost_vol_cells"],
         add="`boost_vol_cells` where its speaker takes fewer cells than the rest",
         check="`make check-boost`", guide="past-the-top-the-boost"),
+    row("Sound", "Improved Speaker",
+        "Yes where a tuning was made for its speaker (`res/speaker/<id>.tune`); Partly where its jack is not read, so "
+        "headphones get the speaker's tuning too",
+        speaker_tune,
+        add="its tuning, made by ear or by measure on a unit ([speaker tuning](speaker-tuning.md))",
+        check="`make check-eqtune`", guide="improved-speaker", since="1.1.3"),
     row("Sound", "Equalizer over ports",
         "Yes where its image carries zyperos-eq",
         equalizer, ["pkg:ZYPEROS_EQ"],
@@ -1523,6 +2056,26 @@ ROWS = [
         add="`hwdog` in its image, its inittab lines, the kernel's watchdog driver and the tree's node "
             "(step 4)",
         check="`make check-hwdog-devices`"),
+    row("Power and lights", "A kernel that starts sooner",
+        "Yes where its image carries the kernel compressed, about half as large: U-Boot reads it from the card in less "
+        "time",
+        lz4_kernel, [],
+        add="the kernel's `Image.lz4` in its image and its flavor, with a U-Boot that unpacks it at speed "
+            "(`docs/updates.md`, The kernel's form)",
+        check="`make check-plastron-flavors`"),
+    row("Power and lights", "The last home first at a start",
+        "Yes where its image carries zystart: after a normal power-off, the home as it was last is on the screen while "
+        "the system still starts",
+        fast_start, ["pkg:ZYSTART", "pkg:ZYSTART_DEVICE"],
+        add="`zystart` in its board's own config, with a header of its power chip's and panel's facts "
+            "(`package/zystart/src/r36s.h`)",
+        check="`make check-zystart`", since="1.1.3"),
+    row("Power and lights", "A loader that starts sooner",
+        "Yes where a second loader beside today's starts the kernel, on the chip and memory it was built for",
+        quick_loader, ["pkg:QUICKLOAD"],
+        add="`package/quickload` and a loader built for its chip and memory (`board/r36s/u-boot/quick`), its place "
+            "in the image free, and a start on a real one",
+        check="`make check-quickload`", since="1.1.3"),
     row("Power and lights", "How long POWER is held to turn it on",
         "The times of the power chip the profile's `pwron` names: MENU > Power Button > Turn On",
         turn_on, ["pwron"],
@@ -1556,7 +2109,7 @@ ROWS = [
         everywhere, add="nothing: it comes with the launcher", check="`make check-restart-key`", since="1.1.3"),
     row("Power and lights", "Closing the lid",
         "Yes where its device file reads its lid's switch (`SW_LID`)",
-        lid, [], add="its lid's switch, where it has a lid, once the shared hook is there (Known gaps)", check=""),
+        lid, [], add="its lid's switch where it has a lid (`plat_lid_event`, `plat_lid_suspend`), and `lid` and `lid_off_s` in its profile", check="`make check-lid check-lidrun`"),
 
     row("Storage", "A card without its closed files says what to do",
         "Yes where its card needs closed files (`closed` in the installers' data) and its image's boot screen "
@@ -1578,6 +2131,21 @@ ROWS = [
         "with covers (`src/search_page.c`)",
         everywhere, add="nothing: it comes with the launcher", check="`make check-allgames`, `make check-searchpage`",
         since="1.1.3"),
+    row("Games and ports", "Free games on a new card",
+        "Yes where its card's image has them in the second system slot (`starter.squashfs` in its board's "
+        "`genimage.cfg`): a new card's first start copies them to the games partition (`res/starter/games.txt`)",
+        free_games, add="`image = \"starter.squashfs\"` in the second system slot of its board's `genimage.cfg`",
+        check="`make check-starter`, `make check-starter-home`", since="1.1.3"),
+    row("Games and ports", "Beehive packs",
+        "Yes on every handheld: the four Beehive cores and the `beehive` packer go on every card (`mk/payload.sh`), and "
+        "five shelves start a `.hive` on them (`config/systems.cfg`)",
+        everywhere, add="nothing: it comes with the card", check="`make check-core-takes`, `make check-vendor-missing`",
+        guide="beehive-packs", since="1.1.3"),
+    row("Games and ports", "MSX2 cartridges start with no BIOS brought",
+        "Yes on every handheld: the payload has blueMSX's three C-BIOS machines beside its core (`mk/payload.sh`), and "
+        "`launch.sh` copies them into Bios",
+        everywhere, add="nothing: its payload takes the files with the core",
+        check="`make check-bios`, `make check-launch-start`, `sh mk/msx-bios-check.sh`", since="1.1.3"),
     row("Games and ports", "PortMaster ports",
         "Yes where its image's build carries PortMaster (`DEV_HELPER_PORTS`) and portkeys over a port "
         "(`DEV_HELPER_PORTKEYS`)",
@@ -1592,26 +2160,74 @@ ROWS = [
                 "ports in only some of its build (`DEV_HELPER_PORTS`) and its start script (`HAS_PORTS`, "
                 "`HAS_PORTMASTER`)")]),
     row("Games and ports", "Rumble in ports",
-        "Yes where it runs ports, the profile's `rumble` is true and its pad's driver has force feedback, which is "
-        "what a port asks",
+        "Yes where it runs ports and the profile's `rumble` is true, or its owner can add a motor: a port plays on "
+        "portkeys' copy of the pad, which has the motor (`tools/pkcopy.c`)",
         port_rumble, ["rumble", "DEV_HELPER_PORTS"],
-        add="the motor on its pad's driver (`has_rumble`), or a pad for ports that has it",
-        check="`make check-rumble`", guide="rumble"),
+        add="its motor's force feedback, or its line as `pkdev_motor` in its `tools/pkdev_<backend>.c`",
+        check="`make check-rumble`, `make check-pkmotor`", guide="rumble"),
     row("Games and ports", "32-bit ports",
         "Yes where its image carries the 32-bit libraries (`lib32`)",
         ports32, ["pkg:LIB32"],
-        add="`zyperos/ports-lib32.config` in its flavor, where its GPU's driver has a 32-bit build",
+        add="`zyperos/ports-lib32.config` in its flavor where its GPU's driver has a 32-bit build, "
+            "`zyperos/ports-lib32gl.config` where it has none",
         check="`make check-portlibs`", guide="portmaster"),
     row("Games and ports", "Desktop OpenGL for ports",
         "Yes where it runs ports and its image carries libglvnd, which gives a port Mesa's desktop OpenGL",
         desktop_gl, ["pkg:LIBGLVND"],
         add="`BR2_PACKAGE_LIBGLVND=y` in its defconfig, on a Mesa driver",
         check="`make check-portlibs`", guide="portmaster"),
+    row("Games and ports", "Vulkan for ports",
+        "Yes where it runs ports and its image carries ZyperOS's FNA3D, which draws a port made with FNA with Vulkan "
+        "when the player picks it on the port's details, and the second Mesa (`package/mesa3d-vulkan`), which does it "
+        "for the others",
+        port_vulkan, ["DEV_HELPER_PORTS", "pkg:FNA3D", "pkg:MESA3D_VULKAN"],
+        add="`BR2_PACKAGE_FNA3D=y` and `BR2_PACKAGE_MESA3D_VULKAN=y` in its defconfig, on a GPU that Mesa has a "
+            "Vulkan driver for, and a port of each kind seen with it on a real one",
+        check="`make check-portgfx`, `make check-portvk`, `make check-pico8-display`", guide="portmaster", since="1.1.3"),
+    row("Games and ports", "App store",
+        "Yes where its image's build carries `DEV_HELPER_STORE` and it starts apps: `HAS_APPS=1` in its device.sh, "
+        "and `APPS_OPEN=1`, which opens every app in a release too. Not tried yet until Limit Test passed on one",
+        lambda h: apps(h, "DEV_HELPER_STORE"), ["DEV_HELPER_STORE", "DEV_HELPER_APPS", "sh:HAS_APPS"],
+        add="`DEV_HELPER_APPS` and `DEV_HELPER_STORE` in its build with `HAS_APPS=1` in its device.sh, its kernel's "
+            "level (`docs/apps.md`), `APPS_OPEN=1` to open it in a release, and Limit Test passed on one",
+        check="`make check-zyapp`, `make check-appslevel`, `make check-app-run`", guide="apps", since="1.1.3",
+        needs=[(None, lambda h: h.helper("DEV_HELPER_APPS") == h.img.sh("HAS_APPS")[0],
+                "one of `DEV_HELPER_APPS` (its image's build) and `HAS_APPS=1` (its device.sh) without the other")]),
+    row("Games and ports", "Files, with its text editor",
+        "Yes where it starts apps, as for the App store: Files is one",
+        apps, ["DEV_HELPER_APPS", "sh:HAS_APPS"],
+        add="nothing of its own, where it starts apps", check="`make check-zyapp`", guide="files", since="1.1.3"),
+    row("Games and ports", "Book reader",
+        "Yes where it starts apps, as for the App store: Books is one",
+        apps, ["DEV_HELPER_APPS", "sh:HAS_APPS"],
+        add="nothing of its own, where it starts apps", check="`make check-zyapp`", guide="books", since="1.1.3"),
+    row("Games and ports", "Video in apps",
+        "Yes where it starts apps and the profile's `video` lists what it plays for one, measured on that handheld",
+        app_video, ["video", "video_memory.devfreq", "video_memory.hz", "DEV_HELPER_APPS", "sh:HAS_APPS"],
+        add="the profile's `video`, from `tools/zyvideo-bench.c` run on one, and its `video_memory` where boards of it "
+            "differ in their memory",
+        check="`make check-zyvideo`, `make check-devices`", since="1.1.3"),
+    row("Games and ports", "Save states for Java games",
+        "Yes where its image carries CRIU, which writes a running Java game to files and starts it again from them",
+        java_states, ["pkg:ZYPEROS_CRIU"],
+        add="`BR2_PACKAGE_ZYPEROS_CRIU=y` in its image's defconfig, the kernel options `linux-px2.config` has for it, "
+            "and a Java game saved and loaded on a real one",
+        check="`make check-savekernel`, `make check-resumesave`", guide="j2me", since="1.1.3"),
+    row("Games and ports", "Save states in ports",
+        "The ports on `sd/zyperos/portstates.txt`, each saved and loaded on a real handheld first, where its image "
+        "carries CRIU",
+        port_states, ["DEV_HELPER_PORTS", "pkg:ZYPEROS_CRIU", "pkg:SDL2_STATES"],
+        add="as for Java games, and a port on the list, saved and loaded on a real one",
+        check="`make check-portstate`, `make check-port-nostates`", guide="portmaster", since="1.1.3"),
     row("Games and ports", "PICO-8 Shader and Border",
         "Yes where its image's build carries `DEV_HELPER_P8FX`",
         pico8fx, ["DEV_HELPER_P8FX"],
         add="`DEV_HELPER_P8FX` in its build", check="`make check-p8fx`, `make check-gpu-upright`",
         guide="pico-8"),
+    row("Games and ports", "A screenshot as a game's cover",
+        "Yes on every handheld: shared code, with nothing of the hardware in it",
+        everywhere, [],
+        add="nothing", check="`make check-media`", since="1.1.3"),
     row("Games and ports", "Screen recording",
         "Yes where the profile's `rec_systems` lists its systems and `rec_measured` says that a recording was measured "
         "on that handheld to cost a game nothing; a list alone is the test one, which no release has",
@@ -1622,6 +2238,10 @@ ROWS = [
         update, ["DEV_HELPER_UPDATE"],
         add="`DEV_HELPER_UPDATE` in its build; at its first release, `res/update/min-system-<id>`",
         check="`make check-sysupdate`, `make check-update`", guide="system-update"),
+    row("Games and ports", "Board Tests",
+        "Yes where its image's build carries `DEV_HELPER_TESTS`",
+        board_tests, ["DEV_HELPER_TESTS"],
+        add="`DEV_HELPER_TESTS` in its build", check="`make check-board-test`, `make check-board-test-walk`", since="1.1.3"),
 
     row("Developer Tools", "GPIO page",
         "Yes where the profile has its `gpio` table",
@@ -1634,6 +2254,38 @@ ROWS = [
         usb_5v, ["usb_5v"],
         add="the profile's `usb_5v`, its tree's `regulator-name`", check="`make check-devtools`"),
 
+    row("Hardware and drivers", "Chip",
+        "The chip its image is built for: the `SOC` of its flavor (`plastron/buildroot/board/<board>/*.flavor`)",
+        chip, add="`SOC` in its image's flavor"),
+    row("Hardware and drivers", "Memory",
+        "What a unit's kernel saw, to the gigabyte: its `memory` line in `config/handheld-facts`, from a log pack. "
+        "No file of the tree says it, and boards that wear one profile can differ",
+        memory, add="a log pack from a unit (Download logs), and its line in `config/handheld-facts`"),
+    row("Hardware and drivers", "Kernel",
+        "The Linux its image runs: `BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE` where plastron builds it from "
+        "that version's source; else its chip maker's kernel, by the first two numbers of its headers' version, "
+        "`BR2_DEFAULT_KERNEL_VERSION`",
+        kernel, add="its kernel's version in its defconfig"),
+    row("Hardware and drivers", "GPU",
+        "The GPU as its driver names it on a unit: its `gpu` line in `config/handheld-facts`, from a log pack; "
+        "without one, the GPU that its image's driver is for alone",
+        gpu, add="a log pack from a unit, and its line in `config/handheld-facts`"),
+    row("Hardware and drivers", "GPU driver",
+        "The driver its image carries, its version and whose it is: Mesa (`package/mesa3d-px2`, open source) or "
+        "the chip maker's own (`package/pvr-ge8300`, `package/mali-g57`), each with the version in its `.mk`",
+        gpu_driver, ["pkg:MESA3D_PX2", "pkg:PVR_GE8300", "pkg:MALI_G57"],
+        add="a GPU driver's package in its defconfig, and its line in `GPU_DRIVERS` (tools/feature-matrix.py)"),
+    row("Hardware and drivers", "OpenGL ES",
+        "The OpenGL ES version its driver gives on a unit: its `gles` line in `config/handheld-facts`, from a log pack",
+        gles, add="a log pack from a unit, and its line in `config/handheld-facts`"),
+    row("Hardware and drivers", "Desktop OpenGL in the driver",
+        "Yes where its driver is Mesa built with desktop OpenGL (`-Dopengl=true` in `package/mesa3d-px2/mesa3d-px2.mk`). "
+        "What a port gets of it is the row Desktop OpenGL for ports",
+        driver_gl, add="a Mesa driver for its GPU"),
+    row("Hardware and drivers", "Vulkan",
+        "The Vulkan driver its image carries: one of Mesa's (`-Dvulkan-drivers=` in `package/mesa3d-px2/mesa3d-px2.mk`), "
+        "or a maker's driver that installs its library and its loader file",
+        vulkan, add="a Vulkan driver for its GPU in its image, with the loader and its file"),
     row(MATERIAL, "Its 3D model",
         "Yes where `design/handhelds/models/` has its own `.glb` and the script that makes it (the `model` part "
         "of a complete port)",
@@ -1708,6 +2360,7 @@ FACTS = {
     "id": "the handheld's id: its column",
     "name": "its name, as people call it",
     "short_name": "its column's heading",
+    "board_models": "the device tree names that select its profile at startup",
     "kernel": "About's thanks for its kernel",
     "userdata": "its card's folder",
     "boot_label": "its boot partition's label",
@@ -1719,12 +2372,17 @@ FACTS = {
     "screen.inset_l": "a panel's dark columns",
     "screen.aspect_w": "its shape, which the canvas follows (check-canvasfit)",
     "screen.aspect_h": "its shape, which the canvas follows (check-canvasfit)",
+    "screen.separate_kms": "whether its display and its GPU are two DRM cards: how portkeys finds the display",
     "screen.still": "whether a panel still can be saved: how a port's loading screen is held",
     "chords.menu_on_release": "how MENU is read, not something it has",
     "chords.lr2_taps": "how L2 and R2 are read: the Battery on the lights row's half",
     "chords.stick_dpad": "what the pages say beside the d-pad",
     "input": "its key codes and sticks (check-inmodel)",
+    "lid": "what its lid does, none where it has none (the Closing the lid row reads the switch)",
+    "lid_off_s": "how long its shut lid sleeps before it turns off (the Closing the lid row reads the switch)",
     "sdl_pad": "its pad as SDL knows it, for PICO-8",
+    "vulkan_ports": "the ports that start with Vulkan there, a list; the row is Vulkan for ports (check-portgfx)",
+    "rate30": "the PSP games that Frame Rate's Auto starts at 30 there, a list (check-gamerate)",
     "buttons": "its controls as printed (check-inmodel, check-devtools)",
     "n_buttons": "its controls as printed",
     "usb_shared_port": "whether one port is for the computer and accessories: what the screens say",
@@ -1732,13 +2390,16 @@ FACTS = {
     "usb_port.host_demand": "the port's policy (src/usbport.h)",
     "usb_port.udc_peer": "the port's policy (src/usbport.h)",
     "usb_port.cable_hint": "a line File Transfer says about which cable",
+    "usb_port.no_charge": "a port that is not for charging (src/device/profile.h): which word the cable has",
     "coreopts": "core options measured on it, given under the player's own",
     "HAS_PORT_STILL": "how a port's loading screen is held",
     "HAS_PORT_TURN": "how a port's picture is turned onto its panel",
     "HAS_OFF_PENDING": "how its power-off ends",
+    "HAS_PORT_CLOCKS": "the CPU's clock while a port runs",
     "DEV_HELPER_SPPAD": "the Smart Pro's pad reader, in its system: its controls, not a feature",
 }
 PLUMBING = {
+    "gl32": "OpenGL ES for the 32-bit libraries where the GPU driver is 64-bit only (`lib32`'s row)",
     "7zip": "7-Zip, which the port stores unpack with",
     "brick-kmods": "the A133 images' kernel modules (the pad, the GPU, the Wi-Fi driver)",
     "brick-rootswitch": "the A133 images' first program, which finds the root",
@@ -1752,17 +2413,16 @@ PLUMBING = {
     "libpulse": "libraries PortMaster's ports load",
     "libudev-zero": "a library PortMaster's ports load",
     "libxml2-compat": "a library PortMaster's ports load",
-    "mali-g57": "the Smart Pro S's GPU libraries",
-    "mesa3d-px2": "the Rockchip images' GPU driver",
     "opusfile-compat": "a library PortMaster's ports load",
+    "wildmidi": "a library PortMaster's ports load",
     "powerkey": "the power key",
-    "pvr-ge8300": "the A133 images' GPU libraries",
     "px2sim": "the QEMU image's stand-in hardware",
     "rg35xxsp-rootswitch": "the RG35XX SP's first program, which finds the root",
     "smartpros-kmods": "the Smart Pro S's kernel modules (Wi-Fi and Bluetooth)",
     "splash": "the boot animation, on every image",
     "zoneinfo": "the time zones, on every image",
     "zyperos": "the launcher, on every image",
+    "zyperos-oneclock": "a saved Java game's clocks after a restart, on a kernel with no time namespaces",
 }
 # Contradictions a handheld has today, each with why it stays: (handheld,
 # the contradiction's words as the row says them, why). Empty is the goal.
@@ -1855,6 +2515,7 @@ def gap_lines():
     out, bad = {}, []
     ids = {hid for hid, _ in handhelds.rows()} | {"*"}
     names = {r["name"] for r in ROWS if r["group"] not in OWN_WORDS}
+    facts = {r["name"] for r in ROWS if r["group"] in UNIT_FACTS}
     for n, line in enumerate(GAPS.read_text().splitlines(), 1):
         if not line.strip() or line.startswith("#"):
             continue
@@ -1865,6 +2526,10 @@ def gap_lines():
         if len(parts) not in (3, 4, 5) or parts[0] not in ids or parts[1] not in names or parts[2] not in GAP_STATES:
             bad.append(f"{where} is no `handheld | row | {GAP_WORDS} | words`, with a handheld of "
                        "config/handhelds (or *) and a row of the table")
+            continue
+        if parts[2] == "unread" and parts[1] not in facts:
+            bad.append(f"{where}: unread is for a fact of the hardware that no log pack was read for (the rows of "
+                       f"{', '.join(sorted(UNIT_FACTS))}); a feature that waits for a try on a real one is waiting or untried")
             continue
         words, _, details = (parts[3] if len(parts) > 3 else "").partition(" // ")
         links = parts[4].split() if len(parts) > 4 else []
@@ -2055,7 +2720,8 @@ def matrix(hs):
         "`tools/feature-matrix.py` from the files that say it: the handheld's profile "
         "(`src/device/<id>_profile.c`), its image's build (`src/device/<image>_build.c`) and Buildroot "
         "config (its flavor's defconfig and fragments), `config/devices`, the installers' data, its page "
-        "and the site. `config/feature-gaps` says by hand what none of them does: why a cell is no Yes, "
+        "and the site. `config/handheld-facts` holds what a real unit said of itself in a log pack, each with "
+        "where that log is. `config/feature-gaps` says by hand what none of them does: why a cell is no Yes, "
         "in plain words, whether that is the hardware or work not done yet, and what waits for a try on a real one. `make check-feature-matrix` fails while this "
         "file is not what those files say, while a cell that is no Yes has no reason, while a profile field, a build helper or a plastron package has no row, and while a handheld's profile "
         "says it has what its image lacks the part for. A new handheld gets its column by itself; a new "
@@ -2065,6 +2731,8 @@ def matrix(hs):
         "- **Yes**, or how it has it: it is there.",
         "- **Partly**, or how much: it has some of it.",
         f"- **{UNTRIED}**: it is built, and waits for somebody to try or measure it on a real one.",
+        f"- **{UNREAD}**: a fact of the hardware that only a real unit can say, and no log pack of one was read "
+        "for it yet. The handheld runs ZyperOS all the same.",
         f"- **{UNBUILT}**: the handheld could have it, and ZyperOS does not do it there yet.",
         f"- **{HARDWARE}**: the handheld lacks the part it needs.",
         f"- **{CHOICE}**: it is left out on purpose, on every handheld.",
@@ -2091,7 +2759,10 @@ def matrix(hs):
             ") has a column of its own: its profile is its own, its image's build and config the other's.", ""]
     clones = clone_boards()
     if clones:
-        out += [f"The R36S's column holds for its clone boards too, which wear its profile: {clones}.", ""]
+        # The profile's video is for the memory it was measured with (dev_plays_video), and theirs is slower
+        but = " In one row it does not: Video in apps is for the R36S's own board, as no clone board was measured." if \
+            next(h for h in every if h.id == "r36s").v("video") else ""
+        out += [f"The R36S's column holds for its clone boards too, which wear its profile: {clones}.{but}", ""]
     groups = []
     for r in ROWS:
         if r["group"] not in groups:
@@ -2223,7 +2894,10 @@ def states(hs):
 
 def clone_boards():
     data = json.loads(INSTALLER_DATA.read_text())
-    names = [b["name"] for b in data.get("r36s", {}).get("boards", []) if b.get("clone")]
+    # A clone that has its own profile already has a column in the matrix.
+    ids = board_ids("r36s")
+    names = [b["name"] for b in data.get("r36s", {}).get("boards", [])
+             if b.get("clone") and (not ids or b["id"] in ids)]
     return ", ".join(names)
 
 
@@ -2271,12 +2945,15 @@ SITE = {
     "Wi-Fi": ("Wi-Fi", True),
     "Hotspot (Wi-Fi File Transfer with no network)": ("Wi-Fi File Transfer with no network around", False),
     "Bluetooth": ("Bluetooth", False),
+    "Bluetooth from a USB adapter": None,
     "NES Player 2": ("NES Player 2 on a phone", False),
+    "Super Nintendo Player 2": ("Super Nintendo Player 2 on a phone", False),
     "Link Cable over Wi-Fi": ("Link Cable over Wi-Fi", False),
     "Link Cable over one USB-C cable": ("Link Cable over one USB-C cable", False),
     "Sync": ("Sync with your other handhelds, phone and computer", False),
     "Flash Drive": ("Flash Drive: its card as a USB drive on a computer", False),
     "A phone's internet over USB": ("A phone's internet over USB", False),
+    "An iPhone's internet over USB": ("An iPhone's internet over USB", False),
     "USB pads and keyboards": ("USB controllers and keyboards", False),
     "Sound on a USB-C DAC": ("Sound on a USB-C headphone adapter", False),
     "File Transfer over the cable": ("File Transfer over a USB cable", False),
@@ -2287,11 +2964,23 @@ SITE = {
     "Stick calibration": ("Stick calibration", False),
     "Rumble": ("Rumble", True),
     "FN Switch": ("FN Switch", False),
+    "Quick Settings (SELECT)": ("Quick Settings on SELECT", False),
     "MENU on a handheld with no MENU key": None,
     "Music player": None,
+    "Shows and films in MP4": None,
+    "One video player in MP4 and Album": None,
+    "Immich videos in the video player": None,
+    "Fast Forward Sound": None,
+    "Rewind and Slow Motion": None,
+    "Clips from a rewind": None,
+    "Game Volume": None,
     "Search page and All Games": None,
+    "Free games on a new card": None,
+    "Beehive packs": None,
+    "MSX2 cartridges start with no BIOS brought": None,
     "USB Wi-Fi adapter turned off with the handheld": None,
     "Zyper's bubble after a restart opens Report a Bug": None,
+    "Board Tests": None,
     "A card without its closed files says what to do": None,
     "Screen": ("Screen", True),
     "Screen Colors and Night Mode": ("Screen Colors and Night Mode", False),
@@ -2299,12 +2988,17 @@ SITE = {
     "GPU consoles (N64, Dreamcast, PSP, Saturn)": ("Nintendo 64, Dreamcast, PSP and Saturn", False),
     "PSP on Vulkan": None,
     "Picture on a TV": ("Picture on a TV", False),
+    "Russian language": None,
     "Speakers": ("Speakers", True),
     "Headphones noticed when they go in": ("Headphones noticed when they go in", False),
     "Volume boost": ("Volume boost", False),
+    "Improved Speaker": None,
     "Equalizer over ports": ("Equalizer over ports", False),
     "Charge Limit": ("Charge Limit", False),
     "A full battery turns it off": ("Turns off when the battery is full", False),
+    "A kernel that starts sooner": None,
+    "The last home first at a start": None,
+    "A loader that starts sooner": None,
     "Saves before the battery cuts out": ("Saves before the battery cuts out", False),
     "LED Lights": ("LED Lights", False),
     "LED Lights' Color": ("LED Lights' Color", False),
@@ -2320,13 +3014,43 @@ SITE = {
     "Rumble in ports": ("Rumble in ports", False),
     "32-bit ports": ("32-bit ports", False),
     "Desktop OpenGL for ports": ("Desktop OpenGL for ports", False),
+    "Save states for Java games": ("Save states for Java games", False),
+    "Vulkan for ports": None,
+    "Save states in ports": None,
     "PICO-8 Shader and Border": ("Shader and Border for your own PICO-8", False),
     "Screen recording": ("Screen recording", False),
     "Private Network with Meshnet": None,
+    "Share Games": None,
+    "App store": None,
+    "Files, with its text editor": None,
+    "Book reader": None,
+    "Video in apps": None,
+    "Private Network with Tailscale": None,
+    "Album backup to Immich": None,
+    "Album on Wi-Fi File Transfer's page": None,
+    "Album": None,
+    "Album: Select Several, Sort By and slideshow music": None,
+    "Recording the whole screen": None,
+    "Clock screensaver": None,
+    "A screenshot as a game's cover": None,
+    "Share Screen": None,
+    "Share Screen on a TV": None,
     "System Update": ("System Update", False),
     "GPIO page": None,
     "The USB port's 5 V": None,
+    "Chip": ("Chip", True),
+    "Memory": ("Memory", True),
+    "Kernel": ("Linux kernel", True),
+    "GPU": ("Graphics chip", True),
+    "GPU driver": ("Graphics driver", True),
+    "OpenGL ES": ("OpenGL ES", True),
+    "Desktop OpenGL in the driver": ("Desktop OpenGL", False),
+    "Vulkan": ("Vulkan", True),
 }
+# Why a row matters, small under its name on the site, where its name alone does not say it
+SITE_NOTES = {"Desktop OpenGL in the driver": "Some ports need it"}
+# A group's name on the site, where it is another than the table's
+SITE_GROUPS = {"Hardware and drivers": "Under the hood"}
 
 
 def latest():
@@ -2344,7 +3068,9 @@ def site_states(hs, version):
     is in the release's own code, and nobody has said it works on a real one),
     not (Not yet) or cant (this hardware can't), a cell; and why, for each
     untried: config/feature-gaps' details, the file or driver that makes it
-    possible. Yes takes the release's own code and
+    possible. In the rows of facts (`facts`) also unread, for a fact no log
+    pack was read for, and a value comes as it is, with the word that says whose
+    it is after it. Yes takes the release's own code and
     nobody left to try it: config/feature-gaps says who, from this tree, as a
     tester's word on the release counts from the day it comes. A row that no
     handheld of the release has is left out"""
@@ -2356,7 +3082,7 @@ def site_states(hs, version):
         shown = SITE.get(r["name"]) if r["group"] not in OWN_WORDS else None
         if not shown or not reads_of(r, there):
             continue
-        first, cells, why = {h.id: r["decide"](h) for h in every}, {}, {}
+        first, cells, why, facts = {h.id: r["decide"](h) for h in every}, {}, {}, r["group"] in UNIT_FACTS
         for h in hs:
             cell = first[h.id]
             own, line = lines.get((h.id, r["name"])), lines.get((h.id, r["name"]))
@@ -2366,16 +3092,20 @@ def site_states(hs, version):
                              if k in lines and lines[k][0] != "untried"), None)
             word = line[0] if line else None
             if cell.state == NO:
-                cells[h.id] = ["cant" if word == "none" else "not"]
+                cells[h.id] = ["unread"] if facts and word == "unread" else ["cant" if word == "none" else "not"]
             elif own and word == "untried" and not own[2].startswith(f"broken in {version}:"):
                 cells[h.id] = ["untried"]
                 why[h.id] = own[2].replace("`", "")
             elif own and word not in ("part",):
                 cells[h.id] = ["not"]
+            elif facts and shown[1] and cell.text != YES:
+                cells[h.id] = ["works", cell.base or cell.text] + ([cell.note] if cell.note else [])
             else:
                 cells[h.id] = ["works"] + ([cell.text] if shown[1] and cell.text != YES else [])
         if any(c[0] == "works" for c in cells.values()):
-            rows.append({"id": row_id(r["name"]), "group": r["group"], "name": shown[0], "cells": cells,
+            rows.append({"id": row_id(r["name"]), "group": SITE_GROUPS.get(r["group"], r["group"]), "name": shown[0],
+                         **({"note": SITE_NOTES[r["name"]]} if r["name"] in SITE_NOTES else {}),
+                         **({"facts": True} if facts else {}), "cells": cells,
                          **({"untried": why} if why else {})})
     inst = json.loads(INSTALLER_DATA.read_text())
     out = {"about": "What each handheld does in the release that is out, for zyperos.com. make site-features writes it "
@@ -2481,7 +3211,7 @@ def check(hs, images):
                   "(fields_of, field_macros in tools/feature-matrix.py): a reason would be missed"
                   for f in h.unread()]
     text, wrong = matrix(hs)
-    fails += wrong + proof(hs)
+    fails += wrong + proof(hs) + measured()[1]
     if not OUT.exists() or OUT.read_text() != text:
         fails.append(f"{rel(OUT)} is not what tools/feature-matrix.py writes now: run make feature-matrix "
                      "and commit it")

@@ -58,21 +58,25 @@ char *hj_done(hj *o, size_t *len, char *why, size_t wn);
 bool hare_start(const char *roms_dir, const char *card_dir,
                 const char *shared_dir, const char *web_dir);
 void hare_stop(void);
+/* Called by each hare_start, before it takes its port: whoever listens on 80
+ * until then (src/sharefront.h) lets go of it. NULL for nobody. */
+void hare_before_start(void (*fn)(void));
 
 /* Download logs: how the launcher packs them, which this file cannot do by
  * itself - the masking needs names only the launcher knows (see logpack.h).
  * The hook writes a .tar.gz somewhere temporary and says where, and what the
- * download should be called. Unset, the route answers that there are none. */
+ * download should be called. Unset, the route answers that there are none.
+ * Both of the page's downloads are this one, made when they are asked for:
+ * what Report a Bug saved goes in with the logs of now (xfer_screen.h). */
 void hare_set_logs(bool (*pack)(char *path, size_t pn, char *name, size_t nn));
 
 /* Report a Bug's logs on the card (src/reportsend.h's reportsend_save): the
  * page sends them to the Board through the computer's internet and opens the
  * form the handheld's code opens, with them. `info` fills in the pack's
- * path, size and time, the code's link and the Board's address, false with
+ * size and time, the code's link and the Board's address, false with
  * none on the card; `sent` removes them once the Board has them. Unset, the
  * page shows nothing of it. */
 typedef struct {
-	char      path[512];     /* the pack, on the card */
 	char      link[400];     /* the link the code had, with no ticket */
 	char      board[160];    /* the Board's address: its tickets are under it */
 	long      bytes;
@@ -85,6 +89,29 @@ void hare_set_report(bool (*info)(hare_report *out), void (*sent)(void));
  * there. Unset, nothing is told. */
 void hare_set_before_delete(void (*fn)(const char *abs));
 
+/* A rename in a console's folder is the launcher's to do, since a game's
+ * saves, cover and the rest go with it (src/gamern_ask.h). With this on, such
+ * a POST /api/rename answers 202 with a number and touches nothing: the
+ * launcher takes the ask where no screen holds a game, and the page asks for
+ * the result by its number (GET /api/renamed?n=, "state\nsentence"; states
+ * asked, working, done, refused, dropped). One ask at a time; one not taken
+ * in HARE_RENAME_WAIT_MS is dropped, as is one that waits when the server
+ * stops, which every game's start does (xs_before_game) */
+#ifndef HARE_RENAME_WAIT_MS
+#define HARE_RENAME_WAIT_MS 10000
+#endif
+void hare_set_game_rename(bool on);
+bool hare_rename_waits(void);
+/* The ask, once: `from` the path, `to` the new name in the same folder. False
+ * without one, and when the name has been taken since (refused then) */
+bool hare_rename_take(char *from, size_t nfrom, char *to, size_t nto);
+typedef enum {
+	HARE_RENAME_DONE,    /* the launcher renamed it; `said` empty, or what kept its name */
+	HARE_RENAME_PLAIN,   /* no game: the server renames it, as any file */
+	HARE_RENAME_NO       /* refused: `said` why */
+} hare_renamed;
+void hare_rename_done(hare_renamed how, const char *said);
+
 /* Called with the old and new absolute paths of a music or audiobook folder or
  * file after the page renamed it, so the launcher can move what it keeps under
  * the old name: the cover in .media, Album Art's memory of it, an audiobook's
@@ -93,6 +120,11 @@ void hare_set_before_delete(void (*fn)(const char *abs));
  * which says the files in it may have been renamed too (by ml_tidy_file).
  * Unset, nothing is told. */
 void hare_set_after_rename(void (*fn)(const char *from, const char *to, bool tidied));
+/* A file or folder in a console's folder about to be moved, or a folder
+ * about to be renamed: `before` says NULL to go on, or the sentence that
+ * refuses it; `after` once it has, or has not (the games keep their rows,
+ * gamern_ask.h) */
+void hare_set_move(const char *(*before)(const char *from, const char *to), void (*after)(void));
 
 /* Box art for the web page, which the launcher answers because it knows the
  * shelves and the matching rule (hareart.c, artscrape.h). The browser fetches
@@ -127,6 +159,33 @@ void hare_set_albums(char *(*wanted)(size_t *len, char *why, size_t wn),
                      char *(*pick)(int id, const char *json, size_t n,
                                    size_t *len, char *why, size_t wn));
 
+/* Album's pictures, for the page's Album (src/album_share.h; NULL for none,
+ * and the page has no Album then):
+ *
+ *   list  GET /api/album, what Album lists as JSON, or {"wait":true} while
+ *         the card is read
+ *   open  GET /api/album/file?p=PATH, a file of that list, opened for
+ *         reading with no link followed; -1 for a path it is not
+ *
+ * Read only: no route changes one. */
+void hare_set_album(char *(*list)(size_t *len, char *why, size_t wn), int (*open)(const char *rel));
+
+/* Border's pictures, for the page's Borders (src/border_share.h; NULL for
+ * none, and the page has no such place). `s` is a system's folder:
+ *
+ *   list    GET /api/borders, every system's as JSON
+ *   open    GET /api/borders/file?s=, its picture
+ *   place   PUT /api/borders?s=, the body the PNG, looked at before the card
+ *           is written; false with why when it does not fit or did not land
+ *   remove  POST /api/borders/remove?s= */
+typedef struct {
+	char *(*list)(size_t *len, char *why, size_t wn);
+	int   (*open)(const char *folder);
+	bool  (*place)(const char *folder, const char *from, char *why, size_t wn);
+	bool  (*remove)(const char *folder, char *why, size_t wn);
+} hare_borders;
+void hare_set_borders(const hare_borders *b);
+
 /* The SteamGridDB key (src/sgdb.h), which the page can give the device and
  * take off it but never read back: what comes back is its last four
  * characters and what is known about it. A 32-character key is easier pasted
@@ -158,9 +217,10 @@ void hare_set_sgdb(hare_sgdb_fn fn);
  *
  * hare_only_mesh(true) from before hare_start until after hare_stop: the
  * server then answers these, the page's own files and the PIN, and nothing of
- * the card. Out of it none of them is there. The token is a credential, as
- * the key above is: wiped once the hook has it, never logged, never said
- * back. The hooks run on the thread that polls. */
+ * the card, whose list of part-files it leaves alone. Out of it none of them
+ * is there. The token is a credential, as the key above is: wiped once the
+ * hook has it, never logged, never said back. The hooks run on the thread
+ * that polls. */
 void hare_set_mesh(bool (*token)(const char *text, char *why, size_t n), const char *(*state)(void));
 void hare_only_mesh(bool only);
 
@@ -232,6 +292,51 @@ void hare_set_card2(const char *slot,
                     bool (*system)(const char *folder, const char **name, const char **icon,
                                    unsigned *color));
 
+/* SHARE GAMES' RECEIVING END (src/share.h): the same server, in place of
+ * File Transfer's page, for another handheld sending games. Set before
+ * hare_start; hare_stop forgets it. While it is set, hare answers:
+ *
+ *   /share/...      the share's own routes, as `route` says (the offer, the
+ *                   answer to it): no session, `route` checks who asks
+ *   POST /api/auth  the sender's sign-in, with `token` (TOKEN_LEN hex
+ *                   characters, new for each share) in place of the PIN,
+ *                   the same lockout
+ *   GET and DELETE /api/upload, PUT /api/file   with a session, and only of
+ *                   a file `allowed` says the player took, at that size
+ *                   (`put`: to write it, not to ask what is here of it):
+ *                   every rule of an upload as ever (the card's room, no
+ *                   link followed, a .part renamed only when whole, a
+ *                   broken one kept to go on from)
+ *
+ * and nothing else: not the page, not a listing, a download, a rename, a
+ * move, a delete or a folder made; 403. With `over` true, the share stopped on
+ * this handheld, that 403 says so itself (the header HARE_SHARE_OVER): this
+ * server can be gone before the sender asks why. `placed` hears each file as it
+ * is in place. While it is set, and only then, a path may be in Received
+ * (xfer.h's xfer_set_share): the card's folder for what a share sends that
+ * has no place among the roots. */
+typedef struct {
+	const char *token;
+	void (*route)(httpd_req *r, bool done);
+	bool (*allowed)(const char *page_path, long long size, bool put);
+	void (*placed)(const char *abs);
+	bool (*over)(void);             /* NULL: never said */
+} hare_share;
+#define HARE_SHARE_OVER "X-Share: over"
+void hare_set_share(const hare_share *share);
+/* How much of the file at `abs` an upload has put on the card: 0 for none,
+ * its size once in place */
+long long hare_kept_bytes(const char *abs);
+
+/* The installed apps' card folders (xfer.h's xfer_set_folders), each a place
+ * of the page's. Copied; hare_start makes the places, so an app that comes
+ * or goes meanwhile changes them at the next one. hare_stop forgets them. */
+void hare_set_folders(const char *const *names, int count);
+/* The same places for a server that is up and has none of an app's yet: File
+ * Transfer opened before the start knew whether Apps are open. After the
+ * others, so nothing on its way is moved; once an open. */
+void hare_add_folders(void);
+
 /* Called with a file's absolute path once an upload of it is in place, so the
  * launcher can shrink a cover. Unset, nothing is told. */
 void hare_set_after_write(void (*fn)(const char *abs));
@@ -266,9 +371,11 @@ int  hare_inflight(void);
  * from where they broke"). The page sends a file's whole size and its time
  * with it, and a part-file whose connection breaks is kept:
  *
- *   GET    /api/upload?p=P&size=N&mod=M   {"have":H,"size":N,"busy":B,"done":D}:
- *          how much of that file the handheld holds, whether a broken
- *          request is still writing it, whether it is in place already
+ *   GET    /api/upload?p=P&size=N&mod=M   {"have":H,"size":N,"busy":B,"done":D,
+ *          "stopping":S}: how much of that file has arrived, whether a broken
+ *          request is still writing it, whether it is in place already, and
+ *          whether a part of it that was stopped is still to go. Answered at
+ *          once, however slow the card is
  *   PUT    /api/file?p=P&size=N&mod=M&from=H[&trailer=16]   bytes H to N
  *          (and the trailer, by the tail's length): 409 with X-Upload-Have
  *          when H is not what it holds; a broken writer is ended and this

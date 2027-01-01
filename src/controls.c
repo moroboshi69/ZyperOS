@@ -2,6 +2,7 @@
 /* See controls.h. The pages, and nothing else. */
 #include "controls.h"
 #include "powerhold.h"
+#include "procstates.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -23,7 +24,8 @@ void ctl_set_chords(const dev_chords *c)
  * once so the two cannot come to disagree. A button is named as it is
  * printed, in every language; what it does is in the language that is on. */
 static menu_row row_menu(void)   { return (menu_row){ "MENU", T(S_CONTROLS_INGAME_MENU), false }; }
-static menu_row row_mp4(void)    { return (menu_row){ "SELECT", T(S_CONTROLS_MP4_MENU), false }; }
+/* Two separate presses. SELECT alone stays the game's. */
+static menu_row row_quick(void)  { return (menu_row){ "MENU, MENU", T(S_QUICK_NAME), false }; }
 /* POWER's rows say a hold when MENU > Power Button is Hold (src/powerhold.h) */
 static menu_row row_save_off(void)
 {
@@ -126,6 +128,8 @@ static const str_id NAMES[CTL_PAGES] = {
 	[CTL_GAME]     = S_CONTROLS_PAGE_GAME,
 	[CTL_HOTKEYS]  = S_CONTROLS_PAGE_HOTKEYS,
 	[CTL_MP4]     = S_CONTROLS_PAGE_MP4,
+	[CTL_ALBUM]    = S_CONTROLS_PAGE_ALBUM,
+	[CTL_CLIP]     = S_CONTROLS_PAGE_CLIP,
 	[CTL_ANYWHERE] = S_CONTROLS_PAGE_ANYWHERE,
 };
 
@@ -165,9 +169,14 @@ static int moving(menu_row *out)
 	 * 2026-11-06), in one row as the guide has it */
 	out[n++] = (menu_row){ "L1/R1", T(S_CONTROLS_JUMP_SYSTEMS), false };
 	/* The songs, on the home and the shelf alike: MP4's while it plays
-	 * behind them, else the menu music's. Here and not on the shelf's page,
-	 * which the Pixel 2's L2+R2 fills. */
+	 * behind them, else the menu music's; on either's Grid, its size. Here
+	 * and not on the shelf's page, which Favorite fills. */
 	out[n++] = (menu_row){ "L2/R2", T(S_CONTROLS_SONGS), false };
+	/* Here rather than on Anywhere, which is full: it works outside a game,
+	 * and in one L2 and R2 are the game's. On the shelf's page until
+	 * 2026-12-28, when Favorite took its row */
+	if (dev_role_keys(&chords, DEV_ROLE_BATTERY))
+		out[n++] = (menu_row){ dev_role_keys(&chords, DEV_ROLE_BATTERY), T(S_CONTROLS_BATTERY), false };
 	return n;
 }
 
@@ -178,14 +187,12 @@ static int shelf(menu_row *out)
 	out[n++] = (menu_row){ "A", T(S_CONTROLS_OPEN_PLAY), false };
 	out[n++] = (menu_row){ "B", T(S_CONTROLS_BACK), false };
 	out[n++] = (menu_row){ "X", T(S_CONTROLS_DETAILS), false };
+	/* One after the other: Y in the details X opened */
+	out[n++] = (menu_row){ "X, Y", T(S_CONTROLS_FAVORITE), false };
 	out[n++] = (menu_row){ "Y", T(S_CONTROLS_FRESH), false };
 	/* MENU > View, at a press (2026-11-13), and on the home MENU > Home
 	 * Screen (2026-11-17): the two rows' names, the home's first */
 	out[n++] = (menu_row){ "START", T(S_CONTROLS_VIEW), false };
-	/* Here rather than on Anywhere, which is full: it works outside a game,
-	 * and in one L2 and R2 are the game's */
-	if (dev_role_keys(&chords, DEV_ROLE_BATTERY))
-		out[n++] = (menu_row){ dev_role_keys(&chords, DEV_ROLE_BATTERY), T(S_CONTROLS_BATTERY), false };
 	return n;
 }
 
@@ -199,15 +206,14 @@ static int game(menu_row *out)
 	 * 2026-10-01, SELECT's with it. */
 	out[n++] = row_menu();
 	out[n++] = row_quit();
-	out[n++] = row_mp4();
-	/* X and Y are Diatom's turbo on the nine two-button systems; L2 and R2
-	 * are mGBA's own Turbo L and R, which work on GBA and do nothing on GB and
-	 * GBC, which have no shoulders (found 2026-09-30, choosing a fast-forward
-	 * button). One row for both, since the page is full. */
-	out[n++] = (menu_row){ "X/Y/L2/R2", T(S_CONTROLS_TURBO_ROW), false };
+	out[n++] = row_quick();
+	/* X and Y are Diatom's turbo on the two-button systems. L2 and R2 were
+	 * here too, for mGBA's own Turbo L and R: alone they rewind and fast
+	 * forward now (Rewind and Speed), and a game's own page says which. */
+	out[n++] = (menu_row){ "X/Y", T(S_CONTROLS_TURBO_ROW), false };
 	out[n++] = row_save_off();
 	/* The exceptions as a note rather than a longer row: X and Y are the pad's
-	 * own buttons on Genesis and SNES, and L2 and R2 only do anything on GBA.
+	 * own buttons on Genesis and SNES.
 	 * Kept short - a note runs the width of the panel and is cut at about
 	 * thirty characters. An asterisk on both ends, the row's value and this
 	 * line, so the two read as a footnote and its mark rather than as two
@@ -219,6 +225,9 @@ static int game(menu_row *out)
 /* The hotkeys the pages say (ctl_set_hotkeys): ZyperOS's own until set */
 static hk_table g_hotkeys;
 static bool g_hotkeys_set;
+
+/* What L2 and R2 do alone in the game the pages are of, NULL for the game's own */
+static const char *g_alone[2];
 
 void ctl_set_hotkeys(const hk_table *t)
 {
@@ -240,7 +249,7 @@ static int hotkey_rows(menu_row *out, bool states, bool mic, bool select_note)
 	static const str_id SAID[] = {
 		S_CONTROLS_QUICK_SAVE, S_CONTROLS_QUICK_LOAD, S_CONTROLS_FASTER, S_CONTROLS_SLOWER,
 		S_HOTKEYS_SHADER, S_HOTKEYS_DISPLAY, S_HOTKEYS_RESET, S_GAMEMENU_QUIT,
-		S_HOTKEYS_FFWD, S_HOTKEYS_MIC
+		S_HOTKEYS_FFWD, S_HOTKEYS_MIC, S_HOTKEYS_REWIND
 	};
 	_Static_assert(sizeof SAID / sizeof SAID[0] == HK_ACTS, "a name for every hotkey");
 	static char keys[HK_ACTS][24];
@@ -283,22 +292,57 @@ static int mp4(menu_row *out)
 	 * 2026-09-20 - the rest of that sentence was saying what the screen was
 	 * about to show anyway. "Or speed" since 2026-09-30: on a book, which
 	 * plays in order, Y is its speed instead. */
-	/* "Or repeat" since 2026-11-19: on a video, Y turns MP4's Repeat
-	 * (Off, One, All), as its MENU's row does; it was the view, before the
-	 * controls came and went by themselves. */
+	/* On a video whose shape is not the screen's, Y is its picture: Fit or
+	 * Fill, as MENU's Picture row. */
+	/* A video's alone, and held: on a song L2 and R2 have Now Playing's look */
+	out[n++] = (menu_row){ "L2/R2", T(S_CONTROLS_REWIND_FFWD), false };
 	out[n++] = (menu_row){ "Y",     T(S_CONTROLS_MODE), false };
 	/* B is not here. It goes back in MP4 exactly as it does everywhere else,
 	 * and the shelf's page already says so. */
-	/* The lock screen, on X since 2026-11-05: every button blocked
-	 * until SELECT and START are held, which the lock screen itself says. It
-	 * took the row of the pocket lock's chord, F1+F2 held (MENU and both
-	 * volume keys on the Pixel 2), which it replaced: one button anyone can
-	 * find instead of three held together. */
-	out[n++] = (menu_row){ "X",     T(S_CONTROLS_LOCK), false };
-	/* MP4's MENU has a Quit row and X does it from any row, as the in-game
-	 * menu's (2026-11-18): said as the In a game page says it. The sixth
-	 * row, which the page holds without scrolling. */
-	out[n++] = row_quit();
+	/* X in MP4's MENU is its Quit, whose row there draws X's glyph: no row
+	 * here, which holds six */
+	out[n++] = (menu_row){ "X",     T(S_GAMES_DETAILS), false };
+	return n;
+}
+
+/* Album's buttons: the four its Shortcuts change as they are now, the rest
+ * as they always are. B goes back as everywhere, and the shelf's page says
+ * so. */
+static char g_zoom[12] = "L2/R2", g_turn[12] = "L1/R1";
+static bool g_show = true;
+
+void ctl_set_album(const char *const zoom[2], const char *const turn[2], bool show)
+{
+	snprintf(g_zoom, sizeof g_zoom, "%s/%s", zoom[0], zoom[1]);
+	snprintf(g_turn, sizeof g_turn, "%s/%s", turn[0], turn[1]);
+	g_show = show;
+}
+
+static int album(menu_row *out)
+{
+	int n = 0;
+
+	out[n++] = (menu_row){ "A",    T(S_CONTROLS_ALBUM_OPEN), false };
+	out[n++] = (menu_row){ "X",    T(S_GAMES_DETAILS), false };
+	out[n++] = (menu_row){ "Y",    T(S_SYSMENU_SORT_BY), false };
+	out[n++] = (menu_row){ g_zoom, T(S_ALBUM_ZOOM), false };
+	out[n++] = (menu_row){ g_turn, T(S_CONTROLS_ALBUM_TURN), false };
+	if (g_show) out[n++] = (menu_row){ "START", T(S_CONTROLS_ALBUM_SHOW), false };
+	return n;
+}
+
+/* The player of a game's recordings and of its last 30 seconds alike, where
+ * Left and Right, held still, go one picture at a time */
+static int clip(menu_row *out)
+{
+	int n = 0;
+
+	out[n++] = (menu_row){ "A",     T(S_CONTROLS_PLAY_PAUSE), false };
+	out[n++] = (menu_row){ T(S_CONTROLS_KEY_LEFT_RIGHT), T(S_CONTROLS_CLIP_STEP), false };
+	out[n++] = (menu_row){ "L2/R2", T(S_CONTROLS_REWIND_FFWD), false };
+	out[n++] = (menu_row){ "Y",     T(S_CONTROLS_CLIP_SLOW), false };
+	out[n++] = (menu_row){ "L1/R1", T(S_CONTROLS_CLIP_TURN), false };
+	out[n++] = (menu_row){ "X",     T(S_GAMES_DETAILS), false };
 	return n;
 }
 
@@ -306,7 +350,7 @@ static int anywhere(menu_row *out)
 {
 	int n = 0;
 
-	out[n++] = (menu_row){ "SELECT", "MP4", false };   /* the player's name, in every language */
+	out[n++] = (menu_row){ "SELECT", T(S_QUICK_NAME), false };
 	/* MENU is here rather than on a shelf page because it is the same promise
 	 * wherever you are: the settings for whatever is in front of you. In a
 	 * game it is a different menu, and that page says so. */
@@ -328,6 +372,8 @@ int ctl_rows(ctl_page p, menu_row *out)
 	case CTL_GAME:     n = game(out);        break;
 	case CTL_HOTKEYS:  n = hotkeys(out);     break;
 	case CTL_MP4:     n = mp4(out);        break;
+	case CTL_ALBUM:    n = album(out);       break;
+	case CTL_CLIP:     n = clip(out);        break;
 	case CTL_ANYWHERE: n = anywhere(out);    break;
 	default:           n = moving(out); break;
 	}
@@ -764,6 +810,54 @@ bool ctl_game_known(const char *tag)
 	return pad_for(tag, NULL, NULL) != NULL || pad_for(tag, "fds", NULL) != NULL;
 }
 
+bool ctl_free_triggers(const char *tag, const char *ext, const char *core)
+{
+	/* What each core says it reads (RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS)
+	 * and reads, on RetroPad's L2 and R2: nothing (TIC-80's are a mouse's,
+	 * with a mouse) */
+	static const char *const FREE[] = {
+		"snes9x2010", "snes9x", "snes9x_beehive", "genesis_plus_gx", "genesis_plus_gx_beehive",
+		"picodrive", "fceumm", "gambatte", "gpsp", "mednafen_ngp", "handy", "prosystem",
+		"pokemini", "vecx", "fake08", "tic80",
+		/* Something the console's own pad does with no button of these
+		 * names: mGBA's a turbo of L and R, Beetle PCE's the switch of a
+		 * six-button pad, a5200's two keys of a keypad L1 shows whole. L2
+		 * and R2 Alone takes them, and Off gives them back (2026-12-29).
+		 * Opera reads R2 for a flight stick and for an arcade machine's
+		 * service button, and neither from the pad ZyperOS gives it. Not
+		 * here (2026-12-31): Beetle WonderSwan, where they are down and up
+		 * of the console's second d-pad in every game until SELECT turns
+		 * the picture; and Stella 2014, where they are the * and # of a
+		 * keypad game, and all that puts a difficulty switch back to B. */
+		"a5200", "opera",
+		"mgba", "mednafen_pce_fast", "mednafen_pce_fast_beehive", "mednafen_supergrafx",
+		"mednafen_supergrafx_beehive"
+	};
+	const ctl_pad *pd = pad_for(tag, ext, core);
+	int i;
+
+	if (!pd || !core) return false;
+	for (i = 0; i < (int)(sizeof FREE / sizeof FREE[0]); i++)
+		if (!strcmp(core, FREE[i])) return true;
+	return false;
+}
+
+bool ctl_spare_triggers(const char *tag)
+{
+	/* map|DC puts the Dreamcast's triggers on L1 and R1, and flycast2021
+	 * reads nothing of its pad on RetroPad's L and R, which L2 and R2 send
+	 * then; the PSP has one pair of shoulders, and PPSSPP reads no L2; a
+	 * Game & Watch script with a key on one of them has it in the menu
+	 * SELECT opens too, and gw takes it off the button (compatinit.lua) */
+	return tag && (!strcmp(tag, "DC") || !strcmp(tag, "PSP") || !strcmp(tag, "GW"));
+}
+
+void ctl_set_alone(const char *l2, const char *r2)
+{
+	g_alone[0] = l2;
+	g_alone[1] = r2;
+}
+
 bool ctl_has_mic(const char *tag)
 {
 	/* DSperate opens libretro's microphone as a DS game reads its own
@@ -773,10 +867,19 @@ bool ctl_has_mic(const char *tag)
 
 bool ctl_has_states(const char *tag)
 {
-	static const char *const NONE[] = { "SCUMMVM", "J2ME", "TIC80" };
+	static const char *const NONE[] = { "SCUMMVM", "TIC80" };
 	size_t i;
 
 	if (!tag) return false;
+	/* A Java game is a process of its own, which not every handheld can
+	 * save. Asked once: it is the image's and the kernel's, and the in-game
+	 * menu asks in every frame */
+	if (!strcmp(tag, "J2ME")) {
+		static int here = -1;
+
+		if (here < 0) here = procstates_here();
+		return here;
+	}
 	for (i = 0; i < sizeof NONE / sizeof NONE[0]; i++)
 		if (!strcmp(tag, NONE[i])) return false;
 	return true;
@@ -844,9 +947,10 @@ bool ctl_pair_value(const char *a, const char *b, char *out, int cap)
 	return n >= 0 && n < cap;
 }
 
-/* A value has room for the longest a language says: VAL_MAX is English's,
- * and what pairs two rows, in bytes */
-typedef struct { char key[16]; char val[64]; int pair; } crow;
+/* A button's name and a value have room for the longest a language says, a
+ * port's four d-pad words among them (make check-strings, tools/i18n-fit.py):
+ * VAL_MAX is English's, and what pairs two rows, in bytes */
+typedef struct { char key[48]; char val[160]; int pair; } crow;
 
 /* How two rows may become one */
 enum { MERGE_ANY, MERGE_CLEAR, MERGE_PLAIN };
@@ -993,7 +1097,7 @@ static int pad_rows(const ctl_game *g, crow *r)
 	 * none */
 	static const int PAIR[P_COUNT] = { 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5 };
 	ctl_pad keymap;
-	char dpad[48];
+	char dpad[128];
 	const ctl_pad *pd = pad_for(g->tag, g->ext, g->core);
 	int to[P_COUNT], k, n = 0;
 	bool turbo[P_COUNT] = { false };
@@ -1013,6 +1117,12 @@ static int pad_rows(const ctl_game *g, crow *r)
 		const ctl_label *lab = i == P_DPAD && !g->doc ? dpad_label(g, pd) : &pd->pad[to[i]];
 		char said[sizeof r[n].val];
 
+		if ((i == P_L2 || i == P_R2) && g_alone[i - P_L2]) {
+			snprintf(r[n].key, sizeof r[n].key, "%s", KEY[i]);
+			snprintf(r[n].val, sizeof r[n].val, "%s", g_alone[i - P_L2]);
+			r[n++].pair = PAIR[i];
+			continue;
+		}
 		if (!label_set(lab)) continue;
 		label_say(lab, said, sizeof said);
 		snprintf(r[n].key, sizeof r[n].key, "%s", KEY[i] ? KEY[i] : T(S_CONTROLS_KEY_DPAD));
@@ -1160,7 +1270,7 @@ static int in_a_game(menu_row *out)
 {
 	int n = 0;
 
-	/* SELECT is the game's own in a game; MP4 is in the menu this page is
+	/* SELECT is the game's own in a game; Quick Settings is in the menu this page is
 	 * read from, which says so on the home's In a game page */
 	out[n++] = row_menu();
 	out[n++] = row_quit();

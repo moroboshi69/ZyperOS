@@ -39,11 +39,13 @@ USBDRIVE_CARDSLOT = $(BR2_EXTERNAL_PX2_PATH)/package/cardslot/src
 # splash's fbpage.h, for panel_fb.c: which framebuffer shows its page only
 # through a pan (the Smart Pro's, turned by the G2D)
 USBDRIVE_FBPAGE = $(BR2_EXTERNAL_PX2_PATH)/package/splash/src
-USBDRIVE_PLASTRON_INPUTS = $(USBDRIVE_FACTS) $(USBDRIVE_CARDSLOT)/cardslot.h $(USBDRIVE_FBPAGE)/fbpage.h $(USBDRIVE_FBPAGE)/drmcard.h
+# and which input devices are the handheld's own (ZyperOS's src/device/evown.h)
+USBDRIVE_PLASTRON_INPUTS = $(USBDRIVE_FACTS) $(USBDRIVE_CARDSLOT)/cardslot.h $(USBDRIVE_FBPAGE)/fbpage.h $(USBDRIVE_FBPAGE)/drmcard.h \
+	/zyperos/src/device/evown.h
 
 define USBDRIVE_BUILD_CMDS
 	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) -Wall -Wextra $(USBDRIVE_DEVICE_FLAGS) \
-		-I$(USBDRIVE_CARDSLOT) -I$(USBDRIVE_FBPAGE) \
+		-I$(USBDRIVE_CARDSLOT) -I$(USBDRIVE_FBPAGE) -iquote /zyperos/src \
 		-o $(@D)/usbdrive $(@D)/usbdrive.c $(@D)/drive.c $(@D)/drivestat.c \
 		$(@D)/atlas.c $(@D)/cfgaside.c $(@D)/hostport.c $(@D)/gbind.c $(@D)/luns.c $(@D)/second.c \
 		$(@D)/$(USBDRIVE_PANEL) $(USBDRIVE_PANEL_LIBS)

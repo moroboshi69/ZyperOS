@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "coreoptmax.h"
 #include "diatom.h"
 #include "textadd.h"
 
@@ -40,16 +41,17 @@
  * Diatom three frames into its game ("free(): invalid size"; the same core
  * as the first of a run, with a table, ran). Seen in QEMU after one game on
  * each of 25 shelves, and again after 16 systems in a row.
- * A table is about 34 KB, in zeroed memory that costs nothing until a core
- * binds it. */
+ * A table is about 90 KB, in zeroed memory of which only the options a core
+ * declares are ever written. */
 #define MAX_TABLES  DIATOM_MAX_RESIDENT
-#define MAX_OPTS    96      /* measured worst case is 40; headroom is cheap */
+#define MAX_OPTS    CORE_OPTIONS_MAX    /* the launcher's Core Settings' too */
 /* What a launcher asks for one game. 32 until 2026-11-22: ZyperOS sends
  * every system's options to every game (some 20), and the Game Boy's Link
  * Cable (its src/link.h) adds Gambatte's fourteen, the mode, the port and
- * the server's address a digit a key; the 33rd was refused. 208 bytes an
- * entry. */
-#define MAX_PENDING 64
+ * the server's address a digit a key; the 33rd was refused. 64 until
+ * 1.1.3: a player who set more than that for one core lost the rest. 208
+ * bytes an entry. */
+#define MAX_PENDING CORE_OPTIONS_MAX
 
 typedef struct {
 	char        key[80];
@@ -65,6 +67,7 @@ typedef struct {
 	const void   *owner;            /* the diatom_core this belongs to */
 	diatom_option opt[MAX_OPTS];
 	int           n;
+	int           dropped;          /* declared past MAX_OPTS */
 	bool          dirty;            /* a value changed since the core last asked */
 	bool          displays;         /* the core has shown or hidden an option */
 	/* The core's own, which brings what it shows up to date; NULL for none */
@@ -99,7 +102,7 @@ void diatom_options_bind(const void *owner)
 		if (g_tables[i].owner == owner) { g_active = &g_tables[i]; return; }
 	for (i = 0; i < MAX_TABLES; i++)
 		if (!g_tables[i].owner) {
-			memset(&g_tables[i], 0, sizeof g_tables[i]);
+			/* Zeroed as it is: a table once bound is never free again */
 			g_tables[i].owner = owner;
 			g_active = &g_tables[i];
 			return;
@@ -114,6 +117,7 @@ static void empty_table(diatom_option_table *t)
 	free(t->legacy);
 	t->legacy = NULL;
 	t->n = 0;
+	t->dropped = 0;
 }
 
 /* Before a core is unloaded: its table empties, keeping the slot, so nothing
@@ -173,7 +177,8 @@ static diatom_option *add(const char *key, const char *deflt)
 
 	if (!g_active || !key || !*key) return NULL;
 	if (g_active->n >= MAX_OPTS) {
-		log_(DIATOM_LOG_WARN, "options: table full at %d, dropping %s", MAX_OPTS, key);
+		if (!g_active->dropped++)
+			log_(DIATOM_LOG_WARN, "options: table full at %d, dropping %s", MAX_OPTS, key);
 		return NULL;
 	}
 	o = &g_active->opt[g_active->n++];
@@ -186,6 +191,14 @@ static diatom_option *add(const char *key, const char *deflt)
 	return o;
 }
 
+/* After a core's last option: how many of them the table had no room for */
+static void say_dropped(void)
+{
+	if (g_active->dropped)
+		log_(DIATOM_LOG_WARN, "options: %d of the core's %d options dropped",
+		     g_active->dropped, g_active->n + g_active->dropped);
+}
+
 void diatom_options_define(const struct retro_core_option_definition *defs)
 {
 	const struct retro_core_option_definition *d;
@@ -196,7 +209,7 @@ void diatom_options_define(const struct retro_core_option_definition *defs)
 	for (d = defs; d->key; d++) {
 		diatom_option *o = add(d->key, d->default_value);
 		int i;
-		if (!o) break;
+		if (!o) continue;
 		o->desc   = d->desc;
 		o->values = d->values;
 		for (i = 0; i < RETRO_NUM_CORE_OPTION_VALUES_MAX && d->values[i].value; i++)
@@ -205,6 +218,7 @@ void diatom_options_define(const struct retro_core_option_definition *defs)
 		apply_pending(o);
 	}
 	log_(DIATOM_LOG_INFO, "options: core declared %d (v1)", g_active->n);
+	say_dropped();
 }
 
 static const struct retro_core_option_definition *
@@ -240,7 +254,7 @@ void diatom_options_define_intl(const struct retro_core_options_intl *in)
 		diatom_option *o = add(d->key, d->default_value);
 		int i;
 
-		if (!o) break;
+		if (!o) continue;
 		if (l && l->desc) {
 			o->desc = l->desc;
 			translated++;
@@ -255,6 +269,7 @@ void diatom_options_define_intl(const struct retro_core_options_intl *in)
 	}
 	log_(DIATOM_LOG_INFO, "options: core declared %d (v1, %d translated)",
 	     g_active->n, translated);
+	say_dropped();
 }
 
 void diatom_options_define_v2(const struct retro_core_options_v2 *v2)
@@ -267,7 +282,7 @@ void diatom_options_define_v2(const struct retro_core_options_v2 *v2)
 	for (d = v2->definitions; d->key; d++) {
 		diatom_option *o = add(d->key, d->default_value);
 		int i;
-		if (!o) break;
+		if (!o) continue;
 		o->desc   = d->desc;
 		o->values = d->values;
 		for (i = 0; i < RETRO_NUM_CORE_OPTION_VALUES_MAX && d->values[i].value; i++)
@@ -276,6 +291,7 @@ void diatom_options_define_v2(const struct retro_core_options_v2 *v2)
 		apply_pending(o);
 	}
 	log_(DIATOM_LOG_INFO, "options: core declared %d", g_active->n);
+	say_dropped();
 }
 
 static const struct retro_core_option_v2_definition *
@@ -313,7 +329,7 @@ void diatom_options_define_v2_intl(const struct retro_core_options_v2 *us,
 		diatom_option *o = add(d->key, d->default_value);
 		int i;
 
-		if (!o) break;
+		if (!o) continue;
 		if (l && l->desc) {
 			o->desc = l->desc;
 			translated++;
@@ -328,6 +344,7 @@ void diatom_options_define_v2_intl(const struct retro_core_options_v2 *us,
 	}
 	log_(DIATOM_LOG_INFO, "options: core declared %d (%d translated)",
 	     g_active->n, translated);
+	say_dropped();
 }
 
 /* The pre-v1 format (SET_VARIABLES): value is "Description; first|second|third",
@@ -379,7 +396,7 @@ void diatom_options_define_vars(const struct retro_variable *vars)
 		int k = 0;
 
 		if (!semi) {
-			if (!add(v->key, NULL)) break;
+			add(v->key, NULL);
 			continue;
 		}
 		len = strlen(v->value) + 1;
@@ -398,7 +415,7 @@ void diatom_options_define_vars(const struct retro_variable *vars)
 		}
 		val[k].value = val[k].label = NULL;
 		o = add(v->key, val[0].value);
-		if (!o) break;
+		if (!o) continue;
 		o->desc = text;
 		o->values = val;
 		o->nvalues = k;
@@ -407,6 +424,7 @@ void diatom_options_define_vars(const struct retro_variable *vars)
 		val += k + 1;
 	}
 	log_(DIATOM_LOG_INFO, "options: core declared %d (legacy format)", g_active->n);
+	say_dropped();
 }
 
 const char *diatom_options_get(const char *key)
@@ -465,7 +483,10 @@ bool diatom_options_set(const char *key, const char *value)
 		for (i = 0; i < g_npending; i++)
 			if (!strcmp(g_pending[i].key, key)) break;
 		if (i == g_npending) {
-			if (g_npending >= MAX_PENDING) return false;
+			if (g_npending >= MAX_PENDING) {
+				log_(DIATOM_LOG_WARN, "options: no room for %s, %d are kept", key, MAX_PENDING);
+				return false;
+			}
 			snprintf(g_pending[i].key, sizeof g_pending[0].key, "%s", key);
 			g_npending++;
 		}
@@ -674,6 +695,11 @@ void diatom_options_emit(void)
 		used = (size_t)snprintf(line, sizeof line, "OPTION\tkey=%s\tvalue=%s\tdefault=%s%s",
 		                        o->key, o->value, o->deflt,
 		                        !g_active->displays ? "" : o->hidden ? "\thidden=1" : "\thidden=0");
+		/* PPSSPP checks its backend at retro_load_game only. SETOPT is
+		 * the next load's choice. The live context can also differ after
+		 * a clean Vulkan fallback. Keep both facts on the same row. */
+		if (!strcmp(o->key, "ppsspp_backend") && diatom_hw_active())
+			text_addf(line, sizeof line, &used, "\tactive=%s", diatom_vk_interface() ? "vulkan" : "opengl");
 		snprintf(tail, sizeof tail, "\tdesc=");
 		cut = (int)strlen(tail);
 		if (o->desc) {

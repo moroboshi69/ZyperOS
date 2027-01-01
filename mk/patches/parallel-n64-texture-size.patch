@@ -1,0 +1,181 @@
+ParallelN64 334998e, Glide64, after the joined draws and deferred upload
+patches. The texture sizes in grTexSource are local. The file-scope width
+and height used by the converter describe the screen. Use the dimensions
+of the texture and visit exactly that many pixels in descending order.
+The pixel formulas and the formats handed to GL stay unchanged.
+
+--- a/glide2gl/src/Glitch64/glitch64_textures.c
++++ b/glide2gl/src/Glitch64/glitch64_textures.c
+@@ -168,22 +168,22 @@
+    return 0;
+ }
+
+-static int grTexFormat2GLPackedFmt(GrTexInfo *info, int fmt, int * gltexfmt, int * glpixfmt, int * glpackfmt)
++static int grTexFormat2GLPackedFmt(GrTexInfo *info, int fmt, unsigned texels,
++      int *gltexfmt, int *glpixfmt, int *glpackfmt)
+ {
+    int factor        = -1;
+-   unsigned size_tex = width * height;
++   /* The output can be wider than the input. Convert from the last
++    * texel to the first so unread source pixels stay intact. */
++   unsigned size_tex = texels;
+
+    if (fmt == GR_TEXFMT_ALPHA_INTENSITY_44)
+    {
+-      uint16_t *texture_ptr = &((uint16_t*)info->data)[size_tex];
+-      uint8_t *texture_ptr8 = &((uint8_t*)info->data)[size_tex];
+-      //FIXME - still CPU software color conversion
+-      do{
+-         uint16_t texel = (uint16_t)*texture_ptr8--;
+-         // Replicate glide's ALPHA_INTENSITY_44 to match gl's LUMINANCE_ALPHA
++      while (size_tex)
++      {
++         uint16_t texel = ((uint8_t*)info->data)[--size_tex];
+          texel = (texel & 0x00F0) << 4 | (texel & 0x000F);
+-         *texture_ptr-- = (texel << 4) | texel;
+-      }while(size_tex--);
++         ((uint16_t*)info->data)[size_tex] = (texel << 4) | texel;
++      }
+       factor = 1;
+       *gltexfmt = GL_LUMINANCE_ALPHA;
+       *glpixfmt = GL_LUMINANCE_ALPHA;
+@@ -243,84 +243,89 @@
+    {
+       // VP fixed the texture conversions to be more accurate, also swapped
+       // the for i/j loops so that is is less likely to break the memory cache
+-      unsigned size_tex = width * height;
+       switch(info->format)
+       {
+          case GR_TEXFMT_ALPHA_8:
+-            do
+-            {
++            while (size_tex)
++            {
++               --size_tex;
+                uint16_t texel = (uint16_t)((uint8_t*)info->data)[size_tex];
+
+                // Replicate glide's ALPHA_8 to match gl's LUMINANCE_ALPHA
+                // This is to make up for the lack of INTENSITY in gles
+                ((uint16_t*)info->data)[size_tex] = texel | (texel << 8);
+-            }while(size_tex--);
++            }
+             factor = 1;
+             *glpixfmt = GL_LUMINANCE_ALPHA;
+             *gltexfmt = GL_LUMINANCE_ALPHA;
+             *glpackfmt = GL_UNSIGNED_BYTE;
+             break;
+          case GR_TEXFMT_INTENSITY_8: // I8 support - H.Morii
+-            do
+-            {
++            while (size_tex)
++            {
++               --size_tex;
+                unsigned int texel = (unsigned int)((uint8_t*)info->data)[size_tex];
+                texel |= (0xFF000000 | (texel << 16) | (texel << 8));
+                ((unsigned int*)info->data)[size_tex] = texel;
+-            }while(size_tex--);
++            }
+             factor = 1;
+             *glpixfmt = GL_RGBA;
+             *gltexfmt = GL_RGBA;
+             *glpackfmt = GL_UNSIGNED_BYTE;
+             break;
+          case GR_TEXFMT_RGB_565:
+-            do
+-            {
++            while (size_tex)
++            {
++               --size_tex;
+                unsigned int texel = (unsigned int)((uint16_t*)info->data)[size_tex];
+                unsigned int B = texel & 0x0000F800;
+                unsigned int G = texel & 0x000007E0;
+                unsigned int R = texel & 0x0000001F;
+                ((unsigned int*)info->data)[size_tex] = 0xFF000000 | (R << 19) | (G << 5) | (B >> 8);
+-            }while(size_tex--);
++            }
+             factor = 2;
+             *glpixfmt = GL_RGBA;
+             *gltexfmt = GL_RGBA;
+             *glpackfmt = GL_UNSIGNED_BYTE;
+             break;
+          case GR_TEXFMT_ARGB_1555:
+-            do
+-            {
++            while (size_tex)
++            {
++               --size_tex;
+                uint16_t texel = ((uint16_t*)info->data)[size_tex];
+
+                // Shift-rotate glide's ARGB_1555 to match gl's RGB5_A1
+                ((uint16_t*)info->data)[size_tex] = (texel << 1) | (texel >> 15);
+-            }while(size_tex--);
++            }
+             factor = 2;
+             *glpixfmt = GL_RGBA;
+             *gltexfmt = GL_RGBA;
+             *glpackfmt = GL_UNSIGNED_SHORT_5_5_5_1;
+             break;
+          case GR_TEXFMT_ALPHA_INTENSITY_88:
+-            do
+-            {
++            while (size_tex)
++            {
++               --size_tex;
+                unsigned int AI = (unsigned int)((uint16_t*)info->data)[size_tex];
+                unsigned int I = (unsigned int)(AI & 0x000000FF);
+                ((unsigned int*)info->data)[size_tex] = (AI << 16) | (I << 8) | I;
+-            }while(size_tex--);
++            }
+             factor = 2;
+             *glpixfmt = GL_RGBA;
+             *gltexfmt = GL_RGBA;
+             *glpackfmt = GL_UNSIGNED_BYTE;
+             break;
+          case GR_TEXFMT_ARGB_4444:
+-            do
+-            {
++            while (size_tex)
++            {
++               --size_tex;
+                unsigned int texel = (unsigned int)((uint16_t*)info->data)[size_tex];
+                unsigned int A = texel & 0x0000F000;
+                unsigned int B = texel & 0x00000F00;
+                unsigned int G = texel & 0x000000F0;
+                unsigned int R = texel & 0x0000000F;
+                ((unsigned int*)info->data)[size_tex] = (A << 16) | (R << 20) | (G << 8) | (B >> 4);
+-            }while(size_tex--);
++            }
+             factor = 2;
+             *glpixfmt = GL_RGBA;
+             *gltexfmt = GL_RGBA;
+@@ -337,15 +342,16 @@
+                break;
+             }
+ #endif
+-            do
+-            {
++            while (size_tex)
++            {
++               --size_tex;
+                unsigned int texel = ((unsigned int*)info->data)[size_tex];
+                unsigned int A = texel & 0xFF000000;
+                unsigned int B = texel & 0x00FF0000;
+                unsigned int G = texel & 0x0000FF00;
+                unsigned int R = texel & 0x000000FF;
+                ((unsigned int*)info->data)[size_tex] = A | (R << 16) | G | (B >> 16);
+-            }while(size_tex--);
++            }
+             factor = 4;
+             *glpixfmt = GL_RGBA;
+             *gltexfmt = GL_RGBA;
+@@ -380,8 +386,9 @@
+    else
+       height = width >> info->aspectRatioLog2;
+
+-   factor = grTexFormat2GLPackedFmt(info, info->format, &gltexfmt, &glpixfmt, &glpackfmt);
++   factor = grTexFormat2GLPackedFmt(info, info->format, (unsigned)width * height,
++         &gltexfmt, &glpixfmt, &glpackfmt);
+
+    remove_tex(startAddress+1, startAddress+1+(width * height * factor));
+
+    add_tex(startAddress+1);

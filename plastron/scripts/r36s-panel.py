@@ -179,6 +179,16 @@ PANEL_SIZE = {
     '088c75b09269105fed383c0a1eb42786aabbde472c530e7904f4a6cc15e9017f': (91, 69, 'the R36 Ultra X\'s 4.5 in at 4:3'),
 }
 
+# Panels whose stock tree names another model or gives no useful size, by the
+# tree's model string: the same thing as PANEL_SIZE, for a vendor tree whose
+# model is what names the board. The R36Max (XiFan R36Max Type 1, 2 and 3):
+# its stock tree says 153 x 85 mm, a 16:9 panel's, for the same 4.0 in square
+# panel as the R36S Plus and the R36 Ultra (arkos4clone's
+# rk3326-r36max-type1-linux.dts, the Type2 and Type3 trees included from it).
+PANEL_SIZE_BY_MODEL = {
+    'XiFan R36Max': (72, 72, 'the R36Max\'s 4.0 in square'),
+}
+
 # Panels that light only as the vendor's kernel drives them, known by their
 # init sequence as above: (mode, what the panel is). Their overlay keeps the
 # stock tree's DSI flags (a continuous clock), asks the DSI host to leave the
@@ -313,11 +323,12 @@ def init_lines(seq):
     return out
 
 
-def panel_description(text, src, use_native=False, stock_mode=None):
+def panel_description(text, src, use_native=False, stock_mode=None, stock_model=None):
     """The panel's generic-dsi lines out of a stock tree's text: its G line,
     one M line and its I lines; and the mode, the format and the number of
     init commands, for the report. stock_mode: the name of the tree's mode a
-    STOCK_LINK board takes, with the tree's own DSI flags"""
+    STOCK_LINK board takes, with the tree's own DSI flags. stock_model: the
+    tree's model string, for PANEL_SIZE_BY_MODEL."""
     # dtc writes a property back as bytes, [..], or, when its length is a
     # multiple of 4 and no string fits it, as 32-bit cells, <0x.. ..>: the
     # RGB20S's sequence (928 bytes) comes back as cells. The same bytes
@@ -345,6 +356,8 @@ def panel_description(text, src, use_native=False, stock_mode=None):
     no_enable = NO_ENABLE_WAIT.get(known)
     if known in PANEL_SIZE:
         width, height = PANEL_SIZE[known][:2]
+    if stock_model in PANEL_SIZE_BY_MODEL:
+        width, height = PANEL_SIZE_BY_MODEL[stock_model][:2]
     if no_enable:
         delays = (20, 150, 20, 0, 20)
     fmt = {0: 'rgb888', 1: 'rgb666', 2: 'rgb666_packed', 3: 'rgb565'}.get(one(props, 'dsi,format', 0), 'rgb888')
@@ -417,6 +430,13 @@ def dtc_overlay(dts, dst):
 # table has it full at 4.179 V.
 CHARGE_VOLTAGE = {
     'R36 Ultra X': (4200, 'its cell is a 3.7 V one, full at 4.2 V, where its stock tree says 4.35 V'),
+}
+
+# Clone boards whose stock tree charges the battery faster than its maker
+# allows: (the current in mA, why). The R36Max's three stock trees say 2000
+# mA; the factory R36 Max tree (rf3536k4ka.dtb) charges at 800 mA.
+CHARGE_CURRENT = {
+    'XiFan R36Max': (800, 'the maker\'s 800 mA in its factory tree (rf3536k4ka.dtb), where the stock tree says 2000'),
 }
 
 # ---- --clone: a clone board's overlay ---------------------------------------
@@ -611,11 +631,12 @@ def where(path, levels):
     return os.path.join(*parts[-levels - 1:])
 
 
-def battery_of(st, charger, refuse, model=None):
+def battery_of(st, charger, refuse, model=None, stock_model=None):
     """The battery's overlay lines: the BSP battery's capacity and curve (21
     voltages from empty to full, in mV), resistance (mOhm), and its
     charger's current, voltage and end current (mA, mV), the voltage no
-    higher than CHARGE_VOLTAGE gives the board"""
+    higher than CHARGE_VOLTAGE and the current no higher than CHARGE_CURRENT
+    gives the board"""
     bat = next(iter(st.find(lambda n: n.compatible('rk817,battery'))), None)
     if bat is None or charger is None:
         refuse('no rk817 battery and charger')
@@ -631,6 +652,10 @@ def battery_of(st, charger, refuse, model=None):
     if model in CHARGE_VOLTAGE and CHARGE_VOLTAGE[model][0] < voltage:
         voltage, why = CHARGE_VOLTAGE[model]
         why = ': %s (CHARGE_VOLTAGE)' % why
+    fast = CHARGE_CURRENT.get(model) or CHARGE_CURRENT.get(stock_model)
+    if fast and fast[0] < current:
+        current, why = fast
+        why = ': %s (CHARGE_CURRENT)' % why
     return ['/* Its battery and charging%s */' % why,
             '&battery {',
             '\tcharge-full-design-microamp-hours = <%d>;' % (capacity * 1000),
@@ -722,7 +747,8 @@ def clone_main(args):
         refuse('no panel-init-sequence: not a stock tree?')
     screen = screen_src or src
     lines, t, fmt, no_enable, n_init = panel_description(dts_of(screen), screen,
-                                                         stock_mode=STOCK_LINK.get(model, (None,))[0])
+                                                         stock_mode=STOCK_LINK.get(model, (None,))[0],
+                                                         stock_model=st.root.text('model'))
     reset, enable, switch, rail = panel_lines(st, panel, refuse)
     if screen_src:
         # Another board's panel goes on this board's lines only where they are
@@ -800,11 +826,11 @@ def clone_main(args):
 
     # The lines the clone tree holds for every board, as this tree has them.
     # The OTG port's 5 V: a vcc_host switch (dArkOSen's trees), the vendors'
-    # vbus-host-regulator, or their joypad's otg-gpio (the K36's driver
-    # switches it)
+    # vbus-host-regulator or vbus_host (the R36Max's), or their joypad's
+    # otg-gpio (the K36's driver switches it)
     charger = next(iter(st.find(lambda n: n.text('compatible') == 'rk817,charger')), None)
-    host = next(iter(st.find(lambda n: n.name in ('vcc_host', 'vbus-host-regulator')
-                             or n.text('regulator-name') == 'vcc_host')), None)
+    host = next(iter(st.find(lambda n: n.name in ('vcc_host', 'vbus-host-regulator', 'vbus_host')
+                             or n.text('regulator-name') in ('vcc_host', 'vbus_host'))), None)
     sdio = next(iter(st.find(lambda n: n.name.endswith('@ff380000') and n.on())), None)
     sound = next(iter(st.find(lambda n: n.name == 'rk817-sound')), None)
     jack = sound and (st.gpio(sound, 'simple-audio-card,hp-det-gpio') or st.gpio(sound, 'hp-det-gpio'))
@@ -843,6 +869,18 @@ def clone_main(args):
                 pin_name(want + (0,) * (3 - len(want)))))
     emmc = any(n.on() and n.name.endswith('@ff390000') for n in st.root.walk())
 
+    # A board whose backlight is on another PWM channel than the clone tree's
+    # pwm1: the R36Max Type 2's stock tree wires &backlight to &pwm0 (period
+    # 25000 ns) and turns pwm0 on. pwm0 is pwm@ff200000 (px30.dtsi), its pin
+    # gpio0 PB7, which the clone tree leaves free.
+    bl = next(iter(st.find(lambda n: n.name == 'backlight')), None)
+    pwm0 = None
+    if bl is not None:
+        pwms = bl.u32s('pwms') or []
+        ctl = st.by_phandle.get(pwms[0]) if pwms else None
+        if ctl is not None and ctl.name == 'pwm@ff200000':
+            pwm0 = pwms[2] if len(pwms) >= 3 and pwms[2] else 25000
+
     # The speaker, as the stock kernel's codec plays it (the Rockchip BSP's
     # rk817_codec.c): with use-ext-amplifier its speaker path is the
     # headphone output, the speaker on an amplifier fed from it; without, the
@@ -860,7 +898,7 @@ def clone_main(args):
     if model in SPEAKER_FROM_SPKO:
         from_hp = False
 
-    battery = battery_of(st, charger, refuse, model)
+    battery = battery_of(st, charger, refuse, model, st.root.text('model'))
 
     # Its lights: the clone tree's red one, and its blue one if it has it
     lights = [None] * len(CLONE_LIGHTS.get(model, ()))
@@ -1018,6 +1056,10 @@ def clone_main(args):
                 '\t};', '};', '',
                 '&led_pins {', '\trockchip,pins = <%d %d 0 &pcfg_pull_none>, <%d %d 0 &pcfg_pull_none>;\t/* %s and %s, GPIOs */' % (
                     CLONE_RED_LED[:2] + blue[:2] + (pin_name(CLONE_RED_LED), pin_name(blue))), '};', '']
+    if pwm0 is not None:
+        dts += ['/* Its backlight on PWM0 (the clone tree has it on PWM1) */',
+                '&backlight {', '\tpwms = <&pwm0 0 %d 0>;' % pwm0, '};', '',
+                '&pwm0 {', '\tstatus = "okay";', '};', '']
     dts += battery
     dtc_overlay(dts, dst)
     print('r36s-panel: %s: %s: reset %s, power %s, sticks %s, %s, %d init commands, %dx%d' % (
@@ -1025,7 +1067,8 @@ def clone_main(args):
         pin_name(switch) if switch else rail,
         pin_name(amux['amux-en-gpios']),
         ('amplifier ' if from_hp else 'class D, amplifier line ') + pin_name(amp) if amp else 'class D',
-        n_init, t['h'][0], t['v'][0]) + (', RK915 Wi-Fi, host-wake %s' % pin_name(rk915) if rk915 else ''))
+        n_init, t['h'][0], t['v'][0]) + (', RK915 Wi-Fi, host-wake %s' % pin_name(rk915) if rk915 else '') +
+        (', backlight PWM0' if pwm0 is not None else ''))
 
 
 # ---- --y3506: a Y3506 board's overlay -----------------------------------------

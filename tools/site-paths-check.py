@@ -79,6 +79,7 @@ def main():
         if whole.returncode != 0:
             print('check-site-paths: mk/site.sh fails on this tree:\n' + whole.stderr[-2000:], file=sys.stderr)
             return 1
+        print('the site built from the whole tree', flush=True)
         # The copy has no history of its own: mk/site.sh dates the home page's
         # line of the sitemap from git, so it reads this repository's
         git_dir = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', '--absolute-git-dir'],
@@ -91,6 +92,7 @@ def main():
                   'The build reads a path the list lacks; add it (and to Cloudflare\'s build watch paths):\n  '
                   + '\n  '.join(l.replace(str(tree.resolve()) + '/', '').replace(str(tree) + '/', '') for l in last), file=sys.stderr)
             return 1
+        print('and from the listed paths alone', flush=True)
         found = differences(tmp / 'whole', tmp / 'part')
         if found:
             print('check-site-paths: the build from the paths of mk/site-paths.txt alone is not the whole tree\'s. '

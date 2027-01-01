@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* USB charges only until asked (src/usblink.h).
+/* USB only charges until the player says otherwise (src/usblink.h).
  *
  *     make check-usblink
  *
  * The port and the link are stubs here; the rule is the real one, with a
- * real device database in /tmp. What must hold: a computer is asked about
+ * real device database in /tmp. What must hold: a computer is told of
  * once per plug and a charger never; unplugging ends every choice; File
  * Transfer's link goes when its screen closes and Developer (SSH)'s when the
- * cable does; Developer Mode keeps the link on with no question, is on by
+ * cable does; Developer Mode keeps the link on, is on by
  * default on a development image and absent on a release one (which writes
  * neither it nor its file), and its file on the card says what a development
  * image's S40usbgadget will do at the next boot. USB File Transfer's watch
@@ -131,12 +131,11 @@ bool plat_usb_link(int op)
 }
 
 static unsigned t;
-static bool step(void) { t += 600; return usblink_follow(db_dev(), t); }
-/* The menus' look: the question waiting, not taken */
-static bool wants(void) { t += 600; return usblink_wants_ask(db_dev(), t); }
+/* One look of the launcher's: true when a computer is to be told of */
+static bool step(void) { t += 600; return usblink_charge(db_dev(), t); }
 /* USB File Transfer's loop for `ms`: the screen's watch every 200 ms (its
  * five looks a second); behind the shelf, whose loop looks at the cable too
- * (usblink_follow), after the watch in each pass (XW_SHELF) or before it
+ * (usblink_charge), after the watch in each pass (XW_SHELF) or before it
  * (XW_SHELF_FIRST) */
 enum { XW_ALONE, XW_SHELF, XW_SHELF_FIRST };
 static void xwatch_ex(unsigned ms, int shelf)
@@ -145,9 +144,9 @@ static void xwatch_ex(unsigned ms, int shelf)
 
 	while (t < end) {
 		t += 200;
-		if (shelf == XW_SHELF_FIRST) usblink_follow(db_dev(), t);
+		if (shelf == XW_SHELF_FIRST) usblink_charge(db_dev(), t);
 		usblink_transfer_watch(t);
-		if (shelf == XW_SHELF) usblink_follow(db_dev(), t);
+		if (shelf == XW_SHELF) usblink_charge(db_dev(), t);
 	}
 }
 static void xwatch(unsigned ms) { xwatch_ex(ms, XW_ALONE); }
@@ -238,53 +237,52 @@ int main(void)
 	usblink_set_developer(db_dev(), dir, true);
 	CHECK(!usblink_developer(db_dev()) && flag() == -1, "Developer Mode turned on in a release image");
 
-	printf("  a charger is never asked about, and binds nothing:\n");
+	printf("  a charger is never told of, and binds nothing:\n");
 	g_port = USB_PEER_CHARGER;
-	CHECK(!step() && !step(), "a charger was asked about");
+	CHECK(!step() && !step(), "a charger was told of");
 	CHECK(!g_bound, "a charger bound the link");
 
-	printf("  a computer is asked about once per plug:\n");
+	printf("  a computer is told of once per plug:\n");
 	g_port = USB_PEER_COMPUTER;
-	CHECK(step(), "a computer was not asked about");
-	CHECK(!g_bound, "the question bound the link before an answer");
-	CHECK(!step() && !step(), "asked twice in one plug");
+	CHECK(step(), "a computer was not told of");
+	CHECK(!g_bound, "the word bound the link");
+	CHECK(!step() && !step(), "told of twice in one plug");
 	g_port = USB_PEER_NONE;
 	step();
 	g_port = USB_PEER_COMPUTER;
-	CHECK(step(), "a second plug was not asked about");
+	CHECK(step(), "a second plug was not told of");
 
-	printf("  a menu sees the question waiting and leaves it to the shelf (usblink_wants_ask):\n");
-	g_port = USB_PEER_NONE;
-	step();
-	g_port = USB_PEER_COMPUTER;
-	CHECK(wants() && wants(), "a menu did not see a computer waiting, or took its question");
-	CHECK(usblink_wants_ask(db_dev(), t + 50), "between two looks, the last look did not stand");
-	CHECK(step(), "the shelf did not ask after the menu saw it");
-	CHECK(!wants() && !step(), "asked, but still waiting");
-	/* Unplugged and plugged again while the menu is open (only the menu's
-	 * looks see it): a new plug, asked about */
-	g_port = USB_PEER_NONE;
-	CHECK(!wants(), "the cable out, still waiting");
-	g_port = USB_PEER_COMPUTER;
-	CHECK(wants(), "a computer plugged in again under a menu was not seen");
-	CHECK(step(), "and was not asked about");
-	/* A charger is never waiting */
+	printf("  a charger after a computer, and a computer after it:\n");
 	g_port = USB_PEER_NONE;
 	step();
 	g_port = USB_PEER_CHARGER;
-	CHECK(!wants() && !step(), "a charger waits for a question");
+	CHECK(!step(), "a charger was told of as a computer");
 	g_port = USB_PEER_COMPUTER;
-	CHECK(step(), "a computer after the charger was not asked about");
+	CHECK(step(), "a computer after the charger was not told of");
+	CHECK(!usblink_charge(db_dev(), t + 50), "between two looks, told of twice");
 
 	printf("  Charge Only keeps the link off:\n");
 	usblink_hold(false);
-	CHECK(!g_bound && !step(), "Charge Only bound, or asked again");
+	CHECK(!g_bound && !step(), "Charge Only bound, or said again");
 
 	printf("  File Transfer: on with its screen, off as it closes:\n");
 	usblink_for_transfer();
 	CHECK(g_bound, "the screen opened with the link off");
 	usblink_after_transfer(db_dev());
 	CHECK(!g_bound, "the link outlived the screen");
+
+	printf("  Share Screen and another cable service keep separate holds:\n");
+	CHECK(usblink_for_transfer(), "the first open cannot set up the link");
+	CHECK(!usblink_for_transfer(), "a second open could reset a busy link");
+	usblink_release_dev(true);
+	usblink_release_dev(false);
+	CHECK(g_bound, "turning SSH off dropped the shared link");
+	usblink_after_transfer(db_dev());
+	CHECK(g_bound, "the first close disconnected the other cable service");
+	usblink_hold(false);
+	CHECK(g_bound, "Charge Only disconnected a remaining cable service");
+	usblink_after_transfer(db_dev());
+	CHECK(!g_bound, "the last close did not release the cable");
 
 	printf("  Developer (SSH): on until the cable comes out:\n");
 	usblink_hold(true);
@@ -298,6 +296,96 @@ int main(void)
 	step();
 	CHECK(!g_bound, "the link stayed with the cable out");
 
+	printf("  Charge Only by itself: the link let go once the host is known, never before:\n");
+	g_power_read = true;
+	{
+		int i;
+
+		/* A computer: usbrole binds the gadget as its power comes in,
+		 * the computer configures it a moment later */
+		g_port = USB_PEER_COMPUTER;
+		g_fed = USBPOWER_FED_NO;
+		plat_usb_link(1);
+		CHECK(!step() && g_bound, "let go before usbrole saw the data port's power");
+		g_fed = USBPOWER_FED_WAIT;
+		CHECK(!step() && g_bound, "let go before the host configured the gadget");
+		g_fed = USBPOWER_FED_COMPUTER;
+		CHECK(step(), "a computer that configured the gadget was not said");
+		CHECK(!g_bound, "a computer that only charges kept the link");
+		/* The gadget unbound, usbrole reads no configuration again: the
+		 * same plug all the same */
+		g_fed = USBPOWER_FED_WAIT;
+		CHECK(!step() && !g_bound, "said again, or bound again, as the link went");
+		g_fed = USBPOWER_FED_COMPUTER;
+		CHECK(!step(), "said twice in one plug");
+		/* What the player chooses after it holds */
+		usblink_for_transfer();
+		CHECK(!step() && g_bound, "File Transfer's link let go under it");
+		usblink_after_transfer(db_dev());
+		CHECK(!step() && !g_bound, "File Transfer closed: the link stayed, or said again");
+		/* Behind the shelf, the page open with no computer yet: the link is
+		 * its own through a plug, a pull and a plug again */
+		g_port = USB_PEER_NONE;
+		CHECK(!step(), "nothing on the port was said");
+		usblink_for_transfer();
+		for (i = 0; i < 3; i++) {
+			g_port = USB_PEER_NONE;
+			xwatch_ex(1000, XW_SHELF);
+			CHECK(g_bound, "File Transfer behind the shelf lost its link with the cable out");
+			g_port = USB_PEER_COMPUTER;
+			usblink_transfer_watch(t += 200);
+			CHECK(!step() && g_bound, "a plug let go of the link of File Transfer behind the shelf");
+			xwatch_ex(1000, XW_SHELF);
+			CHECK(g_bound, "File Transfer behind the shelf lost its link after the plug");
+		}
+		usblink_after_transfer(db_dev());
+		CHECK(!step() && !g_bound, "File Transfer closed: the link stayed, or the plug it had was said");
+		usblink_hold(true);
+		CHECK(!step() && g_bound, "Developer (SSH)'s link let go under it");
+		g_port = USB_PEER_NONE;
+		g_fed = USBPOWER_FED_NO;
+		CHECK(!step() && !g_bound, "the cable out: the link stayed");
+
+		/* Half open: a computer asleep powers the port and configures
+		 * nothing. The link waits for it as long as it takes */
+		g_port = USB_PEER_COMPUTER;
+		g_fed = USBPOWER_FED_WAIT;
+		plat_usb_link(1);
+		for (i = 0; i < 200; i++)
+			if (step() || !g_bound) break;
+		CHECK(i == 200, "a plug half open let go or said after %d looks", i);
+		g_fed = USBPOWER_FED_COMPUTER;
+		CHECK(step() && !g_bound, "a computer that woke late was not said, or kept the link");
+		g_port = USB_PEER_NONE;
+		g_fed = USBPOWER_FED_NO;
+		step();
+		/* ...and the cable out while it still is */
+		g_port = USB_PEER_COMPUTER;
+		g_fed = USBPOWER_FED_WAIT;
+		plat_usb_link(1);
+		CHECK(!step() && g_bound, "the second plug half open let go");
+		g_port = USB_PEER_NONE;
+		g_fed = USBPOWER_FED_NO;
+		CHECK(!step() && !g_bound, "a plug that ended half open kept the link");
+
+		/* Two handhelds on the Link Cable: the feeding one's kernel sets
+		 * its configuration on the link usbrole bound, which stays for as
+		 * long as the plug, as usbrole's cap is read from it */
+		g_port = USB_PEER_COMPUTER;
+		g_fed = USBPOWER_FED_WAIT;
+		plat_usb_link(1);
+		CHECK(!step() && g_bound, "let go before the feeding handheld said itself");
+		g_fed = USBPOWER_FED_HANDHELD;
+		for (i = 0; i < 20; i++)
+			if (step() || !g_bound) break;
+		CHECK(i == 20, "a handheld that feeds this one: let go or said after %d looks", i);
+		g_port = USB_PEER_NONE;
+		g_fed = USBPOWER_FED_NO;
+		CHECK(!step() && !g_bound, "the Link Cable out: the link stayed");
+	}
+	g_power_read = false;
+	step();
+
 	printf("  another ZyperOS handheld that feeds this one is no computer (usbrole's fed=):\n");
 	g_power_read = true;
 	/* The Link Cable: the PHY says SDP, as for a computer, then the
@@ -305,14 +393,14 @@ int main(void)
 	 * second configuration, "Fed by a handheld" */
 	g_port = USB_PEER_COMPUTER;
 	g_fed = USBPOWER_FED_NO;                 /* usbrole has not seen the power yet */
-	CHECK(!step() && !wants(), "asked before usbrole saw the data port's power");
+	CHECK(!step(), "asked before usbrole saw the data port's power");
 	g_fed = USBPOWER_FED_WAIT;
-	CHECK(!step() && !wants(), "asked before the host configured the gadget");
+	CHECK(!step(), "asked before the host configured the gadget");
 	g_fed = USBPOWER_FED_HANDHELD;
-	CHECK(!wants() && !step(), "asked about a ZyperOS handheld that feeds this one");
+	CHECK(!step(), "told of a ZyperOS handheld that feeds this one");
 	CHECK(!g_bound, "a handheld's plug bound the link");
 	g_fed = USBPOWER_FED_COMPUTER;           /* whatever it reads later in the plug */
-	CHECK(!step() && !wants(), "asked later in a handheld's plug");
+	CHECK(!step(), "asked later in a handheld's plug");
 	g_port = USB_PEER_NONE;
 	g_fed = USBPOWER_FED_NO;
 	step();
@@ -320,11 +408,10 @@ int main(void)
 	g_port = USB_PEER_COMPUTER;
 	CHECK(!step(), "a computer asked before usbrole saw its power");
 	g_fed = USBPOWER_FED_WAIT;
-	CHECK(!step() && !wants(), "a computer asked before it configured the gadget");
+	CHECK(!step(), "a computer asked before it configured the gadget");
 	g_fed = USBPOWER_FED_COMPUTER;
-	CHECK(wants(), "a menu did not see the computer waiting once it configured the gadget");
-	CHECK(step(), "a computer that configured the gadget was not asked about");
-	CHECK(!step(), "asked twice in one plug");
+	CHECK(step(), "a computer that configured the gadget was not told of");
+	CHECK(!step(), "told of twice in one plug");
 	/* Each plug its own: the handheld after the computer, the computer
 	 * after the handheld */
 	g_port = USB_PEER_NONE;
@@ -332,37 +419,36 @@ int main(void)
 	step();
 	g_port = USB_PEER_COMPUTER;
 	g_fed = USBPOWER_FED_HANDHELD;
-	CHECK(!step(), "the handheld after a computer was asked about");
+	CHECK(!step(), "the handheld after a computer was told of");
 	g_port = USB_PEER_NONE;
 	g_fed = USBPOWER_FED_NO;
 	step();
 	g_port = USB_PEER_COMPUTER;
 	g_fed = USBPOWER_FED_COMPUTER;
-	CHECK(step(), "a computer after the handheld was not asked about");
+	CHECK(step(), "a computer after the handheld was not told of");
 	/* Where usbrole says nothing of the gadget (the R36S, an older usbrole)
 	 * or there is no usbrole: asked at once, as ever */
 	g_port = USB_PEER_NONE;
 	step();
 	g_fed = USBPOWER_FED_UNTOLD;
 	g_port = USB_PEER_COMPUTER;
-	CHECK(step(), "a computer not asked about where usbrole says nothing of the gadget");
+	CHECK(step(), "a computer not told of where usbrole says nothing of the gadget");
 	g_port = USB_PEER_NONE;
 	step();
 	g_power_read = false;
 	g_port = USB_PEER_COMPUTER;
-	CHECK(step(), "a computer not asked about with no usbrole");
+	CHECK(step(), "a computer not told of with no usbrole");
 	g_port = USB_PEER_NONE;
 	step();
 
-	printf("  Developer Mode on a release image (src/devmode.h): the link kept, the question at each plug, no file:\n");
+	printf("  Developer Mode on a release image (src/devmode.h): the link kept, the word at each plug, no file:\n");
 	usblink_release_dev(true);
 	CHECK(usblink_developer(db_dev()), "the launcher's Developer Mode is not Developer Mode");
 	CHECK(g_dev_told == 1, "the link's owner not told Developer Mode is on (%d)", g_dev_told);
 	g_port = USB_PEER_COMPUTER;
-	CHECK(wants(), "a menu would not close for a computer in Developer Mode");
-	CHECK(step(), "a computer in Developer Mode not asked about");
+	CHECK(step(), "a computer in Developer Mode not told of");
 	CHECK(g_bound, "Developer Mode left the link off");
-	CHECK(!step(), "a computer in Developer Mode asked about twice in one plug");
+	CHECK(!step(), "a computer in Developer Mode told of twice in one plug");
 	usblink_hold(false);                  /* Charge Only */
 	CHECK(g_bound, "Charge Only took Developer Mode's link (and its SSH)");
 	usblink_for_transfer();
@@ -372,8 +458,8 @@ int main(void)
 	step();
 	CHECK(g_bound, "Developer Mode let the link go for a charger");
 	g_port = USB_PEER_COMPUTER;
-	CHECK(step(), "a computer plugged in again in Developer Mode not asked about");
-	CHECK(g_bound, "Developer Mode's link off after its question");
+	CHECK(step(), "a computer plugged in again in Developer Mode not told of");
+	CHECK(g_bound, "Developer Mode's link off after its word");
 	CHECK(flag() == -1, "Developer Mode wrote the card's file on a release image (%d)", flag());
 	usblink_release_dev(false);
 	CHECK(!usblink_developer(db_dev()) && !g_bound, "turned off, Developer Mode kept the link");
@@ -381,7 +467,7 @@ int main(void)
 	g_port = USB_PEER_NONE;
 	step();
 	g_port = USB_PEER_COMPUTER;
-	CHECK(step(), "a computer was not asked about once Developer Mode was off");
+	CHECK(step(), "a computer was not told of once Developer Mode was off");
 	g_port = USB_PEER_NONE;
 	step();
 
@@ -557,8 +643,7 @@ int main(void)
 	usblink_sync(db_dev(), dir);
 	CHECK(flag() == 1, "the card's file says %d, not 1", flag());
 	g_port = USB_PEER_COMPUTER;
-	CHECK(!wants(), "a menu would close for a computer in Developer Mode");
-	CHECK(!step(), "asked about a computer in Developer Mode");
+	CHECK(!step(), "told of a computer in Developer Mode");
 	CHECK(g_bound, "Developer Mode left the link off");
 	usblink_after_transfer(db_dev());
 	CHECK(g_bound, "closing USB File Transfer took Developer Mode's link");
@@ -569,7 +654,7 @@ int main(void)
 		int was = g_binds;
 
 		g_port = USB_PEER_COMPUTER;
-		CHECK(!step(), "asked about a computer in Developer Mode, plugged in again");
+		CHECK(!step(), "told of a computer in Developer Mode, plugged in again");
 		CHECK(g_bound && g_binds == was + 1,
 		      "a computer plugged in again in Developer Mode got no fresh link (%d binds)",
 		      g_binds - was);
@@ -678,12 +763,12 @@ int main(void)
 		g_power_read = false;
 	}
 
-	printf("  Developer Mode off: the link goes, the next computer is asked:\n");
+	printf("  Developer Mode off: the link goes, the next computer is told of:\n");
 	usblink_set_developer(db_dev(), dir, false);
 	CHECK(!usblink_developer(db_dev()) && flag() == 0, "it did not turn off, or its file says %d", flag());
 	CHECK(!g_bound, "the link stayed on");
 	g_port = USB_PEER_COMPUTER;
-	CHECK(step(), "the next computer was not asked about");
+	CHECK(step(), "the next computer was not told of");
 	usblink_set_developer(db_dev(), dir, true);
 	CHECK(g_bound && flag() == 1 && !step(), "on again did not bind, or asked");
 
@@ -713,7 +798,7 @@ int main(void)
 		CHECK(usblink_developer(db_dev()), "Developer Mode was meant to be on here");
 		plat_usb_link(0);
 		g_bound = false;
-		CHECK(!step() && !step() && !wants(), "a host port's plug was asked about");
+		CHECK(!step() && !step(), "a host port's plug was told of");
 		CHECK(!g_bound, "a host port's Developer Mode bound the link with nothing holding it");
 		CHECK(access(g_request, F_OK) != 0, "a request for usbrole with nothing holding the port");
 		/* MENU's File Transfer row on a free port nothing holds: the
@@ -733,13 +818,17 @@ int main(void)
 		CHECK(g_bound && g_held_at_bind && g_request_at_bind,
 		      "the link bound before the port was held (bound %d, held %d, request %d)",
 		      g_bound, g_held_at_bind, g_request_at_bind);
+		usblink_for_transfer();
+		usblink_after_transfer(db_dev());
+		CHECK(g_bound && usbport_held() && access(g_request, F_OK) == 0,
+		      "the first close gave up the port while another cable service held it");
 		rf = fopen(g_request, "r");
 		CHECK(rf && fgets(line, sizeof line, rf) && atol(line) == (long)getpid(),
 		      "the request does not name this launcher");
 		if (rf) fclose(rf);
 		/* while held, the computer is the port's own peer: no question */
 		CHECK(plat_usb_peer() == USB_PEER_COMPUTER, "a held port did not read its computer");
-		CHECK(!step(), "a held port's computer was asked about");
+		CHECK(!step(), "a held port's computer was told of");
 		/* File Transfer closes: the link off first, then the hold let go,
 		 * Developer Mode on or not (its link lives only while held) */
 		usblink_after_transfer(db_dev());
@@ -876,12 +965,12 @@ int main(void)
 		printf("usblink: %d FAILED\n", failures);
 		return 1;
 	}
-	printf("usblink: a computer is asked about once per plug, once it has configured the gadget where usbrole says, "
+	printf("usblink: a computer is told of once per plug, once it has configured the gadget where usbrole says, "
 	       "and a charger and a ZyperOS handheld that feeds this one never; every choice ends "
 	       "with its screen or its cable; Developer Mode keeps the link, by default only on a "
 	       "development image, and its file says so for the next boot; a launcher's first look asks for a link it finds on, "
 	       "so one a killed launcher left with no address gets it; a port that is a host by "
-	       "default is never asked about, held before File Transfer binds, its link off and then let go at its close, "
+	       "default is never told of, held before File Transfer binds, its link off and then let go at its close, "
 	       "or handed on to the launcher's parent for Flash Drive, once, and dropped at the next launcher's start; "
 	       "File Transfer's watch makes the link of a computer that comes after the open fresh once if it did not take it in 3 s, "
 	       "leaves a link it took alone, once per plug and never in a loop; "

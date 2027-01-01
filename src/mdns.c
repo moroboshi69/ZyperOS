@@ -558,6 +558,8 @@ static struct {
 	char               said[MDNS_HOST_MAX];   /* the name last logged */
 	struct sockaddr_in from;                  /* the packet being answered */
 } g = { .fd = -1 };
+static unsigned g_claim;
+static unsigned g_serial;
 
 static void sock_send(void *ctx, const uint8_t *b, size_t len, bool unicast)
 {
@@ -585,11 +587,30 @@ void mdns_use_own(const char *host)
 const char *mdns_name(void)
 {
 	if (!g.on || g.e.gave_up) return NULL;
-	snprintf(g.name, sizeof g.name, "%s.local", g.e.me.own[0] ? g.e.me.own : g.e.me.host);
+	snprintf(g.name, sizeof g.name, "%s.local", g.e.me.host);
 	return g.name;
 }
 
+const char *mdns_name_at(const char *addr) { return g.on && !strcmp(g.addr, addr) ? mdns_name() : NULL; }
+
+static mdns_answer_fn g_answers;
+void mdns_answers_to(mdns_answer_fn fn) { g_answers = fn; }
+
+const char *mdns_own(void)
+{
+	static char own[MDNS_HOST_MAX + 8];
+
+	if (!g.on || g.e.gave_up || !g.e.me.own[0]) return NULL;
+	snprintf(own, sizeof own, "%s.local", g.e.me.own);
+	return own;
+}
+
 bool mdns_ready(void) { return g.on && mdns_engine_ready(&g.e); }
+
+const char *mdns_ready_name_on(const char *ifname, const char *addr)
+{
+	return ifname && addr && mdns_ready() && !strcmp(g.ifname, ifname) ? mdns_name_at(addr) : NULL;
+}
 
 bool mdns_start(const char *ifname, const char *addr, bool probe)
 {
@@ -599,6 +620,7 @@ bool mdns_start(const char *ifname, const char *addr, bool probe)
 	int one = 1, ttl_u = 255;
 
 	if (!ifname || !addr || inet_pton(AF_INET, addr, &ia) != 1) return false;
+	g_claim = 0;  /* a regular owner takes over */
 	if (g.on && !strcmp(g.ifname, ifname) && !strcmp(g.addr, addr)) return true;
 	mdns_stop();
 	if (!if_nametoindex(ifname)) return false;
@@ -686,8 +708,22 @@ fail:
 	return false;
 }
 
+unsigned mdns_take_idle(const char *addr)
+{
+	if (g.on || !mdns_start("wlan0", addr, true)) return 0;
+	if (!++g_serial) ++g_serial;
+	g_claim = g_serial;
+	return g_claim;
+}
+
+void mdns_drop_idle(unsigned claim)
+{
+	if (claim && claim == g_claim) mdns_stop();
+}
+
 void mdns_stop(void)
 {
+	g_claim = 0;
 	if (g.fd >= 0) {
 		if (g.on && mdns_engine_ready(&g.e)) {
 			uint8_t b[512];
@@ -751,6 +787,7 @@ void mdns_poll(unsigned now)
 #endif
 		}
 		f.to_group = f.dst[0] >= 224 && f.dst[0] <= 239;
+		if (g_answers && got > 2 && (in[2] & 0x80)) g_answers(in, (size_t)got, f.src, f.ttl);
 		mdns_engine_packet(&g.e, in, (size_t)got, &f, now);
 	}
 	mdns_engine_tick(&g.e, now);

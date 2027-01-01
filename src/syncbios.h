@@ -78,7 +78,8 @@ typedef struct {
 } syncbios_file;
 
 /* The files in `root` (its folders too, four deep), not Syncthing's own
- * (.stfolder, .stversions, .stignore) nor Sync's (*.zyperos-new); how many */
+ * (.stfolder, .stversions, .stignore), Sync's (*.zyperos-new) or the card
+ * check's (FILE*.CHK); how many */
 int syncbios_list(const char *root, syncbios_file *out, int max);
 
 /* A conflict copy's name without its mark: "firmware.sync-conflict-
@@ -122,9 +123,8 @@ bool syncbios_copy_wins(syncbios_judged copy, bool name_there, syncbios_judged n
  * (protocol.BlockSize); false when it cannot be read */
 bool syncbios_blocks_hash(const char *path, char *b64, size_t n);
 
-/* `rel` in `root` into root/.stversions under Syncthing's version name, at
- * `t` (src/syncconfl.h's names), its folders made; false when it could not
- * be moved (nothing is ever deleted) */
-bool syncbios_aside(const char *root, const char *rel, time_t t);
+/* `rel` in `root` into root/.stversions, kept there 30 days (src/syncolder.h);
+ * false when it could not be moved (nothing is ever deleted) */
+bool syncbios_aside(const char *root, const char *rel);
 
 #endif

@@ -36,6 +36,18 @@
  * Z, Last Played, each falling back to the others so a list never
  * reshuffles, Last Played left out of a list with no such time.
  *
+ * The card's apps (src/appshelf.h), where the image starts apps: two apps
+ * with saves, the store's own folders beside them (.store, .runtimes,
+ * .partial), a loose file, and the names that are no app (200 letters, a
+ * capital, a folder with no pack, a link named as an app). Apps/ is
+ * measured whole, each app by exactly what Remove App gives back
+ * (apps_size, then apps_remove itself), a link in an app's saves counted
+ * as itself and never followed; only the two apps are rows; the bar's
+ * parts are what they were and still come to the card; a second start
+ * reads them from the cache and lists no folder again, and a cache with a
+ * name that is no id is not believed. Remove App's app leaves the numbers
+ * at once. Where the image starts no apps, nothing of Apps/ is read.
+ *
  * The second card (a handheld with two slots): its systems where the
  * library reads them on a card from another firmware (roms/psx, roms/gba),
  * its games and their art beside them, its Music, and a file no system
@@ -69,10 +81,12 @@
  * Links src/storage.c and src/gamedel.c (with what gamedel.c links), the
  * second card's listing (src/card2lib.c), not SDL.
  */
+#include "../src/appshelf.h"
 #include "../src/card2io.h"
 #include "../src/storage.h"
 #include "../src/config.h"
 
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -119,6 +133,17 @@ static void put_text(const char *rel, const char *text)
 	if ((f = fopen(p, "w"))) { fputs(text, f); fclose(f); }
 }
 
+/* `rel` under the check's root as a link to `target` (absolute, or from the link's own folder) */
+static void put_link(const char *target, const char *rel)
+{
+	char p[1200];
+
+	put(rel, 0);
+	snprintf(p, sizeof p, "%s/%s", root, rel);
+	unlink(p);
+	CHECK(symlink(target, p) == 0);
+}
+
 /* What a file takes on the card, as storage.c counts it */
 static unsigned long long on(const char *rel)
 {
@@ -160,7 +185,7 @@ static void age(const char *rel, long ago)
 static const char *const DIRS[] = {
 	"", "Roms", "Roms/Game Boy", "Roms/Game Boy/.media", "Roms/Game Boy/.media/.before", "Roms/Game Boy/.cheevos",
 	"Roms/PlayStation", "Saves", ".userdata", ".userdata/shared", ".userdata/shared/.zyperos",
-	".userdata/shared/.zyperos/Game Boy", "Music", "Music/Artist", "Music/Artist/Album",
+	".userdata/shared/.zyperos/Game Boy", ".userdata/shared/.zyperos/Ports", "Music", "Music/Artist", "Music/Artist/Album",
 	"Videos", "Audiobooks", "Audiobooks/Book", "Bios", "ZyperOS", "Emulators",
 	"Emulators/Flycast", "Roms/Ports", "Roms/Ports/stardewvalley",
 	"Roms/Ports/stardewvalley/gamedata", "Roms/Ports/.media", "Roms/Ports/celeste",
@@ -195,7 +220,7 @@ static void card(void)
 	put("Saves/Tetris.srm", 8192);
 	put("Saves/Game.srm", 131072);
 	put(".userdata/shared/.zyperos/Game Boy/Tetris.gb.1.state", 70000);
-	put(".userdata/shared/.zyperos/Game Boy/Tetris.gb.1.bmp", 30000);
+	put(".userdata/shared/.zyperos/Game Boy/Tetris.gb.1.png", 30000);
 	put(".userdata/shared/.zyperos/Game Boy/Tetris.gb.undo.state", 60000);   /* Undo Load's */
 	put(".userdata/shared/.zyperos/Game Boy/Gone.gb.auto.state", 90000);
 	put(".userdata/shared/.zyperos/Game Boy/Gone.gb.auto.bmp", 20000);
@@ -220,6 +245,14 @@ static void card(void)
 	put("Roms/Ports/.media/StardewValley.png", 40000);
 	put_text("Roms/Ports/Celeste.sh", "#!/bin/bash\nGAMEDIR=\"/$directory/ports/celeste/\"\n");
 	put("Roms/Ports/celeste/Celeste.exe", 1200000);
+	/* A port's states: a slot, and what src/portkeep.h has beside them. And
+	 * one of a port long gone, which is in no old states */
+	put(".userdata/shared/.zyperos/Ports/Celeste.sh.1.state", 50000);
+	put(".userdata/shared/.zyperos/Ports/Celeste.sh.base.state", 90000);
+	put(".userdata/shared/.zyperos/Ports/Celeste.sh.kept2.state", 80000);
+	put(".userdata/shared/.zyperos/Ports/Celeste.sh.played.states", 60);
+	put(".userdata/shared/.zyperos/Ports/Gone.sh.kept.state", 40000);
+	age(".userdata/shared/.zyperos/Ports/Gone.sh.kept.state", 2L * 365 * 24 * 3600);
 	put("Roms/Ports/PortMaster.sh", 0);
 	put("Roms/Ports/PortMaster/libs/mono.squashfs", 1500000);
 	put_text("Roms/Ports/gtavc/port.json",
@@ -315,7 +348,7 @@ static void numbers(const char *when)
 	                     on("Roms/Game Boy/.media/.before/Old Game.png"));
 	CHECK_EQ(gb->snaps, on("Roms/Game Boy/.media/Tetris.mp4") + on("Roms/Game Boy/.media/Old Game.mp4"));
 	CHECK_EQ(gb->states, on(".userdata/shared/.zyperos/Game Boy/Tetris.gb.1.state") +
-	                     on(".userdata/shared/.zyperos/Game Boy/Tetris.gb.1.bmp") +
+	                     on(".userdata/shared/.zyperos/Game Boy/Tetris.gb.1.png") +
 	                     on(".userdata/shared/.zyperos/Game Boy/Tetris.gb.undo.state") +
 	                     on(".userdata/shared/.zyperos/Game Boy/Gone.gb.auto.state") +
 	                     on(".userdata/shared/.zyperos/Game Boy/Gone.gb.auto.bmp"));
@@ -343,7 +376,7 @@ static void numbers(const char *when)
 	CHECK_EQ(t.games, on("Roms/Game Boy/Tetris.gb") + on("Roms/Game Boy/.cheevos/Tetris.set"));
 	CHECK_EQ(t.saves, on("Saves/Tetris.srm"));
 	CHECK_EQ(t.states, on(".userdata/shared/.zyperos/Game Boy/Tetris.gb.1.state") +
-	                   on(".userdata/shared/.zyperos/Game Boy/Tetris.gb.1.bmp") +
+	                   on(".userdata/shared/.zyperos/Game Boy/Tetris.gb.1.png") +
 	                   on(".userdata/shared/.zyperos/Game Boy/Tetris.gb.undo.state"));
 	/* its cover, its video, and the cover Cover and Video put aside */
 	CHECK_EQ(t.art, on("Roms/Game Boy/.media/Tetris.png") + on("Roms/Game Boy/.media/Tetris.mp4") +
@@ -371,7 +404,11 @@ static void numbers(const char *when)
 		                   on("Roms/Ports/stardewvalley/gamedata/Stardew Valley.dll") +
 		                   on("Roms/Ports/.media/StardewValley.png"));
 		CHECK(st_game(SYS_PRT, "Celeste.sh", &ce));
-		CHECK_EQ(ce.bytes, on("Roms/Ports/Celeste.sh") + on("Roms/Ports/celeste/Celeste.exe"));
+		CHECK_EQ(ce.states, on(".userdata/shared/.zyperos/Ports/Celeste.sh.1.state") +
+		                    on(".userdata/shared/.zyperos/Ports/Celeste.sh.base.state") +
+		                    on(".userdata/shared/.zyperos/Ports/Celeste.sh.kept2.state") +
+		                    on(".userdata/shared/.zyperos/Ports/Celeste.sh.played.states"));
+		CHECK_EQ(ce.bytes, on("Roms/Ports/Celeste.sh") + on("Roms/Ports/celeste/Celeste.exe") + ce.states);
 		CHECK(st_game(SYS_PRT, "PortMaster.sh", &pm));
 		CHECK_EQ(pm.bytes, on("Roms/Ports/PortMaster.sh") + on("Roms/Ports/PortMaster/libs/mono.squashfs"));
 		CHECK_EQ(no, 2);
@@ -386,7 +423,8 @@ static void numbers(const char *when)
 			}
 			rows += o[i].bytes;
 		}
-		rows += sv.bytes + ce.bytes + pm.bytes + on("Roms/Ports/gamelist.xml");
+		rows += sv.bytes + ce.bytes + pm.bytes + on("Roms/Ports/gamelist.xml") +
+		        on(".userdata/shared/.zyperos/Ports/Gone.sh.kept.state");
 		if (pr) CHECK_EQ(rows, pr->games + pr->covers + pr->snaps + pr->states + pr->saves);
 	}
 
@@ -597,6 +635,228 @@ static void media_pages(void)
 	CHECK_EQ(st_delete_media(&pp, STM_MUSIC, ""), 0);
 	CHECK_EQ(st_delete_media(&pp, STM_MUSIC, NULL), 0);
 	CHECK_EQ(st_delete_media(&pp, STM_MUSIC, "Not There"), 0);
+}
+
+/* What a file, a folder or a link holds on the card, as itself: as
+ * src/appshelf.c counts what Remove App gives back */
+static unsigned long long room(const char *rel)
+{
+	char p[1200];
+	struct stat st;
+
+	snprintf(p, sizeof p, "%s/%s", root, rel);
+	if (lstat(p, &st) != 0) return 0;
+	return (unsigned long long)st.st_blocks * 512ull;
+}
+
+/* Every folder under `rel`, itself too, `ago` seconds old; a link is not
+ * gone into */
+static void settle_under(const char *rel, long ago)
+{
+	char p[1200], sub[1200];
+	struct dirent *e;
+	struct stat st;
+	DIR *d;
+
+	snprintf(p, sizeof p, "%s%s%s", root, rel[0] ? "/" : "", rel);
+	if (!(d = opendir(p))) return;
+	while ((e = readdir(d))) {
+		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+		if (snprintf(sub, sizeof sub, "%s/%s", p, e->d_name) >= (int)sizeof sub) continue;
+		if (lstat(sub, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+		snprintf(sub, sizeof sub, "%s%s%s", rel, rel[0] ? "/" : "", e->d_name);
+		settle_under(sub, ago);
+	}
+	closedir(d);
+	age(rel, ago);
+}
+
+static const st_app *app_of(const st_app *v, int n, const char *id)
+{
+	int i;
+
+	for (i = 0; i < n; i++)
+		if (!strcmp(v[i].id, id)) return &v[i];
+	return NULL;
+}
+
+/* The card's apps: Apps/ measured where the image starts them */
+static void apps_folder(void)
+{
+	st_paths p = paths();
+	st_systems s = systems();
+	st_card off, c, was;
+	st_app *v;
+	const st_app *bd, *dt;
+	char longname[201], rel[1200], path[1200], line[1400];
+	unsigned long long rest, all, pack, given, cats = 0, bd_want, dt_want;
+	bool cached = false;
+	FILE *f;
+	int n, k;
+
+	memset(longname, 'a', 200);
+	longname[200] = '\0';
+	put("Apps/block-drop/app.zyper", 50000);
+	put_text("Apps/block-drop/zyper.manifest", "zyper-pack 1\nid block-drop\nname Block Drop\n");
+	put("Apps/block-drop/icon.png", 3000);
+	put("Apps/block-drop/data/save.bin", 8192);
+	put("Apps/block-drop/data/replays/first.bin", 20000);
+	put("Apps/block-drop/cache/sheet.bin", 70000);
+	put("Apps/block-drop/._app.zyper", 4096);                 /* a Mac's twin: Remove App takes it too */
+	put("Apps/dice-tray/app.zyper", 20000);
+	put("Apps/dice-tray/data/rolls.sav", 6000);
+	/* An app's saves can hold a link (the card can be ext4 one day, and a
+	 * computer's file manager makes them): never followed, counted as
+	 * itself */
+	put_link("../../../Music", "Apps/dice-tray/data/songs");
+	put_link("../../../Music/Artist/Album/01 One.mp3", "Apps/dice-tray/data/one.mp3");
+	/* What the store keeps beside the apps, and a loose file */
+	put("Apps/.store/list.txt", 30000);
+	put_text("Apps/.store/state.txt", "dice-tray update 1.1.0\n");
+	put("Apps/.runtimes/lua/liblua.so", 400000);
+	put("Apps/.partial/half/app.zyper", 10000);
+	put("Apps/notes.txt", 2000);
+	/* Names that are no app: 200 letters, a capital, a folder with no
+	 * pack, and a link named as an app */
+	snprintf(rel, sizeof rel, "Apps/%s/app.zyper", longname);
+	put(rel, 1000);
+	put("Apps/Capital/app.zyper", 1000);
+	put("Apps/no-pack/readme.txt", 1000);
+	snprintf(path, sizeof path, "%s/Apps/link-app", root);
+	CHECK(symlink("dice-tray", path) == 0);
+	/* Every folder of the card an hour old, the media pages' new ones too:
+	 * a second start lists none of them again */
+	settle_under("", 3600);
+	games(false);
+
+	printf("an image that starts no apps reads nothing of Apps/: no row, its room Other's\n");
+	st_reset();
+	st_measure_now(&p, &s, GAMES, ngames, (long)time(NULL), false);
+	st_snapshot(&off);
+	CHECK_EQ(off.apps, 0);
+	CHECK_EQ(off.napps, 0);
+	CHECK_EQ(st_apps(&v), 0);
+	CHECK(!st_app_bytes("block-drop", &all));
+
+	printf("an image that starts apps: Apps/ whole, each app what Remove App gives back\n");
+	p.apps = true;
+	snprintf(path, sizeof path, "%s/storage.cache", shared);
+	unlink(path);
+	st_reset();
+	st_measure_now(&p, &s, GAMES, ngames, (long)time(NULL), true);
+	st_snapshot(&c);
+	n = st_apps(&v);
+	/* Only the two apps are rows: never the long name, the capital, the
+	 * folder with no pack, the link, a dot folder */
+	CHECK_EQ(n, 2);
+	CHECK_EQ(c.napps, 2);
+	bd = app_of(v, n, "block-drop");
+	dt = app_of(v, n, "dice-tray");
+	CHECK(bd && dt);
+	CHECK(!app_of(v, n, "link-app") && !app_of(v, n, "Capital") && !app_of(v, n, "no-pack") &&
+	      !app_of(v, n, longname) && !app_of(v, n, ".store") && !app_of(v, n, ".."));
+	CHECK(!st_app_bytes("link-app", &all) && !st_app_bytes("..", &all) && !st_app_bytes(longname, &all) &&
+	      !st_app_bytes(".store", &all) && !st_app_bytes(NULL, &all));
+	/* An app's bytes, file by file: its folders and its links as
+	 * themselves, and what a link points at never */
+	bd_want = room("Apps/block-drop") + room("Apps/block-drop/app.zyper") + room("Apps/block-drop/zyper.manifest") +
+	          room("Apps/block-drop/icon.png") + room("Apps/block-drop/data") + room("Apps/block-drop/data/save.bin") +
+	          room("Apps/block-drop/data/replays") + room("Apps/block-drop/data/replays/first.bin") +
+	          room("Apps/block-drop/cache") + room("Apps/block-drop/cache/sheet.bin") +
+	          room("Apps/block-drop/._app.zyper");
+	dt_want = room("Apps/dice-tray") + room("Apps/dice-tray/app.zyper") + room("Apps/dice-tray/data") +
+	          room("Apps/dice-tray/data/rolls.sav") + room("Apps/dice-tray/data/songs") +
+	          room("Apps/dice-tray/data/one.mp3");
+	if (bd) CHECK_EQ(bd->bytes, bd_want);
+	if (dt) CHECK_EQ(dt->bytes, dt_want);
+	/* ...which is apps_size's own word */
+	CHECK(apps_size(root, "block-drop", &all, &pack));
+	if (bd) CHECK_EQ(bd->bytes, all);
+	CHECK_EQ(pack, room("Apps/block-drop/app.zyper"));
+	CHECK(st_app_bytes("dice-tray", &all) && dt && all == dt->bytes);
+	/* The rest of Apps/: the store's folders, the loose file, the folders
+	 * that are no app; the link named as an app is nothing's */
+	snprintf(rel, sizeof rel, "Apps/%s/app.zyper", longname);
+	rest = on("Apps/.store/list.txt") + on("Apps/.store/state.txt") + on("Apps/.runtimes/lua/liblua.so") +
+	       on("Apps/.partial/half/app.zyper") + on("Apps/notes.txt") + on(rel) + on("Apps/Capital/app.zyper") +
+	       on("Apps/no-pack/readme.txt");
+	CHECK_EQ(c.apps, bd_want + dt_want + rest);
+	/* The bar: no part but Other moved, Other holds Apps with BIOS, and
+	 * with free space the parts still come to the card */
+	for (k = 0; k < STC_OTHER; k++) CHECK_EQ(c.cat[k], off.cat[k]);
+	CHECK(c.cat[STC_OTHER] >= c.apps + c.bios);
+	for (k = 0; k < STC_COUNT; k++) cats += c.cat[k];
+	CHECK_EQ(cats + c.free, c.total);
+	CHECK_EQ(c.music, off.music);
+	free(v);
+
+	printf("a second start has the apps from the cache, and lists no folder again\n");
+	if ((f = fopen(path, "r"))) {
+		char want[96];
+
+		snprintf(want, sizeof want, "A %llu\tblock-drop\n", bd_want);
+		while (fgets(line, sizeof line, f))
+			if (!strcmp(line, want)) cached = true;
+		fclose(f);
+	}
+	CHECK(cached);
+	st_reset();
+	st_measure_now(&p, &s, GAMES, ngames, (long)time(NULL), true);
+	if (st_listed() != 0) printf("  (it listed %d folders)\n", st_listed());
+	CHECK_EQ(st_listed(), 0);
+	st_snapshot(&was);
+	CHECK_EQ(was.apps, c.apps);
+	CHECK_EQ(was.napps, 2);
+	CHECK(st_app_bytes("block-drop", &all) && all == bd_want);
+
+	printf("a cache that names an app by what is no id is measured again, never believed\n");
+	if ((f = fopen(path, "a"))) { fputs("A 123456\t..\n", f); fclose(f); }
+	st_reset();
+	st_measure_now(&p, &s, GAMES, ngames, (long)time(NULL), true);
+	CHECK(st_listed() > 0);
+	CHECK(!st_app_bytes("..", &all));
+	n = st_apps(&v);
+	CHECK_EQ(n, 2);
+	free(v);
+
+	printf("Remove App gives back exactly the app's bytes, follows no link, and the numbers lose it at once\n");
+	st_snapshot(&was);
+	CHECK(apps_remove(root, "dice-tray", &given));
+	CHECK_EQ(given, dt_want);
+	CHECK(!there("Apps/dice-tray"));
+	CHECK(there("Music/Artist/Album/01 One.mp3") && there("Apps/block-drop/app.zyper"));
+	st_app_removed("dice-tray");
+	st_snapshot(&c);
+	CHECK_EQ(c.apps, was.apps - dt_want);
+	CHECK_EQ(c.napps, 1);
+	CHECK_EQ(c.free, was.free + dt_want);
+	CHECK(c.gen != was.gen);
+	CHECK(!st_app_bytes("dice-tray", &all));
+	n = st_apps(&v);
+	CHECK_EQ(n, 1);
+	free(v);
+	st_app_removed("dice-tray");        /* and again is nothing */
+	st_app_removed("..");
+	st_snapshot(&was);
+	CHECK_EQ(was.apps, c.apps);
+	CHECK(was.gen == c.gen);
+
+	printf("a name that is no app is never removed: 200 letters, a capital, a link, \"..\", a dot folder\n");
+	CHECK(!apps_remove(root, longname, &given) && given == 0);
+	CHECK(!apps_remove(root, "link-app", &given) && given == 0);
+	CHECK(!apps_remove(root, "Capital", &given));
+	CHECK(!apps_remove(root, "..", &given));
+	CHECK(!apps_remove(root, ".store", &given));
+	CHECK(!apps_remove(root, "../Music", &given));
+	snprintf(rel, sizeof rel, "Apps/%s/app.zyper", longname);
+	CHECK(there(rel) && there("Apps/link-app") && there("Apps/Capital/app.zyper") &&
+	      there("Apps/.store/list.txt") && there("Music/Artist/Album/01 One.mp3") && there("Roms/Game Boy/Tetris.gb"));
+	/* ...and the walk after says what the numbers already did */
+	st_measure_now(&p, &s, GAMES, ngames, (long)time(NULL), true);
+	st_snapshot(&c);
+	CHECK_EQ(c.apps, bd_want + rest);
+	CHECK_EQ(c.napps, 1);
+	st_reset();
 }
 
 /* X's orders */
@@ -875,17 +1135,6 @@ static void second_card_unread(void)
 	CHECK(sys2_of(&c, "roms/gba") && sys2_of(&c, "roms/gba")->games == on("card2e/roms/gba/Behind EIO.gba"));
 	card2io_mount(NULL);
 	st2_reset();
-}
-
-/* `rel` under the check's root as a link to `target` (absolute) */
-static void put_link(const char *target, const char *rel)
-{
-	char p[1200];
-
-	put(rel, 0);
-	snprintf(p, sizeof p, "%s/%s", root, rel);
-	unlink(p);
-	CHECK(symlink(target, p) == 0);
 }
 
 /* The second card's links: the walk and Games on Both Cards held to the
@@ -1320,6 +1569,7 @@ int main(void)
 		CHECK(!there(".userdata/shared/.zyperos/Game Boy/Gone.gb.auto.state"));
 		CHECK(!there(".userdata/shared/.zyperos/Game Boy/Gone.gb.auto.bmp"));
 		CHECK(there(".userdata/shared/.zyperos/Game Boy/Tetris.gb.1.state"));
+		CHECK(there(".userdata/shared/.zyperos/Ports/Gone.sh.kept.state"));
 		CHECK(there("Saves/Tetris.srm"));
 
 		/* A game played this year keeps its old states */
@@ -1327,7 +1577,7 @@ int main(void)
 		put(".userdata/shared/.zyperos/Game Boy/Tetris.gb.2.state", 50000);
 		age(".userdata/shared/.zyperos/Game Boy/Tetris.gb.2.state", 2L * 365 * 24 * 3600);
 		age(".userdata/shared/.zyperos/Game Boy/Tetris.gb.1.state", 2L * 365 * 24 * 3600);
-		age(".userdata/shared/.zyperos/Game Boy/Tetris.gb.1.bmp", 2L * 365 * 24 * 3600);
+		age(".userdata/shared/.zyperos/Game Boy/Tetris.gb.1.png", 2L * 365 * 24 * 3600);
 		age(".userdata/shared/.zyperos/Game Boy/Tetris.gb.undo.state", 2L * 365 * 24 * 3600);
 		GAMES[0].last_played = (long)time(NULL) - 30L * 24 * 3600;
 		given = st_delete_old_states(&pp, &s, GAMES, ngames, (long)time(NULL), &gone_games);
@@ -1363,6 +1613,7 @@ int main(void)
 	}
 
 	media_pages();
+	apps_folder();
 	orders();
 	cursor_keeps_its_row();
 	second_card();
@@ -1383,7 +1634,8 @@ int main(void)
 	}
 	printf("ok: every part, every game and the bar are the card's own bytes; the cache lists only what moved\n"
 	       "and is never believed when it cannot be read; the recommendations delete exactly their files;\n"
-	       "the media pages' items come to their folders and delete only themselves; X's orders hold;\n"
+	       "the media pages' items come to their folders and delete only themselves; the card's apps are\n"
+	       "each what Remove App gives back, cached, and Other's in the bar; X's orders hold;\n"
 	       "the second card is measured from its own tree into its own cache, and Games on Both Cards\n"
 	       "takes only the second card's copies; a system's games in two folders are one row's\n");
 	return 0;

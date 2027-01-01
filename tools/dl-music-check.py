@@ -22,11 +22,15 @@ It fails unless:
     is remembered (Music/.media/lyrics-asked.tsv), each asked about once,
     by the launcher's own User-Agent;
   - after it the count is 0 and Download says there is nothing to get;
+  - with an LRCLIB that is full for the first two asks (503, Retry-After 1)
+    the song still gets its words, nothing says the network has gone, and
+    the log has each answer and how long it was given;
   - with Music turned off (LEFT on its row) the count is 0, Download gets
     nothing, and no request is made.
 
 Passed over, and said so, on a machine with no network to ask on: the page
 says Needs Wi-Fi there (src/net.c's net_online)."""
+import fcntl
 import http.server
 import importlib.util
 import json
@@ -35,6 +39,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -53,17 +58,23 @@ WORDS = "[00:08.00] Kettle on, the street is still\n[00:14.50] Blue behind the w
 
 class Lyrics(http.server.BaseHTTPRequestHandler):
     asked = []
+    full = 0        # how many asks more it is too full to answer, as LRCLIB says so
 
     def do_GET(self):
         q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         title = q.get("track_name", [""])[0]
-        Lyrics.asked.append((title, q.get("artist_name", [""])[0], self.headers.get("User-Agent", "")))
-        if title == "First Light":
+        Lyrics.asked.append((title, q.get("artist_name", [""])[0], self.headers.get("User-Agent", ""), q.get("album_name")))
+        if Lyrics.full:
+            Lyrics.full -= 1
+            body, code = {"statusCode": 503, "name": "ServerOverloaded", "message": "The server is busy, please retry in a moment"}, 503
+        elif title == "First Light":
             body, code = {"trackName": title, "instrumental": False, "plainLyrics": None, "syncedLyrics": WORDS}, 200
         else:
             body, code = {"code": 404, "name": "TrackNotFound", "message": "Failed to find specified track"}, 404
         data = json.dumps(body).encode()
         self.send_response(code)
+        if code == 503:
+            self.send_header("Retry-After", "1")
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -86,10 +97,20 @@ def make_card(card):
     R.png_rgb(album.parent / ".media" / "First Light.png", 512, 512, [[(52, 96, 148)] * 512] * 512)
 
 
+def launch(args, **kw):
+    """The launcher, one at a time on this machine: its music lane keeps LRCLIB's reply at one
+    place, /tmp/zyperos-lrclib-lane.json (src/musicdl.c), so of two launchers side by side (this
+    check and check-dl-phone in one gate) one took the other's reply away, and a song LRCLIB does
+    not have was a request that failed."""
+    with open("/tmp/zyperos-lrclib-lane.lock", "a") as turn:
+        fcntl.flock(turn, fcntl.LOCK_EX)
+        return subprocess.run(args, **kw)
+
+
 def walk(binary, card, script, url):
     env = dict(R.env_for(card), ZYPEROS_DOWNLOADS_TEST=script, ZYPEROS_LRCLIB_URL=url)
-    p = subprocess.run([str(binary), "--lang", "en"], cwd=ROOT, env=env, text=True, errors="replace",
-                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+    p = launch([str(binary), "--lang", "en"], cwd=ROOT, env=env, text=True, errors="replace",
+               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
     hubs = [m.groups() for m in map(HUB.match, p.stdout.splitlines()) if m]
     music = [dict(zip(("on", "known", "covers", "lyrics", "live", "done", "of", "got_covers", "got_lyrics", "why"),
                       [int(x) if x.isdigit() else x for x in m.groups()]))
@@ -123,6 +144,10 @@ def main():
             lrc = card / ALBUM / "01 First Light.lrc"
             other = card / ALBUM / "02 Open Road.lrc"
             asked = card / "Music/.media/lyrics-asked.tsv"
+
+            # A previous version remembered misses by path, even for a folder used as an album.
+            asked.parent.mkdir(exist_ok=True)
+            asked.write_text(f"ZyperOS music plays 1\nplay\t1\t{int(time.time())}\t{ALBUM}/{SONGS[0]}\n")
 
             # The count alone, before anything is pressed: no cover to ask about, or the run
             # below would ask MusicBrainz
@@ -161,6 +186,20 @@ def main():
             need(titles == ["First Light", "Open Road"], "LRCLIB was asked %s, not once about each song" % titles)
             need(all(a[1] == "Low Tide" for a in Lyrics.asked), "the artist asked by is not the album's folder's")
             need(all(a[2].startswith("ZyperOS/") for a in Lyrics.asked), "a request without the launcher's User-Agent")
+
+            need(all(a[3] is None for a in Lyrics.asked), "a folder name was sent as the album")
+
+            # A server that is full for a moment: the song's words come all the same
+            lrc.unlink(missing_ok=True)
+            del Lyrics.asked[:]
+            Lyrics.full = 2
+            code, hubs, music, log = walk(binary, card, "counted,music-counted,A,run,music", url)
+            logs.append(log)
+            if need(code == 0 and len(music) == 1, "a full server: the walk did not get through (%d)" % code):
+                need(music[0]["got_lyrics"] == 1 and not music[0]["why"], "a full server: the run ended as %s" % music[0])
+            need(lrc.is_file() and lrc.read_text() == WORDS, "a full server: the song has no words")
+            need([a[0] for a in Lyrics.asked] == ["First Light"] * 3, "a full server was asked %s" % [a[0] for a in Lyrics.asked])
+            need(log.count("HTTP 503, Retry-After 1; asked again in") == 2, "the log does not say what the server answered")
 
             # Music turned off: nothing counted, nothing got, nothing asked
             lrc.unlink(missing_ok=True)

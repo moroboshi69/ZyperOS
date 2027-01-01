@@ -10,12 +10,19 @@
 #include "linebreak.h" /* LB_LINE: a line of a balanced break */
 #include "i18n.h"      /* lang: the faces follow the language */
 
+#ifdef ZYPEROS_DESK
+/* How many texts the font measured or rendered since the start, tools/desk's
+ * `state` "text_work": a screen that stands still asks for none, or it makes
+ * its words again in every frame (tools/about-frames-check.py) */
+unsigned ui_text_work(void);
+#endif
+
 /* The look: the theme's ground, one accent per system, and nothing on screen
  * that is not either a card, the name of what is under the cursor, or a rail
  * saying where you are in the list.
  *
  * Colors are ROLES of the theme that is on (DESIGN.md 3.2), asked for when
- * they are drawn and never kept: Auto turns Beard into Salt & Pepper at night
+ * they are drawn and never kept: Auto turns Light into Dark at night
  * under whatever is on screen, and a color copied into a static at start
  * would stay in the theme of the hour the launcher started in. So none of
  * these is a constant, and none can be used to initialize a static. */
@@ -43,7 +50,7 @@ static inline unsigned ui_rgb(ds_rgb c)
  * that the quietest step is still text rather than texture. SOFT is where an
  * ordinary unselected row sits: selection is said by the highlight behind it,
  * not by dimming everything else down to it. Each step is the theme's, so
- * "brightest" is the most contrast with the ground: charcoal on Beard. */
+ * "brightest" is the most contrast with the ground: charcoal on Light. */
 #define UI_TEXT      ui_col(theme()->text, 255)
 #define UI_TEXT_SOFT ui_col(theme()->text_soft, 255)
 #define UI_TEXT_DIM  ui_col(theme()->text_dim, 255)
@@ -54,8 +61,15 @@ static inline unsigned ui_rgb(ds_rgb c)
  * it became src/osdbar.c's pill.) */
 #define UI_BAR_H DS_BAR   /* src/design.h: 8, on the grid */
 
+bool ui_open(const char *font_path);   /* ui_init's half without a renderer, before it */
 bool ui_init(SDL_Renderer *r, const char *font_path);
 void ui_quit(void);
+/* Every picture made for the renderer given back, the faces kept: ui_init
+ * with another renderer makes them again */
+void ui_pictures_free(bool again);
+void ui_texts_ahead(bool on);
+/* The shadows' and glows' pixels begun on a thread; ui_init waits for it */
+void ui_pixels_begin(void);
 
 /* TTF_OpenFont and TTF_CloseFont, one thread at a time. SDL_ttf opens every
  * face in one FreeType library, and FreeType's rule for a library shared by
@@ -66,6 +80,10 @@ void ui_quit(void);
  * opens or closes, on any thread, goes through these two. */
 TTF_Font *ui_face_open(const char *path, int pt);
 void ui_face_close(TTF_Font *f);
+/* The library held up for faces that outlive ui_quit (desk mode's window's),
+ * and let go: as ui_face_open, one thread in it at a time */
+bool ui_faces_hold(void);
+void ui_faces_let_go(void);
 
 /* After a present in a loop that draws every frame: the rest before the next
  * one. Nothing when the renderer waits for the panel (vsync granted): SDL's
@@ -99,6 +117,9 @@ typedef enum {
  * whose x-height meets Caveat's, or in Noto where Chinese or Japanese, on
  * Caveat's baseline: never boxes. Opened once a size, kept until ui_quit. */
 TTF_Font *ui_hand_face(int pt, bool bold);
+/* A video's subtitles' face at `pt`: Lexend SemiBold, each run of characters
+ * it lacks in the face that has them, whatever language is on */
+TTF_Font *ui_sub_face(int pt);
 /* A line's runs in a hand face, for a check: 0 Caveat, 1 Lexend, 2 Noto
  * Sans SC, 3 Noto Sans JP, 4 a shape no face has (padglyph.h: an arrow or a
  * PlayStation face), up to `max`; how many runs */
@@ -116,8 +137,9 @@ TTF_Font *ui_face_at(int pt, bool semibold);
 /* The faces ui_font answers with from now: `l`'s (src/i18n.h). Called with
  * i18n_set. The Chinese set opens the first time and is kept. */
 void ui_fonts_for(lang l);
-/* Whether ui_font answers with a Chinese or Japanese set, and which set:
- * 0 Lexend's, 1 Chinese's, 2 Japanese's, 3 Korean's */
+/* Whether ui_font answers with a set other than Lexend's, and which set:
+ * 0 Lexend's, 1 Chinese's, 2 Japanese's, 3 Korean's, 4 Russian's */
+#define UI_FONT_SETS 5
 bool ui_fonts_cjk(void);
 int ui_font_set(void);
 /* The face's file of the set that is on (Chinese's while Lexend's is),
@@ -259,6 +281,9 @@ int ui_fill_lines(TTF_Font *f, const char *text, int maxw, int cap,
  * box). Called wherever a face the main thread measures with is closed: a new
  * face opened at the same address must not be answered for the old one. */
 void ui_text_memo_clear(void);
+/* Counts up each time they are forgotten: for words laid out and kept
+ * somewhere else, which are laid out afresh when it is another number */
+unsigned ui_text_memo_age(void);
 
 /* A new frame starts: the rects and lines the host's overflow check kept of
  * the last are forgotten (src/ui.c, "the box a string must stay inside") */
@@ -292,6 +317,11 @@ void ui_fit_mark(const SDL_Rect *q);
  * to the host's check, and a clear does not start a new frame for it; off
  * again after. That screen's own shots hold its words. */
 void ui_fit_away(bool on);
+/* A line of data that may be longer than its place, since it slides while the
+ * cursor is on it (a Quick Settings tile's, src/quick_draw.c): on, a cut or a
+ * slide is said to the host's check as "slides under the cursor", which is no
+ * fault, and in no language more than in English; off again after */
+void ui_fit_slides(bool on);
 #ifdef I18N_PSEUDO
 /* A cleared screen is a new frame for it too */
 #define SDL_RenderClear(r) (ui_fit_frame(), SDL_RenderClear(r))
@@ -357,16 +387,16 @@ int ui_scrollthrough(int cycle, unsigned phase);
  * themes, because which of the two a theme lifts with is the theme's
  * business and not the screen's:
  *
- *   Salt & Pepper: an additive radial glow in `sys_rgb`, the system's color,
+ *   Dark: an additive radial glow in `sys_rgb`, the system's color,
  *   centered on `q` and spilling past it at the kind's DS_GLOW alpha and
  *   spread - what tells you which card has focus without a frame around
  *   anything, and what the launcher has always done. Light added to a light
- *   ground is all but invisible, which is why Beard does not glow.
+ *   ground is all but invisible, which is why Light does not glow.
  *
- *   Beard: a soft shadow of **ink** under `q`, neutral and never tinted, at
+ *   Light: a soft shadow of **ink** under `q`, neutral and never tinted, at
  *   the kind's DS_SHADOW opacity, blur and drop. Except UI_LIFT_WASH, which
  *   is not under anything: it is the system's light along the bottom of the
- *   shelf, and on Beard it is `sys_rgb` laid on at DS_WASH_LIGHT_A with an
+ *   shelf, and on Light it is `sys_rgb` laid on at DS_WASH_LIGHT_A with an
  *   ordinary blend, the same shape as the glow.
  *
  * `sys_rgb` may be CFG_NO_COLOR: a system with no color, or a panel that is
@@ -394,21 +424,21 @@ void ui_lift_k(SDL_Renderer *r, const SDL_Rect *q, unsigned sys_rgb, int kind, f
 void ui_lift_focus(SDL_Renderer *r, const SDL_Rect *q, bool high, float k);
 /* The same lift as theme `theme_ix` (DS_LIGHT or DS_DARK) lifts, whichever
  * theme is on: for what is drawn straight on scrim.game, which is dark in
- * both themes, where Beard's ink shadow would fall on ink and lift nothing
+ * both themes, where Light's ink shadow would fall on ink and lift nothing
  * (a save slot's picture). */
 void ui_lift_in(SDL_Renderer *r, const SDL_Rect *q, unsigned sys_rgb,
                 int kind, int theme_ix);
 
 /* A system's color as a mark - a rail, a menu's heading rule, a slot's dot -
- * as 0xRRGGBB, DESIGN.md 3.3: as systems.cfg has it in Salt & Pepper, and a
- * quarter of the way toward **text** on Beard, so a yellow like Game Boy
+ * as 0xRRGGBB, DESIGN.md 3.3: as systems.cfg has it in Dark, and a
+ * quarter of the way toward **text** on Light, so a yellow like Game Boy
  * Color's still reads on a light ground. Every mark of a system's color goes
  * through this, so there is one copy of that rule, src/sysmark.c's.
  *
  * Two colors are not a system's own and are said by role instead:
  *   lime, the **accent**, which MP4 and Favorites wear because they are
  *   ZyperOS's, is **accent-ink**, lime's own mark (the fill's lime is 1.3:1
- *   on Beard's ground);
+ *   on Light's ground);
  *   CFG_NO_COLOR (src/config.h), a system whose line names no color, is
  *   **text-dim** in both themes, a mark that says where and not whose. */
 unsigned ui_sys_mark(unsigned rgb);
@@ -484,7 +514,7 @@ void ui_panel(SDL_Renderer *r, const SDL_Rect *q, int radius);
  * system's color across the top, DESIGN.md 11.1. Owned by the caller.
  *
  * Drawn in the theme that is on, and baked into the texture: a card made in
- * Beard is Beard's for as long as it lives. So it is marked with the theme it
+ * Light is Light's for as long as it lives. So it is marked with the theme it
  * was made for (ui_card_theme), and dropped when another comes on. */
 SDL_Texture *ui_make_card(SDL_Renderer *r, const char *title, unsigned rgb,
                           int *w, int *h);
@@ -606,6 +636,12 @@ void ui_button(SDL_Renderer *r, const char *label, int cx, int cy, int size,
 /* How wide ui_button draws `label` at `size`: `size` for a circle, and for a
  * pill the label and its two ends. For laying a glyph out beside a label. */
 int ui_button_width(const char *label, int size);
+/* The same glyph, UI_BUTTON_PLAIN in theme `t`, as pixels and not on a
+ * renderer, for a notice over a game, which has none (src/notice.c): ARGB8888,
+ * straight alpha, clear round it, ui_button_width wide and `size` tall. For
+ * one button that is a circle or a pill; NULL for the d-pad, the volume
+ * keys and a chord. The caller frees it. */
+SDL_Surface *ui_button_surface(const char *label, int size, const ds_theme *t);
 
 /* The glyph pressed, 11.9: `press` 0 up to 1 down, eased by the caller in
  * **press**, draws it at 92% of its size, its ring from **edge** toward

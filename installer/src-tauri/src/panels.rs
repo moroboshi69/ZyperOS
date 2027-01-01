@@ -114,7 +114,7 @@ pub fn picked<'a>(panels: &'a Panels, text: &str) -> Option<&'a Panel> {
 /// whose panel isn't picked, a file with no line, and a file not there
 pub fn on_card(root: &Path, d: crate::cards::Device) -> Option<String> {
     let panels = d.spec().panels?;
-    let text = crate::cardfile::on_volume(root, panels.boot_txt)?;
+    let text = crate::cardfile::lines_on_volume(root, panels.boot_txt)?;
     picked(panels, &text).map(|r| r.id.to_string())
 }
 
@@ -124,7 +124,7 @@ pub fn on_card(root: &Path, d: crate::cards::Device) -> Option<String> {
 /// (the update writes a new one); an error only when the card itself can't
 /// be read
 pub fn on_device<T: Read + Seek>(card: &mut T, panels: &'static Panels) -> Result<Option<&'static Panel>, String> {
-    Ok(crate::cardfile::on_device(card, panels.boot_txt)?.and_then(|text| picked(panels, &text)))
+    Ok(crate::cardfile::lines_on_device(card, panels.boot_txt)?.and_then(|text| picked(panels, &text)))
 }
 
 fn fat(e: impl std::fmt::Display) -> String {
@@ -179,7 +179,7 @@ pub fn into_boot(boot: Vec<u8>, id: &str) -> Result<Vec<u8>, String> {
     // Read back from the FAT just written, before it goes on the card
     let back = read_txt(&boot, name)?.unwrap_or_default();
     if back != want || picked(panels, &back) != Some(row) {
-        return Err(format!("{name} didn't read back as written. Nothing was written."));
+        return Err(format!("{name} did not read back as written. Nothing was written."));
     }
     Ok(boot)
 }

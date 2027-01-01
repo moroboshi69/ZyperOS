@@ -62,6 +62,7 @@
 #include <stddef.h>
 
 #include "config.h"
+#include "coresave.h"
 #include "syncconfl.h"
 #include "syncpair.h"
 #include "syncgroups.h"
@@ -114,8 +115,9 @@ sync_run syncd_run(void);
 unsigned syncd_groups(void);
 void syncd_set_group(sync_group g, bool on);
 
-/* The row's words and the top bar's mark */
-void syncd_value(char *out, size_t n);
+/* The row's words and the top bar's mark. True when a device's name is in the
+ * words: who draws them tags them (private_name). */
+bool syncd_value(char *out, size_t n);
 sync_mark syncd_mark(int *pct);
 
 /* ---- the devices --------------------------------------------------------- */
@@ -133,6 +135,9 @@ typedef struct {
 	 * still go to it and the ones that still come here */
 	bool known;
 	int to_send, to_get;
+	/* Not connected, and a save is held here until its list is in
+	 * (src/synchold.h) */
+	bool save_waits;
 } syncd_device;
 
 int  syncd_devices(syncd_device *out, int max);
@@ -249,6 +254,9 @@ void syncd_away_dismiss(const char *id);
 bool syncd_ready(void);
 /* Its process, 0 for none (tools/syncd-check.c reads its state) */
 long syncd_engine_pid(void);
+/* A signal to it, and to nothing else: false when it has ended (the checks
+ * end it so) */
+bool syncd_engine_signal(int sig);
 
 /* ---- a game's edges ------------------------------------------------------- */
 
@@ -263,12 +271,13 @@ void syncd_save_dir(const char *folder, const char *stem, char *out, size_t n);
 /* Before the start: is a newer copy of the game's save or state on its way
  * from a device this one reaches? 1 yes (its name, and how far, 0 to 100,
  * -1 not known), 2 a device just connected has not given its word on the
- * game's folders yet (its name: a newer save may be there), 3 one of the
- * BIOS files the game's system takes (`bios`, names in Bios/ with commas,
- * "" none) is on its way (its name), 0 nothing to wait for, -1 asked and
- * not answered yet. 0 at the first call, with no request, when the events
- * already said the game's folders need nothing and every connected device
- * they are shared with gave its word on them; else Sync's thread asks
+ * game's folders yet, or Syncthing gave no answer to a question of the
+ * start (its name: a newer save may be there), 3 one of the BIOS files the
+ * game's system takes (`bios`, names in Bios/ with commas, "" none) is on
+ * its way (its name), 0 nothing to wait for, or no answer from Syncthing
+ * for 6 s, -1 asked and not answered yet. 0 at the first call, with no
+ * request, when the events already said the game's folders need nothing and
+ * every connected device they are shared with gave its word on them; else Sync's thread asks
  * Syncthing of the game's own files (again a quarter of a second apart
  * while the start waits). The start says it is done with
  * syncd_fetch_done. */
@@ -285,7 +294,9 @@ void syncd_fetch_done(void);
  * first, then newer first. The pick takes the save AND the auto state (and
  * its picture) of that version together, so Continue goes on from where it
  * was played; every other copy goes to the older copies, and no conflict
- * copy stays in a shared folder. `state_base` is the auto state's name less
+ * copy stays in a shared folder. The files an arcade game's core keeps
+ * itself (src/coresave.h) are a version's too, and two versions of them alone
+ * are a question. `state_base` is the auto state's name less
  * ".auto.state"; `tag` and `file` the game as Play Time keys it. */
 typedef struct {
 	syncconfl_file f;               /* when it was left (f.mtime): its state's time, else its save's */
@@ -296,12 +307,43 @@ typedef struct {
 	char by[8];                     /* the handheld that played it ("" not known) */
 	char where[SYNCD_NAME];         /* its name ("" not known) */
 	bool mine;                      /* that handheld is this one */
+	syncconfl_mark save_is, state_is; /* its save and its state as the question shows them */
+	coresave core;                  /* and the files its core keeps itself, where two versions of them are there */
 } syncd_conflict;
-bool syncd_conflict_find(const char *folder, const char *stem, const char *state_base, const char *tag,
-                         const char *file, syncd_conflict out[2]);
+/* The game's save is in its system's folder first (syncd_save_dir).
+ * 2: a question, both in `out`. 1: no question, but the game's save or its auto
+ * state is there only as a conflict copy, with nothing under its own name:
+ * `out`[0] is to be picked before the start. 0: none, or none known where a
+ * folder can't be read: the game starts as always. -1: there is one, and it
+ * can't be asked */
+int syncd_conflict_find(const char *folder, const char *stem, const char *state_base, const char *tag,
+                        const char *file, syncd_conflict out[2]);
+/* Whether syncd_conflict_find may first end a pick the power cut off, which
+ * writes a file whole (syncconfl_to_end): the launcher's sign goes up then */
+bool syncd_conflict_to_end(const char *folder, const char *stem, const char *state_base);
+/* About how much a pick writes: the save, the auto state and its picture
+ * (syncconfl_bytes) */
+long long syncd_conflict_bytes(const char *folder, const char *stem, const char *state_base);
+/* The MB to make free before a pick's copies fit on the card; 0 when they do,
+ * or the card does not say */
+long syncd_conflict_short(const char *folder, const char *stem, const char *state_base);
+/* The same with the files of the core that go with `pick`; 0 when it has none */
+long syncd_conflict_core_short(const char *folder, const char *stem, const char *state_base, const syncd_conflict *pick);
 /* Its picture's path, for the question ("" none) */
 void syncd_conflict_picture(const char *folder, const syncd_conflict *c, char *out, size_t n);
+/* False: the version picked is not the game's, or not all of it, and nothing is
+ * lost (the card refused, or a file of it changed since the question) */
 bool syncd_conflict_pick(const char *folder, const char *stem, const char *state_base, const syncd_conflict *pick);
+/* Whether the game may start: THE one answer, which each way out of the
+ * question passes. `found` is syncd_conflict_find's, `pick` the version that
+ * was picked and that syncd_conflict_pick made the game's (NULL: none). With no
+ * question, yes. With one, only when the save, the core's files and the auto state under the
+ * game's own names are the picked version's at this moment, by length and time;
+ * they were written whole or not at all (src/syncolder.h). Else no: the
+ * question comes at the next start. `state_base` NULL: this start hands the
+ * game no state, so the save alone is asked. */
+bool syncd_conflict_starts(const char *folder, const char *stem, const char *state_base, int found,
+                           const syncd_conflict *pick);
 
 /* Who last changed a game's auto state (`rel`, its path in the states'
  * folder), as Syncthing's database says (src/dsbios.h says why a start
@@ -318,11 +360,24 @@ void syncd_bios_sizes(const cfg_firmware *fw, int n);
  * at Bios/ again before Syncthing scans it (src/syncbios.h) */
 void syncd_bios_look(void);
 
+/* A game is about to start: what it writes noted on the card (src/synchold.h),
+ * on a thread of its own, which syncd_game_begin waits for (half a second at
+ * most when nothing has to be held first); nothing with Sync
+ * off. `folder` its system's, `stem` its save's name, `state_base` its
+ * states' path in the states' folder less ".auto.state" */
+void syncd_game_note(const char *folder, const char *stem, const char *state_base);
 /* The game runs: the process stopped. Ends: it goes on, and the game's
  * files are scanned at once (`folder` its system's, `state_base` its states'
  * names' start) */
 void syncd_game_begin(void);
+/* The same, `ms` of its wait at a time: false when it is not over, and the
+ * start says so and asks again */
+bool syncd_game_begin_in(unsigned ms);
 void syncd_game_end(const char *folder);
+/* What a game that did not end as usual left open is held now
+ * (src/synchold.h), where Sync has not started since, with no network: for
+ * who asks what is held. False when it could not be. Nothing with Sync off */
+bool syncd_hold_open(void);
 /* The shelf's own pass: a game that ended by a way that did not say so
  * (it never started) ended */
 void syncd_game_over(void);

@@ -30,11 +30,18 @@
  * comes back before then turns the screen on again and is said.
  *
  * Some of the loop's own work is long and legitimately does not come round:
- * Bluetooth's power and pairing, Wi-Fi's joins, the hotspot's start and stop,
- * Storage's deletes of whole folders, Download logs' archive, a card's sync,
- * a whole read of the card's shelves. Each is marked, wdog_hold before and
+ * Wi-Fi's joins, the hotspot's start and stop, Storage's deletes of whole
+ * folders, Download logs' archive, the boot screen's words at the launcher's
+ * end (src/bootwrite.h), a whole read of the card's shelves. Each is marked, wdog_hold before and
  * wdog_release after, and while one is held the watchdog waits however long
  * it takes. A hold is named, and nests.
+ *
+ * And its time leaves the handheld's own sleep out (a closed lid's, src/lid.h):
+ * the whole process is frozen in one, this thread with the loop, while the
+ * clock can run on, so the first look after a long sleep would find a loop
+ * that has not come round for hours. A look that comes far later than its
+ * tick is a thread that did not run, and what it missed is not the loop's
+ * (wdog_slept).
  *
  * Device-generic: the backlight is the platform's own call (plat_backlight),
  * handed in, and the restart the kernel's. Started by the launcher's main
@@ -74,6 +81,13 @@ enum { WDOG_FINE, WDOG_DARK, WDOG_REBOOT };
 /* Pure: what the watchdog does at `now` with the loop last fed at `fed`
  * (milliseconds of a monotonic clock, which may wrap), a task held or not */
 int wdog_judge(unsigned now, unsigned fed, bool held, const wdog_cfg *c);
+
+/* Pure: how much of the time from the look at `last` to the one at `now` this
+ * process did not run, when looks come every `tick_ms`: all but the tick of
+ * a gap longer than WDOG_SLEPT_TICKS of them, else 0 (a busy handheld's late
+ * look is still the loop's time) */
+#define WDOG_SLEPT_TICKS 10u
+unsigned wdog_slept(unsigned now, unsigned last, unsigned tick_ms);
 
 /* The thread, with these times (NULL: the device's, WDOG_DARK_MS,
  * WDOG_REBOOT_MS, /proc/sysrq-trigger, WDOG_BEAT, and plat_backlight given

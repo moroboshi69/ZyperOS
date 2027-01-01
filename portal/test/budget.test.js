@@ -14,6 +14,7 @@ import { startSession } from "../src/auth/session.js";
 import { newMachine } from "../src/machines.js";
 import { forgetWords } from "../src/words.js";
 import { controlRoomData, recordAlarms } from "../src/control-room.js";
+import { ONLY_MINE } from "../src/for-you.js";
 
 const HOUR = 3600000, DAY = 24 * HOUR, KEPT = "control_room_board";
 const run = (sql, ...b) => env.DB.prepare(sql).bind(...b).run();
@@ -44,6 +45,18 @@ describe("rows read, on a Board of the real one's size", () => {
     expect(m.top(99)).not.toContain("FROM claim_people");
     await costs("the timer's alarms", 200, () => recordAlarms({ ...env, DB: m.DB }));
     await costs("the stamp", 25, page("/board/control-room/stamp", c));
+    // With Only mine each of them asks whether another maintainer has everything: a few rows more, for the
+    // maintainers' roles by their index. The other one here is nearly the last of the 55 roles, so without
+    // the index each look reads them all and is over its limit
+    await run("UPDATE role_cache SET role = 'maint' WHERE github_id = 'id162'");
+    await run("UPDATE people SET only_mine = 1 WHERE id = 1");
+    await page("/board/control-room", c)();
+    expect((await env.DB.prepare(`SELECT ${ONLY_MINE} AS m`).bind(1, Date.now() - DAY).first()).m).toBe(1);
+    await costs("the stamp, with Only mine", 30, page("/board/control-room/stamp", c));
+    await costs("the Control Room, with Only mine", 380, page("/board/control-room", c));
+    await run("UPDATE people SET only_mine = 0 WHERE id = 1");
+    await run("UPDATE role_cache SET role = 'dev' WHERE github_id = 'id162'");
+    await page("/board/control-room", c)();
     await page("/board/pack")();
     await costs("the list, for a visitor", 550, page("/board"));
     await costs("a search of the list for words", 550, page("/board?q=words"));
@@ -270,7 +283,7 @@ describe("the part of the line that is kept", () => {
   });
   it("a write that comes while the tables are read is seen by the next reader", async () => {
     await request({ status: "accepted", title: "One" });
-    const slow = { ...env, DB: { ...meter().DB, prepare: sql => { const st = env.DB.prepare(sql); if (!sql.includes("FROM bot_sent")) return st; return { first: async () => { const r = await st.first(); await request({ status: "accepted", title: "Late" }); return r; } }; } } };
+    const slow = { ...env, DB: { batch: list => env.DB.batch(list), prepare: sql => { const st = env.DB.prepare(sql); if (!sql.includes("FROM bot_sent")) return st; return { first: async () => { const r = await st.first(); await request({ status: "accepted", title: "Late" }); return r; } }; } } };
     await controlRoomData(slow, null, T);
     expect((await controlRoomData(env, null, T)).by.backlog.n).toBe(2);
   });

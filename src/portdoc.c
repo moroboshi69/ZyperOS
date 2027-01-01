@@ -442,8 +442,8 @@ static bool row_of(char *line, pd_row *r, bool *skip)
 		return true;
 	}
 	if (!buttons_of(left, r)) return false;
-	snprintf(r->said, sizeof r->said, "%s", right);
-	utf8_cut(r->said, sizeof r->said);
+	snprintf(r->said, PD_README_SAID, "%s", right);
+	utf8_cut(r->said, PD_README_SAID);
 	said_tidy(r->said);
 	if ((!r->key[0] && !r->dirs) || !r->said[0]) *skip = true;
 	return true;

@@ -188,8 +188,8 @@ shots('wifi-way', [(PS1, ['--hare-steps', 'wifi', 'browser'], 2310),
 # Flash Drive) and Flash Drive's speeds
 shots('cable', [(PS1, ['--usb-power', '1'], 450), (PS1, ['--usb-power', '2'], 450),
                 (PS1, ['--usb-power', 'phone'], 1200), (PS1, ['--hare-steps', 'phone', 'browser'], 900),
-                (PS1, ['--usb-ask', '0', 'plain', 'drive'], 400), (PS1, ['--usb-ask', '1', 'plain', 'drive'], 400),
-                (PS1, ['--usb-ask', '2', 'plain', 'drive'], 500), (PS1, ['--usb-drive', '0', 'both'], 1900)])
+                (PS1, ['--usb-cable', '0'], 400), (PS1, ['--usb-cable', '1'], 400),
+                (PS1, ['--usb-cable', '2'], 500), (PS1, ['--usb-drive', '0', 'both'], 1900)])
 shots('hotspot', [(PS1, ['--hotspot', 'ZyperOS-7A2B', 'q7mx-3kpa', '1 joined', 'waiting'], 2800)])
 # Files still moving while a game plays: the ring in the in-game menu's corner, over Sonic 2
 shots('xfer-ring', [(GEN, ['--screen', 'games', '--gamemenu', '0', '--backdrop', SONIC_SNAP,
@@ -375,7 +375,7 @@ shots('renamed', [(('DOOM', RENAMED + '.wad'), ['--screen', 'games'], 1500)], ca
 # 1.0.4 and 1.0.3, for the same cut. A computer on the cable as a release has
 # it (plain): Charge Only, File Transfer, Flash Drive in focus, then Flash
 # Drive's screen as a copy starts, runs one way and both ways
-shots('flashdrive', [(PS1, ['--usb-ask', str(k), 'plain', 'drive'], ms) for k, ms in ((0, 400), (1, 400), (2, 600))] +
+shots('flashdrive', [(PS1, ['--usb-cable', str(k)], ms) for k, ms in ((0, 400), (1, 400), (2, 600))] +
       [(PS1, ['--usb-drive', '0', v], ms) for v, ms in (('idle', 500), ('in', 800), ('both', 1300))])
 # USB File Transfer at zyperos.local, step by step: the computer taking the
 # handheld, the loading bar, the address, the browser, then the page open
@@ -580,7 +580,7 @@ shots('v11-brick-gpu', [(sys_game, ['--home', 'spotlight', '--phase', '{t}'], mo
 shots('v11-brick', [(PS1, ['--look-page', 'screen', '0'], 600)] +
       [(PS1, ['--look-page', 'screen-looks', '0', '--pick-at', str(k)], 380) for k in range(1, 5)] +
       [(PS1, ['--look-page', 'night', str(r)], ms, {'settings': {'night.mode': 'hours'}}) for r, ms in ((0, 600), (1, 700))] +
-      [(PS1, ['--usb-ask', str(k), 'plain', 'drive'], ms) for k, ms in ((0, 400), (1, 400), (2, 700))] +
+      [(PS1, ['--usb-cable', str(k)], ms) for k, ms in ((0, 400), (1, 400), (2, 700))] +
       [(PS1, ['--usb-drive', '0', v], ms) for v, ms in (('in', 700), ('both', 1300))], card=V11, device='brick')
 
 
@@ -965,7 +965,7 @@ shots('brick-wifi', [(PS1, ['--hare-steps', 'wifi', st], ms) for st, ms in (('br
 # Flash Drive on the Brick: a computer's cable in, the shelf asks what it is
 # for (Charge Only, File Transfer, Flash Drive), Right twice and A, then the
 # card on the computer as a drive, idle, one way, both ways (r36-drive's)
-shots('brick-drive', [(PS1, ['--usb-ask', str(k), 'plain', 'drive'], ms) for k, ms in ((0, 450), (1, 400), (2, 450))] +
+shots('brick-drive', [(PS1, ['--usb-cable', str(k)], ms) for k, ms in ((0, 450), (1, 400), (2, 450))] +
       [(PS1, ['--usb-drive', '0', v], ms) for v, ms in (('idle', 900), ('in', 1500), ('both', 1800))],
       card=V11, device=BRICK)
 

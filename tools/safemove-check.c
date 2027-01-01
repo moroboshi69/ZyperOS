@@ -372,6 +372,37 @@ static void drops(void)
 	CHECK(!card2io_drop("s/e.part", "s/e") && gone("s/e.part") && gone("s/.e.zyperos-kept"));
 	CHECK(!card2io_drop("s/none.part", "s/g"));
 
+	/* Asking moves nothing */
+	twin("s/q", "s/q.new", "data");
+	{
+		int fd = open("s", O_RDONLY | O_DIRECTORY);
+
+		CHECK(leftover_twin_at(fd, "q.new", fd, "q") == 1 && holds("s/q.new", "data") && holds("s/q", "data"));
+		CHECK(!leftover_twin_at(fd, "none", fd, "q") && !leftover_twin_at(fd, "g", fd, "q"));
+		/* Whether they share their data: two names on one, written
+		 * again; two files with other bytes */
+		CHECK(!unlink("s/q.new") && !link("s/q", "s/q.new"));
+		put("s/q", "data\n");
+		CHECK(leftover_shares_at(fd, "q.new", "q") == 1 && leftover_shares_at(fd, "q", "q.new") == 1);
+		CHECK(!unlink("s/q.new"));
+		put("s/q.new", "data");
+		put("s/q", "date");
+		CHECK(leftover_shares_at(fd, "q.new", "q") == 0);
+		/* Where blocks cannot be asked: the bytes from the start */
+		{
+			int a = openat(fd, "q.new", O_RDONLY), b = openat(fd, "q", O_RDONLY);
+
+			CHECK(leftover_same_start(a, b, 3) == 1 && leftover_same_start(a, b, 4) == 0);
+			close(a);
+			close(b);
+		}
+		put("s/q", "");
+		CHECK(leftover_shares_at(fd, "q.new", "q") == 1);   /* emptied by a card check */
+		CHECK(leftover_shares_at(fd, "q", "q.new") == 0);   /* no bytes to free */
+		CHECK(leftover_shares_at(fd, "none", "q") == 0 && leftover_shares_at(fd, "q.new", "none") == 0);
+		close(fd);
+	}
+
 	/* The twin is not removed: it goes where no sweep looks */
 	twin("s/t", "s/t.part", "game");
 	CHECK(!card2io_drop("s/t.part", "s/t") && gone("s/t.part"));

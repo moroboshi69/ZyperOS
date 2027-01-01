@@ -15,14 +15,17 @@ const MIN = 60000, HOUR = 60 * MIN, SECRET = "hooksecret", RID = "11111111111111
 const run = (sql, ...b) => env.DB.prepare(sql).bind(...b).run();
 const all = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).all()).results;
 const one = (sql, ...b) => env.DB.prepare(sql).bind(...b).first();
-let silent, compares, dms, asked, box, posts, roles, delivery = 0;
+let silent, compares, pulls, dms, asked, box, posts, roles, delivery = 0;
 beforeEach(async () => {
   await wipe();
-  silent = new Set(); compares = []; dms = []; asked = 0; box = mailbox(); posts = []; roles = {};
+  silent = new Set(); compares = []; pulls = {}; dms = []; asked = 0; box = mailbox(); posts = []; roles = {};
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init = {}) => {
     const u = String(url), m = u.match(/\/compare\/(\w+)\.\.\.([^?]+)\?per_page=1&page=2$/);
     asked++;
     if (m) { compares.push(m[1]); if (silent.has(m[1])) throw new Error("no answer"); return Response.json({ status: m[1].startsWith("not") ? "diverged" : "ahead" }); }
+    // One pull request as GitHub has it: 404 for one that a test does not give
+    const p = u.match(/\/repos\/tarikbc\/ZyperOS\/pulls\/(\d+)$/);
+    if (p) return pulls[p[1]] ? Response.json({ number: +p[1], ...pulls[p[1]] }) : new Response("", { status: 404 });
     // Zyper's server: #general, and who has which role
     if (u.endsWith("/channels/GEN/messages")) { posts.push(JSON.parse(init.body).content); return Response.json({ id: "m" }); }
     const g = u.match(/\/guilds\/G\/(?:members\/(\d+)(?:\/roles\/(\w+))?|roles\/\w+)$/);
@@ -210,6 +213,89 @@ describe("what a person gets for a release", () => {
     await told(rel("v1.1.3")); await releaseTicks(E());
     expect(dms).toEqual([]);
     expect(await all("SELECT text, request_id, seen FROM updates WHERE person_id = ?", dev)).toEqual([{ text: "Thank you for your help with 1.1.3. Your bones: 30. New toys: Gold Ball. Your rank: Pup.", request_id: null, seen: 0 }]);
+  });
+});
+
+// 1.1.3-rc.1: its tag is on 571388c51. Pull request 1647's last commit, 7daabff77, is in it;
+// 1647's merge into main, 60233c8e6, is beside it, and GitHub's compare says "diverged"
+describe("a tag beside the merge", () => {
+  const MERGE = "not60233c8e6", HEAD = "7daabff77", RC = "v1.1.3-rc.1";
+  const merged = (o = {}) => ({ state: "closed", merged: true, merge_commit_sha: MERGE, head: { sha: HEAD }, ...o });
+  const pr = async (n, id) => run("UPDATE prs SET number = ? WHERE request_id = ?", n, id);
+
+  it("has the pull request by its own last commit: its items are ready to test, and GitHub is asked for it once", async () => {
+    const fan = await onDiscord("fan", RID), a = await fixed([fan], { sha: MERGE }), b = await fixed([fan], { sha: MERGE });
+    await pr(1647, a); await pr(1647, b); pulls[1647] = merged();
+    await told(rel(RC)); await releaseTicks(E());
+    expect([await status(a), await status(b)]).toEqual(["ready", "ready"]);
+    expect(compares).toEqual([MERGE, HEAD]);
+    expect(asked).toBe(5); // two compares, one pull request, one message on Discord (its channel, then its words)
+    expect(dms).toHaveLength(1);
+  });
+  it("never by the last commit of one that was not merged, or that GitHub has with another merge", async () => {
+    const open = await fixed([], { sha: MERGE }), closed = await fixed([], { sha: MERGE }), other = await fixed([], { sha: MERGE }), gone = await fixed([], { sha: MERGE });
+    await pr(1, open); await pr(2, closed); await pr(3, other); await pr(4, gone);
+    pulls[1] = merged({ state: "open", merged: false }); pulls[2] = merged({ merged: false }); pulls[3] = merged({ merge_commit_sha: "another" });
+    await told(rel(RC)); await releaseTicks(E());
+    for (const id of [open, closed, other, gone]) expect(await status(id)).toBe("progress");
+    expect(compares).not.toContain(HEAD);
+    // Closed on the Board too: it is no fix of the item, and GitHub is not asked
+    const shut = await fixed([], { sha: MERGE }); await pr(5, shut); await run("UPDATE prs SET state = 'closed', merge_sha = NULL WHERE number = 5"); pulls[5] = merged();
+    await told(rel("v1.1.3-rc.2")); await releaseTicks(E());
+    expect(await status(shut)).toBe("progress");
+  });
+  it("a squash: the merge alone counts, since the last commit is in no tag", async () => {
+    const inIt = await fixed([], { sha: "squashed" }), after = await fixed([], { sha: "notsquashed" });
+    await pr(10, inIt); await pr(11, after);
+    pulls[10] = merged({ merge_commit_sha: "squashed", head: { sha: "notabranch" } }); pulls[11] = merged({ merge_commit_sha: "notsquashed", head: { sha: "notabranch" } });
+    await told(rel(RC)); await releaseTicks(E());
+    expect([await status(inIt), await status(after)]).toEqual(["ready", "progress"]);
+  });
+  it("every fix of an item has to be in the tag, and one merged after the release is not asked about", async () => {
+    const two = await fixed([], { sha: "in" }), late = await fixed([], { sha: MERGE });
+    await run("INSERT INTO prs (number, request_id, rel, state, merge_sha, merged_at) VALUES (20, ?, 'fixes', 'merged', 'notthere', 1)", two); pulls[20] = merged({ merge_commit_sha: "notthere", head: { sha: "notthereeither" } });
+    await pr(21, late); await run("UPDATE prs SET merged_at = ? WHERE number = 21", Date.now() + HOUR); pulls[21] = merged();
+    await told(rel(RC)); await releaseTicks(E());
+    expect([await status(two), await status(late)]).toEqual(["progress", "progress"]);
+    expect(compares).not.toContain(HEAD);
+  });
+  it("no answer about the pull request: tried again, and not taken for a no", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const id = await fixed([], { sha: MERGE }); await pr(1647, id); pulls[1647] = merged();
+    silent.add(HEAD);
+    await told(rel(RC)); await releasePart(E());
+    expect(await status(id)).toBe("progress");
+    silent.clear(); await releaseTicks(E());
+    expect(await status(id)).toBe("ready");
+  });
+  // A release whose parts ended before this rule: its row is taken away and the event sent again (README.md, "Forget a release")
+  for (const tag of [RC, "v1.1.3"]) it(`${tag} worked again: only what had not moved moves, no note and no bone twice`, async () => {
+    const rep = await onDiscord("rep", RID), dev = await person("dev"), final = tag === "v1.1.3";
+    const had = await fixed([rep], { person_id: rep }), left = await fixed([rep], { person_id: rep, sha: MERGE });
+    await pr(30, had); await pr(1647, left);
+    for (const n of [30, 1647]) await run("INSERT INTO bones (person_id, amount, kind, ref, status, created_at) VALUES (?, 30, 'pr_merged', ?, 'ok', 1)", dev, `pr:${n}`);
+    const again = async () => { await run("DELETE FROM settings WHERE key = ?", "release_work:" + tag.slice(1)); await told(rel(tag, { body: "## Please test\n\n1. **Start.** It starts.\n" }), { id: "same" }); await releaseTicks(E()); };
+    const now = async () => ({ items: await all("SELECT id, status, ready_in, released_in, step_at FROM requests ORDER BY id"), events: await all("SELECT request_id, text FROM events ORDER BY id"), notes: await all("SELECT person_id, request_id, text, sent FROM updates ORDER BY id"),
+      bones: await all("SELECT person_id, kind, ref, amount, status, season FROM bones ORDER BY id"), toys: await all("SELECT person_id, toy FROM toys ORDER BY person_id, toy"), tests: await all("SELECT version, n FROM tests"), runs: await all("SELECT version FROM runs"), dms: dms.length });
+    // As the old rule left it: GitHub gives no pull request, so the merge alone counts
+    await again();
+    expect([await status(had), await status(left)]).toEqual([final ? "released" : "ready", "progress"]);
+    const before = await now();
+    expect(before.dms).toBe(1);
+    pulls[1647] = merged(); await again();
+    const moved = await now();
+    expect(moved.items.find(x => x.id === had)).toEqual(before.items.find(x => x.id === had));
+    expect(await status(left)).toBe(final ? "released" : "ready");
+    expect(moved.dms).toBe(2);
+    expect(dms[1].content).toContain(`/board/${left}`);
+    expect(dms[1].content).not.toContain(`/board/${had}`);
+    expect(moved.notes.filter(n => n.request_id === had)).toEqual(before.notes.filter(n => n.request_id === had));
+    expect(moved.notes.filter(n => n.request_id === left)).toHaveLength(1);
+    // Bones: the final's, once for each item and pull request. A test version gives none
+    expect(moved.bones.filter(b => b.kind === "bug_fixed" || b.kind === "pr_released")).toHaveLength(final ? 4 : 0);
+    expect([moved.tests, moved.runs]).toEqual([before.tests, before.runs]);
+    await again();
+    expect(await now()).toEqual(moved);
   });
 });
 

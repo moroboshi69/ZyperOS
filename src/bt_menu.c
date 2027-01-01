@@ -3,6 +3,7 @@
 #include "bt_menu.h"
 #include "i18n.h"
 #include "keyhints.h"
+#include "private.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -20,9 +21,16 @@ static const char *legend(const char *a, const char *y, const char *x)
 	return keyhints_legend(h, n);
 }
 
+bool bt_pref_now(bool usb, bool done, bool switched)
+{
+	return usb ? done && switched : !done;
+}
+
 const char *bt_menu_footer(const bt_ui *u)
 {
 	if (!u) return "";
+	/* While a job runs no button here does anything but leave */
+	if (u->busy) return u->busy;
 	if (u->note[0]) return u->note;
 	/* No adapter means the stack was never started, which only launch.sh can
 	 * do and only at boot. A toggle is still worth offering - it saves the
@@ -62,7 +70,7 @@ int bt_menu_build(const bt_ui *u, menu_row *out, int max, int visible)
 	                           true };
 
 	for (i = u->top; i < u->n && nrows < max - 2 && i < u->top + visible; i++)
-		out[nrows++] = (menu_row){ u->dev[i].name, u->vals[i], true };
+		out[nrows++] = (menu_row){ private_name(u->dev[i].name), u->vals[i], true };
 
 	/* A footer says something about the list rather than offering anything,
 	 * so it sits under a rule - the same reason and the same shape as the key

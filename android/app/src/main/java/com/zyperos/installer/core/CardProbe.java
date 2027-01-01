@@ -3,6 +3,7 @@ package com.zyperos.installer.core;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.zip.CRC32;
 
 /**
  * What the card in a reader has, from its own bytes, for the Card step's row: the handheld whose
@@ -106,6 +107,37 @@ public final class CardProbe {
     }
 
     /**
+     * Which card {@code d} is, by its size, its partition table and the serial number of its last
+     * volume (two cards made from one image have one table, and the games partition each one's first
+     * start makes after the others has its own, which no update changes): enough to tell two cards in one reader apart
+     */
+    public static long idOf(Disk d) throws IOException {
+        CRC32 sum = new CRC32();
+        byte[] head = d.read(0, (int) Math.min(UpdatePlanner.HEAD, d.size()));
+        // A card formatted whole has no table, and its first sectors change as it is used
+        boolean whole = isVolume(head);
+        if (whole) serial(sum, head);
+        else sum.update(head);
+        List<UpdatePlanner.Partition> table = whole ? null : UpdatePlanner.table(head);
+        long at = 0;
+        if (table != null) {
+            for (UpdatePlanner.Partition p : table) {
+                if (p != null) at = Math.max(at, p.start * UpdatePlanner.SECTOR);
+            }
+        }
+        if (at > 0 && at + 512 <= d.size()) {
+            serial(sum, d.read(at, 512));
+        }
+        return d.size() * 31 + sum.getValue();
+    }
+
+    /** A volume's serial number, from its first sector: the rest of an exFAT's changes as it is used */
+    private static void serial(CRC32 sum, byte[] boot) {
+        if ("EXFAT   ".equals(new String(boot, 3, 8, StandardCharsets.US_ASCII))) sum.update(boot, 100, 4);
+        else if (UpdatePlanner.fatLabel(boot) != null) sum.update(boot, boot[0x42] == 0x29 ? 0x43 : 0x27, 4);
+    }
+
+    /**
      * The card on {@code d}. {@code labels} are the boot labels a ZyperOS card's first partition
      * may have (each handheld's that has an image of its own).
      */
@@ -199,6 +231,21 @@ public final class CardProbe {
         try {
             byte[] file = BootFat.open(d, card.bootStart).read(r36s.bootTxt, MAX_BOOT_TXT);
             return file == null ? null : R36sBoot.cardLines(new String(file, StandardCharsets.UTF_8));
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * The start lines the card's own r36s-boot.txt gives (R36sBoot.ownLines), read the same capped way:
+     * what an update of an R36S keeps whatever the board. Null for a card with no ZyperOS, no such
+     * file, neither line, a file over MAX_BOOT_TXT, or a boot partition this can't read.
+     */
+    public static R36sBoot.OwnLines ownLinesOf(Disk d, Card card, InstallerData.R36s r36s) {
+        if (card.system == null || card.bootStart < 0 || r36s == null) return null;
+        try {
+            byte[] file = BootFat.open(d, card.bootStart).read(r36s.bootTxt, MAX_BOOT_TXT);
+            return file == null ? null : R36sBoot.ownLines(new String(file, StandardCharsets.UTF_8));
         } catch (IOException | RuntimeException e) {
             return null;
         }

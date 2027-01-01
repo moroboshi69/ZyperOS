@@ -1,6 +1,6 @@
 # Translate ZyperOS
 
-Every word a player reads is in one folder, `res/strings/`, in all ten languages. This page says how to fix a translation, how to add a string, and how to see your words on a screen before a handheld shows them.
+Every word a player reads is in one folder, `res/strings/`, in all eleven languages. This page says how to fix a translation, how to add a string, and how to see your words on a screen before a handheld shows them.
 
 ## Where the words are
 
@@ -21,7 +21,7 @@ vi = Ngôn ngữ
 ko = 언어
 ```
 
-English is the source. The ten codes are `en`, `zh-Hans`, `es`, `pt-BR`, `fr`, `de`, `ja`, `it`, `vi` and `ko`.
+English is the source. The eleven codes are `en`, `zh-Hans`, `es`, `pt-BR`, `fr`, `de`, `ja`, `it`, `vi`, `ko` and `ru`.
 
 A count has two forms where the language has them:
 
@@ -103,7 +103,7 @@ It takes a few seconds, and it fails when:
 
 ## Add a string
 
-A new string comes with all ten languages, in the same pull request.
+A new string comes with all eleven languages, in the same pull request.
 
 1. Put a block in the file of its screen. Its ID is the area, then what it is: `menu.language`.
 2. Write a note. The translator sees the note and not the screen, so say where the string shows and what its `%s` holds.
@@ -135,6 +135,8 @@ python3 mk/site_docs_i18n.py --source contributing/ask
 ```
 
 A text keeps what English has between `<` and `>`, and what is inside `<code>`: a link's address, a command, a file's name. `make check-docs` fails when one of them changed.
+
+No text of the website or of these pages has a long dash: write a comma, a colon or two sentences. Russian alone may have one, as its grammar asks for it. `make check-blog` looks for it.
 
 A text with no translation shows in English, and so does a text whose English changed after it was translated. So a change to an English page needs no change to these files. This lists what a language lacks:
 

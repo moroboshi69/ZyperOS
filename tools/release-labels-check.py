@@ -67,9 +67,22 @@ check(table.startswith("## Which file?\n") and "| A computer | **ZyperOS Install
       and "| An Android phone and a USB card reader | `ZyperOS-Installer-1.1.2-Android.apk` |" in table
       and "| A GKD Pixel 2 and your own disk image writer | `ZyperOS-v1.1.2-pixel2.img.xz` |" in table,
       "the release's Which file? table: a computer, a phone, the Pixel 2")
+check(rl.which_file("1.1.2", data, ["brick", "pixel2"]) == table and "pixel2" not in rl.which_file("1.1.2", data, ["brick"])
+      and "| A computer |" in rl.which_file("1.1.2", data, ["brick"]), "a release without the Pixel 2's image names no file of it")
 anyone = copy.deepcopy(data)
 anyone["handhelds"].append({"id": "plain", "name": "Plain One", "closed": False, "boards": False, "carried_by": ""})
 check("| A GKD Pixel 2 or a Plain One and your own disk image writer | `ZyperOS-v1.2.0-pixel2.img.xz` or `ZyperOS-v1.2.0-plain.img.xz` |"
       in rl.which_file("1.2.0", anyone), "a new handheld any writer writes joins the Pixel 2's row")
+# A release candidate's Installers (a pre-release, tagged v<a.b.c>-rc.<n>) are its own test build, and it has no
+# .rpm: an RPM's version can't hold the hyphen (.github/workflows/release.yml)
+rc = rl.labels("1.1.3-rc.1", ["ZyperOS-Installer-1.1.3-rc.1-" + x for x in ("Windows.exe", "macOS.zip", "amd64.deb",
+                                                                         "Android.apk")], data)
+check(rc == {"ZyperOS-Installer-1.1.3-rc.1-Windows.exe": "ZyperOS Installer for Windows, test build (start here)",
+             "ZyperOS-Installer-1.1.3-rc.1-macOS.zip": "ZyperOS Installer for macOS, test build (start here)",
+             "ZyperOS-Installer-1.1.3-rc.1-amd64.deb": "ZyperOS Installer for Debian and Ubuntu, test build (start here)",
+             "ZyperOS-Installer-1.1.3-rc.1-Android.apk": "ZyperOS Installer for Android phones, test build (start here)"},
+      f"a release candidate's Installers say they are a test build: {rc}")
+check(".rpm" not in rl.which_file("1.1.3-rc.1", data) and "`-x86_64.rpm`" in table,
+      "a release candidate's Which file? table names no .rpm, a release's does")
 print("check-release-labels: " + ("%d failed" % fails if fails else "all passed"))
 sys.exit(1 if fails else 0)

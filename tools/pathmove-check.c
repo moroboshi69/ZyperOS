@@ -10,9 +10,12 @@
  * has already is said, said twice, and kept for the next start while a
  * listener cannot write, five starts at the most. Nothing is written over,
  * and a song that goes to another card keeps its line. */
+#include <errno.h>
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -277,14 +280,23 @@ static int album_move(const char *card, bool back)
 /* The move, whole */
 static void whole(void)
 {
-	char card[64];
+	char card[64], asked[1200];
+	mp_plays misses = { 0 };
+	const unsigned long long query = 0xfedcba9876543210ULL;
 
 	card_make(card, sizeof card);
+	snprintf(asked, sizeof asked, "%s/Music/" MP_LYR_ASKED, card);
+	CHECK(mp_miss(&misses, FROM "/" S1, 1700000000, query) && mp_save(asked, &misses), "the lyrics miss was not written");
+	mp_free(&misses);
 	CHECK(card_side(card, "a card made") == 0, "the card made here is not all before the move");
 	CHECK(pm_recover(), "a card with no move written down has one");
 	CHECK(album_move(card, false) == 2, "the album was not moved");
 	CHECK(card_side(card, "after the move") == 1, "the move left the card on two sides");
 	CHECK(there(card, TO "/" S2) && !there(card, FROM), "the album's folder is not whole in its new place");
+	CHECK(mp_load_misses(asked, &misses) && !misses.part && misses.n == 1 &&
+	      !strcmp(misses.plays[0].song, TO "/" S1) && misses.plays[0].last == 1700000000 &&
+	      misses.plays[0].query == query, "the lyrics miss did not keep its time and request at the new path");
+	mp_free(&misses);
 	/* Again: there is no such folder now, and nothing changes */
 	CHECK(album_move(card, false) == 0 && card_side(card, "asked again") == 1, "a second move changed something");
 	/* And back, which is the same call turned round */
@@ -924,6 +936,645 @@ static void paths(void)
 	CHECK(mp4moved_rel("/d", go, 2, "x", o, sizeof o) == 0, "another card's path was moved");
 }
 
+/* ---- the picture beside a song or an album (src/mp4moved.c) ------------- */
+
+/* The folder lists exactly this name: a card that takes any capitals says
+ * "there" for each spelling, and the question is which one it keeps */
+static bool listed(const char *card, const char *dir, const char *name)
+{
+	char path[1200];
+	struct dirent *e;
+	bool is = false;
+	DIR *d;
+
+	snprintf(path, sizeof path, "%s/%s", card, dir);
+	if (!(d = opendir(path))) return false;
+	while ((e = readdir(d)))
+		if (!strcmp(e->d_name, name)) is = true;
+	closedir(d);
+	return is;
+}
+
+/* No picture was left under its waiting name */
+static bool none_waits(const char *card, const char *dir)
+{
+	char path[1200];
+	struct dirent *e;
+	bool none = true;
+	DIR *d;
+
+	snprintf(path, sizeof path, "%s/%s", card, dir);
+	if (!(d = opendir(path))) return true;
+	while ((e = readdir(d)))
+		if (!strncmp(e->d_name, ".zy-moving-", 11)) none = false;
+	closedir(d);
+	return none;
+}
+
+/* A go of `n` pairs of paths from the card, said as one the card already has */
+static int say(const char *card, const char *const rel[][2], int n)
+{
+	static char buf[8][2][1200];
+	pm_pair go[8];
+	int i;
+
+	for (i = 0; i < n && i < 8; i++) {
+		snprintf(buf[i][0], 1200, "%s/%s", card, rel[i][0]);
+		snprintf(buf[i][1], 1200, "%s/%s", card, rel[i][1]);
+		go[i] = (pm_pair){ buf[i][0], buf[i][1] };
+	}
+	return pm_moved(go, i);
+}
+
+static bool is_text(const char *card, const char *rel, const char *want)
+{
+	char got[64];
+
+	return there(card, rel) && !strcmp(text(card, rel, got, sizeof got), want);
+}
+
+/* The pictures' store alone, asked as the call asks it */
+static bool pictures_told(const char *card, const char *from, const char *to)
+{
+	char buf[2][1200];
+	pm_pair go = { buf[0], buf[1] };
+
+	snprintf(buf[0], 1200, "%s/%s", card, from);
+	snprintf(buf[1], 1200, "%s/%s", card, to);
+	return MP4MOVED[MP4MOVED_N - 1].moved(&go, 1);
+}
+
+/* One picture for two things, names that are one to the card, a go cut in
+ * its middle, a move before its renames */
+static void pictures_kept(void)
+{
+	char card[64], at[2][1200];
+
+	card_make(card, sizeof card);
+	/* A song and another of its name share a picture: it stays with the one
+	 * that stays, and goes with the last of them */
+	{
+		const char *const go[][2] = { { "Music/Two/song.mp3", "Music/Two/tune.mp3" } };
+		const char *const go2[][2] = { { "Music/Two/song.flac", "Music/Two/air.flac" } };
+
+		file(card, "Music/Two/song.mp3", "m");
+		file(card, "Music/Two/song.flac", "f");
+		file(card, "Music/Two/.media/song.jpg", "both");
+		CHECK(card_rename(card, "Music/Two/song.mp3", "Music/Two/tune.mp3") && say(card, go, 1) == 1, "the check could not rename the song");
+		CHECK(is_text(card, "Music/Two/.media/song.jpg", "both") && !there(card, "Music/Two/.media/tune.jpg"),
+		      "a renamed song took the picture of another song of its name");
+		CHECK(card_rename(card, "Music/Two/song.flac", "Music/Two/air.flac") && say(card, go2, 1) == 1, "the check could not rename the song");
+		CHECK(is_text(card, "Music/Two/.media/air.jpg", "both"), "the last song of a name left its picture behind");
+	}
+	/* Both of one name renamed in one go: the picture goes, once */
+	{
+		const char *const go[][2] = { { "Music/Duo/a.mp3", "Music/Duo/b.mp3" }, { "Music/Duo/a.flac", "Music/Duo/b.flac" } };
+
+		file(card, "Music/Duo/a.mp3", "m");
+		file(card, "Music/Duo/a.flac", "f");
+		file(card, "Music/Duo/.media/a.jpg", "a");
+		CHECK(card_rename(card, "Music/Duo/a.mp3", "Music/Duo/b.mp3") && card_rename(card, "Music/Duo/a.flac", "Music/Duo/b.flac") &&
+		      say(card, go, 2) == 2, "the check could not rename the two songs");
+		CHECK(is_text(card, "Music/Duo/.media/b.jpg", "a") && !there(card, "Music/Duo/.media/a.jpg"),
+		      "two songs of one name, both renamed: their picture stayed behind");
+	}
+	/* What is no song takes none: a song's words, an album's .zip */
+	{
+		const char *const go[][2] = { { "Music/Two/air.lrc", "Music/Two/words.lrc" }, { "Music/Doolittle.zip", "Music/old.zip" } };
+
+		file(card, "Music/Two/air.lrc", "la");
+		file(card, "Music/Doolittle.zip", "z");
+		file(card, "Music/Doolittle/1.mp3", "1");
+		file(card, "Music/.media/Doolittle.jpg", "d");
+		CHECK(card_rename(card, "Music/Two/air.lrc", "Music/Two/words.lrc") && card_rename(card, "Music/Doolittle.zip", "Music/old.zip") &&
+		      say(card, go, 2) == 2, "the check could not rename the two files");
+		CHECK(is_text(card, "Music/Two/.media/air.jpg", "both") && is_text(card, "Music/.media/Doolittle.jpg", "d"),
+		      "a file that is no song took the picture of a song or an album");
+	}
+	/* Two new names that differ in capitals alone, one name on most cards:
+	 * no picture is lost */
+	{
+		const char *const go[][2] = { { "Music/Caps/1.mp3", "Music/Caps/My Song.mp3" }, { "Music/Caps/2.flac", "Music/Caps/my song.flac" } };
+
+		file(card, "Music/Caps/1.mp3", "1");
+		file(card, "Music/Caps/2.flac", "2");
+		file(card, "Music/Caps/.media/1.jpg", "one");
+		file(card, "Music/Caps/.media/2.jpg", "two");
+		CHECK(card_rename(card, "Music/Caps/1.mp3", "Music/Caps/My Song.mp3") && card_rename(card, "Music/Caps/2.flac", "Music/Caps/my song.flac") &&
+		      say(card, go, 2) == 2, "the check could not rename the two songs");
+		CHECK(is_text(card, "Music/Caps/.media/My Song.jpg", "one") || is_text(card, "Music/Caps/.media/1.jpg", "one"),
+		      "two new names in other capitals: the first picture was written over");
+		CHECK(is_text(card, "Music/Caps/.media/my song.jpg", "two") || is_text(card, "Music/Caps/.media/2.jpg", "two"),
+		      "two new names in other capitals: the second picture is gone");
+	}
+	card_drop(card);
+
+	/* A swap that the power cut stopped, told again as the next start does:
+	 * one aside, both aside, one landed. Each ends with both pictures at
+	 * their albums' new names */
+	{
+		static const char *const HAS[3][2][2] = {
+			{ { "Music/.media/.zy-moving-B1.jpg", "a" }, { "Music/.media/B1.jpg", "b" } },
+			{ { "Music/.media/.zy-moving-B1.jpg", "a" }, { "Music/.media/.zy-moving-A1.jpg", "b" } },
+			{ { "Music/.media/B1.jpg", "a" }, { "Music/.media/.zy-moving-A1.jpg", "b" } },
+		};
+		const char *const go[][2] = { { "Music/A1", "Music/B1" }, { "Music/B1", "Music/A1" } };
+		int k;
+
+		for (k = 0; k < 3; k++) {
+			card_make(card, sizeof card);
+			file(card, "Music/A1/b.mp3", "b");
+			file(card, "Music/B1/a.mp3", "a");
+			file(card, HAS[k][0][0], HAS[k][0][1]);
+			file(card, HAS[k][1][0], HAS[k][1][1]);
+			CHECK(say(card, go, 2) == 2, "the check could not say the swap again");
+			CHECK(is_text(card, "Music/.media/A1.jpg", "b") && is_text(card, "Music/.media/B1.jpg", "a") && none_waits(card, "Music/.media"),
+			      "a swap cut at step %d and told again: a picture is not at its album's new name", k + 1);
+			card_drop(card);
+		}
+	}
+
+	card_make(card, sizeof card);
+	/* A move of the system's own is said before its renames: a loose song's
+	 * own picture goes with it */
+	{
+		pm_pair go = { at[0], at[1] };
+
+		file(card, "Music/loose.mp3", "l");
+		file(card, "Music/.media/loose.jpg", "own");
+		snprintf(at[0], sizeof at[0], "%s/Music/loose.mp3", card);
+		snprintf(at[1], sizeof at[1], "%s/Music/Singles/loose.mp3", card);
+		CHECK(pm_move(&go, 1) == 1 && there(card, "Music/Singles/loose.mp3"), "the system's move of a loose song failed");
+		CHECK(is_text(card, "Music/Singles/.media/loose.jpg", "own") && !there(card, "Music/.media/loose.jpg"),
+		      "a loose song moved into Singles left its own picture behind");
+	}
+	/* A go kept for this store, whose song has gone on to a third name */
+	{
+		file(card, "Music/Kept/c.mp3", "c");
+		file(card, "Music/Kept/.media/a.jpg", "c");
+		CHECK(pictures_told(card, "Music/Kept/a.mp3", "Music/Kept/b.mp3") && pictures_told(card, "Music/Kept/b.mp3", "Music/Kept/c.mp3"),
+		      "a kept go was refused");
+		CHECK(is_text(card, "Music/Kept/.media/c.jpg", "c") && !there(card, "Music/Kept/.media/a.jpg"),
+		      "two goes kept for the pictures: the picture is not at the song's last name");
+	}
+	/* A .media that cannot be made is no "done": the go is kept */
+	if (geteuid() != 0) {
+		file(card, "Music/Shut/s.mp3", "s");
+		file(card, "Music/Open/.media/s.jpg", "s");
+		snprintf(at[0], sizeof at[0], "%s/Music/Shut", card);
+		CHECK(chmod(at[0], 0555) == 0, "the check could not close a folder");
+		CHECK(!pictures_told(card, "Music/Open/s.mp3", "Music/Shut/s.mp3"), "a picture whose new folder could not be made was said to be done");
+		CHECK(chmod(at[0], 0755) == 0 && pictures_told(card, "Music/Open/s.mp3", "Music/Shut/s.mp3") &&
+		      is_text(card, "Music/Shut/.media/s.jpg", "s"), "the picture did not follow when the folder could be made");
+	}
+	card_drop(card);
+}
+
+/* What was written out, in its order, while the check listens; from the
+ * write g_sync_bad on, the card says no */
+static struct { dev_t dev; ino_t ino; } g_synced[32];
+static bool g_sync_seen;
+static int g_synced_n, g_sync_bad = -1;
+
+int check_fsync(int fd)
+{
+	struct stat st;
+
+	if (!g_sync_seen) return fsync(fd);
+	if (fstat(fd, &st) == 0 && g_synced_n < 32) {
+		g_synced[g_synced_n].dev = st.st_dev;
+		g_synced[g_synced_n].ino = st.st_ino;
+	}
+	if (g_sync_bad < 0 || g_synced_n++ < g_sync_bad) return 0;
+	errno = EIO;
+	return -1;
+}
+
+/* The place of a folder among what was written out, or -1 */
+static int synced_at(const char *card, const char *rel)
+{
+	char path[1200];
+	struct stat st;
+	int i;
+
+	snprintf(path, sizeof path, "%s/%s", card, rel);
+	if (stat(path, &st) != 0) return -1;
+	for (i = 0; i < g_synced_n && i < 32; i++)
+		if (g_synced[i].dev == st.st_dev && g_synced[i].ino == st.st_ino) return i;
+	return -1;
+}
+
+/* The pictures' store alone, with the writes seen, the first `good` of them
+ * answered well (-1: all) */
+static bool told_writes(const char *card, const char *from, const char *to, int good)
+{
+	bool told;
+
+	g_synced_n = 0;
+	g_sync_bad = good < 0 ? 1 << 20 : good;
+	g_sync_seen = true;
+	told = pictures_told(card, from, to);
+	g_sync_seen = false;
+	g_sync_bad = -1;
+	return told;
+}
+
+/* "Done" is said when the pictures' folders are on the card: after it the
+ * go's note goes, and nobody would tell a rename that a power cut took back */
+static void pictures_written(void)
+{
+	char card[64];
+	struct rlimit was, none;
+
+	card_make(card, sizeof card);
+	file(card, "Music/Wb/1.mp3", "1");
+	file(card, "Music/.media/Wa.jpg", "w");
+	CHECK(told_writes(card, "Music/Wa", "Music/Wb", -1) && is_text(card, "Music/.media/Wb.jpg", "w") && synced_at(card, "Music/.media") >= 0,
+	      "an album's picture did not follow, or its folder was not written out");
+	CHECK(told_writes(card, "Music/Wa", "Music/Wb", -1) && g_synced_n == 0, "a go that moved no picture wrote %d times", g_synced_n);
+	/* To another folder: the new place first, and the folders above a new .media */
+	file(card, "Music/Wide/Wb/1.mp3", "1");
+	CHECK(told_writes(card, "Music/Wb", "Music/Wide/Wb", -1) && is_text(card, "Music/Wide/.media/Wb.jpg", "w"),
+	      "an album's picture did not follow into another folder");
+	CHECK(synced_at(card, "Music/Wide/.media") >= 0 && synced_at(card, "Music/Wide") >= 0 &&
+	      synced_at(card, "Music/.media") > synced_at(card, "Music/Wide/.media"),
+	      "a picture moved to a new folder: the new place was not written out, or not before the old one");
+	/* A card that writes nothing: the picture stays, and the go is owed */
+	file(card, "Music/Wd/1.mp3", "1");
+	file(card, "Music/.media/Wc.jpg", "c");
+	CHECK(!told_writes(card, "Music/Wc", "Music/Wd", 0) && is_text(card, "Music/.media/Wc.jpg", "c"),
+	      "a card that would write nothing: the go was done, or the picture is gone");
+	/* One that stops writing once the picture has its new name: owed, and
+	 * again while it does not write, though nothing is left to rename */
+	CHECK(!told_writes(card, "Music/Wc", "Music/Wd", 1) && is_text(card, "Music/.media/Wd.jpg", "c"),
+	      "a picture renamed and not written out: the go was done, or the picture is not at its new name");
+	CHECK(!told_writes(card, "Music/Wc", "Music/Wd", 0), "told again, the folder that was not written out was forgotten");
+	CHECK(told_writes(card, "Music/Wc", "Music/Wd", -1) && synced_at(card, "Music/.media") >= 0 && is_text(card, "Music/.media/Wd.jpg", "c"),
+	      "the go was not done when the folder could be written out");
+	/* No descriptor left: the card was not asked, so nothing is done */
+	file(card, "Music/We/1.mp3", "1");
+	file(card, "Music/We/.media/a.jpg", "e");
+	CHECK(getrlimit(RLIMIT_NOFILE, &was) == 0, "the check could not ask for its limit");
+	none = was;
+	none.rlim_cur = 3;
+	if (setrlimit(RLIMIT_NOFILE, &none) == 0) {
+		const bool told = pictures_told(card, "Music/We/a.mp3", "Music/We/b.mp3");
+
+		CHECK(setrlimit(RLIMIT_NOFILE, &was) == 0, "the check could not take its limit back");
+		CHECK(!told, "with no descriptor left a go was said to be done");
+		CHECK(pictures_told(card, "Music/We/a.mp3", "Music/We/b.mp3") && is_text(card, "Music/We/.media/b.jpg", "e"),
+		      "the picture did not follow when the card could be opened");
+	}
+	card_drop(card);
+}
+
+static void pictures(void)
+{
+	char card[64];
+
+	/* An album that other hands renamed where it is: its picture has the
+	 * new name, and told twice is told once */
+	card_make(card, sizeof card);
+	{
+		const char *const go[][2] = { { FROM, "Music/Trompe" } };
+
+		CHECK(card_rename(card, FROM, "Music/Trompe") && say(card, go, 1) == 1, "the check could not rename the album");
+		CHECK(!there(card, COVER) && is_text(card, "Music/.media/Trompe.jpg", "cover"),
+		      "an album renamed by other hands left its picture under the old name");
+		CHECK(say(card, go, 1) == 1 && is_text(card, "Music/.media/Trompe.jpg", "cover") && !there(card, COVER),
+		      "the same go said again changed the picture");
+	}
+	/* Under an artist, where there is no .media yet, and a .png */
+	{
+		const char *const go[][2] = { { "Music/Low", "Music/Slow Band/Low" } };
+
+		file(card, "Music/Low/1.mp3", "1");
+		file(card, "Music/.media/Low.png", "low");
+		file(card, "Music/Slow Band/.here", "");
+		CHECK(card_rename(card, "Music/Low", "Music/Slow Band/Low") && say(card, go, 1) == 1, "the check could not move the album");
+		CHECK(!there(card, "Music/.media/Low.png") && is_text(card, "Music/Slow Band/.media/Low.png", "low"),
+		      "an album moved under its artist left its picture behind, or no .media was made for it");
+	}
+	/* A song with a picture of its own: the name without its ending, the
+	 * last ending alone. And an album with a dot in its name: all of it */
+	{
+		const char *const go[][2] = { { "Music/Loose/song.one.mp3", "Music/Loose/tune.mp3" }, { "Music/Vol. 2", "Music/Vol. 3" } };
+
+		file(card, "Music/Loose/song.one.mp3", "s");
+		file(card, "Music/Loose/.media/song.one.jpg", "song");
+		file(card, "Music/Vol. 2/1.mp3", "1");
+		file(card, "Music/.media/Vol. 2.jpg", "vol");
+		CHECK(card_rename(card, "Music/Loose/song.one.mp3", "Music/Loose/tune.mp3") && card_rename(card, "Music/Vol. 2", "Music/Vol. 3") &&
+		      say(card, go, 2) == 2, "the check could not rename the song and the album");
+		CHECK(is_text(card, "Music/Loose/.media/tune.jpg", "song") && !there(card, "Music/Loose/.media/song.one.jpg"),
+		      "a renamed song's own picture did not follow it");
+		CHECK(is_text(card, "Music/.media/Vol. 3.jpg", "vol") && !there(card, "Music/.media/Vol. 2.jpg") && !there(card, "Music/.media/Vol.jpg"),
+		      "an album with a dot in its name: its picture is named after all of the name");
+	}
+	/* Nothing is written over: the new place has a picture, and both stay */
+	{
+		const char *const go[][2] = { { "Music/Xa", "Music/Ya" } };
+
+		file(card, "Music/Xa/1.mp3", "1");
+		file(card, "Music/.media/Xa.jpg", "x");
+		file(card, "Music/.media/Ya.jpg", "old y");
+		CHECK(card_rename(card, "Music/Xa", "Music/Ya") && say(card, go, 1) == 1, "the check could not rename the album");
+		CHECK(is_text(card, "Music/.media/Xa.jpg", "x") && is_text(card, "Music/.media/Ya.jpg", "old y"),
+		      "a picture was written over, or left its place for one that is taken");
+	}
+	/* Outside Music nothing is touched: a game's art is not MP4's */
+	{
+		const char *const go[][2] = { { "Roms/GBA/game.gba", "Roms/GBA/game two.gba" } };
+
+		file(card, "Roms/GBA/game.gba", "g");
+		file(card, "Roms/GBA/.media/game.jpg", "art");
+		CHECK(card_rename(card, "Roms/GBA/game.gba", "Roms/GBA/game two.gba") && say(card, go, 1) == 1, "the check could not rename the game");
+		CHECK(is_text(card, "Roms/GBA/.media/game.jpg", "art") && !there(card, "Roms/GBA/.media/game two.jpg"),
+		      "a picture outside Music was moved");
+	}
+	card_drop(card);
+
+	/* A swap of two albums in one go swaps their pictures, and none is
+	 * left under its waiting name */
+	card_make(card, sizeof card);
+	{
+		const char *const go[][2] = { { "Music/A1", "Music/B1" }, { "Music/B1", "Music/A1" } };
+
+		file(card, "Music/A1/a.mp3", "a");
+		file(card, "Music/B1/b.mp3", "b");
+		file(card, "Music/.media/A1.jpg", "a");
+		file(card, "Music/.media/B1.jpg", "b");
+		CHECK(card_rename(card, "Music/A1", "Music/T1") && card_rename(card, "Music/B1", "Music/A1") &&
+		      card_rename(card, "Music/T1", "Music/B1") && say(card, go, 2) == 2, "the check could not swap the albums");
+		CHECK(is_text(card, "Music/.media/A1.jpg", "b") && is_text(card, "Music/.media/B1.jpg", "a") && none_waits(card, "Music/.media"),
+		      "a swap of two albums did not swap their pictures, or one was left under its waiting name");
+	}
+	/* A picture that a cut left under its waiting name, which has its new
+	 * name in it: a later go of a thing to that name lands it */
+	{
+		const char *const go[][2] = { { "Music/Was", "Music/Left" } };
+
+		file(card, "Music/Was/1.mp3", "1");
+		file(card, "Music/.media/.zy-moving-Left.jpg", "left");
+		CHECK(card_rename(card, "Music/Was", "Music/Left") && say(card, go, 1) == 1, "the check could not rename the album");
+		CHECK(is_text(card, "Music/.media/Left.jpg", "left") && !there(card, "Music/.media/.zy-moving-Left.jpg"),
+		      "a picture left under its waiting name was not landed for the thing of that name");
+	}
+	/* A chain: P is Q now and Q is R */
+	{
+		const char *const go[][2] = { { "Music/P", "Music/Q" }, { "Music/Q", "Music/R" } };
+
+		file(card, "Music/P/p.mp3", "p");
+		file(card, "Music/Q/q.mp3", "q");
+		file(card, "Music/.media/P.jpg", "p");
+		file(card, "Music/.media/Q.jpg", "q");
+		CHECK(card_rename(card, "Music/Q", "Music/R") && card_rename(card, "Music/P", "Music/Q") && say(card, go, 2) == 2,
+		      "the check could not move the chain");
+		CHECK(is_text(card, "Music/.media/Q.jpg", "p") && is_text(card, "Music/.media/R.jpg", "q") && !there(card, "Music/.media/P.jpg") &&
+		      none_waits(card, "Music/.media"), "a chain of two albums: each picture is not at its album's new name");
+	}
+	/* A chain whose end has a picture that stays: nothing of it goes, so
+	 * no picture is at a name that is not its album's */
+	{
+		const char *const go[][2] = { { "Music/Pa", "Music/Qa" }, { "Music/Qa", "Music/Ra" } };
+
+		file(card, "Music/Pa/p.mp3", "p");
+		file(card, "Music/Qa/q.mp3", "q");
+		file(card, "Music/.media/Pa.jpg", "p");
+		file(card, "Music/.media/Qa.jpg", "q");
+		file(card, "Music/.media/Ra.jpg", "r");
+		CHECK(card_rename(card, "Music/Qa", "Music/Ra") && card_rename(card, "Music/Pa", "Music/Qa") && say(card, go, 2) == 2,
+		      "the check could not move the chain");
+		CHECK(is_text(card, "Music/.media/Pa.jpg", "p") && is_text(card, "Music/.media/Qa.jpg", "q") && is_text(card, "Music/.media/Ra.jpg", "r") &&
+		      none_waits(card, "Music/.media"), "a chain into a place that is taken: a picture was written over or went a step");
+	}
+	card_drop(card);
+
+	card_make(card, sizeof card);
+	/* A go that says where the picture went is not second-guessed */
+	{
+		const char *const go[][2] = { { "Music/Xb", "Music/Yb" }, { "Music/.media/Xb.jpg", "Music/Kept/xb.jpg" } };
+
+		file(card, "Music/Xb/1.mp3", "1");
+		file(card, "Music/.media/Xb.jpg", "x");
+		file(card, "Music/Kept/.here", "");
+		CHECK(card_rename(card, "Music/Xb", "Music/Yb") && card_rename(card, "Music/.media/Xb.jpg", "Music/Kept/xb.jpg") &&
+		      say(card, go, 2) == 2, "the check could not move the album and its picture");
+		CHECK(is_text(card, "Music/Kept/xb.jpg", "x") && !there(card, "Music/.media/Yb.jpg"),
+		      "a picture that the go itself placed was moved again");
+	}
+	/* A folder and a song in it with a new name: the song's picture went
+	 * with the folder, and is found there. The folder's own follows too */
+	{
+		const char *const go[][2] = { { "Music/F/x.mp3", "Music/G/y.mp3" }, { "Music/F", "Music/G" } };
+
+		file(card, "Music/F/x.mp3", "x");
+		file(card, "Music/F/.media/x.jpg", "x pic");
+		file(card, "Music/.media/F.jpg", "f pic");
+		CHECK(card_rename(card, "Music/F", "Music/G") && card_rename(card, "Music/G/x.mp3", "Music/G/y.mp3") && say(card, go, 2) == 2,
+		      "the check could not move the folder and its song");
+		CHECK(is_text(card, "Music/G/.media/y.jpg", "x pic") && !there(card, "Music/G/.media/x.jpg"),
+		      "a renamed song in a moved folder: its picture was not found where the folder took it");
+		CHECK(is_text(card, "Music/.media/G.jpg", "f pic") && !there(card, "Music/.media/F.jpg"), "the folder's own picture did not follow");
+	}
+	/* Other capitals alone: the picture's name takes them, on a card that
+	 * tells capitals apart and on one that does not. An album that is not
+	 * on the card yet: the other name must be free where they are two */
+	{
+		const char *const go[][2] = { { "Music/quiet bay", "Music/Quiet Bay" } };
+
+		file(card, "Music/quiet bay/1.mp3", "1");
+		file(card, "Music/.media/quiet bay.jpg", "bay");
+		CHECK(card_rename(card, "Music/quiet bay", "Music/Quiet Bay") && say(card, go, 1) == 1, "the check could not change the capitals");
+		CHECK(listed(card, "Music/.media", "Quiet Bay.jpg") && !listed(card, "Music/.media", "quiet bay.jpg") &&
+		      is_text(card, "Music/.media/Quiet Bay.jpg", "bay"), "a change of capitals alone: the picture kept the old spelling, or is gone");
+	}
+	card_drop(card);
+}
+
+/* A shield, and a go in its parts with a caller's ids (pm_moved_parts) */
+static int  g_hook_asked, g_hook_calls;
+static bool g_hook_noted, g_hook_has, g_hook_answer;
+static char g_hook_note[1200];
+static bool hook(void *ctx)
+{
+	/* What is true at the moment the caller is told: the note is on the
+	 * card with the id in it, and no listener has heard anything */
+	g_hook_calls++;
+	g_hook_asked = g_asked;
+	g_hook_noted = access(g_hook_note, F_OK) == 0;
+	g_hook_has = pm_note_has((const char *)ctx);
+	return g_hook_answer;
+}
+
+static void shields_and_parts(void)
+{
+	char card[64], b[8][1200], line[1200];
+	const char *ids[1] = { "1700000000-ab12" };
+	pm_part part[2];
+	pm_pair go[3];
+	FILE *f;
+	int asked;
+
+	card_make(card, sizeof card);
+	snprintf(g_hook_note, sizeof g_hook_note, "%s/" NOTE, card);
+	file(card, "Music/Home/stays.mp3", "s");
+	file(card, "Music/Away/.here", "");
+	snprintf(b[0], 1200, "%s/Music/Home/stays.mp3", card);
+	snprintf(b[1], 1200, "%s/Music/Home", card);
+	snprintf(b[2], 1200, "%s/Music/Away", card);
+	snprintf(b[3], 1200, "%s/Music/Home/other.mp3", card);
+	snprintf(b[4], 1200, "%s/Music/Away/other.mp3", card);
+	snprintf(b[5], 1200, "%s/Music/Away/stays.mp3", card);
+
+	/* A folder's pair with a shield before it: the folder went to Away,
+	 * one file of it is at Home (it came home, or never went) */
+	go[0] = (pm_pair){ b[0], b[0] };
+	go[1] = (pm_pair){ b[1], b[2] };
+	snprintf(g_kept[0], sizeof g_kept[0], "%s", b[0]);
+	snprintf(g_kept[1], sizeof g_kept[1], "%s", b[3]);
+	CHECK(pm_path(go, 2, b[0], line, sizeof line) && !strcmp(line, b[0]), "pm_path does not answer a shielded path itself");
+	CHECK(pm_moved(go, 2) == 2 && pm_owed() == 0, "a go with a shield before its folder's pair was not taken");
+	CHECK(!strcmp(g_kept[0], b[0]) && !strcmp(g_kept[1], b[4]),
+	      "a shield before its folder's pair: the shielded file was carried (%s), or the folder's other file was not (%s)", g_kept[0], g_kept[1]);
+	/* The same two pairs the other way round: the order is the caller's,
+	 * and the first pair that holds a path moves it */
+	go[0] = (pm_pair){ b[1], b[2] };
+	go[1] = (pm_pair){ b[0], b[0] };
+	snprintf(g_kept[0], sizeof g_kept[0], "%s", b[0]);
+	snprintf(g_kept[1], sizeof g_kept[1], "%s", b[3]);
+	CHECK(pm_moved(go, 2) == 2 && !strcmp(g_kept[0], b[5]) && !strcmp(g_kept[1], b[4]),
+	      "a shield AFTER its folder's pair shields nothing, as the order is the caller's: %s", g_kept[0]);
+	/* A shield for a thing that is nowhere (it left its folder to a place
+	 * nobody knows): nothing is at its place, and it holds all the same */
+	snprintf(b[6], 1200, "%s/Music/Home/lost.mp3", card);
+	snprintf(b[7], 1200, "%s/Music/Away/lost.mp3", card);
+	go[0] = (pm_pair){ b[6], b[6] };
+	go[1] = (pm_pair){ b[1], b[2] };
+	snprintf(g_kept[0], sizeof g_kept[0], "%s", b[6]);
+	snprintf(g_kept[1], sizeof g_kept[1], "%s", b[3]);
+	CHECK(access(b[6], F_OK) != 0 && pm_moved(go, 2) == 2 && !strcmp(g_kept[0], b[6]) && !strcmp(g_kept[1], b[4]),
+	      "a shield whose own place is empty was left out, and its folder's pair carried it: %s", g_kept[0]);
+	/* A go of shields alone: nobody is told, nothing is written down */
+	go[0] = (pm_pair){ b[0], b[0] };
+	asked = g_asked;
+	CHECK(pm_moved(go, 1) == 1 && g_asked == asked && pm_owed() == 0 && access(g_hook_note, F_OK) != 0,
+	      "a go of shields alone was said to a listener, or written down");
+	/* pm_move renames, and takes no pair that goes nowhere */
+	CHECK(pm_move(go, 1) == 0, "pm_move took a pair whose two places are the same");
+	/* The files of MP4: a song held by a shield has no line written again */
+	CHECK(mp4moved_rel(card, go, 1, "Music/Home/stays.mp3", line, sizeof line) == 0, "a path a shield holds was said to be moved");
+	card_drop(card);
+
+	/* A go in two parts, with an id: all written down in one note, then
+	 * the caller is told, and only then a listener, a go a call */
+	card_make(card, sizeof card);
+	snprintf(g_hook_note, sizeof g_hook_note, "%s/" NOTE, card);
+	file(card, "Music/B/1.mp3", "1");
+	file(card, "Music/D/2.mp3", "2");
+	snprintf(b[0], 1200, "%s/Music/A/1.mp3", card);
+	snprintf(b[1], 1200, "%s/Music/B/1.mp3", card);
+	snprintf(b[2], 1200, "%s/Music/C/2.mp3", card);
+	snprintf(b[3], 1200, "%s/Music/D/2.mp3", card);
+	go[0] = (pm_pair){ b[0], b[1] };
+	go[1] = (pm_pair){ b[2], b[3] };
+	part[0] = (pm_part){ &go[0], 1 };
+	part[1] = (pm_part){ &go[1], 1 };
+	snprintf(g_kept[0], sizeof g_kept[0], "%s", b[0]);
+	snprintf(g_kept[1], sizeof g_kept[1], "%s", b[2]);
+	g_hook_calls = 0;
+	g_hook_answer = true;
+	asked = g_asked;
+	CHECK(pm_moved_parts(part, 2, ids, 1, hook, (void *)ids[0]) == 2, "a go in two parts was not taken");
+	CHECK(g_hook_calls == 1 && g_hook_noted && g_hook_has && g_hook_asked == asked,
+	      "the caller was not told once, with the note on the card, its id in it, and before any listener (calls %d, note %d, id %d)",
+	      g_hook_calls, g_hook_noted, g_hook_has);
+	CHECK(g_asked == asked && pm_owed() == 2 && !pm_note_has(ids[0]) && !strcmp(g_kept[0], b[0]),
+	      "after the call: something was said already, or the two goes are not written down, or the id stayed though the caller's list is gone");
+	CHECK(pm_say_one() == 1 && !strcmp(g_kept[0], b[1]) && !strcmp(g_kept[1], b[2]), "the first call did not say the first part alone");
+	CHECK(pm_say_one() == 0 && !strcmp(g_kept[1], b[3]) && access(g_hook_note, F_OK) != 0, "the second call did not say the second part and end the note");
+	CHECK(pm_say_one() == 0, "a call with nothing written down did something");
+	/* A listener that cannot write: the go stays, and a call that could
+	 * tell nobody says so, so no caller asks for ever */
+	snprintf(g_kept[0], sizeof g_kept[0], "%s", b[0]);
+	g_refuse_all = true;
+	CHECK(pm_moved_parts(part, 1, ids, 1, hook, (void *)ids[0]) == 1 && pm_say_one() == 1 && pm_owed() == 1,
+	      "a go that one listener cannot take is not kept for it after the first call");
+	asked = g_asked;
+	CHECK(pm_say_one() == -1 && g_asked == asked + 1 && pm_owed() == 1,
+	      "a call in which the one listener that is owed the go could not take it did not say so: a caller would ask for ever");
+	g_lost = false;
+	{
+		/* Held in the pass that asks it; with the listener not asked at all
+		 * (its turn does not come: an earlier go is owed to it) nobody is told */
+		pm_part two[2] = { part[0], part[1] };
+
+		snprintf(g_kept[1], sizeof g_kept[1], "%s", b[2]);
+		CHECK(pm_moved_parts(two + 1, 1, ids, 1, hook, (void *)ids[0]) == 1 && pm_owed() == 2, "a second go behind the kept one was not written down");
+	}
+	g_refuse_all = false;
+	CHECK(pm_say_one() == 1 && pm_say_one() == 0 && !strcmp(g_kept[0], b[1]) && !strcmp(g_kept[1], b[3]), "the listener that can write again did not take the two goes, a call each");
+
+	/* The caller's list could not be taken away: the id stays in the note
+	 * with no go of its own, the goes are said all the same, and nothing
+	 * is held up by it */
+	snprintf(g_kept[0], sizeof g_kept[0], "%s", b[0]);
+	g_hook_answer = false;
+	CHECK(pm_moved_parts(part, 1, ids, 1, hook, (void *)ids[0]) == 1 && pm_note_has(ids[0]) && pm_owed() == 1, "a list that stays: the id did not stay with it");
+	CHECK(pm_say_one() == 0 && !strcmp(g_kept[0], b[1]) && pm_note_has(ids[0]) && pm_owed() == 0 && access(g_hook_note, F_OK) == 0,
+	      "the go is over: the id did not outlive it, or a go is still counted");
+	CHECK(pm_recover() && pm_note_has(ids[0]), "a start with only an id in the note took the note away");
+	/* The system's own move, with that id in the note: the id holds it up
+	 * no more than no note does, and the move does not write the id away */
+	CHECK(album_move(card, false) == 2 && pm_note_has(ids[0]) && pm_owed() == 0, "an album moved while an id is kept: not moved, or the id is gone");
+	CHECK(album_move(card, true) == 2 && pm_note_has(ids[0]), "the album moved back while an id is kept: not moved, or the id is gone");
+	pm_note_forget("1700000000-zz99");
+	CHECK(pm_note_has(ids[0]), "another id forgotten took this one");
+	pm_note_forget(ids[0]);
+	CHECK(!pm_note_has(ids[0]) && access(g_hook_note, F_OK) != 0, "the id forgotten: the note is still there");
+
+	/* The power goes between the note and the caller's own list: at the
+	 * next start the note has the id, so the caller knows its list as
+	 * said; and the start finishes the two goes */
+	snprintf(g_kept[0], sizeof g_kept[0], "%s", b[0]);
+	snprintf(g_kept[1], sizeof g_kept[1], "%s", b[2]);
+	g_hook_answer = true;
+	g_hook_calls = 0;
+	pm_cut = 1;
+	CHECK(pm_moved_parts(part, 2, ids, 1, hook, (void *)ids[0]) == -2 && g_hook_calls == 0, "the cut after the note did not stop the call before the caller was told");
+	pm_cut = 0;
+	CHECK(pm_note_has(ids[0]) && pm_owed() == 2 && !strcmp(g_kept[0], b[0]), "after that cut the note has not the id and the two goes, with nobody told");
+	CHECK(pm_recover() && !strcmp(g_kept[0], b[1]) && !strcmp(g_kept[1], b[3]) && pm_note_has(ids[0]), "the next start did not finish the two goes and keep the id for the caller");
+	pm_note_forget(NULL);
+	CHECK(!pm_note_has(ids[0]) && access(g_hook_note, F_OK) != 0, "every id forgotten: the note is still there");
+
+	/* Parts that are none, and ids that are none: nothing is written */
+	go[2] = (pm_pair){ "/etc/passwd", b[1] };
+	part[1] = (pm_part){ &go[2], 1 };
+	CHECK(pm_moved_parts(part, 2, ids, 1, hook, (void *)ids[0]) == -1 && access(g_hook_note, F_OK) != 0, "a part with a pair that is no pair was written down");
+	part[1] = (pm_part){ &go[1], 1 };
+	{
+		const char *bad[1] = { "An Id" };
+
+		CHECK(pm_moved_parts(part, 2, bad, 1, hook, NULL) == -1 && access(g_hook_note, F_OK) != 0, "an id that is none was taken");
+	}
+	/* A part of shields alone is no go; the caller's list goes all the same */
+	go[2] = (pm_pair){ b[1], b[1] };
+	part[0] = (pm_part){ &go[2], 1 };
+	g_hook_calls = 0;
+	asked = g_asked;
+	CHECK(pm_moved_parts(part, 1, ids, 1, hook, (void *)ids[0]) == 0 && g_hook_calls == 1 && pm_owed() == 0 && g_asked == asked && !pm_note_has(ids[0]),
+	      "a part of shields alone: a go was written, or the caller was not told");
+	/* An id in a note that other hands wrote wrong: none of the note is followed */
+	if ((f = fopen(g_hook_note, "w"))) {
+		fprintf(f, "ZPM2\nkept\tAn Id\nmoved\t0\nowe\t%s\n%s\t%s\nend\n", STUBBORN.name, b[0], b[1]);
+		fclose(f);
+	}
+	CHECK(pm_owed() == 0 && !pm_note_has("An Id"), "a note with an id that is none was followed");
+	unlink(g_hook_note);
+	card_drop(card);
+}
+
 int main(void)
 {
 	int i;
@@ -938,6 +1589,10 @@ int main(void)
 	told();
 	order();
 	forged();
+	pictures();
+	pictures_kept();
+	pictures_written();
+	shields_and_parts();
 	measure();
 	if (fails) { fprintf(stderr, "check-pathmove: %d failed\n", fails); return 1; }
 	printf("check-pathmove: a path that moves takes its playlists, favorites, plays and kept queue, or nothing moves\n");

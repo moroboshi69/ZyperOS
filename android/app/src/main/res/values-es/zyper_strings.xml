@@ -50,11 +50,13 @@
     <string name="zy_card_reading">Leyendo la tarjeta</string>
     <string name="zy_card_held">La app conserva este lector desde la última escritura. Desconéctalo para volver a usarlo.</string>
     <string name="zy_card_none">Este lector no tiene tarjeta.</string>
+    <string name="zy_card_several">Hay más de una tarjeta en este lector. Deja solo una.</string>
     <string name="zy_card_unreadable">No se puede leer la tarjeta: %1$s</string>
     <string name="zy_flash_drive">El Flash Drive de una consola: solo la parte ZYPEROS de su tarjeta. Para instalar o actualizar, pon la tarjeta en un lector de tarjetas.</string>
     <string name="zy_card_other">Esta tarjeta es para %1$s: vuelve a Consola para elegirla.</string>
     <string name="zy_card_gone">La tarjeta ya no está. Vuelve a conectarla o elige otra.</string>
     <string name="zy_need_reader">Conecta un lector de tarjetas a este celular.</string>
+    <string name="zy_card_stock">Esta es tu tarjeta original. Vuelve a poner en el lector la tarjeta para ZyperOS, o elige de nuevo en el paso Tarjeta.</string>
     <string name="zy_need_card_reader">Pon la tarjeta en un lector de tarjetas.</string>
     <string name="zy_need_card">Elige la tarjeta.</string>
     <string name="zy_card_denied">La app no puede usar este lector de tarjetas. Elígelo de nuevo y permítelo.</string>
@@ -63,24 +65,41 @@
 
     <!-- What to do -->
     <string name="zy_action_title">¿Qué quieres hacer?</string>
+    <string name="zy_update_zyperos">Actualizar ZyperOS</string>
     <string name="zy_update_card">Actualizar tarjeta</string>
     <string name="zy_update_what">Escribe el sistema nuevo. Conserva los juegos, la música y las partidas guardadas.</string>
     <string name="zy_update_none">Esta tarjeta no tiene ZyperOS para actualizar.</string>
+    <string name="zy_fix_dark">Arreglar una pantalla en negro</string>
+    <string name="zy_fix_dark_what">Para una R36S que no muestra nada desde la actualización. Tus juegos y partidas guardadas se quedan.</string>
+    <string name="zy_install_zyperos">Instalar ZyperOS</string>
     <string name="zy_erase_install">Borrar e instalar</string>
     <string name="zy_erase_what">Borra todo lo que hay en la tarjeta y luego pone ZyperOS.</string>
     <string name="zy_action_add_note">Agregar PICO-8 o PortMaster a una tarjeta que ya tiene ZyperOS, y Actualizar por Flash Drive, están en ZyperOS Installer en una computadora. Escriben la partición de juegos de la tarjeta, algo que esta app no puede.</string>
     <string name="zy_need_action">Elige qué hacer.</string>
+    <string name="zy_need_board">Elige tu placa o «No lo sé».</string>
 
     <!-- Board: the R36S's -->
     <string name="zy_board_title">¿Qué placa tiene tu %1$s?</string>
-    <string name="zy_board_sub">Su nombre está impreso en la placa, bajo la tapa trasera. Le dice a la tarjeta qué panel de pantalla manejar. Un solo chip de RAM arriba a la izquierda, junto al chip Rockchip, significa una placa clon, incluso si dice R36S-V12: está en Placas clon.</string>
+    <string name="zy_board_sub">Su nombre está impreso en la placa, bajo la tapa trasera. Le dice a la tarjeta qué panel de pantalla manejar. Un solo chip de RAM arriba a la izquierda, junto al chip Rockchip, significa una placa clon, incluso si dice R36S-V12: está en Placas de clones.</string>
+    <string name="zy_stock_head">¿No puedes ver su nombre?</string>
+    <string name="zy_stock_read">Leer mi tarjeta original</string>
+    <string name="zy_stock_pick">Elegir un archivo .dtb</string>
+    <string name="zy_stock_reading">Leyendo la tarjeta original.</string>
+    <string name="zy_stock_none">No se encontró la tarjeta original. Pon en el lector la tarjeta que venía con tu R36S y vuelve a leerla.</string>
+    <string name="zy_stock_unclear">La tarjeta tiene varios archivos .dtb y no dice cuál inicia tu R36S.</string>
+    <string name="zy_stock_unreadable">No se pudo leer %1$s.</string>
+    <string name="zy_stock_unknown">Tu tarjeta original no coincide con ninguna placa de esta lista.</string>
+    <string name="zy_stock_one">Tu tarjeta original coincide con esta placa, así que ya está elegida.</string>
+    <string name="zy_stock_some">Tu tarjeta original coincide con estas. Elige el nombre impreso en tu placa, o el de tu consola.</string>
+    <string name="zy_stock_some_panel">Tu tarjeta original coincide con estas. Elige el nombre impreso en tu placa, o %1$s si no puedes verlo.</string>
+    <string name="zy_stock_put_back">Después vuelve a poner en el lector la tarjeta para ZyperOS.</string>
     <string name="zy_board_group_common">Las más comunes</string>
     <string name="zy_board_group_other">Otras placas</string>
-    <string name="zy_board_group_clone">Placas clon</string>
+    <string name="zy_board_group_clone">Placas de clones</string>
     <string name="zy_board_group_panel">Por panel</string>
     <string name="zy_board_clone_hint">Una placa con un solo chip de RAM arriba a la izquierda, junto al chip Rockchip, es un clon, incluso si dice R36S-V12 (una V12 genuina tiene dos). Los nombres son de dArkOS.</string>
     <string name="zy_board_group_motor">Motor de vibración</string>
-    <string name="zy_motor_title">Un motor de vibración añadido a esta R36S</string>
+    <string name="zy_motor_title">Tiene motor de vibración</string>
     <string name="zy_motor_off">Solo si tú o una tienda le pusisteis uno dentro. Sin esto, funciona todo el tiempo.</string>
     <string name="zy_motor_on">Funciona cuando un juego vibra y se queda quieto el resto del tiempo.</string>
     <string name="zy_board_not_sure">No lo sé</string>
@@ -188,6 +207,7 @@
     <string name="zy_finished_fresh">ZyperOS está en la tarjeta</string>
     <string name="zy_finished_update">La tarjeta está actualizada</string>
     <string name="zy_finished_written">La tarjeta está escrita</string>
+    <string name="zy_finished_dark">Pon la tarjeta y pulsa POWER.</string>
     <string name="zy_finished_held">La app conserva el lector de tarjetas, así que el celular deja la tarjeta en paz. Puedes desconectarlo y sacar la tarjeta.</string>
     <string name="zy_finished_fresh_what">Ponla en %1$s y enciéndela. En el primer inicio se crea la partición ZYPEROS para tus juegos, así que tarda un poco más. Después te muestra cómo añadir juegos.</string>
     <string name="zy_finished_update_what">Ponla en %1$s y enciéndela. Los juegos, la música y las partidas guardadas están como estaban.</string>
@@ -225,6 +245,7 @@
     <string name="zy_err_other">Algo salió mal: %1$s. No se escribió nada.</string>
     <string name="zy_err_update_refused">No se escribió nada. %1$s</string>
     <string name="zy_err_flash_drive">Este es el Flash Drive de una consola: solo la parte ZYPEROS de su tarjeta. Para instalar o actualizar, pon la tarjeta en un lector de tarjetas. No se escribió nada.</string>
+    <string name="zy_err_check">La tarjeta no se lee igual que se escribió. Inténtalo de nuevo con otro lector de tarjetas u otra tarjeta.</string>
     <string name="zy_err_busy">Se está escribiendo una tarjeta. Espera a que termine y vuelve a intentarlo.</string>
 
     <!-- About: the app's legal notices -->

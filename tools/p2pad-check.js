@@ -37,6 +37,11 @@
  *   - no point of the two halves does nothing, but the d-pad's own middle
  *   - a game with more buttons has a row of them over B and A, each its
  *     own touch; a line under the bar moves the picture, not the pad off
+ *   - a game with Y, X, B and A has the four as a diamond: each key its
+ *     own, 5 px beside it too; between two neighbours both, never two that
+ *     face each other; a thumb rolls from Y to B with a key held all the
+ *     way; no point of the right half does nothing. L and R are bars over
+ *     the halves and take only a touch that starts on them
  *   - a computer's keys: one for each button, found by what is printed on it,
  *     and by its place only where that is no Latin letter
  *   - a game with fewer buttons: no bit it has not got is ever held, and a
@@ -275,12 +280,13 @@ function run(W, H, inset) {
 
 	/* A game with more buttons: a row of their own over B and A */
 	{
-		const all = 0x0fff, M = layout(W, H, { dpr: 2, inset, has: all }), p = makePad(() => M, () => all);
-		expect(tag + ' four more buttons are drawn', M.more.map((m) => m.id).join(' '), (g) => g === 'l y x r');
+		const all = NES | BIT.y | BIT.l | BIT.r, M = layout(W, H, { dpr: 2, inset, has: all }), p = makePad(() => M, () => all);
+		expect(tag + ' three more buttons are drawn', M.more.map((m) => m.id).join(' '), (g) => g === 'l y r');
 		expect(tag + ' they are on the screen, over B and A and under START', 0, () => M.more.every((m) =>
 			m.x >= (M.side ? M.mid : ins.left) && m.x + m.w <= right && m.y >= M.start.y + M.start.h && m.y + m.h <= M.top && M.a.cy - M.a.r >= M.top));
 		p.down(1, { x: M.more[1].x + 22, y: M.more[1].y + 22 });
 		expect(tag + ' a touch on Y', p.mask(), BIT.y);
+		expect(tag + ' no diamond without X', M.four, false);
 		p.move(1, { x: M.a.cx, y: M.a.cy });
 		expect(tag + ' Y, slid onto A, is still Y', p.mask(), BIT.y);
 		p.down(2, { x: M.a.cx, y: M.a.cy });
@@ -288,7 +294,97 @@ function run(W, H, inset) {
 		expect(tag + ' the pad keeps a thumb\'s buttons', 0, () => 2 * M.a.r >= 48 && M.dpad.d / 3 >= 40);
 		expect(tag + ' an NES has no such row', L.more.length, 0);
 	}
-
+	/* A game with Y, X, B and A: the diamond, and L and R over the halves */
+	{
+		const all = 0x0fff, S = layout(W, H, { dpr: 2, inset, has: all, picture: { w: 256, h: 224 } });
+		const sp = () => makePad(() => S, () => all);
+		const keys = [['x', S.x], ['y', S.y], ['a', S.a], ['b', S.b]], sd = S.dpad;
+		expect(tag + ' SNES: a diamond, and no row', 0, () => S.four && S.more.length === 0);
+		expect(tag + ' SNES: X over, Y left, A right, B under', 0, () =>
+			S.x.cy < S.y.cy && S.b.cy > S.y.cy && S.y.cx < S.x.cx && S.a.cx > S.x.cx && S.y.cy === S.a.cy && S.x.cx === S.b.cx);
+		expect(tag + ' SNES: the four keys are on the screen, in the right half, under START', 0, () => keys.every(([, k]) =>
+			k.cx - k.well / 2 >= S.mid && k.cx + k.well / 2 <= right && k.cy - k.well / 2 >= S.top && k.cy + k.well / 2 <= bottom));
+		expect(tag + ' SNES: the d-pad is on the screen, in the left half', 0, () =>
+			sd.cx - sd.well / 2 >= ins.left && sd.cx + sd.well / 2 <= S.mid && sd.cy + sd.well / 2 <= bottom && sd.cy - sd.well / 2 >= S.top);
+		expect(tag + ' SNES: two neighbours\' wells do not touch', 0, () =>
+			[[S.x, S.y], [S.y, S.b], [S.b, S.a], [S.a, S.x]].every(([m, n]) => Math.hypot(m.cx - n.cx, m.cy - n.cy) >= m.well + 2));
+		expect(tag + ' SNES: a key and an arrow are a thumb\'s', 0, () => 2 * S.a.r >= 44 && sd.d / 3 >= 32 && S.select.h >= 35);
+		expect(tag + ' SNES: the picture is 256 by 224', S.pic.w / S.pic.h, (r) => Math.abs(r - 256 / 224) < 0.01);
+		expect(tag + ' SNES: the pad is clear of the picture', 0, () => S.side
+			? sd.cx + sd.well / 2 <= S.pic.x && S.y.cx - S.y.well / 2 >= S.pic.x + S.pic.w - 1 && S.l.x + S.l.w <= S.pic.x && S.r.x >= S.pic.x + S.pic.w - 1
+			: S.l.y >= S.select.y + S.select.h && S.select.y >= S.pic.y + S.pic.h);
+		expect(tag + ' SNES: L is over the d-pad and R over the keys, on the screen and over the pad', 0, () =>
+			S.l.x >= ins.left && S.l.x + S.l.w <= S.mid && S.r.x >= S.mid && S.r.x + S.r.w <= right
+			&& S.l.y >= S.bar.y + S.bar.h && S.l.y + S.l.h <= S.top + (S.side ? 0 : 0.01) && S.l.y === S.r.y && S.l.h >= 28
+			&& S.l.y + S.l.h <= Math.min(sd.cy - sd.well / 2, S.x.cy - S.x.well / 2));
+		for (const [id, k] of keys) {
+			{ const p = sp(); p.down(1, { x: k.cx, y: k.cy }); expect(`${tag} SNES: a touch on ${id.toUpperCase()}`, p.mask(), BIT[id]); }
+			/* 5 px past it, away from the diamond's middle */
+			const ox = Math.sign(k.cx - S.x.cx), oy = Math.sign(k.cy - S.y.cy);
+			const p = sp();
+			p.down(1, { x: Math.min(right - 1, k.cx + ox * (k.r + 5)), y: Math.min(bottom - 1, k.cy + oy * (k.r + 5)) });
+			expect(`${tag} SNES: 5 px past ${id.toUpperCase()}`, p.mask(), BIT[id]);
+		}
+		for (const [m, n] of [['y', 'b'], ['b', 'a'], ['a', 'x'], ['x', 'y']]) {
+			const p = sp();
+			p.down(1, { x: (S[m].cx + S[n].cx) / 2, y: (S[m].cy + S[n].cy) / 2 });
+			expect(`${tag} SNES: between ${m.toUpperCase()} and ${n.toUpperCase()}`, p.mask(), BIT[m] | BIT[n]);
+		}
+		{
+			/* From Y to B, a run and then a jump with it: a key held all the way */
+			const p = sp();
+			let gap = 0, both = 0;
+			p.down(1, { x: S.y.cx, y: S.y.cy });
+			expect(tag + ' SNES: a roll starts on Y', p.mask(), BIT.y);
+			for (let i = 1; i <= 40; i++) {
+				p.move(1, { x: S.y.cx + (S.b.cx - S.y.cx) * i / 40, y: S.y.cy + (S.b.cy - S.y.cy) * i / 40 });
+				if (!p.mask()) gap++;
+				if (p.mask() === (BIT.y | BIT.b)) both++;
+			}
+			expect(tag + ' SNES: the roll ends on B', p.mask(), BIT.b);
+			expect(tag + ' SNES: a key held all the way, both on the way', 0, () => gap === 0 && both > 0);
+		}
+		{
+			/* No point of the right half does nothing, and two keys that
+			 * face each other are never held by one thumb */
+			let dead = 0, across = 0;
+			for (let y = S.top + 1; y < bottom; y += 7) for (let x = S.mid + 1; x < right; x += 7) {
+				const p = sp();
+				p.down(1, { x, y });
+				const m = p.mask();
+				if (!m) dead++;
+				if (m === (BIT.x | BIT.b) || m === (BIT.y | BIT.a) || (m & (m - 1) & ((m & (m - 1)) - 1))) across++;
+			}
+			expect(tag + ' SNES: no point of the right half does nothing', dead, 0);
+			expect(tag + ' SNES: never two keys that face each other, never three', across, 0);
+		}
+		for (const [id, r] of [['l', S.l], ['r', S.r]]) {
+			const p = sp(), c = middle(r);
+			p.down(1, c);
+			expect(`${tag} SNES: a touch on ${id.toUpperCase()}`, p.mask(), BIT[id]);
+			p.move(1, { x: S.b.cx, y: S.b.cy });
+			expect(`${tag} SNES: ${id.toUpperCase()}, slid onto B, is still ${id.toUpperCase()}`, p.mask(), BIT[id]);
+			p.down(2, { x: S.b.cx, y: S.b.cy });
+			expect(`${tag} SNES: ${id.toUpperCase()} and B`, p.mask(), BIT[id] | BIT.b);
+			const q = sp();
+			q.down(1, { x: c.x, y: r.y + r.h + 3 });
+			expect(`${tag} SNES: 3 px under ${id.toUpperCase()}`, q.mask(), BIT[id]);
+		}
+		{
+			const p = sp();
+			p.down(1, { x: sd.cx - sd.d / 3, y: sd.cy });
+			p.move(1, middle(S.l));
+			expect(tag + ' SNES: the d-pad\'s thumb never becomes L', p.mask() & BIT.l, 0);
+			const q = sp();
+			q.down(1, { x: S.x.cx, y: S.x.cy });
+			q.move(1, middle(S.r));
+			expect(tag + ' SNES: a key\'s thumb never becomes R', q.mask() & BIT.r, 0);
+		}
+		/* A game with the four keys and no shoulders */
+		const T = layout(W, H, { dpr: 2, inset, has: NES | BIT.x | BIT.y });
+		expect(tag + ' SNES keys with no L and R: a diamond, no shoulders', 0, () => T.four && !T.l && !T.r && T.more.length === 0);
+		expect(tag + ' an NES has no diamond and no shoulders', 0, () => !L.four && !L.l && !L.r && !L.x && !L.y);
+	}
 }
 
 for (const [W, H] of SIZES) {
@@ -365,37 +461,45 @@ expect('a picture of another size', layout(844, 390, { dpr: 2, picture: { w: 320
  * no caps, and the page's parts but the d-pad and its neighbors stay. A
  * window of a computer has every cap, and the arrows from 480 px high */
 const WINDOWS = [[1100, 688], [1100, 480], [1280, 800], [1440, 900], [1920, 1080], [1024, 560], [1366, 620], [700, 900], [768, 1024], [1024, 768], [500, 600]];
-for (const [w, h] of SIZES.concat([[304, 500], [304, 520], [340, 560], [640, 340], [1680, 420]], WINDOWS)) for (const dpr of [1, 2, 3]) for (const arrows of [true, false]) {
-	const L = guide(w, h, { dpr, arrows }), plain = layout(w, h, { dpr }), tag = `keys ${w}x${h} at ${dpr}x${arrows ? ' with the arrows' : ''}`;
+for (const [w, h] of SIZES.concat([[304, 500], [304, 520], [340, 560], [640, 340], [1680, 420]], WINDOWS)) for (const dpr of [1, 2, 3]) for (const arrows of [true, false]) for (const snes of [false, true]) {
+	const game = snes ? { has: 0x0fff, picture: { w: 256, h: 224 } } : {};
+	const L = guide(w, h, { dpr, arrows, ...game }), plain = layout(w, h, { dpr, ...game }), tag = `keys ${w}x${h} at ${dpr}x${arrows ? ' with the arrows' : ''}${snes ? ', SNES' : ''}`;
+	const rounds = snes ? ['a', 'b', 'x', 'y'] : ['a', 'b'], flat = snes ? ['select', 'start', 'l', 'r'] : ['select', 'start'];
 	const boxes = L.caps.map((k) => ({ x: k.cx - k.w / 2, y: k.cy - k.h / 2, w: k.w, h: k.h }));
 	const clear = (r, q) => r.x + r.w <= q.x || q.x + q.w <= r.x || r.y + r.h <= q.y || q.y + q.h <= r.y;
-	const wells = [L.dpad, L.a, L.b].map((k) => ({ cx: k.cx, cy: k.cy, r: k.well / 2 }));
+	const wells = ['dpad', ...rounds].map((id) => L[id]).map((k) => ({ cx: k.cx, cy: k.cy, r: k.well / 2 }));
 	const off = (r, q) => Math.hypot(Math.max(r.x - q.cx, 0, q.cx - r.x - r.w), Math.max(r.y - q.cy, 0, q.cy - r.y - r.h)) >= q.r;
 	expect(tag + ': on the page', 0, () => boxes.every((r) => r.x >= 0 && r.y >= 0 && r.x + r.w <= w && r.y + r.h <= h));
-	expect(tag + ': clear of the picture, the bar and the pills', 0, () => boxes.every((r) => [L.pic, L.bar, L.select, L.start].every((q) => clear(r, q))));
+	expect(tag + ': clear of the picture, the bar and the pills', 0, () => boxes.every((r) => [L.pic, L.bar, ...flat.map((id) => L[id])].every((q) => clear(r, q))));
 	expect(tag + ': clear of the wells', 0, () => boxes.every((r) => wells.every((q) => off(r, q))));
 	expect(tag + ': clear of each other', 0, () => boxes.every((r, i) => boxes.every((q, j) => i === j || clear(r, q))));
 	/* A cap's distance to what a button's drawing takes */
-	const to = (k, id) => id === 'a' || id === 'b' ? Math.hypot(Math.max(Math.abs(L[id].cx - k.cx) - k.w / 2, 0), Math.max(Math.abs(L[id].cy - k.cy) - k.h / 2, 0)) - L[id].well / 2
+	const to = (k, id) => rounds.includes(id) ? Math.hypot(Math.max(Math.abs(L[id].cx - k.cx) - k.w / 2, 0), Math.max(Math.abs(L[id].cy - k.cy) - k.h / 2, 0)) - L[id].well / 2
 		: Math.hypot(Math.max(L[id].x - k.cx - k.w / 2, 0, k.cx - k.w / 2 - L[id].x - L[id].w), Math.max(L[id].y - k.cy - k.h / 2, 0, k.cy - k.h / 2 - L[id].y - L[id].h));
 	expect(tag + ': each nearest to its own button', 0, () => L.caps.filter((k) => !(k.bit & DPAD)).every((k) =>
-		['a', 'b', 'select', 'start'].every((id) => id === k.id || to(k, id) > to(k, k.id) + 2)));
+		[...rounds, ...flat].every((id) => id === k.id || to(k, id) > to(k, k.id) + 2)));
 	expect(tag + ': the picture is as large as without them', 0, () => Math.abs(L.pic.w - plain.pic.w) < 0.01 && Math.abs(L.pic.h - plain.pic.h) < 0.01);
 	expect(tag + ': the pad\'s cells are too', L.cell - plain.cell, (n) => Math.abs(n) < 1e-9);
 	if (WINDOWS.some((q) => q[0] === w && q[1] === h)) {
 		const four = L.caps.filter((k) => k.bit & DPAD);
-		expect(tag + ': a cap for each button', L.caps.map((k) => k.cap).filter((c) => c.length === 1 || c === 'shift' || c === 'enter').sort().join(), (t) => t === 'enter,shift,x,z');
-		if (h >= 600 && w > 500) expect(tag + ': the arrows, Up over Down', four.length, (n) => n === (arrows ? 4 : 0) && (!arrows
+		expect(tag + ': a cap for each button', L.caps.map((k) => k.cap).filter((c) => c.length === 1 || c === 'shift' || c === 'enter').sort().join(), (t) => t === (snes ? 'a,enter,q,s,shift,w,x,z' : 'enter,shift,x,z'));
+		/* Upright a Super Nintendo's pad may need the arrows' room for itself */
+		if (h >= 600 && w > 500 && !(snes && !L.side)) expect(tag + ': the arrows, Up over Down', four.length, (n) => n === (arrows ? 4 : 0) && (!arrows
 			|| four[0].cx === four[2].cx && four[0].cy < four[2].cy && four[1].cy === four[2].cy && four[1].cx < four[2].cx && four[3].cx > four[2].cx));
 	}
 	if (!arrows) expect(tag + ': nothing moves for them', 0, () => L.dpad.cy === plain.dpad.cy && L.a.cx === plain.a.cx && L.a.cy === plain.a.cy);
+	/* The diamond's caps where there is room: S over X, A by Y, X by A, Z under B */
+	if (snes && w === 1280 && h === 800 && dpr === 2) {
+		const at = Object.fromEntries(L.caps.map((k) => [k.id, k]));
+		expect(tag + ': the diamond\'s caps on its outer side', 0, () => at.x.cx === L.x.cx && at.x.cy < L.x.cy && at.b.cx === L.b.cx && at.b.cy > L.b.cy && at.y.cy > L.y.cy && at.a.cx > L.a.cx && at.a.cy > L.a.cy);
+	}
 }
 {
 	/* A cap is its drawing's size, on the page's cells */
 	global.window = {};
 	require('../res/web/play/art.js');
-	const drawn = (n) => { const s = global.window.P2ART.s['ink-cap-' + n]; return [s[0].replace(/(\D)(\d+)/g, (m, c, k) => c.repeat(+k)).length, s.length].join('x'); };
-	for (const k of KEYS) expect('the cap ' + k.cap + ' is as large as it is drawn', drawn(k.cap), (d) => d === (CAP[k.cap] || CAP.letter).join('x'));
+	const drawn = (theme, n) => { const s = global.window.P2ART.s[theme + '-cap-' + n]; return [s[0].replace(/(\D)(\d+)/g, (m, c, k) => c.repeat(+k)).length, s.length].join('x'); };
+	for (const theme of ['light', 'dark']) for (const k of KEYS) expect(theme + ' cap ' + k.cap + ' is as large as it is drawn', drawn(theme, k.cap), (d) => d === (CAP[k.cap] || CAP.letter).join('x'));
 }
 /* A computer's keys: every button has one, no key is two buttons, each is found
  * by what it says, in capitals too; a keyboard with no Latin letters and an

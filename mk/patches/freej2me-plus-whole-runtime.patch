@@ -1,0 +1,76 @@
+An unpacked Java runtime is on the disk before its stamp says it is there.
+
+The core unpacks the runtime's archive and writes .source, which says from
+which one. Nothing waited for the disk in between: with the power gone in the
+half minute after a first start, .source and bin/java could be there and
+lib/modules not. Every later start took it for a whole one, and no Java game
+started until the archive changed. sync() comes before the stamp now.
+
+And with no room to unpack a new archive, the core went for a "java" on PATH,
+which a handheld has not, while the runtime from before lay there whole. It is
+used then, and each start tries the new one again. A runtime that is taken away
+loses its stamp first, so that one half removed is not taken for a whole one.
+
+For ZyperOS, mk/build-freej2me.sh applies it, and mk/freej2me-runtime-check.sh
+holds it to that; GPL-3.0 as the code it changes.
+
+--- a/src/libretro/bundled_jre.c
++++ b/src/libretro/bundled_jre.c
+@@ -212,6 +212,7 @@
+ 	char stampPath[BUNDLED_JRE_PATH_MAX], stamp[BUNDLED_JRE_PATH_MAX], current[BUNDLED_JRE_PATH_MAX];
+ 	struct stat st;
+ 	FILE *f;
++	bool old;
+ 
+ 	snprintf(archive, sizeof(archive), "%s%sfreej2me_plus_runtime_" RUNTIME_PLATFORM RUNTIME_ARCHIVE_EXT, systemDir, SLASH);
+ 	snprintf(parentDir, sizeof(parentDir), "%s%sfreej2me_plus_runtime", systemDir, SLASH);
+@@ -243,6 +244,10 @@
+ 		return true;
+ 	}
+ 
++	/* A whole one from another archive: it stays until the new one is
++	 * unpacked, and is used when that fails, as on a full disk */
++	old = current[0] && file_exists(java);
++
+ 	log(RETRO_LOG_INFO, "Unpacking the Java runtime from %s into %s\n", archive, runtimeDir);
+ 	if (environ_cb)
+ 	{
+@@ -259,9 +264,11 @@
+ 	make_dirs(tmpDir);
+ 	if (!run_tar(archive, tmpDir))
+ 	{
+-		log(RETRO_LOG_ERROR, "Could not unpack %s (is tar available?)\n", archive);
++		log(RETRO_LOG_ERROR, "Could not unpack %s (is tar available, is the disk full?)\n", archive);
+ 		remove_tree(tmpDir);
+-		return false;
++		if (old)
++			log(RETRO_LOG_INFO, "Using the Java runtime from before in %s\n", runtimeDir);
++		return old;
+ 	}
+ 	snprintf(unpacked, sizeof(unpacked), "%s%sfreej2me_plus_runtime%s" RUNTIME_PLATFORM, tmpDir, SLASH, SLASH);
+ 	snprintf(current, sizeof(current), "%s%sbin%s" JAVA_EXE, unpacked, SLASH, SLASH);
+@@ -269,8 +276,10 @@
+ 	{
+ 		log(RETRO_LOG_ERROR, "%s holds no freej2me_plus_runtime/" RUNTIME_PLATFORM "/bin/" JAVA_EXE "\n", archive);
+ 		remove_tree(tmpDir);
+-		return false;
++		return old;
+ 	}
++	/* Its stamp first: one that is half removed is not taken for a whole one */
++	remove(stampPath);
+ 	remove_tree(runtimeDir);
+ 	make_dirs(parentDir);
+ 	if (rename(unpacked, runtimeDir) != 0)
+@@ -280,6 +289,12 @@
+ 		return false;
+ 	}
+ 	remove_tree(tmpDir);
++	/* On the disk before the stamp says so: a power cut after a stamp whose
++	 * runtime was still in memory left one that never started, and that no
++	 * later start unpacked again */
++#if !defined(_WIN32)
++	sync();
++#endif
+ 	if ((f = fopen(stampPath, "w")) != NULL)
+ 	{
+ 		fputs(stamp, f);

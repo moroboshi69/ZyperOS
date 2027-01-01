@@ -9,6 +9,9 @@
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/vfs.h>
+#endif
 
 #include "atomic.h"
 #include "resumesave.h"
@@ -55,12 +58,12 @@ int syncconfl_find(const char *dir, const char *file, syncconfl_file *out, int m
 	const char *ext;
 	DIR *d;
 	struct dirent *e;
-	int n = 0;
+	int n = 0, err;
 
 	split(file, base, sizeof base, &ext);
 	snprintf(head, sizeof head, "%s.sync-conflict-", base);
-	if (!(d = opendir(dir))) return 0;
-	while ((e = readdir(d)) && n < max) {
+	if (!(d = opendir(dir))) return errno == ENOENT || errno == ENOTDIR ? 0 : -1;
+	while (n < max && (errno = 0, e = readdir(d))) {
 		size_t hl = strlen(head), el = strlen(ext), l = strlen(e->d_name);
 		const char *tag;
 
@@ -75,7 +78,9 @@ int syncconfl_find(const char *dir, const char *file, syncconfl_file *out, int m
 			snprintf(out[n].by, sizeof out[n].by, "%.7s", tag + 16);
 		n++;
 	}
+	err = n < max ? errno : 0;
 	closedir(d);
+	if (err) return -1 - n;
 	qsort(out, (size_t)n, sizeof *out, newest_first);
 	return n;
 }
@@ -123,43 +128,133 @@ static void shared_name(const char *copy, char *out, size_t n)
 	size_t l;
 
 	snprintf(out, n, "%s", copy);
-	if (!m || (l = strlen(m)) < 15 + 17 + 7) return;
+	/* the mark alone, where the name has no ending (a PSP save's files) */
+	if (!m || (l = strlen(m)) < 15 + 16 + 7) return;
 	snprintf(out, n, "%.*s%s", (int)(m - copy), copy, m + 15 + 16 + 7);
+}
+
+static bool same_file(const syncconfl_file *a, const syncconfl_file *b)
+{
+	return a->size == b->size && a->mtime == b->mtime;
 }
 
 bool syncconfl_resolve_into(const char *dir, const char *vdir, const char *file, const char *keep)
 {
+	syncconfl_file c[SYNCCONFL_MAX], cur, k;
+	syncolder_was was = { .fd = -1 }, pick = { .fd = -1 }, made = { .fd = -1 }, is = { .fd = -1 };
+	int n, i;
+	bool ok, have, unread = false;
+	char name[SYNCCONFL_NAME], shared[SYNCCONFL_NAME];
+
+	/* A copy that is the file already, its bytes and its time, goes first */
+	if (keep && strcmp(keep, file) && fill(dir, file, &cur) && fill(dir, keep, &k) && same_file(&cur, &k) &&
+	    syncolder_same(dir, file, keep))
+		keep = file;
+	if (!syncconfl_end_in(dir, vdir, file)) return false;
+	/* One that can't be read is no answer: nothing is changed */
+	if (keep && !syncolder_reads(dir, keep)) return false;
+	have = fill(dir, file, &cur);
+	if ((n = syncconfl_find(dir, file, c, SYNCCONFL_MAX)) < 0) return false;
+	shared_name(keep ? keep : file, shared, sizeof shared);
+	card_name(dir, file, shared, name, sizeof name);
+	if (!keep) {
+		/* Nothing kept: the file and every copy of it into the older copies.
+		 * Its name must be free, so one that can't be read is kept beside it */
+		ok = !have || syncolder_aside(dir, file, vdir, file) ||
+		     (!syncolder_reads(dir, file) && syncolder_look(dir, file, &was) && syncolder_spare(dir, file, &was));
+	} else if (!strcmp(keep, file)) {
+		ok = syncolder_look(dir, name, &is);
+	} else {
+		/* A conflict copy kept. The save as it was is copied first, then the
+		 * copy's bytes take its name, as the card has it (else as Sync shares
+		 * it: never renamed to another case), and the copy goes last: while it
+		 * is there the pick can be made again, from whole files. A save that
+		 * comes while they are copied is not replaced. */
+		ok = syncolder_look(dir, keep, &pick) && pick.fd >= 0 && syncolder_look(dir, name, &was) &&
+		     /* No copy of the same bytes. With no `file` there can be a save
+		      * under `name`, on a disk that tells case apart */
+		     (was.fd < 0 || syncolder_same(dir, name, keep) || syncolder_copy(dir, name, vdir, have ? file : name, &made) ||
+		      (unread = !syncolder_reads(dir, name))) &&
+		     syncolder_over(dir, keep, dir, name, false, vdir, &was, &made, unread, &is) &&
+		     syncolder_gone(dir, keep, vdir, &pick, &is);
+		if (!ok) n = 0;
+	}
+	/* A copy that can't be read stays under its name, and is in no other
+	 * one's way (syncconfl_unread) */
+	for (i = 0; i < n; i++)
+		if ((!keep || strcmp(c[i].name, keep)) && !syncolder_aside(dir, c[i].name, vdir, file)) ok &= !syncolder_reads(dir, c[i].name);
+	/* The one picked has the name now: a save that came while the others were
+	 * copied is not the answer that was given */
+	ok = ok && syncolder_still(dir, name, &is);
+	syncolder_seen(&is);
+	syncolder_seen(&made);
+	syncolder_seen(&was);
+	syncolder_seen(&pick);
+	return ok;
+}
+
+long long syncconfl_bytes(const char *dir, const char *file)
+{
 	syncconfl_file c[SYNCCONFL_MAX], cur;
 	int n = syncconfl_find(dir, file, c, SYNCCONFL_MAX), i;
-	bool ok = true, have = fill(dir, file, &cur);
-	char from[1200], to[1200], name[SYNCCONFL_NAME], shared[SYNCCONFL_NAME];
+	long long all = fill(dir, file, &cur) ? cur.size : 0;
 
-	/* Nothing kept: the file and every copy of it into the older copies */
-	if (!keep) {
-		if (have) ok &= syncolder_aside(dir, file, vdir, file);
-		for (i = 0; i < n; i++) ok &= syncolder_aside(dir, c[i].name, vdir, file);
-		return ok;
-	}
-	if (!strcmp(keep, file)) {
-		for (i = 0; i < n; i++) ok &= syncolder_aside(dir, c[i].name, vdir, file);
-		return ok;
-	}
-	/* A conflict copy kept: the save as it was goes first, then the copy
-	 * takes its name, as the card has it (else as Sync shares it: never
-	 * renamed to another case), then the rest. Where one cannot go, the
-	 * copy does not take its name: that would be over it. */
-	shared_name(keep, shared, sizeof shared);
-	card_name(dir, file, shared, name, sizeof name);
-	if (have && !syncolder_aside(dir, file, vdir, file)) return false;
-	/* and a save under that name still there (a disk that tells case
-	 * apart): the older copies too, never written over */
-	if (strcmp(name, file) && fill(dir, name, &cur) && !syncolder_aside(dir, name, vdir, name)) return false;
-	if (snprintf(from, sizeof from, "%s/%s", dir, keep) >= (int)sizeof from ||
-	    snprintf(to, sizeof to, "%s/%s", dir, name) >= (int)sizeof to || rename(from, to))
-		return false;
+	for (i = 0; i < n; i++) all += c[i].size;
+	return all;
+}
+
+bool syncconfl_to_end(const char *dir, const char *file)
+{
+	syncconfl_file c[SYNCCONFL_MAX], cur;
+	int n = syncconfl_find(dir, file, c, SYNCCONFL_MAX), i;
+
+	if (!n || !fill(dir, file, &cur)) return false;
 	for (i = 0; i < n; i++)
-		if (strcmp(c[i].name, keep)) ok &= syncolder_aside(dir, c[i].name, vdir, file);
+		if (same_file(&cur, &c[i])) return true;
+	return false;
+}
+
+/* `name` written once more, on data of its own, where another name may have the
+ * one it is on (src/syncolder.h). With no room it stays as it is, and what
+ * replaces it later asks */
+static void own_data(const char *dir, const char *vdir, const char *name, bool now)
+{
+	syncolder_was was, put = { .fd = -1 };
+
+	if (syncolder_look(dir, name, &was) && was.fd >= 0 && !syncolder_over(dir, name, dir, name, now, vdir, &was, NULL, false, &put))
+		fprintf(stderr, "sync: %s stays on the data it has\n", name);
+	syncolder_seen(&put);
+	syncolder_seen(&was);
+}
+
+bool syncconfl_end_in(const char *dir, const char *vdir, const char *file)
+{
+	syncconfl_file c[SYNCCONFL_MAX], cur;
+	syncolder_was was;
+	char name[SYNCCONFL_NAME];
+	int n = syncconfl_find(dir, file, c, SYNCCONFL_MAX), i;
+	bool ok = true, ended = false;
+
+	for (i = 0; i < n; i++) {
+		if (!fill(dir, file, &cur) || !same_file(&cur, &c[i]) || !syncolder_same(dir, file, c[i].name)) continue;
+		/* A pick of ours that was not ended, or a rename of Syncthing's
+		 * that was not: that one leaves two names on one data, the two look
+		 * the same, and neither is given back */
+		ended |= cur.size > 0;
+		ok &= syncolder_look(dir, c[i].name, &was) && syncolder_gone(dir, c[i].name, vdir, &was, NULL);
+		syncolder_seen(&was);
+	}
+	card_name(dir, file, file, name, sizeof name);
+	if (ended) own_data(dir, vdir, name, false);
 	return ok;
+}
+
+bool syncconfl_end(const char *dir, const char *file)
+{
+	char vdir[1200];
+
+	snprintf(vdir, sizeof vdir, "%s/.stversions", dir);
+	return syncconfl_end_in(dir, vdir, file);
 }
 
 bool syncconfl_resolve(const char *dir, const char *file, const char *keep)
@@ -172,14 +267,16 @@ bool syncconfl_resolve(const char *dir, const char *file, const char *keep)
 
 bool syncconfl_set_aside(const char *dir, const char *vdir, const char *file)
 {
-	syncconfl_file cur;
+	syncolder_was was, made = { .fd = -1 };
+	bool ok = syncolder_look(dir, file, &was) && was.fd >= 0;
 
-	return fill(dir, file, &cur) && syncolder_aside(dir, file, vdir, file);
-}
-
-bool syncconfl_older(const char *vdir, const char *name, const char *file)
-{
-	return syncolder_aside(vdir, name, vdir, file);
+	/* With no room for a copy the file itself: the game's end writes over it */
+	if (ok)
+		ok = syncolder_copy(dir, file, vdir, file, &made) ? syncolder_gone(dir, file, vdir, &was, &made)
+		                                                  : syncolder_move(dir, file, vdir, file, &was);
+	syncolder_seen(&made);
+	syncolder_seen(&was);
+	return ok;
 }
 
 /* ---- who played a version ------------------------------------------------ */
@@ -264,12 +361,85 @@ static int with_copies(const char *dir, const char *file, syncconfl_file *out, i
 	if (!dir || !file || !*file) return 0;
 	if (fill(dir, file, &out[0])) n = 1;
 	*copies = syncconfl_find(dir, file, out + n, max - n);
-	return n + *copies;
+	return *copies < 0 ? -1 : n + *copies;
 }
 
-static bool same_file(const syncconfl_file *a, const syncconfl_file *b)
+/* A conflict copy by its name, length and time: another one has another number */
+static unsigned long long number(const char *dir, const syncconfl_file *f)
 {
-	return a->size == b->size && a->mtime == b->mtime;
+	unsigned long long h = 14695981039346656037ull;
+	char t[SYNCCONFL_NAME + 1300];
+	const char *p;
+
+	snprintf(t, sizeof t, "%s/%s\n%lld\n%lld\n", dir, f->name, f->size, (long long)f->mtime);
+	for (p = t; *p; p++) h = (h ^ (unsigned char)*p) * 1099511628211ull;
+	return h;
+}
+
+void syncconfl_unread(const char *dir, const char *file, syncconfl_known known, void *ctx)
+{
+	syncconfl_file c[SYNCCONFL_MAX];
+	int n = syncconfl_find(dir, file, c, SYNCCONFL_MAX);
+
+	while (n-- > 0)
+		if (!syncolder_reads(dir, c[n].name)) known(ctx, number(dir, &c[n]), true);
+}
+
+bool syncconfl_any_reads(const char *dir, const char *file)
+{
+	syncconfl_file c[SYNCCONFL_MAX], cur;
+	int n = syncconfl_find(dir, file, c, SYNCCONFL_MAX);
+	const bool own = fill(dir, file, &cur);
+
+	if (n < 0 || (!n && !own) || (own && syncolder_reads(dir, file))) return true;
+	while (n-- > 0)
+		if (syncolder_reads(dir, c[n].name)) return true;
+	return false;
+}
+
+/* The `copies` at the end of `f`'s `n`, less those known not to be read */
+static void less_unread(const syncconfl_game *g, const char *dir, syncconfl_file *f, int *n, int *copies)
+{
+	const int from = *n - *copies;
+	int i, k = from;
+
+	if (!g->known || *copies <= 0) return;
+	for (i = from; i < *n; i++)
+		if (!g->known(g->ctx, number(dir, &f[i]), false)) f[k++] = f[i];
+	*n = k;
+	*copies = k - from;
+}
+
+static syncconfl_mark mark_of(const syncconfl_file *f) { return (syncconfl_mark){ f->size, f->mtime }; }
+
+static bool on_fat(const char *path)
+{
+#ifdef __linux__
+	struct statfs fs;
+
+	return !statfs(path, &fs) && (unsigned long)fs.f_type == 0x4d44;   /* MSDOS_SUPER_MAGIC */
+#else
+	(void)path;
+	return false;
+#endif
+}
+
+bool syncconfl_is(const char *dir, const char *file, const syncconfl_mark *as)
+{
+	char path[1200];
+	struct stat st;
+
+	if (snprintf(path, sizeof path, "%s/%s", dir, file) >= (int)sizeof path) return false;
+	if (stat(path, &st)) return as->size < 0 && (errno == ENOENT || errno == ENOTDIR);
+	if (!S_ISREG(st.st_mode) || (long long)st.st_size != as->size) return false;
+	if (st.st_mtime == as->mtime) return true;
+	/* FAT keeps a time in steps of two seconds. The Brick's kernel (4.9,
+	 * setattr_copy in fs/attr.c) shows the odd second a file was given while
+	 * it holds the file in memory, and the even one below it, as it is on the
+	 * card, once it reads it from there again. Only that way, and nothing
+	 * else says it is the same file: its number is a new one then too
+	 * (iunique in fs/fat/inode.c) */
+	return as->mtime % 2 && st.st_mtime == as->mtime - 1 && on_fat(path);
 }
 
 static int version_order(const void *a, const void *b)
@@ -281,6 +451,67 @@ static int version_order(const void *a, const void *b)
 	return 0;
 }
 
+/* The same bytes in two files of `dir`, read only as far as they are: two
+ * auto states have one length, and are 17 MB. Two that are the same are read
+ * whole, once (syncconfl_game's `known`). False when one can't be read */
+static bool same_bytes(const syncconfl_game *g, const char *dir, const char *a, const char *b)
+{
+	unsigned long long x, y, pair;
+	syncconfl_file fa, fb;
+	char pa[1600], pb[1600], ba[8192], bb[sizeof ba];
+	FILE *in = NULL, *with = NULL;
+	bool same = false;
+	size_t n;
+
+	if (!strcmp(a, b)) return true;
+	if (!*a || !*b || !fill(dir, a, &fa) || !fill(dir, b, &fb) || fa.size != fb.size) return false;
+	x = number(dir, &fa);
+	y = number(dir, &fb);
+	pair = (x < y ? x : y) * 1099511628211ull ^ (x < y ? y : x);
+	if (g->known && g->known(g->ctx, pair, false)) return true;
+	if (snprintf(pa, sizeof pa, "%s/%s", dir, a) >= (int)sizeof pa || snprintf(pb, sizeof pb, "%s/%s", dir, b) >= (int)sizeof pb)
+		return false;
+	if ((in = fopen(pa, "rb")) && (with = fopen(pb, "rb"))) {
+		do {
+			n = fread(ba, 1, sizeof ba, in);
+			same = fread(bb, 1, sizeof bb, with) == n && !memcmp(ba, bb, n);
+		} while (same && n == sizeof ba);
+		same = same && !ferror(in) && !ferror(with);
+	}
+	if (in) fclose(in);
+	if (with) fclose(with);
+	if (same && g->known) g->known(g->ctx, pair, true);
+	return same;
+}
+
+/* What a start from a version has: its save, or the one the game has ("" none),
+ * and its auto state where the start goes on from it ("" none) */
+static const char *save_of(const syncconfl_game *g, const syncconfl_version *v)
+{
+	return v->save[0] ? v->save : v->save_is.size >= 0 ? g->sfile : "";
+}
+
+static const char *state_of(const syncconfl_version *v) { return v->resumes ? v->state : ""; }
+
+/* Whether a start from `v` has what one from `w` has not: another save, or a
+ * state to go on from. The same save with no state is only less */
+static bool offers(const syncconfl_game *g, const syncconfl_version *v, const syncconfl_version *w)
+{
+	return !same_bytes(g, g->sdir, save_of(g, v), save_of(g, w)) ||
+	       (*state_of(v) && !same_bytes(g, g->tdir, state_of(v), state_of(w)));
+}
+
+/* The version of the files the game has now, which is what it would start
+ * from: by their names. NULL: none of the versions is */
+static const syncconfl_version *in_use(const syncconfl_game *g, const syncconfl_version *all, int n)
+{
+	int i;
+
+	for (i = 0; i < n; i++)
+		if (!strcmp(save_of(g, &all[i]), g->sfile) && (!all[i].state[0] || !strcmp(all[i].state, g->tfile))) return &all[i];
+	return NULL;
+}
+
 int syncconfl_game_versions(const syncconfl_game *g, const syncconfl_session *s, int ns,
                             syncconfl_version *out, int max)
 {
@@ -288,22 +519,41 @@ int syncconfl_game_versions(const syncconfl_game *g, const syncconfl_session *s,
 	syncconfl_version *all = NULL;
 	bool *used = NULL;
 	char sp[1200], tp[1200], none[1300];
+	syncconfl_mark live = { -1, 0 };
 	int nsv, ntv = 0, nbv = 0, cs, ct = 0, cb, nall = 0, n = 0, i, k;
 
-	if (!g || max <= 0 || !(sv = calloc(3 * (SYNCCONFL_MAX + 1), sizeof *sv))) return 0;
+	if (!g || max <= 0) return 0;
+	if (!(sv = calloc(4 * (SYNCCONFL_MAX + 1), sizeof *sv))) return 0;
 	tv = sv + SYNCCONFL_MAX + 1;
 	bv = tv + SYNCCONFL_MAX + 1;
 	nsv = with_copies(g->sdir, g->sfile, sv, SYNCCONFL_MAX + 1, &cs);
 	if (g->tfile) {
 		ntv = with_copies(g->tdir, g->tfile, tv, SYNCCONFL_MAX + 1, &ct);
 		nbv = with_copies(g->tdir, g->bfile, bv, SYNCCONFL_MAX + 1, &cb);
+		if (nbv < 0) nbv = 0;
+		/* The .bmp ones after them: of two as near a state, the .png is its picture */
+		if ((k = with_copies(g->tdir, g->bold, bv + nbv, SYNCCONFL_MAX + 1, &cb)) > 0) nbv += k;
 	}
-	if ((!cs && !ct) || !(all = calloc((size_t)(nsv + ntv), sizeof *all)) ||
-	    !(used = calloc((size_t)nsv + 1, sizeof *used))) {
+	/* Not a copy that could not be read when another one was picked */
+	less_unread(g, g->sdir, sv, &nsv, &cs);
+	less_unread(g, g->tdir, tv, &ntv, &ct);
+	/* A folder that can't be read whole: a question only where a copy was seen */
+	if (nsv < 0 || ntv < 0) {
+		n = cs > 0 || ct > 0 || cs < -1 || ct < -1 ? -1 : 0;
+		fprintf(stderr, "sync: the folder of %s can't be read%s\n", nsv < 0 ? g->sfile : g->tfile,
+		        n ? ", and it has a conflict copy" : ": no question known, the game starts as always");
+	}
+	if (n < 0 || nsv < 0 || ntv < 0 || (!cs && !ct)) {
+		free(sv);
+		return n;
+	}
+	if (!(all = calloc((size_t)(nsv + ntv), sizeof *all)) || !(used = calloc((size_t)nsv + 1, sizeof *used))) {
 		free(all);
 		free(sv);
-		return 0;
+		return -1;
 	}
+	/* The save the game has now: the file itself comes first */
+	if (nsv > cs) live = mark_of(&sv[0]);
 	/* A path that is no file: a state's mark that says it had no save */
 	snprintf(none, sizeof none, "%s/.zyperos-no-such-save", g->sdir);
 	/* Each state, with the save it was made with and its picture */
@@ -317,10 +567,13 @@ int syncconfl_game_versions(const syncconfl_game *g, const syncconfl_session *s,
 		snprintf(tp, sizeof tp, "%s/%s", g->tdir, tv[i].name);
 		snprintf(v->state, sizeof v->state, "%s", tv[i].name);
 		v->when = tv[i].mtime;
+		v->state_is = mark_of(&tv[i]);
+		v->save_is = live;
 		for (k = 0; k < nsv && !v->save[0]; k++) {
 			snprintf(sp, sizeof sp, "%s/%s", g->sdir, sv[k].name);
 			if (rsv_made_with(tp, sp)) {
 				snprintf(v->save, sizeof v->save, "%s", sv[k].name);
+				v->save_is = mark_of(&sv[k]);
 				used[k] = true;
 			}
 		}
@@ -348,6 +601,8 @@ int syncconfl_game_versions(const syncconfl_game *g, const syncconfl_session *s,
 		if (k < i) continue;
 		snprintf(v->save, sizeof v->save, "%s", sv[i].name);
 		v->when = sv[i].mtime;
+		v->save_is = mark_of(&sv[i]);
+		v->state_is.size = -1;
 		syncconfl_played_at(s, ns, v->when, v->by);
 		nall++;
 	}
@@ -359,6 +614,39 @@ int syncconfl_game_versions(const syncconfl_game *g, const syncconfl_session *s,
 		if (k < n) continue;
 		out[n++] = all[i];
 	}
+	/* No save under the game's own name, only copies: one of them is among
+	 * those shown, also when one handheld has both the state and the save */
+	if (n && max > 1 && nsv > 0 && nsv == cs) {
+		for (k = 0; k < n && !out[k].save[0]; k++) { }
+		for (i = 0; k == n && i < nall; i++)
+			if (all[i].save[0]) {
+				out[n < max ? n++ : n - 1] = all[i];
+				break;
+			}
+	}
+	if (n && nall > 1 && max > 1) {
+		const syncconfl_version *use = in_use(g, all, nall);
+
+		/* All by one handheld: the one in use and the first that has what it
+		 * has not, as the start would say nothing of that one and no screen
+		 * does. With none in use, the first two that differ */
+		if (n == 1)
+			for (i = 0; n == 1 && i < nall; i++)
+				for (k = i + 1; n == 1 && k < nall; k++) {
+					if (use && use != &all[i] && use != &all[k]) continue;
+					if (use ? !offers(g, use == &all[i] ? &all[k] : &all[i], use)
+					        : !offers(g, &all[i], &all[k]) && !offers(g, &all[k], &all[i])) continue;
+					out[0] = all[i];
+					out[1] = all[k];
+					n = 2;
+				}
+		/* By more: the one in use is one of the two shown all the same, in
+		 * the place of its own handheld's other one, else of the last */
+		else if (n == 2 && use && offers(g, &out[0], use) && offers(g, &out[1], use)) {
+			out[use->by[0] && !strcmp(use->by, out[0].by) ? 0 : 1] = *use;
+			qsort(out, 2, sizeof *out, version_order);
+		}
+	}
 	free(used);
 	free(all);
 	free(sv);
@@ -368,14 +656,17 @@ int syncconfl_game_versions(const syncconfl_game *g, const syncconfl_session *s,
 int syncconfl_versions(const char *dir, const char *file, syncconfl_file *out, int max)
 {
 	char vdir[1200];
+	char part[SYNCCONFL_NAME];
 	DIR *d;
 	struct dirent *e;
 	int n = 0;
 
 	snprintf(vdir, sizeof vdir, "%s/.stversions", dir);
+	/* One that was not made to its end is none */
+	syncolder_end(vdir, part, sizeof part);
 	if (!(d = opendir(vdir))) return 0;
 	while ((e = readdir(d)) && n < max)
-		if (syncolder_of(file, e->d_name) && fill(vdir, e->d_name, &out[n])) n++;
+		if (syncolder_of(file, e->d_name) && strcasecmp(e->d_name, part) && fill(vdir, e->d_name, &out[n])) n++;
 	closedir(d);
 	qsort(out, (size_t)n, sizeof *out, newest_first);
 	return n;
@@ -385,33 +676,44 @@ int syncconfl_versions(const char *dir, const char *file, syncconfl_file *out, i
 
 bool syncconfl_put_back(const char *dir, const char *file, const char *version)
 {
-	char vdir[1200], from[1800], to[1200], name[SYNCCONFL_NAME];
-	syncconfl_file cur;
+	char vdir[1200], from[1800], rel[SYNCCONFL_NAME + 16], name[SYNCCONFL_NAME];
+	syncconfl_file cur, old;
+	syncolder_was was, is, made, put = { .fd = -1 };
 	struct stat st;
-	int d, vd, k, r = SAFEMOVE_NOT;
+	bool ok = false, again = true;
+	int k;
 
 	if (snprintf(vdir, sizeof vdir, "%s/.stversions", dir) >= (int)sizeof vdir ||
 	    snprintf(from, sizeof from, "%s/%s", vdir, version) >= (int)sizeof from || stat(from, &st))
 		return false;
 	/* Back under the name the save has on the card */
 	card_name(dir, file, file, name, sizeof name);
-	if (snprintf(to, sizeof to, "%s/%s", dir, name) >= (int)sizeof to) return false;
-	d = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-	vd = open(vdir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-	/* The save now goes into the older copies first: never over this one,
-	 * nor over another of them (src/syncolder.h). The one put back takes
-	 * only a free name: a save that Sync brings between the two is there
-	 * then, and goes into the older copies as well */
-	for (k = 0; k < PUT_BACK_MAX && d >= 0 && vd >= 0 && r == SAFEMOVE_NOT; k++) {
-		if (fill(dir, file, &cur) && !syncolder_aside(dir, file, vdir, file)) break;
-		r = safemove_new_at(vd, version, d, name);
-		if (r == SAFEMOVE_NOT && errno != EEXIST) break;
+	if (!syncolder_look(vdir, version, &is) || is.fd < 0) return false;
+	/* The save now already, its bytes and its time */
+	snprintf(rel, sizeof rel, ".stversions/%s", version);
+	if (fill(dir, file, &cur) && fill(vdir, version, &old) && same_file(&cur, &old) && syncolder_same(dir, file, rel)) {
+		ok = syncolder_gone(vdir, version, dir, &is, NULL);
+		syncolder_seen(&is);
+		if (ok && cur.size) own_data(dir, vdir, name, true);
+		return ok;
 	}
-	safemove_close(vd);
-	safemove_close(d);
-	if (r == SAFEMOVE_NOT) return false;
-	/* Put back now: its time says so, and Syncthing sends it on as this
-	 * handheld's newest change */
-	utimes(to, NULL);
-	return r == SAFEMOVE_DONE;
+	/* The save now is copied into the older copies first. The one put back
+	 * has the time it is, which says so, and Syncthing sends it on as this
+	 * handheld's newest change. It leaves the older copies last: still
+	 * there, the card has it twice, and the game has it all the same. A save
+	 * that comes meanwhile is copied too, and it starts once more */
+	for (k = 0; k < PUT_BACK_MAX && !ok && again; k++) {
+		made.fd = -1;
+		ok = syncolder_look(dir, name, &was) && (was.fd < 0 || syncolder_copy(dir, name, vdir, file, &made)) &&
+		     syncolder_over(vdir, version, dir, name, true, vdir, &was, &made, false, &put);
+		again = !ok && !syncolder_still(dir, name, &was);
+		syncolder_seen(&made);
+		syncolder_seen(&was);
+		if (!ok) syncolder_seen(&put);
+	}
+	if (ok) (void)syncolder_gone(vdir, version, dir, &is, &put);
+	ok = ok && syncolder_still(dir, name, &put);
+	syncolder_seen(&put);
+	syncolder_seen(&is);
+	return ok;
 }

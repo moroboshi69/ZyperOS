@@ -21,7 +21,9 @@
  * Continue: the game goes on, which is never the wrong thing to do with a
  * game nobody asked to end. */
 
+#include "mixsession.h"
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define PORT_MENU_ARG      "--port-menu"
@@ -48,19 +50,39 @@ static inline bool port_menu_for(const char *core)
 	return core && (!strncmp(core, "run:", 4) || !strcmp(core, "port"));
 }
 
-/* Of those, the programs MP4 keeps playing over, as over a Diatom game:
- * your PICO-8, by its script (src/pico8.h's P8_CORE; written out here,
- * which portkeys includes too). Mine, 2026-11-20: MP4 keeps playing while
- * PICO-8 runs, as over every other system. launch.sh stops MP4
- * for every other one, as a port such as Stardew Valley takes most of the
- * 1 GB; PICO-8 takes little of it. The launcher says so in the port request's
+/* And over an app from the Apps shelf (docs/apps.md), which launch.sh's
+ * run_app starts in its box as it starts a port, with portkeys beside it:
+ * the same menu, under this tag, its game the app's folder on the card
+ * (<card>/Apps/<id>, which px2-open's status finds as it finds a port's
+ * script: in portkeys's command line). No line of
+ * systems.cfg has the tag, so the menu's process makes the system it is
+ * over (src/main.c, port_menu_main), named as the app is, and its Controls
+ * pages are the manifest's `control` lines (src/appdoc.h), read from the
+ * copy of the manifest run_app has zyapp take out of the pack before each
+ * start, the menu being outside the box: APP_MENU_DIR/zyper.manifest. */
+#define APP_MENU_TAG "APPS"
+#define APP_MENU_DIR "/tmp/zyperos_app.d"
+
+/* After the tag and the game, in place of PORT_MENU_WAITING, over an app
+ * alone: the app says it wants the network (the SDK's zy_net_wanted, whose
+ * file portkeys looks for in the app's box as it opens the menu,
+ * src/zyrun.h's ZYRUN_NET_WANTED). The menu then has Turn On Wi-Fi under
+ * Continue while there is no network, for an app the player allowed the
+ * internet: the launcher reads that from the app's folder itself, never
+ * from the app. The app turns nothing on; the player does. */
+#define PORT_MENU_NET_ARG "--net-wanted"
+
+/* All ports with the shared ALSA output. An older image keeps the original
+ * PICO-8 handover. App requests go through run_app, never this path.
+ * The launcher says so in the port request's
  * fifth field (PORT_KEEPS_MP4), hands MP4's queue over (src/mp4hand.h), and
  * launch.sh starts the follower beside the program (MP4_FOLLOW_ARG), which
  * portkeys stops while the in-game menu is up (--follow). SELECT in that
  * menu opens MP4. tools/pico8-mp4-check.py holds all of it. */
 static inline bool port_keeps_mp4(const char *core)
 {
-	return core && !strcmp(core, "run:ZyperOS/pico8/PICO-8.sh");
+	return port_menu_for(core) && (mix_pcm_enabled() ||
+	       !strcmp(core, "run:ZyperOS/pico8/PICO-8.sh"));
 }
 #define PORT_KEEPS_MP4  "mp4"
 #define MP4_FOLLOW_ARG  "--mp4-follow"
@@ -162,6 +184,12 @@ static inline bool port_menu_pads(const char *tag)
 #define PORT_BATT_LIGHT    "/tmp/zyperos-port-batt-light.dtov"
 #define PORT_BATT_DARK     "/tmp/zyperos-port-batt-dark.dtov"
 
+/* "Sharing stopped." over a port, rendered beside those two and the same way:
+ * portkeys shows it before it ends a share that nobody touched for an hour
+ * (src/shareidle.h). */
+#define PORT_SHARE_LIGHT   "/tmp/zyperos-port-share-light.dtov"
+#define PORT_SHARE_DARK    "/tmp/zyperos-port-share-dark.dtov"
+
 /* The launcher's exit status for each answer */
 #define PORT_MENU_CONTINUE 10
 #define PORT_MENU_QUIT     11
@@ -173,6 +201,17 @@ static inline bool port_menu_pads(const char *tag)
 /* A Display mode over your PICO-8 (port_menu_display): the program starts
  * again with it */
 #define PORT_MENU_RESTART  14
+/* Continue, and the screen recorded from there: Quick Settings' tile. portkeys
+ * begins it once the program has the display again, so nothing of the menu is
+ * in it */
+#define PORT_MENU_RECORD   15
+/* The pages of an app's send to another handheld (PORT_MENU_SEND_ARG): how
+ * it came out, for the app. The app goes on after each, as after
+ * PORT_MENU_CONTINUE. */
+#define PORT_MENU_SEND_SENT    20
+#define PORT_MENU_SEND_PART    21
+#define PORT_MENU_SEND_NONE    22
+#define PORT_MENU_SEND_REFUSED 23
 
 /* ---- your PICO-8's hotkeys, Reset and Auto Off ------------------------------
  *
@@ -199,6 +238,14 @@ static inline bool port_hotkeys(const char *tag)
 static inline bool port_resets(const char *tag)
 {
 	return port_hotkeys(tag);
+}
+/* Whether a recording or a stream of the screen (src/capshare.h) may see the
+ * program: a port and your PICO-8, but no app from the store, whose keyboard
+ * can be up at any time with something typed in it and cannot say so yet. One
+ * with no tag is not known, and is hidden. */
+static inline bool port_seen(const char *tag)
+{
+	return tag && *tag && strcmp(tag, "APPS") != 0;
 }
 /* After the tag and the game, in place of PORT_MENU_WAITING: Reset Game's
  * hotkey. The launcher asks the Reset question alone over the still (Diatom
@@ -231,23 +278,59 @@ static inline bool port_resets(const char *tag)
  * portkeys stops the program and lets go of its display as for the menu,
  * and the launcher locks over it (mk_lock_port), the panel and how to open
  * it as it locks and at each press, the screen dark between, until SELECT
- * and START are held for Hold to Unlock. Over the frame the program stopped
- * on (PORT_MENU_STILL, kept for the lock as for the menu), under
- * scrim.game, as the menu over it is. No menu. PORT_MENU_CONTINUE once
+ * and START are held for Hold to Unlock. The launcher shows the clock
+ * landscape and no menu. PORT_MENU_CONTINUE once
  * it is opened, and the program goes on where it was; PORT_MENU_POWER when
  * Auto Off or the battery came while it was locked, which ends the program
  * and turns the handheld off as POWER over its menu does. Over a program
  * still starting too: the lock needs no cart. */
 #define PORT_MENU_LOCK_ARG "--lock"
 
+/* After the tag and the game, in place of PORT_MENU_WAITING, and then a
+ * file: an app asked the system to send files to another handheld (the
+ * SDK's zy_send). Its keeper judged the list and wrote the real paths into
+ * the file, a zero byte between them (src/sendkeep.h); portkeys stopped
+ * the app as for the menu (PAUSED) and started this process for the
+ * system's own pages over the app's frame: what would go, to whom, and how
+ * it went. No menu. One of the four PORT_MENU_SEND_ statuses at the end,
+ * or PORT_MENU_QUIT and PORT_MENU_POWER as from the menu. */
+#define PORT_MENU_SEND_ARG "--send"
+
+/* After the tag and the game, the code after it ("--why=failed"): a loaded
+ * state the port could not go on from (src/portstates.h's "lost"). The game
+ * before the load plays on, and the launcher says why over its frame, then
+ * PORT_MENU_CONTINUE. No menu. */
+#define PORT_MENU_WHY_ARG "--why="
+/* The same, a code after it ("--ends=video"): POWER over a port that cannot
+ * be saved now. The reason and the way back over its frame:
+ * PORT_MENU_CONTINUE, or PORT_MENU_POWER to end it all the same. No menu. */
+#define PORT_MENU_ENDS_ARG "--ends="
+
 /* "Screenshot saved" over a port, in both themes, for portkeys to show
  * with the shot itself in it (DESIGN.md 11.61's pop-up): the launcher cannot
  * draw while the port runs, so it renders the slab with the folder under the
  * heading and an empty square where the picture goes (notice.h's
- * NOTICE_SLOT, its place after the pixels), and portkeys lays the shot
+ * `slot`, its place after the pixels), and portkeys lays the shot
  * there. DTOV as the heat notice's, with that trailer. */
 #define PORT_SHOT_LIGHT "/tmp/zyperos-port-shot-light.dtov"
 #define PORT_SHOT_DARK  "/tmp/zyperos-port-shot-dark.dtov"
+/* How a recording of the screen ended, over a port (DESIGN.md 11.61): the
+ * pop-ups portkeys shows, "saved", "full" (saved, as the card was almost
+ * full), "big" (saved, its file at 4 GB), "none" (the card was too full for
+ * any), "failed" and "cut" (it ended early, and the launcher makes it whole),
+ * each "light" and "dark". The launcher makes them as one is asked for, PORT_REC_ARG
+ * and the folder its video goes in, and ends: it opens no display. The first three
+ * have an empty square (src/notice.h's `slot`), for a frame of the recording */
+#define PORT_REC_ARG   "--port-recording"
+#define PORT_REC_POPUP "/tmp/zyperos-port-rec-%s-%s.dtov"
+/* The words of the pill portkeys shows while one runs, "Hold MENU + L1 to
+ * stop" (src/record.h's record_words): written as the port is handed over, and
+ * again as a menu over it ends, which may have given the hold another button */
+#define PORT_REC_WORDS "/tmp/zyperos-port-rec-words.dtov"
+/* And its second ones (record_words_half) */
+#define PORT_REC_HALF  "/tmp/zyperos-port-rec-half.dtov"
+/* ...and that an app is not in the video */
+#define PORT_REC_HIDDEN "/tmp/zyperos-port-rec-hidden.dtov"
 /* And "Shader / CRT", Next Shader's pop-up (DESIGN.md 11.61), one for each
  * shader your PICO-8 is offered (src/p8fx.h's p8fx_shaders) in each theme,
  * rendered when the hotkey has a key: the SHADERS name, then "light" or

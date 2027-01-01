@@ -58,6 +58,22 @@ Diatom and for plastron, the Linux system under ZyperOS, and ZyperOS's own
 
 ---
 
+## beehive (`ZyperOS/beehive`)
+
+The packer for the Beehive cores' `.hive` packs, by Sean B. Moore, under the
+**MIT license** (`LICENSES/MIT-Beehive.txt`, on the card as
+`Licenses/MIT-Beehive.txt`): https://github.com/moroboshi69/beehive at 93281fa,
+its `packager/` crate with ZyperOS's `mk/patches/beehive-own-file.patch`,
+built static by `mk/build-beehive.sh`. It is linked with the Rust crates its `Cargo.lock` names, under MIT, Apache-2.0 or both
+(most), BSD-3-Clause (chd, vorbis_rs, zstd), Zlib (zlib-rs), Unlicense or MIT
+(memchr, byteorder) and Unicode-3.0 (unicode-ident's tables); with the C
+libraries libogg and libvorbis (Xiph.Org, BSD-3-Clause, through ogg_next_sys
+and aotuv_lancer_vorbis_sys) and zstd (Meta, BSD-3-Clause and BSD-2-Clause,
+through zstd-sys); and with Rust's standard library (MIT or Apache-2.0) and
+musl (MIT). Each part's license and copyright notice is in
+`LICENSES/beehive-notices.txt`, on the card as `Licenses/beehive-notices.txt`,
+written by `mk/beehive-licenses.sh` from what is linked.
+
 ## libretro cores (`vendor/cores/`, shipped as `ZyperOS/cores/`)
 
 Every core is the work of its authors. Unless a row says otherwise, the
@@ -72,22 +88,26 @@ that rebuilds it to the same bytes.
 | `fceumm_libretro.so` | NES | GPL-2.0-or-later | https://github.com/libretro/libretro-fceumm at 236ccdf |
 | `mednafen_pce_fast_libretro.so` | TurboGrafx-16 and CD | GPL-2.0 (Mednafen-derived) | https://github.com/libretro/beetle-pce-fast-libretro at bebe2b1 (no commit in the binary; this one rebuilds the buildbot's bytes, and the file shipped is that build without its .comment section, `mk/fetch-vendor.sh`) |
 | `mednafen_ngp_libretro.so` | Neo Geo Pocket and Color | GPL-2.0 (Mednafen-derived) | https://github.com/libretro/beetle-ngp-libretro at a50d5ac |
-| `pcsx_rearmed_libretro.so` | PlayStation | GPL-2.0 | https://github.com/libretro/pcsx_rearmed at 7b0e8f8, with ZyperOS's `mk/patches/pcsx_rearmed-memcard-resume.patch` (a memory card that is the same when a state is loaded is not shown to the game as a new card), `mk/patches/pcsx_rearmed-memcard-fresh.patch` (each game starts with its own memory cards, not the last game's), `mk/patches/pcsx_rearmed-frameskip-auto.patch` (the frameskip on "auto" shows every picture while no frame is skipped) and `mk/patches/pcsx_rearmed-discs.patch` (128 discs in a playlist, not 8); built by `mk/build-pcsx-rearmed.sh` with the buildbot's toolchain, not by the buildbot |
-| `mgba_libretro.so` | Game Boy, Color and Advance | MPL-2.0 | https://github.com/libretro/mgba at e31759b plus mGBA's fixes 543a197, 685023e and 8485192 (https://github.com/mgba-emu/mgba); `mk/build-mgba-bridge.sh` builds it |
+| `pcsx_rearmed_libretro.so` | PlayStation | GPL-2.0 | https://github.com/libretro/pcsx_rearmed at e18c574, with ZyperOS's `mk/patches/pcsx_rearmed-memcard-resume.patch` (a memory card that is the same when a state is loaded is not shown to the game as a new card), `mk/patches/pcsx_rearmed-memcard-fresh.patch` (each game starts with its own memory cards, not the last game's), `mk/patches/pcsx_rearmed-frameskip-auto.patch` (the frameskip on "auto" shows every picture while no frame is skipped), `mk/patches/pcsx_rearmed-discs.patch` (128 discs in a playlist, not 8), `mk/patches/pcsx_rearmed-pbp-first-disc.patch` (a `.pbp` with several discs starts on its own first one) and `mk/patches/pcsx_rearmed-reset.patch` (a reset after a change of disc starts the new one, where it could end in a black screen); built by `mk/build-pcsx-rearmed.sh` with the buildbot's toolchain, not by the buildbot |
+| `mgba_libretro.so` | Game Boy, Color and Advance | MPL-2.0 | https://github.com/libretro/mgba at e31759b plus mGBA's fixes 543a197, 685023e and 8485192 (https://github.com/mgba-emu/mgba) and `mk/patches/mgba-same-save.patch`; `mk/build-mgba-bridge.sh` builds it |
 | `snes9x2010_libretro.so` | SNES | **Non-commercial** | https://github.com/libretro/snes9x2010 at fe690dd |
 | `snes9x_libretro.so` | SNES (the second core) | **Non-commercial** | https://github.com/libretro/snes9x at 204ea1c (Snes9x 1.63), its libretro core; built by `mk/build-small-cores.sh`, not the buildbot |
-| `mednafen_supergrafx_libretro.so` | TurboGrafx-16 and CD, and the SuperGrafx (the second core) | GPL-2.0 (Mednafen-derived) | https://github.com/libretro/beetle-supergrafx-libretro at 9c11dcd (Beetle SuperGrafx v1.29.0), its libretro core, with libretro-common's CHD reader (MIT); built by `mk/build-small-cores.sh`, not the buildbot |
+| `mednafen_supergrafx_libretro.so` | TurboGrafx-16 and CD, and the SuperGrafx (the second core) | GPL-2.0 (Mednafen-derived) | https://github.com/libretro/beetle-supergrafx-libretro at 9c11dcd (Beetle SuperGrafx v1.29.0), its libretro core, with ZyperOS's `mk/patches/mednafen_supergrafx-second-game.patch` (the second game in one run of the core has its sound buffers) and libretro-common's CHD reader (MIT); built by `mk/build-small-cores.sh`, not the buildbot |
+| `snes9x_beehive_libretro.so` | SNES (the second core; Beehive packs) | **Non-commercial** (Snes9x's) | https://github.com/moroboshi69/snes9x-beehive at 7b31975, libretro's Snes9x with Beehive (.hive) support by Sean B. Moore; built by `mk/build-small-cores.sh`, not the buildbot. It carries stb_vorbis (public domain or MIT), dr_flac (public domain or MIT-0) and zstd's decompressor (BSD-3-Clause), whose notices are in its source |
+| `genesis_plus_gx_beehive_libretro.so` | Genesis and Sega CD (the second core; Beehive packs) | **Non-commercial** (Genesis Plus GX's) | https://github.com/moroboshi69/genesis-plus-gx-beehive at 8ffea7c, Genesis Plus GX with Beehive (.hive) support by Sean B. Moore, with ZyperOS's `mk/patches/genesis_plus_gx_beehive-disc-save.patch` (a Sega CD disc's save is the frontend's, one a game) and `genesis_plus_gx_beehive-no-cart.patch` (the backup RAM cartridge set to Disabled is no cartridge); built by `mk/build-small-cores.sh`, not the buildbot |
+| `mednafen_supergrafx_beehive_libretro.so` | TurboGrafx-16 and CD, and the SuperGrafx (the third core; Beehive packs) | GPL-2.0 (Mednafen-derived) | https://github.com/moroboshi69/beetle-supergrafx-beehive at 171ecd7, Beetle SuperGrafx (libretro/beetle-supergrafx-libretro 9c11dcd, v1.29.0) with Beehive (.hive) support by Sean B. Moore, and libretro-common's CHD reader (MIT); built by `mk/build-small-cores.sh`, not the buildbot |
+| `yabasanshiro_beehive_libretro.so` | Saturn (the second core; Beehive packs) | GPL-2.0-or-later | https://github.com/moroboshi69/yabasanshiro-beehive at 1431a80, YabaSanshiro (libretro/yabause 39535a6) with Beehive (.hive) support by Sean B. Moore and libretro/yabause master's disk control, plus the stock core's five ZyperOS patches; built by `mk/build-yabasanshiro-beehive.sh`, not the buildbot. It carries stb_vorbis (public domain or MIT), zstd's decompressor (BSD-3-Clause) and cdrdao's sector encoder (GPL-2.0-or-later) |
 | `gpsp_libretro.so` | Game Boy Advance (the second core) | GPL-2.0 | https://github.com/libretro/gpsp at 5819380 (gpSP v1.1.0), its libretro core with its ARMv8 dynarec and its built-in BIOS (Normmatt's open GBA BIOS, `bios/`, GPL-2.0); built by `mk/build-small-cores.sh`, not the buildbot |
-| `genesis_plus_gx_libretro.so` | Genesis, Master System, Game Gear | **Non-commercial** | https://github.com/libretro/Genesis-Plus-GX at b9c2316 |
+| `genesis_plus_gx_libretro.so` | Genesis, Master System, Game Gear, SG-1000 | **Non-commercial** | https://github.com/libretro/Genesis-Plus-GX at b9c2316, with ZyperOS's `mk/patches/genesis_plus_gx-load-tiles.patch` (the picture after a save state is loaded in Game Gear and Mark III mode) and `mk/patches/genesis_plus_gx-version.patch` (the version the buildbot's build says), both under Genesis Plus GX's license, as the code they change; built by `mk/build-small-cores.sh`, not the buildbot. The license asks that a changed build comes with its complete source: that commit and those two patches |
 | `stella2014_libretro.so` | Atari 2600 | GPL-2.0 | https://github.com/libretro/stella2014-libretro at 7d1361e |
 | `prosystem_libretro.so` | Atari 7800 | GPL-2.0 | https://github.com/libretro/prosystem-libretro at 8a88014 |
 | `gw_libretro.so` | Game & Watch | zlib | https://github.com/libretro/gw-libretro at dddc9d5 (the hash the binary reports as its own) |
 | `fbneo_libretro.so` | Arcade, Neo Geo | **Non-commercial** | https://github.com/libretro/FBNeo at da14132 |
 | `picodrive_libretro.so` | Sega CD, 32X | **Non-commercial** | https://github.com/libretro/picodrive at 1890c29 |
 | `neocd_libretro.so` | Neo Geo CD | LGPL-3.0 | https://github.com/libretro/neocd_libretro at b1e04c7 |
-| `fake08_libretro.so` | PICO-8 | MIT | https://github.com/jtothebell/fake-08 at 814991a, with plorpOS's three patches (MIT, Copyright (c) 2026 Thwonp, `mk/patches/fake08-load.patch`, `-states.patch` and `-bound-lua.patch`) and ZyperOS's `mk/patches/fake08-input-taps.patch`, built by `mk/build-fake08.sh` |
-| `dsperate_libretro.so` | Nintendo DS | GPL-3.0-or-later | https://github.com/thwonp/dsperate-lr at 27b9d76, the libretro wrapper, with https://github.com/beebono/DSperate v3.4.1 (ecb27c9) in place of its submodule's v3.3.0 and the wrapper's patch to it, plus ZyperOS's `mk/patches/dsperate-lr-pgo-v341.patch` (the wrapper's patch, made for v3.4.1), `mk/patches/dsperate-lr-threads.patch`, `mk/patches/dsperate-lr-language.patch`, `mk/patches/dsperate-lr-rtc.patch`, `mk/patches/dsperate-lr-ext-bg.patch` (which adds a second patch to DSperate, extended backgrounds read from one host range) `mk/patches/dsperate-lr-frame-direct.patch`, `mk/patches/dsperate-lr-bands.patch` (which adds a third patch to DSperate, two 3D raster bands under the thread layout), `mk/patches/dsperate-lr-zip-cache.patch` and `mk/patches/dsperate-lr-unload-jit.patch`; built by `mk/build-dsperate.sh`, not the buildbot |
-| `flycast2021_libretro.so` | Dreamcast | GPL-2.0-or-later | https://github.com/metallic77/flycast at 603814c (ROCKNIX's flycast2021-lr pin, a fork of libretro's Flycast), plus ZyperOS's `mk/patches/flycast2021-postprocess-render.patch`, `mk/patches/flycast2021-disk-paths.patch` and `mk/patches/flycast2021-vmem-fd.patch`; built by `mk/build-flycast2021.sh`, not the buildbot |
+| `fake08_libretro.so` | PICO-8 | MIT | https://github.com/jtothebell/fake-08 at 814991a, with plorpOS's three patches (MIT, Copyright (c) 2026 Thwonp, `mk/patches/fake08-load.patch`, `-states.patch` and `-bound-lua.patch`) and ZyperOS's `mk/patches/fake08-input-taps.patch` and `mk/patches/fake08-save-whole.patch` (its `wholesave.h` under the MPL-2.0), built by `mk/build-fake08.sh` |
+| `dsperate_libretro.so` | Nintendo DS | GPL-3.0-or-later | https://github.com/thwonp/dsperate-lr at 27b9d76, the libretro wrapper, with https://github.com/beebono/DSperate v3.4.1 (ecb27c9) in place of its submodule's v3.3.0 and the wrapper's patch to it, plus ZyperOS's `mk/patches/dsperate-lr-pgo-v341.patch` (the wrapper's patch, made for v3.4.1), `mk/patches/dsperate-lr-threads.patch`, `mk/patches/dsperate-lr-language.patch`, `mk/patches/dsperate-lr-rtc.patch`, `mk/patches/dsperate-lr-ext-bg.patch` (which adds a second patch to DSperate, extended backgrounds read from one host range) `mk/patches/dsperate-lr-frame-direct.patch`, `mk/patches/dsperate-lr-bands.patch` (which adds a third patch to DSperate, two 3D raster bands under the thread layout), `mk/patches/dsperate-lr-zip-cache.patch`, `mk/patches/dsperate-lr-unload-jit.patch`, `mk/patches/dsperate-lr-hot-cold.patch` (which adds a fourth patch to DSperate, the JIT's hot and cold code apart) and `mk/patches/dsperate-lr-band-pool.patch` (which adds a fifth patch to DSperate, the 3D raster's threads made as a game loads); built by `mk/build-dsperate.sh`, not the buildbot |
+| `flycast2021_libretro.so` | Dreamcast, NAOMI, Atomiswave | GPL-2.0-or-later | https://github.com/metallic77/flycast at 603814c (ROCKNIX's flycast2021-lr pin, a fork of libretro's Flycast), plus ZyperOS's `mk/patches/flycast2021-postprocess-render.patch`, `mk/patches/flycast2021-disk-paths.patch`, `mk/patches/flycast2021-vmem-fd.patch` and `mk/patches/flycast2021-disc-swap.patch`; built by `mk/build-flycast2021.sh`, not the buildbot |
 | `a5200_libretro.so` | Atari 5200 | GPL-2.0 | https://github.com/libretro/a5200 at 40c6f2f |
 | `handy_libretro.so` | Atari Lynx | zlib | https://github.com/libretro/libretro-handy at bc55d46 |
 | `mednafen_wswan_libretro.so` | WonderSwan and Color | GPL-2.0 (Mednafen-derived) | https://github.com/libretro/beetle-wswan-libretro at 4b01295 |
@@ -97,16 +117,45 @@ that rebuilds it to the same bytes.
 | `mame2003_plus_libretro.so` | MAME | **Non-commercial** (the MAME license) | https://github.com/libretro/mame2003-plus-libretro at 91f2f15 |
 | `mednafen_vb_libretro.so` | Virtual Boy | GPL-2.0 (Mednafen-derived) | https://github.com/libretro/beetle-vb-libretro at d5ae54c, built without OpenGL and with ZyperOS's `mk/patches/mednafen_vb-frame-pitch.patch` (its speed on a small CPU) by `mk/build-small-cores.sh`, not the buildbot |
 | `vecx_libretro.so` | Vectrex | GPL-3.0 | https://github.com/libretro/libretro-vecx at dccff54, built with its software renderer by `mk/build-small-cores.sh`, not the buildbot |
-| `parallel_n64_libretro.so` | Nintendo 64 (the default) | GPL-2.0 (Mupen64Plus; Glide64, Rice and gles2n64, GPL-2.0-or-later; angrylion-rdp-plus, MIT) | https://github.com/libretro/parallel-n64 at 334998e (the commit ROGUE OS's core names), for OpenGL ES 2, plus ZyperOS's `mk/patches/parallel-n64-andimm64-genimm.patch`, `mk/patches/parallel-n64-free-rom-on-unload.patch`, `mk/patches/parallel-n64-glide-programs.patch`, `mk/patches/parallel-n64-glide-tables.patch`, `mk/patches/parallel-n64-crc32-armv8.patch` and `mk/patches/parallel-n64-glide64-joined-draws.patch` (GPL-2.0, as the code they change), its `libretro-common/libco/aarch64.c` replaced by libretro-common 52781c4's (`mk/patches/libco-aarch64-fpregs.patch`, public domain, as libco); built by `mk/build-parallel-n64.sh`, not the buildbot |
+| `parallel_n64_libretro.so` | Nintendo 64 (the default) | GPL-2.0 (Mupen64Plus; Glide64, Rice and gles2n64, GPL-2.0-or-later; angrylion-rdp-plus, MIT) | https://github.com/libretro/parallel-n64 at 334998e (the commit ROGUE OS's core names), for OpenGL ES 2, plus ZyperOS's `mk/patches/parallel-n64-andimm64-genimm.patch`, `mk/patches/parallel-n64-cop1-delay.patch`, `mk/patches/parallel-n64-free-rom-on-unload.patch`, `mk/patches/parallel-n64-glide-programs.patch`, `mk/patches/parallel-n64-glide-tables.patch`, `mk/patches/parallel-n64-crc32-armv8.patch`, `mk/patches/parallel-n64-glide64-joined-draws.patch`, `mk/patches/parallel-n64-defer-textures.patch`, `mk/patches/parallel-n64-texture-size.patch`, `mk/patches/parallel-n64-dynarec-searches.patch`, `mk/patches/parallel-n64-dynarec-vectors.patch` and `mk/patches/parallel-n64-texture-list.patch` (GPL-2.0, as the code they change), `mk/patches/parallel-n64-glsm-program.patch` (MIT, libretro-common glsm), its `libretro-common/libco/aarch64.c` replaced by libretro-common 52781c4's (`mk/patches/libco-aarch64-fpregs.patch`, public domain, as libco); built by `mk/build-parallel-n64.sh`, not the buildbot |
 | `mupen64plus_next_libretro.so` | Nintendo 64 | GPL-2.0 (Mupen64Plus, GLideN64) | https://github.com/libretro/mupen64plus-libretro-nx at f275caf (ROCKNIX's mupen64plus-nx-lr pin), for OpenGL ES 3; built by `mk/build-mupen64plus-next.sh`, not the buildbot, with ZyperOS's `mk/patches/mupen64plus-next-new-frame-swap.patch` and `mk/patches/mupen64plus-next-cothread-delete.patch` (GPL-2.0, as the code they change), its `libretro-common/libco/aarch64.c` replaced by libretro-common 52781c4's (`mk/patches/libco-aarch64-fpregs.patch`, public domain, as libco) |
-| `ppsspp_libretro.so` | PSP | GPL-2.0-or-later | https://github.com/hrydgard/ppsspp at fa50bb1 (v1.20.4, ROCKNIX's ppsspp-lr pin), its libretro core for OpenGL ES and Vulkan, with the submodules it builds from at the commits the tree records, plus ZyperOS's `mk/patches/ppsspp-serialize-size.patch`, `mk/patches/ppsspp-audio-thread.patch`, `mk/patches/ppsspp-context-null.patch`, `mk/patches/ppsspp-gl-draw-range.patch`, `mk/patches/ppsspp-panfrost-blit.patch`, `mk/patches/ppsspp-tc-float-bounds.patch`, `mk/patches/ppsspp-frontend-frameskip.patch`, `mk/patches/ppsspp-boot-unload.patch`, `mk/patches/ppsspp-gl3-frontend-procs.patch`, `mk/patches/ppsspp-gl3-fallback.patch`, `mk/patches/ppsspp-copy-caps.patch`, `mk/patches/ppsspp-shared-swapchain.patch`, `mk/patches/ppsspp-memory-null.patch`, `mk/patches/ppsspp-vulkan-start-fails.patch`, `mk/patches/ppsspp-frame-rate.patch` and `mk/patches/ppsspp-save-on-card.patch`, and four patches of ARM64 speedups from Deadstation Portable (https://github.com/tyrannotorus/emulator-deadstation-portable, GPL-2.0-or-later, a PPSSPP v1.20.4 fork): `mk/patches/ppsspp-vertex-pairs.patch`, `mk/patches/ppsspp-vfpu-jit.patch`, `mk/patches/ppsspp-vfpu-dot.patch` and `mk/patches/ppsspp-jit-blocks.patch`; built by `mk/build-ppsspp.sh`, not the buildbot. Its assets (`ZyperOS/ppsspp`, copied to `Bios/PPSSPP`: the PSP's fonts, the VFPU tables, the game fixes, the system dialogs' languages) are PPSSPP's, from the same tree |
+| `arq_n64_libretro.so` | Nintendo 64 with Vulkan (the GKD Pixel 2) | GPL-2.0-or-later (arqN64, Arqulators, mupen64plus-rsp-hle); in it: paraLLEl-RDP's method, SPIRV-Cross's C API, the Vulkan Memory Allocator and libretro's Vulkan header, MIT; glslang, BSD-3-Clause, MIT and Apache-2.0; SPIRV-Cross, Apache-2.0; the Vulkan headers, Apache-2.0 or MIT; zlib, zlib; the Inter font, OFL-1.1 | https://github.com/Arqulation/arqN64 at 88239f4 (v1.9.3) with its submodule https://github.com/Arqulation/Arqulators at 759487a, plus ZyperOS's `mk/patches/arq_n64-option-names.patch`, `mk/patches/arq_n64-shared-pictures.patch`, `mk/patches/arq_n64-threads.patch` and `mk/patches/arq_n64-z-game-paks.patch` (GPL-2.0-or-later, as the code they change); built by `mk/build-arq-n64.sh` |
+| `ppsspp_libretro.so` | PSP | GPL-2.0-or-later | https://github.com/hrydgard/ppsspp at fa50bb1 (v1.20.4, ROCKNIX's ppsspp-lr pin), its libretro core for OpenGL ES and Vulkan, with the submodules it builds from at the commits the tree records, plus ZyperOS's `mk/patches/ppsspp-serialize-size.patch`, `mk/patches/ppsspp-audio-thread.patch`, `mk/patches/ppsspp-context-null.patch`, `mk/patches/ppsspp-gl-draw-range.patch`, `mk/patches/ppsspp-panfrost-blit.patch`, `mk/patches/ppsspp-tc-float-bounds.patch`, `mk/patches/ppsspp-frontend-frameskip.patch`, `mk/patches/ppsspp-boot-unload.patch`, `mk/patches/ppsspp-gl3-frontend-procs.patch`, `mk/patches/ppsspp-gl3-fallback.patch`, `mk/patches/ppsspp-copy-caps.patch`, `mk/patches/ppsspp-shared-swapchain.patch`, `mk/patches/ppsspp-memory-null.patch`, `mk/patches/ppsspp-vulkan-start-fails.patch`, `mk/patches/ppsspp-frame-rate.patch`, `mk/patches/ppsspp-hook-wait.patch` (hrydgard/ppsspp 47bfef467), `mk/patches/ppsspp-save-on-card.patch`, `mk/patches/ppsspp-save-whole.patch` (its `wholesave.h` under the MPL-2.0) and `mk/patches/ppsspp-left-out-wait.patch`, and four patches of ARM64 speedups from Deadstation Portable (https://github.com/tyrannotorus/emulator-deadstation-portable, GPL-2.0-or-later, a PPSSPP v1.20.4 fork): `mk/patches/ppsspp-vertex-pairs.patch`, `mk/patches/ppsspp-vfpu-jit.patch`, `mk/patches/ppsspp-vfpu-dot.patch` and `mk/patches/ppsspp-jit-blocks.patch`; built by `mk/build-ppsspp.sh`, not the buildbot. Its assets (`ZyperOS/ppsspp`, copied to `Bios/PPSSPP`: the PSP's fonts, the VFPU tables, the game fixes, the system dialogs' languages) are PPSSPP's, from the same tree |
 | `gambatte_libretro.so` | Game Boy and Game Boy Color | GPL-2.0 | https://github.com/libretro/gambatte-libretro at 77f2567, its libretro core, with its network Game Link and ZyperOS's `mk/patches/gambatte-link.patch` (GPL-2.0, as the code it changes); built by `mk/build-small-cores.sh`, not the buildbot |
 | `gearcoleco_libretro.so` | ColecoVision | GPL-3.0 | https://github.com/drhelius/Gearcoleco at 063fa52 (1.7.6), its libretro core; built by `mk/build-small-cores.sh`, not the buildbot |
-| `prboom_libretro.so` | Doom | GPL-2.0-or-later | https://github.com/libretro/libretro-prboom at 4849268 (ROCKNIX's prboom-lr pin), with the engine's prboom.wad compiled in and ZyperOS's `mk/patches/prboom-turn-speed.patch` (the d-pad's turn at the original game's speed); built by `mk/build-small-cores.sh`, not the buildbot |
+| `prboom_libretro.so` | Doom | GPL-2.0-or-later | https://github.com/libretro/libretro-prboom at 4849268 (ROCKNIX's prboom-lr pin), with the engine's prboom.wad compiled in and ZyperOS's `mk/patches/prboom-turn-speed.patch` (the d-pad's turn at the original game's speed), `mk/patches/prboom-sticks.patch` (the two sticks in the classic layout), `mk/patches/prboom-draw-tables.patch` (the drawing tables freed when a game ends) and `mk/patches/prboom-state-title.patch` (a level's save state that the title no longer covers); built by `mk/build-small-cores.sh`, not the buildbot |
 | `tic80_libretro.so` | TIC-80 | MIT | https://github.com/nesbox/TIC-80 at b3dbd59 (v1.4.1), its libretro core with its language runtimes, plus ZyperOS's `mk/patches/tic80-no-state.patch`; built by `mk/build-tic80.sh` |
 | `scummvm_libretro.so` | ScummVM | GPL-3.0-or-later | https://github.com/scummvm/scummvm at 7d2709d (v2026.4.0), its own libretro backend, without OpenGL; with https://github.com/libretro/libretro-deps at bab7d25 and https://github.com/libretro/libretro-common at 879c8d5, the backend's pins, its `libco/aarch64.c` replaced by libretro-common 52781c4's (`mk/patches/libco-aarch64-fpregs.patch`, public domain, as libco); built by `mk/build-scummvm.sh`, not the buildbot. Its engine data files and GUI themes (`ZyperOS/scummvm`, copied to `Bios/scummvm`) are ScummVM's, from the same tree |
-| `yabasanshiro_libretro.so` | Saturn | GPL-2.0-or-later | https://github.com/libretro/yabause at 39535a6 (its yabasanshiro branch; ROCKNIX's yabasanshiro-lr pin), for OpenGL ES 3 with its ARM64 dynarec, plus ZyperOS's `mk/patches/yabasanshiro-unload.patch`, `yabasanshiro-fastforward.patch`, `yabasanshiro-atlas.patch` and `yabasanshiro-chd-close.patch`; built by `mk/build-yabasanshiro.sh`, not the buildbot |
-| `freej2me_plus_libretro.so` | J2ME | GPL-3.0 | https://github.com/TASEmulators/freej2me-plus at bdd5edc, the core and its Java app (`freej2me_plus-lr.jar`, which bundles ObjectWeb ASM, BSD-3-Clause), plus ZyperOS's `mk/patches/freej2me-plus-rumble.patch`, `mk/patches/freej2me-plus-busybox-tar.patch` and `mk/patches/freej2me-plus-close-pipes.patch`; built by `mk/build-freej2me.sh` |
+| `yabasanshiro_libretro.so` | Saturn | GPL-2.0-or-later | https://github.com/libretro/yabause at 39535a6 (its yabasanshiro branch; ROCKNIX's yabasanshiro-lr pin), for OpenGL ES 3 with its ARM64 dynarec, plus ZyperOS's `mk/patches/yabasanshiro-unload.patch`, `yabasanshiro-fastforward.patch`, `yabasanshiro-atlas.patch`, `yabasanshiro-chd-close.patch`, `yabasanshiro-chd-tracks.patch` and `yabasanshiro-two-threads.patch`; built by `mk/build-yabasanshiro.sh`, not the buildbot |
+| `freej2me_plus_libretro.so` | J2ME | GPL-3.0 | https://github.com/TASEmulators/freej2me-plus at bdd5edc, the core and its Java app (`freej2me_plus-lr.jar`, which bundles ObjectWeb ASM, BSD-3-Clause), plus ZyperOS's `mk/patches/freej2me-plus-rumble.patch`, `freej2me-plus-busybox-tar.patch`, `freej2me-plus-close-pipes.patch`, `freej2me-plus-key-repeat.patch`, `freej2me-plus-ended-sounds.patch`, `freej2me-plus-states.patch`, `freej2me-plus-ended-game.patch` and `freej2me-plus-whole-runtime.patch`; built by `mk/build-freej2me.sh` |
+
+### ParallelN64 | RetroArch GL state manager
+
+The following notice applies to `libretro-common/glsm/glsm.c` in `parallel_n64_libretro.so`.
+
+```c
+/* Copyright (C) 2010-2018 The RetroArch team
+ *
+ * ---------------------------------------------------------------------------------------
+ * The following license statement only applies to this libretro SDK code part (glsm).
+ * ---------------------------------------------------------------------------------------
+ *
+ * Permission is hereby granted, free of charge,
+ * to any person obtaining a copy of this software and associated documentation files (the "Software"),
+ * to deal in the Software without restriction, including without limitation the rights to
+ * use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software,
+ * and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+ * IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+ * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */
+```
 
 ### The Java runtime J2ME games run on
 
@@ -121,6 +170,17 @@ Fonts license, with DejaVu's changes in the public domain), for the text Java
 draws on a system without fontconfig; its license is beside it,
 `lib/fonts/LICENSE-DejaVu`.
 
+### The BIOS MSX2 cartridges start on
+
+`ZyperOS/bluemsx`, which ZyperOS copies into `Bios/`, is C-BIOS
+(http://cbios.sourceforge.net), a BIOS for MSX computers written from
+scratch: the machines `MSX - C-BIOS`, `MSX2 - C-BIOS` and `MSX2+ - C-BIOS`,
+as https://github.com/libretro/blueMSX-libretro has them at e3086eb
+(`system/bluemsx/Machines`). BSD-2-Clause; its notice, conditions and
+disclaimer ship beside each machine, `cbios.txt`. The game databases in
+`Databases/` are blueMSX's own, from the same tree, under its GPL-2.0. No
+BIOS of a real MSX is part of it.
+
 ### OpenBOR
 
 `ZyperOS/openbor/OpenBOR` on the Pixel 2's card is OpenBOR, a program of its
@@ -133,8 +193,9 @@ system. The two licenses' notices, conditions and disclaimers ship beside it,
 `ZyperOS/openbor/LICENSE` and `LICENSE.libvpx`. The modules it plays are not
 part of it.
 
-**snes9x2010, snes9x, genesis_plus_gx, fbneo, picodrive, opera and
-mame2003_plus carry a non-commercial restriction.** They are not open source
+**snes9x2010, snes9x, snes9x_beehive, genesis_plus_gx,
+genesis_plus_gx_beehive, fbneo, picodrive, opera and mame2003_plus carry a
+non-commercial restriction.** They are not open source
 under either the OSI or FSF definition and they forbid commercial redistribution outright: a card
 carrying them can't be sold, or shipped with a device that is. Hobby
 redistribution is what every firmware shipping them relies on. A card without
@@ -189,11 +250,30 @@ libjpeg-turbo and libwebp under them), SQLite, libcurl (with zstd,
 BSD-3-Clause, under it) and OpenSSL for RetroAchievements and box art,
 FFmpeg (built without its GPL parts) for MP4's music, audiobooks and
 videos, with dav1d (BSD-2-Clause) for AV1 videos and libmodplug (Public
-Domain) under it, ALSA and glibc. plastron's package list on the card,
+Domain) under it, ALSA and glibc. OpenSSL (Apache-2.0) and zlib (Zlib) serve
+Share Screen's two senders too, `zystream` and `zycast`. Two libraries are
+inside programs of ZyperOS's: x264 (GPL-2.0-or-later, by the x264 project,
+https://www.videolan.org/developers/x264.html), linked into `zyrec`, which
+encodes screen recordings with it, and, on the handhelds that have them, into
+`zystream` and `zycast`, whose picture it makes; and Opus (BSD-3-Clause, by
+Xiph.Org, Skype Limited and others, https://opus-codec.org), linked into
+those two, whose sound it makes. x264's "or later" lets it
+be used under GPL-3.0, which is the license of the programs, and Opus's and
+OpenSSL's terms are compatible with GPL-3.0. plastron's package list on the card,
 `Licenses/plastron-packages.md`, gives their versions and licenses.
 plastron's own patches to SDL2 (the TrimUI Brick's and Smart Pro's pvrfb
 video driver, and fixes to its evdev input and KMSDRM output) are under
 SDL2's zlib license, as SDL2 itself is.
+
+For the ports alone, plastron's system carries **GMP** 6.3.0, the GNU
+Multiple Precision Arithmetic Library (LGPL-3.0-or-later or
+GPL-2.0-or-later, by the Free Software Foundation, https://gmplib.org),
+unchanged, as the shared libraries `libgmp.so.10` and `libgmpxx.so.4`:
+Minetest's engine loads the first. No program of ZyperOS's links against it.
+Ports' scripts run **GNU Wget** 1.25.0 (GPL-3.0-or-later, by the Free Software
+Foundation, https://www.gnu.org/software/wget) for their downloads and **jq**
+1.8.1 (MIT, by Stephen Dolan and the jq contributors, https://jqlang.org) for
+their JSON files, both unchanged.
 
 The Pixel 2's PortMaster installer (`res/portmaster/pm-install.py`, ZyperOS's
 own) runs on the system's Python 3. It downloads **PortMaster**
@@ -205,8 +285,10 @@ itself from then on. ZyperOS carries one file of PortMaster's,
 `LICENSES/MIT-PortMaster.txt`, on the card's `Licenses/` too), which
 `pm-fix.py` puts into PortMaster 2026.06.23-0015 so an incomplete port.json
 does not keep it from starting. The other files in `res/portmaster/` are
-ZyperOS's own settings for it, which launch.sh puts in PortMaster's folder
-before each port. The Ports shelf's art for its entry
+ZyperOS's own: settings for it, which launch.sh puts in PortMaster's folder
+before each port, and `stardew-light/`, a patch for Stardew Valley's port that
+the port's own MonoGame loads from ZyperOS's folder (MIT, with nothing of the
+game, the port, MonoGame or Harmony in it). The Ports shelf's art for its entry
 (`cover-light.png`, `cover-dark.png` and `icon.png` in the card's
 `portmaster` folder) is ZyperOS's own system art
 (`design/systems/original/utility`), with no part of PortMaster's logo or
@@ -249,6 +331,11 @@ any brand's art, under ZyperOS's own license.
   Regular and Bold subsets of Noto Sans KR variable font v2.002 by Adobe
   (https://github.com/notofonts/noto-cjk), SIL Open Font License 1.1. The
   full license in `design/fonts/OFL-NotoSansKR.txt` ships in `Licenses/`.
+- `design/fonts/ru-menu.ttf` and `design/fonts/ru-title.ttf` - **ZyperOS Russian UI**,
+  Regular and SemiBold subsets of Inter variable font v4.1 by The Inter
+  Project Authors (https://github.com/rsms/inter), SIL Open Font
+  License 1.1. The full license in `design/fonts/OFL-Inter.txt` ships in
+  `Licenses/`.
 - `design/fonts/hand.ttf` - **Caveat** SemiBold, by Impallari Type and The
   Caveat Project Authors (https://github.com/googlefonts/caveat), from
   Google Fonts (google/fonts at 82823f5, `ofl/caveat/Caveat[wght].ttf`),
@@ -267,6 +354,22 @@ any brand's art, under ZyperOS's own license.
   Menu music plays what the card's `Menu Music` folder holds, and ZyperOS's
   own tracks below with it (MENU > Menu Music > ZyperOS Tracks), or alone
   while it holds none.
+- `sdk/src/third_party/stb_image.h` - **stb_image** 2.30, an image decoder
+  by Sean Barrett and its contributors (https://github.com/nothings/stb at
+  d14d46f, unchanged), public domain or MIT, at the end of the file and in
+  `sdk/src/third_party/stb_image-LICENSE.txt`. It is compiled into
+  `libzyper.so.1`, the library apps are written against (`sdk/`, itself under
+  the MIT license), with its PNG, JPEG and BMP readers alone
+  (`sdk/src/decode.c`), for the pictures an app opens.
+- `apps/files/src/third_party/miniz.c` and `miniz.h` - **miniz** 3.1.2, a
+  zip reader and an inflater by Rich Geldreich and its contributors, in its
+  one-file form from the project's own release
+  (https://github.com/richgel999/miniz/releases/download/3.1.2/miniz-3.1.2.zip,
+  unchanged), under the MIT license, in
+  `apps/files/licenses/miniz-LICENSE.txt`. It is compiled into Files, the
+  file manager from the store (`apps/files/`, itself under the MIT license),
+  with its zip reader alone (`apps/files/src/zip.c`), for the zip files
+  Files looks into and unpacks.
 - `res/ssl/cacert.pem`, shipped as `ZyperOS/cacert.pem` - **Mozilla's root
   certificates**, in the form the curl project publishes
   (https://curl.se/ca/cacert.pem), under the Mozilla Public License 2.0.
@@ -323,6 +426,77 @@ as `Licenses/menu-music-CC-BY-4.0.txt`
   CC-BY 4.0, https://opengameart.org/users/moroboshi69. From the MP3 on
   that page; made in Logic Pro.
 
+## Starter games (`res/starter/`, on a new card as `Roms/`)
+
+A new card comes with 14 free games, each on its console's shelf, so there is
+something to play at the first start. Each is its author's work under the
+license named, except where its entry says otherwise, taken from the page
+linked, which has its source code, and is not relicensed by this repository's
+license. They are plain files on the card: Delete Game, or MENU > System >
+Storage > Free Games, takes them off. `res/starter/games.txt` records, for
+each, the exact file (its size and SHA-256), its author, its license and its
+page; a game's Details says who made it, and its License row opens its notice
+(`res/starter/licenses/`, on the card as `Licenses/Free Games/`), which has
+the license's whole text and, for the GPL and the MPL, where the source of
+this exact version is. A card that already runs ZyperOS never gets them, and a
+System Update adds none.
+
+Their clips (the `video` lines) are recordings of each game, under its
+license, with no sound. Their covers (`res/starter/covers/`) are made from each game's own art: its
+author's logo or box art for Skyland and Rhythm Land, its title
+picture for Freedoom, and for the others its title, sprites and screens, put
+together as a cover. Each cover is under its game's license, with the changes
+made here: GunTneR's and µCity's are CC BY-SA 4.0, and Tobu Tobu Girl
+Deluxe's art is CC BY 4.0.
+
+- **Skyland** (Game Boy Advance) by **Evan Bowman**, MPL 2.0,
+  <https://evanbowman.itch.io/skyland>, source at
+  <https://github.com/evanbowman/skyland-beta>. On new cards with the author's
+  permission. Its title song goes out inside the game only.
+- **Annalog** (NES) by **Matthew D. Steele** (mdsteele), GPL 3.0,
+  <https://github.com/mdsteele/annalog>.
+- **GunTneR** (NES) by **Langel Bookbinder** (LoBlast), CC BY-SA 4.0,
+  <https://github.com/langel/guntner>.
+- **Super Tilt Bro.** (NES) by **sgadrat**, WTFPL,
+  <https://github.com/sgadrat/super-tilt-bro>. Its characters and music are by
+  others too: Sinbad by Zi Ye (CC BY-SA 3.0), Kiki by Tyson Tan (GPL or CC
+  BY-SA), Pepper by David Revoy (CC BY 4.0), VGSage from VideoGameSage and
+  Sunny by Matt Hughson, from Super Sunny World (no license named for these
+  two); music by Tuï and Kilirane (CC BY), Fusolis by Liam Zaffora-Reeder,
+  LemonyBard (CC BY 4.0), A Sagely Concerto by Liam Zaffora-Reeder (no license
+  named), and I Like Jump Rope and Perihelium by Ozzed, <https://ozzed.net>
+  (CC BY-SA 3.0). The author on passing the game on: "There is absolutely no
+  issue redistributing the game." (<https://itch.io/post/11601778>).
+- **Witch n' Wiz** (NES) by **Matt Hughson**, MIT,
+  <https://github.com/mhughson/mbh-A53-witchnwiz>. The edition made for the
+  2020/21 NESdev competition, not the full game sold since. Its art is by Kenneth Fejer
+  and Haller Zoltan, its music and sound effects by Tuï, and its mapper code by
+  Norill, as the game's own credits say.
+- **Fetch** (Super Nintendo) by **Tarik Caramanico**, GPL 3.0,
+  <https://github.com/tarikbc/ZyperOS/tree/main/games/fetch>. Its song is "Bop
+  It Like You Mean It" by Sean B. Moore (moroboshi69), CC BY 4.0
+  (<https://creativecommons.org/licenses/by/4.0/>),
+  <https://opengameart.org/content/bop-it-like-you-mean-it>, converted to the
+  console's sound format at 24 kHz and played softer at night. Made with
+  PVSnesLib by alekmaul (zlib and MIT), <https://github.com/alekmaul/pvsneslib>.
+- **Dragon's Castle** (Genesis) by **Sik**, zlib,
+  <https://github.com/sikthehedgehog/dragon>.
+- **Miniplanets** (Genesis) by **Sik**, zlib,
+  <https://github.com/sikthehedgehog/miniplanets>.
+- **Tobu Tobu Girl Deluxe** (Game Boy Color) by **Simon Larsen**, MIT (code) and CC BY 4.0 (art and music),
+  <https://github.com/SimonLarsen/tobutobugirl-dx>.
+- **µCity** (Game Boy Color) by **SkyLyrac**, GPL 3.0 (code) and CC BY-SA 4.0 (art and music),
+  <https://codeberg.org/SkyLyrac/ucity>.
+- **Big2Small** (Game Boy) by **Matthew D. Steele** (mdsteele), GPL 3.0,
+  <https://github.com/mdsteele/big2small>.
+- **Libbet and the Magic Floor** (Game Boy) by **Damian Yerrick**, zlib,
+  <https://github.com/pinobatch/libbet>. A port of Martin Korth's Magic Floor,
+  <https://problemkaputt.de/magicflr.htm>.
+- **Rhythm Land** (Game Boy) by **Sinusoid Studios**, MIT, with GPL 3.0 parts,
+  <https://github.com/sinusoid-studios/rhythm-land>.
+- **Freedoom: Phase 1** (Doom) by **the Freedoom project**, the Freedoom license (BSD 3-Clause),
+  <https://github.com/freedoom/freedoom>.
+
 ## Sync's engine
 
 - **Syncthing** 2.2.0 (MPL-2.0), https://syncthing.net: MENU > Connections >
@@ -342,6 +516,20 @@ as `Licenses/menu-music-CC-BY-4.0.txt`
   carries its source, those crates' and their license texts. ZyperOS is not
   made, checked or supported by Nord Security; NordVPN and Meshnet are its
   names.
+
+## Private Network's Tailscale
+
+- **Tailscale** 1.106.8 (BSD-3-Clause), Copyright (c) 2020 Tailscale Inc &
+  contributors, https://github.com/tailscale/tailscale: MENU > Connections >
+  Private Network joins the player's own Tailscale network with its library
+  tsnet. ZyperOS's own program (`tailnet/`) is built inside its source by
+  plastron (`plastron/buildroot/package/zyper-tailscale`), with the Go
+  modules its `go.sum` names: gVisor, btree, groupcache, go4.org/mem and
+  ethtool (Apache-2.0), wireguard-go, bart, netlink, rtnetlink and socket
+  (MIT), and compress, goupnp, go-json-experiment/json, netipx and Go's own
+  golang.org/x modules (BSD). A release's sources tar carries its source,
+  those modules' and their license texts. ZyperOS is not made, checked or
+  supported by Tailscale Inc.; Tailscale is its registered trademark.
 
 ---
 

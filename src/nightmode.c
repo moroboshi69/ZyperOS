@@ -87,6 +87,31 @@ void night_schedule(const night_cfg *cfg, time_t now, panelgamma_night *out)
 	}
 }
 
+bool night_warm(const night_cfg *n, time_t now)
+{
+	panelgamma_night s;
+
+	night_schedule(n, now, &s);
+	return panelgamma_night_at(&s, (long long)now) > 0;
+}
+
+night_mode night_turned(const night_cfg *n, bool *timed, time_t now)
+{
+	const bool warm = night_warm(n, now), was = *timed;
+	night_cfg hours = *n;
+
+	hours.mode = NIGHT_HOURS;
+	*timed = false;
+	if (n->mode == NIGHT_HOURS) {
+		*timed = true;
+		return warm ? NIGHT_OFF : NIGHT_ON;
+	}
+	if (!was) return n->mode == NIGHT_ON ? NIGHT_OFF : NIGHT_ON;
+	if (n->mode == NIGHT_OFF || !night_warm(&hours, now)) return NIGHT_HOURS;
+	*timed = true;
+	return NIGHT_OFF;
+}
+
 night_migration night_migrate(const char *appearance, bool have_light, int auto_light,
                               bool have_dark, int auto_dark, bool have_night_hours)
 {

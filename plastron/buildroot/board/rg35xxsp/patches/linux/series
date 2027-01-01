@@ -10,6 +10,8 @@
 0010-rg35xx-enable-pwm-backlight.patch
 0040-Revert-usb-musb-Fix-hardware-lockup-on-first-Rx-endp.patch
 0050-exfat-advance-valid_size-to-EOF-for-append-writes.patch
+0051-rndis_host-add-overflow-check-in-rndis_rx_fixup.patch
+0054-watchdog-sunxi-stop-the-watchdog-across-a-system-sleep.patch
 0110-v2_20250226_kikuchan98_drm_panel_add_generic_mipi_panel_driver.patch
 0111-rg35xx-2024-use-panel-mipi-dpi-spi-driver.patch
 0124-battery-name.patch
@@ -27,6 +29,9 @@
 0161-drm-sun4i-gate-the-display-pipeline-across-system-suspend.patch
 0162-pinctrl-sunxi-release-the-lcd0-pads-while-the-panel-is-off.patch
 0163-asoc-sun4i-codec-suspend-the-codec-and-switch-the-amplifier-supply.patch
+0164-drm-sun4i-the-lcd-tcon-gamma-table.patch
+0165-drm-sun4i-the-h616s-third-channel-is-the-cursor-plane.patch
+0166-power-supply-axp20x_battery-a-finished-charge-reads-full-on-the-axp717.patch
 0200-h700-update-opps.patch
 0204-dts-Enable-hdmi-sound.patch
 0210-h616-cpu-opp-mark-480MHz-as-suspend-opp.patch

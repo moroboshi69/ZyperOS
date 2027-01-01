@@ -263,7 +263,7 @@ static long run_out(int ms)
 
 int main(int argc, char **argv)
 {
-	if (argc == 3 && !strcmp(argv[1], "-K")) return standin(argv[2]);
+	if (argc == 3 && !strcmp(argv[1], "-qK")) return standin(argv[2]);
 	if (!realpath(argv[0], g_self)) snprintf(g_self, sizeof g_self, "%s", argv[0]);
 	if (system("rm -rf '" NET_TMP "' && mkdir -p '" NET_TMP "'") != 0) {
 		printf("  could not make " NET_TMP "\n");

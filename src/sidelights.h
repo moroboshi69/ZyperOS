@@ -226,11 +226,15 @@ const char *side_one_name(side_one c, side_one_rest r);
 #define SIDE_LIGHTS_DONE     "done"     /* a File Transfer batch or a Scraper run finished */
 #define SIDE_LIGHTS_CHEER    "cheer"    /* an achievement unlocked */
 /* The FN switch on Lights Off (src/fnswitch.h): every light dark while the
- * switch holds it, but MENU's previews and L2+R2, which are asked for; a
- * state the gauge keeps until told otherwise, so it is said at the start
- * and at each flip. An older gauge leaves both lines alone. */
-#define SIDE_LIGHTS_DARK_ON  "dark on"
-#define SIDE_LIGHTS_DARK_OFF "dark off"
+ * switch holds it, or for good (src/lightsdark.h, which alone says it), but
+ * MENU's previews and L2+R2, which are asked for; a state the gauge keeps
+ * until told otherwise, so it is said at the start and at each change. An
+ * older gauge leaves both lines alone. And there as a file for as long as it
+ * lasts, written before the line is said: a gauge that starts again reads it
+ * (plastron's gauge.c), so it knows what the one before it was told. */
+#define SIDE_LIGHTS_DARK_ON   "dark on"
+#define SIDE_LIGHTS_DARK_OFF  "dark off"
+#define SIDE_LIGHTS_DARK_FILE "/run/gauge-dark"
 
 /* "level volume 12 20" or "level brightness 3 11": the level as it changes,
  * val of max. snprintf's answer. */
@@ -242,6 +246,13 @@ int side_lights_level_line(char *out, size_t cap, bool volume, int val, int max)
  * glances. A gauge that dies between the open and the write raises SIGPIPE,
  * which is caught here rather than ending the caller. */
 bool side_lights_say_to(const char *fifo, const char *line);
+
+/* While a Board Test runs (src/boardtest_screen.c) the lights are its own:
+ * a glance (a level, done, cheer) would light over what the player is asked
+ * about, so say_to sends none and answers false. The two lines that are
+ * states, the FN switch's dark and File Transfer's move, are kept instead,
+ * and the last of each is said as the hold ends. */
+void side_lights_hold(bool on);
 
 /* File Transfer's batches, for SIDE_LIGHTS_DONE: true once, when files were
  * arriving and none has for SIDE_LIGHTS_BATCH_MS. The page sends a batch one

@@ -24,6 +24,7 @@
 #include "diatom_port.h"
 #include "port_clock.h"
 #include "port_power.h"
+#include "ovplace.h"
 
 #define WINDOW_W 960
 #define WINDOW_H 720
@@ -134,6 +135,10 @@ static uint64_t tclock_pick(uint64_t k, long most)
  * the opening and 0 to DEVICE late */
 static bool     g_vaudio;
 static size_t   g_vq;
+/* Optional recording of the test device as heard, including underruns.
+ * Keep the normal test clock counter-only. */
+static FILE    *g_played;
+static int16_t  g_play_buf[AUDIO_BUFFER_FRAMES * 2];
 static uint64_t g_vq_open, g_vq_periods;
 
 static void vaudio_play(void)
@@ -148,6 +153,14 @@ static void vaudio_play(void)
 		                    tclock_pick(k, g_tclock_dev_late);
 
 		if (at > now) break;
+		if (g_played) {
+			size_t take = g_vq < AUDIO_PERIOD_FRAMES ? g_vq : AUDIO_PERIOD_FRAMES;
+
+			memset(g_play_buf + 2 * take, 0, (AUDIO_PERIOD_FRAMES - take) * AUDIO_FRAME_BYTES);
+			if (fwrite(g_play_buf, AUDIO_FRAME_BYTES, AUDIO_PERIOD_FRAMES, g_played) != AUDIO_PERIOD_FRAMES)
+				diatom_port_log(DIATOM_LOG_ERROR, "audio: writing test playback failed");
+			memmove(g_play_buf, g_play_buf + 2 * take, (g_vq - take) * AUDIO_FRAME_BYTES);
+		}
 		g_vq = g_vq > AUDIO_PERIOD_FRAMES ? g_vq - AUDIO_PERIOD_FRAMES : 0;
 		g_vq_periods = k;
 	}
@@ -256,6 +269,12 @@ static bool audio_open(const char *name)
 	if (g_audio) { SDL_CloseAudioDevice(g_audio); g_audio = 0; }
 	if (tclock_on()) {
 		/* The test clock's own device, empty, and nothing of SDL's */
+		const char *path = getenv("DIATOM_TEST_PLAYED");
+
+		if (!g_played && path && *path && !(g_played = fopen(path, "wb"))) {
+			diatom_port_log(DIATOM_LOG_ERROR, "audio: opening test playback failed");
+			return false;
+		}
 		g_vaudio = true;
 		g_vq = 0;
 		g_vq_open = __atomic_load_n(&g_tclock_us, __ATOMIC_RELAXED);
@@ -460,6 +479,8 @@ bool diatom_port_init(diatom_port_caps *out)
 
 void diatom_port_shutdown(void)
 {
+	if (g_played && fclose(g_played)) diatom_port_log(DIATOM_LOG_ERROR, "audio: closing test playback failed");
+	g_played = NULL;
 	if (g_audio)    SDL_CloseAudioDevice(g_audio);
 	if (g_texture)  SDL_DestroyTexture(g_texture);
 	if (g_renderer) SDL_DestroyRenderer(g_renderer);
@@ -517,6 +538,7 @@ void diatom_port_overlay(const uint8_t *bgra, int w, int h, unsigned ms)
 	if (g_ov_tex) { SDL_DestroyTexture(g_ov_tex); g_ov_tex = NULL; }
 	g_ov = NULL;
 	g_ov_until = 0;
+	g_ov_controls = false;
 	if (!bgra || ms == 0 || w <= 0 || h <= 0) return;
 
 	SDL_GetRendererOutputSize(g_renderer, &sw, &sh);
@@ -535,6 +557,16 @@ void diatom_port_overlay(const uint8_t *bgra, int w, int h, unsigned ms)
 	g_ov_w = w;
 	g_ov_h = h;
 	g_ov_until = diatom_port_now_us() + (uint64_t)ms * 1000ull;
+}
+
+void diatom_port_controls(const uint8_t *bgra, int x, int y, int w, int h)
+{
+	if (!bgra && !g_ov_controls) return;
+	if (!bgra || !g_ov_controls) printf("desktop: a clip's controls %s\n", bgra ? "on" : "off");   /* test/clips.py */
+	diatom_port_overlay(bgra, w, h, OV_STAYS);
+	g_ov_controls = bgra != NULL;
+	g_ov_x = x;
+	g_ov_y = y;
 }
 
 /* The Border (diatom_port_border): a texture made once a call, from a copy
@@ -571,8 +603,8 @@ static void draw_overlay(void)
 	SDL_GetRendererOutputSize(g_renderer, &sw, &sh);
 	r.w = g_ov_w;
 	r.h = g_ov_h;
-	r.x = (sw - g_ov_w) / 2;
-	r.y = sh - g_ov_h - sh / 24;
+	r.x = ov_place_x(sw, g_ov_w);
+	r.y = ov_place_y(sw / 1024.0f, false);      /* no level bar here to stand under */
 	SDL_RenderCopy(g_renderer, g_ov_tex, NULL, &r);
 }
 
@@ -599,6 +631,7 @@ void diatom_port_strength(int percent) { (void)percent; }
  * the N-th as a refresh missed with the frame ready, as a shader on a capped
  * GPU makes them on the Pixel 2 (src/flipwatch.h). */
 static unsigned g_presents, g_refreshes_missed;
+static bool     g_on_glass;     /* presented since the last present_stop */
 
 unsigned diatom_port_refreshes_missed(void) { return g_refreshes_missed; }
 
@@ -613,6 +646,16 @@ static void count_missed(void)
 	}
 	if (after >= 0 && ++g_presents > (unsigned long)after) g_refreshes_missed++;
 }
+
+/* A buffer kept here and the host's exchanged, as a handheld's port does, so
+ * what the host does with a frame it gave away is the same in a check. The
+ * one given back is filled with 0xA5 under DIATOM_TEST_SWAP=1: read as a
+ * frame, it shows (test/frameswap.py); so is the one taken last, once other
+ * pixels are presented or the presents stop, when a handheld's port may have
+ * written the next frame over it or let it go. */
+static void  *g_swap_kept;
+static size_t g_swap_cap;
+static bool   g_swap_test;
 
 void diatom_port_present(const void *src, int w, int h, size_t pitch,
                          diatom_pixfmt fmt, diatom_rect dst,
@@ -643,6 +686,26 @@ void diatom_port_present(const void *src, int w, int h, size_t pitch,
 	draw_overlay();
 	deskfb_frame();
 	SDL_RenderPresent(g_renderer);
+	g_on_glass = true;
+	if (src && g_swap_test && g_swap_kept) memset(g_swap_kept, 0xA5, g_swap_cap);
+}
+
+const void *diatom_port_present_swap(void **pixels, size_t *cap, int w, int h, size_t pitch,
+                                     diatom_pixfmt fmt, diatom_rect dst, diatom_filter filter)
+{
+	void *const took = *pixels;
+	const size_t took_cap = *cap;
+	const char *e = getenv("DIATOM_TEST_SWAP");
+
+	g_swap_test = e && *e == '1';
+
+	diatom_port_present(took, w, h, pitch, fmt, dst, filter);
+	*pixels = g_swap_kept;
+	*cap = g_swap_cap;
+	g_swap_kept = took;
+	g_swap_cap = took_cap;
+	if (g_swap_test && *pixels) memset(*pixels, 0xA5, *cap);
+	return took;
 }
 
 /* DIATOM_AUDIO_LOG=path, for a test: each write the game's sound makes, a
@@ -714,6 +777,7 @@ size_t diatom_port_audio_write(const int16_t *frames, size_t n)
 		room = g_vq >= AUDIO_BUFFER_FRAMES ? 0 : AUDIO_BUFFER_FRAMES - g_vq;
 		if (n > room) n = room;
 		if (!n) return 0;
+		if (g_played) memcpy(g_play_buf + 2 * g_vq, frames, n * AUDIO_FRAME_BYTES);
 		g_vq += n;
 		audio_log(frames, n);
 		return n;
@@ -728,6 +792,24 @@ size_t diatom_port_audio_write(const int16_t *frames, size_t n)
 	SDL_QueueAudio(g_audio, frames, (Uint32)(n * AUDIO_FRAME_BYTES));
 	audio_log(frames, n);
 	return n;
+}
+
+void diatom_port_audio_discard(void)
+{
+	if (g_vaudio) { vaudio_play(); g_vq = 0; }
+	else if (g_audio) SDL_ClearQueuedAudio(g_audio);
+}
+
+/* The game's alone, here */
+bool diatom_port_audio_boost(int db) { (void)db; return false; }
+
+bool diatom_port_audio_aside(const int16_t *mono, size_t n, float left, float right)
+{
+	(void)mono;
+	(void)n;
+	(void)left;
+	(void)right;
+	return false;
 }
 
 size_t diatom_port_audio_queued(void)
@@ -783,6 +865,14 @@ static const struct { SDL_Scancode key; int btn; } keymap[] = {
  * diatom_port_input_sticks_pushed); a script's sticks have no dead middle
  * of their own, so a 0 is a stick at rest and anything else a push.
  *
+ * `slow=400` at a step (`604:select+l2+slow=400`) has the turn that begins
+ * with that poll take 400 ms longer on the test clock, as one does whose work
+ * is much on a slow handheld.
+ *
+ * `u.` before a button or a stick (`700:u.a+u.lx=30000`) has it on a pad
+ * plugged in beside the handheld's own (diatom_port_usb), there from the
+ * script's first step on.
+ *
  * A poll is a frame: the core polls once in each. OR'd with the keyboard,
  * so a script and a person can share a window. Read once, at the first poll.
  *
@@ -791,13 +881,16 @@ static const struct { SDL_Scancode key; int btn; } keymap[] = {
  * test that has something to say while they are held. On the test clock a
  * hundred polls go by in a tenth of a second or less, so a line sent "at" a
  * poll with no wait there lands anywhere. */
-static struct { long at; uint32_t held, tap; int16_t lx, ly, rx, ry; } g_script[64];
+static struct { long at, slow; uint32_t held, tap; int16_t lx, ly, rx, ry; diatom_usb usb; } g_script[64];
 static int  g_script_n = -1;
 static long g_polls;
 static long g_wait_at;               /* DIATOM_INPUT_SCRIPT_WAIT's poll, 0 none or over */
 static const char *g_wait_for;
 static bool g_script_stick;          /* the script moves a left stick */
+static bool g_script_usb;            /* and has a pad plugged in */
+static diatom_usb g_usb;             /* which holds this at this poll */
 static int16_t g_lx, g_ly, g_rx, g_ry; /* where it has them at this poll */
+static long g_script_slow;           /* the ms this poll's turn takes longer */
 
 static void script_load(void)
 {
@@ -820,13 +913,29 @@ static void script_load(void)
 	     step = strtok_r(NULL, ";", &save)) {
 		char *colon = strchr(step, ':'), *b, *bs = NULL;
 		uint32_t held = 0, tap = 0;
-		long lx = 0, ly = 0, rx = 0, ry = 0;
+		diatom_usb usb = { 0 };
+		long lx = 0, ly = 0, rx = 0, ry = 0, slow = 0;
 		int k;
 
 		if (!colon) continue;
 		*colon = '\0';
 		for (b = strtok_r(colon + 1, "+", &bs); b; b = strtok_r(NULL, "+", &bs)) {
 			const bool t = *b == '~';
+
+			if (!strncmp(b, "slow=", 5)) {
+				slow = strtol(b + 5, NULL, 10);
+				continue;
+			}
+			if (!strncmp(b, "u.", 2)) {
+				static const char *const sticks[4] = { "lx=", "ly=", "rx=", "ry=" };
+
+				g_script_usb = true;
+				for (k = 0; k < 4; k++)
+					if (!strncmp(b + 2, sticks[k], 3)) usb.axes[k] = (int16_t)strtol(b + 5, NULL, 10);
+				for (k = 0; k < DIATOM_BTN_COUNT; k++)
+					if (!strcmp(b + 2, names[k])) usb.held |= DIATOM_BIT(k);
+				continue;
+			}
 
 			if (!strncmp(b, "lx=", 3) || !strncmp(b, "ly=", 3) ||
 			    !strncmp(b, "rx=", 3) || !strncmp(b, "ry=", 3)) {
@@ -839,8 +948,10 @@ static void script_load(void)
 				if (!strcmp(b + t, names[k])) *(t ? &tap : &held) |= DIATOM_BIT(k);
 		}
 		g_script[g_script_n].at = strtol(step, NULL, 10);
+		g_script[g_script_n].slow = slow > 0 ? slow : 0;
 		g_script[g_script_n].held = held;
 		g_script[g_script_n].tap = tap;
+		g_script[g_script_n].usb = usb;
 		g_script[g_script_n].lx = (int16_t)(lx > 0x7fff ? 0x7fff : lx < -0x7fff ? -0x7fff : lx);
 		g_script[g_script_n].ly = (int16_t)(ly > 0x7fff ? 0x7fff : ly < -0x7fff ? -0x7fff : ly);
 		g_script[g_script_n].rx = (int16_t)(rx > 0x7fff ? 0x7fff : rx < -0x7fff ? -0x7fff : rx);
@@ -854,6 +965,7 @@ static void script_load(void)
 static uint32_t script_held(uint32_t *tap)
 {
 	uint32_t held = 0;
+	const uint32_t usb_was = g_usb.held;
 	int i;
 
 	if (g_script_n < 0) script_load();
@@ -863,17 +975,25 @@ static uint32_t script_held(uint32_t *tap)
 	}
 	g_polls++;
 	*tap = 0;
+	g_script_slow = 0;
 	g_lx = g_ly = g_rx = g_ry = 0;
+	memset(&g_usb, 0, sizeof g_usb);
 	for (i = 0; i < g_script_n && g_script[i].at <= g_polls; i++) {
 		held = g_script[i].held;
 		*tap = g_script[i].at == g_polls ? g_script[i].tap : 0;
+		g_script_slow = g_script[i].at == g_polls ? g_script[i].slow : 0;
 		g_lx = g_script[i].lx;
 		g_ly = g_script[i].ly;
 		g_rx = g_script[i].rx;
 		g_ry = g_script[i].ry;
+		g_usb = g_script[i].usb;
 	}
+	g_usb.pressed = g_usb.held & ~usb_was;
 	return held;
 }
+
+/* The launcher's desk mode's buttons (DIATOM_DESKFB), as the last poll read them */
+static uint32_t g_fb_read;
 
 void diatom_port_input_poll(void)
 {
@@ -896,13 +1016,23 @@ void diatom_port_input_poll(void)
 	for (i = 0; i < sizeof keymap / sizeof keymap[0]; i++)
 		if (keys[keymap[i].key]) s |= DIATOM_BIT(keymap[i].btn);
 
-	g_buttons = s | script_held(&tap) |
-	            (g_fb ? __atomic_load_n(&g_fb->buttons, __ATOMIC_ACQUIRE) : 0);
+	if (g_fb) g_fb_read = __atomic_load_n(&g_fb->buttons, __ATOMIC_ACQUIRE);
+	g_buttons = s | script_held(&tap) | g_fb_read;
 	g_pressed = (g_buttons & ~before) | down | tap;
+	if (g_fb) __atomic_store_n(&g_fb->read, g_buttons, __ATOMIC_RELEASE);
+	if (g_script_slow) diatom_test_clock_spend((uint64_t)g_script_slow * 1000);
 }
 
 uint32_t diatom_port_input_state(void) { return g_buttons; }
 uint32_t diatom_port_input_pressed(void) { return g_pressed; }
+uint64_t diatom_port_input_menu_up(void) { return 0; }   /* no kernel's times here */
+
+/* The script's pad, which nothing here can plug in (test/usb2.py) */
+bool diatom_port_usb(diatom_usb *u)
+{
+	*u = g_usb;
+	return g_script_usb;
+}
 
 /* The desktop's keys have no volume key of their own to make brightness
  * under MENU: nothing here reads MENU, so nothing to keep */
@@ -1018,6 +1148,37 @@ uint64_t diatom_port_now_us(void)
 	                          SDL_GetPerformanceFrequency());
 }
 
+/* The desk's buttons are not as the last poll read them */
+static bool deskfb_changed(void)
+{
+	return g_fb && __atomic_load_n(&g_fb->buttons, __ATOMIC_SEQ_CST) != g_fb_read;
+}
+
+bool diatom_port_input_wait(double us)
+{
+	const uint64_t until = diatom_port_now_us() + (us > 0 ? (uint64_t)us : 0);
+	bool said;
+
+	/* On the test clock nothing presses a key but the script, at a poll */
+	if (tclock_on()) {
+		if (us > 0) diatom_port_sleep_us(us);
+		return false;
+	}
+	if (g_fb) __atomic_add_fetch(&g_fb->waits, 1, __ATOMIC_SEQ_CST);
+	for (;;) {
+		const uint64_t now = diatom_port_now_us();
+
+		SDL_PumpEvents();
+		said = SDL_HasEvent(SDL_KEYDOWN) || SDL_HasEvent(SDL_KEYUP) || deskfb_changed();
+		if (said || now >= until) break;
+		diatom_nanosleep_us(until - now < 1000 ? (double)(until - now) : 1000);
+	}
+	/* The wait is over, and then one look more: a button changed while
+	 * `waits` was odd is never the next frame's */
+	if (g_fb) __atomic_add_fetch(&g_fb->waits, 1, __ATOMIC_SEQ_CST);
+	return said || deskfb_changed();
+}
+
 void diatom_port_sleep_us(double us)
 {
 	static uint64_t sleeps;
@@ -1072,6 +1233,15 @@ void diatom_port_hud(bool on, double fps, double speed)
 		       (unsigned long long)diatom_port_now_us(), fps, speed);
 }
 void diatom_port_hud_style(const diatom_hud_words *w) { (void)w; }
+void diatom_port_say(const char *text)
+{
+	static char was[96];
+
+	if (!strcmp(was, text ? text : "")) return;
+	snprintf(was, sizeof was, "%s", text ? text : "");
+	printf("desktop: the line says \"%s\"\n", was);
+	fflush(stdout);
+}
 /* Nothing here is drawn at the launcher's scale: no level bar, no
  * On-Screen Stats, and a notice at its own pixels */
 void diatom_port_panel(int lit_h_um) { (void)lit_h_um; }
@@ -1107,12 +1277,64 @@ void diatom_port_home_hold(bool on, unsigned ms, unsigned at)
 	fflush(stdout);
 }
 
+/* ...and a recording's pill */
+void diatom_port_rec(bool on, const uint8_t *bgra, int w, int h)
+{
+	static int log = -1;
+
+	(void)bgra;
+	if (log < 0) log = getenv("DIATOM_HOLD_LOG") != NULL;
+	if (!log) return;
+	if (on) printf("diatom: rec pill on words=%dx%d\n", w, h);
+	else printf("diatom: rec pill off\n");
+	fflush(stdout);
+}
+
+void diatom_port_rec_again(void)
+{
+	if (!getenv("DIATOM_HOLD_LOG")) return;
+	printf("diatom: rec pill again\n");
+	fflush(stdout);
+}
+
+void diatom_port_rec_at(uint32_t ms)
+{
+	if (!getenv("DIATOM_HOLD_LOG")) return;
+	printf("diatom: rec pill at=%u\n", (unsigned)ms);
+	fflush(stdout);
+}
+
+void diatom_port_rec_beside(uint32_t ms)
+{
+	if (!getenv("DIATOM_HOLD_LOG")) return;
+	printf("diatom: rec pill beside the frame at=%u\n", (unsigned)ms);
+	fflush(stdout);
+}
+
+void diatom_port_rec_share(int share, int motion)
+{
+	(void)motion;
+	if (!getenv("DIATOM_HOLD_LOG")) return;
+	printf("diatom: rec pill share=%d\n", share);
+	fflush(stdout);
+}
+
+/* DIATOM_PILL_REFUSED: a display that takes none, for test/rec.py */
+bool diatom_port_rec_refused(void) { return getenv("DIATOM_PILL_REFUSED") != NULL; }
+
 /* Nothing to drain: this port presents synchronously inside
  * diatom_port_present - SDL_RenderPresent has returned by the time it does,
  * so there is never a flip in flight to wait for. The definition exists
  * because the seam is part of the port interface, and a port that silently
  * lacked it would fail at link time on the day someone needed it. */
-void diatom_port_present_stop(diatom_park park) { (void)park; }
+void diatom_port_present_stop(diatom_park park)
+{
+	(void)park;
+	g_on_glass = false;
+	/* The buffer taken last is no one's to read from here on (g_swap_kept) */
+	if (g_swap_test && g_swap_kept) memset(g_swap_kept, 0xA5, g_swap_cap);
+}
+bool diatom_port_on_glass(void) { return g_on_glass; }
 
 /* No analog stage on a desktop, so there is nothing to hold off. Kept as state
  * so the host half can be exercised without hardware: a port that answers what
@@ -1120,6 +1342,10 @@ void diatom_port_present_stop(diatom_park park) { (void)park; }
 static bool g_muted;
 void diatom_port_mute_set(bool on) { g_muted = on; }
 bool diatom_port_mute_get(void) { return g_muted; }
+/* And no speaker of its own to cut, kept as state for the same reason */
+static bool g_speaker_quiet;
+void diatom_port_speaker_quiet_set(bool on) { g_speaker_quiet = on; }
+bool diatom_port_speaker_quiet_get(void) { return g_speaker_quiet; }
 /* No clocks to hold either. For test/flipwatch.py, the holds are written as
  * "1" or "0" to cpu_hold and gpu_hold in DIATOM_POWER_DIR (below), where
  * the Pixel 2 writes its CPU's and GPU's lowest clocks. */
@@ -1207,6 +1433,7 @@ bool diatom_port_gpu_image_check(const diatom_gpu_images *imgs, int sync_fd, uin
 	return false;
 }
 void      diatom_port_gpu_end(void) {}
+bool      diatom_port_gpu_resize(int max_w, int max_h) { (void)max_w; (void)max_h; return false; }
 uintptr_t diatom_port_gpu_target(void) { return 0; }
 void     *diatom_port_gpu_proc(const char *name) { (void)name; return NULL; }
 void      diatom_port_present_gpu(int w, int h, diatom_rect dst, diatom_filter filter)

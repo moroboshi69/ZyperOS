@@ -7,7 +7,8 @@ CHECKS += check-pmdevice
 #| guesses; `$HOME/.config/.DEVICE`, where PortMaster's GUI reads a system's device, holds PortMaster's
 #| own name for it where its device list (2026.06.23-0015) has a row with that screen and those
 #| sticks, before device_info.txt runs, and none for a handheld its list lacks, a file left by another
-#| put right; an empty, misspelt or other image's word gives the image's own; and os-release after
+#| put right; a pad's database line, where it needs one, comes as it is and then with no CRC, for what
+#| compares the whole GUID (gilrs, Godot, an older SDL); an empty, misspelt or other image's word gives the image's own; and os-release after
 #| plastron's ports post-build has one `OS_NAME="ZyperOS"`, which os-release(5), PortMaster's stable GUI
 #| (`^KEY="VALUE"$`) and its device_info.txt all read as ZyperOS. Host C and bash, no device
 

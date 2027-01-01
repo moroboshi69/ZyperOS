@@ -50,9 +50,7 @@ typedef struct {
 	bool port_kept;
 	/* The address a computer browses to over the cable, "" when unknown */
 	char cable_addr[32];
-	/* MP4 has something to play, so the footer offers SELECT */
-	bool music;
-	/* The image has Flash Drive (Computer Connected's fourth tile), so the
+	/* The image has Flash Drive (a row of the USB cable's list), so the
 	 * USB card says it is a way too */
 	bool drive;
 } eh_state;
@@ -101,7 +99,7 @@ eh_bar eh_wait_bar(const eh_wait *w);
 int eh_way_of_key(char key);
 
 /* Zyper, drawn by whoever owns him (src/main.c), centered on (cx, cy), `h`
- * tall, his shadow under him on Beard */
+ * tall, his shadow under him on Light */
 typedef void (*eh_zyper_fn)(SDL_Renderer *r, float cx, float cy, float h);
 
 /* The empty home under the home's own header and over its ground: while the
@@ -113,6 +111,12 @@ typedef void (*eh_zyper_fn)(SDL_Renderer *r, float cx, float cy, float h);
  * footer's MENU and SELECT. Nothing on this second page moves by itself, so
  * a still home draws nothing until something changes. */
 void eh_draw(SDL_Renderer *r, const eh_state *s, const eh_wait *w, eh_zyper_fn zyper);
+
+/* The same two ways as a page over a card with the free games on it
+ * (src/starter.h): its own heading, and B's word at the foot in place of the
+ * home's MENU and SELECT */
+typedef struct { const char *title, *sub, *back; } eh_head;
+void eh_page_draw(SDL_Renderer *r, const eh_state *s, const eh_head *head, eh_zyper_fn zyper);
 
 /* The cheer when the first games arrive (My pick): over the home as it
  * comes in, faded toward the ground, Zyper hops, a lime check pops and his

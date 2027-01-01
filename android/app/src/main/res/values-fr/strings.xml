@@ -37,6 +37,5 @@
     <string name="missing_permission_to_access_the_usb_device">Absence d\'autorisation d\'accès au périphérique USB</string>
     <string name="the_usb_drive_stopped_responding">La clé USB ne répond plus</string>
     <string name="service_timeout_message">Le processus de rédaction semble s\'être bloqué. Veuillez réessayer.</string>
-    <string name="the_usb_device_content_does_not_match_the_image">Le contenu du périphérique USB ne correspond pas à l\'image</string>
     <string name="worker_null_device_error" comment="Error message displayed when users get a mysterious NullPointerException while starting a new write. The original translation tries to give the user a general idea of the issue without being too technical.">Une tentative d\'écriture a été lancée, mais certaines informations se sont malheureusement perdues en cours de route. Veuillez réessayer.</string>
 </resources>

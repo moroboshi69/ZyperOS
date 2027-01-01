@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* See dec.h. */
 #include "dec.h"
+#include "far.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -61,6 +62,8 @@ struct dec {
 	int              silent;
 	double           len;
 	int              vw, vh;     /* the picture's size, 0 with none */
+	int              vi;         /* silent: the picture's stream... */
+	double           read_to;    /* ...and the second of it that is read */
 };
 
 /* A stream worth watching: a cover carried as a one-frame video does not
@@ -122,7 +125,9 @@ done:
 	return ok;
 }
 
-dec *dec_open(const char *path, double at, double speed, char *err, size_t errn)
+bool (*dec_stop)(void *ctx);
+
+dec *dec_open(const char *path, double at, double speed, int sound, char *err, size_t errn)
 {
 	dec *d = calloc(1, sizeof *d);
 	const AVCodec *codec = NULL;
@@ -131,7 +136,7 @@ dec *dec_open(const char *path, double at, double speed, char *err, size_t errn)
 	d->speed = speed > 0.1 ? speed : 1.0;
 	d->at = at > 0 ? at : 0;
 
-	if (avformat_open_input(&d->fmt, path, NULL, NULL) < 0) {
+	if (far_open(&d->fmt, path, dec_stop, NULL) < 0) {
 		snprintf(err, errn, "cannot open the file");
 		goto fail;
 	}
@@ -139,11 +144,28 @@ dec *dec_open(const char *path, double at, double speed, char *err, size_t errn)
 		snprintf(err, errn, "cannot read the file's streams");
 		goto fail;
 	}
+	far_ready(d->fmt);
 	d->len = d->fmt->duration != AV_NOPTS_VALUE ? d->fmt->duration / (double)AV_TIME_BASE : 0;
 	find_video(d->fmt, &d->vw, &d->vh);
-	d->si = av_find_best_stream(d->fmt, AVMEDIA_TYPE_AUDIO, -1, -1, &codec, 0);
+	/* The one asked for, where it is this file's and can be decoded */
+	d->si = sound >= 0 ? av_find_best_stream(d->fmt, AVMEDIA_TYPE_AUDIO, sound, -1, &codec, 0) : -1;
+	if (d->si < 0 || !codec) d->si = av_find_best_stream(d->fmt, AVMEDIA_TYPE_AUDIO, -1, -1, &codec, 0);
 	if ((d->si < 0 || !codec) && d->vw > 0 && d->len > 0) {
+		unsigned i;
+
 		d->silent = 1;
+		d->vi = find_video(d->fmt, &d->vw, &d->vh);
+		for (i = 0; i < d->fmt->nb_streams; i++)
+			if ((int)i != d->vi) d->fmt->streams[i]->discard = AVDISCARD_ALL;
+		if (!(d->pkt = av_packet_alloc())) { snprintf(err, errn, "no memory"); goto fail; }
+		d->read_to = d->at;
+		if (d->at > 0) {
+			const AVStream *st = d->fmt->streams[d->vi];
+			const double first = st->start_time > 0 ? st->start_time * av_q2d(st->time_base) : 0;
+
+			/* Seek in stream time, then count from zero in still_there. */
+			av_seek_frame(d->fmt, -1, (int64_t)((d->at + first) * AV_TIME_BASE), AVSEEK_FLAG_BACKWARD);
+		}
 		return d;
 	}
 	if (d->si < 0 || !codec) { snprintf(err, errn, "no audio in the file"); goto fail; }
@@ -183,6 +205,16 @@ fail:
 	return NULL;
 }
 
+/* A read that failed: the file's end, or the card's word that it gives no
+ * more. Not the same: both ended the song before, so a bad place on the card
+ * in the middle of a book was the book's end, and the book was marked
+ * finished. Demuxers say the end for both; the input keeps which it was. */
+static void read_ended(dec *d, int r)
+{
+	if (r != AVERROR_EOF) d->read_err = r;
+	else if (d->fmt->pb && d->fmt->pb->error) d->read_err = d->fmt->pb->error;
+}
+
 /* Push one decoded frame into the graph, or the end of the file. Returns 1 if
  * the graph was fed, 0 at the end, <0 on an error. */
 static int feed(dec *d)
@@ -215,13 +247,9 @@ static int feed(dec *d)
 		/* The decoder wants a packet. */
 		r = av_read_frame(d->fmt, d->pkt);
 		if (r < 0) {
-			/* The file's end, or a read the card refused: not the same.
-			 * Both ended the song before, so a bad place on the card in
-			 * the middle of a book was the book's end, and the book was
-			 * marked finished. What is decoded plays out either way, and
-			 * dec_read then says which it was. */
-			if (r != AVERROR_EOF) d->read_err = r;
-			else if (d->fmt->pb && d->fmt->pb->error) d->read_err = d->fmt->pb->error;
+			/* What is decoded plays out either way, and dec_read then
+			 * says which it was */
+			read_ended(d, r);
 			avcodec_send_packet(d->cc, NULL);      /* flush, then drain above */
 			continue;
 		}
@@ -229,6 +257,38 @@ static int feed(dec *d)
 			avcodec_send_packet(d->cc, d->pkt);   /* a bad packet is skipped */
 		av_packet_unref(d->pkt);
 	}
+}
+
+/* A silent file is there as far as `to`: its picture's packets are read as
+ * its silence is given, and thrown away (vid.c reads the same ones for the
+ * picture). By its length alone it played on to its end, and was watched,
+ * with the card out. */
+static bool still_there(dec *d, double to)
+{
+	const AVStream *st = d->fmt->streams[d->vi];
+	const double first = st->start_time != AV_NOPTS_VALUE ? st->start_time * av_q2d(st->time_base) : 0;
+	const double rate = av_q2d(st->avg_frame_rate.num > 0 && st->avg_frame_rate.den > 0 ? st->avg_frame_rate
+	                           : (AVRational){ 25, 1 });
+
+	while (!d->read_err && !d->fed_eof && d->read_to < to) {
+		const int r = av_read_frame(d->fmt, d->pkt);
+
+		if (r < 0) {
+			read_ended(d, r);
+			d->fed_eof = 1;
+			break;
+		}
+		if (d->pkt->stream_index == d->vi) {
+			const int64_t ts = d->pkt->pts != AV_NOPTS_VALUE ? d->pkt->pts : d->pkt->dts;
+
+			/* By the frame, as vid.c, where packets say no time: a
+			 * read never takes the whole file for its one share */
+			if (ts == AV_NOPTS_VALUE) d->read_to += 1 / rate;
+			else d->read_to = FFMAX(d->read_to, ts * av_q2d(st->time_base) - first);
+		}
+		av_packet_unref(d->pkt);
+	}
+	return !d->read_err;
 }
 
 int dec_read(dec *d, int16_t *buf, int max)
@@ -240,6 +300,7 @@ int dec_read(dec *d, int16_t *buf, int max)
 		int64_t n = left > 0 ? (int64_t)(left * DEC_RATE / d->speed) : 0;
 
 		got = n < max ? (int)n : max;
+		if (!still_there(d, dec_pos(d) + (double)got * d->speed / DEC_RATE)) return -1;
 		memset(buf, 0, (size_t)got * DEC_CHANNELS * sizeof *buf);
 		d->given += got;
 		if (got > 0) d->ever = 1;
@@ -291,6 +352,8 @@ bool dec_gave(const dec *d)
 {
 	return d->ever != 0;
 }
+
+int dec_sound(const dec *d) { return d && !d->silent ? d->si : -1; }
 
 double dec_pos(const dec *d)
 {
@@ -351,6 +414,6 @@ void dec_close(dec *d)
 	av_packet_free(&d->pkt);
 	avfilter_graph_free(&d->g);
 	avcodec_free_context(&d->cc);
-	avformat_close_input(&d->fmt);
+	far_close(&d->fmt);
 	free(d);
 }

@@ -16,12 +16,13 @@ LAUNCHER = ("src/main.c", "src/about_screen.c", "src/aout_route.c", "src/bgm_scr
             "src/gameinfo_screen.c", "src/gamern_screen.c", "src/ingame_screen.c",
             "src/launch_screen.c", "src/lights_screen.c", "src/media_screen.c",
             "src/menu_panel.c", "src/menu_runner.c", "src/mp4_screen.c", "src/music_screen.c", "src/musicdl.c",
+            "src/mpage.c", "src/video_screen.c", "src/video_player.c", "src/vidstate.c", "src/vidsubs.c",
             "src/nowplaying_looks.c", "src/nowplaying_screen.c", "src/place.c", "src/player2_screen.c", "src/link_screen.c",
-            "src/portload.c", "src/loadstate.c", "src/powerscreens.c", "src/raqueue.c", "src/saver_screen.c",
+            "src/portload.c", "src/loadstate.c", "src/powerscreens.c", "src/raqueue.c", "src/saver_screen.c", "src/putdown_home.c", "src/putdown_page.c",
             "src/scraper_screen.c", "src/search_page.c", "src/search_screen.c", "src/shelf_draw.c",
             "src/shelf_keys.c", "src/shelfbuild.c", "src/shots.c", "src/signin_screen.c",
             "src/stats_screen.c", "src/storage_screen.c", "src/mesh_screen.c", "src/sync_screen.c", "src/sysmenu_screen.c",
-            "src/tour_screen.c", "src/update_screen.c", "src/usb_mode_screen.c", "src/usbdrive_screen.c",
+            "src/tour_screen.c", "src/update_screen.c", "src/usb_mode_screen.c", "src/usbcable_screen.c", "src/usbdrive_screen.c",
             "src/xfer_screen.c", "src/zyperdraw.c")
 source = "\n".join(Path(p).read_text() for p in LAUNCHER)
 source = re.sub(r'/\*.*?\*/|//[^\n]*', '', source, flags=re.S)
@@ -54,10 +55,11 @@ def function(name):
                 return raw[match.start():token.end()]
     raise AssertionError(f"unclosed function: {name}")
 
-# The planned source guard holds coverage of all 23 sites. The C harness below
+# Count each message where it is displayed. The C harness below
 # then executes the actual loop, with the real timer, motion and snapshots.
 sites = {
-    "wifi_key": (0, 3), "ra_signin_screen": (2, 0), "ss_signin_screen": (2, 0),
+    # Turning on and connecting are the toast's (src/hometoast.c)
+    "wifi_key": (0, 2), "ra_signin_screen": (2, 0), "ss_signin_screen": (2, 0),
     # File Transfer's session (main.c, xs_*): could not start and the hotspot's could
     # not start (xs_open), the hotspot stopped (xs_stop), and closed for a game
     # (xs_before_game)
@@ -65,22 +67,31 @@ sites = {
     # MENU > Scraper's page: A with no network, and A with too little room
     "scp_page": (0, 2), "album_art": (1, 0),
     # A port whose brought files are gone (your PICO-8's, src/pico8.h) and a
-    # port that could not start; Splore with no network joined; a second
+    # port that could not start or restore. A failed audio handoff has its
+    # own helper. Splore with no network joined. A second
     # card's game that is no plain file there (src/card2lib.h), a game whose
     # own file is empty or cut short (src/gamefile.h), a zip packed with a
     # method Diatom cannot read, a game's firmware fixed by itself, the
     # original kept (src/biosfile.h), a disc whose firmware is missing or the
-    # wrong size, and a core that would not load (src/startfail.h); launch_on
+    # wrong size, a core that would not load (src/startfail.h), and a Java game
+    # that ended itself (S_LAUNCH_ENDED); launch_on
     # is launch's body, launch the game's own core around it, and
     # launch_on_run is what launch_on runs inside the game's span
     # (src/latework.h)
-    "launch_port_core": (0, 2), "splore_open": (0, 1), "launch_on_run": (0, 6),
+    "launch_port_core": (0, 3), "output_refused": (0, 1),
+    "splore_open": (0, 1), "launch_on_run": (0, 7),
 }
 for name, counts in sites.items():
     body = function(name)
     actual = tuple(len(re.findall(r'\b' + call + r'\(', body))
                    for call in ("timed_message", "result_message"))
     assert actual == counts, (name, actual, counts)
+# Both port refusals (saving the queue and releasing audio) and the app
+# handoff must still reach the shared message, with their own request.
+for name, request, count in (("launch_port_core", "PORT_REQUEST", 2), ("launch_app", "APP_REQUEST", 1)):
+    body = function(name)
+    calls = re.findall(r'\boutput_refused\(\s*a,\s*(\w+),', body)
+    assert calls == [request] * count, (name, calls, request, count)
 wait = function("wait_panel")
 assert wait.count("plat_present()") == 1 and "SDL_Delay" not in wait
 assert "timed_message" not in wait and "result_message" not in wait

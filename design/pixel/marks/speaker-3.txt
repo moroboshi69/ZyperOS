@@ -1,0 +1,17 @@
+# Volume at its top: three waves.
+................
+...........XX...
+.....X......XX..
+....XX...XX..XX.
+...XXX....XX..XX
+XXXXXX.XX..XX.XX
+XXXXXX..XX.XX.XX
+XXXXXX..XX.XX.XX
+XXXXXX..XX.XX.XX
+XXXXXX..XX.XX.XX
+xxxXXX.XX..XX.XX
+...XXX....XX..XX
+....XX...XX..XX.
+.....X......XX..
+...........XX...
+................

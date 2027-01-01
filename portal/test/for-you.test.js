@@ -103,12 +103,12 @@ describe("the lane's rows", () => {
     expect(rows({ forYou: { drafts: [], closes: [c], decisions: [] } })).toEqual([{ id: "close-261", kind: "close", rank: 2, since: T - HOUR, ask: c, with: "you" }]);
   });
   it("an ask to work on an item and a pull request with no item wait for a contributor; a test report and the drafts to publish are the rest", () => {
-    const link = { number: 510, title: "Faster scraper", url: "https://github.com/x/510", author_login: "helper", state: "open", created_at: T - HOUR }, report = { id: 9, version: "1.1.3-rc.1", handheld: "R36S", board: null, name: "ana", sent_at: T - 9 * DAY };
+    const link = { number: 510, title: "Faster scraper", url: "https://github.com/x/510", author_login: "helper", state: "open", created_at: T - HOUR }, report = { id: 9, version: "1.1.3-rc.1", handheld: "R36S", board: null, name: "ana", sent_at: T - 10 * DAY, at: T - 9 * DAY };
     const r = rows({ items: [item(40, { status: "accepted", ask: { at: T - 2 * HOUR, names: "kai" } }), item(41, { status: "accepted" })], forYou: { links: [link], reports: [report], imports: { n: 2, since: T - DAY } } });
     expect(r).toEqual([{ id: "claim-40", kind: "claim", rank: 0, since: T - 2 * HOUR, claim: { id: 40, title: "Item 40", names: "kai" }, with: "you" }, { id: "prlink-510", kind: "prlink", rank: 0, since: T - HOUR, link, with: "you" },
-      { id: "report-9", kind: "report", rank: 2, since: T - 9 * DAY, report, with: "you" }, { id: "publish", kind: "publish", rank: 2, since: T - DAY, n: 2, with: "you" }]);
-    // All four are routine: they wait with a coordinator first
-    expect(rows({ machines: [withDuty(duty(MIN))], items: [item(40, { status: "accepted", ask: { at: T - HOUR, names: "kai" } })], forYou: { links: [link], reports: [{ ...report, sent_at: T - HOUR }], imports: { n: 1, since: T - HOUR } } }).map(x => x.with)).toEqual(Array(4).fill("coordinator"));
+      { id: "report-9", kind: "report", rank: 2, since: T - 9 * DAY, report, with: "coordinator" }, { id: "publish", kind: "publish", rank: 2, since: T - DAY, n: 2, with: "you" }]);
+    // The test report is the coordinator's, on duty or not, and never moves up. All four are routine: they wait with a coordinator first
+    expect(rows({ machines: [withDuty(duty(MIN))], items: [item(40, { status: "accepted", ask: { at: T - HOUR, names: "kai" } })], forYou: { links: [link], reports: [report], imports: { n: 1, since: T - HOUR } } }).map(x => [x.with, x.up])).toEqual(Array(4).fill(["coordinator", undefined]));
   });
   it("an alarm is a row while it is on and its last note asks this maintainer by name", () => {
     const conflicts = Array.from({ length: 5 }, (_, i) => pull(i + 1, [], { outside: false, mergeable: "CONFLICTING" }));
@@ -226,7 +226,7 @@ async function everyKind() {
 describe("the lane on the page", () => {
   it("is the first thing on it, with the count and one closed row for each", async () => {
     const { c, id, shared } = await everyKind(), t = await pageOf(c);
-    expect(t).toMatch(/<h1 class="sr">Control Room<\/h1>\s*<section class="foryou" id="for-you"><div class="fyh"><h2>For you <span class="cnt some">6<\/span><\/h2><p>Each one waits for your answer. Contributors come first.<\/p>/);
+    expect(t).toMatch(/<h1 class="sr">Control Room<\/h1>\s*<section class="foryou" id="for-you" data-undo="10000"><div class="fyh"><h2>For you <span class="cnt some">6<\/span><\/h2><p>Each one waits for your answer. Contributors come first.<\/p>/);
     expect(t.indexOf('id="for-you"')).toBeLessThan(t.indexOf('class="crtop"'));
     expect(idsOf(t)).toEqual(["pr-955", "alarm-contributors", `close-${shared}`, "session-s1", expect.stringMatching(/^(post|item)-\d+$/), expect.stringMatching(/^(post|item)-\d+$/)]);
     expect(idsOf(t)).toContain(`item-${id}`);
@@ -236,7 +236,9 @@ describe("the lane on the page", () => {
   });
   it("?row= opens that row; another value opens none", async () => {
     const { c } = await everyKind();
-    expect(laneOf(await pageOf(c, "?row=pr-955")).match(/id="fy-([\w-]+)" open>/g)).toEqual(['id="fy-pr-955" open>']);
+    const open = laneOf(await pageOf(c, "?row=pr-955"));
+    expect(open.match(/id="fy-([\w-]+)" open>/g)).toEqual(['id="fy-pr-955" open>']);
+    expect(open).toContain('data-says="Pull request #955" id="fy-pr-955"');
     expect(laneOf(await pageOf(c, "?row=%22%3E%3Cb%3E"))).not.toContain('" open>');
   });
   it("a contributor's row says who, since when and what for, and opens GitHub", async () => {
@@ -245,7 +247,7 @@ describe("the lane on the page", () => {
     expect(r).toContain('<span class="tg contributor">Contributor</span><span class="tg">GitHub</span>');
     expect(r).toContain('<a class="btn pri" href="https://github.com/tarikbc/ZyperOS/pull/955" target="_blank" rel="noopener">Open on GitHub<span class="sr"> Opens in a new tab</span></a>');
     // Not yet is beside it, a plain button, and the only form
-    expect(r.match(/<form[^>]*>|<button[^>]*>[^<]*/g)).toEqual(['<form method="post" action="/board/control-room/pulls/955/hold" class="dec">', '<button class="btn">Not yet']);
+    expect(r.match(/<form[^>]*>|<button[^>]*>[^<]*/g)).toEqual(['<form method="post" action="/board/control-room/pulls/955/hold" class="dec" data-undo="/board/control-room/pulls/955/hold/undo">', '<button class="btn">Not yet']);
     expect(r).toMatch(/name="thoughts" rows="2" maxlength="1000">\n<\/textarea>\s*<div class="fya"><a class="btn pri"/);
   });
   it("a session's question shows its facts and is answered in its session: nothing to press", async () => {
@@ -295,7 +297,8 @@ describe("the lane on the page", () => {
   });
   it("the page's script posts to the form's own address, which a button named action hides", async () => {
     const js = await (await call("/board/board.js")).text();
-    expect(js).toContain('fetch(f.getAttribute("action"), { method: "POST", body, headers: { "x-zb-async": "1" } })');
+    expect(js).toContain('to = f.getAttribute("action")');
+    expect(js).toContain('post(f.getAttribute("action"), body)');
   });
   it("a close ask says who and why, and is decided on the row", async () => {
     const { c, shared } = await everyKind(), r = rowOf(await pageOf(c), `close-${shared}`);
@@ -319,7 +322,7 @@ describe("the lane on the page", () => {
   });
   it("is one short row when nothing waits, and does not say so for a source that gave nothing", async () => {
     const [c, me] = await maint();
-    expect(laneOf(await pageOf(c))).toMatch(/For you <span class="cnt">0<\/span><\/h2><p> <span class="gap">GitHub did not answer yet\.<\/span><\/p><\/div>\s*$/);
+    expect(laneOf(await pageOf(c))).toMatch(/For you <span class="cnt">0<\/span><\/h2><p> <span class="gap">GitHub did not answer yet\.<\/span><\/p><form [^>]*class="showsw"[^>]*>(<button [^>]*>[^<]+<\/button>){2}<\/form><\/div>\s*$/);
     await github([]);
     expect(laneOf(await pageOf(c))).toContain("<p>Nothing waits for you.</p>");
     const { id } = await newMachine(env, me, "My <Mac>");
@@ -376,6 +379,8 @@ describe("the rows that the Board answers with an item's own forms", () => {
     await run("INSERT INTO reports (id, version, person_id, handheld, created_at, sent_at) VALUES (9, '1.1.3-rc.1', ?, 'R36S', 1, ?)", ana, Date.now() - HOUR);
     const r = rowOf(await pageOf(c), "report-9");
     expect(r).toContain("ana&#39;s 1.1.3-rc.1 report");
+    expect(r).toContain("check it, then count its bones");
+    expect(await pageOf(c)).toContain("With the coordinator, 1");
     expect(r).toContain('<a class="btn pri" href="/board/t/1.1.3-rc.1/report/9" target="_blank" rel="noopener">Open the report');
     expect(r).not.toContain("<form");
     expect((await call("/board/t/1.1.3-rc.1/report/9/count", { method: "POST", cookie: c })).headers.get("location")).toBe(CR);
@@ -503,7 +508,7 @@ describe("the coordinator's list on the page and for its tool", () => {
     expect(fold).toContain('action="/board/inbox/sessions"');
     expect(fold).toContain(`action="/board/${k.shared}/close-ask"`);
     // A link to a row in it opens both
-    expect(laneOf(await pageOf(k.c, "?row=session-s1"))).toMatch(/id="fy-aside" open>[^]*id="fy-session-s1" open>/);
+    expect(laneOf(await pageOf(k.c, "?row=session-s1"))).toMatch(/id="fy-aside" open>[^]*id="fy-session-s1"[^>]* open>/);
     // Another maintainer has no coordinator
     const [ana] = await maint("ana", "ana");
     expect(laneOf(await pageOf(ana))).not.toContain("With the coordinator");

@@ -24,6 +24,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "../appneeds.h"
 #include "../inbutton.h"
 #include "devinput.h"   /* dev_input: the codes and sticks it reports */
 #include "devgpio.h"    /* dev_gpio: the GPIO lines its device tree names */
@@ -33,6 +34,9 @@
 /* How brightness is changed: keys of its own (the Brick's F1 and F2), or
  * MENU with a volume key, on a device that has none (the Pixel 2) */
 typedef enum { DEV_BRIGHT_KEYS, DEV_BRIGHT_MENU_VOL } dev_bright;
+
+/* What shutting the handheld does (`lid` below) */
+typedef enum { DEV_LID_NONE, DEV_LID_WATCHED, DEV_LID_SLEEPS } dev_lid;
 
 /* What a missing or doubled button makes the player press instead. */
 typedef struct {
@@ -83,7 +87,23 @@ typedef struct { const char *key, *value; } dev_default;
  * names it (FRAME_ZONES), and its row's name, a string id */
 typedef struct { const char *word; int name; } dev_light_zone;
 
+/* What goes silent on the handheld while a TV plays its sound alone */
+typedef enum {
+	SPEAKER_QUIET_NOT_PROVEN,   /* not heard on one yet: no Sound row, the sound on both */
+	SPEAKER_QUIET_SPEAKER,      /* the speaker; headphones in the jack go on, the jack being read */
+	SPEAKER_QUIET_ALL,          /* headphones in the jack too: it cannot tell them from the speaker */
+} speaker_quiet_kind;
+
 typedef enum { DEV_WIFI_NONE, DEV_WIFI_ADAPTER, DEV_WIFI_BUILTIN } dev_wifi;
+
+/* A video the board's CPU decodes for an app (sdk/include/zyper/video.h):
+ * the codec by the facts' word ("h264", "hevc"), the size, the pictures a
+ * second, and whether that is with ZY_VIDEO_LOW_DELAY, a picture out as soon
+ * as its unit is in. Measured on the handheld by tools/zyvideo-bench.c with
+ * a game's bitrate, never guessed: a line stands where 95 units in 100 are
+ * decoded, copied to a texture and drawn in three quarters of a picture's
+ * time, so the app has the rest. */
+typedef struct { const char *codec; int w, h, fps; bool low_delay; } dev_video;
 
 /* The RK3326's slow-down trip (a profile's throttle): px30.dtsi's
  * trip-point-1 and gpu-target, 85 C, the second of each zone's three trips
@@ -103,6 +123,9 @@ typedef enum { DEV_WIFI_NONE, DEV_WIFI_ADAPTER, DEV_WIFI_BUILTIN } dev_wifi;
 	{ .trip = 1, .tree_c = (tree), .def_c = (tree), .step_c = -5, .choices = (n), .warn_c = 85, .zones = (zones_) }
 
 typedef struct device_profile {
+	/* Exact DT model property values for older boots without a handheld
+	 * argument. Optional, terminated by NULL. Never match on panel size. */
+	const char *const *board_models;
 	const char *id;          /* "pixel2": --device, the build's DEVICE */
 	const char *name;        /* "GKD Pixel 2", as people call it */
 	/* "Pixel 2": the model alone, as one handheld names another (the Link
@@ -123,6 +146,8 @@ typedef struct device_profile {
 		float active_w_mm, active_h_mm;  /* the lit area, landscape */
 		int   inset_t, inset_r, inset_b, inset_l;   /* panel pixels */
 		int   aspect_w, aspect_h;
+		/* Scanout and rendering may register different DRM primary nodes. */
+		bool  separate_kms;
 		bool  still;                     /* a panel still can be saved */
 	} screen;
 	dev_chords        chords;
@@ -142,12 +167,29 @@ typedef struct device_profile {
 	 * for the Controls tab while it teaches the Brick's F1 and F2, so the
 	 * tutorial shows it only with the Pixel 2's chords (dev_tutorial_model) */
 	bool model_borrowed;
-	bool bluetooth;
+	bool bluetooth;          /* onboard */
+	bool usb_bluetooth;      /* an HCI controller may come and go on the host port */
+	/* What A on a Quick Settings tile does (src/quick_radio.c): true, it
+	 * switches the radio here; false, it opens the page, until the switch
+	 * has been seen on this handheld */
+	struct { bool wifi, bluetooth; } tile_switches;
 	bool gpu_shaders;        /* Diatom's old screens are a GPU's pass here */
 	/* Diatom gives a core that asks for one a GPU to draw its frames on
 	 * (SET_HW_RENDER): the Dreamcast's, the N64's, the PSP's, Saturn's */
 	bool gpu_frames;
+	/* The FNA ports that start with Vulkan here, by their scripts' names, "|"
+	 * between (src/portgfx.h), or NULL for none: each measured faster with it
+	 * on this handheld, same scene and picture checked. The same GPU does not
+	 * say it: Celeste's title screen is 38.7 fps with Vulkan and 28.2 with
+	 * OpenGL ES on the Pixel 2, and 30.6 and 44.0 on the R36S (2026-12-28) */
+	const char *vulkan_ports;
 	bool speaker_mono;       /* one built-in speaker */
+	/* What can be silent while a TV plays the handheld's sound
+	 * (plat_speaker_quiet, src/speakerquiet.h). Set once it was heard on
+	 * one: the silence, the TV's sound whole, and the sound back after each
+	 * way a share ends (docs/porting.md, section 4). Not proven on all of
+	 * them until then. */
+	speaker_quiet_kind speaker_quiet;
 	/* The volume boost's cells past the top (src/boost.h, DESIGN.md 11.6),
 	 * each BOOST_DB_CELL dB; 0 for BOOST_VOL_CELLS, every handheld's six.
 	 * Fewer where the top and the cells together would pass what its
@@ -198,12 +240,18 @@ typedef struct device_profile {
 	 * Transfer's way in over the cable about which cable (cable_hint, a
 	 * string id; 0 for none). Data, not code, so every program that links
 	 * the profiles links no USB code with them. All false: a USB device
-	 * first, whose PHY tells a computer by itself */
+	 * first, whose PHY tells a computer by itself. And `pads`: the port
+	 * powers a pad or a keyboard and the kernel reads it, so the launcher
+	 * may offer one (plat_usb_pad); false on a port that is never a host.
+	 * `no_charge`: a computer on it does not charge the battery, and no
+	 * word says it does */
 	struct {
 		bool host_default;
 		bool udc_peer;
 		int  cable_hint;
 		bool host_demand;
+		bool pads;
+		bool no_charge;
 	} usb_port;
 	/* Its battery charges through a charger the system cannot stop: the
 	 * R36S's DC port feeds one of its own, beside the RK817's, which says
@@ -245,6 +293,16 @@ typedef struct device_profile {
 	 * boards of the family whose light can go dark. */
 	bool one_light;
 	dev_wifi wifi;
+	/* What it plays for an app, ended by a codec of NULL; NULL until the
+	 * handheld was measured, and zy_video_can then says no to everything */
+	const dev_video *video;
+	/* The memory it was measured with, where boards of this handheld differ
+	 * in it: the kernel's devfreq folder of the memory's clock, and the rate
+	 * the measured board's ran at, in Hz. A board with no such folder, or
+	 * with a slower memory, plays no video for an app: nobody measured one
+	 * (dev_plays_video). NULL and 0 where every board is as the measured
+	 * one. */
+	struct { const char *devfreq; long hz; } video_memory;
 	/* The chip's thermal zones by their type, as its device tree names
 	 * them, the hottest of them its temperature (src/thermal.h);
 	 * NULL-ended, or NULL where none is read */
@@ -275,15 +333,43 @@ typedef struct device_profile {
 		 * NULL for thermal_zones (dev_throttle_zones) */
 		const char *const *zones;
 	} throttle;
+	/* A clamshell's lid (src/lid.h): none; its switch read and logged and
+	 * nothing done, until a unit has shown that its sleep works; or the
+	 * sleep and all that goes with it */
+	dev_lid lid;
+	/* Asleep this many seconds with the lid shut, on the battery and with
+	 * the game's save proven, it turns itself off (src/lid.h); 0 with no
+	 * lid */
+	int lid_off_s;
 	/* The battery's voltage, in mV and under load, under which the launcher
 	 * saves the game and powers off whatever the level says, a little over
 	 * where the battery cuts out (src/battempty.h); 0 for none, the level's
 	 * rule alone */
 	int batt_empty_mv;
+	/* A video format whose pictures this handheld was measured not to keep up
+	 * with, and from how many pixels a second: "av1 124416000". What is said
+	 * too big here before anything was played (src/vidwatch.h, vw_limit);
+	 * NULL where none was measured. */
+	const char *video_big;
 	/* The core options measured on this handheld, its GPU or its motor,
 	 * given at run time under the player's own (src/coreopts.h); ends in
 	 * { NULL, NULL }, or NULL for none */
 	const dev_default *coreopts;
+	/* The systems whose games can be recorded on it (src/recsys.h), by
+	 * their tags (config/systems.cfg), NULL-ended: those measured to run as
+	 * well with a recording as without. NULL where none was: a handheld
+	 * with no recording */
+	const char *const *rec_systems;
+	/* What was measured on it and found to lose nothing: REC_GAMES for the
+	 * list above, REC_SCREEN for the whole screen's recording. A release
+	 * offers that alone, a test version the rest too. src/recsys.h says
+	 * what each of the two has to pass, the same on every handheld */
+	unsigned rec_measured;
+#define REC_GAMES  1u
+#define REC_SCREEN 2u
+	/* The PSP games that start at 30 pictures a second, by a part of their
+	 * names, "|" between (src/gamerate.h), or NULL for none */
+	const char *rate30;
 	/* The GPIO lines its device tree names (src/device/devgpio.h, one table
 	 * a device in src/device/<id>_gpio.h), for Developer Tools' GPIO page;
 	 * NULL and 0 where none is stated (the host's desktop) */
@@ -343,6 +429,11 @@ bool plat_profile_panel(int w, int h);
 /* The `i`th linked profile, from 0, or NULL past the last: every handheld on
  * the host, the device's own and the ones its image carries on a device */
 const device_profile *plat_profile_at(int i);
+/* Enough space for every profile and the host, including the terminator. */
+#define ZY_PROFILE_WORD(id) #id ", "
+enum { PLAT_PROFILE_IDS_CAP = sizeof(ZY_HANDHELDS(ZY_PROFILE_WORD) "desktop") };
+#undef ZY_PROFILE_WORD
+
 /* The linked profiles' ids, ", " between them, into `out` (for --device's
  * error: "pixel2, brick, r36s, desktop" on the host, the device's own on a device) */
 void plat_profile_ids(char *out, size_t n);
@@ -415,6 +506,9 @@ const td_model *dev_tutorial_model(const device_profile *p, const dev_chords *c)
 /* Bluetooth at all, not whether it is on: a device without it hides
  * everything that needs it (src/sys_menu.h) */
 bool plat_has_bluetooth(void);
+/* A on its Quick Settings tile switches it (the profile's tile_switches) */
+bool plat_tile_switches_bt(void);
+bool plat_tile_switches_wifi(void);
 /* Whether Diatom draws its old screens here, the shaders a GPU draws (the
  * CRT, scanlines, the LCD grid; src/app.h SHADERS' gpu): on the Pixel 2 and
  * the Brick, whose pass is a GPU's; not on a released Smart Pro, whose is
@@ -428,6 +522,20 @@ bool plat_gpu_frames(void);
  * the Brick has two: Audio Channels' Auto is mono there and stereo on
  * everything else (src/audioout.h). */
 bool plat_speaker_mono(void);
+const char *plat_video_big(void);
+/* Whether a board that wears `p` plays what its `video` says: there is
+ * something, and the board's memory is as the measured one's. The clock is
+ * read here and never set. `why` has the log's words where the memory is the
+ * reason for a no, and "" for every other answer. */
+bool dev_plays_video(const device_profile *p, char *why, size_t n);
+/* The same of the profile this one wears, with a line in the log when the
+ * reason is a new one. What an app is told of it (src/appenv.h) and what the
+ * store offers it (plat_app_needs) are both this answer. On the launcher's
+ * thread. */
+bool plat_plays_video(void);
+/* What an app may need and this handheld has (src/appneeds.h), by the
+ * profile it wears */
+appneeds plat_app_needs(void);
 /* The profile's boost_vol_cells, 0 for every handheld's own */
 int plat_boost_vol_cells(void);
 /* Whether the handheld has an FN switch (the profile's fn_switch), and its

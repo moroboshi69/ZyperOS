@@ -18,9 +18,9 @@ A set is the same shapes in other colors of the one palette, and the page
 wears the one for its ground (my picks in the Player 2 Pixel Pad lab,
 2026-12-24):
 
-    beard   off-white keys in a cap-grey well, as Zyper's beard on his cap:
+    light   off-white keys in a cap-grey well, as Zyper's chin tuft on his cap:
             on a light page
-    ink     ink keys in a grey well, as the handheld's own: on a dark page
+    dark    ink keys in a grey well, as the handheld's own: on a dark page
 
 The page draws them itself, on whole device pixels, from res/web/play/art.js,
 which this tool writes from the same sprites: the palette's colors by their
@@ -38,6 +38,11 @@ so a diagonal is two of them; and the d-pad leaning to a held side is drawn
 again on the cells for each of the eight directions, half way and all the
 way. B and A go down into their wells the same way, in the same two steps.
 Nothing is ever a picture turned.
+
+A game with four round keys (a Super Nintendo's Y, X, B and A) has them as
+`key-*`: the same shape at 22 cells, in a diamond where that pad has them,
+each going down as B and A do; and `l` and `r`, its shoulders, are bars over
+the two halves (`l-wide` where L is over a column as wide as the diamond).
 
 With Picture off the page shows Zyper fall asleep where the game's picture
 was, as in Try It and on the clock: he lies down, his head goes down onto
@@ -62,12 +67,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "design/pixel/pad"
+ZYPER = OUT.parent / "zyper"
 PAGE = ROOT / "res/web/play/art.js"
 
 # face, highlight, shade, legend; the well and its rim; a pill's face and its words
 SETS = {
-    "beard": dict(face="w", hi="W", shade="g", ink="d", well="d", rim="s", pill="g", pill_hi="w", pill_shade="d", word="s"),
-    "ink":   dict(face="d", hi="g", shade="s", ink="W", well="g", rim="d", pill="d", pill_hi="g", pill_shade="s", word="W"),
+    "light": dict(face="w", hi="W", shade="g", ink="d", well="d", rim="s", pill="g", pill_hi="w", pill_shade="d", word="s"),
+    "dark":  dict(face="d", hi="g", shade="s", ink="W", well="g", rim="d", pill="d", pill_hi="g", pill_shade="s", word="W"),
 }
 # The accent, sunk; what is written on it is X, the text's own color there
 HELD = dict(face="l", hi="L", shade="L", ink="X")
@@ -84,11 +90,22 @@ DPAD, ARM = 48, 16              # the d-pad's side and an arm's width, in cells
 ROUND = 28                      # B's and A's side
 WELL, ROUND_WELL = 54, 32       # the wells' sides: three cells of well round the d-pad, two round a key
 PILL_W, PILL_H = 34, 12
+# A pad with four round keys (Y, X, B and A, a Super Nintendo's) has them
+# smaller, in a diamond that shares a phone's width with the d-pad, each in a
+# well a cell wider all round; and its two shoulders are bars as wide as what
+# is under them: the d-pad's well (upright, L) or the diamond
+KEY, KEY_WELL = 22, 24
+SHOULDER_H = 12
+SHOULDER, SHOULDER_WIDE = 54, 64
 
 # Letters on 5 by 7 cells, drawn at two cells a dot on B and A
 BIG = {
     "A": [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
     "B": ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."],
+    "X": ["#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#"],
+    "Y": ["#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."],
+    "L": ["#....", "#....", "#....", "#....", "#....", "#....", "#####"],
+    "R": ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"],
 }
 # And on 3 by 5, for the pills
 SMALL = {
@@ -102,8 +119,8 @@ SMALL = {
 # A computer's keys: a cap's top, its light, its right and lower edge, and its
 # front's two rows; the letter's or the mark's color is the pad's ink
 CAPS = {
-    "beard": dict(face="w", hi="W", shade="g", front="g", foot="d", ink="d"),
-    "ink":   dict(face="d", hi="g", shade="k", front="k", foot="s", ink="w"),
+    "light": dict(face="w", hi="W", shade="g", front="g", foot="d", ink="d"),
+    "dark":  dict(face="d", hi="g", shade="k", front="k", foot="s", ink="w"),
 }
 CAP_W, CAP_H, CAP_FRONT = 16, 17, 3             # a letter's key
 CAP_LOW_H, CAP_LOW_FRONT = 11, 2                # an arrow's and Esc's: a laptop's low keys
@@ -321,6 +338,48 @@ def pressed_key(ch, step):
     return g
 
 
+def small_key(c, ch, held=False):
+    """One of a diamond's four keys: B's and A's shape, smaller"""
+    g = grid(KEY, KEY)
+    k = HELD if held else c
+    lit(g, disk(KEY), k)
+    if not held:
+        for x, y in ((6, 4), (7, 4), (5, 5), (6, 5), (4, 6), (5, 6), (4, 7)):
+            g[y][x] = c["hi"]
+    letter(g, BIG[ch], (KEY - 10) // 2, (KEY - 14) // 2 + (1 if held else 0), k["ink"], 2)
+    return g
+
+
+def pressed_small_key(ch, step):
+    """A diamond's key going down into its well, as B and A do"""
+    g = grid(KEY, KEY)
+    mid, r = KEY / 2 - 0.5, KEY / 2 + 0.1 - step
+    lit(g, lambda x, y: 0 <= x < KEY and 0 <= y < KEY and math.hypot(x - mid, y - (mid + step)) <= r, HELD)
+    letter(g, BIG[ch], (KEY - 10) // 2, (KEY - 14) // 2 + 1 + step, HELD["ink"], 2)
+    return g
+
+
+def shoulder(c, ch, wide, held=False):
+    """L or R: a bar, its outer top corner round as a pad's shoulder is and
+    its inner end cut a little, its letter at the outer end"""
+    h, r = SHOULDER_H, 7
+    left = ch == "L"
+
+    def inside(x, y):
+        if not (0 <= x < wide and 0 <= y < h):
+            return False
+        ox = x if left else wide - 1 - x            # from the outer end
+        if ox < r and y < r:
+            return math.hypot(ox - (r - 0.5), y - (r - 0.5)) <= r + 0.1
+        ix = wide - 1 - ox                           # from the inner end: two cells off its corners
+        return not (ix < 2 and (y < 2 - ix or y > h - 3 + ix))
+    g = grid(wide, h)
+    k = HELD if held else dict(face=c["pill"], hi=c["pill_hi"], shade=c["pill_shade"])
+    lit(g, inside, k)
+    letter(g, BIG[ch], 7 if left else wide - 12, (h - 7) // 2 + (1 if held else 0), HELD["ink"] if held else c["word"])
+    return g
+
+
 def pill(c, word, held=False):
     r = PILL_H / 2
     def inside(x, y):
@@ -429,10 +488,11 @@ DIRS = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0),
 # Zyper falling asleep and asleep, from the launcher's own cells with its own
 # cell round them: lying down, his head going down, each breath's frame;
 # then his z's, and the cell they start from
-NAP_BREATHS = 9
+NAP_BREATHS = 101  # One half-cycle, sampled at 20 ms with the current 4 s token.
 NAP_DOWN = 2                    # between standing and lying
 NAP_DOZE = 8                    # his head on its way down, 0 to 1
 NAP = r"""
+#include <math.h>
 #include <stdio.h>
 #include "zyper.h"
 int main(void)
@@ -449,7 +509,7 @@ int main(void)
 		if (i < DOWN) p.duck = (float)(i + 1) / (DOWN + 1);
 		else if (i < DOWN + DOZE) p.duck = 1, p.sleep = (float)(i - DOWN) / (DOZE - 1);
 		else if (i == DOWN + DOZE) p.duck = 1, p.sleep = 1, p.shut = true;
-		else p.duck = 1, p.sleep = 1, p.curled = p.shut = true, p.breath = (float)(i - DOWN - DOZE - 1) / (BREATHS - 1);
+		else p.duck = 1, p.sleep = 1, p.curled = p.shut = true, p.breath = .5f - .5f * cosf(3.14159265f * (float)(i - DOWN - DOZE - 1) / (BREATHS - 1));
 		zy_body(&p, 0, c);
 		zy_outline(&c[0][0], ZY_BODY_COLS, ZY_BODY_ROWS, ZY_BODY_COLS);
 		fwrite(c, 1, sizeof c, stdout);
@@ -469,7 +529,7 @@ _nap = None
 
 
 def nap():
-    """({name: grid}, the z's cell in the frames' own cells): Zyper asleep"""
+    """({name: grid}, the z's origin, breath frame indices): Zyper asleep"""
     global _nap
     if _nap:
         return _nap
@@ -509,19 +569,21 @@ def nap():
     xs = [x for f in frames for r in f for x, v in enumerate(r) if v]
     ys = [y for f in frames for y, r in enumerate(f) if any(r)]
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
-    out, seen = {}, []
+    out, seen, breaths = {}, [], []
     for name, f in zip(names, frames):
         g = [[letter[v] for v in r[x0:x1 + 1]] for r in f[y0:y1 + 1]]
         if name:
             out[name] = g
-        elif g not in seen:
-            seen.append(g)
+        else:
+            if g not in seen:
+                seen.append(g)
+            breaths.append(seen.index(g))
     for i, g in enumerate(seen):
         out[f"nap-{i}"] = g
     # His z's, each on its own cells with the launcher's cell round it
     for i, z in enumerate(zs):
         out[f"zee-{i}"] = [[letter[v] for v in r] for r in z]
-    _nap = out, (col - x0, row - y0)
+    _nap = out, (col - x0, row - y0), breaths
     return _nap
 
 
@@ -532,11 +594,17 @@ def files():
         out[f"arm-{name}"] = arm(name)
     for name, v in DIRS.items():
         out[f"glow-{name}"] = glow(v)
-    out["a-held"], out["b-held"] = round_key(SETS["beard"], "A", True), round_key(SETS["beard"], "B", True)
+    out["a-held"], out["b-held"] = round_key(SETS["light"], "A", True), round_key(SETS["light"], "B", True)
     for ch in "ab":
         for step in (1, 2):
             out[f"{ch}-press-{step}"] = pressed_key(ch.upper(), step)
-    out["select-held"], out["start-held"] = pill(SETS["beard"], "SELECT", True), pill(SETS["beard"], "START", True)
+    out["select-held"], out["start-held"] = pill(SETS["light"], "SELECT", True), pill(SETS["light"], "START", True)
+    for ch in "abxy":
+        out[f"key-{ch}-held"] = small_key(SETS["light"], ch.upper(), True)
+        for step in (1, 2):
+            out[f"key-{ch}-press-{step}"] = pressed_small_key(ch.upper(), step)
+    out["l-held"], out["l-wide-held"] = shoulder(SETS["light"], "L", SHOULDER, True), shoulder(SETS["light"], "L", SHOULDER_WIDE, True)
+    out["r-held"] = shoulder(SETS["light"], "R", SHOULDER_WIDE, True)
     out["switch-off"], out["switch-on"], out["dot-off"], out["dot-on"] = switch(False), switch(True), dot(False), dot(True)
     for s in CAPS:
         out[f"{s}-board"] = [[CAPS[s]["ink" if c == "#" else "face"] for c in row] for row in BOARD]
@@ -549,6 +617,10 @@ def files():
         out[f"{s}-a"], out[f"{s}-b"] = round_key(c, "A"), round_key(c, "B")
         out[f"{s}-select"], out[f"{s}-start"] = pill(c, "SELECT"), pill(c, "START")
         out[f"{s}-well"], out[f"{s}-well-round"] = well(c, WELL), well(c, ROUND_WELL)
+        for ch in "abxy":
+            out[f"{s}-key-{ch}"] = small_key(c, ch.upper())
+        out[f"{s}-well-key"] = well(c, KEY_WELL)
+        out[f"{s}-l"], out[f"{s}-l-wide"], out[f"{s}-r"] = shoulder(c, "L", SHOULDER), shoulder(c, "L", SHOULDER_WIDE), shoulder(c, "R", SHOULDER_WIDE)
         for name in DIRS:
             for step in (1, 2):
                 out[f"{s}-lean-{name}-{step}"] = leaned(c, name, step)
@@ -567,6 +639,14 @@ def runs(row):
     return out
 
 
+def sleep_data():
+    frames, at, breaths = nap()
+    def count(prefix):
+        return sum(k.startswith(prefix) and k[len(prefix):].isdigit() for k in frames)
+    return {"down": count("down-"), "doze": count("doze-"), "frames": count("nap-"),
+            "zee": list(at), "breaths": breaths, "heights": [len(frames[f"zee-{i}"]) for i in range(3)]}
+
+
 def page(made):
     """res/web/play/art.js: the palette and the sprites as the page draws them"""
     spec = importlib.util.spec_from_file_location("pixelart", ROOT / "design/tools/pixelart.py")
@@ -582,33 +662,33 @@ def page(made):
         used.update("".join(rows))
         sprites[name] = [runs(r) for r in rows]
     pal = {k: v for k, v in pa.palette().items() if k in used and v and v.startswith("#")}
-    # Zyper asleep: how many frames of each part, and the cell his z's start
-    # from, in a frame's own cells
-    at = nap()[1]
-    count = lambda part: sum(1 for k in made if k.startswith(part) and k[len(part):].isdigit())
-    asleep = {"down": count("down-"), "doze": count("doze-"), "frames": count("nap-"), "zee": list(at)}
+    asleep = sleep_data()
+    timeline = (ROOT / "design/pixel/sleep.js").read_text()
     return ("/* SPDX-License-Identifier: GPL-3.0-only */\n"
             "/* The play page's pad in pixel art: the palette's colors by their letters and\n"
             " * every sprite's rows, each row as its runs (a letter, then how many when more\n"
-            " * than one). GENERATED by design/tools/genpad.py from design/pixel/pad:\n"
+            " * than one). GENERATED by design/tools/genpad.py from design/pixel/{pad,zyper}:\n"
             " * edit there, never here. */\n"
-            "window.P2ART = " + json.dumps({"pal": pal, "s": sprites, "nap": asleep}, separators=(",", ":")) + ";\n")
+            "window.P2ART = " + json.dumps({"pal": pal, "s": sprites, "nap": asleep}, separators=(",", ":")) + ";\n" + timeline)
 
 
 def main():
     check = "--check" in sys.argv
     stale = []
     OUT.mkdir(parents=True, exist_ok=True)
+    ZYPER.mkdir(parents=True, exist_ok=True)
     made = files()
+    def folder(key):
+        return ZYPER if key in nap()[0] else OUT
     for name, body in made.items():
-        p = OUT / f"{name}.txt"
+        p = folder(name) / f"{name}.txt"
         if check:
             if not p.is_file() or p.read_text() != body:
                 stale.append(p.name)
         else:
             p.write_text(body)
-    for p in OUT.glob("*.txt"):
-        if p.stem not in made:
+    for p in [*OUT.glob("*.txt"), *ZYPER.glob("*.txt")]:
+        if p.stem not in made or p.parent != folder(p.stem):
             stale.append(p.name + " (no shape makes it)") if check else p.unlink()
     # Every edge of a leaned d-pad is lit or shaded, never bare: a cell that
     # has the ground beside it is its highlight, its shade or, on a held
@@ -649,7 +729,7 @@ def main():
         PAGE.write_text(js)
     if stale:
         sys.exit("genpad: " + "; ".join(stale[:12]) + (" ..." if len(stale) > 12 else "") + (" (run design/tools/genpad.py)" if check else ""))
-    print(f"genpad: {len(made)} sprites in design/pixel/pad and res/web/play/art.js" + (" are current" if check else ""))
+    print(f"genpad: {len(made)} sprites in design/pixel/pad, design/pixel/zyper and res/web/play/art.js" + (" are current" if check else ""))
 
 
 if __name__ == "__main__":

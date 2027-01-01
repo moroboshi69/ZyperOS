@@ -142,6 +142,17 @@ static void gl_follow(gl_motion *m, int cursor, int count, unsigned every, uint3
 	m->every = every;
 }
 
+void gl_motion_follow(gl_motion *m, int cursor, int count, unsigned every, uint32_t now)
+{
+	gl_follow(m, cursor, count, every, now);
+}
+
+void gl_motion_at(const gl_motion *m, uint32_t now, float *top, float *plate)
+{
+	*top = lerp_out(m->top_from, m->top_to, gl_since(m, now));
+	*plate = lerp_out(m->plate_from, m->plate_to, gl_since(m, now));
+}
+
 /* A game's mark: a little card, the theme's **surface** with an **edge**,
  * its band the system's mark color and the name's first letter or digit in
  * it - the generated card, small, so a list of games with no art and a list
@@ -295,8 +306,7 @@ static int gl_fact_lines(SDL_Renderer *r, const char *s, int y, SDL_Color c)
 }
 
 /* The first fact, the line under the name elsewhere: on Recents a game's
- * system and when it was last played, on Screenshots when the shot was
- * taken ("Game Boy Advance · today 09:12"). Wider than the panel, it takes
+ * system and when it was last played ("Game Boy Advance · today 09:12"). Wider than the panel, it takes
  * two lines at its last dot, the system and then the time, where the facts
  * after it leave the room (`two`); where they do not, the system's name is
  * the part cut. The time is never cut. */
@@ -373,7 +383,7 @@ static int gl_facts(SDL_Renderer *r, const gl_info *in, int games, int y)
 	                   y + (1 + (in->install || in->howto) + needs + played + later) * GL_FACT_STEP <= last);
 	if (in->install || in->howto) y = gl_fact(r, T(S_PORTMASTER_NOT_INSTALLED), y);
 	/* Firmware it cannot start without, in **warning** */
-	y = gl_fact_lines(r, in->needs, y, ui_col(g_warning, 255));
+	y = gl_fact_lines(r, in->needs, y, ui_col(in->needs_ink ? theme()->accent_ink : g_warning, 255));
 	/* Played on two lines where they fit: Spanish's "Tiempo de juego: 12 h
 	 * 34 min" is wider than the details */
 	if (played) y = gl_fact_played(r, in->played, y, y + (1 + later) * GL_FACT_STEP <= last);
@@ -438,6 +448,33 @@ static int gl_details_ground(const gl_info *in, int games)
  * over GL_FADE above them. At rest, `down` of the way: they fade and sink
  * a DS_INSET as they go. */
 #define GL_FADE (2 * GL_FACT_STEP)
+/* Where the details' ground is full: the top of the first fact's line, or
+ * of A's hint where there is no fact. Their column is `pic`'s. */
+static int gl_details_top(SDL_Renderer *r, const gl_info *in, int games, SDL_FRect pic)
+{
+	int lines;
+
+	gl_details_col(pic, &g_col_x, &g_col_w);
+	g_dry = true;
+	lines = gl_facts(r, in, games, 0) / GL_FACT_STEP;
+	g_dry = false;
+	return lines > 0 ? GL_A_Y - GL_A_GAP - (lines - 1) * GL_FACT_STEP - GL_FACT_STEP / 2
+	                 : GL_A_Y - DS_HINT_GLYPH_FOCUS / 2;
+}
+
+/* A plate (an app's icon) in the media's box: whole, at its own shape, in
+ * its details' column (the box's, DS_INSET in), from that column's left,
+ * and its foot two grid steps over the details' top: the plate, its line
+ * and A's hint are one block down one edge. A cover has its middle on the
+ * box's, its foot on the box's and its details over it. */
+static SDL_FRect gl_plate_fit(SDL_FRect box, int details_top, float w, float h)
+{
+	const float room = (float)details_top - 2 * DS_GRID - box.y, across = box.w - 2 * DS_INSET;
+	const float f = w > 0 && h > 0 && room > 0 && across > 0 ? fminf(across / w, room / h) : 0;
+
+	return (SDL_FRect){ box.x + DS_INSET, box.y + room - h * f, w * f, h * f };
+}
+
 static void gl_details(SDL_Renderer *r, const gl_info *in, int games, float down, SDL_FRect pic)
 {
 	const int dy = (int)lroundf(DS_INSET * down);
@@ -445,7 +482,8 @@ static void gl_details(SDL_Renderer *r, const gl_info *in, int games, float down
 
 	if (down >= 1) return;
 	gl_details_col(pic, &g_col_x, &g_col_w);
-	ground = gl_details_ground(in, games);
+	/* a plate stands over its details: nothing is under them to melt */
+	ground = in->plate ? 0 : gl_details_ground(in, games);
 	g_dry = true;
 	lines = gl_facts(r, in, games, 0) / GL_FACT_STEP;
 	g_dry = false;
@@ -454,7 +492,8 @@ static void gl_details(SDL_Renderer *r, const gl_info *in, int games, float down
 	g_alpha = (Uint8)lroundf(255 * (1 - down));
 	gl_ground(r, pic, top - GL_FADE, top, (Uint8)(ground * g_alpha / 255));
 	if (lines > 0) gl_facts(r, in, games, y + dy);
-	page_hint_fade(r, "A", in->a_word ? in->a_word
+	if (!in->a_word || *in->a_word)
+		page_hint_fade(r, "A", in->a_word ? in->a_word
 	                       : T(games > 0 || in->opens ? S_GAMES_OPEN : in->howto ? S_PICO8_HOW_TO_ADD
 	                           : in->install ? S_PORTMASTER_INSTALL
 	                           : in->resumable ? S_GAMES_RESUME : S_GAMES_PLAY),
@@ -552,7 +591,9 @@ uint32_t gl_draw(gl_motion *m, SDL_Renderer *r, const gl_info *in,
 			SDL_FRect dst = gl_media_fit(gl_layout(), (float)w, (float)h);
 			Uint8 was;
 
-			pic = dst;
+			/* A plate over its details, which keep the box's column */
+			if (in->plate) dst = gl_plate_fit(pic, gl_details_top(r, in, games, pic), (float)w, (float)h);
+			else pic = dst;
 
 			SDL_GetTextureAlphaMod(t, &was);
 			SDL_SetTextureAlphaMod(t, (Uint8)lroundf(was * (1 - k)));

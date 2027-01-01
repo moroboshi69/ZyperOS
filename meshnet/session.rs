@@ -82,6 +82,9 @@ struct Machine {
     os: String,
     #[serde(default)]
     ip_addresses: Vec<String>,
+    /// On the player's own account, and not one shared with them
+    is_local: Option<bool>,
+    user_email: Option<String>,
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -90,6 +93,17 @@ struct Map {
     me: Machine,
     #[serde(default)]
     peers: Vec<Machine>,
+}
+
+impl Map {
+    /// Nord names the account at its devices, and at this one not
+    fn account(&self) -> String {
+        self.peers
+            .iter()
+            .filter(|p| p.is_local == Some(true))
+            .find_map(|p| p.user_email.clone().filter(|e| !e.is_empty()))
+            .unwrap_or_default()
+    }
 }
 
 impl Machine {
@@ -320,6 +334,7 @@ impl<N: Net> Session<N> {
         Status {
             state: self.state,
             why: self.why,
+            account: self.map.account(),
             me: Me {
                 name: self.map.me.name(),
                 addr: self.map.me.addr(),
@@ -689,6 +704,27 @@ mod tests {
         assert_eq!(b.s.status().state, State::NeedToken);
         assert!(!b.path.exists());
         assert!(b.net.0.borrow().up.is_empty());
+    }
+
+    #[test]
+    fn the_account_is_that_of_the_players_own_devices() {
+        let whose = |peers: serde_json::Value| {
+            read_map(
+                &serde_json::json!({"public_key": "me", "ip_addresses": ["100.64.0.10"], "peers": peers})
+                    .to_string(),
+            )
+            .unwrap()
+            .account()
+        };
+        let friend = serde_json::json!({"public_key": "a", "is_local": false, "user_email": "bob@example.com"});
+        let own = serde_json::json!({"public_key": "b", "is_local": true, "user_email": "ana@example.com"});
+        let unsaid = serde_json::json!({"public_key": "c", "is_local": null, "user_email": null});
+        assert_eq!(
+            whose(serde_json::json!([friend, unsaid, own])),
+            "ana@example.com"
+        );
+        assert_eq!(whose(serde_json::json!([friend, unsaid])), "");
+        assert_eq!(whose(serde_json::json!([])), "");
     }
 
     #[test]

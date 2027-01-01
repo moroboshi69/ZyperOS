@@ -3,9 +3,8 @@
 `eric-reinsmidt.png` is a supplied portrait for the site credits, not a launcher
 capture. It retains the supplied image without edits.
 
-The screenshots in this folder show the current launcher in Beard, the light
-theme: the README and the website show every screen in light. `dark/` holds
-the screens the guide's and the website's light-and-dark sections show in Salt & Pepper, the
+The screenshots in this folder show the launcher in Light. `dark/` holds
+the screens the guide's and the website's light-and-dark sections show in Dark, the
 Nintendo 64 shelf, the home, the ZyperOS menu and a game's Cover and Video
 page, and the top bar's shot (`topbar`, the song's note and the
 headphone mark) in both themes. The 3D device on the website shows the light ones too.
@@ -29,8 +28,9 @@ TrimUI Brick's, by the Pixel 2 shots' names (`--device brick`, at its own
 `r36ultrax/`, `r36splus/`, `r36h/` and `r46h/` hold
 the same shots for the other handhelds (`DEVICE=smartpro`, `DEVICE=r36s`,
 `DEVICE=g350`, `DEVICE=smartpros`, `DEVICE=r36hpromax`, `DEVICE=r36ultrax`,
-`DEVICE=r36splus`, `DEVICE=r36h` and `DEVICE=r46h`); the R36S Plus's are
-1056x1056, its square canvas; the Smart Pro's and the Smart Pro S's
+`DEVICE=r36splus`, `DEVICE=r36h` and `DEVICE=r46h`); `r36max/` holds the two
+its model's pictures show. The R36S Plus's and the R36Max's are
+1056x1056, their square canvas; the Smart Pro's and the Smart Pro S's
 are 1368x768, the 16:9 canvas the launcher draws their 1280x720 screens with. The web
 page's device switch shows them in place of the Pixel 2's. The `desk-` shots are desk mode's own window (docs/building.md,
 "Work on the UI without a device"): the launcher drawn as the GKD Pixel 2 or
@@ -63,7 +63,7 @@ page's fixture names; the in-game menu and Controls shots stand over a
 Spyro the Dragon screenshot; the video snaps behind the play marks are two
 seconds of each game's libretro screenshot. `captures.json` names every
 picture used, its set and its checksum. The games and their art belong to
-their owners: ZyperOS ships no games and no art, and only these composed
+their owners: ZyperOS ships only free games by their authors (`res/starter`) and no art of others, and only these composed
 screenshots are in the repository.
 
 The home screens show ZyperOS's own system art (design/systems/original,

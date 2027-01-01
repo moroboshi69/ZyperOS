@@ -2659,6 +2659,9 @@
 
 					reg_dcdc2: dcdc2 {
 						regulator-name = "axp2202-dcdc2";
+						/* Always PWM, as TrimUI's boot loader sets it (its
+						 * power_sply's dcdc2_mode = 1) */
+						x-powers,dcdc-workmode = <0x01>;
 						regulator-min-microvolt = <0x7a120>;
 						regulator-max-microvolt = <0x33e140>;
 						regulator-ramp-delay = <0xfa>;
@@ -3653,6 +3656,10 @@
 		};
 	};
 
+	/* The cores idle in WFI alone. TrimUI's tree offers two deeper states, a core
+	 * and the cluster off, which TrimUI's own firmware does. TF-A's native PSCI on
+	 * the A133 has no suspend: it refuses each try, after the core gave its tick
+	 * to the broadcast timer (tools/idle-states-check.py) */
 	cpus {
 		#address-cells = <0x02>;
 		#size-cells = <0x00>;
@@ -3667,7 +3674,6 @@
 			clock-frequency = <0x4ead9a00>;
 			dynamic-power-coefficient = <0xbe>;
 			operating-points-v2 = <&cpu_opp_l_table>;
-			cpu-idle-states = <&CPU_SLEEP_0 &CLUSTER_SLEEP_0>;
 			#cooling-cells = <0x02>;
 			cpu-supply = <&reg_tcs0>;
 			phandle = <0xf2>;
@@ -3681,7 +3687,6 @@
 			clocks = <&clk_pll_cpu>;
 			clock-frequency = <0x4ead9a00>;
 			operating-points-v2 = <&cpu_opp_l_table>;
-			cpu-idle-states = <&CPU_SLEEP_0 &CLUSTER_SLEEP_0>;
 			#cooling-cells = <0x02>;
 		};
 
@@ -3693,7 +3698,6 @@
 			clocks = <&clk_pll_cpu>;
 			clock-frequency = <0x4ead9a00>;
 			operating-points-v2 = <&cpu_opp_l_table>;
-			cpu-idle-states = <&CPU_SLEEP_0 &CLUSTER_SLEEP_0>;
 			#cooling-cells = <0x02>;
 		};
 
@@ -3705,32 +3709,7 @@
 			clocks = <&clk_pll_cpu>;
 			clock-frequency = <0x4ead9a00>;
 			operating-points-v2 = <&cpu_opp_l_table>;
-			cpu-idle-states = <&CPU_SLEEP_0 &CLUSTER_SLEEP_0>;
 			#cooling-cells = <0x02>;
-		};
-
-		idle-states {
-			entry-method = "arm,psci";
-
-			CPU_SLEEP_0: cpu-sleep-0 {
-				compatible = "arm,idle-state";
-				arm,psci-suspend-param = <0x10000>;
-				entry-latency-us = <0x2e>;
-				exit-latency-us = <0x3b>;
-				min-residency-us = <0xdf2>;
-				local-timer-stop;
-				phandle = <0x100>;
-			};
-
-			CLUSTER_SLEEP_0: cluster-sleep-0 {
-				compatible = "arm,idle-state";
-				arm,psci-suspend-param = <0x1010000>;
-				entry-latency-us = <0x2f>;
-				exit-latency-us = <0x4a>;
-				min-residency-us = <0x1388>;
-				local-timer-stop;
-				phandle = <0x101>;
-			};
 		};
 	};
 
@@ -4041,6 +4020,14 @@
 		#iommu-cells = <0x02>;
 		status = "okay";
 		phandle = <0x26>;
+	};
+
+	/* The GPU's and the system's supply, which nothing in the GPU's own
+	 * node names: at the voltage TrimUI's boot0 picks for the chip's
+	 * grade (drivers/regulator/sun50iw10-sys-voltage.c) */
+	sys-voltage {
+		compatible = "trimui,a133-sys-voltage";
+		sys-supply = <&reg_dcdc2>;
 	};
 
 	gpu: gpu@0x01800000 {

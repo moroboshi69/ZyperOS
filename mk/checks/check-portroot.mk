@@ -9,7 +9,7 @@ CHECKS += check-portroot
 #| carries it in `/usr/lib/zyperos` where the device runs ports and `launch.sh` starts each port
 #| through it; and on Linux as root (`sudo -n` where it may), around a shell: / an overlay of 256
 #| MB with room in it, a file written in / there and gone after, every other mount there with its
-#| type and options, /tmp the same folder, the working folder and the pid kept (it says it skipped
+#| type and options, an iPhone's pairing (`/run/iphone`) hidden, /tmp the same folder, the working folder and the pid kept (it says it skipped
 #| on a Mac or without the right)
 
 check-portroot:

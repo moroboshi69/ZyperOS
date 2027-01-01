@@ -54,6 +54,29 @@ describe("the report that carries the ticket", () => {
     const id2 = idOf(await report(c, t, { title: "Another one" }));
     expect((await one("SELECT COUNT(*) AS n FROM media WHERE request_id = ?", id2)).n).toBe(0);
   });
+  it("says the logs came from the Installer when its link brought them, also after \"Is it one of these?\"", async () => {
+    const [c, p] = await signedIn("sami");
+    await env.DB.prepare("UPDATE people SET created_at = ? WHERE id = ?").bind(Date.now() - 3 * 86400000, p).run();
+    const said = async id => (await env.DB.prepare("SELECT text FROM events WHERE request_id = ? AND text LIKE 'Logs came%'").bind(id).all()).results.map(x => x.text);
+    const t = (await (await send(await logs())).text()).trim();
+    const id = idOf(await report(c, t, { title: "Installer: Froze at 40 percent", hhq: `from=installer&hh=pixel2&t=${t}` }));
+    expect(await said(id)).toEqual(["Logs came from the Installer"]);
+    const t2 = (await (await send(await logs())).text()).trim();
+    const asked = await (await report(c, t2, { title: "Installer: Froze at 40 percent", hhq: `from=installer&hh=pixel2&t=${t2}`, confirm: "" })).text();
+    expect(asked).toContain("Is it one of these?");
+    expect(asked).toContain('<input type="hidden" name="hhq" value="from=installer">');
+    const t3 = (await (await send(await logs())).text()).trim();
+    expect(await said(idOf(await report(c, t3)))).toEqual(["Logs came from the handheld"]);
+  });
+  it("a title that is only the Installer's first word is not a title yet, and the form comes back filled in", async () => {
+    const [c] = await signedIn("sami");
+    const r = await report(c, "", { title: "Installer: ", body: "It stopped", hhq: "from=installer&hh=pixel2" });
+    expect(r.status).toBe(400);
+    const page = await r.text();
+    expect(page).toContain("Give it a title");
+    expect(page).toContain(">It stopped</textarea>");
+    expect(page).toContain("Filled in from the Installer.");
+  });
   it("an hour old, it is not taken, and the daily clean-up removes it", async () => {
     const t = (await (await send(await logs())).text()).trim();
     await env.DB.prepare("UPDATE tickets SET created_at = ? WHERE id = ?").bind(Date.now() - 61 * 60000, t).run();
@@ -73,11 +96,31 @@ describe("the report that carries the ticket", () => {
     expect(html).toContain("Your logs come with it");
     expect(html).not.toContain("zyperos-logs.tar.gz");
   });
+  it("lists the logs as an attached file, and says so once their hour is over", async () => {
+    const t = (await (await send(await logs())).text()).trim();
+    const open = async from => (await call(`/board/new?kind=bug&from=${from}&hh=pixel2&t=${t}`)).text();
+    expect(await open("installer")).toMatch(/<b>ZyperOS Installer logs<\/b><span>Attached\. Sent with your report\.<\/span>/);
+    expect(await open("hh")).toContain("<b>The handheld&#39;s logs</b>");
+    await env.DB.prepare("UPDATE tickets SET created_at = ? WHERE id = ?").bind(Date.now() - 3601000, t).run();
+    const late = await open("installer");
+    expect(late).toContain("The logs are no longer attached");
+    expect(late).toContain("Click Report a Bug in the Installer again");
+    expect(late).not.toContain("Attached. Sent with your report.");
+    expect(late).not.toContain("Your logs come with it");
+    expect(await open("hh")).toContain("on the handheld again, or add the logs below.");
+    // Another report has them: nothing is said of logs this one does not get
+    await env.DB.prepare("UPDATE tickets SET created_at = ? WHERE id = ?").bind(Date.now(), t).run();
+    const [c] = await signedIn("sami");
+    idOf(await report(c, t));
+    const used = await open("installer");
+    expect(used).not.toMatch(/class="tlog/);
+    expect(used).not.toContain("Your logs come with it");
+  });
   it("a code with no ticket says where the handheld keeps its logs", async () => {
     const page = await (await call("/board/r?h=pixel2&v=1.1.1", {})).headers.get("location");
     const html = await (await call(page)).text();
     expect(html).not.toContain("Your logs come with it");
-    expect(html).toContain("add <code>zyperos-logs.tar.gz</code> once you have sent this");
+    expect(html).toContain("add <code>zyperos-logs.tar.gz</code> below");
   });
 });
 

@@ -5,6 +5,8 @@
 /* The shelves, built: the systems with games, Favorites, and MP4's card
  * with its albums; the card read at start and read again (Rescan, File
  * Transfer). Each is described in src/shelfbuild.c. */
+#include "starter.h"
+#include "mp4lib.h"
 #include "app.h"
 #include "esmedia.h"
 #include "savedlib.h"
@@ -17,11 +19,18 @@ void rescan_all(app *a);
  * holds them (src/card2_shelf.h): joined, gone, or grey no more. Nothing
  * of the system card is read again: its games are the shelves', taken as
  * they are, and a check of the card running meanwhile still counts. Each
- * shelf's cursor stays on its game. */
+ * shelf's cursor stays on its game. MP4's folders are read again, so it is
+ * what follows an album filed under its artist too. */
 void shelves_card2_rebuild(app *a);
 /* MP4's card alone, at the end of `a`'s systems: for a process with no other
  * shelf (src/mp4hand.h) */
 void mp4_shelf_alone(app *a);
+/* Read the card and its folder choices without building UI for the follower. */
+void mp4_follow_library(void);
+
+/* Card-relative path, as in Videos/Live. A change takes effect on the next shelf build. */
+ml_folder_type mp4_folder_type(const char *rel);
+bool mp4_folder_set(const char *rel, ml_folder_type type);
 
 /* EmulationStation's folders (config/systems.cfg, es lines): each system's
  * folder set to the one its shelf reads, after a load of
@@ -148,6 +157,15 @@ bool own_cover_path(const app *a, int sys, const game_entry *g, int theme_ix,
 void shelf_dirs_init(sysview *v);
 void shelf_dirs_free(sysview *v);
 bool shelf_show_dir(sysview *v, const char *dir);
+/* The free games a new card came with (src/starter.h). shelf_starters: how
+ * many of shelf `sys`'s games are among them; shelf_own_games: how many games
+ * of the player's own it has, neither those nor an offer; own_games: whether
+ * any system has one, on the home or turned off. shelf_starter: the free game
+ * `g` of system `sys` is, or NULL. */
+int  shelf_starters(const app *a, int sys);
+int  shelf_own_games(const app *a, int sys);
+bool own_games(const app *a);
+const starter_game *shelf_starter(const app *a, int sys, const game_entry *g);
 /* The Favorites shelf rebuilt after a favorite changed */
 void refresh_favorites_shelf(app *a);
 /* Recents, the games played last (src/homesys.h), built again after a game
@@ -157,12 +175,21 @@ void refresh_recents_shelf(app *a);
  * again after a collection or a game in one changed, keeping the shelf stood
  * on and its place in Collections */
 void refresh_collections_shelf(app *a);
-/* Screenshots (src/shotname.h, DESIGN.md 11.68), the group after them,
- * read again after a game that took a shot or a shot deleted, keeping the
- * shelf stood on and the shot it was on */
+/* Album's group on the home (DESIGN.md 11.68), the group after them, built
+ * again after a game that took a shot and after its page closes, keeping
+ * the home on the system it was on */
 void refresh_shots_shelf(app *a);
-/* Its index, or -1 when the home has none; and whether the card had a shot
- * at the last read, on the home or turned off it (Home Systems' row) */
+/* How many pictures Album has, as far as is known: the count under its name on
+ * the home. ALBUM_COUNT_LATER where that waits to be counted */
+int shelf_album_count(void);
+/* Each pass of the home, and the end of a game: what was taken since added to
+ * that number, and a count of the card that ended taken in (src/album_read.h) */
+void shelf_album_pass(app *a);
+/* How many it has and how many are in Recently Deleted, said by its page as
+ * it closes, so that the refresh_shots_shelf after it reads no folder */
+void shelf_album_counted(int n, int deleted);
+/* Its index, or -1 when the home has none; and whether the card had a
+ * picture at the last read, on the home or turned off it (Home Systems' row) */
 int shelf_shots_at(const app *a);
 bool shelf_shots_have(void);
 /* The Collections shelf's index, or -1 when the home has none */
@@ -189,7 +216,7 @@ int shelf_coll_games(void);
  * textures made again, its cursor kept in range, not sorted (sort_shelf).
  * False when `s` is not Collections or there was no memory. */
 bool shelf_coll_show(app *a, int s, const char *dir);
-/* The groups' names, Favorites, Recents, Collections and Screenshots, in
+/* The groups' names, Favorites, Recents, Collections and Album, in
  * the language that is on */
 void shelf_groups_rename(app *a);
 /* Every shelf built again from the saved library, keeping the place: MENU >

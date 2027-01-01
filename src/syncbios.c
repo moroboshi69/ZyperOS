@@ -3,6 +3,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <stdint.h>
+#include <fnmatch.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,8 +13,8 @@
 #include "cableid.h"
 #include "leftover.h"
 #include "syncbios.h"
-#include "syncconfl.h"
 #include "syncfile.h"
+#include "syncolder.h"
 #include "syncfolders.h"
 
 #define CONFLICT_MARK ".sync-conflict-"
@@ -57,6 +58,8 @@ static bool skipped(const char *name, int depth)
 	if (!depth && (!strcmp(name, ".stfolder") || !strcmp(name, ".stversions") || !strcmp(name, ".stignore")))
 		return true;
 	if (l > 12 && !strcmp(name + l - 12, ".zyperos-new")) return true;
+	/* what the card check named: no other device's by that name is the same */
+	if (!fnmatch(SYNCFOLDERS_IGNORE_CHK, name, 0)) return true;
 	if (!strncmp(name, SYNCFOLDERS_FILES_PART, sizeof SYNCFOLDERS_FILES_PART - 1)) return true;
 	/* a kept leftover (src/leftover.h) */
 	{
@@ -157,6 +160,9 @@ static void unpattern(const char *p, char *out, size_t n)
 #define HELD_MARK "// held: not sent until another device's list of the folder is in"
 #define BAD_MARK  "// a size no good copy is: never sent"
 
+/* One name, one line: a name with a line break gets none */
+static bool one_line(const char *rel) { return !rel[strcspn(rel, "\r\n")]; }
+
 size_t syncbios_ignores(char *out, size_t n, char (*held)[SYNCBIOS_REL], int nheld,
                         char (*bad)[SYNCBIOS_REL], int nbad)
 {
@@ -170,15 +176,17 @@ size_t syncbios_ignores(char *out, size_t n, char (*held)[SYNCBIOS_REL], int nhe
 	PUT("*.zyperos-new");
 	PUT(SYNCFOLDERS_IGNORE_KEPT);
 	PUT(SYNCFOLDERS_IGNORE_PART);
+	PUT(SYNCFOLDERS_IGNORE_CHK);
 	if (nheld) PUT(HELD_MARK);
 	for (i = 0; i < nheld; i++) {
+		if (!one_line(held[i])) continue;
 		pattern(held[i], p, sizeof p);
 		PUT(p);
 	}
 	if (nbad) PUT(BAD_MARK);
 	for (i = 0; i < nbad; i++) {
 		for (j = 0; j < nheld && strcmp(held[j], bad[i]); j++) { }
-		if (j < nheld) continue;
+		if (j < nheld || !one_line(bad[i])) continue;
 		pattern(bad[i], p, sizeof p);
 		PUT(p);
 	}
@@ -270,25 +278,17 @@ bool syncbios_blocks_hash(const char *path, char *out, size_t n)
 	return ok;
 }
 
-bool syncbios_aside(const char *root, const char *rel, time_t t)
+bool syncbios_aside(const char *root, const char *rel)
 {
-	char from[SYNCBIOS_REL + 600], dir[SYNCBIOS_REL + 700], to[SYNCBIOS_REL * 2 + 800], vname[SYNCBIOS_REL + 40];
+	char from[SYNCBIOS_REL + 600], dir[SYNCBIOS_REL + 600], vdir[SYNCBIOS_REL + 700];
 	const char *slash = strrchr(rel, '/'), *base = slash ? slash + 1 : rel;
-	int k;
-	struct stat fs;
+	const int l = slash ? (int)(slash - rel) : 0;
+	struct stat st;
 
 	if (!rel_inside(rel)) return false;
 	if (snprintf(from, sizeof from, "%s/%s", root, rel) >= (int)sizeof from) return false;
-	if (lstat(from, &fs) || !S_ISREG(fs.st_mode)) return false;
-	snprintf(dir, sizeof dir, "%s/.stversions%s%.*s", root, slash ? "/" : "", slash ? (int)(slash - rel) : 0, rel);
-	if (!syncfile_mkdirs(dir)) return false;
-	/* A name taken already (two of one second): the next second */
-	for (k = 0; k < 60; k++) {
-		struct stat st;
-
-		syncconfl_version_name(base, t + k, vname, sizeof vname);
-		if (snprintf(to, sizeof to, "%s/%s", dir, vname) >= (int)sizeof to) return false;
-		if (stat(to, &st)) break;
-	}
-	return rename(from, to) == 0;
+	if (lstat(from, &st) || !S_ISREG(st.st_mode)) return false;
+	snprintf(dir, sizeof dir, "%s%s%.*s", root, slash ? "/" : "", l, rel);
+	snprintf(vdir, sizeof vdir, "%s/.stversions%s%.*s", root, slash ? "/" : "", l, rel);
+	return syncolder_aside(dir, base, vdir, base);
 }

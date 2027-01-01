@@ -4,13 +4,14 @@
 // maintainer's OK (src/mcp/drafts.js); a contributor's goes live, exactly as
 // on the website.
 import { findSimilar } from "../meaning.js";
-import { now, createRequest, addEvent } from "../db.js";
-import { handhelds, cutTitle, addVote, TITLE_MAX, BODY_MAX } from "../requests.js";
+import { now, createRequest, addEvent, isBot, pagesChanged, requestById, alone } from "../db.js";
+import { handhelds, cutTitle, addVote, canSee, TITLE_MAX, BODY_MAX } from "../requests.js";
 import { act } from "./act.js";
 import * as claims from "../claims.js";
 import * as maint from "../maint.js";
 import * as asks from "../asks.js";
-import { postComment, COMMENT_MAX } from "../comments.js";
+import { postComment, botComment, COMMENT_MAX } from "../comments.js";
+import { withContext } from "../ctx.js";
 import { works, broken } from "../requests.js";
 import { setPlan } from "../plans.js";
 import { sendNew } from "../pages/new.js";
@@ -18,8 +19,12 @@ import { NEEDS } from "../asks.js";
 import { unlimited } from "../limits.js";
 import { STATUS } from "../pages/parts.js";
 import { saveDraft } from "../imports.js";
+import { appsOn, STOP_CHARS } from "../apps.js";
+import { publishOn } from "../apps-github.js";
+import * as appPages from "../pages/apps.js";
 import { markUrgent, WHY_MAX } from "../urgent.js";
 import { recount } from "../kept.js";
+import { checkReport, undoCheck, bonesOf } from "../runs.js";
 import { sha256 } from "../auth/session.js";
 
 const MAX_WAITING = 200;
@@ -36,6 +41,19 @@ export const maxOf = (name, k) => k === "body" ? (ofPost(name) ? BODY_MAX : COMM
 // A longer comment or post is refused, never cut with no word
 const tooLong = (name, a, k = "body") => { const max = maxOf(name, k), len = typeof a[k] === "string" ? a[k].trim().length : 0;
   return len > max ? { error: `The ${k === "title" ? "title" : "text"} has ${len} characters, and a ${ofPost(name) ? "post" : "comment"} keeps ${max}. Shorten it${ofPost(name) ? "" : ", or send it as two comments"}.` } : null; };
+// post and comment in ZyperBot's name (as): for a maintainer's words that are the
+// Board's, not one person's. Its public author is ZyperBot; the draft keeps whose tool wrote it
+const AS = { as: { type: "string", enum: ["zyperbot"], description: "Maintainers only. zyperbot: ZyperBot is its author in public, not this maintainer. Their OK comes first, as always, and the item's history tells the maintainers who wrote it." } };
+function asError(name, person, a) {
+  if (a.as === undefined) return null;
+  if (name !== "post" && name !== "comment") return { error: "Only post and comment take as." };
+  if (!person.roles.has("maint")) return { error: "Only a maintainer writes as ZyperBot." };
+  if (a.as !== "zyperbot") return { error: "as is zyperbot, or left out." };
+  return a.for !== undefined ? { error: "for and as do not go together: a post is that person's, or ZyperBot's." } : null;
+}
+// ZyperBot's own post has nobody to ask
+const noReporter = async (env, id) => (await isBot(env.DB, ((await env.DB.prepare("SELECT person_id FROM requests WHERE id = ?").bind(n(id)).first()) || {}).person_id))
+  ? { error: `ZyperBot posted #${n(id)}, so it has no reporter to ask. Write a comment instead.` } : null;
 const ID = { id: { type: "integer", minimum: 1 } };
 const obj = (props, req = ["id"]) => ({ type: "object", properties: props, required: req, additionalProperties: false });
 
@@ -74,7 +92,7 @@ export const DEFS = {
     web: a => [(r, e, c) => maint.setArea(r, e, c, a.id), `/board/${a.id}/area`, { area: s(a.area, 10) }] },
   needs_design: { maint: true, public: true, input: obj(ID), title: "Needs design", description: "Turn Needs design on, or off when it is on. It can move the item in public: off, the claim of a maintainer that waited for it starts, the item is in progress and its followers are told.", web: a => [(r, e, c) => maint.toggleDesign(r, e, c, a.id), `/board/${a.id}/needs-design`, {}] },
   // Public: people read these, or they message people
-  comment: { public: true, input: obj({ ...ID, body: { type: "string", maxLength: COMMENT_MAX } }, ["id", "body"]), title: "Comment", description: "Comment on it.",
+  comment: { public: true, input: obj({ ...ID, body: { type: "string", maxLength: COMMENT_MAX }, ...AS }, ["id", "body"]), title: "Comment", description: "Comment on it. A maintainer can write it in ZyperBot's name with as.",
     web: a => [(r, e, c) => postComment(r, e, a.id, c), `/board/${a.id}/comment`, { body: s(a.body, COMMENT_MAX) }], text: ["body"] },
   works: { public: true, input: obj(ID), title: "Works for me", description: "The test build fixed it for you.", web: a => [(r, e) => works(r, e, a.id), `/board/${a.id}/works`, {}] },
   still_broken: { public: true, input: obj(ID), title: "Still broken", description: "The test build did not fix it for you.", web: a => [(r, e, c) => broken(r, e, c, a.id), `/board/${a.id}/broken`, {}] },
@@ -99,6 +117,14 @@ export const DEFS = {
   ask_reporter: { public: true, maint: true, input: obj({ ...ID, needs: { type: "array", items: { type: "string", enum: Object.keys(NEEDS) } }, note: { type: "string", maxLength: 300 } }, ["id", "needs"]),
     title: "Ask the reporter", description: "Ask the reporter for logs, the board, the version or more.",
     web: a => [(r, e, c) => asks.ask(r, e, c, a.id), `/board/${a.id}/ask`, { need: (Array.isArray(a.needs) ? a.needs : []).filter(k => NEEDS[k]).join(","), ...(a.note ? { note: s(a.note, 300) } : {}) }], text: ["note"] },
+  // Apps (src/apps.js), by the number of the app's item. A maintainer's own: each waits as a draft for their OK
+  app_refuse: { public: true, maint: true, on: appsOn, input: obj({ ...ID, commit: { type: "string", description: "The commit app_decisions showed for it" }, decision: { type: "integer", minimum: 0, description: "The newest decision app_decisions showed for it" }, reason: { type: "string", maxLength: STOP_CHARS } }, ["id", "commit", "decision", "reason"]), title: "Refuse an app",
+    description: "Refuse the version of an app that is being decided (its commit, from app_decisions), with a reason in one line: the catalog's status goes red with it, and its maker reads it on the item. It is for that commit only.",
+    web: a => [(r, e, c) => appPages.refuseRoute(r, e, c, a.id), `/board/${a.id}/app/refuse`, { reason: s(a.reason, STOP_CHARS), sha: s(a.commit, 40), upto: String(n(a.decision)) }] },
+  app_stop: { public: true, maint: true, on: publishOn, input: obj({ ...ID, reason: { type: "string", maxLength: STOP_CHARS }, build: { type: "integer", minimum: 1, description: "The build to stop: the one app_decisions showed in the store, or an older or newer one" }, decision: { type: "integer", minimum: 0, description: "The newest decision app_decisions showed for it" },
+      older: { type: "boolean", description: "True only to stop a build below the one in the store: the store's build then keeps running" } }, ["id", "reason", "build"]), title: "Stop an app",
+    description: "Stop an app that is in the store, with a reason in one line that the handheld shows: a line in the catalog's stops.txt, published at once. That build and every older one do not start. Name the build: the Board picks none. A build below the one in the store, or below one that is merged and on its way there (in_store.build, on_its_way.build), leaves that build running, and is refused unless older is true. A stop never lowers a stop that is there: only Undo does.",
+    web: a => [(r, e, c) => appPages.stopRoute(r, e, c, a.id), `/board/${a.id}/app/stop`, { reason: s(a.reason, STOP_CHARS), build: String(n(a.build) || ""), upto: String(n(a.decision)), ...(a.older ? { older: "1" } : {}) }] },
 };
 
 // An edit against the post as it is now: only the words that change, as the
@@ -134,14 +160,18 @@ async function draftEdit(env, person, client, raw) {
 }
 
 function summary(name, a) {
-  const t = { set_area: `Set the area of #${a.id} to ${a.area}`, needs_design: a.on ? `Needs design: turn it on for #${a.id}` : `The design of #${a.id} is agreed`, comment: `Comment on #${a.id}: ${s(a.body, 200)}`, works: `Works for you on #${a.id}`, still_broken: `Still broken on #${a.id}`, accept: `Accept #${a.id}`,
-    close: `Close #${a.id}: ${a.other || s(a.reason, 120)}`, merge: `Merge #${a.id} into #${n(a.into)}`, link_pr: `Link pull request #${n(a.number)} to #${a.id} (${a.rel === "part" ? "Part of" : "Fixes"})`, unlink_pr: `Remove the link of pull request #${n(a.number)} to #${a.id}`, edit_post: `Edit #${a.id}, in place of what it has now: ${[a.title && `title "${a.title}"`, a.body && `text "${s(a.body, 200)}"`].filter(Boolean).join(", ")}`, ask_reporter: `Ask #${a.id}'s reporter for ${(a.needs || []).join(", ")}${a.note ? `: ${s(a.note, 200)}` : ""}`, post: `Post ${a.kind === "bug" ? "a bug" : "an idea"}${a.for ? ` for ${a.for.name}` : ""}: ${s(a.title, 120)}` };
+  const t = { set_area: `Set the area of #${a.id} to ${a.area}`, needs_design: a.on ? `Needs design: turn it on for #${a.id}` : `The design of #${a.id} is agreed`, comment: `Comment on #${a.id}${a.as ? " as ZyperBot" : ""}: ${s(a.body, 200)}`, works: `Works for you on #${a.id}`, still_broken: `Still broken on #${a.id}`, accept: `Accept #${a.id}`,
+    close: `Close #${a.id}: ${a.other || s(a.reason, 120)}`, merge: `Merge #${a.id} into #${n(a.into)}`, link_pr: `Link pull request #${n(a.number)} to #${a.id} (${a.rel === "part" ? "Part of" : "Fixes"})`, unlink_pr: `Remove the link of pull request #${n(a.number)} to #${a.id}`, edit_post: `Edit #${a.id}, in place of what it has now: ${[a.title && `title "${a.title}"`, a.body && `text "${s(a.body, 200)}"`].filter(Boolean).join(", ")}`, ask_reporter: `Ask #${a.id}'s reporter for ${(a.needs || []).join(", ")}${a.note ? `: ${s(a.note, 200)}` : ""}`, post: `Post ${a.kind === "bug" ? "a bug" : "an idea"}${a.for ? ` for ${a.for.name}` : a.as ? " as ZyperBot" : ""}: ${s(a.title, 120)}`,
+    app_refuse: `Refuse the app of #${a.id}${a.commit ? ` at ${s(a.commit, 12)}` : ""}: ${s(a.reason, 120)}`, app_stop: `Stop the app of #${a.id}${a.build ? `, build ${n(a.build)} and older` : ""}${a.older ? " (older builds only: the store's build keeps running)" : ""}: ${s(a.reason, 120)}` };
   return t[name] || `${name} #${a.id}`;
 }
 
 // Run a call as the person; the tool's name goes into the history
 export async function runCall(env, ctx, person, client, name, a) {
+  const no = asError(name, person, a);
+  if (no) return no;
   if (name === "post" && a.for) return postFor(env, person, a);
+  if (name === "post" && a.as) return postAsBot(env, client, a);
   if (name === "post") {
     const r = await act(env, ctx, person, client, (rq, e) => sendNew(rq, e, new URL(env.ORIGIN + "/board/new")), "/board/new",
       { kind: a.kind === "bug" ? "bug" : "idea", title: s(a.title, TITLE_MAX), body: s(a.body, BODY_MAX), handheld: handhelds().includes(a.handheld) ? a.handheld : "Every handheld",
@@ -150,11 +180,12 @@ export async function runCall(env, ctx, person, client, name, a) {
     return id ? { done: true, url: `${env.ORIGIN}/board/${id}` } : { error: r.error || "It could not be posted." };
   }
   const d = DEFS[name];
-  if (!d || !n(a.id)) return { error: "Not a valid call." };
+  if (!d || !n(a.id) || (d.on && !d.on(env))) return { error: "Not a valid call." };
   // The item must still be where the change makes sense (a draft may be old)
   if (STEP[name]) {
     const r = await env.DB.prepare("SELECT status FROM requests WHERE id = ?").bind(n(a.id)).first();
-    if (!r || !STEP[name].includes(r.status)) return { error: r ? `#${n(a.id)} is ${STATUS[r.status] || r.status} now, so this no longer applies.` : "Not found." };
+    if (!canSee(r, person)) return { error: "Not found." };
+    if (!STEP[name].includes(r.status)) return { error: `#${n(a.id)} is ${STATUS[r.status] || r.status} now, so this no longer applies.` };
     // Accepting a Draft (moved here from Discord or GitHub) is the Drafts page's Publish
     if (name === "accept" && r.status === "draft") {
       const pub = await act(env, ctx, person, client, (rq, e) => saveDraft(rq, e, n(a.id)), `/board/inbox/${n(a.id)}/draft`, { action: "publish" });
@@ -178,6 +209,11 @@ export async function runCall(env, ctx, person, client, name, a) {
     if (!row) return { error: "No such line in Done means." };
     a = { ...a, tick: row.id };
   }
+  if (name === "ask_reporter") {
+    const none = await noReporter(env, a.id);
+    if (none) return none;
+  }
+  if (name === "comment" && a.as) return commentAsBot(env, ctx, person, a);
   const [fn, path, fields] = d.web(a);
   const r = await act(env, ctx, person, client, fn, path, fields);
   return r.ok ? { done: true, ...(r.code === "linked-already" ? { already: "It was linked already." } : {}), url: `${env.ORIGIN}/board/${n(a.id)}` } : { error: r.error };
@@ -197,9 +233,16 @@ export function clean(name, a) {
   if (a.tick !== undefined) o.tick = n(a.tick);
   if (AREAS.includes(a.area)) o.area = a.area;
   if (typeof a.on === "boolean") o.on = a.on;
+  if (a.build !== undefined && n(a.build)) o.build = n(a.build);
+  // The commit a yes or a no is for: a full hash, or none
+  if (a.commit !== undefined) o.commit = /^[0-9a-f]{40}$/.test(String(a.commit)) ? String(a.commit) : "";
+  // The newest decision the tool was shown: what came after it was not seen
+  if (a.decision !== undefined) o.decision = n(a.decision);
+  if (a.older !== undefined) o.older = a.older === true;
   if (Array.isArray(a.needs)) o.needs = a.needs.filter(k => NEEDS[k]);
   if (a.kind !== undefined) o.kind = a.kind === "bug" ? "bug" : "idea";
   if (a.handheld !== undefined) o.handheld = handhelds().includes(a.handheld) ? a.handheld : "Every handheld";
+  if (a.as === "zyperbot") o.as = a.as;
   if (a.for && typeof a.for === "object") o.for = { provider: String(a.for.provider), id: String(a.for.id), name: s(a.for.name, 60), url: s(a.for.url, 300) };
   return o;
 }
@@ -229,6 +272,28 @@ async function postFor(env, person, a) {
   await (await import("../meaning.js")).indexRequest(env, id);
   return { done: true, url: `${env.ORIGIN}/board/${id}` };
 }
+// A maintainer's post in ZyperBot's name, on the board as Accepted as their own is. No
+// vote and no follower comes with it: ZyperBot is nobody who wants it. It runs only from
+// an approved draft, which says who wrote it (AS_BOT in history.js)
+const author = async env => (await import("../zyperbot.js")).botPerson(env);
+async function postAsBot(env, client, a) {
+  const db = env.DB, title = cutTitle(a.title);
+  if (!title) return { error: "Give it a title: one line that says what it is." };
+  const bot = await author(env);
+  const id = await createRequest(db, { kind: a.kind === "bug" ? "bug" : "idea", title, body: s(a.body, BODY_MAX).trim(), status: "accepted", person_id: bot.id,
+    handheld: handhelds().includes(a.handheld) ? a.handheld : "Every handheld", found_on: a.version ? s(a.version, 40) : undefined });
+  await alone("its first line", () => withContext({ via: client }, () => addEvent(db, id, `Posted by ${bot.name}`, bot.id)));
+  await alone("the search", async () => (await import("../meaning.js")).indexRequest(env, id));
+  await alone("the kept pages", () => pagesChanged(env, { adds: true }));
+  return { done: true, item: id, url: `${env.ORIGIN}/board/${id}` };
+}
+async function commentAsBot(env, ctx, person, a) {
+  const r = await requestById(env.DB, n(a.id));
+  const c = await botComment(env, ctx, person, await author(env), r, a.body);
+  if (c.error) return c;
+  await alone("the kept pages", () => pagesChanged(env, { adds: true }));
+  return { done: true, url: `${env.ORIGIN}/board/${n(a.id)}#c${c.id}` };
+}
 // why: one line beside the draft (ZyperBot's reason), never run
 export async function draftIt(env, person, client, name, raw, why = null) {
   let a = clean(name, raw);
@@ -241,8 +306,22 @@ export async function draftIt(env, person, client, name, raw, why = null) {
   if (name === "done_item" && a.add && a.tick !== undefined) return { error: "Add a line and tick a line in one call each." };
   if (name !== "post" && !a.id) return { error: "Give the item's number (id)." };
   if (name === "unlink_pr" && !a.number) return { error: "Give the pull request's number." };
+  if (name === "ask_reporter") {
+    const none = await noReporter(env, a.id);
+    if (none) return none;
+  }
   if (name === "link_pr" && !(a.number && ["fixes", "part"].includes(raw.rel))) return { error: "Give the pull request's number, and rel: fixes or part." };
   if (name === "set_area" && !a.area) return { error: `area is one of: ${AREAS.join(", ")}.` };
+  // Where it goes: one that is New or a Draft can be accepted while this waits
+  let first = null;
+  if (name === "merge") {
+    if (!a.into) return { error: "Give the number of the item that it goes into (into)." };
+    if (a.into === a.id) return { error: "An item cannot merge into itself." };
+    const t = await env.DB.prepare("SELECT status FROM requests WHERE id = ?").bind(a.into).first();
+    if (!t) return { error: `There is no #${a.into}.` };
+    if (["new", "draft"].includes(t.status)) first = `#${a.into} is ${STATUS[t.status]}, and nothing can merge into it yet. Accept #${a.into} before this draft is approved.`;
+    else if (!STEP.link_pr.includes(t.status)) return { error: `#${a.into} is not on the board now (${STATUS[t.status] || t.status}), so nothing can merge into it.` };
+  }
   // Which way it turns now, so the draft says it
   if (name === "needs_design") {
     const r = await env.DB.prepare("SELECT needs_design FROM requests WHERE id = ?").bind(a.id).first();
@@ -253,13 +332,15 @@ export async function draftIt(env, person, client, name, raw, why = null) {
   if (!unlimited(person) && waiting >= MAX_WAITING) return { error: `${MAX_WAITING} drafts already wait for your OK. Approve or drop some on the Board first.` };
   const r = await env.DB.prepare("INSERT INTO mcp_drafts (person_id, client, tool, args, summary, request_id, why, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id")
     .bind(person.id, client, name, JSON.stringify(a), summary(name, a), n(a.id) || null, why ? oneLine(why) : null, now()).first();
-  return { draft: r.id, waiting: `Waiting for your OK: ${env.ORIGIN}/board/inbox/sessions`, summary: summary(name, a) };
+  return { draft: r.id, waiting: `Waiting for your OK: ${env.ORIGIN}/board/inbox/sessions`, summary: summary(name, a), ...(first ? { first } : {}) };
 }
 
 const tool = (name, d) => ({ name, title: d.title, description: d.description + (d.public === true ? " A maintainer's change waits for their OK as a draft." : ""), input: d.input,
-  scope: "write", maint: d.maint, dev: d.dev,
+  scope: "write", maint: d.maint, dev: d.dev, on: d.on,
   async run({ env, ctx, person, client, args }) {
     if (!n(args.id)) return { error: "Give the item's number (id)." };
+    const no = asError(name, person, args);
+    if (no) return no;
     if (name === "edit_post") return draftEdit(env, person, client, args);
     const long = tooLong(name, args);
     if (long) return long;
@@ -267,6 +348,26 @@ const tool = (name, d) => ({ name, title: d.title, description: d.description + 
     if (pub && person.roles.has("maint")) return draftIt(env, person, client, name, args);
     return runCall(env, ctx, person, client, name, args);
   } });
+
+// A test report's check, through the website's own buttons. Its row in the Control Room is
+// the coordinator's, and an Undo takes every bone back, so it waits for no OK
+const CHECKS = { count: "count", not_a_test: "reject", undo: "undo" };
+async function checkOf(env, ctx, person, client, id, answer) {
+  const read = () => env.DB.prepare(`SELECT r.id, r.version, r.sent_at, r.logs_ok, r.checked, r.person_id, pe.name, c.name AS checker FROM reports r
+    JOIN people pe ON pe.id = r.person_id LEFT JOIN people c ON c.id = r.checked_by WHERE r.id = ?`).bind(id).first();
+  const r = await read();
+  if (!r) return { error: `There is no test report ${id}.` };
+  if (r.person_id === person.id) return { error: `Report ${id} is this maintainer's own: another one checks it.` };
+  if (!r.sent_at) return { error: `Report ${id} is not sent yet.` };
+  if (answer === "undo" ? !r.checked : r.checked) return { error: answer === "undo" ? `Nothing changed: nobody checked report ${id}, or somebody took that back already.`
+    : `Nothing changed: ${r.checker || "a maintainer"} ${r.checked === 1 ? "counted" : "turned down"} report ${id} already. Take that back first, with answer undo.` };
+  if (r.logs_ok && r.checked !== 2) return { error: `Report ${id} needs no check: its logs name the build, so its bones count.` };
+  const path = `/board/t/${r.version}/report/${id}`;
+  const out = await act(env, ctx, person, client, (rq, e, c) => answer === "undo" ? undoCheck(rq, e, c, r.version, id) : checkReport(rq, e, c, r.version, id, answer === "count"), `${path}/${CHECKS[answer]}`);
+  if (!out.ok) return { error: out.error };
+  const is = await read();
+  return { done: true, report: id, tester: is.name, bones: bonesOf(is), ...(answer === "undo" ? {} : { undo: "check_report with answer undo" }), url: env.ORIGIN + path };
+}
 
 export const WRITES = [
   ...Object.entries(DEFS).map(([k, d]) => tool(k, d)),
@@ -288,6 +389,14 @@ export const WRITES = [
       if (args.id !== undefined && !n(args.id)) return { error: "Give the item's number (id), or none for every item." };
       return recount(env.DB, n(args.id) || null);
     } },
+  { name: "check_report", title: "Check a test report", scope: "write", maint: true,
+    description: "Maintainers: answer a tester's report that waits for a check, by its id (test_reports, inbox's reports_to_check and coordinator_rows give it). count: they ran these tests, so its bones count now. not_a_test: it is not a real test, and its bones are taken back; the tester sees that on their page. undo: take the last answer back, a person's or ZyperBot's, and the report waits again. Read its answers, its notes and its logs with test_reports first. It runs at once, with no draft, and sends the tester no message; bones that count can raise their rank, which Discord shows. A report whose logs name the build needs no check, and nobody checks their own.",
+    input: obj({ ...ID, answer: { type: "string", enum: Object.keys(CHECKS) } }, ["id", "answer"]),
+    async run({ env, ctx, person, client, args }) {
+      if (!n(args.id)) return { error: "Give the report's number (id)." };
+      if (!Object.hasOwn(CHECKS, args.answer)) return { error: `answer is one of: ${Object.keys(CHECKS).join(", ")}.` };
+      return checkOf(env, ctx, person, client, n(args.id), args.answer);
+    } },
   { name: "drop_draft", title: "Drop a draft", scope: "write", maint: true,
     description: "Maintainers: drop one of your tools' drafts that still waits for your OK (the id from drafts), so it never runs.",
     input: { type: "object", properties: { id: { type: "integer", minimum: 1 } }, required: ["id"], additionalProperties: false },
@@ -300,14 +409,16 @@ export const WRITES = [
       return { error: was ? `Draft ${id} is not waiting: ${was.status === "done" ? "it already ran" : "it was dropped"}.` : "No such draft of yours." };
     } },
   { name: "post", title: "Post a bug or idea", scope: "write",
-    description: "Post a bug or an idea to New, where anyone with its link can read its title and text at once. First call shows similar items; call again with confirm: true to post. A maintainer's post waits for their OK as a draft. A maintainer can post in someone else's name with for (their Discord or GitHub account): approved, it goes on the board as Accepted and is theirs when they sign in.",
+    description: "Post a bug or an idea to New, where anyone with its link can read its title and text at once. First call shows similar items; call again with confirm: true to post. A maintainer's post waits for their OK as a draft. A maintainer can post in someone else's name with for (their Discord or GitHub account): approved, it goes on the board as Accepted and is theirs when they sign in. With as, a maintainer posts it in ZyperBot's name, as Accepted too.",
     input: { type: "object", properties: { kind: { type: "string", enum: ["bug", "idea"] }, title: { type: "string", maxLength: TITLE_MAX }, body: { type: "string", maxLength: BODY_MAX },
       handheld: { type: "string" }, version: { type: "string", maxLength: 40 }, confirm: { type: "boolean" },
       for: { type: "object", description: "Maintainers only: post it in someone else's name, so it is theirs when they sign in.",
         properties: { provider: { type: "string", enum: ["discord", "github"] }, id: { type: "string", description: "Their account's number there" },
           name: { type: "string", maxLength: 60 }, url: { type: "string", description: "An https link to where they asked for it" } },
-        required: ["provider", "id", "name", "url"], additionalProperties: false } }, required: ["kind", "title"], additionalProperties: false },
+        required: ["provider", "id", "name", "url"], additionalProperties: false }, ...AS }, required: ["kind", "title"], additionalProperties: false },
     async run({ env, ctx, person, client, args }) {
+      const no = asError("post", person, args);
+      if (no) return no;
       const long = tooLong("post", args);
       if (long) return long;
       if (args.for) {

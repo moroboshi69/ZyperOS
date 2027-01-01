@@ -31,7 +31,7 @@
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
-static const char *const LANGS[] = { "en", "zh-Hans", "es", "pt-BR", "fr", "de", "ja", "it", "vi", "ko" };
+static const char *const LANGS[] = { "en", "zh-Hans", "es", "pt-BR", "fr", "de", "ja", "it", "vi", "ko", "ru" };
 #define NLANG (int)(sizeof LANGS / sizeof LANGS[0])
 
 static uint8_t *slurp(const char *path, size_t *n)
@@ -124,6 +124,15 @@ static const handheld HANDHELDS[] = {
 	 * SPLASH_SLOW = px2), in both themes */
 	{ "r36s-dark", "r36s", PKG "r36s/frames.bin", "px2", 0, 0, 0xff111310, 0xffc3c3ba, 0xff969998 },
 	{ "r36s-light", "r36s", PKG "r36s/frames-light.bin", "px2", 0, 1, 0xffe6e4da, 0xff3d403e, 0xff5a5d5a },
+	/* These boards use the R36S image's 640x480 frames and lines. */
+#define R36S_PANEL(id) \
+	{ id "-dark", id, PKG "r36s/frames.bin", "px2", 0, 0, 0xff111310, 0xffc3c3ba, 0xff969998 }, \
+	{ id "-light", id, PKG "r36s/frames-light.bin", "px2", 0, 1, 0xffe6e4da, 0xff3d403e, 0xff5a5d5a }
+	R36S_PANEL("k36"),
+	R36S_PANEL("r36pro"),
+	R36S_PANEL("r36xx"),
+	R36S_PANEL("rx6h"),
+#undef R36S_PANEL
 	/* The RG35XX SP's: the same 640x480 landscape panel and R36S frames,
 	 * with the Pixel 2's lines (splash.mk's SPLASH_SLOW = px2), in both
 	 * themes */
@@ -134,6 +143,16 @@ static const handheld HANDHELDS[] = {
 	 * block in the middle of its square panel (slowline.h's slow_y) */
 	{ "r36splus-dark", "r36splus", PKG "r36s/720x720/frames.bin", "720x720", 0, 0, 0xff111310, 0xffc3c3ba, 0xff969998 },
 	{ "r36splus-light", "r36splus", PKG "r36s/720x720/frames-light.bin", "720x720", 0, 1, 0xffe6e4da, 0xff3d403e,
+	  0xff5a5d5a },
+	/* Both R36 Ultra revisions use the square panel folder. */
+	{ "r36ultra-dark", "r36ultra", PKG "r36s/720x720/frames.bin", "720x720", 0, 0, 0xff111310, 0xffc3c3ba,
+	  0xff969998 },
+	{ "r36ultra-light", "r36ultra", PKG "r36s/720x720/frames-light.bin", "720x720", 0, 1, 0xffe6e4da,
+	  0xff3d403e, 0xff5a5d5a },
+	/* The R36Max runs the R36S's card on a 720x720 panel too: the same
+	 * folder and lines as the R36S Plus */
+	{ "r36max-dark", "r36max", PKG "r36s/720x720/frames.bin", "720x720", 0, 0, 0xff111310, 0xffc3c3ba, 0xff969998 },
+	{ "r36max-light", "r36max", PKG "r36s/720x720/frames-light.bin", "720x720", 0, 1, 0xffe6e4da, 0xff3d403e,
 	  0xff5a5d5a },
 	/* The R46H's, on the same card in its 1024x768 folder with its own
 	 * lines: the canvas 1:1 and the 4:3 block the whole panel (slow_y 0) */

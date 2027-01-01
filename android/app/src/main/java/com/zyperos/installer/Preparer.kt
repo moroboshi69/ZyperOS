@@ -15,6 +15,7 @@ import java.io.EOFException
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 
@@ -56,7 +57,12 @@ data class PreparedImage(
  * which.
  */
 object Preparer {
-    fun workDir(context: Context) = File(context.cacheDir, "zyperos")
+    /**
+     * The images, kept out of the app's cache: Android empties that when the phone runs low on room,
+     * even while the writer goes on, which opens the image again to read the card back. The app
+     * deletes them itself ([clean])
+     */
+    fun workDir(context: Context) = File(context.noBackupFilesDir, "zyperos")
 
     /** Downloads and copies of the player's .img.xz */
     fun imagesDir(context: Context) = File(workDir(context), "images")
@@ -92,6 +98,8 @@ object Preparer {
         panel: InstallerData.Panel?,
         /** The card's own board lines an update keeps (the board not picked again), or null: nothing written */
         keep: R36sBoot.CardLines?,
+        /** The card's own start lines an update keeps whatever the board (zy_start, zy_quick), or null: nothing written */
+        own: R36sBoot.OwnLines?,
         /** zyperos-home.txt's text (HomeFile.text), or null: every system on */
         home: String?,
         progress: StageProgress,
@@ -115,6 +123,7 @@ object Preparer {
         // or a motor its owner added; nothing for the card's own default with no motor
         val picked = board?.takeIf { handheld.boards && (it.value() != null || it.parts != null) }
         val kept = keep?.takeIf { handheld.boards && picked == null }
+        val ownLines = BootLines.ownFor(data, handheld, own)
         val panels = data.panels(handheld.id)
         val panelRow = panel?.takeIf { panels != null && it.writes() }
         val dir = workDir(context).apply { mkdirs() }
@@ -138,6 +147,7 @@ object Preparer {
                 if (kept != null) BootLines.keepBoard(fat, data.r36s, kept)
                 if (panelRow != null) BootLines.panel(fat, panels!!, panelRow)
                 if (handheld.carried()) BootLines.carriedHandheld(fat, data, handheld)
+                if (ownLines != null) BootLines.own(fat, data.r36s, ownLines)
                 if (home != null) HomeFile.put(fat, data.home, home)
                 fat.flush()
                 f.fd.sync()
@@ -154,6 +164,7 @@ object Preparer {
                 if (kept != null) BootLines.checkKeptBoard(fat, data.r36s, kept)
                 if (panelRow != null) BootLines.checkPanel(fat, panels!!, panelRow)
                 if (handheld.carried()) BootLines.checkCarriedHandheld(fat, data, handheld)
+                if (ownLines != null) BootLines.checkOwn(fat, data.r36s, ownLines)
                 if (home != null) HomeFile.check(fat, data.home, home)
             }
         } catch (e: Exception) {
@@ -214,7 +225,7 @@ object Preparer {
         }
     }
 
-    /** The image handed to the writer: its head, and its .xz in the cache when it is one */
+    /** The image handed to the writer: its head, and its .xz in the app's own folder when it is one */
     private fun served(context: Context): Set<File> {
         val s = ImageProvider.served(context) ?: return emptySet()
         val keep = mutableSetOf(s.head.absoluteFile)
@@ -223,18 +234,63 @@ object Preparer {
     }
 
     /**
-     * What earlier writes left in the cache: never while a write is going on (Writes), and never
-     * the image handed to the writer, which a retry reads again (core.Cache)
+     * What earlier writes left, in the cache too, where the app kept it before: never while a write
+     * is going on (Writes), and never the image handed to the writer, which a write whose reader
+     * dropped reads again (core.Cache). Once the app has started again no write can go on, as the
+     * card it was for isn't known any more (Writes.handed, ChosenCard): that image goes too
      */
+    @Synchronized
     fun clean(context: Context) {
-        for (f in Cache.deletable(workDir(context), served(context), Writes.busy.get())) {
-            if (!f.delete()) android.util.Log.w("ZyperOS", "Can't delete ${f.path}")
+        if (!Writes.busy.value && Writes.handed == null) ImageProvider.clear(context)
+        delete(context, served(context))
+    }
+
+    /**
+     * Before an image is made ready: the last try is over, so all it left goes, the image handed to
+     * the writer too, but [keep], the images this try reads. Never while a write is going on
+     */
+    @Synchronized
+    fun room(context: Context, keep: Set<File>) {
+        if (Writes.busy.value) return
+        ImageProvider.clear(context)
+        delete(context, keep.mapTo(mutableSetOf()) { it.absoluteFile })
+    }
+
+    private fun delete(context: Context, keep: Set<File>) {
+        for (dir in listOf(workDir(context), File(context.cacheDir, "zyperos"))) {
+            for (f in Cache.deletable(dir, keep, Writes.busy.value)) {
+                if (!f.delete()) android.util.Log.w("ZyperOS", "Can't delete ${f.path}")
+            }
+        }
+    }
+
+    /** [input], a file of [size] bytes the player chose, whole in [dest]: a copy that fails or is stopped leaves nothing */
+    fun copy(input: InputStream, dest: File, size: Long, progress: Bytes) {
+        dest.parentFile?.mkdirs()
+        try {
+            input.use { i ->
+                FileOutputStream(dest).use { o ->
+                    val buf = ByteArray(1 shl 20)
+                    var done = 0L
+                    while (true) {
+                        val k = i.read(buf)
+                        if (k < 0) break
+                        o.write(buf, 0, k)
+                        done += k
+                        progress(done, size)
+                    }
+                    o.fd.sync()
+                }
+            }
+        } catch (e: Exception) {
+            dest.delete()
+            throw e
         }
     }
 
     /**
      * A card written and read back, said by the writer itself when it ends (WorkerService): the
-     * image is handed to no one any more, and the cache is emptied, as the desktop installer
+     * image is handed to no one any more, and what it left is deleted, as the desktop installer
      * deletes its download after a write
      */
     fun written(context: Context) {

@@ -29,7 +29,7 @@ the handheld's pixels with LANCZOS, as the boot frames are.
 
 Coverage only, no color: the splash lays each strip on the animation's
 ground in the theme's ink (text-soft, the code and the help in text-dim), so
-one file serves Beard and Salt & Pepper. One file a language and a handheld's
+one file serves Light and Dark. One file a language and a handheld's
 scale, in plastron/buildroot/package/splash/slow/:
 
     px2/CODE.bin       the GKD Pixel 2 and the R36S, 640x480 (0.625 a unit)
@@ -313,6 +313,7 @@ def check():
         path = os.path.join(OUT, dev, "glyphs.bin")
         if not os.path.isfile(path) or os.path.getsize(path) == 0:
             bad.append(os.path.join(dev, "glyphs.bin"))
+        print("%s: %d languages looked at" % (dev, len(i18n.CODES)), flush=True)
     if bad:
         print("check-genbootslow: not what design/tools/genbootslow.py draws: %s (run it)" % ", ".join(bad))
         return 1

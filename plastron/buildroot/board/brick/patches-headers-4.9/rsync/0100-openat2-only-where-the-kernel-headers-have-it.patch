@@ -1,0 +1,44 @@
+From: ZyperOS
+Subject: [PATCH] syscall: openat2 only where the kernel's headers have it
+
+rsync 3.4.3 includes linux/openat2.h on every Linux. The header came with
+Linux 5.6, and the Brick's and the Smart Pro's systems are built with 4.9's
+headers, so rsync stopped at "linux/openat2.h: No such file or directory".
+
+Without the header, rsync now takes the way it has for a system without that
+call: it opens a path one part at a time and follows no link. On those two
+handhelds it does so with the header too, as their kernel, 4.9, answers
+openat2 with ENOSYS. With the header the code is as it was.
+---
+--- a/syscall.c
++++ b/syscall.c
+@@ -33,9 +33,10 @@
+ #include <sys/syscall.h>
+ #endif
+ 
+-#ifdef __linux__
++#if defined __linux__ && __has_include(<linux/openat2.h>)
+ #include <sys/syscall.h>
+ #include <linux/openat2.h>
++#define USE_OPENAT2 1
+ #endif
+ 
+ #include "ifuncs.h"
+@@ -1691,7 +1692,7 @@
+ 	return 0;
+ }
+ 
+-#ifdef __linux__
++#ifdef USE_OPENAT2
+ static int secure_relative_open_linux(const char *basedir, const char *relpath, int flags, mode_t mode)
+ {
+ 	struct open_how how;
+@@ -1791,7 +1792,7 @@
+ 		return -1;
+ 	}
+ 
+-#ifdef __linux__
++#ifdef USE_OPENAT2
+ 	{
+ 		int fd = secure_relative_open_linux(basedir, relpath, flags, mode);
+ 		/* ENOSYS = kernel < 5.6 doesn't have the syscall even though

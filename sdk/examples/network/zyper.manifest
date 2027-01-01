@@ -1,0 +1,18 @@
+zyper-pack 1
+id network
+name Network
+by ZyperOS
+kind tools
+what Network example
+line Fetches one small text, and says every state in full.
+version 1.0.0
+build 1
+api 1
+runtime native
+exec bin/aarch64/network
+license MIT
+source https://github.com/tarikbc/ZyperOS
+asks internet Fetches the text at the address you give it
+control a Fetches the text
+control b Stops a fetch
+control x Details: change address

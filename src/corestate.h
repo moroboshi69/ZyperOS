@@ -40,4 +40,9 @@ const char *cst_library(const char *core);
  * shelf's comma separated list) other than `running`. */
 bool cst_other_core(const char *writer, const char *running, const char *cores);
 
+/* Start fresh, too: the state at `state_path` was left by the core that
+ * `running` took the place of on its shelf, whose states it cannot read. A
+ * shelf of one core as well. */
+bool cst_replaced_core(const char *state_path, const char *running);
+
 #endif

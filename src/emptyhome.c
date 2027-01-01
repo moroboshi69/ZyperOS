@@ -26,9 +26,7 @@ void eh_words(const eh_state *s, eh_way w, eh_text *out, char *buf, size_t n)
 	if (w == EH_USB) {
 		out->name = T(S_EMPTYHOME_CARD_USB);
 		out->step[0] = T(S_EMPTYHOME_PLUG_COMPUTER);
-		/* The question a computer gets on a port that only charges
-		 * (usblink.h); a cable that links on its own has none */
-		out->step[1] = s->shared_port ? T(S_EMPTYHOME_CHOOSE_XFER) : T(S_EMPTYHOME_PRESS_A);
+		out->step[1] = T(S_EMPTYHOME_PRESS_A);
 		if (s->cable_addr[0] && buf && n) {
 			snprintf(buf, n, T(S_EMPTYHOME_BROWSE_TO), s->cable_addr);
 			out->step[2] = buf;

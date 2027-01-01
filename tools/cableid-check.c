@@ -45,6 +45,7 @@
 #include "../src/cableid.h"
 #include "../src/device/handhelds.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -405,6 +406,16 @@ static bool read_back(const char *path, char *out, size_t n)
 static bool hex16(const char *s)
 {
 	return strlen(s) == 16 && strspn(s, "0123456789abcdef") == 16;
+}
+
+/* The card's file systems, FAT32 and exFAT, have no hard links: here too,
+ * so a value that is kept only through one is not kept in this check. */
+int link(const char *from, const char *to)
+{
+	(void)from;
+	(void)to;
+	errno = EPERM;
+	return -1;
 }
 
 static void made_values(const char *tmp)

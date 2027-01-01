@@ -25,7 +25,8 @@ static const char *D = "build-native/corestate";
 
 /* A state as Diatom writes it (diatom/src/save.c): the header, then a little
  * payload */
-static void state(const char *path, const char *magic, uint32_t version, const char *core)
+static void state_of(const char *path, const char *magic, uint32_t version, const char *core,
+                     const char *core_version)
 {
 	unsigned char h[8 + 4 + 4 + 64 + 32 + 16];
 	FILE *f = fopen(path, "wb");
@@ -36,10 +37,15 @@ static void state(const char *path, const char *magic, uint32_t version, const c
 	h[9] = (unsigned char)(version >> 8);
 	h[12] = 16;
 	snprintf((char *)h + 16, 64, "%s", core);
-	snprintf((char *)h + 80, 32, "%s", "1.0");
+	snprintf((char *)h + 80, 32, "%s", core_version);
 	if (!f) return;
 	fwrite(h, 1, sizeof h, f);
 	fclose(f);
+}
+
+static void state(const char *path, const char *magic, uint32_t version, const char *core)
+{
+	state_of(path, magic, version, core, "1.0");
 }
 
 /* Each shelf of config/systems.cfg with two libretro cores or more (a
@@ -84,7 +90,7 @@ static int shelves_named(void)
 
 int main(void)
 {
-	static const char *N64 = "parallel_n64,mupen64plus_next";
+	static const char *N64 = "parallel_n64,mupen64plus_next,arq_n64";
 	char p[256], buf[96];
 
 	mkdir("build-native", 0755);
@@ -93,6 +99,10 @@ int main(void)
 
 	CHECK(!strcmp(cst_library("parallel_n64"), "ParaLLEl N64"), "ParallelN64 names itself ParaLLEl N64");
 	CHECK(!strcmp(cst_library("mupen64plus_next"), "Mupen64Plus-Next"), "Mupen64Plus-Next its own name");
+	CHECK(!strcmp(cst_library("arq_n64"), "arqN64"), "and arqN64 its own");
+	CHECK(cst_other_core("arqN64", "parallel_n64", N64) && cst_other_core("ParaLLEl N64", "arq_n64", N64) &&
+	      !cst_other_core("arqN64", "arq_n64", N64),
+	      "a game left on arqN64, started on ParallelN64, and the other way: fresh; on its own: a resume");
 	CHECK(!cst_library("flycast2021") && !cst_library(NULL), "a core not listed has none");
 	/* The Game Boy shelves' two (1.0.7) */
 	CHECK(!strcmp(cst_library("mgba"), "mGBA") && !strcmp(cst_library("gambatte"), "Gambatte"),
@@ -108,6 +118,42 @@ int main(void)
 	CHECK(!cst_other_core("Snes9x", "snes9x", "snes9x2010,snes9x") &&
 	      !cst_other_core("Snes9x 2010", "snes9x2010", "snes9x2010,snes9x"),
 	      "left on a Snes9x, started on the same: a resume");
+	/* Beehive's forks beside the stock cores: whole names, so "Genesis Plus
+	 * GX" is not "Genesis Plus GX Beehive" nor the other way round */
+	CHECK(!strcmp(cst_library("snes9x_beehive"), "Snes9x Beehive") &&
+	      !strcmp(cst_library("genesis_plus_gx_beehive"), "Genesis Plus GX Beehive") &&
+	      !strcmp(cst_library("mednafen_supergrafx_beehive"), "Beetle SuperGrafx Beehive") &&
+	      !strcmp(cst_library("yabasanshiro_beehive"), "YabaSanshiro Beehive"),
+	      "the Beehive cores by their own names");
+	CHECK(cst_other_core("Snes9x 2010", "snes9x_beehive", "snes9x2010,snes9x_beehive,snes9x") &&
+	      cst_other_core("Snes9x Beehive", "snes9x", "snes9x2010,snes9x_beehive,snes9x") &&
+	      !cst_other_core("Snes9x Beehive", "snes9x_beehive", "snes9x2010,snes9x_beehive,snes9x"),
+	      "a SNES game moved to or from Snes9x Beehive: fresh; left on it: a resume");
+	CHECK(cst_other_core("Genesis Plus GX", "genesis_plus_gx_beehive",
+	                     "genesis_plus_gx,genesis_plus_gx_beehive,picodrive") &&
+	      cst_other_core("Genesis Plus GX Beehive", "genesis_plus_gx",
+	                     "genesis_plus_gx,genesis_plus_gx_beehive,picodrive") &&
+	      cst_other_core("PicoDrive", "genesis_plus_gx_beehive",
+	                     "genesis_plus_gx,genesis_plus_gx_beehive,picodrive") &&
+	      !cst_other_core("Genesis Plus GX Beehive", "genesis_plus_gx_beehive",
+	                      "genesis_plus_gx,genesis_plus_gx_beehive,picodrive"),
+	      "the Genesis and Sega CD shelves' three apart, both ways");
+	CHECK(cst_other_core("Beetle PCE Fast", "mednafen_supergrafx_beehive",
+	                     "mednafen_pce_fast,mednafen_supergrafx,mednafen_supergrafx_beehive") &&
+	      cst_other_core("Beetle SuperGrafx", "mednafen_supergrafx_beehive",
+	                     "mednafen_pce_fast,mednafen_supergrafx,mednafen_supergrafx_beehive") &&
+	      cst_other_core("Beetle SuperGrafx Beehive", "mednafen_supergrafx",
+	                     "mednafen_pce_fast,mednafen_supergrafx,mednafen_supergrafx_beehive") &&
+	      !cst_other_core("Beetle PCE Fast", "mednafen_pce_fast",
+	                      "mednafen_pce_fast,mednafen_supergrafx,mednafen_supergrafx_beehive") &&
+	      !cst_other_core("Beetle SuperGrafx", "mednafen_supergrafx",
+	                      "mednafen_pce_fast,mednafen_supergrafx,mednafen_supergrafx_beehive") &&
+	      !cst_other_core("Beetle SuperGrafx Beehive", "mednafen_supergrafx_beehive",
+	                      "mednafen_pce_fast,mednafen_supergrafx,mednafen_supergrafx_beehive"),
+	      "the TurboGrafx-16's three apart, and a game left on a stock one resumes on it");
+	CHECK(cst_other_core("YabaSanshiro", "yabasanshiro_beehive", "yabasanshiro,yabasanshiro_beehive") &&
+	      !cst_other_core("YabaSanshiro Beehive", "yabasanshiro_beehive", "yabasanshiro,yabasanshiro_beehive"),
+	      "the Saturn's two apart");
 	/* The Game Boy Advance's two: mGBA and gpSP */
 	CHECK(cst_library("gpsp") && !strcmp(cst_library("gpsp"), "gpSP"), "gpSP by its own name");
 	CHECK(cst_other_core("mGBA", "gpsp", "mgba,gpsp") && cst_other_core("gpSP", "mgba", "mgba,gpsp"),
@@ -121,6 +167,17 @@ int main(void)
 
 		CHECK(n >= 5, "config/systems.cfg read: the GB, GBC, SNES, N64 and GBA shelves have two cores");
 	}
+
+	/* The Dreamcast's core of the test images before 1.1.3-rc.1 has the name
+	 * of the one that runs */
+	snprintf(p, sizeof p, "%s/flycast.state", D);
+	state_of(p, "DIATOMST", 2, "Flycast", "v2.7");
+	CHECK(cst_replaced_core(p, "flycast2021"), "left on Flycast 2.7, started on the Flycast of 2021: fresh");
+	CHECK(!cst_replaced_core(p, "mgba") && !cst_replaced_core(p, NULL), "on another core: not by this rule");
+	state_of(p, "DIATOMST", 2, "Flycast", "0.1603814c");
+	CHECK(!cst_replaced_core(p, "flycast2021"), "left on the Flycast of 2021, 1.1.2's too: a resume");
+	snprintf(p, sizeof p, "%s/none.state", D);
+	CHECK(!cst_replaced_core(p, "flycast2021") && !cst_replaced_core(NULL, "flycast2021"), "no state: nothing to say");
 
 	snprintf(p, sizeof p, "%s/mupen.state", D);
 	state(p, "DIATOMST", 1, "Mupen64Plus-Next");

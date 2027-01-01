@@ -112,13 +112,22 @@ make kernel-config  # buildroot/board/px2/linux.config made again, after a chang
 make bootloader     # U-Boot -> buildroot/board/px2/bootloader/u-boot-px2.bin
 make brick-kernel   # the Brick's kernel and modules, from all its patches
 make brick          # out/brick-sdcard.img: ZyperOS on the Brick's system
+make quickloader    # the R36S's quick loader -> buildroot/board/r36s/bootloader/
 make brick-bootloader  # U-Boot -> buildroot/board/brick/bootloader/
 make release        # both devices' release images and sources -> out/release
 make release-qemu   # QEMU's image for a release, and its own sources -> out/release-qemu
 make third-party    # the package lists, from the last release build
 make sdk            # the last Pixel 2 build's toolchain and libraries, as an SDK volume
+make sdk-toolchain  # a release build's C toolchain for apps, as one file -> out/sdk-toolchain
 make shell          # a shell in the build container
 ```
+
+The Brick's, the Smart Pro's and the Smart Pro S's kernels are built outside
+Buildroot and stay in the volume (`make brick-kernel`, `smartpro-kernel`,
+`smartpros-kernel`). An image takes one only when it was built from the source
+as it is now: after a change to its patches, config, device tree or build
+script, the image's build stops at once and names the command to run
+(`scripts/kernel-inputs.sh`).
 
 The first build takes a while: it builds the whole toolchain. After that,
 Buildroot only rebuilds what changed. Buildroot alone never notices a change
@@ -209,7 +218,8 @@ builds of different outputs - the QEMU image beside the everyday one, the
 Pixel 2's and the Brick's release - run at the same time. The lock is
 `flock` on `/work/<output>.lock`, so the kernel lets it go when its build
 ends, a killed one too, and a build that waits says who has it. Steps that
-only read a build (`make copy-out`, `make push`, `make sdk`) take it shared.
+only read a build (`make copy-out`, `make push`, `make sdk`, `make
+sdk-toolchain`) take it shared.
 
 `make sdk` is for building ZyperOS without this volume. It copies the last
 Pixel 2 build's `host/` folder - the cross-compiler, pkg-config and the
@@ -224,6 +234,31 @@ number of ZyperOS branches build at once and none of them goes into this
 volume. Run it again after a build that changes the system's libraries;
 `SDK_OUTPUT` and `SDK_NAME` pack another output. Old SDKs stay until
 `docker volume rm`.
+
+`make sdk-toolchain` is for building an app for ZyperOS without building
+ZyperOS: the app catalog compiles every app with it, so an app is compiled
+against the headers, and linked to the libraries, it will run with. It cuts
+the Pixel 2's release build's `host/` (2.9 GB) down to what `zyper build
+--device` runs and links (`scripts/sdk-toolchain.sh`): Buildroot's compiler
+wrapper and the C compiler behind it, binutils, the sysroot's glibc, kernel
+headers, SDL2 and SDL2_ttf with the libraries those two load, and
+`mksquashfs` and `unsquashfs`, about 185 MB before xz. No C++ compiler, no
+sanitizers, nothing of the image an app does not link. It is left
+relocatable as Buildroot's own `make sdk` leaves its tarball: its
+`relocate-sdk.sh`, run once where the archive is unpacked. `licenses/` has
+every package's license texts from the build's legal-info, and
+`licenses/PACKAGES.txt` names them; the sources are the release's own
+sources tar. Before it writes anything, the cut copy builds a library and
+a program against SDL2 and SDL2_ttf with nothing of `host/` behind it, so a
+file left out stops the target and not somebody's build.
+
+It writes `out/sdk-toolchain/zyperos-sdk-toolchain-<version>-linux-<cpu>.tar.xz`
+and its `.sha256`, the same bytes from the same build. `<cpu>` is the CPU
+the release was built on, since the compiler is a program of that
+computer: built in Docker on an Apple Silicon Mac it is `linux-aarch64`,
+which no x86_64 Linux runs. One for x86_64 is this same target run where
+the release build itself ran on x86_64. It stops when the output is not
+`VERSION`'s build; `SDK_TOOLCHAIN_OUTPUT` names another release output.
 
 `make qemu` builds the Pixel 2's system for QEMU's arm64 virt machine
 (`configs/qemu_defconfig`): the same toolchain, packages and ZyperOS, a kernel
@@ -280,7 +315,7 @@ development build, Developer (SSH). A development build keeps Developer Mode
 on the card as `.userdata/pixel2/developer` ("1" or "0"), which `S40usbgadget`
 reads at boot; a release build never binds at boot and ignores the file.
 
-In a release build, choose File Transfer (or open USB File Transfer on the
+In a release build, choose Web Portal (or open USB File Transfer on the
 handheld) and `ssh root@zyperos.local`, or the address on the File Transfer
 page, with the PIN it shows; `ssh-copy-id` saves a
 key on the card for later. SSH stops when the screen closes.

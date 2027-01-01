@@ -11,7 +11,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#define CODEFS_MAX       96
+#include "coreoptmax.h"
+
+#define CODEFS_MAX       CORE_OPTIONS_MAX   /* Diatom's table's too */
 #define CODEFS_KEY_MAX   80
 #define CODEFS_VAL_MAX   128
 #define CODEFS_DESC_MAX  160
@@ -27,6 +29,7 @@ typedef struct {
 	char key[CODEFS_KEY_MAX];
 	char desc[CODEFS_DESC_MAX];
 	char deflt[CODEFS_VAL_MAX];
+	char active[8];                 /* live GPU backend, never cached */
 	char value[CODEFS_VAL_MAX];   /* last known / current when from OPTIONS */
 	/* One heap string of the values (each cut at CODEFS_VAL_MAX), joined by
 	 * NULs; vals[] points into it. Free with codef_clear / codefs_clear. */
@@ -86,6 +89,11 @@ void codef_set_labels(codef *o, const char *pipe);
  * itself. "" for an `i` that is not a value. */
 const char *codef_label(const codef *o, int i);
 
+/* One line of Diatom's answer (or of the cache) into `s`: an OPTION line's
+ * option after the others, an OPTMORE line's values onto the last one, any
+ * other line nothing. An option past CODEFS_MAX is dropped, said in the log. */
+void codefs_line(codefs *s, const char *line);
+
 /* Read a cache file of OPTION lines into `out` (cleared first). */
 bool codefs_load_file(codefs *out, const char *path);
 
@@ -135,6 +143,11 @@ int codef_value_index(const codef *o, const char *value);
 
 /* Step `cur` by `dir` (+1 / -1) round the values; returns the new index. */
 int codef_value_step(const codef *o, int cur, int dir);
+
+/* Whether `value` is buttons pressed together, joined by "+" ("l1+r1+l3",
+ * as PCSX ReARMed names its analog switch's), with `button` ("l3", "r3")
+ * one of them. False for any value with a word that is no button. */
+bool codef_combo_has(const char *value, const char *button);
 
 /* Database key "coreopt.<tag>.<option>" into `out`. */
 void codef_db_key(const char *tag, const char *option, char *out, size_t n);

@@ -1,0 +1,11 @@
+Files is the file manager for ZyperOS: copy, move, rename and delete what is on your cards, on the handheld, with no computer.
+
+Walk through your folders as through a shelf's list. The item under the cursor is large beside the list: a picture, a text file's first lines, its kind, its size and its date. A opens a folder, shows a picture with zoom, reads a text file and looks inside a zip file.
+
+X is Details: Copy, Move, Rename, Information and Delete for the item under the cursor. After Copy or Move the item rides beside the list: walk to the folder it goes to and press START, which then says Copy Here or Move Here. Y selects many at once. START is Options, for the folder you are in: New Folder, Search, Sort By, Hidden Files and Select All. Files says before it starts when a card has not enough room, asks before it replaces a file or deletes anything, and shows how far a long copy is, with a way to stop it.
+
+A text file opens to read, and A again edits it: settings, playlists and notes. A changes the line under the cursor with the keyboard, or turns a value such as on and off with one press, and Y takes the last change back. Save is in Options. The first save keeps the file as it was beside the new one, and Restore the Old File brings it back.
+
+Each copy gets its name only when every byte of it is on the card, and a move to the other card removes the original only after that. When a job leaves items out, Files says how many.
+
+ZyperOS's own folders (Roms, Saves, Bios and the like) are kept: what is in them is yours to change, and the folders themselves stay where the system finds them.

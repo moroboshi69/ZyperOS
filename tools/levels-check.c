@@ -30,6 +30,11 @@
  * plays takes it and none in the menus with nothing heard, none at 0 and
  * none for the brightness.
  *
+ * And Right on a level's tile of Quick Settings (levels_step, levels_hold),
+ * which is that level's own key: the same presses and holds, by the key and by
+ * the tile, leave the same level, cells, taps and pops, for both levels, with
+ * something heard and with nothing.
+ *
  *   levels-check     checks
  *
  * SDL's headers for platform.h's types; nothing of SDL is called. */
@@ -192,6 +197,127 @@ static void start(int level, int kept)
 	idle(BOOST_HIDE, 100);
 }
 
+/* ---- a level's tile of Quick Settings ----------------------------------- */
+
+/* One pass of the sheet's loop with the cursor on `kind`'s tile (src/quick.c):
+ * Right held is said, the level keys, then Left and Right are the tile's.
+ * `edges` counts the presses that play the end's sound. */
+static int edges;
+static bool on_tile;               /* Right went down on it, as the sheet has it */
+
+static void tile_frame(int kind)
+{
+	if (in.down[IN_RIGHT] && on_tile) levels_hold(kind);
+	levels_keys(&in, BOOST_HIDE);
+	for (int d = -1; d <= 1; d += 2) {
+		const in_button b = d < 0 ? IN_LEFT : IN_RIGHT;
+		const bool fresh = in.pressed[b];
+
+		if (fresh) on_tile = d > 0;
+		if (in_repeat(&in, b) && !levels_step(kind, d, !fresh) && fresh) edges++;
+	}
+	memset(in.pressed, 0, sizeof in.pressed);
+	clock_ms += 16;
+}
+
+/* `b` held for `ms` (0: let go before the next pass) and 200 ms after it */
+static void tile_hold(in_button b, unsigned ms, int kind)
+{
+	on_tile = false;
+	down(b);
+	for (unsigned t = 0; t == 0 || t < ms; t += 16) tile_frame(kind);
+	in.down[b] = false;
+	for (unsigned t = 0; t < 200; t += 16) tile_frame(kind);
+}
+
+/* What a script of presses leaves: steps are u (up), d (down), U and D a hold
+ * long enough to open the boost, O one far past that, . half a second of
+ * nothing */
+typedef struct { int level, cells, buzzes, pops, kept; } left_as;
+
+static left_as play(const char *s, int kind, bool by_tile, int from)
+{
+	const bool v = kind == OSDBAR_VOLUME;
+
+	start(v ? from : PLAT_VOL_MAX, 0);
+	bri = v ? PLAT_BRIGHT_MAX : from;
+	kept_boost[1] = 0;
+	levels_init();
+	edges = 0;
+	for (; *s; s++) {
+		const bool up = *s == 'u' || *s == 'U' || *s == 'O';
+		const unsigned ms = *s == 'O' ? 3 * BOOST_HOLD_MS : *s == 'U' || *s == 'D' ? BOOST_HOLD_MS + 100 : 0;
+
+		if (*s == '.') {
+			for (unsigned t = 0; t < 500; t += 16) by_tile ? tile_frame(kind) : frame(BOOST_HIDE);
+		} else if (by_tile) {
+			tile_hold(up ? IN_RIGHT : IN_LEFT, ms, kind);
+		} else {
+			const in_button b = v ? (up ? IN_VOLUP : IN_VOLDN) : up ? IN_BRIGHTUP : IN_BRIGHTDN;
+
+			if (ms) hold(b, ms, BOOST_HIDE);
+			else press(b, BOOST_HIDE);
+		}
+	}
+	return (left_as){ v ? vol : bri, levels_boost(kind), buzzes, pops, kept_boost[!v] };
+}
+
+static void tile(void)
+{
+	static const char *const SCRIPT[] = { "U", "O", "uuu", "uuuU", "uuuO", "uu.u", "uuuuu", "Ud", "Uddd", "UD", "OU",
+	                                      "uuuUddddu", "U.U", "D", "DO" };
+	int kind;
+
+	for (kind = OSDBAR_BRIGHT; kind <= OSDBAR_VOLUME; kind++) {
+		const char *name = kind == OSDBAR_VOLUME ? "volume" : "brightness";
+		const int top = kind == OSDBAR_VOLUME ? PLAT_VOL_MAX : PLAT_BRIGHT_MAX;
+
+		for (int on = 0; on <= 1; on++) {
+			int bad = 0;
+			char what[160];
+
+			heard = on;
+			for (size_t i = 0; i < sizeof SCRIPT / sizeof SCRIPT[0]; i++)
+				for (int from = top; from >= top - 2; from -= 2) {
+					const left_as k = play(SCRIPT[i], kind, false, from), t = play(SCRIPT[i], kind, true, from);
+
+					if (!memcmp(&k, &t, sizeof k)) continue;
+					bad++;
+					printf("       %s from %d: the key %d+%d, %d taps, %d pops, kept %d; the tile %d+%d, %d, %d, %d\n",
+					       SCRIPT[i], from, k.level, k.cells, k.buzzes, k.pops, k.kept, t.level, t.cells, t.buzzes,
+					       t.pops, t.kept);
+				}
+			snprintf(what, sizeof what, "the %s's tile with %s heard: Right and Left are its keys, in every script", name,
+			         on ? "music" : "nothing");
+			ck(!bad, what);
+		}
+	}
+
+	heard = true;
+	ck(play("U", OSDBAR_VOLUME, true, PLAT_VOL_MAX).cells == 1 && edges == 0,
+	   "Right held a second on the volume's tile at the top opens its boost, with no end's sound");
+	ck(play("uuu", OSDBAR_BRIGHT, true, PLAT_BRIGHT_MAX).cells == 1 && edges == 0,
+	   "three presses on the brightness's tile at the top open its boost, with no end's sound");
+	ck(play("OO", OSDBAR_BRIGHT, true, PLAT_BRIGHT_MAX).cells == BOOST_BRIGHT_CELLS,
+	   "held past the opening it stops at one cell, and held again it fills the rest");
+	(void)play("OOu", OSDBAR_BRIGHT, true, PLAT_BRIGHT_MAX);
+	ck(edges == 1, "a press on a full boost is the end, and heard");
+	heard = false;
+	(void)play("u", OSDBAR_VOLUME, true, PLAT_VOL_MAX);
+	ck(levels_boost(OSDBAR_VOLUME) == 0 && edges == 1, "the volume at the top with nothing heard: the end, and heard");
+
+	/* The sheet closed, or a question over it, with Right still down: the
+	 * hold is let go there */
+	heard = true;
+	(void)play("", OSDBAR_VOLUME, true, PLAT_VOL_MAX);
+	down(IN_RIGHT);
+	for (unsigned t = 0; t < BOOST_HOLD_MS / 2; t += 16) tile_frame(OSDBAR_VOLUME);
+	idle(BOOST_HIDE, 2 * BOOST_HOLD_MS);
+	ck(levels_boost(OSDBAR_VOLUME) == 0 && !levels_moving(), "Right still down as the sheet goes: the charge drains, and nothing opens");
+	in.down[IN_RIGHT] = false;
+	heard = false;
+}
+
 int main(void)
 {
 	osdbar_look l;
@@ -298,6 +424,11 @@ int main(void)
 	ck(mp4_gain == 2 * BOOST_DB_CELL, "VOL- in the game: 2 cells");
 	ck(kept_boost[0] == 0 && levels_boost(OSDBAR_VOLUME) == 0 && port_gain == 0,
 	   "  ...nothing kept and the ports' file left until the game pauses or ends");
+	setenv("ZYPEROS_MIX_PCM", "1", 1);
+	levels_game_boost(OSDBAR_VOLUME, 3);
+	ck(port_gain == 9 && mp4_gain == 9 && !kept_boost[0], "Java Sound receives the live boost, without saving a step");
+	levels_game_boost(OSDBAR_VOLUME, 2);
+	unsetenv("ZYPEROS_MIX_PCM");
 	levels_game_boost(OSDBAR_BRIGHT, 2);
 	ck(mp4_gain == 2 * BOOST_DB_CELL, "the brightness's is Diatom's own: MP4 not told");
 	levels_from_game(OSDBAR_VOLUME, PLAT_VOL_MAX, 2);
@@ -388,6 +519,8 @@ int main(void)
 	ck(bri == PLAT_BRIGHT_MAX && pops == 0 && buzzes == 1, "the brightness's step to its top: a tap, no pop");
 	press(IN_BRIGHTDN, BOOST_HIDE);
 	ck(pops == 0, "  ...its steps never pop");
+
+	tile();
 
 	if (fails) { printf("levels: %d FAILED\n", fails); return 1; }
 	printf("levels: ok\n");

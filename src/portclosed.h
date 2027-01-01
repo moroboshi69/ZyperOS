@@ -29,9 +29,14 @@ bool port_ran_read(const char *file, port_ran *r);
 
 /* What to say of that run: its part of the log `log` read, the last a port
  * has there, and its runtimes looked for in `libs`, PortMaster's folder of
- * them. `name` gets the library the question names, or "". CQ_COUNT for
+ * them, and `room` the bytes free on the card, -1 when that is not known: with
+ * PORT_ROOM or less, a write that found no room was the card's, and with
+ * PORT_ROOM_NONE or less a port that crashed as it started is told the same,
+ * as it could write nothing at all. `name` gets the library the question names, or "". CQ_COUNT for
  * nothing to say: it closed well, or why is not sure; and for a runtime that
  * is not on the card, which `name` then has, for the log. */
-cq_id port_closed_why(const port_ran *r, const char *log, const char *libs, char *name, int n);
+#define PORT_ROOM      (64ll << 20)
+#define PORT_ROOM_NONE (1ll << 20)
+cq_id port_closed_why(const port_ran *r, const char *log, const char *libs, long long room, char *name, int n);
 
 #endif

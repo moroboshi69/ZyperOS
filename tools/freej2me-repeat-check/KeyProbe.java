@@ -12,6 +12,8 @@
  *   x 16  keyRepeated count since the last keyPressed
  *   x 24  ms from the last keyPressed to its first keyRepeated (0xFFFFFF: none yet)
  *   x 32  ms from the last keyPressed to its last keyRepeated (0xFFFFFF: none yet)
+ *
+ * A key other than the first one pressed is its Exit: notifyDestroyed().
  */
 import javax.microedition.lcdui.Canvas;
 import javax.microedition.lcdui.Display;
@@ -48,7 +50,8 @@ public class KeyProbe extends MIDlet {
 	protected void destroyApp(boolean unconditional) {
 	}
 
-	static final class Probe extends Canvas {
+	final class Probe extends Canvas {
+		private int one;
 		private int pressed, released, repeated, since;
 		private long pressedAt;
 		private int first = 0xFFFFFF, last = 0xFFFFFF;
@@ -58,6 +61,11 @@ public class KeyProbe extends MIDlet {
 		}
 
 		public synchronized void keyPressed(int key) {
+			if (one == 0) one = key;
+			if (key != one) {
+				notifyDestroyed();
+				return;
+			}
 			pressed++;
 			since = 0;
 			pressedAt = System.currentTimeMillis();
@@ -89,7 +97,7 @@ public class KeyProbe extends MIDlet {
 			square(g, 32, last);
 		}
 
-		private static void square(Graphics g, int x, int rgb) {
+		private void square(Graphics g, int x, int rgb) {
 			g.setColor(rgb);
 			g.fillRect(x, 0, 8, 8);
 		}

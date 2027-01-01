@@ -31,6 +31,12 @@ cp "$ROOT/sd/zyperos/launch.sh" "$P/launch.sh"
 # The equalizer's config for a port (launch.sh's run_port), on every device:
 # a device whose device.sh names no EQ_SLAVE never runs it
 cp "$ROOT/sd/zyperos/eq-port.sh" "$P/eq-port.sh"
+# The ports that have save states, for the launcher and the image's helper
+# (src/portstates.h)
+cp "$ROOT/sd/zyperos/portstates.txt" "$P/portstates.txt"
+# The ports with Vulkan of their own whose draws the driver may read early
+# (launch.sh's run_port)
+cp "$ROOT/sd/zyperos/portvulkan.txt" "$P/portvulkan.txt"
 cp "$DEVICE_SH" "$P/device.sh"
 chmod +x "$P/launch.sh"
 # The headsets' ALSA config: the Brick's device.sh sources it at boot, and
@@ -43,7 +49,7 @@ if has_helper ports; then
 	chmod +x "$P/openbor/OpenBOR.sh"
 	# Your PICO-8's script, which the PICO-8 shelf's first core names
 	# (config/systems.cfg), and the wget its Splore downloads with: curl,
-	# with HTTPS, which the system's busybox wget lacks
+	# as the launcher downloads
 	mkdir -p "$P/pico8/bin"
 	cp "$ROOT/sd/zyperos/PICO-8.sh" "$P/pico8/"
 	cp "$ROOT/sd/zyperos/PICO-8-wget.sh" "$P/pico8/bin/wget"

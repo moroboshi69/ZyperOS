@@ -11,7 +11,7 @@ CHECKS += check-mp4resume
 #| back into a game a power-off left running (a Diatom of the check's own on the resident's
 #| socket), a video's or a song's row: the game first, at its state with its menu up (RUN says
 #| paused=1, its PAUSE after every other line sent with the game), MP4 held
-#| under it with nothing of its own drawn, and SELECT in that menu Now Playing on it, Paused. Every
+#| under it with nothing of its own drawn, and SELECT in that menu, then its song, Now Playing on it, Paused. Every
 #| wait in a start is for an event (the screen it starts on drawn, the screen each key opens drawn,
 #| the row saying what it should), never a time or a count of frames, so a loaded runner is only
 #| slower; a string drawn is found wherever its line begins (on Linux with no sound card ALSA's

@@ -245,6 +245,63 @@ public final class R36sBoot {
         return v == null || v.isEmpty() ? null : v;
     }
 
+    /**
+     * The card's own start lines an update keeps whatever the board, as the system reads them (null for
+     * none): zy_start=plain (the plain start, no quick one), its last line not commented out, and
+     * zy_quick=0 (the quick loader off), any line of it, with blanks before it or after its "=" too.
+     * Someone whose screen stayed dark puts one in; an update that took it out would make the screen
+     * dark again. Every other own line goes, as the image's file has it. Immutable.
+     */
+    public static final class OwnLines {
+        public final String start;
+        public final String quick;
+
+        public OwnLines(String start, String quick) {
+            this.start = start;
+            this.quick = quick;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (!(o instanceof OwnLines)) return false;
+            OwnLines c = (OwnLines) o;
+            return java.util.Objects.equals(start, c.start) && java.util.Objects.equals(quick, c.quick);
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hash(start, quick);
+        }
+
+        @Override
+        public String toString() {
+            return "OwnLines[" + start + ", " + quick + "]";
+        }
+    }
+
+    /** A zy_quick=0 line as the system finds one: blanks allowed before it and after its "=" */
+    private static final java.util.regex.Pattern QUICK_OFF = java.util.regex.Pattern.compile("^\\s*zy_quick=\\s*0");
+
+    /** The start lines {@code text} gives as the system reads them, or null when it gives neither */
+    public static OwnLines ownLines(String text) {
+        String start = "plain".equals(valueIn(text, "zy_start")) ? "plain" : null;
+        String quick = null;
+        for (String line : text.split("\n", -1)) if (QUICK_OFF.matcher(line).find()) quick = "0";
+        return start == null && quick == null ? null : new OwnLines(start, quick);
+    }
+
+    /**
+     * {@code text} with the card's own start lines {@code lines} put in as {@link #withLine} puts one:
+     * once each, under its commented-out example, else at the end. A key the card has no line for is
+     * left as the image has it.
+     */
+    public static String withOwn(String text, OwnLines lines) {
+        String out = text;
+        if (lines.start != null) out = withLine(out, new String[]{"zy_start"}, "zy_start", lines.start);
+        if (lines.quick != null) out = withLine(out, new String[]{"zy_quick"}, "zy_quick", lines.quick);
+        return out;
+    }
+
     /** The six values {@code text} gives, or null when it sets none of them (a line with no value sets none) */
     public static CardLines cardLines(String text) {
         CardLines c = new CardLines(set(panelIn(text)), set(cloneIn(text)), set(handheldIn(text)), set(partsIn(text)),

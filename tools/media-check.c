@@ -38,6 +38,7 @@
  */
 #include "../src/artsrc.h"
 #include "../src/card2io.h"
+#include "../src/coverkeep.h"
 #include "../src/db.h"
 #include "../src/mediafetch.h"
 
@@ -53,7 +54,7 @@
 #include <unistd.h>
 
 extern int media_cut, media_full, media_refused;      /* tools/media-cut.c */
-extern bool media_full_once;
+extern bool media_full_once, media_two_cards;
 extern const char *media_meanwhile;
 extern bool media_list_full, media_unsynced;
 static char root[] = "/tmp/zyperos-media-check-XXXXXX";
@@ -278,8 +279,8 @@ static void players_own(void)
 	CHECK(pick(&c, "Own", "the jp-box", &jp) && holds(c.before, REAL), "it is Before after the next one too");
 	put(small, "s1");
 	CHECK(!mf_file_shrunk(c.dest, small, &was) && holds(c.dest, "the jp-box"), "the first made smaller too late is not put over the second");
-	CHECK(stat(c.dest, &was) == 0 && mf_file_put_back(c.roms, "SNES", "Own") && !mf_file_shrunk(c.dest, small, &was) &&
-	      holds(c.dest, REAL), "nor over the one put back");
+	CHECK(stat(c.dest, &was) == 0 && mf_file_same(c.dest, &was) && mf_file_put_back(c.roms, "SNES", "Own") && !mf_file_same(c.dest, &was) &&
+	      !mf_file_shrunk(c.dest, small, &was) && holds(c.dest, REAL), "nor over the one put back, which is not begun on");
 
 	lay(&c, "Own", "the first", NULL, NULL);
 	CHECK(pick(&c, "Own", "us-box", &us), "a source's again");
@@ -328,6 +329,12 @@ static void players_own(void)
 	fan.by[4] = '|';
 	CHECK(pick(&c, "Own", "by an artist with a bar", &fan) && holds(c.before, REAL) && artsrc_get("SNES", "Own", &got) && !strcmp(got.by, "Midg rsormr"),
 	      "an artist's name with a bar in it is no reason to refuse one");
+
+	/* A Box Art run's is a source's too, by the record that it leaves */
+	lay(&c, "Own", "a run's cover", REAL, NULL);
+	mf_file_record("SNES", "Own", c.dest, &jp);
+	CHECK(artsrc_get("SNES", "Own", &got) && got.size == (long long)strlen("a run's cover") && pick(&c, "Own", "us-box", &us) &&
+	      holds(c.before, REAL) && stat(c.kept, &was) != 0, "a run's cover on the shelf goes, the player's own stays");
 
 	/* Records of a version before this one say no size: the source's, or the
 	 * player's own put there by hand over it. None of the three is lost. */
@@ -407,6 +414,90 @@ static void left_between(void)
 	      holds(c.swap, "an older one") && holds(c.swap2, "a third"), "no name left to turn them round by: nothing changes");
 }
 
+/* A screenshot of the game as its cover (Album): however many are
+ * tried, the way back is to the cover from before them */
+static void own_shots(void)
+{
+	char roms[600], dest[1600], before[1600], one[700], two[700];
+	art_source us = { .src = AS_SS, .kind = AK_BOX, .region = "us", .by = "" }, got;
+	struct stat st;
+
+	printf("a screenshot of the game's own as its cover:\n");
+	snprintf(roms, sizeof roms, "%s/Roms", root);
+	snprintf(one, sizeof one, "%s/one.png", root);
+	snprintf(two, sizeof two, "%s/two.png", root);
+	put(one, "shot-one");
+	put(two, "the-second-shot");
+	CHECK(mf_before_path(roms, "SNES", "Own", before, sizeof before), "Before has a path");
+
+	/* Over a cover from a source */
+	{
+		char from[700];
+
+		snprintf(from, sizeof from, "%s/offer.img", root);
+		put(from, "us-box");
+		CHECK(mf_file_use(roms, "SNES", "Own", from, &us, dest, sizeof dest), "a cover to start from");
+	}
+	CHECK(mf_file_own_when(roms, "SNES", "Own") == -1 && !mf_file_own_off(roms, "SNES", "Own"), "which is no screenshot");
+	CHECK(mf_file_use_own(roms, "SNES", "Own", one, 1000, dest, sizeof dest), "the first shot is the cover");
+	CHECK(holds(dest, "shot-one") && holds(before, "us-box"), "the box is Before");
+	CHECK(mf_file_own_when(roms, "SNES", "Own") == 1000, "and it is known as that shot");
+	CHECK(mf_file_use_own(roms, "SNES", "Own", two, 2000, dest, sizeof dest), "the second in its place");
+	CHECK(holds(dest, "the-second-shot") && holds(before, "us-box"), "Before is the box still, not the first shot");
+	CHECK(mf_file_own_when(roms, "SNES", "Own") == 2000, "and it is known as the second");
+	CHECK(mf_file_put_back(roms, "SNES", "Own") && holds(dest, "us-box"), "Put Back is the box");
+	CHECK(mf_file_own_when(roms, "SNES", "Own") == -1 && artsrc_get("SNES", "Own", &got) && artsrc_same(&got, &us),
+	      "ScreenScraper's again, as it was recorded");
+
+	/* art_shrink, later and on its own thread, makes the file another size */
+	{
+		char small[700];
+		struct stat was;
+
+		snprintf(small, sizeof small, "%s/small.png", root);
+		CHECK(mf_file_use_own(roms, "SNES", "Own", one, 1000, dest, sizeof dest) && stat(dest, &was) == 0, "a shot over the box");
+		put(small, "s1");
+		CHECK(mf_file_shrunk(dest, small, &was) && holds(dest, "s1"), "made smaller");
+		CHECK(mf_file_own_when(roms, "SNES", "Own") == 1000, "it is that shot still");
+		CHECK(mf_file_use_own(roms, "SNES", "Own", two, 2000, dest, sizeof dest) && holds(before, "us-box"), "and the box Before, when another takes its place");
+		put(small, "s1");
+		CHECK(!mf_file_shrunk(dest, small, &was) && holds(dest, "the-second-shot"), "the first made smaller too late is not put over the second");
+		CHECK(stat(dest, &was) == 0 && mf_file_put_back(roms, "SNES", "Own") && !mf_file_shrunk(dest, small, &was) && holds(dest, "us-box"),
+		      "nor over the box put back");
+	}
+
+	/* A source's cover over a screenshot: the box is Before still */
+	{
+		char from[700];
+		art_source jp = { .src = AS_SS, .kind = AK_BOX, .region = "jp", .by = "" };
+
+		CHECK(mf_file_use_own(roms, "SNES", "Own", one, 1000, dest, sizeof dest), "a shot over the box");
+		snprintf(from, sizeof from, "%s/offer2.img", root);
+		put(from, "the jp-box");
+		CHECK(mf_file_use(roms, "SNES", "Own", from, &jp, dest, sizeof dest) && holds(dest, "the jp-box") && holds(before, "us-box"),
+		      "a source's cover over the shot leaves the first one Before");
+		CHECK(artsrc_get("SNES", "Own", &got) && artsrc_same(&got, &jp) && artsrc_get_before("SNES", "Own", &got) &&
+		      artsrc_same(&got, &us), "each with its own record");
+		CHECK(mf_file_put_back(roms, "SNES", "Own") && holds(dest, "us-box"), "and Put Back is that one");
+	}
+
+	/* A picture put there by hand since is no screenshot of the list: kept */
+	CHECK(mf_file_use_own(roms, "SNES", "Own", one, 1000, dest, sizeof dest), "a shot again");
+	put(dest, "somebody's own picture");
+	CHECK(mf_file_own_when(roms, "SNES", "Own") == -1, "another file in its place is not the shot");
+	CHECK(mf_file_use_own(roms, "SNES", "Own", two, 2000, dest, sizeof dest) && holds(before, "somebody's own picture"),
+	      "and goes to Before when a shot takes its place");
+	CHECK(!mf_file_use_own(roms, "SNES", "Own", "/nonexistent/x.png", 1000, dest, sizeof dest) && holds(dest, "the-second-shot"),
+	      "a shot that is gone changes nothing");
+
+	/* A game that had none goes back to none */
+	CHECK(mf_file_use_own(roms, "SNES", "Bare", one, 1000, dest, sizeof dest), "a game with no cover");
+	CHECK(mf_before_path(roms, "SNES", "Bare", before, sizeof before) && stat(before, &st) != 0, "has nothing Before");
+	CHECK(mf_file_use_own(roms, "SNES", "Bare", two, 2000, dest, sizeof dest) && stat(before, &st) != 0, "nor after a second");
+	CHECK(mf_file_own_off(roms, "SNES", "Bare") && stat(dest, &st) != 0, "and goes back to none");
+	CHECK(!artsrc_get("SNES", "Bare", &got) && holds(two, "the-second-shot"), "no record left, the screenshot where it was");
+}
+
 /* ---- the power ----------------------------------------------------------- */
 
 static const char *g_me;
@@ -419,14 +510,159 @@ static int change(const char *what, int at)
 	struct stat was;
 
 	snprintf(roms, sizeof roms, "%s/Roms", root);
-	snprintf(from, sizeof from, "%s/%s", root, !strcmp(what, "one") ? "one.png" : !strcmp(what, "two") ? "two.png" : "less.png");
+	snprintf(from, sizeof from, "%s/%s", root, !strcmp(what, "one") || !strcmp(what, "shot") ? "one.png" : !strcmp(what, "less") ? "less.png" : "two.png");
 	/* A source's tried and put back: the real cover is on the shelf */
 	if (!strcmp(what, "tried")) return change("one", 0) || change("back", 0);
 	if (!mf_media_path(roms, "SNES", "Cut", ".png", dest, sizeof dest)) return 1;
 	media_cut = at;
+	if (!strncmp(what, "out", 3)) {
+		media_two_cards = what[3] == '2';
+		return coverkeep_out(root, roms, "SNES", "Out") != 1;
+	}
 	if (!strcmp(what, "back")) return !mf_file_put_back(roms, "SNES", "Cut");
 	if (!strcmp(what, "less")) return stat(dest, &was) != 0 || !mf_file_shrunk(dest, from, &was);
+	if (!strncmp(what, "shot", 4)) return !mf_file_use_own(roms, "SNES", "Cut", from, what[4] ? 2000 : 1000, dest, sizeof dest);
 	return !mf_file_use(roms, "SNES", "Cut", from, !strcmp(what, "one") ? &ONE : &TWO, dest, sizeof dest);
+}
+
+/* A cover that has no place left goes to Pictures, where Album shows it, on
+ * one card and from a second one: the power gone, or the card full, at each
+ * step, and it is in one of the two places, whole, and never twice */
+static void to_pictures(void)
+{
+	char pics[700], to[1700], two[1700], part[1700], cmd[1500], f[64], n[64];
+	covers c;
+	struct stat st;
+
+	printf("a cover with no place left goes to Pictures:\n");
+	snprintf(pics, sizeof pics, "%s/%s/SNES", root, COVERKEEP_DIR);
+	snprintf(to, sizeof to, "%s/Out.png", pics);
+	snprintf(two, sizeof two, "%s/Out (2).png", pics);
+	snprintf(part, sizeof part, "%s/.cover.part", pics);
+	lay(&c, "Out", "a second of the player's own", REAL, NULL);
+	CHECK(coverkeep_out(root, c.roms, "SNES", "Out") == 0 && stat(pics, &st) != 0, "none to go: no folder is made");
+	CHECK(pick(&c, "Out", "us-box", &ONE) && holds(c.kept, REAL), "one kept beside the two");
+	CHECK(coverkeep_out(root, c.roms, "SNES", "Out") == 1 && holds(to, REAL) && stat(c.kept, &st) != 0, "is in Pictures/Covers, and only there");
+	CHECK(holds(c.dest, "us-box") && holds(c.before, "a second of the player's own"), "the two stay");
+	put(c.dest, "a third");
+	CHECK(pick(&c, "Out", "us-box", &ONE) && coverkeep_out(root, c.roms, "SNES", "Out") == 1 && holds(to, REAL) &&
+	      holds(two, "a second of the player's own"), "another has a name of its own, never over the first");
+	put(c.kept, REAL);
+	put(c.kept2, "a second of the player's own");
+	CHECK(coverkeep_out(root, c.roms, "SNES", "Out") == 2 && stat(c.kept, &st) != 0 && stat(c.kept2, &st) != 0 && holds(to, REAL) &&
+	      holds(two, "a second of the player's own"), "one that is there already goes with no second picture of it");
+	snprintf(cmd, sizeof cmd, "%s/Out (3).png", pics);
+	CHECK(stat(cmd, &st) != 0, "nor a third name");
+
+	/* Given back: the one from Pictures is the cover, with no record, and stays the player's own */
+	CHECK(mf_file_use(c.roms, "SNES", "Out", to, NULL, cmd, sizeof cmd) && holds(c.dest, REAL) && holds(to, REAL) && holds(c.before, "a third"),
+	      "from there it is the cover again, and Before stays");
+	CHECK(pick(&c, "Out", "us-box", &ONE) && holds(c.before, REAL) && holds(c.kept, "a third"), "and is the player's own as before");
+
+	for (int cards = 1; cards <= 2; cards++) {
+		media_two_cards = cards == 2;
+		for (int full = 0; full < 3; full++) {
+			int at = 0, st_ = 0;
+
+			do {
+				at++;
+				unlink(to); unlink(two); unlink(part);
+				lay(&c, "Out", "us-box", "the jp-box", NULL);
+				put(c.kept, REAL);
+				if (!full) {
+					snprintf(cmd, sizeof cmd, "'%s' --cut %d %s '%s'", g_me, at, cards == 2 ? "out2" : "out", root);
+					st_ = system(cmd);
+					st_ = WIFEXITED(st_) ? WEXITSTATUS(st_) : -1;
+					CHECK(st_ == 9 || st_ == 0, "power, %d cards, %d: %d", cards, at, st_);
+				} else {
+					media_full = at;
+					media_full_once = full == 1;
+					media_refused = 0;
+					coverkeep_out(root, c.roms, "SNES", "Out");
+					st_ = media_refused ? 9 : 0;
+					media_full = 0;
+				}
+				CHECK(holds(c.kept, REAL) || holds(to, REAL), "%s, %d cards, %d: it is whole in one of the two places", full ? "full" : "power", cards, at);
+				CHECK(stat(to, &st) != 0 || holds(to, REAL), "%s, %d cards, %d: never half a picture in Pictures", full ? "full" : "power", cards, at);
+				coverkeep_out(root, c.roms, "SNES", "Out");
+				CHECK(holds(to, REAL) && stat(c.kept, &st) != 0 && stat(two, &st) != 0 && stat(part, &st) != 0,
+				      "%s, %d cards, %d: the next time it is there, once", full ? "full" : "power", cards, at);
+			} while (st_ == 9 && at < 20);
+			CHECK(at > 1 && at < 20, "%s, %d cards: at each step", full ? "full" : "power", cards);
+		}
+	}
+	media_two_cards = false;
+
+	/* Names: a game's folder and its name, back from the picture's */
+	CHECK(coverkeep_path("Pictures/Covers/SNES/Out (2).png", f, sizeof f, n, sizeof n) && !strcmp(f, "SNES") && !strcmp(n, "Out (2)"), "its path read back");
+	CHECK(coverkeep_is(n, "Out") && coverkeep_is("Out", "Out") && coverkeep_is(n, "Out (2)") && !coverkeep_is(n, "Ou") && !coverkeep_is("Outer", "Out") &&
+	      !coverkeep_is("Out (x)", "Out") && !coverkeep_is("Out ()", "Out"), "and whose it is");
+	CHECK(!coverkeep_path("Pictures/trip/Out.png", f, sizeof f, n, sizeof n) && !coverkeep_path("Pictures/Covers/Out.png", f, sizeof f, n, sizeof n) &&
+	      !coverkeep_path("Pictures/Covers/SNES/a/Out.png", f, sizeof f, n, sizeof n), "no other picture is one");
+	/* A name too long for Album goes there cut, and never stands in the way
+	 * of the next change: three of the player's own in a row all go */
+	{
+		char longest[241], shown[1700], shown2[1700], shown3[1700];
+		const int most = 255 - (int)strlen(COVERKEEP_DIR) - 4 - 6 - 5;
+
+		memset(longest, 'n', sizeof longest - 1);
+		longest[sizeof longest - 1] = 0;
+		snprintf(shown, sizeof shown, "%s/%.*s.png", pics, most, longest);
+		snprintf(shown2, sizeof shown2, "%s/%.*s (2).png", pics, most, longest);
+		snprintf(shown3, sizeof shown3, "%s/%.*s (3).png", pics, most, longest);
+		lay(&c, longest, "own, the second", REAL, NULL);
+		CHECK(pick(&c, longest, "us-box", &ONE) && holds(c.kept, REAL) && coverkeep_out(root, c.roms, "SNES", longest) == 1 &&
+		      holds(shown, REAL) && stat(c.kept, &st) != 0, "a name too long for Album: the picture goes there under a shorter one");
+		put(c.dest, "own, the third");
+		CHECK(pick(&c, longest, "us-box", &ONE) && coverkeep_out(root, c.roms, "SNES", longest) == 1 && holds(shown2, "own, the second"),
+		      "and the next of the player's own too");
+		put(c.dest, "own, the fourth");
+		CHECK(pick(&c, longest, "us-box", &ONE) && coverkeep_out(root, c.roms, "SNES", longest) == 1 && holds(shown3, "own, the third"),
+		      "so a third change is not refused for want of a name");
+		unlink(shown);
+		unlink(shown2);
+		unlink(shown3);
+		lay(&c, longest, NULL, NULL, NULL);
+		/* Two bytes of one letter are never parted */
+		memset(longest, 'n', sizeof longest - 1);
+		memcpy(longest + most - 1, "\xc3\xa9", 2);
+		snprintf(shown, sizeof shown, "%s/%.*s.png", pics, most - 1, longest);
+		lay(&c, longest, "us-box", NULL, NULL);
+		put(c.kept, REAL);
+		CHECK(coverkeep_out(root, c.roms, "SNES", longest) == 1 && holds(shown, REAL), "cut at a letter's start");
+		unlink(shown);
+		lay(&c, longest, NULL, NULL, NULL);
+	}
+	/* A game named as a second picture would be: "Twin (2).png" is that
+	 * game's in Album, so Twin's second kept cover does not take the name */
+	{
+		char rom[1700], one[1700], other[1700], third[1700];
+
+		snprintf(rom, sizeof rom, "%s/SNES/Twin (2).sfc", c.roms);
+		snprintf(one, sizeof one, "%s/Twin.png", pics);
+		snprintf(other, sizeof other, "%s/Twin (2).png", pics);
+		snprintf(third, sizeof third, "%s/Twin (3).png", pics);
+		put(rom, "a game");
+		put(one, "Twin's first");
+		lay(&c, "Twin", "us-box", NULL, NULL);
+		put(c.kept, REAL);
+		CHECK(coverkeep_out(root, c.roms, "SNES", "Twin") == 1 && stat(other, &st) != 0 && holds(third, REAL),
+		      "a name that another game has is left to that game");
+		lay(&c, "Twin (2)", "us-box", NULL, NULL);
+		put(c.kept, "of the second game");
+		CHECK(coverkeep_out(root, c.roms, "SNES", "Twin (2)") == 1 && holds(other, "of the second game"), "whose own cover takes it");
+		unlink(rom); unlink(one); unlink(other); unlink(third);
+		lay(&c, "Twin", NULL, NULL, NULL);
+		lay(&c, "Twin (2)", NULL, NULL, NULL);
+	}
+	/* The names beside a cover are ten bytes longer than its own */
+	{
+		char fits[246], not[247];
+
+		memset(fits, 'f', sizeof fits - 1); fits[sizeof fits - 1] = 0;
+		memset(not, 'f', sizeof not - 1); not[sizeof not - 1] = 0;
+		CHECK(mf_file_name_fits("Out") && mf_file_name_fits(fits) && !mf_file_name_fits(not), "a name too long for a change is known as one");
+	}
 }
 
 /* What was done before, what the power goes in, and what after: the real cover
@@ -459,6 +695,7 @@ static void power(const char *before_it, const char *what, bool again)
 		if (st == 9 && !holds(dest, REAL) && !holds(before, REAL)) mf_file_settle(roms, "SNES", "Cut");
 		CHECK(holds(dest, REAL) || holds(before, REAL), "%s after %s, the power gone at %d: the real cover is there", what, before_it, at);
 		if (holds(dest, REAL)) {
+			CHECK(mf_file_own_when(roms, "SNES", "Cut") == -1, "%s, %d: and is no screenshot", what, at);
 			mf_file_settle(roms, "SNES", "Cut");
 			CHECK(!artsrc_get("SNES", "Cut", &as), "%s, %d: and is said to be no source's", what, at);
 		}
@@ -481,6 +718,13 @@ static void power_cuts(void)
 		power("one", "less", again);
 		power("one", "back", again);
 		power("tried", "back", again);
+		/* The same with the game's own screenshots (Album) */
+		power("", "shot", again);
+		power("shot", "shot2", again);
+		power("shot", "less", again);
+		power("shot", "back", again);
+		power("shot", "one", again);
+		power("one", "shot", again);
 	}
 }
 
@@ -971,12 +1215,14 @@ int main(int argc, char **argv)
 	if (argc == 5) return change(argv[3], atoi(argv[2]));
 	records();
 	use_and_put_back();
+	own_shots();
 	players_own();
 	left_between();
 	power_cuts();
 	records_first();
 	full_card();
 	said_why();
+	to_pictures();
 	beside_another();
 	fetched();
 	lengths();

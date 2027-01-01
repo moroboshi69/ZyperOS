@@ -40,20 +40,15 @@ bool p8fx_send(app *a, int sys)
 	/* Your Own: the picture the panel's size, as Diatom is handed it
 	 * (border_send) */
 	if (k == BORDER_OWN) {
-		char png[CFG_STR * 3] = "";
-		const char *file = plat_flag(P8FX_BORDER_FILE);
-		SDL_Surface *pic = NULL;
-		int w, h;
+		char png[CFG_STR * 3] = "", made[CFG_STR * 3];
 
-		dmode_surface(&w, &h);
-		if (border_own_path(s, png, sizeof png) && (pic = border_own_surface(png, w, h)) &&
-		    border_write_dtov(pic, file)) {
+		if (border_own_path(s, png, sizeof png) && border_own_made_for(s, png, plat_flag(P8FX_BORDER_FILE), made, sizeof made) &&
+		    strlen(made) < sizeof l.border_file) {
 			l.border = P8FX_BORDER_PICTURE;
-			snprintf(l.border_file, sizeof l.border_file, "%s", file);
+			snprintf(l.border_file, sizeof l.border_file, "%s", made);
 		} else {
 			fprintf(stderr, "p8fx: %s: cannot use %s; no border\n", s->name, png[0] ? png : "(no picture)");
 		}
-		if (pic) SDL_FreeSurface(pic);
 	}
 	ok = p8fx_look_write(path, &l);
 	fprintf(stderr, "p8fx: %s: shader %s at %d%%, border %s%s\n", s->name, l.shader, l.strength,

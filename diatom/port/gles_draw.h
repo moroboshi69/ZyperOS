@@ -221,8 +221,7 @@ static float unit_scale(void)
  * fade alone is osdbar_render_look's conversion of what it last painted, not
  * a paint. BGRA with straight alpha, the overlay's own layout, so it goes up
  * the overlay's way. */
-/* The look's colors as last handed to osdbar_colors, for draw_level_bar to
- * paint again when they move (render thread) */
+/* The look's colors as last handed to osdbar_colors (render thread) */
 static unsigned g_osd_colors_seen;
 
 static void draw_level_bar(const osdbar_look *look, int theme, float alpha,
@@ -233,12 +232,13 @@ static void draw_level_bar(const osdbar_look *look, int theme, float alpha,
 	static bool drawn_any;
 	static int drawn_theme, drawn_a, w, h;
 	static unsigned drawn_gen;
+	const unsigned gen = osdbar_gen();
 	const float s = unit_scale();
 	int a = (int)(alpha * 255 + 0.5f);
 
 	if (g_surface_w <= 0) return;
 	if (!drawn_any || memcmp(look, &drawn, sizeof drawn) ||
-	    theme != drawn_theme || a != drawn_a || drawn_gen != g_osd_colors_seen) {
+	    theme != drawn_theme || a != drawn_a || drawn_gen != gen) {
 		osdbar_size(s, &w, &h);
 		osdbar_render_look(px, w, h, w, s, theme, look, alpha, false);
 		glBindTexture(GL_TEXTURE_2D, g_osdbar_tex);
@@ -246,7 +246,7 @@ static void draw_level_bar(const osdbar_look *look, int theme, float alpha,
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
 		drawn = *look;
 		drawn_any = true;
-		drawn_theme = theme; drawn_a = a; drawn_gen = g_osd_colors_seen;
+		drawn_theme = theme; drawn_a = a; drawn_gen = gen;
 	}
 	glBindTexture(GL_TEXTURE_2D, g_osdbar_tex);
 	glUseProgram(g_prog_plain);
@@ -274,6 +274,7 @@ static void draw_hud(bool repaint, const char *text, const hud_style *st,
 		if (!w || w > 1024 || h > 128) { w = h = 0; return; }
 		hud_render(px, w, h, w, s, text, st, colors, false);
 		hud_place(st, s, w, h, g_surface_w, g_surface_h, &x, &y);
+		g_rec_under = st->corner == HUD_TOP_RIGHT ? y + h : 0;
 		glBindTexture(GL_TEXTURE_2D, g_hud_tex);
 		glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
@@ -283,7 +284,31 @@ static void draw_hud(bool repaint, const char *text, const hud_style *st,
 	glUseProgram(g_prog_plain);
 	glUniform1i(uloc(g_prog_plain, "u_tex"), 0);
 	glUniform2f(uloc(g_prog_plain, "u_size"), (float)w, (float)h);
-	draw_quad((float)x, (float)y, (float)w, (float)h, (float)w, (float)h, turned);
+	const int floor_y = recpill_floor(s);
+	const bool below = g_rec_under > 0 && __atomic_load_n(&g_rec_on, __ATOMIC_RELAXED);
+	draw_quad((float)x, (float)(below && y < floor_y ? floor_y : y), (float)w, (float)h, (float)w, (float)h, turned);
+}
+
+/* A recording's pill (rec_host.h), at the top right: painted when its time,
+ * its dot or its words move, the level bar's way, and one quad a frame. No
+ * recording is one flag read. */
+static void draw_rec(bool hud, bool disc, bool turned)
+{
+	static rec_drawn d;
+	bool moved;
+	int x, y;
+
+	if (g_surface_w <= 0 || !rec_paint(&d, false, unit_scale(), &moved)) return;
+	glBindTexture(GL_TEXTURE_2D, g_rec_tex);
+	if (moved) {
+		glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, d.w, d.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, d.px);
+	}
+	recpill_place(unit_scale(), d.w, g_surface_w, hud ? g_rec_under : 0, disc, &x, &y);
+	glUseProgram(g_prog_plain);
+	glUniform1i(uloc(g_prog_plain, "u_tex"), 0);
+	glUniform2f(uloc(g_prog_plain, "u_size"), (float)d.w, (float)d.h);
+	draw_quad((float)x, (float)y, (float)d.w, (float)d.h, (float)d.w, (float)d.h, turned);
 }
 
 /* The low-battery disc: the one the launcher drew on the shelf until its
@@ -293,7 +318,9 @@ static void draw_hud(bool repaint, const char *text, const hud_style *st,
  * right edges of the surface. */
 static void draw_low_battery(bool turned)
 {
-	const int r = 9, cx = g_surface_w - 34, cy = 34;
+	const int r = 9, cx = g_surface_w - 34;
+	const int below = recpill_floor(unit_scale()) + r;
+	const int cy = __atomic_load_n(&g_rec_on, __ATOMIC_RELAXED) && below > 34 ? below : 34;
 	int dy;
 
 	for (dy = -r; dy <= r; dy++) {
@@ -445,17 +472,16 @@ static void draw_scene(const mailbox_frame *f, bool border, bool overlay_live, b
 	 * line in a bottom corner, the level bar and the disc are clear of it */
 	if (hud_live)
 		draw_hud(hud_repaint, hud_text_now, hud_st, hud_colors, turned);
+	/* Under a notice and the level bar, as the stats are: its words are as
+	 * wide as to reach under the bar for their first moments */
+	if (!f->plain) draw_rec(hud_live, __atomic_load_n(&g_lowbat, __ATOMIC_RELAXED), turned);
 	if (overlay_live) {
-		/* The launcher draws a notice in its canvas's units, as the level
-		 * bar is drawn (draw_level_bar), so it is scaled to the surface the
-		 * same way (unit_scale): 0.625 on the 640x480 panels. Drawn at the
-		 * surface's size instead, a notice over 640 units wide - most
-		 * achievements, "Getting hot" - was refused, and a narrower one came
-		 * out 1.6 times too large (2026-11-06). */
-		const float s = unit_scale();
-		float ow = roundf(g_ov_w * s), oh = roundf(g_ov_h * s);
-		float x0 = roundf((g_surface_w - ow) / 2.0f);
-		float y0 = roundf(g_surface_h - oh - g_surface_h / 24.0f);
+		/* The launcher draws a toast in the panel's own pixels, whole ones
+		 * a cell, so it is laid one to one; at the top, and under the level
+		 * bar while that is up (toastplace.h) */
+		const float ow = g_ov_w, oh = g_ov_h;
+		const float x0 = ov_place_x(g_surface_w, g_ov_w);
+		const float y0 = ov_place_y(unit_scale(), osd_live);
 
 		glBindTexture(GL_TEXTURE_2D, g_overlay_tex);
 		glUseProgram(g_prog_plain);

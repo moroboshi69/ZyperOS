@@ -1,0 +1,26 @@
+mednafen_supergrafx_beehive (moroboshi69/beetle-supergrafx-beehive 171ecd7):
+a sector after the last track is a gap of that track, not a track that is not
+there.
+
+A pack says where its disc ends, and that can be after its last track's end.
+MakeSubPQ looks for the track a sector is in, found none for a sector between
+the two, and went on with the number after the last. On a disc of 99 tracks
+that is entry 100 of an array that ends at 99, so it read past the array, and
+Read_Raw_Sector after it took that entry's reader. On a shorter disc the
+entry is an empty one, and the sector's subcode named a track the disc does
+not have. The last track is taken now, and the sector is made as any gap the
+pack does not hold.
+
+--- a/mednafen/cdrom/CDAccess_Hive.cpp
++++ b/mednafen/cdrom/CDAccess_Hive.cpp
+@@ -400,6 +400,10 @@
+           lba < (Tracks[track].LBA + Tracks[track].sectors + Tracks[track].postgap))
+          break;
+    }
++   /* After the last track's end and before the disc's: a gap of the last
++    * track. The loop ends one past it, which is past Tracks[] with 99. */
++   if (track > LastTrack)
++      track = LastTrack;
+ 
+    if (lba < Tracks[track].LBA)
+       lba_relative = Tracks[track].LBA - 1 - lba;

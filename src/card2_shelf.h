@@ -32,11 +32,12 @@
 #include <stdbool.h>
 
 /* Once at the start, before the first frame, with the system card's games
- * and the place on the shelves: where that card has no game, and the second
- * card is mounted, used, and the one whose listing the last start kept
- * (src/card2lib.h), its games are on the first frame. Nothing here waits for
- * the card: neither its mount nor its check, and nothing is read from it. In
- * every other case the first frame is the system card's, as it always was. */
+ * and the place on the shelves: where that card has no game of the player's
+ * own (the free games alone, or none), and the second card is mounted, used,
+ * and the one whose listing the last start kept (src/card2lib.h), its games
+ * are on the first frame. Nothing here waits for the card: neither its mount
+ * nor its check, and nothing is read from it. In every other case the first
+ * frame is the system card's, as it always was. */
 void card2_shelf_first(app *a);
 /* A pass of the shelf's loop, after its first frame: the card's state
  * followed, a listing that is done joined, the question asked */
@@ -124,7 +125,7 @@ void card2_unread_text(const card2_listing *l, char *out, size_t n);
 /* A pop-up's words: `fact` ("9 games joined from the second card"; NULL for
  * none), then the folders of `l` the card could not read (NULL for none),
  * then, with `put_in`, "Next time, put it in with the handheld off.", each
- * after a '\n' (src/ds/pop.h) */
+ * after a '\n' (src/hometoast.h) */
 void card2_facts_text(const char *fact, const card2_listing *l, bool put_in, char *out, size_t n);
 
 /* The question's words for a card of `bytes`, of format `kind`, with

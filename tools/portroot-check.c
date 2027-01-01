@@ -67,7 +67,7 @@ static int pad_note(const char *real, const char *copy, void *ctx)
 
 	if (g->n < 8) {
 		snprintf(g->real[g->n], sizeof g->real[0], "%s", real);
-		snprintf(g->copy[g->n], sizeof g->copy[0], "%s", copy);
+		snprintf(g->copy[g->n], sizeof g->copy[0], "%s", copy ? copy : "hidden");
 	}
 	g->n++;
 	return g->stop_at && g->n == g->stop_at;
@@ -146,7 +146,14 @@ int main(void)
 		check(portroot_pad("", pad_note, &got) == 0 && portroot_pad(NULL, pad_note, &got) == 0 &&
 		      portroot_pad("   ", pad_note, &got) == 0 && got.n == 0,
 		      "none: nothing bound (portkeys made no copy)");
+		memset(&got, 0, sizeof got);
+		check(portroot_pad("/dev/input/event2=/dev/input/event8 -/dev/input/event7 -/dev/input/js1", pad_note, &got) == 1 &&
+		      got.n == 3 && !strcmp(got.real[1], "/dev/input/event7") && !strcmp(got.copy[1], "hidden") &&
+		      !strcmp(got.real[2], "/dev/input/js1"),
+		      "and a USB pad's nodes hidden from the port, after the pairs");
 		static const char *const BAD[] = {
+			"/dev/input/event2=/dev/input/event8 -/dev/sda",       /* one hidden out of /dev/input */
+			"-",
 			"/dev/input/event3",                                   /* no copy */
 			"/dev/input/event3=/dev/null",                         /* not under /dev/input */
 			"/dev/input/event3=/dev/input/../sda",                 /* out of it */

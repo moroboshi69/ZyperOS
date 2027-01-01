@@ -5,7 +5,9 @@
  * where there is one, else the cleaned file name - or in its file name, so
  * "zelda link" finds "The Legend of Zelda: A Link to the Past", and "usa" or
  * "rev 1" still find a dump by its tags. Case, accents and punctuation do not
- * count: "pokemon" finds "Pokémon", "ff7" finds nothing it should not.
+ * count, since the on-screen keyboard has neither accents nor another script:
+ * "pokemon" finds "Pokémon", "strasse" "Straße", "duong" "Đường". A title in
+ * Japanese, Korean or Chinese is found by its file name's Latin letters.
  *
  * The best first: a title that starts with what was typed, then titles where
  * each word starts a word, then any title it is in, then the file name only;
@@ -26,8 +28,10 @@ typedef struct {
 	int shelf, game;
 } sr_item;
 
-/* `in` lower-cased, Latin accents taken off, everything that is not a letter
- * or a digit a single space, no space at either end. */
+/* `in` lower-cased, Latin accents taken off (Vietnamese's and those written
+ * after their letter too), a letter that is two on a keyboard two ("œ" "oe"),
+ * full-width letters plain ones, everything that is not a letter or a digit a
+ * single space, no space at either end. Another script's letters stay. */
 void sr_fold(const char *in, char *out, size_t n);
 
 /* Every item `query` finds, best first, the first `max` of them into `out`.

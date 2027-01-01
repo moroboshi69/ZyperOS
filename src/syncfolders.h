@@ -69,6 +69,14 @@
  * its name once it is whole, and one without it is the card's own */
 #define SYNCFOLDERS_FILES_PART ".files-part-"
 #define SYNCFOLDERS_IGNORE_PART SYNCFOLDERS_FILES_PART "*"
+/* What fsck.exfat calls the second of two files with one name
+ * (FILE0000000.CHK, counted up on each card alone): two devices' are not the
+ * same file. It stays where it is, on the card it was found on. */
+#define SYNCFOLDERS_IGNORE_CHK "FILE*.CHK"
+/* A Java game's record on its way to its place (RECSUM_NEW, src/recsum.h) */
+#define SYNCFOLDERS_IGNORE_RECORD "*.zynew"
+/* A port's own file as a load puts it back (tools/portstate.c) */
+#define SYNCFOLDERS_IGNORE_PORT "*.zytmp"
 
 typedef struct {
 	char id[SYNCFOLDERS_ID];        /* "zyperos-saves-game-boy-advance" */
@@ -85,6 +93,8 @@ typedef struct {
 
 /* The folders the core keeps of its own in Saves/ (not a system's) */
 extern const char *const SYNCFOLDERS_CORE_DIRS[];
+/* The PSP's, by its Roms folder: its saves are folders of files (src/syncpsp.h) */
+#define SYNCFOLDERS_PSP "PSP"
 
 /* A Roms folder's name as a folder ID's end: lower case, a dash for every
  * run of anything but a letter or a digit ("Game Boy Advance" ->
@@ -110,6 +120,11 @@ bool syncfolders_json(const sync_folder *f, const char *self, const char *const 
  * folder it keeps the PSP's saves in: made again at any start, different on
  * every device, so two handhelds only made conflict copies of them */
 #define SYNCFOLDERS_IGNORE_PSP "/SYSTEM/CACHE"
+
+/* A group's ignore lines, NULL after the last; NULL for the BIOS folder,
+ * whose lines Sync writes itself (src/syncbios.h). Those every folder of the
+ * group has: the PSP's own one goes with its folder (syncfolders_ignored) */
+const char *const *syncfolders_ignore_lines(sync_group group);
 
 /* The folder's ignore lines (POST /rest/db/ignores), as JSON's
  * {"ignore": [...]} into `out`, before the other lines of `have` (the

@@ -28,6 +28,13 @@ bool mf_media_path(const char *roms, const char *folder, const char *stem,
 	return len > 0 && len < n;
 }
 
+bool mf_file_name_fits(const char *stem)
+{
+	/* "<stem>.png.swap2" and ".png.kept2", the longest a change needs, in a
+	 * file name's 255 bytes */
+	return strlen(stem) + 10 <= 255;
+}
+
 bool mf_before_path(const char *roms, const char *folder, const char *stem, char *out, int n)
 {
 	int len = snprintf(out, (size_t)n, "%s/%s/.media/.before/%s.png", roms, folder, stem);
@@ -142,8 +149,8 @@ static bool astray(const art_source *as, long long size)
 }
 
 /* How sure it is that a cover can be had again: 2, a source's by a record of
- * this very file; 1, by one from before records had sizes; 0, no source has
- * it as far as is known, the player's own */
+ * this very file, or one of Screenshots; 1, by one from before records had
+ * sizes; 0, no source has it as far as is known, the player's own */
 static int again(const art_source *as, long long size)
 {
 	return artsrc_of(as, size) ? 2 : as->src != AS_NONE && !as->size;
@@ -242,6 +249,9 @@ bool mf_file_use(const char *roms, const char *folder, const char *stem, const c
 	 * .before after the first pick, and the second would put the first over
 	 * it. */
 	moved = there > 0 && (!old || again(&now, there) <= again(&was, old));
+	/* A screenshot does not push the cover from before it out of .before: it
+	 * is one of Screenshots. Nor does the next one put it there. */
+	if (there > 0 && mf_file_own_when(roms, folder, stem) >= 0) moved = !(as && as->src == AS_OWN) && !old;
 	gone = moved ? (old ? before : NULL) : there ? dest : NULL;
 	sure = !gone || (moved ? again(&was, old) : again(&now, there)) == 2;
 	if (!sure && !free_name(roms, folder, stem, KEPT, KEPTS, kept, sizeof kept)) goto no;
@@ -310,11 +320,11 @@ static bool cover_of(const char *path, char *folder, size_t fn, char *stem, size
 	return true;
 }
 
-static bool same_file(const char *path, const struct stat *was)
+bool mf_file_same(const char *path, const struct stat *was)
 {
-	struct stat st;
+	struct stat now;
 
-	return card2io_stat(path, &st) == 0 && st.st_size == was->st_size && st.st_mtime == was->st_mtime;
+	return card2io_stat(path, &now) == 0 && now.st_size == was->st_size && now.st_mtime == was->st_mtime;
 }
 
 bool mf_file_shrunk(const char *path, const char *tmp, const struct stat *was)
@@ -332,7 +342,7 @@ bool mf_file_shrunk(const char *path, const char *tmp, const struct stat *was)
 	}
 
 	pthread_mutex_lock(&g_files);
-	ok = same_file(path, was) && card2io_stat(tmp, &st) == 0;
+	ok = mf_file_same(path, was) && card2io_stat(tmp, &st) == 0;
 	/* First the record, with both sizes: a power cut between the two leaves
 	 * one that knows the file either way */
 	if (ok && cover_of(path, folder, sizeof folder, stem, sizeof stem) &&
@@ -345,7 +355,7 @@ bool mf_file_shrunk(const char *path, const char *tmp, const struct stat *was)
 	 * the player's own there while the record was written. Renamed over it
 	 * and not with it moved aside, so a power cut always finds a cover; but
 	 * for one that may share its data with a kept name, which it moves */
-	ok = ok && same_file(path, was) && card2io_rename_out(tmp, path) >= 0;
+	ok = ok && mf_file_same(path, was) && card2io_rename_out(tmp, path) >= 0;
 	pthread_mutex_unlock(&g_files);
 	return ok;
 }
@@ -480,6 +490,55 @@ int mf_file_landed(const char *got, const char *dest)
 int mf_video_landed(const char *got, const char *dest)
 {
 	return land(got, dest, mf_is_mp4, video_there);
+}
+
+long mf_file_own_when(const char *roms, const char *folder, const char *stem)
+{
+	char dest[MF_FILE_PATH];
+	art_source as;
+	struct stat st;
+	long when;
+
+	if (!artsrc_get(folder, stem, &as) || as.src != AS_OWN || sscanf(as.by, "%ld", &when) != 1 ||
+	    !mf_media_path(roms, folder, stem, ".png", dest, sizeof dest) || card2io_stat(dest, &st) != 0 ||
+	    !artsrc_of(&as, (long long)st.st_size))
+		return -1;
+	return when;
+}
+
+bool mf_file_use_own(const char *roms, const char *folder, const char *stem, const char *from,
+                     long when, char *dest, int destn)
+{
+	art_source as = { .src = AS_OWN, .kind = AK_SHOT };
+
+	snprintf(as.by, sizeof as.by, "%ld", when);
+	return mf_file_use(roms, folder, stem, from, &as, dest, destn);
+}
+
+void mf_file_record(const char *folder, const char *stem, const char *path, const art_source *as)
+{
+	art_source rec = *as;
+	struct stat st;
+
+	pthread_mutex_lock(&g_files);
+	rec.size = card2io_stat(path, &st) == 0 ? (long long)st.st_size : 0;
+	rec.small = 0;
+	artsrc_set(folder, stem, &rec);
+	pthread_mutex_unlock(&g_files);
+}
+
+bool mf_file_own_off(const char *roms, const char *folder, const char *stem)
+{
+	char dest[MF_FILE_PATH];
+	bool ok;
+
+	mf_notes_clear();
+	pthread_mutex_lock(&g_files);
+	ok = mf_file_own_when(roms, folder, stem) >= 0 && mf_media_path(roms, folder, stem, ".png", dest, sizeof dest) &&
+	     card2io_unlink(dest) == 0;
+	if (ok) artsrc_set(folder, stem, NULL);
+	pthread_mutex_unlock(&g_files);
+	return ok;
 }
 
 /* The two change places, by the name `swap`: 0 done, 1 done and not written

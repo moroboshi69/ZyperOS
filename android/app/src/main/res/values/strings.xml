@@ -39,7 +39,6 @@
     <string name="an_unknown_error_occurred" comment="Error message; parameter is the underlying error message">An unknown error occurred: %1$s</string>
     <string name="the_usb_drive_was_unplugged" comment="Error message">The USB drive was unplugged</string>
     <string name="the_usb_drive_stopped_responding" comment="Error message">The USB drive stopped responding</string>
-    <string name="the_usb_device_content_does_not_match_the_image" comment="Error message displayed when the verification failed">The USB device content does not match the image</string>
     <string name="service_timeout_message" comment="Error message displayed when the background write service does not send any progress updates for a suspiciously long time. In this case, the app assumes the service got stuck and prompts the user to try again.">The writing process seems to have gotten stuck. Please try again.</string>
     <string name="worker_null_device_error" comment="Error message displayed when users get a mysterious NullPointerException while starting a new write. The original translation tries to give the user a general idea of the issue without being too technical.">A write attempt was started but unfortunately some info got lost along the way. Please try again.</string>
 </resources>

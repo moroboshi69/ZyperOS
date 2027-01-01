@@ -453,6 +453,47 @@ def check_source():
           'the kernel\'s joypad takes rumble-gpios as its motor (9-px2-joypad-gpio-rumble.patch)')
 
 
+def check_kernel_overlays():
+    """A board's own overlay (own), laid by the kernel for a card whose boot files are older than it"""
+    print('the kernel\'s own overlays (9-r36s-board-overlays.patch)')
+    px2 = os.path.join(PLASTRON, 'buildroot', 'board', 'px2')
+    with open(os.path.join(px2, 'patches', 'linux', '9-r36s-board-overlays.patch')) as f:
+        patch = f.read()
+    own = sorted(i for i in BOARDS if BOARDS[i].get('own'))
+    rows = re.findall(r'^\+\t\t\.board = "(\w+)",\n\+\t\t\.node = "([^"]+)",\n\+\t\t\.prop = "([^"]+)",\n'
+                      r'\+\t\t\.begin = __dtbo_board_(\w+)_begin,\n\+\t\t\.end = __dtbo_board_(\w+)_end,', patch, re.M)
+    check(sorted(rows) == [(i, BOARDS[i]['rail'], 'regulator-name', i, i) for i in own],
+          'one row for each board with parts of its own (%s), on its rail\'s node, by its name' % ' '.join(own))
+    check('+early_param("zyperos.board", board_name_setup);' in patch and '+subsys_initcall(board_overlays_init);' in patch,
+          'by zyperos.board= on the kernel\'s line, before the I2C controller and the RK817 probe')
+    check('+\tif (of_property_present(node, o->prop))\n+\t\treturn 0;\n' in patch
+          and patch.index('of_property_present(node') < patch.index('of_overlay_fdt_apply(o->begin'),
+          'not laid again where the boot script\'s own, or another board\'s, is there')
+    obj = re.search(r'^\+obj-\$\(CONFIG_ROCKCHIP_BOARD_OVERLAYS\) \+= board-overlays\.o (.*)$', patch, re.M)
+    check(obj is not None and obj.group(1).split() == ['board-%s.dtbo.o' % i for i in own], 'built with each one\'s .dtso')
+    # From the card's own source: copied beside it by the image build and by
+    # make r36s-kernel
+    for rel, src, dst in (('buildroot/external.mk', '$(BR2_EXTERNAL_PX2_PATH)/board/r36s/overlays', '$(@D)/drivers/soc/rockchip'),
+                          ('scripts/build-r36s-kernel.sh', '/src/buildroot/board/r36s/overlays', 'drivers/soc/rockchip')):
+        with open(os.path.join(PLASTRON, rel)) as f:
+            text = f.read()
+        check(all('cp %s/board-%s.dts %s/board-%s.dtso\n' % (src, i, dst, i) in text for i in own),
+              '%s copies it from board/r36s/overlays' % rel)
+    with open(os.path.join(BOARD, 'linux-r36s.fragment')) as f:
+        on = '\nCONFIG_ROCKCHIP_BOARD_OVERLAYS=y\n' in f.read()
+    with open(os.path.join(px2, 'linux.config')) as f:
+        off = '\n# CONFIG_ROCKCHIP_BOARD_OVERLAYS is not set\n' in f.read()
+    check(on and off, 'on in the R36S\'s kernel, off in the config the Pixel 2 and the G350 share')
+    # A card's zyperos.board= can name such a board on a clone's tree
+    # (zy_clone= with a zy_board_id= left from another board): there the rail
+    # has its own name, so nothing is laid
+    for f, node in (('rk3326-gameconsole-eeclone.dts', r'LDO_REG9 \{([^}]*)\}'),
+                    ('rk3326-gameconsole-r36s-y3506-zyperos.dts', r'LDO_REG9 \{([^}]*)\}')):
+        with open(os.path.join(BOARD, 'dts', f)) as h:
+            m = re.search(node, h.read())
+        check(m is not None and 'regulator-name = "' in m.group(1), '%s names its own LDO9, so it stays' % f)
+
+
 def read(rel):
     assert REPO, 'read(%r) in a part that an image build runs too: use PLASTRON' % rel
     with open(os.path.join(REPO, rel)) as f:
@@ -782,6 +823,7 @@ def main():
         else:
             REPO = os.path.join(PLASTRON, '..')
             check_source()
+            check_kernel_overlays()
             check_wiring()
     if cc.failed:
         print('r36s-board-check: %d failed' % len(cc.failed))

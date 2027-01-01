@@ -1,7 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-only
-# A start U-Boot refuses, on the boards whose boot.scr has the loop of
-# board/zyperos/start-tries.cmd: their whole script, put together as
+# A start U-Boot refuses, on every board: its whole script, put together as
 # post-image-slots.sh does it, run with stand-ins for U-Boot's commands on a
 # made-up boot partition. booti here refuses what U-Boot's refuses (a kernel
 # that is none, a device tree fdt apply gave up on) and comes back; on a good
@@ -22,12 +21,13 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 B=$(pwd)/plastron/buildroot/board
+ALL="px2 r36s g350 qemu brick smartpro smartpros rg35xxsp"
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 if [ $# = 0 ]; then # every board, each on its own
-	for BOARD in px2 r36s g350 qemu; do sh tools/refused-start-check.sh $BOARD > "$T/$BOARD" 2>&1 || : > "$T/bad" & done
+	for BOARD in $ALL; do sh tools/refused-start-check.sh $BOARD > "$T/$BOARD" 2>&1 || : > "$T/bad" & done
 	wait
-	cat "$T/px2" "$T/r36s" "$T/g350" "$T/qemu"
+	for BOARD in $ALL; do cat "$T/$BOARD"; done
 	[ ! -e "$T/bad" ]
 	exit
 fi
@@ -40,7 +40,7 @@ start() {
 		rm -rf "$MEM"
 		mkdir -p "$MEM"
 		devtype=mmc devnum=0 distro_bootpart=1 scriptaddr=script fdtcontroladdr=control
-		kernel_addr_r=kernel fdt_addr_r=tree filesize=0
+		kernel_addr_r=kernel kernel_comp_addr_r=packed ramdisk_addr_r=ramdisk fdt_addr_r=tree filesize=0
 		zy_panel= zy_clone= zy_board= zy_board_id= zy_own_board= zy_light= zy_audio= zy_charge= zy_reset= zy_handheld=
 		zy_pmicrst= zy_panel_default= zy_off=
 		echo 'tree of the machine' > "$MEM/control"
@@ -48,26 +48,35 @@ start() {
 		kernels=0
 		load() { # DEV PART ADDR PATH
 			[ -f "$CARD$4" ] || return 1
-			# UNREAD: which of the slot b kernel's reads the card fails
-			if [ "$4" = /b/Image ]; then
-				kernels=$((kernels + 1))
-				case " ${UNREAD:-} " in *" $kernels "*) return 1 ;; esac
-			fi
+			# UNREAD: the tries at which the card reads no kernel of slot b, packed or plain
+			case $LZ4:$4 in :/b/Image | 1:/b/Image.lz4) kernels=$((kernels + 1)) ;; esac
+			case $4 in /b/Image*) case " ${UNREAD:-} " in *" $kernels "*) return 1 ;; esac ;; esac
 			cp "$CARD$4" "$MEM/$3"
 			filesize=$(wc -c < "$MEM/$3" | tr -d ' ')
 		}
 		size() { [ -f "$CARD$3" ]; }
+		setexpr_l() { eval "$1=0"; } # a register: no charger's start here
+		unlz4() { case $(cat "$MEM/$1") in packed*) sed 's/^packed //' "$MEM/$1" > "$MEM/$2" ;; *) return 1 ;; esac; }
 		setexpr() { case $2 in *[!0-9]*) eval "$1=\"$2$3$4\"" ;; *) eval "$1=\$(($2 $3 $4))" ;; esac; } # an address stays a name
-		itest() { case $2 in -ge) [ "$1" -ge "$3" ] ;; *) [ "$1" "$2" "$3" ] ;; esac; }
+		itest() { case $2 in ==) [ "$1" = "$3" ] ;; -ge) [ "$1" -ge "$3" ] ;; *) [ "$1" "$2" "$3" ] ;; esac; }
 		env() {
 			case $1 in
 			import)
-				at=$3; shift 4
-				while IFS='=' read -r k v; do
+				shift 2
+				crlf=
+				if [ "$1" = -r ]; then crlf=1; shift; fi
+				head -c "$2" "$MEM/$1" > "$MEM/text"; shift 2
+				# -r: a line's end as Windows writes it is one too; without it that mark stays in the
+				# value. As many old bytes stay behind the text, and a last line with no end gets them
+				if [ -n "$crlf" ]; then
+					perl -0777 -pe '$o = $_; s/\r\n/\n/g; $_ .= (split /\n/, substr($o, length))[0] // "" unless /\n\z/' "$MEM/text" > "$MEM/short"
+					mv "$MEM/short" "$MEM/text"
+				fi
+				while IFS='=' read -r k v || [ -n "$k" ]; do
 					case $k in '' | '#'*) continue ;; esac
 					[ $# = 0 ] || case " $* " in *" $k "*) ;; *) continue ;; esac
 					eval "$k=\$v"
-				done < "$MEM/$at" ;;
+				done < "$MEM/text" ;;
 			export)
 				at=$3; shift 3
 				for k in "$@"; do eval "echo \"$k=\$$k\""; done > "$MEM/$at"
@@ -86,18 +95,41 @@ start() {
 		}
 		booti() {
 			case $(cat "$MEM/$1") in kernel*) ;; *) echo "refused: no kernel"; return 1 ;; esac
+			[ "$2" = - ] || [ "$(cat "$MEM/${2%%:*}")" = "ramdisk $slot" ] || { echo "ANOTHER SLOT'S INITRAMFS"; exit 0; }
 			case $(cat "$MEM/$3") in tree*) ;; *) echo "refused: no tree"; return 1 ;; esac
 			echo "started $(cat "$MEM/$1"), $(cat "$MEM/$3"), $bootargs"
 			exit 0
 		}
 		run() { eval "eval \"\$$1\""; }
-		poweroff() { echo "turned off"; exit 0; }
+		off() { echo "turned off"; exit 0; }
+		# U-Boot's poweroff on the AXP717 boards sets a bit of an older chip, and comes back
+		poweroff() { case $BOARD in qemu) off ;; *) echo "poweroff did not turn it off"; return 1 ;; esac; }
+		# The AXP717 is on bus 0 at 0x34. Bit 0 of register 0x27 is its power-off. The others are
+		# settings, which it can keep while the battery is in: they stay as they were read.
+		bus=none pmic=0c
+		i2c() {
+			case "$1 $2 ${3:-} ${4:-}" in
+			"dev 0 "*) bus=0 ;;
+			"read 34 27 1") [ "$bus:${NOPMIC:-}" = 0: ] || return 1; echo "$pmic" > "$MEM/$5" ;;
+			"mw 34 27 "*)
+				[ "$bus:${NOPMIC:-}" = 0: ] || return 1
+				[ $((0x$4 | 1)) = $((0x$pmic | 1)) ] || { echo "A SETTING OF THE PMIC WRITTEN: $pmic -> $4"; exit 0; }
+				pmic=$4
+				[ $((0x$pmic & 1)) = 0 ] || off ;;
+			*) echo "i2c $*: NOT THE POWER-OFF"; exit 0 ;;
+			esac
+		}
+		setexpr_b() { eval "$1=$(printf '%x' $((0x$(cat "$MEM/${2#\*}") $3 0x$4)))"; }
 		md_l() { :; }
+		mw_b() { # ADDR+N 0a: a line's end right behind a file of N bytes
+			[ "$2" = 0a ] && [ "${1#*+}" = "$(wc -c < "$MEM/${1%+*}" | tr -d ' ')" ] || exit 9
+			echo >> "$MEM/${1%+*}"
+		}
 		mw_l() { # the RK3326's I2C0: a start, then 0x20, 0xf4 and 0x21 sent is the RK817's power-off
 			case "$1 $2" in
 			"ff180000 9") I2C=start ;;
 			"ff180100 21f440" | "ff180000 1") I2C="$I2C $2" ;;
-			"ff180010 3") [ "$I2C" != "start 21f440 1" ] || poweroff ;;
+			"ff180010 3") [ "$I2C" != "start 21f440 1" ] || off ;;
 			esac
 		}
 		. "$T/boot.cmd"
@@ -112,11 +144,17 @@ card() {
 	for s in a b; do
 		echo "kernel $s" > "$1/$s/Image"
 		[ -z "$DTB" ] || echo "tree $s" > "$1/$s/$DTB"
+		[ -z "$LZ4" ] || { echo "packed kernel $s" > "$1/$s/Image.lz4"; echo "ramdisk $s" > "$1/$s/initramfs.cpio.gz"; }
 	done
 	echo overlay > "$1/overlays/panel-4.dtbo"
 	echo overlay > "$1/overlays/panel-0.dtbo"
 	# shellcheck disable=SC2086 # a word a line
 	printf '%s\n' $2 > "$1/bootstate.txt"
+}
+
+spoil() { # DIR: its kernel damaged, packed and plain
+	echo junk > "$1/Image"
+	[ -z "$LZ4" ] || echo junk > "$1/Image.lz4"
 }
 
 is() { # WHAT OUTPUT PATTERN...: each is there; one with ! in front is not
@@ -137,12 +175,15 @@ is() { # WHAT OUTPUT PATTERN...: each is there; one with ! in front is not
 
 for BOARD; do
 	P=$B/$BOARD/boot-prelude.cmd TAIL=$B/$BOARD/boot-slots.cmd
+	[ -f "$TAIL" ] || TAIL=$B/$BOARD/boot-slot.cmd
 	[ -f "$TAIL" ] || TAIL=$B/zyperos/boot-slots.cmd
 	grep -q '^setenv zy_off ' "$P" || { echo "  FAIL $BOARD: its prelude does not say how it turns off"; fails=$((fails + 1)); continue; }
 	cat "$P" "$B/zyperos/bootstate.cmd" "$B/zyperos/start-tries.cmd" "$TAIL" "$B/zyperos/start-refused.cmd" |
-		sed -e 's/mw\.l/mw_l/g' -e 's/md\.l/md_l/g' > "$T/boot.cmd" # a dot is no letter of a name in sh
-	DTB=$(sed -n 's/^setenv zy_dtb \(..*\)$/\1/p' "$P" | head -1)
+		sed -e 's/setexpr\.\([bl]\)/setexpr_\1/g' -e 's/mw\.\([bl]\)/mw_\1/g' -e 's/md\.l/md_l/g' > "$T/boot.cmd" # a dot is no letter of a name in sh
+	DTB=$(sed -n "s/^\t*setenv zy_dtb \([a-z0-9-]*\.dtb\)$/\1/p" "$P" "$TAIL" | tail -1)
+	case $BOARD in smartpros) DTB=smartpros.dtb ;; r36s) DTB=rk3326-gameconsole-r36s-zyperos.dtb ;; esac
 	ROOT=$(sed -n 's/^setenv zy_root //p' "$P")
+	LZ4=; ! grep -q 'Image\.lz4' "$TAIL" || { LZ4=1; ROOT=/dev/mmcblk0p; } # the packed kernel, with its initramfs
 	C=$T/card
 	KEPT='slot=b trial=0 try=0 fell=- a=1.1.2 b=1.1.3'
 	NEW='slot=b trial=1 try=0 fell=- a=1.1.2 b=1.1.3'
@@ -157,8 +198,8 @@ for BOARD; do
 		for state in "$KEPT" "$NEW"; do
 			card "$C" "$state"
 			case $how in
-			"no kernel") rm "$C/b/Image" ;;
-			"a damaged kernel") echo junk > "$C/b/Image" ;;
+			"no kernel") rm "$C/b/Image"* ;;
+			"a damaged kernel") spoil "$C/b" ;;
 			"no tree") rm "$C/b/$DTB" ;;
 			"a damaged tree") echo junk > "$C/b/$DTB" ;;
 			"a tree with no symbols")
@@ -186,6 +227,47 @@ for BOARD; do
 		done
 	done
 
+	if [ -n "$LZ4" ]; then
+		card "$C" "$KEPT"
+		rm "$C/b/initramfs.cpio.gz"
+		is "no initramfs: the other slot, with its own" "$(start "$C")" "slot b did not start (again)" "started kernel a" "!ANOTHER"
+		card "$C" "$KEPT"
+		echo junk > "$C/b/Image.lz4"
+		is "a damaged packed kernel: the plain one beside it" "$(start "$C")" "started kernel b" "!did not start"
+		card "$C" "$KEPT"
+		rm "$C/b/Image"
+		echo junk > "$C/b/Image.lz4"
+		is "a damaged packed kernel, the plain one not read: for this start only" "$(start "$C"; cat "$C/bootstate.txt")" \
+			"slot b did not start (again)" "started kernel a" "zyperos.once=1" "!wrote" "slot=b" "fell=-"
+	fi
+
+	# The player's switch for plain starts (r36s-boot.txt): that word alone, on
+	# the kernel's line once, whatever else the card says; anything else, the
+	# line's own comment and a damaged file start as a card without it
+	if [ "$BOARD" = r36s ]; then
+		card "$C" "$KEPT"
+		plainly=$(start "$C")
+		cp "$B/r36s/r36s-boot.txt" "$C/"
+		is "the card's own file as it comes" "$([ "$(start "$C")" = "$plainly" ] || echo differs)" "!differs"
+		sed 's/^#zy_start=/zy_start=/' "$B/r36s/r36s-boot.txt" > "$C/r36s-boot.txt"
+		is "zy_start=plain, its # taken off" "$(start "$C")" "started kernel b" " zyperos.start=plain " "watchdog.open_timeout=60" "!start=plain zyperos.start"
+		printf 'zy_args=ro rootwait\nzy_start=plain\nzy_clone=ss2601\n' > "$C/r36s-boot.txt"
+		mkdir -p "$C/overlays"
+		echo overlay > "$C/overlays/clone-ss2601.dtbo"
+		echo "tree y" > "$C/b/rk3326-gameconsole-r36s-y3506-zyperos.dtb"
+		is "zy_start=plain beside a clone and a line of the card's own" "$(start "$C")" "started kernel b" " ro rootwait zyperos.start=plain zyusbrole=pin "
+		printf 'zy_args=ro rootwait\r\n\r\nzy_start=plain\r\n#zy_audio=SPK\r\n' > "$C/r36s-boot.txt"
+		is "zy_start=plain in a file that Windows wrote" "$(start "$C")" "started kernel b" " ro rootwait zyperos.start=plain " "!$(printf '\r')"
+		printf 'zy_args=ro rootwait\r\n#zy_audio=SPK\r\nzy_start=plain' > "$C/r36s-boot.txt"
+		is "the same with no line end behind the last word" "$(start "$C")" "started kernel b" " ro rootwait zyperos.start=plain " "!$(printf '\r')"
+		printf 'zy_args=ro rootwait\nzy_start=plain' > "$C/r36s-boot.txt"
+		is "a file with no line end behind the last word" "$(start "$C")" "started kernel b" " ro rootwait zyperos.start=plain "
+		for v in zy_start= zy_start=fast zy_start=Plain zy_start=plain2 zy_start zy_star=plain '#zy_start=plain'; do
+			printf '%s\n' "$v" > "$C/r36s-boot.txt"
+			is "$v: as without it" "$([ "$(start "$C")" = "$plainly" ] || echo differs)" "!differs"
+		done
+	fi
+
 	# a card that reads badly now and then, its files whole
 	card "$C" "$KEPT"
 	is "a kernel not read once: the slot, at the second try" "$(UNREAD=1 start "$C"; cat "$C/bootstate.txt")" \
@@ -194,7 +276,7 @@ for BOARD; do
 		"started kernel a" "root=${ROOT}2 " "zyperos.slot=a" "zyperos.once=1" "!wrote" "slot=b" "fell=-"
 	is "and the slot again at the next start" "$(start "$C")" "started kernel b" "root=${ROOT}4 " "zyperos.slot=b" "!did not start"
 	card "$C" "$KEPT"
-	echo junk > "$C/b/Image"
+	spoil "$C/b"
 	for UNREAD in 1 2; do
 		is "refused once and not read once (try $UNREAD): for this start only" "$(start "$C"; cat "$C/bootstate.txt")" \
 			"started kernel a" "zyperos.slot=a" "zyperos.once=1" "!wrote" "slot=b" "fell=-"
@@ -202,31 +284,34 @@ for BOARD; do
 	UNREAD=
 
 	card "$C" "slot=a trial=0 try=0 fell=- a=1.1.3 b=1.1.2"
-	echo junk > "$C/a/Image"
+	spoil "$C/a"
 	is "slot a does not start: slot b does" "$(start "$C"; cat "$C/bootstate.txt")" "started kernel b" "root=${ROOT}4 " "fell=a" "slot=b"
 	card "$C" "slot=a trial=0 try=0 fell=- a=1.1.3 b=1.1.2"
-	rm "$C/a/Image"
+	rm "$C/a/Image"*
 	is "slot a does not load: slot b, for this start" "$(start "$C"; cat "$C/bootstate.txt")" "started kernel b" "root=${ROOT}4 " "zyperos.slot=b" "zyperos.once=1" "!wrote" "fell=-" "slot=a"
 	card "$C" "slot=a trial=0 try=0 fell=b a=1.1.2 b=1.1.3"
-	is "a slot a fallback chose, not read: off, never the one that fell" "$(rm "$C/a/Image"; start "$C"; cat "$C/bootstate.txt")" \
+	is "a slot a fallback chose, not read: off, never the one that fell" "$(rm "$C/a/Image"*; start "$C"; cat "$C/bootstate.txt")" \
 		"slot a did not start (again)" "turned off" "!started" "!slot b" "!wrote" "slot=a" "fell=b"
 	card "$C" "slot=a trial=0 try=0 fell=- a=1.1.3 b=-"
-	rm "$C/a/Image"
+	rm "$C/a/Image"*
 	is "no system in the other slot: off, nothing written" "$(start "$C"; cat "$C/bootstate.txt")" "turned off" "!started" "!PROMPT" "!wrote" "slot=a"
 	card "$C" "$KEPT"
-	rm "$C/a/Image" "$C/b/Image"
+	rm "$C/a/Image"* "$C/b/Image"*
 	is "neither loads: off, nothing written" "$(start "$C"; cat "$C/bootstate.txt")" "slot b did not start (again)" "slot a did not start (other)" "turned off" "!started" "!PROMPT" "!wrote" "slot=b" "fell=-"
 	card "$C" "$NEW"
-	echo junk > "$C/a/Image"
-	echo junk > "$C/b/Image"
+	spoil "$C/a"
+	spoil "$C/b"
 	is "neither starts: off" "$(start "$C")" "slot b did not start (again)" "slot a did not start (other)" "turned off" "!started" "!PROMPT"
 	is "and off again at the next start, no slot after slot" "$(start "$C")" "slot a did not start (again)" "turned off" "!slot b" "!PROMPT"
 	# the third start of a trial, which goes back, on a card whose old system is gone too
 	card "$C" "slot=b trial=1 try=2 fell=- a=1.1.2 b=1.1.3"
-	rm "$C/a/Image"
+	rm "$C/a/Image"*
 	is "a trial's third start, the old system gone: off" "$(start "$C"; cat "$C/bootstate.txt")" "slot a did not start (again)" "turned off" "!started" "fell=b"
 	card "$C" "$KEPT"
-	rm "$C/a/Image" "$C/b/Image"
+	rm "$C/a/Image"* "$C/b/Image"*
+	case $BOARD in brick | smartpro | smartpros | rg35xxsp)
+		is "the PMIC does not answer: nothing written to it, no loop, it ends" "$(NOPMIC=1 start "$C")" "slot a did not start (other)" "PROMPT" "!turned off" "!PMIC"
+	esac
 	is "a U-Boot with no poweroff: no loop, it ends" "$(sed -i.bak 's/^setenv zy_off .*/setenv zy_off none-of-it/' "$T/boot.cmd"; start "$C")" "slot a did not start (other)" "PROMPT"
 done
 if [ $fails -gt 0 ]; then

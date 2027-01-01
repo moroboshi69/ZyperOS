@@ -50,7 +50,7 @@ void usblog_load(usblog *l, const char *text);
 void usblog_follow(usblog *l, const usb_power *p, long long now);
 
 /* The launcher's own word for the plug that is in: "asked: Computer",
- * "replug message", "Computer Connected: File Transfer". Nothing when no
+ * "replug message", "Computer Connected: Charge Only". Nothing when no
  * plug is in. */
 void usblog_note(usblog *l, const char *what);
 

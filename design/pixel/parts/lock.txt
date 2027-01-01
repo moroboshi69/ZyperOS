@@ -1,0 +1,7 @@
+# The lock of store/shut alone, for its swing: a row at a time, each
+# further out than the one over it
+.WWWW.
+.W..W.
+yyyyyy
+yysyyy
+YYYYYY

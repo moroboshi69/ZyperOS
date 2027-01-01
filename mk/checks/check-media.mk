@@ -2,9 +2,12 @@ CHECKS += check-media
 #| A game's Cover and Video page, what a device cannot show: where a cover came from as its
 #| record's line in the library database; Use as Cover and Put Back on a scratch card, the cover
 #| there was to `.media/.before` and the records with it, both ways, a copy that fails changing
-#| nothing; a cover of the player's own still Before after a second and a third source's, also once
+#| nothing; the game's own screenshots as its cover, the cover from before them kept however many are
+#| tried; a cover of the player's own still Before after a second and a third source's, also once
 #| one was made smaller, and one made smaller too late not put over the next; the power gone at each
-#| step of a change, and a cover that Put Back left between the two by it, none lost; a card full at each of those steps; a link or a
+#| step of a change, and a cover that Put Back left between the two by it, none lost; a card full at each of those steps;
+#| a cover of the player's own with no place left gone to Pictures/Covers, from a second
+#| card too, whole and once, with the power gone or the card full at each step; a link or a
 #| FIFO at a name a fetch writes to gone first, nothing written through it; a pick beside
 #| another thread's transaction on the library, which stays that thread's to end; a cover or a
 #| video a run fetched, put in place only while the name is free, a page a server answered with

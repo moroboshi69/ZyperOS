@@ -40,7 +40,12 @@
  * side, for a game or a place on the second card; and its outline crossed
  * out, for the card when it is out of its slot. And the keyboard's (11.5):
  * a hollow arrow up for shift, filled while the capitals are on, and a tag
- * pointing left with a cross in it for delete. */
+ * pointing left with a cross in it for delete. And Immich's (11.68): the
+ * cloud with an arrow up in it, for what goes to the server or waits to,
+ * crossed out for what cannot go now, and with a tick for what is there; a
+ * picture, a hill and the sun; and a key.
+ * And Share Games' two: a handheld, its screen filled, with an arrow out of
+ * its right side for Send, and one into its left side for Receive. */
 typedef enum {
 	UI_GLYPH_REPEAT, UI_GLYPH_REPEAT_ONE, UI_GLYPH_SHUFFLE,
 	UI_GLYPH_CHARGE, UI_GLYPH_TRANSFER, UI_GLYPH_TERMINAL,
@@ -62,7 +67,14 @@ typedef enum {
 	UI_GLYPH_NOTE, UI_GLYPH_PERSON, UI_GLYPH_LIST, UI_GLYPH_DISC,
 	/* ...and a plus, for New Playlist */
 	UI_GLYPH_PLUS,
+	/* A video's subtitles (11.93): a screen with two C's, as every player
+	 * marks them */
+	UI_GLYPH_CAPTIONS,
 	UI_GLYPH_SHIFT, UI_GLYPH_SHIFT_ON, UI_GLYPH_DELETE,
+	/* ...Immich's, and a picture and a key */
+	UI_GLYPH_CLOUD_UP, UI_GLYPH_CLOUD_OFF, UI_GLYPH_CLOUD_OK, UI_GLYPH_PICTURE, UI_GLYPH_KEY,
+	/* ...and Share Games' */
+	UI_GLYPH_SEND, UI_GLYPH_RECEIVE,
 	UI_GLYPH_COUNT
 } ui_glyph;
 void ui_glyph_draw(SDL_Renderer *r, ui_glyph g, int cx, int cy, int size,

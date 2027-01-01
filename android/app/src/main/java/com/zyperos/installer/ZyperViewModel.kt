@@ -9,6 +9,7 @@ import com.zyperos.installer.core.CoreException
 import com.zyperos.installer.core.HomeFile
 import com.zyperos.installer.core.ImageHead
 import com.zyperos.installer.core.ReleaseTag
+import com.zyperos.installer.core.StockTree
 import eu.depau.etchdroid.BuildConfig
 import eu.depau.etchdroid.R
 import eu.depau.etchdroid.massstorage.UsbMassStorageDeviceDescriptor
@@ -19,11 +20,13 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 
 /**
  * The installer's pages (Pages: the desktop installer's steps and rules) and what they ask the
@@ -46,6 +49,8 @@ class ZyperViewModel(app: Application) : AndroidViewModel(app) {
     private var imageJob: Job? = null
 
     init {
+        // What earlier writes left on the phone: a new home has chosen no image yet
+        viewModelScope.launch(Dispatchers.IO) { Preparer.clean(app) }
         findRelease()
         viewModelScope.launch(Dispatchers.IO) { SelfUpdate.look(app, data) }
     }
@@ -58,9 +63,64 @@ class ZyperViewModel(app: Application) : AndroidViewModel(app) {
 
     fun chooseDevice(id: String) = set { pages.setDevice(it, id) }
 
-    fun chooseAction(a: Action) = set { it.copy(action = a) }
+    fun chooseAction(a: Action) = set { it.copy(action = a, dark = false) }
+
+    /** Fix a dark screen: Update card, written with both start lines */
+    fun chooseDark() = set { it.copy(action = Action.UPDATE, dark = true) }
 
     fun chooseBoard(id: String) = set { it.copy(board = id) }
+
+    /** The stock card, in the reader chosen, read for its board (CardReaders.stock) */
+    fun readStockCard() {
+        val r = pages.selected(_state.value)
+        if (r?.reading == true) return
+        val d = r?.takeIf { it.allowed && !it.held }?.let { descriptors[it.key] }
+        if (d == null) return set { it.copy(stock = StockRead(error = Res(R.string.zy_card_gone))) }
+        readStock {
+            val (found, id) = CardReaders.stock(getApplication(), d, data)
+            pages.stockRead(_state.value, found, id)
+        }
+    }
+
+    /** The stock card's .dtb the player kept as a file */
+    fun useStockFile(uri: Uri) = readStock {
+        val resolver = getApplication<Application>().contentResolver
+        var name = ".dtb"
+        val found = try {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst() && !c.isNull(0)) name = c.getString(0) }
+            StockTree.inFile(resolver.openInputStream(uri)?.use(::readTree) ?: throw IOException(name), name, data.r36s.stock)
+        } catch (_: Exception) {
+            StockTree.Found(StockTree.Kind.UNREADABLE, emptyList(), name)
+        }
+        // The card read before, if one was, may still be in the reader
+        StockRead(found, inPlace = _state.value.stock?.inPlace)
+    }
+
+    /** A tree's bytes, and one over the most one is read of when there are more: no tree then */
+    private fun readTree(from: InputStream): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(1 shl 16)
+        while (out.size() <= StockTree.MAX_TREE) {
+            val k = from.read(buf)
+            if (k < 0) break
+            out.write(buf, 0, k)
+        }
+        return out.toByteArray()
+    }
+
+    private fun readStock(read: () -> StockRead) {
+        if (_state.value.stockReading || Writes.busy.value) return
+        set { it.copy(stockReading = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val stock = try {
+                read()
+            } catch (e: Exception) {
+                StockRead(error = CardReaders.why(e), inPlace = _state.value.stock?.inPlace)
+            }
+            set { pages.withStock(it, stock) }
+        }
+    }
 
     fun choosePanel(id: String) = set { it.copy(panel = id) }
 
@@ -103,12 +163,12 @@ class ZyperViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * A step shown: GitHub asked again for the release when it couldn't answer before, and the
      * card read again for the review, so it names the card in the reader now (a reader stays
-     * plugged in while its card is swapped)
+     * plugged in while its card is swapped), and on any step while it was the stock card
      */
     private fun arrive() {
         val s = _state.value
         if (s.step == Step.SOURCE && s.release == null && s.releaseError != null) findRelease()
-        if (s.step == Step.REVIEW) pages.selected(s)?.let { if (it.allowed && !it.reading) read(it.key) }
+        if (s.step == Step.REVIEW || pages.stockInPlace(s)) pages.selected(s)?.let { if (it.allowed && !it.reading) read(it.key) }
     }
 
     // ---- the card readers ---------------------------------------------------------------------
@@ -141,10 +201,22 @@ class ZyperViewModel(app: Application) : AndroidViewModel(app) {
         return listOf(d.vidpid, u.version, u.manufacturerName, u.productName, d.usbInterface?.id).joinToString("|")
     }
 
-    /** A reader chosen: Android is asked again for it if it said no before */
-    fun chooseCard(key: String) = set { s ->
-        val t = s.copy(cardKey = key, readers = s.readers.map { if (it.key == key && !it.allowed) it.copy(asked = false) else it })
-        pages.cardChanged(t)
+    /**
+     * A reader chosen: Android is asked again for it if it said no before. The stock card read in
+     * it stays refused (Pages.stockInPlace) while it is the card there: chosen by hand too, it is
+     * never the card written
+     */
+    fun chooseCard(key: String) {
+        val swapped = pages.stockInPlace(_state.value)
+        set { s ->
+            val t = s.copy(
+                cardKey = key,
+                readers = s.readers.map { if (it.key == key && !it.allowed) it.copy(asked = false) else it },
+            )
+            pages.cardChanged(t)
+        }
+        // The stock card may have been swapped since for the one to write
+        if (swapped) read(key)
     }
 
     /** Android was asked whether the app may use this reader */
@@ -153,7 +225,7 @@ class ZyperViewModel(app: Application) : AndroidViewModel(app) {
     /** The card in a reader the app may use, read: what is on it (CardReaders.read) */
     fun read(key: String) {
         val d = descriptors[key] ?: return
-        if (Writes.busy.get()) return
+        if (Writes.busy.value) return
         set { s -> s.copy(readers = s.readers.map { if (it.key == key) it.copy(reading = true, error = null) else it }) }
         viewModelScope.launch(Dispatchers.IO) {
             val (card, error) = try {
@@ -200,7 +272,7 @@ class ZyperViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * The player's image file, checked as the desktop's check_image does: ZyperOS's, and for
-     * which handheld. An .img.xz is copied into the app's cache first and read from there as a
+     * which handheld. An .img.xz is copied into the app's own folder first and read from there as a
      * download is; a plain .img is read where it is
      */
     fun useImage(uri: Uri) {
@@ -209,6 +281,7 @@ class ZyperViewModel(app: Application) : AndroidViewModel(app) {
         imageJob = viewModelScope.launch(Dispatchers.IO) {
             var name: String? = null
             var size = -1L
+            var copied: File? = null
             try {
                 app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
                     if (c.moveToFirst()) {
@@ -220,8 +293,13 @@ class ZyperViewModel(app: Application) : AndroidViewModel(app) {
                 set { it.copy(source = Source.FILE, image = null, imageError = null, imageChecking = n, imageDone = 0, imageTotal = size) }
                 val (ref, shown) = when {
                     n.endsWith(".img.xz", ignoreCase = true) -> {
-                        val file = File(Preparer.imagesDir(app), "picked.img.xz")
-                        copy(uri, file, size) { d, t ->
+                        // The one picked before goes first. Each has a name of its own: a pick that
+                        // is still stopping never touches the next one's copy
+                        Preparer.clean(app)
+                        val file = File(Preparer.imagesDir(app), "picked-${System.currentTimeMillis()}.img.xz")
+                        copied = file
+                        val input = app.contentResolver.openInputStream(uri) ?: throw IOException("The image file can't be opened")
+                        Preparer.copy(input, file, size) { d, t ->
                             ensureActive()
                             set { it.copy(imageDone = d, imageTotal = t) }
                         }
@@ -239,8 +317,11 @@ class ZyperViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             } catch (e: CancellationException) {
+                copied?.delete()
                 throw e
             } catch (e: Exception) {
+                copied?.delete()
+                ensureActive()
                 val why: Words = when (e) {
                     is NotAnImage -> Res(R.string.zy_err_not_an_image, e.message ?: "")
                     is NotZyperos -> Res(R.string.zy_image_not_zyperos, e.message ?: "")
@@ -248,26 +329,6 @@ class ZyperViewModel(app: Application) : AndroidViewModel(app) {
                     else -> Res(R.string.zy_err_other, e.message ?: e.javaClass.simpleName)
                 }
                 set { it.copy(image = null, imageChecking = null, imageError = why, source = Source.FILE) }
-            }
-        }
-    }
-
-    private fun copy(uri: Uri, dest: File, size: Long, progress: Bytes) {
-        val app = getApplication<Application>()
-        dest.parentFile?.mkdirs()
-        val input = app.contentResolver.openInputStream(uri) ?: throw IOException("The image file can't be opened")
-        input.use { i ->
-            FileOutputStream(dest).use { o ->
-                val buf = ByteArray(1 shl 20)
-                var done = 0L
-                while (true) {
-                    val k = i.read(buf)
-                    if (k < 0) break
-                    o.write(buf, 0, k)
-                    done += k
-                    progress(done, size)
-                }
-                o.fd.sync()
             }
         }
     }
@@ -295,7 +356,7 @@ class ZyperViewModel(app: Application) : AndroidViewModel(app) {
     // ---- the write ----------------------------------------------------------------------------
 
     /** A card is being written: no other image is made ready or handed to the writer meanwhile */
-    private fun busy(): Boolean = Writes.busy.get()
+    private fun busy(): Boolean = Writes.busy.value
 
     /**
      * The review's button: the image made ready for this card (the release's, downloaded against
@@ -318,21 +379,25 @@ class ZyperViewModel(app: Application) : AndroidViewModel(app) {
                 ensureActive()
                 _state.update { it.copy(work = it.work?.copy(stage = stage, done = done, total = total)) }
             }
+            // The file picked stays while the home offers it, for this try or a later one
+            val picked = setOfNotNull((s.image?.ref as? SourceRef.Xz)?.let { File(it.path) })
             try {
                 val prepared = if (s.source == Source.FILE) {
                     val img = s.image ?: throw IOException("No image file")
-                    Preparer.prepare(app, data, h, img.ref, img.name, plan.writes, plan.panel, plan.keepLines, home, progress)
+                    Preparer.room(app, picked)
+                    Preparer.prepare(app, data, h, img.ref, img.name, plan.writes, plan.panel, plan.keepLines, plan.ownLines, home, progress)
                 } else {
                     val release = s.release?.release ?: throw IOException("No release")
                     // A handheld another's image carries (the Brick Pro) is written with that image
                     val asset = release.imageFor(data.imageOf(h)) ?: throw NoImage(h.name)
                     val sum = Releases.sumFor(data, release, asset)
                     val file = File(Preparer.imagesDir(app), asset.name)
+                    Preparer.room(app, picked + file)
                     // One already here from an earlier try is used when it is still this image
                     val kept = file.isFile && file.length() == asset.size &&
                         Preparer.sha256(file) { d, t -> progress(Stage.CHECK, d, t) } == sum
                     if (!kept) Releases.download(asset, sum, file) { d, t -> progress(Stage.DOWNLOAD, d, t) }
-                    Preparer.prepare(app, data, h, SourceRef.Xz(file.path), asset.name.removeSuffix(".xz"), plan.writes, plan.panel, plan.keepLines, home, progress)
+                    Preparer.prepare(app, data, h, SourceRef.Xz(file.path), asset.name.removeSuffix(".xz"), plan.writes, plan.panel, plan.keepLines, plan.ownLines, home, progress)
                 }
                 set { it.copy(launch = prepared) }
             } catch (e: CancellationException) {
@@ -364,7 +429,17 @@ class ZyperViewModel(app: Application) : AndroidViewModel(app) {
      * The finished screen's button, here or after the writer's: Done is the next card, for the
      * same handheld; Back (a stop, a problem) is the review again, every choice as it was
      */
-    fun finishedBack(ok: Boolean) = set { s ->
+    fun finishedBack(ok: Boolean) {
+        finished(ok)
+        // The card as the write left it, or another put in meanwhile: it is read before the next
+        // try, once the writer, stopped a moment ago, has let go of the reader
+        if (!ok) viewModelScope.launch {
+            Writes.busy.first { !it }
+            _state.value.cardKey?.let(::read)
+        }
+    }
+
+    private fun finished(ok: Boolean) = set { s ->
         if (ok) {
             s.copy(
                 screen = Screen.MAIN, finished = null, work = null, cardKey = null, action = null,
@@ -403,11 +478,5 @@ class ZyperViewModel(app: Application) : AndroidViewModel(app) {
         else Res(R.string.zy_err_no_image, e.message ?: "")
         // GitHub's answer not what a release is; the file picked no longer readable
         else -> Res(R.string.zy_err_other, e.message ?: e.javaClass.simpleName)
-    }
-
-    /** What earlier writes left in the cache (Preparer.clean: nothing while a write goes on) */
-    fun clean() {
-        val app = getApplication<Application>()
-        viewModelScope.launch(Dispatchers.IO) { Preparer.clean(app) }
     }
 }

@@ -42,6 +42,8 @@ Then:
     cardslot gone, "No games yet";
   - a start with the card out: no Game Boy Color on the home, the GBA shelf
     without the second card's games, no question;
+  - Play Time opened while the card is checked, and while its games are read:
+    the top bar's mark of the card, gone once that is over with the page open;
   - a start with the card in: "Second card ready: 3 games joined", asked no
     more; with the place left on the Game Boy Color (the second card's own
     shelf, not on the home until its games join), the home goes there as
@@ -89,6 +91,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import deskwalk as dw  # noqa: E402
 import fakediatom  # noqa: E402
+
+import scratch
 
 ASK = 'A second card is in TF2'
 # The line for a card put in while the handheld runs, its first line as the
@@ -171,6 +175,30 @@ def shelf_games(w):
     return seen
 
 
+def marks_in(wide, high, rows):
+    """The first column of the top bar's marks in a picture, the row at its right
+    (src/topbar.h's TOPBAR_TOP, 30 units high on a canvas of 1024 by 768), or the
+    picture's width with no mark up: a mark more moves it to the left. The row
+    ends at STATUS_RIGHT. What else can stand at this height ends before it and is
+    no mark: the menu's "again for Quick Settings" as it fades, a toast"""
+    band = rows[49 * high // 768:79 * high // 768]
+    at = None
+    for x in range(960 * wide // 1024 + 2, wide // 2, -1):
+        lit = [sum(row[x]) // 3 for row in band]
+        if max(lit) - min(lit) > 12:
+            at = x
+        elif (at or 960 * wide // 1024) - x > 32 * wide // 1024:
+            break
+    return at or wide
+
+
+def marks_at(w, shot, pixels):
+    """marks_in the panel as it is now"""
+    if not dw.ask(w.sock, f'shot {shot}').get('ok'):
+        raise OSError('no picture of the panel')
+    return marks_in(*pixels(shot))
+
+
 def played(card):
     """The play sessions written for this card's games (src/stats.h)"""
     out = []
@@ -192,7 +220,7 @@ def main():
     desk = module('desk', ROOT / 'tools/desk')
     rs = module('readme_shots', ROOT / 'tools/readme-shots.py')
     storage = module('storage_walk', ROOT / 'tools/storage-walk-check.py')
-    tmp = Path(tempfile.mkdtemp(prefix='zyperos-card2-'))
+    tmp = Path(scratch.folder('zyperos-card2-'))
     starts, fifos = [], []
 
     def start(device, name, other=None):
@@ -359,18 +387,23 @@ def main():
         s.stop()
         away.rename(c2 / 'roms/gba' / MINE[0])
         dw.write_whole(state, mounted(SERIAL).replace('seq 1', 'seq 8'))
+        two_games = keep.stat().st_ino
         s = start('r36s', 'keep-power')
         w = s.walk
         check(w.up() and dw.until(lambda: 'card2: 2 games kept from the last start' in log(), 10) and
               dw.until(lambda: 'card2: the kept listing checked, 3 games on the shelves' in log(), 10),
               'after a power-off, another count of cardslot\'s: the same card, its listing used, '
               'and a game put on it meanwhile joined')
+        # The shelves are ready before the writer replaces the file.
+        # stop() kills the launcher, so first observe the atomic rename.
+        check(dw.until(lambda: keep.stat().st_ino != two_games, 10), 'the three games kept for the next start')
         s.stop()
         print('the card out, back and mended, its games as they were: nothing written again:')
         dw.write_whole(state, mounted(SERIAL).replace('seq 1', 'seq 9'))
         s = start('r36s', 'keep-equal')
         w = s.walk
-        check(w.up() and dw.until(lambda: 'card2: the kept listing checked, 3 games' in log(), 10), 'the card ready')
+        check(w.up() and dw.until(lambda: 'card2: the kept listing checked, 3 games' in log(), 10) and
+              'card2: 3 games kept from the last start' in log(), 'the card ready with the three games kept')
         written = keep.stat().st_mtime_ns
         dw.write_whole(state, 'seq 10\nstate absent\nslot TF2\ndisk mmcblk1\n')
         check(drawn(w, 'Second card out') and keep.exists(), 'the card out: its listing stays for a start with it in')
@@ -412,6 +445,37 @@ def main():
         env.pop('ZYPEROS_CARD2_READ_GATE', None)
         game.write_bytes(b'\0' * 4096)
         env.pop('ZYPEROS_CARD2_KEEP', None)
+
+        print('the top bar\'s mark of the card, with Play Time open:')
+        # The mark says what is done with the card now, on every page that has
+        # the top bar: one opened while the card is checked, or its games read,
+        # shows it, and without it once that is over. Play Time asks nothing
+        # about the card itself; MENU does, for its Storage row
+        env['ZYPEROS_CARD2_READ_GATE'] = str(gate)
+        dw.write_whole(state, 'seq 1\nstate absent\nslot TF2\ndisk mmcblk1\n')
+        s = start('r36s', 'mark')
+        w = s.walk
+        shot = tmp / 'mark.png'
+        pixels = module('loadstate_check', ROOT / 'tools/loadstate-check.py').png_pixels
+        page = lambda: (w.step('menu', 'Games') and w.to('down', 'Play Time', 'Games', most=24) and
+                        w.step('a', 'Play Time'))
+        home = lambda: w.step('b', 'Games') and w.step('b', 'systems')
+        there = lambda: marks_at(w, shot, pixels) < rest - 8
+        gone = lambda: abs(marks_at(w, shot, pixels) - rest) < 3
+        check(w.up('systems') and page(), 'the home with no card in, MENU > Games > Play Time')
+        rest = marks_at(w, shot, pixels)
+        check(home(), 'B, B: the home')
+        dw.write_whole(state, mounted(SERIAL).replace('seq 1', 'seq 2').replace('state mounted', 'state checking'))
+        check(dw.until(there, 10) and page() and dw.until(there, 10), 'the card being checked: its mark, on Play Time too')
+        dw.write_whole(state, mounted(SERIAL).replace('seq 1', 'seq 3'))
+        check(dw.until(gone, 10), 'checked and mounted: the mark goes, Play Time still open')
+        check(home() and dw.until(lambda: 'read waiting for the walk' in log(), 10) and page() and
+              dw.until(there, 10), 'the home, its games being read, Play Time: the mark')
+        check(dw.until(release_read, 10) and dw.until(gone, 10) and 'games read in' not in log(),
+              'read: the mark goes, Play Time still open')
+        check(home() and dw.until(lambda: 'card2: 3 games read in' in log(), 10), 'B, B: its games come in')
+        s.stop()
+        env.pop('ZYPEROS_CARD2_READ_GATE', None)
 
         print('a start with the card in, the place left on its own shelf:')
         # The power-off left the home on the Game Boy Color, a shelf the
@@ -637,7 +701,9 @@ def main():
         dw.write_whole(state, 'seq 1\nstate absent\nslot TF2\ndisk mmcblk1\n')
         s = start('r36s', 'alone-out', alone)
         w = s.walk
-        check(w.up() and drawn(w, none_yet), f'the card taken out while it was off: "{none_yet}"')
+        def blank_home(w):
+            return dw.until(lambda: w.at('systems'), 10) and home_has(w, 'MP4') and home_has(w, 'ADD')
+        check(w.up() and blank_home(w), 'the card taken out while it was off: MP4 and Add your games')
         check('games kept' not in log() and reading not in w.drawn(), 'and none of its shelves')
         s.stop()
         dw.write_whole(state, mounted('6666-EEEE'))
@@ -646,7 +712,7 @@ def main():
         check(w.up() and dw.until(lambda: w.at(ASK), 20) and 'games kept' not in log() and none_yet not in w.drawn(),
               'another card: nothing kept of the last one used, the question')
         w.press('b')
-        check(drawn(w, none_yet), f'B, Not Now: "{none_yet}"')
+        check(blank_home(w), 'B, Not Now: MP4 and Add your games')
         s.stop()
         dw.write_whole(state, mounted(SERIAL))
         with open(bare / 'ZyperOS/systems.cfg', 'a') as f:
@@ -690,7 +756,7 @@ def main():
         dw.write_whole(state, checking)
         s = start('r36s', 'alone-dead', alone)
         w = s.walk
-        check(w.up() and drawn(w, none_yet) and looking not in w.drawn(), f'nothing is coming: "{none_yet}"')
+        check(w.up() and blank_home(w) and looking not in w.drawn(), 'nothing is coming: MP4 and Add your games')
         s.stop()
         dw.write_whole(state, mounted(SERIAL))
 

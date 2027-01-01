@@ -45,7 +45,20 @@ the mounted card a folder (ZYPEROS_CARD2) as ROCKNIX leaves one. Then:
   - as the R36S again, on a system with no cardslot (an older system under
     a newer ZyperOS folder: no "cardslot" in /etc/zyperos/system's has line,
     ZYPEROS_SYSTEM_FILE here), the same card in: the same, nothing of a
-    second card. Until then the system file says "has cardslot".
+    second card. Until then the system file says "has cardslot";
+  - the card holds three apps from the start, with the store's own folders
+    and the names that are no app beside them, and no image above starts
+    apps: the Pixel 2's list has no Apps row. Then as the Pixel 2 on an
+    image that does ("has cardslot apps"): Apps is a row of the card, "3
+    apps" under the list; A opens its page, the apps largest first by what
+    Remove App gives back and Other Files last (the shared runtime); X
+    puts them in another order and the cursor goes with its app; A on an
+    app asks Remove App's question on Cancel, and Cancel keeps the card
+    as it was; Remove takes the app's folder and nothing else (the card
+    folder it named, what a link in its saves points at, the link named as
+    an app and the name of 200 letters stay), says what it gave back, and
+    the page goes on without it, "2 apps", the cursor on the app after it;
+    B is the card again, on Apps, and the shelf behind was read again.
 Every wait is for an event, never a time or a count of frames
 (tools/deskwalk.py): the screen and the row desk's `state` says, a string
 drawn, a line on the FIFO, a line of the launcher's log.
@@ -60,6 +73,7 @@ import os
 import re
 import select
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -159,6 +173,33 @@ def drawn(w, text):
     return dw.until(lambda: any(text in d for d in w.drawn()), 15)
 
 
+def tree(base):
+    """Everything of the card that is an app's or the player's own"""
+    return sorted(str(p.relative_to(base)) for d in ('Apps', 'Books', 'Music') for p in (base / d).rglob('*'))
+
+
+def card_apps(card, shelf):
+    """Three apps on the card, made as check-apps-shelf makes them
+    (tools/apps-shelf-check.py), each with saves of a size of its own; the
+    store's folders, a shared runtime of 2 MB, and names that are no app"""
+    for aid, kb in (('page-turner', 300), ('block-drop', 100), ('dice-tray', 20)):
+        data = shelf.app(card, aid) / 'data'
+        data.mkdir()
+        (data / 'save.bin').write_bytes(b'x' * (kb * 1024))
+    apps = card / 'Apps'
+    (card / 'Books').mkdir()
+    (card / 'Books/novel.txt').write_text('the player\'s own')
+    (apps / 'block-drop/data/last-book').symlink_to('../../../Books/novel.txt')
+    (apps / 'block-drop/data/shelf').symlink_to('../../../Books', target_is_directory=True)
+    (apps / '.store').mkdir()
+    (apps / '.store/list.txt').write_bytes(b'l' * 4096)
+    (apps / '.runtimes/lua').mkdir(parents=True)
+    (apps / '.runtimes/lua/liblua.so').write_bytes(b'r' * (2 * 1024 * 1024))
+    (apps / ('a' * 200)).mkdir()
+    (apps / ('a' * 200) / 'app.zyper').touch()
+    (apps / 'link-app').symlink_to('dice-tray', target_is_directory=True)
+
+
 def answered(w, state, was):
     """The launcher's log saying a repair's answer once more than the `was`
     before it, with the statuses of cardslot's `state`: a line each time. A
@@ -171,6 +212,24 @@ def answered(w, state, was):
         return True
     return dw.until(lambda: w.text().count(REPAIRED) > was) and \
         w.text().split(REPAIRED)[-1].startswith(f'status {got[1]}, left {got[2]})')
+
+
+def read_only_here():
+    """A folder of a filesystem mounted read-only on this computer that its own
+    mode leaves open to this check, as tools/card2-check.c finds one: / on a
+    Mac, one of the kernel's own mounts on Linux; None for none"""
+    if sys.platform == 'darwin':
+        return '/' if os.statvfs('/').f_flag & os.ST_RDONLY else None
+    for line in Path('/proc/self/mounts').read_text().splitlines():
+        at = line.split()[1]
+        try:
+            st = os.stat(at)
+            if stat.S_ISDIR(st.st_mode) and os.statvfs(at).f_flag & os.ST_RDONLY and \
+               st.st_mode & (stat.S_IWUSR if st.st_uid == os.geteuid() else stat.S_IWOTH):
+                return at
+        except OSError:
+            pass
+    return None
 
 
 def storage_row(w):
@@ -201,6 +260,7 @@ def main():
         hold = tmp / 'hold-the-walk'
         rs.demo_card(card, None, {'artwork': {}})
         desk.card_sounds(card)
+        card_apps(card, module('apps_shelf', ROOT / 'tools/apps-shelf-check.py'))
         (c2 / 'roms/gba').mkdir(parents=True)
         for g in ('Lumen Drift (USA).gba', 'Moss Garden (World).gba'):
             (c2 / 'roms/gba' / g).write_bytes(b'\0' * 65536)
@@ -209,8 +269,9 @@ def main():
         env = desk.card_env(card, None)
         system = tmp / 'system-cardslot'
         system.write_text('has cardslot\n')
+        # No zyapp is asked for an app's files: each app has them
         env.update(ZYPEROS_CARDSLOT_STATE=str(state), ZYPEROS_CARDSLOT_CTL=str(fifo.path), ZYPEROS_CARD2=str(c2),
-                   ZYPEROS_SYSTEM_FILE=str(system), ZYPEROS_STORAGE_HOLD=str(hold))
+                   ZYPEROS_SYSTEM_FILE=str(system), ZYPEROS_ZYAPP=str(tmp / 'no-zyapp'), ZYPEROS_STORAGE_HOLD=str(hold))
         subprocess.run([str(binary), '--set', 'tour.done=1'], env=env, check=True, stdout=subprocess.DEVNULL)
 
         print('as the r36s, a second card in:')
@@ -291,6 +352,19 @@ def main():
         check(dw.until(lambda: w.at('Second Card') and w.state().get('focus') not in ('Repair', 'Repairing...')),
               'the message gone')
         check(not w.to('down', 'Repair', 'Second Card', most=12), 'and no Repair row: the card is sound')
+
+        # Only the state file's mount is the read-only one: the card's files
+        # stay the walk's own
+        closed = read_only_here()
+        if closed:
+            print('a card that read well, made read-only by the kernel since: Repair again:')
+            dw.write_whole(state, mounted(112, closed))
+            check(dw.until(lambda: 'storage: the second card is read-only' in w.text(), 20), 'the log says so')
+            check(dw.until(lambda: w.to('down', 'Repair', 'Second Card'), 20), 'down to Repair')
+            dw.write_whole(state, mounted(113, c2))
+            check(dw.until(lambda: not w.to('down', 'Repair', 'Second Card', most=12), 20), 'written again: no Repair row')
+        else:
+            print('skipped: a card the kernel made read-only, no filesystem of this computer is read-only')
 
         print('a card whose mount the kernel refused, its exFAT known: Repair at its foot:')
 
@@ -390,6 +464,10 @@ def main():
         w.press('l1')
         check(w.at('Storage'), 'L1 and R1 turn nothing: no tab')
         check('System Card' not in w.drawn() and 'Second Card' not in w.drawn(), 'and no card\'s name')
+        check(dw.until(lambda: w.state().get('focus'), 60), 'the card measured, its rows there')
+        rows = w.rows(40)
+        check('Apps' not in rows and 'scan: Apps' not in w.text(),
+              f'an image that starts no apps: no Apps row, whatever the card holds ({rows})')
         s.stop()
 
         print('as the r36s on a system with no cardslot, the same card in:')
@@ -409,6 +487,52 @@ def main():
         check('System Card' not in w.drawn() and 'Second Card' not in w.drawn() and
               not any('TF2' in d for d in w.drawn()), 'and no card\'s name, no "No card in TF2"')
         s.stop()
+
+        print('as the pixel2 on an image that starts apps, three apps on the card:')
+        with_apps = tmp / 'system-apps'
+        with_apps.write_text('has cardslot apps\n')
+        env['ZYPEROS_SYSTEM_FILE'] = str(with_apps)
+        s = start('pixel2', 'pixel2-apps')
+        w = s.walk
+        check(w.up('systems') and storage_row(w) and w.step('a', 'Storage'), 'MENU > System > Storage')
+        check(dw.until(lambda: w.state().get('focus'), 60), 'the card measured, its rows there')
+        check(w.to('down', 'Apps', 'Storage', most=40), 'down to Apps, a row of the card')
+        check(drawn(w, '3 apps'), 'under the list, "3 apps"')
+        check(w.step('a', 'Apps', 'Page Turner'), 'A: its page, on its largest app')
+        rows = w.rows()
+        check(rows == ['Page Turner', 'Block Drop', 'Dice Tray', 'Other Files'],
+              f'the apps largest first, then Other Files: never the link, the long name, a dot folder ({rows})')
+        check(w.to('down', 'Dice Tray', 'Apps') and w.state().get('cursor') == 2, 'down to the third app, Dice Tray')
+        check(w.step('y', 'Apps', 'Dice Tray', lambda: w.state().get('cursor') == 1),
+              f'Y, A to Z: the cursor goes with its app ({w.state().get("cursor")}, {w.state().get("focus")})')
+        w.press('y')            # Last Played, and two answers so the loop has acted on it (Walk.rows)
+        w.state()
+        w.state()
+        check(w.step('y', 'Apps', 'Dice Tray', lambda: w.state().get('cursor') == 2),
+              f'Y twice, by size again: still on it ({w.state().get("cursor")}, {w.state().get("focus")})')
+        check(w.to('up', 'Block Drop', 'Apps'), 'up to Block Drop')
+        before = tree(card)
+        check(w.step('a', 'Remove App', 'Cancel'), 'A: Remove App\'s question, on Cancel')
+        check(w.step('a', 'Apps', 'Block Drop') and tree(card) == before, 'Cancel: the card is as it was')
+        ok = w.step('a', 'Remove App', 'Cancel') and w.step('right', 'Remove App', 'Remove')
+        w.press('a')
+        check(ok and dw.until(lambda: not (card / 'Apps/block-drop').exists()),
+              'A, Remove, A: the app\'s folder is gone, its saves with it')
+        lost = [p for p in before if p not in tree(card) and not p.startswith('Apps/block-drop')]
+        check(not lost and (card / 'Books/novel.txt').read_text() == 'the player\'s own' and
+              (card / 'Apps/link-app').is_symlink() and (card / 'Apps' / ('a' * 200) / 'app.zyper').exists(),
+              f'and nothing else: the card folder, what its saves linked to, the link and the long name stay ({lost[:4]})')
+        gave = re.search(r'apps: removed block-drop, (\d+) bytes', w.text())
+        check(gave is not None and int(gave.group(1)) >= 100 * 1024, 'the log says what it gave back')
+        check(dw.until(lambda: any(d.startswith('Removed.') for d in w.drawn()), 15), 'the message says so')
+        check(dw.until(lambda: w.at('Apps', 'Dice Tray')), 'the message gone, the page again, on the app after it')
+        check(drawn(w, '2 apps'), 'and its count "2 apps"')
+        rows = w.rows()
+        check(sorted(rows) == ['Dice Tray', 'Other Files', 'Page Turner'], f'the list goes on without it ({rows})')
+        scans = re.findall(r'scan: Apps\s+(\d+) app', w.text())
+        check(scans[-1:] == ['2'], f'the Apps shelf behind was read again ({scans})')
+        check(w.step('b', 'Storage', 'Apps'), 'B: the card again, on Apps')
+        s.stop()
     finally:
         for s in starts:
             s.stop()
@@ -421,8 +545,9 @@ def main():
         return 1
     print('ok: a tab for each card on the R36S, Use for Games turned both ways, Eject waiting for '
           'cardslot\'s answer (ejected, and refused busy), Repair asked first and waiting for cardslot and the '
-          'card read again (refused busy, something left, nothing left), the card out, and no tab on a handheld '
-          'with one slot or on a system with no cardslot')
+          'card read again (refused busy, something left, nothing left), the card out, no tab on a handheld '
+          'with one slot or on a system with no cardslot, and Apps a row with its page and Remove App only '
+          'where the image starts apps')
     return 0
 
 

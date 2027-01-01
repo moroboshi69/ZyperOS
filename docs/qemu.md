@@ -105,6 +105,27 @@ along a lower row every four frames, and plays a tone while A is held. A
 screenshot after a press shows the press reached the game; two screenshots a
 second apart show it runs.
 
+### Two VMs on one network
+
+What two handhelds do with one another on one Wi-Fi (Share Games, Sync's
+pairing) runs on two VMs with no handheld:
+
+```sh
+tools/qemu-run.sh start -n one --lan home
+tools/qemu-run.sh start -n two --lan home
+tools/qemu-run.sh info -n one            # lan  home: 10.77.G.2
+```
+
+Each VM gets a second network card, and the two VMs started with one LAN's
+name reach one another there and nothing else does: the first is
+`10.77.G.2`, the second `10.77.G.3`, the same at every start. The first
+card stays what it was (SSH and the web port from this Mac, and the way
+out), so the VM has two networks, as a handheld on Wi-Fi with a cable in
+has. Frames go as datagrams on the Mac's loopback: 100 MB between two VMs
+came whole at about 67 MB a second (2026-12-22). A LAN holds two VMs. The
+VM still has no Wi-Fi adapter and no USB, so a handheld's own network and
+the USB-C cable between two handhelds need the handhelds.
+
 Other games: `qemu-run.sh roms -n mine DIR` copies `DIR/NES/`, `DIR/SNES/`
 and the rest into the card's `Roms/` and restarts the launcher.
 
@@ -152,6 +173,36 @@ either way, but for a charger's start (below).
 buttons (below); `--sound` plays the VM's sound on the Mac. Headless, the
 display is still there for `shot`, `dump` (what QEMU shows, even with the
 screen off) and the simulator.
+
+### On Linux
+
+`start`, `ssh`, `shot` and `stop` are written for Linux too, for a machine
+that tries an app in the VM with nobody at it (the app catalog's start
+test). It has not been run on one yet: `make check-qemu-image` holds the
+command line it gives QEMU there, and no more.
+
+```sh
+sudo apt install qemu-system-arm qemu-utils netcat-openbsd openssh-client python3
+tools/qemu-run.sh fetch
+tools/qemu-run.sh start -n try
+tools/qemu-run.sh shot -n try shot.png
+tools/qemu-run.sh stop -n try
+```
+
+- The VMs are in `$XDG_CACHE_HOME/zyperos-qemu`, `~/.cache/zyperos-qemu`
+  with none, or where `$ZYPEROS_QEMU_HOME` says.
+- The CPU is the computer's own, through KVM, on an aarch64 Linux whose
+  `/dev/kvm` you may open. Everywhere else it is QEMU's own (TCG): on
+  x86_64 always, since no hypervisor there runs an aarch64 guest, and on a
+  hosted aarch64 runner that gives no `/dev/kvm`. `start` says which, and
+  on TCG waits 900 s for ZyperOS as `--uboot` does. Expect `--uboot`'s
+  column above or slower, so a test that measures time in the VM gives TCG
+  its own limits.
+- `shot` writes its PNG with `tools/qemu/ppm-png.py`, where there is no
+  `sips`.
+- `--window`, `--sound` and `--charger` with `--uboot` are the Mac's. The
+  rest (`input`, `open`, `deploy`, `roms`, `dump`, `list`, `prune`) uses
+  nothing of the Mac's, and has not been tried on Linux either.
 
 ## The Pixel 2's parts
 

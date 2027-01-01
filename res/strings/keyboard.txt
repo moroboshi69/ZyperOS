@@ -15,6 +15,7 @@ ja = OK
 it = OK
 vi = OK
 ko = OK
+ru = OK
 
 [keyboard.cursor]
 note = The line under the keyboard: L1/R1 move the cursor
@@ -28,6 +29,7 @@ ja = カーソル
 it = Cursore
 vi = Con trỏ
 ko = 커서
+ru = Курсор
 
 [keyboard.cancel]
 note = The line under the keyboard: MENU closes it without the text
@@ -41,3 +43,32 @@ ja = キャンセル
 it = Annulla
 vi = Hủy
 ko = 취소
+ru = Отмена
+
+[keyboard.show]
+note = The line under the keyboard on a password's field: SELECT shows what is typed, which is dots. An action, one short word. tight: it shares one line with Cursor and Cancel
+en = Show
+zh-Hans = 显示
+es = Mostrar
+pt-BR = Mostrar
+fr = Afficher
+de = Anzeigen
+ja = 表示
+it = Mostra
+vi = Hiện
+ko = 표시
+ru = Показать
+
+[keyboard.hide]
+note = The same hint while the password shows: SELECT makes it dots again. An action, one short word. tight
+en = Hide
+zh-Hans = 隐藏
+es = Ocultar
+pt-BR = Ocultar
+fr = Masquer
+de = Verbergen
+ja = 隠す
+it = Nascondi
+vi = Ẩn
+ko = 숨기기
+ru = Скрыть

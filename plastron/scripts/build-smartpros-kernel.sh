@@ -43,7 +43,16 @@ BSP_SHA256=237af614d0556a820ec7b9fc0e52414644155c922f3d26054b2d16ba5208463f
 KDIR=${KERNEL_DIR:-/work/$DEV-kernel}
 SRC=${KERNEL_SRC:-$KDIR/linux}
 OUT=${KERNEL_OUT:-$KDIR/out}
-export KBUILD_BUILD_VERSION=${KBUILD_BUILD_VERSION:-1}
+# What it states about apps (board/$DEV/linux/apps-level), as a word of its
+# version text: "#1 zyapps=1 SMP ...". Not in the release, which the modules
+# carry; no file, no word
+APPS_LEVEL=
+f=/src/buildroot/board/$DEV/linux/apps-level
+if [ -f "$f" ]; then
+	APPS_LEVEL=$(sed '/^#/d' "$f")
+	echo "$APPS_LEVEL" | grep -qxE '[1-9][0-9]{0,3}' || { echo "$(basename "$0"): $f has no number from 1 to 9999" >&2; exit 1; }
+fi
+export KBUILD_BUILD_VERSION="${KBUILD_BUILD_VERSION:-1}${APPS_LEVEL:+ zyapps=$APPS_LEVEL}"
 export KBUILD_BUILD_TIMESTAMP=${KBUILD_BUILD_TIMESTAMP:-Wed Oct 14 00:00:00 UTC 2026}
 export KBUILD_BUILD_USER=${KBUILD_BUILD_USER:-plastron}
 export KBUILD_BUILD_HOST=${KBUILD_BUILD_HOST:-plastron}
@@ -54,7 +63,16 @@ IMAGES=$KDIR/images
 # One kernel build in a folder at a time (scripts/lock.sh)
 . /src/scripts/lock.sh
 plastron_lock "$KDIR"
+# The sum of what it is built from, taken before the first file is read and
+# written beside the finished kernel, for the image build to compare
+# (scripts/kernel-inputs.sh)
+. /src/scripts/kernel-inputs.sh
+INPUTS=$(kernel_inputs_sum "$(flavor_of_device "$DEV")")
+rm -f "$IMAGES/inputs.sum"
 mkdir -p /work/dl "$IMAGES"
+# An earlier build's kernel goes before anything can stop this one: an image
+# would take it for this one's
+rm -f "$IMAGES/Image" "$IMAGES/config"
 
 fetch() {
 	[ -f "/work/dl/$1" ] || wget -q -O "/work/dl/$1" "$2"
@@ -93,6 +111,13 @@ k() {
 		LICHEE_KERN_DIR=./ LOCALVERSION= -j"$(nproc)" "$@"
 }
 k ${DEV}_defconfig
+# The level it states about apps, where it states one, is kept by the config it
+# was made with (board/zyperos/apps-level.needs), or nothing is built. That
+# config stays beside the kernel, for the image's own look (board/brick/
+# post-image.sh)
+f=/src/buildroot/board/$DEV/linux/apps-level
+[ ! -f "$f" ] || sh /src/scripts/apps-level.sh "$f" "$OUT/.config" > /dev/null || exit 1
+cp "$OUT/.config" "$IMAGES/config"
 k Image modules
 
 cp "$OUT/arch/arm64/boot/Image" "$IMAGES/"
@@ -129,4 +154,7 @@ done
 if [ "$DEV" = smartpros ]; then
 	python3 -I /src/scripts/smartpros-motor-check.py --dtb "$IMAGES/$DEV.dtb" --dtc "$OUT/scripts/dtc/dtc"
 fi
+[ -z "$APPS_LEVEL" ] || strings "$IMAGES/Image" | grep "^Linux version" | grep -q " zyapps=$APPS_LEVEL " ||
+	{ echo "$(basename "$0"): the kernel does not state zyapps=$APPS_LEVEL" >&2; exit 1; }
 strings "$IMAGES/Image" | grep -m1 "^Linux version"
+echo "$INPUTS" > "$IMAGES/inputs.sum"

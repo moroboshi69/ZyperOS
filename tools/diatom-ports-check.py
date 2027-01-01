@@ -18,9 +18,15 @@ adjacent string literals, and checks what ends up in each binary:
                 its ceiling 0 / 456 MHz / 420 MHz, its floor 648 MHz, no DDR
                 ceiling file (the H700 has no DMC), and cpu-thermal; the H616
                 codec's "DAC Playback Volume", its DAC switch and
-                line-out/speaker route, and no sunxi gamma table (this board's
-                /dev/disp is not a kernel node, so panelgamma_sunxi_apply has
-                nothing to apply)
+                line-out route and never its "Speaker Switch" (the system's
+                jackswitch owns the speaker's pin: a write of on at a game's
+                start turned the speaker back on over headphones), and no
+                sunxi gamma table (this board's /dev/disp is not a kernel
+                node, so panelgamma_sunxi_apply has nothing to apply)
+
+And whether each port reads the headphone jack's switch (RK_JACK, as the
+compiler leaves it in jack_open): the Pixel 2's and the SP's do, the R36S's
+does not (its line reads the same with headphones in and out).
 
 The Pixel 2's and the R36S's strings are pinned to what they wrote before the
 device hooks existed (RK_GPU_*, HUD_ZONE_*), so a hook that moved them fails
@@ -29,6 +35,7 @@ fails too. The steps themselves are the port's device's OPPs
 (src/device/rg35xxsp_gpu.h); which steps a level should take on the H700 is
 not measured on the unit yet.
 """
+import re
 import shlex
 import subprocess
 import sys
@@ -40,7 +47,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # maxima are its max_freq at FULL, MEDIUM and LIGHT, `floor` its min_freq at
 # Fast Forward's hold, `dmc` whether a DDR ceiling file is written, and the
 # zones are On-Screen Stats' thermal zones (the other board's named so they
-# cannot linger).
+# cannot linger). `route` is the codec controls the port writes as its sound
+# starts and `not_route` the ones it must leave to their owner; `jack` is
+# whether it reads the headphone jack's switch.
 PORTS = {
     "pixel2": {
         "node": "ff400000.gpu",
@@ -52,6 +61,8 @@ PORTS = {
         "gain": "Master Playback Volume",
         "not_gain": "DAC Playback Volume",
         "route": (),
+        "not_route": (),
+        "jack": True,
         "headroom": "0.7943",
         "sunxi": False,
     },
@@ -65,6 +76,8 @@ PORTS = {
         "gain": "Master Playback Volume",
         "not_gain": "DAC Playback Volume",
         "route": (),
+        "not_route": (),
+        "jack": False,
         "headroom": "0.7943",
         "sunxi": False,
     },
@@ -78,7 +91,9 @@ PORTS = {
         "gain": "DAC Playback Volume",
         "not_gain": "Master Playback Volume",
         "route": ("DAC Playback Switch", "Line Out Playback Volume",
-                  "Line Out Playback Switch", "Speaker Switch"),
+                  "Line Out Playback Switch"),
+        "not_route": ("Speaker Switch",),
+        "jack": True,
         "headroom": "0.7943",
         "sunxi": False,
     },
@@ -161,6 +176,17 @@ def check(cc, cflags, port, want):
         fails.append("%s: writes %s, another board's codec control" % (port, want["not_gain"]))
     for lit in want["route"]:
         need(lit, "codec's routing control")
+    for lit in want["not_route"]:
+        if lit in lits:
+            fails.append("%s: writes %s, which the system's jackswitch owns" % (port, lit))
+    # RK_JACK as the compiler leaves it in jack_open's first line, "if
+    # (!RK_JACK) return;": 1 reads the codec's switch, 0 never opens it
+    jack = re.search(r"static void jack_open\(void\)\s*\{\s*if \(!(\w+)\) return;", run.stdout)
+    if not jack or jack.group(1) not in ("0", "1"):
+        fails.append("%s: jack_open does not start with its RK_JACK test" % port)
+    elif (jack.group(1) == "1") != want["jack"]:
+        fails.append("%s: %s the headphone jack's switch" %
+                     (port, "does not read" if want["jack"] else "reads"))
     if want["headroom"] not in run.stdout:
         fails.append("%s: no audio headroom (%s)" % (port, want["headroom"]))
     if ("panelgamma_sunxi_apply" in run.stdout) != want["sunxi"]:

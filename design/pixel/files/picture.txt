@@ -1,0 +1,17 @@
+# A picture's file: a white frame, a sky with the sun in it, two hills.
+................
+................
+.HHHHHHHHHHHHHH.
+.HSSSSSSSSSGGSH.
+.HSSSSSSSSSGGSH.
+.HSSSSSSSSSSSSH.
+.HSSSSSeSSSSSSH.
+.HSSSSeeeSSSESH.
+.HSSSeeeeeSEEEH.
+.HSSeeeeeeeEEEH.
+.HSeeeeeeeeeEEH.
+.HeeeeeeeeeeeeH.
+.HHHHHHHHHHHHHH.
+................
+................
+................

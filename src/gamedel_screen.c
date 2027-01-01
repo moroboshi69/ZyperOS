@@ -3,6 +3,7 @@
 #include "syncd.h"
 
 #include "app.h"
+#include "apps_screen.h"
 #include "card2_shelf.h"
 #include "card2lib.h"
 #include "artsrc.h"
@@ -38,11 +39,18 @@ void delete_ask_preview(app *a)
 	char q[LIB_NAME + 512];
 
 	if (v->list.count == 0) return;
+	/* On an app: Remove App's question (src/apps_screen.h) */
+	if (is_apps(&a->sys.systems[shelf_owner(a, a->sys_cursor, v->cursor)])) {
+		apps_remove_preview(a);
+		return;
+	}
 	cq_text(CQ_GAME_DELETE, q, sizeof q, sv_game(v, v->cursor)->title);
 	draw_shelf(a);
 	ui_scrim(a->r, 0);
 	confirm_preview(a, CQ_GAME_DELETE, q);
 }
+
+bool game_delete_keeps_saves(void) { return syncd_on(); }
 
 /* The yes: the plan, held against every other game on the shelves, run, the
  * rows forgotten and the shelf put right in place. True when the game went;
@@ -104,9 +112,6 @@ bool game_delete_now(app *a, int owner, const game_entry *g, bool wait,
 	snprintf(card_cheats, sizeof card_cheats, "%s/Cheats", P_CARD);
 	/* Sync on: only the game goes; its saves, states and cheats stay, here and on
 	 * the other devices (DESIGN.md 11.83) */
-	/* No backups: ZyperOS deletes no file it did not write, and nothing out
-	 * writes them yet, so a .bak there now is one the player made. The change
-	 * that has the installer write them turns this on, and none before it */
 	card = (gd_card){ roms, card_saves, card_states, card_cheats, syncd_on(), false };
 	gg = (gd_game){ folder, tag, core, exts, file, name, g->dir };
 	if (!(plan = malloc(sizeof *plan)) || (cap > 0 && !others)) {
@@ -138,7 +143,8 @@ bool game_delete_now(app *a, int owner, const game_entry *g, bool wait,
 	for (i = 0; i < plan->n; i++)
 		if (done.went[i] != GD_NOT_THERE)
 			fprintf(stderr, "delete: %s %s %s\n", done.went[i] == GD_WENT ? "deleted" : "KEPT, would not go:",
-			        plan->kind[i] == GD_FILE || plan->kind[i] == GD_BESIDE ? "file" : "folder", plan->path[i]);
+			        plan->kind[i] == GD_FILE || plan->kind[i] == GD_BESIDE ||
+			        plan->kind[i] == GD_STATE ? "file" : "folder", plan->path[i]);
 	fprintf(stderr, "delete: %s %s: %d files and %d folders, %llu bytes, %d still there, "
 	        "%d shared and kept\n", tag, file, done.files, done.folders, done.bytes,
 	        done.failed, plan->kept);
@@ -217,8 +223,15 @@ bool game_delete(app *a, int owner, const game_entry *g, char *said, size_t n)
 	 * 11.31): a port keeps nothing in Saves/. The name stays in the
 	 * question, however long: it wraps (my pick, 2026-11-22) */
 	{
-		/* Sync on: the question says the saves and states stay */
-		cq_id cq = port ? CQ_PORT_DELETE : syncd_on() ? CQ_GAME_DELETE_SYNC : CQ_GAME_DELETE;
+		/* Sync on: the question says the saves and states stay, but for a
+		 * port, whose states go too */
+		cq_id cq;
+		char states[LIB_PATH * 2];
+
+		snprintf(states, sizeof states, "%s/.zyperos", P_SHARED);
+		if (!port) cq = syncd_on() ? CQ_GAME_DELETE_SYNC : CQ_GAME_DELETE;
+		else if (gd_port_states(states, game_folder(s, g), g->file)) cq = CQ_PORT_DELETE_STATES;
+		else cq = CQ_PORT_DELETE;
 
 		cq_text(cq, q, sizeof q, g->title);
 		yes = confirm_ask(a, cq, q);

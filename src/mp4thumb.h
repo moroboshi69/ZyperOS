@@ -31,8 +31,21 @@
 /* Album `al`'s cover, `side` pixels square at most; NULL while it is not in.
  * The texture is the keeper's: do not destroy it. */
 SDL_Texture *mp4thumb(app *a, int al, int side);
-/* The same where it is in already, and nothing asked for where it is not */
-SDL_Texture *mp4thumb_in(int al, int side);
+/* A picture as wide as a video's, 16:9, `w` pixels across at most, its middle
+ * where its own shape is another: an album's cover, and one video's own
+ * picture by its number in the library. NULL while it is not in, and for one
+ * that has none: the page draws its own ground there. */
+SDL_Texture *mp4thumb_wide(app *a, int al, int w);
+SDL_Texture *mp4thumb_video(app *a, int track, int w);
+/* A whole poster, book or record. Fit both dimensions inside side, keeping
+ * the source ratio. No generated cover: home draws its pixel object. */
+SDL_Texture *mp4thumb_whole(app *a, int al, int side);
+/* Selected song first. Reuse this album's own artwork from other pages. */
+SDL_Texture *mp4thumb_selected(app *a, int al, int side);
+#define MP4THUMB_FEATURE_PX 768
+/* Optional local artwork and plain text. The worker loads both from
+ * the same directory. The caller supplies space for a copy of the text. */
+SDL_Texture *mp4thumb_feature(app *a, int al, bool artist, int side, char *text, size_t n);
 /* True once after covers came in: the page is to be drawn again. What the
  * thread has done is taken here too, so a cover is on the next frame and
  * does not wait for a frame drawn for another reason */

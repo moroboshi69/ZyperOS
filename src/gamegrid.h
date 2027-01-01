@@ -2,7 +2,7 @@
 #ifndef ZYPEROS_GAMEGRID_H
 #define ZYPEROS_GAMEGRID_H
 
-/* A shelf as a grid of covers (MENU > View > Grid, DESIGN.md 11.47): two
+/* A shelf as a grid of covers (MENU > View > Grid, DESIGN.md 11.47): usually two
  * rows of cells of one shape, the focused cover ringed and lifted, its name
  * and its facts in a band under the grid, the keys on the shelf's foot. The
  * cover row's and the list's facts, handed in as theirs are.
@@ -18,7 +18,8 @@
  *
  * Left and Right step, coming round past the ends as the row does; Up and
  * Down a row, stopping at the top and the foot; L1 and R1 a screenful, round
- * the ends. src/shelf_keys.c.
+ * the ends. src/shelf_keys.c. L2 shrinks game covers, R2 enlarges them,
+ * keeping the game in focus (src/shelf_draw.c).
  *
  * No I/O: the caller hands it its facts and its textures, as games_draw's
  * and gl_draw's are handed. */
@@ -31,6 +32,8 @@
 #include <stdint.h>
 
 #include "gridrule.h"
+
+#define GG_ZOOM_KEY "grid.zoom"
 
 /* The grid on the canvas (`sw` x `sh`) for a shelf of `shape` */
 gg_geom gg_geom_for(int sw, int sh, float shape);
@@ -68,6 +71,12 @@ void gg_note(gg_arts *t, SDL_Renderer *r, int count, int i, SDL_Texture *of,
              unsigned key, SDL_Surface *s, bool generated);
 /* Cover `i`'s, when it was made for `of` and `key`; NULL otherwise */
 gg_art *gg_art_of(const gg_arts *t, int i, const SDL_Texture *of, unsigned key);
+/* The same for a cover kept elsewhere (src/gridcovers.h): `*e` made anew for
+ * `of`, its blur only when `blur` asks for it */
+void gg_art_make(gg_art *e, SDL_Renderer *r, SDL_Texture *of, unsigned key, SDL_Surface *s, bool generated,
+                 bool blur);
+/* ...and its textures let go */
+void gg_art_free(gg_art *e);
 /* Cover `i`'s let go, with its textures (main.c's evict_far, evict_grid) */
 void gg_drop(gg_arts *t, int i);
 void gg_arts_free(gg_arts *t);
@@ -79,6 +88,10 @@ SDL_Surface *gg_blur_small(const SDL_Surface *s);
 typedef struct {
 	bool     set;
 	int      cursor, count, cols;
+	int      zoom;              /* relative to Album's default, zero in MP4 */
+	bool     resizing;
+	uint32_t zoom_at;
+	SDL_FRect zoom_from, zoom_to; /* the focused cell, in canvas units */
 	float    top_from, top_to;     /* the first row in sight, in rows */
 	float    fx_from, fy_from;     /* the ring's cell when its glide began */
 	uint32_t moved, ring_moved;
@@ -93,12 +106,17 @@ typedef struct {
 	float    shape, measured;
 	uint32_t opened;
 	bool     settled;
-	/* What the last gg_draw drew: the first row in sight then, and how many
-	 * cells in sight had no cover yet, for the caller's asks ahead and its
-	 * eviction (gg_row_kept) */
+	/* What the last gg_draw drew: the first row in sight then, how many
+	 * cells were in sight, and how many of them had no cover yet, for the
+	 * caller's asks ahead and its eviction (gg_row_kept) */
 	float    top_drawn;
-	int      holes;
+	int      cells, holes;
 } gg_motion;
+
+/* The grid of `count` entries as it opens on `cursor`, `kept` its shape (0 for
+ * none yet, gg_info's) and `zoom` its size: gg_draw's own first frame, and the
+ * covers asked for before it (src/gridcovers.h) */
+void gg_open(gg_motion *m, float kept, int zoom, int cursor, int count);
 
 /* How long a shelf opened with no shape kept may take it from its covers */
 #define GG_SETTLE_MS 1500
@@ -121,6 +139,8 @@ typedef struct {
 	gg_art *(*art_of)(void *ctx, int i);
 	/* The shape kept for this shelf, 0 for none */
 	float kept;
+	bool zoomable;             /* game shelves only */
+	int zoom;                   /* signed steps from the default, as above */
 	/* The focused game's video snap (src/snapshelf.h), as the cover row has
 	 * it: its picture, its shape and the part of its texture the picture is
 	 * in, how far it has opened (0 to 1), the wait before it, and whether
@@ -129,10 +149,12 @@ typedef struct {
 	int snap_w, snap_h;
 	SDL_Rect snap_src;
 	float snap_k, snap_wait;
-	bool has_snap;
+	bool has_snap, expand;     /* the game Grid's full-screen preview */
 	/* The focused entry's facts, as the cover row has them; `needs` its
 	 * firmware the card lacks, in **warning** */
 	const char *played, *origin, *needs;
+	/* `needs` is news, not a warning: in **accent-ink** (an app's update) */
+	bool needs_ink;
 	bool has_achievements, resumable, install, inside;
 	const char *cheats;   /* "2 cheats on" (src/cheats_screen.h), NULL or "" for none */
 	bool howto, opens;     /* Splore's entry (src/games.h) */
@@ -142,7 +164,7 @@ typedef struct {
 	/* A shelf of another kind's own words (MP4's albums, DESIGN.md 11.67):
 	 * A's word for the focused entry, and the foot's hints whole; NULL and
 	 * 0 for a games shelf's */
-	const char *a_word;
+	const char *a_word;             /* "" where A does nothing: no hint */
 	const key_hint *foot;
 	int nfoot;
 	/* Entry i's art badge (src/artbadge.h): what it is, on a shelf of
@@ -167,6 +189,8 @@ void gg_reset(gg_motion *m, int cursor, int count);
 bool gg_moving(const gg_motion *m, uint32_t now);
 /* The columns of the shelf's grid now, for the keys */
 int gg_cols(const gg_motion *m);
+/* One cell's size now, the focus's growth left out */
+void gg_cell(const gg_motion *m, int *w, int *h);
 /* The rows its window shows on this canvas (src/gridrule.h, GG_ROWS on 4:3) */
 int gg_rows(const gg_motion *m);
 

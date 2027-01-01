@@ -1,6 +1,6 @@
 {
  "R36 Ultra X Custom Firmware: ZyperOS on the GRC802-MB": "R36 Ultra X 커스텀 펌웨어: GRC802-MB용 ZyperOS",
- "ZyperOS 1.1.3 runs on the R36 Ultra X, board GRC802-MB: its 4.5 in 1024x768 screen, its own Wi-Fi, how to install it, and what works.": "ZyperOS 1.1.3은 R36 Ultra X(보드 GRC802-MB)에서 돌아가요. 4.5인치 1024x768 화면, 자체 Wi-Fi, 설치 방법, 되는 기능을 알려 드려요.",
+ "From version 1.1.3, ZyperOS runs on the R36 Ultra X, board GRC802-MB: its 4.5 in 1024x768 screen, its own Wi-Fi, how to install it, and what works.": "1.1.3 버전부터 ZyperOS는 R36 Ultra X(보드 GRC802-MB)에서 돌아가요. 4.5인치 1024x768 화면, 자체 Wi-Fi, 설치 방법, 되는 기능을 알려 드려요.",
  "The R36 Ultra X on the R36S's card: its 4.5 in screen and its own Wi-Fi.": "R36S 카드로 돌아가는 R36 Ultra X: 4.5인치 화면과 자체 Wi-Fi.",
  "R36 Ultra X": "R36 Ultra X",
  "The R36 Ultra X is an R36S clone with a 4.5 in 1024x768 screen, two grips on its back, an FN key and a Wi-Fi chip of its own, Rockchip's RK915. From 1.1.3 the R36S's card runs it as a handheld of its own: About ZyperOS says R36 Ultra X, the tutorial and the Controls tab draw it, and FN is MENU. In ZyperOS Installer pick R36S, then <strong>R36 Ultra X</strong> in the Clone boards list.": "R36 Ultra X는 4.5인치 1024x768 화면, 뒷면의 그립 두 개, FN 키, 자체 Wi-Fi 칩(Rockchip의 RK915)을 갖춘 R36S 클론이에요. 1.1.3부터는 R36S 카드에서 별도의 기종으로 돌아가요. ZyperOS 정보에 R36 Ultra X라고 나오고, 튜토리얼과 조작 탭에 이 기기가 그려지며, FN이 MENU예요. ZyperOS Installer에서 R36S를 고른 다음 Clone boards 목록에서 <strong>R36 Ultra X</strong>를 고르세요.",

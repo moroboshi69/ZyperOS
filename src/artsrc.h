@@ -19,15 +19,18 @@
  * then credits nothing rather than guessing.
  *
  * The value is one line, "<source>|<kind>|<region>|<by>", every part plain
- * text without a "|": source ss, lr or sg; kind box, box3d, title, shot or
+ * text without a "|": source ss, lr, sg or own; kind box, box3d, title, shot or
  * fan; region ScreenScraper's code ("us", "jp") or empty; by the artist's
- * name, or libretro's name for the picture, or empty.
+ * name, or libretro's name for the picture, or empty; for one of the game's
+ * own screenshots, the time it was taken (shot_secs).
  *
  * A fifth part, when it is there, is the file the record is of: its size in
  * bytes, and after a space the size art_shrink made of it. A cover of another
  * size was put there by hand since, and the record is not its. */
 
-typedef enum { AS_NONE = -1, AS_LR, AS_SS, AS_SG, AS_SOURCES } as_source;
+/* AS_OWN, a screenshot of the player's own, is no source that is asked, so it
+ * is past AS_SOURCES */
+typedef enum { AS_NONE = -1, AS_LR, AS_SS, AS_SG, AS_SOURCES, AS_OWN = AS_SOURCES } as_source;
 typedef enum { AK_BOX, AK_BOX3D, AK_TITLE, AK_SHOT, AK_FAN, AK_KINDS } as_kind;
 
 typedef struct {

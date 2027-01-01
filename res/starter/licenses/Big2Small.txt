@@ -1,0 +1,13 @@
+Big2Small, by Matthew D. Steele (mdsteele)
+Version 1.0.0, for the Game Boy
+
+License: GNU General Public License 3.0 or later
+Page: https://github.com/mdsteele/big2small
+Source of this version: https://github.com/tarikbc/ZyperOS/releases/download/starter-2026-12-22/big2small-ac7f03b-source.tar.gz (commit ac7f03b2bee1a850a427443999db2057bc426854), as at https://github.com/mdsteele/big2small/tree/v1.0.0
+
+The whole license text is on this card, in Licenses/Free Games/Big2Small.txt.
+
+------------------------------------------------------------------------
+GNU General Public License, version 3
+
+@include LICENSE

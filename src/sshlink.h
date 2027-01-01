@@ -114,6 +114,13 @@ bool sshlink_on(void);
 /* SSH over Wi-Fi's last start found no key to take (sshlink_start_net) */
 bool sshlink_needs_key(void);
 
+/* Leave the failed Wi-Fi start behind when it no longer applies. This
+ * clears only its missing-key notice, never a listener or a lockout. */
+bool sshlink_clear_missing_key(void);
+
+/* The last start did not come up, or what it started ended by itself */
+bool sshlink_failed(void);
+
 /* The last start found port 22 taken: a development image's dropbear, which
  * runs for every interface from boot and is left as it is */
 bool sshlink_dev_image(void);
@@ -155,6 +162,9 @@ typedef struct {
 	bool cable_no_addr; /* usb0 does not have the address yet, which the
 	                     * launcher's network thread puts there: the cable's
 	                     * SSH waits for it */
+	bool cable_off;     /* the player turned SSH over USB off: nothing on
+	                     * the cable alone, and turned on again it is a
+	                     * fresh plug's */
 	bool link;          /* the Game Boy's Link Cable holds the radio for its
 	                     * own network (src/link.h's link_holds_radio): no
 	                     * SSH over Wi-Fi there, as if there were no radio.
@@ -167,7 +177,8 @@ typedef struct {
  *                                 keys only on every address
  *   a radio, SSH over Wi-Fi off   SSHLINK_OFF ("not with Wi-Fi"): the
  *                                 password must never meet a network
- *   no radio, a computer          SSHLINK_CABLE, once per plug
+ *   no radio, a computer          SSHLINK_CABLE, once per plug; nothing
+ *                                 with SSH over USB off
  *   neither                       SSHLINK_OFF
  * The password is never offered while a radio is there, whatever the
  * choice says. */
@@ -212,7 +223,8 @@ sshlink_owner sshlink_owner_of(bool port_running, bool port_menu);
  *   Developer Mode off            SSHLINK_OFF
  *   a radio, SSH over Wi-Fi on    SSHLINK_NET (keys only, every address)
  *   a radio, SSH over Wi-Fi off   SSHLINK_OFF (not with Wi-Fi, as ever)
- *   the cable's link up           SSHLINK_CABLE_KEYS (keys only, its address)
+ *   the cable's link up           SSHLINK_CABLE_KEYS (keys only, its address);
+ *                                 SSHLINK_OFF with SSH over USB off
  *   neither                       SSHLINK_OFF
  * Never the password: it lives only on the Developer page, which no port
  * shows, and with keys alone there is nothing to guess and nothing to lock. */
@@ -269,4 +281,6 @@ bool sshlink_shadow(const char *shadow, const char *hash, char *out, size_t n);
  * after dropbear's was gone. */
 bool sshlink_own_mount(const char *line);
 
+/* Changes when the radio owner is replaced during a confirmation. */
+unsigned sshlink_radio_session(void);
 #endif

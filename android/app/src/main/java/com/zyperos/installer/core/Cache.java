@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * What the app may delete from its cache of images (downloads, copies of the player's files,
+ * What the app may delete from its folder of images (downloads, copies of the player's files,
  * unpacked boot partitions): nothing while a write is going on, since the writer reads the image
  * the whole time it writes and reads the card back; and never the image handed to the writer,
  * which a retry reads again. Decided inside the app only, by what the writer itself says.

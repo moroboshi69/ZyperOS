@@ -12,18 +12,29 @@
 
 typedef struct {
 	wifi_net nets[WIFI_MAX_NETS];
-	char     vals[WIFI_MAX_NETS][32];
+	char     vals[WIFI_MAX_NETS][96];
 	int      n;
 	/* Which network each row is, kept from one list to the next by its
 	 * name (menu_ids_keep), and the built rows' (menu_style's ids): the
-	 * switch 0, then the networks' */
+	 * switch 0, optional band picker 255, then the networks' */
 	unsigned char id[WIFI_MAX_NETS];
-	unsigned char row_id[WIFI_MAX_NETS + 4];
+	/* Switch, band, networks, rule, phone notice and status. */
+	unsigned char row_id[WIFI_MAX_NETS + 5];
+	unsigned char sound[WIFI_MAX_NETS + 5];
+	menu_choice choices[WIFI_MAX_NETS + 5];
+	const char *band_names[3];
+	bool     dual;       /* this radio offers both 2.4 and 5 GHz */
+	int      band;       /* requested for the next join, not the current link */
 	bool     on;
 	bool     scanning;   /* a scan is running; the list is provisional */
 	bool     scanned;    /* a scan has finished at least once this visit */
+	/* What Quick Settings over this page does to Wi-Fi (wifi_follow) */
+	unsigned turn_at;    /* when the turn was last looked at; 0: not yet */
+	bool     turn_on;    /* and what it said: on, or on its way there */
+	bool     scan_due;   /* turned on there: a scan once the supplicant answers */
+	unsigned scan_no;    /* the scan this page asked for; a later one took it */
 	bool     connected;  /* the last labeling found a connection */
-	long     look_next;  /* when to look for one again (time(), seconds) */
+	unsigned look_seen;  /* the answer it was labeled by (wifi_look's count) */
 	/* The internet comes through a phone on the USB cable, Wi-Fi joined or
 	 * not (net_via_phone): the page says so, as it costs mobile data. Asked
 	 * each frame, for a phone that comes or goes with the page open; NULL is
@@ -40,8 +51,20 @@ typedef struct {
  * dB. Left where it is rather than moved on a hunch. */
 const char *wifi_strength(int dbm);
 
+/* A network not heard on the band chosen, in `out`. The longest of the ten
+ * languages needs 104 bytes; the check reads each. */
+#define WIFI_SAID_MAX 160
+void wifi_not_seen(int band, char *out, size_t cap);
+
 void wifi_label(wifi_ui *w);
+/* Network index for a menu row, or -1 for controls and footers. */
+int wifi_net_index(const wifi_ui *w, int row);
+void wifi_step_band(wifi_ui *w, int row, int dir);
 void wifi_begin_scan(wifi_ui *w);
+/* The page after Wi-Fi was turned on or off elsewhere: `on` is what it is, or
+ * will be, `answers` whether the supplicant is there to scan */
+void wifi_follow(wifi_ui *w, bool on, bool answers);
+int wifi_frame(void *ctx, menu_row *rows, int max, const char **heading);
 /* `n` networks in the list's place, each that was in it keeping its id */
 void wifi_list(wifi_ui *w, const wifi_net *nets, int n);
 /* Fills `rows` and names the screen. The heading is a function of the same

@@ -2,6 +2,7 @@
 /* The empty home drawn: see emptyhome.h. Its words are emptyhome.c's, which
  * needs no screen, so tools/emptyhome-check.c holds them on their own. */
 #include "emptyhome.h"
+#include "canvas.h"
 #include "design.h"
 #include "home.h"       /* page_font, page_hint: the home's own type and keys */
 #include "theme.h"
@@ -60,10 +61,11 @@ static void card(SDL_Renderer *r, const eh_state *s, eh_way w, int x)
 }
 
 /* The home's keys, which work whatever the empty home says */
-static void foot(SDL_Renderer *r, const eh_state *s)
+static void foot(SDL_Renderer *r)
 {
 	page_hint(r, "MENU", T(S_EMPTYHOME_SETTINGS), 64, canvas_foot_y(), false, false);
-	if (s->music) page_hint(r, "SELECT", "MP4", 784, canvas_foot_y(), false, false);
+	page_hint(r, "SELECT", T(S_QUICK_NAME), canvas_w - 64 - page_hint_width("SELECT", T(S_QUICK_NAME), false), canvas_foot_y(),
+	          false, false);
 }
 
 /* Waiting for the second card: Zyper, what is done with it, the bar once the
@@ -104,28 +106,40 @@ static void waiting(SDL_Renderer *r, const char *line, const char *sub, const eh
 	}
 }
 
-void eh_draw(SDL_Renderer *r, const eh_state *s, const eh_wait *w, eh_zyper_fn zyper)
+static void ways_draw(SDL_Renderer *r, const eh_state *s, const char *title, const char *sub, eh_zyper_fn zyper)
 {
 	TTF_Font *ft = ui_font(UI_F_TITLE), *fs = page_font(PAGE_META);
-	const char *line, *sub;
 
-	if (eh_waits(s, &line, &sub)) {
-		waiting(r, line, sub, w, zyper);
-		foot(r, s);
-		return;
-	}
 	/* Zyper at the left of the heading, and the heading with its smaller
 	 * line under it, where every page has them (src/ds/page.h's frame,
 	 * DS_HEAD_SUB's places; its smaller line in the home's own face) */
 	if (zyper) zyper(r, DS_PAGE_ZYPER_X, DS_PAGE_ZYPER_Y, DS_PAGE_ZYPER_H);
-	ui_text(r, ft, T(S_EMPTYHOME_NO_GAMES_YET), DS_PAGE_HEAD_X, ui_cap_y(ft, DS_PAGE_TITLE_Y), -1, UI_TEXT);
-	ui_text(r, fs, T(S_EMPTYHOME_ADD_THEM), DS_PAGE_HEAD_X, ui_cap_y(fs, DS_PAGE_SUB_Y), -1,
+	ui_text(r, ft, title, DS_PAGE_HEAD_X, ui_cap_y(ft, DS_PAGE_TITLE_Y), -1, UI_TEXT);
+	ui_text(r, fs, sub, DS_PAGE_HEAD_X, ui_cap_y(fs, DS_PAGE_SUB_Y), -1,
 	        UI_TEXT_SOFT);
 	card(r, s, EH_USB, EH_CARD_X0);
 	card(r, s, EH_WIFI, EH_CARD_X1);
 	ui_text(r, fs, T(S_EMPTYHOME_BIOS), 512, ui_cap_y(fs, EH_BIOS_CY), 0,
 	        UI_TEXT_DIM);
-	foot(r, s);
+}
+
+void eh_page_draw(SDL_Renderer *r, const eh_state *s, const eh_head *head, eh_zyper_fn zyper)
+{
+	ways_draw(r, s, head->title, head->sub, zyper);
+	page_hint(r, "B", head->back, 64, canvas_foot_y(), false, false);
+}
+
+void eh_draw(SDL_Renderer *r, const eh_state *s, const eh_wait *w, eh_zyper_fn zyper)
+{
+	const char *line, *sub;
+
+	if (eh_waits(s, &line, &sub)) {
+		waiting(r, line, sub, w, zyper);
+		foot(r);
+		return;
+	}
+	ways_draw(r, s, T(S_EMPTYHOME_NO_GAMES_YET), T(S_EMPTYHOME_ADD_THEM), zyper);
+	foot(r);
 }
 
 /* The cheer's times, on DESIGN.md's tokens: in on **move**, the tutorial's

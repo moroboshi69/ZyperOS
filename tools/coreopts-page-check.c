@@ -347,6 +347,29 @@ static void long_lists(void)
 	codefs_clear(&b);
 }
 
+/* Diatom's answer for a core of as many options as fit and one more: every
+ * one kept but that one, and its OPTMORE line onto no other option */
+static void full_list(void)
+{
+	static codefs s;
+	char line[128];
+	int i;
+
+	printf("a full list:\n");
+	for (i = 0; i <= CODEFS_MAX; i++) {
+		snprintf(line, sizeof line, "OPTION\tkey=many_%d\tvalue=a\tdefault=a\tvalues=a|b\tmore=1", i);
+		codefs_line(&s, line);
+		snprintf(line, sizeof line, "OPTMORE\tkey=many_%d\tvalues=c", i);
+		codefs_line(&s, line);
+	}
+	codefs_line(&s, "PAUSED");
+	ck(CODEFS_MAX == CORE_OPTIONS_MAX && s.n == CODEFS_MAX, "as many as Diatom holds, no more");
+	snprintf(line, sizeof line, "many_%d", CODEFS_MAX - 1);
+	ck(!strcmp(s.opt[CODEFS_MAX - 1].key, line), "the last one that fits is there");
+	ck(s.opt[0].nvals == 3 && s.opt[CODEFS_MAX - 1].nvals == 3, "each with its own carried on values");
+	codefs_clear(&s);
+}
+
 static void add_line(codefs *s, const char *line)
 {
 	ck(codef_parse_line(line, &s->opt[s->n]), line);
@@ -388,6 +411,21 @@ static void hidden_rows(void)
 	codefs_clear(&plain);
 }
 
+/* Buttons pressed together, and the MENU Button among them: the analog
+ * switch of PCSX ReARMed, its values as the core gives them */
+static void combos(void)
+{
+	printf("buttons together, one of them MENU:\n");
+	ck(codef_combo_has("l3+r3", "r3") && codef_combo_has("l3+r3", "l3") && codef_combo_has("l1+r1+r3", "r3"),
+	   "R3 is in L3 + R3 and L1 + R1 + R3, L3 in L3 + R3");
+	ck(!codef_combo_has("l1+r1+l3", "r3") && !codef_combo_has("l1+r1+start", "r3") &&
+	   !codef_combo_has("disabled", "r3"), "and in none of the others");
+	ck(!codef_combo_has("r3", "r3") && !codef_combo_has("", "r3") && !codef_combo_has(NULL, "r3") &&
+	   !codef_combo_has("l3+r3", NULL), "one button, no value and no button are none");
+	ck(!codef_combo_has("r3+turbo", "r3") && !codef_combo_has("r3+", "r3") && !codef_combo_has("+r3", "r3"),
+	   "a value with a word that is no button is no buttons together");
+}
+
 int main(void)
 {
 	parse_and_key();
@@ -396,7 +434,9 @@ int main(void)
 	whitelist();
 	cache_roundtrip();
 	long_lists();
+	full_list();
 	hidden_rows();
+	combos();
 	printf("%d checks, %d failed\n", checks, fails);
 	return fails ? 1 : 0;
 }

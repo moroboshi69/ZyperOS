@@ -5,6 +5,7 @@
 #include "macfiles.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +20,20 @@ bool pi_runtime(const char *name)
 {
 	return name && (!strcasecmp(name, "PortMaster.sh") || !strcasecmp(name, "PortMaster") ||
 	                !strcasecmp(name, "PortMaster/"));
+}
+
+bool pi_reserved(const char *name)
+{
+	const char *want = "PortMaster";
+
+	if (!name) return false;
+	for (; *want; want++) {
+		/* The long s, whose capital is S: a card can take it for one */
+		if (*want == 's' && !strncmp(name, "\xc5\xbf", 2)) { name += 2; continue; }
+		if (strncasecmp(name, want, 1)) return false;
+		name++;
+	}
+	return true;
 }
 
 static char *slurp(const char *path, size_t max, size_t *len)
@@ -279,4 +294,78 @@ int pi_folders(const char *dir, const pi_port *all, int n, const char *script,
 			snprintf(out[m++], PI_NAME, "%s", real);
 	}
 	return m;
+}
+
+/* Whether `script` of `dir` surely has nothing in `folder`: it was read whole,
+ * its text never says that name, and its own GAMEDIR is another folder that is
+ * there. By the script alone, never by a port.json: one anywhere can name any
+ * script, and hide the folder it really runs from. */
+static bool runs_elsewhere(const char *dir, const char *script, const char *folder)
+{
+	char path[PI_NAME * 3], gd[PI_NAME], real[PI_NAME], *sh, *p;
+	size_t len = 0, fl = strlen(folder);
+	bool said = false;
+
+	if (snprintf(path, sizeof path, "%s/%s", dir, script) >= (int)sizeof path) return false;
+	if (!(sh = slurp(path, PI_SH_MAX, &len))) return false;
+	if (len >= PI_SH_MAX || strlen(sh) != len) said = true;
+	for (p = sh; !said && *p; p++) said = !strncasecmp(p, folder, fl);
+	free(sh);
+	if (said) return false;
+	gamedir(dir, script, gd, sizeof gd);
+	return gd[0] && pi_real_folder(dir, gd, real, sizeof real) && strcasecmp(real, folder) != 0;
+}
+
+bool pi_folder_free(const char *dir, const char *folder, const char *script)
+{
+	char real[PI_NAME], path[PI_NAME * 3];
+	const pi_port *own;
+	struct dirent *e;
+	struct stat st;
+	pi_port *all;
+	DIR *d;
+	int n, i, k;
+	bool ok;
+
+	/* Not in the listing: free where the card has nothing by that name. A
+	 * card folds more letters than strcasecmp does, so what it finds and the
+	 * listing does not is somebody's folder under another spelling */
+	if (!pi_real_folder(dir, folder, real, sizeof real)) {
+		if (snprintf(path, sizeof path, "%s/%s", dir, folder) >= (int)sizeof path) return false;
+		return card2io_lstat(path, &st) != 0 && errno == ENOENT;
+	}
+	all = malloc(PI_MAX * sizeof *all);
+	d = card2io_opendir(dir);
+	if (!all || !d) {
+		if (d) closedir(d);
+		free(all);
+		return false;
+	}
+	n = pi_scan(dir, all, PI_MAX);
+	ok = n < PI_MAX;
+	/* The folder's own port.json settles it */
+	if ((own = pi_of_folder(all, n, real))) {
+		ok = false;
+		for (k = 0; k < own->nscripts; k++) if (!strcasecmp(own->scripts[k], script)) ok = true;
+	}
+	/* It has none: another's that claims it, and is not of this script too,
+	 * keeps it, and so may one that names as many items as are read */
+	for (i = 0; !own && ok && i < n; i++) {
+		bool claims = false, names = false;
+
+		if (all[i].nfolders >= PI_ITEMS || all[i].nscripts >= PI_ITEMS) ok = false;
+		for (k = 0; k < all[i].nfolders; k++) if (!strcasecmp(all[i].folders[k], real)) claims = true;
+		for (k = 0; k < all[i].nscripts; k++) if (!strcasecmp(all[i].scripts[k], script)) names = true;
+		if (claims && !names) ok = false;
+	}
+	while (!own && ok && (e = readdir(d))) {
+		size_t len = strlen(e->d_name);
+
+		if (card_hidden_name(e->d_name) || len < 4 || strcasecmp(e->d_name + len - 3, ".sh") ||
+		    pi_reserved(e->d_name) || !strcasecmp(e->d_name, script)) continue;
+		if (!runs_elsewhere(dir, e->d_name, real)) ok = false;
+	}
+	closedir(d);
+	free(all);
+	return ok;
 }

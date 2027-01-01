@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { env } from "cloudflare:workers";
 import { wipe, call, signedIn, person, releaseTicks } from "./helpers.js";
 import { parseTests, createRun } from "../src/runs.js";
+import { toolToken, session, tool, rpc } from "./oauth-helpers.js";
 
 const NOTES = `## What's new
 Stuff.
@@ -198,5 +199,174 @@ describe("for maintainers", () => {
     await releaseTicks({ ...env, GITHUB_TOKEN: "t" });
     expect((await one("SELECT COUNT(*) AS n FROM tests WHERE version = '1.1.4-rc.1'")).n).toBe(4);
     expect(await one("SELECT COUNT(*) AS n FROM settings WHERE key LIKE 'release_notes:%'")).toEqual({ n: 0 });
+  });
+});
+
+describe("who may read a report", () => {
+  beforeEach(() => createRun(env, V, NOTES));
+  it("its tester, moderators and maintainers; its logs are not a moderator's, and the tool is a maintainer's only", async () => {
+    const [c, p] = await signedIn("joshua"), [other] = await signedIn("pip"), [mod, mid] = await signedIn("mira");
+    await env.DB.prepare("UPDATE people SET is_mod = 1, mod_checked_at = ? WHERE id = ?").bind(Date.now(), mid).run();
+    await answer(c, 2, "bad", { note: "The keyboard is cut off." });
+    await call(`/board/t/${V}/send`, { method: "POST", cookie: c, form: { hh: "R36S" } });
+    const id = (await one("SELECT id FROM reports WHERE person_id = ?", p)).id, at = `/board/t/${V}/report/${id}`;
+    await env.MEDIA.put("tk/own", "logs");
+    await env.DB.prepare("UPDATE reports SET logs_key = 'tk/own' WHERE id = ?").bind(id).run();
+    for (const cookie of [undefined, other]) {
+      const r = await call(at, { cookie }), t = await r.text();
+      expect(r.status).toBe(404);
+      for (const word of ["joshua", "cut off", "R36S Plus-V20"]) expect(t).not.toContain(word);
+      for (const what of ["count", "reject"]) expect((await call(`${at}/${what}`, { method: "POST", cookie })).status).toBe(404);
+      expect((await call(`/board/t/logs/${id}`, { cookie })).status).toBe(404);
+    }
+    for (const cookie of [c, mod, m]) expect(await (await call(at, { cookie })).text()).toContain("The keyboard is cut off.");
+    expect((await call(`/board/t/logs/${id}`, { cookie: mod })).status).toBe(404);
+    for (const cookie of [c, m]) expect((await call(`/board/t/logs/${id}`, { cookie })).status).toBe(200);
+    expect((await one("SELECT checked FROM reports WHERE id = ?", id)).checked).toBe(0);
+    for (const cookie of [other, mod, c]) {
+      const t = await toolToken(cookie), sid = (await session(t)).id, r = await tool(t, sid, "test_reports", { id });
+      expect(r.data).toBeUndefined();
+      expect(JSON.stringify(r)).not.toContain("cut off");
+    }
+  });
+});
+
+describe("a report's check", () => {
+  beforeEach(() => createRun(env, V, NOTES));
+  const bones = p => all("SELECT status, reason FROM bones WHERE person_id = ? AND kind = 'answer' ORDER BY id", p);
+  const says = async r => [r.status, ((await r.text()).match(/<h1>([^<]*)<\/h1>/) || [])[1]];
+  async function sent(name = "joshua") {
+    const [c, p] = await signedIn(name);
+    await answer(c, 1, "ok"); await answer(c, 2, "bad", { note: "The keyboard is cut off." });
+    await call(`/board/t/${V}/send`, { method: "POST", cookie: c, form: { hh: "R36S" } });
+    const id = (await one("SELECT id FROM reports WHERE person_id = ?", p)).id;
+    return { c, p, id, at: `/board/t/${V}/report/${id}`, press: (what, cookie = m) => call(`/board/t/${V}/report/${id}/${what}`, { method: "POST", cookie }) };
+  }
+  it("keeps who decided and when; Undo puts the report and its bones back to waiting, and it can be decided again", async () => {
+    const r = await sent(), mid = (await one("SELECT id FROM people WHERE name = 'tarik'")).id;
+    const held = [{ status: "held", reason: "proof" }, { status: "held", reason: "proof" }], ok = [{ status: "ok", reason: null }, { status: "ok", reason: null }];
+    expect(await bones(r.p)).toEqual(held);
+    const t0 = Date.now();
+    await r.press("count");
+    const kept = await one("SELECT checked, checked_by, checked_via, checked_at FROM reports WHERE id = ?", r.id);
+    expect(kept).toMatchObject({ checked: 1, checked_by: mid, checked_via: null });
+    expect(kept.checked_at).toBeGreaterThanOrEqual(t0);
+    expect(await bones(r.p)).toEqual(ok);
+    let t = await (await call(r.at, { cookie: m })).text();
+    expect(t).toContain("tarik counted its bones");
+    expect(t).toContain(`action="${r.at}/undo"`);
+    expect(t).not.toContain(`action="${r.at}/count"`);
+    const back = await r.press("undo");
+    expect([back.status, back.headers.get("location")]).toEqual([303, r.at]);
+    expect(await one("SELECT checked, checked_by FROM reports WHERE id = ?", r.id)).toEqual({ checked: 0, checked_by: mid });
+    expect(await bones(r.p)).toEqual(held);
+    t = await (await call(r.at, { cookie: m })).text();
+    expect(t).toContain("tarik took the check back");
+    expect(t).toContain(`action="${r.at}/count"`);
+    expect(await (await call("/board/control-room", { cookie: m })).text()).toContain(r.at);
+    // Not a real test, taken back, and counted after all: each bone once
+    await r.press("reject");
+    expect(await bones(r.p)).toEqual([{ status: "revoked", reason: "Not a real test" }, { status: "revoked", reason: "Not a real test" }]);
+    expect(await (await call(r.at, { cookie: m })).text()).toContain("tarik said it is not a real test");
+    await r.press("undo");
+    expect(await bones(r.p)).toEqual(held);
+    await r.press("count");
+    expect(await bones(r.p)).toEqual(ok);
+  });
+  it("Undo gives back nothing that something else took, and leaves alone what the logs prove", async () => {
+    const r = await sent();
+    await env.DB.prepare("UPDATE bones SET status = 'revoked', reason = 'By hand' WHERE ref LIKE ? AND ref NOT LIKE ?").bind(`report:${r.id}:%`, `%:${await testId(1)}`).run();
+    await r.press("reject"); await r.press("undo");
+    expect(await bones(r.p)).toEqual([{ status: "held", reason: "proof" }, { status: "revoked", reason: "By hand" }]);
+    // Logs of this build came after somebody said it is no real test: Undo makes them count
+    await r.press("reject");
+    await env.DB.prepare("UPDATE reports SET logs_ok = 1 WHERE id = ?").bind(r.id).run();
+    await r.press("undo");
+    expect(await bones(r.p)).toEqual([{ status: "ok", reason: null }, { status: "revoked", reason: "By hand" }]);
+    expect((await r.press("undo")).status).toBe(409);
+  });
+  it("a second answer says why nothing changed; nobody decides on their own report, or takes that back", async () => {
+    const r = await sent(), why = "This report waits for no check: somebody checked it, or its logs prove it.";
+    await r.press("count");
+    expect(await says(await r.press("count"))).toEqual([409, why]);
+    expect(await says(await r.press("reject"))).toEqual([409, why]);
+    expect((await one("SELECT checked FROM reports WHERE id = ?", r.id)).checked).toBe(1);
+    await r.press("undo");
+    expect(await says(await r.press("undo"))).toEqual([409, "There is no check to take back on this report."]);
+    for (const what of ["count", "reject", "undo"]) expect((await r.press(what, r.c)).status).toBe(404);
+    // A maintainer's own
+    await answer(m, 1, "ok");
+    await call(`/board/t/${V}/send`, { method: "POST", cookie: m, form: { hh: "R36S" } });
+    const own = (await one("SELECT r.id FROM reports r JOIN people p ON p.id = r.person_id WHERE p.name = 'tarik'")).id;
+    expect((await call(`/board/t/${V}/report/${own}/count`, { method: "POST", cookie: m })).status).toBe(404);
+    expect((await one("SELECT checked FROM reports WHERE id = ?", own)).checked).toBe(0);
+  });
+  it("a maintainer's tool counts it, turns it down and takes that back, at once and with its name; no draft", async () => {
+    const r = await sent(), mc = await toolToken(m), sid = (await session(mc)).id;
+    const check = async (o) => { const x = await tool(mc, sid, "check_report", { id: r.id, ...o }); return x.isError ? x.content[0].text : x.data; };
+    expect(await check({ answer: "count" })).toMatchObject({ done: true, report: r.id, tester: "joshua", bones: "counted", undo: "check_report with answer undo", url: `https://zyperos.com${r.at}` });
+    expect(await one("SELECT checked, checked_via FROM reports WHERE id = ?", r.id)).toEqual({ checked: 1, checked_via: "Claude Code" });
+    expect((await bones(r.p)).map(b => b.status)).toEqual(["ok", "ok"]);
+    const rep = (await tool(mc, sid, "test_reports", { id: r.id })).data.reports[0];
+    expect(rep).toMatchObject({ bones: "counted", checked: { by: "tarik", via: "Claude Code", answer: "counted" } });
+    expect(Date.parse(rep.checked.at)).toBeGreaterThan(Date.now() - 60000);
+    expect(await check({ answer: "not_a_test" })).toBe(`Nothing changed: tarik counted report ${r.id} already. Take that back first, with answer undo.`);
+    expect(await check({ answer: "undo" })).toMatchObject({ done: true, bones: "waiting for a check" });
+    expect((await bones(r.p)).map(b => b.status)).toEqual(["held", "held"]);
+    expect(await check({ answer: "undo" })).toBe(`Nothing changed: nobody checked report ${r.id}, or somebody took that back already.`);
+    expect(await check({ answer: "not_a_test" })).toMatchObject({ done: true, bones: "not a real test" });
+    expect((await one("SELECT COUNT(*) AS n FROM mcp_drafts")).n).toBe(0);
+  });
+  it("the tool says what holds it: no such report, not sent, its logs prove it, the maintainer's own", async () => {
+    const mc = await toolToken(m), sid = (await session(mc)).id, check = async id => (await tool(mc, sid, "check_report", { id, answer: "count" })).content[0].text;
+    expect(await check(999)).toBe("There is no test report 999.");
+    const [c, p] = await signedIn("joshua");
+    await answer(c, 1, "ok");
+    const id = (await one("SELECT id FROM reports WHERE person_id = ?", p)).id;
+    expect(await check(id)).toBe(`Report ${id} is not sent yet.`);
+    await env.DB.prepare("UPDATE reports SET logs_ok = 1").run();
+    await call(`/board/t/${V}/send`, { method: "POST", cookie: c, form: { hh: "R36S" } });
+    expect(await check(id)).toBe(`Report ${id} needs no check: its logs name the build, so its bones count.`);
+    await answer(m, 1, "ok");
+    await call(`/board/t/${V}/send`, { method: "POST", cookie: m, form: { hh: "R36S" } });
+    const own = (await one("SELECT r.id FROM reports r JOIN people p ON p.id = r.person_id WHERE p.name = 'tarik'")).id;
+    expect(await check(own)).toBe(`Report ${own} is this maintainer's own: another one checks it.`);
+    const list = async cookie => { const t = await toolToken(cookie), s = (await session(t)).id; return (await (await rpc(t, "tools/list", {}, { session: s })).json()).result.tools.map(x => x.name); };
+    expect(await list(m)).toContain("check_report");
+    expect(await list(c)).not.toContain("check_report");
+  });
+});
+
+describe("a tool reads the reports", () => {
+  beforeEach(() => createRun(env, V, NOTES));
+  it("gives a maintainer each answer, its item, and a link for the logs", async () => {
+    const [c, p] = await signedIn("joshua");
+    await answer(c, 1, "ok");
+    await answer(c, 2, "bad", { note: "The keyboard is cut off." });
+    await logsTicket("t1", "no build named here");
+    const rep = (await one("SELECT id FROM reports WHERE person_id = ?", p)).id;
+    await env.DB.prepare("UPDATE reports SET logs_key = 'tk/t1' WHERE id = ?").bind(rep).run();
+    await call(`/board/t/${V}/send`, { method: "POST", cookie: c, form: { hh: "R36S" } });
+    const [, mc] = [m, await toolToken(m)];
+    const sid = (await session(mc)).id;
+    const out = (await tool(mc, sid, "test_reports", { version: V })).data;
+    expect(out.reports).toHaveLength(1);
+    const r = out.reports[0];
+    expect(r).toMatchObject({ id: rep, tester: "joshua", handheld: "R36S", bones: "waiting for a check", logs: "do not name the build" });
+    expect(r.answers[0]).toMatchObject({ n: 1, answer: "ok" });
+    expect(r.answers[1]).toMatchObject({ n: 2, answer: "bad", note: "The keyboard is cut off." });
+    expect(r.answers[1].item).toBeGreaterThan(0);
+    expect((await tool(mc, sid, "test_reports", { id: rep })).data.reports[0].id).toBe(rep);
+    const url = new URL(r.logs_url);
+    expect((await call(url.pathname + url.search)).status).toBe(200);
+    expect((await call(url.pathname)).status).toBe(404);
+    expect((await call(url.pathname + "?t=wrong")).status).toBe(404);
+  });
+  it("is not there for a tester", async () => {
+    const [c] = await signedIn("joshua");
+    const t = await toolToken(c), sid = (await session(t)).id;
+    const list = (await (await rpc(t, "tools/list", {}, { session: sid })).json()).result.tools.map(x => x.name);
+    expect(list).not.toContain("test_reports");
+    expect((await tool(t, sid, "test_reports", { version: V })).data).toBeUndefined();
   });
 });

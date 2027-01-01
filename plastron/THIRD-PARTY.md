@@ -4,10 +4,11 @@ plastron's own code (its build scripts, board files, init scripts, packages
 and patches written for it) is licensed under the GNU General Public License,
 version 3 or later; see `LICENSE`. It was MIT until 2026-10-25. Patches to the
 kernel, U-Boot and BusyBox are under their GPL, as the code they change is.
-Patches to SDL2 (`buildroot/board/zyperos/patches/sdl2` and
-`buildroot/board/brick/patches/sdl2`) are under SDL2's zlib license for the
+Patches to SDL2 (`buildroot/board/zyperos/patches/sdl2`,
+`buildroot/board/brick/patches/sdl2` and `buildroot/package/sdl2-states`) are under SDL2's zlib license for the
 same reason, so SDL2 stays under its own terms for every program that loads
-it, PortMaster's closed-source ports among them.
+it, PortMaster's closed-source ports among them. The patch to bluez-alsa
+(`buildroot/board/zyperos/patches/bluez-alsa`) is under its MIT license.
 
 The images plastron builds carry a great deal that isn't plastron's: the
 Linux kernel, boot loaders, Buildroot's system and the libraries ZyperOS runs
@@ -29,8 +30,10 @@ Diatom's.
   each handheld's image and on its card as `Licenses/plastron-packages.md`,
   made from Buildroot's own manifest of a release build
   (`scripts/third-party.py`). Among them: glibc, BusyBox, SDL2 with
-  SDL2_image and SDL2_ttf, FFmpeg, ALSA, curl, OpenSSL, SQLite, zlib, libpng,
-  exfatprogs, wpa_supplicant, and on the Brick BlueZ and bluez-alsa.
+  SDL2_image and SDL2_ttf, FFmpeg, x264 (in ZyperOS's `zyrec`), ALSA, curl, OpenSSL, SQLite, zlib, libpng,
+  exfatprogs, wpa_supplicant, and on the Brick BlueZ and bluez-alsa. On the
+  Pixel 2, the R36S, the BatleXP G350, the RG35XX SP, the Brick, the Smart Pro and the Smart Pro S also Opus, which with x264 is inside
+  ZyperOS's `zystream` and has no file of its own in the image.
 - **Syncthing** 2.2.0 (MPL-2.0), https://syncthing.net: ZyperOS's Sync,
   built from its source release (`buildroot/package/syncthing`), its Go
   modules vendored in it, on the four release handhelds. Buildroot's Go
@@ -41,6 +44,12 @@ Diatom's.
   NordVPN Meshnet, built from its source with ZyperOS's program in it
   (`buildroot/package/zyper-meshnet`), its Rust crates vendored at the
   download. Buildroot's Rust (rust-bin 1.88.0, Apache-2.0 or MIT) builds it.
+- **Tailscale** 1.106.8 (BSD-3-Clause), https://github.com/tailscale/tailscale:
+  ZyperOS's Private Network over Tailscale, built from its source with
+  ZyperOS's program in it (`buildroot/package/zyper-tailscale`), its Go
+  modules vendored at the download. Go 1.27.4 (BSD-3-Clause) builds it, for
+  it alone (`buildroot/package/tailscale-go`); a release's sources tar
+  carries that Go's source too.
 - **Josefin Sans** (SIL Open Font License 1.1), by Santiago Orozco: the boot
   splash's lettering is drawn from it (`scripts/make-logo.py`).
 - **ladspa.h**, the LADSPA 1.1 API header (LGPL-2.1-or-later), by Richard
@@ -79,6 +88,9 @@ Diatom's.
   (`package/mesa3d-px2/`). Its build also builds Mesa's own compilers for
   the build machine, with LLVM and clang there, for Panfrost's precompiled
   GPU programs; none of them goes into the image.
+  A second one, 26.3.3 with ZyperOS's patches (`package/mesa3d-vulkan/`), is
+  in the GKD Pixel 2's, the R36S's and the G350's images for a port whose
+  Graphics says Vulkan: PanVK, and Zink, Mesa's OpenGL on top of Vulkan.
 - **libglvnd** (its own MIT-style license, with Apache-2.0 Khronos headers,
   MIT parts and uthash's BSD license),
   https://gitlab.freedesktop.org/glvnd/libglvnd: 1.7.0 as released,
@@ -199,6 +211,18 @@ Diatom's.
   Westonpack runtime loads; the library alone goes into the image. And
   **Info-ZIP's zip** 3.0 (Info-ZIP license), https://infozip.sourceforge.net,
   which PortMaster's GameMaker ports pack their assets with.
+- **WildMIDI** 0.5.2 (LGPL-3.0+), https://github.com/Mindwerks/wildmidi,
+  provides the MIDI library for Fade to Black. The build excludes the
+  player and the optional SF2 and MA-series synthesizers.
+- **GMP** 6.3.0 (LGPL-3.0+ or GPL-2.0+), https://gmplib.org: `libgmp.so.10`,
+  which Minetest's engine loads. Buildroot's package, unchanged.
+- **FNA3D** 22.03 (Zlib), https://github.com/FNA-XNA/FNA3D, with
+  **MojoShader** (Zlib), https://github.com/icculus/mojoshader, and built
+  against **Vulkan-Headers** (Apache-2.0 or MIT),
+  https://github.com/KhronosGroup/Vulkan-Headers: the graphics library of
+  FNA games, with the changes its Vulkan renderer needs on Mali-G31
+  (`package/fna3d/`), for the PortMaster ports that are faster with Vulkan
+  (GKD Pixel 2 and R36S).
 - **7-Zip** 26.06 (LGPL-2.1+, with BSD-3-Clause and BSD-2-Clause files),
   https://www.7-zip.org: its own program for Linux (`package/7zip/`), which
   the port stores on the Ports shelf unpack their `.7z` packages with. Built
@@ -206,6 +230,15 @@ Diatom's.
   **Info-ZIP's UnZip** 6.0 (Info-ZIP license), with Debian's patches as
   Buildroot carries them, https://infozip.sourceforge.net, for the same
   stores and PortMaster's ports.
+- **rsync** 3.4.3 (GPL-3.0+ with exceptions), https://rsync.samba.org, with
+  **popt** 1.19 (MIT), http://ftp.rpm.org/popt/releases: ports' scripts copy
+  their files into place with it.
+- **GNU Wget** 1.25.0 (GPL-3.0+), https://www.gnu.org/software/wget, over the
+  image's OpenSSL: ports' scripts download with it. Buildroot's package,
+  unchanged.
+- **jq** 1.8.1 (MIT, with ICU's license for decNumber and BSD-2-Clause for its
+  `strptime`), https://jqlang.org: ports' scripts read their JSON files with
+  it. Buildroot's package, unchanged, without Oniguruma.
 
 ## Anbernic RG35XX SP
 
@@ -227,8 +260,9 @@ Diatom's.
 - **U-Boot** v2026.04 (GPL-2.0-or-later), https://u-boot.org, at commit
   `88dc2788777babfd6322fa655df549a019aa1e69`, with ROCKNIX's H700 U-Boot
   patches (`0001-Update-dram_sun50i_h616.c.patch`, GPL-2.0, and
-  `0002-sunxi-axp717-charge-only-boot.patch`, GPL-2.0) and plastron's fragment
-  (`buildroot/board/rg35xxsp/u-boot`). The committed
+  `0002-sunxi-axp717-charge-only-boot.patch`, GPL-2.0), the Brick's
+  `0003-sunxi-arm64-early-icache.patch` and `0004-lz4-decoder-at-speed.patch`,
+  and plastron's fragment (`buildroot/board/rg35xxsp/u-boot`). The committed
   `buildroot/board/rg35xxsp/bootloader/u-boot-sunxi-with-spl.bin` is these two
   built together.
 - **The panel descriptors**, `anbernic,rg35xx-plus-panel.panel` and
@@ -513,9 +547,10 @@ Diatom's.
                    ROCKNIX's patches add. GPL-2.0 or MIT, as each file states.
 
   buildroot/board/rg35xxsp/u-boot/
-                   U-Boot's configuration fragment and two patches for the
-                   SP: ROCKNIX's H700 U-Boot patches and our own. GPL-2.0+,
-                   as U-Boot is.
+                   U-Boot's configuration fragment and four patches for the
+                   SP: ROCKNIX's two H700 U-Boot patches and the Brick's two
+                   for the early cache and the LZ4 decoder. GPL-2.0+, as
+                   U-Boot is.
 
   buildroot/board/rg35xxsp/bootloader/
                    The SP's boot loader, made by make rg35xxsp-bootloader:

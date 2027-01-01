@@ -14,7 +14,7 @@ import java.io.InputStream
  * provider that hands the image to the writer runs later than the screen that picked it.
  */
 sealed class SourceRef {
-    /** An .img.xz in the app's own cache: a download, or a copy of the player's file */
+    /** An .img.xz in the app's own folder (Preparer.workDir): a download, or a copy of the player's file */
     data class Xz(val path: String) : SourceRef()
 
     /** A plain .img the player picked, read where it is */

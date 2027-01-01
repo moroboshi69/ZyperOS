@@ -23,6 +23,8 @@
 #include "musicdl.h"
 #include "net.h"
 #include "panel.h"         /* step_sound */
+#include "posename.h"
+#include "private.h"
 #include "cardgen.h"
 #include "card2io.h"
 #include "card2lib.h"
@@ -196,6 +198,7 @@ typedef struct {
 	int end;
 	char why[160];
 	int pending;             /* a download to start once counted: -2 none */
+	bool not_now;            /* run_start's false was Not Now: no deny sound */
 	bool c2_in;              /* the count has the second card's games (card2_shelf_dl_in) */
 	bool c2_follow;          /* opened with no games, that card on its way: its games join from here */
 	unsigned c2_joins;       /* card2_shelf_joins the count is of */
@@ -420,9 +423,9 @@ static bool dl_live(void)
 /* The music the Download run would get: the albums and the songs to ask
  * about; -1 while they are counted, 0 with no music on the card or with
  * Music turned off. And about how long: a second an album at MusicBrainz's
- * pace and two songs a second at LRCLIB's. */
+ * pace and LRCLIB's budget a song (LR_PER_MIN, src/lyrrun.h). */
 #define DL_S_ALBUM 1.2
-#define DL_S_LYRIC 0.5
+#define DL_S_LYRIC (60.0 / LR_PER_MIN)
 
 static bool hub_music(void);
 
@@ -539,7 +542,7 @@ static void download_value(const dl_counts *c, char *out, size_t n)
 	char sz[24], tm[48];
 
 	if (dl_live()) { snprintf(out, n, T(S_DOWNLOADS_RUNNING), run_pct()); return; }
-	if (!c) { snprintf(out, n, "%s", T(S_DOWNLOADS_COUNTING)); return; }
+	if (!c) { snprintf(out, n, "%s", T(dl_count_no_memory() ? S_HARE_NO_MEMORY : S_DOWNLOADS_COUNTING)); return; }
 	if (!online()) { snprintf(out, n, "%s", T(S_MENU_NEEDS_WIFI)); return; }
 	dl_plan_of(c, -1, &pl);
 	{
@@ -574,7 +577,7 @@ static void kind_value(const dl_counts *c, dl_kind k, char *out, size_t n)
 	dl_sum s;
 	const char *b;
 
-	if (!c) { snprintf(out, n, "%s", T(S_DOWNLOADS_COUNTING)); return; }
+	if (!c) { snprintf(out, n, "%s", T(dl_count_no_memory() ? S_HARE_NO_MEMORY : S_DOWNLOADS_COUNTING)); return; }
 	if (!dl_kind_in(k)) { snprintf(out, n, "%s", T(S_SCRAPER_OFF)); return; }
 	if ((b = dl_kind_blocked(c, k))) { snprintf(out, n, "%s", b); return; }
 	dl_sum_of(c, k, &s);
@@ -888,7 +891,7 @@ static void sub_of(dl_view *v, int only, char *out, size_t n, ui_glyph *mark)
 		int d, of;
 
 		dl_count_progress(&d, &of);
-		snprintf(out, n, "%s", T(S_DOWNLOADS_COUNTING));
+		snprintf(out, n, "%s", T(dl_count_no_memory() ? S_HARE_NO_MEMORY : S_DOWNLOADS_COUNTING));
 		return;
 	}
 	if (no_games(v) && card2_shelf_coming() != CARD2_COMING_NONE) {
@@ -1443,13 +1446,14 @@ static bool listed(char **v, int n, const char *name, const char *ext)
 }
 
 /* One card's folder of a system, read once for its games' marks: its sets',
- * its videos' and its covers' folders, and its titles (kept under the
- * folder the games are in) */
+ * its videos' and its covers' folders, EmulationStation's (es_take: the
+ * count has read them already), and its titles (kept under the folder the
+ * games are in) */
 typedef struct {
 	const char *root, *folder;
-	char dir[LIB_PATH * 2];
 	char **sets, **mp4, **png;
 	int nset, nmp4, npng;
+	const es_index *es;
 	db_titles titles;
 } card_lists;
 
@@ -1464,12 +1468,13 @@ static void card_lists_load(card_lists *l, const char *root, const char *folder)
 	l->sets = list_dir(dir, &l->nset);
 	l->mp4 = snaps_stems(root, folder, &l->nmp4);
 	l->png = snaps_cover_stems(root, folder, &l->npng);
+	l->es = es_take(root, folder);
 	db_titles_load(db_lib(), folder, &l->titles);
-	snprintf(l->dir, sizeof l->dir, "%s/%s", root, folder);
 }
 
 static void card_lists_free(card_lists *l)
 {
+	es_drop(l->es);
 	db_titles_free(&l->titles);
 	snaps_stems_free(l->mp4, l->nmp4);
 	snaps_stems_free(l->png, l->npng);
@@ -1524,9 +1529,9 @@ static void sysgames_load(dl_view *v, const char *folder)
 		d->card = g->card;
 		d->sib = g->sib;
 		d->st[DLK_COVERS] = (l->npng && bsearch(&stem, l->png, (size_t)l->npng, sizeof *l->png, name_cmp)) ||
-		                    es_art_cover(l->dir, g->file, g->name) ? GS_HAVE : GS_MISS;
+		                    es_art_listed(l->es, g->file, g->name, ES_COVER) ? GS_HAVE : GS_MISS;
 		if ((l->nmp4 && bsearch(&stem, l->mp4, (size_t)l->nmp4, sizeof *l->mp4, name_cmp)) ||
-		    es_art_video(l->dir, g->file, g->name))
+		    es_art_listed(l->es, g->file, g->name, ES_VIDEO))
 			d->st[DLK_VIDEOS] = GS_HAVE;
 		else d->st[DLK_VIDEOS] = dl_sys_on(DLK_VIDEOS, folder) ? GS_MISS : GS_OFF;
 		t = db_titles_find(&l->titles, g->file);
@@ -2240,6 +2245,15 @@ static void run_draw(dl_view *v, unsigned now)
 		snprintf(line, sizeof line, T(S_RADL_RETRYING), w);
 		it = (ds_line_item){ UI_GLYPH_CLOCK, line, DS_TONE_WARN };
 		ds_page_line(a->r, &pf, &it, 1);
+	} else if (v->mus && lane_on(DLQ_MUS) && v->mp.wait_ms) {
+		const unsigned sec = (v->mp.wait_ms + 999) / 1000;
+		char w[24], line[160];
+		ds_line_item it;
+
+		snprintf(w, sizeof w, "%u:%02u", sec / 60, sec % 60);
+		snprintf(line, sizeof line, T(S_RADL_RETRYING), w);
+		it = (ds_line_item){ UI_GLYPH_CLOCK, line, DS_TONE_WARN };
+		ds_page_line(a->r, &pf, &it, 1);
 	} else {
 		int got[DL_STATS];
 		bool shown[DL_STATS];
@@ -2387,6 +2401,24 @@ static bool names_rule(const char *folder)
 	return dl_sys_on(DLK_NAMES, folder);
 }
 
+/* Online through a phone's USB tethering, its mobile data likely: what a
+ * press is about to download asks first, once for all of it (net_via_phone's
+ * reading, the top bar's link mark; DESIGN.md 11.36). True to go on. */
+static const char *g_dl_test;
+static bool test_answer(const char *q);
+
+bool downloads_phone_ok(app *a)
+{
+	char q[256];
+	bool yes;
+
+	if (!net_via_phone()) return true;
+	cq_text(CQ_DL_METERED, q, sizeof q);
+	yes = g_dl_test ? test_answer(q) : confirm_ask(a, CQ_DL_METERED, q);
+	fprintf(stderr, "downloads: %s the phone's data\n", yes ? "over" : "not over");
+	return yes && a->running;
+}
+
 /* Download: each lane with what it has to do, side by side (src/dlq.h).
  * `only` one kind, or -1 for every kind that is in. */
 static bool run_start(dl_view *v, int only)
@@ -2398,6 +2430,7 @@ static bool run_start(dl_view *v, int only)
 	bool art = false, ra = false, cht = false, mus = false, due, cdue;
 	int i, j, covers = 0;
 
+	v->not_now = false;
 	if (!c) return false;
 	if (!online()) {
 		result_message(v->a, T(S_DOWNLOADS_HEADING), MSG_NEEDS_WIFI);
@@ -2411,6 +2444,10 @@ static bool run_start(dl_view *v, int only)
 	if (!pl.n && !due && !cdue && !(only < 0 && !v->only[0] && mus_todo(NULL) != 0)) return false;
 	if (pl.n && !pl.fits) {
 		result_message(v->a, T(S_DOWNLOADS_HEADING), T(S_SCRAPER_NO_ROOM));
+		return false;
+	}
+	if (!downloads_phone_ok(v->a)) {
+		v->not_now = true;
 		return false;
 	}
 	k.covers = (only < 0 || only == DLK_COVERS) && dl_kind_in(DLK_COVERS);
@@ -2731,7 +2768,7 @@ static void on_the_card(dl_view *v)
 enum { SET_SG, SET_SNAPS, SET_FOR, SET_NAMES, SET_ROOM, SET_ROWS };
 typedef struct {
 	dl_view *v;
-	char sg[32], room[32];
+	char sg[32], room[48];
 	unsigned char sound[SET_ROWS];
 	menu_choice choice[SET_ROWS];
 	const char *onoff[2], *fors[SNAPS_FOR_COUNT];
@@ -2748,11 +2785,16 @@ static int set_build(void *ctx, menu_row *rows, int max, const char **heading)
 	*heading = T(S_HOME_SETTINGS);
 	if (g_fx_user) {
 		/* a shot's key, linked */
-		snprintf(s->sg, sizeof s->sg, "\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2" "1a2b");
+		snprintf(s->sg, sizeof s->sg, "%s", private_name(pose_name("\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2" "1a2b")));
 	} else {
 		if (!sgdb_have_key()) snprintf(s->sg, sizeof s->sg, "%s", T(S_SYSMENU_SC_LINK));
 		else if (sgdb_key_state() == SGDB_REFUSED) snprintf(s->sg, sizeof s->sg, "%s", T(S_SCRAPER_KEY_REFUSED));
-		else sgdb_key_masked(s->sg, sizeof s->sg);
+		else {
+			char tail[sizeof s->sg];
+
+			sgdb_key_masked(tail, sizeof tail);
+			snprintf(s->sg, sizeof s->sg, "%s", private_name(tail));   /* the key's end */
+		}
 	}
 	for (k = 0; c && k < DLK_KINDS; k++) {
 		dl_sum sm;
@@ -2761,7 +2803,7 @@ static int set_build(void *ctx, menu_row *rows, int max, const char **heading)
 		room += sm.bytes;
 	}
 	if (c) bytes_text((double)room, s->room, sizeof s->room);
-	else snprintf(s->room, sizeof s->room, "%s", T(S_DOWNLOADS_COUNTING));
+	else snprintf(s->room, sizeof s->room, "%s", T(dl_count_no_memory() ? S_HARE_NO_MEMORY : S_DOWNLOADS_COUNTING));
 	rows[SET_SG] = (menu_row){ "SteamGridDB", s->sg, true };
 	rows[SET_SNAPS] = (menu_row){ T(S_SNAPS_HEADING), NULL, true };
 	rows[SET_FOR] = (menu_row){ T(S_SCRAPER_VIDEOS_FOR), T(VIDEOS_FOR[snaps_for()]), true };
@@ -3071,6 +3113,8 @@ static menu_result game_key(app *a, void *ctx, in_button key, int sel)
 	}
 	if (sel == DLK_NAMES || sel == DLK_ACH || sel == DLK_CHEATS) {
 		if (x->g->st[sel] != GS_MISS || !one_can(a, x, sel)) return MENU_FAILED;
+		/* A row can bring more than it says: names come with the video */
+		if (!downloads_phone_ok(a)) return MENU_CHANGED;
 		x->queue[0] = sel;
 		x->nq = 1;
 		x->at = 0;
@@ -3083,6 +3127,10 @@ static menu_result game_key(app *a, void *ctx, in_button key, int sel)
 			if (x->g->st[k] == GS_MISS && one_can(a, x, k) && !(k == DLK_VIDEOS && x->g->st[DLK_COVERS] == GS_MISS))
 				x->queue[x->nq++] = k;
 		if (!x->nq) return MENU_FAILED;
+		if (!downloads_phone_ok(a)) {
+			x->nq = 0;
+			return MENU_CHANGED;
+		}
 		one_next(x);
 		return MENU_CHANGED;
 	}
@@ -3176,8 +3224,9 @@ static void download(dl_view *v, int only)
 		open_run(v);
 		return;
 	}
-	if (!v->c) {
-		/* still counting: it starts as the count ends */
+	if (!v->c || dl_count_no_memory()) {
+		/* A new press after a failed count requests a fresh count. */
+		if (dl_count_no_memory()) dl_count_again(v->a, v->only);
 		uisound_play(DS_SOUND_ACCEPT);
 		v->pending = only;
 		return;
@@ -3185,9 +3234,9 @@ static void download(dl_view *v, int only)
 	if (run_start(v, only)) {
 		uisound_play(DS_SOUND_ACCEPT);
 		open_run(v);
-	} else if (only >= 0 && dl_kind_blocked(v->c, (dl_kind)only)) {
+	} else if (!v->not_now && only >= 0 && dl_kind_blocked(v->c, (dl_kind)only)) {
 		to_account(only == DLK_ACH);
-	} else {
+	} else if (!v->not_now) {
 		uisound_play(DS_SOUND_DENY);
 	}
 }
@@ -3462,6 +3511,10 @@ static void sysgames_keys(dl_view *v, dl_frame *f, unsigned now)
  * (card2_shelf_step), and then a count again with them (check-dl-count).
  * card2=in|out: until the page has seen the second card come in or go out
  * (cardslot's state file, which the check writes) and counted again.
+ * slice=FOLDER: test a single step within that shelf, then count again.
+ * reading: until the count has waited 300 ms for its reader (a slow card's
+ * folder). letgo: what Eject does first (card2_let_go), and how long it took.
+ * POWER: the button, with whatever is being read.
  * sums: each kind's numbers as the count has them, whatever an account or
  * the network says (a host build has no ScreenScraper account), and what
  * Download would get with every kind in (dl_plan_of).
@@ -3472,7 +3525,8 @@ static const char *g_dl_test;
 static unsigned g_dl_until, g_dl_wait_end;
 static bool g_dl_count_wait, g_dl_run_wait, g_dl_hold_wait, g_dl_pics_wait, g_dl_gone_wait, g_dl_counted_wait;
 static bool g_dl_music_wait;
-static bool g_dl_card2_wait;
+static bool g_dl_card2_wait, g_dl_reading_wait;
+static unsigned g_dl_reading_since;
 static int g_dl_card2_is = -1;   /* card2=in|out: until the page counts it so (1, 0) */
 static char g_dl_gone[512];
 #define DL_TEST_WAIT_MS 30000
@@ -3535,6 +3589,7 @@ static void test_sums(dl_view *v)
 	dl_plan pl;
 	int k;
 
+	fprintf(stderr, "downloads-test: generation=%u\n", dl_count_gen());
 	if (!v->c) {
 		fprintf(stderr, "downloads-test: sums none\n");
 		return;
@@ -3574,6 +3629,53 @@ static void test_hub(dl_view *v)
 		fprintf(stderr, "|%d=%s", k, no_games(v) ? "" : val);
 	}
 	fprintf(stderr, "\n");
+}
+
+/* The question before a download over a phone's data, in a script: `yes` or
+ * `no` right after the press is its answer; neither, and it is no */
+static bool test_answer(const char *q)
+{
+	bool yes = !strncmp(g_dl_test, "yes", 3), no = !strncmp(g_dl_test, "no", 2);
+
+	if (yes || no) {
+		g_dl_test += yes ? 3 : 2;
+		if (*g_dl_test == ',') g_dl_test++;
+	}
+	fprintf(stderr, "downloads-test: asked %s|%s\n", yes ? "yes" : no ? "no" : "none", q);
+	return yes;
+}
+
+/* get=FOLDER|NAME: A on Get What's Missing in that game's panel, and
+ * whether something of it started, which it lets go; cheats=FOLDER|NAME: the
+ * same on its Cheats row (`row` says which) */
+static void test_get(dl_view *v, const char *what, int row)
+{
+	const char *bar = strchr(what, '|');
+	const system_cfg *sc = NULL;
+	char folder[CFG_STR];
+	int i, r;
+
+	if (!bar || (size_t)(bar - what) >= sizeof folder) return;
+	snprintf(folder, sizeof folder, "%.*s", (int)(bar - what), what);
+	for (i = 0; i < v->a->sys.count; i++)
+		if (!strcmp(v->a->sys.systems[i].folder, folder)) sc = &v->a->sys.systems[i];
+	if (sc) sysgames_load(v, folder);
+	for (i = 0; sc && i < v->ngames; i++) {
+		game_ctx x = { .v = v, .g = &v->games[i], .sc = sc };
+
+		if (strcmp(v->games[i].name, bar + 1)) continue;
+		one_look(&x);
+		g_one = &x;
+		r = game_key(v->a, &x, IN_ACCEPT, row);
+		fprintf(stderr, "downloads-test: get %s taken=%d started=%d left=%d\n", what, r != MENU_FAILED,
+		        x.phase != ONE_IDLE, x.nq);
+		if (x.phase == ONE_SS) ss_run_cancel();
+		if (x.phase == ONE_CHT) cheats_cancel();
+		if (x.video_asked) ss_run_videos_default();
+		g_one = NULL;
+		return;
+	}
+	fprintf(stderr, "downloads-test: get %s not found\n", what);
 }
 
 static void test_look(dl_view *v, const char *what)
@@ -3631,6 +3733,7 @@ static void dl_test(dl_view *v, app *a)
 	static const struct { const char *name; in_button b; } BTN[] = {
 		{ "A", IN_ACCEPT }, { "B", IN_BACK }, { "X", IN_X }, { "Y", IN_Y }, { "START", IN_START },
 		{ "UP", IN_UP }, { "DOWN", IN_DOWN }, { "LEFT", IN_LEFT }, { "RIGHT", IN_RIGHT },
+		{ "POWER", IN_POWER },
 	};
 	char tok[512];
 	unsigned now = plat_now_ms();
@@ -3651,6 +3754,10 @@ static void dl_test(dl_view *v, app *a)
 	g_dl_counted_wait = false;
 	if (g_dl_run_wait && dl_live()) return;
 	g_dl_run_wait = false;
+	if (!dl_count_waiting()) g_dl_reading_since = now;
+	if (g_dl_reading_wait && now - g_dl_reading_since < 300 && now < g_dl_wait_end) return;
+	if (g_dl_reading_wait) fprintf(stderr, "downloads-test: reading=%d\n", dl_count_waiting());
+	g_dl_reading_wait = false;
 	if (g_dl_music_wait && mus_todo(NULL) < 0 && now < g_dl_wait_end) return;
 	g_dl_music_wait = false;
 	if (g_dl_hold_wait && g_fake.on && !g_fake.held && now < g_dl_wait_end) return;
@@ -3672,6 +3779,21 @@ static void dl_test(dl_view *v, app *a)
 		if (!strcmp(tok, BTN[i].name)) a->in.pressed[BTN[i].b] = true;
 	if (!strncmp(tok, "wait=", 5)) g_dl_until = now + (unsigned)atoi(tok + 5);
 	if (!strcmp(tok, "count")) g_dl_count_wait = true;
+	if (!strncmp(tok, "slice=", 6)) {
+		int done = 0, of;
+
+		/* A zero budget takes just one unit. A populated shelf must
+		 * give the page a turn before it finishes. */
+		dl_count_again(a, tok + 6);
+		for (int i = 0; i < a->sys.count; i++) {
+			dl_count_step(a, 0);
+			if (!strcmp(a->sys.systems[i].folder, tok + 6)) break;
+		}
+		dl_count_progress(&done, &of);
+		fprintf(stderr, "downloads-test: inside shelf=%d\n",
+		        dl_counting() && done < a->sys.count && !strcmp(a->sys.systems[done].folder, tok + 6));
+		dl_count_again(a, v->only);
+	}
 	if (!strcmp(tok, "counted")) {
 		g_dl_counted_wait = true;
 		g_dl_wait_end = now + DL_TEST_WAIT_MS;
@@ -3700,6 +3822,15 @@ static void dl_test(dl_view *v, app *a)
 		g_dl_card2_is = !strcmp(tok + 6, "in");
 		g_dl_wait_end = now + DL_TEST_WAIT_MS;
 	}
+	if (!strcmp(tok, "reading")) {
+		g_dl_reading_wait = true;
+		g_dl_reading_since = now;
+		g_dl_wait_end = now + DL_TEST_WAIT_MS;
+	}
+	if (!strcmp(tok, "letgo")) {
+		card2_let_go();
+		fprintf(stderr, "downloads-test: let go ms=%u reading=%d\n", plat_now_ms() - now, dl_count_waiting());
+	}
 	if (!strcmp(tok, "sums")) test_sums(v);
 	if (!strncmp(tok, "hold=", 5)) {
 		g_fake.hold_at = atoi(tok + 5);
@@ -3719,6 +3850,15 @@ static void dl_test(dl_view *v, app *a)
 	if (!strncmp(tok, "fake=", 5)) fake_start(v, atoi(tok + 5));
 	if (!strncmp(tok, "list=", 5)) test_list(v, tok + 5);
 	if (!strncmp(tok, "look=", 5)) test_look(v, tok + 5);
+	if (!strncmp(tok, "get=", 4)) test_get(v, tok + 4, GP_GET);
+	if (!strcmp(tok, "end")) fprintf(stderr, "downloads-test: end shown=%d\n", top_of(v)->v == V_DONE);
+	/* Download on the last run's end, before the new count is whole */
+	if (!strcmp(tok, "again")) {
+		dl_count_again(a, v->only);
+		v->c = NULL;
+		download(v, -1);
+	}
+	if (!strncmp(tok, "cheats=", 7)) test_get(v, tok + 7, DLK_CHEATS);
 	if (!strcmp(tok, "hub")) test_hub(v);
 	if (!strncmp(tok, "shot=", 5)) {
 		SDL_Surface *out = SDL_CreateRGBSurfaceWithFormat(0, ZYPEROS_SCREEN_W, ZYPEROS_SCREEN_H, 32,
@@ -3737,12 +3877,23 @@ static void dl_test(dl_view *v, app *a)
 
 /* ---- the page ------------------------------------------------------------------------- */
 
+/* Rescan in the menu of what SELECT opened (MP4) read every shelf again:
+ * counted again, and a system's games, held by their place in one, too */
+static void library_moved(dl_view *v)
+{
+	dl_frame *f = top_of(v);
+
+	dl_count_again(v->a, v->only);
+	if (f->v == V_GAMES) sysgames_reload(v, f);
+}
+
 static void dl_page(app *a, const char *only)
 {
 	dl_view *v = calloc(1, sizeof *v);
 	int base;
 	unsigned beat = 0;
 	bool dirty = true;
+	unsigned lib = shelves_gen();
 
 	if (!v) return;
 	v->a = a;
@@ -3756,6 +3907,10 @@ static void dl_page(app *a, const char *only)
 	v->gen = dl_count_gen();
 	v->c2_in = card2_shelf_dl_in();
 	v->c2_joins = card2_shelf_joins();
+	/* Said as it opens: a page that stands still before its count ends says
+	 * nothing more, and a log then does not tell which page it was (#519) */
+	fprintf(stderr, "downloads: opened%s%s, %d systems, second card %s, %s\n", v->only[0] ? " for " : "", v->only,
+	        a->sys.count, v->c2_in ? "in" : "not in", online() ? "online" : "not online");
 	dl_count_again(a, v->only);
 	musicdl_count_again();
 	push(v, V_HUB);
@@ -3799,6 +3954,9 @@ static void dl_page(app *a, const char *only)
 			power_off(a);              /* the run with everything else */
 			break;
 		}
+		if (page_select(a, NULL)) dirty = true;
+		if (!a->running) break;            /* POWER there */
+		if (lib != shelves_gen()) { lib = shelves_gen(); library_moved(v); }
 		/* The level keys as on every other page (src/levels.h): the boost
 		 * of what plays behind, the motor's tap at the top, the pop */
 		levels_keys(&a->in, BOOST_HIDE);
@@ -3825,9 +3983,12 @@ static void dl_page(app *a, const char *only)
 			if (f->v == V_GAMES) sysgames_reload(v, f);
 			dirty = true;
 		}
-		/* The count goes on a system at a time, a frame's share */
-		if (dl_counting()) {
-			dl_count_step(a, DL_COUNT_MS);
+		/* A slice changes nothing on screen until a whole count is ready
+		 * (dl_count_gen below). Take input between slices, without drawing
+		 * the same Counting page for each one. */
+		if (dl_counting() && !dl_count_step(a, DL_COUNT_MS) && dl_count_no_memory()) {
+			/* No result. A pending press must not carry into a later count. */
+			v->pending = -2;
 			dirty = true;
 		}
 		/* ...and the music's, a few songs a frame: what the Music row and
@@ -3845,14 +4006,26 @@ static void dl_page(app *a, const char *only)
 			if (f->v == V_SYSTEMS && v->c && f->row >= v->c->n) f->row = v->c->n ? v->c->n - 1 : 0;
 			if (v->pending != -2 && v->c) {
 				int p = v->pending;
+				bool go;
 
+				/* the last run's end is taken off, but by Not Now,
+				 * which leaves the page as it was */
 				v->pending = -2;
-				if (f->v == V_DONE) v->depth--;
-				if (run_start(v, p)) open_run(v);
+				go = run_start(v, p);
+				if (f->v == V_DONE && !v->not_now) v->depth--;
+				if (go) open_run(v);
+				else if (v->not_now) dirty = true;
 				else if (p >= 0 && dl_kind_blocked(v->c, (dl_kind)p)) to_account(p == DLK_ACH);
 				else uisound_play(DS_SOUND_DENY);
 				f = top_of(v);
 			}
+			dirty = true;
+		}
+		/* A count of no games stands until the next one begins: that one may
+		 * find some (the second card's have just joined), so the page counts,
+		 * as with none before. A card still being read has its own words. */
+		if (v->c && !v->c->n && dl_counting() && card2_shelf_coming() == CARD2_COMING_NONE) {
+			v->c = NULL;
 			dirty = true;
 		}
 		if (f->v == V_RUN) {
@@ -3919,7 +4092,8 @@ static void dl_page(app *a, const char *only)
 		       (f->v == V_RUN && v->rp.state != RADL_WORKING);
 		if (now - beat >= 1000) { beat = now; dirty = true; }
 		if (!dirty && !anim) {
-			plat_input_wait(f->v == V_RUN || dl_counting() ? 16 : 80);
+			if (!dl_counting() || dl_count_waiting())
+				plat_input_wait(f->v == V_RUN || dl_counting() ? 16 : 80);
 			continue;
 		}
 		dirty = false;
@@ -3934,6 +4108,7 @@ static void dl_page(app *a, const char *only)
 		plat_present();
 		ui_frame_rest(8);
 	}
+	dl_count_cancel();
 	close_run_view();
 	nc_stop();
 	mt_stop();
@@ -4196,7 +4371,7 @@ void downloads_shot(app *a)
 	g_fx_mus_todo = st == 2 || st == 26 ? 0 : 12;
 	if (st == 43) g_fx_art = g_fx_ra = g_fx_cht = 0;
 	g_fx_pct = st == 1 || st == 42 ? 41 : -1;
-	g_fx_user = st == 27 ? NULL : "tarik";
+	g_fx_user = st == 27 ? NULL : pose_name("tarik");
 	memset(&v, 0, sizeof v);
 	v.a = a;
 	v.fixture = true;

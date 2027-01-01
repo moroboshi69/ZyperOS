@@ -200,8 +200,8 @@ float ch_screen_hold(const ch_screen *s, unsigned now);
  * full charge", and only once held at the limit). Offered with a charge
  * limit saved (MENU > Charge Limit), the cable in and the battery short of
  * full, whether it is still charging up to the limit or held there. It
- * lasts until the cable comes out or the battery is full; then the saved
- * limit is back. A restart ends it too: the launcher keeps it in /tmp. */
+ * lasts for this cable, even at full charge. A new boot clears /tmp,
+ * but starting the launcher again on the same cable keeps the choice. */
 typedef enum { CH_FULL_NONE, CH_FULL_START, CH_FULL_END } ch_full_do;
 
 /* Y offered now: `saved` the saved limit (0 for Off), `active` a full

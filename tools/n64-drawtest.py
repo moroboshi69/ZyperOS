@@ -14,7 +14,7 @@ Glide64 by the sum of the microcode's first 3 KB, GLideN64 by the name in its
 data. The program gives them that sum and that name. It draws nothing on a
 real Nintendo 64.
 
-    python3 tools/n64-drawtest.py OUT.z64
+    python3 tools/n64-drawtest.py OUT.z64 [--fp-delay]
 """
 import struct
 import sys
@@ -249,7 +249,7 @@ def vertex(x, y, s, t, r, g, b):
     return struct.pack(">hhhHhhBBBB", x, y, 0, 0, s * 32, t * 32, r, g, b, 255)
 
 
-def rom():
+def rom(fp_delay=False):
     f = bytearray(0x100000)
     f[0:16] = struct.pack(">IIII", 0x80371240, 0x0000000F, 0x80000400, 0x00001444)
     f[0x20:0x34] = b"ZYPER DRAW TEST     "
@@ -259,7 +259,23 @@ def rom():
         f[at + 0xC00:at + 0xC00 + len(data)] = data
 
     boot, main = assemble(BOOT, 0xA4000040), assemble(MAIN, 0x80000400)
-    assert len(boot) < 0xFC0 and len(main) < 0x1C00
+    if fp_delay:
+        # Also copy the exception vector (ROM 0xd80 -> RDRAM 0x180).
+        # COP1 is off. The branch at 0x8000040c takes a COP1 exception
+        # in its delay slot. The handler records Cause, EPC and Status,
+        # enables COP1 and returns to the branch. Drawing must then work.
+        boot = assemble(BOOT.replace("li t1, 0x400", "li t1, 0x180")
+                            .replace("0x10001000", "0x10000d80"), 0xA4000040)
+        vector = [
+            0x40086800, 0x40097000, 0x400A6000,       # mfc0 t0/1/2, Cause/EPC/Status
+            0x3C0BA000, 0xAD682800, 0xAD692804, 0xAD6A2808,
+            0x3C083000, 0x35080002, 0x40886000, 0,    # Status = CU0 | CU1 | EXL
+            0x42000018, 0,                            # eret
+        ]
+        put(0x180, struct.pack(">13I", *vector))
+        main = struct.pack(">6I", 0x3C081000, 0x40886000, 0,  # Status = CU0
+                           0x11080002, 0x44090000, 0) + main  # beq t0,t0,+2; mfc1 t1,f0
+    assert len(boot) < 0xD40 and len(main) < 0x1C00
     f[0x40:0x40 + len(boot)] = boot
     put(CODE, main)
     for i in 0, 1:
@@ -279,7 +295,7 @@ def rom():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) != 2 and sys.argv[2:] != ["--fp-delay"]:
         sys.exit(__doc__)
     with open(sys.argv[1], "wb") as o:
-        o.write(rom())
+        o.write(rom(len(sys.argv) == 3))

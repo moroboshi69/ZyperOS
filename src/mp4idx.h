@@ -32,7 +32,9 @@ void mp4idx_step(void);
 const mi_song *mp4idx_song(const char *path);
 /* The copy itself, for what builds from it (src/mp4songs.h) */
 const mi_index *mp4idx_get(void);
-/* Moves each time the copy is loaded again */
+/* The videos' (Videos/.media/index.tsv): what it says of the one at `path` */
+const mi_video *mp4idx_video(const char *path);
+/* Moves each time either copy is loaded again */
 unsigned mp4idx_gen(void);
 /* A run under way: songs read of the songs to read (`n` 0 until it has
  * listed them) */
