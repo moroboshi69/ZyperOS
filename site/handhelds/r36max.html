@@ -1,0 +1,59 @@
+title: R36Max and ZyperOS 1.1.3: The First Start Is Still to Come
+description: From 1.1.3 the R36S's card carries the XiFan R36Max: a 4.0 in 720x720 screen, three hardware types, and no unit tried yet.
+summary: The XiFan R36Max on the R36S's card: a square 720x720 screen, three hardware types, and no unit tried yet.
+name: R36Max
+short: R36Max
+crumb: R36Max
+family: R36S
+work: 230
+since: 1.1.3
+version: 1.1.3
+published: 2027-01-01
+updated: 2027-01-01
+image: R36S
+guides: zyperos-systems-and-folders, zyperos-controls-and-saves, zyperos-guide
+---
+<p>The R36Max is a vertical handheld with the R36S's chip, a 4.0 in 720x720 screen and the R36S clone boards' buttons and sticks. <strong>From ZyperOS 1.1.3 the R36S's card carries it, and nobody has started it on a unit yet.</strong> If you have an R36Max and can test it, see <a href="https://zyperos.com/board/230">its post on the ZyperOS Board</a>.</p>
+
+<div class="table-wrap">
+<table>
+  <tbody>
+    <tr><th scope="row">First release</th><td>ZyperOS 1.1.3</td></tr>
+    <tr><th scope="row">Boards</th><td>R36Max Type 1, Type 2 and Type 3, on the R36S clone tree's hardware</td></tr>
+    <tr><th scope="row">Screen</th><td>4.0 in, 720x720</td></tr>
+    <tr><th scope="row">Install</th><td>ZyperOS Installer: R36S, then Clone boards &gt; R36Max · Type 1, Type 2 or Type 3</td></tr>
+    <tr><th scope="row">MENU</th><td>FN, the soccer-ball Function button</td></tr>
+    <tr><th scope="row">Closed files</th><td>None</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2>What ZyperOS carries for the R36Max</h2>
+<p>None of this has been seen working on an R36Max yet. It is built from the three boards' stock device trees, and what their makers' firmware does:</p>
+<ul>
+  <li><strong>Three boards, three overlays.</strong> Type 1 has an amplifier fed from the headphone output, Type 2 takes its backlight on PWM0, and Type 3 has the amplifier's class D alone. Each overlay holds its panel's 720x720 mode and 24 init commands, its reset and power switch, the sticks' multiplexer and the speaker, from its stock tree.</li>
+  <li><strong>Its charging.</strong> 800 mA, the maker's figure in the factory R36 Max tree, for its 2832 mAh battery.</li>
+  <li><strong>The rest of the board.</strong> Its buttons, sticks, DC port, OTG 5 V line, headphone jack and second card slot are the R36S clone tree's, taken from its stock trees.</li>
+  <li><strong>No radio inside.</strong> Wi-Fi and Bluetooth come from a USB adapter on the OTG port, as on the <a href="/handhelds/r36s/">R36S</a>.</li>
+</ul>
+<p>Its drawing is a first draft from photos, and its 3D model is to come. What is unproven on a unit: the glass's 71.8 mm, the red light alone, the 85°C Slow Down At default, and which USB-C port charges.</p>
+
+<h2>Install ZyperOS on the R36Max</h2>
+<p>Nobody has started ZyperOS on an R36Max yet: these steps come from its boards' stock trees, and the first unit may need changes.</p>
+<ol class="steps">
+  <li>Open ZyperOS Installer on your computer with a microSD card in it, pick R36S, then the card, and choose Erase and install.</li>
+  <li>At the Board step, open Clone boards and pick R36Max · Type 1. If the screen stays black, write the card again with R36Max · Type 2, then Type 3: the three types differ in their panel's lines and their speaker.</li>
+  <li>Put the card in the TF1-OS slot, turn the R36Max on, and follow the tutorial.</li>
+</ol>
+
+<h2 id="questions">Questions</h2>
+<h3>Does ZyperOS run on the R36Max?</h3>
+<p>From ZyperOS 1.1.3 the R36S's card carries it, with the three R36Max rows in ZyperOS Installer. Nobody has started it on an R36Max yet.</p>
+<h3>How do I know which R36Max type I have?</h3>
+<p>Its stock card's device tree is named <code>rk3326-r36max-type1-linux.dtb</code>, <code>type2</code> or <code>type3</code> in its own folder. If you don't have the card, try ZyperOS Installer's R36Max · Type 1 first, then Type 2 and Type 3 if the screen stays black.</p>
+<h3>Does the R36Max need a Wi-Fi adapter?</h3>
+<p>Yes. It has no Wi-Fi of its own, so it takes a USB adapter on its OTG port, as the R36S does.</p>
+<h3>What is the soccer-ball button?</h3>
+<p>It is the Function key, FN, and it is MENU as on the R36S: held or pressed as the R36S's FN.</p>
+<h3>Which USB-C port charges the R36Max?</h3>
+<p>Not known yet. It has a USB-C port at the bottom, on each side of the headphone jack; nobody has said which one charges it.</p>

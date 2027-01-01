@@ -55,6 +55,7 @@ runs | k36 | K36 | k36p1 k36p4 r36prop4 rx6h | second-card-slot=?; rumble=cant; 
 runs | r36-ultra | R36 Ultra | ultrav1 ultrav2 | wi-fi=Built in; screen=720x720; second-card-slot=cant; rumble=cant; rumble-in-ports=cant; headphones-noticed-when-they-go-in=not; link-cable-over-one-usb-c-cable=untried: link_cable is on in the R36S's profile and its port is a host, with the Wi-Fi chip on the same lines; flash-drive=untried: usbdrive is in the R36S's image, with the Wi-Fi chip on the port's lines; a-phones-internet-over-usb=untried: CONFIG_USB_NET_RNDIS_HOST=m in the R36S's kernel and its port is a host, with the Wi-Fi chip on the same lines; file-transfer-over-the-cable=untried: the R36S's image gives the cable its network (S40usbgadget), with the Wi-Fi chip on the port's lines
 runs | r36-ultra-x | R36 Ultra X, R36 UltraX, GRC802-MB, GRC802-MB V1.1-20260305 | ultrax
 runs | r36s-clones | R36S clone, fake R36S, Soy Sauce, R36S Soy Sauce, Y3506_V03, Y3506_V04_20250529, Y3506_V05_20251215, 2548, 2551, 2601 | ss2551 ss2601 ssp1 ssp2 ssp4 ss2548 ssv06 | second-card-slot=?; rumble=cant; rumble-in-ports=cant
+runs | r36max | R36Max, R36 Max | r36maxt1 r36maxt2 r36maxt3 | screen=720x720
 
 same | - | R36S-V12 | Look at the board, beside the Rockchip chip. A genuine one has two memory chips at the top left. The clones that owners have opened have one.
 
@@ -73,7 +74,7 @@ ask | 84 | Anbernic RG351P, RG351P
 ask | 111 | Anbernic RG353 family, RG353V, RG353VS, RG353P, RG353PS, RG353M
 ask | 291 | Anbernic RG SP, RGSP
 ask | 86 | A10 Mini V4, A10 Mini
-ask | 230 | R36Max, R36 Max
+work | 230 | R36Max, R36 Max
 ask | 320 | R40XX
 
 no | - | K36S, AISLPC K36S | It is another board than the K36, with a Wi-Fi chip on other lines.
