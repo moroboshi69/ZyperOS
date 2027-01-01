@@ -104,6 +104,16 @@ zs_channel *channel_open(void *ctx, channel_cb output, channel_cb receive)
 	struct sockaddr_conn addr = {0};
 	const struct sctp_event event = { .se_type = SCTP_ASSOC_CHANGE, .se_on = 1 };
 	const struct linger abort_close = { .l_onoff = 1, .l_linger = 0 };
+	/* A whole picture at once, then nothing until the next: after each rest
+	 * the library's limit of four packets a burst starts the picture again
+	 * from four, and 64 KB take five round trips. 0 is no such limit (RFC
+	 * 6458, 8.1.24). The congestion window and the send buffer stay. */
+	const struct sctp_assoc_value burst = { .assoc_id = SCTP_FUTURE_ASSOC, .assoc_value = 0 };
+	/* The last packets of a picture have nothing behind them that would tell
+	 * of their loss, only this timer: the library's second is a picture that
+	 * stands for a second. 400 ms is what a browser's own end waits
+	 * (WebRTC's dcsctp_options.h), above its 200 ms for a late SACK. */
+	const struct sctp_rtoinfo again = { .srto_assoc_id = SCTP_FUTURE_ASSOC, .srto_initial = 500, .srto_min = 400 };
 	const int yes = 1, send_bytes = 8 * ZS_CHUNK, receive_bytes = ZS_CHUNK;
 	struct socket *s;
 	zs_channel *ch;
@@ -138,6 +148,8 @@ zs_channel *channel_open(void *ctx, channel_cb output, channel_cb receive)
 	    usrsctp_setsockopt(s, SOL_SOCKET, SO_SNDBUF, &send_bytes, sizeof send_bytes) ||
 	    usrsctp_setsockopt(s, SOL_SOCKET, SO_RCVBUF, &receive_bytes, sizeof receive_bytes) ||
 	    usrsctp_setsockopt(s, IPPROTO_SCTP, SCTP_NODELAY, &yes, sizeof yes) ||
+	    usrsctp_setsockopt(s, IPPROTO_SCTP, SCTP_MAX_BURST, &burst, sizeof burst) ||
+	    usrsctp_setsockopt(s, IPPROTO_SCTP, SCTP_RTOINFO, &again, sizeof again) ||
 	    usrsctp_setsockopt(s, IPPROTO_SCTP, SCTP_PEER_ADDR_PARAMS, &path, sizeof path) ||
 	    usrsctp_setsockopt(s, IPPROTO_SCTP, SCTP_EVENT, &event, sizeof event) ||
 	    usrsctp_bind(s, (struct sockaddr *)&addr, sizeof addr) ||

@@ -9,3 +9,7 @@ CHECKS += check-watch
 #| the picture whole under it, and a finger's tap reaches each box. Skips without Chrome, without
 #| zystream's libraries, or without the play page's frame.
 #| Two browser tabs check independent video suspension, audio, lost replies, delayed requests and a new keyframe on return.
+#| With usrsctp, a second run has a display of known pixels and a link that can be made slow (`tools/zystream-link.c`):
+#| each approved pixel arrives exactly, an unsigned picture never, and a link too slow for exact pictures goes on
+#| with H.264 and has exact ones again when it is good, with no black and no older picture between, and the privacy
+#| card at once in both.

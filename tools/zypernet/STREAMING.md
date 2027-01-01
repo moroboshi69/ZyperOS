@@ -159,7 +159,18 @@ The handheld build links usrsctp. A host build uses it when pkg-config finds it.
 The browser receives independent LZ4 blocks in ordered chunks of up to 16 KiB.
 It acknowledges a complete image after drawing it. Each viewer can hold one image.
 The next capture uses the latest approved picture. No image depends on an earlier one.
-Slow viewers reduce their own frame rates. The fastest visible viewer sets the capture rate.
+
+Each viewer starts with H.264 video on the ordinary WebRTC track.
+It changes to lossless images only when its link carries nearly all the pictures of the capture.
+The sender finds that out by a trial beside the video, [way.h](../../src/zystream/way.h).
+A trial sends the first 16 KiB of an image, then twice as much each time, and then a whole one.
+Each part must be acknowledged within one picture's period. The browser does not show a part.
+Lossless images that take longer than 1.11 periods for one second bring the video back.
+The next trial follows after 3 seconds. The wait doubles after each failure, up to 60 seconds.
+Both kinds carry a time on the same 90 kHz clock, and the page shows the newest one.
+The privacy card and the hidden page have the same rules in both kinds.
+
+The fastest visible viewer sets the capture rate.
 A heavy game reduces the requested rate without changing the pixel dimensions.
 Hidden viewers stop video delivery. Audio still needs regular checks of the sharing indicator.
 
@@ -169,7 +180,7 @@ The existing CPU path supports framebuffer displays and drivers without native f
 The browser only receives a signed picture or a privacy card. Audio uses Opus.
 The phone controller page never requests the panel capture.
 
-Browsers without a data channel and direct TV casting keep H.264 video.
+Browsers without a data channel or `requestVideoFrameCallback`, and direct TV casting, keep H.264 video.
 This compatibility mode can change colors and reduce resolution.
 The [ZyperNet rate policy](../../src/zypernet/rate.h) applies to those H.264 streams.
 
