@@ -42,9 +42,12 @@ started again and the game is heard; a port starts when none lives; a new
 launcher takes over the one that runs. An output that fails is tried again at
 the next event (a route, a device that comes, a source that starts, a wake)
 and at no other time. With nothing to play it is closed. Its priority is the
-one Diatom's own sound has. `MIX_SAY=1` prints the boost's levels: a song or a
-game alone is what it was before the mix, sample for sample, and both at once
-have one boost and one limiter over their sum.
+one Diatom's own sound has. A song or a game alone is what it was before the
+mix, sample for sample. Under a song each of Game Volume's levels is its share
+of the game alone at the same boost (0, +9 and +18 dB), in a loud and in a
+quiet part, and neither a level, a boost nor a song that begins or ends makes
+an edge. `MIX_SAY=1` prints the boost's levels, the shares, the steps and what
+a period costs (`build-native/mixbus-check levels`, `turns`, `cost`).
 
 ## Try simultaneous music and game sound
 
@@ -64,6 +67,9 @@ file keeps the individual outputs and has no Game Volume.
    and the game is at its full level. Play it again, and the row is split.
 5. Hold VOL+ past the top. The boost moves both sources, and nothing breaks up.
    Do the same with the song alone, the game alone and a headset.
+6. With the boost at its last cell, play a quiet part of a song and turn Game
+   Volume from 1 to 20. Each step is louder than the one before, and the song
+   stays in front at the low ones.
 
 The launcher binds a listener after the first draw on the home path or
 alongside a direct launch. The worker opens the selected PCM on demand.
@@ -71,7 +77,8 @@ The game, player, menu music, UI and video previews each feed a separate
 48 kHz stereo ring.
 The worker sums corresponding channels, limits peaks and ramps in on the
 new device. The equalizer stays with each source; the boost and its limiter
-are the worker's, once, over the sum. A failed output rests until the next
+are the worker's, once for the game and once for the song, and a limiter with
+no boost holds their sum. A failed output rests until the next
 event. Check the log for `mix:` lines. A headset that is gone never moves the
 sound to the speaker by itself: the route does.
 
