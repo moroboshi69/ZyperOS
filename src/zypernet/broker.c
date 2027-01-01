@@ -37,7 +37,7 @@
 enum { ROOMS = 4, PORT = 56396, SETUP_MS = 120000, FIND_MS = 1000, PROBE = 16, TITLE = 64 };
 
 static struct {
-	bool host, nearby, phone, explicit_port;
+	bool host, nearby, phone, hotspot, explicit_port;
 	const char *web, *lang, *label;
 	const char *relay;
 	const char *dir, *rom, *core, *cores, *library;
@@ -757,6 +757,7 @@ static bool arguments(int argc, char **argv)
 		else if (!strcmp(key, "--relay")) cfg.relay = v;
 		else if (cfg.phone && !strcmp(key, "--web")) cfg.web = v;
 		else if (cfg.phone && !strcmp(key, "--lang")) cfg.lang = v;
+		else if (cfg.phone && !strcmp(key, "--hotspot") && !strcmp(v, "1")) cfg.hotspot = true;
 		else if (!strcmp(key, "--dir")) cfg.dir = v;
 		else if (!strcmp(key, "--core")) cfg.core = v;
 		else if (!strcmp(key, "--cores")) cfg.cores = v;
@@ -795,7 +796,7 @@ static const char *run(void)
 		const char *error = radio_cartridge_local(cfg.dir, cfg.rom, &cart, &size, digest);
 		if (error) return error;
 		display_title(label);
-		return phone_serve(cfg.own, cfg.mask, cfg.explicit_port ? (int)cfg.port : -1,
+		return phone_serve(cfg.own, cfg.mask, cfg.explicit_port ? (int)cfg.port : -1, cfg.hotspot,
 		                   cfg.web, cfg.lang, (const char *)label, cart, size, digest, listen_local);
 	}
 	int fd = cfg.relay ? room_open(cfg.own, cfg.relay, cfg.host) : find_peer();

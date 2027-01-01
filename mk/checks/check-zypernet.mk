@@ -19,7 +19,7 @@ ZN_DL = $(if $(filter Linux,$(shell uname -s)),-ldl,)
 ZN_TLS := $(shell pkg-config --exists openssl liblzma 2>/dev/null && echo yes)
 ZN_SCTP := $(shell pkg-config --exists openssl usrsctp 2>/dev/null && echo yes)
 ZN_SDL := $(shell pkg-config --exists sdl2 SDL2_image SDL2_ttf 2>/dev/null && echo yes)
-check-zypernet: $(ZN_OUT)/zypernet-check $(if $(ZN_TLS),$(ZN_OUT)/zypernet $(ZN_OUT)/zn-launcher-check $(ZN_OUT)/zn-radio-check $(ZN_OUT)/zn-cartridge-check) \
+check-zypernet: $(ZN_OUT)/zypernet-check $(if $(ZN_TLS),$(ZN_OUT)/zypernet $(ZN_OUT)/zypernet-brief $(ZN_OUT)/zn-launcher-check $(ZN_OUT)/zn-radio-check $(ZN_OUT)/zn-cartridge-check) \
                 $(if $(ZN_SCTP),$(ZN_OUT)/zn-direct-check) $(if $(ZN_SDL),$(ZN_OUT)/zn-local-check)
 	@$<
 	@if command -v node >/dev/null; then node $(ZN_LAB)/ds/view-check.js; else echo "skipped: DS screen layouts, Node required"; fi
@@ -28,7 +28,7 @@ ifeq ($(ZN_TLS),yes)
 	@python3 -B $(ZN_LAB)/relay-check.py
 	@python3 -B $(ZN_LAB)/cartridge-check.py $(ZN_OUT)/zn-cartridge-check
 	@python3 $(ZN_LAB)/broker-check.py $(ZN_OUT)/zypernet
-	@python3 -B $(ZN_LAB)/phone-check.py $(ZN_OUT)/zypernet
+	@python3 -B $(ZN_LAB)/phone-check.py $(ZN_OUT)/zypernet --brief $(ZN_OUT)/zypernet-brief
 	@python3 -B $(ZN_LAB)/rooms-check.py $(ZN_OUT)/zn-launcher-check $(abspath $(ZN_OUT)/zypernet)
 else
 	@echo "skipped: ZyperNet broker tests, OpenSSL and liblzma required"
@@ -75,7 +75,9 @@ $(ZN_OUT)/zypernet-check: $(ZN_LAB)/test.c $(ZN_SRC) $(ZN_HEADERS) src/p2.c src/
 ZN_BROKER = src/zypernet/broker.c src/zypernet/phone.c src/p2d/ws.c src/sha1.c src/httpd.c src/cardwork.c \
             src/zypernet/room.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/cartridge.c $(ZN_SRC) diatom/src/zip.c \
             src/zypernet/direct.c src/zystream/channel.c src/zystream/stun.c
-$(ZN_OUT)/zypernet: $(ZN_BROKER) $(ZN_HEADERS) $(wildcard src/zypernet/*.h) src/zystream/channel.h src/zystream/stun.h src/p2d/ws.h src/sha1.h src/httpd.h src/captive.h src/cardwork.h
+# The broker with two seconds for a guest to come
+$(ZN_OUT)/zypernet-brief: ZN_FLAGS += -DZN_PHONE_SETUP_MS=2000
+$(ZN_OUT)/zypernet $(ZN_OUT)/zypernet-brief: $(ZN_BROKER) $(ZN_HEADERS) $(wildcard src/zypernet/*.h) src/zystream/channel.h src/zystream/stun.h src/p2d/ws.h src/sha1.h src/httpd.h src/captive.h src/cardwork.h
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -Idiatom/include -Idiatom/src -o $@ $(ZN_BROKER) \
 	      $$(pkg-config --cflags --libs openssl liblzma) $(ZS_DATA) -lz -lm -lpthread

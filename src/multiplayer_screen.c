@@ -618,7 +618,7 @@ static bool handhelds(app *a, gm_ctx *menu, mp_room *keep, const system_cfg *sys
 		char endpoint[22] = {0}, invite[9] = {0};
 		mp_route route = { .nearby = !phone && (way == 0 || way == 2),
 		                   .label = game ? game->title : NULL,
-		                   .web = phone ? P_WEB : NULL, .lang = lang_code(i18n_lang()) };
+		                   .web = phone ? P_WEB : NULL, .lang = lang_code(i18n_lang()), .hotspot = way == 2 };
 		if (way == 3) {
 			/* No public service or automatic outgoing connections. A private
 			 * server may be preconfigured for the two test devices. */

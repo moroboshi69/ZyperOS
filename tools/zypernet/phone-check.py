@@ -15,6 +15,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 import zlib
 
@@ -32,7 +33,7 @@ def line(p, prefix):
 
 
 @contextlib.contextmanager
-def server(zipped=False, default=False):
+def server(zipped=False, default=False, hotspot=False, program=None):
     with tempfile.TemporaryDirectory(prefix='zn-web-') as tmp:
         root = Path(tmp).resolve()
         d = root / 's'
@@ -54,7 +55,7 @@ def server(zipped=False, default=False):
         (root / 'play/frame.js').symlink_to(game)
         before = game.read_bytes()
         ports = [] if default else ['--port', '0']
-        p = subprocess.Popen([BIN, '--phone', '--bind', '127.0.0.1', *ports, '--dir', d,
+        p = subprocess.Popen([program or BIN, '--phone', '--bind', '127.0.0.1', *ports, *(['--hotspot', '1'] if hotspot else []), '--dir', d,
                               '--web', root, '--rom', game, '--label', 'Sky Racers & Friends', '--lang', 'fr'], stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
         try:
@@ -237,7 +238,13 @@ def kept():
         for host, path in (('captive.apple.com', '/'), ('www.apple.com', '/hotspot-detect.html'), ('zyperos.com', '/play/'),
                            ('connectivitycheck.gstatic.com', '/generate_204'), ('www.msftconnecttest.com', '/connecttest.txt')):
             assert get(addr, path, host)[0] == 403, host
+    # On any other network that check is not ours to answer, whoever asks.
     with server() as (p, addr, token, pin, d):
+        if p.direct:
+            assert get(addr, '/ds/kept/' + p.direct[1][:8])[0] == 204
+            assert check(addr)[0] == 403, 'a yes on somebody else\'s network'
+            with ws(addr) as s: join(p, s, token)       # and no KEPT before it
+    with server(hotspot=True) as (p, addr, token, pin, d):
         mark = p.direct[1][:8] if p.direct else '0' * 8
         others(addr)
         for path in ('', '0' * 8, mark[:7], mark + '0', token[:8]):
@@ -255,6 +262,36 @@ def kept():
         with ws(addr) as s:
             join(p, s, token)       # the broker's next line is JOINED: one KEPT for two requests
             assert check(addr)[0] == 200, 'a phone in the game loses its network'
+            # Nobody else joins the hotspot again for a game that began.
+            assert get(addr, '/ds/kept/' + mark)[0] == 204
+            send(s, 'WANT')
+            line(p, 'SEND ')
+    if sys.platform != 'linux':
+        print('skipped: two phones on the hotspot, needs Linux loopback')
+        return
+    with server(hotspot=True) as (p, addr, token, pin, d):
+        assert get(addr, '/ds/kept/' + p.direct[1][:8], source=('127.0.0.2', 0))[0] == 204
+        assert line(p, 'KEPT') == 'KEPT 127.0.0.2' and check(addr, ('127.0.0.2', 0))[0] == 200
+        with ws(addr) as s:
+            join(p, s, token)
+            assert check(addr, ('127.0.0.2', 0))[0] == 403, 'a yes for a phone that does not play'
+
+
+def brief(program):
+    # Built with two seconds for a guest to come. A phone that joins again gets
+    # them once more, and a crowd that takes turns does not hold the room open.
+    if sys.platform != 'linux':
+        print('skipped: the time for a guest, needs Linux loopback')
+        return
+    with server(hotspot=True, program=program) as (p, addr, token, pin, d):
+        if not p.direct: return
+        began = time.monotonic()
+        for i in range(40):
+            with contextlib.suppress(ConnectionError):
+                get(addr, '/ds/kept/' + p.direct[1][:8], source=(f'127.0.0.{2 + i}', 0))
+            time.sleep(0.25)
+            if p.poll() is not None: break
+        assert 2 < time.monotonic() - began < 7, 'the room stays open'
 
 
 def elsewhere():
@@ -377,6 +414,7 @@ if __name__ == '__main__':
         sys.exit(0)
     addresses(False)
     if '--default' in sys.argv: addresses(True)
+    if '--brief' in sys.argv: brief(sys.argv[sys.argv.index('--brief') + 1])
     no_game_url()
     slow_phone()
     data_channel()

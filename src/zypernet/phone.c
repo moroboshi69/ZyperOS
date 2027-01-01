@@ -27,7 +27,11 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { CHUNK = 65536, WS_HEADER = 10, SETUP_MS = 120000, JOIN_MS = 10000,
+/* How long a guest may take to come. A check is built with less. */
+#ifndef ZN_PHONE_SETUP_MS
+#define ZN_PHONE_SETUP_MS 120000
+#endif
+enum { CHUNK = 65536, WS_HEADER = 10, SETUP_MS = ZN_PHONE_SETUP_MS, JOIN_MS = 10000,
        IO_MS = 10000, PING_MS = 5000, PIN_TRIES = 5 };
 #ifndef ZN_PHONE_PIN_MS
 #define ZN_PHONE_PIN_MS 90000
@@ -46,7 +50,7 @@ typedef struct {
 	const char *title;
 	char token[33], pin[9], hash[65], answer[5];
 	unsigned wrong, typed;
-	bool pin_off, asked, again;
+	bool pin_off, asked, hotspot, again, rejoined;
 	phase state;
 	size_t size, position;
 	int64_t started, setup, deadline, heard, ping, writing, sending;
@@ -165,12 +169,13 @@ static bool short_name(const char *host)
  * stay. 204 leaves the browser on that page. From then on this phone's check
  * gets the yes, and the launcher lets it join again, as a phone checks when
  * it joins. Every other phone's check, and every other check, is answered as
- * before. On any other network nobody's check comes to us. */
+ * before. On somebody else's network such a check is not ours to answer, and
+ * the launcher says which one it is (--hotspot). */
 static void kept(httpd_req *r, server *s, struct in_addr phone)
 {
 	char mark[9];
 	httpd_reply(r, 204, "text/plain", "", 0, "Cache-Control: no-store\r\n");
-	if (!s->direct || s->state > LOGIN) return;
+	if (!s->hotspot || !s->direct || s->state > LOGIN) return;
 	hex(mark, zn_direct_print(s->direct), 4);
 	if (strcmp(httpd_path(r) + strlen(KEPT), mark)) return;
 	if (s->kept.s_addr != phone.s_addr) s->again = true;
@@ -178,13 +183,15 @@ static void kept(httpd_req *r, server *s, struct in_addr phone)
 	httpd_set_tag(r, 1);
 }
 
-/* Once the phone has the answer, and only once: Safari can ask twice. */
+/* Once the phone has the answer, and only once: Safari can ask twice. Not
+ * after a guest came in, as nobody waits for this phone any more. */
 static void answered(httpd_req *r, bool whole, void *ctx)
 {
 	server *s = ctx;
-	if (!whole || httpd_tag(r) != 1 || !s->again) return;
+	if (!whole || httpd_tag(r) != 1 || !s->again || s->state > LOGIN) return;
 	s->again = false;
-	s->setup = millis() + SETUP_MS;
+	if (!s->rejoined) s->setup = millis() + SETUP_MS;      /* once, however many ask: a phone has to join */
+	s->rejoined = true;
 	printf("KEPT %s\n", httpd_peer(r));
 }
 
@@ -313,6 +320,16 @@ static int unpack(server *s, unsigned *op, uint8_t data[ZN_DS_MAX], size_t *n)
 	return (int)(8 + *n);
 }
 
+/* The guest is here. A yes that another phone was given ends with that. */
+static void settle(server *s)
+{
+	struct sockaddr_in a = { 0 };
+	socklen_t n = sizeof a;
+	if (s->by_direct) a.sin_addr = zn_direct_guest(s->direct);
+	else (void)getpeername(s->ws, (struct sockaddr *)&a, &n);
+	if (a.sin_addr.s_addr != s->kept.s_addr) s->kept.s_addr = 0;
+}
+
 static const char *message(server *s, unsigned op, const uint8_t *data, size_t n, int64_t now)
 {
 	s->heard = now;
@@ -340,6 +357,7 @@ static const char *message(server *s, unsigned op, const uint8_t *data, size_t n
 			return "scan";
 		}
 		if (!login(s, data, n, now)) return "auth";
+		settle(s);
 		if (s->by_direct) zn_direct_hold(s->direct);
 		else { zn_direct_close(s->direct); s->direct = NULL; }
 		char game[160];
@@ -576,7 +594,7 @@ static const char *loop(server *s)
 	}
 }
 
-const char *phone_serve(struct in_addr own, struct in_addr mask, int port,
+const char *phone_serve(struct in_addr own, struct in_addr mask, int port, bool hotspot,
                         const char *web, const char *lang, const char *title, int cart, size_t size,
                         const uint8_t sha[32], int (*listen_local)(int type))
 {
@@ -590,6 +608,7 @@ const char *phone_serve(struct in_addr own, struct in_addr mask, int port,
 	} while (pin >= 4200000000u);
 	s.own = own;
 	s.mask = mask;
+	s.hotspot = hotspot;
 	s.ws = s.listener = s.game = -1;
 	s.open_socket = listen_local;
 	s.title = title;

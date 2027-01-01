@@ -133,12 +133,12 @@ class Broker:
     """The handheld's side, with the synthetic cartridge of the DS guest's own check"""
     title = 'Zyper <A> & B'
 
-    def __init__(self, tmp, program):
+    def __init__(self, tmp, program, *more):
         self.room = Path(tempfile.mkdtemp(dir=tmp))
         rom = self.room / f'{self.title}.nds'
         rom.write_bytes(cartridge() + bytes(131072))
         self.p = subprocess.Popen([program, '--phone', '--bind', '127.0.0.1', '--port', '0', '--dir', self.room,
-                                   '--rom', rom, '--web', tmp / 'web', '--lang', 'en'],
+                                   '--rom', rom, '--web', tmp / 'web', '--lang', 'en', *more],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
         self.port = int(line(self.p, 'PORT ').split()[1])
         word = line(self.p)
@@ -156,8 +156,8 @@ class Broker:
 
 
 @contextlib.contextmanager
-def broker(tmp, program):
-    b = Broker(tmp, program)
+def broker(tmp, program, *more):
+    b = Broker(tmp, program, *more)
     try:
         yield b
     finally:
@@ -486,7 +486,7 @@ def hotspot(site, browser, tmp, program):
         c = http.client.HTTPConnection('127.0.0.1', b.port, timeout=5)
         c.request('GET', '/hotspot-detect.html', headers={'Host': 'captive.apple.com'})
         return c.getresponse().status
-    with broker(tmp, program) as b:
+    with broker(tmp, program, '--hotspot', '1') as b:
         with far(b.udp) as (way, back), far(b.udp) as (never, _), tab(browser) as t, tab(browser) as u:
             go(t, site.url + '#' + code(b.port, way, b.key, b.mark, way=1))
             began = t.js('performance.timeOrigin')

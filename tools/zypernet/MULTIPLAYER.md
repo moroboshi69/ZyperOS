@@ -110,11 +110,12 @@ iOS asks each network that it joins for `http://captive.apple.com/hotspot-detect
 
 1. The page opens on mobile data. It waits until the phone keeps it, because the phone has no internet after the next steps.
 2. If WebRTC does not connect in three seconds, the page navigates to `/ds/kept/` and the first eight digits of the certificate's sum. The handheld answers `204 No Content`, so the browser stays on the page.
-3. From then on, the broker answers Success to this phone. All other phones and all other checks get the same answer as before.
+3. From then on, the broker answers Success to this phone. All other phones and all other checks get the same answer as before. The launcher names the hotspot to the broker (`--hotspot`). On another network, the broker never answers Success.
 4. The broker sends `KEPT` and the phone's address to the launcher. The launcher tells hostapd to deauthenticate that phone. The phone joins again and asks again.
-5. The page tries a new connection every five seconds. After nine tries it gives the last advice: turn off mobile data.
+5. The time for a guest to come starts again, once in each session. When another phone joins the game, this answer and the request to join again end.
+6. The page tries a new connection every five seconds. After nine tries it gives the last advice: turn off mobile data.
 
-Apple does not document this check as an interface. If iOS asks in another way, steps 4 and 5 change nothing on the phone, and the last advice stays true. A test on an iPhone must show that it joins again by itself and moves its default route. The broker writes each question and its answer to the log.
+Apple does not document this check as an interface. If iOS asks in another way, steps 4 and 6 change nothing on the phone, and the last advice stays true. A test on an iPhone must show that it joins again by itself and moves its default route. The broker writes each question and its answer to the log.
 
 To test a page that is not on zyperos.com yet, put its address in the Makefile's `PLAY_URL`, on a branch with a test's version. A release, a candidate or a kit does not build with one.
 

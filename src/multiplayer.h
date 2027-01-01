@@ -28,6 +28,7 @@ typedef struct {
 	bool nearby;
 	const char *label; /* host's display title for discovery or a paired browser */
 	const char *web, *lang; /* DS guest, shared player page root and language */
+	bool hotspot;           /* ...over the handheld's own */
 } mp_route;
 typedef struct {
 	long pid;

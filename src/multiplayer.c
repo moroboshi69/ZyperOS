@@ -103,6 +103,7 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
 		strcpy(s->ip, self);
 		args[n++] = "--web"; args[n++] = (char *)route->web;
 		args[n++] = "--lang"; args[n++] = (char *)(route->lang ? route->lang : "en");
+		if (route->hotspot) { args[n++] = "--hotspot"; args[n++] = "1"; }
 	} else {
 		args[n++] = host ? "--core" : "--cores"; args[n++] = host ? core : cores;
 		if (rom) { args[n++] = "--system"; args[n++] = (char *)tag; }
@@ -237,16 +238,19 @@ static void line(mp_session *s, const char *msg)
 		s->stage = MP_SCAN;
 	} else if (s->phone && s->stage == MP_SCAN && s->secure[0] && !strcmp(msg, "SECURE")) {
 		s->asked = true;
-	} else if (s->phone && s->stage == MP_SCAN && s->secure[0] && !strncmp(msg, "KEPT ", 5)) {
+	} else if (s->phone && s->port && s->stage > MP_WAIT && !strncmp(msg, "KEPT ", 5)) {
+		/* Only while we wait for a guest. A phone that comes after one is
+		 * nobody's, and it never ends or disturbs that one's session. */
 		struct in_addr a;
 		if (inet_pton(AF_INET, msg + 5, &a) != 1) { fail(s, MP_FAILED); return; }
-		snprintf(s->again, sizeof s->again, "%s", msg + 5);
+		if (s->stage == MP_SCAN) snprintf(s->again, sizeof s->again, "%s", msg + 5);
 	} else if (s->phone && s->stage == MP_SCAN && !strcmp(msg, "PINOFF")) {
 		memset(s->pin, 0, sizeof s->pin);
 	} else if (s->phone && s->stage == MP_SCAN && !strcmp(msg, "JOINED")) {
 		memset(s->pin, 0, sizeof s->pin);
 		memset(s->url, 0, sizeof s->url);
 		memset(s->secure, 0, sizeof s->secure);
+		memset(s->again, 0, sizeof s->again);
 		s->stage = MP_CHECK;
 	} else if (s->stage == MP_WAIT && s->host && s->internet && !strncmp(msg, "ROOM ", 5) &&
 	           strlen(msg + 5) == 8 && strspn(msg + 5, "0123456789") == 8) {

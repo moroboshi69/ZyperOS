@@ -315,9 +315,9 @@ static void room_session(bool nearby)
 
 /* The launcher starts the real web broker without a core on the guest
  * or an input slot on the host. No DS or browser runs in this test. */
-static void phone_server(void)
+static void phone_server(bool hotspot)
 {
-	mp_route route = { .web = root, .label = "Sky Racers", .lang = "en" };
+	mp_route route = { .web = root, .label = "Sky Racers", .lang = "en", .hotspot = hotspot };
 	snprintf(first, sizeof first, "%s/test.nds", root);
 	fixture(first, 1, true);
 	choose_port();
@@ -415,9 +415,14 @@ static void secure_code(void)
 	CHECK(write(pair[1], "KEPT 10.42.1.23\n", 16) == 16);
 	mp_poll(&s);
 	CHECK(s.stage == MP_SCAN && !strcmp(s.again, "10.42.1.23"));
+	/* A guest is here: nobody takes its network away, and a phone that was
+	 * late to join again is no broken broker. */
 	CHECK(write(pair[1], "JOINED\n", 7) == 7);
 	mp_poll(&s);
-	CHECK(!*s.secure && !*s.url && !*s.pin);
+	CHECK(s.stage == MP_CHECK && !*s.secure && !*s.url && !*s.pin && !*s.again);
+	CHECK(write(pair[1], "KEPT 10.42.1.24\nSEND 1024\n", 26) == 26);
+	mp_poll(&s);
+	CHECK(s.stage == MP_SEND && !*s.again);
 	close(pair[1]);
 	mp_end(&s);
 	for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
@@ -489,7 +494,8 @@ int main(int argc, char **argv)
 	snprintf(cores, sizeof cores, "%s/cores", root);
 	snprintf(helper, sizeof helper, "%s/zypernet", root);
 	CHECK(!mkdir(cores, 0700) && !symlink(self, helper));
-	phone_server();
+	phone_server(false);
+	phone_server(true);
 #ifndef __linux__
 	puts("skipped: DS and N64 launcher sessions, Linux-only fixtures");
 #endif

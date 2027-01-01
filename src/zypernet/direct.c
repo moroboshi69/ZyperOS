@@ -268,6 +268,7 @@ int zn_direct_fd(const zn_direct *d) { return d ? d->fd : -1; }
 short zn_direct_events(const zn_direct *d) { return d && !full(d) ? POLLIN : 0; }
 unsigned zn_direct_waiting(const zn_direct *d) { return d ? d->waiting : 0; }
 int64_t zn_direct_heard(const zn_direct *d) { return d->heard; }
+struct in_addr zn_direct_guest(const zn_direct *d) { return d->has_to ? d->to.sin_addr : (struct in_addr){ 0 }; }
 int zn_direct_port(const zn_direct *d) { return d->port; }
 const uint8_t *zn_direct_print(const zn_direct *d) { return d->print; }
 
@@ -353,6 +354,7 @@ const uint8_t *zn_direct_print(const zn_direct *d) { (void)d; return NULL; }
 void zn_direct_run(zn_direct *d, int64_t now) { (void)d; (void)now; }
 int zn_direct_wait(const zn_direct *d) { (void)d; return 250; }
 int64_t zn_direct_heard(const zn_direct *d) { (void)d; return 0; }
+struct in_addr zn_direct_guest(const zn_direct *d) { (void)d; return (struct in_addr){ 0 }; }
 bool zn_direct_ready(const zn_direct *d) { (void)d; return false; }
 bool zn_direct_failed(const zn_direct *d) { (void)d; return false; }
 void zn_direct_again(zn_direct *d) { (void)d; }
