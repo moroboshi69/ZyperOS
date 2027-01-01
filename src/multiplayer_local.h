@@ -13,8 +13,9 @@ bool multiplayer_local(app *a, const system_cfg *s, const game_entry *g, mp_loca
 
 /* The same with the other handheld of a session that is ready (MP_READY):
  * the DS's over its own radio, every other one the same game on both. One
- * menu, one way out. It says by itself what went wrong. */
-bool multiplayer_wireless(app *a, const mp_session *session);
+ * menu, one way out. It says by itself what went wrong. `way` is the session's,
+ * which is moved along until the match is over. */
+bool multiplayer_wireless(app *a, const mp_session *session, zn_path *way);
 
 /* From the game tick while the resident owns the screen. */
 void multiplayer_local_tick(void);

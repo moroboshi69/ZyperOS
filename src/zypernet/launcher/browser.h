@@ -58,6 +58,13 @@ bool zn_browser_start_match(const char *tag, const char *core, zn_path *held);
  * once; zn_browser_stop does the rest. And the USB controller of seats.h. */
 void zn_tick(unsigned now_ms);
 
+/* The way of a session that is no streamed one (another handheld, or a DS
+ * game's browser), from its match's start to its end, NULL then: zn_tick moves
+ * it along, in the game and in the match's menu. The hotspot answers a phone's
+ * DNS questions only so, and a phone without answers leaves it. What ends the
+ * match when the way is gone is ZyperNet's own silence limit. */
+void zn_match_way(zn_path *p);
+
 /* The game is over, however it ended: from here the tick does nothing and
  * no notice is said (the share is gone, and a guest's "left" over no game
  * is noise), and zn_browser_stop removes the share's file too. The launcher says

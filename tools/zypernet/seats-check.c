@@ -165,7 +165,8 @@ static bool f_answer(const char *prefix, char *out, unsigned n, unsigned ms)
 
 static bool f_theme(void)                 { say("theme"); return true; }
 static bool f_hotspot_start(zn_path *p)   { (void)p; say("hotspot_start"); return g_hotspot_ok; }
-static int  f_hotspot_poll(zn_path *p)    { (void)p; return g_hs; }
+static int      g_hs_polls;
+static int  f_hotspot_poll(zn_path *p)    { (void)p; g_hs_polls++; return g_hs; }
 static void f_hotspot_stop(zn_path *p)    { (void)p; say("hotspot_stop"); }
 static void f_cable_up(zn_path *p)        { (void)p; say("cable_up"); }
 static void f_cable_down(zn_path *p)      { (void)p; say("cable_down"); }
@@ -1927,8 +1928,20 @@ static void other_handheld(void)
 	CHECK(zn_path_open(&p, ZN_WAY_HOTSPOT, true, g_clock) && p.state == ZN_PATH_COMING);
 	g_hs = HOTSPOT_UP;
 	CHECK(zn_path_tick(&p, g_clock) == ZN_PATH_UP && !strcmp(p.self, ZN_HOTSPOT_ADDR) && !p.named && !g_hot_name);
+	/* In its match ZyperNet's tick moves it along, with no browser on: the
+	 * hotspot answers a phone only so */
+	g_hs_polls = 0;
+	zn_tick(g_clock);
+	CHECK(!g_hs_polls);
+	zn_match_way(&p);
+	zn_tick(g_clock);
+	zn_tick(g_clock + 100);
+	CHECK(g_hs_polls == 2 && p.state == ZN_PATH_UP);
 	g_hs = HOTSPOT_FAILED;
-	CHECK(zn_path_tick(&p, g_clock) == ZN_PATH_LOST);
+	zn_tick(g_clock + 200);
+	zn_tick(g_clock + 300);
+	CHECK(g_hs_polls == 3 && p.state == ZN_PATH_LOST);
+	zn_match_way(NULL);
 	zn_path_close(&p);
 	{
 		static const char *const want[] = { "hotspot_start", "hotspot_stop", NULL };

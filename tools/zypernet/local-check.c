@@ -71,6 +71,11 @@ static struct {
 	char keys[256], dir[128];
 } t;
 
+/* The session's way: it is moved along for as long as the match has the
+ * screen, and nobody has it after */
+static zn_path way, *moved;
+void zn_match_way(zn_path *p) { moved = p; }
+
 bool plat_resident_await(unsigned ms, unsigned *waited) { *waited = 0; return true; }
 bool plat_resident_start(void) { return false; }
 bool plat_resident_linklost(void) { return t.pair ? t.pair->lost : t.test == CORE_LOST; }
@@ -186,6 +191,7 @@ void notice_queue_art(nq_kind kind, int ms, toastart_id art, toast_tone tone, co
 
 int plat_resident_wait(void)
 {
+	CHECK(moved == (t.mode == MP_WIRELESS ? &way : NULL));
 	if (t.pair) {
 		CHECK(t.busy && t.run == 1 && !t.paused && g_ctl_game.on && !g_ctl_game.paused && t.waits < 6);
 		return t.pair->wait[t.waits++].result;
@@ -273,7 +279,7 @@ bool result_message(app *a, const char *h, const char *body) { t.body = body; t.
 bool idle_due(app *a) { return false; }
 void levels_game_paused(bool on) { t.paused = on; }
 int levels_boost(int kind) { return 0; }
-bool levels_keys(in_state *in, int where) { t.levels++; return false; }
+bool levels_keys(in_state *in, int where) { CHECK(moved == (t.mode == MP_WIRELESS ? &way : NULL)); t.levels++; return false; }
 void lid_game_held(bool on) {}
 bool plat_lid_shut(void) { return false; }
 bool plat_muted(void) { return false; }
@@ -380,7 +386,7 @@ static void with_another(const pair_case *c, const char *tag, bool host)
 	t.system = s.profile;
 	t.mode = MP_WIRELESS;
 	t.host = host;
-	const bool played = multiplayer_wireless(&a, &s);
+	const bool played = multiplayer_wireless(&a, &s, &way);
 	const bool ok = played == !c->error && !strcmp(t.sent, c->sent) && !c->keys[t.input + (c->keys[t.input] == 'b' || c->keys[t.input] == 'o')] &&
 	                t.menus == c->menus && t.helds == c->held && t.errors == (c->said != 0) &&
 	                (!c->said || t.body == T(c->said));
@@ -391,7 +397,7 @@ static void with_another(const pair_case *c, const char *tag, bool host)
 	/* Each look at the keys is a look at the levels, and everything that the
 	 * game took is given back */
 	CHECK(t.levels == t.input && !t.setup && !t.end && !t.released && !t.off && !t.tips);
-	CHECK(!t.busy && !t.held && !t.paused && !g_ctl_game.on && !g_ctl_game.paused);
+	CHECK(!moved && !t.busy && !t.held && !t.paused && !g_ctl_game.on && !g_ctl_game.paused);
 	CHECK(*t.dir && access(t.dir, F_OK) != 0);
 }
 
@@ -423,28 +429,28 @@ int main(void)
 	mp_session match = { .stage = MP_READY, .profile = mp_system("NDS"), .dir = "/tmp/zn-test" };
 	memset(&t, 0, sizeof t);
 	t.mode = MP_WIRELESS;
-	CHECK(multiplayer_wireless(&a, &match));
+	CHECK(multiplayer_wireless(&a, &match, &way));
 	CHECK(!t.setup && !t.errors && t.resume == 1 && t.waits == 2 && t.tips == 1);
 	CHECK(!t.busy && !t.held && !g_ctl_game.on && access(t.dir, F_OK));
 	memset(&t, 0, sizeof t);
 	t.mode = MP_WIRELESS;
 	match.host = t.host = true;
 	t.test = DS_CONTROLS;
-	CHECK(multiplayer_wireless(&a, &match));
+	CHECK(multiplayer_wireless(&a, &match, &way));
 	CHECK(t.changes == 4 && t.stylus && t.swapped && t.resume == 2 && !t.errors);
 	CHECK(t.tips == 1 && t.menus == 6);
 	memset(&t, 0, sizeof t);
 	match.phone = match.host = t.host = true;
 	t.mode = MP_WIRELESS;
 	t.test = DS_EARLY_EXIT;
-	CHECK(multiplayer_wireless(&a, &match) && !t.tips);
+	CHECK(multiplayer_wireless(&a, &match, &way) && !t.tips);
 	/* A Diatom from before the match is no start at all */
 	memset(&t, 0, sizeof t);
 	t.mode = MP_WIRELESS;
 	t.test = NO_SUPPORT;
 	match.phone = false;
 	match.profile = mp_system("NES");
-	CHECK(!multiplayer_wireless(&a, &match) && !t.run && t.errors == 1 && t.body == T(S_MULTIPLAYER_CORE));
+	CHECK(!multiplayer_wireless(&a, &match, &way) && !t.run && t.errors == 1 && t.body == T(S_MULTIPLAYER_CORE));
 	exercise("NES", MP_PHONE, OK); /* no leftover tip from the DS */
 	puts("zypernet local: ok");
 	return 0;

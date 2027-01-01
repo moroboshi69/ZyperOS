@@ -269,11 +269,17 @@ static void game_ended(const char *why)
 	guests_clear();
 }
 
+static zn_path *g_match;
+
+void zn_match_way(zn_path *p) { g_match = p; }
+
 void zn_tick(unsigned now_ms)
 {
 	int status = 0, bits;
 
 	if (!zn_calls) return;
+	if (g_match && g_match->state != ZN_PATH_LOST && zn_path_tick(g_match, now_ms) == ZN_PATH_LOST)
+		fprintf(stderr, "multiplayer: %s\n", g_match->why);
 	zn_seat_tick(now_ms);
 	/* On a failed hotspot ZyperNet still tells its guests. Do not wait for it
 	 * in a frame, and do not let the hotspot outlive it. */

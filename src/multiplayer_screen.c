@@ -576,7 +576,7 @@ static bool session(app *a, const mp_under *under, mp_room *keep, bool host, con
 			/* The page stays as it is until the match's first frame
 			 * is over it. With a solo game there, the game stops under
 			 * it first (multiplayer_next). */
-			if (!keep) multiplayer_wireless(a, &s);
+			if (!keep) multiplayer_wireless(a, &s, &path);
 			break;
 		}
 	}
@@ -1146,7 +1146,7 @@ void multiplayer_after_game(app *a, bool clean_stop)
 	g_menu_closing = false;
 	if (connected) {
 		mp_poll(&room->session);
-		if (room->session.stage == MP_READY) multiplayer_wireless(a, &room->session);
+		if (room->session.stage == MP_READY) multiplayer_wireless(a, &room->session, &room->path);
 		else result_message(a, T(S_MULTIPLAYER_ROW), T(S_MULTIPLAYER_CLOSED));
 	} else if (mode == MP_WEB && !way_is_up(&next_game.path))
 		result_message(a, T(S_MULTIPLAYER_ROW), T(S_MULTIPLAYER_FAILED));

@@ -385,7 +385,10 @@ bool multiplayer_local(app *a, const system_cfg *s, const game_entry *g, mp_loca
 	return mode != MP_WIRELESS && match(a, s, g, mode, ready, NULL);
 }
 
-bool multiplayer_wireless(app *a, const mp_session *session)
+bool multiplayer_wireless(app *a, const mp_session *session, zn_path *way)
 {
-	return session && match(a, NULL, NULL, MP_WIRELESS, NULL, session);
+	zn_match_way(way);
+	const bool played = session && match(a, NULL, NULL, MP_WIRELESS, NULL, session);
+	zn_match_way(NULL);
+	return played;
 }
