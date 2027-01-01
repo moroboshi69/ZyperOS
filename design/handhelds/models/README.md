@@ -471,6 +471,42 @@ The poster uses the Pixel 2 poster's pose, studio and scale, 960 x 1370
 for `r36ultrax-music.png`. `R36ULTRAX_CLEAR=0` makes the shell solid,
 `R36ULTRAX_SHELL` and `R36ULTRAX_KEYS` set other colours.
 
+## R36Max
+
+`r36max.glb`, `r36max-poster.webp`, `r36max-thumb.png` and `r36max-music.png`
+are the R36Max, built by `tools/build-r36max-model.py` from the places
+`src/device/r36max_measures.h` gives the launcher's own drawing of it, which
+the script reads from there: straight pictures of its front, back, both
+sides, top and bottom at one scale, checked against photos of a real one and
+scaled by its 4.0 in screen (83 x 149 mm). A few numbers the script sets
+itself, each with the view that shows it. The pictures are reference only and
+are not here: nothing is traced from them, no maker's mark is on the model,
+and the place for its label is blank. It is a visual reconstruction, not CAD:
+every number the script marks GUESS was not measured, and a caliper's number
+replaces it.
+
+It is the clear black one: a square screen over the whole width, a thin upper
+half, and two grips behind the lower half with a flat floor between them. L1,
+L2, R2 and R1 stand on the ledge above the grips, which is highest in the
+middle. SELECT and START are hearts, FN is a football, and the speaker is a
+football pitch. POWER and the reset key are on the left side, the volume on
+the right, a card slot on each side, and on the bottom edge the headphone jack
+between two USB-C ports. The shell lets light through
+(`KHR_materials_transmission` in the `.glb`), and a dark board, a battery and
+the keys' rubber pads inside it, plain shapes, are what shows.
+
+```sh
+R36MAX_SCREEN=SHOT.png blender -t 4 --background --python-exit-code 1 --python tools/build-r36max-model.py -- --render
+```
+
+The poster uses the Pixel 2 poster's pose, studio and scale (8.807 px a
+millimetre), 880 x 1420 for its 149 mm (`frame_mm = 161.23`). Its screen shows
+`res/readme/r36max/systems.png` (or `R36MAX_SCREEN`), and
+`res/readme/r36max/nowplaying-cassette.png` for `r36max-music.png`; until
+those captures are there, the R36S Plus's, which has the same square screen.
+`R36MAX_CLEAR=0` makes the shell solid, `R36MAX_SHELL` sets its colour then
+and `R36MAX_TINT` the clear shell's.
+
 ## TrimUI Brick Pro
 
 `brickpro.glb`, `brickpro-poster.webp`, `brickpro-thumb.png` and
