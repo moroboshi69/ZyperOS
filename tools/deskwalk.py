@@ -296,7 +296,8 @@ class Walk:
         return focus is None or s.get('focus') == focus
 
     def up(self, screen=None, focus=None):
-        """The launcher up on its socket, and its first panel drawn as said"""
+        """The launcher up on its socket, and its first panel drawn as said. With
+        no `screen` it may have drawn none yet: it answers before that"""
         return until(lambda: self.sock.exists() or self.proc.poll() is not None) and self.sock.exists() and \
             until(lambda: self.at(screen, focus) or self.proc.poll() is not None) and self.proc.poll() is None
 

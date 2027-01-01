@@ -116,7 +116,7 @@ def main():
                                      stdout=out, stderr=subprocess.STDOUT)
                 w = dw.Walk(sock, p, log)
                 try:
-                    ready = w.up() and (enter(w) if enter else w.at('systems'))
+                    ready = w.up() and (enter(w) if enter else w.up('systems'))
                     if repeat and turn:
                         # A restart consumed the old marker before charging drew again,
                         # even when the boot's charging flag has been taken.
@@ -156,7 +156,7 @@ def main():
                     sock.unlink(missing_ok=True)
 
     def lock(w):
-        if not w.at('systems'):
+        if not w.up('systems'):
             return False
         dw.ask(w.sock, 'press menu')
         dw.ask(w.sock, 'tap l2 40')
@@ -221,7 +221,7 @@ def main():
                        stdout=subprocess.DEVNULL)
 
     def album_page(w):
-        return w.at('systems') and w.step('a', 'Album Library', ALBUM[0])
+        return w.up('systems') and w.step('a', 'Album Library', ALBUM[0])
 
     def album_picture(w):
         return album_page(w) and w.step('a', 'Album Viewer', ALBUM[0])

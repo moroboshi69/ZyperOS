@@ -80,7 +80,7 @@ def start(n, binary, desk, rs, tmp, so):
         p = subprocess.Popen([str(binary), '--device', 'pixel2'], env=env, stdout=out, stderr=subprocess.STDOUT)
         try:
             w = dw.Walk(sock, p, log)
-            up = w.up() and w.at('systems')
+            up = w.up('systems')
             if up:
                 for line in ('hints on', 'zoom 1.7', 'zoom 0.9'):
                     dw.ask(sock, line)
