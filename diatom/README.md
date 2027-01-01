@@ -74,7 +74,7 @@ Each new tick reads the local controller once. Replays produce no extra sound or
 Matches use empty system and save directories.
 N64 uses the fixed [ParallelN64 profile](../src/zypernet/n64.h) and two independent controllers.
 The N64 input sample includes four signed axes. The broker supplies a big-endian cartridge.
-A fresh N64 phone session uses the software renderer. A live GPU session sends controls only.
+N64 phone sessions support game-only capture from the GPU. Controls remain available if video capture fails.
 It cannot load or write the player's saves, resume states, cheats or achievements.
 The program accepts display, filter, strength, audio channel and left stick options.
 The two peers must use the same `--frames` limit if specified. It excludes warmup.

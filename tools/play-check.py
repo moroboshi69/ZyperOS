@@ -166,7 +166,7 @@ LANG = 'fr'
 
 W, H, FRAMES = 256, 240, 100          # the fixture's (tools/p2codec-check.c)
 FRAME_BYTES = W * H * 4
-SHARE_SIZE = 4096 + 3 * 512 * 480 * 4 + 16384 * 2  # src/p2share.h's P2S_SIZE
+SHARE_SIZE = 4096 + 3 * 640 * 480 * 4 + 16384 * 2  # src/p2share.h's P2S_SIZE
 PAD_AT, GUESTS_AT = 24, 40             # p2s_head's pad[0] and guests (tools/p2share-check.c)
 FRAME_AT = 12                          # and frame, the newest frame's number
 

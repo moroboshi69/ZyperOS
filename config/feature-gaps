@@ -132,6 +132,34 @@ rg35xxsp | Share Screen | untried | a tester of 1.1.3-rc.1 on an RG35XX SP said 
 smartpros | Share Screen | untried | a tester of 1.1.3-rc.1 on a Smart Pro S said that it did not work, and nobody has tried it there since // its display is DRM, which `zycap` reads, and the sign is on a free layer of it (`src/recplane.c`) | board/96
 r36splus | Share Screen | untried | it is built in, and nobody has shared the screen of an R36S Plus yet | board/96
 r46h | Share Screen | untried | it is built in, and nobody has shared the screen of an R46H yet | board/96
+pixel2 | Nintendo 64 Player 2 video | untried | the full path needs a game with a phone on this handheld // Diatom can copy GPU frames for `p2d`
+brick | Nintendo 64 Player 2 video | untried | the full path needs a game with a phone on this handheld // Diatom can copy GPU frames for `p2d`
+smartpro | Nintendo 64 Player 2 video | untried | the full path needs a game with a phone on this handheld // Diatom can copy GPU frames for `p2d`
+r36s | Nintendo 64 Player 2 video | untried | the full path needs a game with a phone on this handheld // Diatom can copy GPU frames for `p2d`
+rg35xxsp | Nintendo 64 Player 2 video | untried | the full path needs a game with a phone on this handheld // Diatom can copy GPU frames for `p2d`
+g350 | Nintendo 64 Player 2 video | untried | the full path needs a game with a phone on this handheld // Diatom can copy GPU frames for `p2d`
+smartpros | Nintendo 64 Player 2 video | untried | the full path needs a game with a phone on this handheld // Diatom can copy GPU frames for `p2d`
+r36splus | Nintendo 64 Player 2 video | untried | the full path needs a game with a phone on this handheld // Diatom can copy GPU frames for `p2d`
+r36h | Nintendo 64 Player 2 video | untried | the full path needs a game with a phone on this handheld // Diatom can copy GPU frames for `p2d`
+rgb20s | Nintendo 64 Player 2 video | untried | the full path needs a game with a phone on this handheld // Diatom can copy GPU frames for `p2d`
+brickpro | Nintendo 64 Player 2 video | untried | the full path needs a game with a phone on this handheld // Diatom can copy GPU frames for `p2d`
+r46h | Nintendo 64 Player 2 video | untried | the full path needs a game with a phone on this handheld // Diatom can copy GPU frames for `p2d`
+r36hpromax | Nintendo 64 Player 2 video | untried | the full path needs a game with a phone on this handheld // Diatom can copy GPU frames for `p2d`
+r36ultrax | Nintendo 64 Player 2 video | untried | the full path needs a game with a phone on this handheld // Diatom can copy GPU frames for `p2d`
+pixel2 | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
+brick | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
+smartpro | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
+r36s | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
+rg35xxsp | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
+g350 | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
+smartpros | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
+r36splus | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
+r36h | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
+rgb20s | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
+brickpro | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
+r46h | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
+r36hpromax | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
+r36ultrax | Lossless Share Screen | untried | the full path needs a browser test with this handheld // `zystream` uses the WebRTC data channel
 pixel2 | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of a Pixel 2 yet | board/96
 brick | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of a TrimUI Brick yet | board/96
 smartpro | Share Screen on a TV | untried | it is built in, and no real TV has shown the picture of a TrimUI Smart Pro yet | board/96

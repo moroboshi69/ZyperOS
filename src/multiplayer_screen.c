@@ -666,8 +666,7 @@ static void hub_draw(app *a, SDL_Texture *bg, const char *tag, bool link, int se
 	int n = 0;
 
 	rows[n++] = (menu_row){ T(S_MULTIPLAYER_TWO), T(together ? S_MULTIPLAYER_SAME : S_MULTIPLAYER_PAIRED), true };
-	rows[n++] = (menu_row){ T(S_MULTIPLAYER_PHONE), T(wireless(tag) ? S_MULTIPLAYER_REMOTE_DS :
-	                     !strcmp(tag, "N64") && g_in_game_menu ? S_MULTIPLAYER_N64_LIVE : S_MULTIPLAYER_BROWSER), true };
+	rows[n++] = (menu_row){ T(S_MULTIPLAYER_PHONE), T(wireless(tag) ? S_MULTIPLAYER_REMOTE_DS : S_MULTIPLAYER_BROWSER), true };
 	if (!wireless(tag)) rows[n++] = (menu_row){ T(S_MULTIPLAYER_CONTROLLER), T(together ? S_PLAYER2_USB_HOW : S_MULTIPLAYER_SPLIT), true };
 	if (link)
 		rows[n++] = (menu_row){ T(S_LINK_ROW), T(S_MULTIPLAYER_LINK_NOTE), true };

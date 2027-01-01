@@ -31,7 +31,7 @@
 		async function unpack(buf) {
 			const b = new Uint8Array(buf), v = new DataView(buf);
 			const flags = b[1], w = v.getUint16(2, true), h = v.getUint16(4, true);
-			if (!w || !h || w > 512 || h > 480 || !P2PIC.fits(pic, flags, w, h)) throw Error('frame');
+			if (!w || !h || w > 640 || h > 480 || !P2PIC.fits(pic, flags, w, h)) throw Error('frame');
 			if (pic.idx === null && !(flags & (P2PIC.PAL | P2PIC.WIDE | P2PIC.RGB))) throw Error('no palette');
 			const at = flags & P2PIC.PAL ? P2PIC.palette(pic, b, 10) : 10;
 			const stride = flags & P2PIC.RGB ? 3 : flags & P2PIC.WIDE ? 2 : 1;

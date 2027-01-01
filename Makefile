@@ -5115,6 +5115,24 @@ build-native/p2ws-check: tools/p2ws-check.c src/p2d/ws.c src/p2d/ws.h src/sha1.c
 # itself over the loopback (tools/zystream-check.py): what a stranger gets,
 # the door, two viewers, a viewer gone silent. Each half skips without its
 # libraries (libcrypto; libx264 and Opus for the program).
+# A host with usrsctp also tests the encrypted lossless transport.
+ZS_DATA := $(shell pkg-config --exists usrsctp 2>/dev/null && echo -DZS_SCTP && pkg-config --cflags --libs usrsctp)
+ZS_LZ4 := diatom/vendor/lz4/lz4.c
+ifneq ($(ZS_DATA),)
+check-zystream: check-zystream-channel
+.PHONY: check-zystream-channel
+check-zystream-channel: build-native/zystream-channel-check
+	@$<
+build-native/zystream-channel-check: tools/zystream-channel-check.c src/zystream/channel.c src/zystream/channel.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+		-o $@ $(filter %.c,$^) $(ZS_DATA) -lpthread
+check-watch: build-native/watch-rgb
+build-native/watch-rgb: tools/watch-rgb.c tools/zycap-write.h src/capshare.h
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -O2 -o $@ $<
+endif
+
 check-zystream: build-native/zystream-check build-native/zystream build-native/zystream-pump-check build-native/zystream-hard build-native/zystream-hostile
 	@if [ -x build-native/zystream-check ]; then ./build-native/zystream-check; \
 	 else echo "check-zystream: skipped (no libcrypto)"; fi
@@ -5153,13 +5171,16 @@ build-native/zystream-check: tools/zystream-check.c $(ZYSTREAM_CORE) $(wildcard 
 	@mkdir -p build-native
 	@if pkg-config --exists libcrypto 2>/dev/null; then \
 		$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
-		      $$(pkg-config --cflags libcrypto) -o $@ tools/zystream-check.c $(ZYSTREAM_CORE) src/sha1.c \
+		      $$(pkg-config --cflags libcrypto) -o $@ tools/zystream-check.c $(ZYSTREAM_CORE) src/sha1.c $(ZS_DATA) \
 		      $$(pkg-config --libs libcrypto); \
 	 else rm -f $@; fi
 
 # Share Screen's page in a real browser (tools/watch-check.py)
 check-watch: build-native/zystream
 	@python3 tools/watch-check.py
+ifneq ($(ZS_DATA),)
+	@python3 tools/watch-check.py --rgb
+endif
 
 # Cast's control channel and discovery with no socket (src/zycast/)
 check-zycast-bytes: build-native/zycast-check build-native/zycaststream-check
@@ -5269,11 +5290,11 @@ build-native/screenshare-check: tools/screenshare-check.c src/screenshare.c src/
 # zystream itself on the host (src/zystream/main.c), with its test picture:
 # for tools/zystream-check.py and for a browser on this computer. Needs
 # libx264, Opus and OpenSSL; no file without them.
-build-native/zystream: src/zypernet/rate.h $(wildcard src/zystream/*.c) $(wildcard src/zystream/*.h) src/zycap/card.c src/zycap/card.h src/capshare.h src/httpd.c src/cardwork.c src/httpd.h src/sha1.c FORCE
+build-native/zystream: src/zypernet/rate.h $(ZS_LZ4) $(wildcard src/zystream/*.c) $(wildcard src/zystream/*.h) src/zycap/card.c src/zycap/card.h src/capshare.h src/httpd.c src/cardwork.c src/httpd.h src/sha1.c FORCE
 	@mkdir -p build-native
 	@if pkg-config --exists x264 opus openssl zlib 2>/dev/null; then \
 		$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O2 -g $$(pkg-config --cflags x264 opus openssl zlib) \
-		      -o $@ $(wildcard src/zystream/*.c) src/zycap/card.c src/httpd.c src/cardwork.c src/sha1.c $$(pkg-config --libs x264 opus openssl zlib) -lm -lpthread; \
+		      -o $@ $(wildcard src/zystream/*.c) src/zycap/card.c src/httpd.c src/cardwork.c src/sha1.c $(ZS_LZ4) $(ZS_DATA) $$(pkg-config --libs x264 opus openssl zlib) -lm -lpthread; \
 	 else rm -f $@; fi
 
 # Two builds under the sanitizers: the sender with a slow encoder for
@@ -5281,12 +5302,12 @@ build-native/zystream: src/zypernet/rate.h $(wildcard src/zystream/*.c) $(wildca
 build-native/zystream-pump-check: tools/zystream-pump-check.c tools/zycap-write.h
 build-native/zystream-pump-check: ZS_MAIN = tools/zystream-pump-check.c
 build-native/zystream-hard: ZS_MAIN = src/zystream/main.c
-build-native/zystream-hard build-native/zystream-pump-check: src/zypernet/rate.h $(wildcard src/zystream/*.c) $(wildcard src/zystream/*.h) src/zycap/card.c src/zycap/card.h src/capshare.h src/httpd.c src/cardwork.c src/httpd.h src/sha1.c FORCE
+build-native/zystream-hard build-native/zystream-pump-check: src/zypernet/rate.h $(ZS_LZ4) $(wildcard src/zystream/*.c) $(wildcard src/zystream/*.h) src/zycap/card.c src/zycap/card.h src/capshare.h src/httpd.c src/cardwork.c src/httpd.h src/sha1.c FORCE
 	@mkdir -p build-native
 	@if pkg-config --exists x264 opus openssl zlib 2>/dev/null; then \
 		$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
 		      $$(pkg-config --cflags x264 opus openssl zlib) \
-		      -o $@ $(ZS_MAIN) $(filter-out src/zystream/main.c,$(wildcard src/zystream/*.c)) src/zycap/card.c src/httpd.c src/cardwork.c src/sha1.c $$(pkg-config --libs x264 opus openssl zlib) -lm -lpthread; \
+		      -o $@ $(ZS_MAIN) $(filter-out src/zystream/main.c,$(wildcard src/zystream/*.c)) src/zycap/card.c src/httpd.c src/cardwork.c src/sha1.c $(ZS_LZ4) $(ZS_DATA) $$(pkg-config --libs x264 opus openssl zlib) -lm -lpthread; \
 	 else rm -f $@; fi
 
 build-native/zystream-hostile: tools/zystream-hostile.c src/zystream/srtp.c src/zystream/stun.c $(wildcard src/zystream/*.h) src/sha1.c FORCE

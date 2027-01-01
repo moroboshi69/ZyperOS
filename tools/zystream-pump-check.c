@@ -53,6 +53,19 @@ static void two_rates(void)
 	char body[64];
 
 	a->used = a->ready = a->with_sound = true;
+	g_rgb_source = true;
+	a->exact = true;
+	a->pixels.ack_ms = 71;
+	REQUIRE(capture_fps() == 15);
+	a->hidden = true;
+	REQUIRE(capture_fps() == 3);
+	a->hidden = false;
+	a->pixels.ack_ms = 10;
+	g_half = true;
+	REQUIRE(capture_fps() == 15);
+	g_half = false;
+	REQUIRE(capture_fps() == 30);
+	g_rgb_source = a->exact = false;
 	b->used = b->ready = b->with_sound = true;
 	a->video.packets = b->video.packets = 100;
 	a->video.seq = b->video.seq = 110;

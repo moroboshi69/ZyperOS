@@ -158,6 +158,20 @@ check-multiplayer: $(BIN) $(STUB) $(ZN_SIGNAL_STUB)
 # Linux supports AF_UNIX SOCK_SEQPACKET. Use the same endpoint type as
 # the handheld broker, with no LAN, third-party binary or device.
 ifeq ($(shell uname -s),Linux)
+# Real shared ES3 contexts on headless Mesa. Use the native host only.
+ifeq ($(PORT),desktop)
+ifeq ($(shell pkg-config --exists egl glesv2 2>/dev/null && echo yes),yes)
+ZN_GPU_TEST := $(BUILD)/gpu-stream-test
+$(ZN_GPU_TEST): test/gpu_stream_test.c include/diatom_port.h port/gles_stream.h $(ZY_SRC)/zypernet/capture.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $$(pkg-config --cflags egl glesv2) -o $@ $< -pthread $$(pkg-config --libs egl glesv2)
+.PHONY: check-gpu-stream
+check-zypernet: check-gpu-stream
+check-gpu-stream: $(ZN_GPU_TEST)
+	@EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 $(ZN_GPU_TEST)
+endif
+endif
+
 ZN_RADIO_STUB := $(BUILD)/radio/dsperate_zypernet_libretro.so
 $(ZN_RADIO_STUB): test/zypernet-radio.c test/stubcore.c src/diatom_rate.h src/libretro.h
 	@mkdir -p $(dir $@)

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* See gpu.h. */
 #include "gpu.h"
+#include "../zypernet/capture.h"
 
 #define EGL_EGLEXT_PROTOTYPES
 #define GL_GLEXT_PROTOTYPES
@@ -13,6 +14,7 @@
 #include <gbm.h>
 #include <linux/dma-buf.h>
 #include <linux/udmabuf.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +25,16 @@
 
 #define FMT_R8   0x20203852u          /* 'R8  ' */
 #define FMT_GR88 0x38385247u
+#define FMT_AR24 0x34325241u
+
+/* Each in-flight read owns its pages, mapping and native fence. */
+typedef struct {
+	int          mem, buf, fence;
+	const uint8_t *map;
+	EGLImageKHR  im[2];
+	GLuint       tex[2], fbo[2];
+	source_job   job;
+} target;
 
 static struct {
 	int                node;
@@ -32,27 +44,31 @@ static struct {
 	PFNEGLCREATEIMAGEKHRPROC            image;
 	PFNEGLDESTROYIMAGEKHRPROC           gone;
 	PFNGLEGLIMAGETARGETTEXTURE2DOESPROC target;
+	PFNEGLCREATESYNCKHRPROC             sync;
+	PFNEGLDESTROYSYNCKHRPROC            destroy;
+	PFNEGLDUPNATIVEFENCEFDANDROIDPROC   dup;
 
 	/* The panel's buffers as textures, beside panel.c's */
 	struct { unsigned made; EGLImageKHR im; GLuint tex; } from[PANEL_KEEP];
 
 	/* The picture: pages of this program's, which the GPU draws into */
-	uint32_t       w, h, pitch;
-	bool           turn;
+	uint32_t       w, h, pitch, rows, bytes;
+	bool           turn, rgb;
 	size_t         len;
-	int            mem, buf;
-	const uint8_t *map;
-	uint8_t       *tight;         /* the rows with nothing between them, where there is */
-	EGLImageKHR    im[2];
-	GLuint         tex[2], fbo[2], prog[2];
-} G = { .node = -1, .mem = -1, .buf = -1, .d = EGL_NO_DISPLAY, .c = EGL_NO_CONTEXT };
+	uint8_t       *tight;         /* rows without pitch padding; one borrowed frame */
+	GLuint         prog[2];
+	zn_capture     ring;
+	target         out[ZN_CAPTURE_SLOTS];
+	target        *reading;
+	source_job    *submitted;
+} G = { .node = -1, .d = EGL_NO_DISPLAY, .c = EGL_NO_CONTEXT };
 
-static double now_ms(void)
+static int64_t now_us(void)
 {
 	struct timespec t;
 
 	clock_gettime(CLOCK_MONOTONIC, &t);
-	return (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6;
+	return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
 }
 
 static bool no(const char *what)
@@ -69,6 +85,8 @@ bool gpu_open(void)
 	PFNEGLGETPLATFORMDISPLAYEXTPROC display;
 
 	if (G.c != EGL_NO_CONTEXT) return true;
+	for (int i = 0; i < ZN_CAPTURE_SLOTS; i++)
+		G.out[i] = (target){ .mem = -1, .buf = -1, .fence = -1 };
 	for (int i = 128; i < 132 && G.node < 0; i++) {
 		char name[32];
 
@@ -89,6 +107,16 @@ bool gpu_open(void)
 	G.gone = (PFNEGLDESTROYIMAGEKHRPROC)eglGetProcAddress("eglDestroyImageKHR");
 	G.target = (PFNGLEGLIMAGETARGETTEXTURE2DOESPROC)eglGetProcAddress("glEGLImageTargetTexture2DOES");
 	if (!G.image || !G.gone || !G.target) return no("no EGL images");
+	/* A native sync_file lets the same poll service a private screen,
+	 * new audio and the GPU. Never guess readiness from DMA_BUF_SYNC:
+	 * that ioctl handles CPU cache access, not completion. */
+	const char *ext = eglQueryString(G.d, EGL_EXTENSIONS);
+	G.sync = (PFNEGLCREATESYNCKHRPROC)eglGetProcAddress("eglCreateSyncKHR");
+	G.destroy = (PFNEGLDESTROYSYNCKHRPROC)eglGetProcAddress("eglDestroySyncKHR");
+	G.dup = (PFNEGLDUPNATIVEFENCEFDANDROIDPROC)eglGetProcAddress("eglDupNativeFenceFDANDROID");
+	if (!ext || !strstr(ext, "EGL_ANDROID_native_fence_sync") || !G.sync || !G.destroy || !G.dup)
+		return no("no native fences");
+	glDisable(GL_DITHER);
 	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, corners);
 	glEnableVertexAttribArray(0);
 	return true;
@@ -129,76 +157,99 @@ static GLuint program(const char *vs, const char *fs)
 
 static void size_gone(void)
 {
-	for (int i = 0; i < 2; i++) {
-		if (G.fbo[i]) glDeleteFramebuffers(1, &G.fbo[i]);
-		if (G.tex[i]) glDeleteTextures(1, &G.tex[i]);
-		if (G.prog[i]) glDeleteProgram(G.prog[i]);
-		if (G.im[i]) G.gone(G.d, G.im[i]);
-		G.fbo[i] = G.tex[i] = G.prog[i] = 0;
-		G.im[i] = EGL_NO_IMAGE_KHR;
+	for (int i = 0; i < ZN_CAPTURE_SLOTS; i++) {
+		target *t = &G.out[i];
+
+		for (int k = 0; k < 2; k++) {
+			if (t->fbo[k]) glDeleteFramebuffers(1, &t->fbo[k]);
+			if (t->tex[k]) glDeleteTextures(1, &t->tex[k]);
+			if (t->im[k]) G.gone(G.d, t->im[k]);
+		}
+		if (t->map) munmap((void *)(uintptr_t)t->map, G.len);
+		if (t->fence >= 0) close(t->fence);
+		if (t->buf >= 0) close(t->buf);
+		if (t->mem >= 0) close(t->mem);
+		*t = (target){ .mem = -1, .buf = -1, .fence = -1 };
 	}
-	if (G.map) munmap((void *)(uintptr_t)G.map, G.len);
-	if (G.buf >= 0) close(G.buf);
-	if (G.mem >= 0) close(G.mem);
+	zn_capture_clear(&G.ring);
+	for (int i = 0; i < 2; i++) {
+		if (G.prog[i]) glDeleteProgram(G.prog[i]);
+		G.prog[i] = 0;
+	}
 	free(G.tight);
-	G.map = NULL;
 	G.tight = NULL;
-	G.buf = G.mem = -1;
+	G.reading = NULL;
+	G.submitted = NULL;
 	G.w = G.h = 0;
 }
 
-/* Memory of w by h NV12 that both the GPU and this program have */
-static bool pages(void)
+static bool sync_read(const target *t, bool end);
+
+/* Lazily allocate only as many targets as overlap. */
+static bool pages(target *t)
 {
 	struct udmabuf_create u = { .flags = UDMABUF_FLAGS_CLOEXEC };
 	void *m;
 	int dev;
+	const int planes = G.rgb ? 1 : 2;
 
-	G.pitch = (G.w + 63) & ~63u;          /* a row the GPU can draw */
-	G.len = ((size_t)G.pitch * G.h * 3 / 2 + 4095) & ~(size_t)4095;
-	if ((G.mem = memfd_create("zycap-gpu", MFD_ALLOW_SEALING | MFD_CLOEXEC)) < 0 || ftruncate(G.mem, (off_t)G.len) != 0 ||
-	    fcntl(G.mem, F_ADD_SEALS, F_SEAL_SHRINK) != 0)
+	if (t->map) return true;
+	if ((t->mem = memfd_create("zycap-gpu", MFD_ALLOW_SEALING | MFD_CLOEXEC)) < 0 || ftruncate(t->mem, (off_t)G.len) != 0 ||
+	    fcntl(t->mem, F_ADD_SEALS, F_SEAL_SHRINK) != 0)
 		return no("no memory of its own");
 	if ((dev = open("/dev/udmabuf", O_RDWR | O_CLOEXEC)) < 0) return no("no udmabuf");
-	u.memfd = (uint32_t)G.mem;
+	u.memfd = (uint32_t)t->mem;
 	u.size = G.len;
-	G.buf = ioctl(dev, UDMABUF_CREATE, &u);
+	t->buf = ioctl(dev, UDMABUF_CREATE, &u);
 	close(dev);
-	if (G.buf < 0) return no("no udmabuf");
-	m = mmap(NULL, G.len, PROT_READ, MAP_SHARED, G.mem, 0);
+	if (t->buf < 0) return no("no udmabuf");
+	m = mmap(NULL, G.len, PROT_READ, MAP_SHARED, t->buf, 0);
 	if (m == MAP_FAILED) return no("no map");
-	G.map = m;
-	return G.pitch == G.w || (G.tight = malloc((size_t)G.w * G.h * 3 / 2)) || no("no memory");
+	t->map = m;
+	/* udmabuf creates its CPU scatterlist on first access. Transfer
+	 * ownership of the newly zeroed pages before the first GPU write.
+	 * Doing this only after the fence left stale zero cache lines on
+	 * the first frame on Panfrost (zycap-gpu-check --dma). */
+	if (!sync_read(t, false) || !sync_read(t, true)) return false;
+	glGenTextures(planes, t->tex);
+	glGenFramebuffers(planes, t->fbo);
+	for (int i = 0; i < planes; i++) {
+		t->im[i] = image(t->buf, i ? G.w / 2 : G.w, i ? G.h / 2 : G.h, G.rgb ? FMT_AR24 : i ? FMT_GR88 : FMT_R8,
+		                 i ? G.pitch * G.h : 0, G.pitch, 0);
+		if (t->im[i] == EGL_NO_IMAGE_KHR) return no("cannot draw into it");
+		glBindTexture(GL_TEXTURE_2D, t->tex[i]);
+		G.target(GL_TEXTURE_2D, t->im[i]);
+		glBindFramebuffer(GL_FRAMEBUFFER, t->fbo[i]);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t->tex[i], 0);
+		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return no("cannot draw into it");
+	}
+	return true;
 }
 
-static bool size(uint32_t w, uint32_t h, bool turn)
+static bool size(uint32_t w, uint32_t h, bool turn, bool rgb)
 {
 	/* BT.601 at studio range, as src/zyrec/picture.c makes it */
 	static const char *const px[2] = {
 		"gl_FragColor = vec4(dot(c, vec3(0.2568, 0.5041, 0.0979)) + 0.0627, 0.0, 0.0, 1.0);",
 		"gl_FragColor = vec4(dot(c, vec3(-0.1482, -0.2910, 0.4392)) + 0.502, dot(c, vec3(0.4392, -0.3678, -0.0714)) + 0.502, 0.0, 1.0);" };
 
-	if (G.map && G.w == w && G.h == h && G.turn == turn) return true;
+	if (G.w == w && G.h == h && G.turn == turn && G.rgb == rgb) return true;
 	size_gone();
 	G.w = w;
 	G.h = h;
 	G.turn = turn;
-	if (!pages()) return false;
-	glGenTextures(2, G.tex);
-	glGenFramebuffers(2, G.fbo);
-	for (int i = 0; i < 2; i++) {
+	G.rgb = rgb;
+	G.bytes = rgb ? 4 * w : w;
+	G.rows = rgb ? h : h * 3 / 2;
+	G.pitch = (G.bytes + 63) & ~63u;
+	G.len = ((size_t)G.pitch * G.rows + 4095) & ~(size_t)4095;
+	if (G.pitch != G.bytes && !(G.tight = malloc((size_t)G.bytes * G.rows))) return no("no memory");
+	for (int i = 0; i < (rgb ? 1 : 2); i++) {
 		char f[640];
 
-		G.im[i] = image(G.buf, i ? w / 2 : w, i ? h / 2 : h, i ? FMT_GR88 : FMT_R8, i ? G.pitch * h : 0, G.pitch, 0);
-		if (G.im[i] == EGL_NO_IMAGE_KHR) return no("cannot draw into it");
-		glBindTexture(GL_TEXTURE_2D, G.tex[i]);
-		G.target(GL_TEXTURE_2D, G.im[i]);
-		glBindFramebuffer(GL_FRAMEBUFFER, G.fbo[i]);
-		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, G.tex[i], 0);
-		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return no("cannot draw into it");
 		snprintf(f, sizeof f, "#extension GL_OES_EGL_image_external : require\n"
-		         "precision mediump float; varying highp vec2 t; uniform samplerExternalOES s;"
-		         "void main() { vec3 c = texture2D(s, t).rgb; %s }", px[i]);
+		         "precision mediump float; varying highp vec2 t; uniform mediump samplerExternalOES s;"
+		         "void main() { vec3 c = texture2D(s, t).rgb; %s }", rgb ? "gl_FragColor = vec4(c, 0.0);" : px[i]);
 		G.prog[i] = program(turn
 			? "attribute vec2 p; varying highp vec2 t; void main() { gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); t = vec2(p.y, 1.0 - p.x); }"
 			: "attribute vec2 p; varying highp vec2 t; void main() { gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); t = p; }", f);
@@ -235,44 +286,116 @@ static GLuint texture(const panel_fb *f)
 	glGenTextures(1, &G.from[at].tex);
 	glBindTexture(GL_TEXTURE_EXTERNAL_OES, G.from[at].tex);
 	G.target(GL_TEXTURE_EXTERNAL_OES, G.from[at].im);
-	glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-	glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	return G.from[at].tex;
 }
 
-static void sync_read(bool end)
+static bool sync_read(const target *t, bool end)
 {
 	struct dma_buf_sync s = { DMA_BUF_SYNC_READ | (end ? DMA_BUF_SYNC_END : DMA_BUF_SYNC_START) };
 
-	ioctl(G.buf, DMA_BUF_IOCTL_SYNC, &s);
+	return ioctl(t->buf, DMA_BUF_IOCTL_SYNC, &s) == 0 || no("DMA buffer access");
 }
 
-const uint8_t *gpu_make(const panel_fb *f, uint32_t w, uint32_t h, bool turn, double *ms)
+static void draw(const target *t, GLuint tex)
 {
-	double t;
-	GLuint tex;
-
-	if (!size(w, h, turn) || !(tex = texture(f))) return NULL;
-	t = now_ms();
 	glBindTexture(GL_TEXTURE_EXTERNAL_OES, tex);
-	for (int i = 0; i < 2; i++) {
-		glBindFramebuffer(GL_FRAMEBUFFER, G.fbo[i]);
-		glViewport(0, 0, (GLsizei)(i ? w / 2 : w), (GLsizei)(i ? h / 2 : h));
+	glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MIN_FILTER, G.rgb ? GL_NEAREST : GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MAG_FILTER, G.rgb ? GL_NEAREST : GL_LINEAR);
+	for (int i = 0; i < (G.rgb ? 1 : 2); i++) {
+		glBindFramebuffer(GL_FRAMEBUFFER, t->fbo[i]);
+		glViewport(0, 0, (GLsizei)(i ? G.w / 2 : G.w), (GLsizei)(i ? G.h / 2 : G.h));
 		glUseProgram(G.prog[i]);
-		/* Nothing of the last one is wanted: a tiled GPU need not load it */
 		glClear(GL_COLOR_BUFFER_BIT);
 		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 	}
-	glFinish();
-	*ms = now_ms() - t;
-	if (glGetError() != GL_NO_ERROR) return NULL;
-	sync_read(false);
-	if (!G.tight) return G.map;
-	for (uint32_t y = 0; y < h * 3 / 2; y++) memcpy(G.tight + (size_t)y * w, G.map + (size_t)y * G.pitch, w);
-	return G.tight;
 }
 
-void gpu_done(void) { sync_read(true); }
+bool gpu_submit(const panel_fb *f, const cap_slot *is, bool turn)
+{
+	int slot;
+	target *t;
+	GLuint tex;
+	EGLSyncKHR sync;
+	int64_t start;
+
+	if (!size(is->w, is->h, turn, is->fmt == CAP_XRGB8888)) return false;
+	if ((slot = zn_capture_free(&G.ring)) < 0) return true;
+	t = &G.out[slot];
+	if (!pages(t) || !(tex = texture(f))) return false;
+	start = now_us();
+	draw(t, tex);
+	sync = G.sync(G.d, EGL_SYNC_NATIVE_FENCE_ANDROID, NULL);
+	if (sync == EGL_NO_SYNC_KHR) return no("cannot fence a capture");
+	glFlush();
+	t->fence = G.dup(G.d, sync);
+	if (!G.destroy(G.d, sync) || t->fence < 0 || glGetError() != GL_NO_ERROR) return no("cannot submit a capture");
+	zn_capture_submit(&G.ring, slot, start);
+	G.submitted = &t->job;
+	return true;
+}
+
+source_job *gpu_submitted(void)
+{
+	source_job *job = G.submitted;
+
+	G.submitted = NULL;
+	return job;
+}
+
+/* Same context: wait in the main event poll on its earliest submission.
+ * On wake check all fences and take only the newest completed frame. */
+int gpu_fd(void)
+{
+	int first = -1;
+
+	for (int i = 0; i < ZN_CAPTURE_SLOTS; i++)
+		if (zn_capture_pending(&G.ring, i) &&
+		    (first < 0 || zn_capture_time(&G.ring, i) < zn_capture_time(&G.ring, first))) first = i;
+	return first < 0 ? -1 : G.out[first].fence;
+}
+
+bool gpu_take(source_job *job, double *ms, const uint8_t **px)
+{
+	struct pollfd f[ZN_CAPTURE_SLOTS];
+	target *t;
+	int slot, n;
+
+	*px = NULL;
+	for (int i = 0; i < ZN_CAPTURE_SLOTS; i++)
+		f[i] = (struct pollfd){ G.out[i].fence, POLLIN, 0 };
+	n = poll(f, ZN_CAPTURE_SLOTS, 0);
+	if (n < 0 && errno != EINTR) return no("cannot check fences");
+	if (n <= 0) return true;
+	for (int i = 0; i < ZN_CAPTURE_SLOTS; i++) {
+		if (!f[i].revents) continue;
+		if (f[i].revents != POLLIN) return no("capture fence failed");
+		close(G.out[i].fence);
+		G.out[i].fence = -1;
+		zn_capture_ready(&G.ring, i);
+	}
+	if ((slot = zn_capture_take(&G.ring)) < 0) return true;
+	*ms = (double)(now_us() - zn_capture_time(&G.ring, slot)) / 1000;
+	t = &G.out[slot];
+	if (!source_current(&t->job)) return true;
+	if (!sync_read(t, false)) return false;
+	G.reading = t;
+	*job = t->job;
+	if (!G.tight) *px = t->map;
+	else {
+		for (uint32_t y = 0; y < G.rows; y++)
+			memcpy(G.tight + (size_t)y * G.bytes, t->map + (size_t)y * G.pitch, G.bytes);
+		*px = G.tight;
+	}
+	return true;
+}
+
+bool gpu_done(void)
+{
+	const bool ok = sync_read(G.reading, true);
+
+	G.reading = NULL;
+	return ok;
+}
 
 void gpu_close(void)
 {

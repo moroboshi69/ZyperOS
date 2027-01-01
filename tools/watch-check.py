@@ -409,7 +409,56 @@ def visibility(page, dbg, url):
         page.call("Page.bringToFront")
         page.js("if (window.normalFetch) window.fetch = normalFetch; if ($('sound').checked) $('sound').click()")
 
+def lossless(page, root, door, tmp):
+    """A real encrypted stream, with a deterministic display and no panel."""
+    path = os.path.join(tmp, "display")
+    feed = subprocess.Popen([os.path.join(HERE, "build-native", "watch-rgb"), path],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    def frame(flags, seed, w, h):
+        print(flags, seed, w, h, file=feed.stdin, flush=True)
+        if feed.stdout.readline() != "frame\n": raise RuntimeError("display ended")
+    def exact(seed, w, h):
+        return """(() => {
+            const c = document.getElementById('pixels');
+            if (!c || !document.getElementById('watch').classList.contains('exact') ||
+                c.width !== %d || c.height !== %d) return false;
+            const data = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+            const seed = %d;
+            for (let i = 0; i < data.length; i += 4) {
+                const v = seed ? (seed + Math.imul(i/4, 2654435761)) & 0xffffff : 0;
+                if (data[i] !== (v >> 16) || data[i+1] !== ((v >> 8) & 255) ||
+                    data[i+2] !== (v & 255) || data[i+3] !== 255) return false;
+            }
+            return true;
+        })()""" % (w, h, seed)
+    sender = None
+    try:
+        port = free_port()
+        frame(1, 21, 640, 480)
+        sender = subprocess.Popen([BIN, "--root", root, "--addr", "127.0.0.1", "--port", str(port),
+                                   "--door", door, "--cap-file", path], stdout=subprocess.PIPE, text=True)
+        if not sender.stdout.readline().startswith("READY"): raise RuntimeError("no sender")
+        page.fresh("http://127.0.0.1:%d/#%s" % (port, KEY))
+        if not page.until(exact(21, 640, 480), 10, "all 307200 RGB pixels arrived over WebRTC"): return
+        frame(0, 72, 640, 480)
+        # The sender refreshes the last approved image after a second.
+        time.sleep(1.2)
+        check(page.js(exact(21, 640, 480)), "the unsigned picture never replaces it")
+        frame(2, 0, 320, 240)
+        page.until(exact(0, 320, 240), 5, "the privacy card changes size and replaces all pixels")
+        frame(1, 172, 640, 480)
+        page.until(exact(172, 640, 480), 8, "a new signed frame resumes lossless video")
+    finally:
+        feed.stdin.close()
+        feed.wait(timeout=5)
+        if sender:
+            sender.terminate()
+            sender.wait(timeout=5)
+
+
 def main():
+    rgb = "--rgb" in sys.argv
+    if rgb: sys.argv.remove("--rgb")
     root = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "res", "web")
     for need, why in ((BIN, "no build-native/zystream"), (CHROME, "no Chrome"), (os.path.join(root, "play", "frame.js"), "no frame in %s/play" % root), (os.path.join(root, "watch", "watch.js"), "no page in %s/watch" % root)):
         if not os.path.exists(need):
@@ -452,6 +501,9 @@ def main():
         start.s.close()
         page.call("Page.enable")
         base = "http://127.0.0.1:%d/" % port
+        if rgb:
+            lossless(page, root, door, tmp)
+            return 1 if fails else 0
         # an address typed by hand
         page.go(base)
         page.until("!document.querySelector('.gate').hidden && " + STATE + " === 'gate'", 8, "an address typed by hand meets the PIN's boxes")

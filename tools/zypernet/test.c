@@ -2,6 +2,7 @@
 /* A scripted peer and a small deterministic core. No sockets or game files. */
 #include "zypernet.h"
 #include "stream.h"
+#include "capture.h"
 #include "cableid.h"
 #include "p2.h"
 
@@ -339,8 +340,33 @@ static void pacing(void)
 	TEST(zn_stream_due(&s, 3600) && !s.count && !s.rtt_ms);
 }
 
+static void capture(void)
+{
+	zn_capture ring = {0};
+	TEST(zn_capture_take(&ring) == -1);
+	for (int i = 0; i < ZN_CAPTURE_SLOTS; i++) {
+		TEST(zn_capture_free(&ring) == i);
+		zn_capture_submit(&ring, i, 12);
+		TEST(zn_capture_pending(&ring, i));
+	}
+	TEST(zn_capture_free(&ring) == -1);
+	zn_capture_ready(&ring, 2);
+	zn_capture_ready(&ring, 1);
+	TEST(zn_capture_take(&ring) == 2 && zn_capture_time(&ring, 2) == 12);
+	TEST(zn_capture_pending(&ring, 0) && zn_capture_free(&ring) == 1);
+	ring.slot[1].borrowed = true;
+	TEST(zn_capture_free(&ring) == 2);
+	ring.slot[1].borrowed = false;
+	zn_capture_ready(&ring, 0);
+	TEST(zn_capture_take(&ring) == -1); /* old picture arrived late */
+	zn_capture_submit(&ring, 0, 14);
+	zn_capture_clear(&ring);
+	TEST(!zn_capture_pending(&ring, 0) && zn_capture_free(&ring) == 0);
+}
+
 int main(void)
 {
+	capture();
 	pacing();
 	cableid_sha256(rom, sizeof rom, sha);
 	profiles();

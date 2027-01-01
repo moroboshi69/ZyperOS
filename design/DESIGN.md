@@ -8460,9 +8460,9 @@ On USB, p2d binds to `plat_cable_addr` (src/cableid.h).
 The NES core is FCEUmm. The SNES cores are Snes9x 2010, Snes9x Beehive and Snes9x.
 
 **Nintendo 64.** A browser can join a running game on ParallelN64, Mupen64Plus-Next or arqN64.
-Hardware graphics stay on the handheld. Hide the picture controls and tell the guest where to watch.
-**X > Details > Multiplayer > Phone or Computer** starts a temporary game with software rendering in ParallelN64.
-This path supplies a picture to the browser.
+The handheld keeps hardware rendering. The browser can show the game in each display mode.
+If capture fails, show the controls and tell the guest to watch the handheld.
+**X > Details > Multiplayer > Phone or Computer** starts a temporary ParallelN64 game with the same phone controls.
 
 Keep the analog stick below the D-pad. Put the four yellow C buttons above B and A.
 Show L, Z, START and R across the top of the pad.

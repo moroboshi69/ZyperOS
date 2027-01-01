@@ -66,6 +66,7 @@ bool serve_open(serve *s, const char *path)
 static void drop(serve *s, int i)
 {
 	if (s->p[i].role == CAP_READER) s->readers_epoch++;
+	if (s->p[i].role == CAP_SCREEN) s->screen_epoch++;
 	close(s->p[i].fd);
 	s->p[i] = s->p[--s->n];
 }
@@ -103,7 +104,7 @@ uint32_t serve_size(const serve *s)
 
 	for (int i = 0; i < s->n; i++) {
 		if (s->p[i].role != CAP_READER) continue;
-		if (s->p[i].size != CAP_HALF) return CAP_WHOLE;
+		if (s->p[i].rgb || s->p[i].size != CAP_HALF) return CAP_WHOLE;
 		any = true;
 	}
 	return any ? CAP_HALF : CAP_WHOLE;
@@ -161,6 +162,13 @@ bool serve_nobody(const serve *s)
 	return true;
 }
 
+bool serve_rgb(const serve *s)
+{
+	for (int i = 0; i < s->n; i++)
+		if (s->p[i].role == CAP_READER && s->p[i].rgb) return true;
+	return false;
+}
+
 bool serve_shared(const serve *s)
 {
 	for (int i = 0; i < s->n; i++)
@@ -194,6 +202,8 @@ static bool hear(serve *s, serve_peer *p, bool *said, bool *more)
 	if (got != (ssize_t)n) return false;
 	*more = true;
 	if (!p->role) {
+		const uint32_t mode = m.hello.share & ~(uint32_t)CAP_RGB;
+
 		if (m.hello.magic != CAP_MAGIC || m.hello.version != CAP_VERSION ||
 		    (m.hello.role != CAP_READER && m.hello.role != CAP_SCREEN))
 			return false;
@@ -202,8 +212,10 @@ static bool hear(serve *s, serve_peer *p, bool *said, bool *more)
 		if (p->role == CAP_READER) s->readers_epoch++;
 		p->fps = rate(m.hello.fps);
 		p->size = m.hello.size == CAP_HALF ? CAP_HALF : CAP_WHOLE;
-		p->share = m.hello.share == CAP_SHARE || m.hello.share == CAP_SHARE_ALL;
-		p->all = m.hello.share == CAP_SHARE_ALL;
+		p->share = mode == CAP_SHARE || mode == CAP_SHARE_ALL;
+		p->all = mode == CAP_SHARE_ALL;
+		p->rgb = p->share && (m.hello.share & CAP_RGB);
+		if (p->role == CAP_SCREEN) s->screen_epoch++;
 		memcpy(p->name, m.hello.name, sizeof m.hello.name);
 		p->name[sizeof p->name - 1] = '\0';
 		fprintf(stderr, "zycap: %s %s\n", p->role == CAP_READER ? "reader" : "screen", p->name);
@@ -213,9 +225,13 @@ static bool hear(serve *s, serve_peer *p, bool *said, bool *more)
 		p->size = m.want.size == CAP_HALF ? CAP_HALF : CAP_WHOLE;
 		p->asked = *said = true;
 	} else {
-		p->sensitive = m.say.say == CAP_SENSITIVE;
-		p->live = p->sensitive || m.say.say == CAP_LIVE;
-		p->clear = p->live || m.say.say == CAP_CLEAR;
+		const bool sensitive = m.say.say == CAP_SENSITIVE, live = sensitive || m.say.say == CAP_LIVE;
+		const bool clear = live || m.say.say == CAP_CLEAR;
+
+		if (p->sensitive != sensitive || p->live != live || p->clear != clear) s->screen_epoch++;
+		p->sensitive = sensitive;
+		p->live = live;
+		p->clear = clear;
 		p->owed[p->owes++] = p->live ? m.say.say : p->clear ? CAP_CLEAR : CAP_HIDE;
 		*said = true;
 	}
@@ -250,14 +266,20 @@ static void hear_all(serve *s, int i, bool *said, bool *clear)
 
 bool serve_turn(serve *s, int ms)
 {
-	struct pollfd f[SERVE_PEERS + 1];
+	return serve_turn_fd(s, ms, -1);
+}
+
+bool serve_turn_fd(serve *s, int ms, int fence)
+{
+	struct pollfd f[SERVE_PEERS + 2];
 	bool said = false;
 	bool clear = false;
 	const int n = s->n;
 
 	f[0] = (struct pollfd){ s->door, POLLIN, 0 };
 	for (int i = 0; i < n; i++) f[i + 1] = (struct pollfd){ s->p[i].fd, POLLIN, 0 };
-	if (poll(f, (nfds_t)n + 1, ms) <= 0) return false;
+	f[n + 1] = (struct pollfd){ fence, POLLIN, 0 };
+	if (poll(f, (nfds_t)n + 2, ms) <= 0) return false;
 	for (int i = n - 1; i >= 0; i--)
 		if (f[i + 1].revents) hear_all(s, i, &said, &clear);
 	if (clear) s->held = false;

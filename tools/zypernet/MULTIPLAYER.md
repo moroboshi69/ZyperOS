@@ -77,8 +77,9 @@ Different byte orders of the same game can match. The original file stays unchan
 An uncompressed cartridge must contain 4 KiB to 64 MiB and a whole number of 32-bit words.
 
 For browser video, select the game and press **X** for **Details**.
-Select **Multiplayer > Phone or Computer**. This starts a temporary ParallelN64 game with software rendering.
-An existing hardware-rendered game keeps the picture on the handheld.
+Select **Multiplayer > Phone or Computer**. This starts a temporary ParallelN64 game.
+You can also join a running game from **MENU > Game > Multiplayer**.
+Both paths support phone video with hardware rendering. Controls remain available if video capture fails.
 See [Nintendo 64 controls](STREAMING.md#nintendo-64-controls).
 
 ### Nintendo DS

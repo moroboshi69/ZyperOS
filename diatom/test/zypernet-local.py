@@ -101,7 +101,7 @@ def run(tmp, system, usb):
                                 assert number(m, 92) == 32768
                                 assert 450 * frame < number(m, 96) < 620 * frame
                                 if gba:
-                                    right = number(m, 4096 + slot * 512 * 480 * 4)
+                                    right = number(m, 4096 + slot * 640 * 480 * 4)
                                     left = number(panel, 64 + (240 * 640 + 320) * 4)
                                     assert left & 255 < 16 and right & 255 > 90, (hex(left), hex(right))
                                     assert 0 < left >> 16 & 255 < right >> 16 & 255, (hex(left), hex(right))

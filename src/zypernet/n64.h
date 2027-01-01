@@ -11,6 +11,19 @@
  * control map uses RetroPad R2 as the C-button modifier. */
 #define ZN_N64_MAP "select:r2,r2:none,a:b,b:y,y:none,select+a:a,select+b:b,select+y:y,select+x:x"
 
+/* Local devices share one renderer. Match the handheld defaults, with
+ * both controller ports available and no persistent accessory saves. */
+#define ZN_N64_LOCAL_OPTIONS(X) \
+	X("parallel-n64-cpucore", "dynamic_recompiler") \
+	X("parallel-n64-gfxplugin", "glide64") \
+	X("parallel-n64-gfxplugin-accuracy", "medium") \
+	X("parallel-n64-rspplugin", "hle") \
+	X("parallel-n64-screensize", "320x240") \
+	X("parallel-n64-alt-map", "disabled") \
+	X("parallel-n64-pak1", "none") \
+	X("parallel-n64-pak2", "none") \
+	X("parallel-n64-framerate", "fullspeed")
+
 /* ParallelN64 334998e. Software frames on both ends, one RDP worker,
  * no Controller Pak file, normal video timing. X(key, value) per entry. */
 #define ZN_N64_OPTIONS(X) \

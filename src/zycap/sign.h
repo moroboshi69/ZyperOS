@@ -36,15 +36,11 @@ bool sign_up(const sign_plane *p, int n);
 typedef struct { bool was; int64_t since; } sign_seen;
 bool sign_look(sign_seen *s, bool up, int64_t now);
 
-/* THE SIGN IS READ BEFORE THE PIXELS, in the same look: the list of the planes
- * says which buffer the frame is, and only then is that one read (panel_shows,
- * then the GPU or the CPU, handheld.c). So a look that hangs between the two,
- * while the program that draws the sign dies or takes it down, gives one
- * picture that says it is signed with no sign over it any more. One and no
- * more: the sign was up in the look before it too, for SIGN_SHOWN_NS, and the
- * next look finds none and begins anew. It is no private page: that has a word
- * of its own, heard at the door after the pixels are read, and the picture is
- * then nobody's (picture() in zycap.c). So it is accepted. To close it the
- * planes would have to be listed again after the pixels, for every picture. */
+/* The plane list ties the sign to the panel buffer being sampled.
+ * A deferred GPU look checks again at completion. An intervening
+ * missing sign revokes earlier queued signatures, and an unsigned
+ * submission never gains a signature. The separate screen and reader
+ * epochs in zycap.c also revoke jobs across privacy changes. The CPU
+ * readers confirm their signs after the copy too. */
 
 #endif

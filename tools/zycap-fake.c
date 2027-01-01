@@ -25,6 +25,7 @@
  *                                            a share's sign, or a recording's pill where its first
  *                                            letter is an r. Whether it is a share's is decided as
  *                                            on a handheld (src/zycap/sign.h)
+ *     ZYCAP_FAKE_FENCE=FD                    one pending GPU job, released by the test via FD
  *     ZYCAP_FAKE_HANG=FILE                   a look at the panel hangs before it reads it for
  *                                            as long as FILE is there, and FILE.in says so */
 #include "../src/zycap/sign.h"
@@ -66,9 +67,43 @@ static int64_t place(void)
 
 static const char *set(const char *k, const char *or) { const char *v = getenv(k); return v && *v ? v : or; }
 
+static bool g_rgb;
+/* One synthetic GPU buffer. The reader announces submission over a
+ * socketpair and polls that same descriptor for completion. */
+static struct {
+	int fd;
+	source_job job;
+	const uint8_t *px;
+	bool fresh;
+} deferred = { .fd = -1 };
+
+static int fence(void) { return deferred.px ? deferred.fd : -1; }
+
+static source_job *submitted(void)
+{
+	if (!deferred.fresh) return NULL;
+	deferred.fresh = false;
+	return &deferred.job;
+}
+
+static const uint8_t *take(source_job *job, double *ms)
+{
+	const uint8_t *px = deferred.px;
+	char c;
+
+	if (!px || recv(deferred.fd, &c, 1, MSG_DONTWAIT) != 1) return NULL;
+	*job = deferred.job;
+	*ms = (double)(now_ns() - job->ns) / 1e6;
+	deferred.px = NULL;
+	return px;
+}
+
+const source_queue source_pending = { fence, submitted, take };
+void source_rgb(bool ask) { g_rgb = ask; }
+
 bool source_is(bool half, cap_slot *is)
 {
-	const char *f = set("ZYCAP_FAKE_FMT", "nv12");
+	const char *f = g_rgb ? "xrgb" : set("ZYCAP_FAKE_FMT", "nv12");
 
 	is->w = half ? FAKE_W / 2 : FAKE_W;
 	is->h = half ? FAKE_H / 2 : FAKE_H;
@@ -98,6 +133,7 @@ const uint8_t *source_look(bool half, cap_slot *is, double *waited)
 	const bool first = !looks++, lit = getenv("ZYCAP_FAKE_FIRST") ? first : fake_flash(place() / 48000.0);
 	const size_t n = (size_t)FAKE_W * FAKE_H / (half ? 4 : 1);
 
+	if (deferred.px) return NULL;
 	hang();
 	g_looked = true;
 	source_is(half, is);
@@ -124,6 +160,13 @@ const uint8_t *source_look(bool half, cap_slot *is, double *waited)
 			}
 	}
 	for (int i = 0; i < 64; i++) px[i] = FAKE_MARK(i);
+	if (getenv("ZYCAP_FAKE_FENCE")) {
+		deferred.fd = atoi(getenv("ZYCAP_FAKE_FENCE"));
+		deferred.fresh = true;
+		deferred.px = px;
+		if (send(deferred.fd, "S", 1, 0) != 1) exit(2);
+		return NULL;
+	}
 	return px;
 }
 
@@ -152,7 +195,7 @@ bool source_signed(void)
 
 void source_done(void) { }
 const char *source_spent(void) { return g_looked ? FAKE_SPENT : ""; }
-void source_close(void) { g_looked = false; }
+void source_close(void) { g_looked = deferred.fresh = false; deferred.px = NULL; }
 bool source_arg(const char *arg) { (void)arg; return false; }
 const char *source_name(void) { return "made here"; }
 

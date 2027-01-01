@@ -143,6 +143,24 @@ def test(tab, rig, args, video):
     wait(0)
     assert not tab.js('errors'), tab.js('errors')
     assert tab.js('legacy === 0'), 'legacy message sent before N64 negotiation'
+    if video:
+        # A hardware renderer can fail after the controller is already in
+        # use. Keep the seat and held key, and restore the touch controls.
+        p.display_choice(tab, 'screen')
+        tab.key('x', True)
+        wait(1)
+        struct.pack_into('<I', rig.m, 128, 1)
+        assert tab.until("!document.getElementById('n64only').hidden && document.getElementById('picsw').hidden", 5)
+        assert tab.js("document.getElementById('stick').getClientRects().length > 0")
+        assert rig.guests == 1 and rig.word(100) & 4 == 0
+        wait(1)
+        tab.key('x', False)
+        wait(0)
+        tab.touch('touchStart', {1: tab.center('#cu')[:2]})
+        wait(4096)
+        lift()
+        assert not tab.js('errors'), tab.js('errors')
+        print('Nintendo 64 live controller fallback passed')
     print('Nintendo 64 pad passed with video' if video else 'Nintendo 64 controller-only mode passed')
 
 

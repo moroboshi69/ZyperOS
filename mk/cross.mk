@@ -205,7 +205,7 @@ else
 ZYCAP_SRC := $(wildcard src/zycap/*.c)
 ZYCAP_LIBS := -lEGL -lGLESv2 -lgbm
 endif
-$(BUILD)/zycap: $(ZYCAP_SRC) $(wildcard src/zycap/*.h src/zycap/fb/*.h) src/capshare.h src/recplane.h src/sunxi_layer.h $(OBJ)/flags
+$(BUILD)/zycap: src/zypernet/capture.h $(ZYCAP_SRC) $(wildcard src/zycap/*.h src/zycap/fb/*.h) src/capshare.h src/recplane.h src/sunxi_layer.h $(OBJ)/flags
 	mkdir -p $(BUILD)
 	$(CC) -O3 $(MCPU) -Wall -Wextra -std=gnu11 -D_GNU_SOURCE -DZYPEROS_VERSION='"$(VERSION)"' \
 	      -I$(SYSROOT)/usr/include -I$(SYSROOT)/usr/include/libdrm $(LDFLAGS) -o $@ $(ZYCAP_SRC) \
@@ -245,11 +245,13 @@ X264_A ?= $(SYSROOT)/usr/lib/libx264.a
 OPUS_A ?= $(SYSROOT)/usr/lib/libopus.a
 SCREENSHARE_CFLAGS = -O2 $(MCPU) -Wall -Wextra -Wno-unused-parameter -std=gnu11 -D_GNU_SOURCE \
                -I$(SYSROOT)/usr/include -I$(SYSROOT)/usr/include/opus
-ZYSTREAM_SRC := $(wildcard src/zystream/*.c) src/zycap/card.c src/httpd.c src/cardwork.c src/sha1.c
-$(BUILD)/zystream: src/zypernet/rate.h $(ZYSTREAM_SRC) $(wildcard src/zystream/*.h) src/zycap/card.h src/capshare.h src/httpd.h src/sha1.h \
+# Existing SDKs without SCTP still serve the H.264 compatibility path.
+SCTP_A ?= $(wildcard $(SYSROOT)/usr/lib/libusrsctp.a)
+ZYSTREAM_SRC := $(wildcard src/zystream/*.c) diatom/vendor/lz4/lz4.c src/zycap/card.c src/httpd.c src/cardwork.c src/sha1.c
+$(BUILD)/zystream: $(SCTP_A) src/zypernet/rate.h $(ZYSTREAM_SRC) $(wildcard src/zystream/*.h) src/zycap/card.h src/capshare.h src/httpd.h src/sha1.h \
                    src/monoclock.h src/xfer.h
 	mkdir -p $(BUILD)
-	$(CC) $(SCREENSHARE_CFLAGS) $(LDFLAGS) -o $@ $(ZYSTREAM_SRC) \
+	$(CC) $(SCREENSHARE_CFLAGS) $(if $(SCTP_A),-DZS_SCTP) $(LDFLAGS) -o $@ $(ZYSTREAM_SRC) $(SCTP_A) \
 	      $(X264_A) $(OPUS_A) -lssl -lcrypto -lz -lpthread -lm
 
 ZYCAST_SRC := $(wildcard src/zycast/*.c) src/zystream/source.c src/zystream/encoder.c src/zycap/card.c src/rajson.c src/mdns.c

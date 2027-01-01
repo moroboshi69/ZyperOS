@@ -31,7 +31,7 @@ let cases=0;
 for (const [w,h] of [[320,568],[568,320],[360,740],[740,360],[390,844],[844,390],[667,375],[1280,800],[1024,768]]) {
 	for (const display of ['standard','overlay','screen']) for (const inset of [
 		{left:0,right:0,top:0,bottom:0}, {left:26,right:26,top:12,bottom:17},
-	]) for (const picture of [{w:320,h:240},{w:512,h:384},{w:400,h:240}]) {
+	]) for (const picture of [{w:320,h:240},{w:512,h:384},{w:640,h:480},{w:400,h:240}]) {
 		const L=pad.layout(w,h,{inset,display,picture});
 		const fingers=pad.pad(()=>L);
 		const at=({cx,cy})=>({x:cx,y:cy});

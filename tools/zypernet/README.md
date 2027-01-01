@@ -1,6 +1,6 @@
 # ZyperNet 1
 
-[Phone as Player 2](STREAMING.md) uses streaming for six systems. Live GPU games on N64 can use phone controls with the picture on the handheld.
+[Phone as Player 2](STREAMING.md) uses streaming for six systems. N64 games can stream the GPU picture to the phone during play.
 [Nintendo DS on a phone](ds/web/README.md) runs a second console in the browser.
 [Multiplayer](MULTIPLAYER.md) describes the launcher, Diatom and broker.
 [Rooms](ROOMS.md) covers nearby discovery, the private internet relay and the [DS radio](ds/README.md).

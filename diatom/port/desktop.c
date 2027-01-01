@@ -1427,5 +1427,6 @@ uintptr_t diatom_port_gpu_target(void) { return 0; }
 void     *diatom_port_gpu_proc(const char *name) { (void)name; return NULL; }
 void      diatom_port_present_gpu(int w, int h, diatom_rect dst, diatom_filter filter)
 { (void)w; (void)h; (void)dst; (void)filter; }
+bool diatom_port_gpu_stream(const diatom_gpu_stream *stream) { return !stream; }
 bool      diatom_port_gpu_read(void *xrgb, int *w, int *h, size_t cap)
 { (void)xrgb; (void)w; (void)h; (void)cap; return false; }

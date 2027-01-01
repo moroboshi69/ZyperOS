@@ -153,6 +153,49 @@ static void sdp_firefox(void)
 	CHECK(!reads(other));
 }
 
+static void sdp_data(void)
+{
+	static const char app[] = "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=mid:2\r\na=sctp-port:5000\r\n";
+	char offer[sizeof OFFER + sizeof app + 160], out[2048];
+	sdp_offer o;
+	int n;
+
+	strcpy(offer, OFFER);
+	strcat(offer, app);
+	CHECK(sdp_read(offer, strlen(offer), &o));
+	CHECK(o.n == 3 && o.part[2].data && !o.part[0].data && !o.part[1].data);
+	strcat(offer, "a=max-message-size:262144\r\n");
+	CHECK(sdp_read(offer, strlen(offer), &o));
+	n = sdp_answer(&o, &US, out, sizeof out);
+	CHECK(n > 0 && (size_t)n == strlen(out));
+#ifdef ZS_SCTP
+	CHECK(o.data && strstr(out, "a=group:BUNDLE 0 1 2\r\n"));
+	CHECK(strstr(out, "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"));
+	CHECK(strstr(out, "a=sctp-port:5000\r\na=max-message-size:64\r\n"));
+#else
+	CHECK(!o.data && strstr(out, "a=group:BUNDLE 0 1\r\n"));
+	CHECK(strstr(out, "m=application 0 UDP/DTLS/SCTP webrtc-datachannel\r\n"));
+#endif
+	for (size_t cap = 0; cap < (size_t)n + 1; cap++) CHECK(sdp_answer(&o, &US, out, cap) == -1);
+	strcpy(strstr(offer, "262144"), "16383\r\n");
+	CHECK(sdp_read(offer, strlen(offer), &o) && !o.data);
+	CHECK(sdp_answer(&o, &US, out, sizeof out) > 0 && strstr(out, "m=application 0 "));
+	strcpy(strstr(offer, "16383"), "4294967296\r\n");
+	CHECK(!reads(offer));
+	strcpy(strstr(offer, "a=max-message-size"), "a=sctp-port:5000\r\n");
+	CHECK(!reads(offer));
+	strcpy(strstr(offer, "5000"), "9999\r\n");
+	CHECK(!reads(offer));
+	*strstr(offer, "a=sctp-port:") = '\0';
+	CHECK(!reads(offer));
+	strcpy(offer + sizeof OFFER - 1, app);
+	strstr(offer, "a=mid:2")[6] = '1';
+	CHECK(!reads(offer));
+	strcpy(offer + sizeof OFFER - 1, app);
+	strcat(offer, app);
+	CHECK(!reads(offer));
+}
+
 static void sdp_stranger(void)
 {
 	static char big[SDP_OFFER_MAX + 64], out[4096];
@@ -435,6 +478,7 @@ int main(void)
 	stun_stranger();
 	sdp_known();
 	sdp_firefox();
+	sdp_data();
 	sdp_stranger();
 	rtp_known();
 	rtcp_reception();

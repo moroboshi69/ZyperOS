@@ -28,6 +28,8 @@
  *   osd_look_now(l)        the level bar's look now, under g_mx: the host's
  *                          (diatom_port_level_look) or the plain bar */
 
+#include "gles_stream.h"
+
 static bool capture_front(int front, const char *path)
 {
 	GLuint fbo, rb;
@@ -240,6 +242,7 @@ static void *present_thread(void *arg)
 		draw_scene(&g_frames[frame], bd_live, ov_live, osd_live, &osd_look,
 		           osd_theme, osd_alpha, osd_rise, lowbat,
 		           hud_live, hud_repaint, hud_text_now, &hud_st, &hud_colors, g_turned);
+		stream_copy(&g_frames[frame], (int64_t)now);
 		/* The core may draw into this texture again once the GPU has read
 		 * it: a fence for diatom_port_gpu_target to wait on. */
 		done = g_frames[frame].gpu
@@ -275,6 +278,8 @@ static void *present_thread(void *arg)
 		pthread_cond_broadcast(&g_idle);
 	}
 	pthread_mutex_unlock(&g_mx);
+	diatom_port_gpu_stream(NULL);
+	stream_stop_gl();
 	gl_stop();
 	return arg;
 }

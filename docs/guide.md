@@ -2927,10 +2927,10 @@ Each match has two players. Nintendo 64 has no **Take Turns** option.
 
 - For two handhelds, choose **Two Handhelds**. Use Wi-Fi, a hotspot, a USB data cable or an Internet Room with a private relay.
 - To add a phone to a running game, open **MENU > Game > Multiplayer > Phone or Computer**.
-  With hardware graphics, watch the game on the handheld. The phone controls player 2.
-- For a picture on the phone, select the game in the library.
-  Press **X** for **Details**. Select **Multiplayer > Phone or Computer**.
-  This starts a fresh, temporary game with software rendering in ParallelN64.
+  The phone can show the game while the handheld uses hardware graphics.
+  If the phone cannot receive a picture, use its controls and watch the handheld.
+- For a fresh game, press **X** for **Details** in the library.
+  Select **Multiplayer > Phone or Computer**. This starts a temporary ParallelN64 session.
 - For a second controller on a supported handheld, select **Multiplayer > USB Controller**.
 
 On the handheld, use **L2** for Z with the default controls.
@@ -3044,7 +3044,7 @@ keyboard counts as one; two plugged in are one player.
 
 A friend can use a phone or computer as player 2 without an app.
 The handheld controls player 1. Use **Sound** on the phone to switch its audio on or off.
-For Nintendo 64, see [Nintendo 64 multiplayer](#nintendo-64-multiplayer) for the two picture options.
+For Nintendo 64, see [Nintendo 64 multiplayer](#nintendo-64-multiplayer) for phone controls and video.
 
 <div align="center">
 

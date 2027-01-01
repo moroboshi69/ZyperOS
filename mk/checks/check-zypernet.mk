@@ -7,7 +7,7 @@ CHECKS += check-zypernet
 #| late inputs, lost connections, state differences and video pacing for each guest.
 
 ZN_SRC = src/zypernet/zypernet.c src/cableid.c
-ZN_HEADERS = src/zypernet/zypernet.h src/zypernet/stream.h src/cableid.h
+ZN_HEADERS = src/zypernet/zypernet.h src/zypernet/stream.h src/zypernet/capture.h src/cableid.h
 ZN_FLAGS = -std=gnu11 -Wall -Wextra -Werror -O2 -Isrc -Isrc/zypernet
 ZN_LAB = tools/zypernet
 ZN_OUT ?= build-native
@@ -63,6 +63,19 @@ $(ZN_OUT)/zypernet: $(ZN_BROKER) $(ZN_HEADERS) $(wildcard src/zypernet/*.h) src/
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -Idiatom/include -Idiatom/src -o $@ $(ZN_BROKER) \
 	      $$(pkg-config --cflags --libs openssl liblzma) -lz -lm -lpthread
+
+# No panel or window. Test the share shader against exact pixel values.
+ifeq ($(shell uname -s),Linux)
+ifeq ($(shell pkg-config --exists egl glesv2 gbm 2>/dev/null && test -f /usr/include/linux/udmabuf.h && echo yes),yes)
+check-zypernet: check-zycap-gpu
+.PHONY: check-zycap-gpu
+check-zycap-gpu: $(ZN_OUT)/zycap-gpu-check
+	@LIBGL_ALWAYS_SOFTWARE=1 $<
+$(ZN_OUT)/zycap-gpu-check: tools/zycap-gpu-check.c src/zycap/gpu.c src/zycap/gpu.h src/zycap/source.h src/zycap/panel.h src/zypernet/capture.h
+	@mkdir -p $(ZN_OUT)
+	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -o $@ $< $$(pkg-config --cflags --libs egl glesv2 gbm)
+endif
+endif
 
 # Developer binaries only. No launcher, image or default Diatom build links these.
 .PHONY: zypernet-lab zypernet-core-test

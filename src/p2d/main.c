@@ -34,8 +34,9 @@
  * laptop's tabs cannot hold player 2's place in a hidden frame.
  *
  * Its own process, so the network is on neither the game's thread nor the
- * launcher's frame loop; nice(5), so both come first. One thread, and nothing
- * in it blocks: the loop moves the HTTP server, the guests, the share and the
+ * launcher's frame loop; nice(5), so both come first. The video worker reads
+ * and compresses one picture at a time. The socket loop never waits for
+ * compression. It moves the HTTP server, the guests, the share and the
  * DNS socket along. Guest buttons wake poll() straight away. While a page
  * loads or media is wanted, check for work every 2 ms. No guest, or only
  * pads: wait for input, a connection, DNS or the next deadline.
@@ -80,6 +81,7 @@
 #include "guest.h"
 #include "sound.h"
 #include "ws.h"
+#include "video.h"
 
 #define SOUND_SAID    6      /* the times a player's sound goes on or off in the log */
 #define REFUSING      3      /* slots for newcomers being told every port is taken */
@@ -90,8 +92,6 @@
 #define PAD_QUIET_MS  1000   /* the page repeats a held pad every 100 ms */
 #define EXIT_MS       500    /* for the guests to hear "ended" before p2d goes */
 #define IDLE_MS       2
-
-#define RAW_CAP ((size_t)P2S_MAX_W * P2S_MAX_H * 4)
 
 static const char *g_root, *g_share_path, *g_addr, *g_lang = "en", *g_theme;
 static bool g_moves;               /* --moves: the frames with moves (codec.h) */
@@ -143,6 +143,8 @@ static door_peer g_peer[GUESTS];   /* from which address, at the door or in */
 typedef struct {
 	int      guest;                /* the slot playing it, -1 for none */
 	p2c_enc *enc;
+	uint64_t chain;                /* new seat, KEY or visibility change */
+	uint32_t cost_us;              /* last read and encode time */
 	uint32_t pad;                  /* what it holds, within g_buttons */
 	long     pad_ms;               /* its last 'P' */
 	/* What it was sent since `sent_ms`, for the log's line (RATE_MS) */
@@ -166,9 +168,8 @@ typedef struct {
 
 static place g_place[P2S_GUESTS];
 
-static uint8_t *g_raw;             /* the newest frame read from the share */
-static unsigned g_raw_w, g_raw_h;
-static uint32_t g_raw_frame;       /* its number, 0 for none */
+static int      g_encoding = -1, g_next;
+static uint64_t g_chain;           /* seat and delta chain of that job */
 
 static uint8_t g_ip[4];
 
@@ -224,14 +225,29 @@ static bool share_ended(void)
 	return st.st_ino != g_share_st.st_ino || st.st_dev != g_share_st.st_dev;
 }
 
-/* The share's input extension needs no new file version. A daemon that
- * knows it also says when the game needs to supply any audio at all. */
+/* Ask for pictures only after admission. The quickest visible receiver
+ * sets the pace. With every receiver blocked, the GPU can skip new copies
+ * entirely until the socket drains or a real ACK frees a slot. */
 static void demand(void)
 {
-	uint32_t flags = P2S_INPUT;
-	for (int k = 0; k < g_places; k++)
-		if (g_place[k].guest >= 0 && g_place[k].sound) flags |= P2S_AUDIO;
-	__atomic_store_n(&g_share->demand, flags, __ATOMIC_RELEASE);
+	uint32_t flags = P2S_INPUT, interval = UINT32_MAX;
+	for (int k = 0; k < g_places; k++) {
+		const place *pl = &g_place[k];
+		if (pl->guest < 0) continue;
+		const guest *g = &g_guest[pl->guest];
+		if (pl->sound) flags |= P2S_AUDIO;
+		if (!g->picture || g_no_picture || g->closing || g->dead) continue;
+		flags |= P2S_VIDEO;
+		if (g->out_end || g->nflight >= GUEST_FLIGHT) continue;
+		uint64_t us = (uint64_t)g->pace.rtt_ms * 1000u / GUEST_FLIGHT;
+		if (us < pl->cost_us) us = pl->cost_us;
+		if (us < interval) interval = (uint32_t)us;
+	}
+	if (!(flags & P2S_VIDEO)) interval = 0;
+	if (interval != __atomic_load_n(&g_share->video_interval_us, __ATOMIC_RELAXED))
+		__atomic_store_n(&g_share->video_interval_us, interval, __ATOMIC_RELEASE);
+	if (flags != __atomic_load_n(&g_share->demand, __ATOMIC_RELAXED))
+		__atomic_store_n(&g_share->demand, flags, __ATOMIC_RELEASE);
 }
 
 /* guests: a bit for each port a browser plays */
@@ -284,6 +300,32 @@ static void leave(int k)
 	fputc('\n', stderr);
 }
 
+/* The same status updates an existing seat after a capture failure.
+ * Keep the connection, the held controls and the sound untouched. */
+static void playing(guest *g, int k)
+{
+	char st[128];
+	snprintf(st, sizeof st, "S{\"state\":\"playing\",\"player\":%d,\"buttons\":%u,\"sound\":1,\"zypernet\":1%s}",
+	         k + 2, (unsigned)g_buttons, !g->n64 ? "" : g_no_picture
+	         ? ",\"n64\":1,\"picture\":0" : ",\"n64\":1,\"picture\":1");
+	if (!guest_text(g, st)) guest_close(g, 1001);
+}
+
+static void controls_only(void)
+{
+	if (g_no_picture) return;
+	g_no_picture = true;
+	for (int k = 0; k < g_places; k++) {
+		place *pl = &g_place[k];
+		if (pl->guest < 0) continue;
+		guest *g = &g_guest[pl->guest];
+		pl->chain++;
+		g->picture = false;
+		if (g->n64) playing(g, k);
+	}
+	demand();
+}
+
 /* The port a page asleep on the newcomer's own phone holds, free now; g_places
  * for none. A friend who reads the code with the camera and then goes on in
  * the browser has the page open twice: the first one joined, the phone
@@ -321,24 +363,18 @@ static void seat(guest *g)
 	for (k = 0; k < g_places && g_place[k].guest >= 0; k++) ;
 	if (k == g_places) k = place_asleep(g);
 	if (k < g_places) {
-		char st[128];
-
 		g_place[k].guest = (int)(g - g_guest);
-		/* A new browser has no palette: only a reset sends one (codec.h) */
-		/* A ZyperNet URL starts with no picture, even across a reconnect.
-		 * Negotiate only after the PIN. The page opts in with V1. */
+		/* A ZyperNet URL waits for V1 after admission. N64 always
+		 * needs that lossless codec, even without the URL option. */
 		g->n64 = g_buttons == P2S_N64;
-		if (g_no_picture) g->picture = false;
+		if (g->n64 || g_no_picture) g->picture = false;
 		g->stream = !g->picture;
-		if (g->stream) p2c_stream(g_place[k].enc);
-		else p2c_legacy(g_place[k].enc);
+		g_place[k].chain++;
+		g_place[k].cost_us = 0;
 		g_place[k].sent_ms = 0;
 		g_place[k].sound = false;
 		g_place[k].sound_said = 0;
-		snprintf(st, sizeof st, "S{\"state\":\"playing\",\"player\":%d,\"buttons\":%u,\"sound\":1,\"zypernet\":1%s}",
-		         k + 2, (unsigned)g_buttons, !g->n64 ? "" : g_no_picture
-		         ? ",\"n64\":1,\"picture\":0" : ",\"n64\":1,\"picture\":1");
-		guest_text(g, st);
+		playing(g, k);
 		guests_set();
 		/* When it came (in_ms: its open, or the poll that read its PIN),
 		 * not a later read of the clock */
@@ -421,73 +457,84 @@ static void door(int i, const guest_news *news, long now)
 	guest_close(g, 1000);
 }
 
-/* The share's newest frame to each player, when it has not had it and can
- * take it now. Read from the share only then, and once for all of them. */
+/* An output area stays allocated for the socket slot's lifetime. No
+ * other job can use it before this result comes back. A new occupant,
+ * picture switch or KEY invalidates the result and resets on the next job. */
+static void deliver(int k, const video_job *job)
+{
+	place *pl = &g_place[k];
+	if (pl->guest < 0 || pl->chain != g_chain || !job->frame) return;
+	guest *g = &g_guest[pl->guest];
+	if (g->dead || g->closing || !g->picture) return;
+	pl->cost_us = job->cost_us;
+	if (job->bytes <= 0) {
+		/* No change, or a legacy frame outside the palette. A lossless
+		 * N64 frame fits the output area. An error means no video. */
+		g->last_frame = job->frame;
+		if (job->bytes < 0 && g->n64) {
+			fprintf(stderr, "p2d: N64 picture encoding failed\n");
+			controls_only();
+		}
+		return;
+	}
+	long now = now_ms();
+	guest_frame_put(g, (size_t)job->bytes, job->frame, now);
+	if (!pl->sent_ms) {
+		pl->sent_ms = now;
+		pl->sent_frames = 0;
+		pl->sent_bytes = 0;
+		pl->sent_from = job->frame;
+	}
+	pl->sent_frames++;
+	pl->sent_bytes += (unsigned long)job->bytes;
+	if (now - pl->sent_ms >= RATE_MS) {
+		fprintf(stderr, "p2d: player %d: %u frames of the game's %u in %.1f s, %lu kB\n", k + 2,
+		        pl->sent_frames, (unsigned)(job->frame - pl->sent_from) + 1u,
+		        (double)(now - pl->sent_ms) / 1000.0, pl->sent_bytes / 1000ul);
+		pl->sent_ms = 0;
+	}
+}
+
+/* One job at a time, round robin. A slow guest cannot reserve the
+ * worker. The worker samples the newest picture at the start of its turn. */
 static bool send_frames(void)
 {
+	if (g_no_picture) return false;
+	if (g_buttons == P2S_N64 && (__atomic_load_n(&g_share->flags, __ATOMIC_ACQUIRE) & P2S_NO_PICTURE)) {
+		controls_only();
+		return true;
+	}
+	if (g_encoding >= 0) {
+		video_job job;
+		int done = video_take(&job);
+		if (!done) return false;
+		if (done < 0) goto failed;
+		deliver(g_encoding, &job);
+		g_encoding = -1;
+		return job.frame != 0;
+	}
 	uint32_t newest = __atomic_load_n(&g_share->frame, __ATOMIC_ACQUIRE);
-	bool moved = false;
-
-	if (newest == 0) return false;
-	for (int k = 0; k < g_places; k++) {
-		guest *g;
-		uint8_t *room;
-		size_t cap;
-		long n;
-
-		if (g_place[k].guest < 0) continue;
-		g = &g_guest[g_place[k].guest];
+	if (!newest) return false;
+	for (int i = 0; i < g_places; i++) {
+		int k = (g_next + i) % g_places;
+		place *pl = &g_place[k];
+		if (pl->guest < 0) continue;
+		guest *g = &g_guest[pl->guest];
 		if (!g->picture || newest == g->last_frame || !guest_ready(g)) continue;
 		if (g->stream && !zn_stream_due(&g->pace, now_ms())) continue;
-		/* Read again only when g_raw is behind the newest seen: another
-		 * player's read this round may have landed a newer frame still,
-		 * which this player takes as it is */
-		if (g_raw_frame == 0 || (int32_t)(newest - g_raw_frame) > 0) {
-			/* A torn read leaves g_raw part-written: no frame in it until
-			 * one is read whole */
-			g_raw_frame = 0;
-			if (!p2s_read(g_share, g_raw, RAW_CAP, &g_raw_w, &g_raw_h, &g_raw_frame)) {
-				g_raw_frame = 0;
-				return moved;
-			}
-		}
-		if (g_raw_frame == g->last_frame) continue;
-		room = guest_frame_room(g, &cap);
-		n = p2c_encode(g_place[k].enc, g_raw, g_raw_w, g_raw_h, g_raw_frame, room, cap);
-		if (!n) { /* Identical picture: no delta and no ACK owed. */
-			g->last_frame = g_raw_frame;
-			continue;
-		}
-		if (n < 0) {
-			/* More than 256 colors with no --moves: not a frame the codec
-			 * carries, so not sent. The encoder reset itself, so the next
-			 * that is goes as KEY and PAL. */
-			g->last_frame = g_raw_frame;
-			continue;
-		}
-		guest_frame_put(g, (size_t)n, g_raw_frame, now_ms());
-		moved = true;
-		{
-			place *pl = &g_place[k];
-			long now = now_ms();
-
-			if (!pl->sent_ms) {
-				pl->sent_ms = now;
-				pl->sent_frames = 0;
-				pl->sent_bytes = 0;
-				pl->sent_from = g_raw_frame;
-			}
-			pl->sent_frames++;
-			pl->sent_bytes += (unsigned long)n;
-			if (now - pl->sent_ms >= RATE_MS) {
-				fprintf(stderr, "p2d: player %d: %u frames of the game's %u in %.1f s, %lu kB\n", k + 2,
-				        pl->sent_frames, (unsigned)(g_raw_frame - pl->sent_from) + 1u,
-				        (double)(now - pl->sent_ms) / 1000.0, pl->sent_bytes / 1000ul);
-				pl->sent_ms = 0;
-			}
-		}
+		video_job job = { .enc = pl->enc, .stream = g->stream, .reset = !g->last_frame };
+		job.out = guest_frame_room(g, &job.cap);
+		if (!video_post(job)) goto failed;
+		g_encoding = k;
+		g_chain = pl->chain;
+		g_next = (k + 1) % g_places;
+		break;
 	}
-	return moved;
+	return false;
+failed:
+	fprintf(stderr, "p2d: video worker stopped\n");
+	controls_only();
+	return true;
 }
 
 /* The game's sound to each guest that asked: what the ring has since its
@@ -570,10 +617,9 @@ static bool guests_poll(long now)
 				if (news.video && !g->picture) g->wait_ms = now;
 				g->picture = news.video != 0;
 			}
-			if (!g->stream && news.video >= 0) {
-				g->stream = true;
-				p2c_stream(g_place[k].enc);
-			} else p2c_reset(g_place[k].enc);
+			if (news.video >= 0) g->stream = true;
+			g_place[k].chain++;
+			g_place[k].cost_us = 0;
 			zn_stream_reset(&g->pace);
 			g->last_frame = 0;
 		}
@@ -791,13 +837,15 @@ static void dns_open(void)
  * there is no need to wake between beats unless a deadline falls there. */
 static void wait_for_input(long last_beat, long last_look)
 {
-	struct pollfd p[2 + GUESTS];
+	struct pollfd p[3 + GUESTS];
 	nfds_t n = 0;
 	long due = last_beat + BEAT_MS;
 	bool active = httpd_conn_count() > 0;
 
 	if (last_look + SHARE_LOOK_MS < due) due = last_look + SHARE_LOOK_MS;
 	p[n++] = (struct pollfd){ .fd = httpd_fd(), .events = POLLIN };
+	if (g_encoding >= 0 && !g_no_picture)
+		p[n++] = (struct pollfd){ .fd = video_fd(), .events = POLLIN };
 	if (captivedns_fd() >= 0)
 		p[n++] = (struct pollfd){ .fd = captivedns_fd(), .events = POLLIN };
 	for (int i = 0; i < g_nguests; i++) {
@@ -806,11 +854,16 @@ static void wait_for_input(long last_beat, long last_look)
 		short events = POLLIN;
 		if (g->out_end || g->snd_end || g->ctl_len) events |= POLLOUT;
 		p[n++] = (struct pollfd){ .fd = g->fd, .events = events };
-		if (g->picture || !g->stream || g->closing) active = true;
+		/* The worker, socket and ACK all wake poll themselves. Only
+		 * sample the shared picture when a free guest can accept it. */
+		if (!g->stream || g->closing ||
+		    (g->picture && g_encoding < 0 && !g->out_end && g->nflight < GUEST_FLIGHT)) active = true;
 		else {
 			long ping = (g->in_ms > g->ping_ms ? g->in_ms : g->ping_ms) + GUEST_PING_MS;
 			if (ping < due) due = ping;
 			if (g->in_ms + GUEST_QUIET_MS < due) due = g->in_ms + GUEST_QUIET_MS;
+			if (g->picture && g->nflight && g->wait_ms + GUEST_QUIET_MS < due)
+				due = g->wait_ms + GUEST_QUIET_MS;
 		}
 	}
 	for (int k = 0; k < g_places; k++) {
@@ -855,6 +908,7 @@ static int finish(int code, const char *state)
 	__atomic_store_n(&g_share->demand, 0u, __ATOMIC_RELEASE);
 	httpd_stop();
 	captivedns_close();
+	video_close();
 	/* When, as the other lines say it: check-p2d judges "within a second"
 	 * by p2d's own clock, not by a loaded machine's wall around it */
 	fprintf(stderr, "p2d: gone at %ld ms\n", now_ms() - g_start_ms);
@@ -952,16 +1006,13 @@ int main(int argc, char **argv)
 	/* What the system gives a guest, as Diatom wrote it from SETPLAYER2;
 	 * read again by p2share.h's rule, since the tables are sized by it */
 	g_buttons = p2s_buttons(g_share->buttons);
-	g_no_picture = g_buttons == P2S_N64 && (g_share->flags & P2S_NO_PICTURE);
+	g_no_picture = g_buttons == P2S_N64 && (__atomic_load_n(&g_share->flags, __ATOMIC_ACQUIRE) & P2S_NO_PICTURE);
 	g_places = (int)p2s_players((long)g_share->players) - 1;
 	g_nguests = g_places + REFUSING;
 	{
 		/* A ZyperNet frame can use three bytes per pixel, even on NES. */
 		size_t cap = P2C_HEAD + compressBound((uLong)P2S_MAX_W * P2S_MAX_H * 3u) + 1024;
-		bool ok;
-
-		g_raw = malloc(RAW_CAP);
-		ok = g_raw != NULL;
+		bool ok = true;
 		for (int k = 0; k < g_places; k++) {
 			g_place[k].guest = -1;
 			if (!(g_place[k].enc = p2c_new())) ok = false;
@@ -973,6 +1024,11 @@ int main(int argc, char **argv)
 			fprintf(stderr, "p2d: out of memory\n");
 			return 1;
 		}
+	}
+	if (!g_no_picture && !video_open(g_share)) {
+		fprintf(stderr, "p2d: unable to start video worker\n");
+		if (g_buttons != P2S_N64) return 1;
+		g_no_picture = true;
 	}
 	for (unsigned k = 0; k < P2S_GUESTS; k++) p2s_pad_clear(g_share, k);
 	guests_set();
@@ -1008,6 +1064,7 @@ int main(int argc, char **argv)
 		if (guests_poll(now)) moved = true;
 		if (send_sound()) moved = true;
 		if (send_frames()) moved = true;
+		demand();
 		/* A phone that locked or walked out of range mid-press */
 		for (int k = 0; k < g_places; k++)
 			if (g_place[k].pad_ms && now - g_place[k].pad_ms >= PAD_QUIET_MS) {

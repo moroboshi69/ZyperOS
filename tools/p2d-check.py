@@ -103,7 +103,7 @@ EOF = 'eof'
 # src/p2share.h
 MAGIC = 0x50325348
 HEAD = 4096
-SLOT_BYTES = 512 * 480 * 4
+SLOT_BYTES = 640 * 480 * 4
 SIZE = HEAD + 3 * SLOT_BYTES
 PAD_MASK = 0x01FD
 PAD_AT, BEAT_AT, GUESTS_AT, SLOT_AT = 24, 36, 40, 44   # tools/p2share-check.c holds them
@@ -991,7 +991,7 @@ def n64_controls(tmp):
     with path.open('wb') as f:
         f.truncate(SIZE + 16384 * 2)
         # A full slot ensures a stale picture would be observable.
-        f.write(struct.pack('<6I', MAGIC, 2, 0, 1, 2, mask))
+        f.write(struct.pack('<6I', MAGIC, 3, 0, 1, 2, mask))
         f.seek(SLOT_AT)
         f.write(struct.pack('<4I', 2, 256, 240, 1))
         f.seek(128)
@@ -1008,6 +1008,82 @@ def n64_controls(tmp):
             check(wait_for(lambda: sh.pad == 0x101 and sh.word(104) == 0x01010101, WAIT),
                   'missing N64 controls or a legacy packet leaked into the pad')
             check(ws.until(2, 0.15) is None, 'picture despite unavailable video')
+        finally:
+            sh.close()
+            ws.close()
+
+
+@test
+def n64_video_demand(tmp):
+    """Capture feedback, lossless RGB, a blocked viewer and live fallback."""
+    path = tmp / 'n64-picture'
+    with path.open('wb') as f:
+        f.truncate(SIZE + 16384 * 2)
+        f.write(struct.pack('<6I', MAGIC, 3, 0, 0, 2, 0xFDFB))
+    # Every row exceeds a palette. These colors fit neither 16-bit profile.
+    row = b''.join(bytes((x & 255, x >> 8, 19, 0)) for x in range(640))
+
+    def publish(sh, frame):
+        i = frame % 3
+        start = HEAD + i * SLOT_BYTES
+        at = SLOT_AT + i * 16
+        struct.pack_into('<4I', sh.m, at, frame * 2 - 1, 640, 480, frame)
+        raw = (row[:-4] + bytes((1, 2, frame, 0))) * 480
+        sh.m[start:start + SLOT_BYTES] = raw
+        struct.pack_into('<I', sh.m, at, frame * 2)
+        struct.pack_into('<2I', sh.m, 8, i, frame)
+        return raw
+
+    def receive(ws, frame, raw):
+        f = ws.until(2, WAIT)
+        check(f and f[:10] == struct.pack('<cBHHI', b'F', 17, 640, 480, frame),
+              f'N64 frame {frame} lost resolution, RGB or frame number')
+        rgb = zlib.decompress(f[10:], -15)
+        check(rgb[0::3] == raw[2::4] and rgb[1::3] == raw[1::4] and rgb[2::3] == raw[0::4],
+              f'N64 frame {frame} changed pixel values')
+
+    with Rig(tmp, args=['--pin', '8123'], feed=False, share=path) as r:
+        ws = WS(int(r.logged(r'p2d: http on port (\d+)', WAIT)), stream=True)
+        sh = r.mapped(write=True)
+        try:
+            check(ws.status() == PIN_ASK, 'N64 did not ask for PIN')
+            ws.send(2, b'V\x01')
+            ws.send(9, b'gate')
+            check(ws.until(10, WAIT) == b'gate' and sh.word(100) == 1, 'video before PIN')
+            ws.pin('8123')
+            check(json.loads(ws.status()[1:])['picture'] == 1 and sh.word(100) == 1,
+                  'video demand before a visible guest')
+            ws.send(2, b'V\x01')
+            check(wait_for(lambda: sh.word(100) == 5, WAIT), 'no video demand')
+            for n in (1, 2):
+                receive(ws, n, publish(sh, n))
+            check(wait_for(lambda: sh.word(132) == 0xffffffff, WAIT),
+                  'capture continued with two pictures outstanding')
+            # The guest still controls the game while the video window is full.
+            ws.send(2, b'J' + struct.pack('<Hhh', 0x101, 41, -9))
+            check(wait_for(lambda: sh.pad == 0x101, WAIT), 'video stalled the pad')
+            ws.ack(2)
+            check(wait_for(lambda: 0 < sh.word(132) < 0xffffffff, WAIT),
+                  'no capture cadence after ACK')
+            final = publish(sh, 3)
+            receive(ws, 3, final)
+            ws.ack(3)
+            picture_off(ws)
+            check(wait_for(lambda: sh.word(100) == 1 and sh.word(132) == 0, WAIT),
+                  'hidden page still demanded capture')
+            ws.send(2, b'V\x01')
+            receive(ws, 3, final)       # paused game, fresh KEY
+            ws.ack(3)
+            struct.pack_into('<I', sh.m, 128, 1)  # renderer reports a failure
+            status = json.loads(ws.status()[1:])
+            check(status.get('picture') == 0 and status.get('sound') == 1 and sh.guests == 1,
+                  'failed capture did not preserve the seat and sound')
+            ws.send(2, b'V\x01')
+            publish(sh, 4)
+            ws.send(2, b'J' + struct.pack('<Hhh', 8, 15, -9))
+            check(wait_for(lambda: sh.pad == 8 and sh.word(100) == 1, WAIT),
+                  'capture failure stopped input or left stale demand')
+            check(ws.until(2, 0.15) is None, 'failed capture let a stale frame through')
         finally:
             sh.close()
             ws.close()

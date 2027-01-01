@@ -33,6 +33,7 @@ The R36S's column holds for its clone boards too, which wear its profile: R36S-V
 | Bluetooth from a USB adapter | Not tried yet | No (hardware) | No (hardware) | Not tried yet | Not built yet | Yes | No (hardware) | Not built yet | Not tried yet | Not tried yet | No (hardware) | Not built yet | Not built yet |
 | NES Player 2 | Yes | Yes | Yes | Yes | Not tried yet | Not tried yet | Yes | Yes | Yes | Yes | Yes | Not tried yet | Not tried yet |
 | Super Nintendo Player 2 | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
+| Nintendo 64 Player 2 video | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Link Cable over Wi-Fi | Yes | Yes | Yes | Yes | Not tried yet | Not tried yet | Yes | Yes | Yes | Yes | Yes | Not tried yet | Not tried yet |
 | Link Cable over one USB-C cable | Yes | Not tried yet | Not built yet | Yes | Not built yet | Not tried yet | Not built yet | Not tried yet | Yes | Yes | Not tried yet | Not tried yet | Not tried yet |
 | Sync | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -42,6 +43,7 @@ The R36S's column holds for its clone boards too, which wear its profile: R36S-V
 | Album backup to Immich | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Album on Wi-Fi File Transfer's page | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Share Screen | Yes | Yes | Yes | Yes | Not tried yet | Yes | Not tried yet | Not tried yet | Yes | Yes | Yes | Yes | Yes |
+| Lossless Share Screen | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Share Screen on a TV | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | USB Wi-Fi adapter turned off with the handheld | Yes | No (hardware) | No (hardware) | Yes | No (hardware) | Yes | No (hardware) | No (hardware) | Not tried yet | Not tried yet | No (hardware) | No (hardware) | No (hardware) |
 | Flash Drive | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Not tried yet | Yes | Yes | Yes | Not tried yet | Not tried yet |
@@ -291,6 +293,18 @@ Yes where NES Player 2 is (the profile's `player2`) and a Super Nintendo game wa
 
 </details>
 
+### Nintendo 64 Player 2 video
+
+- **GKD Pixel 2, TrimUI Brick, TrimUI Smart Pro, R36S, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X** (Not tried yet): the full path needs a game with a phone on this handheld.
+
+<details><summary>How the table knows</summary>
+
+The image includes GPU frame capture and the phone controller server. Video requires a game frame up to 640 × 480.
+
+- GKD Pixel 2, TrimUI Brick, TrimUI Smart Pro, R36S, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X: Diatom can copy GPU frames for `p2d`
+
+</details>
+
 ### Link Cable over Wi-Fi
 
 - **Anbernic RG35XX SP** (Not tried yet): nobody has played it on an RG35XX SP yet. ([pull request #1593](https://github.com/tarikbc/ZyperOS/pull/1593))
@@ -458,6 +472,18 @@ Yes where its image's build carries `DEV_HELPER_ZYSTREAM`: the screen and the so
 
 - Anbernic RG35XX SP: its display is DRM, which `zycap` reads, and the sign is on the cursor window its kernel gives it (`patches/linux/0165-drm-sun4i-the-h616s-third-channel-is-the-cursor-plane.patch`)
 - TrimUI Smart Pro S: its display is DRM, which `zycap` reads, and the sign is on a free layer of it (`src/recplane.c`)
+
+</details>
+
+### Lossless Share Screen
+
+- **GKD Pixel 2, TrimUI Brick, TrimUI Smart Pro, R36S, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X** (Not tried yet): the full path needs a browser test with this handheld.
+
+<details><summary>How the table knows</summary>
+
+The image includes the browser sender and usrsctp. The browser must support a WebRTC data channel.
+
+- GKD Pixel 2, TrimUI Brick, TrimUI Smart Pro, R36S, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X: `zystream` uses the WebRTC data channel
 
 </details>
 

@@ -40,6 +40,7 @@ Diatom and for plastron, the Linux system under ZyperOS, and ZyperOS's own
   RetroArch team's notice, and so is the part of RetroAchievements' rcheevos
   it carries. The LZ4 it packs save states with is Yann Collet's, under the
   BSD 2-Clause License, its notice in Diatom's own (`Licenses/Diatom.md`).
+  Share Screen's `zystream` links the same LZ4 for lossless RGB images.
 - ZyperOS starts it as a process of its own and talks to it through a Unix
   socket. The launcher does not link to it.
 - **The Shader rows' shaders**, ported to OpenGL ES 3.0 in
@@ -254,13 +255,16 @@ BSD-3-Clause, under it) and OpenSSL for RetroAchievements and box art,
 FFmpeg (built without its GPL parts) for MP4's music, audiobooks and
 videos, with dav1d (BSD-2-Clause) for AV1 videos and libmodplug (Public
 Domain) under it, ALSA and glibc. OpenSSL (Apache-2.0) and zlib (Zlib) serve
-Share Screen's two senders too, `zystream` and `zycast`. Two libraries are
+Share Screen's two senders too, `zystream` and `zycast`. Three libraries are
 inside programs of ZyperOS's: x264 (GPL-2.0-or-later, by the x264 project,
 https://www.videolan.org/developers/x264.html), linked into `zyrec`, which
 encodes screen recordings with it, and, on the handhelds that have them, into
 `zystream` and `zycast`, whose picture it makes; and Opus (BSD-3-Clause, by
 Xiph.Org, Skype Limited and others, https://opus-codec.org), linked into
-those two, whose sound it makes. x264's "or later" lets it
+those two, whose sound it makes. `zystream` also links
+[usrsctp](https://github.com/sctplab/usrsctp/tree/c8aebc95f877c7d506942d84b40e3ae6e5cfc9c7)
+(BSD-3-Clause, Randall Stewart, Michael Tuexen and contributors) for the
+browser's optional WebRTC data channel. x264's "or later" lets it
 be used under GPL-3.0, which is the license of the programs, and Opus's and
 OpenSSL's terms are compatible with GPL-3.0. plastron's package list on the card,
 `Licenses/plastron-packages.md`, gives their versions and licenses.
@@ -499,6 +503,40 @@ Deluxe's art is CC BY 4.0.
   <https://github.com/sinusoid-studios/rhythm-land>.
 - **Freedoom: Phase 1** (Doom) by **the Freedoom project**, the Freedoom license (BSD 3-Clause),
   <https://github.com/freedoom/freedoom>.
+
+## Share Screen's data channel
+
+The upstream usrsctp license follows.
+
+```
+Copyright (c) 2015,  Randall Stewart and Michael Tuexen
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of usrsctp nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
 
 ## Sync's engine
 

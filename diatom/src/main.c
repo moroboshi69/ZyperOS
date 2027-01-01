@@ -3076,7 +3076,7 @@ static void linked_picture(void)
 static void player2_set(bool on, uint32_t buttons, long players)
 {
 	if (g_phase != PHASE_RUNNING) on = false;
-	if (on && !p2_on()) p2_video_available(!diatom_hw_active());
+	if (on && !p2_on()) p2_hardware(diatom_hw_active());
 	if (on != p2_on() && p2_set(on, buttons, players)) {
 		if (g_core && g_core->zn_audio) {
 			second_odd = false;
@@ -6408,16 +6408,20 @@ static int run_session_inner(const diatom_session *sn)
 	diatom_env_bind(g_core, &g_policy, &g_caps);
 
 	g_core->get_system_info(&si);
-	/* A fresh N64 room must produce its own readable picture for P2.
-	 * Never change the renderer of a running game or save these options.
-	 * Diatom clears pending options at the end of this RUN. */
+	/* Local phone and USB sessions keep hardware rendering. The desktop
+	 * port has no GPU frames. The two-console match keeps its own fixed
+	 * emulation profile in netplay.c. */
 	if (g_temporary && si.library_name && !strcmp(si.library_name, "ParaLLEl N64")) {
 #define ZN_LOCAL_OPTION(key, value) if (!diatom_options_set(key, value)) { \
 			load_refused(); \
 			diatom_proto_send("ERROR\tcode=core_load\tmsg=unsupported N64 multiplayer options"); \
 			return 4; \
 		}
-		ZN_N64_OPTIONS(ZN_LOCAL_OPTION)
+		if (g_caps.gpu) {
+			ZN_N64_LOCAL_OPTIONS(ZN_LOCAL_OPTION)
+		} else {
+			ZN_N64_OPTIONS(ZN_LOCAL_OPTION)
+		}
 #undef ZN_LOCAL_OPTION
 	}
 	const bool ds_radio = si.library_name && !strcmp(si.library_name, "DSperate ZyperNet");

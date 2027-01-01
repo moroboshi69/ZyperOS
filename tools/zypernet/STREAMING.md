@@ -26,11 +26,19 @@ The MIC button sends simulated noise to the DS. It never records the player's vo
 
 ## Nintendo 64 controls
 
-A phone can join a running N64 game as player 2.
-For hardware-rendered games, the phone shows controls and the handheld shows the game.
-To stream the picture, press **X** on the game in the library.
-Select **Multiplayer > Phone or Computer** in **Details**.
-This starts a temporary ParallelN64 game with the Angrylion software renderer.
+A phone can join a running N64 game with hardware rendering.
+Open **MENU > Game > Multiplayer > Phone or Computer**.
+The phone can show the game and send controller input. The handheld keeps its current renderer.
+**X > Details > Multiplayer > Phone or Computer** starts a separate ParallelN64 session.
+The handheld uses Glide64 at 320 × 240 when GPU rendering is available.
+Two-handheld matches keep their fixed software profile.
+
+The [game capture worker](../../diatom/port/gles_stream.h) uses the [ZyperNet capture ring](../../src/zypernet/capture.h).
+Diatom copies only the game texture into a free slot before it releases that texture to the core.
+The worker owns a separate graphics context. It reads the newest complete picture and converts RGBA to XRGB.
+No panel overlays enter the phone picture. A busy worker or full browser window can skip a picture.
+The phone receives up to 30 pictures per second. Its controller messages do not wait for a picture.
+A capture failure leaves controls and sound available.
 
 | N64 control | Touch | Keyboard | Standard browser gamepad |
 |---|---|---|---|
@@ -95,7 +103,10 @@ The [codec](../../src/p2d/codec.h) skips identical pictures.
 It selects simple palette differences or 16 × 16 block motion according to the picture changes.
 For a complete picture it can use the smaller of two lossless compression results.
 It preserves the dimensions of the supplied frame, including high-resolution and interlaced SNES pictures.
-Diatom scales larger N64 frames to fit the 512 × 480 shared buffer before encoding. It preserves the aspect ratio.
+Version 3 of the shared buffer holds 640 × 480 pixels.
+A larger N64 mode switches to controls and sound only. Diatom never reduces the picture to fit.
+The browser advertises video demand separately from sound and input.
+A low-priority worker handles compression while the socket thread handles input.
 It uses a palette, RGB565, 0RGB1555 or full RGB according to exact color matches.
 A true-color picture that needs full RGB can cost more time and bandwidth.
 
@@ -143,10 +154,24 @@ These tests do not measure touch-to-display latency or battery life on a handhel
 
 ## Share Screen
 
-The [browser sender](../../src/zystream/main.c) and the [TV sender](../../src/zycast/main.c) use H.264 and Opus.
-Both use the [ZyperNet rate policy](../../src/zypernet/rate.h).
-Network adaptation keeps the selected dimensions, encoder quality and audio rate.
-The existing size controls for heavy games and encoder overload still apply.
+The [browser sender](../../src/zystream/main.c) negotiates an encrypted WebRTC data channel for lossless XRGB.
+The handheld build links usrsctp. A host build uses it when pkg-config finds it.
+The browser receives independent LZ4 blocks in ordered chunks of up to 16 KiB.
+It acknowledges a complete image after drawing it. Each viewer can hold one image.
+The next capture uses the latest approved picture. No image depends on an earlier one.
+Slow viewers reduce their own frame rates. The fastest visible viewer sets the capture rate.
+A heavy game reduces the requested rate without changing the pixel dimensions.
+Hidden viewers stop video delivery. Audio still needs regular checks of the sharing indicator.
+
+The DRM capture process uses the same ZyperNet ring as Diatom.
+It polls native fences alongside privacy messages. A change of reader, sign or screen can invalidate a pending capture.
+The existing CPU path supports framebuffer displays and drivers without native fences.
+The browser only receives a signed picture or a privacy card. Audio uses Opus.
+The phone controller page never requests the panel capture.
+
+Browsers without a data channel and direct TV casting keep H.264 video.
+This compatibility mode can change colors and reduce resolution.
+The [ZyperNet rate policy](../../src/zypernet/rate.h) applies to those H.264 streams.
 
 ### Network feedback
 
@@ -183,7 +208,7 @@ On return, the viewer receives a fresh keyframe. An active viewer still gets the
 The page and its control messages use the existing local HTTP service. Use a trusted network.
 
 Both senders read the capture's privacy state before they process audio.
-They handle sound before video and encode at most one picture before they return to network feedback.
+They handle sound before video. Each turn can send one RGB chunk per viewer and encode one H.264 picture.
 A new privacy card takes priority over the video rate limit.
 The browser sender stops both video encoders when no visible viewer needs them.
 Capture can continue for audio and privacy checks.
@@ -197,4 +222,8 @@ make check-zycap check-zycap-sign check-share-private check-screenshare
 
 The tests cover mixed viewer rates, stale reports, hidden tabs, independent sound, delayed visibility requests and privacy transitions.
 The simulated TV holds acknowledgments and measures the resulting picture timestamps.
-These checks do not measure latency on a physical screen.
+With usrsctp, `make check-watch` also compares all 307,200 pixels of a 640 × 480 frame in Chrome.
+Linux with Mesa runs the offscreen capture checks in `make check-zypernet` and `make -C diatom check-zypernet`.
+On a DRM handheld, `zycap-gpu-check --dma` tests native fences with synthetic DMA buffers.
+Use `gpu-stream-test --measure` with `EGL_PLATFORM=surfaceless` to time game texture copies.
+These checks do not measure touch-to-display latency or frame pacing in a real game.

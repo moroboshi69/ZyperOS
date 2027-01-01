@@ -80,7 +80,7 @@ The existing DS packet rules apply only to DSperate. PSP support needs its own a
 A DS game offers a separate local room for one browser. This mode uses a trusted LAN or USB link.
 The browser runs [DSperate in WebAssembly](ds/web/README.md) on a dedicated worker.
 The handheld runs one DS through Diatom. Only the DS page loads the browser core.
-Six other systems share the Player 2 streaming page. Live N64 GPU games show the picture on the handheld.
+Six other systems share the Player 2 streaming page. Live N64 games can send the GPU picture to a phone.
 
 1. Choose **Phone or Computer**. Select Wi-Fi, USB Cable or Hotspot.
 2. Join the same network. On a hotspot, scan the network code first.

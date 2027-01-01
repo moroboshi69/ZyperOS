@@ -42,7 +42,7 @@ static void write_then_read(void)
 static void n64_video(void)
 {
 	p2s_head *hd = fresh();
-	static uint32_t src[480][648], out[384][512];
+	static uint32_t src[480][648], out[480][640];
 	unsigned w, h;
 	uint32_t frame;
 	for (unsigned y = 0; y < 480; y++)
@@ -50,9 +50,12 @@ static void n64_video(void)
 	hd->buttons = P2S_N64;
 	p2s_write(hd, src, 640, 480, sizeof src[0], 1);
 	CHECK(p2s_read(hd, (uint8_t *)out, sizeof out, &w, &h, &frame));
-	CHECK(w == 512 && h == 384 && out[192][256] == src[240][320]);
+	CHECK(w == 640 && h == 480);
+	for (unsigned y = 0; y < h; y++) CHECK(!memcmp(src[y], out[y], sizeof out[y]));
 	p2s_write(hd, src, 640, 480, 1, 1);
 	CHECK(hd->frame == 1); /* refuse a short pitch */
+	p2s_write(hd, src, 641, 480, sizeof src[0], 1);
+	CHECK(hd->frame == 1 && hd->flags == P2S_NO_PICTURE);
 	hd->stick[0] = 0x7fff8100u;
 	p2s_pad_clear(hd, 0);
 	CHECK(!hd->stick[0]);
@@ -158,7 +161,7 @@ static void too_big_refused(void)
 {
 	void *b = fresh();
 	p2s_head *hd = b;
-	static uint32_t px[600 * 500];
+	static uint32_t px[P2S_MAX_W * P2S_MAX_H];
 
 	p2s_write(b, px, P2S_MAX_W + 1, 240, (P2S_MAX_W + 1) * 4, 1);
 	CHECK(hd->frame == 0);
@@ -177,7 +180,7 @@ static void too_big_refused(void)
 static void layout(void)
 {
 	CHECK(sizeof(p2s_head) <= P2S_HEAD);
-	CHECK(P2S_SLOT_BYTES == 512u * 480u * 4u);
+	CHECK(P2S_SLOT_BYTES == 640u * 480u * 4u);
 	CHECK(P2S_GUESTS == 3 && P2S_PLAYERS_MAX == 4);
 	CHECK(offsetof(p2s_head, frame) == 12);
 	CHECK(offsetof(p2s_head, players) == 16);
