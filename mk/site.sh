@@ -175,4 +175,6 @@ PY
 # (res/web/play), with site/play-demo's stand-in for the handheld. Last, so
 # that it is no page of the site's own: no header, no sitemap line.
 python3 "$ROOT/mk/site_play.py" --out "$OUT"
+# The guest's page for a Nintendo DS game, /play/, which a handheld's code opens
+python3 "$ROOT/mk/site_guest.py" --out "$OUT"
 echo "site: $OUT"

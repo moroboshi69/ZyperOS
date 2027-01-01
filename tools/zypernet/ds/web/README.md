@@ -15,7 +15,11 @@ sh mk/build-dsperate-wasm.sh --missing
 
 The default output directory is `vendor/zypernet`. Use `ZYPEROS_VENDOR`
 to change the vendor directory. You can also give a destination directory
-as the last argument. Keep both generated files out of Git.
+as the last argument.
+
+The website has the same two files in `site/play`, because its build has no
+compiler. After a change of the sums, copy the new pair there. `mk/site_guest.py`
+stops the site's build if a file does not match the script's sum.
 
 The script checks the SHA-256 of the DSperate source and both output
 files. With `--missing`, it accepts a matching pair before it checks for
