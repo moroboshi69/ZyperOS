@@ -48,6 +48,9 @@ window.DSGuest = function ({ invite, canvas, game, t, stats, place, start, end }
 	}
 
 	function receive({ data: m }) {
+		// The page has all its files, or it asks for no more of them: now a
+		// newer one may come, also in place of one that was kept broken.
+		if (window.DSDirect && (m.state === 'ready' || m.state === 'error')) DSDirect.keep();
 		if (m.pixels) {
 			if (!document.hidden) {
 				view.draw(m.pixels);
@@ -60,7 +63,6 @@ window.DSGuest = function ({ invite, canvas, game, t, stats, place, start, end }
 			running = true;
 			start();
 		} else if (m.state === 'ready') {
-			if (window.DSDirect) DSDirect.keep();
 			if (invite) connect(invite);
 			else say(window.DSDirect ? 'scan' : 'code');
 			invite = '';
@@ -172,7 +174,7 @@ window.DSGuest = function ({ invite, canvas, game, t, stats, place, start, end }
 		worker = new Worker('ds-worker.js');
 		worker.onmessage = receive;
 		worker.onerror = () => receive({ data: { state: 'error' } });
-	} catch (err) { stop(); say('error'); }
+	} catch (err) { receive({ data: { state: 'error' } }); }
 
 	return {
 		stop, layout, releasePen,

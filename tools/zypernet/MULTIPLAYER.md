@@ -99,7 +99,8 @@ An iPhone with iOS 27 therefore plays on `https://zyperos.com/play/`. This is th
 - Anybody can make a code, so the page takes only the addresses that a handheld takes for its own: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 and 169.254.0.0/16. For any other address it opens nothing and asks for a new scan. On a network with a public address, the handheld starts no multiplayer session.
 - The site gets no game, key, address or radio data. Its content security policy permits only its own files.
 - After the first visit, the phone keeps the page and opens it without internet. Safari removes it after seven days of browsing without a visit to it.
-- A newer page takes effect on the next visit. If the page cannot read a code, it gets the newer page or says that it is too old.
+- The phone keeps the page only as a whole set. Each file must have the SHA-256 that `sw.js` names, so half of a deployment is never kept. Other response headers alone also make a newer page.
+- A newer page takes effect on the next visit. This is also true when the kept page failed. If the page cannot read a code, it gets the newer page or says that it is too old.
 - Safari uses WebRTC only on the network with the default route. The hotspot has no internet, so an iPhone keeps that route on mobile data. The next section is for this case.
 - The address with the PIN always opens the handheld's page.
 

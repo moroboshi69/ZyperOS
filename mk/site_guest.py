@@ -37,6 +37,14 @@ from site_play import PLAY, ROOT, WORDS, faces, fail, own_files, swap, version
 OWN = ROOT / "site/play"
 LATER = ("ds-loading.css", "ds-view.js", "ds-loading.js", "guest.js", "ds-worker.js")   # what play.js loads for a DS
 CORE = ("ds.js", "ds.wasm")
+RULE = """
+# The Nintendo DS guest's page (mk/site_guest.py): this site's own files and nothing else
+/play/*
+  Cache-Control: no-cache
+  Content-Security-Policy: default-src 'none'; script-src 'self' '%s' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+"""
 PICK = """/* SPDX-License-Identifier: GPL-3.0-only */
 /* Written by mk/site_guest.py: the page's words (res/strings), the browser's language */
 window.ZYPEROS_PLURAL = n => n === 1 ? 0 : 1;
@@ -50,6 +58,11 @@ window.ZYPEROS_STRINGS = (all => {
 	return all.en;
 })(%s);
 """
+
+
+def sha256(data):
+    """As a browser writes it (Subresource Integrity)"""
+    return "sha256-" + base64.b64encode(hashlib.sha256(data).digest()).decode()
 
 
 def core():
@@ -105,28 +118,22 @@ def build(site):
     page = swap(page, '<script src="play.js"></script>', '<script src="direct.js"></script>\n<script src="play.js"></script>', "index.html")
     (out / "index.html").write_text(page, encoding="utf-8")
 
-    # One version for all of it, so that the kept page is whole
+    # One version for all of it, so that the kept page is whole. What it is
+    # served with is kept too, so another rule is another version.
     fonts = sorted(set(re.findall(r"url\((/fonts/[^)]+)\)", lexend)))
     files = ["./", *sorted(f.name for f in out.iterdir() if f.name not in ("index.html", "sw.js")), *fonts]
-    sums = [version((out / "index.html" if f == "./" else site / f[1:] if f[0] == "/" else out / f).read_bytes()) for f in files]
+    sums = [sha256((out / "index.html" if f == "./" else site / f[1:] if f[0] == "/" else out / f).read_bytes()) for f in files]
     worker = (OWN / "sw.js").read_text(encoding="utf-8")
-    worker = swap(worker, "@VERSION@", version("".join(sums).encode()), "sw.js")
-    worker = swap(worker, "'@FILES@'", ", ".join(f"'{f}'" for f in files), "sw.js")
+    rule = RULE % sha256(start.encode())
+    worker = swap(worker, "@VERSION@", version("".join([*sums, rule]).encode()), "sw.js")
+    worker = swap(worker, "'@FILES@'", ", ".join(f"['{f}', '{s}']" for f, s in zip(files, sums)), "sw.js")
     (out / "sw.js").write_text(worker, encoding="utf-8")
 
     rules = site / "_headers"
     text = rules.read_text(encoding="utf-8")
     if "\n/play/" in text:
         fail("_headers has rules for /play/ already: they are written here")
-    mine = base64.b64encode(hashlib.sha256(start.encode()).digest()).decode()
-    rules.write_text(text.rstrip("\n") + f"""
-# The Nintendo DS guest's page (mk/site_guest.py): this site's own files and nothing else
-/play/*
-  Cache-Control: no-cache
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'sha256-{mine}' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
-  Referrer-Policy: no-referrer
-  X-Content-Type-Options: nosniff
-""", encoding="utf-8")
+    rules.write_text(text.rstrip("\n") + rule, encoding="utf-8")
 
 
 if __name__ == "__main__":

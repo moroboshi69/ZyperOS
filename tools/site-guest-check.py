@@ -63,6 +63,11 @@ class Site:
                 site.seen.append(self.requestline + '\n' + str(self.headers))
                 super().do_GET()
 
+            def send_header(self, name, value):
+                # The site tells a changed file by its content. By its time,
+                # two builds in one second would be the same file.
+                if name != 'Last-Modified': super().send_header(name, value)
+
             def end_headers(self):
                 for name, value in site.headers if self.path.startswith('/play/') else []:
                     self.send_header(name, value)
@@ -87,16 +92,21 @@ class Site:
     def url(self): return f'http://127.0.0.1:{self.port}/play/'
 
 
+def fresh(folder):
+    """The site again without the page, for one more build"""
+    shutil.rmtree(folder / 'play', ignore_errors=True)
+    shutil.copyfile(ROOT / 'site/_headers', folder / '_headers')
+    return folder
+
+
 def build(folder, version=1):
     """The page as the site has it, but that it takes loopback for a home's
     network, and reads only its own version's code. Version 0: the very page."""
-    shutil.rmtree(folder / 'play', ignore_errors=True)
-    shutil.copytree(ROOT / 'design/fonts/web', folder / 'fonts', dirs_exist_ok=True)
-    shutil.copyfile(ROOT / 'site/_headers', folder / '_headers')
+    shutil.copytree(ROOT / 'design/fonts/web', fresh(folder) / 'fonts', dirs_exist_ok=True)
     own = ROOT / 'site/play'
     if version:
         own = folder.parent / f'own{version}'
-        shutil.copytree(ROOT / 'site/play', own)
+        shutil.copytree(ROOT / 'site/play', own, dirs_exist_ok=True)
         text = (own / 'start.js').read_text(encoding='utf-8')
         for was, here in (('LOCAL = [', "LOCAL = ['127.0.0.0/8', "), ('KNOWN = 1', f'KNOWN = {version}'),
                           ('code[0] !== 1', f'code[0] !== {version}')):
@@ -308,6 +318,82 @@ def kept(site, browser, tmp, program):
         print('site guest: a newer page is there for the next visit')
 
 
+def whole(folder, browser, tmp):
+    """Half a deployment, other headers alone, and a page that was kept broken"""
+    build(folder)
+    site = Site(folder)
+    start = "document.head.querySelector('script').textContent.includes('KNOWN = %d')"
+    alone = "caches.keys().then(k => k.length === 1 && (now => now !== %s)(k.join()))"
+    def names(t): return json.dumps(t.js('caches.keys().then(k => k.join())'))
+    def again():            # the site with its rule as it is now
+        site.off()
+        site.on()
+    def visit(t):
+        go(t, site.url)
+        assert t.until("document.readyState === 'complete' && window.DSDirect", 20)
+    def taken(t, was):      # the newer set is there, and the next visit has it
+        assert t.until(alone % was, 30), t.js('caches.keys()')
+        visit(t)
+    with tab(browser) as t:
+        visit(t)
+        assert t.until("navigator.serviceWorker.getRegistration().then(r => !!(r && r.active && r.active.state === 'activated'))", 30)
+        was = names(t)
+        old = (site.folder / 'play/direct.js').read_bytes()
+        build(site.folder, 2)
+        new = (site.folder / 'play/direct.js').read_bytes() + b'/* newer */\n'
+        (tmp / 'own2/direct.js').write_bytes(new)
+        site_guest.build(fresh(site.folder))
+        (site.folder / 'play/direct.js').write_bytes(old)       # one file is not there yet
+        again()
+        visit(t)
+        end = t.js("""navigator.serviceWorker.getRegistration().then(async r => {
+            await r.update();
+            const next = r.installing || r.waiting;
+            while (next && next.state === 'installing') await new Promise(done => next.addEventListener('statechange', done, { once: true }));
+            return next ? next.state : 'none';
+        })""")
+        assert end in ('redundant', 'none'), f'half a page is kept: {end}'      # none: it failed before we asked
+        full = t.js("caches.keys().then(async k => { const full = []; "
+                    "for (const n of k) if ((await (await caches.open(n)).keys()).length) full.push(n); return full.join(); })")
+        assert json.dumps(full) == was and t.js(start % 1), 'half a page is kept'
+        (site.folder / 'play/direct.js').write_bytes(new)
+        visit(t)
+        taken(t, was)
+        assert t.js(start % 2) and t.js("fetch('direct.js').then(r => r.text()).then(x => x.includes('newer'))")
+        print('site guest: half a deployment is not kept, and the whole one is')
+
+        was, rule = names(t), site_guest.RULE
+        site_guest.RULE = rule.replace("form-action 'none'", "form-action 'self'")
+        assert site_guest.RULE != rule
+        try: site_guest.build(fresh(site.folder))
+        finally: site_guest.RULE = rule
+        again()
+        visit(t)
+        taken(t, was)
+        assert "form-action 'self'" in t.js("fetch('./').then(r => r.headers.get('Content-Security-Policy'))")
+        print('site guest: the same files with another rule are a newer page')
+
+        was, core = names(t), site_guest.core
+        site_guest.core = lambda: None
+        try:
+            build(site.folder, 4)
+            (tmp / 'own4/ds.wasm').write_bytes(b'no emulator')
+            site_guest.build(fresh(site.folder))
+        finally: site_guest.core = core
+        again()
+        visit(t)
+        taken(t, was)
+        assert t.until(f"{STAGE} === 'error'", 30), t.js(STAGE)
+        was = names(t)
+        build(site.folder, 5)
+        again()
+        visit(t)
+        taken(t, was)
+        assert t.js(start % 5) and t.until(f"{STAGE} === 'scan'", 30), 'the broken page stays'
+        print('site guest: a page that was kept broken gets the next one')
+    site.off()
+
+
 def join(site, browser, tmp, program):
     """Over WebRTC: the same session as on the handheld's page"""
     def words(key): return f"{LINE} === FRAME.t('{key}')"
@@ -499,6 +585,8 @@ if __name__ == '__main__':
                 kept(site, app, temp, opts.broker)
             else:
                 print('skipped: the page with a handheld, OpenSSL and liblzma required')
+            (temp / 'parts').mkdir()
+            whole(temp / 'parts', app, temp)
             private(site, secrets)
         finally:
             app.close()

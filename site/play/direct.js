@@ -95,9 +95,9 @@
 	};
 
 	/* Kept on the phone for a handheld's own hotspot, which has no internet.
-	 * Called once this page has loaded all its files: from then on a newer
-	 * set can take the old one's place, for the next visit. Done when the
-	 * page is kept, or cannot be. */
+	 * Called once this page has loaded all its files, or has failed: from
+	 * then on a newer set can take the old one's place, for the next visit.
+	 * Done when the page is kept, or cannot be. */
 	d.keep = () => d.kept = keep().catch(() => {});
 	async function keep() {
 		if (!workers) return;
