@@ -3039,9 +3039,9 @@ reward, which turns the handheld off, leaves it seen; a handheld turned off
 earlier runs it again at the next start. It does not run when the launcher
 starts straight back into a game, and runs at the next start that comes to
 the shelf. src/tour.c is its steps, its key table and Zyper's moves,
-src/tourdraw.c its screens; `make check-tour` holds the steps and
-`check-tour-shots` the drawn screens and the first start, and `--tour STEP
-[MS [DONE]]` draws any frame of it for a shot. *(My picks in the
+src/tourdraw.c its screens; `make check-tour` holds the steps,
+`check-tour-shots` the drawn screens and `check-tour-start` the first start,
+and `--tour STEP [MS [DONE]]` draws any frame of it for a shot. *(My picks in the
 tutorial lab, 2026-11-04: the welcome and finish said by Zyper, Zyper only
 for the reward, and a wrong press tilted, nudged and answered.)*
 

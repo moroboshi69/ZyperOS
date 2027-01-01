@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""The tutorial as the launcher draws it, and the start that shows it.
+"""The tutorial as the launcher draws it.
 
     make check-tour-shots
+    python3 tools/tour-shot-check.py [PART...]   only these: on-r36s, quit, foot-de
 
 tools/tour-check.c holds the tutorial's steps and Zyper's moves as numbers;
 neither sees what src/tourdraw.c and src/main.c make of them, which is where
-a second Zyper lands on the screen, a bubble runs into "START: skip", or the
-first start forgets the tutorial. So this shoots the host build headless
-(--tour) and reads the pixels back, in both themes:
+a second Zyper lands on the screen or a bubble runs into "START: skip". So
+this shoots the host build headless (--tour) and reads the pixels back, in
+both themes:
 
   - a step waiting for its press has no Zyper in the corner and no check;
   - its reward has him there (his ears' pink) and the accent check disc;
@@ -56,23 +57,26 @@ first start forgets the tutorial. So this shoots the host build headless
   - a screensaver shown in its step is the whole one, smaller, on a 640x480
     panel, the Brick's, a 16:9 one and a square one;
 
-and it starts the launcher itself, headless, on a fresh database, where the
-tutorial must be drawn before the shelf (tour_run says "tour: the first
-start's, on the screen" on stderr once it has presented a frame), and
-again after `--set tour.done=1`, where the shelf's first frame must come and
-no tutorial.
+The launcher's first start is check-tour-start's (tools/tour-start-check.py).
 
-The card is a scratch tree under build-native/tour-shot-check, as check-zyper
-makes one. It needs the launcher built, which needs SDL2, and skips cleanly
-without it. The PNGs are read by check-zyper's reader, the standard library
-alone.
+Every picture is a --shot at a moment the check names, so none depends on how
+busy the computer is or on the one before it: they are drawn in parts (units),
+as many at once as there are processors. Each part has a process of its own,
+which reads its pictures back too: that is Python's work and most of the time.
+One after the other the check took 396 to 919 s on GitHub's runners, with three
+of their four processors idle beside it.
+
+Each part's card is a scratch tree of its own under build-native/tour-shot-check,
+as check-zyper makes one. It needs the launcher built, which needs SDL2, and
+skips cleanly without it. The PNGs are read by check-zyper's reader, the
+standard library alone.
 
 Exits non-zero and says what failed.
 """
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import importlib.util
 import os
 import re
-import select
 import shutil
 import subprocess
 import sys
@@ -108,11 +112,12 @@ CHECK = (792, 59)               # inside the check disc, above its tick
 HELLO = (100, 180, 440, 570)    # the finish's large Zyper, away from the corner
 GROUND = {"light": (230, 228, 218), "dark": (17, 19, 16)}         # **ground**
 
-fails = 0
+asked = fails = 0
 
 
 def ck(cond, what):
-    global fails
+    global asked, fails
+    asked += 1
     if not cond:
         print("  FAIL", what)
         fails += 1
@@ -146,37 +151,6 @@ def xs(img, col, box):
     """The x of every pixel of `col` in `box`."""
     return [x for y in range(box[1], box[3]) for x in range(box[0], box[2])
             if zc.px(img, x, y) == col]
-
-
-def first_start():
-    """Start the launcher with no --shot and read stderr until it says which
-    came first, the tutorial or the shelf; then stop it."""
-    p = subprocess.Popen([BIN], env=env(), cwd=ROOT, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.PIPE)
-    seen = None
-    t0 = time.time()
-    buf = b""
-    try:
-        while time.time() - t0 < 15 and seen is None:
-            ready, _, _ = select.select([p.stderr], [], [], 0.1)
-            if not ready:
-                if p.poll() is not None:
-                    break
-                continue
-            chunk = os.read(p.stderr.fileno(), 4096)
-            if not chunk:
-                break
-            buf += chunk
-            if b"tour: the first start's, on the screen" in buf:
-                seen = "tour"
-            elif b"first frame" in buf:
-                seen = "shelf"
-    finally:
-        p.kill()
-        p.wait()
-    with open(os.path.join(D, "log"), "ab") as log:
-        log.write(buf)
-    return seen
 
 
 # The handheld beside each lesson, on the Pixel 2 (--fn-volume): DESIGN.md 11.10
@@ -700,9 +674,9 @@ def accent_runs(img, box, gap=12):
 QUIT_CHECKS = (300, 383, 1000, 413)
 
 
-def quit_checks():
-    print("Leave a Game: MENU's check as it counts, and X's too as it lands, on every handheld")
-    for dev in ids():   # every handheld in config/handhelds
+def quit_checks(*devs):
+    print("Leave a Game: MENU's check as it counts, and X's too as it lands, on %s" % ", ".join(devs))
+    for dev in devs:
         for th in ("light", "dark"):
             wait = shot("quit-wait-%s-%s" % (dev, th), "--theme", th, "--device", dev,
                         "--tour", "quit", "2000")
@@ -758,10 +732,10 @@ def pill_px(img, b):
     return count(img, ACCENT, (cx - 30, cy - 20, cx + 30, cy + 20))
 
 
-def choices():
+def choices(*themes):
     print("the choices: the focused one ringed and named, the kept one checked, the "
-          "previews, and the Pixel 2 the Brick's")
-    for th in ("light", "dark"):
+          "previews, and the Pixel 2 the Brick's, in %s" % ", ".join(themes))
+    for th in themes:
         for step, n in CHOICE_N.items():
             for pick in range(n):
                 img = shot("c-%s-%d-%s" % (step, pick, th), "--theme", th, "--tour", step,
@@ -829,12 +803,12 @@ def mean(img, u, v, box):
     return [sum(p[i] for p in at) / len(at) for i in range(3)]
 
 
-def saver_demos():
+def saver_demos(*devs):
     """A screensaver shown in its step is the screensaver whole, smaller: the
     clock's picture in the demo's place against the clock's on the whole
     screen, part by part, on every shape of canvas and panel scale."""
-    print("a screensaver shown: Clock whole in its nine tenths of the screen")
-    for dev in DEMO_ON:
+    print("a screensaver shown: Clock whole in its nine tenths of the screen, on %s" % ", ".join(devs))
+    for dev in devs:
         at = ("--device", dev, "--theme", "dark", "--saver", "clock", "10:20")
         img = shot("c-demo-" + dev, "--tour", "saver", "2000", "--tour-pick", "0",
                    "--tour-demo", "3080", *at)
@@ -849,7 +823,7 @@ def saver_demos():
                                                  mean(real, u, v, (0, 0) + size(real)))) > 24]
         ck(not off, "%s: %d of 25 parts are not the clock's: %s" % (dev, len(off), off))
     print("and from the Shows list of MENU's Screensaver page, in the same place")
-    for dev in DEMO_ON:
+    for dev in devs:
         at = ("--device", dev, "--theme", "dark")
         img = shot("c-demo-" + dev + "-tour", "--tour", "saver", "2000", "--tour-pick", "0", "--tour-demo", "3080", *at)
         menu = shot("c-demo-" + dev + "-menu", "--look-page", "putdown-home", "1",
@@ -1041,14 +1015,14 @@ def step_names():
 CHOOSES = ("theme", "home", "saver", "sounds", "music")
 
 
-def choose_hint():
-    """Check both hints and the wrong answer in every language we ship."""
-    print("the foot: A Choose beside START and clear of the answer in %d languages" % len(CODES))
+def choose_hint(*langs):
+    """Check both hints and the wrong answer in these languages."""
+    print("the foot: A Choose beside START and clear of the answer, in %s" % ", ".join(langs))
 
     def ink(img, x0, x1, top=706):
         return [x for x in range(x0, x1) if any(zc.px(img, x, y) != GROUND["light"] for y in range(top, 746))]
 
-    for lang in CODES:
+    for lang in langs:
         args = ("--lang", lang, "--theme", "light", "--tour-music", "--tour")
         lesson = shot("foot-%s-a" % lang, *args, "a", "2000")
         if lesson is None:
@@ -1098,24 +1072,63 @@ def choose_hint():
            "%s: A Choose in the same place on each step (%s)" % (lang, lefts))
 
 
-def each_handheld():
-    for dev in ids():
-        if dev in HANDHELD:
-            HANDHELD[dev]()
-        elif has_model(dev):
-            ck(False, "%s (config/handhelds) has a model of its own (src/device/%s_profile.c) and no row in "
-               "tools/tour-shot-check.py's HANDHELD: give it its lessons' lit sides" % (dev, dev))
+def on_handheld(dev):
+    """The lessons on one handheld of config/handhelds."""
+    if dev in HANDHELD:
+        HANDHELD[dev]()
+    elif has_model(dev):
+        ck(False, "%s (config/handhelds) has a model of its own (src/device/%s_profile.c) and no row in "
+           "tools/tour-shot-check.py's HANDHELD: give it its lessons' lit sides" % (dev, dev))
 
 
-def main():
-    if subprocess.call(["pkg-config", "--exists", "sdl2", "SDL2_image", "SDL2_ttf"],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
-        print("skipped: no SDL2 here to build the launcher with")
-        return 0
-    if not os.access(BIN, os.X_OK):
-        print("FAIL no build-native/zyperos: make native first", file=sys.stderr)
-        return 1
+def zyper(th):
+    print("Zyper only for the reward and a wrong press, one at a time, the check, "
+          "and his bubble clear of START: skip, in %s" % th)
+    wait = shot("a-wait-" + th, "--theme", th, "--tour", "a", "2000")
+    done = shot("a-done-" + th, "--theme", th, "--tour", "a", "4000", "300")
+    wrong = shot("fav-wrong-" + th, "--theme", th, "--tour", "fav", "3000",
+                 "--tour-wrong", "x", "420")
+    longest = shot("vol-wrong-" + th, "--theme", th, "--tour", "vol", "3000",
+                   "--tour-wrong", "select", "420")
+    pwait = shot("power-wait-" + th, "--theme", th, "--tour", "power", "1800")
+    pwrong = shot("power-wrong-" + th, "--theme", th, "--tour", "power", "1800",
+                  "--tour-wrong", "a", "420")
+    pdone = shot("power-done-" + th, "--theme", th, "--tour", "power", "4000", "300")
+    fstart = shot("finish-start-" + th, "--theme", th, "--tour", "finish", "0")
+    fleave = shot("finish-leave-" + th, "--theme", th, "--tour", "finish", "70")
+    fhello = shot("finish-hello-" + th, "--theme", th, "--tour", "finish", "500")
+    if None in (wait, done, wrong, longest, pwait, pwrong, pdone, fstart, fleave, fhello):
+        return
+    ck(count(wait, EAR, CORNER) == 0, "%s: no Zyper while a step waits" % th)
+    ck(zc.px(wait, *CHECK) != ACCENT, "%s: no check while a step waits" % th)
+    ck(count(done, EAR, CORNER) > 40, "%s: Zyper in the corner for the reward" % th)
+    ck(zc.px(done, *CHECK) == ACCENT, "%s: the reward's check disc" % th)
+    ck(count(wrong, EAR, CORNER) > 40 and count(wrong, TONGUE, CORNER) == 0,
+       "%s: a wrong press has him up with his tongue in" % th)
+    ck(count(wrong, TEXT[th], BUBBLE) > 2000, "%s: and his bubble" % th)
+    bub, leg = xs(longest, TEXT[th], BUBBLE), xs(longest, TEXT_SOFT[th], LEGEND)
+    ck(bub and leg and max(bub) + 8 <= min(leg),
+       "%s: the longest answer ends at %s, clear of START: skip at %s"
+       % (th, max(bub) if bub else None, min(leg) if leg else None))
+    ck(count(pwait, EAR, CORNER) == 0 and count(pwait, EAR, STAGE) > 20,
+       "%s: the power step's Zyper is the stage's" % th)
+    ck(count(pwrong, EAR, CORNER) == 0 and count(pwrong, TEXT[th], BUBBLE) > 2000,
+       "%s: a wrong press there gets its bubble and no second Zyper" % th)
+    ck(count(pdone, EAR, CORNER) > 40 and count(pdone, EAR, STAGE) == 0,
+       "%s: its reward has the corner's Zyper and none on the stage" % th)
+    ck(count(fstart, EAR, CORNER) > 40 and count(fstart, EAR, HELLO) == 0,
+       "%s: the finish starts with the reward's corner Zyper alone" % th)
+    ck(count(fleave, EAR, CORNER) > 40 and count(fleave, EAR, HELLO) == 0,
+       "%s: the corner Zyper remains visible during his exit" % th)
+    ck(count(fhello, EAR, CORNER) == 0 and count(fhello, EAR, HELLO) > 200,
+       "%s: the large hello follows the corner's exit, one Zyper at a time" % th)
 
+
+def card(where):
+    """A card of its own at `where`, which every shot from here on uses: the
+    launcher keeps its database on it, so two that draw at once have one each."""
+    global D
+    D = where
     shutil.rmtree(D, ignore_errors=True)
     for sub in ("root", "Roms/Game Boy", "userdata", "shared"):
         os.makedirs(os.path.join(D, sub))
@@ -1124,71 +1137,73 @@ def main():
     os.makedirs(os.path.join(D, "root", "res"))
     os.symlink(os.path.join(ROOT, "design", "illustrations", "tour"), os.path.join(D, "root", "res", "tour"))
 
-    print("Zyper only for the reward and a wrong press, one at a time, the check, "
-          "and his bubble clear of START: skip")
-    for th in ("light", "dark"):
-        wait = shot("a-wait-" + th, "--theme", th, "--tour", "a", "2000")
-        done = shot("a-done-" + th, "--theme", th, "--tour", "a", "4000", "300")
-        wrong = shot("fav-wrong-" + th, "--theme", th, "--tour", "fav", "3000",
-                     "--tour-wrong", "x", "420")
-        longest = shot("vol-wrong-" + th, "--theme", th, "--tour", "vol", "3000",
-                       "--tour-wrong", "select", "420")
-        pwait = shot("power-wait-" + th, "--theme", th, "--tour", "power", "1800")
-        pwrong = shot("power-wrong-" + th, "--theme", th, "--tour", "power", "1800",
-                      "--tour-wrong", "a", "420")
-        pdone = shot("power-done-" + th, "--theme", th, "--tour", "power", "4000", "300")
-        fstart = shot("finish-start-" + th, "--theme", th, "--tour", "finish", "0")
-        fleave = shot("finish-leave-" + th, "--theme", th, "--tour", "finish", "70")
-        fhello = shot("finish-hello-" + th, "--theme", th, "--tour", "finish", "500")
-        if None in (wait, done, wrong, longest, pwait, pwrong, pdone, fstart, fleave, fhello):
-            continue
-        ck(count(wait, EAR, CORNER) == 0, "%s: no Zyper while a step waits" % th)
-        ck(zc.px(wait, *CHECK) != ACCENT, "%s: no check while a step waits" % th)
-        ck(count(done, EAR, CORNER) > 40, "%s: Zyper in the corner for the reward" % th)
-        ck(zc.px(done, *CHECK) == ACCENT, "%s: the reward's check disc" % th)
-        ck(count(wrong, EAR, CORNER) > 40 and count(wrong, TONGUE, CORNER) == 0,
-           "%s: a wrong press has him up with his tongue in" % th)
-        ck(count(wrong, TEXT[th], BUBBLE) > 2000, "%s: and his bubble" % th)
-        bub, leg = xs(longest, TEXT[th], BUBBLE), xs(longest, TEXT_SOFT[th], LEGEND)
-        ck(bub and leg and max(bub) + 8 <= min(leg),
-           "%s: the longest answer ends at %s, clear of START: skip at %s"
-           % (th, max(bub) if bub else None, min(leg) if leg else None))
-        ck(count(pwait, EAR, CORNER) == 0 and count(pwait, EAR, STAGE) > 20,
-           "%s: the power step's Zyper is the stage's" % th)
-        ck(count(pwrong, EAR, CORNER) == 0 and count(pwrong, TEXT[th], BUBBLE) > 2000,
-           "%s: a wrong press there gets its bubble and no second Zyper" % th)
-        ck(count(pdone, EAR, CORNER) > 40 and count(pdone, EAR, STAGE) == 0,
-           "%s: its reward has the corner's Zyper and none on the stage" % th)
-        ck(count(fstart, EAR, CORNER) > 40 and count(fstart, EAR, HELLO) == 0,
-           "%s: the finish starts with the reward's corner Zyper alone" % th)
-        ck(count(fleave, EAR, CORNER) > 40 and count(fleave, EAR, HELLO) == 0,
-           "%s: the corner Zyper remains visible during his exit" % th)
-        ck(count(fhello, EAR, CORNER) == 0 and count(fhello, EAR, HELLO) > 200,
-           "%s: the large hello follows the corner's exit, one Zyper at a time" % th)
 
-    print("the first start shows the tutorial, and not once tour.done is set")
-    ck(first_start() == "tour", "a fresh database starts with the tutorial")
-    with open(os.path.join(D, "log"), "a") as log:
-        st = subprocess.call([BIN, "--set", "tour.done=1"], env=env(), cwd=ROOT,
-                             stdout=log, stderr=log)
-    ck(st == 0, "--set tour.done=1 is a setting it knows")
-    ck(first_start() == "shelf", "with tour.done set, the shelf comes first")
+def no_launcher():
+    """What a check that needs the launcher ends with where there is none,
+    said: 0 with no SDL2 to build it, 1 where it is not built. None: it is here."""
+    if subprocess.call(["pkg-config", "--exists", "sdl2", "SDL2_image", "SDL2_ttf"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
+        print("skipped: no SDL2 here to build the launcher with")
+        return 0
+    if not os.access(BIN, os.X_OK):
+        print("FAIL no build-native/zyperos: make native first", file=sys.stderr)
+        return 1
+    return None
 
-    choose_hint()
-    if "--foot" in sys.argv:
-        print("%d failed" % fails)
+
+def units():
+    """The parts that are drawn beside each other, by name, the longest first."""
+    both = ("light", "dark")
+    return {"%s-%s" % (name, of): (what, of)
+            for name, what, each in (("on", on_handheld, ids()), ("choices", choices, both), ("zyper", zyper, both),
+                                     ("foot", choose_hint, CODES), ("quit", quit_checks, ids()), ("saver", saver_demos, DEMO_ON))
+            for of in each}
+
+
+def draw(name):
+    """One part, in a process of its own: what it said, its rows and whether it passed."""
+    t0 = time.time()
+    p = subprocess.run([sys.executable, os.path.abspath(__file__), "--part", name], cwd=ROOT,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    rows = re.search(r"^rows: (\d+)$", p.stdout, re.M)
+    said = re.sub(r"^rows: .*", "%s: %s rows, %.1f s" % (name, rows.group(1) if rows else "no", time.time() - t0),
+                  p.stdout if rows else p.stdout + "rows: none\n", flags=re.M)
+    return name, said, int(rows.group(1)) if rows else 0, p.returncode == 0 and rows is not None
+
+
+def main():
+    ends = no_launcher()
+    if ends is not None:
+        return ends
+    parts = units()
+    if sys.argv[1:2] == ["--part"]:
+        card(os.path.join(D, sys.argv[2]))
+        what, of = parts[sys.argv[2]]
+        what(of)
+        print("rows: %d" % asked)
         return 1 if fails else 0
-    each_handheld()
-    quit_checks()
-    choices()
-    saver_demos()
+    only = sys.argv[1:]
+    todo = [n for n in parts if not only or any(n == o or n.startswith(o + "-") for o in only)]
+    if not todo:
+        print("no part of that name: " + " ".join(parts), file=sys.stderr)
+        return 2
 
-    if fails:
-        print("\n%d tutorial shot check(s) FAILED; the shots are in %s" % (fails, D))
+    shutil.rmtree(D, ignore_errors=True)
+    rows, red = 0, []
+    with ThreadPoolExecutor(min(os.cpu_count() or 1, len(todo))) as pool:
+        for done in as_completed([pool.submit(draw, n) for n in todo]):
+            name, said, n, ok = done.result()
+            rows += n
+            print(said, end="", flush=True)
+            if not ok:
+                red.append(name)
+    print("%d parts, %d rows" % (len(todo), rows))
+
+    if red:
+        print("\nFAILED: %s; the shots of each are in its folder in %s" % (" ".join(red), D))
         return 1
     print("ok: the tutorial draws one Zyper, for the reward and a wrong press, hands him "
-          "over to the finish, draws its check and its bubble clear of the legend, "
-          "and the first start shows it once")
+          "over to the finish, and draws its check and its bubble clear of the legend")
     return 0
 
 
