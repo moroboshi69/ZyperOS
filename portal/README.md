@@ -929,6 +929,8 @@ picked, in the server's words.
 
 `/board/r` opens the form filled in (`shortReport` in `src/pages/new.js`). Each value is
 checked, and anything else is left out. Nothing is sent until the person presses Send.
+A handheld with no row in `site/devices.json` goes by the one whose card it runs
+(`config/handhelds`, "r36max r36s"), and `b` picks its board there.
 
 | Key | What |
 |---|---|
