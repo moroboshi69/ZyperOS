@@ -20,8 +20,8 @@
  * drawn as its glyphs with the sign between them; the
  * d-pad's two directions are KEYHINT_LEFT_RIGHT, "< >", which ui_button draws
  * as the d-pad itself, its left and right arms lit with their arrows (1.0.6,
- * the tutorial's and the handheld's cross); "^ v" its up and down. Words
- * come from res/strings (keyhint.*, or a screen's own). */
+ * the tutorial's and the handheld's cross); "^ v" its up and down, and "^",
+ * "v", "<" or ">" that arm alone. Words come from res/strings (keyhint.*, or a screen's own). */
 #ifndef KEYHINTS_H
 #define KEYHINTS_H
 
