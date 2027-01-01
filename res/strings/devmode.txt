@@ -128,6 +128,20 @@ vi = Ổ USB trao thẻ cho máy tính, nên SSH dừng cho đến khi bạn th�
 ko = USB 저장 장치는 카드를 컴퓨터에 넘기므로 꺼낼 때까지 SSH가 멈춥니다.
 ru = «Флешка» отдаёт карту компьютеру, поэтому SSH не работает, пока вы её не извлечёте.
 
+[devmode.cable_ask]
+note = The question a page asks that needs the cable to another handheld (Share Games, Multiplayer, the Link Cable) while SSH over USB (devmode.usb) keeps the USB port for a computer. Its heading is devmode.drive_heading, "it" the switch, its answers Cancel and keyhint.turn_off; quickradio.wifi_off_ssh may stand after it
+en = SSH over USB uses the cable. Turn it off to continue?
+zh-Hans = “通过 USB 使用 SSH”占用了 USB 线。要关闭它再继续吗？
+es = SSH por USB está usando el cable. ¿Desactivarlo para continuar?
+pt-BR = O SSH pelo USB usa o cabo. Desligar para continuar?
+fr = SSH en USB utilise le câble. Le désactiver pour continuer\u00a0?
+de = SSH über USB belegt das Kabel. Zum Fortfahren ausschalten?
+ja = 「USB で SSH」がケーブルを使っています。オフにして続けますか？
+it = SSH via USB sta usando il cavo. Disattivarlo per continuare?
+vi = SSH qua USB đang dùng cáp. Tắt đi để tiếp tục?
+ko = USB로 SSH 연결이 케이블을 사용 중입니다. 끄고 계속할까요?
+ru = SSH по USB занимает кабель. Выключить, чтобы продолжить?
+
 [devmode.wifi_said]
 note = A message when SSH over Wi-Fi is turned on: only a key signs in over Wi-Fi, and how to get the first key on. Up to four balanced lines
 en = Over Wi-Fi only a key signs in, never the password. Add your key over the cable, or in the card's Developer folder.

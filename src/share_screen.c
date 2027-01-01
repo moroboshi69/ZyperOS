@@ -21,6 +21,7 @@
 #include "card2lib.h"
 #include "ctl_channel.h"
 #include "device/desk.h"
+#include "devmode_screen.h"   /* dev_usb_cable_ask */
 #include "ds/confirm.h"
 #include "ds/mark.h"
 #include "ds/page.h"
@@ -2232,12 +2233,14 @@ typedef struct {
 	const char *self, *ssid, *code;
 	bool cable;                 /* the USB-C cable to the other one is up */
 	bool bare;                  /* no network and none to make: the cable alone */
+	bool cable_ssh;             /* a cable is a way too once SSH over USB is off */
 } recv_view;
 
 static void recv_draw(app *a, const recv_view *rv, float k)
 {
 	lp_view v = { 0 };
 	char l1[160];
+	int n = 0;
 
 	v.legend = legend1("B", S_KEYHINT_STOP);
 	v.dots = true;
@@ -2258,9 +2261,11 @@ static void recv_draw(app *a, const recv_view *rv, float k)
 	} else if (rv->own) {
 		snprintf(l1, sizeof l1, T(S_SHARE_THIS_ONE), rv->self);
 		v.big = T(S_SHARE_WAITING_FOR_GAMES);
-		v.lines[0] = T(S_SHARE_OWN_MADE);
-		v.lines[1] = l1;
-		v.lines[2] = T(S_SHARE_OTHER_CODE);
+		/* Its room holds the code and three things to say: what the cable
+		 * needs (below) goes before why this one made a network */
+		if (!rv->cable_ssh) v.lines[n++] = T(S_SHARE_OWN_MADE);
+		v.lines[n++] = l1;
+		v.lines[n++] = T(S_SHARE_OTHER_CODE);
 		v.code = rv->code;
 		private_mark();         /* the code lets anyone near on its network */
 	} else {
@@ -2269,9 +2274,11 @@ static void recv_draw(app *a, const recv_view *rv, float k)
 		if (rv->ssid[0]) snprintf(l1, sizeof l1, T(S_SHARE_THIS_ONE_ON), rv->self, private_name(rv->ssid));
 		else snprintf(l1, sizeof l1, T(S_SHARE_THIS_ONE_NET), rv->self);
 		v.big = T(S_SHARE_WAITING_FOR_GAMES);
-		v.lines[0] = l1;
-		v.lines[1] = T(S_SHARE_OTHER_SEND);
+		v.lines[n++] = l1;
+		v.lines[n++] = T(S_SHARE_OTHER_SEND);
 	}
+	/* Under what Wi-Fi needs, which goes on: what the cable needs first */
+	if (n && rv->cable_ssh) v.lines[n] = T(S_SHARE_CABLE_SSH);
 	lp_draw(a, T(S_SHARE_RECEIVE), &v, k, true);
 }
 
@@ -2281,7 +2288,8 @@ static void recv_draw(app *a, const recv_view *rv, float k)
  * Cable's host does. Leaving stops that network and brings the Wi-Fi back.
  * And on a USB-C cable between the two, which comes up by itself while the
  * page is open (src/sharecable.h): the one way for a handheld with no
- * network and none to make. */
+ * network and none to make, which asks about SSH over USB first where that
+ * keeps the port. */
 static void recv_page(app *a)
 {
 	const char *heading = T(S_SHARE_RECEIVE);
@@ -2297,6 +2305,7 @@ static void recv_page(app *a)
 	/* Neither a network nor a way to make one: the cable alone, where this
 	 * handheld has its ends */
 	bare = !net && !hotspot_available() && cable_can();
+	if (bare && !dev_usb_cable_ask(a, NULL, NULL)) return;
 	if (!net && !bare) {
 		if (!hotspot_available()) { say(a, heading, T(S_SHARE_WIFI_FIRST)); return; }
 		own = true;
@@ -2312,7 +2321,7 @@ static void recv_page(app *a)
 		link_passphrase(G.code, pass, sizeof pass);
 		/* One frame before the start, which stops the supplicant */
 		{
-			recv_view rv = { true, true, self_name(), "", G.code, false, false };
+			recv_view rv = { true, true, self_name(), "", G.code, false, false, false };
 
 			draw_shelf(a);
 			recv_draw(a, &rv, 1.0f);
@@ -2358,7 +2367,8 @@ static void recv_page(app *a)
 		if (pk == PK_B) { uisound_play(DS_SOUND_BACK); break; }
 		if (pk == PK_A) uisound_play(DS_SOUND_DENY);
 		if (!panel_frame(a, lv, &k)) continue;
-		rv = (recv_view){ own && !G.own, own, self_name(), G.ssid, G.code, G.cable_other[0] != '\0', bare };
+		rv = (recv_view){ own && !G.own, own, self_name(), G.ssid, G.code, G.cable_other[0] != '\0', bare,
+		                  cable_can() && dev_usb_keeps_cable() };
 		recv_draw(a, &rv, k);
 #ifdef ZYPEROS_DESK
 		desk_note_focus(heading, 0, rv.starting ? "starting" : rv.cable ? "cable" : own ? "own" : "waiting");
@@ -2407,6 +2417,7 @@ typedef struct {
 	int neach;                     /* ...of the first so many, as they are known */
 	bool cable;                    /* this handheld can send over a USB-C cable too */
 	bool cable_only;               /* ...and has no Wi-Fi to look on */
+	bool cable_ssh;                /* ...and SSH over USB keeps the port from it */
 	bool net_other;                /* the network it looks on is not Wi-Fi's */
 	bool port;                     /* a port is among the picked games: its whole folder goes */
 	bool app;                      /* an app asked: who asks and what goes, fitted to... */
@@ -2617,8 +2628,10 @@ static void to_draw(app *a, const to_view *tv, float k, bool present)
 		/* A handheld with no Share Games never answers, on any way: it
 		 * has no Receive to open either */
 		if (tv->late) v.lines[n++] = T(S_SHARE_LOOKING_VERSION);
-		/* On a cable the other one answers from its Receive page only */
-		if (tv->cable && !tv->cable_only) v.lines[n++] = T(S_SHARE_LOOKING_CABLE);
+		/* On a cable the other one answers from its Receive page only, and
+		 * not before SSH over USB gives the port back */
+		if (tv->cable && !tv->cable_only)
+			v.lines[n++] = T(tv->cable_ssh ? S_SHARE_CABLE_SSH : S_SHARE_LOOKING_CABLE);
 		/* An app asked: who, and what goes, last on every page */
 		if (tv->app) v.lines[n++] = tv->app_page;
 		/* Never with an app's: a port goes as a picked game alone */
@@ -2706,6 +2719,7 @@ static bool to_page(app *a, to_view *tv, target *out)
 		}
 		first = false;
 		to_sized(tv);
+		tv->cable_ssh = tv->cable && dev_usb_keeps_cable();
 		to_list(tv, nets, nn, drawn ? &held : NULL);
 		if (tv->n) alone = now;
 		tv->late = share_look_late(alone, now);
@@ -3118,6 +3132,7 @@ static bool send_flow(app *a, send_what *w, share_app_end *end)
 		}
 	}
 	*end = SHARE_APP_NONE;
+	if (tv.cable_only && !dev_usb_cable_ask(a, NULL, NULL)) return false;
 	/* The cable is this flow's from here to its end, and the games' after
 	 * it while they go over it (cable_want) */
 	G.cable_flow = true;
@@ -4009,6 +4024,8 @@ bool share_shot(app *a, const char *k)
 		 * to-looking-cable-only: with no Wi-Fi to look on */
 		tv.cable = strstr(k, "cable") != NULL;
 		tv.cable_only = !strcmp(k, "to-looking-cable-only");
+		/* to-looking-cable-ssh: the same with SSH over USB on */
+		tv.cable_ssh = !strcmp(k, "to-looking-cable-ssh");
 		tv.net_other = !strcmp(k, "to-looking-net");
 		/* ...-version: looked long with nobody found */
 		tv.late = strstr(k, "-version") != NULL;
@@ -4079,6 +4096,7 @@ bool share_shot(app *a, const char *k)
 		return true;
 	}
 	if (!strcmp(k, "receive") || !strcmp(k, "receive-own") || !strcmp(k, "receive-starting") ||
+	    !strcmp(k, "receive-ssh") || !strcmp(k, "receive-own-ssh") ||
 	    !strcmp(k, "receive-cable") || !strcmp(k, "receive-cable-wait") || !strcmp(k, "receive-net")) {
 		lp_view v = { 0 };
 
@@ -4087,11 +4105,13 @@ bool share_shot(app *a, const char *k)
 		v.big = T(S_SHARE_WAITING_FOR_GAMES);
 		if (!strcmp(k, "receive-starting")) {
 			v.big = T(S_SHARE_OWN_STARTING);
-		} else if (!strcmp(k, "receive-own")) {
+		} else if (!strncmp(k, "receive-own", 11)) {
 			snprintf(line, sizeof line, T(S_SHARE_THIS_ONE), "Brick 0C11");
-			v.lines[0] = T(S_SHARE_OWN_MADE);
-			v.lines[1] = line;
-			v.lines[2] = T(S_SHARE_OTHER_CODE);
+			/* ...-ssh: a cable too, once SSH over USB is off (recv_draw) */
+			bool ssh = !strcmp(k, "receive-own-ssh");
+			v.lines[0] = ssh ? line : T(S_SHARE_OWN_MADE);
+			v.lines[1] = ssh ? T(S_SHARE_OTHER_CODE) : line;
+			v.lines[2] = ssh ? T(S_SHARE_CABLE_SSH) : T(S_SHARE_OTHER_CODE);
 			v.code = pose_code("4821");
 			private_mark();
 		} else if (!strcmp(k, "receive-net")) {
@@ -4111,6 +4131,7 @@ bool share_shot(app *a, const char *k)
 			snprintf(line, sizeof line, T(S_SHARE_THIS_ONE_ON), "Brick 0C11", private_name(pose_name("Casa 5G")));
 			v.lines[0] = line;
 			v.lines[1] = T(S_SHARE_OTHER_SEND);
+			if (!strcmp(k, "receive-ssh")) v.lines[2] = T(S_SHARE_CABLE_SSH);
 		}
 		lp_draw(a, T(S_SHARE_RECEIVE), &v, 1.0f, false);
 		return true;

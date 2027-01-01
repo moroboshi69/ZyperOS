@@ -2635,7 +2635,12 @@ nothing: no Wi-Fi adapter, DAC or Link Cable on it (it says so as you turn
 it on). Use a USB-A to USB-C cable from the computer. With no Wi-Fi seen
 while it is on, **MENU > Connections > Wi-Fi** and the home of a card with
 no games say **Turn off SSH over USB first**; A on that row opens the switch,
-and B brings you back to Wi-Fi. Developer Mode turned off turns it off too.
+and B brings you back to Wi-Fi. A page that needs the cable to another handheld
+([Share Games](#share-games), [Multiplayer](#multiplayer), the
+[Link Cable](#link-cable)) asks **Turn SSH Off**: **Turn Off** turns the
+switch off and the page goes on, and **B** leaves it on and goes back. It
+stays off after; turn it on again with **SSH** in Quick Settings or on this
+page. Developer Mode turned off turns it off too.
 
 On a development image (one built with the developer's key, whose SSH
 starts at boot), **Developer Mode** (MENU > System) keeps the
@@ -2914,6 +2919,7 @@ Read the new game prompt before you leave your current game.
   The guest selects the game and checks the room number.
   If the host starts a hotspot, join it in Wi-Fi settings first.
   For a USB data cable, choose **USB Cable** on both handhelds.
+  If a handheld asks **Turn SSH Off**, choose **Turn Off**: SSH over USB uses the same port.
   Compare the eight digits on both screens. Cancel if they differ.
   Both players must agree before the host sends a temporary game copy.
   Only share games that you have permission to share.
@@ -3663,7 +3669,10 @@ its battery goes down faster. It works between the same handhelds as the
 [Link Cable](#link-cable)'s cable, not on a Smart Pro, a Smart Pro S or an
 RG35XX SP. An R36S can only
 give the power, and one of the two has to take it, so two R36Ses cannot
-share over a cable: use Wi-Fi between them.
+share over a cable: use Wi-Fi between them. With Developer Mode's **SSH over
+USB** on, an R36S keeps that port for a computer: with no Wi-Fi the page asks
+to turn it off first, and on Wi-Fi it says that the cable works once it is
+off.
 
 **What goes.** The game, with every disc and track of it, its cover and its
 video. A BIOS file its system needs goes along when the other handheld

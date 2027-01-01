@@ -25,6 +25,7 @@
 #include "controls.h"
 #include "ctl_channel.h"
 #include "ctltab.h"
+#include "devmode_screen.h"
 #include "game_menu.h"
 #ifdef ZYPEROS_DESK
 #include "device/desk.h"
@@ -853,7 +854,8 @@ void gm_gather(app *a, gm_ui *out)
 
 			u.link = true;
 			u.link_value = gm_link_value(state);
-			u.link_quiet = !link_row_adapter();
+			/* A asks about SSH over USB where it keeps the cable away */
+			u.link_quiet = !link_row_adapter() && !dev_usb_keeps_cable();
 			/* Multiplayer replaces the separate Link Cable row. Keep its
 			 * status there while hosting, linked or disconnected. An idle
 			 * or failed link must not replace a Player 2 status. */
@@ -2934,6 +2936,12 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	link_game: {
 		const system_cfg *q = &a->sys.systems[shelf_owner(a, a->sys_cursor,
 		                                      a->view[a->sys_cursor].cursor)];
+		/* No Wi-Fi, and SSH over USB keeps the port from the cable: off
+		 * first, and the cable then comes up as the port is a host again */
+		const bool kept = !link_row_adapter() && dev_usb_keeps_cable();
+
+		if (kept && !dev_usb_cable_ask(a, &c->st, c))
+			return plat_run_power_pressed() ? MENU_DONE : MENU_STAY;
 
 		/* On mGBA: the Link Cable is Gambatte's, so the game starts again
 		 * on it, asked first (my decision, 2026-11-27) */
@@ -2941,7 +2949,7 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 			char text[512];
 
 			bool ready = core_ready(q, LINK_CORE);
-			if (!ready || !link_row_adapter()) {
+			if (!ready || (!link_row_adapter() && !kept)) {
 				result_message_over(a, T(S_LINK_ROW),
 				                    T(ready ? S_MULTIPLAYER_NO_LINK : S_MULTIPLAYER_UNAVAILABLE), &c->st, c);
 				return plat_run_power_pressed() ? MENU_DONE : MENU_STAY;
@@ -2951,7 +2959,7 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 			if (!confirm_ask_over(a, CQ_LINK_GAMBATTE, text, &c->st, c))
 				return plat_run_power_pressed() ? MENU_DONE : MENU_STAY;
 			if (plat_run_power_pressed()) return MENU_DONE;
-			if (!link_row_adapter()) {
+			if (!link_row_adapter() && !kept) {
 				result_message_over(a, T(S_LINK_ROW), T(S_MULTIPLAYER_NO_LINK), &c->st, c);
 				return plat_run_power_pressed() ? MENU_DONE : MENU_STAY;
 			}

@@ -101,6 +101,8 @@ typedef enum {
 	CQ_COREOPTS_START,       /* a start that ended before its first frame, with picks */
 	CQ_SHARE_LEAVE,          /* B on the home in Share Games' pick mode, with games picked */
 	CQ_DRIVE_SSH,            /* the USB cable's Flash Drive while Developer Mode's SSH runs on the cable */
+	CQ_CABLE_SSH,            /* a cable to another handheld while SSH over USB keeps the port (dev_usb_cable_ask) */
+	CQ_CABLE_SSH_IN,         /* ...and somebody is signed in over it */
 	CQ_PORT_QUIT_UNSAVED,    /* Quit over a port that cannot be saved now (src/port_saves.h) */
 	CQ_PORT_OFF_UNSAVED,     /* ...POWER */
 	/* A port that closed as it started, and why (src/portclosed.h): the

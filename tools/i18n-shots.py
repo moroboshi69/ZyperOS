@@ -1112,7 +1112,8 @@ CONFIRM_QUESTIONS = (
     "mesh-sign-out", "coreopts-reset", "report-metered", "dl-metered", "report-wifi", "test-start", "test-done", "test-done-off",
     "wifi-stop-users", "wifi-off-player", "wifi-off-link", "hot-off-player", "hot-off-link", "hot-off-xfer", "hot-off-share",
     "boardtest-stop", "boardtest-early", "boardtest-done",
-    "coreopts-reset-shelf", "coreopts-start", "immich-disconnect", "immich-card", "immich-new-card", "immich-net", "immich-gone", "drive-ssh", "power-off", "wifi-off-xfer", "wifi-off-ssh", "wifi-off-share", "share-show-all")
+    "coreopts-reset-shelf", "coreopts-start", "immich-disconnect", "immich-card", "immich-new-card", "immich-net", "immich-gone", "drive-ssh", "cable-ssh", "cable-ssh-in",
+    "power-off", "wifi-off-xfer", "wifi-off-ssh", "wifi-off-share", "share-show-all")
 for _q in CONFIRM_QUESTIONS:
     EXTRA.setdefault("ask-" + _q, ("demo", "PS1", ["--ask", _q]))
 # Why a port closed (src/portclosed.h), over the Ports shelf it came back to
@@ -1171,7 +1172,7 @@ for _v in ("sign-in", "off", "needs-wifi", "clash", "battery", "hot", "connectin
     EXTRA.setdefault("mesh-row-" + _v, ("demo", "PS1", ["--mesh", "value-" + _v, "--menu", "Private Network"]))
 # Share Games (src/share_screen.h, DESIGN.md 11.101), each screen with a
 # made-up state: its page of two tiles, Send To (looking, on a network that is
-# not Wi-Fi's, with a USB-C cable as a way, the list, the other one's own
+# not Wi-Fi's, with a USB-C cable as a way or once SSH over USB is off, the list, the other one's own
 # network joined), asking and what comes of it, the Receive page on each way,
 # the offer's page (two cards, more rows than fit, one game with one here
 # already, rows not taken here, over the cable, plain files and where they
@@ -1182,6 +1183,7 @@ for _v in ("sign-in", "off", "needs-wifi", "clash", "battery", "hot", "connectin
 # app asked for (who asks and what goes, and the tile that stays), the
 # pop-ups on the home, the shelf in pick mode, and MENU's row in each state
 for _k in ("page", "page-receive", "to-looking", "to-looking-net", "to-looking-cable", "to-looking-cable-only",
+           "to-looking-cable-ssh", "receive-ssh", "receive-own-ssh",
            "to-list", "to-list-cable", "to-list-items", "to-joining", "asking", "said-no", "no-answer",
            "busy-there", "join-failed", "receive", "receive-net", "receive-own", "receive-starting",
            "receive-cable", "receive-cable-wait", "own-failed", "offer", "offer-cable", "offer-card",

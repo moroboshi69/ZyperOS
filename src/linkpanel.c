@@ -155,6 +155,8 @@ void linkpanel_draw(SDL_Renderer *r, const linkpanel *p, bool lift, unsigned now
 		        on ? ui_col(th->on_accent, 255) : UI_TEXT);
 	}
 	ds_panel_rule(r, g.x0, g.rule2_y, g.w, rule);
+	/* More lines than the body holds reach this rule, and no line is cut */
+	ui_fit_mark(&(SDL_Rect){ g.x0, g.rule2_y, g.w, DS_RULE });
 	/* The button hints (DESIGN.md 11.4, keyhints.h), centered at the foot */
 	ds_panel_legend(r, p->legend, g.x0, g.x0 + g.w, g.legend_cy);
 }

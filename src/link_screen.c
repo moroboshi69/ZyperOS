@@ -616,6 +616,7 @@ link_page_end link_page(app *a, SDL_Texture *bg)
 	int lv, sel = 0, host_sel = 0;
 	bool done = false, linked = false, quit = false;
 	link_state was = link_state_now();
+	link_side end = LINK_SIDE_NONE;
 	float k;
 
 	name_from_adapter();
@@ -625,6 +626,7 @@ link_page_end link_page(app *a, SDL_Texture *bg)
 		link_side side = m == LINK_CABLE ? cable_side() : LINK_SIDE_NONE;
 
 		if (side == LINK_SIDE_GIVES) sel = 1;
+		end = side;
 		/* Which tile the page opens on, and why: the log a test reads
 		 * (tools/gblink-desk.py) and a report from two Pixel 2s says */
 		fprintf(stderr, "link: the page opens on %s (%s)\n", sel ? "Join" : "Host",
@@ -672,6 +674,13 @@ link_page_end link_page(app *a, SDL_Texture *bg)
 			uisound_play(DS_SOUND_ACCEPT);
 			quit = done = true;
 			break;
+		}
+		/* The cable's end read with the tiles up (the port a host again
+		 * once SSH over USB gave it back, a cable plugged in): the cursor
+		 * on the one choice this end has, as the page opens on it */
+		if (v.side != end) {
+			end = v.side;
+			if (view_tiles(&v) && end != LINK_SIDE_NONE) sel = end == LINK_SIDE_GIVES;
 		}
 		if (!done && view_tiles(&v)) {
 			bool left = in_repeat(&a->in, IN_LEFT), right = in_repeat(&a->in, IN_RIGHT);

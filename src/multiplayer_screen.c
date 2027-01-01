@@ -7,6 +7,7 @@
 #include "aout_route.h"
 #include "bgm.h"
 #include "card2_shelf.h"
+#include "devmode_screen.h"
 #include "ds/pixelmark.h"
 #include "keyhints.h"
 #include "shareusb.h"
@@ -601,6 +602,11 @@ static bool handhelds(app *a, gm_ctx *menu, mp_room *keep, const system_cfg *sys
 		const char *reason = link_error(way, phone);
 		if (reason) {
 			connection_problem(a, menu, reason);
+			if (plat_run_power_pressed()) break;
+			continue;
+		}
+		/* SSH over USB keeps the port from the other handheld */
+		if (way == 1 && !phone && !dev_usb_cable_ask(a, menu ? &menu->st : NULL, menu)) {
 			if (plat_run_power_pressed()) break;
 			continue;
 		}

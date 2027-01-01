@@ -23,6 +23,7 @@
  * handheld with a stand-in usbrole beside it (tools/usbmode-check.py):
  *
  *   usbrole/device       the launcher's hold, usbrole's request
+ *   usbrole/state        usbrole's state line (no file: none is known)
  *   usb_role/<sw>/role   the role switch: host, or device once usbrole took the hold
  *   bus/                 the USB bus's devices: none, the port free for a cable
  *
@@ -50,6 +51,9 @@ int      deskcable_configured(void);
 bool     deskcable_sense(link_sense *o);
 void     deskcable_reconnect(void);
 bool     deskcable_no_radio(void);
+/* usbrole's state as on the handheld (usbpower.h), from the folder's
+ * usbrole/state, which the stand-in usbrole beside the launcher writes */
+bool     deskcable_power(usb_power *out);
 /* Whether usb0 has the handheld's own address */
 bool     deskcable_own_addr(void);
 

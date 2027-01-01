@@ -4851,7 +4851,27 @@ keeps its Wi-Fi row, live, its value "Turn off SSH over USB first": A opens
 this page with the cursor on SSH over USB, and B comes back to the row, which
 is Wi-Fi's own again once an adapter is up, or gone with none in the port.
 Quick Settings' Wi-Fi tile says the same words then, sliding under the
-cursor, and A opens the same place; a rule; then up to three
+cursor, and A opens the same place. **A page that needs the cable to another
+handheld** is in its way too: a kept port gives no 5 V, so the other handheld
+waits for a power that never comes. Where that cable is what the player
+chose, or the only way left (Receive and Send To with no Wi-Fi, 11.101;
+Multiplayer's USB Cable between two handhelds, 11.43; the Link Cable with no
+Wi-Fi, 11.72), one question comes first, in 11.3's form
+(`dev_usb_cable_ask`): heading **Turn SSH Off**, "SSH over USB uses the
+cable. Turn it off to continue?", **Cancel** on the left with B's glyph, and
+**Turn Off** on the right with the cursor on it, as nothing is lost. A turns
+the switch off as Quick Settings' tile does, and the page is up at once and
+goes on by itself when the port is a host again, with no time of its own.
+B leaves the switch on and goes back to where the player was. With somebody
+signed in over the cable it adds "Your SSH session ends with it." and the
+cursor is on Cancel, as on Wi-Fi's own question. The switch then stays off,
+as if the player had turned it off. Where Wi-Fi works the page goes on over
+it, and one line says that the cable works once the switch is off (11.101).
+It is not asked where the cable works with the switch on: to a computer (File
+Transfer, Share Screen, Player 2, a browser in Multiplayer), which the port is
+kept for, and between handhelds on a port that is no host by default (the
+Pixel 2's), which usbrole makes a host for the plug. Under the two rows a
+rule; then up to three
 full-width **text-dim** lines, left-aligned: what to type (over Wi-Fi
 `ssh root@<address>`, then `ssh root@zyperos.local`, as Wi-Fi File Transfer
 orders them; on the cable `ssh root@zyperos.local`, then "Password:
@@ -8414,6 +8434,7 @@ After two seconds the game starts. A skips the wait. B cancels. No timer can app
 
 **The guest’s next step.** The waiting host shows the printed MENU glyph, the Connections tab and the Multiplayer row.
 The next line gives the connection choice in the accent text color.
+**USB Cable** between two handhelds asks to turn SSH over USB off first, where that keeps the port (11.36).
 On the hotspot page the room number sits under the two handhelds.
 The network and password stay together beside them. The guest joins that network first.
 
@@ -14059,7 +14080,9 @@ tag, never by its place (`core_lend`, `core_return`,
 src/launch_screen.c). Only the Link Cable's question sets it from a game. Its value is Off, Waiting (this one hosts
 and the other has not joined), Linked, or Lost (the other one went). With no
 adapter in, the row is quiet and says Needs Wi-Fi (12's one name for no
-network). The Pixel 2 and the Brick (`plat_link_wifi`, the hotspot it is
+network), but where SSH over USB keeps the port from the cable: A then asks
+to turn it off (11.36), and the page opens, the cursor going to the one choice
+its end of the cable has as the port says which end it is. The Pixel 2 and the Brick (`plat_link_wifi`, the hotspot it is
 built on); the USB cable below where the port can give the power
 (`plat_link_cable`: the Pixel 2, the R36S, and the Brick and the Brick Pro,
 whose kernel has the USB host and whose AXP2202's Type-C logic says which end
@@ -18160,9 +18183,11 @@ has answered: "Looking for a handheld" in **title**, "On the other one:
 ZyperOS on its home," and "on this Wi-Fi." in **meta** **text-soft** ("on
 this network." on a network that is not a Wi-Fi's: a phone's USB tethering,
 a wired link), the dots, **B** Back. Where this handheld has the cable's
-ends, a third line: "Or on a USB-C cable: Share Games, then Receive." With
-no radio and no network, the cable alone: "Put a USB-C cable between the
-two handhelds." and "On the other one: Share Games, then Receive." After ten
+ends, a third line: "Or on a USB-C cable: Share Games, then Receive.", or,
+while SSH over USB keeps the port (11.36), "Or on a USB-C cable, once SSH over
+USB is off." With no radio and no network, the cable alone: "Put a USB-C cable
+between the two handhelds." and "On the other one: Share Games, then
+Receive.", SSH over USB asked about before the page (11.36). After ten
 seconds with nobody found (`share_look_late`) a line under the first two, on
 each of these: "The other handheld needs ZyperOS 1.1.3 or newer." An older
 one has no Share Games, so it never answers and has no Receive to open. It
@@ -18213,7 +18238,10 @@ this network." where it has no name), "On the other one: Share Games, then
 Send.", the dots, **B** Stop. A handheld on its home already listens on a
 network (below), so there the page only says where it is; it is for the two
 other ways: with no network it makes its own, and it is where the cable is
-listened on. An offer that comes in opens its question over the page; after
+listened on. While SSH over USB keeps the port (11.36) a last line says "Or on
+a USB-C cable, once SSH over USB is off." (on its own network in place of why
+it made one, as the code takes the room), and where the cable is the only way
+the question comes before the page. An offer that comes in opens its question over the page; after
 Not Now the page waits on.
 
 **The offer** *(my pick: Asks on its home. Nothing to open on the one that
@@ -18550,10 +18578,12 @@ on the page or with the toast, which has no sound of its own then.
 
 Host shots (`--share KIND`): the page `page`, `page-receive`; the pick mode
 `pick-none`, `pick`, `pick-full`, `pick-not-this`; Send To `to-looking`,
-`to-looking-net`, `to-looking-cable`, `to-looking-cable-only`, `to-list`,
+`to-looking-net`, `to-looking-cable`, `to-looking-cable-ssh`,
+`to-looking-cable-only`, `to-list`,
 `to-list-cable`, `to-joining`, `asking`, `said-no`, `no-answer`,
 `join-failed`; Receive `receive`, `receive-net`, `receive-starting`,
-`receive-own`, `receive-cable`, `receive-cable-wait`, `own-failed`; the
+`receive-own`, `receive-ssh`, `receive-own-ssh`, `receive-cable`,
+`receive-cable-wait`, `own-failed`; the
 offer `offer`, `offer-cable`, `offer-card` (the cursor on Card),
 `offer-card-more`, `offer-more` (more rows than fit), `offer-one`,
 `offer-refused`, `offer-files`, `offer-files-roms`, `offer-files-several`,
@@ -18585,7 +18615,8 @@ from the byte kept, Stop After This Game and Cancel Now. `check-sharecable`:
 the cable's two ends on two made-up handhelds with a fake port each, the
 pages in either order and the plug either way round, the cable out and
 back, a port that powers something that is no handheld, a computer on the
-fed end, two R36Ses. `check-share-screens`: the real launcher in desk mode
+fed end, two R36Ses. `check-cablessh`: SSH over USB in the cable's way, on each
+page that needs it (11.36). `check-share-screens`: the real launcher in desk mode
 as each end against the other's stand-in, from a game's Send to a Handheld
 to "Sent to Brick 0C11" and from the offer over the home to "1 game is in",
 the files byte for byte and the game on its shelf; an offer of games of every

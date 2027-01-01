@@ -2267,7 +2267,14 @@ bool plat_cable_sense(link_sense *out)
 	(void)out;
 	return false;
 }
-bool plat_usb_power(usb_power *out) { (void)out; return false; }
+bool plat_usb_power(usb_power *out)
+{
+#ifdef ZYPEROS_DESK
+	if (deskcable_on()) return deskcable_power(out);
+#endif
+	(void)out;
+	return false;
+}
 bool plat_usb_power_grant(unsigned plug) { (void)plug; return false; }
 bool plat_usb_power_mode(bool automatic) { (void)automatic; return false; }
 bool plat_phone_link(bool act, char *ifname, size_t in, char *ip, size_t n)
