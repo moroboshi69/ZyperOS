@@ -2343,7 +2343,8 @@ static void launch_on_run(app *a, bool *clean_stop)
 
 	/* The pop-ups start with this game; the first is what is earned so far,
 	 * once the game is running (the tick shows it), when the set was here
-	 * before the launch - a first play says it when the set arrives */
+	 * before the launch - a first play says it when the set arrives. None
+	 * with Achievement Pop-ups Off */
 	nq_clear(&g_nq);
 	/* Said as the game starts, ahead of anything else: why it is not where
 	 * it was left */
@@ -2369,7 +2370,7 @@ static void launch_on_run(app *a, bool *clean_stop)
 		it.tone = ds_fresh || core_fresh || bios_fresh ? TOAST_PLAIN : TOAST_WARNING;
 		nq_push(&g_nq, &it);
 	}
-	if (active[0] || (chv_count() > 0 && !first_play)) {
+	if (chv_unlock_popups() && (active[0] || (chv_count() > 0 && !first_play))) {
 		nq_item it;
 
 		memset(&it, 0, sizeof it);

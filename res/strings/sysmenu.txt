@@ -2095,8 +2095,22 @@ ru = Привязать
 
 # ---- Scraper > ScreenScraper ------------------------------------------------
 
+[sysmenu.unlock_popups]
+note = A row on RetroAchievements' page (MENU > Connections), under Account: whether a pop-up over the game says an achievement was unlocked. Off, it still counts. Progress Pop-ups is the row under it. On or Off.
+en = Achievement Pop-ups
+zh-Hans = 成就提示
+es = Avisos de logros
+pt-BR = Avisos de conquistas
+fr = Alertes de succès
+de = Erfolgshinweise
+ja = 実績の通知
+it = Avvisi sugli obiettivi
+vi = Thông báo thành tích
+ko = 도전 과제 알림
+ru = Уведомления о достижениях
+
 [sysmenu.progress_popups]
-note = A row on RetroAchievements' page (MENU > Connections), under Account: whether a pop-up over the game says each step of an achievement that counts ("74 / 100"). On or Off.
+note = A row on RetroAchievements' page (MENU > Connections), under Achievement Pop-ups: whether a pop-up over the game says each step of an achievement that counts ("74 / 100"). On or Off.
 en = Progress Pop-ups
 zh-Hans = 进度提示
 es = Avisos de progreso
