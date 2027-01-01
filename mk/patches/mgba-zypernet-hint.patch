@@ -1,0 +1,60 @@
+ZyperOS: optional notification of a GBA multiplayer transfer request.
+
+Observe the busy edge in GBA_SIO_MULTI only. An idle mode selection,
+ordinary serial traffic and Game Boy peripheral traffic are not evidence.
+The bit belongs to the libretro frontend, not to the emulated machine or
+its save state. Poll on the same thread after retro_run.
+
+--- a/src/gba/sio.c
++++ b/src/gba/sio.c
+@@ -12,1 +12,5 @@
+-mLOG_DEFINE_CATEGORY(GBA_SIO, "GBA Serial I/O", "gba.sio");
++mLOG_DEFINE_CATEGORY(GBA_SIO, "GBA Serial I/O", "gba.sio");
++
++#ifdef __LIBRETRO__
++void GBARetroMultiplayerStarted(void);
++#endif
+@@ -198,2 +202,5 @@
+-				sio->p->memory.io[GBA_REG(SIOMULTI3)] = 0xFFFF;
+-				sio->rcnt = GBASIORegisterRCNTClearSc(sio->rcnt);
++				sio->p->memory.io[GBA_REG(SIOMULTI3)] = 0xFFFF;
++				sio->rcnt = GBASIORegisterRCNTClearSc(sio->rcnt);
++#ifdef __LIBRETRO__
++				GBARetroMultiplayerStarted();
++#endif
+--- a/src/platform/libretro/libretro.c
++++ b/src/platform/libretro/libretro.c
+@@ -1933,1 +1933,16 @@
+-void retro_reset(void) {
++// A transfer attempt is enough to suggest a link. It says nothing
++// about a peer being present. Coalesce starts between frontend polls.
++static bool multiplayerStarted;
++
++void GBARetroMultiplayerStarted(void) {
++	multiplayerStarted = true;
++}
++
++RETRO_API bool retro_zypernet_multiplayer(void) {
++	bool started = multiplayerStarted;
++	multiplayerStarted = false;
++	return started;
++}
++
++void retro_reset(void) {
++	multiplayerStarted = false;
+@@ -1974,2 +1989,3 @@
+-bool retro_load_game(const struct retro_game_info* game) {
+-	struct VFile* rom;
++bool retro_load_game(const struct retro_game_info* game) {
++	struct VFile* rom;
++	multiplayerStarted = false;
+@@ -2123,1 +2139,2 @@
+-void retro_unload_game(void) {
++void retro_unload_game(void) {
++	multiplayerStarted = false;
+@@ -2169,1 +2186,4 @@
+-	bool success = mCoreLoadStateNamed(core, vfm, SAVESTATE_RTC);
++	bool success = mCoreLoadStateNamed(core, vfm, SAVESTATE_RTC);
++	if (success) {
++		multiplayerStarted = false;
++	}

@@ -8550,17 +8550,21 @@ there is deny; Off and Same Buttons work as ever. The page sees one
 plugged in while it is open. Continue goes back to the game with it as
 chosen.
 
-**A friend can play.** Fetch, a game for two, says so as it starts, alone:
-11.7's notice for 4 s, **Player 2** over **A friend can play**, with the key
-that opens the menu at its right end and the pad on its tile, the key as this
-handheld prints it (11.9: three dots on the Pixel 2, FN on the R36S, the word on the Brick)
-or the player's MENU Button *(my pick, 2026-12-26)*. After the achievements'
-own notice, if there is one. At the first two starts on a handheld, since
-one notice is easily missed, and never again once Player 2 was opened there,
-its row or its page. Only for Fetch, known by the name in its cartridge: a
-wrong hint is worse than none, and no other game's start reads its file. And
-only where the Player 2 page offers a friend's phone for it: on a core in the
-system table, on a handheld that has it.
+**A friend can play.** A game that supports two players can show the
+notice from 11.7 for four seconds. Its title is **Multiplayer**.
+The pad tile and the handheld's MENU key use the same art as before (11.9).
+The notice waits for the first visible frame and earlier alerts.
+MENU selects the Multiplayer row once while the notice shows. A opens it.
+The notice never pauses play, opens a network connection or accepts a choice.
+
+The launcher checks the player count for this game. It also recognizes
+Fetch by its cartridge title. An ordinary GBA or DS core can report a
+multiplayer request during play. Controller reads, printer traffic and
+ordinary Wi-Fi activity do not qualify. See [the detection rules](../tools/zypernet/MULTIPLAYER.md#when-a-friend-can-play-appears).
+
+Each handheld shows the notice once per run and at most twice per system.
+Opening Multiplayer for that system ends the reminders. The SNES counter
+retains its old setting. Temporary matches never show the notice.
 
 **This play only.** Same Buttons is off at every start, in the launcher
 (p2_game_over) and in Diatom (each RUN and each end), as the phone's Player

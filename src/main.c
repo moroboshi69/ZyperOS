@@ -4152,6 +4152,7 @@ void throttle_apply(void)
 
 /* The pop-ups over a game, further down */
 static void notice_pump(void);
+static void notice_overlay(int ms, bool hint);
 static void heat_notice(void);
 static void alone_tick(void);
 
@@ -4161,7 +4162,7 @@ static void on_game_tick(void)
 
 	/* A recording or a stream that began over the game may look, and a
 	 * pop-up from before it goes: it can name a computer */
-	if (capjoin_behind()) plat_resident_line("OVERLAY\tms=0");
+	if (capjoin_behind()) notice_overlay(0, false);
 	record_tick();
 	/* Nothing that can wait runs behind a game (src/latework.h) */
 	late_work_game();
@@ -4199,6 +4200,8 @@ static void on_game_tick(void)
 	mp4_poll();
 	plat_resident_quiet(aout_game_quiet(mp4c_playing()));
 	alone_tick();
+	/* Keep hints behind alerts and away from temporary sessions. */
+	if (g_ctl_game.on && !g_ctl_game.paused) multiplayer_hint_tick();
 	/* The next pop-up, once the one on screen has had its time */
 	notice_pump();
 	/* A computer on the cable that has not connected: said over the game
@@ -4410,6 +4413,16 @@ notice notice_of(const nq_item *it)
 	return n;
 }
 
+/* All writes to Diatom's single overlay, including hotkeys and clears.
+ * A successful send only submits the request. Wait for OVERLAID before
+ * offering MENU focus. There is no synchronous wait in the game loop. */
+static void notice_overlay(int ms, bool hint)
+{
+	bool sent = ms ? plat_resident_line("OVERLAY\tpath=%s\tms=%d", NOTICE_FILE, ms)
+	               : plat_resident_line("OVERLAY\tms=0");
+	if (sent) multiplayer_hint_submit(hint);
+}
+
 /* The next one, if the one on screen has had its time. From the game tick,
  * and as soon as one is queued. */
 static void notice_pump(void)
@@ -4424,7 +4437,7 @@ static void notice_pump(void)
 	if (it.bare[0] && private_on()) memcpy(it.head, it.bare, sizeof it.head);
 	n = notice_of(&it);
 	if (notice_render(&n, NOTICE_FILE, theme_index())) {
-		plat_resident_line("OVERLAY\tpath=%s\tms=%d", NOTICE_FILE, it.ms);
+		notice_overlay(it.ms, it.kind == NQ_MULTIPLAYER);
 		toast_sound(&n, true);
 	}
 }
@@ -4562,7 +4575,7 @@ static void on_cheevo_progress(int id, const char *text, int value, int target)
 static void popup_show(const notice *n)
 {
 	if (notice_render(n, NOTICE_FILE, theme_index())) {
-		plat_resident_line("OVERLAY\tpath=%s\tms=1500", NOTICE_FILE);
+		notice_overlay(1500, false);
 		toast_sound(n, true);
 	}
 	nq_hold(&g_nq, plat_now_ms(), 1500);
@@ -4617,7 +4630,7 @@ static void on_game_alone(int ms)
 	g_alone_said = 0;
 	g_alone_end = ms > 0 ? plat_now_ms() + (unsigned)ms : 0;
 	if (ms > 0 && !g_alone_end) g_alone_end = 1;
-	if (was && !g_alone_end) plat_resident_line("OVERLAY\tms=0");
+	if (was && !g_alone_end) notice_overlay(0, false);
 	alone_tick();
 }
 
@@ -11385,6 +11398,7 @@ int main(int argc, char *argv[])
 		plat_resident_on_disk(on_disk);
 		plat_resident_on_quick(on_quick);
 		plat_resident_on_hotkey(on_hotkey);
+		plat_resident_on_overlay(multiplayer_hint_ack);
 		plat_resident_on_idle(on_game_idle);
 		plat_resident_on_alone(on_game_alone);
 		g_hotkey_app = &a;

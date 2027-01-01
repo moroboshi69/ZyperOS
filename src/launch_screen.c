@@ -2314,13 +2314,6 @@ static void launch_on_run(app *a, bool *clean_stop)
 		snprintf(it.body, sizeof it.body, "%s", chv_game_title());
 		nq_push(&g_nq, &it);
 	}
-	{
-		char dir[sizeof rom];
-
-		snprintf(dir, sizeof dir, "%s/%s", game_roms_root(s, sv_game(v, v->cursor)),
-		         game_folder(s, sv_game(v, v->cursor)));
-		player2_hint(s, dir, romfile);
-	}
 
 	/* What this game writes, noted by Sync while the rest of the start goes
 	 * on (src/synchold.h); syncd_game_begin waits for it. No way back to the
@@ -2417,6 +2410,7 @@ static void launch_on_run(app *a, bool *clean_stop)
 			snprintf(g_ctl_game.core, sizeof g_ctl_game.core, "%s", s->core);
 			snprintf(g_ctl_game.path, sizeof g_ctl_game.path, "%s", rom);
 			g_ctl_game.since = (long)time(NULL);
+			multiplayer_hint_begin(s, game_folder(s, sv_game(v, v->cursor)), romfile, rom);
 			if (g_ctl_fresh) fprintf(stderr, "ctl: %s starts fresh, without its auto state\n", rom);
 
 			/* The list Diatom was just handed, for an early answer to trim. */
@@ -2568,6 +2562,7 @@ static void launch_on_run(app *a, bool *clean_stop)
 			dlq_game(false);
 			record_game_over();
 			g_ctl_game.on = false;
+			multiplayer_hint_end();
 			screen_shader_apply();
 			resident = (r == RES_EXIT);
 			died = plat_resident_crashed() || (r == RES_DEAD && (plat_resident_started() ||

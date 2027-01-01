@@ -54,6 +54,38 @@ The guest browser never asks for a local cartridge. The host approves the transf
 The DS lobby starts after two seconds. Either handheld can press A to start immediately.
 See [Rooms](ROOMS.md) for connection paths, pairing and timing limits.
 
+## When A friend can play appears
+
+The toast gives a way into **Multiplayer**. It never announces a connected player.
+**MENU** selects the row while the toast shows. **A** opens the choices.
+
+| Evidence | Systems | What the launcher accepts |
+|---|---|---|
+| Library | All six | The stored number of players permits two. Examples include `2`, `1-4` and `2+`. |
+| Cartridge | SNES | The original Fetch filename and cartridge header check still works without metadata. |
+| Live core | GBA | Ordinary mGBA starts a transfer in multiplayer serial mode. |
+| Live core | Nintendo DS | Ordinary DSperate reports a local host beacon or an association. |
+
+Diatom polls the optional `retro_zypernet_multiplayer` export on the emulation thread.
+Only ordinary resident games can send the one-line `MULTIPLAYER` event.
+A request can precede a connection. The event carries no game title, address or player data.
+Generic pad reads, GB and GBC printer traffic, idle GBA serial modes and ordinary DS Wi-Fi traffic do not qualify.
+Library metadata can be wrong. Some titles have no record. Keep the menu available in either case.
+
+The launcher waits for a visible game frame and a free notice queue.
+It allows one four-second toast per run and two per system on a handheld.
+The device stores a count per system. SNES retains the original `p2.hint` setting.
+Opening the game's Multiplayer menu stops reminders for its system.
+The toast starts no session and never accepts a transfer.
+
+Run `make -C diatom check-multiplayer` for the event tests.
+Run `make check-resident check-db check-zypernet` for the launcher checks.
+
+For a full desktop run, build the launcher with `make native`.
+Run `make -C diatom check-multiplayer` and then `python3 -B tools/zypernet/hint-desk.py`.
+The test starts the real launcher and Diatom on a temporary card with a test core.
+It checks both event types, library hints, the Fetch fallback, MENU focus and suppression across launches.
+
 ## Checks
 
 Run `make check-zypernet` for protocol, broker and launcher tests.

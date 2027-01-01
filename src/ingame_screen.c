@@ -2630,12 +2630,17 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		gm_gather(a, &u);
 		n = gm_ids(a, c, &u, c->tabs.at, ids, GM_IDS_MAX);
 		/* The row this tab is on is kept, for MENU's next press */
-		if (sel >= 0 && sel < n) g_gm_mem.row[c->tabs.at] = ids[sel];
+		if (sel >= 0 && sel < n) {
+			if (ids[sel] != GM_PLAYER2 || key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT)
+				c->suggested = false;
+			if (!c->suggested) g_gm_mem.row[c->tabs.at] = ids[sel];
+		}
 		/* L1 and R1 go round the tabs, as MENU's do: the row each tab was
 		 * on is kept and the cursor lands on the next tab's own */
 		if (key == IN_L1 || key == IN_R1) {
 			int k;
 
+			c->suggested = false;
 			tabs_turn(&c->tabs, key == IN_R1 ? +1 : -1);
 			g_gm_mem.tab = c->tabs.at;
 			if (c->tabs.at == GT_CONTROLS) ctlscr_enter();
@@ -3097,6 +3102,7 @@ void game_menu(app *a)
 {
 	gm_ctx c = { 0 };
 	const char *pv = plat_resident_last_preview();
+	bool suggest = !g_port_menu && !g_menu_unasked && multiplayer_hint_focus();
 
 	/* The menu opening over the paused game: MENU was pressed in it - unless
 	 * the launcher asked for it, at a resume from a shutdown. */
@@ -3141,8 +3147,11 @@ void game_menu(app *a)
 		c.st.side = ctlscr_side;
 		ctlscr_open();
 		gm_gather(a, &u);
+		c.suggested = suggest && u.multiplayer;
+		if (c.suggested) c.tabs.at = c.tabs.from = GT_GAME;
+		int wanted = c.suggested ? GM_PLAYER2 : g_gm_mem.row[c.tabs.at];
 		n = gm_ids(a, &c, &u, c.tabs.at, ids, GM_IDS_MAX);
-		for (k = 0; k < n && ids[k] != g_gm_mem.row[c.tabs.at]; k++) ;
+		for (k = 0; k < n && ids[k] != wanted; k++) ;
 		c.st.start_sel = k < n ? k : 0;
 		g_menu_epoch++;
 	}
@@ -3167,8 +3176,12 @@ void game_menu(app *a)
 
 		gm_gather(a, &u);
 		n = gm_ids(a, &c, &u, c.tabs.at, ids, GM_IDS_MAX);
-		g_gm_mem.tab = c.tabs.at;
-		if (c.seen >= 0 && c.seen < n) g_gm_mem.row[c.tabs.at] = ids[c.seen];
+		/* Dismissing a suggestion leaves both the previous tab and row alone. */
+		bool valid = c.seen >= 0 && c.seen < n;
+		if (!c.suggested || (valid && ids[c.seen] != GM_PLAYER2)) {
+			g_gm_mem.tab = c.tabs.at;
+			if (valid) g_gm_mem.row[c.tabs.at] = ids[c.seen];
+		}
 	}
 	/* Closed by px2-open's quit, which said STOP as Quit does: no Continue */
 	if (g_ctl_close_menu) c.resume = false;

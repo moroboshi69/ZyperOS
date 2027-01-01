@@ -13,6 +13,9 @@
 #include "notice.h"
 #include "noticeq.h"
 #include "p2.h"
+#include "link.h"
+#include "multiplayer.h"
+#include "zypernet/hint.h"
 #include "p2panel.h"
 #include "p2share.h"
 #include "panel.h"
@@ -110,11 +113,33 @@ p2_link p2_row_link(void)
 	return g_shot_p2 ? g_shot_p2_view.link : p2_link_on();
 }
 
-/* Player 2 opened: a player who knows it is there is told no more */
+/* Learn once per system. The original SNES notice retains its counter.
+ * No game names or paths go into the device preferences. */
+static struct {
+	mp_hint state;
+	const mp_profile *profile;
+	int said;
+} hint;
+
+static const char *hint_key(const char *tag, char key[40])
+{
+	if (!strcmp(tag, "SFC")) return P2_HINT_KEY;
+	snprintf(key, 40, "%s.%s", P2_HINT_KEY, tag);
+	return key;
+}
+
+void multiplayer_learned(const char *tag)
+{
+	char key[40];
+	if (!db_dev() || !mp_system(tag)) return;
+	const char *pref = hint_key(tag, key);
+	if (db_get_int(db_dev(), pref, 0) < P2_HINT_TIMES) db_set_int(db_dev(), pref, P2_HINT_TIMES);
+	if (hint.profile && !strcmp(hint.profile->tag, tag)) multiplayer_hint_end();
+}
+
 static void hint_over(void)
 {
-	if (db_dev() && db_get_int(db_dev(), P2_HINT_KEY, 0) < P2_HINT_TIMES)
-		db_set_int(db_dev(), P2_HINT_KEY, P2_HINT_TIMES);
+	if (hint.profile) multiplayer_learned(hint.profile->tag);
 }
 
 void player2_row_step(void)
@@ -366,30 +391,66 @@ static void p2_page_stop(app *a, SDL_Texture *bg, const system_cfg *q, p2_link c
 	p2_stop();
 }
 
-void player2_hint(const system_cfg *q, const char *dir, const char *file)
+void multiplayer_hint_end(void)
 {
-	char path[LIB_PATH * 2], name[P2_HINT_NAME];
-	int fd, said;
-	bool is;
-	nq_item it;
+	memset(&hint, 0, sizeof hint);
+}
 
-	if (!p2_hint_for(q->tag, file, q->core, plat_player2()) || !db_dev()) return;
-	if ((said = db_get_int(db_dev(), P2_HINT_KEY, 0)) >= P2_HINT_TIMES) return;
-	snprintf(path, sizeof path, "%s/%s", dir, file);
-	if ((fd = card2io_open(path, O_RDONLY | O_CLOEXEC, 0)) < 0) return;
-	is = pread(fd, name, sizeof name, P2_HINT_AT) == (ssize_t)sizeof name && p2_hint_is(name);
-	close(fd);
-	if (!is) return;
-	memset(&it, 0, sizeof it);
-	it.kind = NQ_SET;
-	it.ms = 4000;
-	it.art = TOASTART_PAD;
+void multiplayer_hint_begin(const system_cfg *q, const char *folder, const char *file, const char *path)
+{
+	char key[40];
+	multiplayer_hint_end();
+	if (!db_dev() || !mp_supported(q->tag, file)) return;
+	if (!plat_player2() && !plat_link_wifi() && !plat_link_cable() && !p2_same_offered(q->tag)) return;
+	hint.said = db_get_int(db_dev(), hint_key(q->tag, key), 0);
+	if (hint.said >= P2_HINT_TIMES) return;
+	hint.profile = mp_system(q->tag);
+	hint.state.armed = true;
+	/* Use the existing indexed record. Never scan XML or an archive here. */
+	char players[sizeof ((game_meta *)0)->players];
+	if (db_game_players(db_lib(), folder, file, players, sizeof players) && mp_two_players(players)) {
+		hint.state.known = true;
+		return;
+	}
+	if (p2_hint_for(q->tag, file, q->core, plat_player2())) {
+		char name[P2_HINT_NAME];
+		int fd = card2io_open(path, O_RDONLY | O_CLOEXEC, 0);
+		if (fd < 0) return;
+		hint.state.known = pread(fd, name, sizeof name, P2_HINT_AT) == (ssize_t)sizeof name && p2_hint_is(name);
+		close(fd);
+	}
+}
+
+void multiplayer_hint_tick(void)
+{
+	if (!hint.state.armed || !plat_resident_has_picture() || plat_resident_stop_asked()) return;
+	bool together = p2_choice_now() != P2_CHOICE_OFF || link_state_now() != LINK_OFF;
+	bool busy = g_nq.n || (int32_t)(plat_now_ms() - g_nq.busy_until) < 0;
+	if (!mp_hint_due(&hint.state, plat_resident_started(), plat_resident_multiplayer(), together, busy)) return;
+	nq_item it = { .kind = NQ_MULTIPLAYER, .art = TOASTART_PAD, .ms = MP_HINT_MS };
 	snprintf(it.key, sizeof it.key, "MENU");
-	snprintf(it.head, sizeof it.head, "%s", T(S_PLAYER2_ROW));
+	snprintf(it.head, sizeof it.head, "%s", T(S_MULTIPLAYER_ROW));
 	snprintf(it.body, sizeof it.body, "%s", T(S_PLAYER2_HINT));
 	nq_push(&g_nq, &it);
-	db_set_int(db_dev(), P2_HINT_KEY, said + 1);
-	fprintf(stderr, "p2: a friend can play, said %d of %d\n", said + 1, P2_HINT_TIMES);
+}
+
+/* Count a hint only after the overlay was accepted. Opening MENU while
+ * it is visible selects the row once. It never accepts it for the player. */
+void multiplayer_hint_submit(bool is_hint)
+{
+	if (hint.profile) mp_hint_submit(&hint.state, is_hint);
+}
+
+void multiplayer_hint_ack(bool ok)
+{
+	char key[40];
+	if (!hint.profile || !db_dev() || !mp_hint_ack(&hint.state, ok, plat_now_ms())) return;
+	db_set_int(db_dev(), hint_key(hint.profile->tag, key), hint.said + 1);
+}
+
+bool multiplayer_hint_focus(void)
+{
+	return mp_hint_take_focus(&hint.state, plat_now_ms());
 }
 
 /* The page, from the in-game menu's row, over the paused game `bg`: true

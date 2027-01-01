@@ -78,6 +78,22 @@ Exit status 0 means local exit or completion. Status 5 indicates connection loss
 Status 6 indicates incompatible peers, invalid protocol data or different checksums.
 Other failures include setup or core errors (4). RAM checks cannot detect every CPU or clock difference.
 
+### Local multiplayer requests
+
+An ordinary mGBA or DSperate game can request local multiplayer.
+Diatom sends the launcher one `MULTIPLAYER` line without fields during live play, after `RUNNING`.
+The optional core function `retro_zypernet_multiplayer()` reports a transfer attempt.
+The event does not confirm a peer or start a match.
+A reset or a state load does not repeat the notice.
+Temporary matches and standalone games do not send it.
+
+Run `make check-multiplayer` in `diatom/` to test the event with a stub core.
+To test both ordinary cores on Linux, use a directory with matching native libraries.
+
+```sh
+python3 test/multiplayer.py build/desktop/diatom build/desktop/stubcore.so build/desktop/multiplayer-stub.so /path/to/cores
+```
+
 ### A phone or a USB controller
 
 The resident protocol advertises `temporary=1` in `READY`.

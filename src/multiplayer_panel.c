@@ -194,7 +194,10 @@ void multiplayer_panel(app *a, const char *heading, const menu_row *rows, int n,
 	const unsigned now = anim_now();
 	if (n < MP_FIRST) return;
 	bool posed = (pose.scale != 1.0f || pose.alpha != 1.0f) && panel_pass_begin(a);
-	if (look & MP_PAGE_PRIVATE) private_mark();
+	/* Apply the same rule to the live rows and the closing snapshot.
+	 * Nearby rooms show their numbers even before one is selected. */
+	const char *code = rows[MP_ART].value;
+	if ((look & (MP_PAGE_PRIVATE | MP_PAGE_HOT | MP_PAGE_ROOMS)) || (code && *code)) private_mark();
 	codepage_state st = look & MP_PAGE_WARN ? CODEPAGE_WARN : look & MP_PAGE_WAIT ? CODEPAGE_WAITS :
 	                    look & MP_PAGE_LIVE ? CODEPAGE_HERE : CODEPAGE_STILL;
 	ds_page_frame f = codepage_page(a, heading, rows[MP_HEAD].label, st, now);

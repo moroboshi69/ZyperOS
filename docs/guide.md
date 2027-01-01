@@ -2857,9 +2857,27 @@ Buttons**, for a game played in turns, the players passing the handheld),
 a friend on a controller plugged into the handheld, or a friend on their
 phone or on a computer, with nothing to install.
 
-Fetch, a game for two, tells you as it starts: **Player 2** over **A friend
-can play**, beside the key that opens the menu. It says so twice at most, and
-no more once you have opened **Player 2**.
+### Invite a friend
+
+Some games show **Multiplayer** and **A friend can play** for four seconds.
+Press **MENU** during the message to highlight **Multiplayer**.
+Press **A** to see the choices. The message never starts a session.
+You can also open **MENU > Game > Multiplayer** later.
+From the game list, press **X** for **Details**. Then select **Multiplayer**.
+
+ZyperOS uses the player count in your library. It also recognizes Fetch on SNES.
+Some Game Boy Advance and Nintendo DS games send a multiplayer signal during play.
+The message can appear twice per system on this handheld. It stops when you open Multiplayer for that system.
+A missing message does not rule out multiplayer.
+
+Choose **Two Handhelds** to play with a second ZyperOS device.
+A guest without the game can open **MENU > Connections > Multiplayer**.
+Choose **Phone or Computer** for a browser. Use a trusted network.
+A Nintendo DS guest needs a copy of the game. The host must approve the transfer.
+Both players must then open local wireless in the game.
+See [Multiplayer](../tools/zypernet/MULTIPLAYER.md) for connection options and save behavior.
+
+### Player 2 controls
 
 When player 2 joins while the page is open, the menu closes and the game goes
 on by itself, for a phone, another handheld or a controller.

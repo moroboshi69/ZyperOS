@@ -145,6 +145,16 @@ $(STUB): test/stubcore.c src/diatom_rate.h
 check-zypernet: $(BIN) $(STUB)
 	@python3 test/zypernet.py $(BIN) $(STUB)
 
+ZN_SIGNAL_STUB := $(BUILD)/multiplayer-stub.so
+$(ZN_SIGNAL_STUB): test/multiplayer.c test/stubcore.c src/diatom_rate.h src/libretro.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2 -Isrc -shared -fPIC -o $@ $< -lm $(STUB_LIBS)
+
+.PHONY: check-multiplayer
+check-zypernet: check-multiplayer
+check-multiplayer: $(BIN) $(STUB) $(ZN_SIGNAL_STUB)
+	@python3 test/multiplayer.py $(BIN) $(STUB) $(ZN_SIGNAL_STUB) $(if $(ZN_SIGNAL_CORES),"$(ZN_SIGNAL_CORES)")
+
 # Linux supports AF_UNIX SOCK_SEQPACKET. Use the same endpoint type as
 # the handheld broker, with no LAN, third-party binary or device.
 ifeq ($(shell uname -s),Linux)

@@ -110,7 +110,9 @@ static char d_refused[1024];
 static bool d_refused_new;       /* not said over the game yet */
 /* A frame of the game's has reached the panel since the launcher let it go
  * (Diatom's SHOWN, plat_resident_shown): taken by dline the same way */
-static bool d_shown;
+static bool d_shown, d_has_picture, d_multiplayer;
+bool plat_resident_multiplayer(void) { return d_multiplayer; }
+bool plat_resident_has_picture(void) { return d_has_picture; }
 /* Whether this Diatom says it at all (READY's shown=1). One from before it,
  * beside this launcher in a folder whose copy was cut short, never does: its
  * RUNNING is taken instead, or a recording would keep the game black. */
@@ -176,11 +178,29 @@ static bool d_refused_take(void)
 static bool d_shown_take(void)
 {
 	if (dused < 6 || strncmp(dbuf, "SHOWN\n", 6)) return false;
-	d_shown = true;
+	d_shown = d_has_picture = true;
 	memmove(dbuf, dbuf + 6, dused - 6);
 	dused -= 6;
 	return true;
 }
+
+/* A live core can report a multiplayer request between any two
+ * answers. Keep it even if a synchronous reader gets the line first. */
+static bool d_multiplayer_take(void)
+{
+	static const char event[] = "MULTIPLAYER\n";
+	const size_t len = sizeof event - 1;
+	if (dused < len || memcmp(dbuf, event, len)) return false;
+	if (plat_resident_started()) d_multiplayer = true;
+	dused -= len;
+	memmove(dbuf, dbuf + len, dused);
+	return true;
+}
+
+/* Any reader may see the reply. Leave the line intact for that reader,
+ * especially an error, which still belongs in the normal diagnostics. */
+static void (*d_on_overlay)(bool accepted);
+void plat_resident_on_overlay(void (*fn)(bool)) { d_on_overlay = fn; }
 
 /* One line, or NULL after timeout_ms with nothing complete. -1 blocks. */
 static char *dline(int timeout_ms)
@@ -192,7 +212,7 @@ static char *dline(int timeout_ms)
 		ssize_t n;
 		char *nl;
 
-		while (d_refused_take() || d_shown_take()) { }
+		while (d_refused_take() || d_shown_take() || d_multiplayer_take()) { }
 		nl = memchr(dbuf, '\n', dused);
 		if (nl) {
 			size_t len = (size_t)(nl - dbuf);
@@ -201,6 +221,11 @@ static char *dline(int timeout_ms)
 			out[len] = '\0';
 			memmove(dbuf, nl + 1, dused - (size_t)(nl - dbuf) - 1);
 			dused -= (size_t)(nl - dbuf) + 1;
+			if (d_on_overlay) {
+				if (!strcmp(out, "OVERLAID")) d_on_overlay(true);
+				else if (!strncmp(out, "ERROR\tcode=bad_overlay\t", sizeof "ERROR\tcode=bad_overlay\t" - 1))
+					d_on_overlay(false);
+			}
 			return out;
 		}
 		if (dsock < 0) return NULL;
@@ -219,7 +244,7 @@ static const char *dpeek(int timeout_ms)
 		struct pollfd p = { dsock, POLLIN, 0 };
 		ssize_t n;
 
-		while (d_refused_take() || d_shown_take()) { }
+		while (d_refused_take() || d_shown_take() || d_multiplayer_take()) { }
 		if (memchr(dbuf, '\n', dused)) return dbuf;
 		if (dsock < 0) return NULL;
 		if (poll(&p, 1, timeout_ms) <= 0) return NULL;
@@ -823,6 +848,7 @@ bool plat_resident_send(const plat_game_run *run)
 	 * diatom_wait, because the launcher re-enters that after every in-game
 	 * menu and the answer must survive those. */
 	d_got_running = 0;
+	d_multiplayer = d_has_picture = false;
 	d_start_err_set = 0;
 	d_errcode[0] = '\0';
 	d_vk_crashed = false;
@@ -1671,7 +1697,7 @@ static int diatom_wait(void)
 				if (!said) fprintf(stderr, "start: the first game runs, %u ms after the kernel's start\n",
 				                   lid_boot_ms());
 				said = true;
-				if (!d_says_shown) d_shown = true;
+				if (!d_says_shown) d_shown = d_has_picture = true;
 			}
 			/* The menu is the launcher's, and so are the levels while it is
 			 * up: taken at PAUSED as at EXIT. Taken only at EXIT, a press in
@@ -1702,7 +1728,7 @@ static int diatom_wait(void)
 
 					d_rec_ms = r ? strtol(r + 7, NULL, 10) : -1;
 				}
-				d_shown = false;        /* the launcher draws from here */
+				d_shown = d_has_picture = false;        /* the launcher draws from here */
 				d_apply_levels();
 				return RES_PAUSED;
 			}

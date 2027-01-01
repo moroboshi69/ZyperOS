@@ -14,6 +14,7 @@
 #include "multiplayer_local.h"
 #include "panel.h"
 #include "platform.h"
+#include "posename.h"
 #include "share_screen.h"
 #include "sharecable.h"
 #include "sys_menu.h"
@@ -182,6 +183,13 @@ static void phone_code(app *a, const mp_session *s, bool network, const char *na
 	codepage_show(a, &page);
 }
 
+#ifdef ZYPEROS_DESK
+static menu_row multiplayer_hot_shot(void)
+{
+	return (menu_row){ pose_name("ZyperOS-4268"), pose_name("10249376"), false };
+}
+#endif
+
 static void status(app *a, const mp_session *s, bool cable_wait, bool hot, bool network, const char *name, bool numeric, float k)
 {
 	menu_row rows[MP_FIRST + 8] = {0};
@@ -231,10 +239,11 @@ static void status(app *a, const mp_session *s, bool cable_wait, bool hot, bool 
 				art = "hotspot";
 				look |= MP_PAGE_HOT;
 				one = T(S_MULTIPLAYER_GUEST_WIFI);
-				rows[MP_NET] = (menu_row){ hotspot_ssid(), hotspot_password(), false };
 #ifdef ZYPEROS_DESK
-				if (multiplayer_preview) rows[MP_NET] = (menu_row){ "ZyperOS-4268", "10249376", false };
+				if (multiplayer_preview) rows[MP_NET] = multiplayer_hot_shot();
+				else
 #endif
+					rows[MP_NET] = (menu_row){ hotspot_ssid(), hotspot_password(), false };
 			}
 		} else {
 			sub = T(s->host ? S_LINK_WAITING : S_LINK_LOOKING);
@@ -602,6 +611,7 @@ static mp_action hub(app *a, SDL_Texture *bg, const char *tag, bool link, int *a
 {
 	int lv = panel_open(), n = wireless(tag) ? 2 : (link || shared_console(tag)) ? 4 : 3;
 	mp_action picked = MP_BACK;
+	multiplayer_learned(tag);
 	float k;
 
 	flush_buttons(a);
@@ -731,7 +741,8 @@ bool multiplayer_page(app *a, const system_cfg *system, const game_entry *game)
 
 void multiplayer_shot(app *a, const char *kind)
 {
-	mp_session s = { .host = true, .profile = mp_system("NDS"), .code = "4268 1093", .title = "Sky Racers", .bytes = 4194304 };
+	mp_session s = { .host = true, .profile = mp_system("NDS"), .title = "Sky Racers", .bytes = 4194304 };
+	snprintf(s.code, sizeof s.code, "%.4s %.4s", pose_code("4268"), pose_code("1093"));
 	if (!strncmp(kind, "hub", 3)) {
 		const char *tag = strstr(kind, "ds") ? "NDS" : strstr(kind, "gba") ? "GBA" : strstr(kind, "gb") ? "GBC" : "NES";
 		int item = strstr(kind, "phone") ? 1 : strstr(kind, "pad") ? 2 : strstr(kind, "link") ? 3 : 0;
@@ -761,10 +772,13 @@ void multiplayer_shot(app *a, const char *kind)
 		strcpy(s.rooms[1].title, "Pocket Rally");
 		strcpy(s.rooms[2].title, "Star Quest");
 		strcpy(s.rooms[3].title, "River Run and the Lost Lighthouse: Special Edition");
-		s.rooms[3].profile = mp_system("GB"); strcpy(s.rooms[3].number, "1067");
-		s.rooms[0].profile = mp_system("NDS"); strcpy(s.rooms[0].number, "4268");
-		s.rooms[1].profile = mp_system("GBA"); strcpy(s.rooms[1].number, "7180");
-		s.rooms[2].profile = mp_system("SFC"); strcpy(s.rooms[2].number, "9136");
+		s.rooms[0].profile = mp_system("NDS");
+		s.rooms[1].profile = mp_system("GBA");
+		s.rooms[2].profile = mp_system("SFC");
+		s.rooms[3].profile = mp_system("GB");
+		const char *numbers[] = { pose_code("4268"), pose_code("7180"), pose_code("9136"), pose_code("1067") };
+		for (unsigned i = 0; i < s.count; i++)
+			snprintf(s.rooms[i].number, sizeof s.rooms[i].number, "%.4s", numbers[i]);
 	}
 	if (!strcmp(kind, "lobby")) s.stage = MP_LOBBY;
 	if (!strcmp(kind, "online")) { s.stage = MP_LOBBY; s.internet = true; }
@@ -784,9 +798,10 @@ void multiplayer_shot(app *a, const char *kind)
 	if (!strcmp(kind, "nearby")) s.code[4] = 0;
 	if (!strcmp(kind, "scan") || !strcmp(kind, "manual")) {
 		s.phone = true; s.stage = MP_SCAN;
-		s.port = 80; strcpy(s.ip, "192.168.1.42");
-		strcpy(s.url, "http://192.168.1.42/ds/#0123456789abcdef0123456789abcdef");
-		strcpy(s.pin, "40158247");
+		s.port = 80;
+		snprintf(s.ip, sizeof s.ip, "%.15s", pose_name("192.168.1.42"));
+		snprintf(s.url, sizeof s.url, "%s", pose_name("http://192.168.1.42/ds/#0123456789abcdef0123456789abcdef"));
+		snprintf(s.pin, sizeof s.pin, "%.4s%.4s", pose_code("4015"), pose_code("8247"));
 	}
 	if (!strcmp(kind, "webready")) { s.phone = true; s.stage = MP_LOBBY; }
 	if (!strcmp(kind, "websend")) { s.phone = true; s.stage = MP_SEND; }

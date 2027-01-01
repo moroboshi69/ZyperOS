@@ -50,6 +50,8 @@ It also checks early, late and mixed delivery, failed snapshots, corrections acr
 The [core test](cores.py) needs a local ARM64 Ubuntu CI image, FCEUmm, Snes9x 2010 and two multiplayer adapters.
 Build the browser module with `sh mk/build-dsperate-wasm.sh --missing`.
 Build the adapters with `sh mk/build-mgba-zypernet.sh --missing` and `sh mk/build-dsperate-zypernet.sh --missing`.
+Set `ZYPERNET_HINT_CORES` to the directory with the ordinary ARM64 mGBA and DSperate cores to include the live toast tests.
+The test checks both file hashes before it runs Diatom. Without this option, Diatom uses a test core for those events.
 Use `ZYPERNET_MGBA` and `ZYPERNET_DS` to select individual adapter files for a test.
 The script verifies both adapter checksums against the build scripts.
 It reads the NES and SNES pins from [fetch-vendor.sh](../../mk/fetch-vendor.sh).

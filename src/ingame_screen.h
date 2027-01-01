@@ -46,6 +46,7 @@ typedef struct {
 	menu_tabs    tabs;     /* Game, Display, Controls, Achievements;
 	                        * none over a port */
 
+	bool         suggested; /* MENU focused Multiplayer without a player selection */
 	int          seen;     /* the runner's cursor (menu_style.sel_out) */
 	/* The Controls tab's rows' value colors and sound classes, which are
 	 * more than gm_bufs holds (src/ctltab_screen.h) */

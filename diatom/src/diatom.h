@@ -107,6 +107,8 @@ typedef struct {
 	 * this game paused (true) or going on (false), said to the other
 	 * handheld's core. NULL for every other core. */
 	void   (*link_pause)(bool);
+	/* Ordinary mGBA and DSperate only. Read on the retro_run thread. */
+	bool (*multiplayer_started)(void);
 	/* The linked mGBA core emulates both consoles on this device.
 	 * Port 1 has its own video and stereo output. */
 	const void *(*zn_screen)(unsigned, unsigned *, unsigned *, size_t *);

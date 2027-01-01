@@ -558,7 +558,14 @@ typedef struct {
 } plat_game_run;
 bool plat_resident_send(const plat_game_run *run);   /* shared: resident.c */
 int  plat_resident_wait(void);   /* shared: resident.c */
-/* Whether the game last sent has said RUNNING: its first frame is up */
+/* Acknowledgements in send order, including clears and bad images. */
+void plat_resident_on_overlay(void (*fn)(bool accepted)); /* shared: resident.c */
+/* A title-specific multiplayer signal since RUNNING, reset by the next RUN. */
+bool plat_resident_multiplayer(void);  /* shared: resident.c */
+/* Unlike plat_resident_shown, this never consumes the capture event.
+ * False until a game frame reaches the display after a start or pause. */
+bool plat_resident_has_picture(void);  /* shared: resident.c */
+/* Whether the game last sent has said RUNNING. */
 bool plat_resident_started(void);   /* shared: resident.c */
 
 /* Ask the running game to pause for the launcher's own reason, which

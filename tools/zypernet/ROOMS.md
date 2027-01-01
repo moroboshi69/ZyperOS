@@ -141,6 +141,19 @@ Version 1 could also count an old reply against the wrong command.
 These small samples show a failure mode and a frame-time tradeoff. They cannot predict a physical link's miss rate.
 The [timing check](ds/README.md#compare-the-two-paths) reports frame time, actual start offsets and both consoles' results.
 
+A second comparison ran after the other builds finished. It used two runs per version and route.
+The native runs requested start offsets of zero and 8 ms. The browser had no artificial stalls.
+
+| Route | Version 1 misses | Version 2 misses | V1 time | V2 time |
+|---|---:|---:|---:|---:|
+| Two native consoles, direct | 40 / 350 | 0 / 350 | 3.01 s | 3.01 s |
+| Two native consoles, relay | 1 / 350 | 0 / 350 | 3.00 s | 3.00 s |
+| One native console and Chromium | 2 / 350 | 1 / 350 | 3.00 s | 3.00 s |
+
+All 40 direct misses in version 1 came from one run.
+The different conditions and the small sample do not isolate the effect of CPU load.
+A missed slot can result from late processing even when the network delivers the reply.
+
 Test two physical handhelds with Wi-Fi, USB and a hotspot. Check the game lobby, stylus, audio, power and disconnection.
 Measure delay and packet loss over a private wide-area connection before enabling an internet service.
 DS games can miss their own reply deadlines even when a relay delivers every byte.

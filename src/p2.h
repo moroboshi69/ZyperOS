@@ -325,12 +325,9 @@ bool p2_waiting_said(p2_choice now, p2_state st);
 
 /* ---- a friend can play ---------------------------------------------------
  *
- * A game made for two, played alone, says so as it starts: "A friend can
- * play" over the game, with the key that opens the menu where Player 2 is
- * *(my pick, 2026-12-26)*. A wrong one is worse than none, so only for a game
- * known by its own words to have a second player: Fetch, by the name in its
- * cartridge. At its first two starts on a handheld, as one pop-up is easily
- * missed, and never again once Player 2 has been opened there. */
+ * The original Fetch cartridge check still works offline. The
+ * Multiplayer menu also uses game metadata and an optional core event
+ * (src/zypernet/hint.h). Keep the SNES preference for upgrades. */
 #define P2_HINT_KEY    "p2.hint"         /* db_dev: how often it was said */
 #define P2_HINT_TIMES  2
 #define P2_HINT_AT     0x7FC0            /* the cartridge's name in the file... */

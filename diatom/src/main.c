@@ -240,6 +240,25 @@ static void apply_display(int mode, diatom_filter filter);
 static void load_refused(void);
 
 static bool g_temporary, g_radio, g_radio_lost;
+/* Set for an ordinary resident game until its first local multiplayer
+ * request. A reset, state load or rewind never re-arms the notice. */
+static bool (*g_multiplayer_event)(void);
+
+/* mGBA consumes a pulse on read. DSperate can hold its indication
+ * across a reset. Sample a new baseline on load, reset and rewind. */
+static void multiplayer_poll(bool live)
+{
+	static bool was_active;
+
+	if (!g_multiplayer_event) return;
+	bool active = g_multiplayer_event();
+	if (live && active && !was_active) {
+		g_multiplayer_event = NULL;
+		diatom_proto_send("MULTIPLAYER");
+	}
+	was_active = active;
+}
+
 static diatom_core     *g_core;   /* resident, never unloaded */
 static bool             g_paused; /* the in-game menu is open (menu_pause) */
 /* RUNNING was said, and not yet SHOWN: the display is this program's, and
@@ -4181,6 +4200,7 @@ static void tape_cut(rw_what what)
 	char foot[32] = "";
 	size_t i;
 
+	multiplayer_poll(false);
 	g_exit_kept = false;             /* the player's own place again */
 	if (!rw_cut_for(what)) return;
 	diatom_audio_tape_frame();
@@ -4328,6 +4348,7 @@ static void rewind_rerun(int behind, bool counts)
 		if (counts) diatom_cheevos_frame();
 	}
 	rw_replay_end();
+	multiplayer_poll(false);
 	diatom_env_frame_shown(true);
 	__atomic_store_n(&g_audio_warmup, false, __ATOMIC_RELEASE);
 }
@@ -4349,6 +4370,7 @@ static bool rewind_land(long at)
 static void begin_anew(void)
 {
 	g_core->reset();
+	multiplayer_poll(false);
 	diatom_save_put_back();
 	diatom_cheevos_runtime_reset();
 	g_exit_kept = true;
@@ -5567,6 +5589,10 @@ static int run_session_inner(const diatom_session *sn)
 	/* The loading picture, if the load came to one, stops here: the warmup's
 	 * frames are the game's */
 	diatom_loading_end();
+	if (diatom_proto_connected() && sn->rom && !g_temporary && !g_core->zn_screen && !g_core->zn_radio) {
+		g_multiplayer_event = g_core->multiplayer_started;
+		multiplayer_poll(false);  /* nothing left by an earlier game */
+	}
 	diatom_proto_send("RUNNING");
 	g_shown_owed = true;
 	g_phase = PHASE_RUNNING;   /* a crash from here on is EXIT, not ERROR */
@@ -5693,9 +5719,10 @@ static int run_session_inner(const diatom_session *sn)
 	left_in_boot = diatom_hw_active() && (stop || (g_terminate && diatom_vk_booting()));
 	if (left_in_boot)
 		printf("diatom: left while the core booted; its state is not touched\n");
-	else if (sn->state_load && state_late && (resumed = diatom_state_load(g_core, sn->state_load)))
+	else if (sn->state_load && state_late && (resumed = diatom_state_load(g_core, sn->state_load))) {
+		multiplayer_poll(false);
 		diatom_cheats_apply(g_core);
-	else if (sn->state_load && state_late)
+	} else if (sn->state_load && state_late)
 		state_refused(sn->state_load);
 	/* A core that keeps no state (ScummVM, and FreeJ2ME-Plus on a kernel
 	 * that cannot save its process, procstate.h) has no quick save
@@ -5943,6 +5970,9 @@ static int run_session_inner(const diatom_session *sn)
 			g_frame_pic = false;
 			g_frame_unseen = !shown;
 			g_core->run();
+			/* Wait for live play. A request during warmup stays latched
+			 * until here, including for a game that starts paused. */
+			multiplayer_poll(true);
 			if (g_core->zn_screen) linked_picture();
 			g_frame_unseen = false;
 			rw_frame_end(g_frame_pic && shown ? frame_px() : NULL, g_frame_w, g_frame_h, g_frame_pitch,
@@ -7034,6 +7064,7 @@ static int run_session(const diatom_session *sn)
 	g_temporary = sn->temporary;
 	if (g_temporary) g_policy.system_dir = g_policy.save_dir = sn->saves;
 	rc = run_session_inner(sn);
+	g_multiplayer_event = NULL;
 	g_policy.system_dir = old_system;
 	g_policy.save_dir = old_save;
 	g_temporary = g_radio = g_radio_lost = false;

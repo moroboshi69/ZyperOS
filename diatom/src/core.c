@@ -206,6 +206,13 @@ static bool bind_core(diatom_core *c)
 			memcpy(&c->zn_radio_alive, &alive, sizeof alive);
 		}
 	}
+	/* Only the two ordinary, shipped cores implement this optional
+	 * notification. The dedicated link adapters use their own protocol. */
+	if (c->shipped && (!strcmp(dbg_base(c->path), "mgba_libretro.so") ||
+	                   !strcmp(dbg_base(c->path), "dsperate_libretro.so"))) {
+		void *p = dlsym(c->handle, "retro_zypernet_multiplayer");
+		if (p) memcpy(&c->multiplayer_started, &p, sizeof p);
+	}
 	/* FreeJ2ME-Plus's, ZyperOS's patch too: all three or none */
 	{
 		void *l = dlsym(c->handle, "retro_freej2me_let_go");

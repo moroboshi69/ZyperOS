@@ -39,6 +39,17 @@ def main():
     if not expected or not ds.is_file() or hashlib.sha256(ds.read_bytes()).hexdigest() != expected[1]:
         sys.exit(f"Build the DS wireless core with mk/build-dsperate-zypernet.sh at {ds}")
     args.extend(["-v", f"{ds}:/cores/dsperate_zypernet_libretro.so:ro"])
+    # Optional real detector coverage alongside the normal stub cases.
+    # Only mount the two named files, never the rest of the vendor tree.
+    if "ZYPERNET_HINT_CORES" in os.environ:
+        folder = Path(os.environ["ZYPERNET_HINT_CORES"]).resolve()
+        for name, script in (("mgba", "build-mgba-bridge.sh"), ("dsperate", "build-dsperate.sh")):
+            library = folder / f"{name}_libretro.so"
+            expected = re.search(r"^SHA=([0-9a-f]{64})\b", (ROOT / "mk" / script).read_text(), re.M)
+            if not expected or not library.is_file() or hashlib.sha256(library.read_bytes()).hexdigest() != expected[1]:
+                sys.exit(f"Need {library} from mk/{script} for the live multiplayer hint tests")
+            args.extend(["-v", f"{library}:/ordinary/{library.name}:ro"])
+        args.extend(["-e", "ZN_SIGNAL_CORES=/ordinary"])
     result = subprocess.run(args + ["--entrypoint=/bin/sh", image, "-ec", """
         make -f mk/checks/check-zypernet.mk --eval='FORCE:' ZN_OUT=/tmp check-zypernet zypernet-lab
         python3 tools/zypernet/roms.py /tmp/roms

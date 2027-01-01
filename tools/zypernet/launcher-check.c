@@ -2,6 +2,7 @@
 /* Two real launcher sessions and brokers, using loopback and a scratch
  * library. Verify the handoff to Diatom without opening a display. */
 #include "multiplayer.h"
+#include "zypernet/hint.h"
 #include "design.h"
 
 #include <arpa/inet.h>
@@ -359,6 +360,45 @@ static void phone_lobby(void)
 	}
 }
 
+static void hints(void)
+{
+	const char *yes[] = { "2", "4", "16", "1-2", "1 – 4", "2+", "2-4", " 2 " };
+	const char *no[] = { NULL, "", "0", "1", "1+", "1-1", "4-2", "3-4", "1-17", "02", "2p", "12xyz", "-", "2 online" };
+	for (size_t i = 0; i < sizeof yes / sizeof *yes; i++) CHECK(mp_two_players(yes[i]));
+	for (size_t i = 0; i < sizeof no / sizeof *no; i++) CHECK(!mp_two_players(no[i]));
+	mp_hint h = { .armed = true };
+	CHECK(!mp_hint_due(&h, false, true, false, false)); /* a refused load */
+	CHECK(!mp_hint_due(&h, true, false, false, false)); /* core capacity alone */
+	CHECK(!mp_hint_due(&h, true, true, false, true));   /* behind an alert */
+	CHECK(mp_hint_due(&h, true, false, false, false));  /* event kept */
+	CHECK(!mp_hint_due(&h, true, true, false, false));  /* only once */
+	CHECK(!mp_hint_take_focus(&h, 100));                /* not yet on screen */
+	mp_hint_submit(&h, true);
+	CHECK(!mp_hint_ack(&h, false, 100)); /* rejected image */
+	CHECK(!mp_hint_take_focus(&h, 200));
+	mp_hint_submit(&h, true);
+	mp_hint_submit(&h, false); /* a hotkey overtook the hint */
+	CHECK(!mp_hint_ack(&h, true, 200) && !mp_hint_ack(&h, true, 300));
+	CHECK(!mp_hint_take_focus(&h, 300));
+	mp_hint_submit(&h, true);
+	CHECK(mp_hint_ack(&h, true, 400));
+	mp_hint_submit(&h, false); /* a clear replaces the visible hint */
+	CHECK(!mp_hint_take_focus(&h, 450));
+	mp_hint_submit(&h, true);
+	CHECK(!mp_hint_ack(&h, true, 500)); /* clear arrived first */
+	CHECK(mp_hint_ack(&h, true, UINT32_MAX - 400));
+	CHECK(!mp_hint_ack(&h, true, 600));
+	CHECK(mp_hint_take_focus(&h, h.shown + MP_HINT_MS - 1));
+	CHECK(!mp_hint_take_focus(&h, h.shown + MP_HINT_MS - 1));
+	h.visible = true;
+	CHECK(!mp_hint_take_focus(&h, h.shown + MP_HINT_MS));
+	h = (mp_hint){ .armed = true, .known = true };
+	CHECK(!mp_hint_due(&h, true, false, true, false)); /* already playing */
+	CHECK(!mp_hint_due(&h, true, false, false, false));
+	h = (mp_hint){ .armed = true, .known = true };
+	CHECK(mp_hint_due(&h, true, false, false, false)); /* library only */
+}
+
 int main(int argc, char **argv)
 {
 	if (argc > 1 && (!strcmp(argv[1], "--host") || !strcmp(argv[1], "--join") || !strcmp(argv[1], "--phone"))) return broker(argc, argv);
@@ -366,6 +406,7 @@ int main(int argc, char **argv)
 	CHECK(argc == 2 && realpath(argv[0], self) && realpath(argv[1], path));
 	CHECK(!setenv("ZN_TEST_EXECUTABLE", path, 1) && mkdtemp(root));
 	CHECK(!atexit(cleanup));
+	hints();
 	phone_lobby();
 	snprintf(cores, sizeof cores, "%s/cores", root);
 	snprintf(helper, sizeof helper, "%s/zypernet", root);

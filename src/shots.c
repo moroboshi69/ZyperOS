@@ -3435,8 +3435,8 @@ static void shot_compose_once(app *a)
 			shot_notice_head = T(S_PLAYER2_SAME);
 			snprintf(pbody, sizeof pbody, "%s", T(S_MENU_OFF_TITLE));
 		} else if (!strcmp(shot_popup, "player2_hint")) {
-			/* ...and a game for two as it starts (player2_hint) */
-			shot_notice_head = T(S_PLAYER2_ROW);
+			/* A known two-player game or a live multiplayer signal. */
+			shot_notice_head = T(S_MULTIPLAYER_ROW);
 			snprintf(pbody, sizeof pbody, "%s", T(S_PLAYER2_HINT));
 			shot_notice_key = "MENU";
 		} else if (!strcmp(shot_popup, "player2_waiting") || !strcmp(shot_popup, "player2_cable")) {
