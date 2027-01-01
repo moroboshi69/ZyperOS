@@ -4859,8 +4859,8 @@ waits for a power that never comes. Where that cable is what the player
 chose, or the only way left (Receive and Send To with no Wi-Fi, 11.101;
 Multiplayer's USB Cable between two handhelds, 11.43; the Link Cable with no
 Wi-Fi, 11.72), one question comes first, in 11.3's form
-(`dev_usb_cable_ask`): heading **Turn SSH Off**, "SSH over USB uses the
-cable. Turn it off to continue?", **Cancel** on the left with B's glyph, and
+(`dev_usb_cable_ask`): heading **Turn SSH Off**, "SSH uses the USB
+port. Turn it off to continue?", **Cancel** on the left with B's glyph, and
 **Turn Off** on the right with the cursor on it, as nothing is lost. A turns
 the switch off as Quick Settings' tile does, and the page is up at once and
 goes on by itself when the port is a host again, with no time of its own.
