@@ -1,11 +1,11 @@
 # The R36Max
 
 Working page for the R36Max port (ZyperOS Board item
-[#230](https://zyperos.com/board/230)). The profile, overlays' sources,
-boot mapping, installer rows and check rows are in the tree, with the three
-overlay binaries built from the stock trees; nothing here has run on a unit.
-The PR (tarikbc/ZyperOS#1359) waits on 1.1.3 and on a first start on a real
-unit.
+[#230](https://zyperos.com/board/230)). The port is in main
+([#1359](https://github.com/tarikbc/ZyperOS/pull/1359)) and comes with 1.1.3:
+the profile, overlays' sources, boot mapping, installer rows and check rows,
+with the three overlay binaries built from the stock trees. Nobody has
+started ZyperOS on a unit yet, so nothing here is proven on one.
 
 ## What it is
 
@@ -115,8 +115,10 @@ with one overlay per type:
    both speaker and headphones), sticks, card in TF2, Wi-Fi adapter, LEDs,
    battery percentage and charge cutoff. The maintainer looks for an owner
    of a unit (Board item 230).
-2. The page's translations and OG cards once its text is settled, and the
-   README row once the page works (no README row while it is a work page).
+2. Once a unit has started it: the `work:` line out of its page
+   (`site/handhelds/r36max.html`), its line in `config/feature-gaps`, and its
+   name in the README's table and on the home page. `make check-port-complete`
+   keeps it out of both while the page has that line.
 
 ## The drawing
 
