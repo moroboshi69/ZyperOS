@@ -3,8 +3,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { env } from "cloudflare:workers";
 import { wipe, call, signedIn, person, request } from "./helpers.js";
-import { makeRoles, syncRole, deliverShouts, queueShout, seasonRoles, countCutShouts } from "../src/discord.js";
-import { award, endSeason } from "../src/bones.js";
+import { makeRoles, syncRole, deliverShouts, dailyPost, queueShout, seasonRoles, countCutShouts } from "../src/discord.js";
+import { award, endSeason, checkRank, takeBack } from "../src/bones.js";
 
 const E = () => ({ ...env, DISCORD_GUILD_ID: "G", DISCORD_GENERAL_ID: "GEN", DISCORD_TOKEN: "b", ORIGIN: "https://zyperos.com" });
 let calls, memberRoles, made;
@@ -77,18 +77,84 @@ describe("shout-outs", () => {
   it("go to #general with an @mention of that person only", async () => {
     const p = await withDiscord("joshua", "D1");
     await queueShout(E(), null, p, "rank", "Tracker", "is a **Tracker** now!");
-    await deliverShouts(E());
+    await dailyPost(E());
     expect(posts()).toEqual([{ content: "<@D1> is a **Tracker** now!", allowed_mentions: { users: ["D1"] }, flags: 4 }]);
-    await deliverShouts(E());
+    await dailyPost(E());
     expect(posts().length).toBe(1);
   });
-  it("one a day for one person; the next waits", async () => {
-    const p = await withDiscord("joshua", "D1");
-    await queueShout(E(), null, p, "rank", "Tracker", "is a **Tracker** now!");
-    await queueShout(E(), null, p, "toy", "duck", "found a secret toy!");
-    await deliverShouts(E());
-    expect(posts().length).toBe(1);
-    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM shouts WHERE sent_at IS NULL").first()).n).toBe(1);
+  it("all people's are one post a day, and what comes after it waits for the next day", async () => {
+    const DAY = 86400000, t = Date.now(), a = await withDiscord("joshua", "D1"), b = await person("kai");
+    await queueShout(E(), null, a, "rank", "Tracker", "is a **Tracker** now!");
+    await queueShout(E(), null, b, "shipped", "req:1", "'s idea **Rewind** shipped! 40 bones and the Frisbee.");
+    await queueShout(E(), null, a, "toy", "duck", "found a secret toy!");
+    await dailyPost(E(), t);
+    const first = "**News from the Pack**\n- <@D1> is a **Tracker** now!\n- **kai**'s idea **Rewind** shipped! 40 bones and the Frisbee.\n- <@D1> found a secret toy!";
+    expect(posts()).toEqual([{ content: first, allowed_mentions: { users: ["D1"] }, flags: 4 }]);
+    await queueShout(E(), null, b, "rank", "Tracker", "is a **Tracker** now!");
+    await dailyPost(E(), t);
+    expect(posts()).toHaveLength(1);
+    await dailyPost(E(), t + DAY);
+    expect(posts().map(p => p.content)).toEqual([first, "**kai** is a **Tracker** now!"]);
+    await dailyPost(E(), t + 2 * DAY);
+    expect(posts()).toHaveLength(2);
+  });
+  it("what has no room in the day's post is in the next one, each once", async () => {
+    for (let i = 0; i < 50; i++) await queueShout(E(), null, await withDiscord("p" + i, "D" + i), "rank", "Tracker", "is a **Tracker** now, after a long and very good season of help!");
+    for (let d = 0; d < 6; d++) await dailyPost(E(), Date.now() + d * 86400000);
+    expect(posts().length).toBeLessThan(6);
+    for (const p of posts()) expect(p.content.length).toBeLessThanOrEqual(2000);
+    expect(posts().flatMap(p => p.content.match(/<@D\d+>/g))).toHaveLength(50);
+    expect(new Set(posts().flatMap(p => p.content.match(/<@D\d+>/g))).size).toBe(50);
+  });
+  it("one that Discord refused is made again the next day, with one post, and without who said no meanwhile", async () => {
+    const a = await withDiscord("joshua", "D1"), b = await withDiscord("quiet", "D2"), t = Date.now(), DAY = 86400000, ok = globalThis.fetch.getMockImplementation();
+    await queueShout(E(), null, a, "rank", "Tracker", "is a **Tracker** now!");
+    await queueShout(E(), null, b, "rank", "Tracker", "is a **Tracker** now!");
+    globalThis.fetch.mockImplementation(async () => new Response("", { status: 500 }));
+    await dailyPost(E(), t);
+    globalThis.fetch.mockImplementation(ok); calls = [];
+    await env.DB.prepare("UPDATE people SET shoutouts = 0 WHERE id = ?").bind(b).run();
+    await queueShout(E(), null, a, "toy", "duck", "found a secret toy!");
+    await dailyPost(E(), t + DAY);
+    expect(posts().map(x => x.content)).toEqual(["**News from the Pack**\n- <@D1> is a **Tracker** now!\n- <@D1> found a secret toy!"]);
+    await dailyPost(E(), t + 2 * DAY);
+    expect(posts()).toHaveLength(1);
+  });
+  it("a rank that is lost while the day's post was refused is not in the next one", async () => {
+    const a = await withDiscord("joshua", "D1"), t = Date.now(), DAY = 86400000, ok = globalThis.fetch.getMockImplementation();
+    await env.DB.prepare("INSERT INTO bones (person_id, amount, kind, ref, status, created_at) VALUES (?, 700, 'bug_fixed', 'req:1', 'ok', 1)").bind(a).run();
+    await checkRank(E(), null, a);
+    await queueShout(E(), null, a, "toy", "duck", "found a secret toy!");
+    globalThis.fetch.mockImplementation(async () => new Response("", { status: 500 }));
+    await dailyPost(E(), t);
+    globalThis.fetch.mockImplementation(ok); calls = [];
+    await takeBack(E(), (await env.DB.prepare("SELECT id FROM bones").first()).id, "a mistake");
+    await dailyPost(E(), t + DAY);
+    expect(posts().map(x => x.content)).toEqual(["<@D1> found a secret toy!"]);
+  });
+  it("a release's post that a maintainer sends again takes no day's post with it", async () => {
+    const a = await withDiscord("quiet", "D1"), [m] = await signedIn("tarik", { github: "tarikbc", maint: true }), ok = globalThis.fetch.getMockImplementation();
+    await queueShout(E(), null, a, "toy", "duck", "found a secret toy!");
+    globalThis.fetch.mockImplementation(async () => new Response("", { status: 500 }));
+    await dailyPost(E());
+    globalThis.fetch.mockImplementation(ok); calls = [];
+    await env.DB.prepare("UPDATE people SET shoutouts = 0 WHERE id = ?").bind(a).run();
+    await queueShout(E(), null, null, "release", "1.1.3", "**1.1.3 is out!**");
+    const id = (await env.DB.prepare("UPDATE shouts SET sent_at = -5 WHERE kind = 'release' RETURNING id").first()).id;
+    await call("/board/discord/shout", { method: "POST", cookie: m, envOver: E(), form: { id: String(id), do: "again" } });
+    expect(posts().map(x => x.content)).toEqual(["**1.1.3 is out!**"]);
+  });
+  it("one that a maintainer posts again names nobody who said no meanwhile", async () => {
+    const a = await withDiscord("joshua", "D1"), b = await withDiscord("quiet", "D2"), [m] = await signedIn("tarik", { github: "tarikbc", maint: true }), ok = globalThis.fetch.getMockImplementation();
+    for (const p of [a, b]) await queueShout(E(), null, p, "rank", "Tracker", "is a **Tracker** now!");
+    globalThis.fetch.mockImplementation(async () => { throw new Error("no answer"); });
+    await dailyPost(E());
+    globalThis.fetch.mockImplementation(ok); calls = [];
+    await env.DB.prepare("UPDATE shouts SET sent_at = -5 WHERE kind = 'day'").run();
+    await env.DB.prepare("UPDATE people SET blocked = 1 WHERE id = ?").bind(b).run();
+    const id = (await env.DB.prepare("SELECT id FROM shouts WHERE kind = 'day'").first()).id;
+    await call("/board/discord/shout", { method: "POST", cookie: m, envOver: E(), form: { id: String(id), do: "again" } });
+    expect(posts().map(x => x.content)).toEqual(["<@D1> is a **Tracker** now!"]);
   });
   it("never for someone who turned them off or is blocked", async () => {
     const a = await withDiscord("quiet", "D2"), b = await withDiscord("spam", "D3");
@@ -96,51 +162,53 @@ describe("shout-outs", () => {
     await env.DB.prepare("UPDATE people SET blocked = 1 WHERE id = ?").bind(b).run();
     await queueShout(E(), null, a, "rank", "Tracker", "is a **Tracker** now!");
     await queueShout(E(), null, b, "rank", "Tracker", "is a **Tracker** now!");
-    await deliverShouts(E());
+    await dailyPost(E());
     expect(posts()).toEqual([]);
   });
-  it("one that was cut short is never posted again by itself: a maintainer says if it is there, and the person's next ones go on after a day", async () => {
-    const p = await withDiscord("joshua", "D1"), [m] = await signedIn("tarik", { github: "tarikbc", maint: true }), HOUR = 3600000;
-    const cut = async () => (await env.DB.prepare("SELECT value FROM settings WHERE key = 'shouts_cut'").first() || {}).value || null, at = t => env.DB.prepare("UPDATE shouts SET sent_at = ? WHERE kind = 'rank'").bind(t).run();
+  it("one that was cut short is never posted again by itself: a maintainer says if it is there, and the next day's goes on", async () => {
+    const p = await withDiscord("joshua", "D1"), [m] = await signedIn("tarik", { github: "tarikbc", maint: true }), HOUR = 3600000, t0 = Date.now();
+    const cut = async () => (await env.DB.prepare("SELECT value FROM settings WHERE key = 'shouts_cut'").first() || {}).value || null, at = t => env.DB.prepare("UPDATE shouts SET sent_at = ? WHERE kind = 'day'").bind(t).run();
     await queueShout(E(), null, p, "rank", "Tracker", "is a **Tracker** now!");
+    await env.DB.batch([env.DB.prepare("INSERT INTO shouts (person_id, kind, ref, text, created_at) VALUES (NULL, 'day', '2026-01-01', '<@D1> is a **Tracker** now!', 1)"), env.DB.prepare("UPDATE shouts SET sent_at = 1 WHERE kind = 'rank'")]);
     // It may still be on its way: nobody is asked yet
     await at(-Date.now()); await countCutShouts(E());
     expect(await cut()).toBe(null);
-    await at(-(Date.now() - HOUR)); await deliverShouts(E()); await countCutShouts(E());
+    await at(-(Date.now() - HOUR)); await dailyPost(E()); await countCutShouts(E());
     expect([posts().length, await cut()]).toEqual([0, "1"]);
-    let t = await (await call("/board/discord", { cookie: m, envOver: E() })).text();
+    const t = await (await call("/board/discord", { cookie: m, envOver: E() })).text();
     expect(t).toContain("Is this in #general?");
     const { controlRoomData } = await import("../src/control-room.js"), { words } = await import("../src/pages/control-room.js");
     const st = words(await controlRoomData(env, null)).stations.find(s => s.id === "release");
     expect(st).toMatchObject({ lamp: "warn", for_you: 1 });
     expect(st.says).toContain("Posts to #general that may not have arrived: 1.");
-    // A day for the person's next one, not for ever, with an unknown time too
+    // The next day's does not wait for the answer
     await queueShout(E(), null, p, "toy", "duck", "found a secret toy!");
-    await deliverShouts(E()); expect(posts()).toHaveLength(0);
-    await at(-(Date.now() - 25 * HOUR)); await deliverShouts(E()); expect(posts()).toHaveLength(1);
-    await env.DB.prepare("UPDATE shouts SET sent_at = 1 WHERE kind = 'toy'").run();
-    const id = (await env.DB.prepare("SELECT id FROM shouts WHERE kind = 'rank'").first()).id, say = (what, cookie = m) => call("/board/discord/shout", { method: "POST", cookie, envOver: E(), form: { id: String(id), do: what } });
+    await dailyPost(E(), t0); expect(posts()).toHaveLength(1);
+    const id = (await env.DB.prepare("SELECT id FROM shouts WHERE ref = '2026-01-01'").first()).id, say = (what, cookie = m) => call("/board/discord/shout", { method: "POST", cookie, envOver: E(), form: { id: String(id), do: what } });
     const [other] = await signedIn("other");
     expect((await say("again", other)).status).toBe(404);
     expect(posts()).toHaveLength(1);
-    await say("again");
-    expect(posts()).toHaveLength(2);
-    // Answered twice posts once
-    await say("again");
-    expect([posts().length, await cut()]).toEqual([2, null]);
-    await at(0); await say("there");
+    // Answered twice, and this day has its post: it is in the next day's, once
+    await say("again"); await say("again"); await countCutShouts(E());
+    expect([posts().length, await cut()]).toEqual([1, null]);
+    await dailyPost(E(), t0 + 24 * HOUR); await dailyPost(E(), t0 + 48 * HOUR);
+    expect(posts().map(x => x.content)).toEqual(["<@D1> found a secret toy!", "<@D1> is a **Tracker** now!"]);
+    await env.DB.prepare("UPDATE shouts SET sent_at = 0 WHERE kind = 'day' AND text LIKE '%Tracker%'").run(); await countCutShouts(E());
+    expect(await cut()).toBe("1");
+    const last = (await env.DB.prepare("SELECT id FROM shouts WHERE sent_at = 0").first()).id;
+    await call("/board/discord/shout", { method: "POST", cookie: m, envOver: E(), form: { id: String(last), do: "there" } });
     expect([posts().length, await cut()]).toEqual([2, null]);
   });
   it("someone with no Discord is named in bold, with no ping", async () => {
     const p = await person("kai");
     await queueShout(E(), null, p, "shipped", "req:1", "'s idea **Rewind** shipped in 1.1.3!");
-    await deliverShouts(E());
+    await dailyPost(E());
     expect(posts()).toEqual([{ content: "**kai**'s idea **Rewind** shipped in 1.1.3!", allowed_mentions: { users: [] }, flags: 4 }]);
   });
   it("a name that tries to ping everyone pings nobody", async () => {
     const p = await person("@everyone");
     await queueShout(E(), null, p, "rank", "Tracker", "is a **Tracker** now!");
-    await deliverShouts(E());
+    await dailyPost(E());
     expect(posts()[0].allowed_mentions).toEqual({ users: [] });
     expect(posts()[0].content).not.toContain("@everyone");
   });
@@ -154,7 +222,7 @@ describe("the release", () => {
     await endSeason(E(), null, "1.1.3");
     await deliverShouts(E());
     const thanks = posts().find(x => x.content.startsWith("**1.1.3 is out!**"));
-    expect(thanks.content).toContain("<@DA>, <@DB>, <@DC> and <@DD>");
+    expect(thanks.content).toBe("**1.1.3 is out!** https://zyperos.com/board/v/1.1.3\nThanks to the 4 people who helped this season. The Gold Ball goes to <@DA>, <@DB> and <@DC>. Thanks also to <@DD>.\nThe next season starts now.");
     expect(thanks.allowed_mentions.users).toEqual(["DA", "DB", "DC", "DD"]);
     expect(memberRoles.DA).toContain("R4");
     expect(memberRoles.DD || []).not.toContain("R4");
@@ -186,8 +254,8 @@ describe("a maintainer's own items", () => {
   const ship = async (person_id, o = {}) => {
     const { onShipped } = await import("../src/bones.js");
     const id = await request({ kind: "idea", title: "Rich text", status: "released", person_id, ...o });
-    await onShipped(E(), null, id, "1.1.3");
-    await deliverShouts(E());
+    await onShipped(E(), null, id, null);
+    await dailyPost(E());
     return id;
   };
   const paid = async p => (await env.DB.prepare("SELECT kind, amount, status FROM bones WHERE person_id = ?").bind(p).all()).results;
@@ -202,9 +270,11 @@ describe("a maintainer's own items", () => {
   });
   it("a player's and a developer's get their post as before", async () => {
     await ship(await withDiscord("joshua", "D1"));
+    expect(posts().map(x => x.content)).toEqual(["<@D1>'s idea **Rich text** shipped! 40 bones and the Frisbee."]);
     const [, dev] = await signedIn("dev", { github: "dev" });
     await ship(dev);
-    expect(posts().map(x => x.content)).toEqual(["<@D1>'s idea **Rich text** shipped in 1.1.3! 40 bones and the Frisbee.", "**dev**'s idea **Rich text** shipped in 1.1.3! 40 bones and the Frisbee."]);
+    await dailyPost(E(), Date.now() + 86400000);
+    expect(posts().at(-1).content).toBe("**dev**'s idea **Rich text** shipped! 40 bones and the Frisbee.");
   });
   it("one that a maintainer posted for somebody else is that person's, with their post", async () => {
     const m = await maint("DM"), did = "222222222222222222";
@@ -212,15 +282,15 @@ describe("a maintainer's own items", () => {
     const { runCall } = await import("../src/mcp/writes.js"), { onShipped } = await import("../src/bones.js");
     const r = await runCall(E(), { waitUntil() {} }, { id: m, name: "tarik", roles: new Set(["maint"]) }, "Claude", "post",
       { kind: "idea", title: "Rich text", body: "", for: { provider: "discord", id: did, name: "vibeveloper", url: "https://discord.com/x" } });
-    await onShipped(E(), null, Number(r.url.split("/").pop()), "1.1.3");
-    await deliverShouts(E());
-    expect(posts().map(x => x.content)).toEqual([`<@${did}>'s idea **Rich text** shipped in 1.1.3! 40 bones and the Frisbee.`]);
+    await onShipped(E(), null, Number(r.url.split("/").pop()), null);
+    await dailyPost(E());
+    expect(posts().map(x => x.content)).toEqual([`<@${did}>'s idea **Rich text** shipped! 40 bones and the Frisbee.`]);
   });
   it("a new rank or a secret toy of a maintainer gets none either", async () => {
     const p = await maint("DM");
     await queueShout(E(), null, p, "rank", "Tracker", "is a **Tracker** now!");
     await queueShout(E(), null, p, "toy", "duck", "found a secret toy: **the Squeaky Duck**!");
-    await deliverShouts(E());
+    await dailyPost(E());
     expect(posts()).toEqual([]);
   });
 });
@@ -230,8 +300,8 @@ describe("people's words in Zyper's posts", () => {
     const { onShipped } = await import("../src/bones.js");
     const p = await withDiscord("joshua", "D1");
     const id = (await env.DB.prepare("INSERT INTO requests (kind, title, status, person_id, created_at, updated_at) VALUES ('idea', '**Free** https://evil.example @here', 'released', ?, 1, 1) RETURNING id").bind(p).first()).id;
-    await onShipped(E(), null, id, "1.1.3");
-    await deliverShouts(E());
+    await onShipped(E(), null, id, null);
+    await dailyPost(E());
     const s = posts()[0];
     expect(s.content).not.toContain("https://evil");
     expect(s.content).not.toContain("@here");

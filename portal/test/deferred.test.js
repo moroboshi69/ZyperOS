@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { env } from "cloudflare:workers";
 import { wipe, call, person, signedIn, request } from "./helpers.js";
 import { mergePeople } from "../src/auth/oauth.js";
-import { queueShout, deliverShouts } from "../src/discord.js";
+import { queueShout, dailyPost } from "../src/discord.js";
 
 beforeEach(wipe);
 afterEach(() => vi.restoreAllMocks());
@@ -61,9 +61,9 @@ describe("Discord calls", () => {
     const E = { ...env, DISCORD_GUILD_ID: "G", DISCORD_GENERAL_ID: "GEN", DISCORD_TOKEN: "b", DISCORD_TIMEOUT_MS: "100" };
     await queueShout(E, null, p, "rank", "Tracker", "is a **Tracker** now!");
     const t = Date.now();
-    await deliverShouts(E);
+    await dailyPost(E);
     expect(Date.now() - t).toBeLessThan(3000);
-    expect((await one("SELECT sent_at FROM shouts")).sent_at).toBeLessThan(-1);
+    expect((await one("SELECT sent_at FROM shouts WHERE kind = 'day'")).sent_at).toBeLessThan(-1);
   });
 });
 

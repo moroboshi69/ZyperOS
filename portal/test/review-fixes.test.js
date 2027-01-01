@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { wipe, call, signedIn, person } from "./helpers.js";
 import { createRun } from "../src/runs.js";
 import { award } from "../src/bones.js";
-import { queueShout, deliverShouts } from "../src/discord.js";
+import { queueShout, dailyPost } from "../src/discord.js";
 import { applyD1Migrations } from "cloudflare:test";
 
 const V = "1.1.3-rc.1";
@@ -84,7 +84,7 @@ describe("shout-outs", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init = {}) => { if ((init.method || "GET") === "POST") { posted++; await new Promise(r => setTimeout(r, 5)); } return Response.json({ id: "x" }); });
     const p = await person("joshua");
     await queueShout(E(), null, p, "rank", "Tracker", "is a **Tracker** now!");
-    await Promise.all([deliverShouts(E()), deliverShouts(E())]);
+    await Promise.all([dailyPost(E()), dailyPost(E())]);
     expect(posted).toBe(1);
   });
   it("a young account's shout-out waits until it is seasoned", async () => {
@@ -92,7 +92,7 @@ describe("shout-outs", () => {
     const y = await person("young", { young: true });
     await env.DB.prepare("UPDATE people SET seasoned_at = ? WHERE id = ?").bind(Date.now() + 86400000, y).run();
     await queueShout(E(), null, y, "toy", "tag", "got the **Collar Tag**!");
-    await deliverShouts(E());
+    await dailyPost(E());
     expect((await one("SELECT sent_at FROM shouts")).sent_at).toBe(null);
   });
 });

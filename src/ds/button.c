@@ -50,9 +50,14 @@ ds_key ds_key_of(const char *name)
 	int i;
 
 	if (!name) name = "";
-	/* The d-pad's two hints are the d-pad, on every handheld */
+	/* The d-pad's hints are the d-pad, on every handheld: a pair of its
+	 * directions, or one alone */
 	if (!strcmp(name, "< >")) return (ds_key){ DS_KEY_DPAD_LR, DS_KEY_MARK_NONE, name };
 	if (!strcmp(name, "^ v")) return (ds_key){ DS_KEY_DPAD_UD, DS_KEY_MARK_NONE, name };
+	if (!strcmp(name, "^")) return (ds_key){ DS_KEY_DPAD_U, DS_KEY_MARK_NONE, name };
+	if (!strcmp(name, "v")) return (ds_key){ DS_KEY_DPAD_D, DS_KEY_MARK_NONE, name };
+	if (!strcmp(name, "<")) return (ds_key){ DS_KEY_DPAD_L, DS_KEY_MARK_NONE, name };
+	if (!strcmp(name, ">")) return (ds_key){ DS_KEY_DPAD_R, DS_KEY_MARK_NONE, name };
 	if (!strcmp(name, "DPAD")) return (ds_key){ DS_KEY_DPAD, DS_KEY_MARK_NONE, name };
 	if (!strcmp(name, "VOL")) return (ds_key){ DS_KEY_ROCKER, DS_KEY_MARK_NONE, name };
 	id = ds_key_id(name);

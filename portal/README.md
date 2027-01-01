@@ -736,9 +736,16 @@ moves many items and each asks GitHub, so the work is not done in the webhook's 
    README's numbers, which can take 33, wait meanwhile, and the 09:00 UTC tick, which has
    the daily jobs, does no part. So 49 items are 7 ticks, a little under 2 hours. An rc's
    test run is made first, before any item moves: testers wait for it.
-3. When no item is left, a final's next tick **closes** the season.
+3. When no item is left, a final's next tick **closes** the season, with **one post** in
+   #general: the version's page, and everyone who helped, each once. What an item, a rank or
+   a toy would say there is in it, also what waited since before the release. What may not be
+   said yet, a rank on hold (`shouts.not_before`) or a young account's line, is in a later
+   day's post (`foldShouts` in `src/discord.js`). What the release gave a person (bones, toys,
+   rank) is one line on their bell, and is in their message about the release when they have
+   one.
 4. Then each person who follows some of the items hears of the release **once**, with
-   all of them in one Discord message or email. On the bell each item has its line at once.
+   all of them in one Discord message or email. On the bell the release is one line, with
+   its items under it.
 
 A release has a pull request when its tag has the merge, or the pull request's own last
 commit as GitHub kept it at the merge (`has` in `src/github.js`): a release candidate's tag
@@ -783,15 +790,23 @@ This moves no item back: one that is Released already stays so, and a season tha
 stays ended. The same version published again after that begins anew; with its row still
 there, it changes nothing. Then let the parts go on.
 
+**The day's post.** Outside a release, all that people reached (a rank, a special toy, an
+idea of the site that shipped) is one post in #general, by the 09:00 UTC tick, and none
+on a day with nothing to tell. It has 40 lines and 1,800 characters at most, the oldest
+first; the rest is in the next day's. `/board/discord` says how many lines wait. It waits
+while a final release's items move. One that Discord refused is made again the next day, so
+nobody is named who said no meanwhile (`dailyPost` in `src/discord.js`).
+
 **A maintainer's own item** gets no post on Discord: not when it ships, and not for the
 rank or the toy it brings. Its bones count, and who follows it hears of it as before. An
 item that a maintainer posted for somebody else is that person's, with their posts
-(`deliverShouts` in `src/discord.js`).
+(`dailyPost` in `src/discord.js`).
 
 **A post to #general** that was cut short, or that Discord gave no answer for, may be
 there or not, and Discord does not say it later. It is never posted again by itself: after
 10 minutes the Release station is amber and says so, and a maintainer answers on
-`/board/discord` ("It is there", or "Post it"). `shouts.sent_at` keeps the state
+`/board/discord` ("It is there", or "Post it": what a day's post told then goes into the
+next one, when this day has one). `shouts.sent_at` keeps the state
 (`src/discord.js`).
 
 ## A pull request's events
@@ -929,6 +944,8 @@ picked, in the server's words.
 
 `/board/r` opens the form filled in (`shortReport` in `src/pages/new.js`). Each value is
 checked, and anything else is left out. Nothing is sent until the person presses Send.
+A handheld with no row in `site/devices.json` goes by the one whose card it runs
+(`config/handhelds`, "r36max r36s"), and `b` picks its board there.
 
 | Key | What |
 |---|---|
