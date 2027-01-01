@@ -3018,9 +3018,9 @@ static void guest_ports(void)
 
 static void usb2_emit(void);
 
-/* The linked core's primary audio always stays on the handheld. Average
- * adjacent samples from its second board, 65536 to 32768 Hz, retaining
- * one unmatched stereo frame between callbacks. */
+/* The linked core's primary audio always stays on the handheld. For the
+ * second board, average each pair of stereo frames from the 65536 Hz
+ * stream. Keep one unmatched frame between callbacks. */
 static bool second_odd;
 static int16_t second_last[2];
 static void second_audio(const int16_t *p, size_t n)
@@ -6609,7 +6609,7 @@ static int run_session_inner(const diatom_session *sn)
 	 * game resumed at power-on comes before the launcher draws. Capacity 0
 	 * when it will not open, which turns rate control off. */
 	audio_rate = sound_rate(&si, &av);
-	p2_sound_rate(g_core->zn_audio ? 32768 : (unsigned)(audio_rate + 0.5));
+	p2_sound_rate(g_core->zn_audio ? 65536 / 2 : (unsigned)(audio_rate + 0.5));
 	if (audio_rate != av.timing.sample_rate)
 		printf("diatom: Super Game Boy timing: resampling from %.0f Hz, "
 		       "not the %.0f Hz announced\n", audio_rate, av.timing.sample_rate);
