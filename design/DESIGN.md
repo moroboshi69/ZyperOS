@@ -73,7 +73,7 @@ settles something the lab did not ask about, it says so and gives the reason.
 | GKD Pixel 2 panel | 640 x 480 shown, 0.625 px per unit; the panel is 480x640 portrait mounted turned, and the picture is turned onto it (`plat_save_screen`, plastron's SDL patch) |
 | TrimUI Brick | 1024 x 768, 1 px per unit |
 | TrimUI Smart Pro, Smart Pro S | the 1624 x 912 canvas on the 1280 x 720 panel (turned), 0.789 px per unit, its 61.8 mm of glass (its shape alone made 1368 x 768 at 0.9375, every letter 1.18 times the R36S's); no bars |
-| R36S Plus | the 1056 x 1056 canvas on its 720 x 720 panel, 0.682 px per unit, its 71.8 mm of glass; the R36S's image carries it (`config/handhelds`) |
+| R36S Plus, R36 Ultra, R36Max | the 1056 x 1056 canvas on its 720 x 720 panel, 0.682 px per unit, its 71.8 mm of glass; the R36S's image carries it (`config/handhelds`) |
 | TrimUI Brick Pro | the 1184 x 888 canvas on its 1024 x 768 panel, 0.865 px per unit, its 60.2 mm of glass; the Brick's image carries it |
 | Grid | 8 units, which is exactly 5 panel pixels; 4 units for fine steps |
 | Screen inset | 24 units from every edge for text and marks |
@@ -2248,7 +2248,9 @@ a hint cut or split, centered under a panel's tiles or spread across a
 screen's foot (Now Playing's grows upward from its line). The d-pad's
 Left/Right ("< >", `KEYHINT_LEFT_RIGHT`) is the d-pad itself, the tutorial's
 cross a quarter larger than a face's glyph, its left and right arms a step
-darker with their arrows (since 1.0.6; a pill with the signs before). Words are res/strings' keyhint.*
+darker with their arrows (since 1.0.6; a pill with the signs before). A hint
+for one direction ("^", "v", "<", ">": Subtitles and Episodes on a video) is
+the same cross with that arm alone, never the sign as a letter on a face. Words are res/strings' keyhint.*
 or a screen's own. **Every hint's word starts with a capital**, everywhere:
 "Close", "Stop", "Turn On", "Skip", Title Case in English and a capital
 first in every language that has capitals (2026-11-28, after a lowercase
@@ -2614,10 +2616,19 @@ and the motor tapped only as the boost opened.)*
   that file's gain on to MP4 ten times a second, so the song follows each
   cell as it does over a Diatom game (`check-pico8-mp4`). Where the game and
   MP4 share one output (src/mixbus.c), neither boosts itself: each says its
-  gain, and the gain, the compressor and the limiter run once, over the sum of
-  the two, so a loud game under a loud song keeps to the same ceiling. A song
+  gain, and the output runs the gain, the compressor and the limiter on each
+  by itself, as if it played alone. The game's level comes after that: under a
+  song, Game Volume at N is N/20 of the game as it is alone at the same boost,
+  in a loud part of the song and in a quiet one. Then the two are added, and a
+  limiter with no boost holds the sum under the same ceiling. Two loud ones
+  give way by what they have no room for, both alike: on the Pixel 2's speaker
+  at most 1.6 dB at level 5, 2.9 at 10 and 5.1 at 20. A song
   or a game alone is what it was, sample for sample; the menu music and the
-  interface's sounds are not in that sum (`check-pcmmix`). *(2026-11-20, on
+  interface's sounds have no boost (`check-pcmmix`). *(Until 2027-01-01 the
+  boost was on the sum of the two. It works by how loud a sound is, so in a
+  quiet part of a song it lifted a lowered game back to the ceiling: at +18 dB
+  the game at level 5 was 4 dB under the one at 20, where its share is 12 dB,
+  and the song fell by up to 17 dB.)* *(2026-11-20, on
   1.1.0-rc.8: the boost did not work over PICO-8, and no buzz came on
   entering it.)* MP4's lock screen
   fills and empties an open one but never opens one: a held key in a pocket
@@ -2907,7 +2918,7 @@ of each half's word, and a 2-unit **edge** line between them. POWER is a
 a stroke of 6 with round ends, and a stroke down into it.
 
 **By device** (1.0.6, `src/ds/button.h`). A screen names a button by its
-id's name (A, SELECT, L1, F1, the d-pad's "< >" and "^ v"), never by what one
+id's name (A, SELECT, L1, F1, the d-pad's "< >", "^ v" and each arm alone), never by what one
 handheld prints, and the glyph is the one this handheld prints, from its
 profile's table (`dev_button`, src/device/profile.h). A round key with one
 or two letters is a face with them (A; the Pixel 2's SE and ST). A round key with a mark is a face with the mark: the Pixel
@@ -3039,9 +3050,9 @@ reward, which turns the handheld off, leaves it seen; a handheld turned off
 earlier runs it again at the next start. It does not run when the launcher
 starts straight back into a game, and runs at the next start that comes to
 the shelf. src/tour.c is its steps, its key table and Zyper's moves,
-src/tourdraw.c its screens; `make check-tour` holds the steps and
-`check-tour-shots` the drawn screens and the first start, and `--tour STEP
-[MS [DONE]]` draws any frame of it for a shot. *(My picks in the
+src/tourdraw.c its screens; `make check-tour` holds the steps,
+`check-tour-shots` the drawn screens and `check-tour-start` the first start,
+and `--tour STEP [MS [DONE]]` draws any frame of it for a shot. *(My picks in the
 tutorial lab, 2026-11-04: the welcome and finish said by Zyper, Zyper only
 for the reward, and a wrong press tilted, nudged and answered.)*
 
@@ -10763,7 +10774,8 @@ The launcher takes the queue back when the port ends.
 
 **Shared audio.** The default ALSA device for ports and Java Sound uses
 `zymix`. ALSA converts each line to 48 kHz stereo. Each line has its own
-queue. The shared worker applies Game Volume and boosts the mixed sound once.
+queue. The shared worker boosts the game's lines and the music each by itself,
+then applies Game Volume and adds the two (11.6).
 It owns the Bluetooth headset, USB DAC or local output. The playback switch
 acts after the recording tap. The volume cue and screenshot shutter use the
 interface input, so Game Volume does not change them.
@@ -13904,7 +13916,8 @@ a watchdog or a panic, and plastron's crashlog writes a report at the start
 after: zyperos-crash.txt on PX2BOOT, crash-*.txt in the logs File Transfer's
 Download logs packs, and a summary of it in `/run/zyperos-lastboot.txt` and
 PX2BOOT's zyperos-lastboot.txt (key=value: reason, stage, kernel_time, time,
-version, device, last, report, and wifi, below), on
+version, the one that ran, where what was kept says it, device, last, report,
+and wifi, below), on
 the Pixel 2, whose kernel keeps its log across a reset (pstore); the Brick
 and the Smart Pro keep none yet, so there it never shows. The launcher says
 it once (src/lastboot.h):
@@ -13954,6 +13967,12 @@ it once (src/lastboot.h):
   the chip's own reset (`zyreset=chip` on the kernel's line, from the Pixel
   2's RK817), else X, and no time ("L1X"). Its cost: one small
   write at every start, synced in the background.
+- **Another system's record** is no restart of ZyperOS's, and Zyper says
+  nothing of it. The RAM pstore keeps is where other systems for the same chip
+  keep theirs, so one used before, from another card, leaves its own panic
+  there. A report says whose each record is, by what is in it: ZyperOS's,
+  another system's or not known; and a summary is made only of the first and
+  the last.
 - **A reset as a USB Wi-Fi adapter came up** (the Pixel 2, the R36S and the
   G350, whose Wi-Fi is an adapter's). An adapter can pull the handheld's
   supply down as it starts to send, and the power chip then resets the

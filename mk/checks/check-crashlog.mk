@@ -17,4 +17,8 @@ CHECKS += check-crashlog
 #| start (its driver's "on 0x14"): the reset line pulled low, RESET or a dip of the power, is an E,
 #| the chip's own watchdog (0x04) a W, and a start by POWER or a charger neither; that
 #| word is in the kernel's whole log, read once when there is something to report and never at
-#| another start
+#| another start; and whose a record is, with made-up ones of each kind: ZyperOS's only by a line
+#| that only ZyperOS writes, another system's (kept on the card, no summary, no restart of
+#| ZyperOS's), or not known; a packed one (`.enc.z`) unpacked when it is deflate, as pstore writes
+#| it now or in zlib's wrapper, else kept whole in a file beside the report with its type and size;
+#| and the version that ran, from the record or the marker, with the one that starts now said as that

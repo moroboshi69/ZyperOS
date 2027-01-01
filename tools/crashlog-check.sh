@@ -15,7 +15,11 @@
 # is no reset after a clean stop (zyperos.init's shutdown.txt, let go at the
 # start after). A reset as a USB adapter's Wi-Fi came up says so in the
 # summary (wifi=usb). The RK817's reason for a start: E for the reset line
-# (0x14, RESET or a dip of the power), W for the chip's watchdog (0x04). The
+# (0x14, RESET or a dip of the power), W for the chip's watchdog (0x04). A
+# record says whose it is only when something in it proves it: ZyperOS's,
+# another system's (no summary then), or not known; a packed one is unpacked
+# when it is deflate, and else kept whole beside the report; and the version is
+# the one that ran, never the next one's. Every record here is made up. The
 # boot partition is the device's, so not here. Runs with
 # the computer's sh; the device's is busybox 1.37's ash.
 set -u
@@ -41,7 +45,7 @@ run() {
 	# "ask": the RK817's word from the kernel's log, as on a handheld
 	if [ "$on_source" = ask ]; then unset RK817_ON; else export RK817_ON="$on_source"; fi
 	PSTORE=$T/pstore RCU_PANIC=$T/rcu RUN_REPORT=$T/run-report CRASH_DIR=$T/logs CRASH_KEEP=3 \
-		LASTBOOT=$T/lastboot ZYSTART=$T/card/.plastron/starting.txt CMDLINE=$T/cmdline \
+		LASTBOOT=$T/lastboot ZYSTART=$T/card/.plastron/starting.txt CMDLINE=$T/cmdline SYSTEM_FILE=$T/system \
 		ZYSTART_SYNC_PID=$T/sync-pid KMSG=$T/kmsg CRASHLOG_DONE=$T/done sh "$CRASHLOG" > "$T/out" 2>&1
 	# the marker's sync, in crashlog's background, done before the next step
 	if [ -s "$T/sync-pid" ]; then
@@ -50,7 +54,7 @@ run() {
 	fi
 }
 fresh() {
-	rm -rf "$T/pstore" "$T/logs" "$T/run-report" "$T/lastboot" "$T/card" "$T/log-reads"
+	rm -rf "$T/pstore" "$T/logs" "$T/run-report" "$T/lastboot" "$T/card" "$T/log-reads" "$T/system"
 	mkdir -p "$T/pstore"
 	echo 0 > "$T/rcu"
 	echo 'root=/dev/mmcblk0p2 rootwait=20 zyperos.slot=a' > "$T/cmdline"
@@ -466,6 +470,203 @@ SESSION= run
 [ ! -f "$SESS" ] && [ "$(reports)" = 0 ] && ok "a board with no SESSION makes none and says nothing (the Pixel 2)" ||
 	bad "a session's marker or a report without SESSION"
 grep -q "nothing to report" "$T/kmsg" 2> /dev/null && bad "a battery line without the PMIC" || ok "no PMIC, no PMIC's lines"
+
+echo "whose record it is, and which version ran"
+# A start of ZyperOS's, its version line with it or not, and one of another
+# system's, each with a panic at its end. The system that starts now is always
+# the one after, 9.9.9-next
+START='[    0.000000] Linux version 7.1.2 (someone@somewhere) (gcc 14) #1 SMP\n[    0.000000] Kernel command line: root=/dev/mmcblk0p2 zyperos.slot=b zyperos.trial=1\n[    0.558306]  mmcblk0: p1 p2 p3 p4\n[    0.701220] zyboot: stage=C1\n'
+RAN='[    0.790000] zyboot: version=9.9.8-ran\n'
+HOME_='[    1.736000] zyperos: first frame at 1.736 s\n'
+PANIC='[  900.100000] Kernel panic - not syncing: Fatal exception\n'
+OTHER='[    0.000000] Linux version 5.5.5 (made@up) (gcc 9) #7 SMP PREEMPT\n[    0.000000] Kernel command line: root=/dev/mmcblk1p9 quiet\n[   12.000000] elsewhere: a service of its own\n[   64.000000] INFO: task kworker/0:1:22 blocked for more than 30 seconds.\n[   64.100000] Kernel panic - not syncing: hung_task: blocked tasks\n'
+next_starts() { fresh; printf 'version 9.9.9-next\nupdate 1\ndevice handheld\n' > "$T/system"; }
+newest() { ls "$T/logs"/crash-*.txt 2> /dev/null | tail -n 1; }
+has() { grep -q -- "$2" "$1" 2> /dev/null; }
+# A record packed as a kernel packs it: "zlib" in zlib's own wrapper with a
+# 4 KB window, "raw" with no wrapper (Linux 7.1.2's pstore_compress)
+packed_as() {
+	python3 -I -c 'import sys, zlib
+way = {"zlib": (12, 4), "raw": (-15, 8)}[sys.argv[1]]
+c = zlib.compressobj(6, zlib.DEFLATED, *way)
+sys.stdout.buffer.write(c.compress(sys.stdin.buffer.read()) + c.flush())' "$1"
+}
+
+next_starts
+printf "$START$RAN$HOME_$PANIC" > "$T/pstore/dmesg-ramoops-0"
+run
+r=$(newest)
+has "$r" "^ZyperOS's kernel stopped with a panic" && has "$r" "^Whose: ZyperOS's" && ok "a panic of ZyperOS's says so" ||
+	bad "ZyperOS's own panic: $(head -12 "$r" 2> /dev/null)"
+has "$r" '^System version: 9.9.8-ran$' && has "$r" '^Kernel: 7.1.2$' && ok "with the version and the kernel that ran" ||
+	bad "the version that ran: $(grep -E 'ersion|Kernel:' "$r" 2> /dev/null)"
+has "$r" '^The system that starts now: version 9.9.9-next' && ok "and the one that starts now, said as that" || bad "no word on the system that starts now"
+has "$T/lastboot" '^version=9.9.8-ran$' && has "$T/lastboot" '^device=handheld$' && ok "the summary has the version that ran" ||
+	bad "the summary: $(tr '\n' ' ' < "$T/lastboot" 2> /dev/null)"
+next_starts
+run
+has "$T/kmsg" '^zyboot: version=9.9.9-next$' && ok "every start says its version in the kernel's log" ||
+	bad "the kernel's log at a start: $(cat "$T/kmsg" 2> /dev/null)"
+
+next_starts
+printf "$START$HOME_$PANIC" > "$T/pstore/dmesg-ramoops-0"
+touch -t 202612010203.04 "$T/pstore/dmesg-ramoops-0"
+run
+r=$(newest)
+has "$r" '^System version: not known' && ! has "$r" '^System version: 9' && has "$r" '^The system that starts now: version 9.9.9-next' &&
+	ok "a record with no version in it: not known, and the next one named as the next" || bad "no version in the record: $(grep -i version "$r" 2> /dev/null)"
+[ -f "$T/lastboot" ] && ! has "$T/lastboot" '^version=' && ok "and none in the summary" || bad "the summary: $(tr '\n' ' ' < "$T/lastboot" 2> /dev/null)"
+has "$r" '^Made: 2026-12-01 02:03:04' && ok "the time the record was made, which the kernel gives its file" || bad "no time: $(grep Made "$r" 2> /dev/null)"
+
+others() {   # what: a report of another system's record, and no restart of ZyperOS's
+	r=$(newest)
+	! has "$r" "ZyperOS's kernel stopped" && ! has "$r" "^System version:" && has "$r" "^Whose: another system's" &&
+		has "$r" '^Kernel: 5.5.5$' && ok "$1: another system's, its kernel named" || bad "$1: $(head -12 "$r" 2> /dev/null)"
+	[ ! -f "$T/lastboot" ] && ok "  ...and no restart for the launcher to say" || bad "  ...a summary: $(tr '\n' ' ' < "$T/lastboot")"
+}
+next_starts
+printf "$OTHER" > "$T/pstore/dmesg-ramoops-0"
+run
+others "another system's panic"
+has "$r" 'hung_task: blocked tasks' && [ ! -f "$T/pstore/dmesg-ramoops-0" ] && ok "  ...kept in the report, and let go" || bad "  ...not kept, or still in pstore"
+next_starts
+printf "$OTHER" | sed 's/^\(\[[^]]*\]\)/<5>\1[    T1]/' > "$T/pstore/dmesg-ramoops-0"
+run
+others "the same from a kernel that says each line's thread"
+for way in zlib raw; do
+	next_starts
+	printf "$OTHER" | packed_as $way > "$T/pstore/dmesg-ramoops-0.enc.z"
+	run
+	others "the same, packed ($way)"
+	has "$r" 'elsewhere: a service of its own' && has "$r" 'hung_task: blocked tasks' && has "$r" 'unpacked here' &&
+		[ ! -f "$T/pstore/dmesg-ramoops-0.enc.z" ] && ok "  ...unpacked, and let go" || bad "  ...not unpacked: $(wc -c < "$r") bytes of report"
+done
+next_starts
+printf "$START$RAN$HOME_$PANIC" | packed_as raw > "$T/pstore/dmesg-ramoops-0.enc.z"
+run
+r=$(newest)
+has "$r" "^ZyperOS's kernel stopped with a panic" && has "$r" '^System version: 9.9.8-ran$' && summary_is "a packed panic of ZyperOS's" P H 900.100000 ||
+	bad "a packed panic of ZyperOS's: $(head -12 "$r" 2> /dev/null)"
+
+# Packed in a way that is not deflate, carriage returns and all
+whole() {   # what, the record kept whole beside its report
+	r=$(newest)
+	k=$(sed -n 's/^Kept whole beside this report: //p' "$r" 2> /dev/null)
+	[ -n "$k" ] && cmp -s "$T/packed" "$T/logs/$k" && ok "$1: kept whole beside the report" || bad "$1: not kept whole: $(ls "$T/logs" 2> /dev/null)"
+	has "$r" "^Type: dmesg, .* Size: $(($(wc -c < "$T/packed"))) bytes" && ok "  ...its type and its size said" || bad "  ...no type and size"
+	[ "$(LC_ALL=C tr -d '\n\040-\176' < "$r" | wc -c | tr -d ' ')" = 0 ] && ok "  ...and none of it put through as text" || bad "  ...its bytes are in the report"
+	[ ! -f "$T/pstore/dmesg-ramoops-0.enc.z" ] && ok "  ...and let go of" || bad "  ...still in pstore"
+	[ ! -f "$T/lastboot" ] && ok "  ...and no restart for the launcher to say" || bad "  ...a summary: $(tr '\n' ' ' < "$T/lastboot")"
+}
+next_starts
+python3 -I -c 'import sys
+sys.stdout.buffer.write(b"\x28\xb5\x2f\xfd" + bytes((i * 167 + i // 7) & 255 for i in range(30000)))' > "$T/packed"
+cp "$T/packed" "$T/pstore/dmesg-ramoops-0.enc.z"
+run
+whole "packed in another way"
+has "$r" '^Whose: not known' && ! has "$r" "ZyperOS's kernel stopped" && has "$r" 'It begins with 28 b5 2f fd' && ok "  ...whose: not known" ||
+	bad "  ...whose: $(grep Whose "$r" 2> /dev/null)"
+# Its file goes with its report
+for d in 20991101-000000 20991102-000000 20991103-000000; do echo new > "$T/logs/crash-$d.txt"; done
+printf 'Kernel panic\n' > "$T/pstore/dmesg-ramoops-0"
+run
+[ -z "$(ls "$T/logs" | grep '^packed-')" ] && [ "$(reports)" = 3 ] && ok "  ...and gone once its report is" || bad "  ...left behind: $(ls "$T/logs")"
+
+next_starts
+i=0
+{ printf "$OTHER"; while [ $i -lt 400 ]; do echo "[  100.$i] line $i of $((i * 7919 % 1000))"; i=$((i + 1)); done; } | packed_as zlib |
+	python3 -I -c 'import sys
+b = bytearray(sys.stdin.buffer.read()); n = len(b) * 2 // 3; b[n:n + 40] = b"\xff" * 40; sys.stdout.buffer.write(b)' > "$T/packed"
+cp "$T/packed" "$T/pstore/dmesg-ramoops-0.enc.z"
+run
+whole "packed, with bits lost in the RAM"
+has "$r" "^Whose: another system's" && ok "  ...whose, from what could be read before them" || bad "  ...whose: $(grep Whose "$r" 2> /dev/null)"
+
+# A card that takes nothing: the one copy is the RAM's
+next_starts
+cp "$T/packed" "$T/pstore/dmesg-ramoops-0.enc.z"
+echo "no folder" > "$T/logs"
+run
+cmp -s "$T/packed" "$T/pstore/dmesg-ramoops-0.enc.z" && has "$T/run-report" 'Left where it is, in the RAM' &&
+	ok "a card that takes no copy: left in the RAM, and said" || bad "a packed record lost with a card that takes nothing"
+
+next_starts
+printf '<0>[  900.1] Kernel panic - not syncing: Fatal exception\n' > "$T/pstore/dmesg-ramoops-0"
+run
+r=$(newest)
+has "$r" "whose it was is not known" && ! has "$r" "ZyperOS's kernel stopped" && has "$r" '^Whose: not known' &&
+	summary_is "a panic that says nothing of whose it is: not known, and the restart said" P H 900.1 ||
+	bad "a record with no proof: $(head -5 "$r" 2> /dev/null)"
+
+next_starts
+printf "$OTHER" | sed '$d' > "$T/pstore/console-ramoops-0"
+run
+others "another system's log, reset without its kernel's restart"
+next_starts
+{ printf "$OTHER" | sed '$d'; echo '[   65.0] reboot: Power down'; } > "$T/pstore/console-ramoops-0"
+run
+[ "$(reports)" = 0 ] && ok "another system's log that ends in a power-off: nothing" || bad "a report of another system's power-off"
+
+next_starts
+printf "$OTHER" > "$T/pstore/dmesg-ramoops-0"
+printf "$START$RAN$HOME_" > "$T/pstore/console-ramoops-0"
+run
+r=$(newest)
+summary_is "another system's old panic beside a reset of ZyperOS's: the reset's" X H 1.736000
+has "$r" '^The handheld was reset before this start' && has "$r" '^System version: 9.9.8-ran$' && has "$r" "^Whose: another system's" &&
+	has "$r" "^Whose: ZyperOS's" && ok "  ...and each record's owner" || bad "  ...the report: $(grep -E 'Whose|reset|version' "$r" 2> /dev/null)"
+next_starts
+printf "$OTHER" > "$T/pstore/dmesg-ramoops-0"
+printf "$START$RAN$HOME_"'[   90.0] reboot: Restarting system\n' > "$T/pstore/console-ramoops-0"
+run
+[ "$(reports)" = 1 ] && [ ! -f "$T/lastboot" ] && has "$(newest)" "^No panic and no reset of ZyperOS's" &&
+	ok "the same after a restart ZyperOS asked for: kept, and nothing of ZyperOS's" || bad "another system's old panic after a restart asked for"
+
+# A console whose start went under the lines of a card that reads nothing
+next_starts
+printf '[  130.689260] hwdog: watching the launcher'"'"'s heartbeat, /run/zyperos-heartbeat: 150 s unchanged is a stuck launcher\n[  130.700000] SQUASHFS error: Unable to read a block\n' > "$T/pstore/console-ramoops-0"
+run
+has "$(newest)" "^Whose: ZyperOS's" && ok "only the watchdog's line on the launcher left: ZyperOS's" || bad "the watchdog's line: $(grep Whose "$(newest)" 2> /dev/null)"
+
+# The marker on the card says the version that ran too, with nothing in the RAM
+next_starts
+echo 'version 9.9.8-ran' > "$T/system"
+run
+echo 'version 9.9.9-next' > "$T/system"
+printf 'stage=L1\n' >> "$MARK"
+run
+r=$(newest)
+has "$r" '^System version: 9.9.8-ran$' && has "$T/lastboot" '^version=9.9.8-ran$' && ok "a start that lost its RAM: the version its marker has" ||
+	bad "the marker's version: $(grep -i version "$r" "$T/lastboot" 2> /dev/null)"
+next_starts
+run
+printf 'stage=L1\n' >> "$MARK"
+printf "$OTHER" | sed '$d' > "$T/pstore/console-ramoops-0"
+echo 'root=/dev/mmcblk0p2 zyreset=chip' > "$T/cmdline"
+run
+r=$(newest)
+summary_is_nt "a start that stopped at L1, then another system reset by the chip" X L1
+has "$r" 'another system ran after it' && ! has "$r" 'U-Boot read the reset' && ok "  ...the chip's reset is not that start's" ||
+	bad "  ...the report: $(head -4 "$r" 2> /dev/null)"
+next_starts
+echo 'version 9.9.8-ran' > "$T/system"
+brick "0x01 0x02"
+rm -f "$MARK"
+echo 'version 9.9.9-next' > "$T/system"
+brick "0x00 0x00"
+has "$(newest)" '^System version: 9.9.8-ran$' && ok "a session that ended badly with no pstore: its marker's version" ||
+	bad "the session's version: $(grep -i version "$(newest)" 2> /dev/null)"
+
+echo "one record, for the setup's log (crashlog --record)"
+one() { PSTORE=$T/pstore KMSG=$T/kmsg CRASHLOG_DONE=$T/done sh "$CRASHLOG" --record "$1" > "$T/out" 2>&1; }
+fresh
+printf "$OTHER" | packed_as zlib > "$T/pstore/dmesg-ramoops-0.enc.z"
+one "$T/pstore/dmesg-ramoops-0.enc.z" && has "$T/out" "^Whose: another system's" && has "$T/out" 'hung_task: blocked tasks' &&
+	[ -f "$T/pstore/dmesg-ramoops-0.enc.z" ] && ok "whose it is and its lines, the record left to its caller" || bad "a record: $(head -5 "$T/out")"
+cp "$T/packed" "$T/pstore/dmesg-ramoops-1.enc.z"
+! one "$T/pstore/dmesg-ramoops-1.enc.z" && has "$T/out" 'Left where it is, in the RAM' && ok "false for one it cannot show" || bad "a record it cannot read: $(head -5 "$T/out")"
+grep -q 'CRASHLOG --record "\$f" && rm -f' "${CRASHLOG%crashlog}setuplog" && ! grep -q 'tail -c [0-9]* "*\$f' "${CRASHLOG%crashlog}setuplog" &&
+	ok "and setuplog reads a record no other way" || bad "setuplog cuts a record as text"
 
 [ "$fails" = 0 ] && echo "ok: crashlog keeps a panic's and a reset's report, once, and its summary for the launcher, and the launcher's own report" && exit 0
 exit 1

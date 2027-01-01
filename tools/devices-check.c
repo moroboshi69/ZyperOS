@@ -780,6 +780,8 @@ static void r36max(void)
 	   "r36max: the R36S's chip, sound, power, light, USB and sensors (85 C default: unmeasured)");
 	ck(p->card_slots == r->card_slots && p->slot2_name && r->slot2_name && !strcmp(p->slot2_name, r->slot2_name),
 	   "r36max: the R36S's two card slots, the second named as the R36S's");
+	ck(p->rec_systems && r->rec_systems && !strcmp(p->rec_systems[0], r->rec_systems[0]) && p->rec_measured == r->rec_measured,
+	   "r36max: the R36S's list of systems a test version records");
 	ck(p->wifi == DEV_WIFI_ADAPTER, "r36max: no built-in radio, a USB adapter on the OTG port");
 	ck(p->gpio != r->gpio && p->n_gpio > 0, "r36max: its own GPIO table (r36max_gpio.h)");
 }
@@ -2038,6 +2040,9 @@ static void menu_look(void)
 	   key_is(NULL, "Y", DS_KEY_FACE, DS_KEY_MARK_NONE, "Y"), "no table: the glyphs the launcher always drew");
 	ck(key_is(br, "< >", DS_KEY_DPAD_LR, DS_KEY_MARK_NONE, "< >") &&
 	   key_is(px, "^ v", DS_KEY_DPAD_UD, DS_KEY_MARK_NONE, "^ v"), "the d-pad's hints are the d-pad");
+	ck(key_is(br, "^", DS_KEY_DPAD_U, DS_KEY_MARK_NONE, "^") && key_is(px, "v", DS_KEY_DPAD_D, DS_KEY_MARK_NONE, "v") &&
+	   key_is(br, "<", DS_KEY_DPAD_L, DS_KEY_MARK_NONE, "<") && key_is(px, ">", DS_KEY_DPAD_R, DS_KEY_MARK_NONE, ">"),
+	   "one direction alone is the d-pad too");
 	ck(key_is(br, "PIN", DS_KEY_PILL, DS_KEY_MARK_NONE, "PIN"), "a name no button has: a pill with its word");
 	{
 		/* A stick's cap, for the handhelds that have them (the Smart Pro's

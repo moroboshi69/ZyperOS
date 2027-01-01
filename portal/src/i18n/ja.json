@@ -427,6 +427,8 @@
  "Optional": "任意",
  "Steps": "手順",
  "Thank you": "ありがとうございます",
+ "Thank you for your help with {v}. Your bones: {n}. New toys: {list}. Your rank: {what}.": "{v} へのご協力ありがとうございます。あなたのホネ：{n}。新しいおもちゃ：{list}。あなたのランク：{what}。",
+ "Thank you for your help with {v}. Your bones: {n}. Your rank: {what}.": "{v} へのご協力ありがとうございます。あなたのホネ：{n}。あなたのランク：{what}。",
  "Thank you. Really.": "本当にありがとうございます。",
  "The role is beside your name on Discord now. Thank you!": "Discord の名前の横にロールが付きました。ありがとうございます！",
  "You are a Treat Giver": "Treat Giver になりました",
@@ -1156,8 +1158,8 @@
  "{n} requests for \"{q}\"": {
   "other": "「{q}」の投稿 {n} 件"
  },
- "{n} shout-outs wait (one a day for each person).": {
-  "other": "{n} 件のお祝いメンションが待機中です（1 人につき 1 日 1 件）。"
+ "{n} shout-outs wait (one post a day for all).": {
+  "other": "{n} 件のお祝いメンションが待機中です（全員分まとめて 1 日 1 投稿）。"
  },
  "{n} testers so far.": {
   "other": "これまでのテスター：{n} 人。"

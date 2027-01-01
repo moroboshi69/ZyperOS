@@ -732,8 +732,12 @@
 
   // Esc: the game waits, and the keyboard is the site's page's again. With the
   // focus left on the phone, after a click on its pad, the arrows were the
-  // pad's still and scrolled nothing
+  // pad's still and scrolled nothing. Nor does the focus of a press on the pad
+  // a moment ago come after it: where pictures are slow that timer is late, the
+  // phone had the keys again, and an arrow started the game
+  let focusDue = 0;
   function giveBack() {
+    clearTimeout(focusDue);
     if (running) stop(t('Paused. Resume when you are ready.'));
     if (phone.contains(document.activeElement)) { document.activeElement.blur(); window.focus(); }
   }
@@ -759,9 +763,12 @@
     // A press on the pad plays, and the pad keeps a press from moving the
     // focus: where the browser left it outside the phone's page, the
     // phone's frame takes it once the press is done, so the keys follow
-    inside.document.addEventListener('pointerdown', () => setTimeout(() => {
-      if (!inside.document.hasFocus() && document.activeElement !== phone) phone.focus({ preventScroll: true });
-    }, 0));
+    inside.document.addEventListener('pointerdown', () => {
+      clearTimeout(focusDue);
+      focusDue = setTimeout(() => {
+        if (!inside.document.hasFocus() && document.activeElement !== phone) phone.focus({ preventScroll: true });
+      }, 0);
+    });
     inside.document.addEventListener('keydown', event => {
       if (event.code === 'Escape') giveBack();
       // A keyboard is there after all, on a tablet: its guide with it
@@ -804,6 +811,7 @@
   };
   for (const kind of ['keydown', 'keyup']) document.addEventListener(kind, event => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (kind === 'keydown' && event.code === 'Escape') clearTimeout(focusDue);
     if (event.target !== phone && kind === 'keydown') {
       if (field(event.target) || !(running || starts(event))) return;
       if (control(event.target) && (event.code === 'Enter' || event.code === 'Space')) return;

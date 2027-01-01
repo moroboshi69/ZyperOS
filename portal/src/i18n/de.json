@@ -435,6 +435,8 @@
  "Optional": "Optional",
  "Steps": "Schritte",
  "Thank you": "Danke",
+ "Thank you for your help with {v}. Your bones: {n}. New toys: {list}. Your rank: {what}.": "Danke für deine Hilfe bei {v}. Deine Knochen: {n}. Neues Spielzeug: {list}. Dein Rang: {what}.",
+ "Thank you for your help with {v}. Your bones: {n}. Your rank: {what}.": "Danke für deine Hilfe bei {v}. Deine Knochen: {n}. Dein Rang: {what}.",
  "Thank you. Really.": "Danke. Wirklich.",
  "The role is beside your name on Discord now. Thank you!": "Die Rolle steht jetzt neben deinem Namen auf Discord. Danke!",
  "You are a Treat Giver": "Du bist jetzt Treat Giver",
@@ -1173,9 +1175,9 @@
   "one": "1 Eintrag für „{q}“",
   "other": "{n} Einträge für „{q}“"
  },
- "{n} shout-outs wait (one a day for each person).": {
-  "one": "1 Danksagung wartet (eine pro Tag und Person).",
-  "other": "{n} Danksagungen warten (eine pro Tag und Person)."
+ "{n} shout-outs wait (one post a day for all).": {
+  "one": "1 Danksagung wartet (ein Beitrag pro Tag für alle).",
+  "other": "{n} Danksagungen warten (ein Beitrag pro Tag für alle)."
  },
  "{n} testers so far.": {
   "one": "Bisher 1 Tester.",
