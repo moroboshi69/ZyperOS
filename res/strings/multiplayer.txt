@@ -338,19 +338,6 @@ vi = Bắt đầu trò chơi mới?
 ko = 새 게임을 시작할까요?
 ru = Начать новую игру?
 
-[multiplayer.link]
-en = Use Your Saves
-zh-Hans = 使用自己的存档
-es = Usar tus partidas
-pt-BR = Usar seus saves
-fr = Utiliser vos sauvegardes
-de = Spielstände nutzen
-ja = セーブデータを使う
-it = Usa i tuoi salvataggi
-vi = Dùng bản lưu của bạn
-ko = 내 저장 데이터 사용
-ru = Свои сохранения
-
 [multiplayer.paired]
 en = One screen for each player.
 zh-Hans = 每人一个屏幕。
@@ -392,7 +379,7 @@ ru = Два экрана на этой консоли.
 
 [multiplayer.browser]
 en = Play in a web browser.
-zh-Hans = 在浏览器中玩。
+zh-Hans = 在网页上玩。
 es = Juega en el navegador.
 pt-BR = Jogue pelo navegador.
 fr = Jouez dans un navigateur.
@@ -508,17 +495,17 @@ ko = 친구에게 이 코드를 알려 주세요.
 ru = Сообщите код другу.
 
 [multiplayer.pick]
-en = Select the host’s number to join.
-zh-Hans = 选择主机号码以加入。
-es = Elige el número del anfitrión.
-pt-BR = Escolha o número do anfitrião.
-fr = Choisissez le numéro de l’hôte.
-de = Wähle die Nummer des Gastgebers.
-ja = 親機の番号を選んで参加します。
-it = Scegli il numero di chi ospita.
-vi = Chọn số của chủ phòng để vào.
-ko = 호스트 번호를 선택하세요.
-ru = Выберите номер ведущего.
+en = Choose a game to join.
+zh-Hans = 选择要加入的游戏。
+es = Elige una partida para unirte.
+pt-BR = Escolha uma partida para entrar.
+fr = Choisissez une partie à rejoindre.
+de = Wähle ein Spiel zum Beitreten.
+ja = 参加するゲームを選びます。
+it = Scegli una partita a cui unirti.
+vi = Chọn trò chơi để tham gia.
+ko = 참가할 게임을 선택하세요.
+ru = Выберите игру для подключения.
 
 [multiplayer.lobby]
 en = Both Players Connected
@@ -558,3 +545,107 @@ it = Una rete lenta può fermare il gioco.
 vi = Mạng chậm có thể làm gián đoạn.
 ko = 느린 연결은 게임을 중단할 수 있어요.
 ru = Медленная сеть мешает игре.
+
+[multiplayer.remote_ds]
+en = The browser runs a second DS.
+zh-Hans = 手机或电脑运行第二台 DS。
+es = El navegador ejecuta otra DS.
+pt-BR = O navegador executa outro DS.
+fr = Le navigateur lance une autre DS.
+de = Im Browser läuft ein zweiter DS.
+ja = ブラウザーでもう1台のDSを動かします。
+it = Il browser esegue un secondo DS.
+vi = Trình duyệt chạy máy DS thứ hai.
+ko = 브라우저에서 두 번째 DS를 실행합니다.
+ru = В браузере работает вторая DS.
+
+[multiplayer.visible]
+en = Nearby players will see the game title.
+zh-Hans = 附近的玩家会看到游戏名称。
+es = Los jugadores cercanos verán el título.
+pt-BR = Quem estiver perto verá o título.
+fr = Les joueurs proches verront le titre.
+de = Spieler in der Nähe sehen den Titel.
+ja = 近くの人にゲーム名が表示されます。
+it = I giocatori vicini vedranno il titolo.
+vi = Người ở gần sẽ thấy tên trò chơi.
+ko = 주변 플레이어에게 게임 이름이 보여요.
+ru = Игроки рядом увидят название игры.
+
+[multiplayer.trusted]
+en = Use a trusted network only.
+zh-Hans = 请仅使用可信网络。
+es = Usa solo una red de confianza.
+pt-BR = Use apenas redes de confiança.
+fr = Utilisez un réseau de confiance.
+de = Nutze nur ein vertrautes Netzwerk.
+ja = 信頼できるネットワークを使ってください。
+it = Usa solo reti fidate.
+vi = Chỉ dùng mạng tin cậy.
+ko = 신뢰하는 네트워크만 사용하세요.
+ru = Используйте доверенную сеть.
+
+[multiplayer.web_cable]
+en = Connect a computer with a USB cable.
+zh-Hans = 通过 USB 线连接电脑。
+es = Conecta un ordenador por USB.
+pt-BR = Conecte o computador por USB.
+fr = Branchez un ordinateur en USB.
+de = Verbinde einen Computer per USB.
+ja = USBケーブルでパソコンにつなぎます。
+it = Collega il computer via USB.
+vi = Kết nối máy tính bằng cáp USB.
+ko = USB 케이블로 컴퓨터를 연결하세요.
+ru = Подключите компьютер по USB.
+
+[multiplayer.web_copy]
+en = Only share games you may give to others.
+zh-Hans = 仅分享您有权分发的游戏。
+es = Comparte solo juegos que puedas distribuir.
+pt-BR = Compartilhe apenas jogos que possa distribuir.
+fr = Ne partagez que les jeux que vous pouvez distribuer.
+de = Teile nur Spiele, die du weitergeben darfst.
+ja = 配布する権利のあるゲームだけを共有してください。
+it = Condividi solo giochi che puoi distribuire.
+vi = Chỉ chia sẻ trò chơi mà bạn có quyền phân phối.
+ko = 배포 권한이 있는 게임만 공유하세요.
+ru = Передавайте только игры, которые вам разрешено распространять.
+
+[multiplayer.web_scan]
+en = Scan the code or enter the PIN.
+zh-Hans = 扫码或输入 PIN 码。
+es = Escanea el código o introduce el PIN.
+pt-BR = Escaneie o código ou digite o PIN.
+fr = Scannez le code ou entrez le PIN.
+de = Scanne den Code oder gib die PIN ein.
+ja = コードを読み取るかPINを入力します。
+it = Scansiona il codice o digita il PIN.
+vi = Quét mã hoặc nhập PIN.
+ko = 코드를 스캔하거나 PIN을 입력하세요.
+ru = Сканируйте код или введите PIN.
+
+[multiplayer.ip]
+en = IP Address
+zh-Hans = IP 地址
+es = Dirección IP
+pt-BR = Endereço IP
+fr = Adresse IP
+de = IP-Adresse
+ja = IPアドレス
+it = Indirizzo IP
+vi = Địa chỉ IP
+ko = IP 주소
+ru = IP-адрес
+
+[multiplayer.start_in]
+en = Starting in %d
+zh-Hans = %d 秒后开始
+es = Empieza en %d
+pt-BR = Começa em %d
+fr = Début dans %d
+de = Start in %d
+ja = あと%d秒で開始
+it = Inizio fra %d
+vi = Bắt đầu sau %d
+ko = %d초 후 시작
+ru = Начало через %d

@@ -7,22 +7,29 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The launcher's end of one ZyperNet session. The broker owns the network
- * sockets and game bytes. Only the launcher answers its two questions. */
+/* One ZyperNet session. The broker owns the sockets and game bytes.
+ * The launcher answers each confirmation separately. */
 typedef enum {
-	MP_WAIT, MP_ROOMS, MP_PAIR, MP_CHECK, MP_SEND, MP_TAKE, MP_TRANSFER, MP_LOBBY, MP_START, MP_READY, MP_ERROR
+	MP_WAIT, MP_SCAN, MP_ROOMS, MP_PAIR, MP_CHECK, MP_SEND, MP_TAKE, MP_TRANSFER, MP_LOBBY, MP_START, MP_READY, MP_ERROR
 } mp_stage;
 typedef enum { MP_FAILED, MP_NETWORK, MP_CONTENT, MP_DECLINED, MP_INCOMPATIBLE } mp_error;
 typedef struct {
 	const char *relay, *invite; /* invite goes through the launcher socket only */
 	bool nearby;
+	const char *label; /* host's display title for discovery or a paired browser */
+	const char *web, *lang; /* DS guest, shared player page root and language */
 } mp_route;
 typedef struct {
 	long pid;
 	int fd;
-	bool host, nearby, internet, picked;
+	bool host, nearby, internet, picked, phone;
+	char ip[16], url[112], pin[9]; /* never put these in logs or a discovery packet */
+	unsigned port;
+	bool skip, counting;
+	uint32_t since;
 	unsigned count, selected;
-	struct { const mp_profile *profile; char number[5]; uint8_t id; } rooms[4];
+	/* Nearby labels are unverified display hints. Never use them for a path. */
+	struct { const mp_profile *profile; char number[5], title[64]; uint8_t id; } rooms[4];
 	mp_stage stage;
 	mp_error error;
 	const mp_profile *profile;
@@ -41,6 +48,11 @@ bool mp_begin(mp_session *s, const char *root, bool host, const char *tag, const
 void mp_poll(mp_session *s);
 bool mp_accept(mp_session *s);
 bool mp_pick(mp_session *s);
+/* Starts only once the verified lobby is visible. Same 2 s clock as the
+ * screensaver preview. Call after handling cancel and before drawing. */
+bool mp_countdown(mp_session *s, uint32_t now, bool visible, bool press);
+uint32_t mp_elapsed(const mp_session *s, uint32_t now);
+void mp_address(const mp_session *s, const char *name, char *out, size_t n);
 void mp_end(mp_session *s);
 
 /* No resume path, library save or persistent options in a match. */

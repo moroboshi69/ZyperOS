@@ -212,6 +212,14 @@ done
 # -R for i18n/, the page's words a language (tools/i18n.py), which the
 # launcher answers /i18n.js with in the language that is on.
 cp -R "$ROOT/res/web/"* "$P/res/web/"
+# Only the phone broker serves these files, and only the DS join page
+# loads the worker. Every other Player 2 connection keeps its codec.
+mkdir -p "$P/res/web/ds"
+for file in ds.js ds.wasm; do
+	[ -f "$VENDOR_DIR/zypernet/$file" ] ||
+		{ echo "payload: run mk/build-dsperate-wasm.sh --missing first" >&2; exit 1; }
+	cp "$VENDOR_DIR/zypernet/$file" "$P/res/web/ds/$file"
+done
 cp "$ROOT/design/fonts/menu.ttf" "$P/res/web/menu.ttf"
 cp "$ROOT/design/fonts/title.ttf" "$P/res/web/title.ttf"
 # NES Player 2's play page came along in res/web/play, with its words in

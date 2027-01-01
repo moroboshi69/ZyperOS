@@ -3308,7 +3308,7 @@ PIXELART_C := things/album-favorites things/album-pictures things/album-deleted 
 # Quick Settings' color drawings (src/quickart.c)
 QUICKART_C := $(addprefix color/,hotspot wifi-0 wifi-1 wifi-2 wifi-3 bluetooth night rumble lights padlock power \
               transfer ssh appearance clock cable charge globe stick \
-              record network share-screen share-games colors saver pad two-handhelds take-turns link \
+              record network share-screen share-games colors saver pad two-handhelds take-turns link check link-lost chip \
               switch-on switch-on-cursor switch-off switch-off-dark \
               sun-0 sun-1 sun-2 sun-3 sun-4 sun-5 sun-boost \
               speaker-0 speaker-1 speaker-2 speaker-3 speaker-4 speaker-5 speaker-6 speaker-7 speaker-off speaker-boost \

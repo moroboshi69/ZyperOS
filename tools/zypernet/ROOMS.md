@@ -9,14 +9,17 @@ The USB power role has no effect on those seats.
 1. Select a game. Open **Details > Multiplayer**.
 2. Choose **Two Handhelds** if the equipment list opens.
 3. Choose **Host** on the first device. Choose **Join** on the second.
-4. Select **Nearby Games** on both. Select the host's four digits on the guest.
+4. Select **Nearby Games** on both. Choose the title with the host's four-digit room number.
 5. Compare the separate eight-digit codes on both devices. Cancel if the codes differ.
 
 For a hotspot, select **Hotspot** on the host. Join the network in the guest's Wi-Fi settings.
 Then open **Nearby Games** on the guest. For a data cable, select **USB Cable** on both.
 
 The guest sends one UDP probe each second on the local subnet.
-The host replies with the nonce, its room number and its system ID.
+The host replies to the sender with the nonce, room number, system ID and display title.
+Anyone on the same subnet can ask for that title while the host advertises the room.
+The broker removes unsafe characters and limits the title to 63 bytes of UTF-8.
+A remote title never selects a file path or replaces the cartridge checksum.
 The launcher lists up to four hosts. A missed refresh removes a room after about four seconds.
 A one-time local ID binds each choice to the displayed host. An expired row cannot select another player.
 The broker accepts a single TCP connection on port 56396. It checks the selected subnet.
@@ -47,16 +50,17 @@ It matches a single host to a single guest. It removes the room on use or expiry
 After `GO`, the two brokers establish their own TLS 1.3 channel and compare a channel-specific code.
 The room number alone never authorizes a transfer. The launcher passes the invite through a private socket.
 The relay forwards bytes with bounded buffers. It has no command to open an outgoing connection.
-Neither device sends a library list. A host sends the game title only after both players confirm the channel.
+Neither device sends a library list. For a private relay room, both players confirm the channel before the host sends the title.
 
 ## Nintendo DS
 
 The [DS adapter](ds/README.md) uses DSperate's existing local wireless engine.
-Both sides check the SHA-256 of the adapter and the cartridge.
+Two handhelds check the SHA-256 of the native adapter and cartridge. The browser uses its own build of the same DSperate revision.
 The broker holds a matching raw file open on Linux. It processes ZIP files and transfers in 64 KiB blocks.
 The cartridge limit is 512 MiB. Temporary RAM storage requires a further 192 MiB of available memory.
-Both players approve a transfer. The guest verifies the staged bytes before starting.
-Press **A** on both devices. Open the local wireless menu inside the game.
+Two handhelds require separate approvals for a transfer. The guest verifies the staged bytes before starting.
+The game starts after the two-second screensaver preview timer. Press **A** on either handheld to skip the wait.
+Press **B** to cancel. The timer runs only after game verification. Open the local wireless menu inside the game.
 The game handles its own association, host selection and timing.
 
 The two brokers wait for both local Diatom sockets before forwarding packets.
@@ -71,6 +75,41 @@ A future core can supply its own packet validation and size limits through `zn_r
 Reuse pairing, room selection, transfer approval and cleanup. Implement the console's own wireless semantics in its adapter.
 The existing DS packet rules apply only to DSperate. PSP support needs its own adapter.
 
+## Phone or Computer
+
+A DS game offers a separate local room for one browser. This mode uses a trusted LAN or USB link.
+The browser runs [DSperate in WebAssembly](ds/web/README.md) on a dedicated worker.
+The handheld runs one DS through Diatom. Only the DS page loads the browser core.
+The five earlier systems keep their existing streamed controls, picture and sound.
+
+1. Choose **Phone or Computer**. Select Wi-Fi, USB Cable or Hotspot.
+2. Join the same network. On a hotspot, scan the network code first.
+3. Scan the game QR code or open the displayed address and enter the eight-digit PIN.
+   ZyperOS advertises `http://zyperos.local` when available. A name conflict can add a number.
+   **Y** shows the numeric address. The broker uses port 56396 if port 80 is busy.
+4. The browser requests the selected game. Approve the copy on the handheld only for a trusted guest.
+   Send only games that you have permission to share.
+5. The worker checks the uncompressed cartridge with SHA-256. Both consoles start after the countdown.
+   Open the game's local wireless menu on each device.
+
+The common File Transfer component draws the QR code and PIN. The QR URL contains a random 128-bit invite in the fragment.
+The browser removes the fragment before it sends the invite over the WebSocket.
+The local name redirects to the numeric origin. The PIN expires after 90 seconds or five wrong guesses.
+The server accepts one guest and disables both credentials when that guest connects.
+The host must still approve the transfer. The game has no HTTP download route.
+
+**Use only trusted networks.** This mode uses HTTP and WebSocket without transport encryption.
+A device on the network can observe traffic. A guest can keep a copy of any game the host shares.
+The supplied worker keeps its cartridge in memory and ends the session on disconnect.
+It loads each 64 KiB block directly into the WebAssembly heap.
+During play, the browser exchanges wireless packets. It produces the picture, sound and input locally.
+The browser must have enough memory for the cartridge and emulator. Large games may exceed a phone's memory.
+
+The phone starts in **Stacked**. **Top Focus** shows the other screen at quarter width.
+**Single** shows one screen. **Swap Screens** exchanges the two LCDs in each layout.
+Only the visible touch LCD accepts taps and drags, including in the small inset.
+The handheld and phone keep separate layout choices. **MIC** simulates a blow without microphone permission.
+
 ## Evidence and remaining tests
 
 `make check-zypernet` covers room selection, expiry, the private relay, both transfer decisions, disconnect and packet validation.
@@ -79,7 +118,19 @@ The DS tests run two real emulator processes. They read peer button values from 
 They cover direct discovery, the relay, a missing cartridge, disconnect and cleanup.
 `sh tools/zypernet/ds/check.sh` checks ordinary frames and command, reply and acknowledgement traffic.
 
+Run `node tools/zypernet/ds/view-check.js` to check all touch coordinates and display pixels.
+The [browser checks](ds/web/README.md#complete-browser-test) cover the real server, browser, touch LCD and native DS radio.
+
 The tests use original test programs. They do not establish commercial game compatibility.
+
+**DS browser timing remains experimental.** An ARM64 Linux host and a headless Chromium guest exchanged commands on loopback.
+Three consecutive runs with the packaged worker accepted 135, 112 and 77 of 175 timed replies.
+The browser completed 177 to 179 frames in those runs. These counts measure emulated reply deadlines.
+They do not measure network packet loss. A later comparison used three runs per schedule.
+Two-slice scheduling accepted 379 of 525 replies. Six-slice scheduling accepted 377. A variable schedule accepted 365.
+The worker keeps the shorter interval and wakes early for commands.
+
+The following trial used two native adapters.
 A separate paced socket-pair trial completed 579 of 580 command slots.
 The missed slot occurred with a 13 ms start offset. The offset measures when the two processes started.
 It does not measure network latency.

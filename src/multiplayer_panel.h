@@ -1,0 +1,20 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#ifndef ZYPEROS_MULTIPLAYER_PANEL_H
+#define ZYPEROS_MULTIPLAYER_PANEL_H
+
+#include "app.h"
+#include "menumotion.h"
+#include "menu.h"
+
+/* The room and the list of games share File Transfer's page geometry.
+ * Carry all content, including the art state, in the closing snapshot. */
+enum {
+	MP_PAGE_ROOMS = 1, MP_PAGE_LIVE = 2, MP_PAGE_WARN = 4, MP_PAGE_PHONE = 8,
+	MP_PAGE_WAIT = 16, MP_PAGE_HOT = 32, MP_PAGE_PRIVATE = 64,
+	MP_PAGE_COUNT = 128, MP_TIME_SHIFT = 8
+};
+enum { MP_HEAD, MP_GAME, MP_NOTE, MP_ART, MP_NET, MP_FIRST };
+void multiplayer_panel(app *a, const char *heading, const menu_row *rows, int n,
+                       int sel, unsigned look, mm_pose pose);
+void multiplayer_panel_fresh(void);
+#endif

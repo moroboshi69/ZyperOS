@@ -50,6 +50,10 @@ int main(void)
 	int i, x, y;
 	size_t k;
 
+	static const char *const room[] = { "check", "link-lost", "chip", "padlock", "globe", "wifi-3",
+	                                    "share-games", "transfer", "cable", "hotspot" };
+	for (k = 0; k < sizeof room / sizeof *room; k++)
+		ck(quickart_at(room[k]) >= 0, "missing Multiplayer illustration", room[k], 0);
 	for (i = 0; i < quickart_count(); i++) {
 		const quickart *q = quickart_get(i);
 

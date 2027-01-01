@@ -40,6 +40,13 @@
  */
 'use strict';
 
+/* The two DS consoles exchange radio frames over a separate socket.
+ * Never take a DS invite through the stored PIN or a /p2ws connection. */
+const dsPage = location.pathname === '/ds/' || location.pathname === '/ds/index.html';
+let local = null;
+let invite = dsPage ? location.hash.slice(1) : '';
+if (dsPage && location.hash) history.replaceState(null, '', location.pathname);
+
 const $ = (id) => document.getElementById(id);
 
 /* The words (t, tn) and the page's frame are frame.js's, loaded before this
@@ -65,6 +72,8 @@ let state = '';                 /* connecting, playing, full, stopped or ended *
  * name else */
 function show(s, player) {
 	state = s;
+	if (s !== 'playing') openMenu(false);
+	pollGamepads();
 	game.dataset.state = s;
 	const text = s === 'playing' ? t('play.state.player', player)
 		: s === 'full' ? t('play.state.full')
@@ -291,7 +300,62 @@ let retry = 0;                  /* the next try's timer */
 /* Every finger down and what it holds (pad.js) */
 const fingers = P2PAD.pad(() => L, () => has);
 
+const screens = $('dsscreens'), menu = $('dsmenu');
+let display = 'standard', physical = 0, polling = 0;
+
+function openMenu(open) {
+	menu.hidden = !open;
+	screens.setAttribute('aria-expanded', String(open));
+}
+
+// Touch browsers can retarget a near miss to a nearby button. Use the
+// original contact in CSS pixels, including fractional layout coordinates.
+function insideButton(e, element) {
+	const r = element.getBoundingClientRect();
+	return e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
+}
+
+function selectView(button) {
+	if (button === screens) return openMenu(menu.hidden);
+	openMenu(false);
+	if (!button.dataset.display) {
+		if (local) local.layout(button);
+		return;
+	}
+	// A change of placement ends touches, never a keyboard or gamepad
+	// button. A captured finger cannot land on the newly exposed LCD.
+	fingers.clear();
+	if (local) local.clear();
+	display = game.dataset.display = button.dataset.display;
+	for (const row of menu.querySelectorAll('[data-display]'))
+		row.setAttribute('aria-pressed', row.dataset.display === display);
+	setButtons(has);
+	if (local && mask) local.pad(mask);
+}
+
+function pollGamepads() {
+	cancelAnimationFrame(polling);
+	polling = 0;
+	let m = 0;
+	// Some browsers do not expose Gamepad on HTTP. Never ask for access
+	// or poll an empty list continuously.
+	if (!document.hidden && reaches() && state === 'playing' && navigator.getGamepads) {
+		try {
+			for (const pad of navigator.getGamepads()) {
+				if (!pad || pad.connected === false || pad.mapping !== 'standard') continue;
+				m |= P2PAD.gamepad(pad);
+				if (!polling) polling = requestAnimationFrame(pollGamepads);
+			}
+		} catch (err) { /* unavailable in this browser or frame */ }
+	}
+	if (physical !== m) {
+		physical = m;
+		update();
+	}
+}
+
 function sendPad() {
+	if (local) return local.pad(mask);
 	if (ws && ws.readyState === WebSocket.OPEN) ws.send(Uint8Array.of(0x50, mask & 255, mask >> 8));
 }
 
@@ -315,6 +379,7 @@ function box(e, x, y, w, h) {
 /* One high-resolution axis on SNES uses rectangular pixels. Give the
  * other axis two display cells, keeping every source sample on the canvas. */
 function displayPixels(w, h) {
+	if (dsPage) return { w, h };
 	if (w >= 480 && h < 400) return { w, h: h * 2 };
 	if (h >= 400 && w < 480) return { w: w * 2, h };
 	return { w, h };
@@ -324,13 +389,14 @@ function place() {
 	const g = game.getBoundingClientRect();
 	if (g.width <= 0 || g.height <= 0) return;
 	const o = { inset: safeArea(), dpr: window.devicePixelRatio || 1,
-		picture: displayPixels(canvas.width, canvas.height), has };
+		picture: displayPixels(canvas.width, canvas.height), has, display };
 	/* A computer's keys beside the buttons, and the arrows under the d-pad;
 	 * a page that shows them itself (the site's demo) has no button for them */
-	guided = keyboard() && $('keysbtn').getAttribute('aria-pressed') === 'true';
+	guided = display === 'standard' && keyboard() && $('keysbtn').getAttribute('aria-pressed') === 'true';
 	o.arrows = getComputedStyle($('keysbtn')).display !== 'none';
 	L = guided ? P2PAD.guide(g.width, g.height, o) : P2PAD.layout(g.width, g.height, o);
 	game.classList.toggle('side', L.side);
+	if (dsPage) game.classList.toggle('compact', L.side && (L.bar.w - L.pic.w) / 2 - L.gut < 192);
 	game.classList.toggle('guide', guided);
 	document.documentElement.style.setProperty('--gut', L.gut + 'px');
 	box(document.querySelector('.bar'), L.bar.x, L.bar.y, L.bar.w, L.bar.h);
@@ -529,7 +595,7 @@ function light() {
 	};
 	const dir = mask & DPAD;
 	const vx = (dir & ARM.right ? 1 : 0) - (dir & ARM.left ? 1 : 0), vy = (dir & ARM.down ? 1 : 0) - (dir & ARM.up ? 1 : 0);
-	if (has & DPAD) {
+	if (display !== 'screen' && (has & DPAD)) {
 		const name = [vy < 0 ? 'up' : vy > 0 ? 'down' : '', vx < 0 ? 'left' : vx > 0 ? 'right' : ''].filter(Boolean).join('-');
 		blit(set + '-well', L.dpad.cx, L.dpad.cy, c);
 		if (dir) blit('glow-' + name, L.dpad.cx, L.dpad.cy, c);
@@ -554,7 +620,7 @@ function light() {
 		}
 	}
 	for (const e of buttons) {
-		if (e.hidden) continue;
+		if (display === 'screen' || e.hidden) continue;
 		const id = e.id, held = (mask & 1 << e.dataset.bit) !== 0;
 		if (L[id] && L[id].r) {
 			/* Down at the touch itself and all the way a moment after; up a
@@ -582,6 +648,24 @@ function light() {
 			blit(held ? name + '-held' : set + '-' + name, L[id].x + L[id].w / 2, L[id].y + L[id].h / 2, c);
 		}
 	}
+	// Dim the completed art once: drawing every overlapping sprite with
+	// reduced alpha would leave the buttons much darker than their wells.
+	if (display === 'overlay') {
+		g.save();
+		g.globalCompositeOperation = 'destination-out';
+		g.globalAlpha = 0.55;
+		g.beginPath();
+		g.rect(0, 0, w, h);
+		for (const id of ['dpad', ...buttons.map(b => b.id)]) {
+			if (!(id === 'dpad' ? dir : mask & P2PAD.BIT[id])) continue;
+			const b = L[id] || L.more.find(q => q.id === id);
+			if (!b) continue;
+			if (b.well) g.rect((b.cx - b.well / 2) * k, (b.cy - b.well / 2) * k, b.well * k, b.well * k);
+			else g.rect(b.x * k, b.y * k, b.w * k, b.h * k);
+		}
+		g.fill('evenodd');
+		g.restore();
+	}
 	/* The keys' caps, on cells of their own, each with its button */
 	if (guided) {
 		g.globalAlpha = reaches() ? 1 : 0.45;
@@ -593,24 +677,27 @@ function light() {
 		return [r.left + r.width / 2 - gr.left, r.top + r.height / 2 - gr.top];
 	};
 	let at;
-	for (const id of canSound ? ['sound', 'picture'] : ['picture']) {
+	for (const id of dsPage ? ['sound'] : canSound ? ['sound', 'picture'] : ['picture']) {
 		at = mid($(id).nextElementSibling);
 		blit($(id).checked ? 'switch-on' : 'switch-off', at[0], at[1], cb);
 	}
-	if (keyboard()) {
+	if (keyboard() && display === 'standard' && $('keysbtn').getClientRects().length) {
 		at = mid($('keysbtn').querySelector('i'));
 		g.globalAlpha = guided ? 1 : 0.45;
 		if (at[0] + gr.left > 0) blit(set + '-board', at[0], at[1], cb);
 		g.globalAlpha = 1;
 	}
-	at = mid(document.querySelector('.state i'));
-	blit(state === 'playing' ? 'dot-on' : 'dot-off', at[0], at[1], cb);
+	const dot = document.querySelector('.state i');
+	if (dot.getClientRects().length) {
+		at = mid(dot);
+		blit(state === 'playing' ? 'dot-on' : 'dot-off', at[0], at[1], cb);
+	}
 }
 
 /* The mask from every finger and key; sent at once when it changes */
 function update() {
 	keySlide();
-	let m = fingers.mask();
+	let m = fingers.mask() | physical;
 	for (const bit of keys.values()) m |= bit;
 	m &= has;
 	if (m !== mask) {
@@ -709,9 +796,9 @@ function keyboardHere() {
  * sent. Any held that it has not got go at once. */
 function setButtons(m) {
 	has = m & ALL;
-	dpad.hidden = !(has & DPAD);
+	dpad.hidden = display === 'screen' || !(has & DPAD);
 	for (const g of arms) g.toggleAttribute('hidden', !(has & ARM[g.dataset.dir]));
-	for (const e of buttons) e.hidden = !(has & 1 << e.dataset.bit);
+	for (const e of buttons) e.hidden = display === 'screen' || !(has & 1 << e.dataset.bit);
 	const line = [];
 	if (has & DPAD) line.push([t('play.key.arrows'), t('play.dpad')]);
 	for (const b of PAD)
@@ -724,6 +811,10 @@ function setButtons(m) {
 /* A page that is not looked at holds nothing: the keys' lifts go to
  * another window, and a hidden tab's timers slow past p2d's second */
 function letGo() {
+	openMenu(false);
+	cancelAnimationFrame(polling);
+	polling = physical = 0;
+	if (local) local.clear();
 	fingers.clear();
 	keys.clear();
 	update();
@@ -818,6 +909,11 @@ p2.sound = { got: 0, played: 0, asked: false, get gaps() { return sounds ? sound
 
 function soundAsk() {
 	const want = canSound && soundOn && state === 'playing' && !document.hidden && !!audio && audio.state === 'running';
+	if (local) {
+		p2.sound.asked = want;
+		local.output(want ? audio : null, !document.hidden);
+		return;
+	}
 	if (!ws || ws.readyState !== WebSocket.OPEN || want === asked) return;
 	asked = p2.sound.asked = want;
 	if (sounds) sounds.clear();
@@ -1005,15 +1101,29 @@ function play() {
 	const scheme = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 	if (scheme && scheme.addEventListener) scheme.addEventListener('change', () => { colors = null; light(); });
 
-	/* Every touch on the page is the pad's, but one on a switch. Its
-	 * moves and its lift come here even off the page, and a finger the
-	 * system takes away (a call, a swipe from the screen's edge) is let go
-	 * as a lift is. */
-	game.addEventListener('pointerdown', (e) => {
-		if (e.target.closest && e.target.closest('label, input')) return;
+	// The shared Screens menu keeps LCD layout separate from pad placement.
+	// Pointerdown works even while a second finger is already playing.
+	$('dsviews').hidden = false;
+	menu.querySelector('.dsgroup').hidden = !dsPage;
+	screens.title = t('play.ds.screens');
+	$('dsviews').addEventListener('click', e => {
+		const b = e.target.closest('button');
+		if (b && !e.detail) selectView(b); // native keyboard activation
+	});
+	game.addEventListener('pointerdown', e => {
+		const button = e.target.closest('#dsviews button');
+		if (menu.hidden && e.target.closest('label, input, #keysbtn')) return;
 		e.preventDefault();
 		try { game.setPointerCapture(e.pointerId); } catch (err) { /* gone already */ }
-		down(e);
+		if (button && insideButton(e, button) && (button === screens || insideButton(e, menu)))
+			return selectView(button);
+		if (!menu.hidden) return openMenu(false);
+		if (button) return;
+		// A visible overlaid control owns a press until release. Otherwise
+		// let the DS stylus take it, even in Screen Only.
+		if (display === 'overlay' && P2PAD.land(L, point(e), has).place) return down(e);
+		if (local && local.down(e)) return;
+		if (display === 'standard') down(e);
 	});
 	document.addEventListener('pointermove', move);
 	const lift = (e) => { if (fingers.up(e.pointerId)) update(); };
@@ -1023,7 +1133,12 @@ function play() {
 	game.addEventListener('contextmenu', (e) => e.preventDefault());
 
 	document.addEventListener('keydown', (e) => {
-		if (!gate.hidden) return;
+		if (!gate.hidden || game.hidden) return;
+		if (e.key === 'Escape' && !menu.hidden) {
+			openMenu(false);
+			return;
+		}
+		if (e.target.closest && e.target.closest('#dsviews') && (e.key === 'Enter' || e.key === ' ')) return;
 		/* A Mac sends no keyup for a key let go while Cmd is down: what is
 		 * held goes when Cmd comes, rather than staying held */
 		if (e.key === 'Meta') {
@@ -1049,20 +1164,22 @@ function play() {
 		update();
 	});
 	window.addEventListener('blur', () => { letGo(); keysLamp(); });
-	window.addEventListener('focus', keysLamp);
+	window.addEventListener('focus', () => { keysLamp(); pollGamepads(); });
+	window.addEventListener('gamepadconnected', pollGamepads);
+	window.addEventListener('gamepaddisconnected', pollGamepads);
 	window.addEventListener('keyslamp', (e) => {
 		reach = e.detail;
 		keysLamp();
 	});
 	if (MOUSE.addEventListener) MOUSE.addEventListener('change', keyboardHere);
 	$('keysbtn').addEventListener('click', () => keysShow(!guided));
-	document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); pictureAsk(); soundAsk(); });
-	window.addEventListener('pagehide', leave);
-	window.addEventListener('pageshow', back);
+	document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); else pollGamepads(); pictureAsk(); soundAsk(); });
+	window.addEventListener('pagehide', () => { if (local) local.stop(); else leave(); });
+	if (!dsPage) window.addEventListener('pageshow', back);
 
 	/* A held pad again every 100 ms: a lost message heals, and p2d lets a
 	 * pad go after a second without one */
-	setInterval(() => { if (mask) sendPad(); }, 100);
+	if (!dsPage) setInterval(() => { if (mask) sendPad(); }, 100);
 
 	/* Picture off: the friend watches the handheld, and the phone is the
 	 * pad. Nothing on the page moves: Zyper sleeps where the picture was. */
@@ -1085,12 +1202,32 @@ function play() {
 	});
 	for (const kind of ['pointerup', 'touchend', 'click', 'keydown']) document.addEventListener(kind, soundWake, { capture: true, passive: true });
 
-	FRAME.gate({ onPin: typed });
-	pinLoad();
 	try {
 		if (localStorage.getItem(KEYS_OFF)) $('keysbtn').setAttribute('aria-pressed', 'false');
 	} catch (e) { /* a browser that keeps nothing */ }
 	game.classList.toggle('keyboard', keyboard());
+	if (dsPage) {
+		game.hidden = true;
+		game.classList.add('ds');
+		canvas.height = 384;
+		$('picsw').hidden = true;
+		$('soundsw').hidden = false;
+		canSound = true;
+		local = window.DSGuest({
+			invite, canvas, game, t, stats: p2, place,
+			start() {
+				game.hidden = false;
+				setButtons(0x0fff);
+				show('playing', 2);
+				soundAsk();
+			},
+			end() { letGo(); show('ended'); soundAsk(); },
+		});
+		invite = '';
+		return;
+	}
+	FRAME.gate({ onPin: typed });
+	pinLoad();
 	setButtons(NES);
 	show('connecting');
 	connect();
@@ -1112,7 +1249,22 @@ function inflates() {
 	}
 }
 
-if (inflates()) {
+if (dsPage && window.WebAssembly && window.Worker && window.ResizeObserver) {
+	FRAME.fullPage('Nintendo DS', t('play.state.connecting'));
+	const style = document.createElement('link');
+	style.rel = 'stylesheet';
+	style.href = 'ds-loading.css';
+	document.head.append(style);
+	const names = ['ds-view.js', 'ds-loading.js', 'guest.js'];
+	let waiting = names.length;
+	for (const name of names) {
+		const script = document.createElement('script');
+		script.src = name;
+		script.onload = () => { if (--waiting === 0) { FRAME.clearPage(); play(); } };
+		script.onerror = () => FRAME.fullPage(t('play.name'), t('gate.unreachable'));
+		document.head.append(script);
+	}
+} else if (!dsPage && inflates()) {
 	play();
 } else {
 	game.hidden = true;

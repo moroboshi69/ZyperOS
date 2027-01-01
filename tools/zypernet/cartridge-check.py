@@ -77,6 +77,8 @@ def run(mode):
                 source = z
             else:
                 local = z
+        if mode == 'short':
+            source.write_bytes(RAW[:4095])
         if mode == 'large':
             with source.open('wb') as f:
                 f.truncate(512 * 1024 * 1024 + 1)
@@ -91,7 +93,7 @@ def run(mode):
             guest, manifest = local, '-'
         if mode in ('missing', 'zip-host'): guest = '-'
         with pair(mode, source, guest, dirs, manifest) as (a, b):
-            error = {'other': 'incompatible', 'large': 'rom', 'bad-zip': 'rom', 'existing': 'storage',
+            error = {'other': 'incompatible', 'large': 'rom', 'short': 'rom', 'bad-zip': 'rom', 'existing': 'storage',
                      'corrupt': 'rom', 'send-no': 'declined', 'take-no': 'declined'}.get(mode)
             if mode in ('different', 'missing', 'corrupt', 'send-no', 'take-no', 'zip-host', 'untrusted'):
                 expect(a, f'SEND {len(RAW)}')
@@ -127,7 +129,7 @@ def run(mode):
         assert local.read_bytes() == before[1]
 
 
-for test in ('same', 'different', 'missing', 'find', 'untrusted', 'other', 'large', 'stored', 'zip-host',
+for test in ('same', 'different', 'missing', 'find', 'untrusted', 'other', 'large', 'short', 'stored', 'zip-host',
              'zip-guest', 'zip-random', 'bad-zip', 'corrupt', 'send-no', 'take-no', 'existing', 'replace'):
     run(test)
 print('zypernet cartridge: ok')

@@ -9,6 +9,7 @@
 #include "ctl_channel.h"
 #include "dlq.h"
 #include "levels.h"
+#include "game_menu.h"
 #include "lidrun.h"
 #include "mp4c.h"
 #include "osdbar.h"
@@ -33,17 +34,24 @@ static void clear_input(app *a)
 
 /* No save, load or restart actions. A shut lid pauses the match on the
  * same page until it opens. Only the normal game menu has a save target. */
-static bool continue_match(app *a, bool lid)
+static bool ds_screens(int layout, bool swap)
+{
+	return plat_resident_line("SETSCREENS\tlayout=%s\tswap=%d", gm_layout_names[layout], swap ? 1 : 0) &&
+	       plat_resident_sync_screens(300);
+}
+
+static bool continue_match(app *a, bool lid, int *layout)
 {
 	const int lv = panel_open();
 	int selected = 0;
 	float k;
 	bool go = false, shown = false;
-	menu_row rows[] = {
-		{ T(S_GAMEMENU_CONTINUE), NULL, true },
-		{ T(S_GAMEMENU_QUIT), NULL, true },
-		MENU_NOTE(T(S_MULTIPLAYER_TEMPORARY))
-	};
+	/* A DS match starts with the usual saved layout. Changes here
+	 * affect just this player and end when the match ends. */
+	const int quit = layout ? 4 : 1;
+	menu_row rows[6] = { { T(S_GAMEMENU_CONTINUE), NULL, true } };
+	rows[quit] = (menu_row){ T(S_GAMEMENU_QUIT), NULL, true };
+	rows[quit + 1] = MENU_NOTE(T(S_MULTIPLAYER_TEMPORARY));
 	clear_input(a);
 	if (lid) lid_game_held(true);
 	while (a->running && !want_quit && !plat_resident_stop_asked()) {
@@ -61,17 +69,41 @@ static bool continue_match(app *a, bool lid)
 		}
 		if (a->in.pressed[IN_MENU] || a->in.pressed[IN_BACK]) { go = true; break; }
 		if (a->in.pressed[IN_X]) break;
-		if (shown && a->in.pressed[IN_ACCEPT]) { go = selected == 0; break; }
+		bool accept = shown && a->in.pressed[IN_ACCEPT];
+		if (accept && (selected == 0 || selected == quit)) { go = selected == 0; break; }
 		int d = in_repeat_axis(&a->in, IN_UP, IN_DOWN);
 		if (d) {
-			step_sound(a, d < 0 ? IN_UP : IN_DOWN, selected, d > 0);
-			selected = d > 0;
+			in_button dir = d < 0 ? IN_UP : IN_DOWN;
+			int next = selected + d;
+			if (a->in.pressed[dir]) next = (next + quit + 1) % (quit + 1);
+			else if (next < 0 || next > quit) next = selected;
+			step_sound(a, dir, selected, next);
+			selected = next;
+		}
+		if (layout) {
+			int turn = accept ? 1 : in_repeat_axis(&a->in, IN_LEFT, IN_RIGHT);
+			if (!d && turn && selected > 0 && selected < quit) {
+				bool ok;
+				if (selected == 3) {
+					ok = plat_resident_line("SETSTYLUS\ton=%d", !plat_resident_stylus()) &&
+					     plat_resident_sync_screens(300);
+				} else {
+					int next = selected == 1 ? (*layout + turn + GM_LAYOUTS) % GM_LAYOUTS : *layout;
+					ok = ds_screens(next, plat_resident_swap() != (selected == 2));
+					if (ok) *layout = next;
+				}
+				uisound_play(ok ? DS_SOUND_MOVE : DS_SOUND_DENY);
+				if (!ok) break;
+			}
+			rows[1] = (menu_row){ T(S_GAMEMENU_SCREENS), gm_layout_label(*layout), true };
+			rows[2] = (menu_row){ T(S_GAMEMENU_SWAP), T(plat_resident_swap() ? S_MENU_ON_TITLE : S_MENU_OFF_TITLE), true };
+			rows[3] = (menu_row){ T(S_GAMEMENU_STYLUS), T(plat_resident_stylus() ? S_MENU_ON_TITLE : S_MENU_OFF_TITLE), true };
 		}
 		if (!panel_frame(a, lv, &k)) break;
 		tick_tint(a);
 		draw_shelf(a);
 		ui_scrim_k(a->r, 0, k);
-		menu_draw(a, T(S_MULTIPLAYER_ROW), rows, 3, selected, menu_std_width(a), a->tint);
+		menu_draw(a, T(S_MULTIPLAYER_ROW), rows, quit + 2, selected, menu_std_width(a), a->tint);
 		plat_draw_osd(a->r);
 		plat_present();
 		shown = snap_shown() == lv;
@@ -113,7 +145,7 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 	const mp_profile *p = radio ? radio->profile : mp_system(s->tag);
 	char core[1024], rom[LIB_PATH * 2], dir[] = "/tmp/zypernet-local.XXXXXX", keys[256];
 	mp_launch run;
-	int rn, cn;
+	int rn, cn, layout = GM_LAYOUT_DEFAULT;
 	bool played = false, stopping = false;
 	const char *error = T(S_MULTIPLAYER_CONTENT);
 	unsigned waited;
@@ -177,10 +209,14 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 		levels_game_paused(true);
 		bool go = !stopping && a->running && !want_quit && !plat_run_power_pressed() && strcmp(why, "quit");
 		if (go && !played) {
-			go = setup(a, s, p, mode);
+			if (radio) {
+				bool swap;
+				screens_get(p->tag, &layout, &swap);
+				go = ds_screens(layout, swap);
+			} else go = setup(a, s, p, mode);
 			if (!go && mode != MP_PHONE) error = T(mode == MP_USB ? S_PLAYER2_USB_NONE : S_MULTIPLAYER_FAILED);
 		} else if (go) {
-			go = continue_match(a, !strcmp(why, "lid"));
+			go = continue_match(a, !strcmp(why, "lid"), radio ? &layout : NULL);
 		}
 		levels_game_paused(false);
 		g_ctl_game.paused = false;

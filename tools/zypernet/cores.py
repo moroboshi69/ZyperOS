@@ -20,7 +20,7 @@ def main():
     pins = (ROOT / "mk/fetch-vendor.sh").read_text()
     args = ["docker", "run", "--pull=never", "--rm", "--network=none", "--read-only",
             "--user=1000:1000", "--tmpfs=/tmp:rw,exec,nosuid", "-w", "/code"]
-    for name in ("tools/zypernet", "tools/gblink-rom.py", "src", "diatom/src", "diatom/include", "diatom/port", "diatom/Makefile",
+    for name in ("tools/zypernet", "tools/gblink-rom.py", "res/web/play/ds-view.js", "src", "diatom/src", "diatom/include", "diatom/port", "diatom/Makefile",
                  "diatom/vendor", "diatom/test", "mk/checks/check-zypernet.mk"):
         args.extend(["-v", f"{ROOT / name}:/code/{name}:ro"])
     for core in ("fceumm", "snes9x2010"):

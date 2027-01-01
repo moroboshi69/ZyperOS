@@ -1,0 +1,14 @@
+.LLLLLLLLLLLLLLLL.
+LllllllXXXXllllllL
+LlllllXXXXXXlllllL
+LlllllWXWWXWlllllL
+LlllllXXXXXXlllllL
+LlllllWXWWXWlllllL
+LlllXlXXXXXXlXlllL
+LlllXllXXXXllXlllL
+LllllXllllllXllllL
+LlllllXXXXXXlllllL
+LlllllllXXlllllllL
+LlllllXXXXXXlllllL
+LllllllllllllllllL
+.LLLLLLLLLLLLLLLL.

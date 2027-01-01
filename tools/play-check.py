@@ -22,6 +22,9 @@ own: keydown, and Pointer Events of pointerType "touch". What it holds:
   - keyboard_to_pad: every key's button reaches the share (the arrows,
     Z = B, X = A, Shift = SELECT, Enter = START); X and Right together are
     0x0180, still so past the 1 s p2d lets a silent pad go, and 0 let go
+  - regular_displays: Standard, Overlay and Screen Only at 320x568 and
+    568x320. Header pixels, menu hits, active contacts, hidden controls,
+    keyboard, synthetic Gamepad API, GBA L/R and the restored picture.
   - touch_to_pad: a finger on A sets bit 8; a second on Left makes 0x0140;
     the first rolled onto B, B and Left; a finger on the d-pad's corner,
     the diagonal; and 0 once they lift
@@ -1126,6 +1129,201 @@ def settled(tab, metrics):
     return tab.js(LAYOUT)
 
 
+def tap(tab, target):
+    pos = tab.center(target)[:2] if isinstance(target, str) else target
+    tab.touch('touchStart', {1: pos})
+    tab.touch('touchEnd', {})
+
+
+def visible_icon(tab, selector):
+    # Read the actual header art. A blank canvas has the same CSS bounds.
+    visible = """(() => {
+        const c = document.querySelector(%s);
+        if (!c) return false;
+        const r = c.getBoundingClientRect(), p = getComputedStyle(c);
+        if (!r.width || !r.height || r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight ||
+            p.visibility !== 'visible' || p.opacity === '0') return false;
+        const hit = document.elementFromPoint(r.x+r.width/2, r.y+r.height/2);
+        if (!hit || hit.closest('button') !== c.closest('button')) return false;
+        return c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i) => i%%4 === 3 && v);
+    })()""" % json.dumps(selector)
+    assert tab.until(visible, 5), f'invisible or covered header icon {selector}'
+
+
+def screen_menu(tab, ds):
+    visible_icon(tab, '#dsscreens .view-icon canvas')
+    tap(tab, '#dsscreens .view-icon canvas')
+    assert tab.until("""!document.querySelector('#dsmenu').hidden &&
+        document.querySelector('#dsscreens').getAttribute('aria-expanded') === 'true'""", 4)
+    assert tab.js("""['standard','overlay','screen'].every(name => {
+        const e = document.querySelector('#dsmenu [data-display="'+name+'"]');
+        if (!e || !e.textContent.trim()) return false;
+        const r = e.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 &&
+               r.right <= innerWidth && r.bottom <= innerHeight &&
+               document.elementFromPoint(r.x+r.width/2, r.y+r.height/2).closest('button') === e;
+    })"""), 'display menu clipped or inaccessible'
+    assert tab.js("!!document.getElementById('dsswap')?.getClientRects().length") == ds
+
+
+def display_choice(tab, name, ds=False):
+    screen_menu(tab, ds)
+    tap(tab, f'#dsmenu [data-display={name}]')
+    assert tab.until(f"""document.getElementById('dsmenu').hidden &&
+        document.getElementById('game').dataset.display === '{name}' &&
+        document.querySelector('#dsmenu [data-display={name}]').getAttribute('aria-pressed') === 'true' &&
+        document.querySelectorAll('#dsmenu [data-display][aria-pressed=true]').length === 1""", 4), name
+
+
+def hidden_pad_input(tab, held):
+    # A keyboard and a standard browser gamepad still work without touch art.
+    tab.key('x', True)
+    assert held(A), 'keyboard A in screen-only mode'
+    tab.key('x', False)
+    assert held(0), 'keyboard release in screen-only mode'
+    tab.js("""(() => {
+        const buttons = Array.from({length:17}, () => ({pressed:false,value:0}));
+        window.testPad = {mapping:'standard', index:0, connected:true, axes:[0,0,0,0], buttons};
+        Object.defineProperty(navigator, 'getGamepads', {configurable:true, value:() => [window.testPad]});
+        buttons[0] = {pressed:true,value:1};
+        const e = new Event('gamepadconnected');
+        e.gamepad = window.testPad;
+        dispatchEvent(e);
+    })()""")
+    try:
+        assert held(B), 'gamepad B in screen-only mode'
+        tab.js("testPad.buttons[0] = {pressed:false,value:0}")
+        assert held(0), 'gamepad B release in screen-only mode'
+    finally:
+        tab.js("""(() => {
+            testPad.connected = false;
+            const e = new Event('gamepaddisconnected');
+            e.gamepad = testPad;
+            dispatchEvent(e);
+            delete navigator.getGamepads;
+            delete window.testPad;
+        })()""")
+
+
+def display_modes(tab, held, ds=False, shot=None):
+    """Run the same touch sequence on p2d and the local DS guest."""
+    def record(name):
+        if shot:
+            shot(name)
+
+    def a_opacity():
+        return tab.js("""(() => {
+            const cv = document.querySelector('#art'), r = cv.getBoundingClientRect();
+            const a = document.querySelector('#a').getBoundingClientRect();
+            const u = (a.x + a.width/2 - r.x) * cv.width/r.width;
+            const v = (a.y + a.height/2 - r.y) * cv.height/r.height;
+            return cv.getContext('2d').getImageData(Math.floor(u),Math.floor(v),1,1).data[3];
+        })()""")
+
+    def no_pen():
+        return not ds or tab.js('!(dsInput.x>=0) && !dsInput.blow')
+
+    assert tab.js("document.getElementById('game').dataset.display") == 'standard'
+    assert held(0)
+    record('standard')
+    screen_menu(tab, ds)
+    assert held(0) and no_pen()
+    # One CSS pixel outside Swap on a small landscape DS layout can
+    # dispatch pointerdown to the nearest button. Dismiss there without
+    # changing LCDs or sending a game input.
+    where = tab.js("""(() => {
+        const menu = document.getElementById('dsmenu').getBoundingClientRect();
+        const a = document.getElementById('a').getBoundingClientRect();
+        const swap = document.getElementById('dsswap').getBoundingClientRect();
+        if (swap.width && menu.right+1 < innerWidth) return [menu.right+1, swap.y+swap.height/2];
+        if (a.bottom > menu.bottom) return [a.x+a.width/2, a.bottom-4];
+        return [innerWidth-8, innerHeight-8];
+    })()""")
+    before = tab.js("document.querySelector('#dsswap')?.getAttribute('aria-pressed')")
+    assert where, 'no exposed control for dismissal'
+    tab.touch('touchStart', {1: where})
+    assert tab.until("document.querySelector('#dsmenu').hidden", 3)
+    assert held(0) and no_pen(), 'dismissal reached the game'
+    assert tab.js("document.querySelector('#dsswap')?.getAttribute('aria-pressed')") == before, 'tap outside menu swapped LCDs'
+    tab.touch('touchEnd', {})
+    display_choice(tab, 'overlay', ds)
+    record('overlay')
+    a = tab.center('#a')[:2]
+    assert 0 < a_opacity() < 255, 'overlay button is not translucent'
+    fingers = {1:a}
+    tab.touch('touchStart', fingers)
+    assert held(A) and no_pen(), 'visible A must take priority over the pen'
+    assert a_opacity() == 255, 'pressed overlay button did not light up'
+    fingers[2] = tab.center('#dsscreens .view-icon canvas')[:2]
+    tab.touch('touchStart', fingers)
+    assert tab.until("!document.querySelector('#dsmenu').hidden", 3)
+    fingers[3] = tab.center('#dsmenu [data-display=screen]')[:2]
+    tab.touch('touchStart', fingers)
+    assert tab.until("document.getElementById('game').dataset.display === 'screen'", 3)
+    assert held(0) and no_pen(), 'switch to screen-only must release held touch input'
+    tab.touch('touchCancel', {})
+    record('screen')
+    visible_icon(tab, '#dsscreens .view-icon canvas')
+    assert tab.js("""!document.querySelector('#a')?.getClientRects().length &&
+                     !document.querySelector('#dpad')?.getClientRects().length"""), 'hidden controls remain visible'
+    # The same physical location must no longer act as A.
+    tab.touch('touchStart', {1:a})
+    assert held(0), 'hidden A accepted a touch'
+    tab.touch('touchEnd', {})
+    hidden_pad_input(tab, held)
+    display_choice(tab, 'standard', ds)
+    assert tab.until("!!document.querySelector('#a')?.getClientRects().length", 3)
+    tab.touch('touchStart', {1:tab.center('#a')[:2]})
+    assert held(A) and no_pen(), 'restored A'
+    tab.touch('touchEnd', {})
+    assert held(0), 'restored A release'
+
+
+def gba_shoulders(tab, held):
+    for display in ('standard', 'overlay'):
+        if display == 'overlay':
+            display_choice(tab, display)
+        ink = tab.js(INK % json.dumps(['#l', '#r']))
+        for selector, mask in [('#l', 1024), ('#r', 2048)]:
+            assert ink[selector] >= .5, (display, ink)
+            tab.touch('touchStart', {1:tab.center(selector)[:2]})
+            assert held(mask), (display, selector)
+            tab.touch('touchEnd', {})
+            assert held(0)
+    display_choice(tab, 'standard')
+
+
+def phone_size(tab, width, height):
+    tab.dt.call('Emulation.setDeviceMetricsOverride', width=width, height=height, deviceScaleFactor=2, mobile=True)
+    # innerWidth changes before the resize handler. Wait until the actual
+    # pad canvas reflects both dimensions before starting a pen contact.
+    assert tab.until(f'''innerWidth === {width} && innerHeight === {height} &&
+        document.getElementById('art').width === {width*2} &&
+        document.getElementById('art').height === {height*2} &&
+        document.getElementById('game').classList.contains('side') === {str(width>height).lower()}''', 5)
+
+
+def regular_displays(tab, rig, fixture, say):
+    def held(bits):
+        return wait_for(lambda: rig.pad == bits, PAD_WAIT)
+
+    for w, h in [(320, 568), (568, 320)]:
+        phone_size(tab, w, h)
+        before = tab.js('p2.frame')
+        display_modes(tab, held)
+        assert tab.until(f'p2.frame > {before}', 5), 'video stopped after a display change'
+        frame, size, rgba = tab.drawn()
+        ok, why = matches(fixture, frame, size, rgba)
+        check(ok, f'{w}x{h} standard, overlay, screen-only, gamepad and restored picture {why}'.rstrip())
+        status(tab, 'S{"state":"playing","player":2,"buttons":3581}')
+        try:
+            gba_shoulders(tab, lambda bits: tab.until(f'window.__pads.at(-1) === {bits}', 5))
+            check(True, f'{w}x{h} GBA shoulders visible and active in both pad modes')
+        finally:
+            status(tab, 'S{"state":"playing","player":2,"buttons":509}')
+    phone_size(tab, 390, 844)
+
+
 def picture_size(tab, rig, fixture, say):
     upright = tab.js(LAYOUT)
     pic, view = upright['pic'], upright['view']
@@ -2010,6 +2208,8 @@ def main():
             run('haptics', haptics, tab, rig, fixture, say)
             run('status_and_buttons', status_and_buttons, tab, rig, fixture, say)
             run('snes_pad', snes_pad, tab, rig, fixture, say)
+            tab.js('typed1 = false; keyboardHere()')
+            run('regular_displays', regular_displays, tab, rig, fixture, say)
             tab.js('typed1 = false; keyboardHere()')
             run('picture_size', picture_size, tab, rig, fixture, say)
             run('keys_guide', keys_guide, browser, rig, say)

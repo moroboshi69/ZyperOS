@@ -224,12 +224,13 @@ $(BUILD)/p2d: $(P2D_SRC) $(wildcard src/p2d/*.h) src/zypernet/stream.h src/httpd
 	      -D_GNU_SOURCE -I$(SYSROOT)/usr/include $(LDFLAGS) -o $@ $(P2D_SRC) -lz -lpthread
 
 # The two-handheld session helper keeps OpenSSL out of the launcher.
-ZN_BROKER = src/zypernet/broker.c src/zypernet/room.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/cartridge.c src/zypernet/zypernet.c src/cableid.c diatom/src/zip.c
-$(BUILD)/zypernet: $(ZN_BROKER) $(wildcard src/zypernet/*.h) src/cableid.h
+ZN_BROKER = src/zypernet/broker.c src/zypernet/phone.c src/p2d/ws.c src/sha1.c src/httpd.c src/cardwork.c \
+            src/zypernet/room.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/cartridge.c src/zypernet/zypernet.c src/cableid.c diatom/src/zip.c
+$(BUILD)/zypernet: $(ZN_BROKER) $(wildcard src/zypernet/*.h) src/p2d/ws.h src/sha1.h src/httpd.h src/cardwork.h src/cableid.h
 	mkdir -p $(BUILD)
 	$(CC) -O2 $(MCPU) -Wall -Wextra -std=gnu11 -D_GNU_SOURCE -Isrc -Isrc/zypernet \
 	      -Idiatom/src -Idiatom/include -I$(SYSROOT)/usr/include $(LDFLAGS) -o $@ $(ZN_BROKER) \
-	      -lssl -lcrypto -llzma -lz -lm
+	      -lssl -lcrypto -llzma -lz -lm -lpthread
 
 # Share Screen's two senders, programs of their own beside the launcher, which
 # starts them (src/shareview_screen.c), each with the capture's card (src/zycap/card.c): zystream to browsers (src/zystream/main.c),

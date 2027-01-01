@@ -95,8 +95,12 @@ def check(root, stack, remote, missing):
         brokers[1].stdin.write(b'YES\n')
     for p in brokers:
         line(p, 'LOBBY NDS')
-    for p in brokers:
-        p.stdin.write(b'YES\n')
+    # One skip must reach the other launcher. Neither side can enter
+    # the game until both have completed pairing and ROM verification.
+    first = int(remote)
+    brokers[first].stdin.write(b'YES\n')
+    line(brokers[1-first], 'SKIP')
+    brokers[1-first].stdin.write(b'YES\n')
     for p in brokers:
         line(p, 'READY NDS')
     for seat, side in enumerate(sides):
@@ -130,6 +134,11 @@ def check(root, stack, remote, missing):
         client.sendall(b'PAUSE\n')
     for stream in streams:
         receive(stream, 'PAUSED')
+    # Players choose independent views. The touch LCD is the large
+    # one for the host and the lower one for the guest.
+    for client, stream, mode in zip(controls, streams, ('focus\tswap=1', 'stacked\tswap=0')):
+        client.sendall(f'SETSCREENS\tlayout={mode}\n'.encode())
+        receive(stream, f'SCREENS\tlayout={mode}\tdual=1')
     for client in controls:
         client.sendall(b'RESUME\n')
     for stream in streams:

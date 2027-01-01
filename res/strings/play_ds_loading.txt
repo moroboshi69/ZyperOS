@@ -1,0 +1,98 @@
+# Browser DS setup. Progress and byte counts are formatted in the browser.
+[play.ds.prepare]
+note = The page loads the Nintendo DS emulator before it requests the cartridge.
+en = Preparing the emulator
+zh-Hans = 正在准备模拟器
+es = Preparando el emulador
+pt-BR = Preparando o emulador
+fr = Préparation de l’émulateur
+de = Emulator wird vorbereitet
+ja = エミュレーターを準備中
+it = Preparazione dell’emulatore
+vi = Đang chuẩn bị trình giả lập
+ko = 에뮬레이터 준비 중
+ru = Подготовка эмулятора
+
+[play.ds.verify]
+note = The guest checks the SHA-256 of the complete game in the browser.
+en = Verifying the game
+zh-Hans = 正在校验游戏
+es = Verificando el juego
+pt-BR = Verificando o jogo
+fr = Vérification du jeu
+de = Spiel wird geprüft
+ja = ゲームを確認中
+it = Verifica del gioco
+vi = Đang xác minh trò chơi
+ko = 게임 확인 중
+ru = Проверка игры
+
+[play.ds.boot]
+note = The verified cartridge starts inside the browser's DS emulator.
+en = Starting the emulator
+zh-Hans = 正在启动模拟器
+es = Iniciando el emulador
+pt-BR = Iniciando o emulador
+fr = Démarrage de l’émulateur
+de = Emulator wird gestartet
+ja = エミュレーターを起動中
+it = Avvio dell’emulatore
+vi = Đang khởi động trình giả lập
+ko = 에뮬레이터 시작 중
+ru = Запуск эмулятора
+
+[play.ds.countdown]
+note = Both copies match. The handheld starts the game automatically after two seconds.
+en = Game verified. Starting automatically.
+zh-Hans = 游戏验证通过，即将自动开始。
+es = Juego verificado. Inicio automático.
+pt-BR = Jogo verificado. A partida vai começar.
+fr = Jeu vérifié. Démarrage automatique.
+de = Spiel geprüft. Es startet automatisch.
+ja = ゲームを確認しました。自動で開始します。
+it = Gioco verificato. Avvio automatico.
+vi = Đã xác minh trò chơi. Sắp tự động bắt đầu.
+ko = 게임 확인 완료. 곧 자동으로 시작합니다.
+ru = Игра проверена. Автоматический запуск.
+
+[play.ds.declined]
+note = The host declined the request for a temporary copy. The guest received no game.
+en = The host declined to share the game.
+zh-Hans = 主机拒绝了分享游戏的请求。
+es = El anfitrión ha rechazado compartir el juego.
+pt-BR = O anfitrião recusou o compartilhamento do jogo.
+fr = L’hôte a refusé de partager le jeu.
+de = Der Gastgeber hat die Freigabe des Spiels abgelehnt.
+ja = ホストがゲームの共有を断りました。
+it = L’host ha rifiutato di condividere il gioco.
+vi = Chủ phòng đã từ chối chia sẻ trò chơi.
+ko = 방장이 게임 공유를 거절했습니다.
+ru = Ведущий отказался поделиться игрой.
+
+[play.ds.canceled]
+note = The host canceled the session after the game transfer, before the countdown.
+en = The host canceled the game.
+zh-Hans = 主机取消了游戏。
+es = El anfitrión ha cancelado la partida.
+pt-BR = O anfitrião cancelou a partida.
+fr = L’hôte a annulé la partie.
+de = Der Gastgeber hat das Spiel abgebrochen.
+ja = ホストがゲームをキャンセルしました。
+it = L’host ha annullato la partita.
+vi = Chủ phòng đã hủy trò chơi.
+ko = 방장이 게임을 취소했습니다.
+ru = Ведущий отменил игру.
+
+[play.ds.checksum]
+note = The guest calculated a different SHA-256 from the host. No game starts.
+en = The game copies do not match. Ask for a new code.
+zh-Hans = 两份游戏数据不一致。请索取新代码。
+es = Las copias del juego no coinciden. Pide un código nuevo.
+pt-BR = As cópias do jogo são diferentes. Peça um novo código.
+fr = Les copies du jeu sont différentes. Demandez un nouveau code.
+de = Die Spielkopien stimmen nicht überein. Bitte um einen neuen Code.
+ja = ゲームのデータが一致しません。新しいコードをもらってください。
+it = Le copie del gioco non corrispondono. Chiedi un nuovo codice.
+vi = Hai bản trò chơi không khớp. Hãy xin mã mới.
+ko = 두 게임의 데이터가 다릅니다. 새 코드를 요청하세요.
+ru = Копии игры различаются. Запросите новый код.

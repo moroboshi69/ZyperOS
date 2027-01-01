@@ -2,6 +2,7 @@
 /* Two real launcher sessions and brokers, using loopback and a scratch
  * library. Verify the handoff to Diatom without opening a display. */
 #include "multiplayer.h"
+#include "design.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -211,8 +212,12 @@ static void session(unsigned i, enum pick pick, enum abort_at cancel)
 		expect(&guest, MP_LOBBY);
 		expect(&host, MP_LOBBY);
 		CHECK(!mp_command(&guest, root, &run));
-		CHECK(mp_accept(&guest) && guest.stage == MP_START);
-		CHECK(!mp_accept(&guest) && mp_accept(&host));
+		CHECK(mp_countdown(&guest, 40, true, true) && guest.stage == MP_START);
+		CHECK(!mp_accept(&guest));
+		struct pollfd p = { host.fd, POLLIN, 0 };
+		CHECK(poll(&p, 1, 5000) == 1);
+		mp_poll(&host);
+		CHECK(host.skip && mp_countdown(&host, 40, true, false));
 	}
 	expect(&guest, MP_READY);
 	expect(&host, MP_READY);
@@ -230,7 +235,7 @@ static void session(unsigned i, enum pick pick, enum abort_at cancel)
  * Both room numbers are hints. Neither replaces channel verification. */
 static void room_session(bool nearby)
 {
-	mp_route route = { .nearby = nearby, .relay = nearby ? NULL : getenv("ZN_TEST_RELAY") };
+	mp_route route = { .nearby = nearby, .label = "Room label", .relay = nearby ? NULL : getenv("ZN_TEST_RELAY") };
 	char code[9] = {0};
 	CHECK(nearby || route.relay);
 	choose_port();
@@ -252,6 +257,9 @@ static void room_session(bool nearby)
 		expect(&guest, MP_ROOMS);
 		CHECK(guest.count == 1 && guest.rooms[0].profile == mp_system("NES"));
 		CHECK(!strcmp(host.code, guest.rooms[0].number) && !mp_accept(&guest));
+		CHECK(!strcmp(guest.rooms[0].title, "Room label") && !guest.title[0]);
+		mp_launch unpaired;
+		CHECK(!mp_command(&guest, root, &unpaired) && !mp_command(&host, root, &unpaired));
 		uint8_t first_id = guest.rooms[0].id;
 		stop(&host);
 		expect(&guest, MP_WAIT);
@@ -259,6 +267,7 @@ static void room_session(bool nearby)
 		CHECK(mp_begin_indexed(&host, root, true, "NES", first, LOOP, NULL, NULL, NULL, &route));
 		expect(&guest, MP_ROOMS);
 		CHECK(guest.count == 1 && guest.rooms[0].id != first_id);
+		CHECK(!strcmp(guest.rooms[0].title, "Room label") && !guest.title[0]);
 		guest.selected = 1;
 		CHECK(!mp_pick(&guest));
 		guest.selected = 0;
@@ -276,16 +285,92 @@ static void room_session(bool nearby)
 	stop(&host);
 }
 
+/* The launcher starts the real web broker without a core on the guest
+ * or an input slot on the host. No DS or browser runs in this test. */
+static void phone_server(void)
+{
+	mp_route route = { .web = root, .label = "Sky Racers", .lang = "en" };
+	snprintf(first, sizeof first, "%s/test.nds", root);
+	fixture(first, 1, true);
+	choose_port();
+	CHECK(!mp_begin_indexed(&host, root, false, "NDS", first, LOOP, NULL, NULL, NULL, &route));
+	CHECK(mp_begin_indexed(&host, root, true, "NDS", first, LOOP, NULL, NULL, NULL, &route));
+	expect(&host, MP_SCAN);
+	CHECK(host.port == (unsigned)atoi(getenv("ZN_TEST_PORT")));
+	char target[96];
+	snprintf(target, sizeof target, "http://127.0.0.1:%u/ds/#", host.port);
+	CHECK(!strncmp(host.url, target, strlen(target)) && strlen(host.url) == strlen(target) + 32);
+	CHECK(strlen(host.pin) == 8 && !mp_accept(&host));
+	stop(&host);
+	CHECK(!host.url[0] && !host.pin[0]);
+	fixture(first, 1, false);
+	CHECK(!unlink(first));
+}
+
+/* Check the ordered launch events and the UI clock without sleeping.
+ * A large elapsed time cannot authorize the copy or pair a session. */
+static void phone_lobby(void)
+{
+	int pair[2];
+	CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
+	mp_session s = { .phone = true, .host = true, .fd = pair[0], .ip = LOOP, .profile = mp_system("NDS") };
+	const char *web = "PORT 80\nWEB 1234567890abcdef1234567890abcdef 12345678\n";
+	CHECK(write(pair[1], web, strlen(web)) == (ssize_t)strlen(web));
+	mp_poll(&s);
+	CHECK(s.stage == MP_SCAN && !strcmp(s.pin, "12345678"));
+	CHECK(!strcmp(s.url, "http://127.0.0.1/ds/#1234567890abcdef1234567890abcdef"));
+	char address[64];
+	mp_address(&s, "zyperos.local", address, sizeof address);
+	CHECK(!strcmp(address, "http://zyperos.local"));
+	mp_address(&s, NULL, address, sizeof address);
+	CHECK(!strcmp(address, "http://" LOOP));
+	s.port = 56396;
+	mp_address(&s, "zyperos-2.local", address, sizeof address);
+	CHECK(!strcmp(address, "http://zyperos-2.local:56396"));
+	CHECK(write(pair[1], "PINOFF\n", 7) == 7);
+	mp_poll(&s);
+	CHECK(s.stage == MP_SCAN && !*s.pin && *s.url);
+	CHECK(write(pair[1], "JOINED\nSEND 1024\n", 17) == 17);
+	mp_poll(&s);
+	CHECK(!*s.url && !*s.pin && s.stage == MP_SEND);
+	CHECK(!mp_countdown(&s, 90000, true, true) && !s.counting);
+	CHECK(mp_accept(&s) && s.stage == MP_TRANSFER);
+	CHECK(write(pair[1], "LOBBY NDS\n", 10) == 10);
+	mp_poll(&s);
+	uint32_t at = UINT32_MAX - 500;
+	CHECK(s.stage == MP_LOBBY && !mp_countdown(&s, at - 4000, false, true));
+	CHECK(!mp_countdown(&s, at, true, false) && !mp_countdown(&s, at + DS_MS_HOLD_DEMO - 1, true, false));
+	CHECK(mp_countdown(&s, at + DS_MS_HOLD_DEMO, true, false));
+	CHECK(s.stage == MP_START && !mp_countdown(&s, 8000, true, false));
+	char replies[8];
+	CHECK(read(pair[1], replies, sizeof replies) == 8 && !memcmp(replies, "YES\nYES\n", 8));
+	CHECK(write(pair[1], "READY NDS\n", 10) == 10);
+	mp_poll(&s);
+	CHECK(s.stage == MP_READY);
+	close(pair[1]);
+	mp_end(&s);
+	const mp_stage stages[] = { MP_SEND, MP_LOBBY };
+	for (int i = 0; i < 2; i++) {
+		CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
+		s = (mp_session){ .phone = true, .fd = pair[0], .stage = stages[i] };
+		mp_end(&s);
+		CHECK(read(pair[1], replies, sizeof replies) == 3 && !memcmp(replies, "NO\n", 3));
+		close(pair[1]);
+	}
+}
+
 int main(int argc, char **argv)
 {
-	if (argc > 1 && (!strcmp(argv[1], "--host") || !strcmp(argv[1], "--join"))) return broker(argc, argv);
+	if (argc > 1 && (!strcmp(argv[1], "--host") || !strcmp(argv[1], "--join") || !strcmp(argv[1], "--phone"))) return broker(argc, argv);
 	char self[PATH_MAX], path[PATH_MAX];
 	CHECK(argc == 2 && realpath(argv[0], self) && realpath(argv[1], path));
 	CHECK(!setenv("ZN_TEST_EXECUTABLE", path, 1) && mkdtemp(root));
 	CHECK(!atexit(cleanup));
+	phone_lobby();
 	snprintf(cores, sizeof cores, "%s/cores", root);
 	snprintf(helper, sizeof helper, "%s/zypernet", root);
 	CHECK(!mkdir(cores, 0700) && !symlink(self, helper));
+	phone_server();
 	for (unsigned i = 0; i < sizeof systems / sizeof *systems; i++) {
 		snprintf(core, sizeof core, "%s/%s_libretro.so", cores, systems[i].core);
 		snprintf(first, sizeof first, "%s/%s.%s", root, titles[0], systems[i].ext);

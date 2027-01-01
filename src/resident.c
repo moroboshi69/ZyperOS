@@ -1364,7 +1364,12 @@ bool plat_resident_sync_screens(int timeout_ms)
 
 	if (dsock < 0) return false;
 	while ((int)(SDL_GetTicks() - t0) < timeout_ms) {
-		l = dline(timeout_ms);
+		/* A DS peer can leave even while paused. Preserve its EXIT
+		 * for plat_resident_wait rather than consuming it as a reply. */
+		int left = timeout_ms - (int)(SDL_GetTicks() - t0);
+		const char *next = dpeek(left > 0 ? left : 0);
+		if (!next || !strncmp(next, "EXIT", 4)) break;
+		l = dline(0);
 		if (!l) break;
 		if (strncmp(l, "SCREENS\t", 8) == 0) { d_note_screens(l); return true; }
 		if (strncmp(l, "STYLUS\t", 7) == 0) { d_note_stylus(l); return true; }

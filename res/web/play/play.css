@@ -217,3 +217,105 @@
 }
 .game.picoff .nap, .game.picoff .napname { display: block; }
 
+
+/* Browser-local Nintendo DS. The virtual microphone takes the Picture
+ * switch's place. No audio input device is opened. */
+#blow {
+	pointer-events: auto;
+	min-width: 60px;
+	height: 36px;
+	border: 1px solid var(--edge);
+	border-radius: calc(var(--radius-chip) * var(--corner));
+	color: var(--text);
+	background: var(--raised);
+	font-size: 14px;
+	font-weight: 600;
+	letter-spacing: 0.06em;
+}
+#blow[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+/* A single Screens panel, above both the video and the virtual pad. */
+.game .bar { justify-content: flex-start; }
+.game .switches { margin-left: auto; }
+.game:not([data-display="standard"]) .view { z-index: 0; }
+.game:not([data-display="standard"]) .keysbtn { display: none; }
+.game[data-display="screen"] .ctl { display: none; }
+#dsviews { pointer-events: auto; }
+#dsscreens {
+	display: grid;
+	place-items: center;
+	width: 40px;
+	height: 40px;
+	border-radius: calc(var(--radius-chip) * var(--corner));
+	color: var(--text);
+}
+#dsscreens[aria-expanded="true"] { background: var(--raised); }
+#dsmenu {
+	position: absolute;
+	left: var(--gut);
+	top: 100%;
+	width: min(260px, calc(100% - 2 * var(--gut)));
+	padding: 6px;
+	border: 1px solid var(--edge);
+	border-radius: calc(var(--radius-panel) * var(--corner));
+	background: var(--surface);
+	box-shadow: var(--panel-lift);
+}
+.dsgroup { border-top: 1px solid var(--edge); margin-top: 6px; padding-top: 6px; }
+.game.ds.side #dsmenu {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	width: min(500px, calc(100% - 2 * var(--gut)));
+	gap: 8px;
+}
+.game.ds.side .dsgroup { margin: 0; padding: 0 0 0 8px; border: 0; border-left: 1px solid var(--edge); }
+#dsmenu button {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	width: 100%;
+	min-height: 44px;
+	padding: 6px 14px;
+	font-size: 15px;
+	font-weight: 600;
+	border-radius: calc(var(--radius-key) * var(--corner));
+	color: var(--text);
+}
+#dsmenu button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+#dsswap { margin-top: 6px; background: var(--raised); }
+/* In landscape the display runs between these two groups. Keep the
+ * keyboard on the left next to the player, the switches on the right. */
+.game.side .keysbtn { margin: 0 auto 0 0; }
+.game.ds.compact .keysbtn { display: none; }
+@media (max-width: 419px) {
+	.game.keyboard .keysbtn { display: none; }
+	.game:not(.ds) #dsviews { order: -1; }
+	.game:not(.ds) .state i { display: none; }
+	.game:not(.ds) .bar { column-gap: 6px; padding-inline: 8px; }
+	.game:not(.ds) .switches { gap: 6px; }
+	.game:not(.ds) .switch { gap: 4px; }
+	.game:not(.ds) .switch, .game:not(.ds) .state { font-size: 12px; }
+}
+@media (max-width: 359px) {
+	.game:not(.ds) .bar { column-gap: 4px; padding-inline: 4px; }
+	.game:not(.ds) .switch, .game:not(.ds) .state { font-size: 11px; }
+}
+@media (max-width: 399px) {
+	.game.ds .switches { gap: 8px; }
+	.game.ds #blow { min-width: 48px; }
+}
+.game.ds.compact .switches { gap: 8px; }
+.game.ds.compact .switch { gap: 4px; font-size: 12px; }
+.game.ds.compact #blow { min-width: 48px; }
+#dsjoin .boxes { margin-top: 18px; justify-content: center; }
+#dscode { flex: 1 1 auto; width: 100%; max-width: 300px; height: 54px; font-size: 24px; letter-spacing: 0.25em; }
+#dsprogress { width: 100%; margin-top: 15px; height: 10px; accent-color: var(--accent-ink); }
+#dstitle { overflow-wrap: anywhere; line-height: 1.2; }
+@media (max-height: 520px) {
+	#dsjoin .zy { display: none; }
+}
+@media (max-height: 360px) {
+	#dsjoin h1 { font-size: 18px; }
+	#dsjoin p { font-size: 14px; }
+	#dsjoin { padding-block: 6px; }
+	#dsjoin .panel { padding: 12px; }
+}

@@ -18,6 +18,8 @@
 #include "zyperdraw.h"
 
 #include <stdio.h>
+#include <stdarg.h>
+#include "game_menu.h"
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -33,12 +35,13 @@ volatile sig_atomic_t want_quit;
 ctl_game_state g_ctl_game;
 bool g_ctl_close_menu;
 
-enum scenario { OK, NO_PAD, NO_SUPPORT, SEND_FAIL, CANCEL, POWER, CONTINUE, QUIT, CORE_LOST, CRASH_EXIT };
+enum scenario { OK, NO_PAD, NO_SUPPORT, SEND_FAIL, CANCEL, POWER, CONTINUE, QUIT, CORE_LOST, CRASH_EXIT, DS_CONTROLS };
 static struct {
 	enum scenario test;
 	mp_local_mode mode;
 	int run, pause, resume, stop, waits, end, released, errors, setup;
-	bool cleared, idle, power, off, busy, held, paused;
+	bool cleared, idle, power, off, busy, held, paused, swapped, stylus;
+	int input, changes;
 	char keys[256], dir[128];
 } t;
 
@@ -80,11 +83,37 @@ bool plat_resident_send(const plat_game_run *r)
 	return true;
 }
 
+const char *const gm_layout_names[] = { "stacked", "focus", "single" };
+const char *gm_layout_label(int i) { return gm_layout_names[i]; }
+void screens_get(const char *tag, int *layout, bool *swap)
+{
+	CHECK(!strcmp(tag, "NDS"));
+	*layout = 0;
+	*swap = false;
+}
+void uisound_play(ds_sound s) { CHECK(s == DS_SOUND_MOVE); }
+bool plat_resident_sync_screens(int timeout) { CHECK(timeout == 300); return true; }
+bool plat_resident_swap(void) { return t.swapped; }
+bool plat_resident_stylus(void) { return t.stylus; }
 bool plat_resident_line(const char *fmt, ...)
 {
 	if (!strcmp(fmt, "PAUSE")) { CHECK(t.idle && !t.waits); t.pause++; }
 	else if (!strcmp(fmt, "STOP")) t.stop++;
 	else if (!strcmp(fmt, "RESUME")) { CHECK((t.setup || t.mode == MP_WIRELESS) && t.pause && !t.stop); t.resume++; }
+	else if (!strncmp(fmt, "SETSCREENS", 10) || !strncmp(fmt, "SETSTYLUS", 9)) {
+		static const char *commands[] = {
+			"SETSCREENS\tlayout=stacked\tswap=0", "SETSCREENS\tlayout=focus\tswap=0",
+			"SETSCREENS\tlayout=focus\tswap=1", "SETSTYLUS\ton=1"
+		};
+		char out[120];
+		va_list args;
+		va_start(args, fmt);
+		vsnprintf(out, sizeof out, fmt, args);
+		va_end(args);
+		CHECK(t.mode == MP_WIRELESS && t.changes < 4 && !strcmp(commands[t.changes++], out));
+		if (strstr(out, "swap=1")) t.swapped = true;
+		if (strstr(out, "on=1")) t.stylus = true;
+	}
 	else CHECK(!strncmp(fmt, "SETMUTE", 7) || !strncmp(fmt, "SETSPEAKERQUIET", 15) || !strncmp(fmt, "SETLEVEL", 8));
 	return true;
 }
@@ -94,7 +123,7 @@ int plat_resident_wait(void)
 	CHECK(t.waits < 3);
 	t.waits++;
 	if (t.test == CORE_LOST) return RES_DEAD;
-	if (t.waits == 1 || (t.waits == 2 && (t.test == POWER || t.test == CONTINUE || t.test == QUIT)))
+	if (t.waits == 1 || (t.waits == 2 && (t.test == POWER || t.test == CONTINUE || t.test == QUIT || t.test == DS_CONTROLS)))
 		return RES_PAUSED;
 	return RES_EXIT;
 }
@@ -130,7 +159,12 @@ void present_ground(app *a) {}
 void plat_input_flush(void) {}
 void plat_input_poll(in_state *in)
 {
-	if (t.test == POWER) in->pressed[IN_POWER] = true;
+	if (t.test == DS_CONTROLS) {
+		static const in_button sequence[] = { IN_DOWN, IN_RIGHT, IN_DOWN, IN_ACCEPT, IN_DOWN, IN_ACCEPT, IN_BACK };
+		CHECK(t.input < 7);
+		memset(in, 0, sizeof *in);
+		in->pressed[sequence[t.input++]] = true;
+	} else if (t.test == POWER) in->pressed[IN_POWER] = true;
 	else if (t.test == CONTINUE) in->pressed[IN_BACK] = true;
 	else if (t.test == QUIT) in->pressed[IN_X] = true;
 	else CHECK(false);
@@ -154,8 +188,8 @@ void ui_sounds_follow(void) {}
 int panel_open(void) { return 1; }
 void panel_close(app *a, int lv, bool cut) {}
 int snap_shown(void) { return 1; }
-bool panel_frame(app *a, int lv, float *scrim) { return false; }
-int in_repeat_axis(in_state *in, in_button a, in_button b) { return 0; }
+bool panel_frame(app *a, int lv, float *scrim) { *scrim = 1; return t.test == DS_CONTROLS; }
+int in_repeat_axis(in_state *in, in_button a, in_button b) { return in->pressed[b] - in->pressed[a]; }
 void step_sound(app *a, in_button b, int from, int to) {}
 bool tick_theme(app *a) { return true; }
 void tick_tint(app *a) {}
@@ -218,6 +252,11 @@ int main(void)
 	CHECK(multiplayer_wireless(&a, &match));
 	CHECK(!t.setup && !t.errors && t.resume == 1 && t.waits == 2);
 	CHECK(!t.busy && !t.held && !g_ctl_game.on && access(t.dir, F_OK));
+	memset(&t, 0, sizeof t);
+	t.mode = MP_WIRELESS;
+	t.test = DS_CONTROLS;
+	CHECK(multiplayer_wireless(&a, &match));
+	CHECK(t.changes == 4 && t.stylus && t.swapped && t.resume == 2 && !t.errors);
 	puts("zypernet local: ok");
 	return 0;
 }

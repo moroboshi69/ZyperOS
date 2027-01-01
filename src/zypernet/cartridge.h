@@ -12,6 +12,10 @@
 const char *radio_cartridge(bool host, const char *dir, const char *rom,
                             const char *library, const char *title,
                             const uint8_t core[32], bool (*approval)(bool sending, size_t n));
+/* Stage just the host's cartridge. Borrow the read-only contents until
+ * radio_cartridge_close, the same lifetime as the native match. */
+const char *radio_cartridge_local(const char *dir, const char *rom, int *fd,
+                                  size_t *size, uint8_t sha[32]);
 void radio_cartridge_close(void);
 
 #endif

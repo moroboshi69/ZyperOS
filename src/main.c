@@ -66,6 +66,7 @@
 #include "sort.h"
 #include "share_screen.h"
 #include "multiplayer_screen.h"
+#include "multiplayer_panel.h"
 #include "sync_screen.h"
 #include "immich_screen.h"
 #include "immichd.h"
@@ -5615,6 +5616,10 @@ void snap_draw(app *a, mm_pose pose)
 		codepage_panel(a, s->heading, s->rows, s->n, pose);
 		return;
 	}
+	if (s->kind == PANEL_MULTIPLAYER) {
+		multiplayer_panel(a, s->heading, s->rows, s->n, s->sel, s->accent, pose);
+		return;
+	}
 	if (s->kind == PANEL_SHARE) {
 		screenshare_panel(a, s->heading, s->rows, s->n, s->sel, s->accent, pose);
 		return;
@@ -5721,6 +5726,7 @@ void panel_show(app *a, int kind, const char *heading,
 	else if (kind == PANEL_P2) p2_panel(a, heading, rows, n, sel, accent, f.panel);
 	else if (kind == PANEL_LINK) link_panel(a, heading, rows, n, sel, accent, f.panel);
 	else if (kind == PANEL_CODE) codepage_panel(a, heading, rows, n, f.panel);
+	else if (kind == PANEL_MULTIPLAYER) multiplayer_panel(a, heading, rows, n, sel, accent, f.panel);
 	else if (kind == PANEL_SHARE) screenshare_panel(a, heading, rows, n, sel, accent, f.panel);
 	else if (kind == PANEL_MOVE) move_page(a, heading, rows, n, f.panel);
 	else if (kind == PANEL_CONFIRM) confirm_panel_draw(a, heading, rows, g_snap->marks, n, sel, fixed_w, true, f.panel);

@@ -8367,16 +8367,27 @@ once, still On while the switch is.
 
 ### 11.43 Player 2
 
-**Multiplayer** is the entry for the new flow. A DS game opens Host and Join directly.
-Other supported games show the available equipment first. Each row has one pixel icon.
+**Multiplayer** groups the choices by equipment. Each row has one pixel icon.
 A note below the choices describes the selected row. Keep the button hints below this note.
-Nearby Games comes first. The room list shows only a room number and a system.
-The name of the game appears after both players compare their pairing codes.
-Use the Link panel's private field for the room invite and the pairing code.
-A second confirmation protects game transfers. Both players press A to start in the DS lobby.
-See the [mode map](../tools/zypernet/MULTIPLAYER.md) for the paths and the limits.
+Nearby Games comes first. The list shows each game's title, system art, system name and room number.
+The title can scroll on the selected row. Guests compare a separate code after they select a room.
+
+The lobby uses File Transfer's page header, Zyper, status dots, code cells and key legend (11.16).
+A second handheld or phone lights up when it joins. The DS lobby draws the screensaver preview outline around the game title.
+After two seconds the game starts. A skips the wait. B cancels. No timer can approve a transfer or a pairing code.
+
+A DS browser guest uses the common QR page. The address shows `http://` and the available local name.
+Y shows the IP address. The QR link uses the numeric origin and includes a one-time invite.
+The page hides that link and the PIN from recordings and viewers.
+See the [mode map](../tools/zypernet/MULTIPLAYER.md) for the paths and limits.
 
 **Player 2** still names the controller page, its notices and the browser.
+The browser header uses the same generated keycaps as the pad for Screens and the simulated microphone.
+Screens offers Standard, Overlay and Screen Only. Overlay draws the released pad at 45% opacity.
+A held button keeps its full color. Screen Only keeps the header and removes the virtual buttons.
+The separate DS choices mirror Stacked, Top Focus, Single and Swap Screens.
+The loading page keeps Zyper and the game title still while the status changes.
+Only the transfer shows a percentage. It uses the count of cartridge bytes in the worker.
 The following rules describe that page and the original in-game control.
 
 Who plays the game's second player, in one place: nobody (**Off**), the

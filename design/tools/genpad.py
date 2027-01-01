@@ -583,9 +583,131 @@ def nap():
     return _nap
 
 
+# Header keycaps use the controller's own highlights, shade and held face.
+# The screen shows the same two peaks as things/handheld. The guest's
+# virtual microphone has a grille and a U-shaped cradle.
+HEADER = {
+    "views": [
+        "##############",
+        "#uuZZuuuuuuuu#",
+        "#uZWWZuuuluuu#",
+        "#uZZZZulllLuu#",
+        "#uuuluulllLLu#",
+        "#uulllLllLLLl#",
+        "#ullllLLLllll#",
+        "#LLLLLLLLLLLL#",
+        "##############",
+        "......##......",
+        "....######....",
+    ],
+    "mic": [
+        "...####...",
+        "..######..",
+        "..W#WW#W..",
+        "..######..",
+        "..W#WW#W..",
+        "#.######.#",
+        "#..####..#",
+        ".#......#.",
+        "..######..",
+        "....##....",
+        "..######..",
+    ],
+}
+
+
+def header_icon(rows, colors):
+    w, h = 18, 14
+    g = grid(w, h)
+
+    def inside(x, y):
+        return 0 <= x < w and 0 <= y < h and (x not in (0, w - 1) or y not in (0, h - 1))
+
+    lit(g, inside, colors)
+    for y, row in enumerate(rows):
+        assert len(row) == len(rows[0])
+        for x, cell in enumerate(row):
+            if cell == ".":
+                continue
+            g[y + (h - len(rows)) // 2][x + (w - len(row)) // 2] = (
+                colors["ink"] if cell == "#" else colors["face"] if cell == "W" and colors is SETS["ink"] else cell)
+    return g
+
+
+def view_icon(name):
+    """One silhouette per menu row. Blue is the upper LCD, coral the
+    touch LCD. The browser exchanges the two tints when the player swaps."""
+    g = grid(18, 16)
+
+    def put(x, y, *rows):
+        for j, row in enumerate(rows):
+            for i, letter in enumerate(row):
+                if letter != ".":
+                    g[y + j][x + i] = letter
+
+    def rect(x, y, w, h, letter):
+        for j in range(y, y + h):
+            g[j][x:x + w] = [letter] * w
+
+    def lcd(x, y, w, h, colors="uZU"):
+        front, shine, shade = colors
+        rect(x, y, w, h, "s")
+        rect(x + 1, y + 1, w - 2, h - 2, front)
+        rect(x + 1, y + 1, w - 2, 1, shine)
+        rect(x + 1, y + h - 2, w - 2, 1, shade)
+        for n in range(min(3, h - 4)):
+            g[y + 2 + n][x + 3 - n] = shine
+        if w >= 10:
+            for n in range(min(3, h - 4)):
+                g[y + 2 + n][x + 6 - n] = shine
+
+    if name == "swap":
+        # Two broad arrows, with a cell between their outlines.
+        put(2, 0, ".........Z....", ".........ZZ...", "ZZZZZZZZZZZZ..",
+            "uuuuuuuuuuuuu.", "UUUUUUUUUuuu..", ".........uu...", ".........U....")
+        put(2, 9, "....I.........", "...II.........", "..IIIIIIIIIIII",
+            ".HHHHHHHHHHHHH", "..HHHHHHHHHHHH", "...HH.........", "....H.........")
+    elif name == "stacked":
+        rect(3, 0, 12, 16, "w")
+        lcd(4, 0, 10, 7)
+        rect(3, 7, 12, 2, "g")
+        lcd(4, 9, 10, 7, "pIt")
+    elif name == "focus":
+        lcd(0, 1, 12, 11)
+        rect(1, 12, 10, 1, "g")
+        lcd(12, 8, 6, 6, "pIt")
+    elif name == "single":
+        lcd(1, 1, 16, 13)
+        rect(2, 14, 14, 1, "g")
+    else:
+        # In Standard the controls are on the deck below the picture.
+        # In Overlay they occupy the picture. Screen Only has no buttons.
+        h = 9 if name == "standard" else 14
+        lcd(0, 1, 18, h)
+        put(1, 2, "uuuWWuuuZuuuuuuu", "uuWWWWuuuuuuZuuu", "uuuuuuuuuWuuuuuu")
+        put(1, h - 4, "..........ll....", "....ll...lllL...", "...lllL.llllLL..",
+            "..llllLLlllLLLL.", "LLLLLLLLLLLLLLLL")
+        if name == "standard":
+            rect(1, 10, 16, 6, "g")
+            rect(1, 10, 16, 5, "w")
+            put(2, 10, "..s.......", "..s.......", "sssss.....", "..s.......", "..s.......")
+            put(11, 10, "...HH", "...HH", "UU...", "UU...")
+        elif name == "overlay":
+            put(1, 7, "..s....", ".sWs...", "ssWss..", "WWWWWs.", "ssWss..", ".sWs...", "..s....")
+            put(10, 7, "....ss.", "...sWWs", "...sHHs", ".ss.ss.", "sWWs...", "sZZs...", ".ss....")
+    assert all(len(row) == 18 for row in g)
+    return g
+
+
 def files():
     out = {}
     out.update(nap()[0])
+    for name, rows in HEADER.items():
+        for style, colors in SETS.items():
+            out[f"{style}-{name}"] = header_icon(rows, colors)
+        out[f"{name}-held"] = header_icon(rows, HELD)
+    for name in ("standard", "overlay", "screen", "stacked", "focus", "single", "swap"):
+        out[f"view-{name}"] = view_icon(name)
     for name in ARMS:
         out[f"arm-{name}"] = arm(name)
     for name, v in DIRS.items():

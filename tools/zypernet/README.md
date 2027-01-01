@@ -1,6 +1,7 @@
 # ZyperNet 1
 
-[Phone as Player 2](STREAMING.md) uses ZyperNet streaming in the existing browser and server.
+[Phone as Player 2](STREAMING.md) uses streaming for five systems.
+[Nintendo DS on a phone](ds/web/README.md) runs a second console in the browser.
 [Multiplayer](MULTIPLAYER.md) describes the launcher, Diatom and broker.
 [Rooms](ROOMS.md) covers nearby discovery, the private internet relay and the [DS radio](ds/README.md).
 The standalone lab below exercises the shared-console protocol separately.
@@ -47,6 +48,7 @@ It compares each mode with an independent simulation.
 It also checks early, late and mixed delivery, failed snapshots, corrections across checkpoints, and different RAM values.
 
 The [core test](cores.py) needs a local ARM64 Ubuntu CI image, FCEUmm, Snes9x 2010 and two multiplayer adapters.
+Build the browser module with `sh mk/build-dsperate-wasm.sh --missing`.
 Build the adapters with `sh mk/build-mgba-zypernet.sh --missing` and `sh mk/build-dsperate-zypernet.sh --missing`.
 Use `ZYPERNET_MGBA` and `ZYPERNET_DS` to select individual adapter files for a test.
 The script verifies both adapter checksums against the build scripts.

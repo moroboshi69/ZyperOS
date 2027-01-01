@@ -78,6 +78,8 @@ void codepage_close_up(codepage *p, int room, int tall);
 /* A PIN, a key a digit, from (x, y): **raised** in an **edge** frame, the digit
  * in **title** **text**, as the browser's four boxes take it (its size, and
  * the places of the page: src/hotfit.h) */
+/* The same cells at a caller-supplied width. Callers mark secrets private. */
+void codepage_cells(SDL_Renderer *r, int x, int y, int room, int h, const char *pin);
 void codepage_pin(SDL_Renderer *r, int x, int y, const char *pin);
 int codepage_pin_w(const char *pin);
 

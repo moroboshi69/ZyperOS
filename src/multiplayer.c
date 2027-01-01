@@ -1,10 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "multiplayer.h"
 #include "spawn.h"
+#include "design.h"
 
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -76,6 +78,9 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
 	*s = (mp_session){ .fd = -1, .stage = MP_ERROR, .host = host, .profile = mp_system(tag) };
 	s->nearby = route && route->nearby;
 	s->internet = route && route->relay;
+	s->phone = route && route->web;
+	if (s->phone && (!host || s->nearby || s->internet || (peer && *peer) ||
+	    !s->profile || s->profile->transport != MP_RADIO)) return false;
 	if (s->internet && (s->nearby || (!host && (!route->invite || strlen(route->invite) != 8 ||
 	    strspn(route->invite, "0123456789") != 8)))) return false;
 	if (!self || !*self || (host && !rom) || (rom && !mp_supported(tag, rom)) ||
@@ -84,17 +89,25 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
 	strcpy(s->dir, "/tmp/zypernet.XXXXXX");
 	if (!mkdtemp(s->dir)) { s->dir[0] = 0; return false; }
 	args[n++] = exe;
-	args[n++] = host ? "--host" : "--join";
+	args[n++] = s->phone ? "--phone" : host ? "--host" : "--join";
 	args[n++] = "--bind"; args[n++] = (char *)self;
 	if (peer && *peer) { args[n++] = "--peer"; args[n++] = (char *)peer; }
 	if (s->nearby) { args[n++] = "--nearby"; args[n++] = "1"; }
+	if (host && (s->nearby || s->phone) && route->label && *route->label) {
+		args[n++] = "--label"; args[n++] = (char *)route->label;
+	}
 	if (s->internet) { args[n++] = "--relay"; args[n++] = (char *)route->relay; }
 	args[n++] = "--dir"; args[n++] = s->dir;
-	args[n++] = host ? "--core" : "--cores"; args[n++] = host ? core : cores;
-	if (rom) {
-		args[n++] = "--system"; args[n++] = (char *)tag;
-		args[n++] = "--rom"; args[n++] = (char *)rom;
+	if (s->phone) {
+		if (strlen(self) >= sizeof s->ip) return false;
+		strcpy(s->ip, self);
+		args[n++] = "--web"; args[n++] = (char *)route->web;
+		args[n++] = "--lang"; args[n++] = (char *)(route->lang ? route->lang : "en");
+	} else {
+		args[n++] = host ? "--core" : "--cores"; args[n++] = host ? core : cores;
+		if (rom) { args[n++] = "--system"; args[n++] = (char *)tag; }
 	}
+	if (rom) { args[n++] = "--rom"; args[n++] = (char *)rom; }
 	if (!host && !rom && write_index) {
 		if (!path(library, sizeof library, s->dir, "library")) return false;
 		int file = open(library, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
@@ -146,6 +159,13 @@ bool mp_begin(mp_session *s, const char *root, bool host, const char *tag, const
 	return mp_begin_indexed(s, root, host, tag, rom, self, peer, NULL, NULL, NULL);
 }
 
+void mp_address(const mp_session *s, const char *name, char *out, size_t n)
+{
+	const char *host = name && *name ? name : s->ip;
+	if (s->port == 80) snprintf(out, n, "http://%s", host);
+	else snprintf(out, n, "http://%s:%u", host, s->port);
+}
+
 /* Treat the helper as a finite state machine. No line from a peer can
  * select a file path, start a command or stand in for a player's consent. */
 static void line(mp_session *s, const char *msg)
@@ -157,6 +177,25 @@ static void line(mp_session *s, const char *msg)
 		        !strcmp(why, "rom") || !strcmp(why, "storage") ? MP_CONTENT : MP_NETWORK);
 	} else if (s->stage == MP_WAIT && !strcmp(msg, "WAIT")) {
 		return;
+	} else if (s->phone && s->stage == MP_WAIT && !s->port && !strncmp(msg, "PORT ", 5)) {
+		char *end;
+		unsigned long port = strtoul(msg + 5, &end, 10);
+		if (!port || port > 65535 || *end) { fail(s, MP_FAILED); return; }
+		s->port = (unsigned)port;
+	} else if (s->phone && s->port && s->stage == MP_WAIT && !strncmp(msg, "WEB ", 4) &&
+	           strlen(msg + 4) == 41 && strspn(msg + 4, "0123456789abcdef") == 32 &&
+	           msg[36] == ' ' && strspn(msg + 37, "0123456789") == 8) {
+		char addr[32];
+		mp_address(s, NULL, addr, sizeof addr);
+		snprintf(s->url, sizeof s->url, "%s/ds/#%.32s", addr, msg + 4);
+		memcpy(s->pin, msg + 37, 9);
+		s->stage = MP_SCAN;
+	} else if (s->phone && s->stage == MP_SCAN && !strcmp(msg, "PINOFF")) {
+		memset(s->pin, 0, sizeof s->pin);
+	} else if (s->phone && s->stage == MP_SCAN && !strcmp(msg, "JOINED")) {
+		memset(s->pin, 0, sizeof s->pin);
+		memset(s->url, 0, sizeof s->url);
+		s->stage = MP_CHECK;
 	} else if (s->stage == MP_WAIT && s->host && s->internet && !strncmp(msg, "ROOM ", 5) &&
 	           strlen(msg + 5) == 8 && strspn(msg + 5, "0123456789") == 8) {
 		snprintf(s->code, sizeof s->code, "%.4s %.4s", msg + 5, msg + 9);
@@ -173,8 +212,21 @@ static void line(mp_session *s, const char *msg)
 		if (!token || token > 255) { fail(s, MP_FAILED); return; }
 		if (found) {
 			if (id[3] != ' ' || strspn(id + 4, "0123456789") != 4 || id[8] != ' ') { fail(s, MP_FAILED); return; }
-			const mp_profile *p = mp_system(id + 9);
-			if (!p || s->count >= 4) { fail(s, MP_FAILED); return; }
+			/* Only the text after the tab is a title. The rest of the
+			 * room identity is independent of its display label. */
+			const char *label = strchr(id + 9, '\t');
+			char tag[8];
+			if (!label || (size_t)(label - (id + 9)) >= sizeof tag) { fail(s, MP_FAILED); return; }
+			size_t n = (size_t)(label - (id + 9));
+			memcpy(tag, id + 9, n);
+			tag[n] = 0;
+			const mp_profile *p = mp_system(tag);
+			label++;
+			if (!p || s->count >= 4 || !*label || strlen(label) >= sizeof s->rooms[0].title ||
+			    strpbrk(label, "\t\r/\\")) { fail(s, MP_FAILED); return; }
+			for (unsigned i = 0; i < s->count; i++)
+				if (s->rooms[i].id == token) { fail(s, MP_FAILED); return; }
+			strcpy(s->rooms[s->count].title, label);
 			s->rooms[s->count].profile = p;
 			s->rooms[s->count].id = (uint8_t)token;
 			memcpy(s->rooms[s->count++].number, id + 4, 4);
@@ -188,10 +240,12 @@ static void line(mp_session *s, const char *msg)
 			if (s->selected && (i < s->selected || s->selected >= s->count)) s->selected--;
 			if (!s->count) s->stage = MP_WAIT;
 		}
-	} else if (s->stage == MP_WAIT && !strncmp(msg, "PAIR ", 5) &&
+	} else if (!s->phone && s->stage == MP_WAIT && !strncmp(msg, "PAIR ", 5) &&
 	           strlen(msg + 5) == 8 && strspn(msg + 5, "0123456789") == 8) {
 		snprintf(s->code, sizeof s->code, "%.4s %.4s", msg + 5, msg + 9);
 		s->stage = MP_PAIR;
+	} else if (!s->phone && (s->stage == MP_LOBBY || s->stage == MP_START) && !strcmp(msg, "SKIP")) {
+		s->skip = true;
 	} else if (!s->host && s->stage == MP_CHECK && !strncmp(msg, "TITLE ", 6) && msg[6]) {
 		snprintf(s->title, sizeof s->title, "%.*s", (int)sizeof s->title - 1, msg + 6);
 	} else if (s->stage == MP_CHECK && !strncmp(msg, s->host ? "SEND " : "TAKE ", 5)) {
@@ -227,6 +281,7 @@ void mp_poll(mp_session *s)
 		if (buf[i] == '\n') {
 			s->input[s->used] = 0;
 			line(s, s->input);
+			if (s->phone) memset(s->input, 0, sizeof s->input);
 			s->used = 0;
 			if (s->stage == MP_ERROR) return;
 		} else s->input[s->used++] = buf[i];
@@ -251,6 +306,20 @@ bool mp_accept(mp_session *s)
 	return true;
 }
 
+uint32_t mp_elapsed(const mp_session *s, uint32_t now)
+{
+	uint32_t ms = s->counting ? now - s->since : 0;
+	return ms > DS_MS_HOLD_DEMO ? DS_MS_HOLD_DEMO : ms;
+}
+
+bool mp_countdown(mp_session *s, uint32_t now, bool visible, bool press)
+{
+	if (s->stage != MP_LOBBY || !visible) return false;
+	if (!s->counting) { s->since = now; s->counting = true; }
+	if (!press && !s->skip && mp_elapsed(s, now) < DS_MS_HOLD_DEMO) return false;
+	return mp_accept(s);
+}
+
 bool mp_command(const mp_session *s, const char *root, mp_launch *run)
 {
 	if (s->stage != MP_READY || !s->profile) return false;
@@ -269,6 +338,16 @@ bool mp_command(const mp_session *s, const char *root, mp_launch *run)
 
 void mp_end(mp_session *s)
 {
+	/* Give a waiting browser the reason for leaving. The broker emits
+	 * its final status after sending the close frame. Never wait on
+	 * a browser round trip or on a game which has already started. */
+	if (s->phone && s->fd >= 0 && (s->stage == MP_SEND || s->stage == MP_LOBBY) &&
+	    tell(s, "NO\n", 3) && s->pid > 0) {
+		struct pollfd p = { s->fd, POLLIN, 0 };
+		(void)poll(&p, 1, 60);
+	}
+	memset(s->pin, 0, sizeof s->pin);
+	memset(s->url, 0, sizeof s->url);
 	if (s->fd >= 0) { close(s->fd); s->fd = -1; }
 	if (s->pid > 0) {
 		/* Only our own unreaped child. Cancel a pending accept or TLS read. */

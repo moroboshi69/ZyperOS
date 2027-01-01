@@ -2811,21 +2811,37 @@ Read the new game prompt before you leave your current game.
 * For two handhelds, choose **Host** on one and **Join** on the other.
   A guest can also open **MENU > Connections > Multiplayer** without a game.
   Join the same Wi-Fi network. Select **Nearby Games** on each handheld.
-  The guest selects the four-digit number that the host shows.
+  Nearby players can see the game title, system and four-digit room number.
+  The guest selects the game and checks the room number.
   If the host starts a hotspot, join it in Wi-Fi settings first.
   For a USB data cable, choose **USB Cable** on both handhelds.
   Compare the eight digits on both screens. Cancel if they differ.
   Both players must agree before the host sends a temporary game copy.
   Only share games that you have permission to share.
-* For Nintendo DS, press **A** on each handheld when both players connect.
-  Open the game's local wireless menu on each handheld.
-  Create a game on one handheld. Join it on the other.
-  Choose a mode that uses two cartridges. This build does not support Download Play.
+* For Nintendo DS, choose **Two Handhelds** or **Phone or Computer**.
+  For a browser, use a trusted Wi-Fi network, a hotspot or a computer on the USB cable.
+  Scan the QR code. Alternatively, open the address on the handheld and enter the Game PIN.
+  The usual address is `http://zyperos.local`. Press **Y** for the IP address.
+  The host approves a temporary copy. The phone shows the game title, transfer progress and verification status.
+  The browser runs Player 2's DS.
+  The browser does not need a game file from the guest.
+* The DS game starts two seconds after both players connect and verify the game.
+  Press **A** to start immediately. Press **B** to cancel.
+  Open local wireless in the game on both devices. Create a game on one and join on the other.
+  Use a mode that supports two cartridges. This build does not support Download Play.
+* On the phone, tap the screen button beside **Player 2**.
+  **Standard** puts the pad beside or below the game.
+  **Overlay** puts transparent controls over the picture.
+  **Screen Only** hides the pad. Tap the screen button again to restore it.
+* For DS screen layouts on the handheld, press **MENU**.
+  Choose **Stacked**, **Top Focus** or **Single**. Select **Swap Screens** to change which screen comes first.
+  Tap or drag on the touch screen in any view that shows it.
+  In Single, swap to the touch screen first. The MIC button simulates blowing into the DS microphone.
 * **Internet Room** needs a private relay server. Both players enter the same server address.
   The host gives the guest a single-use room code. It expires after 90 seconds.
   After the guest joins, compare the separate pairing codes.
   Slow connections can interrupt DS games. This feature does not connect to Nintendo services.
-* For a phone or USB controller, choose that device.
+* On NES, SNES, GB, GBC and GBA, choose a phone or USB controller.
   NES and SNES games use two controllers on one console.
   GB, GBC and GBA games use two linked consoles.
   The phone shows the second screen. A USB controller uses the handheld display.

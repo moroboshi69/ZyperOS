@@ -18,11 +18,13 @@ ZN_SDL := $(shell pkg-config --exists sdl2 SDL2_image SDL2_ttf 2>/dev/null && ec
 check-zypernet: $(ZN_OUT)/zypernet-check $(if $(ZN_TLS),$(ZN_OUT)/zypernet $(ZN_OUT)/zn-launcher-check $(ZN_OUT)/zn-radio-check $(ZN_OUT)/zn-cartridge-check) \
                 $(if $(ZN_SDL),$(ZN_OUT)/zn-local-check)
 	@$<
+	@if command -v node >/dev/null; then node $(ZN_LAB)/ds/view-check.js; else echo "DS screen check skipped (Node required)"; fi
 ifeq ($(ZN_TLS),yes)
 	@$(ZN_OUT)/zn-radio-check
 	@python3 -B $(ZN_LAB)/relay-check.py
 	@python3 -B $(ZN_LAB)/cartridge-check.py $(ZN_OUT)/zn-cartridge-check
 	@python3 $(ZN_LAB)/broker-check.py $(ZN_OUT)/zypernet
+	@python3 -B $(ZN_LAB)/phone-check.py $(ZN_OUT)/zypernet
 	@python3 -B $(ZN_LAB)/rooms-check.py $(ZN_OUT)/zn-launcher-check $(abspath $(ZN_OUT)/zypernet)
 else
 	@echo "ZyperNet broker tests skipped (OpenSSL and liblzma required)"
@@ -41,12 +43,12 @@ $(ZN_OUT)/zn-radio-check: $(ZN_LAB)/radio-check.c src/zypernet/peer.c src/zypern
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -DZN_RADIO_PULSE_MS=200 -o $@ $(filter %.c,$^) $$(pkg-config --cflags --libs openssl)
 
-$(ZN_OUT)/zn-launcher-check: $(ZN_LAB)/launcher-check.c src/multiplayer.c src/multiplayer.h src/spawn.c src/spawn.h FORCE
+$(ZN_OUT)/zn-launcher-check: $(ZN_LAB)/launcher-check.c src/multiplayer.c src/multiplayer.h src/design.h src/zypernet/profiles.h src/spawn.c src/spawn.h FORCE
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -o $@ $(filter %.c,$^)
 
 $(ZN_OUT)/zn-local-check: $(ZN_LAB)/local-check.c src/multiplayer_local.c src/multiplayer.c src/multiplayer.h \
-                          src/multiplayer_local.h src/rmtree.c src/spawn.c FORCE
+                          src/multiplayer_local.h src/zypernet/profiles.h src/rmtree.c src/spawn.c FORCE
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -Wno-unused-parameter -o $@ $(filter %.c,$^) \
 	      $$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf)
@@ -55,11 +57,12 @@ $(ZN_OUT)/zypernet-check: $(ZN_LAB)/test.c $(ZN_SRC) $(ZN_HEADERS) src/p2.c src/
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -o $@ $< $(ZN_SRC) src/p2.c
 
-ZN_BROKER = src/zypernet/broker.c src/zypernet/room.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/cartridge.c $(ZN_SRC) diatom/src/zip.c
-$(ZN_OUT)/zypernet: $(ZN_BROKER) $(ZN_HEADERS) $(wildcard src/zypernet/*.h)
+ZN_BROKER = src/zypernet/broker.c src/zypernet/phone.c src/p2d/ws.c src/sha1.c src/httpd.c src/cardwork.c \
+            src/zypernet/room.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/cartridge.c $(ZN_SRC) diatom/src/zip.c
+$(ZN_OUT)/zypernet: $(ZN_BROKER) $(ZN_HEADERS) $(wildcard src/zypernet/*.h) src/p2d/ws.h src/sha1.h src/httpd.h src/cardwork.h
 	@mkdir -p $(ZN_OUT)
-	$(CC) $(ZN_FLAGS) -Idiatom/include -Idiatom/src -o $@ $(ZN_BROKER) \
-	      $$(pkg-config --cflags --libs openssl liblzma) -lz -lm
+	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -Idiatom/include -Idiatom/src -o $@ $(ZN_BROKER) \
+	      $$(pkg-config --cflags --libs openssl liblzma) -lz -lm -lpthread
 
 # Developer binaries only. No launcher, image or default Diatom build links these.
 .PHONY: zypernet-lab zypernet-core-test

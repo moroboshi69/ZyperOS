@@ -2848,6 +2848,16 @@ for _name, _tag, _row in (("game", "SFC", "122"), ("game-alone", "SFC", "126"), 
                           ("game-never", "N64", "122")):
     EXTRA.setdefault("speed-" + _name, ("demo", _tag, ["--screen", "games", "--hk-game", "--hotkeys", _row]))
 EXTRA.setdefault("hotkeys-ff-capture", ("demo", "PS1", ["--hotkeys", "9", "--hk-capture", "2", "--hk-key", "3"]))
+# Multiplayer and its native DS browser room. These use the launcher's
+# own panels with stand-in credentials and never open a network connection.
+for _kind in ("hub hub-gb hub-gba hub-gbpad hub-gblink hub-phone hub-dsphone "
+              "host join wifi usb guest internet webway "
+              "webcable scan manual full nearby invite hot "
+              "lobby webready websend pair send take fresh "
+              "restart looking transfer ready lost closed content "
+              "core ").split():
+    EXTRA.setdefault("multiplayer-" + _kind, ("demo", "NES", ["--screen", "games", "--multiplayer", _kind]))
+
 # Player 2 (src/p2.h): its one page over a paused NES game in every state
 # (--player2), the choice of who plays player 2 at its top. Under the phone:
 # the code on the hotspot with nobody yet and its address under it, a player

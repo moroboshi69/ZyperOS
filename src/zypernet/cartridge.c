@@ -112,7 +112,7 @@ static bool read_at(int fd, uint64_t at, void *data, size_t n)
 	return true;
 }
 
-static bool fits(uint64_t n) { return n >= 512 && n <= ROM_MAX; }
+static bool fits(uint64_t n) { return n >= 4096 && n <= ROM_MAX; }
 
 /* The prefix and ZIP directory CRC are only search filters. SHA-256 is
  * always taken from the actual uncompressed cartridge, including its header. */
@@ -402,21 +402,44 @@ static const char *take_game(const char *dir, const char *rom, const char *libra
 	return memcmp(proof, id.sha, sizeof proof) ? "rom" : NULL;
 }
 
+static bool open_directory(const char *dir)
+{
+	struct stat st;
+	directory = open(dir, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW);
+	if (directory < 0 || fstat(directory, &st) || st.st_uid != geteuid() || (st.st_mode & 077)) {
+		radio_cartridge_close();
+		return false;
+	}
+	return true;
+}
+
+const char *radio_cartridge_local(const char *dir, const char *rom, int *fd,
+                                  size_t *size, uint8_t sha[32])
+{
+	identity id = {0};
+	if (!dir || *dir != '/' || directory >= 0 || !rom || !fd || !size || !sha) return "config";
+	if (!open_directory(dir)) return "storage";
+	enum found r = source(rom, NULL, &id);
+	if (r != AVAILABLE) {
+		radio_cartridge_close();
+		return r == NO_ROOM ? "storage" : "rom";
+	}
+	*fd = game;
+	*size = id.size;
+	memcpy(sha, id.sha, 32);
+	return NULL;
+}
+
 const char *radio_cartridge(bool host, const char *dir, const char *rom, const char *library,
                             const char *title, const uint8_t core[32], bool (*approval)(bool, size_t))
 {
 	uint8_t hello[37] = { 'Z', 'D', 'C', 1, host ? 0 : 1 }, other[37];
-	struct stat st;
 	if (!core || !dir || *dir != '/' || directory >= 0) return "config";
 	memcpy(hello + 5, core, 32);
 	if (!peer_send(hello, sizeof hello) || !peer_recv(other, sizeof other)) return "connection";
 	hello[4] ^= 1;
 	if (memcmp(hello, other, sizeof hello)) return "incompatible";
-	directory = open(dir, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW);
-	if (directory < 0 || fstat(directory, &st) || st.st_uid != geteuid() || (st.st_mode & 077)) {
-		radio_cartridge_close();
-		return "storage";
-	}
+	if (!open_directory(dir)) return "storage";
 	const char *err = host ? send_game(rom, approval) : take_game(dir, rom, library, title, approval);
 	if (err) radio_cartridge_close();
 	return err;

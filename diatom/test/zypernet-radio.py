@@ -69,6 +69,10 @@ with tempfile.TemporaryDirectory(prefix='d-radio-') as tmp:
                                     assert client.recv(16) == bytes([seat])
                                 ask('PAUSE', 'PAUSED')
                                 assert 'dual=1' in ask('SCREENS', 'SCREENS')
+                                for mode in ('single', 'stacked', 'focus'):
+                                    for swap in (0, 1):
+                                        fields = f'layout={mode}\tswap={swap}'
+                                        ask('SETSCREENS\t' + fields, 'SCREENS\t' + fields + '\tdual=1')
                                 ask('SETSTYLUS\ton=1', 'STYLUS\ton=1')
                                 ask('SETSTYLUS\ton=0', 'STYLUS\ton=0')
                                 for command in ('SAVE', 'LOAD', 'SETCHEATS', 'SETCHEEVOS'):

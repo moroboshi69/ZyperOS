@@ -35,6 +35,12 @@ for name in mgba dsperate; do
 	script=build-$name-zypernet.sh
 	sed "s/^SHA=.*/SHA=$sum/" "mk/$script" > "$D/root/mk/$script" || exit 1
 done
+# Only the matching browser pair can skip the Wasm toolchain.
+mkdir -p "$D/vendor/zypernet"
+for ext in js wasm; do echo "test-$ext" > "$D/vendor/zypernet/ds.$ext"; done
+js=$(shasum -a 256 "$D/vendor/zypernet/ds.js" | cut -d' ' -f1)
+wasm=$(shasum -a 256 "$D/vendor/zypernet/ds.wasm" | cut -d' ' -f1)
+sed "s/^js_sha=.*/js_sha=$js/; s/^wasm_sha=.*/wasm_sha=$wasm/" mk/build-dsperate-wasm.sh > "$D/root/mk/build-dsperate-wasm.sh" || exit 1
 cores=$(awk -F'|' '$1 == "sys" { n = split($4, c, ","); for (i = 1; i <= n; i++)
 	if (c[i] !~ /^run:/) print c[i] }' config/systems.cfg | sort -u)
 for c in $cores; do echo "made-up $c" > "$D/vendor/cores/${c}_libretro.so"; done
@@ -72,6 +78,15 @@ for name in mgba_zypernet dsperate_zypernet; do
 			ok "the $state $name is built" || bad "$state $name: $(cat "$D/out")"
 	done
 	mv "$D/away" "$so"
+done
+
+for ext in js wasm; do
+	asset=$D/vendor/zypernet/ds.$ext
+	mv "$asset" "$D/away"
+	if run; then bad "a missing ds.$ext passed"; else ok "a missing ds.$ext requires a build"; fi
+	echo stale > "$asset"
+	if run; then bad "a stale ds.$ext passed"; else ok "a stale ds.$ext requires a build"; fi
+	mv "$D/away" "$asset"
 done
 
 mv "$D/vendor/beehive" "$D/away"

@@ -827,6 +827,84 @@ static const char *const PIXEL_COLOR_LINK[] = {
 	"....................",
 };
 
+/* color/check: 20 x 20 cells */
+#define PIXEL_COLOR_CHECK_W 20
+#define PIXEL_COLOR_CHECK_H 20
+static const char *const PIXEL_COLOR_CHECK[] = {
+	"....................",
+	"...77777777777777...",
+	"..7333333333333337..",
+	".73llllllllllllll47.",
+	".73llllllllllllll47.",
+	".73llllllllllllll47.",
+	".73llllllllllllll47.",
+	".73lllllllllllkll47.",
+	".73llllllllllkkll47.",
+	".73lllllllllkklll47.",
+	".73llklllllkkllll47.",
+	".73llkklllkklllll47.",
+	".73lllkklkkllllll47.",
+	".73llllkkklllllll47.",
+	".73lllllkllllllll47.",
+	".73llllllllllllll47.",
+	".73llllllllllllll47.",
+	"..7444444444444447..",
+	"...77777777777777...",
+	"....................",
+};
+
+/* color/link-lost: 20 x 20 cells */
+#define PIXEL_COLOR_LINK_LOST_W 20
+#define PIXEL_COLOR_LINK_LOST_H 20
+static const char *const PIXEL_COLOR_LINK_LOST[] = {
+	"....................",
+	"....................",
+	".ssssss......ssssss.",
+	"s000000s....s333333s",
+	"sddddd2s....slllll4s",
+	"sdllll2s....slWWWW4s",
+	"sdllll2s....slWWWW4s",
+	"sd44442s....sl11114s",
+	"sddddd2s....slllll4s",
+	"sddddd2s....slllll4s",
+	"sdkkdH2s....slkklH4s",
+	"sdkddd2s....slklll4s",
+	"sddddd2s....slllll4s",
+	"sddddd2s....slllll4s",
+	".ssssss......ssssss.",
+	"....2..........2....",
+	"....2...H..H...2....",
+	"....2....HH....2....",
+	".....222.HH.222.....",
+	"........H..H........",
+};
+
+/* color/chip: 20 x 20 cells */
+#define PIXEL_COLOR_CHIP_W 20
+#define PIXEL_COLOR_CHIP_H 20
+static const char *const PIXEL_COLOR_CHIP[] = {
+	"....................",
+	"......ss.ss.ss......",
+	".....s10s10s10s.....",
+	".....s11s11s11s.....",
+	".....s11s11s11s.....",
+	"..sssdddddddddksss..",
+	".s111d22222222k111s.",
+	".s011d22222222k110s.",
+	"..sssd22333422ksss..",
+	".s111d223ll422k111s.",
+	".s011d223ll422k110s.",
+	"..sssd22444422ksss..",
+	".s111d22222222k111s.",
+	".s011d22222222k110s.",
+	"..ssskkkkkkkkkksss..",
+	".....s11s11s11s.....",
+	".....s11s11s11s.....",
+	".....s10s10s10s.....",
+	"......ss.ss.ss......",
+	"....................",
+};
+
 /* color/switch-on: 15 x 9 cells */
 #define PIXEL_COLOR_SWITCH_ON_W 15
 #define PIXEL_COLOR_SWITCH_ON_H 9

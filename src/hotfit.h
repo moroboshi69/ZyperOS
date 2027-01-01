@@ -97,12 +97,28 @@ typedef struct {
  * after its slash, the site and the page. */
 static inline hotfit hotfit_address(const char *s, int room, hotfit_width width, void *ctx)
 {
-	const char *port = strrchr(s, ':');
+	/* The colon in an HTTP scheme belongs to the address. A port
+	 * may begin a second line, but never split http:// itself. */
+	const char *host = !strncmp(s, "http://", 7) ? s + 7 : s;
+	const char *port = strrchr(host, ':');
 	hotfit f = { .lines = 1 };
 
 	snprintf(f.line[0], sizeof f.line[0], "%s", s);
 	if (width(ctx, false, s) <= room) return f;
-	if (!port || port == s) {
+	if (host != s) {
+		if (width(ctx, true, s) <= room) { f.small = true; return f; }
+		/* The longest fallback IPv4 address and a high port can
+		 * exceed a column even without the port. Keep whole octets. */
+		if (port) {
+			char first[64];
+			snprintf(first, sizeof first, "%.*s", (int)(port - s), s);
+			if (width(ctx, true, first) > room) {
+				const char *dot = strchr(host, '.');
+				if (dot && dot < port) port = dot + 1;
+			}
+		}
+	}
+	if (!port || port == host) {
 		const char *slash = strrchr(s, '/');
 
 		if (width(ctx, true, s) > room && slash && slash[1]) {

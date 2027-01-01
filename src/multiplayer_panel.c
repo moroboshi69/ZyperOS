@@ -1,0 +1,205 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "multiplayer_panel.h"
+#include "codepage.h"
+#include "design.h"
+#include "ds/layout.h"
+#include "ds/panel.h"
+#include "ds/sysart.h"
+#include "home.h"
+#include "i18n.h"
+#include "linebreak.h"
+#include "meshart.h"
+#include "panel.h"
+#include "platform.h"
+#include "private.h"
+#include "quickart_tex.h"
+#include "theme.h"
+#include "tourdraw.h"
+#include "ui.h"
+
+#include <string.h>
+
+/* The selected title slides only after the first pause, as on the shelf. */
+static struct { int sel; float from; unsigned at; } focus = { .sel = -1 };
+
+void multiplayer_panel_fresh(void) { focus.sel = -1; }
+
+static float cursor(unsigned now)
+{
+	float t = (float)(now - focus.at) / DS_MS_QUICK;
+	return t >= 1 ? (float)focus.sel : focus.from + (focus.sel - focus.from) * ds_out(t);
+}
+
+static void title_line(SDL_Renderer *r, const char *s, int x, int y, int w, bool active, unsigned since, SDL_Color ink)
+{
+	TTF_Font *f = ui_font(UI_F_MENU);
+	char buf[512];
+	if (active && ui_text_width(f, s) > w) {
+		ui_text_marquee(r, f, s, x, ui_cap_y(f, y), w, since, ink);
+	} else {
+		ui_fit_text(f, s, buf, sizeof buf, w);
+		ui_text(r, f, buf, x, ui_cap_y(f, y), -1, ink);
+	}
+}
+
+/* Two rows per host in the snapshot: title and short room number, then
+ * the trusted local system tag and name. The remote text selects no art. */
+static void rooms(SDL_Renderer *r, const ds_page_frame *f, const menu_row *rows, int n, int sel, unsigned now)
+{
+	const ds_theme *th = theme();
+	int h = ui_font_line(UI_F_MENU) + ui_font_line(UI_F_META) + 2 * DS_GRID;
+	int top = f->body_y, available = f->foot_y - HOT_FOOT - top;
+	int gap = DS_LIST_ROW_GAP;
+	if (n < 1 || n > 4 || sel < 0 || sel >= n) return;
+	if (n * h + (n - 1) * gap > available) h = (available - (n - 1) * gap) / n;
+	int pitch = h + gap;
+	if (sel != focus.sel) {
+		focus.from = focus.sel < 0 || focus.sel >= n ? (float)sel : cursor(now);
+		focus.sel = sel;
+		focus.at = now;
+	}
+	SDL_Rect row = { f->x0, top, f->body.w, h };
+	for (int i = 0; i < n; i++) {
+		row.y = top + pitch * i;
+		ui_round_rect(r, &row, DS_RADIUS_ROW, ui_col(th->raised, 255));
+	}
+	row.y = top + (int)(cursor(now) * pitch + 0.5f);
+	ui_round_rect(r, &row, DS_RADIUS_ROW, ui_col(th->accent, 255));
+	for (int i = 0; i < n; i++) {
+		const menu_row *game = rows + 2 * i, *system = game + 1;
+		const int cy = top + pitch * i + h / 2, inset = 3 * DS_GRID;
+		const int art = h - 2 * DS_GRID, x = row.x + inset + art + inset;
+		const int right = f->x1 - inset;
+		const int digits = ui_text_tabular_width(ui_font(UI_F_MENU), "8888");
+		const int width = right - digits - DS_SECTION - x;
+		const SDL_Color ink = i == sel ? ui_col(th->on_accent, 255) : UI_TEXT;
+		ds_sysart_draw(r, home_art_key(system->label), row.x + inset, cy, art, 255);
+		title_line(r, game->label, x, cy - DS_LINE_META / 2, width, i == sel, now - focus.at, ink);
+		ui_text(r, ui_font(UI_F_META), system->value, x, ui_cap_y(ui_font(UI_F_META), cy + DS_LINE_MENU / 2),
+		        -1, i == sel ? ink : UI_TEXT_DIM);
+		ui_text_tabular(r, ui_font(UI_F_MENU), game->value, right, ui_cap_y(ui_font(UI_F_MENU), cy), 1, ink);
+	}
+}
+
+static void path_draw(SDL_Renderer *r, int x, int end, int cy, bool live, unsigned now)
+{
+	const int pitch = 3 * DS_GRID, w = 3 * DS_GRID / 2, h = DS_GRID;
+	int offset = live ? (int)(now % 1100) * pitch / 1100 : 0;
+	for (int at = x + offset - pitch; at < end; at += pitch) {
+		int l = at < x ? x : at, right = at + w > end ? end : at + w;
+		if (right - l >= h)
+			ui_round_rect(r, &(SDL_Rect){ l, cy - h / 2, right - l, h }, h / 2,
+			              ui_col(live ? theme()->accent_ink : theme()->track, 255));
+	}
+}
+
+/* Use the same handheld, phone and keyed art as the other network pages.
+ * The far device stays faint until it joins. No texture work on a game frame. */
+static void pair_art(SDL_Renderer *r, const char *mark, int cx, int cy, int reach, unsigned look, unsigned now)
+{
+	bool live = look & MP_PAGE_LIVE;
+	int cell = reach < 200 ? 6 : 8;
+	int before = reach - 10 * cell - DS_GRID, after = 6 * cell + DS_GRID;
+	path_draw(r, cx - before, cx - after, cy, live, now);
+	path_draw(r, cx + after, cx + before, cy, live, now);
+	meshart_draw(r, MA_HANDHELD, &(SDL_Rect){ cx - reach, cy, 0, 0 }, cell, 255);
+	meshart_draw(r, look & MP_PAGE_PHONE ? MA_PHONE : MA_HANDHELD,
+	             &(SDL_Rect){ cx + reach, cy, 0, 0 }, cell, live ? 255 : 118);
+	quickart_draw(r, quickart_at(mark), QUICKART_COLOR, cx, cy, 12 * cell, 255);
+}
+
+static void game_line(SDL_Renderer *r, const ds_page_frame *f, const menu_row *game, int cy, unsigned now, unsigned look)
+{
+	if (!game->label || !*game->label) return;
+	const char *art = game->value ? home_art_key(game->value) : NULL;
+	int inset = art ? 9 * DS_GRID : 0;
+	int w = ui_text_width(ui_font(UI_F_MENU), game->label) + inset;
+	int maxw = f->body.w - 2 * DS_SECTION;
+	if (w > maxw) w = maxw;
+	int x = f->x0 + (f->body.w - w) / 2;
+	if (look & MP_PAGE_COUNT) {
+		float line = (float)(look >> MP_TIME_SHIFT) / DS_MS_HOLD_DEMO;
+		SDL_FRect ring = { x - DS_SECTION, cy - 5 * DS_GRID, w + 2 * DS_SECTION, 10 * DS_GRID };
+		tour_demo_ring(r, &ring, DS_RADIUS_ROW, 0.0f, 0.0f, line);
+	}
+	if (art) ds_sysart_draw(r, art, x, cy, 7 * DS_GRID, 255);
+	title_line(r, game->label, x + inset, cy, w - inset, true, now, UI_TEXT);
+}
+
+static void digits(SDL_Renderer *r, const char *code, int cx, int y)
+{
+	const int group = 4 * HOT_CELL_H + 3 * HOT_CELL_GAP, gap = 6 * DS_GRID;
+	if (strlen(code) == 4) codepage_cells(r, cx - group / 2, y, group, HOT_CELL_H, code);
+	else if (strlen(code) == 9 && code[4] == ' ') {
+		char left[5] = {0};
+		memcpy(left, code, 4);
+		codepage_cells(r, cx - group - gap / 2, y, group, HOT_CELL_H, left);
+		codepage_cells(r, cx + gap / 2, y, group, HOT_CELL_H, code + 5);
+	}
+}
+
+static void detail(SDL_Renderer *r, const ds_page_frame *f, const menu_row *rows, unsigned look, unsigned now)
+{
+	const char *code = rows[MP_ART].value, *art = rows[MP_ART].label;
+	const int cx = ZYPEROS_SCREEN_W / 2, top = f->body_y, end = f->foot_y - HOT_FOOT;
+	const int mid = (top + end) / 2;
+	if (look & MP_PAGE_HOT) {
+		const int side = hotfit_tile(ZYPEROS_SCREEN_W, f->foot_y);
+		const int x = f->x0 + side + HOT_GAP;
+		codepage network = { .part = {
+			{ CODEPAGE_NAME, T(S_HOTPANEL_NETWORK), rows[MP_NET].label, NULL },
+			{ CODEPAGE_NAME, T(S_PANEL_PASSWORD), rows[MP_NET].value, NULL },
+			{ CODEPAGE_CELLS, T(S_MULTIPLAYER_INVITE), code, NULL },
+		}, .n = 3 };
+		pair_art(r, art, f->x0 + side / 2, mid - 6 * DS_GRID, 19 * DS_GRID, look, now);
+		codepage_column(r, &network, x, top, f->x1 - x, end - top, now);
+		codepage note = { .part = {{ CODEPAGE_WORDS, NULL, rows[MP_NOTE].label, NULL }}, .n = 1 };
+		codepage_column(r, &note, f->x0, mid + 6 * DS_GRID, side, end - mid - 6 * DS_GRID, now);
+		return;
+	}
+	const bool number = code && *code, game = rows[MP_GAME].label && *rows[MP_GAME].label;
+	const int art_y = (number || game) ? top + 11 * DS_GRID : mid - 6 * DS_GRID;
+	pair_art(r, art, cx, art_y, 31 * DS_GRID, look, now);
+	const int body = art_y + 13 * DS_GRID;
+	int y;
+	if (number) {
+		int row = body + 2 * DS_GRID;
+		digits(r, code, cx, row);
+		y = row + HOT_CELL_H;
+	} else if (game) {
+		game_line(r, f, rows + MP_GAME, body + 5 * DS_GRID, now, look);
+		y = body + 10 * DS_GRID;
+	} else y = body;
+	/* Keep the instruction and its supporting line under the illustration.
+	 * Fit long translations with the same line breaker as File Transfer. */
+	const char *note[] = { rows[MP_NOTE].label, rows[MP_NOTE].value };
+	char lines[2][3][LB_LINE];
+	int count[2] = {0};
+	for (int i = 0; i < 2; i++)
+		if (note[i] && *note[i]) count[i] = ui_balance_lines(ui_font(UI_F_META), note[i], f->body.w, 3, lines[i]);
+	int gap = count[0] && count[1] ? DS_GRID : 0;
+	int height = (count[0] + count[1]) * DS_LINE_META + gap;
+	y += (end - y - height) / 2;
+	for (int i = 0; i < 2; i++) {
+		for (int j = 0; j < count[i]; j++, y += DS_LINE_META)
+			ui_text(r, ui_font(UI_F_META), lines[i][j], cx, ui_line_y(UI_F_META, y), 0, i ? UI_TEXT_DIM : UI_TEXT_SOFT);
+		if (count[i] > 1) ui_fit_drawn(note[i]);
+		if (!i) y += gap;
+	}
+}
+
+void multiplayer_panel(app *a, const char *heading, const menu_row *rows, int n, int sel, unsigned look, mm_pose pose)
+{
+	const SDL_Rect screen = { 0, 0, ZYPEROS_SCREEN_W, ZYPEROS_SCREEN_H };
+	const unsigned now = anim_now();
+	if (n < MP_FIRST) return;
+	bool posed = (pose.scale != 1.0f || pose.alpha != 1.0f) && panel_pass_begin(a);
+	if (look & MP_PAGE_PRIVATE) private_mark();
+	codepage_state st = look & MP_PAGE_WARN ? CODEPAGE_WARN : look & MP_PAGE_WAIT ? CODEPAGE_WAITS :
+	                    look & MP_PAGE_LIVE ? CODEPAGE_HERE : CODEPAGE_STILL;
+	ds_page_frame f = codepage_page(a, heading, rows[MP_HEAD].label, st, now);
+	if (look & MP_PAGE_ROOMS) rooms(a->r, &f, rows + MP_FIRST, (n - MP_FIRST) / 2, sel, now);
+	else detail(a->r, &f, rows, look, now);
+	ds_panel_legend(a->r, rows[MP_HEAD].value, f.x0, f.x1, f.foot_y);
+	if (posed) panel_pass_end(a, &screen, pose);
+}

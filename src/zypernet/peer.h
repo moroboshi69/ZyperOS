@@ -13,6 +13,7 @@ bool peer_pair(bool host, int fd, bool (*confirm)(unsigned code));
 /* Wait for local input or a remote cancellation during a question.
  * The deadline is in milliseconds on CLOCK_MONOTONIC. */
 bool peer_wait_answer(bool pairing, int64_t end);
+bool peer_wait_lobby(int64_t end);
 int peer_attach(int listener);
 bool peer_relay(int local);
 

@@ -232,7 +232,80 @@ def library_lookup(system, kind):
         assert all(path.read_bytes() == data for path, data in originals.items())
 
 
+@contextlib.contextmanager
+def searching(directory, port, *args):
+    p = subprocess.Popen([BIN, *args, '--bind', '127.0.0.1', '--port', str(port), '--dir', directory],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+    try:
+        line(p, 'WAIT')
+        yield p
+    finally:
+        p.terminate()
+        p.wait(timeout=5)
+        p.stdin.close()
+        p.stdout.close()
+
+
+def nearby_titles():
+    """Only the Nearby reply carries a label. It cannot act as a command."""
+    with tempfile.TemporaryDirectory(prefix='zn-label-') as tmp, socket.socket(type=socket.SOCK_DGRAM) as sock:
+        root = Path(tmp).resolve()
+        sock.settimeout(3)
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+        with searching(root, port, '--join', '--nearby', '1', '--cores', root) as guest:
+            request, addr = sock.recvfrom(256)
+            assert len(request) == 16 and request[:4] == b'ZND3'
+            prefix = b'ZNH3' + request[4:] + (4321).to_bytes(2, 'big') + b'\x01'
+            for bad in (b'', b'\xf0\x9f', b'\xc0\x80', b'\xed\xa0\x80', b'\xf4\x90\x80\x80',
+                        b'../bad', b'folder\\name', b'x\0y', b'name\tspoof', b'\nREADY NES', b'\r',
+                        b'\x7f', '\u202e'.encode(), '\u2028'.encode(), b'x' * 64, b'x' * 512):
+                sock.sendto(prefix + bad, addr)
+            label = 'READY NES 星'
+            for _ in range(3): sock.sendto(prefix + label.encode(), addr)
+            assert line(guest, 'FOUND ') == 'FOUND 001 4321 NES\t' + label
+            # Duplicate announcements refresh the same token. A title
+            # change, even at the same address and number, invalidates it.
+            sock.sendto(prefix + b'New choice', addr)
+            assert line(guest, 'GONE ') == 'GONE 001'
+            assert line(guest, 'FOUND ') == 'FOUND 002 4321 NES\tNew choice'
+            assert not list(root.iterdir()) and not select.select([guest.stdout], [], [], 0.1)[0]
+
+        # No ROM or core file exists. Discovery must not open either one.
+        probe = secrets.token_bytes(12)
+        for nearby, stem, label, expected in (
+            (True, 'hidden\\São 星\nTITLE forged', '', 'São 星_TITLE forged'),
+            (True, 'x' * 61 + '星', '', 'x' * 61),
+            (True, 'file', 'My Game v1.2 星', 'My Game v1.2 星'),
+            (True, 'file', 'bad\nREADY NES', 'file'),
+            (True, 'file', '/private/path/name', 'file'),
+            (False, 'private', 'Do not announce this', ''),
+        ):
+            for _ in range(64):
+                number = 20000 + secrets.randbelow(20000)
+                with socket.socket() as tcp, socket.socket(type=socket.SOCK_DGRAM) as udp:
+                    try:
+                        tcp.bind(('127.0.0.1', number))
+                        udp.bind(('', number))
+                    except OSError:
+                        continue
+                    break
+            else:
+                raise RuntimeError('no free test port')
+            args = ['--host', '--label', label, '--system', 'NES', '--rom', root / 'private' / (stem + '.zip'),
+                    '--core', root / 'not-a-core']
+            if nearby: args += ['--nearby', '1']
+            with searching(root, number, *args) as host:
+                room = int(line(host, 'NEAR ')[5:]) if nearby else 0
+                version = b'3' if nearby else b'1'
+                sock.sendto(b'ZND' + version + probe, ('127.0.0.1', number))
+                body = room.to_bytes(2, 'big') + b'\x01' + expected.encode() if nearby else b''
+                assert sock.recv(256) == b'ZNH' + version + probe + body
+                assert not list(root.iterdir()) and not select.select([host.stdout], [], [], 0.1)[0]
+
+
 def main():
+    nearby_titles()
     for system in SYSTEMS:
         library_lookup(system, 'raw')
     for kind in ('title', 'zip', 'absent', 'public'):

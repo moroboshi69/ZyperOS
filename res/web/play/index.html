@@ -15,6 +15,7 @@
      the whole page), then the page's own parts -->
 <link rel="stylesheet" href="frame.css">
 <link rel="stylesheet" href="play.css">
+<link rel="stylesheet" href="pixel-icons.css">
 <!-- The handheld's own look, when p2d has it (the launcher writes it): its
      theme, accent, tones and corners over play.css's, whatever the browser
      prefers. Without it (a 404), play.css alone. -->
@@ -28,15 +29,34 @@
      phone held upright has the picture under the bar and the pad low in the
      rest; on its side the picture has the height and the pad's halves are
      either side. -->
-<main id="game" class="page game" data-state="connecting" data-dot="wait">
+<main id="game" class="page game" data-state="connecting" data-dot="wait" data-display="standard">
   <header class="bar">
     <p class="state"><i aria-hidden="true"></i><span id="state" role="status"></span></p>
+    <div id="dsviews" hidden>
+      <button id="dsscreens" type="button" aria-controls="dsmenu" aria-expanded="false" data-t-aria="play.ds.screens">
+        <span class="view-icon" aria-hidden="true"></span>
+      </button>
+      <div id="dsmenu" role="group" data-t-aria="play.ds.screens" hidden>
+        <div class="displaygroup">
+          <button type="button" data-display="standard" aria-pressed="true" data-t="play.display.standard"></button>
+          <button type="button" data-display="overlay" aria-pressed="false" data-t="play.display.overlay"></button>
+          <button type="button" data-display="screen" aria-pressed="false" data-t="play.display.screen"></button>
+        </div>
+        <div class="dsgroup" hidden>
+          <button type="button" data-view="stacked" aria-pressed="true" data-t="play.ds.layout_stacked"></button>
+          <button type="button" data-view="focus" aria-pressed="false" data-t="play.ds.layout_focus"></button>
+          <button type="button" data-view="single" aria-pressed="false" data-t="play.ds.layout_single"></button>
+          <button id="dsswap" type="button" aria-pressed="false" data-t="play.ds.swap"></button>
+        </div>
+      </div>
+    </div>
     <!-- Whether the pad shows a computer's keys (play.js) -->
     <button id="keysbtn" class="keysbtn" type="button" aria-pressed="true"><i aria-hidden="true"></i><span data-t="play.keys.show"></span></button>
     <!-- Sound only where the handheld says that it sends it (play.js) -->
     <div class="switches">
       <label id="soundsw" class="switch" hidden><input id="sound" type="checkbox" checked><i aria-hidden="true"></i><span data-t="play.sound"></span></label>
       <label id="picsw" class="switch"><input id="picture" type="checkbox" checked><i aria-hidden="true"></i><span data-t="play.picture"></span></label>
+      <button id="blow" type="button" hidden aria-pressed="false" data-t-aria="play.ds.blow">MIC</button>
     </div>
   </header>
   <!-- A computer's keys for the game's buttons, in words for a screen
@@ -99,6 +119,20 @@
   </div>
 </section>
 
+<!-- The DS guest waits here for host approval. The browser holds the
+     shared cartridge only in the session worker. -->
+<section id="dsjoin" class="gate" hidden>
+  <div class="panel">
+    <img class="zy" src="zyper.svg" alt="" width="60" height="58">
+    <h1 id="dstitle" dir="auto">Nintendo DS</h1>
+    <p id="dsline" role="status"></p>
+    <div class="boxes" hidden>
+      <input id="dscode" inputmode="numeric" maxlength="8" autocomplete="one-time-code" aria-label="PIN" aria-describedby="dsline">
+    </div>
+    <progress id="dsprogress" max="100" hidden></progress>
+  </div>
+</section>
+
 <!-- A browser that cannot unpack the frames (no DecompressionStream for
      raw deflate: Safari before 16.4) says so rather than showing a black
      picture, and opens no socket. -->
@@ -112,6 +146,7 @@
 <script src="/i18n.js"></script>
 <script src="frame.js"></script>
 <script src="art.js"></script>
+<script src="pixel-icons.js"></script>
 <script src="pad.js"></script>
 <script src="picture.js"></script>
 <script src="decoder.js"></script>

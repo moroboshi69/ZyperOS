@@ -49,7 +49,7 @@ static bool g_snap_drawing;
 static mm_frame g_pframe;
 #define PANEL_REST ((mm_frame){ {1,0}, {1,1}, 1, false })
 enum { PANEL_MENU, PANEL_HOT, PANEL_TILES, PANEL_P2, PANEL_MOVE, PANEL_TILES_GRID, PANEL_LIST, PANEL_LINK,
-       PANEL_CONFIRM, PANEL_CODE, PANEL_SHARE,
+       PANEL_CONFIRM, PANEL_CODE, PANEL_SHARE, PANEL_MULTIPLAYER,
        VCOL_MESSAGE };
 /* A tiles panel's marks (src/ds/glyph.h's ui_glyph): none here */
 #define UI_GLYPH_COUNT 0
@@ -136,7 +136,9 @@ static void codepage_panel(app *a, const char *heading, const menu_row *rows, in
 static void screenshare_panel(app *a, const char *heading, const menu_row *rows, int n, int sel,
                               unsigned look, mm_pose pose)
 { (void)a; (void)heading; (void)rows; (void)n; (void)sel; (void)look; (void)pose; assert(0); }
+#define multiplayer_panel screenshare_panel
 #include "message-loop.inc"
+#undef multiplayer_panel
 
 static void game_backdrop(app *a, void *ctx, float k)
 {

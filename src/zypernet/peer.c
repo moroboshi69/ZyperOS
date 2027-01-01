@@ -313,7 +313,7 @@ static enum receive_result receive(void *buf, size_t len, size_t *n, int64_t end
 	return FAILED;
 }
 
-static bool wait_local(int local, bool allow_early_yes, int64_t end)
+static bool wait_local(int local, bool allow_early_yes, bool lobby, int64_t end)
 {
 	if (!native || !tls) return false;
 	for (;;) {
@@ -326,6 +326,9 @@ static bool wait_local(int local, bool allow_early_yes, int64_t end)
 		if (result == DATA) {
 			if (!allow_early_yes || have || answer != 1) break;
 			ahead[have++] = answer;
+			/* The other device skipped the verified lobby. The launcher
+			 * still owns the local transition, including any pending B. */
+			if (lobby) puts("SKIP");
 			continue;
 		}
 		if (result != WAIT) break;
@@ -349,7 +352,12 @@ static bool wait_local(int local, bool allow_early_yes, int64_t end)
  * a paused menu can be quiet. A lost launcher closes stdin. */
 bool peer_wait_answer(bool pairing, int64_t end)
 {
-	return wait_local(STDIN_FILENO, pairing, end);
+	return wait_local(STDIN_FILENO, pairing, false, end);
+}
+
+bool peer_wait_lobby(int64_t end)
+{
+	return wait_local(STDIN_FILENO, true, true, end);
 }
 
 /* Listen for an authenticated close while Diatom starts. Do not start the
@@ -357,7 +365,7 @@ bool peer_wait_answer(bool pairing, int64_t end)
  * No attach bytes ever reach either core. */
 int peer_attach(int listener)
 {
-	if (!wait_local(listener, true, now_ms() + SETUP_MS)) return -1;
+	if (!wait_local(listener, true, false, now_ms() + SETUP_MS)) return -1;
 	int local = accept(listener, NULL, NULL);
 	uint8_t attached = 1, other;
 	if (local >= 0 && peer_send(&attached, 1) && peer_recv(&other, 1) && other == attached) return local;

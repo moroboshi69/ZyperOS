@@ -1,11 +1,32 @@
 # Phone as Player 2
 
-ZyperNet uses the existing Player 2 page and the [p2d server](../../src/p2d/main.c).
+For NES, SNES, GB, GBC and GBA, ZyperNet uses the Player 2 page and the [p2d server](../../src/p2d/main.c).
 Only the handheld runs the game. The phone receives the picture and sound that the player selects.
 This mode needs no ROM on the phone.
 NES and SNES show the shared console. GB, GBC and GBA send the linked second console's video and sound.
-Nintendo DS uses two handhelds and the [radio adapter](ds/README.md).
+Nintendo DS uses the [radio adapter](ds/README.md). A [browser guest](ds/web/README.md) runs one DS locally.
+The handheld sends the approved game once. During play the devices exchange wireless packets.
 Share Screen remains a separate spectator session.
+
+## Browser display
+
+The screen button opens one menu. Its first group applies to every system.
+The game always keeps its aspect ratio.
+
+| Display | Controls |
+|---|---|
+| Standard | The pad stays under or beside the picture. This is the default. |
+| Overlay | The pad appears over the larger picture at 45% opacity. Pressed controls light up. |
+| Screen Only | The virtual pad disappears. The header stays visible. Keyboard and available controller input still work. |
+
+A touch that starts on a visible button controls the pad until release.
+Other touches can use the lower DS screen. The second group selects the DS layout and swaps the screens.
+Changing the DS layout releases the stylus without releasing a held pad button.
+The MIC button sends simulated noise to the DS. It never records the player's voice.
+
+## Streaming settings
+
+These settings apply to the five streamed systems.
 
 | Picture | Sound | Traffic after setup |
 |---|---|---|
