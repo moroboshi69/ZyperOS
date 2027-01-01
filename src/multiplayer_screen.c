@@ -343,9 +343,13 @@ static int play(app *a, const mp_session *s)
 	}
 	mp_launch run;
 	if (!mp_command(s, P_ROOT, &run)) return -1;
+	/* Standalone --zypernet does not draw the share sign. End both
+	 * senders before it takes the display. DS uses the resident above. */
+	screenshare_leave(SCREENSHARE_WAY_NO_SIGN);
 	uisound_release();
 	bgm_hold(BGM_HOLD_GAME, true);
 	aout_before_launch();
+	screenshare_leave_finish();
 	int result = plat_multiplayer_run(run.argv, s->dir);
 	aout_on_shelf();
 	bgm_hold(BGM_HOLD_GAME, false);

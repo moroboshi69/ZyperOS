@@ -2915,6 +2915,7 @@ Read the new game prompt before you leave your current game.
   Compare the eight digits on both screens. Cancel if they differ.
   Both players must agree before the host sends a temporary game copy.
   Only share games that you have permission to share.
+  On NES, SNES, N64, GB, GBC and GBA, a match between two handhelds stops any active screen share.
 * For Nintendo DS, choose **Two Handhelds** or **Phone or Computer**.
   For a browser, use a trusted Wi-Fi network, a hotspot or a computer on the USB cable.
   Scan the QR code. Alternatively, open the address on the handheld and enter the Game PIN.

@@ -31,7 +31,7 @@ For a wired match, select **USB Cable** on both handhelds. Use a data cable. The
 
 Choose **Phone or Computer**. Follow the connection steps on the host screen. On DS, scan the game QR code or enter the address and Game PIN. If the DS host shows a name, press **Y** for the IP address.
 
-On the six streaming systems, the phone needs no game file. When available, the guest can switch **Picture** and **Sound** independently. **Share Screen** lets a spectator watch without controlling the game.
+On the six streaming systems, the phone needs no game file. When available, the guest can switch **Picture** and **Sound** independently. **Share Screen** lets a spectator watch without controlling the game. On NES, SNES, N64, GB, GBC and GBA, a match between two handhelds stops any active screen share.
 
 > [!WARNING]
 > Use the DS browser guest only on a trusted network. This connection uses unencrypted HTTP and WebSocket. A guest can keep a copy of the game.
