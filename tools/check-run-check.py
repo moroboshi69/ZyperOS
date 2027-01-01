@@ -170,6 +170,8 @@ def shards(cr):
     deal = [set(cr.shard(list(four), i, 2, four, {'check-q'})) for i in (1, 2)]
     check(cr.RUNNER == 4 and deal == [{'check-q'}, {'check-a', 'check-b', 'check-c'}],
           f'a quiet check of 100 s is dealt as four of them beside each other ({deal})')
+    of = cr.fills({'check-q': {'quiet': True}, 'check-p': {'slots': 'all'}, 'check-h': {'slots': '1'}, 'check-l': {}})
+    check(of == {'check-q', 'check-p'}, f'a check with a pool of a process a core is dealt as a quiet one is ({sorted(of)})')
     # What a part does of a split check is counted before the deal
     deal = [set(cr.shard(['check-a', 'check-b', 'check-c'], i, 2, {}, (), [0.0, 40.0])) for i in (1, 2)]
     check(deal == [{'check-a', 'check-b', 'check-c'}, set()], f'a part with less of the split check is dealt more of the rest ({deal})')
