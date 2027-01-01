@@ -11469,6 +11469,50 @@
       ],
       "sha256": "1c2b9448cec0d628197bf8c7f818be2619b92dd6a1eed8c51dae2b5512e7235b",
       "source_commit": "290e724316ff8e5ad873c78d983e8b29f4e0b0b3"
+    },
+    {
+      "file": "r36max/systems.png",
+      "card": "demo",
+      "args": [
+        "--theme",
+        "light",
+        "--screen",
+        "systems",
+        "--phase",
+        "3200",
+        "--status",
+        "10:08 24h wifi=off batt=82",
+        "--device",
+        "r36max",
+        "--home",
+        "spotlight"
+      ],
+      "sha256": "d41f4a521b21e37680c47ec85cc4e7ac9e53fd00e2e5f2cff6ffcefb3c8904bb",
+      "source_commit": "2eebc314342cb0b4e76744635ddcc12cb73416f3"
+    },
+    {
+      "file": "r36max/nowplaying-cassette.png",
+      "card": "mp4-demo",
+      "args": [
+        "--theme",
+        "light",
+        "--screen",
+        "systems",
+        "--phase",
+        "3200",
+        "--status",
+        "10:08 24h wifi=off batt=82",
+        "--device",
+        "r36max",
+        "--nowplaying",
+        "0",
+        "0",
+        "83",
+        "--np-look",
+        "cassette"
+      ],
+      "sha256": "c2fc203f9c3a1b98df2b0aa86269fcba9a28d7468d7f7298ba18be24e9899fe6",
+      "source_commit": "2eebc314342cb0b4e76744635ddcc12cb73416f3"
     }
   ],
   "capture_note": "Screenshots refreshed separately record their own source_commit; other screenshots use the top-level source_commit."

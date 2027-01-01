@@ -117,6 +117,13 @@
    "short": "R46H",
    "why": "1.1.2 starts on it and its screen stays dark",
    "links": ["board/229","pull/1177","pull/1215"]
+  },
+  {
+   "id": "r36max",
+   "name": "R36Max",
+   "short": "R36Max",
+   "why": "its card can be written, and nobody has started one on a real unit yet",
+   "links": ["board/230","pull/1359"]
   }
  ],
  "rows": [

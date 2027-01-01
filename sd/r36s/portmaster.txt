@@ -24,6 +24,7 @@ if [ -z "$PM_HANDHELD" ] && [ -r /proc/device-tree/model ]; then
       "R36S clone: RX6H") PM_HANDHELD=rx6h ;;
       "R36S clone: R36 Ultra V1"|"R36S clone: R36 Ultra V2") PM_HANDHELD=r36ultra ;;
       "GameConsole R36XX") PM_HANDHELD=r36xx ;;
+      "R36S clone: R36Max Type 1"|"R36S clone: R36Max Type 2"|"R36S clone: R36Max Type 3") PM_HANDHELD=r36max ;;
     esac
   fi
   unset pm_model
@@ -39,6 +40,14 @@ PM_ASPECT_Y=3
 case $PM_HANDHELD in
 r36splus)
   PM_NAME="R36S Plus"
+  PM_WIDTH=720
+  PM_HEIGHT=720
+  PM_ASPECT_X=1
+  PM_ASPECT_Y=1
+  PM_BOARD=""
+  ;;
+r36max)
+  PM_NAME="R36Max"
   PM_WIDTH=720
   PM_HEIGHT=720
   PM_ASPECT_X=1

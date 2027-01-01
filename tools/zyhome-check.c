@@ -55,6 +55,8 @@ static const struct { const char *id; int menu, start; in_button as; int home; }
 	{ "r36xx", EVC_BTN_MODE, EVC_BTN_START, IN_NONE, -1 },
 	/* The Powkiddy RGB20S: the R36S's FN, on a pill of its own */
 	{ "rgb20s", EVC_BTN_MODE, EVC_BTN_START, IN_NONE, -1 },
+	/* The R36Max: the clone tree's FN and START, as the R36S's */
+	{ "r36max", EVC_BTN_MODE, EVC_BTN_START, IN_NONE, -1 },
 	/* The Brick Pro: the Brick's MENU and START, and HOME, KEY_HOMEPAGE,
 	 * as TrimUI's pad sends it */
 	{ "brickpro", EVC_BTN_MODE, EVC_BTN_START, IN_NONE, EVC_KEY_HOMEPAGE },

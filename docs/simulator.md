@@ -211,7 +211,7 @@ The native profiles use these IDs from `config/handhelds`.
 pixel2 brick smartpro r36s rg35xxsp
 g350 smartpros r36splus r36h rgb20s
 brickpro r46h r36hpromax r36ultrax r36ultra
-r36pro rx6h k36 r36xx
+r36pro rx6h k36 r36xx r36max
 ```
 
 Shut down the current target before switching to or from QEMU.

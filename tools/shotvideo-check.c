@@ -547,7 +547,7 @@ int main(int argc, char **argv)
 		{ "r36s r36h rgb20s g350 k36 r36pro r36xx rx6h",
 		  "the R36S, R36H, Powkiddy RGB20S, BatleXP G350, K36, R36 Pro, R36XX, RX6H and QEMU "
 		  "(a 640 x 480 panel, not turned)", 1024, 768, 640, 480, true, false },
-		{ "r36splus r36ultra", "the R36S Plus and R36 Ultra (1056 x 1056 canvas on a 720 x 720 panel)",
+		{ "r36splus r36ultra r36max", "the R36S Plus, R36 Ultra and R36Max (1056 x 1056 canvas on a 720 x 720 panel)",
 		  1056, 1056, 720, 720, true, false },
 		{ "r46h", "the R46H (its 1192 x 896 canvas on board V20's 1024 x 768 panel, not turned)", 1192, 896,
 		  1024, 768, true, false },

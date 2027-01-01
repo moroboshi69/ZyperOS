@@ -15,9 +15,10 @@ Every handheld in `config/handhelds`, one column each, and what it has, made by 
 
 The goal is every feature on every handheld, so only the hardware closes a cell: every Not built yet and Not tried yet is open work, and help with one is welcome. Each says why, and what it waits for, under the tables.
 
-**In work**, with no column yet: nobody is known to have seen a picture on it, so nothing here can say that a feature works there. The column comes with the report of an owner who saw one, named in `config/feature-gaps`.
+**In work**, with no column yet: nobody is known to have seen a picture on them, so nothing here can say that a feature works there. The column comes with the report of an owner who saw one, named in `config/feature-gaps`.
 
 - **R46H**: 1.1.2 starts on it and its screen stays dark. ([Board #229](https://zyperos.com/board/229)) ([pull request #1177](https://github.com/tarikbc/ZyperOS/pull/1177)) ([pull request #1215](https://github.com/tarikbc/ZyperOS/pull/1215))
+- **R36Max**: its card can be written, and nobody has started one on a real unit yet. ([Board #230](https://zyperos.com/board/230)) ([pull request #1359](https://github.com/tarikbc/ZyperOS/pull/1359))
 
 A handheld another's image carries (the R36S Plus on the R36S's, the R36H on the R36S's, the Powkiddy RGB20S on the R36S's, the TrimUI Brick Pro on the Brick's, the R36H Pro Max on the R36S's, the R36 Ultra X on the R36S's, the R36 Ultra on the R36S's, the R36 Pro on the R36S's, the RX6H on the R36S's, the K36 on the R36S's, the R36XX on the R36S's) has a column of its own: its profile is its own, its image's build and config the other's.
 

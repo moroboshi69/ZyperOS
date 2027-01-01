@@ -324,6 +324,51 @@
   },
   {
    "boards": [
+    "r36maxt1"
+   ],
+   "init": "1029a6709bb3adcca9ce9e45c65c910a7a24f9a4703ae65591d8256e5108c1d9",
+   "volume": "ADC",
+   "reset": "gpio3 PB7 low",
+   "power": "gpio0 PB5 high",
+   "enable": "none",
+   "sticks": "gpio2 PB4 low",
+   "sound": "gpio3 PA7 high, headphone output",
+   "mode": "50000 720,143,80,142 720,22,4,22",
+   "native": false,
+   "jack": null
+  },
+  {
+   "boards": [
+    "r36maxt2"
+   ],
+   "init": "1029a6709bb3adcca9ce9e45c65c910a7a24f9a4703ae65591d8256e5108c1d9",
+   "volume": "ADC",
+   "reset": "gpio3 PD3 low",
+   "power": "gpio3 PA3 high",
+   "enable": "none",
+   "sticks": "gpio2 PB4 low",
+   "sound": "none",
+   "mode": "50000 720,143,80,142 720,22,4,22",
+   "native": false,
+   "jack": null
+  },
+  {
+   "boards": [
+    "r36maxt3"
+   ],
+   "init": "1029a6709bb3adcca9ce9e45c65c910a7a24f9a4703ae65591d8256e5108c1d9",
+   "volume": "ADC",
+   "reset": "gpio3 PB7 low",
+   "power": "gpio0 PB5 high",
+   "enable": "none",
+   "sticks": "gpio2 PB4 low",
+   "sound": "none",
+   "mode": "50000 720,143,80,142 720,22,4,22",
+   "native": false,
+   "jack": null
+  },
+  {
+   "boards": [
     "ss2551"
    ],
    "init": "776f057074e4bf7ff43731a7d7dcc95cf6ca7c7ae6a7dc426a6a3fa836ed855e",

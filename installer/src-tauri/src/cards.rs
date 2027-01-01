@@ -2266,6 +2266,7 @@ const SCREENS: &[(&str, u32, u32)] = &[
     ("smartpros", 1280, 720), ("r36splus", 720, 720), ("r36h", 640, 480), ("rgb20s", 640, 480), ("brickpro", 1024, 768),
     ("r46h", 1024, 768), ("r36hpromax", 1024, 768), ("r36ultrax", 1024, 768), ("rg35xxsp", 640, 480),
     ("r36ultra", 720, 720), ("r36pro", 640, 480), ("rx6h", 640, 480), ("k36", 640, 480), ("r36xx", 640, 480),
+    ("r36max", 720, 720),
 ];
 
 /// The screen of the handheld `id` (one of config/handhelds)

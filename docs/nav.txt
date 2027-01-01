@@ -155,7 +155,7 @@ fact You need = A Mac or a Linux computer
 fact A handheld = Not needed
 group "With no handheld"
 page simulator guide docs/simulator.md
-lead "Test the launcher with 19 handheld profiles on your Mac, or boot the Pixel 2 system in QEMU."
+lead "Test the launcher with 20 handheld profiles on your Mac, or boot the Pixel 2 system in QEMU."
 page qemu guide docs/qemu.md
 lead "ZyperOS in a virtual machine on your Mac, driven from a shell: start one, press its buttons, take a picture, and put your own change on it."
 group "A change"
