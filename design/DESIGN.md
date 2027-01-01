@@ -73,7 +73,7 @@ settles something the lab did not ask about, it says so and gives the reason.
 | GKD Pixel 2 panel | 640 x 480 shown, 0.625 px per unit; the panel is 480x640 portrait mounted turned, and the picture is turned onto it (`plat_save_screen`, plastron's SDL patch) |
 | TrimUI Brick | 1024 x 768, 1 px per unit |
 | TrimUI Smart Pro, Smart Pro S | the 1624 x 912 canvas on the 1280 x 720 panel (turned), 0.789 px per unit, its 61.8 mm of glass (its shape alone made 1368 x 768 at 0.9375, every letter 1.18 times the R36S's); no bars |
-| R36S Plus | the 1056 x 1056 canvas on its 720 x 720 panel, 0.682 px per unit, its 71.8 mm of glass; the R36S's image carries it (`config/handhelds`) |
+| R36S Plus, R36 Ultra, R36Max | the 1056 x 1056 canvas on its 720 x 720 panel, 0.682 px per unit, its 71.8 mm of glass; the R36S's image carries it (`config/handhelds`) |
 | TrimUI Brick Pro | the 1184 x 888 canvas on its 1024 x 768 panel, 0.865 px per unit, its 60.2 mm of glass; the Brick's image carries it |
 | Grid | 8 units, which is exactly 5 panel pixels; 4 units for fine steps |
 | Screen inset | 24 units from every edge for text and marks |
@@ -13857,7 +13857,8 @@ a watchdog or a panic, and plastron's crashlog writes a report at the start
 after: zyperos-crash.txt on PX2BOOT, crash-*.txt in the logs File Transfer's
 Download logs packs, and a summary of it in `/run/zyperos-lastboot.txt` and
 PX2BOOT's zyperos-lastboot.txt (key=value: reason, stage, kernel_time, time,
-version, device, last, report, and wifi, below), on
+version, the one that ran, where what was kept says it, device, last, report,
+and wifi, below), on
 the Pixel 2, whose kernel keeps its log across a reset (pstore); the Brick
 and the Smart Pro keep none yet, so there it never shows. The launcher says
 it once (src/lastboot.h):
@@ -13907,6 +13908,12 @@ it once (src/lastboot.h):
   the chip's own reset (`zyreset=chip` on the kernel's line, from the Pixel
   2's RK817), else X, and no time ("L1X"). Its cost: one small
   write at every start, synced in the background.
+- **Another system's record** is no restart of ZyperOS's, and Zyper says
+  nothing of it. The RAM pstore keeps is where other systems for the same chip
+  keep theirs, so one used before, from another card, leaves its own panic
+  there. A report says whose each record is, by what is in it: ZyperOS's,
+  another system's or not known; and a summary is made only of the first and
+  the last.
 - **A reset as a USB Wi-Fi adapter came up** (the Pixel 2, the R36S and the
   G350, whose Wi-Fi is an adapter's). An adapter can pull the handheld's
   supply down as it starts to send, and the power chip then resets the

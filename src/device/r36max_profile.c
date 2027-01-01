@@ -13,6 +13,7 @@
  * holds it to the R36S's. Its drawing is from public photos and
  * shop pictures (r36max_model.c; docs/devices/r36max.md). */
 #include "profile.h"
+#include "try_rec.h"
 #include "pwron_chips.h"
 #include "r36s_buttons.h"
 #include "../i18n_ids.h"   /* S_XFER_CABLE_A_TO_C */
@@ -20,6 +21,7 @@
 #include "r36max_gpio.h"
 #include "r36s_levels.h"     /* R36S_BOOST_VOL_CELLS */
 #include "../sidelights.h"   /* LP_BAR ... */
+#include "rk3326_rate.h"
 
 /* The R36S's core options (src/device/r36s_coreopts.c), in its image */
 extern const dev_default dev_coreopts_r36s[];
@@ -62,6 +64,7 @@ const device_profile device_profile_r36max = {
 	.gpu_shaders = true,
 	.gpu_frames = true,
 	.coreopts = dev_coreopts_r36s,
+	.rate30 = RK3326_RATE30,
 	.speaker_mono = true,
 	.boost_vol_cells = R36S_BOOST_VOL_CELLS,
 	.rumble = false,
@@ -89,6 +92,7 @@ const device_profile device_profile_r36max = {
 	/* 85 C, the tree's: nobody measured this board's heat */
 	.throttle = DEV_THROTTLE_PX30(85),
 	.batt_empty_mv = 0,
+	.rec_systems = try_rec,
 	.gpio = R36MAX_GPIO,
 	.n_gpio = (int)(sizeof R36MAX_GPIO / sizeof R36MAX_GPIO[0]),
 	/* The port's 5 V: the clone tree's vcc_host switch, gpio3 PA4 */

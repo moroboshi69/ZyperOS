@@ -58,6 +58,7 @@ const about_person ABOUT_CODE[] = {
 	{ "itsAllexB", "RG35XX SP sound and charging", 0 },      /* #1656, #1659, #1657 */
 	{ "", NULL, S_SYSMENU_IMPROVED_SPEAKER },                /* #1667 */
 	{ "bruhdeep", NULL, S_SYSMENU_SHOW_PLAYING },            /* #1658 */
+	{ "sleuthy-sloth", "R36Max", 0 },                        /* #1359 */
 	{ NULL, NULL, 0 }
 };
 
