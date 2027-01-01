@@ -447,6 +447,9 @@ int main(int argc, char **argv)
 	snprintf(helper, sizeof helper, "%s/zypernet", root);
 	CHECK(!mkdir(cores, 0700) && !symlink(self, helper));
 	phone_server();
+#ifndef __linux__
+	puts("skipped: DS and N64 launcher sessions, Linux-only fixtures");
+#endif
 	for (unsigned i = 0; i < sizeof systems / sizeof *systems; i++) {
 		snprintf(core, sizeof core, "%s/%s_libretro.so", cores, systems[i].core);
 		snprintf(first, sizeof first, "%s/%s.%s", root, titles[0], systems[i].ext);

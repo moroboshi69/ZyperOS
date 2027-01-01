@@ -313,6 +313,8 @@ int main(void)
 	idle();
 #ifdef __linux__
 	backpressure();
+#else
+	puts("skipped: DS radio backpressure, needs Linux packet sockets");
 #endif
 	validation();
 	exercise();

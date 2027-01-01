@@ -207,6 +207,8 @@ def room(zipped=False, decline=False, corrupt=False):
         if sys.platform != 'linux':
             send(s, b'DS', 2)
             assert recv(s) == 'ERROR protocol'
+            if not zipped:
+                print('skipped: DS browser radio exchange, needs Linux AF_UNIX SOCK_SEQPACKET')
             return
         p.stdin.write(b'YES\n')
         assert line(p, 'READY ') == 'READY NDS'

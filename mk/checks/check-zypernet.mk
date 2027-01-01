@@ -1,4 +1,5 @@
 CHECKS += check-zypernet
+#@ skips: mac linux
 #| ZyperNet multiplayer on NES, SNES, Nintendo 64, GB, GBC, GBA and Nintendo DS. Two launchers and their brokers pair over loopback.
 #| Nearby selection and private relay tests cover room membership. DS checks cover cartridge streaming and radio packets.
 #| Tests cover matching and missing games, confirmation on both devices, cancellation and private session cleanup.
@@ -18,7 +19,7 @@ ZN_SDL := $(shell pkg-config --exists sdl2 SDL2_image SDL2_ttf 2>/dev/null && ec
 check-zypernet: $(ZN_OUT)/zypernet-check $(if $(ZN_TLS),$(ZN_OUT)/zypernet $(ZN_OUT)/zn-launcher-check $(ZN_OUT)/zn-radio-check $(ZN_OUT)/zn-cartridge-check) \
                 $(if $(ZN_SDL),$(ZN_OUT)/zn-local-check)
 	@$<
-	@if command -v node >/dev/null; then node $(ZN_LAB)/ds/view-check.js; else echo "DS screen check skipped (Node required)"; fi
+	@if command -v node >/dev/null; then node $(ZN_LAB)/ds/view-check.js; else echo "skipped: DS screen layouts, Node required"; fi
 ifeq ($(ZN_TLS),yes)
 	@$(ZN_OUT)/zn-radio-check
 	@python3 -B $(ZN_LAB)/relay-check.py
@@ -27,12 +28,12 @@ ifeq ($(ZN_TLS),yes)
 	@python3 -B $(ZN_LAB)/phone-check.py $(ZN_OUT)/zypernet
 	@python3 -B $(ZN_LAB)/rooms-check.py $(ZN_OUT)/zn-launcher-check $(abspath $(ZN_OUT)/zypernet)
 else
-	@echo "ZyperNet broker tests skipped (OpenSSL and liblzma required)"
+	@echo "skipped: ZyperNet broker tests, OpenSSL and liblzma required"
 endif
 ifeq ($(ZN_SDL),yes)
 	@$(ZN_OUT)/zn-local-check
 else
-	@echo "Local multiplayer test skipped (SDL2 headers required)"
+	@echo "skipped: local multiplayer controls, SDL2 headers required"
 endif
 
 $(ZN_OUT)/zn-cartridge-check: $(ZN_LAB)/cartridge-check.c src/zypernet/cartridge.c src/zypernet/cartridge.h

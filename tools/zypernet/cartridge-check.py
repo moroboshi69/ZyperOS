@@ -109,8 +109,11 @@ def run(mode):
                 target = source.read_bytes() if mode == 'zip-random' else RAW
                 for path in dirs:
                     assert (path / 'game.nds').read_bytes() == target
-                if sys.platform == 'linux' and mode == 'same':
-                    assert all((path / 'game.nds').is_symlink() for path in dirs)
+                if mode == 'same':
+                    if sys.platform == 'linux':
+                        assert all((path / 'game.nds').is_symlink() for path in dirs)
+                    else:
+                        print('skipped: DS cartridge descriptor symlinks, need Linux /proc')
                 if mode == 'replace':
                     replacement = d / 'replacement'
                     replacement.write_bytes(b'keep me')
