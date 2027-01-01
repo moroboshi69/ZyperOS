@@ -2901,7 +2901,7 @@ EXTRA.setdefault("hotkeys-ff-capture", ("demo", "PS1", ["--hotkeys", "9", "--hk-
 MULTIPLAYER_STEPS = ("wifi number hotspot hotspot-wait hotcode cable cable-wait joined lost").split()
 for _kind in ("hub hub-n64 hub-n64phone hub-n64pad hub-gb hub-gba hub-gbpad hub-gblink hub-phone hub-turns hub-dsphone hub-md "
               "host join wifi usb guest internet webway "
-              "webcable scan manual iphone full nearby invite hot "
+              "webcable scan manual pinless iphone full nearby invite hot "
               "lobby webready websend pair send take fresh "
               "restart restart-phone restart-pad waiting cable paused paused-pair held looking transfer ready lost closed content "
               "playing-turns playing-pad playing-nopad n64-playing n64-returns "
@@ -2970,6 +2970,7 @@ MULTIPLAYER_TEXT = {
     "multiplayer-no-link": "multiplayer.no_link",
     "multiplayer-server": "multiplayer.server",
     "multiplayer-internet-pair": "multiplayer.lag",
+    "multiplayer-pinless": "multiplayer.pin_over",
 }
 
 # On mGBA (my decision, 2026-11-27): the Link Cable row on a Game Boy

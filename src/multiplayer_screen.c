@@ -223,7 +223,8 @@ static void phone_code(app *a, const mp_session *s, const mp_way *w)
 	char address[64];
 	const bool pin = s->pin[0] != 0;
 	/* On the handheld's own network and on the cable there is no PIN, and the
-	 * address alone opens the page. On Wi-Fi with none left only the code does. */
+	 * address alone opens the page. On Wi-Fi with none left, after too many
+	 * wrong ones, only the code does, and the page says how to get another. */
 	const bool typed = pin || w->hot || w->cable;
 	mp_address(s, w->numeric ? NULL : w->name, address, sizeof address);
 	key_hint keys[2];
@@ -249,6 +250,7 @@ static void phone_code(app *a, const mp_session *s, const mp_way *w)
 			page.part[page.n++] = (codepage_part){ CODEPAGE_CELLS, T(S_PLAYER2_PIN), s->pin, NULL };
 		}
 		if (s->asked) page.part[page.n++] = (codepage_part){ CODEPAGE_WORDS, NULL, T(S_MULTIPLAYER_WEB_FIRST), NULL };
+		if (!typed) page.part[page.n++] = (codepage_part){ CODEPAGE_WORDS, NULL, T(S_MULTIPLAYER_PIN_OVER), NULL };
 		page.part[page.n++] = note;
 		if (!pin && typed) page.part[page.n++] = at;
 		if (typed && w->name) keys[n++] = (key_hint){ "Y", w->numeric ? w->name : T(S_MULTIPLAYER_IP) };
@@ -1284,7 +1286,8 @@ void multiplayer_shot(app *a, const char *kind)
 	if (!strcmp(kind, "waiting")) s.code[0] = 0;
 	if (!strcmp(kind, "nearby")) { s.nearby = true; s.code[4] = 0; }
 	mp_way w = { .waits = !strcmp(kind, "cable"), .hot = !strcmp(kind, "hot"), .name = "zyperos.local" };
-	if (!strcmp(kind, "scan") || !strcmp(kind, "manual") || !strcmp(kind, "iphone")) {
+	const bool pinless = !strcmp(kind, "pinless");
+	if (pinless || !strcmp(kind, "scan") || !strcmp(kind, "manual") || !strcmp(kind, "iphone")) {
 		s.phone = true; s.stage = MP_SCAN;
 		s.asked = !strcmp(kind, "iphone");
 		s.there = true;
@@ -1293,7 +1296,7 @@ void multiplayer_shot(app *a, const char *kind)
 		snprintf(s.ip, sizeof s.ip, "%.15s", pose_name("192.168.1.42"));
 		snprintf(s.url, sizeof s.url, "%s", pose_name("http://192.168.1.42/play/#0123456789abcdef0123456789abcdef"));
 		snprintf(s.secure, sizeof s.secure, "%s", pose_name(MP_PAGE "AQYAwKgBKgBQ3EwBI0VniavN7wEjRWeJq83vASNFZ4mrze8BI0VniavN7wEjRWeJq83vASNFZ4mrze8"));
-		snprintf(s.pin, sizeof s.pin, "%.4s", pose_code("4071"));
+		if (!pinless) snprintf(s.pin, sizeof s.pin, "%.4s", pose_code("4071"));
 	}
 	/* ds- and n64-: a browser on each way, step by step, where the game's
 	 * picture goes to it and where it runs the second DS */

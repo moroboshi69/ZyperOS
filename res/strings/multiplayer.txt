@@ -653,6 +653,19 @@ vi = Quét mã hoặc nhập PIN.
 ko = 코드를 스캔하거나 PIN을 입력하세요.
 ru = Сканируйте код или введите PIN.
 
+[multiplayer.pin_over]
+note = Under the code on the host's screen, once five wrong PINs in all were typed by anybody: no PIN is taken any more, and none is shown. The code still works. Stop is this page's own button.
+en = Too many wrong PINs. Stop and start again for a new PIN.
+zh-Hans = PIN 错误次数过多。停止后重新开始即可获得新的 PIN。
+es = Demasiados PIN incorrectos. Detén e inicia de nuevo para tener un PIN nuevo.
+pt-BR = Muitos PINs incorretos. Pare e inicie de novo para ter um PIN novo.
+fr = Trop de PIN incorrects. Arrêtez puis redémarrez pour obtenir un nouveau PIN.
+de = Zu viele falsche PINs. Stoppe und starte erneut, um eine neue PIN zu bekommen.
+ja = PIN の誤りが多すぎます。停止してから開始すると、新しい PIN になります。
+it = Troppi PIN errati. Interrompi e riavvia per avere un nuovo PIN.
+vi = Sai PIN quá nhiều lần. Hãy dừng rồi bắt đầu lại để có PIN mới.
+ko = PIN을 너무 많이 틀렸어요. 중단했다가 다시 시작하면 새 PIN이 나옵니다.
+ru = Слишком много неверных PIN. Остановите и начните снова, чтобы получить новый PIN.
 [multiplayer.ip]
 en = IP Address
 zh-Hans = IP 地址

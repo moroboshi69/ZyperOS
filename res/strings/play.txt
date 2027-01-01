@@ -133,7 +133,7 @@ vi = Bạn có thể đóng trang này.
 ko = 이 페이지를 닫아도 됩니다.
 ru = Вы можете закрыть эту страницу.
 [play.pin_closed]
-note = On the PIN screen, after 10 wrong PINs in all for this game's code, from any browser: the handheld takes no PIN until its player stops Player 2 and starts it again, which makes a new code to scan. "The host" is the handheld's player, as in play.state.stopped; Player 2 as player2.row names it.
+note = On the PIN screen, after 5 wrong PINs in all for this game's code, from any browser: the handheld takes no PIN until its player stops Player 2 and starts it again, which makes a new code to scan. "The host" is the handheld's player, as in play.state.stopped; Player 2 as player2.row names it.
 en = Too many wrong PINs. Ask the host to stop Player 2 and start it again for a new code.
 zh-Hans = PIN 错误次数过多。请让主机停止玩家 2 后再开始，以获取新的代码。
 es = Demasiados PIN incorrectos. Pide al anfitrión que detenga el Jugador 2 y lo inicie de nuevo para tener un código nuevo.
