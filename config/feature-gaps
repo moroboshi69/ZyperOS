@@ -579,6 +579,7 @@ r36pro | Rumble in ports | none | the board has no motor for ZyperOS to drive
 rx6h | Rumble in ports | none | the board has no motor for ZyperOS to drive
 k36 | Rumble in ports | none | the board has no motor for ZyperOS to drive
 r36xx | Rumble in ports | none | the board has no motor for ZyperOS to drive
+r36max | Rumble in ports | none | the board has no motor for ZyperOS to drive // its three stock trees name none: PWM0, the motor's line on other boards, is off on Type 1 and Type 3 and lights the screen on Type 2
 brick | 32-bit ports | untried | nobody has said yet how a 32-bit port runs on it // its image has the libraries (`ports-lib32gl.config`), which draw through `gl32/` | board/81
 brickpro | 32-bit ports | untried | nobody has said yet how a 32-bit port runs on it // its image has the libraries (`ports-lib32gl.config`), which draw through `gl32/` | board/81
 smartpro | 32-bit ports | untried | nobody has said yet how a 32-bit port runs on it // its image has the libraries (`ports-lib32gl.config`), which draw through `gl32/` | board/81
@@ -817,6 +818,7 @@ r36pro | Rumble | none | the board has no motor for ZyperOS to drive
 rx6h | Rumble | none | the board has no motor for ZyperOS to drive
 k36 | Rumble | none | the board has no motor for ZyperOS to drive
 r36xx | Rumble | none | the board has no motor for ZyperOS to drive
+r36max | Rumble | none | the board has no motor for ZyperOS to drive // its three stock trees name none: PWM0, the motor's line on other boards, is off on Type 1 and Type 3 and lights the screen on Type 2
 r36hpromax | LED Lights | untried | one light beside the glass in the maker's picture, not seen lit
 r36ultrax | LED Lights | untried | nobody has said what its light shows yet | board/272
 r36ultra | LED Lights | part | the single light can show red, blue or off but cannot show a level | board/220
