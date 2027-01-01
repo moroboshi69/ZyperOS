@@ -12,6 +12,7 @@
 #include "mdns.h"
 #include "notice.h"
 #include "noticeq.h"
+#include "sha1.h"
 #include "p2.h"
 #include "link.h"
 #include "multiplayer.h"
@@ -113,38 +114,22 @@ p2_link p2_row_link(void)
 	return g_shot_p2 ? g_shot_p2_view.link : p2_link_on();
 }
 
-/* Learn once per system. The original SNES notice retains its counter.
- * No game names or paths go into the device preferences. */
+/* One ordinary RUN. The menu can dismiss this run's suggestion
+ * without forgetting what its core reports later. */
 static struct {
 	mp_hint state;
-	const mp_profile *profile;
-	int said;
+	char key[80], identity[112];
 } hint;
 
-static const char *hint_key(const char *tag, char key[40])
+void multiplayer_hint_dismiss(void)
 {
-	if (!strcmp(tag, "SFC")) return P2_HINT_KEY;
-	snprintf(key, 40, "%s.%s", P2_HINT_KEY, tag);
-	return key;
-}
-
-void multiplayer_learned(const char *tag)
-{
-	char key[40];
-	if (!db_dev() || !mp_system(tag)) return;
-	const char *pref = hint_key(tag, key);
-	if (db_get_int(db_dev(), pref, 0) < P2_HINT_TIMES) db_set_int(db_dev(), pref, P2_HINT_TIMES);
-	if (hint.profile && !strcmp(hint.profile->tag, tag)) multiplayer_hint_end();
-}
-
-static void hint_over(void)
-{
-	if (hint.profile) multiplayer_learned(hint.profile->tag);
+	hint.state.armed = hint.state.visible = false;
+	hint.state.last_hint = false;
 }
 
 void player2_row_step(void)
 {
-	hint_over();
+	multiplayer_hint_dismiss();
 	if (p2_choice_now() == P2_CHOICE_PHONE) {
 		uisound_play(DS_SOUND_DENY);
 		return;
@@ -393,28 +378,71 @@ static void p2_page_stop(app *a, SDL_Texture *bg, const system_cfg *q, p2_link c
 	p2_stop();
 }
 
+/* This is a local UI hint, never a pairing or cartridge check. Scope
+ * observations to one system and path. Use the file version and a
+ * bounded sample to reject a replacement, including a same-size game
+ * on a coarse-clock card. Never unpack an archive or hash a whole ROM.
+ * Keep game names and paths out of settings. */
+static void hint_identity(const char *tag, const char *path)
+{
+	unsigned char data[512], digest[20];
+	char hex[41], old[sizeof hint.identity];
+	struct stat st;
+	sha1_ctx sample;
+	int fd = card2io_open(path, O_RDONLY | O_CLOEXEC, 0);
+	if (fd < 0) return;
+	if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0) goto done;
+	size_t n = st.st_size < (off_t)sizeof data ? (size_t)st.st_size : sizeof data;
+	if (pread(fd, data, n, 0) != (ssize_t)n) goto done;
+	sha1_begin(&sample);
+	sha1_add(&sample, data, n);
+	/* The end of a ZIP includes its directory and entry checksums. */
+	const char *ext = strrchr(path, '.');
+	if (st.st_size > (off_t)n && ext && !strcasecmp(ext, ".zip")) {
+		if (pread(fd, data, n, st.st_size - (off_t)n) != (ssize_t)n) goto done;
+		sha1_add(&sample, data, n);
+	}
+	sha1_end(&sample, digest);
+	sha1_hex(digest, hex);
+#ifdef __APPLE__
+	const struct timespec mt = st.st_mtimespec;
+#else
+	const struct timespec mt = st.st_mtim;
+#endif
+	snprintf(hint.identity, sizeof hint.identity, "%lld %lld.%09ld %s",
+	         (long long)st.st_size, (long long)mt.tv_sec, mt.tv_nsec, hex);
+	sha1(path, strlen(path), digest);
+	sha1_hex(digest, hex);
+	snprintf(hint.key, sizeof hint.key, "mp.seen.v1.%s.%s", tag, hex);
+	if (db_get_str(db_lib(), hint.key, old, sizeof old, "") && !strcmp(old, hint.identity)) {
+		hint.state.known = true;
+		hint.key[0] = 0;   /* no repeated writes */
+	}
+done:
+	close(fd);
+}
+
 void multiplayer_hint_end(void)
 {
+	/* The resident latches MULTIPLAYER until the next RUN. Write only
+	 * after play, even when the menu was opened before the request. */
+	if (hint.key[0] && plat_resident_started() && plat_resident_multiplayer() &&
+	    !db_set_str(db_lib(), hint.key, hint.identity))
+		fprintf(stderr, "multiplayer: could not remember the game request\n");
 	memset(&hint, 0, sizeof hint);
 }
 
 void multiplayer_hint_begin(const system_cfg *q, const char *folder, const char *file, const char *path)
 {
-	char key[40];
-	multiplayer_hint_end();
-	if (!db_dev() || !mp_supported(q->tag, file)) return;
+	memset(&hint, 0, sizeof hint);
+	if (!mp_supported(q->tag, file)) return;
 	if (!plat_player2() && !plat_link_wifi() && !plat_link_cable() && !p2_same_offered(q->tag)) return;
-	hint.said = db_get_int(db_dev(), hint_key(q->tag, key), 0);
-	if (hint.said >= P2_HINT_TIMES) return;
-	hint.profile = mp_system(q->tag);
 	hint.state.armed = true;
-	/* Use the existing indexed record. Never scan XML or an archive here. */
 	char players[sizeof ((game_meta *)0)->players];
-	if (db_game_players(db_lib(), folder, file, players, sizeof players) && mp_two_players(players)) {
-		hint.state.known = true;
-		return;
-	}
-	if (p2_hint_for(q->tag, file, q->core, plat_player2())) {
+	hint.state.known = db_game_players(db_lib(), folder, file, players, sizeof players) && mp_two_players(players);
+	if (!strcmp(q->tag, "GBA") || !strcmp(q->tag, "NDS")) {
+		if (db_lib()) hint_identity(q->tag, path);
+	} else if (!hint.state.known && p2_hint_for(q->tag, file, q->core, plat_player2())) {
 		char name[P2_HINT_NAME];
 		int fd = card2io_open(path, O_RDONLY | O_CLOEXEC, 0);
 		if (fd < 0) return;
@@ -436,18 +464,20 @@ void multiplayer_hint_tick(void)
 	nq_push(&g_nq, &it);
 }
 
-/* Count a hint only after the overlay was accepted. Opening MENU while
- * it is visible selects the row once. It never accepts it for the player. */
+/* A successful overlay submission is not yet a visible suggestion. */
 void multiplayer_hint_submit(bool is_hint)
 {
-	if (hint.profile) mp_hint_submit(&hint.state, is_hint);
+	if (hint.state.armed || hint.state.overlays || hint.state.visible || is_hint)
+		mp_hint_submit(&hint.state, is_hint);
 }
 
 void multiplayer_hint_ack(bool ok)
 {
-	char key[40];
-	if (!hint.profile || !db_dev() || !mp_hint_ack(&hint.state, ok, plat_now_ms())) return;
-	db_set_int(db_dev(), hint_key(hint.profile->tag, key), hint.said + 1);
+	if (!hint.state.overlays) return;
+	if (!mp_hint_ack(&hint.state, ok, plat_now_ms())) return;
+#ifdef ZYPEROS_DESK
+	desk_note_multiplayer_hint();
+#endif
 }
 
 bool multiplayer_hint_focus(void)
@@ -476,7 +506,7 @@ bool player2_page(app *a, SDL_Texture *bg, const menu_style *over, void *ctx)
 	float k;
 
 	focus_once = false;
-	hint_over();
+	multiplayer_hint_dismiss();
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	/* Off, the network is read afresh at the first look; on, it is the one

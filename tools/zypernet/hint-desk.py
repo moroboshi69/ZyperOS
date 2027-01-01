@@ -49,10 +49,15 @@ def test(tmp):
     card = tmp / device
     desk.make_card(card, device, False)
     roms = card / 'Roms'
-    db = card / 'userdata/zyperos.db'
+    library = card / 'shared/.zyperos/library.db'
+    fb = tmp / f'{device}.fb'
+    # A previous install already showed both hints and opened the menu.
+    with closing(sqlite3.connect(card / 'userdata/zyperos.db')) as dev, dev:
+        dev.executemany("insert or replace into settings(key, value) values(?, '2')",
+                        [('p2.hint',), ('p2.hint.NES',), ('p2.hint.GBA',)])
     # Only the older consoles get a player count. GBA and NDS must
     # rely on an event, including one in the first warmup frame.
-    with closing(sqlite3.connect(card / 'shared/.zyperos/library.db')) as lib, lib:
+    with closing(sqlite3.connect(library)) as lib, lib:
         for tag, suffix in (
             ('NES', 'nes'),
             ('SFC', 'sfc'),
@@ -63,9 +68,12 @@ def test(tmp):
         ):
             (roms / tag).mkdir(exist_ok=True)
             file = 'Offer.' + suffix
-            (roms / tag / file).write_bytes(dict(GBA=b'P', NDS=b'W').get(tag, b'-'))
+            (roms / tag / file).write_bytes(dict(GBA=b'W', NDS=b'W').get(tag, b'-'))
             if tag not in ('GBA', 'NDS'):
                 lib.execute("insert into games(folder,file,players) values(?,?,'1-2')", (tag, file))
+        lib.execute("insert into games(folder,file,players) values('NES','Silent.nes','1')")
+    for tag, ext in [('GBA', 'gba'), ('NDS', 'nds')]:
+        (roms / tag / ('Later.' + ext)).write_bytes(b'L')
     (roms / 'GBA/Silent.gba').write_bytes(b'-')
     (roms / 'NES/Silent.nes').write_bytes(b'P')
     (roms / 'SFC/Fetch.sfc').write_bytes(b'-' * 0x7FC0 + b'FETCH                ')
@@ -87,13 +95,6 @@ def test(tmp):
     diatom = desk.start_diatom(SimpleNamespace(no_build=True, no_cores=True, device=device), card, env)
     assert diatom, 'Build Diatom and its multiplayer stub first'
 
-    def cue(tag):
-        with closing(sqlite3.connect(db)) as dev:
-            v = dev.execute(
-                'select value from settings where key=?', ('p2.hint' if tag == 'SFC' else 'p2.hint.' + tag,)
-            ).fetchone()
-            return int(v[0]) if v else 0
-
     def cmd(line):
         result = json.loads(request(sock, line))
         assert result['ok'], (line, result)
@@ -104,17 +105,28 @@ def test(tmp):
         state = cmd('state')
         return not state['game'] and state['screen'] == screen and (focus is None or state['focus'] == focus)
 
-    def play(path, count, act=False, dismiss=False, replace=False):
-        tag = path.split('/')[0]
-        value = cue(tag)
+    def cues():
+        return cmd('state')['multiplayer_hints']
+
+    def frame():
+        # diatom_deskfb.frames counts visible frames across RUNs.
+        if not fb.exists():
+            return 0
+        with fb.open('rb') as panel:
+            return int.from_bytes(panel.read(32)[28:], 'little')
+
+    def play(path, expected=True, act=False, dismiss=False, replace=False, late=False):
+        before, start = cues(), frame()
         line = request(ctl / 'ctl.sock', f'open\tpath={roms/path}\tfresh=1')
         assert line.startswith('ok'), line
         wait(lambda: cmd('state').get('game'))
-        if count > value:
-            wait(lambda: cue(tag) == count)
-        else:
-            time.sleep(0.6)
-            assert cue(tag) == count
+        if expected:
+            wait(lambda: cues() > before)
+            if late:
+                assert frame() - start < 75, 'the stored detection must help before the next request'
+        if late or not expected:
+            wait(lambda: frame() - start >= (100 if late else 30))
+        assert cues() == before + int(expected), (path, before, cues())
         if dismiss or replace:
             if dismiss:
                 cmd('tap menu')
@@ -143,7 +155,7 @@ def test(tmp):
             time.sleep(0.45)
             cmd('tap b')
             wait(lambda: cmd('state').get('game'))
-            assert cue(tag) == 2
+            assert cues() == before + 1
         assert request(ctl / 'ctl.sock', 'quit').startswith('ok')
         wait(lambda: not cmd('state').get('game'))
         time.sleep(0.35)
@@ -155,18 +167,31 @@ def test(tmp):
         try:
             wait(lambda: sock.exists() and (ctl / 'ctl.sock').exists())
             wait(lambda: cmd('state')['screen'] == 'systems')
-            play('NES/Silent.nes', 0)
-            play('GBA/Silent.gba', 0)
-            play('GBA/Offer.gba', 1, True)
-            play('GBA/Offer.gba', 2)
-            play('NDS/Offer.nds', 1)
-            play('SFC/Fetch.sfc', 1)
-            play('SFC/Offer.sfc', 2)
-            play('GB/Offer.gb', 1)
-            play('GBC/Offer.gbc', 1)
-            play('NES/Offer.nes', 1, dismiss=True)
-            play('NES/Offer.nes', 2, replace=True)
-            play('NES/Offer.nes', 2)
+            play('NES/Silent.nes', False)
+            play('GBA/Silent.gba', False)
+            play('GBA/Offer.gba', act=True)
+            play('GBA/Offer.gba')
+            play('NDS/Offer.nds')
+            play('SFC/Fetch.sfc')
+            play('SFC/Offer.sfc')
+            play('GB/Offer.gb')
+            play('GBC/Offer.gbc')
+            play('NES/Offer.nes', dismiss=True)
+            play('NES/Offer.nes', replace=True)
+            play('NES/Offer.nes', act=True)
+            play('NES/Offer.nes')
+            for tag, ext in [('GBA', 'gba'), ('NDS', 'nds')]:
+                path = f'{tag}/Later.{ext}'
+                play(path, False, late=True)
+                play(path, late=True)
+                game = roms / path
+                stamp = game.stat()
+                game.write_bytes(b'-')
+                os.utime(game, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                play(path, False)  # Different bytes at the same path, size and mtime.
+            with closing(sqlite3.connect(library)) as lib:
+                assert lib.execute("select count(*) from settings where key like 'mp.seen.v1.%'").fetchone()[0] == 4
+                assert not lib.execute("select 1 from games where file like 'Later.%'").fetchone()
             cmd('quit')
             assert launcher.wait(timeout=10) == 0
         except BaseException:
@@ -177,7 +202,7 @@ def test(tmp):
                 if p.poll() is None:
                     p.terminate()
                 p.wait(timeout=10)
-    print('Multiplayer in desk: six systems, silent starts, live signals, MENU, two hints, learned preference')
+    print('Multiplayer in desk: six systems, silent starts, live signals, MENU, repeat launches, late signals, replaced files')
 
 
 if __name__ == '__main__':

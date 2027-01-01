@@ -97,6 +97,8 @@ void desk_note_songpop(bool up);
  * the start. A walk waits for one to come and go by these: a press closes
  * a message, and the same press after it has gone is the screen's under it */
 void desk_note_message(bool up);
+/* The emulator accepted the suggestion overlay for this launch. */
+void desk_note_multiplayer_hint(void);
 
 /* Zyper's library pop-up (src/libpop.h) as the shelf last drew it: up or
  * not, how many ms into the start's read of the card that frame was, and

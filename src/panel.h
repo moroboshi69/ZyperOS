@@ -1042,7 +1042,7 @@ void multiplayer_hint_tick(void);
 void multiplayer_hint_submit(bool is_hint);
 void multiplayer_hint_ack(bool ok);
 bool multiplayer_hint_focus(void);
-void multiplayer_learned(const char *tag);
+void multiplayer_hint_dismiss(void);
 /* The Player 2 page over the paused game (src/player2_screen.c): the choice
  * of who plays player 2 at its top. True when X closed it: X is Quit from the
  * page as from the in-game menu's rows, and the caller, the menu, quits the

@@ -40,7 +40,7 @@ void retro_run(void)
 {
 	base_run();
 	calls++;
-	if ((mode == 'P' && calls >= 6) || ((mode == 'W' || mode == 'R') && calls == 1)) pending = true;
+	if ((mode == 'L' && calls == 75) || (mode == 'P' && calls >= 6) || ((mode == 'W' || mode == 'R') && calls == 1)) pending = true;
 }
 
 bool retro_zypernet_multiplayer(void)

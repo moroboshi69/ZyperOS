@@ -687,7 +687,7 @@ static mp_action hub(app *a, SDL_Texture *bg, const char *tag, bool link, int *a
 {
 	int lv = panel_open(), n = wireless(tag) ? 2 : (link || shared_console(tag)) ? 4 : 3;
 	mp_action picked = MP_BACK;
-	multiplayer_learned(tag);
+	if (g_in_game_menu) multiplayer_hint_dismiss();
 	float k;
 
 	flush_buttons(a);

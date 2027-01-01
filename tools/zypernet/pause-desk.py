@@ -3,12 +3,10 @@
 """Exercise multiplayer choices while a solo GBA game remains in Diatom.
 Run after make native and make -C diatom check-multiplayer. No display or LAN.
 """
-from contextlib import closing
 import json
 from pathlib import Path
 import runpy
 import shutil
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -30,7 +28,7 @@ def test(tmp):
     desk.make_card(card, device, False)
     rom = card / 'Roms/GBA/Paused.gba'
     rom.parent.mkdir(exist_ok=True)
-    rom.write_bytes(b'P')
+    rom.write_bytes(b'W')
     # Let resource checks succeed. Neither executable may actually start.
     marker = tmp / 'started'
     for name in ('zypernet', 'p2d'):
@@ -93,10 +91,6 @@ def test(tmp):
         assert cmd('state')['messages'] == before + 1
         tap('b', focus, screen)
 
-    def hinted():
-        with closing(sqlite3.connect(card / 'userdata/zyperos.db')) as db:
-            return db.execute("select value from settings where key='p2.hint.GBA'").fetchone()
-
     def frame():
         return int(frames.read_text().splitlines()[-1].split()[0])
 
@@ -108,7 +102,7 @@ def test(tmp):
             wait(lambda: cmd('state')['screen'] == 'systems')
             assert request(ctl / 'ctl.sock', f'open\tpath={rom}\tfresh=1').startswith('ok')
             wait(lambda: cmd('state').get('game'))
-            wait(hinted)
+            wait(lambda: cmd('state')['multiplayer_hints'] == 1)
             tap('menu', 'Multiplayer', 'Game')
             paused = frame()
             tap('a', 'Two Handhelds')

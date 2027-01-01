@@ -9,8 +9,8 @@ Diatom runs the game. The phone uses the Player 2 page.
 | Two handhelds and no router | Host starts a hotspot. Guest joins it in Wi-Fi settings. | The same nearby session uses that network. |
 | Two handhelds and a USB data cable | Host and Join, then USB | USB power direction does not assign a player. |
 | A guest without a selected game | MENU > Connections > Multiplayer | The guest checks its library after pairing. |
-| A phone or a computer on NES, SNES, GB, GBC or GBA | Phone, then the Player 2 page | Browser controls P2. Wi-Fi, hotspot and USB network availability depend on the device. |
-| One USB controller | Controller | P1 uses the handheld. P2 uses the controller. |
+| A phone or a computer on NES, SNES, GB, GBC or GBA | Phone or Computer, then the Player 2 page | Browser controls P2. Wi-Fi, hotspot and USB network availability depend on the device. |
+| A USB controller on NES, SNES, GB, GBC or GBA | USB Controller | P1 uses the handheld. P2 uses the controller. The handheld must support USB controllers. |
 | One handheld and a game that takes turns | Take Turns on NES or SNES | Both ports read the same buttons. |
 | Two existing saves or compatible GB and GBC editions | Link Cable in a supported game | The existing Gambatte link keeps separate saves. |
 | Two handhelds with a Nintendo DS game | Two Handhelds, then Host and Join | Both players open local wireless in the game. |
@@ -48,7 +48,8 @@ For two handhelds, follow these steps.
 4. If the guest needs a copy, the host and guest approve separately.
    Send only games that you have permission to share. No save, BIOS or core travels with the game.
 5. The guest verifies the copy. Both sides must pass the checks before play.
-   Hold MENU and START to leave a shared session.
+   On NES, SNES, GB, GBC or GBA, hold **MENU** and **START** together for one second to leave.
+   On Nintendo DS, press **MENU** and select **Quit**.
 
 ## What runs on each side
 
@@ -57,6 +58,8 @@ GB, GBC and GBA use the linked mGBA core. Each handheld runs both machines
 and presents its own side. A browser gets P2 video and sound from the host.
 Both players use the same game in these fresh sessions.
 No peer video travels between handhelds.
+The launcher uses a two-frame input delay on these five systems.
+On other systems with two controller ports, the existing **Player 2** row still offers the supported local controls.
 
 The broker stages the selected game in a private directory. A match uses temporary saves.
 Normal saves and resume files stay separate. Cancellation and disconnect remove the session files.
@@ -76,27 +79,39 @@ See [Rooms](ROOMS.md) for connection paths, pairing and timing limits.
 
 ## When A friend can play appears
 
-The toast gives a way into **Multiplayer**. It never announces a connected player.
-**MENU** selects the row while the toast shows. **A** opens the choices.
+Each ordinary launch can show one four-second **Multiplayer** suggestion.
+The launcher checks the evidence when the first game frame becomes visible.
+A signal that arrives by this check can qualify the current launch.
+The launcher records a later signal for that game in the local library.
+It first uses this evidence at the next launch. A late signal never interrupts play with a new suggestion.
+
+Press **MENU** while the suggestion shows to select **Multiplayer**.
+Press **A** to open the choices.
+Opening **Multiplayer** cancels a pending suggestion for this run only.
+The launcher skips the suggestion during active multiplayer and temporary matches.
+There is no limit per system. The launcher ignores the old reminder settings.
 
 | Evidence | Systems | What the launcher accepts |
 |---|---|---|
 | Library | All six | The stored number of players permits two. Examples include `2`, `1-4` and `2+`. |
-| Cartridge | SNES | The original Fetch filename and cartridge header check still works without metadata. |
+| Cartridge | SNES | The Fetch filename and cartridge header check can qualify a game without library metadata. |
 | Live core | GBA | Ordinary mGBA starts a transfer in multiplayer serial mode. |
 | Live core | Nintendo DS | Ordinary DSperate reports a local host beacon or an association. |
+
+For GBA and DS, the launcher saves a new detection when the game ends.
+It stores one record per system and file path in the card’s library.
+The record uses a path digest, the file size, the modification time and a sample of the file.
+The sample covers the first 512 bytes. ZIP files also contribute up to 512 bytes from the end.
+Moving or changing the file can require another detection. The sample cannot detect every edit.
+This lookup never replaces the full game checksum during pairing.
 
 Diatom polls the optional `retro_zypernet_multiplayer` export on the emulation thread.
 Only ordinary resident games can send the one-line `MULTIPLAYER` event.
 A request can precede a connection. The event carries no game title, address or player data.
 Generic pad reads, GB and GBC printer traffic, idle GBA serial modes and ordinary DS Wi-Fi traffic do not qualify.
-Library metadata can be wrong. Some titles have no record. Keep the menu available in either case.
-
-The launcher waits for a visible game frame and a free notice queue.
-It allows one four-second toast per run and two per system on a handheld.
-The device stores a count per system. SNES retains the original `p2.hint` setting.
-Opening the game's Multiplayer menu stops reminders for its system.
-The toast starts no session and never accepts a transfer.
+The suggestion does not confirm compatibility or a connected player.
+Some games lack evidence. The menu stays available in either case.
+The suggestion never starts a session or accepts a transfer.
 
 Run `make -C diatom check-multiplayer` for the event tests.
 Run `make check-resident check-db check-zypernet` for the launcher checks.
@@ -104,7 +119,7 @@ Run `make check-resident check-db check-zypernet` for the launcher checks.
 For a full desktop run, build the launcher with `make native`.
 Run `make -C diatom check-multiplayer` and then `python3 -B tools/zypernet/hint-desk.py`.
 The test starts the real launcher and Diatom on a temporary card with a test core.
-It checks both event types, library hints, the Fetch fallback, MENU focus and suppression across launches.
+It checks the launch evidence, the Fetch fallback, MENU focus and reminder behavior across launches.
 Run `python3 -B tools/zypernet/pause-desk.py` to check cancellation and missing connections in the paused game.
 The test checks that the original game continues without a reload.
 

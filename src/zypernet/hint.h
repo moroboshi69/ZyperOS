@@ -50,9 +50,12 @@ static inline bool mp_two_players(const char *p)
 static inline bool mp_hint_due(mp_hint *h, bool running, bool signal, bool playing_together, bool busy)
 {
 	if (!h->armed || !running) return false;
-	if (playing_together) { h->armed = false; return false; }
+	/* Decide on the first visible game tick. A later request teaches
+	 * the next launch, never interrupts play in progress. An existing
+	 * notice may delay delivery but cannot extend this decision. */
 	h->known |= signal;
-	if (!h->known || busy) return false;
+	if (playing_together || !h->known) { h->armed = false; return false; }
+	if (busy) return false;
 	h->armed = false;
 	return true;
 }

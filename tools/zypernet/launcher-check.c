@@ -396,7 +396,10 @@ static void hints(void)
 	mp_hint h = { .armed = true };
 	CHECK(!mp_hint_due(&h, false, true, false, false)); /* a refused load */
 	CHECK(!mp_hint_due(&h, true, false, false, false)); /* core capacity alone */
-	CHECK(!mp_hint_due(&h, true, true, false, true));   /* behind an alert */
+	CHECK(!mp_hint_due(&h, true, true, false, true));   /* a late event during an alert */
+	CHECK(!mp_hint_due(&h, true, true, false, false)); /* no late interruption */
+	h = (mp_hint){ .armed = true };
+	CHECK(!mp_hint_due(&h, true, true, false, true)); /* present at launch, behind an alert */
 	CHECK(mp_hint_due(&h, true, false, false, false));  /* event kept */
 	CHECK(!mp_hint_due(&h, true, true, false, false));  /* only once */
 	CHECK(!mp_hint_take_focus(&h, 100));                /* not yet on screen */

@@ -327,9 +327,7 @@ bool p2_waiting_said(p2_choice now, p2_state st);
  *
  * The original Fetch cartridge check still works offline. The
  * Multiplayer menu also uses game metadata and an optional core event
- * (src/zypernet/hint.h). Keep the SNES preference for upgrades. */
-#define P2_HINT_KEY    "p2.hint"         /* db_dev: how often it was said */
-#define P2_HINT_TIMES  2
+ * (src/zypernet/hint.h). Each ordinary launch has its own suggestion. */
 #define P2_HINT_AT     0x7FC0            /* the cartridge's name in the file... */
 #define P2_HINT_NAME   21                /* ...and its length */
 

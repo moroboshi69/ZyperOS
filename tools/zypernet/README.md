@@ -50,7 +50,7 @@ It also checks early, late and mixed delivery, failed snapshots, corrections acr
 The [core test](cores.py) needs a local ARM64 Ubuntu CI image, FCEUmm, Snes9x 2010 and two multiplayer adapters.
 Build the browser module with `sh mk/build-dsperate-wasm.sh --missing`.
 Build the adapters with `sh mk/build-mgba-zypernet.sh --missing` and `sh mk/build-dsperate-zypernet.sh --missing`.
-Set `ZYPERNET_HINT_CORES` to the directory with the ordinary ARM64 mGBA and DSperate cores to include the live toast tests.
+Set `ZYPERNET_HINT_CORES` to the directory with the ordinary ARM64 mGBA and DSperate cores to include the multiplayer signal tests.
 The test checks both file hashes before it runs Diatom. Without this option, Diatom uses a test core for those events.
 Use `ZYPERNET_MGBA` and `ZYPERNET_DS` to select individual adapter files for a test.
 The script verifies both adapter checksums against the build scripts.
@@ -110,7 +110,9 @@ build-native/zypernet-lab join 192.168.1.12 56410 join.pem join.key host.pem nes
 ```
 
 For SNES, use `snes`, `snes9x2010_libretro.so` and a matching cartridge.
-For rollback, select `rollback` on both machines. The two modes use the same controller mapping.
+The handheld launcher selects `delay` for all five systems that synchronize input.
+The NES and SNES lab and the standalone Diatom interface also support `rollback`.
+For a rollback test, select `rollback` on both machines. The two modes use the same controller mapping.
 
 | Control | Keys |
 |---|---|
@@ -130,7 +132,7 @@ Send only a game that you can share. A guest with a modified program can keep an
 ## Wire format
 
 Each connection carries one session. All integers use unsigned big-endian encoding.
-The [transport](peer.c) uses [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446) over TCP with `TCP_NODELAY`.
+The [transport](../../src/zypernet/peer.c) uses [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446) over TCP with `TCP_NODELAY`.
 It checks the exact peer certificate on each side. It disables early data and session tickets.
 It accepts loopback, private and link-local IPv4 addresses.
 Each read takes exactly the specified number of bytes. TCP packet boundaries have no meaning here.
@@ -164,7 +166,8 @@ Replace `N` with the decimal frame count or 0 for open play.
 This profile uses default core options, two standard controllers and no prior saves.
 
 The host next sends a four-byte ROM length and the 32-byte SHA-256 of the exact cartridge bytes.
-Length must be 1 through 16,777,216 bytes.
+The shared and linked console protocols accept 1 to 33,554,432 bytes (32 MiB).
+The separate [Nintendo DS transport](ROOMS.md#nintendo-ds) accepts 4 KiB to 512 MiB.
 The lab accepts local .nes, .sfc and .smc files.
 For a local ZIP, [Diatom](../../diatom/src/zip.c) selects the largest member and checks its CRC.
 Only the selected cartridge bytes enter the protocol. Neither peer sends a path, archive, save, BIOS, core or library index.
