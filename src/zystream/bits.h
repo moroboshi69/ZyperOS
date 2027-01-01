@@ -141,7 +141,7 @@ static inline bool bits_report(zs_bits *b, int64_t now, const bits_said *s, uint
 			b->steps = 0;
 		}
 	} else if (lost <= 2 && b->back_ms - b->best_ms < BITS_WAIT_MS / 2) {
-		const int up = was + (int)(was * (try ? 2 : 8) * (ms > 1000 ? 1000 : ms) / 100000) + 1;
+		const int up = was + (int)((int64_t)was * (try ? 2 : 8) * (ms > 1000 ? 1000 : ms) / 100000) + 1;
 
 		if (was * 10 > b->top * 12) b->top = 0;
 		if (up <= got + got / 2 && (up * 10 < b->top * 9 || now - b->down_ms >= b->wait_ms)) b->kbps = bits_in(b, up);
