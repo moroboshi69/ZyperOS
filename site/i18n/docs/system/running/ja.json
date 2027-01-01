@@ -56,8 +56,6 @@
  "For": "用途",
  "Where its code is": "コードの場所",
  "MP4, the player of music and video: the half that plays.": "音楽と動画のプレイヤー MP4 の、再生を担う部分。",
- "Pairs two handhelds for a <a href=\"/docs/system/zypernet/\">ZyperNet</a> match or serves the Nintendo DS guest page.": "<a href=\"/docs/system/zypernet/\">ZyperNet</a> で対戦する 2 台の本体をペアリングするか、Nintendo DS のゲスト用ページを配信します。",
- "Serves the Player 2 page and receives browser input for supported games. The handheld profile must enable <code class=\"nb\">player2</code>.": "「プレイヤー 2」ページを配信し、対応ゲームでブラウザーからの入力を受け取ります。本体のプロファイルで <code class=\"nb\">player2</code> を有効にする必要があります。",
  "Sync, while the player has it on. The launcher stops it while a game runs, so that it takes no processor time, and lets it go on after.": "プレイヤーがオンにしている間の同期。ゲームの実行中はプロセッサー時間を使わないようにランチャーが停止させ、終了後に再開させます。",
  "<code class=\"nb\">src/syncd.c</code> starts it": "<code class=\"nb\">src/syncd.c</code> が起動します",
  "Private Network with Meshnet: it joins the handheld to the player's own Meshnet. The launcher talks to it on a Unix socket, and stops it while a game runs.": "Meshnet を使う専用ネットワーク：携帯ゲーム機をプレイヤー自身の Meshnet に参加させます。ランチャーは Unix ソケットで通信し、ゲームの実行中は停止させます。",
@@ -67,7 +65,6 @@
  "System Update: it checks, fetches and stages an update.": "システムアップデート。アップデートを確認、取得し、適用の準備をします。",
  "SSH, when File Transfer or Developer Mode asks for it. A release has no SSH running otherwise.": "ファイル転送や開発者モードが要求したときの SSH。それ以外では、リリース版で SSH は動いていません。",
  "The system image": "システムイメージ",
- "For Nintendo DS, the resident Diatom process handles wireless play. For other matches between handhelds, <code class=\"nb\">src/resident.c</code> stops the resident and starts Diatom with <code class=\"nb\">--zypernet</code>.": "Nintendo DS のワイヤレス通信は、常駐する Diatom プロセスが処理します。それ以外の本体同士の対戦では、<code class=\"nb\">src/resident.c</code> が常駐プロセスを停止し、<code class=\"nb\">--zypernet</code> を指定して Diatom を起動します。",
  "A port takes the whole handheld, so the launcher is not running then, and Diatom is stopped. What runs in their place:": "移植ゲームは携帯ゲーム機全体を使うため、その間ランチャーは動いておらず、Diatom も停止しています。代わりに動くものは次のとおりです。",
  "<strong>the port itself,</strong>": "<strong>移植ゲーム本体。</strong>",
  "<strong><code class=\"nb\">portkeys</code>:</strong> it keeps the volume keys and <kbd class=\"key\">POWER</kbd> working, and shows the bar that says what they did. On <kbd class=\"key\">MENU</kbd> it shows the in-game menu over the port.": "<strong><code class=\"nb\">portkeys</code>：</strong>音量キーと <kbd class=\"key\">POWER</kbd> が使える状態を保ち、操作の結果を示すバーを表示します。<kbd class=\"key\">MENU</kbd> では、移植ゲームの上にゲーム内メニューを表示します。",
@@ -93,6 +90,10 @@
  "<strong>A new program that the launcher needs</strong> is started by the launcher when it needs it, and stopped after. It is not a new line in <code class=\"nb\">launch.sh</code>.": "<strong>ランチャーが必要とする新しいプログラム</strong>は、必要なときにランチャーが起動し、使い終わると停止します。<code class=\"nb\">launch.sh</code> に行を追加するものではありません。",
  "<strong>A new program that must run with no launcher,</strong> as <code class=\"nb\">zyhome</code> does, is a line in <code class=\"nb\">launch.sh</code> behind a switch of <code class=\"nb\">device.sh</code>.": "<code class=\"nb\">zyhome</code> のように<strong>ランチャーなしで動く必要がある新しいプログラム</strong>は、<code class=\"nb\">device.sh</code> のスイッチで切り替える行を <code class=\"nb\">launch.sh</code> に追加します。",
  "<strong>A new program of the system</strong> is a package of plastron with a line in the list of <code class=\"nb\">init</code>, and it needs a system update to reach a handheld.": "<strong>システムの新しいプログラム</strong>は、plastron のパッケージと <code class=\"nb\">init</code> の一覧の行で構成します。携帯ゲーム機に届けるにはシステムアップデートが必要です。",
- "Pets the chip's hardware watchdog, so that a handheld which stops is reset and not left frozen.": "チップのハードウェアウォッチドッグに定期的に応答し、停止した携帯ゲーム機が固まったままにならず、リセットされるようにします。",
- "<code class=\"nb\">sd/pixel2/device.sh</code> has all eight on. <code class=\"nb\">sd/r36s/device.sh</code> has <code class=\"nb\">HAS_PORT_TURN</code> off: its panel is not turned.": "<code class=\"nb\">sd/pixel2/device.sh</code> は 8 つすべてがオンです。<code class=\"nb\">sd/r36s/device.sh</code> はパネルが回転していないため、<code class=\"nb\">HAS_PORT_TURN</code> がオフです。"
+ "Pets the chip's hardware watchdog, so that a handheld which stops is reset and not left frozen. It also turns the handheld off safely when POWER is held through a freeze.": "チップのハードウェアウォッチドッグに定期的に応答し、停止した本体が固まったままにならず、リセットされるようにします。固まった状態で POWER を長押しした場合は、本体の電源を安全に切ります。",
+ "Every game with another player: it pairs two handhelds for a <a href=\"/docs/system/zypernet/\">ZyperNet</a> match, makes the Link Cable's connection, and is the server of the page for a player in a browser. The handheld profile must enable <code class=\"nb\">guests</code> for the page.": "ほかのプレイヤーと遊ぶすべてのゲーム：<a href=\"/docs/system/zypernet/\">ZyperNet</a> の対戦のために本体 2 台をペアにし、通信ケーブルの接続を作り、ブラウザーで遊ぶプレイヤー向けページのサーバーになります。このページには、本体のプロファイルで <code class=\"nb\">guests</code> を有効にする必要があります。",
+ "Share Screen, to a browser on the same network. It is not on every handheld.": "画面を共有：同じネットワーク上のブラウザーに画面を送ります。すべての本体にあるわけではありません。",
+ "The resident Diatom process also runs a match between two handhelds, on every system that has one. For this it loads the core again before and after the match, and it uses a temporary folder for the saves.": "常駐する Diatom プロセスは、本体 2 台の対戦も、対戦のあるすべてのシステムで実行します。そのために対戦の前後でコアを読み込み直し、セーブデータには一時フォルダを使います。",
+ "The CPU's clock goes to its top sooner, and stays there longer, while a port runs.": "ポートの実行中は、CPU のクロックがより早く最高になり、より長くそのまま保たれます。",
+ "<code class=\"nb\">sd/pixel2/device.sh</code> has all nine on. <code class=\"nb\">sd/r36s/device.sh</code> has <code class=\"nb\">HAS_PORT_TURN</code> off: its panel is not turned.": "<code class=\"nb\">sd/pixel2/device.sh</code> は 9 つすべてがオンです。<code class=\"nb\">sd/r36s/device.sh</code> はパネルが回転していないため、<code class=\"nb\">HAS_PORT_TURN</code> がオフです。"
 }

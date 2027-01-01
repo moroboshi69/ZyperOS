@@ -13,7 +13,7 @@ In a build with **Multiplayer**, select a game and press **X** for **Details**. 
 | GB · GBC · GBA | Each handheld runs two linked consoles and shows its player's screen. | The handheld runs both consoles. The browser receives the second picture and sound. | The handheld shows both screens. The controller operates P2. | Unavailable |
 | Nintendo DS | Each handheld runs one DS. The two exchange local wireless packets. | The browser runs a second DS in WebAssembly after the host approves a game copy. | Unavailable | Unavailable |
 
-For a compatible GB or GBC game with existing saves, use **Link Cable**. This separate mode uses Gambatte. Save in the game before you change cores.
+For a compatible GB or GBC game with existing saves, use **Link Cable**. This separate mode uses Gambatte, and both handhelds need the same ZyperOS version. Save in the game before you change cores.
 
 ## Connect two handhelds
 
@@ -50,6 +50,7 @@ In a two-handheld match, press **MENU** for **Continue** and **Quit**. On NES, S
 
 ## Trace a session
 
+- [ZyperNet](../../src/zypernet) owns every multiplayer connection: the rooms, the ways, the browser server, the PIN and the Link Cable's line. `make check-zypernet` fails when another file opens one.
 - [System profiles](../../src/zypernet/profiles.h) map system tags to cores and transports. The [launcher](../../src/multiplayer_screen.c) selects a route and checks its requirements.
 - The [broker](../../src/zypernet/broker.c) handles pairing, game checks and transfers. [Diatom](../../diatom/src/netplay.c) runs the game. The [standalone lab](../../tools/zypernet/README.md) runs separately.
 - See the [mode map](../../tools/zypernet/MULTIPLAYER.md), [room lifecycle](../../tools/zypernet/ROOMS.md), [streaming protocol](../../tools/zypernet/STREAMING.md) and [DS browser adapter](../../tools/zypernet/ds/web/README.md).

@@ -47,7 +47,6 @@
  "Multiplayer": "Nhiều người chơi",
  "The menu where players choose how to connect.": "Menu để người chơi chọn cách kết nối.",
  "Player 2": "Người chơi 2",
- "The browser page a second player opens on a phone or computer. For Nintendo DS, the browser runs a second console.": "Trang mà người chơi thứ hai mở trên điện thoại hoặc máy tính. Với Nintendo DS, trình duyệt chạy máy thứ hai.",
  "File Transfer": "Truyền tệp",
  "The card's folders in a web browser, over Wi-Fi or the USB cable, behind a PIN.": "Các thư mục của thẻ trong trình duyệt web, qua Wi-Fi hoặc cáp USB, được bảo vệ bằng mã PIN.",
  "Flash Drive": "Ổ USB",
@@ -119,5 +118,7 @@
  "Lexend": "Lexend",
  "The typeface of the whole interface.": "Kiểu chữ của toàn bộ giao diện.",
  "The pictures at the sizes each part wants, written by <code class=\"nb\">make design</code>. Never change one by hand.": "Hình ảnh ở các kích thước mà từng phần cần, do <code class=\"nb\">make design</code> ghi ra. Đừng bao giờ sửa tay.",
- "ZyperOS": "ZyperOS"
+ "ZyperNet": "ZyperNet",
+ "Every connection to another player: two handhelds, a browser on a phone or a computer, the Link Cable and the rooms. Its program is <code class=\"nb\">zypernet</code>.": "Mọi kết nối tới người chơi khác: hai máy, trình duyệt trên điện thoại hoặc máy tính, Cáp nối và các phòng. Chương trình của nó là <code class=\"nb\">zypernet</code>.",
+ "The game's second player. On the page that a friend opens in a browser, the name of that player.": "Người chơi thứ hai của trò chơi. Trên trang mà bạn bè mở bằng trình duyệt, là tên của người chơi đó."
 }

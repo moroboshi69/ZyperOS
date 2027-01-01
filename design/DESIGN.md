@@ -1917,7 +1917,7 @@ Video Snaps, Menu Music:
   opens its list on A, and Left/Right changes the value"; Screen Colors only
   opened, and Hotkeys' MENU Button and Hold to Unlock changed on A)*.
 - Not option rows: a row that opens a page and says no choice (LED Lights,
-  Player 2, Wi-Fi, Storage: a state, named in `check-menu-rows`' status
+  Multiplayer, Wi-Fi, Storage: a state, named in `check-menu-rows`' status
   rows), Date & Time's year, month, day, hour and minute (digits of one
   value), a row with a scale (Screen Colors' Temperature, Tint, Contrast,
   Saturation and Gamma: one value on a graded bar, Left and Right moving
@@ -2302,7 +2302,7 @@ It is another thing only where its reason stands:
 
 | Where | What differs | Why |
 |---|---|---|
-| A game, its pad on a friend's phone (Player 2), and the tutorial | every button is its own | the game reads the pad, and a lesson takes the button it teaches |
+| A game, its pad on a friend's phone, and the tutorial | every button is its own | the game reads the pad, and a lesson takes the button it teaches |
 | Quick Settings itself (11.99) | Y plays and pauses the song from any tile; X is Details where the tile has a page | the song is what is reached for most |
 | A game's details (11.31), from every shelf, Search and Storage, and an app's (11.102, 11.104) | Y is **Favorite**, from any row; the row and A on it stay | a favorite is marked often, and X, then Y does it without going down to a row that can be out of the window |
 | The keyboard (11.5) | X shift, Y the symbols, START Done, SELECT shows and hides a password | the pad types |
@@ -4871,7 +4871,7 @@ cursor is on Cancel, as on Wi-Fi's own question. The switch then stays off,
 as if the player had turned it off. Where Wi-Fi works the page goes on over
 it, and one line says that the cable works once the switch is off (11.101).
 It is not asked where the cable works with the switch on: to a computer (File
-Transfer, Share Screen, Player 2, a browser in Multiplayer), which the port is
+Transfer, Share Screen, a browser in Multiplayer), which the port is
 kept for, and between handhelds on a port that is no host by default (the
 Pixel 2's), which usbrole makes a host for the plug. Under the two rows a
 rule; then up to three
@@ -8424,9 +8424,10 @@ of Night Mode's settings in Night Mode's row.)* The FN switch on Night Mode
 the row and the page keep saying what was set, and a change there shows at
 once, still On while the switch is.
 
-### 11.43 Player 2
+### 11.43 Multiplayer
 
-**Multiplayer** groups the choices by equipment. Each row has one pixel icon.
+ZyperNet (`src/zypernet`) owns every connection to another player: the rooms, the ways, the server for a browser, the PIN and the Link Cable's line.
+**Multiplayer** is its one menu, and groups the choices by equipment. Each row has one pixel icon.
 A note below the choices describes the selected row. Keep the button hints below this note.
 Nearby Games comes first. The list shows each game's title, system art, system name and room number.
 The title can scroll on the selected row. Guests compare a separate code after they select a room.
@@ -8498,8 +8499,8 @@ the game, its core and the handheld can do (`hub_rows`, src/multiplayer_screen.c
 | Row | On |
 |---|---|
 | **Two Handhelds** | NES, SNES, Nintendo 64, GB, GBC, GBA and Nintendo DS |
-| **Phone or Computer** | the same systems, and a core in src/p2.c's list |
-| **USB Controller** | a system in src/p2.c's `SAME_SYSTEMS`, Nintendo 64, GB, GBC and GBA, on a handheld that reads a controller |
+| **Phone or Computer** | the same systems, and a core in the list of src/zypernet/launcher/seats.c |
+| **USB Controller** | a system in that file's `SAME_SYSTEMS`, Nintendo 64, GB, GBC and GBA, on a handheld that reads a controller |
 | **Take Turns** | a system in `SAME_SYSTEMS` |
 | **Link Cable** | a Game Boy game on a core that links (11.72), in the place of Take Turns |
 
@@ -8509,8 +8510,8 @@ On Nintendo DS each device runs one DS.
 Keep **Take Turns** off the Nintendo 64 menus.
 
 A browser that sees the handheld's game requires a supported connection.
-The launcher checks `plat_player2` for phone support. The system table lists each supported core in `config/systems.cfg`.
-On USB, p2d binds to `plat_cable_addr` (src/cableid.h).
+The launcher checks `plat_guests` for phone support. The system table lists each supported core in `config/systems.cfg`.
+On USB, ZyperNet listens on `plat_cable_addr` (src/cableid.h).
 The NES core is FCEUmm. The SNES cores are the three supported Snes9x variants.
 
 **Nintendo 64.** A browser can join a running game on ParallelN64, Mupen64Plus-Next or arqN64.
@@ -8526,9 +8527,9 @@ Steering and button presses work together. Keep the existing display modes when 
 A Super Nintendo game's pad on the page has Y, X, B and A as a diamond of smaller round keys
 and L and R as bars over the two halves, in the art of the NES's pad
 (design/pixel/pad), and its picture goes to the page whole, color math and
-gradients included (src/p2d/codec.h's frames with moves). The Link Cable (11.72) has its own fact, `plat_link_wifi`. Take
+gradients included (src/zypernet/codec.h's pictures with moves). The Link Cable (11.72) has its own fact, `plat_link_wifi`. Take
 Turns needs no radio and no cable, so every handheld has it, on a game of
-a system in its list (src/p2.c's `SAME_SYSTEMS`, by the system's tag, not
+a system in its list (seats.c's `SAME_SYSTEMS`, by the system's tag, not
 the core: Genesis Plus GX runs the Game Gear too, which had one
 controller): NES, SNES, Genesis, Master System, SG-1000, TurboGrafx-16,
 Atari 2600, 5200 and 7800, ColecoVision, Neo Geo, Arcade, MAME,
@@ -8536,7 +8537,7 @@ PlayStation, Saturn, Sega CD, 32X, 3DO, Neo Geo CD, MSX2, Vectrex and
 TIC-80. That list excludes Nintendo 64, Dreamcast and systems with one controller port.
 GB, GBC and GBA use separate linked consoles. A core may say nothing
 of its ports before a game loads, so the list is data, not a count read
-from the core; tools/p2-check.c holds every system of config/systems.cfg
+from the core; tools/zypernet/seats-check.c holds every system of config/systems.cfg
 to one list or the other.
 
 Offer **USB Controller** for games on that list and for Nintendo 64.
@@ -8569,7 +8570,7 @@ cursor starts on what is on now, whose note is its state. **Take Turns** and
 **USB Controller** are on at the A, and the game goes on: nothing is left to
 ask. A on the one that is on opens its page, where **A** goes on with the
 game and **B** turns it off. X is Quit, as from any row of the in-game menu
-(11.28's **X is Quit**), which stops Player 2.
+(11.28's **X is Quit**), which ends the browser's session too.
 
 **Phone or Computer, step by step.** The pages and their keys are the DS's:
 
@@ -8612,14 +8613,14 @@ It does not guarantee compatibility. Keep the menu available without a suggestio
 See [the detection rules](../tools/zypernet/MULTIPLAYER.md#when-a-friend-can-play-appears).
 
 **This play only.** Take Turns is off at every start, in the launcher
-(p2_game_over) and in Diatom (each RUN and each end), as the browser's
-Player 2 and the Link Cable are *(my pick)*, so a player who plays the game
+(zn_game_over) and in Diatom (each RUN and each end), as a browser guest
+and the Link Cable are *(my pick)*, so a player who plays the game
 alone next time never meets it.
 
 **The browser wins.** Starting it turns Take Turns off first
-(`SETSAME on=0`, then `SETPLAYER2 on=1`, which also turns it off in Diatom,
+(`SETSAME on=0`, then `SETGUEST on=1`, which also turns it off in Diatom,
 the one owner of port 1 at both ends), and it does not come back when the
-browser stops; while the browser's Player 2 is on, Take Turns is deny on the
+browser stops; while the browser has player 2, Take Turns is deny on the
 row, and the list says to end the other connection first. USB Controller is the same
 (`SETUSB2 on=0` first): the controller is player 1's again beside the
 handheld's buttons. Take Turns and USB Controller take port 1 from each
@@ -8627,7 +8628,7 @@ other, the last one chosen has it.
 
 **A controller pulled out.** USB Controller stays the choice, this play of the
 game long: the notice a friend's browser makes says **Player 2** left the
-game, and joined it when a controller is plugged in again (src/p2.c looks
+game, and joined it when a controller is plugged in again (seats.c looks
 at the plugs twice a second while it is the choice, never else).
 
 **Over the game.** As the game goes on after the menu, a change is said in
@@ -8636,53 +8637,60 @@ at once, a small line over a large one) *(my pick: a pop-up at each
 change)*: **Multiplayer** over **Take Turns**, **USB Controller** or **Off**,
 and **Take Turns** over **Off**, or **USB Controller** over **Player 1**,
 when the browser took player 2 from it. A browser
-started from Off has no pop-up; instead, each time the menu closes with its
-Player 2 on and nobody joined, the notice (11.7) says **Multiplayer**
+started from Off has no pop-up; instead, each time the menu closes with the
+session on and nobody joined, the notice (11.7) says **Multiplayer**
 over **Waiting**, so a game played on after MENU never hides that the
 handheld waits for a friend (on its own Wi-Fi, with the internet off). The
 notice also says **Player 2** over **Joined the game** or **Left the game**
 as a browser comes and goes, and **Multiplayer** over **Stopped** when it
 stopped by itself. A guest is said to have left only once it has been gone
-5 s (src/p2.c's LEAVE_GRACE_MS), the row saying connected until then: a
+5 s (src/zypernet/launcher/browser.c's LEAVE_GRACE_MS), the row saying connected until then: a
 link that drops and comes back by itself is never said to go. On the
 first test with an iPhone the handheld said "left" and "joined" one after
 the other over a game nobody had left, most likely such a drop as the
-iPhone set up its sign-in sheet; the launcher's log says "player 2: player
-N back after T ms" for each one, which shows how long they last. A page
-that goes quiet is let go by p2d after its own 5 s, so its "left" comes
+iPhone set up its sign-in sheet; the launcher's log says "multiplayer:
+player N back after T ms" for each one, which shows how long they last. A page
+that goes quiet is let go by ZyperNet after its own 5 s, so its "left" comes
 some 10 s after it went. src/multiplayer_screen.c draws and runs the pages,
-for every system; src/player2.c has what they ask of src/p2.c, the engine.
+for every system; src/zypernet/launcher is what they ask.
 
-**On the network the handheld has joined.** On a Wi-Fi network the handheld
-has joined, Player 2 plays there, as File Transfer does (11.35): p2d listens
-on `wlan0`'s address alone, and the radio stays as it is, the internet with
-it. The game's PIN is named **Game PIN** so it never reads as the network's
-password. The code's link carries the PIN after `#`
-(`http://192.168.1.73/play/#4071`), so a scan plays at once: the play page
-reads it, takes it out of the address bar, keeps it for the tab
-(`sessionStorage`) and sends it on its socket when p2d asks, never in a
-request. A typed address asks for it on the play page, four boxes as File
-Transfer's gate (11.15), with the gate's words: "Wrong PIN. 4 tries left.",
-and "Too many wrong PINs. Wait 30 seconds, then try again." The PIN is the
-game's: four digits from the kernel's randomness, made at the first start
-on a network in a game and the same until the game is over, so a friend's
-page that comes back after a stop and a start plays again by itself, as on
-the cable; the next game has its own. The one exception is a PIN that had
-10 wrong ones (below): the next start makes a new one, and the code shows
-it, so the friend scans again; the play page said "Too many wrong PINs. Ask
-the host to stop Player 2 and start it again for a new code." A network that
-keeps phones apart (a hotel's, a guest network: the handheld cannot tell that
-from a friend who did not scan yet, so it never switches by itself) needs the
-handheld's own Wi-Fi: **B**, then **Hotspot**.
+**On the network the handheld has joined.** A browser plays there, as File
+Transfer does (11.35): ZyperNet listens on `wlan0`'s address alone, and the
+radio stays as it is, the internet with it. Anyone on that network could open
+the page, so a guest proves itself first, by one rule for every system
+(src/zypernet/door.h). The code on the handheld's screen carries a key of 128
+bits after `#`, which no browser puts into a request: a scan plays at once.
+The page takes the key out of the address bar, keeps it for the tab
+(`sessionStorage`) and says it on its socket when ZyperNet asks. A typed
+address asks for the PIN, four boxes as File Transfer's gate (11.15), with the
+gate's words: "Wrong PIN. 4 tries left." It is named **Game PIN** so it never
+reads as the network's password. A right PIN is answered with the key, so the
+page comes back with that and never asks again.
+
+**The PIN** is four digits from the kernel's randomness. Five wrong ones in
+all, from anyone, close it: from then on no PIN is taken, and the code still
+opens the game. There is no clock, as a machine can take as many addresses as
+it likes, so only the count bounds a search of the 10,000 PINs: 5 guesses. The
+code's page shows that the PIN is closed, and the friend's page says "Too many
+wrong PINs. Ask the host to stop Player 2 and start it again for a new code."
+The key and the PIN are the game's: the same after a stop and a start, with
+the count, so a friend's page plays again by itself and a guesser gets no new
+tries; only a PIN that is closed is made new at the next start. They are in
+memory alone, and the next game has its own. The hotspot and the cable have
+no door: the network's password, or the cable, is the proof.
+
+A network that keeps phones apart (a hotel's, a guest network: the handheld
+cannot tell that from a friend who did not scan yet, so it never switches by
+itself) needs the handheld's own Wi-Fi: **B**, then **Hotspot**.
 Wi-Fi chosen right after the hotspot waits for the network's address
-("Joining MyHome..."), 30 s at most (src/p2.c's `JOIN_MS`, as a Link Cable
-game's join), then says what went wrong. The way last started on a network is
-kept (db_dev's `p2.way`: at most 8 networks by name, the oldest out first),
-and the cursor starts there next time; on the network the first time. The
-cable comes first while it is in, and the hotspot where no network is joined.
-Once on, the network's address is looked at once a second (getifaddrs, no
-fork); gone, or another one, Player 2 stops and says so: p2d bound the old
-one, and a friend's page cannot follow it to a new one.
+("Joining MyHome..."), 30 s at most (src/zypernet/launcher/ways.c's `JOIN_MS`,
+as a Link Cable game's join), then says what went wrong. The way last started
+on a network is kept (db_dev's `mp.way`: at most 8 networks by name, the oldest
+out first), and the cursor starts there next time; on the network the first
+time. The cable comes first while it is in, and the hotspot where no network is
+joined. Once on, the network's address is looked at once a second (getifaddrs,
+no fork); gone, or another one, the session stops and says so: ZyperNet
+listened on the old one, and a friend's page cannot follow it to a new one.
 
 **On the friend's screen** (res/web/play), the File Transfer page's clothes
 (11.15): the same token block, Lexend from the card. The picture is the
@@ -8698,8 +8706,8 @@ Player 2 Pixel Pad lab, 2026-12-24, after a try on a real phone: the pad in
 pixel art, Light and Dark.)*
 
 **A thumb does not look where it lands**, so a touch is not asked to hit a
-drawing (res/web/play/pad.js, plain functions that `check-p2pad` runs with
-no browser). Everything under SELECT and START is the pad: the left half
+drawing (res/web/play/pad.js, plain functions that `check-zypernet-pad`
+runs with no browser). Everything under SELECT and START is the pad: the left half
 steers and the right half is B and A, the nearest one, so no touch there
 does nothing. The d-pad's middle is where it is drawn until the thumb goes
 past its arrows (36% of its width); then the middle comes along, so the
@@ -8800,10 +8808,10 @@ bar takes them away and brings them back, and the browser keeps that. A
 phone has none; a tablet has them from the first key pressed on it. The
 status says "Connecting", "Player 2", "The game is full", "The host stopped
 Player 2" or "The game ended". "The host stopped Player 2" is the handheld
-stopping Player 2 while the game goes on: the page stays on it
+ending the session while the game goes on: the page stays on it
 and keeps trying every 2 seconds, so on the cable and on the network it
-plays again by itself when Player 2 is turned on again (on the network with
-the PIN the tab kept; on the hotspot, once the phone is on the new network:
+plays again by itself when the session is started again (on the network with
+the key the tab kept; on the hotspot, once the phone is on the new network:
 its password is new each time). "The game ended" is final. A phone
 that has the page open twice (the camera's own browser, then Safari) plays
 on the one it shows: the one it put to sleep gives up its place after a
@@ -8840,46 +8848,48 @@ handheld's language. The page is light or dark by the friend's own phone
 
 **The parts.**
 
-- **Same Buttons in Diatom** (diatom/src/env.c, `SETSAME on=1|0`, answered
+- **Take Turns in Diatom** (diatom/src/env.c, `SETSAME on=1|0`, answered
   `SAME on=1|0`): while on, port 1 answers exactly what port 0 answers, its
   joypad and its sticks, through the same map, turbo and SELECT's chords,
   so the game reads one pad as both controllers *(my pick: both at once)*;
   port 1 is given port 0's device the first time in a game (the PlayStation's
   DualShock too, as RUN controller= gives port 0). Refused between games,
-  while a guest of `SETPLAYER2` has port 1 (which wins in `cb_input_state`
+  while a guest of `SETGUEST` has port 1 (which wins in `cb_input_state`
   whatever is said, and whose on=1 turns it off), and on a core that says
   it has one port. Off at every RUN and every end. Off, nothing of it
   runs; on, one more pass of port 0's answer when the core reads port 1.
-- **Diatom** (diatom/src/player2.c), on `SETPLAYER2 on=1` from the launcher
+- **Diatom** (diatom/src/guest.c), on `SETGUEST on=1` from the launcher
   while the game runs, makes the share, one file in /tmp mapped by both
-  sides (src/p2share.h): three frame slots, each seqlocked, which it fills
-  after every frame it draws as XRGB8888; a ring of the game's sound
+  sides (src/zypernet/gameshare.h): three frame slots, each seqlocked, which it
+  fills after every frame it draws as XRGB8888; a ring of the game's sound
   (16-bit mono, a third of a second, written over whoever reads); and a pad
   word for each guest's port, which it reads once a frame. A frame copy and a word read, no
   syscall and no lock: nothing on the game's thread waits for a guest. Off
   for every game until asked, and gone, the file removed, however the game
-  ends. Off, nothing of it runs: a game without Player 2 polls and reads
+  ends. Off, nothing of it runs: a game without a guest polls and reads
   its pads as before it. The file's pages are taken as it is made
-  (`posix_fallocate` on the devices), so a full /tmp is a refusal (PLAYER2
+  (`posix_fallocate` on the devices), so a full /tmp is a refusal (GUEST
   on=0), not a crash at the first frame written into a sparse file. The
-  first time Player 2 turns on in a game, each guest's port is given the
+  first time a guest is asked for in a game, each guest's port is given the
   core's joypad (`retro_set_controller_port_device`), as port 0 is at the
   load and as RetroArch does for every port, unless the core says it has no
-  such port.
-- **p2d** (src/p2d/), a program of its own beside the launcher on the card,
-  so the network is on neither the game's thread nor the launcher's loop,
-  at `nice(5)`: one thread, never blocking. It serves the page, its words
-  (`/i18n.js`) and the theme (`/play/theme.css`) over plain HTTP, runs one
-  WebSocket a browser on `/p2ws`, and on the hotspot answers DNS as the
-  handheld's own network does (every name the handheld's), so a phone's
-  internet check is sent to the page and its sign-in sheet opens it; on the
-  network it asks for the game's PIN first (`--pin`, below). It ends
-  by itself when the share goes, and tells its guests "ended". On SIGTERM
-  with the share still there (the handheld's A stopped Player 2, the game
-  goes on) it tells them "stopped" instead. With no guest and no browser on
-  the way it waits in `poll()` for one, for a DNS question, or for its next
-  beat or look at the share, some 20 wakeups a second for a game nobody
-  joins, not a 2 ms loop: a handheld's battery. With a guest, the 2 ms loop.
+  such port. The share carries the session's ID, so nobody takes another one's.
+- **ZyperNet** (`src/zypernet`, the program `zypernet`), one program beside the
+  launcher on the card for every way to play with somebody else, so the network
+  is on neither the game's thread nor the launcher's loop. For a browser in the
+  running game (`stream.c`) it runs at `nice(5)`: one thread has the sockets and
+  never blocks, and a second one reads and compresses one picture at a time. Its
+  server (`web.c`) is one for every system: the page, its words (`/i18n.js`) and
+  the theme (`/play/theme.css`) over plain HTTP, one WebSocket a browser on
+  `/play/ws`, on port 80, or 56396 where that is taken. On the handheld's own
+  network every name leads to the page (the launcher answers DNS,
+  src/captive.h), so a phone's internet check opens its sign-in sheet on it. It
+  ends by itself when the share goes, and tells its guests "ended". On SIGTERM
+  with the share still there (the handheld stopped it, the game goes on) it
+  tells them "stopped" instead. With no guest it waits in `poll()` for one or
+  for its next deadline, some 20 wakeups a second for a game nobody joins, not
+  a 2 ms loop: a handheld's battery. While a page loads or a picture or sound is
+  wanted, there is the 2 ms look.
 - **The page** (res/web/play): plain JavaScript, no framework and no build
   step, as File Transfer's page. pad.js is where the pad's parts are and
   which buttons a finger holds, points in and buttons out; play.js draws
@@ -8889,146 +8899,111 @@ handheld's language. The page is light or dark by the friend's own phone
   plain button, the words and the guards against a zoom), which name no
   folder and need no inline style or script, so another page the handheld
   serves to a friend's browser links the same two and looks like this one.
-- **The launcher** (src/p2.c, no SDL, every process and protocol action
-  through `p2_ops` so tools/p2-check.c drives it on fakes): the row and the
-  page, the start in order (any PLAYER2 answer still waiting read away
-  first, then SETPLAYER2, the theme file, then the hotspot without its own
-  DNS and p2d once it is up; or the cable's link, zyperos.local, and p2d
-  once the cable's address is there, which comes up a moment after the
-  link's bind and which p2d binds once, at its start),
-  the notices, and the stop in the reverse order at every end of the game.
-  Diatom answers a stop's or a failure's `on=0` too, and nothing reads its
-  lines while the game is paused under the page, so that answer waits; a
-  start that took it for its own answer failed once, with Diatom on. At the
-  game's end the stop removes the share's file before p2d's SIGTERM, so a
-  Diatom killed before it could still has its guests told "ended".
-  On the network the start is the PIN (before Diatom is asked: with no
-  randomness nothing starts; a PIN whose count of wrong ones reached 10
-  gets a new one, and every new PIN takes the old count away first, or
-  nothing starts), zyperos.local probed for on `wlan0`, as File
-  Transfer's (another ZyperOS may have the name), and p2d with `--pin` and
-  `--wrong /tmp/zyperos-p2-wrong` on the network's address, at once or once
-  the Wi-Fi has joined again; its stop leaves the Wi-Fi as it is.
+- **The launcher** (`src/zypernet/launcher`, no SDL, every process and protocol
+  action through `zn_calls`, so tools/zypernet/seats-check.c drives it on
+  fakes): who has player 2 (`seats.c`), the way held for the session (`ways.c`),
+  the program and what it says (`session.c`), and the browser in the running
+  game (`browser.c`). The start in order: any GUEST answer still waiting read
+  away first, then SETGUEST, the theme file, the way, and ZyperNet once the way
+  has an address, which it listens on once, at its start. The stop is the
+  reverse order, at every end of the game. Diatom answers a stop's or a
+  failure's `on=0` too, and nothing reads its lines while the game is paused
+  under the page, so that answer waits; each one carries the session's ID, and
+  an older session's is not taken. At the game's end the stop removes the
+  share's file before ZyperNet's SIGTERM, so a Diatom killed before it could
+  still has its guests told "ended". Two handhelds, a DS game's browser and the
+  Link Cable hold their way in the same file and read the program's lines in the
+  same one.
 
 **The wire.** One WebSocket, little-endian:
 
-- *Frames, to the page*, binary (src/p2d/codec.h): `'F'`, flags (bit 0
-  KEY, bit 1 PAL), width and height (u16), the frame's number (u32), the
-  palette when it changed (a u16 count up to 256, then R, G, B each), then
-  the frame's palette indices, raw deflate (zlib level 1), XORed with the
-  frame before unless KEY. The browser inflates with
-  `DecompressionStream('deflate-raw')`, so the page ships no decoder. A
-  KEY comes with a new color, a new size, a new browser, a `'K'`, and every
-  120 frames.
+- *Pictures, to the page*, binary (src/zypernet/codec.h): `'F'`, flags, width
+  and height (u16), the frame's number (u32), the palette when it changed, then
+  the pixels in raw deflate, XORed with the picture before unless KEY. A picture
+  of 256 colors or fewer is palette indices; one of more is 16 bits a pixel, and
+  blocks that moved are taken from where they were. The browser inflates with
+  `DecompressionStream('deflate-raw')`, so the page ships no decoder. Every row,
+  column and color arrives, and a picture that did not change sends nothing.
 - *Status, to the page*, text: `S` and a line of JSON,
   `{"state":"playing","player":2,"buttons":509}`, `{"state":"taken"}`,
-  `{"state":"stopped"}` (Player 2 turned off, the game going on: the page
+  `{"state":"stopped"}` (the session ended, the game going on: the page
   keeps trying) or `{"state":"ended"}` (the game's end: the page stops). On
-  the network, first, `{"state":"pin"}` (the PIN asked for), and after a
-  PIN `{"state":"wrong","left":4}`, `{"state":"locked"}` (this address
-  waits 30 s) or `{"state":"closed"}` (no PIN taken for this code), each
-  closed.
-- *From the page*, binary only: `'A'` and a frame's number once that frame
-  is drawn (or skipped, with Picture off or the tab hidden), `'U'` and 1 or 0
-  for the game's sound or no more of it (`src/p2d/sound.h`), `'P'` and the
-  RetroPad bits held, on every change and every 100 ms while any is held,
-  and `'K'` alone, one byte: a KEY next, from a page that drew nothing for
-  a while and has no frame to add a delta to, sent as it draws again (and
-  at the first delta it cannot use). p2d resets that guest's encoder and
-  sends the newest frame again, as KEY with PAL, at once, even while the
-  game's frames stand still. `'N'` and the PIN's digits, 1 to 8, when p2d
-  asks for it (no other message is read before; with no `--pin` it is
-  nothing). Anything else closes the socket. p2d sends a
-  frame only while fewer than two wait for their ack, so a slow link gets
-  fewer frames, never a queue.
+  the network, first, `{"state":"pin"}` (the key or the PIN asked for), after a
+  right PIN `{"state":"in","key":"..."}`, after a wrong one
+  `{"state":"wrong","left":4}`, and `{"state":"closed"}` (no PIN taken any
+  more), the last two each closed.
+- *From the page*, binary only (src/zypernet/guest.h): `'V'` and 1 or 0 for
+  pictures or none (Picture off, the tab hidden), `'A'` and a frame's number
+  once that frame is drawn, `'U'` and 1 or 0
+  for the game's sound or no more of it, `'P'` and the
+  RetroPad bits held, on every change and every 100 ms while any is held
+  (`'J'` on the Nintendo 64, the stick with them),
+  and `'K'` alone, one byte: a KEY next, from a page that could not read a
+  picture. `'N'` and the key or the PIN's digits, when ZyperNet
+  asks for it (no other message is read before). Anything else closes the
+  socket. ZyperNet sends a picture only while fewer than two wait for their ack,
+  so a slow link gets fewer pictures, never a queue, and never more of them than
+  that browser can draw (`framepace.h`).
 
 **No stuck buttons, and no strangers.**
 
-- Diatom reads a guest's pad only while p2d's beat (`pad_beat`, bumped
-  every 50 ms) moved in the last 500 ms, so a p2d that dies or hangs lets go
-  of every button.
-- p2d lets a pad go after a second with no `'P'` while buttons are held (a
+- Diatom reads a guest's pad only while ZyperNet's beat (`beat` in the share,
+  bumped every 50 ms) moved in the last 500 ms, so a program that dies or hangs
+  lets go of every button.
+- ZyperNet lets a pad go after a second with no `'P'` while buttons are held (a
   phone that locked mid-press), and when its socket closes. A guest with a
   frame waiting for its ack that has sent nothing for 5 seconds is gone (a
-  phone out of range sends no FIN), so its place is free. p2d's log says
+  phone out of range sends no FIN), so its place is free. Its log says
   when each player came and went and why ("player 2 left at 10953 ms (the
   pass before at 10951 ms): 5 s silent with a frame not acked"). A page
   that lost its link while it played tries again after a quarter of a
   second, not 2 s, and sends the buttons still held the moment it is back:
   a blip, or a phone so busy it was let go, costs as few presses as can
-  be. GitHub's macOS runner starved Chrome long enough for p2d to let the
-  page go mid-test, which is how this was found.
+  be. GitHub's macOS runner starved Chrome long enough for its
+  page to be let go mid-test, which is how this was found.
 - The page lets go of everything when it loses the focus or is hidden, and
   of its held keys when a Mac's Cmd goes down (macOS sends no key-up under
   it).
-- A guest has the system's buttons and nothing else: Diatom and p2d each
+- A guest has the system's buttons and nothing else: Diatom and ZyperNet each
   mask the pad with them, never Diatom's hotkeys or MENU.
 - Only the page's own origin may open the WebSocket (`http://` the
-  handheld's address or `zyperos.local`, on p2d's port): on the cable the
+  handheld's address, on ZyperNet's port; a name such as `zyperos.local` leads
+  there first): on the cable the
   computer has the internet, and a site in another tab could otherwise take
   player 2 or watch the game.
-- On the network anyone on it could open the page, so p2d asks a browser
-  for the game's PIN before anything else: nothing goes to it (no frame, no
-  player's place, no bit in `guests`) and nothing it sends is read until it
-  sends the right one. A wrong one is told the tries left and closed. Wrong
-  PINs are counted two ways (src/p2d/door.h). By address, the browser's
-  without its port: the fifth wrong one in a row from an address makes that
-  address wait 30 s, the right PIN then too told it is locked and not
-  counted; another address plays, and has its own five. And for the PIN:
-  after 10 wrong ones in all, from any addresses, p2d takes no PIN
-  (`closed`), 30 s later too. A machine on the network can take as many
-  addresses as it likes, so only the count for the PIN bounds a search of
-  the 10,000 PINs: 10 guesses, one chance in a thousand. That count lives
-  as long as the PIN, which outlives p2d (the PIN is the game's, through
-  Player 2 stopped and started): p2d reads it from `--wrong`'s file at its
-  start and writes it there whole (by a rename) at each wrong PIN, so a
-  stop and a start gives a guesser no new count. The price is that a
-  stranger who sends 10 wrong PINs keeps out a friend who has not come in
-  yet, or whose link drops; a friend who plays plays on. The way out is on
-  the handheld: Player 2 off and on again (A twice) makes a new PIN, as the
-  count reached 10, with a new count, and the code on the screen is the new
-  one; with a stranger who keeps at it, **Y** takes the handheld's own
-  Wi-Fi, where only people in the room are. A restart with fewer than 10
-  keeps the PIN and its count, so a friend's page comes back by itself.
-  File Transfer's gate (src/hare.c) counts five wrong in a row for every
-  address at once (one browser makes everyone wait 30 s) and has no bound
-  in all; its PIN is new at each start of File Transfer, so a stop and a
-  start costs a guesser the PIN they were after. A browser silent at the
-  door for 5 s is closed, so a few sockets that never knock cannot hold
-  every slot. No PIN is in a request line or in a log.
+- On the network nothing goes to a browser (no picture, no player's place, no
+  bit in `guests`) and nothing it sends is read until it says the key or the
+  right PIN (above). A browser silent at the door for 5 s is closed, and a page
+  that was told no gives its slot to the next one, so a few sockets that never
+  knock cannot hold every slot. A stranger who sends five wrong PINs closes the
+  PIN, not the door: a friend scans the code, and one who plays plays on. No key
+  and no PIN is in a request line or in a log.
 - The page is never drawn inside another site's page: every reply says
   `Content-Security-Policy: frame-ancestors 'none'` and
   `X-Frame-Options: DENY`, so a site in another tab cannot hold it in a
   hidden frame and take player 2's place.
-- p2d listens on the link's address alone (`--addr`, httpd's
-  `httpd_start_on`), never on every address: on the cable the handheld's
+- ZyperNet listens on the link's address alone (httpd's `httpd_start_on`) and
+  answers only addresses of that network: on the cable the handheld's
   Wi-Fi may still be on a home or public network, and a client there,
   browser or not, cannot reach it at the address the handheld has on that
-  network. Its DNS binds the same address. On the network it is `wlan0`'s
-  address, never the cable's or the hotspot's, and there is no DNS.
+  network. On the network it is `wlan0`'s address, never the cable's or the
+  hotspot's, and there is no DNS.
 
 **Made to grow.** The NES is the first system, not the only shape:
 
-- *The system table* (src/p2.c's `SYSTEMS`): a core, the RetroPad buttons a
-  guest gets (within `P2S_PAD_CEILING`, the twelve from B to R), and how
+- *The system table* (seats.c's): a core, the RetroPad buttons a
+  guest gets (within `ZN_SHARE_PAD_CEILING`, the twelve from B to R), and how
   many play at once, the handheld's player included. The NES is `fceumm`,
-  `0x01FD` (B, SELECT, START, the d-pad, A) and 2. SETPLAYER2 carries both
-  to Diatom, which writes them into the share for p2d, which tells the page.
+  `0x01FD` (B, SELECT, START, the d-pad, A) and 2. SETGUEST carries both
+  to Diatom, which writes them into the share for ZyperNet, which tells the page.
 - *Up to four players:* the share has a pad word for each of ports 1 to 3
-  and a bit for each in `guests`; p2d gives a newcomer the lowest free port
+  and a bit for each in `guests`; ZyperNet gives a newcomer the lowest free port
   and says "taken" only when every one is in use.
 - *The page's pad* is built from a table (play.js's `PAD`): each button's
   bit, its place (the d-pad, the round face buttons, the pills), its label
   and its keys (Y, X, L and R on A, S, Q and W). A game draws, reads and
   sends only the buttons in its mask. A system with other buttons is a row
   there, and a place in play.css if it needs one.
-- *The codec's 256 colors:* a frame of more colors than that is not sent
-  (the encoder resets and the next frame that fits goes as a KEY), and a
-  palette that fills with old colors starts fresh. An NES frame fits in
-  it. A 16-bit system such as the SNES can put more than 256 colors in a
-  frame (its color math does), and needs a direct-color mode: a new flag
-  bit and the pixels as they are, behind the same `p2c_*` functions. Not
-  built yet.
 
 **The theme file.** The page is light or dark by the friend's own phone,
 and from the handheld it takes the accent and the corners (3.5), so a held
@@ -9039,7 +9014,7 @@ accent it shows now into /tmp/zyperos-webtheme.css (src/webtheme.c), at
 the start and again on a change: the accent, the text on it and the
 accent's ink for Light's ground, the same three for Dark's inside
 a `prefers-color-scheme: dark` block, each worked out by the launcher's own
-rule for an accent on a ground (src/look.c), and `--corner`. p2d serves it
+rule for an accent on a ground (src/look.c), and `--corner`. ZyperNet serves it
 as `/play/theme.css`, read afresh at each request. With no file, the page
 keeps frame.css's own accent. The grounds and the text are the page's own
 tokens, never the handheld's tones.
@@ -9873,7 +9848,7 @@ the tiles' style is read off a name.
 | The grid | `src/gamegrid.c`, `gamegrid.h`; the rule `src/gridrule.c`, `gridrule.h`; its covers `src/gridcovers.c`, `gridcovers.h` | 11.47: the shape from the art, the cells, the covers in them, the band; `check-gridrule`, `check-gridcovers` |
 | The focus | `src/ds/focus.c`, `focus.h`; its pixels `src/focusgeo.c`, `focusgeo.h` | 3.5's Highlight on the home and the shelves: `ds_focus_marks_of` (what a choice draws for a cover or a still), `ds_focus_tile` (the focused item grown on whole pixels, or on its way), `ds_focus_ring`, `ds_focus_ring_in`, `ds_focus_bar`, `ds_focus_hairline`, `ds_focus_dim`, `ds_focus_sheen`, `ds_round_ring`, the glide's weights (`ds_focus_weights`); `ui_lift_focus` in `src/ui.c`. `check-focusgeo` holds the pixels to the Pixel 2's filter. |
 | The bottom menu | `src/ds/bottom_menu.c`, `bottom_menu.h` | 11.3: `ds_bottom_menu_layout`, `ds_bottom_menu_draw` (the scrim, the panel risen from the foot, the title, its lines, the rule, the rows and the fill). The cursor and what a row does are the page's. `check-bottom-menu` |
-| Panel | `src/ds/panel.c`, `panel.h` | `ds_panel_open` / `ds_panel_close` (the slab and its lift, at rest or posed through the caller's `ds_pass`), `ds_panel_slab`, `ds_panel_rule`, `ds_panel_legend`: the menus, the tiles, the list, Player 2's panel, the hotspot |
+| Panel | `src/ds/panel.c`, `panel.h` | `ds_panel_open` / `ds_panel_close` (the slab and its lift, at rest or posed through the caller's `ds_pass`), `ds_panel_slab`, `ds_panel_rule`, `ds_panel_legend`: the menus, the tiles, the list, Multiplayer's panel, the hotspot |
 | Marks | `src/ds/mark.c`, `mark.h` | `ds_badge`, `ds_switch` (a switch as a mark), `ds_play_disc` (a cover's video snap), `ds_more` (more rows above or below, `DS_MORE_W` by `DS_MORE_H`, 24 by 12), `ds_side_mark` (the same on its side, at each side of a value Left and Right turn), `ds_wait_dots` (the three dots of a screen that waits, and a size smaller beside a line of words), `ds_wait_ring` (a video whose picture is on its way: Album's viewer, MP4's player), `ds_bar` and `ds_bar_in` (a bar of any size and colors; one rule for a small fill: never shorter than its own round end) |
 | Distances | `src/ds/sdf.h` | the segment, polygon and rounded-box distances the distance-field marks share: the status corner, the cover badges |
 | A card's badge and pill | `src/artbadge.c`, `artbadge.h`; on screen `src/artbadge_draw.c` | 11.1's art badge (`ab_draw`, `ab_draw_at`), and All Games' system pill (`ab_pill_draw`, `ab_pill_draw_at`: its ground by distance, `ab_render_pill`, its words in the launcher's face), 11.88; `check-artbadge` |
@@ -10754,7 +10729,7 @@ The process can then rejoin the current mixer.
 **Limits.** A program that opens a private device or replaces the ALSA
 configuration can bypass the mix. Java Sound does not send its samples
 through the libretro audio callback. Whole-screen capture takes the mixed
-output. Diatom's core-only recorder and Player 2 take the core callbacks.
+output. Diatom's core-only recorder and a browser guest take the core callbacks.
 Apps keep their separate output. Images without the shared PCM keep the
 earlier PICO-8 handover and private port audio.
 
@@ -13988,9 +13963,9 @@ mock, 2026-11-18: as drawn, ideas-plan item 10. The Game Boy first; PSP ad
 hoc is a later step of its own.)*
 
 Two handhelds play a Game Boy or Game Boy Color game together as the Game
-Boy's link cable did: trading, battling, two-player Tetris. Gambatte's
-network Game Link carries it; the handhelds reach each other on the host's
-own Wi-Fi, made as Player 2's is (11.43). Two Pixel 2s, two Bricks or one
+Boy's link cable did: trading, battling, two-player Tetris. ZyperNet makes
+the connection between them (11.43) and Gambatte keeps the emulated cable; the
+handhelds reach each other on the host's own Wi-Fi, made as a browser guest's is. Two Pixel 2s, two Bricks or one
 of each (from 1.1.1): a Pixel 2 needs a Wi-Fi adapter in, a Brick's radio
 is on its board. Each one is named by its model, the profile's
 `short_name`, and its radio's last two bytes: "Pixel 2 7F2A", "Brick 0C11".
@@ -14115,9 +14090,7 @@ back, and none was ever saved and loaded with Vulkan.
   and a panel over it says why: **Link Cable** over "Pixel 2 0C11 paused
   its game", "This game goes on when that one does.", X Quit. It goes on by
   itself when the other one's does; the link lost meanwhile holds it for
-  that instead (below). Only when both run this ZyperOS: with an older one
-  on the other end the game there waits at its next transfer, as before
-  (**Gambatte**, below).
+  that instead (below).
 - **The link lost holds the game.** *(1.1.1-rc.10 on my Pixel 2 and my
   R36S on one cable, 2026-12-04, Sargon Chess on the 4-in-1 Fun Pak. I
   pulled the cable, and the R36S's game stood still; I quit it on the
@@ -14128,7 +14101,7 @@ back, and none was ever saved and loaded with Vulkan.
   side that clocks the transfers reads 0xFF (which a game that does not
   check reads as the other's bytes) and the side that waits for a clock
   waits for ever, as a game's link code often has no time limit. So when
-  the other one goes (the cable out, its game ended or crashed, no beat),
+  the other one goes (the cable out, its game ended or crashed, no word from it),
   the game here never runs a frame with the link's end in it unless the
   player says so: the core holds it at the transfer that reads the end,
   or before its next frame when it was off the link then, with no frame
@@ -14198,16 +14171,14 @@ anyone near could make it too and join the host's network. An eight-letter
 code came next; I chose four digits, 2026-11-22, as they are quick to type,
 knowing that someone near who captures the handshake tries the ten thousand
 offline in seconds.)* So the link's network carries nothing else of the
-launcher's. The beat's socket binds the link's own address (10.42.1.1),
-never every address, and the joiner's its own address on the host's network,
-on the same port 56399, where the host answers its hello (an ephemeral port,
-as the first build had it, never heard the welcome); Gambatte's server listens on every address, as the
-core has it. While the link holds the radio (`link_holds_radio`: hosting,
+launcher's. ZyperNet listens on the link's own address alone (10.42.1.1), and
+refuses anyone outside that network. While the link holds the radio
+(`link_holds_radio`: hosting,
 joined, or scanning), Developer Mode's SSH over Wi-Fi and its zyperos.local
 stop and come back after (`sshlink_facts.link`, `check-sshlink`); a
 development image's own name there stops too. File Transfer's server is
-started by its screen alone, which no game opens, and Player 2's p2d by an
-NES game alone. The kernel has no netfilter (plastron's linux.config:
+started by its screen alone, which no game opens, and ZyperNet's page for a
+browser by another game alone. The kernel has no netfilter (plastron's linux.config:
 `CONFIG_NETFILTER is not set`), so there is no firewall to add. A
 development image's own dropbear, which a release image never starts,
 keeps listening, keys only. WPA3-SAE, which would leave the code only online guesses, is not
@@ -14255,11 +14226,11 @@ rules never give power while power comes in, so two can never both), takes
 its own address off usb0 while it joins (`plat_cable_join`: a development
 image's Developer Mode binds the gadget at boot, and usb0 keeps its address
 after any File Transfer; each handheld's address is its own, src/cableid.h,
-but where two share a block, about once in 16,256 pairs, the joiner's hello
-would never leave it), meets the other's gadget as it meets a phone's
+but where two share a block, about once in 16,256 pairs, what the joiner
+sends would never leave it), meets the other's gadget as it meets a phone's
 network (cdc_ncm, `plat_phone_link`), takes the address the other's udhcpd
-gives, and says hello to the other end of that /30, the host's own address,
-until the host answers, with no limit while its port
+gives, and asks the other end of that /30, the host's own address,
+every half second until the host answers, with no limit while its port
 gives power: "Joining over the cable", "This one gives the other power while
 they are linked.", "On the other one: Link Cable, then Host." The other
 player only starts once fed, and a Developer Mode gadget gives the address
@@ -14270,16 +14241,13 @@ USB File Transfer does; its own address and udhcpd come on usb0 after the
 bind,
 on the platform's network thread), marks the plug answered (no Computer
 Connected after it), and waits as the Wi-Fi's host waits, with no code ("On
-the other one: Link Cable, then Join."). Its beat's socket on its own
-address is
-tried again every quarter second for ten seconds: a release image that
-never bound the gadget since its start has no usb0 until the bind, and the
-socket made at once failed every first Host there. A failure on the cable
+the other one: Link Cable, then Join."). ZyperNet starts once the address is
+there, looked for every quarter second and ten seconds at most: a release
+image that never bound the gadget since its start has no usb0 until the bind,
+and a start at once failed every first Host there. A failure on the cable
 says the order again for that end ("Choose Join here, then Host on the
 other Pixel 2." where it gives power, "Choose Join on the other Pixel 2,
-then Host here." where it is fed). From there the hello, the beat and the
-core's options are the Wi-Fi's, with the host's own address for the
-server's.
+then Host here." where it is fed). From there all of it is as on the Wi-Fi.
 The joiner's port stays the host until the cable comes out: only usbrole
 writes the role. Each end says in the log which end it is, with usbrole's
 state at each change, and the joiner each step of the other's network
@@ -14293,7 +14261,7 @@ share one name, and no digit of the chip's serial is shown
 mode joins a Pixel 2 that hosts on the cable with
 `ZYPEROS_DESK_LINK_CABLE=1` (the computer on its cable's /30, the Pixel 2
 at the other end of it, or at `ZYPEROS_DESK_LINK_HOST`, as "Pixel 2
-DE5C"): src/link.c's real joiner against a real host. What only two real
+DE5C"): the real joiner against a real host. What only two real
 Pixel 2s can say: that the end that waits for power reads nothing on its
 port and the one that gives reads a plug that wants power (the CC lines'
 own choice, as with the Mac); that the fed end's PHY reports the joiner as a
@@ -14301,50 +14269,45 @@ data port; that cdc_ncm binds the gadget; how much the fed end draws to
 charge from the joiner (its battery); and the What did you plug in?
 question after the game.
 
-**The launchers' word.** A datagram each way on port 56399, beside
-Gambatte's 56400 (`ZLINK1`, then hello, welcome, busy, beat or bye, the
-name and the game's title): the joiner says hello, the host turns Gambatte
-into the server and welcomes it, the joiner turns it into the client. The
-joiner takes a welcome or busy from the host it asked alone, and once linked
-each hears its peer's address alone: another device on the host's network
-cannot answer for it (a security review, 2026-11-26). While
-linked each sends a beat every half second, from the game's tick and from
-every screen over its pause, so a menu open is never a lost link. No beat
-for 6 s is the link lost: one notice, "Link lost", and the row says Lost.
-The core's link stays on, so the core holds its game as it reads the link's
-end (**The link lost holds the game**, above), until Keep Playing turns it
-off; it was turned off at once, and the game read 0xFF. A bye (the other one
-stopped, or its game ended) says "Pixel 2 0C11 left the link". A third
-handheld's hello is told busy. Every end of the game says bye and takes the
-network down.
-A lost link (no beat, a bye) also cuts the game's own connection in the
-kernel at once, that one alone: the game's port at the core's end on the
-host, at the other's on the joiner, and the other handheld's address at the
-other end, as the port is inside Linux's ephemeral range and another
-connection can have it too (`linknet_cut`: SOCK_DESTROY over
-NETLINK_SOCK_DIAG, which each handheld's kernel has with
-`CONFIG_INET_DIAG_DESTROY`, the Pixel 2's and R36S's 7.1 and the Brick's
-and Smart Pro's 4.9 alike), so a core waiting in its read for the other's
-answer returns at once and holds its game. On the cable, the cable out is the link
-lost at once, not 6 s later: the host's port has no power (VBUS), or the
-joiner's port gives none or its network is gone (`cable_out`). The hello
-and the welcome carry a fifth field, the words this ZyperOS knows
-(`LINK_FEATURES`, "pause numbers"); an older one sends four fields and reads
-only four, so it ignores the fifth, and a peer that sends none is an older
-ZyperOS: its game is never sent HOLD nor a numbered transfer (below), and
-the log says so. One that says "pause" alone gets HOLD and plain
-transfers.
+**The connection.** ZyperNet's program makes it (src/zypernet/cable.c), one TCP
+connection on port 56399, and gives it away. Each side says one message of 128
+bytes: the version of the link, which side it is, its name and the title of its
+game. The joiner asks again every half second, and the host takes one: a
+third handheld gets no answer. Then the program hands the connection itself to
+the launcher (`SCM_RIGHTS`) and ends. The launcher hands it to Diatom
+(`SETLINK`), Diatom to the core (`retro_zyperos_link_use`), and keeps it too.
+A byte goes from core to core and through no other program. No game and no save
+is sent.
 
-**Gambatte.** Its link is two bytes each way a transfer over TCP, the side
+**The same version on both.** Two that say different versions are told so on the
+screen. ZyperOS 1.1.2 and before have no such word: the one that joins says that
+the other one did not answer.
+
+**No TLS here,** on purpose. It would prove nothing: the two players compare no
+number for a Link Cable, as they do for a match, so a device between the two
+could make both sides' TLS itself. Who the other one is, is proven by the way: the
+host's own network by its password, which has the code, and the cable by the
+cable. So the link runs on those two alone: any address but the handhelds' own
+(10.42.0.0/16) is refused, and so is a peer that is no longer on that network,
+when it comes and while it is linked.
+
+**A lost link.** The two kernels ask each other once a second (TCP's keepalive),
+whatever the games do, so a menu open is never a lost link. The launcher reads from the
+connection when the other handheld was last there. Nothing from it for 6 s is the
+link lost: one notice, "Link lost", and the row says Lost. Its close is the
+other one gone by itself (it stopped, or its game ended), which says "Pixel 2
+0C11 left". On the cable, the cable out is the link lost at once, not
+6 s later: the host's port has no power (VBUS), or the joiner's port gives none
+or its network is gone (`cable_out`). The launcher then shuts the connection, so a
+core waiting in its read for the other's answer returns at once and holds
+its game (**The link lost holds the game**, above), until Keep Playing turns it
+off. Every end of the game closes the connection and takes the network down.
+
+**Gambatte.** Its link is two bytes each way a transfer, the side
 that clocks a transfer waiting for the other's answer, so the two games run
-in step. The core options (`gambatte_gb_link_mode`,
-`gambatte_gb_link_network_port`, the server's address as twelve digits,
-`gambatte_gb_link_network_server_ip_1` to `_12`,
-`gambatte_gb_link_pause`, enabled when both launchers said "pause", and
-`gambatte_gb_link_numbers`, enabled when both said "numbers") go to Diatom
-as SETOPT while the game is paused, sixteen in all, and the core reads them
-on its next frame. mk/patches/gambatte-link.patch makes the link
-safe to lose and to pause:
+in step. The core has no address, no port and no option for it: it takes the
+connection that it is given at its next frame, or at the end of a hold.
+mk/patches/gambatte-link.patch makes the link safe to lose and to pause:
 
 - **A menu pauses both.** As Diatom opens a menu it calls the core's
   `retro_zyperos_link_pause(true)`, and `false` as the game goes on; the
@@ -14362,8 +14325,7 @@ safe to lose and to pause:
   launcher's panel over it, src/link_screen.c's `link_held`) until the
   socket has something to read (GO, or the link's end), says LINKBACK, and
   goes on at the launcher's RESUME. GO goes only on the connection HOLD
-  went on, and neither is sent unless both cores know them (the option): an
-  older core would read HOLD as a game byte. A frontend that cannot hold
+  went on. A frontend that cannot hold
   (RetroArch) waits in the read.
 - **No wait of its own.** A read waits for as long as the other one is
   there: a paused one says HOLD, and one that went is cut by its launcher
@@ -14376,14 +14338,16 @@ safe to lose and to pause:
   (`retro_run`), asks Diatom to hold the game
   (`RETRO_ENVIRONMENT_PRIVATE | 0x5A4D`, with no socket): PAUSED
   for=linklost, the launcher's question, then RESUME once the launcher has
-  set the link's options for the answer. The core reads them at once. The
-  same ones keep the link as it is, and the transfer is made on the new
-  connection: a master's waits up to a second for it (the reconnect's own
-  `LINK_RETRY_MS`) and holds the game again with none. The mode off is a
-  Game Boy with no cable. A unit still to read from a peer that closed is
+  given the core the answer: a new connection, and the transfer is made on
+  that, or none, which is a Game Boy with no cable. A unit still to read from a peer that closed is
   a transfer the other one never had the answer to and makes again, so it
   is dropped, never the game's twice. A frontend that does not know the
-  call (RetroArch) reads 0xFF and connects again, as before.
+  call (RetroArch) reads 0xFF.
+- **A game that is quit stands still.** Quit while the link holds a game runs
+  nothing more of it. The core gave the frame its end with 0xFF for the byte
+  that never came, and a game could take that byte, and up to a frame more of
+  them, before it ended. Now the frame ends at the hold: not a byte of the
+  game's memory is another after Quit.
 - **A transfer is never taken twice.** An answer lost on its way as the
   cable comes out left the slave's game with a transfer the master made
   again on the new connection, and the slave's game took it twice: from
@@ -14395,10 +14359,7 @@ safe to lose and to pause:
   connection: its request went, its answer never came). The slave keeps
   its answer to the last numbered request its game took, and a request
   made again with that number gets that answer again while the game takes
-  nothing; any other request is the game's. A master numbers only when the
-  option says the other core reads numbers (`gambatte_gb_link_numbers`),
-  and a slave reads fastCgb as the low bit, so a core that knows nothing
-  of it (an older ZyperOS, RetroArch's) links as before. The numbers go on
+  nothing; any other request is the game's. The numbers go on
   across Link Again, Host or Join either way, and start again with the
   link's next start after the game went on alone or ended. Upstream
   Gambatte has no such thing: its master reads 0xFF from a lost link and
@@ -14432,24 +14393,16 @@ safe to lose and to pause:
   that, the two games must run in step in Game Boy time, not each on its
   own display, which is a design of its own. tools/gblink-pace.c measures
   it (`check-gblink`).
-- **An option set keeps the link.** Any option set (a menu's, or the link's
-  own sent again as the link is made again) started the link again,
-  closing its connection, and the other handheld read its partner gone.
-  The same settings now keep it.
-- No SIGPIPE, the two bytes read whole, a closed peer noticed, a lost
-  connection tried again every second on a monotonic clock (it was five
-  seconds of CPU time), a connect that waits half a second, SO_REUSEADDR
-  for a second game hosting at once, and the link ended with its game
-  (Diatom keeps the core loaded between games). It also mends the core's
+- No SIGPIPE, the two bytes read whole, a closed peer noticed, and the link
+  ended with its game (Diatom keeps the core loaded between games). It also mends the core's
   own serial shift: a byte read in the middle of a transfer took the
   value's top bits again at every read, so a game that waits on SC read
   every byte as 0x00 or 0xFF.
 
-Diatom keeps up to 64 options a game (32 until the Link Cable's came).
-
-**The parts.** src/link.c (no SDL; every action through `link_ops`, which
-tools/link-check.c fakes: `check-link`), src/linknet.c (the datagram
-socket), src/link_screen.c (the row's state, the page, the ops on the
+**The parts.** src/zypernet/cable.c (the meeting, in ZyperNet's program:
+`check-zypernet`), src/zypernet/launcher/linkway.c (the launcher's hold on the
+connection), src/zypernet/launcher/link.c (no SDL; every action through
+`link_ops`, which tools/link-check.c fakes: `check-link`), src/link_screen.c (the row's state, the page, the ops on the
 device), src/linkpanel.c (the panel). tools/gblink-pace.c links two
 Gambatte cores built for a computer through a stand-in Wi-Fi (1.5 ms each
 way), each run as Diatom runs a game (its frame, a Brick's 6 ms present,
@@ -14466,8 +14419,7 @@ Gambatte cores built for a computer over the loopback and holds the core's
 side: bytes that cross whole both ways; a pause on one holding the other
 within half a second and letting it go within half a second of GO, both
 ways, HOLD sent in the middle of a transfer, no byte of either game moved
-and no new connection; no HOLD with the option off, and that option set
-keeping the link; a stopped peer waited for past the old ten seconds until
+and no new connection; a stopped peer waited for past the old ten seconds until
 the socket is cut, then the game held for the link lost within half a
 second with no frame between, and both games going on where they were after
 Link Again (no transfer lost, made twice or read as 0xFF); a cut between
@@ -14479,11 +14431,13 @@ again after a Link Again with nobody to link with, then Quit. With
 --reply-lost, a stand-in cable between the two drops the slave's answer as
 it is pulled, its game having taken the transfer: both held, Link Again, and
 the master's transfer made again answered again with the slave's game
-taking nothing, both games where they were.
+taking nothing, both games where they were; and a game quit in the other
+one's pause, in the middle of a transfer, with not a byte of its memory moved.
 tools/gblink-diatom.py holds Diatom's part (PAUSED for=link, LINKBACK; a
 cable pulled holding both games, PAUSED for=linklost, and Link Again with
-no byte bad; a game ended, and Keep Playing) and tools/linkcut-check.c the
-cut on a Linux kernel (`check-link-cut`, with each board's kernel config).
+no byte bad; a game ended, and Keep Playing). tools/zypernet/link-desk.py
+(`check-link-desk`) runs two launchers with two real games and their own saves:
+Quit, Link Again, the cable out in a transfer, a crash and a handheld that dies.
 
 On mGBA: `ask-link-gambatte` (the question), `gamemenu-link-mgba` (the
 row), `info-core-shelf` and `info-core-own` (the details page's Core row),
@@ -17520,7 +17474,7 @@ four cells, and under them what to do, "Scan to watch, or type the address.",
 or that the picture is smaller for a game. The address is
 the handheld's name, `zyperos.local`, or `zyperos-2.local` where two are on the
 network, with no port: port 80 leads to the page (src/sharefront.h). While File
-Transfer or Player 2 has port 80 it is `zyperos.local:81`, and the number
+Transfer or ZyperNet has port 80 it is `zyperos.local:81`, and the number
 stands in the name's place where there is none. The code always holds the
 number, as some phones open no .local name. The keys: B Close, and the share
 goes on; A Stop Sharing.

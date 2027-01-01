@@ -1,6 +1,8 @@
 # Multiplayer
 
-The launcher uses one menu and one set of pages for every system. ZyperNet manages a session between two handhelds.
+The launcher uses one menu and one set of pages for every system. ZyperNet owns every connection to another player.
+Its program is [src/zypernet](../../src/zypernet), and [src/zypernet/launcher](../../src/zypernet/launcher) is the launcher's side of it.
+No other file opens a multiplayer connection, serves the guest's page or makes a PIN for it. [owner-check.py](owner-check.py) holds the source to that in `make check-zypernet`.
 Diatom runs the game. A browser opens one page for every system (`res/web/play`). For Nintendo DS that page runs its own DS (`res/web/ds`).
 
 | What the players have | Where to start | How the game runs |
@@ -12,7 +14,7 @@ Diatom runs the game. A browser opens one page for every system (`res/web/play`)
 | A phone or a computer on NES, SNES, N64, GB, GBC or GBA | Phone or Computer, then Wi-Fi, hotspot or USB | Browser controls P2. Wi-Fi, hotspot and USB network availability depend on the device. |
 | A USB controller on NES, SNES, N64, GB, GBC or GBA | USB Controller | P1 uses the handheld. P2 uses the controller. The handheld must support USB controllers. |
 | One handheld and a game that takes turns | Take Turns, on a system of `SAME_SYSTEMS` in `src/zypernet/launcher/seats.c` | Both ports read the same buttons. |
-| Two existing saves or compatible GB and GBC editions | Link Cable in a supported game | The existing Gambatte link keeps separate saves. |
+| Two existing saves or compatible GB and GBC editions | Link Cable in a supported game | Each handheld runs its own game on Gambatte with its own save. |
 | Two handhelds with a Nintendo DS game | Two Handhelds, then Host and Join | Both players open local wireless in the game. |
 | A handheld and a browser for Nintendo DS | Phone or Computer, then Wi-Fi, hotspot or USB | The host approves the game copy. A WebAssembly worker runs the guest DS. |
 | Two handhelds on separate networks | Internet Room and a private relay | The host shares a single-use code. Both players verify a second code. |
@@ -83,7 +85,23 @@ The broker stages the selected game in a private directory. A match uses tempora
 It reads no save and no resume point, and it writes none.
 A solo game that was running ends before the match as Quit ends it, with its save and its resume point.
 Both stay as they are, however the match ends. Cancellation and disconnect remove the session files.
-The default single-player cores stay in place. The saved Game Boy Link Cable flow remains separate.
+The default single-player cores stay in place. The Link Cable plays from each player's own save, so it is not such a match.
+
+### The Link Cable
+
+The Link Cable joins two Game Boy or Game Boy Color games that already run, each on Gambatte with its own save.
+The two games can be two editions. They talk as two Game Boys do, so nothing is compared or sent first.
+
+- ZyperNet's program makes one TCP connection on port 56399 ([cable.c](../../src/zypernet/cable.c)). It gives the connection to the launcher and ends.
+- The launcher gives it to Diatom with `SETLINK`, and Diatom gives it to the core. A byte goes from core to core and through no other program.
+- The emulated cable stays in the core ([gambatte-link.patch](../../mk/patches/gambatte-link.patch)): the transfers, a pause on both sides and a transfer made again after a lost link.
+- Each side first says the version of the link, its name and its game. Both handhelds need the same ZyperOS version. If two versions differ, both screens say so. ZyperOS 1.1.2 and before have no such word, and the one that joins says that the other one did not answer.
+- It runs on the host's own hotspot and on the USB cable alone. ZyperNet refuses any address but the handhelds' own (`10.42.0.0/16`), at the start and during play.
+- It has no TLS, on purpose. The players compare no number here, so TLS would not prove who the other one is. The hotspot's password and the cable prove it.
+- The two kernels ask each other once a second. After six seconds with no answer the link is lost, also while both games are paused. The launcher then ends the connection, and the core holds the game for **Link Again**, **Keep Playing** or **Quit**.
+- A game that is quit while the link holds it runs no further. No byte that nobody sent reaches it.
+
+Run `make check-link-desk` for two launchers with two real games and two saves. It needs Gambatte built for the computer (`sh tools/gblink-core.sh`).
 
 ### Nintendo 64
 

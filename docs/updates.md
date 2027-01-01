@@ -600,7 +600,10 @@ U-Boot gave up on, and the page says so.
   the card's, each file written whole beside the old one and renamed over it,
   `launch.sh` never missing, and `VERSION` last, so a copy cut short is taken
   up at the next start. What the card's version had and this one has not goes
-  then (`retired` in the init). With no room for that either the card's own ZyperOS
+  then (`retired` in the init): `p2d`, the server of 1.1.2 and before for a player
+  in a browser, is one, as `zypernet` does its work. After a switch of the whole
+  folder it is in `ZyperOS.prev` alone, beside the launcher that starts it, so
+  a launcher never meets another version's programs. With no room for that either the card's own ZyperOS
   starts as before, and the launcher says so (`/tmp/zyperos-no-room`: the
   version, the KB it needs and the KB free); every start looks again. The same
   copy puts back a launcher or `systems.cfg` that went missing

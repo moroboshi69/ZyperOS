@@ -47,7 +47,6 @@
  "Multiplayer": "Multijugador",
  "The menu where players choose how to connect.": "El menú donde los jugadores eligen cómo conectarse.",
  "Player 2": "Jugador 2",
- "The browser page a second player opens on a phone or computer. For Nintendo DS, the browser runs a second console.": "La página que el segundo jugador abre en un celular o una computadora. Para Nintendo DS, el navegador ejecuta una segunda consola.",
  "File Transfer": "Transferir archivos",
  "The card's folders in a web browser, over Wi-Fi or the USB cable, behind a PIN.": "Las carpetas de la tarjeta en un navegador web, por Wi-Fi o por cable USB, protegidas con un PIN.",
  "Flash Drive": "Memoria USB",
@@ -119,5 +118,7 @@
  "Lexend": "Lexend",
  "The typeface of the whole interface.": "La tipografía de toda la interfaz.",
  "The pictures at the sizes each part wants, written by <code class=\"nb\">make design</code>. Never change one by hand.": "Las imágenes en los tamaños que necesita cada parte, generadas por <code class=\"nb\">make design</code>. Nunca cambies una a mano.",
- "ZyperOS": "ZyperOS"
+ "ZyperNet": "ZyperNet",
+ "Every connection to another player: two handhelds, a browser on a phone or a computer, the Link Cable and the rooms. Its program is <code class=\"nb\">zypernet</code>.": "Todas las conexiones con otro jugador: dos consolas, un navegador en un celular o una computadora, el Cable Link y las salas. Su programa es <code class=\"nb\">zypernet</code>.",
+ "The game's second player. On the page that a friend opens in a browser, the name of that player.": "El segundo jugador del juego. En la página que un amigo abre en un navegador, el nombre de ese jugador."
 }

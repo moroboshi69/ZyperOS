@@ -74,13 +74,13 @@ Diatom does get the language, as `--language`, for the cores alone: a core with 
 
 ## The pages the handheld serves
 
-Use `web.` IDs for File Transfer, `play.` for Player 2 and `watch.` for Share Screen.
+Use `web.` IDs for File Transfer, `play.` for ZyperNet's page for a guest and `watch.` for Share Screen.
 `make strings` writes one file per language in `res/web/i18n/`.
 The handheld serves the file for its selected language.
 
 For [ZyperNet](zypernet.md), edit the **Multiplayer** menu in `res/strings/multiplayer.txt`.
 The **Host** and **Join** labels come from `res/strings/link.txt`.
-The handheld uses `res/strings/player2.txt` for Player 2.
+The same file has the words about the other players: their names, and the notices as one joins or leaves.
 
 Edit `res/strings/play.txt` for shared controls and `res/strings/play_n64.txt` for Nintendo 64.
 Nintendo DS uses `res/strings/play_ds.txt` and `res/strings/play_ds_loading.txt`.
