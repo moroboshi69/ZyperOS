@@ -39,11 +39,13 @@ static struct {
 	mp_local_mode mode;
 	int run, pause, resume, stop, waits, end, released, errors, setup;
 	bool cleared, idle, power, off, busy, held, paused;
-	char keys[128], dir[128];
+	char keys[256], dir[128];
 } t;
 
 bool plat_resident_await(unsigned ms, unsigned *waited) { *waited = 0; return true; }
 bool plat_resident_start(void) { return false; }
+bool plat_resident_linklost(void) { return t.test == CORE_LOST; }
+bool plat_resident_radio(void) { return t.test != NO_SUPPORT; }
 bool plat_resident_temporary(void) { return t.test != NO_SUPPORT; }
 void plat_resident_run_keys(const char *keys) { snprintf(t.keys, sizeof t.keys, "%s", keys); }
 void plat_resident_map(const char *map) { CHECK(!map[0]); }
@@ -59,8 +61,15 @@ bool plat_resident_send(const plat_game_run *r)
 	CHECK(!r->console && !r->cheevos && !r->option_key && !r->option_value);
 	snprintf(name, sizeof name, "/fake/cores/%s_libretro.so", p->core);
 	CHECK(!strcmp(name, r->core));
-	CHECK(!strncmp(t.keys, prefix, sizeof prefix - 1));
-	strcpy(t.dir, t.keys + sizeof prefix - 1);
+	if (t.mode == MP_WIRELESS) {
+		const char *base = "paused=1\ttemporary=1\tscreens=2\tradio=/tmp/zn-test/play.sock\tseat=1\tsaves=";
+		CHECK(!strncmp(t.keys, base, strlen(base)));
+		CHECK(!strcmp(r->rom, "/tmp/zn-test/game.nds"));
+		strcpy(t.dir, t.keys + strlen(base));
+	} else {
+		CHECK(!strncmp(t.keys, prefix, sizeof prefix - 1));
+		strcpy(t.dir, t.keys + sizeof prefix - 1);
+	}
 	CHECK(!strncmp(t.dir, "/tmp/zypernet-local.", strlen("/tmp/zypernet-local.")));
 	CHECK(!stat(t.dir, &st) && S_ISDIR(st.st_mode) && (st.st_mode & 0777) == 0700);
 	if (t.test == SEND_FAIL) return false;
@@ -75,7 +84,7 @@ bool plat_resident_line(const char *fmt, ...)
 {
 	if (!strcmp(fmt, "PAUSE")) { CHECK(t.idle && !t.waits); t.pause++; }
 	else if (!strcmp(fmt, "STOP")) t.stop++;
-	else if (!strcmp(fmt, "RESUME")) { CHECK(t.setup && t.pause && !t.stop); t.resume++; }
+	else if (!strcmp(fmt, "RESUME")) { CHECK((t.setup || t.mode == MP_WIRELESS) && t.pause && !t.stop); t.resume++; }
 	else CHECK(!strncmp(fmt, "SETMUTE", 7) || !strncmp(fmt, "SETSPEAKERQUIET", 15) || !strncmp(fmt, "SETLEVEL", 8));
 	return true;
 }
@@ -201,6 +210,14 @@ int main(void)
 	exercise("GBA", MP_USB, POWER);
 	exercise("NES", MP_TURNS, CONTINUE);
 	exercise("SFC", MP_USB, QUIT);
+	static app a;
+	a.running = true;
+	mp_session match = { .stage = MP_READY, .profile = mp_system("NDS"), .dir = "/tmp/zn-test" };
+	memset(&t, 0, sizeof t);
+	t.mode = MP_WIRELESS;
+	CHECK(multiplayer_wireless(&a, &match));
+	CHECK(!t.setup && !t.errors && t.resume == 1 && t.waits == 2);
+	CHECK(!t.busy && !t.held && !g_ctl_game.on && access(t.dir, F_OK));
 	puts("zypernet local: ok");
 	return 0;
 }

@@ -17,18 +17,10 @@
 #include <sys/prctl.h>
 #endif
 
-static const mp_profile profiles[] = {
-	{ "NES", "fceumm", "nes", "nes" },
-	{ "SFC", "snes9x2010", "snes", "sfc" },
-	{ "GBA", "mgba_zypernet", "gba", "gba" },
-	{ "GB", "mgba_zypernet", "gb", "gb" },
-	{ "GBC", "mgba_zypernet", "gbc", "gbc" }
-};
-
 const mp_profile *mp_system(const char *tag)
 {
-	for (size_t i = 0; tag && i < sizeof profiles / sizeof *profiles; i++)
-		if (!strcmp(tag, profiles[i].tag)) return &profiles[i];
+	for (size_t i = 1; tag && i < ZN_PROFILE_COUNT; i++)
+		if (!strcmp(tag, zn_profiles[i].tag)) return &zn_profiles[i];
 	return NULL;
 }
 
@@ -38,10 +30,7 @@ bool mp_supported(const char *tag, const char *file)
 	const char *ext = file ? strrchr(file, '.') : NULL;
 	if (!p || !ext) return false;
 	return !strcasecmp(ext, ".zip") || !strcasecmp(ext + 1, p->ext) ||
-	       (!strcmp(tag, "SFC") && !strcasecmp(ext, ".smc")) ||
-	       (!strcmp(tag, "GBA") && !strcasecmp(ext, ".agb")) ||
-	       (!strcmp(tag, "GB") && !strcasecmp(ext, ".dmg")) ||
-	       (!strcmp(tag, "GBC") && !strcasecmp(ext, ".cgb"));
+	       (p->alias && !strcasecmp(ext, p->alias));
 }
 
 static void fail(mp_session *s, mp_error err)
@@ -58,20 +47,37 @@ static bool path(char *out, size_t n, const char *root, const char *name)
 
 static bool core_path(char *out, size_t n, const char *root, const mp_profile *p)
 {
-	int k = snprintf(out, n, "%s/cores/%s_libretro.so", root, p->core);
+	int k = snprintf(out, n, "%s/cores/%s", root, p->library);
 	return k > 0 && (size_t)k < n;
 }
 
+static bool tell(mp_session *s, const char *data, size_t n)
+{
+	if (send(s->fd, data, n,
+#ifdef MSG_NOSIGNAL
+	         MSG_NOSIGNAL
+#else
+	         0
+#endif
+	    ) == (ssize_t)n) return true;
+	fail(s, MP_NETWORK);
+	return false;
+}
+
 bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *tag, const char *rom,
-                      const char *self, const char *peer, mp_library write_index, void *ctx)
+                      const char *self, const char *peer, mp_library write_index, void *ctx, const mp_route *route)
 {
 	int pair[2], n = 0;
-	char exe[1024], core[1024], cores[1024], library[128], *args[19];
+	char exe[1024], core[1024], cores[1024], library[128], *args[22];
 	struct rlimit lim;
 #ifdef __linux__
 	pid_t parent = getpid();
 #endif
 	*s = (mp_session){ .fd = -1, .stage = MP_ERROR, .host = host, .profile = mp_system(tag) };
+	s->nearby = route && route->nearby;
+	s->internet = route && route->relay;
+	if (s->internet && (s->nearby || (!host && (!route->invite || strlen(route->invite) != 8 ||
+	    strspn(route->invite, "0123456789") != 8)))) return false;
 	if (!self || !*self || (host && !rom) || (rom && !mp_supported(tag, rom)) ||
 	    !path(exe, sizeof exe, root, "zypernet") || !path(cores, sizeof cores, root, "cores") ||
 	    (host && !core_path(core, sizeof core, root, s->profile))) return false;
@@ -81,6 +87,8 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
 	args[n++] = host ? "--host" : "--join";
 	args[n++] = "--bind"; args[n++] = (char *)self;
 	if (peer && *peer) { args[n++] = "--peer"; args[n++] = (char *)peer; }
+	if (s->nearby) { args[n++] = "--nearby"; args[n++] = "1"; }
+	if (s->internet) { args[n++] = "--relay"; args[n++] = (char *)route->relay; }
 	args[n++] = "--dir"; args[n++] = s->dir;
 	args[n++] = host ? "--core" : "--cores"; args[n++] = host ? core : cores;
 	if (rom) {
@@ -120,6 +128,11 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
 	close(pair[1]);
 	s->fd = pair[0];
 	s->stage = MP_WAIT;
+	if (s->internet && !host) {
+		char line[10];
+		snprintf(line, sizeof line, "%.8s\n", route->invite);
+		return tell(s, line, 9);
+	}
 	return true;
 err:
 	close(pair[0]);
@@ -130,7 +143,7 @@ err:
 bool mp_begin(mp_session *s, const char *root, bool host, const char *tag, const char *rom,
               const char *self, const char *peer)
 {
-	return mp_begin_indexed(s, root, host, tag, rom, self, peer, NULL, NULL);
+	return mp_begin_indexed(s, root, host, tag, rom, self, peer, NULL, NULL, NULL);
 }
 
 /* Treat the helper as a finite state machine. No line from a peer can
@@ -144,6 +157,37 @@ static void line(mp_session *s, const char *msg)
 		        !strcmp(why, "rom") || !strcmp(why, "storage") ? MP_CONTENT : MP_NETWORK);
 	} else if (s->stage == MP_WAIT && !strcmp(msg, "WAIT")) {
 		return;
+	} else if (s->stage == MP_WAIT && s->host && s->internet && !strncmp(msg, "ROOM ", 5) &&
+	           strlen(msg + 5) == 8 && strspn(msg + 5, "0123456789") == 8) {
+		snprintf(s->code, sizeof s->code, "%.4s %.4s", msg + 5, msg + 9);
+	} else if (s->stage == MP_WAIT && s->host && s->nearby && !strncmp(msg, "NEAR ", 5) &&
+	           strlen(msg + 5) == 4 && strspn(msg + 5, "0123456789") == 4) {
+		memcpy(s->code, msg + 5, 5);
+	} else if (!s->host && s->nearby && (s->stage == MP_WAIT || s->stage == MP_ROOMS) &&
+	           (!strncmp(msg, "FOUND ", 6) || !strncmp(msg, "GONE ", 5))) {
+		if (s->picked) return; /* already in flight at selection */
+		bool found = *msg == 'F';
+		const char *id = msg + (found ? 6 : 5);
+		if (strspn(id, "0123456789") != 3) { fail(s, MP_FAILED); return; }
+		unsigned token = (unsigned)atoi(id);
+		if (!token || token > 255) { fail(s, MP_FAILED); return; }
+		if (found) {
+			if (id[3] != ' ' || strspn(id + 4, "0123456789") != 4 || id[8] != ' ') { fail(s, MP_FAILED); return; }
+			const mp_profile *p = mp_system(id + 9);
+			if (!p || s->count >= 4) { fail(s, MP_FAILED); return; }
+			s->rooms[s->count].profile = p;
+			s->rooms[s->count].id = (uint8_t)token;
+			memcpy(s->rooms[s->count++].number, id + 4, 4);
+			s->stage = MP_ROOMS;
+		} else {
+			unsigned i = 0;
+			while (i < s->count && s->rooms[i].id != token) i++;
+			if (id[3] || i == s->count) { fail(s, MP_FAILED); return; }
+			s->count--;
+			memmove(&s->rooms[i], &s->rooms[i + 1], (s->count - i) * sizeof *s->rooms);
+			if (s->selected && (i < s->selected || s->selected >= s->count)) s->selected--;
+			if (!s->count) s->stage = MP_WAIT;
+		}
 	} else if (s->stage == MP_WAIT && !strncmp(msg, "PAIR ", 5) &&
 	           strlen(msg + 5) == 8 && strspn(msg + 5, "0123456789") == 8) {
 		snprintf(s->code, sizeof s->code, "%.4s %.4s", msg + 5, msg + 9);
@@ -153,14 +197,21 @@ static void line(mp_session *s, const char *msg)
 	} else if (s->stage == MP_CHECK && !strncmp(msg, s->host ? "SEND " : "TAKE ", 5)) {
 		char *end;
 		unsigned long bytes = strtoul(msg + 5, &end, 10);
-		if (!bytes || bytes > 32u * 1024u * 1024u || *end) { fail(s, MP_CONTENT); return; }
+		if (!bytes || bytes > 512u * 1024u * 1024u || *end) { fail(s, MP_CONTENT); return; }
 		s->bytes = (unsigned)bytes;
 		s->stage = s->host ? MP_SEND : MP_TAKE;
-	} else if ((s->stage == MP_CHECK || s->stage == MP_TRANSFER) && !strncmp(msg, "READY ", 6)) {
+	} else if ((s->stage == MP_CHECK || s->stage == MP_TRANSFER || s->stage == MP_START) &&
+	           (!strncmp(msg, "READY ", 6) || !strncmp(msg, "LOBBY ", 6))) {
 		const mp_profile *p = mp_system(msg + 6);
-		if (!p || (s->host && s->profile != p)) { fail(s, MP_INCOMPATIBLE); return; }
+		bool lobby = *msg == 'L';
+		if (!p || ((s->host || s->stage == MP_START) && s->profile != p) ||
+		    (lobby && (s->stage == MP_START || p->transport != MP_RADIO)) ||
+		    (!lobby && ((p->transport == MP_RADIO) != (s->stage == MP_START)))) {
+			fail(s, MP_INCOMPATIBLE);
+			return;
+		}
 		s->profile = p;
-		s->stage = MP_READY;
+		s->stage = lobby ? MP_LOBBY : MP_READY;
 	} else fail(s, MP_FAILED);
 }
 
@@ -182,28 +233,33 @@ void mp_poll(mp_session *s)
 	}
 }
 
+bool mp_pick(mp_session *s)
+{
+	if (s->stage != MP_ROOMS || s->selected >= s->count) return false;
+	char pick = (char)s->rooms[s->selected].id;
+	if (!tell(s, &pick, 1)) return false;
+	s->picked = true;
+	s->stage = MP_WAIT;
+	return true;
+}
+
 bool mp_accept(mp_session *s)
 {
-	if (s->stage != MP_PAIR && s->stage != MP_SEND && s->stage != MP_TAKE) return false;
-	if (send(s->fd, "YES\n", 4,
-#ifdef MSG_NOSIGNAL
-	         MSG_NOSIGNAL
-#else
-	         0
-#endif
-	    ) != 4) { fail(s, MP_NETWORK); return false; }
-	s->stage = s->stage == MP_PAIR ? MP_CHECK : MP_TRANSFER;
+	if (s->stage != MP_PAIR && s->stage != MP_SEND && s->stage != MP_TAKE && s->stage != MP_LOBBY) return false;
+	if (!tell(s, "YES\n", 4)) return false;
+	s->stage = s->stage == MP_PAIR ? MP_CHECK : s->stage == MP_LOBBY ? MP_START : MP_TRANSFER;
 	return true;
 }
 
 bool mp_command(const mp_session *s, const char *root, mp_launch *run)
 {
 	if (s->stage != MP_READY || !s->profile) return false;
-	int n = snprintf(run->game, sizeof run->game, "%s/game.%s", s->dir, s->profile->ext);
+	int n = snprintf(run->game, sizeof run->game, "%s/%s", s->dir, s->profile->game);
 	if (n < 1 || (size_t)n >= sizeof run->game ||
 	    !path(run->executable, sizeof run->executable, root, "diatom") ||
 	    !core_path(run->core, sizeof run->core, root, s->profile) ||
 	    !path(run->socket, sizeof run->socket, s->dir, "play.sock")) return false;
+	if (s->profile->transport == MP_RADIO) { run->argv[0] = NULL; return true; }
 	char *args[] = { run->executable, "--core", run->core, "--rom", run->game,
 	                 "--zypernet", s->host ? "host" : "join", (char *)s->profile->system,
 	                 "delay", run->socket, NULL };
@@ -221,8 +277,11 @@ void mp_end(mp_session *s)
 		s->pid = 0;
 	}
 	if (*s->dir) {
-		static const char *const files[] = { "game.nes", "game.sfc", "game.gba", "game.gb", "game.gbc", "play.sock", "library" };
+		static const char *const files[] = { "play.sock", "library" };
 		char file[128];
+		for (unsigned i = 1; i < ZN_PROFILE_COUNT; i++)
+			if (path(file, sizeof file, s->dir, zn_profiles[i].game) && unlink(file) && errno != ENOENT)
+				perror("multiplayer: clearing game");
 		for (unsigned i = 0; i < sizeof files / sizeof *files; i++)
 			if (path(file, sizeof file, s->dir, files[i]) && unlink(file) && errno != ENOENT)
 				perror("multiplayer: clearing session");

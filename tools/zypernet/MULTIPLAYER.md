@@ -5,7 +5,7 @@ Diatom runs the game. The phone uses the Player 2 page.
 
 | What the players have | Where to start | How the game runs |
 |---|---|---|
-| Two handhelds and one Wi-Fi network | Host and Join, then Wi-Fi | Each runs its own copy. |
+| Two handhelds and one Wi-Fi network | Host and Join, then Nearby Games | Each runs its own copy. |
 | Two handhelds and no router | Host starts a hotspot. Guest joins it in Wi-Fi settings. | The same nearby session uses that network. |
 | Two handhelds and a USB data cable | Host and Join, then USB | USB power direction does not assign a player. |
 | A guest without a selected game | MENU > Connections > Multiplayer | The guest checks its library after pairing. |
@@ -13,6 +13,8 @@ Diatom runs the game. The phone uses the Player 2 page.
 | One USB controller | Controller | P1 uses the handheld. P2 uses the controller. |
 | One handheld and a game that takes turns | Take Turns on NES or SNES | Both ports read the same buttons. |
 | Two existing saves or compatible GB and GBC editions | Link Cable in a supported game | The existing Gambatte link keeps separate saves. |
+| Two handhelds with a Nintendo DS game | Host and Join, then Start on both | Each player opens the local wireless mode in the game. |
+| Two handhelds on separate networks | Internet Room and a private relay | The host shares a single-use code. Both players verify a second code. |
 | A spectator | Share Screen | The viewer has no input. |
 
 ## Starting a game
@@ -41,6 +43,11 @@ No peer video travels between handhelds.
 The broker stages the selected game in a private directory. A match uses temporary saves.
 Normal saves and resume files stay separate. Cancellation and disconnect remove the session files.
 The default single-player cores stay in place. The saved Game Boy Link Cable flow remains separate.
+
+Nintendo DS runs a single console per handheld. Each player controls both screens and the stylus on their own handheld.
+The broker sends the game's local wireless frames. The game runs its own multiplayer lobby.
+The current room has two seats. Download Play, Nintendo online services and DS phone play are outside this mode.
+See [Rooms](ROOMS.md) for the two connection paths, pairing and timing limits.
 
 ## Checks
 

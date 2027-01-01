@@ -1,5 +1,6 @@
 CHECKS += check-zypernet
-#| Multiplayer on NES, SNES, GB, GBC and GBA. Two launchers and their brokers pair over loopback.
+#| Multiplayer on NES, SNES, GB, GBC, GBA and Nintendo DS. Two launchers and their brokers pair over loopback.
+#| Nearby selection and private relay tests cover room membership. DS checks cover cartridge streaming and radio packets.
 #| Tests cover matching and missing games, confirmation on both devices, cancellation and private session cleanup.
 #| A simulated resident checks the phone, USB controller and Take Turns paths.
 #| The tests check session setup, ROM transfer consent, checksums, controller ports,
@@ -14,12 +15,15 @@ ZN_DL = $(if $(filter Linux,$(shell uname -s)),-ldl,)
 
 ZN_TLS := $(shell pkg-config --exists openssl liblzma 2>/dev/null && echo yes)
 ZN_SDL := $(shell pkg-config --exists sdl2 SDL2_image SDL2_ttf 2>/dev/null && echo yes)
-check-zypernet: $(ZN_OUT)/zypernet-check $(if $(ZN_TLS),$(ZN_OUT)/zypernet $(ZN_OUT)/zn-launcher-check) \
+check-zypernet: $(ZN_OUT)/zypernet-check $(if $(ZN_TLS),$(ZN_OUT)/zypernet $(ZN_OUT)/zn-launcher-check $(ZN_OUT)/zn-radio-check $(ZN_OUT)/zn-cartridge-check) \
                 $(if $(ZN_SDL),$(ZN_OUT)/zn-local-check)
 	@$<
 ifeq ($(ZN_TLS),yes)
+	@$(ZN_OUT)/zn-radio-check
+	@python3 -B $(ZN_LAB)/relay-check.py
+	@python3 -B $(ZN_LAB)/cartridge-check.py $(ZN_OUT)/zn-cartridge-check
 	@python3 $(ZN_LAB)/broker-check.py $(ZN_OUT)/zypernet
-	@$(ZN_OUT)/zn-launcher-check $(abspath $(ZN_OUT)/zypernet)
+	@python3 -B $(ZN_LAB)/rooms-check.py $(ZN_OUT)/zn-launcher-check $(abspath $(ZN_OUT)/zypernet)
 else
 	@echo "ZyperNet broker tests skipped (OpenSSL and liblzma required)"
 endif
@@ -28,6 +32,14 @@ ifeq ($(ZN_SDL),yes)
 else
 	@echo "Local multiplayer test skipped (SDL2 headers required)"
 endif
+
+$(ZN_OUT)/zn-cartridge-check: $(ZN_LAB)/cartridge-check.c src/zypernet/cartridge.c src/zypernet/cartridge.h
+	@mkdir -p $(ZN_OUT)
+	$(CC) $(ZN_FLAGS) -o $@ $(filter %.c,$^) $$(pkg-config --cflags --libs libcrypto) -lz
+
+$(ZN_OUT)/zn-radio-check: $(ZN_LAB)/radio-check.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/radio.h src/zypernet/peer.h
+	@mkdir -p $(ZN_OUT)
+	$(CC) $(ZN_FLAGS) -DZN_RADIO_PULSE_MS=200 -o $@ $(filter %.c,$^) $$(pkg-config --cflags --libs openssl)
 
 $(ZN_OUT)/zn-launcher-check: $(ZN_LAB)/launcher-check.c src/multiplayer.c src/multiplayer.h src/spawn.c src/spawn.h FORCE
 	@mkdir -p $(ZN_OUT)
@@ -43,8 +55,8 @@ $(ZN_OUT)/zypernet-check: $(ZN_LAB)/test.c $(ZN_SRC) $(ZN_HEADERS) src/p2.c src/
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -o $@ $< $(ZN_SRC) src/p2.c
 
-ZN_BROKER = src/zypernet/broker.c src/zypernet/peer.c $(ZN_SRC) diatom/src/zip.c
-$(ZN_OUT)/zypernet: $(ZN_BROKER) $(ZN_HEADERS) src/zypernet/peer.h
+ZN_BROKER = src/zypernet/broker.c src/zypernet/room.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/cartridge.c $(ZN_SRC) diatom/src/zip.c
+$(ZN_OUT)/zypernet: $(ZN_BROKER) $(ZN_HEADERS) $(wildcard src/zypernet/*.h)
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -Idiatom/include -Idiatom/src -o $@ $(ZN_BROKER) \
 	      $$(pkg-config --cflags --libs openssl liblzma) -lz -lm
@@ -53,11 +65,11 @@ $(ZN_OUT)/zypernet: $(ZN_BROKER) $(ZN_HEADERS) src/zypernet/peer.h
 .PHONY: zypernet-lab zypernet-core-test
 zypernet-lab: $(ZN_OUT)/zypernet-lab
 
-$(ZN_OUT)/zypernet-lab: $(ZN_LAB)/lab.c src/zypernet/peer.c src/zypernet/peer.h $(ZN_LAB)/play.c \
+$(ZN_OUT)/zypernet-lab: $(ZN_LAB)/lab.c src/zypernet/radio.c src/zypernet/peer.c src/zypernet/peer.h $(ZN_LAB)/play.c \
                          $(ZN_LAB)/play.h $(ZN_SRC) $(ZN_HEADERS) diatom/src/zip.c FORCE
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -DZN_SDL -Idiatom/include -Idiatom/src -o $@ \
-	      $< src/zypernet/peer.c $(ZN_LAB)/play.c $(ZN_SRC) diatom/src/zip.c \
+	      $< src/zypernet/peer.c src/zypernet/radio.c $(ZN_LAB)/play.c $(ZN_SRC) diatom/src/zip.c \
 	      $$(pkg-config --cflags --libs openssl liblzma sdl2) -lz -lm $(ZN_DL)
 
 zypernet-core-test:

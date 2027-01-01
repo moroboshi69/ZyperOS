@@ -27,7 +27,10 @@ static const struct {
 } systems[] = {
 	{ "NES", "nes", "nes", "fceumm" }, { "SFC", "snes", "sfc", "snes9x2010" },
 	{ "GBA", "gba", "gba", "mgba_zypernet" }, { "GB", "gb", "gb", "mgba_zypernet" },
-	{ "GBC", "gbc", "gbc", "mgba_zypernet" }
+	{ "GBC", "gbc", "gbc", "mgba_zypernet" },
+#ifdef __linux__
+	{ "NDS", "nds", "nds", "dsperate_zypernet" }
+#endif
 };
 static const char *titles[] = { "First choice 星", "Second choice" };
 enum pick { SAME, DIFFERENT, MISSING, WRONG_SYSTEM };
@@ -53,17 +56,25 @@ static int broker(int argc, char **argv)
 static void choose_port(void)
 {
 	struct sockaddr_in a = { .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
-	socklen_t n = sizeof a;
-	int tcp = socket(AF_INET, SOCK_STREAM, 0), udp = socket(AF_INET, SOCK_DGRAM, 0);
-	char port[8];
-
-	CHECK(tcp >= 0 && udp >= 0 && !bind(tcp, (struct sockaddr *)&a, n));
-	CHECK(!getsockname(tcp, (struct sockaddr *)&a, &n));
-	CHECK(!bind(udp, (struct sockaddr *)&a, n));
-	snprintf(port, sizeof port, "%u", (unsigned)ntohs(a.sin_port));
-	CHECK(!setenv("ZN_TEST_PORT", port, 1));
-	close(udp);
-	close(tcp);
+	/* Discovery binds UDP on all interfaces. Check that same address,
+	 * and keep the chosen port outside the ephemeral client range. */
+	static unsigned offset;
+	struct sockaddr_in all = { .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_ANY) };
+	for (int i = 0; i < 64; i++) {
+		unsigned number = 20000 + ((unsigned)getpid() * 73 + offset++) % 12000;
+		a.sin_port = all.sin_port = htons((uint16_t)number);
+		int tcp = socket(AF_INET, SOCK_STREAM, 0), udp = socket(AF_INET, SOCK_DGRAM, 0);
+		CHECK(tcp >= 0 && udp >= 0);
+		bool ok = !bind(tcp, (struct sockaddr *)&a, sizeof a) && !bind(udp, (struct sockaddr *)&all, sizeof all);
+		close(udp);
+		close(tcp);
+		if (!ok) continue;
+		char port[8];
+		snprintf(port, sizeof port, "%u", number);
+		CHECK(!setenv("ZN_TEST_PORT", port, 1));
+		return;
+	}
+	CHECK(false);
 }
 
 static void cleanup(void)
@@ -132,6 +143,11 @@ static void launch(mp_session *s, unsigned i, unsigned char last)
 	                           s->host ? "host" : "join", systems[i].name, "delay", sock };
 	CHECK(mp_command(s, root, &run));
 	CHECK(!strcmp(s->profile->tag, systems[i].tag));
+	if (s->profile->transport == MP_RADIO) {
+		CHECK(!run.argv[0] && !strcmp(run.socket, sock) && !strcmp(run.game, game) && !strcmp(run.core, core));
+		fixture(game, last, false);
+		return;
+	}
 	for (size_t k = 0; k < sizeof expected / sizeof *expected; k++)
 		CHECK(run.argv[k] && !strcmp(run.argv[k], expected[k]));
 	CHECK(!run.argv[10] && !mp_accept(s));
@@ -191,6 +207,13 @@ static void session(unsigned i, enum pick pick, enum abort_at cancel)
 		}
 		CHECK(mp_accept(&guest) && !mp_accept(&guest));
 	}
+	if (!strcmp(tag, "NDS")) {
+		expect(&guest, MP_LOBBY);
+		expect(&host, MP_LOBBY);
+		CHECK(!mp_command(&guest, root, &run));
+		CHECK(mp_accept(&guest) && guest.stage == MP_START);
+		CHECK(!mp_accept(&guest) && mp_accept(&host));
+	}
 	expect(&guest, MP_READY);
 	expect(&host, MP_READY);
 	CHECK(!strcmp(guest.title, titles[reverse]));
@@ -201,6 +224,56 @@ static void session(unsigned i, enum pick pick, enum abort_at cancel)
 	stop(&host);
 	fixture(first, 1, false);
 	fixture(second, pick == SAME ? 1 : 2, false);
+}
+
+/* Exercise the same socket/pipe boundaries as the actual launcher.
+ * Both room numbers are hints. Neither replaces channel verification. */
+static void room_session(bool nearby)
+{
+	mp_route route = { .nearby = nearby, .relay = nearby ? NULL : getenv("ZN_TEST_RELAY") };
+	char code[9] = {0};
+	CHECK(nearby || route.relay);
+	choose_port();
+	CHECK(mp_begin_indexed(&host, root, true, "NES", first, LOOP, NULL, NULL, NULL, &route));
+	for (int i = 0; !host.code[0] && i < 4; i++) {
+		struct pollfd p = { host.fd, POLLIN, 0 };
+		CHECK(poll(&p, 1, 5000) == 1);
+		mp_poll(&host);
+		CHECK(host.stage == MP_WAIT);
+	}
+	CHECK(!mp_accept(&host) && strlen(host.code) == (nearby ? 4u : 9u));
+	if (!nearby) {
+		memcpy(code, host.code, 4);
+		memcpy(code + 4, host.code + 5, 4);
+		route.invite = code;
+	}
+	CHECK(mp_begin_indexed(&guest, root, false, "NES", first, LOOP, NULL, NULL, NULL, &route));
+	if (nearby) {
+		expect(&guest, MP_ROOMS);
+		CHECK(guest.count == 1 && guest.rooms[0].profile == mp_system("NES"));
+		CHECK(!strcmp(host.code, guest.rooms[0].number) && !mp_accept(&guest));
+		uint8_t first_id = guest.rooms[0].id;
+		stop(&host);
+		expect(&guest, MP_WAIT);
+		CHECK(!guest.count && !mp_pick(&guest));
+		CHECK(mp_begin_indexed(&host, root, true, "NES", first, LOOP, NULL, NULL, NULL, &route));
+		expect(&guest, MP_ROOMS);
+		CHECK(guest.count == 1 && guest.rooms[0].id != first_id);
+		guest.selected = 1;
+		CHECK(!mp_pick(&guest));
+		guest.selected = 0;
+		CHECK(mp_pick(&guest) && !mp_pick(&guest));
+	}
+	expect(&host, MP_PAIR);
+	expect(&guest, MP_PAIR);
+	CHECK(!strcmp(host.code, guest.code));
+	CHECK(mp_accept(&host) && mp_accept(&guest));
+	expect(&host, MP_READY);
+	expect(&guest, MP_READY);
+	launch(&host, 0, 1);
+	launch(&guest, 0, 1);
+	stop(&guest);
+	stop(&host);
 }
 
 int main(int argc, char **argv)
@@ -228,6 +301,7 @@ int main(int argc, char **argv)
 		session(i, SAME, PLAY);
 		session(i, DIFFERENT, PLAY);
 		session(i, MISSING, PLAY);
+		if (!i) { room_session(true); room_session(false); }
 		if (!i) for (int step = DISCOVERY; step <= TAKE; step++) session(i, DIFFERENT, (enum abort_at)step);
 		CHECK(!unlink(first) && !unlink(second) && !unlink(core));
 	}

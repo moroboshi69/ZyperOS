@@ -34,11 +34,17 @@ def main():
     if not expected or not adapter.is_file() or hashlib.sha256(adapter.read_bytes()).hexdigest() != expected[1]:
         sys.exit(f"Build the linked core with mk/build-mgba-zypernet.sh at {adapter}")
     args.extend(["-v", f"{adapter}:/cores/mgba_zypernet_libretro.so:ro"])
+    ds = Path(os.environ.get("ZYPERNET_DS", vendor / "cores/dsperate_zypernet_libretro.so")).resolve()
+    expected = re.search(r"^SHA=([0-9a-f]{64})$", (ROOT / "mk/build-dsperate-zypernet.sh").read_text(), re.M)
+    if not expected or not ds.is_file() or hashlib.sha256(ds.read_bytes()).hexdigest() != expected[1]:
+        sys.exit(f"Build the DS wireless core with mk/build-dsperate-zypernet.sh at {ds}")
+    args.extend(["-v", f"{ds}:/cores/dsperate_zypernet_libretro.so:ro"])
     result = subprocess.run(args + ["--entrypoint=/bin/sh", image, "-ec", """
         make -f mk/checks/check-zypernet.mk --eval='FORCE:' ZN_OUT=/tmp check-zypernet zypernet-lab
         python3 tools/zypernet/roms.py /tmp/roms
         python3 tools/zypernet/check.py /tmp/zypernet-lab /cores/fceumm_libretro.so /cores/snes9x2010_libretro.so /tmp/roms
         make -s -C diatom -j6 BUILD=/tmp/diatom ZN_CORES=/cores check-zypernet-cores check-zypernet
+        make -s -C diatom -j4 BUILD=/tmp/diatom ZN_CORES=/cores check-zypernet-radio check-zypernet-ds
     """])
     sys.exit(result.returncode)
 

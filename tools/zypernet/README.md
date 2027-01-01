@@ -2,6 +2,7 @@
 
 [Phone as Player 2](STREAMING.md) uses ZyperNet streaming in the existing browser and server.
 [Multiplayer](MULTIPLAYER.md) describes the launcher, Diatom and broker.
+[Rooms](ROOMS.md) covers nearby discovery, the private internet relay and the [DS radio](ds/README.md).
 The standalone lab below exercises the shared-console protocol separately.
 
 ## Shared console
@@ -45,8 +46,11 @@ The [test peer](test.c) checks each byte of the hello, controller masks, input o
 It compares each mode with an independent simulation.
 It also checks early, late and mixed delivery, failed snapshots, corrections across checkpoints, and different RAM values.
 
-The [core test](cores.py) needs a local ARM64 Ubuntu CI image and the two pinned Linux cores.
-It reads the pins from [fetch-vendor.sh](../../mk/fetch-vendor.sh).
+The [core test](cores.py) needs a local ARM64 Ubuntu CI image, FCEUmm, Snes9x 2010 and two multiplayer adapters.
+Build the adapters with `sh mk/build-mgba-zypernet.sh --missing` and `sh mk/build-dsperate-zypernet.sh --missing`.
+Use `ZYPERNET_MGBA` and `ZYPERNET_DS` to select individual adapter files for a test.
+The script verifies both adapter checksums against the build scripts.
+It reads the NES and SNES pins from [fetch-vendor.sh](../../mk/fetch-vendor.sh).
 It uses the main worktree's `vendor/cores` by default. Set `ZYPEROS_VENDOR` to select another vendor directory.
 Use your local image tag in the command below.
 
@@ -232,24 +236,22 @@ Both compare all 37 bytes. A unilateral exit closes the connection immediately.
   Wait for each active port on a confirmed frame. Test the core's multitap support first.
 - For internet play, measure jitter and TCP loss stalls before choosing a transport.
   Evaluate authenticated datagrams with recent input history and acknowledgments.
-  A relay, reconnection, peer discovery and late joins remain future work.
+  Reconnection and late joins remain future work.
 
-## Proposed common module for all cores
+## Common module for all cores
 
-Give every core one multiplayer interface through Diatom.
-Make ZyperNet the single owner of the peer list, player assignments, compatibility results and session state.
-Keep one capability record per core and mode. Include port count, input types, timing, required content and tested features.
-The launcher reads these records and asks ZyperNet to host, join, pause, resume or leave.
-No menu or core needs a second list of multiplayer rules.
+The launcher and broker read [the same profiles](../../src/zypernet/profiles.h).
+Each entry selects a wire ID, system tag, cartridge extensions, adapter and transport.
+Diatom keeps the emulator-specific interfaces. The broker owns the connection and the room.
 
 | Mode | What ZyperNet carries | What the core controls |
 |---|---|---|
 | Shared console | Ordered controller samples and periodic checks | One emulated machine per peer, with the same state and inputs |
-| Linked consoles | Link data and pause signals | Separate machines, clocks, screens and saves |
+| Linked consoles | Both inputs for the linked pair | Each peer simulates both linked consoles and presents one side |
 | Remote controller | Guest input and optional audio and video from the host | Only the host runs the game |
 | Native network | Packets between approved peers | The original console or game's network rules |
 
-The launcher runs shared consoles and linked pairs through Diatom. The Player 2 server uses ZyperNet video pacing in the third mode.
+The launcher runs shared consoles, linked pairs and DS wireless through Diatom. The Player 2 server uses ZyperNet video pacing in the third mode.
 For [Game Boy Link Cable](../../src/link.h), a transfer can occur inside a frame.
 Games can use different saves or compatible cartridge editions. A shared RAM check would reject a valid link.
 For [Player 2](../../src/p2.h), a phone can control the host without a local ROM.

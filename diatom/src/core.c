@@ -23,6 +23,7 @@
 #include "cheevos.h"
 #include "corefail.h"
 #include "diatom.h"
+#include "netplay.h"
 #include "procclock.h"
 #include "procstate.h"
 #include "gbclock.h"
@@ -195,6 +196,14 @@ static bool bind_core(diatom_core *c)
 		if (screen && audio) {
 			memcpy(&c->zn_screen, &screen, sizeof screen);
 			memcpy(&c->zn_audio, &audio, sizeof audio);
+		}
+	}
+	{
+		void *radio = dlsym(c->handle, "retro_zypernet_radio");
+		void *alive = dlsym(c->handle, "retro_zypernet_radio_alive");
+		if (radio && alive) {
+			memcpy(&c->zn_radio, &radio, sizeof radio);
+			memcpy(&c->zn_radio_alive, &alive, sizeof alive);
 		}
 	}
 	/* FreeJ2ME-Plus's, ZyperOS's patch too: all three or none */
@@ -653,7 +662,8 @@ static bool start_gpu(diatom_core *c)
 	return false;
 }
 
-static bool core_start_once(diatom_core *c, const char *rom_path, const struct retro_game_info *verified)
+static bool core_start_once(diatom_core *c, const char *rom_path, const struct retro_game_info *verified,
+                            const char *radio, unsigned seat)
 {
 	struct retro_system_info si;
 	struct retro_game_info gi;
@@ -690,6 +700,13 @@ static bool core_start_once(diatom_core *c, const char *rom_path, const struct r
 		c->initialized = true;
 		fprintf(stderr, "diatom: retro_init %-25s %6.1f ms\n",
 		        dbg_base(c->path), dbg_now_ms() - t0);
+	}
+
+	/* The adapter takes ownership after init and before it can read a ROM.
+	 * No regular core receives a descriptor, even on a malformed RUN. */
+	if (radio && !diatom_radio_attach(c, radio, seat)) {
+		c->radio_failed = true;
+		return false;
 	}
 
 	/* A core that declared SET_SUPPORT_NO_GAME expects NULL, not a path. */
@@ -912,7 +929,7 @@ static bool one_game_per_load(const diatom_core *c)
 {
 	struct retro_system_info si;
 
-	if (!c->shipped) return true;
+	if (c->zn_radio || !c->shipped) return true;
 	memset(&si, 0, sizeof si);
 	c->get_system_info(&si);
 	return si.library_name && (!strcmp(si.library_name, "ScummVM") ||
@@ -985,7 +1002,8 @@ static void close_library(diatom_core *c)
  * from a ROM it refused, and its next game would start on it. */
 bool diatom_core_start(diatom_core *c, const char *rom_path)
 {
-	if (core_start_once(c, rom_path, NULL)) return true;
+	if (c->zn_radio) return false;
+	if (core_start_once(c, rom_path, NULL, NULL, 0)) return true;
 	if (one_game_per_load(c)) {
 		close_library(c);
 		return false;
@@ -993,14 +1011,24 @@ bool diatom_core_start(diatom_core *c, const char *rom_path)
 	if (!diatom_hw_vulkan_failed()) return false;
 	fprintf(stderr, "diatom: the game loads again, on OpenGL ES\n");
 	put_down(c);
-	return core_start_once(c, rom_path, NULL);
+	return core_start_once(c, rom_path, NULL, NULL, 0);
 }
 
 /* A single software core in a fresh process. The session keeps this
  * content alive through unload. No archive or GPU fallback pass. */
 bool diatom_core_start_verified(diatom_core *c, const struct retro_game_info *game)
 {
-	return core_start_once(c, game->path, game);
+	return !c->zn_radio && core_start_once(c, game->path, game, NULL, 0);
+}
+
+/* The DS adapter owns a live link until unload. Drop the whole core on
+ * every failure, including one after it accepted the descriptor. */
+bool diatom_core_start_radio(diatom_core *c, const char *rom_path, const char *socket_path, unsigned seat)
+{
+	c->radio_failed = false;
+	if (core_start_once(c, rom_path, NULL, socket_path, seat)) return true;
+	close_library(c);
+	return false;
 }
 
 /* Stops the GAME, not the core. The core stays initialized and stays mapped -

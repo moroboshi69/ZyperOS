@@ -150,6 +150,8 @@ if [ -n "$MISSING" ]; then
 	# Multiplayer uses a separate two-board core. It must not appear
 	# among the ordinary single-console choices.
 	ZYPEROS_VENDOR="$VENDOR" sh "$ROOT/mk/build-mgba-zypernet.sh" --missing
+	# The ordinary DS shelf does not bind a wireless transport.
+	ZYPEROS_VENDOR="$VENDOR" sh "$ROOT/mk/build-dsperate-zypernet.sh" --missing
 	# the libretro cores the shelves name, as mk/payload.sh reads them
 	want=" $(awk -F'|' '$1=="sys"{n=split($4, c, ","); for (i = 1; i <= n; i++) {
 	             gsub(/^[ \t]+|[ \t]+$/,"",c[i]); print c[i] } }' "$ROOT/config/systems.cfg" | sort -u | tr '\n' ' ')"

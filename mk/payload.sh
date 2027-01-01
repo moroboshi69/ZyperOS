@@ -62,6 +62,8 @@ DIATOM_ELF=${DIATOM_ELF:-$ROOT/diatom/build/$DIATOM_PORT/diatom}
 [ -x "$ZYPERNET_ELF" ] || { echo "payload: missing Multiplayer helper $ZYPERNET_ELF" >&2; exit 1; }
 [ -f "$VENDOR_DIR/cores/mgba_zypernet_libretro.so" ] ||
 	{ echo "payload: run mk/build-mgba-zypernet.sh --missing first" >&2; exit 1; }
+[ -f "$VENDOR_DIR/cores/dsperate_zypernet_libretro.so" ] ||
+	{ echo "payload: run mk/build-dsperate-zypernet.sh --missing first" >&2; exit 1; }
 if has_helper p2d && [ ! -f "${P2D_ELF:-}" ]; then
 	echo "payload: no p2d for $DEVICE's Player 2 (set P2D_ELF)" >&2
 	exit 1

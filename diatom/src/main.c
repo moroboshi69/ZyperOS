@@ -226,6 +226,8 @@ typedef struct diatom_session {
 	/* RUN paused=1: the game starts paused on its first frame (start_paused) */
 	bool          paused;
 	bool          temporary;
+	const char   *radio;      /* local DS radio broker */
+	unsigned      seat;
 	bool          no_vulkan;    /* RUN novulkan=1, --no-vulkan: OpenGL ES (diatom_vk_allow) */
 } diatom_session;
 
@@ -237,7 +239,7 @@ static void levels_forget(void);
 static void apply_display(int mode, diatom_filter filter);
 static void load_refused(void);
 
-static bool g_temporary;
+static bool g_temporary, g_radio, g_radio_lost;
 static diatom_core     *g_core;   /* resident, never unloaded */
 static bool             g_paused; /* the in-game menu is open (menu_pause) */
 /* RUNNING was said, and not yet SHOWN: the display is this program's, and
@@ -380,6 +382,15 @@ static uint8_t *bmp_encode(const void *pixels, int w, int h, size_t pitch, size_
 
 /* Two screens laid out (screens.h): defined below, with the display mode. */
 static bool         g_dual;
+/* An unplugged radio should end a match even when the game is paused.
+ * An active game checks the adapter once per frame. A paused one checks
+ * at the same interval as the launcher's game loop. */
+static bool radio_lost(void)
+{
+	if (g_radio && !g_radio_lost) g_radio_lost = !g_core->zn_radio_alive();
+	return g_radio_lost;
+}
+
 /* The pause preview's path while a game with two screens is paused, so a
  * layout changed from the launcher's menu can be shown there at once: the
  * preview of a layout is that layout's picture (write_preview), and the
@@ -2209,7 +2220,8 @@ static bool menu_pause_inner(const diatom_session *sn, bool in_frame, int link_f
 	 * termination means anyway. */
 	while (!g_terminate) {
 		diatom_msg m;
-		diatom_msg_kind k = diatom_proto_poll(&m, -1, false);
+		diatom_msg_kind k = diatom_proto_poll(&m, g_radio ? 100 : -1, false);
+		if (k != DIATOM_MSG_STOP && k != DIATOM_MSG_QUIT && radio_lost()) return false;
 
 		/* The other game goes on (its GO is there), or the link ended (its
 		 * socket cut, closed): once, and the launcher's RESUME follows */
@@ -2275,6 +2287,7 @@ static bool menu_pause_inner(const diatom_session *sn, bool in_frame, int link_f
 			break;
 		case DIATOM_MSG_HANGUP:
 			diatom_loading_end();
+			if (g_radio) return false;
 			/* The launcher died while holding the menu open. Resuming is the
 			 * kinder failure: the alternative strands the player in a paused
 			 * game with nothing left to talk to. */
@@ -3404,6 +3417,11 @@ static void bg_report(bool wait, bool apply)
 
 static bool game_msg(const diatom_msg *m)
 {
+	if (g_radio && (m->kind == DIATOM_MSG_RESET || m->kind == DIATOM_MSG_SETPLAYER2 ||
+	    m->kind == DIATOM_MSG_SETUSB2 || m->kind == DIATOM_MSG_SETSAME)) {
+		diatom_proto_send("ERROR\tcode=radio");
+		return true;
+	}
 	if (g_temporary && (m->kind == DIATOM_MSG_SAVE || m->kind == DIATOM_MSG_LOAD ||
 	    m->kind == DIATOM_MSG_SETCHEATS || m->kind == DIATOM_MSG_SETCHEEVOS ||
 	    m->kind == DIATOM_MSG_SETOPT || m->kind == DIATOM_MSG_SETHOTKEYS ||
@@ -3783,7 +3801,12 @@ static bool g_hk_keyed, g_sel_states = true;
 static void sel_live_update(void)
 {
 	g_sel_live = chord_keys(&g_sel);
-	if (g_temporary) g_sel_live = 0;
+	if (g_temporary) {
+		/* A DS microphone, screen toggle and local quit are safe. Never
+		 * rewind, reset, change speed or touch states during a link. */
+		g_sel_live = g_radio ? chord_key_of(&g_sel, CHORD_MIC) | chord_key_of(&g_sel, CHORD_DISPLAY) |
+		                       chord_key_of(&g_sel, CHORD_SHADER) | chord_key_of(&g_sel, CHORD_QUIT) : 0;
+	}
 	if (!g_sel_states)
 		g_sel_live &= ~(chord_key_of(&g_sel, CHORD_SAVE) | chord_key_of(&g_sel, CHORD_LOAD));
 	g_sel_mic = diatom_mic_listening();
@@ -5056,14 +5079,15 @@ static bool start_paused(const diatom_session *sn)
 		diatom_msg_kind k;
 
 		if (g_terminate) return false;
-		k = diatom_proto_poll(&m, -1, true);
+		k = diatom_proto_poll(&m, g_radio ? 100 : -1, true);
+		if (k != DIATOM_MSG_STOP && k != DIATOM_MSG_QUIT && radio_lost()) return false;
 		if (k == DIATOM_MSG_PAUSE) break;
 		if (k == DIATOM_MSG_STOP) return false;
 		if (k == DIATOM_MSG_QUIT) {
 			g_quit_requested = true;
 			return false;
 		}
-		if (k == DIATOM_MSG_HANGUP) return true;
+		if (k == DIATOM_MSG_HANGUP) return !g_radio;
 		game_msg(&m);
 	}
 	/* A software core's frame is the warmup's last, kept in g_frame_buf; a GPU
@@ -5262,6 +5286,18 @@ static int run_session_inner(const diatom_session *sn)
 	diatom_env_bind(g_core, &g_policy, &g_caps);
 
 	g_core->get_system_info(&si);
+	const bool ds_radio = si.library_name && !strcmp(si.library_name, "DSperate ZyperNet");
+	if (g_radio || ds_radio || g_core->zn_radio) {
+		const char *base = strrchr(sn->core, '/');
+		const char *ext = sn->rom ? strrchr(sn->rom, '.') : NULL;
+		if (!g_radio || !ds_radio || !g_core->zn_radio || !si.need_fullpath ||
+		    strcmp(base ? base + 1 : sn->core, "dsperate_zypernet_libretro.so") ||
+		    !ext || strcasecmp(ext, ".nds")) {
+			load_refused();
+			diatom_proto_send("ERROR\tcode=radio");
+			return 4;
+		}
+	}
 	if (si.library_name && !strcmp(si.library_name, "mGBA ZyperNet") &&
 	    (!g_temporary || !g_core->zn_screen || !g_core->zn_audio)) {
 		load_refused();
@@ -5316,8 +5352,13 @@ static int run_session_inner(const diatom_session *sn)
 	diatom_cheevos_set_console((unsigned)sn->console);
 
 	diatom_save_find(sn->saves ? sn->saves : g_policy.save_dir, g_temporary ? NULL : sn->rom);
-	if (!diatom_core_start(g_core, sn->rom)) {
+	if (!(g_radio ? diatom_core_start_radio(g_core, sn->rom, sn->radio, sn->seat) :
+	               diatom_core_start(g_core, sn->rom))) {
 		load_refused();
+		if (g_radio && g_core->radio_failed) {
+			diatom_proto_send("ERROR\tcode=radio");
+			return 4;
+		}
 		/* A damaged zip or pack, in the word the launcher puts on the screen */
 		if (g_core->zip_damaged)
 			diatom_proto_send("ERROR\tcode=rom_unreadable\tmsg=the zip is damaged\twhy=damaged");
@@ -5613,6 +5654,7 @@ static int run_session_inner(const diatom_session *sn)
 			if (w >= WARMUP_FRAMES) diatom_port_sleep_us(WARMUP_BOOT_POLL_US);
 			diatom_env_frame_begin();
 			g_core->run();
+			if (radio_lost()) { stop = true; break; }
 			if (diatom_env_core_quit() || g_terminate) break;
 			/* A slow boot is left when the launcher asks, not at its end */
 			if (diatom_vk_booting() && diatom_proto_stop_waiting()) break;
@@ -5709,7 +5751,7 @@ static int run_session_inner(const diatom_session *sn)
 	g_link_held_us = 0;
 	g_link_hold_stop = false;
 	diatom_env_link_hold(link_hold);
-	while (!diatom_port_should_quit() && !g_terminate && !stop && !diatom_env_core_quit() &&
+	while (!diatom_port_should_quit() && !g_terminate && !stop && !radio_lost() && !diatom_env_core_quit() &&
 	       (sn->limit <= 0 || frames < sn->limit)) {
 		uint64_t now;
 
@@ -6116,8 +6158,11 @@ static int run_session_inner(const diatom_session *sn)
 			case DIATOM_MSG_FLUSH:
 				diatom_proto_send(diatom_save_flush_force() ? "FLUSHED" : "ERROR\tcode=flush_failed");
 				break;
-			/* HANGUP is deliberately not a stop. Diatom is a separate process
-			 * so a launcher that died cannot take a running game with it. */
+			/* Only a radio match ends when the launcher's pipe closes.
+			 * Ordinary games still outlive the launcher. */
+			case DIATOM_MSG_HANGUP:
+				if (g_radio) stop = true;
+				break;
 			default: game_msg(&m); break;
 			}
 		}
@@ -6958,18 +7003,15 @@ static int run_session_inner(const diatom_session *sn)
 	/* The game ran and stopped, which is EXIT rather than ERROR whatever the
 	 * reason. The launcher may take the display back now.
 	 *
-	 * Always `user`, and that is not a placeholder. Every way of arriving here
-	 * is someone deciding to stop: STOP or QUIT from the launcher, MENU when
-	 * standalone, a closed window, or SIGTERM - which on the Brick is the power
-	 * button, so still the player. The other two reasons the protocol lists are
-	 * produced elsewhere: `crash` by the handler above, since a crash never
-	 * reaches this line, and `error` by nothing yet - there is no post-RUNNING
-	 * failure Diatom can currently detect that is not a crash.
+	 * A lost DS radio reports linklost. STOP, QUIT, standalone MENU,
+	 * closing the window and SIGTERM report user. The crash handler
+	 * above owns reason=crash.
 	 *
 	 * state=none: the game ended itself and left nothing to save, as a Java
 	 * game's Exit does, so what the state on exit's file has is from before
 	 * the player left the game. */
-	diatom_proto_send("EXIT\treason=user%s", diatom_env_core_quit() && !saved && !state_lost ? "\tstate=none" : "");
+	if (g_radio_lost) diatom_proto_send("EXIT\treason=linklost");
+	else diatom_proto_send("EXIT\treason=user%s", diatom_env_core_quit() && !saved && !state_lost ? "\tstate=none" : "");
 	return 0;
 }
 
@@ -6987,12 +7029,14 @@ static int run_session(const diatom_session *sn)
 	diatom_input_set_same(false);
 	diatom_input_set_usb2(false);
 	const char *old_system = g_policy.system_dir, *old_save = g_policy.save_dir;
+	g_radio = sn->radio != NULL;
+	g_radio_lost = false;
 	g_temporary = sn->temporary;
 	if (g_temporary) g_policy.system_dir = g_policy.save_dir = sn->saves;
 	rc = run_session_inner(sn);
 	g_policy.system_dir = old_system;
 	g_policy.save_dir = old_save;
-	g_temporary = false;
+	g_temporary = g_radio = g_radio_lost = false;
 	diatom_now_end();
 	rewind_close();
 	/* The game is unloaded and the launcher has its EXIT: what the game
@@ -7420,6 +7464,16 @@ int main(int argc, char **argv)
 			 * game, so a Diatom that has restarted has it again */
 			diatom_port_panel(m.panel_h_um);
 			sn.paused = m.paused != 0;
+			if (m.radio[0] || m.seat != -1) {
+				if (m.temporary != 1 || !m.radio[0] || m.seat < 0 || m.screens != 2 || sn.usb2) {
+					load_refused();
+					diatom_proto_send("ERROR\tcode=radio");
+					diatom_options_clear_pending();
+					continue;
+				}
+				sn.radio = m.radio;
+				sn.seat = (unsigned)m.seat;
+			}
 			if (m.temporary) {
 				struct stat st;
 				if (m.temporary < 0 || !sn.saves || sn.saves[0] != '/' || lstat(sn.saves, &st) ||

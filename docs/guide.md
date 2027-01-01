@@ -2810,11 +2810,21 @@ Read the new game prompt before you leave your current game.
 
 * For two handhelds, choose **Host** on one and **Join** on the other.
   A guest can also open **MENU > Connections > Multiplayer** without a game.
-  Select the same Wi-Fi network or connect the handhelds with a USB data cable.
+  Join the same Wi-Fi network. Select **Nearby Games** on each handheld.
+  The guest selects the four-digit number that the host shows.
   If the host starts a hotspot, join it in Wi-Fi settings first.
-  Compare the numbers on both screens. Cancel if they differ.
+  For a USB data cable, choose **USB Cable** on both handhelds.
+  Compare the eight digits on both screens. Cancel if they differ.
   Both players must agree before the host sends a temporary game copy.
   Only share games that you have permission to share.
+* For Nintendo DS, press **A** on each handheld when both players connect.
+  Open the game's local wireless menu on each handheld.
+  Create a game on one handheld. Join it on the other.
+  Choose a mode that uses two cartridges. This build does not support Download Play.
+* **Internet Room** needs a private relay server. Both players enter the same server address.
+  The host gives the guest a single-use room code. It expires after 90 seconds.
+  After the guest joins, compare the separate pairing codes.
+  Slow connections can interrupt DS games. This feature does not connect to Nintendo services.
 * For a phone or USB controller, choose that device.
   NES and SNES games use two controllers on one console.
   GB, GBC and GBA games use two linked consoles.
@@ -2896,8 +2906,8 @@ handheld's own buttons stay player 1. The game's sound plays on both, and
 
 </div>
 
-In an NES or SNES game, MENU, then **Player 2**, on the Game tab just under Quick
-Slot. Its value says who plays player 2 and, for a friend, the state:
+In an NES or SNES game, open **MENU > Game > Multiplayer > Phone or Computer**.
+The Player 2 page shows the connection state.
 `Off`, `Same Buttons`, `Controller`, `Phone · Waiting` (on, with nobody playing yet),
 `Phone · Connected`, or `Cable · Waiting` and `Cable · Connected` while the
 USB cable is the way. A on the row opens its page over the paused game. Its

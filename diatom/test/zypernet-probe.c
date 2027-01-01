@@ -24,7 +24,13 @@ void __wrap_diatom_core_stop(diatom_core *c)
 	const uint8_t *p = c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
 	size_t size = c->get_memory_size(RETRO_MEMORY_SYSTEM_RAM);
 	if (!p || size < 32) exit(1);
-	if (getenv("DIATOM_TEST_LINK_GB")) {
+	if (getenv("DIATOM_TEST_RADIO")) {
+		/* The synthetic ARM7 writes peer keys, count, then its own keys. */
+		if (size < 0x10000c) exit(1);
+		uint32_t keys[3];
+		memcpy(keys, p + 0x100000, sizeof keys);
+		printf("PROBE %u %u %u\n", keys[0], keys[1], keys[2]);
+	} else if (getenv("DIATOM_TEST_LINK_GB")) {
 		if (size != 0x10000) exit(1);
 		printf("PROBE");
 		for (int i = 0; i < 2; i++, p += 0x8000)

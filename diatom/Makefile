@@ -145,6 +145,19 @@ $(STUB): test/stubcore.c src/diatom_rate.h
 check-zypernet: $(BIN) $(STUB)
 	@python3 test/zypernet.py $(BIN) $(STUB)
 
+# Linux supports AF_UNIX SOCK_SEQPACKET. Use the same endpoint type as
+# the handheld broker, with no LAN, third-party binary or device.
+ifeq ($(shell uname -s),Linux)
+ZN_RADIO_STUB := $(BUILD)/radio/dsperate_zypernet_libretro.so
+$(ZN_RADIO_STUB): test/zypernet-radio.c test/stubcore.c src/diatom_rate.h src/libretro.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2 -Isrc -shared -fPIC -o $@ $< -lm $(STUB_LIBS)
+.PHONY: check-zypernet-radio
+check-zypernet: check-zypernet-radio
+check-zypernet-radio: $(BIN) $(STUB) $(ZN_RADIO_STUB)
+	@python3 test/zypernet-radio.py $(BIN) $(STUB) $(ZN_RADIO_STUB)
+endif
+
 # Optional Linux end-to-end check. --wrap intercepts only the probe build.
 # Both the regular executable and the probe run the same seven matches.
 ZN_CORES ?= ../vendor/cores
@@ -155,12 +168,21 @@ check-zypernet-cores: $(BIN) $(ZN_PROBE) $(ZN_BROKER)
 	@python3 test/zypernet-local.py $(BIN) "$(ZN_CORES)"
 	@python3 test/zypernet-cores.py $(BIN) $(ZN_PROBE) $(ZN_BROKER) "$(ZN_CORES)"
 
+# Native Linux, synthetic ARM7 test cartridge only. The real launcher
+# broker and the radio adapter must agree on the NDS lobby.
+.PHONY: check-zypernet-ds
+check-zypernet-ds: $(BIN) $(STUB) $(ZN_PROBE) $(ZN_BROKER)
+	@python3 ../tools/zypernet/ds/rom.py "$(BUILD)/radio.nds"
+	@python3 test/zypernet-radio.py $(BIN) $(STUB) "$(ZN_CORES)/dsperate_zypernet_libretro.so" "$(BUILD)/radio.nds"
+	@python3 test/zypernet-ds.py $(ZN_PROBE) $(ZN_BROKER) "$(ZN_CORES)/dsperate_zypernet_libretro.so" "$(BUILD)/radio.nds"
+
 $(ZN_PROBE): $(OBJ) $(RC_OBJ) $(LZ4_OBJ) $(BUILD)/test/zypernet-probe.o
 	$(CC) -o $@ $^ -Wl,--wrap=diatom_core_stop,--wrap=diatom_on_video $(LDFLAGS)
 
-$(ZN_BROKER): $(ZY_SRC)/zypernet/broker.c $(ZY_SRC)/zypernet/peer.c \
+$(ZN_BROKER): $(ZY_SRC)/zypernet/broker.c $(ZY_SRC)/zypernet/peer.c $(ZY_SRC)/zypernet/radio.c \
+              $(ZY_SRC)/zypernet/room.c $(ZY_SRC)/zypernet/cartridge.c \
               $(ZY_SRC)/zypernet/zypernet.c $(ZY_SRC)/cableid.c src/zip.c \
-              $(ZY_SRC)/zypernet/peer.h $(ZY_SRC)/zypernet/zypernet.h $(ZY_SRC)/cableid.h src/diatom.h
+              $(wildcard $(ZY_SRC)/zypernet/*.h) $(ZY_SRC)/cableid.h src/diatom.h
 	@mkdir -p $(BUILD)
 	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -I$(ZY_SRC) -I$(ZY_SRC)/zypernet -o $@ $(filter %.c,$^) \
 	      $$(pkg-config --cflags --libs openssl) -lz $(LZMA_LIBS)

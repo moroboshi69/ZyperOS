@@ -1236,6 +1236,13 @@ int main(int argc, char **argv)
 		refusing_ready = "READY\tproto=14\tstate=idle\tshown=1\ttemporary=1\n";
 		int refused = refused_by("ERROR\tcode=temporary\tmsg=invalid session\n", &e, &got, 0);
 		CHECK(refused == RES_DEAD, "temporary session setup errors end startup");
+		refusing_ready = "READY\tproto=14\tstate=idle\ttemporary=1\tradio=1\n";
+		refused = refused_by("ERROR\tcode=radio\tmsg=invalid session\n", &e, &got, 0);
+		CHECK(refused == RES_DEAD, "an unavailable DS radio ends startup");
+		refused_by("RUNNING\nEXIT\treason=linklost\n", &e, &got, 0);
+		CHECK(plat_resident_linklost(), "a broken multiplayer link ends the match");
+		refused_by("RUNNING\nEXIT\treason=user\n", &e, &got, 0);
+		CHECK(!plat_resident_linklost(), "the next game has no stale link loss");
 		refusing_ready = "READY\tproto=14\tstate=idle\n";
 	}
 

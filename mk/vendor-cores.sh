@@ -14,7 +14,7 @@
 #   sh mk/vendor-cores.sh --needs DEVICE    the cores its card must have: every
 #                                           one config/systems.cfg names, less
 #                                           the ones of other handhelds,
-#                                           plus the Game Boy Multiplayer core
+#                                           plus internal Multiplayer cores
 #
 # tools/vendor-cores-check.sh checks it.
 set -e
@@ -36,8 +36,9 @@ done
 # The cores that are other handhelds' alone
 others=$(awk -F'|' -v d="$DEVICE" '/^[a-z0-9_]+\|/ { if (index("," $2 ",", "," d ",") == 0) print $1 }' "$LIST")
 if [ -n "$NEEDS" ]; then
-	# Internal to Game Boy Multiplayer, not a selectable single-player core.
+	# Internal to Multiplayer. Neither is a single-player shelf option.
 	echo mgba_zypernet
+	echo dsperate_zypernet
 	# "port" and "run:<script>" are not cores: those shelves hand their games
 	# to launch.sh, which runs a script instead of Diatom. A shelf can list
 	# several cores, comma separated (the Dreamcast: flycast2021 and the

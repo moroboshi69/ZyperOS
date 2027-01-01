@@ -428,3 +428,133 @@ it = Connetti l’altra console a questa rete.
 vi = Kết nối máy kia với mạng này.
 ko = 다른 기기를 이 네트워크에 연결하세요.
 ru = Подключите вторую консоль к этой сети.
+
+[multiplayer.nearby]
+en = Nearby Games
+zh-Hans = 附近的游戏
+es = Partidas cercanas
+pt-BR = Partidas próximas
+fr = Parties à proximité
+de = Spiele in der Nähe
+ja = 近くのゲーム
+it = Partite vicine
+vi = Trò chơi ở gần
+ko = 주변 게임
+ru = Игры рядом
+
+[multiplayer.internet]
+en = Internet Room
+zh-Hans = 互联网房间
+es = Sala por Internet
+pt-BR = Sala pela internet
+fr = Salon en ligne
+de = Internetraum
+ja = オンラインルーム
+it = Stanza online
+vi = Phòng trực tuyến
+ko = 인터넷 방
+ru = Комната в сети
+
+[multiplayer.private]
+en = Use the same private relay server.
+zh-Hans = 请使用相同的私人中继服务器。
+es = Usen el mismo servidor privado.
+pt-BR = Usem o mesmo servidor privado.
+fr = Utilisez le même relais privé.
+de = Nutzt denselben privaten Server.
+ja = 同じ専用中継サーバーを使います。
+it = Usate lo stesso server privato.
+vi = Dùng cùng máy chủ chuyển tiếp riêng.
+ko = 같은 전용 중계 서버를 사용하세요.
+ru = Нужен один частный ретранслятор.
+
+[multiplayer.server]
+en = Relay Server IP
+zh-Hans = 中继服务器 IP
+es = IP del servidor
+pt-BR = IP do servidor
+fr = IP du relais
+de = Server-IP
+ja = 中継サーバーのIP
+it = IP del server
+vi = IP máy chủ
+ko = 중계 서버 IP
+ru = IP ретранслятора
+
+[multiplayer.invite]
+en = Room Code
+zh-Hans = 房间代码
+es = Código de sala
+pt-BR = Código da sala
+fr = Code du salon
+de = Raumcode
+ja = ルームコード
+it = Codice stanza
+vi = Mã phòng
+ko = 방 코드
+ru = Код комнаты
+
+[multiplayer.tell]
+en = Give your friend this code.
+zh-Hans = 请将此代码告诉好友。
+es = Dale este código a tu amigo.
+pt-BR = Envie este código ao seu amigo.
+fr = Donnez ce code à votre ami.
+de = Teile deinem Freund den Code mit.
+ja = このコードを友達に伝えてください。
+it = Dai il codice al tuo amico.
+vi = Gửi mã này cho bạn chơi.
+ko = 친구에게 이 코드를 알려 주세요.
+ru = Сообщите код другу.
+
+[multiplayer.pick]
+en = Select the host’s number to join.
+zh-Hans = 选择主机号码以加入。
+es = Elige el número del anfitrión.
+pt-BR = Escolha o número do anfitrião.
+fr = Choisissez le numéro de l’hôte.
+de = Wähle die Nummer des Gastgebers.
+ja = 親機の番号を選んで参加します。
+it = Scegli il numero di chi ospita.
+vi = Chọn số của chủ phòng để vào.
+ko = 호스트 번호를 선택하세요.
+ru = Выберите номер ведущего.
+
+[multiplayer.lobby]
+en = Both Players Connected
+zh-Hans = 两位玩家已连接
+es = Dos jugadores conectados
+pt-BR = Dois jogadores conectados
+fr = Deux joueurs connectés
+de = Beide Spieler verbunden
+ja = 2人が接続しました
+it = Due giocatori connessi
+vi = Đã kết nối hai người chơi
+ko = 두 플레이어 연결됨
+ru = Оба игрока в сети
+
+[multiplayer.radio]
+en = Open local wireless in the game.
+zh-Hans = 请在游戏中开启本地无线联机。
+es = Abre el modo local en el juego.
+pt-BR = Abra o modo local no jogo.
+fr = Ouvrez le mode local dans le jeu.
+de = Öffnet im Spiel den lokalen Modus.
+ja = ゲームでローカル通信を選びます。
+it = Apri la modalità locale nel gioco.
+vi = Chọn mạng cục bộ trong trò chơi.
+ko = 게임에서 로컬 통신을 여세요.
+ru = В игре выберите локальную сеть.
+
+[multiplayer.lag]
+en = Slow links can interrupt play.
+zh-Hans = 连接缓慢可能导致游戏中断。
+es = Una red lenta puede cortar el juego.
+pt-BR = Redes lentas podem parar o jogo.
+fr = Un réseau lent peut couper le jeu.
+de = Langsame Netze stören das Spiel.
+ja = 回線が遅いと通信が切れます。
+it = Una rete lenta può fermare il gioco.
+vi = Mạng chậm có thể làm gián đoạn.
+ko = 느린 연결은 게임을 중단할 수 있어요.
+ru = Медленная сеть мешает игре.

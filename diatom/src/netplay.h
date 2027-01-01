@@ -7,6 +7,7 @@
 
 /* An isolated process, never a resident RUN. The four words after
  * --zypernet identify the role, system, mode and private broker socket. */
+bool diatom_radio_attach(diatom_core *core, const char *path, unsigned seat);
 int diatom_netplay(char **args, const char *library, const char *path, long limit,
                    diatom_policy *policy, diatom_port_caps *caps,
                    const volatile sig_atomic_t *stop);

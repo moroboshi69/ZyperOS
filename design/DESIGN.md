@@ -8366,6 +8366,19 @@ the row and the page keep saying what was set, and a change there shows at
 once, still On while the switch is.
 
 ### 11.43 Player 2
+
+**Multiplayer** is the entry for the new flow. A DS game opens Host and Join directly.
+Other supported games show the available equipment first. Each row has one pixel icon.
+A note below the choices describes the selected row. Keep the button hints below this note.
+Nearby Games comes first. The room list shows only a room number and a system.
+The name of the game appears after both players compare their pairing codes.
+Use the Link panel's private field for the room invite and the pairing code.
+A second confirmation protects game transfers. Both players press A to start in the DS lobby.
+See the [mode map](../tools/zypernet/MULTIPLAYER.md) for the paths and the limits.
+
+**Player 2** still names the controller page, its notices and the browser.
+The following rules describe that page and the original in-game control.
+
 Who plays the game's second player, in one place: nobody (**Off**), the
 handheld's own buttons (**Same Buttons**, for a game played in turns, the
 players passing the handheld), a friend on a controller plugged into the
@@ -8374,7 +8387,7 @@ install: a phone or a computer on the Wi-Fi network the handheld has
 joined, a phone on the handheld's own Wi-Fi (its radio makes it, as
 11.16's), or a computer on the USB cable. The **Multiplayer** menu groups the choices by equipment.
 **Player 2** still names the phone page and its connection notices.
-The [mode map](../tools/zypernet/MULTIPLAYER.md) covers the new screens. *(The phone's Player 2 was approved on 2026-11-12; Same
+*(The phone's Player 2 was approved on 2026-11-12; Same
 Buttons and the one page are my picks in the Take Turns and Player 2 Row
 labs, 2026-12-10; Controller, its picture and its name are my yes of
 2026-12-24.)*

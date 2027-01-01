@@ -115,7 +115,7 @@ static bool d_shown;
  * beside this launcher in a folder whose copy was cut short, never does: its
  * RUNNING is taken instead, or a recording would keep the game black. */
 static bool d_says_shown;
-static bool d_temporary;
+static bool d_temporary, d_radio;
 static bool d_begins;                 /* READY's begins=1 (plat_resident_begins) */
 static bool d_left_none;         /* its EXIT said state=none */
 static bool d_stylus, d_swap;
@@ -325,6 +325,8 @@ static bool dconnect(void)
 			d_says_shown = strstr(l, "\tshown=1") != NULL;
 			const char *temp = strstr(l, "\ttemporary=1");
 			d_temporary = temp && (temp[12] == 0 || temp[12] == '\t');
+			const char *radio = strstr(l, "\tradio=1");
+			d_radio = radio && (radio[8] == 0 || radio[8] == '\t');
 			d_begins = strstr(l, "\tbegins=1") != NULL;
 			if (strstr(l, "state=running")) {
 				unsigned t0 = plat_now_ms();
@@ -762,7 +764,7 @@ const char *plat_resident_error(void) { return d_errcode; }
  * (bad_option) - and the game goes on. */
 static bool d_ends_start(const char *code)
 {
-	static const char *const ends[] = { "core_load", "core_missing", "bios_missing", "rom_unreadable", "temporary", "crash" };
+	static const char *const ends[] = { "core_load", "core_missing", "bios_missing", "rom_unreadable", "temporary", "radio", "crash" };
 	size_t i;
 
 	for (i = 0; i < sizeof ends / sizeof ends[0]; i++)
@@ -842,7 +844,8 @@ bool plat_resident_send(const plat_game_run *run)
 		if (!dconnect()) return false;
 		/* The drain above can replace a dead resident. A new connection
 		 * must itself promise save isolation, even if the old one did. */
-		if (strstr(d_run_keys, "temporary=1") && !plat_resident_temporary()) {
+		if ((strstr(d_run_keys, "temporary=1") && !plat_resident_temporary()) ||
+		    (strstr(d_run_keys, "\tradio=") && !plat_resident_radio())) {
 			d_run_keys[0] = '\0';
 			return false;
 		}
@@ -1286,6 +1289,7 @@ bool plat_resident_refused(char *out, size_t n)
 	return true;
 }
 
+bool plat_resident_radio(void) { return dsock >= 0 && d_radio; }
 bool plat_resident_temporary(void) { return dsock >= 0 && d_temporary; }
 bool plat_resident_begins(void) { return d_begins; }
 long plat_resident_rec_ms(void) { return d_rec_ms; }
@@ -1531,7 +1535,8 @@ static void d_power_hold(bool done)
 }
 
 /* The last game's EXIT said reason=crash: the resident died with it */
-static bool d_crashed;
+static bool d_crashed, d_linklost;
+bool plat_resident_linklost(void) { return d_linklost; }
 
 bool plat_resident_crashed(void) { return d_crashed; }
 
@@ -1617,7 +1622,7 @@ static int diatom_wait(void)
 
 	d_hold_told = false;
 	d_power_hold(power);
-	d_crashed = false;
+	d_crashed = d_linklost = false;
 	gamestall_begin(&stall);
 
 	for (;;) {
@@ -1821,6 +1826,7 @@ static int diatom_wait(void)
 				 * exit says nothing about the interesting ones. */
 				if (strncmp(l, "EXIT\treason=user", 16) != 0)
 					fprintf(stderr, "diatom: %s\n", l);
+				d_linklost = strstr(l, "reason=linklost") != NULL;
 				d_crashed = strstr(l, "reason=crash") != NULL;
 				if (d_crashed) d_note_vulkan(l);
 				d_left_none = strstr(l, "\tstate=none") != NULL;

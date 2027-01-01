@@ -803,6 +803,8 @@ bool plat_resident_shown(void);                               /* shared: residen
 /* Whether this Diatom knows SETREC begin=1 (READY's begins=1): one from before
  * it, beside this launcher in a folder whose copy was cut short, would answer
  * nothing */
+bool plat_resident_radio(void);                               /* shared: resident.c */
+bool plat_resident_linklost(void);                            /* shared: resident.c */
 bool plat_resident_temporary(void);                           /* shared: resident.c */
 bool plat_resident_begins(void);                              /* shared: resident.c */
 /* How long the game's own recording had run as Diatom paused it, ms; -1 where

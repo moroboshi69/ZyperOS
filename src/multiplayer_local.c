@@ -103,37 +103,49 @@ static bool setup(app *a, const system_cfg *s, const mp_profile *p, mp_local_mod
 	case MP_PHONE: return player2_local_phone(a, s, p->core);
 	case MP_USB:   return plat_usb_pad() > 0 && p2_usb_set(true) && plat_usb_pad() > 0;
 	case MP_TURNS: return p2_same_set(true);
+	case MP_WIRELESS: return true;
 	}
 	return false;
 }
 
-bool multiplayer_local(app *a, const system_cfg *s, const game_entry *g, mp_local_mode mode)
+static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mode mode, const mp_session *radio)
 {
-	const mp_profile *p = mp_system(s->tag);
-	char core[1024], rom[LIB_PATH * 2], dir[] = "/tmp/zypernet-local.XXXXXX", keys[128];
+	const mp_profile *p = radio ? radio->profile : mp_system(s->tag);
+	char core[1024], rom[LIB_PATH * 2], dir[] = "/tmp/zypernet-local.XXXXXX", keys[256];
+	mp_launch run;
+	int rn, cn;
 	bool played = false, stopping = false;
 	const char *error = T(S_MULTIPLAYER_CONTENT);
 	unsigned waited;
 
-	if (!p || !mp_supported(s->tag, g->file) ||
-	    (mode == MP_TURNS && strcmp(p->tag, "NES") && strcmp(p->tag, "SFC")) ||
+	if (!p || (p->transport == MP_RADIO) != (radio != NULL) || (!radio && !mp_supported(s->tag, g->file)) ||
+	    (mode == MP_TURNS && p->transport != MP_SHARED) ||
 	    (mode == MP_PHONE && !plat_player2())) goto failed;
 	if (mode == MP_USB && plat_usb_pad() <= 0) { error = T(S_PLAYER2_USB_NONE); goto failed; }
 	/* A tab or a line break must not introduce another RUN key. */
-	int cn = snprintf(core, sizeof core, "%s/cores/%s_libretro.so", P_ROOT, p->core);
-	int rn = snprintf(rom, sizeof rom, "%s/%s/%s", game_roms_root(s, g), game_folder(s, g), g->file);
+	if (radio) {
+		if (!mp_command(radio, P_ROOT, &run)) goto failed;
+		cn = snprintf(core, sizeof core, "%s", run.core);
+		rn = snprintf(rom, sizeof rom, "%s", run.game);
+	} else {
+		cn = snprintf(core, sizeof core, "%s/cores/%s", P_ROOT, p->library);
+		rn = snprintf(rom, sizeof rom, "%s/%s/%s", game_roms_root(s, g), game_folder(s, g), g->file);
+	}
 	if (cn <= 0 || (size_t)cn >= sizeof core || rn <= 0 || (size_t)rn >= sizeof rom ||
 	    strpbrk(rom, "\t\r\n") || strpbrk(core, "\t\r\n")) goto failed;
 	if (!plat_resident_await(1000, &waited) && !plat_resident_start()) goto failed;
 	/* An older resident ignores unknown RUN fields. Do not start a match
 	 * unless this one explicitly supports temporary save isolation. */
-	if (!plat_resident_temporary()) { error = T(S_MULTIPLAYER_CORE); goto failed; }
+	if (!plat_resident_temporary() || (radio && !plat_resident_radio())) { error = T(S_MULTIPLAYER_CORE); goto failed; }
 	if (!mkdtemp(dir)) goto failed;
 
 	/* No resume, exit state, card frame, achievements, cheats or quick slot.
 	 * Diatom scopes both the cartridge and the core's own saves to dir. */
 	multiplayer_quick_clear();
-	snprintf(keys, sizeof keys, "paused=1\ttemporary=1\tsaves=%s", dir);
+	if (radio)
+		snprintf(keys, sizeof keys, "paused=1\ttemporary=1\tscreens=2\tradio=%s\tseat=%d\tsaves=%s",
+		         run.socket, radio->host ? 0 : 1, dir);
+	else snprintf(keys, sizeof keys, "paused=1\ttemporary=1\tsaves=%s", dir);
 	plat_resident_run_keys(keys);
 	plat_resident_map("");
 	uisound_release();
@@ -147,7 +159,7 @@ bool multiplayer_local(app *a, const system_cfg *s, const game_entry *g, mp_loca
 	g_ctl_game = (ctl_game_state){ .on = true, .since = (long)time(NULL) };
 	snprintf(g_ctl_game.tag, sizeof g_ctl_game.tag, "%s", p->tag);
 	snprintf(g_ctl_game.core, sizeof g_ctl_game.core, "%s", p->core);
-	snprintf(g_ctl_game.name, sizeof g_ctl_game.name, "%s", s->name);
+	snprintf(g_ctl_game.name, sizeof g_ctl_game.name, "%s", s ? s->name : p->tag);
 	memcpy(g_ctl_game.path, rom, (size_t)rn + 1);
 	screen_shader_apply();
 	dlq_game(true);
@@ -179,8 +191,11 @@ bool multiplayer_local(app *a, const system_cfg *s, const game_entry *g, mp_loca
 		}
 	}
 	if (result == RES_DEAD || (result == RES_EXIT && plat_resident_crashed())) error = T(S_MULTIPLAYER_CONTENT);
-	p2_game_over();
-	p2_stop();
+	if (radio && plat_resident_linklost()) error = T(S_LINK_LOST);
+	if (!radio) {
+		p2_game_over();
+		p2_stop();
+	}
 	dlq_game(false);
 	g_ctl_game = (ctl_game_state){0};
 	g_ctl_close_menu = false;
@@ -192,10 +207,20 @@ done:
 	present_ground(a);
 	clear_input(a);
 	if (plat_run_power_pressed()) {
-		if (a->running && !want_quit) power_off(a);
+		if (!radio && a->running && !want_quit) power_off(a);
 		return played;
 	}
 failed:
 	if (error && a->running && !want_quit) result_message(a, T(S_MULTIPLAYER_ROW), error);
 	return played;
+}
+
+bool multiplayer_local(app *a, const system_cfg *s, const game_entry *g, mp_local_mode mode)
+{
+	return mode != MP_WIRELESS && match(a, s, g, mode, NULL);
+}
+
+bool multiplayer_wireless(app *a, const mp_session *session)
+{
+	return session && match(a, NULL, NULL, MP_WIRELESS, session);
 }

@@ -92,6 +92,37 @@ A USB controller uses the right screen on the handheld. The handheld plays the f
 NES and SNES players share one game screen.
 The existing Gambatte Link Cable mode keeps its own games and saves.
 
+### DS radio
+
+The DS adapter runs one independent console per handheld.
+The brokers carry local wireless packets between them.
+Only a resident that advertises both `temporary=1` and `radio=1` in `READY` accepts this mode.
+Use tab separators between the fields below.
+
+    RUN	core=/cores/dsperate_zypernet_libretro.so	rom=/games/test.nds	screens=2	temporary=1	saves=/tmp/match/private	radio=/tmp/match/play.sock	seat=0
+
+Use seat 0 for the host and 1 for the guest.
+The broker supplies each player with a verified raw NDS file. This mode uses built-in firmware.
+The adapter accepts its local nonblocking packet socket after initialization and before it opens the game.
+The launcher supplies a private save directory and a private directory for the socket.
+The socket must belong to the current user. Give it mode 0600.
+The adapter owns the socket until it unloads.
+Diatom keeps its normal two-screen layout, local controls, stylus and microphone.
+It disables save states, cheats, rewind, speed changes and reset.
+A failed radio setup returns `ERROR code=radio` before the first frame.
+A lost link during play or pause returns `EXIT reason=linklost`.
+
+On Linux, run `make check-zypernet-radio` to check the socket and controller settings with the test core.
+To test the actual adapter, supply a synthetic cartridge and run the following command.
+
+    python3 test/zypernet-radio.py build/desktop/diatom build/desktop/stubcore.so /cores/dsperate_zypernet_libretro.so /tmp/radio.nds
+
+The full Linux test runs two brokers and two instances of Diatom.
+It checks direct discovery and a private relay on loopback, including the paused start and a disconnect.
+The original ARM7 test program records the other player's button and received packet count in each console's own RAM.
+
+    make check-zypernet-ds ZN_CORES=/cores
+
 ### Checks
 
 Run the headless tests from this directory.

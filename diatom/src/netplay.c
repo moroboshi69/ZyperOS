@@ -98,6 +98,32 @@ static bool connect_broker(const char *path)
 	       !connect(fd, (struct sockaddr *)&address, sizeof address);
 }
 
+/* The DS transport preserves individual packets. This is a separate
+ * client of the broker and does not enter the frame lockstep protocol. */
+bool diatom_radio_attach(diatom_core *c, const char *path, unsigned seat)
+{
+	struct sockaddr_un addr = { .sun_family = AF_UNIX };
+	struct stat st;
+	if (!c || !c->zn_radio || !c->zn_radio_alive || seat > 1 || !path || *path != '/' ||
+	    strlen(path) >= sizeof addr.sun_path) return false;
+	strcpy(addr.sun_path, path);
+	char *slash = strrchr(addr.sun_path, '/');
+	*slash = 0;
+	if (lstat(addr.sun_path, &st) || !S_ISDIR(st.st_mode) ||
+	    st.st_uid != geteuid() || (st.st_mode & 077)) return false;
+	*slash = '/';
+	if (lstat(path, &st) || !S_ISSOCK(st.st_mode) ||
+	    st.st_uid != geteuid() || (st.st_mode & 077)) return false;
+	int radio = socket(AF_UNIX, SOCK_SEQPACKET, 0);
+	if (radio < 0) return false;
+	if (fcntl(radio, F_SETFD, FD_CLOEXEC) || fcntl(radio, F_SETFL, O_NONBLOCK) ||
+	    connect(radio, (struct sockaddr *)&addr, sizeof addr) || !c->zn_radio(radio, seat)) {
+		close(radio);
+		return false;
+	}
+	return c->zn_radio_alive();
+}
+
 /* The core sees only the masks chosen by the frame synchronizer. This
  * includes repeated polls, individual bits, and corrected frames. */
 static void no_poll(void) { }

@@ -3,6 +3,9 @@
 ZyperNet uses the existing Player 2 page and the [p2d server](../../src/p2d/main.c).
 Only the handheld runs the game. The phone receives the picture and sound that the player selects.
 This mode needs no ROM on the phone.
+NES and SNES show the shared console. GB, GBC and GBA send the linked second console's video and sound.
+Nintendo DS uses two handhelds and the [radio adapter](ds/README.md).
+Share Screen remains a separate spectator session.
 
 | Picture | Sound | Traffic after setup |
 |---|---|---|

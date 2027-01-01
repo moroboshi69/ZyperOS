@@ -269,6 +269,16 @@ def main():
             p.stdin.close()
             p.wait(timeout=5)
         assert not list(host.iterdir()) and not list(join.iterdir())
+    # The peer may leave between READY and the local Diatom attaching.
+    # Missing this close would keep an abandoned listener for two minutes.
+    with pair() as (a, b, host, join):
+        paired(a, b)
+        for p in (a, b): line(p, 'READY ')
+        b.terminate()
+        b.wait(timeout=3)
+        assert a.wait(timeout=3) != 0
+        assert not list(host.iterdir()) and not list(join.iterdir())
+
     # A local cancel must never wait for a phone, peer or game.
     for phase in ('pair', 'transfer', 'ready'):
         with pair(guest='none') as (a, b, host, join):

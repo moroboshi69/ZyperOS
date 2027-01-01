@@ -224,7 +224,7 @@ $(BUILD)/p2d: $(P2D_SRC) $(wildcard src/p2d/*.h) src/zypernet/stream.h src/httpd
 	      -D_GNU_SOURCE -I$(SYSROOT)/usr/include $(LDFLAGS) -o $@ $(P2D_SRC) -lz -lpthread
 
 # The two-handheld session helper keeps OpenSSL out of the launcher.
-ZN_BROKER = src/zypernet/broker.c src/zypernet/peer.c src/zypernet/zypernet.c src/cableid.c diatom/src/zip.c
+ZN_BROKER = src/zypernet/broker.c src/zypernet/room.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/cartridge.c src/zypernet/zypernet.c src/cableid.c diatom/src/zip.c
 $(BUILD)/zypernet: $(ZN_BROKER) $(wildcard src/zypernet/*.h) src/cableid.h
 	mkdir -p $(BUILD)
 	$(CC) -O2 $(MCPU) -Wall -Wextra -std=gnu11 -D_GNU_SOURCE -Isrc -Isrc/zypernet \
