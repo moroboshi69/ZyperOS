@@ -54,6 +54,8 @@ Set `ZYPERNET_HINT_CORES` to the directory with the ordinary ARM64 mGBA and DSpe
 The test checks both file hashes before it runs Diatom. Without this option, Diatom uses a test core for those events.
 Build ParallelN64 with `sh mk/build-parallel-n64.sh`. Set `ZYPERNET_N64` to select a specific build with the required checksum.
 Use `ZYPERNET_MGBA` and `ZYPERNET_DS` to select individual adapter files for a test.
+Build the single player's mGBA, which the Game Boy tests start before and after a match, with `sh mk/build-mgba-bridge.sh`.
+Set `ZYPERNET_MGBA_ALONE` to select that file.
 The script verifies both adapter checksums against the build scripts.
 It reads the NES and SNES pins from [fetch-vendor.sh](../../mk/fetch-vendor.sh).
 It uses the main worktree's `vendor/cores` by default. Set `ZYPEROS_VENDOR` to select another vendor directory.
