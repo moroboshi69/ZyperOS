@@ -1175,9 +1175,9 @@
   "one": "1 Eintrag für „{q}“",
   "other": "{n} Einträge für „{q}“"
  },
- "{n} shout-outs wait (one a day for each person).": {
-  "one": "1 Danksagung wartet (eine pro Tag und Person).",
-  "other": "{n} Danksagungen warten (eine pro Tag und Person)."
+ "{n} shout-outs wait (one post a day for all).": {
+  "one": "1 Danksagung wartet (ein Beitrag pro Tag für alle).",
+  "other": "{n} Danksagungen warten (ein Beitrag pro Tag für alle)."
  },
  "{n} testers so far.": {
   "one": "Bisher 1 Tester.",

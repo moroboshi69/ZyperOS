@@ -1158,8 +1158,8 @@
  "{n} requests for \"{q}\"": {
   "other": "“{q}” 요청 {n}개"
  },
- "{n} shout-outs wait (one a day for each person).": {
-  "other": "축하 멘션 {n}개가 대기 중이에요(한 사람당 하루 1개)."
+ "{n} shout-outs wait (one post a day for all).": {
+  "other": "축하 멘션 {n}개가 대기 중이에요(모두 합쳐 하루에 글 1개)."
  },
  "{n} testers so far.": {
   "other": "지금까지 테스터 {n}명."

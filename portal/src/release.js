@@ -160,9 +160,9 @@ async function close(env, w) {
   if (!w.s.pre) {
     const thanks = await endSeason(env, null, w.v, { again });
     // The release's post is the only one, and each person's own is on their bell
-    await foldShouts(db);
+    await foldShouts(db, w.v);
     await noteThanks(db, w.v, thanks);
-    await deliverShouts(env, PART.shouts);
+    await deliverShouts(env, { limit: PART.shouts });
   }
   // Those who wrote on Discord and have no account here: of the items that moved in this work
   const origins = (await db.prepare(`SELECT DISTINCT origin_id FROM requests WHERE status = ?1 AND step_at >= ?2 AND ${COLUMN(w)} = ?3 AND person_id IS NULL AND origin_provider = 'discord'`)

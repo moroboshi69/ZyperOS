@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { env } from "cloudflare:workers";
 import { wipe, call, signedIn, person, request } from "./helpers.js";
 import { makeRoles, syncRole, deliverShouts, dailyPost, queueShout, seasonRoles, countCutShouts } from "../src/discord.js";
-import { award, endSeason } from "../src/bones.js";
+import { award, endSeason, checkRank, takeBack } from "../src/bones.js";
 
 const E = () => ({ ...env, DISCORD_GUILD_ID: "G", DISCORD_GENERAL_ID: "GEN", DISCORD_TOKEN: "b", ORIGIN: "https://zyperos.com" });
 let calls, memberRoles, made;
@@ -119,6 +119,30 @@ describe("shout-outs", () => {
     expect(posts().map(x => x.content)).toEqual(["**News from the Pack**\n- <@D1> is a **Tracker** now!\n- <@D1> found a secret toy!"]);
     await dailyPost(E(), t + 2 * DAY);
     expect(posts()).toHaveLength(1);
+  });
+  it("a rank that is lost while the day's post was refused is not in the next one", async () => {
+    const a = await withDiscord("joshua", "D1"), t = Date.now(), DAY = 86400000, ok = globalThis.fetch.getMockImplementation();
+    await env.DB.prepare("INSERT INTO bones (person_id, amount, kind, ref, status, created_at) VALUES (?, 700, 'bug_fixed', 'req:1', 'ok', 1)").bind(a).run();
+    await checkRank(E(), null, a);
+    await queueShout(E(), null, a, "toy", "duck", "found a secret toy!");
+    globalThis.fetch.mockImplementation(async () => new Response("", { status: 500 }));
+    await dailyPost(E(), t);
+    globalThis.fetch.mockImplementation(ok); calls = [];
+    await takeBack(E(), (await env.DB.prepare("SELECT id FROM bones").first()).id, "a mistake");
+    await dailyPost(E(), t + DAY);
+    expect(posts().map(x => x.content)).toEqual(["<@D1> found a secret toy!"]);
+  });
+  it("a release's post that a maintainer sends again takes no day's post with it", async () => {
+    const a = await withDiscord("quiet", "D1"), [m] = await signedIn("tarik", { github: "tarikbc", maint: true }), ok = globalThis.fetch.getMockImplementation();
+    await queueShout(E(), null, a, "toy", "duck", "found a secret toy!");
+    globalThis.fetch.mockImplementation(async () => new Response("", { status: 500 }));
+    await dailyPost(E());
+    globalThis.fetch.mockImplementation(ok); calls = [];
+    await env.DB.prepare("UPDATE people SET shoutouts = 0 WHERE id = ?").bind(a).run();
+    await queueShout(E(), null, null, "release", "1.1.3", "**1.1.3 is out!**");
+    const id = (await env.DB.prepare("UPDATE shouts SET sent_at = -5 WHERE kind = 'release' RETURNING id").first()).id;
+    await call("/board/discord/shout", { method: "POST", cookie: m, envOver: E(), form: { id: String(id), do: "again" } });
+    expect(posts().map(x => x.content)).toEqual(["**1.1.3 is out!**"]);
   });
   it("one that a maintainer posts again names nobody who said no meanwhile", async () => {
     const a = await withDiscord("joshua", "D1"), b = await withDiscord("quiet", "D2"), [m] = await signedIn("tarik", { github: "tarikbc", maint: true }), ok = globalThis.fetch.getMockImplementation();

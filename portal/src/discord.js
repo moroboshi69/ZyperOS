@@ -108,7 +108,7 @@ export async function queueShout(env, ctx, personId, kind, ref, text, hold = 0) 
 }
 
 // #general gets one post a day at most with all that people reached, and at a
-// final release one post alone, its thank-you: what waits then is in it
+// final release one post alone, its thank-you: what could be said then is in it
 // (foldShouts), and what comes of it is on each person's bell (src/notify.js).
 // The day's post is a row of its own (kind 'day', its date), written with the
 // marks of those that are in it in one transaction, so none is told twice.
@@ -147,7 +147,7 @@ export async function dailyPost(env, t = now()) {
     // Only with this very post: a second one of the same day leaves them for the next
     db.prepare(`UPDATE shouts SET sent_at = ? WHERE sent_at IS NULL AND id IN (${marks(ids)}) AND EXISTS (SELECT 1 FROM shouts WHERE kind = 'day' AND ref = ? AND text = ? AND sent_at IS NULL)`).bind(t, ...ids, day, text));
   if (writes.length) await db.batch(writes);
-  await deliverShouts(env);
+  await deliverShouts(env, { day });
 }
 // A day's post that did not go is taken apart: what is in it waits again. Those
 // have the post's own time (created_at) as their sent_at. Not one that is on its way
@@ -155,8 +155,13 @@ const undoDay = (db, id) => db.batch([
   db.prepare("UPDATE shouts SET sent_at = NULL WHERE person_id IS NOT NULL AND sent_at = (SELECT created_at FROM shouts WHERE id = ? AND kind = 'day' AND sent_at IS NULL)").bind(id),
   db.prepare("DELETE FROM shouts WHERE id = ? AND kind = 'day' AND sent_at IS NULL").bind(id),
 ]);
-// A final release's post says it for all who wait, also for a day's post that did not go
-export const foldShouts = db => db.prepare("UPDATE shouts SET sent_at = -1 WHERE sent_at IS NULL AND (person_id IS NOT NULL OR kind = 'day')").run();
+// A final release's post says it for all who waited when it was written, also for a day's
+// post that did not go. Not for a line that could not be said yet (on hold, or a young
+// account's), nor for what came after the post: those are in a later day's
+export const foldShouts = (db, version) => db.prepare(`UPDATE shouts SET sent_at = -1 WHERE sent_at IS NULL AND id IN (
+    SELECT s.id FROM shouts r JOIN shouts s ON s.created_at <= r.created_at LEFT JOIN people p ON p.id = s.person_id
+    WHERE r.kind = 'release' AND r.ref = ? AND s.sent_at IS NULL
+      AND (s.kind = 'day' OR (p.seasoned_at <= r.created_at AND COALESCE(s.not_before, 0) <= r.created_at)))`).bind(version).run();
 
 // Send the posts that wait: a release's thank-you and the day's, nobody's own.
 // shouts.sent_at: NULL waits, a time is when it went (a person's: when it went into a day's post), -1 is dropped, and below
@@ -177,14 +182,15 @@ export async function shoutRoute(req, env) {
   const f = await req.formData(), t = now(), again = f.get("do") === "again";
   const s = await env.DB.prepare(`UPDATE shouts SET sent_at = ? WHERE id = ? AND ${CUT} RETURNING kind`).bind(again ? null : t, Number(f.get("id")) || 0, CUT_MS - t).first();
   // A day's post is made again from what is in it (dailyPost): the next day's, when this day has one
-  if (again) await (s && s.kind === "day" ? dailyPost(env, t) : deliverShouts(env, 5));
+  if (again) await (s && s.kind === "day" ? dailyPost(env, t) : deliverShouts(env, { limit: 5 }));
   await countCutShouts(env);
   return done("/board/discord", "saved");
 }
-export async function deliverShouts(env, limit = 20) {
+// day: the day's post that dailyPost has just made. An older one waits for dailyPost
+export async function deliverShouts(env, { limit = 20, day = null } = {}) {
   if (!ready(env) || !env.DISCORD_GENERAL_ID) return;
   const db = env.DB;
-  const rows = (await db.prepare("SELECT id, text FROM shouts WHERE sent_at IS NULL AND person_id IS NULL ORDER BY id LIMIT ?").bind(limit).all()).results;
+  const rows = (await db.prepare("SELECT id, text FROM shouts WHERE sent_at IS NULL AND person_id IS NULL AND (kind != 'day' OR ref = ?) ORDER BY id LIMIT ?").bind(day, limit).all()).results;
   const back = id => db.prepare("UPDATE shouts SET sent_at = NULL WHERE id = ?").bind(id).run();
   for (const s of rows) {
     // Claimed first, so two deliveries at once post it once
@@ -285,7 +291,7 @@ ${cut.map(s => html`<section class="box"><h2>${tr("Is this in #general?")}</h2><
 <form method="post" action="/board/discord/roles"><button class="btn${map ? "" : " pri"}">${map ? tr("Check the roles") : tr("Make the roles")}</button></form></section>
 <section class="box"><h2>${tr("The welcome post")}</h2><p class="small">${tr("Zyper posts it in the channel you name and pins it.")}</p><pre class="welcome">${WELCOME(env.ORIGIN)}</pre>
 <form method="post" action="/board/discord/welcome" class="row2"><label for="ch">${tr("Channel id")}</label><input id="ch" name="channel" inputmode="numeric" pattern="[0-9]{17,20}" required><button class="btn">${tr("Post and pin it")}</button></form></section>
-<p class="small">${tr("{n} shout-outs wait (one a day for each person).", { n: waiting })}</p>` });
+<p class="small">${tr("{n} shout-outs wait (one post a day for all).", { n: waiting })}</p>` });
 }
 export async function makeRolesRoute(req, env) {
   const p = await currentPerson(req, env);

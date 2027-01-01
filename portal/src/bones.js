@@ -73,14 +73,16 @@ export async function rankFor(db, personId) {
 }
 
 // A new rank: the Discord role follows, and rank 4 and up is a shout-out, which says
-// nothing for hold ms. A rank that is lost takes back a shout-out that did not go yet
+// nothing for hold ms. A rank that is lost takes back a shout-out that did not go yet,
+// also out of a day's post that Discord refused (dailyPost makes it again without it)
 export async function checkRank(env, ctx, personId, hold = 0) {
   const p = await env.DB.prepare("SELECT rank_role FROM people WHERE id = ?").bind(personId).first();
   const i = await rankFor(env.DB, personId), name = RANKS[i].name;
   if (!p || p.rank_role === name) return;
   const before = RANKS.findIndex(r => r.name === p.rank_role);
   const lost = RANKS.slice(i + 1).map(r => `${personId}:${r.name}`);
-  if (i < before) await env.DB.prepare(`DELETE FROM shouts WHERE kind = 'rank' AND sent_at IS NULL AND ref IN (${lost.map(() => "?").join(", ")})`).bind(...lost).run();
+  if (i < before) await env.DB.prepare(`DELETE FROM shouts WHERE kind = 'rank' AND ref IN (${lost.map(() => "?").join(", ")})
+    AND (sent_at IS NULL OR sent_at IN (SELECT created_at FROM shouts WHERE kind = 'day' AND sent_at IS NULL))`).bind(...lost).run();
   // Kept last: cut short before that, the next look sees the difference and does it again
   await syncRole(env, ctx, personId, name);
   if (i >= 3 && i > before) await queueShout(env, ctx, personId, "rank", name, `is a **${name}** now!`, hold);

@@ -1175,9 +1175,9 @@
   "one": "1 richiesta con \"{q}\"",
   "other": "{n} richieste con \"{q}\""
  },
- "{n} shout-outs wait (one a day for each person).": {
-  "one": "1 menzione in attesa (una al giorno per persona).",
-  "other": "{n} menzioni in attesa (una al giorno per persona)."
+ "{n} shout-outs wait (one post a day for all).": {
+  "one": "1 menzione in attesa (un post al giorno per tutti).",
+  "other": "{n} menzioni in attesa (un post al giorno per tutti)."
  },
  "{n} testers so far.": {
   "one": "1 tester finora.",

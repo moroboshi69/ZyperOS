@@ -6,7 +6,7 @@ import worker from "../src/index.js";
 import { wipe, person, request, mailbox, signedIn, releaseTicks, ending } from "./helpers.js";
 import { releasePart, releaseNow, PART } from "../src/release.js";
 import { mailUpdates } from "../src/notify.js";
-import { countCutShouts } from "../src/discord.js";
+import { countCutShouts, dailyPost, queueShout } from "../src/discord.js";
 import { line, controlRoomData, ALARM } from "../src/control-room.js";
 import { controlRoomWords, words } from "../src/pages/control-room.js";
 import { dayKey, newIsolate } from "../src/reads.js";
@@ -15,10 +15,10 @@ const MIN = 60000, HOUR = 60 * MIN, SECRET = "hooksecret", RID = "11111111111111
 const run = (sql, ...b) => env.DB.prepare(sql).bind(...b).run();
 const all = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).all()).results;
 const one = (sql, ...b) => env.DB.prepare(sql).bind(...b).first();
-let silent, compares, pulls, dms, asked, box, posts, roles, delivery = 0;
+let silent, compares, pulls, dms, asked, box, posts, mentions, roles, delivery = 0;
 beforeEach(async () => {
   await wipe();
-  silent = new Set(); compares = []; pulls = {}; dms = []; asked = 0; box = mailbox(); posts = []; roles = {};
+  silent = new Set(); compares = []; pulls = {}; dms = []; asked = 0; box = mailbox(); posts = []; mentions = []; roles = {};
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init = {}) => {
     const u = String(url), m = u.match(/\/compare\/(\w+)\.\.\.([^?]+)\?per_page=1&page=2$/);
     asked++;
@@ -27,7 +27,7 @@ beforeEach(async () => {
     const p = u.match(/\/repos\/tarikbc\/ZyperOS\/pulls\/(\d+)$/);
     if (p) return pulls[p[1]] ? Response.json({ number: +p[1], ...pulls[p[1]] }) : new Response("", { status: 404 });
     // Zyper's server: #general, and who has which role
-    if (u.endsWith("/channels/GEN/messages")) { posts.push(JSON.parse(init.body).content); return Response.json({ id: "m" }); }
+    if (u.endsWith("/channels/GEN/messages")) { const b = JSON.parse(init.body); posts.push(b.content); mentions.push(b.allowed_mentions); return Response.json({ id: "m" }); }
     const g = u.match(/\/guilds\/G\/(?:members\/(\d+)(?:\/roles\/(\w+))?|roles\/\w+)$/);
     if (g) {
       if (g[2]) roles[g[1]] = [...(roles[g[1]] || []).filter(x => x !== g[2]), ...(init.method === "PUT" ? [g[2]] : [])];
@@ -164,12 +164,121 @@ describe("what a release posts in #general", () => {
     expect(new Set(who).size).toBe(who.length);
     expect(who.length).toBeGreaterThan(50);
     expect(posts[0].length).toBeLessThanOrEqual(2000);
+    // The page it leads to is there, and says that the version is out
+    const { call } = await import("./helpers.js"), v = await call("/board/v/1.1.3");
+    expect([v.status, (await v.text()).includes("Released. What was planned for 1.1.3, and what came in it.")]).toEqual([200, true]);
     // Nothing is left for the days after it
     for (const day of [2, 3, 4]) await nine(day);
     expect(posts).toHaveLength(1);
     // And one message for each person
     expect(dms).toHaveLength(60);
   }, 120000);
+  // The words that were approved for 1.1.3, whole: a change of one letter is seen here
+  describe("its words", () => {
+    const did = i => String(700000000000000000n + BigInt(i));
+    // n people who helped, the first with the most bones; over: what is different for one of them
+    const helpers = async (n, over = {}) => {
+      const ids = [];
+      for (let i = 0; i < n; i++) {
+        const o = over[i] || {}, p = o.name ? await person(o.name) : await onDiscord("p" + i, did(i));
+        await run("INSERT INTO bones (person_id, amount, kind, ref, status, created_at) VALUES (?, ?, 'answer', 'x', 'ok', 1)", p, 1000 - i);
+        if (o.quiet) await run("UPDATE people SET shoutouts = 0 WHERE id = ?", p);
+        ids.push(p);
+      }
+      return ids;
+    };
+    const post = async () => { await told(rel("v1.1.3")); await releaseTicks(server()); expect(posts).toHaveLength(1); return posts[0]; };
+    const HEAD = "**1.1.3 is out!** https://zyperos.com/board/v/1.1.3\n", END = "\nThe next season starts now.";
+    it("one person", async () => {
+      await helpers(1);
+      expect(await post()).toBe(`${HEAD}Thanks to the person who helped this season. The Gold Ball goes to <@${did(0)}>.${END}`);
+      expect(mentions).toEqual([{ users: [did(0)] }]);
+    });
+    it("several: the top 3 have the Gold Ball, and the others are thanked, each once; one with no Discord is a name in bold", async () => {
+      await helpers(6, { 4: { name: "kai_*" } });
+      expect(await post()).toBe(`${HEAD}Thanks to the 6 people who helped this season. The Gold Ball goes to <@${did(0)}>, <@${did(1)}> and <@${did(2)}>. Thanks also to <@${did(3)}>, **kai\\_\\*** and <@${did(5)}>.${END}`);
+      expect(mentions).toEqual([{ users: [0, 1, 2, 3, 5].map(did) }]);
+    });
+    it("more than one post holds: the list is cut, and says how many more", async () => {
+      await helpers(90);
+      const named = Array.from({ length: 60 }, (_, i) => `<@${did(i + 3)}>`).join(", ");
+      const text = await post();
+      expect(text).toBe(`${HEAD}Thanks to the 90 people who helped this season. The Gold Ball goes to <@${did(0)}>, <@${did(1)}> and <@${did(2)}>. Thanks also to ${named} and 27 more.${END}`);
+      expect(text.length).toBeLessThanOrEqual(2000);
+      expect(mentions[0].users).toHaveLength(63);
+    });
+    it("long names are cut by the length of the post", async () => {
+      await helpers(60, Object.fromEntries(Array.from({ length: 60 }, (_, i) => [i, { name: `${"_".repeat(37)}${100 + i}` }])));
+      const text = await post(), more = Number(text.match(/ and (\d+) more\.\nThe next season starts now\.$/)[1]);
+      expect(text.length).toBeLessThanOrEqual(2000);
+      expect(text.match(/\*\*(?:\\_)+\d+\*\*/g)).toHaveLength(60 - more);
+      expect(mentions).toEqual([{ users: [] }]);
+    });
+    it("who wants no mention is counted and not named, in the top 3 too", async () => {
+      await helpers(5, { 1: { quiet: true }, 4: { quiet: true } });
+      expect(await post()).toBe(`${HEAD}Thanks to the 5 people who helped this season. The Gold Ball goes to <@${did(0)}> and <@${did(2)}>. Thanks also to <@${did(3)}>.${END}`);
+      expect(mentions).toEqual([{ users: [0, 2, 3].map(did) }]);
+    });
+    it("nobody of the top 3 wants a mention", async () => {
+      await helpers(4, { 0: { quiet: true }, 1: { quiet: true }, 2: { quiet: true } });
+      expect(await post()).toBe(`${HEAD}Thanks to the 4 people who helped this season. Thanks to <@${did(3)}>.${END}`);
+    });
+  });
+  it("what may not be said yet is not in it, and has its line in a later day's post: a rank on hold, and a young account's", async () => {
+    const a = await onDiscord("held", RID), y = await onDiscord("young", "333333333333333333"), DAY = 24 * HOUR, t = Date.now();
+    await run("INSERT INTO bones (person_id, amount, kind, ref, status, created_at) VALUES (?, 30, 'answer', 'x', 'ok', 1)", a);
+    await run("UPDATE people SET seasoned_at = ? WHERE id = ?", t + 2 * DAY, y);
+    await queueShout(server(), null, a, "rank", "Tracker", "is a **Tracker** now!", 7 * DAY);
+    await queueShout(server(), null, a, "toy", "duck", "found a secret toy!");
+    await queueShout(server(), null, y, "toy", "tag", "got the **Collar Tag**!");
+    await told(rel("v1.1.3")); await releaseTicks(server());
+    expect(posts).toHaveLength(1);
+    await dailyPost(server(), t + DAY); expect(posts).toHaveLength(1);
+    await dailyPost(server(), t + 3 * DAY); await dailyPost(server(), t + 8 * DAY); await dailyPost(server(), t + 9 * DAY);
+    expect(posts.slice(1)).toEqual(["<@333333333333333333> got the **Collar Tag**!", `<@${RID}> is a **Tracker** now!`]);
+  });
+  // What the live Board holds when this code comes to it: lines that waited for a day of their own
+  it("lines that wait from before the day's post: no tick but the 09:00 UTC one says them, in one post, and a release before it in none", async () => {
+    const wait = async () => {
+      const a = await onDiscord("busy", RID), y = await onDiscord("young", "333333333333333333"), [, m] = await signedIn("tarik", { github: "tarikbc", maint: true });
+      await run("UPDATE people SET seasoned_at = 9e15 WHERE id = ?", y);
+      for (let i = 0; i < 60; i++) await run("INSERT INTO shouts (person_id, kind, ref, text, created_at) VALUES (?, 'shipped', ?, ?, 1)", a, `${a}:req:${i}`, `'s idea **Idea ${i}** shipped in 1.1.2! 40 bones and the Frisbee.`);
+      await run("INSERT INTO shouts (person_id, kind, ref, text, created_at, not_before) VALUES (?, 'rank', ?, 'is a **Tracker** now!', 1, 9e15)", a, `${a}:Tracker`);
+      for (const p of [y, m]) await run("INSERT INTO shouts (person_id, kind, ref, text, created_at) VALUES (?, 'toy', ?, 'got the **Collar Tag**!', 1)", p, `${p}:tag`);
+      return a;
+    };
+    const tick = (day, h, min) => worker.scheduled({ scheduledTime: Date.UTC(2027, 0, day, h, min) }, server(), { waitUntil() {} });
+    await wait();
+    await tick(2, 8, 45); await tick(2, 9, 15); await tick(2, 15, 0);
+    expect(posts).toEqual([]);
+    vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2027, 0, 3, 9, 0)); await nine(3);
+    expect(posts).toHaveLength(1);
+    const lines = posts[0].split("\n");
+    expect([lines[0], lines[1], posts[0].length <= 1800]).toEqual(["**News from the Pack**", `- <@${RID}>'s idea **Idea 0** shipped in 1.1.2! 40 bones and the Frisbee.`, true]);
+    expect(mentions).toEqual([{ users: [RID] }]);
+    vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2027, 0, 4, 9, 0)); await nine(4);
+    expect(posts).toHaveLength(2);
+    expect(posts[1].split("\n")[1]).toContain(`**Idea ${lines.length - 1}**`);
+    await wipe(); posts = [];
+    const a = await wait();
+    await run("INSERT INTO bones (person_id, amount, kind, ref, status, created_at) VALUES (?, 30, 'answer', 'x', 'ok', 1)", a);
+    await told(rel("v1.1.3")); await releaseTicks(server()); await nine(5);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatch(/^\*\*1\.1\.3 is out!\*\*/);
+  });
+  it("told again after its end, for an item that was left: no second post, and the news since the release keep their day", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const p = await onDiscord("rep", RID), id = await fixed([], { person_id: p });
+    await run("INSERT INTO bones (person_id, amount, kind, ref, status, created_at) VALUES (?, 30, 'answer', 'x', 'ok', 1)", p);
+    silent.add((await one("SELECT merge_sha AS s FROM prs WHERE request_id = ?", id)).s);
+    await told(rel("v1.1.3")); await releaseTicks(server());
+    expect([(await work("1.1.3")).stuck, posts.length]).toEqual([[id], 1]);
+    await queueShout(server(), null, p, "toy", "duck", "found a secret toy!");
+    silent.clear(); await told(rel("v1.1.3")); await releaseTicks(server());
+    expect([await status(id), posts.length]).toEqual(["released", 1]);
+    await nine(2);
+    expect(posts.slice(1)).toEqual([`<@${RID}> found a secret toy!`]);
+  });
   it("the day's post waits while a release's items move", async () => {
     const p = await onDiscord("rep", RID);
     for (let i = 0; i < 20; i++) await fixed([], { sha: "w" + i });
