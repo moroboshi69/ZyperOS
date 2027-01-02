@@ -404,14 +404,19 @@ common px2
 # WIFI_SETTLE seconds, going down, which crashlog reads after a reset
 # (check-crashlog); a radio of the handheld's own says none of them
 : > "$T/kmsg"
-said_kmsg() { sed 's/ for .*//' "$T/kmsg" | tr '\n' ','; }
+# with the battery's own two lines beside them, before the first and after the
+# second, so that crashlog still finds the first as the last of its kind
+said_kmsg() { grep '^wifi: ' "$T/kmsg" | sed 's/ for .*//' | tr '\n' ','; }
+mkdir -p "$T/battery"
+echo 3862400 > "$T/battery/voltage_avg"
+echo -412000 > "$T/battery/current_avg"
 mkdir -p "$T/usb.dev/usb1/1-1/1-1:1.0"
 rm -rf "$T/net/wlan0/device"
 ln -s "$T/usb.dev/usb1/1-1/1-1:1.0" "$T/net/wlan0/device"
 # Stopped long before its time first, however slowly this computer comes to
 # the stop: what would say "up" runs after the start and is gone after the
 # stop, so it can never say it
-export WIFI_KMSG="$T/kmsg" WIFI_SETTLE=60
+export WIFI_KMSG="$T/kmsg" WIFI_SETTLE=60 WIFI_BATTERY="$T/battery"
 svc start
 settle=$(cat "$T/run/wifi-settle.pid" 2> /dev/null)
 settling() { [ -n "$settle" ] && kill -0 "$settle" 2> /dev/null; }
@@ -419,6 +424,10 @@ not_settling() { ! settling; }
 settling && was=yes || was=no
 [ "$(said_kmsg)" = "wifi: a USB adapter comes up," ] && ok "a USB adapter: said as it comes up" ||
 	bad "a USB adapter coming up said '$(said_kmsg)'"
+[ "$(head -n 1 "$T/kmsg")" = "battery: 3862 mV, -412 mA as a USB adapter's Wi-Fi comes up" ] &&
+	[ "$(tail -n 1 "$T/kmsg")" = "wifi: a USB adapter comes up" ] &&
+	ok "the battery before it: its voltage and current, a line ahead" ||
+	bad "the battery before a USB adapter: '$(cat "$T/kmsg")'"
 svc stop
 until_ok not_settling
 [ $was = yes ] && not_settling &&
@@ -427,12 +436,32 @@ until_ok not_settling
 	bad "a USB adapter stopped before its time said '$(said_kmsg)' (its time running after the start: $was; after the stop: $(settling && echo yes || echo no))"
 settling && kill "$settle"
 : > "$T/kmsg"
+WIFI_SETTLE=3
+svc start
+# The radio pulls it down, and it comes back: the worst of it is said
+echo 3373000 > "$T/battery/voltage_avg"
+echo -941000 > "$T/battery/current_avg"
+sleep 1.5
+echo 3790000 > "$T/battery/voltage_avg"
+echo -520000 > "$T/battery/current_avg"
+until_ok grep -q '^wifi: a USB adapter up for ' "$T/kmsg"
+until_ok grep -q '^battery: .* in its first ' "$T/kmsg"
+[ "$(said_kmsg)" = "wifi: a USB adapter comes up,wifi: a USB adapter up," ] && [ ! -e "$T/run/wifi-settle.pid" ] &&
+	ok "a USB adapter up for its time: said" || bad "a USB adapter that stayed up said '$(said_kmsg)'"
+[ "$(tail -n 1 "$T/kmsg")" = "battery: 3373 mV and -941 mA at the lowest in its first 3 s" ] &&
+	ok "the battery over that time: the lowest voltage and the most out of it" ||
+	bad "the battery over a USB adapter's first seconds: '$(tail -n 1 "$T/kmsg")'"
+svc stop
+# No gauge, no line, and the rest as it was
+mv "$T/battery" "$T/battery.off"
+: > "$T/kmsg"
 WIFI_SETTLE=1
 svc start
 until_ok grep -q '^wifi: a USB adapter up for ' "$T/kmsg"
-[ "$(said_kmsg)" = "wifi: a USB adapter comes up,wifi: a USB adapter up," ] && [ ! -e "$T/run/wifi-settle.pid" ] &&
-	ok "a USB adapter up for its time: said" || bad "a USB adapter that stayed up said '$(said_kmsg)'"
+[ "$(said_kmsg)" = "wifi: a USB adapter comes up,wifi: a USB adapter up," ] && ! grep -q '^battery: ' "$T/kmsg" &&
+	ok "no gauge: no word of a battery" || bad "no gauge: '$(cat "$T/kmsg")'"
 svc stop
+mv "$T/battery.off" "$T/battery"
 rm -f "$T/net/wlan0/device"
 mkdir -p "$T/usb.dev/mmc_host/mmc1/mmc1:0001"
 ln -s "$T/usb.dev/mmc_host/mmc1/mmc1:0001" "$T/net/wlan0/device"

@@ -66,6 +66,7 @@ its device tree, U-Boot, start scripts and input daemon), read as data.
 | Rumble | PH3 (GPIO 227), the Brick's | `runtrimui.sh` |
 | Speakers | Two, amplifier on PH6, as the Brick's | its tree |
 | LEDs | 23 on the Brick's controller | its tree, `init_leds.sh` |
+| Side light | By the power switch, red while it charges. Not on the LED controller: most likely on the AXP2202's own charge pin (CHGLED), which its charger drives by itself, low while it charges and let go once it is done. Both trees leave the pin to the charger (`pmu_chgled_func` and `pmu_chgled_type` 0), so no program here sets it. Which wire goes to the light is not seen on a board yet | both trees, the kernel's `axp2202_charger.c`, the AXP717's datasheet (the same register, 0x70) |
 | Battery | 5000 mAh on its box; its tree keeps the Brick's 3000 | box, tree |
 | Wi-Fi, Bluetooth | XR829, its firmware byte for byte the Brick's | its root file system |
 | USB | The bottom USB-C for charging and the computer, and a USB host as the Brick's (the same OTG port, ehci0 and ohci0 on the AXP2202's drivevbus, its Type-C logic on); the back one, a host only (ehci1 and ohci1, its 5 V switched by PL08), and video out are not used yet | its tree, `usb_host.sh` |

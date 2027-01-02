@@ -233,6 +233,10 @@ int main(int argc, char **argv)
 		free(all);
 		remove(tmp);
 		ck(tapewords_load("") && !tapewords_on(), argv[a], "and none is English");
+		/* A word as each is done: on a slow computer the whole list takes
+		 * minutes, and tools/check-run.py takes two with none for a hang */
+		printf("  %s: read and drawn\n", argv[a]);
+		fflush(stdout);
 	}
 	tape_free();
 	printf("tapewords_test: %d passed, %d failed\n", g_pass, g_fail);
