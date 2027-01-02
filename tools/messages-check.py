@@ -86,9 +86,9 @@ for name, counts in sites.items():
     actual = tuple(len(re.findall(r'\b' + call + r'\(', body))
                    for call in ("timed_message", "result_message"))
     assert actual == counts, (name, actual, counts)
-# Both port refusals (saving the queue and releasing audio) and the app
-# handoff must still reach the shared message, with their own request.
-for name, request, count in (("launch_port_core", "PORT_REQUEST", 2), ("launch_app", "APP_REQUEST", 1)):
+# Both refusals of a port and of an app (saving the queue and releasing audio)
+# must still reach the shared message, with their own request.
+for name, request, count in (("launch_port_core", "PORT_REQUEST", 2), ("launch_app", "APP_REQUEST", 2)):
     body = function(name)
     calls = re.findall(r'\boutput_refused\(\s*a,\s*(\w+),', body)
     assert calls == [request] * count, (name, calls, request, count)
