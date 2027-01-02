@@ -6,14 +6,19 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Native broker. Takes ownership of an already connected socket. Compare
- * the TLS channel code on both screens before exchanging any game data.
+/* Native broker. Takes ownership of an already connected socket. With
+ * `confirm` the TLS channel code is compared on both screens before any game
+ * data, for a connection that somebody else carries. With NULL the two are on
+ * one network or one cable: TLS hides what they say from the rest of it, and
+ * one that says nothing for 5 s is not waited for, until peer_setup.
  * Keep the launcher's pipe open until the end of the session. */
 bool peer_pair(bool host, int fd, bool (*confirm)(unsigned code));
+/* Both know who the other one is: what follows has the time of a large game
+ * and of a slow card. */
+void peer_setup(void);
 /* Wait for local input or a remote cancellation during a question.
  * The deadline is in milliseconds on CLOCK_MONOTONIC. */
-bool peer_wait_answer(bool pairing, int64_t end);
-bool peer_wait_lobby(int64_t end);
+bool peer_wait_answer(int64_t end);
 int peer_attach(int listener);
 bool peer_relay(int local);
 

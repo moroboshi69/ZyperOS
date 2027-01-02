@@ -2909,8 +2909,8 @@ MULTIPLAYER_STEPS = ("wifi number hotspot hotspot-wait hotcode cable cable-wait 
 for _kind in ("hub hub-n64 hub-n64phone hub-n64pad hub-gb hub-gba hub-gbpad hub-gblink hub-phone hub-turns hub-dsphone hub-md "
               "host join wifi usb guest internet webway "
               "webcable scan manual pinless iphone full nearby invite hot "
-              "lobby webready websend pair send take fresh "
-              "restart restart-phone restart-pad waiting cable paused paused-pair held looking transfer ready lost closed content "
+              "lobby webready websend fresh restart-phone restart-pad "
+              "waiting cable rooms joined transfer ready paused paused-pair held looking lost closed content "
               "playing-turns playing-pad playing-nopad n64-playing n64-returns "
               "core sync no-usb busy unavailable server internet-pair no-link").split() + \
              [_s + _k for _s in ("ds-", "n64-") for _k in MULTIPLAYER_STEPS]:

@@ -3,8 +3,9 @@
 """A match between two launchers in desk mode, each with its own resident
 Diatom, card and broker, over loopback. No display, no LAN, no game's file.
 
-From A to the match's first frame the panel shows the page that says Starting
-and then the game: never the home, on both sides, started from the shelf and
+The host opens its page, the guest picks it by its name, and no other press is
+made on either one. Then the panel shows the page that says Starting and the
+game: never the home, on both sides, started from the shelf and
 over a running game. Then MENU on one and what the other one shows, the level
 keys on both, Resume and Quit; and a solo game's save and auto state, byte for
 byte, after a match that closed it.
@@ -177,7 +178,6 @@ class Handheld:
                 p.kill()
 
 
-QUESTIONS = ('Start a temporary match?', 'Do both codes match?', 'Share this game?', 'Play a temporary copy?')
 PAGE = 'Multiplayer|Starting...'
 
 
@@ -206,17 +206,15 @@ def open_page(h, host, over):
     h.tap('a')
 
 
-def answer(h):
-    """A on each question until the game is there; what the panel showed after the last one"""
-    def step():
-        s = h.state()
-        if s['game']:
-            return True
-        if s['takes'] and (s['focus'] in QUESTIONS or s['screen'] == 'Nearby Games' and s['cursor'] == 0):
-            h.tap('a')
-            h.wait(lambda: h.state()['game'] or h.state()['focus'] != s['focus'], f'answer to {s["focus"]}')
-        return False
-    h.wait(step, 'the match')
+def meet(host, guest):
+    """The guest picks the host by its name, and that is the last press on either side"""
+    guest.at('Nearby Games', 'Choose the handheld to join')
+    host.at('Multiplayer', 'Waiting for the other handheld')
+    guest.shot('list')
+    host.shot('waits')
+    guest.tap('a')
+    for h in (host, guest):
+        h.wait(lambda: h.state()['game'], 'the match')
 
 
 def saves(h):
@@ -298,9 +296,7 @@ def one_match(tmp, devices, host_over, guest_over, end):
             (guest.card / 'Roms/NES/Duel.nes').unlink()     # copied for the match, and only for it
         open_page(host, True, host_over)
         open_page(guest, False, guest_over)
-        with ThreadPoolExecutor(2) as pool:
-            for job in [pool.submit(answer, h) for h in hs]:
-                job.result()
+        meet(host, guest)
         for h, over in ((host, host_over), (guest, guest_over)):
             h.runs()
             started(h, over)

@@ -1,11 +1,13 @@
 CHECKS += check-zypernet
 #@ skips: mac linux
-#| ZyperNet multiplayer on NES, SNES, Nintendo 64, GB, GBC, GBA and Nintendo DS. Two launchers and their brokers pair over loopback.
-#| Nearby selection and private relay tests cover room membership. DS checks cover cartridge streaming and radio packets.
+#| ZyperNet multiplayer on NES, SNES, Nintendo 64, GB, GBC, GBA and Nintendo DS. Two launchers and their brokers meet over loopback.
+#| The guest picks the host by its name and nothing is asked after it: one that says nothing, one that speaks another
+#| protocol and another version take no seat. Through a private relay both players compare a code.
+#| DS checks cover cartridge streaming and radio packets.
 #| A browser as the guest is `check-zypernet-web`'s and `check-zypernet-stream`'s.
-#| Tests cover matching and missing games, confirmation on both devices, cancellation and private session cleanup.
+#| Tests cover matching and missing games, a copy cut in its middle, cancellation and private session cleanup.
 #| A simulated resident checks the phone, USB controller and Take Turns paths.
-#| The tests check session setup, ROM transfer consent, checksums, controller ports,
+#| The tests check session setup, ROM transfers, checksums, controller ports,
 #| late inputs, lost connections, state differences and video pacing for each guest.
 #| The Link Cable's two ends (`tools/zypernet/cable-check.py`) meet through the program and the launcher's own
 #| code, whoever comes first. A stranger, a silent device, a second host and another version take no seat, and

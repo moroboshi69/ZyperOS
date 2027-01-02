@@ -52,7 +52,7 @@ link_met linkway_poll(char *name, unsigned namen, char *game, unsigned gamen)
 
 	if (!g.begun) return LINK_UNMET;
 	mp_poll(&g.s);
-	if (g.s.stage == MP_ERROR) return g.s.error == MP_INCOMPATIBLE ? LINK_OTHER_VERSION : LINK_UNMET;
+	if (g.s.stage == MP_ERROR) return g.s.error == MP_VERSION ? LINK_OTHER_VERSION : LINK_UNMET;
 	if (g.s.stage != MP_READY) return LINK_MEETING;
 	if (getsockname(g.s.link, (struct sockaddr *)&own, &a) || getpeername(g.s.link, (struct sockaddr *)&other, &b) ||
 	    own.sin_family != AF_INET) return LINK_UNMET;

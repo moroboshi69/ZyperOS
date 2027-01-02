@@ -31,17 +31,22 @@
  * joined, its own hotspot, or the USB cable. The numbers are in that code. */
 typedef enum { ZN_WAY_NETWORK, ZN_WAY_HOTSPOT, ZN_WAY_CABLE, ZN_WAY_NONE } zn_way;
 
-/* The launcher answers each confirmation separately. A browser in the game
- * that runs is in MP_WAIT until the page is served, in MP_SCAN until it comes
- * and in MP_LOBBY while it plays. MP_IDLE: no session. */
+/* Two handhelds: MP_WAIT, MP_ROOMS on a guest that has hosts to pick from,
+ * MP_CHECK once the other one is in, MP_TRANSFER while the game is copied and
+ * MP_READY. Nothing is asked on the way, but MP_PAIR through a relay. A
+ * browser's DS: MP_SCAN until the phone comes, MP_SEND and MP_LOBBY, which the
+ * host answers. A browser in the game that runs is in MP_WAIT until the page is
+ * served, in MP_SCAN until it comes and in MP_LOBBY while it plays. MP_IDLE: no
+ * session. */
 typedef enum {
-	MP_WAIT, MP_SCAN, MP_ROOMS, MP_PAIR, MP_CHECK, MP_SEND, MP_TAKE, MP_TRANSFER, MP_LOBBY, MP_START, MP_READY, MP_ERROR, MP_IDLE
+	MP_WAIT, MP_SCAN, MP_ROOMS, MP_PAIR, MP_CHECK, MP_SEND, MP_TRANSFER, MP_LOBBY, MP_START, MP_READY, MP_ERROR, MP_IDLE
 } mp_stage;
-typedef enum { MP_FAILED, MP_NETWORK, MP_CONTENT, MP_DECLINED, MP_INCOMPATIBLE } mp_error;
+typedef enum { MP_FAILED, MP_NETWORK, MP_CONTENT, MP_DECLINED, MP_INCOMPATIBLE, MP_VERSION } mp_error;
 typedef struct {
 	const char *relay, *invite; /* invite goes through the launcher socket only */
 	bool nearby;
 	const char *label; /* host's display title for discovery or a paired browser */
+	const char *name;  /* what the other handheld calls this one */
 	const char *web, *lang; /* a browser as the DS guest: its page's folder and language */
 	zn_way way;             /* a door on the network alone (door.h) */
 } mp_route;
@@ -73,7 +78,8 @@ typedef struct {
 	                     * caller's from there (-1 once taken), the other
 	                     * handheld's name in `other` and its game in `title` */
 	int link;
-	char other[32];
+	char other[32];     /* the other handheld's name, once it is in */
+	bool version;       /* one with another version of ZyperNet is near */
 	char door[DOOR_LINE];  /* streamed, on the network: the door, for the next start */
 	char ip[16], url[112], pin[5]; /* never put these in logs or a discovery packet */
 	/* The same guest's way in through zyperos.com/play, empty without one,
@@ -85,16 +91,16 @@ typedef struct {
 	bool there, asked;
 	char again[16];   /* the phone that is to join our hotspot again, for the page to take and empty */
 	unsigned port;
-	bool skip, counting;
+	bool counting;
 	uint32_t since;
 	unsigned count, selected;
-	/* Nearby labels are unverified display hints. Never use them for a path. */
-	struct { const mp_profile *profile; char number[5], title[64]; uint8_t id; } rooms[4];
+	/* The hosts' own words, for the screen alone. Never use them for a path. */
+	struct { const mp_profile *profile; char name[24], title[64]; uint8_t id; } rooms[4];
 	mp_stage stage;
 	mp_error error;
 	const mp_profile *profile;
 	char dir[96], code[10], title[256], input[512];
-	unsigned bytes;
+	unsigned bytes, copied;   /* of the game that is copied */
 	size_t used;
 } mp_session;
 

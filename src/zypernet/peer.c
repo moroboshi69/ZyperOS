@@ -1,8 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* One TLS 1.3 connection. The lab pins certificates. The native broker
- * pairs by comparing the TLS channel binding on both handhelds. */
+/* One TLS 1.3 connection. The lab pins certificates. Two handhelds that meet
+ * through a relay compare the TLS channel binding. On one network or one cable
+ * the first ZyperOS handheld that joins is in, and TLS hides the match from
+ * the others there. */
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE /* TCP_KEEPALIVE and its like, for the tests */
 #endif
 #include "peer.h"
 #include "radio.h"
@@ -26,7 +31,12 @@
 #include <openssl/pem.h>
 #include <openssl/ssl.h>
 
-enum { SETUP_MS = 120000, CONNECT_MS = 10000, PLAY_MS = 5000 };
+enum { SETUP_MS = 120000, CONNECT_MS = 10000, HELLO_MS = 5000, PLAY_MS = 5000 };
+/* The radio's pulse, and how long one that says nothing is taken to be there */
+#ifndef ZN_RADIO_PULSE_MS
+#define ZN_RADIO_PULSE_MS 5000
+#endif
+enum { ALONE_MS = 3 * ZN_RADIO_PULSE_MS };
 static int sock = -1, timeout_ms;
 static SSL *tls;
 static bool native;
@@ -121,13 +131,13 @@ static SSL_CTX *context(void)
 	return ctx;
 }
 
-static bool handshake(SSL_CTX *ctx, bool host)
+static bool handshake(SSL_CTX *ctx, bool host, int ms)
 {
 	tls = SSL_new(ctx);
 	if (!tls || !SSL_set_fd(tls, sock)) return false;
 	if (host) SSL_set_accept_state(tls);
 	else SSL_set_connect_state(tls);
-	int64_t end = now_ms() + CONNECT_MS;
+	int64_t end = now_ms() + ms;
 	for (;;) {
 		ERR_clear_error();
 		int r = SSL_do_handshake(tls);
@@ -153,7 +163,7 @@ bool peer_open(bool host, const char *ip, unsigned port, const char *cert,
 	    !SSL_CTX_check_private_key(ctx) ||
 	    !X509_STORE_add_cert(SSL_CTX_get_cert_store(ctx), pin) ||
 	    !X509_VERIFY_PARAM_set_flags(SSL_CTX_get0_param(ctx), X509_V_FLAG_PARTIAL_CHAIN)) goto done;
-	if (!connect_peer(host, ip, port) || !handshake(ctx, host)) goto done;
+	if (!connect_peer(host, ip, port) || !handshake(ctx, host, CONNECT_MS)) goto done;
 	X509 *other = SSL_get0_peer_certificate(tls);
 	ok = other && SSL_get_verify_result(tls) == X509_V_OK && X509_cmp(other, pin) == 0;
 	if (ok) timeout_ms = SETUP_MS;
@@ -244,8 +254,8 @@ void peer_close(void)
 }
 
 /* A fresh server key in process memory. No trust store or working wall
- * clock on either handheld is required. Identity comes from comparing the
- * established channel below, not from a claim in the certificate. */
+ * clock on either handheld is required. Nothing is taken from a claim in the
+ * certificate. */
 static bool identity(SSL_CTX *ctx)
 {
 	EVP_PKEY *key = EVP_PKEY_Q_keygen(NULL, NULL, "EC", "prime256v1");
@@ -267,23 +277,43 @@ static bool identity(SSL_CTX *ctx)
 	return ok;
 }
 
+/* The connection between two handhelds: each message gone at once, no more on
+ * its way than a page's bar can be ahead by, and a handheld that went with no
+ * word found out, as the radio's three missed pulses do. */
+static bool as_peer(int fd)
+{
+	const int one = 1, sent = 262144, seconds = ALONE_MS / 3000, times = 2;
+#ifdef __linux__
+	const int idle = TCP_KEEPIDLE;
+	const unsigned alone = ALONE_MS;
+	if (setsockopt(fd, IPPROTO_TCP, TCP_USER_TIMEOUT, &alone, sizeof alone)) return false;
+#else
+	const int idle = TCP_KEEPALIVE;
+#endif
+	return !setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one) &&
+	       !setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sent, sizeof sent) &&
+	       !setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof one) &&
+	       !setsockopt(fd, IPPROTO_TCP, idle, &seconds, sizeof seconds) &&
+	       !setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &seconds, sizeof seconds) &&
+	       !setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &times, sizeof times);
+}
+
 bool peer_pair(bool host, int fd, bool (*confirm)(unsigned))
 {
 	static const char label[] = "EXPORTER-Channel-Binding"; /* RFC 9266 */
 	uint8_t binding[32], accept, other;
-	int one = 1;
 	bool ok = false;
-	if (tls || !confirm) { close(fd); return false; }
+	if (tls) { close(fd); return false; }
 	sock = fd;
 	native = true;
 	SSL_CTX *ctx = context();
-	if (!ctx || signal(SIGPIPE, SIG_IGN) == SIG_ERR || !setup_fd(sock) ||
-	    setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one) ||
-	    (host && !identity(ctx)) || !handshake(ctx, host) ||
-	    (!host && !SSL_get0_peer_certificate(tls)) ||
-	    SSL_export_keying_material(tls, binding, sizeof binding, label, sizeof label - 1, NULL, 0, 1) != 1)
+	if (!ctx || signal(SIGPIPE, SIG_IGN) == SIG_ERR || !setup_fd(sock) || !as_peer(sock) ||
+	    (host && !identity(ctx)) || !handshake(ctx, host, confirm ? CONNECT_MS : HELLO_MS) ||
+	    (!host && !SSL_get0_peer_certificate(tls))) goto done;
+	timeout_ms = confirm ? SETUP_MS : HELLO_MS;
+	if (!confirm) { ok = true; goto done; }
+	if (SSL_export_keying_material(tls, binding, sizeof binding, label, sizeof label - 1, NULL, 0, 1) != 1)
 		goto done;
-	timeout_ms = SETUP_MS;
 	/* The number is display-only. Each side sends a yes or no on this
 	 * channel. Never accept a number supplied by the other endpoint. */
 	uint64_t code = 0;
@@ -295,6 +325,8 @@ done:
 	if (!ok) peer_close();
 	return ok;
 }
+
+void peer_setup(void) { timeout_ms = SETUP_MS; }
 
 enum receive_result { FAILED, CLOSED, WAIT, DATA };
 
@@ -315,7 +347,8 @@ static enum receive_result receive(void *buf, size_t len, size_t *n, int64_t end
 	return FAILED;
 }
 
-static bool wait_local(int local, bool allow_early_yes, bool lobby, int64_t end)
+/* The local one, `local`, is there to read. Else false: it is the end. */
+static bool wait_local(int local, int64_t end)
 {
 	if (!native || !tls) return false;
 	for (;;) {
@@ -326,11 +359,8 @@ static bool wait_local(int local, bool allow_early_yes, bool lobby, int64_t end)
 		 * watch for a close. No game data may precede local approval. */
 		enum receive_result result = receive(&answer, 1, &n, end);
 		if (result == DATA) {
-			if (!allow_early_yes || have || answer != 1) break;
+			if (have || answer != 1) break;
 			ahead[have++] = answer;
-			/* The other device skipped the verified lobby. The launcher
-			 * still owns the local transition, including any pending B. */
-			if (lobby) puts("SKIP");
 			continue;
 		}
 		if (result != WAIT) break;
@@ -349,25 +379,14 @@ static bool wait_local(int local, bool allow_early_yes, bool lobby, int64_t end)
 	return false;
 }
 
-/* One local Diatom stream, no second network listener or protocol parser.
- * Each write is bounded. Missing inputs and frame deadlines are Diatom's;
- * a paused menu can be quiet. A lost launcher closes stdin. */
-bool peer_wait_answer(bool pairing, int64_t end)
-{
-	return wait_local(STDIN_FILENO, pairing, false, end);
-}
-
-bool peer_wait_lobby(int64_t end)
-{
-	return wait_local(STDIN_FILENO, true, true, end);
-}
+bool peer_wait_answer(int64_t end) { return wait_local(STDIN_FILENO, end); }
 
 /* Listen for an authenticated close while Diatom starts. Do not start the
  * play clock or heartbeat until both local processes have connected.
  * No attach bytes ever reach either core. */
 int peer_attach(int listener)
 {
-	if (!wait_local(listener, true, false, now_ms() + SETUP_MS)) return -1;
+	if (!wait_local(listener, now_ms() + SETUP_MS)) return -1;
 	int local = accept(listener, NULL, NULL);
 	uint8_t attached = 1, other;
 	if (local >= 0 && peer_send(&attached, 1) && peer_recv(&other, 1) && other == attached) return local;
@@ -375,6 +394,9 @@ int peer_attach(int listener)
 	return -1;
 }
 
+/* One local Diatom stream, no second network listener or protocol parser.
+ * Each write is bounded. Missing inputs and frame deadlines are Diatom's;
+ * a paused menu can be quiet. A lost launcher closes stdin. */
 bool peer_relay(int local)
 {
 	unsigned char buf[8192];
@@ -413,10 +435,6 @@ bool peer_relay(int local)
  * peer. An encrypted zero length keeps an idle relay open and never goes
  * to the core. Three missed intervals end the match, including when a
  * network went away without sending FIN. */
-#ifndef ZN_RADIO_PULSE_MS
-#define ZN_RADIO_PULSE_MS 5000
-#endif
-
 typedef struct {
 	uint8_t *bytes;
 	size_t at, end;
