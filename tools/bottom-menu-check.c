@@ -143,6 +143,18 @@ int ui_text(SDL_Renderer *r, TTF_Font *f, const char *t, int x, int y, int align
 	return w;
 }
 
+/* The row's picture and the buttons' line, which no row here has */
+int page_hint_width(const char *key, const char *label, bool focus)
+{
+	(void)key; (void)label; (void)focus;
+	return 0;
+}
+
+void page_hint(SDL_Renderer *r, const char *key, const char *label, int x, int cy, bool focus, bool favorite)
+{
+	(void)r; (void)key; (void)label; (void)x; (void)cy; (void)focus; (void)favorite;
+}
+
 static void check(int ok, const char *what, int lines, int rows)
 {
 	if (ok) return;

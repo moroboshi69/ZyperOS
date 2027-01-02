@@ -115,6 +115,11 @@
 #define DS_BOTTOM_FILL_IN       26
 #define DS_BOTTOM_FOOT          18
 #define DS_BOTTOM_ROWS          6
+/* ...and a page's own menu, all of whose rows are in sight, its buttons on a
+ * line under them; and a row with a picture in it */
+#define DS_BOTTOM_ROW_CLOSE     52
+#define DS_BOTTOM_KEYS          52
+#define DS_BOTTOM_ROW_PIC       116
 #define DS_BOTTOM_MORE_UP       1
 #define DS_BOTTOM_MORE_DOWN     3
 #define DS_BOTTOM_VALUE_GAP     24

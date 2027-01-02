@@ -568,7 +568,7 @@ int bottom_menu_run(app *a, bottom_run *b, bool rise)
 	if (b->rows) b->rows(b);
 	if (b->m.nrows < 1) return BOTTOM_CLOSED;
 	if (b->m.sel < 0 || b->m.sel >= b->m.nrows) b->m.sel = 0;
-	b->m.first = ds_bottom_menu_first(b->m.first, b->m.sel, b->m.nrows);
+	b->m.first = ds_bottom_menu_top(&b->m);
 	b->m.at = 0;
 	if (shot_path) {
 		/* A shot: at rest over its page, once */
@@ -613,7 +613,18 @@ int bottom_menu_run(app *a, bottom_run *b, bool rise)
 		}
 		if (in_repeat(&a->in, IN_UP))   b->m.sel = list_step_heard(a, IN_UP, b->m.nrows, b->m.sel);
 		if (in_repeat(&a->in, IN_DOWN)) b->m.sel = list_step_heard(a, IN_DOWN, b->m.nrows, b->m.sel);
-		b->m.first = ds_bottom_menu_first(b->m.first, b->m.sel, b->m.nrows);
+		b->m.first = ds_bottom_menu_top(&b->m);
+		if (b->y && a->in.pressed[IN_Y]) {
+			int out = BOTTOM_CLOSED;
+
+			if (!b->y(b, a, &out)) {
+				uisound_play(DS_SOUND_DENY);
+			} else {
+				if (out == BOTTOM_GONE || gen != g_mp4_gen || sheet_mp4_asks() != SHEET_ASKS_NOTHING) { picked = out; break; }
+				dirty = true;
+				continue;
+			}
+		}
 		d = a->in.pressed[IN_RIGHT] ? 1 : a->in.pressed[IN_LEFT] ? -1 : 0;
 		if (d && !b->m.row[b->m.sel].dead && b->turn && b->turn(b, b->m.sel, d)) uisound_play(DS_SOUND_MOVE);
 		if (b->take) { b->take = false; picked = b->m.sel; break; }

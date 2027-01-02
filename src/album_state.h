@@ -10,7 +10,9 @@
 #include "album_read.h"
 #include "albumgrid.h"
 #include "albumkeys.h"
+#include "albumhelp.h"
 #include "app.h"
+#include "ds/bottom_menu.h"
 #include "ds/glyph.h"
 
 #include <SDL.h>
@@ -94,7 +96,6 @@ typedef struct album_state {
 	float zoom_s, zoom_x, zoom_y;
 	unsigned zoom_at;
 	abk_keys keys;                /* the shortcuts */
-	bool show_asked;              /* Play Slideshow, picked in the menu */
 	bool game_asked;              /* Show All from This Game, picked in the viewer: the page opens it */
 	/* Select Several (album_screen.c): the card's pictures have their own mark
 	 * (alb_item.pick), the server's are marked here by their place */
@@ -172,6 +173,15 @@ void album_tile_draw(album_state *st, int i, const SDL_Rect *dst);
 void album_play_mark(SDL_Renderer *r, float x, float cy, float h, SDL_Color c);
 /* The mark of a kind of picture, where Album says what one is */
 ui_glyph album_mark(alb_mark k);
+/* A row's marks and numbers: how many of each kind there are */
+void album_kinds_marks(const int of[ALB_KINDS], ds_bottom_row *row);
+/* The buttons at a menu's foot, for the row in focus; how many */
+int album_menu_keys(key_hint h[3], help_section s, const ds_bottom_row *row);
+/* VHS Effect: Album's one setting of it, a step on or back, and as it reads */
+typedef enum { ALBUM_VHS_OFF, ALBUM_VHS_CLIPS, ALBUM_VHS_ALL, ALBUM_VHS } album_vhs_is;
+album_vhs_is album_vhs(void);
+void album_vhs_turn(int d);
+const char *album_vhs_word(void);
 /* How many of each kind the game of `it` has */
 bool album_game_kinds(const album_state *st, const alb_item *it, int out[ALB_KINDS]);
 /* The game a screenshot or a recording is of, where it is on the card: its shelf and

@@ -1,0 +1,304 @@
+# Help in Album (src/albumhelp.c, DESIGN.md 11.68): Album's own and a clip's, as
+# pages of parts. A part is one string: "\n" ends a line, and a line is a
+# sentence, a step where it starts with a number ("1. "), or, where it starts
+# with buttons and a space, those and what they do in two columns. [A], [L1],
+# [UP] are buttons, drawn as such, and the line in focus lights them on the
+# drawing of the handheld beside it; [SHOT], [CLIP], [REC] and [PHOTO] are the
+# marks Album puts on what it shows. {mp4.sleep} is that string of the same
+# language, put in by tools/i18n.py: a row is always named as it reads.
+
+[help.t_while_browsing]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = While Browsing
+
+[help.while_browsing]
+note = A part of a page of Help, under the heading "While Browsing". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = Use the {controls.key.dpad} to move around.\n[A] Open or play\n[L1]/[R1] Switch tabs\n[L2]/[R2] Smaller or larger pictures\n[X] Details for the selected item\n[Y] Sort\n[START] Start a slideshow\n[MENU] Album options and Help\n[B] Back
+
+[help.t_picture_open]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = While a Picture Is Open
+
+[help.picture_open]
+note = A part of a page of Help, under the heading "While a Picture Is Open". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = [LEFT]/[RIGHT] Previous or next picture\n[L1]/[R1] Previous or next day\n[R2] Zoom in, up to 4x. Use the {controls.key.dpad} to move around\n[L2] Zoom out\n[A] Hide or show the name\n[START] Start a slideshow\n[X] Details\n[MENU] Help\n[B] Back to the list. When zoomed in, back to the whole picture
+
+[help.t_show_on]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = During a Slideshow
+
+[help.show_on]
+note = A part of a page of Help, under the heading "During a Slideshow". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = [LEFT]/[RIGHT] Previous or next picture\n[L1]/[R1] Previous or next song\n[A] Play or pause the slideshow\n[X] Music, speed and order\n[MENU] Help\n[B] Stop the slideshow
+
+[help.t_buttons]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Buttons
+
+[help.t_take_a_screenshot]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Take a Screenshot
+
+[help.take_a_screenshot]
+note = A part of a page of Help, under the heading "Take a Screenshot". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = 1. Hold [MENU] and tap [L1]. This works in a game or on any other screen.\n2. To see the screenshot, open Album and go to the {album.tab_shots} tab.
+
+[help.t_save_rewind]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Save What Just Happened
+
+[help.save_rewind]
+note = A part of a page of Help, under the heading "Save What Just Happened". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = Saves what just happened in a game as a clip.\n1. While playing, hold [SELECT] and [L2] to rewind.\n2. Keep holding [SELECT] and [L2], and press [X].\n3. To watch the clip, open Album and go to the {album.tab_clips} tab.\nRewind must be on for the game. To turn it on or change {speed.length}, press [MENU] on the home screen and choose {sysmenu.tab_system}, then {speed.page}.\nSome systems, such as Nintendo DS, cannot save clips.
+
+[help.t_record]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Record as You Play
+
+[help.record]
+note = A part of a page of Help, under the heading "Record as You Play". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = Records a video of the game for as long as you like.\n1. While playing a game, hold [MENU] and [L1] until a red dot appears.\n2. Keep playing. The recording time is shown next to the dot.\n3. Press [MENU] and [L1] again to stop recording.\n4. To watch the clip, open Album and go to the {album.tab_clips} tab.\nRecording is not available on every handheld or for every system.
+
+[help.t_watch_a_clip]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Watch a Clip
+
+[help.watch_a_clip]
+note = A part of a page of Help, under the heading "Watch a Clip". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = Select the clip and press [A]. For help while the clip plays, press [MENU].
+
+[help.t_saved_clips]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = How Saved Clips Work
+
+[help.saved_clips]
+note = A part of a page of Help, under the heading "How Saved Clips Work". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = A clip saved while rewinding is not a video. The clip stores what happened in the game, and the game plays that moment again. This makes the clip much smaller than a video and lets you use {album.clip_here}.\nTo play the clip, you need its game on this card and the emulator that saved the clip. Album opens that emulator for you, even if you now play the game with another one.\nAn update can replace an emulator. ZyperOS then keeps the old emulator on the card for as long as a clip needs it. To watch a clip on a phone or computer, use {album.export_clip}.
+
+[help.t_shots_clips]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Screenshots and Clips
+
+[help.t_your_own_photos]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Your Own Photos
+
+[help.your_own_photos]
+note = A part of a page of Help, under the heading "Your Own Photos". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = 1. Turn off the handheld and take out the card.\n2. Put the card in your computer's card reader.\n3. Copy your PNG or JPEG files to the Pictures folder. You can sort them into folders there.\n4. Eject the card, put it back in the handheld and turn it on.\n5. Open Album and go to the Pictures tab.
+
+[help.t_immich]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Photos from Immich
+
+[help.immich]
+note = A part of a page of Help, under the heading "Photos from Immich". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = Immich is a free app that keeps your photos on your own server. To use it here, you need an Immich server and Wi-Fi.\n1. On the handheld's home screen, press [MENU]. Choose {sysmenu.tab_connections}, then Immich, then {keyhint.connect}.\n2. Choose your server. If it is not listed, choose {immich.another} and type its address.\n3. Sign in with your email and password.\n4. Choose which photos to show on the handheld.\n5. Choose {immich.card_yes} to copy your screenshots and recorded clips to Immich, or {immich.not_now} to skip this.\nA small cloud on a picture means it is waiting to be copied. Clips saved while rewinding cannot go to Immich. Use {album.export_clip} first, and the video is copied instead.\nTo save a photo to the card, select it, press [X] and choose {immich.save}. Your photos in Immich are never changed.
+
+[help.t_add_photos]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Add Photos
+
+[help.search]
+note = A part of a page of Help, under the heading "Search". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = Finds games, folders, photos and clips you have named.\n1. Press [MENU] and choose {mp4.search}.\n2. Type part of the name and press [START].\n3. Select a result with [UP]/[DOWN] and press [A].
+
+[help.t_sort]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Sort
+
+[help.sort]
+note = A part of a page of Help, under the heading "Sort". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = 1. Press [L1]/[R1] to switch tabs.\n2. Press [Y], choose how to sort and press [A].\n{album.sort_game} groups everything by game.
+
+[help.only_game]
+note = A part of a page of Help, under the heading "Show All from This Game". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = Shows only what comes from one game.\n1. Select a picture or clip from that game and press [X].\n2. Choose {album.only_game}.\n3. Press [B] to see everything again.
+
+[help.t_icons]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = What the Icons Mean
+
+[help.icons]
+note = A part of a page of Help, under the heading "What the Icons Mean". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = [SHOT] Screenshots\n[CLIP] Clips saved while rewinding. You can play the game from them.\n[REC] Recorded clips and other videos\n[PHOTO] Photos and other pictures
+
+[help.t_search_and_sort]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Search and Sort
+
+[help.zoom]
+note = A part of a page of Help, under the heading "Zoom". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = [L2] Show more, smaller pictures\n[R2] Show fewer, larger pictures\nSmaller pictures are grouped by month, then by year. Album remembers the size you choose.
+
+[help.shortcuts]
+note = A part of a page of Help, under the heading "Shortcuts". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = Lets you choose your own buttons for zooming and for switching tabs or days.\n1. Press [MENU] and choose {album.shortcuts}.\n2. Select the shortcut you want to change and press [A].\n3. Press the button you want: [L1], [R1], [L2], [R2] or [START].\nTo go back to the usual buttons, choose {album.keys_reset}.
+
+[help.t_zoom_and_shortcuts]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Zoom and Shortcuts
+
+[help.favorites]
+note = A part of a page of Help, under the heading "Favorites". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = 1. Select a picture or clip and press [X].\n2. Choose {album.fav_add}.\nTo see all your favorites, press [MENU] and choose {library.favorites}.
+
+[help.select_several]
+note = A part of a page of Help, under the heading "Select Several". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = Lets you change or delete many items at once.\n1. Press [MENU] and choose {album.several}.\n2. Press [A] on each item you want. Press [A] again to deselect it. Press [START] to select everything.\n3. Press [X] and choose {album.fav_add} or {gamemenu.delete_yes}.\nTo leave without changing anything, press [B]. Deleted items are kept for 30 days.
+
+[help.t_favorites_several]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Favorites and Select Several
+
+[help.t_show]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Slideshow with Music
+
+[help.show]
+note = A part of a page of Help, under the heading "Slideshow with Music". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = Shows screenshots and photos. Clips are skipped.\n1. Select the first picture and press [START].\n2. To choose the music, press [X], select {sysmenu.mp4_music} and press [A].\n3. To change the speed or order, press [X] and select {album.show_each} or {album.show_order}.\n4. Press [A] to pause the slideshow, or [L1]/[R1] to change the song.\n5. Press [B] to stop the slideshow.
+
+[help.vhs_effect]
+note = A part of a page of Help, under the heading "VHS Effect". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = Makes the screen look like an old VHS tape: the picture, the words and the menus.\n1. In a list, press [MENU] and select {speed.vhs}. While a clip, picture or slideshow is open, press [X] instead.\n2. Press [A] to change the setting. {speed.vhs} is off until you turn it on.\n{album.vhs_clips}: clips and their menus.\n{album.vhs_all}: the lists, pictures and slideshow too.\nYour files are not changed.
+
+[help.play_picture]
+note = A part of a page of Help, under the heading "Play from This Picture". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = Lets you play the game from the moment of a screenshot.\n1. Select a screenshot and press [X].\n2. Choose {album.play}, then {album.play_picture}. To continue your own game instead, choose {album.play_left}.\n3. When you are done, press [MENU] to save or go back to the picture.\nYour progress is lost unless you save. This works only with games that have save states.
+
+[help.t_cover]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Use as a Game's Cover
+
+[help.cover]
+note = A part of a page of Help, under the heading "Use as a Game's Cover". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = 1. Select a screenshot and press [X].\n2. Choose {media.use}.\nTo go back to the old cover, go to the game's shelf and open its details. Choose {media.shots_row}, then {media.before}.
+
+[help.t_delete_and_restore]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Delete and Restore
+
+[help.delete_and_restore]
+note = A part of a page of Help, under the heading "Delete and Restore". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = To delete a picture or clip:\n1. Select the picture or clip and press [X].\n2. Choose {gamemenu.delete_yes}.\nYou can restore deleted items for 30 days:\n1. In Album, press [MENU] and choose {album.deleted}. Each item says how many days it has left.\n2. Select the item you want to restore, press [X] and choose {album.restore}.\nTo delete an item right away, select it in {album.deleted} and choose {album.forever}. This cannot be undone.
+
+[help.t_over_wi_fi]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Over Wi-Fi
+
+[help.over_wi_fi]
+note = A part of a page of Help, under the heading "Over Wi-Fi". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = 1. On the handheld's home screen, press [MENU]. Choose {sysmenu.tab_connections}, then {sysmenu.xfer_wifi}.\n2. On your phone or computer, open a web browser and type the address shown on the handheld, then the PIN.\n3. Open Album and select the pictures you want.\n4. Choose {web.act.download}.\nClips saved while rewinding play only in ZyperOS. Before you copy a clip saved while rewinding, play the clip, press [X] and choose {album.save_options}, then {album.export_clip}.
+
+[help.send_to_phone]
+note = A part of a page of Help, under the heading "Send to Phone". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = 1. Connect your phone to the same Wi-Fi as the handheld.\n2. Select a picture or a recorded clip, press [X] and choose {album.to_phone}.\n3. Point your phone's camera at the code and open the link.\nTo send a clip saved while rewinding, use {album.export_clip} first, then send the video.
+
+[help.t_copy]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Copy to a Phone or Computer
+
+[help.t_clip_plays]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = While a Clip Plays
+
+[help.clip_plays]
+note = A part of a page of Help, under the heading "While a Clip Plays". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = [A] Play or pause the clip\n[L2]/[R2] Hold to rewind or fast forward\n[LEFT]/[RIGHT] Skip back or ahead 5 seconds, or 10 in a recorded clip. Hold to keep going\n[LEFT]/[RIGHT] When paused, back or ahead one frame\n[Y] Slow motion on or off\n[L1] Start the clip over. In the first 3 seconds, previous clip\n[R1] Next clip\n[X] Details\n[MENU] Help\n[B] Back to the list
+
+[help.t_save_a_frame]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Save a Frame
+
+[help.save_a_frame]
+note = A part of a page of Help, under the heading "Save a Frame". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = Hold [MENU] and press [L1] to save the picture on the screen as a screenshot.
+
+[help.t_clip_damaged]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = If a Recorded Clip Is Damaged
+
+[help.clip_damaged]
+note = A part of a page of Help, under the heading "If a Recorded Clip Is Damaged". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = A recording that was cut off, such as by a dead battery, is repaired automatically. If the repair fails, select the clip, press [X] and choose {update.try_again}.
+
+[help.t_about_clips]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = About Clips
+
+[help.t_slow_motion]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Slow Motion
+
+[help.slow_motion]
+note = A part of a page of Help, under the heading "Slow Motion". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = Press [Y] to play in slow motion. Press [Y] again to go back to normal speed.\nTo choose another speed, press [X] and select {mp4.speed}.
+
+[help.t_frames]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = One Frame at a Time
+
+[help.frames]
+note = A part of a page of Help, under the heading "One Frame at a Time". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = 1. Press [A] to pause the clip.\n2. Press [LEFT]/[RIGHT] to move back or ahead one frame. The text on the screen disappears so you can see the whole picture.\n3. Press [A] to play the clip from that frame.
+
+[help.t_slow_frames]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Slow Motion and Frames
+
+[help.play_from_here]
+note = A part of a page of Help, under the heading "Play from Here". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = Lets you play the game from any moment in a clip saved while rewinding. Recorded clips do not have this option.\n1. Pause the clip where you want to start.\n2. Press [X] and choose {album.clip_here}.\n3. When you are done, press [MENU]. Choose {gamemenu.save} to keep your progress, or {album.clip_back}.\nYour progress is lost unless you choose {gamemenu.save}. Your own saved game is not changed.
+
+[help.loop_and_trim]
+note = A part of a page of Help, under the heading "Loop and Trim". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = Plays part of a clip over and over, or saves that part as a new clip.\n1. Press [X] and choose {album.loop_trim}. The clip pauses.\n2. Move to the start and press [UP].\n3. Move to the end and press [DOWN]. Skip this step to keep the end of the clip.\n4. Press [A] to play the loop, or [X] to save the loop as a new clip. The original clip is kept.\nTo loop the whole clip, press [A] before setting a start or end. To change the start or end while the loop plays, press [A] to pause the loop. To stop the loop, press [B].\nThe loop must be at least 1 second long.
+
+[help.t_buttons_for_moving]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Buttons for Moving
+
+[help.buttons_for_moving]
+note = A part of a page of Help, under the heading "Buttons for Moving". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = [LEFT]/[RIGHT] 1 frame. Hold to keep moving\n[L1]/[R1] 1 second\n[L2]/[R2] Hold to move fast
+
+[help.save_frame]
+note = A part of a page of Help, under the heading "Save Frame to Screenshots". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = Saves the picture on the screen as a screenshot.\n1. Press [A] to pause the clip, then use [LEFT]/[RIGHT] to find the frame you want.\n2. Press [X] and choose {album.save_options}, then {album.save_frame}.\nThe new screenshot is in the {album.tab_shots} tab.
+
+[help.t_rename]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Rename
+
+[help.rename]
+note = A part of a page of Help, under the heading "Rename". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = 1. Press [X] and choose {album.save_options}, then {album.rename_clip}.\n2. Type a name and press [START].
+
+[help.export_clip]
+note = A part of a page of Help, under the heading "Export Clip as Video". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = Makes an MP4 video of a clip that you can share or watch on a phone or computer.\n1. While the clip plays, press [X] and choose {album.save_options}, then {album.export_clip}.\n2. The video is added to the {album.tab_clips} tab. The clip is kept.\nRecorded clips are already videos, so they do not have this option. Not every handheld can make videos.
+
+[help.t_save_and_share]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Save and Share
+
+[help.sleep_timer]
+note = A part of a page of Help, under the heading "Sleep Timer". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = Pauses after a set time, so you can fall asleep to a clip that repeats.\n1. Press [X] and select {mp4.sleep}.\n2. Press [A] to choose 15, 30 or 60 minutes.\nTo turn off the timer, press [A] until {mp4.sleep} says Off.
+
+[help.t_lock]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Lock and Unlock
+
+[help.lock]
+note = A part of a page of Help, under the heading "Lock and Unlock". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
+en = Locking keeps you from pressing buttons by accident.\n1. Hold [MENU] and press [L2].\n2. To unlock, hold [SELECT] and [START] for 2 seconds.\nThe volume buttons still work when the handheld is locked.
+
+[help.t_sleep_lock]
+note = The heading of a page or of a part of a page of Help. Title Case in English.
+en = Sleep Timer and Lock
+
+[help.next_line]
+note = What Up and Down do on a page of Help, in the line of buttons at its foot
+en = Next line

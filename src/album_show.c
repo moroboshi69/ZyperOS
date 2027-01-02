@@ -389,7 +389,7 @@ static void draw_keys(show *w)
 	TTF_Font *f = ui_font(UI_F_META), *head = page_font(PAGE_ACTION);
 	const SDL_Rect up = { 0, -(int)lroundf((1 - w->keys) * BAND_TOP), W, H }, down = { 0, (int)lroundf((1 - w->keys) * BAND_FOOT), W, H };
 	char fit[256], song[256], at[64], when[300];
-	key_hint hint[3];
+	key_hint hint[4];
 	int n = 0, room, x, tw;
 
 	if (w->keys <= 0) return;
@@ -424,8 +424,9 @@ static void draw_keys(show *w)
 	}
 	hint[n++] = (key_hint){ "B", T(S_KEYHINT_STOP) };
 	hint[n++] = (key_hint){ "A", T(w->play ? S_MP4_HINT_PAUSE : S_MP4_HINT_PLAY) };
+	hint[n++] = (key_hint){ "MENU", T(S_SYSMENU_TAB_HELP) };
 	hint[n++] = (key_hint){ "X", T(S_GAMES_DETAILS) };
-	footline_draw(r, hint, n, foot, 255);
+	footline_album(r, hint, n, foot, 255);
 	SDL_RenderSetViewport(r, NULL);
 }
 
@@ -555,7 +556,7 @@ static void order_set(show *w, bool shuffled)
 /* ---- its Details ---- */
 
 enum { SR_MUSIC, SR_EACH, SR_ORDER, SR_NAMES, SR_N };
-typedef struct { show *w; ds_bottom_row row[SR_N]; char music[128], each[32]; } show_rows;
+typedef struct { show *w; ds_bottom_row row[SR_N]; char music[128], each[32]; key_hint key[3]; } show_rows;
 
 static void rows_now(bottom_run *b)
 {
@@ -570,6 +571,8 @@ static void rows_now(bottom_run *b)
 	c->row[SR_NAMES] = (ds_bottom_row){ .word = T(S_ALBUM_SHOW_NAMES), .value = T(w->names ? S_MENU_ON_TITLE : S_MENU_OFF_TITLE) };
 	b->m.row = c->row;
 	b->m.nrows = SR_N;
+	b->m.key = c->key;
+	b->m.nkeys = album_menu_keys(c->key, HELP_ALBUM, &c->row[b->m.sel]);
 }
 
 static bool rows_turn(bottom_run *b, int row, int d)
@@ -595,12 +598,23 @@ static bool rows_turn(bottom_run *b, int row, int d)
 
 static void base(app *a, void *ctx);
 
+/* Y on a row: what Help says of it */
+static bool rows_help(bottom_run *b, app *a, int *out)
+{
+	const char *word = b->m.row[b->m.sel].word;
+
+	if (!help_has(HELP_ALBUM, word)) return false;
+	uisound_play(DS_SOUND_ACCEPT);
+	*out = help_run(a, HELP_ALBUM, word, base, b->under_ctx);
+	return true;
+}
+
 /* False when the slideshow is to end */
 static bool details(show *w)
 {
 	app *a = w->st->a;
 	show_rows c = { .w = w };
-	bottom_run b = { .under = base, .under_ctx = w, .rows = rows_now, .turn = rows_turn, .ctx = &c };
+	bottom_run b = { .under = base, .under_ctx = w, .rows = rows_now, .turn = rows_turn, .y = rows_help, .ctx = &c };
 	char src[SHOW_MUSIC];
 	bool rise = true;
 
@@ -788,7 +802,13 @@ int album_show(album_state *st, int at)
 		if (a->in.pressed[IN_ACCEPT]) {
 			uisound_play(DS_SOUND_ACCEPT);
 			pause_turn(&w);
-		} else if (a->in.pressed[IN_X] || a->in.pressed[IN_MENU]) {
+		} else if (a->in.pressed[IN_MENU]) {
+			uisound_play(DS_SOUND_ACCEPT);
+			w.keys = 0;
+			if (help_run(a, HELP_ALBUM, NULL, base, &w) == BOTTOM_GONE) break;
+			covered(&w, now, &pass, &started);
+			continue;
+		} else if (a->in.pressed[IN_X]) {
 			uisound_play(DS_SOUND_ACCEPT);
 			w.keys = 0;
 			if (!details(&w)) break;

@@ -19,7 +19,7 @@
 #include "home.h"
 #include "i18n.h"
 #include "immichd.h"
-#include "keyhints_draw.h"
+#include "footline.h"
 #include "levels.h"
 #include "panel.h"
 #include "private.h"
@@ -46,7 +46,7 @@
 /* How far a step's picture slides in */
 #define SLIDE 110
 
-enum { ROW_PLAY, ROW_COVER, ROW_GAME, ROW_FAV, ROW_SHOW, ROW_DELETE, ROW_RESTORE, ROW_FOREVER, ROW_SAVE, ROW_AGAIN, ROW_LOST };
+enum { ROW_PLAY, ROW_COVER, ROW_GAME, ROW_FAV, ROW_SHOW, ROW_DELETE, ROW_RESTORE, ROW_FOREVER, ROW_SAVE, ROW_AGAIN, ROW_LOST, ROW_VHS };
 
 typedef struct {
 	album_state *st;
@@ -74,6 +74,8 @@ typedef struct {
 	bool has_game;
 	int rows[8], nrows;
 	bool dead[8];
+	bool helping;                 /* Help is over it */
+	help help;
 	char name[192], facts[224], bytes[24];   /* the last for one that cannot be shown, which is all there is to say of it */
 	int words_for;
 } viewer;
@@ -248,7 +250,7 @@ static void rows_for(viewer *v)
 	memset(v->dead, 0, sizeof v->dead);
 	if (st->list_imm) {
 		v->rows[v->nrows++] = ROW_SAVE;
-		v->rows[v->nrows++] = ROW_SHOW;
+		if (!v->more) v->rows[v->nrows++] = ROW_VHS;
 		return;
 	}
 	if (st->list_del) {
@@ -277,7 +279,7 @@ static void rows_for(viewer *v)
 	/* Not where the page is that already */
 	if (alb_of_game(it) && !(st->open >= 0 && st->al[st->open].kind == ALB_A_GAME)) v->rows[v->nrows++] = ROW_GAME;
 	v->rows[v->nrows++] = ROW_FAV;
-	v->rows[v->nrows++] = ROW_SHOW;
+	if (!v->more) v->rows[v->nrows++] = ROW_VHS;     /* of one that is open */
 	v->rows[v->nrows++] = ROW_DELETE;
 }
 
@@ -294,6 +296,7 @@ static const char *row_word(const viewer *v, int row)
 	case ROW_DELETE: return T(S_GAMEMENU_DELETE_YES);
 	case ROW_RESTORE: return T(S_ALBUM_RESTORE);
 	case ROW_SAVE: return T(S_IMMICH_SAVE);
+	case ROW_VHS: return T(S_SPEED_VHS);
 	default: return T(S_ALBUM_FOREVER);
 	}
 }
@@ -334,7 +337,7 @@ static void draw_bars(viewer *v)
 	const int in = DS_ALBUM_BAR_IN;
 	SDL_Color plate = ui_col(theme()->surface, 237);
 	char name[192], place[48], zoom[24];
-	key_hint hints[4];
+	key_hint hints[6];
 	ui_glyph cloud = album_backup_mark(it);
 
 	/* The card: the name, and under it the system and when */
@@ -393,10 +396,11 @@ static void draw_bars(viewer *v)
 	hints[nf++] = (key_hint){ "B", T(S_GAMES_BACK) };
 	snprintf(zoom, sizeof zoom, "%s/%s", abk_name(st->keys.key[ABK_OUT]), abk_name(st->keys.key[ABK_IN]));
 	if (it->kind != ALB_VIDEO) hints[nf++] = (key_hint){ zoom, T(S_ALBUM_ZOOM) };
+	hints[nf++] = (key_hint){ "MENU", T(S_SYSMENU_TAB_HELP) };
 	if (it->lost != ALB_MENDING) hints[nf++] = (key_hint){ "X", T(S_GAMES_DETAILS) };
 	if (it->lost != ALB_MENDING)
 		hints[nf++] = (key_hint){ "A", T(it->lost ? S_UPDATE_TRY_AGAIN : plays(v) ? S_MP4_HINT_PLAY : S_ALBUM_HIDE_BARS) };
-	keyhints_draw(r, hints, nf, DS_ALBUM_SIDE, W - DS_ALBUM_SIDE, H - (768 - DS_FOOT_Y), KEYHINTS_SPREAD, true, 255);
+	footline_album(r, hints, nf, H - (768 - DS_FOOT_Y), 255);
 }
 
 static void draw_sheet(viewer *v, unsigned now)
@@ -406,6 +410,8 @@ static void draw_sheet(viewer *v, unsigned now)
 	ds_bottom_row row[sizeof v->rows / sizeof *v->rows];
 	ds_bottom_menu m = { .title = v->name, .nlines = 2, .row = row, .nrows = v->nrows, .sel = v->sel, .at = v->sheet_at };
 	char size[320], where[320];
+	key_hint key[3];
+	int of[ALB_KINDS];
 
 	if (game_frame(it) && st->view.t && st->view_for == v->i)
 		snprintf(size, sizeof size, "%s \xc2\xb7 %d \xc3\x97 %d", v->facts, st->view.w, st->view.h);
@@ -415,7 +421,13 @@ static void draw_sheet(viewer *v, unsigned now)
 	else snprintf(where, sizeof where, "%s", st->list_imm ? T(S_IMMICH_IN_IMMICH) : album_backup_where(it));
 	m.line[0] = size;
 	m.line[1] = where;
-	for (int k = 0; k < v->nrows; k++) row[k] = (ds_bottom_row){ row_word(v, v->rows[k]), v->dead[k], NULL };
+	for (int k = 0; k < v->nrows; k++) {
+		row[k] = (ds_bottom_row){ .word = row_word(v, v->rows[k]), .dead = v->dead[k], .value = v->rows[k] == ROW_VHS ? album_vhs_word() : NULL };
+		if (v->rows[k] == ROW_GAME && album_game_kinds(st, it, of)) album_kinds_marks(of, &row[k]);
+	}
+	m.most = (int)SDL_arraysize(row);
+	m.key = key;
+	m.nkeys = album_menu_keys(key, HELP_ALBUM, &row[v->sel]);
 	ds_bottom_menu_draw(st->a->r, &m, now);
 }
 
@@ -458,17 +470,13 @@ static void view_draw(viewer *v)
 		bool larger;
 
 		if (t < 1) {
-			/* From its tile, the middle square of it, to the whole of it */
-			int sq = x->w < x->h ? x->w : x->h;
+			/* From where it is in its tile, the whole of it there too */
+			const float k = fminf((float)v->from.w / (float)x->w, (float)v->from.h / (float)x->h), tw = (float)x->w * k, th = (float)x->h * k;
 
-			src.x = (int)lroundf(mix((float)(x->w - sq) / 2, 0, t));
-			src.y = (int)lroundf(mix((float)(x->h - sq) / 2, 0, t));
-			src.w = (int)lroundf(mix((float)sq, (float)x->w, t));
-			src.h = (int)lroundf(mix((float)sq, (float)x->h, t));
-			dst.x = mix((float)v->from.x, at.x, t);
-			dst.y = mix((float)v->from.y, at.y, t);
-			dst.w = mix((float)v->from.w, at.w, t);
-			dst.h = mix((float)v->from.h, at.h, t);
+			dst.x = mix((float)v->from.x + ((float)v->from.w - tw) / 2, at.x, t);
+			dst.y = mix((float)v->from.y + ((float)v->from.h - th) / 2, at.y, t);
+			dst.w = mix(tw, at.w, t);
+			dst.h = mix(th, at.h, t);
 		}
 		if (v->step > 1 || v->z_at) {
 			float z = part(v->z_at, now, DS_MS_MOVE), s = mix(v->z_step, (float)v->step, z);
@@ -520,6 +528,7 @@ static void view_draw(viewer *v)
 		rows_for(v);
 		draw_sheet(v, now);
 	}
+	if (v->helping) help_draw(&v->help, st->a);
 }
 
 static void view_base(app *a, void *ctx)
@@ -593,6 +602,10 @@ static int act(viewer *v, int row)
 		v->sheet = false;
 		st->game_asked = true;
 		return 2;
+	case ROW_VHS:
+		uisound_play(DS_SOUND_MOVE);
+		album_vhs_turn(1);
+		return 1;
 	case ROW_FAV:
 		if (!album_do_fav(st, v->i)) return 1;
 		v->sheet = false;
@@ -662,19 +675,38 @@ static int view_keys(viewer *v)
 	const abk_keys *k = &st->keys;
 	int n = st->nlist;
 
+	/* Help over it: the picture, or its Details, as they were after */
+	if (v->helping) {
+		(void)help_keys(&v->help, a);
+		if (help_gone(&v->help)) {
+			v->helping = false;
+			help_free();
+		}
+		return 1;
+	}
 	if (v->sheet) {
 		rows_for(v);
-		const int ud = in_repeat_axis(in, IN_UP, IN_DOWN);
+		const int ud = in_repeat_axis(in, IN_UP, IN_DOWN), lr = in_repeat_axis(in, IN_LEFT, IN_RIGHT);
 
 		if (ud) {
 			int to = (v->sel + ud + v->nrows) % v->nrows;
 
 			step_sound(a, in->pressed[IN_UP] || in->held[IN_UP] ? IN_UP : IN_DOWN, v->sel, to);
 			v->sel = to;
+		} else if (lr && v->rows[v->sel] == ROW_VHS) {
+			uisound_play(DS_SOUND_MOVE);
+			album_vhs_turn(lr);
 		} else if (in->pressed[IN_ACCEPT]) {
 			int k = act(v, v->rows[v->sel]);
 
 			return k == 1 && v->more && !v->sheet ? 3 : k;
+		} else if (in->pressed[IN_Y]) {
+			const char *word = row_word(v, v->rows[v->sel]);
+
+			if (!help_has(HELP_ALBUM, word)) { uisound_play(DS_SOUND_DENY); return 1; }
+			uisound_play(DS_SOUND_ACCEPT);
+			help_open(&v->help, HELP_ALBUM, word);
+			v->helping = true;
 		} else if (in->pressed[IN_BACK] || in->pressed[IN_X] || in->pressed[IN_MENU]) {
 			uisound_play(DS_SOUND_BACK);
 			v->sheet = false;
@@ -739,11 +771,17 @@ static int view_keys(viewer *v)
 		uisound_play(DS_SOUND_BACK);
 		return 2;
 	}
-	if (in->pressed[IN_Y] || ((in->pressed[IN_X] || in->pressed[IN_MENU]) && album_at(st, v->i)->lost == ALB_MENDING)) {
+	if (in->pressed[IN_MENU]) {
+		uisound_play(DS_SOUND_ACCEPT);
+		help_open(&v->help, HELP_ALBUM, NULL);
+		v->helping = true;
+		return 1;
+	}
+	if (in->pressed[IN_Y] || (in->pressed[IN_X] && album_at(st, v->i)->lost == ALB_MENDING)) {
 		uisound_play(DS_SOUND_DENY);
 		return 1;
 	}
-	if (in->pressed[IN_X] || in->pressed[IN_MENU]) {
+	if (in->pressed[IN_X]) {
 		uisound_play(DS_SOUND_ACCEPT);
 		sheet_open(v);
 		return 1;
@@ -880,6 +918,7 @@ int album_view(album_state *st, int at, SDL_Rect from, bool more)
 		plat_present();
 		ui_frame_rest(16);
 	}
+	if (v.helping) help_free();
 	st->strip = 0;
 	g_base_page = was_page;
 	g_base_ctx = was_ctx;

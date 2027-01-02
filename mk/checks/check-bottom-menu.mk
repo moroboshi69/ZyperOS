@@ -14,4 +14,4 @@ check-bottom-menu:
 build-native/bottom-menu-check: tools/bottom-menu-check.c src/ds/bottom_menu.c src/ds/bottom_menu.h src/ds/layout.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g $$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf) -Isrc \
-	      -o $@ tools/bottom-menu-check.c src/ds/bottom_menu.c -lm
+	      -o $@ tools/bottom-menu-check.c src/ds/bottom_menu.c $$(pkg-config --libs sdl2) -lm

@@ -150,6 +150,10 @@ typedef struct bottom_run {
 	bool (*turn)(struct bottom_run *b, int row, int d);
 	/* Set by `turn`: the row is taken, as A takes one, and the menu closes */
 	bool   take;
+	/* Y on a row, before anything else has it: true when it did something
+	 * (Album's Help of that row). BOTTOM_GONE in *out closes the menu. NULL:
+	 * Y does nothing. */
+	bool (*y)(struct bottom_run *b, app *a, int *out);
 	/* Asked before `under` draws: true when that draws the menu too (VHS
 	 * Effect), and the design system's is not. NULL for never. */
 	bool (*draw)(struct bottom_run *b);

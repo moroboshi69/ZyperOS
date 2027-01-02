@@ -25,6 +25,7 @@
 #define ALBUM_TILE_SYS (-210)
 #define ALBUM_VIEW_SYS (-211)
 #define ALBUM_COVER_SYS (-212)   /* a game's cover, small in its album's corner; idx the album */
+#define ALBUM_FIND_SYS (-213)    /* a row's of Search; idx the row */
 
 /* The home's A on the group */
 void album_screen(app *a);

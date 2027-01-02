@@ -1549,3 +1549,51 @@ it = Nessuna musica
 vi = Không có nhạc
 ko = 음악 없음
 ru = Без музыки
+
+[album.help]
+note = The first row of Album's menu, which opens its Help, and the title of Help's list of pages. Title Case in English.
+en = Album Help
+
+[album.clips_help]
+note = The title of Help's list of pages while a clip plays. Title Case in English.
+en = Clips Help
+
+[album.loop_trim]
+note = A row of a clip's Details, which opens the screen where a part of the clip is chosen, to play over and over or to save as a new clip. Title Case in English.
+en = Loop and Trim
+
+[album.save_options]
+note = A row of a clip's Details, which opens album.save_frame, album.export_clip and album.rename_clip. Title Case in English.
+en = Save Options
+
+[album.save_frame]
+note = A row under album.save_options: the picture of the clip that is on the screen is saved as a screenshot. Title Case in English.
+en = Save Frame to Screenshots
+
+[album.export_clip]
+note = A row under album.save_options: a video file is made of the clip. Title Case in English.
+en = Export Clip as Video
+
+[album.rename_clip]
+note = A row under album.save_options: the keyboard opens for the clip's name. Title Case in English.
+en = Rename Clip
+
+[album.play_picture]
+note = A row under album.play, in a screenshot's Details: the game starts at the moment of the screenshot. Title Case in English.
+en = Play from This Picture
+
+[album.play_left]
+note = A row under album.play, in a screenshot's Details: the game starts where the player last left it. Title Case in English.
+en = Play from Where You Left Off
+
+[album.to_phone]
+note = A row of Details: shows a code that a phone opens the picture or the video with. Title Case in English.
+en = Send to Phone
+
+[album.vhs_clips]
+note = A value of speed.vhs in Album: only clips look like a video tape. The others are Off and album.vhs_all. Title Case in English.
+en = Clips Only
+
+[album.vhs_all]
+note = A value of speed.vhs in Album: the lists, the pictures and the slideshow look like a video tape too. Title Case in English.
+en = All Album
