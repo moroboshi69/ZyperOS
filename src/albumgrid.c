@@ -42,16 +42,20 @@ static bool lay_begin(alb_layout *out, int n, int canvas_h, bool albums)
 	return true;
 }
 
+int alb_gap(int tile) { return tile >= DS_ALBUM_TILE_NEAR ? DS_ALBUM_GAP_NEAR : DS_ALBUM_GAP; }
+
 bool alb_lay_photos(const long *key, int n, bool flat, int tile, int canvas_w, int canvas_h, alb_layout *out)
 {
-	int w, x0, y = 0, col = 0, row = -1;
+	const int gap = alb_gap(tile);
+	int w, h, x0, y = 0, col = 0, row = -1;
 
 	if (!lay_begin(out, n, canvas_h, false)) return false;
-	out->cols = cols_for(canvas_w, tile, DS_ALBUM_GAP, &w, &x0);
+	out->cols = cols_for(canvas_w, tile, gap, &w, &x0);
+	h = w * 3 / 4;
 	if (n <= 0) return true;
 	for (int i = 0; i < n; i++) {
 		if (flat ? i == 0 : (i == 0 || key[i] != key[i - 1])) {
-			if (i) y += w + DS_ALBUM_PART_GAP;
+			if (i) y += h + DS_ALBUM_PART_GAP;
 			if (flat) {
 				y = DS_ALBUM_FLAT_TOP;
 			} else {
@@ -61,15 +65,15 @@ bool alb_lay_photos(const long *key, int n, bool flat, int tile, int canvas_w, i
 			col = 0;
 			row++;
 		} else if (col == out->cols) {
-			y += w + DS_ALBUM_GAP;
+			y += h + gap;
 			col = 0;
 			row++;
 		}
-		out->cell[i] = (alb_cell){ x0 + col * (w + DS_ALBUM_GAP), y, w, w, row, col };
+		out->cell[i] = (alb_cell){ x0 + col * (w + gap), y, w, h, row, col };
 		col++;
 	}
 	out->n = n;
-	out->height = y + w + DS_ALBUM_FOOT;
+	out->height = y + h + DS_ALBUM_FOOT;
 	return true;
 }
 
@@ -155,6 +159,25 @@ void alb_window(const alb_layout *l, int top, int *first, int *last)
 	*last = hi - 1;
 }
 
+int alb_shown(const alb_layout *l, int top)
+{
+	const int end = top + l->view_h;
+	int lo = 0, hi = l->n, at = l->view_h;
+
+	if (l->albums) return at;
+	/* the first row that starts where only its top would show, or lower */
+	while (lo < hi) {
+		int mid = (lo + hi) / 2;
+
+		if (l->cell[mid].y <= end - DS_ALBUM_SLIVER) lo = mid + 1;
+		else hi = mid;
+	}
+	if (lo < l->n && l->cell[lo].y < end) at = l->cell[lo].y - top - 2;
+	for (int i = 0; i < l->nhead; i++)
+		if (l->head[i].y > end - DS_ALBUM_SLIVER && l->head[i].y < end && l->head[i].y - top < at) at = l->head[i].y - top;
+	return at;
+}
+
 int alb_head_at(const alb_layout *l, int top)
 {
 	int at = -1;
@@ -212,9 +235,9 @@ int alb_line_x(int w, int x0, int x1, int canvas_w)
 void alb_tabs_fit(const int *w, const int *small, int n, int open, int prev, int next, int x0, int x1,
                   int canvas_w, alb_tabs_row *out)
 {
-	static const struct { int gap; bool small; } STEP[] = { { 30, false }, { 16, false }, { 16, true } };
+	static const struct { int gap; bool small; } STEP[] = { { 30, false }, { 16, false }, { 16, true }, { 10, true } };
 	const int steps = (int)(sizeof STEP / sizeof STEP[0]);
-	int gap = 16, total = 0, x, s;
+	int gap = 10, total = 0, x, s;
 
 	memset(out, 0, sizeof *out);
 	if (n > ALB_TABS_MOST) n = ALB_TABS_MOST;
@@ -230,19 +253,36 @@ void alb_tabs_fit(const int *w, const int *small, int n, int open, int prev, int
 	out->small = s < steps ? STEP[s].small : true;
 	out->w = (out->small ? small : w)[open];
 	if (s == steps) {
+		/* The open one, then its neighbors, the nearest first, while they fit */
 		int room = x1 - x0 - prev - next - 2 * gap;
+		bool left = true, right = true;
 
 		out->first = open;
 		out->n = 1;
 		if (out->w > room) out->w = room > 0 ? room : 0;
-		total = prev + next + 2 * gap + out->w;
+		room -= out->w;
+		while (left || right) {
+			if (right) {
+				const int i = out->first + out->n;
+
+				if ((right = i < n && small[i] + gap <= room)) out->n++, room -= small[i] + gap;
+			}
+			if (left) {
+				const int i = out->first - 1;
+
+				if ((left = i >= 0 && small[i] + gap <= room)) out->first--, out->n++, room -= small[i] + gap;
+			}
+		}
+		total = prev + next + gap + out->w + gap;
+		for (int i = out->first; i < out->first + out->n; i++)
+			if (i != open) total += small[i] + gap;
 	}
 	x = alb_line_x(total, x0, x1, canvas_w);
 	out->prev = x;
 	x += prev + gap;
 	for (int i = out->first; i < out->first + out->n; i++) {
 		out->x[i] = x;
-		x += (out->n == 1 ? out->w : (out->small ? small : w)[i]) + gap;
+		x += (i == open ? out->w : (out->small ? small : w)[i]) + gap;
 	}
 	out->next = x;
 }

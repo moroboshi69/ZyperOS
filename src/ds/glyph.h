@@ -75,6 +75,9 @@ typedef enum {
 	UI_GLYPH_CLOUD_UP, UI_GLYPH_CLOUD_OFF, UI_GLYPH_CLOUD_OK, UI_GLYPH_PICTURE, UI_GLYPH_KEY,
 	/* ...and Share Games' */
 	UI_GLYPH_SEND, UI_GLYPH_RECEIVE,
+	/* ...and Album's two: a camera for a screenshot, and a controller for a
+	 * clip that can be played from */
+	UI_GLYPH_CAMERA, UI_GLYPH_PAD,
 	UI_GLYPH_COUNT
 } ui_glyph;
 void ui_glyph_draw(SDL_Renderer *r, ui_glyph g, int cx, int cy, int size,

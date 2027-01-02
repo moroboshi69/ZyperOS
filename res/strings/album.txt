@@ -17,19 +17,61 @@ vi = Album
 ko = 앨범
 ru = Альбом
 
-[album.library]
-note = Album's first tab: every picture of the card in one stream, by day. As the Library tab of a phone's photo app. tight: a tab's name.
-en = Library
-zh-Hans = 图库
-es = Fototeca
-pt-BR = Fototeca
-fr = Photothèque
-de = Mediathek
-ja = ライブラリ
-it = Libreria
-vi = Thư viện
-ko = 보관함
-ru = Библиотека
+[album.all]
+note = Album's first tab, and an open album's: everything in it, whatever its kind. tight: a tab's name.
+en = All
+zh-Hans = 全部
+es = Todo
+pt-BR = Tudo
+fr = Tout
+de = Alle
+ja = すべて
+it = Tutto
+vi = Tất cả
+ko = 전체
+ru = Все
+
+[album.tab_shots]
+note = A tab of Album: the screenshots alone. tight: a tab's name.
+en = Screenshots
+zh-Hans = 截图
+es = Capturas de pantalla
+pt-BR = Capturas de tela
+fr = Captures d'écran
+de = Screenshots
+ja = スクリーンショット
+it = Screenshot
+vi = Ảnh màn hình
+ko = 스크린샷
+ru = Скриншоты
+
+[album.tab_clips]
+note = A tab of Album: every video of a game, however it was saved. The same word as mp4.hint_clip, for several. tight: a tab's name.
+en = Clips
+zh-Hans = 片段
+es = Clips
+pt-BR = Clipes
+fr = Clips
+de = Clips
+ja = クリップ
+it = Clip
+vi = Clip
+ko = 클립
+ru = Клипы
+
+[album.only_game]
+note = A row of a screenshot's or a clip's Details: opens the page with everything saved in that game, its screenshots and its clips. tight: a row of a menu.
+en = Show All from This Game
+zh-Hans = 显示此游戏的全部内容
+es = Mostrar todo de este juego
+pt-BR = Mostrar tudo deste jogo
+fr = Afficher tout de ce jeu
+de = Alles aus diesem Spiel zeigen
+ja = このゲームのすべてを表示
+it = Mostra tutto di questo gioco
+vi = Hiện tất cả từ trò chơi này
+ko = 이 게임의 모든 항목 보기
+ru = Показать всё из этой игры
 
 [album.albums]
 note = Album's second tab: the pictures sorted into albums (Favorites, Pictures, one a game, Recently Deleted). tight: a tab's name.
@@ -214,25 +256,25 @@ ko = %1$s %2$d일
 ru = %2$d %1$s
 
 [album.count]
-note = How many pictures: under the Album group's name on the home, and beside an album's name on the line under the grid.
-en.one = %d picture
-en.other = %d pictures
-zh-Hans = %d 张图片
-es.one = %d imagen
-es.other = %d imágenes
-pt-BR.one = %d imagem
-pt-BR.other = %d imagens
-fr.one = %d image
-fr.other = %d images
-de.one = %d Bild
-de.other = %d Bilder
-ja = %d 枚の画像
-it.one = %d immagine
-it.other = %d immagini
-vi = %d ảnh
-ko = 사진 %d장
-ru.one = Картинок: %d
-ru.other = Картинок: %d
+note = How many things Album has, screenshots, clips and photos together: under Album's name on the home, and beside an album's name on the line under the grid.
+en.one = %d item
+en.other = %d items
+zh-Hans = %d 个项目
+es.one = %d elemento
+es.other = %d elementos
+pt-BR.one = %d item
+pt-BR.other = %d itens
+fr.one = %d élément
+fr.other = %d éléments
+de.one = %d Objekt
+de.other = %d Objekte
+ja = %d 項目
+it.one = %d elemento
+it.other = %d elementi
+vi = %d mục
+ko = 항목 %d개
+ru.one = Объектов: %d
+ru.other = Объектов: %d
 
 [album.goes_in]
 note = In Recently Deleted, on the line under the grid: how many days the focused picture has left before it is taken off the card for good.
@@ -794,41 +836,6 @@ vi = Đổi phím tắt
 ko = 단축키 바꾸기
 ru = Поменять кнопки местами
 
-[album.videos]
-note = The album of every screen recording and every clip on the card, between Pictures and the games' own. As a phone's Videos. tight: under an album's picture, and a page's heading.
-en = Videos
-zh-Hans = 视频
-es = Videos
-pt-BR = Vídeos
-fr = Vidéos
-de = Videos
-ja = ビデオ
-it = Video
-vi = Video
-ko = 동영상
-ru = Видео
-
-[album.video_count]
-note = How many videos: beside the Videos album's name on the line under the grid. As album.count.
-en.one = %d video
-en.other = %d videos
-zh-Hans = %d 个视频
-es.one = %d video
-es.other = %d videos
-pt-BR.one = %d vídeo
-pt-BR.other = %d vídeos
-fr.one = %d vidéo
-fr.other = %d vidéos
-de.one = %d Video
-de.other = %d Videos
-ja = %d 本のビデオ
-it.one = %d video
-it.other = %d video
-vi = %d video
-ko = 동영상 %d개
-ru.one = Видео: %d
-ru.other = Видео: %d
-
 [album.broken]
 note = Album's viewer, in the middle of the screen, and the first line of a pop-up: a screen recording that a power-off cut short, and that ZyperOS tried to make whole and could not. The file is still there. Short.
 en = This recording could not be repaired
@@ -1178,6 +1185,20 @@ it = Prima le più grandi
 vi = Lớn nhất trước
 ko = 큰 순서
 ru = Сначала большие
+
+[album.hint_options]
+note = Beside the MENU button on the line of buttons under Album's pictures: opens Album's menu. Not the button's own name. tight: a button's hint.
+en = Options
+zh-Hans = 选项
+es = Opciones
+pt-BR = Opções
+fr = Options
+de = Optionen
+ja = オプション
+it = Opzioni
+vi = Tùy chọn
+ko = 옵션
+ru = Опции
 
 [album.hint_sort]
 note = The word by Y at the foot of Album's page: opens Sort By (sysmenu.sort_by). As short as it can be. tight

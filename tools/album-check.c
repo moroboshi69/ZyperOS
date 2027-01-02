@@ -314,14 +314,14 @@ static void scan(void)
 	ck(na == 7, "seven albums");
 	if (na == 7) {
 		ck(al[0].kind == ALB_A_FAV && al[0].count == 0 && al[0].first == -1, "Favorites first, empty");
-		ck(al[1].kind == ALB_A_PICS && al[1].count == 2 && al[1].first == 4, "then Pictures, on its newest");
+		ck(al[1].kind == ALB_A_FOLDER && !strcmp(al[1].game, "trip") && al[1].count == 1, "then a folder of Pictures each, a loose picture in none");
 		ck(al[2].kind == ALB_A_GAME && !strcmp(al[2].game, "Metroid Fusion") && al[2].count == 1 && al[2].owner == 1 &&
 		   !strcmp(al[3].game, "Super Metroid") && al[3].count == 2 && al[3].first == 1 &&
 		   !strcmp(al[4].game, "ZyperOS") && al[4].owner == -1 && !strcmp(al[5].game, "He-Man"),
 		   "then a game each, the one with the newest picture first");
 		ck(al[6].kind == ALB_A_DELETED && al[6].count == 0 && al[6].first == -1, "Recently Deleted last, always");
 		ck(alb_in_album(&al[3], &it[1]) && alb_in_album(&al[3], &it[2]) && !alb_in_album(&al[3], &it[0]) &&
-		   alb_in_album(&al[1], &it[4]) && !alb_in_album(&al[1], &it[1]), "and each picture in its album");
+		   alb_in_album(&al[1], &it[al[1].first]) && !alb_in_album(&al[1], &it[1]), "and each picture in its album");
 	}
 	free(it);
 
@@ -347,7 +347,7 @@ static void scan(void)
 		ck(x && x->owner == 1 && alb_count(g_card, TWO, 4, 1) == n, "and OpenBOR's own are read once");
 		free(it);
 	}
-	ck(alb_albums(NULL, 0, NULL, 0, al, 16) == 3, "with no picture: Favorites, Pictures and Recently Deleted");
+	ck(alb_albums(NULL, 0, NULL, 0, al, 16) == 2, "with no picture: Favorites and Recently Deleted");
 }
 
 #define DEL_SM1 ".album/deleted/" SM1
@@ -706,7 +706,7 @@ static bool cell_is(const alb_layout *l, int i, int x, int y, int w, int h, int 
  * stands on another */
 static void tabs_room(void)
 {
-	static const int W[][3] = { { 118, 112, 104 }, { 158, 100, 104 }, { 178, 128, 104 }, { 226, 170, 104 } };
+	static const int W[][6] = { { 48, 190, 76, 126, 112, 104 }, { 60, 270, 82, 148, 100, 104 }, { 118, 112, 104, 90, 90, 90 }, { 226, 170, 104, 150, 130, 104 } };
 	static const int CANVAS[] = { 1024, 1056, 1280, 1368, 1624 };
 	alb_tabs_row t;
 	bool in = true, apart = true, stays = true, whole = true;
@@ -715,13 +715,14 @@ static void tabs_room(void)
 	for (size_t c = 0; c < sizeof CANVAS / sizeof CANVAS[0]; c++)
 	for (size_t k = 0; k < sizeof W / sizeof W[0]; k++)
 	for (int marks = 0; marks <= CANVAS[c] - 260; marks += 7)
-	for (int n = 2; n <= 3; n++)
+	for (int n = 3; n <= 6; n += n < 5 ? 2 : 1)
 	for (int open = 0; open < n; open++) {
 		const int x0 = 190, x1 = CANVAS[c] - 64 - marks - 24;
-		int small[3], end;
+		int small[6], end, all = 92;
 
 		if (x1 < x0) continue;
-		for (int i = 0; i < 3; i++) small[i] = W[k][i] * 28 / 34;
+		for (int i = 0; i < 6; i++) small[i] = W[k][i] * 28 / 34;
+		for (int i = 0; i < n; i++) all += small[i];
 		alb_tabs_fit(W[k], small, n, open, 46, 46, x0, x1, CANVAS[c], &t);
 		kinds |= t.n == 1 ? 4 : t.small ? 2 : 1;
 		/* With room for the open name at all, all of it is in the room */
@@ -731,12 +732,14 @@ static void tabs_room(void)
 		for (int i = t.first; i < t.first + t.n; i++) {
 			const int w = i == open ? t.w : (t.small ? small : W[k])[i];
 
-			if (t.x[i] < end + 16) apart = false;
+			if (t.x[i] < end + 10) apart = false;
 			end = t.x[i] + w;
 		}
-		if (t.next < end + 16) apart = false;
-		/* Every tab stays wherever the closest of the three rows fits */
-		if (t.n < n && small[0] + small[1] + (n > 2 ? small[2] : 0) + 92 + 16 * (n + 1) <= x1 - x0) whole = false;
+		if (t.next < end + 10) apart = false;
+		/* Every tab stays wherever the closest of the rows fits */
+		if (t.n < n && all + 10 * (n + 1) <= x1 - x0) whole = false;
+		/* ...and where it does not, a neighbor of the open one is there if it fits */
+		if (t.n == 1 && ((open && small[open] + small[open - 1] + 92 + 30 <= x1 - x0) || (open < n - 1 && small[open] + small[open + 1] + 92 + 30 <= x1 - x0))) whole = false;
 	}
 	ck(in, "Album's tabs reach neither the clock nor the marks");
 	ck(apart, "none of them stands on another");
@@ -745,7 +748,7 @@ static void tabs_room(void)
 	ck(kinds == 7, "the check saw the row at its size, in the smaller face and with one tab alone");
 	/* Few marks: in the middle, as ever */
 	alb_tabs_fit(W[0], W[0], 3, 2, 46, 46, 190, 800, 1024, &t);
-	ck(!t.small && t.n == 3 && t.prev == (1024 - (118 + 112 + 104 + 92 + 120)) / 2, "with room they stand in the middle");
+	ck(!t.small && t.n == 3 && t.prev == (1024 - (48 + 190 + 76 + 92 + 120)) / 2, "with room they stand in the middle");
 	ck(alb_line_x(300, 190, 800, 1024) == 362 && alb_line_x(500, 190, 700, 1024) == 200 && alb_line_x(700, 190, 700, 1024) == 190,
 	   "an album's name in the middle, or as near to it as the room lets it");
 }
@@ -760,27 +763,27 @@ static void grid(void)
 	/* The Library on a 1024 x 768 canvas: five in a row, 174 wide, 6 apart */
 	ck(alb_lay_photos(KEYS, 7, false, 174, 1024, 768, &l) && l.n == 7 && l.cols == 5 && l.nhead == 2 && l.view_h == 500,
 	   "seven pictures under two headings, five in a row");
-	ck(cell_is(&l, 0, 65, 50, 174, 174, 0, 0) && l.cell[1].x == 245 && l.cell[4].x == 785 && l.head[0].y == 0 && l.head[0].item == 0,
+	ck(cell_is(&l, 0, 65, 50, 174, 130, 0, 0) && l.cell[1].x == 245 && l.cell[4].x == 785 && l.head[0].y == 0 && l.head[0].item == 0,
 	   "the first row under its heading");
-	ck(cell_is(&l, 5, 65, 230, 174, 174, 1, 0), "the sixth starts a second row");
-	ck(l.head[1].y == 416 && l.head[1].item == 6 && cell_is(&l, 6, 65, 466, 174, 174, 2, 0) && l.height == 654,
+	ck(cell_is(&l, 5, 65, 186, 174, 130, 1, 0), "the sixth starts a second row");
+	ck(l.head[1].y == 328 && l.head[1].item == 6 && cell_is(&l, 6, 65, 378, 174, 130, 2, 0) && l.height == 522,
 	   "the next heading after a part's last row, its picture under it");
 	ck(alb_move(&l, 4, 1, 0) == 5 && alb_move(&l, 0, -1, 0) == -1 && alb_move(&l, 6, 1, 0) == -1,
 	   "Right goes on to the next row, and the ends are ends");
 	ck(alb_move(&l, 4, 0, 1) == 5 && alb_move(&l, 5, 0, 1) == 6 && alb_move(&l, 6, 0, 1) == -1 && alb_move(&l, 6, 0, -1) == 5 &&
 	   alb_move(&l, 5, 0, -1) == 0 && alb_move(&l, 2, 0, -1) == -1,
 	   "Down and Up keep the column, or take the last of a shorter row");
-	ck(alb_aim(&l, 6, 0) == 152 && alb_aim(&l, 0, 152) == 0 && alb_aim(&l, 5, 0) == 0 && alb_aim(&l, 5, 152) == 152,
+	ck(alb_aim(&l, 6, 0) == 20 && alb_aim(&l, 0, 20) == 0 && alb_aim(&l, 5, 0) == 0 && alb_aim(&l, 5, 20) == 20,
 	   "the scroll moves only as far as it must");
-	ck(alb_head_at(&l, 0) == -1 && alb_head_at(&l, 60) == 0 && alb_head_at(&l, 430) == 1,
+	ck(alb_head_at(&l, 0) == -1 && alb_head_at(&l, 60) == 0 && alb_head_at(&l, 342) == 1,
 	   "the heading that has scrolled away");
 	alb_window(&l, 0, &first, &last);
 	ck(first == 0 && last == 6, "every cell near the window is in it");
 	alb_lay_free(&l);
 
 	/* An album: no headings */
-	ck(alb_lay_photos(KEYS, 7, true, 174, 1024, 768, &l) && l.nhead == 0 && cell_is(&l, 0, 65, 14, 174, 174, 0, 0) &&
-	   cell_is(&l, 5, 65, 194, 174, 174, 1, 0) && alb_head_at(&l, 300) == -1, "a grid with no headings");
+	ck(alb_lay_photos(KEYS, 7, true, 174, 1024, 768, &l) && l.nhead == 0 && cell_is(&l, 0, 65, 14, 174, 130, 0, 0) &&
+	   cell_is(&l, 5, 65, 150, 174, 130, 1, 0) && alb_head_at(&l, 300) == -1, "a grid with no headings");
 	alb_lay_free(&l);
 	ck(alb_lay_photos(KEYS, 2, false, 174, 1024, 768, &l) && alb_aim(&l, 1, 77) == 0, "a grid shorter than the window never scrolls");
 	alb_lay_free(&l);
@@ -788,20 +791,27 @@ static void grid(void)
 	alb_lay_free(&l);
 
 	/* A wider canvas (1368 x 768) fills its width with more of them */
-	ck(alb_lay_photos(KEYS, 7, true, 174, 1368, 768, &l) && l.cols == 7 && cell_is(&l, 0, 64, 14, 172, 172, 0, 0) && l.cell[6].x == 64 + 6 * 178,
+	ck(alb_lay_photos(KEYS, 7, true, 174, 1368, 768, &l) && l.cols == 7 && cell_is(&l, 0, 64, 14, 172, 129, 0, 0) && l.cell[6].x == 64 + 6 * 178,
 	   "a wide screen has seven in a row");
 	alb_lay_free(&l);
 	/* A taller one (1024 x 1024) has a taller window */
 	ck(alb_lay_photos(KEYS, 7, false, 174, 1024, 1024, &l) && l.view_h == 756 && alb_aim(&l, 6, 0) == 0, "a square screen has a taller window");
 	alb_lay_free(&l);
 
+	/* A row or a heading whose first line alone would show is left out */
+	ck(alb_lay_photos(KEYS, 7, true, 288, 1024, 768, &l) && l.cell[6].y == 478 && alb_shown(&l, 0) == 476 && alb_shown(&l, 30) == 500,
+	   "the grid ends over a row that only starts, and shows one that does more");
+	alb_lay_free(&l);
+	ck(alb_lay_photos(KEYS, 7, false, 174, 1024, 768, &l) && alb_shown(&l, 0) == 500 && alb_shown(&l, l.height) == 500, "and has all of its window else");
+	alb_lay_free(&l);
+
 	/* Its zooms on a 1024 canvas: 3, 5, 7 and 10 in a row, filling it */
 	{
-		static const int COLS[ALB_ZOOMS] = { 3, 5, 7, 10 }, WIDE[ALB_ZOOMS] = { 294, 174, 122, 84 };
+		static const int COLS[ALB_ZOOMS] = { 3, 5, 7, 10 }, WIDE[ALB_ZOOMS] = { 288, 174, 122, 84 };
 
 		for (int z = 0; z < ALB_ZOOMS; z++) {
 			ck(alb_lay_photos(KEYS, 7, false, alb_zoom_tile(z), 1024, 768, &l) && l.cols == COLS[z] && l.cell[0].w == WIDE[z] &&
-			   l.cell[0].h == WIDE[z] && l.cell[COLS[z] > 6 ? 5 : COLS[z] - 1].x + WIDE[z] <= 1024 - 64, "a zoom's pictures in a row");
+			   l.cell[0].h == WIDE[z] * 3 / 4 && l.cell[COLS[z] > 6 ? 5 : COLS[z] - 1].x + WIDE[z] <= 1024 - 64, "a zoom's pictures in a row");
 			alb_lay_free(&l);
 		}
 	}
@@ -1241,10 +1251,14 @@ static void recordings(void)
 	v = item(it, c, "Screenshots/SNES/Zelda 2026-12-19 10.00.00.mp4");
 	ck(v && v->kind == ALB_VIDEO && !v->ms, "a file by that name with no video in it is there, with no length");
 	na = alb_albums(it, c, NULL, 0, al, 8);
-	ck(na == 6 && al[0].kind == ALB_A_FAV && al[1].kind == ALB_A_PICS && al[2].kind == ALB_A_VIDEOS && al[3].kind == ALB_A_GAME &&
-	   al[5].kind == ALB_A_DELETED, "Videos is between Pictures and the games");
-	ck(na == 6 && al[2].count == 2 && !strcmp(it[al[2].first].path, V) && al[1].count == 0, "with every recording, the newest first");
-	ck(na == 6 && !strcmp(al[3].game, "Super Metroid") && al[3].count == 2, "and a game's album has its recordings with its pictures");
+	ck(na == 4 && al[0].kind == ALB_A_FAV && al[1].kind == ALB_A_GAME && al[3].kind == ALB_A_DELETED, "a recording makes no album of its own");
+	ck(na == 4 && !strcmp(al[1].game, "Super Metroid") && al[1].count == 2, "a game's album has its recordings with its pictures");
+	if (na == 4) {
+		int of[ALB_KINDS];
+
+		alb_count_kinds(&al[1], it, c, of);
+		ck(of[ALB_K_SHOT] == 1 && of[ALB_K_VIDEO] == 1 && !of[ALB_K_CLIP] && !of[ALB_K_PHOTO], "and how many it has of each kind");
+	}
 
 	/* Delete and Restore are a picture's */
 	v = item(it, c, V);
@@ -1262,7 +1276,7 @@ static void recordings(void)
 	unlink(p);
 	c = alb_scan(g_card, SYS, 3, 2, NULL, &it);
 	na = alb_albums(it, c, NULL, 0, al, 8);
-	ck(na == 4 && al[2].kind == ALB_A_GAME, "with none, there is no Videos");
+	ck(na == 3 && al[1].kind == ALB_A_GAME && al[1].count == 1, "a game whose recordings went has an album for what is left");
 	free(it);
 	/* A clip of a rewind: a picture that says how long it plays */
 	{
@@ -1283,8 +1297,7 @@ static void recordings(void)
 		ck(v && v == &it[0] && v->when == shot_secs(2026, 12, 22, 10, 0, 0), "the newest, by the time in its name");
 		ck(c == 2 && alb_count(g_card, SYS, 3, 2) == c, "counted with the pictures, and a file of another name is not");
 		na = alb_albums(it, c, NULL, 0, al, 8);
-		ck(na == 5 && al[2].kind == ALB_A_VIDEOS && al[2].count == 1 && al[2].first == 0, "in Videos, which is there for a clip alone");
-		ck(na == 5 && al[3].kind == ALB_A_GAME && al[3].count == 2 && !strcmp(al[3].game, "Super Metroid"), "and in its game's album");
+		ck(na == 3 && al[1].kind == ALB_A_GAME && al[1].count == 2 && al[1].first == 0 && !strcmp(al[1].game, "Super Metroid"), "it is in its game's album");
 		ck(v && alb_delete(NULL, g_card, v, 10000) && !on_card(CLIP), "it is deleted as a picture is");
 		d = alb_deleted(g_card, 10004, &del);
 		ck(d == 1 && del[0].kind == ALB_CLIP && del[0].ms == 30000, "a clip still in Recently Deleted");

@@ -12,8 +12,9 @@
  * content (0 is its first heading, or its first row's room), not of the
  * screen: the page draws a cell at DS_ALBUM_TOP + y - the scroll.
  *
- * The Library has five pictures in a row on a 1024-wide canvas, 174 units
- * each, 6 apart; zoomed in three, zoomed out seven, then ten. A wider canvas
+ * Three pictures in a row on a 1024-wide canvas, 288 units each and 16
+ * apart; zoomed out five, seven, then ten, 6 apart. Each cell is a screen's
+ * shape, 4:3, and has the whole of its picture. A wider canvas
  * has as many of about that size as fill it, and a taller one a taller
  * window. The albums are four in a row there, 206
  * by 154, 24 apart, each with the room of its name under it. */
@@ -37,8 +38,11 @@ typedef struct {
  * the days (src/album.h's alb_group, the same number). And about how wide a
  * picture is at one. */
 #define ALB_ZOOMS 4
-#define ALB_ZOOM_SHIPS 1
+#define ALB_ZOOM_SHIPS 1                 /* the games' Grid view (src/gamegrid.h) */
+#define ALB_ZOOM_ALBUM 0                 /* Album's own */
 int alb_zoom_tile(int zoom);
+/* ...and how far apart they are */
+int alb_gap(int tile);
 
 /* The pictures: key[i] is picture i's heading (alb_head.key), a new heading
  * wherever it changes; `flat` for a grid with no headings at all (an
@@ -56,6 +60,9 @@ int alb_move(const alb_layout *l, int cur, int dx, int dy);
  * must be: a picture keeps the room of a heading over it and a little under
  * it, an album a little over it and the room of its name under it. */
 int alb_aim(const alb_layout *l, int cur, int top);
+/* How much of the window shows at `top`: all of it, or as far as the row or
+ * the heading whose first line alone would show under the last whole one */
+int alb_shown(const alb_layout *l, int top);
 /* The cells within a picture's height of the window at `top`: the first and
  * the last (last < first for none). These are the ones worth a texture. */
 void alb_window(const alb_layout *l, int top, int *first, int *last);
@@ -83,7 +90,7 @@ int alb_pan_most(int size, int room);
  * the middle of the screen, or as near to it as that room lets them. Where
  * they are too wide for it they close up, then go to the smaller face, then
  * the open tab stands alone between its keys, cut to what is left. */
-#define ALB_TABS_MOST 4
+#define ALB_TABS_MOST 6
 typedef struct {
 	bool small;                 /* the smaller face */
 	int  first, n;              /* the tabs that are drawn */

@@ -15,6 +15,9 @@
 enum { AT_B, AT_A, AT_THIRD, AT_MENU, AT_Y, AT_X, PLACES };
 /* Of a line 896 wide; X ends at its right end */
 static const int LEFT[AT_X] = { 0, 124, 250, 462, 611 };
+static const int ALBUM[AT_X] = { 0, 124, 250, 442, 636 };
+/* ...and beside START, whose Select All is longer than Zoom */
+static const int ALBUM_START[AT_X] = { 0, 124, 250, 508, 636 };
 
 static int place_of(const char *key)
 {
@@ -22,7 +25,7 @@ static int place_of(const char *key)
 	     : !strcmp(key, "Y") ? AT_Y : !strcmp(key, "X") ? AT_X : AT_THIRD;
 }
 
-void footline_draw(SDL_Renderer *r, const key_hint *h, int n, int cy, Uint8 alpha)
+static void line(SDL_Renderer *r, const int left[AT_X], const key_hint *h, int n, int cy, Uint8 alpha)
 {
 	const key_hint *in[PLACES] = { NULL };
 	key_hint sorted[PLACES];
@@ -37,7 +40,7 @@ void footline_draw(SDL_Renderer *r, const key_hint *h, int n, int cy, Uint8 alph
 		if (!in[i]) continue;
 		sorted[k++] = *in[i];
 		w = page_hint_width(in[i]->key, in[i]->label, false);
-		x[i] = i == AT_X ? ROOM - w : LEFT[i] * ROOM / 896;
+		x[i] = i == AT_X ? ROOM - w : left[i] * ROOM / 896;
 		if (x[i] < end + DS_GRID * 2) fits = false;
 		end = x[i] + w;
 	}
@@ -48,4 +51,14 @@ void footline_draw(SDL_Renderer *r, const key_hint *h, int n, int cy, Uint8 alph
 	}
 	for (i = 0; i < PLACES; i++)
 		if (in[i]) page_hint_fade(r, in[i]->key, in[i]->label, EDGE + x[i], cy, false, false, alpha);
+}
+
+void footline_draw(SDL_Renderer *r, const key_hint *h, int n, int cy, Uint8 alpha) { line(r, LEFT, h, n, cy, alpha); }
+
+void footline_album(SDL_Renderer *r, const key_hint *h, int n, int cy, Uint8 alpha)
+{
+	bool start = false;
+
+	for (int i = 0; i < n; i++) start = start || !strcmp(h[i].key, "START");
+	line(r, start ? ALBUM_START : ALBUM, h, n, cy, alpha);
 }

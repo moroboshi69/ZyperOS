@@ -11,6 +11,7 @@
 #include "albumgrid.h"
 #include "albumkeys.h"
 #include "app.h"
+#include "ds/glyph.h"
 
 #include <SDL.h>
 #include <stdbool.h>
@@ -20,8 +21,11 @@
 /* Favorites, Pictures, the games and Recently Deleted, at most */
 #define ALBUM_ALBUMS 1024
 
-/* The third is there only with an Immich server (album_tabs, src/album_immich.h) */
-enum { ALBUM_TAB_LIBRARY, ALBUM_TAB_ALBUMS, ALBUM_TAB_IMMICH, ALBUM_TABS };
+/* All, Screenshots, Clips, Pictures and Albums; the last is there only with an
+ * Immich server (album_tabs, src/album_immich.h) */
+enum { ALBUM_TAB_LIBRARY, ALBUM_TAB_SHOTS, ALBUM_TAB_CLIPS, ALBUM_TAB_PICS, ALBUM_TAB_ALBUMS, ALBUM_TAB_IMMICH, ALBUM_TABS };
+/* An open album's own, where it can have more than one kind in it */
+enum { ALBUM_PART_ALL, ALBUM_PART_SHOTS, ALBUM_PART_CLIPS, ALBUM_PARTS };
 
 /* A picture as a texture: asked of the art workers, then here or not */
 typedef struct {
@@ -52,6 +56,9 @@ typedef struct album_state {
 
 	int tab;                      /* ALBUM_TAB_* */
 	int open;                     /* the album that is open: its place in al; -1 for none */
+	int part;                     /* ALBUM_PART_*, of a game's, of Favorites and of Recently Deleted */
+	int back_tab;                 /* the tab the album was opened from, which B goes back to */
+	int drop;                     /* how far lower the grid begins, under an open album's name */
 	/* What is in sight. Pictures: each a place in `it` (in `del` when
 	 * list_del). The Albums tab: nothing here, the albums are al's. */
 	int *list;
@@ -88,6 +95,7 @@ typedef struct album_state {
 	unsigned zoom_at;
 	abk_keys keys;                /* the shortcuts */
 	bool show_asked;              /* Play Slideshow, picked in the menu */
+	bool game_asked;              /* Show All from This Game, picked in the viewer: the page opens it */
 	/* Select Several (album_screen.c): the card's pictures have their own mark
 	 * (alb_item.pick), the server's are marked here by their place */
 	bool picking;
@@ -135,10 +143,10 @@ void album_path(const alb_item *it, char *out, size_t n);
 SDL_Texture *album_load_now(SDL_Renderer *r, const char *path, int max_side, int *w, int *h);
 
 /* How the headings of the list in sight group: the zoom's, but a month
- * each for the server's photos as it ships (a library of years) */
+ * each for the server's photos until farther out (a library of years) */
 static inline alb_group album_group(const album_state *st)
 {
-	return st->tab == ALBUM_TAB_IMMICH && st->zoom == ALB_ZOOM_SHIPS ? ALB_G_MONTHS : (alb_group)st->zoom;
+	return st->tab == ALBUM_TAB_IMMICH && st->zoom <= ALB_G_RECENT ? ALB_G_MONTHS : (alb_group)st->zoom;
 }
 
 /* What the list in sight is sorted by: what was picked, where that is one of
@@ -162,6 +170,10 @@ SDL_Rect album_cell_on_screen(const album_state *st, int i);
 void album_tile_draw(album_state *st, int i, const SDL_Rect *dst);
 /* The play mark, a triangle `h` units tall from `x`, its middle at `cy` */
 void album_play_mark(SDL_Renderer *r, float x, float cy, float h, SDL_Color c);
+/* The mark of a kind of picture, where Album says what one is */
+ui_glyph album_mark(alb_mark k);
+/* How many of each kind the game of `it` has */
+bool album_game_kinds(const album_state *st, const alb_item *it, int out[ALB_KINDS]);
 /* The game a screenshot or a recording is of, where it is on the card: its shelf and
  * its place among the shelf's games. False when it is not there. */
 bool album_game_of(album_state *st, const alb_item *it, int *shelf, int *game);

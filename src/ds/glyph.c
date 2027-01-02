@@ -295,6 +295,28 @@ static void g_build(ui_glyph g, g_shape *s)
 		g_line(s, 0.66f, 0.38f, 0.66f, 0.38f, 1.6f * G_W);
 		return;
 	}
+	if (g == UI_GLYPH_CAMERA) {
+		/* Its body, the finder's hump on top, and the lens */
+		static const float P[9][2] = { { .08f, .32f }, { .28f, .32f }, { .36f, .18f }, { .64f, .18f }, { .72f, .32f },
+		                               { .92f, .32f }, { .92f, .82f }, { .08f, .82f }, { .08f, .32f } };
+
+		for (int i = 0; i < 8; i++) g_line(s, P[i][0], P[i][1], P[i + 1][0], P[i + 1][1], G_W);
+		for (int i = 0; i < 3; i++) g_arc(s, 0.50f, 0.56f, 0.15f, (float)i * 2.0944f, (float)(i + 1) * 2.0944f);
+		return;
+	}
+	if (g == UI_GLYPH_PAD) {
+		/* A controller from the front: its two grips, the d-pad and a button */
+		static const float P[9][2] = { { .28f, .26f }, { .72f, .26f }, { .84f, .36f }, { .94f, .70f }, { .84f, .80f },
+		                               { .66f, .64f }, { .34f, .64f }, { .16f, .80f }, { .06f, .70f } };
+
+		for (int i = 0; i < 8; i++) g_line(s, P[i][0], P[i][1], P[i + 1][0], P[i + 1][1], G_W);
+		g_line(s, 0.06f, 0.70f, 0.16f, 0.36f, G_W);
+		g_line(s, 0.16f, 0.36f, 0.28f, 0.26f, G_W);
+		g_line(s, 0.34f, 0.38f, 0.34f, 0.54f, 0.8f * G_W);
+		g_line(s, 0.26f, 0.46f, 0.42f, 0.46f, 0.8f * G_W);
+		g_line(s, 0.68f, 0.46f, 0.68f, 0.46f, 1.3f * G_W);
+		return;
+	}
 	if (g == UI_GLYPH_KEY) {
 		/* A key: its ring at the lower left, its stem up to the right,
 		 * and two teeth */

@@ -519,12 +519,27 @@ static bool same_game(const alb_album *a, const alb_item *it)
 	       !memcmp(a->game, alb_base(it), it->glen);
 }
 
+/* The folder of Pictures/ that a picture is in, the first under it; 0 for a
+ * loose one */
+static size_t folder_of(const alb_item *it, const char **at)
+{
+	const size_t d = strlen(ALB_PICTURES_DIR "/");
+	const char *end;
+
+	if (it->kind != ALB_PIC || strncmp(it->path, ALB_PICTURES_DIR "/", d)) return 0;
+	*at = it->path + d;
+	end = strchr(*at, '/');
+	return end ? (size_t)(end - *at) : 0;
+}
+
 bool alb_in_album(const alb_album *a, const alb_item *it)
 {
+	const char *f;
+	size_t n;
+
 	switch (a->kind) {
 	case ALB_A_FAV: return it->fav && !it->days;
-	case ALB_A_PICS: return it->kind == ALB_PIC && !it->days;
-	case ALB_A_VIDEOS: return (it->kind == ALB_VIDEO || it->kind == ALB_CLIP) && !it->days;
+	case ALB_A_FOLDER: return !it->days && (n = folder_of(it, &f)) && strlen(a->game) == n && !memcmp(a->game, f, n);
 	case ALB_A_GAME: return same_game(a, it) && !it->days;
 	case ALB_A_DELETED: return it->days > 0;
 	case ALB_A_IMMICH: return false;
@@ -532,38 +547,54 @@ bool alb_in_album(const alb_album *a, const alb_item *it)
 	return false;
 }
 
-int alb_albums(const alb_item *it, int n, const alb_item *del, int ndel, alb_album *out, int cap)
+/* One album more for each folder or game that has none yet, after `na` of
+ * them: how many there are then, one place kept for Recently Deleted */
+static int albums_of(alb_album_kind kind, const alb_item *it, int n, alb_album *out, int na, int cap)
 {
-	int na = 0, games;
+	const int from = na;
 
-	if (cap < 4) return 0;
-	memset(out, 0, (size_t)cap * sizeof *out);
-	out[na] = (alb_album){ .kind = ALB_A_FAV, .owner = -1, .first = -1 };
-	out[na + 1] = (alb_album){ .kind = ALB_A_PICS, .owner = -1, .first = -1 };
-	out[na + 2] = (alb_album){ .kind = ALB_A_VIDEOS, .owner = -1, .first = -1 };
-	for (int i = 0; i < n; i++)
-		for (int k = 0; k < 3; k++)
-			if (alb_in_album(&out[na + k], &it[i])) {
-				if (!out[na + k].count++) out[na + k].first = i;
-			}
-	na += out[na + 2].count ? 3 : 2;
-	games = na;
 	for (int i = 0; i < n; i++) {
+		const char *name = alb_base(&it[i]);
+		size_t len;
 		int k;
 
-		if (!alb_of_game(&it[i]) || !it[i].glen || it[i].glen >= sizeof out->game) continue;
-		for (k = games; k < na; k++)
-			if (same_game(&out[k], &it[i])) break;
+		if (it[i].days) continue;
+		if (kind == ALB_A_FOLDER) len = folder_of(&it[i], &name);
+		else len = alb_of_game(&it[i]) ? it[i].glen : 0;
+		if (!len || len >= sizeof out->game) continue;
+		for (k = from; k < na; k++)
+			if (alb_in_album(&out[k], &it[i])) break;
 		if (k == na) {
-			if (na >= cap - 1) continue;   /* room for Recently Deleted, always */
-			out[na] = (alb_album){ .kind = ALB_A_GAME, .owner = it[i].owner, .first = i };
-			memcpy(out[na].game, alb_base(&it[i]), it[i].glen);
+			if (na >= cap - 1) continue;
+			out[na] = (alb_album){ .kind = kind, .owner = it[i].owner, .first = i };
+			memcpy(out[na].game, name, len);
 			na++;
 		}
 		out[k].count++;
 	}
+	return na;
+}
+
+int alb_albums(const alb_item *it, int n, const alb_item *del, int ndel, alb_album *out, int cap)
+{
+	int na = 1;
+
+	if (cap < 2) return 0;
+	memset(out, 0, (size_t)cap * sizeof *out);
+	out[0] = (alb_album){ .kind = ALB_A_FAV, .owner = -1, .first = -1 };
+	for (int i = 0; i < n; i++)
+		if (alb_in_album(&out[0], &it[i]) && !out[0].count++) out[0].first = i;
+	na = albums_of(ALB_A_FOLDER, it, n, out, na, cap);
+	na = albums_of(ALB_A_GAME, it, n, out, na, cap);
 	out[na] = (alb_album){ .kind = ALB_A_DELETED, .owner = -1, .count = ndel, .first = ndel > 0 && del ? 0 : -1 };
 	return na + 1;
+}
+
+void alb_count_kinds(const alb_album *a, const alb_item *it, int n, int out[ALB_KINDS])
+{
+	memset(out, 0, ALB_KINDS * sizeof *out);
+	for (int i = 0; i < n; i++)
+		if (alb_in_album(a, &it[i])) out[alb_mark_of(&it[i])]++;
 }
 
 /* ---- Sort By ------------------------------------------------------------- */

@@ -138,17 +138,17 @@ int alb_put_in(alb_item **it, int *n, const alb_item *x);
 /* `m` of them at once; false with no memory and the list as it was */
 bool alb_put_all(alb_item **it, int *n, const alb_item *x, int m);
 
-/* The Albums tab: Favorites, Pictures, Videos once there is one, a game each
- * (the game with the newest picture first; one game on two systems is two),
- * and Recently Deleted last, always. */
+/* The Albums tab: Favorites, a folder of Pictures/ each, a game each (the one
+ * with the newest picture first in both; one game on two systems is two), and
+ * Recently Deleted last, always. */
 typedef enum {
-	ALB_A_FAV, ALB_A_PICS, ALB_A_VIDEOS, ALB_A_GAME, ALB_A_DELETED,
+	ALB_A_FAV, ALB_A_FOLDER, ALB_A_GAME, ALB_A_DELETED,
 	ALB_A_IMMICH           /* one of the player's Immich server (src/album_immich.h): `game` says which */
 } alb_album_kind;
 typedef struct {
 	alb_album_kind kind;
 	short owner;           /* a game's system, as alb_item's */
-	char game[128];        /* a game's part of its files' names */
+	char game[128];        /* a game's part of its files' names; a folder's name */
 	int count;
 	int first;             /* its newest picture's place in the list (Recently Deleted: in `del`), -1 when empty */
 } alb_album;
@@ -156,6 +156,16 @@ typedef struct {
  * How many albums, `cap` at most. */
 int alb_albums(const alb_item *it, int n, const alb_item *del, int ndel, alb_album *out, int cap);
 bool alb_in_album(const alb_album *a, const alb_item *it);
+
+/* What a picture is, as its mark says it: a screenshot, a clip its game plays
+ * again (.clip), a clip or another video that is one, and a photo */
+typedef enum { ALB_K_SHOT, ALB_K_CLIP, ALB_K_VIDEO, ALB_K_PHOTO, ALB_KINDS } alb_mark;
+static inline alb_mark alb_mark_of(const alb_item *it)
+{
+	return it->kind == ALB_SHOT ? ALB_K_SHOT : it->kind == ALB_CLIP ? ALB_K_CLIP : it->kind == ALB_VIDEO ? ALB_K_VIDEO : ALB_K_PHOTO;
+}
+/* How many of each `a` has in the list; for Recently Deleted, give its own */
+void alb_count_kinds(const alb_album *a, const alb_item *it, int n, int out[ALB_KINDS]);
 
 /* Sort By. The first two go by when each was taken; Largest First has no
  * headings; the other two are under a heading each, by its name, the newest

@@ -46,7 +46,7 @@
 /* How far a step's picture slides in */
 #define SLIDE 110
 
-enum { ROW_PLAY, ROW_COVER, ROW_FAV, ROW_SHOW, ROW_DELETE, ROW_RESTORE, ROW_FOREVER, ROW_SAVE, ROW_AGAIN, ROW_LOST };
+enum { ROW_PLAY, ROW_COVER, ROW_GAME, ROW_FAV, ROW_SHOW, ROW_DELETE, ROW_RESTORE, ROW_FOREVER, ROW_SAVE, ROW_AGAIN, ROW_LOST };
 
 typedef struct {
 	album_state *st;
@@ -72,8 +72,8 @@ typedef struct {
 	/* The picture's game, found once a picture (album_game_of) */
 	int game_for, shelf, game;
 	bool has_game;
-	int rows[7], nrows;
-	bool dead[7];
+	int rows[8], nrows;
+	bool dead[8];
 	char name[192], facts[224], bytes[24];   /* the last for one that cannot be shown, which is all there is to say of it */
 	int words_for;
 } viewer;
@@ -274,6 +274,8 @@ static void rows_for(viewer *v)
 	} else if (it->kind == ALB_PIC && v->has_game) {
 		v->rows[v->nrows++] = ROW_COVER;       /* a cover of its game's, given back */
 	}
+	/* Not where the page is that already */
+	if (alb_of_game(it) && !(st->open >= 0 && st->al[st->open].kind == ALB_A_GAME)) v->rows[v->nrows++] = ROW_GAME;
 	v->rows[v->nrows++] = ROW_FAV;
 	v->rows[v->nrows++] = ROW_SHOW;
 	v->rows[v->nrows++] = ROW_DELETE;
@@ -284,6 +286,7 @@ static const char *row_word(const viewer *v, int row)
 	switch (row) {
 	case ROW_PLAY: return T(S_ALBUM_PLAY);
 	case ROW_COVER: return T(S_MEDIA_USE);
+	case ROW_GAME: return T(S_ALBUM_ONLY_GAME);
 	case ROW_FAV: return T(album_at(v->st, v->i)->fav ? S_ALBUM_FAV_REMOVE : S_ALBUM_FAV_ADD);
 	case ROW_SHOW: return T(S_ALBUM_SHOW);
 	case ROW_AGAIN: return T(S_UPDATE_TRY_AGAIN);
@@ -585,6 +588,11 @@ static int act(viewer *v, int row)
 		uisound_play(DS_SOUND_ACCEPT);
 		v->sheet = false;
 		return 1;
+	case ROW_GAME:
+		uisound_play(DS_SOUND_ACCEPT);
+		v->sheet = false;
+		st->game_asked = true;
+		return 2;
 	case ROW_FAV:
 		if (!album_do_fav(st, v->i)) return 1;
 		v->sheet = false;

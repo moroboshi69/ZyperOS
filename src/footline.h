@@ -13,5 +13,8 @@
 /* `n` of them in any order, on the middle `cy`. Words too long for their
  * places, in some language, share the line's room in the same order. */
 void footline_draw(SDL_Renderer *r, const key_hint *h, int n, int cy, Uint8 alpha);
+/* ...Album's pages: the same order, MENU and Y placed for its words, which
+ * are longer */
+void footline_album(SDL_Renderer *r, const key_hint *h, int n, int cy, Uint8 alpha);
 
 #endif
