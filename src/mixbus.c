@@ -142,7 +142,7 @@ bool mix_handoff(void)
 	return L.fd >= 0 && send(L.fd, "h", 1, MSG_NOSIGNAL) == 1;
 }
 
-bool mix_route(const char *device, const char *link, btvol_target bt, unsigned game)
+bool mix_route(const char *device, const char *link, btvol_target bt, mix_gamevol game)
 {
 	mix_request req = { .source = MIX_CONTROL, .bt = bt, .game = game, .event = L.event, .wake = L.wake };
 
@@ -215,7 +215,7 @@ static bool receive(int fd, input *in, mix_request *route, bool *handoff)
 		if (n == 1 && in->q) return true;  /* wake */
 		if (n == 1 && in->control && *(char *)&msg == 'h') { *handoff = true; return true; }
 		if (n != sizeof msg || msg.source != MIX_CONTROL || in->q ||
-		    msg.game > MIX_LEVELS || msg.bt.mode > BTV_NATIVE || msg.bt.mute > 1 ||
+		    msg.game.level > MIX_LEVELS || msg.bt.mode > BTV_NATIVE || msg.bt.mute > 1 ||
 		    !memchr(msg.device, 0, sizeof msg.device) || !memchr(msg.link, 0, sizeof msg.link))
 			return false;
 		*route = msg;
@@ -291,8 +291,10 @@ static void add_source(input *in, unsigned *r, unsigned n, int32_t *acc, int tar
  * there was a mix, sample for sample. The game's level is taken after that.
  * The boost never goes on the sum: it works by how loud a sound is, and would
  * lift a game turned down under a quiet song back to the ceiling, and the
- * limiter would then take the song down with it. The interface's sounds and
- * the menu music have no boost. */
+ * limiter would then take the song down with it. Under a song the game can
+ * have more of it than the song has, Game Volume's own (game_db), by the same
+ * way and into the same limiter. The interface's sounds and the menu music
+ * have no boost. */
 typedef struct {
 	eq_state eq;
 	bool     live;    /* it still has a tail at the device */
@@ -339,6 +341,16 @@ static void voice_run(voice *v, int32_t *acc, unsigned n, int db, bool many)
 				acc[c] += (int)((int64_t)(eq_s16(f[c]) - acc[c]) * v->wet / PCMMIX_UNITY);
 		}
 	}
+}
+
+/* The boost the game gets, dB: Volume's, which is the song's too, and under a
+ * song Game Volume's own on top of it, together no more than the handheld's
+ * whole boost */
+static int game_db(int db, bool music, mix_gamevol game)
+{
+	const int more = game.most - db < game.boost ? game.most - db : game.boost;
+
+	return music && more > 0 ? db + more : db;
 }
 
 /* The game, then its level. False while nothing of it is heard: a game that
@@ -483,8 +495,8 @@ static enum rendered render_lines(struct pollfd *fds, input *inputs, int count, 
 		}
 		/* A game that is late for a period is still heard with the song */
 		bool heard = prog->game.live && prog->level;
-		if (played) heard = game_run(prog, game, played, db, games > 1,
-		                             music ? (int)((int64_t)head * route->game / MIX_LEVELS) : head);
+		if (played) heard = game_run(prog, game, played, game_db(db, music, route->game), games > 1,
+		                             music ? (int)((int64_t)head * route->game.level / MIX_LEVELS) : head);
 		if (sung) voice_run(&prog->song, both, sung, db, false);
 		if (played && heard)
 			for (unsigned i = 0; i < 2 * played; i++) both[i] += game[i];

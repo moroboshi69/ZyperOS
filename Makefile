@@ -3333,7 +3333,7 @@ QUICKART_C := $(addprefix color/,hotspot wifi-0 wifi-1 wifi-2 wifi-3 bluetooth n
               switch-on switch-on-cursor switch-off switch-off-dark \
               sun-0 sun-1 sun-2 sun-3 sun-4 sun-5 sun-boost \
               speaker-0 speaker-1 speaker-2 speaker-3 speaker-4 speaker-5 speaker-6 speaker-7 speaker-off speaker-boost \
-              game-speaker-0 game-speaker-1 game-speaker-2 game-speaker-3 game-speaker-4)
+              game-speaker-0 game-speaker-1 game-speaker-2 game-speaker-3 game-speaker-4 game-speaker-boost)
 QUICKART_MAKE = python3 design/tools/pixelart.py c --guard ZYPEROS_QUICKART_ROWS_H $(QUICKART_C)
 
 # The local, interactive edition of the design docs. See design/reference/README.md.

@@ -40,7 +40,7 @@ typedef struct {
 typedef struct {
 	unsigned source;
 	btvol_target bt;
-	unsigned game;    /* Game Volume, 0 to MIX_LEVELS (src/mixlevels.h) */
+	mix_gamevol game;    /* Game Volume and its boost (src/mixlevels.h) */
 	unsigned event;   /* counts what can bring an output back (mix_event) */
 	unsigned wake;    /* a sleep invalidates the open PCM even on the same route */
 	float local_gain;
@@ -295,7 +295,7 @@ static inline void mix_leave(mix_client *s, bool drain)
  * place of one that ended: the sources have to be told to connect again.
  * mix_failed: the output did not open or stopped taking sound, and nothing is
  * heard until something is tried again (mix_event). */
-bool mix_route(const char *device, const char *link, btvol_target bt, unsigned game);
+bool mix_route(const char *device, const char *link, btvol_target bt, mix_gamevol game);
 void mix_event(void);
 void mix_wake(void);
 bool mix_restarted(void);
@@ -318,7 +318,7 @@ static inline void mix_wake(void) { }
 static inline bool mix_restarted(void) { return false; }
 static inline bool mix_failed(void) { return false; }
 static inline unsigned mix_ready_generation(void) { return 0; }
-static inline bool mix_route(const char *device, const char *link, btvol_target bt, unsigned game)
+static inline bool mix_route(const char *device, const char *link, btvol_target bt, mix_gamevol game)
 {
 	(void)device; (void)link; (void)bt; (void)game;
 	return false;

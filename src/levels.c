@@ -2,6 +2,7 @@
 /* The launcher's level keys and the boost past the top. See src/levels.h. */
 #include "levels.h"
 
+#include "aout_route.h"
 #include "boost.h"
 #include "db.h"
 #include "eq.h"
@@ -13,32 +14,37 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-/* One bar per level: [0] the volume, [1] the brightness */
+/* One bar per level: [0] the volume, [1] the brightness, and [GAME] the
+ * game's under a song, which no key moves and no pill shows */
+enum { KEYS = 2, GAME = KEYS, BARS };
 static struct {
 	bool ready;
 	bool frozen;          /* a shot: the level as it was set */
-	boost_bar bar[2];
-	bool up_was[2];       /* the key going up was down last frame */
+	boost_bar bar[BARS];
+	bool up_was[BARS];    /* the key going up was down last frame */
+	unsigned game_at;     /* Game Volume's last step */
 	int held;             /* the level whose tile Right is held on (levels_hold) */
 	int where;            /* the volume's place, last frame */
 	int db_told;          /* the gain last given to MP4 and the file */
 	bool game;            /* a game paused under the screens (levels_game_paused) */
 } L = { .db_told = -1 };
 
-static const char *const KEEP[2] = { "volume_boost", "brightness_boost" };
+static const char *const KEEP[KEYS] = { "volume_boost", "brightness_boost" };
 /* The cells past each top: the brightness's every handheld's, the volume's
- * the profile's where it has fewer (plat_boost_vol_cells, the R36S's four) */
+ * and the game's the profile's where it has fewer (plat_boost_vol_cells, the
+ * R36S's four) */
 static int cells_of(int k)
 {
 	int n;
 
-	if (k != 0) return BOOST_BRIGHT_CELLS;
+	if (k == 1) return BOOST_BRIGHT_CELLS;
 	n = plat_boost_vol_cells();
 	return n > 0 && n < BOOST_VOL_CELLS ? n : BOOST_VOL_CELLS;
 }
 
-static int k_of(int kind) { return kind == OSDBAR_VOLUME ? 0 : kind == OSDBAR_BRIGHT ? 1 : -1; }
-static int kind_of(int k) { return k == 0 ? OSDBAR_VOLUME : OSDBAR_BRIGHT; }
+static int k_of(int kind) { return kind == OSDBAR_VOLUME ? 0 : kind == OSDBAR_BRIGHT ? 1 : kind == LEVELS_GAME ? GAME : -1; }
+static int kind_of(int k) { return k == 0 ? OSDBAR_VOLUME : k == 1 ? OSDBAR_BRIGHT : LEVELS_GAME; }
+int levels_cells(int kind) { return k_of(kind) < 0 ? 0 : cells_of(k_of(kind)); }
 static int device_level(int k) { return k == 0 ? plat_volume_get() : plat_brightness_get(); }
 static int device_max(int k) { return k == 0 ? PLAT_VOL_MAX : PLAT_BRIGHT_MAX; }
 
@@ -68,9 +74,19 @@ static void levels_keep(int k)
  * boost */
 static void levels_sync(int k)
 {
-	const int lv = device_level(k);
 	boost_bar *b = &L.bar[k];
+	int lv;
 
+	if (k == GAME) {
+		/* read from the card, or closed by a plug: what the route has */
+		const int cells = aout_game_boost();
+
+		lv = aout_game_volume();
+		if (!L.frozen && (lv != b->level || cells != (b->open ? b->cells : 0)))
+			boost_init(b, lv, MIX_LEVELS, cells_of(k), cells);
+		return;
+	}
+	lv = device_level(k);
 	if (L.frozen || lv < 0 || lv == b->level) return;
 	if (b->open && lv < b->max) {
 		boost_set_level(b, lv);
@@ -85,7 +101,8 @@ void levels_init(void)
 {
 	int k;
 
-	for (k = 0; k < 2; k++) {
+	boost_init(&L.bar[GAME], aout_game_volume(), MIX_LEVELS, cells_of(GAME), aout_game_boost());
+	for (k = 0; k < KEYS; k++) {
 		int lv = device_level(k);
 
 		boost_init(&L.bar[k], lv < 0 ? device_max(k) : lv, device_max(k), cells_of(k),
@@ -106,10 +123,11 @@ static void levels_ensure(void)
  * MENU > Sound > Rumble's level, none with no motor or with Rumble off */
 static void levels_tap(int k, int did)
 {
+	static const char *const NAME[BARS] = { "volume", "brightness", "game's volume" };
 	const int pct = rumble_level_pct(rumble_menu());
 	const bool felt = pct > 0 && plat_rumble_buzz((float)pct / 100.0f, DS_MS_ARM_TAP);
 
-	fprintf(stderr, "levels: the %s %s, %s\n", k == 0 ? "volume" : "brightness",
+	fprintf(stderr, "levels: the %s %s, %s\n", NAME[k],
 	        (did & BOOST_OPENED) ? "boost open" : "at its top",
 	        felt ? "the motor's tap" : pct > 0 ? "no motor" : "Rumble off");
 }
@@ -122,7 +140,13 @@ static void levels_tap(int k, int did)
  * voice of MENU > UI Sounds, beside what plays (src/uisound.h) */
 static void levels_act(int k, int dir, int did, unsigned now)
 {
-	(void)now;
+	if (k == GAME) {
+		if (did & BOOST_LEVEL) (void)aout_game_volume_set(L.bar[k].level);
+		if (did & BOOST_GAIN) (void)aout_game_boost_set(L.bar[k].cells);
+		if (boost_tap(did)) levels_tap(k, did);
+		L.game_at = now;
+		return;
+	}
 	if ((did & BOOST_LEVEL) || !(did & BOOST_GAIN)) {
 		/* a step, or a press at an end that moved nothing, as before */
 		if (k == 0) plat_volume_nudge(dir);
@@ -169,6 +193,22 @@ void levels_game_boost(int kind, int boost)
 	if (mix_pcm_enabled()) eq_share_gain(boost * BOOST_DB_CELL);
 }
 
+/* Game Volume's own clock: Right held on its tile, let go, the charge, and
+ * the empty boost that closes as it would with a pill */
+static void game_tick(unsigned now)
+{
+	boost_bar *b = &L.bar[GAME];
+	const bool up = L.held == LEVELS_GAME;
+	int did;
+
+	levels_sync(GAME);
+	if (L.up_was[GAME] && !up) boost_release(b, now);
+	L.up_was[GAME] = up;
+	did = boost_tick(b, up, BOOST_OPEN, now);
+	if (did) levels_act(GAME, +1, did & ~BOOST_LEVEL, now);
+	if (b->open && !b->cells && now - L.game_at >= OSDBAR_HOLD_MS + OSDBAR_OUT_MS) boost_bar_gone(b);
+}
+
 bool levels_keys(in_state *in, int where)
 {
 	static const in_button UP[2] = { IN_VOLUP, IN_BRIGHTUP }, DN[2] = { IN_VOLDN, IN_BRIGHTDN };
@@ -179,7 +219,8 @@ bool levels_keys(in_state *in, int where)
 	levels_ensure();
 	where = levels_where(where);
 	L.where = where;
-	for (k = 0; k < 2; k++) {
+	game_tick(now);
+	for (k = 0; k < KEYS; k++) {
 		boost_bar *b = &L.bar[k];
 		const int wh = k == 0 ? where : BOOST_OPEN;
 		const bool up = in->down[UP[k]] || L.held == kind_of(k);
@@ -240,7 +281,8 @@ bool levels_look(int kind, osdbar_look *out)
 	if (k < 0) return false;
 	levels_ensure();
 	levels_sync(k);
-	boost_look(&L.bar[k], kind, k == 0 ? L.where : BOOST_OPEN, plat_now_ms(), out);
+	/* the game's is a volume's bar, in its colors */
+	boost_look(&L.bar[k], k == GAME ? OSDBAR_VOLUME : kind, k == 0 ? L.where : BOOST_OPEN, plat_now_ms(), out);
 	return true;
 }
 
@@ -249,7 +291,7 @@ bool levels_moving(void)
 	const unsigned now = plat_now_ms();
 
 	if (!L.ready) return false;
-	return boost_moving(&L.bar[0], now) || boost_moving(&L.bar[1], now);
+	return boost_moving(&L.bar[0], now) || boost_moving(&L.bar[1], now) || boost_moving(&L.bar[GAME], now);
 }
 
 void levels_bar_gone(void)
@@ -257,7 +299,7 @@ void levels_bar_gone(void)
 	int k;
 
 	if (!L.ready) return;
-	for (k = 0; k < 2; k++) {
+	for (k = 0; k < KEYS; k++) {
 		const bool was = L.bar[k].open;
 
 		boost_bar_gone(&L.bar[k]);
@@ -282,7 +324,7 @@ void levels_from_game(int kind, int level, int boost)
 	const int k = k_of(kind);
 	boost_bar *b;
 
-	if (k < 0) return;
+	if (k < 0 || k == GAME) return;
 	levels_ensure();
 	b = &L.bar[k];
 	if (level < 0) return;

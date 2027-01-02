@@ -4181,6 +4181,9 @@ Press **MENU** in a game. Press **MENU** again to open Quick Settings.
 The Volume row shows **Game Volume** beside the master volume.
 Use **Left** and **Right** to adjust the game level.
 The initial setting is **Off**. ZyperOS saves the setting for all games.
+At its top, hold **Right** for a second, or press it three times, to open a
+boost for the game alone. The boost of the master volume makes both the game
+and the music louder. Plugging headphones in or out closes both boosts.
 **VOL+** and **VOL-** change the master volume.
 Pause the music to hear the game at its normal level.
 Press **Y** in Quick Settings to pause or resume the music.

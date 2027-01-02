@@ -41,6 +41,11 @@ typedef struct {
  * two; the same for one word) */
 void quick_measure(const char *name, int *name_w, int *two_w);
 
+/* The foot of a sheet of `pages` in the language that is on, with the two ways
+ * back beside the dots; `held`, the MENU Button is SELECT held. The widths of
+ * its middle and of the two hints go to the three. */
+quick_foot quick_foot_now(int pages, bool held, int *middle_w, int *back_w, int *close_w);
+
 /* Keep the screen the sheet comes over as one picture: `under` draws it,
  * straight into the picture. False when it cannot be kept. */
 bool quick_draw_open(quick_view *v, void (*under)(app *a));

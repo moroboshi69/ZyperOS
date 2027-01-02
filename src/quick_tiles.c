@@ -119,7 +119,7 @@ static void level_state(int kind, quick_state *out)
 	out->level = l.level;
 	out->max = l.max;
 	/* The side switch down: no boost, as the keys' pill has none then */
-	if (kind == OSDBAR_VOLUME && plat_muted()) l.ncells = 0;
+	if (kind != OSDBAR_BRIGHT && plat_muted()) l.ncells = 0;
 	out->bar = l;
 	out->phase = l.level > 0 ? QUICK_ON : QUICK_OFF;
 }
@@ -164,35 +164,27 @@ const quick_tile quick_tile_volume = {
 
 /* While a song plays over a game and the two share the output: how loud the
  * game is under it, 0 for the music alone. It stands beside Volume, which
- * stays the output's and is the one with a boost. */
+ * stays the output's, and whose boost is the game's and the song's; the one
+ * past the top here is the game's alone. */
 static bool gamevol_has(app *a, quick_where where)
 {
 	const bool port = where == QUICK_OVER_PORT && mix_pcm_enabled() && port_mp4_ready(a);
 	return (where == QUICK_OVER_GAME || port) && aout_game_volume_here() && mp4c_playing();
 }
 
-void quick_gamevol_at(int level, quick_state *out)
-{
-	osdbar_look_plain(&out->bar, OSDBAR_VOLUME, level, MIX_LEVELS);
-	out->level = out->bar.level;
-	out->max = out->bar.max;
-	out->phase = out->level > 0 ? QUICK_ON : QUICK_OFF;
-	/* no step is lit at 0: the word stands in their place */
-	out->line = out->level ? NULL : T(S_MENU_OFF_TITLE);
-}
-
 static void gamevol_state(app *a, quick_where where, quick_state *out)
 {
 	(void)a;
 	(void)where;
-	quick_gamevol_at(aout_game_volume(), out);
+	level_state(LEVELS_GAME, out);
+	/* no step is lit at 0: the word stands in their place */
+	out->line = out->level ? NULL : T(S_MENU_OFF_TITLE);
 }
 
 static bool gamevol_step(app *a, int dir, bool held)
 {
 	(void)a;
-	(void)held;
-	return aout_game_volume_set(aout_game_volume() + dir);
+	return levels_step(LEVELS_GAME, dir, held);
 }
 
 static const str_id GAMEVOL_SAYS[] = { S_MENU_OFF_TITLE, S_COUNT };
