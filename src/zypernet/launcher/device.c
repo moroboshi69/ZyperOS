@@ -265,8 +265,25 @@ static bool cable_ready(void)
 	return shareusb_address(plat_cable_addr(), ip, sizeof ip);
 }
 
+#ifdef ZYPEROS_DESK
+/* A computer's check of two launchers has no port between them: the cable is
+ * in while this file is there, and both ends meet on loopback */
+static const char *desk_cable(void)
+{
+	const char *cable = getenv("ZYPEROS_DESK_CABLE");
+	return cable && *cable ? cable : NULL;
+}
+#endif
+
 static bool peer_cable(zn_path *p, char *self, size_t sn, char *other, size_t on)
 {
+#ifdef ZYPEROS_DESK
+	if (desk_cable()) {
+		snprintf(self, sn, "127.0.0.1");
+		snprintf(other, on, "127.0.0.1");
+		return !access(desk_cable(), F_OK);
+	}
+#endif
 	if (!p->cable.ops) sharecable_use(&p->cable, &sharecable_port_ops);
 	sharecable_tick(&p->cable, true);
 	return sharecable_addrs(&p->cable, self, (unsigned)sn, other, (unsigned)on);

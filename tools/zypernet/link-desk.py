@@ -1,30 +1,34 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""The Link Cable between two launchers in desk mode, each with its own card,
-resident Diatom, Gambatte and game, over loopback. No display, no LAN.
+"""Two Game Boys in Two Handhelds, between two launchers in desk mode, each with
+its own card, resident Diatom, Gambatte and game, over loopback. No display, no
+LAN.
 
-Two games with two own saves of two sizes (tools/gblink-rom.py), linked from
-MENU, Multiplayer, Link Cable, Host and Join, by ZyperNet's program. Each game
+Each plays a game of its own with its own save (tools/gblink-rom.py, two saves of
+two sizes), or has a copy of the other one's for the match alone. Each game
 writes each byte that the link gives it to its cartridge, so its save says what
 crossed, and tools/gblink-save.c, in front of the core, tells what the game has
-on the cartridge after each frame. The joiner comes through a wire of this test,
-which can be cut in any of the connection's bytes: in the meeting, as the
-connection goes to the games, and in a transfer whose answer is lost.
+on the cartridge after each frame. Over the air the guest comes through a wire of
+this test, which can be cut with an answer of a transfer on its way.
 
 After each end (Quit in the menu, X while the other one's menu is open, POWER,
 Diatom gone, the whole handheld gone, Keep Playing, Link Again) each save on the
-card is the game's own to the last byte: no shorter, no older, and what the
-other game sent, each byte once. MENU opens over a linked game and holds the
-other one, which says so, and the level keys work on each of those pages.
+card is the game's own to the last byte: no shorter, no older, and what the other
+game sent, each byte once. Then the game is opened from the home as ever: on its
+own core, and from that save. What a match does to the games is read on the page
+before the press that does it. MENU over a linked game holds the other one, which
+says so, and the level keys work on each of those pages.
 
 Run after make native, make build-native/zypernet and make -C diatom.
-GBLINK_CORE is Gambatte for this computer (tools/gblink-core.sh --path).
-Usage: link-desk.py [PICTURES-FOLDER]"""
+GBLINK_CORE is Gambatte for this computer (tools/gblink-core.sh --path). It stands
+in for mGBA too, so that only the launcher's own rules keep the two's states apart.
+Usage: link-desk.py [PICTURES-FOLDER] [CASE...]"""
 from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 import os
 from pathlib import Path
 import random
+import re
 import runpy
 import select
 import signal
@@ -36,99 +40,148 @@ import threading
 import time
 
 match = runpy.run_path(str(Path(__file__).with_name('match-desk.py')))
-root, Handheld, port, request = match['root'], match['Handheld'], match['port'], match['request']
+root, Handheld, port, request, networks = (match[k] for k in ('root', 'Handheld', 'port', 'request', 'networks'))
+WAITS, LOOKS = match['WAITS'], match['LOOKS']
 spec = importlib.util.spec_from_file_location('gblink_rom', root / 'tools/gblink-rom.py')
 rom = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rom)
 
 ASKED = 'Link Lost'
+STARTING = 'Multiplayer|Starting...'
 AHEAD, ROUND = 0x100, 4096      # the save: the count and the sum, then the bytes
+MEETING = 0, 1, 3               # of the five to eight parts that it goes in
+TURN = 32                       # transfers that one side clocks before the other one does
+
+
+def words(name):
+    """A line of the launcher's own English"""
+    at = (root / 'res/strings' / (name.split('.')[0] + '.txt')).read_text().split(f'[{name}]')[1]
+    return re.search(r'^en = (.*)$', at, re.M)[1]
 
 
 class Wire:
-    """The way from the joiner to the host. `cuts` are for its first
-    connections, each after so many of the joiner's bytes went through: in its
-    hello (128), before the host's hello comes back, or behind the last byte of
-    the meeting (129). The connections after those go through until cut()."""
-    def __init__(self, to, cuts=()):
-        self.to, self.cuts = to, list(cuts)
-        self.door = socket.create_server(('127.0.0.1', 0))
-        self.port = self.door.getsockname()[1]
-        self.lose = self.over = False
+    """The way from the guest to the host, its question by UDP and then each
+    connection. What crosses is in TLS, so an answer is told from a request by
+    whose turn it is to clock (`turn`, from the count that the two games keep)."""
+    def __init__(self, to, number):
+        self.to, self.port = to, number
+        self.door = socket.create_server(('127.0.0.1', number))
+        self.asks = socket.socket(type=socket.SOCK_DGRAM)
+        self.asks.bind(('127.0.0.1', number))
+        self.turn = self.left = None    # the parts that still go through, and the cut after them
         self.lost = threading.Event()
-        threading.Thread(target=self.run, daemon=True).start()
+        for job in (self.run, self.ask):
+            threading.Thread(target=job, daemon=True).start()
+
+    def ask(self):
+        with socket.socket(type=socket.SOCK_DGRAM) as out:
+            out.bind(('127.0.0.1', 0))
+            guest = None
+            while True:
+                for s in select.select([self.asks, out], [], [])[0]:
+                    data, at = s.recvfrom(2048)
+                    if s is self.asks:
+                        guest = at
+                        out.sendto(data, ('127.0.0.1', self.to))
+                    elif guest:
+                        self.asks.sendto(data, guest)
 
     def run(self):
-        while not self.over:
-            joiner, _ = self.door.accept()
+        while True:
+            guest, _ = self.door.accept()
             try:
                 host = socket.create_connection(('127.0.0.1', self.to))
             except OSError:
-                joiner.close()
+                guest.close()
                 continue
-            for s in (joiner, host):
-                s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            self.carry(joiner, host, self.cuts.pop(0) if self.cuts else None)
-            for s in (joiner, host):
-                try:
-                    s.shutdown(socket.SHUT_RDWR)
-                except OSError:
-                    pass
-                s.close()
+            with guest, host:
+                for s in (guest, host):
+                    s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                self.carry(guest, host)
 
-    def carry(self, joiner, host, cut):
+    def carry(self, guest, host):
         """Until one end goes, or the cut"""
-        said, met = 0, 0
-        while cut is None or said < cut:
-            for s in select.select([joiner, host], [], [], .02)[0]:
+        while True:
+            for s in select.select([guest, host], [], [])[0]:
                 try:
-                    b = s.recv(4096 if cut is None else 1)
+                    b = s.recv(65536)
                 except ConnectionError:
                     return
                 if not b:
                     return
-                if s is joiner:
-                    said += len(b)
-                elif cut is not None and said == cut - 1 == 128:
-                    met += len(b)
-                # An answer is {value, 128}. The cable comes out as it goes:
-                # its game took the transfer, and the other one never knows
-                if self.lose and len(b) == 2 and b[1] == 128:
-                    self.lose = False
+                # The cable comes out as it goes: its game took the transfer, and the other one never knows
+                clocks = self.turn and self.turn()
+                if clocks and s is (guest if clocks == 'host' else host):
+                    self.turn = None
                     self.lost.set()
                     return
-                (host if s is joiner else joiner).sendall(b)
+                if self.left == 0:
+                    self.left = None
+                    self.lost.set()
+                    return
+                if self.left:
+                    self.left -= 1
+                (host if s is guest else guest).sendall(b)
 
-    def cut(self):
+    def cut(self, host, guest):
         """The cable out in the next transfer, its answer on its way"""
+        def turn():
+            n = host.took()     # and not where the two change over
+            return ('host', 'guest')[n // TURN % 2] if n == guest.took() and 4 <= n % TURN < TURN - 8 else None
         self.lost.clear()
-        self.lose = True
+        self.turn = turn
         assert self.lost.wait(20), 'no transfer to cut'
 
 
+def choose(h, host, way, line):
+    """Host or Join, then the way. What the match does to the games is on the page before the press"""
+    if host is not None:
+        h.tap('a', 'Multiplayer', 'Two Handhelds')
+        h.tap('a', 'Multiplayer', 'Host')
+        if not host:
+            h.tap('right', 'Multiplayer', 'Join')
+        h.tap('a', 'Multiplayer', 'Wireless')
+    assert h.state()['line'] == line, (h.name, h.state()['line'])
+    if way == 'USB Cable':
+        h.tap('down', 'Multiplayer', way)
+    h.tap('a')
+
+
 class End(Handheld):
-    """One of the two handhelds"""
-    def __init__(self, tmp, device, name, number, size):
-        self.size, self.host = size, name == 'Host'
+    """One of the two handhelds. `core`: the one that its Game Boy games run on
+    here. `game`: on its card, with a save of it from an earlier day."""
+    def __init__(self, tmp, device, name, number, core, game, size, **rest):
+        self.size, self.host, self.core, self.game = size, name == 'Host', core, game
+        self.blank = False      # it has a copy of the other one's game
         random.seed(name)
-        self.before = bytearray(random.randbytes(size))     # a save from an earlier day
+        self.before = bytearray(random.randbytes(size))
         self.before[:3] = bytes(3)
-        super().__init__(tmp, device, name, number)
+        super().__init__(tmp, device, name, number, **rest)
 
     def games(self, cores):
-        (cores / 'gambatte_libretro.so').write_bytes((root / 'build-native/gblink-save.so').read_bytes())
+        for core in ('gambatte', 'mgba'):
+            (cores / f'{core}_libretro.so').write_bytes((root / 'build-native/gblink-save.so').read_bytes())
+        if self.core == 'gambatte':
+            systems = self.card / 'ZyperOS/systems.cfg'
+            text = systems.read_text()
+            assert '|mgba,gambatte|GB|' in text
+            systems.write_text(text.replace('|mgba,gambatte|GB|', '|gambatte,mgba|GB|'))
         self.told = self.home / 'told'
         self.rom = self.card / f'Roms/GB/{self.name}.gb'
         self.rom.parent.mkdir(exist_ok=True)
-        self.rom.write_bytes(rom.rom(self.name.upper().encode(), self.size))
         self.save = self.card / f'Saves/GB/{self.name}.srm'
         self.save.parent.mkdir(parents=True)
-        self.save.write_bytes(self.before)
-        return dict(GBLINK_TOLD=str(self.told), ZYPEROS_DESK_LINK_HOST='127.0.0.1', DIATOM_CORE_LOG='1',
-                    ZYPEROS_DESK_LINK_CABLE='host' if self.host else '1')
+        if self.game:
+            self.rom.write_bytes(self.game)
+            self.save.write_bytes(self.before)
+        return dict(GBLINK_TOLD=str(self.told), DIATOM_CORE_LOG='1')
 
-    def play(self):
-        said = request(self.ctl / 'ctl.sock', f'open\tpath={self.rom}\tcore=gambatte\tfresh=1')
+    def wired(self, env):
+        env['ZYPEROS_DESK_CABLE'] = str(self.home.parent / 'cable')
+
+    def open(self, *how):
+        """As A on it at the home"""
+        said = request(self.ctl / 'ctl.sock', '\t'.join((f'open\tpath={self.rom}', *how)))
         assert said.startswith('ok'), said
         self.wait(lambda: self.state()['game'], 'the game')
         self.runs()
@@ -137,8 +190,15 @@ class End(Handheld):
         return struct.unpack_from('<I', self.told.read_bytes(), 4)[0] if self.told.exists() else 0
 
     def took(self):
-        """The bytes that the link gave its game, so far"""
-        return struct.unpack_from('<H', self.told.read_bytes(), 8)[0]
+        """The bytes that the link gave its game, so far. A copy's cartridge is new, all 0xFF"""
+        if not self.told.exists():
+            return 0
+        return (struct.unpack_from('<H', self.told.read_bytes(), 8)[0] + self.blank) & 0xFFFF
+
+    def has(self):
+        """What its game has on the cartridge"""
+        told = self.told.read_bytes()
+        return told[8:8 + struct.unpack_from('<I', told)[0]]
 
     def links(self, n=40):
         """Transfers go on, and not one of them is bad"""
@@ -149,21 +209,41 @@ class End(Handheld):
         """What Diatom and its core said"""
         return next(self.home.glob('*-diatom.log')).read_text(errors='replace')
 
+    def said(self):
+        return self.log.read_text(errors='replace')
+
     def says(self, line, times=1):
-        self.wait(lambda: self.log.read_text(errors='replace').count(line) >= times, line)
+        self.wait(lambda: self.said().count(line) >= times, line)
 
-    def link(self):
-        """From the page, as it opens: this end of the cable decides which"""
-        self.at('Link Cable', 'Host' if self.host else 'Join')
-        self.tap('a')
-        self.says('link: hosting on the cable' if self.host else 'link: joining on the cable')
+    def page(self, way, line, over):
+        """To the page that waits for the other one: over its running game, from
+        its game's own page, or with no game, from Connections"""
+        if over == 'its game':
+            self.open('fresh=1')
+            self.tap('menu', 'Game')
+            self.seek('Multiplayer')
+        elif over == 'the shelf':
+            self.seek('GB', 'right')
+            self.tap('a', 'games')
+            self.seek(self.name)
+            self.tap('x', self.name)
+            self.seek('Multiplayer')
+        else:
+            self.tap('menu')
+            self.wait(lambda: self.state()['takes'] and self.state()['screen'] == 'Games', 'the menu')
+            for tab in ('Display', 'Sound', 'Connections'):
+                self.tap('r1', tab)
+            self.seek('Multiplayer')
+            self.tap('a', 'Multiplayer', 'Wireless')
+        choose(self, None if over == 'Connections' else self.host, way, line)
 
-    def open_page(self):
-        self.tap('menu', 'Game')
-        self.seek('Multiplayer')
-        self.tap('a', 'Multiplayer', 'Two Handhelds')
-        self.seek('Link Cable')
-        self.tap('a')
+    def started(self):
+        """Its game started on this page: Starting stays until the game's own picture, and nothing is between them"""
+        def since():
+            shown = self.shown.read_text().splitlines()
+            return shown[len(shown) - 1 - shown[::-1].index(STARTING):]
+        self.wait(lambda: since()[-1] == '(game)', "the game's picture")
+        assert since() == [STARTING, *([] if self.blank else ['(picture)']), '(game)'], (self.name, since())
 
     def asked(self):
         """The other one's game went: this one is held, and the answer is the
@@ -188,7 +268,8 @@ class End(Handheld):
         self.tap('x')
 
     def shelf(self):
-        self.wait(lambda: not self.state()['game'] and self.state()['screen'] == 'games', 'the shelf')
+        self.wait(lambda: not self.state()['game'] and not self.state()['message'] and
+                  self.state()['screen'] in ('systems', 'games'), 'the shelf')
 
     def level(self):
         """A level key on a page over the game moves the level. The bar says it"""
@@ -205,7 +286,7 @@ class End(Handheld):
         came = save[AHEAD:AHEAD + n]
         assert n < ROUND, 'a run too long for the save to have all of it'
         good = next((i for i, b in enumerate(came) if b != i & 255), n)
-        assert all(b == 255 for b in came[good:]) and (alone or good == n), (self.name, n, good, came[good - 4:good + 8])
+        assert all(b == 255 for b in came[good:]) and (alone or good == n), (self.name, n, good, came[max(good - 4, 0):good + 8])
         want = bytearray(self.before)
         want[:3] = struct.pack('<HB', n, sum(came) & 255)
         want[AHEAD:AHEAD + n] = came
@@ -214,11 +295,29 @@ class End(Handheld):
 
     def kept(self, alone=False):
         """The save on the card once the game ended: the game's own, whole"""
-        told = self.told.read_bytes()
-        size, save = struct.unpack_from('<I', told)[0], self.save.read_bytes()
-        assert size == self.size == len(save), (self.name, size, len(save))
-        assert save == told[8:8 + size], (self.name, 'not what its game has on the cartridge')
+        has, save = self.has(), self.save.read_bytes()
+        assert self.size == len(has) == len(save), (self.name, len(has), len(save))
+        assert save == has, (self.name, 'not what its game has on the cartridge')
         return self.crossed(save, alone)
+
+    def next_day(self):
+        """Its game from the home, as ever: on its own core, from the save that
+        is on the card, and what is saved then is there after it"""
+        save, launched = self.save.read_bytes(), self.said().count(f'launch: GB/{self.name}.gb on ')
+        self.open()
+        last = self.said().split(f'launch: GB/{self.name}.gb on ')
+        assert len(last) == launched + 2 and last[-1].split('\n')[0] == self.core, (self.name, 'on', last[-1][:20])
+        n = struct.unpack_from('<H', save)[0]
+        has = self.has()
+        assert has[AHEAD:AHEAD + n] == save[AHEAD:AHEAD + n] and has[AHEAD + ROUND:] == save[AHEAD + ROUND:] and \
+            self.took() >= n, (self.name, 'not from the save on its card', n, self.took())
+        at = self.took()
+        self.tap('a')                   # it saves (tools/gblink-rom.py)
+        self.wait(lambda: self.took() > at, 'the game to save')
+        self.quit()
+        self.shelf()
+        self.kept(alone=True)
+        assert struct.unpack_from('<H', self.save.read_bytes())[0] > at
 
     def crash(self):
         """The handheld is gone: nothing of it says goodbye or writes any more"""
@@ -228,29 +327,55 @@ class End(Handheld):
             p.kill()
             p.wait()
 
+    def card_has(self):
+        return {str(p.relative_to(self.card)): p.read_bytes() for d in ('Roms', 'Saves') for p in (self.card / d).rglob('*')
+                if p.is_file()}
+
 
 def linked(hs, times=1):
     for h in hs:
-        h.says('link: linked with', times)
+        h.says('linked: with', times)
         h.wait(lambda: h.state()['game'], 'the game again')
 
 
-def same(hs, good):
+def pick(guest, line):
+    """The host by its name: the last press on either side"""
+    guest.at('Wireless', 'Choose the handheld to join')
+    assert guest.state()['line'] == line, guest.state()['line']
+    guest.shot('link-list')
+    guest.tap('a')
+
+
+def met_in_parts(host, guest, wire, lines):
+    """The connection cut in the meeting, at its start, after the guest's first
+    word and before its last: the guest is told, and the host waits on"""
+    for wire.left in MEETING:
+        wire.lost.clear()
+        pick(guest, lines[2])
+        assert wire.lost.wait(20), 'a meeting of less'
+        guest.at('Multiplayer', words('multiplayer.failed'))
+        assert guest.state()['line'] == words('multiplayer.temporary')
+        guest.tap('b', 'Game', 'Multiplayer')
+        host.at('Multiplayer', WAITS)
+        choose(guest, False, 'Wireless', lines[1])
+
+
+def same(good):
     """Each game had what the other one sent: as many bytes, but for the last
     transfer, which one of them may not have had yet"""
     assert abs(good[0] - good[1]) <= 1 and min(good) > 60, good
 
 
-def quit_menu(host, joiner, wire):
-    """MENU on each: the other one is held and says why; levels; Quit in the menu"""
-    for a, b in ((host, joiner), (joiner, host)):
+def quit_menu(host, guest, wire):
+    """MENU on each holds the other one. Quit in the menu, and Keep Playing on the other one"""
+    for a, b in ((host, guest), (guest, host)):
         b.links()
         a.menu()
-        b.at('Link Cable', HELD)
+        b.at('Multiplayer', words('link.held_line'))
         at = [h.frames() for h in (a, b)]
         a.shot('link-menu')
         b.shot('link-held')
-        assert a.level() == b.level() == 7 - (a is joiner), 'a level key that was not heard'
+        assert a.level() == b.level() == 7 - (a is guest), 'a level key that was not heard'
         assert [h.frames() for h in (a, b)] == at, 'a game ran under a menu'
         a.tap('a')
         for h in (a, b):
@@ -258,119 +383,162 @@ def quit_menu(host, joiner, wire):
             h.links()
     host.quit()
     host.shelf()
-    joiner.asked()
-    joiner.shot('link-asked')
-    joiner.level()
+    guest.asked()
+    guest.shot('link-asked')
+    guest.level()
     good = [host.kept(), None]
-    joiner.answer('Keep Playing')
-    joiner.runs(200)
-    joiner.quit()
-    joiner.shelf()
-    good[1] = joiner.kept(alone=True)
-    same((host, joiner), good)
+    guest.answer('Keep Playing')
+    guest.runs(200)
+    guest.quit()
+    guest.shelf()
+    good[1] = guest.kept(alone=True)
+    same(good)
 
 
-def cable_out(host, joiner, wire):
-    """The cable out in a transfer, its answer lost: each game is held where it
-    was, and Link Again goes on from there. Then X on the held one."""
+def cable_out(host, guest, wire):
+    """The link cut in a transfer, its answer lost, twice, and Link Again. Then X on the one that is held"""
     for times in (2, 3):
-        wire.cut()
-        for h in (host, joiner):
+        wire.cut(host, guest)
+        for h in (host, guest):
             h.asked()
-        for h in (host, joiner):
+        for h in (host, guest):
             h.answer('Link Again')
-            h.link()
-        linked((host, joiner), times)
-        for h in (host, joiner):
+        linked((host, guest), times)
+        for h in (host, guest):
             h.links()
-        again = sum(h.emulator().count('a transfer made again, its reply sent again') for h in (host, joiner))
+        again = sum(h.emulator().count('a transfer made again, its reply sent again') for h in (host, guest))
         assert again == times - 1, (again, 'the answer was not lost')
-    joiner.menu()
-    host.at('Link Cable', HELD)
+    guest.menu()
+    host.at('Multiplayer', words('link.held_line'))
     host.tap('x')
     host.shelf()
     good = [host.kept(), None]
-    joiner.tap('a')
-    joiner.answer('Quit')
-    joiner.shelf()
-    good[1] = joiner.kept()
-    same((host, joiner), good)
+    guest.tap('a')
+    guest.answer('Quit')
+    guest.shelf()
+    good[1] = guest.kept()
+    same(good)
 
 
-def crash(host, joiner, wire):
-    """The other handheld is gone in the middle of it. The save that is on its
-    card is one that its game had, and it starts from there."""
+def crash(host, guest, wire):
+    """The other handheld is gone in the middle of it: its card has a save that its game had"""
     host.links(200)
-    joiner.crash()
-    at = joiner.took()
+    guest.crash()
+    at = guest.took()
     host.asked()
     host.answer('Keep Playing')
     host.runs(200)
     host.quit()
     host.shelf()
     host.kept(alone=True)
-    was = joiner.save.read_bytes()
-    print(f'    the crashed one: its card has {joiner.crossed(was)} of the {at} bytes its game had')
+    was = guest.save.read_bytes()
+    print(f'    the crashed one: its card has {guest.crossed(was)} of the {at} bytes its game had')
 
 
-def emulator_gone(host, joiner, wire):
+def copy_goes(host, guest, wire):
+    """Quit while the guest plays a copy: nothing of it stays, and nothing of its own is another"""
+    game = host.rom.read_bytes()
+
+    def copies():
+        return [p for p in Path('/tmp').glob('zypernet*/*') if p.is_file() and p.read_bytes() == game]
+    assert len(copies()) == 1, copies()
+    guest.links(100)
+    host.quit()
+    host.shelf()
+    guest.asked()
+    guest.tap('down', ASKED, 'Quit')      # no Keep Playing: the copy is for the match
+    guest.tap('a')
+    guest.shelf()
+    same([host.kept(), host.took()])
+    assert not copies(), copies()
+
+
+def emulator_gone(host, guest, wire):
     """Diatom ends by itself on one: its launcher ends the link, and the other game is held"""
     host.diatom.kill()
-    joiner.answer('Quit')
-    joiner.shelf()
-    joiner.kept()
+    guest.answer('Quit')
+    guest.shelf()
+    guest.kept()
+    host.wait(lambda: not host.state()['game'] and host.state()['message'], 'word of it')
+    host.tap('a')
     host.shelf()
     host.crossed(host.save.read_bytes())
-    host.wait(lambda: host.state()['message'], 'word of it')
-    host.tap('a')
-    host.wait(lambda: not host.state()['message'], 'the shelf')
-    host.play()
-    host.runs()
 
 
-def power(host, joiner, wire):
+def power(host, guest, wire):
     """POWER in a linked game: off, as from any game"""
     host.tap('power')
     assert host.launcher.wait(timeout=host.seconds) is not None
     host.diatom.terminate()
     host.diatom.wait()
-    joiner.answer('Quit')
-    joiner.shelf()
-    same((host, joiner), [host.kept(), joiner.kept()])
+    guest.answer('Quit')
+    guest.shelf()
+    same([host.kept(), guest.kept()])
 
 
-# Each connection of the meeting cut once, on its way in, and the two after it:
-# as it goes to the games, with the host's last byte of it there and not
-MEETING = (0, 1, 64, 127, 128)
-CASES = [(('pixel2', 'r36s'), (), quit_menu), (('r36s', 'pixel2'), (), cable_out), (('pixel2', 'brick'), (), crash),
-         (('r36s', 'r36s'), MEETING, power), (('brick', 'pixel2'), (), emulator_gone)]
-HELD = None
+OWN, AGAIN, EITHER, COPY = (f'multiplayer.{k}' for k in ('own_saves', 'own_again', 'either', 'own_copy'))
+# The two handhelds, each one's own core, where each comes from, whose game the
+# guest has, the way, and how it ends; the line on the host's page, on the
+# guest's and on its list
+CASES = dict(
+    quits=(('pixel2', 'r36s'), ('gambatte', 'gambatte'), ('its game', 'its game'), 'own', 'Wireless', quit_menu, (OWN, OWN, OWN)),
+    cut=(('r36s', 'pixel2'), ('mgba', 'mgba'), ('its game', 'the shelf'), 'own', 'Wireless', cable_out, (AGAIN, AGAIN, AGAIN)),
+    crash=(('pixel2', 'brick'), ('mgba', 'mgba'), ('the shelf', 'Connections'), 'same', 'USB Cable', crash, (AGAIN, EITHER, None)),
+    copy=(('r36s', 'r36s'), ('gambatte', 'mgba'), ('its game', 'Connections'), 'other', 'Wireless', copy_goes, (OWN, EITHER, COPY)),
+    power=(('r36s', 'pixel2'), ('gambatte', 'mgba'), ('the shelf', 'its game'), 'own', 'USB Cable', power, (OWN, AGAIN, None)),
+    emulator=(('brick', 'pixel2'), ('gambatte', 'gambatte'), ('its game', 'its game'), 'own', 'USB Cable', emulator_gone, (OWN, OWN, None)))
 
 
-def one_link(tmp, devices, cuts, end):
-    number = port()
-    wire = Wire(number, cuts)
+def one_link(tmp, devices, cores, places, has, way, end, lines):
+    number, other = port(), port()
+    sizes = (0x2000, 0x8000) if has != 'same' else (0x8000, 0x8000)
+    wire = Wire(number, other)
+    (tmp / 'cable').touch()
+    lines = [words(l) if l else None for l in lines]
     hs = []
+    # An edition of its own for each case: a copy of it is told from every other one
+    games = [rom.rom(f'{name}{number}'.encode(), size) for name, size in zip(('HOST', 'GUEST'), sizes)]
+    if has == 'same':
+        games[1] = games[0]
     try:
-        for name, device, size, at in zip(('Host', 'Joiner'), devices, (0x2000, 0x8000), (number, wire.port)):
-            hs.append(End(tmp, device, name, at, size))
-        for h in hs:
-            h.play()
-            h.open_page()
-            h.link()
+        for i, name in enumerate(('Host', 'Guest')):
+            hs.append(End(tmp, devices[i], name, (number, other)[i], cores[i], games[i], sizes[i], wifi=False))
+        host, guest = hs
+        mine = guest.card_has()
+        host.page(way, lines[0], places[0])
+        guest.page(way, lines[1], places[1])
+        if end is quit_menu:
+            met_in_parts(host, guest, wire, lines)
+        if lines[2]:
+            pick(guest, lines[2])
+        guest.blank = has == 'other'
         linked(hs)
         for h in hs:
             assert h.took() == 0 and h.save.read_bytes() == h.before, 'the meeting changed a save'
-        hs[0].tap('start')
+        for h, core, place in zip(hs, cores, places):
+            if core == 'mgba' or place != 'its game':
+                h.started()
+            else:       # as it was, with what the player did in it since its last save
+                assert h.said().count(f'launch: GB/{h.name}.gb on ') == 1, (h.name, 'started again')
+        host.tap('start')
         for h in hs:
             h.links()
         end(*hs, wire)
+        for h in hs:
+            if h.launcher.poll() is None:
+                assert not networks(h), (h.name, 'still on', networks(h))
+        if has == 'other':
+            now = guest.card_has()
+            assert now == mine, [p for p in now.keys() | mine.keys() if now.get(p) != mine.get(p)]
+        for h in hs:
+            if h.launcher.poll() is None and h.diatom.poll() is None:
+                h.next_day()
     except BaseException:
         for h in hs:
-            lines = [l for l in h.log.read_text(errors='replace').splitlines() if l.startswith(('link', 'zypernet'))]
+            lines = [l for l in h.said().splitlines() if re.match('link|zypernet|multiplayer|launch|corestate|resumesave|ctl', l)]
             print(f'--- {h.name} ({h.device}), shown {h.shown.read_text().splitlines()[-12:] if h.shown.exists() else []}',
-                  *lines[-25:], *[l for l in h.emulator().splitlines()
-                                  if 'Link' in l or 'save' in l][-25:], sep='\n', file=sys.stderr)
+                  *lines[-25:], *[l for l in h.emulator().splitlines() if re.search('[Ll]ink|save|error', l)][-25:],
+                  sep='\n', file=sys.stderr)
         raise
     finally:
         for h in hs:
@@ -378,19 +546,21 @@ def one_link(tmp, devices, cuts, end):
 
 
 def main():
-    global HELD
-    strings = (root / 'res/strings/link.txt').read_text()
-    HELD = strings.split('[link.held_line]')[1].split('\nen = ')[1].split('\n')[0]
+    args = sys.argv[1:]
+    if args and args[0] not in CASES:
+        Handheld.shot.__globals__['pictures'] = Path(args.pop(0)).resolve()
+    wanted = args or list(CASES)
     failed = 0
     with ThreadPoolExecutor(2) as pool, tempfile.TemporaryDirectory(prefix='zl-') as scratch:
         jobs = []
-        for i, case in enumerate(CASES):
-            tmp = Path(scratch) / str(i)
+        for i, name in enumerate(wanted):
+            tmp = Path(scratch).resolve() / str(i)     # the program takes a game by its real path
             tmp.mkdir()
-            jobs.append((case, pool.submit(one_link, tmp, *case)))
-        for (devices, cuts, end), job in jobs:
+            jobs.append((CASES[name], pool.submit(one_link, tmp, *CASES[name])))
+        for (devices, cores, places, has, way, end, _), job in jobs:
             error = job.exception()
-            print(f'link desk: {" and ".join(devices)}, {end.__doc__.replace(":", ".").split(".")[0]}: '
+            what = ' and '.join(f'{d} from {p} on {c}' for d, c, p in zip(devices, cores, places))
+            print(f'link desk: {what}, {way}, {end.__doc__.replace(":", ".").split(".")[0]}: '
                   f'{"FAILED, " + repr(error) if error else "passed"}', flush=True)
             failed += bool(error)
     sys.exit(failed > 0)

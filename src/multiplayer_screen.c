@@ -143,6 +143,7 @@ static void choices(app *a, SDL_Texture *bg, bool connection, bool host, bool ph
 	}
 #ifdef ZYPEROS_DESK
 	desk_note_focus(T(S_MULTIPLAYER_ROW), sel, rows[sel].label);
+	desk_note_line(line);
 #endif
 }
 
@@ -471,6 +472,7 @@ static void status(app *a, SDL_Texture *bg, const mp_session *s, const mp_way *w
 	panel_show(a, PANEL_MULTIPLAYER, heading, rows, used, list ? (int)w->near->selected : 0, 0, look, NULL, false, 0, NULL);
 #ifdef ZYPEROS_DESK
 	desk_note_focus(heading, list ? (int)w->near->selected : -1, sub);
+	desk_note_line(one);
 #endif
 }
 
@@ -1173,7 +1175,7 @@ static const char *resources(const system_cfg *sys, mp_action action)
 	const mp_profile *p = mp_system(sys->tag);
 	bool radio = p && p->transport == MP_RADIO;
 	if (action == MP_PAD && plat_usb_pad() <= 0) return T(S_MULTIPLAYER_USB_NONE);
-	if (!p || !core_ready(sys, p->core) || !plat_resident_temporary() ||
+	if (!p || !core_ready(sys, action == MP_HANDHELDS ? zn_match_core(p) : p->core) || !plat_resident_temporary() ||
 	    ((action == MP_HANDHELDS || action == MP_WEB || radio) && !installed(P_ROOT, "zypernet", X_OK)) ||
 	    (radio ? !plat_resident_radio() : action == MP_HANDHELDS && !plat_resident_match()))
 		return T(S_MULTIPLAYER_UNAVAILABLE);

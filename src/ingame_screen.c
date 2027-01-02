@@ -3126,6 +3126,9 @@ static void paused_page(app *a, SDL_Texture *bg)
 	SDL_RenderClear(a->r);
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 	draw_paused_frame(a, bg);
+#ifdef ZYPEROS_DESK
+	desk_note_picture();
+#endif
 	plat_present();
 }
 
