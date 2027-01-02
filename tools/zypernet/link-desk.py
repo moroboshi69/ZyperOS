@@ -471,8 +471,8 @@ def emulator_gone(host, guest, wire):
     guest.answer('Quit')
     guest.shelf()
     guest.kept()
-    host.wait(lambda: not host.state()['game'] and host.state()['message'], 'word of it')
-    host.tap('a')
+    # The message goes by itself, also while this test waits for the other one
+    host.wait(lambda: any(l.startswith('(message)|') for l in host.shown.read_text().splitlines()), 'word of it')
     host.shelf()
     host.crossed(host.save.read_bytes())
 
