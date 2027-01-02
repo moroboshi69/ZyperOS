@@ -268,6 +268,16 @@ static void stop(void)
 	syncd_quit();
 }
 
+/* A folder's ignore lines as the check wants them, written with Sync off. On,
+ * its thread may be between its read of them and its write, which then goes
+ * over these: hold_mu (src/syncd.c) keeps a game's start out of that, not
+ * this */
+static void lines_put(const char *dir, const char *lines)
+{
+	CHECK(!syncd_engine_pid(), "Sync is off as its lines are written");
+	put(in(dir, ".stignore"), lines);
+}
+
 /* The card as it is with both games on both devices */
 static void fresh(void)
 {
@@ -300,8 +310,8 @@ static void check_chk(void)
 	fresh();
 	put(in(saves, "FILE0000000.CHK"), "which one is this");
 	put(in(saves, "Blue.srm.unread"), "what Blue had");
-	put(in(saves, ".stignore"), "*.zyperos-new\n/mine");
-	put(in(states, ".stignore"), "/library.db\n*.zyperos-new\n");
+	lines_put(saves, "*.zyperos-new\n/mine");
+	lines_put(states, "/library.db\n*.zyperos-new\n");
 	boot();
 	CHECK(looked("LOOK HELD Blue.srm.unread") && !strcmp(text_of(in(saves, "Blue.srm.unread")), "what Blue had"),
 	      "nor is a file beside a save, by a line the folder had not");
@@ -443,9 +453,12 @@ static void check_away(void)
 	world("gold", false);
 	boot();
 	until("LOOK BACK Gold [!].srm");
+	stop();
 	unlink(in(saves, "Gold [!].srm"));
-	put(in(saves, ".stignore"), "// held: waits here for the other devices\n// waited for: (?i)/Gold \\[!\\].srm\n"
-	                            "// held: end\n*.zyperos-new\n");
+	lines_put(saves, "// held: waits here for the other devices\n// waited for: (?i)/Gold \\[!\\].srm\n"
+	                 "// held: end\n*.zyperos-new\n");
+	world("gold", true);
+	boot();
 	play();
 	CHECK(strstr(text_of(in(saves, ".stignore")), "\n(?i)/Gold \\[!\\].srm\n"), "still to come as the game starts: held again");
 	syncd_game_end(GBC);
@@ -559,11 +572,11 @@ static void check_start(void)
 	stop();
 	/* What is still to come, held before the game has it, however long */
 	fresh();
-	boot();
 	world("gold", true);
 	unlink(in(saves, "Gold [!].srm"));
-	put(in(saves, ".stignore"), "// held: waits here for the other devices\n// waited for: (?i)/Gold \\[!\\].srm\n"
-	                            "// held: end\n*.zyperos-new\n" MORE);
+	lines_put(saves, "// held: waits here for the other devices\n// waited for: (?i)/Gold \\[!\\].srm\n"
+	                 "// held: end\n*.zyperos-new\n" MORE);
+	boot();
 	slow_on = 1;
 	slow_note = 200;
 	t0 = plat_now_ms();
@@ -594,7 +607,7 @@ static void check_ready(void)
 	cmdf(cmd, sizeof cmd, "mkdir -p '%s'", scoredir);
 	for (k = 0; k < 2; k++) {
 		fresh();
-		put(in(saves, ".stignore"), "*.zyperos-new\n");
+		lines_put(saves, "*.zyperos-new\n");
 		unlink(logpath);
 		slow_in = 0;
 		slow_on = 1;
@@ -622,8 +635,8 @@ static void check_ready(void)
 	 * nothing starts after it */
 	fresh();
 	if (system(cmd)) { }
-	put(in(saves, ".stignore"), "*.zyperos-new\n");
-	put(in(scoredir, ".stignore"), "*.zyperos-new\n");
+	lines_put(saves, "*.zyperos-new\n");
+	lines_put(scoredir, "*.zyperos-new\n");
 	unlink(logpath);
 	slow_in = 0;
 	slow_on = 1;
@@ -643,7 +656,7 @@ static void check_ready(void)
 	/* The network gone in that second: a device to be removed is told so, as
 	 * whenever Sync does not run */
 	fresh();
-	put(in(saves, ".stignore"), "*.zyperos-new\n");
+	lines_put(saves, "*.zyperos-new\n");
 	unlink(logpath);
 	slow_in = 0;
 	slow_on = 1;
@@ -705,10 +718,10 @@ static void check_writers(void)
 
 	fresh();
 	unlink(in(saves, "Gold [!].srm"));
-	put(in(saves, ".stignore"), "// held: waits here for the other devices\n(?i)/Blue.srm\n"
-	                            "// waited for: (?i)/Gold \\[!\\].srm\n// held: end\n*.zyperos-new\n"
-	                            /* its lines as they are now, so the first write is the hold's */
-	                            MORE);
+	lines_put(saves, "// held: waits here for the other devices\n(?i)/Blue.srm\n"
+	                 "// waited for: (?i)/Gold \\[!\\].srm\n// held: end\n*.zyperos-new\n"
+	                 /* its lines as they are now, so the first write is the hold's */
+	                 MORE);
 	slow_in = 0;
 	slow_on = 1;
 	boot();
@@ -844,10 +857,12 @@ static void check_cores(void)
 	CHECK(!strcmp(text_of(in(dir, "sf.fs")), "scores") && !looked("LOOK EMPTY sf.fs"), "in its place");
 	/* Let go of, and the other one gone before it came: the core starts a
 	 * new file, which is kept beside the shared one */
+	stop();
 	unlink(in(dir, "sf.fs"));
-	put(in(dir, ".stignore"), "// held: waits here for the other devices\n// waited for: (?i)/sf.fs\n"
-	                          "// held: end\n*.zyperos-new\n" MORE);
+	lines_put(dir, "// held: waits here for the other devices\n// waited for: (?i)/sf.fs\n"
+	               "// held: end\n*.zyperos-new\n" MORE);
 	world("gold", true);
+	boot();
 	play();
 	CHECK(strstr(text_of(in(dir, ".stignore")), "\n(?i)/sf.fs\n"), "a core's, still to come as a game starts: held again");
 	put(in(dir, "sf.fs"), "scores 0");
@@ -1071,8 +1086,10 @@ static void check_psp(void)
 	}
 	/* Let go of, and the other one gone with only a part of it come */
 	psp_half(1, true, false);
+	stop();
 	unlink(in(part, "DATA.BIN"));
-	put(in(dir, ".stignore"), "// held: waits here for the other devices\n" PSP_WAIT "// held: end\n*.zyperos-new\n" MORE);
+	lines_put(dir, "// held: waits here for the other devices\n" PSP_WAIT "// held: end\n*.zyperos-new\n" MORE);
+	boot();
 	psp_play();
 	CHECK(strstr(text_of(in(dir, ".stignore")), PSP_LINE), "a part of it here as a game starts: held again, as a whole");
 	syncd_game_end("PSP");
@@ -1084,6 +1101,7 @@ static void check_psp(void)
 		char cmd[3000];
 
 		psp_half(1, true, true);
+		stop();
 		cmdf(cmd, sizeof cmd, "cd '%s' && for t in 20250101-000000 20260101-000000; do "
 		         "mkdir -p \".stversions/PART[1] $t/SAVEDATA/PART[1]\"; done && "
 		         "printf old > '.stversions/PART[1] 20250101-000000/SAVEDATA/PART[1]/DATA~20250101-000000.BIN' && "
@@ -1092,7 +1110,8 @@ static void check_psp(void)
 		         "echo ${f%%.*}~20260101-000000.${f#*.})\"; done && rm -f *",
 		         dir, k ? "DATA.BIN" : "");
 		CHECK(!system(cmd), "set up (%d)", k);
-		put(in(dir, ".stignore"), "// held: waits here for the other devices\n" PSP_WAIT "// held: end\n*.zyperos-new\n" MORE);
+		lines_put(dir, "// held: waits here for the other devices\n" PSP_WAIT "// held: end\n*.zyperos-new\n" MORE);
+		boot();
 		psp_play();
 		CHECK(strstr(text_of(in(dir, ".stignore")), PSP_LINE) && !strcmp(text_of(in(part, "DATA.BIN")), "short") &&
 		      psp_count(part, "") == 5, "none of it here as a game starts: this one's back, and held (%d)", k);
@@ -1134,7 +1153,7 @@ static void check_psp(void)
 	/* A note that says a game was open and not which */
 	psp_half(1, true, false);
 	stop();
-	put(in(dir, ".stignore"), "*.zyperos-new\n" MORE);
+	lines_put(dir, "*.zyperos-new\n" MORE);
 	put(in(user, "sync/open-game"), "");
 	boot();
 	CHECK(looked("LOOK HELD SAVEDATA/PART[1]/DATA.BIN") && !looked("LOOK HELD SAVEDATA/WHOLE"),
