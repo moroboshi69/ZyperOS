@@ -9,7 +9,7 @@
  *               --kernel LEVEL | --computer
  *   zyapp extract PACK DEST_DIR
  *   zyapp log FILE [MARK]
- *   zyapp sweep [WHEN]
+ *   zyapp sweep [--groups] [WHEN]
  *
  * start is what launch.sh's run_app runs for an app: it mounts
  * APPS_DIR/ID/app.zyper, reads the manifest in it and the allowed file
@@ -23,7 +23,11 @@
  * player set (src/zyapp.h, "What the launcher says of the system"): each
  * line inside its rule becomes a variable of the app's environment, and no
  * other line does anything. With none, the SDK's own defaults hold. --eq:
- * the equalizer's three files, handed on to zyrun. --rumble: the folder
+ * the equalizer's three files, handed on to zyrun. --sound SHARE CONF HOOK,
+ * in its place: the app plays into the system's shared output beside a song
+ * (src/zyrun.h, "The sound beside a song"). zyapp leaves the sound's keeper
+ * behind for it (tools/appsound.h), which reads the equalizer from SHARE,
+ * and hands zyrun the door to it with the app's two ALSA files. --rumble: the folder
  * with the app's pipe to portkeys (src/zyrun.h, "The motor"), handed on to
  * zyrun for every app; for an app that asks for rumble and was allowed it,
  * zyrun gets --motor too and the folder gets the file that says so to
@@ -144,7 +148,10 @@
  * until it lets go, and whoever opens the sound next makes a new one.
  * And every group of processes an app had (src/zyrun.h, "How many
  * processes"): its own after its end, once it is empty, and before a start
- * one that a run cut short left. WHEN is a word or two for the log.
+ * one that a run cut short left. With --groups those alone: beside an app
+ * that plays into the shared output (--sound) a song plays through the
+ * card's mix, which is such memory, and that app can make none. WHEN is a
+ * word or two for the log.
  *
  * Nothing in a pack is trusted: a file is read from it only as a plain file
  * of the pack's own top (never through a link, never a device or a pipe),
@@ -158,6 +165,7 @@
 #include "movedkeep.h"
 #include "logcap.h"
 #include "zycard.h"
+#include "appsound.h"
 #include "cardlogs.h"
 
 #include <dirent.h>
@@ -1111,6 +1119,7 @@ static bool motor_word(const char *dir, bool allowed)
 struct start_more {
 	const char *env;     /* --env */
 	const char *eq[3];   /* --eq */
+	const char *sound[3];  /* --sound: the equalizer's share, the app's two ALSA files */
 	const char *card2;   /* --card2: cardslot's state file */
 	const char *rumble;  /* --rumble: the folder with the motor's pipe */
 	const char *lights;  /* --lights: the folder with the LEDs' pipe */
@@ -1134,7 +1143,7 @@ static int start(const char *apps_dir, const char *id, const char *card_dir, con
 	struct zyapp_env env;
 	zypack_manifest m;
 	enum zyapp_bad bad;
-	char stage[64] = "";
+	char stage[64] = "", door[16];
 	unsigned said;
 	int top, ask = -1, say = -1, i;
 
@@ -1166,11 +1175,22 @@ static int start(const char *apps_dir, const char *id, const char *card_dir, con
 	keeper_app_id = id;
 	if ((said & ZYAPP_CARD) && card_dir[0] == '/')
 		keeper_start(card_dir, given->card2 && env.card2[0] ? given->card2 : NULL, env.card2, stage, &ask, &say);
+	memset(&more, 0, sizeof more);
+	/* After the cards' keeper, which has no part in the app's end of the
+	 * door, and before the pack is mounted, whose mount it would hold */
+	if (given->sound[0]) {
+		const int others[] = { ask, say }, fd = appsound_start(given->sound[0], others, 2);
+
+		if (fd < 0) die("the sound's door", NULL);
+		snprintf(door, sizeof door, "%d", fd);
+		more.sound[0] = door;
+		more.sound[1] = given->sound[1];
+		more.sound[2] = given->sound[2];
+	}
 	picks_take(w.folders, card_dir, &picks);
 	top = pack_mount(pack_open(w.pack), w.pack);
 	pack_manifest(top, w.pack, &m);
 	close(top);
-	memset(&more, 0, sizeof more);
 	more.picks = &picks;
 	more.stage = stage[0] ? stage : NULL;
 	for (i = 0; i < 3; i++) more.eq[i] = given->eq[i];
@@ -1634,7 +1654,7 @@ union sem_arg {
 	struct seminfo *info;
 };
 
-static int sweep(const char *when)
+static int sweep(const char *when, bool all)
 {
 	struct shm_info shms;
 	struct shmid_ds shm;
@@ -1648,7 +1668,7 @@ static int sweep(const char *when)
 	/* Each kind by its place in the kernel's table, up to the last in use:
 	 * the id of what is there, then that id removed. One made meanwhile is
 	 * the next sweep's. A kernel with no System V IPC has none (ENOSYS). */
-	most = shmctl(0, SHM_INFO, (struct shmid_ds *)&shms);
+	most = all ? shmctl(0, SHM_INFO, (struct shmid_ds *)&shms) : -1;
 	for (i = 0; i <= most; i++) {
 		if ((id = shmctl(i, SHM_STAT, &shm)) < 0) continue;
 		if (shmctl(id, IPC_RMID, NULL) != 0) {
@@ -1665,14 +1685,14 @@ static int sweep(const char *when)
 		}
 	}
 	arg.info = &sems;
-	most = semctl(0, 0, SEM_INFO, arg);
+	most = all ? semctl(0, 0, SEM_INFO, arg) : -1;
 	arg.buf = &sem;
 	for (i = 0; i <= most; i++) {
 		if ((id = semctl(i, 0, SEM_STAT, arg)) < 0) continue;
 		if (semctl(id, 0, IPC_RMID) == 0) sets++;
 		else stayed++;
 	}
-	most = msgctl(0, MSG_INFO, (struct msqid_ds *)&msgs);
+	most = all ? msgctl(0, MSG_INFO, (struct msqid_ds *)&msgs) : -1;
 	for (i = 0; i <= most; i++) {
 		if ((id = msgctl(i, MSG_STAT, &msg)) < 0) continue;
 		if (msgctl(id, IPC_RMID, NULL) == 0) queues++;
@@ -1720,12 +1740,18 @@ static bool start_more(int argc, char **argv, struct start_more *more)
 			more->eq[1] = argv[i + 2];
 			more->eq[2] = argv[i + 3];
 			i += 3;
+		} else if (strcmp(argv[i], "--sound") == 0 && !more->sound[0] && i + 3 < argc) {
+			more->sound[0] = argv[i + 1];
+			more->sound[1] = argv[i + 2];
+			more->sound[2] = argv[i + 3];
+			i += 3;
 		} else {
 			return false;
 		}
 	}
-	/* A handheld's start or a computer's, never both */
-	return !(more->kernel && more->computer);
+	/* A handheld's start or a computer's, never both; and one way to the
+	 * sound */
+	return !(more->kernel && more->computer) && !(more->eq[0] && more->sound[0]);
 }
 
 int main(int argc, char **argv)
@@ -1736,13 +1762,18 @@ int main(int argc, char **argv)
 		return start(argv[2], argv[3], argv[4], &more);
 	if (argc == 4 && strcmp(argv[1], "extract") == 0) return extract(argv[2], argv[3]);
 	if ((argc == 3 || argc == 4) && strcmp(argv[1], "log") == 0) return log_copy(argv[2], argc == 4 ? argv[3] : NULL);
-	if ((argc == 2 || argc == 3) && strcmp(argv[1], "sweep") == 0) return sweep(argc == 3 ? argv[2] : NULL);
-	fprintf(stderr, "usage: zyapp start APPS_DIR ID CARD_DIR [--env FILE] [--eq SHARE CONF HOOK]\n"
+	if (argc >= 2 && strcmp(argv[1], "sweep") == 0) {
+		const bool groups = argc > 2 && strcmp(argv[2], "--groups") == 0;
+
+		if (argc <= 3 + groups) return sweep(argc == 3 + groups ? argv[2 + groups] : NULL, !groups);
+	}
+	fprintf(stderr, "usage: zyapp start APPS_DIR ID CARD_DIR [--env FILE]\n"
+	                "                   [--eq SHARE CONF HOOK | --sound SHARE CONF HOOK]\n"
 	                "                   [--card2 STATE] [--rumble DIR] [--send DIR] [--picker] [--keys FILE] [--fb]\n"
 	                "                   [--ca FILE] [--lights DIR]\n"
 	                "                   --kernel LEVEL | --computer\n"
 	                "       zyapp extract PACK DEST_DIR\n"
 	                "       zyapp log FILE [MARK]\n"
-	                "       zyapp sweep [WHEN]\n");
+	                "       zyapp sweep [--groups] [WHEN]\n");
 	return ZYAPP_FAILED;
 }

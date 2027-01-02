@@ -51,6 +51,7 @@
 #include <stddef.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 
 /* An app's own sounds, its music, and libzyper's zy_sound beside them
  * (sdk/src/sound.c) are three. */
@@ -317,13 +318,15 @@ static void appsound_run(int door, const char *share)
 }
 
 /* The keeper started. The app's end of the door, which goes on through an
- * exec. `others` are the caller's open files that the keeper must not hold
+ * exec. The process that asks becomes the app, and the keeper is not its
+ * child: an app that waits for its children would wait for one it never
+ * made, for as long as it runs. `others` are the caller's open files that the keeper must not hold
  * open behind it, -1 for none. With no process to keep it the door is there
  * and shut: each open of the app's sound fails at once, and says so. -1,
  * with errno, where there is not even a door. */
 static int appsound_start(const char *share, const int *others, int n)
 {
-	int pair[2];
+	int pair[2], st = 1;
 	pid_t pid;
 
 	if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair)) return -1;
@@ -340,7 +343,8 @@ static int appsound_start(const char *share, const int *others, int n)
 		for (int i = 0; i < n; i++)
 			if (others[i] >= 0) close(others[i]);
 		setsid();
-		if (chdir("/") != 0) _exit(1);
+		if (chdir("/") != 0 || (pid = fork()) < 0) _exit(1);
+		if (pid) _exit(0);
 		signal(SIGHUP, SIG_IGN);
 		signal(SIGPIPE, SIG_IGN);
 		/* Before every ordinary process, an app that keeps the processor
@@ -350,7 +354,8 @@ static int appsound_start(const char *share, const int *others, int n)
 		appsound_run(pair[0], share);
 		_exit(0);
 	}
-	if (pid < 0) appsound_say("no process to keep it: %s; the app has no sound", strerror(errno));
+	while (pid > 0 && waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+	if (!WIFEXITED(st) || WEXITSTATUS(st)) appsound_say("no process to keep it; the app has no sound");
 	close(pair[0]);
 	return pair[1];
 }

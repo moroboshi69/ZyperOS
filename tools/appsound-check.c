@@ -10,6 +10,7 @@
 #include "appsound.h"
 #include <alsa/asoundlib.h>
 #include <pthread.h>
+#include <sys/prctl.h>
 
 #define DOOR 40   /* the number in the app's ALSA file (appsound-check.sh) */
 
@@ -99,7 +100,7 @@ static void door_open(void)
 
 	assert(door >= 0 && dup2(door, DOOR) == DOOR);
 	close(door);
-	/* The one child there is that is not the worker */
+	/* Nobody's child, so this process's now (main), beside the worker */
 	snprintf(path, sizeof path, "/proc/self/task/%d/children", (int)getpid());
 	assert((f = fopen(path, "r")));
 	while (fscanf(f, "%d", &pid) == 1)
@@ -419,6 +420,7 @@ int main(int argc, char **argv)
 
 	if (argc == 2 && !strcmp(argv[1], "--audio-mix")) return mixbus_check_main(argc, argv);
 	alarm(100);
+	assert(!prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0));
 	signal(SIGPIPE, SIG_IGN);
 	F = fake_page(true);
 	assert(F);
