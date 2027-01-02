@@ -89,7 +89,12 @@ class Near(Handheld):
         self.address, self.net, self.wlan, self.ssh = here, space, wlan, ssh
         self.radio = tmp / f'{name}-radio'
         (self.radio / wlan / 'wireless').mkdir(parents=True)
-        self.space = (*space, 'unshare', '--mount', 'sh', '-c', 'mount --bind "$0" /sys/class/net && exec "$@"', self.radio)
+        # A handheld's launcher is root and reads /etc/shadow for SSH's own one. The user who runs this may not read
+        # this computer's: in its space of its own it is a stand-in
+        shadow = tmp / f'{name}-shadow'
+        shadow.write_text('root:*:20000:0:99999:7:::\n')
+        self.space = (*space, 'unshare', '--mount', 'sh', '-c',
+                      'mount --bind "$0" /sys/class/net && mount --bind "$1" /etc/shadow && shift && exec "$@"', self.radio, shadow)
         self.hosts = name == 'host'
         self.addresses = dict(ZYPEROS_DESK_AIR_HOST=here if self.hosts else other, ZYPEROS_DESK_AIR_SELF=here)
         super().__init__(tmp, device, name, number)
