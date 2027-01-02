@@ -3155,6 +3155,16 @@ static void follow_hold(bool hold)
 	}
 }
 
+/* Whether it is there still. It alone says in the shared file that MP4 plays
+ * or has stopped (pk_mp4_heard), so the word of one that has ended stays as it
+ * was, and says nothing. One that launch.sh has not waited for yet is a zombie. */
+static bool follow_lives(void)
+{
+	const char s = follow_pid > 0 ? proc_state(follow_pid) : '\0';
+
+	return s && s != 'Z' && s != 'X';
+}
+
 /* Over your PICO-8 (port_hotkeys): the keyboard for CTRL-R (pkkbd.h), made
  * as this starts; and what the launcher handed over, read again after each
  * menu (keys_load, with the hotkeys below) */
@@ -6548,8 +6558,9 @@ static bool batt_save_note(bool ok, int pct, bool charging)
 static void idle_tick(long now)
 {
 	/* A song beside an app holds Auto Off, as it does in the launcher
-	 * (idle_ask, src/zyperdraw.c): somebody listens and presses nothing */
-	if (app_mode && shared_pcm && pk_mp4_heard(&BO)) idle_input = true;
+	 * (idle_ask, src/zyperdraw.c): somebody listens and presses nothing. While
+	 * MP4's follower is there to say so (follow_lives) */
+	if (app_mode && shared_pcm && !idle_input && pk_mp4_heard(&BO) && follow_lives()) idle_input = true;
 	if (idle_check(&idle_c, (unsigned)now, idle_input, idle_charging || P.on) && !idle_fired) {
 		idle_fired = true;
 		fprintf(stderr, "portkeys: no key for %d s (Auto Off); the %s ends\n", idle_c.seconds,

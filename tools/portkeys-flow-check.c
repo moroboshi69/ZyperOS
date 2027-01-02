@@ -733,7 +733,8 @@ static pk_boost BO;
  * not, and its time; and how many looks there were. */
 static bool app_mode;
 /* MP4 beside the program through the shared output (--follow) */
-static bool shared_pcm;
+static bool shared_pcm, follow_there;
+static bool follow_lives(void) { return follow_there; }
 static bool awake_there;
 static long awake_time, awake_step, awake_until = -1;
 static int awake_looks;
@@ -923,7 +924,7 @@ static void reset(void)
 	memset(dropped, 0, sizeof dropped); memset(resync, 0, sizeof resync);
 	lost_menu = lost_vol = false; ev_clock = CLOCK_MONOTONIC;
 	powfd = -1; kills = kill_sig = 0; kill_pid = 0; parent_pid = 4242;
-	app_mode = app_hears = shared_pcm = false; app_stops_ms = -1; app_asked_ms = -1; app_naps = 0; no_launcher = false;
+	app_mode = app_hears = shared_pcm = follow_there = false; app_stops_ms = -1; app_asked_ms = -1; app_naps = 0; no_launcher = false;
 	awake_there = false; awake_time = 5000; awake_step = 0; awake_until = -1; awake_looks = 0; awake_next = 0;
 	awake_seen = 0; awake_pg = 0; awake_path[0] = '\0';
 	rumble_fd = -1; rumble_pct = -1; rumble_said = rumble_old = false; pk_rumble_init(&RUM, 1000);
@@ -2120,14 +2121,16 @@ int main(void)
 		}
 	}
 	/* A song beside an app (--follow, through the shared output) is somebody
-	 * who listens: no Auto Off while it plays. With no follower the same mark in the file holds nothing: it is
-	 * one left from before, and the app has the sound for itself */
+	 * who listens: no Auto Off while it plays. With no follower the same mark
+	 * in the file holds nothing: it is one left from before, and the app has
+	 * the sound for itself. Nor does the mark of a follower that has ended,
+	 * which nobody takes back */
 	{
 		char sp[] = "/tmp/portkeys-flow-songXXXXXX";
 		int sfd = mkstemp(sp);
 		eq_share sh;
 
-		for (int c = 0; sfd >= 0 && c < 3; c++) {
+		for (int c = 0; sfd >= 0 && c < 4; c++) {
 			memset(&sh, 0, sizeof sh);
 			sh.magic = EQ_SHARE_MAGIC;
 			eq_share_cut_put(&sh, c != 1);
@@ -2135,14 +2138,15 @@ int main(void)
 			pk_boost_free(&BO);
 			BO.share_path = sp;
 			reset(); n = 1; has_vol[0] = true; limit = 6; ready = 0;
-			app_mode = true; shared_pcm = c != 2;
+			app_mode = true; shared_pcm = c != 2; follow_there = c < 2;
 			idle_c.seconds = 2;
 			for (int i = 0; i < 6; i++) times[i] = 1000 + 800 * i;
 			run_loop();
 			ck(c == 0 ? kills == 0 : kills == 1 && kill_sig == SIGUSR1,
 			   c == 0 ? "a song plays beside an app: Auto Off waits" :
 			   c == 1 ? "the song paused: no key for its time ends the app" :
-			            "no song beside the app, an old mark in the file: no key for its time ends the app");
+			   c == 2 ? "no song beside the app, an old mark in the file: no key for its time ends the app" :
+			            "MP4's follower has ended and left its mark: no key for its time ends the app");
 		}
 		ck(sfd >= 0, "the shared file for a song beside an app made");
 		if (sfd >= 0) close(sfd);

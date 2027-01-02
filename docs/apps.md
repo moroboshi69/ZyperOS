@@ -685,13 +685,18 @@ streams open. What an app cannot do:
 - reach the system's mix, or the music in it: the box has no node for it,
   none of System V's shared memory, and the worker's own socket is not one
   it can connect to;
-- hold the music up: the keeper waits for no app. An app that fills its
-  memory with nonsense, says it wrote more than it did, or reads no answers
-  loses its own stream, and the music goes on;
+- hold the music up: the worker never waits for the keeper, and nothing the
+  keeper sends an app waits for it. An app that fills its memory with
+  nonsense, says it wrote more than it did, or reads no answers loses its own
+  stream. One that opens and closes streams in a loop gets the same few
+  again. And an app with `internet` can hold its own keeper, with a
+  connection sent to it that takes its time to close: it then has no sound
+  for that long. The music goes on through each of these;
+- leave a keeper behind: the kernel kills it as the app ends;
 - set a volume, or play past the equalizer.
 
-If the keeper cannot start, the app does not start, and the log says why. If
-it ends under a running app, the app's next write or open of the sound
+If the keeper cannot start, the app runs with no sound, and the log says why.
+If it ends under a running app, the app's next write or open of the sound
 fails with an error and is not tried again for it; the music goes on, and
 so does the app, with no sound. `make check-appsound` plays each of these.
 

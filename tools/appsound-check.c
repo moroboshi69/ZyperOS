@@ -9,8 +9,10 @@
 #undef main
 #include "appsound.h"
 #include <alsa/asoundlib.h>
+#include <arpa/inet.h>
 #include <pthread.h>
 #include <sys/prctl.h>
+#include <sys/wait.h>
 
 #define DOOR 40   /* the number in the app's ALSA file (appsound-check.sh) */
 
@@ -91,16 +93,15 @@ static void song_end(int ms, const char *what)
 
 static pid_t keeper;
 
-static void door_open(void)
+/* This process's child beside the worker: its own keeper, or that of an app
+ * which has ended and left it here (main) */
+static void keeper_find(void)
 {
-	const int door = appsound_start(getenv("ZYPEROS_EQ_FILE"), NULL, 0);
 	char path[64];
 	FILE *f;
 	int pid = 0;
 
-	assert(door >= 0 && dup2(door, DOOR) == DOOR);
-	close(door);
-	/* Nobody's child, so this process's now (main), beside the worker */
+	keeper = 0;
 	snprintf(path, sizeof path, "/proc/self/task/%d/children", (int)getpid());
 	assert((f = fopen(path, "r")));
 	while (fscanf(f, "%d", &pid) == 1)
@@ -109,13 +110,27 @@ static void door_open(void)
 	assert(keeper > 0);
 }
 
+static void door_make(void)
+{
+	const int door = appsound_start(getenv("ZYPEROS_EQ_FILE"), NULL, 0);
+
+	assert(door >= 0 && dup2(door, DOOR) == DOOR);
+	close(door);
+}
+
+static void door_open(void)
+{
+	door_make();
+	keeper_find();
+}
+
 /* Every end of the app's is shut: the keeper ends by itself */
 static void door_shut(void)
 {
 	int st, ms = 0;
 
 	close(DOOR);
-	while (waitpid(keeper, &st, WNOHANG) == 0) { assert(ms++ < 2000); usleep(1000); }
+	while (waitpid(keeper, &st, WNOHANG | __WALL) == 0) { assert(ms++ < 2000); usleep(1000); }
 	assert(WIFEXITED(st) && !WEXITSTATUS(st));
 	keeper = 0;
 }
@@ -379,6 +394,146 @@ static void hostile(void)
 	song_end(100, "anything at all in its ring's words, forty lines");
 }
 
+static void hang_up(mix_client *s)
+{
+	munmap(s->q, sizeof *s->q);
+	close(s->fd);
+	s->q = NULL;
+}
+
+/* Lines opened and closed in a loop. The worker takes one connection a look,
+ * so a keeper that made one for each would leave the next program of the
+ * system's, here another port's line, behind all of them. */
+static void loop(void)
+{
+	mix_client s, other = { 0 };
+	const uint64_t from = mix_clock();
+	int n = 0, ms = 0;
+
+	song_start();
+	while (mix_clock() - from < 2 * 48000)
+		if (raw(&s, NULL)) { hang_up(&s); n++; }
+	const bool joined = mix_join(&other, MIX_PCM);
+	if (joined) {
+		push(&other, 50, MIX_PERIOD);
+		while (mix_queued(&other) && ms < 1000) { usleep(1000); ms++; }
+	}
+	if (!joined || ms == 1000)
+		printf("  FAIL after %d lines opened and closed another program %s\n", n,
+		       joined ? "is not read in a second" : "cannot connect");
+	fflush(stdout);
+	assert(joined && ms < 1000 && n > 100);
+	mix_leave(&other, false);
+	song_end(1000, "lines opened and closed in a loop: the next program is read at once");
+}
+
+/* A line that is used again has nothing of the one before it: not its sound,
+ * and not what the output did to it */
+static void again(void)
+{
+	int16_t data[2 * MIX_PERIOD], pair[2];
+	unsigned own = 0, old = 0;
+	mix_client s;
+	FILE *f;
+	int ms;
+
+	/* A whole ring, never started, which nobody plays once it is closed */
+	block(data, MIX_PERIOD, 9000);
+	assert(!truncate(getenv("MIX_RECORD"), 0));
+	assert(raw(&s, NULL));
+	while (mix_write(&s, data, MIX_PERIOD)) {}
+	usleep(100000);
+	hang_up(&s);
+	usleep(100000);
+	snd_pcm_t *p = line(48000, 2);
+	assert(p);
+	play(p, 1000);
+	assert(!snd_pcm_close(p));
+	assert((f = fopen(getenv("MIX_RECORD"), "rb")));
+	while (fread(pair, sizeof pair, 1, f) == 1) {
+		own += pair[0] == 1000;
+		old += pair[0] > 1000;
+	}
+	fclose(f);
+	if (old || own < 11 * MIX_PERIOD) printf("  FAIL a line used again: %u frames its own, %u of the one before\n", own, old);
+	fflush(stdout);
+	assert(!old && own >= 11 * MIX_PERIOD);
+
+	/* The output fails as the next one starts, before the worker took in the
+	 * end of the last; then it works again, and the line goes on */
+	usleep(100000);
+	assert(raw(&s, NULL));
+	while (mix_write(&s, data, MIX_PERIOD)) {}
+	usleep(100000);
+	F->refuse = F->fail = 1;
+	mix_playing(&s, true);
+	assert(send(s.fd, "w", 1, MSG_NOSIGNAL) == 1);
+	for (ms = 0; ms < 2000 && !MIX_LOAD(&s.q->failed); ms++) usleep(1000);
+	assert(ms < 2000);
+	F->refuse = F->fail = 0;
+	mix_event();
+	assert(route_test(F->device, "before", false, MIX_LEVELS));
+	for (ms = 0; ms < 2000 && MIX_LOAD(&s.q->failed); ms++) usleep(1000);
+	assert(ms < 2000);
+	taken(&s);
+	const int was = F->blocks;
+	push(&s, 9000, 4 * MIX_PERIOD);
+	taken(&s);
+	assert(F->blocks >= was + 4 && !MIX_LOAD(&s.q->failed));
+	hang_up(&s);
+	puts("  ok   a line used again: nothing of the one before it, and on after an output that failed");
+	fflush(stdout);
+}
+
+/* An app with the internet: a connection whose close waits an hour for a peer
+ * that reads nothing, sent to its keeper, which closes it. The app ends, and
+ * the keeper with it. */
+static void held(void)
+{
+	struct sockaddr_in at = { .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+	socklen_t len = sizeof at;
+	const int server = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	pid_t app;
+	int st, ms = 0;
+
+	assert(server >= 0 && !bind(server, (struct sockaddr *)&at, sizeof at) && !listen(server, 1) &&
+	       !getsockname(server, (struct sockaddr *)&at, &len));
+	song_start();
+	fflush(stdout);
+	if (!(app = fork())) {
+		const struct linger hour = { .l_onoff = 1, .l_linger = 3600 };
+		mix_request any = { 0 };
+		static char much[65536];
+		struct pollfd answer = { .fd = DOOR, .events = POLLIN };
+
+		door_make();
+		/* After the keeper, which has no end of it then but the one sent */
+		const int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+		/* It made no child, and a wait for one says so at once */
+		assert(waitpid(-1, NULL, 0) < 0 && errno == ECHILD);
+		assert(fd >= 0 && !connect(fd, (struct sockaddr *)&at, sizeof at));
+		while (send(fd, much, sizeof much, MSG_DONTWAIT) > 0) {}
+		assert(errno == EAGAIN && !setsockopt(fd, SOL_SOCKET, SO_LINGER, &hour, sizeof hour));
+		assert(!mix_send(DOOR, &any, fd));
+		close(fd);
+		/* The keeper is in that close now: it answers nothing */
+		assert(send(DOOR, "o", 1, MSG_NOSIGNAL) == 1 && !poll(&answer, 1, 300));
+		_exit(0);
+	}
+	assert(waitpid(app, &st, 0) == app && WIFEXITED(st) && !WEXITSTATUS(st));
+	keeper_find();
+	while (waitpid(keeper, &st, WNOHANG | __WALL) == 0 && ms < 2000) { usleep(1000); ms++; }
+	if (ms == 2000) {
+		printf("  FAIL the app has ended, and its keeper waits in a close\n");
+		fflush(stdout);
+		kill(keeper, SIGKILL);
+	}
+	assert(ms < 2000);
+	keeper = 0;
+	close(server);
+	song_end(300, "its keeper held in a close, and the app ended: the keeper is gone with it");
+}
+
 /* The keeper killed under an app that plays: its write says so, its next
  * open fails, and neither waits */
 static void orphan(void)
@@ -392,7 +547,7 @@ static void orphan(void)
 	song_start();
 	block(data, MIX_PERIOD, 100);
 	for (k = 0; k < 8; k++) assert(snd_pcm_writei(p, data, MIX_PERIOD) == MIX_PERIOD);
-	assert(!kill(keeper, SIGKILL) && waitpid(keeper, &st, 0) == keeper);
+	assert(!kill(keeper, SIGKILL) && waitpid(keeper, &st, __WALL) == keeper);
 	const uint64_t from = mix_clock();
 	for (k = 0; k < 100 && r >= 0; k++) r = snd_pcm_writei(p, data, MIX_PERIOD);
 	assert(r < 0);
@@ -440,8 +595,12 @@ int main(int argc, char **argv)
 		fflush(stdout);
 	}
 	hostile();
+	loop();
+	again();
 	door_shut();
 	puts("  ok   the app's last end closed: its keeper ends");
+	fflush(stdout);
+	held();
 	door_open();
 	orphan();
 	assert(mix_release());

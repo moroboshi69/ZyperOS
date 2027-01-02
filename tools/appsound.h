@@ -28,8 +28,12 @@
  *   - The cursor the keeper reads at is its own copy. An app's cursor that
  *     says more than the ring holds ends that line.
  *   - Samples are copied out before anything is made of them.
- *   - Nothing waits for the app: every send to it returns at once, and a
- *     line whose app reads no answers ends.
+ *   - Nothing sent to the app waits for it, and a line whose app reads no
+ *     answers ends.
+ *   - A line to the worker is joined once and used again by the app's later
+ *     ones (appsound_end). The worker takes one new connection a look, so an
+ *     app that opens and closes in a loop would fill its queue, and the next
+ *     program of the system's would wait behind it.
  *   - The boost is the player's, read here from the system's file. In the
  *     mix a line's boost is the song's too (mixbus.c, render_lines), so an
  *     app's own word for it is never read.
@@ -40,18 +44,26 @@
  * the two are the same user, and a process with fewer rights than that is
  * one an app could open in /proc, with the system's whole root in it.
  *
- * It ends when the app has: the kernel closes the app's end of the door and
- * of every line. An app whose keeper is gone has no sound and waits for
- * nothing: its line says so (POLLHUP), and an open fails. */
+ * One thing of an app's can hold the keeper: a file sent with a byte, which
+ * the read of that byte closes. The close of a TCP connection with data
+ * unsent waits as long as the app told it to (SO_LINGER), and an app with
+ * the internet has those. It holds its own sound so, and nobody else's: the
+ * worker and the song go on without the keeper.
+ *
+ * It ends with the app, whatever holds it: the kernel kills it as the
+ * process that became the app ends (PR_SET_PDEATHSIG, appsound_start). And
+ * by itself before that, once the app's end of the door and of every line is
+ * closed. An app whose keeper is gone has no sound and waits for nothing:
+ * its line says so (POLLHUP), and an open fails. */
 #include "mixbus.h"
 #include "eqdsp.h"
 
 #include <signal.h>
 #include <stdarg.h>
 #include <stddef.h>
+#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 
 /* An app's own sounds, its music, and libzyper's zy_sound beside them
  * (sdk/src/sound.c) are three. */
@@ -67,7 +79,7 @@ typedef struct {
 	unsigned taken;      /* read from it, in frames: never read back from the ring */
 	unsigned told;       /* the cursor the app was last told */
 	bool failed;         /* and whether the output fails */
-	mix_client to;       /* the same sound's line to the worker */
+	mix_client to;       /* the same sound's line to the worker, kept for the next one here */
 	eq_state eq;
 	bool begun;
 } appsound_line;
@@ -86,13 +98,33 @@ static void appsound_say(const char *fmt, ...)
 	fprintf(stderr, "zyapp: the sound: %s%s\n", line, ++said == APPSOUND_SAID ? " (and no more of this)" : "");
 }
 
+/* The app's line ends. The line to the worker stays, silent, with nothing of
+ * this sound's left for the next one: what was not played is thrown away,
+ * and its boost and its place at the device are gone. The worker takes that
+ * in when it next plays, so the frames stay in the ring until then
+ * (appsound_pending). No answer is asked for while nobody has the line. */
 static void appsound_end(appsound_line *l)
 {
-	mix_leave(&l->to, false);
+	const mix_client to = l->to;
+
 	if (l->q) munmap(l->q, sizeof *l->q);
 	if (l->fd >= 0) close(l->fd);
 	memset(l, 0, sizeof *l);
 	l->fd = -1;
+	l->to = to;
+	if (!to.q) return;
+	mix_playing(&l->to, false);
+	mix_boost(&l->to, 0);
+	mix_discard(&l->to);
+	__atomic_exchange_n(&to.q->waiting, 0, __ATOMIC_SEQ_CST);
+}
+
+/* What the worker has of this line and has not played. Frames that the line
+ * before it left are still in the ring until the worker threw them away, and
+ * are none of it. */
+static unsigned appsound_pending(const appsound_line *l)
+{
+	return mix_outstanding(&l->to, MIX_LOAD(&l->to.q->written), false);
 }
 
 /* A ring the app can write and neither cut nor grow. Its file, or -1. */
@@ -143,7 +175,8 @@ static void appsound_open(int door, appsound_line *lines)
 		appsound_say("a line's socket takes no size: %s", strerror(errno));
 	} else if ((mem = appsound_ring(&l->q)) < 0) {
 		appsound_say("no memory for a line: %s", strerror(errno));
-	} else if (!mix_join(&l->to, MIX_PCM)) {
+	} else if (mix_lost(&l->to) ? (mix_leave(&l->to, false), !mix_join(&l->to, MIX_PCM)) :
+	           !l->to.q && !mix_join(&l->to, MIX_PCM)) {
 		appsound_say("the system's output takes no line; the app's sound does not open");
 		close(mem);
 	} else {
@@ -174,16 +207,20 @@ static bool appsound_take(appsound_line *l, const volatile eq_share *set)
 
 	/* An app's ring is as long as the worker's, and it was told of a frame's
 	 * end only once the worker had taken it. So one that keeps to its ring
-	 * always fits. */
-	if (n > MIX_CAP - mix_queued(&l->to)) {
+	 * never has more than this. */
+	if (n > MIX_CAP - appsound_pending(l)) {
 		appsound_say("a line's cursor says more than its ring holds; the line ends");
 		return false;
 	}
 	while (n) {
-		const unsigned at = l->taken % MIX_CAP;
+		const unsigned at = l->taken % MIX_CAP, room = MIX_CAP - mix_queued(&l->to);
 		unsigned k = n < MIX_PERIOD ? n : MIX_PERIOD;
 
 		if (k > MIX_CAP - at) k = MIX_CAP - at;
+		/* Frames of the line before this one are in the way: the rest stays
+		 * in the app's ring, and the worker's answer brings this back */
+		if (k > room) k = room;
+		if (!k) break;
 		memcpy(buf, l->q->data + 2 * at, 2 * k * sizeof *buf);
 		if (eq_share_read(set, bands, &gain)) {
 			if (!l->begun) eq_jump(&l->eq, bands);
@@ -227,14 +264,14 @@ static bool appsound_pass(appsound_line *l, const volatile eq_share *set)
 	 * is missed, and not while it has nothing of this line: it would wake
 	 * this process at each of MP4's blocks. */
 	__atomic_exchange_n(&to->waiting, 1, __ATOMIC_SEQ_CST);
-	const unsigned queued = mix_queued(&l->to);
-	if (!queued) __atomic_exchange_n(&to->waiting, 0, __ATOMIC_SEQ_CST);
+	const unsigned read = l->taken - appsound_pending(l);
+	if (!mix_queued(&l->to)) __atomic_exchange_n(&to->waiting, 0, __ATOMIC_SEQ_CST);
 
-	const unsigned read = l->taken - queued;
 	const bool failed = MIX_LOAD(&to->failed) != 0;
 	const bool news = read != l->told || failed != l->failed;
 
-	MIX_STORE(&q->presented, MIX_LOAD(&to->presented));
+	/* None before the worker threw away the line before: it is that one's */
+	MIX_STORE(&q->presented, MIX_LOAD(&to->generation) == MIX_LOAD(&to->accepted) ? MIX_LOAD(&to->presented) : 0);
 	MIX_STORE(&q->failed, failed);
 	MIX_STORE(&q->read, read);
 	l->told = read;
@@ -284,7 +321,7 @@ static void appsound_run(int door, const char *share)
 		fds[0] = (struct pollfd){ .fd = door, .events = POLLIN };
 		for (int i = 0; i < APPSOUND_LINES; i++) {
 			fds[1 + 2 * i] = (struct pollfd){ .fd = lines[i].fd, .events = POLLIN };
-			fds[2 + 2 * i] = (struct pollfd){ .fd = lines[i].fd < 0 ? -1 : lines[i].to.fd, .events = POLLIN };
+			fds[2 + 2 * i] = (struct pollfd){ .fd = lines[i].to.q ? lines[i].to.fd : -1, .events = POLLIN };
 		}
 		if (poll(fds, 1 + 2 * APPSOUND_LINES, -1) < 0) {
 			if (errno == EINTR) continue;
@@ -295,7 +332,14 @@ static void appsound_run(int door, const char *share)
 		for (int i = 0; i < APPSOUND_LINES; i++) {
 			appsound_line *l = &lines[i];
 
-			if (l->fd < 0) continue;
+			/* A line to the worker that no app's has now: what the worker
+			 * still says there is read, since it waits to be (an output
+			 * that works again, mixbus.c), and one it ended is let go */
+			if (l->fd < 0) {
+				if (fds[2 + 2 * i].revents && (!appsound_woken(l->to.fd) || mix_lost(&l->to)))
+					mix_leave(&l->to, false);
+				continue;
+			}
 			/* The worker's end of it is looked at in the pass (mix_lost) */
 			if (((fds[1 + 2 * i].revents | fds[2 + 2 * i].revents) &&
 			     (!appsound_woken(l->fd) || (appsound_woken(l->to.fd), !appsound_pass(l, set)))))
@@ -314,19 +358,32 @@ static void appsound_run(int door, const char *share)
 			}
 		}
 	}
-	for (int i = 0; i < APPSOUND_LINES; i++) appsound_end(&lines[i]);
+	for (int i = 0; i < APPSOUND_LINES; i++) {
+		appsound_end(&lines[i]);
+		mix_leave(&lines[i].to, false);
+	}
 }
 
 /* The keeper started. The app's end of the door, which goes on through an
- * exec. The process that asks becomes the app, and the keeper is not its
- * child: an app that waits for its children would wait for one it never
- * made, for as long as it runs. `others` are the caller's open files that the keeper must not hold
- * open behind it, -1 for none. With no process to keep it the door is there
- * and shut: each open of the app's sound fails at once, and says so. -1,
- * with errno, where there is not even a door. */
+ * exec. `others` are the caller's open files that the keeper must not hold
+ * open behind it, -1 for none.
+ *
+ * The process that asks becomes the app, and the keeper is its child, so
+ * that the kernel kills it as the app ends: whatever the keeper does then,
+ * with no pid written down and nobody to wait. (The kernel's parent is the
+ * thread that asks, which becomes the app's first: zyapp.c has what follows
+ * from that.) But it is a child the app never made, and an app that waits
+ * for its children must not wait for this one. So it is made with no signal
+ * for its end, where a fork says SIGCHLD: the kernel leaves such a child out
+ * of every wait that does not ask for it by name (__WCLONE, __WALL).
+ *
+ * With no process to keep it the door is there and shut: each open of the
+ * app's sound fails at once, and says so. -1, with errno, where there is not
+ * even a door. */
 static int appsound_start(const char *share, const int *others, int n)
 {
-	int pair[2], st = 1;
+	const pid_t app = getpid();
+	int pair[2];
 	pid_t pid;
 
 	if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair)) return -1;
@@ -338,13 +395,17 @@ static int appsound_start(const char *share, const int *others, int n)
 		errno = e;
 		return -1;
 	}
-	if ((pid = fork()) == 0) {
+	if ((pid = (pid_t)syscall(SYS_clone, 0, 0, 0, 0, 0)) == 0) {
 		close(pair[1]);
 		for (int i = 0; i < n; i++)
 			if (others[i] >= 0) close(others[i]);
+		if (prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0) || chdir("/")) {
+			appsound_say("its keeper cannot start: %s", strerror(errno));
+			_exit(1);
+		}
+		/* Ended before the kernel was asked: no signal comes for that */
+		if (getppid() != app) _exit(0);
 		setsid();
-		if (chdir("/") != 0 || (pid = fork()) < 0) _exit(1);
-		if (pid) _exit(0);
 		signal(SIGHUP, SIG_IGN);
 		signal(SIGPIPE, SIG_IGN);
 		/* Before every ordinary process, an app that keeps the processor
@@ -354,8 +415,7 @@ static int appsound_start(const char *share, const int *others, int n)
 		appsound_run(pair[0], share);
 		_exit(0);
 	}
-	while (pid > 0 && waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
-	if (!WIFEXITED(st) || WEXITSTATUS(st)) appsound_say("no process to keep it; the app has no sound");
+	if (pid < 0) appsound_say("no process to keep it; the app has no sound: %s", strerror(errno));
 	close(pair[0]);
 	return pair[1];
 }
