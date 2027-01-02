@@ -127,6 +127,8 @@ if command -v mksquashfs > /dev/null && command -v unsquashfs > /dev/null; then
 	look "$D/root.squashfs" || fail "the right cores in a squashfs stop the release: $(cat "$D/out")"
 	echo no > "$D/none.squashfs"
 	look "$D/none.squashfs" && fail "a root that cannot be read passed"
+else
+	echo "files-index-check: skipped: the cores in a packed image, no mksquashfs and unsquashfs here"
 fi
 grep -q 'image-cores.sh "\$OUTPUT/images/rootfs.squashfs"' "$P/../scripts/release.sh" || fail "release.sh does not look at the image's cores"
 
