@@ -84,6 +84,26 @@ en = A temporary match. Your saves stay as they are.
 [multiplayer.closes]
 en = A temporary match. Your game is saved and closes first.
 
+[multiplayer.closes_first]
+note = As multiplayer.closes, on the guest's page that asks Wireless or USB Cable, before the host and so the kind of match is known. One line, two where a language needs them.
+en = Your game is saved and closes first.
+
+[multiplayer.either]
+note = Under Join's two ways (Wireless, USB Cable) while no game is open and the host is not known yet: a match of two Game Boys is played on the players' own saves, every other one is temporary. Game Boy is the console's name.
+en = Your own saves on Game Boy. Other matches are temporary.
+
+[multiplayer.own_saves]
+note = What a match between two Game Boy games does to the saves (multiplayer.match is the other kind): each player has their own game and their own save, and what they trade is in it after. One line, two where a language needs them.
+en = Your own saves. What you trade stays.
+
+[multiplayer.own_again]
+note = As multiplayer.own_saves, for a game that runs on another emulator than the match does: it starts again from its own save (the game's own, in the cartridge), so what was played since that save is lost. Before the press that does it.
+en = Your own saves. The game starts again: save in the game first.
+
+[multiplayer.own_copy]
+note = On the guest's list, under a host that plays a Game Boy game, when the guest has no Game Boy game open: its own copy of that game starts from its own save; for the other edition (Red and Blue) the guest opens that one first. Two short sentences.
+en = Your own copy starts from its save. For another edition, open it first.
+
 [multiplayer.with]
 en = Connected to %s
 

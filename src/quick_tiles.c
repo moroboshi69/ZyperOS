@@ -376,7 +376,7 @@ static quick_result record_press(app *a, quick_where where)
 	(void)a;
 	(void)where;
 	/* Diatom records no match: its video would be the game's own */
-	if (match_playing()) return QUICK_DENIED;
+	if (match_temporary()) return QUICK_DENIED;
 	return record_pressed() ? QUICK_DONE : QUICK_LEAVE;
 }
 

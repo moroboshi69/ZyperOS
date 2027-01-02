@@ -388,6 +388,9 @@ gm_row gm_x_row(void)
 bool gm_row_rests(const gm_ui *u, gm_row id)
 {
 	if (u->match == GM_MATCH_NONE) return false;
+	/* The player's own game, with all that is kept for it: its players alone
+	 * are settled */
+	if (u->own_saves) return id == GM_MULTIPLAYER || id == GM_LINK;
 	switch (id) {
 	case GM_SAVE: case GM_LOAD: case GM_UNDO: case GM_QUICK:
 	case GM_CHEATS: case GM_CHEEVOS: case GM_COREOPTS: case GM_PAK:
@@ -470,7 +473,7 @@ int gm_rows(const gm_ui *u, gm_tab t, menu_row *out, gm_bufs *b)
 	 * the next start with none, and the row says so over its count */
 	if (u->cheats_paused)
 		snprintf(b->cheevos, sizeof b->cheevos, "%s", T(S_CHEATS_ACH_PAUSED));
-	full[GM_CHEEVOS].value = u->match ? T(S_MENU_OFF_TITLE) : b->cheevos;
+	full[GM_CHEEVOS].value = u->match && !u->own_saves ? T(S_MENU_OFF_TITLE) : b->cheevos;
 	/* How many cheats are on, or None */
 	if (u->cheats_on > 0)
 		snprintf(b->cheats, sizeof b->cheats, TN(S_CHEATS_ROW_ON, u->cheats_on), u->cheats_on);

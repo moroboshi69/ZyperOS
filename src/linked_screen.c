@@ -1,0 +1,320 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "linked_screen.h"
+
+#include "aout_route.h"
+#include "ctl_channel.h"
+#include "game_menu.h"
+#include "ingame_screen.h"
+#include "keyhints.h"
+#include "levels.h"
+#include "linkpanel.h"
+#include "mp4c.h"
+#include "multiplayer_local.h"
+#include "multiplayer_screen.h"
+#include "panel.h"
+#include "platform.h"
+#include "uisound.h"
+#include "usbpower.h"
+#include "zyperdraw.h"
+#include "zypernet/launcher/browser.h"
+#ifdef ZYPEROS_DESK
+#include "device/desk.h"
+#endif
+
+#include <stdio.h>
+#include <string.h>
+
+static mp_room g_mine;       /* the room of the player's own game */
+static struct {
+	mp_room *room;           /* NULL: no linked game */
+	bool starts, on, copy;
+	bool host, cable;
+	char tag[CFG_STR], rom[LIB_PATH * 3], title[LIB_NAME], other[32];
+} g;
+
+bool linked_starts(const char *rom) { return g.starts && (!rom || !strcmp(rom, g.rom)); }
+bool linked_on(void) { return g.on; }
+
+static void clear_input(app *a)
+{
+	plat_input_flush();
+	memset(&a->in, 0, sizeof a->in);
+}
+
+static bool leaves(app *a) { return !a->running || want_quit || plat_run_power_pressed() || plat_resident_stop_asked(); }
+
+/* ---- the cable, in and out ---------------------------------------------- */
+
+/* This end goes to the core, which has read nothing from it yet */
+static bool cable_in(app *a)
+{
+	mp_session *s = &g.room->session;
+	char body[96];
+
+	if (!plat_resident_link(s->link)) {
+		fprintf(stderr, "linked: the game did not take the cable\n");
+		return false;
+	}
+	g.on = true;
+	g.host = s->host;
+	g.cable = g.room->path.way == ZN_WAY_CABLE;
+	snprintf(g.other, sizeof g.other, "%s", s->other);
+	if (!g.copy) {
+		/* What it brings when the two meet again */
+		const game_entry *e = under_game(a);
+
+		snprintf(g.tag, sizeof g.tag, "%s", g_ctl_game.tag);
+		snprintf(g.rom, sizeof g.rom, "%s", g_ctl_game.path);
+		snprintf(g.title, sizeof g.title, "%s", e ? e->title : g.tag);
+	}
+	zn_match_way(&g.room->path);
+	match_linked(true, !g.copy);
+	snprintf(body, sizeof body, T(S_LINK_LINKED_WITH), g.other);
+	notice_queue_art(NQ_SET, 3000, TOASTART_LINK, TOAST_PLAIN, T(S_MULTIPLAYER_ROW), body);
+	fprintf(stderr, "linked: with %s%s\n", g.other, g.copy ? ", a copy of its game" : "");
+	return true;
+}
+
+static void cable_out(app *a)
+{
+	g.on = false;
+	zn_match_way(NULL);
+	multiplayer_room_close(a, g.room);
+}
+
+/* ---- the other one is gone: what next ------------------------------------
+ *
+ * A list of answers, each with its small line. Link Again is first, the cursor
+ * is on it and B is it: the one that loses nothing. Keep Playing goes on alone,
+ * as a Game Boy whose cable is pulled, which some games do not survive; a copy
+ * of the other one's game is for the match alone and has no such answer. */
+enum { LOST_AGAIN, LOST_ALONE, LOST_QUIT, LOST_ROWS };
+
+static void lost_show(app *a, const int *ids, int n, int sel)
+{
+	static const int marks[LOST_ROWS] = { UI_GLYPH_BEACON, UI_GLYPH_PLAY, UI_GLYPH_CANCEL };
+	static const str_id words[LOST_ROWS][2] = {
+		{ S_LINK_AGAIN, S_LINK_AGAIN_LINE }, { S_LINK_ALONE, S_LINK_ALONE_LINE }, { S_GAMEMENU_QUIT, S_LINK_QUIT_LINE }
+	};
+	menu_row rows[LOST_ROWS + 1];
+	int mark[LOST_ROWS];
+
+	for (int i = 0; i < n; i++) {
+		rows[i] = (menu_row){ T(words[ids[i]][0]), T(words[ids[i]][1]), true };
+		mark[i] = marks[ids[i]];
+	}
+	rows[n] = MENU_NOTE(list_hints(T(S_LINK_AGAIN)));
+	tiles_show(a, PANEL_LIST, T(S_LINK_LOST_HEADING), rows, n + 1, mark, n, sel);
+#ifdef ZYPEROS_DESK
+	desk_note_focus(T(S_LINK_LOST_HEADING), sel, T(words[ids[sel]][0]));
+#endif
+}
+
+/* One of LOST_; LOST_QUIT for POWER and the launcher's own end too */
+static int lost_ask(app *a, SDL_Texture *bg)
+{
+	const int ids[LOST_ROWS] = { LOST_AGAIN, g.copy ? LOST_QUIT : LOST_ALONE, LOST_QUIT };
+	const int n = g.copy ? 2 : 3, lv = panel_open();
+	int sel = 0, choice = -1;
+	usbpower_guard guard;
+	float k;
+
+	clear_input(a);
+	ask_guard_start(a, &guard);     /* it comes by itself: a button held from the game answers nothing */
+	while (choice < 0) {
+		plat_input_poll(&a->in);
+		ask_settle(a, &guard);
+		mp4_poll();
+		ui_sounds_follow();
+		levels_keys(&a->in, BOOST_HIDE);
+		if (a->in.quit_requested) a->running = false;
+		if (a->in.pressed[IN_POWER] || idle_due(a)) plat_note_power_pressed();
+		if (leaves(a)) { choice = LOST_QUIT; break; }
+		const int v = in_repeat_axis(&a->in, IN_UP, IN_DOWN), h = in_repeat_axis(&a->in, IN_LEFT, IN_RIGHT);
+		if (v || h) {
+			const in_button b = v < 0 ? IN_UP : v > 0 ? IN_DOWN : h < 0 ? IN_LEFT : IN_RIGHT;
+
+			moved_sound(a, b);
+			sel = (sel + (b == IN_UP || b == IN_LEFT ? -1 : 1) + n) % n;
+		}
+		if (a->in.pressed[IN_ACCEPT] || a->in.pressed[IN_X]) {
+			uisound_play(DS_SOUND_ACCEPT);
+			choice = a->in.pressed[IN_X] ? LOST_QUIT : ids[sel];
+		} else if (a->in.pressed[IN_BACK]) {
+			uisound_play(DS_SOUND_BACK);
+			choice = LOST_AGAIN;
+		}
+		if (choice >= 0 || !panel_frame(a, lv, &k)) continue;
+		tick_theme(a);
+		paused_backdrop(a, bg, k);
+		lost_show(a, ids, n, sel);
+		plat_draw_osd(a->r);
+		plat_present();
+		ui_frame_rest(8);
+	}
+	g_tiles_hints = true;
+	panel_close(a, lv, false);
+	clear_input(a);
+	return choice;
+}
+
+/* Whether the game goes on, with a cable or without one */
+static bool gone(app *a, SDL_Texture *bg)
+{
+	fprintf(stderr, "linked: %s is gone\n", *g.other ? g.other : "the other one");
+	g.on = false;
+	match_linked(false, !g.copy);
+	for (;;) {
+		const int next = lost_ask(a, bg);
+
+		if (next == LOST_QUIT) return false;
+		cable_out(a);
+		if (next == LOST_ALONE) {
+			/* The core's own end is shut by now: this is its off */
+			plat_resident_link(-1);
+			return true;
+		}
+		if (multiplayer_again(a, bg, &(mp_again){ g.host, g.cable, g.tag, g.rom, g.title, g.other }, g.room) &&
+		    cable_in(a)) return true;
+		if (leaves(a)) return false;
+		/* B on those pages: the question again */
+	}
+}
+
+/* ---- a game held before its first frame ---------------------------------- */
+
+static bool first_cable(app *a, SDL_Texture *bg)
+{
+	snprintf(g.other, sizeof g.other, "%s", g.room->session.other);
+	g.host = g.room->session.host;
+	g.cable = g.room->path.way == ZN_WAY_CABLE;
+	switch (multiplayer_cable(a, bg, g.room)) {
+	case CABLE_LEFT: return false;
+	case CABLE_HERE: if (cable_in(a)) return true; break;
+	case CABLE_GONE: break;
+	}
+	return !leaves(a) && gone(a, bg);
+}
+
+/* Over the paused frame, then the game goes on or ends */
+static void over_game(app *a, bool (*ask)(app *a, SDL_Texture *bg))
+{
+	SDL_Texture *bg = load_paused(a->r);
+
+	if (ask(a, bg) && !leaves(a)) game_go_on(a, bg);
+	else if (!plat_resident_stop_asked()) gm_quit();
+	if (bg) SDL_DestroyTexture(bg);
+}
+
+void linked_open(app *a)
+{
+	g.starts = false;
+	/* Its own words for the two meeting again, however this first one goes */
+	const game_entry *e = under_game(a);
+	snprintf(g.tag, sizeof g.tag, "%s", g_ctl_game.tag);
+	snprintf(g.title, sizeof g.title, "%s", e ? e->title : g.tag);
+	over_game(a, first_cable);
+}
+
+void linked_start(app *a, mp_room *room, const char *rom)
+{
+	g_mine = *room;
+	*room = MP_NO_ROOM;
+	memset(&g, 0, sizeof g);
+	g.room = &g_mine;
+	g.starts = (size_t)snprintf(g.rom, sizeof g.rom, "%s", rom) < sizeof g.rom;
+	zn_match_way(&g_mine.path);
+	if (!g.starts || !ctl_open_path(a, g.rom, g_mine.session.profile->cable))
+		result_message(a, T(S_MULTIPLAYER_ROW), T(S_MULTIPLAYER_CONTENT));
+	linked_end(a);
+}
+
+void linked_join(app *a, mp_room *room)
+{
+	g_mine = *room;
+	*room = MP_NO_ROOM;
+	memset(&g, 0, sizeof g);
+	g.room = &g_mine;
+	if (!cable_in(a)) linked_end(a);
+}
+
+bool linked_copy(app *a, SDL_Texture *bg, mp_room *room, const char *dir)
+{
+	const mp_session *s = &room->session;
+	const char *name = s->profile->game;
+	char was[sizeof s->dir + 32];
+
+	memset(&g, 0, sizeof g);
+	g.room = room;
+	g.copy = true;
+	snprintf(g.tag, sizeof g.tag, "%s", s->profile->tag);
+	snprintf(g.title, sizeof g.title, "%s", s->title);
+	snprintf(was, sizeof was, "%s/%s", s->dir, name);
+	snprintf(g.rom, sizeof g.rom, "%s/%s", dir, name);
+	/* The session's folder goes with the session, and the two may meet again */
+	if (rename(was, g.rom)) return false;
+	return first_cable(a, bg);
+}
+
+/* ---- held for the other one ---------------------------------------------- */
+
+static void held_show(app *a)
+{
+	char big[96], legend[96];
+	key_hint keys[1] = { { "X", T(S_GAMEMENU_QUIT) } };
+	menu_row rows[LINKPANEL_ROWS] = { { 0 } };
+
+	snprintf(big, sizeof big, T(S_LINK_HELD), g.other);
+	keyhints_pack(keys, 1, legend, sizeof legend);
+	rows[0].label = big;
+	rows[1].label = T(S_LINK_HELD_LINE);
+	rows[1 + LINKPANEL_LINES].label = "...";
+	rows[LINKPANEL_ROWS - 1] = MENU_NOTE(legend);
+	panel_show(a, PANEL_LINK, T(S_MULTIPLAYER_ROW), rows, LINKPANEL_ROWS, 0, 0, a->tint, NULL, false, 0, NULL);
+#ifdef ZYPEROS_DESK
+	desk_note_focus(T(S_MULTIPLAYER_ROW), 0, T(S_LINK_HELD_LINE));
+#endif
+}
+
+static bool held(app *a, SDL_Texture *bg)
+{
+	const int lv = panel_open();
+	bool on = false;
+	char said[32];
+	float k;
+
+	clear_input(a);
+	while (!leaves(a)) {
+		plat_input_poll(&a->in);
+		mp4_poll();
+		ui_sounds_follow();
+		levels_keys(&a->in, BOOST_HIDE);
+		if (a->in.quit_requested) a->running = false;
+		/* It goes on, or is gone: this game is let go either way */
+		if (plat_resident_sync_line("LINKBACK", said, sizeof said, 0)) { on = true; break; }
+		if (a->in.pressed[IN_POWER] || idle_due(a)) { plat_note_power_pressed(); break; }
+		if (a->in.pressed[IN_X]) { uisound_play(DS_SOUND_ACCEPT); break; }
+		if (!panel_frame(a, lv, &k)) continue;
+		tick_theme(a);
+		paused_backdrop(a, bg, k);
+		held_show(a);
+		plat_draw_osd(a->r);
+		plat_present();
+		ui_frame_rest(8);
+	}
+	panel_close(a, lv, false);
+	clear_input(a);
+	return on;
+}
+
+void linked_held(app *a) { over_game(a, held); }
+void linked_lost(app *a) { over_game(a, gone); }
+
+void linked_end(app *a)
+{
+	if (!g.room) return;
+	match_linked(false, !g.copy);
+	zn_match_way(NULL);
+	if (!g.copy) multiplayer_room_close(a, g.room);
+	memset(&g, 0, sizeof g);
+}

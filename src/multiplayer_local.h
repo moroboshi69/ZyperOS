@@ -13,11 +13,12 @@ typedef enum mp_local_mode { MP_PHONE, MP_USB, MP_TURNS, MP_WIRELESS } mp_local_
 bool multiplayer_local(app *a, const system_cfg *s, const game_entry *g, mp_local_mode mode, zn_path *ready);
 
 /* The same with the other handheld of a session that is ready (MP_READY):
- * the DS's over its own radio, every other one the same game on both. One
- * menu, one way out. It says by itself what went wrong. `way` is the session's,
- * which is moved along until the match is over; `game` is this handheld's own
- * that it hosts, which a guest has none of. */
-bool multiplayer_wireless(app *a, const mp_session *session, zn_path *way, const game_entry *game);
+ * the DS's over its own radio, a copy of the host's game for a Game Boy
+ * without one, every other one the same game on both. One menu, one way out.
+ * It says by itself what went wrong. The room stays the caller's to close, and
+ * its way is moved along until the match is over; `game` is this handheld's
+ * own that it hosts, which a guest has none of. */
+bool multiplayer_wireless(app *a, mp_room *room, const game_entry *game);
 
 /* The match this handheld is in, from its start to its end, NULL for none:
  * what the in-game menu and Quick Settings are about then (under_sys,
@@ -26,9 +27,16 @@ typedef struct {
 	int sys;                 /* its system's place in sys.systems[] */
 	const game_entry *game;  /* NULL: the other handheld's, a file of this match alone */
 	gm_match match;
-	bool own_saves;          /* the in-game saves are the player's own; none so far */
+	/* A Game Boy's own game with the cable in it (linked_screen.h), started as
+	 * any other and the shelf's as ever: no `sys` and `game` here, and its
+	 * saves, its states and its achievements are the player's own */
+	bool own_saves;
 } match_play;
 const match_play *match_playing(void);
+/* One whose saves and settings are of this match alone */
+bool match_temporary(void);
+/* The cable came into the game that runs, or is out of it */
+void match_linked(bool on, bool own);
 
 /* From the game tick while the resident owns the screen. */
 void multiplayer_local_tick(void);

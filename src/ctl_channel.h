@@ -41,5 +41,8 @@ bool ctl_shelf_turn(app *a);
  * offers) this once: the shelf's turn opens it as an open after a quit.
  * The caller stops the game. The Link Cable's restart on Gambatte. */
 void ctl_open_after(const char *path, const char *core);
+/* A game opened now, with no game running, on `core` this once. Back once it
+ * is over; false, and nothing started, for one that no shelf has. */
+bool ctl_open_path(app *a, const char *path, const char *core);
 
 #endif

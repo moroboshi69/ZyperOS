@@ -3506,7 +3506,7 @@ static void bg_report(bool wait, bool apply)
 static void link_turn(bool on)
 {
 	const int fd = diatom_proto_take_fd();
-	const bool can = on && fd >= 0 && !g_temporary && g_hold_sn && g_core && g_core->link_use;
+	const bool can = on && fd >= 0 && g_hold_sn && g_core && g_core->link_use;
 
 	rw_cut();
 	if (can) g_core->link_use(fd);

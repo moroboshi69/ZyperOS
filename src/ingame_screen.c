@@ -920,7 +920,7 @@ void gm_gather(app *a, gm_ui *out)
 	if (!u.port) {
 		u.cheats = true;
 		/* None in a match; what is kept is the game's before it */
-		if (!u.match) {
+		if (!match_temporary()) {
 			u.cheats_on = cheats_game_on();
 			u.cheats_paused = cheats_game_paused();
 		}
@@ -1752,7 +1752,7 @@ void gm_at_facts(at_facts *f)
 {
 	memset(f, 0, sizeof *f);
 	/* What is kept is the game's before the match */
-	f->match = match_playing() != NULL;
+	f->match = match_temporary();
 	if (f->match) return;
 	if (shot_path && shot_achtab >= 0) {
 		f->signed_in = shot_achtab != AT_SIGNED_OUT;
@@ -1823,7 +1823,7 @@ void gm_ctl_game(app *a, gm_ctx *c, ctlscr_game *g)
 	g->pak = pak_system(s) && e ? gm_pak_name(pak_get(s, e->file)) : NULL;
 	/* In a match: the N64 plays without the player's Pak, and the other
 	 * handheld's game is on no shelf here, so its buttons are the system's */
-	g->match = match_playing() != NULL;
+	g->match = match_temporary();
 	g->fixed_sys = g->match && !e;
 	if (g->match && pak_system(s)) g->pak = T(S_MENU_OFF_TITLE);
 	/* Rumble where the handheld has a motor and the game's core asked for
