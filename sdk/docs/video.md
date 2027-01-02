@@ -30,10 +30,12 @@ nothing more: the library is the system's, no pack carries it, and
 The decoder runs on the CPU, so the size and the rate it keeps up with are
 the handheld's. `zy_video_can` answers from what was measured on that
 handheld: the `video` lines of its facts file. **A handheld with no such line
-measures itself** the first time an app asks. It decodes one second of H.264,
-640 x 480 at 60 in four slices, six times. That takes two to four seconds. The
-answer stays in the app's cache, so later starts have it at once. It is 640 x
-480 at 60, at 30, or no, always with `ZY_VIDEO_LOW_DELAY`.
+measures itself** the first time an app asks. It plays a short H.264 film,
+640 x 480 in four slices, at 60 and then at 30 pictures a second. That takes
+two to five seconds. The answer stays in the app's cache, so later starts have
+it at once. It is 640 x 480 at 60, at 30, or no, always with
+`ZY_VIDEO_LOW_DELAY`. After a 30 or a no, the next start measures once more,
+and the better answer stays. A new version of ZyperOS measures anew.
 
 Ask where a short wait is no harm: at the start, and not in the middle of a
 frame that moves. An app still needs words for a no, and asks for a smaller

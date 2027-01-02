@@ -2769,9 +2769,9 @@ def matrix(hs):
             ") has a column of its own: its profile is its own, its image's build and config the other's.", ""]
     clones = clone_boards()
     if clones:
-        # The profile's video is for the memory it was measured with (dev_plays_video), and theirs is slower
-        but = " In one row it does not: Video in apps is for the R36S's own board, as no clone board was measured." if \
-            next(h for h in every if h.id == "r36s").v("video") else ""
+        # The profile's video is for the memory it was measured with (dev_plays_video), and theirs may be slower
+        but = " In one row it may not: Video in apps was measured on the R36S's own board, and a clone board with a slower " \
+              "memory measures itself as an app first asks." if next(h for h in every if h.id == "r36s").v("video") else ""
         out += [f"The R36S's column holds for its clone boards too, which wear its profile: {clones}.{but}", ""]
     groups = []
     for r in ROWS:

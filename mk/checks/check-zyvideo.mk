@@ -14,7 +14,8 @@ CHECKS += check-zyvideo
 #| address sanitizer what may run at the same time: one thread putting and one taking, a video
 #| opened and closed 40 times while another decodes, the whole program stopped and let go on 25 times; and as an app has it with no window
 #| (`tools/zyvideo-check.app.c`): each picture a texture of the app's renderer drawn in its own gray,
-#| 10 bit too, the one an app holds still there where a new size's texture cannot be made, two open at the most, and yes to what the handheld's facts name and to nothing more
+#| 10 bit too, the one an app holds still there where a new size's texture cannot be made, two open at the most, and yes to what the handheld's facts name and to nothing more;
+#| a handheld whose facts name none measures itself with the film of the image (`sdk/video/measure.h264`), in a made-up clock and as an app has it: 60, 30 or none, kept in the app's cache, measured once more after less than 60, answered with a full card too, and no without the film
 #| (`tools/zyvideo-check.sh`; the runs are skipped without FFmpeg's development files)
 
 check-zyvideo:

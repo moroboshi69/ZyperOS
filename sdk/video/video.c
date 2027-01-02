@@ -37,27 +37,34 @@ static bool into_texture(void *with, const zyv_frame *f)
 	return SDL_UpdateYUVTexture(with, NULL, f->plane[0], f->pitch[0], f->plane[1], f->pitch[1], f->plane[2], f->pitch[2]) == 0;
 }
 
-/* The lines this handheld measured itself, in the app's cache: made on the
- * first question, two to four seconds, and read from then on. NULL where it
- * keeps up with nothing. */
-static const char *measured(zy_app *app, const char *facts)
+/* What this handheld measured itself: on the first question, which then takes
+ * two to five seconds, and out of the app's cache from then on. Less than the
+ * best may come from other work that the handheld had just then, so that is
+ * measured once more at the next start, and the better one stays. An answer
+ * that cannot be kept is an answer all the same. */
+static int measured(zy_app *app, const char *facts)
 {
-	static char path[1024];
-	static bool asked, good;
+	static int fps = -1;
+	static bool asked;
 	const char *cache = getenv("ZY_CACHE_DIR"), *film = getenv("ZY_VIDEO_FILM");
+	char path[1024];
+	bool sure = false;
 	SDL_Texture *t;
+	int before = -1;
 
-	if (asked) return good ? path : NULL;
-	if (!cache || !*cache || !zy_renderer(app)) return NULL;
-	if (snprintf(path, sizeof path, "%s/" MEASURED, cache) >= (int)sizeof path) return NULL;
+	if (asked || !zy_renderer(app)) return fps;
 	asked = true;
-	if ((good = zyv__measured_have(path, facts))) return path;
-	t = SDL_CreateTexture(zy_renderer(app), SDL_PIXELFORMAT_IYUV, SDL_TEXTUREACCESS_STREAMING, 640, 480);
-	if (t) {
-		good = zyv__measure(film && *film ? film : FILM_DEFAULT, path, facts, into_texture, t);
-		SDL_DestroyTexture(t);
-	}
-	return good ? path : NULL;
+	if (!cache || !*cache || snprintf(path, sizeof path, "%s/" MEASURED, cache) >= (int)sizeof path) path[0] = 0;
+	if (path[0]) before = zyv__kept(path, facts, &sure);
+	if (sure) return fps = before;
+	if (!(t = SDL_CreateTexture(zy_renderer(app), SDL_PIXELFORMAT_IYUV, SDL_TEXTUREACCESS_STREAMING, 640, 480))) return fps = before;
+	fps = zyv__measure(film && *film ? film : FILM_DEFAULT, NULL, into_texture, t);
+	SDL_DestroyTexture(t);
+	if (fps < 0) return fps = before;
+	if (fps < before) fps = before;
+	if (path[0] && !zyv__keep(path, facts, fps, fps == 60 || before >= 0))
+		fprintf(stderr, "zyvideo: what was measured cannot be kept in %s\n", path);
+	return fps;
 }
 
 static bool plays(zy_app *app, zy_codec codec, int w, int h, int fps, unsigned flags)
@@ -71,7 +78,7 @@ static bool plays(zy_app *app, zy_codec codec, int w, int h, int fps, unsigned f
 		SDL_RWclose(there);
 		facts = FACTS_DEFAULT;
 	}
-	if (!zyv__facts_measured(facts) && !(facts = measured(app, facts))) return false;
+	if (!zyv__facts_measured(facts)) return zyv__measured_can(measured(app, facts), codec, w, h, fps, (flags & ZY_VIDEO_LOW_DELAY) != 0);
 	return zyv__facts_can(facts, codec, w, h, fps, (flags & ZY_VIDEO_LOW_DELAY) != 0);
 }
 

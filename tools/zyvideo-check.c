@@ -266,11 +266,28 @@ static void facts(const char *file)
 }
 
 static int g_shown;
+static double g_now, g_takes, g_waited, g_later;
 
+static double clock_now(void)
+{
+	return g_now;
+}
+
+static void clock_until(double ms)
+{
+	if (ms <= g_now) return;
+	g_waited += ms - g_now;
+	g_now = ms;
+}
+
+/* The handheld's time for a picture, in a made-up clock: how fast this
+ * computer is, and what else it does, decides nothing. From picture 100 on
+ * g_later, where that is given */
 static bool seen(void *with, const zyv_frame *f)
 {
 	(void)with;
 	g_shown += f->w == 640 && f->h == 480;
+	g_now += g_later > 0 && g_shown > 100 ? g_later : g_takes;
 	return true;
 }
 
@@ -281,29 +298,46 @@ static bool refuses(void *with, const zyv_frame *f)
 	return false;
 }
 
-/* A handheld that measures itself (sdk/video/measure.c). How fast this
- * computer is decides nothing here: what it found and what it wrote agree */
+static int takes(double ms, double later)
+{
+	static const zyv_clock made_up = { clock_now, clock_until };
+
+	g_shown = 0;
+	g_now = 1000;
+	g_waited = 0;
+	g_takes = ms;
+	g_later = later;
+	return zyv__measure("sdk/video/measure.h264", &made_up, seen, NULL);
+}
+
+/* A handheld that measures itself (sdk/video/measure.c) */
 static void measures(const char *kept, const char *dir)
 {
 	char junk[600];
-	bool good, same;
+	bool sure = true;
 
-	row(zyv__rate(8.8) == 60 && zyv__rate(10.7) == 60 && zyv__rate(10.9) == 30 && zyv__rate(21.5) == 30 && zyv__rate(21.7) == 0 && zyv__rate(0) == 0,
-	    "a handheld that measures itself: 60 a second, 30 or none, by three quarters of a picture's time with a stream's work beside it");
+	row(takes(10.7, 0) == 60 && g_shown == 3 * 60 && g_waited > 119 * 5.9 && g_waited < 119 * 6.1,
+	    "a handheld that measures itself: 60 a second in three quarters of a picture's time with a stream's work beside it, at the stream's own pace");
+	row(takes(10.9, 0) == 30 && g_shown == 60 + 7 + 120 && takes(21.5, 0) == 30, "...a little slower is 30, and the seventh late picture of 120 tells");
+	row(takes(21.7, 0) == 0 && g_shown == 60 + 7 + 7, "...slower than that is none, and said after seven pictures of each");
+	row(takes(9, 21) == 30, "...and as the CPU's clock comes down, what it does then is what counts");
+	row(zyv__measured_can(30, ZY_CODEC_H264, 640, 480, 30, true) && zyv__measured_can(30, ZY_CODEC_H264, 480, 640, 0, true) &&
+	        !zyv__measured_can(30, ZY_CODEC_H264, 642, 480, 30, true) && !zyv__measured_can(30, ZY_CODEC_H264, 640, 480, 31, true) &&
+	        !zyv__measured_can(60, ZY_CODEC_H264, 640, 480, 30, false) && !zyv__measured_can(60, ZY_CODEC_HEVC, 64, 64, 1, true) &&
+	        !zyv__measured_can(0, ZY_CODEC_H264, 64, 64, 0, true) && !zyv__measured_can(-1, ZY_CODEC_H264, 64, 64, 0, true),
+	    "...the answer covers H.264 with low delay, no more pixels and no higher a rate, and a no covers nothing");
 	remove(kept);
-	good = zyv__measure("sdk/video/measure.h264", kept, "/facts/one.txt", seen, NULL);
-	row(g_shown == 6 * 60, "...each picture of its film comes out whole, six rounds of sixty");
-	same = zyv__measured_have(kept, "/facts/one.txt");
-	row(good == same && (!good || (zyv__facts_measured(kept) && zyv__facts_can(kept, ZY_CODEC_H264, 640, 480, 30, true) &&
-	                               !zyv__facts_can(kept, ZY_CODEC_H264, 642, 480, 30, true) && !zyv__facts_can(kept, ZY_CODEC_H264, 640, 480, 30, false))),
-	    "...what it kept up with is a line as the profiles have it, for low delay alone; what it did not leaves none");
-	row(!zyv__measured_have(kept, "/facts/two.txt"), "...and is no answer for another handheld's facts");
+	row(zyv__kept(kept, "/facts/one.txt", &sure) == -1 && !sure && zyv__keep(kept, "/facts/one.txt", 30, false) &&
+	        zyv__kept(kept, "/facts/one.txt", &sure) == 30 && !sure && zyv__keep(kept, "/facts/one.txt", 0, true) &&
+	        zyv__kept(kept, "/facts/one.txt", &sure) == 0 && sure,
+	    "...it is kept with whether it is sure, a no too");
+	row(zyv__kept(kept, "/facts/two.txt", &sure) == -1 && !sure, "...and is no answer for another handheld's facts");
 	remove(kept);
 	snprintf(junk, sizeof junk, "%s/make-streams.py", dir);
-	row(!zyv__measure("/nonexistent", kept, "/facts/one.txt", seen, NULL) && !zyv__measure(junk, kept, "/facts/one.txt", seen, NULL) &&
-	        !zyv__measure("sdk/video/measure.h264", kept, "/facts/one.txt", refuses, NULL) &&
-	        !zyv__measure("sdk/video/measure.h264", "/nonexistent/kept", "/facts/one.txt", seen, NULL) && !zyv__measured_have(kept, "/facts/one.txt"),
-	    "...no film, a file that is none, a picture that cannot be shown or nowhere to write: a no, and nothing left behind");
+	row(zyv__measure("/nonexistent", NULL, seen, NULL) == -1 && zyv__measure(junk, NULL, seen, NULL) == -1 &&
+	        zyv__measure("sdk/video/measure.h264", NULL, refuses, NULL) == -1 && !zyv__keep("/nonexistent/kept", "/facts/one.txt", 60, true) &&
+	        zyv__kept(kept, "/facts/one.txt", &sure) == -1,
+	    "...no film, a file that is none or a picture that cannot be shown is no answer, and nowhere to write leaves nothing behind");
 }
 
 /* Changed copies: whatever they do, the decoder stays within its memory and

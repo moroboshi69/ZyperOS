@@ -164,19 +164,41 @@ if ${CC:-cc} $W -D_GNU_SOURCE $AV $SDL -o "$B/check-app" tools/zyvideo-check.app
 		SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software SDL_AUDIODRIVER=dummy ZYPEROS_HEADLESS=1 \
 			"$B/check-app" "$S" "$B/facts.txt"
 	) || fails=$((fails + 1))
-	# A handheld nobody has measured
+	# A handheld nobody has measured. How fast this computer is, or how busy,
+	# is no fault: the answer has to be the one that was measured and kept
 	rm -rf "$B/measured" "$B/unmeasured"
 	mkdir -p "$B/measured" "$B/unmeasured"
 	grep -v '^video ' sdk/facts/pixel2.txt > "$B/bare.txt"
+	# m NAME CACHE FILM [soon]: answer, and by what the log says was measured
 	m() {
+		echo "  a handheld with no video line, $1:"
 		env -u ZY_KEYS -u ZY_SHOT SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software SDL_AUDIODRIVER=dummy ZYPEROS_HEADLESS=1 \
-			ZY_FACTS="$B/bare.txt" ZY_CACHE_DIR="$B/$2" ZY_VIDEO_FILM="$3" "$B/check-app" measure "$1" 2> "$B/measure.err" ||
+			ZY_FACTS="$B/bare.txt" ZY_CACHE_DIR="$2" ZY_VIDEO_FILM="$3" "$B/check-app" measure "${4:-first}" > "$B/measure.out" 2> "$B/measure.err" ||
 			{ fails=$((fails + 1)); cat "$B/measure.err"; }
+		grep -v '^answer' "$B/measure.out"
+		answer=$(sed -n 's/^answer //p' "$B/measure.out")
+		found=$(awk '/^zyvideo: measured here/ { fps = $8 + 0; f = $9 * 20 <= $11 ? fps : 0; n++ } END { print n ? f : "nothing" }' "$B/measure.err")
+		kept=$(sed -n 's/^video //p' "$2/zyvideo-measured.txt" 2> /dev/null)
 	}
-	m first measured sdk/video/measure.h264
-	m again measured /nonexistent
-	m none unmeasured /nonexistent
-	[ -z "$(ls "$B/unmeasured")" ] && ok "...and leaves nothing in the app's cache" || bad "a no left a file in the app's cache"
+	m "its first start" "$B/measured" sdk/video/measure.h264
+	sure=once
+	[ "$answer" != 60 ] || sure=sure
+	[ -n "$answer" ] && [ "$answer" = "$found" ] && [ "$kept" = "$answer $sure" ] && ok "...answers what it measured, $found, and keeps it" ||
+		bad "a handheld that measures itself answers ${answer:-nothing}, measured $found and kept ${kept:-nothing}"
+	first=$answer
+	m "the next start, with no film" "$B/measured" /nonexistent soon
+	[ "$answer $found" = "$first nothing" ] && ok "...has the same answer" || bad "the next start answers $answer and measured $found; the first said $first"
+	# Less than the best is measured once more, and the better one stays
+	{ head -1 "$B/measured/zyvideo-measured.txt"; echo "video 0 once"; } > "$B/measured/was" && mv "$B/measured/was" "$B/measured/zyvideo-measured.txt"
+	m "a start after a no" "$B/measured" sdk/video/measure.h264
+	[ "$answer" = "$found" ] && [ "$kept" = "$answer sure" ] && ok "...measures once more, and that stays" ||
+		bad "after a no it answers $answer, measured $found and kept ${kept:-nothing}"
+	m "its card full" "$B/none-such" sdk/video/measure.h264
+	[ "$answer" = "$found" ] && grep -q 'cannot be kept' "$B/measure.err" && ok "...answers all the same" ||
+		bad "with nowhere to keep it, it answers $answer and measured $found"
+	m "with no film" "$B/unmeasured" /nonexistent
+	[ "$answer $found" = "0 nothing" ] && [ -z "$(ls "$B/unmeasured")" ] && ok "...says no, and leaves nothing in the app's cache" ||
+		bad "with no film it answers $answer, and its cache has: $(ls "$B/unmeasured")"
 else
 	bad "tools/zyvideo-check.app.c does not build: $(cat "$B/app.log")"
 fi

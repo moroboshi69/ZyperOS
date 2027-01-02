@@ -223,13 +223,15 @@ that app alone. The box gives an app no decoder device.
 What a handheld plays is measured on it (`tools/zyvideo-bench.c`) and is in
 its facts, a line a size, `video h264 640 480 60 low-delay`: 95 units in 100
 decoded, copied to a texture and drawn in three quarters of a picture's time,
-at the bitrate a game is sent with. A handheld with no line plays no video,
-and `zy_video_can` says so; nobody guesses for it. Boards of one handheld can
-differ in their memory: where the profile names the clock it was measured at
+at the bitrate a game is sent with. A handheld with no line measures itself
+at an app's first question: a second of the same film at a stream's own
+pace, and what a stream has beside it added (`sdk/video/measure.c`,
+`measure.h264`). The app's cache keeps the answer; nobody guesses for it. Boards of one handheld can differ in their
+memory: where the profile names the clock it was measured at
 (`video_memory`), a board with a slower memory, one whose memory the boot did
-not bring to its one step, or one whose kernel tells no clock plays no video.
-Its apps and the store are told so, and the log has a line with the two
-rates. Low delay has lines of its own, since the cores can then share only
+not bring to its one step, or one whose kernel tells no clock is not the
+measured one. Its apps get the facts without the lines, so it measures
+itself, and the log has a line with the two rates. Low delay has lines of its own, since the cores can then share only
 the slices of one picture, and `zy_video_can` is asked with the flags the
 video is opened with.
 

@@ -1,33 +1,35 @@
 /* SPDX-License-Identifier: MIT */
 /* A handheld whose facts have no `video` line measures itself: the film the
- * image has for it (tools/zyvideo/make-measure.py) is decoded once, as a
- * game's stream is, and what it kept up with is written as `video` lines
- * into the app's cache, where facts.c reads them like the measured ones.
+ * image has for it (tools/zyvideo/make-measure.py) is decoded as a game's
+ * stream is, and what the handheld kept up with is its answer, kept in the
+ * app's cache for the next start.
  *
- * The film is the first second of the one the profiles' lines were measured
- * with (tools/zyvideo-bench.c): H.264, 640 x 480, 60 a second, 5 Mbit/s,
- * four slices, so a board's own answer and a profile's line mean the same. */
+ * The film is one second of the one the profiles' lines were measured with
+ * (tools/zyvideo-bench.c): H.264, 640 x 480, 60 a second, 5 Mbit/s, four
+ * slices, so a board's own answer and a profile's line mean the same. */
 #include "internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/utsname.h>
 #include <time.h>
 
 #define FILM_W     640
 #define FILM_H     480
 #define FILM_MOST  (4u << 20)
 #define UNITS_MOST 256
-/* The CPU's clock comes up with the work: the first rounds are not counted */
-#define ROUNDS_WARM 2
-#define ROUNDS      4
+/* The film's rounds at each rate, and of 20 pictures one may be late */
+#define ROUNDS  2
+#define LATE_IN 20
 
-/* What a stream has beside the decoder, in hundredths of its time. The same
- * R36S, 95 units in 100: 8.8 ms with next to nothing beside it, 10.2 ms with
- * the sound, the packets and the drawing (tools/zyvideo-bench.c). */
+/* What a stream has beside the decoder, in hundredths of its time: the sound,
+ * the packets and the drawing. Of 95 units in 100 the longest, at 60 a second
+ * (tools/zyvideo-bench.c): on a Pixel 2 9.9 ms alone and at the most 11.1 with
+ * all of it, on an R36S 10.0 and 10.4. */
 #define BESIDE 116
 
-static double now_ms(void)
+static double real_now(void)
 {
 	struct timespec t;
 
@@ -35,21 +37,18 @@ static double now_ms(void)
 	return (double)t.tv_sec * 1000.0 + (double)t.tv_nsec / 1e6;
 }
 
-static int by_size(const void *a, const void *b)
+static void real_until(double ms)
 {
-	const double x = *(const double *)a, y = *(const double *)b;
+	double left;
 
-	return (x > y) - (x < y);
+	while ((left = ms - real_now()) > 0) {
+		const struct timespec t = { (time_t)(left / 1000), (long)((left - 1000.0 * (double)(time_t)(left / 1000)) * 1e6) };
+
+		nanosleep(&t, NULL);
+	}
 }
 
-int zyv__rate(double ms95)
-{
-	/* A picture has three quarters of its time, the rule of the profiles'
-	 * lines: the rest is for what comes at once now and then */
-	const double ms = ms95 * BESIDE / 100.0;
-
-	return ms <= 0 ? 0 : ms <= 1000.0 / 60 * 0.75 ? 60 : ms <= 1000.0 / 30 * 0.75 ? 30 : 0;
-}
+static const zyv_clock real = { real_now, real_until };
 
 /* Where each unit of the film begins: at its delimiter */
 static int units_of(const uint8_t *film, size_t bytes, size_t *at)
@@ -76,72 +75,95 @@ static uint8_t *film_read(const char *path, size_t *bytes)
 	return NULL;
 }
 
-/* The time 95 units in 100 stay under; 0 where the film is not there, or a
- * unit of it gave no picture */
-static double measure(const char *path, bool (*show)(void *with, const zyv_frame *f), void *with)
+int zyv__measure(const char *path, const zyv_clock *clock, bool (*show)(void *with, const zyv_frame *f), void *with)
 {
-	static double took[UNITS_MOST * ROUNDS];
+	static const int rates[] = { 60, 30 };
 	size_t at[UNITS_MOST + 1], bytes;
 	uint8_t *film = film_read(path, &bytes);
-	const int units = film ? units_of(film, bytes, at) : 0;
+	const int units = film ? units_of(film, bytes, at) : 0, all = units * ROUNDS;
 	zyv_decoder *d = units ? zyv__open(ZY_CODEC_H264, FILM_W, FILM_H, true) : NULL;
 	bool good = d != NULL;
-	int round, i, n = 0;
+	int r, i, got = -1;
 
-	for (round = 0; good && round < ROUNDS_WARM + ROUNDS; round++)
-		for (i = 0; good && i < units; i++) {
-			const double begun = now_ms();
+	if (!clock) clock = &real;
+	for (r = 0; good && got <= 0 && r < 2; r++) {
+		/* A picture has three quarters of its time, the rule of the
+		 * profiles' lines: the rest is for what comes at once now
+		 * and then. The units come at the stream's own pace, since
+		 * between them the CPU rests and its clock comes down. */
+		const double each = 1000.0 / rates[r], room = each * 0.75 * 100 / BESIDE;
+		double next = 0;
+		int late = 0;
+
+		/* One round before, as fast as it goes, so that the clock is
+		 * up and every table of the decoder is made */
+		for (i = r ? 0 : -units; good && late * LATE_IN <= all && i < all; i++) {
+			const int u = (i + units) % units;
+			double begun;
 			zyv_frame f;
 
-			good = zyv__put(d, film + at[i], at[i + 1] - at[i], i) && zyv__take(d, &f) && show(with, &f);
-			if (round >= ROUNDS_WARM) took[n++] = now_ms() - begun;
+			if (i == 0) next = clock->now();
+			if (i >= 0) clock->until(next);
+			next += each;
+			begun = clock->now();
+			good = zyv__put(d, film + at[u], at[u + 1] - at[u], u) && zyv__take(d, &f) && show(with, &f);
+			late += i >= 0 && clock->now() - begun > room;
 		}
+		got = late * LATE_IN <= all ? rates[r] : 0;
+		if (good)
+			fprintf(stderr, "zyvideo: measured here, %d x %d at %d: %d of %d pictures took longer than %.1f ms\n", FILM_W, FILM_H, rates[r], late, i, room);
+	}
 	if (d) zyv__close(d);
 	free(film);
-	if (!good) return 0;
-	qsort(took, (size_t)n, sizeof *took, by_size);
-	return took[n * 95 / 100];
+	return good ? got : -1;
 }
 
-/* The cache's first line: whose lines they are. A card goes from one
- * handheld to another, and a board may begin to wear other facts. */
+bool zyv__measured_can(int measured, zy_codec codec, int w, int h, int fps, bool low_delay)
+{
+	return measured > 0 && codec == ZY_CODEC_H264 && low_delay && fps <= measured && (long long)w * h <= FILM_W * FILM_H;
+}
+
+/* The file's first line: whose answer it is. A card goes from one handheld to
+ * another, a board may begin to wear other facts, and with another system the
+ * same board may be faster. */
 static void head_of(char *out, size_t n, const char *facts)
 {
-	snprintf(out, n, "# zyvideo 1, measured as %s\n", facts);
+	struct utsname u;
+
+	if (uname(&u) != 0) memset(&u, 0, sizeof u);
+	snprintf(out, n, "# zyvideo 1, measured as %s with %s %s\n", facts, u.release, u.version);
 }
 
-bool zyv__measured_have(const char *kept, const char *facts)
+int zyv__kept(const char *path, const char *facts, bool *sure)
 {
-	char want[512], line[512];
-	FILE *in = fopen(kept, "r");
-	bool same;
+	char want[1024], line[1024], last = 0;
+	FILE *in = fopen(path, "r");
+	int fps = -1;
 
-	if (!in) return false;
+	*sure = false;
+	if (!in) return -1;
 	head_of(want, sizeof want, facts);
-	same = fgets(line, sizeof line, in) && !strcmp(line, want);
+	if (fgets(line, sizeof line, in) && !strcmp(line, want) && fgets(line, sizeof line, in) &&
+	    (sscanf(line, "video %d sure%c", &fps, &last) == 2 || sscanf(line, "video %d once%c", &fps, &last) == 2) && last == '\n' &&
+	    (fps == 0 || fps == 30 || fps == 60))
+		*sure = strstr(line, "sure") != NULL;
+	else
+		fps = -1;
 	fclose(in);
-	return same;
+	return fps;
 }
 
-bool zyv__measure(const char *film, const char *kept, const char *facts, bool (*show)(void *with, const zyv_frame *f), void *with)
+bool zyv__keep(const char *path, const char *facts, int fps, bool sure)
 {
-	const double ms95 = measure(film, show, with);
-	const int fps = zyv__rate(ms95);
-	char head[512], part[520];
+	char head[1024], part[1040];
 	FILE *out;
 	bool good;
 
-	if (ms95 > 0)
-		fprintf(stderr, "zyvideo: measured here, 95 pictures in 100 inside %.1f ms: %s\n", ms95,
-		        fps == 60 ? "640 x 480 at 60" : fps == 30 ? "640 x 480 at 30" : "too slow for video");
-	/* A no is not kept: something else may have had the CPU, and the next
-	 * start asks again */
-	if (!fps) return false;
-	if (snprintf(part, sizeof part, "%s.part", kept) >= (int)sizeof part || !(out = fopen(part, "w"))) return false;
+	if (snprintf(part, sizeof part, "%s.part", path) >= (int)sizeof part || !(out = fopen(part, "w"))) return false;
 	head_of(head, sizeof head, facts);
-	fprintf(out, "%s# 95 pictures in 100 inside %.2f ms\nvideo h264 %d %d %d low-delay\n", head, ms95, FILM_W, FILM_H, fps);
+	fprintf(out, "%svideo %d %s\n", head, fps, sure ? "sure" : "once");
 	good = !ferror(out);
-	good = fclose(out) == 0 && good && rename(part, kept) == 0;
+	good = fclose(out) == 0 && good && rename(part, path) == 0;
 	if (!good) remove(part);
 	return good;
 }

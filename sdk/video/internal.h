@@ -87,15 +87,22 @@ void zyv__close(zyv_decoder *d);
 
 /* ---- A handheld that measures itself (measure.c) ---- */
 
-/* Whether `kept` has the lines that this handheld measured as `facts` */
-bool zyv__measured_have(const char *kept, const char *facts);
-/* Decode `film`, each picture given to `show` as an app would have it, and
- * write what this handheld keeps up with into `kept` as `video` lines. False
- * where it keeps up with nothing, or there is no film. */
-bool zyv__measure(const char *film, const char *kept, const char *facts, bool (*show)(void *with, const zyv_frame *f), void *with);
-/* The pictures a second for the time 95 units in 100 stayed under, alone:
- * 60, 30, or 0 */
-int zyv__rate(double ms95);
+/* The clock in ms, and a wait until it says so. NULL is the real one. */
+typedef struct zyv_clock {
+	double (*now)(void);
+	void (*until)(double ms);
+} zyv_clock;
+/* Decode `film` as a stream comes, each picture given to `show` as an app
+ * would have it. How many of its pictures a second this handheld keeps up
+ * with: 60, 30 or 0, and -1 where there is no film to say it. */
+int zyv__measure(const char *film, const zyv_clock *clock, bool (*show)(void *with, const zyv_frame *f), void *with);
+/* What such an answer covers: as a `video` line for low delay does, a picture
+ * of no more pixels at no higher a rate */
+bool zyv__measured_can(int measured, zy_codec codec, int w, int h, int fps, bool low_delay);
+/* The answer kept in `path` for this system and the facts `facts`, or -1.
+ * `sure`: it need not be measured again. */
+int zyv__kept(const char *path, const char *facts, bool *sure);
+bool zyv__keep(const char *path, const char *facts, int fps, bool sure);
 
 /* zy_video_error's sentence, printf's way; always false */
 bool zyv__no(const char *format, ...)
