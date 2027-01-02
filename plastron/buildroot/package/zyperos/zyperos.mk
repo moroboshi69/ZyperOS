@@ -272,16 +272,18 @@ endef
 # programs (package/zyper-meshnet, zyper-tailscale), each offered where it is.
 # apps: zyrun and zyapp both, the programs an
 # app from the Apps shelf starts through (docs/apps.md), which the shelf is
-# offered only with. store: zystore and at least one key of the store's
-# (ZYPEROS_INSTALL_ZYSTORE, below, adds the word once both are in the image),
-# which Get Apps is offered only with.
+# offered only with. app-sound: that zyrun and zyapp give an app the shared
+# output beside a song (--sound), and the plugin asks for it at their door;
+# launch.sh gives it on no image without the word. store: zystore and at
+# least one key of the store's (ZYPEROS_INSTALL_ZYSTORE, below, adds the word
+# once both are in the image), which Get Apps is offered only with.
 define ZYPEROS_INSTALL_SYSTEM
 	mkdir -p $(TARGET_DIR)/etc/zyperos
 	printf 'version %s\nupdate %s\ndevice %s\n' "$(ZYPEROS_VERSION_NUMBER)" \
 		"$(if $(filter update,$(ZYDEV_HELPERS)),1,0)" "$(ZYPEROS_DEVICE)" \
 		> $(TARGET_DIR)/etc/zyperos/system
 	cat $(@D)/config/device/$(ZYPEROS_DEVICE).system >> $(TARGET_DIR)/etc/zyperos/system
-	printf 'has%s\n' "$(if $(BR2_PACKAGE_USBDRIVE), usbdrive$(if $(USBDRIVE_FACTS), usbdrive-hold))$(if $(BR2_PACKAGE_HOSTAPD), hostapd)$(if $(BR2_PACKAGE_CARDSLOT), cardslot)$(if $(BR2_PACKAGE_SYNCTHING), syncthing)$(if $(BR2_PACKAGE_ZYPER_MESHNET), meshnet)$(if $(BR2_PACKAGE_ZYPER_TAILSCALE), tailscale)$(if $(filter apps,$(ZYDEV_HELPERS)), apps)" \
+	printf 'has%s\n' "$(if $(BR2_PACKAGE_USBDRIVE), usbdrive$(if $(USBDRIVE_FACTS), usbdrive-hold))$(if $(BR2_PACKAGE_HOSTAPD), hostapd)$(if $(BR2_PACKAGE_CARDSLOT), cardslot)$(if $(BR2_PACKAGE_SYNCTHING), syncthing)$(if $(BR2_PACKAGE_ZYPER_MESHNET), meshnet)$(if $(BR2_PACKAGE_ZYPER_TAILSCALE), tailscale)$(if $(filter apps,$(ZYDEV_HELPERS)), apps$(if $(BR2_PACKAGE_ZYPEROS_EQ), app-sound))" \
 		>> $(TARGET_DIR)/etc/zyperos/system
 endef
 

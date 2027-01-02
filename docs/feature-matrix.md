@@ -146,6 +146,7 @@ The R36S's column holds for its clone boards too, which wear its profile: R36S-V
 | App store | Not tried yet | Not tried yet | Not tried yet | Yes | Not tried yet | Not tried yet | Not tried yet | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Files, with its text editor | Not tried yet | Not tried yet | Not tried yet | Yes | Not tried yet | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Book reader | Not tried yet | Not tried yet | Not tried yet | Yes | Not tried yet | Not tried yet | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| Music beside apps | Yes | Not tried yet | Not tried yet | Yes | Yes | Yes | Not tried yet | Yes | Yes | Yes | Not tried yet | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Video in apps | Not tried yet | Not tried yet | Not tried yet | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Save states for Java games | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Save states in ports | 1 port | Not built yet | Not built yet | Not tried yet (1 port) | Not built yet | Not tried yet (1 port) | Not built yet | Not tried yet (1 port) | Not tried yet (1 port) | Not tried yet (1 port) | Not built yet | Not tried yet (1 port) | Not tried yet (1 port) | Not tried yet (1 port) | Not tried yet (1 port) | Not tried yet (1 port) | Not tried yet (1 port) | Not tried yet (1 port) |
@@ -1739,6 +1740,20 @@ Yes where it starts apps, as for the App store: Files is one.
 Yes where it starts apps, as for the App store: Books is one.
 
 - GKD Pixel 2, TrimUI Brick, TrimUI Smart Pro, Anbernic RG35XX SP, BatleXP G350: `zyapp` is in its image
+
+</details>
+
+### Music beside apps
+
+- **TrimUI Brick, TrimUI Smart Pro, TrimUI Smart Pro S, TrimUI Brick Pro** (Not tried yet): MP4 stops as an app starts there, until somebody has heard a song and an app together on it.
+
+<details><summary>How the table knows</summary>
+
+Yes where it starts apps and its device.sh says `APP_MIX=1`: MP4 plays on while an app is open, and the app is heard as Game Volume says, as over a port. Anywhere else MP4 ends as an app starts.
+
+- TrimUI Brick, TrimUI Brick Pro: MP4 ends as an app starts, which has the sound card for itself: nobody heard the two together on it yet (no `APP_MIX=1` in `sd/brick/device.sh`)
+- TrimUI Smart Pro: MP4 ends as an app starts, which has the sound card for itself: nobody heard the two together on it yet (no `APP_MIX=1` in `sd/smartpro/device.sh`)
+- TrimUI Smart Pro S: MP4 ends as an app starts, which has the sound card for itself: nobody heard the two together on it yet (no `APP_MIX=1` in `sd/smartpros/device.sh`)
 
 </details>
 

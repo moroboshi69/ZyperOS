@@ -442,10 +442,10 @@ $(BUILD)/libzyvideo.so.1: $(SDK_VIDEO_SRC) sdk/video/internal.h sdk/video/zyvide
 # the store; and the app's log held to a size (src/logcap.c, as zyperos.log
 # is). Part of the system where the device starts apps (its helper "apps"),
 # beside zyrun: plastron's package/zyperos puts it in /usr/lib/zyperos
-$(BUILD)/zyapp: tools/zyapp.c tools/zycard.h src/cardlogs.h src/reportcard.h src/safemove.h src/zyapp.c src/zyapp.h src/zyrun.c src/zyrun.h src/cardown.h src/cardruns.h src/zypack.c src/zypack.h src/logcap.c src/logcap.h src/cardask.c src/cardask.h src/cardbios.h src/carddo.c src/carddo.h src/sendkeep.c src/sendkeep.h src/sendask.c src/sendask.h src/sendlink.c src/sendlink.h src/movedkeep.c src/movedkeep.h src/movedlist.c src/movedlist.h src/movedfold.c src/movedfold.h
+$(BUILD)/zyapp: tools/zyapp.c tools/zycard.h tools/appsound.h src/mixbus.h src/mixlevels.h src/mixsession.h src/btvol.h src/eqdsp.h src/cardlogs.h src/reportcard.h src/safemove.h src/zyapp.c src/zyapp.h src/zyrun.c src/zyrun.h src/cardown.h src/cardruns.h src/zypack.c src/zypack.h src/logcap.c src/logcap.h src/cardask.c src/cardask.h src/cardbios.h src/carddo.c src/carddo.h src/sendkeep.c src/sendkeep.h src/sendask.c src/sendask.h src/sendlink.c src/sendlink.h src/movedkeep.c src/movedkeep.h src/movedlist.c src/movedlist.h src/movedfold.c src/movedfold.h
 	mkdir -p $(BUILD)
 	$(CC) -O2 $(MCPU) -Wall -Wextra -Werror -std=gnu11 -Isrc $(LDFLAGS) \
-	      -o $@ tools/zyapp.c src/zyapp.c src/zyrun.c src/zypack.c src/logcap.c src/cardask.c src/carddo.c src/sendkeep.c src/sendask.c src/sendlink.c src/movedkeep.c src/movedlist.c src/movedfold.c -lpthread
+	      -o $@ tools/zyapp.c src/zyapp.c src/zyrun.c src/zypack.c src/logcap.c src/cardask.c src/carddo.c src/sendkeep.c src/sendask.c src/sendlink.c src/movedkeep.c src/movedlist.c src/movedfold.c -lpthread -lm
 
 # The app store's engine (store/, docs/apps.md "On the handheld"): the list's
 # signature and every pack's SHA-256 with the system's OpenSSL, the downloads

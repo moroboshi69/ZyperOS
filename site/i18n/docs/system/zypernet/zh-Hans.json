@@ -18,7 +18,7 @@
  "The second controller operates P2.": "第二个手柄控制 P2。",
  "Both players use the same buttons in turn.": "两名玩家轮流使用同一组按键。",
  "Nintendo 64": "Nintendo 64",
- "Both handhelds use ParallelN64 with software rendering. They exchange buttons and stick positions.": "两台掌机都使用 ParallelN64 和软件渲染，互相传输按键状态和摇杆位置。",
+ "Both handhelds use ParallelN64. They exchange buttons and stick positions.": "两台掌机都使用 ParallelN64，互相传输按键状态和摇杆位置。",
  "A running game can keep hardware rendering. If video stops, use the phone as a controller.": "正在运行的游戏可以继续使用硬件渲染。若视频中断，可将手机用作手柄。",
  "Unavailable": "不可用",
  "GB · GBC · GBA": "GB · GBC · GBA",

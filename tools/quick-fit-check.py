@@ -54,11 +54,17 @@ TILE = re.compile(r"quick-fit: (\S+) card=(\S+) tile (\S+) form=(\S+) w=(\d+) na
                   r"gauge=(\d) lost=(\d) unlisted=(\d)")
 
 
-def lay(device, tmp, red=False):
+def lay(device, tmp, red=False, alone=False):
+    """The sheets over the demonstration card's PlayStation game, or with
+    `alone` over a WonderSwan one, which no second player can join"""
     card = Path(tmp) / "card"
     if not card.exists():
         R.demo_card(card, None, {"artwork": {}})
         (card / "ZyperOS/.last").write_text("PS1\n" + R.FOCUS + ".chd\n")
+        if alone:
+            (card / "Roms/WonderSwan").mkdir()
+            (card / "Roms/WonderSwan/Tower.ws").touch()
+            (card / "ZyperOS/.last").write_text("WS\nTower.ws\n")
     cmd = [str(ROOT / "build-native/zyperos"), "--shot", str(Path(tmp) / "s.png"), "--lang", "en",
            "--screen", "systems", "--status", "10:08 24h wifi=off batt=82", "--device", device,
            "--screen-share", "where",   # its helper is not on this machine: the tile is there as in an image
@@ -83,6 +89,13 @@ def lay(device, tmp, red=False):
                                                              say=int(say), gauge=int(gauge), lost=int(lost),
                                                              unlisted=int(unlisted))
     return r, plans, tiles
+
+
+def player_2(device, code, every, mine):
+    """Multiplayer's tile: over a game, whoever can play it, and nowhere else"""
+    if ("player-2" in mine) == (every in ("game", "build", "cable-build")):
+        return []
+    return ["%s %s %s: Multiplayer's tile is %s" % (device, code, every, "there" if "player-2" in mine else "not there")]
 
 
 def foot(device, text):
@@ -131,6 +144,15 @@ def main():
         if not fails:
             print("  red once: every name made too long fails in all %d languages (%s)" % (
                 len(LANGS), plans[("en", "build")]["fault"]))
+    # Over a game that only one can play the tile is in its place too
+    with tempfile.TemporaryDirectory() as tmp:
+        r, plans, tiles = lay(DEVICES[0], tmp, alone=True)
+        for code in LANGS:
+            for every in CARDS:
+                fails += player_2(DEVICES[0] + ", one player", code, every, tiles.get((code, every), {}))
+                p = plans.get((code, every))
+                if not p or not p["ok"] or p["fault"] != "none":
+                    fails.append("%s, one player, %s %s: %s" % (DEVICES[0], code, every, p and p["fault"] or "no plan"))
     for device in DEVICES:
         with tempfile.TemporaryDirectory() as tmp:
             r, plans, tiles = lay(device, tmp)
@@ -168,10 +190,8 @@ def main():
                     if ("network" in mine) == (every == "game"):
                         fails.append("%s %s %s: Private Network's tile is %s" % (
                             device, code, every, "over a game" if every == "game" else "not there"))
-                    # the game is a PlayStation one, which a second player can join
-                    if ("player-2" in mine) != (every in ("game", "build", "cable-build")):
-                        fails.append("%s %s %s: Multiplayer's tile is %s" % (
-                            device, code, every, "there" if "player-2" in mine else "not there"))
+                    # over every game; "build" and "cable-build" have every tile
+                    fails += player_2(device, code, every, mine)
                     for n, v in sorted(mine.items()):
                         if v["lost"]:
                             fails.append("%s %s %s: %s's state word (%d units) has no room under its name in a "

@@ -73,8 +73,13 @@ typedef struct {
 	const char *sys_label;
 	const char *sys_name;       /* its name, for a button's choices' heading */
 	/* Applies To says the system; the game has a table of its own; and
-	 * Applies To cannot change (a game's details, with no game running) */
-	bool        scope_all, game_has_own, fixed_game;
+	 * Applies To cannot change: fixed on This Game (a game's details, with no
+	 * game running) or on the system (the other handheld's game in a match,
+	 * which is on no shelf here) */
+	bool        scope_all, game_has_own, fixed_game, fixed_sys;
+	/* A match is played (src/multiplayer_local.h): its Pak is the two games'
+	 * own, and it takes no hotkeys and no speed, so their rows are quiet */
+	bool        match;
 	/* The shown scope's table, and its default: the system's table in force
 	 * for This Game, ZyperOS's for the system */
 	rm_table    cur, def;

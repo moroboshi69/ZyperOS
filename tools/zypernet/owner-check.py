@@ -66,7 +66,7 @@ PAGE = {
 DIGITS = {
     'src/ownnet_code.c': (1, "the code of the handheld's own network, which is its password"),
 }
-SHARED = {'capture.h', 'gameshare.h', 'n64.h', 'profiles.h', 'rate.h', 'zypernet.h'}
+SHARED = {'capture.h', 'compare.h', 'gameshare.h', 'n64.h', 'profiles.h', 'rate.h', 'zypernet.h'}
 # What has no socket of the IP network, whatever the lists say
 NONE = re.compile(r'src/multiplayer|src/link(panel|steps)|diatom/|mk/patches/')
 

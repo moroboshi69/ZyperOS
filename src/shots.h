@@ -246,6 +246,7 @@ extern int shot_gamemenu;
 extern const char *shot_backdrop;
 extern bool shot_gm_all;
 extern bool shot_gm_ask;
+extern gm_match shot_match;   /* --match */
 extern bool shot_gm_pick;
 extern int shot_gm_keys;
 extern int shot_gm_from;

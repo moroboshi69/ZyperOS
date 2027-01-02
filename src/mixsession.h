@@ -47,4 +47,18 @@ static inline bool mix_pcm_enabled(void)
 	return getenv("ZYPEROS_EARLY_MIX") && mix_name() && !access(MIX_PCM_READY, F_OK);
 }
 
+/* And whether an app from the Apps shelf plays into that output too, beside
+ * MP4 (src/zyrun.h, "The sound beside a song"): this handheld has it on and
+ * its image knows the way, which launch.sh alone asks (APP_MIX). Said to
+ * the first launcher, which was there before launch.sh, as above. */
+#ifndef MIX_APP_READY
+#define MIX_APP_READY "/dev/early.mix-app"
+#endif
+static inline bool mix_app_enabled(void)
+{
+	const char *app = getenv("ZYPEROS_MIX_APP");
+	if (!mix_pcm_enabled()) return false;
+	return (app && *app) || (getenv("ZYPEROS_EARLY_MIX") && !access(MIX_APP_READY, F_OK));
+}
+
 #endif

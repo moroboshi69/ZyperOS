@@ -65,6 +65,7 @@ static fake *fake_page(bool make)
 	return m == MAP_FAILED ? NULL : m;
 }
 static int trace = -1, opens, closes;
+static int record = -1;   /* all that the device was given, where a check asks for it (MIX_RECORD) */
 static int16_t samples[2 * MIX_PERIOD];
 static int count;
 static long latency;
@@ -78,6 +79,8 @@ bool pcm_out_open(pcm_out *o, const char *device)
 		F->policy = sched_getscheduler(0);
 		if (F->refuse) return false;
 		F->opens++;
+		if (record < 0 && getenv("MIX_RECORD"))
+			record = open(getenv("MIX_RECORD"), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
 		o->pcm = o;
 		return true;
 	}
@@ -106,6 +109,8 @@ bool pcm_out_write(pcm_out *o, const int16_t *buf, int frames)
 	if (F) {
 		if (F->fail) { if (F->fail == ONCE) F->fail = 0; return false; }
 		usleep((useconds_t)frames * 1000 / 48);    /* a device's own pace */
+		if (record >= 0)
+			assert(write(record, buf, 2 * (size_t)frames * sizeof *buf) == (ssize_t)(2 * (size_t)frames * sizeof *buf));
 		F->last = buf[2 * frames - 2];
 		F->heard += !F->muted && F->last != 0;
 		F->blocks += F->last != 0;

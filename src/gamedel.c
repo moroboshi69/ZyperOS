@@ -378,8 +378,8 @@ static const char *const SLOTS[] = { "auto", "1", "2", "3", "4", "5", "6", "undo
 static const char *const PORT_ENDS[] = KEEP_ENDS;
 
 /* Its states, their pictures and saved rewinds (.rew), the six slots, Auto and Undo Load's
- * (slot_state_path in main.c), unless Sync keeps them or another game has
- * them too, and what a port's have beside them (src/portkeep.h). A port's go
+ * (slot_state_path in main.c), and the picture its card shows
+ * (card_frame_path), unless Sync keeps them or another game has them too, and what a port's have beside them (src/portkeep.h). A port's go
  * with Sync on too: Sync never had them (src/syncfolders.c), and the save
  * files they go on with are in the port's folder, which goes */
 static void add_states(gd_plan *p, const gd_card *card, const gd_game *g, const gd_other *others,
@@ -405,6 +405,14 @@ static void add_states(gd_plan *p, const gd_card *card, const gd_game *g, const 
 		plan_add(p, kind, "%s/%s/%s.%s", card->states, g->folder, base, PORT_ENDS[i]);
 	/* and the language a DS game's Auto was left in (src/dsresume.h) */
 	if (!port) plan_add(p, GD_FILE, "%s/%s/%s.auto.lang", card->states, g->folder, base);
+	/* and the picture its card shows, which is no slot's: Diatom keeps one
+	 * in the game's first play and never again (card_frame in
+	 * diatom/src/main.c), so one left here would be the next game's of this
+	 * name. A port runs outside Diatom and has none */
+	if (!port) {
+		plan_add(p, GD_FILE, "%s/%s/%s.card.png", card->states, g->folder, base);
+		plan_add(p, GD_FILE, "%s/%s/%s.card.bmp", card->states, g->folder, base);   /* of before: src/picname.h */
+	}
 }
 
 

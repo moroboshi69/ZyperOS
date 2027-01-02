@@ -2,13 +2,18 @@
 /* ALSA playback for ports and Java Sound. Each open line has its own
  * queue. The plug above it converts the program's rate and channels.
  * For a save, zyrelay closes this whole PCM, including its mappings.
- * SoundRelay does the same for every Java Clip and SourceDataLine. */
+ * SoundRelay does the same for every Java Clip and SourceDataLine.
+ *
+ * An app in its box has this plugin too, with `door` in place of `session`:
+ * the number of the open file it asks for a line at (src/mixbus.h,
+ * mix_join_door). Its equalizer and its boost are the keeper's outside. */
 #define _GNU_SOURCE
 #include <alsa/asoundlib.h>
 #include <alsa/pcm_external.h>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/stat.h>
+#include <limits.h>
 #include <stddef.h>
 #include "mixbus.h"
 #include "eqdsp.h"
@@ -21,7 +26,8 @@ _Static_assert(sizeof(mix_ring) == 16432 && offsetof(mix_ring, data) == 48, "mix
 typedef struct {
 	snd_pcm_ioplug_t io;
 	mix_client bus;
-	char *session;
+	char *session;       /* the worker's name; NULL for an app's line */
+	int door;            /* and its door */
 	int ep, kick;
 	unsigned min;
 	snd_pcm_uframes_t boundary;
@@ -65,7 +71,8 @@ static int prepare(snd_pcm_ioplug_t *io)
 	if (l->bus.q && (l->submitted || mix_lost(&l->bus))) disconnect(l);
 	if (!l->bus.q) {
 		l->bus.playing = 0;
-		if (!mix_join_at(&l->bus, MIX_PCM, 1.0f, l->session)) return -ENODEV;
+		if (!(l->session ? mix_join_at(&l->bus, MIX_PCM, 1.0f, l->session) : mix_join_door(&l->bus, l->door)))
+			return -ENODEV;
 		if (epoll_ctl(l->ep, EPOLL_CTL_ADD, l->bus.fd, &ev)) {
 			int err = errno;
 			disconnect(l);
@@ -196,26 +203,31 @@ SND_PCM_PLUGIN_DEFINE_FUNC(zymix)
 {
 	static const unsigned access[] = { SND_PCM_ACCESS_MMAP_INTERLEAVED, SND_PCM_ACCESS_RW_INTERLEAVED };
 	static const unsigned format = SND_PCM_FORMAT_S16_LE;
-	const char *session, *path = getenv("ZYPEROS_EQ_FILE");
+	const char *session = NULL, *path = getenv("ZYPEROS_EQ_FILE");
+	long door = -1;
 	snd_config_t *id;
 	(void)root;
-	if (stream != SND_PCM_STREAM_PLAYBACK || snd_config_search(conf, "session", &id) < 0 ||
-	    snd_config_get_string(id, &session) < 0 || !*session) return -EINVAL;
+	if (stream != SND_PCM_STREAM_PLAYBACK) return -EINVAL;
+	if (snd_config_search(conf, "door", &id) >= 0) {
+		if (snd_config_get_integer(id, &door) < 0 || door < 0 || door > INT_MAX) return -EINVAL;
+	} else if (snd_config_search(conf, "session", &id) < 0 ||
+	           snd_config_get_string(id, &session) < 0 || !*session) return -EINVAL;
 	line *l = calloc(1, sizeof *l);
 	if (!l) return -ENOMEM;
-	l->session = strdup(session);
+	l->session = session ? strdup(session) : NULL;
+	l->door = (int)door;
 	l->ep = epoll_create1(EPOLL_CLOEXEC);
 	l->kick = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
 	l->min = 1;
 	snd_pcm_ioplug_t *io = &l->io;
 	io->private_data = l;
-	if (!l->session || l->ep < 0 || l->kick < 0 ||
+	if ((session && !l->session) || l->ep < 0 || l->kick < 0 ||
 	    epoll_ctl(l->ep, EPOLL_CTL_ADD, l->kick, &(struct epoll_event){ .events = EPOLLIN })) {
 		int e = errno;
 		release(io);
 		return -e;
 	}
-	int fd = open(path && *path ? path : EQ_SHARE_PATH, O_RDONLY | O_CLOEXEC);
+	int fd = session ? open(path && *path ? path : EQ_SHARE_PATH, O_RDONLY | O_CLOEXEC) : -1;
 	if (fd >= 0) {
 		struct stat st;
 		if (!fstat(fd, &st) && st.st_size >= (off_t)SETTINGS_BYTES) {

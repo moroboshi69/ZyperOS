@@ -1291,6 +1291,20 @@ def apps(h, helper="DEV_HELPER_APPS"):
     return yes()
 
 
+def app_music(h):
+    """Whether MP4 plays on beside an app (launch.sh's APP_MIX)"""
+    on = apps(h)
+    if on.state != YES:
+        return on
+    if not h.img.on("BR2_PACKAGE_ZYPEROS_EQ"):
+        return no(h.img.why_off("BR2_PACKAGE_ZYPEROS_EQ", "the plugin into the shared output"))
+    text = (ROOT / "sd" / h.image_id / "device.sh").read_text()
+    if re.findall(r"^APP_MIX=(\S*)", text, re.M) != ["1"]:
+        return no(f"MP4 ends as an app starts, which has the sound card for itself: nobody heard the two together on it "
+                  f"yet (no `APP_MIX=1` in `sd/{h.image_id}/device.sh`)")
+    return yes()
+
+
 def app_video(h):
     return apps(h)
 
@@ -2210,6 +2224,12 @@ ROWS = [
         "Yes where it starts apps, as for the App store: Books is one",
         apps, ["DEV_HELPER_APPS", "sh:HAS_APPS"],
         add="nothing of its own, where it starts apps", check="`make check-zyapp`", guide="books", since="1.1.3"),
+    row("Games and ports", "Music beside apps",
+        "Yes where it starts apps and its device.sh says `APP_MIX=1`: MP4 plays on while an app is open, and the app is "
+        "heard as Game Volume says, as over a port. Anywhere else MP4 ends as an app starts",
+        app_music, ["DEV_HELPER_APPS", "sh:HAS_APPS", "part:app-sound", "pkg:ZYPEROS_EQ"],
+        add="`APP_MIX=1` in its device.sh, once a song and an app were heard together on a real one",
+        check="`make check-appsound`, `make check-app-run`, `make check-zyrun`", guide="apps", since="1.1.3"),
     row("Games and ports", "Video in apps",
         "Yes where it starts apps: a handheld whose profile has no `video` measures itself at an app's first question "
         "(`sdk/video/measure.c`)",
@@ -3034,6 +3054,7 @@ SITE = {
     "App store": None,
     "Files, with its text editor": None,
     "Book reader": None,
+    "Music beside apps": None,
     "Video in apps": None,
     "Private Network with Tailscale": None,
     "Album backup to Immich": None,

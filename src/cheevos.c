@@ -330,10 +330,12 @@ static bool same_count(const cheevo *a, const chv_tier *ta, const cheevo *b, con
 	return na && na == nb && !strncmp(a->title, b->title, na);
 }
 
-static bool g_popups = true;
+static bool g_popups = true, g_unlock_popups = true;
 
 bool chv_progress_popups(void) { return g_popups; }
 void chv_progress_popups_set(bool on) { g_popups = on; }
+bool chv_unlock_popups(void) { return g_unlock_popups; }
+void chv_unlock_popups_set(bool on) { g_unlock_popups = on; }
 
 bool chv_progress_said(int id)
 {

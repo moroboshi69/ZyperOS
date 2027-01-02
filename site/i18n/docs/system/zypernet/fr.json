@@ -18,7 +18,7 @@
  "The second controller operates P2.": "La deuxième manette contrôle P2.",
  "Both players use the same buttons in turn.": "Les deux joueurs utilisent les mêmes boutons à tour de rôle.",
  "Nintendo 64": "Nintendo 64",
- "Both handhelds use ParallelN64 with software rendering. They exchange buttons and stick positions.": "Les deux consoles utilisent ParallelN64 avec le rendu logiciel. Elles échangent l’état des boutons et la position des sticks.",
+ "Both handhelds use ParallelN64. They exchange buttons and stick positions.": "Les deux consoles utilisent ParallelN64. Elles échangent l’état des boutons et la position des sticks.",
  "A running game can keep hardware rendering. If video stops, use the phone as a controller.": "Une partie en cours peut conserver le rendu matériel. Si la vidéo s’arrête, utilisez le téléphone comme manette.",
  "Unavailable": "Indisponible",
  "GB · GBC · GBA": "GB · GBC · GBA",

@@ -13,6 +13,7 @@
 #include "fnswitch.h"
 #include "game_menu.h"
 #include "ingame_screen.h"
+#include "multiplayer_local.h"
 #include "levels.h"
 #include "lights_screen.h"
 #include "lightsdark.h"
@@ -374,6 +375,8 @@ static quick_result record_press(app *a, quick_where where)
 {
 	(void)a;
 	(void)where;
+	/* Diatom records no match: its video would be the game's own */
+	if (match_playing()) return QUICK_DENIED;
 	return record_pressed() ? QUICK_DONE : QUICK_LEAVE;
 }
 
@@ -515,41 +518,63 @@ const quick_tile quick_tile_auto_off = {
 
 /* ---- Multiplayer ------------------------------------------------------ */
 
+/* The paused game's other players, by the in-game menu's rule for its row */
+static gm_players g_players;
+
+/* Over every game, so its place on the sheet is one place. At home and over a
+ * port there is no game to play together. */
 static bool multiplayer_has(app *a, quick_where where)
 {
-	return where == QUICK_OVER_GAME && gm_multiplayer_here(a);
+	if (where != QUICK_OVER_GAME) return false;
+	g_players = gm_players_here(a);
+	return true;
 }
+
+static bool multiplayer_none(void) { return !g_players.page && !g_players.link; }
+/* The Link Cable alone, with no adapter for it */
+static bool multiplayer_needs_wifi(void) { return !g_players.page && g_players.link && gm_link_quiet(); }
 
 static void multiplayer_state(app *a, quick_where where, quick_state *out)
 {
-	const zn_seat who = zn_row_seat();
+	bool on = false;
+	const char *value = multiplayer_none() ? T(S_MULTIPLAYER_ONE)
+	                  : multiplayer_needs_wifi() ? T(S_MENU_NEEDS_WIFI) : gm_players_value(&g_players, &on);
 
 	(void)a;
 	(void)where;
-	out->phase = who == ZN_SEAT_OFF ? QUICK_OFF : QUICK_ON;
-	out->line = gm_multiplayer_value(who, zn_row_state());
+	out->phase = on ? QUICK_ON : QUICK_OFF;
+	out->line = value ? value : T(S_MENU_OFF_TITLE);
 }
 
-/* The two choices' names are the list's own, longer than a tile's word in
- * some languages ("Abwechselnd spielen"): the longer of them */
+/* The choices' names are the list's own, longer than a tile's word in some
+ * languages ("Abwechselnd spielen"), and so is why there is no choice */
 static int multiplayer_slides(app *a)
 {
-	const int turns = quick_word_w(T(S_MULTIPLAYER_TURNS)), pad = quick_word_w(T(S_MULTIPLAYER_CONTROLLER));
+	static const str_id says[] = { S_MULTIPLAYER_TURNS, S_MULTIPLAYER_CONTROLLER, S_MULTIPLAYER_ONE, S_MENU_NEEDS_WIFI,
+	                               S_LINK_VALUE_WAITING, S_LINK_VALUE_LINKED, S_LINK_VALUE_LOST };
+	int most = 0;
 
 	(void)a;
-	return turns > pad ? turns : pad;
+	for (size_t i = 0; i < sizeof says / sizeof *says; i++) {
+		const int w = quick_word_w(T(says[i]));
+
+		if (w > most) most = w;
+	}
+	return most;
 }
 
 /* The row's page over the game. X on it is Quit, as from the menu's row; left
- * with B, the sheet is there again. */
+ * with B, the sheet is there again. In a match, whose players are settled, as
+ * with nobody to play with, there is no page. */
 static quick_result multiplayer_press(app *a, quick_where where)
 {
 	void *ctx;
 	const menu_style *over = sheet_over(&ctx);
 
 	(void)where;
+	if (match_playing() || multiplayer_none() || multiplayer_needs_wifi()) return QUICK_DENIED;
 	uisound_play(DS_SOUND_ACCEPT);
-	return gm_multiplayer_page(a, over, ctx) ? QUICK_PAGE : QUICK_PANEL;
+	return gm_players_sheet(a, &g_players, over, ctx) ? QUICK_PAGE : QUICK_PANEL;
 }
 
 const quick_tile quick_tile_multiplayer = {

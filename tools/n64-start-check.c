@@ -7,7 +7,11 @@
  *
  * The first two starts may keep things for the life of the process (the C++
  * library's own). After them a start may leave at most `limit` bytes and no GL
- * object, and it must have drawn with a shader program. */
+ * object, and it must have drawn with a shader program.
+ *
+ * With CHECK_TWO_GPUS, ParallelN64 as two handhelds run it in a match: the ROM
+ * reads its own picture back, from one GPU and then from another one that gives
+ * other pixels, and the console's memory must come out the same. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <pthread.h>
@@ -23,6 +27,7 @@
 #include <ucontext.h>
 #include <unistd.h>
 #include "libretro.h"
+#include "../src/zypernet/n64.h"
 
 /* ---- memory: the core's calls come here, this is the first in its scope ---- */
 extern void *__libc_malloc(size_t), *__libc_calloc(size_t, size_t), *__libc_realloc(void *, size_t), *__libc_memalign(size_t, size_t);
@@ -124,6 +129,16 @@ static void draw(void) { draws++; if (used) drawn_with++; }
 void glDrawArrays(unsigned m, int f, int n) { (void)m; (void)f; (void)n; draw(); }
 void glDrawElements(unsigned m, int n, unsigned t, const void *i) { (void)m; (void)n; (void)t; (void)i; draw(); }
 void glDrawRangeElements(unsigned m, unsigned a, unsigned b, int n, unsigned t, const void *i) { (void)m; (void)a; (void)b; (void)n; (void)t; (void)i; draw(); }
+/* No two GPUs give the same pixels. These two do not even come close. */
+static unsigned gpu, reads;
+void glReadPixels(int x, int y, int w, int h, unsigned f, unsigned t, void *p)
+{
+	uint32_t r = 2463534242u + gpu;
+	long i;
+
+	(void)x; (void)y; (void)f; (void)t; reads++;
+	for (i = 0; i < (long)w * h; i++) { r ^= r << 13; r ^= r >> 17; r ^= r << 5; ((uint32_t *)p)[i] = r; }
+}
 #define ONE(name) void name(unsigned s, unsigned n, int *v) { (void)s; *v = n == 0x8B84 ? 0 : 1; }   /* no log; compiled, linked */
 ONE(glGetShaderiv) ONE(glGetProgramiv)
 void glGetShaderInfoLog(unsigned s, int m, int *l, char *t) { (void)s; if (l) *l = 0; if (m) *t = 0; }
@@ -166,7 +181,8 @@ static int alive(void) { unsigned i; int n = 0; for (i = 1; i <= last; i++) n +=
 static struct retro_hw_render_callback hw;
 static struct { char key[96], value[96]; } opt[256];
 static int nopt, frames, said;
-static bool loud, fp_delay;
+static bool loud, fp_delay, two_gpus, same_memory;
+static char *ram_after[3];
 
 static retro_proc_address_t proc(const char *n) { return (retro_proc_address_t)eglGetProcAddress(n); }
 static uintptr_t screen(void) { return 0; }
@@ -204,6 +220,9 @@ static bool environ_cb(unsigned c, void *d)
 			snprintf(opt[nopt].value, sizeof opt[0].value, "%.*s", (int)strcspn(s + 2, "|"), s + 2);
 			nopt++;
 		}
+#define OPTION(k, val) for (i = 0; i < nopt; i++) if (!strcmp(opt[i].key, k)) snprintf(opt[i].value, sizeof opt[0].value, "%s", val);
+		if (two_gpus) { ZN_N64_GPU_OPTIONS(OPTION) }
+#undef OPTION
 		return true;
 	}
 	case RETRO_ENVIRONMENT_GET_VARIABLE: {
@@ -242,6 +261,10 @@ static int play(const char *core, struct retro_game_info *g, int n)
 	set_environment(environ_cb); set_video_refresh(video); set_audio_sample(sample); set_audio_sample_batch(batch);
 	set_input_poll(poll_cb); set_input_state(state);
 	init();
+	if (same_memory) {
+		F(void, zypernet_same_memory, bool)
+		zypernet_same_memory(true);
+	}
 	if (!load_game(g)) { puts("the core refused the program"); return 2; }
 	get_system_av_info(&av);
 	hw.context_reset();
@@ -255,6 +278,12 @@ static int play(const char *core, struct retro_game_info *g, int n)
 		const uint32_t *e = ram + 0x2800 / 4;
 		printf("  COP1 delay: Cause %08x EPC %08x Status %08x\n", e[0], e[1], e[2]);
 		if (e[0] != 0x9000002c || e[1] != 0x8000040c || e[2] != 0x10000002) return 1;
+	}
+	if (two_gpus) {
+		F(void *, get_memory_data, unsigned)
+		F(size_t, get_memory_size, unsigned)
+		if (get_memory_size(RETRO_MEMORY_SYSTEM_RAM) != 0x800000) return 2;
+		memcpy(ram_after[gpu], get_memory_data(RETRO_MEMORY_SYSTEM_RAM), 0x800000);
 	}
 	unload_game();                  /* diatom_core_stop's order */
 	if (hw.context_destroy) hw.context_destroy();
@@ -295,6 +324,35 @@ static size_t left(int of, bool show)
 	return sum;
 }
 
+/* Alone first, where the two must differ: a program that reads nothing back
+ * would prove nothing */
+static int match(const char *core, struct retro_game_info *g, int pictures, size_t limit)
+{
+	int bad = 0, k;
+
+	two_gpus = true;
+	ram_after[1] = malloc(0x800000); ram_after[2] = malloc(0x800000);
+	for (k = 0; k < 2; k++) {
+		bool same;
+		size_t m = 0;
+
+		same_memory = k;
+		for (gpu = 1; gpu <= 2; gpu++) {
+			int r;
+
+			start++; reads = 0;
+			if ((r = play(core, g, pictures))) return r;
+			if (left(start, false) > m) m = left(start, false);
+			if (reads < (unsigned)pictures / 4) { printf("  two GPUs: %u pictures read back: FAIL\n", reads); return 1; }
+		}
+		same = !memcmp(ram_after[1], ram_after[2], 0x800000);
+		printf("  two GPUs, %s: the console's memory is %s; left behind: %zu bytes%s\n", k ? "in a match" : "alone",
+		       same ? "the same" : "not the same", m, same != (k == 1) || (k && m > limit) ? " FAIL" : " ok");
+		if (same != (k == 1) || (k && m > limit)) bad = 1;
+	}
+	return bad;
+}
+
 int main(int c, char **v)
 {
 	int starts = c > 3 ? atoi(v[3]) : 5, pictures = c > 4 ? atoi(v[4]) : 60, bad = 0, i, k;
@@ -312,6 +370,7 @@ int main(int c, char **v)
 	g.data = malloc(g.size);
 	if (fread((void *)g.data, 1, g.size, f) != g.size) return 2;
 	fclose(f);
+	if (getenv("CHECK_TWO_GPUS")) return match(v[1], &g, pictures, limit);
 	for (i = 1; i <= starts; i++) {
 		int gl = alive(), l;
 		size_t m;

@@ -5,6 +5,35 @@ system's mix, through the player's equalizer, at the volume the player set.
 Nothing asks a permission for it, and `zy_sound` is only for the system's own
 small sounds. There is no microphone.
 
+## Open the default device
+
+Open the default device, `NULL` in `SDL_OpenAudioDevice`, and no other. Most
+handhelds give an app no sound card at all: there is no `/dev/snd`, and
+ALSA's `hw:0` or `plughw:0` fails. What you get is the whole way to the player's ears through the
+default device:
+
+- as many as 16 streams open at once, mixed for you;
+- any rate, and one or two channels, converted for you;
+- the player's equalizer, volume and headset, with nothing to do for them.
+
+What you cannot do is set the system's volume, choose where the sound goes,
+or hear what else plays. System V's shared memory (`shmget`, `semget`) is not
+there either on those handhelds.
+
+## The player's music
+
+The player's music from MP4 goes on while your app is open, on most
+handhelds. Under a song your app is silent, until the player raises Game
+Volume or the song ends. Your app is not told, and there is nothing to do:
+go on playing as ever, and keep no clock by what is heard. An app that is
+all sound can say on its first screen that Game Volume brings it up.
+
+## When the sound stops
+
+If an open fails, or a stream ends with an error, go on without sound.
+Do not try again in a loop: where the sound is gone for your app, it is gone
+until the app's next start, and the reason is in the handheld's log.
+
 ## With little delay
 
 A game that comes over the network, a rhythm game or an instrument wants its

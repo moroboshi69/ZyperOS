@@ -163,7 +163,7 @@ device name to test, which is the launcher's own rule for device code
 | The panel's size | Its lit area in millimeters, so a page's letters are one size to the eye on every handheld. | nothing | there |
 | Lists | A list's cursor and window, moved as the system's lists move. | nothing | there |
 | The system's sounds | Move, accept, back, deny, edge and reward, in the player's voice and silent with UI Sounds Off. | nothing | there |
-| Sound | A stream into the system's mix, through the same equalizer and volume boost as ports. The volume of the sound card stays the system's: an app cannot set a control of its mixer. The equalizer, the boost and a volume made in software are steps of the default device, and an app that opens the card's playback node itself plays past them. No microphone: a box has no capture node. | nothing | SDL's audio on its default device goes through them, and how soon a sound is heard is the size of the buffer the app asks SDL for (`sdk/docs/sound.md`); a call of its own is planned |
+| Sound | A stream into the system's mix, through the same equalizer and volume boost as ports, and beside the player's music (Beside MP4, below). It is the default device and no other: on a handheld that plays an app beside MP4 the box has no sound card, and an app that looks for one by name finds none. On the others the card's nodes are there, and an app that opens the card's playback node itself plays past the equalizer and the boost. The volume stays the system's in both. No microphone: a box has no capture node. | nothing | SDL's audio on its default device goes through them, and how soon a sound is heard is the size of the buffer the app asks SDL for (`sdk/docs/sound.md`); a call of its own is planned |
 | Video | H.264 and HEVC, decoded in the app's own process: units in, a texture out, with a low delay for a stream somebody plays with (Video, below). `zy_video_can` says what this handheld was measured to play; one that nobody has measured measures itself at the first question. | nothing | there |
 | Its folder | Its saves and settings; a write is whole or not at all. | nothing | there |
 | Life | Pause (MENU, the lock), resume, quit: it gets a moment to save. A paused app is stopped whole, so the other end of a connection hears nothing from it and may close it: the app connects again at `ZY_EV_RESUME`. | nothing | there |
@@ -209,8 +209,8 @@ the measured one's, measures itself as an app first asks: `libzyvideo` decodes
 keeps what it found in the app's cache (`sdk/video/measure.c`). The answer is
 of one board, its devfreq clocks (the memory's among them) and one ZyperOS:
 with another it measures again. The system's loading screen stays meanwhile,
-with MENU as ever. So nothing is guessed, and a board
-nobody has seen has its own answer.
+with MENU as ever. So nothing is guessed, and a board nobody has seen has its
+own answer.
 
 The decoder behind it is the image's FFmpeg, on the CPU. An app never links
 FFmpeg itself: its libraries change their names with every major version, so
@@ -228,9 +228,9 @@ its facts, a line a size, `video h264 640 480 60 low-delay`: 95 units in 100
 decoded, copied to a texture and drawn in three quarters of a picture's time,
 at the bitrate a game is sent with. A handheld with no line measures itself
 at an app's first question: half a second of the same film, four times round at
-a stream's own pace, and what a stream has beside it added (`sdk/video/measure.c`,
-`measure.h264`). The app's cache keeps the answer; nobody guesses for it. Boards of one handheld can differ in their
-memory: where the profile names the clock it was measured at
+a stream's own pace, and what a stream has beside it added
+(`sdk/video/measure.c`, `measure.h264`). The app's cache keeps the answer;
+nobody guesses for it. Boards of one handheld can differ in their memory: where the profile names the clock it was measured at
 (`video_memory`), a board with a slower memory, one whose memory the boot did
 not bring to its one step, or one whose kernel tells no clock is not the
 measured one. Its apps get the facts without the lines, so it measures
@@ -547,11 +547,11 @@ writes, and open the graphics driver as ports do.
 |---|---|---|
 | Files | Its pack read only, its own folder and its cache, its card folder if it names one, the folders the player picked for it, the system's libraries read only, and the device nodes for the screen, sound and buttons. No Roms, no Saves, no settings, no accounts, no other app; with `card`, the card in its layers (The whole card, above) and still no settings, no accounts and no other app. | A mount namespace of its own, as a port's root is (tools/portroot.c); nothing else is in it. Each mount in it is the box's own, but the cards' stage, which follows the system's. |
 | The system's own files | `/sys` read only: Mesa finds the graphics driver through it, and an app with none gets no picture ("EGL not initialized"). It is all of `/sys`: the handheld's addresses on a network (MAC), the card's serial number and the battery are read there. A `/proc` of its own processes alone, with no kernel settings in it, on Linux 5.8 and later; on an older kernel the whole `/proc`, read only, with the other processes hidden (What differs by kernel, below). | The read-only flag on that mount; `subset=pid` and `hidepid=4` on `/proc` where the kernel has them. |
-| Devices | The nodes for the screen, opened as ever; none made, renamed or removed. For sound, each card's control node and playback streams and the timer the mix waits on, and no other node: no capture stream (the microphone), no sequencer, no MIDI. The pad's nodes to read and never to write or change: a write to one is a press, which every reader of the pad would take for the player's, the system's MENU and POWER among them. The sound card's mixer as the system left it. | The screen's bound read only: a node on a read-only mount still opens for writing. The sound's made anew in the box's own /dev, by the list in `src/zyrun.h`, the timer another user's and read only. The pad's each made anew in the box's own /dev, another user's, with no write bit, which user 0 with no capability cannot write, change or replace (`src/zyrun.h`, "The device nodes", has every node and why). The frame buffer's node the same way, and only on a handheld whose SDL asks it for the screen's size (its device.sh says `APP_FB=1`: the TrimUI Brick, Brick Pro and Smart Pro): read, never written, and of its calls the one that reads the screen's mode. A pad that comes later (Bluetooth) is in the box at the app's next start. A node's mode does not hold its ioctls, which the pad's driver and the sound card's control answer however the file was opened: those are the filter's (below). |
+| Devices | The nodes for the screen, opened as ever; none made, renamed or removed. For sound, each card's control node and playback streams and the timer the mix waits on, and no other node: no capture stream (the microphone), no sequencer, no MIDI. The pad's nodes to read and never to write or change: a write to one is a press, which every reader of the pad would take for the player's, the system's MENU and POWER among them. The sound card's mixer as the system left it. Beside MP4 no node for sound at all: the box has one end of a pair of sockets to the system's own keeper of its sound, as file 3, and nothing else of the sound's. | The screen's bound read only: a node on a read-only mount still opens for writing. The sound's made anew in the box's own /dev, by the list in `src/zyrun.h`, the timer another user's and read only. The pad's each made anew in the box's own /dev, another user's, with no write bit, which user 0 with no capability cannot write, change or replace (`src/zyrun.h`, "The device nodes", has every node and why). The frame buffer's node the same way, and only on a handheld whose SDL asks it for the screen's size (its device.sh says `APP_FB=1`: the TrimUI Brick, Brick Pro and Smart Pro): read, never written, and of its calls the one that reads the screen's mode. A pad that comes later (Bluetooth) is in the box at the app's next start. A node's mode does not hold its ioctls, which the pad's driver and the sound card's control answer however the file was opened: those are the filter's (below). |
 | Rights | Root's user number with every capability dropped, for good. It cannot mount, load a module, set the clock or change another process. | The capability sets, the bounding set and no_new_privs. |
 | System calls | No network unless it has `internet`; a pair of local sockets joined to each other is a stream or a sequenced packet, never a datagram (which could be sent to a local socket of the system's), and has no name without `internet`. No link made. No message queue. No signal that stops or continues a process, sent by any call or by the kernel later (Stopped is stopped, below). A call newer than the filter's list answers "not there". Of `futex` the waits, the wakes and the two moves of who waits, which is every lock of the C library's but a mutex with priority inheritance: any other command answers "not there", and `pthread_mutex_init` says `ENOTSUP` for such a mutex. What a socket receives is taken: `MSG_PEEK` is refused, for every kind of socket. `sendfile`, `splice`, `tee`, `vmsplice` and `copy_file_range` answer "not there": a file is copied by `read` and `write`. Of the pad's calls every one that changes it for the system: no grab, no effect for its motor, no other key for a button, no other range for a stick, no other repeat (every ioctl of the pad's kind with the write direction, but the three that touch only the caller's own open file). Of the sound card's control node the calls that change the card: no control set, locked, made or taken away. Of the frame buffer's calls every one but the read of its mode: no other mode, no pan, no screen turned off. No signal to another process, by `kill` or by making it a file's owner; no other process's limits, CPUs or priority; no new namespace, by `unshare` or by `clone`; no ptrace, mount, bpf, reboot or module call; nothing typed into a terminal. | A seccomp filter, set before the app starts. |
-| Open files | The three standard ones. | Every other one closed before the box is built. |
-| Memory | It goes first when memory runs out, before the launcher. The shared memory and semaphores it made (the sound's mix is made of them, and they are the whole system's) are removed when it has ended, however it ended, and what was there before it is removed before it starts. | Its out-of-memory score; `zyapp sweep`, which `run_app` runs before the start and after every end. |
+| Open files | The three standard ones, and beside MP4 the door to the shared output, file 3 (Beside MP4, below). | Every other one closed before the box is built. |
+| Memory | It goes first when memory runs out, before the launcher. The shared memory and semaphores it made (the sound's mix is made of them, and they are the whole system's) are removed when it has ended, however it ended, and what was there before it is removed before it starts. Beside MP4 the mix goes on through the app's whole run, so the app has none of the calls for such memory: each answers "not there" (`ENOSYS`). | Its out-of-memory score; `zyapp sweep`, which `run_app` runs before the start and after every end (beside MP4 for the empty groups of processes alone, `--groups`). |
 | The system's keys | MENU, the volume keys and POWER are acted on outside the box, as over a port (tools/portkeys.c); MENU+START held still goes home. An app sees those presses on the pad's nodes, as it sees every key: one pad is one node, and the system's keys are keys of the pad. It can press none, grab none and change none. | The pad's nodes are read only, and the filter refuses every call that changes a pad. |
 
 An app is one process with threads. A thread starts through `clone` (the
@@ -641,13 +641,15 @@ built without it (Which handhelds start apps, below).
   MENU+START's watcher), so MENU still stops the app at once and opens the
   menu, whose Quit ends it: TERM, and 2 s later one kill of its group,
   which ends every process of it. MENU+START held and POWER end it too.
-- **The system's sounds over an app.** The sound's mix is memory that
-  every program playing into it shares (alsa-lib's dmix), and a program
-  that joins takes the sound's format from that memory as it finds it. So
-  no program of the system's joins the mix while an app has it: the in-game
-  menu over an app is silent, and so is the shutter of MENU's Screenshot
-  (its pop-up shows the picture taken). Over a port both sound as ever.
-  The volume's pop is played by the app's own equalizer plugin and stays.
+- **The system's sounds over an app.** Beside MP4 they are heard as over a
+  port. On the other handhelds the app has the sound card, and the sound's
+  mix is memory that every program playing into it shares (alsa-lib's
+  dmix): a program that joins takes the sound's format from that memory as
+  it finds it. So no program of the system's joins the mix there while an
+  app has it: the in-game menu over an app is silent, and so is the shutter
+  of MENU's Screenshot (its pop-up shows the picture taken). Over a port
+  both sound as ever. The volume's pop is played by the app's own equalizer
+  plugin and stays.
 - **An app's own word.** An app that asks to be kept awake holds Auto Off
   while it runs (above).
 
@@ -677,19 +679,55 @@ are given no secret on their command line: Developer Mode's SSH takes keys
 only there, and is told so by a flag. `make check-zyrun` tries each of
 these from inside on such a kernel.
 
-**The sound card's mixer.** The control node of `/dev/snd` is the card's
-mixer: the system's volume, its output switch. alsa-lib opens that node for
-reading and writing before it opens any stream, and gives up the stream
-when it cannot, so a control node made read only would leave an app with no
-sound; and it would hold nothing, since the kernel's control code answers a
-call without asking how the file was opened. So the node stays as it is and
-the filter refuses the calls that change the card (a control written,
-locked, added, replaced or removed, its scale changed). What an app's sound
-goes through needs none of them: its default device is the equalizer's
-plugin into the system's mix, and of that only the mix's card asks the
-control node anything, one call that is the open file's own. Sound in the
-box was heard on a Pixel 2 and an R36S before this rule; it is to be heard
-again there with it.
+**Beside MP4.** On a handheld whose device.sh says `APP_MIX=1`, and whose
+image has the word `app-sound` in the "has" line of `/etc/zyperos/system`,
+the player's music plays on when an app starts, as it does over a port. The
+app is silent under a song until the player raises Game Volume, and heard
+again when the song is paused or over. An app is told nothing of it.
+
+What the app gets is the default device and nothing else. Its samples go
+into memory that the system made for that stream alone, its size sealed,
+and a byte through its door says that some are there. The system's keeper
+(`tools/appsound.h`), a process outside the box that `zyapp` starts with the
+app, reads them, puts the equalizer and the boost on them and hands them to
+the shared output's worker as a stream of its own. An app may have 16
+streams open. What an app cannot do:
+
+- open the sound card, or know which one plays: there is no `/dev/snd`;
+- reach the system's mix, or the music in it: the box has no node for it,
+  none of System V's shared memory, and the worker's own socket is not one
+  it can connect to;
+- hold the music up: the worker never waits for the keeper, and nothing the
+  keeper sends an app waits for it. An app that fills its memory with
+  nonsense, says it wrote more than it did, or reads no answers loses its own
+  stream. One that opens and closes streams in a loop gets the same few
+  again. And an app with `internet` can hold its own keeper, with a
+  connection sent to it that takes its time to close: it then has no sound
+  for that long. The music goes on through each of these;
+- leave a keeper behind: the kernel kills it as the app ends;
+- set a volume, or play past the equalizer.
+
+If the keeper cannot start, the app runs with no sound, and the log says why.
+If it ends under a running app, the app's next write or open of the sound
+fails with an error and is not tried again for it; the music goes on, and
+so does the app, with no sound. `make check-appsound` plays each of these.
+
+On the other handhelds an app has the sound card for itself: MP4 ends as
+the app starts, as it always did, and the card's nodes are in the box.
+
+**The sound card's mixer**, where an app has the card. The control node of
+`/dev/snd` is the card's mixer: the system's volume, its output switch.
+alsa-lib opens that node for reading and writing before it opens any
+stream, and gives up the stream when it cannot, so a control node made read
+only would leave an app with no sound; and it would hold nothing, since the
+kernel's control code answers a call without asking how the file was
+opened. So the node stays as it is and the filter refuses the calls that
+change the card (a control written, locked, added, replaced or removed, its
+scale changed). What an app's sound goes through needs none of them: its
+default device is the equalizer's plugin into the system's mix, and of that
+only the mix's card asks the control node anything, one call that is the
+open file's own. Sound in the box was heard on a Pixel 2 and an R36S before
+this rule; it is to be heard again there with it.
 
 **An SDL program and the pad.** SDL opens a joystick for reading and
 writing first, "so we can do rumble", and for reading alone when that fails
@@ -823,7 +861,13 @@ This part is built: `tools/zyapp.c`, `run_app` in `sd/zyperos/launch.sh`, and
 - **Its sound** goes through the player's equalizer and the volume boost,
   as a port's does: `run_app` writes the same ALSA files a port has
   (`eq-port.sh`), and the box has them and the launcher's bands read only
-  where the plugin and alsa-lib look for them.
+  where the plugin and alsa-lib look for them. Beside MP4 the files name the
+  door in place of the mix (`eq-port.sh --door`), and the bands are the
+  keeper's to put on.
+- **MP4's queue** goes on beside it where the handheld has that (`APP_MIX`,
+  Beside MP4 above): the launcher says `mp4` in the request's third field,
+  and the follower that a port has (`--mp4-follow`) plays the next track
+  until the app has ended, through the folder picker too.
 
 An app started from its shelf has a port's
 loading screen with its icon on it, its play time is kept as a port's is

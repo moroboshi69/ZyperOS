@@ -5501,12 +5501,6 @@ static bool clip_trim(long a, long b, double fps)
 	return ok;
 }
 
-/* `b`, `k` of 256 of it, and `a` the rest */
-static inline uint32_t two_of(uint32_t a, uint32_t b, uint32_t k)
-{
-	return (((a & 0xff00ffu) * (256 - k) + (b & 0xff00ffu) * k) >> 8 & 0xff00ffu) | (((a & 0xff00u) * (256 - k) + (b & 0xff00u) * k) >> 8 & 0xff00u);
-}
-
 /* One with the effect off: as it is, and what is said in Diatom's small line.
  * `bar`: how far a video of it has come, on a small bar at its foot, below 0
  * for none; its controls are the port's to lay over it (clipfoot.h). */
@@ -5522,67 +5516,6 @@ static void clip_plain(const rw_pic *p, double bar, uint64_t ms)
 	l.at = bar;
 	px = tape_draw(p->px, p->w, p->h, (size_t)p->w * (size_t)p->bpp, p->bpp, &l, ms, &cw, &ch);
 	if (px) diatom_port_present(px, cw, ch, (size_t)cw * 4, DIATOM_PIX_XRGB8888, g_dst, g_filter);
-}
-
-/* Its picture on the page of its controls, where the display mode has it on
- * the panel: each dot of the page from the two it lies between each way, whole
- * ones but at their edges */
-static void clip_page(uint32_t *page, const rw_pic *p)
-{
-	const double kx = (double)DECK_W / g_caps.surface_w, ky = (double)DECK_H / g_caps.surface_h;
-	const double x0 = g_dst.x * kx, y0 = g_dst.y * ky, w = g_dst.w * kx, h = g_dst.h * ky;
-	static uint32_t line[2][DECK_W];
-	static struct { short a, b; short k; } at[DECK_W];
-	int had[2] = { -1, -1 }, x, y, from = (int)lrint(fmax(0, x0)), to = (int)lrint(fmin(DECK_W, x0 + w));
-	const int top = (int)lrint(fmax(0, y0)), foot = (int)lrint(fmin(DECK_H, y0 + h));
-
-	memset(page, 0, DECK_W * DECK_H * sizeof *page);
-	if (w < 1 || h < 1 || p->w < 1 || p->h < 1) return;
-	for (x = from; x < to; x++) {
-		const double l = fmax(0, (x - x0) * p->w / w), r = fmin(p->w, (x + 1 - x0) * p->w / w);
-		const int a = (int)l, b = r > a + 1 && a + 1 < p->w ? a + 1 : a;
-
-		at[x].a = (short)(a < p->w ? a : p->w - 1);
-		at[x].b = (short)(b < p->w ? b : p->w - 1);
-		at[x].k = (short)(b > a && r > l ? lrint(256 * (r - b) / (r - l)) : 0);
-	}
-	for (y = top; y < foot; y++) {
-		const double u = fmax(0, (y - y0) * p->h / h), d = fmin(p->h, (y + 1 - y0) * p->h / h);
-		const int a = (int)u < p->h ? (int)u : p->h - 1, b = d > a + 1 && a + 1 < p->h ? a + 1 : a;
-		const uint32_t k = b > a && d > u ? (uint32_t)lrint(256 * (d - b) / (d - u)) : 0;
-		const uint32_t *l0, *l1;
-		int need[2] = { a, b }, n;
-
-		for (n = 0; n < (k ? 2 : 1); n++) {
-			const uint8_t *row = (const uint8_t *)p->px + (size_t)need[n] * (size_t)p->w * (size_t)p->bpp;
-			uint32_t *out = line[need[n] & 1];
-
-			if (had[need[n] & 1] == need[n]) continue;
-			had[need[n] & 1] = need[n];
-			for (x = from; x < to; x++) {
-				uint32_t c[2];
-				int i;
-
-				for (i = 0; i < 2; i++) {
-					const int sx = i ? at[x].b : at[x].a;
-
-					if (p->bpp == 2) {
-						const uint32_t v = ((const uint16_t *)(const void *)row)[sx], r = v >> 11, g = v >> 5 & 63, bl = v & 31;
-
-						c[i] = (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (bl << 3 | bl >> 2);
-					} else {
-						c[i] = ((const uint32_t *)(const void *)row)[sx] & 0xffffffu;
-					}
-					if (!at[x].k) break;
-				}
-				out[x] = at[x].k ? two_of(c[0], c[1], (uint32_t)at[x].k) : c[0];
-			}
-		}
-		l0 = line[a & 1];
-		l1 = line[b & 1];
-		if (!k) memcpy(page + (size_t)y * DECK_W + from, l0 + from, (size_t)(to - from) * sizeof *page);
-		else for (x = from; x < to; x++) page[(size_t)y * DECK_W + (size_t)x] = two_of(l0[x], l1[x], k);
-	}
 }
 
 /* A word of its keys, in the player's language; in English without the
@@ -5603,10 +5536,16 @@ typedef struct {
 	double    ctl, at, len, rate, from, to;     /* in seconds; `to` 0 for no part */
 } clip_over;
 
+/* What the pictures with the effect on took, for the log: each from the kept
+ * picture to the one for the port */
+static struct { unsigned n; uint64_t us, most; } g_deck_took;
+
 /* One picture of it with the effect on, its controls drawn by the code that
- * draws a film's (tapelook.h). At most 30 a second, as a film's. */
+ * draws a film's (tapelook.h), on a page that is the whole panel. At most 30 a
+ * second, as a film's. */
 static void clip_deck(const rw_pic *p, const clip_over *o, uint64_t ms)
 {
+	const double kx = (double)DECK_W / g_caps.surface_w, ky = (double)DECK_H / g_caps.surface_h;
 	static uint64_t last;
 	const bool sets = o->kind >= DECK_SET_START;
 	tape_look said = { 0 };
@@ -5614,10 +5553,11 @@ static void clip_deck(const rw_pic *p, const clip_over *o, uint64_t ms)
 	deck_view v = { .kind = o->kind, .ctl = o->ctl, .at = o->at, .len = o->len, .rate = o->rate, .from = o->from, .to = o->to, .time = when,
 	                .title = clip_word(FOOT_W_TITLE), .en = clipfoot_english(), .word = clipfoot_drawn };
 	const uint32_t *px;
-	uint32_t *page;
+	uint64_t t0;
 
-	if (ms - last < 33 || !(page = deck_page())) return;
+	if (ms - last < 33 || !deck_page()) return;
 	last = ms;
+	t0 = diatom_port_now_us();
 	clipfoot_time(o->at, when);
 	if (!g_clip_video) {
 		v.say[DECK_B] = clip_word(FOOT_W_BACK);
@@ -5638,8 +5578,13 @@ static void clip_deck(const rw_pic *p, const clip_over *o, uint64_t ms)
 		v.foot = said.foot;
 		v.top_gone = said.gone;
 	}
-	clip_page(page, p);
-	if ((px = deck_draw(&v, ms)))
+	deck_put(p->px, p->w, p->h, p->bpp, g_dst.x * kx, g_dst.y * ky, g_dst.w * kx, g_dst.h * ky);
+	px = deck_draw(&v, ms);
+	t0 = diatom_port_now_us() - t0;
+	g_deck_took.n++;
+	g_deck_took.us += t0;
+	if (t0 > g_deck_took.most) g_deck_took.most = t0;
+	if (px)
 		diatom_port_present(px, DECK_W, DECK_H, DECK_W * 4, DIATOM_PIX_XRGB8888,
 		                    (diatom_rect){ 0, 0, g_caps.surface_w, g_caps.surface_h }, DIATOM_FILTER_SHARP);
 }
@@ -5757,7 +5702,8 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 	double ctl = 1;                 /* how much of its controls is on, as a film's */
 	const uint64_t refused = diatom_audio_dropped();
 	size_t q_min = SIZE_MAX, q_max = 0;
-	unsigned resyncs = 0;
+	unsigned resyncs = 0, turns = 0;
+	uint64_t began, paused = 0;
 	long part_a = 0, stood = -1;
 	unsigned levels_was = diatom_levels_presses();
 	uint32_t was;
@@ -5785,7 +5731,9 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 	ctl_at = now_ms();
 	ctl_until = ctl_at + DECK_STAYS_MS;
 	deck_reset(false, ctl_at);
-	next = (double)diatom_port_now_us();
+	memset(&g_deck_took, 0, sizeof g_deck_took);
+	began = diatom_port_now_us();
+	next = (double)began;
 	printf("diatom: clip: shown from %.1f s\n", (pos - (double)rw_first()) / fps);
 	fflush(stdout);
 	while (on && !going && !diatom_port_should_quit() && !g_terminate) {
@@ -6037,6 +5985,8 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 			}
 		}
 		if (on && take_pause_request()) {
+			const uint64_t from = diatom_port_now_us();
+
 			clip_picture_here();
 			diatom_port_say(NULL);
 			clipfoot_show(NULL, 0);
@@ -6053,6 +6003,7 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 			ctl_at = now_ms();
 			ctl_until = ctl_at + DECK_STAYS_MS;
 			next = (double)diatom_port_now_us();
+			paused += (uint64_t)next - from;
 		}
 		if (on && g_clip.asked[0]) {
 			char what[sizeof g_clip.asked];
@@ -6104,6 +6055,7 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 			if (q > q_max) q_max = q;
 			diatom_audio_sync();
 		}
+		turns++;
 		next += frame_us;
 		if (locked && ran && (double)diatom_port_now_us() < next) {
 			uint64_t vb;
@@ -6135,6 +6087,15 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 	if (q_max)
 		printf("diatom: clip: its sound queued %zu to %zu, %llu frame(s) of it refused, %u resync(s)\n", q_min, q_max,
 		       (unsigned long long)(diatom_audio_dropped() - refused), resyncs);
+	{
+		const double secs = (double)(diatom_port_now_us() - began - paused) / 1e6;
+
+		printf("diatom: clip: %u turns in %.2fs = %.2f a second (%.2f wanted), %.2fs in its menu\n", turns, secs, secs > 0 ? turns / secs : 0,
+		       1e6 / frame_us, (double)paused / 1e6);
+	}
+	if (g_deck_took.n)
+		printf("diatom: clip: on a tape %u picture(s), %.2f ms each, %.2f ms at most\n", g_deck_took.n,
+		       (double)g_deck_took.us / 1000 / g_deck_took.n, (double)g_deck_took.most / 1000);
 	diatom_audio_tape_worn(0, 0, false, false, tape_slips());
 	if (going) {
 		/* The game from here, the player's until MENU: the tape goes with it,
@@ -6223,6 +6184,15 @@ static void apply_zone(const char *tz)
 static void load_refused(void)
 {
 	if (diatom_loading_end()) present_stop(DIATOM_PARK_KEEP);
+}
+
+/* `path` names a file right in the folder `dir`: where a temporary game's
+ * pause preview has to be, as it writes nothing anywhere else */
+static bool file_in(const char *dir, const char *path)
+{
+	const size_t n = strlen(dir);
+
+	return !strncmp(path, dir, n) && path[n] == '/' && path[n + 1] && path[n + 1] != '.' && !strchr(path + n + 1, '/');
 }
 
 /* RUN paused=1 (diatom.h): the start of a game the launcher has paused at
@@ -6507,8 +6477,8 @@ static int run_session_inner(const diatom_session *sn)
 
 	g_core->get_system_info(&si);
 	/* Local phone and USB sessions keep hardware rendering. The desktop
-	 * port has no GPU frames. The two-console match keeps its own fixed
-	 * emulation profile in netplay.c. */
+	 * port has no GPU frames. The two-console match has its own fixed
+	 * profiles, one for each of the two, in netplay.c. */
 	if (g_temporary && !g_match && si.library_name && !strcmp(si.library_name, "ParaLLEl N64")) {
 #define ZN_LOCAL_OPTION(key, value) if (!diatom_options_set(key, value)) { \
 			load_refused(); \
@@ -6592,7 +6562,7 @@ static int run_session_inner(const diatom_session *sn)
 	if (g_match) {
 		/* The other handheld first, with the launcher's page still up: what
 		 * the two do not agree on is known before anything is loaded */
-		if (!diatom_match_open(sn->system, sn->seat, sn->match, sn->core, sn->rom, match_leave) ||
+		if (!diatom_match_open(sn->system, sn->seat, sn->match, sn->core, sn->rom, g_caps.gpu, match_leave) ||
 		    !diatom_match_start(g_core)) return match_refused();
 	} else if (!(g_radio ? diatom_core_start_radio(g_core, sn->rom, sn->radio, sn->seat) :
 	               diatom_core_start(g_core, sn->rom))) {
@@ -7018,7 +6988,12 @@ static int run_session_inner(const diatom_session *sn)
 
 	rewind_open(av.timing.fps);
 	if (sn->clip) {
+		const uint64_t from = diatom_port_now_us();
+
 		if (!stop && (!clip_open(sn) || !clip_show(sn, av.timing.fps, frame_us, lock > 0, audio_cap))) stop = true;
+		/* Its own rate is said there. Here it is as a menu: no frame of it is
+		 * counted below, so its time is not either */
+		paused_us += diatom_port_now_us() - from;
 		diatom_env_input_poll();
 		prev_buttons = diatom_env_input_state();
 		(void)diatom_env_pressed();
@@ -8195,8 +8170,9 @@ keys:
 	 * with the exit state so a card that shows a preview always has a state
 	 * to resume, and announced before EXIT so it is on disk before the
 	 * launcher redraws. A state the card did not take leaves the one before
-	 * it, and that one's picture with it. */
-	if (sn->preview && !left_in_boot && !state_lost && write_preview(sn->preview))
+	 * it, and that one's picture with it. A temporary game has no state and
+	 * no card: its picture is for its pauses alone. */
+	if (sn->preview && !sn->temporary && !left_in_boot && !state_lost && write_preview(sn->preview))
 		diatom_proto_send("PREVIEW\tpath=%s", sn->preview);
 	diatom_proto_send("WRITING\ton=0");
 
@@ -8812,7 +8788,8 @@ int main(int argc, char **argv)
 				struct stat st;
 				if (m.temporary < 0 || !sn.saves || sn.saves[0] != '/' || lstat(sn.saves, &st) ||
 				    !S_ISDIR(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 077) ||
-				    sn.state_load || sn.state_exit || sn.preview || sn.card || sn.cheats || sn.cheevos || sn.clip) {
+				    (sn.preview && !file_in(sn.saves, sn.preview)) ||
+				    sn.state_load || sn.state_exit || sn.card || sn.cheats || sn.cheevos || sn.clip) {
 					load_refused();
 					diatom_proto_send("ERROR\tcode=temporary");
 					diatom_options_clear_pending();

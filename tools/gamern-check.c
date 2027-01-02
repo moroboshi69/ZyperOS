@@ -1850,6 +1850,7 @@ static void with_sync_on(void)
 	put(GBS "Moss.srm.unread", "old");
 	put(GBS "Moss.srm.bak", "backup");
 	put(GBT "Moss.gb.undo.state", "undo");
+	put(GBT "Moss.gb.card.png", "played");
 	put("Cheats/Game Boy/Moss.cht", "cht");
 	put("Cheats/Game Boy/.libretro/Moss/a.cht", "cht");
 	put("Roms/Game Boy/.media/Moss.png", "png");
@@ -1863,6 +1864,8 @@ static void with_sync_on(void)
 	CHECK(there("Cheats/Game Boy/.libretro/Moss/a.cht"));
 	/* what is this card's alone moves as it does with Sync off */
 	CHECK(!there(GBT "Moss.gb.undo.state") && there(GBT "Moss Two.gb.undo.state"));
+	/* the picture its card shows is under both, as its states are */
+	CHECK(reads(GBT "Moss.gb.card.png", "played") && reads(GBT "Moss Two.gb.card.png", "played"));
 	CHECK(!there("Roms/Game Boy/Moss.gb") && there("Roms/Game Boy/.media/Moss Two.png") &&
 	      !there("Roms/Game Boy/.media/Moss.png"));
 	CHECK(!with(GBS, "zyperos-new", NULL) && !with(GBT, "zyperos-new", NULL));
@@ -2345,6 +2348,8 @@ int main(int argc, char **argv)
 	put("shared/.zyperos/Game Boy/Tetris (World).gb.auto.rew", "rew");
 	put("shared/.zyperos/Game Boy/Tetris (World).gb.3.state", "st");
 	put("shared/.zyperos/Game Boy/Tetris (World).gb.3.png", "png");
+	put("shared/.zyperos/Game Boy/Tetris (World).gb.card.png", "pic");    /* the picture its card shows */
+	put("shared/.zyperos/Game Boy/Tetris (World).gb.card.bmp", "pic");
 	put("shared/.zyperos/Game Boy/Tetris (World).gb.undo.state", "st");   /* Undo Load's */
 	put("shared/.zyperos/Game Boy/Tetris (World) (Rev 1).gb.auto.state", "st");
 	snprintf(m.title, sizeof m.title, "Tetris");
@@ -2366,6 +2371,22 @@ int main(int argc, char **argv)
 	db_set_str(db_lib(), "cheats.GB.Tetris (World).gb", "0badf00d");
 	db_set_str(db_lib(), "cheats-asked.GB.Tetris (World).gb", "1");
 	db_set_str(db_lib(), "map.GB.Tetris (World) (Rev 1).gb", "x:y");
+
+	/* One a game deleted by an older version left there, a .bmp at that:
+	 * it stays, and the rename is made */
+	printf("the picture of a game's card, where the new name has one:\n");
+	put("Roms/Game Boy/Wisp.gb", "rom");
+	put("shared/.zyperos/Game Boy/Wisp.gb.card.png", "its own");
+	put("shared/.zyperos/Game Boy/Wisp Two.gb.card.bmp", "left there");
+	CHECK(rename_game(&GB, "Wisp.gb", "Wisp Two", &why, &done) && why == GR_OK && !done.failed);
+	CHECK(there("Roms/Game Boy/Wisp Two.gb") && !there("Roms/Game Boy/Wisp.gb"));
+	CHECK(reads("shared/.zyperos/Game Boy/Wisp Two.gb.card.bmp", "left there") &&
+	      !there("shared/.zyperos/Game Boy/Wisp Two.gb.card.png"));
+	/* a change of capitals alone is its own picture, which goes along */
+	put("Roms/Game Boy/Larch.gb", "rom");
+	put("shared/.zyperos/Game Boy/Larch.gb.card.png", "larch");
+	CHECK(rename_game(&GB, "Larch.gb", "LARCH", &why, &done) && why == GR_OK && !done.failed);
+	CHECK(reads("shared/.zyperos/Game Boy/LARCH.gb.card.png", "larch"));
 
 	printf("one name in two folders of a shelf:\n");
 	for (int i = 0; i < 2; i++) {
@@ -2448,6 +2469,8 @@ int main(int argc, char **argv)
 	      there("shared/.zyperos/Game Boy/Tetris DX Test.gb.3.png") &&
 	      !there("shared/.zyperos/Game Boy/Tetris (World).gb.3.png") &&
 	      !there("shared/.zyperos/Game Boy/Tetris (World).gb.auto.state"));
+	CHECK(there("shared/.zyperos/Game Boy/Tetris DX Test.gb.card.png") && there("shared/.zyperos/Game Boy/Tetris DX Test.gb.card.bmp") &&
+	      !there("shared/.zyperos/Game Boy/Tetris (World).gb.card.png") && !there("shared/.zyperos/Game Boy/Tetris (World).gb.card.bmp"));
 	CHECK(there("shared/.zyperos/Game Boy/Tetris DX Test.gb.undo.state") &&
 	      !there("shared/.zyperos/Game Boy/Tetris (World).gb.undo.state"));
 	CHECK(there("shared/.zyperos/Game Boy/Tetris (World) (Rev 1).gb.auto.state"));
