@@ -312,8 +312,7 @@ menu_snap *g_snap = &snap;
 bool panel_frame(app *a, int lv, float *scrim) { *scrim = 1; return true; }
 bool tick_theme(app *a) { multiplayer_match_tick(); return true; }
 void paused_backdrop(app *a, SDL_Texture *bg, float k) {}
-const char *plat_resident_last_preview(void) { return ""; }
-SDL_Texture *IMG_LoadTexture(SDL_Renderer *r, const char *path) { CHECK(false); return NULL; }
+SDL_Texture *load_paused(SDL_Renderer *r) { return NULL; }
 void SDL_DestroyTexture(SDL_Texture *t) { CHECK(false); }
 void plat_draw_osd(SDL_Renderer *r) {}
 void plat_present(void) {}
