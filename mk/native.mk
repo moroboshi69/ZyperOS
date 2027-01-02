@@ -89,6 +89,10 @@ creds: $(CREDS)
 # is newer, so a tree fresh from git builds (Makefile, I18N_SRC)
 $(I18N_TABLES): res/strings $(wildcard res/strings/*.txt) tools/i18n.py
 	@python3 tools/i18n.py
+# It writes src/i18n_ids.h as well. Named here as made with the tables, so make
+# looks at its time again after the script ran (mk/cross.mk): without it the
+# first build after new IDs kept every old object, each with other words.
+src/i18n_ids.h: $(I18N_TABLES) ;
 
 # Written every build and moved into place only when it changed, so the
 # objects that include it are rebuilt only then. A name of its own for each
