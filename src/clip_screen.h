@@ -32,6 +32,11 @@ bool clip_moment_shape(const alb_item *it, double *aspect);
  * a TV, or the launcher's end. */
 bool clip_play_picture(album_state *st, int at, int shelf, int game);
 
+/* Said once, over Album's page: an update's emulator does not play some of the
+ * clips, and the one of before is kept for them (clipkeep.h). It can make a
+ * video of each. */
+void clip_kept_said(album_state *st);
+
 /* A file saved while a clip is shown, by its path on the card: from
  * on_hotkey (src/main.c), and nothing while a game is played */
 void clip_saved(const char *path);

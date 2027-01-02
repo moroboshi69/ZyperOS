@@ -1532,6 +1532,7 @@ static void shot_ask_text(cq_id q, const char *item, char *out, size_t n)
 	case CQ_GAME_DELETE: case CQ_GAME_DELETE_SYNC: cq_text(q, out, n, game); break;
 	case CQ_SYNC_STOP: cq_text(q, out, n, private_name(pose_name("Brick 0C11"))); break;
 	case CQ_IMMICH_GONE: cq_text(q, out, n, 3); break;
+	case CQ_ALBUM_KEPT: cq_text(q, out, n, 12); break;
 	case CQ_IMMICH_CARD:
 	case CQ_IMMICH_NEW_CARD: cq_text(q, out, n, private_name(item ? item : pose_name("Samantha"))); break;
 	case CQ_IMMICH_NET: cq_text(q, out, n, private_name(item ? item : pose_name("100.101.102.103"))); break;

@@ -1650,6 +1650,28 @@ en = The game data in this picture is damaged, so the game cannot start from it.
 note = Save in the menu of a game that is played from a clip or a screenshot, where the game itself now uses another emulator than the clip or the screenshot was made with. Under the heading Save.
 en = This game uses a different emulator now, which cannot open a save made here.
 
+[album.kept_heading]
+note = The heading of a question in Album, once after an update that replaced an emulator that some of the clips need. Title Case in English.
+en = Your Clips Still Play
+
+[album.kept_ask]
+note = Under album.kept_heading. %d: how many clips.
+en.one = An update replaced the emulator that %d of your clips uses. ZyperOS kept the old emulator, so this clip still plays.
+en.other = An update replaced the emulator that %d of your clips use. ZyperOS kept the old emulator, so these clips still play.
+
+[album.kept_body]
+note = Under album.kept_ask, where the handheld can make videos. Save Videos (album.kept_save) and Not Now (immich.not_now) are the answers.
+en = You can also save a video of each clip.
+
+[album.kept_save]
+note = The answer to album.kept_body that saves a video of each of those clips. Title Case in English. tight
+en = Save Videos
+
+[album.kept_made]
+note = The pop-up after album.kept_save. %d: how many videos were saved. tight: one line of a pop-up.
+en.one = %d video saved
+en.other = %d videos saved
+
 [album.to_phone]
 note = A row of Details: shows a code that a phone opens the picture or the video with. Title Case in English.
 en = Send to Phone

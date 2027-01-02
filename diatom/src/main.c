@@ -25,6 +25,7 @@
 
 #include "pixrow.h"
 #include "clipfile.h"
+#include "keepcores.h"
 #include "clipcut.h"
 #include "clipfoot.h"
 #include "rewsave.h"
@@ -212,7 +213,7 @@ typedef struct diatom_session {
 	const char   *rec;
 	const char   *tapewords;
 	/* RUN clipof=; and clip=, clipenc=, clipfoot=, clipnav=, a clip to show (diatom.h) */
-	const char   *clipof, *clip, *clipenc, *clipfoot;
+	const char   *clipof, *clip, *clipenc, *clipfoot, *clipeach;
 	const char   *moment;        /* RUN moment= (diatom.h), or NULL */
 	int           clipnav, clipvhs;
 	bool          rec_gpu;
@@ -633,6 +634,7 @@ typedef struct {
 static volatile int g_shot_state;
 static bool         g_clip_game;    /* this game is a clip's or a screenshot's: nothing of it is kept */
 static bool         g_practice;     /* and it is played, from a place in one: a state the player asks for is */
+static enum { CLIP_VIDEO_NONE, CLIP_VIDEO_MADE, CLIP_VIDEO_STOPPED } g_clip_video_is;   /* how the last one went */
 static bool         g_clip_video;   /* a clip is made a video of: the sound is the recorder's alone */
 static char         g_shot_done[1100];
 
@@ -5404,6 +5406,7 @@ static struct {
 	bool      vhs;                   /* VHS Effect over it, which is not the game's */
 	long      skip;                  /* frames at its tape's start that are not the clip's (clip_trim) */
 	clip_cut  cut;                   /* Loop and Trim, in frames from the clip's start */
+	char      each[16];              /* RUN clipeach= */
 	char      asked[12];             /* SETCLIP do=, done as the menu goes */
 	/* What the frame loop is at */
 	long      core;                  /* the moment the machine is at, -1 for elsewhere */
@@ -5714,9 +5717,12 @@ static bool clip_video(double fps)
 	const double lasts = g_rec_rate / fps;
 	uint64_t shown = 0;
 	bool on = true, stopped = false;
+	char of[32];
 	rec_result r;
 	diatom_msg m;
 
+	snprintf(of, sizeof of, "VIDEO%s%s", g_clip.each[0] ? " " : "", g_clip.each);
+	g_clip_video_is = CLIP_VIDEO_NONE;
 	if (!g_clip.enc[0] || !g_shots[0]) { pop_up("NO VIDEO", "", "", 0); return true; }
 	g_clip.at = clip_first() + 1;
 	g_clip.core = -1;
@@ -5742,7 +5748,7 @@ static bool clip_video(double fps)
 			                      .len = (double)(end - clip_first()) / fps };
 			rw_pic p;
 
-			pop_up("SAVING", "VIDEO", "B CANCELS", 0);
+			pop_up("SAVING", of, "B CANCELS", 0);
 			if (!rw_show(g_clip.at, &p)) continue;
 			if (g_vhs && !g_dual) clip_deck(&p, &o, shown / 1000);
 			else clip_plain(&p, o.at / o.len, shown / 1000);
@@ -5770,9 +5776,11 @@ static bool clip_video(double fps)
 
 		if (!rec_finish(&r)) goto failed;
 		if (!all && r.saved && !unlink(r.path)) r.saved = false;
+		if (stopped) g_clip_video_is = CLIP_VIDEO_STOPPED;
 		if (r.saved) {
 			printf("diatom: clip: a video of it, %s: %.1f s, %.1f MB\n", r.path, (double)r.ms / 1000, (double)r.bytes / 1e6);
 			diatom_proto_send("CLIP\tpath=%s", r.path);
+			g_clip_video_is = CLIP_VIDEO_MADE;
 			pop_up("VIDEO", "SAVED", "", 0);
 		} else if (!all) {
 			pop_up("NO VIDEO", "", "", 0);
@@ -6115,6 +6123,13 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 			ctl_until = ctl_at + DECK_STAYS_MS;
 			next = (double)diatom_port_now_us();
 		}
+		/* One of several that videos are made of, one after another */
+		if (on && g_clip.each[0]) {
+			if (clip_video(fps))
+				diatom_proto_send("CLIP\tgo=%s", g_clip_video_is == CLIP_VIDEO_MADE ? "next" : g_clip_video_is == CLIP_VIDEO_STOPPED ? "back" : "failed");
+			on = false;
+			break;
+		}
 		if (on && g_clip.asked[0]) {
 			char what[sizeof g_clip.asked];
 
@@ -6236,6 +6251,7 @@ static bool clip_open(const diatom_session *sn)
 	g_clip.play = true;
 	g_clip.speed = 1.0;
 	g_clip.vhs = sn->clipvhs != 0;
+	snprintf(g_clip.each, sizeof g_clip.each, "%s", sn->clipeach ? sn->clipeach : "");
 	snprintf(g_clip.enc, sizeof g_clip.enc, "%s", sn->clipenc ? sn->clipenc : "");
 	if (!clipfoot_open(sn->clipfoot, g_caps.surface_w, g_caps.surface_h) && sn->clipfoot && *sn->clipfoot)
 		printf("diatom: clip: %s has no controls for it\n", sn->clipfoot);
@@ -8522,6 +8538,7 @@ int main(int argc, char **argv)
 	const char *preview_path = NULL, *cheevos_path = NULL, *card_path = NULL;
 	const char *sock = getenv("DIATOM_SOCKET");
 	const char *cores_dir = NULL;
+	const char *keep_card = NULL, *keep_root = NULL;
 	const char *channels = "stereo";
 	bool list_options = false, stylus = false, vk_check = false;
 	const char *frameskip = "";
@@ -8587,6 +8604,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--cores") && i + 1 < argc) cores_dir = argv[++i];
 		else if (!strcmp(argv[i], "--list-options")) list_options = true;
 		else if (!strcmp(argv[i], "--vk-check")) vk_check = true;
+		else if (!strcmp(argv[i], "--keep-cores") && i + 2 < argc) { keep_card = argv[++i]; keep_root = argv[++i]; }
 		/* RUN's screens=, frameskip= and SETSCREENS, for a DS game run
 		 * standalone: the desktop and the container tests have no launcher. */
 		else if (!strcmp(argv[i], "--screens") && i + 1 < argc)
@@ -8629,6 +8647,7 @@ int main(int argc, char **argv)
 	}
 	/* A core is required standalone, but under the protocol it arrives with
 	 * each RUN, so its absence is not an error at startup. */
+	if (keep_card) return keepcores_run(keep_card, keep_root);
 	if (!core_path && !sock && !vk_check) { usage(); return 1; }
 
 	for (i = 0; i < diatom_mode_count; i++)
@@ -8852,6 +8871,7 @@ int main(int argc, char **argv)
 			sn.clip    = m.clip[0] ? m.clip : NULL;
 			sn.moment  = m.moment[0] ? m.moment : NULL;
 			sn.clipenc = m.clipenc;
+			sn.clipeach = m.clipeach;
 			sn.clipfoot = m.clipfoot;
 			sn.clipnav = m.clipnav;
 			sn.clipvhs = m.clipvhs;

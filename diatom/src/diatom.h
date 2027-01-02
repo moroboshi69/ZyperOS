@@ -719,8 +719,12 @@ typedef struct {
 	 * long as the player looks at it; clipnav=1: there is one before it,
 	 * =2: one after it, =3: both; clipenc=: what makes a video of it;
 	 * clipfoot=: the launcher's parts of its controls (clipfoot.h).
-	 * It ends with CLIP go=back, prev or next. */
+	 * It ends with CLIP go=back, prev or next.
+	 * clipeach=3/12: it is not shown but made a video of, the third of twelve:
+	 * CLIP path= as for any, then go=next, go=failed for none, and go=back
+	 * where the player ended them all with B. */
 	char clip[1024], clipenc[1024], clipfoot[128];
+	char clipeach[16];
 	int  clipnav;
 	int  clipvhs;     /* VHS Effect is on over it */
 	/* SETCLIP do=, for the clip that is paused for its menu (PAUSED

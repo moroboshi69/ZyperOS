@@ -163,6 +163,15 @@ if os.path.exists(enc):
     p = menu(b"SETCLIP\tdo=video\n", (says(b".mp4"), b"STOP\n"), (says(b"EXIT"), b""), words=f"clipenc={enc}")
     check("Export as Video makes one, and the clip stays", len(files("a", "mp4")) == 1 and os.path.exists(CLIP), (p.said[-300:], p.text[-900:]))
 
+    # One of several, asked for before it is shown
+    n = len(files("a", "mp4"))
+    p = show("", -1, f"clipenc={enc}\tclipeach=3/12", then=[(says(b"EXIT"), b"")])
+    check("one of several is made a video of, and the next asked for", len(files("a", "mp4")) == n + 1 and "CLIP\tgo=next" in p.said, p.said[-300:])
+    p = show("4:b;400:;", -1, f"clipenc={enc}\tclipeach=3/12", then=[(says(b"EXIT"), b"")])
+    check("B ends them all, and leaves no video", len(files("a", "mp4")) == n + 1 and "CLIP\tgo=back" in p.said, p.said[-300:])
+p = show("", -1, "clipenc=/nowhere\tclipeach=1/1", then=[(says(b"EXIT"), b"")])
+check("and one that cannot be made says so", "CLIP\tgo=failed" in p.said, p.said[-300:])
+
 # Not to be shown: another core's, one that is spoilt, and with no folder for its saves
 p = Play("a", -1, "", SHOTS, clip=CLIP, own="Handy", most=12, then=[(says(b"clip_refused"), b"")])
 check("a clip another core made says so", "why=version" in p.said or "why=saves" in p.said, p.said[-300:])

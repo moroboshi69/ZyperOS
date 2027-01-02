@@ -416,6 +416,8 @@ static void parse_line(char *line, diatom_msg *out)
 			snprintf(out->clipenc, sizeof out->clipenc, "%s", v);
 		else if (!strcmp(field, "clipfoot"))
 			snprintf(out->clipfoot, sizeof out->clipfoot, "%s", v);
+		else if (!strcmp(field, "clipeach"))
+			snprintf(out->clipeach, sizeof out->clipeach, "%s", v);
 		else if (!strcmp(field, "clipnav")) out->clipnav = (int)strtol(v, NULL, 10);
 		else if (!strcmp(field, "do")) snprintf(out->clipdo, sizeof out->clipdo, "%s", v);
 		else if (!strcmp(field, "clipto")) out->clipon = (int)strtol(v, NULL, 10);

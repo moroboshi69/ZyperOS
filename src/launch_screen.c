@@ -20,6 +20,7 @@
 
 #include "album_read.h"
 #include "albummend.h"
+#include "clipkeep.h"
 #include "aout_route.h"
 #include "app.h"
 #include "card2_shelf.h"
@@ -644,6 +645,7 @@ static void launch_port_core(app *a, const system_cfg *s, const char *file, cons
 	 * waits on the card. */
 	if (a->in.pressed[IN_ACCEPT]) uisound_play(DS_SOUND_ACCEPT);
 	albmend_stop();                           /* the card is the game's; the home goes on with it */
+	clipkeep_stop();
 	album_count_stop();
 	bgm_hold(BGM_HOLD_GAME, true);              /* faded under the loading screen */
 	fprintf(stderr, "port: %s\n", path);
@@ -868,6 +870,7 @@ bool launch_app(app *a, const char *id, const char *display)
 	}
 	if (a->in.pressed[IN_ACCEPT]) uisound_play(DS_SOUND_ACCEPT);
 	albmend_stop();
+	clipkeep_stop();
 	album_count_stop();
 	bgm_hold(BGM_HOLD_GAME, true);
 	snprintf(path, sizeof path, "%s/Apps/%s", P_CARD, id);
@@ -2396,6 +2399,7 @@ static void launch_on_run(app *a, bool *clean_stop)
 	uisound_release();
 	/* Menu music fades out under the launch; the shelf lets it go again */
 	albmend_stop();                           /* the card is the game's; the home goes on with it */
+	clipkeep_stop();
 	album_count_stop();
 	bgm_hold(BGM_HOLD_GAME, true);
 
@@ -2963,7 +2967,7 @@ static void launch_on_run(app *a, bool *clean_stop)
 /* The folder a clip's core writes its save in, emptied for each: nobody's */
 #define CLIP_SAVES "/tmp/zyperos-clip"
 
-static clip_end launch_clip_run(app *a, int own, const game_entry *g, const char *path, bool picture, const char *name, const char *file, int nav,
+static clip_end launch_clip_run(app *a, int own, const game_entry *g, const char *path, bool picture, const char *each, const char *name, const char *file, int nav,
                                 void (*menu)(app *a, void *ctx), void *ctx, char *msg, size_t n)
 {
 	/* In the core it was made with, which can be another than the one the
@@ -2971,7 +2975,7 @@ static clip_end launch_clip_run(app *a, int own, const game_entry *g, const char
 	system_cfg sys = a->sys.systems[own];
 	const system_cfg *s = &sys;
 	char core[CFG_STR * 2], rom[LIB_PATH * 2], pv[LIB_PATH * 2], save[CFG_STR * 2], bios[CFG_STR * 2], bin[CFG_STR * 2];
-	char keys[1000];
+	char keys[1000], root[CFG_STR * 2 - 128];
 	const char *tmp = plat_flag(CLIP_SAVES);
 	clip_end end = CLIP_END_NOT;
 	unsigned long long have;
@@ -2981,7 +2985,9 @@ static clip_end launch_clip_run(app *a, int own, const game_entry *g, const char
 
 	snprintf(msg, n, "%s", T(S_LAUNCH_COULDNT_START));
 	snprintf(sys.core, sizeof sys.core, "%s", file);
-	snprintf(core, sizeof core, "%s/cores/%s_libretro.so", P_ROOT, s->core);
+	/* ...or the build that was here before an update (clipkeep.h) */
+	if (!clipkeep_for(path, root, sizeof root)) snprintf(root, sizeof root, "%s", P_ROOT);
+	snprintf(core, sizeof core, "%s/cores/%s_libretro.so", root, s->core);
 	snprintf(rom, sizeof rom, "%s/%s/%s", game_roms_root(s, g), game_folder(s, g), g->file);
 	snprintf(save, sizeof save, "%s/Saves", P_CARD);
 	snprintf(bios, sizeof bios, "%s/Bios", P_CARD);
@@ -3015,7 +3021,9 @@ static clip_end launch_clip_run(app *a, int own, const game_entry *g, const char
 		fprintf(stderr, "clip: %s is too long a path\n", path);
 		return end;
 	}
-	if (!picture) clipcontrols_run_key(a->r, name, keys, sizeof keys);
+	/* One of several that are made videos of, and nobody has its keys */
+	if (each) snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "\tclipeach=%s", each);
+	else if (!picture) clipcontrols_run_key(a->r, name, keys, sizeof keys);
 	fprintf(stderr, "clip: %s, of %s/%s on %s\n", path, game_system_folder(s, g), g->file, s->core);
 	/* Nothing is earned in one: a game's set that is still being fetched, and
 	 * an account's answer, would be handed to it as they land (on_game_tick) */
@@ -3028,6 +3036,7 @@ static clip_end launch_clip_run(app *a, int own, const game_entry *g, const char
 	pause_preview_path(pv, sizeof pv);
 	uisound_release();
 	albmend_stop();
+	clipkeep_stop();
 	album_count_stop();
 	bgm_hold(BGM_HOLD_GAME, true);
 	plat_resident_quiet(aout_game_quiet(mp4c_playing()));
@@ -3091,6 +3100,7 @@ static clip_end launch_clip_run(app *a, int own, const game_entry *g, const char
 		if (!strcmp(go, "prev")) end = CLIP_END_PREV;
 		else if (!strcmp(go, "next")) end = CLIP_END_NEXT;
 		else if (!strcmp(go, "back")) end = CLIP_END_BACK;
+		else if (!strcmp(go, "failed")) end = CLIP_END_NOT;
 		else if (!strcmp(why, "version")) snprintf(msg, n, "%s", T(picture ? S_ALBUM_PICTURE_VERSION : S_ALBUM_CLIP_VERSION));
 		else if (!strcmp(why, "saves")) snprintf(msg, n, "%s", T(S_ALBUM_CLIP_SAVES));
 		else if (!strcmp(why, "broken")) snprintf(msg, n, "%s", T(picture ? S_ALBUM_PICTURE_BROKEN : S_ALBUM_CLIP_BROKEN));
@@ -3118,14 +3128,18 @@ static clip_end launch_clip_run(app *a, int own, const game_entry *g, const char
 	return end;
 }
 
-clip_end launch_clip(app *a, int own, const game_entry *g, const char *path, bool picture, const char *name, const char *file, int nav,
+clip_end launch_clip(app *a, int own, const game_entry *g, const char *path, bool picture, const char *each, const char *name, const char *file, int nav,
                      void (*menu)(app *a, void *ctx), void *ctx, char *msg, size_t n)
 {
+	char root[1024];
 	clip_end end;
 
 	stq_stand_back();
 	late_work_game_open();
-	end = launch_clip_run(a, own, g, path, picture, name, file, nav, menu, ctx, msg, n);
+	end = launch_clip_run(a, own, g, path, picture, each, name, file, nav, menu, ctx, msg, n);
+	/* Another build's, and the look for that build was not through: now it is */
+	if (end == CLIP_END_NOT && !strcmp(plat_resident_clip_why(), "version") && clipkeep_finish() && clipkeep_for(path, root, sizeof root))
+		end = launch_clip_run(a, own, g, path, picture, each, name, file, nav, menu, ctx, msg, n);
 	late_work_game_close();
 	return end;
 }

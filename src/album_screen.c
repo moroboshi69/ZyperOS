@@ -11,6 +11,7 @@
 #include "albumfit.h"
 #include "albumkeys_screen.h"
 #include "albummend.h"
+#include "clipkeep.h"
 #include "card2img.h"
 #include "artscrape.h"
 #include "artshrink.h"
@@ -854,7 +855,10 @@ static void mended_in(album_state *st)
 	char rel[600], was[600];
 
 	clip_trimmed_in(st);
-	if (late_work_may()) albmend_go(P_CARD);
+	if (late_work_may()) {
+		albmend_go(P_CARD);
+		clipkeep_go();
+	}
 	if (albmend_full(rel, sizeof rel)) hometoast_say(TOASTART_CAMERA, TOAST_WARNING, T(S_ALBUM_MEND_WAIT), false);
 	while (!st->rd && albmend_next(&st->mended, rel, sizeof rel)) {
 		const bool imm = st->tab == ALBUM_TAB_IMMICH;      /* its lists are the server's */
@@ -2381,6 +2385,7 @@ bool album_do_forever(album_state *st, int at)
 	uisound_play(DS_SOUND_ACCEPT);
 	if (!forever_ask(st, at, CQ_ALBUM_FOREVER, CQ_ALBUM_FOREVER_STAYS)) return false;
 	if (!alb_forever(P_CARD, album_at(st, at))) { said_failed(st); return false; }
+	clipkeep_ask();
 	album_left(st, at, true);
 	return true;
 }
@@ -2547,6 +2552,7 @@ void album_do_all(album_state *st, album_all what)
 	case ALBUM_ALL_FOREVER:
 		done = alb_forever_all(P_CARD, (const alb_item *const *)p, n, work_step, &w);
 		all_mark(p, done);
+		if (done) clipkeep_ask();
 		break;
 	}
 	work_end(st);
@@ -2913,7 +2919,8 @@ void album_screen(app *a)
 		levels_keys(&a->in, BOOST_HIDE);
 		if (st->rd && album_read_done(st->rd, 0)) card_in(st);
 		mended_in(st);
-		if (!album_keys(st)) break;
+		if (!st->rd) clip_kept_said(st);
+		if (!a->running || !album_keys(st)) break;
 		if (g_menu_closing) break;
 
 		texload_deliver(theme_index(), album_got, st);

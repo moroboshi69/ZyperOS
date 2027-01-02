@@ -1,5 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "clip_screen.h"
+#include "clipkeep.h"
+#include "confirmq.h"
+#include "hometoast.h"
+#include "bgm.h"
 #include "cliptrim.h"
 
 #include "../diatom/src/clipfile.h"
@@ -551,7 +555,7 @@ int clip_open(album_state *st, int at)
 	for (;;) {
 		const alb_item one = *album_at(st, at);
 		clip_menu m = { .a = a, .st = st, .it = &one, .video = access(bin, X_OK) == 0 };
-		char meta[CLIP_META_MOST], file[64], why[320] = "";
+		char meta[CLIP_META_MOST], file[64], why[320] = "", root[1024];
 		const int prev = beside(st, at, -1), next = beside(st, at, 1);
 		int shelf, game;
 
@@ -577,8 +581,8 @@ int clip_open(album_state *st, int at)
 			music_sleep_for(stand);
 			m.shelf = shelf;
 			m.g = &sys_games(&a->view[shelf])->items[game];
-			m.saves = !strcmp(file, a->sys.systems[shelf].core);
-			end = launch_clip(a, shelf, m.g, m.path, false, m.name, file,
+			m.saves = !strcmp(file, a->sys.systems[shelf].core) && !clipkeep_for(m.path, root, sizeof root);
+			end = launch_clip(a, shelf, m.g, m.path, false, NULL, m.name, file,
 			                  (prev >= 0 ? 1 : 0) | (next >= 0 ? 2 : 0), menu_over, &m, why, sizeof why);
 			music_sleep_for(NULL);
 		}
@@ -626,7 +630,7 @@ bool clip_play_picture(album_state *st, int at, int shelf, int game)
 	app *a = st->a;
 	const alb_item one = *album_at(st, at);
 	clip_menu m = { .a = a, .st = st, .it = &one, .picture = true, .shelf = shelf, .g = &sys_games(&a->view[shelf])->items[game] };
-	char meta[CLIP_META_MOST], file[64], why[320] = "";
+	char meta[CLIP_META_MOST], file[64], why[320] = "", root[1024];
 	clip_end end = CLIP_END_NOT;
 
 	album_path(&one, m.path, sizeof m.path);
@@ -639,8 +643,8 @@ bool clip_play_picture(album_state *st, int at, int shelf, int game)
 	} else if (!clip_meta(m.path, meta, sizeof meta) || !clip_said(meta, "file", file, sizeof file) || strchr(file, '/')) {
 		snprintf(why, sizeof why, "%s", T(S_ALBUM_PICTURE_BROKEN));
 	} else {
-		m.saves = !strcmp(file, a->sys.systems[shelf].core);
-		end = launch_clip(a, shelf, m.g, m.path, true, m.name, file, 0, menu_over, &m, why, sizeof why);
+		m.saves = !strcmp(file, a->sys.systems[shelf].core) && !clipkeep_for(m.path, root, sizeof root);
+		end = launch_clip(a, shelf, m.g, m.path, true, NULL, m.name, file, 0, menu_over, &m, why, sizeof why);
 	}
 	album_vhs_at(ALBUM_VHS_PAGE);
 	redraw_now();
@@ -652,6 +656,78 @@ bool clip_play_picture(album_state *st, int at, int shelf, int game)
 	if (end == CLIP_END_AWAY) return false;
 	for (int i = 0; i < g_saved.n; i++) album_new_in(st, g_saved.rel[i]);
 	return true;
+}
+
+/* ---- those that only a kept emulator plays --------------------------------- */
+
+static void no_menu(app *a, void *ctx)
+{
+	(void)ctx;
+	game_go_on(a, NULL);
+}
+
+/* A video of each clip there is that an emulator of before plays, one after
+ * another, until B. Diatom says which it is at, over the clip itself. */
+static void kept_videos(album_state *st)
+{
+	app *a = st->a;
+	char (*path)[1536] = NULL, root[1024], said[128];
+	int n = 0, made = 0, at = 0;
+	clip_end end = CLIP_END_NEXT;
+
+	for (int i = 0; i < st->n; i++)
+		if (st->it[i].kind == ALB_CLIP) n++;
+	if (!n || !(path = calloc((size_t)n, sizeof *path))) return;
+	n = 0;
+	for (int i = 0; i < st->n; i++) {
+		if (st->it[i].kind != ALB_CLIP) continue;
+		album_path(&st->it[i], path[n], sizeof path[n]);
+		if (clipkeep_for(path[n], root, sizeof root)) n++;
+	}
+	g_saved.open = true;
+	g_saved.n = 0;
+	if (!xs_before_game(a) || !share_before_game(a)) n = 0;
+	for (at = 0; at < n && end != CLIP_END_BACK && end != CLIP_END_AWAY && a->running && !want_quit; at++) {
+		char meta[CLIP_META_MOST], file[64], name[192], facts[256], each[16], why[320];
+		int shelf, game, i = 0;
+
+		while (i < st->n && strcmp(path[at] + strlen(P_CARD) + 1, st->it[i].path)) i++;
+		if (i == st->n || !album_game_of(st, &st->it[i], &shelf, &game) || !clip_meta(path[at], meta, sizeof meta) ||
+		    !clip_said(meta, "file", file, sizeof file))
+			continue;
+		album_words(st, &st->it[i], name, sizeof name, facts, sizeof facts);
+		snprintf(each, sizeof each, "%d/%d", at + 1, n);
+		end = launch_clip(a, shelf, &sys_games(&a->view[shelf])->items[game], path[at], false, each, name, file, 0, no_menu, NULL, why, sizeof why);
+		if (end == CLIP_END_NEXT) made++;
+	}
+	bgm_hold(BGM_HOLD_GAME, false);
+	free(path);
+	g_saved.open = false;
+	album_vhs_at(ALBUM_VHS_PAGE);
+	redraw_now();
+	if (end == CLIP_END_AWAY || !a->running) return;
+	for (int i = 0; i < g_saved.n; i++) album_new_in(st, g_saved.rel[i]);
+	if (made) uisound_play(DS_SOUND_ACCEPT);
+	else uisound_play(DS_SOUND_DENY);
+	snprintf(said, sizeof said, TN(S_ALBUM_KEPT_MADE, made), made);
+	hometoast_say(TOASTART_CAMERA, made == n ? TOAST_DONE : TOAST_WARNING, said, true);
+}
+
+void clip_kept_said(album_state *st)
+{
+	const int clips = clipkeep_news();
+	char bin[1024], s[512];
+
+	if (!clips) return;
+	clipkeep_told();
+	snprintf(bin, sizeof bin, "%s/zyrec", P_ROOT);
+	if (access(bin, X_OK) == 0) {
+		cq_text(CQ_ALBUM_KEPT, s, sizeof s, clips);
+		if (confirm_ask(st->a, CQ_ALBUM_KEPT, s) && st->a->running) kept_videos(st);
+	} else {
+		snprintf(s, sizeof s, TN(S_ALBUM_KEPT_ASK, clips), clips);
+		result_message(st->a, T(S_ALBUM_KEPT_HEADING), s);
+	}
 }
 
 void clip_menu_shot(album_state *st, int at, bool played, bool saving)

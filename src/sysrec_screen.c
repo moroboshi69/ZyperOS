@@ -3,6 +3,7 @@
 #include "sysrec_screen.h"
 
 #include "albummend.h"
+#include "clipkeep.h"
 #include "app.h"
 #include "capshare.h"
 #include "i18n.h"
@@ -207,7 +208,10 @@ void sysrec_kept(void)
 	long when;
 
 	/* After the home stood for a while, and never behind a game (src/latework.h) */
-	if (late_work_may()) albmend_go(P_CARD);
+	if (late_work_may()) {
+		albmend_go(P_CARD);
+		clipkeep_go();
+	}
 	if (albmend_full(rel, sizeof rel)) mk_note_long(TOAST_WARNING, T(S_ALBUM_MEND_FULL), T(S_ALBUM_MEND_WAIT), NULL);
 	if (!albmend_next(&seen, rel, sizeof rel)) return;
 	/* Of more at once the first is said, and the home counts them all */

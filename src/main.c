@@ -294,6 +294,7 @@
 #include "about_screen.h"
 #include "album_read.h"
 #include "albummend.h"
+#include "clipkeep.h"
 #include "usbdrive_screen.h"
 #include "xfer_screen.h"
 #include "rmtree.h"
@@ -12614,6 +12615,7 @@ done:
 	/* A cut recording being made whole waits for the next start: a port has
 	 * the handheld to itself, and Flash Drive the card */
 	albmend_stop();
+	clipkeep_stop();
 	album_count_stop();
 	/* The downloads' requests with the launcher: the next run starts from
 	 * what is missing */

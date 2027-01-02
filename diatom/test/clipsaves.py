@@ -9,8 +9,8 @@ it is opened or initialized hears it once for as long as it is open. So each
 kind of save is tried with each of those, in one Diatom as on a handheld:
 
   - the game, its clip, the game again: the clip is played, played on from
-    past a save, asked for a state, gone back to and left; nothing of the
-    game's changes, and the game after it goes on with its own;
+    past a save, asked for a state, gone back to and left; that state is all
+    that is new, and the game after it goes on with its own;
   - the clip first, left while it is played on from, then the game: what the
     game saves then is in its folder;
   - the power gone in the clip and in the part played on, then the game.
@@ -45,6 +45,9 @@ def sums(folder):
         for d in dirs: out[os.path.relpath(f"{at}/{d}", folder) + "/"] = when(f"{at}/{d}")
         for f in files: out[os.path.relpath(f"{at}/{f}", folder)] = (hashlib.sha256(open(f"{at}/{f}", "rb").read()).hexdigest()[:12], when(f"{at}/{f}"))
     return out
+def rest(folder):
+    """All of it but the two states that the clip's Save asks for, and the folder's own time"""
+    return {k: v for k, v in sums(folder).items() if k != "./" and not k.startswith(("game.2.", "game.quick."))}
 def changed(a, b): return sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
 
 class Handheld:
@@ -149,21 +152,21 @@ for kind, its in KEPT.items():
         name = f"{kind}-{asks}"
         d = Handheld(name, STUBCORE_KEEPS=kind, STUBCORE_ASKS=asks, STUBCORE_SAVE_WRITE="850:99")
         d.game()
-        was = sums(d.card)
+        was = rest(d.card)
         check(f"a {kind}, its folder asked for at {asks}: the game leaves its own", count(f"{d.card}/{its}") == 1 and "game.auto.state" in was, sorted(was))
         said = d.clip()
         check("  its clip is played, and played on from", "clip_refused" not in said and "EXIT" in said, (said[-300:], d.text()[-600:]))
-        check("  and nothing in the game's folder is another", sums(d.card) == was, changed(sums(d.card), was))
-        check("  a state asked for there is refused, and said so", said.count("code=save_failed") == 2, said[-400:])
+        check("  a state its Save asks for there is written, and said", said.count("SAVED\t") == 2 and "save_failed" not in said, said[-400:])
+        check("  and nothing else in the game's folder is another", rest(d.card) == was, changed(rest(d.card), was))
         check("  and the clip is there again after it", d.text().count("clip: shown from") == 2, d.text()[-600:])
         d.game()
         check("  the game goes on with its own after it", count(f"{d.card}/{its}") == 2, (count(f"{d.card}/{its}"), count(f"{d.apart}/{its}")))
         d.end()
         # A handheld just started: the clip is the first the core is opened for
         d = Handheld(name, STUBCORE_KEEPS=kind, STUBCORE_ASKS=asks)
-        was = sums(d.card)
+        was = rest(d.card)
         d.clip(back=False)
-        check("  the clip first: the same", sums(d.card) == was, changed(sums(d.card), was))
+        check("  the clip first: the same", rest(d.card) == was, changed(rest(d.card), was))
         d.game()
         check("  and the game after it saves in its own folder", count(f"{d.card}/{its}") == 3, (count(f"{d.card}/{its}"), count(f"{d.apart}/{its}")))
         was = sums(d.card)

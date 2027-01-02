@@ -54,6 +54,7 @@ typedef enum {
 	CQ_ALBUM_SWAP,           /* a button another of Album's shortcuts has */
 	CQ_ALBUM_FOREVER,        /* Delete Forever, on a picture in Album's Recently Deleted */
 	CQ_ALBUM_FOREVER_STAYS,  /* the same, for one the player's Immich server has, it said so just now */
+	CQ_ALBUM_KEPT,           /* clips that an update's emulator does not play, and the one of before does */
 	CQ_ALBUM_FULL,           /* Delete on a card with no room for Recently Deleted: off it at once */
 	CQ_ALBUM_FULL_STAYS,
 	CQ_IMMICH_DISCONNECT,    /* Immich's Disconnect */

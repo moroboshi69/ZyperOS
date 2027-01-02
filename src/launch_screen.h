@@ -47,8 +47,10 @@ void launch(app *a);
  * launcher's own end, which it has dealt with. */
 typedef enum { CLIP_END_BACK, CLIP_END_PREV, CLIP_END_NEXT, CLIP_END_NOT, CLIP_END_AWAY } clip_end;
 /* With `picture`, `path` is a screenshot with its game's state, and it is a
- * practice run from there (diatom.h, RUN moment=) instead. */
-clip_end launch_clip(app *a, int own, const game_entry *g, const char *path, bool picture, const char *name, const char *file, int nav,
+ * practice run from there (diatom.h, RUN moment=) instead. With `each`, "3/12",
+ * it is not shown but made a video of, the third of twelve: CLIP_END_NEXT when
+ * there is one, CLIP_END_BACK when the player ended them all. */
+clip_end launch_clip(app *a, int own, const game_entry *g, const char *path, bool picture, const char *each, const char *name, const char *file, int nav,
                      void (*menu)(app *a, void *ctx), void *ctx, char *msg, size_t n);
 /* A port's Graphics (src/portgfx.h): the word it starts with, "opengl" or
  * "vulkan", for the port `file` of the shelf `s` in `root`/`folder`; ""
