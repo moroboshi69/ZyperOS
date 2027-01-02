@@ -52,7 +52,7 @@ static page_note note_fit(const menu_row *note, int w)
 	const char *text[] = { note->label, note->value };
 	page_note n = {0};
 	for (int i = 0; i < 2; i++)
-		if (text[i] && *text[i]) n.count[i] = ui_balance_lines(ui_font(UI_F_META), text[i], w, 3, n.lines[i]);
+		if (text[i] && *text[i]) n.count[i] = ui_sentence_lines(ui_font(UI_F_META), text[i], w, 3, n.lines[i]);
 	n.gap = n.count[0] && n.count[1] ? DS_GRID : 0;
 	n.height = (n.count[0] + n.count[1]) * DS_LINE_META + n.gap;
 	return n;
@@ -76,7 +76,7 @@ static void rooms(SDL_Renderer *r, const ds_page_frame *f, const menu_row *rows,
 	const ds_theme *th = theme();
 	page_note under = note_fit(note, f->body.w);
 	const int h = ui_font_line(UI_F_MENU) + ui_font_line(UI_F_META) + 2 * DS_GRID;
-	int top = f->body_y, end = f->foot_y - HOT_FOOT - under.height, available = end - DS_RELATED - top;
+	int top = f->body_y, end = f->foot_y - HOT_FOOT + DS_GRID - under.height, available = end - 2 * DS_GRID - top;
 	int gap = DS_LIST_ROW_GAP;
 	if (n < 1 || sel < 0 || sel >= n) return;
 	/* As many rows as fit, and the one under the cursor among them */
@@ -104,7 +104,7 @@ static void rooms(SDL_Renderer *r, const ds_page_frame *f, const menu_row *rows,
 		const SDL_Color ink = i == sel ? ui_col(th->on_accent, 255) : UI_TEXT;
 		ds_sysart_draw(r, home_art_key(game->label), row.x + inset, cy, art, 255);
 		title_line(r, UI_F_MENU, host->label, x, cy - DS_LINE_META / 2, width, false, 0, ink);
-		title_line(r, UI_F_META, game->value, x, cy + DS_LINE_MENU / 2, width, i == sel, now - focus.at,
+		title_line(r, UI_F_META, game->value, x, cy + DS_LINE_MENU / 2 - DS_GRID / 2, width, i == sel, now - focus.at,
 		           i == sel ? ink : UI_TEXT_DIM);
 	}
 	note_draw(r, note, &under, end);

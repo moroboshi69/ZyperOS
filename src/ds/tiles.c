@@ -109,7 +109,7 @@ static void tile_note_set(TTF_Font *f, const char *text, int maxw, tile_note *o)
 	int k;
 
 	if (tile_note_keys(f, text, maxw, o)) return;
-	o->n = ui_balance_lines(f, text, maxw, 2, o->l);
+	o->n = ui_sentence_lines(f, text, maxw, 2, o->l);
 	o->fits = o->n > 0;
 	for (p = text; *p; p++) want += *p != ' ';
 	for (k = 0; k < o->n; k++) {
@@ -208,7 +208,7 @@ static void choice_list_panel(SDL_Renderer *r, const ds_pass *pass, const char *
 	for (i = 0; i < n; i++) {
 		const int hold = marks && (marks[i] & DS_LIST_SWITCH) ? DS_LIST_SWITCH_ROOM : 0;
 
-		nsub[i] = focus ? 0 : ui_balance_lines(fs, rows[i].value, inner - text_x - 24 - hold, 2, sub[i]);
+		nsub[i] = focus || !rows[i].value ? 0 : ui_balance_lines(fs, rows[i].value, inner - text_x - 24 - hold, 2, sub[i]);
 		if (nsub[i] < 0) nsub[i] = 0;
 		rh[i] = CHOICE_PAD_Y + lm + nsub[i] * ls + CHOICE_PAD_Y;
 		if (focus) rh[i] = DS_QUICK_ART;
@@ -252,12 +252,13 @@ static void choice_list_panel(SDL_Renderer *r, const ds_pass *pass, const char *
 		else
 			ui_glyph_draw(r, marks ? (ui_glyph)marks[i] : UI_GLYPH_COUNT, t.x + 24 + 48, t.y + t.h / 2,
 			              CHOICE_MARK, ink);
-		ui_text(r, fn, label, t.x + text_x, ui_line_y(fn == fm ? UI_F_MENU : UI_F_META, ty), -1,
+		ui_text(r, fn, label, t.x + text_x,
+		        nsub[i] ? ui_line_y(fn == fm ? UI_F_MENU : UI_F_META, ty) : ui_cap_y(fn, t.y + t.h / 2), -1,
 		        on ? ink : disabled ? UI_TEXT_DIM : UI_TEXT);
 		ui_fit_drawn(label);
 		for (k = 0; k < nsub[i]; k++)
 			ui_text(r, fs, sub[i][k], t.x + text_x, ui_line_y(UI_F_META, ty + lm + k * ls), -1, dim);
-		if (!focus) ui_fit_drawn(rows[i].value);
+		if (nsub[i]) ui_fit_drawn(rows[i].value);
 		y += rh[i] + gap;
 	}
 	y += space - gap;
@@ -312,6 +313,9 @@ static void tiles_panel(SDL_Renderer *r, const ds_pass *pass, ds_tiles_style kin
 	}
 	if (n < 1) return;
 	if (kind == DS_TILES_LIST) {
+		/* An empty one: no row has a line of its own, and the rows keep
+		 * the height of the plain list under the one they share */
+		if (what && !*what) what = NULL;
 		choice_list_panel(r, pass, heading, tiles, marks, art, n, sel, legend, sub, what, hints_on, pose);
 		return;
 	}

@@ -373,6 +373,42 @@ int lb_balance(const char *text, int maxw, int cap, lb_width_fn width,
 	return lb_greedy(&t, cap, lines);
 }
 
+/* Where the second sentence of two begins in `text`, 0 for one or for three.
+ * `end`: the first one's end. */
+static size_t second_sentence(const char *text, size_t *end)
+{
+	static const char *const marks[] = { ".", "!", "?", "。", "！", "？" };
+	size_t at = 0;
+
+	for (size_t i = 0; text[i]; i++)
+		for (size_t m = 0; m < sizeof marks / sizeof *marks; m++) {
+			const size_t n = strlen(marks[m]);
+			size_t next = i + n;
+
+			if (strncmp(text + i, marks[m], n) || (n == 1 && text[next] && text[next] != ' ')) continue;
+			while (text[next] == ' ') next++;
+			if (!text[next]) return at;
+			if (at) return 0;
+			*end = i + n;
+			at = next;
+		}
+	return at;
+}
+
+int lb_sentences(const char *text, int maxw, int cap, lb_width_fn width,
+                 void *ctx, char lines[][LB_LINE])
+{
+	size_t end = 0;
+	const size_t second = text && cap > 1 && width(ctx, text) > maxw ? second_sentence(text, &end) : 0;
+
+	if (second && end < LB_LINE && strlen(text + second) < LB_LINE) {
+		snprintf(lines[0], LB_LINE, "%.*s", (int)end, text);
+		snprintf(lines[1], LB_LINE, "%s", text + second);
+		if (width(ctx, lines[0]) <= maxw && width(ctx, lines[1]) <= maxw) return 2;
+	}
+	return lb_balance(text, maxw, cap, width, ctx, lines);
+}
+
 int lb_fill(const char *text, int maxw, int cap, lb_width_fn width,
             void *ctx, char lines[][LB_LINE])
 {

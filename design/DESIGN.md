@@ -642,8 +642,8 @@ its own says why beside it.
 | **tile-mark** | 72 | a tile's mark |
 | **tile-mark-sub** | 64 | a tile's mark over a name and a smaller line |
 | **tile-pixel** | 100 | a tile's pixel art is no taller than this without its outline, in whole panel pixels a cell (src/ds/pixelmark.h) |
-| **tile-pixel-mid** | 82 | ...its middle from the tile's top |
-| **tile-pixel-name** | 144 | ...and the top of the name under it, on one line |
+| **tile-pixel-mid** | 91 | ...its middle from the tile's top |
+| **tile-pixel-name** | 160 | ...and the top of the name under it, on one line |
 | **list-mark** | 64 | a list row's mark |
 | **list-row-gap** | 12 | between a list's rows |
 | **list-pad-y** | 14 | a list row's words from its top and foot |

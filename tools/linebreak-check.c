@@ -205,6 +205,39 @@ static void one_line(void)
 	ck(n == 2, "\"Cave Story\" a unit narrower than itself is two lines");
 }
 
+static void sentences(void)
+{
+	static const struct { const char *text, *first, *second; } two[] = {
+		{ "A temporary match. Your game is saved and closes first.", "A temporary match.", "Your game is saved and closes first." },
+		{ "Ready? Go on with version 1.2 of it.", "Ready?", "Go on with version 1.2 of it." },
+		{ "临时对战。你的游戏会先保存并关闭。", "临时对战。", "你的游戏会先保存并关闭。" },
+	};
+	char lines[LB_MAX_LINES][LB_LINE], plain[LB_MAX_LINES][LB_LINE];
+
+	printf("two sentences have a line each\n");
+	for (size_t i = 0; i < sizeof two / sizeof *two; i++) {
+		const int all = width(NULL, two[i].text), box = width(NULL, two[i].second);
+
+		ck(lb_sentences(two[i].text, all, 2, width, NULL, lines) == 1 && !strcmp(lines[0], two[i].text), "one line holds both");
+		ck(lb_sentences(two[i].text, all - 1, 2, width, NULL, lines) == 2 && !strcmp(lines[0], two[i].first) &&
+		   !strcmp(lines[1], two[i].second), "two lines: the break is between them");
+		ck(lb_sentences(two[i].text, box, 2, width, NULL, lines) == 2 && !strcmp(lines[1], two[i].second), "in a box as wide as the longer one");
+		int n = lb_sentences(two[i].text, box - 1, 3, width, NULL, lines);
+		ck(n == lb_balance(two[i].text, box - 1, 3, width, NULL, plain) && !strcmp(lines[0], plain[0]),
+		   "one that fits no line is balanced as any text");
+	}
+	/* One sentence and three are no two */
+	static const char *const others[] = { "Connect the two ZyperOS handhelds with a USB cable.", "One. Two of them. And a third one here." };
+	for (size_t i = 0; i < sizeof others / sizeof *others; i++) {
+		const int box = width(NULL, others[i]) - 1;
+		const int n = lb_sentences(others[i], box, 2, width, NULL, lines);
+
+		ck(n == 2 && n == lb_balance(others[i], box, 2, width, NULL, plain) && !strcmp(lines[0], plain[0]) && !strcmp(lines[1], plain[1]),
+		   "one sentence, and three, are balanced");
+	}
+	ck(!lb_sentences("", 100, 2, width, NULL, lines) && !lb_sentences(NULL, 100, 2, width, NULL, lines), "no words, no line");
+}
+
 static void balanced(void)
 {
 	const char *name = "The Legend of Zelda: Ocarina of Time";
@@ -814,6 +847,7 @@ int main(void)
 {
 	chinese();
 	one_line();
+	sentences();
 	balanced();
 	capped();
 	cut_word();
