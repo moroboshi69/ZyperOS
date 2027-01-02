@@ -403,11 +403,9 @@ static int slot_strip(app *a, SDL_Texture *bg, int saving)
 
 			if (port) port_saves_slot(slot, NULL, 0, pth, sizeof pth);
 			else slot_preview_path(a, o, g, slot, pth, sizeof pth);
-			SDL_Surface *sf = pic_there(pth, sizeof pth) ? IMG_Load(pth) : NULL;
-			if (sf) {
-				sv.thumb[i] = SDL_CreateTextureFromSurface(a->r, sf);
-				SDL_FreeSurface(sf);
-			}
+			/* Convert 24-bit BMPs to ARGB8888 via load_image so opengles2 does not render RGB888 black */
+			if (pic_there(pth, sizeof pth))
+				sv.thumb[i] = load_image(a->r, pth, NULL, NULL, NULL);
 		}
 		/* Loading starts on the newest thing there is to load, which is
 		 * almost always Auto. Saving is decided after the loop, below,
@@ -2077,14 +2075,11 @@ static void qs_draw(void *app_, int k, int x, int y, int w, int h)
 	if (k < 0 || k >= GM_SLOTS) return;
 	if (!g_qs_tried[k] && qs_game(a, &o, &g)) {
 		char pth[LIB_PATH * 2];
-		SDL_Surface *sf;
 
 		g_qs_tried[k] = true;
 		slot_preview_path(a, o, g, k + 1, pth, sizeof pth);
-		if (pic_there(pth, sizeof pth) && (sf = IMG_Load(pth))) {
-			g_qs_tex[k] = SDL_CreateTextureFromSurface(a->r, sf);
-			SDL_FreeSurface(sf);
-		}
+		if (pic_there(pth, sizeof pth))
+			g_qs_tex[k] = load_image(a->r, pth, NULL, NULL, NULL);
 	}
 	in = ds_preview_screen_begin(a->r, &screen);
 	if (g_qs_tex[k]) {
@@ -2817,13 +2812,11 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	if ((sel == GM_SCREENS || sel == GM_SWAP || sel == GM_STYLUS) &&
 	    (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
 		if (gm_screens(a, (gm_row)sel, key == IN_LEFT ? -1 : 1)) {
-			const char *pv = plat_resident_last_preview();
-			SDL_Surface *sf = pv && *pv ? IMG_Load(pv) : NULL;
+			SDL_Texture *t = load_paused(a->r);
 
-			if (sf) {
+			if (t) {
 				if (c->bg) SDL_DestroyTexture(c->bg);
-				c->bg = SDL_CreateTextureFromSurface(a->r, sf);
-				SDL_FreeSurface(sf);
+				c->bg = t;
 			}
 		}
 		return MENU_STAY;
@@ -3190,7 +3183,6 @@ static void gm_seat_say(void)
 void game_menu(app *a)
 {
 	gm_ctx c = { 0 };
-	const char *pv = plat_resident_last_preview();
 	bool suggest = !g_port_menu && !g_menu_unasked && multiplayer_hint_focus();
 
 	/* The menu opening over the paused game: MENU was pressed in it - unless
@@ -3199,14 +3191,7 @@ void game_menu(app *a)
 	g_menu_unasked = false;
 	c.a = a;
 	g_seat_was = (int)zn_seat_now();
-	if (pv && *pv) {
-		SDL_Surface *sf = IMG_Load(pv);
-
-		if (sf) {
-			c.bg = SDL_CreateTextureFromSurface(a->r, sf);
-			SDL_FreeSurface(sf);
-		}
-	}
+	c.bg = load_paused(a->r);
 	gm_preview_frame(c.bg);
 	/* The shape this game's picture has, kept for its system: the shelf's
 	 * Display list draws its games with it */
@@ -3328,7 +3313,6 @@ static void gm_resume(app *a, SDL_Texture *bg)
 		return;
 	}
 	{
-		const char *pv = plat_resident_last_preview();
 		SDL_Texture *own = NULL;
 		int k;
 
@@ -3360,7 +3344,7 @@ static void gm_resume(app *a, SDL_Texture *bg)
 		 * paused frame too: with one of these not seen to land it is the
 		 * game's first frame that says it (src/private.h's
 		 * private_covered). */
-		if (!bg && pv && *pv) bg = own = IMG_LoadTexture(a->r, pv);
+		if (!bg) bg = own = load_paused(a->r);
 		/* A lock asked for as the last of the screens over the game closed
 		 * (mk_lock_now): here, with the game still paused, and it goes on
 		 * once the lock is opened. Turned off under it, it does not. */
@@ -3444,19 +3428,11 @@ void game_power_off(app *a) { (void)gm_power(a, NULL); }
 void game_reset_ask(app *a)
 {
 	gm_ctx c = { 0 };
-	const char *pv = plat_resident_last_preview();
 	char q[512];
 	bool yes;
 
 	c.a = a;
-	if (pv && *pv) {
-		SDL_Surface *sf = IMG_Load(pv);
-
-		if (sf) {
-			c.bg = SDL_CreateTextureFromSurface(a->r, sf);
-			SDL_FreeSurface(sf);
-		}
-	}
+	c.bg = load_paused(a->r);
 	gm_preview_frame(c.bg);
 	c.st.follow_tint = true;
 	c.st.backdrop = gm_backdrop;
@@ -3483,18 +3459,10 @@ void game_reset_ask(app *a)
 void game_link_open(app *a)
 {
 	gm_ctx c = { 0 };
-	const char *pv = plat_resident_last_preview();
 	link_page_end end;
 
 	c.a = a;
-	if (pv && *pv) {
-		SDL_Surface *sf = IMG_Load(pv);
-
-		if (sf) {
-			c.bg = SDL_CreateTextureFromSurface(a->r, sf);
-			SDL_FreeSurface(sf);
-		}
-	}
+	c.bg = load_paused(a->r);
 	gm_preview_frame(c.bg);
 	end = link_page(a, c.bg);
 	gm_preview_frame(NULL);
@@ -3520,18 +3488,10 @@ void game_link_open(app *a)
 void game_link_held(app *a)
 {
 	gm_ctx c = { 0 };
-	const char *pv = plat_resident_last_preview();
 	link_held_end end;
 
 	c.a = a;
-	if (pv && *pv) {
-		SDL_Surface *sf = IMG_Load(pv);
-
-		if (sf) {
-			c.bg = SDL_CreateTextureFromSurface(a->r, sf);
-			SDL_FreeSurface(sf);
-		}
-	}
+	c.bg = load_paused(a->r);
 	gm_preview_frame(c.bg);
 	end = link_held(a, c.bg);
 	gm_preview_frame(NULL);
@@ -3554,18 +3514,10 @@ void game_link_held(app *a)
 void game_link_lost(app *a)
 {
 	gm_ctx c = { 0 };
-	const char *pv = plat_resident_last_preview();
 	link_lost_end end;
 
 	c.a = a;
-	if (pv && *pv) {
-		SDL_Surface *sf = IMG_Load(pv);
-
-		if (sf) {
-			c.bg = SDL_CreateTextureFromSurface(a->r, sf);
-			SDL_FreeSurface(sf);
-		}
-	}
+	c.bg = load_paused(a->r);
 	gm_preview_frame(c.bg);
 	end = link_lost_ask(a, c.bg);
 	gm_preview_frame(NULL);
@@ -3585,11 +3537,10 @@ void game_link_lost(app *a)
 void game_sheet(app *a)
 {
 	gm_ctx c = { 0 };
-	const char *pv = plat_resident_last_preview();
 	bool gone;
 
 	c.a = a;
-	if (pv && *pv) c.bg = IMG_LoadTexture(a->r, pv);
+	c.bg = load_paused(a->r);
 	g_seat_was = (int)zn_seat_now();
 	gm_preview_frame(c.bg);
 	c.st.follow_tint = true;
@@ -3624,8 +3575,7 @@ void game_sheet(app *a)
  * handheld turns off after it. */
 void game_lock(app *a)
 {
-	const char *pv = plat_resident_last_preview();
-	SDL_Texture *frame = pv && *pv ? IMG_LoadTexture(a->r, pv) : NULL;
+	SDL_Texture *frame = load_paused(a->r);
 
 	if (mk_lock_game(a))
 		gm_power(a, NULL);
@@ -3644,8 +3594,7 @@ void game_lock(app *a)
  * game's STOP, as over the lock. */
 void game_lid(app *a)
 {
-	const char *pv = plat_resident_last_preview();
-	SDL_Texture *frame = pv && *pv ? IMG_LoadTexture(a->r, pv) : NULL;
+	SDL_Texture *frame = load_paused(a->r);
 	bool off = false;
 
 	lid_game_held(true);

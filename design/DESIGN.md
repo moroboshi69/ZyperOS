@@ -2852,6 +2852,10 @@ nearest level not earned, where it had one for every level *(2026-11-26, from
 metior: "Supressing redundant RetroAchievements")*; unlocks are as they were.
 MENU > Connections > RetroAchievements > **Progress Pop-ups**, On as it ships,
 turns every progress notice off; unlocks and the list's counts stay.
+**Achievement Pop-ups**, the row above it and On as it ships, turns off an
+unlock's notice, mastery's, and the set's own as a game starts or its set
+arrives, with their sounds; what was earned is kept, listed and sent as ever
+(Board #259). Both Off, a game says nothing of its achievements.
 The achievements list (a game's Achievements row) has the badge at the start
 of every row, greyed and faded until earned, and the count where the points
 are while it moves. *(My picks in the achievements lab,
@@ -10580,7 +10584,7 @@ question (11.3); Covers and Names say why they are not deleted here).
 **ScreenScraper** and **RetroAchievements**, under USB Accessories.
 ScreenScraper's row is the account's page: no page opens from it.
 RetroAchievements' opens one: **Account**, which says and does what the row
-says, and **Progress Pop-ups** (11.7). *(My picks in the accounts
+says, **Achievement Pop-ups** and **Progress Pop-ups** (11.7). *(My picks in the accounts
 lab, 2026-12-08 and 12-09: the row carries the state and the action, at the
 bottom of Connections; a kind that needs an account opens Connections at its
 row; one phrase, `Link your account`, for both services. Until then they

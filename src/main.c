@@ -2032,6 +2032,13 @@ SDL_Texture *load_image(SDL_Renderer *r, const char *path, int *w, int *h,
 	return t;
 }
 
+SDL_Texture *load_paused(SDL_Renderer *r)
+{
+	const char *pv = plat_resident_last_preview();
+
+	return pv && *pv ? load_image(r, pv, NULL, NULL, NULL) : NULL;
+}
+
 
 /* MP4: what the Music folder holds, read at boot and on every rescan.
  *
@@ -4427,7 +4434,7 @@ static void on_game_tick(void)
 
 	/* Rendering is safe here; presenting would not be. Same rule as an
 	 * unlock notice, and the same queue. */
-	notice_queue_art(NQ_SET, 3500, TOASTART_TROPHY, TOAST_PLAIN, msg, chv_game_title());
+	if (chv_unlock_popups()) notice_queue_art(NQ_SET, 3500, TOASTART_TROPHY, TOAST_PLAIN, msg, chv_game_title());
 	g_pending_set[0] = '\0';
 }
 
@@ -4576,6 +4583,9 @@ static void on_cheevo_unlocked(int id)
 	 * button as often as by menu, and an achievement lost to a flat battery is
 	 * one the player has to earn twice. */
 	chv_earned_save();
+
+	/* Achievement Pop-ups Off: it counts, and nothing comes over the game */
+	if (!chv_unlock_popups()) return;
 
 	/* And say so, on screen, now. This process owns no display while a game
 	 * runs, so it renders the line and Diatom composites it.

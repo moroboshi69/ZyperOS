@@ -387,6 +387,9 @@ void shelf_reveal(app *a, int s, const char *file);
 /* The cards' textures and the paths they come from */
 SDL_Texture *load_image(SDL_Renderer *r, const char *path, int *w, int *h,
                         float *cb);
+/* The paused game's picture, the resident's last; NULL with none. Through load_image, as every picture from a file:
+ * ARGB8888 is the one format that every GPU draws, and a texture straight from a 24-bit file is black on some. */
+SDL_Texture *load_paused(SDL_Renderer *r);
 bool tex_stale(SDL_Texture *t);
 void preview_path(app *a, int s, const game_entry *g, char *out, size_t n);
 void card_frame_path(app *a, int s, const game_entry *g, char *out, size_t n);

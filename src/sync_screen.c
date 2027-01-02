@@ -1417,7 +1417,7 @@ bool sync_before_game(app *a, int sys, int cursor)
 				char pic[1600];
 
 				syncd_conflict_picture(folder, &pg.c[i], pic, sizeof pic);
-				if (pg.c[i].state[0] && pic[0]) pg.pic[i] = IMG_LoadTexture(a->r, pic);
+				if (pg.c[i].state[0] && pic[0]) pg.pic[i] = load_image(a->r, pic, NULL, NULL, NULL);
 			}
 			for (i = 0; i < 2; i++)
 				fprintf(stderr, "sync: two saves of %s: %s by %s (%s), %ld s old, %s\n", stem,
