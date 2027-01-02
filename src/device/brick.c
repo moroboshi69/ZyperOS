@@ -2753,7 +2753,10 @@ bool plat_charge_read(ch_reading *r)
 		v = read_int(AXP_BATTERY "/charge_full");
 		r->full_mah = v > 0 ? v / 1000 : -1;
 		r->online = read_int(AXP_USB_ONLINE) == 1;
-		if (file_head(AXP_BATTERY "/status", st, sizeof st) > 0) r->full = !strncmp(st, "Full", 4);
+		if (file_head(AXP_BATTERY "/status", st, sizeof st) > 0) {
+			r->full = !strncmp(st, "Full", 4);
+			r->charging = !strncmp(st, "Charging", 8);
+		}
 		/* Held at the charge limit: the driver says "Not charging" with
 		 * the cable in only then (kernel patch 0047); a system without
 		 * the patch has no limit, and no file to say one is set */

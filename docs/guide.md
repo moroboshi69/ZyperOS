@@ -4280,7 +4280,9 @@ its current, and moves to that average over the first minutes; turning the
 handheld off and on keeps the average, unless it was charged in between. It
 never shows more than a day. On the cable it
 shows the time to full, or to the Charge Limit, from the gauge's current as
-the charging screen does, then On hold at the limit and Charged when full.
+the charging screen does, then On hold at the limit, and Charged once the
+charger is done: the level can be at 100% a while before that, and the
+charging screen then still says Almost full.
 Until there is a time, and where the charger's gauge cannot say, nothing is
 written beside the battery.
 
