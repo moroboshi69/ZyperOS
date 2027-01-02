@@ -2025,7 +2025,7 @@ static zn_own air(const char *tag, const char *name, const char *bssid)
 static void near_list(void)
 {
 	zn_near n = {0};
-	zn_own heard[ZN_NEAR_MAX + 1];
+	zn_own heard[ZN_HEARD_MAX];
 
 	heard[0] = air("GBA", "C 0003", "02:00:00:00:00:01");
 	heard[1] = air("GBA", "C 0003", "02:00:00:00:00:02");     /* two handhelds under one name */
@@ -2058,6 +2058,21 @@ static void near_list(void)
 	}
 	zn_near_heard(&n, heard, ZN_NEAR_MAX + 1);
 	CHECK(n.count == ZN_NEAR_MAX && !strcmp(n.host[7].name, "D 0007"));
+	/* As many networks as a scan gives, each name as long as one can be, and
+	 * those of the list last: not one row is another handheld's */
+	n.selected = 7;
+	for (int i = 0; i < ZN_HEARD_MAX - ZN_NEAR_MAX; i++) {
+		snprintf(heard[i].ssid, sizeof heard[i].ssid, "ZyperOS-GB-Nobody in the list %02d", i);
+		CHECK(strlen(heard[i].ssid) == 32);
+	}
+	for (int i = 0; i < ZN_NEAR_MAX; i++) heard[ZN_HEARD_MAX - 1 - i] = n.host[i].own;
+	zn_near_heard(&n, heard, ZN_HEARD_MAX);
+	CHECK(n.count == ZN_NEAR_MAX && n.selected == 7 && !strcmp(n.host[0].name, "D 0000") && !strcmp(n.host[7].name, "D 0007"));
+	/* One goes, and a row is free for one of the others */
+	heard[ZN_HEARD_MAX - 1] = heard[0];
+	zn_near_heard(&n, heard, ZN_HEARD_MAX);
+	CHECK(n.count == ZN_NEAR_MAX && n.selected == 6 && !strcmp(n.host[6].name, "D 0007") &&
+	      !strcmp(n.host[7].name, "Nobody in the list 00"));
 }
 
 /* Wireless between two handhelds: each one's own network, and the Wi-Fi as it

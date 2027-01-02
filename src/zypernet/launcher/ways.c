@@ -265,12 +265,12 @@ bool zn_path_open(zn_path *p, zn_way way, bool peer, unsigned now)
 
 void zn_path_look(zn_path *p, zn_near *n, unsigned now)
 {
-	zn_own heard[ZN_NEAR_MAX];
+	zn_own heard[ZN_HEARD_MAX];
 
 	if (p->scanning) {
 		const int r = g_calls->scan_poll();
 		if (!r) return;
-		if (r > 0) zn_near_heard(n, heard, g_calls->scan_take(heard, ZN_NEAR_MAX));
+		if (r > 0) zn_near_heard(n, heard, g_calls->scan_take(heard, ZN_HEARD_MAX));
 		p->scanning = false;
 		p->scan_at = now;
 	} else if (!p->heard || now - p->scan_at >= SCAN_MS) {

@@ -29,7 +29,8 @@ bool zn_own_name(const mp_profile *system, const char *name, zn_own *out);
 /* Its system and its handheld's name; NULL for a network that is none */
 const mp_profile *zn_own_read(const char *ssid, char *name, size_t n);
 
-#define ZN_NEAR_MAX 8
+#define ZN_NEAR_MAX  8
+#define ZN_HEARD_MAX 24       /* networks in one scan (wifi.h's WIFI_MAX_NETS) */
 typedef struct {
 	char name[24];              /* the other one's word: for the screen alone */
 	const mp_profile *profile;
@@ -42,7 +43,9 @@ typedef struct {
 
 /* The list follows a scan's networks. One that is still there keeps its row
  * and a new one comes last, so a scan never moves another handheld under the
- * cursor; the cursor goes with its handheld. */
+ * cursor; the cursor goes with its handheld. Past ZN_NEAR_MAX the new ones
+ * wait for a row: `heard` has up to ZN_HEARD_MAX, so that more networks than
+ * rows take none away that is still there. */
 void zn_near_heard(zn_near *n, const zn_own *heard, int count);
 bool zn_near_same(const zn_host *a, const zn_host *b);
 

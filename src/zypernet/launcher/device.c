@@ -378,6 +378,8 @@ static bool scan_start(void)
 
 static int scan_poll(void) { return desk_air() ? 1 : ownnet_scan_poll(); }
 
+_Static_assert(ZN_HEARD_MAX == WIFI_MAX_NETS, "every network of a scan");
+
 static int scan_take(zn_own *out, int max)
 {
 	wifi_net nets[WIFI_MAX_NETS];

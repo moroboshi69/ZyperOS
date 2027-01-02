@@ -116,7 +116,8 @@ static int ways(bool phone)
 static void choices(app *a, SDL_Texture *bg, bool connection, bool host, bool phone, const char *line, int sel, float k)
 {
 	static const int roles[] = { DS_PIXELMARK_SEND, DS_PIXELMARK_RECEIVE };
-	menu_row rows[6];
+	enum { WAYS_MAX = 3, NOTES_MAX = 3 };   /* `line`, the way's own and the keys */
+	menu_row rows[WAYS_MAX + NOTES_MAX];
 	over(a, bg, k);
 	if (connection) {
 		const int marks[] = { QUICKART_MARK + quickart_at("wifi-3"), QUICKART_MARK + quickart_at("cable"),
@@ -310,7 +311,7 @@ static const char *session_kind(const mp_solo *g, const mp_session *s)
 static void status(app *a, SDL_Texture *bg, const mp_session *s, const mp_way *w, float k)
 {
 	const bool hot = w->hot, radio = by_radio(s);
-	menu_row rows[MP_FIRST + 8] = {0};
+	menu_row rows[MP_FIRST + 2 * ZN_NEAR_MAX] = {0};     /* two for each handheld of the list (multiplayer_panel.h) */
 	const char *heading = T(S_MULTIPLAYER_ROW), *sub = NULL, *one = NULL, *two = NULL;
 	const char *art = s->internet ? "globe" : "wifi-3";
 	const char *code = NULL, *game = NULL, *tag = s->profile ? s->profile->tag : NULL;
@@ -337,7 +338,7 @@ static void status(app *a, SDL_Texture *bg, const mp_session *s, const mp_way *w
 		sub = T(S_LINK_PICK);
 		one = match_kind(&w->solo, w->near->host[w->near->selected].profile);
 		look = MP_PAGE_ROOMS | MP_PAGE_WAIT;
-		for (unsigned i = 0; i < w->near->count; i++) {
+		for (unsigned i = 0; i < w->near->count && i < ZN_NEAR_MAX; i++) {
 			const zn_host *h = &w->near->host[i];
 			const int owner = sys_at_tag(a, h->profile->tag);
 			rows[used++] = (menu_row){ h->name, NULL, true };
@@ -1492,13 +1493,13 @@ void multiplayer_shot(app *a, const char *kind)
 	if (!strcmp(way, "guest")) { choices(a, NULL, true, false, false, match_kind(&mine, NULL), 0, 1); return; }
 	if (!strcmp(kind, "webway")) { choices(a, NULL, true, true, true, NULL, 0, 1); return; }
 	zn_near near = {0};
-	if (!strcmp(way, "rooms") || !strcmp(kind, "full")) {
+	if (!strcmp(way, "rooms") || !strcmp(kind, "full") || !strcmp(kind, "crowd")) {
 		static const struct { const char *tag, *tail; } hosts[] = { { "NDS", "0C11" }, { "GBA", "7F2A" }, { "SFC", "B3E4" }, { "GB", "91D0" } };
-		near.count = !strcmp(kind, "full") ? 4 : mine.link ? 1 : 3;
-		near.selected = near.count == 4 ? 3 : 0;
+		near.count = !strcmp(kind, "crowd") ? ZN_NEAR_MAX : !strcmp(kind, "full") ? 4 : mine.link ? 1 : 3;
+		near.selected = near.count >= 4 ? near.count - 1 : 0;
 		for (unsigned i = 0; i < near.count; i++) {
-			near.host[i].profile = mp_system(mine.link ? "GB" : hosts[i].tag);
-			link_name(model, hosts[i].tail, near.host[i].name, sizeof near.host[i].name);
+			near.host[i].profile = mp_system(mine.link ? "GB" : hosts[i % 4].tag);
+			link_name(model, hosts[i % 4].tail, near.host[i].name, sizeof near.host[i].name);
 		}
 	}
 	if (!strcmp(kind, "lobby")) s.stage = MP_LOBBY;

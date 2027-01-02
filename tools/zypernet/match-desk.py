@@ -35,10 +35,13 @@ from types import SimpleNamespace
 
 helpers = runpy.run_path(str(Path(__file__).with_name('hint-desk.py')))
 root, request = helpers['root'], helpers['request']
+png_pixels = runpy.run_path(str(root / 'tools/loadstate-check.py'))['png_pixels']
 pictures = Path(sys.argv[1]).resolve() if sys.argv[1:] and __name__ == '__main__' else None
 LOST = '(message)|Link lost'
 SHELVES = ('systems', 'games')
 HOME = '192.168.7.7'        # on a Wi-Fi network that no match may use: nothing binds it here
+ACCENT = (0xbe, 0xf2, 0x3c)     # design/mock/tokens.js
+NEAR_MAX = 8                # src/zypernet/launcher/near.h
 ROM = b'NES\x1a' + bytes(16380)
 
 
@@ -247,6 +250,51 @@ def networks(h):
     return sorted(p.name for p in h.air.iterdir())
 
 
+def chosen(h):
+    """The row in the accent colour once it has glided there: its top and its height"""
+    was, row = None, accent(h)
+    while row != was:
+        was, row = row, accent(h)
+    return row
+
+
+def accent(h):
+    picture = h.home / 'list.png'
+    h.cmd(f'shot {picture}')
+    h.wait(picture.exists, 'its picture')
+    wide, _, lines = png_pixels(picture)
+    picture.unlink()
+    rows = [y for y, line in enumerate(lines) if line[wide * 7 // 8] == ACCENT]
+    assert rows and rows == list(range(rows[0], rows[0] + len(rows))), (h.name, 'no whole row under the cursor', rows)
+    return rows[0], len(rows)
+
+
+def crowd(guest, line):
+    """More handhelds wait than the list takes, each with the longest name: the
+    row under the cursor is always on the page, whole, and a press past the last
+    one is the first"""
+    more = [guest.air / f'ZyperOS-GBC-R36H Pro Max {i:04X}' for i in range(NEAR_MAX + 1)]
+    for p in more:
+        p.touch()
+    row = lambda: guest.state()['cursor']
+    guest.wait(lambda: row() == NEAR_MAX - 1 or guest.tap('up'), 'the last of a full list')
+    guest.tap('down')
+    guest.wait(lambda: row() == 0, 'the first one')
+    first = top, height = chosen(guest)
+    for i in range(1, NEAR_MAX):
+        guest.tap('down')
+        guest.wait(lambda: row() == i, f'row {i + 1} of {NEAR_MAX}')
+        was, (top, tall) = top, chosen(guest)
+        assert tall == height and top >= was, (guest.name, 'row', i, 'at', top, tall, 'after', was, height)
+    assert top > first[0], (guest.name, 'the cursor stayed on one row', top)
+    guest.shot('crowd')
+    guest.tap('down')
+    guest.wait(lambda: row() == 0, 'the first one again')
+    for p in more:
+        p.unlink()
+    guest.wait(lambda: line().startswith(NES_MATCH), 'the host')
+
+
 def meet(host, guest, over):
     """The guest picks the host by its name, and that is the last press on either side"""
     def own():
@@ -287,6 +335,7 @@ def meet(host, guest, over):
     guest.tap('up')
     guest.wait(lambda: line().startswith(NES_MATCH), 'the host')
     guest.shot('list')
+    crowd(guest, line)
     guest.tap('a')
     for h in (host, guest):
         h.wait(lambda: h.state()['game'], 'the match')

@@ -45,7 +45,7 @@ bool zn_near_same(const zn_host *a, const zn_host *b)
 /* `now`: every one that is there */
 static void follow(zn_near *n, const zn_host *now, unsigned count)
 {
-	bool listed[ZN_NEAR_MAX] = {0};
+	bool listed[ZN_HEARD_MAX] = {0};
 	unsigned kept = 0, cursor = n->selected;
 
 	for (unsigned i = 0; i < n->count; i++) {
@@ -66,10 +66,10 @@ static void follow(zn_near *n, const zn_host *now, unsigned count)
 
 void zn_near_heard(zn_near *n, const zn_own *heard, int count)
 {
-	zn_host now[ZN_NEAR_MAX];
+	zn_host now[ZN_HEARD_MAX];
 	unsigned k = 0;
 
-	for (int i = 0; i < count && k < ZN_NEAR_MAX; i++) {
+	for (int i = 0; i < count && k < ZN_HEARD_MAX; i++) {
 		zn_host h = { .own = heard[i] };
 		bool twice = false;
 		if (!(h.profile = zn_own_read(heard[i].ssid, h.name, sizeof h.name))) continue;
