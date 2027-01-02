@@ -636,7 +636,17 @@ void desk_video_quit(void)
 	g_win = NULL;
 }
 
-/* The panel as a PNG: what the window shows, at the panel's own pixels */
+/* A PNG, or what a name's .bmp asks for: every pixel as it is, for a check
+ * that reads a few of them from many pictures. A PNG is undone byte by byte
+ * in Python, half a second to three each (tools/zypernet/match-desk.py) */
+static bool save_picture(SDL_Surface *s, const char *path)
+{
+	size_t n = strlen(path);
+
+	return n > 4 && !strcmp(path + n - 4, ".bmp") ? SDL_SaveBMP(s, path) == 0 : IMG_SavePNG(s, path) == 0;
+}
+
+/* The panel as a picture: what the window shows, at the panel's own pixels */
 static bool save_panel(const char *path)
 {
 	if (g_game_up) {
@@ -644,7 +654,7 @@ static bool save_panel(const char *path)
 		SDL_Surface *f = SDL_CreateRGBSurfaceWithFormatFrom(g_fb + 1, (int)g_fb->w, (int)g_fb->h, 32,
 		                                                    (int)g_fb->w * 4, SDL_PIXELFORMAT_ARGB8888);
 		SDL_Surface *o = f ? SDL_ConvertSurfaceFormat(f, SDL_PIXELFORMAT_RGB24, 0) : NULL;
-		bool ok = o && IMG_SavePNG(o, path) == 0;
+		bool ok = o && save_picture(o, path);
 
 		SDL_FreeSurface(o);
 		SDL_FreeSurface(f);
@@ -663,7 +673,7 @@ static bool save_panel(const char *path)
 	if (SDL_RenderReadPixels(g_ren, NULL, SDL_PIXELFORMAT_RGBA32, s->pixels, s->pitch) == 0) {
 		/* The screen keeps no alpha of its own: opaque */
 		for (int i = 0; i < g_pw * g_ph; i++) ((Uint8 *)s->pixels)[i * 4 + 3] = 255;
-		ok = IMG_SavePNG(s, path) == 0;
+		ok = save_picture(s, path);
 	}
 	SDL_SetRenderTarget(g_ren, was);
 	SDL_FreeSurface(s);

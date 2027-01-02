@@ -1183,7 +1183,7 @@ for _v in ("sign-in", "off", "needs-wifi", "clash", "battery", "hot", "connectin
 for _k in ("page", "page-receive", "to-looking", "to-looking-net", "to-looking-cable", "to-looking-cable-only",
            "to-looking-cable-ssh", "receive-ssh", "receive-own-ssh",
            "to-list", "to-list-cable", "to-list-items", "to-joining", "asking", "said-no", "no-answer",
-           "busy-there", "join-failed", "receive", "receive-net", "receive-own", "receive-starting",
+           "busy-there", "join-failed", "bad-code", "wifi-back", "receive", "receive-net", "receive-own", "receive-starting",
            "receive-cable", "receive-cable-wait", "own-failed", "offer", "offer-cable", "offer-card",
            "offer-card-more", "offer-more", "offer-one", "offer-refused", "offer-files", "offer-files-roms",
            "offer-files-several", "offer-files-card", "offer-port", "offer-port-game", "offer-ports", "offer-port-long",
@@ -1206,6 +1206,8 @@ for _v in ("sending", "receiving", "waiting", "needs-wifi"):
     EXTRA.setdefault("share-row-" + _v, ("demo", "PS1", ["--share", "value-" + _v, "--menu", "Share Games"]))
 # ...and a game's details on the row over Delete Game, Send to a Handheld
 EXTRA.setdefault("share-details", ("demo", "PS1", ["--screen", "games", "--info", "--info-delete"]))
+# ...and the number pad for the code of the other handheld's own network
+EXTRA.setdefault("keypad-link", ("demo", "PS1", ["--keypad", "4", "48", "--kb-link"]))
 # A second card (DESIGN.md "A second card", 2026-12-10): its question with
 # one game and with its games at the card's top; its pop-ups; a game of it
 # grey while it is out (A's word, the List's grey row) and its details' Card
@@ -2816,7 +2818,7 @@ SHOT_SETTINGS["hud-pick-corner-bottom-right"] = {"hud": "1"}
 # friend's browser joining and leaving, "A friend can play" as
 # a game for two starts; and the line before Auto Off
 for _kind in ("alone", "saved", "loaded", "save_failed", "srm_failed", "load_failed", "slot_empty", "no_states", "dslang",
-              "corestate", "savechanged", "bios", "bios_from", "battsave", "battblind", "stick_on", "stick_off", "seat_joined", "seat_left",
+              "corestate", "savechanged", "mastered", "bios", "bios_from", "battsave", "battblind", "stick_on", "stick_off", "seat_joined", "seat_left",
               "seat_stopped", "seat_turns", "seat_off", "seat_turns_off", "seat_usb_off",
               "seat_waiting", "seat_hint", "multiplayer_radio", "shot", "shader", "display", "cheats", "cheats_one"):
     EXTRA.setdefault("popup-" + _kind, ("demo", "PS1", ["--popup", _kind]))
@@ -2909,7 +2911,7 @@ for _kind in ("hub hub-n64 hub-n64phone hub-n64pad hub-gb hub-gba hub-gbpad hub-
               "host join wifi usb guest webway "
               "webcable scan manual pinless iphone full crowd long-crowd invite "
               "lobby webready websend fresh restart-phone restart-pad closes own joining "
-              "waiting cable rooms joined transfer ready held looking lost closed content no-own no-wifi version older gb-host gb-join long-waiting long-rooms long-joining long-joined long-linked-held "
+              "waiting cable rooms joined transfer ready held looking lost link-lost closed content no-own no-wifi no-network version older gb-host gb-join long-waiting long-rooms long-joining long-joined long-linked-held "
               "gb-wifi gb-usb gb-again-wifi gb-guest gb-rooms gb-joined gb-ready linked-held linked-lost linked-lost-copy "
               "playing-turns playing-pad playing-nopad n64-playing n64-returns "
               "core sync no-usb busy unavailable server internet-pair").split() + \
@@ -3790,6 +3792,11 @@ class Stop:
 # block's foot and left at y 720 leaves the whole added height plain under it,
 # and fails. An edge with nothing near it on the 4:3 canvas (a band a quarter
 # of its height or more: a page that ends high) has nothing to keep there.
+# A panel in the middle can be shorter on the taller canvas, which is wider
+# too: a line that took two rows takes one (the question of a lost link,
+# 2027-01-02). So a piece with as much plain over it as under it is in its
+# place, whatever its height. Over it means in the middle columns: the top
+# bar's clock and battery stand at the sides.
 ROOM_ROW = 8         # units a row of the measure
 ROOM_SLACK = 16      # units an edge may move past half the added height
 ROOM_NEAR = 192      # a band this tall on the 4:3 canvas: nothing near that edge
@@ -3802,7 +3809,7 @@ ROOM_STEP = 6        # levels of gray a plain band's next row may differ by
 # viewer's foot band
 ROOM_WHOLE = {"album-viewer-bars-off", "album-sheet-page"}
 ROOM_WHOLE_FOOT = "album-viewer-bars-off"
-ROOM_SEEN = {}       # (handheld, shot): (top band, bottom band, the canvas's height), every run's
+ROOM_SEEN = {}       # (handheld, shot): room_edges' four, every run's
 
 
 def room_pairs():
@@ -3811,9 +3818,10 @@ def room_pairs():
 
 
 def room_edges(png):
-    """(top band, bottom band, height) of a shot, in canvas units: the plain
-    rows (each 8 units, 32 samples across within 3 levels of gray) from each
-    edge, each within ROOM_STEP of the row before it. A ground the screen
+    """(top band, bottom band, height, the top band of the middle columns
+    alone) of a shot, in canvas units: the plain rows (each 8 units, 32
+    samples across within 3 levels of gray) from each edge, each within
+    ROOM_STEP of the row before it. A ground the screen
     did not draw changes slowly if at all (a blur, a gradient); a step is the
     edge of something drawn, such as a picture's flat ground in the
     screenshot viewer, which is not room left plain. None without Pillow."""
@@ -3826,17 +3834,18 @@ def room_edges(png):
     n = h // ROOM_ROW
     raw = im.resize((32, n), Image.BOX).tobytes()
     rows = [raw[r * 32:(r + 1) * 32] for r in range(n)]
-    plain = [max(row) - min(row) <= 3 for row in rows]
-    mean = [sum(row) / 32 for row in rows]
 
-    def band(order):
+    def band(rows, order):
+        plain = [max(row) - min(row) <= 3 for row in rows]
+        mean = [sum(row) / len(row) for row in rows]
         k = 0
         for i, r in enumerate(order):
             if not plain[r] or (i and abs(mean[r] - mean[order[i - 1]]) > ROOM_STEP):
                 break
             k += 1
         return k
-    return band(range(n)) * ROOM_ROW, band(range(n - 1, -1, -1)) * ROOM_ROW, h
+    return band(rows, range(n)) * ROOM_ROW, band(rows, range(n - 1, -1, -1)) * ROOM_ROW, h, \
+        band([row[10:22] for row in rows], range(n)) * ROOM_ROW
 
 
 def room_check(runs):
@@ -3846,10 +3855,10 @@ def room_check(runs):
     for tall, short in room_pairs():
         if (tall, "en") not in runs or (short, "en") not in runs:
             continue
-        for (d, name), (t, b, h) in sorted(ROOM_SEEN.items()):
+        for (d, name), (t, b, h, over) in sorted(ROOM_SEEN.items()):
             if d != tall or (short, name) not in ROOM_SEEN:
                 continue
-            t0, b0, h0 = ROOM_SEEN[(short, name)]
+            t0, b0, h0, _ = ROOM_SEEN[(short, name)]
             most = (h - h0) // 2 + ROOM_SLACK
             if h <= h0:
                 continue
@@ -3860,6 +3869,8 @@ def room_check(runs):
                         "en/%s: the picture is not in the middle of the %d-unit canvas: %d units plain over it, %d under it"
                         % (name, h, t, foot))
                 continue
+            if over and abs(over - b) <= ROOM_SLACK:
+                continue        # a piece in the middle
             for edge, here, there in (("top", t, t0), ("foot", b, b0)):
                 if there < ROOM_NEAR and here - there > most:
                     bad.setdefault(tall, []).append(

@@ -4062,6 +4062,13 @@ bool share_shot(app *a, const char *k)
 		to_draw(a, &tv, 1.0f, false);
 		return true;
 	}
+	if (!strcmp(k, "wifi-back")) {
+		/* wifi_back_shown's one frame */
+		lp_view v = { .big = T(S_LINK_STOPPING), .dots = true };
+
+		lp_draw(a, T(S_SHARE_RECEIVE), &v, 1.0f, false);
+		return true;
+	}
 	if (!strcmp(k, "to-joining") || !strncmp(k, "asking", 6) || !strcmp(k, "finishing") || !strcmp(k, "stopping")) {
 		lp_view v = { 0 };
 
@@ -4190,6 +4197,7 @@ bool share_shot(app *a, const char *k)
 			{ "busy-items", S_SHARE_SEND_TO, S_SHARE_BUSY_SHARE_ITEMS },
 			{ "own-failed", S_SHARE_RECEIVE, S_SHARE_OWN_FAILED },
 			{ "join-failed", S_SHARE_SEND_TO, S_SHARE_JOIN_FAILED },
+			{ "bad-code", S_SHARE_SEND_TO, S_LINK_FAIL_CODE },
 			{ "said-no", S_SHARE_SEND_TO, S_SHARE_SAID_NOT_NOW },
 			{ "no-answer", S_SHARE_SEND_TO, S_SHARE_NO_ANSWER },
 			{ "busy-there", S_SHARE_SEND_TO, S_SHARE_BUSY_THERE },

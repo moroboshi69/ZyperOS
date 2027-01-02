@@ -27,6 +27,8 @@ import subprocess
 import sys
 import time
 
+import scratch
+
 CONF, SOCK = Path('/run/wifi/wpa_supplicant.conf'), Path('/var/run/wpa_supplicant/wlan0')
 HOME = '''ctrl_interface=/var/run/wpa_supplicant
 update_config=1
@@ -315,6 +317,7 @@ if __name__ == '__main__':
         sys.exit(supplicant() if what == 'wpa_supplicant' else cli(rest) if what == 'wpa_cli' else
                  access_point() if what == 'hostapd' else time.sleep(600))
     if sys.argv[1] == '--inside':
+        scratch.programs()      # those it starts end with it
         set_up(sys.argv[3] if len(sys.argv) > 3 else None)
         main()
     own = next((u for u in (['unshare', '--user', '--map-root-user', '--mount', '--net'], ['sudo', '-n', 'unshare', '--mount', '--net'])

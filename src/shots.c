@@ -3389,6 +3389,14 @@ static void shot_compose_once(app *a)
 			else snprintf(head, sizeof head, "%s", T(S_POPUP_BIOS_HEAD));
 			shot_notice_head = head;
 			snprintf(pbody, sizeof pbody, "%s", T(S_POPUP_BIOS_BODY));
+		} else if (!strcmp(shot_popup, "mastered")) {
+			/* A set's last achievement, with the points of the whole set */
+			static char head[64];
+
+			snprintf(head, sizeof head, T(S_CHEEVOS_MASTERED), 400);
+			shot_notice_head = head;
+			shot_notice_kind = NQ_UNLOCK;
+			snprintf(pbody, sizeof pbody, "%s", "Hagane: The Final Conflict");
 		} else if (!strcmp(shot_popup, "battblind")) {
 			/* The battery's level can't be read, over a game (batt_blind_notice) */
 			shot_notice_head = T(S_BATTBLIND_HEAD);
