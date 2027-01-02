@@ -29,6 +29,7 @@ typedef struct {
 	struct { ui_glyph mark; int n; } of[DS_BOTTOM_MARKS];
 	int nof;
 	SDL_Texture *pic;         /* a picture before the word, whole in a box of 4:3 (`pics`) */
+	ui_glyph pic_mark;        /* in that box while there is no picture; UI_GLYPH_COUNT or 0 for nothing */
 } ds_bottom_row;
 
 typedef struct {
@@ -65,6 +66,8 @@ ds_bottom_lay ds_bottom_menu_layout(int nlines, int nrows, int w, int h);
 /* ...of `m` as it is, and its first row in sight */
 ds_bottom_lay ds_bottom_menu_place(const ds_bottom_menu *m, int w, int h);
 int ds_bottom_menu_top(const ds_bottom_menu *m);
+/* Where row `k`'s picture is, at rest: the box of 4:3 it is whole in */
+SDL_Rect ds_bottom_menu_pic(const ds_bottom_menu *m, int w, int h, int k);
 
 /* The scrim over the page, and the menu on it at `now` (anim_now) */
 void ds_bottom_menu_draw(SDL_Renderer *r, const ds_bottom_menu *m, unsigned now);

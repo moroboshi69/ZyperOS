@@ -145,14 +145,15 @@ check("Play from Here goes on past its end", max(p.ran) > frames + 150, max(p.ra
 check("and none of that is the game's", own("a") == MINE and p.battery == [NOW], p.battery)
 
 # MENU there is a menu of its own, and the clip again when that is asked for.
-# A state asked for there is not written: nothing of a practice run is kept
+# The state its Save asks for is written, and is all of the run that is kept
 kept = f"{TMP}/a/game.3.state"
 twice = lambda p, ran, out: p.heard.count(b"PAUSED\tfor=played") == 2
 p = menu(b"SETCLIP\tdo=here\n", (says(b"PAUSED\tfor=played"), f"SAVE\tpath={kept}\tpreview={kept[:-6]}.bmp\nRESUME\n".encode()),
          (twice, b"SETCLIP\tdo=back\nRESUME\n"), (says(b"CLIP\tgo=back"), b""), (says(b"EXIT"), b""),
          script="100:x;104:;300:menu;304:;500:menu;504:;620:b;624:;")
 check("MENU in it asks for its own menu", p.said.count("PAUSED\tfor=played") == 2, p.said[-400:])
-check("no state is written there, and that is said", f"ERROR\tcode=save_failed\tmsg={kept}" in p.said and "SAVED\t" not in p.said and not glob.glob(f"{TMP}/a/game.3.*"), p.said[-400:])
+check("its Save writes the slot", "SAVED\tpath=" in p.said and os.path.getsize(kept) > 0, p.said[-400:])
+for f in glob.glob(f"{TMP}/a/game.3.*"): os.unlink(f)
 check("the clip is back, and B leaves it", "CLIP\tgo=back" in p.said, p.said[-300:])
 check("the resume point and the save are the game's still", own("a") == MINE)
 

@@ -7,6 +7,9 @@
  * tape (rewind.h, rw_pack), packed. Its name ends in .clip, as a program
  * that opens a .png and writes it again would drop both.
  *
+ * A screenshot can have zyMt too, and zySt: the state the game was in, a state
+ * file as a save's is (save.c), so that the game can be played from it.
+ *
  * Pure: files and memory, for Diatom, the launcher and test/clipfile_test.c. */
 #ifndef DIATOM_CLIPFILE_H
 #define DIATOM_CLIPFILE_H
@@ -29,6 +32,9 @@ bool clip_said(const char *meta, const char *key, char *out, size_t cap);
 bool clip_say(char *meta, size_t cap, const char *key, const char *value);
 /* Its tape, malloc'd, and what it says; NULL for a file that is not whole */
 uint8_t *clip_tape(const char *path, char *meta, size_t cap, size_t *n);
+/* A screenshot's state, a state file's bytes, malloc'd, and what it says; NULL
+ * for a picture that has none, or is not whole */
+uint8_t *clip_state(const char *path, char *meta, size_t cap, size_t *n);
 /* The whole file with `meta` in place of what it said, malloc'd: for a
  * caller that writes it in one step */
 uint8_t *clip_resaid(const char *path, const char *meta, size_t *n);

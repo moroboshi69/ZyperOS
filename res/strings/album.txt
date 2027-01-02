@@ -1048,7 +1048,7 @@ ru = Экспорт в видео
 
 [album.clip_no_game]
 note = A clip that cannot be played: its game is not on the card.
-en = The game of this clip is not on this card.
+en = This clip's game is not on this card. Copy the game to this card to play the clip.
 zh-Hans = 这张卡上没有这个片段的游戏。
 es = El juego de este clip no está en esta tarjeta.
 pt-BR = O jogo deste clipe não está neste cartão.
@@ -1062,7 +1062,7 @@ ru = Игры этого клипа нет на этой карте.
 
 [album.clip_version]
 note = A clip that cannot be played: the emulator that made it is a different version than the one here.
-en = This clip was made with another version of the emulator. It cannot be played.
+en = This clip needs a different version of the emulator than the one on this card, so it cannot be played.
 zh-Hans = 这个片段是用另一版本的模拟器录制的，无法播放。
 es = Este clip se hizo con otra versión del emulador. No se puede reproducir.
 pt-BR = Este clipe foi feito com outra versão do emulador. Não dá para reproduzir.
@@ -1090,7 +1090,7 @@ ru = Этот эмулятор не воспроизводит клипы.
 
 [album.clip_broken]
 note = A clip that cannot be played: its file is damaged or cut short.
-en = This clip is damaged. It cannot be played.
+en = This clip is damaged and cannot be played.
 zh-Hans = 这个片段已损坏，无法播放。
 es = Este clip está dañado. No se puede reproducir.
 pt-BR = Este clipe está danificado. Não dá para reproduzir.
@@ -1629,6 +1629,26 @@ en = Play from This Picture
 [album.play_left]
 note = A row under album.play, in a screenshot's Details: the game starts where the player last left it. Title Case in English.
 en = Play from Where You Left Off
+
+[album.play_start]
+note = In place of album.play_left for a game that has no place it was left at: the game starts at its beginning. Title Case in English.
+en = Play from the Start
+
+[album.picture_back]
+note = The menu while a game is played from a screenshot (album.play_picture): the game is left and the screenshot is shown again. Title Case in English.
+en = Back to Picture
+
+[album.picture_version]
+note = A screenshot that its game cannot be played from: the emulator that made it is a different version than the one on the card.
+en = This picture needs a different version of the emulator than the one on this card, so the game cannot start from it.
+
+[album.picture_broken]
+note = A screenshot that its game cannot be played from: what its file has of the game is damaged or cut short.
+en = The game data in this picture is damaged, so the game cannot start from it.
+
+[album.played_no_save]
+note = Save in the menu of a game that is played from a clip or a screenshot, where the game itself now uses another emulator than the clip or the screenshot was made with. Under the heading Save.
+en = This game uses a different emulator now, which cannot open a save made here.
 
 [album.to_phone]
 note = A row of Details: shows a code that a phone opens the picture or the video with. Title Case in English.

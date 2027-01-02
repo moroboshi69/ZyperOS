@@ -711,6 +711,10 @@ typedef struct {
 	 * game's path under the card's folder of games; absent, X in a rewind
 	 * saves none */
 	char clipof[1024];
+	/* RUN moment=PATH: a screenshot with its state in it, for a practice run
+	 * from there: as with clip=, saves= is a folder that is nobody's, and what
+	 * is not to be played is said with ERROR code=clip_refused why= */
+	char moment[1024];
 	/* RUN clip=PATH: this is no game to play but a clip of one to show, for as
 	 * long as the player looks at it; clipnav=1: there is one before it,
 	 * =2: one after it, =3: both; clipenc=: what makes a video of it;
@@ -977,6 +981,13 @@ bool diatom_state_save(diatom_core *c, const char *path);
  * file from before is there as it was. False for a core that keeps no state. */
 bool diatom_state_failed(void);
 bool diatom_state_load(diatom_core *c, const char *path);
+/* A state for a screenshot (clipfile.h): taken on the frame thread, NULL for a
+ * core that has none or one past `most` bytes; made a state file's bytes on any
+ * thread, `b` taken over; and given back to the core, `b` freed, `name` for the
+ * log */
+uint8_t *diatom_state_take(diatom_core *c, size_t most, size_t *n);
+uint8_t *diatom_state_sealed(uint8_t *b, size_t *n);
+bool diatom_state_give(diatom_core *c, const char *name, uint8_t *b, size_t n);
 
 /* A state saved or loaded while the game runs (SAVE and LOAD outside the
  * menu: the hotkeys' quick slot): the core's half here, on the frame thread,

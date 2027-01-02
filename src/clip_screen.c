@@ -86,6 +86,10 @@ typedef struct {
 	bool saving;               /* Save Options is up */
 	double speed;
 	bool video;                /* this handheld makes videos */
+	bool picture;              /* it is a screenshot, and there is only the practice run's menu */
+	int shelf;                 /* the game, and whether a save from here is one it can load */
+	const game_entry *g;
+	bool saves;
 	unsigned at;
 } clip_menu;
 
@@ -119,14 +123,14 @@ static void clip_menu_draw(clip_menu *m, unsigned now)
 	ds_bottom_menu_draw(m->a->r, &b, now);
 }
 
-/* The menu while its game is played on from it */
-enum { PLAYED_GO, PLAYED_BACK, PLAYED_ROWS };
+/* The menu of a practice run, from a clip or from a picture */
+enum { PLAYED_GO, PLAYED_SAVE, PLAYED_BACK, PLAYED_ROWS };
 
-static const char *played_word(int row)
+static const char *played_word(const clip_menu *m, int row)
 {
-	static const str_id word[PLAYED_ROWS] = { S_GAMEMENU_CONTINUE, S_ALBUM_CLIP_BACK };
+	static const str_id word[PLAYED_ROWS] = { S_GAMEMENU_CONTINUE, S_GAMEMENU_SAVE, S_ALBUM_CLIP_BACK };
 
-	return T(word[row]);
+	return T(m->picture && row == PLAYED_BACK ? S_ALBUM_PICTURE_BACK : word[row]);
 }
 
 static void played_draw(clip_menu *m, unsigned now)
@@ -134,7 +138,7 @@ static void played_draw(clip_menu *m, unsigned now)
 	ds_bottom_row row[PLAYED_ROWS];
 	const ds_bottom_menu b = { .title = m->name, .line = { m->facts }, .nlines = 1, .row = row, .nrows = PLAYED_ROWS, .sel = m->sel, .at = m->at };
 
-	for (int k = 0; k < PLAYED_ROWS; k++) row[k] = (ds_bottom_row){ .word = played_word(k) };
+	for (int k = 0; k < PLAYED_ROWS; k++) row[k] = (ds_bottom_row){ .word = played_word(m, k), .dead = k == PLAYED_SAVE && !m->saves };
 	ds_bottom_menu_draw(m->a->r, &b, now);
 }
 
@@ -196,8 +200,9 @@ static void rename_clip(clip_menu *m)
 
 static void renamed(void *ctx) { rename_clip(ctx); }
 
-/* The game played on from the clip paused by MENU (PAUSED for=played). It is a
- * practice run: there is no Save, and nothing of it is kept. */
+/* The game played on from a clip or a picture paused by MENU (PAUSED
+ * for=played). It is a practice run: what is kept of it is what Save puts in a
+ * slot, on the game's own Save screen. */
 static void played_over(clip_menu *m)
 {
 	app *a = m->a;
@@ -230,7 +235,9 @@ static void played_over(clip_menu *m)
 		} else if (in->pressed[IN_ACCEPT]) {
 			uisound_play(DS_SOUND_ACCEPT);
 			back = m->sel == PLAYED_BACK;
-			on = false;
+			if (m->sel != PLAYED_SAVE) on = false;
+			else if (!m->saves) result_message(a, T(S_GAMEMENU_SAVE), T(S_ALBUM_PLAYED_NO_SAVE));
+			else if (game_slot_save(a, m->bg, m->shelf, m->g)) on = false;
 		} else if (in->pressed[IN_BACK] || in->pressed[IN_MENU]) {
 			uisound_play(DS_SOUND_BACK);
 			on = false;
@@ -240,7 +247,7 @@ static void played_over(clip_menu *m)
 		paused_backdrop(a, m->bg, 0);
 		played_draw(m, anim_now());
 #ifdef ZYPEROS_DESK
-		desk_note_focus("Played", m->sel, played_word(m->sel));
+		desk_note_focus("Played", m->sel, played_word(m, m->sel));
 #endif
 		panel_leave_draw(a, 0);
 		plat_draw_osd(a->r);
@@ -252,7 +259,8 @@ static void played_over(clip_menu *m)
 	} else if (want_quit || !a->running) {
 		plat_resident_line("STOP");
 	} else {
-		if (back) plat_resident_line("SETCLIP\tdo=back");
+		/* A picture is Album's to show */
+		if (back) plat_resident_line(m->picture ? "STOP" : "SETCLIP\tdo=back");
 		game_go_on(a, m->bg);
 	}
 	if (m->bg) SDL_DestroyTexture(m->bg);
@@ -567,7 +575,10 @@ int clip_open(album_state *st, int at)
 			end = CLIP_END_NOT;
 		} else {
 			music_sleep_for(stand);
-			end = launch_clip(a, shelf, &sys_games(&a->view[shelf])->items[game], m.path, m.name, file,
+			m.shelf = shelf;
+			m.g = &sys_games(&a->view[shelf])->items[game];
+			m.saves = !strcmp(file, a->sys.systems[shelf].core);
+			end = launch_clip(a, shelf, m.g, m.path, false, m.name, file,
 			                  (prev >= 0 ? 1 : 0) | (next >= 0 ? 2 : 0), menu_over, &m, why, sizeof why);
 			music_sleep_for(NULL);
 		}
@@ -591,10 +602,62 @@ int clip_open(album_state *st, int at)
 	return at;
 }
 
+bool clip_moment(const alb_item *it)
+{
+	char path[1536], meta[CLIP_META_MOST];
+
+	if (it->kind != ALB_SHOT || it->lost) return false;
+	album_path(it, path, sizeof path);
+	return clip_meta(path, meta, sizeof meta);
+}
+
+bool clip_moment_shape(const alb_item *it, double *aspect)
+{
+	char path[1536], meta[CLIP_META_MOST], v[24];
+
+	album_path(it, path, sizeof path);
+	if (!clip_meta(path, meta, sizeof meta) || !clip_said(meta, "aspect", v, sizeof v)) return false;
+	*aspect = strtod(v, NULL);
+	return true;
+}
+
+bool clip_play_picture(album_state *st, int at, int shelf, int game)
+{
+	app *a = st->a;
+	const alb_item one = *album_at(st, at);
+	clip_menu m = { .a = a, .st = st, .it = &one, .picture = true, .shelf = shelf, .g = &sys_games(&a->view[shelf])->items[game] };
+	char meta[CLIP_META_MOST], file[64], why[320] = "";
+	clip_end end = CLIP_END_NOT;
+
+	album_path(&one, m.path, sizeof m.path);
+	album_words(st, &one, m.name, sizeof m.name, m.facts, sizeof m.facts);
+	g_saved.open = true;
+	g_saved.n = 0;
+	/* As a game's start: File Transfer and Share Games' games first */
+	if (!xs_before_game(a) || !share_before_game(a)) {
+		end = CLIP_END_BACK;
+	} else if (!clip_meta(m.path, meta, sizeof meta) || !clip_said(meta, "file", file, sizeof file) || strchr(file, '/')) {
+		snprintf(why, sizeof why, "%s", T(S_ALBUM_PICTURE_BROKEN));
+	} else {
+		m.saves = !strcmp(file, a->sys.systems[shelf].core);
+		end = launch_clip(a, shelf, m.g, m.path, true, m.name, file, 0, menu_over, &m, why, sizeof why);
+	}
+	album_vhs_at(ALBUM_VHS_PAGE);
+	redraw_now();
+	if (end == CLIP_END_NOT) {
+		uisound_play(DS_SOUND_DENY);
+		result_message(a, m.name, why);
+	}
+	g_saved.open = false;
+	if (end == CLIP_END_AWAY) return false;
+	for (int i = 0; i < g_saved.n; i++) album_new_in(st, g_saved.rel[i]);
+	return true;
+}
+
 void clip_menu_shot(album_state *st, int at, bool played, bool saving)
 {
 	const alb_item *it = album_at(st, at);
-	clip_menu m = { .a = st->a, .st = st, .it = it, .video = true, .speed = 1.0, .saving = saving };
+	clip_menu m = { .a = st->a, .st = st, .it = it, .video = true, .speed = 1.0, .saving = saving, .saves = true, .picture = it->kind == ALB_SHOT };
 
 	album_words(st, it, m.name, sizeof m.name, m.facts, sizeof m.facts);
 	if (played) played_draw(&m, anim_now());

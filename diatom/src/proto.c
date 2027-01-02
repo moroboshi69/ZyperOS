@@ -408,6 +408,8 @@ static void parse_line(char *line, diatom_msg *out)
 			snprintf(out->shots, sizeof out->shots, "%s", v);
 		else if (!strcmp(field, "clipof"))
 			snprintf(out->clipof, sizeof out->clipof, "%s", v);
+		else if (!strcmp(field, "moment"))
+			snprintf(out->moment, sizeof out->moment, "%s", v);
 		else if (!strcmp(field, "clip"))
 			snprintf(out->clip, sizeof out->clip, "%s", v);
 		else if (!strcmp(field, "clipenc"))

@@ -2003,6 +2003,34 @@ bool diatom_state_load(diatom_core *c, const char *path)
 	return ok;
 }
 
+uint8_t *diatom_state_take(diatom_core *c, size_t most, size_t *n)
+{
+	size_t core_n;
+
+	if (ps_active(c) || !c->serialize_size || !c->serialize_size() || c->serialize_size() > most) return NULL;
+	return state_build(c, n, &core_n);
+}
+
+uint8_t *diatom_state_sealed(uint8_t *b, size_t *n)
+{
+	state_cost t = { 0 };
+
+	return state_pack(b, n, &t);
+}
+
+bool diatom_state_give(diatom_core *c, const char *name, uint8_t *b, size_t n)
+{
+	state_cost t = { 0 };
+	sf_state st;
+	bool ok;
+
+	memset(&st, 0, sizeof st);
+	ok = c->unserialize && !ps_active(c) && state_apply(c, name, sf_unpack(b, n, &st), &st, NULL, &t);
+	sf_state_free(&st);
+	free(b);
+	return ok;
+}
+
 /* ---- states while the game runs ------------------------------------------
  *
  * A quick save or load (SELECT+R1, SELECT+L1) happens while the game runs,

@@ -106,6 +106,35 @@ int main(int argc, char **argv)
 		ck(!clip_meta(path, got, sizeof got) && !clip_tape(path, got, sizeof got, &back_n), "a screenshot is no clip");
 		free(plain);
 	}
+	/* A screenshot with its state: the same rules */
+	{
+		const png_more more[2] = {
+			{ "zyMt", (const uint8_t *)meta, (uint32_t)strlen(meta), 1 }, { "zySt", tape, 5000, 0 }
+		};
+		size_t sn = 0;
+		uint8_t *shot = pic_png_more(px, W, H, W * 2, 2, more, 2, &sn);
+
+		put(path, shot, sn);
+		back = clip_state(path, got, sizeof got, &back_n);
+		ck(back && back_n == 5000 && !memcmp(back, tape, 5000) && !strcmp(got, meta), "a screenshot's state comes out as it went in");
+		free(back);
+		ck(!clip_tape(path, got, sizeof got, &back_n), "and it is no clip");
+		for (bad = 0, i = 0; i < 400; i++) {
+			const size_t at = (size_t)rand() % sn;
+			const uint8_t was = shot[at];
+
+			if (i & 1) shot[at] ^= (uint8_t)(1 + rand() % 255);
+			put(path, shot, i & 1 ? sn : at);
+			back = clip_state(path, got, sizeof got, &back_n);
+			bad += back && (back_n != 5000 || memcmp(back, tape, 5000));
+			free(back);
+			shot[at] = was;
+		}
+		ck(!bad, "cut short or spoilt, no other state comes out of it");
+		put(path, file, n);
+		ck(!clip_state(path, got, sizeof got, &back_n), "a clip has no such state");
+		free(shot);
+	}
 	put(path, file, n);
 	free(tape);
 	free(packed);

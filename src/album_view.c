@@ -15,12 +15,15 @@
 #include "ds/focus.h"
 #include "ds/layout.h"
 #include "ds/mark.h"
+#include "dmodefit.h"
+#include "albumhelp.h"
 #include "hometoast.h"
 #include "home.h"
 #include "i18n.h"
 #include "immichd.h"
 #include "footline.h"
 #include "levels.h"
+#include "mpage.h"
 #include "panel.h"
 #include "private.h"
 #include "shotname.h"
@@ -31,6 +34,7 @@
 #include "vidstill.h"
 #include "zyperdraw.h"
 
+#include <SDL_image.h>
 #include <sys/stat.h>
 
 #include <math.h>
@@ -72,6 +76,7 @@ typedef struct {
 	/* The picture's game, found once a picture (album_game_of) */
 	int game_for, shelf, game;
 	bool has_game;
+	bool moment;                  /* and it can be played from the picture (clip_moment) */
 	int rows[8], nrows;
 	bool dead[8];
 	bool helping;                 /* Help is over it */
@@ -244,6 +249,7 @@ static void rows_for(viewer *v)
 
 	if (v->game_for != v->i) {
 		v->has_game = !st->list_del && album_game_of(st, it, &v->shelf, &v->game);
+		v->moment = v->has_game && !st->list_imm && clip_moment(it);
 		v->game_for = v->i;
 	}
 	v->nrows = 0;
@@ -571,6 +577,128 @@ static bool settle(viewer *v)
 	return true;
 }
 
+/* ---- Play Game, of a screenshot the game can be played from ----------------- */
+
+enum { WHICH_PICTURE, WHICH_LEFT, WHICH_ROWS };
+typedef struct { viewer *v; ds_bottom_row row[WHICH_ROWS]; key_hint key[3]; } which_menu;
+
+static void which_rows(bottom_run *b)
+{
+	which_menu *w = b->ctx;
+
+	b->m.nkeys = album_menu_keys(w->key, HELP_ALBUM, &w->row[b->m.sel]);
+}
+
+static bool which_help(bottom_run *b, app *a, int *out)
+{
+	const char *word = b->m.row[b->m.sel].word;
+
+	if (!help_has(HELP_ALBUM, word)) return false;
+	uisound_play(DS_SOUND_ACCEPT);
+	*out = help_run(a, HELP_ALBUM, word, view_base, b->under_ctx);
+	return true;
+}
+
+static void which_make(which_menu *w, bottom_run *b, viewer *v, SDL_Texture **left)
+{
+	app *a = v->st->a;
+	const game_entry *g = &sys_games(&a->view[v->shelf])->items[v->game];
+	SDL_FRect at;
+	const album_tex *x = picture(v, &at);
+	char p[LIB_PATH * 2];
+	struct stat is;
+	bool was;
+
+	state_path(a, v->shelf, g, p, sizeof p);
+	was = stat(p, &is) == 0 && is.st_size > 0;
+	slot_preview_path(a, v->shelf, g, SLOT_AUTO, p, sizeof p);
+	*left = was && pic_there(p, sizeof p) ? IMG_LoadTexture(a->r, p) : NULL;
+	*w = (which_menu){ .v = v };
+	w->row[WHICH_PICTURE] = (ds_bottom_row){ .word = T(S_ALBUM_PLAY_PICTURE), .pic = x ? x->t : NULL };
+	w->row[WHICH_LEFT] = (ds_bottom_row){ .word = T(was ? S_ALBUM_PLAY_LEFT : S_ALBUM_PLAY_START), .pic = *left, .pic_mark = UI_GLYPH_PAD };
+	*b = (bottom_run){ .under = view_base, .under_ctx = v, .live = true, .rows = which_rows, .y = which_help, .ctx = w };
+	b->m = (ds_bottom_menu){ .title = T(S_ALBUM_PLAY), .row = w->row, .nrows = WHICH_ROWS, .pics = true, .key = w->key };
+}
+
+/* The picture grows from `from` to where the game will have it, and stands
+ * there: the game's first picture is this one. Over before the game is sent
+ * for, as Diatom and this process never draw at once (launch_screen.c). */
+static void grow_into(viewer *v, SDL_Rect from)
+{
+	album_state *st = v->st;
+	app *a = st->a;
+	SDL_Renderer *r = a->r;
+	const unsigned began = anim_now();
+	const float k = ds_focus_k();
+	SDL_FRect at, to = { 0 };
+	double aspect = 0;
+
+	for (bool there = false; !there && a->running && !want_quit;) {
+		const album_tex *x;
+		float t = part(began ? began : 1, anim_now(), DS_MS_MOVE);
+
+		there = t >= 1;
+		/* The page's tape ends with the page: the game has its own look */
+		if (there) album_vhs_at(ALBUM_VHS_PLAYS);
+		view_draw(v);
+		if (!(x = picture(v, &at))) return;
+		if (to.w <= 0) {
+			dmode_rect d;
+
+			(void)clip_moment_shape(album_at(st, v->i), &aspect);
+			d = dmode_fit(DMODES[a->view[v->shelf].dmode].name, x->w, x->h, aspect, (int)lroundf((float)ZYPEROS_SCREEN_W * k),
+			              (int)lroundf((float)ZYPEROS_SCREEN_H * k));
+			to = (SDL_FRect){ (float)d.x / k, (float)d.y / k, (float)d.w / k, (float)d.h / k };
+			/* Whole in the box it was shown in */
+			if (x->w * from.h > x->h * from.w) at = (SDL_FRect){ 0, 0, (float)from.w, (float)from.w * (float)x->h / (float)x->w };
+			else at = (SDL_FRect){ 0, 0, (float)from.h * (float)x->w / (float)x->h, (float)from.h };
+			from = (SDL_Rect){ from.x + (from.w - (int)at.w) / 2, from.y + (from.h - (int)at.h) / 2, (int)at.w, (int)at.h };
+		}
+		SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+		SDL_SetRenderDrawColor(r, 0, 0, 0, (Uint8)lroundf(255 * t));
+		SDL_RenderFillRect(r, NULL);
+		at = (SDL_FRect){ (float)from.x + (to.x - (float)from.x) * t, (float)from.y + (to.y - (float)from.y) * t,
+		                  (float)from.w + (to.w - (float)from.w) * t, (float)from.h + (to.h - (float)from.h) * t };
+		SDL_RenderCopyF(r, x->t, NULL, &at);
+		if (!there) plat_draw_osd(r);
+		plat_present();
+		ui_frame_rest(8);
+	}
+}
+
+/* True when the game is to be played as from its shelf; the picture's own
+ * practice run is over when this is back */
+static bool play_which(viewer *v)
+{
+	app *a = v->st->a;
+	which_menu w;
+	bottom_run b;
+	SDL_Texture *left = NULL;
+	int k;
+
+	/* Its Details are under it, and there again after */
+	v->sheet = false;
+	which_make(&w, &b, v, &left);
+	k = bottom_menu_run(a, &b, false);
+	if (left) SDL_DestroyTexture(left);
+	if (k == WHICH_LEFT) return true;
+	if (k == WHICH_PICTURE) {
+		const int at = v->i;
+
+		grow_into(v, ds_bottom_menu_pic(&b.m, ZYPEROS_SCREEN_W, ZYPEROS_SCREEN_H, WHICH_PICTURE));
+		(void)clip_play_picture(v->st, at, v->shelf, v->game);
+		/* What was saved in it is in the list, before this one or after */
+		v->i = v->st->cur;
+		v->words_for = v->game_for = -1;
+		v->st->view_for = -1;
+		redraw_now();
+	} else if (a->running) {
+		v->sheet = true;
+		v->sheet_at = 0;
+	}
+	return false;
+}
+
 /* A row of the sheet, or START's on the picture. 1: done and still here;
  * 0: nothing is left to show; ALBUM_VIEW_PLAY: the game starts. */
 static int act(viewer *v, int row)
@@ -586,6 +714,7 @@ static int act(viewer *v, int row)
 	case ROW_PLAY:
 		if (!v->has_game || v->shelf >= a->sys.count) { uisound_play(DS_SOUND_DENY); return 1; }
 		uisound_play(DS_SOUND_ACCEPT);
+		if (v->moment && !play_which(v)) return 1;
 		st->play_shelf = v->shelf;
 		st->play_game = v->game;
 		return ALBUM_VIEW_PLAY;
@@ -942,6 +1071,9 @@ void album_view_shot(album_state *st, const char *name)
 		if (strstr(name, "clip"))
 			for (int i = 0; i < st->nlist; i++)
 				if (album_at(st, i)->kind == ALB_CLIP) { at = i; break; }
+		if (!strcmp(name, "viewer-play"))
+			for (int i = 0; i < st->nlist; i++)
+				if (album_at(st, i)->kind == ALB_SHOT) { at = i; break; }
 		/* A screenshot of a system turned off the home */
 		if (!strcmp(name, "sheet-off"))
 			for (int i = 0; i < st->nlist; i++) {
@@ -982,5 +1114,10 @@ void album_view_shot(album_state *st, const char *name)
 	/* Its menu, over the frame it is paused at: its own picture stands in */
 	if (!strncmp(name, "viewer-clip-menu", 16) || !strcmp(name, "viewer-clip-played"))
 		clip_menu_shot(st, v.i, !strcmp(name, "viewer-clip-played"), !strcmp(name, "viewer-clip-menu-save"));
+	/* Play Game's two ways, of a screenshot with its game's state */
+	if (!strcmp(name, "viewer-play")) {
+		rows_for(&v);
+		if (v.has_game) (void)play_which(&v);
+	}
 	if (!strncmp(name, "viewer-clip-said-", 17)) clip_said_shot(st, v.i, atoi(name + 17));
 }

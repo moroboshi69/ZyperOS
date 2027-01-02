@@ -213,6 +213,7 @@ typedef struct diatom_session {
 	const char   *tapewords;
 	/* RUN clipof=; and clip=, clipenc=, clipfoot=, clipnav=, a clip to show (diatom.h) */
 	const char   *clipof, *clip, *clipenc, *clipfoot;
+	const char   *moment;        /* RUN moment= (diatom.h), or NULL */
 	int           clipnav, clipvhs;
 	bool          rec_gpu;
 	/* RUN recwhole=: the launcher records the whole screen, and does (2) */
@@ -255,6 +256,7 @@ static void load_refused(void);
 /* g_pair: another handheld plays this game too, by radio or in a match
  * (netplay.h). Nothing one alone does may change the game then. */
 static bool g_temporary, g_radio, g_match, g_pair, g_link_lost;
+static const diatom_session *g_hold_sn;   /* the game there is */
 /* Set for an ordinary resident game until its first local multiplayer
  * request. A reset, state load or rewind never re-arms the notice. */
 static bool (*g_multiplayer_event)(void);
@@ -616,12 +618,21 @@ typedef struct {
 	char     path[1100];
 	uint8_t *px;            /* w x h, `bpp` bytes a pixel, top row first */
 	int      w, h, bpp;     /* 2: RGB565, 4: XRGB8888 */
+	uint8_t *state;         /* the game at it, and what it is of: NULL for a picture alone */
+	size_t   state_n;
+	char     meta[CLIP_META_MOST];
 } shot_job;
+
+/* A picture of a game with more than this of state, before it is packed, is a
+ * picture alone. The cartridge systems have 1 MB at the most, which packs to
+ * 46 to 110 KB, and a TurboGrafx-16 CD 209 KB; a PlayStation has 4 MB */
+#define SHOT_STATE_MOST (3u << 20)
 
 /* 0 idle, 1 being written, 2 written, 3 failed: the thread's answer, read
  * by the loop (shot_poll) */
 static volatile int g_shot_state;
-static bool         g_clip_game;    /* this game is a clip's: nothing of it is kept */
+static bool         g_clip_game;    /* this game is a clip's or a screenshot's: nothing of it is kept */
+static bool         g_practice;     /* and it is played, from a place in one: a state the player asks for is */
 static bool         g_clip_video;   /* a clip is made a video of: the sound is the recorder's alone */
 static char         g_shot_done[1100];
 
@@ -640,12 +651,29 @@ static void make_dirs(const char *path)
 	}
 }
 
+static void shot_free(shot_job *j)
+{
+	free(j->px);
+	free(j->state);
+	free(j);
+}
+
 static void *shot_write(void *arg)
 {
 	shot_job *j = arg;
 	size_t n = 0;
-	uint8_t *png = pic_png(j->px, j->w, j->h, (size_t)j->w * (size_t)j->bpp, j->bpp, &n);
+	uint8_t *png;
 	bool ok;
+
+	if (j->state) j->state = diatom_state_sealed(j->state, &j->state_n);
+	{
+		const png_more more[2] = {
+			{ "zyMt", (const uint8_t *)j->meta, (uint32_t)strlen(j->meta), 1 },
+			{ "zySt", j->state, (uint32_t)j->state_n, 0 }
+		};
+
+		png = pic_png_more(j->px, j->w, j->h, (size_t)j->w * (size_t)j->bpp, j->bpp, more, j->state ? 2 : 0, &n);
+	}
 
 	make_dirs(j->path);
 	ok = png && diatom_write_atomic(j->path, png, n);
@@ -653,8 +681,7 @@ static void *shot_write(void *arg)
 	snprintf(g_shot_done, sizeof g_shot_done, "%s", j->path);
 	__sync_synchronize();
 	g_shot_state = ok ? 2 : 3;
-	free(j->px);
-	free(j);
+	shot_free(j);
 	return NULL;
 }
 
@@ -700,6 +727,41 @@ static bool shot_pixels(shot_job *j, const void *src, int w, int h, size_t pitch
 	return true;
 }
 
+static double g_base_aspect;   /* the game's picture as its core says it is */
+
+/* What a clip or a screenshot's state is of, for the launcher to find the game
+ * by and for a start to tell whether the core reads it. False with nothing to
+ * say it of. */
+static bool meta_of(char *meta, size_t cap, const char *of, const char *core)
+{
+	struct retro_system_info si;
+	const char *base = core ? strrchr(core, '/') : NULL, *end;
+	char v[64];
+
+	meta[0] = '\0';
+	if (!of || !*of || !core) return false;
+	memset(&si, 0, sizeof si);
+	g_core->get_system_info(&si);
+	base = base ? base + 1 : core;
+	end = strstr(base, "_libretro");
+	snprintf(v, sizeof v, "%.*s", (int)(end ? end - base : (long)strlen(base)), base);
+	return clip_say(meta, cap, "v", "1") && clip_say(meta, cap, "rom", of) && clip_say(meta, cap, "file", v) &&
+	       clip_say(meta, cap, "core", si.library_name ? si.library_name : "?") &&
+	       clip_say(meta, cap, "version", si.library_version ? si.library_version : "?") &&
+	       clip_say(meta, cap, "shelf", diatom_core_kind_from_shelf() ? "1" : "0");
+}
+
+/* The same for a screenshot of the game there is. None of a clip, whose game is
+ * nobody's, nor of one that another handheld plays too. */
+static bool moment_meta(char *meta, size_t cap)
+{
+	char v[24];
+
+	if (g_clip_game || g_temporary || g_pair || !g_hold_sn) return false;
+	snprintf(v, sizeof v, "%.5f", g_base_aspect > 0 ? g_base_aspect : 0.0);
+	return meta_of(meta, cap, g_hold_sn->clipof, g_hold_sn->core) && clip_say(meta, cap, "aspect", v);
+}
+
 /* This frame, copied, for shot_give; NULL with one still being written, with
  * nowhere to put it or with no frame */
 static shot_job *shot_copy(void)
@@ -724,6 +786,8 @@ static shot_job *shot_copy(void)
 	j->h = p.h;
 	j->bpp = p.bpp;
 	shot_name(j->path, sizeof j->path, ".png");
+	/* Between two frames, as the picture is: the game at that very frame */
+	if (moment_meta(j->meta, sizeof j->meta)) j->state = diatom_state_take(g_core, SHOT_STATE_MOST, &j->state_n);
 	return j;
 }
 
@@ -735,8 +799,7 @@ static void shot_give(shot_job *j)
 
 	if (!j) return;
 	if (g_shot_state == 1) {
-		free(j->px);
-		free(j);
+		shot_free(j);
 		return;
 	}
 	g_shot_state = 1;
@@ -778,8 +841,7 @@ static void shot_kept(bool take)
 	if (take) {
 		shot_give(j);
 	} else if (j) {
-		free(j->px);
-		free(j);
+		shot_free(j);
 	}
 }
 
@@ -1162,7 +1224,6 @@ static void install_crash_handlers(void)
  * user-driven mode change does not violate as long as it recomputes from the
  * base. */
 static int           g_base_w, g_base_h;
-static double        g_base_aspect;
 static int           g_mode;
 static diatom_filter g_filter;
 
@@ -2177,7 +2238,6 @@ static void rec_ended_by_launcher(void)
 }
 
 static bool g_link_on;   /* linked() */
-static const diatom_session *g_hold_sn;
 static uint64_t g_link_held_us;
 static bool     g_link_hold_stop;
 
@@ -3545,7 +3605,7 @@ static bool game_msg(const diatom_msg *m)
 	 * paused to write a state. `preview=` writes the frame beside it, which
 	 * the menu does itself from the pause's picture. */
 	case DIATOM_MSG_SAVE:
-		if (g_clip_game) {
+		if (g_clip_game && !g_practice) {
 			printf("diatom: clip: no state is written from one\n");
 			say_saved(m->path, false);
 			return true;
@@ -4719,7 +4779,6 @@ static void clip_length(char *meta, size_t cap, long frames, double fps)
 /* `core`: the file the game runs in, whose name the launcher finds it by */
 static void clip_take(const char *of, const char *core, double fps)
 {
-	struct retro_system_info si;
 	char meta[CLIP_META_MOST] = "", said[16], v[64];
 	uint8_t *raw;
 	size_t n = 0;
@@ -4743,22 +4802,7 @@ static void clip_take(const char *of, const char *core, double fps)
 		pop_up("CLIP", "FAILED", "", 0);
 		return;
 	}
-	memset(&si, 0, sizeof si);
-	g_core->get_system_info(&si);
-	(void)clip_say(meta, sizeof meta, "v", "1");
-	(void)clip_say(meta, sizeof meta, "rom", of);
-	{
-		const char *base = strrchr(core, '/');
-		const char *end;
-
-		base = base ? base + 1 : core;
-		end = strstr(base, "_libretro");
-		snprintf(v, sizeof v, "%.*s", (int)(end ? end - base : (long)strlen(base)), base);
-		(void)clip_say(meta, sizeof meta, "file", v);
-	}
-	(void)clip_say(meta, sizeof meta, "core", si.library_name ? si.library_name : "?");
-	(void)clip_say(meta, sizeof meta, "version", si.library_version ? si.library_version : "?");
-	(void)clip_say(meta, sizeof meta, "shelf", diatom_core_kind_from_shelf() ? "1" : "0");
+	(void)meta_of(meta, sizeof meta, of, core);
 	snprintf(v, sizeof v, "%.6f", fps);
 	(void)clip_say(meta, sizeof meta, "fps", v);
 	clip_length(meta, sizeof meta, frames, fps);
@@ -5782,7 +5826,7 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 	double next;
 	diatom_msg m;
 
-	g_clip.playing_on = false;
+	g_clip.playing_on = g_practice = false;
 	if (!clip_load(fps)) {
 		printf("diatom: clip: its tape did not go in\n");
 		diatom_proto_send("ERROR\tcode=clip_refused\twhy=broken");
@@ -6159,7 +6203,7 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 		rw_forget_undo();
 		diatom_audio_tape_close();
 		diatom_audio_tape_open(g_rw_has > 0 ? g_rw_has : 1.0, fps);
-		g_clip.playing_on = going;
+		g_clip.playing_on = g_practice = going;
 		g_clip.play = false;
 		if (!going) diatom_proto_send("ERROR\tcode=clip_refused\twhy=broken");
 		else pop_up("PRACTICE", "", "MENU GOES BACK", 1200);
@@ -6305,6 +6349,29 @@ static void state_refused(const char *path)
 {
 	printf("diatom: no usable state at %s; starting the game normally\n", path);
 	diatom_proto_send("REFUSED\tpath=%s", path);
+}
+
+/* RUN moment=: a practice run from a screenshot, whose state goes in once the
+ * game is up. False, and said why, for one this core is not to have. */
+static bool moment_begin(const char *path)
+{
+	char meta[CLIP_META_MOST], core[128] = "", ver[128] = "", shelf[8] = "";
+	size_t n = 0;
+	uint8_t *b = clip_state(path, meta, sizeof meta, &n);
+	const char *why = NULL;
+
+	(void)clip_said(meta, "core", core, sizeof core);
+	(void)clip_said(meta, "version", ver, sizeof ver);
+	(void)clip_said(meta, "shelf", shelf, sizeof shelf);
+	if (!b) why = "broken";
+	else if (!diatom_state_fits(g_core, core, ver, shelf[0] == '1')) why = "version";
+	if (why) free(b);
+	else if (!diatom_state_give(g_core, path, b, n)) why = "broken";
+	printf("diatom: moment: %s, by %s %s: %s\n", path, core, ver, why ? why : "the game starts there");
+	fflush(stdout);
+	if (why) diatom_proto_send("ERROR\tcode=clip_refused\twhy=%s", why);
+	else pop_up("PRACTICE", "", "MENU GOES BACK", 1200);
+	return !why;
 }
 
 /* ---- a match with another handheld (netplay.h) ------------------------- */
@@ -6469,7 +6536,7 @@ static int run_session_inner(const diatom_session *sn)
 	speeds_set(sn->rewind, sn->slow, sn->vhs, sn->alone);
 	g_rewsave = sn->rewsave;
 	g_exit_kept = false;
-	g_sel_states = !g_temporary && !sn->clip; /* neither keeps states */
+	g_sel_states = !g_temporary && !g_clip_game; /* neither keeps states */
 	hotkeys_set(sn->hotkeys, false);
 	menukeys_set(sn->menukeys);
 	/* The screenshot's chord has a hold where the launcher says this
@@ -6641,7 +6708,7 @@ static int run_session_inner(const diatom_session *sn)
 	}
 	/* A core that writes the save itself and asked nobody where: it could
 	 * be the game's own */
-	if (sn->clip && diatom_core_hides_save(g_core) && !g_core->save_heard) {
+	if (g_clip_game && diatom_core_hides_save(g_core) && !g_core->save_heard) {
 		printf("diatom: clip: this core writes its save and did not ask for a folder\n");
 		load_refused();
 		diatom_core_stop(g_core);
@@ -6946,7 +7013,7 @@ static int run_session_inner(const diatom_session *sn)
 			 * A GPU core's are its boot's, its state going in after them. */
 			if (sn->paused) continue;
 			/* Nor of a clip, whose first picture is its own */
-			if (sn->clip) continue;
+			if (g_clip_game) continue;
 			/* Nor of a Java game about to be put where it was: its start
 			 * would flash before that */
 			if (sn->state_load && state_late && !diatom_hw_active()) continue;
@@ -6983,6 +7050,7 @@ static int run_session_inner(const diatom_session *sn)
 		diatom_cheats_apply(g_core);
 	} else if (sn->state_load && state_late)
 		state_refused(sn->state_load);
+	if (sn->moment && !stop && !left_in_boot && !moment_begin(sn->moment)) stop = true;
 	/* The disc it starts on: the one it was left on, the state's own, or the
 	 * first where the list has another file there now */
 	diatom_lastdisc_seen(g_core);
@@ -7873,10 +7941,10 @@ keys:
 						card_later = false;
 						card_frame(sn->card, false);
 					}
-					/* MENU in a clip played on from is a menu of its own:
+					/* MENU in a practice run is a menu of its own:
 					 * the launcher asks there for the clip again (SETCLIP
 					 * do=back) */
-					const bool played = g_clip.playing_on && !g_pause_for[0];
+					const bool played = g_practice && !g_pause_for[0];
 
 					if (played) {
 						g_clip.asked[0] = '\0';
@@ -8371,7 +8439,7 @@ static int run_session(const diatom_session *sn)
 	int rc;
 
 	/* Without one the game's own would be written over */
-	if (sn->clip && !sn->saves) {
+	if ((sn->clip || sn->moment) && !sn->saves) {
 		diatom_loading_end();
 		diatom_proto_send("ERROR\tcode=clip_refused\twhy=saves");
 		return 5;
@@ -8381,11 +8449,12 @@ static int run_session(const diatom_session *sn)
 	 * that heard of the game's may write there still, so it is closed first,
 	 * while the folder is the game's: what it has left to write is the
 	 * game's. The clip has it opened anew */
-	if (sn->clip) {
+	if (sn->clip || sn->moment) {
 		diatom_core_close_heard(sn->core);
 		g_policy.save_dir = sn->saves;
 	}
-	g_clip_game = sn->clip != NULL;
+	g_clip_game = sn->clip || sn->moment;
+	g_practice = sn->moment != NULL;
 	diatom_vk_allow(!sn->no_vulkan);
 	/* Off for every game until the launcher asks (guest.h) */
 	guest_set(false, "", 0, 0);
@@ -8416,7 +8485,7 @@ static int run_session(const diatom_session *sn)
 	g_temporary = g_radio = g_match = g_pair = g_link_lost = false;
 	diatom_now_end();
 	rewind_close();
-	if (sn->clip) {
+	if (sn->clip || sn->moment) {
 		/* And the other way round: closed while the folder is the clip's,
 		 * which is nobody's */
 		diatom_core_close_heard(sn->core);
@@ -8781,6 +8850,7 @@ int main(int argc, char **argv)
 			sn.tapewords = m.tapewords;
 			sn.clipof  = m.clipof;
 			sn.clip    = m.clip[0] ? m.clip : NULL;
+			sn.moment  = m.moment[0] ? m.moment : NULL;
 			sn.clipenc = m.clipenc;
 			sn.clipfoot = m.clipfoot;
 			sn.clipnav = m.clipnav;
@@ -8829,7 +8899,7 @@ int main(int argc, char **argv)
 				struct stat st;
 				if (m.temporary < 0 || !sn.saves || sn.saves[0] != '/' || lstat(sn.saves, &st) ||
 				    !S_ISDIR(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 077) ||
-				    sn.state_load || sn.state_exit || sn.preview || sn.card || sn.cheats || sn.cheevos || sn.clip) {
+				    sn.state_load || sn.state_exit || sn.preview || sn.card || sn.cheats || sn.cheevos || sn.clip || sn.moment) {
 					load_refused();
 					diatom_proto_send("ERROR\tcode=temporary");
 					diatom_options_clear_pending();

@@ -21,6 +21,17 @@ bool clip_plays(const album_state *st, int i);
  * is in the list. */
 int clip_open(album_state *st, int at);
 
+/* A screenshot whose game can be played from it: its file has the game's state
+ * (diatom/src/clipfile.h). It reads the file's first bytes. */
+bool clip_moment(const alb_item *it);
+/* The shape its game's pictures have on a screen; false for one from before it
+ * was said */
+bool clip_moment_shape(const alb_item *it, double *aspect);
+/* A practice run from the one at `at`, of the game `game` of shelf `shelf`,
+ * until the player goes back to it. False when Album is to close: a power-off,
+ * a TV, or the launcher's end. */
+bool clip_play_picture(album_state *st, int at, int shelf, int game);
+
 /* A file saved while a clip is shown, by its path on the card: from
  * on_hotkey (src/main.c), and nothing while a game is played */
 void clip_saved(const char *path);

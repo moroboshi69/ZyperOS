@@ -75,6 +75,9 @@ extern int shot_achtab;
 extern bool g_menu_unasked;
 void slot_when(char *out, size_t n, const struct tm *tm);
 void slot_draw(app *a, const slot_view *sv, int sel);
+/* Save's strip over the paused game `g` of shelf `o`, for a practice run of it
+ * (src/clip_screen.c), and the slot that is chosen written: false for none */
+bool game_slot_save(app *a, SDL_Texture *bg, int o, const game_entry *g);
 void gm_gather(app *a, gm_ui *out);
 void gm_mem_reset(void);
 const char *gm_tab_name_i(int i);

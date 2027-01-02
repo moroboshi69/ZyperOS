@@ -2963,7 +2963,7 @@ static void launch_on_run(app *a, bool *clean_stop)
 /* The folder a clip's core writes its save in, emptied for each: nobody's */
 #define CLIP_SAVES "/tmp/zyperos-clip"
 
-static clip_end launch_clip_run(app *a, int own, const game_entry *g, const char *path, const char *name, const char *file, int nav,
+static clip_end launch_clip_run(app *a, int own, const game_entry *g, const char *path, bool picture, const char *name, const char *file, int nav,
                                 void (*menu)(app *a, void *ctx), void *ctx, char *msg, size_t n)
 {
 	/* In the core it was made with, which can be another than the one the
@@ -2998,12 +2998,24 @@ static clip_end launch_clip_run(app *a, int own, const game_entry *g, const char
 		fprintf(stderr, "clip: no folder for its save: %s: %s\n", tmp, strerror(errno));
 		return end;
 	}
-	if (snprintf(keys, sizeof keys, "clip=%s\tclipnav=%d\tclipvhs=%d%s%s", path, nav, album_vhs() != ALBUM_VHS_OFF, access(bin, X_OK) == 0 ? "\tclipenc=" : "",
+	if (picture) {
+		char own_save[LIB_PATH * 2], its[LIB_PATH * 2];
+
+		/* The player's battery save as it is now, for a core that leaves it
+		 * out of its states; what the run makes of it stays in the folder */
+		if (diatom_save_file(own_save, sizeof own_save, save, rom, ".srm") && access(own_save, R_OK) == 0 &&
+		    diatom_save_file(its, sizeof its, tmp, rom, ".srm"))
+			copy_file(own_save, its);
+		if (snprintf(keys, sizeof keys, "moment=%s", path) >= (int)sizeof keys) {
+			fprintf(stderr, "clip: %s is too long a path\n", path);
+			return end;
+		}
+	} else if (snprintf(keys, sizeof keys, "clip=%s\tclipnav=%d\tclipvhs=%d%s%s", path, nav, album_vhs() != ALBUM_VHS_OFF, access(bin, X_OK) == 0 ? "\tclipenc=" : "",
 	             access(bin, X_OK) == 0 ? bin : "") >= (int)sizeof keys) {
 		fprintf(stderr, "clip: %s is too long a path\n", path);
 		return end;
 	}
-	clipcontrols_run_key(a->r, name, keys, sizeof keys);
+	if (!picture) clipcontrols_run_key(a->r, name, keys, sizeof keys);
 	fprintf(stderr, "clip: %s, of %s/%s on %s\n", path, game_system_folder(s, g), g->file, s->core);
 	/* Nothing is earned in one: a game's set that is still being fetched, and
 	 * an account's answer, would be handed to it as they land (on_game_tick) */
@@ -3079,9 +3091,9 @@ static clip_end launch_clip_run(app *a, int own, const game_entry *g, const char
 		if (!strcmp(go, "prev")) end = CLIP_END_PREV;
 		else if (!strcmp(go, "next")) end = CLIP_END_NEXT;
 		else if (!strcmp(go, "back")) end = CLIP_END_BACK;
-		else if (!strcmp(why, "version")) snprintf(msg, n, "%s", T(S_ALBUM_CLIP_VERSION));
+		else if (!strcmp(why, "version")) snprintf(msg, n, "%s", T(picture ? S_ALBUM_PICTURE_VERSION : S_ALBUM_CLIP_VERSION));
 		else if (!strcmp(why, "saves")) snprintf(msg, n, "%s", T(S_ALBUM_CLIP_SAVES));
-		else if (!strcmp(why, "broken")) snprintf(msg, n, "%s", T(S_ALBUM_CLIP_BROKEN));
+		else if (!strcmp(why, "broken")) snprintf(msg, n, "%s", T(picture ? S_ALBUM_PICTURE_BROKEN : S_ALBUM_CLIP_BROKEN));
 		/* Quit, or the end of a game played on from it */
 		else if (sent && !died && plat_resident_started()) end = CLIP_END_BACK;
 		if (end == CLIP_END_NOT) fprintf(stderr, "clip: not shown: %s\n", why[0] ? why : plat_resident_error());
@@ -3106,14 +3118,14 @@ static clip_end launch_clip_run(app *a, int own, const game_entry *g, const char
 	return end;
 }
 
-clip_end launch_clip(app *a, int own, const game_entry *g, const char *path, const char *name, const char *file, int nav,
+clip_end launch_clip(app *a, int own, const game_entry *g, const char *path, bool picture, const char *name, const char *file, int nav,
                      void (*menu)(app *a, void *ctx), void *ctx, char *msg, size_t n)
 {
 	clip_end end;
 
 	stq_stand_back();
 	late_work_game_open();
-	end = launch_clip_run(a, own, g, path, name, file, nav, menu, ctx, msg, n);
+	end = launch_clip_run(a, own, g, path, picture, name, file, nav, menu, ctx, msg, n);
 	late_work_game_close();
 	return end;
 }

@@ -122,31 +122,59 @@ static uint8_t *whole(const char *path, size_t *n)
 	return b;
 }
 
+/* The chunk `type` of a whole file, its sum right; NULL for none */
+static const uint8_t *chunk_of(const uint8_t *f, size_t fn, const char *type, uint32_t *len)
+{
+	size_t at = 8;
+
+	while (at + 12 <= fn) {
+		const uint32_t n = u32(f + at);
+		const uint8_t *d = f + at + 8;
+
+		if (n > fn - at - 12) return NULL;
+		if (!memcmp(f + at + 4, type, 4)) {
+			*len = n;
+			return u32(d + n) == (uint32_t)crc32(0, f + at + 4, n + 4) ? d : NULL;
+		}
+		at += 12 + (size_t)n;
+	}
+	return NULL;
+}
+
 uint8_t *clip_tape(const char *path, char *meta, size_t cap, size_t *n)
 {
-	size_t fn = 0, at = 8;
+	size_t fn = 0;
 	uint8_t *f, *raw = NULL;
+	const uint8_t *d;
+	uint32_t len = 0;
+	uLongf got;
 
 	if (!clip_meta(path, meta, cap) || !(f = whole(path, &fn))) return NULL;
-	while (at + 12 <= fn) {
-		const uint32_t len = u32(f + at);
-		const uint8_t *d = f + at + 8;
-		uLongf got;
-
-		if (len > fn - at - 12) break;
-		if (memcmp(f + at + 4, "zyRw", 4)) { at += 12 + (size_t)len; continue; }
-		if (len <= 8 || u32(d + len) != (uint32_t)crc32(0, f + at + 4, len + 4)) break;
-		got = u32(d);
-		if (!got || got > MOST || !(raw = malloc(got))) break;
+	if ((d = chunk_of(f, fn, "zyRw", &len)) && len > 8 && (got = u32(d)) && got <= MOST && (raw = malloc(got))) {
 		if (uncompress(raw, &got, d + 8, len - 8) != Z_OK || got != u32(d) || (uint32_t)crc32(0, raw, (uInt)got) != u32(d + 4)) {
 			free(raw);
 			raw = NULL;
 		}
 		*n = got;
-		break;
 	}
 	free(f);
 	return raw;
+}
+
+uint8_t *clip_state(const char *path, char *meta, size_t cap, size_t *n)
+{
+	size_t fn = 0;
+	uint8_t *f, *b = NULL;
+	const uint8_t *d;
+	uint32_t len = 0;
+
+	if (!clip_meta(path, meta, cap) || !(f = whole(path, &fn))) return NULL;
+	if ((d = chunk_of(f, fn, "zySt", &len)) && len && (b = malloc(len))) {
+		memcpy(b, d, len);
+		*n = len;
+	}
+	free(f);
+	return b;
 }
 
 uint8_t *clip_resaid(const char *path, const char *meta, size_t *n)

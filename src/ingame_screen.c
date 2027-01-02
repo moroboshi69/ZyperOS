@@ -363,17 +363,10 @@ static bool port_work_do(port_work *w, int slot)
 
 /* Returns the chosen slot (SLOT_AUTO, or 1..GM_SLOTS) or 0 for backed out.
  * Over a port, the slot once it is saved or loaded: 0 when it was not. */
-static int slot_strip(app *a, SDL_Texture *bg, int saving)
+static int slot_strip_of(app *a, SDL_Texture *bg, int saving, int o, const game_entry *g)
 {
 	slot_view sv = { .aspect = 4.0f / 3.0f, .saving = saving };
 	const bool port = g_port_menu;
-	/* A port's menu is a process of its own, whose shelves are not read */
-	sysview *v = &a->view[a->sys_cursor];
-	game_entry *g = port ? NULL : sv_game(v, v->cursor);
-	/* The game's own system, not the shelf: from Favorites the shelf is
-	 * Favorites, which has no folder, and the slots came out loose in .zyperos/
-	 * - a second set the system's shelf never saw. Reported 2026-09-24. */
-	int o = port ? 0 : shelf_owner(a, a->sys_cursor, v->cursor);
 	int i, sel = -1, chosen = 0, done = 0;
 	bool   have_b[GM_SLOTS + 1] = { false };
 	char pth[LIB_PATH * 2];
@@ -488,6 +481,32 @@ static int slot_strip(app *a, SDL_Texture *bg, int saving)
 	for (i = 0; i <= GM_SLOTS; i++)
 		if (sv.thumb[i]) SDL_DestroyTexture(sv.thumb[i]);
 	return done == 1 ? chosen : 0;
+}
+
+static int slot_strip(app *a, SDL_Texture *bg, int saving)
+{
+	sysview *v = &a->view[a->sys_cursor];
+
+	/* A port's menu is a process of its own, whose shelves are not read */
+	if (g_port_menu) return slot_strip_of(a, bg, saving, 0, NULL);
+	/* The game's own system, not the shelf: from Favorites the shelf is
+	 * Favorites, which has no folder, and the slots came out loose in .zyperos/
+	 * - a second set the system's shelf never saw. Reported 2026-09-24. */
+	return slot_strip_of(a, bg, saving, shelf_owner(a, a->sys_cursor, v->cursor), sv_game(v, v->cursor));
+}
+
+bool game_slot_save(app *a, SDL_Texture *bg, int o, const game_entry *g)
+{
+	const int slot = slot_strip_of(a, bg, true, o, g);
+	char path[LIB_PATH * 2];
+
+	if (!slot) return false;
+	persist_dir_ensure(a, o, g);
+	slot_state_path(a, o, g, slot, path, sizeof path);
+	plat_resident_line("SAVE\tpath=%s", path);
+	slot_preview_path(a, o, g, slot, path, sizeof path);
+	pause_picture_keep(path);
+	return true;
 }
 
 /* Change the mode, keep it, tell the running game, and take back the rect so
