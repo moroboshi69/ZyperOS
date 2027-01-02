@@ -29,6 +29,9 @@ bool screenshare_tv_here(void);
 bool screenshare_row_here(void);
 const char *screenshare_row_value(void);
 bool screenshare_row_live(void);
+/* In a match with the other handheld none starts: its hotspot and its USB
+ * cable are the match's own ways. One that runs already goes on. */
+bool screenshare_rests(void);
 void screenshare_row_open(app *a);
 /* The name of the TV that shows it, or that was asked to, as it is: for a
  * line that knows it is a name (private_name is the caller's). NULL none. */

@@ -1271,7 +1271,8 @@ EXTRA.setdefault("cable-toast", ("demo", "PS1", ["--cable-toast"]))
 EXTRA.setdefault("cable-toast-no-key", ("demo", "PS1", ["--cable-toast-no-key"]))
 # ...and with Developer Mode's SSH on the cable: what to type
 EXTRA.setdefault("cable-toast-ssh", ("demo", "PS1", ["--cable-toast-ssh"]))
-EXTRA.setdefault("hotspot-waiting", ("demo", "PS1", ["--hotspot", "ZyperOS-7A2B", "q7mx-3kpa", "0 joined", "waiting"]))
+for _v in ("waiting", "starting"):
+    EXTRA.setdefault("hotspot-" + _v, ("demo", "PS1", ["--hotspot", "ZyperOS-7A2B", "q7mx-3kpa", "0 joined", _v]))
 EXTRA.setdefault("gamemenu-dual", ("demo", "PS1", ["--gamemenu", "0", "dual"]))
 # ...and its Display tab, where the screens' three rows are, on the Stylus row
 EXTRA.setdefault("gamemenu-dual-display", ("demo", "PS1", ["--gamemenu", "0", "dual", "--gm-tab", "1"]))
@@ -2350,13 +2351,13 @@ for _name, _kind in (("popup-rec-saved", "rec_saved"), ("popup-rec-failed", "rec
     EXTRA.setdefault(_name, ("demo", "PS1", ["--popup", _kind]))
 # A private screen's first time in a recording, in the launcher's own top bar
 EXTRA.setdefault("rec-bar-hidden", ("demo", "PS1", ["--recording", "1200", "--popup", "rec_bar_hidden"]))
-# Share Screen (src/shareview_screen.c). Its code: nobody yet, two who watch, the
+# Share Screen (src/shareview_screen.c). Its code: nobody yet, on the cable, two who watch, the
 # smaller picture, no PIN to type, the longest address, the code still to come, and
 # each page that says why there is no share. The list of places:
 # two TVs, the search, none found, and two of one name. A TV's page: asked, on,
 # with its sound on both, too slow, the sound on a headset, none at all, the
 # TV alone where headphones go silent too, and each way it ends
-for _kind in ("connections", "connections-off", "connections-wait", "privacy-on", "privacy-off", "watching-open", "hotspot", "hotspot-address", "code", "watching", "smaller", "nopin", "code-long", "starts", "no-wifi", "wifi-gone",
+for _kind in ("connections", "connections-off", "connections-wait", "privacy-on", "privacy-off", "watching-open", "hotspot", "hotspot-address", "cable", "code", "watching", "smaller", "nopin", "code-long", "starts", "no-wifi", "wifi-gone",
               "no-start", "no-picture", "stopped",
               "where", "where-looking", "where-none", "where-twins",
               "tv-asking", "tv", "tv-both", "tv-slow", "tv-headset", "tv-nosound", "tv-all",
@@ -2816,7 +2817,7 @@ SHOT_SETTINGS["hud-pick-corner-bottom-right"] = {"hud": "1"}
 # a game for two starts; and the line before Auto Off
 for _kind in ("alone", "saved", "loaded", "save_failed", "srm_failed", "load_failed", "slot_empty", "no_states", "dslang",
               "corestate", "savechanged", "bios", "bios_from", "battsave", "battblind", "stick_on", "stick_off", "seat_joined", "seat_left",
-              "seat_stopped", "seat_turns", "seat_off", "seat_turns_off",
+              "seat_stopped", "seat_turns", "seat_off", "seat_turns_off", "seat_usb_off",
               "seat_waiting", "seat_hint", "multiplayer_radio", "shot", "shader", "display", "cheats", "cheats_one",
               "link_linked", "link_lost", "link_left"):
     EXTRA.setdefault("popup-" + _kind, ("demo", "PS1", ["--popup", _kind]))
@@ -2909,7 +2910,7 @@ for _kind in ("hub hub-n64 hub-n64phone hub-n64pad hub-gb hub-gba hub-gbpad hub-
               "host join wifi usb guest internet webway "
               "webcable scan manual pinless iphone full nearby invite hot "
               "lobby webready websend pair send take fresh "
-              "restart restart-phone restart-pad waiting cable paused paused-pair held looking transfer ready lost closed content "
+              "restart restart-phone restart-pad waiting cable held looking transfer ready lost closed content "
               "playing-turns playing-pad playing-nopad n64-playing n64-returns "
               "core sync no-usb busy unavailable server internet-pair no-link").split() + \
              [_s + _k for _s in ("ds-", "n64-") for _k in MULTIPLAYER_STEPS]:
@@ -2923,6 +2924,17 @@ for _kind in ("waiting", "connected", "turns", "usb"):
                                                                      "--seat", _kind]))
 for _name, _tag in (("snes", "SFC"), ("md", "MD")):
     EXTRA.setdefault("gamemenu-seat-" + _name, ("demo", _tag, ["--screen", "games", "--gamemenu", "4"]))
+# The same menu and Quick Settings in a match (--match): the rows that rest in
+# it, its notes and what Multiplayer says, by kind
+for _name, _tag, _args in (("linked", "SFC", ["--match", "linked"]), ("radio", "NDS", ["--match", "radio"]),
+                           ("turns", "SFC", ["--match", "here", "--seat", "turns"])):
+    for _tab in range(4):
+        EXTRA.setdefault("gamemenu-match-%s-%d" % (_name, _tab + 1), ("demo", _tag, [
+            "--screen", "games", "--gamemenu", "0", "--gm-tab", str(_tab)] + _args))
+EXTRA.setdefault("quick-match", ("demo", "SFC", ["--quick", "2", "game", "--match", "linked"]))
+# A game that only one can play: the Multiplayer tile says so
+for _k in range(3):
+    EXTRA.setdefault("quick-one-player-%d" % (_k + 1), ("all", "WS", ["--quick", str(_k), "game"]))
 # The Game Boy's Link Cable (src/zypernet/launcher/link.h, DESIGN.md 11.72): its page over a
 # paused Game Boy game in every state (--link), Host and Join, the host's
 # network starting and waiting, the joiner looking and the hosts found, joining,

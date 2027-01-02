@@ -611,6 +611,17 @@ void hot_preview(app *a, const char *ssid, const char *pass, int joined, const c
 	panel_show(a, PANEL_HOT, XFER_NAME_WIFI, rows, HOT_ROWS, -1, 0, 0u, NULL, false, 0, NULL);
 }
 
+/* ...and as it starts, its loading bar half way */
+void hot_load_preview(app *a)
+{
+	menu_row rows[4];
+	const int n = xs_hot_load_rows(rows, XFER_NAME_WIFI, b_legend(S_KEYHINT_CLOSE));
+
+	draw_shelf(a);
+	ui_scrim(a->r, 0);
+	xs_load_draw(a, rows, n, 0.5f);
+}
+
 /* The consoles as the transfer page sees their folders: every system the card
  * knows, from systems.cfg itself and not the launcher's shelves, which leave
  * out a system with no games - so an empty Atomiswave folder had no color on
@@ -808,11 +819,6 @@ xfer_logs_kit *xfer_logs_gather(bool with_saved)
 bool xfer_logs_has_saved(const xfer_logs_kit *k)
 {
 	return k && k->saved.in;
-}
-
-const char *xfer_logs_name(const xfer_logs_kit *k)
-{
-	return k ? k->name : "";
 }
 
 bool xfer_logs_build(xfer_logs_kit *k, const char *out)

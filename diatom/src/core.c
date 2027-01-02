@@ -202,6 +202,10 @@ static bool bind_core(diatom_core *c)
 		}
 	}
 	{
+		void *same = dlsym(c->handle, "retro_zypernet_same_memory");
+		if (same) memcpy(&c->zn_same_memory, &same, sizeof same);
+	}
+	{
 		void *screen = dlsym(c->handle, "retro_zypernet_screen");
 		void *audio = dlsym(c->handle, "retro_zypernet_audio");
 		if (screen && audio) {

@@ -1450,33 +1450,6 @@ static bool cover_at(const char *dir, int i)
 	return art_has_cover(dir, file, g_roms[i]);
 }
 
-static void count_one(const char *stem, void *ctx)
-{
-	(void)stem;
-	(*(int *)ctx)++;
-}
-
-int art_count_missing(const systems_cfg *sys, const char *roms_dir)
-{
-	int i, n = 0;
-
-	for (i = 0; sys && i < sys->count; i++) {
-		const system_cfg *sc = &sys->systems[i];
-		char dir[ARTPATH_MAX];
-		dl_apart apart;
-		const char *f;
-
-		/* Favorites has no folder of its own: see art_begin */
-		if (!sc->folder[0]) continue;
-		for (int k = 0; (f = lib_shelf_folder(sc->home, sc->folder, k, NULL)); k++) {
-			if (snprintf(dir, sizeof dir, "%s/%s", roms_dir ? roms_dir : "", f) >= (int)sizeof dir ||
-			    !dl_apart_of(&apart, sc, NULL, k)) continue;
-			art_missing_apart(dir, sc->exts, &apart, count_one, &n);
-		}
-	}
-	return n;
-}
-
 /* One name in any case, as on the card */
 static int cmp_name(const void *a, const void *b)
 {

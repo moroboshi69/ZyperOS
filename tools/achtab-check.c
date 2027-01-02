@@ -67,6 +67,11 @@ int main(void)
 	ck(at_state_of(&f) == AT_UNCHECKED, "never played with a network");
 	f.set = CHV_NONE;
 	ck(at_state_of(&f) == AT_NONE, "asked, and RetroAchievements has none");
+	f.count = 36;
+	f.match = true;
+	ck(at_state_of(&f) == AT_MATCH, "a match has no set, whatever the game's own has");
+	f.match = false;
+	f.count = 0;
 	/* A cheat on since the game started says so over everything, the list
 	 * on the card too: nothing in it can fire until the next start */
 	f.count = 36;

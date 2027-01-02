@@ -109,8 +109,10 @@ ZYPEROS_CARD = $(TARGET_DIR)/usr/share/zyperos/card
 # and its script pins its sum, which Diatom knows it by: a clip is made only in
 # the very file that was measured (diatom/src/clipcores.h). Buildroot's strip
 # took 45 bytes out of 28 of those 31 (.comment), and a card made from the image
-# had clips on three. Added to the .config's own list, whose quotes qstrip takes
-# out where it is read.
+# had clips on three. ZyperNet compares the sums too, of two handhelds' files
+# (src/zypernet/broker.c). Added to the .config's own list, whose quotes qstrip
+# takes out where it is read. Buildroot's fix-rpath has no such setting
+# (scripts/buildroot-keep.sh).
 BR2_STRIP_EXCLUDE_DIRS += usr/share/zyperos/card/ZyperOS/cores
 # The device's payload (mk/payload.sh), with its helpers' programs, and the
 # image's /etc/zyperos/system; System Update's part where the device has it
@@ -165,7 +167,8 @@ endef
 # app started with none named. In the image, read only, as zyrun is. Beside
 # each that says what it plays (its `video` lines) the same without them,
 # <id>-novideo.txt, for a board of that handheld whose memory is slower than
-# the measured one's (ZyperOS's src/appenv.h, APPENV_NO_VIDEO)
+# the measured one's (ZyperOS's src/appenv.h, APPENV_NO_VIDEO). One with no
+# such line measures itself, with measure.h264 (sdk/video/measure.c)
 define ZYPEROS_INSTALL_SDK
 	$(INSTALL) -D -m 0755 $(@D)/$(ZYPEROS_BUILD_DIR)/libzyper.so.1 $(TARGET_DIR)/usr/lib/libzyper.so.1
 	$(INSTALL) -D -m 0755 $(@D)/$(ZYPEROS_BUILD_DIR)/libzyvideo.so.1 $(TARGET_DIR)/usr/lib/libzyvideo.so.1
@@ -174,6 +177,7 @@ define ZYPEROS_INSTALL_SDK
 	$(INSTALL) -m 0644 $(@D)/sdk/facts/*.txt $(TARGET_DIR)/usr/share/zyperos/sdk/facts/
 	cd $(TARGET_DIR)/usr/share/zyperos/sdk/facts && for f in $$(grep -l '^video ' *.txt); do \
 		sed '/^video /d' $$f > $${f%.txt}-novideo.txt && chmod 0644 $${f%.txt}-novideo.txt || exit 1; done
+	$(INSTALL) -m 0644 $(@D)/sdk/video/measure.h264 $(TARGET_DIR)/usr/share/zyperos/sdk/measure.h264
 	$(INSTALL) -m 0644 $(@D)/sdk/facts/$(ZYPEROS_DEVICE).txt $(TARGET_DIR)/usr/share/zyperos/sdk/facts/default.txt
 endef
 
@@ -268,16 +272,18 @@ endef
 # programs (package/zyper-meshnet, zyper-tailscale), each offered where it is.
 # apps: zyrun and zyapp both, the programs an
 # app from the Apps shelf starts through (docs/apps.md), which the shelf is
-# offered only with. store: zystore and at least one key of the store's
-# (ZYPEROS_INSTALL_ZYSTORE, below, adds the word once both are in the image),
-# which Get Apps is offered only with.
+# offered only with. app-sound: that zyrun and zyapp give an app the shared
+# output beside a song (--sound), and the plugin asks for it at their door;
+# launch.sh gives it on no image without the word. store: zystore and at
+# least one key of the store's (ZYPEROS_INSTALL_ZYSTORE, below, adds the word
+# once both are in the image), which Get Apps is offered only with.
 define ZYPEROS_INSTALL_SYSTEM
 	mkdir -p $(TARGET_DIR)/etc/zyperos
 	printf 'version %s\nupdate %s\ndevice %s\n' "$(ZYPEROS_VERSION_NUMBER)" \
 		"$(if $(filter update,$(ZYDEV_HELPERS)),1,0)" "$(ZYPEROS_DEVICE)" \
 		> $(TARGET_DIR)/etc/zyperos/system
 	cat $(@D)/config/device/$(ZYPEROS_DEVICE).system >> $(TARGET_DIR)/etc/zyperos/system
-	printf 'has%s\n' "$(if $(BR2_PACKAGE_USBDRIVE), usbdrive$(if $(USBDRIVE_FACTS), usbdrive-hold))$(if $(BR2_PACKAGE_HOSTAPD), hostapd)$(if $(BR2_PACKAGE_CARDSLOT), cardslot)$(if $(BR2_PACKAGE_SYNCTHING), syncthing)$(if $(BR2_PACKAGE_ZYPER_MESHNET), meshnet)$(if $(BR2_PACKAGE_ZYPER_TAILSCALE), tailscale)$(if $(filter apps,$(ZYDEV_HELPERS)), apps)" \
+	printf 'has%s\n' "$(if $(BR2_PACKAGE_USBDRIVE), usbdrive$(if $(USBDRIVE_FACTS), usbdrive-hold))$(if $(BR2_PACKAGE_HOSTAPD), hostapd)$(if $(BR2_PACKAGE_CARDSLOT), cardslot)$(if $(BR2_PACKAGE_SYNCTHING), syncthing)$(if $(BR2_PACKAGE_ZYPER_MESHNET), meshnet)$(if $(BR2_PACKAGE_ZYPER_TAILSCALE), tailscale)$(if $(filter apps,$(ZYDEV_HELPERS)), apps$(if $(BR2_PACKAGE_ZYPEROS_EQ), app-sound))" \
 		>> $(TARGET_DIR)/etc/zyperos/system
 endef
 

@@ -1029,14 +1029,6 @@ void lib_folder_also(const char *home, const char *folder)
 	pthread_mutex_unlock(&g_folders_lock);
 }
 
-void lib_folder_reset(void)
-{
-	pthread_mutex_lock(&g_folders_lock);
-	g_nfolders = 0;
-	for (int i = 0; i < g_nsibs; i++) memset(g_sibs[i].on, 0, sizeof g_sibs[i].on);
-	pthread_mutex_unlock(&g_folders_lock);
-}
-
 int lib_folder_pick(int home_games, const int *games, int n)
 {
 	int best = -1, i;

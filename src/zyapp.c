@@ -378,7 +378,9 @@ enum zyapp_bad zyapp_plan(const zypack_manifest *m, const char *id, unsigned all
 	             (more->lights && more->lights[0] != '/') ||
 	             (more->keys && more->keys[0] != '/') || (more->ca && more->ca[0] != '/') ||
 	             (more->eq[0] && (more->eq[0][0] != '/' || !more->eq[1] || more->eq[1][0] != '/' ||
-	                              !more->eq[2] || more->eq[2][0] != '/'))))
+	                              !more->eq[2] || more->eq[2][0] != '/')) ||
+	             (more->sound[0] && (more->eq[0] || !more->sound[1] || more->sound[1][0] != '/' ||
+	                                 !more->sound[2] || more->sound[2][0] != '/'))))
 		return ZYAPP_BAD_DIR;
 	n = snprintf(p->program, sizeof p->program, "/app/%s", m->exec);
 	if (n <= 0 || n >= (int)sizeof p->program) return ZYAPP_BAD_EXEC;
@@ -415,6 +417,10 @@ enum zyapp_bad zyapp_plan(const zypack_manifest *m, const char *id, unsigned all
 	if (more && more->eq[0]) {
 		p->argv[p->argc++] = "--eq";
 		for (i = 0; i < 3; i++) p->argv[p->argc++] = more->eq[i];
+	}
+	if (more && more->sound[0]) {
+		p->argv[p->argc++] = "--sound";
+		for (i = 0; i < 3; i++) p->argv[p->argc++] = more->sound[i];
 	}
 	if (p->rumble) {
 		p->argv[p->argc++] = "--rumble";

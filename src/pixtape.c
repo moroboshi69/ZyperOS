@@ -922,17 +922,6 @@ static bool build_make(build *b, mp4t_id style, const pt_grid *g, const char *al
 	return true;
 }
 
-bool pt_cells(mp4t_id style, const pt_grid *g, const char *album, unsigned band_rgb, int which,
-              unsigned char *out)
-{
-	build b;
-
-	if (!build_make(&b, style, g, album, band_rgb)) return false;
-	memcpy(out, which ? b.F.p : b.B.p, (size_t)g->cw * (size_t)g->ch * 4);
-	build_free(&b);
-	return true;
-}
-
 bool pt_ready(SDL_Renderer *r, pt_tex *t, mp4t_id style, const pt_grid *g, const char *album,
               unsigned band_rgb)
 {

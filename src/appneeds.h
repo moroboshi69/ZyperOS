@@ -7,8 +7,8 @@
  * the app that says it.
  *
  *   stick   a stick of either side
- *   video   it was measured to play a video for an app: libzyvideo's
- *           zy_video_can says yes to one at least */
+ *   video   it has libzyvideo and the film to measure itself with: how
+ *           large a picture it plays for an app is zy_video_can's to say */
 #ifndef ZYPEROS_APPNEEDS_H
 #define ZYPEROS_APPNEEDS_H
 

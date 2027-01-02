@@ -79,10 +79,6 @@ bool sshlink_start_cable_keys(const char *addr, const char *keydir);
  * of its own. False when it is not there, down, or has none. */
 bool sshlink_if_addr(const char *ifname, char *addr, size_t n);
 
-/* dropbear's log, which sshlink_poll reads; -1 while nothing runs. A loop
- * that sleeps in poll can wake on it. */
-int sshlink_log_fd(void);
-
 /* Start SSH on every address (port 22 on Wi-Fi's and the cable's), keys
  * only: no password is made or taken. False when it could not start, and
  * when `keydir`/authorized_keys has no key, since then nobody could sign in

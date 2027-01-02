@@ -63,7 +63,7 @@ For two handhelds, follow these steps.
 
 On NES, SNES, N64, GB, GBC and GBA, each game needs the buttons of both players for every frame.
 A pause on one handheld therefore stops both games at the same point of play.
-The player who pressed **MENU** sees Continue and Quit. The other one sees **The other player paused**.
+The player who pressed **MENU** sees the in-game menu. What a match cannot do is gray in it: states, Reset, cheats and core settings. The other one sees **The other player paused**.
 That player can change the volume and the brightness, open a menu with **MENU**, or end the match with **X**.
 When both menus are open, the game goes on after both players continue.
 A closed lid pauses the match too. POWER turns off that handheld and ends the match.
@@ -75,9 +75,14 @@ On Nintendo DS, a pause stops only that player's console.
 NES, SNES and N64 map P1 and P2 to one console on each handheld.
 GB, GBC and GBA use the linked mGBA core. Each handheld runs both machines
 and presents its own side. A browser gets P2 video and sound from the host.
+Two GBA machines run at the same time, each on its own thread. In a match, the other player's machine draws no picture.
+See [Two GBA machines](#two-gba-machines).
 Both players use the same game in these fresh sessions.
 No peer video travels between handhelds.
 The launcher uses a two-frame input delay on these six systems.
+Each end compares the two consoles' memories as the match runs, and a difference ends it. The compare reads a sixtieth of the memory each frame.
+Diatom writes one line at the end of a match, `ZyperNet match:` in `zyperos.log`. It has the frames, how many waited for the other handheld and for how long, and this console's own time for a frame.
+A link that is late shows in the waits. A handheld that is too slow for the game shows in its own time, and the other one then waits for it.
 On other systems with two controller ports, the same **Multiplayer** row offers **USB Controller** and **Take Turns**.
 The list has only the rows that the game, its core and the handheld can do (`hub_rows` in `src/multiplayer_screen.c`).
 
@@ -86,6 +91,24 @@ It reads no save and no resume point, and it writes none.
 A solo game that was running ends before the match as Quit ends it, with its save and its resume point.
 Both stay as they are, however the match ends. Cancellation and disconnect remove the session files.
 The default single-player cores stay in place. The Link Cable plays from each player's own save, so it is not such a match.
+
+### Two GBA machines
+
+Both handhelds must reach the same memory in both machines, or the match ends. The adapter is [gba/core.c](gba/core.c).
+
+- Each machine has a thread. One handheld's scheduler is not the other's, so nothing in a game may depend on which thread is faster.
+- The two machines share only the words that they say over the emulated cable. Each word has a time on one emulated clock.
+- P1's machine says each serial mode and each transfer. P2's machine waits until all words up to its next step of 1024 cycles are here. It takes each word at its exact cycle.
+- P1's machine waits for P2's word at the end of a transfer. It sees a new serial mode of P2 after 8192 cycles, in its look at every 4096 cycles. mGBA's own cable is 4096 to 12288 cycles late there.
+- No machine looks whether a word is there. It waits for the word. The result is therefore the same at any speed of the threads.
+- Both machines stop at the same cycle at the end of P1's picture. The next buttons and the compare of the memory come there.
+- A machine that nobody sees has mGBA's renderer that draws nothing. This does not change its memory.
+- With a browser or a USB controller, the handheld draws both pictures. The copy for the browser is 75 KB a frame, and ZyperNet's process makes the video.
+
+GB and GBC machines meet at each cycle of a transfer, so both run on one thread.
+
+`sh tools/zypernet/gba/check.sh core.so 20000` compares the memory of both machines over both seats, with and without the second picture, with busy threads beside them and on one CPU.
+Add a real game and a file with its buttons to check a match in it: `sh tools/zypernet/gba/check.sh core.so 20000 Skyland.gba tools/zypernet/gba/skyland.keys`.
 
 ### The Link Cable
 
@@ -105,7 +128,12 @@ Run `make check-link-desk` for two launchers with two real games and two saves. 
 
 ### Nintendo 64
 
-Two handhelds use ParallelN64 with software rendering. Each handheld sends digital buttons and both analog sticks for its player.
+Two handhelds use ParallelN64. Each handheld sends digital buttons and both analog sticks for its player.
+Each handheld draws its own picture with its own GPU, with the options of a game alone. No picture goes over the link.
+Two GPUs do not give the same pixels, so none of them may reach the console's memory ([the core's patch](../../mk/patches/parallel-n64-same-memory.patch)).
+A game that draws with its last picture, for a pause menu or a trail, looks the same as alone.
+A game whose own program reads pixels out of the picture gets dark ones.
+A computer that gives a core no GPU draws in software. It can play with another such computer, and not with a handheld.
 Use Nearby Games over Wi-Fi or a hotspot, USB Cable, or Internet Room with a private relay.
 Only two controller ports participate. N64 has no **Take Turns** mode.
 
@@ -211,6 +239,7 @@ Run `make check-resident check-db check-zypernet` for the launcher checks.
 
 Run `make check-match-desk` for two launchers and two copies of Diatom in a match with each other.
 It presses the keys of both handhelds, ends the match in four ways and compares every save and state.
+Run `make check-match-menu` for the menu over such a match, row by row, and for what it sends to Diatom.
 
 For a full desktop run, build the launcher with `make native`.
 Run `make -C diatom check-multiplayer` and then `python3 -B tools/zypernet/hint-desk.py`.

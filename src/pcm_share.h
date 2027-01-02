@@ -62,8 +62,6 @@ void pcm_share_close(pcm_share *s, bool drain);
 #define PCM_SHARE_FINISH_MS 60
 bool pcm_share_hand_over(unsigned wait_ms);
 void pcm_share_take_back(void);
-/* Whether the launcher's mix has the device open, or is opening it */
-bool pcm_share_holding(void);
 
 /* The mute switch, for the headset: the codec's mute does not reach it, so
  * the mix ramps to silence and back itself (a device the system mixes is

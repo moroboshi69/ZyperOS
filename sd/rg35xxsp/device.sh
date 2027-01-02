@@ -47,6 +47,7 @@ HAS_APPS=1         # apps from the Apps shelf: zyrun and zyapp in its image, the
 APPS_KERNEL=1
 # Every app of the store opens here, in a release too (launch.sh's apps_open)
 APPS_OPEN=1
+APP_MIX=1          # an app plays beside MP4: the shared output, and no sound card in its box
 HAS_ZYHOME=1       # MENU+START held: zyhome knows its keys (tools/zyhome.c)
 HAS_USBDRIVE=1     # plastron's usbdrive with board/rg35xxsp/usbdrive.h (usbrole owns the link)
 # Only on an image whose usbdrive was built with them (its has line's

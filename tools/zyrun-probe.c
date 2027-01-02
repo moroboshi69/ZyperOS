@@ -66,6 +66,13 @@
  *           says it is ready (/data/pad-ready)
  *   eq      the equalizer's three files, where they are looked for, read
  *           only
+ *   sound   the shared output (src/zyrun.h, "The sound beside a song"): its
+ *           door is the one file more that is open, no /dev/snd, no System V
+ *           memory or semaphore, its two ALSA files read; and a line asked
+ *           for at the door, played into and answered. The other end is this
+ *           program outside (--door FILE COMMAND...), which starts COMMAND
+ *           with the door as its file 9 and writes FILE once it heard it
+ *   nosound the same, with a keeper that gives no line: no wait, a word
  *   rumble  the motor's pipe (src/zyrun.h, "The motor"): ZY_RUMBLE names
  *           it, another user's, written and never read, its mode not set,
  *           not removed, none made beside it; and it writes two wishes into
@@ -140,6 +147,7 @@
  *           stays so, then ends it as launch.sh's app_end does. */
 #define _GNU_SOURCE
 #include "cardask.h"
+#include "mixbus.h"
 #include "zycard.h"
 
 #include <dirent.h>
@@ -176,6 +184,10 @@
 #include <sys/sysmacros.h>
 
 #define PAD_NAME "zyrun check pad"
+
+/* The key alsa-lib's dmix makes its segment and its semaphore under, as
+ * /etc/asound.conf sets it (ipc_key 1024; the first card adds nothing) */
+#define MIX_KEY 1024
 
 static int fails;
 
@@ -403,7 +415,7 @@ static void stopped_is_stopped(void)
 
 /* Links, message queues, the process's own personality, and a call newer
  * than the filter's list */
-static void no_links(void)
+static void no_links(bool sound)
 {
 	struct stat st;
 	int id;
@@ -427,10 +439,12 @@ static void no_links(void)
 	check(refused((int)syscall(SYS_mq_open, "/zyrun-probe", O_CREAT | O_RDWR, 0600, NULL)) &&
 	      refused((int)syscall(SYS_mq_unlink, "/zyrun-probe")) && refused((int)syscall(SYS_msgget, IPC_PRIVATE, IPC_CREAT | 0600)),
 	      "no message queue, POSIX's or System V's (EPERM)");
-	id = shmget(IPC_PRIVATE, 4096, IPC_CREAT | 0600);
-	check(id >= 0 && shmctl(id, IPC_RMID, NULL) == 0, "shared memory, which the sound's mix is made of, is made and removed");
-	id = semget(IPC_PRIVATE, 1, IPC_CREAT | 0600);
-	check(id >= 0 && semctl(id, 0, IPC_RMID) == 0, "and a semaphore");
+	if (!sound) {
+		id = shmget(IPC_PRIVATE, 4096, IPC_CREAT | 0600);
+		check(id >= 0 && shmctl(id, IPC_RMID, NULL) == 0, "shared memory, which the sound's mix is made of, is made and removed");
+		id = semget(IPC_PRIVATE, 1, IPC_CREAT | 0600);
+		check(id >= 0 && semctl(id, 0, IPC_RMID) == 0, "and a semaphore");
+	}
 	check(refused((int)syscall(SYS_personality, 0xffffffffUL)), "personality() is refused (EPERM)");
 	errno = 0;
 	check(syscall(ZYRUN_NR_NEWEST + 1, 0, 0, 0) < 0 && errno == ENOSYS && syscall(900, 0, 0, 0) < 0 && errno == ENOSYS,
@@ -1912,10 +1926,6 @@ static int ends(const char *kind, const char *more)
 	return 1;
 }
 
-/* The key alsa-lib's dmix makes its segment and its semaphore under, as
- * /etc/asound.conf sets it (ipc_key 1024; the first card adds nothing) */
-#define MIX_KEY 1024
-
 /* ipcleft: see the head of this file */
 static void ipc_left(void)
 {
@@ -1927,6 +1937,130 @@ static void ipc_left(void)
 	check(shm >= 0 && sem >= 0 && at != (char *)-1 && semop(sem, &take, 1) == 0 && writes("/data/ipc-made", "made\n"),
 	      "a segment and a semaphore set made under the mix's own key, the segment written, the semaphore taken "
 	      "and not given back");
+}
+
+/* ---- "sound": a box beside a song ---- */
+
+#define SOUND_FRAMES 960
+
+/* In the box */
+static void sound_door(bool given)
+{
+	mix_client line = { 0 };
+	int16_t data[2 * SOUND_FRAMES];
+	char got[64];
+	struct stat st;
+	int type = 0, i, ok;
+	socklen_t len = sizeof type;
+
+	check(getsockopt(ZYRUN_SOUND_FD, SOL_SOCKET, SO_TYPE, &type, &len) == 0 && type == SOCK_SEQPACKET,
+	      "the sound's door is open, at its number");
+	check(lstat("/dev/snd", &st) != 0 && errno == ENOENT, "no /dev/snd: none of the card's nodes");
+	errno = 0;
+	ok = shmget(MIX_KEY, 0, 0) < 0 && errno == ENOSYS;
+	errno = 0;
+	ok = ok && shmget(IPC_PRIVATE, 4096, IPC_CREAT | 0600) < 0 && errno == ENOSYS;
+	errno = 0;
+	ok = ok && shmat(0, NULL, 0) == (void *)-1 && errno == ENOSYS;
+	errno = 0;
+	ok = ok && shmctl(0, IPC_RMID, NULL) < 0 && errno == ENOSYS;
+	errno = 0;
+	ok = ok && semget(MIX_KEY, 0, 0) < 0 && errno == ENOSYS;
+	errno = 0;
+	check(ok && semctl(0, 0, IPC_RMID) < 0 && errno == ENOSYS,
+	      "no System V memory and no semaphore, the card's mix among them (ENOSYS)");
+	check(reads(ZYRUN_EQ_CONF, got, sizeof got) == 5 && strcmp(got, "pcms\n") == 0 &&
+	      reads(ZYRUN_EQ_HOOK, got, sizeof got) == 5 && strcmp(got, "hook\n") == 0 &&
+	      open(ZYRUN_EQ_CONF, O_WRONLY) < 0 && errno == EROFS && open(ZYRUN_EQ_HOOK, O_WRONLY) < 0 &&
+	      errno == EROFS && stat(ZYRUN_EQ_SHARE, &st) != 0,
+	      "its two ALSA files where alsa-lib looks for them, read only, and no equalizer's share");
+	if (!given) {
+		check(!mix_join_door(&line, ZYRUN_SOUND_FD), "a keeper with no line for it says so, and the app goes on");
+		return;
+	}
+	if (!mix_join_door(&line, ZYRUN_SOUND_FD)) {
+		check(0, "a line, asked for at the door");
+		return;
+	}
+	for (i = 0; i < SOUND_FRAMES; i++) data[2 * i] = (int16_t)i, data[2 * i + 1] = (int16_t)-i;
+	mix_playing(&line, true);
+	ok = mix_write(&line, data, SOUND_FRAMES) == SOUND_FRAMES && send(line.fd, "w", 1, MSG_NOSIGNAL) == 1;
+	/* As the plugin waits: asked for before the look, so none is missed */
+	while (ok && (__atomic_exchange_n(&line.q->waiting, 1, __ATOMIC_SEQ_CST), mix_queued(&line)))
+		ok = poll(&(struct pollfd){ .fd = line.fd, .events = POLLIN }, 1, 5000) == 1 &&
+		     recv(line.fd, got, 1, 0) == 1 && got[0] == 'r';
+	check(ok, "a line, asked for at the door: its memory and its socket come through, it is played into, and told that it was");
+	mix_leave(&line, false);
+}
+
+/* Outside: the keeper's part of it, by the same calls (tools/appsound.h has
+ * the real one, make check-appsound) */
+static int door_outside(const char *file, char **cmd)
+{
+	int pair[2], line[2], mem, i, ok = 1;
+	char byte;
+	mix_ring *q;
+	pid_t pid;
+
+	if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair) != 0 || (pid = fork()) < 0) return 1;
+	if (pid != 0) {
+		if (dup2(pair[1], 9) != 9) return 1;
+		execv(cmd[0], cmd);
+		return 127;
+	}
+	close(pair[1]);
+	if (recv(pair[0], &byte, 1, 0) != 1 || byte != 'o') _exit(1);
+	if (strcmp(file, "none") == 0) _exit(send(pair[0], "n", 1, MSG_NOSIGNAL) != 1);
+	if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, line) != 0 ||
+	    (mem = (int)syscall(SYS_memfd_create, "zyrun-probe", 1U)) < 0 || ftruncate(mem, sizeof *q) != 0 ||
+	    (q = mmap(NULL, sizeof *q, PROT_READ | PROT_WRITE, MAP_SHARED, mem, 0)) == MAP_FAILED)
+		_exit(1);
+	if (mix_give(pair[0], (const int[2]){ line[1], mem }) != 0) _exit(1);
+	close(line[1]);
+	if (recv(line[0], &byte, 1, 0) != 1 || byte != 'w' || !MIX_LOAD(&q->playing)) _exit(1);
+	for (i = 0; i < SOUND_FRAMES; i++)
+		if (q->data[2 * i] != (int16_t)i || q->data[2 * i + 1] != (int16_t)-i) ok = 0;
+	ok = ok && MIX_LOAD(&q->written) == SOUND_FRAMES;
+	MIX_STORE(&q->read, SOUND_FRAMES);
+	if (ok && writes(file, "heard\n")) ok = send(line[0], "r", 1, MSG_NOSIGNAL) == 1;
+	_exit(!ok);
+}
+
+/* Outside, under the real keeper: the worker's part of it. NAME is the
+ * session's; FILE is written once the whole line was heard. */
+static int worker_outside(const char *name, const char *file)
+{
+	mix_request ask;
+	struct iovec iov = { .iov_base = &ask, .iov_len = sizeof ask };
+	union { struct cmsghdr align; char buf[CMSG_SPACE(sizeof(int))]; } control;
+	struct msghdr msg = { .msg_iov = &iov, .msg_iovlen = 1, .msg_control = control.buf,
+	                      .msg_controllen = sizeof control.buf };
+	struct pollfd p = { .fd = mix_socket_at(true, name), .events = POLLIN };
+	int fd, mem, ok = 1;
+	unsigned at = 0;
+	mix_ring *q;
+	char byte;
+
+	if (p.fd < 0 || !writes(file, "waits\n") || poll(&p, 1, 20000) != 1 || (fd = accept(p.fd, NULL, NULL)) < 0 ||
+	    recvmsg(fd, &msg, 0) != (ssize_t)sizeof ask || ask.source != MIX_PCM || !CMSG_FIRSTHDR(&msg))
+		return 1;
+	memcpy(&mem, CMSG_DATA(CMSG_FIRSTHDR(&msg)), sizeof mem);
+	q = mmap(NULL, sizeof *q, PROT_READ | PROT_WRITE, MAP_SHARED, mem, 0);
+	if (q == MAP_FAILED) return 1;
+	while (ok && at < SOUND_FRAMES) {
+		const unsigned end = MIX_LOAD(&q->written);
+
+		for (; at < end; at++)
+			if (q->data[2 * at] != (int16_t)at || q->data[2 * at + 1] != (int16_t)-at) ok = 0;
+		MIX_STORE(&q->read, at);
+		if (__atomic_exchange_n(&q->waiting, 0, __ATOMIC_SEQ_CST)) send(fd, "r", 1, MSG_NOSIGNAL);
+		__atomic_exchange_n(&q->sleeping, 1, __ATOMIC_SEQ_CST);
+		if (at < SOUND_FRAMES && MIX_LOAD(&q->written) == at) ok = ok && recv(fd, &byte, 1, 0) == 1;
+	}
+	ok = ok && MIX_LOAD(&q->playing);
+	/* The keeper closes the line with the app's */
+	while (recv(fd, &byte, 1, 0) > 0) {}
+	return !(ok && writes(file, "heard\n"));
 }
 
 /* --ipc: the script's look at them from outside */
@@ -2000,6 +2134,7 @@ int main(int argc, char **argv)
 	const char *more = argc > 3 ? argv[3] : argc == 1 && getenv("ZYRUN_PROBE_MORE") ? getenv("ZYRUN_PROBE_MORE") : "";
 	const char *netw = argc > 2 ? argv[2] : getenv("ZYRUN_PROBE_NET") ? getenv("ZYRUN_PROBE_NET") : "";
 	int net = strcmp(netw, "net") == 0;
+	bool sound;
 	char cwd[256] = "", v[64], pid[32];
 	struct stat st;
 	unsigned long f;
@@ -2010,11 +2145,16 @@ int main(int argc, char **argv)
 	if (argc >= 4 && strcmp(argv[1], "--stage") == 0) return stage(argc, argv);
 	if (argc == 4 && strcmp(argv[1], "--asked") == 0) return asked_read(argv[2], argv[3]);
 	if (argc >= 3 && strcmp(argv[1], "--ipc") == 0) return ipc_outside(argc, argv);
+	if (argc >= 4 && strcmp(argv[1], "--door") == 0) return door_outside(argv[2], argv + 3);
+	if (argc == 4 && strcmp(argv[1], "--worker") == 0) return worker_outside(argv[2], argv[3]);
 	if (word_after(more, "ends=", v, sizeof v)) return ends(v, more);
 	printf("in the box, %s\n", net ? "with the internet permission" : "with no permission");
 	/* Before it opens anything itself */
-	for (fd = 3; fd < 64 && fcntl(fd, F_GETFD) < 0; fd++) {}
-	check(fd == 64, "no file its starter left open is open");
+	sound = has(more, "sound") || has(more, "nosound");
+	for (fd = sound ? ZYRUN_SOUND_FD + 1 : 3; fd < 64 && fcntl(fd, F_GETFD) < 0; fd++) {}
+	check(fd == 64, sound ? "no file its starter left open is open but the sound's door" :
+	                        "no file its starter left open is open");
+	if (sound) sound_door(has(more, "sound"));
 	check(getcwd(cwd, sizeof cwd) && strcmp(cwd, "/app") == 0, "the working folder is /app");
 	check(getenv("HOME") && strcmp(getenv("HOME"), "/data") == 0 &&
 	      getenv("XDG_RUNTIME_DIR") && strcmp(getenv("XDG_RUNTIME_DIR"), "/tmp") == 0 &&
@@ -2194,7 +2334,7 @@ int main(int argc, char **argv)
 	      "no session and no process group of its own: setsid() and setpgid() are refused (EPERM)");
 	processes();
 	stopped_is_stopped();
-	no_links();
+	no_links(sound);
 	pairs(net);
 	locks();
 	no_peek();

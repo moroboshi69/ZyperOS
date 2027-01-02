@@ -14,6 +14,7 @@
 #include "clock_saver.h"
 #include "mesh_screen.h"
 #include "share_screen.h"
+#include "multiplayer_local.h"
 #include "multiplayer_screen.h"
 #include "sync_screen.h"
 #include "immich_screen.h"
@@ -192,7 +193,7 @@ static const char *shot_notice_key = "";
 /* --popup saved|loaded|save_failed|srm_failed|load_failed|slot_empty|no_states|dslang|corestate|savechanged|stick_on|stick_off|
  * shot|shader|display|disk_side|disk_in|disk_out|disk_first|speed N|
  * seat_joined|seat_left|seat_stopped|seat_turns|seat_off|seat_turns_off|
- * seat_waiting|alone:
+ * seat_usb_off|seat_waiting|alone:
  * the pop-up of the SELECT hotkeys, as on_quick and on_speed put it over a
  * game (notice_render, no badge, no Zyper), and Multiplayer's pop-ups and
  * notices; N is the step for speed, in quarters (6 is 1.5x) */
@@ -917,6 +918,7 @@ static void shot_draw_slots(app *a)
  * port_menu shows it over OpenBOR; --backdrop PNG puts a picture of a real
  * game under it in place of the made-up frame, at the screen's size. */
 int shot_gamemenu, shot_gamemenu_sel, shot_gamemenu_tab;
+gm_match shot_match;
 const char *shot_backdrop;
 /* The Controls tab's (src/ctltab_screen.h), with --gm-tab 2: --gm-all,
  * Applies To on All <System>; --gm-pick, the choices of the button under
@@ -2334,6 +2336,13 @@ static void shot_compose_once(app *a)
 		return;
 	}
 	mp4_covers_settle();
+#ifdef ZYPEROS_DESK
+	if (shot_match != GM_MATCH_NONE && a->sys.count > 0 && !match_playing()) {
+		const sysview *v = &a->view[a->sys_cursor];
+
+		multiplayer_match_shot(shelf_owner(a, a->sys_cursor, v->cursor), sv_game(v, v->cursor), shot_match);
+	}
+#endif
 	if (shot_menu && shot_menu_label) {
 		menu_row rows[MENU_MAX_ROWS];
 		menu_bufs b;
@@ -3246,6 +3255,8 @@ static void shot_compose_once(app *a)
 			             : MV[m].on[0] || MV[m].on[1] || m == 7 ? S_KEYHINT_KEEP_GOING_OR_STOP
 			             : S_KEYHINT_CLOSE);
 		}
+	} else if (shot_hot && !strcmp(shot_hot_now, "starting")) {
+		hot_load_preview(a);
 	} else if (shot_hot)
 		hot_preview(a, pose_name(shot_hot_ssid ? shot_hot_ssid : "ZyperOS-7A2B"),
 		            pose_name(shot_hot_pass ? shot_hot_pass : "q7mx-3kpa"), atoi(shot_hot_phones),
@@ -3425,6 +3436,13 @@ static void shot_compose_once(app *a)
 			/* ...a browser took player 2 from Take Turns */
 			shot_notice_head = T(S_MULTIPLAYER_TURNS);
 			snprintf(pbody, sizeof pbody, "%s", T(S_MENU_OFF_TITLE));
+		} else if (!strcmp(shot_popup, "seat_usb_off")) {
+			/* ...and the USB controller, which is player 1's again */
+			char one[48];
+
+			snprintf(one, sizeof one, T(S_MULTIPLAYER_PLAYER), 1);
+			shot_notice_head = T(S_MULTIPLAYER_CONTROLLER);
+			snprintf(pbody, sizeof pbody, "%s", one);
 		} else if (!strcmp(shot_popup, "multiplayer_radio")) {
 			shot_notice_head = T(S_MULTIPLAYER_ROW);
 			snprintf(pbody, sizeof pbody, "%s", T(S_MULTIPLAYER_RADIO_TIP));

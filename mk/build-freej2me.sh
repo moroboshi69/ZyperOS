@@ -144,6 +144,9 @@ mkdir -p $R/lib/fonts
 cp /work/fonts/DejaVuSans.ttf $R/lib/fonts/
 cp /work/fonts/LICENSE $R/lib/fonts/LICENSE-DejaVu
 cp /work/fonts/fontconfig.properties $R/lib/
+# And the copy of the jar that the runtime target leaves in its bin/ out: the
+# core runs the one in Bios/, so a card would carry it twice
+rm $R/bin/freej2me_plus-lr.jar
 tar -C /tmp/rt --sort=name --owner=0 --group=0 --numeric-owner -cf - freej2me_plus_runtime | gzip -n > $rt
 '
 
@@ -158,10 +161,6 @@ RT="$SRC/build/freej2me_plus_runtime_linux-arm64.tar.gz"
 rm -rf "$WORK/check" && mkdir -p "$WORK/check/jar" "$WORK/check/rt"
 ( cd "$WORK/check/jar" && unzip -q "$JAR" )
 tar -xzf "$RT" -C "$WORK/check/rt"
-# The runtime target copies the jar into the runtime's bin/ as well, with its
-# own entry times; the core runs the one in Bios/, checked above, so the copy
-# is left out of the runtime's sum, which is jlink's output and repeats
-rm "$WORK/check/rt/freej2me_plus_runtime/linux-arm64/bin/freej2me_plus-lr.jar"
 GOT=$(shasum -a 256 "$SO" | cut -d' ' -f1)
 GOT_JAR=$(tree_sha "$WORK/check/jar")
 GOT_RT=$(tree_sha "$WORK/check/rt")

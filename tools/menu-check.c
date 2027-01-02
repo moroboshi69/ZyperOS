@@ -1244,17 +1244,24 @@ static void zyperos_menu_online(void)
 		int m;
 
 		sys_menu_ra_value(NULL, false, v, sizeof v);
-		m = sys_menu_ra_rows(v, true, true, pr, pid);
+		m = sys_menu_ra_rows(v, true, true, true, pr, pid);
 		ck(m == RAP_ROWS && pid[0] == RAP_ACCOUNT && pr[0].live && !strcmp(lbl(&pr[0]), "Account") &&
 		   !strcmp(val(&pr[0]), "Sign in"), "RetroAchievements' page: Account first, Sign in with none");
-		ck(pid[1] == RAP_PROGRESS && pr[1].live && !strcmp(lbl(&pr[1]), "Progress Pop-ups") &&
-		   !strcmp(val(&pr[1]), "On"), "then Progress Pop-ups, On");
-		ck(pid[2] == RAP_PLAYING && pr[2].live && !strcmp(lbl(&pr[2]), "Show Game on Profile") &&
-		   !strcmp(val(&pr[2]), "On"), "then Show Game on Profile, On");
-		sys_menu_ra_rows(v, false, true, pr, pid);
-		ck(!strcmp(val(&pr[1]), "Off") && !strcmp(val(&pr[2]), "On"), "Off when it is");
-		sys_menu_ra_rows(v, true, false, pr, pid);
-		ck(!strcmp(val(&pr[1]), "On") && !strcmp(val(&pr[2]), "Off"), "each its own");
+		ck(pid[1] == RAP_UNLOCKS && pr[1].live && !strcmp(lbl(&pr[1]), "Achievement Pop-ups") &&
+		   !strcmp(val(&pr[1]), "On"), "then Achievement Pop-ups, On");
+		ck(pid[2] == RAP_PROGRESS && pr[2].live && !strcmp(lbl(&pr[2]), "Progress Pop-ups") &&
+		   !strcmp(val(&pr[2]), "On"), "then Progress Pop-ups, On");
+		ck(pid[3] == RAP_PLAYING && pr[3].live && !strcmp(lbl(&pr[3]), "Show Game on Profile") &&
+		   !strcmp(val(&pr[3]), "On"), "then Show Game on Profile, On");
+		sys_menu_ra_rows(v, false, true, true, pr, pid);
+		ck(!strcmp(val(&pr[1]), "Off") && !strcmp(val(&pr[2]), "On") && !strcmp(val(&pr[3]), "On"),
+		   "Achievement Pop-ups Off, alone");
+		sys_menu_ra_rows(v, true, false, true, pr, pid);
+		ck(!strcmp(val(&pr[1]), "On") && !strcmp(val(&pr[2]), "Off") && !strcmp(val(&pr[3]), "On"),
+		   "Progress Pop-ups Off, alone");
+		sys_menu_ra_rows(v, true, true, false, pr, pid);
+		ck(!strcmp(val(&pr[1]), "On") && !strcmp(val(&pr[2]), "On") && !strcmp(val(&pr[3]), "Off"),
+		   "Show Game on Profile Off, alone");
 		sys_menu_ra_value("eric", false, v, sizeof v);
 		ck(!strcmp(v, "Linked as eric"), "signed in: Linked as and the name");
 		sys_menu_ra_value("eric", true, v, sizeof v);
@@ -4294,6 +4301,62 @@ static void multiplayer_row(void)
 	ck(i == n && n == 8, "without it, every other game keeps its eight");
 }
 
+/* Each tab's rows in a match, against the same game's alone: the same rows in
+ * the same places, and quiet the ones that would change the game itself. */
+static void match_rows(void)
+{
+	static const gm_row off[] = { GM_SAVE, GM_LOAD, GM_UNDO, GM_QUICK, GM_CHEATS, GM_CHEEVOS, GM_COREOPTS, GM_PAK,
+		GM_MULTIPLAYER, GM_LINK };
+	static const gm_match kinds[] = { GM_MATCH_HERE, GM_MATCH_LINKED, GM_MATCH_RADIO };
+	static const char *const said[] = { "on this handheld", "with another handheld", "by the DS's radio" };
+	gm_ui u = { 0 }, alone;
+	gm_bufs b, was;
+	menu_row rows[GM_MAX_ROWS], before[GM_MAX_ROWS];
+	gm_row ids[GM_MAX_ROWS];
+	char what[160];
+	int k, t, i, j;
+
+	printf("in-game menu, a match:\n");
+	u.dmode = "Native"; u.earned = 12; u.total = 40; u.quick = 2;
+	u.screens = u.undo = u.cheats = u.multiplayer = true;
+	u.disc = 1; u.discs = 2;
+	u.multiplayer_value = "Connected";
+	alone = u;
+	for (k = 0; k < 3; k++) {
+		bool same = true, quiet = true, live = true, notes;
+		int n;
+		u.match = kinds[k];
+		for (t = 0; t < gm_tab_count(&u); t++) {
+			const int own = gm_tab_rows(&u, t, ids), old = gm_rows(&alone, t, before, &was);
+			n = gm_rows(&u, t, rows, &b);
+			same = same && own == old && gm_tab_count(&u) == gm_tab_count(&alone);
+			for (i = 0; i < own && i < old; i++) {
+				bool rests = (ids[i] == GM_RESET || ids[i] == GM_DISC) && u.match != GM_MATCH_HERE;
+				for (j = 0; j < (int)(sizeof off / sizeof *off); j++) rests = rests || ids[i] == off[j];
+				same = same && !strcmp(lbl(&rows[i]), lbl(&before[i]));
+				quiet = quiet && (!rests || !rows[i].live);
+				live = live && (rests || rows[i].live == before[i].live);
+			}
+			for (; i < n; i++) same = same && t == GT_GAME && ROW_IS_NOTE(rows[i]);
+		}
+		snprintf(what, sizeof what, "%s: the same tabs, rows and places", said[k]);
+		ck(same, what);
+		snprintf(what, sizeof what, "%s: the states, the slot, cheats, the core and who plays are quiet%s", said[k],
+		         u.match == GM_MATCH_HERE ? ", Reset and Disc are not" : ", and Reset and Disc");
+		ck(quiet && gm_row_rests(&u, GM_RESET) == (u.match != GM_MATCH_HERE), what);
+		snprintf(what, sizeof what, "%s: every other row is as it is alone", said[k]);
+		ck(live, what);
+		n = gm_rows(&u, GT_GAME, rows, &b);
+		notes = ROW_IS_NOTE(rows[n - 1]) && !strcmp(rows[n - 1].label, T(S_MULTIPLAYER_PROGRESS)) &&
+		        ROW_IS_NOTE(rows[n - 2]) == (u.match == GM_MATCH_RADIO);
+		u.own_saves = true;
+		i = gm_rows(&u, GT_GAME, rows, &b);
+		u.own_saves = false;
+		snprintf(what, sizeof what, "%s: a note says the progress is temporary, and none does with the player's own saves", said[k]);
+		ck(notes && i == n - 1 && !gm_row_rests(&alone, GM_SAVE), what);
+	}
+}
+
 /* The quick slot as the device's database keeps it: per system, slot 1
  * until one is picked, anything that is no slot read as 1, and the row's
  * step round the six */
@@ -5445,6 +5508,7 @@ int main(void)
 	n64_pak();
 	ctl_tab();
 	multiplayer_row();
+	match_rows();
 	gm_disc_row_only_with_discs();
 	gm_undo_row_only_with_undo();
 	gm_display_caption();

@@ -132,6 +132,10 @@ typedef struct {
 	uint64_t (*zn_radio_held)(void);
 	bool (*zn_radio_rest)(unsigned us);
 	bool radio_failed;
+	/* ParallelN64's own (mk/patches/parallel-n64-same-memory.patch): two
+	 * consoles play one game, each drawn by its own GPU, and no pixel of it
+	 * goes into the console's memory. Before the game is loaded. */
+	void (*zn_same_memory)(bool on);
 	/* The last start was refused because the game's zip is damaged, for the
 	 * launcher's ERROR line (main.c) */
 	bool     zip_damaged;

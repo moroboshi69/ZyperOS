@@ -44,4 +44,8 @@ CHECKS += check-start-soc
 #| (`rk817_empty_cal`), put together from its patches by `plastron/scripts/rk817-text.py`, marks
 #| such a level, keeps the mark over a start and lets it go at a full charge, and until then the
 #| level follows the voltage off the charger, from the third update on; and the R36S's, the clones'
-#| and the G350's trees ask for it (`zyperos,level-ruled-out`), the Pixel 2's does not
+#| and the G350's trees ask for it (`zyperos,level-ruled-out`), the Pixel 2's does not; and the
+#| log's line as the RK817's own charger ends a charge (`9-px2-rk817-wear9-charge-end.patch`'s
+#| `rk817_log_charge_end`): the counter's level before the 100% that comes right after it, the
+#| battery's voltage and current, the charge voltage and each of the chip's four end currents, and
+#| a register that cannot be read said as that, with the level as before

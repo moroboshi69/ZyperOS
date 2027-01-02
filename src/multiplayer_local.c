@@ -4,7 +4,6 @@
  * is reused. */
 #include "multiplayer_local.h"
 #include "multiplayer_screen.h"
-#include "zypernet/n64.h"
 #include "aout_route.h"
 #include "bgm.h"
 #include "card2_shelf.h"
@@ -12,8 +11,10 @@
 #include "dlq.h"
 #include "levels.h"
 #include "link_screen.h"
-#include "game_menu.h"
+#include "ingame_screen.h"
+#include "launch_screen.h"
 #include "lidrun.h"
+#include "menukeys_screen.h"
 #include "mp4c.h"
 #include "osdbar.h"
 #include "panel.h"
@@ -53,37 +54,28 @@ void multiplayer_local_tick(void)
 	                 T(S_MULTIPLAYER_ROW), T(S_MULTIPLAYER_RADIO_TIP));
 }
 
-/* No save, load or restart actions. A negative layout is a single
- * display. The DS's two notes can use the compact panel spacing. */
-enum { DS_QUIT_ROW = 4 };
+static match_play g_play;
+static bool g_playing;
 
-static void pause_panel(app *a, int selected, int layout, bool swap, bool stylus, float k)
+const match_play *match_playing(void)
 {
-	menu_row rows[DS_QUIT_ROW + 3];
-	int n = 0;
-	rows[n++] = (menu_row){ T(S_GAMEMENU_CONTINUE), NULL, true };
-	if (layout >= 0) {
-		rows[n++] = (menu_row){ T(S_GAMEMENU_SCREENS), gm_layout_label(layout), true };
-		rows[n++] = (menu_row){ T(S_GAMEMENU_SWAP), T(swap ? S_MENU_ON_TITLE : S_MENU_OFF_TITLE), true };
-		rows[n++] = (menu_row){ T(S_GAMEMENU_STYLUS), T(stylus ? S_MENU_ON_TITLE : S_MENU_OFF_TITLE), true };
-	}
-	rows[n++] = (menu_row){ T(S_GAMEMENU_QUIT), NULL, true };
-	if (layout >= 0) rows[n++] = MENU_NOTE(T(S_MULTIPLAYER_RADIO_TIP));
-	rows[n++] = MENU_NOTE(T(S_MULTIPLAYER_PROGRESS));
-	draw_shelf(a);
-	ui_scrim_k(a->r, 0, k);
-	const menu_style st = { .fixed_w = menu_std_width(a), .accent = a->tint, .close = layout >= 0 };
-	menu_draw_styled(a, &st, T(S_MULTIPLAYER_ROW), rows, n, selected);
-#ifdef ZYPEROS_DESK
-	desk_note_focus(T(S_MULTIPLAYER_ROW), selected, rows[selected].label);
-#endif
+	return g_playing ? &g_play : NULL;
+}
+
+void multiplayer_match_tick(void)
+{
+	/* Every menu and page over the match goes, at once and at each pass, as
+	 * one that has one of its own over it takes the word back as it opens:
+	 * as px2-open's quit closes them (g_ctl_close_menu), and with nothing
+	 * sent, for the game has ended. match() says why. */
+	if (g_playing && g_play.match != GM_MATCH_HERE && g_ctl_game.paused && plat_resident_match_over())
+		g_ctl_close_menu = g_menu_closing = true;
 }
 
 /* The other handheld's menu is open, and this game waits for it */
-static void held_panel(app *a, float k)
+static void held_panel(app *a, SDL_Texture *bg, float k)
 {
-	draw_shelf(a);
-	ui_scrim_k(a->r, 0, k);
+	paused_backdrop(a, bg, k);
 	link_held_match(a);
 #ifdef ZYPEROS_DESK
 	desk_note_focus(T(S_MULTIPLAYER_ROW), -1, T(S_MULTIPLAYER_HELD));
@@ -91,93 +83,24 @@ static void held_panel(app *a, float k)
 }
 
 #ifdef ZYPEROS_DESK
-void multiplayer_local_shot(app *a, bool ds, bool held)
+void multiplayer_held_shot(app *a)
 {
-	if (held) held_panel(a, 1.0f);
-	else pause_panel(a, 0, ds ? GM_LAYOUT_DEFAULT : -1, false, false, 1.0f);
+	held_panel(a, NULL, 1.0f);
+}
+
+void multiplayer_match_shot(int sys, const game_entry *game, gm_match match)
+{
+	g_play = (match_play){ .sys = sys, .game = game, .match = match };
+	g_playing = true;
 }
 #endif
-
-static bool ds_screens(int layout, bool swap)
-{
-	return plat_resident_line("SETSCREENS\tlayout=%s\tswap=%d", gm_layout_names[layout], swap ? 1 : 0) &&
-	       plat_resident_sync_screens(300);
-}
-
-static bool continue_match(app *a, bool lid, int *layout)
-{
-	const int lv = panel_open();
-	int selected = 0;
-	float k;
-	bool go = false, shown = false;
-	/* A DS match starts with the usual saved layout. Changes here
-	 * affect just this player and end when the match ends. */
-	const int quit = layout ? DS_QUIT_ROW : 1;
-	clear_input(a);
-	if (lid) lid_game_held(true);
-	while (a->running && !want_quit && !plat_resident_stop_asked() && plat_resident_match_word() != MATCH_OVER) {
-		plat_input_poll(&a->in);
-		mp4_poll();
-		ui_sounds_follow();
-		levels_keys(&a->in, BOOST_HIDE);
-		if (a->in.quit_requested) { a->running = false; break; }
-		if (a->in.pressed[IN_POWER] || idle_due(a)) { plat_note_power_pressed(); break; }
-		tick_theme(a);
-		if (lid) {
-			if (!plat_lid_shut()) { go = true; break; }
-			ui_frame_rest(30);
-			continue;
-		}
-		if (a->in.pressed[IN_MENU] || a->in.pressed[IN_BACK]) { go = true; break; }
-		if (a->in.pressed[IN_X]) break;
-		bool accept = shown && a->in.pressed[IN_ACCEPT];
-		if (accept && (selected == 0 || selected == quit)) { go = selected == 0; break; }
-		int d = in_repeat_axis(&a->in, IN_UP, IN_DOWN);
-		if (d) {
-			in_button dir = d < 0 ? IN_UP : IN_DOWN;
-			int next = selected + d;
-			if (a->in.pressed[dir]) next = (next + quit + 1) % (quit + 1);
-			else if (next < 0 || next > quit) next = selected;
-			step_sound(a, dir, selected, next);
-			selected = next;
-		}
-		if (layout) {
-			int turn = accept ? 1 : in_repeat_axis(&a->in, IN_LEFT, IN_RIGHT);
-			if (!d && turn && selected > 0 && selected < quit) {
-				bool ok;
-				if (selected == 3) {
-					ok = plat_resident_line("SETSTYLUS\ton=%d", !plat_resident_stylus()) &&
-					     plat_resident_sync_screens(300);
-				} else {
-					int next = selected == 1 ? (*layout + turn + GM_LAYOUTS) % GM_LAYOUTS : *layout;
-					ok = ds_screens(next, plat_resident_swap() != (selected == 2));
-					if (ok) *layout = next;
-				}
-				uisound_play(ok ? DS_SOUND_MOVE : DS_SOUND_DENY);
-				if (!ok) break;
-			}
-		}
-		if (!panel_frame(a, lv, &k)) break;
-		tick_tint(a);
-		pause_panel(a, selected, layout ? *layout : -1, layout && plat_resident_swap(),
-		            layout && plat_resident_stylus(), k);
-		plat_draw_osd(a->r);
-		plat_present();
-		shown = snap_shown() == lv;
-		ui_frame_rest(8);
-	}
-	if (lid) lid_game_held(false);
-	panel_close(a, lv, true);
-	clear_input(a);
-	return go;
-}
 
 /* Over the game while the other handheld's menu is open, until that one goes
  * on. MENU opens this one's own menu, and from there this player says when
  * it goes on; X is Quit, as on the Link Cable's same panel. */
 typedef enum { HELD_ON, HELD_MENU, HELD_QUIT } held_end;
 
-static held_end held_match(app *a)
+static held_end held_match(app *a, SDL_Texture *bg)
 {
 	const int lv = panel_open();
 	held_end end = HELD_QUIT;
@@ -198,7 +121,7 @@ static held_end held_match(app *a)
 		if (a->in.pressed[IN_X]) { uisound_play(DS_SOUND_ACCEPT); break; }
 		if (!panel_frame(a, lv, &k)) continue;
 		tick_theme(a);
-		held_panel(a, k);
+		held_panel(a, bg, k);
 		plat_draw_osd(a->r);
 		plat_present();
 		ui_frame_rest(8);
@@ -208,6 +131,20 @@ static held_end held_match(app *a)
 	return end;
 }
 
+static void held_over_game(app *a)
+{
+	SDL_Texture *bg = load_paused(a->r);
+	const held_end end = held_match(a, bg);
+
+	if (end == HELD_ON) game_go_on(a, bg);
+	if (bg) SDL_DestroyTexture(bg);
+	/* Once MENU is pressed here, this player's menu holds the two games as
+	 * the other one's does */
+	if (end == HELD_MENU && plat_resident_line("PAUSE")) game_menu(a);
+	else if (end != HELD_ON && !plat_resident_match_over()) gm_quit();
+}
+
+/* The match's first frame: what asked for it stays on the panel until then */
 static bool resume_match(void)
 {
 	int vol = plat_volume_get(), bri = plat_brightness_get();
@@ -253,10 +190,10 @@ static const char *ended(int result, bool pair)
 static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mode mode, zn_path *ready, const mp_session *pair)
 {
 	const mp_profile *p = pair ? pair->profile : mp_system(s->tag);
-	const bool radio = pair && p && p->transport == MP_RADIO;
-	char core[1024], rom[LIB_PATH * 2], dir[] = "/tmp/zypernet-local.XXXXXX", keys[384];
+	const bool radio = pair && p && p->transport == MP_RADIO, dual = g_game_dual;
+	char core[1024], rom[LIB_PATH * 2], dir[] = "/tmp/zypernet-local.XXXXXX", keys[1024], map[320], pause[sizeof dir + 16];
 	mp_launch run;
-	int rn, cn, layout = GM_LAYOUT_DEFAULT;
+	int rn, cn, sys, lent = -1;
 	bool played = false, stopping = false;
 	const char *error = T(S_MULTIPLAYER_CONTENT);
 	unsigned waited;
@@ -283,6 +220,17 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 	if (!plat_resident_temporary() || (pair && !(radio ? plat_resident_radio() : plat_resident_match()))) { error = T(S_MULTIPLAYER_CORE); goto failed; }
 	if (!mkdtemp(dir)) goto failed;
 
+	/* What the menus over it are about: the game's system here, or for one
+	 * that has no game of it, and so no shelf, the system alone */
+	sys = sys_at_tag(a, p->tag);
+	if (sys < 0) sys = lent = sys_lend(a, p->tag);
+	if (sys < 0) goto done;
+	s = &a->sys.systems[sys];
+	g_play = (match_play){ .sys = sys, .game = g, .match = radio ? GM_MATCH_RADIO : pair ? GM_MATCH_LINKED : GM_MATCH_HERE };
+	g_playing = true;
+	g_game_dual = radio;
+	gm_mem_reset();
+
 	/* No resume, exit state, card frame, achievements, cheats or quick slot.
 	 * Diatom scopes both the cartridge and the core's own saves to dir. */
 	multiplayer_quick_clear();
@@ -290,25 +238,31 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 		snprintf(keys, sizeof keys, "paused=1\ttemporary=1\tscreens=2\tradio=%s\tseat=%d\tsaves=%s",
 		         run.socket, pair->host ? 0 : 1, dir);
 	else if (pair)
-		snprintf(keys, sizeof keys, "paused=1\ttemporary=1%s\tmatch=%s\tsystem=%s\tseat=%d\tsaves=%s",
-		         n64 ? "\tstick=dpad" : "", run.socket, p->system, pair->host ? 0 : 1, dir);
-	else snprintf(keys, sizeof keys, "paused=1\ttemporary=1%s\tsaves=%s", n64 ? "\tstick=dpad" : "", dir);
+		snprintf(keys, sizeof keys, "paused=1\ttemporary=1\tmatch=%s\tsystem=%s\tseat=%d\tsaves=%s",
+		         run.socket, p->system, pair->host ? 0 : 1, dir);
+	else snprintf(keys, sizeof keys, "paused=1\ttemporary=1\tsaves=%s", dir);
+	/* The player's look and buttons, as in any game of the system */
+	game_match_keys(s, g ? g->file : "", keys, sizeof keys, map, sizeof map);
 	plat_resident_run_keys(keys);
-	plat_resident_map(n64 ? ZN_N64_MAP : "");
+	plat_resident_map(map);
+	/* The frame that a pause stops at, for what is drawn over it: in the
+	 * match's own folder, gone with it */
+	snprintf(pause, sizeof pause, "%s/pause.bmp", dir);
 	uisound_release();
 	bgm_hold(BGM_HOLD_GAME, true);
 	aout_before_launch();
 	plat_resident_quiet(aout_game_quiet(mp4c_playing()));
-	if (!plat_resident_send(&(plat_game_run){ .tag = p->tag, .core = core, .rom = rom })) {
+	if (!plat_resident_send(&(plat_game_run){ .tag = p->tag, .core = core, .rom = rom, .preview = pause })) {
 		plat_resident_run_keys("");
 		goto done;
 	}
 	g_ctl_game = (ctl_game_state){ .on = true, .since = (long)time(NULL) };
 	snprintf(g_ctl_game.tag, sizeof g_ctl_game.tag, "%s", p->tag);
 	snprintf(g_ctl_game.core, sizeof g_ctl_game.core, "%s", p->core);
-	snprintf(g_ctl_game.name, sizeof g_ctl_game.name, "%s", s ? s->name : p->tag);
+	snprintf(g_ctl_game.name, sizeof g_ctl_game.name, "%s", s->name);
 	memcpy(g_ctl_game.path, rom, (size_t)rn + 1);
 	screen_shader_apply();
+	game_look_send(a, sys);
 	dlq_game(true);
 	game_idle_say(a);
 	/* For paused=1 PAUSE terminates the startup commands. Without it
@@ -325,34 +279,29 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 		g_snap->ok = false;
 		g_ctl_game.paused = true;
 		levels_game_paused(true);
-		bool go = !stopping && a->running && !want_quit && !plat_run_power_pressed() && strcmp(why, "quit");
-		const bool held = pair && !strcmp(why, "link");
-		if (go && !played) {
-			if (radio) {
-				bool swap;
-				screens_get(p->tag, &layout, &swap);
-				go = ds_screens(layout, swap);
-			} else if (!pair) go = setup(a, s, g, p, mode, ready);
+		if (stopping || !a->running || want_quit || plat_run_power_pressed() || !strcmp(why, "quit")) {
+			stopping = true;
+			if (!plat_resident_stop_asked()) gm_quit();
+		} else if (!played) {
+			bool go = pair || setup(a, s, g, p, mode, ready);
 			if (!go && mode != MP_PHONE) error = T(mode == MP_USB ? S_MULTIPLAYER_USB_NONE : S_MULTIPLAYER_FAILED);
-		} else if (go && held) {
-			/* Once MENU is pressed here, this player's menu holds the two
-			 * games as the other one's does */
-			held_end end = held_match(a);
-			go = end == HELD_ON || (end == HELD_MENU && plat_resident_line("PAUSE") && continue_match(a, false, radio ? &layout : NULL));
-		} else if (go) {
-			go = continue_match(a, !strcmp(why, "lid"), radio ? &layout : NULL);
+			/* Over before it began: the other handheld is gone */
+			if (!pair || !plat_resident_match_over()) {
+				played = go && !plat_resident_stop_asked() && resume_match();
+				radio_tip = played && radio && !strcmp(p->tag, "NDS");
+				stopping = !played;
+				if (stopping && !plat_resident_stop_asked()) gm_quit();
+			}
 		}
+		/* From here as over every game (src/launch_screen.c) */
+		else if (!strcmp(why, "lock")) game_lock(a);
+		else if (!strcmp(why, "power")) { mk_lock_by_power(); game_lock(a); }
+		else if (!strcmp(why, "quick")) game_sheet(a);
+		else if (!strcmp(why, "lid")) game_lid(a);
+		else if (pair && !strcmp(why, "link")) held_over_game(a);
+		else game_menu(a);
 		levels_game_paused(false);
 		g_ctl_game.paused = false;
-		/* Over under the menu: the other handheld is gone */
-		if (pair && plat_resident_match_word() == MATCH_OVER) continue;
-		if (go && !plat_resident_stop_asked() && resume_match()) {
-			if (!played && radio && !strcmp(p->tag, "NDS")) radio_tip = true;
-			played = true;
-		} else {
-			stopping = true;
-			if (!plat_resident_stop_asked()) plat_resident_line("STOP");
-		}
 	}
 	radio_tip = false;
 	const char *last = ended(result, pair != NULL);
@@ -363,9 +312,12 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 	}
 	dlq_game(false);
 	g_ctl_game = (ctl_game_state){0};
-	g_ctl_close_menu = false;
+	g_ctl_close_menu = g_menu_closing = false;
 	screen_shader_apply();
 done:
+	g_playing = false;
+	g_game_dual = dual;
+	sys_lent_back(a, lent);
 	aout_on_shelf();
 	bgm_hold(BGM_HOLD_GAME, false);
 	if (!rm_tree(dir)) perror("multiplayer: temporary save directory");
@@ -385,10 +337,10 @@ bool multiplayer_local(app *a, const system_cfg *s, const game_entry *g, mp_loca
 	return mode != MP_WIRELESS && match(a, s, g, mode, ready, NULL);
 }
 
-bool multiplayer_wireless(app *a, const mp_session *session, zn_path *way)
+bool multiplayer_wireless(app *a, const mp_session *session, zn_path *way, const game_entry *game)
 {
 	zn_match_way(way);
-	const bool played = session && match(a, NULL, NULL, MP_WIRELESS, NULL, session);
+	const bool played = session && match(a, NULL, session->host ? game : NULL, MP_WIRELESS, NULL, session);
 	zn_match_way(NULL);
 	return played;
 }

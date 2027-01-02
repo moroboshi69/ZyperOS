@@ -125,7 +125,7 @@ if [ -n "$runs" ]; then
 	${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -O1 -g -Isrc -o build-native/zyrun \
 		tools/zyrun.c src/zyrun.c 2> build-native/zyrun.log
 	${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -O1 -g -pthread -Isrc -o build-native/zyrun-probe \
-		tools/zyrun-probe.c src/zyrun.c src/cardask.c 2>> build-native/zyrun.log
+		tools/zyrun-probe.c src/zyrun.c src/cardask.c -lm 2>> build-native/zyrun.log
 	# And zyrun on a kernel that states what the check says it states
 	# (tools/uname-said.c), as no computer's own states a level for apps
 	rm -f build-native/zyrun-said
@@ -495,6 +495,35 @@ if [ -n "$runs" ]; then
 	[ "$rc" = 0 ] && [ "$(cat "$T/cache/made" 2> /dev/null)" = again ] &&
 		ok "with a cache and the equalizer's files: all of it held, the cache written here" ||
 		bad "the program in the box with a cache and the equalizer ended with $rc"
+
+	# The shared output (src/zyrun.h, "The sound beside a song"), with the
+	# probe outside as the door's other end, and a /dev/snd here that the
+	# box must not have; then a keeper with no line to give
+	made_snd=
+	if [ ! -e /dev/snd ] && $AS mkdir /dev/snd 2> /dev/null; then
+		$AS mknod /dev/snd/controlC0 c 116 0 && $AS mknod /dev/snd/pcmC0D0p c 116 16 && made_snd=1
+	fi
+	for said in "$T/heard" none; do
+		more=sound
+		[ "$said" != none ] || more=nosound
+		$AS "$T/app/zyrun-probe" --door "$said" "$Z" --sound 9 "$T/eq/conf" "$T/eq/hook" \
+			--folder "$T/Music" Music --app "$T/app" --data "$T/data" -- /app/zyrun-probe "$T/outside" nonet $more
+		rc=$?
+		[ "$rc" = 0 ] && { [ "$said" = none ] || [ "$(cat "$said" 2> /dev/null)" = heard ]; } &&
+			ok "with the shared output, $([ "$said" = none ] && echo "a keeper that gives no line" || echo "a line played into and heard here"): all of it held" ||
+			bad "the program in the box with --sound ($more) ended with $rc"
+	done
+	[ -z "$made_snd" ] || $AS rm -rf /dev/snd
+	# The door is what it has to be, or there is no box: no file, no number
+	# that is closed, no other kind of socket
+	for said in "9< $T/eq/conf" '9<&-'; do
+		out=$($AS sh -c "exec \"\$@\" $said" zyrun-check "$Z" --sound 9 "$T/eq/conf" "$T/eq/hook" \
+			--app "$T/app" --data "$T/data" -- /app/zyrun-probe "$T/outside" nonet sound 2>&1)
+		rc=$?
+		case $out in *"the sound's door"*) ;; *) rc="$rc, another line" ;; esac
+		[ "$rc" = 125 ] && ok "a door that is a file of the card's, or closed ($said): no box, and zyrun's line" ||
+			bad "a door that is no socket ($said) gave $rc and: $out"
+	done
 
 	# The motor's pipe: a folder for this run with the pipe in it, as
 	# launch.sh makes it, and its reader here, as portkeys is on a handheld

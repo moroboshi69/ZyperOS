@@ -305,17 +305,6 @@ void pcm_share_take_back(void)
 	SDL_UnlockMutex(M.lock);
 }
 
-bool pcm_share_holding(void)
-{
-	bool h;
-
-	if (!ready()) return false;
-	SDL_LockMutex(M.lock);
-	h = M.at[0] || M.opening || M.closing;
-	SDL_UnlockMutex(M.lock);
-	return h;
-}
-
 void pcm_share_mute(bool on)
 {
 	if (!ready()) return;

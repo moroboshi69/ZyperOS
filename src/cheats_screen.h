@@ -61,7 +61,6 @@ typedef struct {
 	bool        on_first;   /* START: the ones that are on first */
 	bool        note;       /* the top line, as signed in with a set */
 } cheats_shot;
-void cheats_rows_report(app *a);
 void cheats_page_shot(app *a, SDL_Texture *bg, const cheats_shot *o);
 void cheats_crash_shot(app *a);
 

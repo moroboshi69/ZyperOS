@@ -85,7 +85,6 @@ const dl_counts *dl_count_shown(const char *only);
 unsigned dl_count_gen(void);
 /* The library's count, as a run changed the card: the next page counts again */
 void dl_count_stale(void);
-bool dl_count_is_stale(void);
 
 /* A shot's stand-in count (NULL: none): shown for every scope, and its own
  * switches read in place of the database's */

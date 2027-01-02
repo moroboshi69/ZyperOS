@@ -142,6 +142,75 @@ fail:
 	return false;
 }
 
+/* An app's sound goes to no name: a box has no such socket (src/zyrun.h). It
+ * has a door, one open file to its own keeper outside (tools/appsound.h),
+ * and asks there for each line: the answer is a byte, with the line's socket
+ * and its ring where the byte says yes. Given by the keeper, never by the
+ * app, so that the ring is one the app cannot cut short. */
+static inline int mix_give(int door, const int give[2])
+{
+	struct iovec iov = { .iov_base = (void *)"y", .iov_len = 1 };
+	union { struct cmsghdr align; char buf[CMSG_SPACE(2 * sizeof(int))]; } control = { 0 };
+	struct msghdr msg = { .msg_iov = &iov, .msg_iovlen = 1,
+	                      .msg_control = control.buf, .msg_controllen = sizeof control.buf };
+	struct cmsghdr *c = CMSG_FIRSTHDR(&msg);
+
+	c->cmsg_level = SOL_SOCKET;
+	c->cmsg_type = SCM_RIGHTS;
+	c->cmsg_len = CMSG_LEN(2 * sizeof(int));
+	memcpy(CMSG_DATA(c), give, 2 * sizeof(int));
+	return sendmsg(door, &msg, MSG_NOSIGNAL | MSG_DONTWAIT) == 1 ? 0 : -1;
+}
+
+static inline bool mix_join_door(mix_client *s, int door)
+{
+	char byte = 0;
+	struct iovec iov = { .iov_base = &byte, .iov_len = 1 };
+	union { struct cmsghdr align; char buf[CMSG_SPACE(2 * sizeof(int))]; } control;
+	struct msghdr msg = { .msg_iov = &iov, .msg_iovlen = 1,
+	                      .msg_control = control.buf, .msg_controllen = sizeof control.buf };
+	int got[2], type = 0, domain = 0;
+	socklen_t len = sizeof type, size = sizeof domain;
+	struct cmsghdr *c;
+	ssize_t n;
+
+	if (s->q) return !MIX_LOAD(&s->q->failed);
+	/* A program that closed the files it was given may have another one
+	 * under this number by now: nothing is written into that */
+	if (getsockopt(door, SOL_SOCKET, SO_TYPE, &type, &len) || type != SOCK_SEQPACKET ||
+	    getsockopt(door, SOL_SOCKET, SO_DOMAIN, &domain, &size) || domain != AF_UNIX) {
+		fprintf(stderr, "mix: no sound: the file the system gave this app for it (%d) is closed\n", door);
+		return false;
+	}
+	/* The keeper answers each, or is gone, which ends the wait */
+	if (send(door, "o", 1, MSG_NOSIGNAL) != 1) {
+		perror("mix: no sound: the system's side of it is gone");
+		return false;
+	}
+	do n = recvmsg(door, &msg, MSG_CMSG_CLOEXEC);
+	while (n < 0 && errno == EINTR);
+	c = n == 1 ? CMSG_FIRSTHDR(&msg) : NULL;
+	if (!c || c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS ||
+	    c->cmsg_len != CMSG_LEN(sizeof got)) {
+		fprintf(stderr, "mix: no sound: %s\n", n == 1 ? "the system gives this app no line" :
+		                                               "the system's side of it is gone");
+		return false;
+	}
+	memcpy(got, CMSG_DATA(c), sizeof got);
+	mix_ring *q = mmap(NULL, sizeof *q, PROT_READ | PROT_WRITE, MAP_SHARED, got[1], 0);
+	close(got[1]);
+	if (q == MAP_FAILED) {
+		perror("mix: no sound: a line's memory");
+		close(got[0]);
+		return false;
+	}
+	q->boost = s->boost;
+	q->playing = s->playing;
+	s->fd = got[0];
+	s->q = q;
+	return true;
+}
+
 static inline bool mix_join_gain(mix_client *s, enum mix_source source, float local_gain)
 {
 	return mix_join_at(s, source, local_gain, mix_name());
