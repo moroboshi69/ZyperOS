@@ -365,3 +365,59 @@ it = Scegli quanto tenere premuto POWER per accendere. In MENU > %s.
 vi = Chọn thời gian giữ POWER để bật máy. Trong MENU > %s.
 ko = 전원을 켤 때 POWER를 누르는 시간을 골라요. MENU > %s에 있어요.
 ru = Выберите длительность удержания POWER для включения. В MENU > %s.
+
+[whatsnew.playhere_line]
+note = Under Play from Here (album.clip_here): a clip that X saved in a rewind is played on from, as a game. Album (album.name) is the page of pictures. At most three lines of 600 units, beside its picture.
+en = Play the game from any moment of a saved clip. Open the clip in Album and press X.
+zh-Hans = 从已保存片段的任意时刻开始玩。在相册中打开片段，按 X。
+es = Juega desde cualquier momento de un clip guardado. Abre el clip en Álbum y presiona X.
+pt-BR = Jogue a partir de qualquer momento de um clipe salvo. Abra o clipe no Álbum e aperte X.
+fr = Jouez à partir de tout moment d'un clip enregistré. Ouvrez le clip dans Album et appuyez sur X.
+de = Spiele ab jedem Moment eines gespeicherten Clips. Öffne den Clip in Album und drücke X.
+ja = 保存したクリップの好きな場面からプレイ。アルバムでクリップを開いて X を押します。
+it = Gioca da qualsiasi momento di una clip salvata. Apri la clip in Album e premi X.
+vi = Chơi trò chơi từ bất kỳ lúc nào trong clip đã lưu. Mở clip trong Album rồi nhấn X.
+ko = 저장한 클립의 어느 순간부터든 게임을 플레이해요. 앨범에서 클립을 열고 X를 누르세요.
+ru = Играйте с любого момента сохранённого клипа. Откройте клип в «Альбоме» и нажмите X.
+
+[whatsnew.playpic_line]
+note = Under Play from This Picture (album.play_picture): the game starts from the moment of a screenshot. Album (album.name) is the page of pictures. At most three lines of 600 units, beside its picture.
+en = A screenshot can start its game at that moment. In Album, press X on the screenshot.
+zh-Hans = 截图可以让游戏从那一刻开始。在相册中，在截图上按 X。
+es = Una captura puede iniciar su juego en ese momento. En Álbum, presiona X sobre la captura.
+pt-BR = Uma captura pode iniciar o jogo naquele momento. No Álbum, aperte X na captura.
+fr = Une capture peut lancer son jeu à ce moment-là. Dans Album, appuyez sur X sur la capture.
+de = Ein Screenshot kann sein Spiel an diesem Moment starten. Drücke in Album auf dem Screenshot X.
+ja = スクショの場面からゲームを始められます。アルバムでスクショを選んで X を押します。
+it = Uno screenshot può avviare il gioco da quel momento. In Album, premi X sullo screenshot.
+vi = Ảnh màn hình có thể mở trò chơi đúng lúc đó. Trong Album, nhấn X trên ảnh.
+ko = 스크린샷의 그 순간부터 게임을 시작할 수 있어요. 앨범에서 스크린샷에 대고 X를 누르세요.
+ru = Скриншот может запустить игру с этого момента. В «Альбоме» нажмите X на скриншоте.
+
+[whatsnew.tophone_line]
+note = Under Send to Phone (album.to_phone): a code on the handheld's screen opens a screenshot on a phone. Album (album.name) is the page of pictures. At most three lines of 600 units, beside its picture.
+en = Scan a code to open a screenshot on your phone. In Album, press X on the screenshot.
+zh-Hans = 扫描二维码即可在手机上打开截图。在相册中，在截图上按 X。
+es = Escanea un código para abrir una captura en tu celular. En Álbum, presiona X sobre la captura.
+pt-BR = Leia um código para abrir uma captura no celular. No Álbum, aperte X na captura.
+fr = Scannez un code pour ouvrir une capture sur votre téléphone. Dans Album, appuyez sur X sur la capture.
+de = Scanne einen Code, um einen Screenshot auf dem Handy zu öffnen. Drücke in Album auf dem Screenshot X.
+ja = コードを読み取ると、スクショをスマホで開けます。アルバムでスクショを選んで X を押します。
+it = Scansiona un codice per aprire uno screenshot sul telefono. In Album, premi X sullo screenshot.
+vi = Quét mã để mở ảnh màn hình trên điện thoại. Trong Album, nhấn X trên ảnh.
+ko = 코드를 스캔해 스크린샷을 휴대폰에서 열어요. 앨범에서 스크린샷에 대고 X를 누르세요.
+ru = Отсканируйте код, чтобы открыть скриншот на телефоне. В «Альбоме» нажмите X на скриншоте.
+
+[whatsnew.vhs_line]
+note = Under VHS Effect (speed.vhs): the look of a video tape over clips, or all of Album. MENU is the button. %s is a row there, Album Settings (album.settings). At most three lines of 600 units, beside its picture.
+en = Your clips can look like old video tapes. In Album, MENU > %s.
+zh-Hans = 你的片段可以像老式录像带一样。在相册中，MENU > %s。
+es = Tus clips pueden verse como cintas de video antiguas. En Álbum, MENU > %s.
+pt-BR = Seus clipes podem parecer fitas de vídeo antigas. No Álbum, MENU > %s.
+fr = Vos clips peuvent ressembler à de vieilles cassettes. Dans Album, MENU > %s.
+de = Deine Clips können wie alte Videokassetten aussehen. In Album: MENU > %s.
+ja = クリップを昔のビデオテープ風に。アルバムで MENU > %s。
+it = Le tue clip possono sembrare vecchie videocassette. In Album, MENU > %s.
+vi = Clip của bạn có thể trông như băng video cũ. Trong Album, MENU > %s.
+ko = 클립을 옛날 비디오테이프처럼 볼 수 있어요. 앨범에서 MENU > %s.
+ru = Клипы могут выглядеть как старые видеокассеты. В «Альбоме»: MENU > %s.

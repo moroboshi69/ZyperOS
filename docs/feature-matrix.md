@@ -54,6 +54,7 @@ The R36S's column holds for its clone boards too, which wear its profile: R36S-V
 | Sound on a USB-C DAC | Yes | Not built yet | Not built yet | Not tried yet | Not built yet | Not tried yet | Not built yet | Not tried yet | Not tried yet | Not tried yet | Not built yet | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Yes | Not tried yet |
 | File Transfer over the cable | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Not tried yet | Yes | Yes | Yes | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | SSH over the cable | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Not tried yet | Yes | Yes | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
+| Album: Send to Phone | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 
 ## Controls
 
@@ -79,6 +80,8 @@ The R36S's column holds for its clone boards too, which wear its profile: R36S-V
 | PSP on Vulkan | Yes | Not built yet | Not built yet | Yes | Not built yet | Not tried yet | Not built yet | Not tried yet | Yes | Yes | Not built yet | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Album | Yes | Yes | Not tried yet | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Album: Select Several, Sort By and slideshow music | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
+| Album: Play from This Picture | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
+| Album: an old emulator kept for clips | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Recording the whole screen | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Clock screensaver | Yes | Not tried yet | Not tried yet | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Picture on a TV | No (hardware) | No (hardware) | No (hardware) | No (hardware) | Yes | No (hardware) | Not built yet | No (hardware) | No (hardware) | No (hardware) | Not built yet | No (hardware) | No (hardware) | No (hardware) | No (hardware) | No (hardware) | No (hardware) | No (hardware) |
@@ -933,6 +936,26 @@ Yes on every handheld: shared code, with nothing of the hardware in it. Select S
 
 </details>
 
+### Album: Play from This Picture
+
+- **GKD Pixel 2, TrimUI Brick, TrimUI Smart Pro, R36S, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X, R36 Ultra, R36 Pro, RX6H, K36, R36XX** (Not tried yet): it is the same on every handheld, and nobody has started a game from a screenshot on it yet.
+
+<details><summary>How the table knows</summary>
+
+Yes on every handheld: shared code, with nothing of the hardware in it. A screenshot of a game keeps the game's state, and the game starts from it: with an emulator that saves states of 3 MB at most.
+
+</details>
+
+### Album: an old emulator kept for clips
+
+- **GKD Pixel 2, TrimUI Brick, TrimUI Smart Pro, R36S, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X, R36 Ultra, R36 Pro, RX6H, K36, R36XX** (Not tried yet): it is the same on every handheld, and nobody has updated one with clips on its card yet.
+
+<details><summary>How the table knows</summary>
+
+Yes on every handheld: shared code, with nothing of the hardware in it. System Update leaves the version of before on the card, and an emulator that a clip needs is taken from there (`diatom/src/keepcores.h`).
+
+</details>
+
 ### Recording the whole screen
 
 - **GKD Pixel 2, TrimUI Brick, TrimUI Smart Pro, R36S, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X, R36 Ultra, R36 Pro, RX6H, K36, R36XX** (Not tried yet): it is built in, and is off until a game is measured to keep its speed under it. ([Board #343](https://zyperos.com/board/343))
@@ -1050,6 +1073,16 @@ Yes on every handheld: the launcher's own. Videos/ as shows with their seasons, 
 <details><summary>How the table knows</summary>
 
 Yes on every handheld: the launcher's own. Both apps open it: rewind and fast forward on L2 and R2, and for recordings and clips one picture at a time and slow motion, a loop and the VHS Effect.
+
+</details>
+
+### Album: Send to Phone
+
+- **GKD Pixel 2, TrimUI Brick, TrimUI Smart Pro, R36S, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X, R36 Ultra, R36 Pro, RX6H, K36, R36XX** (Not tried yet): it is built in, and nobody has sent a picture from it yet.
+
+<details><summary>How the table knows</summary>
+
+Yes where it has Wi-Fi, built in or by an adapter (the profile's `wifi`): a code opens one picture or recording on a phone in the same network.
 
 </details>
 

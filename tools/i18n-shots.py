@@ -2198,6 +2198,7 @@ for (_folder, _game, _ago, _clock, _wh, _sky, _ground, _hue) in (
 _ALBUM["Roms/SNES/.media/Super Metroid (USA).png"] = scene_png(300, 420, (120, 30, 40), (30, 20, 40), (250, 200, 60))
 _ALBUM["Pictures/World Map.png"] = scene_png(480, 360, (70, 120, 200), (200, 180, 120), (60, 160, 90))
 _ALBUM["Pictures/trip/Lighthouse.png"] = scene_png(360, 480, (240, 170, 90), (40, 60, 110), (250, 240, 200))
+HELP_ALBUM, HELP_CLIPS = 12, 9          # the pages of each of its two Helps (src/albumhelp.c)
 for _name, _arg in (("album-library", "library"), ("album-library-scrolled", "library-scrolled"),
                     ("album-albums", "albums"), ("album-open", "open"), ("album-deleted", "deleted"),
                     ("album-deleted-empty", "deleted-empty"), ("album-empty", "empty"),
@@ -2212,7 +2213,11 @@ for _name, _arg in (("album-library", "library"), ("album-library-scrolled", "li
                     ("album-several-details", "several-details"), ("album-several-ask", "several-ask"),
                     ("album-several-full-ask", "several-full-ask"),
                     ("album-slideshow-silent", "slideshow-keys"), ("album-slideshow-details", "slideshow-details"),
-                    ("album-slideshow-music", "slideshow-music")):
+                    ("album-slideshow-music", "slideshow-music"),
+                    ("album-settings", "settings"), ("album-tab-shots", "tab-shots"), ("album-tab-clips", "tab-clips"), ("album-tab-pics", "tab-pics"),
+                    ("album-help", "help"), *(("album-help-%d" % _k, "help-%d" % _k) for _k in range(HELP_ALBUM)),
+                    ("album-help-clip", "helpclip"), *(("album-help-clip-%d" % _k, "helpclip-%d" % _k) for _k in range(HELP_CLIPS)),
+                    ("album-phone", "phone"), *(("album-phone-%d" % _k, "phone-%d" % _k) for _k in range(1, 4))):
     EXTRA.setdefault(_name, ("demo", "PS1", ["--album", _arg]))
     SHOT_TEXT[_name] = _ALBUM
 # ...the slideshow's buttons with a song on
@@ -2308,7 +2313,8 @@ _ALBUM_VIDEOS["Screenshots/PlayStation/Metal Gear Solid (USA) %s 18.10.00.mp4" %
     rec_mp4(scene_png(320, 240, (50, 70, 90), (60, 70, 60), (200, 220, 230)), 300000, 320, 240)
 for _name, _arg in (("album-videos-library", "library"), ("album-videos-years", "zoom-3"), ("album-videos-albums", "albums"),
                     ("album-video", "viewer-video"),
-                    ("album-video-playing", "viewer-video-playing"), ("album-video-details", "viewer-video-details"), ("album-video-sheet", "sheet-video")):
+                    ("album-video-playing", "viewer-video-playing"), ("album-video-details", "viewer-video-details"), ("album-video-save", "viewer-video-save"),
+                    *(("album-video-cut-%d" % _k, "viewer-video-cut-%d" % _k) for _k in range(4)), ("album-video-sheet", "sheet-video")):
     EXTRA.setdefault(_name, ("demo", "PS1", ["--album", _arg]))
     SHOT_TEXT[_name] = _ALBUM_VIDEOS
 # A clip of a rewind among them (diatom/src/clipfile.h: a PNG with two chunks
@@ -2325,13 +2331,17 @@ def clip_png(png, ms, **more):
 _ALBUM_CLIPS = dict(_ALBUM_VIDEOS)
 _ALBUM_CLIPS["Screenshots/SNES/Super Metroid (USA) %s 21.41.10.clip" % _today] = \
     clip_png(scene_png(256, 224, (60, 40, 80), (40, 80, 70), (240, 200, 90)), 30000)
-for _name, _arg in (("album-clips-library", "library"), ("album-videos", "videos"), ("album-clip", "viewer-clip"), ("album-clip-sheet", "sheet-clip"),
-                    ("album-clip-menu", "viewer-clip-menu"), ("album-clip-menu-part", "viewer-clip-menu-part"),
-                    ("album-clip-menu-end", "viewer-clip-menu-end"),
+for _name, _arg in (("album-clips-library", "library"), ("album-clip", "viewer-clip"), ("album-clip-sheet", "sheet-clip"),
+                    ("album-clip-menu", "viewer-clip-menu"), ("album-clip-menu-save", "viewer-clip-menu-save"),
                     ("album-clip-played", "viewer-clip-played"),
-                    *(("album-clip-said-%d" % _k, "viewer-clip-said-%d" % _k) for _k in range(4))):
+                    *(("album-clip-said-%d" % _k, "viewer-clip-said-%d" % _k) for _k in range(8))):
     EXTRA.setdefault(_name, ("demo", "PS1", ["--album", _arg]))
     SHOT_TEXT[_name] = _ALBUM_CLIPS
+# A screenshot with its game's state, the newest: Play Game asks from where
+_ALBUM_MOMENT = {**_ALBUM, "Screenshots/SNES/Super Metroid (USA) %s 21.41.20.png" % _today:
+                 clip_png(scene_png(256, 224, (60, 40, 80), (40, 80, 70), (240, 200, 90)), 0)}
+EXTRA.setdefault("album-viewer-play", ("demo", "PS1", ["--album", "viewer-play"]))
+SHOT_TEXT["album-viewer-play"] = _ALBUM_MOMENT
 # One that a cut left, the newest: being repaired, and given up. Its tile, its
 # page, its Details, and the question before it goes
 _CUT = "Screenshots/SNES/.Super Metroid (USA) %s 21.41.00.mp4" % _today

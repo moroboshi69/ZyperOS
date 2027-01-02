@@ -156,7 +156,7 @@ static void bar_rule(void)
 				g_bar[y][x] = one;
 			}
 		for (int i = 0; i < DECK_W * DECK_H; i++) g_was[i] = g_page[i] = dot(i % DECK_W, i / DECK_W);
-		lit_bar(&S, Y, x0, x1, a0, a1, a2, on, ms);
+		lit_bar(&S, Y, x0, x1, a0, a1, a2, false, on, ms);
 		for (int i = 0; i < DECK_W * DECK_H; i++) {
 			const int x = i % DECK_W, y = i / DECK_W - Y;
 			uint32_t c = g_was[i], o = 0;

@@ -1369,6 +1369,16 @@ void vplay_side_shot(app *a, const vplay_side *s, const char *what)
 
 	g_side.s = s;
 	g_side.away = !strcmp(what, "waits-away");
+	if (!strncmp(what, "cut-", 4)) {       /* cut-0 to cut-2, Loop and Trim's steps, and cut-3 as its part goes round */
+		const int step = what[4] - '0';
+
+		cut_open(&g_side.cut, len);
+		if (step > 0) (void)cut_set(&g_side.cut, true, len * 0.2, CUT_LEAST);
+		if (step > 1) (void)cut_set(&g_side.cut, false, len * 0.6, CUT_LEAST);
+		if (step < 3) mn.state = MU_PAUSED;
+		g_side.cut_was = step < 3;
+		g_side.cut_at = 0;
+	}
 	mp4c_shot_videos(&path, 1, 0, &mn);
 	mp4c_video_show(true);
 	if (waits) farplay_shot(DS_MS_HOLD_LOAD);
@@ -1384,13 +1394,17 @@ void vplay_side_shot(app *a, const vplay_side *s, const char *what)
 		ui_scrim(a->r, 0);
 		menu_draw(a, heading, rows, 2, 0, menu_std_width(a), ZYPEROS_ACCENT);
 	}
-	if (!strcmp(what, "details")) {
+	if (!strcmp(what, "details") || !strcmp(what, "save")) {
 		static vmore_ctx c;
-		bottom_run b = { .ctx = &c };
+		static vsave_ctx sc;
+		const bool save = !strcmp(what, "save");
+		bottom_run b = { .ctx = save ? (void *)&sc : (void *)&c };
 
-		vmore_rows(&b);
+		if (save) vsave_rows(&b);
+		else vmore_rows(&b);
 		ds_bottom_menu_draw(a->r, &b.m, anim_now());
 	}
+	g_side.cut = (clip_cut){ 0 };
 	g_side.s = NULL;
 	g_side.away = false;
 	farplay_end();

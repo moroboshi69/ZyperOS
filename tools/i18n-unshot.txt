@@ -28,9 +28,6 @@ album.fav_remove  # the row on a favorite: the shots stand on a picture that is 
 album.in_deleted.one  # a plural's one form, as album.goes_in.one
 album.cover_now  # a toast after the cover is set, with the game's name in it
 album.day_year  # a day of another year: the stand-in's pictures are of this one
-album.zoom_days  # a step of the zoom the shots do not take
-album.zoom_months  # a step of the zoom the shots do not take
-album.zoom_years  # a step of the zoom the shots do not take
 album.n_moved.one  # a toast after several are deleted, which a shot does not press
 album.n_moved.other  # a toast after several are deleted, which a shot does not press
 album.n_restored.one  # a toast after several come back, which a shot does not press

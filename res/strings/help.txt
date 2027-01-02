@@ -10,295 +10,1035 @@
 [help.t_while_browsing]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = While Browsing
+zh-Hans = 查看时
+es = Al explorar
+pt-BR = Ao navegar
+fr = Pendant la navigation
+de = Beim Stöbern
+ja = 一覧を見ているとき
+it = Mentre sfogli
+vi = Khi đang duyệt
+ko = 둘러볼 때
+ru = Во время просмотра списка
 
 [help.while_browsing]
 note = A part of a page of Help, under the heading "While Browsing". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = Use the {controls.key.dpad} to move around.\n[A] Open or play\n[L1]/[R1] Switch tabs\n[L2]/[R2] Smaller or larger pictures\n[X] Details for the selected item\n[Y] Sort\n[START] Start a slideshow\n[MENU] Album options and Help\n[B] Back
+zh-Hans = 用{controls.key.dpad}移动。\n[A] 打开或播放\n[L1]/[R1] 切换标签\n[L2]/[R2] 缩小或放大图片\n[X] 所选项目的详情\n[Y] 排序\n[START] 开始幻灯片\n[MENU] 相册选项和帮助\n[B] 返回
+es = Usa la {controls.key.dpad} para moverte.\n[A] Abrir o reproducir\n[L1]/[R1] Cambiar de pestaña\n[L2]/[R2] Imágenes más pequeñas o más grandes\n[X] Detalles del elemento seleccionado\n[Y] Ordenar\n[START] Iniciar presentación\n[MENU] Opciones y ayuda de Álbum\n[B] Volver
+pt-BR = Use o {controls.key.dpad} para se mover.\n[A] Abrir ou reproduzir\n[L1]/[R1] Trocar de aba\n[L2]/[R2] Imagens menores ou maiores\n[X] Detalhes do item selecionado\n[Y] Ordenar\n[START] Iniciar apresentação\n[MENU] Opções e ajuda do Álbum\n[B] Voltar
+fr = Utilisez la {controls.key.dpad} pour vous déplacer.\n[A] Ouvrir ou lire\n[L1]/[R1] Changer d'onglet\n[L2]/[R2] Images plus petites ou plus grandes\n[X] Détails de l'élément choisi\n[Y] Trier\n[START] Lancer un diaporama\n[MENU] Options d'Album et aide\n[B] Retour
+de = Bewege dich mit dem {controls.key.dpad}.\n[A] Öffnen oder abspielen\n[L1]/[R1] Tab wechseln\n[L2]/[R2] Bilder kleiner oder größer\n[X] Details zum ausgewählten Objekt\n[Y] Sortieren\n[START] Diashow starten\n[MENU] Album-Optionen und Hilfe\n[B] Zurück
+ja = {controls.key.dpad}で移動します。\n[A] 開く・再生\n[L1]/[R1] タブを切り替える\n[L2]/[R2] 画像を小さく・大きくする\n[X] 選んだ項目の詳細\n[Y] 並べ替え\n[START] スライドショーを開始\n[MENU] アルバムのオプションとヘルプ\n[B] 戻る
+it = Usa la {controls.key.dpad} per muoverti.\n[A] Apri o riproduci\n[L1]/[R1] Cambia scheda\n[L2]/[R2] Immagini più piccole o più grandi\n[X] Dettagli dell'elemento scelto\n[Y] Ordina\n[START] Avvia una presentazione\n[MENU] Opzioni di Album e Aiuto\n[B] Indietro
+vi = Dùng {controls.key.dpad} để di chuyển.\n[A] Mở hoặc phát\n[L1]/[R1] Chuyển thẻ\n[L2]/[R2] Ảnh nhỏ hơn hoặc lớn hơn\n[X] Chi tiết của mục đang chọn\n[Y] Sắp xếp\n[START] Bắt đầu trình chiếu\n[MENU] Tùy chọn Album và Trợ giúp\n[B] Quay lại
+ko = {controls.key.dpad}로 이동해요.\n[A] 열기 또는 재생\n[L1]/[R1] 탭 전환\n[L2]/[R2] 사진 작게 또는 크게\n[X] 선택한 항목의 상세 정보\n[Y] 정렬\n[START] 슬라이드쇼 시작\n[MENU] 앨범 옵션과 도움말\n[B] 뒤로
+ru = Перемещение: {controls.key.dpad}.\n[A] Открыть или воспроизвести\n[L1]/[R1] Переключить вкладку\n[L2]/[R2] Уменьшить или увеличить снимки\n[X] Подробности о выбранном объекте\n[Y] Сортировка\n[START] Запустить слайд-шоу\n[MENU] Параметры альбома и справка\n[B] Назад
 
 [help.t_picture_open]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = While a Picture Is Open
+zh-Hans = 打开图片时
+es = Con una imagen abierta
+pt-BR = Com uma imagem aberta
+fr = Quand une image est ouverte
+de = Bei offenem Bild
+ja = 画像を開いているとき
+it = Con un'immagine aperta
+vi = Khi đang mở ảnh
+ko = 사진을 열었을 때
+ru = Когда открыт снимок
 
 [help.picture_open]
 note = A part of a page of Help, under the heading "While a Picture Is Open". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = [LEFT]/[RIGHT] Previous or next picture\n[L1]/[R1] Previous or next day\n[R2] Zoom in, up to 4x. Use the {controls.key.dpad} to move around\n[L2] Zoom out\n[A] Hide or show the name\n[START] Start a slideshow\n[X] Details\n[MENU] Help\n[B] Back to the list. When zoomed in, back to the whole picture
+zh-Hans = [LEFT]/[RIGHT] 上一张或下一张图片\n[L1]/[R1] 前一天或后一天\n[R2] 放大，最多 4 倍。用{controls.key.dpad}移动画面\n[L2] 缩小\n[A] 隐藏或显示名称\n[START] 开始幻灯片\n[X] 详情\n[MENU] 帮助\n[B] 返回列表。放大时返回完整图片
+es = [LEFT]/[RIGHT] Imagen anterior o siguiente\n[L1]/[R1] Día anterior o siguiente\n[R2] Acercar, hasta 4x. Usa la {controls.key.dpad} para moverte\n[L2] Alejar\n[A] Ocultar o mostrar el nombre\n[START] Iniciar presentación\n[X] Detalles\n[MENU] Ayuda\n[B] Volver a la lista. Con zoom, volver a la imagen completa
+pt-BR = [LEFT]/[RIGHT] Imagem anterior ou próxima\n[L1]/[R1] Dia anterior ou próximo\n[R2] Aumentar o zoom, até 4x. Use o {controls.key.dpad} para se mover\n[L2] Diminuir o zoom\n[A] Ocultar ou mostrar o nome\n[START] Iniciar apresentação\n[X] Detalhes\n[MENU] Ajuda\n[B] Voltar à lista. Com zoom, voltar à imagem inteira
+fr = [LEFT]/[RIGHT] Image précédente ou suivante\n[L1]/[R1] Jour précédent ou suivant\n[R2] Zoom avant, jusqu'à 4x. Utilisez la {controls.key.dpad} pour vous déplacer\n[L2] Zoom arrière\n[A] Masquer ou afficher le nom\n[START] Lancer un diaporama\n[X] Détails\n[MENU] Aide\n[B] Retour à la liste. Avec le zoom, retour à l'image entière
+de = [LEFT]/[RIGHT] Voriges oder nächstes Bild\n[L1]/[R1] Voriger oder nächster Tag\n[R2] Vergrößern, bis 4x. Bewege dich mit dem {controls.key.dpad}\n[L2] Verkleinern\n[A] Namen aus- oder einblenden\n[START] Diashow starten\n[X] Details\n[MENU] Hilfe\n[B] Zurück zur Liste. Beim Vergrößern: zurück zum ganzen Bild
+ja = [LEFT]/[RIGHT] 前後の画像\n[L1]/[R1] 前後の日\n[R2] 拡大（最大 4 倍）。{controls.key.dpad}で表示位置を移動\n[L2] 縮小\n[A] 名前の表示・非表示\n[START] スライドショーを開始\n[X] 詳細\n[MENU] ヘルプ\n[B] 一覧に戻る。拡大中は全体表示に戻る
+it = [LEFT]/[RIGHT] Immagine precedente o successiva\n[L1]/[R1] Giorno precedente o successivo\n[R2] Ingrandisci, fino a 4x. Usa la {controls.key.dpad} per muoverti\n[L2] Riduci\n[A] Nascondi o mostra il nome\n[START] Avvia una presentazione\n[X] Dettagli\n[MENU] Aiuto\n[B] Torna all'elenco. Con lo zoom, torna all'immagine intera
+vi = [LEFT]/[RIGHT] Ảnh trước hoặc sau\n[L1]/[R1] Ngày trước hoặc sau\n[R2] Phóng to, tối đa 4x. Dùng {controls.key.dpad} để di chuyển\n[L2] Thu nhỏ\n[A] Ẩn hoặc hiện tên\n[START] Bắt đầu trình chiếu\n[X] Chi tiết\n[MENU] Trợ giúp\n[B] Về danh sách. Khi đang phóng to, về toàn ảnh
+ko = [LEFT]/[RIGHT] 이전 또는 다음 사진\n[L1]/[R1] 이전 또는 다음 날짜\n[R2] 확대(최대 4배). {controls.key.dpad}로 이동해요\n[L2] 축소\n[A] 이름 숨기기 또는 표시\n[START] 슬라이드쇼 시작\n[X] 상세 정보\n[MENU] 도움말\n[B] 목록으로 돌아가기. 확대 중이면 전체 사진으로
+ru = [LEFT]/[RIGHT] Предыдущий или следующий снимок\n[L1]/[R1] Предыдущий или следующий день\n[R2] Увеличить, до 4x. Перемещение: {controls.key.dpad}\n[L2] Уменьшить\n[A] Скрыть или показать название\n[START] Запустить слайд-шоу\n[X] Подробности\n[MENU] Справка\n[B] Назад к списку. При увеличении — назад ко всему снимку
 
 [help.t_show_on]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = During a Slideshow
+zh-Hans = 幻灯片播放时
+es = Durante una presentación
+pt-BR = Durante uma apresentação
+fr = Pendant un diaporama
+de = Während einer Diashow
+ja = スライドショー中
+it = Durante una presentazione
+vi = Khi đang trình chiếu
+ko = 슬라이드쇼 중
+ru = Во время слайд-шоу
 
 [help.show_on]
 note = A part of a page of Help, under the heading "During a Slideshow". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = [LEFT]/[RIGHT] Previous or next picture\n[L1]/[R1] Previous or next song\n[A] Play or pause the slideshow\n[X] Music, speed and order\n[MENU] Help\n[B] Stop the slideshow
+zh-Hans = [LEFT]/[RIGHT] 上一张或下一张图片\n[L1]/[R1] 上一首或下一首歌曲\n[A] 播放或暂停幻灯片\n[X] 音乐、速度和顺序\n[MENU] 帮助\n[B] 停止幻灯片
+es = [LEFT]/[RIGHT] Imagen anterior o siguiente\n[L1]/[R1] Canción anterior o siguiente\n[A] Reproducir o pausar la presentación\n[X] Música, velocidad y orden\n[MENU] Ayuda\n[B] Detener la presentación
+pt-BR = [LEFT]/[RIGHT] Imagem anterior ou próxima\n[L1]/[R1] Música anterior ou próxima\n[A] Reproduzir ou pausar a apresentação\n[X] Música, velocidade e ordem\n[MENU] Ajuda\n[B] Parar a apresentação
+fr = [LEFT]/[RIGHT] Image précédente ou suivante\n[L1]/[R1] Morceau précédent ou suivant\n[A] Lire le diaporama ou le mettre en pause\n[X] Musique, vitesse et ordre\n[MENU] Aide\n[B] Arrêter le diaporama
+de = [LEFT]/[RIGHT] Voriges oder nächstes Bild\n[L1]/[R1] Voriger oder nächster Titel\n[A] Diashow abspielen oder anhalten\n[X] Musik, Tempo und Reihenfolge\n[MENU] Hilfe\n[B] Diashow beenden
+ja = [LEFT]/[RIGHT] 前後の画像\n[L1]/[R1] 前後の曲\n[A] スライドショーの再生・一時停止\n[X] 音楽、速度、順番\n[MENU] ヘルプ\n[B] スライドショーを停止
+it = [LEFT]/[RIGHT] Immagine precedente o successiva\n[L1]/[R1] Brano precedente o successivo\n[A] Riproduci o metti in pausa la presentazione\n[X] Musica, velocità e ordine\n[MENU] Aiuto\n[B] Ferma la presentazione
+vi = [LEFT]/[RIGHT] Ảnh trước hoặc sau\n[L1]/[R1] Bài trước hoặc sau\n[A] Phát hoặc tạm dừng trình chiếu\n[X] Nhạc, tốc độ và thứ tự\n[MENU] Trợ giúp\n[B] Dừng trình chiếu
+ko = [LEFT]/[RIGHT] 이전 또는 다음 사진\n[L1]/[R1] 이전 또는 다음 곡\n[A] 슬라이드쇼 재생 또는 일시정지\n[X] 음악, 속도, 순서\n[MENU] 도움말\n[B] 슬라이드쇼 중지
+ru = [LEFT]/[RIGHT] Предыдущий или следующий снимок\n[L1]/[R1] Предыдущая или следующая песня\n[A] Пауза или продолжение слайд-шоу\n[X] Музыка, скорость и порядок\n[MENU] Справка\n[B] Остановить слайд-шоу
 
 [help.t_buttons]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Buttons
+zh-Hans = 按键
+es = Botones
+pt-BR = Botões
+fr = Boutons
+de = Tasten
+ja = ボタン操作
+it = Pulsanti
+vi = Các nút
+ko = 버튼
+ru = Кнопки
 
 [help.t_take_a_screenshot]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Take a Screenshot
+zh-Hans = 截图
+es = Tomar una captura
+pt-BR = Fazer uma captura de tela
+fr = Prendre une capture d'écran
+de = Screenshot aufnehmen
+ja = スクショを撮る
+it = Fare uno screenshot
+vi = Chụp ảnh màn hình
+ko = 스크린샷 찍기
+ru = Как сделать скриншот
 
 [help.take_a_screenshot]
 note = A part of a page of Help, under the heading "Take a Screenshot". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = 1. Hold [MENU] and tap [L1]. This works in a game or on any other screen.\n2. To see the screenshot, open Album and go to the {album.tab_shots} tab.
+zh-Hans = 1. 按住 [MENU] 再按一下 [L1]。在游戏中或任何其他画面都可以。\n2. 要查看截图，请打开相册并进入“{album.tab_shots}”标签。
+es = 1. Mantén [MENU] y toca [L1]. Funciona en un juego o en cualquier otra pantalla.\n2. Para ver la captura, abre Álbum y ve a la pestaña {album.tab_shots}.
+pt-BR = 1. Segure [MENU] e toque em [L1]. Funciona em um jogo ou em qualquer outra tela.\n2. Para ver a captura, abra o Álbum e vá para a aba {album.tab_shots}.
+fr = 1. Maintenez [MENU] et appuyez brièvement sur [L1]. Cela marche en jeu comme sur tout autre écran.\n2. Pour voir la capture, ouvrez Album et allez à l'onglet {album.tab_shots}.
+de = 1. Halte [MENU] und tippe [L1] an. Das geht im Spiel und auf jedem anderen Bildschirm.\n2. Um den Screenshot zu sehen, öffne Album und geh zum Tab {album.tab_shots}.
+ja = 1. [MENU] を押しながら [L1] を押します。ゲーム中でも、ほかのどの画面でも使えます。\n2. スクリーンショットを見るには、アルバムを開いて「{album.tab_shots}」タブに進みます。
+it = 1. Tieni [MENU] e tocca [L1]. Funziona in un gioco e in qualsiasi altra schermata.\n2. Per vedere lo screenshot, apri Album e vai alla scheda {album.tab_shots}.
+vi = 1. Giữ [MENU] và nhấn [L1]. Cách này dùng được trong trò chơi hoặc trên mọi màn hình khác.\n2. Để xem ảnh vừa chụp, mở Album và vào thẻ {album.tab_shots}.
+ko = 1. [MENU]를 누른 채 [L1]을 누르세요. 게임 중이든 다른 화면이든 됩니다.\n2. 스크린샷을 보려면 앨범을 열고 {album.tab_shots} 탭으로 가세요.
+ru = 1. Удерживая [MENU], нажмите [L1]. Это работает в игре и на любом другом экране.\n2. Чтобы посмотреть скриншот, откройте «Альбом» и перейдите на вкладку «{album.tab_shots}».
 
 [help.t_save_rewind]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Save What Just Happened
+zh-Hans = 保存刚刚发生的瞬间
+es = Guardar lo que acaba de pasar
+pt-BR = Salvar o que acabou de acontecer
+fr = Garder ce qui vient de se passer
+de = Gerade Passiertes speichern
+ja = 今の出来事を保存
+it = Salva ciò che è appena successo
+vi = Lưu lại chuyện vừa xảy ra
+ko = 방금 일어난 일 저장하기
+ru = Сохранить то, что произошло
 
 [help.save_rewind]
 note = A part of a page of Help, under the heading "Save What Just Happened". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = Saves what just happened in a game as a clip.\n1. While playing, hold [SELECT] and [L2] to rewind.\n2. Keep holding [SELECT] and [L2], and press [X].\n3. To watch the clip, open Album and go to the {album.tab_clips} tab.\nRewind must be on for the game. To turn it on or change {speed.length}, press [MENU] on the home screen and choose {sysmenu.tab_system}, then {speed.page}.\nSome systems, such as Nintendo DS, cannot save clips.
+zh-Hans = 将游戏中刚刚发生的事保存为片段。\n1. 游戏时按住 [SELECT] 和 [L2] 倒带。\n2. 继续按住 [SELECT] 和 [L2]，再按 [X]。\n3. 要观看片段，请打开相册并进入“{album.tab_clips}”标签。\n游戏必须开启倒带。要开启倒带或更改“{speed.length}”，请在主屏幕按 [MENU]，选择“{sysmenu.tab_system}”，再选择“{speed.page}”。\n部分系统（如 Nintendo DS）无法保存片段。
+es = Guarda como clip lo que acaba de pasar en un juego.\n1. Mientras juegas, mantén [SELECT] y [L2] para rebobinar.\n2. Sin soltar [SELECT] y [L2], presiona [X].\n3. Para ver el clip, abre Álbum y ve a la pestaña {album.tab_clips}.\nRebobinar debe estar activado para el juego. Para activarlo o cambiar {speed.length}, presiona [MENU] en la pantalla de inicio y elige {sysmenu.tab_system} y luego {speed.page}.\nAlgunos sistemas, como Nintendo DS, no pueden guardar clips.
+pt-BR = Salva como clipe o que acabou de acontecer em um jogo.\n1. Durante o jogo, segure [SELECT] e [L2] para retroceder.\n2. Sem soltar [SELECT] e [L2], aperte [X].\n3. Para ver o clipe, abra o Álbum e vá para a aba {album.tab_clips}.\nA função de retroceder precisa estar ligada no jogo. Para ligar ou mudar {speed.length}, aperte [MENU] na tela inicial e escolha {sysmenu.tab_system} e depois {speed.page}.\nAlguns sistemas, como o Nintendo DS, não podem salvar clipes.
+fr = Enregistre sous forme de clip ce qui vient de se passer dans un jeu.\n1. En jouant, maintenez [SELECT] et [L2] pour rembobiner.\n2. Sans relâcher [SELECT] et [L2], appuyez sur [X].\n3. Pour regarder le clip, ouvrez Album et allez à l'onglet {album.tab_clips}.\nLe rembobinage doit être activé pour le jeu. Pour l'activer ou changer {speed.length}, appuyez sur [MENU] sur l'écran d'accueil et choisissez {sysmenu.tab_system}, puis {speed.page}.\nCertains systèmes, comme la Nintendo DS, ne peuvent pas enregistrer de clips.
+de = Speichert, was gerade im Spiel passiert ist, als Clip.\n1. Halte beim Spielen [SELECT] und [L2], um zurückzuspulen.\n2. Halte [SELECT] und [L2] weiter gedrückt und drücke [X].\n3. Um den Clip anzusehen, öffne Album und geh zum Tab {album.tab_clips}.\nZurückspulen muss für das Spiel an sein. Um es einzuschalten oder {speed.length} zu ändern, drücke auf dem Startbildschirm [MENU] und wähle {sysmenu.tab_system}, dann {speed.page}.\nManche Systeme, etwa Nintendo DS, können keine Clips speichern.
+ja = ゲームで起きたばかりの場面をクリップとして保存します。\n1. プレイ中に [SELECT] と [L2] を押し続けて巻き戻します。\n2. [SELECT] と [L2] を押したまま、[X] を押します。\n3. クリップを見るには、アルバムを開いて「{album.tab_clips}」タブに進みます。\nゲームで巻き戻しがオンになっている必要があります。オンにする、または「{speed.length}」を変えるには、ホーム画面で [MENU] を押し、「{sysmenu.tab_system}」から「{speed.page}」を選びます。\nNintendo DS など、一部の機種ではクリップを保存できません。
+it = Salva come clip ciò che è appena successo in un gioco.\n1. Mentre giochi, tieni [SELECT] e [L2] per riavvolgere.\n2. Continua a tenere [SELECT] e [L2] e premi [X].\n3. Per guardare la clip, apri Album e vai alla scheda {album.tab_clips}.\nIl riavvolgimento deve essere attivo per il gioco. Per attivarlo o cambiare {speed.length}, premi [MENU] nella schermata Home e scegli {sysmenu.tab_system}, poi {speed.page}.\nAlcuni sistemi, come Nintendo DS, non possono salvare clip.
+vi = Lưu chuyện vừa xảy ra trong trò chơi thành một clip.\n1. Khi đang chơi, giữ [SELECT] và [L2] để tua lại.\n2. Tiếp tục giữ [SELECT] và [L2], rồi nhấn [X].\n3. Để xem clip, mở Album và vào thẻ {album.tab_clips}.\nTrò chơi phải bật tua lại. Để bật hoặc đổi {speed.length}, nhấn [MENU] ở màn hình chính và chọn {sysmenu.tab_system}, rồi {speed.page}.\nMột số hệ máy, như Nintendo DS, không lưu được clip.
+ko = 게임에서 방금 일어난 일을 클립으로 저장해요.\n1. 플레이 중에 [SELECT]와 [L2]를 눌러 되감으세요.\n2. [SELECT]와 [L2]를 계속 누른 채 [X]를 누르세요.\n3. 클립을 보려면 앨범을 열고 {album.tab_clips} 탭으로 가세요.\n게임에서 되감기가 켜져 있어야 해요. 되감기를 켜거나 {speed.length}를 바꾸려면 홈 화면에서 [MENU]를 누르고 {sysmenu.tab_system}, {speed.page}를 차례로 선택하세요.\nNintendo DS 같은 일부 시스템은 클립을 저장할 수 없어요.
+ru = Сохраняет в виде клипа то, что только что произошло в игре.\n1. Во время игры удерживайте [SELECT] и [L2], чтобы перемотать назад.\n2. Не отпуская [SELECT] и [L2], нажмите [X].\n3. Чтобы посмотреть клип, откройте «Альбом» и перейдите на вкладку «{album.tab_clips}».\nДля игры должна быть включена перемотка. Чтобы включить её или изменить параметр «{speed.length}», нажмите [MENU] на главном экране и выберите «{sysmenu.tab_system}», затем «{speed.page}».\nНекоторые системы, например Nintendo DS, не могут сохранять клипы.
 
 [help.t_record]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Record as You Play
+zh-Hans = 边玩边录像
+es = Grabar mientras juegas
+pt-BR = Gravar enquanto joga
+fr = Filmer en jouant
+de = Beim Spielen aufnehmen
+ja = プレイを録画
+it = Registra mentre giochi
+vi = Quay khi đang chơi
+ko = 플레이하면서 녹화하기
+ru = Запись во время игры
 
 [help.record]
 note = A part of a page of Help, under the heading "Record as You Play". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = Records a video of the game for as long as you like.\n1. While playing a game, hold [MENU] and [L1] until a red dot appears.\n2. Keep playing. The recording time is shown next to the dot.\n3. Press [MENU] and [L1] again to stop recording.\n4. To watch the clip, open Album and go to the {album.tab_clips} tab.\nRecording is not available on every handheld or for every system.
+zh-Hans = 录制游戏视频，时长不限。\n1. 游戏时按住 [MENU] 和 [L1]，直到出现红点。\n2. 继续游戏。红点旁会显示录制时间。\n3. 再按一次 [MENU] 和 [L1] 停止录制。\n4. 要观看片段，请打开相册并进入“{album.tab_clips}”标签。\n并非所有掌机和系统都支持录像。
+es = Graba un video del juego todo el tiempo que quieras.\n1. Mientras juegas, mantén [MENU] y [L1] hasta que aparezca un punto rojo.\n2. Sigue jugando. El tiempo de grabación se muestra junto al punto.\n3. Presiona [MENU] y [L1] otra vez para dejar de grabar.\n4. Para ver el clip, abre Álbum y ve a la pestaña {album.tab_clips}.\nLa grabación no está disponible en todas las consolas ni para todos los sistemas.
+pt-BR = Grava um vídeo do jogo pelo tempo que você quiser.\n1. Durante um jogo, segure [MENU] e [L1] até aparecer um ponto vermelho.\n2. Continue jogando. O tempo de gravação aparece ao lado do ponto.\n3. Aperte [MENU] e [L1] de novo para parar de gravar.\n4. Para ver o clipe, abra o Álbum e vá para a aba {album.tab_clips}.\nA gravação não está disponível em todos os portáteis nem para todos os sistemas.
+fr = Filme le jeu aussi longtemps que vous voulez.\n1. Pendant un jeu, maintenez [MENU] et [L1] jusqu'à l'apparition d'un point rouge.\n2. Continuez à jouer. La durée d'enregistrement s'affiche à côté du point.\n3. Appuyez à nouveau sur [MENU] et [L1] pour arrêter l'enregistrement.\n4. Pour regarder le clip, ouvrez Album et allez à l'onglet {album.tab_clips}.\nL'enregistrement n'est pas disponible sur toutes les consoles ni pour tous les systèmes.
+de = Nimmt ein Video des Spiels auf, so lange du willst.\n1. Halte beim Spielen [MENU] und [L1], bis ein roter Punkt erscheint.\n2. Spiele weiter. Neben dem Punkt steht die Aufnahmezeit.\n3. Drücke erneut [MENU] und [L1], um die Aufnahme zu stoppen.\n4. Um den Clip anzusehen, öffne Album und geh zum Tab {album.tab_clips}.\nAufnehmen geht nicht auf jedem Handheld und nicht bei jedem System.
+ja = ゲームの動画を好きなだけ録画します。\n1. プレイ中に、赤い点が出るまで [MENU] と [L1] を押し続けます。\n2. そのままプレイします。点の横に録画時間が表示されます。\n3. もう一度 [MENU] と [L1] を押すと録画が止まります。\n4. クリップを見るには、アルバムを開いて「{album.tab_clips}」タブに進みます。\n一部の本体や機種では録画できません。
+it = Registra un video del gioco per tutto il tempo che vuoi.\n1. Mentre giochi, tieni [MENU] e [L1] finché compare un punto rosso.\n2. Continua a giocare. Accanto al punto c'è la durata della registrazione.\n3. Premi di nuovo [MENU] e [L1] per fermare la registrazione.\n4. Per guardare la clip, apri Album e vai alla scheda {album.tab_clips}.\nLa registrazione non è disponibile su tutte le console né per tutti i sistemi.
+vi = Quay video trò chơi lâu bao nhiêu tùy bạn.\n1. Khi đang chơi, giữ [MENU] và [L1] đến khi hiện chấm đỏ.\n2. Cứ chơi tiếp. Thời gian đã quay hiện cạnh chấm đỏ.\n3. Nhấn [MENU] và [L1] lần nữa để dừng quay.\n4. Để xem clip, mở Album và vào thẻ {album.tab_clips}.\nKhông phải máy hay hệ máy nào cũng quay được.
+ko = 게임 영상을 원하는 만큼 녹화해요.\n1. 게임 중에 빨간 점이 나타날 때까지 [MENU]와 [L1]을 누르고 있으세요.\n2. 계속 플레이하세요. 점 옆에 녹화 시간이 표시돼요.\n3. 녹화를 멈추려면 [MENU]와 [L1]을 다시 누르세요.\n4. 클립을 보려면 앨범을 열고 {album.tab_clips} 탭으로 가세요.\n일부 기기나 시스템에서는 녹화할 수 없어요.
+ru = Записывает видео игры любой длины.\n1. Во время игры удерживайте [MENU] и [L1], пока не появится красная точка.\n2. Играйте дальше. Рядом с точкой показывается время записи.\n3. Снова нажмите [MENU] и [L1], чтобы остановить запись.\n4. Чтобы посмотреть клип, откройте «Альбом» и перейдите на вкладку «{album.tab_clips}».\nЗапись доступна не на всех консолях и не для всех систем.
 
 [help.t_watch_a_clip]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Watch a Clip
+zh-Hans = 观看片段
+es = Ver un clip
+pt-BR = Assistir a um clipe
+fr = Regarder un clip
+de = Einen Clip ansehen
+ja = クリップを見る
+it = Guardare una clip
+vi = Xem clip
+ko = 클립 보기
+ru = Просмотр клипа
 
 [help.watch_a_clip]
 note = A part of a page of Help, under the heading "Watch a Clip". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = Select the clip and press [A]. For help while the clip plays, press [MENU].
+zh-Hans = 选择片段并按 [A]。播放时如需帮助，请按 [MENU]。
+es = Selecciona el clip y presiona [A]. Para ver la ayuda mientras se reproduce, presiona [MENU].
+pt-BR = Selecione o clipe e aperte [A]. Para ver a ajuda enquanto o clipe toca, aperte [MENU].
+fr = Sélectionnez le clip et appuyez sur [A]. Pour obtenir de l'aide pendant la lecture, appuyez sur [MENU].
+de = Wähle den Clip und drücke [A]. Für Hilfe, während der Clip läuft, drücke [MENU].
+ja = クリップを選んで [A] を押します。再生中にヘルプを見るには [MENU] を押します。
+it = Scegli la clip e premi [A]. Per l'aiuto mentre la clip è in riproduzione, premi [MENU].
+vi = Chọn clip rồi nhấn [A]. Để xem trợ giúp khi clip đang phát, nhấn [MENU].
+ko = 클립을 선택하고 [A]를 누르세요. 재생 중에 도움말을 보려면 [MENU]를 누르세요.
+ru = Выберите клип и нажмите [A]. Чтобы открыть справку во время воспроизведения, нажмите [MENU].
 
 [help.t_saved_clips]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = How Saved Clips Work
+zh-Hans = 倒带保存的片段如何运作
+es = Cómo funcionan los clips guardados
+pt-BR = Como funcionam os clipes salvos
+fr = Les clips enregistrés
+de = So funktionieren gespeicherte Clips
+ja = 保存したクリップのしくみ
+it = Come funzionano le clip salvate
+vi = Cách hoạt động của clip đã lưu
+ko = 저장한 클립의 원리
+ru = Как устроены клипы
 
 [help.saved_clips]
 note = A part of a page of Help, under the heading "How Saved Clips Work". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = A clip saved while rewinding is not a video. The clip stores what happened in the game, and the game plays that moment again. This makes the clip much smaller than a video and lets you use {album.clip_here}.\nTo play the clip, you need its game on this card and the emulator that saved the clip. Album opens that emulator for you, even if you now play the game with another one.\nAn update can replace an emulator. ZyperOS then keeps the old emulator on the card for as long as a clip needs it. To watch a clip on a phone or computer, use {album.export_clip}.
+zh-Hans = 倒带时保存的片段并不是视频。片段记录的是游戏中发生的事，由游戏重新演绎那一刻。因此片段比视频小得多，还能让你使用“{album.clip_here}”。\n播放片段需要这张卡上有对应的游戏，以及保存片段时用的模拟器。相册会自动打开那个模拟器，即使你现在用别的模拟器玩这个游戏。\n更新可能会替换模拟器。只要还有片段需要，ZyperOS 就会把旧模拟器保留在卡上。要在手机或电脑上观看片段，请使用“{album.export_clip}”。
+es = Un clip guardado al rebobinar no es un video. El clip guarda lo que pasó en el juego, y el juego vuelve a reproducir ese momento. Así el clip ocupa mucho menos que un video y puedes usar {album.clip_here}.\nPara reproducir el clip, necesitas su juego en esta tarjeta y el emulador que guardó el clip. Álbum abre ese emulador por ti, aunque ahora juegues con otro.\nUna actualización puede reemplazar un emulador. En ese caso, ZyperOS conserva el emulador anterior en la tarjeta mientras algún clip lo necesite. Para ver un clip en un celular o una computadora, usa {album.export_clip}.
+pt-BR = Um clipe salvo ao retroceder não é um vídeo. O clipe guarda o que aconteceu no jogo, e o jogo reproduz aquele momento de novo. Assim o clipe fica muito menor que um vídeo e permite usar {album.clip_here}.\nPara reproduzir o clipe, você precisa do jogo dele neste cartão e do emulador que salvou o clipe. O Álbum abre esse emulador para você, mesmo que agora você jogue com outro.\nUma atualização pode substituir um emulador. Nesse caso, o ZyperOS mantém o emulador antigo no cartão enquanto algum clipe precisar dele. Para ver um clipe em um celular ou computador, use {album.export_clip}.
+fr = Un clip enregistré en rembobinant n'est pas une vidéo. Il garde ce qui s'est passé dans le jeu, et le jeu rejoue ce moment. Le clip est ainsi bien plus petit qu'une vidéo et permet d'utiliser {album.clip_here}.\nPour lire le clip, il faut son jeu sur cette carte et l'émulateur qui a enregistré le clip. Album ouvre cet émulateur pour vous, même si vous jouez maintenant avec un autre.\nUne mise à jour peut remplacer un émulateur. ZyperOS garde alors l'ancien sur la carte tant qu'un clip en a besoin. Pour regarder un clip sur un téléphone ou un ordinateur, utilisez {album.export_clip}.
+de = Ein beim Zurückspulen gespeicherter Clip ist kein Video. Der Clip merkt sich, was im Spiel passiert ist, und das Spiel zeigt diesen Moment noch einmal. So ist der Clip viel kleiner als ein Video und du kannst {album.clip_here} nutzen.\nZum Abspielen brauchst du sein Spiel auf dieser Karte und den Emulator, mit dem der Clip gespeichert wurde. Album öffnet diesen Emulator für dich, auch wenn du das Spiel jetzt mit einem anderen spielst.\nEin Update kann einen Emulator ersetzen. ZyperOS behält dann den alten Emulator auf der Karte, solange ein Clip ihn braucht. Um einen Clip auf einem Handy oder Computer anzusehen, nutze {album.export_clip}.
+ja = 巻き戻し中に保存したクリップは動画ではありません。ゲーム内で起きたことを記録し、ゲームがその場面をもう一度再現します。そのため動画よりずっと小さく、「{album.clip_here}」も使えます。\nクリップの再生には、このカードにそのゲームがあることと、保存に使ったエミュレーターが必要です。今は別のエミュレーターで遊んでいても、アルバムが自動でそのエミュレーターを起動します。\nアップデートでエミュレーターが置き換わることがあります。その場合も、クリップに必要な間は ZyperOS が古いエミュレーターをカードに残します。スマホやパソコンでクリップを見るには、「{album.export_clip}」を使ってください。
+it = Una clip salvata durante il riavvolgimento non è un video. La clip memorizza ciò che è successo nel gioco, e il gioco ripete quel momento. Per questo è molto più piccola di un video e permette di usare {album.clip_here}.\nPer riprodurre la clip servono il suo gioco su questa scheda e l'emulatore che l'ha salvata. Album apre quell'emulatore per te, anche se ora giochi con un altro.\nUn aggiornamento può sostituire un emulatore. ZyperOS conserva allora il vecchio emulatore sulla scheda finché una clip ne ha bisogno. Per guardare una clip su un telefono o computer, usa {album.export_clip}.
+vi = Clip lưu khi tua lại không phải là video. Clip ghi lại những gì đã diễn ra trong trò chơi, và trò chơi diễn lại khoảnh khắc đó. Nhờ vậy clip nhỏ hơn video rất nhiều và bạn dùng được {album.clip_here}.\nĐể phát clip, thẻ này phải có trò chơi đó và giả lập đã lưu clip. Album tự mở đúng giả lập đó, kể cả khi giờ bạn chơi trò này bằng giả lập khác.\nBản cập nhật có thể thay giả lập. Khi đó ZyperOS giữ giả lập cũ trên thẻ chừng nào còn clip cần đến. Để xem clip trên điện thoại hoặc máy tính, dùng {album.export_clip}.
+ko = 되감기 중에 저장한 클립은 영상이 아니에요. 게임에서 일어난 일을 담아 두고, 게임이 그 순간을 다시 재생해요. 그래서 영상보다 훨씬 작고 {album.clip_here}도 쓸 수 있어요.\n클립을 재생하려면 이 카드에 그 게임이 있어야 하고, 클립을 저장한 에뮬레이터도 필요해요. 지금은 다른 에뮬레이터로 플레이하더라도 앨범이 알아서 그 에뮬레이터를 열어요.\n업데이트로 에뮬레이터가 바뀔 수 있어요. 그래도 클립에 필요한 동안에는 ZyperOS가 이전 에뮬레이터를 카드에 남겨 둬요. 휴대폰이나 컴퓨터에서 클립을 보려면 {album.export_clip}를 사용하세요.
+ru = Клип, сохранённый перемоткой, — это не видео. В нём записано то, что происходило в игре, и игра заново проигрывает этот момент. Поэтому клип намного меньше видео и позволяет использовать «{album.clip_here}».\nЧтобы воспроизвести клип, нужны его игра на этой карте и эмулятор, сохранивший клип. «Альбом» сам откроет этот эмулятор, даже если теперь вы играете в другом.\nОбновление может заменить эмулятор. Тогда ZyperOS хранит старый эмулятор на карте, пока он нужен хотя бы одному клипу. Чтобы посмотреть клип на телефоне или компьютере, используйте «{album.export_clip}».
 
 [help.t_shots_clips]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Screenshots and Clips
+zh-Hans = 截图和片段
+es = Capturas y clips
+pt-BR = Capturas e clipes
+fr = Captures d'écran et clips
+de = Screenshots und Clips
+ja = スクリーンショットとクリップ
+it = Screenshot e clip
+vi = Ảnh màn hình và clip
+ko = 스크린샷과 클립
+ru = Скриншоты и клипы
 
 [help.t_your_own_photos]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Your Own Photos
+zh-Hans = 你自己的照片
+es = Tus propias fotos
+pt-BR = Suas próprias fotos
+fr = Vos propres photos
+de = Deine eigenen Fotos
+ja = 自分の写真
+it = Le tue foto
+vi = Ảnh của riêng bạn
+ko = 내 사진
+ru = Ваши фотографии
 
 [help.your_own_photos]
 note = A part of a page of Help, under the heading "Your Own Photos". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = 1. Turn off the handheld and take out the card.\n2. Put the card in your computer's card reader.\n3. Copy your PNG or JPEG files to the Pictures folder. You can sort them into folders there.\n4. Eject the card, put it back in the handheld and turn it on.\n5. Open Album and go to the Pictures tab.
+zh-Hans = 1. 关闭掌机并取出存储卡。\n2. 将卡插入电脑的读卡器。\n3. 将 PNG 或 JPEG 文件复制到 Pictures 文件夹。可以在里面分文件夹整理。\n4. 弹出存储卡，插回掌机并开机。\n5. 打开相册，进入 Pictures 标签。
+es = 1. Apaga la consola y saca la tarjeta.\n2. Pon la tarjeta en el lector de tarjetas de tu computadora.\n3. Copia tus archivos PNG o JPEG a la carpeta Pictures. Allí puedes ordenarlos en carpetas.\n4. Expulsa la tarjeta, vuelve a ponerla en la consola y enciéndela.\n5. Abre Álbum y ve a la pestaña Pictures.
+pt-BR = 1. Desligue o portátil e tire o cartão.\n2. Coloque o cartão no leitor de cartões do computador.\n3. Copie seus arquivos PNG ou JPEG para a pasta Pictures. Lá você pode organizá-los em pastas.\n4. Ejete o cartão, coloque-o de volta no portátil e ligue.\n5. Abra o Álbum e vá para a aba Pictures.
+fr = 1. Éteignez la console et retirez la carte.\n2. Insérez la carte dans le lecteur de cartes de votre ordinateur.\n3. Copiez vos fichiers PNG ou JPEG dans le dossier Pictures. Vous pouvez les y classer dans des dossiers.\n4. Éjectez la carte, remettez-la dans la console et allumez-la.\n5. Ouvrez Album et allez à l'onglet Pictures.
+de = 1. Schalte den Handheld aus und nimm die Karte heraus.\n2. Stecke die Karte in den Kartenleser deines Computers.\n3. Kopiere deine PNG- oder JPEG-Dateien in den Ordner Pictures. Dort kannst du sie in Ordner sortieren.\n4. Wirf die Karte aus, stecke sie wieder in den Handheld und schalte ihn ein.\n5. Öffne Album und geh zum Tab Pictures.
+ja = 1. 本体の電源を切り、カードを取り出します。\n2. カードをパソコンのカードリーダーに入れます。\n3. PNG か JPEG のファイルを Pictures フォルダにコピーします。中でフォルダに分けることもできます。\n4. カードを安全に取り出して本体に戻し、電源を入れます。\n5. アルバムを開いて Pictures タブに進みます。
+it = 1. Spegni la console ed estrai la scheda.\n2. Inserisci la scheda nel lettore di schede del computer.\n3. Copia i file PNG o JPEG nella cartella Pictures. Lì puoi ordinarli in cartelle.\n4. Espelli la scheda, rimettila nella console e accendila.\n5. Apri Album e vai alla scheda Pictures.
+vi = 1. Tắt máy và lấy thẻ ra.\n2. Cắm thẻ vào đầu đọc thẻ của máy tính.\n3. Chép tệp PNG hoặc JPEG vào thư mục Pictures. Bạn có thể chia thành các thư mục trong đó.\n4. Đẩy thẻ ra an toàn, lắp lại vào máy rồi bật máy.\n5. Mở Album và vào thẻ Pictures.
+ko = 1. 기기를 끄고 카드를 빼세요.\n2. 카드를 컴퓨터의 카드 리더기에 넣으세요.\n3. PNG나 JPEG 파일을 Pictures 폴더에 복사하세요. 그 안에서 폴더로 나눠도 돼요.\n4. 카드를 안전하게 제거한 뒤 기기에 다시 넣고 전원을 켜세요.\n5. 앨범을 열고 Pictures 탭으로 가세요.
+ru = 1. Выключите консоль и выньте карту.\n2. Вставьте карту в картридер компьютера.\n3. Скопируйте файлы PNG или JPEG в папку Pictures. Там их можно разложить по папкам.\n4. Безопасно извлеките карту, вставьте обратно в консоль и включите её.\n5. Откройте «Альбом» и перейдите на вкладку Pictures.
 
 [help.t_immich]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Photos from Immich
+zh-Hans = Immich 中的照片
+es = Fotos de Immich
+pt-BR = Fotos do Immich
+fr = Photos depuis Immich
+de = Fotos von Immich
+ja = Immich の写真
+it = Foto da Immich
+vi = Ảnh từ Immich
+ko = Immich의 사진
+ru = Фото из Immich
 
 [help.immich]
 note = A part of a page of Help, under the heading "Photos from Immich". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = Immich is a free app that keeps your photos on your own server. To use it here, you need an Immich server and Wi-Fi.\n1. On the handheld's home screen, press [MENU]. Choose {sysmenu.tab_connections}, then Immich, then {keyhint.connect}.\n2. Choose your server. If it is not listed, choose {immich.another} and type its address.\n3. Sign in with your email and password.\n4. Choose which photos to show on the handheld.\n5. Choose {immich.card_yes} to copy your screenshots and recorded clips to Immich, or {immich.not_now} to skip this.\nA small cloud on a picture means it is waiting to be copied. Clips saved while rewinding cannot go to Immich. Use {album.export_clip} first, and the video is copied instead.\nTo save a photo to the card, select it, press [X] and choose {immich.save}. Your photos in Immich are never changed.
+zh-Hans = Immich 是一款免费应用，把你的照片保存在你自己的服务器上。在这里使用需要一台 Immich 服务器和 Wi-Fi。\n1. 在掌机主屏幕按 [MENU]。选择“{sysmenu.tab_connections}”，再选 Immich，然后选“{keyhint.connect}”。\n2. 选择你的服务器。如果没有列出，请选择“{immich.another}”并输入地址。\n3. 用邮箱和密码登录。\n4. 选择要在掌机上显示哪些照片。\n5. 选择“{immich.card_yes}”将截图和录像片段复制到 Immich，或选择“{immich.not_now}”跳过。\n图片上的小云朵表示它正在等待复制。倒带时保存的片段无法传到 Immich。请先使用“{album.export_clip}”，复制的就是视频。\n要将照片保存到存储卡，请选中照片，按 [X] 并选择“{immich.save}”。Immich 中的照片永远不会被更改。
+es = Immich es una app gratuita que guarda tus fotos en tu propio servidor. Para usarla aquí, necesitas un servidor Immich y Wi-Fi.\n1. En la pantalla de inicio de la consola, presiona [MENU]. Elige {sysmenu.tab_connections}, luego Immich y luego {keyhint.connect}.\n2. Elige tu servidor. Si no aparece, elige {immich.another} y escribe su dirección.\n3. Inicia sesión con tu correo y tu contraseña.\n4. Elige qué fotos mostrar en la consola.\n5. Elige {immich.card_yes} para copiar a Immich tus capturas y clips grabados, o {immich.not_now} para omitirlo.\nUna nube pequeña en una imagen indica que está esperando a copiarse. Los clips guardados al rebobinar no pueden ir a Immich. Usa primero {album.export_clip}, y se copiará el video.\nPara guardar una foto en la tarjeta, selecciónala, presiona [X] y elige {immich.save}. Tus fotos en Immich nunca se modifican.
+pt-BR = O Immich é um app gratuito que guarda suas fotos no seu próprio servidor. Para usá-lo aqui, você precisa de um servidor Immich e de Wi-Fi.\n1. Na tela inicial do portátil, aperte [MENU]. Escolha {sysmenu.tab_connections}, depois Immich e depois {keyhint.connect}.\n2. Escolha seu servidor. Se ele não aparecer, escolha {immich.another} e digite o endereço.\n3. Entre com seu e-mail e sua senha.\n4. Escolha quais fotos mostrar no portátil.\n5. Escolha {immich.card_yes} para copiar suas capturas e clipes gravados para o Immich, ou {immich.not_now} para pular.\nUma pequena nuvem em uma imagem significa que ela está esperando para ser copiada. Clipes salvos ao retroceder não podem ir para o Immich. Use {album.export_clip} primeiro, e o vídeo será copiado.\nPara salvar uma foto no cartão, selecione-a, aperte [X] e escolha {immich.save}. Suas fotos no Immich nunca são alteradas.
+fr = Immich est une application gratuite qui garde vos photos sur votre propre serveur. Pour l'utiliser ici, il faut un serveur Immich et le Wi-Fi.\n1. Sur l'écran d'accueil de la console, appuyez sur [MENU]. Choisissez {sysmenu.tab_connections}, puis Immich, puis {keyhint.connect}.\n2. Choisissez votre serveur. S'il n'est pas listé, choisissez {immich.another} et saisissez son adresse.\n3. Connectez-vous avec votre e-mail et votre mot de passe.\n4. Choisissez les photos à afficher sur la console.\n5. Choisissez {immich.card_yes} pour copier vos captures et clips filmés vers Immich, ou {immich.not_now} pour passer cette étape.\nUn petit nuage sur une image signifie qu'elle attend d'être copiée. Les clips enregistrés en rembobinant ne peuvent pas aller dans Immich. Utilisez d'abord {album.export_clip}, et la vidéo sera copiée à la place.\nPour enregistrer une photo sur la carte, sélectionnez-la, appuyez sur [X] et choisissez {immich.save}. Vos photos dans Immich ne sont jamais modifiées.
+de = Immich ist eine kostenlose App, die deine Fotos auf deinem eigenen Server speichert. Um sie hier zu nutzen, brauchst du einen Immich-Server und Wi-Fi.\n1. Drücke auf dem Startbildschirm des Handhelds [MENU]. Wähle {sysmenu.tab_connections}, dann Immich, dann {keyhint.connect}.\n2. Wähle deinen Server. Wenn er nicht aufgeführt ist, wähle {immich.another} und gib seine Adresse ein.\n3. Melde dich mit E-Mail und Passwort an.\n4. Wähle, welche Fotos auf dem Handheld gezeigt werden.\n5. Wähle {immich.card_yes}, um deine Screenshots und aufgenommenen Clips nach Immich zu kopieren, oder {immich.not_now}, um das zu überspringen.\nEine kleine Wolke auf einem Bild bedeutet, dass es noch kopiert wird. Beim Zurückspulen gespeicherte Clips können nicht nach Immich. Nutze zuerst {album.export_clip}, dann wird stattdessen das Video kopiert.\nUm ein Foto auf der Karte zu speichern, wähle es aus, drücke [X] und wähle {immich.save}. Deine Fotos in Immich werden nie verändert.
+ja = Immich は、写真を自分のサーバーに保管できる無料アプリです。ここで使うには Immich サーバーと Wi-Fi が必要です。\n1. 本体のホーム画面で [MENU] を押します。「{sysmenu.tab_connections}」、Immich、「{keyhint.connect}」の順に選びます。\n2. サーバーを選びます。一覧にない場合は「{immich.another}」を選んでアドレスを入力します。\n3. メールアドレスとパスワードでサインインします。\n4. 本体に表示する写真を選びます。\n5. 「{immich.card_yes}」を選ぶとスクリーンショットと録画クリップが Immich にコピーされます。しない場合は「{immich.not_now}」を選びます。\n画像の小さな雲はコピー待ちの印です。巻き戻し中に保存したクリップは Immich に送れません。先に「{album.export_clip}」を使うと、代わりに動画がコピーされます。\n写真をカードに保存するには、写真を選んで [X] を押し、「{immich.save}」を選びます。Immich の写真が変更されることはありません。
+it = Immich è un'app gratuita che conserva le tue foto sul tuo server. Per usarla qui servono un server Immich e il Wi-Fi.\n1. Nella schermata Home della console, premi [MENU]. Scegli {sysmenu.tab_connections}, poi Immich, poi {keyhint.connect}.\n2. Scegli il tuo server. Se non è in elenco, scegli {immich.another} e digita il suo indirizzo.\n3. Accedi con email e password.\n4. Scegli quali foto mostrare sulla console.\n5. Scegli {immich.card_yes} per copiare screenshot e clip registrate su Immich, o {immich.not_now} per saltare questo passaggio.\nUna piccola nuvola su un'immagine indica che è in attesa di essere copiata. Le clip salvate durante il riavvolgimento non possono andare su Immich. Usa prima {album.export_clip}, e verrà copiato il video.\nPer salvare una foto sulla scheda, selezionala, premi [X] e scegli {immich.save}. Le tue foto su Immich non vengono mai modificate.
+vi = Immich là ứng dụng miễn phí lưu ảnh trên máy chủ của riêng bạn. Để dùng ở đây, bạn cần máy chủ Immich và Wi-Fi.\n1. Ở màn hình chính của máy, nhấn [MENU]. Chọn {sysmenu.tab_connections}, rồi Immich, rồi {keyhint.connect}.\n2. Chọn máy chủ của bạn. Nếu không có trong danh sách, chọn {immich.another} rồi nhập địa chỉ.\n3. Đăng nhập bằng email và mật khẩu.\n4. Chọn ảnh muốn hiện trên máy.\n5. Chọn {immich.card_yes} để chép ảnh màn hình và clip đã quay lên Immich, hoặc {immich.not_now} để bỏ qua.\nBiểu tượng đám mây nhỏ trên ảnh nghĩa là ảnh đang chờ được chép. Clip lưu khi tua lại không đưa lên Immich được. Hãy dùng {album.export_clip} trước, video sẽ được chép thay.\nĐể lưu ảnh vào thẻ, chọn ảnh, nhấn [X] và chọn {immich.save}. Ảnh trên Immich không bao giờ bị thay đổi.
+ko = Immich는 내 서버에 사진을 보관하는 무료 앱이에요. 여기서 사용하려면 Immich 서버와 Wi-Fi가 필요해요.\n1. 기기의 홈 화면에서 [MENU]를 누르세요. {sysmenu.tab_connections}, Immich, {keyhint.connect}을 차례로 선택하세요.\n2. 서버를 선택하세요. 목록에 없으면 {immich.another}를 선택하고 주소를 입력하세요.\n3. 이메일과 비밀번호로 로그인하세요.\n4. 기기에서 볼 사진을 선택하세요.\n5. 스크린샷과 녹화 클립을 Immich에 복사하려면 {immich.card_yes}을, 건너뛰려면 {immich.not_now}를 선택하세요.\n사진의 작은 구름은 복사를 기다리는 중이라는 뜻이에요. 되감기 중에 저장한 클립은 Immich에 보낼 수 없어요. 먼저 {album.export_clip}를 사용하면 영상이 대신 복사돼요.\n사진을 카드에 저장하려면 사진을 선택하고 [X]를 눌러 {immich.save}을 선택하세요. Immich의 사진은 절대 바뀌지 않아요.
+ru = Immich — бесплатное приложение, которое хранит ваши фото на вашем собственном сервере. Чтобы использовать его здесь, нужны сервер Immich и Wi-Fi.\n1. На главном экране консоли нажмите [MENU]. Выберите «{sysmenu.tab_connections}», затем Immich, затем «{keyhint.connect}».\n2. Выберите свой сервер. Если его нет в списке, выберите «{immich.another}» и введите его адрес.\n3. Войдите по эл. почте и паролю.\n4. Выберите, какие фото показывать на консоли.\n5. Выберите «{immich.card_yes}», чтобы копировать скриншоты и видеоклипы в Immich, или «{immich.not_now}», чтобы пропустить этот шаг.\nМаленькое облако на снимке значит, что он ждёт копирования. Клипы, сохранённые перемоткой, нельзя отправить в Immich. Сначала используйте «{album.export_clip}», и тогда скопируется видео.\nЧтобы сохранить фото на карту, выберите его, нажмите [X] и выберите «{immich.save}». Ваши фото в Immich никогда не изменяются.
 
 [help.t_add_photos]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Add Photos
+zh-Hans = 添加照片
+es = Añadir fotos
+pt-BR = Adicionar fotos
+fr = Ajouter des photos
+de = Fotos hinzufügen
+ja = 写真を追加
+it = Aggiungere foto
+vi = Thêm ảnh
+ko = 사진 추가
+ru = Добавить фото
 
 [help.search]
 note = A part of a page of Help, under the heading "Search". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = Finds games, folders, photos and clips you have named.\n1. Press [MENU] and choose {mp4.search}.\n2. Type part of the name and press [START].\n3. Select a result with [UP]/[DOWN] and press [A].
+zh-Hans = 查找游戏、文件夹、照片和你命名过的片段。\n1. 按 [MENU] 并选择“{mp4.search}”。\n2. 输入部分名称，然后按 [START]。\n3. 用 [UP]/[DOWN] 选择结果，然后按 [A]。
+es = Busca juegos, carpetas, fotos y clips a los que hayas puesto nombre.\n1. Presiona [MENU] y elige {mp4.search}.\n2. Escribe parte del nombre y presiona [START].\n3. Selecciona un resultado con [UP]/[DOWN] y presiona [A].
+pt-BR = Encontra jogos, pastas, fotos e clipes que você nomeou.\n1. Aperte [MENU] e escolha {mp4.search}.\n2. Digite parte do nome e aperte [START].\n3. Selecione um resultado com [UP]/[DOWN] e aperte [A].
+fr = Trouve les jeux, dossiers, photos et clips que vous avez nommés.\n1. Appuyez sur [MENU] et choisissez {mp4.search}.\n2. Saisissez une partie du nom et appuyez sur [START].\n3. Sélectionnez un résultat avec [UP]/[DOWN] et appuyez sur [A].
+de = Findet Spiele, Ordner, Fotos und Clips, die du benannt hast.\n1. Drücke [MENU] und wähle {mp4.search}.\n2. Gib einen Teil des Namens ein und drücke [START].\n3. Wähle ein Ergebnis mit [UP]/[DOWN] und drücke [A].
+ja = ゲーム、フォルダ、写真、名前を付けたクリップを探します。\n1. [MENU] を押して「{mp4.search}」を選びます。\n2. 名前の一部を入力して [START] を押します。\n3. [UP]/[DOWN] で結果を選び、[A] を押します。
+it = Trova giochi, cartelle, foto e clip a cui hai dato un nome.\n1. Premi [MENU] e scegli {mp4.search}.\n2. Digita parte del nome e premi [START].\n3. Scegli un risultato con [UP]/[DOWN] e premi [A].
+vi = Tìm trò chơi, thư mục, ảnh và clip bạn đã đặt tên.\n1. Nhấn [MENU] và chọn {mp4.search}.\n2. Gõ một phần tên rồi nhấn [START].\n3. Chọn kết quả bằng [UP]/[DOWN] rồi nhấn [A].
+ko = 게임, 폴더, 사진, 이름을 붙인 클립을 찾아요.\n1. [MENU]를 누르고 {mp4.search}을 선택하세요.\n2. 이름의 일부를 입력하고 [START]를 누르세요.\n3. [UP]/[DOWN]으로 결과를 고르고 [A]를 누르세요.
+ru = Находит игры, папки, а также фото и клипы, которым вы дали имя.\n1. Нажмите [MENU] и выберите «{mp4.search}».\n2. Введите часть названия и нажмите [START].\n3. Выберите результат кнопками [UP]/[DOWN] и нажмите [A].
 
 [help.t_sort]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Sort
+zh-Hans = 排序
+es = Ordenar
+pt-BR = Ordenar
+fr = Trier
+de = Sortieren
+ja = 並べ替え
+it = Ordinare
+vi = Sắp xếp
+ko = 정렬
+ru = Сортировка
 
 [help.sort]
 note = A part of a page of Help, under the heading "Sort". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = 1. Press [L1]/[R1] to switch tabs.\n2. Press [Y], choose how to sort and press [A].\n{album.sort_game} groups everything by game.
+zh-Hans = 1. 按 [L1]/[R1] 切换标签。\n2. 按 [Y]，选择排序方式，然后按 [A]。\n“{album.sort_game}”会按游戏分组。
+es = 1. Presiona [L1]/[R1] para cambiar de pestaña.\n2. Presiona [Y], elige cómo ordenar y presiona [A].\n{album.sort_game} agrupa todo por juego.
+pt-BR = 1. Aperte [L1]/[R1] para trocar de aba.\n2. Aperte [Y], escolha como ordenar e aperte [A].\n{album.sort_game} agrupa tudo por jogo.
+fr = 1. Appuyez sur [L1]/[R1] pour changer d'onglet.\n2. Appuyez sur [Y], choisissez comment trier et appuyez sur [A].\n{album.sort_game} regroupe tout par jeu.
+de = 1. Drücke [L1]/[R1], um den Tab zu wechseln.\n2. Drücke [Y], wähle die Sortierung und drücke [A].\n{album.sort_game} gruppiert alles nach Spiel.
+ja = 1. [L1]/[R1] でタブを切り替えます。\n2. [Y] を押し、並べ替え方を選んで [A] を押します。\n「{album.sort_game}」ではゲームごとにまとめて表示します。
+it = 1. Premi [L1]/[R1] per cambiare scheda.\n2. Premi [Y], scegli come ordinare e premi [A].\n{album.sort_game} raggruppa tutto per gioco.
+vi = 1. Nhấn [L1]/[R1] để chuyển thẻ.\n2. Nhấn [Y], chọn cách sắp xếp rồi nhấn [A].\n{album.sort_game} gom mọi thứ theo trò chơi.
+ko = 1. [L1]/[R1]로 탭을 전환하세요.\n2. [Y]를 누르고 정렬 방식을 고른 뒤 [A]를 누르세요.\n{album.sort_game}: 모든 항목을 게임별로 묶어요.
+ru = 1. Нажимайте [L1]/[R1], чтобы переключать вкладки.\n2. Нажмите [Y], выберите способ сортировки и нажмите [A].\n«{album.sort_game}» группирует всё по играм.
 
 [help.only_game]
 note = A part of a page of Help, under the heading "Show All from This Game". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = Shows only what comes from one game.\n1. Select a picture or clip from that game and press [X].\n2. Choose {album.only_game}.\n3. Press [B] to see everything again.
+zh-Hans = 只显示来自某一个游戏的内容。\n1. 选中该游戏的一张图片或片段，按 [X]。\n2. 选择“{album.only_game}”。\n3. 按 [B] 重新查看全部内容。
+es = Muestra solo lo que viene de un juego.\n1. Selecciona una imagen o un clip de ese juego y presiona [X].\n2. Elige {album.only_game}.\n3. Presiona [B] para volver a ver todo.
+pt-BR = Mostra só o que vem de um jogo.\n1. Selecione uma imagem ou um clipe desse jogo e aperte [X].\n2. Escolha {album.only_game}.\n3. Aperte [B] para ver tudo de novo.
+fr = Affiche seulement ce qui vient d'un jeu.\n1. Sélectionnez une image ou un clip de ce jeu et appuyez sur [X].\n2. Choisissez {album.only_game}.\n3. Appuyez sur [B] pour tout revoir.
+de = Zeigt nur, was aus einem Spiel stammt.\n1. Wähle ein Bild oder einen Clip aus diesem Spiel und drücke [X].\n2. Wähle {album.only_game}.\n3. Drücke [B], um wieder alles zu sehen.
+ja = 1 つのゲームのものだけを表示します。\n1. そのゲームの画像かクリップを選んで [X] を押します。\n2. 「{album.only_game}」を選びます。\n3. [B] を押すと、すべての表示に戻ります。
+it = Mostra solo ciò che viene da un gioco.\n1. Scegli un'immagine o una clip di quel gioco e premi [X].\n2. Scegli {album.only_game}.\n3. Premi [B] per rivedere tutto.
+vi = Chỉ hiện những mục từ một trò chơi.\n1. Chọn một ảnh hoặc clip của trò chơi đó rồi nhấn [X].\n2. Chọn {album.only_game}.\n3. Nhấn [B] để xem lại tất cả.
+ko = 한 게임의 항목만 보여 줘요.\n1. 그 게임의 사진이나 클립을 선택하고 [X]를 누르세요.\n2. {album.only_game}를 선택하세요.\n3. [B]를 누르면 다시 모두 보여요.
+ru = Показывает только то, что относится к одной игре.\n1. Выберите снимок или клип из этой игры и нажмите [X].\n2. Выберите «{album.only_game}».\n3. Нажмите [B], чтобы снова увидеть всё.
 
 [help.t_icons]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = What the Icons Mean
+zh-Hans = 图标含义
+es = Qué significan los iconos
+pt-BR = O que significam os ícones
+fr = Signification des icônes
+de = Was die Symbole bedeuten
+ja = アイコンの意味
+it = Cosa indicano le icone
+vi = Ý nghĩa các biểu tượng
+ko = 아이콘의 뜻
+ru = Что означают значки
 
 [help.icons]
 note = A part of a page of Help, under the heading "What the Icons Mean". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = [SHOT] Screenshots\n[CLIP] Clips saved while rewinding. You can play the game from them.\n[REC] Recorded clips and other videos\n[PHOTO] Photos and other pictures
+zh-Hans = [SHOT] 截图\n[CLIP] 倒带时保存的片段。可以从中开始玩游戏。\n[REC] 录像片段和其他视频\n[PHOTO] 照片和其他图片
+es = [SHOT] Capturas de pantalla\n[CLIP] Clips guardados al rebobinar. Puedes jugar desde ellos.\n[REC] Clips grabados y otros videos\n[PHOTO] Fotos y otras imágenes
+pt-BR = [SHOT] Capturas de tela\n[CLIP] Clipes salvos ao retroceder. Você pode jogar a partir deles.\n[REC] Clipes gravados e outros vídeos\n[PHOTO] Fotos e outras imagens
+fr = [SHOT] Captures d'écran\n[CLIP] Clips enregistrés en rembobinant. Vous pouvez jouer à partir d'eux.\n[REC] Clips filmés et autres vidéos\n[PHOTO] Photos et autres images
+de = [SHOT] Screenshots\n[CLIP] Beim Zurückspulen gespeicherte Clips. Du kannst das Spiel von dort spielen.\n[REC] Aufgenommene Clips und andere Videos\n[PHOTO] Fotos und andere Bilder
+ja = [SHOT] スクリーンショット\n[CLIP] 巻き戻し中に保存したクリップ。そこからゲームをプレイできます。\n[REC] 録画クリップとその他の動画\n[PHOTO] 写真とその他の画像
+it = [SHOT] Screenshot\n[CLIP] Clip salvate durante il riavvolgimento. Puoi giocare partendo da loro.\n[REC] Clip registrate e altri video\n[PHOTO] Foto e altre immagini
+vi = [SHOT] Ảnh màn hình\n[CLIP] Clip lưu khi tua lại. Bạn có thể chơi tiếp từ clip.\n[REC] Clip đã quay và video khác\n[PHOTO] Ảnh chụp và hình ảnh khác
+ko = [SHOT] 스크린샷\n[CLIP] 되감기 중에 저장한 클립. 여기서 게임을 플레이할 수 있어요.\n[REC] 녹화 클립과 기타 영상\n[PHOTO] 사진과 기타 이미지
+ru = [SHOT] Скриншоты\n[CLIP] Клипы, сохранённые перемоткой. Из них можно играть.\n[REC] Видеоклипы и другие видео\n[PHOTO] Фото и другие картинки
 
 [help.t_search_and_sort]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Search and Sort
+zh-Hans = 搜索和排序
+es = Buscar y ordenar
+pt-BR = Buscar e ordenar
+fr = Rechercher et trier
+de = Suchen und Sortieren
+ja = 検索と並べ替え
+it = Cercare e ordinare
+vi = Tìm kiếm và sắp xếp
+ko = 검색과 정렬
+ru = Поиск и сортировка
 
 [help.zoom]
 note = A part of a page of Help, under the heading "Zoom". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = [L2] Show more, smaller pictures\n[R2] Show fewer, larger pictures\nSmaller pictures are grouped by month, then by year. Album remembers the size you choose.
+zh-Hans = [L2] 显示更多、更小的图片\n[R2] 显示更少、更大的图片\n较小的图片按月分组，再小则按年分组。相册会记住你选择的大小。
+es = [L2] Mostrar más imágenes, más pequeñas\n[R2] Mostrar menos imágenes, más grandes\nLas imágenes más pequeñas se agrupan por mes y luego por año. Álbum recuerda el tamaño que elijas.
+pt-BR = [L2] Mostrar mais imagens, menores\n[R2] Mostrar menos imagens, maiores\nAs imagens menores são agrupadas por mês e depois por ano. O Álbum lembra o tamanho escolhido.
+fr = [L2] Afficher plus d'images, en plus petit\n[R2] Afficher moins d'images, en plus grand\nLes petites images sont regroupées par mois, puis par année. Album retient la taille choisie.
+de = [L2] Mehr und kleinere Bilder zeigen\n[R2] Weniger und größere Bilder zeigen\nKleinere Bilder werden nach Monat gruppiert, dann nach Jahr. Album merkt sich die gewählte Größe.
+ja = [L2] 画像を小さくして多く表示\n[R2] 画像を大きくして少なく表示\n小さい画像は月ごと、さらに年ごとにまとまります。アルバムは選んだ大きさを記憶します。
+it = [L2] Mostra più immagini, più piccole\n[R2] Mostra meno immagini, più grandi\nLe immagini più piccole sono raggruppate per mese, poi per anno. Album ricorda la dimensione scelta.
+vi = [L2] Nhiều ảnh hơn, ảnh nhỏ hơn\n[R2] Ít ảnh hơn, ảnh lớn hơn\nẢnh càng nhỏ thì được nhóm theo tháng, rồi theo năm. Album nhớ cỡ bạn chọn.
+ko = [L2] 더 작은 사진을 더 많이 보기\n[R2] 더 큰 사진을 더 적게 보기\n사진이 작아지면 월별, 그다음 연도별로 묶여요. 앨범은 선택한 크기를 기억해요.
+ru = [L2] Больше снимков меньшего размера\n[R2] Меньше снимков большего размера\nМелкие снимки группируются по месяцам, затем по годам. «Альбом» запоминает выбранный размер.
 
 [help.shortcuts]
 note = A part of a page of Help, under the heading "Shortcuts". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = Lets you choose your own buttons for zooming and for switching tabs or days.\n1. Press [MENU] and choose {album.settings}, then {album.shortcuts}.\n2. Select the shortcut you want to change and press [A].\n3. Press the button you want: [L1], [R1], [L2], [R2] or [START].\nTo go back to the usual buttons, choose {album.keys_reset}.
+zh-Hans = 可以自行设定缩放以及切换标签或日期的按键。\n1. 按 [MENU]，选择“{album.settings}”，再选择“{album.shortcuts}”。\n2. 选中要更改的快捷键，按 [A]。\n3. 按下想用的按键：[L1]、[R1]、[L2]、[R2] 或 [START]。\n要恢复原来的按键，请选择“{album.keys_reset}”。
+es = Permite elegir tus propios botones para el zoom y para cambiar de pestaña o de día.\n1. Presiona [MENU] y elige {album.settings} y luego {album.shortcuts}.\n2. Selecciona el atajo que quieres cambiar y presiona [A].\n3. Presiona el botón que quieras: [L1], [R1], [L2], [R2] o [START].\nPara volver a los botones habituales, elige {album.keys_reset}.
+pt-BR = Permite escolher seus próprios botões para o zoom e para trocar de aba ou de dia.\n1. Aperte [MENU] e escolha {album.settings} e depois {album.shortcuts}.\n2. Selecione o atalho que quer mudar e aperte [A].\n3. Aperte o botão que quiser: [L1], [R1], [L2], [R2] ou [START].\nPara voltar aos botões de sempre, escolha {album.keys_reset}.
+fr = Permet de choisir vos boutons pour zoomer et pour changer d'onglet ou de jour.\n1. Appuyez sur [MENU] et choisissez {album.settings}, puis {album.shortcuts}.\n2. Sélectionnez le raccourci à changer et appuyez sur [A].\n3. Appuyez sur le bouton voulu\u00a0: [L1], [R1], [L2], [R2] ou [START].\nPour revenir aux boutons habituels, choisissez {album.keys_reset}.
+de = Hier legst du eigene Tasten zum Zoomen und zum Wechseln von Tabs oder Tagen fest.\n1. Drücke [MENU] und wähle {album.settings}, dann {album.shortcuts}.\n2. Wähle das Kürzel, das du ändern willst, und drücke [A].\n3. Drücke die gewünschte Taste: [L1], [R1], [L2], [R2] oder [START].\nFür die üblichen Tasten wähle {album.keys_reset}.
+ja = ズームと、タブや日の切り替えに使うボタンを自分で選べます。\n1. [MENU] を押し、「{album.settings}」から「{album.shortcuts}」を選びます。\n2. 変えたいショートカットを選んで [A] を押します。\n3. 使いたいボタンを押します：[L1]、[R1]、[L2]、[R2]、[START]。\n元のボタンに戻すには「{album.keys_reset}」を選びます。
+it = Permette di scegliere i pulsanti per lo zoom e per cambiare scheda o giorno.\n1. Premi [MENU] e scegli {album.settings}, poi {album.shortcuts}.\n2. Seleziona la scorciatoia da cambiare e premi [A].\n3. Premi il pulsante che vuoi: [L1], [R1], [L2], [R2] o [START].\nPer tornare ai pulsanti soliti, scegli {album.keys_reset}.
+vi = Cho bạn tự chọn nút để thu phóng và để chuyển thẻ hoặc ngày.\n1. Nhấn [MENU] và chọn {album.settings}, rồi {album.shortcuts}.\n2. Chọn phím tắt muốn đổi rồi nhấn [A].\n3. Nhấn nút bạn muốn: [L1], [R1], [L2], [R2] hoặc [START].\nĐể trở về các nút mặc định, chọn {album.keys_reset}.
+ko = 확대/축소와 탭·날짜 전환에 쓸 버튼을 직접 고를 수 있어요.\n1. [MENU]를 누르고 {album.settings}, {album.shortcuts}를 차례로 선택하세요.\n2. 바꾸려는 단축키를 선택하고 [A]를 누르세요.\n3. 원하는 버튼을 누르세요: [L1], [R1], [L2], [R2], [START].\n기본 버튼으로 돌아가려면 {album.keys_reset}를 선택하세요.
+ru = Позволяет назначить свои кнопки для масштаба и переключения вкладок или дней.\n1. Нажмите [MENU] и выберите «{album.settings}», затем «{album.shortcuts}».\n2. Выберите действие, которое хотите изменить, и нажмите [A].\n3. Нажмите нужную кнопку: [L1], [R1], [L2], [R2] или [START].\nЧтобы вернуть обычные кнопки, выберите «{album.keys_reset}».
 
 [help.t_zoom_and_shortcuts]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Zoom and Shortcuts
+zh-Hans = 缩放和快捷键
+es = Zoom y atajos
+pt-BR = Zoom e atalhos
+fr = Zoom et raccourcis
+de = Zoom und Tastenkürzel
+ja = ズームとショートカット
+it = Zoom e scorciatoie
+vi = Thu phóng và phím tắt
+ko = 확대/축소와 단축키
+ru = Масштаб и кнопки
 
 [help.favorites]
 note = A part of a page of Help, under the heading "Favorites". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = 1. Select a picture or clip and press [X].\n2. Choose {album.fav_add}.\nTo see all your favorites, go to the {album.albums} tab and open {library.favorites}.
+zh-Hans = 1. 选中一张图片或片段，按 [X]。\n2. 选择“{album.fav_add}”。\n要查看所有收藏，请进入“{album.albums}”标签并打开“{library.favorites}”。
+es = 1. Selecciona una imagen o un clip y presiona [X].\n2. Elige {album.fav_add}.\nPara ver todas tus favoritas, ve a la pestaña {album.albums} y abre {library.favorites}.
+pt-BR = 1. Selecione uma imagem ou um clipe e aperte [X].\n2. Escolha {album.fav_add}.\nPara ver todas as suas favoritas, vá para a aba {album.albums} e abra {library.favorites}.
+fr = 1. Sélectionnez une image ou un clip et appuyez sur [X].\n2. Choisissez {album.fav_add}.\nPour voir tous vos favoris, allez à l'onglet {album.albums} et ouvrez {library.favorites}.
+de = 1. Wähle ein Bild oder einen Clip und drücke [X].\n2. Wähle {album.fav_add}.\nUm alle Favoriten zu sehen, geh zum Tab {album.albums} und öffne {library.favorites}.
+ja = 1. 画像かクリップを選んで [X] を押します。\n2. 「{album.fav_add}」を選びます。\nお気に入りをすべて見るには、「{album.albums}」タブに進み、「{library.favorites}」を開きます。
+it = 1. Scegli un'immagine o una clip e premi [X].\n2. Scegli {album.fav_add}.\nPer vedere tutti i preferiti, vai alla scheda {album.albums} e apri {library.favorites}.
+vi = 1. Chọn một ảnh hoặc clip rồi nhấn [X].\n2. Chọn {album.fav_add}.\nĐể xem mọi mục yêu thích, vào thẻ {album.albums} và mở {library.favorites}.
+ko = 1. 사진이나 클립을 선택하고 [X]를 누르세요.\n2. {album.fav_add}를 선택하세요.\n즐겨찾기를 모두 보려면 {album.albums} 탭으로 가서 {library.favorites}를 여세요.
+ru = 1. Выберите снимок или клип и нажмите [X].\n2. Выберите «{album.fav_add}».\nЧтобы увидеть всё избранное, перейдите на вкладку «{album.albums}» и откройте «{library.favorites}».
 
 [help.select_several]
 note = A part of a page of Help, under the heading "Select Several". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = Lets you change or delete many items at once.\n1. Press [MENU] and choose {album.several}.\n2. Press [A] on each item you want. Press [A] again to deselect it. Press [START] to select everything.\n3. Press [X] and choose {album.fav_add} or {gamemenu.delete_yes}.\nTo leave without changing anything, press [B]. Deleted items are kept for 30 days.
+zh-Hans = 一次更改或删除多个项目。\n1. 按 [MENU] 并选择“{album.several}”。\n2. 在要选的每个项目上按 [A]。再按一次 [A] 取消选择。按 [START] 全选。\n3. 按 [X]，选择“{album.fav_add}”或“{gamemenu.delete_yes}”。\n要不做任何更改就退出，请按 [B]。删除的项目会保留 30 天。
+es = Permite cambiar o borrar muchos elementos a la vez.\n1. Presiona [MENU] y elige {album.several}.\n2. Presiona [A] en cada elemento que quieras. Presiona [A] otra vez para quitarlo de la selección. Presiona [START] para seleccionar todo.\n3. Presiona [X] y elige {album.fav_add} o {gamemenu.delete_yes}.\nPara salir sin cambiar nada, presiona [B]. Los elementos borrados se guardan 30 días.
+pt-BR = Permite alterar ou apagar vários itens de uma vez.\n1. Aperte [MENU] e escolha {album.several}.\n2. Aperte [A] em cada item que quiser. Aperte [A] de novo para desmarcar. Aperte [START] para selecionar tudo.\n3. Aperte [X] e escolha {album.fav_add} ou {gamemenu.delete_yes}.\nPara sair sem mudar nada, aperte [B]. Os itens apagados ficam guardados por 30 dias.
+fr = Permet de modifier ou supprimer plusieurs éléments à la fois.\n1. Appuyez sur [MENU] et choisissez {album.several}.\n2. Appuyez sur [A] sur chaque élément voulu. Appuyez à nouveau sur [A] pour le désélectionner. Appuyez sur [START] pour tout sélectionner.\n3. Appuyez sur [X] et choisissez {album.fav_add} ou {gamemenu.delete_yes}.\nPour quitter sans rien changer, appuyez sur [B]. Les éléments supprimés sont gardés 30 jours.
+de = Damit änderst oder löschst du viele Objekte auf einmal.\n1. Drücke [MENU] und wähle {album.several}.\n2. Drücke [A] auf jedem gewünschten Objekt. Drücke erneut [A], um es abzuwählen. Drücke [START], um alles auszuwählen.\n3. Drücke [X] und wähle {album.fav_add} oder {gamemenu.delete_yes}.\nUm ohne Änderungen zu gehen, drücke [B]. Gelöschte Objekte bleiben 30 Tage erhalten.
+ja = 複数の項目をまとめて変更・削除できます。\n1. [MENU] を押して「{album.several}」を選びます。\n2. 選びたい項目で [A] を押します。もう一度 [A] を押すと解除します。[START] ですべて選択します。\n3. [X] を押し、「{album.fav_add}」か「{gamemenu.delete_yes}」を選びます。\n何も変えずに終わるには [B] を押します。削除した項目は30日間残ります。
+it = Permette di modificare o eliminare molti elementi insieme.\n1. Premi [MENU] e scegli {album.several}.\n2. Premi [A] su ogni elemento che vuoi. Premi di nuovo [A] per deselezionarlo. Premi [START] per selezionare tutto.\n3. Premi [X] e scegli {album.fav_add} o {gamemenu.delete_yes}.\nPer uscire senza cambiare nulla, premi [B]. Gli elementi eliminati restano 30 giorni.
+vi = Cho bạn đổi hoặc xóa nhiều mục cùng lúc.\n1. Nhấn [MENU] và chọn {album.several}.\n2. Nhấn [A] trên từng mục bạn muốn. Nhấn [A] lần nữa để bỏ chọn. Nhấn [START] để chọn tất cả.\n3. Nhấn [X] và chọn {album.fav_add} hoặc {gamemenu.delete_yes}.\nĐể thoát mà không thay đổi gì, nhấn [B]. Mục đã xóa được giữ 30 ngày.
+ko = 여러 항목을 한 번에 바꾸거나 삭제해요.\n1. [MENU]를 누르고 {album.several}를 선택하세요.\n2. 원하는 항목마다 [A]를 누르세요. [A]를 다시 누르면 선택이 해제돼요. [START]를 누르면 모두 선택돼요.\n3. [X]를 누르고 {album.fav_add} 또는 {gamemenu.delete_yes}를 선택하세요.\n아무것도 바꾸지 않고 나가려면 [B]를 누르세요. 삭제한 항목은 30일 동안 보관돼요.
+ru = Позволяет изменить или удалить сразу много объектов.\n1. Нажмите [MENU] и выберите «{album.several}».\n2. Нажмите [A] на каждом нужном объекте. Нажмите [A] ещё раз, чтобы снять выбор. Нажмите [START], чтобы выбрать всё.\n3. Нажмите [X] и выберите «{album.fav_add}» или «{gamemenu.delete_yes}».\nЧтобы выйти без изменений, нажмите [B]. Удалённые объекты хранятся 30 дней.
 
 [help.t_favorites_several]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Favorites and Select Several
+zh-Hans = 收藏和多选
+es = Favoritas y selección múltiple
+pt-BR = Favoritas e seleção múltipla
+fr = Favoris et sélection multiple
+de = Favoriten und Mehrfachauswahl
+ja = お気に入りと複数選択
+it = Preferiti e selezione multipla
+vi = Yêu thích và chọn nhiều
+ko = 즐겨찾기와 여러 개 선택
+ru = Избранное и выбор нескольких
 
 [help.t_show]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Slideshow with Music
+zh-Hans = 配乐幻灯片
+es = Presentación con música
+pt-BR = Apresentação com música
+fr = Diaporama en musique
+de = Diashow mit Musik
+ja = 音楽付きスライドショー
+it = Presentazione con musica
+vi = Trình chiếu có nhạc
+ko = 음악과 함께 슬라이드쇼
+ru = Слайд-шоу с музыкой
 
 [help.show]
 note = A part of a page of Help, under the heading "Slideshow with Music". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = Shows screenshots and photos. Clips are skipped.\n1. Select the first picture and press [START].\n2. To choose the music, press [X], select {sysmenu.mp4_music} and press [A].\n3. To change the speed or order, press [X] and select {album.show_each} or {album.show_order}.\n4. Press [A] to pause the slideshow, or [L1]/[R1] to change the song.\n5. Press [B] to stop the slideshow.
+zh-Hans = 播放截图和照片。片段会跳过。\n1. 选中第一张图片，按 [START]。\n2. 要选择音乐，请按 [X]，选中“{sysmenu.mp4_music}”并按 [A]。\n3. 要更改速度或顺序，请按 [X] 并选择“{album.show_each}”或“{album.show_order}”。\n4. 按 [A] 暂停幻灯片，或按 [L1]/[R1] 换歌。\n5. 按 [B] 停止幻灯片。
+es = Muestra capturas y fotos. Los clips se omiten.\n1. Selecciona la primera imagen y presiona [START].\n2. Para elegir la música, presiona [X], selecciona {sysmenu.mp4_music} y presiona [A].\n3. Para cambiar la velocidad o el orden, presiona [X] y selecciona {album.show_each} o {album.show_order}.\n4. Presiona [A] para pausar la presentación, o [L1]/[R1] para cambiar de canción.\n5. Presiona [B] para detener la presentación.
+pt-BR = Mostra capturas e fotos. Os clipes são pulados.\n1. Selecione a primeira imagem e aperte [START].\n2. Para escolher a música, aperte [X], selecione {sysmenu.mp4_music} e aperte [A].\n3. Para mudar a velocidade ou a ordem, aperte [X] e selecione {album.show_each} ou {album.show_order}.\n4. Aperte [A] para pausar a apresentação, ou [L1]/[R1] para trocar de música.\n5. Aperte [B] para parar a apresentação.
+fr = Affiche les captures d'écran et les photos. Les clips sont ignorés.\n1. Sélectionnez la première image et appuyez sur [START].\n2. Pour choisir la musique, appuyez sur [X], sélectionnez {sysmenu.mp4_music} et appuyez sur [A].\n3. Pour changer la vitesse ou l'ordre, appuyez sur [X] et sélectionnez {album.show_each} ou {album.show_order}.\n4. Appuyez sur [A] pour mettre le diaporama en pause, ou sur [L1]/[R1] pour changer de morceau.\n5. Appuyez sur [B] pour arrêter le diaporama.
+de = Zeigt Screenshots und Fotos. Clips werden übersprungen.\n1. Wähle das erste Bild und drücke [START].\n2. Um die Musik zu wählen, drücke [X], wähle {sysmenu.mp4_music} und drücke [A].\n3. Um Tempo oder Reihenfolge zu ändern, drücke [X] und wähle {album.show_each} oder {album.show_order}.\n4. Drücke [A], um die Diashow anzuhalten, oder [L1]/[R1], um den Titel zu wechseln.\n5. Drücke [B], um die Diashow zu beenden.
+ja = スクリーンショットと写真を順に表示します。クリップは飛ばします。\n1. 最初の画像を選んで [START] を押します。\n2. 音楽を選ぶには [X] を押し、「{sysmenu.mp4_music}」を選んで [A] を押します。\n3. 速度や順番を変えるには [X] を押し、「{album.show_each}」か「{album.show_order}」を選びます。\n4. [A] でスライドショーを一時停止、[L1]/[R1] で曲を変えます。\n5. [B] でスライドショーを停止します。
+it = Mostra screenshot e foto. Le clip vengono saltate.\n1. Scegli la prima immagine e premi [START].\n2. Per scegliere la musica, premi [X], seleziona {sysmenu.mp4_music} e premi [A].\n3. Per cambiare velocità o ordine, premi [X] e seleziona {album.show_each} o {album.show_order}.\n4. Premi [A] per mettere in pausa la presentazione, o [L1]/[R1] per cambiare brano.\n5. Premi [B] per fermare la presentazione.
+vi = Trình chiếu ảnh màn hình và ảnh chụp. Clip được bỏ qua.\n1. Chọn ảnh đầu tiên rồi nhấn [START].\n2. Để chọn nhạc, nhấn [X], chọn {sysmenu.mp4_music} rồi nhấn [A].\n3. Để đổi tốc độ hoặc thứ tự, nhấn [X] và chọn {album.show_each} hoặc {album.show_order}.\n4. Nhấn [A] để tạm dừng trình chiếu, hoặc [L1]/[R1] để đổi bài.\n5. Nhấn [B] để dừng trình chiếu.
+ko = 스크린샷과 사진을 보여 줘요. 클립은 건너뛰어요.\n1. 첫 사진을 선택하고 [START]를 누르세요.\n2. 음악을 고르려면 [X]를 누르고 {sysmenu.mp4_music}을 선택한 뒤 [A]를 누르세요.\n3. 속도나 순서를 바꾸려면 [X]를 누르고 {album.show_each} 또는 {album.show_order}를 선택하세요.\n4. [A]로 슬라이드쇼를 일시정지하고, [L1]/[R1]로 곡을 바꾸세요.\n5. [B]를 누르면 슬라이드쇼가 중지돼요.
+ru = Показывает скриншоты и фото. Клипы пропускаются.\n1. Выберите первый снимок и нажмите [START].\n2. Чтобы выбрать музыку, нажмите [X], выделите «{sysmenu.mp4_music}» и нажмите [A].\n3. Чтобы изменить скорость или порядок, нажмите [X] и выделите «{album.show_each}» или «{album.show_order}».\n4. Нажмите [A], чтобы поставить слайд-шоу на паузу, или [L1]/[R1], чтобы сменить песню.\n5. Нажмите [B], чтобы остановить слайд-шоу.
 
 [help.vhs_effect]
 note = A part of a page of Help, under the heading "VHS Effect". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = Makes the screen look like an old VHS tape: the picture, the words and the menus.\n1. In a list, press [MENU] and choose {album.settings}. While a clip is open, press [X] instead.\n2. Select {speed.vhs} and press [A] to change the setting. {speed.vhs} is off until you turn it on.\n{album.vhs_clips}: clips and their menus.\n{album.vhs_all}: the lists, pictures and slideshow too.\nYour files are not changed.
+zh-Hans = 让屏幕看起来像老式 VHS 录像带：画面、文字和菜单都是。\n1. 在列表中按 [MENU] 并选择“{album.settings}”。打开片段时则按 [X]。\n2. 选中“{speed.vhs}”，按 [A] 更改设置。“{speed.vhs}”默认关闭。\n{album.vhs_clips}：片段及其菜单。\n{album.vhs_all}：列表、图片和幻灯片也包括在内。\n你的文件不会被更改。
+es = Hace que la pantalla se vea como una vieja cinta VHS: la imagen, el texto y los menús.\n1. En una lista, presiona [MENU] y elige {album.settings}. Con un clip abierto, presiona [X].\n2. Selecciona {speed.vhs} y presiona [A] para cambiar el ajuste. {speed.vhs} está desactivado hasta que lo actives.\n{album.vhs_clips}: los clips y sus menús.\n{album.vhs_all}: también las listas, las imágenes y la presentación.\nTus archivos no se modifican.
+pt-BR = Faz a tela parecer uma velha fita VHS: a imagem, o texto e os menus.\n1. Em uma lista, aperte [MENU] e escolha {album.settings}. Com um clipe aberto, aperte [X].\n2. Selecione {speed.vhs} e aperte [A] para mudar o ajuste. {speed.vhs} fica desligado até você ligar.\n{album.vhs_clips}: os clipes e seus menus.\n{album.vhs_all}: também as listas, as imagens e a apresentação.\nSeus arquivos não são alterados.
+fr = Donne à l'écran l'aspect d'une vieille cassette VHS\u00a0: l'image, les textes et les menus.\n1. Dans une liste, appuyez sur [MENU] et choisissez {album.settings}. Quand un clip est ouvert, appuyez plutôt sur [X].\n2. Sélectionnez {speed.vhs} et appuyez sur [A] pour changer le réglage. {speed.vhs} reste désactivé tant que vous ne l'activez pas.\n{album.vhs_clips}\u00a0: les clips et leurs menus.\n{album.vhs_all}\u00a0: aussi les listes, les images et le diaporama.\nVos fichiers ne sont pas modifiés.
+de = Lässt den Bildschirm wie eine alte VHS-Kassette aussehen: das Bild, die Wörter und die Menüs.\n1. Drücke in einer Liste [MENU] und wähle {album.settings}. Ist ein Clip offen, drücke stattdessen [X].\n2. Wähle {speed.vhs} und drücke [A], um die Einstellung zu ändern. {speed.vhs} ist aus, bis du es einschaltest.\n{album.vhs_clips}: Clips und ihre Menüs.\n{album.vhs_all}: auch die Listen, Bilder und die Diashow.\nDeine Dateien werden nicht verändert.
+ja = 画面を昔の VHS テープのような見た目にします。映像も文字もメニューも変わります。\n1. 一覧では [MENU] を押して「{album.settings}」を選びます。クリップを開いているときは [X] を押します。\n2. 「{speed.vhs}」を選び、[A] で設定を変えます。「{speed.vhs}」は、オンにするまでオフです。\n{album.vhs_clips}：クリップとそのメニュー。\n{album.vhs_all}：一覧、画像、スライドショーも。\nファイルは変更されません。
+it = Fa sembrare lo schermo una vecchia cassetta VHS: l'immagine, le parole e i menu.\n1. In un elenco, premi [MENU] e scegli {album.settings}. Con una clip aperta, premi invece [X].\n2. Seleziona {speed.vhs} e premi [A] per cambiare l'impostazione. {speed.vhs} è disattivato finché non lo attivi.\n{album.vhs_clips}: le clip e i loro menu.\n{album.vhs_all}: anche gli elenchi, le immagini e la presentazione.\nI tuoi file non vengono modificati.
+vi = Làm màn hình trông như băng VHS cũ: cả hình, chữ và menu.\n1. Trong danh sách, nhấn [MENU] và chọn {album.settings}. Khi đang mở clip, hãy nhấn [X].\n2. Chọn {speed.vhs} rồi nhấn [A] để đổi cài đặt. {speed.vhs} tắt cho đến khi bạn bật.\n{album.vhs_clips}: clip và menu của clip.\n{album.vhs_all}: cả danh sách, ảnh và trình chiếu.\nTệp của bạn không bị thay đổi.
+ko = 화면을 오래된 VHS 테이프처럼 보이게 해요. 영상, 글자, 메뉴에 모두 적용돼요.\n1. 목록에서 [MENU]를 누르고 {album.settings}을 선택하세요. 클립이 열려 있을 때는 대신 [X]를 누르세요.\n2. {speed.vhs}를 선택하고 [A]를 눌러 설정을 바꾸세요. {speed.vhs}는 직접 켜기 전까지 꺼져 있어요.\n{album.vhs_clips}: 클립과 클립 메뉴.\n{album.vhs_all}: 목록, 사진, 슬라이드쇼까지.\n파일은 바뀌지 않아요.
+ru = Делает экран похожим на старую кассету VHS: изображение, надписи и меню.\n1. В списке нажмите [MENU] и выберите «{album.settings}». Когда открыт клип, нажмите [X].\n2. Выделите «{speed.vhs}» и нажмите [A], чтобы изменить настройку. «{speed.vhs}» выключен, пока вы его не включите.\n«{album.vhs_clips}»: клипы и их меню.\n«{album.vhs_all}»: также списки, снимки и слайд-шоу.\nВаши файлы не изменяются.
 
 [help.play_picture]
 note = A part of a page of Help, under the heading "Play from This Picture". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
-en = Lets you play the game from the moment of a screenshot.\n1. Select a screenshot and press [X].\n2. Choose {album.play}, then {album.play_picture}. To continue your own game instead, choose {album.play_left}.\n3. When you are done, press [MENU] to save or go back to the picture.\nYour progress is lost unless you save. This works only with games that have save states.
+en = Lets you play the game from the moment of a screenshot.\n1. Select a screenshot and press [X].\n2. Choose {album.play}, then {album.play_picture}. To continue your own game instead, choose {album.play_left}.\n3. When you are done, press [MENU] to save or go back to the picture.\nYour progress is lost unless you save. Older screenshots, and screenshots from some systems such as PlayStation, do not have this option.
+zh-Hans = 可以从截图的那一刻开始玩游戏。\n1. 选中一张截图，按 [X]。\n2. 选择“{album.play}”，再选“{album.play_picture}”。如果想继续自己的进度，请选择“{album.play_left}”。\n3. 玩完后按 [MENU] 存档或返回图片。\n不存档则进度会丢失。较早的截图以及部分系统（如 PlayStation）的截图没有此选项。
+es = Permite jugar desde el momento de una captura.\n1. Selecciona una captura y presiona [X].\n2. Elige {album.play} y luego {album.play_picture}. Para seguir tu propia partida, elige {album.play_left}.\n3. Cuando termines, presiona [MENU] para guardar o volver a la imagen.\nTu progreso se pierde si no guardas. Las capturas antiguas, y las de algunos sistemas como PlayStation, no tienen esta opción.
+pt-BR = Permite jogar a partir do momento de uma captura.\n1. Selecione uma captura e aperte [X].\n2. Escolha {album.play} e depois {album.play_picture}. Para continuar seu próprio jogo, escolha {album.play_left}.\n3. Quando terminar, aperte [MENU] para salvar ou voltar à imagem.\nSeu progresso é perdido se você não salvar. Capturas antigas, e capturas de alguns sistemas como PlayStation, não têm essa opção.
+fr = Permet de jouer à partir du moment d'une capture d'écran.\n1. Sélectionnez une capture et appuyez sur [X].\n2. Choisissez {album.play}, puis {album.play_picture}. Pour continuer plutôt votre propre partie, choisissez {album.play_left}.\n3. Quand vous avez fini, appuyez sur [MENU] pour sauvegarder ou revenir à l'image.\nVotre progression est perdue si vous ne sauvegardez pas. Les anciennes captures, et celles de certains systèmes comme la PlayStation, n'ont pas cette option.
+de = Damit spielst du das Spiel ab dem Moment eines Screenshots.\n1. Wähle einen Screenshot und drücke [X].\n2. Wähle {album.play}, dann {album.play_picture}. Um stattdessen dein eigenes Spiel fortzusetzen, wähle {album.play_left}.\n3. Wenn du fertig bist, drücke [MENU], um zu speichern oder zum Bild zurückzukehren.\nOhne Speichern geht dein Fortschritt verloren. Ältere Screenshots und solche von manchen Systemen wie PlayStation haben diese Option nicht.
+ja = スクリーンショットの場面からゲームをプレイできます。\n1. スクリーンショットを選んで [X] を押します。\n2. 「{album.play}」、「{album.play_picture}」の順に選びます。自分のゲームの続きを遊ぶ場合は「{album.play_left}」を選びます。\n3. 終わったら [MENU] を押して、セーブするか画像に戻ります。\nセーブしないと進行状況は失われます。古いスクリーンショットや、PlayStation など一部の機種のスクリーンショットには、この項目はありません。
+it = Permette di giocare partendo dal momento di uno screenshot.\n1. Scegli uno screenshot e premi [X].\n2. Scegli {album.play}, poi {album.play_picture}. Per continuare invece la tua partita, scegli {album.play_left}.\n3. Quando hai finito, premi [MENU] per salvare o tornare all'immagine.\nSe non salvi, i progressi vanno persi. Gli screenshot più vecchi, e quelli di alcuni sistemi come PlayStation, non hanno questa opzione.
+vi = Cho bạn chơi trò chơi từ đúng khoảnh khắc của một ảnh màn hình.\n1. Chọn một ảnh màn hình rồi nhấn [X].\n2. Chọn {album.play}, rồi {album.play_picture}. Để chơi tiếp ván của bạn, chọn {album.play_left}.\n3. Khi chơi xong, nhấn [MENU] để lưu hoặc quay lại ảnh.\nTiến trình sẽ mất nếu bạn không lưu. Ảnh chụp cũ, và ảnh từ một số hệ máy như PlayStation, không có tùy chọn này.
+ko = 스크린샷의 순간부터 게임을 플레이할 수 있어요.\n1. 스크린샷을 선택하고 [X]를 누르세요.\n2. {album.play}, {album.play_picture}를 차례로 선택하세요. 내 게임을 이어서 하려면 {album.play_left}를 선택하세요.\n3. 다 했으면 [MENU]를 눌러 저장하거나 사진으로 돌아가세요.\n저장하지 않으면 진행 상황이 사라져요. 오래된 스크린샷과 PlayStation 같은 일부 시스템의 스크린샷에는 이 기능이 없어요.
+ru = Позволяет играть с момента, на котором сделан скриншот.\n1. Выберите скриншот и нажмите [X].\n2. Выберите «{album.play}», затем «{album.play_picture}». Чтобы вместо этого продолжить свою игру, выберите «{album.play_left}».\n3. Закончив, нажмите [MENU], чтобы сохранить игру или вернуться к снимку.\nБез сохранения прогресс пропадёт. У старых скриншотов и скриншотов некоторых систем, например PlayStation, такой возможности нет.
 
 [help.t_cover]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Use as a Game's Cover
+zh-Hans = 用作游戏封面
+es = Usar como carátula de un juego
+pt-BR = Usar como capa de um jogo
+fr = Utiliser comme jaquette d'un jeu
+de = Als Spielcover nutzen
+ja = ゲームの画像にする
+it = Usare come copertina di un gioco
+vi = Dùng làm ảnh bìa trò chơi
+ko = 게임 표지로 사용
+ru = Сделать обложкой игры
 
 [help.cover]
 note = A part of a page of Help, under the heading "Use as a Game's Cover". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = 1. Select a screenshot and press [X].\n2. Choose {media.use}.\nTo go back to the old cover, go to the game's shelf and open its details. Choose {media.shots_row}, then {media.before}.
+zh-Hans = 1. 选中一张截图，按 [X]。\n2. 选择“{media.use}”。\n要换回旧封面，请在游戏列表中打开该游戏的详情。选择“{media.shots_row}”，再选“{media.before}”。
+es = 1. Selecciona una captura y presiona [X].\n2. Elige {media.use}.\nPara volver a la carátula anterior, ve a la lista de juegos donde está el juego y abre sus detalles. Elige {media.shots_row} y luego {media.before}.
+pt-BR = 1. Selecione uma captura e aperte [X].\n2. Escolha {media.use}.\nPara voltar à capa antiga, vá para a lista de jogos em que o jogo está e abra os detalhes dele. Escolha {media.shots_row} e depois {media.before}.
+fr = 1. Sélectionnez une capture d'écran et appuyez sur [X].\n2. Choisissez {media.use}.\nPour revenir à l'ancienne jaquette, allez à la liste du jeu et ouvrez ses détails. Choisissez {media.shots_row}, puis {media.before}.
+de = 1. Wähle einen Screenshot und drücke [X].\n2. Wähle {media.use}.\nUm das alte Cover zurückzuholen, geh zur Spieleliste des Spiels und öffne seine Details. Wähle {media.shots_row}, dann {media.before}.
+ja = 1. スクリーンショットを選んで [X] を押します。\n2. 「{media.use}」を選びます。\n前の画像に戻すには、ゲーム一覧でそのゲームの詳細を開きます。「{media.shots_row}」、「{media.before}」の順に選びます。
+it = 1. Scegli uno screenshot e premi [X].\n2. Scegli {media.use}.\nPer tornare alla vecchia copertina, vai all'elenco del gioco e apri i suoi dettagli. Scegli {media.shots_row}, poi {media.before}.
+vi = 1. Chọn một ảnh màn hình rồi nhấn [X].\n2. Chọn {media.use}.\nĐể trở lại ảnh bìa cũ, đến danh sách trò chơi và mở chi tiết của trò đó. Chọn {media.shots_row}, rồi {media.before}.
+ko = 1. 스크린샷을 선택하고 [X]를 누르세요.\n2. {media.use}을 선택하세요.\n이전 표지로 되돌리려면 게임 목록에서 그 게임의 상세 정보를 여세요. {media.shots_row}, {media.before}을 차례로 선택하세요.
+ru = 1. Выберите скриншот и нажмите [X].\n2. Выберите «{media.use}».\nЧтобы вернуть старую обложку, перейдите на полку игры и откройте её подробности. Выберите «{media.shots_row}», затем «{media.before}».
 
 [help.t_delete_and_restore]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Delete and Restore
+zh-Hans = 删除和恢复
+es = Borrar y recuperar
+pt-BR = Apagar e recuperar
+fr = Supprimer et récupérer
+de = Löschen und Zurückholen
+ja = 削除と復元
+it = Eliminare e recuperare
+vi = Xóa và khôi phục
+ko = 삭제와 복구
+ru = Удаление и восстановление
 
 [help.delete_and_restore]
 note = A part of a page of Help, under the heading "Delete and Restore". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = To delete a picture or clip:\n1. Select the picture or clip and press [X].\n2. Choose {gamemenu.delete_yes}.\nYou can restore deleted items for 30 days:\n1. In Album, go to the {album.albums} tab and open {album.deleted}, the last album. Each item says how many days it has left.\n2. Select the item you want to restore, press [X] and choose {album.restore}.\nTo delete an item right away, select it in {album.deleted} and choose {album.forever}. This cannot be undone.
+zh-Hans = 删除图片或片段：\n1. 选中图片或片段，按 [X]。\n2. 选择“{gamemenu.delete_yes}”。\n删除的项目可在 30 天内恢复：\n1. 在相册中进入“{album.albums}”标签，打开最后一个相簿“{album.deleted}”。每个项目都会显示还剩几天。\n2. 选中要恢复的项目，按 [X] 并选择“{album.restore}”。\n要立即删除某个项目，请在“{album.deleted}”中选中它，然后选择“{album.forever}”。此操作无法撤销。
+es = Para borrar una imagen o un clip:\n1. Selecciona la imagen o el clip y presiona [X].\n2. Elige {gamemenu.delete_yes}.\nPuedes recuperar lo borrado durante 30 días:\n1. En Álbum, ve a la pestaña {album.albums} y abre {album.deleted}, el último álbum. Cada elemento indica cuántos días le quedan.\n2. Selecciona el elemento que quieres recuperar, presiona [X] y elige {album.restore}.\nPara borrar un elemento de inmediato, selecciónalo en {album.deleted} y elige {album.forever}. No se puede deshacer.
+pt-BR = Para apagar uma imagem ou um clipe:\n1. Selecione a imagem ou o clipe e aperte [X].\n2. Escolha {gamemenu.delete_yes}.\nVocê pode recuperar itens apagados por 30 dias:\n1. No Álbum, vá para a aba {album.albums} e abra {album.deleted}, o último álbum. Cada item mostra quantos dias faltam.\n2. Selecione o item que quer recuperar, aperte [X] e escolha {album.restore}.\nPara apagar um item na hora, selecione-o em {album.deleted} e escolha {album.forever}. Não é possível desfazer.
+fr = Pour supprimer une image ou un clip\u00a0:\n1. Sélectionnez l'image ou le clip et appuyez sur [X].\n2. Choisissez {gamemenu.delete_yes}.\nVous pouvez récupérer les éléments supprimés pendant 30 jours\u00a0:\n1. Dans Album, allez à l'onglet {album.albums} et ouvrez {album.deleted}, le dernier album. Chaque élément indique le nombre de jours restants.\n2. Sélectionnez l'élément à récupérer, appuyez sur [X] et choisissez {album.restore}.\nPour supprimer un élément tout de suite, sélectionnez-le dans {album.deleted} et choisissez {album.forever}. Impossible d'annuler.
+de = So löschst du ein Bild oder einen Clip:\n1. Wähle das Bild oder den Clip und drücke [X].\n2. Wähle {gamemenu.delete_yes}.\nGelöschtes kannst du 30 Tage lang zurückholen:\n1. Geh in Album zum Tab {album.albums} und öffne {album.deleted}, das letzte Album. Bei jedem Objekt steht, wie viele Tage es noch hat.\n2. Wähle das Objekt, das du zurückholen willst, drücke [X] und wähle {album.restore}.\nUm ein Objekt sofort zu löschen, wähle es in {album.deleted} aus und wähle {album.forever}. Das lässt sich nicht rückgängig machen.
+ja = 画像やクリップを削除するには：\n1. 画像かクリップを選んで [X] を押します。\n2. 「{gamemenu.delete_yes}」を選びます。\n削除した項目は30日間復元できます：\n1. アルバムで「{album.albums}」タブに進み、最後のアルバム「{album.deleted}」を開きます。各項目に残りの日数が表示されます。\n2. 復元したい項目を選んで [X] を押し、「{album.restore}」を選びます。\nすぐに削除するには、「{album.deleted}」で項目を選び、「{album.forever}」を選びます。元に戻せません。
+it = Per eliminare un'immagine o una clip:\n1. Scegli l'immagine o la clip e premi [X].\n2. Scegli {gamemenu.delete_yes}.\nPuoi recuperare gli elementi eliminati per 30 giorni:\n1. In Album, vai alla scheda {album.albums} e apri {album.deleted}, l'ultima raccolta. Ogni elemento indica quanti giorni gli restano.\n2. Seleziona l'elemento da recuperare, premi [X] e scegli {album.restore}.\nPer eliminare subito un elemento, selezionalo in {album.deleted} e scegli {album.forever}. Non si può annullare.
+vi = Để xóa ảnh hoặc clip:\n1. Chọn ảnh hoặc clip rồi nhấn [X].\n2. Chọn {gamemenu.delete_yes}.\nBạn có thể khôi phục mục đã xóa trong 30 ngày:\n1. Trong Album, vào thẻ {album.albums} và mở {album.deleted}, bộ ảnh cuối cùng. Mỗi mục cho biết còn lại bao nhiêu ngày.\n2. Chọn mục muốn khôi phục, nhấn [X] và chọn {album.restore}.\nĐể xóa hẳn một mục ngay, chọn mục đó trong {album.deleted} rồi chọn {album.forever}. Không thể hoàn tác.
+ko = 사진이나 클립을 삭제하려면:\n1. 사진이나 클립을 선택하고 [X]를 누르세요.\n2. {gamemenu.delete_yes}를 선택하세요.\n삭제한 항목은 30일 동안 복구할 수 있어요:\n1. 앨범에서 {album.albums} 탭으로 가서 마지막 앨범인 {album.deleted}을 여세요. 항목마다 남은 날짜가 표시돼요.\n2. 복구할 항목을 선택하고 [X]를 눌러 {album.restore}를 선택하세요.\n항목을 바로 지우려면 {album.deleted}에서 선택하고 {album.forever}를 선택하세요. 되돌릴 수 없어요.
+ru = Чтобы удалить снимок или клип:\n1. Выберите снимок или клип и нажмите [X].\n2. Выберите «{gamemenu.delete_yes}».\nУдалённые объекты можно восстановить в течение 30 дней:\n1. В «Альбоме» перейдите на вкладку «{album.albums}» и откройте «{album.deleted}» — это последний альбом. У каждого объекта указано, сколько дней осталось.\n2. Выберите объект, который нужно восстановить, нажмите [X] и выберите «{album.restore}».\nЧтобы удалить объект сразу, выберите его в «{album.deleted}» и выберите «{album.forever}». Это действие нельзя отменить.
 
 [help.t_over_wi_fi]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Over Wi-Fi
+zh-Hans = 通过 Wi-Fi
+es = Por Wi-Fi
+pt-BR = Por Wi-Fi
+fr = Par Wi-Fi
+de = Über Wi-Fi
+ja = Wi-Fi を使う
+it = Via Wi-Fi
+vi = Qua Wi-Fi
+ko = Wi-Fi로 옮기기
+ru = По Wi-Fi
 
 [help.over_wi_fi]
 note = A part of a page of Help, under the heading "Over Wi-Fi". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = 1. On the handheld's home screen, press [MENU]. Choose {sysmenu.tab_connections}, then {sysmenu.xfer_wifi}.\n2. On your phone or computer, open a web browser and type the address shown on the handheld, then the PIN.\n3. Open Album and select the pictures you want.\n4. Choose {web.act.download}.\nClips saved while rewinding play only in ZyperOS. Before you copy a clip saved while rewinding, play the clip, press [X] and choose {album.save_options}, then {album.export_clip}.
+zh-Hans = 1. 在掌机主屏幕按 [MENU]。选择“{sysmenu.tab_connections}”，再选“{sysmenu.xfer_wifi}”。\n2. 在手机或电脑上打开网页，输入掌机上显示的地址，然后输入 PIN。\n3. 打开相册，选择想要的图片。\n4. 选择“{web.act.download}”。\n倒带时保存的片段只能在 ZyperOS 中播放。复制这类片段之前，请先播放片段，按 [X]，选择“{album.save_options}”，再选“{album.export_clip}”。
+es = 1. En la pantalla de inicio de la consola, presiona [MENU]. Elige {sysmenu.tab_connections} y luego {sysmenu.xfer_wifi}.\n2. En tu celular o computadora, abre un navegador y escribe la dirección que muestra la consola y luego el PIN.\n3. Abre Álbum y selecciona las imágenes que quieras.\n4. Elige {web.act.download}.\nLos clips guardados al rebobinar solo se reproducen en ZyperOS. Antes de copiar uno, reprodúcelo, presiona [X] y elige {album.save_options} y luego {album.export_clip}.
+pt-BR = 1. Na tela inicial do portátil, aperte [MENU]. Escolha {sysmenu.tab_connections} e depois {sysmenu.xfer_wifi}.\n2. No celular ou computador, abra um navegador e digite o endereço mostrado no portátil e depois o PIN.\n3. Abra o Álbum e selecione as imagens que quiser.\n4. Escolha {web.act.download}.\nClipes salvos ao retroceder só tocam no ZyperOS. Antes de copiar um deles, reproduza o clipe, aperte [X] e escolha {album.save_options} e depois {album.export_clip}.
+fr = 1. Sur l'écran d'accueil de la console, appuyez sur [MENU]. Choisissez {sysmenu.tab_connections}, puis {sysmenu.xfer_wifi}.\n2. Sur votre téléphone ou ordinateur, ouvrez un navigateur web et saisissez l'adresse affichée sur la console, puis le PIN.\n3. Ouvrez Album et sélectionnez les images voulues.\n4. Choisissez {web.act.download}.\nLes clips enregistrés en rembobinant ne sont lus que dans ZyperOS. Avant de copier un tel clip, lisez-le, appuyez sur [X] et choisissez {album.save_options}, puis {album.export_clip}.
+de = 1. Drücke auf dem Startbildschirm des Handhelds [MENU]. Wähle {sysmenu.tab_connections}, dann {sysmenu.xfer_wifi}.\n2. Öffne auf deinem Handy oder Computer einen Webbrowser und gib die auf dem Handheld angezeigte Adresse ein, dann die PIN.\n3. Öffne Album und wähle die gewünschten Bilder.\n4. Wähle {web.act.download}.\nBeim Zurückspulen gespeicherte Clips laufen nur in ZyperOS. Bevor du so einen Clip kopierst, spiele ihn ab, drücke [X] und wähle {album.save_options}, dann {album.export_clip}.
+ja = 1. 本体のホーム画面で [MENU] を押します。「{sysmenu.tab_connections}」、「{sysmenu.xfer_wifi}」の順に選びます。\n2. スマホかパソコンで Web ブラウザを開き、本体に表示されたアドレスを入力して、次に PIN を入力します。\n3. アルバムを開いて、欲しい画像を選びます。\n4. 「{web.act.download}」を選びます。\n巻き戻し中に保存したクリップは ZyperOS でしか再生できません。コピーする前にクリップを再生し、[X] を押して「{album.save_options}」、「{album.export_clip}」の順に選んでください。
+it = 1. Nella schermata Home della console, premi [MENU]. Scegli {sysmenu.tab_connections}, poi {sysmenu.xfer_wifi}.\n2. Sul telefono o computer, apri un browser web e digita l'indirizzo mostrato sulla console, poi il PIN.\n3. Apri Album e seleziona le immagini che vuoi.\n4. Scegli {web.act.download}.\nLe clip salvate durante il riavvolgimento funzionano solo in ZyperOS. Prima di copiarne una, riproducila, premi [X] e scegli {album.save_options}, poi {album.export_clip}.
+vi = 1. Ở màn hình chính của máy, nhấn [MENU]. Chọn {sysmenu.tab_connections}, rồi {sysmenu.xfer_wifi}.\n2. Trên điện thoại hoặc máy tính, mở trình duyệt web và nhập địa chỉ hiện trên máy, rồi nhập mã PIN.\n3. Mở Album và chọn những ảnh bạn muốn.\n4. Chọn {web.act.download}.\nClip lưu khi tua lại chỉ phát được trong ZyperOS. Trước khi chép loại clip này, hãy phát clip, nhấn [X] và chọn {album.save_options}, rồi {album.export_clip}.
+ko = 1. 기기의 홈 화면에서 [MENU]를 누르세요. {sysmenu.tab_connections}, {sysmenu.xfer_wifi}을 차례로 선택하세요.\n2. 휴대폰이나 컴퓨터에서 웹 브라우저를 열고 기기에 표시된 주소와 PIN을 입력하세요.\n3. 앨범을 열고 원하는 사진을 선택하세요.\n4. {web.act.download}를 선택하세요.\n되감기 중에 저장한 클립은 ZyperOS에서만 재생돼요. 이런 클립을 복사하기 전에 클립을 재생하고 [X]를 눌러 {album.save_options}, {album.export_clip}를 차례로 선택하세요.
+ru = 1. На главном экране консоли нажмите [MENU]. Выберите «{sysmenu.tab_connections}», затем «{sysmenu.xfer_wifi}».\n2. На телефоне или компьютере откройте браузер и введите адрес, показанный на консоли, а затем PIN-код.\n3. Откройте «Альбом» и выберите нужные снимки.\n4. Выберите «{web.act.download}».\nКлипы, сохранённые перемоткой, воспроизводятся только в ZyperOS. Прежде чем копировать такой клип, запустите его, нажмите [X] и выберите «{album.save_options}», затем «{album.export_clip}».
 
 [help.send_to_phone]
 note = A part of a page of Help, under the heading "Send to Phone". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
-en = 1. Connect your phone to the same Wi-Fi as the handheld.\n2. Select a picture or a recorded clip, press [X] and choose {album.to_phone}.\n3. Point your phone's camera at the code and open the link.\nTo send a clip saved while rewinding, use {album.export_clip} first, then send the video.
+en = 1. Connect your phone to the same Wi-Fi as the handheld.\n2. Select a picture or a recorded clip, press [X] and choose {album.to_phone}.\n3. Point your phone's camera at the code and open the link.\nThe link works only while the page with the code is open.\nTo send a clip saved while rewinding, use {album.export_clip} first, then send the video.
+zh-Hans = 1. 将手机连接到与掌机相同的 Wi-Fi。\n2. 选中一张图片或一个录像片段，按 [X] 并选择“{album.to_phone}”。\n3. 用手机相机对准二维码并打开链接。\n链接仅在显示二维码的页面打开时有效。\n要发送倒带时保存的片段，请先使用“{album.export_clip}”，再发送视频。
+es = 1. Conecta tu celular a la misma red Wi-Fi que la consola.\n2. Selecciona una imagen o un clip grabado, presiona [X] y elige {album.to_phone}.\n3. Apunta la cámara del celular al código y abre el enlace.\nEl enlace solo funciona mientras la página con el código está abierta.\nPara enviar un clip guardado al rebobinar, usa primero {album.export_clip} y luego envía el video.
+pt-BR = 1. Conecte o celular à mesma rede Wi-Fi do portátil.\n2. Selecione uma imagem ou um clipe gravado, aperte [X] e escolha {album.to_phone}.\n3. Aponte a câmera do celular para o código e abra o link.\nO link só funciona enquanto a página com o código está aberta.\nPara enviar um clipe salvo ao retroceder, use {album.export_clip} primeiro e depois envie o vídeo.
+fr = 1. Connectez votre téléphone au même Wi-Fi que la console.\n2. Sélectionnez une image ou un clip filmé, appuyez sur [X] et choisissez {album.to_phone}.\n3. Visez le code avec l'appareil photo du téléphone et ouvrez le lien.\nLe lien ne marche que tant que la page avec le code est ouverte.\nPour envoyer un clip enregistré en rembobinant, utilisez d'abord {album.export_clip}, puis envoyez la vidéo.
+de = 1. Verbinde dein Handy mit demselben Wi-Fi wie den Handheld.\n2. Wähle ein Bild oder einen aufgenommenen Clip, drücke [X] und wähle {album.to_phone}.\n3. Richte die Handykamera auf den Code und öffne den Link.\nDer Link funktioniert nur, solange die Seite mit dem Code offen ist.\nUm einen beim Zurückspulen gespeicherten Clip zu senden, nutze zuerst {album.export_clip} und sende dann das Video.
+ja = 1. スマホを本体と同じ Wi-Fi に接続します。\n2. 画像か録画クリップを選んで [X] を押し、「{album.to_phone}」を選びます。\n3. スマホのカメラをコードに向けて、リンクを開きます。\nリンクは、コードのページを開いている間だけ使えます。\n巻き戻し中に保存したクリップを送るには、先に「{album.export_clip}」を使ってから動画を送ります。
+it = 1. Collega il telefono allo stesso Wi-Fi della console.\n2. Seleziona un'immagine o una clip registrata, premi [X] e scegli {album.to_phone}.\n3. Inquadra il codice con la fotocamera del telefono e apri il link.\nIl link funziona solo finché la pagina con il codice è aperta.\nPer inviare una clip salvata durante il riavvolgimento, usa prima {album.export_clip}, poi invia il video.
+vi = 1. Kết nối điện thoại vào cùng Wi-Fi với máy.\n2. Chọn một ảnh hoặc clip đã quay, nhấn [X] và chọn {album.to_phone}.\n3. Hướng camera điện thoại vào mã rồi mở liên kết.\nLiên kết chỉ dùng được khi trang có mã đang mở.\nĐể gửi clip lưu khi tua lại, dùng {album.export_clip} trước, rồi gửi video.
+ko = 1. 휴대폰을 기기와 같은 Wi-Fi에 연결하세요.\n2. 사진이나 녹화 클립을 선택하고 [X]를 눌러 {album.to_phone}를 선택하세요.\n3. 휴대폰 카메라로 코드를 비추고 링크를 여세요.\n링크는 코드가 있는 화면이 열려 있는 동안에만 작동해요.\n되감기 중에 저장한 클립을 보내려면 먼저 {album.export_clip}를 사용한 뒤 영상을 보내세요.
+ru = 1. Подключите телефон к той же сети Wi-Fi, что и консоль.\n2. Выберите снимок или видеоклип, нажмите [X] и выберите «{album.to_phone}».\n3. Наведите камеру телефона на код и откройте ссылку.\nСсылка работает, только пока открыта страница с кодом.\nЧтобы отправить клип, сохранённый перемоткой, сначала используйте «{album.export_clip}», затем отправьте видео.
 
 [help.t_copy]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Copy to a Phone or Computer
+zh-Hans = 复制到手机或电脑
+es = Copiar a un celular o computadora
+pt-BR = Copiar para um celular ou computador
+fr = Copier vers un téléphone ou un ordinateur
+de = Auf Handy oder Computer kopieren
+ja = スマホやパソコンにコピー
+it = Copiare su telefono o computer
+vi = Chép sang điện thoại hoặc máy tính
+ko = 휴대폰이나 컴퓨터로 복사
+ru = Копирование на телефон или компьютер
 
 [help.t_clip_plays]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = While a Clip Plays
+zh-Hans = 片段播放时
+es = Durante un clip
+pt-BR = Enquanto um clipe toca
+fr = Pendant la lecture d'un clip
+de = Während ein Clip läuft
+ja = クリップの再生中
+it = Mentre una clip è in riproduzione
+vi = Khi clip đang phát
+ko = 클립 재생 중
+ru = Во время клипа
 
 [help.clip_plays]
 note = A part of a page of Help, under the heading "While a Clip Plays". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = [A] Play or pause the clip\n[L2]/[R2] Hold to rewind or fast forward\n[LEFT]/[RIGHT] Skip back or ahead 5 seconds, or 10 in a recorded clip. Hold to keep going\n[LEFT]/[RIGHT] When paused, back or ahead one frame\n[Y] Slow motion on or off\n[L1] Start the clip over. In the first 3 seconds, previous clip\n[R1] Next clip\n[X] Details\n[MENU] Help\n[B] Back to the list
+zh-Hans = [A] 播放或暂停片段\n[L2]/[R2] 按住快退或快进\n[LEFT]/[RIGHT] 后退或前进 5 秒，录像片段为 10 秒。按住可连续跳转\n[LEFT]/[RIGHT] 暂停时后退或前进一帧\n[Y] 开关慢动作\n[L1] 从头播放片段。开头 3 秒内则为上一个片段\n[R1] 下一个片段\n[X] 详情\n[MENU] 帮助\n[B] 返回列表
+es = [A] Reproducir o pausar el clip\n[L2]/[R2] Mantén para rebobinar o avanzar rápido\n[LEFT]/[RIGHT] Saltar 5 segundos atrás o adelante, o 10 en un clip grabado. Mantén para seguir\n[LEFT]/[RIGHT] En pausa, un fotograma atrás o adelante\n[Y] Activar o desactivar la cámara lenta\n[L1] Volver al inicio del clip. En los primeros 3 segundos, clip anterior\n[R1] Clip siguiente\n[X] Detalles\n[MENU] Ayuda\n[B] Volver a la lista
+pt-BR = [A] Reproduzir ou pausar o clipe\n[L2]/[R2] Segure para retroceder ou avançar rápido\n[LEFT]/[RIGHT] Voltar ou avançar 5 segundos, ou 10 em um clipe gravado. Segure para continuar\n[LEFT]/[RIGHT] Em pausa, um quadro para trás ou para a frente\n[Y] Ligar ou desligar a câmera lenta\n[L1] Recomeçar o clipe. Nos primeiros 3 segundos, clipe anterior\n[R1] Próximo clipe\n[X] Detalhes\n[MENU] Ajuda\n[B] Voltar à lista
+fr = [A] Lire le clip ou le mettre en pause\n[L2]/[R2] Maintenir pour rembobiner ou avancer vite\n[LEFT]/[RIGHT] Reculer ou avancer de 5 secondes, ou 10 dans un clip filmé. Maintenir pour continuer\n[LEFT]/[RIGHT] En pause, reculer ou avancer d'une image\n[Y] Activer ou désactiver le ralenti\n[L1] Reprendre le clip au début. Dans les 3 premières secondes, clip précédent\n[R1] Clip suivant\n[X] Détails\n[MENU] Aide\n[B] Retour à la liste
+de = [A] Clip abspielen oder anhalten\n[L2]/[R2] Halten zum Zurück- oder Vorspulen\n[LEFT]/[RIGHT] 5 Sekunden zurück oder vor, 10 bei aufgenommenen Clips. Halten, um weiterzuspringen\n[LEFT]/[RIGHT] In der Pause: ein Bild zurück oder vor\n[Y] Zeitlupe an oder aus\n[L1] Clip von vorn. In den ersten 3 Sekunden: voriger Clip\n[R1] Nächster Clip\n[X] Details\n[MENU] Hilfe\n[B] Zurück zur Liste
+ja = [A] クリップの再生・一時停止\n[L2]/[R2] 押し続けて巻き戻し・早送り\n[LEFT]/[RIGHT] 5 秒戻る・進む（録画クリップは 10 秒）。押し続けると連続で移動\n[LEFT]/[RIGHT] 一時停止中は 1 コマ戻る・進む\n[Y] スローのオン・オフ\n[L1] クリップを最初から。開始 3 秒以内なら前のクリップ\n[R1] 次のクリップ\n[X] 詳細\n[MENU] ヘルプ\n[B] 一覧に戻る
+it = [A] Riproduci o metti in pausa la clip\n[L2]/[R2] Tieni premuto per riavvolgere o avanzare veloce\n[LEFT]/[RIGHT] Indietro o avanti di 5 secondi, o 10 in una clip registrata. Tieni premuto per continuare\n[LEFT]/[RIGHT] In pausa, un fotogramma indietro o avanti\n[Y] Rallentatore sì o no\n[L1] Ricomincia la clip. Nei primi 3 secondi, clip precedente\n[R1] Clip successiva\n[X] Dettagli\n[MENU] Aiuto\n[B] Torna all'elenco
+vi = [A] Phát hoặc tạm dừng clip\n[L2]/[R2] Giữ để tua lại hoặc tua nhanh\n[LEFT]/[RIGHT] Lùi hoặc tới 5 giây, hoặc 10 giây với clip đã quay. Giữ để tiếp tục\n[LEFT]/[RIGHT] Khi tạm dừng, lùi hoặc tới một khung hình\n[Y] Bật hoặc tắt quay chậm\n[L1] Phát clip lại từ đầu. Trong 3 giây đầu, về clip trước\n[R1] Clip tiếp theo\n[X] Chi tiết\n[MENU] Trợ giúp\n[B] Về danh sách
+ko = [A] 클립 재생 또는 일시정지\n[L2]/[R2] 누르고 있으면 되감기 또는 빨리 감기\n[LEFT]/[RIGHT] 5초 뒤로 또는 앞으로(녹화 클립은 10초). 누르고 있으면 계속 이동\n[LEFT]/[RIGHT] 일시정지 중에는 한 프레임 뒤로 또는 앞으로\n[Y] 슬로 모션 켜기 또는 끄기\n[L1] 클립 처음부터. 처음 3초 안에는 이전 클립\n[R1] 다음 클립\n[X] 상세 정보\n[MENU] 도움말\n[B] 목록으로 돌아가기
+ru = [A] Воспроизведение или пауза\n[L2]/[R2] Удерживайте для перемотки назад или вперёд\n[LEFT]/[RIGHT] Назад или вперёд на 5 секунд, в видеоклипе на 10. Удерживайте, чтобы продолжать\n[LEFT]/[RIGHT] На паузе — на кадр назад или вперёд\n[Y] Включить или выключить замедление\n[L1] Клип сначала. В первые 3 секунды — предыдущий клип\n[R1] Следующий клип\n[X] Подробности\n[MENU] Справка\n[B] Назад к списку
 
 [help.t_save_a_frame]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Save a Frame
+zh-Hans = 保存一帧画面
+es = Guardar un fotograma
+pt-BR = Salvar um quadro
+fr = Enregistrer une image
+de = Ein Bild speichern
+ja = コマを保存
+it = Salvare un fotogramma
+vi = Lưu một khung hình
+ko = 장면 저장
+ru = Сохранить кадр
 
 [help.save_a_frame]
 note = A part of a page of Help, under the heading "Save a Frame". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = Hold [MENU] and press [L1] to save the picture on the screen as a screenshot.
+zh-Hans = 按住 [MENU] 再按 [L1]，将屏幕上的画面保存为截图。
+es = Mantén [MENU] y presiona [L1] para guardar como captura la imagen de la pantalla.
+pt-BR = Segure [MENU] e aperte [L1] para salvar a imagem da tela como captura.
+fr = Maintenez [MENU] et appuyez sur [L1] pour enregistrer l'image à l'écran comme capture d'écran.
+de = Halte [MENU] und drücke [L1], um das Bild auf dem Bildschirm als Screenshot zu speichern.
+ja = [MENU] を押しながら [L1] を押すと、表示中の画面をスクリーンショットとして保存します。
+it = Tieni [MENU] e premi [L1] per salvare come screenshot l'immagine sullo schermo.
+vi = Giữ [MENU] và nhấn [L1] để lưu hình đang hiện thành ảnh màn hình.
+ko = [MENU]를 누른 채 [L1]을 누르면 화면의 장면이 스크린샷으로 저장돼요.
+ru = Удерживая [MENU], нажмите [L1], чтобы сохранить изображение на экране как скриншот.
 
 [help.t_clip_damaged]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = If a Recorded Clip Is Damaged
+zh-Hans = 录像片段损坏时
+es = Si un clip grabado está dañado
+pt-BR = Se um clipe gravado estiver danificado
+fr = Si un clip filmé est endommagé
+de = Wenn ein aufgenommener Clip beschädigt ist
+ja = 録画クリップが壊れたら
+it = Se una clip registrata è danneggiata
+vi = Nếu clip đã quay bị hỏng
+ko = 녹화 클립이 손상된 경우
+ru = Если видеоклип повреждён
 
 [help.clip_damaged]
 note = A part of a page of Help, under the heading "If a Recorded Clip Is Damaged". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = A recording that was cut off, such as by a dead battery, is repaired automatically. If the repair fails, select the clip, press [X] and choose {update.try_again}.
+zh-Hans = 中断的录像（例如电量耗尽）会自动修复。如果修复失败，请选中片段，按 [X] 并选择“{update.try_again}”。
+es = Una grabación interrumpida, por ejemplo al agotarse la batería, se repara automáticamente. Si la reparación falla, selecciona el clip, presiona [X] y elige {update.try_again}.
+pt-BR = Uma gravação interrompida, por exemplo por falta de bateria, é reparada automaticamente. Se o reparo falhar, selecione o clipe, aperte [X] e escolha {update.try_again}.
+fr = Un enregistrement interrompu, par exemple par une batterie vide, est réparé automatiquement. Si la réparation échoue, sélectionnez le clip, appuyez sur [X] et choisissez {update.try_again}.
+de = Eine abgebrochene Aufnahme, etwa durch einen leeren Akku, wird automatisch repariert. Schlägt die Reparatur fehl, wähle den Clip, drücke [X] und wähle {update.try_again}.
+ja = 電池切れなどで途中で切れた録画は、自動で修復されます。修復できなかった場合は、クリップを選んで [X] を押し、「{update.try_again}」を選びます。
+it = Una registrazione interrotta, per esempio dalla batteria scarica, viene riparata automaticamente. Se la riparazione non riesce, seleziona la clip, premi [X] e scegli {update.try_again}.
+vi = Bản ghi bị ngắt giữa chừng, chẳng hạn do hết pin, sẽ được tự động sửa. Nếu không sửa được, chọn clip, nhấn [X] và chọn {update.try_again}.
+ko = 배터리가 방전되는 등으로 중간에 끊긴 녹화는 자동으로 복구돼요. 복구에 실패하면 클립을 선택하고 [X]를 눌러 {update.try_again}를 선택하세요.
+ru = Прерванная запись, например из-за севшей батареи, восстанавливается автоматически. Если восстановить не удалось, выберите клип, нажмите [X] и выберите «{update.try_again}».
 
 [help.t_about_clips]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = About Clips
+zh-Hans = 关于片段
+es = Sobre los clips
+pt-BR = Sobre os clipes
+fr = À propos des clips
+de = Über Clips
+ja = クリップについて
+it = Informazioni sulle clip
+vi = Về clip
+ko = 클립 알아보기
+ru = О клипах
 
 [help.t_slow_motion]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Slow Motion
+zh-Hans = 慢动作
+es = Cámara lenta
+pt-BR = Câmera lenta
+fr = Ralenti
+de = Zeitlupe
+ja = スロー
+it = Rallentatore
+vi = Quay chậm
+ko = 슬로 모션
+ru = Замедление
 
 [help.slow_motion]
 note = A part of a page of Help, under the heading "Slow Motion". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = Press [Y] to play in slow motion. Press [Y] again to go back to normal speed.\nTo choose another speed, press [X] and select {mp4.speed}.
+zh-Hans = 按 [Y] 以慢动作播放。再按一次 [Y] 恢复正常速度。\n要选择其他速度，请按 [X] 并选择“{mp4.speed}”。
+es = Presiona [Y] para reproducir en cámara lenta. Presiona [Y] otra vez para volver a la velocidad normal.\nPara elegir otra velocidad, presiona [X] y selecciona {mp4.speed}.
+pt-BR = Aperte [Y] para reproduzir em câmera lenta. Aperte [Y] de novo para voltar à velocidade normal.\nPara escolher outra velocidade, aperte [X] e selecione {mp4.speed}.
+fr = Appuyez sur [Y] pour lire au ralenti. Appuyez à nouveau sur [Y] pour revenir à la vitesse normale.\nPour choisir une autre vitesse, appuyez sur [X] et sélectionnez {mp4.speed}.
+de = Drücke [Y] für Zeitlupe. Drücke erneut [Y] für normales Tempo.\nFür ein anderes Tempo drücke [X] und wähle {mp4.speed}.
+ja = [Y] を押すとスローで再生します。もう一度 [Y] を押すと通常の速度に戻ります。\nほかの速度にするには、[X] を押して「{mp4.speed}」を選びます。
+it = Premi [Y] per il rallentatore. Premi di nuovo [Y] per la velocità normale.\nPer scegliere un'altra velocità, premi [X] e seleziona {mp4.speed}.
+vi = Nhấn [Y] để phát chậm. Nhấn [Y] lần nữa để về tốc độ thường.\nĐể chọn tốc độ khác, nhấn [X] và chọn {mp4.speed}.
+ko = [Y]를 누르면 슬로 모션으로 재생돼요. [Y]를 다시 누르면 보통 속도로 돌아가요.\n다른 속도를 고르려면 [X]를 누르고 {mp4.speed}를 선택하세요.
+ru = Нажмите [Y], чтобы включить замедленное воспроизведение. Нажмите [Y] ещё раз, чтобы вернуть обычную скорость.\nЧтобы выбрать другую скорость, нажмите [X] и выделите «{mp4.speed}».
 
 [help.t_frames]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = One Frame at a Time
+zh-Hans = 逐帧
+es = Fotograma a fotograma
+pt-BR = Quadro a quadro
+fr = Image par image
+de = Bild für Bild
+ja = コマ送り
+it = Un fotogramma alla volta
+vi = Từng khung hình
+ko = 한 프레임씩
+ru = По кадру
 
 [help.frames]
 note = A part of a page of Help, under the heading "One Frame at a Time". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = 1. Press [A] to pause the clip.\n2. Press [LEFT]/[RIGHT] to move back or ahead one frame. The text on the screen disappears so you can see the whole picture.\n3. Press [A] to play the clip from that frame.
+zh-Hans = 1. 按 [A] 暂停片段。\n2. 按 [LEFT]/[RIGHT] 后退或前进一帧。屏幕上的文字会消失，让你看到完整画面。\n3. 按 [A] 从这一帧开始播放片段。
+es = 1. Presiona [A] para pausar el clip.\n2. Presiona [LEFT]/[RIGHT] para retroceder o avanzar un fotograma. El texto de la pantalla desaparece para que veas toda la imagen.\n3. Presiona [A] para reproducir el clip desde ese fotograma.
+pt-BR = 1. Aperte [A] para pausar o clipe.\n2. Aperte [LEFT]/[RIGHT] para voltar ou avançar um quadro. O texto na tela desaparece para você ver a imagem inteira.\n3. Aperte [A] para reproduzir o clipe a partir desse quadro.
+fr = 1. Appuyez sur [A] pour mettre le clip en pause.\n2. Appuyez sur [LEFT]/[RIGHT] pour reculer ou avancer d'une image. Le texte à l'écran disparaît pour laisser voir toute l'image.\n3. Appuyez sur [A] pour lire le clip à partir de cette image.
+de = 1. Drücke [A], um den Clip anzuhalten.\n2. Drücke [LEFT]/[RIGHT], um ein Bild zurück oder vor zu gehen. Der Text auf dem Bildschirm verschwindet, damit du das ganze Bild siehst.\n3. Drücke [A], um den Clip ab diesem Bild abzuspielen.
+ja = 1. [A] を押してクリップを一時停止します。\n2. [LEFT]/[RIGHT] で 1 コマ戻る・進むことができます。画面の文字が消えて、映像全体が見えます。\n3. [A] を押すと、そのコマから再生します。
+it = 1. Premi [A] per mettere in pausa la clip.\n2. Premi [LEFT]/[RIGHT] per andare indietro o avanti di un fotogramma. Il testo sullo schermo scompare per farti vedere tutta l'immagine.\n3. Premi [A] per riprodurre la clip da quel fotogramma.
+vi = 1. Nhấn [A] để tạm dừng clip.\n2. Nhấn [LEFT]/[RIGHT] để lùi hoặc tới một khung hình. Chữ trên màn hình biến mất để bạn thấy toàn bộ hình.\n3. Nhấn [A] để phát clip từ khung đó.
+ko = 1. [A]를 눌러 클립을 일시정지하세요.\n2. [LEFT]/[RIGHT]로 한 프레임씩 뒤나 앞으로 이동하세요. 전체 화면이 보이도록 화면의 글자가 사라져요.\n3. [A]를 누르면 그 프레임부터 재생돼요.
+ru = 1. Нажмите [A], чтобы поставить клип на паузу.\n2. Нажимайте [LEFT]/[RIGHT], чтобы перейти на кадр назад или вперёд. Текст на экране исчезнет, чтобы был виден весь кадр.\n3. Нажмите [A], чтобы воспроизвести клип с этого кадра.
 
 [help.t_slow_frames]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Slow Motion and Frames
+zh-Hans = 慢动作和逐帧
+es = Cámara lenta y fotogramas
+pt-BR = Câmera lenta e quadros
+fr = Ralenti et images
+de = Zeitlupe und Einzelbilder
+ja = スローとコマ送り
+it = Rallentatore e fotogrammi
+vi = Quay chậm và khung hình
+ko = 슬로 모션과 프레임
+ru = Замедление и кадры
 
 [help.play_from_here]
 note = A part of a page of Help, under the heading "Play from Here". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = Lets you play the game from any moment in a clip saved while rewinding. Recorded clips do not have this option.\n1. Pause the clip where you want to start.\n2. Press [X] and choose {album.clip_here}.\n3. When you are done, press [MENU]. Choose {gamemenu.save} to keep your progress, or {album.clip_back}.\nYour progress is lost unless you choose {gamemenu.save}. Your own saved game is not changed.
+zh-Hans = 可以从倒带时保存的片段中任意一刻开始玩游戏。录像片段没有此选项。\n1. 在想开始的位置暂停片段。\n2. 按 [X] 并选择“{album.clip_here}”。\n3. 玩完后按 [MENU]。选择“{gamemenu.save}”保留进度，或选择“{album.clip_back}”。\n不选择“{gamemenu.save}”则进度会丢失。你自己的存档不会改变。
+es = Permite jugar desde cualquier momento de un clip guardado al rebobinar. Los clips grabados no tienen esta opción.\n1. Pausa el clip donde quieras empezar.\n2. Presiona [X] y elige {album.clip_here}.\n3. Cuando termines, presiona [MENU]. Elige {gamemenu.save} para conservar tu progreso, o {album.clip_back}.\nTu progreso se pierde si no eliges {gamemenu.save}. Tu propia partida guardada no cambia.
+pt-BR = Permite jogar a partir de qualquer momento de um clipe salvo ao retroceder. Clipes gravados não têm essa opção.\n1. Pause o clipe onde quiser começar.\n2. Aperte [X] e escolha {album.clip_here}.\n3. Quando terminar, aperte [MENU]. Escolha {gamemenu.save} para manter seu progresso, ou {album.clip_back}.\nSeu progresso é perdido se você não escolher {gamemenu.save}. Seu próprio jogo salvo não muda.
+fr = Permet de jouer à partir de n'importe quel moment d'un clip enregistré en rembobinant. Les clips filmés n'ont pas cette option.\n1. Mettez le clip en pause là où vous voulez commencer.\n2. Appuyez sur [X] et choisissez {album.clip_here}.\n3. Quand vous avez fini, appuyez sur [MENU]. Choisissez {gamemenu.save} pour garder votre progression, ou {album.clip_back}.\nVotre progression est perdue si vous ne choisissez pas {gamemenu.save}. Votre propre partie sauvegardée n'est pas modifiée.
+de = Damit spielst du das Spiel ab jedem Moment eines beim Zurückspulen gespeicherten Clips. Aufgenommene Clips haben diese Option nicht.\n1. Halte den Clip dort an, wo du beginnen willst.\n2. Drücke [X] und wähle {album.clip_here}.\n3. Wenn du fertig bist, drücke [MENU]. Wähle {gamemenu.save}, um deinen Fortschritt zu behalten, oder {album.clip_back}.\nWenn du nicht {gamemenu.save} wählst, geht dein Fortschritt verloren. Dein eigener Spielstand wird nicht verändert.
+ja = 巻き戻し中に保存したクリップの好きな場面から、ゲームをプレイできます。録画クリップにはこの項目はありません。\n1. 始めたい場面でクリップを一時停止します。\n2. [X] を押して「{album.clip_here}」を選びます。\n3. 終わったら [MENU] を押します。進行状況を残すには「{gamemenu.save}」を、戻るには「{album.clip_back}」を選びます。\n「{gamemenu.save}」を選ばないと進行状況は失われます。自分のセーブデータは変わりません。
+it = Permette di giocare da qualsiasi momento di una clip salvata durante il riavvolgimento. Le clip registrate non hanno questa opzione.\n1. Metti in pausa la clip dove vuoi iniziare.\n2. Premi [X] e scegli {album.clip_here}.\n3. Quando hai finito, premi [MENU]. Scegli {gamemenu.save} per conservare i progressi, oppure {album.clip_back}.\nSe non scegli {gamemenu.save}, i progressi vanno persi. Il tuo salvataggio non viene modificato.
+vi = Cho bạn chơi trò chơi từ bất kỳ lúc nào trong clip lưu khi tua lại. Clip đã quay không có tùy chọn này.\n1. Tạm dừng clip ở chỗ bạn muốn bắt đầu.\n2. Nhấn [X] và chọn {album.clip_here}.\n3. Khi chơi xong, nhấn [MENU]. Chọn {gamemenu.save} để giữ tiến trình, hoặc {album.clip_back}.\nTiến trình sẽ mất nếu bạn không chọn {gamemenu.save}. Bản lưu của riêng bạn không bị thay đổi.
+ko = 되감기 중에 저장한 클립의 어느 순간부터든 게임을 플레이할 수 있어요. 녹화 클립에는 이 기능이 없어요.\n1. 시작하고 싶은 곳에서 클립을 일시정지하세요.\n2. [X]를 누르고 {album.clip_here}를 선택하세요.\n3. 다 했으면 [MENU]를 누르세요. 진행 상황을 남기려면 {gamemenu.save}을, 아니면 {album.clip_back}를 선택하세요.\n{gamemenu.save}을 선택하지 않으면 진행 상황이 사라져요. 내 저장 데이터는 바뀌지 않아요.
+ru = Позволяет играть с любого момента клипа, сохранённого перемоткой. У видеоклипов такой возможности нет.\n1. Поставьте клип на паузу там, где хотите начать.\n2. Нажмите [X] и выберите «{album.clip_here}».\n3. Закончив, нажмите [MENU]. Выберите «{gamemenu.save}», чтобы сохранить прогресс, или «{album.clip_back}».\nЕсли не выбрать «{gamemenu.save}», прогресс пропадёт. Ваше собственное сохранение игры не изменится.
 
 [help.loop_and_trim]
 note = A part of a page of Help, under the heading "Loop and Trim". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = Plays part of a clip over and over, or saves that part as a new clip.\n1. Press [X] and choose {album.loop_trim}. The clip pauses.\n2. Move to the start and press [UP].\n3. Move to the end and press [DOWN]. Skip this step to keep the end of the clip.\n4. Press [A] to play the loop, or [X] to save the loop as a new clip. The original clip is kept.\nTo loop the whole clip, press [A] before setting a start or end. To change the start or end while the loop plays, press [A] to pause the loop. To stop the loop, press [B].\nThe loop must be at least 1 second long.
+zh-Hans = 循环播放片段的一部分，或将这部分保存为新片段。\n1. 按 [X] 并选择“{album.loop_trim}”。片段会暂停。\n2. 移到起点，按 [UP]。\n3. 移到终点，按 [DOWN]。跳过此步则保留到片段结尾。\n4. 按 [A] 循环播放，或按 [X] 将选段保存为新片段。原片段会保留。\n要循环整个片段，请在设定起点或终点之前按 [A]。要在循环播放时更改起点或终点，请按 [A] 暂停循环。要停止循环，请按 [B]。\n循环选段至少要有 1 秒。
+es = Repite una parte de un clip una y otra vez, o la guarda como un clip nuevo.\n1. Presiona [X] y elige {album.loop_trim}. El clip se pausa.\n2. Ve al inicio y presiona [UP].\n3. Ve al final y presiona [DOWN]. Omite este paso para conservar el final del clip.\n4. Presiona [A] para reproducir el bucle, o [X] para guardarlo como clip nuevo. El clip original se conserva.\nPara repetir todo el clip, presiona [A] antes de fijar un inicio o un fin. Para cambiar el inicio o el fin durante el bucle, presiona [A] para pausarlo. Para detener el bucle, presiona [B].\nEl bucle debe durar al menos 1 segundo.
+pt-BR = Repete uma parte de um clipe sem parar, ou salva essa parte como um novo clipe.\n1. Aperte [X] e escolha {album.loop_trim}. O clipe pausa.\n2. Vá até o início e aperte [UP].\n3. Vá até o fim e aperte [DOWN]. Pule este passo para manter o final do clipe.\n4. Aperte [A] para tocar a repetição, ou [X] para salvá-la como um novo clipe. O clipe original é mantido.\nPara repetir o clipe inteiro, aperte [A] antes de marcar um início ou um fim. Para mudar o início ou o fim durante a repetição, aperte [A] para pausá-la. Para parar a repetição, aperte [B].\nA repetição deve ter pelo menos 1 segundo.
+fr = Répète une partie d'un clip en boucle, ou enregistre cette partie comme nouveau clip.\n1. Appuyez sur [X] et choisissez {album.loop_trim}. Le clip se met en pause.\n2. Allez au début voulu et appuyez sur [UP].\n3. Allez à la fin voulue et appuyez sur [DOWN]. Passez cette étape pour garder la fin du clip.\n4. Appuyez sur [A] pour lire la boucle, ou sur [X] pour l'enregistrer comme nouveau clip. Le clip d'origine est conservé.\nPour répéter tout le clip, appuyez sur [A] avant de placer un début ou une fin. Pour changer le début ou la fin pendant la boucle, appuyez sur [A] pour mettre la boucle en pause. Pour arrêter la boucle, appuyez sur [B].\nLe passage doit durer au moins 1 seconde.
+de = Wiederholt einen Teil eines Clips immer wieder oder speichert diesen Teil als neuen Clip.\n1. Drücke [X] und wähle {album.loop_trim}. Der Clip hält an.\n2. Geh zum Anfang und drücke [UP].\n3. Geh zum Ende und drücke [DOWN]. Überspringe diesen Schritt, um das Ende des Clips zu behalten.\n4. Drücke [A], um den Abschnitt zu wiederholen, oder [X], um ihn als neuen Clip zu speichern. Der ursprüngliche Clip bleibt erhalten.\nUm den ganzen Clip zu wiederholen, drücke [A], bevor du Anfang oder Ende setzt. Um während der Wiederholung Anfang oder Ende zu ändern, drücke [A], um sie anzuhalten. Um die Wiederholung zu stoppen, drücke [B].\nDer Abschnitt muss mindestens 1 Sekunde lang sein.
+ja = クリップの一部を繰り返し再生したり、その部分を新しいクリップとして保存したりできます。\n1. [X] を押して「{album.loop_trim}」を選びます。クリップが一時停止します。\n2. 開始点まで移動して [UP] を押します。\n3. 終了点まで移動して [DOWN] を押します。省くとクリップの最後までになります。\n4. [A] でループ再生、[X] で区間を新しいクリップに保存します。元のクリップは残ります。\nクリップ全体をループするには、開始点や終了点を決める前に [A] を押します。ループ中に開始点や終了点を変えるには、[A] でループを一時停止します。ループを止めるには [B] を押します。\n区間は 1 秒以上にしてください。
+it = Ripete più volte una parte di una clip, o salva quella parte come nuova clip.\n1. Premi [X] e scegli {album.loop_trim}. La clip va in pausa.\n2. Vai all'inizio e premi [UP].\n3. Vai alla fine e premi [DOWN]. Salta questo passaggio per mantenere la fine della clip.\n4. Premi [A] per ripetere la sezione, o [X] per salvarla come nuova clip. La clip originale resta.\nPer ripetere tutta la clip, premi [A] prima di impostare inizio o fine. Per cambiare inizio o fine durante la ripetizione, premi [A] per metterla in pausa. Per fermare la ripetizione, premi [B].\nLa sezione deve durare almeno 1 secondo.
+vi = Phát đi phát lại một đoạn của clip, hoặc lưu đoạn đó thành clip mới.\n1. Nhấn [X] và chọn {album.loop_trim}. Clip tạm dừng.\n2. Di chuyển đến điểm đầu rồi nhấn [UP].\n3. Di chuyển đến điểm cuối rồi nhấn [DOWN]. Bỏ qua bước này để giữ đến hết clip.\n4. Nhấn [A] để phát đoạn lặp, hoặc [X] để lưu đoạn lặp thành clip mới. Clip gốc vẫn được giữ.\nĐể lặp cả clip, nhấn [A] trước khi đặt điểm đầu hoặc điểm cuối. Để đổi điểm đầu hoặc điểm cuối khi đang lặp, nhấn [A] để tạm dừng đoạn lặp. Để dừng lặp, nhấn [B].\nĐoạn lặp phải dài ít nhất 1 giây.
+ko = 클립의 일부를 반복 재생하거나 새 클립으로 저장해요.\n1. [X]를 누르고 {album.loop_trim}를 선택하세요. 클립이 일시정지돼요.\n2. 시작할 곳으로 이동해 [UP]을 누르세요.\n3. 끝낼 곳으로 이동해 [DOWN]을 누르세요. 클립 끝까지 쓰려면 이 단계는 건너뛰세요.\n4. [A]를 눌러 구간을 반복 재생하거나, [X]를 눌러 새 클립으로 저장하세요. 원본 클립은 남아요.\n클립 전체를 반복하려면 시작점이나 끝점을 정하기 전에 [A]를 누르세요. 반복 중에 시작점이나 끝점을 바꾸려면 [A]를 눌러 반복을 일시정지하세요. 반복을 멈추려면 [B]를 누르세요.\n구간은 1초 이상이어야 해요.
+ru = Повторяет часть клипа по кругу или сохраняет эту часть как новый клип.\n1. Нажмите [X] и выберите «{album.loop_trim}». Клип встанет на паузу.\n2. Перейдите к началу и нажмите [UP].\n3. Перейдите к концу и нажмите [DOWN]. Пропустите этот шаг, чтобы оставить конец клипа.\n4. Нажмите [A], чтобы запустить повтор, или [X], чтобы сохранить фрагмент как новый клип. Исходный клип останется.\nЧтобы повторять весь клип, нажмите [A], не задавая начало и конец. Чтобы изменить начало или конец во время повтора, нажмите [A] и поставьте повтор на паузу. Чтобы остановить повтор, нажмите [B].\nФрагмент должен длиться не меньше 1 секунды.
 
 [help.t_buttons_for_moving]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Buttons for Moving
+zh-Hans = 移动按键
+es = Botones para moverse
+pt-BR = Botões para se mover
+fr = Boutons de déplacement
+de = Tasten zum Bewegen
+ja = 移動に使うボタン
+it = Pulsanti per muoversi
+vi = Các nút di chuyển
+ko = 이동 버튼
+ru = Кнопки перемещения
 
 [help.buttons_for_moving]
 note = A part of a page of Help, under the heading "Buttons for Moving". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = [LEFT]/[RIGHT] 1 frame. Hold to keep moving\n[L1]/[R1] 1 second\n[L2]/[R2] Hold to move fast
+zh-Hans = [LEFT]/[RIGHT] 1 帧。按住可连续移动\n[L1]/[R1] 1 秒\n[L2]/[R2] 按住快速移动
+es = [LEFT]/[RIGHT] 1 fotograma. Mantén para seguir\n[L1]/[R1] 1 segundo\n[L2]/[R2] Mantén para ir rápido
+pt-BR = [LEFT]/[RIGHT] 1 quadro. Segure para continuar\n[L1]/[R1] 1 segundo\n[L2]/[R2] Segure para ir rápido
+fr = [LEFT]/[RIGHT] 1 image. Maintenir pour continuer\n[L1]/[R1] 1 seconde\n[L2]/[R2] Maintenir pour avancer vite
+de = [LEFT]/[RIGHT] 1 Bild. Halten, um weiterzugehen\n[L1]/[R1] 1 Sekunde\n[L2]/[R2] Halten, um schnell zu gehen
+ja = [LEFT]/[RIGHT] 1 コマ。押し続けると連続で移動\n[L1]/[R1] 1 秒\n[L2]/[R2] 押し続けて高速移動
+it = [LEFT]/[RIGHT] 1 fotogramma. Tieni premuto per continuare\n[L1]/[R1] 1 secondo\n[L2]/[R2] Tieni premuto per andare veloce
+vi = [LEFT]/[RIGHT] 1 khung hình. Giữ để tiếp tục\n[L1]/[R1] 1 giây\n[L2]/[R2] Giữ để di chuyển nhanh
+ko = [LEFT]/[RIGHT] 1프레임. 누르고 있으면 계속 이동\n[L1]/[R1] 1초\n[L2]/[R2] 누르고 있으면 빠르게 이동
+ru = [LEFT]/[RIGHT] 1 кадр. Удерживайте, чтобы продолжать\n[L1]/[R1] 1 секунда\n[L2]/[R2] Удерживайте для быстрого перемещения
 
 [help.save_frame]
 note = A part of a page of Help, under the heading "Save Frame to Screenshots". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = Saves the picture on the screen as a screenshot.\n1. Press [A] to pause the clip, then use [LEFT]/[RIGHT] to find the frame you want.\n2. Press [X] and choose {album.save_options}, then {album.save_frame}.\nThe new screenshot is in the {album.tab_shots} tab.
+zh-Hans = 将屏幕上的画面保存为截图。\n1. 按 [A] 暂停片段，再用 [LEFT]/[RIGHT] 找到想要的帧。\n2. 按 [X]，选择“{album.save_options}”，再选“{album.save_frame}”。\n新截图在“{album.tab_shots}”标签中。
+es = Guarda como captura la imagen de la pantalla.\n1. Presiona [A] para pausar el clip y usa [LEFT]/[RIGHT] para encontrar el fotograma que quieras.\n2. Presiona [X] y elige {album.save_options} y luego {album.save_frame}.\nLa nueva captura está en la pestaña {album.tab_shots}.
+pt-BR = Salva a imagem da tela como captura.\n1. Aperte [A] para pausar o clipe e use [LEFT]/[RIGHT] para achar o quadro que quiser.\n2. Aperte [X] e escolha {album.save_options} e depois {album.save_frame}.\nA nova captura fica na aba {album.tab_shots}.
+fr = Enregistre l'image à l'écran comme capture d'écran.\n1. Appuyez sur [A] pour mettre le clip en pause, puis trouvez l'image voulue avec [LEFT]/[RIGHT].\n2. Appuyez sur [X] et choisissez {album.save_options}, puis {album.save_frame}.\nLa nouvelle capture est dans l'onglet {album.tab_shots}.
+de = Speichert das Bild auf dem Bildschirm als Screenshot.\n1. Drücke [A], um den Clip anzuhalten, und suche dann mit [LEFT]/[RIGHT] das gewünschte Bild.\n2. Drücke [X] und wähle {album.save_options}, dann {album.save_frame}.\nDer neue Screenshot ist im Tab {album.tab_shots}.
+ja = 表示中の画面をスクリーンショットとして保存します。\n1. [A] でクリップを一時停止し、[LEFT]/[RIGHT] で欲しいコマを探します。\n2. [X] を押し、「{album.save_options}」、「{album.save_frame}」の順に選びます。\n新しいスクリーンショットは「{album.tab_shots}」タブにあります。
+it = Salva come screenshot l'immagine sullo schermo.\n1. Premi [A] per mettere in pausa la clip, poi usa [LEFT]/[RIGHT] per trovare il fotogramma che vuoi.\n2. Premi [X] e scegli {album.save_options}, poi {album.save_frame}.\nIl nuovo screenshot è nella scheda {album.tab_shots}.
+vi = Lưu hình đang hiện thành ảnh màn hình.\n1. Nhấn [A] để tạm dừng clip, rồi dùng [LEFT]/[RIGHT] để tìm khung hình bạn muốn.\n2. Nhấn [X] và chọn {album.save_options}, rồi {album.save_frame}.\nẢnh mới nằm trong thẻ {album.tab_shots}.
+ko = 화면의 장면을 스크린샷으로 저장해요.\n1. [A]를 눌러 클립을 일시정지한 뒤 [LEFT]/[RIGHT]로 원하는 프레임을 찾으세요.\n2. [X]를 누르고 {album.save_options}, {album.save_frame}을 차례로 선택하세요.\n새 스크린샷은 {album.tab_shots} 탭에 있어요.
+ru = Сохраняет изображение на экране как скриншот.\n1. Нажмите [A], чтобы поставить клип на паузу, затем найдите нужный кадр кнопками [LEFT]/[RIGHT].\n2. Нажмите [X] и выберите «{album.save_options}», затем «{album.save_frame}».\nНовый скриншот появится на вкладке «{album.tab_shots}».
 
 [help.t_rename]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Rename
+zh-Hans = 重命名
+es = Renombrar
+pt-BR = Renomear
+fr = Renommer
+de = Umbenennen
+ja = 名前の変更
+it = Rinominare
+vi = Đổi tên
+ko = 이름 바꾸기
+ru = Переименование
 
 [help.rename]
 note = A part of a page of Help, under the heading "Rename". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = 1. Press [X] and choose {album.save_options}, then {album.rename_clip}.\n2. Type a name and press [START].
+zh-Hans = 1. 按 [X]，选择“{album.save_options}”，再选“{album.rename_clip}”。\n2. 输入名称，然后按 [START]。
+es = 1. Presiona [X] y elige {album.save_options} y luego {album.rename_clip}.\n2. Escribe un nombre y presiona [START].
+pt-BR = 1. Aperte [X] e escolha {album.save_options} e depois {album.rename_clip}.\n2. Digite um nome e aperte [START].
+fr = 1. Appuyez sur [X] et choisissez {album.save_options}, puis {album.rename_clip}.\n2. Saisissez un nom et appuyez sur [START].
+de = 1. Drücke [X] und wähle {album.save_options}, dann {album.rename_clip}.\n2. Gib einen Namen ein und drücke [START].
+ja = 1. [X] を押し、「{album.save_options}」、「{album.rename_clip}」の順に選びます。\n2. 名前を入力して [START] を押します。
+it = 1. Premi [X] e scegli {album.save_options}, poi {album.rename_clip}.\n2. Digita un nome e premi [START].
+vi = 1. Nhấn [X] và chọn {album.save_options}, rồi {album.rename_clip}.\n2. Gõ tên rồi nhấn [START].
+ko = 1. [X]를 누르고 {album.save_options}, {album.rename_clip}를 차례로 선택하세요.\n2. 이름을 입력하고 [START]를 누르세요.
+ru = 1. Нажмите [X] и выберите «{album.save_options}», затем «{album.rename_clip}».\n2. Введите имя и нажмите [START].
 
 [help.export_clip]
 note = A part of a page of Help, under the heading "Export Clip as Video". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = Makes an MP4 video of a clip that you can share or watch on a phone or computer.\n1. While the clip plays, press [X] and choose {album.save_options}, then {album.export_clip}.\n2. The video is added to the {album.tab_clips} tab. The clip is kept.\nRecorded clips are already videos, so they do not have this option. Not every handheld can make videos.
+zh-Hans = 将片段制作成 MP4 视频，可以分享，或在手机、电脑上观看。\n1. 片段播放时按 [X]，选择“{album.save_options}”，再选“{album.export_clip}”。\n2. 视频会添加到“{album.tab_clips}”标签。原片段会保留。\n录像片段本身就是视频，因此没有此选项。并非所有掌机都能制作视频。
+es = Crea un video MP4 de un clip para compartirlo o verlo en un celular o una computadora.\n1. Mientras se reproduce el clip, presiona [X] y elige {album.save_options} y luego {album.export_clip}.\n2. El video se añade a la pestaña {album.tab_clips}. El clip se conserva.\nLos clips grabados ya son videos, así que no tienen esta opción. No todas las consolas pueden crear videos.
+pt-BR = Cria um vídeo MP4 de um clipe para compartilhar ou ver em um celular ou computador.\n1. Enquanto o clipe toca, aperte [X] e escolha {album.save_options} e depois {album.export_clip}.\n2. O vídeo é adicionado à aba {album.tab_clips}. O clipe é mantido.\nClipes gravados já são vídeos, então não têm essa opção. Nem todo portátil consegue criar vídeos.
+fr = Crée à partir d'un clip une vidéo MP4 que vous pouvez partager ou regarder sur un téléphone ou un ordinateur.\n1. Pendant la lecture du clip, appuyez sur [X] et choisissez {album.save_options}, puis {album.export_clip}.\n2. La vidéo est ajoutée à l'onglet {album.tab_clips}. Le clip est conservé.\nLes clips filmés sont déjà des vidéos et n'ont donc pas cette option. Toutes les consoles ne peuvent pas créer de vidéos.
+de = Erstellt aus einem Clip ein MP4-Video, das du teilen oder auf einem Handy oder Computer ansehen kannst.\n1. Während der Clip läuft, drücke [X] und wähle {album.save_options}, dann {album.export_clip}.\n2. Das Video kommt in den Tab {album.tab_clips}. Der Clip bleibt erhalten.\nAufgenommene Clips sind schon Videos und haben diese Option daher nicht. Nicht jeder Handheld kann Videos erstellen.
+ja = クリップから MP4 動画を作ります。共有したり、スマホやパソコンで見たりできます。\n1. クリップの再生中に [X] を押し、「{album.save_options}」、「{album.export_clip}」の順に選びます。\n2. 動画は「{album.tab_clips}」タブに追加されます。クリップは残ります。\n録画クリップはもともと動画なので、この項目はありません。一部の本体では動画を作れません。
+it = Crea da una clip un video MP4 che puoi condividere o guardare su un telefono o computer.\n1. Mentre la clip è in riproduzione, premi [X] e scegli {album.save_options}, poi {album.export_clip}.\n2. Il video viene aggiunto alla scheda {album.tab_clips}. La clip resta.\nLe clip registrate sono già video, quindi non hanno questa opzione. Non tutte le console possono creare video.
+vi = Tạo video MP4 từ clip để bạn chia sẻ hoặc xem trên điện thoại hay máy tính.\n1. Khi clip đang phát, nhấn [X] và chọn {album.save_options}, rồi {album.export_clip}.\n2. Video được thêm vào thẻ {album.tab_clips}. Clip vẫn được giữ.\nClip đã quay vốn là video nên không có tùy chọn này. Không phải máy nào cũng tạo được video.
+ko = 휴대폰이나 컴퓨터에서 공유하거나 볼 수 있는 MP4 영상을 클립으로 만들어요.\n1. 클립 재생 중에 [X]를 누르고 {album.save_options}, {album.export_clip}를 차례로 선택하세요.\n2. 영상이 {album.tab_clips} 탭에 추가돼요. 클립은 남아요.\n녹화 클립은 이미 영상이라 이 기능이 없어요. 일부 기기에서는 영상을 만들 수 없어요.
+ru = Создаёт из клипа видео MP4, которым можно поделиться или посмотреть на телефоне или компьютере.\n1. Во время воспроизведения клипа нажмите [X] и выберите «{album.save_options}», затем «{album.export_clip}».\n2. Видео появится на вкладке «{album.tab_clips}». Клип останется.\nВидеоклипы уже являются видео, поэтому у них такой возможности нет. Не все консоли могут создавать видео.
 
 [help.t_save_and_share]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Save and Share
+zh-Hans = 保存和分享
+es = Guardar y compartir
+pt-BR = Salvar e compartilhar
+fr = Enregistrer et partager
+de = Speichern und Teilen
+ja = 保存と共有
+it = Salvare e condividere
+vi = Lưu và chia sẻ
+ko = 저장과 공유
+ru = Сохранить и поделиться
 
 [help.sleep_timer]
 note = A part of a page of Help, under the heading "Sleep Timer". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = Pauses after a set time, so you can fall asleep to a clip that repeats.\n1. Press [X] and select {mp4.sleep}.\n2. Press [A] to choose 15, 30 or 60 minutes.\nTo turn off the timer, press [A] until {mp4.sleep} says Off.
+zh-Hans = 在设定时间后暂停，让你可以伴着循环播放的片段入睡。\n1. 按 [X] 并选中“{mp4.sleep}”。\n2. 按 [A] 选择 15、30 或 60 分钟。\n要关闭定时，请按 [A] 直到“{mp4.sleep}”显示为关闭。
+es = Pausa tras un tiempo fijado, para que puedas dormirte con un clip que se repite.\n1. Presiona [X] y selecciona {mp4.sleep}.\n2. Presiona [A] para elegir 15, 30 o 60 minutos.\nPara desactivar el temporizador, presiona [A] hasta que {mp4.sleep} diga Desactivado.
+pt-BR = Pausa depois de um tempo definido, para você adormecer com um clipe que se repete.\n1. Aperte [X] e selecione {mp4.sleep}.\n2. Aperte [A] para escolher 15, 30 ou 60 minutos.\nPara desligar o timer, aperte [A] até {mp4.sleep} mostrar Desativado.
+fr = Met en pause après un délai choisi, pour vous endormir devant un clip qui se répète.\n1. Appuyez sur [X] et sélectionnez {mp4.sleep}.\n2. Appuyez sur [A] pour choisir 15, 30 ou 60 minutes.\nPour désactiver le minuteur, appuyez sur [A] jusqu'à ce que {mp4.sleep} affiche Désactivé.
+de = Hält nach einer festen Zeit an, damit du bei einem sich wiederholenden Clip einschlafen kannst.\n1. Drücke [X] und wähle {mp4.sleep}.\n2. Drücke [A], um 15, 30 oder 60 Minuten zu wählen.\nUm den Timer auszuschalten, drücke [A], bis bei {mp4.sleep} Aus steht.
+ja = 設定した時間がたつと一時停止します。繰り返すクリップを見ながら眠れます。\n1. [X] を押して「{mp4.sleep}」を選びます。\n2. [A] で 15 分、30 分、60 分を選びます。\nタイマーを切るには、「{mp4.sleep}」がオフになるまで [A] を押します。
+it = Mette in pausa dopo un tempo stabilito, così puoi addormentarti con una clip che si ripete.\n1. Premi [X] e seleziona {mp4.sleep}.\n2. Premi [A] per scegliere 15, 30 o 60 minuti.\nPer disattivare il timer, premi [A] finché {mp4.sleep} mostra Disattivo.
+vi = Tạm dừng sau một khoảng thời gian, để bạn có thể ngủ thiếp đi khi clip đang lặp.\n1. Nhấn [X] và chọn {mp4.sleep}.\n2. Nhấn [A] để chọn 15, 30 hoặc 60 phút.\nĐể tắt hẹn giờ, nhấn [A] đến khi {mp4.sleep} hiện Tắt.
+ko = 정한 시간이 지나면 일시정지해요. 반복되는 클립을 틀어 놓고 잠들 수 있어요.\n1. [X]를 누르고 {mp4.sleep}를 선택하세요.\n2. [A]를 눌러 15분, 30분, 60분 중에서 고르세요.\n타이머를 끄려면 {mp4.sleep}에 ‘꺼짐’이 표시될 때까지 [A]를 누르세요.
+ru = Ставит на паузу через заданное время, чтобы можно было заснуть под повторяющийся клип.\n1. Нажмите [X] и выделите «{mp4.sleep}».\n2. Нажимайте [A], чтобы выбрать 15, 30 или 60 минут.\nЧтобы выключить таймер, нажимайте [A], пока у пункта «{mp4.sleep}» не появится «Выкл».
 
 [help.t_lock]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Lock and Unlock
+zh-Hans = 锁定和解锁
+es = Bloquear y desbloquear
+pt-BR = Bloquear e desbloquear
+fr = Verrouiller et déverrouiller
+de = Sperren und Entsperren
+ja = ロックと解除
+it = Blocco e sblocco
+vi = Khóa và mở khóa
+ko = 잠금과 해제
+ru = Блокировка и разблокировка
 
 [help.lock]
 note = A part of a page of Help, under the heading "Lock and Unlock". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
 en = Locking keeps you from pressing buttons by accident.\n1. Hold [MENU] and press [L2].\n2. To unlock, hold [SELECT] and [START] for 2 seconds.\nThe volume buttons still work when the handheld is locked.
+zh-Hans = 锁定可防止误触按键。\n1. 按住 [MENU] 再按 [L2]。\n2. 解锁时，同时按住 [SELECT] 和 [START] 2 秒。\n掌机锁定时音量键仍然可用。
+es = El bloqueo evita que presiones botones sin querer.\n1. Mantén [MENU] y presiona [L2].\n2. Para desbloquear, mantén [SELECT] y [START] durante 2 segundos.\nLos botones de volumen siguen funcionando con la consola bloqueada.
+pt-BR = O bloqueio evita que você aperte botões sem querer.\n1. Segure [MENU] e aperte [L2].\n2. Para desbloquear, segure [SELECT] e [START] por 2 segundos.\nOs botões de volume continuam funcionando com o portátil bloqueado.
+fr = Le verrouillage évite les appuis accidentels sur les boutons.\n1. Maintenez [MENU] et appuyez sur [L2].\n2. Pour déverrouiller, maintenez [SELECT] et [START] pendant 2 secondes.\nLes boutons de volume marchent toujours quand la console est verrouillée.
+de = Die Sperre verhindert, dass du versehentlich Tasten drückst.\n1. Halte [MENU] und drücke [L2].\n2. Zum Entsperren halte [SELECT] und [START] 2 Sekunden lang.\nDie Lautstärketasten funktionieren auch bei gesperrtem Handheld.
+ja = ロックすると、誤ってボタンを押しても反応しません。\n1. [MENU] を押しながら [L2] を押します。\n2. 解除するには、[SELECT] と [START] を 2 秒間押し続けます。\nロック中も音量ボタンは使えます。
+it = Il blocco evita di premere pulsanti per sbaglio.\n1. Tieni [MENU] e premi [L2].\n2. Per sbloccare, tieni [SELECT] e [START] per 2 secondi.\nI pulsanti del volume funzionano anche quando la console è bloccata.
+vi = Khóa giúp tránh bấm nhầm nút.\n1. Giữ [MENU] và nhấn [L2].\n2. Để mở khóa, giữ [SELECT] và [START] trong 2 giây.\nCác nút âm lượng vẫn dùng được khi máy đang khóa.
+ko = 잠그면 실수로 버튼이 눌리는 것을 막을 수 있어요.\n1. [MENU]를 누른 채 [L2]를 누르세요.\n2. 잠금을 풀려면 [SELECT]와 [START]를 2초 동안 누르세요.\n기기가 잠겨 있어도 음량 버튼은 작동해요.
+ru = Блокировка защищает от случайных нажатий.\n1. Удерживая [MENU], нажмите [L2].\n2. Чтобы разблокировать, удерживайте [SELECT] и [START] 2 секунды.\nКнопки громкости работают и на заблокированной консоли.
 
 [help.t_sleep_lock]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
 en = Sleep Timer and Lock
+zh-Hans = 睡眠定时和锁定
+es = Temporizador y bloqueo
+pt-BR = Timer de repouso e bloqueio
+fr = Minuteur de veille et verrouillage
+de = Sleep-Timer und Sperre
+ja = スリープタイマーとロック
+it = Timer sonno e blocco
+vi = Hẹn giờ tắt và khóa
+ko = 취침 타이머와 잠금
+ru = Таймер сна и блокировка
 
 [help.next_line]
 note = What Up and Down do on a page of Help, in the line of buttons at its foot
 en = Next line
+zh-Hans = 下一行
+es = Línea siguiente
+pt-BR = Próxima linha
+fr = Ligne suivante
+de = Nächste Zeile
+ja = 行の移動
+it = Riga successiva
+vi = Dòng tiếp theo
+ko = 다음 줄
+ru = Следующая строка

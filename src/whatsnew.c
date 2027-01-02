@@ -203,6 +203,32 @@ static void album_art(app *a, const SDL_Rect *r)
 	still_art(a, &t, "SCREENSHOTS", r);
 }
 
+/* playhere: a clip of a rewind, played on from */
+static void playhere_say(char *out, size_t n) { snprintf(out, n, "%s", T(S_WHATSNEW_PLAYHERE_LINE)); }
+
+static void playhere_art(app *a, const SDL_Rect *r) { icon_art(a, &SITEICON_PAD, r); }
+
+/* playpic: a game from a screenshot of it */
+static void playpic_say(char *out, size_t n) { snprintf(out, n, "%s", T(S_WHATSNEW_PLAYPIC_LINE)); }
+
+static void playpic_art(app *a, const SDL_Rect *r)
+{
+	ui_glyph_draw(a->r, UI_GLYPH_CAMERA, r->x + r->w / 2, r->y + r->h / 2, DS_NEWS_MARK, ui_col(theme()->accent_ink, 255));
+}
+
+/* tophone: one picture on a phone, by a code */
+static void tophone_say(char *out, size_t n) { snprintf(out, n, "%s", T(S_WHATSNEW_TOPHONE_LINE)); }
+
+static void tophone_art(app *a, const SDL_Rect *r) { meshart_draw(a->r, MA_PHONE, r, 8, 255); }
+
+/* vhs: the look of a tape, off until it is turned on */
+static void vhs_say(char *out, size_t n) { snprintf(out, n, T(S_WHATSNEW_VHS_LINE), T(S_ALBUM_SETTINGS)); }
+
+static void vhs_art(app *a, const SDL_Rect *r)
+{
+	ui_glyph_draw(a->r, UI_GLYPH_FILM, r->x + r->w / 2, r->y + r->h / 2, DS_NEWS_MARK, ui_col(theme()->accent_ink, 255));
+}
+
 /* psp: PSP games on Vulkan. Each game has it by itself, so there is nothing
  * to open from here */
 static void psp_say(char *out, size_t n) { snprintf(out, n, "%s", T(S_WHATSNEW_PSP_LINE)); }
@@ -363,6 +389,14 @@ static const news NEWS[] = {
 	{ "shows", S_MP4_VID_SHOWS, NULL, shows_say, shows_art, NULL, player_go, MENU_SND_OWN },
 	/* album */
 	{ "album", S_ALBUM_NAME, NULL, album_say, album_art, NULL, album_screen, 0 },
+	/* playhere */
+	{ "playhere", S_ALBUM_CLIP_HERE, NULL, playhere_say, playhere_art, NULL, album_screen, 0 },
+	/* playpic */
+	{ "playpic", S_ALBUM_PLAY_PICTURE, NULL, playpic_say, playpic_art, NULL, album_screen, 0 },
+	/* tophone */
+	{ "tophone", S_ALBUM_TO_PHONE, NULL, tophone_say, tophone_art, NULL, album_screen, 0 },
+	/* vhs */
+	{ "vhs", S_SPEED_VHS, NULL, vhs_say, vhs_art, NULL, album_screen, 0 },
 	/* psp */
 	{ "psp", S_WHATSNEW_PSP, NULL, psp_say, psp_art, psp_has, NULL, 0 },
 	/* search */

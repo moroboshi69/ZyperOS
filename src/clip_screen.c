@@ -753,10 +753,16 @@ void clip_video_shot(album_state *st, int at, const char *what)
 
 void clip_said_shot(album_state *st, int at, int k)
 {
-	static const str_id why[] = { S_ALBUM_CLIP_NO_GAME, S_ALBUM_CLIP_VERSION, S_ALBUM_CLIP_SAVES, S_ALBUM_CLIP_BROKEN };
-	char name[192], facts[256];
+	static const str_id WHY[] = { S_ALBUM_CLIP_NO_GAME, S_ALBUM_CLIP_VERSION, S_ALBUM_CLIP_SAVES, S_ALBUM_CLIP_BROKEN,
+	                              S_ALBUM_PICTURE_VERSION, S_ALBUM_PICTURE_BROKEN, S_ALBUM_PLAYED_NO_SAVE };
+	char name[192], facts[256], s[512];
 
-	if (k < 0 || k >= (int)(sizeof why / sizeof *why)) return;
+	if (k < 0 || k > (int)(sizeof WHY / sizeof *WHY)) return;
+	if (k == (int)(sizeof WHY / sizeof *WHY)) {       /* an update left clips with an old emulator */
+		cq_text(CQ_ALBUM_KEPT, s, sizeof s, 12);
+		confirm_preview(st->a, CQ_ALBUM_KEPT, s);
+		return;
+	}
 	album_words(st, album_at(st, at), name, sizeof name, facts, sizeof facts);
-	result_preview(st->a, name, T(why[k]));
+	result_preview(st->a, WHY[k] == S_ALBUM_PLAYED_NO_SAVE ? T(S_GAMEMENU_SAVE) : name, T(WHY[k]));
 }

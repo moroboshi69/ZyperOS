@@ -640,62 +640,6 @@ vi = Thu phóng
 ko = 확대/축소
 ru = Масштаб
 
-[album.zoom_days]
-note = A value of Album's Zoom: zoomed in, three large pictures in a row and a heading for every day.
-en = Every Day
-zh-Hans = 每一天
-es = Cada día
-pt-BR = Cada dia
-fr = Chaque jour
-de = Jeder Tag
-ja = 毎日
-it = Ogni giorno
-vi = Từng ngày
-ko = 매일
-ru = Каждый день
-
-[album.zoom_recent]
-note = A value of Album's Zoom, as it ships: five in a row, a heading for each of the last 30 days, older pictures by month and by year.
-en = Recent Days
-zh-Hans = 最近几天
-es = Días recientes
-pt-BR = Dias recentes
-fr = Jours récents
-de = Letzte Tage
-ja = 最近の日
-it = Giorni recenti
-vi = Ngày gần đây
-ko = 최근 며칠
-ru = Последние дни
-
-[album.zoom_months]
-note = A value of Album's Zoom: zoomed out, seven in a row and a heading for each month.
-en = Months
-zh-Hans = 月
-es = Meses
-pt-BR = Meses
-fr = Mois
-de = Monate
-ja = 月
-it = Mesi
-vi = Tháng
-ko = 월
-ru = Месяцы
-
-[album.zoom_years]
-note = A value of Album's Zoom: zoomed out all the way, ten in a row and a heading for each year.
-en = Years
-zh-Hans = 年
-es = Años
-pt-BR = Anos
-fr = Années
-de = Jahre
-ja = 年
-it = Anni
-vi = Năm
-ko = 연도
-ru = Годы
-
 [album.shortcuts]
 note = A row of Album's menu and the heading of its page: which button does what in Album (zoom, favorite, delete). Not the Hotkeys of a game.
 en = Shortcuts
@@ -990,89 +934,33 @@ vi = Đoạn
 ko = 구간
 ru = Фрагмент
 
-[album.clip_frame]
-note = The same menu's row: the picture on the screen is saved as a screenshot. Title Case in English.
-en = Save This Frame
-zh-Hans = 保存这一帧
-es = Guardar este cuadro
-pt-BR = Salvar este quadro
-fr = Enregistrer cette image
-de = Dieses Bild sichern
-ja = このコマを保存
-it = Salva questo fotogramma
-vi = Lưu khung hình này
-ko = 이 장면 저장
-ru = Сохранить этот кадр
-
-[album.clip_trim]
-note = The same menu's row: a part of the clip is saved as a clip of its own. The first one stays as it is.
-en = Trim
-zh-Hans = 剪辑
-es = Recortar
-pt-BR = Cortar
-fr = Couper
-de = Kürzen
-ja = トリミング
-it = Taglia
-vi = Cắt
-ko = 자르기
-ru = Обрезать
-
-[album.clip_name]
-note = The same menu's row, and the keyboard's heading under it: a name for the clip.
-en = Name
-zh-Hans = 名称
-es = Nombre
-pt-BR = Nome
-fr = Nom
-de = Name
-ja = 名前
-it = Nome
-vi = Tên
-ko = 이름
-ru = Название
-
-[album.clip_video]
-note = The same menu's row: a video file is made of the clip, for a phone or a computer. The clip stays. Title Case in English.
-en = Export as Video
-zh-Hans = 导出为视频
-es = Exportar como video
-pt-BR = Exportar como vídeo
-fr = Exporter en vidéo
-de = Als Video exportieren
-ja = 動画として書き出す
-it = Esporta come video
-vi = Xuất thành video
-ko = 동영상으로 내보내기
-ru = Экспорт в видео
-
 [album.clip_no_game]
 note = A clip that cannot be played: its game is not on the card.
 en = This clip's game is not on this card. Copy the game to this card to play the clip.
-zh-Hans = 这张卡上没有这个片段的游戏。
-es = El juego de este clip no está en esta tarjeta.
-pt-BR = O jogo deste clipe não está neste cartão.
-fr = Le jeu de ce clip n'est pas sur cette carte.
-de = Das Spiel dieses Clips ist nicht auf dieser Karte.
-ja = このクリップのゲームはこのカードにありません。
-it = Il gioco di questa clip non è su questa scheda.
-vi = Trò chơi của đoạn này không có trên thẻ này.
-ko = 이 클립의 게임이 이 카드에 없어요.
-ru = Игры этого клипа нет на этой карте.
+zh-Hans = 这个片段的游戏不在这张存储卡上。将游戏复制到这张卡上即可播放片段。
+es = El juego de este clip no está en esta tarjeta. Copia el juego a esta tarjeta para reproducir el clip.
+pt-BR = O jogo deste clipe não está neste cartão. Copie o jogo para este cartão para reproduzir o clipe.
+fr = Le jeu de ce clip n'est pas sur cette carte. Copiez le jeu sur cette carte pour lire le clip.
+de = Das Spiel dieses Clips ist nicht auf dieser Karte. Kopiere das Spiel auf diese Karte, um den Clip abzuspielen.
+ja = このクリップのゲームはこのカードにありません。ゲームをこのカードにコピーすると、クリップを再生できます。
+it = Il gioco di questa clip non è su questa scheda. Copia il gioco su questa scheda per riprodurre la clip.
+vi = Trò chơi của clip này không có trên thẻ này. Hãy chép trò chơi vào thẻ này để phát clip.
+ko = 이 클립의 게임이 이 카드에 없어요. 클립을 재생하려면 게임을 이 카드에 복사하세요.
+ru = Игры этого клипа нет на этой карте. Скопируйте игру на эту карту, чтобы воспроизвести клип.
 
 [album.clip_version]
 note = A clip that cannot be played: the emulator that made it is a different version than the one here.
 en = This clip needs a different version of the emulator than the one on this card, so it cannot be played.
-zh-Hans = 这个片段是用另一版本的模拟器录制的，无法播放。
-es = Este clip se hizo con otra versión del emulador. No se puede reproducir.
-pt-BR = Este clipe foi feito com outra versão do emulador. Não dá para reproduzir.
-fr = Ce clip vient d'une autre version de l'émulateur. Il ne peut pas être lu.
-de = Dieser Clip stammt von einer anderen Version des Emulators. Er lässt sich nicht abspielen.
-ja = このクリップは別のバージョンのエミュレーターで作られたため、再生できません。
-it = Questa clip è stata creata con un'altra versione dell'emulatore. Non si può riprodurre.
-vi = Đoạn này được tạo bằng phiên bản giả lập khác nên không phát được.
-ko = 이 클립은 다른 버전의 에뮬레이터로 만들어져 재생할 수 없어요.
-ru = Этот клип сделан в другой версии эмулятора. Его нельзя воспроизвести.
+zh-Hans = 播放这个片段需要与这张卡上不同版本的模拟器，因此无法播放。
+es = Este clip necesita una versión del emulador distinta de la que hay en esta tarjeta, así que no se puede reproducir.
+pt-BR = Este clipe precisa de uma versão do emulador diferente da que está neste cartão, então não dá para reproduzir.
+fr = Ce clip a besoin d'une autre version de l'émulateur que celle de cette carte. Il ne peut donc pas être lu.
+de = Dieser Clip braucht eine andere Version des Emulators als die auf dieser Karte und lässt sich deshalb nicht abspielen.
+ja = このクリップの再生には、このカードにあるものとは別のバージョンのエミュレーターが必要なため、再生できません。
+it = Questa clip richiede una versione dell'emulatore diversa da quella su questa scheda, quindi non si può riprodurre.
+vi = Clip này cần phiên bản giả lập khác với bản trên thẻ này nên không phát được.
+ko = 이 클립은 이 카드에 있는 것과 다른 버전의 에뮬레이터가 필요해서 재생할 수 없어요.
+ru = Этому клипу нужна другая версия эмулятора, чем на этой карте, поэтому его нельзя воспроизвести.
 
 [album.clip_saves]
 note = A clip that cannot be played: this emulator gives no way to keep the game's own save out of it.
@@ -1092,15 +980,15 @@ ru = Этот эмулятор не воспроизводит клипы.
 note = A clip that cannot be played: its file is damaged or cut short.
 en = This clip is damaged and cannot be played.
 zh-Hans = 这个片段已损坏，无法播放。
-es = Este clip está dañado. No se puede reproducir.
-pt-BR = Este clipe está danificado. Não dá para reproduzir.
-fr = Ce clip est endommagé. Il ne peut pas être lu.
-de = Dieser Clip ist beschädigt. Er lässt sich nicht abspielen.
+es = Este clip está dañado y no se puede reproducir.
+pt-BR = Este clipe está danificado e não dá para reproduzir.
+fr = Ce clip est endommagé et ne peut pas être lu.
+de = Dieser Clip ist beschädigt und lässt sich nicht abspielen.
 ja = このクリップは壊れているため、再生できません。
-it = Questa clip è danneggiata. Non si può riprodurre.
-vi = Đoạn này bị hỏng nên không phát được.
+it = Questa clip è danneggiata e non si può riprodurre.
+vi = Clip này bị hỏng nên không phát được.
 ko = 이 클립은 손상되어 재생할 수 없어요.
-ru = Этот клип повреждён. Его нельзя воспроизвести.
+ru = Этот клип повреждён, и его нельзя воспроизвести.
 
 [album.clip_saved]
 note = The pop-up as a trimmed clip is saved as a clip of its own, first line, beside a frame of it; under it where it went (Screenshots/SNES, a folder's name). As hotkeys.shot_saved
@@ -1553,181 +1441,643 @@ ru = Без музыки
 [album.help]
 note = The first row of Album's menu, which opens its Help, and the title of Help's list of pages. Title Case in English.
 en = Album Help
+zh-Hans = 相册帮助
+es = Ayuda de Álbum
+pt-BR = Ajuda do Álbum
+fr = Aide d'Album
+de = Album-Hilfe
+ja = アルバムのヘルプ
+it = Aiuto di Album
+vi = Trợ giúp Album
+ko = 앨범 도움말
+ru = Справка по альбому
 
 [album.clips_help]
 note = The title of Help's list of pages while a clip plays. Title Case in English.
 en = Clips Help
+zh-Hans = 片段帮助
+es = Ayuda de clips
+pt-BR = Ajuda dos clipes
+fr = Aide des clips
+de = Clip-Hilfe
+ja = クリップのヘルプ
+it = Aiuto per le clip
+vi = Trợ giúp clip
+ko = 클립 도움말
+ru = Справка по клипам
 
 [album.loop_trim]
 note = A row of a clip's Details, which opens the screen where a part of the clip is chosen, to play over and over or to save as a new clip. Title Case in English.
 en = Loop and Trim
+zh-Hans = 循环与剪辑
+es = Repetir y recortar
+pt-BR = Repetir e recortar
+fr = Boucle et découpe
+de = Wiederholen und Kürzen
+ja = ループと切り出し
+it = Ripeti e taglia
+vi = Lặp và cắt
+ko = 반복 및 자르기
+ru = Повтор и обрезка
 
 [album.cut_start]
 note = The heading of Loop and Trim's first step, over a clip that is paused: the player moves to where the part starts.
 en = 1. Where should it start?
+zh-Hans = 1. 从哪里开始？
+es = 1. ¿Dónde debe empezar?
+pt-BR = 1. Onde deve começar?
+fr = 1. Où doit-il commencer\u00a0?
+de = 1. Wo soll es beginnen?
+ja = 1. どこから始めますか？
+it = 1. Da dove deve iniziare?
+vi = 1. Bắt đầu từ đâu?
+ko = 1. 어디서 시작할까요?
+ru = 1. Где начать?
 
 [album.cut_end]
 note = The heading of Loop and Trim's second step: the player moves to where the part ends.
 en = 2. Where should it end?
+zh-Hans = 2. 到哪里结束？
+es = 2. ¿Dónde debe terminar?
+pt-BR = 2. Onde deve terminar?
+fr = 2. Où doit-il finir\u00a0?
+de = 2. Wo soll es enden?
+ja = 2. どこで終わりますか？
+it = 2. Dove deve finire?
+vi = 2. Kết thúc ở đâu?
+ko = 2. 어디서 끝낼까요?
+ru = 2. Где закончить?
 
 [album.cut_ready]
 note = The heading of Loop and Trim's last step; the two %s are times, the first is always the start: 0:03.50.
 en = 3. Ready: %s to %s
+zh-Hans = 3. 已选好：%s 至 %s
+es = 3. Listo: de %s a %s
+pt-BR = 3. Pronto: de %s a %s
+fr = 3. Prêt\u00a0: de %s à %s
+de = 3. Fertig: %s bis %s
+ja = 3. 準備完了：%s～%s
+it = 3. Pronto: da %s a %s
+vi = 3. Sẵn sàng: %s đến %s
+ko = 3. 준비 완료: %s ~ %s
+ru = 3. Готово: с %s по %s
 
 [album.cut_move]
 note = Under album.cut_start and album.cut_end: the keys that move through the clip, each with how far. One line, short. Keep the marks in brackets.
 en = Move with [LEFT][RIGHT] (1 frame), [L1][R1] (1 second) or [L2][R2] (fast)
+zh-Hans = 移动：[LEFT][RIGHT]（1 帧）、[L1][R1]（1 秒）、[L2][R2]（快速）
+es = Muévete con [LEFT][RIGHT] (1 fotograma), [L1][R1] (1 segundo) o [L2][R2] (rápido)
+pt-BR = Mova com [LEFT][RIGHT] (1 quadro), [L1][R1] (1 segundo) ou [L2][R2] (rápido)
+fr = Avancer\u00a0: [LEFT][RIGHT] (1 image), [L1][R1] (1 s) ou [L2][R2] (vite)
+de = Bewegen: [LEFT][RIGHT] (1 Bild), [L1][R1] (1 Sekunde), [L2][R2] (schnell)
+ja = 移動：[LEFT][RIGHT]（1 コマ）、[L1][R1]（1 秒）、[L2][R2]（高速）
+it = Muovi: [LEFT][RIGHT] (1 fotogramma), [L1][R1] (1 secondo), [L2][R2] (veloce)
+vi = Di chuyển: [LEFT][RIGHT] (1 khung), [L1][R1] (1 giây), [L2][R2] (nhanh)
+ko = 이동: [LEFT][RIGHT](1프레임), [L1][R1](1초), [L2][R2](빠르게)
+ru = Ход: [LEFT][RIGHT] (1 кадр), [L1][R1] (1 с) или [L2][R2] (быстро)
 
 [album.cut_whole]
 note = The A key in Loop and Trim's first step: all of the clip plays over and over. Title Case in English.
 en = Loop Whole Clip
+zh-Hans = 循环整个片段
+es = Repetir todo el clip
+pt-BR = Repetir clipe inteiro
+fr = Répéter tout le clip
+de = Ganzen Clip wiederholen
+ja = クリップ全体をループ
+it = Ripeti tutta la clip
+vi = Lặp cả clip
+ko = 전체 클립 반복
+ru = Повторять весь клип
 
 [album.cut_play]
 note = The A key in Loop and Trim: the part that was chosen plays over and over. Title Case in English.
 en = Play Loop
+zh-Hans = 循环播放
+es = Reproducir bucle
+pt-BR = Tocar repetição
+fr = Lire la boucle
+de = Abschnitt wiederholen
+ja = ループ再生
+it = Ripeti sezione
+vi = Phát đoạn lặp
+ko = 구간 반복 재생
+ru = Повторять фрагмент
 
 [album.cut_save]
 note = The X key in Loop and Trim: the part that was chosen is saved as a clip of its own. Title Case in English.
 en = Save New Clip
+zh-Hans = 保存为新片段
+es = Guardar clip nuevo
+pt-BR = Salvar novo clipe
+fr = Créer un clip
+de = Als neuen Clip speichern
+ja = 新しいクリップに保存
+it = Salva nuova clip
+vi = Lưu clip mới
+ko = 새 클립 저장
+ru = Сохранить новый клип
 
 [album.cut_new_start]
 note = The Up key in Loop and Trim's last step: the part starts here in place of where it did. Title Case in English.
 en = Set New Start
+zh-Hans = 重设起点
+es = Fijar nuevo inicio
+pt-BR = Marcar novo início
+fr = Nouveau début
+de = Neuen Anfang setzen
+ja = 開始点を変更
+it = Imposta nuovo inizio
+vi = Đặt điểm đầu mới
+ko = 새 시작점 지정
+ru = Новое начало
 
 [album.cut_new_end]
 note = The Down key in Loop and Trim's last step: the part ends here in place of where it did. Title Case in English.
 en = Set New End
+zh-Hans = 重设终点
+es = Fijar nuevo fin
+pt-BR = Marcar novo fim
+fr = Nouvelle fin
+de = Neues Ende setzen
+ja = 終了点を変更
+it = Imposta nuova fine
+vi = Đặt điểm cuối mới
+ko = 새 끝점 지정
+ru = Новый конец
 
 [album.cut_stop]
 note = The B key while a part of a clip plays over and over. Title Case in English.
 en = Stop Loop
+zh-Hans = 停止循环
+es = Detener bucle
+pt-BR = Parar repetição
+fr = Arrêter la boucle
+de = Wiederholen stoppen
+ja = ループを停止
+it = Ferma ripetizione
+vi = Dừng lặp
+ko = 반복 중지
+ru = Остановить повтор
 
 [album.cut_looping]
 note = At the top of the screen while a part of a clip, or all of it, plays over and over. Title Case in English.
 en = Looping
+zh-Hans = 循环中
+es = En bucle
+pt-BR = Repetindo
+fr = En boucle
+de = Wird wiederholt
+ja = ループ中
+it = In ripetizione
+vi = Đang lặp
+ko = 반복 중
+ru = Повтор
 
 [album.save_options]
 note = A row of a clip's Details, which opens album.save_frame, album.export_clip and album.rename_clip. Title Case in English.
 en = Save Options
+zh-Hans = 保存选项
+es = Opciones para guardar
+pt-BR = Opções para salvar
+fr = Options d'enregistrement
+de = Speicheroptionen
+ja = 保存オプション
+it = Opzioni di salvataggio
+vi = Tùy chọn lưu
+ko = 저장 옵션
+ru = Параметры сохранения
 
 [album.save_frame]
 note = A row under album.save_options: the picture of the clip that is on the screen is saved as a screenshot. Title Case in English.
 en = Save Frame to Screenshots
+zh-Hans = 将画面保存到截图
+es = Guardar fotograma en Capturas
+pt-BR = Salvar quadro em Capturas
+fr = Enregistrer l'image dans les captures
+de = Bild in Screenshots speichern
+ja = コマをスクリーンショットに保存
+it = Salva fotogramma in Screenshot
+vi = Lưu khung vào Ảnh màn hình
+ko = 장면을 스크린샷으로 저장
+ru = Сохранить кадр в скриншоты
 
 [album.export_clip]
 note = A row under album.save_options: a video file is made of the clip. Title Case in English.
 en = Export Clip as Video
+zh-Hans = 将片段导出为视频
+es = Exportar clip como video
+pt-BR = Exportar clipe como vídeo
+fr = Exporter le clip en vidéo
+de = Clip als Video exportieren
+ja = クリップを動画に書き出す
+it = Esporta clip come video
+vi = Xuất clip thành video
+ko = 클립을 영상으로 내보내기
+ru = Экспортировать клип в видео
 
 [album.rename_clip]
 note = A row under album.save_options: the keyboard opens for the clip's name. Title Case in English.
 en = Rename Clip
+zh-Hans = 重命名片段
+es = Renombrar clip
+pt-BR = Renomear clipe
+fr = Renommer le clip
+de = Clip umbenennen
+ja = クリップの名前を変更
+it = Rinomina clip
+vi = Đổi tên clip
+ko = 클립 이름 바꾸기
+ru = Переименовать клип
 
 [album.play_picture]
 note = A row under album.play, in a screenshot's Details: the game starts at the moment of the screenshot. Title Case in English.
 en = Play from This Picture
+zh-Hans = 从这张图片开始玩
+es = Jugar desde esta imagen
+pt-BR = Jogar a partir desta imagem
+fr = Jouer à partir de cette image
+de = Ab diesem Bild spielen
+ja = この画像からプレイ
+it = Gioca da questa immagine
+vi = Chơi từ ảnh này
+ko = 이 사진부터 플레이
+ru = Играть с этого снимка
 
 [album.play_left]
 note = A row under album.play, in a screenshot's Details: the game starts where the player last left it. Title Case in English.
 en = Play from Where You Left Off
+zh-Hans = 从上次离开处继续玩
+es = Jugar desde donde lo dejaste
+pt-BR = Jogar de onde você parou
+fr = Jouer là où vous en étiez
+de = Dort weiterspielen, wo du warst
+ja = 前回の続きからプレイ
+it = Gioca da dove eri rimasto
+vi = Chơi tiếp từ chỗ đã dừng
+ko = 마지막 위치부터 플레이
+ru = Играть с места остановки
 
 [album.play_start]
 note = In place of album.play_left for a game that has no place it was left at: the game starts at its beginning. Title Case in English.
 en = Play from the Start
+zh-Hans = 从头开始玩
+es = Jugar desde el principio
+pt-BR = Jogar desde o início
+fr = Jouer depuis le début
+de = Von Anfang an spielen
+ja = 最初からプレイ
+it = Gioca dall'inizio
+vi = Chơi từ đầu
+ko = 처음부터 플레이
+ru = Играть сначала
 
 [album.picture_back]
 note = The menu while a game is played from a screenshot (album.play_picture): the game is left and the screenshot is shown again. Title Case in English.
 en = Back to Picture
+zh-Hans = 返回图片
+es = Volver a la imagen
+pt-BR = Voltar à imagem
+fr = Retour à l'image
+de = Zurück zum Bild
+ja = 画像に戻る
+it = Torna all'immagine
+vi = Quay lại ảnh
+ko = 사진으로 돌아가기
+ru = Вернуться к снимку
 
 [album.picture_version]
 note = A screenshot that its game cannot be played from: the emulator that made it is a different version than the one on the card.
 en = This picture needs a different version of the emulator than the one on this card, so the game cannot start from it.
+zh-Hans = 这张图片需要与这张卡上不同版本的模拟器，因此无法从这里开始游戏。
+es = Esta imagen necesita una versión del emulador distinta de la que hay en esta tarjeta, así que el juego no puede empezar desde ella.
+pt-BR = Esta imagem precisa de uma versão do emulador diferente da que está neste cartão, então o jogo não pode começar a partir dela.
+fr = Cette image a besoin d'une autre version de l'émulateur que celle de cette carte. Le jeu ne peut donc pas démarrer à partir d'elle.
+de = Dieses Bild braucht eine andere Version des Emulators als die auf dieser Karte. Das Spiel kann deshalb nicht von hier starten.
+ja = この画像には、このカードにあるものとは別のバージョンのエミュレーターが必要なため、ここからゲームを始められません。
+it = Questa immagine richiede una versione dell'emulatore diversa da quella su questa scheda, quindi il gioco non può partire da qui.
+vi = Ảnh này cần phiên bản giả lập khác với bản trên thẻ này nên không thể bắt đầu trò chơi từ ảnh.
+ko = 이 사진은 이 카드에 있는 것과 다른 버전의 에뮬레이터가 필요해서 여기부터 게임을 시작할 수 없어요.
+ru = Этому снимку нужна другая версия эмулятора, чем на этой карте, поэтому игру с него запустить нельзя.
 
 [album.picture_broken]
 note = A screenshot that its game cannot be played from: what its file has of the game is damaged or cut short.
 en = The game data in this picture is damaged, so the game cannot start from it.
+zh-Hans = 这张图片中的游戏数据已损坏，因此无法从这里开始游戏。
+es = Los datos del juego en esta imagen están dañados, así que el juego no puede empezar desde ella.
+pt-BR = Os dados do jogo nesta imagem estão danificados, então o jogo não pode começar a partir dela.
+fr = Les données de jeu de cette image sont endommagées. Le jeu ne peut donc pas démarrer à partir d'elle.
+de = Die Spieldaten in diesem Bild sind beschädigt, deshalb kann das Spiel nicht von hier starten.
+ja = この画像内のゲームデータが壊れているため、ここからゲームを始められません。
+it = I dati di gioco in questa immagine sono danneggiati, quindi il gioco non può partire da qui.
+vi = Dữ liệu trò chơi trong ảnh này bị hỏng nên không thể bắt đầu trò chơi từ ảnh.
+ko = 이 사진의 게임 데이터가 손상되어 여기부터 게임을 시작할 수 없어요.
+ru = Игровые данные в этом снимке повреждены, поэтому игру с него запустить нельзя.
 
 [album.played_no_save]
 note = Save in the menu of a game that is played from a clip or a screenshot, where the game itself now uses another emulator than the clip or the screenshot was made with. Under the heading Save.
 en = This game uses a different emulator now, which cannot open a save made here.
+zh-Hans = 这个游戏现在使用另一个模拟器，无法打开在这里保存的存档。
+es = Este juego ahora usa otro emulador, que no puede abrir una partida guardada aquí.
+pt-BR = Este jogo agora usa outro emulador, que não consegue abrir um save feito aqui.
+fr = Ce jeu utilise maintenant un autre émulateur, qui ne peut pas ouvrir une sauvegarde faite ici.
+de = Dieses Spiel nutzt jetzt einen anderen Emulator, der einen hier erstellten Spielstand nicht öffnen kann.
+ja = このゲームは今は別のエミュレーターを使っているため、ここでセーブしたデータを開けません。
+it = Questo gioco ora usa un altro emulatore, che non può aprire un salvataggio fatto qui.
+vi = Trò chơi này giờ dùng giả lập khác, không mở được bản lưu tạo tại đây.
+ko = 이제 이 게임은 다른 에뮬레이터를 사용해서, 여기서 만든 저장은 열 수 없어요.
+ru = Теперь эта игра использует другой эмулятор, который не сможет открыть сделанное здесь сохранение.
 
 [album.kept_heading]
 note = The heading of a question in Album, once after an update that replaced an emulator that some of the clips need. Title Case in English.
 en = Your Clips Still Play
+zh-Hans = 你的片段仍可播放
+es = Tus clips siguen funcionando
+pt-BR = Seus clipes ainda funcionam
+fr = Vos clips marchent toujours
+de = Deine Clips laufen weiter
+ja = クリップは引き続き再生できます
+it = Le tue clip funzionano ancora
+vi = Clip của bạn vẫn phát được
+ko = 클립은 계속 재생돼요
+ru = Ваши клипы работают
 
 [album.kept_ask]
 note = Under album.kept_heading. %d: how many clips.
 en.one = An update replaced the emulator that %d of your clips uses. ZyperOS kept the old emulator, so this clip still plays.
 en.other = An update replaced the emulator that %d of your clips use. ZyperOS kept the old emulator, so these clips still play.
+zh-Hans = 一次更新替换了你的 %d 个片段使用的模拟器。ZyperOS 保留了旧模拟器，所以这些片段仍可播放。
+es.one = Una actualización reemplazó el emulador que usa %d de tus clips. ZyperOS conservó el emulador anterior, así que este clip todavía se reproduce.
+es.other = Una actualización reemplazó el emulador que usan %d de tus clips. ZyperOS conservó el emulador anterior, así que estos clips todavía se reproducen.
+pt-BR.one = Uma atualização substituiu o emulador que %d dos seus clipes usa. O ZyperOS manteve o emulador antigo, então este clipe ainda funciona.
+pt-BR.other = Uma atualização substituiu o emulador que %d dos seus clipes usam. O ZyperOS manteve o emulador antigo, então estes clipes ainda funcionam.
+fr.one = Une mise à jour a remplacé l'émulateur utilisé par %d de vos clips. ZyperOS a gardé l'ancien émulateur, ce clip peut donc toujours être lu.
+fr.other = Une mise à jour a remplacé l'émulateur utilisé par %d de vos clips. ZyperOS a gardé l'ancien émulateur, ces clips peuvent donc toujours être lus.
+de.one = Ein Update hat den Emulator ersetzt, den %d deiner Clips nutzt. ZyperOS hat den alten Emulator behalten, also lässt sich dieser Clip weiter abspielen.
+de.other = Ein Update hat den Emulator ersetzt, den %d deiner Clips nutzen. ZyperOS hat den alten Emulator behalten, also lassen sich diese Clips weiter abspielen.
+ja = アップデートで、%d 件のクリップが使うエミュレーターが置き換わりました。ZyperOS は古いエミュレーターを残したので、これらのクリップは引き続き再生できます。
+it.one = Un aggiornamento ha sostituito l'emulatore usato da %d delle tue clip. ZyperOS ha conservato il vecchio emulatore, quindi questa clip funziona ancora.
+it.other = Un aggiornamento ha sostituito l'emulatore usato da %d delle tue clip. ZyperOS ha conservato il vecchio emulatore, quindi queste clip funzionano ancora.
+vi = Bản cập nhật đã thay giả lập mà %d clip của bạn dùng. ZyperOS đã giữ lại giả lập cũ nên các clip này vẫn phát được.
+ko = 업데이트로 클립 %d개가 사용하는 에뮬레이터가 바뀌었어요. ZyperOS가 이전 에뮬레이터를 남겨 두어 계속 재생할 수 있어요.
+ru.one = Обновление заменило эмулятор. Клипов, которые его используют: %d. ZyperOS сохранила старый эмулятор, поэтому этот клип по-прежнему воспроизводится.
+ru.other = Обновление заменило эмулятор. Клипов, которые его используют: %d. ZyperOS сохранила старый эмулятор, поэтому эти клипы по-прежнему воспроизводятся.
 
 [album.kept_body]
 note = Under album.kept_ask, where the handheld can make videos. Save Videos (album.kept_save) and Not Now (immich.not_now) are the answers.
 en = You can also save a video of each clip.
+zh-Hans = 你还可以为每个片段保存一个视频。
+es = También puedes guardar un video de cada clip.
+pt-BR = Você também pode salvar um vídeo de cada clipe.
+fr = Vous pouvez aussi enregistrer une vidéo de chaque clip.
+de = Du kannst auch von jedem Clip ein Video speichern.
+ja = 各クリップを動画として保存することもできます。
+it = Puoi anche salvare un video di ogni clip.
+vi = Bạn cũng có thể lưu video của từng clip.
+ko = 클립마다 영상을 저장해 둘 수도 있어요.
+ru = Можно также сохранить видео каждого клипа.
 
 [album.kept_save]
 note = The answer to album.kept_body that saves a video of each of those clips. Title Case in English. tight
 en = Save Videos
+zh-Hans = 保存视频
+es = Guardar videos
+pt-BR = Salvar vídeos
+fr = Créer les vidéos
+de = Videos sichern
+ja = 動画を保存
+it = Salva video
+vi = Lưu video
+ko = 영상 저장
+ru = Сохранить видео
 
 [album.kept_made]
 note = The pop-up after album.kept_save. %d: how many videos were saved. tight: one line of a pop-up.
 en.one = %d video saved
 en.other = %d videos saved
+zh-Hans = 已保存 %d 个视频
+es.one = %d video guardado
+es.other = %d videos guardados
+pt-BR.one = %d vídeo salvo
+pt-BR.other = %d vídeos salvos
+fr.one = %d vidéo enregistrée
+fr.other = %d vidéos enregistrées
+de.one = %d Video gespeichert
+de.other = %d Videos gespeichert
+ja = 動画を %d 件保存しました
+it.one = %d video salvato
+it.other = %d video salvati
+vi = Đã lưu %d video
+ko = 영상 %d개 저장됨
+ru.one = Сохранено видео: %d
+ru.other = Сохранено видео: %d
 
 [album.to_phone]
 note = A row of Details: shows a code that a phone opens the picture or the video with. Title Case in English.
 en = Send to Phone
+zh-Hans = 发送到手机
+es = Enviar al celular
+pt-BR = Enviar para o celular
+fr = Envoyer au téléphone
+de = Ans Handy senden
+ja = スマホに送る
+it = Invia al telefono
+vi = Gửi sang điện thoại
+ko = 휴대폰으로 보내기
+ru = Отправить на телефон
 
 [album.settings]
 note = A row of Album's menu, and the heading of what it opens: speed.vhs, album.shortcuts and Immich. Title Case in English.
 en = Album Settings
+zh-Hans = 相册设置
+es = Ajustes de Álbum
+pt-BR = Ajustes do Álbum
+fr = Réglages d'Album
+de = Album-Einstellungen
+ja = アルバムの設定
+it = Impostazioni di Album
+vi = Cài đặt Album
+ko = 앨범 설정
+ru = Настройки альбома
 
 [album.vhs_clips]
 note = A value of speed.vhs in Album: only clips look like a video tape. The others are Off and album.vhs_all. Title Case in English.
 en = Clips Only
+zh-Hans = 仅片段
+es = Solo clips
+pt-BR = Só clipes
+fr = Clips seulement
+de = Nur Clips
+ja = クリップのみ
+it = Solo clip
+vi = Chỉ clip
+ko = 클립만
+ru = Только клипы
 
 [album.vhs_all]
 note = A value of speed.vhs in Album: the lists, the pictures and the slideshow look like a video tape too. Title Case in English.
 en = All Album
+zh-Hans = 整个相册
+es = Todo Álbum
+pt-BR = Álbum inteiro
+fr = Tout l'album
+de = Ganzes Album
+ja = アルバム全体
+it = Tutto Album
+vi = Toàn bộ Album
+ko = 앨범 전체
+ru = Весь альбом
 
 [album.phone_waits]
 note = Under the heading Send to Phone, while no phone has opened the link yet. Three dots move after it.
 en = Waiting for your phone
+zh-Hans = 正在等待你的手机
+es = Esperando tu celular
+pt-BR = Esperando seu celular
+fr = En attente de votre téléphone
+de = Warten auf dein Handy
+ja = スマホの接続を待っています
+it = In attesa del telefono
+vi = Đang chờ điện thoại của bạn
+ko = 휴대폰을 기다리는 중
+ru = Ожидание телефона
 
 [album.phone_sending]
 note = Under the heading Send to Phone, while the picture or the video goes to the phone. Three dots move after it.
 en = Sending to your phone
+zh-Hans = 正在发送到你的手机
+es = Enviando a tu celular
+pt-BR = Enviando para seu celular
+fr = Envoi vers votre téléphone
+de = Wird an dein Handy gesendet
+ja = スマホに送信中
+it = Invio al telefono
+vi = Đang gửi sang điện thoại
+ko = 휴대폰으로 보내는 중
+ru = Отправка на телефон
 
 [album.phone_sent]
 note = Under the heading Send to Phone, once the phone's browser has the picture or the end of the video.
 en = Opened on your phone
+zh-Hans = 已在手机上打开
+es = Abierto en tu celular
+pt-BR = Aberto no seu celular
+fr = Ouvert sur votre téléphone
+de = Auf deinem Handy geöffnet
+ja = スマホで開きました
+it = Aperto sul telefono
+vi = Đã mở trên điện thoại
+ko = 휴대폰에서 열렸어요
+ru = Открыто на телефоне
 
 [album.phone_scan]
 note = The first step beside a QR code. Two or three lines.
 en = Connect your phone to the same Wi-Fi as this handheld, then scan the code.
+zh-Hans = 将手机连接到与这台掌机相同的 Wi-Fi，然后扫描二维码。
+es = Conecta tu celular a la misma red Wi-Fi que esta consola y escanea el código.
+pt-BR = Conecte o celular à mesma rede Wi-Fi deste portátil e leia o código.
+fr = Connectez votre téléphone au même Wi-Fi que cette console, puis scannez le code.
+de = Verbinde dein Handy mit demselben Wi-Fi wie den Handheld und scanne dann den Code.
+ja = スマホを本体と同じ Wi-Fi に接続して、コードを読み取ってください。
+it = Collega il telefono allo stesso Wi-Fi della console, poi scansiona il codice.
+vi = Kết nối điện thoại vào cùng Wi-Fi với máy này, rồi quét mã.
+ko = 휴대폰을 이 기기와 같은 Wi-Fi에 연결한 다음 코드를 스캔하세요.
+ru = Подключите телефон к той же сети Wi-Fi, что и консоль, и отсканируйте код.
 
 [album.phone_open]
 note = The second step beside a QR code.
 en = Open the link that your phone shows.
+zh-Hans = 打开手机上显示的链接。
+es = Abre el enlace que muestra tu celular.
+pt-BR = Abra o link que o celular mostrar.
+fr = Ouvrez le lien affiché par votre téléphone.
+de = Öffne den Link, den dein Handy anzeigt.
+ja = スマホに表示されるリンクを開いてください。
+it = Apri il link che il telefono mostra.
+vi = Mở liên kết hiện trên điện thoại.
+ko = 휴대폰에 표시되는 링크를 여세요.
+ru = Откройте ссылку, которую покажет телефон.
 
 [album.phone_keep_picture]
 note = The third step, for a picture.
 en = Touch and hold the picture, then save the picture on your phone.
+zh-Hans = 长按图片，然后将图片保存到手机。
+es = Mantén presionada la imagen y guárdala en tu celular.
+pt-BR = Toque e segure a imagem e salve-a no celular.
+fr = Touchez l'image sans relâcher, puis enregistrez-la sur votre téléphone.
+de = Halte das Bild gedrückt und speichere es dann auf deinem Handy.
+ja = 画像を長押しして、スマホに保存してください。
+it = Tieni premuta l'immagine, poi salvala sul telefono.
+vi = Chạm và giữ ảnh, rồi lưu ảnh vào điện thoại.
+ko = 사진을 길게 누른 다음 휴대폰에 저장하세요.
+ru = Нажмите на картинку и удерживайте, затем сохраните её на телефоне.
 
 [album.phone_keep_video]
 note = The third step, for a video.
 en = Use the browser's share or download button to save the video on your phone.
+zh-Hans = 用手机的分享或下载按钮将视频保存到手机。
+es = Usa el botón de compartir o descargar del navegador para guardar el video en tu celular.
+pt-BR = Use o botão de compartilhar ou baixar do navegador para salvar o vídeo no celular.
+fr = Utilisez le bouton de partage ou de téléchargement du navigateur pour enregistrer la vidéo sur votre téléphone.
+de = Speichere das Video mit der Teilen- oder Download-Taste des Browsers auf deinem Handy.
+ja = ブラウザの共有ボタンかダウンロードボタンで、動画をスマホに保存してください。
+it = Usa il pulsante Condividi o Scarica del browser per salvare il video sul telefono.
+vi = Dùng nút chia sẻ hoặc tải về của trình duyệt để lưu video vào điện thoại.
+ko = 브라우저의 공유 또는 다운로드 버튼으로 영상을 휴대폰에 저장하세요.
+ru = Сохраните видео на телефоне кнопкой «Поделиться» или «Скачать» в браузере.
 
 [album.phone_while]
 note = Under the steps beside a QR code: the link stops when this page closes.
 en = The link works only while this page is open.
+zh-Hans = 链接仅在此页面打开时有效。
+es = El enlace solo funciona mientras esta página está abierta.
+pt-BR = O link só funciona enquanto esta página está aberta.
+fr = Le lien ne marche que tant que cette page est ouverte.
+de = Der Link funktioniert nur, solange diese Seite offen ist.
+ja = リンクはこのページを開いている間だけ使えます。
+it = Il link funziona solo finché questa pagina è aperta.
+vi = Liên kết chỉ dùng được khi trang này đang mở.
+ko = 링크는 이 화면이 열려 있는 동안에만 작동해요.
+ru = Ссылка работает, только пока открыта эта страница.
 
 [album.phone_no_wifi]
 note = Under the heading Send to Phone, in the color of a warning, with the handheld on no Wi-Fi.
 en = The handheld is not connected to Wi-Fi
+zh-Hans = 掌机未连接 Wi-Fi
+es = La consola no está conectada a Wi-Fi
+pt-BR = O portátil não está conectado ao Wi-Fi
+fr = La console n'est pas connectée au Wi-Fi
+de = Der Handheld ist nicht mit Wi-Fi verbunden
+ja = 本体が Wi-Fi に接続されていません
+it = La console non è collegata al Wi-Fi
+vi = Máy chưa kết nối Wi-Fi
+ko = 기기가 Wi-Fi에 연결되어 있지 않아요
+ru = Консоль не подключена к Wi-Fi
 
 [album.phone_no_wifi_do]
 note = What to do then, in place of the steps. A opens Wi-Fi.
 en = Connect the handheld to the same Wi-Fi as your phone. The code then shows here.
+zh-Hans = 将掌机连接到与手机相同的 Wi-Fi，二维码就会显示在这里。
+es = Conecta la consola a la misma red Wi-Fi que tu celular. El código aparecerá aquí.
+pt-BR = Conecte o portátil à mesma rede Wi-Fi do celular. O código vai aparecer aqui.
+fr = Connectez la console au même Wi-Fi que votre téléphone. Le code s'affichera alors ici.
+de = Verbinde den Handheld mit demselben Wi-Fi wie dein Handy. Dann erscheint der Code hier.
+ja = 本体をスマホと同じ Wi-Fi に接続してください。ここにコードが表示されます。
+it = Collega la console allo stesso Wi-Fi del telefono. Il codice comparirà qui.
+vi = Kết nối máy vào cùng Wi-Fi với điện thoại. Mã sẽ hiện ở đây.
+ko = 기기를 휴대폰과 같은 Wi-Fi에 연결하세요. 그러면 여기에 코드가 표시돼요.
+ru = Подключите консоль к той же сети Wi-Fi, что и телефон. Тогда здесь появится код.
 
 [album.phone_failed]
 note = The handheld could not make the link for a picture or a video. One or two sentences.
 en = Could not open the link for the phone. Restart the handheld and try again.
+zh-Hans = 无法打开供手机访问的链接。请重启掌机后重试。
+es = No se pudo abrir el enlace para el celular. Reinicia la consola e inténtalo de nuevo.
+pt-BR = Não foi possível abrir o link para o celular. Reinicie o portátil e tente de novo.
+fr = Impossible d'ouvrir le lien pour le téléphone. Redémarrez la console et réessayez.
+de = Der Link für das Handy konnte nicht geöffnet werden. Starte den Handheld neu und versuch es noch einmal.
+ja = スマホ用のリンクを開けませんでした。本体を再起動して、もう一度お試しください。
+it = Impossibile aprire il link per il telefono. Riavvia la console e riprova.
+vi = Không mở được liên kết cho điện thoại. Hãy khởi động lại máy rồi thử lại.
+ko = 휴대폰용 링크를 열지 못했어요. 기기를 다시 시작한 뒤 다시 해 보세요.
+ru = Не удалось открыть ссылку для телефона. Перезагрузите консоль и попробуйте снова.

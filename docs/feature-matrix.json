@@ -471,6 +471,24 @@
    "how": []
   },
   {
+   "id": "album-play-from-this-picture",
+   "group": "Display",
+   "name": "Album: Play from This Picture",
+   "rule": "Yes on every handheld: shared code, with nothing of the hardware in it. A screenshot of a game keeps the game's state, and the game starts from it: with an emulator that saves states of 3 MB at most",
+   "since": "1.1.4",
+   "cells": [{"on": ["pixel2","brick","smartpro","r36s","rg35xxsp","g350","smartpros","r36splus","r36h","rgb20s","brickpro","r36hpromax","r36ultrax","r36ultra","r36pro","rx6h","k36","r36xx"],"state": "untried","why": "it is the same on every handheld, and nobody has started a game from a screenshot on it yet"}],
+   "how": []
+  },
+  {
+   "id": "album-an-old-emulator-kept-for-clips",
+   "group": "Display",
+   "name": "Album: an old emulator kept for clips",
+   "rule": "Yes on every handheld: shared code, with nothing of the hardware in it. System Update leaves the version of before on the card, and an emulator that a clip needs is taken from there (`diatom/src/keepcores.h`)",
+   "since": "1.1.4",
+   "cells": [{"on": ["pixel2","brick","smartpro","r36s","rg35xxsp","g350","smartpros","r36splus","r36h","rgb20s","brickpro","r36hpromax","r36ultrax","r36ultra","r36pro","rx6h","k36","r36xx"],"state": "untried","why": "it is the same on every handheld, and nobody has updated one with clips on its card yet"}],
+   "how": []
+  },
+  {
    "id": "recording-the-whole-screen",
    "group": "Display",
    "name": "Recording the whole screen",
@@ -530,6 +548,15 @@
    "rule": "Yes on every handheld: the launcher's own. Both apps open it: rewind and fast forward on L2 and R2, and for recordings and clips one picture at a time and slow motion, a loop and the VHS Effect",
    "since": "1.1.3",
    "cells": [{"on": ["pixel2","brick","smartpro","r36s","rg35xxsp","g350","smartpros","r36splus","r36h","rgb20s","brickpro","r36hpromax","r36ultrax","r36ultra","r36pro","rx6h","k36","r36xx"],"state": "untried","why": "it is the same on every handheld, and nobody has tried the shared player on it yet","links": ["board/637","pull/1690"]}],
+   "how": []
+  },
+  {
+   "id": "album-send-to-phone",
+   "group": "Connections",
+   "name": "Album: Send to Phone",
+   "rule": "Yes where it has Wi-Fi, built in or by an adapter (the profile's `wifi`): a code opens one picture or recording on a phone in the same network",
+   "since": "1.1.4",
+   "cells": [{"on": ["pixel2","brick","smartpro","r36s","rg35xxsp","g350","smartpros","r36splus","r36h","rgb20s","brickpro","r36hpromax","r36ultrax","r36ultra","r36pro","rx6h","k36","r36xx"],"state": "untried","why": "it is built in, and nobody has sent a picture from it yet"}],
    "how": []
   },
   {

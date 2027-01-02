@@ -1946,6 +1946,16 @@ ROWS = [
         "Sort By on Y, and music in the slideshow beside MP4's queue",
         everywhere, [],
         add="nothing", check="`make check-album-walk`, `make check-mp4aside`", since="1.1.3"),
+    row("Display", "Album: Play from This Picture",
+        "Yes on every handheld: shared code, with nothing of the hardware in it. A screenshot of a game keeps the "
+        "game's state, and the game starts from it: with an emulator that saves states of 3 MB at most",
+        everywhere, [],
+        add="nothing", check="`make check-picture-walk`", since="1.1.4"),
+    row("Display", "Album: an old emulator kept for clips",
+        "Yes on every handheld: shared code, with nothing of the hardware in it. System Update leaves the version of "
+        "before on the card, and an emulator that a clip needs is taken from there (`diatom/src/keepcores.h`)",
+        everywhere, [],
+        add="nothing", check="`make check-clipkeep`", since="1.1.4"),
     row("Display", "Recording the whole screen",
         "Yes where its image's build carries `DEV_HELPER_ZYCAP`: the home, the menus, heavier games and ports; and "
         "`rec_measured` says that a game was measured on that handheld to keep its speed under it",
@@ -1983,6 +1993,11 @@ ROWS = [
         "recordings and clips one picture at a time and slow motion, a loop and the VHS Effect",
         everywhere, add="nothing: it comes with the launcher", check="`make check-video-opens`, `make check-video-pages`",
         since="1.1.3"),
+    row("Connections", "Album: Send to Phone",
+        "Yes where it has Wi-Fi, built in or by an adapter (the profile's `wifi`): a code opens one picture or "
+        "recording on a phone in the same network",
+        by_wifi, ["wifi"],
+        add="nothing of its own, where it has Wi-Fi", check="`make check-phone-walk`", since="1.1.4"),
     row("Sound", "Immich videos in the video player",
         "Yes where it has Wi-Fi, built in or by an adapter (the profile's `wifi`): Album opens a video of your Immich "
         "server in the same player",
@@ -3061,6 +3076,9 @@ SITE = {
     "Album on Wi-Fi File Transfer's page": None,
     "Album": None,
     "Album: Select Several, Sort By and slideshow music": None,
+    "Album: Play from This Picture": None,
+    "Album: an old emulator kept for clips": None,
+    "Album: Send to Phone": None,
     "Recording the whole screen": None,
     "Clock screensaver": None,
     "A screenshot as a game's cover": None,
