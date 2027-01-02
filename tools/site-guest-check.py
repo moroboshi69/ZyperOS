@@ -542,6 +542,7 @@ def private(site, secrets):
     """What the site heard: its own files' names, and nothing of a code"""
     files = {p.relative_to(site.folder).as_posix() for p in site.folder.rglob('*') if p.is_file()}
     for request in site.seen:
+        request = request.replace(f'127.0.0.1:{site.port}', 'here')     # its own number can be any other's
         path = request.split(' ')[1].lstrip('/')
         assert (path or 'play/') == 'play/' or path in files or path == 'favicon.ico', path
         assert not any(s in request for s in secrets), 'the site heard a code'
@@ -569,7 +570,8 @@ if __name__ == '__main__':
 
     def noted(self, *args, **more):
         make(self, *args, **more)
-        secrets.extend([self.key, self.mark, self.code(), str(self.udp), self.title])
+        # With no usrsctp there is no such port, and the 9 in its place is in many a request
+        secrets.extend([self.key, self.mark, self.code(), self.title, *[str(self.udp)] * self.direct])
     Broker.__init__ = noted
     app = play.Browser(play.rs.CHROME, temp / 'profile')
     try:
