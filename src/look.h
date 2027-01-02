@@ -84,6 +84,15 @@ unsigned look_gen(void);
 bool look_square(void);
 bool look_zyper_off(void);
 
+/* A video tape's pages, over any look: Album's with VHS Effect on (DESIGN.md
+ * 11.68, src/tapeglass.h). Until it is off theme() is a recorder's blue
+ * screen, corners are square and no pill is round. What the player chose is
+ * as it was, and theme_at() still answers for it, as what is drawn for
+ * another page or kept in a file is drawn from that. */
+void look_tape(bool on);
+bool look_tape_on(void);
+const ds_theme *look_tape_theme(void);
+
 /* Highlight, as the drawing asks (LOOK_FOCUS_*) */
 int look_focus(void);
 

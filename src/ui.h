@@ -134,6 +134,9 @@ TTF_Font *ui_font(ui_font_role role);
  * kept until ui_quit, as the button letters' faces are; NULL if it would
  * not open. */
 TTF_Font *ui_face_at(int pt, bool semibold);
+/* A video tape's pages on or off (look_tape, src/tapeglass.h), and what is kept
+ * of words drawn the other way gone. Between two frames. */
+void ui_tape(bool on);
 /* The faces ui_font answers with from now: `l`'s (src/i18n.h). Called with
  * i18n_set. The Chinese set opens the first time and is kept. */
 void ui_fonts_for(lang l);

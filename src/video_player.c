@@ -494,7 +494,10 @@ vplay_side_end vplay_side_open(app *a, const vplay_side *s)
 	g_side.cut = (clip_cut){ 0 };
 	g_side.cut_was = false;
 	g_side.cut_at = 0;
+	/* The player has its own tape (vidtape.h); its Help and its keyboard are pages */
+	album_vhs_at(ALBUM_VHS_PLAYS);
 	if (side_play(0)) how = mp4_now_screen(a);
+	album_vhs_at(ALBUM_VHS_PAGE);
 	farplay_end();
 	g_side.s = NULL;
 	mp4c_aside_end();
@@ -1021,7 +1024,9 @@ static void side_rename(void (*under)(app *a, void *ctx))
 	if (played) mp4c_toggle();
 	g_base_page = under;
 	g_base_ctx = NULL;
+	album_vhs_at(ALBUM_VHS_OVER);
 	g_side.s->rename(g_side.s->ctx);
+	album_vhs_at(ALBUM_VHS_PLAYS);
 	g_base_page = was_page;
 	g_base_ctx = was_ctx;
 	if (played && !mp4c_to_play()) mp4c_toggle();
@@ -1052,7 +1057,9 @@ static bool side_help(bottom_run *b, app *a, int *out)
 
 	if (!g_side.s || !help_has(HELP_CLIPS, word)) return false;
 	uisound_play(DS_SOUND_ACCEPT);
+	album_vhs_at(ALBUM_VHS_OVER);
 	*out = help_run(a, HELP_CLIPS, word, b->under, b->under_ctx);
+	album_vhs_at(ALBUM_VHS_PLAYS);
 	return true;
 }
 
@@ -1077,7 +1084,9 @@ int vplay_side_help(app *a, void (*under)(app *a, void *ctx))
 	int how;
 
 	hold();
+	album_vhs_at(ALBUM_VHS_OVER);
 	how = help_run(a, HELP_CLIPS, NULL, under, NULL);
+	album_vhs_at(ALBUM_VHS_PLAYS);
 	if (played && how != BOTTOM_GONE) go_on();
 	return how;
 }

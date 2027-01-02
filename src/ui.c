@@ -506,6 +506,7 @@ static void digits_free(void);
 static void kin_free(void);
 static void button_fonts_free(void);
 static void bakes_free(void);
+static void tape_faces_free(void);
 static void hands_free(void);
 
 void ui_pictures_free(bool again)
@@ -551,10 +552,24 @@ void ui_quit(void)
 	fonts = font_sets[SET_LATIN];
 	if (f_mark) { ui_face_close(f_mark); f_mark = NULL; }
 	kin_free();
+	tape_faces_free();
 	hands_free();
 	if (face_lock) SDL_LockMutex(face_lock);
 	TTF_Quit();
 	if (face_lock) SDL_UnlockMutex(face_lock);
+}
+
+void ui_tape(bool on)
+{
+	if (on == look_tape_on()) return;
+	look_tape(on);
+	/* What is kept of a line is kept by the face it was asked in, which is
+	 * drawn in another from here */
+	memo_clear();
+	digits_free();
+	bakes_free();
+	for (int i = 0; i < TEXT_CACHE; i++)
+		if (cache[i].tex) { SDL_DestroyTexture(cache[i].tex); cache[i].tex = NULL; }
 }
 
 TTF_Font *ui_font(ui_font_role role)
@@ -1039,6 +1054,45 @@ static TTF_Font *letters_face(TTF_Font *f, const char *s)
 	return g && has_letters(g, s) ? g : f;
 }
 
+/* A recorder's letters at f's size, where a tape's pages are on (look_tape)
+ * and they have all of s; NULL for f's own. Its line is Lexend's (tools/
+ * tape-font.py), so the words stand where they did. */
+#define TAPE_N 24
+#define TAPE_KEY 20
+static struct { int pt; TTF_Font *f; } tapes[TAPE_N];
+
+static TTF_Font *tape_face(TTF_Font *f, const char *s)
+{
+	const char *slash = strrchr(font_path_kept, '/');
+	char path[512];
+	bool title;
+	int i, pt;
+
+	if (!look_tape_on() || !face_rec_of(f, &pt, &title)) return NULL;
+	/* A key's letter, the smallest there is, where its dots would not show */
+	if (title && pt < TAPE_KEY) pt = TAPE_KEY;
+	for (i = 0; i < TAPE_N && tapes[i].pt && tapes[i].pt != pt; i++) {}
+	if (i == TAPE_N) return NULL;
+	if (!tapes[i].pt) {
+		tapes[i].pt = pt;
+		snprintf(path, sizeof path, "%.*s%s", slash ? (int)(slash - font_path_kept) + 1 : 0, font_path_kept, DS_FONT_TAPE);
+		if (!(tapes[i].f = ui_face_open(path, pt))) fprintf(stderr, "font: %s: %s\n", path, TTF_GetError());
+	}
+	if (!(f = tapes[i].f) || !has_letters(f, s)) return NULL;
+	for (; *s; s++)
+		if ((unsigned char)*s > 32 && (unsigned char)*s < 127 && !TTF_GlyphIsProvided32(f, (unsigned char)*s)) return NULL;
+	return f;
+}
+
+static void tape_faces_free(void)
+{
+	for (int i = 0; i < TAPE_N; i++) {
+		if (tapes[i].f) ui_face_close(tapes[i].f);
+		tapes[i].f = NULL;
+		tapes[i].pt = 0;
+	}
+}
+
 /* The face s is drawn in when f is asked for: f, or where s has Chinese or
  * Japanese characters f has not, the first face of f's role that has them
  * all, the set that is on first, then Japanese's where s has kana and
@@ -1055,7 +1109,11 @@ static TTF_Font *face_for(TTF_Font *f, const char *s)
 	int role = -1, order[SETS], pt = 0;
 	bool title = false;
 
-	if (!needs_other(s)) return letters_face(f, s);
+	if (!needs_other(s)) {
+		TTF_Font *tape = tape_face(f, s);
+
+		return tape ? tape : letters_face(f, s);
+	}
 	if (covers(f, s)) return f;
 	for (int k = 0; k < SETS && role < 0; k++)
 		for (int i = 0; i < UI_F_COUNT; i++)
@@ -3071,7 +3129,7 @@ void ui_round_rect(SDL_Renderer *r, const SDL_Rect *q, int radius, SDL_Color col
 	/* Corners: Square (DESIGN.md 3.5): every corner under a pill's goes
 	 * square - a panel, the focus fill, a key, a chip - and a pill, whose
 	 * radius is half its height, stays a pill, as a circle stays a circle */
-	if (look_square() && radius * 2 < (q->w < q->h ? q->w : q->h)) radius = 0;
+	if (look_tape_on() || (look_square() && radius * 2 < (q->w < q->h ? q->w : q->h))) radius = 0;
 
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
 	SDL_SetRenderDrawColor(r, col.r, col.g, col.b, col.a);

@@ -29,6 +29,7 @@
 #include "portmenu.h"   /* plat_load_screen: the still's form */
 #include "platform.h"
 #include "screenfx_draw.h"
+#include "tapeglass.h"
 #include "sdlq.h"
 #include "inengine.h"   /* ie_code: the power key by the profile's table */
 #include "thermal.h"
@@ -303,11 +304,12 @@ static SDL_Texture *window_target(void)
 	return screen_tex;
 }
 
-/* Where ZyperOS's frame goes: bend_tex while the curve is on, else the
+/* Where ZyperOS's frame goes: bend_tex while the curve or a tape's page
+ * (src/tapeglass.h), which is drawn from it too, is on, else the
  * window (also when bend_tex cannot be made: the bend reads back then) */
 static SDL_Texture *screen_target(void)
 {
-	if (!bending()) return window_target();
+	if (!bending() && !tapeglass_on()) return window_target();
 	if (!bend_tex) {
 		bend_tex = SDL_CreateTexture(ren, PLAT_TARGET_FORMAT, SDL_TEXTUREACCESS_TARGET,
 		                             ZYPEROS_SCREEN_W, ZYPEROS_SCREEN_H);
@@ -354,7 +356,7 @@ void plat_screen_finish(void)
 	sfx_draw_mask(ren, ZYPEROS_SCREEN_W, ZYPEROS_SCREEN_H, &all, 0.0);
 }
 
-bool plat_screen_shader_in_frame(void) { return sfx_on(); }
+bool plat_screen_shader_in_frame(void) { return sfx_on() || tapeglass_on(); }
 
 /* The canvas onto a panel of another size: the video under it if there is
  * one (at the panel's own resolution, its rectangle scaled as the canvas
@@ -453,8 +455,8 @@ void plat_present(void)
 	}
 	plat_frame_shown();
 	fx_done = false;
-	/* The next frame into bend_tex while the curve is on */
-	if (bending()) SDL_SetRenderTarget(ren, screen_target());
+	/* The next frame into bend_tex while the curve is on, or a tape's page */
+	if (bending() || tapeglass_on()) SDL_SetRenderTarget(ren, screen_target());
 }
 /* The window, or screen_tex on a panel of another size, or bend_tex */
 void plat_draw_to_screen(void) { SDL_SetRenderTarget(ren, screen_target()); }
@@ -715,6 +717,7 @@ void plat_video_quit(void)
 #endif
 	plat_osd_forget();
 	sfx_forget();
+	tapeglass_forget();
 	if (bend_tex) { SDL_DestroyTexture(bend_tex); bend_tex = NULL; }
 if (screen_tex) { SDL_DestroyTexture(screen_tex); screen_tex = NULL; }
 	under.on = false;

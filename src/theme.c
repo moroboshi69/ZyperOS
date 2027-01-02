@@ -263,12 +263,13 @@ bool theme_tick(void)
 
 const ds_theme *theme(void)
 {
-	return theme_at(idx);
+	return look_tape_on() ? look_tape_theme() : theme_at(idx);
 }
 
+/* A tape's pages are dark ones */
 int theme_index(void)
 {
-	return idx;
+	return look_tape_on() ? DS_DARK : idx;
 }
 
 appearance theme_appearance(void)

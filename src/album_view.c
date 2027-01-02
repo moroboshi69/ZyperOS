@@ -977,6 +977,7 @@ void album_view_shot(album_state *st, const char *name)
 		clip_video_shot(st, v.i, name + 13);
 		return;
 	}
+	if (!strncmp(name, "viewer-clip-menu", 16)) album_vhs_at(ALBUM_VHS_OVER);
 	view_draw(&v);
 	/* Its menu, over the frame it is paused at: its own picture stands in */
 	if (!strncmp(name, "viewer-clip-menu", 16) || !strcmp(name, "viewer-clip-played"))

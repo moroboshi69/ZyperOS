@@ -49,6 +49,7 @@
 #include "stats.h"
 #include "texload.h"
 #include "clip_screen.h"
+#include "tapeglass.h"
 #include "vidstill_img.h"
 #include "theme.h"
 #include "ui.h"
@@ -2891,6 +2892,7 @@ void album_screen(app *a)
 
 	if (!st) return;
 	album_open(st, a, false);
+	album_vhs_page(true);
 	/* Album opened: what waits for Immich goes (nothing with none), and what
 	 * went is held against the server, since the page says it is there. Its
 	 * private network is wanted now, and not once the start is over. */
@@ -2944,6 +2946,7 @@ void album_screen(app *a)
 		if (st->rd) album_read_drop(st->rd);
 		st->rd = NULL;
 		g_page = NULL;
+		album_vhs_page(false);
 		album_close(st);
 		free(st);
 		/* The shelves' cards were made from the covers there were */
@@ -2981,6 +2984,8 @@ void album_shot(app *a)
 	if (!made) {
 		made = true;
 		album_open(&st, a, true);
+		tapeglass_still(true);
+		album_vhs_page(true);
 		/* What the page read, for the checks that run a shot of it */
 		fprintf(stderr, "album: %d pictures, first [%s] second [%s]\n", st.n, st.n > 0 ? st.it[0].path : "",
 		        st.n > 1 ? st.it[1].path : "");

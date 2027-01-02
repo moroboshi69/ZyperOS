@@ -75,6 +75,7 @@
 #include "reccard.h"
 #include "record.h"
 #include "report_screen.h"
+#include "tapeglass.h"
 #include "testbuild_screen.h"
 #include "boardtest_screen.h"
 #include "link_screen.h"
@@ -4375,7 +4376,8 @@ void take_shot(app *a)
 	}
 	if (out) {
 		/* Read BEFORE presenting: the backbuffer is invalid afterwards.
-		 * The screens' shader first, which the present would add. */
+		 * A tape's page and the screens' shader first, which the present would add. */
+		tapeglass_draw(a->r);
 		plat_screen_finish();
 		SDL_RenderReadPixels(a->r, NULL, SDL_PIXELFORMAT_RGBA32,
 		                     out->pixels, out->pitch);

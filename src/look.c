@@ -170,6 +170,7 @@ static look     g_look = LOOK_DEFAULT;
 static ds_theme g_live[DS_THEMES];
 static bool     g_on;
 static unsigned g_gen;
+static bool     g_tape;
 
 static int clamp_ix(int i, int n)
 {
@@ -224,7 +225,42 @@ const look *look_now(void)
 
 bool look_square(void)
 {
-	return g_look.square;
+	return g_look.square || g_tape;
+}
+
+void look_tape(bool on)
+{
+	if (on == g_tape) return;
+	g_tape = on;
+	g_gen++;
+}
+
+bool look_tape_on(void)
+{
+	return g_tape;
+}
+
+const ds_theme *look_tape_theme(void)
+{
+	static ds_theme t;
+
+	if (!t.name) {
+		/* Dark's, for the scrims and what has no color of a recorder's */
+		t = DS_THEME[DS_DARK];
+		t.name = "tape";
+		t.ground = (ds_rgb){ 11, 18, 104 };
+		t.surface = (ds_rgb){ 20, 29, 132 };
+		t.raised = (ds_rgb){ 43, 65, 184 };
+		t.edge = (ds_rgb){ 92, 110, 214 };
+		t.track = (ds_rgb){ 43, 58, 160 };
+		t.text = (ds_rgb){ 236, 234, 244 };
+		t.text_soft = (ds_rgb){ 220, 218, 234 };
+		t.text_dim = (ds_rgb){ 180, 182, 218 };
+		t.accent = (ds_rgb){ 47, 79, 210 };
+		t.on_accent = (ds_rgb){ 255, 255, 255 };
+		t.accent_ink = (ds_rgb){ 236, 234, 244 };
+	}
+	return &t;
 }
 
 bool look_zyper_off(void)

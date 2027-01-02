@@ -23,6 +23,7 @@
 #include "private.h"  /* a frame with a secret, and the capture of the system */
 #include "pwron.h"
 #include "rumble.h" /* the motor's tap as a hold is done, at MENU's Rumble */
+#include "tapeglass.h" /* Album's pages with VHS Effect on */
 #include "theme.h"  /* which theme the bar is drawn in */
 #include "wdog.h"   /* fed while a program has the screen */
 #include "ui.h"     /* the muted bar's word */
@@ -780,6 +781,9 @@ void plat_grab_frame(SDL_Renderer *r, const plat_under *under)
 	int w = 0, h = 0;
 
 	keep(r, under);
+	/* A tape's page (src/tapeglass.h), which a shot has as it is seen. Not in
+	 * what is kept above: that is drawn in a later frame, which has it then */
+	tapeglass_draw(r);
 	if (!(done = g_grab)) return;
 	g_grab = NULL;
 	/* The target the frame was drawn in: the Pixel 2's screen texture, the

@@ -278,6 +278,8 @@ static void menu_over(app *a, void *ctx)
 	bool on = true, helping = help_alone;
 	help h;
 
+	/* Played on from, it is a game, and its menu Album's */
+	album_vhs_at(strcmp(plat_resident_paused_for(), "played") ? ALBUM_VHS_OVER : ALBUM_VHS_PAGE);
 	if (!strcmp(plat_resident_paused_for(), "played")) { played_over(m); return; }
 
 	m->bg = pv && *pv ? IMG_LoadTexture(a->r, pv) : NULL;
@@ -569,6 +571,7 @@ int clip_open(album_state *st, int at)
 			                  (prev >= 0 ? 1 : 0) | (next >= 0 ? 2 : 0), menu_over, &m, why, sizeof why);
 			music_sleep_for(NULL);
 		}
+		album_vhs_at(ALBUM_VHS_PAGE);
 		redraw_now();
 		if (end == CLIP_END_NOT) {
 			uisound_play(DS_SOUND_DENY);

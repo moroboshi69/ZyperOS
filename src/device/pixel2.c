@@ -47,6 +47,7 @@
 #include "platform.h"
 #include "portmenu.h"
 #include "screenfx_draw.h"
+#include "tapeglass.h"
 #include "spawn.h"
 #include "speakerquiet.h"
 #include "thermal.h"
@@ -761,7 +762,7 @@ static void draw_picture(const SDL_Rect *dest, bool fx)
 /* The shader goes on at the panel, in show_screen: a frame read back before
  * it (a shot) is read from screen_tex, which has none */
 void plat_screen_finish(void) { }
-bool plat_screen_shader_in_frame(void) { return false; }
+bool plat_screen_shader_in_frame(void) { return tapeglass_on(); }
 /* ZyperOS draws on screen_tex, which show_screen copies to the panel */
 bool plat_screen_kept(void) { return true; }
 
@@ -1198,6 +1199,7 @@ void plat_video_quit(void)
 	if (screen_tex) { SDL_DestroyTexture(screen_tex); screen_tex = NULL; }
 	plat_osd_forget();
 	sfx_forget();
+	tapeglass_forget();
 	if (ren) { SDL_DestroyRenderer(ren); ren = NULL; }
 	/* While the display and its file are still this process's */
 	plat_sign_show(NULL, 0, 0, 0, 0, false);

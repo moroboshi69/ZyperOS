@@ -225,7 +225,9 @@ FONT_FILES = {"Regular": "menu.ttf", "SemiBold": "title.ttf",
               "RU": "ru-menu.ttf", "RU title": "ru-title.ttf",
               # MP4's tape labels, handwritten (my pick in the Tape Styles
               # labs, 2026-11-23): Caveat SemiBold (tools/handfont.py)
-              "Hand": "hand.ttf"}
+              "Hand": "hand.ttf",
+              # Album's pages with VHS Effect on: a recorder's letters (tools/tape-font.py)
+              "Tape": "tape.ttf"}
 TYPE = [
     # role    px   weight      for
     ("title", 60, "SemiBold", "the name under the cursor; screen titles"),
@@ -423,6 +425,9 @@ LAYOUT = [
     ("bottom-fill-in",  26,  "...the focus fill from the panel's sides"),
     ("bottom-foot",     18,  "...the room under the last row"),
     ("bottom-rows",     6,   "...the most rows in sight; the more marks say there are others"),
+    ("bottom-row-close", 52, "...a row of a page's own menu, all of whose rows are in sight"),
+    ("bottom-keys",     52,  "...its buttons, on a line under them"),
+    ("bottom-row-pic",  116, "...a row with a picture in it"),
     ("bottom-more-up",  1,   "...the more mark's top under the rule"),
     ("bottom-more-down", 3,  "...and the other's under the last row"),
     ("bottom-value-gap", 24, "...between a row's words and its value, at the least"),
@@ -514,12 +519,15 @@ LAYOUT = [
     ("album-top",       108, "Album: where the grid's window starts"),
     ("album-foot-room", 160, "...and the room under it, for the line about the picture and the keys (the window is 500 high on a 768 canvas)"),
     ("album-tile",      174, "Album: a picture in the Library, a square; five fill a 1024 canvas, and a wider canvas has as many of about this as fill it"),
-    ("album-tile-near", 294, "...zoomed in: three fill a 1024 canvas"),
+    ("album-tile-near", 288, "...zoomed in: three fill a 1024 canvas"),
     ("album-tile-far",  122, "...zoomed out: seven"),
     ("album-tile-farthest", 84, "...zoomed out all the way: ten"),
     ("album-gap",       6,   "...between two"),
+    ("album-gap-near",  16,  "...between two zoomed in, where whole pictures need more"),
     ("album-head-h",    50,  "Album: a day's heading over its pictures"),
     ("album-part-gap",  12,  "...the room after a day's last row, before the next heading"),
+    ("album-named-h",   46,  "Album: a picture's name over it, where a list has names"),
+    ("album-sliver",    40,  "Album: a part of a next row this low at a grid's foot is left out"),
     ("album-flat-top",  14,  "Album: the room over the first row of a grid with no headings (an album's, the albums')"),
     ("album-foot",      14,  "...and under a grid's last row"),
     ("album-over",      56,  "Album: the room kept over the focused picture as the grid scrolls, so its heading stays in sight"),
@@ -1152,6 +1160,7 @@ def design_h():
     L.append('#define DS_FONT_RU "%s"' % FONT_FILES["RU"])
     L.append('#define DS_FONT_RU_TITLE "%s"' % FONT_FILES["RU title"])
     L.append('#define DS_FONT_HAND "%s"' % FONT_FILES["Hand"])
+    L.append('#define DS_FONT_TAPE "%s"' % FONT_FILES["Tape"])
     L.append("")
     L.append("/* Space and shape, in units. */")
     for name, v, _ in SPACE + SHAPE:

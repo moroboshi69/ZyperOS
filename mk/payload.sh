@@ -140,6 +140,7 @@ cp "$ROOT/design/fonts/ko-menu.ttf" "$P/"
 cp "$ROOT/design/fonts/ko-title.ttf" "$P/"
 cp "$ROOT/design/fonts/ru-menu.ttf" "$P/"    # Русский's faces: Inter (tools/russian-font.py)
 cp "$ROOT/design/fonts/ru-title.ttf" "$P/"
+cp "$ROOT/design/fonts/tape.ttf" "$P/"       # Album's pages with VHS Effect on (tools/tape-font.py)
 cp "$ROOT/design/fonts/hand.ttf" "$P/"       # MP4's tape labels' handwriting, Caveat
 cp "$ROOT/design/illustrations/singles.png" "$P/"          # MP4's cover for Singles, the loose songs
 cp "$ROOT/design/brand/zyper-photo.png" "$P/zyper.png"  # Zyper's photo, on About's The name page
