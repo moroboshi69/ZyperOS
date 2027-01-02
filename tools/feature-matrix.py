@@ -1333,6 +1333,11 @@ def port_vulkan(h):
         return unhelped(h, "DEV_HELPER_PORTS", "PortMaster")
     if not h.img.on("BR2_PACKAGE_FNA3D"):
         return no(h.img.why_off("BR2_PACKAGE_FNA3D", "ZyperOS's FNA3D"))
+    if makers_vulkan(h):
+        # The second Mesa draws through Panfrost's kernel driver, which a GPU
+        # with its maker's has not
+        return partly("Games made with FNA", "the second Mesa (`package/mesa3d-vulkan`), for the other ports, needs the "
+                      "open kernel driver of its GPU")
     if not h.img.on("BR2_PACKAGE_MESA3D_VULKAN"):
         return no(h.img.why_off("BR2_PACKAGE_MESA3D_VULKAN", "the second Mesa, for ports that are not made with FNA"))
     return yes()
@@ -1663,8 +1668,19 @@ def driver_gl(h):
               "OpenGL ES alone")
 
 
+def makers_vulkan(h):
+    """The package of its GPU's maker, where that brings a Vulkan driver file and its image has the loader"""
+    driver = gpu_package(h)
+    return (driver if driver and driver[3] != "open" and (BR / "package" / driver[1] / "vulkan.json").exists() and
+            h.img.on("BR2_PACKAGE_VULKAN_LOADER") else None)
+
+
 def vulkan(h):
     driver = gpu_package(h)
+    if makers_vulkan(h):
+        cell = fact(driver[2], driver[3])
+        cell.how = f"`package/{driver[1]}/vulkan.json`, for a start with Vulkan alone, and the loader in its image"
+        return cell
     if driver and driver[3] == "open":
         got = mesa_option("vulkan-drivers", h.img).split(",")[0]
         if got:
@@ -2202,8 +2218,8 @@ ROWS = [
     row("Games and ports", "Vulkan for ports",
         "Yes where it runs ports and its image carries ZyperOS's FNA3D, which draws a port made with FNA with Vulkan "
         "when the player picks it on the port's details, and the second Mesa (`package/mesa3d-vulkan`), which does it "
-        "for the others",
-        port_vulkan, ["DEV_HELPER_PORTS", "pkg:FNA3D", "pkg:MESA3D_VULKAN"],
+        "for the others. Partly where its Vulkan driver is its GPU maker's: FNA3D draws with that one",
+        port_vulkan, ["DEV_HELPER_PORTS", "pkg:FNA3D", "pkg:MESA3D_VULKAN", "pkg:VULKAN_LOADER", "pkg:MALI_G57"],
         add="`BR2_PACKAGE_FNA3D=y` and `BR2_PACKAGE_MESA3D_VULKAN=y` in its defconfig, on a GPU that Mesa has a "
             "Vulkan driver for, and a port of each kind seen with it on a real one",
         check="`make check-portgfx`, `make check-portvk`, `make check-pico8-display`", guide="portmaster", since="1.1.3"),

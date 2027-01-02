@@ -142,7 +142,7 @@ The R36S's column holds for its clone boards too, which wear its profile: R36S-V
 | Rumble in ports | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | No (hardware) | Not tried yet | Not tried yet | Not tried yet | Not built yet | No (hardware) | No (hardware) | No (hardware) | No (hardware) | No (hardware) |
 | 32-bit ports | Yes | Not tried yet | Not tried yet | Yes | Yes | Yes | Not tried yet | Yes | Yes | Yes | Not tried yet | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Desktop OpenGL for ports | Yes | Not built yet | Not built yet | Yes | Not tried yet | Yes | Not built yet | Yes | Yes | Yes | Not built yet | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| Vulkan for ports | Not tried yet | Not built yet | Not built yet | Not tried yet | Not built yet | Not tried yet | Not built yet | Not tried yet | Not tried yet | Not tried yet | Not built yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
+| Vulkan for ports | Not tried yet | Not built yet | Not built yet | Not tried yet | Not built yet | Not tried yet | Not tried yet (Games made with FNA) | Not tried yet | Not tried yet | Not tried yet | Not built yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | App store | Not tried yet | Not tried yet | Not tried yet | Yes | Not tried yet | Not tried yet | Not tried yet | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Files, with its text editor | Not tried yet | Not tried yet | Not tried yet | Yes | Not tried yet | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Book reader | Not tried yet | Not tried yet | Not tried yet | Yes | Not tried yet | Not tried yet | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -174,7 +174,7 @@ The R36S's column holds for its clone boards too, which wear its profile: R36S-V
 | GPU driver | Mesa Panfrost 26.2.6, open | PowerVR 1.19, the maker's | PowerVR 1.19, the maker's | Mesa Panfrost 26.2.6, open | Mesa Panfrost 26.2.6, open | Mesa Panfrost 26.2.6, open | Mali r32p0, the maker's | Mesa Panfrost 26.2.6, open | Mesa Panfrost 26.2.6, open | Mesa Panfrost 26.2.6, open | PowerVR 1.19, the maker's | Mesa Panfrost 26.2.6, open | Mesa Panfrost 26.2.6, open | Mesa Panfrost 26.2.6, open | Mesa Panfrost 26.2.6, open | Mesa Panfrost 26.2.6, open | Mesa Panfrost 26.2.6, open | Mesa Panfrost 26.2.6, open |
 | OpenGL ES | 3.1 | 3.2 | 3.2 | 3.1 | Not known yet | 3.1 | 3.2 | 3.1 | 3.1 | 3.1 | 3.2 | 3.1 | 3.1 | 3.1 | 3.1 | 3.1 | 3.1 | 3.1 |
 | Desktop OpenGL in the driver | Yes | Not built yet | Not built yet | Yes | Yes | Yes | Not built yet | Yes | Yes | Yes | Not built yet | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| Vulkan | PanVK, Mesa's | Not built yet | Not built yet | PanVK, Mesa's | Not built yet | PanVK, Mesa's | Not built yet | PanVK, Mesa's | PanVK, Mesa's | PanVK, Mesa's | Not built yet | PanVK, Mesa's | PanVK, Mesa's | PanVK, Mesa's | PanVK, Mesa's | PanVK, Mesa's | PanVK, Mesa's | PanVK, Mesa's |
+| Vulkan | PanVK, Mesa's | Not built yet | Not built yet | PanVK, Mesa's | Not built yet | PanVK, Mesa's | Not tried yet (Mali, the maker's) | PanVK, Mesa's | PanVK, Mesa's | PanVK, Mesa's | Not built yet | PanVK, Mesa's | PanVK, Mesa's | PanVK, Mesa's | PanVK, Mesa's | PanVK, Mesa's | PanVK, Mesa's | PanVK, Mesa's |
 
 ## Material
 
@@ -1667,8 +1667,9 @@ Yes where it runs ports and its image carries libglvnd, which gives a port Mesa'
 - **GKD Pixel 2** (Not tried yet): it drew two games with the part put in by hand, and nobody has picked it from the menu yet.
 - **TrimUI Brick, TrimUI Smart Pro, TrimUI Brick Pro** (Not built yet): the graphics driver of its chip's maker has no Vulkan. ([Board #95](https://zyperos.com/board/95))
 - **R36S** (Not tried yet): it drew three games with the parts put in by hand, and nobody has picked it from the menu yet.
-- **Anbernic RG35XX SP, TrimUI Smart Pro S** (Not built yet): its image does not have the parts that these ports draw with.
+- **Anbernic RG35XX SP** (Not built yet): its image does not have the parts that these ports draw with.
 - **BatleXP G350** (Not tried yet): nobody has started a port with it on a G350 yet.
+- **TrimUI Smart Pro S** (Not tried yet (Games made with FNA)): nobody has started a game made with FNA with it on a Smart Pro S yet. ([Board #95](https://zyperos.com/board/95))
 - **R36S Plus** (Not tried yet): nobody has started a port with it on an R36S Plus yet.
 - **R36H** (Not tried yet): nobody has started a port with it on an R36H yet.
 - **Powkiddy RGB20S** (Not tried yet): nobody has started a port with it on an RGB20S yet.
@@ -1682,14 +1683,14 @@ Yes where it runs ports and its image carries libglvnd, which gives a port Mesa'
 
 <details><summary>How the table knows</summary>
 
-Yes where it runs ports and its image carries ZyperOS's FNA3D, which draws a port made with FNA with Vulkan when the player picks it on the port's details, and the second Mesa (`package/mesa3d-vulkan`), which does it for the others.
+Yes where it runs ports and its image carries ZyperOS's FNA3D, which draws a port made with FNA with Vulkan when the player picks it on the port's details, and the second Mesa (`package/mesa3d-vulkan`), which does it for the others. Partly where its Vulkan driver is its GPU maker's: FNA3D draws with that one.
 
 - GKD Pixel 2: FNA3D (`BR2_PACKAGE_FNA3D=y`) and the second Mesa (`BR2_PACKAGE_MESA3D_VULKAN=y`) are in its image, and a start with no picture goes back to OpenGL
 - TrimUI Brick, TrimUI Brick Pro: `package/pvr-ge8300` installs no Vulkan library and no loader file; its image does not carry ZyperOS's FNA3D: no file of its config (`plastron/buildroot/configs/brick_defconfig`, `plastron/buildroot/board/zyperos/ports.config`, `plastron/buildroot/board/zyperos/ports-lib32gl.config`, `plastron/buildroot/board/zyperos/sharescreen.config`) sets `BR2_PACKAGE_FNA3D`
 - TrimUI Smart Pro: `package/pvr-ge8300` installs no Vulkan library and no loader file; its image does not carry ZyperOS's FNA3D: no file of its config (`plastron/buildroot/configs/smartpro_defconfig`, `plastron/buildroot/board/zyperos/ports.config`, `plastron/buildroot/board/zyperos/ports-lib32gl.config`, `plastron/buildroot/board/zyperos/sharescreen.config`) sets `BR2_PACKAGE_FNA3D`
 - R36S, BatleXP G350: `BR2_PACKAGE_FNA3D=y` and `BR2_PACKAGE_MESA3D_VULKAN=y` in its image's defconfig
 - Anbernic RG35XX SP: `BR2_PACKAGE_FNA3D` and `BR2_PACKAGE_MESA3D_VULKAN`, and a Vulkan driver for its graphics chip; its image does not carry ZyperOS's FNA3D: no file of its config (`plastron/buildroot/configs/rg35xxsp_defconfig`, `plastron/buildroot/board/zyperos/zyperos.config`, `plastron/buildroot/board/zyperos/sharescreen.config`, `plastron/buildroot/board/zyperos/ports.config`, `plastron/buildroot/board/zyperos/ports-lib32.config`, `plastron/buildroot/board/rg35xxsp/rg35xxsp.config`) sets `BR2_PACKAGE_FNA3D`
-- TrimUI Smart Pro S: `BR2_PACKAGE_FNA3D` and `BR2_PACKAGE_MESA3D_VULKAN`, and a Vulkan driver for its graphics chip; its image does not carry ZyperOS's FNA3D: no file of its config (`plastron/buildroot/configs/smartpros_defconfig`, `plastron/buildroot/board/zyperos/ports.config`, `plastron/buildroot/board/zyperos/ports-lib32gl.config`, `plastron/buildroot/board/zyperos/sharescreen.config`) sets `BR2_PACKAGE_FNA3D`
+- TrimUI Smart Pro S: `BR2_PACKAGE_FNA3D=y` and `BR2_PACKAGE_VULKAN_LOADER=y` in its image's defconfig, over the Vulkan half of the maker's driver; the second Mesa (`package/mesa3d-vulkan`), for the other ports, needs the open kernel driver of its GPU
 - R36S Plus, R36H, Powkiddy RGB20S, R36H Pro Max, R36 Ultra X: both parts are in the R36S's image, which it runs
 - R36 Ultra, R36 Pro, RX6H, K36, R36XX: the R36S image includes both FNA3D and Vulkan for other ports
 
@@ -2034,7 +2035,7 @@ Yes where its driver is Mesa built with desktop OpenGL (`-Dopengl=true` in `pack
 
 - **TrimUI Brick, TrimUI Smart Pro, TrimUI Brick Pro** (Not built yet): the maker's driver as ZyperOS carries it has no Vulkan part.
 - **Anbernic RG35XX SP** (Not built yet): its graphics driver is built with no Vulkan part yet. ([Board #95](https://zyperos.com/board/95))
-- **TrimUI Smart Pro S** (Not built yet): ZyperOS sets up no Vulkan for its maker's driver yet.
+- **TrimUI Smart Pro S** (Not tried yet (Mali, the maker's)): nobody has started a program with it on a Smart Pro S yet. ([Board #95](https://zyperos.com/board/95))
 
 <details><summary>How the table knows</summary>
 
@@ -2043,7 +2044,7 @@ The Vulkan driver its image carries: one of Mesa's (`-Dvulkan-drivers=` in `pack
 - GKD Pixel 2, R36S, BatleXP G350, R36S Plus, R36H, Powkiddy RGB20S, R36H Pro Max, R36 Ultra X, R36 Ultra, R36 Pro, RX6H, K36, R36XX: `-Dvulkan-drivers=` in `package/mesa3d-px2/mesa3d-px2.mk`, as its image's options give it
 - TrimUI Brick, TrimUI Smart Pro, TrimUI Brick Pro: its driver's package (`package/pvr-ge8300`) installs no Vulkan library and no loader file
 - Anbernic RG35XX SP: plastron's Mesa is built with no Vulkan driver for its image (`-Dvulkan-drivers=` in `package/mesa3d-px2/mesa3d-px2.mk`)
-- TrimUI Smart Pro S: its library is also there under the name a Vulkan loader asks for (`libmali.so.1`), and no loader file is installed; its driver's package (`package/mali-g57`) installs no Vulkan library and no loader file
+- TrimUI Smart Pro S: the maker's library answers a Vulkan loader, and its loader file (`package/mali-g57/vulkan.json`) is in its image for games made with FNA; `package/mali-g57/vulkan.json`, for a start with Vulkan alone, and the loader in its image
 
 </details>
 
