@@ -25,6 +25,13 @@
  * noted number: ours is ended, the stranger is not. Elsewhere it says it
  * skipped.
  *
+ * And what SSH takes along as it starts: a start in the moment the boot
+ * partition is mounted (src/bootmount.h) took a copy of that mount into
+ * dropbear's namespace, where it stayed, and the partition with it in use,
+ * for as long as SSH ran. On Linux with the right to mount, a real start with
+ * a stand-in dropbear that writes down the mounts it sees: none of those, and
+ * every other one. Elsewhere skipped too.
+ *
  * No device, no dropbear. Every answer is a number, a string or a file.
  */
 #include <stdbool.h>
@@ -42,6 +49,7 @@
 #include <sys/wait.h>
 #endif
 
+#include "../src/bootmount.h"
 #include "../src/rmtree.h"
 #include "../src/sshlink.h"
 
@@ -233,6 +241,92 @@ static void left_over(void)
 	CHECK(!there("/tmp/zyperos-ssh.ns"), "the note stayed");
 	rm_tree(t);
 }
+
+/* Whether the mounts in the file `path` have one at `at` */
+static bool mounted_in(const char *path, const char *at)
+{
+	char line[1024], where[512];
+	bool got = false;
+	FILE *f = fopen(path, "r");
+
+	while (f && !got && fgets(line, sizeof line, f))
+		got = sscanf(line, "%*s %511s", where) == 1 && !strcmp(where, at);
+	if (f) fclose(f);
+	return got;
+}
+
+static int starts_in_a_boot_write(const char *t)
+{
+	static const char *const passing[] = BOOTMOUNT_PASSING;
+	char keys[256], at[320], bin[256], saw[256], kept[256], script[900];
+	int before = failures, i;
+	size_t n;
+
+	snprintf(keys, sizeof keys, "%s/keys", t);
+	snprintf(bin, sizeof bin, "%s/dropbear", t);
+	snprintf(saw, sizeof saw, "%s/saw", t);
+	snprintf(kept, sizeof kept, "%s/kept", t);
+	mkdir(keys, 0700);
+	mkdir(kept, 0700);
+	snprintf(at, sizeof at, "%s/authorized_keys", keys);
+	put(at, "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA me\n");
+	snprintf(at, sizeof at, "%s/dropbear_ed25519_host_key", keys);
+	put(at, "a stand-in's\n");
+	snprintf(script, sizeof script, "#!/bin/sh\ncat /proc/self/mounts > %s.new && mv %s.new %s\nexec sleep 60\n", saw, saw, saw);
+	put(bin, script);
+	chmod(bin, 0700);
+	setenv("ZYPEROS_DESK_DROPBEAR", bin, 1);
+	snprintf(at, sizeof at, "%s/ssh.ns", t);
+	setenv("ZYPEROS_DESK_SSH_NS", at, 1);
+
+	CHECK(mount("none", kept, "tmpfs", 0, NULL) == 0, "no mount that stays");
+	for (n = 0; n < sizeof passing / sizeof *passing; n++) {
+		mkdir(passing[n], 0700);
+		CHECK(mount("none", passing[n], "tmpfs", 0, NULL) == 0, "no stand-in for the boot partition's mount");
+	}
+	CHECK(sshlink_start_cable_keys("127.0.0.1", keys), "SSH did not start");
+	for (i = 0; i < 500 && !there(saw); i++) usleep(10 * 1000);
+	CHECK(there(saw), "the stand-in dropbear did not run");
+	CHECK(mounted_in(saw, kept), "SSH does not see a mount that stays");
+	for (n = 0; n < sizeof passing / sizeof *passing; n++) {
+		if (mounted_in(saw, passing[n])) printf("    %s\n", passing[n]);
+		CHECK(!mounted_in(saw, passing[n]), "SSH kept the boot partition's mount of the moment it started in");
+		CHECK(mounted_in("/proc/self/mounts", passing[n]), "and the writer's own mount went with it");
+	}
+	sshlink_stop();
+	for (n = 0; n < sizeof passing / sizeof *passing; n++) {
+		umount(passing[n]);
+		rmdir(passing[n]);
+	}
+	umount(kept);
+	return failures - before;
+}
+
+/* In a namespace of the check's own, so nothing here is mounted outside */
+static void started_in_a_boot_write(void)
+{
+	char t[] = "/tmp/sshlink-check.XXXXXX";
+	int st = 0;
+	pid_t pid;
+
+	printf("  a start while the boot partition is mounted:\n");
+	if (!mkdtemp(t)) { CHECK(false, "no temp folder"); return; }
+	fflush(stdout);
+	pid = fork();
+	if (pid == 0) {
+		int bad;
+
+		if (unshare(CLONE_NEWNS) != 0 || mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0 ||
+		    mount("none", "/run", "tmpfs", 0, NULL) != 0) _exit(77);
+		bad = starts_in_a_boot_write(t);
+		fflush(stdout);
+		_exit(bad ? 1 : 0);
+	}
+	waitpid(pid, &st, 0);
+	if (WIFEXITED(st) && WEXITSTATUS(st) == 77) printf("    skipped: no right to a mount namespace here\n");
+	else CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0, "a start in the middle of a boot write is not right");
+	rm_tree(t);
+}
 #endif
 
 static sshlink_count feed(const char *const *lines)
@@ -249,6 +343,7 @@ int main(void)
 
 #ifdef __linux__
 	left_over();
+	started_in_a_boot_write();
 #endif
 	printf("  the mount that only SSH's own namespace has:\n");
 	CHECK(sshlink_own_mount("98 97 0:31 /zyperos-ssh/shadow /etc/shadow rw,relatime - tmpfs tmpfs rw\n"), "ours not known");
