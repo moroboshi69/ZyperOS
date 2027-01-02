@@ -118,6 +118,20 @@ run on a tester's unit from 1.1.2's release candidates.
   loading screen held by the DRM splash; and portkeys (the volume keys,
   POWER and the in-game menu over a port) with this board's levels,
   battery and charger (`tools/pkdev_smartpros.c`).
+- **Vulkan for games made with FNA** (not tried on a Smart Pro S yet): an
+  FNA port's details page has Graphics, OpenGL or Vulkan, and OpenGL is the
+  start of every port. Vulkan is ZyperOS's FNA3D (`package/fna3d`) over the
+  Vulkan half of ARM's library, which answers a Vulkan loader with Vulkan
+  1.2 and draws straight to the DRM display (`VK_KHR_display`). TrimUI's
+  firmware has that library's loader file in `/usr/share/vulkan/icd.d`.
+  Here it is `/usr/lib/fna3d/vulkan.json`, which `launch.sh` names in a start
+  with Vulkan alone: ARM's driver starts with no word of the system's, so in
+  the loader's own folder every port that looks for Vulkan first would take
+  it, and Diatom's PSP core would count it as its driver
+  (`diatom/port/vk_gpu.h`). A start that shows no picture goes back to
+  OpenGL, as on the other handhelds. The other ports have no choice here: the
+  second Mesa that draws them with Vulkan (`package/mesa3d-vulkan`) needs
+  Panfrost in the kernel, and this board has ARM's kbase.
 - **The boot animation**: the DRM splash, its frames and first start
   pictures turned onto the 720x1280 panel (`make-splash-frames.py --smartpros`).
 - **ZyperOS Installer**: its row, the Brick's card layout, and its closed file.

@@ -2788,7 +2788,7 @@ If PortMaster closes with an error, ZyperOS says so when it comes back, with the
 
 **Graphics.** Press **X** on any port to open its details. **Default** means the port uses its own graphics settings. The cursor skips this row when you cannot change it. This applies to ports with save states, ports that cannot use Vulkan on your handheld and handhelds without ZyperOS's Vulkan for ports. You see the same row for a port on the second card or in Favorites or Search.
 
-**Vulkan.** From 1.1.3, most ports can use **OpenGL** or **Vulkan** on the GKD Pixel 2, the R36S family and the BatleXP G350. Press **Left**, **Right** or **A** on **Graphics** to change the renderer for the next start. The handheld remembers your choice for that port. A port has no choice when it is a 32-bit program, needs OpenGL ES 3 or opens in a window system of its own (Weston).
+**Vulkan.** From 1.1.3, most ports can use **OpenGL** or **Vulkan** on the GKD Pixel 2, the R36S family and the BatleXP G350. Press **Left**, **Right** or **A** on **Graphics** to change the renderer for the next start. The handheld remembers your choice for that port. A port has no choice when it is a 32-bit program, needs OpenGL ES 3 or opens in a window system of its own (Weston). On the TrimUI Smart Pro S, only FNA games such as Celeste have the choice, and OpenGL is the start of every port.
 
 A port that has Vulkan of its own, such as Grand Theft Auto: San Andreas, draws with it. An FNA game, such as Celeste or TMNT: Shredder's Revenge, draws with Vulkan through ZyperOS's FNA3D. Every other port keeps its OpenGL, and ZyperOS turns that into Vulkan. This can be slower than OpenGL. Try it when a port has wrong pictures or runs slowly, and keep what works best.
 
@@ -4280,7 +4280,9 @@ its current, and moves to that average over the first minutes; turning the
 handheld off and on keeps the average, unless it was charged in between. It
 never shows more than a day. On the cable it
 shows the time to full, or to the Charge Limit, from the gauge's current as
-the charging screen does, then On hold at the limit and Charged when full.
+the charging screen does, then On hold at the limit, and Charged once the
+charger is done: the level can be at 100% a while before that, and the
+charging screen then still says Almost full.
 Until there is a time, and where the charger's gauge cannot say, nothing is
 written beside the battery.
 

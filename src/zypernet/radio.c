@@ -50,6 +50,7 @@ static bool ds_packet(const uint8_t *p, size_t n, unsigned from, unsigned to)
 		return p[5] == to && body <= 1024 && (body ? aid >= 1 && aid <= 15 : aid == 0);
 	case 4: /* radio on */
 	case 5: /* radio off */
+	case 6: /* the time of a console */
 		return p[5] == 255 && !aid && !body;
 	default:
 		return false;

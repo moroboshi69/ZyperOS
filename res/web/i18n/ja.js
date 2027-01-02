@@ -29,6 +29,7 @@ window.ZYPEROS_STRINGS = {
   "play.ds.loading": "ゲームを読み込み中",
   "play.ds.waiting": "ゲームを開始中",
   "play.ds.error": "ゲームを開始できません。ホストに新しいコードを依頼してください。",
+  "play.ds.held": "相手が一時停止しました",
   "play.ds.blow": "長押しで息を吹きかける",
   "play.ds.screens": "画面配置",
   "play.ds.layout_stacked": "縦並び",

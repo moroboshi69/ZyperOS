@@ -29,6 +29,7 @@ window.ZYPEROS_STRINGS = {
   "play.ds.loading": "Spiel wird geladen",
   "play.ds.waiting": "Spiel wird gestartet",
   "play.ds.error": "Das Spiel konnte nicht gestartet werden. Bitte den Gastgeber um einen neuen Code.",
+  "play.ds.held": "Der andere Spieler hat pausiert",
   "play.ds.blow": "Zum Pusten gedrückt halten",
   "play.ds.screens": "Bildschirme",
   "play.ds.layout_stacked": "Übereinander",

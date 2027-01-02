@@ -22,7 +22,7 @@ const catchUp = milliseconds('ZN_DS_CATCHUP_MS', 128);
 async function main() {
     const pending = [], service = [];
     let native, board, closed = false, frames = 0, replies = 0, acks = 0;
-    let frameAt, slices = 0, ended = false, sent;
+    let frameAt, slices = 0, ended = false, sent, held = false;
 
     function onRadio(ptr, n) {
         assert(n >= 16 && n <= 2064);
@@ -53,19 +53,27 @@ async function main() {
         if (packet[3] === 1) pending.push(performance.now());
         if (packet[3] === 3) acks++;
         if (packet[3] === 5) ended = true;
+        if (held && !board._ds_holds()) {
+            held = false;
+            setImmediate(step);
+        }
     }
 
     function step() {
         if (closed || ended) return;
         const left = frameAt + slices - performance.now();
-        if (left >= 1) return setTimeout(step, left);
+        if (left >= 1 && !board._ds_owes()) return setTimeout(step, left);
         sent = false;
         let result;
         do {
             result = board._ds_slice(1, -1, -1, 0);
             assert(result >= 0);
-            slices++;
-        } while (!result && !sent && slices % 2);
+            if (result === 2 && board._ds_holds()) {
+                held = true;
+                return;
+            }
+            if (result < 2) slices++;
+        } while (result === 2 || (!result && !sent && slices % 2));
         if (result) {
             frames++;
             slices = 0;

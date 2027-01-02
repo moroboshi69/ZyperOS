@@ -1,0 +1,59 @@
+flycast2021 (metallic77/flycast 603814c): the lines of an .m3u are read as
+ZyperOS's shelf reads them (sheet_read and sheet_join in src/sheet.c). The
+core took each line as it was, less its end and its quotes. A list made on
+Windows for discs in a folder beside it ("Our Game\Our Game (Disc 1).chd"),
+one that begins with a UTF-8 byte order mark, or a name with a blank after
+it, so named files that are not there. The shelf showed the game, its Disc
+row listed the discs, and the console came up with an empty drive, in its own
+menu. Now the mark and the blanks around a name are no part of it, and a
+backslash is a slash, but on Windows, where it is one already. A line of two
+quotes alone no longer reads the byte before the line.
+
+tools/flycast2021-discs-check.c (mk/flycast2021-discs-check.sh) opens one
+list of each kind, and the core without this patch fails it.
+
+--- a/core/libretro/libretro.cpp
++++ b/core/libretro/libretro.cpp
+@@ -3490,8 +3490,14 @@
+       return false;
+    }
+ 
++   bool first_line = true;
+    while (fgets(line, sizeof(line), f) && disk_index <= disk_paths.size())
+    {
++      // A UTF-8 byte order mark, which Windows' editors put first
++      if (first_line && !strncmp(line, "\xEF\xBB\xBF", 3))
++         memmove(line, line + 3, strlen(line + 3) + 1);
++      first_line = false;
++
+       if (line[0] == '#')
+          continue;
+ 
+@@ -3503,13 +3509,26 @@
+       if (newline)
+          *newline = '\0';
+ 
++      // Blanks around the name are no part of it
++      size_t blanks = strspn(line, " \t");
++      memmove(line, line + blanks, strlen(line + blanks) + 1);
++      for (size_t len = strlen(line); len > 0 && (line[len - 1] == ' ' || line[len - 1] == '\t'); len--)
++         line[len - 1] = '\0';
++
+       // Remove any beginning and ending quotes as these can cause issues when feeding the paths into command line later
+       if (line[0] == '"')
+          memmove(line, line + 1, strlen(line));
+ 
+-      if (line[strlen(line) - 1] == '"')
++      if (line[0] != '\0' && line[strlen(line) - 1] == '"')
+          line[strlen(line) - 1]  = '\0';
+ 
++#ifndef _WIN32
++      // A list made on Windows names a disc in a folder with a backslash
++      for (char *p = line; *p != '\0'; p++)
++         if (*p == '\\')
++            *p = '/';
++#endif
++
+       if (line[0] != '\0')
+       {
+          char disk_label[PATH_MAX];

@@ -26,7 +26,7 @@ static struct {
 	bool away;                      /* LEFT is said, and not answered yet */
 	phase state;
 	size_t position;
-	long deadline, heard, ping, writing, sending;
+	long deadline, heard, ping, said, writing, sending;
 	uint8_t in[ZN_DS_MAX + 8], out[WS_HEADER + CHUNK], to_game[ZN_DS_MAX];
 	size_t used, at, end, queued;
 	unsigned op;                    /* of what is in out */
@@ -44,6 +44,7 @@ static void queue(unsigned op, const void *body, size_t n)
 	memcpy(s.out + s.at, head, h);
 	if (body && n) memcpy(s.out + WS_HEADER, body, n);
 	s.writing = now_ms() + IO_MS;
+	if (op < 8) s.said = s.writing - IO_MS;
 }
 
 static void text(const char *word) { queue(1, word, strlen(word)); }
@@ -295,6 +296,13 @@ static const char *produce(long now, bool *moved)
 	if (s.ws >= 0 && s.state >= GUEST_READY && now - s.heard >= PING_MS && now - s.ping >= PING_MS) {
 		s.ping = now;
 		queue(9, NULL, 0);
+		return NULL;
+	}
+	/* A browser answers that by itself and tells its page nothing. An empty
+	 * record is the page's own sign that this end is there: one that hears
+	 * nothing for as long as we wait ends too (res/web/play/ds-worker.js). */
+	if (s.ws >= 0 && s.state >= GUEST_READY && now - s.said >= PING_MS) {
+		queue(2, NULL, 0);
 		return NULL;
 	}
 	if (s.state == PLAY) {

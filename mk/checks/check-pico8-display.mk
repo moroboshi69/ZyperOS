@@ -14,7 +14,8 @@ CHECKS += check-pico8-display
 #| field, the FNA3D of a port that starts with Vulkan: ZyperOS's bound over it and the game told
 #| Vulkan, after an empty fifth or after "mp4", with a root of the port's own or without, and
 #| nothing done for a request of five or without ZyperOS's library or the port's; a start with
-#| Vulkan that showed no frame leaving the port's key for the launcher, one that drew leaving
+#| Vulkan naming the driver file of its GPU's maker, where the system has one, and one with OpenGL
+#| naming none; a start with Vulkan that showed no frame leaving the port's key for the launcher, one that drew leaving
 #| nothing, one that crashed before its first frame started once more with OpenGL and only once,
 #| one that Vulkan could not start for and that ended by the game's own Exit not started again,
 #| one the player quit not started again; "vulkan" as that eighth field, for the image's second

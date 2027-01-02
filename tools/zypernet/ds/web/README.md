@@ -64,6 +64,20 @@ exclude the pipe and the native host. Timer accuracy, CPU load and link
 delay can change the counts. This test cannot predict game compatibility
 or speed on a phone.
 
+### A match with a network between
+
+```sh
+sh tools/zypernet/ds/web/match.sh /path/to/ds.js vendor/cores/dsperate_zypernet_libretro.so
+sh tools/zypernet/ds/web/match.sh /path/to/ds.js vendor/cores/dsperate_zypernet_libretro.so host=browser commands=3 delay=5 jitter=2
+```
+
+This test runs the page's own worker, `res/web/play/ds-worker.js`, against the native core.
+Its cartridge, `../match.s`, sends up to seven commands in a frame and gives each reply a number.
+The words set the host, the delay each way, its jitter and peaks, the two speeds and how long each console stands still.
+`match.cjs` lists them. The test fails if one slot is missed or one number is absent.
+It fails too if the page does not say that a native DS stands still for two seconds.
+A slow network must make a game slow. It must not lose a command.
+
 ### Complete browser test
 
 Use Linux with headless Chrome and a local `zypernet` broker. Set
@@ -96,6 +110,14 @@ The test uses `ZYPERNET_WASM_DIR`, then `ZYPEROS_VENDOR/zypernet` if set.
 Otherwise it looks in this worktree's `vendor/zypernet` and then in the
 first worktree's vendor directory.
 
+`gone-check.py` takes the network away in the middle of a match, for the handheld's page over its WebSocket and for the page from a
+secure address. Chrome and the broker each have a network of their own, so it needs `ip` and `unshare` too.
+Each side has to say that the other player paused, and then that the game ended.
+
+```sh
+python3 -B tools/zypernet/ds/gone-check.py --broker /path/to/zypernet --native /path/to/test-host
+```
+
 ## Worker interface
 
 Load `ds.js` and call `DSCore({onRadio})`. The factory loads `ds.wasm`.
@@ -108,9 +130,10 @@ Pass `wasmBinary` to supply the module bytes directly.
   allocation, even on failure. It reads the original bytes in place.
   The DS uses FreeBIOS, temporary firmware and a direct boot.
 * Call `_ds_slice(pad, x, y, blow)` for at most one emulated millisecond.
-  The result is 0 for another slice, 1 for a complete frame, 2 for a wireless command or -1 on failure.
-  For 2, let the worker receive the matching reply or radio-off event for up to `_ds_wait_ms()` milliseconds.
-  Then resume the same slice. Do not advance the frame count or sample another input during the wait. The first slice of each frame reads the inputs. The pad uses
+  The result is 0 for another slice, 1 for a complete frame, 2 for a stop in the middle of a slice or -1 on failure.
+  After 2, continue the same slice with the next call as soon as `_ds_holds()` is 0. A record from the other console ends the hold.
+  Do not advance the frame count or sample another input during the hold. While `_ds_owes()` is 1, the other console stands still
+  for this one: run without a pause. The first slice of each frame reads the inputs. The pad uses
   RetroPad bits. The bottom LCD uses x from 0 to 255 and y from 0 to 191.
   Use -1 for pen release. Blow generates noise without a microphone.
 * Let the worker process socket messages between slices. Copy the

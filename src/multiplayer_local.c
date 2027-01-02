@@ -320,7 +320,7 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 		else if (!strcmp(why, "lid")) game_lid(a);
 		else if (cable && !strcmp(why, "link")) linked_held(a);
 		else if (cable && !strcmp(why, "linklost")) linked_lost(a);
-		else if (pair && !radio && !strcmp(why, "link")) held_over_game(a);
+		else if (pair && !strcmp(why, "link")) held_over_game(a);
 		else game_menu(a);
 		levels_game_paused(false);
 		g_ctl_game.paused = false;

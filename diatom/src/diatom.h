@@ -127,6 +127,10 @@ typedef struct {
 	 * independently. Only the DS adapter can take the broker socket. */
 	bool (*zn_radio)(int, unsigned);
 	bool (*zn_radio_alive)(void);
+	/* How long the DS stands still for the other one already, and a sleep
+	 * between two frames that ends, true, once the other one does for it */
+	uint64_t (*zn_radio_held)(void);
+	bool (*zn_radio_rest)(unsigned us);
 	bool radio_failed;
 	/* ParallelN64's own (mk/patches/parallel-n64-same-memory.patch): two
 	 * consoles play one game, each drawn by its own GPU, and no pixel of it

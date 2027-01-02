@@ -67,6 +67,12 @@ with tempfile.TemporaryDirectory(prefix='d-radio-') as tmp:
                                 client.settimeout(3)
                                 if not cartridge:
                                     assert client.recv(16) == bytes([seat])
+                                    # The other player paused: said here, and over by itself
+                                    client.send(b'\1')
+                                    assert 'for=link' in ask('', 'PAUSED')
+                                    client.send(b'\0')
+                                    ask('', 'LINKBACK')
+                                    ask('RESUME', 'RUNNING')
                                 ask('PAUSE', 'PAUSED')
                                 assert 'dual=1' in ask('SCREENS', 'SCREENS')
                                 for mode in ('single', 'stacked', 'focus'):
@@ -92,7 +98,7 @@ with tempfile.TemporaryDirectory(prefix='d-radio-') as tmp:
                     launcher.sendall(b'QUIT\n')
             assert p.wait(timeout=5) == 0
             assert save.read_bytes() == b'keep'
-            print('Diatom DS radio: setup, seat, isolation, stylus, stop and disconnect passed')
+            print('Diatom DS radio: setup, seat, isolation, a hold, stylus, stop and disconnect passed')
         except Exception:
             print(log.read_text()[-1800:], file=sys.stderr)
             raise

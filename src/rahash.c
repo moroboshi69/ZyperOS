@@ -446,22 +446,29 @@ static void sibling(const char *path, const char *name, char *out, size_t n)
 	else snprintf(out, n, "%.*s/%s", (int)(slash - path), path, name);
 }
 
-/* The first line of an .m3u that is not blank and not a comment. */
+/* The first line of an .m3u that is not blank and not a comment, read as the
+ * shelf and the cores read it (sheet_read in src/sheet.c): a byte order mark,
+ * blanks around the name and Windows' backslashes. */
 static bool m3u_first(const char *path, char *out, size_t n)
 {
 	FILE *f = card2io_fopen(path, "r");
 	char line[1024];
+	bool first = true;
 
 	if (!f) return false;
 	while (fgets(line, sizeof line, f)) {
-		char *e = line + strcspn(line, "\r\n");
-		char *b = line;
+		char *b = line, *e;
 
-		*e = '\0';
+		if (first && !strncmp(b, "\xEF\xBB\xBF", 3)) b += 3;
+		first = false;
 		while (*b == ' ' || *b == '\t') b++;
-		if (!*b || *b == '#') continue;
+		if (*b == '#') continue;
 		/* rcheevos's m3u reader keeps a "|label" suffix out of the name */
-		b[strcspn(b, "|")] = '\0';
+		e = b + strcspn(b, "|\r\n");
+		while (e > b && (e[-1] == ' ' || e[-1] == '\t')) e--;
+		*e = '\0';
+		if (!*b) continue;
+		for (e = b; *e; e++) if (*e == '\\') *e = '/';
 		sibling(path, b, out, n);
 		fclose(f);
 		return true;

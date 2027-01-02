@@ -42,9 +42,10 @@
 # would keep every later start and stop waiting for as long as it ran
 # (wifi-dhcp's lock had that bug: its DHCP client kept it).
 #
-# WIFI_RUN, WIFI_NET, WIFI_WATCH, WIFI_DHCP, WIFI_KMSG and WIFI_SETTLE are for
-# tools/wifi-start-check.sh, which runs this on a computer with stand-ins
-# for the supplicant, wpa_cli, ifconfig, the watcher and wifi-dhcp.
+# WIFI_RUN, WIFI_NET, WIFI_WATCH, WIFI_DHCP, WIFI_KMSG, WIFI_SETTLE and
+# WIFI_BATTERY are for tools/wifi-start-check.sh, which runs this on a
+# computer with stand-ins for the supplicant, wpa_cli, ifconfig, the watcher
+# and wifi-dhcp.
 DATA=${USERDATA_PATH:-/mnt/SDCARD/.userdata/pixel2}
 CONF=$DATA/wifi/wpa_supplicant.conf
 LOG=$DATA/logs/wifi.log
@@ -59,6 +60,7 @@ DHCP=${WIFI_DHCP:-/usr/lib/zyperos/wifi-dhcp}
 KMSG=${WIFI_KMSG:-/dev/kmsg}
 SETTLE=${WIFI_SETTLE:-30}
 SETTLE_PID=$RUN/wifi-settle.pid
+BATTERY=${WIFI_BATTERY:-/sys/class/power_supply/battery}
 
 # A USB adapter's Wi-Fi in the kernel's log, which a reset keeps (pstore): as
 # it comes up, once it has been up for SETTLE seconds, and as it goes down. A
@@ -67,6 +69,15 @@ SETTLE_PID=$RUN/wifi-settle.pid
 # (wifi=usb), and launch.sh leaves Wi-Fi off at the start after, so the
 # handheld does not go round in resets (an R36S, 2026-12-23, five in a row).
 # Not for a radio of the handheld's own.
+#
+# The battery's voltage and current stand beside them, for the reports of such
+# resets: a worn battery falls far under load (an R36S read 3373 mV at 941 mA,
+# 3.84 to 3.90 V at rest, and was reset within 8 s of the adapter coming up,
+# six times), and nothing said where it stood as the radio took its share.
+# First what it was, a line ahead of "comes up", so a reset a moment later
+# keeps it and that line is still the last of its kind; then, once it is up,
+# the worst of the time between. The gauge has an average, new every 8 s, so
+# a dip of a moment does not show here.
 usb_adapter() {
 	case $(readlink -f "$NET/wlan0/device" 2> /dev/null) in
 	*/usb[0-9]*/*) return 0 ;;
@@ -80,14 +91,34 @@ settle_stop() {
 	rm -f $SETTLE_PID
 }
 
+# The gauge's voltage and current into mv and ma, a current out of the battery
+# under 0; false where there is no gauge
+battery() {
+	read -r mv 2> /dev/null < "$BATTERY/voltage_avg" && read -r ma 2> /dev/null < "$BATTERY/current_avg" &&
+		mv=$((mv / 1000)) ma=$((ma / 1000))
+}
+
 settle_start() {
 	settle_stop
 	usb_adapter || return 0
+	if battery; then
+		echo "battery: $mv mV, $ma mA as a USB adapter's Wi-Fi comes up" 2> /dev/null >> "$KMSG"
+		low=$mv least=$ma
+	else
+		low=
+	fi
 	echo "wifi: a USB adapter comes up" 2> /dev/null >> "$KMSG"
 	( trap 'kill $! 2> /dev/null; exit 0' TERM
-	  sleep "$SETTLE" & wait $!
+	  for s in $(seq 1 "$SETTLE"); do
+		sleep 1 & wait $!
+		[ -n "$low" ] && battery || continue
+		[ "$mv" -lt "$low" ] && low=$mv
+		[ "$ma" -lt "$least" ] && least=$ma
+	  done
 	  rm -f $SETTLE_PID
-	  echo "wifi: a USB adapter up for $SETTLE s" 2> /dev/null >> "$KMSG" ) < /dev/null > /dev/null 2>&1 8>&- &
+	  echo "wifi: a USB adapter up for $SETTLE s" 2> /dev/null >> "$KMSG"
+	  [ -n "$low" ] && echo "battery: $low mV and $least mA at the lowest in its first $SETTLE s" 2> /dev/null >> "$KMSG"
+	) < /dev/null > /dev/null 2>&1 8>&- &
 	echo $! > $SETTLE_PID
 }
 
