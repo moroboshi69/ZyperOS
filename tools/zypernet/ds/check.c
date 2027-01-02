@@ -49,8 +49,8 @@ static size_t audio(const int16_t *p, size_t n)
 }
 static void video(const void *p, unsigned w, unsigned h, size_t pitch)
 {
-	CHECK(p && w == 256 && h == 384 && pitch == 1024);
-	pictures++;
+	CHECK(w == 256 && h == 384 && pitch == 1024);
+	if (p) pictures++;   /* NULL: this frame still waits for the other console */
 }
 
 static void console(int link, int control, const char *rom)
@@ -74,24 +74,29 @@ static void console(int link, int control, const char *rom)
 	CHECK(!retro_serialize_size() && !retro_get_memory_size(RETRO_MEMORY_SAVE_RAM));
 	CHECK(retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM) >= 0x10000c);
 	unsigned count = 0;
-	for (tick = 0; tick < 24; tick++) {
-		CHECK(read(control, &c, 1) == 1);
-		retro_run();
-		CHECK(polls == tick + 1 && pictures == tick + 1);
+	/* The guest of a match runs on its own until the host is gone. It says
+	 * when its radio listens, and the host's first frame comes after that. */
+	const bool guest = associate && seat;
+	for (tick = 0; guest ? retro_zypernet_radio_alive() : tick < 24; tick++) {
+		if (!guest) CHECK(read(control, &c, 1) == 1);
+		while (pictures == tick) retro_run();
+		CHECK(polls > tick && pictures == tick + 1);
 		const uint32_t *p = (const uint32_t *)retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM) + 0x40000;
 		if (!associate) CHECK(p[2] == key());
-		if (associate && tick == 23) {
-			/* The parent counted a successful reply. The other
-			 * console counted received CMD and ACK frames. */
-			CHECK(p[1] > 0 && (!seat || p[2] > 0));
-			count = p[1];
-			printf("DS seat %u: %u %s, %u %s\n", seat, count, seat ? "commands" : "successful replies",
-			       p[2], seat ? "acknowledgements" : "missed slots");
-		} else if (!associate && (tick == 10 || tick == 22)) {
+		if (!associate && (tick == 10 || tick == 22)) {
 			CHECK(p[1] > count && p[0] == 3 - key());
 			count = p[1];
 		}
-		CHECK(write(control, "y", 1) == 1);
+		if (!guest || tick == 3) CHECK(write(control, "y", 1) == 1);
+	}
+	if (associate) {
+		/* The parent counted successful replies and missed slots. The other
+		 * console counted received CMD and ACK frames. */
+		const uint32_t *p = (const uint32_t *)retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM) + 0x40000;
+		CHECK(p[1] > 0 && (seat ? p[2] > 0 : !p[2]));
+		count = p[1];
+		printf("DS seat %u: %u %s, %u %s\n", seat, count, seat ? "commands" : "successful replies",
+		       p[2], seat ? "acknowledgements" : "missed slots");
 	}
 	CHECK(samples && count && read(control, &c, 1) == 1);
 	if (seat) CHECK(!retro_zypernet_radio_alive());
@@ -126,15 +131,12 @@ int main(int argc, char **argv)
 	}
 	close(link[0]);
 	close(link[1]);
-	/* Let both run during CMDs: the receiver must be able to answer
-	 * before the sender returns from its own retro_run. */
+	if (associate) CHECK(read(ctl[1][0], &c, 1) == 1 && c == 'y');
 	for (tick = 0; tick < 24; tick++) {
-		for (seat = 0; seat < 2; seat++) {
+		for (seat = 0; seat < (associate ? 1 : 2); seat++) {
 			CHECK(write(ctl[seat][0], "x", 1) == 1);
-			if (!associate) CHECK(read(ctl[seat][0], &c, 1) == 1 && c == 'y');
+			CHECK(read(ctl[seat][0], &c, 1) == 1 && c == 'y');
 		}
-		if (associate)
-			for (seat = 0; seat < 2; seat++) CHECK(read(ctl[seat][0], &c, 1) == 1 && c == 'y');
 	}
 	for (seat = 0; seat < 2; seat++) {
 		int status;

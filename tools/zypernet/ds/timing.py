@@ -174,8 +174,11 @@ def measure(stack, args, dirs, cores, skew):
             results['host'] = dict(timing, success=count, missed=second, total=count + second)
         else:
             results['guest'] = dict(timing, commands=count, acks=second)
-    for s in controls.values():
-        s.sendall(b'Q')
+    # The guest's core stops first: the host's OFF is for the check below.
+    controls[1].sendall(b'Q')
+    if controls[1].recv(16) != b'S':
+        raise RuntimeError('guest did not stop')
+    controls[0].sendall(b'Q')
     # No fixed grace period. Observe the host's actual OFF through both
     # brokers before letting its local socket send EOF.
     if controls[1].recv(16) != b'OFF':

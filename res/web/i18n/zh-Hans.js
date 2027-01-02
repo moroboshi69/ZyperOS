@@ -29,6 +29,7 @@ window.ZYPEROS_STRINGS = {
   "play.ds.loading": "正在加载游戏",
   "play.ds.waiting": "正在启动游戏",
   "play.ds.error": "无法启动游戏。请向主机索取新代码。",
+  "play.ds.held": "对方暂停了游戏",
   "play.ds.blow": "按住吹气",
   "play.ds.screens": "双屏布局",
   "play.ds.layout_stacked": "上下排列",

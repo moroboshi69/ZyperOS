@@ -29,6 +29,7 @@ window.ZYPEROS_STRINGS = {
   "play.ds.loading": "Загрузка игры",
   "play.ds.waiting": "Запуск игры",
   "play.ds.error": "Не удалось запустить игру. Попросите у ведущего новый код.",
+  "play.ds.held": "Другой игрок поставил на паузу",
   "play.ds.blow": "Удерживайте, чтобы дуть",
   "play.ds.screens": "Экраны",
   "play.ds.layout_stacked": "Друг над другом",

@@ -16,7 +16,7 @@
  std::unique_ptr<ds::NDS> nds;
  std::string rom_path;
  bool jit_on = true;
-@@ -340,19 +342,17 @@
+@@ -340,19 +342,22 @@
  }
 
  bool boot() {
@@ -39,11 +39,16 @@
      return false;
    }
 +  nds->set_wifi_mac_suffix(0x5a4e00u | ds_radio.player());
++  ds_radio.state = [] {
++    const auto& w = nds->io.wifi;
++    return ds::net::ZyperRadio::Console{w.clock(), w.is_client(), w.listens()};
++  };
++  ds_radio.pause = [] { nds->sched.stop_for_radio(); };
 +  nds->io.wifi.set_transport(&ds_radio);
    apply_language(true);
    nds->reset();
    if (!nds->load_rom(rom_path)) {
-@@ -574,17 +574,18 @@
+@@ -574,17 +579,28 @@
  void RETRO_CALLCONV fs_status(bool active, unsigned, bool underrun) { fs_behind = active && underrun; }
 
  RETRO_API void retro_init(void) { ds::set_thread_layout(false); }
@@ -54,6 +59,16 @@
 +  return !nds && ds_radio.attach(fd, player);
 +}
 +RETRO_API bool retro_zypernet_radio_alive(void) { return ds_radio.alive(); }
++// How long this DS stands still for the other one already, in microseconds.
++RETRO_API uint64_t retro_zypernet_radio_held(void) {
++  ds_radio.pump();
++  return ds_radio.held();
++}
++// Sleep between two frames. True before its end if the other one stands still
++// for this one, whose next frame is then late.
++RETRO_API bool retro_zypernet_radio_rest(unsigned us) {
++  return ds_radio.rest(std::chrono::steady_clock::now() + std::chrono::microseconds(us));
++}
 +
  RETRO_API void retro_get_system_info(retro_system_info* info) {
    std::memset(info, 0, sizeof *info);
@@ -65,12 +80,12 @@
 -#endif
 -  info->valid_extensions = "nds|zip";
 +  info->library_name = "DSperate ZyperNet";
-+  info->library_version = "3.4.1-zn2";
++  info->library_version = "3.4.1-zn3";
 +  info->valid_extensions = "nds";
    info->need_fullpath = true;   // the cart maps the file itself
    info->block_extract = true;   // and reads zips itself
  }
-@@ -600,20 +601,8 @@
+@@ -600,22 +616,20 @@
 
  RETRO_API void retro_set_controller_port_device(unsigned, unsigned) {}
 
@@ -91,23 +106,47 @@
 +// One console cannot reset or rewind an active wireless exchange.
 +RETRO_API void retro_reset(void) {}
 
++// The other console's record can take its time. A call then ends after one
++// frame's time in the middle of the DS's frame, which goes on with the next
++// call, so that Diatom still hears the player and its own menu.
++static bool radio_part;
++static void radio_run();
++
  RETRO_API void retro_run(void) {
++  if (radio_part) {
++    input_poll_cb();
++    return radio_run();
++  }
    static const struct { unsigned id; ds::u32 btn; } map[] = {
-@@ -691,7 +680,12 @@
+     {RETRO_DEVICE_ID_JOYPAD_A, ds::io::Io::BTN_A},           {RETRO_DEVICE_ID_JOYPAD_B, ds::io::Io::BTN_B},
+     {RETRO_DEVICE_ID_JOYPAD_X, ds::io::Io::BTN_X},           {RETRO_DEVICE_ID_JOYPAD_Y, ds::io::Io::BTN_Y},
+@@ -691,8 +705,24 @@
    } else {
      nds->gpu.set_frame_skip(fs_mode == Skip::Frame && fs_behind);
    }
 -  nds->run_frame();
-+  // Diatom owns frame pacing. Check the radio within the frame instead
-+  // of sleeping a second time, and leave a powered-down radio idle.
 +  ds_radio.frame();
-+  if (ds_radio.powered()) {
-+    while (!nds->run_frame_slice(ds::ARM9_CLOCK_HZ / 1000)) ds_radio.pump();
-+  } else nds->run_frame();
++  radio_run();
++}
 
++static void radio_run() {
++  const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(16715);
++  do {
++    if (!ds_radio.wait(until)) {
++      radio_part = true;
++      video_cb(nullptr, W, H * 2, W * 4);   // the last frame again
++      return;
++    }
++    // A radio that is on is read after each millisecond of the DS's time.
++    radio_part = !nds->run_frame_slice(ds_radio.powered() ? ds::ARM9_CLOCK_HZ / 1000 : ds::ARM9_CLOCK_HZ);
++    nds->sched.yield_for_radio = false;
++    ds_radio.settle();
++  } while (radio_part);
++
    // The Rumble Pak's motor line: any change is a short pulse (40 ms = 3
    // frames), DSperate's own frontend does the same.
-@@ -733,50 +727,10 @@
+   if (nds->slot2 && have_rumble) {
+@@ -733,50 +763,10 @@
    for (size_t n; (n = nds->spu.take(audio, 4096)) != 0;) audio_batch_cb(audio, n);
  }
 
@@ -161,7 +200,7 @@
  RETRO_API void retro_cheat_reset(void) {}
  RETRO_API void retro_cheat_set(unsigned, bool, const char*) {}
 
-@@ -803,7 +757,7 @@
+@@ -803,7 +793,7 @@
  }
 
  RETRO_API bool retro_load_game(const retro_game_info* game) {
@@ -170,7 +209,7 @@
    retro_pixel_format fmt = RETRO_PIXEL_FORMAT_XRGB8888;   // DSperate's 0xAARRGGBB, alpha ignored
    if (!env_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &fmt)) return false;
    rom_path = game->path;
-@@ -830,18 +784,9 @@
+@@ -830,18 +820,9 @@
    have_rumble = env_cb(RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE, &rumble_if) && rumble_if.set_rumble_state;
    read_language();   // boot() puts it in the firmware's settings; read_options() comes after
    if (!boot()) { nds.reset(); layout_end(); return false; }
@@ -191,16 +230,18 @@
    register_memory_map();
  #if DSPERATE_JIT
    if (jit_on && !ds::jit::attach(*nds, true, true)) {
-@@ -866,6 +811,8 @@
+@@ -866,6 +847,10 @@
  RETRO_API bool retro_load_game_special(unsigned, const retro_game_info*, size_t) { return false; }
 
  RETRO_API void retro_unload_game(void) {
 +  if (nds) nds->io.wifi.set_transport(nullptr);
 +  ds_radio.close();
++  radio_part = false;
++  if (const std::string line = ds_radio.report(); !line.empty()) log(RETRO_LOG_INFO, "zypernet: DS: %s\n", line.c_str());
    if (mic) { mic_if.close_mic(mic); mic = nullptr; }
    if (!nds) return;
    flush_gba_save();
-@@ -895,14 +842,12 @@
+@@ -895,14 +880,12 @@
 
  RETRO_API void* retro_get_memory_data(unsigned id) {
    if (!nds) return nullptr;

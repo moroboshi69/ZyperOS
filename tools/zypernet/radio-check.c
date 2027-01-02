@@ -51,10 +51,10 @@ static void validation(void)
 {
 	uint8_t p[ZN_DS_MAX + 1];
 	for (unsigned from = 0; from < 2; from++) {
-		for (unsigned type = 0; type <= 6; type++) {
+		for (unsigned type = 0; type <= 7; type++) {
 			for (size_t body = 0; body <= 2049; body++) {
 				size_t n = packet(p, from, type, body, 0);
-				bool ok = type == 2 ? body <= 1024 : type < 4 ? body && body <= 2048 : type < 6 && body == 0;
+				bool ok = type == 2 ? body <= 1024 : type < 4 ? body && body <= 2048 : type < 7 && body == 0;
 				CHECK(zn_ds_radio.valid(p, n, from, 1 - from) == ok);
 				uint8_t id = p[6];
 				p[6] = id ? 0 : 7;
