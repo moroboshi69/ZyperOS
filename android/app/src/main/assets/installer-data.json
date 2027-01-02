@@ -1339,7 +1339,7 @@
         {
           "id": "rg35xxsp-v2",
           "name": "V2 panel",
-          "what": "If the screen stays black with the plus panel, install again with this one.",
+          "what": "If the screen stays black or white with the plus panel, install again with this one.",
           "panel": "v2",
           "file": "a/rg35xxsp-v2panel.dtb"
         }
