@@ -452,7 +452,7 @@ static void secure_code(void)
 	mp_poll(&s);
 	CHECK(s.stage == MP_SCAN && !s.asked);
 	CHECK(!strcmp(s.secure, "https://zyperos.com/play/#"
-	              "AQYBwKgBKgBQ3EwSNFZ4kKvN7xI0VniQq83vAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"));
+	              "AgYBwKgBKgBQ3EwSNFZ4kKvN7xI0VniQq83vAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"));
 	/* The other page is the code where the network leads to it. On our own
 	 * and on the cable, and on one without the internet, it is ours. */
 	CHECK(mp_code(&s) == s.url);

@@ -5,16 +5,17 @@
  * it there): it reads the code, and sends a phone that needs no secure page
  * on to the handheld's own, with no step for Back to return to.
  *
- * The code is base64url. Byte 0 is its version. Version 1 (src/zypernet/launcher/session.c):
+ * The code is base64url. Byte 0 is its version. Version 2 (src/zypernet/launcher/session.c):
  *   1 the system (src/zypernet/profiles.h)
  *   2 the way: 0 a network that both are on, 1 the handheld's hotspot, 2 its cable
  *   3..6 the handheld's address, 7..8 its web port, 9..10 its data channel's port
  *   11..26 the key, 27..58 the SHA-256 of its certificate
  * A released ZyperOS shows the version it was made with for ever, so this
- * page keeps every version that it ever read. */
+ * page keeps every version that one ever showed. Version 1 was in none: the
+ * same bytes, for a DS of the radio's second record (tools/zypernet/ds). */
 'use strict';
 window.DSDirect = (() => {
-	const KNOWN = 1;
+	const KNOWN = 2;
 	// The systems that this page plays
 	const DS = 6;
 	/* Anybody can make a code, and none may take a person from here to a
@@ -32,9 +33,9 @@ window.DSDirect = (() => {
 		code = Uint8Array.from(atob(location.hash.slice(1).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 	} catch (e) { code = []; }
 	// The fragment stays for a page that is too old: a newer one reads it.
-	if (code[0] > KNOWN || (code[0] === 1 && code.length === 59 && code[1] !== DS)) return { old: true };
+	if (code[0] > KNOWN || (code[0] === 2 && code.length === 59 && code[1] !== DS)) return { old: true };
 	if (location.hash) history.replaceState(null, '', location.pathname);
-	if (code[0] !== 1 || code.length !== 59) return {};
+	if (code[0] !== 2 || code.length !== 59) return {};
 	const ip = code.slice(3, 7).join('.'), web = code[7] << 8 | code[8], key = hex(code.slice(11, 27));
 	if (!local(ip)) return {};
 	/* Safari on iOS 27 compiles no code on a page from a plain http address

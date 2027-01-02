@@ -40,6 +40,8 @@ spec.loader.exec_module(play)
 
 IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) %s Mobile/15E148 Safari/604.1'
 APPLE = "Object.defineProperty(Navigator.prototype, 'vendor', { get: () => 'Apple Computer, Inc.' });"
+# The version of the code that the page reads now
+NOW = int(re.search(r"const KNOWN = (\d+);", (ROOT / "site/play/start.js").read_text(encoding="utf-8"))[1])
 STAGE = "(document.getElementById('dsjoin') || { dataset: {} }).dataset.stage"
 LINE = "(document.getElementById('dsline') || {}).textContent"
 
@@ -100,7 +102,7 @@ def fresh(folder):
     return folder
 
 
-def build(folder, version=1):
+def build(folder, version=NOW):
     """The page as the site has it, but that it takes loopback for a home's
     network, and reads only its own version's code. Version 0: the very page."""
     shutil.copytree(ROOT / 'design/fonts/web', fresh(folder) / 'fonts', dirs_exist_ok=True)
@@ -109,8 +111,8 @@ def build(folder, version=1):
         own = folder.parent / f'own{version}'
         shutil.copytree(ROOT / 'site/play', own, dirs_exist_ok=True)
         text = (own / 'start.js').read_text(encoding='utf-8')
-        for was, here in (('LOCAL = [', "LOCAL = ['127.0.0.0/8', "), ('KNOWN = 1', f'KNOWN = {version}'),
-                          ('code[0] !== 1', f'code[0] !== {version}')):
+        for was, here in (('LOCAL = [', "LOCAL = ['127.0.0.0/8', "), (f'KNOWN = {NOW}', f'KNOWN = {version}'),
+                          (f'code[0] !== {NOW}', f'code[0] !== {version}')):
             assert text.count(was) == 1, was
             text = text.replace(was, here)
         (own / 'start.js').write_text(text, encoding='utf-8')
@@ -118,7 +120,7 @@ def build(folder, version=1):
     site_guest.build(folder)
 
 
-def code(port, direct, key, mark, version=1, system=6, way=0, ip='127.0.0.1'):
+def code(port, direct, key, mark, version=NOW, system=6, way=0, ip='127.0.0.1'):
     raw = bytes([version, system, way]) + socket.inet_aton(ip) + struct.pack('!HH', port, direct) + bytes.fromhex(key + mark)
     return base64.urlsafe_b64encode(raw).decode().rstrip('=')
 
@@ -227,7 +229,8 @@ def others(site, browser, tmp, program):
 
 def nothing(site, browser):
     """The address typed by hand, and a code that is no code"""
-    for words in ('', '#', '#x', '#' + 'A' * 79, '#AQYAwKgBKgBQ3Ew', '#%%%'):
+    for words in ('', '#', '#x', '#' + 'A' * 79, '#AgYAwKgBKgBQ3Ew', '#%%%',
+                  '#' + code(80, 9, '12' * 16, '34' * 32, version=NOW - 1)):
         with tab(browser) as t:
             go(t, site.url + words)
             assert t.until(f"{STAGE} === 'scan'", 30), (words, t.js(STAGE))
@@ -290,7 +293,7 @@ def kept(site, browser, tmp, program):
         # A code of a later version, or for a system that this page has not,
         # and no internet to get the page for it
         old = json.loads((ROOT / 'res/web/i18n/en.js').read_text(encoding='utf-8').split('"play.ds.old_page": ')[1].split('\n')[0].rstrip(','))
-        for more in ({'version': 2}, {'system': 7}):
+        for more in ({'version': NOW + 1}, {'system': 7}):
             later = '#' + code(80, 9, '12' * 16, '34' * 32, **more)
             go(t, site.url + later)
             assert t.until(f'document.body.innerText.includes({json.dumps(old)})', 30), t.js('document.body.innerText')
@@ -298,10 +301,10 @@ def kept(site, browser, tmp, program):
             clean(t)
         print('site guest: opens with no internet, and says when it is too old')
 
-        build(site.folder, 2)
+        build(site.folder, NOW + 1)
         site.on()
         with broker(tmp, program) as b:
-            go(t, site.url + '#' + b.code(version=2))
+            go(t, site.url + '#' + b.code(version=NOW + 1))
             # In place: the same visit becomes the new page's, with the code
             assert t.until(f"window.DSDirect && !DSDirect.old && DSDirect.port === {b.udp}", 30), 'no newer page'
             assert t.js("performance.getEntriesByType('navigation')[0].type") == 'reload', 'the old page was not there'
@@ -311,14 +314,14 @@ def kept(site, browser, tmp, program):
         print('site guest: the page for that code takes the old one\'s place at once')
 
         site.off()
-        build(site.folder, 3)
+        build(site.folder, NOW + 2)
         site.on()
         names = t.js('caches.keys().then(k => k.join())')
         go(t, site.url)
         assert t.until(f'caches.keys().then(k => k.length === 1 && k.join() !== {json.dumps(names)})', 30)
-        assert 'KNOWN = 2' in t.js("document.head.querySelector('script').textContent"), 'two versions in one visit'
+        assert f'KNOWN = {NOW + 1}' in t.js("document.head.querySelector('script').textContent"), 'two versions in one visit'
         go(t, site.url)
-        assert t.until('window.DSDirect', 20) and 'KNOWN = 3' in t.js("document.head.querySelector('script').textContent")
+        assert t.until('window.DSDirect', 20) and f'KNOWN = {NOW + 2}' in t.js("document.head.querySelector('script').textContent")
         print('site guest: a newer page is there for the next visit')
 
 
@@ -343,9 +346,9 @@ def whole(folder, browser, tmp):
         assert t.until("navigator.serviceWorker.getRegistration().then(r => !!(r && r.active && r.active.state === 'activated'))", 30)
         was = names(t)
         old = (site.folder / 'play/direct.js').read_bytes()
-        build(site.folder, 2)
+        build(site.folder, NOW + 1)
         new = (site.folder / 'play/direct.js').read_bytes() + b'/* newer */\n'
-        (tmp / 'own2/direct.js').write_bytes(new)
+        (tmp / f'own{NOW + 1}/direct.js').write_bytes(new)
         site_guest.build(fresh(site.folder))
         (site.folder / 'play/direct.js').write_bytes(old)       # one file is not there yet
         again()
@@ -359,11 +362,11 @@ def whole(folder, browser, tmp):
         assert end in ('redundant', 'none'), f'half a page is kept: {end}'      # none: it failed before we asked
         full = t.js("caches.keys().then(async k => { const full = []; "
                     "for (const n of k) if ((await (await caches.open(n)).keys()).length) full.push(n); return full.join(); })")
-        assert json.dumps(full) == was and t.js(start % 1), 'half a page is kept'
+        assert json.dumps(full) == was and t.js(start % NOW), 'half a page is kept'
         (site.folder / 'play/direct.js').write_bytes(new)
         visit(t)
         taken(t, was)
-        assert t.js(start % 2) and t.js("fetch('direct.js').then(r => r.text()).then(x => x.includes('newer'))")
+        assert t.js(start % (NOW + 1)) and t.js("fetch('direct.js').then(r => r.text()).then(x => x.includes('newer'))")
         print('site guest: half a deployment is not kept, and the whole one is')
 
         was, rule = names(t), site_guest.RULE
@@ -380,8 +383,8 @@ def whole(folder, browser, tmp):
         was, core = names(t), site_guest.core
         site_guest.core = lambda: None
         try:
-            build(site.folder, 4)
-            (tmp / 'own4/ds.wasm').write_bytes(b'no emulator')
+            build(site.folder, NOW + 3)
+            (tmp / f'own{NOW + 3}/ds.wasm').write_bytes(b'no emulator')
             site_guest.build(fresh(site.folder))
         finally: site_guest.core = core
         again()
@@ -389,11 +392,11 @@ def whole(folder, browser, tmp):
         taken(t, was)
         assert t.until(f"{STAGE} === 'error'", 30), t.js(STAGE)
         was = names(t)
-        build(site.folder, 5)
+        build(site.folder, NOW + 4)
         again()
         visit(t)
         taken(t, was)
-        assert t.js(start % 5) and t.until(f"{STAGE} === 'scan'", 30), 'the broken page stays'
+        assert t.js(start % (NOW + 4)) and t.until(f"{STAGE} === 'scan'", 30), 'the broken page stays'
         print('site guest: a page that was kept broken gets the next one')
     site.off()
 
