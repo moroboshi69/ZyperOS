@@ -140,7 +140,7 @@ const char *P_USERDATA = "/mnt/SDCARD/.userdata/" ZYPEROS_DEVICE_ID;
  * that fails says which and why. The Smart Pro's system is the Brick's, its
  * boot partition the same partition 1 at /boot. */
 #define BOOT_DEV "/dev/mmcblk0p1"
-#define BOOT_RUN "/run/zyperos-boot-theme"
+#define BOOT_RUN BOOTMOUNT_THEME
 
 #ifdef BRICK_HW
 static int boot_theme_failed(const char *step, const char *what)

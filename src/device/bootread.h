@@ -22,7 +22,7 @@
 #include <sys/stat.h>
 #endif
 
-#define BOOT_READ_MOUNT "/run/zyperos-boot-read"
+#define BOOT_READ_MOUNT BOOTMOUNT_READ
 
 int plat_boot_read_open(boot_read *b)
 {

@@ -25,6 +25,22 @@
 #include <stddef.h>
 #include <string.h>
 
+/* Where ZyperOS mounts the boot partition itself, for the moment of one read
+ * or write: System Update, the boot theme, File Transfer's look at the
+ * install's record, and the first start of a card (sd/<device>/device.sh).
+ * A process that takes a mount namespace of its own in that moment takes a
+ * copy of the mount too, and the umount here does not reach the copy: on a
+ * Pixel 2 (2027-01-02, started from the charging screen with the cable in)
+ * dropbear began in the same tenth of a second as zyperos-update confirm,
+ * and the partition stayed in use, writable, until the next start, so every
+ * read-only mount of it failed. So a process that stays lets go of these in
+ * its own namespace (src/sshlink.c). */
+#define BOOTMOUNT_UPDATE "/run/zyperos-boot"
+#define BOOTMOUNT_THEME  "/run/zyperos-boot-theme"
+#define BOOTMOUNT_READ   "/run/zyperos-boot-read"
+#define BOOTMOUNT_CARD   "/tmp/zyperos-boot"
+#define BOOTMOUNT_PASSING { BOOTMOUNT_UPDATE, BOOTMOUNT_THEME, BOOTMOUNT_READ, BOOTMOUNT_CARD }
+
 /* The first mount in mounts (/proc/mounts' lines: device, point, type,
  * options, ...) of dev at dir: either NULL for any. True when one is; its
  * point into out (n bytes, ended; out may be NULL), and *ro (when not NULL)

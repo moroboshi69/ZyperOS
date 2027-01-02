@@ -195,7 +195,7 @@ const char *P_FONT = "/mnt/SDCARD/ZyperOS/menu.ttf";
  * once and the partition let go when the last user is done, and a point
  * still mounted from before is let go of first: one stuck mount never stops
  * every later write. */
-#define BOOT_MOUNT "/run/zyperos-boot-theme"
+#define BOOT_MOUNT BOOTMOUNT_THEME
 
 static int boot_theme_failed(const char *step, const char *what)
 {
