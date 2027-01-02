@@ -1,11 +1,14 @@
 config BR2_PACKAGE_FNA3D
 	bool "FNA3D for ports, with a Vulkan path that works on Mali-G31"
 	depends on BR2_PACKAGE_SDL2
-	depends on BR2_PACKAGE_MESA3D_PX2_PANVK
+	depends on BR2_PACKAGE_VULKAN_LOADER
 	help
 	  FNA3D 22.03, the graphics library of FNA games (PortMaster's
 	  Celeste and others), built with the changes its Vulkan
-	  renderer needs on this GPU (the patch in this folder).
+	  renderer needs on that GPU (the patch in this folder). Each of
+	  them goes by what the driver and the display say, so it is the
+	  same library on another GPU: PanVK on the Mali-G31, ARM's own
+	  driver on the Mali-G57 (package/mali-g57).
 
 	  A port brings its own libFNA3D.so.0, and that one stays the
 	  one it runs with. This build sits in /usr/lib/fna3d, outside

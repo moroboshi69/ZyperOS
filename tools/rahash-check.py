@@ -339,6 +339,9 @@ def containers(rac):
     # second is, a "#" line and a "|label" left out (rcheevos's playlist)
     cases.append(("DC", put("dc.m3u", "#EXTM3U\ndc/disc.gdi|Disc 1\ndcsplit/disc.cue\n"), H["dc"], H["dc"]))
     cases.append(("DC", put("dc-self.m3u", "dc-self.m3u\n"), None, None))
+    # The same made on Windows: a byte order mark, a blank after the name and
+    # a backslash before it
+    cases.append(("DC", put("dc-windows.m3u", "\ufeffdc\\disc.gdi \r\ndcsplit\\disc.cue\r\n"), H["dc"], None))
     if hashlib.md5(dfx.milcd()[1]).hexdigest() != H["dccdi"]:
         bad += 1
         print(f"    dc.cdi: the reference's hash {H['dccdi']} is not its parts' md5")

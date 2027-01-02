@@ -34,6 +34,7 @@ the boot loader and the closed parts.
 | ffmpeg4-compat | 4.4.9 | LGPL-2.1+, libjpeg license | https://ffmpeg.org/releases |
 | flac-compat | 1.3.4 | BSD-3-Clause | https://downloads.xiph.org/releases/flac |
 | fluidsynth | 2.4.7 | LGPL-2.1+ | https://github.com/FluidSynth/fluidsynth/archive/v2.4.7 |
+| fna3d | 22.03 | Zlib (FNA3D, MojoShader), Apache-2.0 or MIT (Vulkan-Headers) | https://github.com/FNA-XNA/FNA3D/archive/22.03 |
 | fontconfig | 2.17.1 | fontconfig license | https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/2.17.1 |
 | fontconfig (32-bit) | 2.17.1 | fontconfig license | https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/2.17.1 |
 | freetype | 2.14.3 | FTL or GPL-2.0+ | https://download.savannah.gnu.org/releases/freetype |
@@ -137,6 +138,7 @@ the boot loader and the closed parts.
 | usrsctp | c8aebc95f877c7d506942d84b40e3ae6e5cfc9c7 | BSD-3-Clause | https://github.com/sctplab/usrsctp/archive/c8aebc95f877c7d506942d84b40e3ae6e5cfc9c7 |
 | util-linux | 2.41.4 | GPL-2.0+, BSD-4-Clause, LGPL-2.1+ (libblkid, libfdisk, libmount), BSD-3-Clause (libuuid), BSD-2-Clause (xxhash), ISC (rfkill), MIT (hardlink, flock) | https://cdn.kernel.org/pub/linux/utils/util-linux/v2.41 |
 | vulkan-headers | 1.4.317 | Apache-2.0, MIT | https://github.com/KhronosGroup/Vulkan-Headers/archive/v1.4.317 |
+| vulkan-loader | 1.4.317 | Apache-2.0 | https://github.com/KhronosGroup/Vulkan-Loader/archive/v1.4.317 |
 | webp | 1.6.0 | BSD-3-Clause | http://downloads.webmproject.org/releases/webp |
 | webp (32-bit) | 1.6.0 | BSD-3-Clause | http://downloads.webmproject.org/releases/webp |
 | wget | 1.25.0 | GPL-3.0+ | https://ftpmirror.gnu.org/wget |

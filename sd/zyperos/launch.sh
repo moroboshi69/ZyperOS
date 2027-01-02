@@ -593,6 +593,9 @@ PORT_ROOT=/usr/lib/zyperos/portroot
 # launcher's note moved for it when a start drew
 # none (src/portgfx.h)
 PORT_FNA3D=/usr/lib/fna3d/libFNA3D.so.0
+# The Vulkan driver of its GPU's maker, on a system whose driver is that
+# (plastron's package/mali-g57): a start with Vulkan alone is told of it
+PORT_FNA3D_VK=/usr/lib/fna3d/vulkan.json
 PORT_VK_SET=/usr/lib/zyperos/vulkan
 PORT_VK_DREW=/tmp/zyperos_port_drew
 PORT_VK_NOTE=/tmp/zyperos_port_vulkan
@@ -1541,6 +1544,11 @@ run_port() {
 			# many small indexed draws
 			export FNA3D_SYSTEM_DRIVER=Vulkan PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1 PANVK_INDEX_RANGE_CPU=1
 			export FNA3D_SYSTEM_DRIVER_SHOWN=$PORT_VK_SHOWN
+			# A maker's driver lies where no loader looks by itself (an
+			# older loader, a port's own, reads the second name)
+			if [ -s "$PORT_FNA3D_VK" ]; then
+				export VK_DRIVER_FILES=$PORT_FNA3D_VK VK_ICD_FILENAMES=$PORT_FNA3D_VK
+			fi
 			exec setsid $root ${own:+/bin/sh -c "$PORT_LIBS_BIND" sh "$own"} /bin/sh -c \
 				'mount --bind "$1" "$2" || {
 					echo "port: could not cover its FNA3D; OpenGL, as it sets it"

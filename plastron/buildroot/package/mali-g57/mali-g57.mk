@@ -51,10 +51,23 @@ endef
 # System Update fetches what a card lacks by
 MALI_G57_CLOSED = CLOSED_FILES=$(BR2_EXTERNAL_PX2_PATH)/board/smartpros/closed-files.txt \
 	sh $(BR2_EXTERNAL_PX2_PATH)/board/brick/closed-files.sh
+# Its Vulkan half, for the one program of the system that asks for it: an FNA
+# port that the player starts with Vulkan (package/fna3d). The driver file
+# lies beside that library, where a Vulkan loader does not look by itself, and
+# sd/zyperos/launch.sh names it for such a start alone. In
+# /usr/share/vulkan/icd.d, where TrimUI's firmware has it, each port that
+# looks for Vulkan first would take it, and OpenGL is the start of a port here
+ifeq ($(BR2_PACKAGE_FNA3D),y)
+define MALI_G57_INSTALL_VULKAN
+	$(INSTALL) -D -m 0644 $(MALI_G57_PKGDIR)/vulkan.json $(TARGET_DIR)/usr/lib/fna3d/vulkan.json
+endef
+endif
+
 define MALI_G57_INSTALL_TARGET_CMDS
 	mkdir -p $(TARGET_DIR)/usr/lib $(TARGET_DIR)/usr/share/zyperos/closed
 	$(MALI_G57_CLOSED) link mali-g57 lib64/$(MALI_G57_LIB) $(TARGET_DIR)/usr/lib/$(MALI_G57_LIB)
 	$(call MALI_G57_INSTALL_NAMES,$(TARGET_DIR))
+	$(MALI_G57_INSTALL_VULKAN)
 	$(MALI_G57_CLOSED) list mali-g57 $(@D) > $(TARGET_DIR)/usr/share/zyperos/closed/mali-g57.list
 endef
 
