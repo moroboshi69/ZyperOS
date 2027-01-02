@@ -3590,6 +3590,7 @@ bool plat_charge_read(ch_reading *r)
 		close(fd);
 		st[n > 0 ? n : 0] = '\0';
 		r->full = !strncmp(st, "Full", 4);
+		r->charging = !strncmp(st, "Charging", 8);
 		/* plastron's rk817 says so while the charge limit holds it, and
 		 * only with its own input in: a board's own charger input alone
 		 * (RK_DC_ONLINE) is no limit's hold. Nor is it one with no limit

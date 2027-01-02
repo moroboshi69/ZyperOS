@@ -78,10 +78,15 @@ static const char *kind_word(ch_kind k)
 	                    : T(S_CHARGING_CHARGER);
 }
 
+bool ch_full(const ch_reading *r)
+{
+	return r->full || (r->pct >= 100 && !(r->charging && (!r->ma_known || r->ma >= CH_MA_OVER)));
+}
+
 void ch_words(const ch_reading *r, int eta_min, bool settling,
               char *speed, size_t sn, char *when, size_t wn)
 {
-	bool full = r->full || r->pct >= 100;
+	bool full = ch_full(r);
 	int lim = r->limit > 0 && r->limit < 100 ? r->limit : 0;
 	bool kept = lim && r->held && r->online && !full;
 
@@ -134,8 +139,9 @@ bool ch_fake_parse(const char *line, ch_reading *r)
 	r->now_mah = 3000 * pct / 100;
 	r->kind = !strcmp(kind, "computer") ? CH_COMPUTER : !strcmp(kind, "unknown") ? CH_UNKNOWN : CH_WALL;
 	r->online = online != 0;
-	r->full = pct >= 100;
 	r->held = held != 0 && r->online;
+	r->charging = r->online && !r->held && ma >= CH_MA_CHARGING;
+	r->full = pct >= 100 && !r->charging;
 	return true;
 }
 
