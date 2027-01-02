@@ -18,7 +18,7 @@
  "The second controller operates P2.": "Tay cầm thứ hai điều khiển P2.",
  "Both players use the same buttons in turn.": "Hai người chơi luân phiên dùng cùng bộ nút.",
  "Nintendo 64": "Nintendo 64",
- "Both handhelds use ParallelN64 with software rendering. They exchange buttons and stick positions.": "Cả hai máy dùng ParallelN64 với kết xuất bằng phần mềm. Hai máy trao đổi trạng thái nút và vị trí cần điều khiển.",
+ "Both handhelds use ParallelN64. They exchange buttons and stick positions.": "Cả hai máy dùng ParallelN64. Hai máy trao đổi trạng thái nút và vị trí cần điều khiển.",
  "A running game can keep hardware rendering. If video stops, use the phone as a controller.": "Trò chơi đang chạy có thể tiếp tục dùng phần cứng để kết xuất. Nếu mất hình, hãy dùng điện thoại làm tay cầm.",
  "Unavailable": "Không khả dụng",
  "GB · GBC · GBA": "GB · GBC · GBA",

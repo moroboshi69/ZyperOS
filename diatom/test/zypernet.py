@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from pathlib import Path
 import mmap
 import os
+import re
 import select
 import socket
 import struct
@@ -446,6 +447,48 @@ def keys_while_late():
         alike(a, b)
 
 
+def parted(at):
+    """A byte of one console that is another one: the match ends on both, and
+    at the next look at it, which comes once in 60 frames and travels for 60
+    more at most. Wherever in the memory it is, and in the save"""
+    with match('snes', STUBCORE_RAM='8388608', STUBCORE_DRIFT=('', f'70:{at}')) as (a, b, _):
+        said = {s.hear('EXIT') for s in (a, b)}
+        assert 'EXIT\treason=differs' in said and said <= {'EXIT\treason=differs', 'EXIT\treason=linklost'}, said
+        for s in (a, b):
+            assert 70 < len(s.rows()) <= 70 + 2 * 60 + 8, len(s.rows())
+            s.quit()
+        assert any('Game states differ' in s.log.read_text(errors='replace') for s in (a, b))
+
+
+def cost(system):
+    """The line at the end of a match: how long the other one was waited for,
+    with a late link and without, and none of a pause in it"""
+    line = re.compile(r'ZyperNet match: (\d+) frames; (\d+) waited for the other handheld, (\d+) ms in all, ([\d.]+) at most; '
+                      r'this console ([\d.]+) ms a frame, ([\d.]+) at most; comparing ([\d.]+), ([\d.]+) at most')
+    for late in (0, .06):
+        with match(system) as (a, b, wire):
+            wire.late = [late, late]
+            a.ran(40)
+            a.ask('PAUSE', 'PAUSED')
+            b.hear('PAUSED')
+            time.sleep(.6)
+            a.ask('RESUME', 'RUNNING')
+            b.hear('LINKBACK')
+            b.ask('RESUME', 'RUNNING')
+            b.ran(40)
+            ends(a, b)
+            for s in (a, b):
+                s.quit()
+                got = line.findall(s.log.read_text(errors='replace'))
+                assert len(got) == 1, got
+                frames, waited, wait, longest = (float(n) for n in got[0][:4])
+                # The frames of the warmup are before the match
+                assert 0 <= len(s.rows()) - frames <= 3, (len(s.rows()), frames)
+                assert longest < 600, got
+                if late:
+                    assert waited > frames / 4 and wait > 300 and longest > 20, got
+
+
 def home():
     """MENU and START go home; the START of it is not the game's"""
     with match() as (a, b, _):
@@ -538,6 +581,11 @@ CASES = {
     'a solo game before and after': between,
     'pauses': pauses,
     'keys while the other one is late': keys_while_late,
+    'a console that parted, first byte': lambda: parted(4),
+    'a console that parted, in the middle': lambda: parted(5000001),
+    'a console that parted, last byte': lambda: parted(8388607),
+    'what a match cost, SNES': lambda: cost('snes'),
+    'what a match cost, N64': lambda: cost('n64'),
     'the way home': home,
     'a silent link': silent,
     'a lost link': lambda: lost(False),

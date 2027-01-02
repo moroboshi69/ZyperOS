@@ -373,7 +373,7 @@ int main(int argc, char **argv)
 	free(image);
 	char settings[128];
 	int count = snprintf(settings, sizeof settings, "zn-lab-1 %s joypad joypad cold %u %u",
-	                     n64 ? "angrylion-cxd4-1" : "defaults", (unsigned)live, frames);
+	                     n64 ? "angrylion-cxd4-2" : "defaults", (unsigned)live, frames);
 	cableid_sha256(settings, (size_t)count, cfg.settings);
 	local_name = argv[9];
 	if (strcmp(local_name, "-")) {

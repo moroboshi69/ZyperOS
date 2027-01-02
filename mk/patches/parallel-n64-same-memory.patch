@@ -1,0 +1,369 @@
+Glide64: two consoles play one game, each drawn by its own GPU
+
+In a match two handhelds run the same game with the same pads, and stay
+together for as long as both consoles' memories are the same. ParallelN64 has
+one way for the GPU into that memory: CopyFrameBuffer reads the picture back,
+for the games that Glide64 knows to draw with it or to look at it. No two GPUs
+give the same pixels, so from that frame on the two memories differ, and a
+game that reads the pixels goes another way on each side.
+
+retro_zypernet_same_memory(true), before retro_load_game, keeps them out. The
+picture goes into a memory of Glide64's own, at the same address, and the
+console gets one dark pixel for each of its pixels, the same on both sides.
+Whatever Glide64 draws from that address afterwards (a texture, a copy to
+another buffer, the picture put back on the screen) comes from its own memory
+for as long as the dark pixels are there. What the game writes over them is
+the game's.
+
+So a picture behind a pause menu, a trail or a mirror made by drawing stays as
+it is. What changes is a picture that the game's own program takes out of the
+memory and works on: it takes dark pixels. The other writes of Glide64 into
+the memory are made by the CPU from the memory, and are the same on both.
+
+Off, which is every game but a match, nothing is different: no memory is taken
+and the pixels go where they went.
+
+mk/n64-start-check.sh plays tools/n64-drawtest.py --reads-back on two GPUs
+that give random pixels, without the switch and with it.
+
+--- a/glide2gl/src/Glide64/Framebuffer_glide64.c
++++ b/glide2gl/src/Glide64/Framebuffer_glide64.c
+@@ -66,6 +66,101 @@
+ static uint16_t *zLUT;
+ uint16_t *glide64_frameBuffer;
+ 
++/* Two consoles that play one game (retro_zypernet_same_memory). Each draws
++ * with its own GPU, and no two GPUs give the same pixels, so a picture that is
++ * read back must not reach the console's memory: the game can read it there,
++ * and the two would part. The memory gets one dark pixel for each, the same
++ * on both, and the picture stays here beside it, at the same address. What
++ * draws from that address later, a texture or the screen's own copy, finds
++ * the picture for as long as the dark pixels stand. */
++bool glide64_same_memory;
++#define DARK16 UINT64_C(0x0843084308430843)   /* RGBA 5551: 1, 1, 1, opaque */
++#define DARK32 UINT64_C(0x080808FF080808FF)   /* RGBA 8888: the same */
++static uint8_t *own_picture, *own_view;       /* as long as the memory, each */
++static uint8_t own_page[(0x800000 >> 12) + 1];/* the 4 KB with any of it */
++
++static bool own_ready(void)
++{
++   if (!own_picture)
++      own_picture = (uint8_t*)calloc(BMASK + 1, 2);
++   if (own_picture)
++      own_view    = own_picture + BMASK + 1;
++   return own_picture != NULL;
++}
++
++void glide64_own_release(void)
++{
++   free(own_picture);
++   own_picture = own_view = NULL;
++   memset(own_page, 0, sizeof(own_page));
++}
++
++static bool own_has(uint32_t at, uint32_t n)
++{
++   uint32_t page;
++   if (!own_picture || !n || at > BMASK || n > BMASK + 1 - at)
++      return false;
++   for (page = at >> 12; page <= (at + n - 1) >> 12; page++)
++      if (own_page[page])
++         return true;
++   return false;
++}
++
++static void own_mark(uint32_t at, uint32_t n)
++{
++   uint32_t page;
++   for (page = at >> 12; n && page <= (at + n - 1) >> 12; page++)
++      own_page[page] = 1;
++}
++
++/* The memory to draw from: in it, the n bytes at `at` are what a game alone
++ * would have there */
++uint8_t *glide64_drawn_from(uint32_t at, uint32_t n)
++{
++   uint32_t i, end;
++   const uint64_t *ram = (const uint64_t*)gfx_info.RDRAM;
++   const uint64_t *own = (const uint64_t*)own_picture;
++   uint64_t *view      = (uint64_t*)own_view;
++
++   if (!own_has(at, n))
++      return gfx_info.RDRAM;
++   end = MIN(at + n + 7, BMASK + 1) >> 3;
++   for (i = at >> 3; i < end; i++)
++      view[i] = ram[i] == DARK16 || ram[i] == DARK32 ? own[i] : ram[i];
++   return own_view;
++}
++
++/* The same for a picture on its way to the screen, which stops at the
++ * memory's end */
++static uint8_t *shown_from(FB_TO_SCREEN_INFO *fb_info)
++{
++   uint32_t n = (fb_info->width * (fb_info->lr_y + 1)) << fb_info->size >> 1;
++   if (fb_info->addr > BMASK)
++      return gfx_info.RDRAM;
++   return glide64_drawn_from(fb_info->addr, MIN(n, BMASK + 1 - fb_info->addr));
++}
++
++/* A copy inside the memory, and of the picture beside it */
++void glide64_copy_drawn(uint32_t to, uint32_t from, uint32_t n)
++{
++   memcpy(gfx_info.RDRAM + to, gfx_info.RDRAM + from, n);
++   if (!own_has(from, n) || to > BMASK || n > BMASK + 1 - to)
++      return;
++   memcpy(own_picture + to, own_picture + from, n);
++   own_mark(to, n);
++}
++
++/* Lines of a picture just put in own_picture: the memory's side of them */
++static void own_darken(uint32_t at, uint32_t n)
++{
++   const uint64_t dark = g_gdp.fb_size == G_IM_SIZ_16b ? DARK16 : DARK32;
++   uint32_t i;
++   for (i = 0; i + 8 <= n; i += 8)
++      memcpy(gfx_info.RDRAM + at + i, &dark, 8);
++   memcpy(gfx_info.RDRAM + at + i, &dark, n - i);
++   own_mark(at, n);
++}
++
+ extern int dzdx;
+ 
+ static struct vertexi *max_vtx;                   // Max y vertex (ending vertex)
+@@ -659,7 +754,7 @@ static void DrawRE2Video256(FB_TO_SCREEN_INFO *fb_info)
+    uint32_t h, w;
+    int tmu;
+    GrTexInfo t_info;
+-   uint32_t *src          = (uint32_t*)(gfx_info.RDRAM + fb_info->addr);
++   uint32_t *src          = (uint32_t*)(shown_from(fb_info) + fb_info->addr);
+    uint16_t *tex          = (uint16_t*)texture_buffer;
+    uint16_t *dst          = (uint16_t*)tex;
+ 
+@@ -716,7 +811,7 @@ static void DrawFrameBufferToScreen256(FB_TO_SCREEN_INFO *fb_info)
+ 
+   width                  = fb_info->lr_x - fb_info->ul_x + 1;
+   height                 = fb_info->lr_y - fb_info->ul_y + 1;
+-  image                  = (uint8_t*)(gfx_info.RDRAM + fb_info->addr);
++  image                  = (uint8_t*)(shown_from(fb_info) + fb_info->addr);
+   width256               = ((width - 1) >> 8) + 1;
+   height256              = ((height - 1) >> 8) + 1;
+   t_info.smallLodLog2    = t_info.largeLodLog2 = GR_LOD_LOG2_256;
+@@ -817,7 +912,7 @@ static bool DrawFrameBufferToScreen(FB_TO_SCREEN_INFO *fb_info)
+       return true;
+    }
+ 
+-   image = (uint8_t*)(gfx_info.RDRAM + fb_info->addr);
++   image = (uint8_t*)(shown_from(fb_info) + fb_info->addr);
+ 
+    texwidth               = 512;
+    scale                  = 0.5f;
+@@ -978,6 +1073,8 @@ void CopyFrameBuffer(int32_t buffer)
+ {
+    uint32_t height = 0;
+    uint32_t width  = gDP.colorImage.width;//*gfx_info.VI_WIDTH_REG;
++   uint8_t *to     = gfx_info.RDRAM;
++   uint32_t pixel  = g_gdp.fb_size == G_IM_SIZ_16b ? 2 : 4;
+ 
+    if (fb_emulation_enabled && !(settings.hacks&hack_PPL))
+    {
+@@ -992,6 +1089,14 @@ void CopyFrameBuffer(int32_t buffer)
+          height -= rdp.ci_upper_bound;
+    }
+ 
++   if (glide64_same_memory)
++   {
++      if (!width || gDP.colorImage.address > BMASK || !own_ready())
++         return;
++      height = MIN(height, (BMASK + 1 - gDP.colorImage.address) / (width * pixel));
++      to     = own_picture;
++   }
++
+    if (rdp.scale_x < 1.1f)
+    {
+       uint16_t * ptr_src = (uint16_t*)glide64_frameBuffer;
+@@ -1007,7 +1112,7 @@ void CopyFrameBuffer(int32_t buffer)
+ 
+          if (g_gdp.fb_size == G_IM_SIZ_16b)
+          {
+-            uint16_t *ptr_dst   = (uint16_t*)(gfx_info.RDRAM + gDP.colorImage.address);
++            uint16_t *ptr_dst   = (uint16_t*)(to + gDP.colorImage.address);
+ 
+             for (y = 0; y < height; y++)
+             {
+@@ -1023,7 +1128,7 @@ void CopyFrameBuffer(int32_t buffer)
+          }
+          else
+          {
+-            uint32_t *ptr_dst = (uint32_t*)(gfx_info.RDRAM + gDP.colorImage.address);
++            uint32_t *ptr_dst = (uint32_t*)(to + gDP.colorImage.address);
+             for (y = 0; y < height; y++)
+             {
+                for (x = 0; x < width; x++)
+@@ -1036,6 +1141,8 @@ void CopyFrameBuffer(int32_t buffer)
+                }
+             }
+          }
++         if (glide64_same_memory)
++            own_darken(gDP.colorImage.address, width * height * pixel);
+       }
+    }
+    else
+@@ -1076,7 +1183,7 @@ void CopyFrameBuffer(int32_t buffer)
+          {
+             int y, x;
+             uint16_t *ptr_src   = (uint16_t*)info.lfbPtr;
+-            uint16_t *ptr_dst   = (uint16_t*)(gfx_info.RDRAM + gDP.colorImage.address);
++            uint16_t *ptr_dst   = (uint16_t*)(to + gDP.colorImage.address);
+ 
+             for (y = y_start; y < y_end; y++)
+             {
+@@ -1094,7 +1201,7 @@ void CopyFrameBuffer(int32_t buffer)
+          {
+             int y, x;
+             uint16_t *ptr_src   = (uint16_t*)info.lfbPtr;
+-            uint32_t *ptr_dst = (uint32_t*)(gfx_info.RDRAM + gDP.colorImage.address);
++            uint32_t *ptr_dst = (uint32_t*)(to + gDP.colorImage.address);
+ 
+             for (y = y_start; y < y_end; y++)
+             {
+@@ -1109,6 +1216,13 @@ void CopyFrameBuffer(int32_t buffer)
+             }
+          }
+ 
++         if (glide64_same_memory)
++         {
++            int y;
++            for (y = y_start; y < y_end; y++)
++               own_darken(gDP.colorImage.address + (x_start + y * width) * pixel, (x_end - x_start) * pixel);
++         }
++
+          // Unlock the backbuffer
+          grLfbUnlock (GR_LFB_READ_ONLY, buffer);
+          LRDP("LfbLock.  Framebuffer copy complete.\n");
+--- a/glide2gl/src/Glide64/Framebuffer_glide64.h
++++ b/glide2gl/src/Glide64/Framebuffer_glide64.h
+@@ -93,6 +93,11 @@ void DrawPartFrameBufferToScreen(void);
+ void DrawWholeFrameBufferToScreen(void);
+ void CopyFrameBuffer (int32_t buffer);
+ 
++extern bool glide64_same_memory;
++void glide64_own_release(void);
++uint8_t *glide64_drawn_from(uint32_t at, uint32_t n);
++void glide64_copy_drawn(uint32_t to, uint32_t from, uint32_t n);
++
+ void drawViRegBG(void);
+ 
+ #ifdef __cplusplus
+--- a/glide2gl/src/Glide64/TexLoad.c
++++ b/glide2gl/src/Glide64/TexLoad.c
+@@ -4,6 +4,7 @@
+ #include "Combine.h"
+ #include "Util.h"
+ #include "GlideExtensions.h"
++#include "Framebuffer_glide64.h"
+ 
+ #include "../../Graphics/RDP/gDP_state.h"
+ #include "../../Graphics/image_convert.h"
+@@ -741,7 +742,8 @@ void LoadTile32b(uint32_t tile, uint32_t ul_s, uint32_t ul_t, uint32_t width, ui
+     const uint32_t line  = g_gdp.tile[tile].line << 2;
+     const uint32_t tbase = g_gdp.tile[tile].tmem << 2;
+     const uint32_t addr  = g_gdp.ti_address >> 2;
+-    const uint32_t* src  = (const uint32_t*)gfx_info.RDRAM;
++    const uint32_t* src  = (const uint32_t*)glide64_drawn_from((addr + ul_t * g_gdp.ti_width + ul_s) << 2,
++          ((height - 1) * g_gdp.ti_width + width) << 2);
+     uint16_t *tmem16     =(uint16_t*)g_gdp.tmem;
+ 
+     for (j = 0; j < height; j++)
+@@ -768,7 +770,8 @@ void LoadTile32b(uint32_t tile, uint32_t ul_s, uint32_t ul_t, uint32_t width, ui
+ void LoadBlock32b(uint32_t tile, uint32_t ul_s,
+                   uint32_t ul_t, uint32_t lr_s, uint32_t dxt)
+ {
+-    const uint32_t * src       = (const uint32_t*)gfx_info.RDRAM;
++    const uint32_t * src       = (const uint32_t*)glide64_drawn_from(
++          g_gdp.ti_address + ((ul_t * g_gdp.ti_width + ul_s) << 2), (lr_s - ul_s + 3) << 4);
+     const uint32_t tb          = g_gdp.tile[tile].tmem << 2;
+     const uint32_t tiwindwords = g_gdp.ti_width;
+     const uint32_t slindwords  = ul_s;
+--- a/glide2gl/src/Glide64/glide64_gDP.c
++++ b/glide2gl/src/Glide64/glide64_gDP.c
+@@ -3,6 +3,7 @@
+ #include "glide64_gDP.h"
+ #include "Combine.h"
+ #include "Util.h"
++#include "Framebuffer_glide64.h"
+ 
+ #include "../../Graphics/RDP/gDP_state.h"
+ 
+@@ -579,7 +580,7 @@ void glide64gDPLoadBlock( uint32_t tile, uint32_t ul_s, uint32_t ul_t,
+    if (g_gdp.ti_size == G_IM_SIZ_32b)
+       LoadBlock32b(tile, ul_s, ul_t, lr_s, dxt);
+    else
+-      loadBlock((uint32_t *)gfx_info.RDRAM, (uint32_t *)dst, off, _dxt, cnt);
++      loadBlock((uint32_t *)glide64_drawn_from(off, (cnt << 3) + 8), (uint32_t *)dst, off, _dxt, cnt);
+ 
+    g_gdp.ti_address += cnt << 3;
+    g_gdp.tile[tile].tl = ul_t + ((dxt*cnt)>>11);
+@@ -658,7 +659,7 @@ void glide64gDPLoadTile(uint32_t tile, uint32_t ul_s, uint32_t ul_t,
+       wid_64 = g_gdp.tile[tile].line;
+       dst    = ((uint8_t*)g_gdp.tmem) + (g_gdp.tile[tile].tmem << 3);
+       end    = ((uint8_t*)g_gdp.tmem) + 4096 - (wid_64<<3);
+-      loadTile((uint32_t *)gfx_info.RDRAM, (uint32_t *)dst, wid_64, height, line_n, offs, (uint32_t *)end);
++      loadTile((uint32_t *)glide64_drawn_from(offs, line_n * (height - 1) + (wid_64 << 3) + 8), (uint32_t *)dst, wid_64, height, line_n, offs, (uint32_t *)end);
+    }
+ }
+ 
+--- a/glide2gl/src/Glide64/glide64_rdp.c
++++ b/glide2gl/src/Glide64/glide64_rdp.c
+@@ -1353,8 +1353,8 @@ static void rdp_setcolorimage(uint32_t w0, uint32_t w1)
+                         CopyFrameBuffer (GR_BUFFER_BACKBUFFER);
+                         rdp.fb_drawn = true;
+                      }
+-                     memcpy(gfx_info.RDRAM+cur_fb->addr,
+-                           gfx_info.RDRAM + gDP.colorImage.address,
++                     glide64_copy_drawn(cur_fb->addr,
++                           gDP.colorImage.address,
+                            (cur_fb->width*cur_fb->height)<<cur_fb->size>>1);
+                   }
+                }
+@@ -1375,8 +1375,8 @@ static void rdp_setcolorimage(uint32_t w0, uint32_t w1)
+             if (!rdp.motionblur || (settings.frame_buffer&fb_motionblur))
+             {
+                if (cur_fb->width == gDP.colorImage.width)
+-                  memcpy(gfx_info.RDRAM+cur_fb->addr,
+-                        gfx_info.RDRAM+rdp.maincimg[1].addr,
++                  glide64_copy_drawn(cur_fb->addr,
++                        rdp.maincimg[1].addr,
+                         (cur_fb->width*cur_fb->height)<<cur_fb->size>>1);
+                //rdp.skip_drawing = true;
+             }
+--- a/glide2gl/src/Glide64/glidemain.c
++++ b/glide2gl/src/Glide64/glidemain.c
+@@ -289,6 +289,7 @@ void ReleaseGfx(void)
+    grSstWinClose (0);
+ 
+    ZLUT_release();
++   glide64_own_release();
+    ClearCache ();
+    rdp_free();
+ }
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -1967,6 +1967,18 @@ void retro_run (void)
+    } while (emu_step_render());
+ }
+ 
++#ifdef HAVE_GLIDE64
++/* ZyperOS: this console plays one game with another one (ZyperNet's match).
++ * Before retro_load_game. Glide64 then leaves no pixel of this GPU in the
++ * console's memory (Framebuffer_glide64.c), which is the one thing in it that
++ * two kinds of GPU would make different. */
++RETRO_API void retro_zypernet_same_memory(bool on)
++{
++   extern bool glide64_same_memory;
++   glide64_same_memory = on;
++}
++#endif
++
+ void retro_reset (void)
+ {
+     CoreDoCommand(M64CMD_RESET, 1, (void*)0);

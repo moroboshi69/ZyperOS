@@ -5,6 +5,7 @@
 #include "warmup.h"
 #include "../../src/zypernet/zypernet.h"
 #include "../../src/zypernet/n64.h"
+#include "../../src/zypernet/compare.h"
 #include "../../src/cableid.h"
 
 #include <errno.h>
@@ -44,13 +45,30 @@ static struct {
 	int64_t heard, said;
 	unsigned ticks;
 	diatom_match_end over;
+	bool gpu;                   /* both draw with one, in this system's match */
+	zn_sum sum;                 /* what was seen of the memory so far, a part a frame */
+	bool unseen;                /* the core gave no memory to look at */
+	/* For the line at the end, in microseconds: when this frame began to wait
+	 * for the other handheld, and what was spent on it, here and on the look
+	 * at the memory */
+	int64_t waits_since;
+	struct { unsigned waited; int64_t wait, wait_most, core, core_most, look, look_most; } cost;
 } m = { .fd = -1, .file = -1, .bytes = MAP_FAILED };
 
-static int64_t now_ms(void)
+static int64_t now_us(void)
 {
 	struct timespec t;
 	clock_gettime(CLOCK_MONOTONIC, &t);
-	return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+	return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
+}
+
+static int64_t now_ms(void) { return now_us() / 1000; }
+
+/* `us` more in `sum`, and in `most` if it is the longest */
+static void spent(int64_t us, int64_t *sum, int64_t *most)
+{
+	*sum += us;
+	if (us > *most) *most = us;
 }
 
 static bool over(diatom_match_end why)
@@ -172,29 +190,42 @@ static int16_t input(unsigned port, unsigned device, unsigned index, unsigned id
 	return id < 16 && (p->buttons & (1u << id));
 }
 
+/* Part `part` of `parts` of the console's memory and of its save, into the
+ * sum. A serialized state is not for this: it may contain addresses. */
+static void look_at(unsigned part, unsigned parts)
+{
+	for (int i = 0; i < 2; i++) {
+		const unsigned id = i ? RETRO_MEMORY_SAVE_RAM : RETRO_MEMORY_SYSTEM_RAM;
+		const size_t n = m.core->get_memory_size(id);
+		const void *p = m.core->get_memory_data(id);
+		if (i && !n) continue;
+		if (!n || !p) m.unseen = true;
+		else zn_sum_part(&m.sum, p, n, part, parts);
+	}
+}
+
 static bool run(const zn_pad inputs[ZN_PORTS], bool replay)
 {
 	(void)replay; /* ZN_DELAY has none */
 	memcpy(m.pads, inputs, sizeof m.pads);
+	const int64_t t0 = now_us();
 	m.core->run();
+	const int64_t t1 = now_us();
+	look_at(m.ticks % ZN_INTERVAL, ZN_INTERVAL);
+	spent(t1 - t0, &m.cost.core, &m.cost.core_most);
+	spent(now_us() - t1, &m.cost.look, &m.cost.look_most);
 	m.ticks++;
 	return true;
 }
 
-/* Match the lab's RAM check. Serialized states may contain addresses. */
+/* All of the memory before the first frame. From then on run() has looked at
+ * each part once by the time the session asks, once an interval. */
 static bool digest(uint8_t out[32])
 {
-	uint8_t hash[64] = {0};
-	for (int i = 0; i < 2; i++) {
-		unsigned id = i ? RETRO_MEMORY_SAVE_RAM : RETRO_MEMORY_SYSTEM_RAM;
-		size_t n = m.core->get_memory_size(id);
-		if (i && !n) continue;
-		const void *p = m.core->get_memory_data(id);
-		if (!n || !p) return false;
-		cableid_sha256(p, n, hash + 32 * i);
-	}
-	cableid_sha256(hash, sizeof hash, out);
-	return true;
+	_Static_assert(sizeof m.sum.lane == 32, "the sum is the digest");
+	if (!m.playing) look_at(0, 1);
+	memcpy(out, m.sum.lane, 32);
+	return !m.unseen;
 }
 
 /* Keep one read-only mapping of the agreed cartridge until unload. For
@@ -234,7 +265,7 @@ static bool digest_file(const char *path, uint8_t out[32])
 }
 
 bool diatom_match_open(const char *system, unsigned seat, const char *socket, const char *library,
-                       const char *game, bool (*leave)(void))
+                       const char *game, bool gpu, bool (*leave)(void))
 {
 	char profile[128];
 	const zn_link link = { send_bytes, recv_bytes, readable, NULL };
@@ -246,9 +277,11 @@ bool diatom_match_open(const char *system, unsigned seat, const char *socket, co
 	if (!m.cfg.system || seat >= ZN_PORTS || !realpath(game, m.game) || !digest_file(library, m.cfg.core))
 		return over(MATCH_REFUSED);
 	/* What both must agree on beside the core: how the game starts, its
-	 * options, and that each end says when it is paused */
-	snprintf(profile, sizeof profile, "diatom-zn-2 %s joypad joypad cold %d",
-	         n64 ? "angrylion-cxd4-1" : "defaults", WARMUP_FRAMES);
+	 * options, that each end says when it is paused, and how the memory is
+	 * compared */
+	m.gpu = n64 && gpu;
+	snprintf(profile, sizeof profile, "diatom-zn-3 %s joypad joypad cold %d",
+	         !n64 ? "defaults" : m.gpu ? "glide64-hle-1" : "angrylion-cxd4-2", WARMUP_FRAMES);
 	cableid_sha256(profile, strlen(profile), m.cfg.settings);
 	m.file = open(m.game, O_RDONLY | O_CLOEXEC);
 	m.bytes = map_file(m.file, zn_rom_limit(m.cfg.system), &m.size);
@@ -269,7 +302,17 @@ bool diatom_match_start(diatom_core *core)
 	core->get_system_info(&info);
 	if (!info.library_name || strcmp(info.library_name, expected)) return over(MATCH_REFUSED);
 #define OPTION(key, value) if (!diatom_options_set(key, value)) return over(MATCH_REFUSED);
-	if (n64) {
+	if (m.gpu) {
+		/* Each end's GPU draws its own picture, as in a game alone. None of
+		 * it may get into the console's memory, which a core without this
+		 * cannot promise. */
+		if (!core->zn_same_memory) {
+			fprintf(stderr, "diatom: ZyperNet: this core cannot keep the GPU's pixels out of the console\n");
+			return over(MATCH_REFUSED);
+		}
+		core->zn_same_memory(true);
+		ZN_N64_GPU_OPTIONS(OPTION)
+	} else if (n64) {
 		ZN_N64_OPTIONS(OPTION)
 	}
 #undef OPTION
@@ -285,9 +328,8 @@ bool diatom_match_start(diatom_core *core)
 		game.size = m.agreed.size;
 	}
 	if (!strcmp(expected, "mGBA ZyperNet")) game.meta = m.cfg.host ? "zypernet:1" : "zypernet:2";
-	/* No GPU: two of them do not draw the same, and a game can read its
-	 * picture back */
-	if (!diatom_core_start_verified(core, &game) || diatom_hw_active()) return over(MATCH_REFUSED);
+	/* The way of drawing that the two agreed on, and no other */
+	if (!diatom_core_start_verified(core, &game) || diatom_hw_active() != m.gpu) return over(MATCH_REFUSED);
 	for (unsigned i = 0; i < 4; i++)
 		if (i < ZN_PORTS || n64)
 			core->set_controller_port_device(i, i < ZN_PORTS ? RETRO_DEVICE_JOYPAD : RETRO_DEVICE_NONE);
@@ -347,7 +389,12 @@ static diatom_match_turn turn(void)
 {
 	enum zn_result r = zn_turn(m.session);
 	if (r == ZN_OK) return MATCH_RUN;
-	if (r == ZN_WAITING) return MATCH_WAIT;
+	if (r == ZN_WAITING) {
+		if (m.offered && !m.paused && !m.waits_since) m.waits_since = now_us();
+		return MATCH_WAIT;
+	}
+	/* The other player's menu is no wait for the link or the console */
+	m.waits_since = 0;
 	if (r == ZN_AWAY) return MATCH_AWAY;
 	failed(r);
 	return MATCH_OVER;
@@ -367,6 +414,11 @@ diatom_match_turn diatom_match_look(bool wait)
 
 void diatom_match_run(void)
 {
+	if (m.waits_since) {
+		m.cost.waited++;
+		spent(now_us() - m.waits_since, &m.cost.wait, &m.cost.wait_most);
+		m.waits_since = 0;
+	}
 	enum zn_result r = zn_frame(m.session);
 	m.offered = false;
 	if (r != ZN_OK) failed(r);
@@ -375,6 +427,7 @@ void diatom_match_run(void)
 void diatom_match_pause(bool paused)
 {
 	m.paused = paused;
+	m.waits_since = 0;
 	if (m.over || !m.playing) return;
 	enum zn_result r = zn_say(m.session, paused);
 	if (r != ZN_OK) failed(r);
@@ -389,8 +442,22 @@ bool diatom_match_away(void) { return !m.over && turn() == MATCH_AWAY; }
 int diatom_match_fd(void) { return m.fd; }
 diatom_match_end diatom_match_over(void) { return m.over; }
 
+/* What a match cost, for a report of a slow one: a link that is late shows in
+ * the waits, a console that is slow in its own frames. */
+static void say_cost(void)
+{
+	if (!m.ticks) return;
+#define MS(us) (double)(us) / 1000
+	printf("diatom: ZyperNet match: %u frames; %u waited for the other handheld, %.0f ms in all, %.1f at most; "
+	       "this console %.2f ms a frame, %.1f at most; comparing %.3f, %.3f at most\n", m.ticks, m.cost.waited,
+	       MS(m.cost.wait), MS(m.cost.wait_most), MS(m.cost.core) / m.ticks, MS(m.cost.core_most),
+	       MS(m.cost.look) / m.ticks, MS(m.cost.look_most));
+#undef MS
+}
+
 void diatom_match_close(void)
 {
+	say_cost();
 	zn_close(m.session);
 	if (m.fd >= 0) close(m.fd);
 	if (m.bytes != MAP_FAILED) munmap(m.bytes, m.size);
