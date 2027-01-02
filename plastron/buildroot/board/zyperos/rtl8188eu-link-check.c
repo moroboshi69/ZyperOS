@@ -2,7 +2,8 @@
 /*
  * Host checks for what the RTL8188EU adapters' driver tells cfg80211 of its
  * link (package rtl8188eu, patches/rtl8188eu/0002 and later): a handheld whose
- * network goes away must be able to join the next one. The driver's own
+ * network goes away must be able to join the next one, and one that moves
+ * between two access points of a network must stay on it. The driver's own
  * functions (rtl8188eu-link-driver.c, the patches on them) and Linux 7.1.2's
  * own (rtl8188eu-link-sme.c) run here against each other. What stands between
  * them is written here: the driver's queue of commands, cfg80211's queue of
@@ -800,9 +801,68 @@ static void lost_network(void)
 	check(nevents == 0, "a host tells of no link");
 }
 
+/* From one access point of the home network to the other, as wpa_supplicant
+ * moves: one connect that names the one it leaves */
+static void moved(void)
+{
+	NDIS_802_11_SSID any = { 0 };
+	int err;
+
+	start();
+	join(HOME_NEAR);
+	err = connect_from(HOME_FAR, air[HOME_NEAR].bssid);
+	check(!err && nevents == 0, "the old link's end is not told in the middle of the connect that replaces it");
+	settle();
+	check(told.connected == 1 && !told.disconnected && !told.rejected, "a move to another access point is one connect");
+	check(on_network(HOME_FAR), "after a move both hold the new access point, and its keys go in");
+	check(!warned, "no kernel warning over a move");
+	memset(&told, 0, sizeof told);
+	deauth(HOME_FAR);
+	settle();
+	check(told.disconnected == 1 && !told.rejected && on_none(), "and the new link's end is a lost link");
+
+	/* Asked for while the driver scans: the join waits for the scan's end */
+	start();
+	join(HOME_NEAR);
+	rtw_sitesurvey_cmd(adapter, &any, 1, NULL, 0);
+	err = connect_from(HOME_FAR, air[HOME_NEAR].bssid);
+	settle();
+	check(!err && told.connected == 1 && !told.disconnected && on_network(HOME_FAR) && !warned,
+	      "a move asked for during a scan is one connect too");
+
+	/* The new access point refuses */
+	start();
+	join(HOME_NEAR);
+	air[HOME_FAR].takes = false;
+	err = connect_from(HOME_FAR, air[HOME_NEAR].bssid);
+	settle();
+	check(!err && !told.connected && told.disconnected == 1 && on_none() && !warned,
+	      "a move that fails is the end of the old link");
+	check(join(HOME_NEAR) == 0 && on_network(HOME_NEAR), "and the old access point is joined again");
+
+	/* The driver has no memory for the join, with the old link left: the
+	 * connect fails at once. cfg80211 holds the old link then, and
+	 * wpa_supplicant's answer to "already" (leave, and ask again) works */
+	start();
+	join(HOME_NEAR);
+	adapter->mlmepriv.LinkDetectInfo.bBusyTraffic = true;
+	join_cmd_fails = true;
+	check(connect_from(HOME_FAR, air[HOME_NEAR].bssid) != 0, "a join that cannot start is an error");
+	settle();
+	join_cmd_fails = false;
+	scan();
+	check(connect_from(HOME_FAR, NULL) == -EALREADY, "and cfg80211 still holds the old link");
+	cfg80211_disconnect(&phy, &ndev, 3, false);
+	settle();
+	check(told.disconnected == 1 && on_none(), "a disconnect then ends it for both");
+	scan();
+	check(join(HOME_FAR) == 0 && on_network(HOME_FAR) && !warned, "and the network is joined");
+}
+
 int main(void)
 {
 	lost_network();
+	moved();
 	free(ndev.ieee80211_ptr);
 	printf("rtl8188eu-link-check: %d checks, %d failed\n", checks, failed);
 	return failed != 0;
