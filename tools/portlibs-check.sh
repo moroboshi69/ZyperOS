@@ -1374,6 +1374,8 @@ python3 -I tools/lib32-vulkan-check.py || fail "lib32: PanVK loader, driver and 
 # Mesa's memory pools, as our patches leave them, run over made-up buffers.
 python3 -I tools/mesa-pool-check.py || fail "mesa3d-px2: Panfrost's memory pools"
 
+sh tools/image-rest-check.sh || fail "what the image build takes out at its end: the lines above"
+
 echo "plastron's scripts/ports-own-cxx.py over made-up roots"
 python3 -I tools/portcxx-check.py "$D.cxx" || fail "scripts/ports-own-cxx.py: the lines above"
 
