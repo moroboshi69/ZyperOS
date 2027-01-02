@@ -272,6 +272,7 @@ static void game_ended(const char *why)
 static zn_path *g_match;
 
 void zn_match_way(zn_path *p) { g_match = p; }
+zn_way zn_player_way(void) { return g_match ? g_match->way : zn_browser_way(); }
 
 void zn_tick(unsigned now_ms)
 {

@@ -64,6 +64,9 @@ void zn_tick(unsigned now_ms);
  * a phone's DNS questions only so, and a phone without answers leaves it. What
  * ends the match when the way is gone is ZyperNet's own silence limit. */
 void zn_match_way(zn_path *p);
+/* The way that the game's other player is on, such a session's or a browser's:
+ * ZN_WAY_NONE with nobody on one */
+zn_way zn_player_way(void);
 
 /* ZyperNet has a page for a browser here, or is about to: port 80 and
  * zyperos.local are its own, in a DS game's session as in a streamed one */

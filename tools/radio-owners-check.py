@@ -30,7 +30,7 @@ typedef struct { int id; char text[768]; } quick_question;
 static struct { bool on, cable, phone; int way; } g_xs;
 static struct { int at, failed, mine; } g_wifi;
 static int ap, holds, player, medium, role, radio_turn = WIFI_TURN_ON, stops, watch, page, busy, transfer;
-static bool radio = true, switches = true, scanning, sharing, wifi_scan_active;
+static bool match, radio = true, switches = true, scanning, sharing, wifi_scan_active;
 #define wifi_scanning() wifi_scan_active
 static unsigned session = 1, adapter = 1, ssh, pref_writes;
 #define wifi_adapter_id() adapter
@@ -52,6 +52,8 @@ static unsigned session = 1, adapter = 1, ssh, pref_writes;
 static bool mock_switches(void) { return switches; }
 #define plat_tile_switches_wifi() mock_switches()
 #define zn_browser_way() player
+#define match_playing() match
+#define zn_player_way() player
 #define zn_browser_stop() (stops |= 1)
 #define link_private_network() (medium == LINK_WIFI && role)
 #define link_medium_now() medium
@@ -156,9 +158,19 @@ int main(void)
 	switches = false;
 	assert(wifi_press(NULL, QUICK_OVER_GAME) == QUICK_DENIED && !page);
 	switches = true;
-	holds = HOT_ZYPERNET | HOT_WATCH;
-	ap = HOTSPOT_UP;
+	/* A match on Wi-Fi keeps it, with no question; one on the cable lets it go */
+	match = true;
+	player = ZN_WAY_NETWORK;
+	assert(wifi_press(NULL, QUICK_OVER_GAME) == QUICK_DENIED && !stops && !pref_writes);
+	player = ZN_WAY_CABLE;
+	assert(wifi_press(NULL, QUICK_OVER_GAME) == QUICK_DONE && stops);
+	stops = pref_writes = 0;
 	player = ZN_WAY_HOTSPOT;
+	holds = HOT_ZYPERNET;
+	ap = HOTSPOT_UP;
+	assert(wifi_press(NULL, QUICK_OVER_GAME) == QUICK_DENIED && !stops);
+	match = false;
+	holds = HOT_ZYPERNET | HOT_WATCH;
 	watch = 1;
 	quick_question q = ask();
 	assert(q.id == CQ_HOT_OFF_PLAYER && strstr(q.text, "share"));

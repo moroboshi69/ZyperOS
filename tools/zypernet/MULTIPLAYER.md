@@ -63,7 +63,7 @@ For two handhelds, follow these steps.
 
 On NES, SNES, N64, GB, GBC and GBA, each game needs the buttons of both players for every frame.
 A pause on one handheld therefore stops both games at the same point of play.
-The player who pressed **MENU** sees Continue and Quit. The other one sees **The other player paused**.
+The player who pressed **MENU** sees the in-game menu. What a match cannot do is gray in it: states, Reset, cheats and core settings. The other one sees **The other player paused**.
 That player can change the volume and the brightness, open a menu with **MENU**, or end the match with **X**.
 When both menus are open, the game goes on after both players continue.
 A closed lid pauses the match too. POWER turns off that handheld and ends the match.
@@ -219,6 +219,7 @@ Run `make check-resident check-db check-zypernet` for the launcher checks.
 
 Run `make check-match-desk` for two launchers and two copies of Diatom in a match with each other.
 It presses the keys of both handhelds, ends the match in four ways and compares every save and state.
+Run `make check-match-menu` for the menu over such a match, row by row, and for what it sends to Diatom.
 
 For a full desktop run, build the launcher with `make native`.
 Run `make -C diatom check-multiplayer` and then `python3 -B tools/zypernet/hint-desk.py`.

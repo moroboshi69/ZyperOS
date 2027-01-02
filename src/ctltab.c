@@ -199,7 +199,7 @@ int ct_rows(const ct_model *m, ct_row *ids, menu_row *out, unsigned *vcol, ct_bu
 	 * table says so in accent-ink, whichever it shows */
 	snprintf(b->scope, sizeof b->scope, "%s",
 	         !m->scope_all ? T(S_GAMEMENU_THIS_GAME) : m->sys_label ? m->sys_label : m->tag);
-	ROW(CT_SCOPE, ((menu_row){ T(S_GAMEMENU_APPLIES_TO), b->scope, !m->fixed_game }),
+	ROW(CT_SCOPE, ((menu_row){ T(S_GAMEMENU_APPLIES_TO), b->scope, !m->fixed_game && !m->fixed_sys }),
 	    m->game_has_own ? 1u : 0u);
 	if (m->scope_all && m->game_has_own)
 		ROW(CT_OWN_NOTE, ((menu_row){ T(S_GAMEMENU_OWN_BUTTONS), NULL, false }), 0u);
@@ -214,7 +214,7 @@ int ct_rows(const ct_model *m, ct_row *ids, menu_row *out, unsigned *vcol, ct_bu
 		ROW(CT_LSTICK, ((menu_row){ T(S_STICKS_LSTICK_ROW),
 		                            T(m->lstick_on ? S_MENU_ON_TITLE : S_MENU_OFF_TITLE), true }),
 		    m->lstick_own ? 1u : 0u);
-	if (m->pak) ROW(CT_PAK, ((menu_row){ T(S_GAMEMENU_PAK), m->pak, true }), 0u);
+	if (m->pak) ROW(CT_PAK, ((menu_row){ T(S_GAMEMENU_PAK), m->pak, !m->match }), 0u);
 	/* How hard the motor runs for this game or its system (src/rumble.h) */
 	if (m->rumble) ROW(CT_RUMBLE, ((menu_row){ T(S_SYSMENU_RUMBLE), m->rumble, true }),
 	                   m->rumble_own ? 1u : 0u);
@@ -280,8 +280,8 @@ int ct_rows(const ct_model *m, ct_row *ids, menu_row *out, unsigned *vcol, ct_bu
 		}
 	}
 	ROW(CT_RESET, ((menu_row){ T(S_GAMEMENU_RESET_BUTTONS), NULL, ct_reset_live(m) }), 0u);
-	ROW(CT_HOTKEYS, ((menu_row){ ctl_page_name(CTL_HOTKEYS), NULL, true }), 0u);
-	if (m->speed_offered) ROW(CT_SPEED, ((menu_row){ T(S_SPEED_PAGE), NULL, true }), 0u);
+	ROW(CT_HOTKEYS, ((menu_row){ ctl_page_name(CTL_HOTKEYS), NULL, !m->match }), 0u);
+	if (m->speed_offered) ROW(CT_SPEED, ((menu_row){ T(S_SPEED_PAGE), NULL, !m->match }), 0u);
 	/* The sticks' calibration, the handheld's and not the game's: after
 	 * Hotkeys, Calibrated in accent-ink as a changed button is (my pick in
 	 * the stick calibration lab, 2026-12-01) */

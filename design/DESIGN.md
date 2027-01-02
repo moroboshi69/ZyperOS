@@ -2320,7 +2320,7 @@ It is another thing only where its reason stands:
 | Developer Tools, Calibrate Sticks, and a hotkey or a button of the Album being set | SELECT is one of the buttons they show or take | the pad is what the screen is about |
 | A recording open in the Album | SELECT plays **deny**; over a picture it opens as anywhere | the recording plays on MP4's own player, which the sheet's song would take from it |
 | The menus over a clip of a rewind, and over a game played on from one (11.68) | SELECT opens nothing | Diatom holds the clip, which is no game being played: what the sheet does to a paused game is not for it, and the home is not what is on the screen |
-| Achievements and Controls opened over a game, and the menu and Multiplayer's pages (11.43) | SELECT opens nothing; on the home the same achievements open the sheet | POWER there ends the game from the page itself, which a sheet over it could not do |
+| Achievements and Controls opened over a game, and Multiplayer's pages (11.43) | SELECT opens nothing; on the home the same achievements open the sheet | POWER there ends the game from the page itself, which a sheet over it could not do |
 | The lock, charging, an empty battery | SELECT opens nothing | nobody is in the menus |
 
 **SELECT is one function's**, `page_select` (src/mp4_screen.c): each page asks
@@ -8481,20 +8481,34 @@ A continues setup. B cancels. Only the verified room can replace solo play.
 **A match between two handhelds.** "Starting" stays on both screens until the match's
 first frame: no shelf and no home between the lobby and the game, also when a
 solo game was running there. The levels, mute, the lid and POWER are as in any game.
-MENU opens the panel of the DS match: **Multiplayer** over Continue and Quit,
-with Screens, Swap Screens and Stylus between them on the DS alone. On the
+MENU opens the in-game menu (11.28), as over any game.
+
+**The menu in a match.** It has the same tabs, rows, places and keys as in any
+game, Quit on X and Quick Settings on SELECT. What a match cannot do stays in its place, quiet, and the cursor passes it.
+In the Game tab these are Save, Load, Undo Load, Quick Slot, Cheats, Core Settings and the N64's Pak.
+Between two handhelds Reset is quiet too, and no Share Screen starts.
+In the Controls tab these are Hotkeys, and Rewind and Speed.
+The Achievements tab has one line instead of its list, as nothing is earned in a match.
+The **Multiplayer** row says who plays, and is quiet.
+Below the rows the Game tab says "Match progress is temporary."
+The picture, the buttons, the motor and the sound are each player's own, and so are the DS's Screens, Swap Screens and Stylus.
+A change to one is saved as in any game, and the other player does not see it.
+A match on one handheld, with a phone, a USB controller or Take Turns, has the same menu.
+
+**A pause between two handhelds.** On the
 six systems where both handhelds run one game, a pause holds both: no frame
 runs without both players' buttons. The other handheld shows the Link Cable's held panel (11.72):
 **Multiplayer** over "The other player paused", X Quit, with its own levels
 and its own MENU. It goes away by itself when the other player continues. With both
 menus open, both players continue before the game does. MENU with START held
-leaves at once. A match that ends by the other handheld says why, in a
+leaves at once. A match that ends by the other handheld closes each menu,
+page and question over it at once, Quick Settings too, and says why, in a
 status line over the shelf: "Link lost", or that the two games differ.
 
 **Devices Connected.** The DS lobby confirms the connection between devices.
 Each player still needs the game’s own local wireless menu.
 A four-second Wi-Fi notice waits for the first visible game frame and earlier alerts.
-The pause panel keeps a short instruction below Quit. The browser keeps the same help in Screens.
+The in-game menu keeps a short instruction below the rows of its Game tab. The browser keeps the same help in Screens.
 Its initial message accepts no pointer events. The first input goes to the game.
 
 A DS browser guest uses the common QR page. The address shows `http://` and the available local name.
@@ -8593,8 +8607,8 @@ Turns`, `USB Controller`, and for a browser `Waiting` or `Connected`. Left
 and Right turn Take Turns on and off at once, as On-Screen Stats' row turns
 its line, move heard, going on from Take Turns to USB Controller, then Off,
 while a controller is plugged in; deny while a browser has player 2 (the
-browser wins). No hotkey. Quick Settings' **Multiplayer** tile says the same
-and opens the same list.
+browser wins). No hotkey. Quick Settings' **Multiplayer** tile follows the same
+rule as the row: it says the same and opens the same.
 
 **The list.** A on the row opens it over the paused game: the rows that can
 be, one pixel icon each, the note of the one under the cursor below them. The
@@ -17928,10 +17942,17 @@ its line is Off, Connecting..., Connected, Needs Wi-Fi or Not connected, and the
 long reason is the page's. Where the sign-in has ended there is no switch,
 and A opens the page, which signs in again. **X** is that page.
 
-**Multiplayer** stands last, only over a paused game whose second player has a
-browser, a controller or the handheld's own buttons, with the row's own line,
-"Connected" among them. **A** opens the row's list over the game: B there is
-the sheet again, and X is Quit, as from the menu.
+**Multiplayer** stands last, over every paused game, with the line of the menu's
+row (11.43), "Connected" among them, and Off where the row has none. **A** opens what A on the row opens: B there is
+the sheet again, and X is Quit, as from the menu. In a game that only one can
+play the line is **One Player**, and A plays **deny**. At home and over a port
+there is no game to share, and no tile.
+
+**In a match** (11.43) a tile that would end it stays in its place, and A plays
+**deny**: Wi-Fi while the match is on the network or on the hotspot, and SSH while
+the match has the USB port. Between two handhelds Share Screen starts no share,
+as it could take the hotspot or the cable. Record Screen starts no video.
+Multiplayer says who plays. The other tiles work as over any game.
 
 **Share Games** (11.101) stands after File Transfer: both move files. It is
 there where its page can do something: with a radio or a network, and with no

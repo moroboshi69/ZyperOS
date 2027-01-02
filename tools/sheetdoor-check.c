@@ -178,7 +178,7 @@ static select_end go(int what, const menu_style *over, void *ctx)
 }
 
 static int unders;
-static void under_game(app *a, void *ctx, float scrim) { unders += scrim == 0.0f; }
+static void game_under(app *a, void *ctx, float scrim) { unders += scrim == 0.0f; }
 static void press(in_button b)
 {
 	memset(&a.in, 0, sizeof a.in);
@@ -345,7 +345,7 @@ int main(void)
 	 * over the frame the page drew */
 	{
 		static SDL_Surface page;
-		const menu_style drawn = { .backdrop = under_game, .on_power = rule, .follow_tint = true };
+		const menu_style drawn = { .backdrop = game_under, .on_power = rule, .follow_tint = true };
 
 		on_home();
 		does = S_UNDER;

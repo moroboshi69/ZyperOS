@@ -1040,7 +1040,7 @@ At the top are the time, the date and the battery. Under them are the song, the 
 - **File Transfer**, **Lock Screen** and **Power Off:** **A** opens it or does it. Power Off asks first.
 - **Record Screen**, over a game that your handheld records, and everywhere where it [records the whole screen](#controls-and-menus): **A** closes Quick Settings and starts a video of the screen, as MENU+L1 held does, over a game or a port too. Its line says Off, or how long the video has run. **A** again stops it.
 - **Private Network**, once you are signed in: **A** turns it on or off, and you stay signed in. **X** opens [its page](#private-network).
-- **Multiplayer**, over a paused game that can have a second player: **A** opens [its list](#player-2).
+- **Multiplayer**, over every paused game: its line says who plays with you, or Off. **A** opens [its list](#player-2). In a game that only one can play, the line is One Player.
 - **Share Games:** **A** opens [its page](#share-games), to send games to another handheld or to receive them. Its line says Sending, Receiving or Waiting while games move. With no Wi-Fi it is there on a handheld that can send over a USB-C cable.
 - **Share Screen:** its line says Off, On, or how many watch. **A** opens [its page](#share-screen), to start a share or to stop one, and **B** there is Quick Settings again. Over a port it is there while a share runs.
 
@@ -2926,6 +2926,9 @@ Read the new game prompt before you leave your current game.
   On NES, SNES, N64, GB, GBC and GBA, a match between two handhelds stops any active screen share.
   Volume, brightness and mute work on each handheld during the match.
   Press **MENU** to pause. Both games stop, and the other handheld shows **The other player paused**.
+  The menu is the one of every game, with Quick Settings on **SELECT**.
+  You can change the shader, the display, the buttons and the other settings of your own handheld.
+  Gray rows do not work in a match: Save, Load, Quick Slot, Reset, Cheats and Core Settings are some of them.
   Choose **Continue** to go on, or **Quit** to end the match. On the other handheld, **X** ends it too.
   To leave at once, hold **MENU** and **START** for one second.
 * For Nintendo DS, choose **Two Handhelds** or **Phone or Computer**.
@@ -2946,7 +2949,7 @@ Read the new game prompt before you leave your current game.
   **Standard** puts the pad beside or below the game.
   **Overlay** puts transparent controls over the picture.
   **Screen Only** hides the pad. To restore it, tap **Screens** and select **Standard** or **Overlay**.
-* For DS screen layouts on the handheld, press **MENU**.
+* For DS screen layouts on the handheld, press **MENU** and then **R1** for **Display**.
   Choose **Screens** for the layout, **Swap Screens** for the order or **Stylus** for the pointer.
   In the browser, tap or drag on the DS touch screen.
   In Single, swap to the touch screen first. The MIC button simulates blowing into the DS microphone.
