@@ -236,6 +236,24 @@ void ts_play(int16_t *out, size_t n, double speed, double rate)
 	}
 }
 
+double ts_chase_speed(ts_chase *c, double most, int ran, double us, double frame_us)
+{
+	const double behind = ts_behind(), ahead = 2 * most;
+	double speed = most;
+
+	if (us <= 0 || frame_us <= 0) return 0;
+	if (ran > 0) {
+		c->made = c->made * .875 + ran * frame_us;
+		c->took = c->took * .875 + us;
+		c->on = c->on || behind >= ahead;
+		speed = fmin(c->made / c->took, most) * (1 + .05 * fmax(-1, fmin(1, behind - ahead)));
+	}
+	if (!c->on || behind < .1) return 0;
+	/* Never past the newest: a quarter is what the sound's queue may ask for
+	 * beyond `us` to stay half full */
+	return fmin(speed, behind * frame_us / (us * 1.25));
+}
+
 /* ---- the faults ---- */
 
 #define DELAY 4096          /* pairs, past the longest: 12 ms and its waver, at 96 kHz */

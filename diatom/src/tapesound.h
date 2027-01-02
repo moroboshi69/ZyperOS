@@ -53,6 +53,14 @@ void ts_last(int16_t (*out)[2], size_t n);
  * silence past either end. */
 void ts_play(int16_t *out, size_t n, double speed, double rate);
 
+/* A tape that is played as it is made (Last Time On...): the speed for the
+ * next `us`, after `ran` more frames of `frame_us` each were put on it. It is
+ * the speed they have come at over the last turns, `most` at most, and holds
+ * the head two turns behind the newest, so a late turn lowers the speed a
+ * little in place of a gap. With none put on, what is left, and then 0. */
+typedef struct { double made, took; bool on; } ts_chase;
+double ts_chase_speed(ts_chase *c, double most, int ran, double us, double frame_us);
+
 /* ---- its faults, over any sound ---- */
 
 typedef struct {

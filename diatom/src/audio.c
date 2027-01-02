@@ -1144,6 +1144,17 @@ double diatom_audio_tape_behind(void)
 	return b;
 }
 
+/* The speed for it while it is still being made (ts_chase_speed) */
+double diatom_audio_tape_chase(ts_chase *c, double most, int ran, double us, double frame_us)
+{
+	double v;
+
+	pthread_mutex_lock(&g_audio_mx);
+	v = ts_chase_speed(c, most, ran, us, frame_us);
+	pthread_mutex_unlock(&g_audio_mx);
+	return v;
+}
+
 /* `n` frames of it, to the device */
 static void tape_out(size_t n, double speed)
 {

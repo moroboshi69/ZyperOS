@@ -1,4 +1,4 @@
-/* Rewind Saves: the last seconds of a rewind's tape beside a save state, as
+/* Save Rewind Data: the last seconds of a rewind's tape beside a save state, as
  * "<state less .state>.rew", so a game goes on with something to rewind.
  * A file of its own: the state is the same with it and without it, and any
  * other program reads it as ever. It has the changes between the kept states

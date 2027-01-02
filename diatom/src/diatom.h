@@ -22,6 +22,7 @@
 #include "libretro.h"
 #include "corefail.h"
 #include "diatom_vk.h"
+#include "tapesound.h"
 
 /* How many cores one Diatom process keeps open (the resident registry in
  * core.c, whose comment says why 64), and so how many need a table of their
@@ -705,7 +706,7 @@ typedef struct {
 	 * have no use for ("l2", "r2", "l2r2"), which rewind and fast forward
 	 * without SELECT, for as long as they are held; absent, neither */
 	uint32_t alone;
-	/* RUN and SETHOTKEYS rewsave=1: Rewind Saves, the tape's last seconds
+	/* RUN and SETHOTKEYS rewsave=1: Save Rewind Data, the tape's last seconds
 	 * beside each state (src/rewsave.h). lasttime=always, or =day where the
 	 * state is a day old or more: Last Time On..., those seconds played as
 	 * the game goes on from it; absent, never. */
@@ -1093,6 +1094,7 @@ void     diatom_audio_tape_moved(diatom_tape_move how, long back);
 void     diatom_audio_tape_cue(double back, bool mute);
 double   diatom_audio_tape_behind(void);
 void     diatom_audio_tape_play(double speed, double us);
+double   diatom_audio_tape_chase(ts_chase *c, double most, int ran, double us, double frame_us);
 void     diatom_audio_tape_stop(void);
 bool     diatom_audio_tape_plays(void);
 /* The faults of a worn tape over whatever is heard (ts_worn); and its keys */

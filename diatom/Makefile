@@ -388,6 +388,7 @@ check-rewind: $(BUILD)/rewind-asan $(BUILD)/rewind-tsan $(BUILD)/tapelook-test $
 	@python3 test/rewindsaves.py
 	@python3 test/rewindlimits.py
 	@python3 test/rewindkept.py
+	@python3 test/rewindlate.py
 	@python3 test/clips.py
 	@python3 test/clipsaves.py
 

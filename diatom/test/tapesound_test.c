@@ -52,6 +52,49 @@ static double tone(double speed)
 	return up * 2.0;
 }
 
+/* Last Time On...'s turns, two frames in each, as audio.c plays them, with
+ * each turn `slow` refreshes long and every third `jolt` longer: the silent
+ * samples inside the sound, and the pitch a 440 Hz tone came out at */
+static int chased(double slow, double jolt, double *hz)
+{
+	static int16_t in[SPF * 2], o[SPF * 8 * 2];
+	const double us = 1e6 / 60, cap = 4096;
+	double queued = cap / 2, ph = 0;
+	ts_chase c = { 0 };
+	long heard = 0, ups = 0;
+	int silent = 0, run = 0, prev = 0, t, i, k;
+
+	ts_open(20, 60, RATE);
+	ts_cue(0);
+	for (t = 0; t < 300; t++) {
+		const double turn = us * (slow + (t % 3 ? 0 : jolt));
+		double v, n;
+
+		for (k = 0; k < 2; k++) {
+			for (i = 0; i < SPF; i++, ph += 2 * M_PI * 440 / RATE) in[2 * i] = in[2 * i + 1] = (int16_t)lrint(9000 * sin(ph));
+			ts_put(in, SPF);
+			ts_frame();
+		}
+		v = ts_chase_speed(&c, 2, 2, turn, us);
+		n = fmin(fmax(turn * RATE * 1e-6 + (cap / 2 - queued) * .1, 0), cap - queued);
+		n = fmin(n, SPF * 8);
+		if (v > 0) ts_play(o, (size_t)n, v, RATE);
+		else memset(o, 0, sizeof o);
+		for (i = 0; t >= 60 && i < (int)n; i++) {
+			/* A tone is at nothing for a sample at a time, never for four */
+			run = o[2 * i] ? 0 : run + 1;
+			silent += run >= 4;
+			ups += prev < 0 && o[2 * i] >= 0;
+			prev = o[2 * i];
+			heard++;
+		}
+		queued = fmax(queued + (size_t)n - turn * RATE * 1e-6, 0);
+	}
+	*hz = (double)ups * RATE / heard;
+	ts_close();
+	return silent;
+}
+
 int main(void)
 {
 	static int16_t out[RATE * 4], was[SPF * 2];
@@ -124,6 +167,19 @@ int main(void)
 	ts_cue(10);
 	ts_play(out, SPF, 1, RATE);
 	ck(abs(out[2 * 400] - 290 * 50) <= 1, "a fast core's sound, thinned");
+
+	{
+		double hz;
+		int gaps = chased(1, 0, &hz);
+
+		ck(!gaps && fabs(hz - 880) < 15, "played as it is made, in time: an octave up, and whole");
+		gaps = chased(1.25, 0, &hz);
+		ck(!gaps && hz > 680 && hz < 730, "each turn a quarter late: whole, and as much lower");
+		gaps = chased(.8, .6, &hz);
+		ck(!gaps && hz > 840 && hz < 900, "every third one late and made up: whole, an octave up");
+		gaps = chased(2, 0, &hz);
+		ck(!gaps, "at half the speed asked for: whole");
+	}
 
 	/* The faults come over silence, and leave a sound untouched after */
 	ts_fault_reset();

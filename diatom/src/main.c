@@ -4352,8 +4352,22 @@ static void slow_turn(double turn, double frame_us, double *next_us)
  * held; R2 runs it forward again, Y goes to where the rewind began; let go,
  * and the game plays on from the picture that is up. */
 
-/* The most the tape takes of the memory. The smallest handheld has 1 GB. */
-#define REWIND_ROOM (48u << 20)
+/* The most the tape takes of the memory: a quarter of what is free with the
+ * game loaded, as the handhelds have from 512 MB to several GB and a game's
+ * core takes from 20 to hundreds. Never under what every one of them has
+ * given it; where the kernel says nothing, that. */
+#define REWIND_ROOM_LEAST (48u << 20)
+
+static size_t rewind_room(long *avail_kb)
+{
+	char meminfo[4096];
+	size_t room;
+
+	memline_read("/proc/meminfo", meminfo, sizeof meminfo);
+	*avail_kb = memline_kb(meminfo, "MemAvailable:");
+	room = *avail_kb > 0 ? (size_t)*avail_kb * 1024 / 4 : 0;
+	return room > REWIND_ROOM_LEAST ? room : REWIND_ROOM_LEAST;
+}
 
 /* What is kept of the core: its state, then the achievements' progress, as a
  * state's file has both (save.c, state_build), after their two lengths */
@@ -4397,7 +4411,7 @@ static void tape_saved(const char *path)
 	if (n < k || strcmp(path + n - k, ".undo.state")) rw_index(rw_last(), RW_SAVE);
 }
 
-/* Rewind Saves (rewsave.h): the tape's last seconds, taken as the state is,
+/* Save Rewind Data (rewsave.h): the tape's last seconds, taken as the state is,
  * and on the card once the state is */
 #define REWSAVE_SECONDS 10.0
 
@@ -4480,12 +4494,15 @@ static void rewind_open(double fps)
 	g_pop.up = false;
 	if (g_rw_has > 0 || g_slow > 0) diatom_audio_tape_open(g_rw_has > 0 ? g_rw_has : 1.0, fps);
 	if (g_rw_has > 0) {
+		long avail;
+		const size_t room = rewind_room(&avail);
 		const char *no = diatom_hw_active() ? "its core draws with the GPU"
 		               : !diatom_state_has(g_core) || diatom_state_has_records(g_core) ? "its core keeps no state in memory"
-		               : !rw_start(&c, g_rw_has, fps, REWIND_ROOM) ? "no memory for the tape" : NULL;
+		               : !rw_start(&c, g_rw_has, fps, room) ? "no memory for the tape" : NULL;
 
 		if (no) printf("diatom: no rewind: %s\n", no);
-		else printf("diatom: rewind keeps %d seconds\n", g_rw_has);
+		else printf("diatom: rewind keeps %d seconds, in %zu MB at most (%ld MB free)\n", g_rw_has, room >> 20,
+		            avail > 0 ? avail / 1024 : 0);
 	}
 	sel_live_update();
 }
@@ -4637,11 +4654,11 @@ static bool rewind_still(long at)
 
 /* ---- a clip (clipfile.h) ----
  *
- * X in a rewind: the tape's last seconds, up to where the game stands, in one
+ * X in a rewind: the whole tape, up to where the game stands (Rewind's time in
+ * the settings is a clip's too), in one
  * file that Album shows. Wherever the tape is wound to, as it is the play just
  * now that is worth keeping. Its states are thinned to one a second and packed
  * on a thread of its own; the tape itself, and the game, stay as they are. */
-#define CLIP_SECONDS 30.0
 #define CLIP_EVERY   1.0         /* a state this often: any place in it is under that far to run */
 
 typedef struct {
@@ -4738,7 +4755,7 @@ static void clip_take(const char *of, const char *core, double fps)
 		pop_up("NO CLIP", "IN THIS GAME", "", 0);
 		return;
 	}
-	raw = rw_pack_clip(CLIP_SECONDS, &n);
+	raw = rw_pack_clip(g_rw_has, &n);
 	frames = raw ? rw_piece(raw, n) : 0;
 	/* What it begins with is its picture in Album */
 	if (!frames || !rw_show(rw_last() - frames + 1, &p)) {
@@ -4801,7 +4818,10 @@ static void clip_poll(bool wait)
 #define SEEN_FAR  30             /* frames: a picture further from the tape's place is not its own */
 
 /* Last Time On...: the saved tape played through at 2x, the machine run
- * again with the answers it had, before the game goes on from its end. Any
+ * again with the answers it had, before the game goes on from its end. Its
+ * sound is made as it is heard, so a turn that is late is made up for: the
+ * next one is not drawn, as fast forward draws every second refresh, and the
+ * sound goes at the speed the turns have reached, never past what there is. Any
  * button goes there at once. The pictures and the sound go on the tape, so
  * the game has them to rewind. Nobody there is counted for Auto Off as in the
  * game, and a while after its end the game waits in its menu, as nobody plays
@@ -4823,9 +4843,12 @@ static bool last_time(const diatom_session *sn, double fps)
 	uint32_t *dark = g_frame_w > 0 && g_frame_h > 0 ? calloc((size_t)g_frame_w * (size_t)g_frame_h, 4) : NULL;
 	const uint64_t t0 = diatom_port_now_us();
 	uint32_t was;
-	double next = (double)t0, lead = 0;
+	double next = (double)t0, heard_at = 0;
+	ts_chase chase = { 0 };
 	char name[64] = "";
-	long at, end;
+	long at, end, turns = 0, undrawn = 0;
+	double work_sum = 0, work_most = 0;
+	bool drew = false;
 	int i = 0, left = 0, cw, ch;
 	bool any = false, stop = false, owed = false;
 	unsigned levels_was = diatom_levels_presses();
@@ -4852,7 +4875,8 @@ static bool last_time(const diatom_session *sn, double fps)
 		const uint64_t ms = (diatom_port_now_us() - t0) / 1000;
 		const bool black = ms < LAST_BLACK_MS;
 		const unsigned levels = diatom_levels_presses();
-		bool there;
+		const double began = (double)diatom_port_now_us();
+		bool there, late;
 		uint32_t pad;
 		int k, ran = 0;
 
@@ -4907,10 +4931,20 @@ static bool last_time(const diatom_session *sn, double fps)
 			if (at % 2 == 0) rw_picture(at, g_frame_pic ? frame_px() : NULL, g_frame_w, g_frame_h, g_frame_pitch,
 			                            g_policy.pixfmt == DIATOM_PIX_RGB565 ? 2 : 4);
 		}
-		if (ran) lead += (fmax(-1.0, fmin(1.0, diatom_audio_tape_behind() - LAST_SPEED - 1.0)) * .05 - lead) * .1;
-		diatom_audio_tape_worn(!g_vhs || g_ff_mute || !ran ? 0.0 : 1.0, .1, false, false, tape_slips());
-		diatom_audio_tape_play(ran ? LAST_SPEED * (1.0 + lead) : 0.0, frame_us);
-		if (black) {
+		/* As fast as it is made, over the time since the sound before this */
+		{
+			const double now = (double)diatom_port_now_us(), us = heard_at > 0 ? now - heard_at : frame_us;
+			const double speed = black ? 0.0 : diatom_audio_tape_chase(&chase, LAST_SPEED, ran, us, frame_us);
+
+			heard_at = now;
+			diatom_audio_tape_worn(!g_vhs || g_ff_mute || speed <= 0.0 ? 0.0 : 1.0, .1, false, false, tape_slips());
+			diatom_audio_tape_play(speed, us);
+		}
+		late = ran && drew && (double)diatom_port_now_us() >= next + frame_us;
+		drew = !late;
+		if (late) {
+			undrawn++;
+		} else if (black) {
 			if (dark && frame_px())
 				present_copy(dark, g_frame_w, g_frame_h, (size_t)g_frame_w * 4, DIATOM_PIX_XRGB8888);
 		} else if (frame_px()) {
@@ -4929,12 +4963,22 @@ static bool last_time(const diatom_session *sn, double fps)
 		diatom_levels_frame();
 		levels_tick();
 		audio_tick();
+		if (ran) {
+			const double work = (double)diatom_port_now_us() - began;
+
+			turns++;
+			work_sum += work;
+			work_most = fmax(work_most, work);
+		}
 		next += frame_us;
 		if (next > (double)diatom_port_now_us()) diatom_port_sleep_us(next - (double)diatom_port_now_us());
-		else next = (double)diatom_port_now_us();
+		/* A refresh owed is made up; more than that is a stall, and let go */
+		else next = fmax(next, (double)diatom_port_now_us() - frame_us);
 	}
 	free(dark);
 	printf("diatom: last time on: %s\n", at >= end ? "played" : "skipped");
+	if (turns) printf("diatom: last time on: a turn of %d frames took %.1f ms (%.1f at most) of %.1f, %ld of %ld not drawn\n",
+	                  LAST_SPEED, work_sum / turns / 1000.0, work_most / 1000.0, frame_us / 1000.0, undrawn, turns);
 	diatom_port_say(NULL);
 	/* The very machine the game was left with; the sound not played is
 	 * silence on the tape, which stays in step */
