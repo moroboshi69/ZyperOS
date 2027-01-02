@@ -1,0 +1,43 @@
+From: plastron
+Subject: [PATCH] ASoC: simple-card: power the card down before the power goes
+
+Not from upstream. ASoC keeps the output stage on for five seconds after the
+last sound (pmdown_time), and a power-off is quicker than that: the RK817 cut
+its own supply with the class D speaker stage on, or with the clones'
+amplifier GPIO high. That is the likely cause of the crackle a G350's speaker
+makes as it turns off; no ear has compared the two yet.
+
+Rockchip's own codec driver has a .shutdown that mutes the DAC and turns the
+headphone and class D stages off (rk817_platform_shutdown, develop-4.4 to
+6.1). The mainline one has none. snd_soc_poweroff() is mainline's way to the
+same end: it runs the delayed power-down now, and takes every stage down in
+DAPM's order, an amplifier behind the codec first. It was only called for a
+hibernation. The card calls it at a shutdown and at a restart too.
+
+The card's place among the devices that shut down does not matter: the
+codec's registers are written over I2C, and i2c-rk3x has no shutdown of its
+own; the RK817's only sets what its sleep pin does.
+---
+diff --git a/sound/soc/generic/simple-card.c b/sound/soc/generic/simple-card.c
+--- a/sound/soc/generic/simple-card.c
++++ b/sound/soc/generic/simple-card.c
+@@ -816,6 +816,11 @@
+ 	{},
+ };
+ MODULE_DEVICE_TABLE(of, simple_of_match);
++
++static void simple_shutdown(struct platform_device *pdev)
++{
++	snd_soc_poweroff(&pdev->dev);
++}
+ 
+ static struct platform_driver simple_card = {
+ 	.driver = {
+@@ -825,6 +830,7 @@
+ 	},
+ 	.probe = simple_probe,
+ 	.remove = simple_util_remove,
++	.shutdown = simple_shutdown,
+ };
+ 
+ module_platform_driver(simple_card);
