@@ -12,7 +12,8 @@ game started again on Gambatte.
     (no write of it with the stub's 440 Hz tone in it): before this, PAUSE
     was read a line a frame behind the others, and the game ran ten frames
     and more, seen and heard, then paused.
-  - Paused, nothing more on the panel; RESUME, and the game goes on, its
+  - Paused, it takes the Link Cable, as a copy for one match does before its
+    first frame, and nothing more is on the panel; RESUME, and the game goes on, its
     frames and its sound; and Auto Off, sent before the PAUSE, counts after
     it (IDLE with nothing pressed). After RUNNING its first frame on the
     panel is said, once (SHOWN): what the launcher drew last is gone then.
@@ -154,6 +155,10 @@ check("...and the PREVIEW the menu is drawn over, before PAUSED",
       "PREVIEW" in k and k.index("PREVIEW") < k.index("PAUSED") and os.path.exists(PREVIEW), got)
 check("...and no SHOWN: the display is the launcher's again, whatever that frame did", "SHOWN" not in k, got)
 at = shown()
+cable = socket.socketpair()
+socket.send_fds(s, [b"SETLINK\ton=1\n"], [cable[0].fileno()])
+got = lines("LINK")
+check("...and the Link Cable goes in before its first frame", got[-1:] == ["LINK\ton=1"], got)
 send("RESUMING")
 send("RESUME")
 got = lines("RUNNING")
