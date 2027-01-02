@@ -88,11 +88,18 @@ class Handheld:
         if wifi:
             env['ZYPEROS_DESK_WIFI'] = '127.0.0.1'
         env.pop('ZYPEROS_HEADLESS', None)
-        self.diatom = d.start_diatom(SimpleNamespace(no_build=True, no_cores=True, device=device), card, env)
+        self.desk, self.env = d, env
+        self.start()
+
+    def start(self):
+        """On, with what is on its card"""
+        for s in (self.sock, self.ctl / 'ctl.sock'):    # of one that ended by no word of its own
+            s.unlink(missing_ok=True)
+        self.diatom = self.desk.start_diatom(SimpleNamespace(no_build=True, no_cores=True, device=self.device), self.card, self.env)
         assert self.diatom, 'Build desktop Diatom first'
-        self.wired(env)
-        with self.log.open('w') as log:
-            self.launcher = subprocess.Popen([root / 'build-native/zyperos', '--device', device], env=env, stdout=log,
+        self.wired(self.env)
+        with self.log.open('a') as log:
+            self.launcher = subprocess.Popen([root / 'build-native/zyperos', '--device', self.device], env=self.env, stdout=log,
                                              stderr=log)
         self.wait(lambda: self.sock.exists() and (self.ctl / 'ctl.sock').exists(), 'the launcher')
         self.wait(lambda: self.state()['screen'] == 'systems', 'the home')

@@ -319,6 +319,16 @@ class End(Handheld):
         self.kept(alone=True)
         assert struct.unpack_from('<H', self.save.read_bytes())[0] > at
 
+    def earlier_day(self):
+        """Its game played once and left: an auto state, older than all that the match writes"""
+        self.open()
+        self.runs()
+        self.quit()
+        self.shelf()
+        assert [p for p in self.card.rglob(f'*{self.rom.name}*') if p not in (self.rom, self.save)], 'no state'
+        self.tap('b')
+        self.wait(lambda: self.state()['screen'] == 'systems', 'the home')
+
     def crash(self):
         """The handheld is gone: nothing of it says goodbye or writes any more"""
         for p in (self.launcher, self.diatom):
@@ -431,8 +441,10 @@ def crash(host, guest, wire):
     host.quit()
     host.shelf()
     host.kept(alone=True)
-    was = guest.save.read_bytes()
-    print(f'    the crashed one: its card has {guest.crossed(was)} of the {at} bytes its game had')
+    was = guest.crossed(guest.save.read_bytes())
+    print(f'    the crashed one: its card has {was} of the {at} bytes its game had')
+    assert was > 60, 'the match was not in its save'
+    guest.start()
 
 
 def copy_goes(host, guest, wire):
@@ -486,7 +498,7 @@ CASES = dict(
     crash=(('pixel2', 'brick'), ('mgba', 'mgba'), ('the shelf', 'Connections'), 'same', 'USB Cable', crash, (AGAIN, EITHER, None)),
     copy=(('r36s', 'r36s'), ('gambatte', 'mgba'), ('its game', 'Connections'), 'other', 'Wireless', copy_goes, (OWN, EITHER, COPY)),
     power=(('r36s', 'pixel2'), ('gambatte', 'mgba'), ('the shelf', 'its game'), 'own', 'USB Cable', power, (OWN, AGAIN, None)),
-    emulator=(('brick', 'pixel2'), ('gambatte', 'gambatte'), ('its game', 'its game'), 'own', 'USB Cable', emulator_gone, (OWN, OWN, None)))
+    emulator=(('brick', 'pixel2'), ('gambatte', 'gambatte'), ('the shelf', 'its game'), 'own', 'USB Cable', emulator_gone, (OWN, OWN, None)))
 
 
 def one_link(tmp, devices, cores, places, has, way, end, lines):
@@ -504,6 +516,9 @@ def one_link(tmp, devices, cores, places, has, way, end, lines):
         for i, name in enumerate(('Host', 'Guest')):
             hs.append(End(tmp, devices[i], name, (number, other)[i], cores[i], games[i], sizes[i], wifi=False))
         host, guest = hs
+        for h in hs:
+            if h.game:
+                h.earlier_day()
         mine = guest.card_has()
         host.page(way, lines[0], places[0])
         guest.page(way, lines[1], places[1])
@@ -519,7 +534,7 @@ def one_link(tmp, devices, cores, places, has, way, end, lines):
             if core == 'mgba' or place != 'its game':
                 h.started()
             else:       # as it was, with what the player did in it since its last save
-                assert h.said().count(f'launch: GB/{h.name}.gb on ') == 1, (h.name, 'started again')
+                assert h.said().count(f'launch: GB/{h.name}.gb on ') == 2, (h.name, 'started again')
         host.tap('start')
         for h in hs:
             h.links()
