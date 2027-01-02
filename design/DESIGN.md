@@ -14035,8 +14035,8 @@ its keys are every system's. What is this one's own:
 - The guest's list says "Your own copy starts from its save. For another
   edition, open it first." A guest with no copy gets one for the match, which
   never has a save beside the player's own.
-- A lost link asks **Link Lost** with **Link Again**, **Keep Playing** and
-  **Quit** (below).
+- A lost link asks what next on the same page: **Link lost**, with **Link
+  Again** and **Keep Playing**, and X is **Quit** (below).
 
 Each handheld is named by its model, the profile's
 `short_name`, and its radio's last two bytes: "Pixel 2 7F2A", "Brick 0C11"
@@ -14122,24 +14122,34 @@ back, and none was ever saved and loaded with Vulkan.
   or before its next frame when it was off the link then, with no frame
   between (tools/gblink-loopback.c counts them: none, at a transfer and
   between frames), and a question over the game's picture asks what next
-  (PAUSED for=linklost, src/linked_screen.c's `lost_ask`), a list as
-  11.36's: **Link Lost** over its rule, then
-  - **Link Again** (`UI_GLYPH_BEACON`), "Host or Join, and the game goes on
+  (PAUSED for=linklost, src/linked_screen.c's `lost_ask`). It is this
+  section's own page: **Multiplayer**, "Link lost" under it in **warning**, the
+  two handhelds in the middle and what was between them (`meshart_lost`, 6
+  units a cell, the same whole number of pixels for all of it). On USB Cable
+  the plug comes out of the other one's port with a spark, once, and a small
+  spark comes back every 1.8 seconds; on Wireless this one's waves go out,
+  one more every 360 ms, and a red cross stands where they end. The other
+  one's screen has only noise. Then the answers, rows as the first page's:
+  - **Link Again** (`link` on USB Cable, `two-handhelds` on Wireless), "Host or Join, and the game goes on
     where it was.": each handheld takes its own side and its own way again, with
     nothing to choose; linked, the game goes on from the transfer it was held
     at, on the new connection. That page's B comes back to the question. It
     links once the other player picks it too.
-  - **Keep Playing** (`UI_GLYPH_PLAY`), "Without the other one. Some games
+  - **Keep Playing** (`play-on`), "Without the other one. Some games
     stop or go wrong.": the link stops (its core's link off), and the game is a Game Boy with no cable from there. The line
     is the warning: a game that clocks reads 0xFF, one that waits stands
     still, as Sargon Chess did.
-  - **Quit** (`UI_GLYPH_CANCEL`), "The game ends.", as the in-game menu's.
+  - **Quit** (`quit`), "The game ends.", only for a copy of the other one's
+    game, in Keep Playing's place: a copy is for the match alone.
+
+  The selected one's line stands under the rows, in two lines' room, so
+  nothing moves with the cursor.
 
   The cursor starts on Link Again and B gives it (it loses nothing: the
   game stays held until the two link or the question comes back), X is
   Quit (11.28's **X is Quit**), Up and Down move, Left and Right too, and
   A takes the row under the cursor; the hints are "A Choose  B Link
-  Again". It comes by itself, so it keeps 11.36's guard: a button down as
+  Again  X Quit". It comes by itself, so it keeps 11.36's guard: a button down as
   it appears, or pressed in its first half second, counts only once let
   go and pressed again. POWER and the idle sleep end the game as from the
   menu. Each handheld asks for its own game; the one whose other quit is
@@ -17761,11 +17771,12 @@ its line is Off, Connecting..., Connected, Needs Wi-Fi or Not connected, and the
 long reason is the page's. Where the sign-in has ended there is no switch,
 and A opens the page, which signs in again. **X** is that page.
 
-**Multiplayer** stands last, over every paused game, with the line of the menu's
+**Multiplayer** stands on the first page, after Bluetooth, at home and over every paused game.
+Over a game it has the line of the menu's
 row (11.43), "Connected" among them, and Off where the row has none. **A** opens what A on the row opens: B there is
 the sheet again, and X is Quit, as from the menu. In a game that only one can
-play the line is **One Player**, and A plays **deny**. At home and over a port
-there is no game to share, and no tile.
+play the line is **One Player**, and A plays **deny**. At home the line is **Join**, and **A** opens MENU's
+Connections > Multiplayer, to join another handheld's game. Over a port there is no tile.
 
 **In a match** (11.43) a tile that would end it stays in its place, and A plays
 **deny**: Wi-Fi while the match is on the network or on the hotspot, and SSH while
