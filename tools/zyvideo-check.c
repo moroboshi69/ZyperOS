@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -313,16 +314,61 @@ static int takes(double ms, double later, double stop)
 }
 
 /* A handheld that measures itself (sdk/video/measure.c) */
+/* A file of a devfreq folder that stands in for the kernel's */
+static void clock_file(const char *dir, const char *name, const char *file, const char *line)
+{
+	char path[700];
+	FILE *f;
+
+	snprintf(path, sizeof path, "%s/%s", dir, name);
+	mkdir(path, 0755);
+	snprintf(path, sizeof path, "%s/%s/%s", dir, name, file);
+	if ((f = fopen(path, "w"))) {
+		fprintf(f, "%s\n", line);
+		fclose(f);
+	}
+}
+
+/* Whose answer it is: the memory's clock is part of the board */
+static void clocks(const char *kept)
+{
+	static const char *const made[] = { "dmc/available_frequencies", "dmc/cur_freq", "dmc", "gpu/available_frequencies", "gpu/cur_freq", "gpu", "npu/cur_freq", "npu", "" };
+	char dir[600], path[700], was[256], now[256], none[8] = "?";
+	size_t i;
+
+	snprintf(dir, sizeof dir, "%s.devfreq", kept);
+	mkdir(dir, 0755);
+	clock_file(dir, "dmc", "available_frequencies", "924000000 ");
+	clock_file(dir, "dmc", "cur_freq", "528000000");
+	clock_file(dir, "gpu", "available_frequencies", "200000000 520000000");
+	clock_file(dir, "gpu", "cur_freq", "200000000");
+	clock_file(dir, "npu", "cur_freq", "100");
+	zyv__clocks(dir, was, sizeof was);
+	clock_file(dir, "gpu", "cur_freq", "520000000");
+	clock_file(dir, "npu", "cur_freq", "200");
+	zyv__clocks(dir, now, sizeof now);
+	row(!strcmp(was, " dmc 924000000 at 528000000 gpu 200000000 520000000 npu") && !strcmp(was, now),
+	    "...a memory that the boot left at another clock than its one step is named with it, a clock that moves with the work is not");
+	clock_file(dir, "dmc", "cur_freq", "924000000");
+	zyv__clocks(dir, now, sizeof now);
+	zyv__clocks("/nonexistent", none, sizeof none);
+	for (i = 0; i < sizeof made / sizeof *made; i++) {
+		snprintf(path, sizeof path, "%s/%s", dir, made[i]);
+		remove(path);
+	}
+	row(strcmp(was, now) && !none[0], "...so the same board with another memory clock measures anew, and no folder is no clock");
+}
+
 static void measures(const char *kept, const char *dir)
 {
 	char junk[600];
 	bool sure = true;
 
-	row(takes(10.7, 0, 0) == 60 && g_shown == 3 * 60 && g_waited > 119 * 5.9 && g_waited < 119 * 6.1,
+	row(takes(10.3, 0, 0) == 60 && g_shown == 60 + 120 && g_waited > 119 * 6.3 && g_waited < 119 * 6.5,
 	    "a handheld that measures itself: 60 a second in three quarters of a picture's time with a stream's work beside it, at the stream's own pace");
-	row(takes(10.9, 0, 0) == 30 && g_shown == 60 + 7 + 120 && takes(21.5, 0, 0) == 30, "...a little slower is 30, and the seventh late picture of 120 tells");
-	row(takes(21.7, 0, 0) == 0 && g_shown == 60 + 7 + 7, "...slower than that is none, and said after seven pictures of each");
-	row(takes(9, 21, 0) == 30, "...and as the CPU's clock comes down, what it does then is what counts");
+	row(takes(10.5, 0, 0) == 30 && g_shown == 60 + 6 + 120 && takes(20.7, 0, 0) == 30, "...a little slower is 30, and the sixth late picture tells");
+	row(takes(21, 0, 0) == 0 && g_shown == 60 + 6 + 6, "...slower than that is none, and said after six pictures of each");
+	row(takes(9, 20, 0) == 30, "...and as the CPU's clock comes down, what it does then is what counts");
 	row(takes(9, 0, 3000) == 60 && g_waited > 117 * 7.6, "...after a stop it does not hurry: the film goes on at its pace, and the stop is one late picture");
 	row(zyv__measured_can(30, ZY_CODEC_H264, 640, 480, 30, true) && zyv__measured_can(30, ZY_CODEC_H264, 480, 640, 0, true) &&
 	        !zyv__measured_can(30, ZY_CODEC_H264, 642, 480, 30, true) && !zyv__measured_can(30, ZY_CODEC_H264, 640, 480, 31, true) &&
@@ -335,6 +381,7 @@ static void measures(const char *kept, const char *dir)
 	        zyv__kept(kept, "/facts/one.txt", &sure) == 0 && sure,
 	    "...it is kept with whether it is sure, a no too");
 	row(zyv__kept(kept, "/facts/two.txt", &sure) == -1 && !sure, "...and is no answer for another handheld's facts");
+	clocks(kept);
 	remove(kept);
 	snprintf(junk, sizeof junk, "%s/make-streams.py", dir);
 	row(zyv__measure("/nonexistent", NULL, seen, NULL) == -1 && zyv__measure(junk, NULL, seen, NULL) == -1 &&

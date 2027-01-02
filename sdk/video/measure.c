@@ -4,11 +4,12 @@
  * stream is, and what the handheld kept up with is its answer, kept in the
  * app's cache for the next start.
  *
- * The film is one second of the one the profiles' lines were measured with
+ * The film is half a second of the one the profiles' lines were measured with
  * (tools/zyvideo-bench.c): H.264, 640 x 480, 60 a second, 5 Mbit/s, four
  * slices, so a board's own answer and a profile's line mean the same. */
 #include "internal.h"
 
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,15 +25,19 @@
 #define FILM_H     480
 #define FILM_MOST  (4u << 20)
 #define UNITS_MOST 256
-/* The film's rounds at each rate, and of 20 pictures one may be late */
-#define ROUNDS  2
+/* The film's rounds at each rate, and of 20 pictures one may be late. Each
+ * round begins with a key picture, the longest there is, and a stream has one
+ * a second: that of every other round is not counted. */
+#define ROUNDS  4
+#define WARM    2
 #define LATE_IN 20
 
 /* What a stream has beside the decoder, in hundredths of its time: the sound,
- * the packets and the drawing. Of 95 units in 100 the longest, at 60 a second
- * (tools/zyvideo-bench.c): on a Pixel 2 9.9 ms alone and at the most 11.1 with
- * all of it, on an R36S 10.0 and 10.4. */
-#define BESIDE 116
+ * the packets and the drawing. Of 95 units in 100 the longest, at 60 a second:
+ * on a Pixel 2 9.4 ms alone, on an R36S 8.8, and in ten minutes with all of it
+ * the worst ten seconds had 11.1 and 10.4 (tools/zyvideo-bench.c). So a
+ * handheld that passes here passes the profiles' measure too. */
+#define BESIDE 120
 
 static double real_now(void)
 {
@@ -80,17 +85,49 @@ static uint8_t *film_read(const char *path, size_t *bytes)
 	return NULL;
 }
 
+static int by_name(const void *a, const void *b)
+{
+	return strcmp(a, b);
+}
+
+/* A file's first line, without its end; "" where there is none */
+static void line_of(char *out, int n, const char *dir, const char *name, const char *file)
+{
+	char path[512];
+	FILE *in;
+
+	out[0] = 0;
+	if (snprintf(path, sizeof path, "%s/%s/%s", dir, name, file) >= (int)sizeof path || !(in = fopen(path, "r"))) return;
+	if (!fgets(out, n, in)) out[0] = 0;
+	fclose(in);
+	out[strcspn(out, "\n")] = 0;
+	while (out[0] && out[strlen(out) - 1] == ' ') out[strlen(out) - 1] = 0;
+}
+
+/* A hot CPU is held below its clock, and its owner may hold it too. The answer
+ * is right for what it can do then; the log says that it was so. */
+static void held(void)
+{
+	const char *dir = "/sys/devices/system/cpu/cpu0";
+	char may[32], can[32];
+
+	line_of(may, sizeof may, dir, "cpufreq", "scaling_max_freq");
+	line_of(can, sizeof can, dir, "cpufreq", "cpuinfo_max_freq");
+	if (may[0] && can[0] && atol(may) < atol(can)) fprintf(stderr, "zyvideo: the CPU is held at %ld of its %ld MHz\n", atol(may) / 1000, atol(can) / 1000);
+}
+
 int zyv__measure(const char *path, const zyv_clock *clock, bool (*show)(void *with, const zyv_frame *f), void *with)
 {
 	static const int rates[] = { 60, 30 };
 	size_t at[UNITS_MOST + 1], bytes;
 	uint8_t *film = film_read(path, &bytes);
-	const int units = film ? units_of(film, bytes, at) : 0, all = units * ROUNDS;
+	const int units = film ? units_of(film, bytes, at) : 0, all = units * ROUNDS - ROUNDS / 2;
 	zyv_decoder *d = units ? zyv__open(ZY_CODEC_H264, FILM_W, FILM_H, true) : NULL;
 	bool good = d != NULL;
 	int r, i, got = -1;
 
 	if (!clock) clock = &real;
+	if (good) held();
 	for (r = 0; good && got <= 0 && r < 2; r++) {
 		/* A picture has three quarters of its time, the rule of the
 		 * profiles' lines: the rest is for what comes at once now
@@ -98,12 +135,12 @@ int zyv__measure(const char *path, const zyv_clock *clock, bool (*show)(void *wi
 		 * between them the CPU rests and its clock comes down. */
 		const double each = 1000.0 / rates[r], room = each * 0.75 * 100 / BESIDE;
 		double next = 0;
-		int late = 0;
+		int late = 0, counted = 0;
 
-		/* One round before, as fast as it goes, so that the clock is
+		/* Two rounds before, as fast as they go, so that the clock is
 		 * up and every table of the decoder is made */
-		for (i = r ? 0 : -units; good && late * LATE_IN <= all && i < all; i++) {
-			const int u = (i + units) % units;
+		for (i = r ? 0 : -units * WARM; good && late * LATE_IN <= all && i < units * ROUNDS; i++) {
+			const int u = (i + units * WARM) % units;
 			double begun;
 			zyv_frame f;
 
@@ -116,11 +153,13 @@ int zyv__measure(const char *path, const zyv_clock *clock, bool (*show)(void *wi
 			if (begun > next + each) next = begun;
 			next += each;
 			good = zyv__put(d, film + at[u], at[u + 1] - at[u], u) && zyv__take(d, &f) && show(with, &f);
-			late += i >= 0 && clock->now() - begun > room;
+			if (i < 0 || (u == 0 && i / units % 2)) continue;
+			counted++;
+			late += clock->now() - begun > room;
 		}
 		got = late * LATE_IN <= all ? rates[r] : 0;
 		if (good)
-			fprintf(stderr, "zyvideo: measured here, %d x %d at %d: %d of %d pictures took longer than %.1f ms\n", FILM_W, FILM_H, rates[r], late, i, room);
+			fprintf(stderr, "zyvideo: measured here, %d x %d at %d: %d of %d pictures took longer than %.1f ms\n", FILM_W, FILM_H, rates[r], late, counted, room);
 	}
 	if (d) zyv__close(d);
 	free(film);
@@ -132,24 +171,49 @@ bool zyv__measured_can(int measured, zy_codec codec, int w, int h, int fps, bool
 	return measured > 0 && codec == ZY_CODEC_H264 && low_delay && fps <= measured && (long long)w * h <= FILM_W * FILM_H;
 }
 
+void zyv__clocks(const char *dir, char *out, size_t n)
+{
+	char names[16][64], steps[256], now[32];
+	DIR *d = opendir(dir);
+	struct dirent *e;
+	size_t at = 0;
+	int count = 0, i;
+
+	out[0] = 0;
+	while (d && count < 16 && (e = readdir(d)))
+		if (e->d_name[0] != '.' && strlen(e->d_name) < sizeof names[0]) strcpy(names[count++], e->d_name);
+	if (d) closedir(d);
+	qsort(names, (size_t)count, sizeof names[0], by_name);
+	for (i = 0; i < count && at < n; i++) {
+		line_of(steps, sizeof steps, dir, names[i], "available_frequencies");
+		now[0] = 0;
+		/* With one step the clock is where the boot left it. With no list
+		 * it may move with the work, which would be another answer at
+		 * every start: the name alone then */
+		if (steps[0] && !strchr(steps, ' ')) line_of(now, sizeof now, dir, names[i], "cur_freq");
+		at += (size_t)snprintf(out + at, n - at, " %s%s%s%s%s", names[i], steps[0] ? " " : "", steps, now[0] ? " at " : "", now);
+	}
+}
+
 /* The file's first line: whose answer it is. A card goes from one handheld to
- * another, boards with the same facts are of several makers, and with another
- * system the same board may be faster. */
+ * another, boards with the same facts are of several makers and have memory
+ * of several clocks, and with another system the same board may be faster. */
 static void head_of(char *out, size_t n, const char *facts)
 {
 	FILE *in = fopen(MODEL, "r");
-	char model[128];
+	char model[128], clocks[1024];
 	size_t got = in ? fread(model, 1, sizeof model - 1, in) : 0, i;
 
 	if (in) fclose(in);
 	for (i = 0; i < got && (unsigned char)model[i] >= ' '; i++) {}
 	model[i] = 0;
-	snprintf(out, n, "# zyvideo 1, ZyperOS %s on %s, measured as %s\n", ZYPEROS_VERSION, model[0] ? model : "a board with no name", facts);
+	zyv__clocks("/sys/class/devfreq", clocks, sizeof clocks);
+	snprintf(out, n, "# zyvideo 1, ZyperOS %s on %s, measured as %s with%s\n", ZYPEROS_VERSION, model[0] ? model : "a board with no name", facts, clocks[0] ? clocks : " no other clock");
 }
 
 int zyv__kept(const char *path, const char *facts, bool *sure)
 {
-	char want[1024], line[1024], last = 0;
+	char want[2048], line[2048], last = 0;
 	FILE *in = fopen(path, "r");
 	int fps = -1;
 
@@ -168,7 +232,7 @@ int zyv__kept(const char *path, const char *facts, bool *sure)
 
 bool zyv__keep(const char *path, const char *facts, int fps, bool sure)
 {
-	char head[1024], part[1040];
+	char head[2048], part[1040];
 	FILE *out;
 	bool good;
 

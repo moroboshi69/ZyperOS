@@ -205,8 +205,11 @@ own header (`<zyper/video.h>`) and its own list of names
 What a handheld plays was measured on it: the `video` of its profile, by
 `tools/zyvideo-bench.c`. One with none, or a board whose memory is slower than
 the measured one's, measures itself as an app first asks: `libzyvideo` decodes
-`measure.h264`, one second of the bench's own film, and keeps what it found in
-the app's cache (`sdk/video/measure.c`). So nothing is guessed, and a board
+`measure.h264`, half a second of the bench's own film round and round, and
+keeps what it found in the app's cache (`sdk/video/measure.c`). The answer is
+of one board, its devfreq clocks (the memory's among them) and one ZyperOS:
+with another it measures again. The system's loading screen stays meanwhile,
+with MENU as ever. So nothing is guessed, and a board
 nobody has seen has its own answer.
 
 The decoder behind it is the image's FFmpeg, on the CPU. An app never links
@@ -224,8 +227,8 @@ What a handheld plays is measured on it (`tools/zyvideo-bench.c`) and is in
 its facts, a line a size, `video h264 640 480 60 low-delay`: 95 units in 100
 decoded, copied to a texture and drawn in three quarters of a picture's time,
 at the bitrate a game is sent with. A handheld with no line measures itself
-at an app's first question: a second of the same film at a stream's own
-pace, and what a stream has beside it added (`sdk/video/measure.c`,
+at an app's first question: half a second of the same film, four times round at
+a stream's own pace, and what a stream has beside it added (`sdk/video/measure.c`,
 `measure.h264`). The app's cache keeps the answer; nobody guesses for it. Boards of one handheld can differ in their
 memory: where the profile names the clock it was measured at
 (`video_memory`), a board with a slower memory, one whose memory the boot did

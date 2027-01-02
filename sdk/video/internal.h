@@ -99,6 +99,9 @@ int zyv__measure(const char *film, const zyv_clock *clock, bool (*show)(void *wi
 /* What such an answer covers: as a `video` line for low delay does, a picture
  * of no more pixels at no higher a rate */
 bool zyv__measured_can(int measured, zy_codec codec, int w, int h, int fps, bool low_delay);
+/* The clocks that the kernel's devfreq folder `dir` has, the memory's among
+ * them: each name with its steps, and where there is one step, where it is */
+void zyv__clocks(const char *dir, char *out, size_t n);
 /* The answer kept in `path` for this system and the facts `facts`, or -1.
  * `sure`: it need not be measured again. */
 int zyv__kept(const char *path, const char *facts, bool *sure);
