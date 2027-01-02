@@ -143,7 +143,7 @@ check-checkrun:
 # program, which check-update and check-checksync read; and Board Tests',
 # which check-board-test and check-board-test-walk run; and Diatom's desktop
 # build and its stub core, which check-diatom, check-samebuttons,
-# check-loadstate, check-coreopts-x, check-link-code and check-premap-home
+# check-loadstate, check-coreopts-x and check-premap-home
 # run: two of them building it at once linked an object half written; and
 # ZyperNet's broker, which check-zypernet and check-site-guest run.
 check-prep: src/i18n_tables.c

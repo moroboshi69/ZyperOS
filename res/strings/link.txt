@@ -259,48 +259,6 @@ vi = Trò chơi này sẽ tiếp tục khi máy kia tiếp tục.
 ko = 상대가 게임을 재개하면 함께 진행됩니다.
 ru = Эта игра продолжится, когда продолжится та.
 
-[link.value_waiting]
-note = A value, begun with a capital: the Link Cable row's while this handheld hosts and the other has not joined.
-en = Waiting
-zh-Hans = 等待中
-es = Esperando
-pt-BR = Aguardando
-fr = En attente
-de = Wartet
-ja = 待機中
-it = In attesa
-vi = Đang chờ
-ko = 대기 중
-ru = Ожидание
-
-[link.value_linked]
-note = A value, begun with a capital: the Link Cable row's while the two are linked.
-en = Linked
-zh-Hans = 已联机
-es = Enlazado
-pt-BR = Conectado
-fr = Relié
-de = Verbunden
-ja = 通信中
-it = Collegato
-vi = Đã nối
-ko = 연결됨
-ru = Связано
-
-[link.value_lost]
-note = A value, begun with a capital: the Link Cable row's after the link was lost or the other one left; A opens the page to start again.
-en = Lost
-zh-Hans = 已断开
-es = Perdido
-pt-BR = Perdido
-fr = Perdu
-de = Getrennt
-ja = 切断
-it = Perso
-vi = Mất kết nối
-ko = 연결 끊김
-ru = Связь потеряна
-
 [link.lost]
 note = The notice's line over the game when the other handheld stopped answering for some seconds (out of range, off); the question link.lost_heading holds the game then. Short, no full stop.
 en = Link lost

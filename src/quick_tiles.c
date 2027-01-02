@@ -530,15 +530,12 @@ static bool multiplayer_has(app *a, quick_where where)
 	return true;
 }
 
-static bool multiplayer_none(void) { return !g_players.page && !g_players.link; }
-/* The Link Cable alone, with no adapter for it */
-static bool multiplayer_needs_wifi(void) { return !g_players.page && g_players.link && gm_link_quiet(); }
+static bool multiplayer_none(void) { return !g_players.page; }
 
 static void multiplayer_state(app *a, quick_where where, quick_state *out)
 {
 	bool on = false;
-	const char *value = multiplayer_none() ? T(S_MULTIPLAYER_ONE)
-	                  : multiplayer_needs_wifi() ? T(S_MENU_NEEDS_WIFI) : gm_players_value(&g_players, &on);
+	const char *value = multiplayer_none() ? T(S_MULTIPLAYER_ONE) : gm_players_value(&g_players, &on);
 
 	(void)a;
 	(void)where;
@@ -550,8 +547,7 @@ static void multiplayer_state(app *a, quick_where where, quick_state *out)
  * languages ("Abwechselnd spielen"), and so is why there is no choice */
 static int multiplayer_slides(app *a)
 {
-	static const str_id says[] = { S_MULTIPLAYER_TURNS, S_MULTIPLAYER_CONTROLLER, S_MULTIPLAYER_ONE, S_MENU_NEEDS_WIFI,
-	                               S_LINK_VALUE_WAITING, S_LINK_VALUE_LINKED, S_LINK_VALUE_LOST };
+	static const str_id says[] = { S_MULTIPLAYER_TURNS, S_MULTIPLAYER_CONTROLLER, S_MULTIPLAYER_ONE };
 	int most = 0;
 
 	(void)a;
@@ -572,7 +568,7 @@ static quick_result multiplayer_press(app *a, quick_where where)
 	const menu_style *over = sheet_over(&ctx);
 
 	(void)where;
-	if (match_playing() || multiplayer_none() || multiplayer_needs_wifi()) return QUICK_DENIED;
+	if (match_playing() || multiplayer_none()) return QUICK_DENIED;
 	uisound_play(DS_SOUND_ACCEPT);
 	return gm_players_sheet(a, &g_players, over, ctx) ? QUICK_PAGE : QUICK_PANEL;
 }

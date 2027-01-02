@@ -17,15 +17,12 @@ does not come ends that handheld's walk, as the steps after it stand on it.
 
 The real launcher in desk mode's dummy window on tools/desk's sample card,
 with Diatom's desktop build as the resident and Diatom's stub core standing
-in for the NES's (FCEUmm), whose options fill Core Settings, and for the
-Game Boy's Gambatte, the Link Cable's core. As every handheld in
+in for the NES's (FCEUmm), whose options fill Core Settings. As every handheld in
 config/handhelds, for each page: a game runs, MENU opens the in-game menu, Down to the page's
-row and A opens the page (the Link Cable by the Multiplayer row's list); B there goes back to the menu, the game still
+row and A opens the page; B there goes back to the menu, the game still
 paused; A opens it again and X closes it and ends the game as Quit does,
 back on the shelf. The NES has Multiplayer on every handheld, whatever its profile's .guests
-says (src/zypernet/launcher/seats.c). The Link Cable as the Pixel 2 alone: desk mode is the
-USB-C cable's joiner there (ZYPEROS_DESK_LINK_CABLE=1), and the Brick's
-row is quiet with no Wi-Fi adapter, so it never opens. Each step reads the
+says (src/zypernet/launcher/seats.c). Each step reads the
 screen and focus (desk state) and the launcher's and Diatom's logs. Skips
 without SDL2 or a built launcher.
 
@@ -86,7 +83,7 @@ STUB = ROOT / 'diatom/build/desktop/stubcore.so'
 BESIDE = 4      # handhelds beside each other
 
 SETTINGS, RESET = 'Core Settings', 'Reset Core Settings'
-# The row whose list has every way for two, the Link Cable among them
+# The row whose list has every way for two
 HUB = 'Multiplayer'
 BORDERS = 'Use Super Game Boy Borders (Restart)'
 SHELF = ('games', 'systems')
@@ -106,13 +103,6 @@ def desk_module():
     mod = importlib.util.module_from_spec(spec)
     loader.exec_module(mod)
     return mod
-
-
-def gb_rom():
-    spec = importlib.util.spec_from_file_location('gblink_rom', ROOT / 'tools/gblink-rom.py')
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.rom()
 
 
 class Handheld(dw.Walk):
@@ -196,16 +186,10 @@ class Handheld(dw.Walk):
     def menu_up(s):
         return s.get('game') is False and s.get('screen') not in SHELF and bool(s.get('focus'))
 
-    def page(self, row, hub=None):
-        """From the in-game menu, Down to `row` and A: its page. With `hub`,
-        the row is Multiplayer's: A there, Down to `hub` and A"""
-        at = HUB if hub else row
-        self.must(self.to('down', at, most=16), f'the in-game menu has {at} {self.on()}')
+    def page(self, row):
+        """From the in-game menu, Down to `row` and A: its page"""
+        self.must(self.to('down', row, most=16), f'the in-game menu has {row} {self.on()}')
         self.press('a')
-        if hub:
-            self.must(self.until(lambda: self.is_at(HUB, 'Two Handhelds')) and self.to('down', hub),
-                      f'A opens {HUB}, and Down goes to its {hub} {self.on()}')
-            self.press('a')
         self.must(self.until(lambda: self.is_at(row)), f'A opens the {row} page {self.on()}')
 
     def ends_game(self, key='x', line=None, what='X ends the game'):
@@ -230,22 +214,21 @@ class Handheld(dw.Walk):
         self.check(self.until(lambda: not self.rows_kept()), 'the library has no pick of the NES\'s options left')
 
 
-def page_x(h, game, core, row, quit_line, hub=None):
-    """One page: the game runs, MENU, Down to `row`, A opens the page (with
-    `hub`, by Multiplayer's choice of that name); B goes back to the menu
-    with the game paused; the page again, then X ends the game"""
+def page_x(h, game, core, row, quit_line):
+    """One page: the game runs, MENU, Down to `row`, A opens the page; B goes
+    back to the menu with the game paused; the page again, then X ends the game"""
     quits = h.said(quit_line)
     h.runs(game, core, f'{row}: the game runs on the stub core')
     h.menu()
-    h.page(row, hub)
+    h.page(row)
     if row == SETTINGS:
         h.check(h.until(lambda: h.state().get('focus') not in (None, '', 'No options.')),
                 f'the page has the stub\'s options {h.on()}')
     h.press('b')
-    h.must(h.until(lambda: not h.is_at(row) and h.state().get('focus') == (HUB if hub else row)) and h.said(quit_line) == quits and
+    h.must(h.until(lambda: not h.is_at(row) and h.state().get('focus') == row) and h.said(quit_line) == quits and
            h.state().get('game') is False,
            f'B on the {row} page goes back to the menu, the game still paused {h.on()}')
-    h.page(row, hub)
+    h.page(row)
     h.ends_game('x', quit_line, f'X on the {row} page is Quit')
 
 
@@ -498,7 +481,7 @@ def seed_pick(card):
     con.close()
 
 
-def walk(h, nes, gb, hidden):
+def walk(h, nes, hidden):
     h.must(h.up() and h.until(lambda: h.state().get('screen') in SHELF), f'the launcher up, on its shelf {h.on()}')
     if hidden:
         hidden_walk(h, nes, 'fceumm')
@@ -508,8 +491,6 @@ def walk(h, nes, gb, hidden):
     pick_walk(h, nes, 'fceumm')
     reset_walk(h, nes, 'fceumm')
     shelf_reset_walk(h, nes, 'fceumm')
-    if h.device == 'pixel2':
-        page_x(h, gb, 'gambatte', 'Link Cable', 'link: X on the page, Quit', hub='Link Cable')
     # Last: the stub dies in it, and the launcher starts Diatom again
     start_fail_walk(h, nes, 'fceumm')
 
@@ -544,13 +525,9 @@ def run(desk, tmp, name):
         if f.stat().st_size == 0:
             f.write_bytes(b'NES\x1a' + bytes(range(256)) * 64)
     nes = sorted((card / 'Roms/NES').glob('*.nes'))[0]
-    gb = card / 'Roms/Game Boy/ZyperOS Link Test.gb'
-    gb.parent.mkdir(parents=True, exist_ok=True)
-    gb.write_bytes(gb_rom())
     cores = tmp / device / 'cores'
     cores.mkdir()
     shutil.copy(STUB, cores / 'fceumm_libretro.so')
-    shutil.copy(STUB, cores / 'gambatte_libretro.so')
     for d in ('Saves', 'Bios'):
         (card / d).mkdir(exist_ok=True)
     (card / 'ZyperOS/diatom').symlink_to(DIATOM)
@@ -568,9 +545,6 @@ def run(desk, tmp, name):
     env.update(ZYPEROS_DIATOM_SOCKET=str(dsock), ZYPEROS_DIATOM_PIDFILE=str(pidfile),
                ZYPEROS_DESK_FB=str(fb), DIATOM_DESKFB=str(fb),
                DIATOM_SURFACE=f'{w}x{h}', SDL_AUDIODRIVER='dummy')
-    # The Pixel 2 as the USB-C cable's joiner: its Link Cable row is live
-    if device == 'pixel2':
-        env.update(ZYPEROS_DESK_LINK_CABLE='1')
     dlog_path, llog_path = tmp / device / 'diatom.log', tmp / device / 'launcher.log'
     dlog = open(dlog_path, 'w')
     dp = subprocess.Popen([str(DIATOM), '--socket', str(dsock), '--cores', str(cores),
@@ -591,7 +565,7 @@ def run(desk, tmp, name):
     p = subprocess.Popen([str(BINARY), '--device', device], env=env, stdout=llog, stderr=subprocess.STDOUT)
     h = Handheld(name, card, ctl, sock, p, llog_path, dlog_path)
     try:
-        walk(h, nes, gb, hidden)
+        walk(h, nes, hidden)
     except Stopped:
         print(f'  {name}: the steps after it not walked', flush=True)
     finally:

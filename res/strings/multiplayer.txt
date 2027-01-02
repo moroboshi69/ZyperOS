@@ -435,6 +435,20 @@ vi = Với một máy ZyperOS khác. Mỗi người một màn hình.
 ko = 다른 ZyperOS 기기와 함께해요. 플레이어마다 화면이 따로예요.
 ru = С другим устройством ZyperOS. У каждого свой экран.
 
+[multiplayer.cable_game]
+note = Under Multiplayer's list on a Game Boy or Game Boy Color game, with the cursor on Two Handhelds, in multiplayer.paired's place: what this is for a player who knows the console's own cable. Link Cable is that cable's name (link.row). Two sentences, a line each.
+en = The Game Boy's Link Cable. Each player keeps their own save.
+zh-Hans = Game Boy 的联机线。每位玩家保留自己的存档。
+es = El Cable Link de Game Boy. Cada jugador conserva su partida guardada.
+pt-BR = O Cabo Link do Game Boy. Cada jogador mantém o próprio save.
+fr = Le Câble Link du Game Boy. Chacun garde sa propre sauvegarde.
+de = Das Link-Kabel des Game Boy. Jeder behält seinen Spielstand.
+ja = Game Boy の通信ケーブルです。セーブは各自のまま残ります。
+it = Il Cavo Link del Game Boy. Ognuno tiene il proprio salvataggio.
+vi = Cáp nối của Game Boy. Mỗi người giữ bản lưu của mình.
+ko = Game Boy의 통신 케이블이에요. 저장 데이터는 각자 그대로예요.
+ru = Кабель связи Game Boy. У каждого остаётся своё сохранение.
+
 [multiplayer.same]
 en = With another ZyperOS handheld. Both players see the same game.
 zh-Hans = 与另一台 ZyperOS 掌机联机。两人看到相同画面。
@@ -473,19 +487,6 @@ it = Gioca nel browser.
 vi = Chơi trên trình duyệt.
 ko = 브라우저에서 플레이하세요.
 ru = Играйте в браузере.
-
-[multiplayer.link_note]
-en = Link two compatible games.
-zh-Hans = 连接两个兼容的游戏。
-es = Conecta dos juegos compatibles.
-pt-BR = Conecte dois jogos compatíveis.
-fr = Reliez deux jeux compatibles.
-de = Zwei passende Spiele verbinden.
-ja = 対応するゲームをつなぎます。
-it = Collega due giochi compatibili.
-vi = Liên kết hai trò chơi tương thích.
-ko = 호환 게임 두 개를 연결하세요.
-ru = Соедините две совместимые игры.
 
 [multiplayer.wireless]
 note = A row after Host or Join on two handhelds, and the heading of the list of handhelds that wait: over Wi-Fi, on a network that the host makes for the two. Beside quickradio.usb_cable. A row's name, short.
@@ -846,19 +847,6 @@ it = La partita in solitaria termina all’avvio.
 vi = Trò chơi đơn sẽ đóng khi trận đấu bắt đầu.
 ko = 대전을 시작하면 혼자 하던 게임이 종료돼요.
 ru = Одиночная игра закроется в начале матча.
-
-[multiplayer.no_link]
-en = Connect a data cable or use Wi-Fi.
-zh-Hans = 请连接数据线或使用无线网络。
-es = Conecta un cable de datos o usa Wi-Fi.
-pt-BR = Conecte um cabo de dados ou use Wi-Fi.
-fr = Branchez un câble de données ou utilisez le Wi-Fi.
-de = Datenkabel anschließen oder WLAN nutzen.
-ja = データケーブルかWi-Fiを使ってください。
-it = Collega un cavo dati o usa il Wi-Fi.
-vi = Kết nối cáp dữ liệu hoặc dùng Wi-Fi.
-ko = 데이터 케이블을 연결하거나 Wi-Fi를 사용하세요.
-ru = Подключите кабель данных или Wi-Fi.
 
 [multiplayer.busy]
 en = End the other connection first.

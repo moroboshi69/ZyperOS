@@ -948,15 +948,14 @@ static bool pads_here(void)
 	return multiplayer_preview ? plat_profile()->usb_port.pads : plat_usb_pad() >= 0;
 }
 
-static int hub_rows(const char *tag, const char *core, bool session, bool link, mp_action out[HUB_ROWS])
+static int hub_rows(const char *tag, const char *core, bool session, mp_action out[HUB_ROWS])
 {
 	int n = 0;
 
 	if (session) out[n++] = MP_HANDHELDS;
 	if (session || zn_browser_offered(core, plat_guests() || multiplayer_preview)) out[n++] = MP_WEB;
 	if (session ? !wireless(tag) : zn_usb_offered(tag) && pads_here()) out[n++] = MP_PAD;
-	if (link) out[n++] = MP_LINK;
-	else if (zn_same_offered(tag)) out[n++] = MP_PASS;
+	if (zn_same_offered(tag)) out[n++] = MP_PASS;
 	return n;
 }
 
@@ -973,18 +972,19 @@ static mp_action playing_now(void)
 }
 
 static const char *const HUB_MARKS[] = {
-	[MP_HANDHELDS] = "two-handhelds", [MP_WEB] = "share-screen", [MP_PAD] = "pad", [MP_LINK] = "link", [MP_PASS] = "take-turns"
+	[MP_HANDHELDS] = "two-handhelds", [MP_WEB] = "share-screen", [MP_PAD] = "pad", [MP_PASS] = "take-turns"
 };
 
 static menu_row hub_row(mp_action action, const char *tag)
 {
 	const bool together = shared_console(tag);
+	const mp_profile *p = mp_system(tag);
+	const bool cable = p && p->cable;      /* each plays a game of their own: the console's own cable */
 
 	switch (action) {
-	case MP_HANDHELDS: return (menu_row){ T(S_MULTIPLAYER_TWO), T(together ? S_MULTIPLAYER_SAME : S_MULTIPLAYER_PAIRED), true };
+	case MP_HANDHELDS: return (menu_row){ T(S_MULTIPLAYER_TWO), T(together ? S_MULTIPLAYER_SAME : cable ? S_MULTIPLAYER_CABLE_GAME : S_MULTIPLAYER_PAIRED), true };
 	case MP_WEB:       return (menu_row){ T(S_MULTIPLAYER_PHONE), T(wireless(tag) ? S_MULTIPLAYER_REMOTE_DS : S_MULTIPLAYER_BROWSER), true };
 	case MP_PAD:       return (menu_row){ T(S_MULTIPLAYER_CONTROLLER), T(together ? S_MULTIPLAYER_USB_HOW : S_MULTIPLAYER_SPLIT), true };
-	case MP_LINK:      return (menu_row){ T(S_LINK_ROW), T(S_MULTIPLAYER_LINK_NOTE), true };
 	default:           return (menu_row){ T(S_MULTIPLAYER_TURNS), T(S_MULTIPLAYER_TURNS_HOW), true };
 	}
 }
@@ -1305,11 +1305,11 @@ static bool browser_match(app *a, const mp_under *under, const system_cfg *sys, 
 }
 
 mp_action multiplayer_ingame(app *a, SDL_Texture *bg, const menu_style *style, void *ctx, const system_cfg *sys,
-                             const game_entry *g, bool link)
+                             const game_entry *g)
 {
 	const mp_under under = { bg, style, ctx };
 	mp_action act[HUB_ROWS];
-	const int n = hub_rows(sys->tag, sys->core, mp_supported(sys->tag, g->file), link, act);
+	const int n = hub_rows(sys->tag, sys->core, mp_supported(sys->tag, g->file), act);
 	bool power = false, ready = false;
 	int at = 0;
 
@@ -1317,7 +1317,7 @@ mp_action multiplayer_ingame(app *a, SDL_Texture *bg, const menu_style *style, v
 		if (act[i] == playing_now()) at = i;
 	mp_action mode = hub(a, bg, sys->tag, act, n, &at, &power);
 	if (power) { plat_note_power_pressed(); return MP_QUIT; }
-	if (mode == MP_BACK || mode == MP_QUIT || mode == MP_LINK) return mode;
+	if (mode == MP_BACK || mode == MP_QUIT) return mode;
 	/* A second player on a shared console never closes the game. */
 	if (shared_console(sys->tag) && mode != MP_HANDHELDS) {
 		together(a, &under, sys, g, mode, &power);
@@ -1404,7 +1404,7 @@ bool multiplayer_page(app *a, const system_cfg *system, const game_entry *game)
 	int at = 0;
 
 	if (!game) return handhelds(a, &shelf, NULL, NULL, NULL, false);
-	const int n = hub_rows(system->tag, system->core, true, false, act);
+	const int n = hub_rows(system->tag, system->core, true, act);
 	while (a->running && !want_quit && !g_menu_closing && !power) {
 		mp_action mode = hub(a, NULL, system->tag, act, n, &at, &power);
 		zn_path way = {0};
@@ -1435,14 +1435,13 @@ void multiplayer_shot(app *a, const char *kind)
 	if (longest) kind += 5;
 	mp_session s = { .host = true, .profile = mp_system("NDS"), .title = "Sky Racers", .bytes = 4194304 };
 	snprintf(s.code, sizeof s.code, "%.4s %.4s", pose_code("4268"), pose_code("1093"));
-	/* Match the result panels from play_result, connection_problem and
-	 * the in-game Link Cable path, without starting a connection. */
+	/* The result panels of play_result and connection_problem, without a
+	 * connection. */
 	static const struct { const char *kind; str_id title, reason; } results[] = {
 		{ "sync",        S_MULTIPLAYER_ROW, S_MULTIPLAYER_SYNC },
 		{ "no-usb",      S_MULTIPLAYER_ROW, S_MULTIPLAYER_NO_USB },
 		{ "busy",        S_MULTIPLAYER_ROW, S_MULTIPLAYER_BUSY },
 		{ "unavailable", S_MULTIPLAYER_ROW, S_MULTIPLAYER_UNAVAILABLE },
-		{ "no-link",     S_LINK_ROW,        S_MULTIPLAYER_NO_LINK },
 		{ "no-wifi",     S_MULTIPLAYER_ROW, S_MULTIPLAYER_NO_WIFI },
 	};
 	for (size_t i = 0; i < sizeof results / sizeof *results; i++)
@@ -1457,10 +1456,10 @@ void multiplayer_shot(app *a, const char *kind)
 	}
 	if (!strncmp(kind, "hub", 3)) {
 		const char *tag = strstr(kind, "n64") ? "N64" : strstr(kind, "ds") ? "NDS" : strstr(kind, "md") ? "MD" : strstr(kind, "gba") ? "GBA" : strstr(kind, "gb") ? "GBC" : "NES";
-		const mp_action want = strstr(kind, "phone") ? MP_WEB : strstr(kind, "pad") ? MP_PAD : strstr(kind, "link") ? MP_LINK :
+		const mp_action want = strstr(kind, "phone") ? MP_WEB : strstr(kind, "pad") ? MP_PAD :
 		                       strstr(kind, "turns") ? MP_PASS : MP_HANDHELDS;
 		mp_action act[HUB_ROWS];
-		int n = hub_rows(tag, "", mp_system(tag) != NULL, !strncmp(kind, "hub-gb", 6) && strncmp(kind, "hub-gba", 7), act), item = 0;
+		int n = hub_rows(tag, "", mp_system(tag) != NULL, act), item = 0;
 		for (int i = 0; i < n; i++)
 			if (act[i] == want) item = i;
 		hub_draw(a, NULL, tag, act, n, item, 1);

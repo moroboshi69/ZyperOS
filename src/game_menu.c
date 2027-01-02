@@ -294,7 +294,6 @@ int gm_tab_rows(const gm_ui *u, gm_tab t, gm_row *ids)
 			if (u->quick) ids[n++] = GM_QUICK;
 			if (u->discs > 1) ids[n++] = GM_DISC;
 			if (u->multiplayer) ids[n++] = GM_MULTIPLAYER;
-			if (u->link && !u->multiplayer) ids[n++] = GM_LINK;
 			ids[n++] = GM_COREOPTS;
 			if (u->cheats) ids[n++] = GM_CHEATS;
 			ids[n++] = GM_CHEEVOS;
@@ -357,14 +356,6 @@ const char *gm_multiplayer_value(zn_seat c, zn_browser_state st)
 	return T(S_MENU_OFF_TITLE);
 }
 
-const char *gm_link_value(link_state st)
-{
-	if (st == LINK_HOST_STARTING || st == LINK_HOST_WAITING) return T(S_LINK_VALUE_WAITING);
-	if (st == LINK_LINKED) return T(S_LINK_VALUE_LINKED);
-	if (st == LINK_LOST) return T(S_LINK_VALUE_LOST);
-	return T(S_MENU_OFF);
-}
-
 const char *gm_disc_value(const gm_ui *u, char *out, size_t n, bool (*fits)(const char *))
 {
 	if (u->disc_label && *u->disc_label && (!fits || fits(u->disc_label)))
@@ -390,11 +381,11 @@ bool gm_row_rests(const gm_ui *u, gm_row id)
 	if (u->match == GM_MATCH_NONE) return false;
 	/* The player's own game, with all that is kept for it: its players alone
 	 * are settled */
-	if (u->own_saves) return id == GM_MULTIPLAYER || id == GM_LINK;
+	if (u->own_saves) return id == GM_MULTIPLAYER;
 	switch (id) {
 	case GM_SAVE: case GM_LOAD: case GM_UNDO: case GM_QUICK:
 	case GM_CHEATS: case GM_CHEEVOS: case GM_COREOPTS: case GM_PAK:
-	case GM_MULTIPLAYER: case GM_LINK:
+	case GM_MULTIPLAYER:
 		return true;
 	case GM_RESET: case GM_DISC:
 		return u->match != GM_MATCH_HERE;
@@ -423,7 +414,7 @@ int gm_rows(const gm_ui *u, gm_tab t, menu_row *out, gm_bufs *b)
 		S_GAMEMENU_PAK, S_MULTIPLAYER_ROW, S_GAMEMENU_DISC, S_GAMEMENU_STRENGTH,
 		S_GAMEMENU_UNDO, S_GAMEMENU_HUD, S_SYSMENU_CORE_SETTINGS,
 		S_GAMEMENU_BORDER, S_GAMEMENU_BORDER_COLOR, S_CHEATS_ROW,
-		S_SCREEN_TITLE, S_LINK_ROW, S_SCREENSHARE_ROW, S_REPORT_WIFI_ON,
+		S_SCREEN_TITLE, S_SCREENSHARE_ROW, S_REPORT_WIFI_ON,
 	};
 
 	menu_row full[GM_MAX_ROWS];
@@ -485,9 +476,6 @@ int gm_rows(const gm_ui *u, gm_tab t, menu_row *out, gm_bufs *b)
 	full[GM_STYLUS].value  = u->stylus ? T(S_MENU_ON_TITLE) : T(S_MENU_OFF_TITLE);
 	full[GM_PAK].value     = u->pak;
 	full[GM_MULTIPLAYER].value = u->multiplayer_value;
-	/* Quiet with no adapter in, and saying why (DESIGN.md 12) */
-	full[GM_LINK].value = u->link_quiet ? T(S_MENU_NEEDS_WIFI) : u->link_value;
-	full[GM_LINK].live = !u->link_quiet;
 	full[GM_SCREENSHARE].value = u->screenshare;
 	full[GM_SCREENSHARE].live = !u->screenshare_quiet;
 	if (u->discs > 1)

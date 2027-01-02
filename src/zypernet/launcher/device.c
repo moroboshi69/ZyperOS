@@ -270,7 +270,7 @@ static bool cable_ready(void)
  * in while this file is there, and both ends meet on loopback */
 static const char *desk_cable(void)
 {
-	const char *cable = getenv("ZYPEROS_DESK_CABLE");
+	const char *cable = getenv("ZYPEROS_DESK_PEER");
 	return cable && *cable ? cable : NULL;
 }
 #endif
