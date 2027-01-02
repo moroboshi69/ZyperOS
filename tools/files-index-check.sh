@@ -4,8 +4,10 @@
 # ZyperOS folder whose files changed after the first index was written, as the
 # image build's strip changes them; that a core that changed stops it; that the
 # strip passes over the cores (package/zyperos/zyperos.mk), by Buildroot's own
-# rule; and that each post-build.sh a defconfig names writes the index, as the
-# last thing it does to the folder.
+# rule, and so does its fix-rpath (scripts/buildroot-keep.sh); that each
+# post-build.sh a defconfig names writes the index, as the last thing it does to
+# the folder; and the release's own look at the cores in the finished image
+# (scripts/image-cores.sh).
 set -u
 P=plastron/buildroot
 S=$P/board/zyperos/files-index.sh
@@ -65,6 +67,68 @@ find "$T" -perm /111 > /dev/null 2>&1 || sed -i.was 's,-perm /111 -o ,,' "$D/str
 got=$(make -s --no-print-directory -f "$D/strip.mk" BR2_EXTERNAL_PX2_PATH="$PWD/$P" TARGET_DIR="$T" 2> "$D/err" | sed "s,^$T/,," | sort | tr '\n' ' ')
 [ "$got" = "usr/lib/libz.so.1 $card/libzyper.so.1 " ] ||
 	fail "the image build strips: $got($(cat "$D/err")), and the cores are to stay as they came"
+
+# What fix-rpath goes over, on Buildroot's own lines of it: the folders it
+# leaves alone, and its find
+BR=$D/buildroot/support/scripts
+mkdir -p "$BR" "$T/lib/firmware"
+: > "$T/lib/firmware/dsp.elf"
+cat > "$BR/fix-rpath" << 'END'
+#!/usr/bin/env bash
+TARGET_EXCLUDEPATHS="/lib/firmware"
+rootdir="${TARGET_DIR}"
+for excludepath in ${TARGET_EXCLUDEPATHS}; do
+	find_args+=( "-path" "${TARGET_DIR}""${excludepath}" "-prune" "-o" )
+done
+find_args+=( "-type" "f" "-print0" )
+find "${rootdir}" "${find_args[@]}" | tr '\0' '\n'
+END
+goes() { TARGET_DIR=$T bash "$BR/fix-rpath" | sed "s,^$T/,," | LC_ALL=C sort | tr '\n' ' '; }
+case $(goes) in *"$card/cores/"*) ;; *) fail "Buildroot's own fix-rpath passes over the cores: nothing is checked here" ;; esac
+for turn in first second; do
+	sh "$P/../scripts/buildroot-keep.sh" "$D/buildroot" 2> "$D/err" || fail "buildroot-keep.sh, the $turn time: $(cat "$D/err")"
+	[ "$(goes)" = "usr/lib/libz.so.1 usr/lib/some/y.so $card/libzyper.so.1 " ] ||
+		fail "the $turn time, fix-rpath goes over: $(goes), and the cores are to stay as they came"
+done
+[ -x "$BR/fix-rpath" ] || fail "fix-rpath is no program any more"
+sed 's/^TARGET_EXCLUDEPATHS=.*/LEAVE_ALONE="lib"/' "$BR/fix-rpath" > "$D/other" && cp "$D/other" "$BR/fix-rpath"
+sh "$P/../scripts/buildroot-keep.sh" "$D/buildroot" 2> /dev/null && fail "a fix-rpath with no such list passed"
+grep -q '^sh /src/scripts/buildroot-keep.sh "\$BUILDROOT"$' "$P/../scripts/build.sh" || fail "build.sh does not run buildroot-keep.sh"
+
+# The release's look at the finished image: a made-up vendor folder and root
+IC=$P/../scripts/image-cores.sh
+Y=$D/source
+mkdir -p "$D/vendor/cores" "$D/vendor/cores-cortex-a35" "$Y/diatom/src" "$D/root/$card/cores"
+ln -s "$PWD/mk" "$PWD/config" "$Y/"
+for c in fceumm opera gw; do echo "$c as it was built" > "$D/vendor/cores/${c}_libretro.so"; done
+echo "ppsspp for all" > "$D/vendor/cores/ppsspp_libretro.so"
+echo "ppsspp for the A35" > "$D/vendor/cores-cortex-a35/ppsspp_libretro.so"
+row() { printf '\t{ "%s", "%s", %s },\n' "$1" "$(sha256sum "$D/vendor/cores/$1_libretro.so" | cut -c1-64)" "$2"; }
+{ row fceumm true; row opera true; row gw false; } > "$Y/diatom/src/clipcores.h"
+fresh() { rm -f "$D/root/$card/cores/"*; cp "$D/vendor/cores/"*.so "$D/vendor/cores-cortex-a35/"*.so "$D/root/$card/cores/"; }
+look() { sh "$IC" "$1" "$Y" "$D/vendor" pixel2 > "$D/out" 2>&1; }
+red() { if look "$D/root"; then fail "the finished image passed with $1"; elif ! grep -q "$2" "$D/out"; then fail "$1: not named: $(cat "$D/out")"; fi; }
+fresh
+look "$D/root" || fail "the right cores stop the release: $(cat "$D/out")"
+grep -q '4 cores are the files that were built, 2 of them make clips' "$D/out" || fail "image-cores.sh counts: $(cat "$D/out")"
+echo "gw, stripped" > "$D/root/$card/cores/gw_libretro.so"
+red "a core that was changed" "in image .* gw_libretro.so"
+fresh; rm "$D/root/$card/cores/gw_libretro.so"
+red "a core missing" "built .* gw_libretro.so"
+fresh; echo more > "$D/root/$card/cores/more_libretro.so"
+red "a core more" "in image .* more_libretro.so"
+fresh; cp "$D/vendor/cores/ppsspp_libretro.so" "$D/root/$card/cores/"
+red "another handheld's core" "in image .* ppsspp_libretro.so"
+fresh; { row fceumm true; row opera true | sed 's/"[0-9a-f]\{8\}/"00000000/'; } > "$Y/diatom/src/clipcores.h"
+red "a core Diatom does not know" "opera makes no clip"
+{ row fceumm true; row opera true; } > "$Y/diatom/src/clipcores.h"
+if command -v mksquashfs > /dev/null && command -v unsquashfs > /dev/null; then
+	mksquashfs "$D/root" "$D/root.squashfs" -noappend -no-progress -quiet > /dev/null 2>&1
+	look "$D/root.squashfs" || fail "the right cores in a squashfs stop the release: $(cat "$D/out")"
+	echo no > "$D/none.squashfs"
+	look "$D/none.squashfs" && fail "a root that cannot be read passed"
+fi
+grep -q 'image-cores.sh "\$OUTPUT/images/rootfs.squashfs"' "$P/../scripts/release.sh" || fail "release.sh does not look at the image's cores"
 
 # No index: a ZyperOS from before System Update, and none is made up
 mkdir "$D/old" && : > "$D/old/zyperos.elf"

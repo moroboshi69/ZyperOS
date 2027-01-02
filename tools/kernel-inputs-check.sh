@@ -27,7 +27,9 @@ done
 for f in "$S"/buildroot/board/*/*.flavor; do
 	sed "s#^OUTPUT=/work/#OUTPUT=$T/work/#" "$f" > "$T/flavor" && cp "$T/flavor" "$f"
 done
-mkdir -p "$T/work/buildroot-$(sed -n 's/^BUILDROOT_VERSION=//p' plastron/scripts/build.sh)"
+BR=$T/work/buildroot-$(sed -n 's/^BUILDROOT_VERSION=//p' plastron/scripts/build.sh)
+mkdir -p "$BR/support/scripts"
+echo 'TARGET_EXCLUDEPATHS="/lib/firmware"' > "$BR/support/scripts/fix-rpath"
 printf '#!/bin/sh\necho called >> "%s/made"\nexit 7\n' "$T" > "$T/bin/make"
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/flock"
 chmod +x "$T/bin/make" "$T/bin/flock"
