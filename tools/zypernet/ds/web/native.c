@@ -2,6 +2,9 @@
 // A native DS in a broker session, or a local pipe to the Worker test.
 // ROM SOCKET FRAMES SEAT CONTROL_FD adds the timing.py start/end barriers.
 // Neither barrier exchanges game state or intervenes between frames.
+// SOCKET - is the local pipe, for a match of FRAMES (match.cjs). With --client
+// after it, the other end holds A. ZN_DS_FPS is this console's own speed, and
+// ZN_DS_STOP "MS EVERY" a stop of it before each so many frames.
 #include "libretro.h"
 #include <arpa/inet.h>
 #include <errno.h>
@@ -19,6 +22,7 @@
 
 extern bool retro_zypernet_radio(int, unsigned);
 extern bool retro_zypernet_radio_alive(void);
+extern bool retro_zypernet_radio_rest(unsigned);
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "native DS test failed at %d\n", __LINE__); exit(1); } } while (0)
 
 static atomic_bool done;
@@ -30,7 +34,8 @@ static bool environment(unsigned cmd, void *data) {
            cmd == RETRO_ENVIRONMENT_SET_MEMORY_MAPS;
 }
 /* Monotonic input-poll to corresponding video callback, including stalls
- * inside retro_run. This is not a physical button-to-panel measurement. */
+ * inside retro_run and the calls that only wait for the other console. This
+ * is not a physical button-to-panel measurement. */
 static int64_t now_us(void);
 static int64_t polled, *latency;
 static int samples, capacity;
@@ -38,18 +43,19 @@ static int cmp_us(const void *a, const void *b) {
     int64_t x = *(const int64_t *)a, y = *(const int64_t *)b;
     return (x > y) - (x < y);
 }
-static void poll_pad(void) { polled = now_us(); }
+static void poll_pad(void) { if (!polled) polled = now_us(); }
 static int16_t button(unsigned port, unsigned device, unsigned index, unsigned id) {
     return !seat && !browser_host && !port && device == RETRO_DEVICE_JOYPAD && !index && id == RETRO_DEVICE_ID_JOYPAD_A;
 }
 static size_t audio(const int16_t *p, size_t n) { (void)p; return n; }
 static void video(const void *p, unsigned w, unsigned h, size_t pitch) {
+    if (!p) return;     // the last picture again: this frame is not over
     if (latency) {
         CHECK(polled && samples < capacity);
         latency[samples++] = now_us() - polled;
         polled = 0;
     }
-    CHECK(p && w == 256 && h == 384 && pitch == 1024);
+    CHECK(w == 256 && h == 384 && pitch == 1024);
 }
 
 static void *bridge(void *arg) {
@@ -108,7 +114,7 @@ static void drain(int fd, int control, bool guest) {
         CHECK(left > 0 && poll(&p, 1, (int)((left + 999) / 1000)) == 1);
         ssize_t n = recv(fd, packet, sizeof packet, MSG_DONTWAIT | MSG_TRUNC);
         if (!n) break;
-        CHECK(n >= 16 && n <= 2064 && !memcmp(packet, "DS\2", 3));
+        CHECK(n >= 16 && n <= 2064 && !memcmp(packet, "DS\3", 3));
         if (guest && packet[3] == 5) {
             CHECK(!off && n == 16 && packet[4] == 0 && packet[5] == 255);
             CHECK(send(control, "OFF", 3, MSG_NOSIGNAL) == 3);
@@ -144,7 +150,8 @@ int main(int argc, char **argv) {
     }
     const int count = argc >= 4 ? atoi(argv[3]) : 120;
     CHECK(count >= 8 && count <= 36000);
-    if (argc == 2 || browser_host) CHECK(!socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, fd));
+    const bool piped = argc == 2 || !strcmp(argv[2], "-");
+    if (piped || browser_host) CHECK(!socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, fd));
     else fd[0] = room(argv[2]);
     retro_set_environment(environment);
     retro_set_input_poll(poll_pad);
@@ -155,7 +162,7 @@ int main(int argc, char **argv) {
     CHECK(retro_zypernet_radio(fd[0], seat));
     struct retro_game_info game = { .path=argv[1] };
     CHECK(retro_load_game(&game));
-    if (browser_host) {
+    if (browser_host && !piped) {
         /* The browser's DS starts as this one comes into the room, and the
          * parent in association.s calls its client once, in its third frame.
          * So be ready for it: the game first, then the room. */
@@ -164,7 +171,7 @@ int main(int argc, char **argv) {
         close(in);
         close(fd[1]);
     }
-    if (argc == 2) {
+    if (piped) {
         setvbuf(stdin, NULL, _IONBF, 0);
         CHECK(write(1, "GO", 2) == 2 && getchar() == 'G');
         CHECK(!pthread_create(&reader, NULL, bridge, &fd[1]));
@@ -187,14 +194,20 @@ int main(int argc, char **argv) {
     capacity = count;
     latency = calloc(count, sizeof *latency);
     CHECK(latency);
-    int64_t started = now_us(), last = 0;
+    int64_t started = now_us(), from = started, last = 0;
     if (control >= 0) CHECK(send(control, &started, sizeof started, MSG_NOSIGNAL) == sizeof started);
+    const double period = getenv("ZN_DS_FPS") ? 1e6 / atof(getenv("ZN_DS_FPS")) : 16715;
+    int stop = 0, every = 1;
+    if (getenv("ZN_DS_STOP")) CHECK(sscanf(getenv("ZN_DS_STOP"), "%d %d", &stop, &every) == 2 && every > 0);
     for (int frame = 0; frame < count; ++frame) {
-        int64_t left = started + frame*16715LL - now_us();
-        if (left > 0) usleep(left);
+        int64_t left = from + (int64_t)(frame*period) - now_us();
+        if (left > 0 && retro_zypernet_radio_rest((unsigned)left)) from = now_us() - (int64_t)(frame*period);
+        if (stop && frame && frame % every == 0) usleep(stop*1000);
         if (control >= 0 && frame == count - 1) last = now_us();
-        retro_run();
-        CHECK(retro_zypernet_radio_alive());
+        while (samples == frame) {
+            retro_run();
+            CHECK(retro_zypernet_radio_alive());
+        }
     }
     int64_t elapsed = now_us() - started;
     CHECK(samples == count);
@@ -213,8 +226,18 @@ int main(int argc, char **argv) {
         int n = snprintf(line, sizeof line, "%u %u %u %lld %lld %lld %lld %lld", seat, ram[0x40001], ram[0x40002],
                          (long long)started, (long long)(last - started), (long long)elapsed, (long long)p50, (long long)p95);
         CHECK(n > 0 && (size_t)n < sizeof line && send(control, line, (size_t)n, MSG_NOSIGNAL) == n);
+        /* Each DS stands still for the other one, whose last frame can come
+         * later. So both go on until the controller has the two lines. */
+        struct pollfd p = { control, POLLIN, 0 };
+        while (!poll(&p, 1, 0)) {
+            retro_run();
+            CHECK(retro_zypernet_radio_alive());
+        }
         barrier(control, &release, 1);
         CHECK(release == 'Q');
+        if (seat) CHECK(send(control, "S", 1, MSG_NOSIGNAL) == 1);
+    } else if (argc > 2 && piped) {
+        fprintf(stderr, "MATCH %u %u %u %u %lld\n", ram[0x40001], ram[0x40002], ram[0x40003], ram[0x40004], (long long)elapsed);
     } else if (browser_host) {
         fprintf(stderr, "RADIO commands=%u acks=%u\n", ram[0x40001], ram[0x40002]);
         CHECK(ram[0x40001] && ram[0x40002]);
@@ -238,6 +261,6 @@ int main(int argc, char **argv) {
         close(held);
     }
     retro_deinit();
-    if (argc == 2) CHECK(!pthread_join(reader, NULL));
+    if (piped) CHECK(!pthread_join(reader, NULL));
     return 0;
 }

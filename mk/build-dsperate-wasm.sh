@@ -12,8 +12,8 @@ if [ "${1:-}" = --missing ]; then only_missing=1; shift; fi
 dest=${1:-$vendor/zypernet}
 pin=ecb27c96a80dd2c4bf31a0316f9eef9354d73e04
 src_sha=7cf3eefc3acb325629026afccc338f9e7a38b688b229833ff444f1a53d4514d8
-js_sha=8d9906d4d779a6d2600ff2e129fb3c40903f70351789299807b681e6bea0349a
-wasm_sha=2ece4a746cd74d95819a34ea4833fe23b0d66abdef581ccc2279cc295089aef1
+js_sha=5177a81bbaa3ce9aa47d5eb8dc2a2a82d80d60dc09dd4903beec6bf483fd9b1b
+wasm_sha=697fe96f8e0f956379e9473e1929bdbeea4b521e1d925f135a0507cd36209eaa
 checksum() {
     if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
 }
@@ -71,7 +71,7 @@ link_core() {
         -sENVIRONMENT=web,worker,node -sFILESYSTEM=0 -sALLOW_MEMORY_GROWTH=1 \
         -sSTACK_SIZE=2097152 -sINITIAL_MEMORY=33554432 -sMAXIMUM_MEMORY=1073741824 \
         -sABORTING_MALLOC=0 -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAPU32,HEAP16 \
-        "-sEXPORTED_FUNCTIONS=_malloc,_free,_ds_start,_ds_stop,_ds_run,_ds_slice,_ds_picture,_ds_audio,_ds_samples,_ds_receive,_ds_wait_ms,_ds_rate,_ds_fps,_cableid_sha256$exports" \
+        "-sEXPORTED_FUNCTIONS=_malloc,_free,_ds_start,_ds_stop,_ds_run,_ds_slice,_ds_picture,_ds_audio,_ds_samples,_ds_receive,_ds_holds,_ds_owes,_ds_rate,_ds_fps,_cableid_sha256$exports" \
         "$@" -o "$dir/ds.js"
 }
 link_core "$work" ""

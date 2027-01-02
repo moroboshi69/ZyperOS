@@ -59,6 +59,20 @@ bool retro_zypernet_radio_alive(void)
 	return link_socket >= 0 && !poll(&p, 1, 0);
 }
 
+/* The test says when the other player's DS stands still, with one byte: 1, 0 */
+uint64_t retro_zypernet_radio_held(void)
+{
+	static unsigned char held;
+	recv(link_socket, &held, 1, MSG_DONTWAIT);
+	return held ? 1000000 : 0;
+}
+
+bool retro_zypernet_radio_rest(unsigned us)
+{
+	usleep(us);
+	return false;
+}
+
 bool retro_load_game(const struct retro_game_info *game)
 {
 	const char *save, *system, *want = getenv("DIATOM_RADIO_TEST_DIR");

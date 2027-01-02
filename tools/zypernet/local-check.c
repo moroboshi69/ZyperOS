@@ -112,7 +112,7 @@ static void match_is(app *a)
 {
 	const match_play *m = match_playing();
 	CHECK(m && m->sys == (t.away ? 1 : 0) && m->game == t.game && !m->own_saves);
-	CHECK(m->match == (t.mode != MP_WIRELESS ? GM_MATCH_HERE : t.pair ? GM_MATCH_LINKED : GM_MATCH_RADIO));
+	CHECK(m->match == (t.mode != MP_WIRELESS ? GM_MATCH_HERE : t.pair && t.system != mp_system("NDS") ? GM_MATCH_LINKED : GM_MATCH_RADIO));
 	CHECK(g_game_dual == (m->match == GM_MATCH_RADIO));
 }
 void gm_mem_reset(void) {}
@@ -150,7 +150,7 @@ bool plat_resident_send(const plat_game_run *r)
 	CHECK(!r->console && !r->cheevos && !r->option_key && !r->option_value);
 	snprintf(name, sizeof name, "/fake/cores/%s_libretro.so", p->core);
 	CHECK(!strcmp(name, r->core));
-	if (t.pair) {
+	if (t.pair && strcmp(r->tag, "NDS")) {
 		char base[200];
 		snprintf(base, sizeof base, "paused=1\ttemporary=1\tmatch=/tmp/zn-test/play.sock\tsystem=%s\tseat=%d\tsaves=",
 		         p->system, t.host ? 0 : 1);
@@ -466,6 +466,13 @@ int main(void)
 			with_another(&pairs[k], two[i], true, false);
 			with_another(&pairs[k], two[i], false, false);
 			with_another(&pairs[k], two[i], false, true);
+		}
+	/* A DS stands still for the other one's radio: the same panel */
+	for (unsigned k = 0; k < sizeof pairs / sizeof pairs[0]; k++)
+		if (pairs[k].held) {
+			with_another(&pairs[k], "NDS", true, false);
+			with_another(&pairs[k], "NDS", false, false);
+			with_another(&pairs[k], "NDS", false, true);
 		}
 	static const char *const tags[] = { "GB", "GBC", "GBA", "NES", "SFC", "N64" };
 	for (unsigned i = 0; i < sizeof tags / sizeof tags[0]; i++) {

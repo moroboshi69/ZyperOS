@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "session.h"
+#include "../radio.h"
 #include "../../design.h"
 #include "../../spawn.h"
+#include "../../wipe.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -146,7 +148,7 @@ bool mp_begin_stream(mp_session *s, const mp_stream *to)
 	if (!again) return true;
 	snprintf(line, sizeof line, "DOOR %s\n", to->door);
 	const bool ok = tell(s, line, strlen(line));
-	memset(line, 0, sizeof line);
+	wipe(line, sizeof line);
 	return ok;
 }
 
@@ -265,6 +267,7 @@ static bool secure_url(mp_session *s, const char *said)
 {
 	static const char set[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 	uint8_t b[59] = { MP_PAGE_VERSION, (uint8_t)(s->profile - zn_profiles), (uint8_t)s->way };
+	_Static_assert(ZN_DS_VERSION == 3, "another radio record is another MP_PAGE_VERSION, and site/play/start.js knows it");
 	_Static_assert(sizeof MP_PAGE + (sizeof b * 8 + 5) / 6 <= sizeof s->secure, "the code fits");
 	char *end;
 	const unsigned long port = strtoul(said, &end, 10);
@@ -479,7 +482,7 @@ static bool hear(mp_session *s)
 			}
 		} else s->input[s->used++] = buf[i];
 	}
-	if (s->phone) memset(buf, 0, sizeof buf);
+	if (s->phone) wipe(buf, sizeof buf);
 	return true;
 }
 
