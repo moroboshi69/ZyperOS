@@ -743,6 +743,18 @@ static bool end_at(int c, int frames)
 	return true;
 }
 
+bool rw_near(long at)
+{
+	int c;
+
+	if (!g.held || g.broke) return true;
+	if (at < rw_first()) at = rw_first();
+	if (at > g.now) at = g.now;
+	c = cell_of(at);
+	if (g.cur != c && !walk_to(g.cur + (g.cur > c ? -1 : 1))) g.broke = true;
+	return g.broke || g.cur == c;
+}
+
 void rw_follow(long at)
 {
 	if (!g.held) return;

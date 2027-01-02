@@ -92,6 +92,9 @@ bool rw_show(long at, rw_pic *out);
 /* The state before `at` made ready while the tape is held there, a turn's few
  * steps at a time, so that letting go waits for none of them */
 void rw_follow(long at);
+/* One step of the same, for a way too long for one turn. True once there, or
+ * where there is no way. */
+bool rw_near(long at);
 /* The moment of the state before `at`: landing there runs no frame first */
 long rw_kept(long at);
 /* The state before `at` goes to the core, which is then `*behind` frames

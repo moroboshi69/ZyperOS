@@ -9,13 +9,19 @@ core with each game, as RetroArch does, never sees it; Diatom keeps the core.
 
 The rate is forgotten with the game.
 
+The second game also kept the wrong shape. The core says its real size only
+when it is another than the last one it showed, and it kept that from game to
+game too: the second game's 256 pixels were no news, and the frontend was left
+with the 352 of the load. The size is forgotten with the game as well.
+
 --- a/libretro.cpp
 +++ b/libretro.cpp
-@@ -1424,6 +1424,7 @@
+@@ -1424,6 +1424,8 @@
     MDFNMP_Kill();
  
     MDFNGameInfo = NULL;
 +   last_sound_rate = 0;   /* its sound buffers went with it */
++   geometry_changed = true;   /* the next game's size is said, the same or not */
  
     for (unsigned i = 0; i < CDInterfaces.size(); i++)
        delete CDInterfaces[i];

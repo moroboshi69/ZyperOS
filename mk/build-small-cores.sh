@@ -63,7 +63,8 @@
 #                The commit ROCKNIX pins, the same source sha256. C++, its
 #                CHD reader libretro-common's own. Patched:
 #                mednafen_supergrafx-second-game.patch, the second game in
-#                one run of the core, which crashed at its first sound.
+#                one run of the core, which crashed at its first sound and
+#                had the picture's shape wrong.
 #   genesis_plus_gx  Genesis, Master System, Game Gear and SG-1000 (Genesis
 #                Plus GX), the commit the buildbot's build of 2026-11-16 was
 #                pinned at (b9c2316), for two fixes since the build before it:
@@ -92,7 +93,8 @@
 #                99 tracks it read past the tracks; and
 #                mednafen_supergrafx_beehive-second-game.patch, the second
 #                game in one run of the core, which crashed at its first
-#                sound; and mednafen_supergrafx_beehive-damaged-pack.patch,
+#                sound and had the picture's shape wrong; and
+#                mednafen_supergrafx_beehive-damaged-pack.patch,
 #                a pack it cannot read refused, which ended the program.
 #
 # A core's patches are mk/patches/<core>-*.patch, applied in name order to the
@@ -136,10 +138,10 @@ gambatte|libretro/gambatte-libretro|77f2567d718b8973d02caa2daa8dce4953faf811|45e
 prboom|libretro/libretro-prboom|4849268e7342494193f2bbf2d0128a751cf58da7|36a069cf09053388d719e2694a509cb8d2d152137b66adbef8fccba8373f8879|0d552bca1d1d41ffaeb8e2cd8de078f9f69fb22d9a69328df6907956fc6eb419|.|GIT_VERSION=4849268
 snes9x|libretro/snes9x|204ea1c0b851f960cbf223075eb1c25641cb483c|506b07a775401f9357258fdae0fb0638a6e0f82093657d294aa51c046dcee67c|a7a6434d1de91d01725b320f992dac49a1501169ff7dbe6cae56177bb9efeaa4|libretro|GIT_VERSION=204ea1c
 gpsp|libretro/gpsp|5819380c2ffb0900219d700a382ee68c464ebb99|1dfc919966cd58ce1d8f2580041d9bffe2e313d9442260c713ed0286a048a733|35a4971dd3c9685eae2018b688371dc343674b9a4597a87fc60bd92017d9fbea|.|platform=arm64 GIT_VERSION=5819380
-mednafen_supergrafx|libretro/beetle-supergrafx-libretro|9c11dcd213a79d57d2c86313971631af801f2cdc|7fbe720bd6173bac54e76b1f772b11179a3c5aae0f2d6e14f040df71311e2976|be2bbc6cb991d87739e0cbe3005621b5a96cea6d206060f0baf7173bb14d0d70|.|GIT_VERSION=9c11dcd
+mednafen_supergrafx|libretro/beetle-supergrafx-libretro|9c11dcd213a79d57d2c86313971631af801f2cdc|7fbe720bd6173bac54e76b1f772b11179a3c5aae0f2d6e14f040df71311e2976|37da9e9ac9b92902c7ec6ed3af3eb23709e2a8ca49a05bfec7b90a647d19676a|.|GIT_VERSION=9c11dcd
 snes9x_beehive|moroboshi69/snes9x-beehive|7b319758be75fddef27b2c3c07baaa4d6957e01a|89d8041b150e4bb5717c66b96b81e6853e39bd7db1bfb8289baa64cf4127b40e|899c9e0146005e87ad99e395606c065fa939608e4b2d66cf3b3207380713f6a4|libretro|GIT_VERSION=7b31975
 genesis_plus_gx_beehive|moroboshi69/genesis-plus-gx-beehive|8ffea7cdfc3b5c4436860cdd39a4180793b32de8|97c160fce493325c19ff0cc495bd458006ce7f68cc9f77e2f99fe2eb7e8e2e0e|9fae038c59d9848866f8ecda2031cb28b8a8b2dd8028aa1700e1c9c02e4355bf|.|GIT_VERSION=8ffea7c -f Makefile.libretro
-mednafen_supergrafx_beehive|moroboshi69/beetle-supergrafx-beehive|171ecd7c02010f776794b26474b05e052bcd168d|327a19f8ef7d4f3b6574d3e3bbb8a6e00b80cac4f3dfad68f014d1aee9d26dbe|fe5e86f404dc09995ff62cdc3e44dbb7586f601e6ade774ee07d1835016fbb38|.|GIT_VERSION=171ecd7
+mednafen_supergrafx_beehive|moroboshi69/beetle-supergrafx-beehive|171ecd7c02010f776794b26474b05e052bcd168d|327a19f8ef7d4f3b6574d3e3bbb8a6e00b80cac4f3dfad68f014d1aee9d26dbe|018f78a58d460cac414f440e53043c0f81ec44e4bedca0e6e40cfba85b8067b9|.|GIT_VERSION=171ecd7
 '
 
 if [ -n "$MISSING" ]; then

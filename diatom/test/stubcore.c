@@ -572,6 +572,8 @@ void retro_deinit(void)
 }
 unsigned retro_api_version(void) { return RETRO_API_VERSION; }
 
+static bool boot_width;          /* STUBCORE_BOOT_WIDTH's, until the first frame */
+
 void retro_get_system_info(struct retro_system_info *info)
 {
 	memset(info, 0, sizeof *info);
@@ -586,6 +588,9 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
 {
 	memset(info, 0, sizeof *info);
 	info->geometry.base_width   = gb ? 160 : cur_w;
+	/* STUBCORE_BOOT_WIDTH: what it says at load, and its own after a frame */
+	if ((boot_width = getenv("STUBCORE_BOOT_WIDTH") != NULL))
+		info->geometry.base_width = (unsigned)atoi(getenv("STUBCORE_BOOT_WIDTH"));
 	info->geometry.base_height  = gb ? 144 : cur_h;
 	info->geometry.max_width    = MAX_W;
 	info->geometry.max_height   = MAX_H;
@@ -1693,6 +1698,12 @@ void retro_run(void)
 	 * when a game opens a menu. This is the path 3 of 6 measured cores take and
 	 * the one most likely to be broken by an implementation that computes the
 	 * destination rect once at load. */
+	if (boot_width) {
+		struct retro_game_geometry g = { gb ? 160 : cur_w, gb ? 144 : cur_h, MAX_W, MAX_H, gb ? 10.0f / 9.0f : 4.0f / 3.0f };
+
+		boot_width = false;
+		env(RETRO_ENVIRONMENT_SET_GEOMETRY, &g);
+	}
 	if (frame && frame % 300 == 0 && !image_on && !gb) {
 		struct retro_game_geometry g;
 		cur_w = (cur_w == BASE_W) ? WIDE_W : BASE_W;

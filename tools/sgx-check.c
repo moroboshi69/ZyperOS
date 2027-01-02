@@ -26,7 +26,8 @@
  *     game to game: it draws and counts as the first. Its sound buffers had
  *     no memory, and it crashed at its first sound
  *     (mk/patches/mednafen_supergrafx-second-game.patch), so the card has a
- *     channel of the sound chip on.
+ *     channel of the sound chip on. And its picture's size is said, as the
+ *     first one's: it kept the wider one of the load, and the wrong shape.
  *
  *   sgx-check core.so workdir sgx|pce name
  *
@@ -43,7 +44,7 @@
 #include "libretro.h"
 
 static char sysdir[512], savedir[512];
-static int fails, frames, width, height;
+static int fails, frames, width, height, said_w, said_h;   /* said_: the core's own word */
 
 static void check(int ok, const char *fmt, ...)
 {
@@ -90,6 +91,10 @@ static bool env(unsigned cmd, void *data)
 		if (!strcmp(v->key, "sgx_forcesgx")) { v->value = "disabled"; return true; }
 		return false;
 	}
+	case RETRO_ENVIRONMENT_SET_GEOMETRY:
+		said_w = (int)((const struct retro_game_geometry *)data)->base_width;
+		said_h = (int)((const struct retro_game_geometry *)data)->base_height;
+		return true;
 	default: return false;
 	}
 }
@@ -224,6 +229,7 @@ int main(int argc, char **argv)
 	for (i = 0; i < 59; i++) retro_run();
 	c1 = ram[0];
 	check(frames == 60 && width > 0 && height > 0, "60 frames drawn, %dx%d", width, height);
+	check(said_w == width && said_h == height, "the size it says is the picture's: %dx%d", said_w, said_h);
 	check(c1 != c0, "the CPU runs the card: its count is %u, 59 frames later %u", c0, c1);
 
 	n = retro_serialize_size();
@@ -240,12 +246,13 @@ int main(int argc, char **argv)
 	fflush(stdout);
 	if (!retro_load_game(&game)) { printf("  FAIL the core did not load the card again\n"); return 1; }
 	ram = retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
-	frames = 0;
+	frames = said_w = said_h = 0;
 	retro_run();
 	c0 = ram[0];
 	for (i = 0; i < 59; i++) retro_run();
 	c1 = ram[0];
 	check(frames == 60 && c1 != c0, "it draws its 60 frames, and counts: %u, then %u", c0, c1);
+	check(said_w == width && said_h == height, "and its picture's size is said too: %dx%d of %dx%d", said_w, said_h, width, height);
 	retro_unload_game();
 	retro_deinit();
 	printf(fails ? "%d FAILED\n" : "all ok\n", fails);

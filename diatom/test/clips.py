@@ -50,6 +50,12 @@ run = p.ran[-frames - 3:]
 check("every one of them, in their order", [f for f in range(1, frames)] == sorted(set(p.ran) & set(range(1, frames))), run[:20])
 check("nothing of the game's own is touched", own("a") == MINE and p.battery == [NOW], p.battery)
 
+# A core that says a boot's geometry at its load: the clip has the game's shape
+os.environ["STUBCORE_BOOT_WIDTH"] = "352"
+p = show("", -1, then=[(lambda p, ran, out: len(ran) >= frames, b"STOP\n")])
+del os.environ["STUBCORE_BOOT_WIDTH"]
+check("its picture has the game's shape, not the one at the load", "geometry settled 352x" in p.text, p.text[-500:])
+
 # B is back, L1 and R1 the ones beside it, where there is one
 p = show("20:b;24:;", -1, then=[(says(b"EXIT"), b"")])
 check("B ends it, and says back", "CLIP\tgo=back" in p.said and "EXIT" in p.said, p.said[-300:])

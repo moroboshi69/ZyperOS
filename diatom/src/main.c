@@ -1166,6 +1166,8 @@ static void install_crash_handlers(void)
  * base. */
 static int           g_base_w, g_base_h;
 static double        g_base_aspect;
+static struct retro_system_av_info g_base_av;   /* what the game was loaded with */
+static long          g_tape_ran;    /* frames of a tape run since the rect was computed */
 static int           g_mode;
 static diatom_filter g_filter;
 
@@ -4837,6 +4839,38 @@ static bool tape_ends(const diatom_msg *m)
 	       m->kind == DIATOM_MSG_SETOPT || (m->kind == DIATOM_MSG_SETLINK && m->on);
 }
 
+/* The rect on the geometry that the core changed to, where that is another
+ * one. Straight after diatom_env_geometry_changed() returned true. */
+static bool geometry_settled(long frames)
+{
+	int nw, nh;
+	double na;
+
+	if (!diatom_env_new_geometry(&nw, &nh, &na) || (nw == g_base_w && nh == g_base_h)) return false;
+	printf("diatom: geometry settled %dx%d -> %dx%d at frame %ld\n", g_base_w, g_base_h, nw, nh, frames);
+	/* Reprinted in the SAME format as the load-time line so anything parsing
+	 * that format sees the mode the game actually runs in by taking the last
+	 * one. The core facts script took the first and recorded Genesis as
+	 * 256x192 at 1.5238 - twenty-nine frames of boot - which a display table
+	 * was then computed from. */
+	printf("diatom: %dx%d (max %ux%u) aspect %.4f, %.4f fps, %.0f Hz -> %d Hz\n",
+	       nw, nh, g_base_av.geometry.max_width, g_base_av.geometry.max_height, na,
+	       g_base_av.timing.fps, g_base_av.timing.sample_rate, g_caps.audio_rate);
+	g_base_w      = nw;
+	g_base_h      = nh;
+	g_base_aspect = na;
+	apply_display(g_mode, g_filter);
+	return true;
+}
+
+/* The same for a tape's frames, which run outside the game's loop: a clip's,
+ * and Last Time On...'s before the game's first. A change after that is left
+ * for the loop to see, whose own first frames it may be in. */
+static void tape_geometry(void)
+{
+	if (g_tape_ran++ < SETTLE_FRAMES && diatom_env_geometry_changed() && geometry_settled(g_tape_ran)) g_tape_ran = 0;
+}
+
 static bool last_time(const diatom_session *sn, double fps)
 {
 	const double frame_us = 1000000.0 / fps;
@@ -4850,7 +4884,7 @@ static bool last_time(const diatom_session *sn, double fps)
 	double work_sum = 0, work_most = 0;
 	bool drew = false;
 	int i = 0, left = 0, cw, ch;
-	bool any = false, stop = false, owed = false;
+	bool any = false, stop = false, owed = false, near = false;
 	unsigned levels_was = diatom_levels_presses();
 	uint64_t alone = 0;              /* played through, and since when with nobody there */
 	diatom_msg m;
@@ -4876,7 +4910,7 @@ static bool last_time(const diatom_session *sn, double fps)
 	fflush(stdout);
 	while (!diatom_port_should_quit() && !g_terminate && !stop && !owed) {
 		const uint64_t ms = (diatom_port_now_us() - t0) / 1000;
-		const bool black = ms < LAST_BLACK_MS;
+		const bool black = ms < LAST_BLACK_MS || !near;
 		const unsigned levels = diatom_levels_presses();
 		const double began = (double)diatom_port_now_us();
 		bool there, late;
@@ -4916,6 +4950,9 @@ static bool last_time(const diatom_session *sn, double fps)
 				break;
 			}
 		}
+		/* The tape is unpacked from its end back to its start, a megabyte a kept
+		 * state on the Genesis: under the black, as much as fits in a refresh */
+		while (!near && !any && (double)diatom_port_now_us() - began < frame_us * .7) near = rw_near(at);
 		for (k = 0; k < LAST_SPEED && !black && !any && at < end; k++) {
 			if (i >= left) {
 				/* The next kept state, and the frames after it */
@@ -4931,6 +4968,7 @@ static bool last_time(const diatom_session *sn, double fps)
 			rw_replay_end();
 			at++;
 			ran++;
+			tape_geometry();
 			if (at % 2 == 0) rw_picture(at, g_frame_pic ? frame_px() : NULL, g_frame_w, g_frame_h, g_frame_pitch,
 			                            g_policy.pixfmt == DIATOM_PIX_RGB565 ? 2 : 4);
 		}
@@ -5474,6 +5512,7 @@ static void clip_frame(int i, long at, bool keep)
 	g_frame_unseen = false;
 	rw_replay_end();
 	diatom_env_frame_shown(true);
+	tape_geometry();
 	if (keep) rw_picture(at + 1, g_frame_pic ? frame_px() : NULL, g_frame_w, g_frame_h, g_frame_pitch,
 	                     g_policy.pixfmt == DIATOM_PIX_RGB565 ? 2 : 4);
 }
@@ -6796,6 +6835,8 @@ static int run_session_inner(const diatom_session *sn)
 	g_base_w      = (int)av.geometry.base_width;
 	g_base_h      = (int)av.geometry.base_height;
 	g_base_aspect = (double)av.geometry.aspect_ratio;
+	g_base_av     = av;
+	g_tape_ran    = 0;
 	/* A vertical arcade game: the rect is for the turned picture. */
 	diatom_env_rotate_dims(&g_base_w, &g_base_h);
 	if (diatom_env_rotation())
@@ -7425,35 +7466,8 @@ static int run_session_inner(const diatom_session *sn)
 		 * minutes in does not qualify and the rect stays put, which is the
 		 * behavior locking the rect exists to protect. */
 		if (diatom_env_geometry_changed()) {
-			int nw, nh;
-			double na;
-
 			geom_changes++;
-			if (frames - locked_at < SETTLE_FRAMES &&
-			    diatom_env_new_geometry(&nw, &nh, &na) &&
-			    (nw != g_base_w || nh != g_base_h)) {
-				printf("diatom: geometry settled %dx%d -> %dx%d "
-				       "at frame %ld\n",
-				       g_base_w, g_base_h, nw, nh, frames);
-				/* Reprinted in the SAME format as the load-time
-				 * line so anything parsing that format sees the
-				 * mode the game actually runs in by taking the
-				 * last one. The core facts script took the first and
-				 * recorded Genesis as 256x192 at 1.5238 - twenty-
-				 * nine frames of boot - which a display
-				 * table was then computed from. */
-				printf("diatom: %dx%d (max %ux%u) aspect %.4f, "
-				       "%.4f fps, %.0f Hz -> %d Hz\n",
-				       nw, nh, av.geometry.max_width,
-				       av.geometry.max_height, na,
-				       av.timing.fps, av.timing.sample_rate,
-				       g_caps.audio_rate);
-				g_base_w      = nw;
-				g_base_h      = nh;
-				g_base_aspect = na;
-				apply_display(g_mode, g_filter);
-				locked_at = frames;
-			}
+			if (frames - locked_at < SETTLE_FRAMES && geometry_settled(frames)) locked_at = frames;
 		}
 
 picture:

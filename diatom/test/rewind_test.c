@@ -256,6 +256,32 @@ int main(void)
 		ck(rw_land(kept, &behind) && behind == 0 && whole() == sums[kept], "there at once");
 	}
 
+	/* The way back to the start a step at a time: one state a call */
+	fresh(30, 64u << 20);
+	play(300);
+	rw_hold();
+	{
+		rw_stats st;
+		long was;
+		int steps = 0, left = 0;
+		bool one = true;
+
+		do {
+			rw_figures(&st);
+			was = st.walked;
+			steps++;
+			if (rw_near(rw_first())) break;
+			rw_figures(&st);
+			one = one && st.walked == was + 1;
+		} while (steps < 1000);
+		ck(one && steps > 3 && steps < 1000, "near by one state a step");
+		rw_figures(&st);
+		was = st.walked;
+		ck(rw_cell(rw_first(), &left) && whole() == sums[rw_first()], "and the start is then there");
+		rw_figures(&st);
+		ck(st.walked == was, "with no walk left");
+	}
+
 	/* Two rewinds close together are one, whichever way the second goes */
 	for (i = 0; i < 3; i++) {
 		const long second = i == 0 ? 60 : i == 1 ? 130 : 100;

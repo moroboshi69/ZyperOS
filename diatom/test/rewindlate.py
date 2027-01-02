@@ -7,6 +7,7 @@ heard, so a late turn once left a gap in it, dozens a second, heard as a crunch:
   - the 440 Hz tone of the game is heard higher, as a tape sped up is
 
 Needs build/desktop and SKIPS without it, as rewindsaves.py does.
+  - its picture has the game's own shape
   - it runs at the top clocks, as fast forward does, and the game after it at
     its own power level again
 
@@ -74,5 +75,16 @@ Play(name, -1, words=RESUME(name) + "\tpower=medium", then=(
 del os.environ["DIATOM_POWER_DIR"]
 check("it plays at the top clocks", TOP in seen, seen)
 check("and the game is at its own power level after it", TOP in seen and OWN in seen[seen.index(TOP):], seen)
+
+# A core that says a boot's geometry first (the Genesis's, the SuperGrafx's):
+# the recap has the shape of the game itself, not the boot's
+os.makedirs(f"{TMP}/shape")
+for f, b in KEPT.items(): open(f"{TMP}/shape/{f}", "wb").write(b)
+os.environ["STUBCORE_BOOT_WIDTH"] = "352"
+p = Play("shape", 0, words=RESUME("shape"), then=((lambda s, r, o: "last time on: played" in open(o).read(), b""),))
+del os.environ["STUBCORE_BOOT_WIDTH"]
+text = p.text[p.text.find("last time on: "):]
+check("its picture has the game's shape, not the one at the load",
+      "geometry settled 352x" in text and text.index("geometry settled") < text.index("last time on: played"), text[-600:])
 
 ended("rewindlate")
