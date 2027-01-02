@@ -8883,8 +8883,8 @@ static int port_menu_main(int argc, char **argv)
 		        g_port_net_wanted ? "" : ", which the player did not allow it");
 	}
 	/* MP4 kept over this program (src/mp4hand.h): SELECT opens it */
-	g_port_mp4 = !app && access(plat_flag(MP4HAND_PATH), F_OK) == 0;
-	if (app) {
+	g_port_mp4 = access(plat_flag(MP4HAND_PATH), F_OK) == 0 && (!app || app_keeps_mp4());
+	if (app && !g_port_mp4) {
 		/* An app owns a private output. Its menu is silent. */
 		unsetenv("ZYPEROS_MIX_V1");
 		unsetenv("ZYPEROS_EARLY_MIX");
@@ -8924,15 +8924,18 @@ static int port_menu_main(int argc, char **argv)
 		db_get_str(db_dev(), "uisounds", v, sizeof v, uisound_setting_id(DS_VOICE_DEFAULT));
 		uisound_set(uisound_setting_parse(v));
 		snprintf(dir, sizeof dir, "%s/res/sounds", P_ROOT);
-		/* Over an app the menu is silent: its sounds are never started, so
-		 * the sound's device is never opened. The mix is memory that every
-		 * program playing into it shares (alsa-lib's dmix), the stopped app
-		 * too, and a program that joins takes the sound's format and its
-		 * channels from that memory as the app left them. This process has
+		/* Over an app that has the sound card the menu is silent: its
+		 * sounds are never started, so the sound's device is never
+		 * opened. The mix is memory that every program playing into it
+		 * shares (alsa-lib's dmix), the stopped app too, and a program
+		 * that joins takes the sound's format and its channels from that
+		 * memory as the app left them. This process has
 		 * every right; it does not read them. The tag is portkeys's word
 		 * (launch.sh's run_app gives it APPS), never the app's. A port is
-		 * the player's own program, and the menu over it sounds as ever. */
-		if (strcmp(tag, APP_MENU_TAG) != 0) uisound_init(dir);
+		 * the player's own program, and the menu over it sounds as ever;
+		 * and so does one over an app beside MP4, whose box has no way to
+		 * that mix. */
+		if (strcmp(tag, APP_MENU_TAG) != 0 || g_port_mp4) uisound_init(dir);
 		else fprintf(stderr, "port menu: over an app, no UI sounds\n");
 	}
 	/* No look for keyboards of SDL's own as its video starts (our patch 0003):

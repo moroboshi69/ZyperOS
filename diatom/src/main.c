@@ -6477,8 +6477,8 @@ static int run_session_inner(const diatom_session *sn)
 
 	g_core->get_system_info(&si);
 	/* Local phone and USB sessions keep hardware rendering. The desktop
-	 * port has no GPU frames. The two-console match keeps its own fixed
-	 * emulation profile in netplay.c. */
+	 * port has no GPU frames. The two-console match has its own fixed
+	 * profiles, one for each of the two, in netplay.c. */
 	if (g_temporary && !g_match && si.library_name && !strcmp(si.library_name, "ParaLLEl N64")) {
 #define ZN_LOCAL_OPTION(key, value) if (!diatom_options_set(key, value)) { \
 			load_refused(); \
@@ -6562,7 +6562,7 @@ static int run_session_inner(const diatom_session *sn)
 	if (g_match) {
 		/* The other handheld first, with the launcher's page still up: what
 		 * the two do not agree on is known before anything is loaded */
-		if (!diatom_match_open(sn->system, sn->seat, sn->match, sn->core, sn->rom, match_leave) ||
+		if (!diatom_match_open(sn->system, sn->seat, sn->match, sn->core, sn->rom, g_caps.gpu, match_leave) ||
 		    !diatom_match_start(g_core)) return match_refused();
 	} else if (!(g_radio ? diatom_core_start_radio(g_core, sn->rom, sn->radio, sn->seat) :
 	               diatom_core_start(g_core, sn->rom))) {

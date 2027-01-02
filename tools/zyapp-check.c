@@ -175,7 +175,7 @@ static void more_lines(void)
 {
 	static const struct zyapp_picks picks = { { "my comics", "Books", "Fotos 2024", "BOOKS" }, 4 };
 	struct zyapp_more more = { NULL, "/run/zyperos/cards.412", { "/run/zyperos/eq", "/run/zyperos/app_eq.conf",
-	                                                              "/run/zyperos/app_eq.hook" }, NULL, NULL, NULL, NULL, false, false };
+	                                                              "/run/zyperos/app_eq.hook" }, NULL, NULL, NULL, NULL, false, false, { NULL } };
 	struct zyapp_where w;
 	struct zyapp_plan p;
 	struct zyrun_plan z;
@@ -358,6 +358,22 @@ static void more_lines(void)
 	more.eq[2] = "/h";
 	check(zyapp_plan(&m, "block-drop", 0, &w, CARD, MOUNT, &more, &p) == ZYAPP_BAD_DIR && !p.argc,
 	      "nor one of the equalizer's files");
+	/* The shared output in its place: the door and the two ALSA files */
+	more.sound[0] = "9";
+	more.sound[1] = "/run/zyperos/app_eq.conf";
+	more.sound[2] = "/run/zyperos/app_eq.hook";
+	more.eq[1] = "/c";
+	check(zyapp_plan(&m, "block-drop", 0, &w, CARD, MOUNT, &more, &p) == ZYAPP_BAD_DIR && !p.argc,
+	      "nor both ways to the sound");
+	more.eq[0] = NULL;
+	ok = zyapp_plan(&m, "block-drop", 0, &w, CARD, MOUNT, &more, &p) == ZYAPP_OK;
+	check(ok && !strcmp(line_of(&p), ZYRUN " " CACHE " --sound 9 /run/zyperos/app_eq.conf /run/zyperos/app_eq.hook " TAIL) &&
+	      zyrun_parse(p.argc, (char **)p.argv, &z, &at) == ZYRUN_OK && z.sound == 9 && !z.eq[0] &&
+	      !strcmp(z.alsa[1], "/run/zyperos/app_eq.hook"),
+	      "the shared output: --sound with the door's number and the app's two ALSA files, for an app with no permission at all");
+	more.sound[1] = "conf";
+	check(zyapp_plan(&m, "block-drop", 0, &w, CARD, MOUNT, &more, &p) == ZYAPP_BAD_DIR && !p.argc,
+	      "and not with one of them named from nowhere");
 }
 
 /* The launcher's file */

@@ -28,6 +28,7 @@ HAS_PORT_CLOCKS=1  # ondemand, as plastron's S01governor sets it
 APPS_KERNEL=1
 # Every app of the store opens here, in a release too (launch.sh's apps_open)
 APPS_OPEN=1
+APP_MIX=1          # an app plays beside MP4: the shared output, and no sound card in its box
 # Your PICO-8 (ZyperOS/pico8/PICO-8.sh): retrogame_joypad as SDL knows it,
 # matching src/device/g350_input.h's G350_SDL_PAD
 export ZYPEROS_SDL_PAD="19009b4d4b4800000111000000010000,retrogame_joypad," ZYPEROS_SDL_PAD_CRC=4d9b \

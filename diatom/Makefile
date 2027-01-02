@@ -155,6 +155,19 @@ check-zypernet: check-multiplayer
 check-multiplayer: $(BIN) $(STUB) $(ZN_SIGNAL_STUB)
 	@python3 test/multiplayer.py $(BIN) $(STUB) $(ZN_SIGNAL_STUB) $(if $(ZN_SIGNAL_CORES),"$(ZN_SIGNAL_CORES)")
 
+# A Nintendo 64 match of two handhelds with a GPU, which the desktop port has
+# not: the match's own code, with a stand-in core
+ZN_MATCH_GPU := $(BUILD)/matchgpu-test
+$(ZN_MATCH_GPU): test/matchgpu_test.c src/netplay.c $(BUILD)/zn/zypernet.o $(BUILD)/zn/cableid.o \
+                 src/netplay.h src/diatom.h src/warmup.h $(ZY_SRC)/zypernet/n64.h $(ZY_SRC)/zypernet/compare.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -o $@ $(filter %.c %.o,$^) -lm
+.PHONY: check-zypernet-gpu
+check-zypernet: check-zypernet-gpu
+check-zypernet-gpu: $(ZN_MATCH_GPU)
+	@mkdir -p -m 700 $(BUILD)/matchgpu
+	@$(ZN_MATCH_GPU) $(BUILD)/matchgpu >$(BUILD)/matchgpu/log 2>&1; rc=$$?; grep "^N64 match\|^p[12]: \|ssert" $(BUILD)/matchgpu/log; exit $$rc
+
 # Linux supports AF_UNIX SOCK_SEQPACKET. Use the same endpoint type as
 # the handheld broker, with no LAN, third-party binary or device.
 ifeq ($(shell uname -s),Linux)

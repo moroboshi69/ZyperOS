@@ -7,6 +7,16 @@
 #include <stdint.h>
 #include <string.h>
 
+/* What else can change the console's memory or what a pad does, at the core's
+ * own defaults: two handhelds in a match may have other ones set. What only
+ * changes the picture is each player's own. X(key, value) per entry. */
+#define ZN_N64_SAME_OPTIONS(X) \
+	X("parallel-n64-astick-deadzone", "15") \
+	X("parallel-n64-astick-sensitivity", "100") \
+	X("parallel-n64-disable_expmem", "enabled") \
+	X("parallel-n64-virefresh", "auto") \
+	X("parallel-n64-send_allist_to_hle_rsp", "disabled")
+
 /* Local devices share one renderer. Match the handheld defaults, with
  * both controller ports available and no persistent accessory saves. */
 #define ZN_N64_LOCAL_OPTIONS(X) \
@@ -20,9 +30,15 @@
 	X("parallel-n64-pak2", "none") \
 	X("parallel-n64-framerate", "fullspeed")
 
-/* ParallelN64 334998e. Software frames on both ends, one RDP worker,
- * no Controller Pak file, normal video timing. X(key, value) per entry. */
+/* A match on two handhelds with a GPU: drawn as a game alone, and the core
+ * keeps the pixels out of the console (retro_zypernet_same_memory). */
+#define ZN_N64_GPU_OPTIONS(X) ZN_N64_LOCAL_OPTIONS(X) ZN_N64_SAME_OPTIONS(X)
+
+/* A match on two computers with none: software frames, one RDP worker, no
+ * Controller Pak file, normal video timing. Nine times the work of the
+ * options above for the CPU (Mario Kart 64), too much for a Cortex-A35. */
 #define ZN_N64_OPTIONS(X) \
+	ZN_N64_SAME_OPTIONS(X) \
 	X("parallel-n64-cpucore", "dynamic_recompiler") \
 	X("parallel-n64-gfxplugin", "angrylion") \
 	X("parallel-n64-rspplugin", "cxd4") \
@@ -30,8 +46,6 @@
 	X("parallel-n64-angrylion-vioverlay", "Unfiltered") \
 	X("parallel-n64-screensize", "320x240") \
 	X("parallel-n64-alt-map", "disabled") \
-	X("parallel-n64-astick-deadzone", "15") \
-	X("parallel-n64-astick-sensitivity", "100") \
 	X("parallel-n64-pak1", "none") \
 	X("parallel-n64-pak2", "none") \
 	X("parallel-n64-framerate", "original")
