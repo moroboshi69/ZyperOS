@@ -475,6 +475,8 @@ def emulator_gone(host, guest, wire):
     host.wait(lambda: any(l.startswith('(message)|') for l in host.shown.read_text().splitlines()), 'word of it')
     host.shelf()
     host.crossed(host.save.read_bytes())
+    host.crash()                    # the launcher starts another one on a handheld; here it is this test's
+    host.start()
 
 
 def power(host, guest, wire):
@@ -495,7 +497,7 @@ OWN, AGAIN, EITHER, COPY = (f'multiplayer.{k}' for k in ('own_saves', 'own_again
 CASES = dict(
     quits=(('pixel2', 'r36s'), ('gambatte', 'gambatte'), ('its game', 'its game'), 'own', 'Wireless', quit_menu, (OWN, OWN, OWN)),
     cut=(('r36s', 'pixel2'), ('mgba', 'mgba'), ('its game', 'the shelf'), 'own', 'Wireless', cable_out, (AGAIN, AGAIN, AGAIN)),
-    crash=(('pixel2', 'brick'), ('mgba', 'mgba'), ('the shelf', 'Connections'), 'same', 'USB Cable', crash, (AGAIN, EITHER, None)),
+    crash=(('pixel2', 'brick'), ('mgba', 'gambatte'), ('the shelf', 'Connections'), 'same', 'USB Cable', crash, (AGAIN, EITHER, None)),
     copy=(('r36s', 'r36s'), ('gambatte', 'mgba'), ('its game', 'Connections'), 'other', 'Wireless', copy_goes, (OWN, EITHER, COPY)),
     power=(('r36s', 'pixel2'), ('gambatte', 'mgba'), ('the shelf', 'its game'), 'own', 'USB Cable', power, (OWN, AGAIN, None)),
     emulator=(('brick', 'pixel2'), ('gambatte', 'gambatte'), ('the shelf', 'its game'), 'own', 'USB Cable', emulator_gone, (OWN, OWN, None)))
