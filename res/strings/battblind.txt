@@ -1,0 +1,46 @@
+# The battery's level can't be read (src/battempty.h, DESIGN.md 11.24): said
+# once a start, off the charger, by Zyper's pop-up on the home and the shelves
+# and by a notice over a running game, as "Getting hot" is. The battery can
+# run out with no warning, so the player saves often.
+
+[battblind.head]
+note = The notice over a running game: its heading, beside the empty battery's drawing. The handheld cannot read how full its battery is.
+en = Battery level unknown
+zh-Hans = 电量未知
+es = Nivel de batería desconocido
+pt-BR = Nível da bateria desconhecido
+fr = Niveau de batterie inconnu
+de = Akkustand unbekannt
+ja = バッテリー残量不明
+it = Livello batteria sconosciuto
+vi = Không rõ mức pin
+ko = 배터리 잔량 알 수 없음
+ru = Заряд батареи неизвестен
+
+[battblind.zyper]
+note = Zyper's bubble on the home and the shelves, first line; Zyper is the dog, speaking. tight: about 550 units at label size.
+en = I can't read the battery.
+zh-Hans = 我读不到电量。
+es = No puedo leer la batería.
+pt-BR = Não consigo ler a bateria.
+fr = Je n'arrive pas à lire la batterie.
+de = Ich sehe den Akkustand nicht.
+ja = バッテリー残量がわかりません。
+it = Non riesco a leggere la batteria.
+vi = Tớ không đọc được mức pin.
+ko = 배터리 잔량을 모르겠어요.
+ru = Я не вижу заряд батареи.
+
+[battblind.line]
+note = Under battblind.head over a game, and under battblind.zyper in Zyper's bubble: save in the game often, as the battery can run out with no warning. tight: the bubble has about 550 units at meta size.
+en = Save your game often.
+zh-Hans = 请经常保存游戏。
+es = Guarda tu partida a menudo.
+pt-BR = Salve seu jogo com frequência.
+fr = Sauvegardez souvent.
+de = Speichere dein Spiel oft.
+ja = こまめにセーブしてください。
+it = Salva spesso la partita.
+vi = Hãy lưu trò chơi thường xuyên.
+ko = 게임을 자주 저장하세요.
+ru = Почаще сохраняйте игру.

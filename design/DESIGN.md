@@ -5495,6 +5495,16 @@ A level whose gauge reads a voltage no handheld runs on (under 2.7 V,
 screen nor a power-off comes of it, and the status corner has no battery mark,
 as with no gauge. src/battempty.h has the rule.
 
+The battery can then run out with no warning, so it is said once a start, off
+the charger (a start on the charger: when the cable comes out), from the
+second reading in a row with no level: on the home and the shelves Zyper's
+bubble as "Getting hot" has it (11.23), "I can't read the battery." over
+"Save your game often."; over a running game a notice held **hold-heat**,
+"Battery level unknown" over the same line, with the empty battery's drawing
+in **warning**. Said in one of the two places, whichever comes first. Host
+shots: `--battblind`, and `--popup battblind` with `--backdrop` for a game's
+picture under it.
+
 The level a start reads is the battery gauge's. On the GKD Pixel 2 it is its
 kernel's (plastron's rk817 patches): after 30 minutes or more off, the
 battery's voltage at rest, with its current's drop taken out, unless the

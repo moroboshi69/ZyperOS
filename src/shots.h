@@ -50,6 +50,7 @@ extern int shot_lowbatt_kind;
 extern int shot_heatpop;
 extern const char *shot_lastboot;
 extern int shot_ranews;
+extern bool shot_battblind;
 extern const char *shot_upnews;
 extern int shot_charging;
 extern int shot_charging_kind;
