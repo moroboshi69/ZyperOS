@@ -35,6 +35,7 @@ The R36S's column holds for its clone boards too, which wear its profile: R36S-V
 | NES in a friend's browser | Yes | Yes | Yes | Yes | Not tried yet | Not tried yet | Yes | Yes | Yes | Yes | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Super Nintendo in a friend's browser | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Nintendo 64 video in a friend's browser | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
+| Two handhelds in one game | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Link Cable over Wi-Fi | Yes | Yes | Yes | Yes | Not tried yet | Not tried yet | Yes | Yes | Yes | Yes | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Link Cable over one USB-C cable | Yes | Not tried yet | Not built yet | Yes | Not built yet | Not tried yet | Not built yet | Not tried yet | Yes | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Sync | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -316,6 +317,33 @@ Yes where a Nintendo game is (the profile's `guests`) and a Super Nintendo game 
 The image includes GPU frame capture and the phone controller server. Video requires a game frame up to 640 × 480.
 
 - GKD Pixel 2, TrimUI Brick, TrimUI Smart Pro, R36S, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X, R36 Ultra, R36 Pro, RX6H, K36, R36XX: Diatom can copy GPU frames for `zypernet`
+
+</details>
+
+### Two handhelds in one game
+
+- **GKD Pixel 2** (Not tried yet): it is built in, and nobody has played a match on a Pixel 2 and another handheld yet.
+- **TrimUI Brick** (Not tried yet): it is built in, and nobody has played a match on a Brick and another handheld yet.
+- **TrimUI Smart Pro** (Not tried yet): it is built in, and nobody has played a match on a Smart Pro and another handheld yet.
+- **R36S** (Not tried yet): it is built in, and nobody has played a match on an R36S and another handheld yet.
+- **Anbernic RG35XX SP** (Not tried yet): it is built in, and nobody has played a match on an RG35XX SP and another handheld yet.
+- **BatleXP G350** (Not tried yet): it is built in, and nobody has played a match on a G350 and another handheld yet.
+- **TrimUI Smart Pro S** (Not tried yet): it is built in, and nobody has played a match on a Smart Pro S and another handheld yet.
+- **R36S Plus** (Not tried yet): it is built in, and nobody has played a match on an R36S Plus and another handheld yet.
+- **R36H** (Not tried yet): it is built in, and nobody has played a match on an R36H and another handheld yet.
+- **Powkiddy RGB20S** (Not tried yet): it is built in, and nobody has played a match on an RGB20S and another handheld yet.
+- **TrimUI Brick Pro** (Not tried yet): it is built in, and nobody has played a match on a Brick Pro and another handheld yet.
+- **R36H Pro Max** (Not tried yet): it is built in, and nobody has played a match on an R36H Pro Max and another handheld yet.
+- **R36 Ultra X** (Not tried yet): it is built in, and nobody has played a match on an R36 Ultra X and another handheld yet.
+- **R36 Ultra** (Not tried yet): it is built in, and nobody has played a match on the R36 Ultra and another handheld yet.
+- **R36 Pro** (Not tried yet): it is built in, and nobody has played a match on the R36 Pro and another handheld yet.
+- **RX6H** (Not tried yet): it is built in, and nobody has played a match on the RX6H and another handheld yet.
+- **K36** (Not tried yet): it is built in, and nobody has played a match on the K36 and another handheld yet.
+- **R36XX** (Not tried yet): it is built in, and nobody has played a match on the R36XX and another handheld yet.
+
+<details><summary>How the table knows</summary>
+
+Yes where the two can reach each other (the profile's `link_wifi` or `link_cable`) and a match was played on it.
 
 </details>
 

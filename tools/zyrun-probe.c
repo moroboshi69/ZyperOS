@@ -2048,16 +2048,19 @@ static int worker_outside(const char *name, const char *file)
 	q = mmap(NULL, sizeof *q, PROT_READ | PROT_WRITE, MAP_SHARED, mem, 0);
 	if (q == MAP_FAILED) return 1;
 	while (ok && at < SOUND_FRAMES) {
-		const unsigned end = MIX_LOAD(&q->written);
+		/* As the output's own worker: nothing of a line before its start,
+		 * which the keeper says after the first frames (appsound_pass), and
+		 * takes back once the app, told of the last ones, left the line */
+		const unsigned end = MIX_LOAD(&q->playing) ? MIX_LOAD(&q->written) : at;
 
 		for (; at < end; at++)
 			if (q->data[2 * at] != (int16_t)at || q->data[2 * at + 1] != (int16_t)-at) ok = 0;
 		MIX_STORE(&q->read, at);
 		if (__atomic_exchange_n(&q->waiting, 0, __ATOMIC_SEQ_CST)) send(fd, "r", 1, MSG_NOSIGNAL);
 		__atomic_exchange_n(&q->sleeping, 1, __ATOMIC_SEQ_CST);
-		if (at < SOUND_FRAMES && MIX_LOAD(&q->written) == at) ok = ok && recv(fd, &byte, 1, 0) == 1;
+		if (at < SOUND_FRAMES && (!MIX_LOAD(&q->playing) || MIX_LOAD(&q->written) == at))
+			ok = ok && recv(fd, &byte, 1, 0) == 1;
 	}
-	ok = ok && MIX_LOAD(&q->playing);
 	/* The keeper closes the line with the app's */
 	while (recv(fd, &byte, 1, 0) > 0) {}
 	return !(ok && writes(file, "heard\n"));

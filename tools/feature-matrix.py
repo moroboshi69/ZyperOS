@@ -811,6 +811,12 @@ def sync(h):
     return no(h.img.why_off("BR2_PACKAGE_SYNCTHING", "Syncthing"))
 
 
+def two_handhelds(h):
+    if h.v("link_wifi") or h.v("link_cable"):
+        return yes()
+    return no("its profile leaves `link_wifi` and `link_cable` off")
+
+
 def share_games(h):
     if has_wifi(h) or h.v("link_cable"):
         return yes()
@@ -1760,6 +1766,12 @@ ROWS = [
         add="GPU frames and the profile's `guests` for the handheld",
         check="`make check-zypernet`, `make check-play` and `make -C diatom check-gpu-stream`",
         guide="nintendo-64-multiplayer"),
+    row("Connections", "Two handhelds in one game",
+        "Yes where the two can reach each other (the profile's `link_wifi` or `link_cable`) and a match was played on it",
+        two_handhelds, ["link_wifi", "link_cable"],
+        add="nothing of its own: the profile's `link_wifi` and `link_cable`; a match played on it",
+        check="`make check-match-desk`, `make check-match-reach`, `make check-link-desk`", since="1.1.3",
+        guide="multiplayer"),
     row("Connections", "Link Cable over Wi-Fi",
         "The two make a wireless network of their own (the row Hotspot says where one was seen). Yes where the profile's `link_wifi` is true",
         link_wifi, ["link_wifi"],
@@ -2994,6 +3006,7 @@ SITE = {
     "Bluetooth from a USB adapter": None,
     "NES in a friend's browser": ("NES Player 2 on a phone", False),
     "Super Nintendo in a friend's browser": ("Super Nintendo Player 2 on a phone", False),
+    "Two handhelds in one game": None,
     "Link Cable over Wi-Fi": ("Link Cable over Wi-Fi", False),
     "Link Cable over one USB-C cable": ("Link Cable over one USB-C cable", False),
     "Sync": ("Sync with your other handhelds, phone and computer", False),

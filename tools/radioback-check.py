@@ -27,7 +27,8 @@ import subprocess
 import sys
 import time
 
-import scratch
+sys.path.insert(0, str(Path(__file__).resolve().parent))     # the stand-ins below run this file from /usr/sbin
+import scratch  # noqa: E402
 
 CONF, SOCK = Path('/run/wifi/wpa_supplicant.conf'), Path('/var/run/wpa_supplicant/wlan0')
 HOME = '''ctrl_interface=/var/run/wpa_supplicant
