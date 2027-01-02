@@ -222,7 +222,8 @@ Diatom's.
   https://github.com/KhronosGroup/Vulkan-Headers: the graphics library of
   FNA games, with the changes its Vulkan renderer needs on Mali-G31
   (`package/fna3d/`), for the PortMaster ports that are faster with Vulkan
-  (GKD Pixel 2 and R36S).
+  (GKD Pixel 2 and R36S), and for any of them that the player starts with
+  Vulkan (the BatleXP G350 and the TrimUI Smart Pro S too).
 - **7-Zip** 26.06 (LGPL-2.1+, with BSD-3-Clause and BSD-2-Clause files),
   https://www.7-zip.org: its own program for Linux (`package/7zip/`), which
   the port stores on the Ports shelf unpack their `.7z` packages with. Built

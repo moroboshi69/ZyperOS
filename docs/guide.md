@@ -2788,7 +2788,7 @@ If PortMaster closes with an error, ZyperOS says so when it comes back, with the
 
 **Graphics.** Press **X** on any port to open its details. **Default** means the port uses its own graphics settings. The cursor skips this row when you cannot change it. This applies to ports with save states, ports that cannot use Vulkan on your handheld and handhelds without ZyperOS's Vulkan for ports. You see the same row for a port on the second card or in Favorites or Search.
 
-**Vulkan.** From 1.1.3, most ports can use **OpenGL** or **Vulkan** on the GKD Pixel 2, the R36S family and the BatleXP G350. Press **Left**, **Right** or **A** on **Graphics** to change the renderer for the next start. The handheld remembers your choice for that port. A port has no choice when it is a 32-bit program, needs OpenGL ES 3 or opens in a window system of its own (Weston).
+**Vulkan.** From 1.1.3, most ports can use **OpenGL** or **Vulkan** on the GKD Pixel 2, the R36S family and the BatleXP G350. Press **Left**, **Right** or **A** on **Graphics** to change the renderer for the next start. The handheld remembers your choice for that port. A port has no choice when it is a 32-bit program, needs OpenGL ES 3 or opens in a window system of its own (Weston). On the TrimUI Smart Pro S, only FNA games such as Celeste have the choice, and OpenGL is the start of every port.
 
 A port that has Vulkan of its own, such as Grand Theft Auto: San Andreas, draws with it. An FNA game, such as Celeste or TMNT: Shredder's Revenge, draws with Vulkan through ZyperOS's FNA3D. Every other port keeps its OpenGL, and ZyperOS turns that into Vulkan. This can be slower than OpenGL. Try it when a port has wrong pictures or runs slowly, and keep what works best.
 
