@@ -93,9 +93,4 @@ void pt_free(pt_tex *t);
 void pt_draw(SDL_Renderer *r, const pt_tex *t, const pt_grid *g, int x, int y, float f,
              const float ang[2]);
 
-/* The cells drawn, for a check: `which` 0 the back, 1 the front, into
- * `out` (cw x ch RGBA bytes), for the style and album */
-bool pt_cells(mp4t_id style, const pt_grid *g, const char *album, unsigned band_rgb, int which,
-              unsigned char *out);
-
 #endif

@@ -810,11 +810,6 @@ bool xfer_logs_has_saved(const xfer_logs_kit *k)
 	return k && k->saved.in;
 }
 
-const char *xfer_logs_name(const xfer_logs_kit *k)
-{
-	return k ? k->name : "";
-}
-
 bool xfer_logs_build(xfer_logs_kit *k, const char *out)
 {
 	char err[128];

@@ -231,12 +231,6 @@ void coreopts_ui_finish(coreopts_ui *ui)
 	if (ui) codefs_clear(&ui->defs);
 }
 
-int coreopts_ui_count(const coreopts_ui *ui)
-{
-	if (!ui || ui->empty) return 0;
-	return ui->nopt;
-}
-
 /* The stick's press that is the player's MENU Button, by its word, or NULL.
  * Diatom keeps it from the game (RUN menu=), so buttons together with it
  * among them never reach the core. SELECT held is another matter: a press of

@@ -40,7 +40,6 @@ typedef struct {
 } roms_unread;
 
 void roms_unread_add(roms_unread *u, const char *name);
-void roms_unread_free(roms_unread *u);
 
 void roms_dirs_read(const char *root, roms_dirs *d);
 void roms_dirs_free(roms_dirs *d);

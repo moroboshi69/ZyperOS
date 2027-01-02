@@ -71,12 +71,6 @@ void roms_unread_add(roms_unread *u, const char *name)
 	snprintf(u->name[u->n++], LIB_NAME, "%s", name);
 }
 
-void roms_unread_free(roms_unread *u)
-{
-	free(u->name);
-	memset(u, 0, sizeof *u);
-}
-
 const char *roms_dirs_find(const roms_dirs *d, const char *name)
 {
 	for (int i = 0; i < d->n; i++)
