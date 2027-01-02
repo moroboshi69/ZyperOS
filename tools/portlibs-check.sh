@@ -983,6 +983,8 @@ if [ "$s" -eq 1 ] && [ "$(printf '%s\n' "$out" | grep -c 'is not in the image')"
 else
 	fail "an image without ICU: exit $s, $out"
 fi
+# Half of ICU's data is nothing .NET reads, and is out before ICU is built
+python3 -I tools/icu-data-check.py || fail "ICU's data for the .NET ports: the lines above"
 # And the grep it had: BusyBox's applet, a link to busybox, where the ports
 # need GNU grep's options (--line-buffered, -P). It is a program and in the
 # right folder, so only its being BusyBox's fails; GNU grep's own file passes

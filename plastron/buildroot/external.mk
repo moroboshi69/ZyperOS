@@ -316,6 +316,18 @@ define PLASTRON_NO_ICU_TOOLS
 	rm -f $(TARGET_DIR)/usr/lib/libicutu.so* $(TARGET_DIR)/usr/lib/libicutest.so*
 endef
 TARGET_FINALIZE_HOOKS += PLASTRON_NO_ICU_TOOLS
+# Nor are the parts of its data that .NET never reads, half of the packed
+# size (icu-data.sh says which, and how that is known). Before ICU is
+# configured: its tools, host-icu's, are there by then
+ICU_DATA_SH = $(BR2_EXTERNAL_PX2_PATH)/board/zyperos/patches/icu/icu-data.sh
+define PLASTRON_ICU_DATA
+	sh $(ICU_DATA_SH) $(HOST_DIR)/sbin/icupkg $(HOST_DIR)/bin/derb $(HOST_DIR)/bin/genrb \
+		$(@D)/source/data/in/icudt*l.dat
+endef
+ICU_PRE_CONFIGURE_HOOKS += PLASTRON_ICU_DATA
+# derb, which writes a compiled resource as text, is built with ICU's icuio
+# alone (its tools/genrb/Makefile.in), and Buildroot's host-icu is without
+HOST_ICU_CONF_OPTS += --enable-icuio
 endif
 
 # The 32-bit ARM (armhf) libraries of an aarch64 system (configs/
