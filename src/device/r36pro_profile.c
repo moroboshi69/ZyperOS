@@ -28,7 +28,7 @@ const device_profile device_profile_r36pro = {
 	.n_buttons = (int)(sizeof r36s_buttons / sizeof r36s_buttons[0]),
 	.model = &td_model_r36pro,
 	.gpu_shaders = true,
-	.player2 = true,
+	.guests = true,
 	.link_wifi = true,
 	.link_cable = true,
 	.usb_port = { .pads = true, .host_default = true, .udc_peer = true, .cable_hint = S_XFER_CABLE_A_TO_C, .no_charge = true },

@@ -983,6 +983,8 @@ if [ "$s" -eq 1 ] && [ "$(printf '%s\n' "$out" | grep -c 'is not in the image')"
 else
 	fail "an image without ICU: exit $s, $out"
 fi
+# Half of ICU's data is nothing .NET reads, and is out before ICU is built
+python3 -I tools/icu-data-check.py || fail "ICU's data for the .NET ports: the lines above"
 # And the grep it had: BusyBox's applet, a link to busybox, where the ports
 # need GNU grep's options (--line-buffered, -P). It is a program and in the
 # right folder, so only its being BusyBox's fails; GNU grep's own file passes
@@ -1371,6 +1373,8 @@ python3 -I tools/portlibs-census-check.py || fail "portlibs: separate ARM ELF cl
 python3 -I tools/lib32-vulkan-check.py || fail "lib32: PanVK loader, driver and ICD"
 # Mesa's memory pools, as our patches leave them, run over made-up buffers.
 python3 -I tools/mesa-pool-check.py || fail "mesa3d-px2: Panfrost's memory pools"
+
+sh tools/image-rest-check.sh || fail "what the image build takes out at its end: the lines above"
 
 echo "plastron's scripts/ports-own-cxx.py over made-up roots"
 python3 -I tools/portcxx-check.py "$D.cxx" || fail "scripts/ports-own-cxx.py: the lines above"

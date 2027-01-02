@@ -1,8 +1,8 @@
 """Where a rewind stops, end to end against the stub core (rewindplay.py):
 
-  - with a Link Cable in (the core's gambatte_gb_link_mode, which the launcher
-    sets however two games are linked) nothing goes back or slows down, from
-    the first turn of the link to its last, and no tape of it is kept
+  - with a Link Cable in (SETLINK with a connection, however two games are
+    linked) nothing goes back or slows down, from the first turn of the link to
+    its last, and no tape of it is kept
   - Last Time On... with nobody there: Auto Off counts, a press that answers
     its line skips nothing, and played through it waits 30 seconds and is then
     the game's menu
@@ -15,6 +15,7 @@ Needs build/desktop and SKIPS without it, as rewindsaves.py does.
     python3 test/rewindlimits.py
 """
 import os
+import socket
 
 from rewindplay import NOW, OLD, Play, RESUME, TMP, check, ended, fresh, last, older, read
 
@@ -28,22 +29,20 @@ def goes_on(p):
 def straight(ran): return ran == list(range(ran[0], ran[0] + len(ran))) if ran else False
 
 # ---- a Link Cable
-def mode(v): return f"SETOPT\tkey=gambatte_gb_link_mode\tvalue={v}\n".encode()
+CABLE = socket.socketpair()
+IN, OUT = (b"SETLINK\ton=1\n", CABLE[0].fileno()), (b"SETLINK\ton=0\n",)
 def ran_on(n): return lambda s, r, o: len(r) > n
 # held by the chord, held by L2 alone, and tapped
 KEYS = f"400:select;403:{H};523:;600:l2;690:;760:select;763:{H};769:;"
-for v in ("Network Server", "Network Client"):
-    name = v.split()[1].lower()
-    p = Play(name, 900, KEYS, "alone=l2", link=True, then=((ran_on(200), mode(v)),))
-    check(f"linked ({v}), a held Rewind, L2 alone and a tap leave the game as it is",
-          "OPTSET" in p.said and straight(p.ran) and not p.given and "rewind held" not in p.text and not on(p),
-          (p.said[-200:], p.given[:4], on(p), p.text[-500:]))
-    check("and each time the screen says why", p.text.count("with a Link Cable in") == 3, p.text[-500:])
-    check("left so, no tape is beside its state", p.state and p.rew is None, (bool(p.state), bool(p.rew)))
-p = Play("slowlink", 700, f"200:select;203:{H};209:;", link=True, then=((ran_on(320), mode("Network Server")),))
+p = Play("linked", 900, KEYS, "alone=l2", then=((ran_on(200), *IN),))
+check("linked, a held Rewind, L2 alone and a tap leave the game as it is",
+      "LINK\ton=1" in p.said and straight(p.ran) and not p.given and "rewind held" not in p.text and not on(p),
+      (p.said[-200:], p.given[:4], on(p), p.text[-500:]))
+check("and each time the screen says why", p.text.count("with a Link Cable in") == 3, p.text[-500:])
+check("left so, no tape is beside its state", p.state and p.rew is None, (bool(p.state), bool(p.rew)))
+p = Play("slowlink", 700, f"200:select;203:{H};209:;", then=((ran_on(320), *IN),))
 check("slow motion that was on ends as the link begins", on(p) == ["0.5x", "off"], (on(p), p.text[-500:]))
-p = Play("unlink", 1300, f"900:select;903:{H};1023:;", link=True,
-         then=((ran_on(200), mode("Network Client")), (ran_on(700), mode("Not Connected"))))
+p = Play("unlink", 1300, f"900:select;903:{H};1023:;", then=((ran_on(200), *IN), (ran_on(700), *OUT)))
 check("the cable out, a rewind goes back again, and never to a moment of the link",
       "landed in" in p.text and p.given and int(p.given[-1]) >= 690, (p.given[-3:], p.text[-500:]))
 

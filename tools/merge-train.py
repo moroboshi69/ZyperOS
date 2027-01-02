@@ -200,7 +200,7 @@ GENERATED = {
     ("python3", "diatom/tools/check-copies.py", "--write"): (
         "diatom/port/osdbar.c", "diatom/port/osdbar.h", "diatom/port/themefile.c", "diatom/port/themefile.h",
         "diatom/port/panelgamma.c", "diatom/port/panelgamma.h", "diatom/port/panelgamma_sunxi.h",
-        "diatom/src/p2share.h", "diatom/src/eqdsp.h", "diatom/port/boost.h", "diatom/port/xrunburst.h",
+        "diatom/src/eqdsp.h", "diatom/port/boost.h", "diatom/port/xrunburst.h",
         "diatom/port/canvasfit.h", "diatom/src/homehold.h", "diatom/src/procstates.h",
         "diatom/src/recsum.h"),
 }

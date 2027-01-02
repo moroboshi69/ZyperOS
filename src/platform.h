@@ -555,8 +555,6 @@ bool plat_resident_ready(void);   /* shared: resident.c */
  * (MENU > Language): GET_LANGUAGE / intl core-option labels follow. Safe on
  * the shelf; not while a game is in plat_resident_wait. */
 void plat_resident_restart(void);   /* shared: resident.c */
-/* A fresh, save-isolated Diatom for Multiplayer. Only from the shelf. */
-int plat_multiplayer_run(char *const argv[], const char *dir);   /* shared: resident.c */
 /* plat_resident_ready, waiting up to max_ms for a Diatom that is running but
  * not answering yet, and for one that is still starting, this process's or
  * launch.sh's, as long as its start may take; false at once when none is
@@ -604,6 +602,11 @@ bool plat_resident_pause_for(const char *why);   /* shared: resident.c */
  * reader, in order. */
 bool plat_resident_flush(unsigned timeout_ms);   /* shared: resident.c */
 bool plat_resident_save(const char *path, unsigned timeout_ms);   /* shared: resident.c */
+/* The Link Cable of the game that runs or is paused: the connection `fd` with
+ * the other handheld's game, which Diatom gets a copy of (SETLINK on=1), or -1
+ * for none any more. True once Diatom says that the game has it, or that it has
+ * none. */
+bool plat_resident_link(int fd);   /* shared: resident.c */
 
 /* Why the game last sent never started, when Diatom says: its ERROR before
  * RUNNING, a core that would not load (plat_start_error, src/startfail.h).
@@ -844,7 +847,11 @@ bool plat_resident_shown(void);                               /* shared: residen
  * it, beside this launcher in a folder whose copy was cut short, would answer
  * nothing */
 bool plat_resident_radio(void);                               /* shared: resident.c */
+/* Whether it plays a match with another handheld (RUN match=), READY's match=1;
+ * and how the last one ended: the link went, or the two games ran apart */
+bool plat_resident_match(void);                               /* shared: resident.c */
 bool plat_resident_linklost(void);                            /* shared: resident.c */
+bool plat_resident_differs(void);                             /* shared: resident.c */
 bool plat_resident_temporary(void);                           /* shared: resident.c */
 bool plat_resident_begins(void);                              /* shared: resident.c */
 /* How long the game's own recording had run as Diatom paused it, ms; -1 where
@@ -870,13 +877,18 @@ bool plat_resident_swap(void);   /* shared: resident.c */
  * through its SCREENS or STYLUS line, taking the new rect and the new paused
  * picture on the way, so the menu's backdrop shows the layout just chosen. */
 bool plat_resident_sync_screens(int timeout_ms);   /* shared: resident.c */
-/* The same for an answer that is a line of its own (SETPLAYER2's PLAYER2):
+/* The same for an answer that is a line of its own (SETGUEST's GUEST):
  * Diatom's lines read through to the first that starts with `prefix`, copied
  * into `out`, the rect, the picture and the levels on the way noted as the
  * others note them. False when none came in `timeout_ms`; 0 reads only the
  * lines waiting already. Only while paused, as those: a game that is running
  * can send EXIT, and this would eat it. */
 bool plat_resident_sync_line(const char *prefix, char *out, size_t n, int timeout_ms);   /* shared: resident.c */
+/* What became of a match under its pause, by the lines that wait: the other
+ * handheld's player goes on, or the match is over, as it is once that one is
+ * gone. Its EXIT is left for the wait. Only while paused. */
+typedef enum { MATCH_STANDS, MATCH_BACK, MATCH_OVER } match_word;
+match_word plat_resident_match_word(void);   /* shared: resident.c */
 /* Ask the resident core for its option table (Diatom's OPTIONS): each
  * OPTION line, and each OPTMORE line carrying on a long one's values, is
  * passed to `fn` until count is met, the last option's OPTMORE lines (its
@@ -1083,7 +1095,7 @@ bool plat_cable_link(char *addr, size_t n);   /* optional: false, files over Wi-
  * their way is the computer on the cable. */
 bool plat_cable_way(char *addr, size_t n);   /* optional: plat_cable_link(addr, n) */
 /* The handheld's own address on that cable's network, a computer on it or
- * not: what a server for the computer binds (NES Player 2's p2d). Its own,
+ * not: what a server for the computer binds (ZyperNet's page). Its own,
  * plat_cable_id's, as plastron's gadget scripts give usb0. */
 const char *plat_cable_addr(void);   /* required */
 /* This handheld's own place on its cable's network (cableid.h): its
@@ -1263,7 +1275,7 @@ bool plat_has_wifi(void);   /* optional: false, no radio */
 int  plat_wifi_radio_on(void);   /* optional: -1, no radio */
 bool plat_wifi_radio_leave(long *coming);   /* optional: false, no off */
 /* plat_has_bluetooth, plat_gpu_shaders, plat_speaker_mono,
- * plat_brightness_on_volume, plat_battery_lights and plat_player2: facts
+ * plat_brightness_on_volume, plat_battery_lights and plat_guests: facts
  * about the handheld, answered from its profile (src/device/profile.h). */
 
 /* MENU > Side Lights (src/sidelights.h), where plat_battery_lights says there

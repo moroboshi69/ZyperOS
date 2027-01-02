@@ -96,6 +96,13 @@ if [ -e "$OUTPUT/target/usr/share/zyperos/card/Apps/limit-test" ] && ! sh /zyper
 	echo "release: Limit Test is in the image of $VERSION" >&2
 	exit 1
 fi
+# And the image's cores, read out of the root as it ships, are the files that
+# were built and measured (scripts/image-cores.sh)
+if [ -d "$OUTPUT/target/usr/share/zyperos/card/ZyperOS/cores" ] &&
+   ! sh /src/scripts/image-cores.sh "$OUTPUT/images/rootfs.squashfs" /zyperos /zyperos-vendor "$DEVICE" "$OUTPUT/host/bin/unsquashfs"; then
+	echo "release: a step of the image build changed a core, or the vendor folder is another build's (package/zyperos/zyperos.mk, scripts/buildroot-keep.sh)" >&2
+	exit 1
+fi
 # And the programs the device's ZyperOS runs from the image are (its
 # flavor's IMAGE_NEEDS, which says why): on the Pixel 2, dropbear itself,
 # which USB File Transfer starts for SSH over the cable

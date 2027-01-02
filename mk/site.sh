@@ -28,7 +28,6 @@ for name in LICENSE NOTICE TRADEMARK.md THIRD-PARTY-LICENSES.md; do
 	cp "$ROOT/$name" "$OUT/legal/${name%.md}.txt"
 done
 cp -R "$ROOT/site/music" "$OUT/music"
-cp -R "$ROOT/site/scenes" "$OUT/scenes"
 cp -R "$ROOT/site/tip" "$OUT/tip"
 cp -R "$ROOT/site/download" "$OUT/download"
 cp -R "$ROOT/site/fix" "$OUT/fix"
@@ -71,7 +70,7 @@ cp "$ROOT/design/export/web/art/favorites.webp" "$OUT/art/"
 # Every screenshot in the light theme; dark/ only for the light-and-dark section
 for f in systems gallery shelf shelf-n64 shelf-snes favorites info cheevos cheevo-notice menu scraper \
          mp4 storage nowplaying portal portmaster battery gamemenu-shader controls-tab controls-hotkeys achtab media folders list grid-favorites home-grid es-shelf info-rename display theme \
-         shaders screensaver play-phone-side player2-hotspot hare charging heat tour-language tour-home \
+         shaders screensaver play-phone-side multiplayer-hotspot hare charging heat tour-language tour-home \
          rename usb-ask update ports-controls cheevos-waiting topbar storage-system storage-music eric-reinsmidt sync; do
 	cp "$ROOT/res/readme/$f.png" "$OUT/img/"
 done
@@ -175,4 +174,6 @@ PY
 # (res/web/play), with site/play-demo's stand-in for the handheld. Last, so
 # that it is no page of the site's own: no header, no sitemap line.
 python3 "$ROOT/mk/site_play.py" --out "$OUT"
+# The guest's page for a Nintendo DS game, /play/, which a handheld's code opens
+python3 "$ROOT/mk/site_guest.py" --out "$OUT"
 echo "site: $OUT"

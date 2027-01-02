@@ -130,9 +130,8 @@ static void qrtext_same(const char *text)
 	CHECK(side == size && y == size && same, what);
 }
 
-/* `text` on the page's tile, or on a panel's of `tile` units (0 for the
- * page's), read back as each panel has it */
-static void on_tile(const char *text, int tile)
+/* `text` on the page's tile, read back as each panel has it */
+static void page(const char *text)
 {
 	static const struct { int w, h, px; } PANEL[] = {
 		{ 1024, 768, 640 }, { 1024, 768, 1024 }, { 1024, 1024, 720 }, { 1056, 1056, 720 },
@@ -142,7 +141,7 @@ static void on_tile(const char *text, int tile)
 	char what[160];
 
 	for (size_t i = 0; i < sizeof PANEL / sizeof PANEL[0]; i++) {
-		const int unit = tile ? tile / (size + 2 * HOT_QUIET) : hotfit_module(PANEL[i].w, DS_FOOT_Y + PANEL[i].h - 768, size);
+		const int unit = hotfit_module(PANEL[i].w, DS_FOOT_Y + PANEL[i].h - 768, size);
 		const int ok = decode_at(size, text, unit, (double)PANEL[i].px / PANEL[i].w);
 
 		snprintf(what, sizeof what, "zbarimg read the page's code of %d modules at %d units, %d px wide", size, unit, PANEL[i].px);
@@ -150,7 +149,6 @@ static void on_tile(const char *text, int tile)
 		if (ok == 1) read_back++;
 	}
 }
-static void page(const char *text) { on_tile(text, 0); }
 
 int main(void)
 {
@@ -174,9 +172,9 @@ int main(void)
 	page("https://zyperos.com/board/r?h=rg35xxsp&v=1.1.3-rc.2&b=panel-4v22&r=K1W&t=abcdefghjk");
 	page("https://zyperos.com/board/t?h=rg35xxsp&v=1.1.3-rc.2&b=panel-4v22&t=abcdefghjk");
 	page("MFZWI3D-BONSGYC-YLTMRWG-C43ENR5-QXGZDMM-FZWI3DP-BONSGYY-LTMRWAD");
-	/* Player 2's panel (src/p2panel.c) */
-	on_tile("WIFI:T:WPA;S:ZyperOS-7Q2K;P:q7mx-3kpa;;", 370);
-	on_tile("http://192.168.100.200/play/#4071", 370);
+	/* Multiplayer's, with a PIN and on the handheld's own network */
+	page("http://192.168.100.200/play/#4071");
+	page("http://10.42.1.1/play/");
 	{
 		const char *w = "WIFI:T:WPA;S:ZyperOS-7Q2K;P:q7mx-3kpa;;";
 		int size = qr_encode(w, m), ok = decode_at(size, w, 12, 0.625);

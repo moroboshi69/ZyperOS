@@ -4,9 +4,10 @@
 
 #include "hotspot.h"
 
-/* The three browser pages share one access point. File Transfer and
- * Player 2 each need HTTP port 80, but Share Screen has its own port. */
-typedef enum { HOT_FILES = 1, HOT_PLAYER = 2, HOT_WATCH = 4, HOT_MULTIPLAYER = 8 } hotspot_user;
+/* File Transfer, a session of ZyperNet and Share Screen can use one access
+ * point. The first two each need HTTP port 80, so never both at once. Share
+ * Screen has its own port. */
+typedef enum { HOT_FILES = 1, HOT_ZYPERNET = 2, HOT_WATCH = 4 } hotspot_user;
 
 bool hotspot_acquire(hotspot_user user);
 void hotspot_release(hotspot_user user);

@@ -26,19 +26,6 @@ vi = Bắt đầu trò chơi mới. Tiến độ chỉ là tạm thời.
 ko = 새 게임을 시작합니다. 진행 상황은 저장되지 않습니다.
 ru = Начните новую игру. Прогресс не сохранится.
 
-[multiplayer.leave]
-en = Hold MENU and START to leave.
-zh-Hans = 按住 MENU 和 START 退出。
-es = Mantén MENU y START para salir.
-pt-BR = Segure MENU e START para sair.
-fr = Maintenez MENU et START pour quitter.
-de = Zum Beenden MENU und START halten.
-ja = MENU と START の長押しで終了します。
-it = Tieni premuti MENU e START per uscire.
-vi = Giữ MENU và START để thoát.
-ko = MENU와 START를 길게 눌러 나가세요.
-ru = Для выхода удерживайте MENU и START.
-
 [multiplayer.network]
 en = Join the same Wi-Fi network.
 zh-Hans = 连接同一 Wi-Fi 网络。
@@ -220,6 +207,20 @@ it = L'altro giocatore è uscito.
 vi = Người chơi kia đã rời đi.
 ko = 상대방이 나갔습니다.
 ru = Другой игрок вышел.
+
+[multiplayer.held]
+note = The large line over this handheld's held game in a match of two handhelds while the other player's menu is open: a menu on one pauses both games. link.held_line stands under it. No full stop, one line, as short as link.held.
+en = The other player paused
+zh-Hans = 对方暂停了游戏
+es = El otro jugador pausó el juego
+pt-BR = O outro jogador pausou o jogo
+fr = L'autre joueur a mis en pause
+de = Der andere Spieler hat pausiert
+ja = 相手が一時停止しました
+it = L'altro giocatore ha messo in pausa
+vi = Người chơi kia đã tạm dừng
+ko = 상대방이 일시 정지했습니다
+ru = Другой игрок поставил на паузу
 
 [multiplayer.wait]
 en = On the other handheld
@@ -611,6 +612,34 @@ vi = Chỉ chia sẻ trò chơi mà bạn có quyền phân phối.
 ko = 배포 권한이 있는 게임만 공유하세요.
 ru = Передавайте только игры, которые вам разрешено распространять.
 
+[multiplayer.web_iphone]
+note = In the place of multiplayer.web_scan, on the handheld's hotspot or its USB cable, after an iPhone opened the handheld's page and is too slow there: the code on the screen is now another one, for zyperos.com/play. As long as web_scan
+en = Scan this code with the iPhone.
+zh-Hans = 用 iPhone 扫码。
+es = Escanéalo con el iPhone.
+pt-BR = Escaneie com o iPhone.
+fr = Scannez-le avec l’iPhone.
+de = Scanne mit dem iPhone.
+ja = iPhone で読み取ります。
+it = Scansionalo con l’iPhone.
+vi = Quét mã bằng iPhone.
+ko = iPhone으로 스캔하세요.
+ru = Сканируйте с iPhone.
+
+[multiplayer.web_first]
+note = On the same page as multiplayer.web_iphone, beside the code: the iPhone keeps zyperos.com/play after the first visit, and needs its mobile data until then
+en = The first time needs internet.
+zh-Hans = 首次使用需要联网。
+es = La primera vez requiere internet.
+pt-BR = A primeira vez requer internet.
+fr = Internet requis la première fois.
+de = Beim ersten Mal ist Internet nötig.
+ja = 初回はネット接続が必要です。
+it = La prima volta serve Internet.
+vi = Lần đầu cần internet.
+ko = 처음에는 인터넷이 필요합니다.
+ru = В первый раз нужен интернет.
+
 [multiplayer.web_scan]
 en = Scan the code or enter the PIN.
 zh-Hans = 扫码或输入 PIN 码。
@@ -624,6 +653,19 @@ vi = Quét mã hoặc nhập PIN.
 ko = 코드를 스캔하거나 PIN을 입력하세요.
 ru = Сканируйте код или введите PIN.
 
+[multiplayer.pin_over]
+note = Under the code on the host's screen, once five wrong PINs in all were typed by anybody: no PIN is taken any more, and none is shown. The code still works. Stop is this page's own button.
+en = Too many wrong PINs. Stop and start again for a new PIN.
+zh-Hans = PIN 错误次数过多。停止后重新开始即可获得新的 PIN。
+es = Demasiados PIN incorrectos. Detén e inicia de nuevo para tener un PIN nuevo.
+pt-BR = Muitos PINs incorretos. Pare e inicie de novo para ter um PIN novo.
+fr = Trop de PIN incorrects. Arrêtez puis redémarrez pour obtenir un nouveau PIN.
+de = Zu viele falsche PINs. Stoppe und starte erneut, um eine neue PIN zu bekommen.
+ja = PIN の誤りが多すぎます。停止してから開始すると、新しい PIN になります。
+it = Troppi PIN errati. Interrompi e riavvia per avere un nuovo PIN.
+vi = Sai PIN quá nhiều lần. Hãy dừng rồi bắt đầu lại để có PIN mới.
+ko = PIN을 너무 많이 틀렸어요. 중단했다가 다시 시작하면 새 PIN이 나옵니다.
+ru = Слишком много неверных PIN. Остановите и начните снова, чтобы получить новый PIN.
 [multiplayer.ip]
 en = IP Address
 zh-Hans = IP 地址
@@ -753,3 +795,199 @@ it = Poi scegli %s.
 vi = Sau đó chọn %s.
 ko = 이어서 %s 선택
 ru = Затем выберите «%s».
+
+[multiplayer.second]
+note = The second player's name: over what happened to them in the notices over the game, and What's New's card. The in-game menu's row is multiplayer.row. As play.state.player with 2.
+en = Player 2
+zh-Hans = 玩家 2
+es = Jugador 2
+pt-BR = Jogador 2
+fr = Joueur 2
+de = Spieler 2
+ja = プレイヤー 2
+it = Giocatore 2
+vi = Người chơi 2
+ko = 플레이어 2
+ru = Игрок 2
+
+[multiplayer.turns_how]
+note = In Multiplayer's list with Take Turns (multiplayer.turns) under the cursor, and on its page while it is on: what it is for, the handheld's own buttons being player 2's too. One short line.
+en = One handheld, two players, in turns.
+zh-Hans = 一台掌机，两位玩家轮流玩。
+es = Una consola, dos jugadores, por turnos.
+pt-BR = Um portátil, dois jogadores, em turnos.
+fr = Une console, deux joueurs, chacun son tour.
+de = Ein Handheld, zwei Spieler, abwechselnd.
+ja = 1 台の本体で、2 人が交代で遊びます。
+it = Una console, due giocatori, a turno.
+vi = Một máy, hai người chơi, lần lượt.
+ko = 한 기기로 두 사람이 번갈아 플레이해요.
+ru = Одна консоль, два игрока, по очереди.
+
+[multiplayer.pin]
+note = On Multiplayer's code page on a Wi-Fi network the handheld has joined: what the digits beside the code are, the game's own PIN, which the friend's page asks for (not the network's password). PIN is never translated.
+en = Game PIN
+zh-Hans = 游戏 PIN
+es = PIN del juego
+pt-BR = PIN do jogo
+fr = PIN du jeu
+de = Spiel-PIN
+ja = ゲームの PIN
+it = PIN del gioco
+vi = PIN trò chơi
+ko = 게임 PIN
+ru = PIN игры
+
+[multiplayer.waiting]
+note = A state, begun with a capital: the value of the in-game menu's Multiplayer row, and its line in Multiplayer's list, while a friend's browser has not joined yet; also the large line of the notice over the game. As xfer.waiting.
+en = Waiting
+zh-Hans = 等待中
+es = Esperando
+pt-BR = Aguardando
+fr = En attente
+de = Wartet
+ja = 待機中
+it = In attesa
+vi = Đang chờ
+ko = 대기 중
+ru = Ожидание
+
+[multiplayer.connected]
+note = A state, begun with a capital: the value of the in-game menu's Multiplayer row, and its line in Multiplayer's list, while a friend's browser plays the game.
+en = Connected
+zh-Hans = 已连接
+es = Conectado
+pt-BR = Conectado
+fr = Connecté
+de = Verbunden
+ja = 接続済み
+it = Connesso
+vi = Đã nối
+ko = 연결됨
+ru = Подключено
+
+[multiplayer.player]
+note = The small line of the notices over the game as a friend's browser starts to play or stops, %d their number (2, and on a system with more players 3 and 4). As play.state.player.
+en = Player %d
+zh-Hans = 玩家 %d
+es = Jugador %d
+pt-BR = Jogador %d
+fr = Joueur %d
+de = Spieler %d
+ja = プレイヤー %d
+it = Giocatore %d
+vi = Người chơi %d
+ko = 플레이어 %d
+ru = Игрок %d
+
+[multiplayer.joined]
+note = The large line of the notice over the game when a friend's browser starts to play, under multiplayer.player (Player 2) as its small line.
+en = Joined the game
+zh-Hans = 已加入游戏
+es = Se unió a la partida
+pt-BR = Entrou no jogo
+fr = A rejoint la partie
+de = Ist dabei
+ja = 参加しました
+it = Si è unito alla partita
+vi = Đã vào trò chơi
+ko = 게임에 참여했어요
+ru = Подключился к игре
+
+[multiplayer.hint]
+note = The second line of the notice over a game for two as it starts, under multiplayer.row (Multiplayer), with the handheld's MENU key drawn at its right end: a friend can join as player 2, and the menu has it. Never longer than Vietnamese's: the Brick's key is the word MENU, and the line is cut past it.
+en = A friend can play
+zh-Hans = 朋友可以一起玩
+es = Un amigo puede jugar
+pt-BR = Um amigo pode jogar
+fr = Un ami peut jouer
+de = Zu zweit spielbar
+ja = 友だちも遊べます
+it = Un amico può giocare
+vi = Bạn bè chơi cùng được
+ko = 친구도 함께할 수 있어요
+ru = Можно играть вдвоём
+
+[multiplayer.left]
+note = The large line of the notice over the game when a friend's browser stops playing (closed, or the phone went out of range), under multiplayer.player (Player 2).
+en = Left the game
+zh-Hans = 已离开游戏
+es = Salió de la partida
+pt-BR = Saiu do jogo
+fr = A quitté la partie
+de = Ist raus
+ja = 退出しました
+it = Ha lasciato la partita
+vi = Đã rời trò chơi
+ko = 게임에서 나갔어요
+ru = Вышел из игры
+
+[multiplayer.computer]
+note = On Multiplayer's code page and on Share Screen's, with a computer on the USB cable: %s is the address to type in its browser, http://zyperos.local. One line, smaller where it is long.
+en = Open %s on the computer.
+zh-Hans = 在电脑上打开 %s。
+es = Abre %s en la computadora.
+pt-BR = Abra %s no computador.
+fr = Ouvrez %s sur l'ordinateur.
+de = Öffne %s am Computer.
+ja = パソコンで %s を開いてください。
+it = Apri %s sul computer.
+vi = Mở %s trên máy tính.
+ko = 컴퓨터에서 %s에 접속하세요.
+ru = Откройте %s на компьютере.
+
+[multiplayer.joining]
+note = On Multiplayer's page after the handheld's own hotspot, when Wi-Fi is the way: %s is the network's name, MyHome, which the handheld joins again before a friend can open the page there (a few seconds).
+en = Joining %s...
+zh-Hans = 正在加入 %s…
+es = Uniéndose a %s...
+pt-BR = Entrando em %s...
+fr = Connexion à %s...
+de = Verbinde mit %s ...
+ja = %s に参加しています…
+it = Connessione a %s...
+vi = Đang vào %s...
+ko = %s에 참여 중...
+ru = Подключение к %s...
+
+[multiplayer.stopped]
+note = The large line of the notice over the game, under multiplayer.row (Multiplayer), when a friend's browser lost the game by itself (its server ended, or the Wi-Fi it made or was on went away): MENU's Multiplayer row starts it again. Short.
+en = Stopped
+zh-Hans = 已停止
+es = Se detuvo
+pt-BR = Parou
+fr = Arrêté
+de = Beendet
+ja = 停止しました
+it = Si è fermato
+vi = Đã dừng
+ko = 중단됨
+ru = Остановлено
+
+[multiplayer.usb_how]
+note = In Multiplayer's list with USB Controller (multiplayer.controller) under the cursor, and on its page while it is on: what it is for. One short line. It says USB: no other kind of controller plays.
+en = A friend plays player 2 on a USB controller.
+zh-Hans = 朋友用 USB 手柄操作玩家 2。
+es = Un amigo juega como jugador 2 con un control USB.
+pt-BR = Um amigo joga como jogador 2 num controle USB.
+fr = Un ami joue le joueur 2 avec une manette USB.
+de = Ein Freund spielt Spieler 2 mit einem USB-Controller.
+ja = 友だちが USB コントローラーでプレイヤー 2 を操作します。
+it = Un amico gioca come giocatore 2 con un controller USB.
+vi = Bạn bè chơi người chơi 2 bằng tay cầm USB.
+ko = 친구가 USB 컨트롤러로 2P를 플레이해요.
+ru = Друг играет за игрока 2 на USB-геймпаде.
+
+[multiplayer.usb_none]
+note = After A on USB Controller in Multiplayer's list with none plugged in, and on its page when it is pulled out: what to do.
+en = Plug in a USB controller.
+zh-Hans = 请连接 USB 手柄。
+es = Conecta un control USB.
+pt-BR = Conecte um controle USB.
+fr = Branchez une manette USB.
+de = Schließe einen USB-Controller an.
+ja = USB コントローラーを接続してください。
+it = Collega un controller USB.
+vi = Hãy cắm tay cầm USB.
+ko = USB 컨트롤러를 연결하세요.
+ru = Подключите USB-геймпад.

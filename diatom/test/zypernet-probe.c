@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Linked only into the Linux probe executable. The production path never
- * writes any part of emulated RAM or the framebuffer to its log. */
+ * writes any part of emulated RAM or the framebuffer to its log. A core with
+ * one console in its memory, in a game alone before a match, has no numbers. */
 #include "netplay.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,15 +32,13 @@ void __wrap_diatom_core_stop(diatom_core *c)
 		memcpy(keys, p + 0x100000, sizeof keys);
 		printf("PROBE %u %u %u\n", keys[0], keys[1], keys[2]);
 	} else if (getenv("DIATOM_TEST_LINK_GB")) {
-		if (size != 0x10000) exit(1);
 		printf("PROBE");
-		for (int i = 0; i < 2; i++, p += 0x8000)
+		for (int i = 0; size == 0x10000 && i < 2; i++, p += 0x8000)
 			printf(" %u %u %u", word(p + 10), word(p + 14), word(p + 16));
 		puts("");
 	} else if (getenv("DIATOM_TEST_LINK_GBA")) {
-		if (size != 0x90000) exit(1);
 		printf("PROBE %u", (pixel >> 4) & 1);
-		for (int i = 0; i < 2; i++, p += 0x48000)
+		for (int i = 0; size == 0x90000 && i < 2; i++, p += 0x48000)
 			printf(" %u %u %u %u %u", word(p), word(p + 2), word(p + 4), word(p + 6), word(p + 8));
 		puts("");
 	} else {

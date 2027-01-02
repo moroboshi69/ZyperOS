@@ -5,7 +5,7 @@
 	'use strict';
 
 	function decoder() {
-		const pic = P2PIC.make();
+		const pic = PlayPicture.make();
 		const spare = [];
 		let next = Promise.resolve();
 
@@ -31,16 +31,16 @@
 		async function unpack(buf) {
 			const b = new Uint8Array(buf), v = new DataView(buf);
 			const flags = b[1], w = v.getUint16(2, true), h = v.getUint16(4, true);
-			if (!w || !h || w > 640 || h > 480 || !P2PIC.fits(pic, flags, w, h)) throw Error('frame');
-			if (pic.idx === null && !(flags & (P2PIC.PAL | P2PIC.WIDE | P2PIC.RGB))) throw Error('no palette');
-			const at = flags & P2PIC.PAL ? P2PIC.palette(pic, b, 10) : 10;
-			const stride = flags & P2PIC.RGB ? 3 : flags & P2PIC.WIDE ? 2 : 1;
-			const moves = flags & P2PIC.MOVES ? 7 + Math.ceil(w / 16) * Math.ceil(h / 16) : 0;
+			if (!w || !h || w > 640 || h > 480 || !PlayPicture.fits(pic, flags, w, h)) throw Error('frame');
+			if (pic.idx === null && !(flags & (PlayPicture.PAL | PlayPicture.WIDE | PlayPicture.RGB))) throw Error('no palette');
+			const at = flags & PlayPicture.PAL ? PlayPicture.palette(pic, b, 10) : 10;
+			const stride = flags & PlayPicture.RGB ? 3 : flags & PlayPicture.WIDE ? 2 : 1;
+			const moves = flags & PlayPicture.MOVES ? 7 + Math.ceil(w / 16) * Math.ceil(h / 16) : 0;
 			const data = await inflate(b.subarray(at), w * h * stride + moves);
-			P2PIC.add(pic, flags, w, h, data);
+			PlayPicture.add(pic, flags, w, h, data);
 			const old = spare.pop();
 			const pixels = old && old.byteLength === 4 * w * h ? old : new ArrayBuffer(4 * w * h);
-			P2PIC.words(pic, new Uint32Array(pixels));
+			PlayPicture.words(pic, new Uint32Array(pixels));
 			return { w, h, pixels };
 		}
 
@@ -57,7 +57,7 @@
 	}
 
 	if (typeof document !== 'undefined') {
-		root.P2Decode = decoder;
+		root.PlayDecoder = decoder;
 		return;
 	}
 	importScripts('picture.js');

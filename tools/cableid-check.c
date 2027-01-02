@@ -467,6 +467,16 @@ static void made_values(const char *tmp)
 	unlink(card);
 	unlink(run);
 
+	/* An empty one, as a power cut leaves it: filled, and the same at the
+	 * next start, which has no /run's */
+	put(card, "");
+	CHECK(cableid_serial(NULL, dt, keeps, 2, got, sizeof got) && hex16(got), "an empty file on the card: %s", got);
+	CHECK(read_back(card, kept, sizeof kept) && !strcmp(kept, got), "the card's empty file holds: %s", kept);
+	unlink(run);
+	CHECK(cableid_serial(NULL, dt, keeps, 2, again, sizeof again) && !strcmp(again, got), "an empty file: two values");
+	unlink(card);
+	unlink(run);
+
 	/* Two at once (the boot helper and the launcher, say): one value */
 	for (round = 0; round < 25; round++) {
 		int fds[2][2], k;

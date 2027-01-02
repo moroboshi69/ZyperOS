@@ -44,8 +44,8 @@ File Transfer page (res/web) in headless Chrome, at a computer's 1280x800 and
 a phone's 390x844, served by the real routes over a scratch card of freeware
 names (build-native/portal-serve). The two `play-phone` shots are NES Player
 2's play page (res/web/play) in headless Chrome, on a phone held upright and
-on its side (390x844 and 844x390 at 3x), served by the host's p2d over a
-share that p2d-feed fills with its own drawn frames: stripes and a box, no
+on its side (390x844 and 844x390 at 3x), served by the host's ZyperNet over a
+share that zn-feed fills with its own drawn frames: stripes and a box, no
 game's picture. The source commit, command flags
 and output hashes are recorded in `captures.json`, with the art each one
 shows.

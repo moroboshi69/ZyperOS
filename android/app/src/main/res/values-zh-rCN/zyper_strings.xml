@@ -106,7 +106,7 @@
     <string name="zy_board_not_sure_desc">不会写入任何内容：存储卡将驱动屏幕 %1$s，也就是它自己的默认值。</string>
     <string name="zy_board_hint_black">如果屏幕一直是黑的，请选择另一块主板，再安装一次。</string>
     <string name="zy_panel_title">你的 %1$s 用的是哪种屏幕面板？</string>
-    <string name="zy_panel_sub">机器会配两种面板中的一种，而卡无法分辨你的是哪一种。如果屏幕一直是黑的，请换另一个再安装一次。</string>
+    <string name="zy_panel_sub">机器会配两种面板中的一种，而卡无法分辨你的是哪一种。如果屏幕一直是黑的或白的，请换另一个再安装一次。</string>
 
     <!-- Which ZyperOS -->
     <string name="zy_source_title">哪个 ZyperOS？</string>
@@ -213,7 +213,7 @@
     <string name="zy_finished_update_what">把它放进 %1$s 并开机。游戏、音乐和存档和之前一样。</string>
     <string name="zy_finished_put_in">把它放进你的掌机并开机。</string>
     <string name="zy_finished_board">如果屏幕一直是黑的，请选择另一块主板，再安装一次。</string>
-    <string name="zy_finished_panel">如果屏幕一直是黑的，请换另一种屏幕面板再安装一次。</string>
+    <string name="zy_finished_panel">如果屏幕一直是黑的或白的，请换另一种屏幕面板再安装一次。</string>
     <string name="zy_done">完成</string>
     <string name="zy_stopped">已停止</string>
     <string name="zy_stopped_nothing">未写入任何内容。</string>

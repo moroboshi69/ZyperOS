@@ -86,14 +86,6 @@ CONFIG_RTW88=y
 CONFIG_RTW88_SDIO=y
 CONFIG_RTW88_8821CS=y
 
-# The Link Cable's cut (src/linknet.c's linknet_cut, SOCK_DESTROY): a core
-# waiting in its read goes on the moment the link is lost. The first two are in
-# the unit's config; without the third the kernel refuses the call, and the game
-# waits on. All three said here, so make check-link-cut reads them.
-CONFIG_INET_DIAG=y
-CONFIG_INET_TCP_DIAG=y
-CONFIG_INET_DIAG_DESTROY=y
-
 # No Bluetooth: the RTL8821CS has the radio, and the unit's own device tree
 # wires it to uart1, but nothing in this card speaks to it. The defconfig
 # selects no BlueZ and no other Bluetooth userspace, its HCI drivers were only

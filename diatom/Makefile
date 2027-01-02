@@ -46,7 +46,7 @@ ifeq ($(REPLAY),1)
 BUILD := build/$(PORT)-replay
 CFLAGS += -DDIATOM_REPLAY
 endif
-SRC   := src/main.c src/cheevos.c src/cheats.c src/core.c src/env.c src/scale.c src/audio.c src/save.c src/proto.c src/options.c src/zip.c src/levels.c src/screens.c src/chord.c src/stick.c src/hw.c src/now.c src/emumeter.c src/corefail.c src/player2.c src/statefile.c src/procfile.c src/procstate.c src/procclock.c src/procrecords.c src/statekey.c src/pace.c src/flipwatch.c src/fdsdisk.c src/sgb.c src/gbclock.c src/border.c src/loadpic.c src/loading.c src/thname.c src/mic.c src/framerate.c src/autorate.c src/gpubusy.c src/rewind.c src/tapelook.c src/tapewords.c src/tapesound.c src/clipfile.c src/clipfoot.c src/rewsave.c src/lastdisc.c port/$(PORT).c src/rec.c
+SRC   := src/main.c src/cheevos.c src/cheats.c src/core.c src/env.c src/scale.c src/audio.c src/save.c src/proto.c src/options.c src/zip.c src/levels.c src/screens.c src/chord.c src/stick.c src/hw.c src/now.c src/emumeter.c src/corefail.c src/guest.c src/statefile.c src/procfile.c src/procstate.c src/procclock.c src/procrecords.c src/statekey.c src/pace.c src/flipwatch.c src/fdsdisk.c src/sgb.c src/gbclock.c src/border.c src/loadpic.c src/loading.c src/thname.c src/mic.c src/framerate.c src/autorate.c src/gpubusy.c src/rewind.c src/tapelook.c src/tapewords.c src/tapesound.c src/clipfile.c src/clipfoot.c src/rewsave.c src/lastdisc.c port/$(PORT).c src/rec.c
 # Expanded where it is used, not here: a port's block below adds its own files
 # to SRC (the Pixel 2's bar, port/osdbar.c), and := took the list before they
 # were in it, so they were never built and the link failed.
@@ -183,9 +183,10 @@ check-zypernet-radio: $(BIN) $(STUB) $(ZN_RADIO_STUB)
 endif
 
 # Optional Linux end-to-end check. --wrap intercepts only the probe build.
-# Both the regular executable and the probe run the same seven matches.
+# Both the regular executable and the probe play each system against a Diatom
+# that is used: other games, and the same one with a save, came before.
 ZN_CORES ?= ../vendor/cores
-ZN_BROKER := $(BUILD)/zn-broker
+ZN_BROKER := $(BUILD)/zypernet
 ZN_PROBE := $(BUILD)/zn-probe
 .PHONY: check-zypernet-cores
 check-zypernet-cores: $(BIN) $(ZN_PROBE) $(ZN_BROKER)
@@ -203,15 +204,10 @@ check-zypernet-ds: $(BIN) $(STUB) $(ZN_PROBE) $(ZN_BROKER)
 $(ZN_PROBE): $(OBJ) $(RC_OBJ) $(LZ4_OBJ) $(BUILD)/test/zypernet-probe.o
 	$(CC) -o $@ $^ -Wl,--wrap=diatom_core_stop,--wrap=diatom_on_video $(LDFLAGS)
 
-$(ZN_BROKER): $(ZY_SRC)/zypernet/broker.c $(ZY_SRC)/zypernet/peer.c $(ZY_SRC)/zypernet/radio.c \
-              $(ZY_SRC)/zypernet/room.c $(ZY_SRC)/zypernet/cartridge.c $(ZY_SRC)/zypernet/phone.c \
-              $(ZY_SRC)/p2d/ws.c $(ZY_SRC)/sha1.c $(ZY_SRC)/httpd.c $(ZY_SRC)/cardwork.c \
-              $(ZY_SRC)/p2d/ws.h $(ZY_SRC)/sha1.h $(ZY_SRC)/httpd.h $(ZY_SRC)/cardwork.h \
-              $(ZY_SRC)/zypernet/zypernet.c $(ZY_SRC)/cableid.c src/zip.c \
-              $(wildcard $(ZY_SRC)/zypernet/*.h) $(ZY_SRC)/cableid.h src/diatom.h
-	@mkdir -p $(BUILD)
-	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -D_GNU_SOURCE -I$(ZY_SRC) -I$(ZY_SRC)/zypernet -o $@ $(filter %.c,$^) \
-	      $$(pkg-config --cflags --libs openssl) -lz $(LZMA_LIBS) -lpthread
+# ZyperNet's program, by the rule and the one list of sources that it has
+.PHONY: $(ZN_BROKER)
+$(ZN_BROKER):
+	@$(MAKE) --no-print-directory -C .. -f mk/zypernet-host.mk ZN_OUT=$(abspath $(BUILD)) $(abspath $(ZN_BROKER))
 
 run-stub: $(BIN) $(STUB)
 	./$(BIN) --core $(STUB)
@@ -229,7 +225,7 @@ $(BUILD)/%.o: %.c
 # backend exists. Cheap to check, so check it.
 # Mechanical checks, each guarding a rule that decays the moment nothing fails
 # when it is broken: check-seam has held since day one for exactly that reason.
-check: check-zypernet check-seam check-options check-copies check-corefacts check-rates check-cheevos check-screens check-chord check-fdsdisk check-sgb check-fdssgb check-border check-cpuborder check-framerate check-framerate-e2e check-fbrefresh check-border-e2e check-pace check-levelfeel check-emumeter check-corefail check-corefail-e2e check-flipwatch check-stick check-bounds check-zipmethods check-rumble check-statefile check-procfile check-procrecords check-proto check-port check-power check-power-e2e check-flipwatch-e2e check-fastforward check-lateskip check-stateplane check-resident check-premap check-hotkeys check-idlesticks check-idleline check-coreend check-thname check-heaptrim check-rtc check-gbclock check-savesdir check-cardframe check-now check-hudspeed check-displaylock check-rumble-e2e check-player2 check-samebuttons check-states check-statereads check-cheats check-shotfeel check-loadpic check-pixrow check-loading check-startpaused check-mic check-menuquick check-menuup check-vkshare check-vkfallback check-stopwaiting check-crashline check-mailbox check-pagepick check-heappolicy check-warmup check-replay check-crashcode check-frameswap check-procclock check-procstate
+check: check-zypernet check-seam check-options check-copies check-corefacts check-rates check-cheevos check-screens check-chord check-fdsdisk check-sgb check-fdssgb check-border check-cpuborder check-framerate check-framerate-e2e check-fbrefresh check-border-e2e check-pace check-levelfeel check-emumeter check-corefail check-corefail-e2e check-flipwatch check-stick check-bounds check-zipmethods check-rumble check-statefile check-procfile check-procrecords check-proto check-port check-power check-power-e2e check-flipwatch-e2e check-fastforward check-lateskip check-stateplane check-resident check-premap check-hotkeys check-idlesticks check-idleline check-coreend check-thname check-heaptrim check-rtc check-gbclock check-savesdir check-cardframe check-now check-hudspeed check-displaylock check-rumble-e2e check-guest check-samebuttons check-states check-statereads check-cheats check-shotfeel check-loadpic check-pixrow check-loading check-startpaused check-mic check-menuquick check-menuup check-vkshare check-vkfallback check-stopwaiting check-crashline check-mailbox check-pagepick check-heappolicy check-warmup check-replay check-crashcode check-frameswap check-procclock check-procstate
 # The two longest, half of the time all of them take. ZyperOS runs each as a check
 # of its own (check-diatom-rewind, check-diatom-rec) and names here what it
 # leaves out for that; make check in this folder runs them all.
@@ -1200,21 +1196,21 @@ check-cardframe:
 	@python3 test/cardframe.py
 .PHONY: check-cardframe
 
-# NES player 2 end to end (src/player2.h): the frames in the shared file,
-# ports 1 to 3 from the pads p2d writes, within the system's buttons and
-# players as SETPLAYER2 says them, the pads let go when the beat stops, the
+# The guest players end to end (src/guest.h): the frames in the shared file,
+# ports 1 to 3 from the pads ZyperNet writes, within the system's buttons and
+# players as SETGUEST says them, the pads let go when the beat stops, the
 # file gone at every end. On check-stateplane's terms: a few seconds, the
 # stub core, skipped unbuilt.
-check-player2:
+check-guest:
 	$(FRESH_IF_BUILT)
-	@python3 test/player2.py
-.PHONY: check-player2
+	@python3 test/guest.py
+.PHONY: check-guest
 
 # Same Buttons end to end (diatom.h's diatom_input_set_same): port 1 reads
 # port 0's buttons and stick, through the same map, from SETSAME on=1 to
 # on=0; port 1 given port 0's device once; refused between games, while a
 # guest of player 2 has port 1 and on a core with one port; player 2's on
-# turns it off; off at every RUN. On check-player2's terms: a few seconds,
+# turns it off; off at every RUN. On check-guest's terms: a few seconds,
 # the stub core, skipped unbuilt.
 check-samebuttons:
 	$(FRESH_IF_BUILT)

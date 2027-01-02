@@ -32,9 +32,9 @@ The R36S's column holds for its clone boards too, which wear its profile: R36S-V
 | Hotspot (Wi-Fi File Transfer with no network) | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Bluetooth | No (hardware) | Yes | Yes | No (hardware) | Not built yet | No (hardware) | Yes | No (hardware) | No (hardware) | No (hardware) | Yes | No (hardware) | No (hardware) | No (hardware) | No (hardware) | No (hardware) | No (hardware) | No (hardware) |
 | Bluetooth from a USB adapter | Not tried yet | No (hardware) | No (hardware) | Not tried yet | Not built yet | Yes | No (hardware) | Not built yet | Not tried yet | Not tried yet | No (hardware) | Not built yet | Not built yet | Not built yet | Yes | Yes | Yes | Not built yet |
-| NES Player 2 | Yes | Yes | Yes | Yes | Not tried yet | Not tried yet | Yes | Yes | Yes | Yes | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
-| Super Nintendo Player 2 | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
-| Nintendo 64 Player 2 video | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
+| NES in a friend's browser | Yes | Yes | Yes | Yes | Not tried yet | Not tried yet | Yes | Yes | Yes | Yes | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
+| Super Nintendo in a friend's browser | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
+| Nintendo 64 video in a friend's browser | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Link Cable over Wi-Fi | Yes | Yes | Yes | Yes | Not tried yet | Not tried yet | Yes | Yes | Yes | Yes | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Link Cable over one USB-C cable | Yes | Not tried yet | Not built yet | Yes | Not built yet | Not tried yet | Not built yet | Not tried yet | Yes | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Sync | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -257,7 +257,7 @@ Yes where the profile's `usb_bluetooth` is true, on a handheld whose Wi-Fi is a 
 
 </details>
 
-### NES Player 2
+### NES in a friend's browser
 
 - **Anbernic RG35XX SP** (Not tried yet): nobody has played it on an RG35XX SP yet. ([Board #449](https://zyperos.com/board/449)) ([pull request #1593](https://github.com/tarikbc/ZyperOS/pull/1593))
 - **BatleXP G350** (Not tried yet): nobody has played it on a G350 yet.
@@ -271,14 +271,14 @@ Yes where the profile's `usb_bluetooth` is true, on a handheld whose Wi-Fi is a 
 
 <details><summary>How the table knows</summary>
 
-Yes where the profile's `player2` is true (built and tried on it).
+Yes where the profile's `guests` is true (built and tried on it).
 
-- Anbernic RG35XX SP: `player2` is on in `rg35xxsp_profile.c`, and `hostapd` is in its image
-- BatleXP G350: `player2` is on in `g350_profile.c`, and `hostapd` is in its image
+- Anbernic RG35XX SP: `guests` is on in `rg35xxsp_profile.c`, and `hostapd` is in its image
+- BatleXP G350: `guests` is on in `g350_profile.c`, and `hostapd` is in its image
 
 </details>
 
-### Super Nintendo Player 2
+### Super Nintendo in a friend's browser
 
 - **TrimUI Brick** (Not tried yet): it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on a Brick yet. ([Board #394](https://zyperos.com/board/394)) ([pull request #1425](https://github.com/tarikbc/ZyperOS/pull/1425))
 - **TrimUI Smart Pro** (Not tried yet): it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on a Smart Pro yet. ([Board #394](https://zyperos.com/board/394)) ([pull request #1425](https://github.com/tarikbc/ZyperOS/pull/1425))
@@ -300,13 +300,13 @@ Yes where the profile's `player2` is true (built and tried on it).
 
 <details><summary>How the table knows</summary>
 
-Yes where NES Player 2 is (the profile's `player2`) and a Super Nintendo game was played with a phone on it.
+Yes where a Nintendo game is (the profile's `guests`) and a Super Nintendo game was played with a phone on it.
 
-- TrimUI Brick, TrimUI Smart Pro, R36S, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X, R36 Ultra, R36 Pro, RX6H, K36, R36XX: `player2` is on in its profile, and `src/p2.c` has both of the console's cores
+- TrimUI Brick, TrimUI Smart Pro, R36S, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X, R36 Ultra, R36 Pro, RX6H, K36, R36XX: `guests` is on in its profile, and `src/zypernet/launcher/browser.c` has both of the console's cores
 
 </details>
 
-### Nintendo 64 Player 2 video
+### Nintendo 64 video in a friend's browser
 
 - **GKD Pixel 2, TrimUI Brick, TrimUI Smart Pro, R36S, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X, R36 Ultra, R36 Pro, RX6H, K36, R36XX** (Not tried yet): the full path needs a game with a phone on this handheld.
 
@@ -314,7 +314,7 @@ Yes where NES Player 2 is (the profile's `player2`) and a Super Nintendo game wa
 
 The image includes GPU frame capture and the phone controller server. Video requires a game frame up to 640 × 480.
 
-- GKD Pixel 2, TrimUI Brick, TrimUI Smart Pro, R36S, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X, R36 Ultra, R36 Pro, RX6H, K36, R36XX: Diatom can copy GPU frames for `p2d`
+- GKD Pixel 2, TrimUI Brick, TrimUI Smart Pro, R36S, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X, R36 Ultra, R36 Pro, RX6H, K36, R36XX: Diatom can copy GPU frames for `zypernet`
 
 </details>
 

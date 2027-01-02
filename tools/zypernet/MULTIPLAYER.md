@@ -1,7 +1,9 @@
 # Multiplayer
 
-The launcher uses one menu for seven systems. ZyperNet manages a session between two handhelds.
-Diatom runs the game. The phone uses the Player 2 page.
+The launcher uses one menu and one set of pages for every system. ZyperNet owns every connection to another player.
+Its program is [src/zypernet](../../src/zypernet), and [src/zypernet/launcher](../../src/zypernet/launcher) is the launcher's side of it.
+No other file opens a multiplayer connection, serves the guest's page or makes a PIN for it. [owner-check.py](owner-check.py) holds the source to that in `make check-zypernet`.
+Diatom runs the game. A browser opens one page for every system (`res/web/play`). For Nintendo DS that page runs its own DS (`res/web/ds`).
 
 | What the players have | Where to start | How the game runs |
 |---|---|---|
@@ -9,10 +11,10 @@ Diatom runs the game. The phone uses the Player 2 page.
 | Two handhelds and no router | Host starts a hotspot. Guest joins it in Wi-Fi settings. | The same nearby session uses that network. |
 | Two handhelds and a USB data cable | Host and Join, then USB | USB power direction does not assign a player. |
 | A guest without a selected game | MENU > Connections > Multiplayer | The guest checks its library after pairing. |
-| A phone or a computer on NES, SNES, N64, GB, GBC or GBA | Phone or Computer, then the Player 2 page | Browser controls P2. Wi-Fi, hotspot and USB network availability depend on the device. |
+| A phone or a computer on NES, SNES, N64, GB, GBC or GBA | Phone or Computer, then Wi-Fi, hotspot or USB | Browser controls P2. Wi-Fi, hotspot and USB network availability depend on the device. |
 | A USB controller on NES, SNES, N64, GB, GBC or GBA | USB Controller | P1 uses the handheld. P2 uses the controller. The handheld must support USB controllers. |
-| One handheld and a game that takes turns | Take Turns on NES or SNES | Both ports read the same buttons. |
-| Two existing saves or compatible GB and GBC editions | Link Cable in a supported game | The existing Gambatte link keeps separate saves. |
+| One handheld and a game that takes turns | Take Turns, on a system of `SAME_SYSTEMS` in `src/zypernet/launcher/seats.c` | Both ports read the same buttons. |
+| Two existing saves or compatible GB and GBC editions | Link Cable in a supported game | Each handheld runs its own game on Gambatte with its own save. |
 | Two handhelds with a Nintendo DS game | Two Handhelds, then Host and Join | Both players open local wireless in the game. |
 | A handheld and a browser for Nintendo DS | Phone or Computer, then Wi-Fi, hotspot or USB | The host approves the game copy. A WebAssembly worker runs the guest DS. |
 | Two handhelds on separate networks | Internet Room and a private relay | The host shares a single-use code. Both players verify a second code. |
@@ -35,9 +37,15 @@ The launcher checks for a broker disconnect again after the save.
 
 The streaming modes for GB, GBC and GBA need the linked core before a browser can join.
 The launcher checks Wi-Fi, starts the selected hotspot or waits for the USB network before it asks about the match.
-It passes that connection to Player 2 after the save. A USB controller must still be present at confirmation.
+It passes that connection to ZyperNet after the save. A USB controller must still be present at confirmation.
 The separate Game Boy Link Cable route checks for its adapter or cable before it offers a core restart.
 For NES, SNES and N64, an extra controller or a phone can join the running game.
+
+On the code page, **B** stops the connection and **MENU** returns to the game and leaves it waiting.
+A browser that joins while the page or the menu is open closes both, and the game goes on.
+The menu opens on the way last used on the network. Wi-Fi asks for the key of the QR code or a four-digit PIN. The hotspot and the cable ask for neither.
+This is the same for every system. On a DS the host also approves the copy of the game.
+Five wrong PINs in all close the PIN. The QR code still works, and the next session has a new PIN.
 
 For two handhelds, follow these steps.
 
@@ -48,8 +56,19 @@ For two handhelds, follow these steps.
 4. If the guest needs a copy, the host and guest approve separately.
    Send only games that you have permission to share. No save, BIOS or core travels with the game.
 5. The guest verifies the copy. Both sides must pass the checks before play.
-   On NES, SNES, N64, GB, GBC or GBA, hold **MENU** and **START** together for one second to leave.
-   On Nintendo DS, press **MENU** and select **Quit**.
+   **Starting** stays on both screens until the first frame of the match.
+   Press **MENU** and select **Quit** to leave, or hold **MENU** and **START** together for one second.
+
+### A pause
+
+On NES, SNES, N64, GB, GBC and GBA, each game needs the buttons of both players for every frame.
+A pause on one handheld therefore stops both games at the same point of play.
+The player who pressed **MENU** sees Continue and Quit. The other one sees **The other player paused**.
+That player can change the volume and the brightness, open a menu with **MENU**, or end the match with **X**.
+When both menus are open, the game goes on after both players continue.
+A closed lid pauses the match too. POWER turns off that handheld and ends the match.
+The other handheld then says **Link lost**. It says the same after five seconds with no word from the first one.
+On Nintendo DS, a pause stops only that player's console.
 
 ## What runs on each side
 
@@ -59,11 +78,30 @@ and presents its own side. A browser gets P2 video and sound from the host.
 Both players use the same game in these fresh sessions.
 No peer video travels between handhelds.
 The launcher uses a two-frame input delay on these six systems.
-On other systems with two controller ports, the existing **Player 2** row still offers the supported local controls.
+On other systems with two controller ports, the same **Multiplayer** row offers **USB Controller** and **Take Turns**.
+The list has only the rows that the game, its core and the handheld can do (`hub_rows` in `src/multiplayer_screen.c`).
 
 The broker stages the selected game in a private directory. A match uses temporary saves.
-Normal saves and resume files stay separate. Cancellation and disconnect remove the session files.
-The default single-player cores stay in place. The saved Game Boy Link Cable flow remains separate.
+It reads no save and no resume point, and it writes none.
+A solo game that was running ends before the match as Quit ends it, with its save and its resume point.
+Both stay as they are, however the match ends. Cancellation and disconnect remove the session files.
+The default single-player cores stay in place. The Link Cable plays from each player's own save, so it is not such a match.
+
+### The Link Cable
+
+The Link Cable joins two Game Boy or Game Boy Color games that already run, each on Gambatte with its own save.
+The two games can be two editions. They talk as two Game Boys do, so nothing is compared or sent first.
+
+- ZyperNet's program makes one TCP connection on port 56399 ([cable.c](../../src/zypernet/cable.c)). It gives the connection to the launcher and ends.
+- The launcher gives it to Diatom with `SETLINK`, and Diatom gives it to the core. A byte goes from core to core and through no other program.
+- The emulated cable stays in the core ([gambatte-link.patch](../../mk/patches/gambatte-link.patch)): the transfers, a pause on both sides and a transfer made again after a lost link.
+- Each side first says the version of the link, its name and its game. Both handhelds need the same ZyperOS version. If two versions differ, both screens say so. ZyperOS 1.1.2 and before have no such word, and the one that joins says that the other one did not answer.
+- It runs on the host's own hotspot and on the USB cable alone. ZyperNet refuses any address but the handhelds' own (`10.42.0.0/16`), at the start and during play.
+- It has no TLS, on purpose. The players compare no number here, so TLS would not prove who the other one is. The hotspot's password and the cable prove it.
+- The two kernels ask each other once a second. After six seconds with no answer the link is lost, also while both games are paused. The launcher then ends the connection, and the core holds the game for **Link Again**, **Keep Playing** or **Quit**.
+- A game that is quit while the link holds it runs no further. No byte that nobody sent reaches it.
+
+Run `make check-link-desk` for two launchers with two real games and two saves. It needs Gambatte built for the computer (`sh tools/gblink-core.sh`).
 
 ### Nintendo 64
 
@@ -87,6 +125,42 @@ See [Nintendo 64 controls](STREAMING.md#nintendo-64-controls).
 Nintendo DS runs one console on each device. Each player controls both screens and the stylus on their own handheld.
 The broker sends the game's local wireless frames. The game runs its own multiplayer lobby.
 The current room has two seats. This mode excludes Download Play and Nintendo online services.
+Before it joins, the page measures the core's speed with SHA-256. Below 20 MB/s it names another browser to use.
+The invitation then stays unused. Safari on iOS 27 interprets WebAssembly on a plain HTTP page and measures about 7 MB/s.
+
+An iPhone with iOS 27 therefore plays on `https://zyperos.com/play/`. This is the same page from a secure address.
+
+- On a Wi-Fi network that leads to that address, the QR code opens it. Every other phone goes on to the handheld's page.
+- The launcher calls Wi-Fi a way to the internet as soon as it is joined, and that proves nothing. It therefore asks for the page itself (`src/zypernet/launcher/page.c`), once in each session, only for a browser on Wi-Fi, and for ten seconds at most. The request has the page's address and the same User-Agent as every download: `ZyperOS`, its version and the project's address. It has nothing about the handheld, the game or the session.
+- The QR code opens the handheld's page until the answer is there, and it changes once. It stays as it is without an answer, after a redirect, with a certificate that the handheld does not trust, and after any status but 200. A phone that scanned the first code goes on.
+- On the hotspot and the USB cable, the QR code opens the handheld's page. An iPhone that is too slow there asks for the other code, and the handheld shows it.
+- The code after the `#` has the system, the way, the handheld's address and ports, the key and the SHA-256 of its certificate. A browser does not send it to a server.
+- The page connects to the handheld with WebRTC and a data channel. The browser refuses another certificate. The handheld answers only a check that the key signed, and the page then sends the key as on its own socket.
+- Anybody can make a code, so the page takes only the addresses that a handheld takes for its own: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 and 169.254.0.0/16. For any other address it opens nothing and asks for a new scan. On a network with another address, the handheld opens no data channel and shows only the code for its own page.
+- The site gets no game, key, address or radio data. Its content security policy permits only its own files.
+- After the first visit, the phone keeps the page and opens it without internet. Safari removes it after seven days of browsing without a visit to it.
+- The phone keeps the page only as a whole set. Each file must have the SHA-256 that `sw.js` names, so half of a deployment is never kept. Other response headers alone also make a newer page.
+- A newer page takes effect on the next visit. This is also true when the kept page failed. If the page cannot read a code, it gets the newer page or says that it is too old.
+- Safari uses WebRTC only on the network with the default route. The hotspot has no internet, so an iPhone keeps that route on mobile data. The next section is for this case.
+- The address with the PIN always opens the handheld's page. Both stay on the screen for as long as it waits for a guest. Five wrong PINs in all close this way.
+
+### An iPhone on the hotspot
+
+iOS asks each network that it joins for `http://captive.apple.com/hotspot-detect.html`. The word Success makes it a network with internet, and then the default route. The hotspot's DNS gives the handheld's address for every name, so the question comes to ZyperNet's server.
+
+1. The page opens on mobile data. It waits until the phone keeps it, because the phone has no internet after the next steps.
+2. If WebRTC does not connect in three seconds, the page navigates to `/play/kept/` and the first eight digits of the certificate's sum. The handheld answers `204 No Content`, so the browser stays on the page.
+3. From then on, the server answers Success to this phone. All other phones and all other checks get the same answer as before. The launcher names the hotspot to the server (`--hotspot`). On another network, the server never answers Success.
+4. The server sends `KEPT` and the phone's address to the launcher. The launcher tells hostapd to deauthenticate that phone. The phone joins again and asks again.
+5. The page tries a new connection every five seconds. After nine tries it gives the last advice: turn off mobile data.
+6. When another phone joins the game, the answer Success and the request to join again end. While a guest is in, no other phone gets them.
+
+Apple does not document this check as an interface. If iOS asks in another way, steps 4 and 5 change nothing on the phone, and the last advice stays true. A test on an iPhone must show that it joins again by itself and moves its default route. The server writes each question and its answer to the log.
+
+To test a page that is not on zyperos.com yet, put its address in the Makefile's `PLAY_URL`, on a branch with a test's version. A release, a candidate or a kit does not build with one.
+
+`src/zypernet/direct.c` has the handheld's side, and `site/play` has the page's. A build without usrsctp has no data channel. It shows only the handheld's page.
+
 The guest browser never asks for a local cartridge. The host approves the transfer before any cartridge bytes leave.
 The DS lobby says **Devices Connected**. The game starts after two seconds.
 Either handheld can press A to skip the wait. B cancels before launch.
@@ -134,6 +208,9 @@ The suggestion never starts a session or accepts a transfer.
 
 Run `make -C diatom check-multiplayer` for the event tests.
 Run `make check-resident check-db check-zypernet` for the launcher checks.
+
+Run `make check-match-desk` for two launchers and two copies of Diatom in a match with each other.
+It presses the keys of both handhelds, ends the match in four ways and compares every save and state.
 
 For a full desktop run, build the launcher with `make native`.
 Run `make -C diatom check-multiplayer` and then `python3 -B tools/zypernet/hint-desk.py`.

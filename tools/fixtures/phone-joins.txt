@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # What a phone or a computer asks as it joins a network, and what each of the
 # handheld's servers answers on port 80 of its own network (src/captive.h).
-# tools/joins.h and tools/p2d-check.py send every question to the real servers
+# tools/joins.h and tools/zypernet/web-check.py send every question to the real servers
 # and hold the answer to the bytes below. A name in brackets starts a part; a
 # head's lines go out with \r\n, and the empty line ends it. @ADDR@ is the
 # server's address, @PORT@ its page's port and @AT@ the address as it is typed:
@@ -56,13 +56,14 @@ Cache-Control: no-store
 
 <a href="/">Wi-Fi File Transfer</a>
 
-# src/p2d/main.c, Player 2
-[answer player]
+# src/zypernet/web.c, a browser guest's page
+[answer guest]
 HTTP/1.1 302 Error
 Content-Length: 0
 Content-Type: text/plain; charset=utf-8
 X-Content-Type-Options: nosniff
-Content-Security-Policy: frame-ancestors 'none'
+Content-Security-Policy: default-src 'self'; connect-src 'self' ws://@AT@; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'
+Referrer-Policy: no-referrer
 X-Frame-Options: DENY
 Location: http://@AT@/play/
 Cache-Control: no-store

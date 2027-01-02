@@ -6,6 +6,7 @@
 #include "db.h"
 #include "home.h"
 #include "i18n.h"
+#include "levels.h"
 #include "menu.h"
 #include "panel.h"
 #include "ui.h"
@@ -102,7 +103,10 @@ static in_button wait_key(app *a, abk_act act)
 			uisound_play(DS_SOUND_BACK);
 			break;
 		}
-		for (int b = 0; b < IN_COUNT && !done; b++) {
+		/* The level keys are the levels' here too, and no answer */
+		const bool level = levels_keys(&a->in, BOOST_HIDE);
+
+		for (int b = 0; b < IN_COUNT && !done && !level; b++) {
 			if (!a->in.pressed[b]) continue;
 			if (abk_can((in_button)b)) {
 				got = (in_button)b;

@@ -692,7 +692,7 @@
   const caps = section.querySelectorAll('[data-p2-cap]');
   let capsHeld = -1, capsDrawn = false;
   function drawCaps(all) {
-    const inside = page.contentWindow, art = inside && inside.P2ART, table = inside && inside.P2PAD;
+    const inside = page.contentWindow, art = inside && inside.PlayArt, table = inside && inside.PlayPad;
     if (!art || !table || !table.KEYS) return;
     let drawn = 0;
     const ratio = Math.max(1, Math.round(window.devicePixelRatio || 1)), set = night.matches ? 'dark' : 'light';
@@ -772,7 +772,7 @@
     inside.document.addEventListener('keydown', event => {
       if (event.code === 'Escape') giveBack();
       // A keyboard is there after all, on a tablet: its guide with it
-      if (guide && inside.P2PAD.keyBit?.(event)) guide.classList.add('used');
+      if (guide && inside.PlayPad.keyBit?.(event)) guide.classList.add('used');
     });
     section.dataset.p2Demo = 'ready';
     drawCaps(true);
@@ -806,7 +806,7 @@
   // until the game runs, and Shift is half of other keys.
   const inView = () => { const r = phone.getBoundingClientRect(); return Math.min(r.bottom, innerHeight) - Math.max(r.top, 0) > r.height / 2; };
   const starts = event => {
-    const pads = page.contentWindow && page.contentWindow.P2PAD;
+    const pads = page.contentWindow && page.contentWindow.PlayPad;
     return Boolean(pads && pads.keyBit) && !event.repeat && !event.shiftKey && (pads.keyBit(event) & (A | B | START)) !== 0 && inView();
   };
   for (const kind of ['keydown', 'keyup']) document.addEventListener(kind, event => {

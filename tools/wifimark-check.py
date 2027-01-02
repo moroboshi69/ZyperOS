@@ -38,8 +38,7 @@ static int status_signal(void) { return 2; }
 #endif
 hotspot_state hotspot_now(void) { return ap; }
 hotspot_state hotspot_poll(void) { return ap; }
-void hotspot_dns(bool own) { (void)own; }
-bool hotspot_start_dns(bool own) { (void)own; ap = HOTSPOT_STARTING; supplicant = WIFI_OFF; return true; }
+bool hotspot_start(void) { ap = HOTSPOT_STARTING; supplicant = WIFI_OFF; return true; }
 void hotspot_stop(void) { ap = HOTSPOT_OFF; }
 
 """ + gather + r"""
@@ -55,8 +54,8 @@ static void is(const char *what, bool moving, int want)
 
 int main(void)
 {
-	static const hotspot_user users[] = { HOT_FILES, HOT_PLAYER, HOT_WATCH };
-	static const char *const names[] = { "File Transfer", "Player 2", "Share Screen" };
+	static const hotspot_user users[] = { HOT_FILES, HOT_ZYPERNET, HOT_WATCH };
+	static const char *const names[] = { "File Transfer", "ZyperNet", "Share Screen" };
 	char what[96];
 
 	for (int i = 0; i < 3; i++) {

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Nintendo 64 P2 controls in headless Chrome against the local p2d and its shared file."""
+"""The Nintendo 64 page's controls in headless Chrome against the local ZyperNet and its shared file."""
 import argparse
 import base64
 import importlib.util
@@ -8,12 +8,15 @@ import mmap
 from pathlib import Path
 import struct
 import subprocess
+import sys
 import tempfile
 
 import scratch
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location('p2', ROOT / 'tools/play-check.py')
+sys.path.insert(0, str(ROOT / 'tools/zypernet'))
+from guests import BUTTONS_AT, DEMAND_AT, FLAGS_AT, MAGIC, STICK_AT  # the share's head
+SPEC = importlib.util.spec_from_file_location('play_check', ROOT / 'tools/play-check.py')
 p = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(p)
 
@@ -25,13 +28,15 @@ class N64(p.Rig):
         assert p.wait_for(lambda: self.share.exists() and self.share.stat().st_size >= p.SHARE_SIZE, 10)
         with self.share.open('r+b') as f:
             self.m = mmap.mmap(f.fileno(), p.SHARE_SIZE)
+            # The feed writes the magic last
+            assert p.wait_for(lambda: self.word(0) == MAGIC, 10)
             if not picture:
-                struct.pack_into('<I', self.m, 128, 1)
-        assert self.word(20) == 0xfdfb
+                struct.pack_into('<I', self.m, FLAGS_AT, 1)
+        assert self.word(BUTTONS_AT) == 0xfdfb
         self.serve('0')
 
     def controls(self):
-        return self.pad, *struct.unpack_from('<hh', self.m, 116)
+        return self.pad, *struct.unpack_from('<hh', self.m, STICK_AT)
 
 
 def shot(tab, folder, name):
@@ -61,12 +66,12 @@ def test(tab, rig, args, video):
     };"""
     assert tab.open(rig.origin+'/play/', before=trace)
     assert tab.until("document.querySelector('#game').dataset.state === 'playing'", 8), tab.js('[errors, document.body.innerText]')
-    assert tab.js('!!window.P2N64')
+    assert tab.js('!!window.PlayN64')
     assert tab.until('packets.length > 0', 3)
     assert tab.js("document.getElementById('picsw').hidden") != video
     assert tab.js("document.getElementById('n64only').hidden") == video
     if video:
-        assert tab.until('p2.frame > 0', 5)
+        assert tab.until('playStats.frame > 0', 5)
     for w,h in ((320,568),(568,320),(390,844),(844,390)):
         p.phone_size(tab,w,h)
         print('testing',w,h,video)
@@ -151,10 +156,10 @@ def test(tab, rig, args, video):
         p.display_choice(tab, 'screen')
         tab.key('x', True)
         wait(1)
-        struct.pack_into('<I', rig.m, 128, 1)
+        struct.pack_into('<I', rig.m, FLAGS_AT, 1)
         assert tab.until("!document.getElementById('n64only').hidden && document.getElementById('picsw').hidden", 5)
         assert tab.js("document.getElementById('stick').getClientRects().length > 0")
-        assert rig.guests == 1 and rig.word(100) & 4 == 0
+        assert rig.guests == 1 and rig.word(DEMAND_AT) & 4 == 0
         wait(1)
         tab.key('x', False)
         wait(0)

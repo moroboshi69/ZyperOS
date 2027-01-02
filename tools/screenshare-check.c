@@ -292,7 +292,7 @@ int main(void)
 	screenshare_stop_now(); screenshare_stop(); screenshare_settle(); tick_at(1); tick_at(5000);
 	CHECK(!screenshare_on() && !g_log[0]);
 
-	/* A cable alone, with port 80 held by Player 2 and 81 already taken.
+	/* A cable alone, with port 80 held by ZyperNet and 81 already taken.
 	 * The gadget has to finish its bind before the address can be used. */
 	fresh(); g_net[0] = 0;
 	CHECK(!shareusb_available());

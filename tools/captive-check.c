@@ -197,6 +197,23 @@ static void way(void)
 	CHECK(!strcmp(w, "Location: http://10.42.1.1:81/play/\r\nCache-Control: no-store\r\n"), "a page of its own");
 }
 
+static void hardware(void)
+{
+	static const char arp[] =
+		"IP address       HW type     Flags       HW address            Mask     Device\n"
+		"10.42.1.100      0x1         0x2         aa:aa:aa:aa:aa:aa     *        wlan0\n"
+		"10.42.1.10       0x1         0x0         00:00:00:00:00:00     *        wlan0\n"
+		"10.42.1.11       0x1         0x2         02:bb:cc:dd:ee:0f     *        usb0\n"
+		"10.42.1.11       0x1         0x2         02:bb:cc:dd:ee:ff     *        wlan0\n";
+	char mac[CAPTIVE_MAC] = "";
+
+	puts("hardware address");
+	CHECK(!captive_mac(arp, "10.42.1.10", "wlan0", mac) && !*mac, "one that did not answer has none");
+	CHECK(!captive_mac(arp, "10.42.1.1", "wlan0", mac), "a part of an address is another one");
+	CHECK(!captive_mac("", "10.42.1.11", "wlan0", mac), "no table");
+	CHECK(captive_mac(arp, "10.42.1.11", "wlan0", mac) && !strcmp(mac, "02:bb:cc:dd:ee:ff"), "the one on this interface");
+}
+
 /* Asks the socket, lets it answer, and gives the answer's length */
 static size_t ask(int fd, const struct sockaddr_in *to, const uint8_t *q, size_t n, uint8_t *r, size_t cap)
 {
@@ -247,6 +264,7 @@ int main(void)
 	password();
 	ssid();
 	way();
+	hardware();
 	sockets();
 	if (failures) { printf("captive: %d FAILED\n", failures); return 1; }
 	puts("captive: ok");

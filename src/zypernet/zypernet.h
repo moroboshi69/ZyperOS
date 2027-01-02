@@ -22,7 +22,9 @@ static inline size_t zn_rom_limit(enum zn_system system)
 enum zn_mode { ZN_DELAY = 1, ZN_ROLLBACK = 2 };
 enum zn_result {
 	ZN_OK, ZN_INVALID, ZN_IO, ZN_INCOMPATIBLE, ZN_DECLINED, ZN_BAD_ROM,
-	ZN_CORE_ERROR, ZN_DESYNC, ZN_BAD_INPUT, ZN_NO_MEMORY
+	ZN_CORE_ERROR, ZN_DESYNC, ZN_BAD_INPUT, ZN_NO_MEMORY,
+	/* Not ends: what zn_turn says while the other end's input is not here */
+	ZN_WAITING, ZN_AWAY
 };
 
 typedef struct {
@@ -75,6 +77,18 @@ enum zn_result zn_ready(zn_session *s, const zn_core *core, uint32_t rate);
 /* One new local pad sample. The session owns sequencing and any replays. */
 enum zn_result zn_step_pad(zn_session *s, zn_pad local);
 enum zn_result zn_step(zn_session *s, uint16_t local);
+/* The same frame of ZN_DELAY in three calls, none of which waits, for a host
+ * whose loop answers its own keys while the other end is late. link.readable
+ * is required. zn_offer once: this end's input is on its way. zn_turn until
+ * ZN_OK: everything that arrived is taken, and the frame can run. Else
+ * ZN_WAITING, or ZN_AWAY once the other end said it is paused and all it sent
+ * before that has run. zn_frame: it runs. */
+enum zn_result zn_offer(zn_session *s, zn_pad local);
+enum zn_result zn_turn(zn_session *s);
+enum zn_result zn_frame(zn_session *s);
+/* Whether this end is paused, said as that changes, and again as a sign of
+ * life while it sends no input. In any order with the three calls above. */
+enum zn_result zn_say(zn_session *s, bool paused);
 /* Both ends call at the same planned tick. For unilateral exit close instead. */
 enum zn_result zn_finish(zn_session *s);
 unsigned zn_corrections(const zn_session *s);

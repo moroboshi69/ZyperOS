@@ -5,7 +5,7 @@
 /* Share Games over one USB-C cable between the two handhelds (src/share.h),
  * beside a shared Wi-Fi and the receiver's own network: the cable's network
  * brought up with nothing to choose. The Link Cable asks Host or Join
- * (src/link.h, where the cable's two ends are told whole); here each end
+ * (src/zypernet/launcher/link.h, where the cable's two ends are told whole); here each end
  * finds its own job from its port, while Send To or Receive is open and for
  * as long as games that began on the cable move:
  *

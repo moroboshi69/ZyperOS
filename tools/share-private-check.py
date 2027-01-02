@@ -30,7 +30,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-TOUCH = re.compile(r"\b(?:ssid|code|pass)\b|\b(?:on_network|menu_wifi|linknet_code|link_passphrase)\s*\(")
+TOUCH = re.compile(r"\b(?:ssid|code|pass)\b|\b(?:on_network|menu_wifi|ownnet_code|link_passphrase)\s*\(")
 
 # The function: how often it touches one, and what becomes of it
 KNOWN = {

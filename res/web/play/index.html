@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8">
 <!-- A guest player of the game on the handheld, in a friend's browser: the
-     game's picture and the player's pad, served by p2d. The words are the
+     game's picture and the player's pad, served by ZyperNet. The words are the
      handheld's language: /i18n.js, loaded before play.js, which puts them
      in where data-t names one (data-t-aria an aria-label). -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -16,7 +16,7 @@
 <link rel="stylesheet" href="frame.css">
 <link rel="stylesheet" href="play.css">
 <link rel="stylesheet" href="pixel-icons.css">
-<!-- The handheld's own look, when p2d has it (the launcher writes it): its
+<!-- The handheld's own look, when ZyperNet has it (the launcher writes it): its
      theme, accent, tones and corners over play.css's, whatever the browser
      prefers. Without it (a 404), play.css alone. -->
 <link rel="stylesheet" href="theme.css">
@@ -91,7 +91,7 @@
     </div>
   </div>
   <!-- A state in which the friend can do nothing takes the whole page: the
-       game is full, the host stopped Player 2, the game ended. Zyper, the
+       game is full, the host stopped it, the game ended. Zyper, the
        state's words and one line under them, read out when they change. -->
   <section id="full" class="full" hidden>
     <div class="in" role="status">
@@ -105,9 +105,9 @@
 </main>
 
 <!-- The PIN, on the Wi-Fi network the handheld has joined, where anyone on
-     it could open this page: p2d asks for it before the game, and the code
-     on the handheld's screen carries it, so a scan never sees this. An
-     address typed by hand does: four boxes, one digit each, as File
+     it could open this page: ZyperNet asks who comes before the game. The
+     code on the handheld's screen carries a key, so a scan never sees this.
+     An address typed by hand does: four boxes, one digit each, as File
      Transfer's gate, and the PIN goes as the fourth lands (play.js). -->
 <section id="gate" class="gate" hidden>
   <div class="panel">
@@ -132,9 +132,6 @@
     <img class="zy" src="zyper.svg" alt="" width="60" height="58">
     <h1 id="dstitle" dir="auto">Nintendo DS</h1>
     <p id="dsline" role="status"></p>
-    <div class="boxes" hidden>
-      <input id="dscode" inputmode="numeric" maxlength="8" autocomplete="one-time-code" aria-label="PIN" aria-describedby="dsline">
-    </div>
     <progress id="dsprogress" max="100" hidden></progress>
   </div>
 </section>
@@ -150,6 +147,7 @@
 </section>
 
 <script src="/i18n.js"></script>
+<script src="host.js"></script>
 <script src="frame.js"></script>
 <script src="art.js"></script>
 <script src="pixel-icons.js"></script>

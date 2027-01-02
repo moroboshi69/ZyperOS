@@ -73,7 +73,7 @@ pub static G350: Panels = Panels {
 /// dts/README, rg35xxsp-boot.txt; docs/devices/rg35xxsp.md): the plus panel,
 /// the one most units have, which the card drives with nothing set, and the
 /// v2 panel, its own device tree in each slot (a/rg35xxsp-v2panel.dtb), for
-/// a unit whose screen stays black on the plus panel
+/// a unit whose screen stays black or white on the plus panel
 pub static RG35XXSP: Panels = Panels {
     boot_txt: "rg35xxsp-boot.txt",
     rows: &[
@@ -81,7 +81,7 @@ pub static RG35XXSP: Panels = Panels {
         Panel {
             id: "rg35xxsp-v2",
             name: "V2 panel",
-            what: "If the screen stays black with the plus panel, install again with this one.",
+            what: "If the screen stays black or white with the plus panel, install again with this one.",
             panel: Some("v2"),
             file: "a/rg35xxsp-v2panel.dtb",
         },

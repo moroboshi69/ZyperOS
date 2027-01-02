@@ -51,10 +51,24 @@ bool captive_host_is(const char *host, const char *addr);
 void captive_typed(char *out, size_t n, const char *addr, int port);
 
 /* The answer to that check, whichever server of the handheld's has port 80
- * (hare, Share Screen's door, Player 2's): a 302 with these head lines, to
+ * (hare, Share Screen's door, ZyperNet's): a 302 with these head lines, to
  * `page` ("/") at `typed` (captive_typed). It names no key and no PIN, and
  * is not to be kept: the same address is another page's the next time. */
 void captive_way(char *out, size_t n, const char *typed, const char *page);
+
+/* An Apple device's check, and the answer that it takes for the internet.
+ * Every network of ours answers it with the way to a page, but for one phone
+ * at a time of ZyperNet's (src/zypernet/web.c, "kept"). It is how iOS does
+ * it today and no interface of Apple's: a phone that asks otherwise only
+ * stays as it is, with mobile data as its way out. */
+#define CAPTIVE_APPLE_HOST "captive.apple.com"
+#define CAPTIVE_APPLE_PATH "/hotspot-detect.html"
+#define CAPTIVE_APPLE_YES  "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>"
+
+/* The hardware address `mac` ("aa:bb:cc:dd:ee:ff") of `ip` on `iface`, from
+ * the text of /proc/net/arp. False when the kernel has none for it. */
+#define CAPTIVE_MAC 18
+bool captive_mac(const char *arp, const char *ip, const char *iface, char mac[CAPTIVE_MAC]);
 
 /* The text of the QR code that joins a WPA network (the "WIFI:" form phones'
  * cameras read): WIFI:T:WPA;S:<ssid>;P:<password>;; with \ ; , : and "

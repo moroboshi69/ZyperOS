@@ -521,20 +521,6 @@ bool cheats_page(app *a, SDL_Texture *bg)
 	return g_quit;
 }
 
-void cheats_rows_report(app *a)
-{
-	static menu_row rows[MENU_RUN_ROWS];
-	const char *h;
-	int n;
-
-	g_app = a;
-	load_list();
-	note_now();
-	n = build(NULL, rows, MENU_RUN_ROWS, &h);
-	menu_rows_print("cheats", rows, n, g_sound, NULL);
-	cheats_free(&g_L);
-}
-
 void cheats_page_shot(app *a, SDL_Texture *bg, const cheats_shot *o)
 {
 	static menu_row rows[MENU_RUN_ROWS];

@@ -32,13 +32,19 @@ static inline void spawn_unblock(void)
 int spawn_capture(char *const argv[], char *out, size_t cap, int timeout_s);
 
 /* Start argv[0] with argv beside this process and leave it running: a
- * server the launcher owns for a while (NES Player 2's p2d). Never a shell,
+ * program the launcher owns for a while. Never a shell,
  * as above. Its stdin is /dev/null and its stdout and stderr are this
  * process's, so its lines are in the launcher's log; nothing else of this
  * process's is open in it (the display, the sockets), every signal is as a
  * fresh process has it, and on Linux it is sent SIGTERM if this process dies
  * first. Returns its pid, or -1 if it could not be started. */
 long spawn_child(char *const argv[]);
+
+/* As spawn_child, for a program that talks with the launcher in lines
+ * (ZyperNet's): its stdin and stdout are one end of a socket, and `*fd` is
+ * the other one, which never waits. Its stdin ends when this process closes
+ * that or is gone. */
+long spawn_talk(char *const argv[], int *fd);
 
 /* As spawn_child, with exactly one listening socket passed as descriptor
  * 3. The server runs until its clients leave, including across a launcher

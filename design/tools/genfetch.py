@@ -5,7 +5,7 @@ The demo's two players are Zyper and his friend Shurastey, a golden
 retriever, each in a cape of his own color, in the dogs' heaven: a meadow
 over the clouds, where they fetch the pack's toys out of bubbles. Everything
 it draws is made here, on the game's own 288 x 216 pixels, a pixel for a cell, as palette
-indices (the play page's picture is indices too, src/p2d/codec.h):
+indices (the play page's picture is indices too, src/zypernet/codec.h):
 
 - Zyper, from the launcher's own drawing of him (src/zyperbody.c, the same
   file design/tools/genzyperside.py compiles): standing, walking, running,

@@ -70,7 +70,7 @@ const device_profile device_profile_r36h = {
 	.boost_vol_cells = R36S_BOOST_VOL_CELLS,
 	.rumble = false,
 	.stick_gains = true,
-	.player2 = true,
+	.guests = true,
 	.link_wifi = true,
 	.link_cable = true,
 	/* OTG and DC, each a USB-C port of its own, printed so on its bottom

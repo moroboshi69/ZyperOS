@@ -30,11 +30,11 @@
 #include "i18n.h"
 #include "keyhints.h"
 #include "levels.h"
-#include "link.h"
+#include "zypernet/launcher/link.h"
 #include "look.h"
 #include "menukeys_screen.h"
 #include "mp4c.h"
-#include "p2.h"
+#include "zypernet/launcher/browser.h"
 #include "panel.h"
 #include "platform.h"
 #include "posename.h"
@@ -201,7 +201,7 @@ static bool hotspot_ok(void)
 	/* Changing the radio must not interrupt a transfer, a game, a TV or
 	 * a joined-network SSH session. An existing browser hotspot is shared. */
 	return hotspot_available() && !link_holds_radio() && !share_holds_radio() &&
-	       tv_now() == TV_OFF && p2_link_on() != P2_NETWORK &&
+	       tv_now() == TV_OFF && zn_browser_way() != ZN_WAY_NETWORK &&
 	       !(g_xs.on && !webway_hot(&g_xs.way) && !g_xs.cable && !g_xs.phone) &&
 	       !(sshlink_running() == SSHLINK_NET && sshlink_sessions() > 0);
 }
@@ -510,21 +510,20 @@ static void alone_look(unsigned now, unsigned unused_ms)
 
 /* The address a person types: zyperos.local, and port 80 leading to the page
  * (src/sharefront.h). Both are only borrowed. File Transfer and every other
- * page of the launcher's own server (hare_start), and Player 2's, come before
+ * page of the launcher's own server (hare_start), and ZyperNet's, come before
  * a share on port 80; and they and SSH keep the name for themselves. */
 static void address_look(unsigned now)
 {
-	const p2_state p2 = p2_state_now();
-	const bool with_p2 = p2 == P2_WAITING || p2 == P2_CONNECTED;
+	const bool with_guest = zn_page_served();
 
 	sharefront_look(&(sharefront_facts){
 		/* On the hotspot the door is also what opens the phone's sign-in
 		 * sheet: every name leads to the handheld there, and a phone that
 		 * joins asks one of them on port 80. */
 		.addr = screenshare_on() && !g_port_menu && webway_door(&g_via) ? screenshare_host() : NULL, .port = screenshare_port(),
-		.name_held = g_xs.on || with_p2 || dev_ssh_has_name(),
+		.name_held = g_xs.on || with_guest || dev_ssh_has_name(),
 		.name_off = link_holds_radio() || share_holds_radio(),
-		.door_held = g_xs.on || with_p2 || httpd_running(),
+		.door_held = g_xs.on || with_guest || httpd_running(),
 		.sheet = webway_hot(&g_via) }, now);
 	/* A browser uses the number first on Wi-Fi. The port-80 door, when
 	 * open, serves both addresses. The QR link still targets the sender. */
@@ -1023,7 +1022,7 @@ static void code_show(app *a, code_at at, const char *code, const char *address,
 		         T((screenshare_show_sensitive() || shot_is("watching-open")) ? S_MENU_OFF_TITLE : S_MENU_ON_TITLE));
 		p.sub = status;
 		p.rows[p.n++] = (menu_row){ code, address, false };
-		if (g_shot_screenshare && !shot_is("code-long")) {
+		if (g_shot_screenshare && !shot_is("code-long") && !on_cable()) {
 			/* The shot has no responder. Supply both display lines together. */
 			if (!on_hotspot()) p.rows[0].value = pose_name("192.168.1.45:81");
 			p.more = pose_name("zyperos-2.local:81");
@@ -1033,7 +1032,7 @@ static void code_show(app *a, code_at at, const char *code, const char *address,
 		else p.rows[p.n++] = (menu_row){ T(S_SCREENSHARE_NEWS_PIN_OFF), NULL, false };
 		p.note = T(smaller ? S_SCREENSHARE_NEWS_SMALLER : pin[0] ? S_SCREENSHARE_SCAN : S_SCREENSHARE_SCAN_ONLY);
 		if (on_cable() && pin[0] && !smaller) {
-			snprintf(computer, sizeof computer, T(S_PLAYER2_CABLE), address);
+			snprintf(computer, sizeof computer, T(S_MULTIPLAYER_COMPUTER), address);
 			p.note = computer;
 		}
 		if (on_hotspot()) {
@@ -1129,7 +1128,7 @@ static code_at browsers_start(watch_way way, bool show)
 			return CODE_HOT_FAILED;
 		}
 	}
-	/* Like Player 2, wait on the page for the gadget's asynchronous bind.
+	/* As Multiplayer's page does, wait here for the gadget's asynchronous bind.
 	 * There is no sender, capture or PIN while waiting. B releases the hold. */
 	if (on_cable() && !op_browser_addr(addr, sizeof addr)) return CODE_USB;
 	/* Invalidate a pending stop on every new sender attempt, even when
@@ -1599,6 +1598,12 @@ void screenshare_shot_draw(app *a)
 	if (shot_is("hotspot-address")) {
 		g_via.kind = WEBWAY_HOTSPOT;
 		code_show(a, CODE_ON, pose_name("http://10.42.1.1:81/#Zr8kQ2mXv7Lp4TnB"), pose_name("10.42.1.1:81"), pose_code("4071"), 0, false);
+		g_via.kind = WEBWAY_WIFI;
+		return;
+	}
+	if (shot_is("cable")) {
+		g_via.kind = WEBWAY_CABLE;
+		code_show(a, CODE_ON, pose_name("http://10.42.64.1:81/#Zr8kQ2mXv7Lp4TnB"), pose_name("10.42.64.1:81"), pose_code("4071"), 0, false);
 		g_via.kind = WEBWAY_WIFI;
 		return;
 	}

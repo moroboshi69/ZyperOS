@@ -77,11 +77,11 @@ extern const dev_default dev_coreopts_r36s[];
 	/* rocknix-singleadc-joypad, the Pixel 2's driver, with its sticks' \
 	 * gains in sysfs (src/stickcal.h) */ \
 	.stick_gains = true, \
-	/* NES Player 2, as the Pixel 2's: a phone on the handheld's own Wi-Fi \
+	/* A friend's browser in the game, as the Pixel 2's: a phone on the handheld's own Wi-Fi \
 	 * (the hotspot, on a USB Wi-Fi adapter that can make one), or a \
 	 * computer on the cable, the port held for it as File Transfer holds it \
 	 * (src/usbport.h). Not tried on an R36S yet */ \
-	.player2 = true, \
+	.guests = true, \
 	/* The Game Boy's Link Cable: the in-game row (link_wifi, which also \
 	 * lets a USB Wi-Fi adapter carry it, as the Pixel 2's) and one USB-C \
 	 * cable with a Pixel 2 (link_cable). Its OTG port is a host from the \

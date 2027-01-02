@@ -432,7 +432,7 @@ def bisect(tmp):
         # failed (each line one a train failed for), whole when not
         undrawn = ('FAIL tour.menu.now: drawn in no shot and not in tools/i18n-unshot.txt: add a shot to '
                    'tools/i18n-shots.py (a text of it must be drawn in each language), or list it there with the reason')
-        english = 'FAIL smartpro:en/player2-same: cheevolist.heading: 1 px past its box (x 372..705): 2P'
+        english = 'FAIL smartpro:en/multiplayer-playing-turns: cheevolist.heading: 1 px past its box (x 372..705): 2P'
         other = 'FAIL pixel2:fr/menu-strength: menu.strength: 4 px past its box (x 372..705): Force'
         note = 'note r36s:xx/menu-clock: tight: [[abc] 23, 10:08'
         for what, body, want in (('a string no shot draws', [note, undrawn], True), ('an English shot', [english], True),

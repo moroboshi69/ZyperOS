@@ -227,7 +227,7 @@ def poses(only):
                 continue
             bad = set()
             if name in ('share-code', 'share-watching', 'share-watching-open', 'share-code-long',
-                        'share-hotspot', 'share-hotspot-address'):
+                        'share-hotspot', 'share-hotspot-address', 'share-cable'):
                 check(any(int(f[2], 16) and int(f[1]) == SENSITIVE for f in frames),
                       f'{name}: the synthetic code is present and needs consent')
             if name in ('multiplayer-full', 'multiplayer-nearby', 'multiplayer-invite', 'multiplayer-pair',

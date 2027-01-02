@@ -79,10 +79,6 @@ bool sshlink_start_cable_keys(const char *addr, const char *keydir);
  * of its own. False when it is not there, down, or has none. */
 bool sshlink_if_addr(const char *ifname, char *addr, size_t n);
 
-/* dropbear's log, which sshlink_poll reads; -1 while nothing runs. A loop
- * that sleeps in poll can wake on it. */
-int sshlink_log_fd(void);
-
 /* Start SSH on every address (port 22 on Wi-Fi's and the cable's), keys
  * only: no password is made or taken. False when it could not start, and
  * when `keydir`/authorized_keys has no key, since then nobody could sign in
@@ -166,7 +162,7 @@ typedef struct {
 	                     * the cable alone, and turned on again it is a
 	                     * fresh plug's */
 	bool link;          /* the Game Boy's Link Cable holds the radio for its
-	                     * own network (src/link.h's link_holds_radio): no
+	                     * own network (src/zypernet/launcher/link.h's link_holds_radio): no
 	                     * SSH over Wi-Fi there, as if there were no radio.
 	                     * Its code is four digits, so that network is no
 	                     * place for a login */

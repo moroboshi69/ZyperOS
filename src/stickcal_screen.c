@@ -15,6 +15,7 @@
 #include "i18n.h"
 #include "keyhints.h"
 #include "keyhints_draw.h"
+#include "levels.h"
 #include "platform.h"
 #include "stickhero.h"
 #include "theme.h"
@@ -535,6 +536,7 @@ static bool measure(app *a, sc_page *p)
 	while (!want_quit && a->running) {
 		sc_event e;
 		int b;
+		bool level;       /* a level key: no press to refuse */
 
 		plat_input_poll(&a->in);
 		ui_sounds_follow();
@@ -561,7 +563,8 @@ static bool measure(app *a, sc_page *p)
 		} else {
 			e = SC_EV_NONE;
 		}
-		for (b = 0; b < IN_COUNT; b++)
+		level = levels_keys(&a->in, BOOST_HIDE);
+		for (b = 0; b < IN_COUNT && !level; b++)
 			if (a->in.pressed[b] && b != IN_POWER) {
 				uisound_play(DS_SOUND_DENY);
 				break;
@@ -622,6 +625,7 @@ static void try_it(app *a, sc_page *p)
 	g_sc.try_stick = 0;
 	while (!want_quit && a->running) {
 		int b;
+		bool level;
 
 		plat_input_poll(&a->in);
 		ui_sounds_follow();
@@ -630,6 +634,7 @@ static void try_it(app *a, sc_page *p)
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power(a, p); break; }
 		if (a->in.pressed[IN_ACCEPT]) { uisound_play(DS_SOUND_ACCEPT); break; }
 		if (menu_leaving(a)) break;
+		level = levels_keys(&a->in, BOOST_HIDE);
 		if (a->in.pressed[IN_Y]) {
 			/* The gains of before on the reader, or the calibration's
 			 * back: what a game gets either way */
@@ -640,7 +645,7 @@ static void try_it(app *a, sc_page *p)
 			sh_recount(&g_sc.hero);
 			uisound_play(DS_SOUND_MOVE);
 		} else {
-			for (b = 0; b < IN_COUNT; b++)
+			for (b = 0; b < IN_COUNT && !level; b++)
 				if (a->in.pressed[b] && b != IN_POWER) {
 					uisound_play(DS_SOUND_DENY);
 					break;

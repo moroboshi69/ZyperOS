@@ -703,7 +703,7 @@ int main(void)
 		      g_ends, g_end_whole);
 	}
 
-	/* p2d's WebSocket: after the 101 the socket is the taker's, and httpd
+	/* ZyperNet's WebSocket: after the 101 the socket is the taker's, and httpd
 	 * must not read a byte more of it, time it out, or close it */
 	printf("  a 101 hands the socket over:\n");
 	fresh(tmpf);
@@ -778,7 +778,7 @@ int main(void)
 		socklen_t al = sizeof a;
 		int p0 = 0;
 
-		/* p2d's: the handheld's address on the link Player 2 is on, not
+		/* ZyperNet's: the handheld's address on the link its guest is on, not
 		 * the Wi-Fi network the handheld may still be on */
 		CHECK(httpd_start_on("127.0.0.1", &p0, 1), "could not listen on 127.0.0.1");
 		CHECK(httpd_fd() >= 0 && getsockname(httpd_fd(), (struct sockaddr *)&a, &al) == 0,

@@ -7,6 +7,7 @@
 
 #include "i18n.h"
 #include "keyhints.h"
+#include "levels.h"
 #include "loadstate.h"
 #include "panel.h"
 #include "platform.h"
@@ -88,6 +89,7 @@ void sync_start_wait(app *a, const char *folder, const char *stem, const char *b
 		if (known && !joining) coming = syncd_fetching(folder, stem, base, bios, from, sizeof from, &pct);
 		if (!joining && !coming) break;
 		plat_input_poll(&a->in);
+		levels_keys(&a->in, BOOST_HIDE);
 		if (a->in.pressed[IN_BACK] || want_quit) {
 			uisound_play(DS_SOUND_ACCEPT);
 			plat_input_flush();
@@ -106,6 +108,7 @@ void sync_start_wait(app *a, const char *folder, const char *stem, const char *b
 		else snprintf(line, sizeof line, T(S_SYNC_LOADING_GETTING), private_name(from));
 		loadstate_draw_waiting(a, line, pct >= 0 ? (float)pct / 100.0f : -1.0f,
 		                       keyhints_legend(&hint, 1), plat_now_ms() - t0);
+		plat_draw_osd(a->r);
 		plat_present();
 		ui_frame_rest(16);
 	}

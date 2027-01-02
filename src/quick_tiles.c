@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Quick Settings' tiles that wait for nothing (src/quick.h): the song, the
  * two levels, Night Mode, Rumble, LED Lights, Record Screen, Lock Screen,
- * Power Off, Appearance, Auto Off and Player 2. Each is a second door to a value MENU already
+ * Power Off, Appearance, Auto Off and Multiplayer. Each is a second door to a value MENU already
  * has: it reads what the launcher holds and writes as the row does. */
 #include "quick.h"
 
@@ -513,54 +513,48 @@ const quick_tile quick_tile_auto_off = {
 	.has = not_over_port, .state = auto_off_state, .press = auto_off_press,
 };
 
-/* ---- Player 2 --------------------------------------------------------- */
+/* ---- Multiplayer ------------------------------------------------------ */
 
-static bool player2_has(app *a, quick_where where)
+static bool multiplayer_has(app *a, quick_where where)
 {
-	return where == QUICK_OVER_GAME && gm_player2_here(a);
+	return where == QUICK_OVER_GAME && gm_multiplayer_here(a);
 }
 
-static void player2_state(app *a, quick_where where, quick_state *out)
+static void multiplayer_state(app *a, quick_where where, quick_state *out)
 {
-	const p2_choice who = p2_row_choice();
-	const p2_state st = p2_row_state();
+	const zn_seat who = zn_row_seat();
 
 	(void)a;
 	(void)where;
-	out->phase = who == P2_CHOICE_OFF ? QUICK_OFF : QUICK_ON;
-	out->line = gm_player2_value(who, st, p2_row_link());
+	out->phase = who == ZN_SEAT_OFF ? QUICK_OFF : QUICK_ON;
+	out->line = gm_multiplayer_value(who, zn_row_state());
 }
 
-/* The longest that the row says of a friend's phone or of the cable, with
- * the state after it */
-static int player2_slides(app *a)
+/* The two choices' names are the list's own, longer than a tile's word in
+ * some languages ("Abwechselnd spielen"): the longer of them */
+static int multiplayer_slides(app *a)
 {
-	static const p2_link LINK[] = { P2_NETWORK, P2_CABLE };
-	static const p2_state STATE[] = { P2_WAITING, P2_CONNECTED };
-	int l, s, w, most = 0;
+	const int turns = quick_word_w(T(S_MULTIPLAYER_TURNS)), pad = quick_word_w(T(S_MULTIPLAYER_CONTROLLER));
 
 	(void)a;
-	for (l = 0; l < 2; l++)
-		for (s = 0; s < 2; s++)
-			if ((w = quick_word_w(gm_player2_value(P2_CHOICE_PHONE, STATE[s], LINK[l]))) > most) most = w;
-	return most;
+	return turns > pad ? turns : pad;
 }
 
 /* The row's page over the game. X on it is Quit, as from the menu's row; left
  * with B, the sheet is there again. */
-static quick_result player2_press(app *a, quick_where where)
+static quick_result multiplayer_press(app *a, quick_where where)
 {
 	void *ctx;
 	const menu_style *over = sheet_over(&ctx);
 
 	(void)where;
 	uisound_play(DS_SOUND_ACCEPT);
-	return gm_player2_page(a, over, ctx) ? QUICK_PAGE : QUICK_PANEL;
+	return gm_multiplayer_page(a, over, ctx) ? QUICK_PAGE : QUICK_PANEL;
 }
 
-const quick_tile quick_tile_player2 = {
-	.id = QUICK_PLAYER2, .kind = QUICK_KIND_ACTION, .name = S_PLAYER2_ROW, .mark = "pad",
-	.says = (const str_id[]){ S_MENU_OFF_TITLE, S_PLAYER2_SAME, S_PLAYER2_USB, S_COUNT },
-	.slides_w = player2_slides,
-	.has = player2_has, .state = player2_state, .press = player2_press,
+const quick_tile quick_tile_multiplayer = {
+	.id = QUICK_MULTIPLAYER, .kind = QUICK_KIND_ACTION, .name = S_MULTIPLAYER_ROW, .mark = "pad",
+	.says = (const str_id[]){ S_MENU_OFF_TITLE, S_MULTIPLAYER_WAITING, S_MULTIPLAYER_CONNECTED, S_COUNT },
+	.slides_w = multiplayer_slides,
+	.has = multiplayer_has, .state = multiplayer_state, .press = multiplayer_press,
 };

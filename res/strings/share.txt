@@ -419,6 +419,20 @@ vi = Hoặc qua cáp USB-C: Chia sẻ trò chơi, rồi Nhận.
 ko = 또는 USB-C 케이블로: 게임 공유 > 받기.
 ru = Или через кабель USB-C: «Обмен играми», затем «Получить».
 
+[share.cable_ssh]
+note = On Send To while it looks for a handheld and on the Receive page, both on Wi-Fi, in place of share.looking_cable while SSH over USB (devmode.usb) keeps the USB port for a computer: a cable between the two handhelds is a way too once that switch is off. The switch's name as devmode.usb has it, USB-C is a name. One line, no wider than share.looking_cable. Ends with a period.
+en = Or on a USB-C cable, once SSH over USB is off.
+zh-Hans = 关闭“通过 USB 使用 SSH”后可用 USB-C 线。
+es = O con un cable USB-C, si desactivas SSH por USB.
+pt-BR = Ou num cabo USB-C, com o SSH pelo USB desligado.
+fr = Ou par câble USB-C, si SSH en USB est désactivé.
+de = Oder per USB-C-Kabel, wenn SSH über USB aus ist.
+ja = 「USB で SSH」オフなら USB-C ケーブルでも。
+it = O con un cavo USB-C, se disattivi SSH via USB.
+vi = Hoặc qua cáp USB-C, khi đã tắt SSH qua USB.
+ko = USB로 SSH 연결을 끄면 USB-C 케이블도 가능.
+ru = Или по кабелю USB-C, если выключить SSH по USB.
+
 [share.looking_version]
 note = A line under "Looking for a handheld", once ten seconds have gone by with nobody found: the other handheld may have an older ZyperOS, which has no Share Games and never answers. 1.1.3 is the first version with Share Games; the number stays as it is. One sentence, with a period.
 en = The other handheld needs ZyperOS 1.1.3 or newer.

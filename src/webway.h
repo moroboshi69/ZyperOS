@@ -8,7 +8,7 @@
 #include "hotspotuse.h"
 
 /* How a browser reaches a page of the handheld's, for every screen that has
- * one (File Transfer, Share Screen, Player 2): the way itself held and let
+ * one (File Transfer, Share Screen, ZyperNet): the way itself held and let
  * go, the network's state, the address as it is typed, and the handheld's
  * name on it. The page's own server, port and rules stay the screen's. */
 typedef enum {
@@ -35,7 +35,7 @@ bool webway_open(webway *w, hotspot_user user, webway_kind kind);
 /* Each pass of the screen's loop: the hotspot a step on, its questions
  * answered, and for File Transfer zyperos.local on it as soon as it is up (a
  * share's name is its door's, sharefront.h, which knows who else has it, and
- * Player 2's address is a path that is not typed there). */
+ * the address of ZyperNet's guest is a path that is not typed there). */
 void webway_poll(webway *w);
 /* The end, the page's server gone already: the hotspot or the cable's link let
  * go, for whoever else has it to keep. A second call does nothing. */
@@ -46,7 +46,7 @@ static inline bool webway_hot(const webway *w) { return w->kind == WEBWAY_HOTSPO
 static inline bool webway_starting(const webway *w) { return webway_hot(w) && w->hs == HOTSPOT_STARTING; }
 /* Port 80 leads to the page that is on a port of its own (sharefront.h):
  * over the cable the address is typed with its number, and port 80 and the
- * name stay free there for File Transfer, Player 2 and SSH. */
+ * name stay free there for File Transfer, ZyperNet and SSH. */
 static inline bool webway_door(const webway *w) { return w->kind != WEBWAY_CABLE; }
 /* The phones on the hotspot, 0 off it or before hostapd has said */
 int webway_phones(const webway *w);

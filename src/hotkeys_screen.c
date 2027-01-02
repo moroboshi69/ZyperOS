@@ -17,6 +17,7 @@
 #include "hkstore.h"
 #include "home.h"
 #include "hotkeys.h"
+#include "levels.h"
 #include "menukeys_screen.h"
 #include "i18n.h"
 #include "inmodel.h"   /* the MENU Button's button by name */
@@ -805,6 +806,7 @@ static int capture_menu(app *a, hk_page *p, mk_act m)
 
 		plat_input_poll(&a->in);
 		ui_sounds_follow();
+		levels_keys(&a->in, BOOST_HIDE);
 		held = a->in.held[IN_MENU];
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power(a, p); break; }
@@ -893,6 +895,7 @@ static int capture(app *a, hk_page *p, hk_act act)
 	while (!done && !want_quit && a->running) {
 		plat_input_poll(&a->in);
 		ui_sounds_follow();
+		levels_keys(&a->in, BOOST_HIDE);
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power(a, p); break; }
 		if (a->in.pressed[IN_MENU]) break;

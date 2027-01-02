@@ -9,7 +9,7 @@
 # ---- the Now row on the handheld ------------------------------------------------
 
 [hare.waiting]
-note = The Now row when File Transfer opens
+note = The Now row when File Transfer opens, and the line under the title of Multiplayer's code page on the USB cable, where no PIN is asked
 en = Waiting for a browser
 zh-Hans = 正在等待连接
 es = Esperando un navegador

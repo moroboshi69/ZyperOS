@@ -486,7 +486,7 @@ int main(void)
 		CHECK(m == SSHLINK_OFF, "the radio gone, SSH over Wi-Fi went on: %d", (int)m);
 	}
 
-	printf("  the Link Cable's network (src/link.h: link_holds_radio):\n");
+	printf("  the Link Cable's network (src/zypernet/launcher/link.h: link_holds_radio):\n");
 	{
 		/* Its code is four digits: no SSH over Wi-Fi while the link holds
 		 * the radio, one running ended, and back after; the cable's own,

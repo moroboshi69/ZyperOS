@@ -9,7 +9,7 @@
 #include <string.h>
 
 #include "cablelink.h"
-#include "link.h"       /* link_cable_side: which end of the cable a port is */
+#include "zypernet/launcher/link.h"       /* link_cable_side: which end of the cable a port is */
 #include "platform.h"
 
 static const char *peer_word(usb_peer peer)

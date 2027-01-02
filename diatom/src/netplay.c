@@ -23,14 +23,28 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { SETUP_MS = 120000, PLAY_MS = 5000, INPUT_MS = 16 };
-static int fd = -1, timeout = SETUP_MS;
-static diatom_core *core;
-static const volatile sig_atomic_t *stopping;
-static zn_pad pads[ZN_PORTS];
-static bool leaving, replaying, warming;
-static uint32_t held;
-static unsigned ticks;
+/* How long the other handheld may take to get to the same place, and how long
+ * it may say nothing once the match runs: it sends a pad every frame, and a
+ * sign of life each BEAT_MS while it runs none. LOOK_MS is a picture's time,
+ * after which the frame loop looks at its own keys again. */
+enum { SETUP_MS = 120000, PLAY_MS = 5000, BEAT_MS = 1000, LOOK_MS = 16 };
+
+static struct {
+	zn_config cfg;
+	zn_session *session;
+	zn_rom agreed;
+	diatom_core *core;
+	bool (*leave)(void);
+	int fd, file;
+	void *bytes;
+	size_t size;
+	char game[PATH_MAX];
+	zn_pad pads[ZN_PORTS];
+	bool offered, paused, playing;
+	int64_t heard, said;
+	unsigned ticks;
+	diatom_match_end over;
+} m = { .fd = -1, .file = -1, .bytes = MAP_FAILED };
 
 static int64_t now_ms(void)
 {
@@ -39,27 +53,30 @@ static int64_t now_ms(void)
 	return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
-/* Input remains live even when a peer stopped sending. Only the exit
- * decision uses extra polls. A frame's controller words never change. */
-static bool stop_now(void)
+static bool over(diatom_match_end why)
 {
-	uint32_t home = DIATOM_BIT(DIATOM_BTN_MENU) | DIATOM_BIT(DIATOM_BTN_START);
-	uint32_t down = diatom_env_input_state();
-	held &= down;
-	if (*stopping || diatom_port_should_quit() ||
-	    diatom_net_home((down & ~held & home) == home))
-		leaving = true;
-	return leaving;
+	if (!m.over) m.over = why;
+	return false;
 }
 
+/* What a failure of the session means to the player. The peer's words are
+ * wrong only when its game is another one. */
+static bool failed(enum zn_result r)
+{
+	if (!m.over) fprintf(stderr, "diatom: ZyperNet %s at tick %u\n", zn_message(r), m.ticks);
+	return over(r == ZN_IO ? MATCH_LOST : MATCH_DIFFERS);
+}
+
+/* Everything is waited for here while the match is set up, and `leave` is
+ * asked meanwhile. In a match only a whole message that is here is read, and
+ * one is sent into a socket that holds a few of them at most, so nothing
+ * waits. */
 static bool transfer(const uint8_t *src, uint8_t *dst, size_t n)
 {
-	int64_t end = now_ms() + timeout;
-	while (n && !*stopping) {
-		int64_t left = end - now_ms();
-		if (left <= 0) return false;
-		ssize_t got = src ? send(fd, src, n, MSG_NOSIGNAL | MSG_DONTWAIT)
-		                  : recv(fd, dst, n, MSG_DONTWAIT);
+	int64_t end = now_ms() + (m.playing ? PLAY_MS : SETUP_MS);
+	while (n) {
+		ssize_t got = src ? send(m.fd, src, n, MSG_NOSIGNAL | MSG_DONTWAIT)
+		                  : recv(m.fd, dst, n, MSG_DONTWAIT);
 		if (got > 0) {
 			n -= (size_t)got;
 			if (src) src += got;
@@ -69,52 +86,65 @@ static bool transfer(const uint8_t *src, uint8_t *dst, size_t n)
 		if (!got) return false;
 		if (errno == EINTR) continue;
 		if (errno != EAGAIN && errno != EWOULDBLOCK) return false;
-		struct pollfd p = { fd, src ? POLLOUT : POLLIN, 0 };
-		int ready = poll(&p, 1, (int)(left > INPUT_MS ? INPUT_MS : left));
-		if (ready < 0 && errno != EINTR) return false;
-		if (!ready) {
-			diatom_env_input_poll();
-			if (stop_now()) return false;
-		}
+		if (now_ms() >= end || (m.leave && m.leave() && !over(MATCH_LEFT))) return false;
+		struct pollfd p = { m.fd, src ? POLLOUT : POLLIN, 0 };
+		if (poll(&p, 1, LOOK_MS) < 0 && errno != EINTR) return false;
 	}
-	return !n;
+	return true;
 }
 
-static bool send_bytes(const void *p, size_t n) { return transfer(p, NULL, n); }
-static bool recv_bytes(void *p, size_t n) { return transfer(NULL, p, n); }
+static bool send_bytes(const void *p, size_t n)
+{
+	if (!transfer(p, NULL, n)) return false;
+	m.said = now_ms();
+	return true;
+}
+
+static bool recv_bytes(void *p, size_t n)
+{
+	if (!transfer(NULL, p, n)) return false;
+	m.heard = now_ms();
+	return true;
+}
 
 static bool readable(size_t n)
 {
 	int bytes;
-	return !ioctl(fd, FIONREAD, &bytes) && bytes >= 0 && (size_t)bytes >= n;
+	return !ioctl(m.fd, FIONREAD, &bytes) && bytes >= 0 && (size_t)bytes >= n;
+}
+
+/* The launcher's broker and no other: its socket, in a folder that only this
+ * user can enter */
+static bool broker_address(const char *path, struct sockaddr_un *addr)
+{
+	struct stat st;
+	*addr = (struct sockaddr_un){ .sun_family = AF_UNIX };
+	if (!path || *path != '/' || strlen(path) >= sizeof addr->sun_path) return false;
+	strcpy(addr->sun_path, path);
+	char *slash = strrchr(addr->sun_path, '/');
+	*slash = 0;
+	if (lstat(addr->sun_path, &st) || !S_ISDIR(st.st_mode) ||
+	    st.st_uid != geteuid() || (st.st_mode & 077)) return false;
+	*slash = '/';
+	return !lstat(path, &st) && S_ISSOCK(st.st_mode) &&
+	       st.st_uid == geteuid() && !(st.st_mode & 077);
 }
 
 static bool connect_broker(const char *path)
 {
-	struct sockaddr_un address = { .sun_family = AF_UNIX };
-	if (!*path || strlen(path) >= sizeof address.sun_path) return false;
-	strcpy(address.sun_path, path);
-	fd = socket(AF_UNIX, SOCK_STREAM, 0);
-	return fd >= 0 && !fcntl(fd, F_SETFD, FD_CLOEXEC) &&
-	       !connect(fd, (struct sockaddr *)&address, sizeof address);
+	struct sockaddr_un addr;
+	if (!broker_address(path, &addr)) return false;
+	m.fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	return m.fd >= 0 && !fcntl(m.fd, F_SETFD, FD_CLOEXEC) &&
+	       !connect(m.fd, (struct sockaddr *)&addr, sizeof addr);
 }
 
 /* The DS transport preserves individual packets. This is a separate
  * client of the broker and does not enter the frame lockstep protocol. */
 bool diatom_radio_attach(diatom_core *c, const char *path, unsigned seat)
 {
-	struct sockaddr_un addr = { .sun_family = AF_UNIX };
-	struct stat st;
-	if (!c || !c->zn_radio || !c->zn_radio_alive || seat > 1 || !path || *path != '/' ||
-	    strlen(path) >= sizeof addr.sun_path) return false;
-	strcpy(addr.sun_path, path);
-	char *slash = strrchr(addr.sun_path, '/');
-	*slash = 0;
-	if (lstat(addr.sun_path, &st) || !S_ISDIR(st.st_mode) ||
-	    st.st_uid != geteuid() || (st.st_mode & 077)) return false;
-	*slash = '/';
-	if (lstat(path, &st) || !S_ISSOCK(st.st_mode) ||
-	    st.st_uid != geteuid() || (st.st_mode & 077)) return false;
+	struct sockaddr_un addr;
+	if (!c || !c->zn_radio || !c->zn_radio_alive || seat > 1 || !broker_address(path, &addr)) return false;
 	int radio = socket(AF_UNIX, SOCK_SEQPACKET, 0);
 	if (radio < 0) return false;
 	if (fcntl(radio, F_SETFD, FD_CLOEXEC) || fcntl(radio, F_SETFL, O_NONBLOCK) ||
@@ -126,12 +156,12 @@ bool diatom_radio_attach(diatom_core *c, const char *path, unsigned seat)
 }
 
 /* The core sees only the pad samples chosen by the frame synchronizer. This
- * includes repeated polls, individual bits, and corrected frames. */
+ * includes repeated polls and individual bits. */
 static void no_poll(void) { }
 static int16_t input(unsigned port, unsigned device, unsigned index, unsigned id)
 {
 	if (port >= ZN_PORTS) return 0;
-	const zn_pad *p = &pads[port];
+	const zn_pad *p = &m.pads[port];
 	if (device == RETRO_DEVICE_ANALOG && index <= RETRO_DEVICE_INDEX_ANALOG_RIGHT) {
 		if (id == RETRO_DEVICE_ID_ANALOG_X) return index ? p->rx : p->x;
 		if (id == RETRO_DEVICE_ID_ANALOG_Y) return index ? p->ry : p->y;
@@ -142,96 +172,29 @@ static int16_t input(unsigned port, unsigned device, unsigned index, unsigned id
 	return id < 16 && (p->buttons & (1u << id));
 }
 
-static void video(const void *data, unsigned w, unsigned h, size_t pitch)
-{
-	if (!replaying) diatom_on_video(data, w, h, pitch);
-}
-
-static size_t audio(const int16_t *data, size_t n)
-{
-	if (!replaying && !warming) diatom_on_audio_batch_store(data, n);
-	return n;
-}
-
-static void sample(int16_t l, int16_t r) { audio((int16_t[]){ l, r }, 1); }
-
 static bool run(const zn_pad inputs[ZN_PORTS], bool replay)
 {
-	memcpy(pads, inputs, sizeof pads);
-	replaying = replay;
-	core->run();
-	if (!replay) ticks++;
-	if (diatom_env_core_quit()) leaving = true;
-	return !leaving;
+	(void)replay; /* ZN_DELAY has none */
+	memcpy(m.pads, inputs, sizeof m.pads);
+	m.core->run();
+	m.ticks++;
+	return true;
 }
 
-/* Match the lab's RAM check. Serialized states may contain addresses.
- * They stay inside this process, and only rollback needs them. */
+/* Match the lab's RAM check. Serialized states may contain addresses. */
 static bool digest(uint8_t out[32])
 {
 	uint8_t hash[64] = {0};
 	for (int i = 0; i < 2; i++) {
 		unsigned id = i ? RETRO_MEMORY_SAVE_RAM : RETRO_MEMORY_SYSTEM_RAM;
-		size_t n = core->get_memory_size(id);
+		size_t n = m.core->get_memory_size(id);
 		if (i && !n) continue;
-		const void *p = core->get_memory_data(id);
+		const void *p = m.core->get_memory_data(id);
 		if (!n || !p) return false;
 		cableid_sha256(p, n, hash + 32 * i);
 	}
 	cableid_sha256(hash, sizeof hash, out);
 	return true;
-}
-
-static int play(const zn_config *cfg, zn_session *session, long limit)
-{
-	struct retro_system_av_info av = {0};
-	for (unsigned i = 0; i < ZN_PORTS; i++) core->set_controller_port_device(i, RETRO_DEVICE_JOYPAD);
-	if (cfg->system == ZN_N64)
-		for (unsigned i = ZN_PORTS; i < 4; i++) core->set_controller_port_device(i, RETRO_DEVICE_NONE);
-	core->get_system_av_info(&av);
-	if (!(av.timing.fps >= 1 && av.timing.fps <= 1000 &&
-	      av.timing.sample_rate >= 0 && av.timing.sample_rate <= 384000) ||
-	    !av.geometry.base_width || !av.geometry.base_height || diatom_hw_active()) return 4;
-	diatom_net_display(core, &av);
-	zn_core ops = { run, digest, cfg->mode == ZN_ROLLBACK ? core->serialize_size() : 0,
-	                core->serialize, core->unserialize };
-	enum zn_result r = zn_ready(session, &ops, (uint32_t)llround(av.timing.fps * 1000000));
-	timeout = PLAY_MS;
-	double period = 1000000.0 / av.timing.fps, next = 0;
-	uint16_t allowed = zn_buttons(cfg->system);
-	while (r == ZN_OK && !stop_now()) {
-		if (limit && ticks >= (unsigned long)limit + WARMUP_FRAMES) {
-			r = zn_finish(session);
-			break;
-		}
-		warming = ticks < WARMUP_FRAMES;
-		if (!warming) {
-			double now = (double)diatom_port_now_us();
-			if (next > now) diatom_port_sleep_us(next - now);
-			else if (now - next > period) next = now;
-			next += period;
-		}
-		diatom_env_frame_begin();
-		diatom_env_suppress(held);
-		zn_pad local = {0};
-		local.buttons = cfg->system == ZN_N64
-			? diatom_env_local_controls(&local.x, &local.y, &local.rx, &local.ry)
-			: diatom_env_local_pad();
-		local.buttons &= allowed;
-		if (stop_now()) break;
-		if (diatom_env_input_state() & DIATOM_BIT(DIATOM_BTN_MENU))
-			local.buttons &= ~(1u << RETRO_DEVICE_ID_JOYPAD_START);
-		r = zn_step_pad(session, warming ? (zn_pad){0} : local);
-		if (r == ZN_OK) diatom_net_present();
-	}
-	diatom_port_audio_discard();
-	if (leaving || *stopping) return 0;
-	if (r != ZN_OK) {
-		fprintf(stderr, "diatom: ZyperNet %s at tick %u\n", zn_message(r), ticks);
-		return r == ZN_IO ? 5 : r == ZN_CORE_ERROR ? 4 : 6;
-	}
-	printf("diatom: ZyperNet ticks=%u corrections=%u\n", ticks, zn_corrections(session));
-	return 0;
 }
 
 /* Keep one read-only mapping of the agreed cartridge until unload. For
@@ -245,92 +208,194 @@ static void *map_file(int file, size_t max, size_t *n)
 	return mmap(NULL, *n, PROT_READ, MAP_PRIVATE, file, 0);
 }
 
-int diatom_netplay(char **args, const char *library, const char *path, long limit,
-                   diatom_policy *policy, diatom_port_caps *caps, const volatile sig_atomic_t *stop)
+static enum zn_system system_of(const char *name)
 {
-	zn_config cfg = {0};
-	struct retro_system_info info = {0};
-	struct retro_game_info game = {0};
-	zn_session *session = NULL;
+	static const struct { const char *name; enum zn_system system; } all[] = {
+		{ "nes", ZN_NES }, { "snes", ZN_SNES }, { "gba", ZN_GBA },
+		{ "gb", ZN_GB }, { "gbc", ZN_GBC }, { "n64", ZN_N64 },
+	};
+	for (size_t i = 0; i < sizeof all / sizeof *all; i++)
+		if (name && !strcmp(name, all[i].name)) return all[i].system;
+	return 0;
+}
+
+bool diatom_match_system(const char *system) { return system_of(system) != 0; }
+
+static bool digest_file(const char *path, uint8_t out[32])
+{
+	size_t n = 0;
+	int file = open(path, O_RDONLY | O_CLOEXEC);
+	void *image = map_file(file, 64 * 1024 * 1024, &n);
+	if (file >= 0) close(file);
+	if (image == MAP_FAILED) return false;
+	cableid_sha256(image, n, out);
+	munmap(image, n);
+	return true;
+}
+
+bool diatom_match_open(const char *system, unsigned seat, const char *socket, const char *library,
+                       const char *game, bool (*leave)(void))
+{
+	char profile[128];
 	const zn_link link = { send_bytes, recv_bytes, readable, NULL };
-	zn_rom agreed;
-	char dir[] = "/tmp/diatom-net-XXXXXX", resolved[PATH_MAX], content[PATH_MAX], profile[128];
-	size_t n = 0, size = 0;
-	int rc = 4;
-	stopping = stop;
-	if (strcmp(args[0], "host") && strcmp(args[0], "join")) return 4;
-	cfg.host = !strcmp(args[0], "host");
-	cfg.system = !strcmp(args[1], "nes") ? ZN_NES : !strcmp(args[1], "snes") ? ZN_SNES :
-	             !strcmp(args[1], "gba") ? ZN_GBA : !strcmp(args[1], "gb") ? ZN_GB :
-	             !strcmp(args[1], "gbc") ? ZN_GBC : !strcmp(args[1], "n64") ? ZN_N64 : 0;
-	bool n64 = cfg.system == ZN_N64;
-	bool linked = cfg.system == ZN_GBA || cfg.system == ZN_GB || cfg.system == ZN_GBC;
-	cfg.mode = !strcmp(args[2], "delay") ? ZN_DELAY : !strcmp(args[2], "rollback") ? ZN_ROLLBACK : 0;
-	if (!cfg.system || !cfg.mode || ((linked || n64) && cfg.mode != ZN_DELAY) ||
-	    !library || !path || !realpath(library, resolved) || !realpath(path, content)) return 4;
-	int binary = open(resolved, O_RDONLY | O_CLOEXEC);
-	void *image = map_file(binary, 64 * 1024 * 1024, &size);
-	if (binary >= 0) close(binary);
-	if (image == MAP_FAILED) return 4;
-	cableid_sha256(image, size, cfg.core);
-	munmap(image, size);
-	snprintf(profile, sizeof profile, "diatom-zn-1 %s joypad joypad cold %d %ld",
-	         n64 ? "angrylion-cxd4-1" : "defaults", WARMUP_FRAMES, limit);
-	cableid_sha256(profile, strlen(profile), cfg.settings);
-	int file = open(content, O_RDONLY | O_CLOEXEC);
-	void *bytes = map_file(file, zn_rom_limit(cfg.system), &n);
-	if (bytes == MAP_FAILED || (n64 && !zn_n64_valid(bytes, n))) goto out;
-	diatom_env_input_poll();
-	held = diatom_env_input_state();
-	if (!connect_broker(args[3])) { rc = 5; goto out; }
-	enum zn_result r = zn_open(&session, &link, &cfg, (zn_rom){ bytes, n }, &agreed);
-	if (r != ZN_OK) {
-		fprintf(stderr, "diatom: ZyperNet %s during setup\n", zn_message(r));
-		rc = r == ZN_IO ? 5 : 6;
-		goto out;
-	}
-	if (!mkdtemp(dir)) goto out;
-	policy->save_dir = policy->system_dir = dir;
-	if (chdir(dir) || !(core = diatom_core_resident(resolved))) goto clean;
-	core->get_system_info(&info);
+
+	diatom_match_close();
+	m.leave = leave;
+	m.cfg = (zn_config){ .host = !seat, .system = system_of(system), .mode = ZN_DELAY };
+	const bool n64 = m.cfg.system == ZN_N64;
+	if (!m.cfg.system || seat >= ZN_PORTS || !realpath(game, m.game) || !digest_file(library, m.cfg.core))
+		return over(MATCH_REFUSED);
+	/* What both must agree on beside the core: how the game starts, its
+	 * options, and that each end says when it is paused */
+	snprintf(profile, sizeof profile, "diatom-zn-2 %s joypad joypad cold %d",
+	         n64 ? "angrylion-cxd4-1" : "defaults", WARMUP_FRAMES);
+	cableid_sha256(profile, strlen(profile), m.cfg.settings);
+	m.file = open(m.game, O_RDONLY | O_CLOEXEC);
+	m.bytes = map_file(m.file, zn_rom_limit(m.cfg.system), &m.size);
+	if (m.bytes == MAP_FAILED || (n64 && !zn_n64_valid(m.bytes, m.size))) return over(MATCH_REFUSED);
+	if (!connect_broker(socket)) return over(MATCH_LOST);
+	enum zn_result r = zn_open(&m.session, &link, &m.cfg, (zn_rom){ m.bytes, m.size }, &m.agreed);
+	return r == ZN_OK || failed(r);
+}
+
+bool diatom_match_start(diatom_core *core)
+{
+	struct retro_system_info info = {0};
+	struct retro_game_info game = { .path = m.game };
+	const bool n64 = m.cfg.system == ZN_N64;
 	const char *expected = n64 ? "ParaLLEl N64" :
-	                       cfg.system == ZN_NES ? "FCEUmm" : cfg.system == ZN_SNES ? "Snes9x 2010" : "mGBA ZyperNet";
-	if (!info.library_name || strcmp(info.library_name, expected)) goto clean;
-	diatom_env_bind(core, policy, caps);
+	                       m.cfg.system == ZN_NES ? "FCEUmm" : m.cfg.system == ZN_SNES ? "Snes9x 2010" : "mGBA ZyperNet";
+
+	core->get_system_info(&info);
+	if (!info.library_name || strcmp(info.library_name, expected)) return over(MATCH_REFUSED);
+#define OPTION(key, value) if (!diatom_options_set(key, value)) return over(MATCH_REFUSED);
 	if (n64) {
-		if (!diatom_input_set_map(ZN_N64_MAP)) goto clean;
-		diatom_input_set_stick(true);
-#define OPTION(key, value) if (!diatom_options_set(key, value)) goto clean;
 		ZN_N64_OPTIONS(OPTION)
-#undef OPTION
 	}
-	core->set_video_refresh(video);
-	core->set_audio_sample_batch(audio);
-	core->set_audio_sample(sample);
+#undef OPTION
+	m.core = core;
 	core->set_input_poll(no_poll);
 	core->set_input_state(input);
-	game.path = content;
 	if (info.need_fullpath) {
 #ifdef __linux__
-		snprintf(content, sizeof content, "/proc/self/fd/%d", file);
+		snprintf(m.game, sizeof m.game, "/proc/self/fd/%d", m.file);
 #endif
 	} else {
-		game.data = agreed.data;
-		game.size = agreed.size;
+		game.data = m.agreed.data;
+		game.size = m.agreed.size;
 	}
-	if (linked) game.meta = cfg.host ? "zypernet:1" : "zypernet:2";
-	if (!diatom_core_start_verified(core, &game)) goto clean;
-	rc = play(&cfg, session, limit);
-	diatom_core_stop(core);
-clean:
-	if (chdir("/") || rmdir(dir)) {
-		perror("diatom: ZyperNet private directory");
-		if (!rc) rc = 4;
+	if (!strcmp(expected, "mGBA ZyperNet")) game.meta = m.cfg.host ? "zypernet:1" : "zypernet:2";
+	/* No GPU: two of them do not draw the same, and a game can read its
+	 * picture back */
+	if (!diatom_core_start_verified(core, &game) || diatom_hw_active()) return over(MATCH_REFUSED);
+	for (unsigned i = 0; i < 4; i++)
+		if (i < ZN_PORTS || n64)
+			core->set_controller_port_device(i, i < ZN_PORTS ? RETRO_DEVICE_JOYPAD : RETRO_DEVICE_NONE);
+	return true;
+}
+
+bool diatom_match_ready(double fps)
+{
+	const zn_core ops = { .run = run, .digest = digest };
+	if (!(fps >= 1 && fps <= 1000)) return over(MATCH_REFUSED);
+	enum zn_result r = zn_ready(m.session, &ops, (uint32_t)llround(fps * 1000000));
+	if (r != ZN_OK) return failed(r);
+	m.playing = true;
+	m.heard = m.said = now_ms();
+	return true;
+}
+
+bool diatom_match_offered(void) { return m.offered; }
+
+void diatom_match_offer(void)
+{
+	zn_pad local = {0};
+	local.buttons = m.cfg.system == ZN_N64
+		? diatom_env_local_controls(&local.x, &local.y, &local.rx, &local.ry)
+		: diatom_env_local_pad();
+	local.buttons &= zn_buttons(m.cfg.system);
+	/* MENU and START are the way home, and no START of the game's */
+	if (diatom_env_input_state() & DIATOM_BIT(DIATOM_BTN_MENU))
+		local.buttons &= ~(1u << RETRO_DEVICE_ID_JOYPAD_START);
+	enum zn_result r = zn_offer(m.session, local);
+	m.offered = r == ZN_OK;
+	if (r != ZN_OK) failed(r);
+}
+
+/* Whether more can come: the broker closes its end once the other handheld
+ * is gone, and one that lives is never silent for long. After turn(), which
+ * has read what there is */
+static bool there(void)
+{
+	char c;
+	struct pollfd p = { m.fd, POLLIN, 0 };
+	if (poll(&p, 1, 0) > 0 && ((p.revents & (POLLHUP | POLLERR | POLLNVAL)) ||
+	                           recv(m.fd, &c, 1, MSG_PEEK | MSG_DONTWAIT) == 0)) return failed(ZN_IO);
+	return now_ms() - m.heard < PLAY_MS || failed(ZN_IO);
+}
+
+/* Each end says where it stands again and again while it sends no pad, so
+ * that a silence is always the link's */
+static bool beat(void)
+{
+	if (now_ms() - m.said < BEAT_MS) return true;
+	enum zn_result r = zn_say(m.session, m.paused);
+	return r == ZN_OK || failed(r);
+}
+
+static diatom_match_turn turn(void)
+{
+	enum zn_result r = zn_turn(m.session);
+	if (r == ZN_OK) return MATCH_RUN;
+	if (r == ZN_WAITING) return MATCH_WAIT;
+	if (r == ZN_AWAY) return MATCH_AWAY;
+	failed(r);
+	return MATCH_OVER;
+}
+
+diatom_match_turn diatom_match_look(bool wait)
+{
+	diatom_match_turn t = m.over ? MATCH_OVER : turn();
+	if (t == MATCH_RUN || t == MATCH_OVER || !wait) return t;
+	struct pollfd p = { m.fd, POLLIN, 0 };
+	if (poll(&p, 1, LOOK_MS) < 0 && errno != EINTR) {
+		failed(ZN_IO);
+		return MATCH_OVER;
 	}
-out:
-	zn_close(session);
-	if (fd >= 0) close(fd);
-	if (bytes != MAP_FAILED) munmap(bytes, n);
-	if (file >= 0) close(file);
-	return leaving || *stopping ? 0 : rc;
+	return turn();
+}
+
+void diatom_match_run(void)
+{
+	enum zn_result r = zn_frame(m.session);
+	m.offered = false;
+	if (r != ZN_OK) failed(r);
+}
+
+void diatom_match_pause(bool paused)
+{
+	m.paused = paused;
+	if (m.over || !m.playing) return;
+	enum zn_result r = zn_say(m.session, paused);
+	if (r != ZN_OK) failed(r);
+}
+
+bool diatom_match_alive(void)
+{
+	return diatom_match_look(false) != MATCH_OVER && beat() && there();
+}
+
+bool diatom_match_away(void) { return !m.over && turn() == MATCH_AWAY; }
+int diatom_match_fd(void) { return m.fd; }
+diatom_match_end diatom_match_over(void) { return m.over; }
+
+void diatom_match_close(void)
+{
+	zn_close(m.session);
+	if (m.fd >= 0) close(m.fd);
+	if (m.bytes != MAP_FAILED) munmap(m.bytes, m.size);
+	if (m.file >= 0) close(m.file);
+	memset(&m, 0, sizeof m);
+	m.fd = m.file = -1;
+	m.bytes = MAP_FAILED;
 }

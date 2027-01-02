@@ -105,6 +105,23 @@ void captive_way(char *out, size_t n, const char *typed, const char *page)
 	snprintf(out, n, "Location: http://%s%s\r\nCache-Control: no-store\r\n", typed, page);
 }
 
+bool captive_mac(const char *arp, const char *ip, const char *iface, char mac[CAPTIVE_MAC])
+{
+	/* A line: the address, its type, its flags, the hardware address, the
+	 * mask, the interface. The kernel keeps a line of zeros for an address
+	 * that did not answer. */
+	for (const char *p = arp; p; p = strchr(p, '\n') ? strchr(p, '\n') + 1 : NULL) {
+		char at[16], hw[CAPTIVE_MAC], dev[16];
+
+		if (sscanf(p, "%15s %*s %*s %17s %*s %15s", at, hw, dev) == 3 && !strcmp(at, ip) &&
+		    !strcmp(dev, iface) && strlen(hw) == CAPTIVE_MAC - 1 && strcmp(hw, "00:00:00:00:00:00")) {
+			memcpy(mac, hw, CAPTIVE_MAC);
+			return true;
+		}
+	}
+	return false;
+}
+
 /* One field of the WIFI: form, its specials escaped. */
 static bool put_field(char *out, size_t n, size_t *at, const char *s)
 {

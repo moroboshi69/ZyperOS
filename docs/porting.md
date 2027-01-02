@@ -288,7 +288,7 @@ architecture, the platform layer and Diatom port it runs, the card's
 partition table and numbers, and the helpers its payload carries. Start with
 `DEV_HELPER_UPDATE` and add the rest when each is tried on one: the
 R36S's first card carried Home and System Update only. `build.h` says what
-each helper is: ports (portkeys, PortMaster), Home, Player 2, a Bluetooth
+each helper is: ports (portkeys, PortMaster), Home, ZyperNet, a Bluetooth
 headset's buttons and sound, your PICO-8's shader and border, the Smart
 Pro's two serial halves as one gamepad (`tools/sppad.c`), and Share Screen's
 sender (`zystream`). The sender comes last, once the system's
@@ -560,7 +560,7 @@ never guesses, each with where it came from.
 - **Input:** `.input = <ID>_INPUT`, and `sdl_pad` for PICO-8 where known.
 - **What it has:** Bluetooth, Wi-Fi (none, adapter, built in), GPU shaders
   and GPU cores, one speaker or two, an FN switch, rumble, Screen Colors,
-  Player 2 and the Link Cable. A feature is on when it was tried on one, not
+  a browser guest and the Link Cable. A feature is on when it was tried on one, not
   before; and a feature that is off with no hardware reason is work to
   finish, so its comment says what it waits for.
 - **Power:** `thermal_zones` by the device tree's names, `batt_empty_mv`,
@@ -1156,14 +1156,14 @@ Each feature a handheld can have, what a port adds for it and what it checks, fr
 For every handheld, whatever it has: its column comes by itself once it is in `config/handhelds`; run `make feature-matrix` and commit `docs/feature-matrix.md`, and `make check-handhelds` with `make check-feature-matrix`. A new feature adds its row to `ROWS` in `tools/feature-matrix.py`, with the profile field, build helper or package it reads, and a line in `config/feature-gaps` for each handheld without it; until it does, `make check-feature-matrix` fails.
 
 - **Wi-Fi.** Add the profile's `wifi`; in its image, `wpa_supplicant` with nl80211 and the chip's driver and firmware (or, for adapters, the Pixel 2's `linux-firmware` options, `aic8800` and `usb_modeswitch_data`). Check: `make check-devices`, `make check-modeswitch` (adapters). Say it in [the guide](guide.md#wi-fi-file-transfer-with-no-network).
-- **Hotspot (Wi-Fi File Transfer with no network).** Add `hostapd` with nl80211 in its image (`board/zyperos/zyperos.config` has it for the Rockchip images; an A133 image's defconfig names it). Check: `make check-captive`, `make check-p2page`. Say it in [the guide](guide.md#wi-fi-file-transfer-with-no-network).
+- **Hotspot (Wi-Fi File Transfer with no network).** Add `hostapd` with nl80211 in its image (`board/zyperos/zyperos.config` has it for the Rockchip images; an A133 image's defconfig names it). Check: `make check-captive`, `make check-zypernet-seats`. Say it in [the guide](guide.md#wi-fi-file-transfer-with-no-network).
 - **Bluetooth.** Add the profile's `bluetooth`; `bluez5_utils` and `bluez-alsa` in its image; `DEV_HELPER_BTPLAYER` and `DEV_HELPER_BTALSA` in its build. Check: `make check-devices`, `make check-pcmmix`. Say it in [the guide](guide.md#bluetooth).
 - **Bluetooth from a USB adapter.** Add the profile's `usb_bluetooth`; `bluez5_utils` and `bluez-alsa` in its image, and `btusb` in its kernel. Check: `make check-devices`, `make check-bt`. Say it in [the guide](guide.md#bluetooth).
-- **NES Player 2.** Add the profile's `player2` once it is tried; `DEV_HELPER_P2D` in its build. Check: `make check-p2`, `make check-p2d`, `make check-p2page`. Say it in [the guide](guide.md#player-2).
-- **Super Nintendo Player 2.** Add nothing beside NES Player 2: both of its cores are in `src/p2.c`'s list; a game played with a phone on it. Check: `make check-p2`, `make check-p2d`, `make check-play`. Say it in [the guide](guide.md#player-2).
-- **Nintendo 64 Player 2 video.** Add GPU frames and Player 2 for the handheld. Check: `make check-zypernet`, `make check-play` and `make -C diatom check-gpu-stream`. Say it in [the guide](guide.md#nintendo-64-multiplayer).
-- **Link Cable over Wi-Fi.** Add the profile's `link_wifi` once it is tried. Check: `make check-link`, `make check-link-cut`. Say it in [the guide](guide.md#link-cable).
-- **Link Cable over one USB-C cable.** Add the profile's `link_cable`; `usbrole` in its image, and its board's `etc/default/usbrole`. Check: `make check-link`, `make check-usbrole`, `make check-link-cut`. Say it in [the guide](guide.md#link-cable).
+- **NES in a friend's browser.** Add the profile's `guests` once it is tried. Check: `make check-zypernet-seats`, `make check-zypernet-stream`. Say it in [the guide](guide.md#player-2).
+- **Super Nintendo in a friend's browser.** Add nothing beside the Nintendo's: both of its cores are in `src/zypernet/launcher/seats.c`'s list; a game played with a phone on it. Check: `make check-zypernet-seats`, `make check-zypernet-stream`, `make check-play`. Say it in [the guide](guide.md#player-2).
+- **Nintendo 64 video in a friend's browser.** Add GPU frames and the profile's `guests` for the handheld. Check: `make check-zypernet`, `make check-play` and `make -C diatom check-gpu-stream`. Say it in [the guide](guide.md#nintendo-64-multiplayer).
+- **Link Cable over Wi-Fi.** Add the profile's `link_wifi` once it is tried. Check: `make check-link`. Say it in [the guide](guide.md#link-cable).
+- **Link Cable over one USB-C cable.** Add the profile's `link_cable`; `usbrole` in its image, and its board's `etc/default/usbrole`. Check: `make check-link`, `make check-usbrole`. Say it in [the guide](guide.md#link-cable).
 - **Sync.** Add `BR2_PACKAGE_SYNCTHING=y` in its image's defconfig. Check: `make check-sync`. Say it in [the guide](guide.md#sync).
 - **Private Network with Meshnet.** Add `BR2_PACKAGE_ZYPER_MESHNET=y` in its image's defconfig, and `CONFIG_TUN` in its kernel. Check: `make check-mesh`, `make check-mesh-page`.
 - **Share Games.** Add nothing of its own: the profile's `wifi`, and `link_cable` for one USB-C cable between two. Check: `make check-share`, `make check-sharecable`, `make check-sendgame`.

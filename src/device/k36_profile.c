@@ -28,7 +28,7 @@ const device_profile device_profile_k36 = {
 	.n_buttons = (int)(sizeof r36ultrax_buttons / sizeof r36ultrax_buttons[0]),
 	.model = &td_model_k36,
 	.gpu_shaders = true,
-	.player2 = true,
+	.guests = true,
 	.link_wifi = true,
 	.link_cable = true,
 	.usb_port = { .pads = true, .host_default = true, .udc_peer = true, .cable_hint = S_XFER_CABLE_A_TO_C, .no_charge = true },

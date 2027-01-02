@@ -53,6 +53,20 @@ int dev_usb_lines(app *a, char lines[4][LB_LINE], menu_row rows[5]);
  * a radio is (of the board's own, say). MENU's Wi-Fi row and the empty home
  * say it. */
 bool dev_usb_keeps_wifi_off(void);
+/* SSH over USB in the way of a cable to another handheld (Share Games,
+ * Multiplayer, the Link Cable): on a port that is a host by default the
+ * switch keeps it a computer's (usbport_keep), with no 5 V out, so the other
+ * handheld waits for a power that never comes. Any other port goes on with
+ * the switch on: usbrole makes it a host for the plug that wants power, the
+ * gadget's link put aside first, and the end that is fed has the link the
+ * cable needs. */
+bool dev_usb_keeps_cable(void);
+/* Asked where that cable is the way the player chose, or the only one left,
+ * over the shelf or over `over`'s page. True to go on: nothing was in the
+ * way, or the switch is off now, as if turned off in Quick Settings; the page
+ * then meets the cable as the port says it is a host again. False: left on,
+ * and the player goes back. */
+bool dev_usb_cable_ask(app *a, const menu_style *over, void *ctx);
 /* --port-kept: true for a shot */
 extern bool g_dev_port_kept_shot;
 /* What to give ssh, zyperos.local or the cable's address while there is no

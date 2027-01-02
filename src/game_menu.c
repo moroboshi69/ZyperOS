@@ -281,7 +281,7 @@ int gm_tab_rows(const gm_ui *u, gm_tab t, gm_row *ids)
 
 	/* Over a program of its own (u->port), a game's tabs and places, with
 	 * only what the stopped program can do: states where a port has them
-	 * (u->port_states), no discs, Player 2,
+	 * (u->port_states), no discs, Multiplayer,
 	 * cheats or achievements; Reset over your PICO-8 once it has drawn
 	 * (CTRL-R, src/portmenu.h) */
 	if (t == GT_GAME) {
@@ -293,7 +293,7 @@ int gm_tab_rows(const gm_ui *u, gm_tab t, gm_row *ids)
 			if (u->undo) ids[n++] = GM_UNDO;
 			if (u->quick) ids[n++] = GM_QUICK;
 			if (u->discs > 1) ids[n++] = GM_DISC;
-			if (u->player2 || u->multiplayer) ids[n++] = GM_PLAYER2;
+			if (u->multiplayer) ids[n++] = GM_MULTIPLAYER;
 			if (u->link && !u->multiplayer) ids[n++] = GM_LINK;
 			ids[n++] = GM_COREOPTS;
 			if (u->cheats) ids[n++] = GM_CHEATS;
@@ -345,17 +345,15 @@ int gm_tab_rows(const gm_ui *u, gm_tab t, gm_row *ids)
 	return n;
 }
 
-const char *gm_player2_value(p2_choice c, p2_state st, p2_link l)
+const char *gm_multiplayer_value(zn_seat c, zn_browser_state st)
 {
-	static char v[96];
-
-	if (c == P2_CHOICE_PHONE && (st == P2_WAITING || st == P2_CONNECTED)) {
-		snprintf(v, sizeof v, T(l == P2_CABLE ? S_PLAYER2_CABLE_STATE : S_PLAYER2_PHONE_STATE),
-		         T(st == P2_CONNECTED ? S_PLAYER2_CONNECTED : S_PLAYER2_WAITING));
-		return v;
+	switch (c) {
+	case ZN_SEAT_BROWSER:
+		return T(st == ZN_BROWSER_CONNECTED ? S_MULTIPLAYER_CONNECTED : st == ZN_BROWSER_WAITING ? S_MULTIPLAYER_WAITING : S_MENU_OFF_TITLE);
+	case ZN_SEAT_SAME: return T(S_MULTIPLAYER_TURNS);
+	case ZN_SEAT_USB:  return T(S_MULTIPLAYER_CONTROLLER);
+	case ZN_SEAT_OFF:  break;
 	}
-	if (c == P2_CHOICE_SAME) return T(S_PLAYER2_SAME);
-	if (c == P2_CHOICE_USB) return T(S_PLAYER2_USB);
 	return T(S_MENU_OFF_TITLE);
 }
 
@@ -404,7 +402,7 @@ int gm_rows(const gm_ui *u, gm_tab t, menu_row *out, gm_bufs *b)
 		S_GAMEMENU_DISPLAY, S_GAMEMENU_SHADER, S_HOTKEYS_ALL_CONTROLS, S_SYSMENU_CHEEVOS,
 		S_GAMEMENU_RESET,
 		S_GAMEMENU_QUIT, S_GAMEMENU_SCREENS, S_GAMEMENU_SWAP, S_GAMEMENU_STYLUS,
-		S_GAMEMENU_PAK, S_PLAYER2_ROW, S_GAMEMENU_DISC, S_GAMEMENU_STRENGTH,
+		S_GAMEMENU_PAK, S_MULTIPLAYER_ROW, S_GAMEMENU_DISC, S_GAMEMENU_STRENGTH,
 		S_GAMEMENU_UNDO, S_GAMEMENU_HUD, S_SYSMENU_CORE_SETTINGS,
 		S_GAMEMENU_BORDER, S_GAMEMENU_BORDER_COLOR, S_CHEATS_ROW,
 		S_SCREEN_TITLE, S_LINK_ROW, S_SCREENSHARE_ROW, S_REPORT_WIFI_ON,
@@ -468,8 +466,7 @@ int gm_rows(const gm_ui *u, gm_tab t, menu_row *out, gm_bufs *b)
 	full[GM_SWAP].value    = u->swap ? T(S_MENU_ON_TITLE) : T(S_MENU_OFF_TITLE);
 	full[GM_STYLUS].value  = u->stylus ? T(S_MENU_ON_TITLE) : T(S_MENU_OFF_TITLE);
 	full[GM_PAK].value     = u->pak;
-	if (u->multiplayer) full[GM_PLAYER2].label = T(S_MULTIPLAYER_ROW);
-	full[GM_PLAYER2].value = u->player2_value;
+	full[GM_MULTIPLAYER].value = u->multiplayer_value;
 	/* Quiet with no adapter in, and saying why (DESIGN.md 12) */
 	full[GM_LINK].value = u->link_quiet ? T(S_MENU_NEEDS_WIFI) : u->link_value;
 	full[GM_LINK].live = !u->link_quiet;
@@ -499,10 +496,10 @@ int gm_rows(const gm_ui *u, gm_tab t, menu_row *out, gm_bufs *b)
 		              /* Strength stops at 10% and 100%, heard by whether it
 		               * moved, and A does nothing on it */
 		              : ids[i] == GM_STRENGTH ? MENU_SND_NO_A
-		              /* Player 2's Left and Right turn Same Buttons, or deny
+		              /* Multiplayer's Left and Right turn Take Turns, or deny
 		               * while a friend's phone has player 2; A opens its page:
 		               * each heard from its handler */
-		              : ids[i] == GM_PLAYER2 ? MENU_SND_OWN : 0;
+		              : ids[i] == GM_MULTIPLAYER ? MENU_SND_OWN : 0;
 	}
 	return n;
 }
