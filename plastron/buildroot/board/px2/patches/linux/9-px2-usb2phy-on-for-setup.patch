@@ -1,0 +1,1558 @@
+From: plastron
+Subject: [PATCH] usb: dwc2: the PHY is on while the core is reset and set up
+
+Not from upstream. With SSH over USB on and no cable in, a GKD Pixel 2 saw no
+USB dongle until a computer had been on the cable:
+
+  dwc2 ff300000.usb: bound driver configfs-gadget.px2
+  dwc2 ff300000.usb: dwc2_core_reset: HANG! Soft Reset timeout GRSTCTL_CSFTRST
+
+The core's soft reset ends only with the PHY's clock. In OTG mode dwc2 takes
+the PHY once, in its probe, and holds phy_power_on() from then on. Rockchip's
+PHY driver turns the PHY off all the same while the port has no VBUS, out of
+its own state machine. A gadget bound then asks for a reset that cannot end:
+dwc2 gives up after 10 ms, and the reset stays pending in the core. It ends at
+the next plug, as the PHY comes on, and wipes the registers set since, the
+interrupt mask with them. The port's change to host raises no interrupt, and
+the host never starts. A computer meets a gadget that does not offer itself.
+
+In peripheral mode dwc2 has no such fault: dwc2_hsotg_udc_start() powers the
+PHY on right before the reset. Do the same in OTG mode, where the driver
+cannot, as it holds the PHY already: say with phy_set_mode() for which role
+the core is set up, as dwc3 does. The PHY driver keeps the PHY on then,
+whatever its state machine and its charger detection find. As a device that
+ends with PHY_MODE_USB_OTG right after the setup, and the PHY of a port with no
+cable is off again, so an idle port draws what it did. As a host it lasts as
+long as the role: the host starts 50 ms after its setup and turns the port's
+power on, and both need the PHY's clock. usb_add_hcd() puts the PHY in host
+mode as well, on a port that may be a device: dwc2's probe gives it back.
+
+This goes for the gadget's bind, the resume with a gadget and a change of the
+port's role, one at a time under a mutex, so that one's end does not turn the
+PHY off in the middle of another.
+
+tools/usbsetup-check.sh runs the functions of both drivers, which stand whole
+in this patch, and the drivers without it.
+---
+diff --git a/drivers/phy/rockchip/phy-rockchip-inno-usb2.c b/drivers/phy/rockchip/phy-rockchip-inno-usb2.c
+index 9c7cc3d..b6b8e8e 100644
+--- a/drivers/phy/rockchip/phy-rockchip-inno-usb2.c
++++ b/drivers/phy/rockchip/phy-rockchip-inno-usb2.c
+@@ -112,180 +112,183 @@ struct rockchip_chg_det_reg {
+ 	struct usb2phy_reg	opmode;
+ };
+ 
+ /**
+  * struct rockchip_usb2phy_port_cfg - usb-phy port configuration.
+  * @phy_sus: phy suspend register.
+  * @bvalid_det_en: vbus valid rise detection enable register.
+  * @bvalid_det_st: vbus valid rise detection status register.
+  * @bvalid_det_clr: vbus valid rise detection clear register.
+  * @disfall_en: host disconnect fall edge detection enable.
+  * @disfall_st: host disconnect fall edge detection state.
+  * @disfall_clr: host disconnect fall edge detection clear.
+  * @disrise_en: host disconnect rise edge detection enable.
+  * @disrise_st: host disconnect rise edge detection state.
+  * @disrise_clr: host disconnect rise edge detection clear.
+  * @idfall_det_en: id detection enable register, falling edge
+  * @idfall_det_st: id detection state register, falling edge
+  * @idfall_det_clr: id detection clear register, falling edge
+  * @idrise_det_en: id detection enable register, rising edge
+  * @idrise_det_st: id detection state register, rising edge
+  * @idrise_det_clr: id detection clear register, rising edge
+  * @ls_det_en: linestate detection enable register.
+  * @ls_det_st: linestate detection state register.
+  * @ls_det_clr: linestate detection clear register.
+  * @utmi_avalid: utmi vbus avalid status register.
+  * @utmi_bvalid: utmi vbus bvalid status register.
+  * @utmi_id: utmi id state register.
+  * @utmi_ls: utmi linestate state register.
+  * @utmi_hstdet: utmi host disconnect register.
+  */
+ struct rockchip_usb2phy_port_cfg {
+ 	struct usb2phy_reg	phy_sus;
+ 	struct usb2phy_reg	bvalid_det_en;
+ 	struct usb2phy_reg	bvalid_det_st;
+ 	struct usb2phy_reg	bvalid_det_clr;
+ 	struct usb2phy_reg      disfall_en;
+ 	struct usb2phy_reg      disfall_st;
+ 	struct usb2phy_reg      disfall_clr;
+ 	struct usb2phy_reg      disrise_en;
+ 	struct usb2phy_reg      disrise_st;
+ 	struct usb2phy_reg      disrise_clr;
+ 	struct usb2phy_reg	idfall_det_en;
+ 	struct usb2phy_reg	idfall_det_st;
+ 	struct usb2phy_reg	idfall_det_clr;
+ 	struct usb2phy_reg	idrise_det_en;
+ 	struct usb2phy_reg	idrise_det_st;
+ 	struct usb2phy_reg	idrise_det_clr;
+ 	struct usb2phy_reg	ls_det_en;
+ 	struct usb2phy_reg	ls_det_st;
+ 	struct usb2phy_reg	ls_det_clr;
+ 	struct usb2phy_reg	utmi_avalid;
+ 	struct usb2phy_reg	utmi_bvalid;
+ 	struct usb2phy_reg	utmi_id;
+ 	struct usb2phy_reg	utmi_ls;
+ 	struct usb2phy_reg	utmi_hstdet;
+ };
+ 
+ /**
+  * struct rockchip_usb2phy_cfg - usb-phy configuration.
+  * @reg: the address offset of grf for usb-phy config.
+  * @num_ports: specify how many ports that the phy has.
+  * @phy_tuning: phy default parameters tuning.
+  * @clkout_ctl: keep on/turn off output clk of phy.
+  * @port_cfgs: usb-phy port configurations.
+  * @chg_det: charger detection registers.
+  */
+ struct rockchip_usb2phy_cfg {
+ 	unsigned int	reg;
+ 	unsigned int	num_ports;
+ 	int (*phy_tuning)(struct rockchip_usb2phy *rphy);
+ 	struct usb2phy_reg	clkout_ctl;
+ 	const struct rockchip_usb2phy_port_cfg	port_cfgs[USB2PHY_NUM_PORTS];
+ 	const struct rockchip_chg_det_reg	chg_det;
+ };
+ 
+ /**
+  * struct rockchip_usb2phy_port - usb-phy port data.
+  * @phy: generic phy.
+  * @port_id: flag for otg port or host port.
+  * @suspended: phy suspended flag.
++ * @held: the controller needs the phy's clock, the OTG port's state machine
++ *	and the charger detection let the phy stay on.
+  * @vbus_attached: otg device vbus status.
+  * @host_disconnect: usb host disconnect status.
+  * @bvalid_irq: IRQ number assigned for vbus valid rise detection.
+  * @id_irq: IRQ number assigned for ID pin detection.
+  * @ls_irq: IRQ number assigned for linestate detection.
+  * @otg_mux_irq: IRQ number which multiplex otg-id/otg-bvalid/linestate
+  *		 irqs to one irq in otg-port.
+  * @mutex: for register updating in sm_work.
+  * @chg_work: charge detect work.
+  * @otg_sm_work: OTG state machine work.
+  * @sm_work: HOST state machine work.
+  * @port_cfg: port register configuration, assigned by driver data.
+  * @event_nb: hold event notification callback.
+  * @state: define OTG enumeration states before device reset.
+  * @mode: the dr_mode of the controller.
+  */
+ struct rockchip_usb2phy_port {
+ 	struct phy	*phy;
+ 	unsigned int	port_id;
+ 	bool		suspended;
++	bool		held;
+ 	bool		vbus_attached;
+ 	bool            host_disconnect;
+ 	int		bvalid_irq;
+ 	int		id_irq;
+ 	int		ls_irq;
+ 	int		otg_mux_irq;
+ 	struct mutex	mutex;
+ 	struct		delayed_work chg_work;
+ 	struct		delayed_work otg_sm_work;
+ 	struct		delayed_work sm_work;
+ 	const struct	rockchip_usb2phy_port_cfg *port_cfg;
+ 	struct notifier_block	event_nb;
+ 	enum usb_otg_state	state;
+ 	enum usb_dr_mode	mode;
+ };
+ 
+ /**
+  * struct rockchip_usb2phy - usb2.0 phy driver data.
+  * @dev: pointer to device.
+  * @grf: General Register Files regmap.
+  * @usbgrf: USB General Register Files regmap.
+  * @clks: array of phy input clocks.
+  * @clk480m: clock struct of phy output clk.
+  * @clk480m_hw: clock struct of phy output clk management.
+  * @num_clks: number of phy input clocks.
+  * @phy_reset: phy reset control.
+  * @chg_state: states involved in USB charger detection.
+  * @chg_type: USB charger types.
+  * @dcd_retries: The retry count used to track Data contact
+  *		 detection process.
+  * @edev: extcon device for notification registration
+  * @irq: muxed interrupt for single irq configuration
+  * @phy_cfg: phy register configuration, assigned by driver data.
+  * @ports: phy port instance.
+  */
+ struct rockchip_usb2phy {
+ 	struct device	*dev;
+ 	struct regmap	*grf;
+ 	struct regmap	*usbgrf;
+ 	struct clk_bulk_data	*clks;
+ 	struct clk	*clk480m;
+ 	struct clk_hw	clk480m_hw;
+ 	int			num_clks;
+ 	struct reset_control	*phy_reset;
+ 	enum usb_chg_state	chg_state;
+ 	enum power_supply_type	chg_type;
+ 	u8			dcd_retries;
+ 	struct extcon_dev	*edev;
+ 	int			irq;
+ 	const struct rockchip_usb2phy_cfg	*phy_cfg;
+ 	struct rockchip_usb2phy_port	ports[USB2PHY_NUM_PORTS];
+ };
+ 
+ static inline struct regmap *get_reg_base(struct rockchip_usb2phy *rphy)
+ {
+ 	return rphy->usbgrf == NULL ? rphy->grf : rphy->usbgrf;
+ }
+ 
+ static inline int property_enable(struct regmap *base,
+ 				  const struct usb2phy_reg *reg, bool en)
+ {
+ 	unsigned int val, mask, tmp;
+ 
+ 	tmp = en ? reg->enable : reg->disable;
+ 	mask = GENMASK(reg->bitend, reg->bitstart);
+ 	val = (tmp << reg->bitstart) | (mask << BIT_WRITEABLE_SHIFT);
+ 
+ 	return regmap_write(base, reg->offset, val);
+ }
+ 
+ static inline bool property_enabled(struct regmap *base,
+ 				    const struct usb2phy_reg *reg)
+ {
+ 	int ret;
+ 	unsigned int tmp, orig;
+ 	unsigned int mask = GENMASK(reg->bitend, reg->bitstart);
+ 
+ 	ret = regmap_read(base, reg->offset, &orig);
+ 	if (ret)
+ 		return false;
+@@ -557,441 +560,518 @@ static int rockchip_usb2phy_init(struct phy *phy)
+ 				      &rport->port_cfg->ls_det_clr, true);
+ 		if (ret)
+ 			goto out;
+ 
+ 		ret = property_enable(rphy->grf,
+ 				      &rport->port_cfg->ls_det_en, true);
+ 		if (ret)
+ 			goto out;
+ 
+ 		schedule_delayed_work(&rport->sm_work, SCHEDULE_DELAY);
+ 	}
+ 
+ out:
+ 	mutex_unlock(&rport->mutex);
+ 	return ret;
+ }
+ 
+ static int rockchip_usb2phy_power_on(struct phy *phy)
+ {
+ 	struct rockchip_usb2phy_port *rport = phy_get_drvdata(phy);
+ 	struct rockchip_usb2phy *rphy = dev_get_drvdata(phy->dev.parent);
+ 	struct regmap *base = get_reg_base(rphy);
+ 	int ret;
+ 
+ 	dev_dbg(&rport->phy->dev, "port power on\n");
+ 
+ 	if (!rport->suspended)
+ 		return 0;
+ 
+ 	ret = clk_prepare_enable(rphy->clk480m);
+ 	if (ret)
+ 		return ret;
+ 
+ 	ret = property_enable(base, &rport->port_cfg->phy_sus, false);
+ 	if (ret) {
+ 		clk_disable_unprepare(rphy->clk480m);
+ 		return ret;
+ 	}
+ 
+ 	/*
+ 	 * For rk3588, it needs to reset phy when exit from
+ 	 * suspend mode with common_on_n 1'b1(aka REFCLK_LOGIC,
+ 	 * Bias, and PLL blocks are powered down) for lower
+ 	 * power consumption. If you don't want to reset phy,
+ 	 * please keep the common_on_n 1'b0 to set these blocks
+ 	 * remain powered.
+ 	 */
+ 	ret = rockchip_usb2phy_reset(rphy);
+ 	if (ret)
+ 		return ret;
+ 
+ 	/* waiting for the utmi_clk to become stable */
+ 	usleep_range(1500, 2000);
+ 
+ 	rport->suspended = false;
+ 	return 0;
+ }
+ 
+ static int rockchip_usb2phy_power_off(struct phy *phy)
+ {
+ 	struct rockchip_usb2phy_port *rport = phy_get_drvdata(phy);
+ 	struct rockchip_usb2phy *rphy = dev_get_drvdata(phy->dev.parent);
+ 	struct regmap *base = get_reg_base(rphy);
+ 	int ret;
+ 
+ 	dev_dbg(&rport->phy->dev, "port power off\n");
+ 
+ 	if (rport->suspended)
+ 		return 0;
+ 
+ 	ret = property_enable(base, &rport->port_cfg->phy_sus, true);
+ 	if (ret)
+ 		return ret;
+ 
+ 	rport->suspended = true;
+ 	clk_disable_unprepare(rphy->clk480m);
+ 
+ 	return 0;
+ }
+ 
++/*
++ * The OTG port's own state machine and charger detection turn the PHY on and
++ * off, while the controller holds its phy_power_on(). Not off while the
++ * controller needs the PHY's clock (set_mode).
++ */
++static void rockchip_usb2phy_otg_power_on(struct rockchip_usb2phy_port *rport)
++{
++	mutex_lock(&rport->mutex);
++	rockchip_usb2phy_power_on(rport->phy);
++	mutex_unlock(&rport->mutex);
++}
++
++static void rockchip_usb2phy_otg_power_off(struct rockchip_usb2phy_port *rport)
++{
++	mutex_lock(&rport->mutex);
++	if (!rport->held)
++		rockchip_usb2phy_power_off(rport->phy);
++	mutex_unlock(&rport->mutex);
++}
++
++/*
++ * The charger detection's two modes have the PHY suspended in the same
++ * register, so they are not for a PHY that is on.
++ */
++static void rockchip_usb2phy_chg_opmode(struct rockchip_usb2phy_port *rport,
++					bool normal)
++{
++	struct rockchip_usb2phy *rphy = dev_get_drvdata(rport->phy->dev.parent);
++
++	mutex_lock(&rport->mutex);
++	if (rport->suspended)
++		property_enable(get_reg_base(rphy),
++				&rphy->phy_cfg->chg_det.opmode, normal);
++	mutex_unlock(&rport->mutex);
++}
++
++/*
++ * PHY_MODE_USB_HOST: the port is a host, and the PHY is on for as long as it
++ * is. PHY_MODE_USB_DEVICE: the controller sets itself up as a device, and the
++ * PHY is on until PHY_MODE_USB_OTG. That is when the port's state machine has
++ * the PHY again, which is off on a port with no cable.
++ */
++static int rockchip_usb2phy_set_mode(struct phy *phy, enum phy_mode mode,
++				     int submode)
++{
++	struct rockchip_usb2phy_port *rport = phy_get_drvdata(phy);
++	struct rockchip_usb2phy *rphy = dev_get_drvdata(phy->dev.parent);
++	int ret = 0;
++
++	/* Only a port with that state machine has its PHY turned off by it */
++	if (rport->port_id != USB2PHY_PORT_OTG ||
++	    rport->mode == USB_DR_MODE_HOST ||
++	    rport->mode == USB_DR_MODE_UNKNOWN)
++		return 0;
++
++	mutex_lock(&rport->mutex);
++	switch (mode) {
++	case PHY_MODE_USB_DEVICE:
++	case PHY_MODE_USB_HOST:
++		ret = rockchip_usb2phy_power_on(phy);
++		rport->held = !ret;
++		break;
++	case PHY_MODE_USB_OTG:
++		rport->held = false;
++		if (rport->state == OTG_STATE_B_IDLE &&
++		    !property_enabled(rphy->grf, &rport->port_cfg->utmi_bvalid))
++			ret = rockchip_usb2phy_power_off(phy);
++		break;
++	default:
++		ret = -EINVAL;
++		break;
++	}
++	mutex_unlock(&rport->mutex);
++
++	return ret;
++}
++
+ static int rockchip_usb2phy_exit(struct phy *phy)
+ {
+ 	struct rockchip_usb2phy_port *rport = phy_get_drvdata(phy);
+ 
+ 	if (rport->port_id == USB2PHY_PORT_OTG &&
+ 	    rport->mode != USB_DR_MODE_HOST &&
+ 	    rport->mode != USB_DR_MODE_UNKNOWN) {
+ 		cancel_delayed_work_sync(&rport->otg_sm_work);
+ 		cancel_delayed_work_sync(&rport->chg_work);
+ 	} else if (rport->port_id == USB2PHY_PORT_HOST)
+ 		cancel_delayed_work_sync(&rport->sm_work);
+ 
+ 	return 0;
+ }
+ 
+ static const struct phy_ops rockchip_usb2phy_ops = {
+ 	.init		= rockchip_usb2phy_init,
+ 	.exit		= rockchip_usb2phy_exit,
+ 	.power_on	= rockchip_usb2phy_power_on,
+ 	.power_off	= rockchip_usb2phy_power_off,
++	.set_mode	= rockchip_usb2phy_set_mode,
+ 	.owner		= THIS_MODULE,
+ };
+ 
+ static void rockchip_usb2phy_otg_sm_work(struct work_struct *work)
+ {
+ 	struct rockchip_usb2phy_port *rport =
+ 		container_of(work, struct rockchip_usb2phy_port,
+ 			     otg_sm_work.work);
+ 	struct rockchip_usb2phy *rphy = dev_get_drvdata(rport->phy->dev.parent);
+ 	static unsigned int cable;
+ 	unsigned long delay;
+ 	bool vbus_attach, sch_work, notify_charger;
+ 
+ 	vbus_attach = property_enabled(rphy->grf,
+ 				       &rport->port_cfg->utmi_bvalid);
+ 
+ 	sch_work = false;
+ 	notify_charger = false;
+ 	delay = OTG_SCHEDULE_DELAY;
+ 	dev_dbg(&rport->phy->dev, "%s otg sm work\n",
+ 		usb_otg_state_string(rport->state));
+ 
+ 	switch (rport->state) {
+ 	case OTG_STATE_UNDEFINED:
+ 		rport->state = OTG_STATE_B_IDLE;
+ 		if (!vbus_attach)
+-			rockchip_usb2phy_power_off(rport->phy);
++			rockchip_usb2phy_otg_power_off(rport);
+ 		fallthrough;
+ 	case OTG_STATE_B_IDLE:
+ 		if (extcon_get_state(rphy->edev, EXTCON_USB_HOST) > 0) {
+ 			dev_dbg(&rport->phy->dev, "usb otg host connect\n");
+ 			rport->state = OTG_STATE_A_HOST;
+-			rockchip_usb2phy_power_on(rport->phy);
++			rockchip_usb2phy_otg_power_on(rport);
+ 			return;
+ 		} else if (vbus_attach) {
+ 			dev_dbg(&rport->phy->dev, "vbus_attach\n");
+ 			switch (rphy->chg_state) {
+ 			case USB_CHG_STATE_UNDEFINED:
+ 				schedule_delayed_work(&rport->chg_work, 0);
+ 				return;
+ 			case USB_CHG_STATE_DETECTED:
+ 				switch (rphy->chg_type) {
+ 				case POWER_SUPPLY_TYPE_USB:
+ 					dev_dbg(&rport->phy->dev, "sdp cable is connected\n");
+-					rockchip_usb2phy_power_on(rport->phy);
++					rockchip_usb2phy_otg_power_on(rport);
+ 					rport->state = OTG_STATE_B_PERIPHERAL;
+ 					notify_charger = true;
+ 					sch_work = true;
+ 					cable = EXTCON_CHG_USB_SDP;
+ 					break;
+ 				case POWER_SUPPLY_TYPE_USB_DCP:
+ 					/*
+ 					 * Only said: the PHY stays as it is. With the
+ 					 * cable in at the start a computer may talk to
+ 					 * the gadget already, and this answer, read on
+ 					 * its data lines, cut that link until a replug.
+ 					 */
+ 					dev_dbg(&rport->phy->dev, "dcp cable is connected\n");
+ 					notify_charger = true;
+ 					sch_work = true;
+ 					cable = EXTCON_CHG_USB_DCP;
+ 					break;
+ 				case POWER_SUPPLY_TYPE_USB_CDP:
+ 					dev_dbg(&rport->phy->dev, "cdp cable is connected\n");
+-					rockchip_usb2phy_power_on(rport->phy);
++					rockchip_usb2phy_otg_power_on(rport);
+ 					rport->state = OTG_STATE_B_PERIPHERAL;
+ 					notify_charger = true;
+ 					sch_work = true;
+ 					cable = EXTCON_CHG_USB_CDP;
+ 					break;
+ 				default:
+ 					break;
+ 				}
+ 				break;
+ 			default:
+ 				break;
+ 			}
+ 		} else {
+ 			notify_charger = true;
+ 			/* The wall charger's cable is out: the PHY off now */
+ 			if (rphy->chg_type == POWER_SUPPLY_TYPE_USB_DCP)
+-				rockchip_usb2phy_power_off(rport->phy);
++				rockchip_usb2phy_otg_power_off(rport);
+ 			/*
+ 			 * Looked at once more after an answer: B-valid that read
+ 			 * as gone in that one moment lost it, and no interrupt
+ 			 * came to ask again until a replug.
+ 			 */
+ 			if (rphy->chg_state == USB_CHG_STATE_DETECTED)
+ 				sch_work = true;
+ 			rphy->chg_state = USB_CHG_STATE_UNDEFINED;
+ 			rphy->chg_type = POWER_SUPPLY_TYPE_UNKNOWN;
+ 		}
+ 
+ 		if (rport->vbus_attached != vbus_attach) {
+ 			rport->vbus_attached = vbus_attach;
+ 
+ 			if (notify_charger && rphy->edev) {
+ 				extcon_set_state_sync(rphy->edev,
+ 							cable, vbus_attach);
+ 				if (cable == EXTCON_CHG_USB_SDP)
+ 					extcon_set_state_sync(rphy->edev,
+ 							      EXTCON_USB,
+ 							      vbus_attach);
+ 			}
+ 		}
+ 		break;
+ 	case OTG_STATE_B_PERIPHERAL:
+ 		if (!vbus_attach) {
+ 			dev_dbg(&rport->phy->dev, "usb disconnect\n");
+ 			rphy->chg_state = USB_CHG_STATE_UNDEFINED;
+ 			rphy->chg_type = POWER_SUPPLY_TYPE_UNKNOWN;
+ 			rport->state = OTG_STATE_B_IDLE;
+ 			delay = 0;
+-			rockchip_usb2phy_power_off(rport->phy);
++			rockchip_usb2phy_otg_power_off(rport);
+ 		}
+ 		sch_work = true;
+ 		break;
+ 	case OTG_STATE_A_HOST:
+ 		if (extcon_get_state(rphy->edev, EXTCON_USB_HOST) == 0) {
+ 			dev_dbg(&rport->phy->dev, "usb otg host disconnect\n");
+ 			rport->state = OTG_STATE_B_IDLE;
+-			rockchip_usb2phy_power_off(rport->phy);
++			rockchip_usb2phy_otg_power_off(rport);
+ 		}
+ 		break;
+ 	default:
+ 		break;
+ 	}
+ 
+ 	if (sch_work)
+ 		schedule_delayed_work(&rport->otg_sm_work, delay);
+ }
+ 
+ static const char *chg_to_string(enum power_supply_type chg_type)
+ {
+ 	switch (chg_type) {
+ 	case POWER_SUPPLY_TYPE_USB:
+ 		return "USB_SDP_CHARGER";
+ 	case POWER_SUPPLY_TYPE_USB_DCP:
+ 		return "USB_DCP_CHARGER";
+ 	case POWER_SUPPLY_TYPE_USB_CDP:
+ 		return "USB_CDP_CHARGER";
+ 	default:
+ 		return "INVALID_CHARGER";
+ 	}
+ }
+ 
+ static void rockchip_chg_enable_dcd(struct rockchip_usb2phy *rphy,
+ 				    bool en)
+ {
+ 	struct regmap *base = get_reg_base(rphy);
+ 
+ 	property_enable(base, &rphy->phy_cfg->chg_det.rdm_pdwn_en, en);
+ 	property_enable(base, &rphy->phy_cfg->chg_det.idp_src_en, en);
+ }
+ 
+ static void rockchip_chg_enable_primary_det(struct rockchip_usb2phy *rphy,
+ 					    bool en)
+ {
+ 	struct regmap *base = get_reg_base(rphy);
+ 
+ 	property_enable(base, &rphy->phy_cfg->chg_det.vdp_src_en, en);
+ 	property_enable(base, &rphy->phy_cfg->chg_det.idm_sink_en, en);
+ }
+ 
+ static void rockchip_chg_enable_secondary_det(struct rockchip_usb2phy *rphy,
+ 					      bool en)
+ {
+ 	struct regmap *base = get_reg_base(rphy);
+ 
+ 	property_enable(base, &rphy->phy_cfg->chg_det.vdm_src_en, en);
+ 	property_enable(base, &rphy->phy_cfg->chg_det.idp_sink_en, en);
+ }
+ 
+ #define CHG_DCD_POLL_TIME	(100 * HZ / 1000)
+ #define CHG_DCD_MAX_RETRIES	6
+ #define CHG_PRIMARY_DET_TIME	(40 * HZ / 1000)
+ #define CHG_SECONDARY_DET_TIME	(40 * HZ / 1000)
+ static void rockchip_chg_detect_work(struct work_struct *work)
+ {
+ 	struct rockchip_usb2phy_port *rport =
+ 		container_of(work, struct rockchip_usb2phy_port, chg_work.work);
+ 	struct rockchip_usb2phy *rphy = dev_get_drvdata(rport->phy->dev.parent);
+-	struct regmap *base = get_reg_base(rphy);
+ 	bool is_dcd, tmout, vout, vbus_attach;
+ 	unsigned long delay;
+ 
+ 	vbus_attach = property_enabled(rphy->grf, &rport->port_cfg->utmi_bvalid);
+ 
+ 	dev_dbg(&rport->phy->dev, "chg detection work state = %d\n",
+ 		rphy->chg_state);
+ 	switch (rphy->chg_state) {
+ 	case USB_CHG_STATE_UNDEFINED:
+ 		if (!rport->suspended && !vbus_attach)
+-			rockchip_usb2phy_power_off(rport->phy);
++			rockchip_usb2phy_otg_power_off(rport);
+ 		/* put the controller in non-driving mode */
+ 		if (!vbus_attach)
+-			property_enable(base, &rphy->phy_cfg->chg_det.opmode, false);
++			rockchip_usb2phy_chg_opmode(rport, false);
+ 		/* Start DCD processing stage 1 */
+ 		rockchip_chg_enable_dcd(rphy, true);
+ 		rphy->chg_state = USB_CHG_STATE_WAIT_FOR_DCD;
+ 		rphy->dcd_retries = 0;
+ 		delay = CHG_DCD_POLL_TIME;
+ 		break;
+ 	case USB_CHG_STATE_WAIT_FOR_DCD:
+ 		/* get data contact detection status */
+ 		is_dcd = property_enabled(rphy->grf,
+ 					  &rphy->phy_cfg->chg_det.dp_det);
+ 		tmout = ++rphy->dcd_retries == CHG_DCD_MAX_RETRIES;
+ 		/* stage 2 */
+ 		if (is_dcd || tmout) {
+ 			/* stage 4 */
+ 			/* Turn off DCD circuitry */
+ 			rockchip_chg_enable_dcd(rphy, false);
+ 			/* Voltage Source on DP, Probe on DM */
+ 			rockchip_chg_enable_primary_det(rphy, true);
+ 			delay = CHG_PRIMARY_DET_TIME;
+ 			rphy->chg_state = USB_CHG_STATE_DCD_DONE;
+ 		} else {
+ 			/* stage 3 */
+ 			delay = CHG_DCD_POLL_TIME;
+ 		}
+ 		break;
+ 	case USB_CHG_STATE_DCD_DONE:
+ 		vout = property_enabled(rphy->grf,
+ 					&rphy->phy_cfg->chg_det.cp_det);
+ 		rockchip_chg_enable_primary_det(rphy, false);
+ 		if (vout) {
+ 			/* Voltage Source on DM, Probe on DP  */
+ 			rockchip_chg_enable_secondary_det(rphy, true);
+ 			delay = CHG_SECONDARY_DET_TIME;
+ 			rphy->chg_state = USB_CHG_STATE_PRIMARY_DONE;
+ 		} else {
+ 			if (rphy->dcd_retries == CHG_DCD_MAX_RETRIES) {
+ 				/* floating charger found */
+ 				rphy->chg_type = POWER_SUPPLY_TYPE_USB_DCP;
+ 				rphy->chg_state = USB_CHG_STATE_DETECTED;
+ 				delay = 0;
+ 			} else {
+ 				rphy->chg_type = POWER_SUPPLY_TYPE_USB;
+ 				rphy->chg_state = USB_CHG_STATE_DETECTED;
+ 				delay = 0;
+ 			}
+ 		}
+ 		break;
+ 	case USB_CHG_STATE_PRIMARY_DONE:
+ 		vout = property_enabled(rphy->grf,
+ 					&rphy->phy_cfg->chg_det.dcp_det);
+ 		/* Turn off voltage source */
+ 		rockchip_chg_enable_secondary_det(rphy, false);
+ 		if (vout)
+ 			rphy->chg_type = POWER_SUPPLY_TYPE_USB_DCP;
+ 		else
+ 			rphy->chg_type = POWER_SUPPLY_TYPE_USB_CDP;
+ 		fallthrough;
+ 	case USB_CHG_STATE_SECONDARY_DONE:
+ 		rphy->chg_state = USB_CHG_STATE_DETECTED;
+ 		fallthrough;
+ 	case USB_CHG_STATE_DETECTED:
+ 		/* put the controller in normal mode */
+ 		if (!vbus_attach)
+-			property_enable(base, &rphy->phy_cfg->chg_det.opmode, true);
++			rockchip_usb2phy_chg_opmode(rport, true);
+ 		dev_info(&rport->phy->dev, "charger = %s\n",
+ 			 chg_to_string(rphy->chg_type));
+ 		rockchip_usb2phy_otg_sm_work(&rport->otg_sm_work.work);
+ 		return;
+ 	default:
+ 		return;
+ 	}
+ 
+ 	schedule_delayed_work(&rport->chg_work, delay);
+ }
+ 
+ /*
+  * The function manage host-phy port state and suspend/resume phy port
+  * to save power.
+  *
+  * we rely on utmi_linestate and utmi_hostdisconnect to identify whether
+  * devices is disconnect or not. Besides, we do not need care it is FS/LS
+  * disconnected or HS disconnected, actually, we just only need get the
+  * device is disconnected at last through rearm the delayed work,
+  * to suspend the phy port in _PHY_STATE_DISCONNECT_ case.
+  *
+  * NOTE: It may invoke *phy_powr_off or *phy_power_on which will invoke
+  * some clk related APIs, so do not invoke it from interrupt context directly.
+  */
+ static void rockchip_usb2phy_sm_work(struct work_struct *work)
+ {
+ 	struct rockchip_usb2phy_port *rport =
+ 		container_of(work, struct rockchip_usb2phy_port, sm_work.work);
+ 	struct rockchip_usb2phy *rphy = dev_get_drvdata(rport->phy->dev.parent);
+ 	unsigned int sh, ul, uhd, state;
+ 	unsigned int ul_mask, uhd_mask;
+ 	int ret;
+ 
+ 	mutex_lock(&rport->mutex);
+ 
+ 	ret = regmap_read(rphy->grf, rport->port_cfg->utmi_ls.offset, &ul);
+ 	if (ret < 0)
+ 		goto next_schedule;
+ 
+ 	ul_mask = GENMASK(rport->port_cfg->utmi_ls.bitend,
+ 			  rport->port_cfg->utmi_ls.bitstart);
+ 
+ 	if (rport->port_cfg->utmi_hstdet.offset) {
+ 		ret = regmap_read(rphy->grf, rport->port_cfg->utmi_hstdet.offset, &uhd);
+ 		if (ret < 0)
+ 			goto next_schedule;
+ 
+ 		uhd_mask = GENMASK(rport->port_cfg->utmi_hstdet.bitend,
+ 				   rport->port_cfg->utmi_hstdet.bitstart);
+ 
+ 		sh = rport->port_cfg->utmi_hstdet.bitend -
+ 		     rport->port_cfg->utmi_hstdet.bitstart + 1;
+ 		/* stitch on utmi_ls and utmi_hstdet as phy state */
+ 		state = ((uhd & uhd_mask) >> rport->port_cfg->utmi_hstdet.bitstart) |
+ 			(((ul & ul_mask) >> rport->port_cfg->utmi_ls.bitstart) << sh);
+ 	} else {
+ 		state = ((ul & ul_mask) >> rport->port_cfg->utmi_ls.bitstart) << 1 |
+ 			rport->host_disconnect;
+ 	}
+ 
+ 	switch (state) {
+ 	case PHY_STATE_HS_ONLINE:
+ 		dev_dbg(&rport->phy->dev, "HS online\n");
+ 		break;
+ 	case PHY_STATE_FS_LS_ONLINE:
+ 		/*
+ 		 * For FS/LS device, the online state share with connect state
+ 		 * from utmi_ls and utmi_hstdet register, so we distinguish
+ 		 * them via suspended flag.
+ 		 *
+ 		 * Plus, there are two cases, one is D- Line pull-up, and D+
+ 		 * line pull-down, the state is 4; another is D+ line pull-up,
+ 		 * and D- line pull-down, the state is 2.
+ 		 */
+ 		if (!rport->suspended) {
+ 			/* D- line pull-up, D+ line pull-down */
+ 			dev_dbg(&rport->phy->dev, "FS/LS online\n");
+ 			break;
+ 		}
+ 		fallthrough;
+diff --git a/drivers/usb/dwc2/core.h b/drivers/usb/dwc2/core.h
+index 3c3d1d5..66ce425 100644
+--- a/drivers/usb/dwc2/core.h
++++ b/drivers/usb/dwc2/core.h
+@@ -864,60 +864,63 @@ struct dwc2_hregs_backup {
+  *                      - USB_DR_MODE_PERIPHERAL
+  *                      - USB_DR_MODE_HOST
+  *                      - USB_DR_MODE_OTG
+  * @role_sw:		usb_role_switch handle
+  * @role_sw_default_mode: default operation mode of controller while usb role
+  *			is USB_ROLE_NONE
+  * @hcd_enabled:	Host mode sub-driver initialization indicator.
+  * @gadget_enabled:	Peripheral mode sub-driver initialization indicator.
+  * @ll_hw_enabled:	Status of low-level hardware resources.
+  * @hibernated:		True if core is hibernated
+  * @in_ppd:		True if core is partial power down mode.
+  * @bus_suspended:	True if bus is suspended
+  * @reset_phy_on_wake:	Quirk saying that we should assert PHY reset on a
+  *			remote wakeup.
+  * @phy_off_for_suspend: Status of whether we turned the PHY off at suspend.
+  * @need_phy_for_wake:	Quirk saying that we should keep the PHY on at
+  *			suspend if we need USB to wake us up.
+  * @frame_number:       Frame number read from the core. For both device
+  *			and host modes. The value ranges are from 0
+  *			to HFNUM_MAX_FRNUM.
+  * @phy:                The otg phy transceiver structure for phy control.
+  * @uphy:               The otg phy transceiver structure for old USB phy
+  *                      control.
+  * @plat:               The platform specific configuration data. This can be
+  *                      removed once all SoCs support usb transceiver.
+  * @supplies:           Definition of USB power supplies
+  * @vbus_supply:        Regulator supplying vbus.
+  * @vbus_supply_enabled: Whether the driver holds a regulator enable.
+  * @vbus_supply_lock:   Serializes VBUS, the role setter and host resets.
+  *                      Always taken outside the controller spinlock.
++ * @setup_lock:         One setup of the core for a role at a time: the gadget's
++ *                      pullup, a resume and a change of role. Taken outside
++ *                      the PHY's mutex and the controller spinlock.
+  * @usb33d:		Optional 3.3v regulator used on some stm32 devices to
+  *			supply ID and VBUS detection hardware.
+  * @lock:		Spinlock that protects all the driver data structures
+  * @priv:		Stores a pointer to the struct usb_hcd
+  * @queuing_high_bandwidth: True if multiple packets of a high-bandwidth
+  *                      transfer are in process of being queued
+  * @srp_success:        Stores status of SRP request in the case of a FS PHY
+  *                      with an I2C interface
+  * @wq_otg:             Workqueue object used for handling of some interrupts
+  * @wf_otg:             Work object for handling Connector ID Status Change
+  *                      interrupt
+  * @wkp_timer:          Timer object for handling Wakeup Detected interrupt
+  * @lx_state:           Lx state of connected device
+  * @gr_backup: Backup of global registers during suspend
+  * @dr_backup: Backup of device registers during suspend
+  * @hr_backup: Backup of host registers during suspend
+  * @needs_byte_swap:		Specifies whether the opposite endianness.
+  *
+  * These are for host mode:
+  *
+  * @flags:              Flags for handling root port state changes
+  * @flags.d32:          Contain all root port flags
+  * @flags.b:            Separate root port flags from each other
+  * @flags.b.port_connect_status_change: True if root port connect status
+  *                      changed
+  * @flags.b.port_connect_status: True if device connected to root port
+  * @flags.b.port_reset_change: True if root port reset status changed
+  * @flags.b.port_enable_change: True if root port enable status changed
+  * @flags.b.port_suspend_change: True if root port suspend status changed
+  * @flags.b.port_over_current_change: True if root port over current state
+@@ -1059,60 +1062,61 @@ struct dwc2_hregs_backup {
+  */
+ struct dwc2_hsotg {
+ 	struct device *dev;
+ 	void __iomem *regs;
+ 	/** Params detected from hardware */
+ 	struct dwc2_hw_params hw_params;
+ 	/** Params to actually use */
+ 	struct dwc2_core_params params;
+ 	enum usb_otg_state op_state;
+ 	enum usb_dr_mode dr_mode;
+ 	struct usb_role_switch *role_sw;
+ 	enum usb_dr_mode role_sw_default_mode;
+ 	unsigned int hcd_enabled:1;
+ 	unsigned int gadget_enabled:1;
+ 	unsigned int ll_hw_enabled:1;
+ 	unsigned int hibernated:1;
+ 	unsigned int in_ppd:1;
+ 	bool bus_suspended;
+ 	unsigned int reset_phy_on_wake:1;
+ 	unsigned int need_phy_for_wake:1;
+ 	unsigned int phy_off_for_suspend:1;
+ 	u16 frame_number;
+ 
+ 	struct phy *phy;
+ 	struct usb_phy *uphy;
+ 	struct dwc2_hsotg_plat *plat;
+ 	struct regulator_bulk_data supplies[DWC2_NUM_SUPPLIES];
+ 	struct regulator *vbus_supply;
+ 	bool vbus_supply_enabled;
+ 	struct mutex vbus_supply_lock;
++	struct mutex setup_lock;
+ 	struct regulator *usb33d;
+ 
+ 	spinlock_t lock;
+ 	void *priv;
+ 	int     irq;
+ 	struct clk *clk;
+ 	struct clk *utmi_clk;
+ 	struct reset_control *reset;
+ 	struct reset_control *reset_ecc;
+ 
+ 	unsigned int queuing_high_bandwidth:1;
+ 	unsigned int srp_success:1;
+ 
+ 	struct workqueue_struct *wq_otg;
+ 	struct work_struct wf_otg;
+ 	struct timer_list wkp_timer;
+ 	enum dwc2_lx_state lx_state;
+ 	struct dwc2_gregs_backup gr_backup;
+ 	struct dwc2_dregs_backup dr_backup;
+ 	struct dwc2_hregs_backup hr_backup;
+ 
+ 	struct dentry *debug_root;
+ 	struct debugfs_regset32 *regset;
+ 	bool needs_byte_swap;
+ 
+ 	/* DWC OTG HW Release versions */
+ #define DWC2_CORE_REV_4_30a	0x4f54430a
+ #define DWC2_CORE_REV_2_71a	0x4f54271a
+ #define DWC2_CORE_REV_2_72a     0x4f54272a
+ #define DWC2_CORE_REV_2_80a	0x4f54280a
+@@ -1341,60 +1345,62 @@ int dwc2_check_core_version(struct dwc2_hsotg *hsotg);
+ /*
+  * Common core Functions.
+  * The following functions support managing the DWC_otg controller in either
+  * device or host mode.
+  */
+ void dwc2_read_packet(struct dwc2_hsotg *hsotg, u8 *dest, u16 bytes);
+ void dwc2_flush_tx_fifo(struct dwc2_hsotg *hsotg, const int num);
+ void dwc2_flush_rx_fifo(struct dwc2_hsotg *hsotg);
+ 
+ void dwc2_enable_global_interrupts(struct dwc2_hsotg *hcd);
+ void dwc2_disable_global_interrupts(struct dwc2_hsotg *hcd);
+ 
+ void dwc2_hib_restore_common(struct dwc2_hsotg *hsotg, int rem_wakeup,
+ 			     int is_host);
+ int dwc2_backup_global_registers(struct dwc2_hsotg *hsotg);
+ int dwc2_restore_global_registers(struct dwc2_hsotg *hsotg);
+ 
+ void dwc2_enable_acg(struct dwc2_hsotg *hsotg);
+ void dwc2_wakeup_from_lpm_l1(struct dwc2_hsotg *hsotg, bool remotewakeup);
+ 
+ /* This function should be called on every hardware interrupt. */
+ irqreturn_t dwc2_handle_common_intr(int irq, void *dev);
+ 
+ /* The device ID match table */
+ extern const struct of_device_id dwc2_of_match_table[];
+ extern const struct acpi_device_id dwc2_acpi_match[];
+ extern const struct pci_device_id dwc2_pci_ids[];
+ 
+ int dwc2_lowlevel_hw_enable(struct dwc2_hsotg *hsotg);
+ int dwc2_lowlevel_hw_disable(struct dwc2_hsotg *hsotg);
++int dwc2_phy_setup_begin(struct dwc2_hsotg *hsotg, enum phy_mode mode);
++void dwc2_phy_setup_end(struct dwc2_hsotg *hsotg);
+ 
+ /* Common polling functions */
+ int dwc2_hsotg_wait_bit_set(struct dwc2_hsotg *hs_otg, u32 reg, u32 bit,
+ 			    u32 timeout);
+ int dwc2_hsotg_wait_bit_clear(struct dwc2_hsotg *hs_otg, u32 reg, u32 bit,
+ 			      u32 timeout);
+ /* Parameters */
+ int dwc2_get_hwparams(struct dwc2_hsotg *hsotg);
+ int dwc2_init_params(struct dwc2_hsotg *hsotg);
+ 
+ /*
+  * The following functions check the controller's OTG operation mode
+  * capability (GHWCFG2.OTG_MODE).
+  *
+  * These functions can be used before the internal hsotg->hw_params
+  * are read in and cached so they always read directly from the
+  * GHWCFG2 register.
+  */
+ unsigned int dwc2_op_mode(struct dwc2_hsotg *hsotg);
+ bool dwc2_hw_is_otg(struct dwc2_hsotg *hsotg);
+ bool dwc2_hw_is_host(struct dwc2_hsotg *hsotg);
+ bool dwc2_hw_is_device(struct dwc2_hsotg *hsotg);
+ 
+ /*
+  * Returns the mode of operation, host or device
+  */
+ static inline int dwc2_is_host_mode(struct dwc2_hsotg *hsotg)
+ {
+ 	return (dwc2_readl(hsotg, GINTSTS) & GINTSTS_CURMODE_HOST) != 0;
+ }
+diff --git a/drivers/usb/dwc2/gadget.c b/drivers/usb/dwc2/gadget.c
+index c8b02c2..29d2461 100644
+--- a/drivers/usb/dwc2/gadget.c
++++ b/drivers/usb/dwc2/gadget.c
+@@ -4653,87 +4653,103 @@ static int dwc2_hsotg_gadget_getframe(struct usb_gadget *gadget)
+  * dwc2_hsotg_set_selfpowered - set if device is self/bus powered
+  * @gadget: The usb gadget state
+  * @is_selfpowered: Whether the device is self-powered
+  *
+  * Set if the device is self or bus powered.
+  */
+ static int dwc2_hsotg_set_selfpowered(struct usb_gadget *gadget,
+ 				      int is_selfpowered)
+ {
+ 	struct dwc2_hsotg *hsotg = to_hsotg(gadget);
+ 	unsigned long flags;
+ 
+ 	spin_lock_irqsave(&hsotg->lock, flags);
+ 	gadget->is_selfpowered = !!is_selfpowered;
+ 	spin_unlock_irqrestore(&hsotg->lock, flags);
+ 
+ 	return 0;
+ }
+ 
+ /**
+  * dwc2_hsotg_pullup - connect/disconnect the USB PHY
+  * @gadget: The usb gadget state
+  * @is_on: Current state of the USB PHY
+  *
+  * Connect/Disconnect the USB PHY pullup
+  */
+ static int dwc2_hsotg_pullup(struct usb_gadget *gadget, int is_on)
+ {
+ 	struct dwc2_hsotg *hsotg = to_hsotg(gadget);
+ 	unsigned long flags;
++	int ret = 0;
+ 
+ 	dev_dbg(hsotg->dev, "%s: is_on: %d op_state: %d\n", __func__, is_on,
+ 		hsotg->op_state);
+ 
++	mutex_lock(&hsotg->setup_lock);
++
+ 	/* Don't modify pullup state while in host mode */
+ 	if (hsotg->op_state != OTG_STATE_B_PERIPHERAL) {
+ 		hsotg->enabled = is_on;
+-		return 0;
++		goto unlock;
++	}
++
++	/* The core's reset needs the PHY's clock, also with no cable in */
++	if (is_on) {
++		ret = dwc2_phy_setup_begin(hsotg, PHY_MODE_USB_DEVICE);
++		if (ret)
++			goto unlock;
+ 	}
+ 
+ 	spin_lock_irqsave(&hsotg->lock, flags);
+ 	if (is_on) {
+ 		hsotg->enabled = 1;
+ 		dwc2_hsotg_core_init_disconnected(hsotg, false);
+ 		/* Enable ACG feature in device mode,if supported */
+ 		dwc2_enable_acg(hsotg);
+ 		dwc2_hsotg_core_connect(hsotg);
+ 	} else {
+ 		dwc2_hsotg_core_disconnect(hsotg);
+ 		dwc2_hsotg_disconnect(hsotg);
+ 		hsotg->enabled = 0;
+ 	}
+ 
+ 	hsotg->gadget.speed = USB_SPEED_UNKNOWN;
+ 	spin_unlock_irqrestore(&hsotg->lock, flags);
+ 
+-	return 0;
++	if (is_on)
++		dwc2_phy_setup_end(hsotg);
++
++unlock:
++	mutex_unlock(&hsotg->setup_lock);
++
++	return ret;
+ }
+ 
+ static int dwc2_hsotg_vbus_session(struct usb_gadget *gadget, int is_active)
+ {
+ 	struct dwc2_hsotg *hsotg = to_hsotg(gadget);
+ 	unsigned long flags;
+ 
+ 	dev_dbg(hsotg->dev, "%s: is_active: %d\n", __func__, is_active);
+ 	spin_lock_irqsave(&hsotg->lock, flags);
+ 
+ 	/*
+ 	 * If controller is in partial power down state, it must exit from
+ 	 * that state before being initialized / de-initialized
+ 	 */
+ 	if (hsotg->lx_state == DWC2_L2 && hsotg->in_ppd)
+ 		/*
+ 		 * No need to check the return value as
+ 		 * registers are not being restored.
+ 		 */
+ 		dwc2_exit_partial_power_down(hsotg, 0, false);
+ 
+ 	if (is_active) {
+ 		hsotg->op_state = OTG_STATE_B_PERIPHERAL;
+ 
+ 		dwc2_hsotg_core_init_disconnected(hsotg, false);
+ 		if (hsotg->enabled) {
+ 			/* Enable ACG feature in device mode,if supported */
+ 			dwc2_enable_acg(hsotg);
+ 			dwc2_hsotg_core_connect(hsotg);
+ 		}
+@@ -5105,79 +5121,89 @@ int dwc2_hsotg_suspend(struct dwc2_hsotg *hsotg)
+ 	if (hsotg->lx_state != DWC2_L0)
+ 		return 0;
+ 
+ 	if (hsotg->driver) {
+ 		int ep;
+ 
+ 		dev_info(hsotg->dev, "suspending usb gadget %s\n",
+ 			 hsotg->driver->driver.name);
+ 
+ 		spin_lock_irqsave(&hsotg->lock, flags);
+ 		if (hsotg->enabled)
+ 			dwc2_hsotg_core_disconnect(hsotg);
+ 		dwc2_hsotg_disconnect(hsotg);
+ 		hsotg->gadget.speed = USB_SPEED_UNKNOWN;
+ 		spin_unlock_irqrestore(&hsotg->lock, flags);
+ 
+ 		for (ep = 1; ep < hsotg->num_of_eps; ep++) {
+ 			if (hsotg->eps_in[ep])
+ 				dwc2_hsotg_ep_disable_lock(&hsotg->eps_in[ep]->ep);
+ 			if (hsotg->eps_out[ep])
+ 				dwc2_hsotg_ep_disable_lock(&hsotg->eps_out[ep]->ep);
+ 		}
+ 	}
+ 
+ 	return 0;
+ }
+ 
+ int dwc2_hsotg_resume(struct dwc2_hsotg *hsotg)
+ {
+ 	unsigned long flags;
++	int ret = 0;
+ 
+ 	if (hsotg->lx_state == DWC2_L2)
+ 		return 0;
+ 
+ 	if (hsotg->driver) {
+ 		dev_info(hsotg->dev, "resuming usb gadget %s\n",
+ 			 hsotg->driver->driver.name);
+ 
++		mutex_lock(&hsotg->setup_lock);
++		ret = dwc2_phy_setup_begin(hsotg, PHY_MODE_USB_DEVICE);
++		if (ret)
++			goto unlock;
++
+ 		spin_lock_irqsave(&hsotg->lock, flags);
+ 		dwc2_hsotg_core_init_disconnected(hsotg, false);
+ 		if (hsotg->enabled) {
+ 			/* Enable ACG feature in device mode,if supported */
+ 			dwc2_enable_acg(hsotg);
+ 			dwc2_hsotg_core_connect(hsotg);
+ 		}
+ 		spin_unlock_irqrestore(&hsotg->lock, flags);
++
++		dwc2_phy_setup_end(hsotg);
++unlock:
++		mutex_unlock(&hsotg->setup_lock);
+ 	}
+ 
+-	return 0;
++	return ret;
+ }
+ 
+ /**
+  * dwc2_backup_device_registers() - Backup controller device registers.
+  * When suspending usb bus, registers needs to be backuped
+  * if controller power is disabled once suspended.
+  *
+  * @hsotg: Programming view of the DWC_otg controller
+  */
+ int dwc2_backup_device_registers(struct dwc2_hsotg *hsotg)
+ {
+ 	struct dwc2_dregs_backup *dr;
+ 	int i;
+ 
+ 	dev_dbg(hsotg->dev, "%s\n", __func__);
+ 
+ 	/* Backup dev regs */
+ 	dr = &hsotg->dr_backup;
+ 
+ 	dr->dcfg = dwc2_readl(hsotg, DCFG);
+ 	dr->dctl = dwc2_readl(hsotg, DCTL);
+ 	dr->daintmsk = dwc2_readl(hsotg, DAINTMSK);
+ 	dr->diepmsk = dwc2_readl(hsotg, DIEPMSK);
+ 	dr->doepmsk = dwc2_readl(hsotg, DOEPMSK);
+ 
+ 	for (i = 0; i < hsotg->num_of_eps; i++) {
+ 		/* Backup IN EPs */
+ 		dr->diepctl[i] = dwc2_readl(hsotg, DIEPCTL(i));
+ 
+ 		/* Ensure DATA PID is correctly configured */
+diff --git a/drivers/usb/dwc2/hcd.c b/drivers/usb/dwc2/hcd.c
+index e57aa89..8de1e55 100644
+--- a/drivers/usb/dwc2/hcd.c
++++ b/drivers/usb/dwc2/hcd.c
+@@ -3165,153 +3165,166 @@ void dwc2_hcd_queue_transactions(struct dwc2_hsotg *hsotg,
+ 	    tr_type == DWC2_TRANSACTION_ALL)
+ 		dwc2_process_periodic_channels(hsotg);
+ 
+ 	/* Process host channels associated with non-periodic transfers */
+ 	if (tr_type == DWC2_TRANSACTION_NON_PERIODIC ||
+ 	    tr_type == DWC2_TRANSACTION_ALL) {
+ 		if (!list_empty(&hsotg->non_periodic_sched_active)) {
+ 			dwc2_process_non_periodic_channels(hsotg);
+ 		} else {
+ 			/*
+ 			 * Ensure NP Tx FIFO empty interrupt is disabled when
+ 			 * there are no non-periodic transfers to process
+ 			 */
+ 			u32 gintmsk = dwc2_readl(hsotg, GINTMSK);
+ 
+ 			gintmsk &= ~GINTSTS_NPTXFEMP;
+ 			dwc2_writel(hsotg, gintmsk, GINTMSK);
+ 		}
+ 	}
+ }
+ 
+ static void dwc2_conn_id_status_change(struct work_struct *work)
+ {
+ 	struct dwc2_hsotg *hsotg = container_of(work, struct dwc2_hsotg,
+ 						wf_otg);
+ 	struct usb_hcd *hcd;
+ 	u32 count = 0;
+ 	u32 gotgctl;
+ 	unsigned long flags;
+ 	bool poll_rh;
++	int ret;
+ 
+ 	dev_dbg(hsotg->dev, "%s()\n", __func__);
+ 
+ 	gotgctl = dwc2_readl(hsotg, GOTGCTL);
+ 	dev_dbg(hsotg->dev, "gotgctl=%0x\n", gotgctl);
+ 	dev_dbg(hsotg->dev, "gotgctl.b.conidsts=%d\n",
+ 		!!(gotgctl & GOTGCTL_CONID_B));
+ 
+ 	/* B-Device connector (Device Mode) */
+ 	if (dwc2_role_device(hsotg, gotgctl)) {
+ 		dwc2_vbus_supply_exit(hsotg);
+ 		/* Wait for switch to device mode */
+ 		dev_dbg(hsotg->dev, "connId B\n");
+ 		if (hsotg->bus_suspended) {
+ 			dev_info(hsotg->dev,
+ 				 "Do port resume before switching to device mode\n");
+ 			dwc2_port_resume(hsotg);
+ 		}
+ 		while (!dwc2_is_device_mode(hsotg)) {
+ 			dev_info(hsotg->dev,
+ 				 "Waiting for Peripheral Mode, Mode=%s\n",
+ 				 dwc2_is_host_mode(hsotg) ? "Host" :
+ 				 "Peripheral");
+ 			msleep(20);
+ 			/*
+ 			 * Sometimes the initial GOTGCTRL read is wrong, so
+ 			 * check it again and jump to host mode if that was
+ 			 * the case.
+ 			 */
+ 			gotgctl = dwc2_readl(hsotg, GOTGCTL);
+ 			if (!dwc2_role_device(hsotg, gotgctl))
+ 				goto host;
+ 			if (++count > 250)
+ 				break;
+ 		}
+ 		if (count > 250)
+ 			dev_err(hsotg->dev,
+ 				"Connection id status change timed out\n");
+ 
+ 		/*
+ 		 * Exit Partial Power Down without restoring registers.
+ 		 * No need to check the return value as registers
+ 		 * are not being restored.
+ 		 */
+ 		if (hsotg->in_ppd && hsotg->lx_state == DWC2_L2)
+ 			dwc2_exit_partial_power_down(hsotg, 0, false);
+ 
+ 		hcd = dwc2_hsotg_to_hcd(hsotg);
+ 		spin_lock_irqsave(&hsotg->lock, flags);
+ 		if (hcd && hsotg->flags.b.port_connect_status)
+ 			dwc2_hcd_disconnect(hsotg, true);
+ 		poll_rh = hcd && hsotg->flags.b.port_connect_status_change;
+ 		spin_unlock_irqrestore(&hsotg->lock, flags);
+ 
++		mutex_lock(&hsotg->setup_lock);
+ 		hsotg->op_state = OTG_STATE_B_PERIPHERAL;
++		ret = dwc2_phy_setup_begin(hsotg, PHY_MODE_USB_DEVICE);
++		if (ret)
++			dev_err(hsotg->dev, "PHY not on for device mode: %d\n", ret);
+ 		dwc2_core_init(hsotg, false);
+ 		dwc2_enable_global_interrupts(hsotg);
+ 		spin_lock_irqsave(&hsotg->lock, flags);
+ 		dwc2_hsotg_core_init_disconnected(hsotg, false);
+ 		if (dwc2_is_device_enabled(hsotg)) {
+ 			/* Enable ACG feature in device mode,if supported */
+ 			dwc2_enable_acg(hsotg);
+ 			dwc2_hsotg_core_connect(hsotg);
+ 		}
+ 		spin_unlock_irqrestore(&hsotg->lock, flags);
++		dwc2_phy_setup_end(hsotg);
++		mutex_unlock(&hsotg->setup_lock);
+ 
+ 		if (poll_rh)
+ 			usb_hcd_poll_rh_status(hcd);
+ 	} else {
+ host:
+ 		/* A-Device connector (Host Mode) */
+ 		dev_dbg(hsotg->dev, "connId A\n");
+ 		while (!dwc2_is_host_mode(hsotg)) {
+ 			dev_info(hsotg->dev, "Waiting for Host Mode, Mode=%s\n",
+ 				 dwc2_is_host_mode(hsotg) ?
+ 				 "Host" : "Peripheral");
+ 			msleep(20);
+ 			if (++count > 250)
+ 				break;
+ 		}
+ 		if (count > 250)
+ 			dev_err(hsotg->dev,
+ 				"Connection id status change timed out\n");
+ 
+ 		spin_lock_irqsave(&hsotg->lock, flags);
+ 		dwc2_hsotg_disconnect(hsotg);
+ 		spin_unlock_irqrestore(&hsotg->lock, flags);
+ 
++		mutex_lock(&hsotg->setup_lock);
+ 		hsotg->op_state = OTG_STATE_A_HOST;
+ 		/* Initialize the Core for Host mode */
++		ret = dwc2_phy_setup_begin(hsotg, PHY_MODE_USB_HOST);
++		if (ret)
++			dev_err(hsotg->dev, "PHY not on for host mode: %d\n", ret);
+ 		dwc2_core_init(hsotg, false);
+ 		dwc2_enable_global_interrupts(hsotg);
++		/* It starts after this, and needs the PHY on as long as it runs */
+ 		dwc2_hcd_start(hsotg);
++		mutex_unlock(&hsotg->setup_lock);
+ 	}
+ }
+ 
+ static void dwc2_wakeup_detected(struct timer_list *t)
+ {
+ 	struct dwc2_hsotg *hsotg = timer_container_of(hsotg, t, wkp_timer);
+ 	u32 hprt0;
+ 
+ 	dev_dbg(hsotg->dev, "%s()\n", __func__);
+ 
+ 	/*
+ 	 * Clear the Resume after 70ms. (Need 20 ms minimum. Use 70 ms
+ 	 * so that OPT tests pass with all PHYs.)
+ 	 */
+ 	hprt0 = dwc2_read_hprt0(hsotg);
+ 	dev_dbg(hsotg->dev, "Resume: HPRT0=%0x\n", hprt0);
+ 	hprt0 &= ~HPRT0_RES;
+ 	dwc2_writel(hsotg, hprt0, HPRT0);
+ 	dev_dbg(hsotg->dev, "Clear Resume: HPRT0=%0x\n",
+ 		dwc2_readl(hsotg, HPRT0));
+ 
+ 	dwc2_hcd_rem_wakeup(hsotg);
+ 	hsotg->bus_suspended = false;
+ 
+ 	/* Change to L0 state */
+ 	hsotg->lx_state = DWC2_L0;
+ }
+ 
+ static int dwc2_host_is_b_hnp_enabled(struct dwc2_hsotg *hsotg)
+ {
+diff --git a/drivers/usb/dwc2/platform.c b/drivers/usb/dwc2/platform.c
+index 9218335..ff428ac 100644
+--- a/drivers/usb/dwc2/platform.c
++++ b/drivers/usb/dwc2/platform.c
+@@ -176,60 +176,110 @@ static int __dwc2_lowlevel_hw_disable(struct dwc2_hsotg *hsotg)
+ 			ret = phy_exit(hsotg->phy);
+ 	}
+ 	if (ret)
+ 		return ret;
+ 
+ 	if (hsotg->clk)
+ 		clk_disable_unprepare(hsotg->clk);
+ 
+ 	if (hsotg->utmi_clk)
+ 		clk_disable_unprepare(hsotg->utmi_clk);
+ 
+ 	return regulator_bulk_disable(ARRAY_SIZE(hsotg->supplies), hsotg->supplies);
+ }
+ 
+ /**
+  * dwc2_lowlevel_hw_disable - disable platform lowlevel hw resources
+  * @hsotg: The driver state
+  *
+  * A wrapper for platform code responsible for controlling
+  * low-level USB platform resources (phy, clock, regulators)
+  */
+ int dwc2_lowlevel_hw_disable(struct dwc2_hsotg *hsotg)
+ {
+ 	int ret = __dwc2_lowlevel_hw_disable(hsotg);
+ 
+ 	if (ret == 0)
+ 		hsotg->ll_hw_enabled = false;
+ 	return ret;
+ }
+ 
++/**
++ * dwc2_phy_setup_begin - the core is about to be reset and set up for a role
++ * @hsotg: The driver state
++ * @mode: PHY_MODE_USB_DEVICE or PHY_MODE_USB_HOST
++ *
++ * The core's soft reset ends only with the PHY's clock. In OTG mode the
++ * driver holds phy_power_on() from its probe on, but the PHY of a port with
++ * no cable may be off all the same: Rockchip's turns itself off. A reset asked
++ * for then stays pending, and ends at the next cable, wiping what was set up
++ * since. So the PHY is told. As a host it stays on until the next setup as a
++ * device, as the host starts after its setup and turns the port's power on. As
++ * a device it stays on until dwc2_phy_setup_end(). In the other modes the PHY
++ * is the driver's own. Called with the setup_lock held. May sleep.
++ */
++int dwc2_phy_setup_begin(struct dwc2_hsotg *hsotg, enum phy_mode mode)
++{
++	if (hsotg->dr_mode != USB_DR_MODE_OTG)
++		return 0;
++
++	return phy_set_mode(hsotg->phy, mode);
++}
++
++/**
++ * dwc2_phy_setup_end - the core is set up as a device, the PHY is the port's
++ * @hsotg: The driver state
++ */
++void dwc2_phy_setup_end(struct dwc2_hsotg *hsotg)
++{
++	int ret;
++
++	if (hsotg->dr_mode != USB_DR_MODE_OTG)
++		return;
++
++	ret = phy_set_mode(hsotg->phy, PHY_MODE_USB_OTG);
++	if (ret)
++		dev_err(hsotg->dev, "PHY not given back: %d\n", ret);
++}
++
++/*
++ * usb_add_hcd() puts the controller's PHY in host mode, whatever the port's
++ * role is. A port that is a device has its PHY back here.
++ */
++static void dwc2_phy_hcd_added(struct dwc2_hsotg *hsotg)
++{
++	mutex_lock(&hsotg->setup_lock);
++	if (hsotg->op_state != OTG_STATE_A_HOST)
++		dwc2_phy_setup_end(hsotg);
++	mutex_unlock(&hsotg->setup_lock);
++}
++
+ static void dwc2_reset_control_assert(void *data)
+ {
+ 	reset_control_assert(data);
+ }
+ 
+ static int dwc2_lowlevel_hw_init(struct dwc2_hsotg *hsotg)
+ {
+ 	int i, ret;
+ 
+ 	hsotg->reset = devm_reset_control_get_optional(hsotg->dev, "dwc2");
+ 	if (IS_ERR(hsotg->reset))
+ 		return dev_err_probe(hsotg->dev, PTR_ERR(hsotg->reset),
+ 				     "error getting reset control\n");
+ 
+ 	reset_control_deassert(hsotg->reset);
+ 	ret = devm_add_action_or_reset(hsotg->dev, dwc2_reset_control_assert,
+ 				       hsotg->reset);
+ 	if (ret)
+ 		return ret;
+ 
+ 	hsotg->reset_ecc = devm_reset_control_get_optional(hsotg->dev, "dwc2-ecc");
+ 	if (IS_ERR(hsotg->reset_ecc))
+ 		return dev_err_probe(hsotg->dev, PTR_ERR(hsotg->reset_ecc),
+ 				     "error getting reset control for ecc\n");
+ 
+ 	reset_control_deassert(hsotg->reset_ecc);
+ 	ret = devm_add_action_or_reset(hsotg->dev, dwc2_reset_control_assert,
+ 				       hsotg->reset_ecc);
+ 	if (ret)
+ 		return ret;
+@@ -450,60 +500,61 @@ static int dwc2_driver_probe(struct platform_device *dev)
+ 	hsotg = devm_kzalloc(&dev->dev, sizeof(*hsotg), GFP_KERNEL);
+ 	if (!hsotg)
+ 		return -ENOMEM;
+ 
+ 	hsotg->dev = &dev->dev;
+ 
+ 	/*
+ 	 * Use reasonable defaults so platforms don't have to provide these.
+ 	 */
+ 	if (!dev->dev.dma_mask)
+ 		dev->dev.dma_mask = &dev->dev.coherent_dma_mask;
+ 	retval = dma_set_coherent_mask(&dev->dev, DMA_BIT_MASK(32));
+ 	if (retval) {
+ 		dev_err(&dev->dev, "can't set coherent DMA mask: %d\n", retval);
+ 		return retval;
+ 	}
+ 
+ 	hsotg->regs = devm_platform_get_and_ioremap_resource(dev, 0, &res);
+ 	if (IS_ERR(hsotg->regs))
+ 		return PTR_ERR(hsotg->regs);
+ 
+ 	dev_dbg(&dev->dev, "mapped PA %08lx to VA %p\n",
+ 		(unsigned long)res->start, hsotg->regs);
+ 
+ 	retval = dwc2_lowlevel_hw_init(hsotg);
+ 	if (retval)
+ 		return retval;
+ 
+ 	spin_lock_init(&hsotg->lock);
+ 	mutex_init(&hsotg->vbus_supply_lock);
++	mutex_init(&hsotg->setup_lock);
+ 
+ 	hsotg->vbus_supply = devm_regulator_get_optional(hsotg->dev, "vbus");
+ 	if (IS_ERR(hsotg->vbus_supply)) {
+ 		retval = PTR_ERR(hsotg->vbus_supply);
+ 		hsotg->vbus_supply = NULL;
+ 		if (retval != -ENODEV)
+ 			return retval;
+ 	}
+ 
+ 	retval = dwc2_lowlevel_hw_enable(hsotg);
+ 	if (retval)
+ 		return retval;
+ 
+ 	hsotg->needs_byte_swap = dwc2_check_core_endianness(hsotg);
+ 
+ 	retval = dwc2_get_dr_mode(hsotg);
+ 	if (retval)
+ 		goto error;
+ 
+ 	hsotg->need_phy_for_wake =
+ 		of_property_read_bool(dev->dev.of_node,
+ 				      "snps,need-phy-for-wake");
+ 
+ 	/*
+ 	 * Before performing any core related operations
+ 	 * check core version.
+ 	 */
+ 	retval = dwc2_check_core_version(hsotg);
+ 	if (retval)
+ 		goto error;
+@@ -581,60 +632,61 @@ static int dwc2_driver_probe(struct platform_device *dev)
+ 		if (retval)
+ 			goto error_drd;
+ 		hsotg->gadget_enabled = 1;
+ 	}
+ 
+ 	/*
+ 	 * If we need PHY for wakeup we must be wakeup capable.
+ 	 * When we have a device that can wake without the PHY we
+ 	 * can adjust this condition.
+ 	 */
+ 	if (hsotg->need_phy_for_wake)
+ 		device_set_wakeup_capable(&dev->dev, true);
+ 
+ 	hsotg->reset_phy_on_wake =
+ 		of_property_read_bool(dev->dev.of_node,
+ 				      "snps,reset-phy-on-wake");
+ 	if (hsotg->reset_phy_on_wake && !hsotg->phy) {
+ 		dev_warn(hsotg->dev,
+ 			 "Quirk reset-phy-on-wake only supports generic PHYs\n");
+ 		hsotg->reset_phy_on_wake = false;
+ 	}
+ 
+ 	if (hsotg->dr_mode != USB_DR_MODE_PERIPHERAL) {
+ 		retval = dwc2_hcd_init(hsotg);
+ 		if (retval) {
+ 			if (hsotg->gadget_enabled)
+ 				dwc2_hsotg_remove(hsotg);
+ 			goto error_drd;
+ 		}
+ 		hsotg->hcd_enabled = 1;
++		dwc2_phy_hcd_added(hsotg);
+ 	}
+ 
+ 	platform_set_drvdata(dev, hsotg);
+ 	hsotg->hibernated = 0;
+ 
+ 	dwc2_debugfs_init(hsotg);
+ 
+ 	/* Gadget code manages lowlevel hw on its own */
+ 	if (hsotg->dr_mode == USB_DR_MODE_PERIPHERAL)
+ 		dwc2_lowlevel_hw_disable(hsotg);
+ 
+ #if IS_ENABLED(CONFIG_USB_DWC2_PERIPHERAL) || \
+ 	IS_ENABLED(CONFIG_USB_DWC2_DUAL_ROLE)
+ 	/* Postponed adding a new gadget to the udc class driver list */
+ 	if (hsotg->gadget_enabled) {
+ 		retval = usb_add_gadget_udc(hsotg->dev, &hsotg->gadget);
+ 		if (retval) {
+ 			hsotg->gadget.udc = NULL;
+ 			dwc2_hsotg_remove(hsotg);
+ 			goto error_debugfs;
+ 		}
+ 	}
+ #endif /* CONFIG_USB_DWC2_PERIPHERAL || CONFIG_USB_DWC2_DUAL_ROLE */
+ 	return 0;
+ 
+ #if IS_ENABLED(CONFIG_USB_DWC2_PERIPHERAL) || \
+ 	IS_ENABLED(CONFIG_USB_DWC2_DUAL_ROLE)
+ error_debugfs:
+ 	dwc2_debugfs_exit(hsotg);
+ 	if (hsotg->hcd_enabled)

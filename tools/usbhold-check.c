@@ -462,7 +462,12 @@ static void board_facts(void)
 	 * waits for the probe before it mounts the root
 	 * (wait_for_device_probe), there is no initramfs and no other user of
 	 * the role switch in the kernel, so usbrole never meets a probe that
-	 * still runs (read 2026-12-27). */
+	 * still runs (read 2026-12-27).
+	 * 9-px2-usb2phy-on-for-setup has the PHY on around the controller's setup
+	 * (the gadget's pullup, a resume, both branches of the role change). In the
+	 * device branch that is after dwc2_vbus_supply_exit(), and in
+	 * dwc2_drd_role_sw_set() nothing changes, so the 5 V still goes off before
+	 * the device role (read 2027-01-02). */
 	CHECK(system("! grep -rl 'drivers/usb/dwc2/' plastron/buildroot/board/px2/patches/linux | "
 	             "grep -v -e '/2-rk3326-010-dwc2-track-vbus-supply-state.patch$' "
 	             "-e '/2-rk3326-040-dwc2-rk-otg-descriptor-no-hnp.patch$' "
@@ -471,7 +476,8 @@ static void board_facts(void)
 	             "-e '/2-rk3326-043-dwc2-disable-vbus-on-shutdown.patch$' "
 	             "-e '/2-rk3326-044-dwc2-unconfigure-host-children-on-role-switch.patch$' "
 	             "-e '/2-rk3326-045-dwc2-vbus-off-once-the-role-is-device.patch$' "
-	             "-e '/9-rk3326-card-sooner.patch$' | grep -q .") == 0,
+	             "-e '/9-rk3326-card-sooner.patch$' "
+	             "-e '/9-px2-usb2phy-on-for-setup.patch$' | grep -q .") == 0,
 	      "another kernel patch touches drivers/usb/dwc2: read again that the 5 V goes off before the device role");
 }
 
