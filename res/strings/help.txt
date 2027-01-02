@@ -133,7 +133,7 @@ en = [L2] Show more, smaller pictures\n[R2] Show fewer, larger pictures\nSmaller
 
 [help.shortcuts]
 note = A part of a page of Help, under the heading "Shortcuts". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
-en = Lets you choose your own buttons for zooming and for switching tabs or days.\n1. Press [MENU] and choose {album.shortcuts}.\n2. Select the shortcut you want to change and press [A].\n3. Press the button you want: [L1], [R1], [L2], [R2] or [START].\nTo go back to the usual buttons, choose {album.keys_reset}.
+en = Lets you choose your own buttons for zooming and for switching tabs or days.\n1. Press [MENU] and choose {album.settings}, then {album.shortcuts}.\n2. Select the shortcut you want to change and press [A].\n3. Press the button you want: [L1], [R1], [L2], [R2] or [START].\nTo go back to the usual buttons, choose {album.keys_reset}.
 
 [help.t_zoom_and_shortcuts]
 note = The heading of a page or of a part of a page of Help. Title Case in English.
@@ -141,7 +141,7 @@ en = Zoom and Shortcuts
 
 [help.favorites]
 note = A part of a page of Help, under the heading "Favorites". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
-en = 1. Select a picture or clip and press [X].\n2. Choose {album.fav_add}.\nTo see all your favorites, press [MENU] and choose {library.favorites}.
+en = 1. Select a picture or clip and press [X].\n2. Choose {album.fav_add}.\nTo see all your favorites, go to the {album.albums} tab and open {library.favorites}.
 
 [help.select_several]
 note = A part of a page of Help, under the heading "Select Several". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
@@ -161,7 +161,7 @@ en = Shows screenshots and photos. Clips are skipped.\n1. Select the first pictu
 
 [help.vhs_effect]
 note = A part of a page of Help, under the heading "VHS Effect". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
-en = Makes the screen look like an old VHS tape: the picture, the words and the menus.\n1. In a list, press [MENU] and select {speed.vhs}. While a clip, picture or slideshow is open, press [X] instead.\n2. Press [A] to change the setting. {speed.vhs} is off until you turn it on.\n{album.vhs_clips}: clips and their menus.\n{album.vhs_all}: the lists, pictures and slideshow too.\nYour files are not changed.
+en = Makes the screen look like an old VHS tape: the picture, the words and the menus.\n1. In a list, press [MENU] and choose {album.settings}. While a clip, picture or slideshow is open, press [X] instead.\n2. Select {speed.vhs} and press [A] to change the setting. {speed.vhs} is off until you turn it on.\n{album.vhs_clips}: clips and their menus.\n{album.vhs_all}: the lists, pictures and slideshow too.\nYour files are not changed.
 
 [help.play_picture]
 note = A part of a page of Help, under the heading "Play from This Picture". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
@@ -181,7 +181,7 @@ en = Delete and Restore
 
 [help.delete_and_restore]
 note = A part of a page of Help, under the heading "Delete and Restore". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
-en = To delete a picture or clip:\n1. Select the picture or clip and press [X].\n2. Choose {gamemenu.delete_yes}.\nYou can restore deleted items for 30 days:\n1. In Album, press [MENU] and choose {album.deleted}. Each item says how many days it has left.\n2. Select the item you want to restore, press [X] and choose {album.restore}.\nTo delete an item right away, select it in {album.deleted} and choose {album.forever}. This cannot be undone.
+en = To delete a picture or clip:\n1. Select the picture or clip and press [X].\n2. Choose {gamemenu.delete_yes}.\nYou can restore deleted items for 30 days:\n1. In Album, go to the {album.albums} tab and open {album.deleted}, the last album. Each item says how many days it has left.\n2. Select the item you want to restore, press [X] and choose {album.restore}.\nTo delete an item right away, select it in {album.deleted} and choose {album.forever}. This cannot be undone.
 
 [help.t_over_wi_fi]
 note = The heading of a page or of a part of a page of Help. Title Case in English.

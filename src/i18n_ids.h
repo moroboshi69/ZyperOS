@@ -207,6 +207,7 @@ typedef enum {
 	S_ALBUM_PLAY_PICTURE,
 	S_ALBUM_PLAY_LEFT,
 	S_ALBUM_TO_PHONE,
+	S_ALBUM_SETTINGS,
 	S_ALBUM_VHS_CLIPS,
 	S_ALBUM_VHS_ALL,
 	/* res/strings/apps.txt */

@@ -1765,6 +1765,7 @@ static int page_hints(album_state *st, key_hint h[6], char *zoom, size_t zn)
 	if (st->picking) {
 		h[n++] = (key_hint){ "A", T(picked(st, st->cur) ? S_ALBUM_UNSELECT : S_ALBUM_SELECT) };
 		h[n++] = (key_hint){ "START", T(all_picked(st) ? S_ALBUM_UNSELECT_ALL : S_ALBUM_SELECT_ALL) };
+		if (sorts_here(st)) h[n++] = (key_hint){ "Y", T(S_ALBUM_HINT_SORT) };
 		if (st->nsel) h[n++] = (key_hint){ "X", T(S_GAMES_DETAILS) };
 		return n;
 	}
@@ -1963,10 +1964,11 @@ void album_tile_draw(album_state *st, int i, const SDL_Rect *dst)
 
 /* ---- Album's menu ------------------------------------------------------- */
 
-static const str_id ZOOM[ALB_ZOOMS] = { S_ALBUM_ZOOM_DAYS, S_ALBUM_ZOOM_RECENT, S_ALBUM_ZOOM_MONTHS, S_ALBUM_ZOOM_YEARS };
-
 /* Help first, as the page's foot has MENU; Immich last, and only where there is one */
-enum { MENU_HELP, MENU_SHOW, MENU_SEVERAL, MENU_SORT, MENU_SEARCH, MENU_FAV, MENU_DELETED, MENU_ZOOM, MENU_VHS, MENU_KEYS, MENU_IMMICH, MENU_ROWS };
+/* MENU: what no button in sight does; Sort By is Y, the zoom L2 and R2, and
+ * Favorites and Recently Deleted are in Albums. What is set once is a row down. */
+enum { MENU_HELP, MENU_SHOW, MENU_SEARCH, MENU_SEVERAL, MENU_SET, MENU_ROWS };
+enum { SET_VHS, SET_KEYS, SET_IMMICH, SET_ROWS };
 
 static const char *sort_name(alb_sort s)
 {
@@ -2074,29 +2076,23 @@ void album_kinds_marks(const int of[ALB_KINDS], ds_bottom_row *row)
 		}
 }
 
-static void menu_rows(album_state *st, ds_bottom_row row[MENU_ROWS])
+static void menu_rows(const album_state *st, ds_bottom_row row[MENU_ROWS])
 {
-	alb_sort by[ALB_SORTS];
-	int n, at = sort_at(st, by, &n), of[ALB_KINDS];
-	const alb_album fav = { .kind = ALB_A_FAV }, del = { .kind = ALB_A_DELETED };
-
 	memset(row, 0, sizeof *row * MENU_ROWS);
 	row[MENU_HELP].word = help_name(HELP_ALBUM);
 	row[MENU_SHOW] = (ds_bottom_row){ .word = T(S_ALBUM_SHOW), .dead = !can_show(st) };
-	row[MENU_SEVERAL] = (ds_bottom_row){ .word = T(S_ALBUM_SEVERAL), .dead = !can_pick(st) };
-	row[MENU_SORT] = (ds_bottom_row){ .word = T(S_SYSMENU_SORT_BY), .value = sort_name(by[at]) };
 	row[MENU_SEARCH] = (ds_bottom_row){ .word = T(S_MP4_SEARCH), .dead = st->picking };
-	row[MENU_FAV] = (ds_bottom_row){ .word = T(S_LIBRARY_FAVORITES), .dead = st->picking };
-	alb_count_kinds(&fav, st->it, st->n, of);
-	album_kinds_marks(of, &row[MENU_FAV]);
-	row[MENU_DELETED] = (ds_bottom_row){ .word = T(S_ALBUM_DELETED), .dead = st->picking };
-	alb_count_kinds(&del, st->del, st->ndel, of);
-	album_kinds_marks(of, &row[MENU_DELETED]);
-	row[MENU_ZOOM] = (ds_bottom_row){ .word = T(S_ALBUM_ZOOM), .value = T(ZOOM[st->zoom]) };
-	row[MENU_VHS] = (ds_bottom_row){ .word = T(S_SPEED_VHS), .value = album_vhs_word() };
-	row[MENU_KEYS] = (ds_bottom_row){ .word = T(S_ALBUM_SHORTCUTS) };
+	row[MENU_SEVERAL] = (ds_bottom_row){ .word = T(S_ALBUM_SEVERAL), .dead = !can_pick(st) };
+	row[MENU_SET] = (ds_bottom_row){ .word = T(S_ALBUM_SETTINGS) };
+}
+
+static void set_rows(const album_state *st, ds_bottom_row row[SET_ROWS])
+{
+	memset(row, 0, sizeof *row * SET_ROWS);
+	row[SET_VHS] = (ds_bottom_row){ .word = T(S_SPEED_VHS), .value = album_vhs_word() };
+	row[SET_KEYS] = (ds_bottom_row){ .word = T(S_ALBUM_SHORTCUTS) };
 	/* Its settings let go of the list, and of what is picked in it */
-	row[MENU_IMMICH] = (ds_bottom_row){ .word = "Immich", .value = immich_row_value(), .dead = st->picking };
+	row[SET_IMMICH] = (ds_bottom_row){ .word = "Immich", .value = immich_row_value(), .dead = st->picking };
 }
 
 /* Immich's settings were open: what shows of it can be other, or nothing */
@@ -2153,42 +2149,72 @@ static void menu_rows_now(bottom_run *b)
 	b->m.nkeys = album_menu_keys(m->key, HELP_ALBUM, &m->row[b->m.sel]);
 }
 
-static bool menu_turn(bottom_run *b, int row, int d)
-{
-	page_menu *m = b->ctx;
-	album_state *st = m->st;
-
-	switch (row) {
-	case MENU_SORT: {
-		alb_sort by[ALB_SORTS];
-		int n, at = sort_at(st, by, &n);
-
-		sort_set(st, by[(at + d + n) % n]);
-		return true;
-	}
-	case MENU_ZOOM:
-		zoom_to(st, (st->zoom + d + ALB_ZOOMS) % ALB_ZOOMS);
-		return true;
-	case MENU_VHS:
-		album_vhs_turn(d);
-		return true;
-	default:
-		return false;
-	}
-}
-
 static void menu_make(page_menu *m, bottom_run *b, album_state *st)
 {
 	*m = (page_menu){ .st = st };
-	*b = (bottom_run){ .under = menu_under, .under_ctx = st, .live = true, .rows = menu_rows_now, .turn = menu_turn, .y = row_help, .ctx = m };
+	*b = (bottom_run){ .under = menu_under, .under_ctx = st, .live = true, .rows = menu_rows_now, .y = row_help, .ctx = m };
 	b->m.title = T(S_ALBUM_NAME);
 	b->m.row = m->row;
-	b->m.nrows = immichd_on() ? MENU_ROWS : MENU_IMMICH;
-	b->m.most = MENU_ROWS;
+	b->m.nrows = MENU_ROWS;
 	b->m.key = m->key;
 }
 
-static void kind_in(album_state *st, alb_album_kind kind);
+typedef struct { album_state *st; ds_bottom_row row[SET_ROWS]; key_hint key[3]; } set_menu;
+
+static void set_rows_now(bottom_run *b)
+{
+	set_menu *m = b->ctx;
+
+	set_rows(m->st, m->row);
+	b->m.nkeys = album_menu_keys(m->key, HELP_ALBUM, &m->row[b->m.sel]);
+	/* A value that A opens settings of, and does not change */
+	if (b->m.sel == SET_IMMICH) m->key[0].label = T(S_KEYHINT_CHOOSE);
+}
+
+static bool set_turn(bottom_run *b, int row, int d)
+{
+	(void)b;
+	if (row != SET_VHS) return false;
+	album_vhs_turn(d);
+	return true;
+}
+
+static void set_make(set_menu *m, bottom_run *b, album_state *st)
+{
+	*m = (set_menu){ .st = st };
+	*b = (bottom_run){ .under = menu_under, .under_ctx = st, .live = true, .rows = set_rows_now, .turn = set_turn, .y = row_help, .ctx = m };
+	b->m.title = T(S_ALBUM_SETTINGS);
+	b->m.row = m->row;
+	b->m.nrows = immichd_on() ? SET_ROWS : SET_IMMICH;
+	b->m.key = m->key;
+}
+
+/* Album Settings, from the menu, which is there again after. False when the page closes. */
+static bool set_menu_run(album_state *st)
+{
+	app *a = st->a;
+	set_menu m;
+	bottom_run b;
+
+	set_make(&m, &b, st);
+	for (;;) {
+		const int k = bottom_menu_run(a, &b, false);
+
+		if (k == BOTTOM_GONE || !a->running) return false;
+		if (k == SET_KEYS) {
+			album_keys_screen(a, &st->keys);
+		} else if (k == SET_IMMICH) {
+			immich_row_open(a);
+			imm_changed(st);
+			b.m.nrows = immichd_on() ? SET_ROWS : SET_IMMICH;
+			if (b.m.sel >= b.m.nrows) b.m.sel = b.m.nrows - 1;
+		} else {
+			return true;
+		}
+		if (!a->running) return false;
+	}
+}
+
 static bool search_in(album_state *st);
 
 /* MENU. False when the page closes. */
@@ -2217,17 +2243,8 @@ static bool page_menu_run(album_state *st)
 			return true;
 		case MENU_SEARCH:
 			return search_in(st) && a->running;
-		case MENU_FAV:
-		case MENU_DELETED:
-			kind_in(st, k == MENU_FAV ? ALB_A_FAV : ALB_A_DELETED);
-			return true;
-		case MENU_KEYS:
-			album_keys_screen(a, &st->keys);
-			continue;
-		case MENU_IMMICH:
-			immich_row_open(a);
-			imm_changed(st);
-			b.m.nrows = immichd_on() ? MENU_ROWS : MENU_IMMICH;
+		case MENU_SET:
+			if (!set_menu_run(st)) return false;
 			continue;
 		default:
 			return true;
@@ -2652,14 +2669,6 @@ static void card_albums(album_state *st)
 	if (st->open < 0) albums_build(st);
 }
 
-/* Favorites or Recently Deleted, from the menu, whichever tab or album it is over */
-static void kind_in(album_state *st, alb_album_kind kind)
-{
-	card_albums(st);
-	for (int i = 0; i < st->nal; i++)
-		if (st->al[i].kind == kind) { album_in(st, i); return; }
-}
-
 /* Search, and what was picked in it: a game or a folder opens, and a photo or a
  * clip is under the cursor among all there is. False when the page closes. */
 static bool search_in(album_state *st)
@@ -2757,7 +2766,7 @@ static int several_keys(album_state *st)
 		pick_set(st, st->cur, !picked(st, st->cur));
 		return 1;
 	}
-	if (a->in.pressed[IN_Y] || a->in.pressed[st->keys.key[ABK_PREV]] || a->in.pressed[st->keys.key[ABK_NEXT]]) {
+	if (a->in.pressed[st->keys.key[ABK_PREV]] || a->in.pressed[st->keys.key[ABK_NEXT]]) {
 		uisound_play(DS_SOUND_DENY);
 		return 1;
 	}
@@ -2795,6 +2804,13 @@ static bool album_keys(album_state *st)
 		step_sound(a, a->in.pressed[prev] ? IN_L1 : IN_R1, 0, 1);
 		turn_tab(st, a->in.pressed[prev] ? -1 : 1);
 		return true;
+	}
+	/* As with a picture open; a shortcut that has the button keeps it */
+	if (a->in.pressed[IN_START] && abk_of(&st->keys, IN_START) < 0) {
+		if (!can_show(st)) { uisound_play(DS_SOUND_DENY); return true; }
+		uisound_play(DS_SOUND_ACCEPT);
+		album_focus(st, album_show(st, st->cur));
+		return a->running;
 	}
 	if (a->in.pressed[IN_Y] && sorts_here(st)) {
 		uisound_play(DS_SOUND_ACCEPT);
@@ -3076,8 +3092,13 @@ void album_shot(app *a)
 		bottom_run b;
 
 		menu_make(&m, &b, &st);
-		b.m.nrows = MENU_ROWS;
-		b.m.sel = MENU_FAV;
+		bottom_menu_run(a, &b, false);
+	} else if (!strcmp(name, "settings")) {
+		set_menu m;
+		bottom_run b;
+
+		set_make(&m, &b, &st);
+		b.m.nrows = SET_ROWS;
 		bottom_menu_run(a, &b, false);
 	} else if (!strncmp(name, "search-", 7)) {
 		album_find_shot(&st, menu_under, name + 7);

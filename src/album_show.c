@@ -555,7 +555,7 @@ static void order_set(show *w, bool shuffled)
 
 /* ---- its Details ---- */
 
-enum { SR_MUSIC, SR_EACH, SR_ORDER, SR_NAMES, SR_N };
+enum { SR_MUSIC, SR_EACH, SR_ORDER, SR_NAMES, SR_VHS, SR_N };
 typedef struct { show *w; ds_bottom_row row[SR_N]; char music[128], each[32]; key_hint key[3]; } show_rows;
 
 static void rows_now(bottom_run *b)
@@ -569,6 +569,7 @@ static void rows_now(bottom_run *b)
 	c->row[SR_EACH] = (ds_bottom_row){ .word = T(S_ALBUM_SHOW_EACH), .value = c->each };
 	c->row[SR_ORDER] = (ds_bottom_row){ .word = T(S_ALBUM_SHOW_ORDER), .value = T(w->shuffled ? S_ALBUM_SHOW_SHUFFLED : S_ALBUM_SHOW_AS_SHOWN) };
 	c->row[SR_NAMES] = (ds_bottom_row){ .word = T(S_ALBUM_SHOW_NAMES), .value = T(w->names ? S_MENU_ON_TITLE : S_MENU_OFF_TITLE) };
+	c->row[SR_VHS] = (ds_bottom_row){ .word = T(S_SPEED_VHS), .value = album_vhs_word() };
 	b->m.row = c->row;
 	b->m.nrows = SR_N;
 	b->m.key = c->key;
@@ -590,6 +591,8 @@ static bool rows_turn(bottom_run *b, int row, int d)
 		w->names = !w->names;
 		memset(&w->song, 0, sizeof w->song);
 		db_set_int(db_dev(), KEY_NAMES, w->names);
+	} else if (row == SR_VHS) {
+		album_vhs_turn(d);
 	} else {
 		return false;
 	}

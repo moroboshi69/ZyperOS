@@ -1590,6 +1590,10 @@ en = Play from Where You Left Off
 note = A row of Details: shows a code that a phone opens the picture or the video with. Title Case in English.
 en = Send to Phone
 
+[album.settings]
+note = A row of Album's menu, and the heading of what it opens: speed.vhs, album.shortcuts and Immich. Title Case in English.
+en = Album Settings
+
 [album.vhs_clips]
 note = A value of speed.vhs in Album: only clips look like a video tape. The others are Off and album.vhs_all. Title Case in English.
 en = Clips Only
