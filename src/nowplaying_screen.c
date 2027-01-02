@@ -1529,7 +1529,7 @@ unsigned np_draw_video(app *a, const mu_now *mn, float k, float grow)
 	if (mp4c_winding() != 0 && cut <= 0) vplay_wind_said(r, L.pic.y);
 	else if (!vplay_card() && !vplay_choosing() && !vplay_clip() && !vplay_side_on()) vplay_ways(r, L.pic.y, al, video_is_episode(mp4c_track(mn->index)));
 	if (vplay_card()) keyhints_draw(r, h, n, NPV_X, ZYPEROS_SCREEN_W - NPV_X, L.keys_cy, KEYHINTS_SPREAD, true, al);
-	else footline_draw(r, h, n, L.keys_cy, (Uint8)((float)al * (1 - cut)));
+	else if (cut < 1) footline_draw(r, h, n, L.keys_cy, (Uint8)((float)al * (1 - cut)));
 	if (vplay_cut()) cut_panel_draw(r, vplay_cut(), mn->at, vplay_cut_saves(), cut);
 	/* The next card over the band, or lower as the band goes */
 	vplay_draw(a, L.band.y, k);

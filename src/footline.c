@@ -62,3 +62,9 @@ void footline_album(SDL_Renderer *r, const key_hint *h, int n, int cy, Uint8 alp
 	for (int i = 0; i < n; i++) start = start || !strcmp(h[i].key, "START");
 	line(r, start ? ALBUM_START : ALBUM, h, n, cy, alpha);
 }
+
+void footline_album_row(SDL_Renderer *r, const key_hint *h, int n, int cy, Uint8 alpha)
+{
+	while (n > 1 && keyhints_rows(h, n, ROOM, KEYHINTS_GAP_SPREAD, keyhints_width, (int[KEYHINTS_MAX + 1]){ 0 }) > 1) n--;
+	footline_album(r, h, n, cy, alpha);
+}

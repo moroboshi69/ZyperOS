@@ -17,4 +17,8 @@ void footline_draw(SDL_Renderer *r, const key_hint *h, int n, int cy, Uint8 alph
  * are longer */
 void footline_album(SDL_Renderer *r, const key_hint *h, int n, int cy, Uint8 alpha);
 
+/* ...over a strip of pictures, which leaves room for one row: the last of `h`
+ * that do not fit in the row are left out, and Help has them all */
+void footline_album_row(SDL_Renderer *r, const key_hint *h, int n, int cy, Uint8 alpha);
+
 #endif

@@ -406,7 +406,7 @@ static void draw_bars(viewer *v)
 	if (it->lost != ALB_MENDING) hints[nf++] = (key_hint){ "X", T(S_GAMES_DETAILS) };
 	if (it->lost != ALB_MENDING)
 		hints[nf++] = (key_hint){ "A", T(it->lost ? S_UPDATE_TRY_AGAIN : plays(v) ? S_MP4_HINT_PLAY : S_ALBUM_HIDE_BARS) };
-	footline_album(r, hints, nf, H - (768 - DS_FOOT_Y), 255);
+	footline_album_row(r, hints, nf, H - (768 - DS_FOOT_Y), 255);
 }
 
 static void draw_sheet(viewer *v, unsigned now)

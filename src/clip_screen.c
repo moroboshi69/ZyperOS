@@ -760,6 +760,7 @@ void clip_said_shot(album_state *st, int at, int k)
 	if (k < 0 || k > (int)(sizeof WHY / sizeof *WHY)) return;
 	if (k == (int)(sizeof WHY / sizeof *WHY)) {       /* an update left clips with an old emulator */
 		cq_text(CQ_ALBUM_KEPT, s, sizeof s, 12);
+		ui_fit_frame();   /* the question covers the page's words (the host's fit check) */
 		confirm_preview(st->a, CQ_ALBUM_KEPT, s);
 		return;
 	}

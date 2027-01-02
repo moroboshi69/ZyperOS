@@ -670,14 +670,14 @@ note = The heading of a page or of a part of a page of Help. Title Case in Engli
 en = Copy to a Phone or Computer
 zh-Hans = 复制到手机或电脑
 es = Copiar a un celular o computadora
-pt-BR = Copiar para um celular ou computador
-fr = Copier vers un téléphone ou un ordinateur
+pt-BR = Copiar para celular ou computador
+fr = Copier vers téléphone ou ordinateur
 de = Auf Handy oder Computer kopieren
 ja = スマホやパソコンにコピー
 it = Copiare su telefono o computer
 vi = Chép sang điện thoại hoặc máy tính
 ko = 휴대폰이나 컴퓨터로 복사
-ru = Копирование на телефон или компьютер
+ru = Копия на телефон или компьютер
 
 [help.t_clip_plays]
 note = The heading of a page or of a part of a page of Help. Title Case in English.

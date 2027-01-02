@@ -377,16 +377,23 @@ void cq_text(cq_id q, char *out, size_t n, ...)
 		}
 	} else {
 		/* Two sentences, every argument a string: the first's, then the
-		 * second's, as many as each one's conversions take */
+		 * second's, as many as each one's conversions take. A count's first
+		 * has the count alone. */
 		const char *s[8] = { "", "", "", "", "", "", "", "" };
 		const char *f1 = T(d->text), *f2 = T(d->text2);
 		int k1 = conversions(f1), k2 = conversions(f2), i;
 		char one[512], two[512];
 
+		if (d->flags & CQ_COUNTED) {
+			const int count = va_arg(ap, int);
+
+			snprintf(one, sizeof one, TN(d->text, count), count);
+			k1 = 0;
+		}
 		if (k1 > 4) k1 = 4;
 		if (k2 > 4) k2 = 4;
 		for (i = 0; i < k1 + k2; i++) s[i] = va_arg(ap, const char *);
-		snprintf(one, sizeof one, f1, s[0], s[1], s[2], s[3]);
+		if (!(d->flags & CQ_COUNTED)) snprintf(one, sizeof one, f1, s[0], s[1], s[2], s[3]);
 		snprintf(two, sizeof two, f2, s[k1], s[k1 + 1], s[k1 + 2], s[k1 + 3]);
 		snprintf(out, n, T(S_PANEL_JOIN), one, two);
 		parts_keep(out, one, two);

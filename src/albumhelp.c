@@ -748,7 +748,11 @@ static void draw_page(help *h, app *a, int page, int line, float y, int dy, floa
 			const row *q = &L.row[p->first + j];
 			const int cy = dy + TOP + q->y - (int)lroundf(y) + (p->head ? HEAD_LINE : BODY_LINE) / 2;
 			TTF_Font *f = p->head ? head : body;
+			/* A line at the page's end is cut by it, and is not on the keys below (the host's fit check) */
+			const bool ends = cy - KEY / 2 < dy + TOP - 8 || cy + KEY / 2 > dy + TOP + IN_VIEW;
 
+			if (cy + KEY / 2 < dy + TOP - 8 || cy - KEY / 2 > dy + TOP + IN_VIEW) continue;
+			if (ends) ui_fit_away(true);
 			for (int z = 0; z < q->n; z++) {
 				const piece *b = &L.piece[q->first + z];
 
@@ -756,6 +760,7 @@ static void draw_page(help *h, app *a, int page, int line, float y, int dy, floa
 				else if (b->key) ui_button_pressed(r, b->key, x0 + b->x + b->w / 2, cy, KEY, UI_BUTTON_PLAIN, 0, 1, k);
 				else ui_text(r, f, b->s, x0 + b->x, ui_cap_y(f, cy), -1, dimmed(p->head || (p->step && !j && !z) ? ui_col(theme()->accent_ink, 255) : UI_TEXT, k));
 			}
+			if (ends) ui_fit_away(false);
 		}
 	}
 	SDL_RenderSetClipRect(r, NULL);
