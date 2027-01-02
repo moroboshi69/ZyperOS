@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* libzyvideo's own parts. unit.c, order.c and facts.c are plain C and link nothing;
+/* libzyvideo's own parts. unit.c, order.c, facts.c and measure.c are plain C and link nothing;
  * decode.c is the one file that knows FFmpeg; video.c is the one that knows
  * SDL. So the decoder is tested on broken streams with no SDL in the build. */
 #ifndef ZYVIDEO_INTERNAL_H
@@ -60,6 +60,9 @@ bool zyv__follows(zyv_order *o, const uint8_t *unit, size_t bytes, bool key);
  * A line is one measured size at one rate. It covers a picture of no more
  * pixels at no higher a rate, opened the same way. */
 bool zyv__facts_can(const char *path, zy_codec codec, int w, int h, int fps, bool low_delay);
+/* Whether the file has a `video` line at all: with none, nobody measured
+ * that handheld, or it is a board that differs from the measured one */
+bool zyv__facts_measured(const char *path);
 
 /* ---- The decoder (decode.c) ---- */
 
@@ -81,6 +84,28 @@ bool zyv__put(zyv_decoder *d, const uint8_t *unit, size_t bytes, long long pts);
 /* The next picture into `f`, good until the next call here or zyv__close */
 bool zyv__take(zyv_decoder *d, zyv_frame *f);
 void zyv__close(zyv_decoder *d);
+
+/* ---- A handheld that measures itself (measure.c) ---- */
+
+/* The clock in ms, and a wait until it says so. NULL is the real one. */
+typedef struct zyv_clock {
+	double (*now)(void);
+	void (*until)(double ms);
+} zyv_clock;
+/* Decode `film` as a stream comes, each picture given to `show` as an app
+ * would have it. How many of its pictures a second this handheld keeps up
+ * with: 60, 30 or 0, and -1 where there is no film to say it. */
+int zyv__measure(const char *film, const zyv_clock *clock, bool (*show)(void *with, const zyv_frame *f), void *with);
+/* What such an answer covers: as a `video` line for low delay does, a picture
+ * of no more pixels at no higher a rate */
+bool zyv__measured_can(int measured, zy_codec codec, int w, int h, int fps, bool low_delay);
+/* The clocks that the kernel's devfreq folder `dir` has, the memory's among
+ * them: each name with its steps, and where there is one step, where it is */
+void zyv__clocks(const char *dir, char *out, size_t n);
+/* The answer kept in `path` for this system and the facts `facts`, or -1.
+ * `sure`: it need not be measured again. */
+int zyv__kept(const char *path, const char *facts, bool *sure);
+bool zyv__keep(const char *path, const char *facts, int fps, bool sure);
 
 /* zy_video_error's sentence, printf's way; always false */
 bool zyv__no(const char *format, ...)

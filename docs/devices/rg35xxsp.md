@@ -462,7 +462,9 @@ differs in the panel's first compatible string
 panel firmware blob (`dts/README`). One owner reports that the v2 panel gives a
 right picture on their unit on 1.1.3-rc.2. On the same unit, the plus tree gave
 a white picture with a dark strip at the right, and sound and buttons worked.
-This is one report, without a log.
+A log of a unit on the v2 tree, also on 1.1.3-rc.2, names the model
+`Anbernic RG35XX SP (v2 panel)` and has the panel at 640x480 in every one of
+its eight starts.
 
 ### The headphone jack
 

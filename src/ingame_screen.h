@@ -117,13 +117,27 @@ void gm_backdrop(app *a, void *ctx, float k);
 /* The paused frame the Display list's picture draws (NULL: the stand-in),
  * and a shot's --gm-source */
 void gm_preview_frame(SDL_Texture *bg);
-/* Quick Settings' tile of Multiplayer (src/quick_tiles.c): whether a second
- * player has something to play with in the paused game, and Multiplayer over
- * that game's frame, `over` and `ctx` what the sheet is over (sheet_over).
- * True: every menu over the game closes, as it goes on with the second player
- * or is on its way out, by Quit, by a match of its own or by POWER. */
-bool gm_multiplayer_here(app *a);
-bool gm_multiplayer_page(app *a, const menu_style *over, void *ctx);
+/* Who else can play the paused game, and by what: the in-game menu's
+ * Multiplayer row (Link Cable where that is all there is) and Quick Settings'
+ * tile are both made of this, so neither says what the other does not. */
+typedef struct {
+	bool page;     /* Multiplayer has a page: a match, or a second player in the game as it is */
+	bool second;   /* ...the second player: a browser, a USB controller, Take Turns */
+	bool link;     /* the Game Boy's Link Cable */
+} gm_players;
+gm_players gm_players_here(app *a);
+/* The Link Cable has no adapter to play over */
+bool gm_link_quiet(void);
+/* How it is now, as the row says it, NULL for no word; `on`: somebody plays or is waited for */
+const char *gm_players_value(const gm_players *p, bool *on);
+/* A on the row and on the tile, over `over` and `ctx`: Multiplayer's page, or
+ * the Link Cable's. Back from it, the game goes on with the other player, or
+ * it is on its way out, by Quit, by a match of its own or by POWER. */
+typedef enum { GM_PLAY_BACK, GM_PLAY_ON, GM_PLAY_OUT } gm_play_end;
+gm_play_end gm_players_open(app *a, const gm_players *p, SDL_Texture *bg, const menu_style *over, void *ctx);
+/* The same for Quick Settings, `over` and `ctx` what the sheet is over
+ * (sheet_over). True: every menu over the game closes. */
+bool gm_players_sheet(app *a, const gm_players *p, const menu_style *over, void *ctx);
 extern int    shot_gm_src_w, shot_gm_src_h;
 extern double shot_gm_aspect;
 void game_menu(app *a);

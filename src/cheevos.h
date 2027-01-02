@@ -97,11 +97,19 @@ bool chv_note_progress(int id, const char *text);
 bool chv_progress_said(int id);
 
 /* MENU > Connections > RetroAchievements > Progress Pop-ups, in the device
- * database: "off" for Off; anything else, or nothing, is On. Unlocks are said
- * either way. */
+ * database: "off" for Off; anything else, or nothing, is On. Unlocks are
+ * Achievement Pop-ups', below. */
 #define CHV_POPUPS_KEY "cheevos.progress"
 bool chv_progress_popups(void);
 void chv_progress_popups_set(bool on);
+
+/* Achievement Pop-ups, the row above it, kept the same way: whether a game
+ * says an unlock, mastery, and its set as it starts ("3 of 36 unlocked") or
+ * arrives. Off, an unlock is recorded, listed and sent as ever: only the
+ * pop-up and its sound stay away. */
+#define CHV_UNLOCK_POPUPS_KEY "cheevos.popups"
+bool chv_unlock_popups(void);
+void chv_unlock_popups_set(bool on);
 
 int         chv_count(void);
 const cheevo *chv_at(int i);

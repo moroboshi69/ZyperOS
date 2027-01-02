@@ -42,7 +42,6 @@ EXCEPT = {
         "src/cheats_screen.c:on_key",           # its Cheats
         "src/coreopts_page.c:cop_key",          # its Core Settings
         "src/multiplayer_screen.c:hub",         # its Multiplayer
-        "src/multiplayer_local.c:continue_match",    # the menu of a match
         "src/multiplayer_local.c:held_match",   # the match held for the other handheld
         "src/link_screen.c:link_page",          # its Link Cable
         "src/link_screen.c:link_held",          # the game held for the other handheld
@@ -107,7 +106,6 @@ READS = {
     "src/morelist.c:more_key": {"X": "close"},
     "src/mpage.c:bottom_menu_run": {"X": "close"},
     "src/mpage.c:mpage_run": {"X": "details", "Y": "second"},                 # the page's own, or deny
-    "src/multiplayer_local.c:continue_match": {"X": "quit"},                  # ends the match
     "src/multiplayer_local.c:held_match": {"X": "quit"},                      # ends the match
     "src/multiplayer_screen.c:hub": {"X": "quit"},                            # over a game only
     "src/multiplayer_screen.c:code_keys": {"Y": "second"},                    # the address by name or by number
@@ -205,7 +203,7 @@ STAYS = {
         "src/powerscreens.c:chg_send_off_check", "src/powerscreens.c:lowbatt_gate",
     },
     # A page of the menu over a game that ends the game itself at POWER
-    "game": {"src/ingame_screen.c:controls_pages", "src/multiplayer_local.c:continue_match"},
+    "game": {"src/ingame_screen.c:controls_pages"},
     # What takes the input for MP4's screens: each of them asks (mp4_quick)
     "mp4": {"src/nowplaying_screen.c:mp4_input"},
 }

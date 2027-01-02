@@ -194,7 +194,7 @@ static bool send_moving(share_send_stage s) { return s == SS_MOVING || s == SS_H
 static systems_cfg g_sys;
 static int g_sys_read;      /* 0 not yet, 1 read, -1 could not */
 
-static const systems_cfg *all_systems(void)
+const systems_cfg *all_systems(void)
 {
 	char path[LIB_PATH];
 

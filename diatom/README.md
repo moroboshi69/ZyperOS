@@ -117,6 +117,7 @@ python3 test/multiplayer.py build/desktop/diatom build/desktop/stubcore.so build
 The resident protocol advertises `temporary=1` in `READY`.
 The launcher checks this field before it sends `RUN` with `temporary=1`, `paused=1` and `saves` set to a private directory.
 Diatom uses this directory for both core paths. It bypasses battery and state files.
+`preview` can name a file in this directory, for the picture under the launcher's menu. Any other path is refused.
 The launcher sends `PAUSE` after its startup commands. Diatom then replies `PAUSED`.
 Use `SETGUEST` with a session ID for a browser or `SETUSB2` for a controller. Send `RESUME` to play.
 Diatom answers `GUEST` with the same `id=`. The shared file holds it too, so a late answer or an old file is never taken for another session.

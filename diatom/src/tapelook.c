@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "tapefont.h"
+#include "taperow.h"
 #include "tapewords.h"
 
 /* Rows of the dark gap between two pictures, 45 of 525 lines */
@@ -17,10 +18,20 @@
 /* A letter is 5 x 7 dots of 2 x 2, 12 to the next */
 #define LETTER 12
 
+/* A line's own page: beside it room for what its smear reads, and as many rows
+ * as the tallest line has with that */
+#define PAD  32
+#define ROWS 112
+
 static struct {
 	uint32_t *raw, *out;
-	float    *text;
 	size_t    cap;
+	/* Rows in the making, for a picture `wide` dots across (rows_for) */
+	int       wide;
+	uint8_t  *text;                    /* ROWS of a line's letters, 255 where there is one */
+	uint8_t  *color[3], *slid[2];      /* a row's red, green and blue with as much again on each side */
+	int16_t  *part[7];
+	uint32_t *line[3];
 	uint8_t   noise[NOISE];            /* 0 to 255 */
 	bool      noisy;
 	uint32_t  rnd;
@@ -29,6 +40,10 @@ static struct {
 	double from, lasts, by, at[10], next;
 	unsigned slips;
 } T;
+
+/* A picture in the look's own dots, `w` x `h`; each is `z` x `z` of the
+ * picture's, which keep their colors: 2 on the player's page, 1 in a game */
+typedef struct { uint32_t *px; int w, h, z; } sheet;
 
 static double unit(void)
 {
@@ -69,6 +84,48 @@ void tape_begin(void)
 }
 
 unsigned tape_slips(void) { return T.slips; }
+
+static void rows_free(void)
+{
+	free(T.text);
+	T.text = NULL;
+	T.wide = 0;
+}
+
+/* The rows for a picture `w` dots across, in one piece */
+static bool rows_for(int w)
+{
+	const size_t n = ((size_t)w + 7) & ~(size_t)7, text = (n + 2 * PAD) * ROWS, color = 3 * n, part = (n + 2 * PAD) * sizeof(int16_t);
+	uint8_t *p;
+	int i;
+
+	if (w <= T.wide) return true;
+	rows_free();
+	/* All of it is a whole number of eights, so each part lies as it must */
+	if (!(p = malloc(text + 5 * color + 7 * part + 3 * n * sizeof(uint32_t)))) return false;
+	T.text = p;
+	p += text;
+	for (i = 0; i < 3; i++, p += color) T.color[i] = p + n;
+	for (i = 0; i < 2; i++, p += color) T.slid[i] = p + n;
+	for (i = 0; i < 7; i++, p += part) T.part[i] = (int16_t *)(void *)p;
+	for (i = 0; i < 3; i++, p += n * sizeof(uint32_t)) T.line[i] = (uint32_t *)(void *)p;
+	T.wide = (int)n;
+	return true;
+}
+
+static void noise_made(void)
+{
+	int i;
+
+	if (T.noisy) return;
+	if (!T.rnd) T.rnd = 1;
+	for (i = 0; i < NOISE; i++) T.noise[i] = (uint8_t)(unit() * 256.0);
+	T.noisy = true;
+}
+
+/* Row `y` of a line's page */
+static uint8_t *text_row(int y) { return T.text + (size_t)y * (size_t)(T.wide + 2 * PAD) + PAD; }
+static void text_clear(int rows) { memset(T.text, 0, (size_t)rows * (size_t)(T.wide + 2 * PAD)); }
 
 /* How far down the picture has slipped at `t` seconds, in rows. A roll is not
  * even: it catches, slips on by uneven steps, and now and then falls back. */
@@ -166,29 +223,100 @@ static int runs_w(const run *r, int n, int s, double cap)
 	return w;
 }
 
-/* A drawn line put in `to` at a size of its own, each dot the mean of what it
- * covers, its capitals' top at `y` */
-static void put_drawn(float *to, int W, int H, const tape_word *m, int left, int y, double cap)
+/* A drawn line at a size of its own, `w` x `h`, each dot the mean of what it
+ * covers */
+static bool drawn_at(uint8_t *to, int w, int h, const tape_word *m, double z)
+{
+	float *row = malloc((size_t)w * 2 * sizeof *row), *sum = row + w;
+	int i, j, u, v, had = -1;
+
+	if (!row) return false;
+#ifdef TAPEROW_COUNT
+	taperow_drawn++;
+#endif
+
+	for (j = 0; j < h; j++, to += w) {
+		const double b0 = j * z, b1 = fmin(m->h, (j + 1) * z);
+
+		for (i = 0; i < w; i++) sum[i] = .5f;
+		for (v = (int)b0; v < m->h && v < b1; v++) {
+			const float much = (float)((fmin(b1, v + 1) - fmax(b0, v)) / (b1 - b0));
+
+			/* The row two of them share is read once */
+			for (i = 0; had != v && i < w; i++) {
+				const uint8_t *s = m->px + (size_t)v * (size_t)m->w;
+				const float a0 = (float)(i * z), a1 = fminf((float)m->w, (float)((i + 1) * z));
+				const int first = (int)a0, last = (int)ceilf(a1) - 1;
+				int whole = 0;
+
+				if (a1 <= a0) { row[i] = 0; continue; }
+				if (last <= first) { row[i] = s[first]; continue; }
+				for (u = first + 1; u < last; u++) whole += s[u];
+				row[i] = (s[first] * ((float)(first + 1) - a0) + (float)whole + s[last] * (a1 - (float)last)) / (a1 - a0);
+			}
+			had = v;
+			for (i = 0; i < w; i++) sum[i] += row[i] * much;
+		}
+		for (i = 0; i < w; i++) to[i] = (uint8_t)sum[i];
+	}
+	free(row);
+	return true;
+}
+
+/* What a space as wide as it is asked for has (space_of) */
+static const uint8_t NOTHING[DECK_W];
+
+/* Those drawn last, kept: a line is the same from one picture to the next. One
+ * is known by all of its dots and its size, as whoever draws them can have
+ * another word at the same place in memory by then. */
+#define KEPT 48
+static struct { uint64_t of; unsigned used; size_t cap; uint8_t *px; } g_kept[KEPT];
+static unsigned g_kept_use;
+
+static const uint8_t *drawn_kept(const tape_word *m, int w, int h, double z)
+{
+	const size_t n = (size_t)m->w * (size_t)m->h, need = (size_t)w * (size_t)h;
+	uint64_t of = 0xcbf29ce484222325u, v;
+	size_t i;
+	int old = 0;
+
+#define MIX(V) (of = (of ^ (V)) * 0x9e3779b97f4a7c15u, of ^= of >> 29)
+	memcpy(&v, &z, sizeof v);
+	MIX(v);
+	MIX((uint64_t)(unsigned)m->w << 32 | (unsigned)m->h);
+	for (i = 0; i + 8 <= n; i += 8) { memcpy(&v, m->px + i, 8); MIX(v); }
+	for (; i < n; i++) MIX(m->px[i]);
+#undef MIX
+	for (i = 0; i < KEPT; i++) {
+		if (g_kept[i].used && g_kept[i].of == of) { g_kept[i].used = ++g_kept_use; return g_kept[i].px; }
+		if (g_kept[i].used < g_kept[old].used) old = (int)i;
+	}
+	if (need > g_kept[old].cap) {
+		free(g_kept[old].px);
+		g_kept[old].cap = (g_kept[old].px = malloc(need)) ? need : 0;
+	}
+	g_kept[old].used = 0;
+	if (!g_kept[old].px || !drawn_at(g_kept[old].px, w, h, m, z)) return NULL;
+	g_kept[old].of = of;
+	g_kept[old].used = ++g_kept_use;
+	return g_kept[old].px;
+}
+
+/* One put on the line's page, `W` across and `H` down, its capitals' top at
+ * `y` and `cap` high */
+static void put_drawn(int W, int H, const tape_word *m, int left, int y, double cap)
 {
 	const double z = (double)m->cap_h / cap;
 	const int w = drawn_w(m, cap), top = y - (int)lround(m->cap_y / z), h = (int)ceil(m->h / z);
+	const uint8_t *s;
 	int i, j;
 
-	for (j = 0; j < h; j++) {
-		const double b0 = j * z, b1 = fmin(m->h, (j + 1) * z);
+	if (m->px == NOTHING || w < 1 || h < 1 || !(s = drawn_kept(m, w, h, z))) return;
+	for (j = top < 0 ? -top : 0; j < h && top + j < H; j++) {
+		uint8_t *o = text_row(top + j);
 
-		if (top + j < 0 || top + j >= H) continue;
-		for (i = 0; i < w; i++) {
-			const double a0 = i * z, a1 = fmin(m->w, (i + 1) * z);
-			double sum = 0.0;
-			int u, v;
-
-			if (left + i < 0 || left + i >= W || a1 <= a0 || b1 <= b0) continue;
-			for (v = (int)b0; v < m->h && v < b1; v++)
-				for (u = (int)a0; u < m->w && u < a1; u++)
-					sum += m->px[v * m->w + u] * (fmin(a1, u + 1) - fmax(a0, u)) * (fmin(b1, v + 1) - fmax(b0, v));
-			to[(top + j) * W + left + i] = fmaxf(to[(top + j) * W + left + i], (float)(sum / ((a1 - a0) * (b1 - b0) * 255.0)));
-		}
+		for (i = left < 0 ? -left : 0; i < w && left + i < W; i++)
+			if (s[j * w + i] > o[left + i]) o[left + i] = s[j * w + i];
 	}
 }
 
@@ -213,6 +341,16 @@ static void recap_mask(run *r, tape_word *m, uint8_t *alpha)
 	r->m = m;
 }
 
+/* The grain of a row of `n` dots from `x` on: the noise from `at`, `each` dots
+ * to one of it */
+static const uint8_t *grain_row(int at, int x, int n, int each)
+{
+	uint8_t *o = T.slid[0];
+
+	for (int i = x / each, left = n + x % each; left > 0; i++, left -= each, o += each) memset(o, T.noise[(i + at) & (NOISE - 1)], (size_t)each);
+	return T.slid[0] + x % each;
+}
+
 /* ---- the recorder's words ----
  *
  * Never crisp: a tape holds little detail across, so each line of them is
@@ -221,13 +359,15 @@ static void recap_mask(run *r, tape_word *m, uint8_t *alpha)
  * parts of the picture behind them dimmed, keep them readable on a white
  * game (a Game Boy's); a dark picture is left as it is. Put in the picture before the lines, which
  * bend them with it. */
-static void words(run *r, int n, bool right, int y, int s, int w, int h, uint64_t ms, double gone, bool recap)
+static void words(const sheet *S, run *r, int n, bool right, int y, int s, uint64_t ms, double gone, bool recap, int times)
 {
+	const int w = S->w, h = S->h;
 	const int tick = (int)(ms / 50), shake = (int)(ms / 70);
 	const int f = T.noise[shake & (NOISE - 1)];
 	const float a = (f < 31 ? 0.45f : 0.8f + 0.2f * (float)f / 255.0f) * (float)(1.0 - clamp(gone, 0.0, 1.0));
 	int i, j, q, u, v, x, yy, ch, drawn = 0, wide, left, at;
 	double cap = 14.0 * s;
+	static const int SMEAR[4] = { TR_QB(.22), TR_QB(.36), TR_QB(.2), TR_QB(.22) };
 
 	/* In Last Time On the search bar can pull a row 20 pixels to the
 	 * left (k=.7, worn=0). Leave room for the color split, outline,
@@ -262,10 +402,17 @@ static void words(run *r, int n, bool right, int y, int s, int w, int h, uint64_
 	const int X1 = x1 + 10 > w - 8 ? w - 8 : x1 + 10, Y0 = y - 3 - over, Y1 = y + 14 * s + 3 + over;
 
 	if (a < .01f || Y0 < 1 || Y1 >= h - 1 || X1 <= X0) return;
-	for (yy = Y0 - 2 < 0 ? 0 : Y0 - 2; yy <= Y1 + 1 && yy < h; yy++) memset(T.text + (size_t)yy * (size_t)w, 0, (size_t)w * sizeof *T.text);
+	/* The line's page begins two rows over it */
+	const int up = Y0 - 2, n8 = (X1 - X0 + 7) & ~7;
+	int16_t *soft = T.part[0], *ramp = T.part[1];
+	const taperow_mask m = { T.part[2], T.part[3], { T.part[4], T.part[5], T.part[6] } };
+	const size_t across = (size_t)(T.wide + 2 * PAD);
+	const q8 much = q8_all(TR_Q(a)), fade = q8_all(TR_QB(.24)), least = q8_all(TR_Q(.76)), most = q8_all(TR_Q(.96));
+
+	text_clear(Y1 - Y0 + 4);
 	for (at = left; n > 0; n--, r++) {
 		if (r->m) {
-			put_drawn(T.text, w, h, r->m, at, y, cap);
+			put_drawn(w, Y1 - Y0 + 4, r->m, at, y - up, cap);
 			at += drawn_w(r->m, cap);
 			continue;
 		}
@@ -276,37 +423,50 @@ static void words(run *r, int n, bool right, int y, int s, int w, int h, uint64_
 					for (v = 0; v < 2 * s; v++)
 						for (u = 0; u < 2 * s; u++) {
 							x = at + (i * LETTER + q * 2) * s + u;
-							if (x >= 0 && x < w) T.text[(y + j * 2 * s + v) * w + x] = 1.0f;
+							if (x >= 0 && x < w) text_row(y - up + j * 2 * s + v)[x] = 255;
 						}
 				}
 		at += r->n * LETTER * s;
 	}
+	/* How much of what is behind them is dimmed, across: less at the ends */
+	for (x = 0; x < n8; x++) {
+		const int in = x < X1 - X0 - 1 - x ? x : X1 - X0 - 1 - x;
+
+		ramp[x] = in < 0 ? 0 : (int16_t)TR_Q(fmin(1.0, (in + 1) / 7.0));
+	}
 	for (yy = Y0; yy < Y1; yy++) {
-		const float *r = T.text + (size_t)yy * (size_t)w, *up = r - w, *dn = r + w;
-		const float *up2 = yy >= 2 ? up - w : up, *dn2 = yy + 2 < h ? dn + w : dn;
 		const int g = T.noise[(yy * 31 + tick * 197) & (NOISE - 1)], sh = g < 26 ? -1 : g > 229 ? 1 : 0;
+		const int down = yy - Y0 < Y1 - 1 - yy ? yy - Y0 : Y1 - 1 - yy;
+		const q8 dim = q8_all(TR_QB(.72 * fmin(1.0, (down + 1) / 4.0) * a * 32767 / 32768));
+		/* The row, its dot `x` the one that stands at `x` + sh, and its smear */
+		const uint8_t *c = text_row(yy - up) + X0 + sh, *over2 = c - 2 * across, *under2 = c + 2 * across;
+		const uint8_t *still = c - sh;
+		const int16_t *o = soft + 8 + sh;
 
-#define SOFT(X) (r[(X) - 2] * .1f + r[(X) - 1] * .18f + r[X] * .22f + r[(X) + 1] * .18f + r[(X) + 2] * .1f + (up[X] + dn[X]) * .11f)
-		for (x = X0; x < X1; x++) {
-			const int X = x + sh;
-			const float edge = X >= 6 && X < w - 6 ? SOFT(X - 3) + SOFT(X - 1) + SOFT(X + 1) + SOFT(X + 3) + (up2[X] + dn2[X] + up2[X - 2] + dn2[X + 2]) * .3f : SOFT(X);
-			const float dark = 1.0f - fminf(.85f, edge * .9f) * a;
-			const float one = narrow ? r[x] * 1.1f + SOFT(X) * .12f :
-			                  SOFT(X) * .95f + (X >= 10 ? SOFT(X - 6) * .2f : 0.0f);
-			const float grain = (.76f + .24f * (float)T.noise[((x >> 1) + yy * 131 + tick * 613) & (NOISE - 1)] / 255.0f) * a;
-			uint32_t c = T.raw[yy * w + x], o = 0;
-			const float lum = (float)((c >> 16 & 255) + 2 * (c >> 8 & 255) + (c & 255)) / 1020.0f;
-			const int in = (x - X0 < X1 - 1 - x ? x - X0 : X1 - 1 - x), down = (yy - Y0 < Y1 - 1 - yy ? yy - Y0 : Y1 - 1 - yy);
-			const float shade = 1.0f - .72f * lum * lum * fminf(1.0f, (float)(in + 1) / 7.0f) * fminf(1.0f, (float)(down + 1) / 4.0f) * a;
+		const uint8_t *grain = grain_row(yy * 131 + tick * 613, X0, n8, 2);
 
-			for (ch = 0; ch < 3; ch++) {
-				const float k = fminf(.96f, SOFT(X + (ch - 1) * 2) * (narrow ? .25f : .7f) + one) * grain;
+		taperow_soft(soft, still - 8, still - 8 - across, still - 8 + across, n8 + 16, 1, SMEAR);
+		for (x = 0; x < n8; x += 8) {
+			const q8 around = q8_mul(q8_four(over2 + x, under2 + x, over2 + x - 2, under2 + x + 2), q8_all(TR_QB(.6)));
+			const q8 edge = q8_add(q8_add(q8_add(q8_at(o + x - 3), q8_at(o + x - 1)), q8_add(q8_at(o + x + 1), q8_at(o + x + 3))), q8_add(around, around));
+			const q8 one = narrow ? q8_add(q8_add(q8_byte(still + x), q8_mul(q8_byte(still + x), q8_all(TR_QB(.1)))), q8_mul(q8_at(o + x), q8_all(TR_Q(.12))))
+			                      : q8_add(q8_mul(q8_at(o + x), q8_all(TR_Q(.95))), q8_mul(q8_at(o + x - 6), q8_all(TR_Q(.2))));
+			const q8 lit = q8_mul(q8_add(least, q8_mul(q8_byte(grain + x), fade)), much);
 
-				o |= (uint32_t)((float)((c >> (ch * 8)) & 255) * dark * shade * (1.0f - k) + (ch ? 238.0f : 250.0f) * k) << (ch * 8);
-			}
-			T.raw[yy * w + x] = o;
+			q8_to(m.cut + x, q8_mul(q8_min(q8_mul(edge, q8_all(TR_Q(.9))), q8_all(TR_Q(.85))), much));
+			q8_to(m.dim + x, q8_mul(q8_at(ramp + x), dim));
+			for (ch = 0; ch < 3; ch++)
+				q8_to(m.lit[ch] + x, q8_mul(q8_min(q8_add(q8_mul(q8_at(o + x + (ch - 1) * 2), q8_all(narrow ? TR_Q(.25) : TR_Q(.7))), one), most), lit));
 		}
-#undef SOFT
+		/* The last eight can go on past its end: nothing there is touched */
+		for (x = X1 - X0; x < n8; x++) m.cut[x] = m.lit[0][x] = m.lit[1][x] = m.lit[2][x] = 0;
+		for (i = 0; S->z > 1 && i < 5; i++) {
+			int16_t *p = T.part[2 + i];
+
+			for (x = n8 - 1; x >= 0; x--) p[2 * x] = p[2 * x + 1] = p[x];
+		}
+		for (j = 0; j < S->z; j++)
+			taperow_put(S->px + ((size_t)(yy * S->z + j) * (size_t)w + (size_t)X0) * (size_t)S->z, &m, n8 * S->z, times);
 	}
 }
 
@@ -334,14 +494,15 @@ static void recap_row(const tape_word *const *m, int n, int s, int w, int y)
 	}
 	x = w - 10 - wide;
 	for (int i = 0; i < n; i++) {
-		if (m[i]) put_drawn(T.text, w, 52 * s, m[i], x, y, cap);
+		if (m[i]) put_drawn(w, 52 * s, m[i], x, y, cap);
 		x += m[i] ? drawn_w(m[i], cap) : space;
 	}
 }
 
 /* The same words with VHS Effect off, white with a dark edge. */
-static void plainly(const tape_look *l, int s, int w, int h)
+static void plainly(const sheet *S, const tape_look *l, int s)
 {
+	const int w = S->w, h = S->h;
 	const char *part[3] = { l->gone < .5 ? l->top : NULL, l->gone < .5 ? l->under : NULL, l->foot_gone < .5 ? l->foot : NULL };
 	const tape_word *m[48];
 	int n = 0, i, k, x, y, wide = 0, separator = -1, bottom = 32 * s;
@@ -377,7 +538,7 @@ static void plainly(const tape_look *l, int s, int w, int h)
 	if (l->recap) {
 		bottom = 52 * s;
 		if (h <= bottom) return;
-		memset(T.text, 0, (size_t)w * (size_t)(bottom + 1) * sizeof *T.text);
+		text_clear(bottom + 1);
 		if (separator > 0 && separator + 1 < n && plain_width(m, n, 7.0 * s, 3 * s) > w - 20) {
 			recap_row(m, separator, s, w, 12 * s);
 			recap_row(m + separator + 1, n - separator - 1, s, w, 32 * s);
@@ -389,29 +550,82 @@ static void plainly(const tape_look *l, int s, int w, int h)
 			wide = plain_width(m, n, cap, space);
 			if (wide <= w - 20 || cap <= 6.0) break;
 		}
-		memset(T.text, 0, (size_t)w * (size_t)(34 * s) * sizeof *T.text);
+		text_clear(34 * s);
 		for (x = w - 10 - wide, i = 0; i < n; i++) {
-			if (m[i]) put_drawn(T.text, w, bottom, m[i], x, 12 * s, cap);
+			if (m[i]) put_drawn(w, bottom, m[i], x, 12 * s, cap);
 			x += m[i] ? drawn_w(m[i], cap) : space;
 		}
 	}
-	for (y = 1; y < bottom; y++)
-		for (x = 1; x < w - 1; x++) {
-			const float *t = T.text + (size_t)y * (size_t)w + x, one = fminf(1.0f, *t);
-			const float edge = fminf(1.0f, t[-1] + t[1] + t[-w] + t[w] + t[-w - 1] + t[w + 1] + t[-w + 1] + t[w - 1] + one);
-			uint32_t c = T.raw[y * w + x], o = 0;
+	for (y = 1; y < bottom; y++) {
+		const uint8_t *t = text_row(y), *up = text_row(y - 1), *dn = text_row(y + 1);
+		uint32_t *px = S->px + (size_t)y * (size_t)w;
 
-			if (edge <= 0.0f) continue;
+		for (x = 1; x < w - 1; x++) {
+			const int all = t[x - 1] + t[x + 1] + up[x] + dn[x] + up[x - 1] + dn[x + 1] + up[x + 1] + dn[x - 1] + t[x];
+			const float one = (float)t[x] / 255.0f, edge = fminf(1.0f, (float)all / 255.0f);
+			uint32_t c, o = 0;
+
+			if (!all) continue;
+			c = px[x];
 			for (i = 0; i < 24; i += 8)
 				o |= (uint32_t)((float)((c >> i) & 255) * (1.0f - .8f * edge) * (1.0f - one) + 240.0f * one) << i;
-			T.raw[y * w + x] = o;
+			px[x] = o;
 		}
+	}
 }
 
 /* ---- the tape ---- */
 
-static void lines(int w, int h, const tape_look *l, double sec)
+/* A row of `from` in the color planes, and beside it as much of its first and
+ * its last dot as `least` and `most`, the farthest a color is taken from */
+static void row_of(const sheet *S, int y, int least, int most)
 {
+	const int z = S->z, n = S->w * z;
+	int i, x;
+
+	taperow_split(T.color[0], T.color[1], T.color[2], S->px + (size_t)y * (size_t)n, n);
+	for (i = 0; i < 3; i++) {
+		uint8_t *c = T.color[i];
+
+		for (x = -1; x >= least * z; x--) c[x] = c[x + z];
+		for (x = n; x < n + most * z; x++) c[x] = c[x - z];
+	}
+}
+
+/* The noise's own row for `y`: where it starts */
+static int noise_at(int y, int tick) { return y * 83 + tick * 977; }
+
+/* Four dots of a row, and their own of the picture, in one color */
+static void four(const sheet *S, uint32_t *to, int i, uint32_t c)
+{
+	const int n = S->w * S->z;
+
+	for (int x = i * 4 * S->z; x < (i + 1) * 4 * S->z && x < n; x++) to[x] = c;
+}
+
+/* White where the noise of a row is under `much` */
+static void specks(const sheet *S, uint32_t *to, int at, int much, int light, uint32_t top)
+{
+	const uint32_t v = (uint32_t)((225 * light) >> 8);
+
+	for (int i = 0; much > 0 && i * 4 < S->w; i++)
+		if (T.noise[(i + at) & (NOISE - 1)] < much) four(S, to, i, top << 24 | v << 16 | v << 8 | v);
+}
+
+/* The dark gap between two pictures, four dots of it at `i` */
+static void gap_at(const sheet *S, uint32_t *to, int i, int at, int light, uint32_t top)
+{
+	const int nz = T.noise[(i + at) & (NOISE - 1)], v = nz < 5 ? 110 : 8 + (nz * 26 >> 8), b = nz < 5 ? 110 : v + 4;
+
+	four(S, to, i, top << 24 | (uint32_t)((v * light) >> 8) << 16 | (uint32_t)((v * light) >> 8) << 8 | (uint32_t)((b * light) >> 8));
+}
+
+static int within(int v, int most) { return v < -most ? -most : v > most ? most : v; }
+
+/* `S` as the tape shows it, in `out`, its top byte `top` */
+static void lines(const sheet *S, uint32_t *out, const tape_look *l, double sec, uint32_t top)
+{
+	const int w = S->w, h = S->h, z = S->z;
 	const double k = l->k, worn = l->worn, wk = worn * k, t = l->forward ? -sec : sec;
 	const int tick = (int)floor(sec * 30.0), H2 = h + GAP, foot = 9 + (int)lrint(13.0 * worn);
 	const double bend = 56.0 * worn, dim = 1.0 - .14 * wk;
@@ -430,10 +644,9 @@ static void lines(int w, int h, const tape_look *l, double sec)
 	for (y = 0; y < h; y++) {
 		const int sy = (int)mod(y + vy, H2);
 		const bool gap = sy >= h;
-		const uint32_t *src = T.raw + (size_t)(gap ? 0 : sy) * (size_t)w;
-		uint32_t *dst = T.out + (size_t)y * (size_t)w;
+		const int at = noise_at(y, tick);
 		double m = 0.0, d, near = 0.0, speck = 0.0;
-		int dx, light, ragged = 0, sp;
+		int dx, light, sp, j;
 
 		for (i = 0; i < 4; i++) m = fmax(m, bar[i][2] - (bar[i][2] > 0.0 ? fabs(y - bar[i][0]) / bar[i][1] * bar[i][2] : 0.0));
 		d = sin(y * .045 + t * 7.0) * (1.6 + 4.5 * worn) + sin(y * .11 - t * 11.0) * 3.0 * worn + sin(y * .4 + t * 31.0) * .5 +
@@ -456,55 +669,53 @@ static void lines(int w, int h, const tape_look *l, double sec)
 		sp = (int)(speck * 256.0);
 		light = (int)(256.0 * ((y & 1) ? 1.0 - .2 * k : 1.0) * dim);
 
-		for (x = 0; x < w; x++) {
-			const int nz = T.noise[((x >> 2) + y * 83 + tick * 977) & (NOISE - 1)];
-			int r, g, b;
+		for (j = 0; j < z; j++) {
+			uint32_t *dst = out + (size_t)(y * z + j) * (size_t)(w * z);
 
-			if (near > 0.0 && !(x & 15)) ragged = (int)(hash(x >> 4, tick + 7) * 6.0 * near);
-			if (gap || (near > 0.0 && (sy < ragged || sy >= h - ragged))) {
-				r = g = 8 + (nz * 26 >> 8);
-				b = r + 4;
-				if (nz < 5) r = g = b = 110;
-			} else {
-				const int p = x + dx, lo = p - split, hi = p + split;
-				int even;
+			if (!gap) {
+				const int r = within(dx + split, w), g = within(dx, w), b = within(dx - split, w);
 
-				r = (int)(src[hi < 0 ? 0 : hi >= w ? w - 1 : hi] >> 16) & 255;
-				g = (int)(src[p < 0 ? 0 : p >= w ? w - 1 : p] >> 8) & 255;
-				b = (int)src[lo < 0 ? 0 : lo >= w ? w - 1 : lo] & 255;
-				even = (r + 2 * g + b) >> 2;
-				r += ((even - r) * drain) >> 8;
-				g += ((even - g) * drain) >> 8;
-				b += ((even - b) * drain) >> 8;
+				row_of(S, sy * z + j, b < 0 ? b : 0, r > 0 ? r : 0);
+				taperow_join(dst, T.color[0] + r * z, T.color[1] + g * z, T.color[2] + b * z, w * z, drain, light, top);
 			}
-			if (nz < sp) r = g = b = 225;
-			dst[x] = (uint32_t)((r * light) >> 8) << 16 | (uint32_t)((g * light) >> 8) << 8 | (uint32_t)((b * light) >> 8);
+			for (x = 0; (gap || near > 0.0) && x < w; x += 16) {
+				const int ragged = near > 0.0 ? (int)(hash(x >> 4, tick + 7) * 6.0 * near) : 0;
+
+				if (!gap && sy >= ragged && sy < h - ragged) continue;
+				for (i = x / 4; i < x / 4 + 4; i++) gap_at(S, dst, i, at, light, top);
+			}
+			specks(S, dst, at, sp, light, top);
 		}
 	}
 	/* White dropouts: the tape's signal lost for a moment, fading along it */
 	for (i = 0; i < drops; i++) {
 		const int at = (int)(hash(i, tick) * h), from = (int)(hash(i + 40, tick) * w), n = 14 + (int)(hash(i + 80, tick) * 60.0);
 
-		for (x = from; x < from + n && x < w; x++) {
-			uint32_t *p = &T.out[at * w + x], c = *p, o = 0;
-			const int f = 256 - (x - from) * 256 / n;
-			int ch;
+		for (x = from * z; x < (from + n) * z && x < w * z; x++) {
+			const int f = 256 - (x / z - from) * 256 / n;
+			int ch, j;
 
-			for (ch = 0; ch < 24; ch += 8) {
-				const int v = (int)(c >> ch) & 255;
+			for (j = 0; j < z; j++) {
+				uint32_t *p = &out[(size_t)(at * z + j) * (size_t)(w * z) + (size_t)x], c = *p, o = top << 24;
 
-				o |= (uint32_t)(v + (((240 - v) * f) >> 8)) << ch;
+				for (ch = 0; ch < 24; ch += 8) {
+					const int v = (int)(c >> ch) & 255;
+
+					o |= (uint32_t)(v + (((240 - v) * f) >> 8)) << ch;
+				}
+				*p = o;
 			}
-			*p = o;
 		}
 	}
 }
 
 /* Slow motion, as the recorders' own manuals tell of it: a noise bar until the
  * tracking settles (Hitachi), and a picture that shakes up and down (Sharp).
- * The bar drifts off the bottom within two seconds. */
-static void slowed(int w, int h, const tape_look *l, uint64_t ms)
+ * The bar drifts off the bottom within two seconds. False where nothing of it is
+ * left and `S` is the picture. */
+static bool slowed(const sheet *S, uint32_t *out, const tape_look *l, uint64_t ms, uint32_t top)
 {
+	const int w = S->w, h = S->h, z = S->z;
 	static const int shakes[8] = { 0, 1, 0, -1, 0, 1, 1, 0 };
 	const double t = (double)l->slow_ms, past = l->still ? clamp((t - l->still) / 400.0, 0.0, 1.0) : 0.0;
 	const double k = l->k * (1.0 - clamp(l->still ? past : l->gone, 0.0, 1.0));
@@ -513,97 +724,118 @@ static void slowed(int w, int h, const tape_look *l, uint64_t ms)
 	                           : h * .45 + pow(fmin(1.0, t / 1700.0), 1.6) * h * .75;
 	/* A still picture's colors come back together as its noise goes */
 	const int slip = l->still ? (int)(256.0 * (1.0 - past)) : 256;
-	int x, y;
+	int x, y, j;
 
+	if (k <= 0.0 && !slip) return false;
 	for (y = 0; y < h; y++) {
 		const int sy = y + vy < 0 ? 0 : y + vy >= h ? h - 1 : y + vy;
 		const double m = fmax(0.0, 1.0 - fabs(y - by) / 11.0) * k, foot = y > h - 4 ? .5 * k : 0.0;
 		const int dx = (int)lrint(m * (6.0 + hash(y >> 1, tick) * 22.0) + foot * 8.0);
 		const int light = (int)(256.0 * ((y & 1) ? 1.0 - .14 * k : 1.0)), drain = (int)(256.0 * (.16 * k + .5 * m));
 		const int sp = (int)((m * .45 + foot * .4) * 256.0);
-		const uint32_t *src = T.raw + (size_t)sy * (size_t)w;
-		uint32_t *dst = T.out + (size_t)y * (size_t)w;
 
-		for (x = 0; x < w; x++) {
-			const int p = x + dx < w ? x + dx : w - 1, hi = p + 1 < w ? p + 1 : p, lo = p ? p - 1 : 0;
-			const int r0 = (int)(src[p] >> 16) & 255, b0 = (int)src[p] & 255;
-			int r = r0 + ((((int)(src[hi] >> 16) & 255) - r0) * slip) / 256, g = (int)(src[p] >> 8) & 255;
-			int b = b0 + ((((int)src[lo] & 255) - b0) * slip) / 256;
-			const int even = (r + 2 * g + b) >> 2;
+		for (j = 0; j < z; j++) {
+			uint32_t *dst = out + (size_t)(y * z + j) * (size_t)(w * z);
+			const int bent = within(dx, w);
+			const uint8_t *r = T.color[0] + bent * z, *g = T.color[1] + bent * z, *b = T.color[2] + bent * z;
 
-			r += ((even - r) * drain) >> 8;
-			g += ((even - g) * drain) >> 8;
-			b += ((even - b) * drain) >> 8;
-			if (sp && T.noise[((x >> 2) + y * 83 + tick * 977) & (NOISE - 1)] < sp) r = g = b = 225;
-			dst[x] = (uint32_t)((r * light) >> 8) << 16 | (uint32_t)((g * light) >> 8) << 8 | (uint32_t)((b * light) >> 8);
+			/* Red from the dot after, blue from the one before */
+			row_of(S, sy * z + j, -1, bent + 1);
+			if (slip >= 256) {
+				r += z;
+			} else if (slip > 0) {
+				taperow_near(T.slid[0], r, r + z, w * z, slip);
+				r = T.slid[0];
+			}
+			if (bent > 0 || (slip > 0 && slip < 256)) {
+				taperow_near(T.slid[1], b, b - z, w * z, slip);
+				/* Past its end a row is its last dot, and that one's blue */
+				for (x = (w - bent) * z; x < w * z; x++) {
+					const int was = T.color[2][(w - 1) * z + x % z], before = T.color[2][(w - 2) * z + x % z];
+
+					T.slid[1][x] = (uint8_t)(was + (before - was) * slip / 256);
+				}
+				b = T.slid[1];
+			} else if (slip) {
+				b -= z;
+			}
+			taperow_join(dst, r, g, b, w * z, drain, light, top);
+			specks(S, dst, noise_at(y, tick), sp, light, top);
 		}
 	}
+	return true;
 }
 
 /* The time bar: straight whatever the tape does, and lit as the words are
  * (words): smeared sideways, red and blue to each side, a ghost,
  * grain, and their flicker at the same moment */
 #define BAR_H 24
-static void lit_bar(uint32_t *px, int w, int Y, int x0, int x1, double a0, double a1, double a2, bool set, double on, uint64_t ms)
+#define BAR_V(V) ((int)((V) * 200.0 + .5))      /* of a byte: its brightest is over 1 */
+#define BAR_Q(V) TR_Q((V) * .64)                 /* and back, to half of Q15's, for a sum over 1 */
+static void lit_bar(const sheet *S, int Y, int x0, int x1, double a0, double a1, double a2, bool set, double on, uint64_t ms)
 {
-	/* The words' own page, which nothing else is on by now */
-	float *m = T.text;
-	const int tick = (int)(ms / 50), f = T.noise[(int)(ms / 70) & (NOISE - 1)], len = x1 - x0;
-	const float a = (f < 31 ? .6f : .82f + .18f * (float)f / 255.f) * (float)on;
+	static const int SMEAR[4] = { BAR_Q(.26), BAR_Q(.36), BAR_Q(.2), BAR_Q(.24) };
+	const int w = S->w, tick = (int)(ms / 50), f = T.noise[(int)(ms / 70) & (NOISE - 1)], len = x1 - x0;
+	const double a = (f < 31 ? .6 : .82 + .18 * f / 255.) * on;
 	const int at = x0 + (int)(clamp(a0, 0, 1) * len);
 	const int from = x0 + (int)(clamp(a1, 0, 1) * len), to = x0 + (int)(clamp(a2, 0, 1) * len);
+	const size_t across = (size_t)(T.wide + 2 * PAD);
+	const q8 fade = q8_all(TR_QB(.26)), least = q8_all(TR_Q(.74));
+	const taperow_mask m = { T.part[2], T.part[3], { T.part[4], T.part[5], T.part[6] } };
+	int16_t *soft = T.part[0], *ramp = T.part[1];
 	int x, y, c;
 
 	if (on < .01) return;
-	for (y = 0; y < BAR_H; y++)
-		for (x = 0; x < w; x++) {
-			const bool part = a2 > 0 && x >= from && x <= to;
-			float one = 0;
+	/* On the line's page, with four rows over it and four under */
+	text_clear(BAR_H + 8);
+	for (y = 0; y < BAR_H; y++) {
+		uint8_t *o = text_row(y + 4);
 
-			if (y >= 9 && y < 15 && x >= x0 && x < x1) one = x < at ? .9f : part ? .58f : .27f;
-			if (a2 > 0 && !set && ((x >= from && x < from + 2) || (x >= to && x < to + 2)) && y >= 5 && y < 19) one = .95f;
-			if (x >= at - 3 && x <= at + 3 && y >= 3 && y < 21) one = 1.15f;
-			m[y * w + x] = one;
-		}
-#define B(Q, P) ((P) < 0 || (P) >= w || (Q) < 0 || (Q) >= BAR_H ? 0.f : m[(Q) * w + (P)])
-#define SOFTLY(P) (B(y, (P) - 4) * .1f + B(y, (P) - 2) * .18f + B(y, P) * .26f + B(y, (P) + 2) * .18f + B(y, (P) + 4) * .1f + (B(y - 2, P) + B(y + 2, P)) * .12f)
+		for (x = x0; y >= 9 && y < 15 && x < x1; x++)
+			o[x] = x < at ? BAR_V(.9) : a2 > 0 && x >= from && x <= to ? BAR_V(.58) : BAR_V(.27);
+		if (a2 > 0 && !set && y >= 5 && y < 19) o[from] = o[from + 1] = o[to] = o[to + 1] = BAR_V(.95);
+		if (y >= 3 && y < 21) memset(o + at - 3, BAR_V(1.15), 7);
+	}
 	/* A soft dark bed, so what is not played yet shows on a bright picture */
-	for (y = 0; y < BAR_H; y++)
-		for (x = x0 - 16; x < x1 + 16; x++) {
-			const float in = fminf(1, fminf((float)(y + 1), (float)(BAR_H - y)) / 7.f) * fminf(1, fminf((float)(x - x0 + 17), (float)(x1 + 16 - x)) / 14.f);
-			const float d = 1 - .78f * in * (float)on;
-			uint32_t *q = &px[(Y + y) * w + x], p = *q;
+	for (x = 0; x < w; x++) {
+		const int in = x - x0 + 17 < x1 + 16 - x ? x - x0 + 17 : x1 + 16 - x;
 
-			*q = (uint32_t)((float)(p >> 16 & 255) * d) << 16 | (uint32_t)((float)(p >> 8 & 255) * d) << 8 | (uint32_t)((float)(p & 255) * d);
-		}
-	for (y = 0; y < BAR_H; y++)
-		for (x = 8; x < w - 4; x++) {
-			const float e = fminf(1, SOFTLY(x - 6) + SOFTLY(x) + SOFTLY(x + 6) + B(y - 4, x) * .3f + B(y + 4, x) * .3f);
-			uint32_t p, o = 0;
-			float dark, grain;
+		ramp[x] = in <= 0 ? 0 : (int16_t)TR_Q(fmin(1, in / 14.));
+	}
+	memset(m.dim, 0, (size_t)w * sizeof *m.dim);
+	for (y = 0; y < BAR_H; y++) {
+		const uint8_t *row = text_row(y + 4);
+		const q8 bed = q8_all(TR_Q(.78 * fmin(1, fmin(y + 1, BAR_H - y) / 7.) * on));
+		const q8 much = q8_all(TR_Q(a * ((y >> 1) & 1 ? .84 : 1)));
+		const uint8_t *grain = grain_row((y >> 1) * 131 + tick * 613, 0, w, 4);
 
-			if (e < .01f && B(y, x - 12) <= 0) continue;
-			p = px[(Y + y) * w + x];
-			dark = 1 - fminf(.8f, e * .85f) * a;
-			grain = (.74f + .26f * (float)T.noise[((x >> 2) + (y >> 1) * 131 + tick * 613) & (NOISE - 1)] / 255.f) * a * ((y >> 1) & 1 ? .84f : 1.f);
+		taperow_soft(soft, row - 16, row - 16 - 2 * across, row - 16 + 2 * across, w + 24, 2, SMEAR);
+		for (x = 0; x + 8 <= w; x += 8) {
+			const int16_t *o = soft + 16 + x;
+			const q8 half = q8_add(q8_add(q8_add(q8_at(o - 6), q8_at(o)), q8_at(o + 6)), q8_mul(q8_two(row + x - 4 * across, row + x + 4 * across), q8_all(BAR_Q(.6))));
+			const q8 edge = q8_add(half, half), before = q8_byte(row + x - 12), dark = q8_mul(q8_at(ramp + x), bed);
+			const q8 one = q8_add(q8_mul(q8_at(o), q8_all(TR_Q(.4))), q8_mul(q8_at(o - 12), q8_all(TR_Q(.18))));
+			const q8 cut = q8_where(q8_mul(q8_min(q8_mul(edge, q8_all(TR_Q(.85))), q8_all(TR_Q(.8))), q8_all(TR_Q(a))), edge, TR_Q(.01), before);
+			const q8 lit = q8_mul(q8_add(least, q8_mul(q8_byte(grain + x), fade)), much);
+
+			q8_to(m.cut + x, q8_add(dark, q8_sub(cut, q8_mul(dark, cut))));
 			for (c = 0; c < 3; c++) {
-				const float k = fminf(.96f, (SOFTLY(x + (c - 1) * 4) * .75f + SOFTLY(x) * .4f + SOFTLY(x - 12) * .18f) * grain);
+				const q8 k = q8_mul(q8_add(q8_mul(q8_at(o + (c - 1) * 4), q8_all(TR_Q(.75))), one), lit);
 
-				o |= (uint32_t)((float)(p >> (c * 8) & 255) * dark * (1 - k) + (c ? 238.f : 250.f) * k) << (c * 8);
+				q8_to(m.lit[c] + x, q8_where(q8_min(q8_add(k, k), q8_all(TR_Q(.96))), edge, TR_Q(.01), before));
 			}
-			px[(Y + y) * w + x] = o;
 		}
-#undef SOFTLY
-#undef B
+		taperow_put(S->px + (size_t)(Y + y) * (size_t)w, &m, w & ~7, 1);
+	}
 	/* Its two ends while they are set: yellow, over the bar's light */
 	for (c = 0; set && c < 2; c++)
 		for (y = 1; y < BAR_H - 1; y++)
 			for (x = (c ? to : from) - 2; x < (c ? to : from) + 3; x++) {
 				const float k = (float)on * (.86f + .14f * (float)T.noise[(x + y * 131 + tick * 613) & (NOISE - 1)] / 255.f) * ((y >> 1) & 1 ? .9f : 1.f);
-				uint32_t *q = &px[(Y + y) * w + x];
+				uint32_t *q = &S->px[(size_t)(Y + y) * (size_t)w + (size_t)x];
 
 				if (x < 0 || x >= w) continue;
-				*q = (uint32_t)((float)(*q >> 16 & 255) * (1 - k) + 255.f * k) << 16 | (uint32_t)((float)(*q >> 8 & 255) * (1 - k) + 210.f * k) << 8 |
+				*q = 0xff000000u | (uint32_t)((float)(*q >> 16 & 255) * (1 - k) + 255.f * k) << 16 | (uint32_t)((float)(*q >> 8 & 255) * (1 - k) + 210.f * k) << 8 |
 				     (uint32_t)((float)(*q & 255) * (1 - k) + 31.f * k);
 			}
 }
@@ -636,81 +868,82 @@ static void timebar(uint32_t *px, int w, int h, int s, const tape_look *l)
 		}
 }
 
+static inline uint32_t rgb565(uint32_t v)
+{
+	const uint32_t r = v >> 11, g = v >> 5 & 63, b = v & 31;
+
+	return (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
+}
+
+/* The look's three lines */
+static void said(const sheet *S, const tape_look *l, int s, uint64_t ms)
+{
+	run r[RUNS];
+
+	if (l->top && *l->top) words(S, r, runs_of(l->top, l->under, 0, false, r), true, 14 * s, s, ms, l->gone, l->recap, 1);
+	if (l->under && *l->under) words(S, r, runs_of(l->under, l->top, 1, false, r), true, 36 * s, s, ms, l->gone, l->recap, 1);
+	if (l->foot && *l->foot) words(S, r, runs_of(l->foot, NULL, 0, false, r), false, S->h - 34 * s, s, ms, l->foot_gone, l->recap, 1);
+}
+
+/* `S` as the tape shows it, in `out`; false where `S` is that already */
+static bool taped(const sheet *S, uint32_t *out, const tape_look *l, uint64_t ms, uint32_t top)
+{
+	if (l->k < .01) return false;
+	if (l->slow) return slowed(S, out, l, ms, top);
+	/* Within the hour, so the waves' sines keep their precision */
+	lines(S, out, l, (double)(ms % 3600000u) / 1000.0, top);
+	return true;
+}
+
 const uint32_t *tape_draw(const void *px, int w, int h, size_t pitch, int bpp, const tape_look *l,
                           uint64_t ms, int *ow, int *oh)
 {
 	const int up = h >= 200 ? 1 : (200 + h - 1) / h, W = w * up, H = h * up;
 	const size_t need = (size_t)W * (size_t)H;
 	const int s = H >= 400 ? 2 : 1;
+	uint32_t *done;
+	sheet S;
 	int x, y, i;
 
 	if (need > T.cap) {
 		uint32_t *a = realloc(T.raw, need * sizeof *a), *b;
-		float *c;
 
 		if (a) T.raw = a;
 		b = realloc(T.out, need * sizeof *b);
 		if (b) T.out = b;
-		c = realloc(T.text, need * sizeof *c);
-		if (c) T.text = c;
-		if (!a || !b || !c) return NULL;
+		if (!a || !b) return NULL;
 		T.cap = need;
 	}
-	if (!T.noisy) {
-		if (!T.rnd) T.rnd = 1;
-		for (i = 0; i < NOISE; i++) T.noise[i] = (uint8_t)(unit() * 256.0);
-		T.noisy = true;
-	}
+	if (!rows_for(W)) return NULL;
+	noise_made();
 	for (y = 0; y < h; y++) {
 		uint32_t *d = T.raw + (size_t)(y * up) * (size_t)W;
 		const uint8_t *row = (const uint8_t *)px + (size_t)y * pitch;
 
-		for (x = 0; x < w; x++) {
-			uint32_t c;
-
-			if (bpp == 2) {
-				const uint32_t v = ((const uint16_t *)(const void *)row)[x];
-				const uint32_t r = v >> 11, g = v >> 5 & 63, b = v & 31;
-
-				c = (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
-			} else {
-				c = ((const uint32_t *)(const void *)row)[x] & 0xffffffu;
-			}
-			for (i = 0; i < up; i++) d[x * up + i] = c;
+		if (bpp == 2) {
+			for (x = 0; x < w; x++) d[x] = rgb565(((const uint16_t *)(const void *)row)[x]);
+		} else {
+			for (x = 0; x < w; x++) d[x] = ((const uint32_t *)(const void *)row)[x] & 0xffffffu;
 		}
+		for (x = w - 1; up > 1 && x >= 0; x--)
+			for (i = up - 1; i >= 0; i--) d[x * up + i] = d[x];
 		for (i = 1; i < up; i++) memcpy(d + (size_t)i * (size_t)W, d, (size_t)W * 4);
 	}
-	if (l->plain) {
-		plainly(l, s, W, H);
-	} else {
-		run r[RUNS];
-
-		if (l->top && *l->top) words(r, runs_of(l->top, l->under, 0, false, r), true, 14 * s, s, W, H, ms, l->gone, l->recap);
-		if (l->under && *l->under) words(r, runs_of(l->under, l->top, 1, false, r), true, 36 * s, s, W, H, ms, l->gone, l->recap);
-		if (l->foot && *l->foot) words(r, runs_of(l->foot, NULL, 0, false, r), false, H - 34 * s, s, W, H, ms, l->foot_gone, l->recap);
-	}
+	S = (sheet){ T.raw, W, H, 1 };
+	if (l->plain) plainly(&S, l, s);
+	else said(&S, l, s, ms);
 	*ow = W;
 	*oh = H;
-	if (l->k < .01) {
-		timebar(T.raw, W, H, s, l);
-		return T.raw;
-	}
-	if (l->slow) {
-		slowed(W, H, l, ms);
-		timebar(T.out, W, H, s, l);
-		return T.out;
-	}
-	/* Within the hour, so the waves' sines keep their precision */
-	lines(W, H, l, (double)(ms % 3600000u) / 1000.0);
-	timebar(T.out, W, H, s, l);
-	return T.out;
+	done = taped(&S, T.out, l, ms, 0) ? T.out : T.raw;
+	timebar(done, W, H, s, l);
+	return done;
 }
 
 /* ---- the video player's controls ---- */
 
-/* The look is settled for 320 x 240. It is run on every second dot of the
- * page, four times, and is itself with twice the detail: a video is seen on a
- * whole screen, not in a game's picture. */
+/* The look is settled for 320 x 240. A dot of it is two by two of the page's,
+ * each with its own color, so it is itself with twice the detail: a video is
+ * seen on a whole screen, not in a game's picture. */
 #define HALF_W      (DECK_W / 2)
 #define HALF_H      (DECK_H / 2)
 #define DECK_STOOD  1000         /* how long a still picture's noise goes on */
@@ -721,7 +954,7 @@ const uint32_t *tape_draw(const void *px, int w, int h, size_t pitch, int bpp, c
 
 const char *const DECK_KEY[DECK_KEYS] = { "B", "A", "Y", "X", "< / >", "L1/R1", "L2/R2", "MENU" };
 
-static uint32_t *g_page, *g_hi, *g_sub, *g_done;  /* the picture with its words, in halves, and done */
+static uint32_t *g_page, *g_done;  /* the picture with its words, and as the tape shows it */
 
 static struct {
 	deck_kind   kind;
@@ -783,8 +1016,7 @@ static run words_of(const char *s, char up[DECK_WORD], int most)
 static void small(run *r, int n, bool right, int y, uint64_t ms, double gone)
 {
 	if (n < 1 || (n == 1 && !r[0].n)) return;
-	words(r, n, right, y, 1, DECK_W, DECK_H, ms, gone, false);
-	words(r, n, right, y, 1, DECK_W, DECK_H, ms, gone, false);
+	words(&(sheet){ g_page, DECK_W, DECK_H, 1 }, r, n, right, y, 1, ms, gone, false, 2);
 }
 static void small_line(const char *s, bool right, int y, int most, uint64_t ms, double gone)
 {
@@ -798,10 +1030,9 @@ static void small_line(const char *s, bool right, int y, int most, uint64_t ms, 
 static run space_of(int px, tape_word *w)
 {
 	static const char SPACE[] = "                                                    ";
-	static const uint8_t none[DECK_W];
 
 	if (px % LETTER == 0) return (run){ SPACE, px / LETTER, NULL };
-	*w = (tape_word){ px, 1, 0, 14, none };
+	*w = (tape_word){ px, 1, 0, 14, NOTHING };
 	return (run){ SPACE, 0, w };
 }
 
@@ -882,7 +1113,7 @@ static void box(int x0, int x1, int y0, int y1, int r, int g, int b, double a)
 		for (x = x0; x < x1; x++) {
 			uint32_t *p = g_page + (size_t)y * DECK_W + x, c = *p;
 
-			*p = ((c >> 16 & 255) * (uint32_t)(256 - k) + (uint32_t)(r * k)) >> 8 << 16 |
+			*p = 0xff000000u | ((c >> 16 & 255) * (uint32_t)(256 - k) + (uint32_t)(r * k)) >> 8 << 16 |
 			     ((c >> 8 & 255) * (uint32_t)(256 - k) + (uint32_t)(g * k)) >> 8 << 8 |
 			     ((c & 255) * (uint32_t)(256 - k) + (uint32_t)(b * k)) >> 8;
 		}
@@ -1000,10 +1231,61 @@ static void cut_page(const deck_panel *c, double up, uint64_t ms)
 uint32_t *deck_page(void)
 {
 	if (!g_page) g_page = calloc(DECK_W * DECK_H, sizeof *g_page);
-	if (!g_hi) g_hi = malloc(DECK_W * DECK_H * sizeof *g_hi);
-	if (!g_sub) g_sub = malloc(HALF_W * HALF_H * sizeof *g_sub);
 	if (!g_done) g_done = malloc(DECK_W * DECK_H * sizeof *g_done);
-	return g_hi && g_sub && g_done ? g_page : NULL;
+	return g_done && rows_for(DECK_W) ? g_page : NULL;
+}
+
+void deck_put(const void *px, int pw, int ph, int bpp, double x0, double y0, double w, double h)
+{
+	static uint32_t line[2][DECK_W];
+	static taperow_from across[DECK_W / 4];
+	int had[2] = { -1, -1 }, x, y, i, from = (int)lrint(fmax(0, x0)), to = (int)lrint(fmin(DECK_W, x0 + w));
+	const int top = (int)lrint(fmax(0, y0)), foot = (int)lrint(fmin(DECK_H, y0 + h));
+	uint32_t *page = deck_page();
+
+	if (!page) return;
+	if (w < 1 || h < 1 || pw < 1 || ph < 1 || top >= foot || from >= to || !rows_for(pw + 8)) {
+		memset(page, 0, DECK_W * DECK_H * sizeof *page);
+		return;
+	}
+	memset(page, 0, (size_t)top * DECK_W * sizeof *page);
+	memset(page + (size_t)foot * DECK_W, 0, (size_t)(DECK_H - foot) * DECK_W * sizeof *page);
+	memset(line, 0, sizeof line);
+	for (x = from; x < to; x++) {
+		const double l = fmax(0, (x - x0) * pw / w), r = fmin(pw, (x + 1 - x0) * pw / w);
+		const int a = (int)l, b = r > a + 1 && a + 1 < pw ? a + 1 : a;
+
+		const int k = b > a && r > l ? (int)lrint(256 * (r - b) / (r - l)) : 0;
+
+		/* All of the next one is that one */
+		across[x / 4].a[x % 4] = k > 255 ? b : a < pw ? a : pw - 1;
+		across[x / 4].k[x % 4] = k > 255 ? 0 : k;
+	}
+	/* Beside the picture, its edges again, black below */
+	for (x = 0; x < from; x++) across[x / 4].a[x % 4] = across[from / 4].a[from % 4], across[x / 4].k[x % 4] = 0;
+	for (x = to; x < DECK_W; x++) across[x / 4].a[x % 4] = across[(to - 1) / 4].a[(to - 1) % 4], across[x / 4].k[x % 4] = 0;
+	for (x = 0; x < DECK_W / 4; x++) taperow_from_done(&across[x]);
+	for (y = top; y < foot; y++) {
+		const double u = fmax(0, (y - y0) * ph / h), d = fmin(ph, (y + 1 - y0) * ph / h);
+		const int a = (int)u < ph ? (int)u : ph - 1, b = d > a + 1 && a + 1 < ph ? a + 1 : a;
+		const int k = b > a && d > u ? (int)lrint(256 * (d - b) / (d - u)) : 0;
+		const int need[2] = { a, b };
+
+		for (i = 0; i < (k ? 2 : 1); i++) {
+			const uint8_t *row = (const uint8_t *)px + (size_t)need[i] * (size_t)pw * (size_t)bpp;
+			uint32_t *out = line[need[i] & 1], *s = T.line[2];
+
+			if (had[need[i] & 1] == need[i]) continue;
+			had[need[i] & 1] = need[i];
+			if (bpp == 2) for (x = 0; x < pw; x++) s[x] = rgb565(((const uint16_t *)(const void *)row)[x]);
+			else memcpy(s, row, (size_t)pw * 4);
+			taperow_span(out + from / 4 * 4, s, across + from / 4, (to + 3) / 4 - from / 4);
+			for (x = from / 4 * 4; x < from; x++) out[x] = 0;
+			for (x = to; x < DECK_W && x % 4; x++) out[x] = 0;
+		}
+		if (k > 0 && k < 256) taperow_between(page + (size_t)y * DECK_W, line[a & 1], line[b & 1], DECK_W, k);
+		else memcpy(page + (size_t)y * DECK_W, line[(k ? b : a) & 1], sizeof line[0]);
+	}
 }
 
 void deck_reset(bool still, uint64_t now)
@@ -1048,11 +1330,13 @@ const uint32_t *deck_draw(const deck_view *v, uint64_t now)
 	const bool stands = v->kind == DECK_STILL || v->kind == DECK_JOG || sets, other = v->top && !sets;
 	double gone, ui_gone, k, passed;
 	char under[16], top[DECK_WORD], name[40];
+	const sheet page = { deck_page(), DECK_W, DECK_H, 1 }, look = { page.px, HALF_W, HALF_H, 2 };
 	tape_look l;
-	uint32_t *raw;
-	int i, j, x, y, ow, oh;
+	sheet done;
+	int i, y;
 
-	if (!deck_page()) return NULL;
+	if (!page.px) return NULL;
+	noise_made();
 	D.en = v->en;
 	D.word = v->word;
 	if (v->kind != D.kind || !D.begun) {
@@ -1072,35 +1356,16 @@ const uint32_t *deck_draw(const deck_view *v, uint64_t now)
 		D.cut_up = clamp(D.cut_up + (v->cut ? dt : -dt) / DECK_IN_MS, 0, 1);
 	}
 
-	/* Every other line a little darker */
+	/* Every other line a little darker, and every dot's top byte set: a winding
+	 * sets it as it draws them all anew */
 	if (!winds)
-		for (y = 2; y < DECK_H; y += 4)
-			for (i = 0; i < DECK_W * 2; i++) {
-				uint32_t *p = &g_page[y * DECK_W + i];
+		for (y = 0; y < DECK_H; y += 4) {
+			uint32_t *p = &g_page[y * DECK_W];
 
-				*p -= *p >> 3 & 0x1f1f1f;
-			}
-
-	if (!D.begun) {
-		/* The noise and the memory of the look, made at its first picture */
-		const tape_look none = { 0 };
-
-		if (!tape_draw(g_page, HALF_W, HALF_H, DECK_W * 4, 4, &none, 0, &ow, &oh)) return NULL;
-		D.begun = true;
-	}
-	/* words() puts them in T.raw, which is of the look's own size */
-	if (T.cap < DECK_W * DECK_H) {
-		float *t = realloc(T.text, DECK_W * DECK_H * sizeof *t);
-		uint32_t *a = realloc(T.raw, DECK_W * DECK_H * sizeof *a), *b = realloc(T.out, DECK_W * DECK_H * sizeof *b);
-
-		if (t) T.text = t;
-		if (a) T.raw = a;
-		if (b) T.out = b;
-		if (!t || !a || !b) return NULL;
-		T.cap = DECK_W * DECK_H;
-	}
-	raw = T.raw;
-	T.raw = g_page;
+			for (i = 0; i < DECK_W * 2; i++) p[i] |= 0xff000000u;
+			for (i = DECK_W * 2; i < DECK_W * 4; i++) p[i] = (p[i] | 0xff000000u) - (p[i] >> 3 & 0x1f1f1f);
+		}
+	D.begun = true;
 
 	gone = winds || v->kind == DECK_SLOW || sets ? 0 : v->kind == DECK_JOG ? clamp((passed - DECK_STOOD) / DECK_FADE, 0, 1) : 1 - D.show;
 	if (other) gone = v->top_gone;
@@ -1117,8 +1382,6 @@ const uint32_t *deck_draw(const deck_view *v, uint64_t now)
 	}
 	cut_page(v->cut, D.cut_up, ms);
 	if (v->over) v->over(ms);
-	memcpy(g_hi, g_page, DECK_W * DECK_H * sizeof *g_hi);
-	T.raw = raw;
 
 	if (v->cut) under[0] = 0;
 	else if (other) snprintf(under, sizeof under, "%s", v->under ? v->under : "");
@@ -1129,55 +1392,38 @@ const uint32_t *deck_draw(const deck_view *v, uint64_t now)
 	tape_name(v->title ? v->title : "", name, sizeof name, 24);
 	{
 		char up[DECK_WORD];
-		run said = line_of(v->cut && !other ? "" : v->top ? v->top : TOP[v->kind], up, 0);
+		run line = line_of(v->cut && !other ? "" : v->top ? v->top : TOP[v->kind], up, 0);
 
 		snprintf(top, sizeof top, "%s", up);
-		if (said.m) {
-			/* Drawn words, larger, on the page all four are taken from */
-			T.raw = g_hi;
-			words(&said, 1, true, 28, 2, DECK_W, DECK_H, ms, gone, false);
-			T.raw = raw;
+		if (line.m) {
+			/* Drawn words, larger, in the page's own dots */
+			words(&page, &line, 1, true, 28, 2, ms, gone, false, 1);
 			top[0] = 0;
 		}
 	}
 	l = (tape_look){ .k = k, .worn = D.worn, .forward = v->kind != DECK_REW, .top = top, .under = under,
 	                 .foot = winds && !v->cut ? name : v->foot, .slow = !winds, .slow_ms = (uint64_t)passed, .gone = gone,
 	                 .foot_gone = v->cut ? v->foot ? v->top_gone : 1 : winds || v->foot ? 0 : 1, .still = stands ? DECK_STOOD : 0, .still_y = .5 };
-	for (j = 0; j < 2; j++)
-		for (i = 0; i < 2; i++) {
-			const uint32_t *o;
-
-			for (y = 0; y < HALF_H; y++) {
-				const uint32_t *from = &g_hi[(2 * y + j) * DECK_W + i];
-
-				for (x = 0; x < HALF_W; x++) g_sub[y * HALF_W + x] = from[2 * x];
-			}
-			if (!(o = tape_draw(g_sub, HALF_W, HALF_H, HALF_W * 4, 4, &l, ms, &ow, &oh))) return NULL;
-			for (y = 0; y < HALF_H; y++) {
-				uint32_t *to = &g_done[(2 * y + j) * DECK_W + i];
-
-				for (x = 0; x < HALF_W; x++) to[2 * x] = o[y * HALF_W + x] | 0xff000000u;
-			}
-		}
-	lit_bar(g_done, DECK_W, 450, 28, DECK_W - 28, v->len > 0 ? v->at / v->len : 0, v->len > 0 ? v->from / v->len : 0,
+	said(&look, &l, 1, ms);
+	done = page;
+	if (taped(&look, g_done, &l, ms, 255)) done.px = g_done;
+	lit_bar(&done, 450, 28, DECK_W - 28, v->len > 0 ? v->at / v->len : 0, v->len > 0 ? v->from / v->len : 0,
 	        v->len > 0 ? v->to / v->len : 0, v->cut != NULL, v->len > 0 ? fmax(0, 1 - v->rise * 3) * (winds || stands ? 1 : D.show) : 0, ms);
-	for (i = 0; i < DECK_W * DECK_H; i++) g_done[i] |= 0xff000000u;
-	return g_done;
+	return done.px;
 }
 
 void tape_free(void)
 {
 	free(T.raw);
 	free(T.out);
-	free(T.text);
 	T.raw = T.out = NULL;
-	T.text = NULL;
 	T.cap = 0;
+	rows_free();
+	for (int i = 0; i < KEPT; i++) free(g_kept[i].px);
+	memset(g_kept, 0, sizeof g_kept);
 	free(g_page);
-	free(g_hi);
-	free(g_sub);
 	free(g_done);
-	g_page = g_hi = g_sub = g_done = NULL;
+	g_page = g_done = NULL;
 }
 
 void tape_name(const char *path, char *out, size_t cap, int most)

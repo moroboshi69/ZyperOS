@@ -887,6 +887,22 @@ bool gr_plan_make(const gd_card *card, const gd_game *g, const gd_other *others,
 		if (!fmt(a, sizeof a, "%s/%s/%s.auto.lang", card->states, g->folder, ob) ||
 		    !fmt(b, sizeof b, "%s/%s/%s.auto.lang", card->states, g->folder, nb)) { too_long(p); return false; }
 		if (!keep_st) pair(p, a, b, shared, false);
+		/* and the picture its card shows (card_frame_path in main.c), a .bmp
+		 * from before too. It is no state: one the new name has already
+		 * stays, and does not stop the rename. With Sync on the old name
+		 * keeps its own, as it keeps its states */
+		{
+			static const char *const PIC[] = { "card.png", "card.bmp" };
+			bool has = false;
+
+			for (int go = 0; go < 2; go++)
+				for (i = 0; i < 2; i++) {
+					if (!fmt(a, sizeof a, "%s/%s/%s.%s", card->states, g->folder, ob, PIC[i]) ||
+					    !fmt(b, sizeof b, "%s/%s/%s.%s", card->states, g->folder, nb, PIC[i])) { too_long(p); return false; }
+					if (!go) has |= exists(b) && !same_file(a, b);
+					else if (!has) pair(p, a, b, shared || keep_st, false);
+				}
+		}
 		/* and the installer's backups of each state and picture */
 		{
 			enum { NS = 4 * (sizeof SLOTS / sizeof SLOTS[0]) };

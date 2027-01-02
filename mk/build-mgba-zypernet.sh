@@ -5,7 +5,7 @@
 # Usage: sh mk/build-mgba-zypernet.sh [--missing] [destination.so]
 set -eu
 root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd)
-SHA=f645ebae0c535e3a6ece699a09428d36e46d9f0d9658f0156714c464978ed1ac
+SHA=db5992381ce633c34d355ecafb8ca5bc644457984b002ce3f2a88ffe216974e0
 vendor=${ZYPEROS_VENDOR:-$root/vendor}
 missing=
 if [ "${1:-}" = --missing ]; then missing=1; shift; fi
@@ -53,10 +53,10 @@ tar -xzf "$work/source.tgz" -C "$work/src" --strip-components 1
     perl -pi -e 's/localtime_r\(&t, &date\);/gmtime_r(\&t, \&date);/' src/gba/cart/gpio.c
     grep -q '^project(mGBA C)$' CMakeLists.txt
     grep -q 'gmtime_r(&t, &date);' src/gba/cart/gpio.c
-    # The libretro CMake target takes *.c from this directory, but omits
-    # both serial drivers by default. Use the native implementations.
+    # The libretro CMake target takes *.c from this directory, but omits the
+    # GB serial driver by default. Use the native one. The GBA's is in the
+    # adapter: the two boards have a thread each.
     cp src/gb/sio/lockstep.c src/platform/libretro/zypernet-gb-lockstep.c
-    cp src/gba/sio/lockstep.c src/platform/libretro/zypernet-lockstep.c
     cp "$root/tools/zypernet/gba/core.c" src/platform/libretro/libretro.c
 )
 if [ "$(docker image inspect --format '{{.Architecture}}' mgba-xbuild 2>/dev/null)" != arm64 ]; then

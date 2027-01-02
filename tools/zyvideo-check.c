@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -263,6 +264,130 @@ static void facts(const char *file)
 	row(!zyv__facts_can(file, ZY_CODEC_HEVC, 64, 64, 1, false) && !zyv__facts_can(file, ZY_CODEC_HEVC, 64, 64, 1, true) &&
 	    !zyv__facts_can("/nonexistent", ZY_CODEC_H264, 64, 64, 1, false), "no line, a later level's word or no file is no");
 	remove(file);
+}
+
+static int g_shown;
+static double g_now, g_takes, g_waited, g_later, g_stop;
+
+static double clock_now(void)
+{
+	return g_now;
+}
+
+static void clock_until(double ms)
+{
+	if (ms <= g_now) return;
+	g_waited += ms - g_now;
+	g_now = ms;
+}
+
+/* The handheld's time for a picture, in a made-up clock: how fast this
+ * computer is, and what else it does, decides nothing. From picture 100 on
+ * g_later, where that is given, and after picture 100 a stop of g_stop */
+static bool seen(void *with, const zyv_frame *f)
+{
+	(void)with;
+	g_shown += f->w == 640 && f->h == 480;
+	g_now += g_later > 0 && g_shown > 100 ? g_later : g_takes;
+	if (g_shown == 100) g_now += g_stop;
+	return true;
+}
+
+static bool refuses(void *with, const zyv_frame *f)
+{
+	(void)with;
+	(void)f;
+	return false;
+}
+
+static int takes(double ms, double later, double stop)
+{
+	static const zyv_clock made_up = { clock_now, clock_until };
+
+	g_shown = 0;
+	g_now = 1000;
+	g_waited = 0;
+	g_takes = ms;
+	g_later = later;
+	g_stop = stop;
+	return zyv__measure("sdk/video/measure.h264", &made_up, seen, NULL);
+}
+
+/* A handheld that measures itself (sdk/video/measure.c) */
+/* A file of a devfreq folder that stands in for the kernel's */
+static void clock_file(const char *dir, const char *name, const char *file, const char *line)
+{
+	char path[700];
+	FILE *f;
+
+	snprintf(path, sizeof path, "%s/%s", dir, name);
+	mkdir(path, 0755);
+	snprintf(path, sizeof path, "%s/%s/%s", dir, name, file);
+	if ((f = fopen(path, "w"))) {
+		fprintf(f, "%s\n", line);
+		fclose(f);
+	}
+}
+
+/* Whose answer it is: the memory's clock is part of the board */
+static void clocks(const char *kept)
+{
+	static const char *const made[] = { "dmc/available_frequencies", "dmc/cur_freq", "dmc", "gpu/available_frequencies", "gpu/cur_freq", "gpu", "npu/cur_freq", "npu", "" };
+	char dir[600], path[700], was[256], now[256], none[8] = "?";
+	size_t i;
+
+	snprintf(dir, sizeof dir, "%s.devfreq", kept);
+	mkdir(dir, 0755);
+	clock_file(dir, "dmc", "available_frequencies", "924000000 ");
+	clock_file(dir, "dmc", "cur_freq", "528000000");
+	clock_file(dir, "gpu", "available_frequencies", "200000000 520000000");
+	clock_file(dir, "gpu", "cur_freq", "200000000");
+	clock_file(dir, "npu", "cur_freq", "100");
+	zyv__clocks(dir, was, sizeof was);
+	clock_file(dir, "gpu", "cur_freq", "520000000");
+	clock_file(dir, "npu", "cur_freq", "200");
+	zyv__clocks(dir, now, sizeof now);
+	row(!strcmp(was, " dmc 924000000 at 528000000 gpu 200000000 520000000 npu") && !strcmp(was, now),
+	    "...a memory that the boot left at another clock than its one step is named with it, a clock that moves with the work is not");
+	clock_file(dir, "dmc", "cur_freq", "924000000");
+	zyv__clocks(dir, now, sizeof now);
+	zyv__clocks("/nonexistent", none, sizeof none);
+	for (i = 0; i < sizeof made / sizeof *made; i++) {
+		snprintf(path, sizeof path, "%s/%s", dir, made[i]);
+		remove(path);
+	}
+	row(strcmp(was, now) && !none[0], "...so the same board with another memory clock measures anew, and no folder is no clock");
+}
+
+static void measures(const char *kept, const char *dir)
+{
+	char junk[600];
+	bool sure = true;
+
+	row(takes(10.3, 0, 0) == 60 && g_shown == 60 + 120 && g_waited > 119 * 6.3 && g_waited < 119 * 6.5,
+	    "a handheld that measures itself: 60 a second in three quarters of a picture's time with a stream's work beside it, at the stream's own pace");
+	row(takes(10.5, 0, 0) == 30 && g_shown == 60 + 6 + 120 && takes(20.7, 0, 0) == 30, "...a little slower is 30, and the sixth late picture tells");
+	row(takes(21, 0, 0) == 0 && g_shown == 60 + 6 + 6, "...slower than that is none, and said after six pictures of each");
+	row(takes(9, 20, 0) == 30, "...and as the CPU's clock comes down, what it does then is what counts");
+	row(takes(9, 0, 3000) == 60 && g_waited > 117 * 7.6, "...after a stop it does not hurry: the film goes on at its pace, and the stop is one late picture");
+	row(zyv__measured_can(30, ZY_CODEC_H264, 640, 480, 30, true) && zyv__measured_can(30, ZY_CODEC_H264, 480, 640, 0, true) &&
+	        !zyv__measured_can(30, ZY_CODEC_H264, 642, 480, 30, true) && !zyv__measured_can(30, ZY_CODEC_H264, 640, 480, 31, true) &&
+	        !zyv__measured_can(60, ZY_CODEC_H264, 640, 480, 30, false) && !zyv__measured_can(60, ZY_CODEC_HEVC, 64, 64, 1, true) &&
+	        !zyv__measured_can(0, ZY_CODEC_H264, 64, 64, 0, true) && !zyv__measured_can(-1, ZY_CODEC_H264, 64, 64, 0, true),
+	    "...the answer covers H.264 with low delay, no more pixels and no higher a rate, and a no covers nothing");
+	remove(kept);
+	row(zyv__kept(kept, "/facts/one.txt", &sure) == -1 && !sure && zyv__keep(kept, "/facts/one.txt", 30, false) &&
+	        zyv__kept(kept, "/facts/one.txt", &sure) == 30 && !sure && zyv__keep(kept, "/facts/one.txt", 0, true) &&
+	        zyv__kept(kept, "/facts/one.txt", &sure) == 0 && sure,
+	    "...it is kept with whether it is sure, a no too");
+	row(zyv__kept(kept, "/facts/two.txt", &sure) == -1 && !sure, "...and is no answer for another handheld's facts");
+	clocks(kept);
+	remove(kept);
+	snprintf(junk, sizeof junk, "%s/make-streams.py", dir);
+	row(zyv__measure("/nonexistent", NULL, seen, NULL) == -1 && zyv__measure(junk, NULL, seen, NULL) == -1 &&
+	        zyv__measure("sdk/video/measure.h264", NULL, refuses, NULL) == -1 && !zyv__keep("/nonexistent/kept", "/facts/one.txt", 60, true) &&
+	        zyv__kept(kept, "/facts/one.txt", &sure) == -1,
+	    "...no film, a file that is none or a picture that cannot be shown is no answer, and nowhere to write leaves nothing behind");
 }
 
 /* Changed copies: whatever they do, the decoder stays within its memory and
@@ -512,6 +637,7 @@ int main(int argc, char **argv)
 		units();
 		order();
 		facts("zyvideo-check.facts");
+		measures("zyvideo-check.measured", argv[1]);
 		low(argv[1], "low.h264");
 		low(argv[1], "low.hevc");
 		file(argv[1], "file.h264");

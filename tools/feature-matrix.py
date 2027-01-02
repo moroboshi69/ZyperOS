@@ -1291,9 +1291,21 @@ def apps(h, helper="DEV_HELPER_APPS"):
     return yes()
 
 
+def app_music(h):
+    """Whether MP4 plays on beside an app (launch.sh's APP_MIX)"""
+    on = apps(h)
+    if on.state != YES:
+        return on
+    if not h.img.on("BR2_PACKAGE_ZYPEROS_EQ"):
+        return no(h.img.why_off("BR2_PACKAGE_ZYPEROS_EQ", "the plugin into the shared output"))
+    text = (ROOT / "sd" / h.image_id / "device.sh").read_text()
+    if re.findall(r"^APP_MIX=(\S*)", text, re.M) != ["1"]:
+        return no(f"MP4 ends as an app starts, which has the sound card for itself: nobody heard the two together on it "
+                  f"yet (no `APP_MIX=1` in `sd/{h.image_id}/device.sh`)")
+    return yes()
+
+
 def app_video(h):
-    if not h.v("video"):
-        return no("its profile's `video` is empty until it is measured with `tools/zyvideo-bench.c`")
     return apps(h)
 
 
@@ -2212,11 +2224,18 @@ ROWS = [
         "Yes where it starts apps, as for the App store: Books is one",
         apps, ["DEV_HELPER_APPS", "sh:HAS_APPS"],
         add="nothing of its own, where it starts apps", check="`make check-zyapp`", guide="books", since="1.1.3"),
+    row("Games and ports", "Music beside apps",
+        "Yes where it starts apps and its device.sh says `APP_MIX=1`: MP4 plays on while an app is open, and the app is "
+        "heard as Game Volume says, as over a port. Anywhere else MP4 ends as an app starts",
+        app_music, ["DEV_HELPER_APPS", "sh:HAS_APPS", "part:app-sound", "pkg:ZYPEROS_EQ"],
+        add="`APP_MIX=1` in its device.sh, once a song and an app were heard together on a real one",
+        check="`make check-appsound`, `make check-app-run`, `make check-zyrun`", guide="apps", since="1.1.3"),
     row("Games and ports", "Video in apps",
-        "Yes where it starts apps and the profile's `video` lists what it plays for one, measured on that handheld",
+        "Yes where it starts apps: a handheld whose profile has no `video` measures itself at an app's first question "
+        "(`sdk/video/measure.c`)",
         app_video, ["video", "video_memory.devfreq", "video_memory.hz", "DEV_HELPER_APPS", "sh:HAS_APPS"],
-        add="the profile's `video`, from `tools/zyvideo-bench.c` run on one, and its `video_memory` where boards of it "
-            "differ in their memory",
+        add="nothing of its own, where it starts apps. The profile's `video`, from `tools/zyvideo-bench.c` run on one, "
+            "with its `video_memory` where boards of it differ in their memory, saves each app its own measuring",
         check="`make check-zyvideo`, `make check-devices`", since="1.1.3"),
     row("Games and ports", "Save states for Java games",
         "Yes where its image carries CRIU, which writes a running Java game to files and starts it again from them",
@@ -2770,9 +2789,9 @@ def matrix(hs):
             ") has a column of its own: its profile is its own, its image's build and config the other's.", ""]
     clones = clone_boards()
     if clones:
-        # The profile's video is for the memory it was measured with (dev_plays_video), and theirs is slower
-        but = " In one row it does not: Video in apps is for the R36S's own board, as no clone board was measured." if \
-            next(h for h in every if h.id == "r36s").v("video") else ""
+        # The profile's video is for the memory it was measured with (dev_plays_video), and theirs may be slower
+        but = " In one row it may not: Video in apps was measured on the R36S's own board, and a clone board with a slower " \
+              "memory measures itself as an app first asks." if next(h for h in every if h.id == "r36s").v("video") else ""
         out += [f"The R36S's column holds for its clone boards too, which wear its profile: {clones}.{but}", ""]
     groups = []
     for r in ROWS:
@@ -3035,6 +3054,7 @@ SITE = {
     "App store": None,
     "Files, with its text editor": None,
     "Book reader": None,
+    "Music beside apps": None,
     "Video in apps": None,
     "Private Network with Tailscale": None,
     "Album backup to Immich": None,

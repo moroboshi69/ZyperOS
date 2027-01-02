@@ -550,6 +550,8 @@ static void core_renames_thread(void)
 #endif
 }
 
+static void sysram_begin(void), sysram_end(void);
+
 void retro_init(void)
 {
 	core_renames_thread();
@@ -992,6 +994,7 @@ bool retro_load_game(const struct retro_game_info *game)
 {
 	enum retro_pixel_format fmt = RETRO_PIXEL_FORMAT_RGB565;
 	core_renames_thread();
+	sysram_begin();
 	report_load(game);                           /* content is optional here */
 	{
 		/* STUBCORE_REFUSE: a game with this in its path is refused */
@@ -1184,6 +1187,7 @@ static void heap_give(void)
 
 void retro_unload_game(void)
 {
+	sysram_end();
 	if (message_end && env) {
 		struct retro_message m = { message_text, 120 };
 
@@ -1307,11 +1311,38 @@ bool retro_unserialize(const void *d, size_t n)
  *   [3]  the LEFT button, 1 or 0, so a condition can be driven by hand
  *
  * Only SYSTEM_RAM. Exposing SAVE_RAM would make the frontend start writing
- * .srm files for a core that has nothing to save. */
-static uint8_t sysram[256];
+ * .srm files for a core that has nothing to save.
+ *
+ * STUBCORE_RAM=BYTES: as much memory as a real console's, zero past these.
+ * STUBCORE_DRIFT=FRAME:AT: byte AT of it is another one from that frame on, a
+ * console that parted from the other one of a match (test/zypernet.py). */
+static uint8_t  sysram_own[256], *sysram = sysram_own;
+static size_t   sysram_n = sizeof sysram_own;
+
+static void sysram_begin(void)
+{
+	const char *e = getenv("STUBCORE_RAM");
+	const size_t n = e ? strtoul(e, NULL, 0) : 0;
+	uint8_t *p = n > sizeof sysram_own ? calloc(1, n) : NULL;
+
+	if (!p) return;
+	sysram = p;
+	sysram_n = n;
+}
+
+static void sysram_end(void)
+{
+	if (sysram != sysram_own) free(sysram);
+	sysram = sysram_own;
+	sysram_n = sizeof sysram_own;
+}
 
 static void sysram_tick(void)
 {
+	const char *e = getenv("STUBCORE_DRIFT"), *at = e ? strchr(e, ':') : NULL;
+
+	if (at && frame == strtoul(e, NULL, 10) && strtoul(at + 1, NULL, 0) < sysram_n)
+		sysram[strtoul(at + 1, NULL, 0)] ^= 1;
 	sysram[0] = (uint8_t)(frame & 0xff);
 	sysram[1] = (uint8_t)(frame < 10 ? frame : 10);
 	sysram[2] = (uint8_t)(frame < 10 ? 10 - frame : 0);
@@ -1538,7 +1569,7 @@ size_t retro_get_memory_size(unsigned id)
 	if ((save_own() || getenv("STUBCORE_KEEPS")) && id == RETRO_MEMORY_SAVE_RAM) return 0;
 	if (save_n && id == RETRO_MEMORY_SAVE_RAM) return save_n;
 	if (id == RETRO_MEMORY_SAVE_RAM) return late_here() ? sizeof late_sram : 0;
-	return id == RETRO_MEMORY_SYSTEM_RAM ? sizeof sysram : 0;
+	return id == RETRO_MEMORY_SYSTEM_RAM ? sysram_n : 0;
 }
 void retro_reset(void)
 {

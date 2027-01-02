@@ -67,8 +67,12 @@ def run(tmp, system, usb):
                     assert 'temporary=1' in ask('', 'READY')
                     launch = f'RUN\tcore={library}\trom={rom}\ttemporary=1\tpaused=1'
                     ask(launch, 'ERROR\tcode=temporary')
-                    ask(launch + f'\tsaves={scratch}', 'RUNNING')
-                    ask('PAUSE', 'PAUSED')
+                    # The picture under the launcher's menu goes in the game's own folder or nowhere
+                    for elsewhere in (save / 'pause.bmp', scratch / '../pause.bmp', f'{scratch}-not/pause.bmp'):
+                        ask(launch + f'\tsaves={scratch}\tpreview={elsewhere}', 'ERROR\tcode=temporary')
+                    ask(launch + f'\tsaves={scratch}\tpreview={scratch}/pause.bmp', 'RUNNING')
+                    ask('PAUSE', f'PREVIEW\tpath={scratch}/pause.bmp')
+                    ask('', 'PAUSED')
                     ask(f'SAVE\tpath={save}/manual', 'ERROR\tcode=temporary')
                     if usb:
                         ask('SETUSB2\ton=1', 'USB2\ton=1')
@@ -111,7 +115,7 @@ def run(tmp, system, usb):
                     ask('STOP', 'EXIT')
                     client.sendall(b'QUIT\n')
             assert p.wait(timeout=8) == 0
-            assert list(save.iterdir()) == [save / 'local.srm'] and not list(scratch.iterdir())
+            assert list(save.iterdir()) == [save / 'local.srm'] and list(scratch.iterdir()) == [scratch / 'pause.bmp']
             assert (save / 'local.srm').read_bytes() == b'original' and not share.exists()
             print('Diatom local', system, 'USB pad' if usb else 'browser share', 'passed')
         except Exception:

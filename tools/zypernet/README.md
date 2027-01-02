@@ -174,8 +174,10 @@ The lab hashes the ASCII string `zn-lab-1 defaults joypad joypad cold L N` witho
 Replace `L` with 1 for SDL or 0 for a scripted run.
 Replace `N` with the decimal frame count or 0 for open play.
 The digital profiles use default core options, two standard controllers and no prior saves.
-The N64 lab replaces `defaults` with `angrylion-cxd4-1`.
-Both players use the [same software rendering and controller settings](../../src/zypernet/n64.h).
+The N64 lab replaces `defaults` with `angrylion-cxd4-2` and draws in software.
+Diatom hashes `diatom-zn-3 PROFILE joypad joypad cold W`, where `W` is the number of warm-up frames.
+`PROFILE` is `defaults`, or for the N64 `glide64-hle-1` on a device with a GPU and `angrylion-cxd4-2` on one without.
+Both players use the [same rendering and controller settings](../../src/zypernet/n64.h).
 The N64 profile uses two controllers, no Controller Pak and a two-frame input delay.
 
 The host next sends a four-byte ROM length and the 32-byte SHA-256 of the exact cartridge bytes.
@@ -205,8 +207,12 @@ An abnormal exit on those systems can leave that file. The lab reports cleanup f
 
 Each side rounds the core's frames per second times 1,000,000 to the nearest integer.
 Both peers check the complete `R` message before frame zero.
-The digest is SHA-256 of two consecutive 32-byte fields.
+In the lab the digest is SHA-256 of two consecutive 32-byte fields.
 The first field is SHA-256 of system RAM. The second is SHA-256 of save RAM, or 32 zero bytes if absent.
+Diatom's digest is the [32-byte sum](../../src/zypernet/compare.h) of both memories, whole before the first frame.
+From then on it adds one sixtieth of each memory after each frame, so an interval covers every byte.
+A byte that stays different shows at the next checkpoint or the one after it.
+A whole pass over the 8.7 MB of a Nintendo 64 in one frame would stop the game each second.
 Raw save states can contain process-specific values. They stay local.
 Equal RAM digests cannot prove equal CPU registers, mapper state, video, audio or clocks.
 
@@ -278,7 +284,7 @@ Diatom keeps the emulator-specific interfaces. The broker owns the connection an
 | Mode | What ZyperNet carries | What the core controls |
 |---|---|---|
 | Shared console | Ordered controller samples and periodic checks | One emulated machine per peer, with the same state and inputs |
-| Linked consoles | Both inputs for the linked pair | Each peer simulates both linked consoles and presents one side |
+| Linked consoles | Both inputs for the linked pair | Each peer simulates both linked consoles and draws one side. Two GBA consoles have [a thread each](MULTIPLAYER.md#two-gba-machines) |
 | Remote controller | Guest input and optional audio and video from the host | Only the host runs the game |
 | Native network | Packets between approved peers | The original console or game's network rules |
 

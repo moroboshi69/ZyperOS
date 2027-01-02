@@ -117,6 +117,11 @@ typedef struct {
 
 /* The page the picture goes in, DECK_W x DECK_H XRGB8888; NULL without memory */
 uint32_t *deck_page(void);
+/* A game's picture in the page, `w` x `h` of `bpp` bytes a dot, no gap between
+ * its rows: at `x`, `y`, `across` and `down` of the page, each dot of it from
+ * the two it lies between each way, whole ones but at their edges. Black where
+ * it is not. */
+void deck_put(const void *px, int w, int h, int bpp, double x, double y, double across, double down);
 /* The page done, good until the next; NULL without memory. `now` a clock in ms. */
 const uint32_t *deck_draw(const deck_view *v, uint64_t now);
 /* The player opens: nothing of the last one is on it. With `still`, a shot's:

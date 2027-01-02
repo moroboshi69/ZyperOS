@@ -2033,6 +2033,13 @@ SDL_Texture *load_image(SDL_Renderer *r, const char *path, int *w, int *h,
 	return t;
 }
 
+SDL_Texture *load_paused(SDL_Renderer *r)
+{
+	const char *pv = plat_resident_last_preview();
+
+	return pv && *pv ? load_image(r, pv, NULL, NULL, NULL) : NULL;
+}
+
 
 /* MP4: what the Music folder holds, read at boot and on every rescan.
  *
@@ -2993,9 +3000,23 @@ int shelf_owner(app *a, int sysidx, int item)
  * obvious thing to call. */
 sysview *owner_view(app *a)
 {
-	sysview *v = &a->view[a->sys_cursor];
+	return &a->view[under_sys(a)];
+}
 
-	return &a->view[shelf_owner(a, a->sys_cursor, v->cursor)];
+int under_sys(app *a)
+{
+	const match_play *m = match_playing();
+
+	return m ? m->sys : shelf_owner(a, a->sys_cursor, a->view[a->sys_cursor].cursor);
+}
+
+const game_entry *under_game(app *a)
+{
+	const match_play *m = match_playing();
+	const sysview *v = &a->view[a->sys_cursor];
+
+	if (m) return m->game;
+	return v->cursor >= 0 && v->cursor < v->list.count ? sv_game(v, v->cursor) : NULL;
 }
 
 /* Where a game's box art lives.
@@ -4414,7 +4435,7 @@ static void on_game_tick(void)
 
 	/* Rendering is safe here; presenting would not be. Same rule as an
 	 * unlock notice, and the same queue. */
-	notice_queue_art(NQ_SET, 3500, TOASTART_TROPHY, TOAST_PLAIN, msg, chv_game_title());
+	if (chv_unlock_popups()) notice_queue_art(NQ_SET, 3500, TOASTART_TROPHY, TOAST_PLAIN, msg, chv_game_title());
 	g_pending_set[0] = '\0';
 }
 
@@ -4563,6 +4584,9 @@ static void on_cheevo_unlocked(int id)
 	 * button as often as by menu, and an achievement lost to a flat battery is
 	 * one the player has to earn twice. */
 	chv_earned_save();
+
+	/* Achievement Pop-ups Off: it counts, and nothing comes over the game */
+	if (!chv_unlock_popups()) return;
 
 	/* And say so, on screen, now. This process owns no display while a game
 	 * runs, so it renders the line and Diatom composites it.
@@ -7393,6 +7417,9 @@ int confirm_ask_ex(app *a, cq_id q, const char *text, const menu_style *over, vo
 		/* ...and !running: the handheld turned off under a lock over the
 		 * question (src/menukeys_screen.c), which is no longer asked */
 		if (a->in.quit_requested || !a->running) { a->running = false; answer = CQ_NONE; cut = true; break; }
+		/* ...and the game that it was asked over has ended, by px2-open or
+		 * by the other handheld of a match: every screen over it goes */
+		if (g_ctl_close_menu || g_menu_closing) { answer = CQ_NONE; cut = true; break; }
 		now = anim_now();
 		if (pressing) {
 			/* The answer pressing, then the panel goes: a press ends it at
@@ -8870,8 +8897,8 @@ static int port_menu_main(int argc, char **argv)
 		        g_port_net_wanted ? "" : ", which the player did not allow it");
 	}
 	/* MP4 kept over this program (src/mp4hand.h): SELECT opens it */
-	g_port_mp4 = !app && access(plat_flag(MP4HAND_PATH), F_OK) == 0;
-	if (app) {
+	g_port_mp4 = access(plat_flag(MP4HAND_PATH), F_OK) == 0 && (!app || app_keeps_mp4());
+	if (app && !g_port_mp4) {
 		/* An app owns a private output. Its menu is silent. */
 		unsetenv("ZYPEROS_MIX_V1");
 		unsetenv("ZYPEROS_EARLY_MIX");
@@ -8911,15 +8938,18 @@ static int port_menu_main(int argc, char **argv)
 		db_get_str(db_dev(), "uisounds", v, sizeof v, uisound_setting_id(DS_VOICE_DEFAULT));
 		uisound_set(uisound_setting_parse(v));
 		snprintf(dir, sizeof dir, "%s/res/sounds", P_ROOT);
-		/* Over an app the menu is silent: its sounds are never started, so
-		 * the sound's device is never opened. The mix is memory that every
-		 * program playing into it shares (alsa-lib's dmix), the stopped app
-		 * too, and a program that joins takes the sound's format and its
-		 * channels from that memory as the app left them. This process has
+		/* Over an app that has the sound card the menu is silent: its
+		 * sounds are never started, so the sound's device is never
+		 * opened. The mix is memory that every program playing into it
+		 * shares (alsa-lib's dmix), the stopped app too, and a program
+		 * that joins takes the sound's format and its channels from that
+		 * memory as the app left them. This process has
 		 * every right; it does not read them. The tag is portkeys's word
 		 * (launch.sh's run_app gives it APPS), never the app's. A port is
-		 * the player's own program, and the menu over it sounds as ever. */
-		if (strcmp(tag, APP_MENU_TAG) != 0) uisound_init(dir);
+		 * the player's own program, and the menu over it sounds as ever;
+		 * and so does one over an app beside MP4, whose box has no way to
+		 * that mix. */
+		if (strcmp(tag, APP_MENU_TAG) != 0 || g_port_mp4) uisound_init(dir);
 		else fprintf(stderr, "port menu: over an app, no UI sounds\n");
 	}
 	/* No look for keyboards of SDL's own as its video starts (our patch 0003):
@@ -10782,6 +10812,20 @@ int main(int argc, char *argv[])
 		/* --screen-share KIND: Share Screen's screen with made-up values, and its
 		 * rows saying that state (src/shareview_screen.h) */
 		else if (!strcmp(argv[i], "--screen-share") && i + 1 < argc) g_shot_screenshare = argv[++i];
+		/* --match KIND: the game under the cursor is a match, for the in-game
+		 * menu and Quick Settings over it: linked, radio (the DS's) or here
+		 * (a phone, a USB controller, Take Turns; --seat says which) */
+		else if (!strcmp(argv[i], "--match") && i + 1 < argc) {
+			const char *k = argv[++i];
+
+			shot_match = !strcmp(k, "linked") ? GM_MATCH_LINKED : !strcmp(k, "radio") ? GM_MATCH_RADIO :
+			             !strcmp(k, "here") ? GM_MATCH_HERE : GM_MATCH_NONE;
+			if (shot_match == GM_MATCH_NONE) {
+				fprintf(stderr, "--match: no such kind %s\n", k);
+				return 2;
+			}
+			g_game_dual |= shot_match == GM_MATCH_RADIO;
+		}
 		/* --seat KIND: what the Multiplayer row and tile say (src/zypernet/launcher/device.h) */
 		else if (!strcmp(argv[i], "--seat") && i + 1 < argc) {
 			if (!zn_shot_parse(argv[++i])) {

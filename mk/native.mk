@@ -143,6 +143,8 @@ $(BUILD)/zyperos-shortoff: src/boardtest_screen.c $(OBJS) $(HDRS) tools/hostsync
 # the launcher's own objects, all but main.c's and the files split out of it
 # (MAIN_SRC), which need main.c's own symbols.
 CHECK_OBJS := $(filter-out $(patsubst src/%.c,$(OBJ)/%.o,$(MAIN_SRC)),$(OBJS))
+# levels.c's Game Volume, which is aout_route.c's
+CHECK_OBJS += tools/gamevol-stand-in.c
 
 $(BUILD)/home-check: tools/home-check.c $(CHECK_OBJS) FORCE
 	$(CC) $(CFLAGS) -o $@ tools/home-check.c $(CHECK_OBJS) $(LDLIBS)

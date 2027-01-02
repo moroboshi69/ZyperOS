@@ -23,7 +23,7 @@
 # The result is checked before it is installed, as build-flycast2021.sh does:
 # no unversioned undefined symbol (it would not dlopen) but OpenGL ES's own.
 #
-# Thirteen patches of ours. mk/patches/parallel-n64-andimm64-genimm.patch: the
+# Fourteen patches of ours. mk/patches/parallel-n64-andimm64-genimm.patch: the
 # aarch64 dynarec encoded an AND's immediate inside assert(), which this
 # release build (NDEBUG) drops, so SDL/SDR stored through a broken address
 # and Conker's Bad Fur Day crashed. mk/patches/parallel-n64-free-rom-on-unload.patch:
@@ -65,6 +65,11 @@
 # mk/patches/parallel-n64-texture-list.patch: a new texture in Glide64 looks
 # at the textures it replaces, not at every texture there is.
 #
+# mk/patches/parallel-n64-same-memory.patch: a switch for a match of two
+# handhelds, off for every other game. With it no pixel that the GPU drew gets
+# into the console's memory, where two kinds of GPU would make the two consoles
+# differ. Diatom refuses a match on a core without it (diatom/src/netplay.c).
+#
 # And the libco every cothread core here is built with (mk/libco-aarch64.sh,
 # mk/patches/libco-aarch64-fpregs.patch): the dynarec needs libco (the core
 # stops its build without it), and the emulation, the HLE RSP and Glide64 run
@@ -85,7 +90,7 @@ SRC=${1:-/tmp/zyperos-parallel-n64}
 PIN=334998e6129debe50f7ef9c5cd1e995460ae2da8   # libretro/parallel-n64, ROGUE OS's "2.0-rc2 334998e"
 TAR_SHA=8fa8b47f718c8f8d003108c22c67b906995c8315aa9dd385eb413bb70b68d7d7
 SOURCE_DATE_EPOCH=1794096000   # 2026-11-08T00:00:00Z; __DATE__ "Nov  8 2026"
-SHA=f0bb1a5973c5431a73a7ca237ee92f9ba61da6dc715881043c82b8ff6150a346
+SHA=10d4fb3ead648d43b42dbd5ed3828bd306ef134fed39d5e9c28e40858cfa87f5
 
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
 command -v curl   >/dev/null || { echo "need curl" >&2; exit 1; }
@@ -111,7 +116,8 @@ tar -xzf "$TAR" -C "$SRC"
  patch -s -p1 < "$ROOT/mk/patches/parallel-n64-texture-size.patch" &&
  patch -s -p1 < "$ROOT/mk/patches/parallel-n64-dynarec-searches.patch" &&
  patch -s -p1 < "$ROOT/mk/patches/parallel-n64-dynarec-vectors.patch" &&
- patch -s -p1 < "$ROOT/mk/patches/parallel-n64-texture-list.patch")
+ patch -s -p1 < "$ROOT/mk/patches/parallel-n64-texture-list.patch" &&
+ patch -s -p1 < "$ROOT/mk/patches/parallel-n64-same-memory.patch")
 # What a game's shader programs leave in the GL driver: the source
 # before the glide-programs patch fails here
 sh "$ROOT/mk/n64-glide-programs-check.sh" "$SRC/parallel-n64-$PIN"

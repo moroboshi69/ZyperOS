@@ -105,7 +105,8 @@ echo "ppsspp for all" > "$D/vendor/cores/ppsspp_libretro.so"
 echo "ppsspp for the A35" > "$D/vendor/cores-cortex-a35/ppsspp_libretro.so"
 row() { printf '\t{ "%s", "%s", %s },\n' "$1" "$(sha256sum "$D/vendor/cores/$1_libretro.so" | cut -c1-64)" "$2"; }
 { row fceumm true; row opera true; row gw false; } > "$Y/diatom/src/clipcores.h"
-fresh() { rm -f "$D/root/$card/cores/"*; cp "$D/vendor/cores/"*.so "$D/vendor/cores-cortex-a35/"*.so "$D/root/$card/cores/"; }
+# The board's own over the one for all, in a second cp: one cp writes no file twice (GNU's)
+fresh() { rm -f "$D/root/$card/cores/"*; cp "$D/vendor/cores/"*.so "$D/root/$card/cores/"; cp "$D/vendor/cores-cortex-a35/"*.so "$D/root/$card/cores/"; }
 look() { sh "$IC" "$1" "$Y" "$D/vendor" pixel2 > "$D/out" 2>&1; }
 red() { if look "$D/root"; then fail "the finished image passed with $1"; elif ! grep -q "$2" "$D/out"; then fail "$1: not named: $(cat "$D/out")"; fi; }
 fresh
@@ -127,6 +128,8 @@ if command -v mksquashfs > /dev/null && command -v unsquashfs > /dev/null; then
 	look "$D/root.squashfs" || fail "the right cores in a squashfs stop the release: $(cat "$D/out")"
 	echo no > "$D/none.squashfs"
 	look "$D/none.squashfs" && fail "a root that cannot be read passed"
+else
+	echo "files-index-check: skipped: the cores in a packed image, no mksquashfs and unsquashfs here"
 fi
 grep -q 'image-cores.sh "\$OUTPUT/images/rootfs.squashfs"' "$P/../scripts/release.sh" || fail "release.sh does not look at the image's cores"
 
