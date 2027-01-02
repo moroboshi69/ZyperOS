@@ -1082,6 +1082,7 @@ check-core-stamp:
 # scratch vendor/ of made-up cores.
 check-vendor-cores:
 	@sh tools/vendor-cores-check.sh
+	@sh tools/scummvm-data-check.sh
 
 # The PSP core's copy of Diatom's Vulkan calls, in its patch, is Diatom's
 # (tools/vk-calls-check.sh)
