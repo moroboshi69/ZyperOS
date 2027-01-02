@@ -1243,6 +1243,8 @@ for _k in ("available", "ready", "drive", "room"):
 # The last start's restart (DESIGN.md 11.70): Zyper's bubble with the
 # longest code of a start that did not finish and of a freeze while playing,
 # and About ZyperOS's Last Restart row, from the card's copy said yesterday
+# ...and that the battery's level can't be read (src/battempty.h), once a start
+EXTRA.setdefault("battblind", ("demo", "PS1", ["--battblind"]))
 EXTRA.setdefault("lastboot-start", ("demo", "PS1", ["--lastboot", "stage=L1;reason=W;kernel_time=118.4"]))
 EXTRA.setdefault("lastboot-froze", ("demo", "PS1", ["--lastboot", "stage=H;reason=P;kernel_time=18342.5"]))
 EXTRA.setdefault("lastboot-reset", ("demo", "PS1", ["--lastboot", "stage=L1;reason=E;kernel_time=118.4"]))
@@ -2485,6 +2487,8 @@ EXTRA.setdefault("menu-saver-off", ("demo", "PS1", ["--menu-tab", "1", "--menu",
 # the time's three short forms is drawn), Auto Off off, and the systems in
 # release order
 SHOT_STATUS = {}
+# No level to read: no battery mark in the corner
+SHOT_STATUS["battblind"] = SHOT_STATUS["popup-battblind"] = "10:08 24h wifi=3 batt=-1"
 EXTRA.setdefault("menu-hours-12h", ("demo", "PS1", ["--menu", "Language"]))
 # On a day of two digits, as the Date & Time row's widest: with no date= it
 # was the day the check ran, so the row fitted on the 19th and was tight on
@@ -2811,7 +2815,7 @@ SHOT_SETTINGS["hud-pick-corner-bottom-right"] = {"hud": "1"}
 # friend's browser joining and leaving, "A friend can play" as
 # a game for two starts; and the line before Auto Off
 for _kind in ("alone", "saved", "loaded", "save_failed", "srm_failed", "load_failed", "slot_empty", "no_states", "dslang",
-              "corestate", "savechanged", "bios", "bios_from", "battsave", "stick_on", "stick_off", "seat_joined", "seat_left",
+              "corestate", "savechanged", "bios", "bios_from", "battsave", "battblind", "stick_on", "stick_off", "seat_joined", "seat_left",
               "seat_stopped", "seat_turns", "seat_off", "seat_turns_off",
               "seat_waiting", "seat_hint", "multiplayer_radio", "shot", "shader", "display", "cheats", "cheats_one",
               "link_linked", "link_lost", "link_left"):

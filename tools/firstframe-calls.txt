@@ -25,6 +25,7 @@ atof
 atoi
 auto_off_load
 autozone_migrate
+batt_blind_watch a look at two numbers in memory, and never before the second battery reading, five seconds in
 batt_icon_load
 battery_eta_restore
 bgm_dirs

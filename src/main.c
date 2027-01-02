@@ -4182,6 +4182,7 @@ void throttle_apply(void)
 static void notice_pump(void);
 static void notice_overlay(int ms, bool hint);
 static void heat_notice(void);
+static void batt_blind_notice(void);
 static void alone_tick(void);
 
 static void on_game_tick(void)
@@ -4252,6 +4253,8 @@ static void on_game_tick(void)
 	 * game when it passes the trip, ahead of any pop-up waiting */
 	heat_tick();
 	if (heat_take(&g_heat, plat_now_ms())) heat_notice();
+	/* No level to read from the battery: said over the game too, once */
+	if (batt_blind_take(&g_batt_blind)) batt_blind_notice();
 	/* Auto's clock, for the file and for nothing else. Diatom reads the theme
 	 * from THEME_FILE as its bar comes up, and the launcher is in this wait
 	 * for the whole of a game, so a game that is on across 21:00 would have
@@ -4489,6 +4492,24 @@ static void heat_notice(void)
 	it.tone = TOAST_WARNING;
 	snprintf(it.head, sizeof it.head, "%s", HEAT_HEAD);
 	snprintf(it.body, sizeof it.body, "%s", HEAT_BODY);
+	nq_push(&g_nq, &it);
+	notice_pump();
+}
+
+/* The battery's level can't be read, over a game: the empty battery's drawing,
+ * held as the heat's */
+static void batt_blind_notice(void)
+{
+	nq_item it;
+
+	fprintf(stderr, "battery: no level to read, said over a game\n");
+	memset(&it, 0, sizeof it);
+	it.kind = NQ_ALERT;
+	it.ms = DS_MS_HOLD_HEAT;
+	it.art = TOASTART_BATTERY_LOW;
+	it.tone = TOAST_WARNING;
+	snprintf(it.head, sizeof it.head, "%s", T(S_BATTBLIND_HEAD));
+	snprintf(it.body, sizeof it.body, "%s", T(S_BATTBLIND_LINE));
 	nq_push(&g_nq, &it);
 	notice_pump();
 }
@@ -6660,6 +6681,17 @@ static void lastboot_watch(void)
 	fprintf(stderr, "lastboot: said %s (%s), %s\n", code, g_lb_say.time[0] ? g_lb_say.time : "no date",
 	        lastboot_write(path, &g_lb_say) ? "kept for About" : "not kept: the card's copy would not write");
 	g_lb_state = 2;
+}
+
+/* The battery's level can't be read (src/battempty.h's batt_blind): Zyper says
+ * it on the shelf, once a start, when nothing else of his is up */
+static void batt_blind_watch(void)
+{
+	if (g_heatpop.on || g_songpop.on || g_libpop.on || !batt_blind_take(&g_batt_blind)) return;
+	fprintf(stderr, "battery: no level to read, said on the shelf\n");
+	heatpop_show(plat_now_ms());
+	snprintf(g_heatpop.line1, sizeof g_heatpop.line1, "%s", T(S_BATTBLIND_ZYPER));
+	snprintf(g_heatpop.line2, sizeof g_heatpop.line2, "%s", T(S_BATTBLIND_LINE));
 }
 
 /* The shelf's pass: the news up in Zyper's bubble, when there is some and
@@ -10416,6 +10448,11 @@ int main(int argc, char *argv[])
 			shot_lastboot = argv[++i];
 			if (shot_heatpop < 0) shot_heatpop = 3000;
 		}
+		/* Zyper's bubble saying that the battery can't be read */
+		else if (!strcmp(argv[i], "--battblind")) {
+			shot_battblind = true;
+			if (shot_heatpop < 0) shot_heatpop = 3000;
+		}
 		else if (!strcmp(argv[i], "--upnews") && i + 1 < argc) {
 			shot_upnews = argv[++i];
 			if (shot_heatpop < 0) shot_heatpop = 3000;
@@ -12403,6 +12440,8 @@ int main(int argc, char *argv[])
 		lastboot_watch();
 		/* ...and that a recording cut short was kept, once */
 		sysrec_kept();
+		/* ...and that the battery's level can't be read, once */
+		batt_blind_watch();
 		up_news_watch();
 		ra_news_watch();
 		dl_news_watch();

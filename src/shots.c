@@ -217,6 +217,7 @@ static void popup_art(const char *popup, int *art, int *tone)
 		{ "corestate", TOASTART_CASSETTE, TOAST_PLAIN },
 		{ "bios", TOASTART_CASSETTE, TOAST_PLAIN },
 		{ "battsave", TOASTART_BATTERY_LOW, TOAST_WARNING },
+		{ "battblind", TOASTART_BATTERY_LOW, TOAST_WARNING },
 		{ "multiplayer_radio", TOASTART_WIFI_3, TOAST_PLAIN },
 		{ "seat_joined", TOASTART_PAD, TOAST_DONE },
 		{ "seat", TOASTART_PAD, TOAST_PLAIN },
@@ -250,6 +251,8 @@ int shot_heatpop = -1;
 const char *shot_lastboot;
 /* --ranews N: Zyper's bubble saying N achievements earned offline went */
 int shot_ranews;
+/* --battblind: his bubble saying that the battery can't be read */
+bool shot_battblind;
 /* --cheevos-waiting N: the list's heading with N of its unlocks waiting */
 int shot_cheevos_waiting;
 /* --upnews available|ready|drive|room: his bubble with System Update's news
@@ -3389,6 +3392,10 @@ static void shot_compose_once(app *a)
 			else snprintf(head, sizeof head, "%s", T(S_POPUP_BIOS_HEAD));
 			shot_notice_head = head;
 			snprintf(pbody, sizeof pbody, "%s", T(S_POPUP_BIOS_BODY));
+		} else if (!strcmp(shot_popup, "battblind")) {
+			/* The battery's level can't be read, over a game (batt_blind_notice) */
+			shot_notice_head = T(S_BATTBLIND_HEAD);
+			snprintf(pbody, sizeof pbody, "%s", T(S_BATTBLIND_LINE));
 		} else if (!strcmp(shot_popup, "battsave")) {
 			/* "Battery almost empty" over a port (DESIGN.md 11.78): what
 			 * the launcher renders for portkeys as it hands over
@@ -3528,6 +3535,16 @@ static void shot_compose_once(app *a)
 		}
 	}
 	if (shot_notice) {
+		/* --popup with --backdrop: over that game's picture, and not the
+		 * screen the shot is on */
+		if (shot_popup && shot_backdrop) {
+			SDL_Texture *bg = IMG_LoadTexture(a->r, shot_backdrop);
+
+			SDL_SetRenderDrawColor(a->r, 0, 0, 0, 255);
+			SDL_RenderClear(a->r);
+			if (bg) SDL_RenderCopy(a->r, bg, NULL, NULL);
+			if (bg) SDL_DestroyTexture(bg);
+		}
 		char dt[512];
 		nq_item it = { .kind = shot_notice_kind, .value = shot_notice_value, .target = shot_notice_target };
 		notice n;
@@ -3595,6 +3612,10 @@ static void shot_compose_once(app *a)
 		if (shot_ranews > 0) {
 			snprintf(g_heatpop.line1, sizeof g_heatpop.line1, TN(S_CHEEVOS_SENT, shot_ranews), shot_ranews);
 			snprintf(g_heatpop.line2, sizeof g_heatpop.line2, "%s", T(S_CHEEVOS_SENT_WHERE));
+		}
+		if (shot_battblind) {
+			snprintf(g_heatpop.line1, sizeof g_heatpop.line1, "%s", T(S_BATTBLIND_ZYPER));
+			snprintf(g_heatpop.line2, sizeof g_heatpop.line2, "%s", T(S_BATTBLIND_LINE));
 		}
 		if (shot_lastboot) {
 			char text[512], *c;

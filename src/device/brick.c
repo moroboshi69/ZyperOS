@@ -3,6 +3,7 @@
  * different devices, the LEDs, the codec, the panel backlight, the battery,
  * and where things live on its card. Everything here is what makes a Brick a
  * Brick; the rest of ZyperOS reaches it through platform.h and device.h. */
+#include "battempty.h"
 #include "portpad.h"
 #include "gadget.h"
 #include "charging.h"
@@ -2838,6 +2839,8 @@ bool plat_battery(int *pct, bool *charging)
 		ch_reading r;
 
 		if (!plat_charge_read(&r)) return false;
+		/* No level at a voltage no handheld runs on, as the RK817's */
+		if (pct && !batt_level_holds(r.mv)) return false;
 		if (pct) *pct = r.pct;
 		if (charging) *charging = r.online;
 		return true;

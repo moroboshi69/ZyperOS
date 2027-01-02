@@ -28,3 +28,15 @@ batt_verdict batt_empty_note(batt_empty *e, bool ok, int pct, bool charging, int
 	if (e->mv_seen >= BATT_EMPTY_MV_READINGS) return BATT_EMPTY_VOLTAGE;
 	return BATT_FINE;
 }
+
+void batt_blind_note(batt_blind *b, bool level, bool cable, bool charging)
+{
+	if (level || !cable || charging) b->seen = 0;
+	else b->seen = seen_more(b->seen, BATT_BLIND_READINGS);
+}
+
+bool batt_blind_take(batt_blind *b)
+{
+	if (b->said || b->seen < BATT_BLIND_READINGS) return false;
+	return b->said = true;
+}
