@@ -106,7 +106,7 @@
     <string name="zy_board_not_sure_desc">Schreibt nichts: Die Karte steuert Panel %1$s an, ihren eigenen Standard.</string>
     <string name="zy_board_hint_black">Bleibt der Bildschirm schwarz, wähle eine andere Platine und installiere erneut.</string>
     <string name="zy_panel_title">Welches Display-Panel hat dein %1$s?</string>
-    <string name="zy_panel_sub">Die Geräte kommen mit einem von zwei Panels, und die Karte kann nicht erkennen, welches deins hat. Bleibt der Bildschirm schwarz, installiere erneut mit dem anderen.</string>
+    <string name="zy_panel_sub">Die Geräte kommen mit einem von zwei Panels, und die Karte kann nicht erkennen, welches deins hat. Bleibt der Bildschirm schwarz oder weiß, installiere erneut mit dem anderen.</string>
 
     <!-- Which ZyperOS -->
     <string name="zy_source_title">Welches ZyperOS?</string>
@@ -213,7 +213,7 @@
     <string name="zy_finished_update_what">Steck sie in %1$s und schalte das Gerät ein. Spiele, Musik und Spielstände sind wie vorher.</string>
     <string name="zy_finished_put_in">Steck sie in deinen Handheld und schalte ihn ein.</string>
     <string name="zy_finished_board">Bleibt der Bildschirm schwarz, wähle eine andere Platine und installiere erneut.</string>
-    <string name="zy_finished_panel">Bleibt der Bildschirm schwarz, installiere erneut mit dem anderen Display-Panel.</string>
+    <string name="zy_finished_panel">Bleibt der Bildschirm schwarz oder weiß, installiere erneut mit dem anderen Display-Panel.</string>
     <string name="zy_done">Fertig</string>
     <string name="zy_stopped">Gestoppt</string>
     <string name="zy_stopped_nothing">Es wurde nichts geschrieben.</string>
