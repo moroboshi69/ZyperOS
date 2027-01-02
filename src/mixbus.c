@@ -761,10 +761,16 @@ int mix_worker(int listener)
 			 * open a private speaker for one failed headset input. */
 			for (int i = 1; i < slots; i++) {
 				mix_ring *q = inputs[i].q;
+				unsigned from;
 				if (!q) continue;
 				MIX_STORE(&q->failed, 1);
+				/* All of it is gone, and what the source threw away before
+				 * with it. Taken later, that would bring back frames which
+				 * are counted as read here, and more than the ring holds. */
+				available(&inputs[i], &from);
 				MIX_STORE(&q->read, MIX_LOAD(&q->written));
 				MIX_STORE(&q->presented, 0);
+				MIX_STORE(&q->accepted, inputs[i].generation);
 				if (__atomic_exchange_n(&q->waiting, 0, __ATOMIC_SEQ_CST) &&
 				    send(fds[i].fd, "e", 1, MSG_NOSIGNAL) != 1)
 					perror("mix: reporting route failure");

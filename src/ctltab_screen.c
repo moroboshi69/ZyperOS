@@ -121,7 +121,7 @@ static void label_of(const ctlscr_game *g, char *out, size_t n)
 
 static bool scope_all(const ctlscr_game *g)
 {
-	return g->scope_all && *g->scope_all && !g->fixed_game;
+	return g->fixed_sys || (g->scope_all && *g->scope_all && !g->fixed_game);
 }
 
 /* The model for `g`, read from the card when it changed */
@@ -133,7 +133,7 @@ static void refresh(const ctlscr_game *g)
 	char key[sizeof g_cs.key];
 	rm_table own;
 
-	snprintf(key, sizeof key, "%s\t%s\t%d\t%d", g->s->tag, file, scope_all(g), g->fixed_game);
+	snprintf(key, sizeof key, "%s\t%s\t%d\t%d\t%d", g->s->tag, file, scope_all(g), g->fixed_game, g->match);
 	if (!g_cs.stale && !strcmp(key, g_cs.key)) return;
 	if (strcmp(key, g_cs.key)) g_cs.base_row = -1;
 	snprintf(g_cs.key, sizeof g_cs.key, "%s", key);
@@ -153,6 +153,8 @@ static void refresh(const ctlscr_game *g)
 	m->map = g->s->map;
 	m->scope_all = scope_all(g);
 	m->fixed_game = g->fixed_game;
+	m->fixed_sys = g->fixed_sys;
+	m->match = g->match;
 	/* A key of the game's that the system's table has come to equal is no
 	 * buttons of its own any more: it goes, as a change that left it so
 	 * would have taken it (rms_put) */
@@ -185,7 +187,8 @@ static void refresh(const ctlscr_game *g)
 		m->lstick_own = lstick_own(g->s->tag, lf, &own);
 	}
 	m->pak = g->pak;
-	hotkeys_alone(g->s, file, &m->alone[0], &m->alone[1], m->taken);
+	/* In a match L2 and R2 are the game's own, with no hotkey on them */
+	if (!g->match) hotkeys_alone(g->s, file, &m->alone[0], &m->alone[1], m->taken);
 	/* The scope's level: the system's under Applies To's system, else the
 	 * game's; each falls back as src/rumble.h says */
 	if (g->rumble) {
@@ -264,6 +267,13 @@ static void send_lstick(const ctlscr_game *g)
 	plat_resident_line("SETLSTICK\tlstick=%s", on ? "dpad" : "off");
 }
 
+/* The hotkeys and whose L2 and R2 are; none in a match, where Diatom takes
+ * no hotkeys */
+static void send_hotkeys(const ctlscr_game *g)
+{
+	if (g->running && !g->match) hotkeys_send(g->s, g->file);
+}
+
 /* The map and, on a system with a stick, the stick after it: a button
  * given the stick, or taken from it, changes what an off stick is sent as
  * (rms_run_stick's keys) */
@@ -273,7 +283,7 @@ static void send_all(const ctlscr_game *g)
 	send_map(g);
 	/* L2 or R2 given something, or left with nothing: whose each is with
 	 * no SELECT held */
-	if (g->running) hotkeys_send(g->s, g->file);
+	send_hotkeys(g);
 	if (rms_stick_offered(g->s)) send_stick(g, rms_stick_get(g->s, g->file));
 }
 
@@ -298,7 +308,7 @@ static void put(const ctlscr_game *g, const rm_table *t)
 	rms_put(g->s, g_cs.m.scope_all ? NULL : g->file, t);
 	send_all(g);
 	/* A button given nothing, or its own again, is rewind's or not (alone=) */
-	if (g->running) hotkeys_send(g->s, g->file);
+	send_hotkeys(g);
 	g_cs.stale = true;
 }
 
@@ -1066,7 +1076,7 @@ static void reset(app *a, const ctlscr_game *g)
 		rms_stick_put(g->s, g->file, rms_stick_default(g->s, g->file));
 	}
 	send_all(g);
-	if (g->running) hotkeys_send(g->s, g->file);
+	send_hotkeys(g);
 	g_cs.stale = true;
 	g_cs.base_row = -1;
 }
@@ -1098,7 +1108,7 @@ menu_result ctlscr_key(app *a, const ctlscr_game *g, in_button key, int id)
 	track(id);
 	switch (id) {
 	case CT_SCOPE:
-		if (m->fixed_game || !g->scope_all) break;
+		if (m->fixed_game || m->fixed_sys || !g->scope_all) break;
 		*g->scope_all = !*g->scope_all;
 		g_cs.stale = true;
 		break;

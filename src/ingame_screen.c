@@ -36,6 +36,7 @@
 #include "zypernet/launcher/browser.h"
 #include "linebreak.h"  /* lb_breaks_at: where Chinese and Japanese may break */
 #include "link_screen.h"
+#include "multiplayer_local.h"
 #include "multiplayer_screen.h"
 #include "zypernet/launcher/device.h"
 #include "panel.h"
@@ -368,12 +369,11 @@ static int slot_strip(app *a, SDL_Texture *bg, int saving)
 	slot_view sv = { .aspect = 4.0f / 3.0f, .saving = saving };
 	const bool port = g_port_menu;
 	/* A port's menu is a process of its own, whose shelves are not read */
-	sysview *v = &a->view[a->sys_cursor];
-	game_entry *g = port ? NULL : sv_game(v, v->cursor);
+	const game_entry *g = port ? NULL : under_game(a);
 	/* The game's own system, not the shelf: from Favorites the shelf is
 	 * Favorites, which has no folder, and the slots came out loose in .zyperos/
 	 * - a second set the system's shelf never saw. Reported 2026-09-24. */
-	int o = port ? 0 : shelf_owner(a, a->sys_cursor, v->cursor);
+	int o = port ? 0 : under_sys(a);
 	int i, sel = -1, chosen = 0, done = 0;
 	bool   have_b[GM_SLOTS + 1] = { false };
 	char pth[LIB_PATH * 2];
@@ -403,11 +403,9 @@ static int slot_strip(app *a, SDL_Texture *bg, int saving)
 
 			if (port) port_saves_slot(slot, NULL, 0, pth, sizeof pth);
 			else slot_preview_path(a, o, g, slot, pth, sizeof pth);
-			SDL_Surface *sf = pic_there(pth, sizeof pth) ? IMG_Load(pth) : NULL;
-			if (sf) {
-				sv.thumb[i] = SDL_CreateTextureFromSurface(a->r, sf);
-				SDL_FreeSurface(sf);
-			}
+			/* Convert 24-bit BMPs to ARGB8888 via load_image so opengles2 does not render RGB888 black */
+			if (pic_there(pth, sizeof pth))
+				sv.thumb[i] = load_image(a->r, pth, NULL, NULL, NULL);
 		}
 		/* Loading starts on the newest thing there is to load, which is
 		 * almost always Auto. Saving is decided after the loop, below,
@@ -570,11 +568,10 @@ bool g_shot_rumble;
  * under its own system on Favorites too (shelf_owner). False with no game. */
 static bool undo_path(app *a, char *out, size_t n)
 {
-	sysview *sv = &a->view[a->sys_cursor];
+	const game_entry *g = under_game(a);
 
-	if (sv->list.count <= 0 || sv->cursor < 0 || sv->cursor >= sv->list.count) return false;
-	slot_state_path(a, shelf_owner(a, a->sys_cursor, sv->cursor),
-	                sv_game(sv, sv->cursor), SLOT_UNDO, out, n);
+	if (!g) return false;
+	slot_state_path(a, under_sys(a), g, SLOT_UNDO, out, n);
 	return true;
 }
 
@@ -769,6 +766,50 @@ static bool seat_row_offered(const system_cfg *q)
 	       (zn_usb_offered(q->tag) && plat_usb_pad() >= 0);
 }
 
+/* No adapter in: the Link Cable has no way. A asks about SSH over USB where
+ * it keeps the cable away */
+bool gm_link_quiet(void)
+{
+	return !link_row_adapter() && !dev_usb_keeps_cable();
+}
+
+gm_players gm_players_here(app *a)
+{
+	const system_cfg *q = &a->sys.systems[under_sys(a)];
+	const game_entry *g = under_game(a);
+	gm_players p = { 0 };
+
+	/* Who plays a match is settled */
+	if (match_playing()) return (gm_players){ .page = true };
+	p.second = seat_row_offered(q);
+	p.page = p.second || (g && mp_supported(q->tag, g->file));
+	/* The Game Boy's Link Cable, on a shelf with Gambatte, on either
+	 * of its cores (on mGBA it asks to start again on Gambatte, my
+	 * decision of 2026-11-27), with Gambatte on the card, on a device
+	 * with the hotspot it is built on (a shot draws it on the host) */
+	p.link = link_offered(q->cores[0] ? q->cores : q->core, plat_link_wifi() || g_shot_link) &&
+	         (g_shot_link || core_ready(q, LINK_CORE));
+	return p;
+}
+
+const char *gm_players_value(const gm_players *p, bool *on)
+{
+	const match_play *m = match_playing();
+	const link_state state = p->link ? link_row_state() : LINK_OFF;
+
+	/* The other handheld is there from a match's start to its end */
+	*on = m && m->match != GM_MATCH_HERE;
+	if (*on) return T(S_MULTIPLAYER_CONNECTED);
+	/* Multiplayer replaces the separate Link Cable row. Keep its
+	 * status there while hosting, linked or disconnected. An idle
+	 * or failed link must not replace a second player's. */
+	*on = state == LINK_HOST_STARTING || state == LINK_HOST_WAITING || state == LINK_LINKED || state == LINK_LOST;
+	if (*on || (p->link && !p->page)) return gm_link_value(state);
+	/* Who plays player 2, on a console with a second controller. */
+	*on = zn_row_seat() != ZN_SEAT_OFF;
+	return m || p->second ? gm_multiplayer_value(zn_row_seat(), zn_row_state()) : NULL;
+}
+
 void gm_gather(app *a, gm_ui *out)
 {
 	gm_ui u;
@@ -819,13 +860,17 @@ void gm_gather(app *a, gm_ui *out)
 	 * core keeps no states, and none over a program of its own (a "run:"
 	 * one, src/portmenu.h), which has no states and no Pak */
 	if (!u.port) {
-		const system_cfg *q = &a->sys.systems[shelf_owner(a, a->sys_cursor,
-		                                      a->view[a->sys_cursor].cursor)];
+		const system_cfg *q = &a->sys.systems[under_sys(a)];
+		const game_entry *g = under_game(a);
+		const gm_players p = gm_players_here(a);
+		bool on;
 
-		const sysview *games = &a->view[a->sys_cursor];
-		const bool second = seat_row_offered(q);
-		u.multiplayer = second || (games->cursor >= 0 && games->cursor < games->list.count &&
-		                           mp_supported(q->tag, sv_game(games, games->cursor)->file));
+		if (match_playing()) {
+			u.match = match_playing()->match;
+			u.own_saves = match_playing()->own_saves;
+		}
+		u.multiplayer = p.page;
+		if (p.page) u.multiplayer_value = gm_players_value(&p, &on);
 		u.quick = ctl_has_states(q->tag) ? quick_slot_get(q->tag) : 0;
 		/* A state from before the last load: Undo Load. Asked of the card
 		 * at each key, as cheap as the slot strip's look at its files */
@@ -835,30 +880,12 @@ void gm_gather(app *a, gm_ui *out)
 			u.undo = g_shot_undo || (undo_path(a, up, sizeof up) && access(up, R_OK) == 0);
 		}
 		/* An N64 game's Pak, on either N64 core */
-		if (pak_system(q) && a->view[a->sys_cursor].list.count > 0)
-			u.pak = gm_pak_name(pak_get(q, sv_game(&a->view[a->sys_cursor],
-			                                       a->view[a->sys_cursor].cursor)->file));
-		/* Who plays player 2, on a console with a second controller. */
-		if (second) u.multiplayer_value = gm_multiplayer_value(zn_row_seat(), zn_row_state());
-		/* The Game Boy's Link Cable, on a shelf with Gambatte, on either
-		 * of its cores (on mGBA it asks to start again on Gambatte, my
-		 * decision of 2026-11-27), with Gambatte on the card, on a device
-		 * with the hotspot it is built on; quiet with no adapter in (a shot
-		 * draws it on the host) */
-		if (link_offered(q->cores[0] ? q->cores : q->core, plat_link_wifi() || g_shot_link) &&
-		    (g_shot_link || core_ready(q, LINK_CORE))) {
-			const link_state state = link_row_state();
-
+		if (pak_system(q) && g) u.pak = gm_pak_name(pak_get(q, g->file));
+		/* The Link Cable's own row, where Multiplayer has none */
+		if (p.link) {
 			u.link = true;
-			u.link_value = gm_link_value(state);
-			/* A asks about SSH over USB where it keeps the cable away */
-			u.link_quiet = !link_row_adapter() && !dev_usb_keeps_cable();
-			/* Multiplayer replaces the separate Link Cable row. Keep its
-			 * status there while hosting, linked or disconnected. An idle
-			 * or failed link must not replace a second player's. */
-			if (u.multiplayer && (state == LINK_HOST_STARTING || state == LINK_HOST_WAITING ||
-			                      state == LINK_LINKED || state == LINK_LOST))
-				u.multiplayer_value = u.link_value;
+			u.link_value = gm_link_value(link_row_state());
+			u.link_quiet = gm_link_quiet();
 		}
 		/* A translated Multiplayer label and a connection name plus
 		 * status may not fit together. Use the panel's own fit_gap and
@@ -892,12 +919,14 @@ void gm_gather(app *a, gm_ui *out)
 	 * on, and whether one has paused the game's achievements */
 	if (!u.port) {
 		u.cheats = true;
-		u.cheats_on = cheats_game_on();
-		u.cheats_paused = cheats_game_paused();
+		/* None in a match; what is kept is the game's before it */
+		if (!u.match) {
+			u.cheats_on = cheats_game_on();
+			u.cheats_paused = cheats_game_paused();
+		}
 	}
 	if (u.screens) {
-		const system_cfg *s = &a->sys.systems[shelf_owner(a, a->sys_cursor,
-		                                      a->view[a->sys_cursor].cursor)];
+		const system_cfg *s = &a->sys.systems[under_sys(a)];
 
 		screens_get(s->tag, &u.layout, &u.swap);
 		/* The swap and the stylus as Diatom last said: L2 and R2 in the
@@ -1459,10 +1488,9 @@ const char *g_port_file = "", *g_port_title = "";
 ctl_game game_controls_of(app *a)
 {
 	if (g_port_menu) return g_port_ctl;
-	sysview *sv = &a->view[a->sys_cursor];
-	int o = shelf_owner(a, a->sys_cursor, sv->cursor);
-	const system_cfg *s = &a->sys.systems[o];
-	const char *file = sv->list.count > 0 ? sv_game(sv, sv->cursor)->file : "";
+	const game_entry *e = under_game(a);
+	const system_cfg *s = &a->sys.systems[under_sys(a)];
+	const char *file = e ? e->file : "";
 	const char *dot = strrchr(file, '.');
 
 	/* The map in force for this game, whole: ZyperOS's, the system's and the
@@ -1471,7 +1499,7 @@ ctl_game game_controls_of(app *a)
 	rm_table mt;
 	ctl_game g;
 
-	if (sv->list.count > 0) rms_game(s, file, &mt);
+	if (e) rms_game(s, file, &mt);
 	else rms_system(s, &mt);
 	rm_format(&mt, map, sizeof map);
 	g = (ctl_game){ s->tag, s->name, home_label(s->tag, s->name), map,
@@ -1481,19 +1509,20 @@ ctl_game game_controls_of(app *a)
 	{
 		static char own[CFG_STR];
 
-		if (sv->list.count > 0 && core_game_get(s, file, own, sizeof own)) g.core = own;
+		if (e && core_game_get(s, file, own, sizeof own)) g.core = own;
 	}
 
 	/* What the N64's C buttons page says is in the controller */
-	if (pak_system(s) && sv->list.count > 0) g.accessory = gm_pak_name(pak_get(s, file));
+	if (pak_system(s) && match_playing()) g.accessory = T(S_MENU_OFF_TITLE);
+	else if (pak_system(s) && e) g.accessory = gm_pak_name(pak_get(s, file));
 	/* ...and what the d-pad is, as this game's D-pad as Stick has it; the
 	 * PSP's R2 turns it in the game, and its page says so */
-	if (rms_stick_offered(s) && strcmp(s->stick, "toggle") && sv->list.count > 0)
+	if (rms_stick_offered(s) && strcmp(s->stick, "toggle") && (e || match_playing()))
 		g.stick = rms_stick_get(s, file) ? CTL_STICK_ON : CTL_STICK_OFF;
 	/* A port's pages are what its own files say (src/portdoc.h), read for
 	 * the script on the cursor as port_menu_main reads them over it: for a
 	 * --gamecontrols shot, as a port never runs under this menu */
-	if (!strcmp(s->core, "port") && sv->list.count > 0) {
+	if (!strcmp(s->core, "port") && e) {
 		static port_doc doc;
 		char path[LIB_PATH * 2];
 
@@ -1587,13 +1616,13 @@ static void controls_pages(app *a, SDL_Texture *bg, const menu_style *over, void
 	ctl_set_chords(&plat_profile()->chords);
 	{
 		/* The hotkeys this game plays with (src/hkstore.h) */
-		sysview *sv = &a->view[a->sys_cursor];
+		const game_entry *e = under_game(a);
 		hk_table hk;
 		const char *l2 = NULL, *r2 = NULL;
 
-		if (sv->list.count > 0 && sv->cursor >= 0 && sv->cursor < sv->list.count) {
-			const system_cfg *s = &a->sys.systems[shelf_owner(a, a->sys_cursor, sv->cursor)];
-			const char *file = sv_game(sv, sv->cursor)->file;
+		if (e) {
+			const system_cfg *s = &a->sys.systems[under_sys(a)];
+			const char *file = e->file;
 
 			hks_get(HKS_GAME, s->tag, file, &hk);
 			hotkeys_alone(s, file, &l2, &r2, NULL);
@@ -1692,8 +1721,7 @@ int gm_width(app *a)
  * heard back, which is when the picture is worth loading again. */
 static bool gm_screens(app *a, gm_row id, int d)
 {
-	const system_cfg *s = &a->sys.systems[shelf_owner(a, a->sys_cursor,
-	                                      a->view[a->sys_cursor].cursor)];
+	const system_cfg *s = &a->sys.systems[under_sys(a)];
 	int lay;
 	bool sw;
 
@@ -1723,6 +1751,9 @@ int shot_achtab = -1;      /* --achtab STATE: the tab's state in a shot */
 void gm_at_facts(at_facts *f)
 {
 	memset(f, 0, sizeof *f);
+	/* What is kept is the game's before the match */
+	f->match = match_playing() != NULL;
+	if (f->match) return;
 	if (shot_path && shot_achtab >= 0) {
 		f->signed_in = shot_achtab != AT_SIGNED_OUT;
 		f->set = shot_achtab == AT_UNCHECKED ? CHV_UNCHECKED : CHV_NONE;
@@ -1769,9 +1800,8 @@ at_source gm_at_source(void)
  * shot), with nothing to draw its pages over. */
 void gm_ctl_game(app *a, gm_ctx *c, ctlscr_game *g)
 {
-	sysview *sv = &a->view[a->sys_cursor];
-	const system_cfg *s = &a->sys.systems[shelf_owner(a, a->sys_cursor, sv->cursor)];
-	const game_entry *e = sv->list.count > 0 ? sv_game(sv, sv->cursor) : NULL;
+	const system_cfg *s = &a->sys.systems[under_sys(a)];
+	const game_entry *e = under_game(a);
 
 	memset(g, 0, sizeof *g);
 	/* Over your PICO-8: the cart portkeys named (port_menu_main), on its
@@ -1791,9 +1821,14 @@ void gm_ctl_game(app *a, gm_ctx *c, ctlscr_game *g)
 	g->file = e ? e->file : "";
 	g->title = e ? e->title : "";
 	g->pak = pak_system(s) && e ? gm_pak_name(pak_get(s, e->file)) : NULL;
+	/* In a match: the N64 plays without the player's Pak, and the other
+	 * handheld's game is on no shelf here, so its buttons are the system's */
+	g->match = match_playing() != NULL;
+	g->fixed_sys = g->match && !e;
+	if (g->match && pak_system(s)) g->pak = T(S_MENU_OFF_TITLE);
 	/* Rumble where the handheld has a motor and the game's core asked for
 	 * it (a shot's --gm-rumble stands in for the asking) */
-	g->rumble = plat_has_rumble() && e && (shot_path ? g_shot_rumble : plat_resident_rumble_asked());
+	g->rumble = plat_has_rumble() && (e || g->match) && (shot_path ? g_shot_rumble : plat_resident_rumble_asked());
 	/* The handheld's sticks, calibrated from here as from MENU > System */
 	g->sticks = plat_stick_tuning_here();
 	g->scope_all = &g_gm_mem.scope_all;
@@ -1858,28 +1893,73 @@ void gm_preview_frame(SDL_Texture *bg)
 	g_gm_frame = bg;
 }
 
-/* Multiplayer over the paused game, from the in-game menu's row and from
- * Quick Settings' tile. */
-static mp_action gm_multiplayer(app *a, SDL_Texture *bg, const menu_style *over, void *ctx, bool link)
+/* The Link Cable's page over the paused game. Linked from it, the game goes on
+ * at once, as the mock has it */
+static gm_play_end link_open(app *a, SDL_Texture *bg, const menu_style *over, void *ctx)
 {
-	sysview *games = &a->view[a->sys_cursor];
-	const system_cfg *sys = &a->sys.systems[shelf_owner(a, a->sys_cursor, games->cursor)];
-	const mp_action mode = multiplayer_ingame(a, bg, over, ctx, sys, sv_game(games, games->cursor), link);
+	const system_cfg *q = &a->sys.systems[under_sys(a)];
+	/* No Wi-Fi, and SSH over USB keeps the port from the cable: off
+	 * first, and the cable then comes up as the port is a host again */
+	const bool kept = !link_row_adapter() && dev_usb_keeps_cable();
 
-	if (mode == MP_QUIT && !plat_resident_stop_asked()) gm_quit();
-	return mode;
+	if (kept && !dev_usb_cable_ask(a, over, ctx)) return GM_PLAY_BACK;
+
+	/* On mGBA: the Link Cable is Gambatte's, so the game starts again
+	 * on it, asked first (my decision, 2026-11-27) */
+	if (!link_on_core(q->core)) {
+		char text[512];
+		bool ready = core_ready(q, LINK_CORE);
+
+		if (!ready || (!link_row_adapter() && !kept)) {
+			result_message_over(a, T(S_LINK_ROW),
+			                    T(ready ? S_MULTIPLAYER_NO_LINK : S_MULTIPLAYER_UNAVAILABLE), over, ctx);
+			return GM_PLAY_BACK;
+		}
+
+		cq_text(CQ_LINK_GAMBATTE, text, sizeof text);
+		if (!confirm_ask_over(a, CQ_LINK_GAMBATTE, text, over, ctx)) return GM_PLAY_BACK;
+		if (plat_run_power_pressed()) return GM_PLAY_OUT;
+		if (!link_row_adapter() && !kept) {
+			result_message_over(a, T(S_LINK_ROW), T(S_MULTIPLAYER_NO_LINK), over, ctx);
+			return GM_PLAY_BACK;
+		}
+		if (link_restart_on_core(a)) return GM_PLAY_OUT;
+		uisound_play(DS_SOUND_DENY);
+		return GM_PLAY_BACK;
+	}
+	/* X on the page is Quit, as on the in-game menu's rows (gm_x_row) */
+	switch (link_page(a, bg)) {
+	case LINK_PAGE_LINKED: return GM_PLAY_ON;
+	case LINK_PAGE_QUIT:   gm_quit(); return GM_PLAY_OUT;
+	case LINK_PAGE_BACK:   break;
+	}
+	return GM_PLAY_BACK;
 }
 
-bool gm_multiplayer_here(app *a)
+gm_play_end gm_players_open(app *a, const gm_players *p, SDL_Texture *bg, const menu_style *over, void *ctx)
 {
-	return seat_row_offered(&a->sys.systems[shelf_owner(a, a->sys_cursor, a->view[a->sys_cursor].cursor)]);
+	gm_play_end end = GM_PLAY_BACK;
+	mp_action mode = MP_LINK;
+
+	/* X on the page is Quit, as on the in-game menu's rows (gm_x_row) */
+	if (p->page) mode = multiplayer_ingame(a, bg, over, ctx, &a->sys.systems[under_sys(a)], under_game(a), p->link);
+	if (mode == MP_QUIT) {
+		if (!plat_resident_stop_asked()) gm_quit();
+		return GM_PLAY_OUT;
+	}
+	if (mode == MP_LINK) end = link_open(a, bg, over, ctx);
+	return plat_run_power_pressed() || plat_resident_stop_asked() ? GM_PLAY_OUT : end;
 }
 
-bool gm_multiplayer_page(app *a, const menu_style *over, void *ctx)
+bool gm_players_sheet(app *a, const gm_players *p, const menu_style *over, void *ctx)
 {
-	/* Quit, or a match of its own, and every menu over the game closes */
-	if (gm_multiplayer(a, g_gm_frame, over, ctx, false) == MP_QUIT) g_ctl_close_menu = true;
-	return g_menu_closing || g_ctl_close_menu || !a->running || plat_run_power_pressed();
+	switch (gm_players_open(a, p, g_gm_frame, over, ctx)) {
+	/* Every menu over the game closes: as Continue, or with the game */
+	case GM_PLAY_ON:   sheet_close_menu(); return true;
+	case GM_PLAY_OUT:  g_ctl_close_menu = true; return true;
+	case GM_PLAY_BACK: break;
+	}
+	return g_menu_closing || g_ctl_close_menu || !a->running;
 }
 
 /* --gm-source WxH[@ASPECT]: the core's picture a shot's frame stands for */
@@ -1976,14 +2056,11 @@ static void gm_dmode_preview(void *app_, int k, int x, int y, int w, int h)
 static SDL_Texture *g_qs_tex[GM_SLOTS];
 static bool g_qs_tried[GM_SLOTS];
 
-static bool qs_game(app *a, int *owner, game_entry **g)
+static bool qs_game(app *a, int *owner, const game_entry **g)
 {
-	sysview *v = &a->view[a->sys_cursor];
-
-	if (v->cursor < 0 || v->cursor >= v->list.count) return false;
-	*g = sv_game(v, v->cursor);
-	*owner = shelf_owner(a, a->sys_cursor, v->cursor);
-	return true;
+	*g = under_game(a);
+	*owner = under_sys(a);
+	return *g != NULL;
 }
 
 static void qs_draw(void *app_, int k, int x, int y, int w, int h)
@@ -1992,20 +2069,17 @@ static void qs_draw(void *app_, int k, int x, int y, int w, int h)
 	const SDL_Rect screen = { x, y, w, h };
 	const ds_theme *t = theme();
 	SDL_Rect in;
-	game_entry *g;
+	const game_entry *g;
 	int o;
 
 	if (k < 0 || k >= GM_SLOTS) return;
 	if (!g_qs_tried[k] && qs_game(a, &o, &g)) {
 		char pth[LIB_PATH * 2];
-		SDL_Surface *sf;
 
 		g_qs_tried[k] = true;
 		slot_preview_path(a, o, g, k + 1, pth, sizeof pth);
-		if (pic_there(pth, sizeof pth) && (sf = IMG_Load(pth))) {
-			g_qs_tex[k] = SDL_CreateTextureFromSurface(a->r, sf);
-			SDL_FreeSurface(sf);
-		}
+		if (pic_there(pth, sizeof pth))
+			g_qs_tex[k] = load_image(a->r, pth, NULL, NULL, NULL);
 	}
 	in = ds_preview_screen_begin(a->r, &screen);
 	if (g_qs_tex[k]) {
@@ -2050,7 +2124,7 @@ static const char *const *qs_notes(app *a)
 	static unsigned at;
 	static bool have;
 	const unsigned now = plat_now_ms();
-	game_entry *g;
+	const game_entry *g;
 	int o, k;
 
 	if (have && now - at < 1000) return notes;
@@ -2666,6 +2740,13 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 
 		gm_gather(a, &u);
 		n = gm_ids(a, c, &u, c->tabs.at, ids, GM_IDS_MAX);
+		/* A row that rests in a match does nothing. The cursor passes it,
+		 * so no key is for it but from a caller that sends one itself */
+		if ((c->tabs.at == GT_GAME || c->tabs.at == GT_DISPLAY) && sel >= 0 && sel < n &&
+		    gm_row_rests(&u, (gm_row)ids[sel]) && (key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT)) {
+			uisound_play(DS_SOUND_DENY);
+			return MENU_STAY;
+		}
 		/* The row this tab is on is kept, for MENU's next press */
 		if (sel >= 0 && sel < n) {
 			if (ids[sel] != GM_MULTIPLAYER || key == IN_ACCEPT || key == IN_LEFT || key == IN_RIGHT)
@@ -2731,13 +2812,11 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	if ((sel == GM_SCREENS || sel == GM_SWAP || sel == GM_STYLUS) &&
 	    (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
 		if (gm_screens(a, (gm_row)sel, key == IN_LEFT ? -1 : 1)) {
-			const char *pv = plat_resident_last_preview();
-			SDL_Surface *sf = pv && *pv ? IMG_Load(pv) : NULL;
+			SDL_Texture *t = load_paused(a->r);
 
-			if (sf) {
+			if (t) {
 				if (c->bg) SDL_DestroyTexture(c->bg);
-				c->bg = SDL_CreateTextureFromSurface(a->r, sf);
-				SDL_FreeSurface(sf);
+				c->bg = t;
 			}
 		}
 		return MENU_STAY;
@@ -2797,7 +2876,7 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	 * row turns its line, and deny while a browser has player 2; A opens
 	 * Multiplayer */
 	if (sel == GM_MULTIPLAYER && (key == IN_LEFT || key == IN_RIGHT)) {
-		const system_cfg *q = &a->sys.systems[shelf_owner(a, a->sys_cursor, a->view[a->sys_cursor].cursor)];
+		const system_cfg *q = &a->sys.systems[under_sys(a)];
 		if (zn_same_offered(q->tag)) zn_row_step();
 		else if (seat_row_offered(q)) uisound_play(DS_SOUND_DENY);
 		return MENU_STAY;
@@ -2814,11 +2893,11 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 	 * and put in the controller at once: Diatom takes SETOPT while paused,
 	 * and the core swaps the pak on its next frame */
 	if (sel == GM_PAK && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
-		sysview *sv = &a->view[a->sys_cursor];
-		const system_cfg *q = &a->sys.systems[shelf_owner(a, a->sys_cursor, sv->cursor)];
+		const system_cfg *q = &a->sys.systems[under_sys(a)];
+		const game_entry *e = under_game(a);
 
-		if (sv->list.count > 0) {
-			const char *file = sv_game(sv, sv->cursor)->file;
+		if (e) {
+			const char *file = e->file;
 			const char *to = gm_pak_other(pak_get(q, file));
 
 			pak_put(q->tag, file, to);
@@ -2835,8 +2914,7 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		return MENU_STAY;
 	}
 	if (sel == GM_QUICK && (key == IN_LEFT || key == IN_RIGHT || key == IN_ACCEPT)) {
-		const system_cfg *q = &a->sys.systems[shelf_owner(a, a->sys_cursor,
-		                                      a->view[a->sys_cursor].cursor)];
+		const system_cfg *q = &a->sys.systems[under_sys(a)];
 		int d = key == IN_LEFT ? -1 : 1;
 
 		quick_slot_put(q->tag, gm_quick_step(quick_slot_get(q->tag), d));
@@ -2870,19 +2948,17 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 			return MENU_DONE;
 		}
 		if (slot) {
-			sysview *sv = &a->view[a->sys_cursor];
-			int o = shelf_owner(a, a->sys_cursor, sv->cursor);   /* see slot_strip */
+			const game_entry *g = under_game(a);
+			int o = under_sys(a);   /* see slot_strip */
 			char sp[LIB_PATH * 2], pp[LIB_PATH * 2];
 
-			slot_state_path(a, o, sv_game(sv, sv->cursor),
-			                slot, sp, sizeof sp);
+			slot_state_path(a, o, g, slot, sp, sizeof sp);
 			if (sel == GM_SAVE) {
 				gm_after(LOADSTATE_CONTINUE, "SAVE\tpath=%s", sp);
 				/* The paused frame is what the save holds, and Diatom already
 				 * wrote it as the pause preview: kept beside the state so
 				 * the strip can show what is inside the slot. */
-				slot_preview_path(a, o, sv_game(sv, sv->cursor),
-				                  slot, pp, sizeof pp);
+				slot_preview_path(a, o, g, slot, pp, sizeof pp);
 				pause_picture_keep(pp);
 			} else {
 				char up[LIB_PATH * 2];
@@ -2913,73 +2989,31 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		game_controls_screen(a, c->bg);
 		break;
 	case GM_COREOPTS: {
-		sysview *sv = &a->view[a->sys_cursor];
-		const system_cfg *q = &a->sys.systems[shelf_owner(a, a->sys_cursor, sv->cursor)];
+		const system_cfg *q = &a->sys.systems[under_sys(a)];
+		const game_entry *e = under_game(a);
 
 		/* Live OPTIONS from the resident, over the paused game; X on the
 		 * page is Quit, as on this menu's rows (gm_x_row) */
-		if (coreopts_page(a, q, sv_game(sv, sv->cursor)->file, c->bg)) {
+		if (e && coreopts_page(a, q, e->file, c->bg)) {
 			gm_quit();
 			return MENU_DONE;
 		}
 		break;
 	}
-	/* X on the page is Quit, as on this menu's rows (gm_x_row); A's
-	 * accept is the row's own to play (MENU_SND_OWN) */
+	/* Multiplayer's accept is the row's own to play (MENU_SND_OWN) */
 	case GM_MULTIPLAYER:
 		uisound_play(DS_SOUND_ACCEPT);
-		switch (gm_multiplayer(a, c->bg, &c->st, c, u.link)) {
-		case MP_QUIT: return MENU_DONE;
-		case MP_LINK: goto link_game;
-		default:      break;
-		}
-		if (plat_resident_stop_asked()) return MENU_DONE;
-		break;
-	/* Linked from the page: the game goes on at once, as the mock has it */
-	case GM_LINK:
-	link_game: {
-		const system_cfg *q = &a->sys.systems[shelf_owner(a, a->sys_cursor,
-		                                      a->view[a->sys_cursor].cursor)];
-		/* No Wi-Fi, and SSH over USB keeps the port from the cable: off
-		 * first, and the cable then comes up as the port is a host again */
-		const bool kept = !link_row_adapter() && dev_usb_keeps_cable();
+		/* fall through */
+	case GM_LINK: {
+		const gm_players p = gm_players_here(a);
 
-		if (kept && !dev_usb_cable_ask(a, &c->st, c))
-			return plat_run_power_pressed() ? MENU_DONE : MENU_STAY;
-
-		/* On mGBA: the Link Cable is Gambatte's, so the game starts again
-		 * on it, asked first (my decision, 2026-11-27) */
-		if (!link_on_core(q->core)) {
-			char text[512];
-
-			bool ready = core_ready(q, LINK_CORE);
-			if (!ready || (!link_row_adapter() && !kept)) {
-				result_message_over(a, T(S_LINK_ROW),
-				                    T(ready ? S_MULTIPLAYER_NO_LINK : S_MULTIPLAYER_UNAVAILABLE), &c->st, c);
-				return plat_run_power_pressed() ? MENU_DONE : MENU_STAY;
-			}
-
-			cq_text(CQ_LINK_GAMBATTE, text, sizeof text);
-			if (!confirm_ask_over(a, CQ_LINK_GAMBATTE, text, &c->st, c))
-				return plat_run_power_pressed() ? MENU_DONE : MENU_STAY;
-			if (plat_run_power_pressed()) return MENU_DONE;
-			if (!link_row_adapter() && !kept) {
-				result_message_over(a, T(S_LINK_ROW), T(S_MULTIPLAYER_NO_LINK), &c->st, c);
-				return plat_run_power_pressed() ? MENU_DONE : MENU_STAY;
-			}
-			if (link_restart_on_core(a)) return MENU_DONE;
-			uisound_play(DS_SOUND_DENY);
-			return MENU_STAY;
-		}
-		/* X on the page is Quit, as on this menu's rows (gm_x_row) */
-		switch (link_page(a, c->bg)) {
-		case LINK_PAGE_LINKED:
+		switch (gm_players_open(a, &p, c->bg, &c->st, c)) {
+		case GM_PLAY_ON:
 			c->resume = true;
 			return MENU_DONE;
-		case LINK_PAGE_QUIT:
-			gm_quit();
+		case GM_PLAY_OUT:
 			return MENU_DONE;
-		case LINK_PAGE_BACK:
+		case GM_PLAY_BACK:
 			break;
 		}
 		break;
@@ -3149,7 +3183,6 @@ static void gm_seat_say(void)
 void game_menu(app *a)
 {
 	gm_ctx c = { 0 };
-	const char *pv = plat_resident_last_preview();
 	bool suggest = !g_port_menu && !g_menu_unasked && multiplayer_hint_focus();
 
 	/* The menu opening over the paused game: MENU was pressed in it - unless
@@ -3158,18 +3191,11 @@ void game_menu(app *a)
 	g_menu_unasked = false;
 	c.a = a;
 	g_seat_was = (int)zn_seat_now();
-	if (pv && *pv) {
-		SDL_Surface *sf = IMG_Load(pv);
-
-		if (sf) {
-			c.bg = SDL_CreateTextureFromSurface(a->r, sf);
-			SDL_FreeSurface(sf);
-		}
-	}
+	c.bg = load_paused(a->r);
 	gm_preview_frame(c.bg);
 	/* The shape this game's picture has, kept for its system: the shelf's
 	 * Display list draws its games with it */
-	dmode_note_shape(a->sys.systems[shelf_owner(a, a->sys_cursor, a->view[a->sys_cursor].cursor)].tag);
+	dmode_note_shape(a->sys.systems[under_sys(a)].tag);
 	/* Measured across every mode label, so cycling Display does not resize
 	 * the panel underneath the cursor. */
 	c.st.fixed_w     = gm_width(a);
@@ -3287,7 +3313,6 @@ static void gm_resume(app *a, SDL_Texture *bg)
 		return;
 	}
 	{
-		const char *pv = plat_resident_last_preview();
 		SDL_Texture *own = NULL;
 		int k;
 
@@ -3319,7 +3344,7 @@ static void gm_resume(app *a, SDL_Texture *bg)
 		 * paused frame too: with one of these not seen to land it is the
 		 * game's first frame that says it (src/private.h's
 		 * private_covered). */
-		if (!bg && pv && *pv) bg = own = IMG_LoadTexture(a->r, pv);
+		if (!bg) bg = own = load_paused(a->r);
 		/* A lock asked for as the last of the screens over the game closed
 		 * (mk_lock_now): here, with the game still paused, and it goes on
 		 * once the lock is opened. Turned off under it, it does not. */
@@ -3403,19 +3428,11 @@ void game_power_off(app *a) { (void)gm_power(a, NULL); }
 void game_reset_ask(app *a)
 {
 	gm_ctx c = { 0 };
-	const char *pv = plat_resident_last_preview();
 	char q[512];
 	bool yes;
 
 	c.a = a;
-	if (pv && *pv) {
-		SDL_Surface *sf = IMG_Load(pv);
-
-		if (sf) {
-			c.bg = SDL_CreateTextureFromSurface(a->r, sf);
-			SDL_FreeSurface(sf);
-		}
-	}
+	c.bg = load_paused(a->r);
 	gm_preview_frame(c.bg);
 	c.st.follow_tint = true;
 	c.st.backdrop = gm_backdrop;
@@ -3442,18 +3459,10 @@ void game_reset_ask(app *a)
 void game_link_open(app *a)
 {
 	gm_ctx c = { 0 };
-	const char *pv = plat_resident_last_preview();
 	link_page_end end;
 
 	c.a = a;
-	if (pv && *pv) {
-		SDL_Surface *sf = IMG_Load(pv);
-
-		if (sf) {
-			c.bg = SDL_CreateTextureFromSurface(a->r, sf);
-			SDL_FreeSurface(sf);
-		}
-	}
+	c.bg = load_paused(a->r);
 	gm_preview_frame(c.bg);
 	end = link_page(a, c.bg);
 	gm_preview_frame(NULL);
@@ -3479,18 +3488,10 @@ void game_link_open(app *a)
 void game_link_held(app *a)
 {
 	gm_ctx c = { 0 };
-	const char *pv = plat_resident_last_preview();
 	link_held_end end;
 
 	c.a = a;
-	if (pv && *pv) {
-		SDL_Surface *sf = IMG_Load(pv);
-
-		if (sf) {
-			c.bg = SDL_CreateTextureFromSurface(a->r, sf);
-			SDL_FreeSurface(sf);
-		}
-	}
+	c.bg = load_paused(a->r);
 	gm_preview_frame(c.bg);
 	end = link_held(a, c.bg);
 	gm_preview_frame(NULL);
@@ -3513,18 +3514,10 @@ void game_link_held(app *a)
 void game_link_lost(app *a)
 {
 	gm_ctx c = { 0 };
-	const char *pv = plat_resident_last_preview();
 	link_lost_end end;
 
 	c.a = a;
-	if (pv && *pv) {
-		SDL_Surface *sf = IMG_Load(pv);
-
-		if (sf) {
-			c.bg = SDL_CreateTextureFromSurface(a->r, sf);
-			SDL_FreeSurface(sf);
-		}
-	}
+	c.bg = load_paused(a->r);
 	gm_preview_frame(c.bg);
 	end = link_lost_ask(a, c.bg);
 	gm_preview_frame(NULL);
@@ -3544,11 +3537,10 @@ void game_link_lost(app *a)
 void game_sheet(app *a)
 {
 	gm_ctx c = { 0 };
-	const char *pv = plat_resident_last_preview();
 	bool gone;
 
 	c.a = a;
-	if (pv && *pv) c.bg = IMG_LoadTexture(a->r, pv);
+	c.bg = load_paused(a->r);
 	g_seat_was = (int)zn_seat_now();
 	gm_preview_frame(c.bg);
 	c.st.follow_tint = true;
@@ -3583,8 +3575,7 @@ void game_sheet(app *a)
  * handheld turns off after it. */
 void game_lock(app *a)
 {
-	const char *pv = plat_resident_last_preview();
-	SDL_Texture *frame = pv && *pv ? IMG_LoadTexture(a->r, pv) : NULL;
+	SDL_Texture *frame = load_paused(a->r);
 
 	if (mk_lock_game(a))
 		gm_power(a, NULL);
@@ -3603,8 +3594,7 @@ void game_lock(app *a)
  * game's STOP, as over the lock. */
 void game_lid(app *a)
 {
-	const char *pv = plat_resident_last_preview();
-	SDL_Texture *frame = pv && *pv ? IMG_LoadTexture(a->r, pv) : NULL;
+	SDL_Texture *frame = load_paused(a->r);
 	bool off = false;
 
 	lid_game_held(true);

@@ -41,6 +41,8 @@ typedef struct {
 	 * menu's memory, so it stays with the tab and the row until the game ends */
 	bool       *scope_all;
 	bool        fixed_game;  /* Applies To fixed on This Game */
+	bool        fixed_sys;   /* ...or on the system: the game is on no shelf here */
+	bool        match;       /* in a match, which takes no hotkeys (ct_model) */
 	bool        running;     /* a game is paused under it: changes are sent */
 	/* The in-game menu's own style and context, whose backdrop and power
 	 * rule the pages this tab opens are drawn over and keep; NULL in a shot */

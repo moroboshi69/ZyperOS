@@ -22,6 +22,7 @@
 #include "devmode_screen.h"
 #include "hotspotuse.h"
 #include "zypernet/launcher/link.h"
+#include "multiplayer_local.h"
 #include "zypernet/launcher/ownradio.h"
 #include "zypernet/launcher/browser.h"
 #include "mesh_screen.h"
@@ -288,6 +289,8 @@ static quick_result wifi_press(app *a, quick_where where)
 
 	wifi_asked = (wifi_prompt){ 0 };
 	if (where == QUICK_OVER_PORT) return QUICK_DENIED;
+	/* The match's own way: off would end it */
+	if (match_playing() && (zn_player_way() == ZN_WAY_NETWORK || zn_player_way() == ZN_WAY_HOTSPOT)) return QUICK_DENIED;
 	if (dev_usb_keeps_wifi_off()) {
 		if (where != QUICK_AT_HOME) return QUICK_DENIED;
 		wifi_details(a, where);
@@ -700,6 +703,8 @@ static quick_result ssh_press(app *a, quick_where where)
 
 	(void)where;
 	if (!devmode_unlocked(db_dev())) return QUICK_DENIED;
+	/* A match has the USB port: the other handheld's cable or the controller */
+	if (match_playing() && (zn_player_way() == ZN_WAY_CABLE || zn_usb_on())) return QUICK_DENIED;
 	if (dev_ssh_usb_waits()) dev_usb_set(true);
 	else all = dev_ssh_set_all(!dev_ssh_any());   /* both ways, off is off */
 	g_ssh.at = 0;
@@ -868,7 +873,7 @@ static void share_state(app *a, quick_where where, quick_state *out)
 	/* A TV's name is no word of the tile's: it slides in its room, and is never in a
 	 * recording's or a share's picture */
 	if (tv) quick_line_who(out, tv);
-	else out->line = screenshare_row_live() ? screenshare_row_value() : T(S_QUICKRADIO_NOT_CONNECTED);
+	else out->line = screenshare_row_live() || screenshare_rests() ? screenshare_row_value() : T(S_QUICKRADIO_NOT_CONNECTED);
 }
 
 #define SHARE_MOST 4   /* the most that watch at once (S_SCREENSHARE_VALUE_WATCHING) */
@@ -891,6 +896,7 @@ static int share_says(app *a)
 static quick_result share_press(app *a, quick_where where)
 {
 	(void)where;
+	if (screenshare_rests()) return QUICK_DENIED;
 	uisound_play(DS_SOUND_ACCEPT);
 	return screenshare_open_sheet(a, quick_over()) ? QUICK_PAGE : QUICK_PANEL;
 }

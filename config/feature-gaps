@@ -788,6 +788,10 @@ r36splus | Screen recording | waiting | it is built in, and a release keeps it o
 r36h | Screen recording | waiting | it is built in, and a release keeps it off until a recording in a game is measured on it | board/343
 rgb20s | Screen recording | waiting | it is built in, and a release keeps it off until a recording in a game is measured on it | board/343
 r46h | Screen recording | waiting | it is built in, and a release keeps it off until a recording in a game is measured on it | board/343
+brick | Music beside apps | waiting | MP4 stops as an app starts there, until somebody has heard a song and an app together on it
+smartpro | Music beside apps | waiting | MP4 stops as an app starts there, until somebody has heard a song and an app together on it
+smartpros | Music beside apps | waiting | MP4 stops as an app starts there, until somebody has heard a song and an app together on it
+brickpro | Music beside apps | waiting | MP4 stops as an app starts there, until somebody has heard a song and an app together on it
 r36ultrax | Screen recording | unbuilt | it has no list of systems to record yet | board/343
 
 # Developer Tools

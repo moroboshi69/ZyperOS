@@ -1364,9 +1364,9 @@ bool plat_resident_rect(SDL_Rect *out)
 	return true;
 }
 
-/* Only safe while Diatom is paused, which is the only place it is called from:
- * a game that is running can send EXIT, and this would eat it. Paused, the only
- * traffic is what our own SETDISPLAY provoked. */
+/* Only while Diatom is paused, when the traffic is what our own SETDISPLAY
+ * provoked, and a match's end: its EXIT is plat_resident_wait's to read, as in
+ * plat_resident_sync_screens */
 bool plat_resident_sync_rect(int timeout_ms)
 {
 	unsigned t0 = SDL_GetTicks();
@@ -1374,7 +1374,10 @@ bool plat_resident_sync_rect(int timeout_ms)
 
 	if (dsock < 0) return false;
 	while ((int)(SDL_GetTicks() - t0) < timeout_ms) {
-		l = dline(timeout_ms);
+		int left = timeout_ms - (int)(SDL_GetTicks() - t0);
+		const char *next = dpeek(left > 0 ? left : 0);
+		if (!next || !strncmp(next, "EXIT", 4)) break;
+		l = dline(0);
 		if (!l) break;
 		if (strncmp(l, "DISPLAY\t", 8) == 0) { d_note_display(l); return true; }
 		if (strncmp(l, "STYLUS\t", 7) == 0) d_note_stylus(l);
@@ -1459,18 +1462,27 @@ bool plat_resident_sync_line(const char *prefix, char *out, size_t n, int timeou
 	return false;
 }
 
-match_word plat_resident_match_word(void)
+/* LINKBACK came in this pause and nobody was told (plat_resident_match_word) */
+static bool d_linkback;
+
+/* One reader for both words: whichever of the two asks, the line that came for
+ * the other is kept */
+bool plat_resident_match_over(void)
 {
 	char line[16];
 	const char *next;
-	bool back = false;
 
-	/* Both in one look: a second reader after this one could take the line
-	 * that came in between for its own */
-	while (plat_resident_sync_line("LINKBACK", line, sizeof line, 0)) back = true;
+	while (plat_resident_sync_line("LINKBACK", line, sizeof line, 0)) d_linkback = true;
 	next = dpeek(0);
-	if (dsock < 0 || (next && !strncmp(next, "EXIT", 4))) return MATCH_OVER;
-	return back ? MATCH_BACK : MATCH_STANDS;
+	return dsock < 0 || (next && !strncmp(next, "EXIT", 4));
+}
+
+match_word plat_resident_match_word(void)
+{
+	const bool over = plat_resident_match_over(), back = d_linkback;
+
+	d_linkback = false;
+	return over ? MATCH_OVER : back ? MATCH_BACK : MATCH_STANDS;
 }
 
 bool plat_resident_options(void (*fn)(const char *line, void *ctx), void *ctx,
@@ -1748,6 +1760,7 @@ static int diatom_wait(void)
 			 * GKD Pixel 2 2026-10-02, raised to 18 in a game, and the menu's
 			 * first press went to 3. */
 			else if (strncmp(l, "PAUSED", 6) == 0)  {
+				d_linkback = false;   /* the pause before's */
 				{   /* PAUSED's fields: for= a hotkey's pause, rumble=1, up= */
 					const char *f = strstr(l, "\tfor=");
 					int fl = f ? (int)strcspn(f + 5, "\t") : 0;

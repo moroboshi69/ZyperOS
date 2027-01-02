@@ -8,6 +8,10 @@
 # 526 KB a start, without parallel-n64-glide-programs.patch with 16 GL
 # objects; Mupen64Plus-Next without its cothread-delete patch with 8 MB.
 #
+# ParallelN64 is also played as a match of two handhelds plays it, on two GPUs
+# that give other pixels: the console's memory must be the same on both, or the
+# match ends. Without mk/patches/parallel-n64-same-memory.patch it is not.
+#
 #   sh mk/n64-start-check.sh core.so
 #
 # mk/build-parallel-n64.sh and mk/build-mupen64plus-next.sh run it on the core
@@ -35,6 +39,7 @@ cp "$SO" "$W/core.so"
 python3 "$ROOT/tools/n64-drawtest.py" "$W/draw.z64"
 if [ "$(basename "$SO")" = parallel_n64_libretro.so ]; then
 	python3 "$ROOT/tools/n64-drawtest.py" "$W/delay.z64" --fp-delay
+	python3 "$ROOT/tools/n64-drawtest.py" "$W/back.z64" --reads-back
 fi
 echo "what $(basename "$SO") leaves each time a game that draws ends"
 docker run --rm --platform linux/arm64 -v "$ROOT:/src:ro" -v "$W:/w" $IMAGE sh -c '
@@ -46,5 +51,8 @@ timeout 120 /w/check /w/core.so /w/draw.z64 > /w/out 2>&1; rc=$?
 if [ "$rc" = 0 ] && [ -f /w/delay.z64 ]; then
 	CHECK_FP_DELAY=1 timeout 30 /w/check /w/core.so /w/delay.z64 3 60 >>/w/out 2>&1; rc=$?
 fi
-grep -a "^  COP1 delay\|^  start\|core+\|alive in\|refused\|no retro_" /w/out; exit $rc'
+if [ "$rc" = 0 ] && [ -f /w/back.z64 ]; then
+	CHECK_TWO_GPUS=1 timeout 60 /w/check /w/core.so /w/back.z64 >>/w/out 2>&1; rc=$?
+fi
+grep -a "^  COP1 delay\|^  two GPUs\|^  start\|core+\|alive in\|refused\|no retro_" /w/out; exit $rc'
 DONE=1

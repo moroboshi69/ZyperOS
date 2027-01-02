@@ -695,6 +695,20 @@ vi = Thiết bị này không hỗ trợ chế độ này.
 ko = 이 기기에서는 이 모드를 사용할 수 없어요.
 ru = Этот режим недоступен на устройстве.
 
+[multiplayer.one]
+note = Quick Settings' Multiplayer tile over a game that only one person can play: a state under the tile's name, as Off is, not a button. Two short words, each begun with a capital where the language's titles are.
+en = One Player
+zh-Hans = 单人
+es = Un jugador
+pt-BR = Um jogador
+fr = Un joueur
+de = Ein Spieler
+ja = 1人用
+it = Un giocatore
+vi = Một người chơi
+ko = 1인용
+ru = Один игрок
+
 [multiplayer.progress]
 en = Match progress is temporary.
 zh-Hans = 对局进度只在本次有效。

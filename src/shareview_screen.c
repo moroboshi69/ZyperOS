@@ -34,6 +34,7 @@
 #include "look.h"
 #include "menukeys_screen.h"
 #include "mp4c.h"
+#include "multiplayer_local.h"
 #include "zypernet/launcher/browser.h"
 #include "zypernet/launcher/ownradio.h"
 #include "panel.h"
@@ -713,6 +714,13 @@ bool screenshare_row_here(void)
 	return has > 0;
 }
 
+bool screenshare_rests(void)
+{
+	const match_play *m = match_playing();
+
+	return m && m->match != GM_MATCH_HERE && !screenshare_on() && tv_now() == TV_OFF;
+}
+
 /* Asked at every build of a menu's rows and at every key in it: the
  * network's address is read once a second at most, and not at all where the
  * row is not there */
@@ -725,7 +733,7 @@ bool screenshare_row_live(void)
 
 	if (g_shot_screenshare) return true;
 	if (screenshare_on() || tv_now() != TV_OFF) return true;
-	if (!screenshare_row_here()) return false;
+	if (!screenshare_row_here() || screenshare_rests()) return false;
 	if (!any || now - at >= 1000) {
 		live = op_net_addr(addr, sizeof addr) || shareusb_available() || hotspot_ok();
 		at = now;
@@ -754,7 +762,8 @@ const char *screenshare_row_value(void)
 		return g_value;
 	}
 	if (g_shot_screenshare && screenshare_tv_here()) return T(S_MENU_OFF_TITLE);
-	if (!g_shot_screenshare && !screenshare_on()) return screenshare_row_live() ? T(S_MENU_OFF_TITLE) : T(S_MENU_NOT_CONNECTED);
+	if (!g_shot_screenshare && !screenshare_on())
+		return screenshare_row_live() || screenshare_rests() ? T(S_MENU_OFF_TITLE) : T(S_MENU_NOT_CONNECTED);
 	if (n > 0) snprintf(g_value, sizeof g_value, TN(S_SCREENSHARE_VALUE_WATCHING, n), n);
 	else snprintf(g_value, sizeof g_value, "%s", T(S_SCREENSHARE_VALUE_ON));
 	return g_value;

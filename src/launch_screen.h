@@ -38,6 +38,12 @@ void pm_install_screen(app *a, const system_cfg *s, bool repair, const char *fai
 void pm_after_run(app *a);
 void port_after_run(app *a);
 void launch(app *a);
+/* For a match (src/multiplayer_local.c), what a game to play has of the player's:
+ * RUN's keys for the buttons, the motor and MENU, after the ones in `keys`, with
+ * the button map beside them, `romfile` "" for the system's; and the look of the
+ * system at `o`, once it runs. */
+void game_match_keys(const system_cfg *s, const char *romfile, char *keys, size_t n, char *map, size_t mapn);
+void game_look_send(app *a, int o);
 /* A clip of a rewind (diatom/src/clipfile.h), shown by Diatom in the game's
  * own core: `file` that core's name, `own` the game's shelf and entry, `nav` 1
  * for a clip before it, 2 for one after it. No play of the game: no time

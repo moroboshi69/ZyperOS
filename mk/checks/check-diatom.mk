@@ -7,7 +7,10 @@ CHECKS += check-diatom
 #| states packed and read back (old ones too), a frame's buffer handed to the port in place of a second copy (test/frameswap.py),
 #| a picture's rows from one color order to another as the plain loop has them (test/pixrow_test.c),
 #| a zipped .bin, or a kind the core does not know, told to the core as its shelf's kind, and a
-#| Genesis Plus GX state made as the other console refused (test/resident.py), Same Buttons (`SETSAME`: port 1 reads port 0's
+#| Genesis Plus GX state made as the other console refused (test/resident.py), a match of two handhelds:
+#| the same pads in every frame on both, a console that parted from the other one seen within two seconds wherever
+#| in its memory it did, and what the match cost in one line of the log (test/zypernet.py), a Nintendo 64 match
+#| drawn by two GPUs, and none on a core that lets their pixels into the console (test/matchgpu_test.c), Same Buttons (`SETSAME`: port 1 reads port 0's
 #| buttons and stick through the same map, refused between games, while a guest has
 #| port 1 and on a core with one port, off at every start), the card's frame of play written once a minute in
 #| and never again, Auto Off in a game played with the sticks alone (test/idlesticks.py: a stick off its dead

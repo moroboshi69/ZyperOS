@@ -20,7 +20,7 @@ CHECKS += check-zypernet
 #| PIN (`tools/zypernet/owner-check.py`): the connections and servers that are something else are listed there,
 #| each with what it is for, and one of every kind that is put in must be found.
 
-ZN_HEADERS = src/zypernet/zypernet.h src/zypernet/framepace.h src/zypernet/capture.h src/cableid.h
+ZN_HEADERS = src/zypernet/zypernet.h src/zypernet/compare.h src/zypernet/framepace.h src/zypernet/capture.h src/cableid.h
 ZN_DL = $(if $(filter Linux,$(shell uname -s)),-ldl,)
 
 ZN_SDL := $(shell pkg-config --exists sdl2 SDL2_image SDL2_ttf 2>/dev/null && echo yes)

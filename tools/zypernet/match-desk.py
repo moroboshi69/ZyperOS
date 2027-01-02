@@ -33,7 +33,7 @@ from types import SimpleNamespace
 
 helpers = runpy.run_path(str(Path(__file__).with_name('hint-desk.py')))
 root, request = helpers['root'], helpers['request']
-pictures = Path(sys.argv[1]).resolve() if sys.argv[1:] else None
+pictures = Path(sys.argv[1]).resolve() if sys.argv[1:] and __name__ == '__main__' else None
 LOST = '(message)|Link lost'
 SHELVES = ('systems', 'games')
 ROM = b'NES\x1a' + bytes(16380)
@@ -90,11 +90,15 @@ class Handheld:
         env.pop('ZYPEROS_HEADLESS', None)
         self.diatom = d.start_diatom(SimpleNamespace(no_build=True, no_cores=True, device=device), card, env)
         assert self.diatom, 'Build desktop Diatom first'
+        self.wired(env)
         with self.log.open('w') as log:
             self.launcher = subprocess.Popen([root / 'build-native/zyperos', '--device', device], env=env, stdout=log,
                                              stderr=log)
         self.wait(lambda: self.sock.exists() and (self.ctl / 'ctl.sock').exists(), 'the launcher')
         self.wait(lambda: self.state()['screen'] == 'systems', 'the home')
+
+    def wired(self, env):
+        """Between the launcher and its Diatom: nothing"""
 
     def games(self, cores):
         """What it plays: a core in `cores`, the games on its card, and what the launcher and Diatom are told"""
@@ -136,12 +140,12 @@ class Handheld:
                 (s['takes'] or screen in SHELVES)
         self.wait(there, f'{screen}|{focus}')
 
-    def over(self, focus):
+    def over(self, screen, focus):
         """A panel that comes over the running game, and none of before it with
         it: what this one's first frame shows is its own"""
         def there():
             s = self.state()
-            if s['game'] or (s['screen'], s['focus']) != ('Multiplayer', focus):
+            if s['game'] or (s['screen'], s['focus']) != (screen, focus):
                 return False
             assert s['front'] in ('', focus), f'{self.name}: {s["front"]} on the screen as {focus} opens'
             return s['front'] and s['takes']
@@ -208,8 +212,11 @@ def open_page(h, host, over):
         h.tap('x', 'Duel')
         h.seek('Multiplayer')
     else:
-        h.tap('menu', 'Games')
-        for tab in ('Display', 'Sound', 'Connections'):
+        # The menu opens at the tab where it was left
+        tabs = ('Games', 'Display', 'Sound', 'Connections')
+        h.tap('menu')
+        h.wait(lambda: (s := h.state())['takes'] and s['screen'] in tabs, 'the menu')
+        for tab in tabs[tabs.index(h.state()['screen']) + 1:]:
             h.tap('r1', tab)
         h.seek('Multiplayer')
     if over or host:
@@ -290,16 +297,16 @@ def told(h):
 
 def quit_menu(host, guest):
     """Quit in the menu"""
-    host.tap('menu', 'Multiplayer', 'Continue')
+    host.tap('menu', 'Game', 'Continue')
     guest.at('Multiplayer', 'The other player paused')
-    host.tap('down', 'Multiplayer', 'Quit')
+    host.tap('down', 'Game', 'Quit')
     host.tap('a')
     told(guest)
 
 
 def quit_held(host, guest):
     """Quit on the one that waits for the other one's menu"""
-    host.tap('menu', 'Multiplayer', 'Continue')
+    host.tap('menu', 'Game', 'Continue')
     guest.at('Multiplayer', 'The other player paused')
     guest.tap('x')
     told(host)
@@ -343,8 +350,8 @@ def one_match(tmp, devices, host_over, guest_over, end, air):
             assert over == any(p.name.endswith('.auto.state') for p in own), (h.name, list(own))
         # MENU on one: its menu, and why on the other one; each has its levels
         host.tap('menu')
-        host.over('Continue')
-        guest.over('The other player paused')
+        host.over('Game', 'Continue')
+        guest.over('Multiplayer', 'The other player paused')
         at = [h.frames() for h in hs]
         for h, name in ((host, 'menu'), (guest, 'held')):
             h.shot(name)
@@ -356,11 +363,11 @@ def one_match(tmp, devices, host_over, guest_over, end, air):
             h.runs()
         # The other way, and both menus at once: each player says when to go on
         guest.tap('menu')
-        guest.over('Continue')
-        host.over('The other player paused')
+        guest.over('Game', 'Continue')
+        host.over('Multiplayer', 'The other player paused')
         guest.shot('menu')
         host.shot('held')
-        host.tap('menu', 'Multiplayer', 'Continue')
+        host.tap('menu', 'Game', 'Continue')
         guest.tap('a')
         guest.at('Multiplayer', 'The other player paused')
         host.tap('a')

@@ -73,7 +73,7 @@ static inline bool port_menu_for(const char *core)
 #define PORT_MENU_NET_ARG "--net-wanted"
 
 /* All ports with the shared ALSA output. An older image keeps the original
- * PICO-8 handover. App requests go through run_app, never this path.
+ * PICO-8 handover. An app's request goes through run_app (app_keeps_mp4).
  * The launcher says so in the port request's
  * fifth field (PORT_KEEPS_MP4), hands MP4's queue over (src/mp4hand.h), and
  * launch.sh starts the follower beside the program (MP4_FOLLOW_ARG), which
@@ -85,6 +85,13 @@ static inline bool port_keeps_mp4(const char *core)
 	       !strcmp(core, "run:ZyperOS/pico8/PICO-8.sh"));
 }
 #define PORT_KEEPS_MP4  "mp4"
+
+/* An app keeps it the same way, where this handheld plays an app into the
+ * shared output (src/mixsession.h): the launcher says so in the app request's
+ * third field, with the same word, and run_app starts the follower. On any
+ * other the app has the sound card for itself and MP4 ends.
+ * tools/app-run-check.py holds launch.sh's part. */
+static inline bool app_keeps_mp4(void) { return mix_app_enabled(); }
 #define MP4_FOLLOW_ARG  "--mp4-follow"
 
 /* Of those, the programs whose picture follows the system's Display row:

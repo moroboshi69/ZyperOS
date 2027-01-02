@@ -63,7 +63,7 @@ For two handhelds, follow these steps.
 
 On NES, SNES, N64, GB, GBC and GBA, each game needs the buttons of both players for every frame.
 A pause on one handheld therefore stops both games at the same point of play.
-The player who pressed **MENU** sees Continue and Quit. The other one sees **The other player paused**.
+The player who pressed **MENU** sees the in-game menu. What a match cannot do is gray in it: states, Reset, cheats and core settings. The other one sees **The other player paused**.
 That player can change the volume and the brightness, open a menu with **MENU**, or end the match with **X**.
 When both menus are open, the game goes on after both players continue.
 A closed lid pauses the match too. POWER turns off that handheld and ends the match.
@@ -78,6 +78,9 @@ and presents its own side. A browser gets P2 video and sound from the host.
 Both players use the same game in these fresh sessions.
 No peer video travels between handhelds.
 The launcher uses a two-frame input delay on these six systems.
+Each end compares the two consoles' memories as the match runs, and a difference ends it. The compare reads a sixtieth of the memory each frame.
+Diatom writes one line at the end of a match, `ZyperNet match:` in `zyperos.log`. It has the frames, how many waited for the other handheld and for how long, and this console's own time for a frame.
+A link that is late shows in the waits. A handheld that is too slow for the game shows in its own time, and the other one then waits for it.
 On other systems with two controller ports, the same **Multiplayer** row offers **USB Controller** and **Take Turns**.
 The list has only the rows that the game, its core and the handheld can do (`hub_rows` in `src/multiplayer_screen.c`).
 
@@ -105,7 +108,12 @@ Run `make check-link-desk` for two launchers with two real games and two saves. 
 
 ### Nintendo 64
 
-Two handhelds use ParallelN64 with software rendering. Each handheld sends digital buttons and both analog sticks for its player.
+Two handhelds use ParallelN64. Each handheld sends digital buttons and both analog sticks for its player.
+Each handheld draws its own picture with its own GPU, with the options of a game alone. No picture goes over the link.
+Two GPUs do not give the same pixels, so none of them may reach the console's memory ([the core's patch](../../mk/patches/parallel-n64-same-memory.patch)).
+A game that draws with its last picture, for a pause menu or a trail, looks the same as alone.
+A game whose own program reads pixels out of the picture gets dark ones.
+A computer that gives a core no GPU draws in software. It can play with another such computer, and not with a handheld.
 Use Nearby Games over Wi-Fi or a hotspot, USB Cable, or Internet Room with a private relay.
 Only two controller ports participate. N64 has no **Take Turns** mode.
 
@@ -211,6 +219,7 @@ Run `make check-resident check-db check-zypernet` for the launcher checks.
 
 Run `make check-match-desk` for two launchers and two copies of Diatom in a match with each other.
 It presses the keys of both handhelds, ends the match in four ways and compares every save and state.
+Run `make check-match-menu` for the menu over such a match, row by row, and for what it sends to Diatom.
 
 For a full desktop run, build the launcher with `make native`.
 Run `make -C diatom check-multiplayer` and then `python3 -B tools/zypernet/hint-desk.py`.

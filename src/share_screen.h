@@ -28,6 +28,8 @@ void share_start(app *a);
  * on the home itself (`home`) an offer's question, and the end of games
  * that moved behind the shelf, said */
 void share_tick(app *a, bool home);
+/* Every system of systems.cfg, the ones with no game here too; NULL: not read */
+const systems_cfg *all_systems(void);
 /* The power going, or the launcher: a network of its own stopped, Wi-Fi back */
 void share_end(void);
 /* Games are offered or move, or Receive's own network is up: File Transfer,

@@ -26,6 +26,7 @@ HAS_PORT_CLOCKS=1  # ondemand, as plastron's S01governor sets it
 APPS_KERNEL=1
 # Every app of the store opens here, in a release too (launch.sh's apps_open)
 APPS_OPEN=1
+APP_MIX=1          # an app plays beside MP4: the shared output, and no sound card in its box
 # Your PICO-8 (ZyperOS/pico8/PICO-8.sh): the joypad as SDL knows it, for the
 # mapping line that puts O and X where fake08 has them (src/p8pad.h): its
 # GUID with its name, the name's CRC-16, and the d-pad's four from SDL's
