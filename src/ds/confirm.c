@@ -201,7 +201,8 @@ void ds_confirm_layout(const ds_confirm *c, int screen_w, int screen_h, int top,
 			if (ui_text_width(fh, l->head[i]) > head_room) l->whole = false;
 	}
 	l->head_h = ui_font_line(UI_F_LABEL) * l->head_lines + pad;
-	content_off = l->head_h + pad / 2;
+	content_off = l->pics_y = l->head_h + pad / 2;
+	if (c->pics) content_off += DS_CONFIRM_PICS_H + DS_CONFIRM_PICS_GAP;
 
 	/* The answers, whose height the question's room depends on; placed
 	 * under it below */
@@ -434,6 +435,8 @@ void ds_confirm_draw(SDL_Renderer *r, const ds_confirm *c, int screen_w, int scr
 		if (l.head_lines > 1) ui_fit_drawn(c->heading);
 		ds_panel_rule(r, l.content_x, l.panel.y + l.head_h, l.content_w, ui_col(thm->edge, 255));
 	}
+
+	if (c->pics) c->pics(r, &(SDL_Rect){ l.content_x, l.panel.y + l.pics_y, l.content_w, DS_CONFIRM_PICS_H });
 
 	/* The question, its lines centered in **text-dim**: the answers are
 	 * what the eye goes to */

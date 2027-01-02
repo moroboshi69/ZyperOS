@@ -44,6 +44,7 @@
 #include "menumotion.h"
 #include "mpage.h"
 #include "panel.h"
+#include "phone_screen.h"
 #include "pixelart.h"
 #include "private.h"
 #include "shotname.h"
@@ -2314,6 +2315,81 @@ static void said_failed(album_state *st)
 /* The question before a picture leaves the card for good. That Immich has it
  * is said only when it said so a moment ago (immichd_seek, as the picture's
  * menu opened), and else nothing of Immich. */
+/* What goes for good, in the question that asks: the first of the pictures as
+ * small ones, and how many more there are. Their own textures, as the page's
+ * are gone with what they show while the question's panel still leaves. */
+#define GOES_MAX 5
+static struct { SDL_Texture *t[GOES_MAX]; int n, more; } g_goes;
+
+static void goes_free(void)
+{
+	for (int i = 0; i < GOES_MAX; i++)
+		if (g_goes.t[i]) SDL_DestroyTexture(g_goes.t[i]);
+	memset(&g_goes, 0, sizeof g_goes);
+}
+
+static void goes_take(album_state *st)
+{
+	SDL_Renderer *r = st->a->r;
+	const int side = DS_CONFIRM_PICS_H;
+	int n = 0;
+
+	goes_free();
+	for (int i = 0; i < st->nlist; i++) {
+		const alb_item *it = album_at(st, i);
+		album_tex x = { 0 };
+		bool own = false;
+		char path[1536];
+		SDL_Texture *t;
+
+		if (it->pick != PICK_ON) continue;
+		if (n++ >= GOES_MAX) continue;
+		if (i < st->ntex && st->tex[i].t) x = st->tex[i];
+		else if (!it->lost) {
+			album_path(it, path, sizeof path);
+			own = (x.t = album_load_now(r, path, st->tile_side, &x.w, &x.h)) != NULL;
+		}
+		if ((t = SDL_CreateTexture(r, PLAT_TARGET_FORMAT, SDL_TEXTUREACCESS_TARGET, side, side))) {
+			SDL_Texture *was = SDL_GetRenderTarget(r);
+
+			SDL_SetRenderTarget(r, t);
+			ui_round_rect(r, &(SDL_Rect){ 0, 0, side, side }, 0, ui_col(theme()->raised, 255));
+			if (x.t) draw_cut(r, &x, &(SDL_Rect){ 0, 0, side, side });
+			SDL_SetRenderTarget(r, was);
+			g_goes.t[g_goes.n++] = t;
+		}
+		if (own) SDL_DestroyTexture(x.t);
+	}
+	g_goes.more = n - g_goes.n;
+}
+
+static void goes_draw(SDL_Renderer *r, const SDL_Rect *row)
+{
+	const int cells = g_goes.n + (g_goes.more > 0), gap = 12;
+	int side = cells ? (row->w - (cells - 1) * gap) / cells : 0, x;
+	char more[16];
+
+	if (side > row->h) side = row->h;
+	x = row->x + (row->w - cells * side - (cells - 1) * gap) / 2;
+	for (int i = 0; i < g_goes.n; i++, x += side + gap)
+		SDL_RenderCopy(r, g_goes.t[i], NULL, &(SDL_Rect){ x, row->y + (row->h - side) / 2, side, side });
+	if (g_goes.more <= 0) return;
+	snprintf(more, sizeof more, "+%d", g_goes.more);
+	ui_text(r, page_font(PAGE_META), more, x + side / 2, ui_cap_y(page_font(PAGE_META), row->y + row->h / 2), 0, UI_TEXT_DIM);
+}
+
+/* The question for all that are picked */
+static bool all_ask(album_state *st, cq_id ask, const char *text)
+{
+	bool yes;
+
+	goes_take(st);
+	confirm_pics(g_goes.n ? goes_draw : NULL);
+	yes = confirm_ask(st->a, ask, text) && st->a->running;
+	confirm_pics(NULL);
+	return yes;
+}
+
 static bool forever_ask(album_state *st, int at, cq_id ask, cq_id stays)
 {
 	app *a = st->a;
@@ -2513,7 +2589,7 @@ static bool all_full(album_state *st)
 	char s[512];
 
 	snprintf(s, sizeof s, TN(S_ALBUM_N_FULL_ASK, asked), asked);
-	if (!confirm_ask(st->a, CQ_ALBUM_FULL, s) || !st->a->running) return true;
+	if (!all_ask(st, CQ_ALBUM_FULL, s)) return true;
 	if (!(p = picks(st, &n))) return false;
 	w = work_begin(st, n);
 	while (done < n && alb_remove(db_lib(), P_CARD, p[done])) work_step(&w, ++done);
@@ -2537,7 +2613,7 @@ void album_do_all(album_state *st, album_all what)
 	if (st->list_imm || !st->nsel) { uisound_play(DS_SOUND_DENY); return; }
 	if (what == ALBUM_ALL_FOREVER) {
 		snprintf(s, sizeof s, TN(S_ALBUM_N_FOREVER_ASK, st->nsel), st->nsel);
-		if (!confirm_ask(st->a, CQ_ALBUM_FOREVER, s) || !st->a->running) return;
+		if (!all_ask(st, CQ_ALBUM_FOREVER, s)) return;
 	}
 	if (!(p = picks(st, &n))) { said_failed(st); return; }
 	w = work_begin(st, n);
@@ -2880,6 +2956,7 @@ static void album_open(album_state *st, app *a, bool wait)
 
 static void album_close(album_state *st)
 {
+	goes_free();
 	album_imm_close(st);
 	tex_free(st);
 	alb_lay_free(&st->lay);
@@ -3117,9 +3194,16 @@ void album_shot(app *a)
 		char s[512];
 
 		snprintf(s, sizeof s, TN(ask, 12), 12);
+		for (int i = 0; i < st.nlist && i < 12; i++) album_at(&st, i)->pick = PICK_ON;
+		goes_take(&st);
+		g_goes.more = 12 - g_goes.n;
+		confirm_pics(g_goes.n ? goes_draw : NULL);
 		confirm_preview(a, ask == S_ALBUM_N_FULL_ASK ? CQ_ALBUM_FULL : CQ_ALBUM_FOREVER, s);
 	} else if (!strcmp(name, "shortcuts") || !strcmp(name, "shortcut-wait")) {
 		album_keys_shot(a, !strcmp(name, "shortcut-wait"));
+	} else if (!strncmp(name, "phone", 5)) {
+		/* phone, phone-1 as it sends, phone-2 sent, phone-3 with no Wi-Fi */
+		phone_preview(a, name[5] ? atoi(name + 6) : 0);
 	} else if (!strcmp(name, "forever-ask")) {
 		/* X in Recently Deleted: the one question Album asks */
 		confirm_preview(a, CQ_ALBUM_FOREVER, T(S_ALBUM_FOREVER_ASK));

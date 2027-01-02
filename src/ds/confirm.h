@@ -54,6 +54,7 @@
 enum {
 	DS_CONFIRM_ICON = 1u << 2,   /* keep room for the heading mark */
 	DS_CONFIRM_WARN = 1u << 0,   /* it loses something: its words in **warning** at rest */
+	DS_CONFIRM_PICS = 1u << 3,   /* ...and for what the answer is about, in pictures (ds_confirm.pics) */
 	DS_CONFIRM_B    = 1u << 1,   /* B gives it: B's glyph before its word */
 };
 
@@ -89,6 +90,9 @@ void ds_answers_draw(SDL_Renderer *r, const ds_answers *c, const ds_answers_lay 
  * card or a card folder. Never both: the folder is inside the card, and a
  * question asks for the card once (src/store_model.h, stm_question_of). */
 #define DS_CONFIRM_ROWS 4
+/* The row of pictures, and what is under it */
+#define DS_CONFIRM_PICS_H   88
+#define DS_CONFIRM_PICS_GAP 16
 
 typedef struct {
 	const char *heading;
@@ -107,6 +111,9 @@ typedef struct {
 	int rows_first;           /* the first row in the rows' window, when they do not all fit (0 at the top) */
 	const char *more;         /* the right answer's word while rows are hidden under the window; NULL: its own, always */
 	void (*icon)(SDL_Renderer *r, int x, int y);
+	/* What the question is about, in pictures on a row of their own over its
+	 * words (DS_CONFIRM_PICS_H tall, as wide as the content); NULL for none */
+	void (*pics)(SDL_Renderer *r, const SDL_Rect *row);
 } ds_confirm;
 
 typedef struct {
@@ -118,6 +125,7 @@ typedef struct {
 	bool meta;                /* the question in **meta** */
 	char lines[DS_CONFIRM_LINES][LB_LINE];
 	int nlines, step;         /* its lines and how far apart */
+	int pics_y;               /* the pictures' row, from the panel's top */
 	int q_y;                  /* its top, from the panel's top */
 	int window;               /* the room it has over the answers */
 	bool scroll;              /* it scrolls itself in the room (the last resort) */

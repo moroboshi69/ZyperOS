@@ -273,6 +273,10 @@ int  confirm_ask_ex(app *a, cq_id q, const char *text, const menu_style *over, v
 /* The name the next question's heading is (CQ_HEAD_NAME: a port's), before
  * confirm_ask_ex or confirm_preview */
 void confirm_name(app *a, const char *name);
+/* What the questions from now on are about, in pictures over their words:
+ * `draw` has the row to fill (src/ds/confirm.h). NULL for none again, which
+ * the caller says as soon as it has its answer. */
+void confirm_pics(void (*draw)(SDL_Renderer *r, const SDL_Rect *row));
 /* True for the right answer, the action: a question whose left is Cancel */
 bool confirm_ask(app *a, cq_id q, const char *text);
 bool confirm_ask_over(app *a, cq_id q, const char *text, const menu_style *over, void *ctx);

@@ -7175,6 +7175,17 @@ static void confirm_lock(SDL_Renderer *r, int x, int y)
 	quickart_draw(r, quickart_at("padlock"), QUICKART_COLOR, (float)x, (float)y, DS_LIST_MARK, 255);
 }
 
+/* The pictures of the next question (confirm_pics). The copy that leaves has
+ * them too, so they stay until another question has its own. */
+static void (*g_cq_pics)(SDL_Renderer *r, const SDL_Rect *row);
+static bool g_cq_pics_on;
+
+void confirm_pics(void (*draw)(SDL_Renderer *r, const SDL_Rect *row))
+{
+	if (draw) g_cq_pics = draw;
+	g_cq_pics_on = draw != NULL;
+}
+
 static ds_confirm confirm_of(const char *heading, const menu_row *rows, const int *marks, int n, int sel,
                              int width)
 {
@@ -7182,7 +7193,8 @@ static ds_confirm confirm_of(const char *heading, const menu_row *rows, const in
 	ds_confirm c = { heading, rows[0].label, { rows[1].label, rows[2].label },
 	                 { (unsigned)marks[1], (unsigned)marks[2] }, width, sel, (float)sel, -1, 0.0f,
 	                 anim_now() - g_cq_t0, NULL, 0, NULL, 0, NULL,
-	                 marks[1] & DS_CONFIRM_ICON ? confirm_lock : NULL };
+	                 marks[1] & DS_CONFIRM_ICON ? confirm_lock : NULL,
+	                 marks[1] & DS_CONFIRM_PICS ? g_cq_pics : NULL };
 	int i;
 
 	for (i = 3; i < n && i < CQ_ROWS; i++) {
@@ -7229,6 +7241,7 @@ static int confirm_rows_of(cq_id q, const char *text, menu_row rows[CQ_ROWS], in
 	marks[0] = 0;
 	marks[1] = d->flags & CQ_B_NONE ? 0 : DS_CONFIRM_B;
 	if (q == CQ_SHARE_SHOW_ALL) marks[1] |= DS_CONFIRM_ICON;
+	if (g_cq_pics_on) marks[1] |= DS_CONFIRM_PICS;
 	marks[2] = d->flags & CQ_LOSES ? DS_CONFIRM_WARN : 0;
 	/* ...and what the app asks for, a row and its mark each */
 	for (i = 0; i < g_cq_nrows; i++) {

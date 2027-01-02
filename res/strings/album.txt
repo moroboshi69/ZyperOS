@@ -1687,3 +1687,47 @@ en = Clips Only
 [album.vhs_all]
 note = A value of speed.vhs in Album: the lists, the pictures and the slideshow look like a video tape too. Title Case in English.
 en = All Album
+
+[album.phone_waits]
+note = Under the heading Send to Phone, while no phone has opened the link yet. Three dots move after it.
+en = Waiting for your phone
+
+[album.phone_sending]
+note = Under the heading Send to Phone, while the picture or the video goes to the phone. Three dots move after it.
+en = Sending to your phone
+
+[album.phone_sent]
+note = Under the heading Send to Phone, once the phone's browser has the picture or the end of the video.
+en = Opened on your phone
+
+[album.phone_scan]
+note = The first step beside a QR code. Two or three lines.
+en = Connect your phone to the same Wi-Fi as this handheld, then scan the code.
+
+[album.phone_open]
+note = The second step beside a QR code.
+en = Open the link that your phone shows.
+
+[album.phone_keep_picture]
+note = The third step, for a picture.
+en = Touch and hold the picture, then save the picture on your phone.
+
+[album.phone_keep_video]
+note = The third step, for a video.
+en = Use the browser's share or download button to save the video on your phone.
+
+[album.phone_while]
+note = Under the steps beside a QR code: the link stops when this page closes.
+en = The link works only while this page is open.
+
+[album.phone_no_wifi]
+note = Under the heading Send to Phone, in the color of a warning, with the handheld on no Wi-Fi.
+en = The handheld is not connected to Wi-Fi
+
+[album.phone_no_wifi_do]
+note = What to do then, in place of the steps. A opens Wi-Fi.
+en = Connect the handheld to the same Wi-Fi as your phone. The code then shows here.
+
+[album.phone_failed]
+note = The handheld could not make the link for a picture or a video. One or two sentences.
+en = Could not open the link for the phone. Restart the handheld and try again.

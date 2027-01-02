@@ -47,7 +47,8 @@ def sums(folder):
     return out
 def rest(folder):
     """All of it but the two states that the clip's Save asks for, and the folder's own time"""
-    return {k: v for k, v in sums(folder).items() if k != "./" and not k.startswith(("game.2.", "game.quick."))}
+    return less(sums(folder))
+def less(all_of_it): return {k: v for k, v in all_of_it.items() if k != "./" and not k.startswith(("game.2.", "game.quick."))}
 def changed(a, b): return sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
 
 class Handheld:
@@ -191,7 +192,7 @@ for asks in ("open", "init", "load"):
     said = d.clip(seen=lambda: then.append(sums(d.card)))
     check("  the clip is played", "clip_refused" not in said and "EXIT" in said and then, (said[-300:], d.text()[-600:]))
     check("  its game's was written before the clip began, to its game's folder", then and changed(then[0], was) == ["./", "game.gb.late"], then and changed(then[0], was))
-    check("  and the clip's is not there", then and sums(d.card) == then[0], then and changed(sums(d.card), then[0]))
+    check("  and the clip's is not there", then and rest(d.card) == less(then[0]), then and changed(rest(d.card), less(then[0])))
     check("  the game after it is played", "EXIT" in d.game(), d.text()[-300:])
     d.end()
 

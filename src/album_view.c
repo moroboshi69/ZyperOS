@@ -25,6 +25,7 @@
 #include "levels.h"
 #include "mpage.h"
 #include "panel.h"
+#include "phone_screen.h"
 #include "private.h"
 #include "shotname.h"
 #include "texload.h"
@@ -50,7 +51,7 @@
 /* How far a step's picture slides in */
 #define SLIDE 110
 
-enum { ROW_PLAY, ROW_COVER, ROW_GAME, ROW_FAV, ROW_SHOW, ROW_DELETE, ROW_RESTORE, ROW_FOREVER, ROW_SAVE, ROW_AGAIN, ROW_LOST };
+enum { ROW_PLAY, ROW_COVER, ROW_GAME, ROW_FAV, ROW_SHOW, ROW_DELETE, ROW_RESTORE, ROW_FOREVER, ROW_SAVE, ROW_AGAIN, ROW_LOST, ROW_PHONE };
 
 typedef struct {
 	album_state *st;
@@ -284,6 +285,7 @@ static void rows_for(viewer *v)
 	/* Not where the page is that already */
 	if (alb_of_game(it) && !(st->open >= 0 && st->al[st->open].kind == ALB_A_GAME)) v->rows[v->nrows++] = ROW_GAME;
 	v->rows[v->nrows++] = ROW_FAV;
+	if (phone_takes(it->path)) v->rows[v->nrows++] = ROW_PHONE;
 	v->rows[v->nrows++] = ROW_DELETE;
 }
 
@@ -295,6 +297,7 @@ static const char *row_word(const viewer *v, int row)
 	case ROW_GAME: return T(S_ALBUM_ONLY_GAME);
 	case ROW_FAV: return T(album_at(v->st, v->i)->fav ? S_ALBUM_FAV_REMOVE : S_ALBUM_FAV_ADD);
 	case ROW_SHOW: return T(S_ALBUM_SHOW);
+	case ROW_PHONE: return T(S_ALBUM_TO_PHONE);
 	case ROW_AGAIN: return T(S_UPDATE_TRY_AGAIN);
 	case ROW_LOST:
 	case ROW_DELETE: return T(S_GAMEMENU_DELETE_YES);
@@ -746,6 +749,13 @@ static int act(viewer *v, int row)
 		v->i = to;
 		album_focus(st, to);
 		v->words_for = v->game_for = -1;
+		return 1;
+	}
+	case ROW_PHONE: {
+		char file[1536];
+
+		album_path(album_at(st, v->i), file, sizeof file);
+		phone_screen(a, file);
 		return 1;
 	}
 	case ROW_DELETE:

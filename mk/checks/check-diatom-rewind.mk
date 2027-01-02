@@ -5,7 +5,8 @@ DIATOM_APART += check-rewind
 #| time, so apart from `check-diatom`): every frame of the last ones gone back to and found as it was, bit
 #| for bit, under the address and the thread sanitizer, its picture, words and sound, then the key held
 #| and let go against the stub core, a game's saves under it, its limits and what is kept (`diatom/test/rewind*.py`),
-#| its clips (`diatom/test/clips.py`), and that a clip leaves everything in its game's save folder as it was,
+#| its clips (`diatom/test/clips.py`), a game played from a screenshot (`moments.py`), the emulators kept for
+#| clips (`keepcores.py`), and that a clip leaves everything in its game's save folder as it was,
 #| whatever the core keeps there and whenever it asks for it (`diatom/test/clipsaves.py`; skips without SDL2)
 .PHONY: check-diatom-rewind
 check-diatom-rewind:
