@@ -31,7 +31,12 @@ const rom = execFileSync('python3', ['-B', '-c',
 
 /* One way of the network. A record waits for its time and for those before it. */
 function way(take) {
+    const line = [];
     let last = 0, peakAt = performance.now() + set.every * 16.715;
+    const go = () => {
+        while (line.length && performance.now() >= line[0].at - 0.3) take(line.shift().data);
+        if (line.length) setTimeout(go, Math.max(0, Math.floor(line[0].at - performance.now()) - 1));
+    };
     return data => {
         const now = performance.now();
         let at = now + set.delay + Math.random() * set.jitter;
@@ -40,10 +45,9 @@ function way(take) {
             peakAt = now + set.every * 16.715;
         }
         last = Math.max(last, at);
-        if (last - now < 0.5 && !set.delay) return take(data);
-        const due = () => performance.now() < at - 0.3 ? setTimeout(due, 0) : take(data);
-        at = last;
-        setTimeout(due, Math.max(0, Math.floor(at - now) - 1));
+        if (!line.length && last - now < 0.5 && !set.delay) return take(data);
+        line.push({ at: last, data });
+        if (line.length === 1) go();
     };
 }
 
