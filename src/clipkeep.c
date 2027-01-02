@@ -6,6 +6,7 @@
 #include "db.h"
 #include "platform.h"
 #include "spawn.h"
+#include "textadd.h"
 #include "wdog.h"
 
 #include <signal.h>
@@ -154,6 +155,6 @@ void clipkeep_told(void)
 	g_told[0] = '\0';
 	/* Those that are kept now, and no others: one let go and kept again is news */
 	while (index_next(&x))
-		if (!strstr(g_told, x.field[0]) && n + NAME + 2 < sizeof g_told) n += (size_t)snprintf(g_told + n, sizeof g_told - n, "%s ", x.field[0]);
+		if (!strstr(g_told, x.field[0]) && n + NAME + 2 < sizeof g_told) (void)text_addf(g_told, sizeof g_told, &n, "%s ", x.field[0]);
 	if (!db_set_str(db_lib(), KEY, g_told)) fprintf(stderr, "clipkeep: what was said is not written down, and is said again after the next start\n");
 }

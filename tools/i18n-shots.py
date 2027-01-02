@@ -111,7 +111,7 @@ class Strings:
         errors = []
         self.names, self.whole, self.formats, self.leads = [], {}, [], []
         labels = []
-        for name, s, form in i18n.flat(i18n.parse(errors)):
+        for name, s, form in i18n.flat(i18n.put_in(i18n.parse(errors))):
             sid = s.id + ("" if not s.plural else (".one" if form == 0 else ".other"))
             en = i18n.get(s, "en", form)
             text = i18n.pseudo(en) if code == i18n.PSEUDO else i18n.get(s, code, form)
@@ -392,6 +392,10 @@ EXTRA = {
     "whatsnew-pads": ("demo", "PS1", ["--whatsnew", "pads"]),
     "whatsnew-phonenet": ("demo", "PS1", ["--whatsnew", "phonenet"]),
     "whatsnew-album": ("demo", "PS1", ["--whatsnew", "album"]),
+    "whatsnew-playhere": ("demo", "PS1", ["--whatsnew", "playhere"]),
+    "whatsnew-playpic": ("demo", "PS1", ["--whatsnew", "playpic"]),
+    "whatsnew-tophone": ("demo", "PS1", ["--whatsnew", "tophone"]),
+    "whatsnew-vhs": ("demo", "PS1", ["--whatsnew", "vhs"]),
     "whatsnew-psp": ("demo", "PS1", ["--whatsnew", "psp"]),
     "whatsnew-record": ("demo", "PS1", ["--whatsnew", "record"]),
     "whatsnew-allgames": ("demo", "PS1", ["--whatsnew", "allgames"]),
@@ -2214,10 +2218,10 @@ for _name, _arg in (("album-library", "library"), ("album-library-scrolled", "li
                     ("album-several-full-ask", "several-full-ask"),
                     ("album-slideshow-silent", "slideshow-keys"), ("album-slideshow-details", "slideshow-details"),
                     ("album-slideshow-music", "slideshow-music"),
-                    ("album-settings", "settings"), ("album-tab-shots", "tab-shots"), ("album-tab-clips", "tab-clips"), ("album-tab-pics", "tab-pics"),
+                    ("album-settings", "settings"), ("album-settings-clips", "settings-clips"), ("album-settings-all", "settings-all"), ("album-tab-shots", "tab-shots"), ("album-tab-clips", "tab-clips"), ("album-tab-pics", "tab-pics"),
                     ("album-help", "help"), *(("album-help-%d" % _k, "help-%d" % _k) for _k in range(HELP_ALBUM)),
                     ("album-help-clip", "helpclip"), *(("album-help-clip-%d" % _k, "helpclip-%d" % _k) for _k in range(HELP_CLIPS)),
-                    ("album-phone", "phone"), *(("album-phone-%d" % _k, "phone-%d" % _k) for _k in range(1, 4))):
+                    ("album-phone", "phone"), *(("album-phone-%d" % _k, "phone-%d" % _k) for _k in range(1, 6))):
     EXTRA.setdefault(_name, ("demo", "PS1", ["--album", _arg]))
     SHOT_TEXT[_name] = _ALBUM
 # ...the slideshow's buttons with a song on
@@ -2340,8 +2344,9 @@ for _name, _arg in (("album-clips-library", "library"), ("album-clip", "viewer-c
 # A screenshot with its game's state, the newest: Play Game asks from where
 _ALBUM_MOMENT = {**_ALBUM, "Screenshots/SNES/Super Metroid (USA) %s 21.41.20.png" % _today:
                  clip_png(scene_png(256, 224, (60, 40, 80), (40, 80, 70), (240, 200, 90)), 0)}
-EXTRA.setdefault("album-viewer-play", ("demo", "PS1", ["--album", "viewer-play"]))
-SHOT_TEXT["album-viewer-play"] = _ALBUM_MOMENT
+for _name, _arg in (("album-viewer-play", "viewer-play"), ("album-viewer-play-left", "viewer-play-left"), ("album-viewer-played", "viewer-played")):
+    EXTRA.setdefault(_name, ("demo", "PS1", ["--album", _arg]))
+    SHOT_TEXT[_name] = _ALBUM_MOMENT
 # One that a cut left, the newest: being repaired, and given up. Its tile, its
 # page, its Details, and the question before it goes
 _CUT = "Screenshots/SNES/.Super Metroid (USA) %s 21.41.00.mp4" % _today

@@ -20,5 +20,7 @@ typedef enum { ALBUM_VHS_PAGE, ALBUM_VHS_PLAYS, ALBUM_VHS_OVER } album_vhs_place
 void album_vhs_at(album_vhs_place where);
 /* Its value, as a row has it */
 const char *album_vhs_word(void);
+/* A shot's: as `is`, and not kept */
+void album_vhs_shot(album_vhs_is is);
 
 #endif

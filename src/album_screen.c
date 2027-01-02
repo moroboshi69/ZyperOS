@@ -3072,6 +3072,8 @@ void album_shot(app *a)
 		made = true;
 		album_open(&st, a, true);
 		tapeglass_still(true);
+		if (!strcmp(name, "settings-clips")) album_vhs_shot(ALBUM_VHS_CLIPS);
+		if (!strcmp(name, "settings-all")) album_vhs_shot(ALBUM_VHS_ALL);
 		album_vhs_page(true);
 		/* What the page read, for the checks that run a shot of it */
 		fprintf(stderr, "album: %d pictures, first [%s] second [%s]\n", st.n, st.n > 0 ? st.it[0].path : "",
@@ -3171,7 +3173,8 @@ void album_shot(app *a)
 
 		menu_make(&m, &b, &st);
 		bottom_menu_run(a, &b, false);
-	} else if (!strcmp(name, "settings")) {
+	} else if (!strncmp(name, "settings", 8)) {
+		/* settings, settings-clips and settings-all: VHS Effect as it can be */
 		set_menu m;
 		bottom_run b;
 
@@ -3205,7 +3208,7 @@ void album_shot(app *a)
 	} else if (!strcmp(name, "shortcuts") || !strcmp(name, "shortcut-wait")) {
 		album_keys_shot(a, !strcmp(name, "shortcut-wait"));
 	} else if (!strncmp(name, "phone", 5)) {
-		/* phone, phone-1 as it sends, phone-2 sent, phone-3 with no Wi-Fi */
+		/* phone, phone-1 as it sends, phone-2 sent, phone-3 with no Wi-Fi, phone-4 a video, phone-5 not started */
 		phone_preview(a, name[5] ? atoi(name + 6) : 0);
 	} else if (!strcmp(name, "forever-ask")) {
 		/* X in Recently Deleted: the one question Album asks */

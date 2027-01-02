@@ -602,6 +602,8 @@ static bool which_help(bottom_run *b, app *a, int *out)
 	return true;
 }
 
+static bool g_left_shot;       /* a shot's: as with a resume point */
+
 static void which_make(which_menu *w, bottom_run *b, viewer *v, SDL_Texture **left)
 {
 	app *a = v->st->a;
@@ -616,6 +618,7 @@ static void which_make(which_menu *w, bottom_run *b, viewer *v, SDL_Texture **le
 	was = stat(p, &is) == 0 && is.st_size > 0;
 	slot_preview_path(a, v->shelf, g, SLOT_AUTO, p, sizeof p);
 	*left = was && pic_there(p, sizeof p) ? IMG_LoadTexture(a->r, p) : NULL;
+	was |= g_left_shot;
 	*w = (which_menu){ .v = v };
 	w->row[WHICH_PICTURE] = (ds_bottom_row){ .word = T(S_ALBUM_PLAY_PICTURE), .pic = x ? x->t : NULL };
 	w->row[WHICH_LEFT] = (ds_bottom_row){ .word = T(was ? S_ALBUM_PLAY_LEFT : S_ALBUM_PLAY_START), .pic = *left, .pic_mark = UI_GLYPH_PAD };
@@ -1081,7 +1084,7 @@ void album_view_shot(album_state *st, const char *name)
 		if (strstr(name, "clip"))
 			for (int i = 0; i < st->nlist; i++)
 				if (album_at(st, i)->kind == ALB_CLIP) { at = i; break; }
-		if (!strcmp(name, "viewer-play"))
+		if (!strncmp(name, "viewer-play", 11))
 			for (int i = 0; i < st->nlist; i++)
 				if (album_at(st, i)->kind == ALB_SHOT) { at = i; break; }
 		/* A screenshot of a system turned off the home */
@@ -1125,7 +1128,9 @@ void album_view_shot(album_state *st, const char *name)
 	if (!strncmp(name, "viewer-clip-menu", 16) || !strcmp(name, "viewer-clip-played"))
 		clip_menu_shot(st, v.i, !strcmp(name, "viewer-clip-played"), !strcmp(name, "viewer-clip-menu-save"));
 	/* Play Game's two ways, of a screenshot with its game's state */
-	if (!strcmp(name, "viewer-play")) {
+	if (!strcmp(name, "viewer-played")) clip_menu_shot(st, v.i, true, false);
+	if (!strcmp(name, "viewer-play") || !strcmp(name, "viewer-play-left")) {
+		g_left_shot = !strcmp(name, "viewer-play-left");
 		rows_for(&v);
 		if (v.has_game) (void)play_which(&v);
 	}

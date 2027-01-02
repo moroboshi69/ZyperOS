@@ -43,6 +43,13 @@ album.n_full_ask.one  # a plural's one form, as album.selected.one
 album.n_forever_ask.one  # a plural's one form, as album.selected.one
 album.show_shuffled  # the second word of the slideshow's Order: the shots stand on the first
 album.video_count.one  # a plural's one form: the stand-in album has more videos
+album.clip_whole  # Loop's value in MP4's own player on a recording, whose shots are of films
+album.clip_part  # as album.clip_whole
+album.cut_ready  # drawn in pieces, its times in letters of their own; album-video-cut-2 draws it
+album.cut_move  # drawn in pieces about its button; album-video-cut-0 draws it, and a line that is too wide is set smaller (src/cutpanel.c)
+album.kept_ask.one  # a plural's one form: the shot has twelve
+album.kept_made.one  # a toast after Save Videos, which a shot does not press
+album.kept_made.other  # as album.kept_made.one
 album.clip_saved  # the notice after Trim, which a shot does not press
 album.clip_not_saved  # as album.clip_saved
 album.frame_not_saved  # the notice after Save This Frame, on a card that takes no file

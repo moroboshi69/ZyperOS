@@ -17,12 +17,11 @@
 
 #include "../diatom/src/tapelook.h"
 
-#define HEAD_CY 37
 static const int LINE_CY[2] = { 84, 130 };
 #define ITEMS   44                       /* between two keys with words of their own */
 
 TTF_Font *cut_head_font(void) { return ui_face_at(34, true); }
-int cut_head_cy(void) { return HEAD_CY; }
+int cut_head_cy(void) { return DS_CUT_HEAD_MID; }
 
 const char *cut_head(int step) { return T(step ? S_ALBUM_CUT_END : S_ALBUM_CUT_START); }
 
@@ -91,31 +90,31 @@ void cut_panel_ground(SDL_Renderer *r, int step, bool saves, int y)
 {
 	char said[256];
 
-	ui_round_rect(r, &(SDL_Rect){ 0, y, ZYPEROS_SCREEN_W, CUT_H }, 0, ui_col(theme()->surface, (Uint8)(255 * NP_VIDEO_BAND)));
-	if (step < 2) ui_text(r, cut_head_font(), cut_head(step), CUT_X, ui_cap_y(cut_head_font(), y + HEAD_CY), -1, UI_TEXT);
+	ui_round_rect(r, &(SDL_Rect){ 0, y, ZYPEROS_SCREEN_W, DS_CUT_H }, 0, ui_col(theme()->surface, (Uint8)(255 * NP_VIDEO_BAND)));
+	if (step < 2) ui_text(r, cut_head_font(), cut_head(step), DS_MARGIN, ui_cap_y(cut_head_font(), y + DS_CUT_HEAD_MID), -1, UI_TEXT);
 	for (int i = 0; i < 2; i++) {
 		int size = 28;
 
 		cut_words(step, i, saves, said, sizeof said);
 		/* A language whose words are longer has them a little smaller */
-		while (size > 18 && line(NULL, ui_face_at(size, false), said, 0, 0, UI_TEXT) > ZYPEROS_SCREEN_W - 2 * CUT_X) size -= 2;
-		line(r, ui_face_at(size, false), said, CUT_X, y + LINE_CY[i], UI_TEXT);
+		while (size > 18 && line(NULL, ui_face_at(size, false), said, 0, 0, UI_TEXT) > ZYPEROS_SCREEN_W - 2 * DS_MARGIN) size -= 2;
+		line(r, ui_face_at(size, false), said, DS_MARGIN, y + LINE_CY[i], UI_TEXT);
 	}
 }
 
 void cut_panel_draw(SDL_Renderer *r, const clip_cut *c, double at, bool saves, float up)
 {
 	TTF_Font *f = cut_head_font();
-	const int step = cut_step(c), y = -(int)lroundf((1 - up) * CUT_H), cy = ui_cap_y(f, y + HEAD_CY);
+	const int step = cut_step(c), y = -(int)lroundf((1 - up) * DS_CUT_H), cy = ui_cap_y(f, y + DS_CUT_HEAD_MID);
 	char when[24];
 	cut_ready w;
-	int x = CUT_X;
+	int x = DS_MARGIN;
 
 	if (up <= 0) return;
 	cut_panel_ground(r, step, saves, y);
 	if (up < 1) return;
 	cut_time(at, when, sizeof when);
-	ui_text_tabular(r, f, when, ZYPEROS_SCREEN_W - CUT_X, cy, 1, UI_TEXT);
+	ui_text_tabular(r, f, when, ZYPEROS_SCREEN_W - DS_MARGIN, cy, 1, UI_TEXT);
 	if (step < 2) return;
 	cut_ready_words(&w);
 	for (int i = 0; i < 3; i++) {

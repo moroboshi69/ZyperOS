@@ -230,8 +230,9 @@ def main():
         return album_picture(w) and w.step('start', 'Album Slideshow', ALBUM[0])
 
     def album_button(w):
-        # MENU, Shortcuts, A on a row: the page that waits for the button
-        if not (album_page(w) and w.step('menu', 'Album') and w.to('down', 'Shortcuts', 'Album') and
+        # MENU, Album Settings, Shortcuts, A on a row: the page that waits for the button
+        if not (album_page(w) and w.step('menu', 'Album') and w.to('down', 'Album Settings', 'Album') and
+                w.step('a', 'Album Settings') and w.to('down', 'Shortcuts', 'Album Settings') and
                 w.step('a', 'Shortcuts')):
             return False
         w.press('a')

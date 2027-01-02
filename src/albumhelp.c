@@ -172,13 +172,10 @@ static struct {
 #define SIDE      44
 /* The handheld's column, at the right edge, with the buttons' names under it */
 #define DEV_SIDE  28
-#define DEV_W     316
-#define DEV_TOP   104
-#define DEV_H     398
-#define LIT_Y  (DEV_TOP + DEV_H + 48)
+#define LIT_Y  (DS_HELP_DEV_TOP + DS_HELP_DEV_H + 48)
 
 static const td_model *model(void) { return plat_profile()->model; }
-static int page_right(void) { return ZYPEROS_SCREEN_W - (model() ? DEV_SIDE + DEV_W + 28 : 64); }
+static int page_right(void) { return ZYPEROS_SCREEN_W - (model() ? DEV_SIDE + DS_HELP_DEV_W + 28 : 64); }
 
 static TTF_Font *body_font(void) { return ui_face_at(BODY, false); }
 static TTF_Font *head_font(void) { return ui_face_at(HEAD, true); }
@@ -616,9 +613,9 @@ static td_view view_now(unsigned now)
 #define GLOW 1.2f
 static float fit(const td_model *m)
 {
-	const float box = fminf((float)DEV_W / (float)m->keep_tour.w, (float)DEV_H / (float)m->keep_tour.h);
+	const float box = fminf((float)DS_HELP_DEV_W / (float)m->keep_tour.w, (float)DS_HELP_DEV_H / (float)m->keep_tour.h);
 
-	return fminf(GLOW * box, (float)DEV_W / (1.08f * m->body_w * m->front.s));
+	return fminf(GLOW * box, (float)DS_HELP_DEV_W / (1.08f * m->body_w * m->front.s));
 }
 
 /* It stands in the middle of its column, whatever of it its views reach */
@@ -657,8 +654,8 @@ static bool handheld(const help *h, td_pose *p, int dy, float op)
 	p->deg = v.deg;
 	p->pitch = v.pitch;
 	p->op = op;
-	p->cx = (float)(ZYPEROS_SCREEN_W - DEV_SIDE - DEV_W / 2) + ((float)TOURDEV_X - ((float)m->keep_tour.l + (float)m->keep_tour.w / 2)) * fit(m);
-	p->cy = (float)(dy + DEV_TOP + DEV_H / 2) + ((float)TOURDEV_Y - ((float)m->keep_tour.t + (float)m->keep_tour.h / 2)) * fit(m);
+	p->cx = (float)(ZYPEROS_SCREEN_W - DEV_SIDE - DS_HELP_DEV_W / 2) + ((float)TOURDEV_X - ((float)m->keep_tour.l + (float)m->keep_tour.w / 2)) * fit(m);
+	p->cy = (float)(dy + DS_HELP_DEV_TOP + DS_HELP_DEV_H / 2) + ((float)TOURDEV_Y - ((float)m->keep_tour.t + (float)m->keep_tour.h / 2)) * fit(m);
 	for (int i = 0; i < TD_KEYS; i++) {
 		const float d = (float)since - PRESS_AT;
 
@@ -702,7 +699,7 @@ static void draw_lit(help *h, SDL_Renderer *r, int dy, float k)
 
 	if (!g) return;
 	for (int i = 0; i < g->n; i++) w += (i ? g->either ? 10 : 10 + ui_text_width(f, "+") + 10 : 0) + ui_button_width(g->key[i], 42);
-	x = ZYPEROS_SCREEN_W - DEV_SIDE - DEV_W / 2 - w / 2;
+	x = ZYPEROS_SCREEN_W - DEV_SIDE - DS_HELP_DEV_W / 2 - w / 2;
 	for (int i = 0; i < g->n; i++) {
 		const int kw = ui_button_width(g->key[i], 42);
 

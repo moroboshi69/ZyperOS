@@ -8,11 +8,14 @@ in for an emulator before and after an update.
 
     python3 test/keepcores.py DIATOM OLD.so NEW.so
 """
-import hashlib, os, shutil, struct, subprocess, sys, tempfile, zlib
+import hashlib, os, shutil, struct, subprocess, sys, zlib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import scratch  # noqa: E402
+
 BIN, OLD, NEW = (str(Path(p).resolve()) for p in sys.argv[1:4])
-TMP = Path(tempfile.mkdtemp(prefix="diatom-keep-"))
+TMP = Path(scratch.folder("diatom-keep-"))
 fails = 0
 
 
@@ -132,5 +135,4 @@ check("one that does not open this time stays", code == 0 and so.exists() and in
 so.write_bytes(good)
 
 print(f"keepcores: {'ok' if not fails else f'{fails} failed'}")
-shutil.rmtree(TMP, ignore_errors=True)
 sys.exit(1 if fails else 0)

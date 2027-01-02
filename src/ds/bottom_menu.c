@@ -33,10 +33,6 @@ static int first_of(int first, int sel, int nrows, int most)
 int ds_bottom_menu_first(int first, int sel, int nrows) { return first_of(first, sel, nrows, 0); }
 int ds_bottom_menu_top(const ds_bottom_menu *m) { return first_of(m->first, m->sel, m->nrows, m->most); }
 
-/* A row's picture */
-#define PIC_W 128
-#define PIC_H 96
-
 ds_bottom_lay ds_bottom_menu_place(const ds_bottom_menu *m, int w, int h)
 {
 	ds_bottom_lay l = { 0 };
@@ -62,7 +58,7 @@ SDL_Rect ds_bottom_menu_pic(const ds_bottom_menu *m, int w, int h, int k)
 {
 	const ds_bottom_lay l = ds_bottom_menu_place(m, w, h);
 
-	return (SDL_Rect){ l.panel.x + DS_BOTTOM_PAD, l.panel.y + l.row_y + (k - m->first) * l.row_h + (l.row_h - PIC_H) / 2, PIC_W, PIC_H };
+	return (SDL_Rect){ l.panel.x + DS_BOTTOM_PAD, l.panel.y + l.row_y + (k - m->first) * l.row_h + (l.row_h - DS_BOTTOM_PIC_H) / 2, DS_BOTTOM_PIC_W, DS_BOTTOM_PIC_H };
 }
 
 ds_bottom_lay ds_bottom_menu_layout(int nlines, int nrows, int w, int h)
@@ -140,7 +136,7 @@ void ds_bottom_menu_draw(SDL_Renderer *r, const ds_bottom_menu *m, unsigned now)
 			room -= marks(r, rowf, q, numbers, x + w - DS_BOTTOM_PAD, ry + l.row_h / 2, cy, on ? over : UI_TEXT_DIM) + DS_BOTTOM_VALUE_GAP;
 		}
 		if (m->pics) {
-			const SDL_Rect box = { x0, ry + (l.row_h - PIC_H) / 2, PIC_W, PIC_H };
+			const SDL_Rect box = { x0, ry + (l.row_h - DS_BOTTOM_PIC_H) / 2, DS_BOTTOM_PIC_W, DS_BOTTOM_PIC_H };
 			SDL_Rect to = box;
 			int pw = 0, ph = 0;
 

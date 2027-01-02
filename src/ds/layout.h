@@ -102,6 +102,13 @@
 #define DS_CONFIRM_GLYPH        40
 #define DS_CONFIRM_GLYPH_GAP    14
 #define DS_CONFIRM_PRESS        94
+#define DS_CONFIRM_PICS_H       88
+#define DS_CONFIRM_PICS_GAP     16
+#define DS_CUT_H                166
+#define DS_CUT_HEAD_MID         37
+#define DS_HELP_DEV_W           316
+#define DS_HELP_DEV_TOP         104
+#define DS_HELP_DEV_H           398
 #define DS_BOTTOM_SIDE          64
 #define DS_BOTTOM_PAD           40
 #define DS_BOTTOM_TOP           26
@@ -118,6 +125,8 @@
 #define DS_BOTTOM_ROW_CLOSE     52
 #define DS_BOTTOM_KEYS          52
 #define DS_BOTTOM_ROW_PIC       116
+#define DS_BOTTOM_PIC_W         128
+#define DS_BOTTOM_PIC_H         96
 #define DS_BOTTOM_MORE_UP       1
 #define DS_BOTTOM_MORE_DOWN     3
 #define DS_BOTTOM_VALUE_GAP     24

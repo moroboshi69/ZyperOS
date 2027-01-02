@@ -41,6 +41,8 @@ void album_vhs_turn(int d)
 	as_it_is();
 }
 
+void album_vhs_shot(album_vhs_is is) { g.read = true; g.is = is; }
+
 const char *album_vhs_word(void)
 {
 	static const str_id WORD[ALBUM_VHS] = { S_MENU_OFF_TITLE, S_ALBUM_VHS_CLIPS, S_ALBUM_VHS_ALL };

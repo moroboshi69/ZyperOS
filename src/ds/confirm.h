@@ -90,9 +90,6 @@ void ds_answers_draw(SDL_Renderer *r, const ds_answers *c, const ds_answers_lay 
  * card or a card folder. Never both: the folder is inside the card, and a
  * question asks for the card once (src/store_model.h, stm_question_of). */
 #define DS_CONFIRM_ROWS 4
-/* The row of pictures, and what is under it */
-#define DS_CONFIRM_PICS_H   88
-#define DS_CONFIRM_PICS_GAP 16
 
 typedef struct {
 	const char *heading;

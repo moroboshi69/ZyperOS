@@ -59,6 +59,8 @@ EXCEPT = {
     # A game's details, on every shelf, Search and Storage, and an app's, on its
     # shelf, Favorites and its store page: Y is their Favorite row
     "favorite": {"src/gameinfo_screen.c:info_key", "src/apps_screen.c:details_key"},
+    # Loop and Trim, over a recording of Album's: X saves the part as a clip
+    "save": {"src/video_player.c:vplay_cut_key"},
     # The second answer of a question: both buttons give it
     "both": {"src/ctltab_screen.c:pick_key"},
 }
@@ -67,9 +69,10 @@ READS = {
     "src/apps_screen.c:apps_keys": {"X": "details", "Y": "nothing"},          # an app has nothing to start over from
     "src/apps_screen.c:details_key": {"X": "close", "Y": "favorite"},
     "src/album_screen.c:album_keys": {"X": "nothing", "Y": "second"},         # X: with no picture under it; Sort
-    "src/album_screen.c:several_keys": {"X": "details", "Y": "nothing"},      # what can be done to them all
+    "src/album_screen.c:several_keys": {"X": "details"},                      # what can be done to them all
     "src/album_show.c:album_show": {"X": "details"},                          # its music, its time, its order
     "src/album_screen.c:picture_keys": {"X": "details"},
+    "src/albumhelp.c:help_keys": {"X": "close"},
     "src/album_view.c:view_keys": {"X": "details", "Y": "nothing"},
     "src/lidrun.c:lid_covered_key": {"X": "nothing", "Y": "nothing"},         # any press under a shut lid
     "src/immich_screen.c:page_keys": {"X": "nothing", "Y": "second"},         # What You Need
@@ -77,7 +80,7 @@ READS = {
     "src/boardtest_screen.c:run_keys": {"Y": "second"},                       # Again
     "src/bt_screen.c:bt_screen": {"X": "details", "Y": "second"},             # Search
     "src/cheats_screen.c:on_key": {"X": "quit", "Y": "second"},               # Search
-    "src/clip_screen.c:menu_over": {"X": "close"},                            # what X on the clip opened
+    "src/clip_screen.c:menu_over": {"X": "close", "Y": "second"},             # what X on the clip opened; Help
     "src/coreopts_page.c:cop_key": {"X": "quit"},
     "src/ctltab_screen.c:a table": {"X": "names", "Y": "names"},
     "src/outpad.c:a table": {"X": "names", "Y": "names"},    # a USB pad's buttons, by the launcher's own
@@ -104,7 +107,7 @@ READS = {
     "src/mesh_screen.c:card_key": {"X": "close"},
     "src/mesh_screen.c:pressed": {"X": "details", "Y": "second"},             # Type the Code
     "src/morelist.c:more_key": {"X": "close"},
-    "src/mpage.c:bottom_menu_run": {"X": "close"},
+    "src/mpage.c:bottom_menu_run": {"X": "close", "Y": "second"},             # the page's own: Album's Help
     "src/mpage.c:mpage_run": {"X": "details", "Y": "second"},                 # the page's own, or deny
     "src/multiplayer_local.c:held_match": {"X": "quit"},                      # ends the match
     "src/multiplayer_screen.c:hub": {"X": "quit"},                            # over a game only
@@ -142,6 +145,7 @@ READS = {
     "src/tour.c:tour_part_of": {"X": "lesson", "Y": "lesson"},
     "src/tour_screen.c:sticks_frame": {"Y": "lesson"},
     "src/update_screen.c:update_screen_body": {"Y": "second"},                # Roll Back, Cancel
+    "src/video_player.c:vplay_cut_key": {"X": "save", "Y": "nothing"},
     "src/video_player.c:vsubs_key": {"X": "close"},                           # what X or Up opened
 }
 
@@ -150,7 +154,7 @@ READS = {
 STAYS = {
     # Waits for its answer, and SELECT is none
     "question": {
-        "src/ingame_screen.c:slot_strip", "src/link_screen.c:link_lost_ask", "src/main.c:confirm_ask_ex",
+        "src/ingame_screen.c:slot_strip_of", "src/link_screen.c:link_lost_ask", "src/main.c:confirm_ask_ex",
         "src/main.c:pick_launch", "src/scraper_screen.c:scp_ask", "src/usbcable_screen.c:usb_cable_ask",
         "src/usbdrive_screen.c:usb_power_ask", "src/xfer_screen.c:xs_ask",
         "src/xfer_screen.c:xs_before_game",

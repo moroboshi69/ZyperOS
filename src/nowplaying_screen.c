@@ -1490,14 +1490,17 @@ unsigned np_draw_video(app *a, const mu_now *mn, float k, float grow)
 	 * so the ground laid over it at what is gone of `k` fades all of it as
 	 * one, on every device (over the Pixel 2's clear screen too: the blend
 	 * is the same there, premultiplied), and hidden it is not drawn. */
+	/* As over a clip that goes round (src/clipcontrols.c) */
+	const char *title = vplay_cut() && plays ? T(S_ALBUM_CUT_LOOPING) : vplay_title(mn);
+
 	if (cut >= 1) {
 		/* Loop and Trim's panel has its place */
 	} else if (al > 0 && fill > 0) {
 		/* Down from the screen's top edge as the controls come */
-		wait = np_video_head(r, vplay_title(mn), mn->index, fill, -(int)lroundf((1 - k) * NPV_Y));
+		wait = np_video_head(r, title, mn->index, fill, -(int)lroundf((1 - k) * NPV_Y));
 	} else if (al > 0) {
 		draw_topbar(r, theme_index(), UI_TEXT_SOFT, true);
-		wait = np_video_title(r, vplay_title(mn), mn->index);
+		wait = np_video_title(r, title, mn->index);
 		if (al < 255)
 			ui_round_rect(r, &(SDL_Rect){ 0, 0, ZYPEROS_SCREEN_W, L.pic.y }, 0,
 			              (SDL_Color){ bg.r, bg.g, bg.b, (Uint8)(255 - al) });

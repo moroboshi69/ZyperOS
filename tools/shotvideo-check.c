@@ -47,6 +47,7 @@
 #include "device.h"
 #include "platform.h"
 #include "screenfx_draw.h"
+#include "tapeglass.h"
 #include "wdog.h"
 
 #include <fcntl.h>
@@ -88,6 +89,10 @@ void sfx_draw_curved(SDL_Renderer *r, SDL_Texture *src, const SDL_Rect *dst, dou
 	SDL_RenderCopyEx(r, src, NULL, dst, angle, NULL, SDL_FLIP_NONE);
 }
 bool sfx_bend_target(SDL_Renderer *r, int w, int h) { (void)r; (void)w; (void)h; return false; }
+
+/* Album's tape look over the frame (src/tapeglass.c): off */
+bool tapeglass_on(void) { return false; }
+void tapeglass_draw(SDL_Renderer *r) { (void)r; }
 
 void wdog_feed(void) { }
 /* The volume bar over the frame: none up */

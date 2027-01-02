@@ -3,6 +3,7 @@
 #include "filelink.h"
 
 #include "httpd.h"
+#include "textadd.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -58,7 +59,7 @@ static bool encoded(const char *s, char *out, size_t n)
 
 		if (k + 4 > n) return false;
 		if (isalnum(c) || strchr("-_.~", c)) out[k++] = (char)c;
-		else k += (size_t)snprintf(out + k, n - k, "%%%02X", c);
+		else (void)text_addf(out, n, &k, "%%%02X", c);
 	}
 	out[k] = '\0';
 	return true;

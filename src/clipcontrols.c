@@ -72,7 +72,7 @@ static void plan(sheet *s)
 	}
 	strip(s, FOOT_TOP, 0, f->head);
 	strip(s, FOOT_TOP_LOOPS, 0, f->head);
-	for (i = 0; i < 3; i++) strip(s, FOOT_CUT + i, 0, CUT_H);
+	for (i = 0; i < 3; i++) strip(s, FOOT_CUT + i, 0, DS_CUT_H);
 	for (i = 0; i < 3; i++) {
 		strip(s, FOOT_CUT_FROM + i, 0, 2 * cut_head_cy());
 		s->dx[FOOT_CUT_FROM + i] = -ROOM;
@@ -223,8 +223,8 @@ bool clipcontrols_write(SDL_Renderer *r, const char *name, const char *path)
 	color(h.fill, ui_col(theme()->accent_ink, 255));
 	color(h.ink, UI_TEXT);
 	color(h.mark, CUT_MARK);
-	h.cut_x = CUT_X;
-	h.cut_h = CUT_H;
+	h.cut_x = DS_MARGIN;
+	h.cut_h = DS_CUT_H;
 	for (i = 0; i < 12; i++) h.big[i] = (float)ui_text_tabular_width(cut_head_font(), BIG[i]);
 	for (i = 0; i < 3; i++) h.about[i] = (float)ui_text_width(cut_head_font(), about.s[i]);
 	color(h.stands, ui_fade(ui_col(theme()->accent_ink, 255), NP_VIDEO_STANDS));

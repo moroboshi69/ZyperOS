@@ -141,7 +141,12 @@ void phone_screen(app *a, const char *path)
 
 void phone_preview(app *a, int state)
 {
-	phone_page p = { .a = a, .sending = state == 1, .sent = state == 2 };
+	phone_page p = { .a = a, .sending = state == 1, .sent = state == 2, .video = state == 4 };
+
+	if (state == 5) {
+		result_preview(a, T(S_ALBUM_TO_PHONE), T(S_ALBUM_PHONE_FAILED));
+		return;
+	}
 
 	if (state != 3) {
 		snprintf(p.addr, sizeof p.addr, "%s", pose_name("192.168.1.42"));

@@ -653,6 +653,13 @@ its own says why beside it.
 | **confirm-glyph** | 40 | B's glyph in the answer B gives |
 | **confirm-glyph-gap** | 14 | between that glyph and the answer's word |
 | **confirm-press** | 94 | a pressed answer's slab, percent of its size |
+| **confirm-pics-h** | 88 | the row of pictures a question is about, over its words |
+| **confirm-pics-gap** | 16 | ...and the room under it |
+| **cut-h** | 166 | its panel, at the top of the screen |
+| **cut-head-mid** | 37 | ...its heading's middle from the panel's top |
+| **help-dev-w** | 316 | the handheld's column beside a page of Help |
+| **help-dev-top** | 104 | ...its top from the page's |
+| **help-dev-h** | 398 | ...its height |
 | **bottom-side** | 64 | the bottom menu's panel from the screen's sides, as a shelf's row |
 | **bottom-pad** | 40 | ...its title, its lines, its rule and its rows' words from the panel's sides |
 | **bottom-top** | 26 | ...its title's line from the panel's top |
@@ -669,6 +676,8 @@ its own says why beside it.
 | **bottom-row-close** | 52 | ...a row of a page's own menu, all of whose rows are in sight |
 | **bottom-keys** | 52 | ...its buttons, on a line under them |
 | **bottom-row-pic** | 116 | ...a row with a picture in it |
+| **bottom-pic-w** | 128 | ...that picture |
+| **bottom-pic-h** | 96 | ...and its height |
 | **bottom-more-up** | 1 | ...the more mark's top under the rule |
 | **bottom-more-down** | 3 | ...and the other's under the last row |
 | **bottom-value-gap** | 24 | ...between a row's words and its value, at the least |
@@ -2315,6 +2324,7 @@ It is another thing only where its reason stands:
 | A menu in a game (11.28), and MP4's MENU | X is **Quit**, from any row and any page of it: Cheats, Core Settings, Multiplayer, Link Cable | leaving is the most used thing there |
 | MP4 home, Videos and its folders (11.92 and 11.93) | X names the page it opens for the selection. The labels are Episodes, Chapters, Up Next, Continue Watching and Folder Type. | A plays the item. X opens its list or folder choices without starting playback. |
 | MP4's player | Y is the play mode or the speed, L1/R1 the track, and over a video X locks the screen (over a song and a book X is Details, with Lock Screen in it) | a player's transport |
+| Loop and Trim, over a clip or a recording in Album (11.68) | X is **Save New Clip**, once an end is set; Y does nothing | the panel has the whole screen and asks for a part: what is made of it is its one thing, and Details is there again after it |
 | Zyper's bubble after a restart, on the home (11.70) | X is Report a Bug, named in the bubble; the home's own again once he is gone | he waits for this one press, and any other puts him away and does its own job |
 | Buttons, a choice another button has (11.43) | Y takes it for both | the second answer of a question |
 | A question, the keyboard, a message and a short wait | SELECT opens nothing | it waits for its answer, or goes by itself |

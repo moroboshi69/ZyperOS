@@ -12,8 +12,6 @@
 
 #include "../diatom/src/clipcut.h"
 
-#define CUT_X     64                     /* the player's own (NPV_X) */
-#define CUT_H     166
 #define CUT_MARK  (SDL_Color){ 240, 160, 0, 255 }   /* an end that is set, on the bar */
 
 /* Line `i` of step `step`, its keys in brackets; `saves`: a clip can be made here */

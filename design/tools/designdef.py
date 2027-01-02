@@ -411,6 +411,15 @@ LAYOUT = [
     ("confirm-glyph",   40,  "B's glyph in the answer B gives"),
     ("confirm-glyph-gap", 14, "between that glyph and the answer's word"),
     ("confirm-press",   94,  "a pressed answer's slab, percent of its size"),
+    ("confirm-pics-h",  88,  "the row of pictures a question is about, over its words"),
+    ("confirm-pics-gap", 16, "...and the room under it"),
+    # Album's Loop and Trim, over a clip and over a recording (src/cutpanel.h, DESIGN.md 11.68)
+    ("cut-h",           166, "its panel, at the top of the screen"),
+    ("cut-head-mid",    37,  "...its heading's middle from the panel's top"),
+    # Album Help's handheld (src/albumhelp.c, DESIGN.md 11.68)
+    ("help-dev-w",      316, "the handheld's column beside a page of Help"),
+    ("help-dev-top",    104, "...its top from the page's"),
+    ("help-dev-h",      398, "...its height"),
     # the bottom menu (src/ds/bottom_menu.h, DESIGN.md 11.3)
     ("bottom-side",     64,  "the bottom menu's panel from the screen's sides, as a shelf's row"),
     ("bottom-pad",      40,  "...its title, its lines, its rule and its rows' words from the panel's sides"),
@@ -428,6 +437,8 @@ LAYOUT = [
     ("bottom-row-close", 52, "...a row of a page's own menu, all of whose rows are in sight"),
     ("bottom-keys",     52,  "...its buttons, on a line under them"),
     ("bottom-row-pic",  116, "...a row with a picture in it"),
+    ("bottom-pic-w",    128, "...that picture"),
+    ("bottom-pic-h",    96,  "...and its height"),
     ("bottom-more-up",  1,   "...the more mark's top under the rule"),
     ("bottom-more-down", 3,  "...and the other's under the last row"),
     ("bottom-value-gap", 24, "...between a row's words and its value, at the least"),
