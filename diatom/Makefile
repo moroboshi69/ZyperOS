@@ -363,12 +363,15 @@ RW_SRC := src/rewind.c $(LZ4_DIR)/lz4.c
 RW_INC := -Isrc -I$(LZ4_DIR)
 RW_CC  := $(CC) -std=gnu11 -Wall -Wextra -O1 -g -fno-omit-frame-pointer
 
-check-rewind: $(BUILD)/rewind-asan $(BUILD)/rewind-tsan $(BUILD)/tapelook-test $(BUILD)/tapesound-test $(BUILD)/tapeback-test $(BUILD)/clipfile-test $(BUILD)/clipfoot-test
+check-rewind: $(BUILD)/rewind-asan $(BUILD)/rewind-tsan $(BUILD)/tapelook-test $(BUILD)/taperow-test $(BUILD)/taperow-plain $(BUILD)/tapesound-test $(BUILD)/tapeback-test $(BUILD)/clipfile-test $(BUILD)/clipfoot-test
 	@./$(BUILD)/clipfoot-test
 	@./$(BUILD)/clipfile-test $(BUILD)/clipfile-test.clip
 	@./$(BUILD)/rewind-asan
 	@./$(BUILD)/rewind-tsan
 	@./$(BUILD)/tapelook-test
+	@./$(BUILD)/taperow-test $(BUILD)/taperow-test.sums
+	@./$(BUILD)/taperow-plain $(BUILD)/taperow-plain.sums
+	@cmp $(BUILD)/taperow-test.sums $(BUILD)/taperow-plain.sums
 	@./$(BUILD)/tapesound-test
 	@./$(BUILD)/tapeback-test
 	$(FRESH_IF_BUILT)
@@ -380,7 +383,7 @@ check-rewind: $(BUILD)/rewind-asan $(BUILD)/rewind-tsan $(BUILD)/tapelook-test $
 	@python3 test/clipsaves.py
 
 # A clip's controls (src/clipfoot.h)
-$(BUILD)/clipfoot-test: test/clipfoot_test.c src/clipfoot.c src/clipfoot.h src/tapelook.c src/tapelook.h src/tapewords.c src/tapewords.h
+$(BUILD)/clipfoot-test: test/clipfoot_test.c src/clipfoot.c src/clipfoot.h src/tapelook.c src/tapelook.h src/taperow.h src/tapewords.c src/tapewords.h
 	@mkdir -p $(BUILD)
 	$(RW_CC) -fsanitize=address,undefined $(RW_INC) -Iinclude -o $@ test/clipfoot_test.c src/clipfoot.c src/tapelook.c src/tapewords.c -lz -lm
 
@@ -397,9 +400,16 @@ $(BUILD)/rewind-tsan: test/rewind_test.c src/rewind.c src/rewind.h
 	@mkdir -p $(BUILD)
 	$(RW_CC) -fsanitize=thread $(RW_INC) -o $@ test/rewind_test.c $(RW_SRC) -lpthread
 
-$(BUILD)/tapelook-test: test/tapelook_test.c src/tapelook.c src/tapelook.h src/tapefont.h src/tapewords.c src/tapewords.h
+$(BUILD)/tapelook-test: test/tapelook_test.c src/tapelook.c src/tapelook.h src/taperow.h src/tapefont.h src/tapewords.c src/tapewords.h
 	@mkdir -p $(BUILD)
 	$(RW_CC) -fsanitize=address,undefined $(RW_INC) -o $@ test/tapelook_test.c src/tapelook.c src/tapewords.c -lm
+
+# Its rows in whole numbers (src/taperow.h) against the rule for each dot, the
+# dots a picture takes, and the code for an ARM core against the plain one: the
+# same to the bit
+$(BUILD)/taperow-test $(BUILD)/taperow-plain: test/taperow_test.c src/tapelook.c src/tapelook.h src/taperow.h src/tapefont.h src/tapewords.c src/tapewords.h
+	@mkdir -p $(BUILD)
+	$(RW_CC) -O2 -fsanitize=address,undefined $(RW_INC) $(if $(findstring plain,$@),-DTAPEROW_PLAIN) -o $@ test/taperow_test.c src/tapewords.c -lm
 
 $(BUILD)/tapesound-test: test/tapesound_test.c src/tapesound.c src/tapesound.h
 	@mkdir -p $(BUILD)
