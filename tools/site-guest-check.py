@@ -259,12 +259,18 @@ def addresses(folder, browser):
     bad = {name(n) for first, last in nets for n in (first - 1, last + 1)} | {
         '0.0.0.0', '127.0.0.1', '8.8.8.8', '100.64.0.1', '100.127.255.254', '203.0.113.7', '224.0.0.1', '255.255.255.255'}
     assert len(nets) == 4 and not good & bad
-    # Each way out of the page is written down, and goes nowhere
-    watch = """window.sent = []; window.peers = [];
+    # Each way out of the page is written down, and goes nowhere. And why a connection ended before it had an address:
+    # the page itself says only that the handheld is out of reach
+    watch = """window.sent = []; window.peers = []; window.ends = [];
         navigation.addEventListener('navigate', e => {
             if (!e.destination.sameDocument) { sent.push(e.destination.url); e.preventDefault(); } });
         window.RTCPeerConnection = class extends RTCPeerConnection {
-            constructor(...all) { super(...all); this.at = peers.push('') - 1; }
+            constructor(...all) {
+                super(...all);
+                this.at = peers.push('') - 1;
+                this.addEventListener('connectionstatechange', () => ends.push(this.connectionState));
+            }
+            setLocalDescription() { return super.setLocalDescription().catch(e => { ends.push(String(e)); throw e; }); }
             setRemoteDescription(d) { peers[this.at] = / udp \\d+ ([\\d.]+) /.exec(d.sdp)[1]; return new Promise(() => {}); } };"""
     for apple in (False, True):
         with tab(browser, apple) as t:
@@ -272,7 +278,7 @@ def addresses(folder, browser):
             for ip in sorted(good | bad):
                 go(t, page.url + '#' + code(8080, 9, '12' * 16, '34' * 32, ip=ip))
                 if ip in bad: assert t.until(f"{STAGE} === 'scan' && !location.hash", 20), (ip, t.js(STAGE), t.js('sent'), t.js('peers'))
-                elif apple: assert t.until('peers[0]', 20), (ip, t.js(STAGE))
+                elif apple: assert t.until('peers[0]', 20), (ip, t.js(STAGE), t.js('ends'), t.js('bad'))
                 else: assert t.until('sent.length', 20), (ip, t.js(STAGE))
                 want = [[], []] if ip in bad else [[], [ip]] if apple else [[f'http://{ip}:8080/play/#' + '12' * 16], []]
                 assert [t.js('sent'), t.js('peers')] == want, (ip, apple, t.js('sent'), t.js('peers'))
