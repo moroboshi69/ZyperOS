@@ -104,8 +104,9 @@ void mesh_tick(app *a, bool home)
 	/* On the shelf's own pass no game runs, however the last one ended */
 	if (home) meshd_game_end();
 	if (!battery_now(&f.battery, &f.charging)) f.battery = -1;
-	/* Signed out it goes nowhere, and asking can cost a program's start */
-	f.network = meshd_signed_in() && online();
+	/* Signed out it goes nowhere, and asking can cost a program's start; a
+	 * match's own network is the match's alone */
+	f.network = meshd_signed_in() && !zn_own_radio() && online();
 	/* The networks' addresses once a second: another Wi-Fi is told by them */
 	if (meshd_signed_in() && (!at || now - at >= 1000 || !lan_ip)) {
 		lan_ip = meshd_lan_ip();

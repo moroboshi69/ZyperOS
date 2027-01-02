@@ -315,6 +315,14 @@ static const char *desk_air(void)
 	return air && *air ? air : NULL;
 }
 
+/* Loopback, or the addresses of two that each have a network namespace
+ * (tools/zypernet/reach-check.py) */
+static const char *desk_addr(bool host)
+{
+	const char *at = getenv(host ? "ZYPEROS_DESK_AIR_HOST" : "ZYPEROS_DESK_AIR_SELF");
+	return at && *at ? at : "127.0.0.1";
+}
+
 static bool desk_file(const char *ssid, char *out, size_t n)
 {
 	return *ssid && snprintf(out, n, "%s/%s", desk_air(), ssid) < (int)n;
@@ -327,6 +335,7 @@ static bool desk_there(void)
 }
 #else
 static const char *desk_air(void) { return NULL; }
+static const char *desk_addr(bool host) { (void)host; return ""; }
 #endif
 
 const char *zn_own_problem(void)
@@ -421,7 +430,7 @@ static bool join_start(const zn_own *net)
 static int join_poll(char *addr, size_t n)
 {
 	if (!desk_air()) return ownnet_join_poll(addr, (unsigned)n);
-	snprintf(addr, n, "127.0.0.1");
+	snprintf(addr, n, "%s", desk_addr(false));
 	return 1;
 }
 
@@ -439,7 +448,7 @@ static void join_end(void)
 static bool net_addr(char *addr, size_t n)
 {
 #ifdef ZYPEROS_DESK
-	if (desk_air() && desk_there()) return snprintf(addr, n, "127.0.0.1") > 0;
+	if (desk_air() && desk_there()) return snprintf(addr, n, "%s", desk_addr(own.hosts)) > 0;
 #endif
 	return webway_net_addr(addr, n);
 }
@@ -481,7 +490,7 @@ void zn_setup(void)
 	g_seats.zypernet = g_program;
 	g_seats.root = P_WEB;
 	g_ways.cable_addr = plat_cable_addr();
-	if (desk_air()) g_ways.own_addr = "127.0.0.1";
+	if (desk_air()) g_ways.own_addr = desk_addr(true);
 	zn_calls = &g_seats;
 	zn_ways_use(&g_ways);
 	mp_sys.free_port = sharefront_let_go;

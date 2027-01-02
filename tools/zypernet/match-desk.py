@@ -63,6 +63,8 @@ def port():
 
 
 class Handheld:
+    space = ()                  # before the launcher's command: a network namespace (reach-check.py)
+
     def __init__(self, tmp, device, name, number, wifi=True, seconds=60):
         self.seconds, self.device, self.name = seconds, device, name
         self.air = tmp / 'air'      # the handhelds' own networks: one file each, for both launchers
@@ -105,7 +107,7 @@ class Handheld:
         assert self.diatom, 'Build desktop Diatom first'
         self.wired(self.env)
         with self.log.open('a') as log:
-            self.launcher = subprocess.Popen([root / 'build-native/zyperos', '--device', self.device], env=self.env, stdout=log,
+            self.launcher = subprocess.Popen([*self.space, root / 'build-native/zyperos', '--device', self.device], env=self.env, stdout=log,
                                              stderr=log)
         self.wait(lambda: self.sock.exists() and (self.ctl / 'ctl.sock').exists(), 'the launcher')
         self.wait(lambda: self.state()['screen'] == 'systems', 'the home')

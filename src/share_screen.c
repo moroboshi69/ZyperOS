@@ -36,6 +36,7 @@
 #include "keyhints.h"
 #include "levels.h"
 #include "zypernet/launcher/link.h"
+#include "zypernet/launcher/ownradio.h"
 #include "linkpanel.h"
 #include "ownnet.h"
 #include "panel.h"
@@ -515,11 +516,15 @@ void share_start(app *a)
 
 /* A network this one is on, as Sync judges it (sync_tick): a Wi-Fi network
  * joined, or any other it has a way out on (a phone's tether, a wired link,
- * the Simulator's). `name` is the Wi-Fi network's, and empty on another. */
+ * the Simulator's). Not a match's own network, which is the match's alone: the
+ * shelf has one pass between a game and its match, and nothing takes games
+ * there. `name` is the Wi-Fi network's, and empty on another. */
 static bool on_network(char *name, size_t n)
 {
 	char ssid[WIFI_SSID_MAX] = "";
 
+	if (n) name[0] = '\0';
+	if (zn_own_radio()) return false;
 	if (desk_net()) {
 		snprintf(name, n, "%s", "Wi-Fi");
 		return true;
@@ -528,7 +533,6 @@ static bool on_network(char *name, size_t n)
 		snprintf(name, n, "%s", ssid);
 		return true;
 	}
-	if (n) name[0] = '\0';
 	return net_internet(NULL);
 }
 

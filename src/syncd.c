@@ -3949,7 +3949,9 @@ bool syncd_tick(const syncd_facts *f, unsigned now_ms)
 					poke();
 				}
 			} else stop_process();
-			if (g.run != SR_GAME) beacon_close();
+			/* A game leaves it, for who is near after it; not on a network
+			 * that is not Sync's (a match's own, src/sync_screen.c) */
+			if (g.run != SR_GAME || !f->network) beacon_close();
 		}
 		if (g.run != was) poke();
 	}
