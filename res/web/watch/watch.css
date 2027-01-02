@@ -2,9 +2,11 @@
 /* The frame's bar and the picture fill the window, under a sign-in sheet's
  * note (captive.js) where there is one. */
 .watch { position: fixed; inset: var(--note, 0px) 0 0; display: flex; flex-direction: column; }
-.watch .view { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 12px; }
+/* The exact pictures lie over the video, which a browser only runs while it is there */
+.watch .view { flex: 1; min-height: 0; display: grid; grid-template: 100% / 100%; place-items: center; padding: 0 12px; }
 .watch :is(video, canvas) {
 	display: block;
+	grid-area: 1 / 1;
 	width: 100%;
 	max-width: calc((100dvh - 124px - var(--note, 0px)) * var(--shape, 1.3333));
 	height: auto;
@@ -104,4 +106,4 @@
 .watch:fullscreen:not(.lit)[data-state="live"] { cursor: none; }
 
 .watch canvas { image-rendering: pixelated; }
-.watch:not(.exact) canvas, .watch.exact video { display: none; }
+.watch:not(.exact) canvas { visibility: hidden; }

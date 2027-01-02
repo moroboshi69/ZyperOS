@@ -59,11 +59,14 @@ void pixels_cancel(zs_pixels *p)
 	*p = (zs_pixels){0};
 }
 
-void pixels_start(zs_pixels *p, zs_image *image, int64_t now)
+void pixels_start(zs_pixels *p, zs_image *image, size_t most, uint32_t stamp, int64_t now)
 {
 	image->refs++;
 	p->image = image;
 	p->sent = 0;
+	p->whole = !most || most >= image->size;
+	p->size = p->whole ? image->size : most;
+	p->stamp = stamp;
 	p->pending = false;
 	p->started = now;
 }
@@ -77,8 +80,8 @@ bool pixels_ack(zs_pixels *p, const uint8_t *msg, size_t n, int64_t now)
 	/* A privacy or visibility change can retire an image mid-flight. */
 	if (id == p->waiting) {
 		p->waiting = 0;
-		const int64_t sample = now - p->started;
-		p->ack_ms = p->ack_ms ? (3 * p->ack_ms + sample + 2) / 4 : sample;
+		p->took = now - p->started;
+		p->ack_ms = p->ack_ms ? (3 * p->ack_ms + p->took + 2) / 4 : p->took;
 	}
 	return true;
 }
@@ -88,17 +91,18 @@ int pixels_send(zs_pixels *p, zs_channel *channel)
 	zs_image *image = p->image;
 	uint8_t msg[ZS_CHUNK];
 	if (!image) return 0;
-	size_t n = image->size - p->sent;
-	if (n > sizeof msg - 16) n = sizeof msg - 16;
+	size_t n = p->size - p->sent;
+	if (n > sizeof msg - ZS_HEAD) n = sizeof msg - ZS_HEAD;
 	put(msg, image->id);
-	put(msg + 4, image->size);
+	put(msg + 4, (uint32_t)p->size);
 	put(msg + 8, (uint32_t)p->sent);
-	put(msg + 12, image->shape);
-	memcpy(msg + 16, image->data + p->sent, n);
-	int rc = channel_send(channel, msg, n + 16);
+	put(msg + 12, p->whole ? image->shape : 0);
+	put(msg + 16, p->stamp);
+	memcpy(msg + ZS_HEAD, image->data + p->sent, n);
+	int rc = channel_send(channel, msg, n + ZS_HEAD);
 	if (rc != 1) return rc;
 	p->sent += n;
-	if (p->sent < image->size) return 1;
+	if (p->sent < p->size) return 1;
 	p->waiting = image->id;
 	p->image = NULL;
 	pixels_release(image);
