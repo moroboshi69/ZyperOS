@@ -2032,6 +2032,13 @@ SDL_Texture *load_image(SDL_Renderer *r, const char *path, int *w, int *h,
 	return t;
 }
 
+SDL_Texture *load_paused(SDL_Renderer *r)
+{
+	const char *pv = plat_resident_last_preview();
+
+	return pv && *pv ? load_image(r, pv, NULL, NULL, NULL) : NULL;
+}
+
 
 /* MP4: what the Music folder holds, read at boot and on every rescan.
  *
