@@ -3,6 +3,7 @@
 #include "../radio.h"
 #include "../../design.h"
 #include "../../spawn.h"
+#include "../../wipe.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -147,7 +148,7 @@ bool mp_begin_stream(mp_session *s, const mp_stream *to)
 	if (!again) return true;
 	snprintf(line, sizeof line, "DOOR %s\n", to->door);
 	const bool ok = tell(s, line, strlen(line));
-	memset(line, 0, sizeof line);
+	wipe(line, sizeof line);
 	return ok;
 }
 
@@ -480,7 +481,7 @@ static bool hear(mp_session *s)
 			}
 		} else s->input[s->used++] = buf[i];
 	}
-	if (s->phone) memset(buf, 0, sizeof buf);
+	if (s->phone) wipe(buf, sizeof buf);
 	return true;
 }
 
