@@ -2187,6 +2187,22 @@ run_app() {
 			return
 		fi
 	fi
+	# Beside MP4, where the launcher handed it over with the app as with a
+	# port (it does where ZYPEROS_MIX_APP is set): MP4 and the shared output's
+	# worker stay, the app's sound goes to that worker through zyapp's keeper
+	# (--sound), and its box has no way to the card or to the mix. Its PCMs
+	# are written first. An app with none would run with no sound and nobody
+	# told why, so it is not started, and the song goes on
+	if [ "$music" = mp4 ] && [ -n "${ZYPEROS_MIX_APP:-}" ]; then
+		if ! { sh "$ZYPEROS_DIR/eq-port.sh" --door "$APP_DOOR" > "$APP_EQ_CONF" &&
+		       sh "$ZYPEROS_DIR/eq-port.sh" --after "${APP_EQ_IN_BOX%.hook}.conf" > "$APP_EQ_HOOK"; } 2>> "$LOG"; then
+			echo "app: $id not started: cannot write its sound's settings ($APP_EQ_CONF)" >> "$LOG"
+			app_no failed "$id"
+			rm -f "$APP_RUNNING" "$APP_EQ_CONF" "$APP_EQ_HOOK"
+			return
+		fi
+		mix=1
+	fi
 	resident_stop
 	# MP4 too, as for a port: the app has the sound. And Sync, which the
 	# launcher stops as it ends and one that crashed leaves: its page is on
@@ -2194,22 +2210,7 @@ run_app() {
 	# internet permission would reach it. Both waited for, as Diatom is:
 	# no program of the system's is in the sound's mix, and none listens
 	# for the launcher alone, by the time the app starts.
-	#
-	# Unless the launcher handed MP4 over with the app, as with a port: it
-	# does where ZYPEROS_MIX_APP is set. Then MP4 and the shared output's
-	# worker stay, the app's sound goes to that worker through zyapp's keeper
-	# (--sound), and its box has no way to the card or to the mix. Its PCMs
-	# are written first: with none the app starts as on any other handheld,
-	# and MP4 ends, its handed queue too (the in-game menu asks by it)
-	if [ "$music" = mp4 ] && [ -n "${ZYPEROS_MIX_APP:-}" ]; then
-		if sh "$ZYPEROS_DIR/eq-port.sh" --door "$APP_DOOR" > "$APP_EQ_CONF" &&
-		   sh "$ZYPEROS_DIR/eq-port.sh" --after "${APP_EQ_IN_BOX%.hook}.conf" > "$APP_EQ_HOOK"; then
-			mix=1
-		else
-			echo "app: cannot write the shared output's settings; MP4 ends for $id" >> "$LOG"
-			rm -f /tmp/zyperos_mp4_queue
-		fi
-	fi
+	# Beside MP4 (above) the two stay, for the song
 	[ -n "$mix" ] || gone mp4d
 	gone syncthing
 	[ -n "$mix" ] || mix_gone

@@ -87,7 +87,8 @@ CHECKS += check-app-run
 #| (`APP_MIX`, and the image's word for it): MP4's player, the shared output's worker and its
 #| memory left as they are, the app given the door (`--sound`) in place of its own equalizer, one
 #| follower for the queue through the folder picker too, ended before the launcher is back; and with
-#| any part of it missing MP4 ends and the app has the sound card, word for word as before. Each
+#| any part of it missing MP4 ends and the app has the sound card, word for word as before. A door
+#| that cannot be written starts no app, and the song goes on. Each
 #| handheld's own `APP_MIX`. The launcher's request says that MP4 stays only where launch.sh said
 #| such an app can, and the menu over that app sounds as over a port. An app's group of
 #| processes: its `cgroup.kill` written beside the signals where the kernel has that file, at

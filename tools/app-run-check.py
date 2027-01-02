@@ -1652,17 +1652,21 @@ def songs(tmp, shell, name):
             ('an image without the word', dict(request=asks)),
             ('an image with a longer word', dict(image=image.replace('app-sound', 'app-sounds'), request=asks)),
             ('a launcher that kept no song', dict(image=image)),
-            ('a system with no shared output for every program', dict(image=image, request=asks, song=False)),
-            ('a door that cannot be written', dict(image=image, request=asks, no_door=True))):
+            ('a system with no shared output for every program', dict(image=image, request=asks, song=False))):
         lines, log, _ = run(tmp, shell, None, mode='ends', **{**mp4, **more})
         check('killall -TERM mp4d' in lines and not follower(lines) and not any('--follow' in l for l in lines) and
               'zyapp sweep before block-drop' in lines and 'zyapp sweep after block-drop' in lines and
               start + door.replace('--sound', '--eq') in lines and not any('--sound' in l for l in lines) and
               'worker there' not in lines and 'beside MP4' not in log and back(lines),
               what + ': MP4 ends, the mix is swept, the app has its own equalizer, and no door')
-        if 'no_door' in more:
-            check('queue there' not in lines and 'MP4 ends for block-drop' in log,
-                  'and then the queue that was handed over is gone, and the log says why')
+
+    lines, log, _ = run(tmp, shell, None, mode='ends', image=image, request=asks, no_door=True, **mp4)
+    check(not any(l.startswith(('zyapp', 'portkeys', 'program', 'follower')) for l in lines) and
+          "app: block-drop not started: cannot write its sound's settings" in log and
+          said_no(d) == 'failed\tblock-drop' and 'killall -TERM mp4d' not in lines and 'queue there' in lines and
+          'worker there' in lines and back(lines),
+          'a door that cannot be written: the app is not started and the log and the launcher say so, and the song '
+          'and its queue are as they were')
 
     print('each handheld\'s own APP_MIX:')
     for dev in OPEN:
