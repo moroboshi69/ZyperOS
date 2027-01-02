@@ -265,6 +265,7 @@ bool pk_apply(sqlite3 *db, pk_levels *l, const pk_step *s, char *line, size_t n)
  * themselves, and return src/boost.h's BOOST_LEVEL, BOOST_GAIN, BOOST_OPENED
  * for portkeys to do the rest: the hardware's level, the lift, the bar. */
 #define PK_VOL_BOOST    "volume_boost"
+#define PK_GAME_BOOST   "game_volume_boost"   /* Game Volume's (src/aout_route.h), which has no key */
 #define PK_BRIGHT_BOOST "brightness_boost"
 
 typedef struct {
@@ -322,7 +323,8 @@ bool pk_boost_moving(const pk_boost *b, uint32_t now);
 int pk_boost_gone(sqlite3 *db, pk_boost *b);
 
 /* The output changed (a plug in or out): the volume boost closes, kept and
- * its gain 0 in the file. True when one was open. */
+ * its gain 0 in the file, and Game Volume's with it, on the card. True when
+ * the volume's was open. */
 bool pk_boost_output_changed(sqlite3 *db, pk_boost *b);
 
 /* The cells filled of `kind` (0 closed), the volume's gain in dB, the

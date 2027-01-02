@@ -8,6 +8,7 @@
 #include "btvol.h"
 #include "db.h"
 #include "eq.h"
+#include "levels.h"
 #include "mp4c.h"
 #include "panel.h"
 #include "pcm_share.h"
@@ -32,6 +33,7 @@ static bool g_aout_ever;
 static unsigned g_aout_gen;        /* which connection it was told on */
 
 static int g_game_volume = MIX_GAME_DEFAULT;
+static int g_game_boost;           /* cells past the top */
 static unsigned g_port_levels; /* only in the follower, while portkeys owns the keys */
 
 /* Desk mode runs the same page and keys without a physical PCM. */
@@ -46,6 +48,17 @@ bool aout_game_volume_here(void)
 
 int aout_game_volume(void) { return g_game_volume; }
 
+static bool game_boost_keep(int cells)
+{
+	if (cells == g_game_boost) return true;
+	if (!db_set_int(db_dev(), "game_volume_boost", cells)) {
+		fprintf(stderr, "audio: saving Game Volume's boost failed\n");
+		return false;
+	}
+	g_game_boost = cells;
+	return true;
+}
+
 bool aout_game_volume_set(int level)
 {
 	if (level < 0 || level > MIX_LEVELS || level == g_game_volume) return false;
@@ -54,16 +67,41 @@ bool aout_game_volume_set(int level)
 		return false;
 	}
 	g_game_volume = level;
+	if (level < MIX_LEVELS) (void)game_boost_keep(0);
 	aout_apply(false);
 	return true;
+}
+
+int aout_game_boost(void) { return g_game_boost; }
+
+bool aout_game_boost_set(int cells)
+{
+	if (cells < 0 || cells > levels_cells(OSDBAR_VOLUME) || (cells && g_game_volume < MIX_LEVELS)) return false;
+	if (!game_boost_keep(cells)) return false;
+	aout_apply(false);
+	return true;
+}
+
+/* A plug in or out closes it, the first look aside: the new output starts
+ * without it, as it does without Volume's (levels_output_changed). Looked at
+ * with the route, so a game and a port that run have it too. */
+static void game_boost_follow(bool wired)
+{
+	static int was = -1;
+
+	if (was >= 0 && was != wired && g_game_boost && game_boost_keep(0))
+		fprintf(stderr, "audio: the output changed, so Game Volume's boost is closed\n");
+	was = wired;
 }
 
 aout_policy aout_load(void)
 {
 	char v[32];
 	const int level = db_get_int(db_dev(), "game_volume", MIX_GAME_DEFAULT);
+	const int cells = db_get_int(db_dev(), "game_volume_boost", 0), most = levels_cells(OSDBAR_VOLUME);
 
 	g_game_volume = level >= 0 && level <= MIX_LEVELS ? level : MIX_GAME_DEFAULT;
+	g_game_boost = g_game_volume < MIX_LEVELS || cells < 0 ? 0 : cells < most ? cells : most;
 	/* The default follows the cable; only an explicit "speaker" overrides. */
 	db_get_str(db_dev(), "audioout", v, sizeof v, "auto");
 	return !strcmp(v, "speaker") ? AOUT_SPEAKER : AOUT_AUTO;
@@ -601,12 +639,17 @@ static void aout_apply_now(bool force)
 
 	sound_clocks_follow();
 	tune_tell(&s);
+	game_boost_follow(s.wired);
 
 	if (mix_enabled()) {
 		bool headset = aout_resolve(&s) == AOUT_BT;
 		btvol_target bt = bt_volume_follow(headset ? out : "", fresh);
+		const mix_gamevol game = {
+			.level = (uint8_t)g_game_volume, .boost = (uint8_t)(g_game_boost * BOOST_DB_CELL),
+			.most = (uint8_t)(levels_cells(OSDBAR_VOLUME) * BOOST_DB_CELL),
+		};
 		if (force) mix_event();
-		if (!mix_route(out, headset ? g_bt_link : "", bt, (unsigned)g_game_volume)) return;
+		if (!mix_route(out, headset ? g_bt_link : "", bt, game)) return;
 		if (mix_restarted()) {
 			/* Another worker has the output now. The game and MP4 connect
 			 * to it when their device is stated again; the launcher's own

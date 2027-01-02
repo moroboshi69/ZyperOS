@@ -1334,10 +1334,14 @@ static void the_boost_closing(void)
 	ck(pk_boost_cells(&bo, PK_VOLUME) == 3 && file_gain(sc.share, NULL) == 3 * BOOST_DB_CELL,
 	   "boost: three cells kept, %d dB written as portkeys starts; got %d", 3 * BOOST_DB_CELL,
 	   file_gain(sc.share, NULL));
+	pk_db_set(r.db, PK_GAME_BOOST, 2);
 	ck(pk_boost_output_changed(r.db, &bo) && !bo.bar[PK_VOLUME].open && file_gain(sc.share, NULL) == 0 &&
 	   pk_db_get(r.db, PK_VOL_BOOST, -1) == 0 && r.l.vol == VOL_MAX,
 	   "boost: a plug in or out closes the volume's, 0 dB, kept closed, the level left");
+	ck(pk_db_get(r.db, PK_GAME_BOOST, -1) == 0, "boost: ...and Game Volume's on the card");
+	pk_db_set(r.db, PK_GAME_BOOST, 2);
 	ck(!pk_boost_output_changed(r.db, &bo), "boost: and with none open, it is no change");
+	ck(pk_db_get(r.db, PK_GAME_BOOST, -1) == 0, "boost: ...but Game Volume's, which can be open alone, closes");
 
 	for (i = 0; i < BOOST_TAPS; i++) hold(&r, PK_KEY_VOLUMEUP, 80, 200);
 	hold(&r, PK_KEY_VOLUMEDOWN, 80, 200);

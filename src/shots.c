@@ -1423,7 +1423,7 @@ const char *shot_quick_net;
 const char *shot_quick_headset;
 int shot_quick_down;
 static int shot_quick_level, shot_quick_boost;   /* level=volume:3: that level at its top, the cursor on it, 3 boost cells filled */
-static int shot_quick_split = -1;   /* split=10: Game Volume at 10 beside Volume, over a game with a song */
+static int shot_quick_split = -1, shot_quick_split_boost;   /* split=10: Game Volume at 10 beside Volume, over a game with a song; split=20:3: 3 boost cells filled */
 static int shot_quick_turning;   /* turning=on, turning=off: both radios on their way */
 
 static const char *shot_quick_on;   /* on=wifi: the cursor on that tile */
@@ -1441,7 +1441,7 @@ bool shot_quick_word(const char *w)
 	else if (!strncmp(w, "headset=", 8)) shot_quick_headset = w + 8;
 	else if (!strcmp(w, "turning=on")) shot_quick_turning = 1;
 	else if (!strcmp(w, "turning=off")) shot_quick_turning = -1;
-	else if (!strncmp(w, "split=", 6)) shot_quick_split = atoi(w + 6);
+	else if (!strncmp(w, "split=", 6)) return sscanf(w + 6, "%d:%d", &shot_quick_split, &shot_quick_split_boost) >= 1;
 	else if (!strncmp(w, "down=", 5)) shot_quick_down = atoi(w + 5);
 	else if (!strncmp(w, "on=", 3)) shot_quick_on = w + 3;
 	else if (!strcmp(w, "paced")) shot_quick_paced = true;
@@ -1498,11 +1498,12 @@ static void quick_shot_draw(app *a)
 		.net = pose_name(shot_quick_net), .headset = pose_name(shot_quick_headset), .under = shot_quick_game ? quick_shot_under : NULL,
 		.down = shot_quick_down, .level = shot_quick_level, .turning = shot_quick_turning,
 		.from = shot_quick_from, .to = shot_quick_to[0] ? shot_quick_to : NULL, .way = shot_quick_way,
-		.split = shot_quick_split >= 0, .game_volume = shot_quick_split, .on = shot_quick_on, .paced = shot_quick_paced,
+		.split = shot_quick_split >= 0, .on = shot_quick_on, .paced = shot_quick_paced,
 		.over_menu = shot_quick_over_menu,
 	};
 
 	quick_shot_song();
+	if (shot_quick_split >= 0) levels_shot(LEVELS_GAME, shot_quick_split, shot_quick_split_boost);
 	if (shot_quick_level) levels_shot(shot_quick_level, shot_osd_max(shot_quick_level), shot_quick_boost);
 	quick_shot(a, shot_quick, said || shot_quick_game || shot_quick_over_menu || shot_quick_no_wifi || shot_quick_down || shot_quick_level || shot_quick_turning || shot_quick_to[0] || shot_quick_on ? &made : NULL);
 }

@@ -1449,4 +1449,26 @@ static const char *const PIXEL_COLOR_GAME_SPEAKER_4[] = {
 	"................",
 };
 
+/* color/game-speaker-boost: 16 x 16 cells */
+#define PIXEL_COLOR_GAME_SPEAKER_BOOST_W 16
+#define PIXEL_COLOR_GAME_SPEAKER_BOOST_H 16
+static const char *const PIXEL_COLOR_GAME_SPEAKER_BOOST[] = {
+	"................",
+	"..........k.....",
+	".........kWk....",
+	"........k1Wk..H.",
+	"....kkkk11Wk...H",
+	"...k000111WkH..H",
+	"...kddd111Wk.H.H",
+	"...kddd111Wk.H.H",
+	".kkkkkkkk1Wk.H.H",
+	"kWWWWWWWWkWk.H.H",
+	"kW2WWWWoWkWkH..H",
+	"k222WWoWWkWk...H",
+	"kW2WWWWWWkWk..H.",
+	"kWWkkkkWWkWk....",
+	".kk....kk.k.....",
+	"................",
+};
+
 #endif /* ZYPEROS_QUICKART_ROWS_H */
