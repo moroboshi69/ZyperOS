@@ -286,6 +286,18 @@ static bool secure_url(mp_session *s, const char *said)
 	return true;
 }
 
+/* What is before the next tab of a line, into `out`, and what follows it: NULL
+ * for a line with no tab, or for more than fits */
+static const char *word(const char *from, char *out, size_t n)
+{
+	const size_t len = strcspn(from, "\t");
+
+	if (!from[len] || len >= n) return NULL;
+	memcpy(out, from, len);
+	out[len] = 0;
+	return from + len + 1;
+}
+
 /* Treat the helper as a finite state machine. No line from a peer can
  * select a file path, start a command or stand in for a player's consent. */
 static void line(mp_session *s, const char *msg)
@@ -367,14 +379,9 @@ static void line(mp_session *s, const char *msg)
 			if (id[3] != ' ' || strspn(id + 4, "0123456789") != 4 || id[8] != ' ') { fail(s, MP_FAILED); return; }
 			/* Only the text after the tab is a title. The rest of the
 			 * room identity is independent of its display label. */
-			const char *label = strchr(id + 9, '\t');
 			char tag[8];
-			if (!label || (size_t)(label - (id + 9)) >= sizeof tag) { fail(s, MP_FAILED); return; }
-			size_t n = (size_t)(label - (id + 9));
-			memcpy(tag, id + 9, n);
-			tag[n] = 0;
-			const mp_profile *p = mp_system(tag);
-			label++;
+			const char *label = word(id + 9, tag, sizeof tag);
+			const mp_profile *p = label ? mp_system(tag) : NULL;
 			if (!p || s->count >= 4 || !*label || strlen(label) >= sizeof s->rooms[0].title ||
 			    strpbrk(label, "\t\r/\\")) { fail(s, MP_FAILED); return; }
 			for (unsigned i = 0; i < s->count; i++)
@@ -399,8 +406,15 @@ static void line(mp_session *s, const char *msg)
 		s->stage = MP_PAIR;
 	} else if (!s->phone && (s->stage == MP_LOBBY || s->stage == MP_START) && !strcmp(msg, "SKIP")) {
 		s->skip = true;
-	} else if (!s->host && s->stage == MP_CHECK && !strncmp(msg, "TITLE ", 6) && msg[6]) {
-		snprintf(s->title, sizeof s->title, "%.*s", (int)sizeof s->title - 1, msg + 6);
+	} else if (!s->host && s->stage == MP_CHECK && !strncmp(msg, "TITLE ", 6)) {
+		/* The host's game: its system comes with its name, so a page has the
+		 * icon from here on and never this handheld's own game's */
+		char tag[8];
+		const char *name = word(msg + 6, tag, sizeof tag);
+		const mp_profile *p = name ? mp_system(tag) : NULL;
+		if (!p || !*name || strlen(name) >= sizeof s->title) { fail(s, MP_FAILED); return; }
+		s->profile = p;
+		strcpy(s->title, name);
 	} else if (s->stage == MP_CHECK && !strncmp(msg, s->host ? "SEND " : "TAKE ", 5)) {
 		char *end;
 		unsigned long bytes = strtoul(msg + 5, &end, 10);
@@ -411,13 +425,12 @@ static void line(mp_session *s, const char *msg)
 	           (!strncmp(msg, "READY ", 6) || !strncmp(msg, "LOBBY ", 6))) {
 		const mp_profile *p = mp_system(msg + 6);
 		bool lobby = *msg == 'L';
-		if (!p || ((s->host || s->stage == MP_START) && s->profile != p) ||
+		if (!p || s->profile != p ||
 		    (lobby && (s->stage == MP_START || p->transport != MP_RADIO)) ||
 		    (!lobby && ((p->transport == MP_RADIO) != (s->stage == MP_START)))) {
 			fail(s, MP_INCOMPATIBLE);
 			return;
 		}
-		s->profile = p;
 		s->stage = lobby ? MP_LOBBY : MP_READY;
 		/* No other browser comes in from here on */
 		memset(s->pin, 0, sizeof s->pin);

@@ -4,8 +4,8 @@
  * (--browser) that plays the game shared at --share (stream.h) or a DS of its
  * own (ds.h). The launcher supplies only local paths and keeps stdin open.
  * Its first line is SESSION and the ID of --session, which the share of a
- * running game has too. Then WAIT, PAIR digits, TITLE name, SEND/TAKE bytes, READY system. What a browser
- * session says first is in web.h. PAIR and SEND/TAKE require explicit
+ * running game has too. Then WAIT, PAIR digits, TITLE system and name, SEND/TAKE bytes, READY system. What a
+ * browser session says first is in web.h. PAIR and SEND/TAKE require explicit
  * approval. LOBBY is the verified start barrier. The private directory and the
  * Diatom process belong to the launcher. No persistent keys or saves. */
 #include "profiles.h"
@@ -499,7 +499,7 @@ static unsigned identify(void)
 			i += width;
 		}
 		memcpy(wanted.title, intro + 5, TITLE);
-		printf("TITLE %s\n", wanted.title);
+		printf("TITLE %s\t%s\n", zn_profiles[intro[4]].tag, wanted.title);
 	}
 	return intro[4];
 }

@@ -96,15 +96,15 @@ def pair(system='NES', guest='same', direct=False, different_core=False, short=F
                 p.wait(timeout=5)
                 p.stdout.close()
 
-def paired(a, b):
+def paired(a, b, system='NES'):
     answer(a)
     answer(b)
-    assert line(b, 'TITLE ') == 'TITLE São 星 星_TITLE forged'
+    assert line(b, 'TITLE ') == f'TITLE {system}\tSão 星 星_TITLE forged'
 
 def success(system, guest):
     with pair(system, guest, direct=guest == 'none') as (a, b, host, join):
         _, game, raw = SYSTEMS[system]
-        paired(a, b)
+        paired(a, b, system)
         if guest != 'same':
             assert line(a, 'SEND ') == f'SEND {len(raw)}'
             assert not (join / game).exists()
@@ -229,7 +229,7 @@ def library_lookup(system, kind):
             originals[path] = path.read_bytes()
 
     with pair(system, guest='none', library=prepare) as (a, b, host, join):
-        paired(a, b)
+        paired(a, b, system)
         if kind in ('public', 'absent'):
             line(a, 'SEND ')
             answer(a, False)
@@ -331,7 +331,7 @@ def main():
         for local in ('same', 'different', 'none'):
             success(system, local)
         with pair(system, short=True) as (a, b, host, join):
-            paired(a, b)
+            paired(a, b, system)
             line(a, 'ERROR rom')
             line(b, 'ERROR connection')
             assert not list(host.iterdir()) and not list(join.iterdir())

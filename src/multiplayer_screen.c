@@ -347,7 +347,6 @@ static void status(app *a, SDL_Texture *bg, const mp_session *s, const mp_way *w
 		sub = T(s->stage == MP_SEND ? S_MULTIPLAYER_SEND : S_MULTIPLAYER_TAKE);
 		sys_menu_bytes(s->bytes, size, sizeof size);
 		game = s->title;
-		if (!s->host) tag = NULL; /* the guest may have selected another game */
 		art = "share-games";
 		look |= MP_PAGE_LIVE;
 		one = size;
@@ -378,7 +377,6 @@ static void status(app *a, SDL_Texture *bg, const mp_session *s, const mp_way *w
 		look |= MP_PAGE_WAIT | MP_PAGE_LIVE;
 		art = s->stage == MP_READY ? (s->profile->transport == MP_RADIO ? "wifi-3" : "check") : "transfer";
 		game = s->title;
-		if (!s->host && s->stage != MP_READY) tag = NULL;
 		if (s->phone && s->stage == MP_CHECK) one = T(S_MULTIPLAYER_TEMPORARY);
 		if (s->stage == MP_READY) one = T(s->profile->transport == MP_RADIO ? S_MULTIPLAYER_RADIO : S_MULTIPLAYER_TEMPORARY);
 		break;

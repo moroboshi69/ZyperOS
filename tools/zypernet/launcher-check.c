@@ -222,7 +222,8 @@ static void session(unsigned i, enum pick pick, enum abort_at cancel)
 		}
 		CHECK(mp_accept(&host) && !mp_accept(&host));
 		expect(&guest, MP_TAKE);
-		CHECK(!strcmp(guest.title, titles[reverse]));
+		/* The host's game, and its system, before the first byte of it */
+		CHECK(!strcmp(guest.title, titles[reverse]) && guest.profile == mp_system(tag));
 		CHECK(guest.bytes == host.bytes && !mp_command(&guest, root, &run));
 		if (cancel == TAKE) {
 			stop(&host);
