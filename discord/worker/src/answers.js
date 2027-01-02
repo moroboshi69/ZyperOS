@@ -25,7 +25,7 @@ export const ANSWERS = {
       "1. **Download ZyperOS Installer** for macOS, Windows or Linux from https://github.com/tarikbc/ZyperOS/releases/latest\n" +
       "2. **Write the card.** Put the microSD card in the computer. The installer asks one thing at a time: choose **Install ZyperOS**, then your handheld, the card, then the board (R36S family) or the screen panel (BatleXP G350, Anbernic RG35XX SP). It deletes everything on the card, so use a spare one or copy your games and saves first.\n" +
       "3. **Play.** Put the card in the handheld and turn it on. With two card slots, it goes in **TF1-OS** or **TF1/INT**. The first start sets the card up in about a minute, then shows you each button. Add your games after that.\n\n" +
-      "The TrimUI handhelds need the installer: it adds the closed files their graphics need. On the R36S, the board's name is printed under its back cover, and clone boards have a list of their own, **Clone boards**. If the screen stays black, pick another board or panel and install again.\n\n" +
+      "The TrimUI handhelds need the installer: it adds the closed files their graphics need. On the R36S, the board's name is printed under its back cover, and clone boards have a list of their own, **Clone boards**. If the screen stays black or white, pick another board or panel and install again.\n\n" +
       "Each handheld has its own page, with its steps: https://zyperos.com/handhelds/",
   },
   bios: {
@@ -47,7 +47,7 @@ export const ANSWERS = {
     url: R + "the-handhelds",
     text:
       "**Built in:** the TrimUI Brick, Brick Pro, Smart Pro and Smart Pro S, the Anbernic RG35XX SP, the R36S Plus, the R36XX and the R36 Ultra. Join a network in **MENU > Connections > Wi-Fi**. A few other R36S boards, such as the V22, have a Wi-Fi chip too.\n\n" +
-      "**With a USB Wi-Fi adapter:** the GKD Pixel 2, the BatleXP G350, the Powkiddy RGB20S, the R36H and most R36S boards. It gives them box art, RetroAchievements, System Update and Wi-Fi File Transfer. Most Realtek, MediaTek, Ralink and Atheros adapters work, like the **TP-Link TL-WN725N**; the guide lists the chips.\n" +
+      "**With a USB Wi-Fi adapter:** the GKD Pixel 2, the BatleXP G350, the Powkiddy RGB20S, the R36H, the R36Max and most R36S boards. It gives them box art, RetroAchievements, System Update and Wi-Fi File Transfer. Most Realtek, MediaTek, Ralink and Atheros adapters work, like the **TP-Link TL-WN725N**; the guide lists the chips.\n" +
       "• **Pixel 2:** the adapter goes in its USB-C port, on a USB-C adapter. When the shelf asks **What did you plug in?**, choose **USB Accessory**, or set **MENU > Connections > USB Accessories** to **Automatic**.\n" +
       "• **R36S:** the adapter goes in its OTG port, on a USB-C to USB-A adapter.\n\n" +
       "No adapter? **USB File Transfer** moves games over the USB cable instead, and no network around? Wi-Fi File Transfer makes the handheld its own hotspot, if its Wi-Fi can make one.",

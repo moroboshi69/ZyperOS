@@ -1082,6 +1082,7 @@ check-core-stamp:
 # scratch vendor/ of made-up cores.
 check-vendor-cores:
 	@sh tools/vendor-cores-check.sh
+	@sh tools/scummvm-data-check.sh
 
 # The PSP core's copy of Diatom's Vulkan calls, in its patch, is Diatom's
 # (tools/vk-calls-check.sh)
@@ -3333,7 +3334,7 @@ QUICKART_C := $(addprefix color/,hotspot wifi-0 wifi-1 wifi-2 wifi-3 bluetooth n
               switch-on switch-on-cursor switch-off switch-off-dark \
               sun-0 sun-1 sun-2 sun-3 sun-4 sun-5 sun-boost \
               speaker-0 speaker-1 speaker-2 speaker-3 speaker-4 speaker-5 speaker-6 speaker-7 speaker-off speaker-boost \
-              game-speaker-0 game-speaker-1 game-speaker-2 game-speaker-3 game-speaker-4)
+              game-speaker-0 game-speaker-1 game-speaker-2 game-speaker-3 game-speaker-4 game-speaker-boost)
 QUICKART_MAKE = python3 design/tools/pixelart.py c --guard ZYPEROS_QUICKART_ROWS_H $(QUICKART_C)
 
 # The local, interactive edition of the design docs. See design/reference/README.md.
@@ -5158,10 +5159,14 @@ build-native/zystream-channel-check: tools/zystream-channel-check.c src/zystream
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
 		-o $@ $(filter %.c,$^) $(ZS_DATA) -lpthread
-check-watch: build-native/watch-rgb
+check-watch: build-native/watch-rgb build-native/zystream-link
 build-native/watch-rgb: tools/watch-rgb.c tools/zycap-write.h src/capshare.h
 	@mkdir -p build-native
-	$(CC) -std=gnu11 -Wall -Wextra -O2 -o $@ $<
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O2 -o $@ $<
+# A slow link between the browser and the sender (tools/zystream-link.c)
+build-native/zystream-link: tools/zystream-link.c
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O2 -o $@ $<
 endif
 
 check-zystream: build-native/zystream-check build-native/zystream build-native/zystream-pump-check build-native/zystream-hard build-native/zystream-hostile

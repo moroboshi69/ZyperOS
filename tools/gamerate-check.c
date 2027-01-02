@@ -51,6 +51,10 @@ int main(void)
 	   gamerate_start("PSP", "GOD OF WAR.iso", device_profile_r36s.rate30) == 30 &&
 	   gamerate_start("PSP", "GOD OF WAR.iso", device_profile_brick.rate30) == 60,
 	   "God of War starts at 30 on the RK3326");
+	/* One with the R36S's image has its chip too, whatever its case */
+#define CARRIED(id) ck(gamerate_start("PSP", "GOD OF WAR.iso", device_profile_##id.rate30) == 30, "and on the " #id ", on the R36S's card");
+	ZY_CARRIED_BY_r36s(CARRIED)
+#undef CARRIED
 	db_shutdown();
 	{
 		const char *suffix[] = { "", "-wal", "-shm" };

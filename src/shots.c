@@ -217,6 +217,7 @@ static void popup_art(const char *popup, int *art, int *tone)
 		{ "corestate", TOASTART_CASSETTE, TOAST_PLAIN },
 		{ "bios", TOASTART_CASSETTE, TOAST_PLAIN },
 		{ "battsave", TOASTART_BATTERY_LOW, TOAST_WARNING },
+		{ "battblind", TOASTART_BATTERY_LOW, TOAST_WARNING },
 		{ "multiplayer_radio", TOASTART_WIFI_3, TOAST_PLAIN },
 		{ "player2_joined", TOASTART_PAD, TOAST_DONE },
 		{ "player2", TOASTART_PAD, TOAST_PLAIN },
@@ -250,6 +251,8 @@ int shot_heatpop = -1;
 const char *shot_lastboot;
 /* --ranews N: Zyper's bubble saying N achievements earned offline went */
 int shot_ranews;
+/* --battblind: his bubble saying that the battery can't be read */
+bool shot_battblind;
 /* --cheevos-waiting N: the list's heading with N of its unlocks waiting */
 int shot_cheevos_waiting;
 /* --upnews available|ready|drive|room: his bubble with System Update's news
@@ -1420,7 +1423,7 @@ const char *shot_quick_net;
 const char *shot_quick_headset;
 int shot_quick_down;
 static int shot_quick_level, shot_quick_boost;   /* level=volume:3: that level at its top, the cursor on it, 3 boost cells filled */
-static int shot_quick_split = -1;   /* split=10: Game Volume at 10 beside Volume, over a game with a song */
+static int shot_quick_split = -1, shot_quick_split_boost;   /* split=10: Game Volume at 10 beside Volume, over a game with a song; split=20:3: 3 boost cells filled */
 static int shot_quick_turning;   /* turning=on, turning=off: both radios on their way */
 
 static const char *shot_quick_on;   /* on=wifi: the cursor on that tile */
@@ -1438,7 +1441,7 @@ bool shot_quick_word(const char *w)
 	else if (!strncmp(w, "headset=", 8)) shot_quick_headset = w + 8;
 	else if (!strcmp(w, "turning=on")) shot_quick_turning = 1;
 	else if (!strcmp(w, "turning=off")) shot_quick_turning = -1;
-	else if (!strncmp(w, "split=", 6)) shot_quick_split = atoi(w + 6);
+	else if (!strncmp(w, "split=", 6)) return sscanf(w + 6, "%d:%d", &shot_quick_split, &shot_quick_split_boost) >= 1;
 	else if (!strncmp(w, "down=", 5)) shot_quick_down = atoi(w + 5);
 	else if (!strncmp(w, "on=", 3)) shot_quick_on = w + 3;
 	else if (!strcmp(w, "paced")) shot_quick_paced = true;
@@ -1495,11 +1498,12 @@ static void quick_shot_draw(app *a)
 		.net = pose_name(shot_quick_net), .headset = pose_name(shot_quick_headset), .under = shot_quick_game ? quick_shot_under : NULL,
 		.down = shot_quick_down, .level = shot_quick_level, .turning = shot_quick_turning,
 		.from = shot_quick_from, .to = shot_quick_to[0] ? shot_quick_to : NULL, .way = shot_quick_way,
-		.split = shot_quick_split >= 0, .game_volume = shot_quick_split, .on = shot_quick_on, .paced = shot_quick_paced,
+		.split = shot_quick_split >= 0, .on = shot_quick_on, .paced = shot_quick_paced,
 		.over_menu = shot_quick_over_menu,
 	};
 
 	quick_shot_song();
+	if (shot_quick_split >= 0) levels_shot(LEVELS_GAME, shot_quick_split, shot_quick_split_boost);
 	if (shot_quick_level) levels_shot(shot_quick_level, shot_osd_max(shot_quick_level), shot_quick_boost);
 	quick_shot(a, shot_quick, said || shot_quick_game || shot_quick_over_menu || shot_quick_no_wifi || shot_quick_down || shot_quick_level || shot_quick_turning || shot_quick_to[0] || shot_quick_on ? &made : NULL);
 }
@@ -3410,6 +3414,10 @@ static void shot_compose_once(app *a)
 			else snprintf(head, sizeof head, "%s", T(S_POPUP_BIOS_HEAD));
 			shot_notice_head = head;
 			snprintf(pbody, sizeof pbody, "%s", T(S_POPUP_BIOS_BODY));
+		} else if (!strcmp(shot_popup, "battblind")) {
+			/* The battery's level can't be read, over a game (batt_blind_notice) */
+			shot_notice_head = T(S_BATTBLIND_HEAD);
+			snprintf(pbody, sizeof pbody, "%s", T(S_BATTBLIND_LINE));
 		} else if (!strcmp(shot_popup, "battsave")) {
 			/* "Battery almost empty" over a port (DESIGN.md 11.78): what
 			 * the launcher renders for portkeys as it hands over
@@ -3554,6 +3562,16 @@ static void shot_compose_once(app *a)
 		}
 	}
 	if (shot_notice) {
+		/* --popup with --backdrop: over that game's picture, and not the
+		 * screen the shot is on */
+		if (shot_popup && shot_backdrop) {
+			SDL_Texture *bg = IMG_LoadTexture(a->r, shot_backdrop);
+
+			SDL_SetRenderDrawColor(a->r, 0, 0, 0, 255);
+			SDL_RenderClear(a->r);
+			if (bg) SDL_RenderCopy(a->r, bg, NULL, NULL);
+			if (bg) SDL_DestroyTexture(bg);
+		}
 		char dt[512];
 		nq_item it = { .kind = shot_notice_kind, .value = shot_notice_value, .target = shot_notice_target };
 		notice n;
@@ -3621,6 +3639,10 @@ static void shot_compose_once(app *a)
 		if (shot_ranews > 0) {
 			snprintf(g_heatpop.line1, sizeof g_heatpop.line1, TN(S_CHEEVOS_SENT, shot_ranews), shot_ranews);
 			snprintf(g_heatpop.line2, sizeof g_heatpop.line2, "%s", T(S_CHEEVOS_SENT_WHERE));
+		}
+		if (shot_battblind) {
+			snprintf(g_heatpop.line1, sizeof g_heatpop.line1, "%s", T(S_BATTBLIND_ZYPER));
+			snprintf(g_heatpop.line2, sizeof g_heatpop.line2, "%s", T(S_BATTBLIND_LINE));
 		}
 		if (shot_lastboot) {
 			char text[512], *c;

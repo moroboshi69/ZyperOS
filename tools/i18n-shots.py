@@ -1024,12 +1024,14 @@ EXTRA.setdefault("status-hotspot", ("demo", "PS1", ["--status", "10:08 24h wifi=
 EXTRA.setdefault("quick-game", ("demo", "PS1", ["--quick", "0", "game"]))
 # A song over a game: Volume's row in two halves, Game Volume at Off, in the
 # middle and at the top, the cursor on each half; Volume at its boost in the
-# half
+# half, and Game Volume at its own, alone and beside Volume's
 for _v, _words in (("off", ["split=0"]), ("off-on", ["split=0", "on=game-volume"]),
                    ("some", ["split=7", "on=volume"]), ("some-on", ["split=7", "on=game-volume"]),
                    ("top", ["split=20", "on=game-volume"]),
                    ("boost", ["split=10", "level=volume:3", "on=game-volume"]),
-                   ("boost-on", ["split=10", "level=volume:3"])):
+                   ("boost-on", ["split=10", "level=volume:3"]),
+                   ("game-boost", ["split=20:3", "on=game-volume"]),
+                   ("boosts", ["split=20:2", "level=volume:3"])):
     EXTRA.setdefault("quick-split-" + _v, ("demo", "SFC", ["--quick", "0", "game", *_words, "--nowplaying", "0", "0", "83"]))
 # The save slots: the slot in view saved in each other month (August is the
 # slots shot's), in 12 hours in January (AM) and February (PM); an empty
@@ -1243,6 +1245,8 @@ for _k in ("available", "ready", "drive", "room"):
 # The last start's restart (DESIGN.md 11.70): Zyper's bubble with the
 # longest code of a start that did not finish and of a freeze while playing,
 # and About ZyperOS's Last Restart row, from the card's copy said yesterday
+# ...and that the battery's level can't be read (src/battempty.h), once a start
+EXTRA.setdefault("battblind", ("demo", "PS1", ["--battblind"]))
 EXTRA.setdefault("lastboot-start", ("demo", "PS1", ["--lastboot", "stage=L1;reason=W;kernel_time=118.4"]))
 EXTRA.setdefault("lastboot-froze", ("demo", "PS1", ["--lastboot", "stage=H;reason=P;kernel_time=18342.5"]))
 EXTRA.setdefault("lastboot-reset", ("demo", "PS1", ["--lastboot", "stage=L1;reason=E;kernel_time=118.4"]))
@@ -2485,6 +2489,8 @@ EXTRA.setdefault("menu-saver-off", ("demo", "PS1", ["--menu-tab", "1", "--menu",
 # the time's three short forms is drawn), Auto Off off, and the systems in
 # release order
 SHOT_STATUS = {}
+# No level to read: no battery mark in the corner
+SHOT_STATUS["battblind"] = SHOT_STATUS["popup-battblind"] = "10:08 24h wifi=3 batt=-1"
 EXTRA.setdefault("menu-hours-12h", ("demo", "PS1", ["--menu", "Language"]))
 # On a day of two digits, as the Date & Time row's widest: with no date= it
 # was the day the check ran, so the row fitted on the 19th and was tight on
@@ -2811,7 +2817,7 @@ SHOT_SETTINGS["hud-pick-corner-bottom-right"] = {"hud": "1"}
 # friend's browser joining and leaving, "A friend can play" as
 # a game for two starts; and the line before Auto Off
 for _kind in ("alone", "saved", "loaded", "save_failed", "srm_failed", "load_failed", "slot_empty", "no_states", "dslang",
-              "corestate", "savechanged", "bios", "bios_from", "battsave", "stick_on", "stick_off", "player2_joined", "player2_left",
+              "corestate", "savechanged", "bios", "bios_from", "battsave", "battblind", "stick_on", "stick_off", "player2_joined", "player2_left",
               "player2_stopped", "player2_same", "player2_off", "player2_same_off",
               "player2_waiting", "player2_cable", "player2_hint", "multiplayer_radio", "shot", "shader", "display", "cheats", "cheats_one",
               "link_linked", "link_lost", "link_left"):

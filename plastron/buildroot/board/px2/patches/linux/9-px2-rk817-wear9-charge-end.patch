@@ -1,0 +1,60 @@
+From: plastron
+Subject: [PATCH] power: supply: rk817: the end of a charge in the log
+
+When the chip ends a charge, the driver sets the level to 100%, as mainline
+and Rockchip's driver do, and nothing said so. The chip ends it where the
+battery takes less than the end current at the charge voltage. A battery
+behind a high resistance (a worn cell, a plug that hardly touches) gets there
+early, and a low level then becomes 100% in one update.
+
+Now the log has it, once for each time the charger goes in: the level the
+counter had, the battery's voltage and current, and the charge voltage and end
+current the chip holds. With the start's sample that also gives the battery's
+resistance. A full charge from another charger has the same words
+(9-px2-rk817-wear5-external-charger.patch).
+
+It changes no level and no register.
+---
+--- a/drivers/power/supply/rk817_charger.c
++++ b/drivers/power/supply/rk817_charger.c
+@@ -368,6 +368,32 @@
+ 	return 0;
+ }
+ 
++/*
++ * The chip ended the charge, and the level becomes 100%, whatever the counter
++ * has: what it was, and what the chip ended on. A charge ends where the
++ * battery takes less than the end current at the charge voltage. A battery
++ * behind a high resistance gets there early, with a low level beside it.
++ */
++static void rk817_log_charge_end(struct rk817_charger *charger)
++{
++	static const int term_ma[] = { 150, 200, 300, 400 };
++	unsigned int reg;
++	int ret;
++
++	ret = regmap_read(charger->rk808->regmap, RK817_PMIC_CHRG_TERM, &reg);
++	if (ret) {
++		dev_err(charger->dev, "battery full, the charge ended: its end current can't be read: %d\n",
++			ret);
++		return;
++	}
++
++	dev_info(charger->dev,
++		 "battery full, the charge ended: %d%% from the counter, set to 100%%; read %d mV at %d mA; charge voltage %d mV, end current %d mA; full charge %d mAh\n",
++		 (charger->soc + 500) / 1000, charger->volt_avg_uv / 1000,
++		 charger->cur_avg_ua / 1000, charger->max_chg_volt_uv / 1000,
++		 term_ma[reg & RK817_CHRG_TERM_ANA_SEL], charger->fcc_mah);
++}
++
+ static int rk817_bat_calib_cap(struct rk817_charger *charger)
+ {
+ 	struct rk808 *rk808 = charger->rk808;
+@@ -415,6 +441,7 @@
+ 		 * current).
+ 		 */
+ 
++		rk817_log_charge_end(charger);
+ 		charger->soc = 100000;
+ 		charge_now_adc = CHARGE_TO_ADC(charger->fcc_mah,
+ 					       charger->res_div);

@@ -33,7 +33,7 @@ static const quickart ARTS[] = {
 	ART("speaker-off", SPEAKER_OFF), ART("speaker-boost", SPEAKER_BOOST),
 	ART("game-speaker-0", GAME_SPEAKER_0), ART("game-speaker-1", GAME_SPEAKER_1),
 	ART("game-speaker-2", GAME_SPEAKER_2), ART("game-speaker-3", GAME_SPEAKER_3),
-	ART("game-speaker-4", GAME_SPEAKER_4),
+	ART("game-speaker-4", GAME_SPEAKER_4), ART("game-speaker-boost", GAME_SPEAKER_BOOST),
 };
 #define ART_N ((int)(sizeof ARTS / sizeof ARTS[0]))
 

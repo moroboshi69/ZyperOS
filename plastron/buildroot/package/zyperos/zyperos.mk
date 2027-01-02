@@ -105,6 +105,15 @@ ZYPEROS_HELPER_ENV_tests = TESTS_ELF=$(@D)/$(ZYPEROS_BUILD_DIR)/zyperos-tests
 # one: the version goes in as ZyperOS/VERSION, which the payload writes only
 # when it is given one (it was never passed before 2026-10-06).
 ZYPEROS_CARD = $(TARGET_DIR)/usr/share/zyperos/card
+# The cores stay the files they came as. Each is stripped where it is built,
+# and its script pins its sum, which Diatom knows it by: a clip is made only in
+# the very file that was measured (diatom/src/clipcores.h). Buildroot's strip
+# took 45 bytes out of 28 of those 31 (.comment), and a card made from the image
+# had clips on three. ZyperNet compares the sums too, of two handhelds' files
+# (src/zypernet/broker.c). Added to the .config's own list, whose quotes qstrip
+# takes out where it is read. Buildroot's fix-rpath has no such setting
+# (scripts/buildroot-keep.sh).
+BR2_STRIP_EXCLUDE_DIRS += usr/share/zyperos/card/ZyperOS/cores
 # The device's payload (mk/payload.sh), with its helpers' programs, and the
 # image's /etc/zyperos/system; System Update's part where the device has it
 define ZYPEROS_INSTALL_TARGET_CMDS

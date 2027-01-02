@@ -73,7 +73,7 @@ settles something the lab did not ask about, it says so and gives the reason.
 | GKD Pixel 2 panel | 640 x 480 shown, 0.625 px per unit; the panel is 480x640 portrait mounted turned, and the picture is turned onto it (`plat_save_screen`, plastron's SDL patch) |
 | TrimUI Brick | 1024 x 768, 1 px per unit |
 | TrimUI Smart Pro, Smart Pro S | the 1624 x 912 canvas on the 1280 x 720 panel (turned), 0.789 px per unit, its 61.8 mm of glass (its shape alone made 1368 x 768 at 0.9375, every letter 1.18 times the R36S's); no bars |
-| R36S Plus | the 1056 x 1056 canvas on its 720 x 720 panel, 0.682 px per unit, its 71.8 mm of glass; the R36S's image carries it (`config/handhelds`) |
+| R36S Plus, R36 Ultra, R36Max | the 1056 x 1056 canvas on its 720 x 720 panel, 0.682 px per unit, its 71.8 mm of glass; the R36S's image carries it (`config/handhelds`) |
 | TrimUI Brick Pro | the 1184 x 888 canvas on its 1024 x 768 panel, 0.865 px per unit, its 60.2 mm of glass; the Brick's image carries it |
 | Grid | 8 units, which is exactly 5 panel pixels; 4 units for fine steps |
 | Screen inset | 24 units from every edge for text and marks |
@@ -2560,6 +2560,18 @@ beside the level (`volume_boost`, `brightness_boost`), so it is there at the
 next start. A plug going in or out closes the volume boost: the new output
 starts at the top without it.
 
+**Game Volume's boost** (src/levels.c's LEVELS_GAME, src/aout_route.c). Game
+Volume, in Quick Settings over a game with a song (11.99), has the volume's
+boost past its own top: as many cells of 3 dB, opened by the same hold and
+presses on its tile, with the motor's tap and no pop. Volume's boost lifts
+the game and the song alike; this one lifts the game alone, over the other.
+The two together give the game no more than the handheld's whole boost
+(+18 dB, +12 dB on the R36S), so with Volume's full it adds nothing. With no
+song it does nothing: the game is then whole. It is kept on the card beside
+its level (`game_volume_boost`), a level under the top closes it, and a plug
+going in or out closes it too. It has no key and no pill; empty, it closes
+when a pill's time is over.
+
 **Felt at the top, heard at each step** (src/boost.h's boost_tap and
 boost_pops, one rule for the launcher, Diatom and portkeys; `check-boost`,
 `check-levels`, `check-pkkeys`, `check-eqplugin`, Diatom's
@@ -2617,7 +2629,8 @@ and the motor tapped only as the boost opened.)*
   cell as it does over a Diatom game (`check-pico8-mp4`). Where the game and
   MP4 share one output (src/mixbus.c), neither boosts itself: each says its
   gain, and the output runs the gain, the compressor and the limiter on each
-  by itself, as if it played alone. The game's level comes after that: under a
+  by itself, as if it played alone, the game's with Game Volume's boost on
+  top under a song. The game's level comes after that: under a
   song, Game Volume at N is N/20 of the game as it is alone at the same boost,
   in a loud part of the song and in a quiet one. Then the two are added, and a
   limiter with no boost holds the sum under the same ceiling. Two loud ones
@@ -5480,6 +5493,21 @@ it would have. The power-off is decided by a second, fresh reading at the
 end of the hold; a battery that reads over the line then goes on to the
 home, where the empty battery's own watch goes on. src/lowbatt.h has the
 rules; a host shot: `--lowbatt MS [charging|off]`.
+
+A level whose gauge reads a voltage no handheld runs on (under 2.7 V,
+`BATT_EMPTY_MV_FLOOR`) is no reading, not an empty battery: neither this
+screen nor a power-off comes of it, and the status corner has no battery mark,
+as with no gauge. src/battempty.h has the rule.
+
+The battery can then run out with no warning, so it is said once a start, off
+the charger (a start on the charger: when the cable comes out), from the
+second reading in a row with no level: on the home and the shelves Zyper's
+bubble as "Getting hot" has it (11.23), "I can't read the battery." over
+"Save your game often."; over a running game a notice held **hold-heat**,
+"Battery level unknown" over the same line, with the empty battery's drawing
+in **warning**. Said in one of the two places, whichever comes first. Host
+shots: `--battblind`, and `--popup battblind` with `--backdrop` for a game's
+picture under it.
 
 The level a start reads is the battery gauge's. On the GKD Pixel 2 it is its
 kernel's (plastron's rk817 patches): after 30 minutes or more off, the
@@ -13920,7 +13948,8 @@ a watchdog or a panic, and plastron's crashlog writes a report at the start
 after: zyperos-crash.txt on PX2BOOT, crash-*.txt in the logs File Transfer's
 Download logs packs, and a summary of it in `/run/zyperos-lastboot.txt` and
 PX2BOOT's zyperos-lastboot.txt (key=value: reason, stage, kernel_time, time,
-version, device, last, report, and wifi, below), on
+version, the one that ran, where what was kept says it, device, last, report,
+and wifi, below), on
 the Pixel 2, whose kernel keeps its log across a reset (pstore); the Brick
 and the Smart Pro keep none yet, so there it never shows. The launcher says
 it once (src/lastboot.h):
@@ -13970,6 +13999,12 @@ it once (src/lastboot.h):
   the chip's own reset (`zyreset=chip` on the kernel's line, from the Pixel
   2's RK817), else X, and no time ("L1X"). Its cost: one small
   write at every start, synced in the background.
+- **Another system's record** is no restart of ZyperOS's, and Zyper says
+  nothing of it. The RAM pstore keeps is where other systems for the same chip
+  keep theirs, so one used before, from another card, leaves its own panic
+  there. A report says whose each record is, by what is in it: ZyperOS's,
+  another system's or not known; and a summary is made only of the first and
+  the last.
 - **A reset as a USB Wi-Fi adapter came up** (the Pixel 2, the R36S and the
   G350, whose Wi-Fi is an adapter's). An adapter can pull the handheld's
   supply down as it starts to send, and the power chip then resets the
@@ -17832,7 +17867,8 @@ above the screen's foot, where the screen under it shows through the scrim
 **edge**, and a handle (**quick-handle-w** x **quick-handle-h**) in the
 middle of the foot. It comes down in **curtain** (200 ms, out) and goes up in
 **exit**. Over a menu, B Back and MENU Close both share the line with
-the page dots. The sheet reveals the original backdrop on a joint exit.
+the page dots, one at each end, and do not move them. The sheet reveals the
+original backdrop on a joint exit.
 Direct openings keep the plain foot.
 
 **The top line** (**quick-top-h**). The clock as the top bar has it, then the
@@ -17850,7 +17886,7 @@ the sheet's sides **quick-margin**:
 | The song | a wide tile | MP4's small tape in the style of Now Playing's Cassette, its reels turning at the song's time; the title (game-title) and the artist (meta, **text-soft**); a rail of the played share; at its right **Y**, then the mark of what Y does (play or pause). **A** opens MP4, **Y** plays and pauses from every tile. With no song: "MP4" alone. Over a paused game too; not over a port, and not on a card with nothing to play. |
 | A wide tile | **quick-wide-w** at least | the drawing, the name (on two lines where one is too short), the state's line under it (meta, **text-soft**; a failure in **warning**; a switch with no line of its own says On or Off in MENU's words), and a switch's small switch at the top right |
 | A level | the page's width x **quick-pill-h** | Brightness and Volume as the keys' pill (11.6): the mark, one segment a step, no word and no number. Left and Right change the level at once; a held direction repeats and plays *edge* once at the end. Right is the level's own key past the top too: held a second there, or pressed three times, it opens the boost (11.6), where the key would. In its tile the steps draw in to make the room the pill grows for: the charging cell comes out of the tile's end first, then the boost's cells at the same heights and times, with the mark in **text-dim** before them; a press under the top gives the steps their room back in **exit**. The cells keep **warning**; under the cursor each stands in a frame of **on-accent**, thin (28%) while it is empty, so it reads on every accent. There is no flash of the rim and no push of the end: a press on a full boost plays *edge*. With the boost closed, and on a handheld or a screen with none, the tile is the level alone. |
-| Volume and Game Volume | the level's row in two halves, **quick-gap** between them | over a game, while a song plays in MP4 and the two share the output. The row is as high as before, so no tile moves and the pages stay as many. The left half is Volume as above, its boost too; the right half is the game's level under the song, 0 to 20, with the pad in front of a speaker as its mark: 16 cells, one wave to three. At 0, the default, no step is lit and **Off** (meta) stands in the steps' place, for the music alone. Each half takes Left and Right itself, so up and down go through both: Brightness, Volume, Game Volume, then the tiles, and back the same way. VOL+ and VOL- are Volume's from either half. When the song ends or pauses the row is whole again in that frame, a cursor on Game Volume goes to Volume, and nothing else moves. |
+| Volume and Game Volume | the level's row in two halves, **quick-gap** between them | over a game, while a song plays in MP4 and the two share the output. The row is as high as before, so no tile moves and the pages stay as many. The left half is Volume as above, its boost too; the right half is the game's level under the song, 0 to 20, with the pad in front of a speaker as its mark: 16 cells, one wave to three. Past 20 it has the boost of Volume's half, opened the same way and drawn the same, for the game alone (11.6); the mark's waves turn red, as Volume's do. At 0, the default, no step is lit and **Off** (meta) stands in the steps' place, for the music alone. Each half takes Left and Right itself, so up and down go through both: Brightness, Volume, Game Volume, then the tiles, and back the same way. VOL+ and VOL- are Volume's from either half. When the song ends or pauses the row is whole again in that frame, a cursor on Game Volume goes to Volume, and nothing else moves. |
 | A small tile | **quick-tile-w** at least x **quick-tile-h** | the mark at the top left; at the top right a switch's small switch, Rumble's meter (a step a level, **quick-meter-w** x **quick-meter-h**), or a value's word (meta, **text-soft**); the name at the foot |
 
 **The drawing says what a tile is, and its color that it is on.** Every tile
@@ -17900,8 +17936,13 @@ the setting, and the tile has nothing to give back.
 **Pages.** The tiles are in pages, never a list that scrolls. The dots are at
 the foot (**quick-dot**, the page shown **quick-dot-now** wide in
 **accent-ink**, the others **track**), with **L1** and **R1** as glyphs at
-their two ends: the keys are on the thing they move. A turn slides both
-pages in **move**. With one page there are no dots.
+their two ends: the keys are on the thing they move. They stand on the
+sheet's middle line, over the handle, for every number of pages and with
+every hint beside them: a hint whose words would come nearer to L1 or R1 than
+**hints-gap-spread** leaves the foot whole, as on every foot (11.4), and the
+dots stay. None has to: the tightest, Spanish with SELECT held as the MENU
+Button on a sheet of four pages, stands that gap away (`check-quick-fit`).
+A turn slides both pages in **move**. With one page there are no dots.
 
 **No page has a hole** (src/quick_layout.c), and this wins over a tile's
 size: a row with fewer tiles than its columns shares the page's width, and

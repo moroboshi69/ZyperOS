@@ -45,6 +45,7 @@ FILE=$MNT/zyperos-setup.txt
 LOG=$RUN/log
 SIZE=262144
 PSTORE=/sys/fs/pstore
+CRASHLOG=/usr/sbin/crashlog
 RCU_PANIC=/proc/sys/kernel/panic_on_rcu_stall
 # What tells a unit's board from its look-alikes, on a handheld sold with
 # several under one name (the R36S's boardreport); no such program elsewhere
@@ -155,7 +156,7 @@ status() {
 	get t0 /sys/class/thermal/thermal_zone0/temp
 	get t1 /sys/class/thermal/thermal_zone1/temp
 	get cap $BAT/capacity
-	get bv $BAT/voltage_now
+	get bv $BAT/voltage_avg
 	get st $BAT/status
 	awk -v up="$up" -v wr="$wr" -v wr0="$WR0" -v cpu="$cpu" -v ddr="$ddr" \
 		-v gpu="$gpu" -v lg="$lg" -v arm="$arm" -v t0="$t0" -v t1="$t1" \
@@ -235,7 +236,7 @@ device() {
 			p { if (match($0, /[^ ]/) > ind) print; else p = 0 }' \
 			/sys/kernel/debug/regulator/regulator_summary
 	fi
-	echo "battery: $(cat $BAT/capacity 2> /dev/null)%, $(cat $BAT/voltage_now 2> /dev/null) uV, $(cat $BAT/status 2> /dev/null)"
+	echo "battery: $(cat $BAT/capacity 2> /dev/null)%, $(cat $BAT/voltage_avg 2> /dev/null) uV, $(cat $BAT/status 2> /dev/null)"
 	for f in /sys/class/power_supply/*/online; do
 		[ -r "$f" ] && echo "power in ${f%/online}: online $(cat $f)"
 	done
@@ -247,8 +248,10 @@ device() {
 # and the last of the console of the start before, which ran up to the
 # reset. Then the dumps are let go, so the next start shows only its own.
 # Nothing after a power-off, which empties that RAM, or with a kernel
-# without pstore. The console may be another system's, one that keeps its
-# log in the same place (the device's own firmware, twigUI).
+# without pstore. A record may be another system's, one that keeps its log in
+# the same place (the device's own firmware), or packed: crashlog
+# --record says whose each is, and puts none through as text that is not. A
+# dump it could not show stays.
 kept() {
 	local f any=
 	# The report crashlog made of them at this start, when it took the
@@ -261,17 +264,14 @@ kept() {
 	mountpoint -q $PSTORE || mount -t pstore pstore $PSTORE 2> /dev/null || return 0
 	for f in $PSTORE/dmesg-ramoops-*; do
 		[ -f "$f" ] || continue
-		echo "--- kept from before this start: ${f##*/} (a panic's or an oops's last lines) ---"
-		tail -c 24576 "$f" | tr -d '\r'
-		echo
-		rm -f "$f"
+		echo "--- kept from before this start: a panic's or an oops's last lines ---"
+		$CRASHLOG --record "$f" && rm -f "${f:?}"
 		any=1
 	done
 	f=$PSTORE/console-ramoops-0
 	if [ -f $f ]; then
 		echo "--- kept from before this start: the end of its kernel log ---"
-		tail -c 16384 $f | tr -d '\r'
-		echo
+		$CRASHLOG --record "$f"
 		any=1
 	fi
 	[ -n "$any" ] && echo "--- end of what was kept ---"

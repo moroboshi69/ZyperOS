@@ -114,7 +114,6 @@ static struct {
 	SDL_Texture *body;
 	unsigned body_key;
 	topbar_drawn bar;
-	int dots_x;             /* between the measured exit hints */
 	SDL_Texture *page[QUICK_PAGES_MAX];
 	unsigned page_key[QUICK_PAGES_MAX];
 	SDL_Texture *lit[QUICK_TILES];          /* by place */
@@ -1014,6 +1013,28 @@ void quick_menu_hint(app *a, float alpha, bool paused)
 	        ui_cap_y(font, cy), -1, ui_col(paused ? theme_at(DS_DARK)->text : th->text, al));
 }
 
+/* The key that leaves the sheet and the menu under it, as its hint has it */
+static const char *close_key(bool held)
+{
+	return held ? T(S_HOTKEYS_MENU_BUTTON_HOLD) : "MENU";
+}
+
+/* A page's key beside the dots: the wider of the two, so both stand as far */
+static int turn_w(void)
+{
+	return SDL_max(ui_button_width("L1", DS_HINT_GLYPH), ui_button_width("R1", DS_HINT_GLYPH));
+}
+
+/* The foot with the words there are, for a sheet of `pages`: L1 and R1 stand
+ * a shown dot's width past the dots */
+quick_foot quick_foot_now(int pages, bool held, int *middle_w, int *back_w, int *close_w)
+{
+	*back_w = page_hint_width("B", T(S_GAMES_BACK), false);
+	*close_w = page_hint_width(close_key(held), T(S_QUICK_CLOSE_BOTH), false);
+	*middle_w = pages < 2 ? HANDLE_W : 2 * (dots_w(pages) / 2 + DOT_NOW + turn_w());
+	return quick_foot_of(canvas_w, *middle_w, *back_w, *close_w, DS_TOPBAR_IN, DS_HINTS_GAP_SPREAD);
+}
+
 /* The sheet's ground, its edge and its handle, the top line, and the keys
  * at the two ends of the pages' dots */
 static bool body_make(SDL_Renderer *r, const quick_view *v)
@@ -1022,8 +1043,9 @@ static bool body_make(SDL_Renderer *r, const quick_view *v)
 	const int W = canvas_w, H = sheet_h();
 	const SDL_Color ground = ui_col(th->ground, 255), soft = ui_col(th->text_soft, 255);
 	SDL_Rect q;
+	quick_foot foot;
 	kept s;
-	int left, right;
+	int left, right, middle_w, back_w, close_w;
 
 	if (!target(r, &D.body, W, H, true)) return false;
 	if (!into(r, D.body, &s)) return false;
@@ -1048,23 +1070,19 @@ static bool body_make(SDL_Renderer *r, const quick_view *v)
 	right = D.bar.marks.w > 0 ? D.bar.marks.x : TOPBAR_RIGHT;
 	date_paint(r, left, right - DATE_GAP);
 
-	D.dots_x = W / 2;
+	foot = quick_foot_now(v->plan.pages, mk_menu_held(), &middle_w, &back_w, &close_w);
 	if (v->over_menu) {
-		const char *key = mk_menu_held() ? T(S_HOTKEYS_MENU_BUTTON_HOLD) : "MENU";
 		const int cy = H - (v->plan.pages > 1 ? QUICK_DOTS_H / 2 + 8 : DS_HINT_GLYPH / 2);
-		const int back_w = page_hint_width("B", T(S_GAMES_BACK), false);
-		const int close_w = page_hint_width(key, T(S_QUICK_CLOSE_BOTH), false);
 
-		page_hint(r, "B", T(S_GAMES_BACK), DS_TOPBAR_IN, cy, false, false);
-		page_hint(r, key, T(S_QUICK_CLOSE_BOTH), W - DS_TOPBAR_IN - close_w, cy, false, false);
-		D.dots_x = (W + back_w - close_w) / 2;
+		if (foot.left) page_hint(r, "B", T(S_GAMES_BACK), DS_TOPBAR_IN, cy, false, false);
+		if (foot.right)
+			page_hint(r, close_key(mk_menu_held()), T(S_QUICK_CLOSE_BOTH), W - DS_TOPBAR_IN - close_w, cy, false, false);
 	}
 	if (v->plan.pages > 1) {
-		const int cy = H - QUICK_DOTS_H / 2 - 8, half = dots_w(v->plan.pages) / 2 + DOT_NOW;
-		const int lw = ui_button_width("L1", DS_HINT_GLYPH), rw = ui_button_width("R1", DS_HINT_GLYPH);
+		const int cy = H - QUICK_DOTS_H / 2 - 8, half = middle_w / 2 - turn_w() / 2;
 
-		ui_button(r, "L1", D.dots_x - half - lw / 2, cy, DS_HINT_GLYPH, UI_BUTTON_PLAIN);
-		ui_button(r, "R1", D.dots_x + half + rw / 2, cy, DS_HINT_GLYPH, UI_BUTTON_PLAIN);
+		ui_button(r, "L1", W / 2 - half, cy, DS_HINT_GLYPH, UI_BUTTON_PLAIN);
+		ui_button(r, "R1", W / 2 + half, cy, DS_HINT_GLYPH, UI_BUTTON_PLAIN);
 	}
 	back(r, &s);
 	return true;
@@ -1416,7 +1434,7 @@ void quick_draw_frame(quick_view *v, unsigned now)
 
 	/* the pages' dots, the one of the page shown long and on its way */
 	if (v->plan.pages > 1) {
-		const float x0 = (float)(D.dots_x - dots_w(v->plan.pages) / 2);
+		const float x0 = (float)(W / 2 - dots_w(v->plan.pages) / 2);
 		const float y = sy + (float)(H - QUICK_DOTS_H / 2 - 8 - DOT / 2);
 		const SDL_Rect q = { (int)lroundf(x0 + turn * DOT_STEP - (DOT_NOW - DOT) / 2.0f), (int)lroundf(y), DOT_NOW,
 			             DOT };

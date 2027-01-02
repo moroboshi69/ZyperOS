@@ -16,7 +16,7 @@
 
 static mix_request on(const char *device, unsigned game, bool mute)
 {
-	mix_request r = { .game = game, .bt = { .level = 64, .mute = mute } };
+	mix_request r = { .game = { .level = (uint8_t)game }, .bt = { .level = 64, .mute = mute } };
 
 	snprintf(r.device, sizeof r.device, "%s", device);
 	return r;
@@ -37,7 +37,7 @@ enum { ALWAYS = 1, ONCE };
 
 static bool route_test(const char *device, const char *link, bool mute, unsigned game)
 {
-	return mix_route(device, link, (btvol_target){ .level = 64, .mute = mute }, game);
+	return mix_route(device, link, (btvol_target){ .level = 64, .mute = mute }, (mix_gamevol){ .level = (uint8_t)game });
 }
 
 bool btvol_apply(const char *device, btvol_target target)
@@ -665,7 +665,7 @@ static void case_headset(void)
 	for (int k = 0; k < 6; k++) frame(&game, false);
 	CK(!mix_failed() && F->switches == 5 && F->muted && F->last == 1000 &&
 	   F->writes > writes && F->heard == heard_before, "a new play lost the mute or sound at the tap");
-	assert(mix_route(F->device, "2", (btvol_target){ .level = 96, .mute = true }, 0));
+	assert(mix_route(F->device, "2", (btvol_target){ .level = 96, .mute = true }, (mix_gamevol){ 0 }));
 	for (int k = 0; k < 6; k++) frame(&game, false);
 	CK(F->level == 96 && F->muted && F->heard == heard_before && F->last == 1000,
 	   "a volume step leaked sound or changed the recording while muted");
@@ -988,6 +988,57 @@ static void case_levels(void)
 	}
 }
 
+/* Game Volume's own boost: under a song the game is what it is alone at the
+ * two boosts together, and never at more than the handheld's whole one; the
+ * song is not louder by it, and only what the two have no room for under the
+ * ceiling comes off it. A game with no song over it has none of it. */
+static void case_game_boost(void)
+{
+	static const int firsts[] = { 0, 6, 18 }, owns[] = { 0, 3, 9, 18 }, tops[] = { 12, 18 };
+	static int16_t g[2 * SIN_N], p[2 * SIN_N], got[2 * SIN_N], was[2 * SIN_N];
+	const bool say = getenv("MIX_SAY") != NULL;
+	mix_request at = on("default", MIX_LEVELS, false);
+
+	F = NULL;
+	tone(g, SIN_N, 3300, 3000, 0);
+	tone(p, SIN_N, 3300, 400, 0);
+	for (size_t m = 0; m < 2; m++)
+		for (size_t v = 0; v < 3; v++)
+			for (size_t o = 0; o < 4; o++) {
+				const int db = firsts[v] < tops[m] ? firsts[v] : tops[m];
+				const int both = db + owns[o] < tops[m] ? db + owns[o] : tops[m];
+				double want, song, dg, ds, over;
+				int room;
+
+				at.game = (mix_gamevol){ .level = MIX_LEVELS };
+				mixed(g, NULL, both, &at, was);
+				want = heard_at(was, 3000);
+				room = peak_of(was);
+				mixed(NULL, p, db, &at, was);
+				song = heard_at(was, 400);
+				room += peak_of(was);
+				mixed(g, NULL, db, &at, was);
+				at.game = (mix_gamevol){ .level = MIX_LEVELS, .boost = (uint8_t)owns[o], .most = (uint8_t)tops[m] };
+				mixed(g, NULL, db, &at, got);
+				CK(apart(got, was) == 0, "a game alone at %d dB has %d of its own boost: %d off", db, owns[o], apart(got, was));
+				mixed(g, p, db, &at, got);
+				dg = heard_at(got, 3000) - want;
+				ds = heard_at(got, 400) - song;
+				over = 20 * log10(room / (double)EQ_LIM_T);
+				if (over < 0) over = 0;
+				if (say)
+					printf("  both at %2d dB, the game %2d more, %2d at most: the game %5.1f dB off itself alone at %2d, the song %5.1f, no room for %.1f\n",
+					       db, owns[o], tops[m], dg, both, ds, over);
+				CK(fabs(dg - ds) < 0.3, "%d dB and the game's %d (%d at most): the game is %.1f dB off beside the song", db,
+				   owns[o], tops[m], dg - ds);
+				CK(dg < 0.3 && dg > -over - 0.3, "%d dB and the game's %d (%d at most): the game is %.1f dB off %d dB", db,
+				   owns[o], tops[m], dg, both);
+				CK(ds < 0.3 && ds > -over - 0.3, "%d dB and the game's %d (%d at most) move the song %.1f dB", db, owns[o],
+				   tops[m], ds);
+				CK(peak_of(got) < 32767, "%d dB and the game's %d clip", db, owns[o]);
+			}
+}
+
 static int steepest(const int16_t *s, int from, int *at)
 {
 	int most = 0;
@@ -1218,7 +1269,8 @@ static int cases(const char *which)
 	static const struct { const char *name; void (*run)(void); } C[] = {
 		{ "game", case_game }, { "song", case_song }, { "port", case_port }, { "young", case_young },
 		{ "open", case_open }, { "wake", case_wake }, { "quiet", case_quiet }, { "priority", case_priority },
-		{ "boost", case_boost }, { "levels", case_levels }, { "turns", case_turns }, { "cost", case_cost },
+		{ "boost", case_boost }, { "levels", case_levels }, { "game-boost", case_game_boost },
+		{ "turns", case_turns }, { "cost", case_cost },
 		{ "between", case_between }, { "mute", case_mute },
 		{ "tail", case_tail }, { "speaker", case_speaker },
 		{ "headset", case_headset },

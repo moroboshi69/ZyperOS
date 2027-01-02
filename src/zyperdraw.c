@@ -576,6 +576,10 @@ void battery_eta_restore(void)
 	        g_eta.kept ? "" : ": not read");
 }
 
+/* No level to read from the battery: due to be said (batt_blind_watch and
+ * batt_blind_notice, src/main.c), noted by battery_empty's readings */
+batt_blind g_batt_blind;
+
 /* Too low to go on, cached as battery_level is. Asked by every screen through
  * idle_due, and by the game's wait loop (plat_resident_on_battery_empty), so
  * an empty battery ends things the way the power button does: a game saves
@@ -605,6 +609,11 @@ bool battery_empty(void)
 		ok = plat_battery(&pct, &charging);
 		if (ok && !charging && empty_mv > 0 && plat_charge_read(&r)) mv = r.mv;
 		verdict = batt_empty_note(&run, ok, pct, charging, mv, empty_mv);
+		{
+			bool cable = ok || plat_battery(NULL, &charging);
+
+			batt_blind_note(&g_batt_blind, ok, cable, charging);
+		}
 		if (verdict != BATT_FINE && was == BATT_FINE) {
 			if (verdict == BATT_EMPTY_VOLTAGE)
 				fprintf(stderr, "battery: %d mV, under %d mV on %d readings in a row, at %d%%; empty, powering off\n",

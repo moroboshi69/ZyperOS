@@ -63,6 +63,7 @@ if [ ! -d "$BUILDROOT" ]; then
 	[ -f "$tarball" ] || wget -q -O "$tarball" "https://buildroot.org/downloads/buildroot-$BUILDROOT_VERSION.tar.xz"
 	tar -C /work -xf "$tarball"
 fi
+sh /src/scripts/buildroot-keep.sh "$BUILDROOT"
 
 # The development setting (make DEV=1, make brick DEV=1): this output's
 # builds compile through ccache and build again whatever input changed

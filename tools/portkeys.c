@@ -1609,7 +1609,7 @@ static void hud_update(int lw, int lh)
 	if (items & (1u << HUD_BATTERY)) {
 		bool charging;
 
-		if (!batt_level(&v.battery_pct, &charging)) v.battery_pct = -1;
+		if (!batt_level(&v.battery_pct, &charging) || !batt_level_holds(pkdev_battery_mv())) v.battery_pct = -1;
 	}
 	if (items & (1u << HUD_TIME)) {
 		time_t t = time(NULL);
@@ -7395,6 +7395,9 @@ int main(int argc, char **argv)
 				ok = batt_now(&pct, &charging, &mv);
 				/* Auto Off's clock held on the charger (idle_tick) */
 				if (ok) idle_charging = charging;
+				/* A level beside a voltage no handheld runs on
+				 * is none (src/battempty.h) */
+				ok = ok && batt_level_holds(mv);
 				/* The low-battery disc's level (lowbat_reading) */
 				if (ok) lowbat_reading(pct, charging);
 				/* "Battery almost empty" before the end (batt_save_note):

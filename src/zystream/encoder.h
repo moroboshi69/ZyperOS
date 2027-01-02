@@ -18,9 +18,9 @@
  * False when it could not be made. `fps` is the rate the source runs at. */
 bool enc_picture(const src_picture *p, int fps, bool key, const uint8_t **au, size_t *n);
 
-/* A separate reference chain for viewers under sustained network load.
- * Keep the original fps argument for the same quality and bit budget. */
-bool enc_slow_picture(const src_picture *p, int fps, bool key, const uint8_t **au, size_t *n);
+/* A separate reference chain for viewers whose link has no room for the whole
+ * rate (bits.h), at `kbps`. `half`: it gets every second picture alone. */
+bool enc_slow_picture(const src_picture *p, int fps, bool half, int kbps, bool key, const uint8_t **au, size_t *n);
 void enc_video_close(bool slow);
 
 /* ENC_SOUND frames of sound, 16-bit stereo, as one Opus packet; its length, or 0 */

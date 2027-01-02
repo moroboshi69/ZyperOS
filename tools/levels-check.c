@@ -40,6 +40,7 @@
  * SDL's headers for platform.h's types; nothing of SDL is called. */
 #include "../src/levels.h"
 
+#include "../src/aout_route.h"
 #include "../src/db.h"
 #include "../src/eq.h"
 #include "../src/keyrepeat.h"
@@ -114,6 +115,24 @@ bool db_set_int(db *d, const char *key, int val)
 	(void)d;
 	if (!strcmp(key, "volume_boost")) kept_boost[0] = val;
 	else if (!strcmp(key, "brightness_boost")) kept_boost[1] = val;
+	return true;
+}
+
+/* Game Volume, as src/aout_route.c keeps it: its boost at the top alone */
+static int game_vol = MIX_LEVELS, game_cells;
+int  aout_game_volume(void) { return game_vol; }
+bool aout_game_volume_set(int level)
+{
+	if (level < 0 || level > MIX_LEVELS || level == game_vol) return false;
+	game_vol = level;
+	if (level < MIX_LEVELS) game_cells = 0;
+	return true;
+}
+int  aout_game_boost(void) { return game_cells; }
+bool aout_game_boost_set(int cells)
+{
+	if (cells && game_vol < MIX_LEVELS) return false;
+	game_cells = cells;
 	return true;
 }
 
@@ -314,6 +333,80 @@ static void tile(void)
 	for (unsigned t = 0; t < BOOST_HOLD_MS / 2; t += 16) tile_frame(OSDBAR_VOLUME);
 	idle(BOOST_HIDE, 2 * BOOST_HOLD_MS);
 	ck(levels_boost(OSDBAR_VOLUME) == 0 && !levels_moving(), "Right still down as the sheet goes: the charge drains, and nothing opens");
+	in.down[IN_RIGHT] = false;
+	heard = false;
+}
+
+/* Game Volume's half of the row (LEVELS_GAME): the volume's boost again, with
+ * no key and no pill, of cells of its own. What the volume has never moves
+ * with it, nor its own with the volume's keys. */
+static void game_tile(void)
+{
+	static const int CELLS[] = { 0, 4 };
+	osdbar_look l;
+
+	heard = true;
+	for (size_t c = 0; c < sizeof CELLS / sizeof CELLS[0]; c++) {
+		vol_cells = CELLS[c];
+		const int most = vol_cells ? vol_cells : BOOST_VOL_CELLS;
+
+		start(PLAT_VOL_MAX, 2);
+		game_vol = MIX_LEVELS - 1;
+		game_cells = 0;
+		edges = 0;
+		tile_hold(IN_RIGHT, 0, LEVELS_GAME);
+		ck(game_vol == MIX_LEVELS && game_cells == 0 && buzzes == 1 && pops == 0,
+		   "Game Volume's tile: the step to its top, the motor's tap and no pop");
+		for (int i = 0; i < BOOST_TAPS; i++) tile_hold(IN_RIGHT, 0, LEVELS_GAME);
+		ck(game_cells == 1 && buzzes == 2 && edges == 0, "  ...three presses there open its boost, one cell");
+		for (int i = 0; i < BOOST_VOL_CELLS; i++) tile_hold(IN_RIGHT, 0, LEVELS_GAME);
+		ck(game_cells == most && levels_cells(LEVELS_GAME) == most && edges == 1 + BOOST_VOL_CELLS - most,
+		   "  ...as many cells as the volume has on this handheld, then the end, heard");
+		ck(vol == PLAT_VOL_MAX && levels_boost(OSDBAR_VOLUME) == 2 && kept_boost[0] == 2 &&
+		   mp4_gain == 2 * BOOST_DB_CELL && pops == 0, "  ...the volume, its two cells and the gain of both unmoved");
+		ck(levels_look(LEVELS_GAME, &l) && cells_shown(&l) == most && l.ncells == most && l.level == MIX_LEVELS &&
+		   l.max == MIX_LEVELS, "  ...and its bar has them");
+		press(IN_VOLDN, BOOST_HIDE);
+		ck(levels_boost(OSDBAR_VOLUME) == 1 && game_cells == most, "VOL- empties a cell of the volume's alone");
+		tile_hold(IN_LEFT, 0, LEVELS_GAME);
+		ck(game_cells == most - 1 && game_vol == MIX_LEVELS, "Left empties one of the game's before its level moves");
+		for (int i = 1; i < most; i++) tile_hold(IN_LEFT, 0, LEVELS_GAME);
+		ck(game_cells == 0 && game_vol == MIX_LEVELS, "  ...to none");
+		tile_hold(IN_LEFT, 0, LEVELS_GAME);
+		ck(game_cells == 0 && game_vol == MIX_LEVELS - 1 && levels_boost(OSDBAR_VOLUME) == 1, "  ...then the level's own step");
+
+		start(PLAT_VOL_MAX, 0);
+		game_vol = MIX_LEVELS;
+		game_cells = 0;
+		tile_hold(IN_RIGHT, BOOST_HOLD_MS + 100, LEVELS_GAME);
+		ck(game_cells == 1 && levels_boost(OSDBAR_VOLUME) == 0, "Right held a second at its top opens its boost alone");
+		/* a plug: the route closes it, and the bar has what the route has */
+		game_cells = 0;
+		levels_look(LEVELS_GAME, &l);
+		ck(levels_boost(LEVELS_GAME) == 0 && cells_shown(&l) == 0, "closed with the output: the bar at once");
+		game_cells = 2;
+		levels_look(LEVELS_GAME, &l);
+		ck(levels_boost(LEVELS_GAME) == 2 && cells_shown(&l) == 2, "kept from before: the bar opens with its cells");
+	}
+
+	/* its empty boost has no pill to go with: it closes when one would */
+	vol_cells = 0;
+	start(PLAT_VOL_MAX, 0);
+	game_vol = MIX_LEVELS;
+	game_cells = 1;
+	tile_hold(IN_LEFT, 0, LEVELS_GAME);
+	levels_look(LEVELS_GAME, &l);
+	ck(game_cells == 0 && l.ncells > 0 && l.grow > 0.5f, "its last cell emptied: open still, for the next press");
+	idle(BOOST_HIDE, OSDBAR_HOLD_MS + OSDBAR_OUT_MS + 1000);
+	levels_look(LEVELS_GAME, &l);
+	ck(l.grow < 0.01f && !levels_moving(), "  ...and closed when a pill's time is over");
+
+	/* Right still down as the sheet goes */
+	on_tile = false;
+	down(IN_RIGHT);
+	for (unsigned t = 0; t < BOOST_HOLD_MS / 2; t += 16) tile_frame(LEVELS_GAME);
+	idle(BOOST_HIDE, 2 * BOOST_HOLD_MS);
+	ck(game_cells == 0 && !levels_moving(), "Right still down as the sheet goes: nothing opens");
 	in.down[IN_RIGHT] = false;
 	heard = false;
 }
@@ -521,6 +614,7 @@ int main(void)
 	ck(pops == 0, "  ...its steps never pop");
 
 	tile();
+	game_tile();
 
 	if (fails) { printf("levels: %d FAILED\n", fails); return 1; }
 	printf("levels: ok\n");

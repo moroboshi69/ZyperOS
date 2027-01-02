@@ -30,6 +30,17 @@
 #     not Linux's) leaves the console but no dump: that too is a report, when
 #     the console does not end in the kernel's own restart or power-off line.
 #     After a power-off, or a reset asked for, there is nothing to say.
+#   - A record says whose it is only when something in it proves it. The place
+#     in the RAM is the one other systems for the same chip keep theirs in too
+#     (rk3326.dtsi), so another system's card, used before this one, leaves its
+#     own there: its panic was once said as "ZyperOS's kernel stopped with a
+#     panic", and looked into as one. A record with nothing that tells is "not
+#     known" (look, below). Another system's is kept on the card and is no
+#     restart of ZyperOS's: no summary for the launcher.
+#   - The version in a report is the one that ran when the record was made,
+#     from the record or the marker: this script says it in the kernel's log at
+#     every start. /etc/zyperos/system is the system that starts after, another
+#     one after System Update, and is said as that.
 #
 #   - The launcher's own crash (crashlog --launcher RECORD): ZyperOS's
 #     launcher writes what killed it (the signal, its address, the thread,
@@ -61,13 +72,14 @@
 # power-off status registers' numbers in hex, and PMIC_OFF_KEY, PMIC_OFF_LOW
 # and PMIC_OFF_HEAT, the power-off status's bits for POWER held, the battery
 # too low and the heat. For a check on a computer (tools/crashlog-check.sh),
-# the same names and PSTORE, the folder pstore is in, RUN_REPORT, where this
-# start's report stays for setuplog, and LASTBOOT, its summary for the
+# the same names and PSTORE, the folder pstore is in, SYSTEM_FILE, the system
+# that runs, RUN_REPORT, where this start's report stays for setuplog, and LASTBOOT, its summary for the
 # launcher, ZYSTART, the start's marker (below), CMDLINE, the kernel's line,
 # and PMIC_STATUS, the two registers' values ("0x00 0x01") in place of
 # reading them, and RK817_ON, the RK817's reason for this start ("0x14"), in
 # place of the kernel's line.
 PSTORE=${PSTORE:-/sys/fs/pstore}
+SYSTEM_FILE=${SYSTEM_FILE:-/etc/zyperos/system}
 RCU_PANIC=${RCU_PANIC:-/proc/sys/kernel/panic_on_rcu_stall}
 RUN_REPORT=${RUN_REPORT:-/run/crashlog.txt}
 LASTBOOT=${LASTBOOT:-/run/zyperos-lastboot.txt}
@@ -100,29 +112,66 @@ BOOT_LOCK=${BOOT_LOCK:-/run/zyperos-boot.lock}
 # The end of this, whichever way: a launcher that was there first reads
 # LASTBOOT's summary after it (ZyperOS's lastboot_watch)
 CRASHLOG_DONE=${CRASHLOG_DONE:-/run/crashlog.done}
-trap ': > "$CRASHLOG_DONE"' EXIT
+# The records' texts, while this runs (work, below)
+W=
+trap '[ -z "$W" ] || rm -rf "${W:?}"; : > "$CRASHLOG_DONE"' EXIT
+# A record is bytes, whatever they are: bits go missing in the RAM
+LC_ALL=C
+export LC_ALL
+
+# The system that runs now, its version and its device (builtins only: this is
+# every start's)
+now_version=
+now_device=
+if [ -r "$SYSTEM_FILE" ]; then
+	while read -r k v _; do
+		case $k in
+		version) now_version=$v ;;
+		device) now_device=$v ;;
+		esac
+	done < "$SYSTEM_FILE"
+fi
+
+# The next report's name in CRASH_DIR, one of its own within one second too
+# (stem, and name with its .txt); false when the card takes no folder
+stem=
+name=
+report_name() {
+	[ -z "$stem" ] || return 0
+	mkdir -p "$CRASH_DIR" 2> /dev/null || return 1
+	stem=crash-$(date '+%Y%m%d-%H%M%S')
+	name=$stem.txt
+	n=2
+	while [ -e "$CRASH_DIR/$name" ]; do
+		name=$stem-$n.txt
+		n=$((n + 1))
+	done
+	stem=${name%.txt}
+}
 
 # A report, kept: on the card beside the reports before it, the newest
 # CRASH_KEEP of them, and on PX2BOOT, the newest only. With "lastboot", a
 # start's report: its name goes into LASTBOOT's summary, and the summary
-# beside it on PX2BOOT (zyperos-lastboot.txt)
+# beside it on PX2BOOT (zyperos-lastboot.txt). With "card", on the card alone:
+# another system's record, which takes no report of ZyperOS's own off PX2BOOT.
+# on_card is set once the card has it.
+on_card=
 keep() {
-	# On the card, beside the reports before it, the newest CRASH_KEEP kept
-	if mkdir -p "$CRASH_DIR" 2> /dev/null; then
-		stem=crash-$(date '+%Y%m%d-%H%M%S')
-		name=$stem.txt
-		n=2
-		while [ -e "$CRASH_DIR/$name" ]; do
-			name=$stem-$n.txt
-			n=$((n + 1))
-		done
-		cp "$1" "$CRASH_DIR/$name.new" && mv "$CRASH_DIR/$name.new" "$CRASH_DIR/$name" &&
+	# On the card, beside the reports before it, the newest CRASH_KEEP kept,
+	# each with the packed records that are beside it (section, below)
+	if report_name; then
+		cp "$1" "$CRASH_DIR/$name.new" && mv "$CRASH_DIR/$name.new" "$CRASH_DIR/$name" && on_card=1 &&
 			[ "${2:-}" = lastboot ] && [ -f "$LASTBOOT" ] && echo "report=$name" >> "$LASTBOOT"
 		ls -1 "$CRASH_DIR" | grep '^crash-.*\.txt$' | sort -r | tail -n +$((CRASH_KEEP + 1)) |
 		while IFS= read -r old; do
-			rm -f "$CRASH_DIR/$old"
+			rm -f "${CRASH_DIR:?}/${old:?}"
+			old=${old#crash-}
+			for p in "$CRASH_DIR/packed-${old%.txt}"-dmesg-*; do
+				[ ! -f "$p" ] || rm -f "${p:?}"
+			done
 		done
 	fi
+	[ "${2:-}" != card ] || return 0
 	# On the boot partition, the newest only: mounted for the write and let
 	# go, as the launcher writes its theme.txt there, written whole under
 	# another name and renamed over. Where the system keeps it mounted
@@ -172,6 +221,146 @@ boot_put() {
 	sync
 }
 
+# One record of the kernel's (fs/pstore, Linux 7.1.2), and what it says of
+# itself. Its file is TYPE-ramoops-NUMBER: dmesg, a panic's or an oops's last
+# lines, or console, every line of the last start. A dump stays in the RAM
+# until somebody lets it go, so it can be older than the start before this one;
+# the console is emptied as each kernel starts (ram.c's PRZ_FLAG_ZAP_OLD), so
+# it is one start's alone. A dump's own time is its file's (inode.c); with none
+# in it, and for a console, that is the mount's. Nothing upstream says whose a
+# record is.
+#
+# So, from its lines:
+#   ours     a line that only ZyperOS writes: its programs' in the kernel's log
+#            ("zyperos: ", "zyboot: ", and hwdog's on the launcher's heartbeat,
+#            /run/zyperos-heartbeat), the slot U-Boot gives its kernel, or the
+#            apps level in its kernel's version text (apps-level.mk)
+#   other    a kernel's first line, "Linux version ...", and none of those
+#   unknown  neither: its start is not in it
+# AT is a kernel line's front: a dump's level, its time, and the thread or the
+# CPU that said it, where that kernel says it (CONFIG_PRINTK_CALLER)
+AT='^(<[0-9]+>)?\[ *[0-9]+\.[0-9]+\](\[ *[TC][0-9]+\])? '
+OURS="$AT"'((zyperos|zyboot): |hwdog: .* /run/zyperos-|Kernel command line: (.* )?zyperos\.slot=|Linux version .* zyapps=[0-9])'
+FIRST="$AT"'Linux version [0-9]'
+
+work() { [ -n "$W" ] || W=$(mktemp -d); }
+
+# A packed dump unpacked, $1 into $2. Its file ends in .enc.z: a kernel packed
+# it, and the one that runs did not unpack it (ZyperOS's keep theirs plain,
+# linux-px2.config). The header in the RAM says "packed" and not how. Linux
+# has one way now, raw deflate (platform.c: "only supports zlib deflate"), and
+# its first kernels with packing wrote deflate in zlib's own wrapper, which two
+# bytes at the front name (RFC 1950). Any other way, and one with bits lost, is
+# false, with what could be read before that in $2.
+# gzip reads deflate behind a header of its own and ends it with a sum and a
+# length, which a record has not: they are made from what was read, and the
+# second reading is right only when the record ends where its deflate does.
+# zlib's wrapper has a sum of its own, held to as zlib holds to it; raw deflate
+# has none, so a bit lost in one can read as wrong letters, as in a plain record.
+unpack() {
+	skip=0
+	end=0
+	n=$(wc -c < "$1")
+	set -- "$1" "$2" $(od -An -tu1 -N2 "$1")
+	if [ $# = 4 ] && [ $(($3 % 16)) = 8 ] && [ "$3" -lt 128 ] && [ $((($3 * 256 + $4) % 31)) = 0 ] &&
+	   [ $(($4 & 32)) = 0 ]; then
+		skip=2
+		end=4   # the sum, Adler-32
+	fi
+	n=$((n - skip - end))
+	: > "$2"
+	[ $n -gt 0 ] || return 1
+	{ printf '\037\213\010\000\000\000\000\000\000\003'; tail -c +$((skip + 1)) "$1" | head -c $n; } > "$W/gz"
+	gzip -dc < "$W/gz" > "$2" 2> /dev/null   # no sum there yet: never a success
+	[ -s "$2" ] || return 1
+	gzip -c < "$2" | tail -c 8 >> "$W/gz"
+	gzip -dc < "$W/gz" > /dev/null 2>&1 || return 1
+	[ $end = 0 ] || [ "$(adler "$2")" = "$(echo $(tail -c 4 "$1" | od -An -tu1))" ]
+}
+# A file's Adler-32, its four bytes in decimal
+adler() {
+	od -An -v -tu1 "$1" | awk '{ for (i = 1; i <= NF; i++) { a += $i; b += a }; n += NF }
+		END { a = (a + 1) % 65521; b = (b + n) % 65521
+		      printf "%d %d %d %d\n", int(b / 256), b % 256, int(a / 256), a % 256 }'
+}
+
+# The record $1 looked at: its text in `plain` (plain line ends), `whose`,
+# `kernel` and `ran` (ZyperOS's version) as it says them, `made` its time, and
+# `packed`: empty, yes (unpacked here), or no (it could not be)
+look() {
+	rec=${1##*/}
+	plain=$W/$rec.txt
+	packed=
+	case $rec in
+	*.enc.z)
+		packed=no
+		unpack "$1" "$W/raw" && packed=yes
+		tr -d '\r' < "$W/raw" > "$plain"
+		;;
+	*) tr -d '\r' < "$1" > "$plain" ;;
+	esac
+	if grep -q -E "$OURS" "$plain"; then whose=ours
+	elif grep -q -E "$FIRST" "$plain"; then whose=other
+	else whose=unknown
+	fi
+	kernel=$(sed -n -E "s/${AT}Linux version ([^ ]*) .*/\3/p" "$plain" | head -n 1)
+	ran=
+	[ $whose != ours ] || ran=$(sed -n -E "s/${AT}zyboot: version=([^ ]*)\$/\3/p" "$plain" | tail -n 1)
+	made=
+	case $rec in
+	dmesg-*) [ ! "$1" -ot "${1%/*}" ] || made=$(date -r "$1" '+%Y-%m-%d %H:%M:%S') ;;
+	esac
+}
+
+# The record $1 just looked at, as a report has it: the heading $2, whose it
+# is, and its last $3 bytes. A packed one that could not be read is never cut,
+# nor put through as text: with "beside", it is kept whole in a file of its own
+# beside the report (packed-..., which Download logs leaves on the card: what
+# is in it cannot be masked). False when it is not, and only the RAM has it.
+section() {
+	echo "--- $2 ---"
+	case $whose in
+	ours) echo "Whose: ZyperOS's, by its own lines. Version: ${ran:-not known, the record does not say it}" ;;
+	other) echo "Whose: another system's. Its kernel's first line is there, and nothing of ZyperOS's." ;;
+	*) echo "Whose: not known. Nothing that can be read in it says." ;;
+	esac
+	echo "Kernel: ${kernel:-not known, the record does not say it}"
+	[ -z "$made" ] || echo "Made: $made, by the clock of then"
+	if [ "$packed" != no ]; then
+		[ -z "$packed" ] || echo "Packed by its kernel (deflate), and unpacked here."
+		echo
+		tail -c "$3" "$plain"
+		echo
+		return 0
+	fi
+	echo "Packed by its kernel, and not readable here: in another way than deflate, or with bits lost in the RAM."
+	echo "Type: ${rec%%-*}, a panic's or an oops's last lines. Size: $(($(wc -c < "$1"))) bytes. It begins with $(echo $(od -An -tx1 -N8 "$1"))."
+	if [ "${4:-}" = beside ] && report_name; then
+		beside=$CRASH_DIR/packed-${stem#crash-}-$rec
+		if cp "$1" "$beside.new" && cmp -s "$1" "$beside.new" && mv "$beside.new" "$beside"; then
+			echo "Kept whole beside this report: ${beside##*/}"
+			echo
+			return 0
+		fi
+		rm -f "${beside:?}.new"
+	fi
+	echo "Left where it is, in the RAM."
+	echo
+	return 1
+}
+
+# One record for setuplog, which shows what this has not taken: false for one
+# that only the RAM has
+if [ "${1:-}" = --record ]; then
+	[ -f "${2:-}" ] && work || exit 1
+	look "$2"
+	case $rec in
+	console-*) section "$2" "$rec: the end of that kernel's log" 16384 ;;
+	*) section "$2" "$rec: what the kernel printed last" 24576 ;;
+	esac
+	exit
+fi
+
 # The launcher's own crash: its record made a report (src/crashrec.h)
 if [ "${1:-}" = --launcher ]; then
 	record=${2:-}
@@ -199,6 +388,10 @@ fi
 # not only during the first start's copy (setuplog), so a CPU stuck in the
 # kernel for 21 s anywhere reboots with its report
 [ -w "$RCU_PANIC" ] && echo 1 > "$RCU_PANIC"
+
+# This start's version, in the kernel's log: what the RAM keeps of it then says
+# which system ran (look, above)
+[ -z "$now_version" ] || echo "zyboot: version=$now_version" 2> /dev/null > "${KMSG:-/dev/kmsg}"
 
 mountpoint -q "$PSTORE" 2> /dev/null || mount -t pstore pstore "$PSTORE" 2> /dev/null
 
@@ -265,8 +458,8 @@ battery_out=
 # A start's marker on the card, for a reset that takes the RAM with it (the
 # PMIC's power cut, a handheld turned off by its reset, POWER held over a
 # frozen start): pstore then has nothing, and this says a start was under
-# way. Made here at every start, as soon as the card is mounted (stage=C1,
-# the card's mount done), and ZyperOS's init adds each step after it
+# way. Made here at every start, as soon as the card is mounted (its time, the
+# version that runs, and stage=C1, the card's mount done), and ZyperOS's init adds each step after it
 # (stage=U1, U2, L1: a line each, appended, no fork); the launcher removes it
 # at its home's first frame and init at a clean stop, the charging screen's
 # too. Found here, it is the start before's, which never got that far. Lines
@@ -280,9 +473,11 @@ battery_out=
 # other way, which only this says on a board whose RAM keeps nothing
 was_session=
 was_session_at=
+was_version=
 if [ -n "$SESSION" ] && [ -f "$SESSION" ]; then
 	was_session=1
 	was_session_at=$(sed -n 's/^start=\(.*\)$/\1/p' "$SESSION" 2> /dev/null | head -n 1)
+	was_version=$(sed -n 's/^version=\(.*\)$/\1/p' "$SESSION" 2> /dev/null | head -n 1)
 fi
 was_start=
 was_stage=
@@ -293,6 +488,7 @@ if [ -f "$was_file" ]; then
 	was_start=1
 	was_stage=$(sed -n 's/^stage=\([A-Z][0-9]\)$/\1/p' "$was_file" 2> /dev/null | tail -n 1)
 	was_at=$(sed -n 's/^start=\(.*\)$/\1/p' "$was_file" 2> /dev/null | head -n 1)
+	was_version=$(sed -n 's/^version=\(.*\)$/\1/p' "$was_file" 2> /dev/null | head -n 1)
 	[ -n "$was_stage" ] || was_stage=C1
 fi
 # A clean stop since the start before: ZyperOS's init writes STOPPED at every
@@ -312,8 +508,8 @@ if [ -f "$STOPPED" ]; then
 	rm -f "$STOPPED"
 fi
 if mkdir -p "${ZYSTART%/*}" 2> /dev/null &&
-   printf 'start=%s\nstage=C1\n' "$(date '+%Y-%m-%d %H:%M:%S')" > "$ZYSTART" 2> /dev/null; then
-	[ -n "$SESSION" ] && head -n 1 "$ZYSTART" 2> /dev/null > "$SESSION"
+   printf 'start=%s\nversion=%s\nstage=C1\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$now_version" > "$ZYSTART" 2> /dev/null; then
+	[ -n "$SESSION" ] && head -n 2 "$ZYSTART" 2> /dev/null > "$SESSION"
 	# The home is there already: the launcher has removed what it found, and
 	# nothing would remove this one
 	[ ! -e "$EARLY_HOME" ] || rm -f "$ZYSTART"
@@ -324,32 +520,82 @@ if mkdir -p "${ZYSTART%/*}" 2> /dev/null &&
 	echo $! 2> /dev/null > "${ZYSTART_SYNC_PID:-/dev/null}"
 fi
 
-dumps=
+# Each dump the RAM kept, looked at and put down (sections): ZyperOS's own, the
+# ones whose owner is not known, and the rest, another system's and a packed one
+# that could not be read. `dumps` are the texts of what may be ZyperOS's: the
+# ones not known only where none is proven its own. `taken` is let go of at the
+# end, `rest` only once the card has it, and `left` never: the card took no
+# whole copy of a packed one.
+own=
+own_ran=
+own_kernel=
+maybe=
+taken=
+rest=
+left=
 for f in "$PSTORE"/dmesg-ramoops-*; do
-	[ -f "$f" ] && dumps="$dumps $f"
+	[ -f "$f" ] && work || continue
+	look "$f"
+	if section "$f" "$rec: what the kernel printed last, up to the panic" 24576 beside >> "$W/sections"; then
+		case $packed$whose in
+		no*|*other) rest="$rest $f" ;;
+		*ours)
+			own="$own $plain"
+			taken="$taken $f"
+			[ -z "$ran" ] || own_ran=$ran
+			[ -z "$kernel" ] || own_kernel=$kernel
+			;;
+		*)
+			maybe="$maybe $plain"
+			taken="$taken $f"
+			;;
+		esac
+	else
+		left=1
+	fi
 done
+dumps=${own:-$maybe}
 console=$PSTORE/console-ramoops-0
 # The console of the start before: a report when it has no dump with it only
-# if it ended some other way than the kernel's own restart or power-off
+# if it ended some other way than the kernel's own restart or power-off.
+# Looked at only for that, or beside a dump or a start's marker: every restart
+# leaves one. Another system's (foreign) ran after ZyperOS did, and is none of
+# a start of ZyperOS's: the RAM has nothing of that one.
 reset=
-if [ -z "$dumps" ] && [ -f "$console" ]; then
-	tail -c 4096 "$console" | grep -q -E 'reboot: (Restarting system|Power down)' || reset=1
-	if [ -n "$reset" ] && [ -n "$was_stopped" ]; then
+unended=
+foreign=
+console_text=
+if [ -f "$console" ]; then
+	tail -c 4096 "$console" | grep -q -E 'reboot: (Restarting system|Power down)' || unended=1
+	if [ -n "$dumps$rest$unended$was_start" ] && work; then
+		look "$console"
+		section "$console" "the end of the kernel log before the reset" 16384 >> "$W/sections"
+		if [ $whose = other ]; then foreign=1; else console_text=$plain; fi
+	fi
+fi
+if [ -z "$dumps" ] && [ -n "$unended" ] && [ -z "$foreign" ]; then
+	reset=1
+	own_ran=$ran
+	own_kernel=$kernel
+	if [ -n "$was_stopped" ]; then
 		reset=
+		unended=
 		echo "crashlog: the start before ended with a clean stop; its kernel log's end was lost in the RAM: nothing to report" \
 			2> /dev/null > "${KMSG:-/dev/kmsg}"
 	fi
 fi
-# The RAM kept nothing at all, and the start before never reached the home:
-# a report from its marker alone. With a console, the console says how it
+# The RAM kept nothing at all of it, and the start before never reached the
+# home: a report from its marker alone. With a console, the console says how it
 # ended (a restart asked for during a start says nothing).
+nothing=
+[ -z "$dumps" ] && { [ ! -f "$console" ] || [ -n "$foreign" ]; } && nothing=1
 lost=
-[ -z "$dumps" ] && [ ! -f "$console" ] && [ -n "$was_start" ] && lost=1
+[ -n "$nothing" ] && [ -n "$was_start" ] && lost=1
 # The RAM kept nothing, the start before reached the home (no start's
 # marker), and its session's marker is still here: it ended without a clean
 # stop, a freeze while playing or POWER held over one (stage H)
 after=
-[ -z "$dumps" ] && [ ! -f "$console" ] && [ -z "$was_start" ] && [ -n "$was_session" ] && after=1
+[ -n "$nothing" ] && [ -z "$was_start" ] && [ -n "$was_session" ] && after=1
 # A battery that ran out, as the PMIC says: no crash to report
 if [ -n "$battery_out" ] && { [ -n "$lost" ] || [ -n "$after" ]; }; then
 	echo "crashlog: the start before ended as the battery ran out (the PMIC's word): nothing to report" \
@@ -357,7 +603,19 @@ if [ -n "$battery_out" ] && { [ -n "$lost" ] || [ -n "$after" ]; }; then
 	lost=
 	after=
 fi
-[ -n "$dumps" ] || [ -n "$reset" ] || [ -n "$lost" ] || [ -n "$after" ] || exit 0
+# What ZyperOS has to say of itself (mine), or only of what else the RAM had
+mine=
+[ -z "$dumps$reset$lost$after" ] || mine=1
+[ -n "$mine$rest$left" ] || { [ -n "$foreign" ] && [ -n "$unended" ]; } || exit 0
+if [ -n "$lost" ] || [ -n "$after" ]; then
+	own_ran=$was_version
+	# How the chip came up says how the system that ran last ended
+	if [ -n "$foreign" ]; then
+		zyreset=
+		chipreset=
+		RK817_ON=
+	fi
+fi
 
 # The RK817's own reason for this start (its ON_SOURCE, which its driver says
 # in "battery at start: ... on 0x14"), on the boards that have one. U-Boot
@@ -379,33 +637,34 @@ esac
 now=$(date '+%Y-%m-%d %H:%M:%S')
 report=$(mktemp) || exit 0
 {
-	if [ -n "$dumps" ]; then
+	if [ -n "$own" ]; then
 		echo "ZyperOS's kernel stopped with a panic before this start ($now)."
+	elif [ -n "$dumps" ]; then
+		echo "A kernel stopped with a panic before this start ($now), and whose it was is not known: nothing in its record says."
 	elif [ -n "$after" ]; then
 		echo "The start before this one ($now) reached ZyperOS's home and ended without a power-off or a restart ZyperOS asked for: a freeze, or POWER held over one. The RAM kept nothing."
 		echo "That start: ${was_session_at:-its time not known}."
+	elif [ -n "$lost" ] && [ -n "$foreign" ]; then
+		echo "A start before this one ($now) did not reach ZyperOS's home, and another system ran after it: the RAM has nothing of that start."
+		echo "That start: ${was_at:-its time not known}, its last step $was_stage."
 	elif [ -n "$lost" ]; then
 		echo "A start before this one ($now) did not reach ZyperOS's home, and the RAM was lost with it: the kernel kept nothing."
 		echo "That start: ${was_at:-its time not known}, its last step $was_stage. U-Boot read the reset as: ${zyreset:-nothing}."
-	else
+	elif [ -n "$reset" ]; then
 		echo "The handheld was reset before this start without the kernel's own restart ($now)."
+	else
+		echo "No panic and no reset of ZyperOS's is known before this start ($now): what the RAM had is another system's, or could not be read."
 	fi
 	[ -n "$resetline" ] && echo "The RK817 said: the reset line was pulled low ($RK817_ON): RESET was pressed, or the power dipped."
 	[ -n "$zyreset" ] && [ -z "$lost" ] && [ -z "$resetline" ] && echo "U-Boot read the reset as: $zyreset (the chip's own: its watchdog, its thermal cut-off, or a drop of its supply)."
 	[ -n "$pmic_on" ] && echo "The PMIC said: $(pmic_words) (power-on status $(printf '0x%02x' "$pmic_on"), power-off status $(printf '0x%02x' "$pmic_off"))."
-	[ -r /etc/zyperos/system ] && sed -n 's/^version /System version: /p' /etc/zyperos/system
-	echo "Kernel: $(uname -r)"
-	echo
-	for f in $dumps; do
-		echo "--- ${f##*/}: what the kernel printed last, up to the panic ---"
-		tail -c 24576 "$f" | tr -d '\r'
-		echo
-	done
-	if [ -f "$console" ]; then
-		echo "--- the end of the kernel log before the reset ---"
-		tail -c 16384 "$console" | tr -d '\r'
-		echo
+	if [ -n "$mine" ]; then
+		echo "System version: ${own_ran:-not known, nothing kept of it says}"
+		echo "Kernel: ${own_kernel:-not known, nothing kept of it says}"
 	fi
+	echo "The system that starts now: version ${now_version:-not known}, kernel $(uname -r)"
+	echo
+	[ ! -f "$W/sections" ] || cat "$W/sections"
 	echo "--- end ---"
 } > $report 2> /dev/null
 
@@ -433,11 +692,14 @@ report=$(mktemp) || exit 0
 #   wifi    usb when a USB adapter's Wi-Fi was coming up as the reset came
 #   bt      usb the same for its Bluetooth (usbrole's usb-bt)
 #   kernel_time  the kernel's clock at its last line; last, that line;
+#   version the system's that ran, where what was kept says it
 #   report  the report's name in CRASH_DIR
 # Beside the report on PX2BOOT too (zyperos-lastboot.txt), for a computer.
-text=$(mktemp) || text=
-if [ -n "$text" ]; then
-	for f in $dumps $console; do [ -f "$f" ] && tr -d '\r' < "$f"; done > "$text" 2> /dev/null
+# None for another system's record, which is no restart of ZyperOS's, nor for a
+# packed one that could not be read.
+if [ -n "$mine" ] && work; then
+	text=$W/text
+	cat /dev/null $dumps $console_text > "$text"
 	kt=$(sed -n 's/^[^[]*\[ *\([0-9][0-9]*\.[0-9]*\)\].*/\1/p' "$text" | tail -n 1)
 	stage=$(sed -n 's/.*zyboot: stage=\([A-Z0-9]*\).*/\1/p' "$text" | tail -n 1)
 	if grep -q 'zyperos: first frame' "$text"; then stage=H
@@ -496,20 +758,25 @@ if [ -n "$text" ]; then
 		[ -n "$wifi" ] && echo "wifi=$wifi"
 		[ -n "$bt" ] && echo "bt=$bt"
 		echo "time=$now"
-		[ -r /etc/zyperos/system ] && sed -n 's/^version /version=/p; s/^device /device=/p' /etc/zyperos/system
+		[ -n "$own_ran" ] && echo "version=$own_ran"
+		[ -n "$now_device" ] && echo "device=$now_device"
 		echo "last=$last"
 	} > "$LASTBOOT.new" 2> /dev/null && mv "$LASTBOOT.new" "$LASTBOOT"
-	rm -f "$text"
 fi
 
-keep $report lastboot
-
-echo "crashlog: a report from before this start kept in $CRASH_DIR and on $BOOT_LABEL" 2> /dev/null > /dev/kmsg
+if [ -n "$mine" ]; then
+	keep $report lastboot
+	echo "crashlog: a report from before this start kept in $CRASH_DIR and on $BOOT_LABEL" 2> /dev/null > "${KMSG:-/dev/kmsg}"
+else
+	keep $report card
+	echo "crashlog: the RAM had a record that is not ZyperOS's, or that could not be read; kept in $CRASH_DIR" 2> /dev/null > "${KMSG:-/dev/kmsg}"
+fi
 # Said once: the dumps let go (the console is the kernel's to replace). The
 # report stays in /run for this start's setup record, when there is one
 # (setuplog, which showed the dumps itself before this took them)
-for f in $dumps; do
-	rm -f "$f"
+[ -z "$on_card" ] || taken="$taken $rest"
+for f in $taken; do
+	rm -f "${f:?}"
 done
-mv -f $report "$RUN_REPORT" 2> /dev/null || rm -f $report
+mv -f $report "$RUN_REPORT" 2> /dev/null || rm -f "${report:?}"
 exit 0

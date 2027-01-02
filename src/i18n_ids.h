@@ -259,6 +259,10 @@ typedef enum {
 	S_AUDIO_MONO,
 	S_AUDIO_MONO_LEFT,
 	S_AUDIO_MONO_RIGHT,
+	/* res/strings/battblind.txt */
+	S_BATTBLIND_HEAD,
+	S_BATTBLIND_ZYPER,
+	S_BATTBLIND_LINE,
 	/* res/strings/battsave.txt */
 	S_BATTSAVE_HEAD,
 	S_BATTSAVE_BODY,

@@ -28,7 +28,6 @@ for name in LICENSE NOTICE TRADEMARK.md THIRD-PARTY-LICENSES.md; do
 	cp "$ROOT/$name" "$OUT/legal/${name%.md}.txt"
 done
 cp -R "$ROOT/site/music" "$OUT/music"
-cp -R "$ROOT/site/scenes" "$OUT/scenes"
 cp -R "$ROOT/site/tip" "$OUT/tip"
 cp -R "$ROOT/site/download" "$OUT/download"
 cp -R "$ROOT/site/fix" "$OUT/fix"

@@ -140,6 +140,9 @@ bool rtcp_read(const uint8_t *in, size_t n, uint32_t video_ssrc, rtcp_asks *asks
 				result.loss = block[4];
 				result.highest = highest;
 				result.jitter = r32(block + 12);
+				result.lost = r32(block + 4) & 0xffffff;
+				result.sr = r32(block + 16);
+				result.since = r32(block + 20);
 			}
 		} else if (pt == 205 || pt == 206) {
 			if (body < 12) return false;

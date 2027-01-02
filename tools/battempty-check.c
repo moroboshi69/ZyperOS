@@ -102,6 +102,41 @@ int main(void)
 	for (i = 0, v = BATT_FINE; i < 10; i++) v = batt_empty_note(&e, false, -1, false, EMPTY - 200, EMPTY);
 	CHECK(v == BATT_FINE, "the voltage: with no battery read at all, never (the cable is not known)");
 
+	/* A level beside a voltage no handheld runs on is none (an R36S's log,
+	 * Board 652: 0% at 1.18 V, and it turned off at each start) */
+	CHECK(!batt_level_holds(1178) && !batt_level_holds(996) && !batt_level_holds(-1704) &&
+	      !batt_level_holds(BATT_EMPTY_MV_FLOOR - 1), "a level at a voltage under 2.7 V is no level");
+	CHECK(batt_level_holds(BATT_EMPTY_MV_FLOOR) && batt_level_holds(EMPTY - 200) && batt_level_holds(4200),
+	      "a level at 2.7 V or over is one, an empty battery's too");
+
+	/* ...and it is said once a start, off the charger, from the second such
+	 * reading in a row */
+	{
+		batt_blind b = { 0 };
+
+		batt_blind_note(&b, false, true, false);
+		CHECK(!batt_blind_take(&b), "no level: one such reading says nothing");
+		batt_blind_note(&b, false, true, false);
+		CHECK(batt_blind_take(&b) && !batt_blind_take(&b), "no level: two in a row are said, once");
+		for (i = 0; i < 10; i++) batt_blind_note(&b, false, true, false);
+		CHECK(!batt_blind_take(&b), "no level: not a second time in a start");
+		b = (batt_blind){ 0 };
+		for (i = 0; i < 10; i++) batt_blind_note(&b, false, true, true);
+		CHECK(!batt_blind_take(&b), "no level on the charger: nothing");
+		for (i = 0; i < 2; i++) batt_blind_note(&b, false, true, false);
+		CHECK(batt_blind_take(&b), "no level: said once the cable is out");
+		b = (batt_blind){ 0 };
+		for (i = 0; i < 10; i++) batt_blind_note(&b, false, false, false);
+		CHECK(!batt_blind_take(&b), "no level and no cable read: no battery there, nothing");
+		b = (batt_blind){ 0 };
+		for (i = 0; i < 10; i++) batt_blind_note(&b, i % 2, true, false);
+		CHECK(!batt_blind_take(&b), "no level at every second reading: nothing");
+		b = (batt_blind){ 0 };
+		for (i = 0; i < 2; i++) batt_blind_note(&b, false, true, false);
+		batt_blind_note(&b, true, true, false);
+		CHECK(!batt_blind_take(&b), "a level read again before it was said: nothing");
+	}
+
 	/* Both, and the cable after */
 	e = (batt_empty){ 0 };
 	v = readings(&e, 3, BATT_EMPTY_PCT, false, EMPTY - 20);

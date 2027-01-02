@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* zystream: Share Screen's sender. The handheld's picture and sound, live, in
  * a browser on the same network, by WebRTC: one STUN answer (stun.h),
- * the offer and answer (sdp.h), DTLS by OpenSSL, a negotiated channel for
- * exact RGB (channel.h, pixels.h) and SRTP for audio and compatibility
- * video (rtp.h, srtp.h). The launcher starts it and stops it with SIGTERM:
+ * the offer and answer (sdp.h), DTLS by OpenSSL, SRTP for the sound and the
+ * H.264 (rtp.h, srtp.h), and a negotiated channel for exact RGB (channel.h,
+ * pixels.h), which a viewer has while its link carries it (way.h). The
+ * launcher starts it and stops it with SIGTERM:
  *
  *     zystream --root DIR --addr IP --port N --door FILE
  *              (--cap SOCKET | --cap-file FILE | --test) [--fps N] [--half]
@@ -95,6 +96,7 @@
 #include "../captive.h"
 #include "../httpd.h"
 #include "../sharetie.h"
+#include "bits.h"
 #include "encoder.h"
 #include "pixels.h"
 #include "../zypernet/rate.h"
@@ -103,12 +105,14 @@
 #include "source.h"
 #include "srtp.h"
 #include "stun.h"
+#include "way.h"
 
 #define ZS_VIEWERS  4
 #define ZS_WRONG    5
 #define ZS_CLOSURES 3       /* so often the PIN ends; then none for the run */
 #define ZS_GONE_MS  8000
 #define ZS_KEY_MIN  16
+#define ZS_SENT     2048    /* H.264 packets whose place is known: seconds of them */
 #define ZS_KEY_ASK_MS 300   /* a whole new picture on a viewer's word: so often at most */
 #define VIDEO_SSRC  0x5a760001u
 #define SOUND_SSRC  0x5a760002u
@@ -123,14 +127,16 @@ typedef struct {
 	srtp    keys;
 	rtp_stream video, sound;
 	bool    with_sound;
-	bool    data, exact;
+	bool    data;                   /* it asked for the channel */
+	zs_way  way;                    /* for a viewer with one: H.264 or exact */
 	zs_channel *channel;
 	zs_pixels pixels;
 	char    control[25];            /* this offer's visibility token */
-	uint32_t visibility_seq, highest, video_base;
-	bool    hidden, need_key, reported;
+	uint32_t visibility_seq;
+	bool    hidden, need_key;
 	int64_t key_ms, last_video;
-	zn_rate rate;
+	zs_bits bits;
+	uint32_t bytes, upto[ZS_SENT];  /* of H.264: sent, and sent up to each of the last packets */
 	int64_t heard_ms, start_ms;
 } viewer;
 
@@ -171,11 +177,13 @@ static SSL_CTX *g_ctx;
 static char g_fp[SDP_FP];
 static volatile sig_atomic_t g_term;
 typedef struct {
-	bool active, key, pending;
+	bool active, key, pending, half;
+	int kbps;
 	int64_t at, last_ms, asked_ms;
 } video_lane;
 
-static video_lane g_lane[2];       /* full cadence, then reduced cadence */
+static video_lane g_lane[2];       /* the whole rate, then for the links with less */
+static int g_most = 1;             /* the whole rate of pictures of this size, kbit/s */
 static bool g_more;
 static int g_next_lane;
 
@@ -290,10 +298,57 @@ static bool data_out(void *ctx, const uint8_t *packet, size_t n)
 	return true;
 }
 
+/* Whether its pictures are exact ones now, and not H.264 */
+static bool on_exact(const viewer *v) { return v->channel && v->way.exact; }
+
+/* The number of a viewer's next H.264 packet */
+static uint32_t video_next(const viewer *v) { return (v->video.roc << 16) + v->video.seq; }
+
+/* A viewer's H.264 begins again: with a whole picture, and with nothing known
+ * of the link but `link`, what exact pictures came at in kbit/s, or 0 */
+static void video_anew(viewer *v, int link)
+{
+	v->need_key = true;
+	bits_reset(&v->bits, g_most, link, video_next(v), now_ms());
+}
+
+/* Exact pictures do not come fast enough: H.264 goes on from the same
+ * picture. What is left of an exact one is never finished. */
+static void to_video(viewer *v, int64_t took)
+{
+	const int link = took > 0 ? (int)((int64_t)v->pixels.size * 8 / took) : 0;
+
+	fprintf(stderr, "zystream: viewer %d has H.264: %zu KB took %lld ms\n", (int)(v - g_v), v->pixels.size / 1024, (long long)took);
+	pixels_cancel(&v->pixels);
+	video_anew(v, link);
+	v->key_ms = 0;
+}
+
+/* This trial's part was there after `took`, or is not there after so long */
+static void tried(viewer *v, int64_t now, int64_t took)
+{
+	zs_pixels *p = &v->pixels;
+
+	way_tried(&v->way, now, took, p->whole);
+	if (on_exact(v)) {
+		fprintf(stderr, "zystream: viewer %d has exact pictures: %zu KB took %lld ms\n", (int)(v - g_v), p->size / 1024, (long long)took);
+		p->ack_ms = took;
+	} else if (v->way.part) p->pending = true;
+	else pixels_cancel(p);
+}
+
 static bool data_in(void *ctx, const uint8_t *packet, size_t n)
 {
 	viewer *v = ctx;
-	return pixels_ack(&v->pixels, packet, n, now_ms());
+	zs_pixels *p = &v->pixels;
+	const uint32_t waited = p->waiting;
+	const int64_t now = now_ms();
+
+	if (!pixels_ack(p, packet, n, now)) return false;
+	if (!waited || p->waiting) return true;
+	if (v->way.part) tried(v, now, p->took);
+	else if (way_judge(&v->way, now, p->ack_ms)) to_video(v, p->ack_ms);
+	return true;
 }
 
 static bool dtls_done(viewer *v)
@@ -311,6 +366,7 @@ static bool dtls_done(viewer *v)
 	if (!srtp_keys(&v->keys, m)) return false;
 	if (v->data && !(v->channel = channel_open(v, data_out, data_in))) return false;
 	v->ready = true;
+	way_reset(&v->way, g_fps);
 	viewer_changed(true);
 	v->need_key = true;
 	fprintf(stderr, "zystream: viewer %d watches, %lld ms after its offer\n", (int)(v - g_v), (long long)(now_ms() - v->start_ms));
@@ -322,34 +378,30 @@ static bool same_addr(const struct sockaddr_in *a, const struct sockaddr_in *b)
 	return a->sin_addr.s_addr == b->sin_addr.s_addr && a->sin_port == b->sin_port;
 }
 
-/* The report belongs to this viewer and this video SSRC. Late and
- * duplicate reports say nothing about the current path. RTCP jitter
- * uses the video's 90 kHz clock, loss uses units of 1/256. */
+/* The report belongs to this viewer and this video SSRC. It counts up to a
+ * packet that was sent, and one whose place among the bytes is still known. */
 static void feedback(viewer *v, const rtcp_asks *a, int64_t now)
 {
-	if (v->hidden) return;
-	if (a->report && v->video.packets) {
-		const uint32_t sent = (v->video.roc << 16) + v->video.seq - 1;
-		const uint32_t progress = a->highest - v->highest;
+	if (v->hidden || on_exact(v)) return;
+	if (a->report && video_next(v) - 1 - a->highest < (v->video.packets < ZS_SENT ? v->video.packets : ZS_SENT)) {
+		const int was = v->bits.kbps;
+		struct timespec t;
+		bits_said said = { .highest = a->highest, .lost = a->lost, .bytes = v->upto[a->highest % ZS_SENT], .back_ms = -1, .sr = a->sr };
 
-		if (sent - a->highest < v->video.packets - v->video_base &&
-		    (!v->reported || (progress && progress < 0x80000000u))) {
-			if (v->reported) {
-				/* Enter at 1/32 loss or a frame of jitter. Require
-				 * <1% loss and at most half a frame for recovery. */
-				const uint32_t period = 90000u / (unsigned)g_fps;
-				const int pressure = a->loss >= 8 || a->jitter >= period ? 1
-				                   : a->loss <= 2 && a->jitter <= period / 2 ? -1 : 0;
-				const bool was = v->rate.slow;
+		if (a->sr) {
+			/* RFC 3550, 6.4.1: now, less when that report of ours was
+			 * sent, less how long the browser had it */
+			clock_gettime(CLOCK_REALTIME, &t);
+			const uint32_t age = (uint32_t)(((uint64_t)t.tv_sec + 2208988800u) << 16 | (uint64_t)t.tv_nsec * 65536 / 1000000000) - a->sr;
 
-				zn_rate_update(&v->rate, now, pressure);
-				if (was != v->rate.slow) v->need_key = true;
-			}
-			v->reported = true;
-			v->highest = a->highest;
+			if (age >= a->since && age < 60 * 65536u) said.back_ms = (int)((age - a->since) * 1000ull / 65536);
+		}
+		if (bits_report(&v->bits, now, &said, video_next(v))) {
+			if ((was < v->bits.most) != bits_less(&v->bits)) v->need_key = true;
+			if (v->bits.kbps < was) fprintf(stderr, "zystream: viewer %d: H.264 at %d kbit/s, was %d\n", (int)(v - g_v), v->bits.kbps, was);
 		}
 	}
-	video_lane *lane = &g_lane[v->rate.slow];
+	video_lane *lane = &g_lane[bits_less(&v->bits)];
 	if ((a->pli || a->nack) && now - lane->asked_ms >= ZS_KEY_ASK_MS) {
 		lane->asked_ms = now;
 		lane->key = true;
@@ -519,7 +571,7 @@ static void offer(httpd_req *r)
 	memset(v, 0, sizeof *v);
 	v->used = true;
 	v->start_ms = v->heard_ms = now_ms();
-	zn_rate_reset(&v->rate, g_fps);
+	bits_reset(&v->bits, g_most, 0, 0, v->start_ms);
 	if (!letters(v->ufrag, 8) || !letters(v->pwd, 24) || !letters(v->control, sizeof v->control - 1)) {
 		drop(v, "random source unavailable");
 		httpd_reply_status(r, 500, "no");
@@ -630,10 +682,9 @@ static int picture_request(const char *body, size_t n)
 			if (v->hidden != hidden) {
 				v->hidden = hidden;
 				pixels_cancel(&v->pixels);
+				video_anew(v, 0);
 				v->need_key = !hidden;
-				v->video_base = v->video.packets;
-				v->reported = false;
-				zn_rate_reset(&v->rate, g_fps);
+				way_shown(&v->way);
 			}
 		}
 		return 200;
@@ -730,6 +781,16 @@ static void send_sealed(void *ctx, uint8_t *pkt, size_t n, uint32_t roc)
 	if (sealed) to_peer(v, pkt, sealed);
 }
 
+/* A packet of H.264, and its place among the bytes */
+static void send_video(void *ctx, uint8_t *pkt, size_t n, uint32_t roc)
+{
+	viewer *v = ctx;
+
+	v->bytes += (uint32_t)n;
+	v->upto[((uint32_t)pkt[2] << 8 | pkt[3]) % ZS_SENT] = v->bytes;
+	send_sealed(ctx, pkt, n, roc);
+}
+
 static void report(viewer *v, rtp_stream *s, uint32_t ts)
 {
 	uint8_t pk[RTCP_SR + SRTCP_TAIL];
@@ -745,6 +806,13 @@ static void report(viewer *v, rtp_stream *s, uint32_t ts)
 
 /* The sound's count as the picture's time: 90000 a second from 48000 */
 static uint32_t video_ts(int64_t at) { return (uint32_t)(at * 15 / 8); }
+
+/* One clock for a viewer's pictures of both ways: the page shows the newest */
+static uint32_t picture_ts(viewer *v, int64_t at)
+{
+	v->last_video = zn_video_stamp(at, v->last_video);
+	return video_ts(v->last_video);
+}
 
 /* A gap starts a new Opus packet. Drain sound before the picture and
  * again after it, including any samples made while the encoder ran. */
@@ -780,7 +848,7 @@ static void send_sound(void)
 
 static bool sees(const viewer *v, int slow)
 {
-	return v->used && v->ready && !v->hidden && !v->exact && v->rate.slow == slow;
+	return v->used && v->ready && !v->hidden && !on_exact(v) && bits_less(&v->bits) == slow;
 }
 
 /* Decide before encoding. Dropping a compressed P frame would break
@@ -789,16 +857,20 @@ static bool sees(const viewer *v, int slow)
 static bool video_due(int slow, bool fresh, int64_t at, int64_t now)
 {
 	video_lane *lane = &g_lane[slow];
-	const zn_rate *rate = NULL;
+	zn_rate rate = { .max_fps = g_fps };
+	int most = 0;
 
 	for (int i = 0; i < ZS_VIEWERS; i++) {
 		viewer *v = &g_v[i];
 		if (!sees(v, slow)) continue;
-		rate = &v->rate;
+		/* The weakest link of this group has its rate for all of it, and
+		 * under half of the whole one there are half the pictures */
+		if (!most || v->bits.kbps < lane->kbps) lane->kbps = v->bits.kbps;
+		most = v->bits.most;
 		if (v->need_key && (!v->key_ms || now - v->key_ms >= ZS_KEY_ASK_MS))
 			lane->key = true;
 	}
-	if (!rate) {
+	if (!most) {
 		if (lane->active) enc_video_close(slow);
 		*lane = (video_lane){0};
 		return false;
@@ -807,6 +879,7 @@ static bool video_due(int slow, bool fresh, int64_t at, int64_t now)
 		lane->active = lane->key = true;
 		lane->at = -1;
 	}
+	rate.slow = lane->half = lane->kbps * 2 < most;
 	if (fresh) {
 		lane->pending = true;
 		if (src_privacy_changed()) lane->key = true;
@@ -814,16 +887,40 @@ static bool video_due(int slow, bool fresh, int64_t at, int64_t now)
 	/* A static screen still sends the one-second refresh the page
 	 * expects. A final skipped picture stays due even after motion ends. */
 	return lane->key || now - lane->last_ms >= 1000 ||
-	       (lane->pending && zn_rate_due(rate, at, lane->at));
+	       (lane->pending && zn_rate_due(&rate, at, lane->at));
 }
+
+/* What the steps beside x264 cost since the source opened (STAT) */
+typedef struct { int64_t us, most, n; } step;
+static step g_color, g_lz4;
+
+static int64_t now_us(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
+}
+
+static void step_took(step *s, int64_t from)
+{
+	const int64_t us = now_us() - from;
+
+	s->us += us;
+	s->n++;
+	if (us > s->most) s->most = us;
+}
+
+static double step_ms(const step *s) { return s->n ? s->us / 1000.0 / s->n : 0; }
 
 static void send_picture(int slow, const src_picture *p, int64_t now)
 {
 	video_lane *lane = &g_lane[slow];
 	const uint8_t *au;
 	size_t len;
-	src_yuv(p);
-	bool ok = slow ? enc_slow_picture(p, g_fps, lane->key, &au, &len)
+	const int64_t from = now_us();
+	if (src_yuv(p)) step_took(&g_color, from);
+	bool ok = slow ? enc_slow_picture(p, g_fps, lane->half, lane->kbps, lane->key, &au, &len)
 	               : enc_picture(p, g_fps, lane->key, &au, &len);
 
 	if (!ok) {
@@ -839,16 +936,17 @@ static void send_picture(int slow, const src_picture *p, int64_t now)
 			v->need_key = false;
 			v->key_ms = now;
 		}
-		v->last_video = v->video.packets ? zn_video_stamp(p->at, v->last_video) : p->at;
-		rtp_h264(&v->video, au, len, video_ts(v->last_video), send_sealed, v);
+		rtp_h264(&v->video, au, len, picture_ts(v, p->at), send_video, v);
 	}
 	lane->pending = lane->key = false;
 }
 
 /* Only viewers ready for a whole new picture incur compression work.
  * A single LZ4 block serves all such viewers. Each socket advances by
- * one bounded chunk per turn, with the sound and controls served first. */
-static bool send_exact(bool fresh, int64_t now)
+ * one bounded chunk per turn, with the sound and controls served first. It
+ * comes before the H.264 of the same turn: a viewer that goes over to that
+ * here has its first picture at once. */
+static bool send_exact(bool fresh, int64_t at, int64_t now)
 {
 	int w = 0, h = 0;
 	const uint8_t *rgb = src_rgb(&w, &h);
@@ -859,23 +957,37 @@ static bool send_exact(bool fresh, int64_t now)
 		viewer *v = &g_v[i];
 		if (!v->used || !v->ready || v->hidden || !v->channel) continue;
 		zs_pixels *p = &v->pixels;
+		zs_way *way = &v->way;
 		if (!rgb) {
-			/* A YUV test source keeps its media track. */
-			if (v->exact && fresh) drop(v, "RGB source changed");
+			/* A YUV source has no exact picture to give. */
+			if (fresh && on_exact(v)) { way_video(way, now); to_video(v, 0); }
 			continue;
 		}
-		if (!v->exact || (fresh && src_privacy_changed())) {
+		if (!channel_ready(v->channel)) continue;
+		if (way_try(way, now)) p->pending = true;
+		if (!way->exact && !way->part) continue;
+		if (fresh && src_privacy_changed()) {
+			/* What is on its way is never finished, and is no measure. */
 			pixels_cancel(p);
-			v->exact = true;
 			p->pending = true;
 		}
+		if (pixels_busy(p)) {
+			/* On its way for longer than it may take, acknowledged or not */
+			const int64_t out = now - p->started;
+
+			if (way->part) {
+				if (out > way->period_ms) { tried(v, now, out); continue; }
+			} else if (way_late(way, out) && way_judge(way, now, out)) { to_video(v, out); continue; }
+		}
 		if (fresh || !p->started || now - p->started >= 1000) p->pending = true;
-		/* Do not send a lossy start frame during SCTP setup. */
-		if (!channel_ready(v->channel)) continue;
-		if (p->pending && !p->waiting && !p->image) {
-			if (!packed) packed = pixels_pack(rgb, w, h);
+		if (p->pending && !pixels_busy(p)) {
+			if (!packed) {
+				const int64_t from = now_us();
+				packed = pixels_pack(rgb, w, h);
+				step_took(&g_lz4, from);
+			}
 			if (!packed) { drop(v, "no room for RGB"); continue; }
-			pixels_start(p, packed, now);
+			pixels_start(p, packed, way->part, picture_ts(v, at), now);
 		}
 		const int result = pixels_send(p, v->channel);
 		if (result < 0) drop(v, "data channel failed");
@@ -899,7 +1011,7 @@ static int capture_fps(void)
 		const viewer *v = &g_v[i];
 		if (!v->used || !v->ready || v->hidden) continue;
 		int fps = limit;
-		if (v->exact && v->pixels.ack_ms > 0) {
+		if (on_exact(v) && v->pixels.ack_ms > 0) {
 			/* One outstanding image. Round up so the next capture
 			 * is never slower than the measured display rate. */
 			fps = (int)(1 + 999 / v->pixels.ack_ms);
@@ -921,8 +1033,12 @@ static void pump(void)
 	if (src_ended()) return;
 	const int64_t at = fresh ? p.at : src_now();
 	const int64_t now = now_ms();
+	if (fresh) {
+		g_most = enc_kbps(p.w, p.h, g_fps);
+		for (int i = 0; i < ZS_VIEWERS; i++) bits_most(&g_v[i].bits, g_most);
+	}
 	send_sound();
-	const bool chunks = send_exact(fresh, now);
+	const bool chunks = send_exact(fresh, at, now);
 	const bool full = video_due(0, fresh, at, now);
 	const bool slow = video_due(1, fresh, at, now);
 
@@ -942,7 +1058,7 @@ static void pump(void)
 		const int64_t stamp = src_now();
 		for (int i = 0; i < ZS_VIEWERS; i++) {
 			if (!g_v[i].used || !g_v[i].ready) continue;
-			if (!g_v[i].hidden && !g_v[i].exact) report(&g_v[i], &g_v[i].video, video_ts(stamp));
+			if (!g_v[i].hidden && !on_exact(&g_v[i])) report(&g_v[i], &g_v[i].video, video_ts(stamp));
 			if (g_v[i].with_sound) report(&g_v[i], &g_v[i].sound, (uint32_t)stamp);
 		}
 		last_sr = now;
@@ -956,9 +1072,10 @@ static void source_stop(void)
 	if (!g_has_source) return;
 	enc_stats(&s);
 	if (s.pictures)
-		fprintf(stderr, "zystream: STAT pictures=%lld seconds=%.1f encode_ms_mean=%.2f encode_ms_max=%.2f late=%lld keys=%lld kbit_s=%.0f\n",
+		fprintf(stderr, "zystream: STAT pictures=%lld seconds=%.1f encode_ms_mean=%.2f encode_ms_max=%.2f late=%lld keys=%lld kbit_s=%.0f color_ms_mean=%.2f color_ms_max=%.2f lz4=%lld lz4_ms_mean=%.2f lz4_ms_max=%.2f\n",
 			(long long)s.pictures, s.seconds, s.us / 1000.0 / s.pictures, s.us_max / 1000.0, (long long)s.late, (long long)s.keys,
-			s.bytes * 8.0 / 1000 / (s.seconds > 0 ? s.seconds : 1));
+			s.bytes * 8.0 / 1000 / (s.seconds > 0 ? s.seconds : 1), step_ms(&g_color), g_color.most / 1000.0, (long long)g_lz4.n, step_ms(&g_lz4), g_lz4.most / 1000.0);
+	g_color = g_lz4 = (step){0};
 	memset(g_lane, 0, sizeof g_lane);
 	g_audio.fill = 0;
 	g_more = false;
@@ -967,7 +1084,6 @@ static void source_stop(void)
 	g_has_source = false;
 	for (int i = 0; i < ZS_VIEWERS; i++) {
 		pixels_cancel(&g_v[i].pixels);
-		g_v[i].exact = false;
 	}
 	pixels_trim();
 	fprintf(stderr, "zystream: the encoder stops\n");
