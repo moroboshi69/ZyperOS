@@ -140,7 +140,7 @@ SIGN = [
     ("src/zypernet/launcher/session.c", "start", "if (s->phone && mp_sys.free_port) mp_sys.free_port();", "before its program starts for a browser"),
     ("src/ownnet.c", "scan_begin", "if (hotspot_in_use()) return false;", "a scan for a game cannot take over a browser hotspot"),
     ("src/share_screen.c", "share_private_network", "return G.hot || G.joined;", "a Share Games scan leaves the joined network available"),
-    ("src/shareview_screen.c", "op_net_addr", "if (link_private_network() || share_private_network()) return false;", "private game networks cannot serve a Wi-Fi share"),
+    ("src/shareview_screen.c", "op_net_addr", "if (link_private_network() || zn_own_network() || share_private_network()) return false;", "private game networks cannot serve a Wi-Fi share"),
     ("src/hotspot.c", "ap_begin", "if (!write_file(UDHCPD_CONF,", "a missing DHCP configuration stops startup"),
     ("src/menu_runner.c", "wifi_key", "if (hotspot_in_use()) return MENU_DONE;", "a Wi-Fi page left under Quick Settings closes before changing the hotspot"),
     ("src/hotspot.c", "hotspot_poll", 'if (!alive(g_udhcpd)) { g_udhcpd = 0; fail("udhcpd stopped"); break; }', "a failed DHCP child ends the hotspot"),
