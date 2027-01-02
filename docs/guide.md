@@ -2636,8 +2636,7 @@ it on). Use a USB-A to USB-C cable from the computer. With no Wi-Fi seen
 while it is on, **MENU > Connections > Wi-Fi** and the home of a card with
 no games say **Turn off SSH over USB first**; A on that row opens the switch,
 and B brings you back to Wi-Fi. A page that needs the cable to another handheld
-([Share Games](#share-games), [Multiplayer](#multiplayer), the
-[Link Cable](#link-cable)) asks **Turn SSH Off**: **Turn Off** turns the
+([Share Games](#share-games), [Multiplayer](#multiplayer)) asks **Turn SSH Off**: **Turn Off** turns the
 switch off and the page goes on, and **B** leaves it on and goes back. It
 stays off after; turn it on again with **SSH** in Quick Settings or on this
 page. Developer Mode turned off turns it off too.
@@ -2912,17 +2911,17 @@ Open **Multiplayer** to start a new game with a friend.
 You can also open **MENU > Game > Multiplayer** in a supported game.
 Read the new game prompt before you leave your current game.
 
-* For two handhelds, choose **Host** on one and **Join** on the other.
+* For two handhelds, choose **Two Handhelds**. Then choose **Host** on one and **Join** on the other.
   A guest can also open **MENU > Connections > Multiplayer** without a game.
-  Join the same Wi-Fi network. Select **Nearby Games** on each handheld.
-  Nearby players can see the game title, system and four-digit room number.
-  The guest selects the game and checks the room number.
-  If the host starts a hotspot, join it in Wi-Fi settings first.
+  Choose **Wireless** on both. The host makes a wireless network of its own for the match, so you need no router and no password.
+  Your home Wi-Fi comes back when the match ends.
+  The guest sees the handhelds near it, each with its name and the system of its game. **A** on the right one joins it, and the match starts.
   For a USB data cable, choose **USB Cable** on both handhelds.
   If a handheld asks **Turn SSH Off**, choose **Turn Off**: SSH over USB uses the same port.
-  Compare the eight digits on both screens. Cancel if they differ.
-  Both players must agree before the host sends a temporary game copy.
+  A guest without the game gets a copy for the match alone. It is gone when the match ends.
   Only share games that you have permission to share.
+  Anyone with a ZyperOS handheld near you can join a host that waits. The host sees the name of the one that joined.
+  Sync, Share Games, Private Network and SSH over Wi-Fi stop until your own Wi-Fi is back.
   On NES, SNES, N64, GB, GBC and GBA, a match between two handhelds stops any active screen share.
   Volume, brightness and mute work on each handheld during the match.
   Press **MENU** to pause. Both games stop, and the other handheld shows **The other player paused**.
@@ -2953,17 +2952,13 @@ Read the new game prompt before you leave your current game.
   Choose **Screens** for the layout, **Swap Screens** for the order or **Stylus** for the pointer.
   In the browser, tap or drag on the DS touch screen.
   In Single, swap to the touch screen first. The MIC button simulates blowing into the DS microphone.
-* **Internet Room** needs a private relay server. Both players enter the same server IPv4 address and optional port.
-  The host gives the guest a single-use room code. It expires after 90 seconds.
-  After the guest joins, compare the separate pairing codes.
-  Slow connections can interrupt DS games. This feature does not connect to Nintendo services.
 * On NES, SNES, Nintendo 64, GB, GBC and GBA, choose **Phone or Computer** or **USB Controller**.
   The pages are the same as for Nintendo DS.
   NES, SNES and Nintendo 64 games use two controllers on one console.
   GB, GBC and GBA games use two linked consoles.
   The phone shows the second screen. A USB controller uses the handheld display.
-* For an existing GB or GBC save, use [Link Cable](#link-cable) in a compatible game.
-  New linked games use temporary saves. They do not change your regular saves.
+* On GB and GBC, **Two Handhelds** is the Game Boy's [Link Cable](#link-cable): each player has their own game and their own save.
+  Every other match uses temporary saves. They do not change your regular saves.
 
 See the [mode map](../tools/zypernet/MULTIPLAYER.md) for limits and checks.
 
@@ -2972,7 +2967,7 @@ See the [mode map](../tools/zypernet/MULTIPLAYER.md) for limits and checks.
 Choose a game with a two-player mode. Use a `.z64`, `.n64` or `.v64` file, or a ZIP with a compatible game.
 Each match has two players. Nintendo 64 has no **Take Turns** option.
 
-- For two handhelds, choose **Two Handhelds**. Use Wi-Fi, a hotspot, a USB data cable or an Internet Room with a private relay.
+- For two handhelds, choose **Two Handhelds**. Use **Wireless** or a USB data cable.
 - To add a phone to a running game, open **MENU > Game > Multiplayer > Phone or Computer**.
   The phone can show the game while the handheld uses hardware graphics.
   If the phone cannot receive a picture, use its controls and watch the handheld.
@@ -3023,16 +3018,14 @@ You can try **Multiplayer** even when no message appears.
 
 Choose **Two Handhelds** to play with a second ZyperOS device.
 A guest without the game can open **MENU > Connections > Multiplayer**.
-The host shows this path and the guest’s next choice.
-For a hotspot, join the network on the guest handheld first.
-Then choose **Nearby Games** on the guest.
+The host shows what to choose on the other one.
 
 During solo play, ZyperOS pauses the game while you choose a connection.
-For two handhelds, it waits for the other handheld before it asks about a temporary match.
+The page says what the match does to your game and your saves, before the press that starts it.
 Press **B** to cancel setup. You can then return to your solo game.
-The match uses separate temporary saves.
+A match uses separate temporary saves. Only GB and GBC on two handhelds use your own ([Link Cable](#link-cable)).
 Choose **Phone or Computer** for a browser. Use a trusted network.
-A Nintendo DS guest needs a copy of the game. The host must approve the transfer.
+A browser as the Nintendo DS guest needs a copy of the game. The host must approve it.
 **Devices Connected** means the devices can communicate.
 Both players must then open local wireless in the game.
 One player hosts the in-game match. The other joins.
@@ -3061,7 +3054,7 @@ before this one named it **Same Buttons**.
 The next game starts with **Take Turns** off.
 
 For GB, GBC and GBA, use two linked consoles.
-For an existing GB or GBC save, see [Link Cable](#link-cable).
+To play from your own GB or GBC save on two handhelds, see [Link Cable](#link-cable).
 
 ### A USB controller
 
@@ -3220,89 +3213,62 @@ It needs the page over HTTPS, which comes with a later update.
 
 On two handhelds, a Game Boy or Game Boy Color game can be linked as by the
 Game Boy's link cable: trade and battle in Pokémon, or play Tetris against
-each other. Two Pixel 2s, two Bricks, two Smart Pros, two RG35XX SPs, or any two of them:
-each Pixel 2 needs a Wi-Fi adapter in, and a Brick's, a Smart Pro's and an
-RG35XX SP's Wi-Fi is built in.
+each other. Each player has their own game and their own in-game save, and what
+you trade stays.
 
-**Link Cable** uses Gambatte and keeps each player's own in-game save.
-If you use ordinary mGBA, ZyperOS asks before it restarts the game on Gambatte.
-Save in the game first. A restart loses progress since your last in-game save.
-The separate **Two Handhelds** option starts a temporary linked match.
+It is in **MENU > Game > Multiplayer > Two Handhelds**. Until 1.1.2 it had a row of
+its own, **Link Cable**, with a four-digit code. The code is gone.
 
-Both handhelds need the same ZyperOS version. With 1.1.2 or older on one of
-them, the one that joins says that the other one did not answer. Update that
-one first ([System Update](#system-update)).
+Both handhelds need the same ZyperOS version. If they differ, the guest says
+**Update ZyperOS on both handhelds** ([System Update](#system-update)).
 
-1. Start the same game on both, or two that link (Pokémon Red and Blue).
-2. On one handheld, open **MENU > Game > Multiplayer > Link Cable**.
-   Select **Host**. The handheld starts its own Wi-Fi network.
-   It shows its name, for example `Pixel 2 7F2A`, and a new four-digit code.
-3. On the other handheld, open **MENU > Game > Multiplayer > Link Cable**.
-   Select **Join**. Select the host with **A**.
-   Enter the four digits from the host.
-   **A** enters the selected digit. **B** deletes it.
-   Press **START**.
-4. Both close their menus by themselves and the games go on, linked. A
-   notice says **Linked with Pixel 2 ...** (or **Brick ...**) on each. Use the link in the game
-   as with a real cable (in Pokémon, the Cable Club).
+1. Save in the game on both handhelds.
+2. On one handheld, open **MENU > Game > Multiplayer > Two Handhelds**.
+   Choose **Host**, then **Wireless**.
+   It waits, and says what to choose on the other one.
+3. On the other handheld, open its game and do the same with **Join**.
+   It lists the handhelds near it, each with its name and the system of its game.
+   Press **A** on the right one.
+4. Both games go on, linked. Use the link in the game as with a real cable (in
+   Pokémon, the Cable Club).
+
+The page says what happens to your game before you start. The link plays on
+Gambatte. A game that runs on mGBA starts again on it from your in-game save, and
+the page says **Save in the game first**. Your choice of core stays as it is.
+
+Two editions can link (Pokémon Red and Blue). Open your own edition first, then
+choose **Join** from its menu. A guest who joins from **MENU > Connections**
+plays their own copy of the host's game from its save, or a copy for the match
+alone when they have none. That copy is gone after the match, and it has no save.
+
+Each handheld makes or joins the network by itself. A Pixel 2, an R36S and the
+others with no Wi-Fi of their own need a Wi-Fi adapter for **Wireless**.
+
+**With a USB-C cable instead:** choose **USB Cable** on both handhelds, and join
+the two with one USB-C to USB-C cable. One of the two gives the other one power
+for as long as they are linked, so its battery goes down faster. Two R36Ses
+cannot link on a cable. A Smart Pro, a Smart Pro S and an RG35XX SP link by
+**Wireless** alone: their ports are no USB host.
 
 While two games are linked, neither can rewind or go in slow motion: the other
-one would not go with it, and a trade would break. The screen says so. Rewind
-starts anew once the link is over.
-
-Four digits are quick to type, not strong: someone nearby who records the
-handhelds joining could find the code. So while the link is up, nothing else
-of the handheld's (Developer Mode's SSH over Wi-Fi among it) answers on its
-network.
-
-**With a USB-C cable instead** (two Pixel 2s, two Bricks, a Pixel 2 with an
-R36S or a Brick, or a Brick with an R36S; not the
-Smart Pro or the RG35XX SP, whose ports are never a USB host): take the Wi-Fi adapters out and
-join the two with one USB-C to USB-C cable. The cable itself picks which one
-gives the power, each time it goes in, and that one joins first. An R36S
-always gives the power, from the moment the cable goes in, so it always joins
-first and the Pixel 2's row shows `Off` at once; two R36Ses cannot link on a
-cable:
-
-1. Open **MENU > Game > Multiplayer > Link Cable** on both handhelds.
-   One handheld shows **Join here first**.
-   The other shows `Needs Wi-Fi` until it receives power.
-2. On the first one, choose **Join**. It gives the other one power for as
-   long as they are linked, so its battery goes down faster. A Pixel 2 takes
-   450 mA from it, as from a computer's port in the Pixel 2's own firmware,
-   not the 1.5 A it takes from a computer: that much, on top of its own
-   game, made the one that gives the power restart.
-3. On the other one, the row changes to `Off` (a Pixel 2 shows no
-   **Computer Connected** for this power: it comes from a handheld, not a
-   computer): open **Link Cable** and choose **Host**. The two link with no
-   code.
-
-If both rows say `Needs Wi-Fi`, or the wrong choice only makes a sound, pull
-the cable out and put it back in. The port stays powering the other until
-you pull the cable out.
-
-The row says `Off`, `Waiting` (hosting, nobody yet), `Linked` or `Lost`.
-With no adapter in a Pixel 2, it says `Needs Wi-Fi`. The two games run in
-step, so while a menu is open on one, the other's game is paused too, a panel
-saying why, and it goes on when that one's does.
+one would not go with it, and a trade would break. The two games run in
+step, so while a menu is open on one, the other's game is paused too. It says
+**The other player paused** and goes on when that one's does.
 
 If the other one goes (the cable comes out, it goes out of range or turns
-off, or its game ends), a notice says **Link lost**, or that it left, and the
-game here is held, before it reads anything from the missing link, with a
-question:
+off, or its game ends), the game here is held, before it reads anything from the
+missing link, with a question:
 
-- **Link Again** opens the page: Host on one and Join on the other, and the
-  game goes on where it was. **B** is Link Again.
+- **Link Again** joins the two again. Choose it on both handhelds. The game goes
+  on where it was. **B** is Link Again.
 - **Keep Playing** lets the game go on without the other one, as a Game Boy
   with no cable in. Some games stop or go wrong then: one that waits for the
   other's next byte stands still, and one that sends gets nothing back.
 - **Quit** ends the game.
 
-On the cable the notice comes as the cable comes out. Over Wi-Fi it comes
-six seconds after the other one goes out of range or turns off, and at once
-when its game ends or it stops the link. If the code was typed wrong, the
-page says to check it; choose Join again. Choose Host or Join again to link
-once more. The game's end stops the link, however it ends, and each
+On the cable the question comes as the cable comes out. Over the air it comes up
+to six seconds after the other one goes out of range or turns off, and at once
+when its game ends. The game's end stops the link, however it ends, and each
 handheld's Wi-Fi comes back as it was. Nothing is saved to the Wi-Fi list.
 
 ## Sync
@@ -3663,8 +3629,8 @@ Games** and choose **Receive**: it makes its own Wi-Fi network and shows a
 code of four digits. On the one that sends, that handheld is on the Send To
 list as **Its own network**: choose it, type the code on the number pad and
 press **START**. Both need their Wi-Fi for this (a Wi-Fi adapter in, where
-it is not built in). When they are done, each one's Wi-Fi is as it was. As
-on the Link Cable, four digits are quick to type, not strong: nothing else
+it is not built in). When they are done, each one's Wi-Fi is as it was.
+Four digits are quick to type, not strong: nothing else
 of the handheld answers on that network, and games still come only after
 **Take Them**.
 

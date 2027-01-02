@@ -9,7 +9,7 @@ The USB power role has no effect on those seats.
 1. Select a game. Open **Details > Multiplayer**.
 2. Choose **Two Handhelds** if the equipment list opens.
 3. Choose **Host** on the first device. Choose **Join** on the second.
-4. Select **Wireless** on both. On the guest, choose the host by its name and its game.
+4. Select **Wireless** on both. On the guest, choose the host by its name and its game's system.
 
 The host makes a network of its own. Its name says the system and the handheld ([ways.c](../../src/zypernet/launcher/ways.c)), so the guest's list comes from a Wi-Fi scan, before it joins any network.
 The password is the same on every ZyperOS handheld. It keeps other devices from joining by accident and it is no secret, so anyone near can take the guest's place while the host waits. The host sees the name of the one that joined.

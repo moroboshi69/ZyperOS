@@ -10,22 +10,25 @@ In a build with **Multiplayer**, select a game and press **X** for **Details**. 
 |---|---|---|---|---|
 | NES · SNES | Each handheld runs the same console. The two exchange controller inputs. | The browser controls P2 and can receive the shared picture and sound. | The second controller operates P2. | Both players use the same buttons in turn. |
 | Nintendo 64 | Both handhelds use ParallelN64. They exchange buttons and stick positions. | A running game can keep hardware rendering. If video stops, use the phone as a controller. | The second controller operates P2. | Unavailable |
-| GB · GBC · GBA | Each handheld runs two linked consoles and shows its player's screen. | The handheld runs both consoles. The browser receives the second picture and sound. | The handheld shows both screens. The controller operates P2. | Unavailable |
+| GB · GBC | Each handheld runs its player's own game on Gambatte, with that player's own save. The two exchange the bytes of the link cable. | The handheld runs both consoles. The browser receives the second picture and sound. | The handheld shows both screens. The controller operates P2. | Unavailable |
+| GBA | Each handheld runs two linked consoles and shows its player's screen. | The handheld runs both consoles. The browser receives the second picture and sound. | The handheld shows both screens. The controller operates P2. | Unavailable |
 | Nintendo DS | Each handheld runs one DS. The two exchange local wireless packets. | The browser runs a second DS in WebAssembly after the host approves a game copy. | Unavailable | Unavailable |
 
-For a compatible GB or GBC game with existing saves, use **Link Cable**. This separate mode uses Gambatte, and both handhelds need the same ZyperOS version. Save in the game before you change cores.
+On GB and GBC, **Two Handhelds** is the Game Boy's link cable. What the players trade stays in their own saves. A game that runs on mGBA starts again on Gambatte from its in-game save, and the page says so before that press. Both handhelds need the same ZyperOS version.
 
 ## Connect two handhelds
 
 1. On the host, choose **Two Handhelds** and **Host**.
 2. On the guest, choose **Join**. Without a game selected, open **MENU > Connections > Multiplayer**.
-3. Choose **Nearby Games** on the same Wi-Fi network. Match the title and four-digit room number. For a hotspot, join the host's network first.
-4. Compare the separate eight-digit pairing codes on both screens. Cancel if they differ.
-5. The broker checks the core and game content. If the guest needs a copy, both players must approve the transfer. Share only games you have permission to share.
+3. Choose **Wireless** on both. The host makes a network of its own for the match, also when one of the two is on a Wi-Fi network.
+4. The guest picks the host in a list by its name and its game's system. That press is the last one: no code, no PIN and no question follow on either side.
+5. The broker checks the core and game content. If the guest has no copy of the game, the host sends one for the match alone. Share only games you have permission to share.
 
 For a wired match, select **USB Cable** on both handhelds. Use a data cable. The host controls P1 regardless of which device supplies power.
 
-**Internet Room** needs a private relay. Both players enter the same server IPv4 address and optional port. The guest enters the host's single-use invitation within 90 seconds. Compare the new pairing codes separately. ZyperOS does not provide a public relay.
+Everyone near the two can join the host's network while it is up, and take the guest's place. The host sees the name of the one that joined. Nothing of either handheld but the match answers on that network: Sync, Share Games, Private Network and SSH over Wi-Fi stop from the moment that it comes up until the player's own Wi-Fi is back (`make check-match-reach`). The Wi-Fi that a handheld was on is back after the match, a stop, a start that failed and a crash (`make check-radioback`).
+
+A room over the internet, through a private relay, is in the program and in its checks. The menu does not show it.
 
 ## Join from a browser
 
@@ -44,13 +47,13 @@ For DS, **Devices Connected** means the link is ready. After verification, the g
 
 ## Protect solo progress
 
-A new ZyperNet match uses temporary saves. The launcher keeps a running solo game paused during setup. Cancel to return to the game menu. On NES, SNES and N64, a phone or controller can also join a running game.
+A new ZyperNet match uses temporary saves, except GB and GBC on two handhelds, which play from each player's own. The launcher keeps a running solo game paused during setup. Cancel to return to the game menu. On NES, SNES and N64, a phone or controller can also join a running game.
 
 In a two-handheld match, press **MENU** for **Continue** and **Quit**. On NES, SNES, N64, GB, GBC and GBA, a pause stops both games, because each one needs the buttons of both players. The other handheld shows **The other player paused** until you continue. Hold **MENU** and **START** for one second to leave at once. The broker removes temporary files when the session ends.
 
 ## Trace a session
 
-- [ZyperNet](../../src/zypernet) owns every multiplayer connection: the rooms, the ways, the browser server, the PIN and the Link Cable's line. `make check-zypernet` fails when another file opens one.
+- [ZyperNet](../../src/zypernet) owns every multiplayer connection: the rooms, the ways, the browser server, the PIN and the cable between two Game Boys. `make check-zypernet` fails when another file opens one.
 - [System profiles](../../src/zypernet/profiles.h) map system tags to cores and transports. The [launcher](../../src/multiplayer_screen.c) selects a route and checks its requirements.
 - The [broker](../../src/zypernet/broker.c) handles pairing, game checks and transfers. [Diatom](../../diatom/src/netplay.c) runs the game. The [standalone lab](../../tools/zypernet/README.md) runs separately.
 - See the [mode map](../../tools/zypernet/MULTIPLAYER.md), [room lifecycle](../../tools/zypernet/ROOMS.md), [streaming protocol](../../tools/zypernet/STREAMING.md) and [DS browser adapter](../../tools/zypernet/ds/web/README.md).
