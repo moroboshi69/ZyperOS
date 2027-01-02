@@ -87,7 +87,7 @@
     <string name="zy_board_not_sure_desc">Ничего не записывает: карта использует экран %1$s по умолчанию.</string>
     <string name="zy_board_hint_black">Если экран остаётся чёрным, выберите другую плату и установите снова.</string>
     <string name="zy_panel_title">Какой экран у вашей консоли %1$s?</string>
-    <string name="zy_panel_sub">Консоли идут с одним из двух экранов, и карта не может определить, какой у вас. Если экран остаётся чёрным, установите снова с другим.</string>
+    <string name="zy_panel_sub">Консоли идут с одним из двух экранов, и карта не может определить, какой у вас. Если экран остаётся чёрным или белым, установите снова с другим.</string>
 
     <!-- Which ZyperOS -->
     <string name="zy_source_title">Какой ZyperOS?</string>
@@ -193,7 +193,7 @@
     <string name="zy_finished_update_what">Вставьте её в консоль %1$s и включите. Игры, музыка и сохранения остались как были.</string>
     <string name="zy_finished_put_in">Вставьте её в консоль и включите.</string>
     <string name="zy_finished_board">Если экран остаётся чёрным, выберите другую плату и установите снова.</string>
-    <string name="zy_finished_panel">Если экран остаётся чёрным, установите снова с другим экраном.</string>
+    <string name="zy_finished_panel">Если экран остаётся чёрным или белым, установите снова с другим экраном.</string>
     <string name="zy_done">Готово</string>
     <string name="zy_stopped">Остановлено</string>
     <string name="zy_stopped_nothing">Ничего не записано.</string>
