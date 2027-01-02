@@ -7,7 +7,7 @@ root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd)
 probe=$root/tools/zypernet/ds
 vendor=${ZYPEROS_VENDOR:-$root/vendor}
 image=${ZYPERNET_DS_IMAGE:-zyperos-ubuntu-ci:e1f89d9ab0ee}
-SHA=d614817e4f83fbcb90b1eacc98bb24b23f88d3f48cc1a7db843c26ebec139f9e
+SHA=fb0e5bebe79bef6eee6dff2a9204a894f4a19dca9c62edd85c3c86ca90c23fc9
 missing=
 if [ "${1:-}" = --missing ]; then missing=1; shift; fi
 out=${1:-"$vendor/cores/dsperate_zypernet_libretro.so"}

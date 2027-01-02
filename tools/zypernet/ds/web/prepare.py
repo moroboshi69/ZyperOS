@@ -39,6 +39,22 @@ def radio(src):
                          ' u64 clock() const { return us_timestamp_; } bool is_client() const { return is_mp_client_; }'
                          ' bool listens() const { return !(reg(W_PowerState) & 0x0200) && (reg(W_RXCnt) & 0x8000) &&'
                          ' reg(W_RXBufBegin) != reg(W_RXBufEnd); }'))
+    # Linked consoles bring their frames together by writing VCOUNT: the next
+    # line gets that number. GBATEK allows 202 to 212, in those lines only; no
+    # other event is at one of them. Without it the other console's frame stays
+    # where it was, and it may arm its answer too late for every command.
+    f = core / 'gpu/gpu.h'
+    decl = '  u16 line() const { return line_; }'
+    f.write_text(replace(f.read_text(), decl, decl +
+                         ' void write_line(u16 to) { if (to >= 202 && to <= 212 && line_ >= 202 && line_ <= 212)'
+                         ' step_ = static_cast<u16>(SCANLINES_PER_FRAME + to - line_); } u16 step_ = 1;'))
+    f = core / 'gpu/gpu.cpp'
+    s = replace(f.read_text(), 'line_ = static_cast<u16>((line_ + 1) % SCANLINES_PER_FRAME);',
+                'line_ = static_cast<u16>((line_ + step_) % SCANLINES_PER_FRAME); step_ = 1;')
+    f.write_text(replace(s, '  line_ = 0; hblank_done_ = false;\n', '  line_ = 0; step_ = 1; hblank_done_ = false;\n'))
+    f = core / 'io/io.cpp'
+    decl = '  case 0x2: dispstat[ci(cpu)] = '
+    f.write_text(replace(f.read_text(), decl, '  case 0x3: nds_.gpu.write_line(value); return; ' + decl.lstrip()))
 
 
 def browser(src):

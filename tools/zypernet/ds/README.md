@@ -85,6 +85,13 @@ A slow network or a slow console makes the game slow. It does not make the game 
 An earlier version gave the sender 25 ms and did not hold the client.
 A client's clock then ran ahead of the host's. Each command came after the client's game stopped to listen, and the game reported a communication error.
 
+A game also brings the two video frames together, so that the client prepares its answer before the command comes.
+It writes the register VCOUNT (`0x04000006`) in the lines 202 to 212, and the next line gets that number.
+GBATEK documents the write for linked consoles, and melonDS does it. The pinned DSperate source ignores it.
+`web/prepare.py` adds it to both cores. Without it the frames stay where the join left them.
+In about half of these places the client answers a command too late, the answer has no data and the host sends again.
+Mario Kart DS ends the match when that goes on. `match.s` writes VCOUNT once and counts a gap if the next line has another number.
+
 Byte 6 is the command number, which binds a command, its answer and its acknowledgement.
 The number wraps from 255 to 1. Power changes clear the pending requests and retain the counter.
 Update the adapters and broker together. The radio rejects frames of another version.

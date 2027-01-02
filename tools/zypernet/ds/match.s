@@ -45,6 +45,20 @@ start:
     mov r9, #0
     mov r10, #0
     mov r12, #0
+    @ A game brings its frames under the other console's by writing VCOUNT. The
+    @ line after this 208 is then 202, or it counts as a gap.
+    ldr r11, =0x04000006
+1:  ldrh r1, [r11]
+    cmp r1, #208
+    bne 1b
+    mov lr, #202
+    strh lr, [r11]
+1:  ldrh r1, [r11]
+    cmp r1, #208
+    beq 1b
+    cmp r1, #202
+    movne r1, #1
+    strne r1, [r5,#16]
     @ A page gives its DS the first button only after the first frame.
     mov r11, #4
 1:  mov lr,pc; b next_frame

@@ -13,7 +13,7 @@ dest=${1:-$vendor/zypernet}
 pin=ecb27c96a80dd2c4bf31a0316f9eef9354d73e04
 src_sha=7cf3eefc3acb325629026afccc338f9e7a38b688b229833ff444f1a53d4514d8
 js_sha=5177a81bbaa3ce9aa47d5eb8dc2a2a82d80d60dc09dd4903beec6bf483fd9b1b
-wasm_sha=db85018a8beb725c71811b4a2f44409555f91147e17bed7e9c20df1839df5c15
+wasm_sha=697fe96f8e0f956379e9473e1929bdbeea4b521e1d925f135a0507cd36209eaa
 checksum() {
     if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
 }
