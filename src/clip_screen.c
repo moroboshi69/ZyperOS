@@ -195,10 +195,9 @@ static void renamed(void *ctx) { rename_clip(ctx); }
 static void played_over(clip_menu *m)
 {
 	app *a = m->a;
-	const char *pv = plat_resident_last_preview();
 	bool on = true, back = false;
 
-	m->bg = pv && *pv ? IMG_LoadTexture(a->r, pv) : NULL;
+	m->bg = load_paused(a->r);
 	m->sel = 0;
 	m->at = anim_now();
 	uisound_play(DS_SOUND_ACCEPT);
@@ -264,7 +263,6 @@ static void stand(void) { plat_resident_line("SETCLIP\tdo=stand"); }
 static void menu_over(app *a, void *ctx)
 {
 	clip_menu *m = ctx;
-	const char *pv = plat_resident_last_preview();
 	void (*was_page)(app *, void *) = g_base_page;
 	void *was_ctx = g_base_ctx;
 	const char *ask = NULL;
@@ -272,7 +270,7 @@ static void menu_over(app *a, void *ctx)
 
 	if (!strcmp(plat_resident_paused_for(), "played")) { played_over(m); return; }
 
-	m->bg = pv && *pv ? IMG_LoadTexture(a->r, pv) : NULL;
+	m->bg = load_paused(a->r);
 	m->loop = plat_resident_clip_loop();
 	if (m->loop < 0 || m->loop > 2) m->loop = 0;
 	m->speed = plat_resident_clip_speed() / 100.0;

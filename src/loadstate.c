@@ -656,10 +656,9 @@ void loadstate_answer(const char *path, int w, int h, unsigned seq, const char *
 			if (bar.h < 2) bar.h = 2;
 		}
 	} else {
-		const char *pv = plat_resident_last_preview();
 		SDL_Rect zu = zyper_rect();
 
-		if (pv && *pv) paused = IMG_LoadTexture(a->r, pv);
+		paused = load_paused(a->r);
 		if (!target_on(a->r, d.canvas)) goto out;
 		draw_paused(a, paused);
 		have_from = scaled_read(a->r, d.canvas, NULL, d.out, NULL, &all, from);
