@@ -35,7 +35,7 @@
 #include "../src/bootmount.h"
 #include "../src/leftover.h"
 
-#define BOOT_MOUNT "/run/zyperos-boot"
+#define BOOT_MOUNT BOOTMOUNT_UPDATE
 
 static char g_part[2][512], g_bootdev[512], g_bootdir[256], g_slot;
 static bool g_mounted, g_remounted, g_trial, g_once;

@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "sshlink.h"
+#include "bootmount.h"
 #include "phonelink.h"
 #include "rmtree.h"
 #include "spawn.h"
@@ -493,12 +494,14 @@ out:
 static pid_t spawn(sshlink_mode mode, const char *listen, const char *key, int errfd)
 {
 	static char *const env[] = { (char *)"PATH=/usr/sbin:/usr/bin:/sbin:/bin", NULL };
+	static const char *const passing[] = BOOTMOUNT_PASSING;
 	const char *argv[SSHLINK_ARGV];
 	struct sigaction dfl;
 	struct rlimit lim;
 	sigset_t none;
 	pid_t pid;
 	int null, maxfd, sig;
+	size_t i;
 
 	if (sshlink_argv(mode, listen, key, argv) == 0) return -1;
 	sigemptyset(&none);
@@ -536,6 +539,9 @@ static pid_t spawn(sshlink_mode mode, const char *listen, const char *key, int e
 	if (unshare(CLONE_NEWNS) != 0) _exit(2);
 	/* Private, so the binds below stay in here */
 	if (mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0) _exit(3);
+	/* And the boot partition's mount of this moment not kept in here for as
+	 * long as SSH runs (src/bootmount.h). EINVAL: none was there */
+	for (i = 0; i < sizeof passing / sizeof *passing; i++) umount2(passing[i], MNT_DETACH);
 	if (mount(RUN_SHADOW, "/etc/shadow", NULL, MS_BIND, NULL) != 0) _exit(4);
 	if (mount(RUN_HOME, "/root", NULL, MS_BIND, NULL) != 0) _exit(5);
 	execve(dropbear(), (char *const *)argv, env);

@@ -400,13 +400,13 @@ en = Scan a code to open a screenshot on your phone. In Album, press X on the sc
 zh-Hans = 扫描二维码即可在手机上打开截图。在相册中，在截图上按 X。
 es = Escanea un código para abrir una captura en tu celular. En Álbum, presiona X sobre la captura.
 pt-BR = Leia um código para abrir uma captura no celular. No Álbum, aperte X na captura.
-fr = Scannez un code pour ouvrir une capture sur votre téléphone. Dans Album, appuyez sur X sur la capture.
-de = Scanne einen Code, um einen Screenshot auf dem Handy zu öffnen. Drücke in Album auf dem Screenshot X.
+fr = Ouvrez une capture sur un téléphone par code QR. Dans Album, appuyez sur X sur la capture.
+de = Öffne einen Screenshot per QR-Code auf dem Handy. Drücke in Album auf dem Screenshot X.
 ja = コードを読み取ると、スクショをスマホで開けます。アルバムでスクショを選んで X を押します。
 it = Scansiona un codice per aprire uno screenshot sul telefono. In Album, premi X sullo screenshot.
 vi = Quét mã để mở ảnh màn hình trên điện thoại. Trong Album, nhấn X trên ảnh.
 ko = 코드를 스캔해 스크린샷을 휴대폰에서 열어요. 앨범에서 스크린샷에 대고 X를 누르세요.
-ru = Отсканируйте код, чтобы открыть скриншот на телефоне. В «Альбоме» нажмите X на скриншоте.
+ru = Откройте скриншот на телефоне по QR-коду. В «Альбоме» нажмите X на скриншоте.
 
 [whatsnew.vhs_line]
 note = Under VHS Effect (speed.vhs): the look of a video tape over clips, or all of Album. MENU is the button. %s is a row there, Album Settings (album.settings). At most three lines of 600 units, beside its picture.

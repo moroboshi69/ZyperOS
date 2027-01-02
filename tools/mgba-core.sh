@@ -41,7 +41,14 @@ fetch() {
 }
 WORK=$OUT/work.$$
 mkdir -p "$WORK/src"
-trap 'rm -rf "$WORK"' EXIT
+# Ends 1 unless it reached DONE=1, also where bash 3.2 ends 0 (tools/exit-trap-check.py)
+on_exit() {
+	exit_rc=$?
+	rm -rf "$WORK"
+	[ "$exit_rc" != 0 ] || [ "${DONE-}" = 1 ] || { echo "$0: stopped before its end" >&2; exit_rc=1; }
+	exit "$exit_rc"
+}
+trap on_exit EXIT
 fetch "https://codeload.github.com/libretro/mgba/tar.gz/$pin" "mgba-$pin.tar.gz" \
 	396d749cce8fe3358b29cbb1db479b1816a151bd688ee45b1d241503cbc40243
 fetch https://github.com/mgba-emu/mgba/commit/543a197582c30364584d773a974d7f991892fa43.patch \
@@ -64,3 +71,4 @@ done
 } > "$OUT/build.log" 2>&1 || { tail -20 "$OUT/build.log" >&2; exit 1; }
 mv -f "$WORK/out/mgba_libretro.$ext" "$core"
 echo "  built  $core"
+DONE=1

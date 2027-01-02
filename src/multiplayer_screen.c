@@ -1443,6 +1443,7 @@ void multiplayer_shot(app *a, const char *kind)
 		{ "busy",        S_MULTIPLAYER_ROW, S_MULTIPLAYER_BUSY },
 		{ "unavailable", S_MULTIPLAYER_ROW, S_MULTIPLAYER_UNAVAILABLE },
 		{ "no-wifi",     S_MULTIPLAYER_ROW, S_MULTIPLAYER_NO_WIFI },
+		{ "link-lost",   S_MULTIPLAYER_ROW, S_LINK_LOST },
 	};
 	for (size_t i = 0; i < sizeof results / sizeof *results; i++)
 		if (!strcmp(kind, results[i].kind)) {
@@ -1526,6 +1527,7 @@ void multiplayer_shot(app *a, const char *kind)
 	             .name = self, .near = near.count || !strcmp(kind, "looking") ? &near : NULL, .solo = mine,
 	             .picked = !strcmp(kind, "joining") ? other : NULL };
 	if (w.picked) w.kind = match_kind(&mine, mp_system("NES"));
+	if (!strcmp(kind, "no-network")) w.waits = true, w.joins = "";
 	const bool pinless = !strcmp(kind, "pinless");
 	if (pinless || !strcmp(kind, "scan") || !strcmp(kind, "manual") || !strcmp(kind, "iphone")) {
 		w.name = "zyperos.local";

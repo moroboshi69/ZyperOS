@@ -135,6 +135,9 @@ MAIN_SRC += src/lidrun.c src/portzip_run.c
 # The Grid's covers, asked for by the shelf main.c keeps
 MAIN_SRC += src/gridcovers.c
 
+# A linked game's panel, drawn by the menus' own code (panel_show, panel_pass_begin)
+MAIN_SRC += src/linkpanel.c
+
 # A clip's controls, drawn with a film's own code (video_player.c and nowplaying_screen.c, above)
 MAIN_SRC += src/clipcontrols.c
 
