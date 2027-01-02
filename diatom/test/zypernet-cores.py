@@ -189,6 +189,9 @@ def check(system, program, dirty):
             b.hear('LINKBACK')
             b.ask('RESUME', 'RUNNING')
             (tmp / 'go').touch()
+            # What is down as the player resumes is the menu's, until let go
+            a.ran(1)
+            b.ran(1)
             if kind in ('gb', 'gbc'):
                 # START on one of them gives it the clock
                 first = sides[kind == 'gbc']
