@@ -36,6 +36,19 @@
  * it is a gauge's bad answer, as one after a resume can be */
 #define BATT_EMPTY_MV_FLOOR 2700
 
+/* Whether a level holds beside its gauge's voltage `mv`, 0 for none read,
+ * where the level stands alone. Not under that floor: the level is made from
+ * the same gauge, so it is no reading either. An R36S's gauge read 1.0 to
+ * 1.3 V at every start while the handheld ran on the battery (Board 652, its
+ * chip's calibration words; docs/devices/r36s.md, "The gauge's voltage
+ * words"), so its level was 0% and each start on the battery powered off.
+ * No level says nothing and ends nothing: an unknown battery is not an empty
+ * one. */
+static inline bool batt_level_holds(int mv)
+{
+	return mv == 0 || mv >= BATT_EMPTY_MV_FLOOR;
+}
+
 typedef enum {
 	BATT_FINE,           /* not empty, or not yet */
 	BATT_EMPTY_LEVEL,    /* at or under BATT_EMPTY_PCT, two readings in a row */

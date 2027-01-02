@@ -1833,6 +1833,19 @@ int main(void)
 		   c == 1 ? "on the charger, an empty reading says no save-now notice" :
 		            "an empty battery's first reading says the save-now notice once, before any USR1");
 	}
+	/* A level beside a voltage no handheld runs on is no reading
+	 * (batt_level_holds, src/battempty.h; an R36S's log, Board 652: 0% at
+	 * 1.18 V): it ends no port and says no notice, and the charger still
+	 * holds Auto Off. At 2.7 V, the same level ends it as before */
+	for (int c = 0; c < 2; c++) {
+		reset(); has_vol[0] = has_menu[1] = true; limit = 3;
+		times[0] = 6000; times[1] = 11000; times[2] = 16000;
+		batt_len = 1; batt_seq[0] = 0; batt_mv_seq[0] = c == 0 ? 1178 : BATT_EMPTY_MV_FLOOR;
+		run_loop();
+		ck(c == 0 ? kills == 0 && save_shows == 0 && lowbat_calls == 0 : kills == 1 && save_shows == 1,
+		   c == 0 ? "0% at 1.18 V over a port is no reading: no USR1, no notice, no disc" :
+		            "0% at 2.7 V over a port is an empty battery");
+	}
 	/* "Battery almost empty" (DESIGN.md 11.78) over a port: the first reading
 	 * at the critical level off the charger says it, once, and nothing else
 	 * changes: no USR1, the disc's readings as before (lowbat_reading, over

@@ -102,6 +102,13 @@ int main(void)
 	for (i = 0, v = BATT_FINE; i < 10; i++) v = batt_empty_note(&e, false, -1, false, EMPTY - 200, EMPTY);
 	CHECK(v == BATT_FINE, "the voltage: with no battery read at all, never (the cable is not known)");
 
+	/* A level beside a voltage no handheld runs on is none (an R36S's log,
+	 * Board 652: 0% at 1.18 V, and it turned off at each start) */
+	CHECK(!batt_level_holds(1178) && !batt_level_holds(996) && !batt_level_holds(-1704) &&
+	      !batt_level_holds(BATT_EMPTY_MV_FLOOR - 1), "a level at a voltage under 2.7 V is no level");
+	CHECK(batt_level_holds(BATT_EMPTY_MV_FLOOR) && batt_level_holds(EMPTY - 200) && batt_level_holds(4200),
+	      "a level at 2.7 V or over is one, an empty battery's too");
+
 	/* Both, and the cable after */
 	e = (batt_empty){ 0 };
 	v = readings(&e, 3, BATT_EMPTY_PCT, false, EMPTY - 20);

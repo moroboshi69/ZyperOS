@@ -20,6 +20,7 @@
 #include "startword.h"
 #include "portpad.h"
 #include "atomic.h"
+#include "battempty.h"    /* batt_level_holds */
 #include "bootlock.h"
 #include "bootmount.h"
 #include "gadget.h"
@@ -3675,6 +3676,27 @@ const char *plat_battery_info_path(void)
 	return dir && *dir ? dir : RK_BATTERY;
 }
 
+/* Whether the gauge's level is a reading, by the voltage beside it
+ * (batt_level_holds): the log says it when it changes. No file, and the 0 of
+ * the RK817's driver before its first reading, are no voltage, and the level
+ * stands alone. */
+static bool level_holds(int pct)
+{
+	static bool lost;
+	const int mv = read_int(RK_BATTERY "/voltage_avg") / 1000;
+	const bool holds = batt_level_holds(mv);
+
+	if (holds == lost) {
+		lost = !holds;
+		if (lost)
+			fprintf(stderr, "battery: the gauge reads %d mV, under the %d mV a handheld runs on: its level, %d%%, is no reading\n",
+			        mv, BATT_EMPTY_MV_FLOOR, pct);
+		else
+			fprintf(stderr, "battery: the gauge reads %d mV: its level, %d%%, is a reading again\n", mv, pct);
+	}
+	return holds;
+}
+
 bool plat_battery(int *pct, bool *charging)
 {
 	int fake = read_int("/tmp/zyperos_fake_batt");
@@ -3688,7 +3710,7 @@ bool plat_battery(int *pct, bool *charging)
 		return true;
 	}
 	if (pct) {
-		if ((v = read_int(RK_BATTERY "/capacity")) < 0) return false;
+		if ((v = read_int(RK_BATTERY "/capacity")) < 0 || !level_holds(v)) return false;
 		*pct = v;
 	}
 	if (charging) {
