@@ -177,6 +177,7 @@ int main(void)
 	p = follower(OLD);
 	follow_hold(true);
 	ck(proc_state(p) == 'T', "one that cannot be asked is stopped as it is");
+	ck(follow_lives(), "  and is there, stopped or not");
 	follow_hold(false);
 	r = f->rounds;
 	ck(comes(&f->rounds, r + 1), "  and goes on");
@@ -187,7 +188,9 @@ int main(void)
 	t = now_ms();
 	follow_hold(true);
 	ck(now_ms() - t < FOLLOW_STANDS_MS && lseek(log, 0, SEEK_END) == 0, "one that ends as it is asked: no wait for it");
+	ck(!follow_lives(), "  and it is there no more, before anybody waited for it");
 	done(p);
+	ck(!follow_lives(), "  nor after");
 	follow_hold(true);
 	ck(lseek(log, 0, SEEK_END) == 0, "one that is gone: none either");
 

@@ -246,8 +246,8 @@ bool zyapp_picks_add(const struct zyapp_picks *had, const char *name, char *out,
 
 /* ---- The command line for the box ---- */
 
-/* zyrun, --net, --ca FILE, --cache DIR, --cards STAGE, --send, --eq and its
- * three files, --rumble DIR, --motor, --lights DIR, --keys FILE, --fb,
+/* zyrun, --net, --ca FILE, --cache DIR, --cards STAGE, --send, --eq or
+ * --sound and its three words, --rumble DIR, --motor, --lights DIR, --keys FILE, --fb,
  * --folder SRC NAME for the manifest's folder and each pick, --app DIR,
  * --data DIR, --, the program: 42 words at the most, and NULL after them
  * (check-zyapp has them all at once) */
@@ -272,6 +272,10 @@ struct zyapp_more {
 	 * folder for the keeper's words with portkeys was given, --send): the
 	 * box is told, for an app that has the card and its keeper's stage */
 	bool send;
+	/* The shared output's: the door to the sound's keeper, by the number
+	 * zyrun has it under, and the app's two ALSA files (src/zyrun.h, "The
+	 * sound beside a song"); sound[0] NULL for none. In place of eq */
+	const char *sound[3];
 };
 
 struct zyapp_plan {
@@ -307,6 +311,7 @@ struct zyapp_plan {
  *                                card reaches a box by a stage alone
  *                                (src/zyrun.h, "A card in the box")
  *   --eq SHARE CONF HOOK         only with the three given
+ *   --sound FD CONF HOOK         in its place, only with the three given
  *   --rumble DIR                 only with rumble asked for and allowed, and
  *                                the folder with the motor's pipe given
  *                                (src/zyrun.h, "The motor"): an app without

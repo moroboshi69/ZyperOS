@@ -39,6 +39,7 @@
 #include "stats.h"
 #include "texload.h"
 #include "theme.h"
+#include "share_screen.h"
 #include "ui.h"
 #include "wdog.h"
 
@@ -702,6 +703,27 @@ int sys_at_tag(const app *a, const char *tag)
 	for (int i = 0; i < sys_kept(a); i++)
 		if (!a->view[i].owner && !strcmp(a->sys.systems[i].tag, tag)) return i;
 	return -1;
+}
+
+int sys_lend(app *a, const char *tag)
+{
+	const systems_cfg *all = all_systems();
+	const int at = sys_kept(a);
+
+	for (int i = 0; all && at < CFG_MAX_SYSTEMS && i < all->count; i++) {
+		if (strcmp(all->systems[i].tag, tag)) continue;
+		a->sys.systems[at] = all->systems[i];
+		memset(&a->view[at], 0, sizeof a->view[at]);
+		a->parked++;
+		display_load(a);
+		return at;
+	}
+	return -1;
+}
+
+void sys_lent_back(app *a, int at)
+{
+	if (at >= 0) a->parked--;
 }
 
 int shelf_recents_at(const app *a)

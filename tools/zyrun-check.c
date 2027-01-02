@@ -186,6 +186,24 @@ static void command_lines(void)
 	         LINE("--cards", "stage", "--app", "/a", "--data", "/d", "--", "/app/x"));
 	bad_line(ZYRUN_BAD_PATH, "eq.conf", "one of the equalizer's files not named from /",
 	         LINE("--eq", "/s", "eq.conf", "/h", "--app", "/a", "--data", "/d", "--", "/app/x"));
+	check(parse(&p, &at, LINE("--sound", "9", "/run/zyperos/app_eq.conf", "/run/zyperos/app_eq.hook", "--app", "/a",
+	                          "--data", "/d", "--", "/app/x")) == ZYRUN_OK && p.sound == 9 && !p.eq[0] &&
+	      strcmp(p.alsa[0], "/run/zyperos/app_eq.conf") == 0 && strcmp(p.alsa[1], "/run/zyperos/app_eq.hook") == 0,
+	      "--sound: the door to the sound's keeper, and the app's two ALSA files");
+	bad_line(ZYRUN_BAD_TWICE, "--sound", "--sound twice",
+	         LINE("--sound", "9", "/c", "/h", "--sound", "9", "/c", "/h", "--app", "/a", "--data", "/d", "--", "/app/x"));
+	bad_line(ZYRUN_BAD_SOUND, NULL, "--sound and --eq",
+	         LINE("--sound", "9", "/c", "/h", "--eq", "/s", "/c", "/h", "--app", "/a", "--data", "/d", "--", "/app/x"));
+	bad_line(ZYRUN_BAD_VALUE, "--sound", "--sound with one file where it takes two",
+	         LINE("--app", "/a", "--data", "/d", "--sound", "9", "/c"));
+	bad_line(ZYRUN_BAD_PATH, "hook", "one of the sound's files not named from /",
+	         LINE("--sound", "9", "/c", "hook", "--app", "/a", "--data", "/d", "--", "/app/x"));
+	bad_line(ZYRUN_BAD_FILE, "2", "a standard file as the sound's door",
+	         LINE("--sound", "2", "/c", "/h", "--app", "/a", "--data", "/d", "--", "/app/x"));
+	bad_line(ZYRUN_BAD_FILE, "9x", "a door that is no number",
+	         LINE("--sound", "9x", "/c", "/h", "--app", "/a", "--data", "/d", "--", "/app/x"));
+	bad_line(ZYRUN_BAD_FILE, "99999999999999999999", "a door that is no file's number",
+	         LINE("--sound", "99999999999999999999", "/c", "/h", "--app", "/a", "--data", "/d", "--", "/app/x"));
 	bad_line(ZYRUN_BAD_NAME, "Card", "a card folder under the box's name for the card",
 	         LINE("--folder", "/m", "Card", "--app", "/a", "--data", "/d", "--", "/app/x"));
 	bad_line(ZYRUN_BAD_NAME, "Card 2", "or for the second card",
@@ -1079,10 +1097,10 @@ static void filter(void)
 	static const uint32_t families[] = { 0, 1, 2, 10, 16, 17, 38 };
 	struct zyrun_insn plain[ZYRUN_FILTER_MAX], net[ZYRUN_FILTER_MAX], other[ZYRUN_FILTER_MAX];
 	struct zyrun_insn older[ZYRUN_FILTER_MAX];
-	int nplain = zyrun_filter(&zyrun_aarch64, ME, false, ZYRUN_RET_KILL, plain, ZYRUN_FILTER_MAX);
-	int nnet = zyrun_filter(&zyrun_aarch64, ME, true, ZYRUN_RET_KILL, net, ZYRUN_FILTER_MAX);
-	int nother = zyrun_filter(&zyrun_aarch64, 77, false, ZYRUN_RET_KILL, other, ZYRUN_FILTER_MAX);
-	int nolder = zyrun_filter(&zyrun_aarch64, ME, false, ZYRUN_RET_KILL_THREAD, older, ZYRUN_FILTER_MAX);
+	int nplain = zyrun_filter(&zyrun_aarch64, ME, false, false, ZYRUN_RET_KILL, plain, ZYRUN_FILTER_MAX);
+	int nnet = zyrun_filter(&zyrun_aarch64, ME, true, false, ZYRUN_RET_KILL, net, ZYRUN_FILTER_MAX);
+	int nother = zyrun_filter(&zyrun_aarch64, 77, false, false, ZYRUN_RET_KILL, other, ZYRUN_FILTER_MAX);
+	int nolder = zyrun_filter(&zyrun_aarch64, ME, false, false, ZYRUN_RET_KILL_THREAD, older, ZYRUN_FILTER_MAX);
 	struct call c;
 	char what[160];
 	int i, j, ok;
@@ -1096,8 +1114,8 @@ static void filter(void)
 	check(nnet == nplain + 2, "the internet permission adds two instructions: the look at a socket's family in "
 	                          "place of a no, and no rule for bind");
 	check(nnet <= ZYRUN_FILTER_MAX && nnet <= 4096, "the longer one fits zyrun's room for it and the kernel's 4096");
-	check(zyrun_filter(&zyrun_aarch64, ME, true, ZYRUN_RET_KILL, net, nnet - 1) == -1 &&
-	      zyrun_filter(&zyrun_aarch64, ME, true, ZYRUN_RET_KILL, net, nnet) == nnet,
+	check(zyrun_filter(&zyrun_aarch64, ME, true, false, ZYRUN_RET_KILL, net, nnet - 1) == -1 &&
+	      zyrun_filter(&zyrun_aarch64, ME, true, false, ZYRUN_RET_KILL, net, nnet) == nnet,
 	      "a filter that does not fit is none (-1), never a cut one");
 
 	printf("calls an app never makes: EPERM\n");
@@ -1517,6 +1535,29 @@ static void filter(void)
 		}
 	check(ok, "semget, semop, semctl, shmget, shmat, shmctl and shmdt go on: whoever starts the app removes "
 	          "what it left of them");
+	{
+		/* With the shared output: those eight are no calls, and nothing
+		 * else of the filter is another one */
+		struct zyrun_insn beside[ZYRUN_FILTER_MAX], both[ZYRUN_FILTER_MAX];
+		const int n = zyrun_filter(&zyrun_aarch64, ME, false, true, ZYRUN_RET_KILL, beside, ZYRUN_FILTER_MAX);
+		const int m = zyrun_filter(&zyrun_aarch64, ME, true, true, ZYRUN_RET_KILL, both, ZYRUN_FILTER_MAX);
+		uint32_t nr;
+
+		ok = n == nplain + 16 && m == nnet + 16 && well_formed(beside, n) && well_formed(both, m);
+		for (i = 0; i < (int)(sizeof MIX / sizeof MIX[0]); i++)
+			if (answer(beside, n, MIX[i].nr, 1024) != ENOSYS_ || answer(both, m, MIX[i].nr, 0) != ENOSYS_) ok = 0;
+		for (nr = 0; nr <= ZYRUN_NR_NEWEST + 1; nr++) {
+			if (nr >= 190 && nr <= 197) continue;
+			for (j = 0; j < 3; j++) {
+				const uint32_t arg = j == 0 ? 0 : j == 1 ? ME : 0xffffffffu;
+
+				if (answer(beside, n, nr, arg) != answer(plain, nplain, nr, arg) ||
+				    answer(both, m, nr, arg) != answer(net, nnet, nr, arg))
+					ok = 0;
+			}
+		}
+		check(ok, "with --sound each of the eight is answered ENOSYS, and every other call as without it");
+	}
 
 	printf("a call newer than the list\n");
 	check(answer(plain, nplain, ZYRUN_NR_NEWEST, 0) == ALLOW && answer(plain, nplain, ZYRUN_NR_NEWEST + 1, 0) == ENOSYS_ &&

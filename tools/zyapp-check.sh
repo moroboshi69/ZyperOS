@@ -71,7 +71,7 @@ bad() { echo "  FAIL $1"; fails=$((fails + 1)); }
 # 1.
 echo "the image"
 grep -q '^HELPER_ELF_apps := $(BUILD)/zyapp$' mk/cross.mk &&
-	grep -q '^$(BUILD)/zyapp: tools/zyapp.c tools/zycard.h src/cardlogs.h src/reportcard.h src/safemove.h src/zyapp.c src/zyapp.h src/zyrun.c src/zyrun.h src/cardown.h src/cardruns.h src/zypack.c src/zypack.h src/logcap.c src/logcap.h src/cardask.c src/cardask.h src/cardbios.h src/carddo.c src/carddo.h src/sendkeep.c src/sendkeep.h src/sendask.c src/sendask.h src/sendlink.c src/sendlink.h src/movedkeep.c src/movedkeep.h src/movedlist.c src/movedlist.h src/movedfold.c src/movedfold.h$' mk/cross.mk &&
+	grep -q '^$(BUILD)/zyapp: tools/zyapp.c tools/zycard.h tools/appsound.h src/mixbus.h src/mixlevels.h src/mixsession.h src/btvol.h src/eqdsp.h src/cardlogs.h src/reportcard.h src/safemove.h src/zyapp.c src/zyapp.h src/zyrun.c src/zyrun.h src/cardown.h src/cardruns.h src/zypack.c src/zypack.h src/logcap.c src/logcap.h src/cardask.c src/cardask.h src/cardbios.h src/carddo.c src/carddo.h src/sendkeep.c src/sendkeep.h src/sendask.c src/sendask.h src/sendlink.c src/sendlink.h src/movedkeep.c src/movedkeep.h src/movedlist.c src/movedlist.h src/movedfold.c src/movedfold.h$' mk/cross.mk &&
 	ok "a device that starts apps builds it, with -Werror (mk/cross.mk, its helper \"apps\")" ||
 	bad "mk/cross.mk does not build zyapp for the helper \"apps\""
 mkdir -p build-native
@@ -123,9 +123,9 @@ grep -q '$(INSTALL) -D -m 0755 $(@D)/$(ZYPEROS_BUILD_DIR)/zyapp $(TARGET_DIR)/us
 	plastron/buildroot/package/zyperos/zyperos.mk &&
 	ok "its image carries it in /usr/lib/zyperos, beside zyrun (plastron's package/zyperos)" ||
 	bad "plastron's package/zyperos does not put zyapp in /usr/lib/zyperos for a device that starts apps"
-grep -q "printf 'has%s.n' .*\$(if \$(filter apps,\$(ZYDEV_HELPERS)), apps)\"" \
+grep -q "printf 'has%s.n' .*\$(if \$(filter apps,\$(ZYDEV_HELPERS)), apps\$(if \$(BR2_PACKAGE_ZYPEROS_EQ), app-sound))\"" \
 	plastron/buildroot/package/zyperos/zyperos.mk &&
-	ok "and its \"has\" line says apps (/etc/zyperos/system)" ||
+	ok "and its \"has\" line says apps, and app-sound where the sound's plugin is in it too (/etc/zyperos/system)" ||
 	bad "the image's \"has\" line does not say apps where it carries zyapp"
 
 # How the keeper learns the app's end: one way, on every kernel. It is a
@@ -295,11 +295,11 @@ if [ -n "$runs" ]; then
 	# where the run itself is skipped
 	{
 		${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -O1 -g -Isrc -DZYAPP_ZYRUN="\"$W/zyapp-zyrun\"" \
-			-o "$W/zyapp" tools/zyapp.c src/zyapp.c src/zyrun.c src/zypack.c src/logcap.c src/cardask.c src/carddo.c src/sendkeep.c src/sendask.c src/sendlink.c src/movedkeep.c src/movedlist.c src/movedfold.c -lpthread
+			-o "$W/zyapp" tools/zyapp.c src/zyapp.c src/zyrun.c src/zypack.c src/logcap.c src/cardask.c src/carddo.c src/sendkeep.c src/sendask.c src/sendlink.c src/movedkeep.c src/movedlist.c src/movedfold.c -lpthread -lm
 		# The same on a kernel that states what the check says it states
 		# (tools/uname-said.c): no computer's own states a level for apps
 		${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -O1 -g -Duname=uname_said -Isrc -DZYAPP_ZYRUN="\"$W/zyapp-zyrun\"" \
-			-o "$W/zyapp-said" tools/zyapp.c tools/uname-said.c src/zyapp.c src/zyrun.c src/zypack.c src/logcap.c src/cardask.c src/carddo.c src/sendkeep.c src/sendask.c src/sendlink.c src/movedkeep.c src/movedlist.c src/movedfold.c -lpthread
+			-o "$W/zyapp-said" tools/zyapp.c tools/uname-said.c src/zyapp.c src/zyrun.c src/zypack.c src/logcap.c src/cardask.c src/carddo.c src/sendkeep.c src/sendask.c src/sendlink.c src/movedkeep.c src/movedlist.c src/movedfold.c -lpthread -lm
 		${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -O1 -g -Isrc -o "$W/zyapp-zyrun" tools/zyrun.c src/zyrun.c
 		# The program of the check's packs: what its environment says, and
 		# the folders it has in /media, into /data/ran
@@ -319,7 +319,7 @@ if [ -n "$runs" ]; then
 			> "$W/zyapp-prog.c"
 		${CC:-cc} -O1 -o "$W/zyapp-prog" "$W/zyapp-prog.c"
 		${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -O1 -g -pthread -Isrc -o "$W/zyapp-probe" tools/zyrun-probe.c \
-			src/zyrun.c src/cardask.c
+			src/zyrun.c src/cardask.c -lm
 	} 2> "$W/zyapp.log"
 	AS=
 	if [ "$(id -u)" != 0 ]; then
@@ -404,6 +404,15 @@ if [ -n "$runs" ]; then
 	holder=$!
 	i=0
 	while [ $i -lt 50 ] && [ ! -e "$I/held" ] && kill -0 "$holder" 2> /dev/null; do sleep 0.1; i=$((i + 1)); done
+	# A song beside an app plays through that mix: the sweep of the groups
+	# alone leaves it
+	was=$("$P" --ipc count)
+	$AS "$Z" sweep --groups "beside a song" 2> "$I/groups"
+	rc=$?
+	[ "$rc" = 0 ] && [ "$was" != 0 ] && [ "$("$P" --ipc count)" = "$was" ] &&
+		grep -q '^zyapp: sweep beside a song: 0 shared memory segments (0 still attached), 0 semaphore sets and 0 message queues removed' "$I/groups" &&
+		ok "zyapp sweep --groups: the card's mix a song plays through is left as it was, and the line says so" ||
+		bad "zyapp sweep --groups gave $rc, \"$(cat "$I/groups")\", and left: $("$P" --ipc count), which was $was"
 	said=$($AS "$Z" sweep "with a holder" 2>&1)
 	case $said in
 	*"the segment with key 0x400 is still attached by 1 (made by process $holder, "*) line=1 ;;
@@ -1263,6 +1272,34 @@ b"
 	[ "$rc" = 0 ] && grep -q 'no script, and no ZY_KEYS or ZY_SHOTS left from its starter' "$D/probe.out" &&
 		ok "and a start with no such word gives the app no script, whatever its starter's environment says" ||
 		bad "a start with ZY_KEYS in its environment gave $rc: $(grep -v '^  ok' "$D/probe.out" | head -5)"
+	# The shared output (src/zyrun.h, "The sound beside a song"): the
+	# keeper of zyapp's own, between the box and the worker's part, which
+	# the probe has here (make check-appsound has the real one). Then with no
+	# worker to join. The keeper goes with the app both times.
+	# The brackets keep grep's own command line from being one of them
+	keepers() { grep -l -a "$D/card/[A]pps" /proc/[0-9]*/cmdline 2> /dev/null | wc -l | tr -d ' '; }
+	echo pcms > "$D/app.conf" && echo hook > "$D/app.hook" &&
+		printf 'ZEQ1\002\000\000\000\000\000\000\000\000\000\000\000' > "$D/eq"
+	"$W/zyapp-probe" --worker "zyapp-check-$$" "$D/heard" &
+	worker=$!
+	i=0
+	while [ $i -lt 50 ] && [ ! -s "$D/heard" ] && kill -0 "$worker" 2> /dev/null; do sleep 0.1; i=$((i + 1)); done
+	for more in sound nosound; do
+		ZYRUN_PROBE_OUTSIDE=$D/outside ZYRUN_PROBE_NET=nonet ZYRUN_PROBE_FOLDER=Tunes ZYRUN_PROBE_MORE=cache,$more \
+			$AS env ZYPEROS_MIX_V1="zyapp-check-$$" "$Z" start "$D/card/Apps" files "$D/card" --computer --env "$D/env" \
+			--sound "$D/eq" "$D/app.conf" "$D/app.hook" > "$D/probe.out" 2> "$D/err"
+		rc=$?
+		[ $more = nosound ] || wait "$worker" || rc="$rc, the worker $?"
+		i=0
+		while [ $i -lt 30 ] && [ "$(keepers)" != 0 ]; do sleep 0.1; i=$((i + 1)); done
+		[ "$rc" = 0 ] && [ "$(cat "$D/heard")" = heard ] && [ "$(keepers)" = 0 ] &&
+			ok "start with the shared output (--sound), $([ $more = sound ] && echo "a worker there: what the app played reached it through zyapp's keeper, whole" || echo "no worker: the app's open of a line fails at once, and it goes on"); and the keeper is gone with the app" ||
+			bad "start with --sound ($more) gave $rc, \"$(cat "$D/heard" 2> /dev/null)\", $(keepers) keepers left: $(grep -v '^  ok' "$D/probe.out" | head -5); $(cat "$D/err")"
+	done
+	$AS "$Z" start "$D/card/Apps" files "$D/card" --computer --sound /s /c /h --eq /s /c /h 2> "$D/err"
+	rc=$?
+	[ "$rc" = 125 ] && grep -q '^usage: zyapp start' "$D/err" && ok "--sound and --eq in one start: refused (125)" ||
+		bad "--sound with --eq gave $rc: $(cat "$D/err")"
 	$AS "$Z" start "$D/card/Apps" files "$D/card" --computer --keys /tmp/start.keys 2> "$D/err"
 	rc=$?
 	[ "$rc" = 125 ] && grep -q 'a script under /tmp is not there once the pack is mounted' "$D/err" &&

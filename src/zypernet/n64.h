@@ -7,10 +7,6 @@
 #include <stdint.h>
 #include <string.h>
 
-/* Same physical button layout as config/systems.cfg. The stock N64
- * control map uses RetroPad R2 as the C-button modifier. */
-#define ZN_N64_MAP "select:r2,r2:none,a:b,b:y,y:none,select+a:a,select+b:b,select+y:y,select+x:x"
-
 /* What else can change the console's memory or what a pad does, at the core's
  * own defaults: two handhelds in a match may have other ones set. What only
  * changes the picture is each player's own. X(key, value) per entry. */

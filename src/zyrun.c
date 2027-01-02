@@ -6,6 +6,7 @@
 
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* The last part of one of the box's own paths under /media */
@@ -120,6 +121,20 @@ enum zyrun_bad zyrun_parse(int argc, char **argv, struct zyrun_plan *plan, const
 				plan->eq[f] = argv[i + 1 + f];
 			}
 			i += 3;
+		} else if (strcmp(opt, "--sound") == 0) {
+			char *end = NULL;
+			long fd;
+
+			if (i + 3 >= argc) return bad_at(ZYRUN_BAD_VALUE, opt, at);
+			if (plan->sound) return bad_at(ZYRUN_BAD_TWICE, opt, at);
+			fd = argv[i + 1][0] >= '1' && argv[i + 1][0] <= '9' ? strtol(argv[i + 1], &end, 10) : 0;
+			if (fd < 3 || fd > 1 << 20 || *end) return bad_at(ZYRUN_BAD_FILE, argv[i + 1], at);
+			for (f = 0; f < 2; f++) {
+				if (argv[i + 2 + f][0] != '/') return bad_at(ZYRUN_BAD_PATH, argv[i + 2 + f], at);
+				plan->alsa[f] = argv[i + 2 + f];
+			}
+			plan->sound = (int)fd;
+			i += 3;
 		} else if (strcmp(opt, "--folder") == 0) {
 			if (i + 2 >= argc) return bad_at(ZYRUN_BAD_VALUE, opt, at);
 			if (plan->folders == ZYRUN_FOLDERS) return bad_at(ZYRUN_BAD_MANY, argv[i + 2], at);
@@ -144,6 +159,7 @@ enum zyrun_bad zyrun_parse(int argc, char **argv, struct zyrun_plan *plan, const
 	if (plan->send && !plan->cards) return bad_at(ZYRUN_BAD_SEND, NULL, at);
 	if (plan->motor && !plan->rumble) return bad_at(ZYRUN_BAD_MOTOR, NULL, at);
 	if (plan->ca && !plan->net) return bad_at(ZYRUN_BAD_CA, plan->ca, at);
+	if (plan->sound && plan->eq[0]) return bad_at(ZYRUN_BAD_SOUND, NULL, at);
 	return ZYRUN_OK;
 }
 
@@ -165,6 +181,8 @@ const char *zyrun_bad_text(enum zyrun_bad bad)
 	case ZYRUN_BAD_SEND: return "a send and no pipes to ask it on (--send needs --cards)";
 	case ZYRUN_BAD_MOTOR: return "the motor allowed and no pipe to ask it by (--motor needs --rumble)";
 	case ZYRUN_BAD_CA: return "a certificates file and no internet (--ca needs --net)";
+	case ZYRUN_BAD_FILE: return "no number of an open file, or a standard one's";
+	case ZYRUN_BAD_SOUND: return "the sound given both ways (--eq and --sound)";
 	}
 	return "a command line it does not take";
 }
@@ -377,6 +395,9 @@ const struct zyrun_calls zyrun_aarch64 = {
 	.nnever = (int)(sizeof aarch64_never / sizeof aarch64_never[0]),
 	.absent = aarch64_absent,
 	.nabsent = (int)(sizeof aarch64_absent / sizeof aarch64_absent[0]),
+#define X(name, nr) nr,
+	.sysv = { ZYRUN_SYSV(X) },
+#undef X
 	.self = { ZYRUN_NR_KILL, ZYRUN_NR_TGKILL, ZYRUN_NR_RT_SIGQUEUEINFO, ZYRUN_NR_RT_TGSIGQUEUEINFO },
 	.prctl = ZYRUN_NR_PRCTL,
 	.timer_create = ZYRUN_NR_TIMER_CREATE,
@@ -427,7 +448,7 @@ static void by_arg(struct prog *p, uint16_t nr, int arg, const uint32_t *values,
 	put(p, ZYRUN_BPF_RET, 0, 0, in);
 }
 
-int zyrun_filter(const struct zyrun_calls *calls, uint32_t pid, bool net, uint32_t ends,
+int zyrun_filter(const struct zyrun_calls *calls, uint32_t pid, bool net, bool sound, uint32_t ends,
                  struct zyrun_insn *out, int cap)
 {
 	/* An ioctl's commands that are never an app's, each compared whole: an
@@ -526,6 +547,10 @@ int zyrun_filter(const struct zyrun_calls *calls, uint32_t pid, bool net, uint32
 
 	for (i = 0; i < calls->nabsent; i++) {
 		put(&p, ZYRUN_BPF_JEQ, 0, 1, calls->absent[i]);
+		put(&p, ZYRUN_BPF_RET, 0, 0, ZYRUN_RET_ENOSYS);
+	}
+	for (i = 0; sound && i < (int)(sizeof calls->sysv / sizeof calls->sysv[0]); i++) {
+		put(&p, ZYRUN_BPF_JEQ, 0, 1, calls->sysv[i]);
 		put(&p, ZYRUN_BPF_RET, 0, 0, ZYRUN_RET_ENOSYS);
 	}
 	for (i = 0; i < calls->nnever; i++) {

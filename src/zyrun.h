@@ -29,7 +29,8 @@
 /* ---- The command line ----
  *
  *   zyrun [--net] [--folder SRC NAME]... [--cache DIR]
- *         [--cards STAGE [--send]] [--eq SHARE CONF HOOK] [--rumble DIR [--motor]]
+ *         [--cards STAGE [--send]] [--eq SHARE CONF HOOK | --sound FD CONF HOOK]
+ *         [--rumble DIR [--motor]]
  *         [--keys FILE] [--fb] --app DIR --data DIR -- /app/PROGRAM [ARGS...]
  *   zyrun --probe --kernel LEVEL [--box VERSION]
  *
@@ -42,7 +43,9 @@
  * and ZYRUN_CARD2 the cards on it and the two pipes the app asks the system
  * for a change at a card's top by. --eq: the three files a port's sound goes
  * through the player's equalizer by (sd/zyperos/eq-port.sh), each read only
- * where the plugin and alsa-lib look for it. --rumble: the folder with the
+ * where the plugin and alsa-lib look for it. --sound, in place of --eq: the
+ * app plays into the system's shared output and never on the card ("The
+ * sound beside a song" below). --rumble: the folder with the
  * pipe an app asks the system for the motor by ("The motor" below), for an
  * app that asked for rumble and was allowed it. --keys: a script for the
  * buttons ("A script" below), with --cache. --fb: the frame buffer's node,
@@ -88,6 +91,28 @@
 #define ZYRUN_EQ_SHARE "/run/zyperos/eq"
 #define ZYRUN_EQ_CONF  "/tmp/zyperos_port_eq.conf"
 #define ZYRUN_EQ_HOOK  "/tmp/zyperos_port_eq.hook"
+
+/* ---- The sound beside a song ----
+ *
+ * With --eq, or with neither, an app has the sound card: /dev/snd's nodes,
+ * and its samples go into the card's own mix, alsa-lib's dmix, which is
+ * System V shared memory the whole system shares by a key (the kernels the
+ * handhelds run have no IPC namespace). MP4 is not playing then.
+ *
+ * With --sound MP4 is, and what plays it is the worker of src/mixbus.c,
+ * which has the card for itself and plays through that same dmix. An app
+ * that could reach the card or that memory could stop the song, write into
+ * it or take the semaphore under it. So the box has neither: no /dev/snd at
+ * all, and the calls of System V shared memory and semaphores are answered
+ * ENOSYS (ZYRUN_SYSV below), what a kernel with none of them says. What the
+ * app has in their place is one open file, FD outside and ZYRUN_SOUND_FD in
+ * the box: its door to the sound's keeper (tools/appsound.h), a process of
+ * the system's that its starter made. CONF and HOOK are its ALSA files, at
+ * ZYRUN_EQ_CONF and ZYRUN_EQ_HOOK as with --eq, whose one output asks at
+ * that door for a line. The equalizer's share is not given: the keeper has
+ * it. FD has to be a local socket of sequenced packets, which zyrun looks
+ * at: any other file left open into a box is a way out of it. */
+#define ZYRUN_SOUND_FD 3
 
 /* Where an app says it is to be kept awake (the SDK's zy_keep_awake): a
  * file of the box's own /tmp, in RAM, whose time the library moves while
@@ -219,6 +244,8 @@ struct zyrun_plan {
 	const char *keys;    /* a script's file outside the box; NULL for none */
 	const char *ca;      /* the certificates file outside the box; NULL for none */
 	const char *eq[3];   /* the share, the PCMs, the hook; all NULL for none */
+	int sound;           /* the door to the sound's keeper, outside's number for it; 0 for none */
+	const char *alsa[2]; /* with it, the PCMs and the hook; NULL for none */
 	const char *rumble;  /* the folder with the app's pipe to portkeys outside the box; NULL for none */
 	bool send;           /* --send: the system takes a send to another handheld from this app (ZY_SEND=ask) */
 	bool motor;          /* --motor: the app was allowed the motor (ZY_RUMBLE names the pipe) */
@@ -245,6 +272,8 @@ enum zyrun_bad {
 	ZYRUN_BAD_SEND,        /* a send and no pipes to ask it on */
 	ZYRUN_BAD_MOTOR,       /* the motor allowed and no pipe to ask it by */
 	ZYRUN_BAD_CA,          /* a certificates file and no internet */
+	ZYRUN_BAD_FILE,        /* an open file's number that is none, or a standard one's */
+	ZYRUN_BAD_SOUND,       /* the sound given both ways */
 };
 
 /* argv into plan. Every folder outside the box is named from /; a NAME is
@@ -314,7 +343,11 @@ bool zyrun_probe_asked(int argc, char **argv, const char **level, const char **b
  * each change of what it allows, and launch.sh names the one that an app of
  * the store needs (APPS_BOX, raised in that same change). A zyrun from
  * before there was one knows no --box, and answers with its usage
- * (ZYRUN_FAILED), as to any option it does not know. */
+ * (ZYRUN_FAILED), as to any option it does not know.
+ *
+ * --sound raised nothing: no app of the store needs it. An image whose box
+ * has it says so in a word of its own, app-sound (/etc/zyperos/system,
+ * plastron's zyperos.mk), and launch.sh gives it nowhere else. */
 #define ZYRUN_BOX 2
 /* Whether this box is of the version `asked` or a later one. NULL, nobody
  * asked: yes. A word that is no number from 1 to 9999: no. */
@@ -807,7 +840,8 @@ struct zyrun_insn {
  * ended. Nothing an app's libraries use is a queue, so the calls are
  * refused; shared memory and semaphores stay, since the sound's mix is made
  * of them (alsa-lib's dmix), and whoever starts the app removes what it
- * left of those (sd/zyperos/launch.sh's run_app, zyapp sweep).
+ * left of those (sd/zyperos/launch.sh's run_app, zyapp sweep). With --sound
+ * the app has no part in that mix, and they go too (ZYRUN_SYSV below).
  *
  * And personality, which changes how the kernel lays out and maps the
  * process itself (no address randomisation, every readable page runnable).
@@ -964,6 +998,13 @@ struct zyrun_insn {
  * give up at EPERM. */
 #define ZYRUN_ABSENT(X) \
 	X(sendfile, 71) X(vmsplice, 75) X(splice, 76) X(tee, 77) X(copy_file_range, 285)
+
+/* System V's shared memory and semaphores, for a box with --sound ("The
+ * sound beside a song" above), each answered ENOSYS. Without --sound they
+ * go on: the app's own alsa-lib mixes by them. */
+#define ZYRUN_SYSV(X) \
+	X(semget, 190) X(semctl, 191) X(semtimedop, 192) X(semop, 193) \
+	X(shmget, 194) X(shmctl, 195) X(shmat, 196) X(shmdt, 197)
 
 /* The newest call this list was written against: rseq_slice_yield, 471, of
  * Linux 7.1 (one number on every architecture since 5.1). A number above it
@@ -1208,7 +1249,8 @@ struct zyrun_insn {
  *   /dev/mali0, /dev/pvr_sync, /dev/dma_heap
  *                       written, where a vendor's graphics driver has
  *                       them, for the same reason.
- *   /dev/snd            not the system's folder: the nodes an app's sound
+ *   /dev/snd            none at all with --sound ("The sound beside a
+ *                       song" above). Else not the system's folder: the nodes an app's sound
  *                       is played through, each made anew in the box's
  *                       own /dev as the pad's are (the same device, by its
  *                       numbers), and no other. What its "default" opens,
@@ -1270,6 +1312,7 @@ struct zyrun_calls {
 	int nnever;
 	const uint16_t *absent;  /* each answered ENOSYS */
 	int nabsent;
+	uint16_t sysv[8];        /* each answered ENOSYS with --sound */
 	uint16_t self[4];        /* kill, tgkill, rt_sigqueueinfo, rt_tgsigqueueinfo */
 	uint16_t prctl;
 	uint16_t timer_create;
@@ -1319,7 +1362,8 @@ extern const struct zyrun_calls zyrun_aarch64;
  *   frame buffer's but its one, and go on for every other;
  *   clone is answered EPERM with a namespace flag, or with a signal for
  *   its parent that is neither none nor SIGCHLD, and clone3 ENOSYS;
- *   each of calls->absent is answered ENOSYS;
+ *   each of calls->absent is answered ENOSYS, and with `sound` each of
+ *   calls->sysv too;
  *   each of calls->never is answered EPERM;
  *   each of calls->self is answered EPERM unless its first argument, the
  *   process it signals, is pid, and with pid too where the signal is one
@@ -1335,7 +1379,7 @@ extern const struct zyrun_calls zyrun_aarch64;
  *   every other call goes on.
  * A call's number is loaded once: each rule that looks at an argument ends
  * in an answer. */
-int zyrun_filter(const struct zyrun_calls *calls, uint32_t pid, bool net, uint32_t ends,
+int zyrun_filter(const struct zyrun_calls *calls, uint32_t pid, bool net, bool sound, uint32_t ends,
                  struct zyrun_insn *out, int cap);
 
 #endif

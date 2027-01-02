@@ -221,6 +221,7 @@ static void card(void)
 	put("Saves/Game.srm", 131072);
 	put(".userdata/shared/.zyperos/Game Boy/Tetris.gb.1.state", 70000);
 	put(".userdata/shared/.zyperos/Game Boy/Tetris.gb.1.png", 30000);
+	put(".userdata/shared/.zyperos/Game Boy/Tetris.gb.card.png", 70000);      /* the picture its card shows */
 	put(".userdata/shared/.zyperos/Game Boy/Tetris.gb.undo.state", 60000);   /* Undo Load's */
 	put(".userdata/shared/.zyperos/Game Boy/Gone.gb.auto.state", 90000);
 	put(".userdata/shared/.zyperos/Game Boy/Gone.gb.auto.bmp", 20000);
@@ -350,6 +351,7 @@ static void numbers(const char *when)
 	CHECK_EQ(gb->states, on(".userdata/shared/.zyperos/Game Boy/Tetris.gb.1.state") +
 	                     on(".userdata/shared/.zyperos/Game Boy/Tetris.gb.1.png") +
 	                     on(".userdata/shared/.zyperos/Game Boy/Tetris.gb.undo.state") +
+	                     on(".userdata/shared/.zyperos/Game Boy/Tetris.gb.card.png") +
 	                     on(".userdata/shared/.zyperos/Game Boy/Gone.gb.auto.state") +
 	                     on(".userdata/shared/.zyperos/Game Boy/Gone.gb.auto.bmp"));
 	CHECK_EQ(gb->saves, on("Saves/Tetris.srm"));
@@ -377,7 +379,8 @@ static void numbers(const char *when)
 	CHECK_EQ(t.saves, on("Saves/Tetris.srm"));
 	CHECK_EQ(t.states, on(".userdata/shared/.zyperos/Game Boy/Tetris.gb.1.state") +
 	                   on(".userdata/shared/.zyperos/Game Boy/Tetris.gb.1.png") +
-	                   on(".userdata/shared/.zyperos/Game Boy/Tetris.gb.undo.state"));
+	                   on(".userdata/shared/.zyperos/Game Boy/Tetris.gb.undo.state") +
+	                   on(".userdata/shared/.zyperos/Game Boy/Tetris.gb.card.png"));
 	/* its cover, its video, and the cover Cover and Video put aside */
 	CHECK_EQ(t.art, on("Roms/Game Boy/.media/Tetris.png") + on("Roms/Game Boy/.media/Tetris.mp4") +
 	                on("Roms/Game Boy/.media/.before/Tetris.png"));

@@ -62,6 +62,8 @@ These hold for every app, with every permission and at every API level.
 | Move bytes between two files with no copy in the app (`sendfile`, `splice`, `tee`, `vmsplice`, `copy_file_range`) | The box allows only the calls an app needs. All five fail with `ENOSYS`. Use `read` and `write`. |
 | Run the motor with SDL's own rumble | SDL finds no controller in the box. Use `zy_rumble`. |
 | Set a control of the sound card's mixer | The volume is the system's. |
+| Open the sound card itself (`/dev/snd`, ALSA's `hw:0`) | Most handhelds give an app none: its sound is the default device, which plays beside the player's music ([Sound](sound.md)). |
+| Make System V shared memory (`shmget`) | The system's own sound is made of it. Use `mmap`. |
 | Have more than 512 processes and threads, where the handheld's kernel can count them | The next one fails, and the app goes on with those it has. |
 
 An app also starts no other program. The catalog refuses an app that does, unless a maintainer allows it for that app.

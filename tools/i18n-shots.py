@@ -2910,7 +2910,7 @@ for _kind in ("hub hub-n64 hub-n64phone hub-n64pad hub-gb hub-gba hub-gbpad hub-
               "host join wifi usb guest internet webway "
               "webcable scan manual pinless iphone full nearby invite hot "
               "lobby webready websend pair send take fresh "
-              "restart restart-phone restart-pad waiting cable paused paused-pair held looking transfer ready lost closed content "
+              "restart restart-phone restart-pad waiting cable held looking transfer ready lost closed content "
               "playing-turns playing-pad playing-nopad n64-playing n64-returns "
               "core sync no-usb busy unavailable server internet-pair no-link").split() + \
              [_s + _k for _s in ("ds-", "n64-") for _k in MULTIPLAYER_STEPS]:
@@ -2924,6 +2924,17 @@ for _kind in ("waiting", "connected", "turns", "usb"):
                                                                      "--seat", _kind]))
 for _name, _tag in (("snes", "SFC"), ("md", "MD")):
     EXTRA.setdefault("gamemenu-seat-" + _name, ("demo", _tag, ["--screen", "games", "--gamemenu", "4"]))
+# The same menu and Quick Settings in a match (--match): the rows that rest in
+# it, its notes and what Multiplayer says, by kind
+for _name, _tag, _args in (("linked", "SFC", ["--match", "linked"]), ("radio", "NDS", ["--match", "radio"]),
+                           ("turns", "SFC", ["--match", "here", "--seat", "turns"])):
+    for _tab in range(4):
+        EXTRA.setdefault("gamemenu-match-%s-%d" % (_name, _tab + 1), ("demo", _tag, [
+            "--screen", "games", "--gamemenu", "0", "--gm-tab", str(_tab)] + _args))
+EXTRA.setdefault("quick-match", ("demo", "SFC", ["--quick", "2", "game", "--match", "linked"]))
+# A game that only one can play: the Multiplayer tile says so
+for _k in range(3):
+    EXTRA.setdefault("quick-one-player-%d" % (_k + 1), ("all", "WS", ["--quick", str(_k), "game"]))
 # The Game Boy's Link Cable (src/zypernet/launcher/link.h, DESIGN.md 11.72): its page over a
 # paused Game Boy game in every state (--link), Host and Join, the host's
 # network starting and waiting, the joiner looking and the hosts found, joining,

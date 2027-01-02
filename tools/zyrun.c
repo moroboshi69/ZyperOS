@@ -311,6 +311,7 @@ _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "an argument's low wor
 #define X(name, nr) _Static_assert(SYS_##name == (nr), #name);
 ZYRUN_NEVER_OLD(X)
 ZYRUN_ABSENT(X)
+ZYRUN_SYSV(X)
 #undef X
 _Static_assert(ZYRUN_ARCH_AARCH64 == AUDIT_ARCH_AARCH64 && SYS_kill == ZYRUN_NR_KILL &&
                SYS_tgkill == ZYRUN_NR_TGKILL && SYS_rt_sigqueueinfo == ZYRUN_NR_RT_SIGQUEUEINFO &&
@@ -354,6 +355,9 @@ static const struct zyrun_calls here = {
 	.nnever = (int)(sizeof here_never / sizeof here_never[0]),
 	.absent = here_absent,
 	.nabsent = (int)(sizeof here_absent / sizeof here_absent[0]),
+#define X(name, nr) SYS_##name,
+	.sysv = { ZYRUN_SYSV(X) },
+#undef X
 	.self = { SYS_kill, SYS_tgkill, SYS_rt_sigqueueinfo, SYS_rt_tgsigqueueinfo },
 	.prctl = SYS_prctl,
 	.timer_create = SYS_timer_create,
@@ -404,13 +408,33 @@ static void oom_first(void)
 	close(fd);
 }
 
-/* Every open file but the three standard ones, closed */
-static void close_others(void)
+/* Every open file but the three standard ones, closed; and but the door to
+ * the sound's keeper, where there is one, which is the fourth from here on
+ * (ZYRUN_SOUND_FD) and goes through the exec. It is looked at before it is
+ * kept: a folder's file, a pipe or a socket of another kind in its place
+ * would be a way out of the box that its starter never meant. */
+static void close_others(int door)
 {
+	const unsigned first = door ? ZYRUN_SOUND_FD + 1 : 3;
 	struct dirent *e;
 	DIR *d;
 
-	if (syscall(NR_CLOSE_RANGE, 3U, ~0U, 0U) == 0) return;
+	if (door) {
+		int type = 0, domain = 0;
+		socklen_t a = sizeof type, b = sizeof domain;
+
+		if (getsockopt(door, SOL_SOCKET, SO_TYPE, &type, &a) != 0 ||
+		    getsockopt(door, SOL_SOCKET, SO_DOMAIN, &domain, &b) != 0)
+			die("the sound's door", NULL);
+		if (type != SOCK_SEQPACKET || domain != AF_UNIX) {
+			errno = ENOTSUP;
+			die("the sound's door, which is another kind of socket", NULL);
+		}
+		if ((door != ZYRUN_SOUND_FD && dup2(door, ZYRUN_SOUND_FD) < 0) ||
+		    fcntl(ZYRUN_SOUND_FD, F_SETFD, 0) != 0)
+			die("the sound's door", NULL);
+	}
+	if (syscall(NR_CLOSE_RANGE, first, ~0U, 0U) == 0) return;
 	if (errno != ENOSYS) die("closing the open files", NULL);
 	/* A kernel before 5.9: one by one, from the list of them */
 	if (!(d = opendir("/proc/self/fd"))) die("reading", "/proc/self/fd");
@@ -419,7 +443,7 @@ static void close_others(void)
 		long fd = strtol(e->d_name, &end, 10);
 
 		if (end == e->d_name || *end != '\0') continue;
-		if (fd > 2 && fd != dirfd(d)) close((int)fd);
+		if (fd >= (long)first && fd != dirfd(d)) close((int)fd);
 	}
 	closedir(d);
 }
@@ -846,7 +870,9 @@ static bool build(const struct zyrun_plan *plan)
 	tmpfs("/dev", MS_NOSUID | MS_NOEXEC, "size=64k,mode=0755");
 	for (i = 0; i < sizeof dev / sizeof dev[0]; i++) bind_if(dev[i], MS_RDONLY | MS_NOSUID | MS_NOEXEC);
 	input_nodes();
-	snd_nodes();
+	/* With the shared output, none of the card's (src/zyrun.h, "The sound
+	 * beside a song"): not even the folder */
+	if (!plan->sound) snd_nodes();
 	if (plan->fb) fb_node();
 	tmpfs("/dev/shm", closed, "size=16m,mode=1777");
 	under(to, "/dev");
@@ -895,6 +921,10 @@ static bool build(const struct zyrun_plan *plan)
 		bind_in(plan->eq[1], ZYRUN_EQ_CONF, MS_RDONLY | closed);
 		bind_in(plan->eq[2], ZYRUN_EQ_HOOK, MS_RDONLY | closed);
 	}
+	if (plan->sound) {
+		bind_in(plan->alsa[0], ZYRUN_EQ_CONF, MS_RDONLY | closed);
+		bind_in(plan->alsa[1], ZYRUN_EQ_HOOK, MS_RDONLY | closed);
+	}
 	return pipes;
 }
 
@@ -919,7 +949,7 @@ static void no_rights(void)
 }
 
 /* The filter, for this process and what it becomes */
-static void filter(bool net)
+static void filter(bool net, bool sound)
 {
 	struct zyrun_insn built[ZYRUN_FILTER_MAX];
 	struct sock_filter insns[ZYRUN_FILTER_MAX];
@@ -932,7 +962,7 @@ static void filter(bool net)
 	uint32_t whole = SECCOMP_RET_KILL_PROCESS;
 	uint32_t ends = syscall(SYS_seccomp, SECCOMP_GET_ACTION_AVAIL, 0U, &whole) == 0 ? ZYRUN_RET_KILL
 	                                                                               : ZYRUN_RET_KILL_THREAD;
-	int n = zyrun_filter(&CALLS, (uint32_t)getpid(), net, ends, built, ZYRUN_FILTER_MAX);
+	int n = zyrun_filter(&CALLS, (uint32_t)getpid(), net, sound, ends, built, ZYRUN_FILTER_MAX);
 
 	if (n < 0) {
 		errno = E2BIG;
@@ -1065,12 +1095,13 @@ int main(int argc, char **argv)
 	if ((bad = zyrun_parse(argc, argv, &plan, &at)) != ZYRUN_OK) {
 		fprintf(stderr, "zyrun: %s%s%s\n", zyrun_bad_text(bad), at ? ": " : "", at ? at : "");
 		fprintf(stderr, "usage: zyrun [--net] [--folder SRC NAME]... [--cache DIR] [--cards STAGE [--send]]\n"
-		                "             [--eq SHARE CONF HOOK] [--rumble DIR [--motor]] [--keys FILE] [--fb]\n"
+		                "             [--eq SHARE CONF HOOK | --sound FD CONF HOOK] [--rumble DIR [--motor]]\n"
+		                "             [--keys FILE] [--fb]\n"
 		                "             --app DIR --data DIR -- /app/PROGRAM [ARGS...]\n"
 		                "       zyrun --probe --kernel LEVEL [--box VERSION]\n");
 		return ZYRUN_FAILED;
 	}
-	close_others();
+	close_others(plan.sound);
 
 	if (unshare(CLONE_NEWNS) != 0) die("a mount namespace", NULL);
 	/* Nothing mounted in here goes out. What the system mounts from now on
@@ -1108,7 +1139,7 @@ int main(int argc, char **argv)
 		die("making / read only", NULL);
 
 	no_rights();
-	filter(plan.net);
+	filter(plan.net, plan.sound != 0);
 
 	if (setenv("HOME", "/data", 1) != 0 || setenv("XDG_RUNTIME_DIR", "/tmp", 1) != 0 ||
 	    setenv("TMPDIR", "/tmp", 1) != 0 || setenv("ZY_APP_DIR", "/app", 1) != 0 ||

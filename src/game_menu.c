@@ -385,6 +385,21 @@ gm_row gm_x_row(void)
 	return GM_QUIT;
 }
 
+bool gm_row_rests(const gm_ui *u, gm_row id)
+{
+	if (u->match == GM_MATCH_NONE) return false;
+	switch (id) {
+	case GM_SAVE: case GM_LOAD: case GM_UNDO: case GM_QUICK:
+	case GM_CHEATS: case GM_CHEEVOS: case GM_COREOPTS: case GM_PAK:
+	case GM_MULTIPLAYER: case GM_LINK:
+		return true;
+	case GM_RESET: case GM_DISC:
+		return u->match != GM_MATCH_HERE;
+	default:
+		return false;
+	}
+}
+
 int gm_row_at(const gm_ui *u, gm_tab t, gm_row id)
 {
 	gm_row ids[GM_MAX_ROWS];
@@ -455,7 +470,7 @@ int gm_rows(const gm_ui *u, gm_tab t, menu_row *out, gm_bufs *b)
 	 * the next start with none, and the row says so over its count */
 	if (u->cheats_paused)
 		snprintf(b->cheevos, sizeof b->cheevos, "%s", T(S_CHEATS_ACH_PAUSED));
-	full[GM_CHEEVOS].value = b->cheevos;
+	full[GM_CHEEVOS].value = u->match ? T(S_MENU_OFF_TITLE) : b->cheevos;
 	/* How many cheats are on, or None */
 	if (u->cheats_on > 0)
 		snprintf(b->cheats, sizeof b->cheats, TN(S_CHEATS_ROW_ON, u->cheats_on), u->cheats_on);
@@ -481,6 +496,7 @@ int gm_rows(const gm_ui *u, gm_tab t, menu_row *out, gm_bufs *b)
 	memset(b->choice, 0, sizeof b->choice);
 	for (i = 0; i < n; i++) {
 		out[i] = full[ids[i]];
+		if (gm_row_rests(u, ids[i])) out[i].live = false;
 		if (u->choice) b->choice[i] = u->choice[ids[i]];
 		/* Display steps round on left and right and on A; so do Shader,
 		 * the quick slot and the three for two screens. Strength steps
@@ -500,6 +516,16 @@ int gm_rows(const gm_ui *u, gm_tab t, menu_row *out, gm_bufs *b)
 		               * while a friend's phone has player 2; A opens its page:
 		               * each heard from its handler */
 		              : ids[i] == GM_MULTIPLAYER ? MENU_SND_OWN : 0;
+	}
+	if (u->match && t == GT_GAME) {
+		if (u->match == GM_MATCH_RADIO) {
+			b->sound[n] = 0;
+			out[n++] = MENU_NOTE(T(S_MULTIPLAYER_RADIO_TIP));
+		}
+		if (!u->own_saves) {
+			b->sound[n] = 0;
+			out[n++] = MENU_NOTE(T(S_MULTIPLAYER_PROGRESS));
+		}
 	}
 	return n;
 }

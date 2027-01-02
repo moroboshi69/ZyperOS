@@ -314,6 +314,14 @@ int gm_layout_index(const char *name);                   /* 0 for one it does no
 /* A system with no layout on record: the top screen alone. */
 #define GM_LAYOUT_DEFAULT 2                              /* single */
 
+/* The match that the game under the menu is (src/multiplayer_local.h) */
+typedef enum {
+	GM_MATCH_NONE,
+	GM_MATCH_HERE,    /* on this handheld alone: a browser, a USB controller, Take Turns */
+	GM_MATCH_LINKED,  /* with another handheld, the same game on both */
+	GM_MATCH_RADIO,   /* with another one or a browser, by the DS's own radio */
+} gm_match;
+
 /* What the in-game menu needs to know, gathered by the caller. */
 typedef struct {
 	/* the display mode's label; what each mode does is said in its list,
@@ -385,6 +393,9 @@ typedef struct {
 	 * value (gm_multiplayer_value) */
 	bool        multiplayer;
 	const char *multiplayer_value;
+	/* A match: the same tabs and rows, the ones gm_row_rests names quiet */
+	gm_match    match;
+	bool        own_saves;  /* ...played with the player's own in-game saves, not with temporary ones */
 	/* The Link Cable is offered on this game's core (link_offered), its
 	 * row's value (gm_link_value), and whether it is quiet: no Wi-Fi
 	 * adapter in, the value then Needs Wi-Fi */
@@ -475,6 +486,11 @@ bool gm_ctltab(const gm_ui *u);
 #define HUD_KEY "hud"
 const char *gm_tab_name(int t);
 int gm_tab_rows(const gm_ui *u, gm_tab t, gm_row *ids);
+/* Whether row `id` stands quiet in its place because a match is played: what
+ * a match has none of (a state to save or load, a slot, cheats, achievements,
+ * the core's settings, the N64's Pak), who plays, which is settled, and the
+ * game's reset or another disc where the other handheld's would go on without. */
+bool gm_row_rests(const gm_ui *u, gm_row id);
 /* Where row `id` is in tab `t`'s list, or -1 when that tab has none */
 int gm_row_at(const gm_ui *u, gm_tab t, gm_row id);
 /* The row X does from anywhere on the menu's page, as A on it does: Quit,
@@ -497,7 +513,9 @@ typedef struct {
 	menu_choice choice[GM_MAX_ROWS];   /* by place, from gm_ui's choice */
 } gm_bufs;
 
-/* Tab `t`'s rows, built from gm_tab_rows's list */
+/* Tab `t`'s rows, built from gm_tab_rows's list, and in a match one or two
+ * notes under the Game tab's, which are no gm_tab_rows: that its progress is
+ * temporary, which is why rows rest, and where a DS game finds the other one */
 int gm_rows(const gm_ui *u, gm_tab t, menu_row *out, gm_bufs *b);
 
 #endif
