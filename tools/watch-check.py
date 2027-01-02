@@ -425,7 +425,7 @@ LOOK = """(() => {
         let n = 0;
         for (let i = 0; i < 16; i++) n = n * 2 + (data[(i * 10 + 5) * 4] > 127);
         const last = seen[seen.length - 1];
-        if (!last || last[0] !== n || last[1] !== exact) seen.push([n, exact]);
+        if (!last || last[0] !== n || last[1] !== exact) seen.push([n, exact, performance.now()]);
     })();
 })()"""
 NOW = "(window.seen && seen.length ? seen[seen.length - 1] : [-1])"
@@ -438,6 +438,7 @@ class Display:
     """A real encrypted stream, with a deterministic display and no panel. The
     page's media goes through a link that can be made slow (zystream-link)."""
     FREE, SLOW = "0 0 131072 0 0 0", "4000 5 131072 0 0 0"
+    WEAK = "950 5 30000 0 0 0"      # H.264 of this size takes up to 1225 kbit/s
     def __init__(self, page, root, door, tmp):
         self.page, self.procs, self.n = page, [], 0
         path, said = os.path.join(tmp, "display"), os.path.join(tmp, "said")
@@ -537,6 +538,17 @@ def slow_link(page, *where):
         d.play("performance.now() - began > 3000", 6)
         came = page.js("seen.length - from") or 0
         check(came >= 24, "which brings at least 8 new pictures a second over it (%.1f)" % (came / 3))
+        d.link(d.WEAK)
+        d.play("false", 4)
+        page.js("window.from = seen.length, window.began = performance.now()")
+        d.play("performance.now() - began > 15000", 20)
+        times = page.js("[began, ...seen.slice(from).map(s => s[2]), performance.now()]")
+        again, once = sorted(b - a for a, b in zip(times, times[1:]))[-2:]
+        # Two losses 300 ms apart, then a whole picture each 300 ms until one
+        # gets through the link's full queue: a second or a little more
+        check(once < 2000 and again < 1000, "a link too slow for the whole rate of H.264 too: a picture stands once, and for less than two seconds (%d ms, then %d)" % (once, again))
+        d.link(d.SLOW)
+        d.play("false", 1)
         d.frame(2, 0, 320, 240)
         page.until(NOW + "[0] === 0", 3, "the privacy card replaces the H.264 picture")
         d.link(d.FREE)
@@ -545,7 +557,7 @@ def slow_link(page, *where):
         d.play(NOW + "[0] > 0", 3, "a new signed picture is there after it")
         d.play(NOW + "[1] === true", TRIES, "the link good again: exact pictures again")
         d.play("false", 1)
-        seen = [n for n, _ in page.js("seen")]
+        seen = [s[0] for s in page.js("seen")]
         pictures = [n for i, n in enumerate(seen) if n and (not i or seen[i - 1] != n)]
         check(len([1 for i, n in enumerate(seen) if not n and (not i or seen[i - 1])]) == 1, "no black picture but the card at any change")
         check(pictures == sorted(set(pictures)), "and no older one after a newer one")

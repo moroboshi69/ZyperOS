@@ -17,6 +17,11 @@ word cut, a hole), on a tile that is there and has no place, on a switch
 whose state's word has no room under its name in a wide place (it would never
 be said), and on a state's line longer than every word its tile lists.
 
+The foot over a menu is measured too, for one page to four and with MENU's own
+button and SELECT held as the MENU Button: the dots between L1 and R1 stand on
+the sheet's middle line, and neither B's Back nor MENU's Close comes nearer to
+them than the gap between two hints; every hint is there in every language.
+
 First it shows that it sees a cut word: with every name made too long for any
 place (--quick-fit-red) each language must fail.
 
@@ -38,6 +43,10 @@ spec.loader.exec_module(R)
 sys.path.insert(0, str(ROOT / "tools"))
 from handhelds import ids  # noqa: E402
 DEVICES = tuple(ids())
+FOOT = re.compile(r"quick-fit: (\S+) foot pages=(\d) key=(\S+) w=(\d+) x0=(\d+) middle=(\d+) back=(\d+) close=(\d+) "
+                  r"left=(\d) right=(\d)")
+IN, GAP = (int(re.search(r"#define %s\s+(\d+)" % name, (ROOT / "src" / f).read_text()).group(1))
+           for name, f in (("DS_TOPBAR_IN", "design.h"), ("DS_HINTS_GAP_SPREAD", "ds/layout.h")))
 LANGS = ("en", "zh-Hans", "es", "pt-BR", "fr", "de", "ja", "it", "vi", "ko", "ru")
 CARDS = ("own", "no-wifi", "game", "build", "cable", "cable-build")
 PLAN = re.compile(r"quick-fit: (\S+) card=(\S+) plan tiles=(\d+) placed=(\d+) pages=(\d+) ok=(\d) fault=(.*)")
@@ -76,6 +85,32 @@ def lay(device, tmp, red=False):
     return r, plans, tiles
 
 
+def foot(device, text):
+    """The foot's faults, and the least room a hint leaves to the dots"""
+    fails, least, seen = [], None, set()
+    for m in map(FOOT.match, text.splitlines()):
+        if not m:
+            continue
+        code, key = m[1], m[3]
+        pages, w, x0, middle, back, close, left, right = map(int, (m[2], *m.groups()[3:]))
+        at = "%s %s foot, %d pages, %s" % (device, code, pages, key)
+        seen.add((code, pages, key))
+        if abs(2 * x0 + middle - w) > 1:
+            fails.append("%s: its middle stands at %d of %d" % (at, x0 + middle // 2, w))
+        rooms = (x0 - (IN + back), (w - IN - close) - (x0 + middle))
+        for word, there, room in zip(("Back", "Close"), (left, right), rooms):
+            if not there:
+                fails.append("%s: no room for %s (%d units to the dots)" % (at, word, room))
+            elif room < GAP:
+                fails.append("%s: %s is %d units from the dots" % (at, word, room))
+            if least is None or room < least[0]:
+                least = (room, "%s's %s, %d pages, %s" % (code, word, pages, key))
+    want = {(code, pages, key) for code in LANGS for pages in range(1, 5) for key in ("menu", "hold")}
+    if seen != want:
+        fails.append("%s: %d of %d feet said" % (device, len(seen), len(want)))
+    return fails, least
+
+
 def main():
     binary = ROOT / "build-native" / "zyperos"
     if subprocess.call(["pkg-config", "--exists", "sdl2", "SDL2_image", "SDL2_ttf"],
@@ -102,6 +137,10 @@ def main():
             if r.returncode:
                 fails.append("%s: the launcher ended with %d: %s" % (device, r.returncode, r.stdout[-400:]))
                 continue
+            bad, least = foot(device, r.stdout)
+            fails += bad
+            if least:
+                print("  %s: the foot's tightest hint leaves %d units to the dots (%s)" % (device, *least))
             print("  %s: pages, and the tiles in a wide place for their words" % device)
             for code in LANGS:
                 for every in CARDS:
@@ -152,7 +191,7 @@ def main():
     for f in fails:
         print("FAIL " + f)
     if not fails:
-        print("check-quick-fit: each handheld's tiles in %d languages on %s: no name and no word cut, no hole" % (
+        print("check-quick-fit: each handheld's tiles in %d languages on %s: no name and no word cut, no hole, the dots in the middle with no hint near them" % (
             len(LANGS), ", ".join(DEVICES)))
     return 1 if fails else 0
 

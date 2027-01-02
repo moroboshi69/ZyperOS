@@ -54,6 +54,8 @@ typedef struct {
 	uint8_t loss;            /* fraction lost this interval, in units of 1/256 */
 	uint32_t highest;        /* extended highest video sequence number received */
 	uint32_t jitter;         /* interarrival jitter in 90 kHz video ticks */
+	uint32_t lost;           /* packets lost since the stream began, 24 bits of it */
+	uint32_t sr, since;      /* our last report it had, the middle of its time, and how long ago: 1/65536 s */
 } rtcp_asks;
 bool rtcp_read(const uint8_t *in, size_t n, uint32_t video_ssrc, rtcp_asks *asks);
 

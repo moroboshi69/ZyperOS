@@ -150,6 +150,24 @@ int quick_step(const quick_plan *plan, int from, int dx, int dy);
  * nothing does */
 const char *quick_plan_fault(int canvas_w, int canvas_h, const quick_item *items, int n, const quick_plan *plan);
 
+/* The foot. What is in its middle, the dots between L1 and R1 or on a sheet
+ * of one page the handle, `middle_w` wide, stands on the sheet's own middle
+ * line, whatever is beside it. Over a menu the two ways back stand at the two
+ * ends, `margin` in: a hint, `left_w` or `right_w` wide, that would come nearer
+ * than `gap` to the middle leaves the foot whole, as on every foot (DESIGN.md
+ * 11.4). `x0` is the middle's left end. */
+typedef struct {
+	int x0;
+	bool left, right;
+} quick_foot;
+
+static inline quick_foot quick_foot_of(int canvas_w, int middle_w, int left_w, int right_w, int margin, int gap)
+{
+	const int x0 = (canvas_w - middle_w) / 2, x1 = x0 + middle_w;
+
+	return (quick_foot){ .x0 = x0, .left = margin + left_w + gap <= x0, .right = canvas_w - margin - right_w - gap >= x1 };
+}
+
 /* The height a page's tiles stand in, under the top line: down to the foot.
  * A sheet of one page draws no dots in its foot, only the handle in the
  * foot's lower half, so there the upper half is the tiles' too. */

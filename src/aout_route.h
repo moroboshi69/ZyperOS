@@ -40,6 +40,11 @@ bool aout_game_quiet(bool playing);
 bool aout_game_volume_here(void);
 int  aout_game_volume(void);
 bool aout_game_volume_set(int level);
+/* Its boost past the top, in cells as Volume's (src/boost.h): the game's
+ * alone, over the one the two share, and kept beside it. None under the top.
+ * A plug in or out closes it, as it closes Volume's. */
+int  aout_game_boost(void);
+bool aout_game_boost_set(int cells);
 /* The equalizer (src/eq.h), told with the routes: its settings changed, so
  * the next aout_apply reads them again; the Equalizer page's list heard
  * before it is chosen, the output in use on `db` (NULL: the settings

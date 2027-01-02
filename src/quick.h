@@ -197,8 +197,6 @@ extern const quick_tile *const quick_tiles[QUICK_TILES];
 extern const quick_tile quick_tile_song, quick_tile_brightness, quick_tile_volume, quick_tile_night,
        quick_tile_rumble, quick_tile_lights, quick_tile_lock, quick_tile_power, quick_tile_appearance,
        quick_tile_auto_off, quick_tile_record, quick_tile_multiplayer, quick_tile_gamevol;
-/* Game Volume's state at a level: its own, and a picture's */
-void quick_gamevol_at(int level, quick_state *out);
 /* src/quick_radio.c */
 extern const quick_tile quick_tile_wifi, quick_tile_bluetooth, quick_tile_transfer, quick_tile_ssh, quick_tile_cable,
        quick_tile_network, quick_tile_share_games, quick_tile_share_screen;
@@ -255,8 +253,7 @@ typedef struct {
 	int  turning;           /* both radios on their way: over 0 on, under 0 off; 0 at rest */
 	int  level;             /* the level the cursor stands on (OSDBAR_VOLUME, OSDBAR_BRIGHT); 0 the page's first tile */
 	bool over_menu;         /* opened over a menu with MENU: both ways back at the foot */
-	bool split;             /* a song plays over the game: Volume's row has Game Volume in it */
-	int  game_volume;       /* ...at this level */
+	bool split;             /* a song plays over the game: Volume's row has Game Volume in it (levels_shot: its level) */
 	const char *from, *to;  /* the cursor on its way from one tile of the page to another, by quick_id_word; NULL at rest */
 	const char *on;         /* the cursor at rest on this tile, on whatever page it is; NULL as above */
 	bool paced;             /* and say on stderr how often the sheet is drawn while it stands (tools/quick-slide-check.py) */

@@ -6464,7 +6464,14 @@ const su_view *up_view(bool now)
 			if (!strncmp(line, "note ", 5)) { g_up.notes = true; break; }
 		if (f) fclose(f);
 	}
-	if (!plat_battery(&g_up.battery, &g_up.charging)) { g_up.battery = 100; g_up.charging = true; }
+	/* No level to read. Where the cable is read, a gauge is there and its
+	 * level is none (batt_level_holds, src/battempty.h): the update needs
+	 * the cable then, as on an empty battery. Nothing read at all is no
+	 * handheld's battery (the simulator) */
+	if (!plat_battery(&g_up.battery, &g_up.charging)) {
+		g_up.battery = 0;
+		if (!plat_battery(NULL, &g_up.charging)) { g_up.battery = 100; g_up.charging = true; }
+	}
 	g_up.test = g_up_test;
 	/* The card's free room beside what the update needs, while it says
 	 * so: the page shows it as it changes */

@@ -24,6 +24,17 @@
 /* After plat_settings_init: the boosts kept from before, applied */
 void levels_init(void);
 
+/* A third level has no key and no pill: how loud a game is under a song, Game
+ * Volume (src/aout_route.h keeps it), whose tile in Quick Settings is all
+ * there is of it. Past its top it has the volume's boost, for the game alone:
+ * the same cells, presses and hold, and the motor's tap. Its empty boost
+ * closes when a pill's time is over. A kind for levels_step, levels_hold,
+ * levels_look and levels_shot, beside the OSDBAR_ ones. */
+#define LEVELS_GAME 100
+
+/* The boost cells past the top of `kind` on this handheld */
+int levels_cells(int kind);
+
 /* The level keys this frame: presses and held keys as in_repeat sees them,
  * let-goes and the clock. `where` is BOOST_OPEN, BOOST_FILL or BOOST_HIDE
  * for the volume, a HIDE taken as OPEN while MP4 is heard (mp4c_heard) or a
@@ -34,7 +45,7 @@ void levels_init(void);
  * key did something this frame. */
 bool levels_keys(in_state *in, int where);
 
-/* One step of `kind` (OSDBAR_VOLUME, OSDBAR_BRIGHT) with no key: `dir` +1
+/* One step of `kind` (OSDBAR_VOLUME, OSDBAR_BRIGHT, LEVELS_GAME) with no key: `dir` +1
  * or -1, `held` for a repeat, where the last levels_keys said the keys are.
  * What a key's press does, all of it (the device's level, the boost, the
  * motor's tap, the pop): Left and Right on a level's tile of the Quick
@@ -49,8 +60,8 @@ bool levels_step(int kind, int dir, bool held);
  * for is the let-go, whichever screen's it is. */
 void levels_hold(int kind);
 
-/* The bar's look for `kind` (OSDBAR_VOLUME, OSDBAR_BRIGHT) now, for
- * plat_draw_osd: false for any other kind */
+/* The bar's look for `kind` (OSDBAR_VOLUME, OSDBAR_BRIGHT, LEVELS_GAME) now,
+ * for plat_draw_osd and Quick Settings: false for any other kind */
 bool levels_look(int kind, osdbar_look *out);
 
 /* Whether the boost's bar still moves on its own (a charge, an opening, a

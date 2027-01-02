@@ -1020,12 +1020,14 @@ EXTRA.setdefault("status-hotspot", ("demo", "PS1", ["--status", "10:08 24h wifi=
 EXTRA.setdefault("quick-game", ("demo", "PS1", ["--quick", "0", "game"]))
 # A song over a game: Volume's row in two halves, Game Volume at Off, in the
 # middle and at the top, the cursor on each half; Volume at its boost in the
-# half
+# half, and Game Volume at its own, alone and beside Volume's
 for _v, _words in (("off", ["split=0"]), ("off-on", ["split=0", "on=game-volume"]),
                    ("some", ["split=7", "on=volume"]), ("some-on", ["split=7", "on=game-volume"]),
                    ("top", ["split=20", "on=game-volume"]),
                    ("boost", ["split=10", "level=volume:3", "on=game-volume"]),
-                   ("boost-on", ["split=10", "level=volume:3"])):
+                   ("boost-on", ["split=10", "level=volume:3"]),
+                   ("game-boost", ["split=20:3", "on=game-volume"]),
+                   ("boosts", ["split=20:2", "level=volume:3"])):
     EXTRA.setdefault("quick-split-" + _v, ("demo", "SFC", ["--quick", "0", "game", *_words, "--nowplaying", "0", "0", "83"]))
 # The save slots: the slot in view saved in each other month (August is the
 # slots shot's), in 12 hours in January (AM) and February (PM); an empty

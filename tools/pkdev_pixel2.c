@@ -173,10 +173,9 @@ bool pkdev_battery(int *pct, bool *charging)
 	return true;
 }
 
-/* voltage_avg, in uV (plat_charge_read's) */
+/* voltage_avg, in uV (plat_charge_read's): 0 for none, and one under nothing
+ * as the gauge gives it, which is no handheld's (batt_level_holds) */
 int pkdev_battery_mv(void)
 {
-	int uv = pkdev_read_int(PKDEV_BATTERY "/voltage_avg");
-
-	return uv > 0 ? uv / 1000 : 0;
+	return pkdev_read_int(PKDEV_BATTERY "/voltage_avg") / 1000;
 }

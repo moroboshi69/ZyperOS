@@ -1,0 +1,100 @@
+From: plastron
+Subject: [PATCH] power: supply: rk817: the gauge's voltage words in the log
+
+An R36S V21's log (ZyperOS 1.1.2) has 1.00 to 1.25 V for its battery at every
+start, and 0% with it, while the handheld ran on that battery. 656 other
+starts of RK3326 handhelds have a voltage a battery has, each a multiple of
+10 uV, as a slope of 110 uV a step makes it. Two of the five on that R36S are
+not, so its slope, and with it the chip's calibration words, is not theirs.
+
+Every voltage of this gauge is made from those two words (VCALIB0 and VCALIB1,
+what the ADC gives for 2300 and 4025 mV), and nothing ever said them. Now each
+start's log has them, with the slope and the offset they make and the sample
+the chip took at the power-on as the chip gave it. The chip measures the words
+anew while it runs, and a slope that moves then is said too, with the one
+before it.
+
+With both, a voltage no battery has is told apart: the words wrong beside a
+sample that is right (about 32000 to 37000 for 3.5 to 4.1 V), or the sample
+itself.
+
+It changes no level and no register.
+---
+--- a/drivers/power/supply/rk817_charger.c
++++ b/drivers/power/supply/rk817_charger.c
+@@ -97,6 +97,9 @@
+ 
+ 	uint32_t voltage_k;
+ 	uint32_t voltage_b;
++	/* The two words they are made from, for the log (rk817_bat_calib_vol) */
++	u16 vcalib0;
++	u16 vcalib1;
+ 
+ 	/*
+ 	 * soc - state of charge - like the BSP this is stored as a percentage,
+@@ -283,6 +286,8 @@
+ 	charger->voltage_k = (4025 - 2300) * 1000 /
+ 			     ((vcalib1 - vcalib0) ? (vcalib1 - vcalib0) : 1);
+ 	charger->voltage_b = 4025 - (charger->voltage_k * vcalib1) / 1000;
++	charger->vcalib0 = vcalib0;
++	charger->vcalib1 = vcalib1;
+ }
+ 
+ static void rk817_bat_calib_cur(struct rk817_charger *charger)
+@@ -480,6 +485,7 @@
+ 
+ static void rk817_read_props(struct rk817_charger *charger)
+ {
++	u32 was_k = charger->voltage_k;
+ 	int tmp, reg;
+ 	u8 bulk_reg[4];
+ 
+@@ -497,6 +503,12 @@
+ 				  RK817_GAS_GAUGE_ADC_CONFIG1,
+ 				  RK817_VOL_CUR_CALIB_UPD,
+ 				  RK817_VOL_CUR_CALIB_UPD);
++		if (charger->voltage_k != was_k)
++			dev_info(charger->dev,
++				 "battery gauge: voltage words now %u at 2300 mV and %u at 4025 mV: %u uV a step, %d mV at 0; %u uV a step before\n",
++				 charger->vcalib0, charger->vcalib1,
++				 charger->voltage_k, (int)charger->voltage_b,
++				 was_k);
+ 	}
+ 
+ 	/* Update reported charge. */
+@@ -1410,6 +1422,7 @@
+ 	const char *source, *why;
+ 	char counter[16] = "none", kept[16] = "none", wear[96];
+ 	bool first_boot;
++	u16 sample;
+ 
+ 	/*
+ 	 * Check if the battery is uninitalized. If it is, the columb counter
+@@ -1428,8 +1441,9 @@
+ 	 */
+ 	regmap_bulk_read(rk808->regmap, RK817_GAS_GAUGE_PWRON_VOL_H,
+ 			 bulk_reg, 2);
+-	tmp = get_unaligned_be16(bulk_reg);
+-	boot_voltage = (charger->voltage_k * tmp) + 1000 * charger->voltage_b;
++	sample = get_unaligned_be16(bulk_reg);
++	boot_voltage = (charger->voltage_k * sample) +
++		       1000 * charger->voltage_b;
+ 	/* A signed 16 bit value, as BAT_CUR is */
+ 	regmap_bulk_read(rk808->regmap, RK817_GAS_GAUGE_PWRON_CUR_H,
+ 			 bulk_reg, 2);
+@@ -1594,6 +1608,15 @@
+ 		 "battery at start: full charge %d mAh of the design's %d, was %d, measures %d; %s\n",
+ 		 charger->fcc_mah, charger->bat_charge_full_design_uah / 1000,
+ 		 was_fcc, learns, wear);
++	/*
++	 * And what every voltage above is made with: the chip's calibration
++	 * words, and the sample as the chip gave it. A voltage no battery has
++	 * is then the words' fault or the ADC's.
++	 */
++	dev_info(charger->dev,
++		 "battery at start: voltage words %u at 2300 mV and %u at 4025 mV: %u uV a step, %d mV at 0; sampled %u\n",
++		 charger->vcalib0, charger->vcalib1, charger->voltage_k,
++		 (int)charger->voltage_b, sample);
+ 
+ 	/*
+ 	 * Now we have our full charge capacity and soc, init the columb

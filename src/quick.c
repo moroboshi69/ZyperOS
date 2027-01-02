@@ -88,7 +88,6 @@ static void made_state(const quick_tile *t, quick_state *st)
 {
 	const char *name = NULL;
 
-	if (t->id == QUICK_GAMEVOL && g_made->split) quick_gamevol_at(g_made->game_volume, st);
 	if (g_made->turning && (t->id == QUICK_WIFI || t->id == QUICK_BLUETOOTH)) {
 		st->phase = QUICK_BUSY;
 		st->line = T(g_made->turning > 0 ? S_QUICKRADIO_TURNING_ON : S_QUICKRADIO_TURNING_OFF);
@@ -378,7 +377,8 @@ static void level_held(const in_state *in)
 {
 	static bool bar;
 	const quick_id id = V.plan.at[V.cur].id;
-	const int kind_on = id == QUICK_BRIGHTNESS ? OSDBAR_BRIGHT : id == QUICK_VOLUME ? OSDBAR_VOLUME : 0;
+	const int kind_on = id == QUICK_BRIGHTNESS ? OSDBAR_BRIGHT : id == QUICK_VOLUME ? OSDBAR_VOLUME
+	                  : id == QUICK_GAMEVOL ? LEVELS_GAME : 0;
 	const bool was = bar;
 	int kind = 0, level = 0;
 
@@ -783,6 +783,15 @@ void quick_fit_report(app *a, bool red)
 
 	for (l = 0; l < LANG_COUNT; l++) {
 		i18n_set((lang)l);
+		/* the foot over a menu, for every number of pages and both keys */
+		for (c = 0; c < 2 * QUICK_PAGES_MAX; c++) {
+			int middle, back, close;
+			const quick_foot f = quick_foot_now(c / 2 + 1, c % 2, &middle, &back, &close);
+
+			fprintf(stderr, "quick-fit: %s foot pages=%d key=%s w=%d x0=%d middle=%d back=%d close=%d left=%d right=%d\n",
+			        lang_code((lang)l), c / 2 + 1, c % 2 ? "hold" : "menu", canvas_w, f.x0, middle, back, close,
+			        f.left, f.right);
+		}
 		for (c = 0; c < (int)(sizeof CARD / sizeof CARD[0]); c++) {
 			quick_item items[QUICK_TILES];
 			int loose[QUICK_TILES] = { 0 };

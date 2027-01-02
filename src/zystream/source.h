@@ -50,7 +50,8 @@ bool src_open_choice(src_kind kind, const char *where, int fps, bool half, bool 
  * card selected by src_next is available, never the capture's raw slot. */
 bool src_open_rgb(src_kind kind, const char *where, int fps, bool half, bool show_sensitive, bool rgb);
 const uint8_t *src_rgb(int *w, int *h);
-void src_yuv(const src_picture *p);
+/* The same as YUV, for H.264. True when this call had to make it. */
+bool src_yuv(const src_picture *p);
 void src_close(void);
 bool src_is_open(void);
 
