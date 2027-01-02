@@ -98,12 +98,12 @@ if test -f /tmp/zyperos_btsink; then head -n 3 /tmp/zyperos_btsink; fi
 - [Wi-Fi](../../src/wifi.c) subscribes to the supplicant before starting a scan. A completion event releases the results, including late 5 GHz entries. The client keeps BSSID, signal and security together and uses the selected radio's allowed frequencies. [The menu](../../src/wifi_menu.c) displays the associated frequency and follows roaming.
 - [Bluetooth startup](../../plastron/buildroot/package/usbrole/src/bluetooth) runs BlueZ and BlueALSA on demand. [The listener](../../plastron/buildroot/package/usbrole/src/usb-bt.c) follows BlueZ adapters, media interfaces and BlueALSA playback streams over D-Bus. It selects a single controller by address and uses its current HCI path. Multiple controllers on a hub are unsupported.
 - BlueZ keeps its working files under `/run/usb-bt`. Pair and forget operations atomically snapshot controller state to `.userdata/g350/bluetooth.json` on the G350. This avoids colon-containing filenames on exFAT and leaves no loop mount for Flash Drive mode to detach. The card copy is **unencrypted**. Keep the card and backups private.
-- This pilot covers **joining** 5 GHz networks. Hotspot and Link Cable hosting retain their 2.4 GHz default. No country is forced. Further adapter families and the other handhelds require separate hardware tests.
+- This pilot covers **joining** 5 GHz networks. The hotspot and two handhelds' own network retain their 2.4 GHz default. No country is forced. Further adapter families and the other handhelds require separate hardware tests.
 
 ## Repeatable software checks
 
 ```sh
-make -j4 check-bt check-link check-menus check-devices check-kernel-config \
+make -j4 check-bt check-ownnet check-menus check-devices check-kernel-config \
   check-usbrole check-usbwifi check-usbpower check-wifi-start check-wifi-dhcp
 make -C plastron kernel-config-check
 ```

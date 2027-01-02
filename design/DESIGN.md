@@ -2254,7 +2254,7 @@ the same cross with that arm alone, never the sign as a letter on a face. Words 
 or a screen's own. **Every hint's word starts with a capital**, everywhere:
 "Close", "Stop", "Turn On", "Skip", Title Case in English and a capital
 first in every language that has capitals (2026-11-28, after a lowercase
-"close" on the Link Cable page; `legend_form` in tools/legend.h holds the
+"close" on a page of its own; `legend_form` in tools/legend.h holds the
 checks to it). This is the one statement of the rule. Under every
 question in tiles (11.18, 11.23, 11.36) and Now Playing's foot. *(One
 component across the UI.)*
@@ -2306,7 +2306,7 @@ It is another thing only where its reason stands:
 | Quick Settings itself (11.99) | Y plays and pauses the song from any tile; X is Details where the tile has a page | the song is what is reached for most |
 | A game's details (11.31), from every shelf, Search and Storage, and an app's (11.102, 11.104) | Y is **Favorite**, from any row; the row and A on it stay | a favorite is marked often, and X, then Y does it without going down to a row that can be out of the window |
 | The keyboard (11.5) | X shift, Y the symbols, START Done, SELECT shows and hides a password | the pad types |
-| A menu in a game (11.28), and MP4's MENU | X is **Quit**, from any row and any page of it: Cheats, Core Settings, Multiplayer, Link Cable | leaving is the most used thing there |
+| A menu in a game (11.28), and MP4's MENU | X is **Quit**, from any row and any page of it: Cheats, Core Settings, Multiplayer | leaving is the most used thing there |
 | MP4 home, Videos and its folders (11.92 and 11.93) | X names the page it opens for the selection. The labels are Episodes, Chapters, Up Next, Continue Watching and Folder Type. | A plays the item. X opens its list or folder choices without starting playback. |
 | MP4's player | Y is the play mode or the speed, L1/R1 the track, and over a video X locks the screen (over a song and a book X is Details, with Lock Screen in it) | a player's transport |
 | Zyper's bubble after a restart, on the home (11.70) | X is Report a Bug, named in the bubble; the home's own again once he is gone | he waits for this one press, and any other puts him away and does its own job |
@@ -2315,7 +2315,7 @@ It is another thing only where its reason stands:
 | Immich while an account is being connected | SELECT plays **deny**; on its first pages and its last, and on what a connected account shows, it opens as anywhere | the server waits for the choice, and a key it made is not kept yet |
 | Share Screen (11.96) | SELECT plays **deny** | its list looks for TVs only while it is up, and its pages say themselves how a share starts and ends |
 | A test while it runs, in Tests and Fixes (11.107) | SELECT opens nothing | the test has the lights and the sound that the sheet changes |
-| Pairing in Sync, Link Cable, Multiplayer, Share Games (11.101) | SELECT opens nothing | a code is compared, and another handheld waits for this one |
+| Pairing in Sync, Multiplayer, Share Games (11.101) | SELECT opens nothing | a code is compared, and another handheld waits for this one |
 | Cover and Video (11.31) | SELECT plays **deny** | its search and the video it gets go on only while the page steps them, on the network MP4's Album Art and Lyrics use: the sheet, and MP4 from it, would stop them |
 | Developer Tools, Calibrate Sticks, and a hotkey or a button of the Album being set | SELECT is one of the buttons they show or take | the pad is what the screen is about |
 | A recording open in the Album | SELECT plays **deny**; over a picture it opens as anywhere | the recording plays on MP4's own player, which the sheet's song would take from it |
@@ -2384,13 +2384,13 @@ wider than the keys, they run into the panel's padding), and Tab does the
 same on a keyboard plugged in. It acts as SELECT is let go alone, so a
 screenshot's buttons open nothing. Every field opens hidden. X stays Shift
 here, as on every keyboard. User names, addresses, searches and names stay
-in clear, and so does the Link Cable's code, which the other handheld shows.
+in clear, and so does Share Games' code, which the other handheld shows.
 
 The panel is a menu's around the keys: a menu's padding at each side (904
 wide in all), its heading band and **edge** rule, its top at a tall menu's,
 and the field as wide as the keys, so their edges line up. A heading that
 would come nearer than half that padding to the panel's edge (a network's
-name, the Link Cable's code for a long name) takes the next text size down:
+name, Share Games' code for a long name) takes the next text size down:
 **menu**, then **meta**. Every place in it is on the grid of 8 (5):
 
 | Part | Units |
@@ -2412,7 +2412,7 @@ the **accent** fill with **on-accent** text, its glyph outlined in
 ground). A press pops the key in **press** and plays **accept**; a delete
 plays **back**.
 
-**The number pad.** *(2026-12-11: the Link Cable's Join opened the whole
+**The number pad.** *(2026-12-11: a Join by code opened the whole
 keyboard for a code of four digits, and a code is typed on a phone's keys,
 not on a QWERTY. My call: a number pad of its own, the keyboard's sibling,
 for every field that takes digits alone.)* A field of digits alone gets a
@@ -2440,7 +2440,7 @@ field does.
   menu's fill goes back up its list (8.2, 11.3): the lime moves, and each
   key's ink is **on-accent** where the lime is over it. No new token. (The
   keyboard's focus still steps from key to key, section 14.)
-- **A field of so many digits** (`places`; the Link Cable's code, four)
+- **A field of so many digits** (`places`; Share Games' code, four)
   shows each place: a digit typed stands centered in its own, so none moves
   once typed (4's tabular digits), and each place still empty is a short
   bar in **text-dim** on the line the digits stand on. A place is the
@@ -2454,8 +2454,8 @@ field does.
   and play **deny**: a code of a few digits is typed again faster than a
   cursor walks it. X is not the page's Quit while the pad is up, as it is
   not while the keyboard is.
-- Fields that take digits alone, and so the pad: the Link Cable's code
-  (11.72). Every other field takes letters (a Wi-Fi password, a name, a
+- Fields that take digits alone, and so the pad: Share Games' code
+  (11.101). Every other field takes letters (a Wi-Fi password, a name, a
   search, an account, an API key) and keeps the keyboard.
 
 An app of the store types on this keyboard too, drawn for it by the app
@@ -4671,7 +4671,7 @@ said as it lights up), and never over a game, a port or File Transfer's own
 page: the next screen of the launcher's says it. A wall charger is never told
 of. Where usbrole says which host configured the gadget (fed=,
 src/usbpower.h), it is said once a computer has, and never for another ZyperOS
-handheld that powers this one (the Link Cable's power, its kernel's "Fed by a
+handheld that powers this one (the cable between two of them, its kernel's "Fed by a
 handheld" configuration, #627) or for a plug half in. The link that answer came
 over is let go then, and the port only charges.
 
@@ -4875,8 +4875,7 @@ cursor, and A opens the same place. **A page that needs the cable to another
 handheld** is in its way too: a kept port gives no 5 V, so the other handheld
 waits for a power that never comes. Where that cable is what the player
 chose, or the only way left (Receive and Send To with no Wi-Fi, 11.101;
-Multiplayer's USB Cable between two handhelds, 11.43; the Link Cable with no
-Wi-Fi, 11.72), one question comes first, in 11.3's form
+Multiplayer's USB Cable between two handhelds, 11.43), one question comes first, in 11.3's form
 (`dev_usb_cable_ask`): heading **Turn SSH Off**, "SSH uses the USB
 port. Turn it off to continue?", **Cancel** on the left with B's glyph, and
 **Turn Off** on the right with the cursor on it, as nothing is lost. A turns
@@ -5955,7 +5954,7 @@ and R1 go round them, and the panel is the same size on every tab:
 
 | Tab | Rows |
 |---|---|
-| **Game** | Continue, Save, Load, Undo Load (after a load, below), Quick Slot, Disc (a game on more than one disc), Multiplayer (11.43, including Link Cable in 11.72), Core Settings (11.65), Cheats (11.66), Achievements, Reset, Quit |
+| **Game** | Continue, Save, Load, Undo Load (after a load, below), Quick Slot, Disc (a game on more than one disc), Multiplayer (11.43), Core Settings (11.65), Cheats (11.66), Achievements, Reset, Quit |
 | **Display** | Display, Border and Handheld Color (11.59), Shader, Strength (11.50), a DS game's Screens, Swap Screens, Stylus, Screen Colors (a display with a table, 11.42), On-Screen Stats (11.52) |
 | **Controls** | Applies To, D-pad as Stick, Left Stick as D-pad (11.76), Pak, Rumble (11.54), Face Buttons, one row a button, Reset Buttons, Hotkeys (11.45) |
 | **Achievements** | the game's achievements, or the sentence that says why it has none (11.46) |
@@ -7343,7 +7342,7 @@ a new one and is asked again; Cancel leaves that one as it is, no lease and
 no route. Go Online does for it what Phone does for a plug: renamed `phone0`,
 brought up, a lease asked for, and the client gone with it. Another ZyperOS
 handheld's gadget on the port (its maker "ZyperOS", phonelink_is_handheld:
-the Link Cable's other end, whose network its own screen takes) is never
+the other end of a cable between two, whose network the screen that wants it takes) is never
 asked about. An iPhone there makes no network until it trusts the handheld,
 so the iPhone itself is asked about as it comes, where the image can pair
 with it: the same panel, "An iPhone is on the cable. Go online through it? On
@@ -8666,7 +8665,7 @@ See [the detection rules](../tools/zypernet/MULTIPLAYER.md#when-a-friend-can-pla
 
 **This play only.** Take Turns is off at every start, in the launcher
 (zn_game_over) and in Diatom (each RUN and each end), as a browser guest
-and the Link Cable are *(my pick)*, so a player who plays the game
+and a linked game are *(my pick)*, so a player who plays the game
 alone next time never meets it.
 
 **The browser wins.** Starting it turns Take Turns off first
@@ -8736,7 +8735,7 @@ cannot tell that from a friend who did not scan yet, so it never switches by
 itself) needs the handheld's own Wi-Fi: **B**, then **Hotspot**.
 Wi-Fi chosen right after the hotspot waits for the network's address
 ("Joining MyHome..."), 30 s at most (src/zypernet/launcher/ways.c's `JOIN_MS`,
-as a Link Cable game's join), then says what went wrong. The way last started
+as the join of another handheld's network), then says what went wrong. The way last started
 on a network is kept (db_dev's `mp.way`: at most 8 networks by name, the oldest
 out first), and the cursor starts there next time; on the network the first
 time. The cable comes first while it is in, and the hotspot where no network is
@@ -8963,8 +8962,8 @@ handheld's language. The page is light or dark by the friend's own phone
   under the page, so that answer waits; each one carries the session's ID, and
   an older session's is not taken. At the game's end the stop removes the
   share's file before ZyperNet's SIGTERM, so a Diatom killed before it could
-  still has its guests told "ended". Two handhelds, a DS game's browser and the
-  Link Cable hold their way in the same file and read the program's lines in the
+  still has its guests told "ended". Two handhelds and a DS game's browser
+  hold their way in the same file and read the program's lines in the
   same one.
 
 **The wire.** One WebSocket, little-endian:
@@ -14017,52 +14016,36 @@ longest code and the row, in every language.
 
 ### 11.72 The Link Cable
 
-**In the menu it is Two Handhelds.** *(2027-01-02)* A GB or GBC game has one
+*(metior on the Discord asked for the link cable, 16 Nov. The Game Boy first;
+PSP ad hoc is a later step of its own. In Two Handhelds since 2027-01-02: it had
+a row, a page and a code of its own until then.)*
+
+Two handhelds play a Game Boy or Game Boy Color game together as the Game
+Boy's link cable did: trading, battling, two-player Tetris. ZyperNet makes
+the connection between them (11.43) and Gambatte keeps the emulated cable.
+
+**In the menu it is Two Handhelds.** A GB or GBC game has one
 way to another handheld, **Multiplayer > Two Handhelds** (11.43), and its note
-says "The Game Boy's Link Cable. Each player keeps their own save." The row
-**Link Cable**, its page, the four-digit code and the question of the core are
-no longer reached from any menu. What this section says of the emulated cable,
-of a game's own core, of the held game and of the lost link holds in Two
-Handhelds too, with these words:
+says "The Game Boy's Link Cable. Each player keeps their own save." Its pages and
+its keys are every system's. What is this one's own:
 
 - The host's page says "Your own saves. What you trade stays.", or, for a game
   that runs on mGBA, "Your own saves. The game starts again: save in the game
-  first." The match is on Gambatte; the game's own core stays as it was.
+  first." The match is on Gambatte.
 - The guest's list says "Your own copy starts from its save. For another
   edition, open it first." A guest with no copy gets one for the match, which
   never has a save beside the player's own.
 - A lost link asks **Link Lost** with **Link Again**, **Keep Playing** and
-  **Quit**.
+  **Quit** (below).
 
-*(metior on the Discord asked for the link cable, 16 Nov. My pick on the
-mock, 2026-11-18: as drawn, ideas-plan item 10. The Game Boy first; PSP ad
-hoc is a later step of its own.)*
+Each handheld is named by its model, the profile's
+`short_name`, and its radio's last two bytes: "Pixel 2 7F2A", "Brick 0C11"
+(src/handname.h). With no radio in, they are the four hex digits that end its own
+name on the cable (plat_cable_id, "pixel2-4f2a": "Pixel 2 4F2A"), so two
+handhelds never share one name, and no digit of the chip's serial is shown.
+The lines say "handheld", never a model, since the other one can be any.
 
-Two handhelds play a Game Boy or Game Boy Color game together as the Game
-Boy's link cable did: trading, battling, two-player Tetris. ZyperNet makes
-the connection between them (11.43) and Gambatte keeps the emulated cable; the
-handhelds reach each other on the host's own Wi-Fi, made as a browser guest's is. Two Pixel 2s, two Bricks or one
-of each (from 1.1.1): a Pixel 2 needs a Wi-Fi adapter in, a Brick's radio
-is on its board. Each one is named by its model, the profile's
-`short_name`, and its radio's last two bytes: "Pixel 2 7F2A", "Brick 0C11".
-
-**The row.** In supported GB and GBC games, open **MENU > Game > Multiplayer > Link Cable**.
-This option uses Gambatte and each player's own in-game save.
-The separate **Two Handhelds** route uses a temporary linked pair.
-On Gambatte, the Game Boy shelves'
-second core (11.62), A opens the page. On mGBA, A asks first, in the
-question with two answers (11.3): **Restart on Gambatte**, "Restart this
-game on Gambatte for the Link Cable? Your in-game save carries over, but
-play since that save is lost. The game stays on Gambatte. Change it under
-Core in its details.", Cancel
-on the left with the cursor on it and B giving it, **Restart** in
-**warning** (it loses play since the game's last own save: save states
-are each core's). Restart makes Gambatte this game's own core, stops the
-game and starts it again on Gambatte (from the shelf's turn, as
-px2-open's open after a quit), and the Link Cable page opens over it at
-once. The battery save is the same file for both cores.
-
-**A game's own core** (2026-11-27, with the row above). A game can run on
+**A game's own core** (2026-11-27). A game can run on
 a core of its own among its shelf's, over the shelf's Core row:
 `core.<TAG>.<file>` in the handheld's database (as a game's own buttons
 are `map.<tag>.<file>`), used by every start of it (A on it, Favorites,
@@ -14075,17 +14058,8 @@ The shelf's Core row and its other games stay as they were, also when a
 shelf came or went while the game ran (the first game ever puts Recents
 on the home and moves every shelf): the core goes back by the system's
 tag, never by its place (`core_lend`, `core_return`,
-src/launch_screen.c). Only the Link Cable's question sets it from a game. Its value is Off, Waiting (this one hosts
-and the other has not joined), Linked, or Lost (the other one went). With no
-adapter in, the row is quiet and says Needs Wi-Fi (12's one name for no
-network), but where SSH over USB keeps the port from the cable: A then asks
-to turn it off (11.36), and the page opens, the cursor going to the one choice
-its end of the cable has as the port says which end it is. The Pixel 2 and the Brick (`plat_link_wifi`, the hotspot it is
-built on); the USB cable below where the port can give the power
-(`plat_link_cable`: the Pixel 2, the R36S, and the Brick and the Brick Pro,
-whose kernel has the USB host and whose AXP2202's Type-C logic says which end
-gives the power; not the Smart Pro, whose Type-C logic is off, so its port is
-never read for a link).
+src/launch_screen.c). A linked game never sets it: the match is on Gambatte,
+and the game's own core is what it was.
 
 **A port's Graphics** (2026-12-22). Every port has a **Graphics** row
 in place of Core on its details page. The Ports shelf has one core.
@@ -14120,50 +14094,15 @@ names alone). A port with save states (`portstates.txt`) shows **Default** and
 always starts with OpenGL, whatever was picked before: a state must come
 back, and none was ever saved and loaded with Vulkan.
 
-**The page**, over the paused game:
+**In the linked game:**
 
-- **Host and Join**, two tiles as the USB question's (11.18): a dot sending
-  out (`UI_GLYPH_BEACON`) over "The other handheld joins this one.", and a
-  magnifying glass (`UI_GLYPH_SEARCH`) over "Find a handheld that hosts.".
-  Under them "Each needs Wi-Fi. A Pixel 2 needs a Wi-Fi adapter in.", or what went wrong
-  last time (the link lost, a host that did not answer or is linked with
-  another, an adapter that would not start), in the same place. Both
-  handhelds start the same game first, or two that link (Red and Blue).
-- **Hosting**: a panel 944 wide and as tall as the mock's
-  (src/linkpanel.c), "Waiting for the other handheld" in **title** **text**,
-  the code under it in **title** **accent-ink**, tabular (`4821`),
-  "This one is Pixel 2 7F2A." and "On the other one: Link Cable, Join, then
-  this code." in **meta** **text-soft**, and three dots in **accent-ink**
-  whose brightest goes round every 300 ms, where they fit (a long
-  language's two-line heading and the code take their room). B stops.
-  "Starting the network" while the hotspot comes up.
-- **Joining**: "Looking for a handheld that hosts" with the dots and "On the
-  other one: Link Cable, then Host.", scanned again every 3 s; once some are
-  found, "Choose the handheld to join" over them as rows, the one under the
-  cursor the **accent** fill. A host heard again keeps its row and a new one
-  comes after them, so a scan never moves the row under the cursor to
-  another handheld. A opens the number pad (11.5), "Code shown on
-  Pixel 2 0C11", its four places empty and the focus on 1; START with the
-  four digits joins that handheld (the one under the cursor at A, held
-  while the code is typed, though the list is scanned again under the
-  pad), "Joining Pixel 2 0C11" while it does, START with fewer is refused,
-  and MENU goes back to the list. *(2026-12-11: it was the
-  whole keyboard, whose top row is the digits; a code is typed on a
-  phone's keys.)* What is typed is read as four digits all the same
-  (`link_code_typed`, spaces and dashes dropped, anything else said under
-  the tiles), and a wrong code fails as a join that did not work ("Check
-  the code and try again"): the host's network turns it down, and nothing
-  is sent.
-- **Linked**, the page closes on both and the game goes on at once, with a
-  notice (11.7): **Link Cable** over "Linked with Pixel 2 0C11". The row
-  opens "Linked with ..." and "While a menu is open on one, the other one
-  waits.",
-  A to stop, B to close.
+- **Linked**, the pages close on both and the two games go on at once, with a
+  notice (11.7): **Multiplayer** over "Linked with Pixel 2 0C11".
 - **A menu on one pauses both games.** A menu open on a Pixel 2 used to
   freeze the R36S it was linked with, and then that game reset itself.
   While a menu (or MENU's lock) is open on one handheld, the
   other one's game is paused too, the moment it next waits on the link,
-  and a panel over it says why: **Link Cable** over "Pixel 2 0C11 paused
+  and a panel over it says why: **Multiplayer** over "Pixel 2 0C11 paused
   its game", "This game goes on when that one does.", X Quit. It goes on by
   itself when the other one's does; the link lost meanwhile holds it for
   that instead (below).
@@ -14183,22 +14122,21 @@ back, and none was ever saved and loaded with Vulkan.
   or before its next frame when it was off the link then, with no frame
   between (tools/gblink-loopback.c counts them: none, at a transfer and
   between frames), and a question over the game's picture asks what next
-  (PAUSED for=linklost, src/link_screen.c's `link_lost_ask`), a list as
+  (PAUSED for=linklost, src/linked_screen.c's `lost_ask`), a list as
   11.36's: **Link Lost** over its rule, then
   - **Link Again** (`UI_GLYPH_BEACON`), "Host or Join, and the game goes on
-    where it was.": the link page, Host and Join as ever; linked, the game
-    goes on from the transfer it was held at, on the new connection. The
-    page's B comes back to the question. A Link Again links once the other
-    player picks it too, Host on one and Join on the other.
+    where it was.": each handheld takes its own side and its own way again, with
+    nothing to choose; linked, the game goes on from the transfer it was held
+    at, on the new connection. That page's B comes back to the question. It
+    links once the other player picks it too.
   - **Keep Playing** (`UI_GLYPH_PLAY`), "Without the other one. Some games
-    stop or go wrong.": the link stops (its core's link off, as the row's
-    stop), and the game is a Game Boy with no cable from there. The line
+    stop or go wrong.": the link stops (its core's link off), and the game is a Game Boy with no cable from there. The line
     is the warning: a game that clocks reads 0xFF, one that waits stands
     still, as Sargon Chess did.
   - **Quit** (`UI_GLYPH_CANCEL`), "The game ends.", as the in-game menu's.
 
   The cursor starts on Link Again and B gives it (it loses nothing: the
-  game stays held until the page links or the question comes back), X is
+  game stays held until the two link or the question comes back), X is
   Quit (11.28's **X is Quit**), Up and Down move, Left and Right too, and
   A takes the row under the cursor; the hints are "A Choose  B Link
   Again". It comes by itself, so it keeps 11.36's guard: a button down as
@@ -14208,173 +14146,49 @@ back, and none was ever saved and loaded with Vulkan.
   asked alone.
 - A stop that brings the Wi-Fi back says "Bringing the Wi-Fi back" while it
   does, a second or two, as File Transfer's hotspot says its own.
-- X is Quit in every state of the page, as from any row of the in-game menu
-  it opened from (11.28's **X is Quit**, as on Core Settings, 11.65): the
-  page closes and the game ends as Quit ends it, which stops the link. So
-  does X on the page that opens by itself over a game started again on
-  Gambatte for it.
 
-The page's own lines say "handheld", never a model, since the other one
-can be either (1.1.1; "the other Pixel 2" until then). "Pixel 2" is never
-broken across two lines: the strings hold a no-break space between its
-words.
+**The panel** (src/linkpanel.c), which Sync and Share Games have too: 944 wide, a
+line in **title** **text**, two lines in **meta** **text-soft** under it, and three
+dots in **accent-ink** whose brightest goes round every 300 ms, where they fit (a
+long language's two-line heading takes their room). A code is in **title**
+**accent-ink**, tabular. Handhelds that were found are rows, the one under the
+cursor the **accent** fill; one heard again keeps its row and a new one comes after
+them, so a scan never moves the row under the cursor to another handheld.
 
-**The network.** The host makes its hotspot (src/hotspot.h's
-`hotspot_start_named`) under a name of its own, `ZyperOS-Link-` and the
-host's own name (`ZyperOS-Link-Pixel 2 7F2A`, `ZyperOS-Link-Brick 0C11`;
-`ZyperOS-Link-7F2A` until 1.1.1, which named every host a Pixel 2), so a
-scan tells it from File Transfer's `ZyperOS-7F2A` and the joiner lists each
-host by its model. A host under the joiner's own name is another handheld
-whose address ends in the same two bytes, and is listed: Join stops this
-handheld's own host before it scans, so its own network is never in the
-list (until 1.1.2 the joiner skipped its own name, and as every TrimUI had
-one address, a Brick never saw another Brick). Two hosts under one name at
-once (a third handheld that sees both) are two rows of that name, one for
-each radio the scan heard (the network's BSSID), and each is joined on its
-own radio, so both are in reach; the code typed decides, and on the other
-one it fails as any wrong code does. *(2026-12-15: they were one row, as
-the Wi-Fi scan keeps one row a network name, and the join went by the name,
-so the supplicant picked one of them and the other was out of reach. Two
-handhelds of one model share a name once in 65,536 pairs.)* The Wi-Fi
-screen's own list keeps one row a network name (a router's two radios are
-one network). The host has a code of four digits, new from the kernel's
-random each time it hosts, 0000 to 9999 each as likely: the host's page
-shows it and the joiner types it. The WPA2 password is `zyperlink` and the
-code, as WPA2 wants eight characters at least. *(The first build made the
-password from the network's name with a fixed salt, so the other handheld
-needed nothing typed; a security review of the pull request found that
-anyone near could make it too and join the host's network. An eight-letter
-code came next; I chose four digits, 2026-11-22, as they are quick to type,
-knowing that someone near who captures the handshake tries the ten thousand
-offline in seconds.)* So the link's network carries nothing else of the
-launcher's. ZyperNet listens on the link's own address alone (10.42.1.1), and
-refuses anyone outside that network. While the link holds the radio
-(`link_holds_radio`: hosting,
-joined, or scanning), Developer Mode's SSH over Wi-Fi and its zyperos.local
-stop and come back after (`sshlink_facts.link`, `check-sshlink`); a
-development image's own name there stops too. File Transfer's server is
-started by its screen alone, which no game opens, and ZyperNet's page for a
-browser by another game alone. The kernel has no netfilter (plastron's linux.config:
-`CONFIG_NETFILTER is not set`), so there is no firewall to add. A
-development image's own dropbear, which a release image never starts,
-keeps listening, keys only. WPA3-SAE, which would leave the code only online guesses, is not
-there yet (a security review asked, 2026-11-22): the image's hostapd 2.11
-is built without SAE (`# BR2_PACKAGE_HOSTAPD_WPA3 is not set`, so no
-`CONFIG_SAE` in its .config), though wpa_supplicant has it
-(`BR2_PACKAGE_WPA_SUPPLICANT_WPA3=y`, `CONFIG_SAE=y`); and the adapter the
-hotspot is built on, the RTL8188EU on Realtek's own 8188eu driver, knows
-only the PSK and 802.1X key managements in its cfg80211 code
-(ioctl_cfg80211.c), with its access point's authentication in the driver,
-so SAE in hostapd's userspace would not reach it. It needs
-`BR2_PACKAGE_HOSTAPD_WPA3=y` in plastron's zyperos.config and an adapter
-on a mac80211 driver with access point mode, then SAE with `ieee80211w=2`
-on both ends and WPA2 only where the adapter cannot. The joiner joins it for the game's time (src/wifi.h's
-`wifi_join_temp`): never saved to wpa_supplicant.conf, a new lease asked as
-it joins, and at the end the network removed, every saved network enabled
-again and a new lease from the one it rejoins.
-
-**The cable.** *(2026-11-22: two Pixel 2s on one USB-C cable, a
-closed link with no code and no adapters.)* The Pixel 2's one port has no
+**The USB-C cable.** The Pixel 2's one port has no
 Type-C controller the system can talk to; plastron's usbrole sets its role
 from the PHY's ID pin and asks the launcher before it ever gives power
-(11.36). Its CC lines take a side by themselves at each plug: a Mac met
-them on either side across nine plugs (2026-11-10), so the port is a dual
-role one. Between two Pixel 2s that makes, at each plug, one of them the
-end that **gives** power (its ID pin says a plug wants power: usbrole's plug
-that may be asked about) and the other the end that waits for it, which
-sees nothing at all on its port (no power in, no pin) until it is fed, and
-then sees a computer's port (SDP). Which end is which is the plug's, never
-the player's choice, and only the end that gives power can join: Host
-there would wait for a Pixel 2 that never gets power to see it, and the
-other end has no cable to host on until then (a first report, 2026-11-28,
-two Pixel 2s and Game Boy Tennis did not link; the desk test passed
-because a Mac gives the power). So the page reads the end it is
-(`link_cable_side`): with no adapter in and a plug that wants power, the
-port a host already, or a port that powers this one with data, it takes the
-cable (`link_medium_of`). On the end that gives power the line under the
-tiles says "On the USB-C cable: no code. Join here first, then Host on the
-other.", and Host is refused (the deny sound, the line saying why); on the
-end that is fed, "On the USB-C cable: no code. Choose Host here.", and Join
-is refused. The end that waits for power shows Needs Wi-Fi on its row until
-the other joins. **Join** asks usbrole to make its port the host for the
-plug on it (the USB Accessory answer, `plat_usb_power_grant`; usbrole's
-rules never give power while power comes in, so two can never both), takes
-its own address off usb0 while it joins (`plat_cable_join`: a development
-image's Developer Mode binds the gadget at boot, and usb0 keeps its address
-after any File Transfer; each handheld's address is its own, src/cableid.h,
-but where two share a block, about once in 16,256 pairs, what the joiner
-sends would never leave it), meets the other's gadget as it meets a phone's
-network (cdc_ncm, `plat_phone_link`), takes the address the other's udhcpd
-gives, and asks the other end of that /30, the host's own address,
-every half second until the host answers, with no limit while its port
-gives power: "Joining over the cable", "This one gives the other power while
-they are linked.", "On the other one: Link Cable, then Host." The other
-player only starts once fed, and a Developer Mode gadget gives the address
-before Host is chosen, so the Wi-Fi's 30 and 10 seconds would fail a link
-that was on its way; the cable coming out ends the wait. **Host**, on the
-fed end, binds the port's network gadget (NCM, `usblink_for_transfer`, as
-USB File Transfer does; its own address and udhcpd come on usb0 after the
-bind,
-on the platform's network thread), marks the plug answered (no Computer
-Connected after it), and waits as the Wi-Fi's host waits, with no code ("On
-the other one: Link Cable, then Join."). ZyperNet starts once the address is
-there, looked for every quarter second and ten seconds at most: a release
-image that never bound the gadget since its start has no usb0 until the bind,
-and a start at once failed every first Host there. A failure on the cable
-says the order again for that end ("Choose Join here, then Host on the
-other Pixel 2." where it gives power, "Choose Join on the other Pixel 2,
-then Host here." where it is fed). From there all of it is as on the Wi-Fi.
-The joiner's port stays the host until the cable comes out: only usbrole
-writes the role. Each end says in the log which end it is, with usbrole's
-state at each change, and the joiner each step of the other's network
-(the interface, the address), for the first test on two Pixel 2s. With no
-adapter to name it, a handheld on the cable is named by the four hex
-digits that end its own name on the cable (plat_cable_id, "pixel2-4f2a":
-"Pixel 2 4F2A"), so the host is never "Pixel 2 0000", two handhelds never
-share one name, and no digit of the chip's serial is shown
-(link_mac_or_serial, 2026-11-27; the device tree's serial-number until
-2026-12-17, which is one value on every RK3326 unit, src/cableid.h). Desk
-mode joins a Pixel 2 that hosts on the cable with
-`ZYPEROS_DESK_LINK_CABLE=1` (the computer on its cable's /30, the Pixel 2
-at the other end of it, or at `ZYPEROS_DESK_LINK_HOST`, as "Pixel 2
-DE5C"): the real joiner against a real host. What only two real
-Pixel 2s can say: that the end that waits for power reads nothing on its
-port and the one that gives reads a plug that wants power (the CC lines'
-own choice, as with the Mac); that the fed end's PHY reports the joiner as a
-data port; that cdc_ncm binds the gadget; how much the fed end draws to
-charge from the joiner (its battery); and the What did you plug in?
-question after the game.
+(11.36). Its CC lines take a side by themselves at each plug, so between two of
+them one is the end that **gives** power (its ID pin says a plug wants power) and
+the other waits for it, and sees nothing at all on its port until it is fed. Which
+end is which is the plug's, never the player's choice. So nobody is asked: each
+end reads its own job from its port (src/sharecable.h, which Share Games has too),
+in Host as in Join, in either order. The end that gives power makes its port the
+host for that plug (`plat_usb_power_grant`; usbrole's rules never give power while
+power comes in, so two can never both), takes its own address off usb0
+(`plat_cable_join`) and has the address that the other one's udhcpd gives. The end
+that is fed binds its port's network gadget (`usblink_for_transfer`) at its own
+address. Each handheld's block is its own (src/cableid.h). The
+port stays the host until the cable comes out: only usbrole writes the role.
+Where the port can give the power (`plat_link_cable`) this way is offered: the
+Pixel 2, the R36S, and the Brick and the Brick Pro,
+whose kernel has the USB host and whose AXP2202's Type-C logic says which end
+gives the power; not the Smart Pro, whose Type-C logic is off.
 
-**The connection.** ZyperNet's program makes it (src/zypernet/cable.c), one TCP
-connection on port 56399, and gives it away. Each side says one message of 128
-bytes: the version of the link, which side it is, its name and the title of its
-game. The joiner asks again every half second, and the host takes one: a
-third handheld gets no answer. Then the program hands the connection itself to
-the launcher (`SCM_RIGHTS`) and ends. The launcher hands it to Diatom
-(`SETLINK`), Diatom to the core (`retro_zyperos_link_use`), and keeps it too.
-A byte goes from core to core and through no other program. No game and no save
-is sent.
-
-**The same version on both.** Two that say different versions are told so on the
-screen. ZyperOS 1.1.2 and before have no such word: the one that joins says that
-the other one did not answer.
-
-**No TLS here,** on purpose. It would prove nothing: the two players compare no
-number for a Link Cable, as they do for a match, so a device between the two
-could make both sides' TLS itself. Who the other one is, is proven by the way: the
-host's own network by its password, which has the code, and the cable by the
-cable. So the link runs on those two alone: any address but the handhelds' own
-(10.42.0.0/16) is refused, and so is a peer that is no longer on that network,
-when it comes and while it is linked.
+**The connection.** ZyperNet's program makes it, over the match's own secured one
+(11.43). Over the air the games' bytes stay in that one. On the cable the two games
+have a connection of their own beside it: each transfer waits for the other one's
+byte, and through the program and its TLS a byte takes three times as long. It is
+between the same two addresses, and opens with a key that was said in the secured
+one. The program hands the launcher the game's end (`SCM_RIGHTS`) and watches the
+other handheld; the launcher hands it to Diatom (`SETLINK`) and Diatom to the core
+(`retro_zyperos_link_use`).
 
 **A lost link.** The two kernels ask each other once a second (TCP's keepalive),
-whatever the games do, so a menu open is never a lost link. The launcher reads from the
-connection when the other handheld was last there. Nothing from it for 6 s is the
-link lost: one notice, "Link lost", and the row says Lost. Its close is the
-other one gone by itself (it stopped, or its game ended), which says "Pixel 2
-0C11 left". On the cable, the cable out is the link lost at once, not
-6 s later: the host's port has no power (VBUS), or the joiner's port gives none
-or its network is gone (`cable_out`). The launcher then shuts the connection, so a
+whatever the games do, so a menu open is never a lost link (src/zypernet/heard.h).
+Nothing from the other one for 6 s is the
+link lost, and its close is the other one gone by itself. The cable out is the link
+lost at once. The connection is then shut, so a
 core waiting in its read for the other's answer returns at once and holds
 its game (**The link lost holds the game**, above), until Keep Playing turns it
 off. Every end of the game closes the connection and takes the network down.
@@ -14398,7 +14212,7 @@ mk/patches/gambatte-link.patch makes the link safe to lose and to pause:
   master for its answer, the slave at its next transfer) asks Diatom to
   hold its game (`RETRO_ENVIRONMENT_PRIVATE | 0x5A4C`, with the socket);
   Diatom holds it inside the frame as a menu does (PAUSED for=link; the
-  launcher's panel over it, src/link_screen.c's `link_held`) until the
+  launcher's panel over it, src/linked_screen.c's `linked_held`) until the
   socket has something to read (GO, or the link's end), says LINKBACK, and
   goes on at the launcher's RESUME. GO goes only on the connection HOLD
   went on. A frontend that cannot hold
@@ -14475,11 +14289,10 @@ mk/patches/gambatte-link.patch makes the link safe to lose and to pause:
   value's top bits again at every read, so a game that waits on SC read
   every byte as 0x00 or 0xFF.
 
-**The parts.** src/zypernet/cable.c (the meeting, in ZyperNet's program:
-`check-zypernet`), src/zypernet/launcher/linkway.c (the launcher's hold on the
-connection), src/zypernet/launcher/link.c (no SDL; every action through
-`link_ops`, which tools/link-check.c fakes: `check-link`), src/link_screen.c (the row's state, the page, the ops on the
-device), src/linkpanel.c (the panel). tools/gblink-pace.c links two
+**The parts.** src/zypernet/broker.c (the meeting, in ZyperNet's program, which
+hands the launcher the connection itself), src/linked_screen.c (the linked game:
+its start, the held game, the question, its end), src/multiplayer_screen.c (the
+pages before it), src/linkpanel.c (the panel). tools/gblink-pace.c links two
 Gambatte cores built for a computer through a stand-in Wi-Fi (1.5 ms each
 way), each run as Diatom runs a game (its frame, a Brick's 6 ms present,
 the wait for its display, 60.235 Hz on one and 60 Hz on the other), with a
@@ -14515,25 +14328,9 @@ no byte bad; a game ended, and Keep Playing). tools/zypernet/link-desk.py
 (`check-link-desk`) runs two launchers with two real games and their own saves:
 Quit, Link Again, the cable out in a transfer, a crash and a handheld that dies.
 
-On mGBA: `ask-link-gambatte` (the question), `gamemenu-link-mgba` (the
-row), `info-core-shelf` and `info-core-own` (the details page's Core row),
-light and dark; `check-link-core` drives it in desk mode (the question,
-Cancel, Restart, the page at once, the other games on mgba, the row back to
-the shelf's). The page's foot is "Move", "Choose" and "Close", a question's
-capitals (`keyhint.close_tiles`; a panel's foot keeps "close").
 
-Host shots: `link-tiles`, `link-starting`, `link-waiting`, `link-looking`,
-`link-found`, `link-joining`, `link-linked`, `link-lost`, `link-failed` and
-`link-stopping`, `link-held` (the other one's menu open) and
-`link-lost-ask` (the link lost's question) (`--link KIND`), and
-`gamemenu-link` and
-`gamemenu-link-no-adapter` on the row (`--gamemenu 4 --link KIND`, the Game
-Boy shelf on Gambatte).
-
-**Not yet.** Two handhelds on the same home Wi-Fi do not link through it:
-the host always makes its own network, as the plan has it. The Brick is not
-offered the row (its radio's access point is untried). PSP ad hoc, the
-plan's second step, is its own work.
+`check-game-core` drives a game's own core in desk mode. Host shots:
+`info-core-shelf` and `info-core-own` (the details page's Core row), light and dark.
 
 ### 11.73 Loading a game
 
@@ -14609,7 +14406,7 @@ as the card's check with no estimate. Under the bar, one line in **meta**
   ends before)
 
 **A resume.** Continue, Load and Reset from the in-game menu (and Reset
-Game's question, the lock, the Link Cable's page): the launcher's last frame
+Game's question, the lock, a linked game's pages): the launcher's last frame
 before RESUME is the paused game, where Diatom draws it, black around it,
 never black all over. What the choice does to the game (a state saved, the
 undo state and the one chosen loaded, a reset) is said after `RESUMING`,
@@ -14950,8 +14747,7 @@ it is, in this order, each core once:
    system turned off keeps its games there (11.48), one press from a start.
 2. Each system on the home, in the home's order: its core now (MENU > Core's
    pick, else systems.cfg's first that is on the card), then the games'
-   own cores on that system (`core.<TAG>.<file>`, the Link Cable's
-   Gambatte), for games still on its shelf.
+   own cores on that system (`core.<TAG>.<file>`), for games still on its shelf.
 
 A system is on the home when the card has games for it and MENU > Display >
 Home Systems has not turned it off (`home.hidden`, 11.48, read as it is: an
@@ -16079,7 +15875,7 @@ before it had those 6 minutes.
 answer on this Wi-Fi (the launchers' own datagram, Looking for handhelds
 and the dots meanwhile); A on one asks it. Both show the same six digits,
 made from the two device IDs alone (`src/syncpair.h`), in **title**
-**accent-ink**, tabular, on the Link Cable's panel (11.72): this one "Both
+**accent-ink**, tabular, on the panel of two handhelds (11.72): this one "Both
 handhelds show this code. Is it the same on Brick 0C11?", the other one
 over its home "Pixel 2 7F2A wants to sync with this one." A on each (Same:
 Pair) pairs them: "Waiting for Brick 0C11" with the dots until the other
@@ -16101,8 +15897,8 @@ wraps round, a long name slides. Under them Pair From Away, then the note:
 Looking for Syncthing (it keeps looking), Starting... while Syncthing comes
 up, or Connect to Wi-Fi first. A on a device adds it to Syncthing and
 nothing more (one asking already is accepted so): no folder, not trusted,
-since a device on the Wi-Fi can tell any name, a computer's too. Then the
-Link Cable's panel says what to do there: "Accept Pixel 2 A3F6 there", "Its
+since a device on the Wi-Fi can tell any name, a computer's too. Then that
+panel says what to do there: "Accept Pixel 2 A3F6 there", "Its
 ID starts with MFZWI3D.", and the one step that takes every folder of this
 handheld at once, now and later, in Syncthing's own words: Add Device or
 Edit, then Sharing, tick Auto Accept, and Save; the dots go round. Once it
@@ -16362,7 +16158,7 @@ core keeps of its own in `Saves/` as they are (PSP's SAVEDATA is in
 the saves and states stay, for the other devices, and they do; so do its
 cheats and which of them are on.
 
-**Motion and sound.** The pages are the Link Cable's panel and MENU's
+**Motion and sound.** The pages are that panel and MENU's
 pages, opening and closing as every panel (8.2); the dots step every 300
 ms. Wood's sounds: **accept** on A, **back** on B, **deny** on what cannot
 be done, **reward** as two devices pair or link.
@@ -17410,8 +17206,8 @@ TVs and headsets, and addresses; Immich's pages past the first, its tab in Album
 and each of its photos, one saved to the card too, which its name says. What
 was typed to search is hidden on the page of what it found too, since that page
 says it again. **Shown**: a QR code of a page anybody may open (one with the
-ticket of logs that were sent is hidden), the names of the two handhelds in the
-Link Cable and in Share Games, this handheld's own name in Sync (the other devices' names there
+ticket of logs that were sent is hidden), the names of the two handhelds in
+Multiplayer and in Share Games, this handheld's own name in Sync (the other devices' names there
 are hidden), the player's games, the names of files and folders on a card, the
 names a player gives a game, a collection or a playlist, and the time zone, the
 name of a region, which the clock in the top bar tells anyway.
@@ -18098,7 +17894,7 @@ sent stays on the one that sends. Both run this ZyperOS, and nothing else
 is needed, no computer, no account, no router. Three ways, and the player
 chooses none of them: the same network, the receiver's own network with a
 code of four digits, or one USB-C cable between the two. Each handheld is
-named as on the Link Cable (11.72): "Pixel 2 7F2A", "Brick 0C11". The
+named as in Multiplayer (11.72): "Pixel 2 7F2A", "Brick 0C11". The
 engine of both ends is `src/share.c` (`src/share.h`'s first comment tells
 what the two say to one another), the screens `src/share_screen.c`, the
 cable `src/sharecable.c`.
@@ -18168,7 +17964,7 @@ and MP4 hold no game: A on either plays **deny** meanwhile.
   cannot be sent says "This one cannot be sent." there. The picks are kept
   until the games went: a Not Now on the other one comes back to them.
 
-**Send To.** The Link Cable's panel (11.72, `src/linkpanel.c`) while nobody
+**Send To.** The panel of two handhelds (11.72, `src/linkpanel.c`) while nobody
 has answered: "Looking for a handheld" in **title**, "On the other one:
 ZyperOS on its home," and "on this Wi-Fi." in **meta** **text-soft** ("on
 this network." on a network that is not a Wi-Fi's: a phone's USB tethering,
@@ -18197,9 +17993,9 @@ the list (`SHARE_SEEN_MS`). The cursor stays on its handheld when one comes,
 goes or is sorted over it (`src/share_target.h`: a row is its handheld by
 the way to it, never by its name), and A asks the one that was drawn under
 it. A scan for the networks handhelds made of their
-own runs every 3 s while the page is up (the Link Cable's pace,
-`src/ownnet.h`); only a network that carries a handheld's name in the Link
-Cable's form is a row.
+own runs every 3 s while the page is up (Multiplayer's pace,
+`src/ownnet.h`); only a network that carries a handheld's name (`src/handname.h`)
+is a row.
 
 **X** opens **Details**, as X does everywhere, on Send To with a handheld in
 it or none: what leaves this handheld, a row for each game by its title and
@@ -18320,7 +18116,7 @@ where it will move.
 - **The line over the keys** is empty while they move: the game on its way
   has the bar in its row, and the speed is over the rows. **B** Close in the
   foot.
-- **Held.** No byte for 6 s (`SHARE_HELD_MS`, the Link Cable's time for a
+- **Held.** No byte for 6 s (`SHARE_HELD_MS`, a linked game's time for a
   lost link) and the other one is out of reach: under the heading a clock
   and "Waiting for Brick 0C11", no speed, the bars in **warning**, the line
   "The part it has stays. It goes on from there." ("The part here stays." on
@@ -18418,7 +18214,7 @@ which way leads to each.
   "Wi-Fi", and the question comes over its home.
 - **Its own network** *(my pick: Receive makes it)*. With no network, the
   one that receives opens Share Games > Receive, which makes a Wi-Fi
-  network under its own name (`ZyperOS-Share-Brick 0C11`, the Link Cable's
+  network under its own name (`ZyperOS-Share-Brick 0C11`, Multiplayer's
   way with a prefix of its own, so neither lists the other's): "Making its
   own network", then "No Wi-Fi network here: this one made its own.", the
   code in **title** **accent-ink**, tabular (`4821`), "This one is Brick
@@ -18426,25 +18222,24 @@ which way leads to each.
   sees it on Send To as "Its own network"; A opens the number pad (11.5),
   "Code shown on Brick 0C11", and START with the four digits joins:
   "Joining Brick 0C11" with the dots, **B** Stop. A wrong code and a
-  handheld gone look the same to the Wi-Fi, so after the Link Cable's 30 s
+  handheld gone look the same to the Wi-Fi, so after 30 s (`OWNNET_JOIN_MS`)
   it says "Could not join. Check the code and try again." The join is for
   the share alone: never saved, and at the end each handheld's Wi-Fi is as
   it was, the one that made the network saying "Bringing the Wi-Fi back"
   while it stops. The network ends with the Receive page, or with the
   games that came over it.
-- **A USB-C cable** *(my pick, 2026-12-22: no side to choose)*. The Link
-  Cable asks Host or Join, since the cable gives each end a job (11.72:
-  the end that gives power must act first). Here each end reads its own
-  job from its port while Send To or Receive is open: the end whose port
-  gives power meets the other one as the Link Cable's Join does, the end
-  that is fed answers as its Host does, and an end with nothing on its
+- **A USB-C cable** *(my pick, 2026-12-22: no side to choose)*. The
+  cable gives each end a job (11.72), and each end reads its own
+  from its port while Send To or Receive is open: the end whose port
+  gives power asks the other one for an address, the end
+  that is fed gives it, and an end with nothing on its
   port waits. So the pages are opened in either order and the cable put in
   either way round, and it comes up by itself. Up, the one that receives
   says "This one is Pixel 2 7F2A, on the USB-C cable.", and it is on Send
   To as "USB-C cable". The cable stays up for the games that began on it,
   not past their end; out, the games are held, and they go on when it is
   back. Leaving undoes what was done on the port and nothing else. The
-  handhelds are the Link Cable's (the profile's `link_cable`): not the
+  handhelds are those with Multiplayer's USB Cable (the profile's `link_cable`): not the
   Smart Pro, and an R36S's port only gives power, so two R36Ses have no
   cable between them. What is on the port must be a ZyperOS handheld: a
   phone that shares its network is asked about on the shelf (11.36), never
@@ -18479,10 +18274,10 @@ is done on the sender's word:
 - **A transfer needs Take Them.** Nothing is written before it, the cursor
   starts on Not Now, and an offer nobody took is closed with its server.
 - **The code of four digits keeps nobody out who wants in.** It is quick to
-  type, my choice on the Link Cable (11.72), and someone near can find it.
+  type, my choice, and someone near can find it.
   So while Share Games has the radio for itself (its own network up, or on
   another's, or looking for one: `share_holds_radio`), Developer Mode's SSH
-  over Wi-Fi and zyperos.local stop, as on the Link Cable's network, and
+  over Wi-Fi and zyperos.local stop, as in a match between two handhelds, and
   come back after. What a stranger on that network gets is the question,
   and Not Now.
 
