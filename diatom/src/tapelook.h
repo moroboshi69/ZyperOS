@@ -79,14 +79,27 @@ double tape_worn(double speed);
 typedef enum { DECK_PLAY, DECK_STILL, DECK_JOG, DECK_REW, DECK_FF, DECK_SLOW, DECK_SET_START, DECK_SET_END } deck_kind;
 
 /* The eight places of the keys, two rows of four, and the key at each */
-enum { DECK_B, DECK_A, DECK_Y, DECK_X, DECK_SIDES, DECK_L1, DECK_L2, DECK_KEYS = 8 };
+enum { DECK_B, DECK_A, DECK_Y, DECK_X, DECK_SIDES, DECK_L1, DECK_L2, DECK_MENU, DECK_KEYS };
 extern const char *const DECK_KEY[DECK_KEYS];
+
+/* Loop and Trim's panel, at the top of a clip that stands (clipcut.h). A line
+ * has its keys in it, "[L1][R1] (1 second)", and a tab between two of them. */
+typedef struct {
+	const char *head, *from, *and, *to, *after;   /* the heading, and in the last step's the two times and what is about them */
+	const char *when;                             /* where the clip stands */
+	const char *line[2];
+} deck_panel;
+/* A line's next piece from `*at`, a key's name or words, in `out`; 0 at its
+ * end, 1 for words, 2 for a key, 3 for the tab */
+int deck_piece(const char **at, char *out, size_t n);
 
 typedef struct {
 	deck_kind   kind;
 	double      ctl;            /* 0 to 1: how much of the controls is on (deck_ctl) */
 	double      at, len, rate;  /* the second, the length, the speed */
 	double      from, to;       /* the part that loops or is set, `to` 0 for none */
+	const deck_panel *cut;        /* Loop and Trim is open: its panel is in place of the keys, and both ends are marked */
+	const char *menu;           /* what MENU is called on this handheld, NULL for MENU */
 	const char *time, *title;   /* the time played as it is written, and its name */
 	const char *say[DECK_KEYS]; /* the word beside each key, NULL or "" for none */
 	/* The two lines at the top right where they are not the kind's own, and how

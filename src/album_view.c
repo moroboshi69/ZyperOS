@@ -46,7 +46,7 @@
 /* How far a step's picture slides in */
 #define SLIDE 110
 
-enum { ROW_PLAY, ROW_COVER, ROW_GAME, ROW_FAV, ROW_SHOW, ROW_DELETE, ROW_RESTORE, ROW_FOREVER, ROW_SAVE, ROW_AGAIN, ROW_LOST, ROW_VHS };
+enum { ROW_PLAY, ROW_COVER, ROW_GAME, ROW_FAV, ROW_SHOW, ROW_DELETE, ROW_RESTORE, ROW_FOREVER, ROW_SAVE, ROW_AGAIN, ROW_LOST };
 
 typedef struct {
 	album_state *st;
@@ -250,7 +250,6 @@ static void rows_for(viewer *v)
 	memset(v->dead, 0, sizeof v->dead);
 	if (st->list_imm) {
 		v->rows[v->nrows++] = ROW_SAVE;
-		if (!v->more) v->rows[v->nrows++] = ROW_VHS;
 		return;
 	}
 	if (st->list_del) {
@@ -279,7 +278,6 @@ static void rows_for(viewer *v)
 	/* Not where the page is that already */
 	if (alb_of_game(it) && !(st->open >= 0 && st->al[st->open].kind == ALB_A_GAME)) v->rows[v->nrows++] = ROW_GAME;
 	v->rows[v->nrows++] = ROW_FAV;
-	if (!v->more) v->rows[v->nrows++] = ROW_VHS;     /* of one that is open */
 	v->rows[v->nrows++] = ROW_DELETE;
 }
 
@@ -296,7 +294,6 @@ static const char *row_word(const viewer *v, int row)
 	case ROW_DELETE: return T(S_GAMEMENU_DELETE_YES);
 	case ROW_RESTORE: return T(S_ALBUM_RESTORE);
 	case ROW_SAVE: return T(S_IMMICH_SAVE);
-	case ROW_VHS: return T(S_SPEED_VHS);
 	default: return T(S_ALBUM_FOREVER);
 	}
 }
@@ -422,7 +419,7 @@ static void draw_sheet(viewer *v, unsigned now)
 	m.line[0] = size;
 	m.line[1] = where;
 	for (int k = 0; k < v->nrows; k++) {
-		row[k] = (ds_bottom_row){ .word = row_word(v, v->rows[k]), .dead = v->dead[k], .value = v->rows[k] == ROW_VHS ? album_vhs_word() : NULL };
+		row[k] = (ds_bottom_row){ .word = row_word(v, v->rows[k]), .dead = v->dead[k] };
 		if (v->rows[k] == ROW_GAME && album_game_kinds(st, it, of)) album_kinds_marks(of, &row[k]);
 	}
 	m.most = (int)SDL_arraysize(row);
@@ -602,10 +599,6 @@ static int act(viewer *v, int row)
 		v->sheet = false;
 		st->game_asked = true;
 		return 2;
-	case ROW_VHS:
-		uisound_play(DS_SOUND_MOVE);
-		album_vhs_turn(1);
-		return 1;
 	case ROW_FAV:
 		if (!album_do_fav(st, v->i)) return 1;
 		v->sheet = false;
@@ -686,16 +679,13 @@ static int view_keys(viewer *v)
 	}
 	if (v->sheet) {
 		rows_for(v);
-		const int ud = in_repeat_axis(in, IN_UP, IN_DOWN), lr = in_repeat_axis(in, IN_LEFT, IN_RIGHT);
+		const int ud = in_repeat_axis(in, IN_UP, IN_DOWN);
 
 		if (ud) {
 			int to = (v->sel + ud + v->nrows) % v->nrows;
 
 			step_sound(a, in->pressed[IN_UP] || in->held[IN_UP] ? IN_UP : IN_DOWN, v->sel, to);
 			v->sel = to;
-		} else if (lr && v->rows[v->sel] == ROW_VHS) {
-			uisound_play(DS_SOUND_MOVE);
-			album_vhs_turn(lr);
 		} else if (in->pressed[IN_ACCEPT]) {
 			int k = act(v, v->rows[v->sel]);
 
@@ -990,7 +980,6 @@ void album_view_shot(album_state *st, const char *name)
 	view_draw(&v);
 	/* Its menu, over the frame it is paused at: its own picture stands in */
 	if (!strncmp(name, "viewer-clip-menu", 16) || !strcmp(name, "viewer-clip-played"))
-		clip_menu_shot(st, v.i, !strcmp(name, "viewer-clip-played"), !strcmp(name, "viewer-clip-menu-part") ? 2 : 1,
-		               !strcmp(name, "viewer-clip-menu-end"));
+		clip_menu_shot(st, v.i, !strcmp(name, "viewer-clip-played"), !strcmp(name, "viewer-clip-menu-save"));
 	if (!strncmp(name, "viewer-clip-said-", 17)) clip_said_shot(st, v.i, atoi(name + 17));
 }

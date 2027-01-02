@@ -30,13 +30,13 @@ const tape_word *tapewords_find(const char *key, size_t len, int line, bool plai
 /* ---- on and off ------------------------------------------------------------------ */
 
 static struct { bool read, on[VT_OF]; } g_set;
-static const char *const KEY[VT_OF] = { "videovhs", "clipvhs", "recordingvhs" };
+static const char *const KEY[VT_OF] = { "videovhs", "recordingvhs" };
 
 bool vidtape_on(vt_of what)
 {
 	if (!g_set.read) {
 		g_set.read = true;
-		for (int i = 0; i < VT_OF; i++) g_set.on[i] = db_get_int(db_dev(), KEY[i], i == VT_OF_CLIP) != 0;
+		for (int i = 0; i < VT_OF; i++) g_set.on[i] = db_get_int(db_dev(), KEY[i], 0) != 0;
 	}
 	return g_set.on[what];
 }

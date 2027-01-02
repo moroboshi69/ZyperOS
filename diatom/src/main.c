@@ -25,6 +25,7 @@
 
 #include "pixrow.h"
 #include "clipfile.h"
+#include "clipcut.h"
 #include "clipfoot.h"
 #include "rewsave.h"
 #include "rewind.h"
@@ -657,16 +658,21 @@ static void *shot_write(void *arg)
 	return NULL;
 }
 
-/* The game's name and folder, the time and `ends` */
+/* The game's name and folder, the time and `ends`. The time is to the second,
+ * and two can be saved in one: the later has the next second that is free, as
+ * nothing is written over one that is there */
 static void shot_name(char *path, size_t n, const char *ends)
 {
 	char when[32];
 	time_t t = time(NULL);
 	struct tm tm;
 
-	localtime_r(&t, &tm);
-	strftime(when, sizeof when, "%Y-%m-%d %H.%M.%S", &tm);
-	snprintf(path, n, "%s %s%s", g_shots, when, ends);
+	do {
+		localtime_r(&t, &tm);
+		strftime(when, sizeof when, "%Y-%m-%d %H.%M.%S", &tm);
+		if (snprintf(path, n, "%s %s%s", g_shots, when, ends) >= (int)n) return;     /* no room for the time: not one to look for */
+		t++;
+	} while (access(path, F_OK) == 0);
 }
 
 /* The picture at `src`, copied into `j`; two screens laid out as the player
@@ -5330,18 +5336,16 @@ static bool rewind_held(const diatom_session *sn, double fps, bool bare, bool *t
  * pad, and its save is a folder nobody keeps.
  *
  * A plays and stands still, L2 and R2 wind, Left and Right jump five seconds
- * (a picture, standing still; a second, while a part is set) and held run
- * through it all, Y is slow, L1 is its start, and in its first seconds the clip
- * before it, R1 the one after, X its menu, which is the launcher's (PAUSED
- * for=clip), and B is back. */
+ * (a picture, standing still) and held run through it all, Y is slow, L1 is its
+ * start, and in its first seconds the clip before it, R1 the one after, X its
+ * menu and MENU its Help, which are the launcher's (PAUSED for=clip, for=help),
+ * and B is back. Loop and Trim has keys of its own (clipcut.h). */
 #define CLIP_JUMP      5.0       /* seconds */
 #define CLIP_WIND      FOOT_WINDS /* L2 and R2 */
 #define CLIP_THROUGH   2.0       /* seconds, from one end to the other */
-#define CLIP_LEAST     1.0       /* the shortest part, seconds */
 #define CLIP_START     3.0       /* L1 is the clip before for so long, seconds */
 #define CLIP_SLOW      .5        /* Y */
-
-typedef enum { CLIP_LOOP_OFF, CLIP_LOOP_ALL, CLIP_LOOP_PART } clip_loop;
+#define CUT_AGAIN_MS   66        /* Loop and Trim: a frame again while Left or Right is held */
 
 static struct {
 	bool      on;                    /* this session is a clip */
@@ -5352,10 +5356,10 @@ static struct {
 	int       nav;
 	long      at;                    /* where it stands, kept while it is played on from */
 	bool      play;                  /* it runs, or will once the menu goes */
-	clip_loop loop;
 	double    speed;                 /* it plays at */
 	bool      vhs;                   /* VHS Effect over it, which is not the game's */
-	long      a, b;                  /* a part of it, for the loop */
+	long      skip;                  /* frames at its tape's start that are not the clip's (clip_trim) */
+	clip_cut  cut;                   /* Loop and Trim, in frames from the clip's start */
 	char      asked[12];             /* SETCLIP do=, done as the menu goes */
 	/* What the frame loop is at */
 	long      core;                  /* the moment the machine is at, -1 for elsewhere */
@@ -5363,15 +5367,14 @@ static struct {
 	long      next;                  /* the kept state after the one it runs from */
 } g_clip;
 
+/* A tape starts at a kept state; a clip, at the very frame that was chosen */
+static long clip_first(void) { return rw_first() + g_clip.skip; }
+
 static bool clip_shown(void) { return g_clip.on && !g_clip.playing_on; }
 
 static bool clip_msg(const diatom_msg *m)
 {
 	if (!g_clip.on || m->kind != DIATOM_MSG_SETCLIP) return false;
-	if (!strcmp(m->clipdo, "loop")) {
-		g_clip.loop = m->clipon == 1 ? CLIP_LOOP_ALL : CLIP_LOOP_OFF;
-		if (m->clipon != 2) return true;
-	}
 	if (!strcmp(m->clipdo, "speed")) {
 		g_clip.speed = fmax(.25, fmin(2.0, m->clipon / 100.0));
 		printf("diatom: clip: at %gx\n", g_clip.speed);
@@ -5396,6 +5399,7 @@ static bool clip_load(double fps)
 {
 	rewind_open(fps);
 	if (!rw_on() || !rw_unpack(g_clip.raw, g_clip.n)) return false;
+	if (g_clip.skip < 0 || g_clip.skip >= rw_last() - rw_first()) return false;
 	/* The machine it ends with, so that the tape's end is that one */
 	if (!rw_began() || !rw_hold()) return false;
 	g_clip.core = -1;
@@ -5481,21 +5485,22 @@ static void clip_picture_here(void)
 /* A part of it as a clip of its own */
 static bool clip_trim(long a, long b, double fps)
 {
-	char meta[CLIP_META_MOST];
+	char meta[CLIP_META_MOST], skip[24] = "";
 	uint8_t *raw;
 	size_t n = 0;
 	rw_pic p;
 	bool ok;
 
 	if (g_clip_state) return false;
-	a = rw_kept(a);
 	g_clip.core = -1;
-	if (!clip_go(b, false) || !(raw = rw_cut_out(a, b, &n))) return false;
+	if (!clip_go(b, false) || !(raw = rw_cut_out(rw_kept(a), b, &n))) return false;
 	g_clip.core = -1;
 	if (!clip_go(a + 1, false) || !rw_show(a + 1, &p)) { free(raw); return false; }
 	snprintf(meta, sizeof meta, "%s", g_clip.meta);
 	clip_length(meta, sizeof meta, b - a, fps);
 	(void)clip_say(meta, sizeof meta, "name", "");     /* the player's, for the whole one */
+	if (a > rw_kept(a)) snprintf(skip, sizeof skip, "%ld", a - rw_kept(a));
+	(void)clip_say(meta, sizeof meta, "skip", skip);
 	ok = clip_give(raw, n, &p, meta);
 	if (ok) printf("diatom: clip: trimmed to %.1f s\n", (double)(b - a) / fps);
 	return ok;
@@ -5590,17 +5595,19 @@ static void clip_page(uint32_t *page, const rw_pic *p)
 static const char *clip_word(foot_word_id id)
 {
 	static const char *const EN[FOOT_WORDS] = {
-		"Back", "Pause", "Play", "Slow", "Normal", "Details", "Seek", "Clip", "Rewind", "Set Start", "Set End", "SET START", "SET END", ""
+		"Back", "Pause", "Play", "Slow", "Normal", "Details", "Seek", "Clip", "Rewind", "Help", "MENU", "Stop Loop", "Looping", "",
+		"1. Where should it start?", "2. Where should it end?", "3. Ready: ", " to "
 	};
 	const char *s = clipfoot_word(id);
 
-	return s ? s : EN[id];
+	return s ? s : EN[id] ? EN[id] : "";
 }
 
 /* What is over a clip: the kind it is of, and how much of its controls is on */
 typedef struct {
 	deck_kind kind;
 	double    ctl, at, len, rate, from, to;     /* in seconds; `to` 0 for no part */
+	bool      cut;                              /* Loop and Trim is open */
 } clip_over;
 
 /* One picture of it with the effect on, its controls drawn by the code that
@@ -5608,9 +5615,12 @@ typedef struct {
 static void clip_deck(const rw_pic *p, const clip_over *o, uint64_t ms)
 {
 	static uint64_t last;
-	const bool sets = o->kind >= DECK_SET_START;
 	tape_look said = { 0 };
-	char when[24];
+	char when[24], stands[24], from[24], to[24];
+	const int step = cut_step(&g_clip.cut);
+	const deck_panel cut = { .when = stands, .head = clip_word(step == 2 ? FOOT_W_READY : step ? FOOT_W_HEAD2 : FOOT_W_HEAD1),
+	                       .from = step == 2 ? from : NULL, .and = step == 2 ? clip_word(FOOT_W_AND) : NULL, .to = step == 2 ? to : NULL,
+	                       .after = step == 2 ? clip_word(FOOT_W_AFTER) : NULL, .line = { clipfoot_line(step, 0), clipfoot_line(step, 1) } };
 	deck_view v = { .kind = o->kind, .ctl = o->ctl, .at = o->at, .len = o->len, .rate = o->rate, .from = o->from, .to = o->to, .time = when,
 	                .title = clip_word(FOOT_W_TITLE), .en = clipfoot_english(), .word = clipfoot_drawn };
 	const uint32_t *px;
@@ -5619,23 +5629,29 @@ static void clip_deck(const rw_pic *p, const clip_over *o, uint64_t ms)
 	if (ms - last < 33 || !(page = deck_page())) return;
 	last = ms;
 	clipfoot_time(o->at, when);
+	clipfoot_exact(o->at, stands);
+	clipfoot_exact(o->from, from);
+	clipfoot_exact(o->to, to);
+	v.menu = clip_word(FOOT_W_MENU);
+	if (o->cut) v.cut = &cut;
+	else if (o->to > 0) v.title = clip_word(FOOT_W_LOOPING);
 	if (!g_clip_video) {
-		v.say[DECK_B] = clip_word(FOOT_W_BACK);
-		v.say[DECK_A] = clip_word(o->kind == DECK_SET_START ? FOOT_W_START : sets ? FOOT_W_END : g_clip.play ? FOOT_W_PAUSE : FOOT_W_PLAY);
+		v.say[DECK_B] = clip_word(o->to > 0 ? FOOT_W_STOP : FOOT_W_BACK);
+		v.say[DECK_A] = clip_word(g_clip.play ? FOOT_W_PAUSE : FOOT_W_PLAY);
 		v.say[DECK_SIDES] = clip_word(FOOT_W_SEEK);
 		v.say[DECK_L2] = clip_word(FOOT_W_REWIND);
-		if (!sets) {
-			v.say[DECK_Y] = clip_word(o->rate < .99 ? FOOT_W_NORMAL : FOOT_W_SLOW);
-			v.say[DECK_X] = clip_word(FOOT_W_DETAILS);
-			v.say[DECK_L1] = clip_word(FOOT_W_CLIP);
-		}
+		v.say[DECK_Y] = clip_word(o->rate < .99 ? FOOT_W_NORMAL : FOOT_W_SLOW);
+		v.say[DECK_X] = clip_word(FOOT_W_DETAILS);
+		v.say[DECK_L1] = clip_word(FOOT_W_CLIP);
+		v.say[DECK_MENU] = clip_word(FOOT_W_HELP);
 	}
-	if (sets) v.top = clip_word(o->kind == DECK_SET_START ? FOOT_W_TAPE_START : FOOT_W_TAPE_END);
 	/* What is said stands in place of the words there */
 	if (pop_look(&said)) {
-		v.top = said.top;
+		/* Loop and Trim's panel has that place */
+		if (o->cut) v.foot = said.top;
+		else v.top = said.top;
 		v.under = said.under;
-		v.foot = said.foot;
+		if (!o->cut) v.foot = said.foot;
 		v.top_gone = said.gone;
 	}
 	clip_page(page, p);
@@ -5658,7 +5674,7 @@ static bool clip_video(double fps)
 	diatom_msg m;
 
 	if (!g_clip.enc[0] || !g_shots[0]) { pop_up("NO VIDEO", "", "", 0); return true; }
-	g_clip.at = rw_first() + 1;
+	g_clip.at = clip_first() + 1;
 	g_clip.core = -1;
 	if (!clip_go(g_clip.at, false) || !frame_px()) goto failed;
 	s.aspect = !g_dual && g_dst.w > 0 && g_dst.h > 0 ? (double)g_dst.w / g_dst.h : g_base_aspect;
@@ -5678,8 +5694,8 @@ static bool clip_video(double fps)
 		if (diatom_port_now_us() - shown < 33000) continue;
 		shown = diatom_port_now_us();
 		{
-			const clip_over o = { .kind = DECK_PLAY, .ctl = 1, .rate = 1, .at = (double)(g_clip.at - rw_first()) / fps,
-			                      .len = (double)(end - rw_first()) / fps };
+			const clip_over o = { .kind = DECK_PLAY, .ctl = 1, .rate = 1, .at = (double)(g_clip.at - clip_first()) / fps,
+			                      .len = (double)(end - clip_first()) / fps };
 			rw_pic p;
 
 			pop_up("SAVING", "VIDEO", "B CANCELS", 0);
@@ -5749,8 +5765,10 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 	const uint32_t Y = DIATOM_BIT(DIATOM_BTN_Y), L1 = DIATOM_BIT(DIATOM_BTN_L1), R1 = DIATOM_BIT(DIATOM_BTN_R1);
 	const uint32_t L2 = DIATOM_BIT(DIATOM_BTN_L2), R2 = DIATOM_BIT(DIATOM_BTN_R2), MENU = DIATOM_BIT(DIATOM_BTN_MENU);
 	const uint32_t left = DIATOM_BIT(DIATOM_BTN_LEFT), right = DIATOM_BIT(DIATOM_BTN_RIGHT);
-	enum { WHOLE, SET_A, SET_B } part = WHOLE;      /* A sets a part's start, then its end */
-	bool part_trims = false, going = false, on = true, menu = false;
+	const uint32_t UP = DIATOM_BIT(DIATOM_BTN_UP), DOWN = DIATOM_BIT(DIATOM_BTN_DOWN);
+	clip_cut *const cut = &g_clip.cut;
+	double cut_up = 0;              /* how far its panel is down */
+	bool going = false, on = true, menu = false;
 	bool stepped = false;           /* a picture at a time: each one as the game drew it */
 	double pos, owed = 0, lead = 0, heard = 0, wound = 1.0;
 	uint64_t side_ms = 0, ctl_until, ctl_at, shown_at = 0;
@@ -5758,7 +5776,7 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 	const uint64_t refused = diatom_audio_dropped();
 	size_t q_min = SIZE_MAX, q_max = 0;
 	unsigned resyncs = 0;
-	long part_a = 0, stood = -1;
+	long stood = -1;
 	unsigned levels_was = diatom_levels_presses();
 	uint32_t was;
 	double next;
@@ -5771,10 +5789,9 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 		return false;
 	}
 	{
-		const long first = rw_first(), last = rw_last();
+		const long first = clip_first(), last = rw_last();
 
 		if (g_clip.at < first || g_clip.at > last) g_clip.at = first;
-		if (g_clip.b > last || g_clip.a >= g_clip.b) g_clip.a = g_clip.b = 0;
 	}
 	g_vhs = g_clip.vhs;
 	diatom_rumble_hold(true);
@@ -5786,15 +5803,15 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 	ctl_until = ctl_at + DECK_STAYS_MS;
 	deck_reset(false, ctl_at);
 	next = (double)diatom_port_now_us();
-	printf("diatom: clip: shown from %.1f s\n", (pos - (double)rw_first()) / fps);
+	printf("diatom: clip: shown from %.1f s\n", (pos - (double)clip_first()) / fps);
 	fflush(stdout);
 	while (on && !going && !diatom_port_should_quit() && !g_terminate) {
 		const uint64_t now = diatom_port_now_us(), ms = now / 1000;
-		const long first = rw_first(), last = rw_last();
+		const long first = clip_first(), last = rw_last();
 		const unsigned levels = diatom_levels_presses();
 		const double speed = g_clip.speed;
 		uint32_t pad, down, up;
-		bool wind_back, wind_on, through = false, ran = false, deaf;
+		bool wind_back, wind_on, through = false, ran = false, deaf, stands;
 		double late;
 		rw_pic pic;
 
@@ -5820,43 +5837,36 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 		}
 		if (down & MENU) menu = true;
 
-		if (part != WHOLE) {
+		/* Loop and Trim, while its part does not play */
+		stands = cut->on && !g_clip.play;
+		if (stands) {
 			if (down & B) {
-				part = WHOLE;
+				cut->on = false;
+				stands = false;
 			} else if (down & A) {
-				if (part == SET_A) {
-					part_a = lround(pos);
-					part = SET_B;
-					printf("diatom: clip: and its end\n");
-					fflush(stdout);
-				} else if (pos - (double)part_a < CLIP_LEAST * fps) {
-					pop_up("TOO SHORT", "", "", 0);
-				} else {
-					part = WHOLE;
-					if (!part_trims) {
-						g_clip.loop = CLIP_LOOP_PART;
-						g_clip.a = part_a;
-						g_clip.b = lround(pos);
-						g_clip.at = part_a;
-						pos = (double)part_a;
-						g_clip.play = true;
-					} else {
-						const long end = lround(pos);
-
-						pop_up(clip_trim(part_a, end, fps) ? "SAVING" : "CLIP", g_clip_state ? "" : "FAILED", "", 0);
-						next = (double)diatom_port_now_us();
-					}
-				}
+				pos = (double)first + cut_play(cut, round(pos) - (double)first);
+				g_clip.play = true;
+				stepped = false;
+			} else if (down & (UP | DOWN)) {
+				if (!cut_set(cut, (down & UP) != 0, round(pos) - (double)first, CUT_LEAST * fps)) pop_up("TOO SHORT", "", "", 0);
+			} else if ((down & X) && cut_saves(cut)) {
+				pop_up(clip_trim(first + lround(cut->from), first + lround(cut->to), fps) ? "SAVING" : "CLIP", g_clip_state ? "" : "FAILED", "", 0);
+				stood = -1;
+				next = (double)diatom_port_now_us();
 			}
 		} else {
-			if (down & B) {
+			/* Its loop ends, and it stands there */
+			if ((down & B) && cut->on) {
+				cut->on = false;
+				g_clip.play = false;
+			} else if (down & B) {
 				diatom_proto_send("CLIP\tgo=back");
 				on = false;
 				break;
 			}
 			/* Some seconds in, L1 is its own start, as a film's is */
 			if ((down & L1) && (!(g_clip.nav & 1) || pos - (double)first > CLIP_START * fps)) {
-				pos = (double)first;
+				pos = (double)first + (cut->on ? cut->from : 0);
 				stepped = false;
 			} else if (down & (L1 | R1)) {
 				if (g_clip.nav & (down & L1 ? 1 : 2)) {
@@ -5868,7 +5878,7 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 			}
 			if (down & A) {
 				g_clip.play = !g_clip.play;
-				if (g_clip.play && pos >= (double)last) pos = (double)(g_clip.loop == CLIP_LOOP_PART ? g_clip.a : first);
+				if (g_clip.play && pos >= (double)last) pos = (double)first;
 				stepped = false;
 			}
 			if (down & Y) {
@@ -5876,25 +5886,35 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 				g_clip.speed = speed < .99 ? 1.0 : CLIP_SLOW;
 			}
 		}
-		if ((down & X) || (menu && (up & MENU))) {
+		if (((down & X) && !stands) || (menu && (up & MENU))) {
+			const bool asks_help = !(down & X);
+
 			menu = false;
-			/* What its menu says of the loop, before the pause */
-			diatom_proto_send("CLIP\tloop=%d\tspeed=%d\tvhs=%d", (int)g_clip.loop, (int)lround(g_clip.speed * 100), g_clip.vhs);
-			snprintf(g_pause_for, sizeof g_pause_for, "clip");
+			/* What its menu says, before the pause */
+			diatom_proto_send("CLIP\tspeed=%d\tvhs=%d", (int)lround(g_clip.speed * 100), g_clip.vhs);
+			snprintf(g_pause_for, sizeof g_pause_for, "%s", asks_help ? "help" : "clip");
 			g_pause_requested = diatom_proto_active();
 		}
 
 		/* Left and right: a jump or a picture as they are let go, and held,
 		 * through the clip from one end to the other */
 		if (down & (left | right)) side_ms = ms;
-		if ((pad & (left | right)) && side_ms && ms - side_ms >= STEP_FIRST_MS) {
+		if (stands) {
+			/* A frame as it is pressed, and one after another while held */
+			const double by = down & (left | right) || ((pad & (left | right)) && side_ms && ms - side_ms >= STEP_FIRST_MS) ? 1.0 : 0.0;
+
+			if (by > 0 || (down & (L1 | R1))) {
+				pos = round(pos) + (pad & left ? -by : by) + (down & L1 ? -fps : down & R1 ? fps : 0);
+				if (!(down & (left | right)) && by > 0) side_ms = ms - STEP_FIRST_MS + CUT_AGAIN_MS;
+			}
+		} else if ((pad & (left | right)) && side_ms && ms - side_ms >= STEP_FIRST_MS) {
 			const double by = (double)(last - first) / (CLIP_THROUGH * fps);
 
 			pos += pad & left ? -by : by;
 			through = true;
 		} else if ((up & (left | right)) && side_ms && ms - side_ms < STEP_FIRST_MS) {
-			pos = round(pos) + (up & left ? -1.0 : 1.0) * (part != WHOLE ? fps : g_clip.play ? CLIP_JUMP * fps : 1.0);
-			stepped = !g_clip.play && part == WHOLE;
+			pos = round(pos) + (up & left ? -1.0 : 1.0) * (g_clip.play ? CLIP_JUMP * fps : 1.0);
+			stepped = !g_clip.play;
 		}
 		if (!(pad & (left | right))) side_ms = 0;
 		wind_back = (pad & L2) && !through;
@@ -5940,7 +5960,7 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 					on = false;
 					break;
 				}
-				if (!wind_on && g_clip.loop == CLIP_LOOP_PART && g_clip.at == g_clip.b) { k++; break; }
+				if (!wind_on && cut->on && g_clip.play && g_clip.at == first + lround(cut->to)) { k++; break; }
 			}
 			owed = plain ? 0.0 : fmin(owed - k, 1.0);
 			pos = (double)g_clip.at;
@@ -5954,9 +5974,7 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 			}
 			/* Its end, or the part's */
 			if (!wind_on && g_clip.play) {
-				if (g_clip.loop == CLIP_LOOP_PART && pos >= (double)g_clip.b && g_clip.at == g_clip.b) pos = (double)g_clip.a;
-				else if (pos >= (double)last && g_clip.loop != CLIP_LOOP_OFF)
-					pos = (double)(g_clip.loop == CLIP_LOOP_PART ? g_clip.a : first);
+				if (cut->on && (pos >= (double)last || pos >= (double)first + cut->to)) pos = (double)first + cut->from;
 				else if (pos >= (double)last) {
 					g_clip.play = false;
 				}
@@ -5977,7 +5995,7 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 			const bool moves = wind_back || through;
 
 			if (moves ? bare >= 0 : stood != at && (!rw_show(at, &pic) || pic.at != at)) {
-				const long to = moves ? bare : at > first ? at : first + 1;
+				const long to = moves ? bare : at > rw_first() ? at : rw_first() + 1;
 
 				if (!clip_go(to, !moves)) {
 					diatom_proto_send("ERROR\tcode=clip_refused\twhy=broken");
@@ -5995,24 +6013,23 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 			stood = -1;
 		}
 		ctl = deck_ctl(ctl, !g_clip.play || ms < ctl_until, (double)(ms - ctl_at));
+		cut_up = fmax(0, fmin(1, cut_up + (cut->on && !g_clip.play ? 1 : -1) * (double)(ms - ctl_at) / DECK_IN_MS));
 		ctl_at = ms;
 		{
 			const bool deck = g_vhs && !g_dual, slow = g_clip.speed < .99;
 			clip_over o = { .ctl = ctl, .at = (pos - (double)first) / fps, .len = (double)(last - first) / fps, .rate = g_clip.speed };
 			const clipfoot_look foot = {
-				.keys = part == SET_A ? FOOT_SET_START : part == SET_B ? FOOT_SET_END
-				      : g_clip.play ? slow ? FOOT_PLAYS_SLOW : FOOT_PLAYS : slow ? FOOT_STANDS_SLOW : FOOT_STANDS,
-				.plays = g_clip.play, .disc = !g_clip.play && !wind_back && !wind_on && part == WHOLE && !stepped,
-				.winds = wind_back ? -1 : wind_on, .at = o.at, .len = o.len, .rate = o.rate, .ctl = ctl };
+				.keys = cut->on ? slow ? FOOT_LOOPS_SLOW : FOOT_LOOPS : g_clip.play ? slow ? FOOT_PLAYS_SLOW : FOOT_PLAYS : slow ? FOOT_STANDS_SLOW : FOOT_STANDS,
+				.plays = g_clip.play, .disc = !g_clip.play && !wind_back && !wind_on && !cut->on && !stepped,
+				.winds = wind_back ? -1 : wind_on, .at = o.at, .len = o.len, .rate = o.rate, .ctl = ctl,
+				.from = cut->on ? cut->from / fps : 0, .to = cut->on ? cut->to / fps : 0, .cut = cut_up, .step = cut_step(cut) };
 
-			o.kind = wind_back ? DECK_REW : wind_on ? DECK_FF : part == SET_A ? DECK_SET_START : part == SET_B ? DECK_SET_END
+			o.kind = wind_back ? DECK_REW : wind_on ? DECK_FF
 			       : !g_clip.play ? stepped ? DECK_JOG : DECK_STILL : slow ? DECK_SLOW : DECK_PLAY;
-			if (part == SET_B) {
-				o.from = ((double)part_a - (double)first) / fps;
-				o.to = fmax(o.at, o.from + .01);
-			} else if (part == WHOLE && g_clip.loop == CLIP_LOOP_PART) {
-				o.from = (double)(g_clip.a - first) / fps;
-				o.to = (double)(g_clip.b - first) / fps;
+			if (cut->on) {
+				o.cut = !g_clip.play;
+				o.from = cut->from / fps;
+				o.to = cut->to / fps;
 			}
 			/* Nothing of its own on it: the core's picture, as in the game */
 			if (ran && g_frame_pic && !g_pop.up && (!deck || (o.kind == DECK_PLAY && ctl <= 0 && deck_shown() <= 0)))
@@ -6075,11 +6092,10 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 				} else {
 					free(j);
 				}
-			} else if (!strcmp(what, "trim") || !strcmp(what, "loop")) {
-				part = SET_A;
-				part_trims = what[0] == 't';
+			} else if (!strcmp(what, "cut")) {
+				cut_open(cut, (double)(last - first));
 				g_clip.play = false;
-				printf("diatom: clip: a part's start is asked for\n");
+				printf("diatom: clip: Loop and Trim\n");
 				fflush(stdout);
 			} else if (!strcmp(what, "video")) {
 				on = clip_video(fps);
@@ -6164,7 +6180,7 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
  * be shown here */
 static bool clip_open(const diatom_session *sn)
 {
-	char core[128], ver[128], shelf[8];
+	char core[128], ver[128], shelf[8], skip[24];
 
 	free(g_clip.raw);
 	memset(&g_clip, 0, sizeof g_clip);
@@ -6184,6 +6200,7 @@ static bool clip_open(const diatom_session *sn)
 		diatom_proto_send("ERROR\tcode=clip_refused\twhy=broken");
 		return false;
 	}
+	if (clip_said(g_clip.meta, "skip", skip, sizeof skip)) g_clip.skip = strtol(skip, NULL, 10);
 	(void)clip_said(g_clip.meta, "core", core, sizeof core);
 	(void)clip_said(g_clip.meta, "version", ver, sizeof ver);
 	(void)clip_said(g_clip.meta, "shelf", shelf, sizeof shelf);

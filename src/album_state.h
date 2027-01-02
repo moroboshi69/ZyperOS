@@ -11,6 +11,7 @@
 #include "albumgrid.h"
 #include "albumkeys.h"
 #include "albumhelp.h"
+#include "albumvhs.h"
 #include "app.h"
 #include "ds/bottom_menu.h"
 #include "ds/glyph.h"
@@ -177,11 +178,6 @@ ui_glyph album_mark(alb_mark k);
 void album_kinds_marks(const int of[ALB_KINDS], ds_bottom_row *row);
 /* The buttons at a menu's foot, for the row in focus; how many */
 int album_menu_keys(key_hint h[3], help_section s, const ds_bottom_row *row);
-/* VHS Effect: Album's one setting of it, a step on or back, and as it reads */
-typedef enum { ALBUM_VHS_OFF, ALBUM_VHS_CLIPS, ALBUM_VHS_ALL, ALBUM_VHS } album_vhs_is;
-album_vhs_is album_vhs(void);
-void album_vhs_turn(int d);
-const char *album_vhs_word(void);
 /* How many of each kind the game of `it` has */
 bool album_game_kinds(const album_state *st, const alb_item *it, int out[ALB_KINDS]);
 /* The game a screenshot or a recording is of, where it is on the card: its shelf and

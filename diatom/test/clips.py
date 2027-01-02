@@ -91,26 +91,53 @@ def menu(first, *rest, script="100:x;104:;", frames=-1, words="", **k):
 was = len(files("a", "png"))
 p = menu(b"SETCLIP\tdo=frame\n", (says(b"key=shot\tpath="), b"STOP\n"), (says(b"EXIT"), b""))
 new = files("a", "png")
-check("Save This Frame is a screenshot", len(new) == was + 1 and "zyRw" not in chunks(new[-1]), (new, p.said[-300:]))
+check("Save Frame to Screenshots is a screenshot", len(new) == was + 1 and "zyRw" not in chunks(new[-1]), (new, p.said[-300:]))
 check("and the menu had the clip's picture", "PREVIEW" in p.said, p.said[-300:])
 
-# Trim: a start, an end
-p = menu(b"SETCLIP\tdo=trim\n", (lambda p, ran, out: p.heard.count(b"CLIP\tpath=") == 1, b"STOP\n"), (says(b"EXIT"), b""),
-         script="100:x;104:;140:a;144:;150:r2;200:;210:a;214:;")
-new = [f for f in files("a", "clip") if f != CLIP]
-check("Trim saves another clip, and leaves the one it is of", len(new) == 1 and open(CLIP, "rb").read(), (new, p.said[-300:], p.text[-600:]))
-if new:
-    t = lines(chunks(new[0]))
-    check("of the part, of the same game", 60 <= int(t["frames"]) < frames and t["rom"] == said["rom"], t)
-    q = Play("a", -1, "20:b;24:;", SHOTS, clip=new[0], most=12, then=[(says(b"EXIT"), b"")])
-    check("and it is one that is shown", "clip_refused" not in q.said and "go=back" in q.said, q.said[-300:])
-p = menu(b"SETCLIP\tdo=trim\n", (lambda p, ran, out: "too short" in open(out).read().lower() or len(ran) > 220, b"STOP\n"), (says(b"EXIT"), b""),
-         script="100:x;104:;140:a;144:;150:a;154:;160:b;164:;")
-check("a part of nothing is not saved", len(files("a", "clip")) == 2, files("a", "clip"))
+# MENU is Help, which is the launcher's
+p = show("100:menu;104:;200:b;204:;", -1, then=[(says(b"PAUSED\tfor=help"), b"RESUME\n"), (says(b"EXIT"), b"")])
+check("MENU asks for Help, and the clip goes on", "PAUSED\tfor=help" in p.said and "for=clip" not in p.said and "go=back" in p.said, p.said[-300:])
 
-# A loop of all of it
-p = menu(b"SETCLIP\tdo=loop\tloop=1\n", (lambda p, ran, out: len(ran) > 2 * frames, b"STOP\n"), (says(b"EXIT"), b""))
-check("Loop goes round", len(p.ran) > 2 * frames, len(p.ran))
+# Loop and Trim. It opens on a clip that stands: Up is the start, Down the end,
+# X saves the part. The start is the frame itself, not the kept state before it:
+# three frames on, the clip is three frames shorter
+saved = lambda p, ran, out: p.heard.count(b"CLIP\tpath=") == 1
+def trim(script):
+    before = files("a", "clip")
+    p = menu(b"SETCLIP\tdo=cut\n", (saved, b"STOP\n"), (says(b"EXIT"), b""), script=script)
+    return p, [f for f in files("a", "clip") if f not in before]
+p, new = trim("100:x;104:;140:up;144:;150:r2;200:;210:down;214:;220:x;224:;")
+check("Save New Clip saves another clip, and leaves the one it is of", len(new) == 1 and os.path.exists(CLIP), (new, p.said[-300:], p.text[-600:]))
+q, more = trim("100:x;104:;120:right;123:;126:right;129:;132:right;135:;140:up;144:;150:left;153:;156:left;159:;162:left;165:;168:r2;218:;230:down;234:;240:x;244:;")
+check("and so does one from three frames on", len(more) == 1, (more, q.text[-600:]))
+if new and more:
+    t, u = lines(chunks(new[0])), lines(chunks(more[0]))
+    check("of the part, of the same game", 60 <= int(t["frames"]) < frames and t["rom"] == said["rom"], t)
+    check("from the very frame", int(t["frames"]) - int(u["frames"]) == 3, (t, u))
+    for f in (new[0], more[0]):
+        q = Play("a", -1, "", SHOTS, clip=f, most=12, then=[(lambda p, ran, out: len(ran) >= 60, b"STOP\n"), (says(b"EXIT"), b"")])
+        check("and it is one that is shown", "clip_refused" not in q.said and "shown from 0.0 s" in q.text, (q.said[-300:], q.text[-300:]))
+# Two in one second: the second has a name of its own, and the first stays
+before = files("a", "clip")
+p = menu(b"SETCLIP\tdo=cut\n", (lambda p, ran, out: p.heard.count(b"CLIP\tpath=") == 2, b"STOP\n"), (says(b"EXIT"), b""),
+         script="100:x;104:;120:down;124:;130:r2;160:;164:down;168:;172:x;176:;200:r1;203:;206:down;210:;214:x;218:;")
+check("two saved one after the other are two files", len(files("a", "clip")) == len(before) + 2 and set(before) <= set(files("a", "clip")), (files("a", "clip"), p.said[-400:]))
+was = len(files("a", "clip"))
+p = menu(b"SETCLIP\tdo=cut\n", (says(b"EXIT"), b""), script="100:x;104:;140:up;144:;150:down;154:;160:x;164:;170:b;174:;190:b;194:;")
+check("an end at the start is none, and X then saves from the start to the clip's end", len(files("a", "clip")) == was + 1 and "go=back" in p.said, (files("a", "clip"), p.said[-300:]))
+p = menu(b"SETCLIP\tdo=cut\n", (says(b"EXIT"), b""), script="100:x;104:;140:x;144:;160:b;164:;180:b;184:;")
+check("all of it is the clip there is: nothing to save", len(files("a", "clip")) == was + 1 and "go=back" in p.said, p.said[-300:])
+
+# A loop of all of it, and of a part; B stops it, and B again is back
+p = menu(b"SETCLIP\tdo=cut\n", (lambda p, ran, out: len(ran) > 2 * frames, b"STOP\n"), (says(b"EXIT"), b""), script="100:x;104:;120:a;124:;")
+check("Loop Whole Clip goes round", len(p.ran) > 2 * frames, len(p.ran))
+p = menu(b"SETCLIP\tdo=cut\n", (lambda p, ran, out: len(ran) > 900, b"STOP\n"), (says(b"EXIT"), b""),
+         script="100:x;104:;120:up;124:;130:r1;133:;136:r1;139:;142:r1;145:;150:down;154:;160:a;164:;")
+part = p.ran[-400:]
+# From the kept state before its start, which is run unseen each time round
+check("a part goes round, and nothing past it is run", max(part) - min(part) <= 3 * 60 + 60 and part.count(part[0]) >= 2, (min(part), max(part)))
+p = menu(b"SETCLIP\tdo=cut\n", (says(b"EXIT"), b""), script="100:x;104:;120:a;124:;200:b;204:;240:b;244:;")
+check("B stops the loop, and B again is back", p.said.count("go=back") == 1, p.said[-300:])
 
 # Played on from: the game takes the pad, and saves to a folder of its own
 p = menu(b"SETCLIP\tdo=here\n", (lambda p, ran, out: max(ran or [0]) > frames + 200, b"STOP\n"), (says(b"EXIT"), b""), save="800:99")

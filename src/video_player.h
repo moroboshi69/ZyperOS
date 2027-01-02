@@ -7,7 +7,10 @@
 #define ZYPEROS_VIDEO_PLAYER_H
 
 #include "app.h"
+#include "keyhints.h"
 #include "mp4c.h"
+
+#include "../diatom/src/clipcut.h"
 
 /* A queue of videos started, its first at second `at` */
 void vplay_from(double at);
@@ -66,6 +69,20 @@ bool vplay_is_stepped(void);
 bool vplay_choosing(void);
 bool vplay_choosing_end(void);
 bool vplay_choose_key(in_button key);
+/* Loop and Trim over one of Album's (diatom/src/clipcut.h), NULL while it is
+ * closed; whether its panel is up, for how much of it at `now`, and whether a
+ * part can be saved here. A key of its own: true for one it took. */
+const clip_cut *vplay_cut(void);
+bool  vplay_cut_stands(void);
+bool  vplay_cut_saves(void);
+float vplay_cut_up(unsigned now);
+bool  vplay_cut_key(in_button key);
+/* The keys of one of Album's: MENU's Help with the `n` there are, and B stops
+ * what `loops`. And MENU's name on this handheld. */
+int vplay_album_hints(key_hint *h, int n, bool loops);
+const char *vplay_menu_key(void);
+/* MENU on one: Help, which it waits for. BOTTOM_GONE when MP4's player is to go. */
+int vplay_side_help(app *a, void (*under)(app *a, void *ctx));
 /* One frame of the player with VHS Effect on, over the whole screen, `k` of
  * its controls, the picture's part `src` at `pic`, NULL while there is none;
  * false with it off */

@@ -824,9 +824,7 @@ void plat_resident_run_keys(const char *keys);   /* shared: resident.c */
  * or "broken"; each "" for not */
 const char *plat_resident_clip_go(void);   /* shared: resident.c */
 const char *plat_resident_clip_why(void);   /* shared: resident.c */
-/* ...and how it went round as it was paused: 0 not, 1 all of it, 2 a part */
-int plat_resident_clip_loop(void);   /* shared: resident.c */
-/* ...and its speed then, in hundredths */
+/* ...and its speed as it was paused, in hundredths */
 int plat_resident_clip_speed(void);   /* shared: resident.c */
 /* The next game's whole button map, the SETMAP form, sent after its RUN as
  * given: the launcher builds it (src/remapstore.c). NULL or "" for none.

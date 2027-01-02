@@ -11,6 +11,7 @@
 #include "../diatom/src/clipfoot.h"
 
 #include "canvas.h"
+#include "cutpanel.h"
 #include "ds/mark.h"
 #include "footline.h"
 #include "i18n.h"
@@ -29,6 +30,7 @@
  * x and with room over and under it, and cut from there at its own edges. */
 
 #define ROOM 8
+static const char *const BIG[12] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", ":" };
 static const char *const GLYPH[FOOT_GLYPHS] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", ":", "-", "x \xc2\xb7 -" };
 #define CELL 64                  /* a time's digit; the last of them has two */
 
@@ -42,10 +44,10 @@ typedef struct {
 
 static int hints(key_hint *h, int part)
 {
-	const bool slow = part == FOOT_PLAYS_SLOW || part == FOOT_STANDS_SLOW;
+	const bool slow = part == FOOT_PLAYS_SLOW || part == FOOT_STANDS_SLOW || part == FOOT_LOOPS_SLOW, loops = part == FOOT_LOOPS || part == FOOT_LOOPS_SLOW;
+	const int n = np_video_hints(h, part != FOOT_STANDS && part != FOOT_STANDS_SLOW, T(S_HOTKEYS_REWIND), T(slow ? S_MP4_HINT_NORMAL : S_MP4_HINT_SLOW), 0);
 
-	return np_video_hints(h, part == FOOT_PLAYS || part == FOOT_PLAYS_SLOW, T(S_HOTKEYS_REWIND), T(slow ? S_MP4_HINT_NORMAL : S_MP4_HINT_SLOW),
-	                      part == FOOT_SET_START ? 1 : part == FOOT_SET_END ? 2 : 0);
+	return vplay_album_hints(h, n, loops);
 }
 
 /* `h` rows of the sheet for a part whose place on the screen is at `y` */
@@ -69,6 +71,18 @@ static void plan(sheet *s)
 		strip(s, i, f[i].row.y + f[i].row.h, ZYPEROS_SCREEN_H - f[i].row.y - f[i].row.h);
 	}
 	strip(s, FOOT_TOP, 0, f->head);
+	strip(s, FOOT_TOP_LOOPS, 0, f->head);
+	for (i = 0; i < 3; i++) strip(s, FOOT_CUT + i, 0, CUT_H);
+	for (i = 0; i < 3; i++) {
+		strip(s, FOOT_CUT_FROM + i, 0, 2 * cut_head_cy());
+		s->dx[FOOT_CUT_FROM + i] = -ROOM;
+	}
+	strip(s, FOOT_BIG, 0, 2 * cut_head_cy());
+	for (i = 0; i < 12; i++) {
+		s->in[FOOT_BIG + i] = (foot_rect){ i * CELL, s->in[FOOT_BIG].y, CELL, 2 * cut_head_cy() };
+		s->dx[FOOT_BIG + i] = -s->in[FOOT_BIG + i].x - ROOM;
+		s->dy[FOOT_BIG + i] = s->dy[FOOT_BIG];
+	}
 	strip(s, FOOT_DISC, (ZYPEROS_SCREEN_H - NP_VIDEO_DISC) / 2, NP_VIDEO_DISC);
 	strip(s, FOOT_REW, f->head, f->head);
 	strip(s, FOOT_FF, f->head, f->head);
@@ -84,11 +98,19 @@ static void draw(SDL_Renderer *r, void *ctx)
 {
 	const sheet *s = ctx;
 	TTF_Font *fs = ui_font(UI_F_META);
+	TTF_Font *fb = cut_head_font();
 	key_hint h[KEYHINTS_MAX];
+	cut_ready w;
 	int i;
 
-	for (i = FOOT_PLAYS; i <= FOOT_SET_END; i++) footline_draw(r, h, hints(h, i), s->foot[i].keys_cy - s->dy[i], 255);
+	for (i = 0; i < FOOT_STATES; i++) footline_draw(r, h, hints(h, i), s->foot[i].keys_cy - s->dy[i], 255);
 	if (s->in[FOOT_TOP].w) (void)np_video_head(r, s->name, 0, 1, s->in[FOOT_TOP].y);
+	if (s->in[FOOT_TOP_LOOPS].w) (void)np_video_head(r, T(S_ALBUM_CUT_LOOPING), 0, 1, s->in[FOOT_TOP_LOOPS].y);
+	for (i = 0; i < 3; i++) cut_panel_ground(r, i, true, s->in[FOOT_CUT + i].y);
+	cut_ready_words(&w);
+	for (i = 0; i < 3; i++)
+		if (w.s[i][0]) ui_text(r, fb, w.s[i], ROOM, ui_cap_y(fb, s->in[FOOT_CUT_FROM + i].y + cut_head_cy()), -1, UI_TEXT);
+	for (i = 0; i < 12; i++) ui_text_tabular(r, fb, BIG[i], s->in[FOOT_BIG + i].x + ROOM, ui_cap_y(fb, s->in[FOOT_BIG].y + cut_head_cy()), -1, UI_TEXT);
 	ds_play_disc(r, (ZYPEROS_SCREEN_W - NP_VIDEO_DISC) / 2, s->in[FOOT_DISC].y, NP_VIDEO_DISC, 255);
 	vplay_wind_pill(r, -FOOT_WINDS, s->in[FOOT_REW].y);
 	vplay_wind_pill(r, FOOT_WINDS, s->in[FOOT_FF].y);
@@ -146,12 +168,17 @@ static bool put(FILE *f, const void *p, size_t n) { return !n || fwrite(p, 1, n,
 
 bool clipcontrols_write(SDL_Renderer *r, const char *name, const char *path)
 {
+	cut_ready about;
+
+	cut_ready_words(&about);
 	/* As the films' player asks for them (vplay_tape) */
-	const char *const WORD[FOOT_WORDS] = {
+	const char *WORD[FOOT_WORDS] = {
 		T(S_CONTROLS_BACK), T(S_MP4_HINT_PAUSE), T(S_MP4_HINT_PLAY), T(S_MP4_HINT_SLOW), T(S_MP4_HINT_NORMAL), T(S_GAMES_DETAILS),
-		T(S_MP4_HINT_SEEK), T(S_MP4_HINT_CLIP), T(S_HOTKEYS_REWIND), T(S_MP4_SET_START), T(S_MP4_SET_END), T(S_TAPE_SET_START),
-		T(S_TAPE_SET_END), name
+		T(S_MP4_HINT_SEEK), T(S_MP4_HINT_CLIP), T(S_HOTKEYS_REWIND), T(S_CONTROLS_HELP), vplay_menu_key(), T(S_ALBUM_CUT_STOP),
+		T(S_ALBUM_CUT_LOOPING), name, cut_head(0), cut_head(1), about.s[0], about.s[1], about.s[2]
 	};
+	char pieces[FOOT_WORDS - FOOT_W_PIECE][96];
+	int np = 0;
 	sheet s = { .name = name };
 	foot_head h = { .size = sizeof h, .w = ZYPEROS_SCREEN_W, .h = ZYPEROS_SCREEN_H, .bar_h = UI_BAR_H,
 	                .en = i18n_lang() == LANG_EN };
@@ -163,6 +190,22 @@ bool clipcontrols_write(SDL_Renderer *r, const char *name, const char *path)
 	int i, y;
 
 	memcpy(h.magic, FOOT_MAGIC, sizeof h.magic);
+	/* Loop and Trim's lines, and each of the words in them by itself */
+	for (i = 0; i < 6; i++) {
+		const char *s = h.line[i / 2][i % 2];
+		char piece[96];
+		int kind, k;
+
+		cut_words(i / 2, i % 2, true, h.line[i / 2][i % 2], sizeof h.line[0][0]);
+		while ((kind = deck_piece(&s, piece, sizeof piece))) {
+			for (k = 0; k < np && strcmp(pieces[k], piece); k++) ;
+			if (kind != 1 || k < np || np == FOOT_WORDS - FOOT_W_PIECE) continue;
+			snprintf(pieces[np], sizeof pieces[np], "%s", piece);
+			WORD[FOOT_W_PIECE + np] = pieces[np];
+			np++;
+		}
+	}
+	for (i = FOOT_W_PIECE + np; i < FOOT_WORDS; i++) WORD[i] = "";
 	plan(&s);
 	black = offpanel(r, ZYPEROS_SCREEN_W, s.h, (ds_rgb){ 0, 0, 0 }, draw, &s);
 	white = offpanel(r, ZYPEROS_SCREEN_W, s.h, (ds_rgb){ 255, 255, 255 }, draw, &s);
@@ -178,6 +221,12 @@ bool clipcontrols_write(SDL_Renderer *r, const char *name, const char *path)
 	color(h.ground, ui_col(theme()->surface, (Uint8)(255 * NP_VIDEO_BAND)));
 	color(h.track, ui_col(theme()->track, 255));
 	color(h.fill, ui_col(theme()->accent_ink, 255));
+	color(h.ink, UI_TEXT);
+	color(h.mark, CUT_MARK);
+	h.cut_x = CUT_X;
+	h.cut_h = CUT_H;
+	for (i = 0; i < 12; i++) h.big[i] = (float)ui_text_tabular_width(cut_head_font(), BIG[i]);
+	for (i = 0; i < 3; i++) h.about[i] = (float)ui_text_width(cut_head_font(), about.s[i]);
 	color(h.stands, ui_fade(ui_col(theme()->accent_ink, 255), NP_VIDEO_STANDS));
 	for (i = 0; i < FOOT_GLYPHS; i++) h.advance[i] = (float)ui_text_tabular_width(ui_font(UI_F_META), GLYPH[i]);
 	for (i = 0; i < FOOT_PARTS; i++) {

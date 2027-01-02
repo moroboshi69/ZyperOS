@@ -2052,20 +2052,6 @@ static void sort_set(album_state *st, alb_sort by)
 static bool can_show(const album_state *st) { return pictures(st) && st->nlist > 0 && !st->list_del && !st->picking; }
 static bool can_pick(const album_state *st) { return pictures(st) && st->nlist > 0 && !st->picking; }
 
-/* The setting of VHS Effect: nothing, the clips, or all of Album */
-#define ALBUM_VHS_KEY "album.vhs"
-static const str_id VHS[ALBUM_VHS] = { S_MENU_OFF_TITLE, S_ALBUM_VHS_CLIPS, S_ALBUM_VHS_ALL };
-
-album_vhs_is album_vhs(void)
-{
-	const int k = db_get_int(db_dev(), ALBUM_VHS_KEY, ALBUM_VHS_OFF);
-
-	return k < 0 || k >= ALBUM_VHS ? ALBUM_VHS_OFF : (album_vhs_is)k;
-}
-
-void album_vhs_turn(int d) { db_set_int(db_dev(), ALBUM_VHS_KEY, ((int)album_vhs() + d + ALBUM_VHS) % ALBUM_VHS); }
-const char *album_vhs_word(void) { return T(VHS[album_vhs()]); }
-
 void album_kinds_marks(const int of[ALB_KINDS], ds_bottom_row *row)
 {
 	row->nof = 0;

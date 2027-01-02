@@ -19,9 +19,13 @@
 
 /* The parts, each a picture at its place on the canvas */
 typedef enum {
-	FOOT_PLAYS, FOOT_STANDS, FOOT_PLAYS_SLOW, FOOT_STANDS_SLOW, FOOT_SET_START, FOOT_SET_END,  /* the keys' row */
+	FOOT_PLAYS, FOOT_STANDS, FOOT_PLAYS_SLOW, FOOT_STANDS_SLOW, FOOT_LOOPS, FOOT_LOOPS_SLOW,  /* the keys' row */
 	FOOT_TOP, FOOT_STATES = FOOT_TOP,   /* the line at the top, on its band */
-	FOOT_DISC,                    /* in the middle of one that stands */
+	FOOT_TOP_LOOPS,               /* ...of one that loops */
+	FOOT_CUT,                     /* Loop and Trim's panel in its three steps, without the times */
+	FOOT_CUT_FROM = FOOT_CUT + 3, FOOT_CUT_AND, FOOT_CUT_AFTER,   /* what is about the two in the last */
+	FOOT_BIG,                     /* ten digits, a point and a colon as large as its heading */
+	FOOT_DISC = FOOT_BIG + 12,    /* in the middle of one that stands */
 	FOOT_REW, FOOT_FF,            /* how fast a held L2 or R2 winds */
 	FOOT_DIGIT,                   /* the times' ten digits, and what stands between them: in the first band's row */
 	FOOT_POINT = FOOT_DIGIT + 10, FOOT_COLON, FOOT_MINUS, FOOT_SPEED,
@@ -33,7 +37,10 @@ typedef enum {
 /* What the file says in the player's language */
 typedef enum {
 	FOOT_W_BACK, FOOT_W_PAUSE, FOOT_W_PLAY, FOOT_W_SLOW, FOOT_W_NORMAL, FOOT_W_DETAILS, FOOT_W_SEEK, FOOT_W_CLIP, FOOT_W_REWIND,
-	FOOT_W_START, FOOT_W_END, FOOT_W_TAPE_START, FOOT_W_TAPE_END, FOOT_W_TITLE, FOOT_WORDS
+	FOOT_W_HELP, FOOT_W_MENU, FOOT_W_STOP, FOOT_W_LOOPING, FOOT_W_TITLE,
+	FOOT_W_HEAD1, FOOT_W_HEAD2, FOOT_W_READY, FOOT_W_AND, FOOT_W_AFTER,   /* Loop and Trim's headings, the last in three */
+	FOOT_W_PIECE,                 /* and what is between the keys in its lines */
+	FOOT_WORDS = FOOT_W_PIECE + 20
 } foot_word_id;
 
 typedef struct { int32_t x, y, w, h; } foot_rect;
@@ -50,9 +57,11 @@ typedef struct {
 	 * and its row of the times and the bar */
 	foot_rect band[FOOT_STATES], row[FOOT_STATES];
 	int32_t   bar_h, gap;         /* the bar's height, and between it and a time */
-	uint8_t   ground[4], track[4], fill[4], stands[4];   /* B, G, R, A */
+	uint8_t   ground[4], track[4], fill[4], stands[4], ink[4], mark[4];   /* B, G, R, A: the last an end that is set */
 	int32_t   en;
-	float     advance[FOOT_GLYPHS];
+	float     advance[FOOT_GLYPHS], big[12], about[3];   /* the last of FOOT_CUT_FROM on */
+	int32_t   cut_x, cut_h;       /* Loop and Trim's panel: as far in, and as high */
+	char      line[3][2][256];    /* its lines, for the effect (deck_panel) */
 	foot_rect part[FOOT_PARTS];   /* w 0: there is none, and nothing is drawn for it */
 	foot_word word[FOOT_WORDS];
 } foot_head;
@@ -64,6 +73,9 @@ typedef struct {
 	int    winds;                 /* -1, 0 or 1 */
 	double at, len, rate;         /* in seconds, and the speed */
 	double ctl;                   /* 0 to 1: how much of them is on (deck_ctl) */
+	double from, to;              /* the part that loops or is set, in seconds, `to` 0 for none */
+	double cut;                   /* 0 to 1: how far Loop and Trim's panel is down */
+	int    step;                  /* ...and its step */
 } clipfoot_look;
 
 /* The file read whole. False for none, another build's or one cut short: the
@@ -76,6 +88,10 @@ const tape_word *clipfoot_drawn(const char *s);
 bool clipfoot_english(void);
 /* A time as the player writes one (mmss there) */
 void clipfoot_time(double sec, char out[24]);
+/* ...and to the hundredth, for a part's ends */
+void clipfoot_exact(double sec, char out[24]);
+/* Loop and Trim's `line` of step `step`, "" without the file */
+const char *clipfoot_line(int step, int line);
 /* One frame's, put over the game where it is another than the last; NULL takes
  * them off. `now` in ms. */
 void clipfoot_show(const clipfoot_look *l, uint64_t now);

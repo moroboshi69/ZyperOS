@@ -9,10 +9,9 @@
 #include "ds/bottom_menu.h"
 #include "../diatom/src/tapelook.h"
 
-/* Whether it is on, kept for each of the three: on for a clip of a rewind until
- * turned off, off for a film and for a recording of a game until turned on; and
- * turned */
-typedef enum { VT_OF_FILM, VT_OF_CLIP, VT_OF_RECORDING, VT_OF } vt_of;
+/* Whether it is on in MP4, kept for a film and for a recording of a game, and
+ * turned. What Album plays has Album's own setting (src/albumvhs.h). */
+typedef enum { VT_OF_FILM, VT_OF_RECORDING, VT_OF } vt_of;
 bool vidtape_on(vt_of what);
 void vidtape_turn(vt_of what);
 

@@ -1562,6 +1562,50 @@ en = Clips Help
 note = A row of a clip's Details, which opens the screen where a part of the clip is chosen, to play over and over or to save as a new clip. Title Case in English.
 en = Loop and Trim
 
+[album.cut_start]
+note = The heading of Loop and Trim's first step, over a clip that is paused: the player moves to where the part starts.
+en = 1. Where should it start?
+
+[album.cut_end]
+note = The heading of Loop and Trim's second step: the player moves to where the part ends.
+en = 2. Where should it end?
+
+[album.cut_ready]
+note = The heading of Loop and Trim's last step; the two %s are times, the first is always the start: 0:03.50.
+en = 3. Ready: %s to %s
+
+[album.cut_move]
+note = Under album.cut_start and album.cut_end: the keys that move through the clip, each with how far. One line, short. Keep the marks in brackets.
+en = Move with [LEFT][RIGHT] (1 frame), [L1][R1] (1 second) or [L2][R2] (fast)
+
+[album.cut_whole]
+note = The A key in Loop and Trim's first step: all of the clip plays over and over. Title Case in English.
+en = Loop Whole Clip
+
+[album.cut_play]
+note = The A key in Loop and Trim: the part that was chosen plays over and over. Title Case in English.
+en = Play Loop
+
+[album.cut_save]
+note = The X key in Loop and Trim: the part that was chosen is saved as a clip of its own. Title Case in English.
+en = Save New Clip
+
+[album.cut_new_start]
+note = The Up key in Loop and Trim's last step: the part starts here in place of where it did. Title Case in English.
+en = Set New Start
+
+[album.cut_new_end]
+note = The Down key in Loop and Trim's last step: the part ends here in place of where it did. Title Case in English.
+en = Set New End
+
+[album.cut_stop]
+note = The B key while a part of a clip plays over and over. Title Case in English.
+en = Stop Loop
+
+[album.cut_looping]
+note = At the top of the screen while a part of a clip, or all of it, plays over and over. Title Case in English.
+en = Looping
+
 [album.save_options]
 note = A row of a clip's Details, which opens album.save_frame, album.export_clip and album.rename_clip. Title Case in English.
 en = Save Options

@@ -59,6 +59,10 @@ static bool parts(size_t n)
 		if (!inside(&h->band[i], h) || !inside(&h->row[i], h) || h->bar_h > h->row[i].h) return false;
 	for (i = 0; i < FOOT_GLYPHS; i++)
 		if (!(h->advance[i] >= 0 && h->advance[i] <= (float)h->w)) return false;   /* nor a number that is none */
+	for (i = 0; i < 12; i++) if (!(h->big[i] >= 0 && h->big[i] <= (float)h->w)) return false;
+	for (i = 0; i < 3; i++) if (!(h->about[i] >= 0 && h->about[i] <= (float)h->w)) return false;
+	if (h->cut_x < 0 || h->cut_x > h->w || h->cut_h < 0 || h->cut_h > h->h) return false;
+	for (i = 0; i < 6; i++) if (!memchr(h->line[i / 2][i % 2], 0, sizeof h->line[0][0])) return false;
 	for (i = 0; i < FOOT_PARTS; i++) {
 		const size_t size = (size_t)h->part[i].w * (size_t)h->part[i].h * 4;
 
@@ -206,10 +210,78 @@ void clipfoot_time(double sec, char out[24])
 	snprintf(out, 24, "%d:%02d", t / 60, t % 60);
 }
 
+void clipfoot_exact(double sec, char out[24])
+{
+	const int t = sec > 0 ? (int)(sec * 100 + .01) : 0;
+
+	snprintf(out, 24, "%d:%02d.%02d", t / 6000, t / 100 % 60, t % 100);
+}
+
+const char *clipfoot_line(int step, int line) { return F.file ? F.h.line[step][line] : ""; }
+
+/* A time as large as the panel's heading, the same way */
+static double large(const char *s, double x, bool draw)
+{
+	for (; *s; s++) {
+		const int i = *s >= '0' && *s <= '9' ? *s - '0' : *s == '.' ? 10 : 11;
+		const foot_rect *p = &F.h.part[FOOT_BIG + i];
+
+		if (draw) put(FOOT_BIG + (foot_part)i, (int)lround(x) + p->x, p->y, 1);
+		x += F.h.big[i];
+	}
+	return x;
+}
+
+/* Loop and Trim's panel, which comes down as the line at the top does */
+static void panel(const clipfoot_look *l)
+{
+	const foot_part p = FOOT_CUT + (foot_part)l->step;
+	char when[24];
+	double x;
+
+	if (l->cut <= 0) return;
+	put(p, F.h.part[p].x, F.h.part[p].y - (int)lround((1 - l->cut) * F.h.cut_h), 1);
+	if (l->cut < 1) return;
+	clipfoot_exact(l->at, when);
+	(void)large(when, F.h.w - F.h.cut_x - large(when, 0, false), true);
+	if (l->step < 2) return;
+	x = F.h.cut_x;
+	for (int i = 0; i < 3; i++) {
+		const foot_rect *q = &F.h.part[FOOT_CUT_FROM + i];
+
+		if (q->w) put(FOOT_CUT_FROM + (foot_part)i, (int)lround(x) + q->x, q->y, 1);
+		x += F.h.about[i];
+		if (i == 2) break;
+		clipfoot_exact(i ? l->to : l->from, when);
+		x = large(when, x, true);
+	}
+}
+
+/* The row's place: in the middle of the band while the keys are at the top */
+static foot_rect row_at(const clipfoot_look *l)
+{
+	foot_rect r = F.h.row[l->keys];
+	const foot_rect *b = &F.h.band[l->keys];
+
+	r.y += (int)lround((b->y + (b->h - r.h) / 2 - r.y) * l->cut);
+	return r;
+}
+
+/* An upright mark on the bar */
+static void upright(const foot_rect *r, int x, const uint8_t c[4], double k)
+{
+	const int w = F.h.bar_h * 3 / 4, h = F.h.bar_h * 3, y0 = r->y + (r->h - h) / 2;
+	const uint32_t px = times(c, k);
+
+	for (int y = 0; y < h; y++)
+		for (int i = x - w / 2; i < x - w / 2 + w; i++)
+			if (y0 + y >= 0 && y0 + y < F.h.h && i >= 0 && i < F.h.w) over(&F.canvas[(size_t)(y0 + y) * (size_t)F.h.w + (size_t)i], px, 256);
+}
+
 /* The times and the bar: the row that moves */
 static void row(const clipfoot_look *l)
 {
-	const foot_rect *r = &F.h.row[l->keys];
+	const foot_rect is = row_at(l), *r = &is;
 	const int down = r->y - F.h.row[0].y;
 	char at[24], left[24], t1[48];
 	double x0, x1;
@@ -229,22 +301,34 @@ static void row(const clipfoot_look *l)
 	if (w < F.h.bar_h) return;
 	full = (int)(w * fmax(0, fmin(1, l->len > 0 ? l->at / l->len : 0)) + .5);
 	bar(r, (int)x0, w, F.h.track, l->ctl);
+	if (l->to > 0 && l->len > 0) {
+		/* A part: it has the color, its ends a mark each, and where the clip is another */
+		const int a = (int)x0 + (int)lround(w * fmax(0, l->from / l->len)), b = (int)x0 + (int)lround(w * fmin(1, l->to / l->len));
+
+		if (b - a >= F.h.bar_h) bar(r, a, b - a, F.h.fill, l->ctl);
+		upright(r, a, l->cut > .5 ? F.h.mark : F.h.fill, l->ctl);
+		upright(r, b, l->cut > .5 ? F.h.mark : F.h.fill, l->ctl);
+		upright(r, (int)x0 + full, F.h.ink, l->ctl);
+		return;
+	}
 	if (full > 0) bar(r, (int)x0, full < F.h.bar_h ? F.h.bar_h : full, l->plays ? F.h.fill : F.h.stands, l->ctl);
 }
 
 static void whole(const clipfoot_look *l)
 {
 	const foot_rect *p = F.h.part;
+	const foot_part top = l->to > 0 ? FOOT_TOP_LOOPS : FOOT_TOP;
 
 	memset(F.canvas, 0, (size_t)F.h.w * (size_t)F.h.h * 4);
 	if (l->disc) put(FOOT_DISC, p[FOOT_DISC].x, p[FOOT_DISC].y, 1);
 	if (l->ctl <= 0) return;
 	/* Down from the screen's edge as it comes */
-	put(FOOT_TOP, p[FOOT_TOP].x, p[FOOT_TOP].y - (int)lround((1 - l->ctl) * p[FOOT_TOP].h), 1);
-	if (l->winds) put(l->winds < 0 ? FOOT_REW : FOOT_FF, p[l->winds < 0 ? FOOT_REW : FOOT_FF].x, p[l->winds < 0 ? FOOT_REW : FOOT_FF].y, 1);
+	if (l->cut < 1) put(top, p[top].x, p[top].y - (int)lround((1 - l->ctl) * p[top].h), 1);
+	if (l->winds && l->cut <= 0) put(l->winds < 0 ? FOOT_REW : FOOT_FF, p[l->winds < 0 ? FOOT_REW : FOOT_FF].x, p[l->winds < 0 ? FOOT_REW : FOOT_FF].y, 1);
 	fill(&F.h.band[l->keys], times(F.h.ground, l->ctl));
 	row(l);
-	put(l->keys, p[l->keys].x, p[l->keys].y, l->ctl);
+	put(l->keys, p[l->keys].x, p[l->keys].y, l->ctl * (1 - l->cut));
+	panel(l);
 }
 
 const uint32_t *clipfoot_canvas(const clipfoot_look *l, int *w, int *h)
@@ -300,7 +384,7 @@ void clipfoot_covered(uint64_t until)
 static bool alike(const clipfoot_look *a, const clipfoot_look *b)
 {
 	return a->keys == b->keys && a->plays == b->plays && a->disc == b->disc && a->winds == b->winds && a->len == b->len && a->rate == b->rate &&
-	       a->ctl == b->ctl;
+	       a->ctl == b->ctl && a->from == b->from && a->to == b->to && a->cut == b->cut && a->step == b->step;
 }
 
 void clipfoot_show(const clipfoot_look *l, uint64_t now)
@@ -316,10 +400,15 @@ void clipfoot_show(const clipfoot_look *l, uint64_t now)
 	at = l->len > 0 ? (int)lround(F.h.row[l->keys].w * l->at / l->len) : 0;
 	sec = (int)(l->at + .5);
 	if (F.whole[!F.next] && alike(l, &F.was)) {
-		if (F.up && at == F.was_bar && sec == F.was_sec) return;
+		if (F.up && at == F.was_bar && (l->cut > 0 ? l->at == F.was.at : sec == F.was_sec)) return;
 		/* As the films' player draws one: 30 a second */
 		if (F.up && now - F.shown < 33) return;
 		if (l->ctl > 0) row(l);
+		if (l->cut > 0) {
+			/* It says the time too, to the hundredth */
+			memset(F.canvas, 0, (size_t)F.h.w * (size_t)F.h.cut_h * 4);
+			panel(l);
+		}
 	} else {
 		whole(l);
 		F.whole[0] = F.whole[1] = false;
@@ -328,7 +417,12 @@ void clipfoot_show(const clipfoot_look *l, uint64_t now)
 	F.was_bar = at;
 	F.was_sec = sec;
 	F.shown = now;
-	if (F.whole[F.next]) scaled(F.out[F.next], F.h.row[l->keys].y, F.h.row[l->keys].y + F.h.row[l->keys].h);
+	if (F.whole[F.next]) {
+		const foot_rect r = row_at(l);
+
+		scaled(F.out[F.next], r.y, r.y + r.h);
+		if (l->cut > 0) scaled(F.out[F.next], 0, F.h.cut_h);
+	}
 	else scaled(F.out[F.next], 0, F.h.h);
 	F.whole[F.next] = true;
 	diatom_port_controls((const uint8_t *)F.out[F.next], 0, 0, F.sw, F.sh);

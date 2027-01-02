@@ -161,7 +161,7 @@ en = Shows screenshots and photos. Clips are skipped.\n1. Select the first pictu
 
 [help.vhs_effect]
 note = A part of a page of Help, under the heading "VHS Effect". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.
-en = Makes the screen look like an old VHS tape: the picture, the words and the menus.\n1. In a list, press [MENU] and choose {album.settings}. While a clip, picture or slideshow is open, press [X] instead.\n2. Select {speed.vhs} and press [A] to change the setting. {speed.vhs} is off until you turn it on.\n{album.vhs_clips}: clips and their menus.\n{album.vhs_all}: the lists, pictures and slideshow too.\nYour files are not changed.
+en = Makes the screen look like an old VHS tape: the picture, the words and the menus.\n1. In a list, press [MENU] and choose {album.settings}. While a clip is open, press [X] instead.\n2. Select {speed.vhs} and press [A] to change the setting. {speed.vhs} is off until you turn it on.\n{album.vhs_clips}: clips and their menus.\n{album.vhs_all}: the lists, pictures and slideshow too.\nYour files are not changed.
 
 [help.play_picture]
 note = A part of a page of Help, under the heading "Play from This Picture". Each line is a sentence, a numbered step, or buttons and what they do. Buttons in [brackets] and names in {braces} stay as they are.

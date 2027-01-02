@@ -61,12 +61,23 @@ static void sample(const char *path, int w, int h)
 
 	if (!o) exit(2);
 	memcpy(f.magic, FOOT_MAGIC, 4);
-	for (i = FOOT_PLAYS; i <= FOOT_SET_END; i++) {
+	for (i = 0; i < FOOT_STATES; i++) {
 		f.band[i] = (foot_rect){ 0, h - 136 - i * 4, w, 136 + i * 4 };
 		f.row[i] = (foot_rect){ 64, h - 112 - i * 4, w - 128, 32 };
 		f.part[i] = (foot_rect){ 64, h - 52, w - 128 - i * 8, 32 };
 	}
-	f.part[FOOT_TOP] = (foot_rect){ 0, 0, w, 96 };
+	f.part[FOOT_TOP] = f.part[FOOT_TOP_LOOPS] = (foot_rect){ 0, 0, w, 96 };
+	f.cut_x = 64;
+	f.cut_h = 166;
+	for (i = 0; i < 3; i++) {
+		f.part[FOOT_CUT + i] = (foot_rect){ 0, 0, w, 166 };
+		f.part[FOOT_CUT_FROM + i] = (foot_rect){ 0, 20, 60, 30 };
+		f.about[i] = 60;
+	}
+	for (i = 0; i < 12; i++) {
+		f.part[FOOT_BIG + i] = (foot_rect){ 2, 20, 16, 28 };
+		f.big[i] = 20;
+	}
 	f.part[FOOT_DISC] = (foot_rect){ (w - 120) / 2, (h - 120) / 2, 120, 120 };
 	f.part[FOOT_REW] = f.part[FOOT_FF] = (foot_rect){ w - 180, 112, 148, 48 };
 	for (i = 0; i < FOOT_GLYPHS; i++) {
@@ -269,7 +280,7 @@ static int beside(const pic *b, const uint32_t *px, const foot_rect *r, unsigned
 
 static int film(const char *file, const char *shot, const char *state, const char *where, unsigned page, int most)
 {
-	static const char *const KEYS[] = { "plays", "stands", "plays-slow", "stands-slow", "start", "end" };
+	static const char *const KEYS[] = { "plays", "stands", "plays-slow", "stands-slow", "loops", "loops-slow", "cut1", "cut2", "cut3" };
 	clipfoot_look l = { .ctl = 1 };
 	char keys[32];
 	int w, h, i, worst, disc, off, at[2] = { 0, 0 };
@@ -283,11 +294,19 @@ static int film(const char *file, const char *shot, const char *state, const cha
 	fclose(o);
 	if (sscanf(state, "%31s %d %d %lf %lf %lf", keys, &disc, &l.winds, &l.at, &l.len, &l.rate) != 6) return 2;
 	l.disc = disc;
-	l.plays = !strncmp(keys, "plays", 5);
-	for (i = 0; i < 6; i++) if (!strcmp(KEYS[i], keys)) l.keys = (foot_part)i;
+	l.plays = !strncmp(keys, "plays", 5) || !strncmp(keys, "loops", 5);
+	for (i = 0; i < 9; i++) if (!strcmp(KEYS[i], keys)) l.keys = (foot_part)(i < 6 ? i : FOOT_LOOPS);
+	/* As vplay_shot has them: a part of 300 s to 900 */
+	if (l.keys >= FOOT_LOOPS) { l.from = 300; l.to = 900; }
+	if (!strncmp(keys, "cut", 3)) {
+		l.cut = 1;
+		l.step = keys[3] - '1';
+		if (l.step < 2) l.to = l.len;
+		if (!l.step) l.from = 0;
+	}
 	px = clipfoot_canvas(&l, &w, &h);
 	if (!png_read(shot, &b) || b.w != w || b.h != h) { printf("  FAIL %s is %dx%d, and the controls are %dx%d\n", shot, b.w, b.h, w, h); return 1; }
-	r = !strcmp(where, "top") ? f.part[FOOT_TOP] : !strcmp(where, "disc") ? f.part[FOOT_DISC] : !strcmp(where, "wind") ? f.part[l.winds < 0 ? FOOT_REW : FOOT_FF] : f.band[l.keys];
+	r = !strcmp(where, "top") ? f.part[FOOT_TOP] : !strcmp(where, "panel") ? (foot_rect){ 0, 0, f.w, f.cut_h } : !strcmp(where, "disc") ? f.part[FOOT_DISC] : !strcmp(where, "wind") ? f.part[l.winds < 0 ? FOOT_REW : FOOT_FF] : f.band[l.keys];
 	off = r.w ? beside(&b, px, &r, page, most, &worst, at) : -1;
 	if (off) printf("  FAIL %s, %s: %d dots of %dx%d are not the film's, by %d at most, at %d,%d, and the blend is off by %d\n", state, where, off, r.w, r.h, worst, at[0], at[1], most);
 	free(b.px);
@@ -298,17 +317,16 @@ static int film(const char *file, const char *shot, const char *state, const cha
 static int fit(const char *file)
 {
 	static const foot_word_id SAY[][DECK_KEYS] = {
-		{ FOOT_W_BACK, FOOT_W_PAUSE, FOOT_W_SLOW, FOOT_W_DETAILS, FOOT_W_SEEK, FOOT_W_CLIP, FOOT_W_REWIND },
-		{ FOOT_W_BACK, FOOT_W_PLAY, FOOT_W_NORMAL, FOOT_W_DETAILS, FOOT_W_SEEK, FOOT_W_CLIP, FOOT_W_REWIND },
-		{ FOOT_W_BACK, FOOT_W_START, FOOT_WORDS, FOOT_WORDS, FOOT_W_SEEK, FOOT_WORDS, FOOT_W_REWIND },
-		{ FOOT_W_BACK, FOOT_W_END, FOOT_WORDS, FOOT_WORDS, FOOT_W_SEEK, FOOT_WORDS, FOOT_W_REWIND } };
+		{ FOOT_W_BACK, FOOT_W_PAUSE, FOOT_W_SLOW, FOOT_W_DETAILS, FOOT_W_SEEK, FOOT_W_CLIP, FOOT_W_REWIND, FOOT_W_HELP },
+		{ FOOT_W_BACK, FOOT_W_PLAY, FOOT_W_NORMAL, FOOT_W_DETAILS, FOOT_W_SEEK, FOOT_W_CLIP, FOOT_W_REWIND, FOOT_W_HELP },
+		{ FOOT_W_STOP, FOOT_W_PAUSE, FOOT_W_NORMAL, FOOT_W_DETAILS, FOOT_W_SEEK, FOOT_W_CLIP, FOOT_W_REWIND, FOOT_W_HELP } };
 	foot_head f;
 	FILE *o = fopen(file, "rb");
 	int i, j, bad = 0;
 
 	if (!o || fread(&f, sizeof f, 1, o) != 1 || !clipfoot_open(file, 640, 480)) { printf("  FAIL %s is none\n", file); return 1; }
 	fclose(o);
-	for (i = FOOT_PLAYS; i <= FOOT_SET_END; i++) {
+	for (i = 0; i < FOOT_STATES; i++) {
 		const foot_rect *r = &f.part[i], *row = &f.row[i], *band = &f.band[i];
 
 		/* Under the bar, between the two times' edges and in their band */
@@ -317,12 +335,17 @@ static int fit(const char *file)
 			bad++;
 		}
 	}
-	for (i = 0; i < 4; i++) {
-		deck_view v = { .kind = i == 1 ? DECK_STILL : i == 2 ? DECK_SET_START : i == 3 ? DECK_SET_END : DECK_PLAY, .ctl = 1, .at = 9, .len = 30, .rate = 1,
+	for (i = 0; i < 6; i++) {
+		const int step = i - 3;
+		const deck_panel cut = { .head = clipfoot_word(step == 2 ? FOOT_W_READY : step ? FOOT_W_HEAD2 : FOOT_W_HEAD1), .from = step == 2 ? "0:03.50" : NULL,
+		                         .and = step == 2 ? clipfoot_word(FOOT_W_AND) : NULL, .to = step == 2 ? "0:09.25" : NULL,
+		                         .after = step == 2 ? clipfoot_word(FOOT_W_AFTER) : NULL, .when = "0:09.00",
+		                         .line = { clipfoot_line(step < 0 ? 0 : step, 0), clipfoot_line(step < 0 ? 0 : step, 1) } };
+		deck_view v = { .kind = i == 1 || i > 2 ? DECK_STILL : DECK_PLAY, .cut = i > 2 ? &cut : NULL, .ctl = 1, .at = 9, .len = 30, .rate = 1,
 		                .time = "0:09", .title = clipfoot_word(FOOT_W_TITLE), .en = clipfoot_english(), .word = clipfoot_drawn };
 
-		for (j = 0; j < DECK_KEYS - 1; j++) if (SAY[i][j] != FOOT_WORDS) v.say[j] = clipfoot_word(SAY[i][j]);
-		if (i > 1) v.top = clipfoot_word(i == 2 ? FOOT_W_TAPE_START : FOOT_W_TAPE_END);
+		for (j = 0; i < 3 && j < DECK_KEYS; j++) v.say[j] = clipfoot_word(SAY[i][j]);
+		v.menu = clipfoot_word(FOOT_W_MENU);
 		deck_reset(true, 1000);
 		memset(deck_page(), 0, DECK_W * DECK_H * 4);
 		if (!deck_draw(&v, 1000) || deck_cut()) { printf("  FAIL with the effect on: %s has no room\n", deck_cut() ? deck_cut() : "a page"); bad++; }

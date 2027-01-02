@@ -47,8 +47,11 @@ def module(name, path):
 # has the whole screen in a clip, beside a film's on Fill
 FILM = {0: (50, ["top"]), 1: (51, ["top", "disc"]), 6: (54, ["top", "wind"]), 7: (55, ["top", "wind"])}
 STATES = ["plays 0 0 560 1400 1", "stands 1 0 560 1400 1", "plays-slow 0 0 560 1400 .5", "stands-slow 1 0 560 1400 .5",
-          "start 0 0 560 1400 1", "end 0 0 560 1400 1", "plays 0 -1 560 1400 1", "plays 0 1 560 1400 1"]
-SCREENS = [("pixel2", "light", "en", range(8)), ("pixel2", "dark", "de", (0, 1, 3, 5)), ("pixel2", "light", "ru", (0, 3, 5)),
+          "cut1 0 0 560 1400 1", "cut2 0 0 560 1400 1", "plays 0 -1 560 1400 1", "plays 0 1 560 1400 1",
+          "cut3 0 0 560 1400 1", "loops 0 0 560 1400 1", "loops-slow 0 0 560 1400 .5"]
+# Loop and Trim has its panel too; its last step and its loop are further on in vplay_shot's list
+CUTS, POSE = (4, 5, 8), {8: 56, 9: 57, 10: 58}
+SCREENS = [("pixel2", "light", "en", range(11)), ("pixel2", "dark", "de", (0, 1, 3, 5, 8, 9)), ("pixel2", "light", "ru", (0, 3, 5, 8)),
            ("r36splus", "light", "de", (0, 1, 3)), ("smartpro", "dark", "ru", (0, 1, 3, 7)), ("r36s", "light", "en", (0, 1))]
 
 
@@ -93,7 +96,7 @@ def main():
             card, name = tmp / f"card{n}", f"{device}-{theme}-{lang}"
             shots.clone_card(tmp / "card", card)
             env = {**R.env_for(card), "ZYPEROS_SHOT_VIDEO": o.film or str(tmp / "black.png")}
-            said, most = [], {}
+            said, most, beside = [], {}, None
 
             def launcher(*words):
                 return subprocess.run([str(ROOT / "build-native/zyperos"), "--theme", theme, "--lang", lang, "--device", device, "--screen", "systems",
@@ -103,7 +106,7 @@ def main():
             if r.returncode or not parts.exists():
                 return [f"{name}: the parts were not written: {(r.stdout + r.stderr)[-400:]}"]
             for i in (() if o.film else states):
-                for pose, look in ((VSHOT_REC + i, ["band"]), FILM.get(i, (0, []))):
+                for pose, look in ((POSE.get(i, VSHOT_REC + i), ["band", "panel"] if i in CUTS else ["band"]), FILM.get(i, (0, []))):
                     if not look:
                         continue
                     shot = out / f"{name}-{pose}.png"
@@ -111,8 +114,10 @@ def main():
                     if r.returncode or not shot.exists():
                         said.append(f"{name}: no picture of a film, {STATES[i]}: {(r.stdout + r.stderr)[-400:]}")
                         continue
-                    # A recording's picture has the page beside it, at the screen's corner too; on Fill there is none
-                    page = corner(shot) if look == ["band"] else "000000"
+                    # A recording's picture has the page beside it, at the screen's corner too; on Fill there is none.
+                    # Loop and Trim's panel is over that corner, so the page is the first state's, which has none
+                    beside = beside or corner(shot)
+                    page = beside if "band" in look else "000000"
                     if page not in most:
                         t = subprocess.run([str(BLEND), str(parts), page], env=env, capture_output=True, text=True)
                         if t.returncode or not t.stdout.strip().isdigit():
