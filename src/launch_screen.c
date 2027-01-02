@@ -839,6 +839,7 @@ bool launch_app(app *a, const char *id, const char *display)
 	const char *c;
 	bool ok;
 	FILE *f;
+	const bool keep = app_keeps_mp4();
 
 	/* The cursor is on this app, on a shelf */
 	if (!apps_has()) return false;
@@ -856,7 +857,7 @@ bool launch_app(app *a, const char *id, const char *display)
 	app_env_write();
 	/* Written whole, then renamed into place, as a port's request is */
 	f = fopen(plat_flag(APP_REQUEST ".tmp"), "w");
-	ok = f && fprintf(f, "%s\t%s\n", id, d) > 0;
+	ok = f && fprintf(f, keep ? "%s\t%s\t" PORT_KEEPS_MP4 "\n" : "%s\t%s\n", id, d) > 0;
 	if (f && fclose(f) != 0) ok = false;
 	stq_stand_back();
 	if (!ok || rename(plat_flag(APP_REQUEST ".tmp"), plat_flag(APP_REQUEST)) != 0) {
@@ -886,10 +887,13 @@ bool launch_app(app *a, const char *id, const char *display)
 		if (r) fclose(r);
 	}
 	book_keep(true);
-	/* launch.sh stops MP4 for it, as for a port that does not keep it */
+	/* MP4's queue to its follower, as for a port that keeps it; with the
+	 * app alone on the sound card launch.sh stops MP4 */
 	unlink(plat_flag(MP4HAND_PATH));
-	resume_clear();
-	port_quiet_hand(false);
+	if (keep) {
+		if (!mp4_hand_save()) return output_refused(a, APP_REQUEST, id, false);
+	} else resume_clear();
+	port_quiet_hand(keep);
 	/* A share goes on into the app, as into a port; portkeys hides the app
 	 * from it (port_seen) */
 	port_back_screen(a, shelf != NULL);
@@ -913,7 +917,7 @@ bool launch_app(app *a, const char *id, const char *display)
 		notice_render(&shot, plat_flag(PORT_SHOT_DARK), DS_DARK);
 	}
 	record_words_port(a->r);
-	if (!aout_port_release()) return output_refused(a, APP_REQUEST, id, false);
+	if (keep ? !aout_port_handoff() : !aout_port_release()) return output_refused(a, APP_REQUEST, id, false);
 	screenshare_leave_finish();
 	a->running = false;
 	return true;

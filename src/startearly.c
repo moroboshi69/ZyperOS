@@ -216,7 +216,7 @@ static bool reserve_mix(void)
 	char name[48];
 
 	snprintf(name, sizeof name, "zyperos-mix-early-%ld", (long)getpid());
-	return !unsetenv("ZYPEROS_MIX_V1") && !unsetenv("ZYPEROS_MIX_PCM") &&
+	return !unsetenv("ZYPEROS_MIX_V1") && !unsetenv("ZYPEROS_MIX_PCM") && !unsetenv("ZYPEROS_MIX_APP") &&
 	       !setenv("ZYPEROS_EARLY_MIX", name, 1);
 }
 

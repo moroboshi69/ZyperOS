@@ -6,6 +6,9 @@
 #                              whole (/run/zyperos/eq: src/eqdsp.h's eq_share,
 #                              "ZEQ1", a count, five signed bytes, the boost)
 #   eq-port.sh SLAVE [PLUGIN]  the port's own PCMs, on stdout
+#   eq-port.sh --door FD [PLUGIN]
+#                              an app's, whose way to the mix is the open
+#                              file FD (run_app)
 #   eq-port.sh --after FILE    the file for the port's ALSA_CONFIG_PATH, on
 #                              stdout: a hook that loads FILE (the PCMs;
 #                              a headset's too, bt-alsa.sh's bt_port_sound)
@@ -131,6 +134,20 @@ if [ "${1:-}" = --mix ]; then
 pcm_type.zymix { lib "$so" }
 pcm.zyperos_game { type zymix session "${ZYPEROS_MIX_V1:?no audio session}" }
 CONF
+	port_default zyperos_game mix
+	exit 0
+fi
+
+if [ "${1:-}" = --door ]; then
+	# An app's: the same, and no session. A box has no way to the mix by
+	# its name, and is given one open file in place of it, FD, whose other
+	# end is the app's own keeper (tools/appsound.h)
+	so=${3:-'/usr/$LIB/alsa-lib/libasound_module_pcm_zymix.so'}
+	cat <<CONF
+pcm_type.zymix { lib "$so" }
+pcm.zyperos_game { type zymix door ${2:?eq-port.sh --door: which file} }
+CONF
+	relay=
 	port_default zyperos_game mix
 	exit 0
 fi
