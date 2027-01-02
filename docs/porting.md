@@ -1246,7 +1246,7 @@ For every handheld, whatever it has: its column comes by itself once it is in `c
 - **Files, with its text editor.** Add nothing of its own, where it starts apps. Check: `make check-zyapp`. Say it in [the guide](guide.md#files).
 - **Book reader.** Add nothing of its own, where it starts apps. Check: `make check-zyapp`. Say it in [the guide](guide.md#books).
 - **Music beside apps.** Add `APP_MIX=1` in its device.sh, once a song and an app were heard together on a real one. Check: `make check-appsound`, `make check-app-run`, `make check-zyrun`. Say it in [the guide](guide.md#apps).
-- **Video in apps.** Add the profile's `video`, from `tools/zyvideo-bench.c` run on one, and its `video_memory` where boards of it differ in their memory. Check: `make check-zyvideo`, `make check-devices`.
+- **Video in apps.** Add nothing of its own, where it starts apps. The profile's `video`, from `tools/zyvideo-bench.c` run on one, with its `video_memory` where boards of it differ in their memory, saves each app its own measuring. Check: `make check-zyvideo`, `make check-devices`.
 - **Save states for Java games.** Add `BR2_PACKAGE_ZYPEROS_CRIU=y` in its image's defconfig, the kernel options `linux-px2.config` has for it, and a Java game saved and loaded on a real one. Check: `make check-savekernel`, `make check-resumesave`. Say it in [the guide](guide.md#j2me).
 - **Save states in ports.** Add as for Java games, and a port on the list, saved and loaded on a real one. Check: `make check-portstate`, `make check-port-nostates`. Say it in [the guide](guide.md#portmaster).
 - **PICO-8 Shader and Border.** Add `DEV_HELPER_P8FX` in its build. Check: `make check-p8fx`, `make check-gpu-upright`. Say it in [the guide](guide.md#pico-8).

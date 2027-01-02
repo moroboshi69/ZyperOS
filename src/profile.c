@@ -212,7 +212,7 @@ bool dev_plays_video(const device_profile *p, char *why, size_t n)
 	if (!p->video || !p->video->codec) return false;
 	if (!dir && !want) return true;
 	if (!dir || want <= 0) {
-		snprintf(why, n, "video: off, its profile names half of the memory it was measured with");
+		snprintf(why, n, "video: measures itself, its profile names half of the memory it was measured with");
 		return false;
 	}
 	/* With one step the memory is where the boot left it, and at that step
@@ -223,9 +223,9 @@ bool dev_plays_video(const device_profile *p, char *why, size_t n)
 	if (steps == 1) devfreq_hz(dir, "cur_freq", &now);
 	if (now >= want) return true;
 	if (now > 0)
-		snprintf(why, n, "video: off, memory %ld MHz, measured at %ld", now / 1000000, want / 1000000);
+		snprintf(why, n, "video: measures itself, memory %ld MHz, measured at %ld", now / 1000000, want / 1000000);
 	else
-		snprintf(why, n, "video: off, the kernel tells no memory clock, measured at %ld MHz", want / 1000000);
+		snprintf(why, n, "video: measures itself, the kernel tells no memory clock, measured at %ld MHz", want / 1000000);
 	return false;
 }
 bool plat_plays_video(void)
@@ -242,7 +242,9 @@ appneeds plat_app_needs(void)
 {
 	return appneeds_of((const bool[APPNEEDS]){
 		[APPNEEDS_STICK] = active->input.stick[DEV_STICK_L].present || active->input.stick[DEV_STICK_R].present,
-		[APPNEEDS_VIDEO] = plat_plays_video(),
+		/* Every handheld that starts apps: by its profile's `video`, or by
+		 * what libzyvideo measures on it (sdk/video/measure.c) */
+		[APPNEEDS_VIDEO] = true,
 	});
 }
 int plat_boost_vol_cells(void)       { return active->boost_vol_cells; }

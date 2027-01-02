@@ -29,27 +29,33 @@ nothing more: the library is the system's, no pack carries it, and
 
 The decoder runs on the CPU, so the size and the rate it keeps up with are
 the handheld's. `zy_video_can` answers from what was measured on that
-handheld: the `video` lines of its facts file. **A handheld nobody has
-measured says no to everything**, so an app needs words for a no, and asks
-for a smaller picture where it can choose. To see that screen on your
-computer, run as a handheld with no `video` line (`zyper run --as`); as no
-handheld, a computer says yes.
+handheld: the `video` lines of its facts file. **A handheld with no such line
+measures itself** the first time an app asks. It plays a short H.264 film,
+640 x 480 in four slices, at 60 and then at 30 pictures a second. That takes
+two to seven seconds. The answer stays in the app's cache, so later starts have
+it at once. It is 640 x 480 at 60, at 30, or no, always with
+`ZY_VIDEO_LOW_DELAY`. After a 30 or a no, the next start measures once more,
+and the better answer stays. A new version of ZyperOS measures anew.
+
+Ask where a short wait is no harm: at the start, and not in the middle of a
+frame that moves. An app still needs words for a no, and asks for a smaller
+picture where it can choose. To see that screen on your computer, run as a
+handheld with no `video` line (`zyper run --as`): a computer has no film to
+measure with, and says no. As no handheld, a computer says yes.
 
 An app that is nothing without video says `needs video` in its manifest.
-The store then hides it on a handheld with no `video` line. The word says
-that there is a line, not which: the app still asks `zy_video_can` for its
-own size and rate.
+The store then hides it on a system that plays no video for apps, 1.1.3-rc.2
+and older. The word does not say how large a picture plays: the app still asks
+`zy_video_can` for its own size and rate.
 
 | Handheld | With `ZY_VIDEO_LOW_DELAY` | Not enough time for |
 |---|---|---|
 | GKD Pixel 2 | H.264, 640 x 480 at 60 a second in four slices, and what is smaller or slower | The same in one slice; 1280 x 720 at 30; HEVC |
 | R36S | H.264, 640 x 480 at 60 a second in four slices, and what is smaller or slower | The same in one slice, which holds at 30. Not measured: 1280 x 720 and HEVC |
 
-The R36S's yes is for the R36S's own board. A clone board says no: its memory
-runs slower, or nobody has measured it.
-
-No other handheld has been measured yet. A yes is for **four slices a
-picture**: `zy_video_can` does not know how many a sender will send, so an
+The R36S's line is for the R36S's own board. A clone board, whose memory may
+run slower, measures itself, and so does every other handheld. A yes is for
+**four slices a picture**: `zy_video_can` does not know how many a sender will send, so an
 app whose sender gives one asks it for fewer pictures a second.
 
 ## Low delay or not

@@ -3,7 +3,7 @@
 """The streams tools/zyvideo-bench.c measures a handheld with, too large for
 git: made again when a handheld is measured.
 
-    python3 tools/zyvideo/make-bench.py FOLDER [FFMPEG]
+    python3 tools/zyvideo/make-bench.py FOLDER [FFMPEG] [--only NAME]
 
 Each is 10 seconds of a picture that moves all over (a slow zoom into a
 Mandelbrot set under FFmpeg's moving test card), at the bitrate a game is
@@ -24,13 +24,20 @@ SIZES = ((640, 480, 60, 5000), (1280, 720, 30, 6000), (1280, 720, 60, 10000),
 
 
 def main():
-    if len(sys.argv) < 2:
+    args, only = sys.argv[1:], None
+    if "--only" in args[:-1]:
+        at = args.index("--only")
+        only = args[at + 1]
+        del args[at:at + 2]
+    if not args:
         raise SystemExit(__doc__)
-    out, ff = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "ffmpeg"
+    out, ff = args[0], args[1] if len(args) > 1 else "ffmpeg"
     os.makedirs(out, exist_ok=True)
     for w, h, fps, rate in SIZES:
         for codec, slices in (("h264", 4), ("h264", 1), ("hevc", 1)):
             name = "%s-%dx%d-%d-s%d.%s" % (codec, w, h, fps, slices, codec)
+            if only and name != only:
+                continue
             r = rate if codec == "h264" else rate * 7 // 10
             params = "aud=1:bframes=0:slices=%d:keyint=%d:min-keyint=%d:scenecut=0:repeat-headers=1" % (slices, fps, fps)
             # x264's zerolatency cuts a picture by its own threads, whatever `slices` says;
