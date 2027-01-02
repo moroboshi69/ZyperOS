@@ -48,8 +48,12 @@ bool peer_recv(void *data, size_t n)
 	return true;
 }
 
+static size_t agreed, went;
+static void moved(size_t n) { went += n; }
+
 static bool approval(bool sending, size_t size)
 {
+	agreed = size;
 	printf("%s %zu\n", sending ? "SEND" : "TAKE", size);
 	return getchar() == 'Y';
 }
@@ -66,8 +70,9 @@ int main(int argc, char **argv)
 	if (!strcmp(argv[6], "other")) core[0]++;
 	corrupt = !strcmp(argv[6], "corrupt");
 	const char *error = radio_cartridge(host, argv[3], strcmp(argv[4], "-") ? argv[4] : NULL,
-	                                    strcmp(argv[5], "-") ? argv[5] : NULL, host ? "" : "Example", core, approval);
+	                                    strcmp(argv[5], "-") ? argv[5] : NULL, host ? "" : "Example", core, approval, moved);
 	if (error) printf("ERROR %s\n", error);
+	else if (went != agreed) printf("ERROR %zu of %zu bytes were said\n", went, agreed);
 	else {
 		puts("READY");
 		(void)getchar();

@@ -259,6 +259,23 @@ static void ctl_open_now(app *a, const ctl_target *t, bool fresh)
 	core_return(a, &loan);
 }
 
+bool ctl_open_path(app *a, const char *path, const char *core)
+{
+	ctl_cmd c = { .verb = CTL_OPEN };
+	char msg[CTL_PATH + 200];
+	const char *code;
+	ctl_target t;
+
+	if ((size_t)snprintf(c.path, sizeof c.path, "%s", path) >= sizeof c.path ||
+	    (size_t)snprintf(c.core, sizeof c.core, "%s", core) >= sizeof c.core) return false;
+	if (!ctl_resolve(a, &c, true, &t, &code, msg, sizeof msg)) {
+		fprintf(stderr, "ctl: %s not opened, %s\n", path, msg);
+		return false;
+	}
+	ctl_open_now(a, &t, false);
+	return true;
+}
+
 /* The running game asked to end, as the in-game menu's Quit asks: over the
  * menu, the menu closes too (menu_run_body) */
 static void ctl_stop_game(void)

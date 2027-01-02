@@ -8,6 +8,7 @@
 #include "lid.h"
 #include "zypernet/launcher/link.h"
 #include "link_screen.h"
+#include "linked_screen.h"
 #include "menukeys_screen.h"
 #include "mixbus.h"
 #include "platform.h"
@@ -168,7 +169,7 @@ static const lid_ops OPS = { lid_read, lid_down, lid_battery, lid_limited, lid_o
 static bool lid_stay(void)
 {
 	return plat_music_plays() || long_task_busy() || g_stay_up || link_desk_holds_idle() ||
-	       link_state_now() == LINK_LINKED ||
+	       link_state_now() == LINK_LINKED || linked_on() ||
 	       (!g_opened && plat_now_ms() - g_init_at < LID_START_MS) ||
 	       (on_charger() && (usblink_dev_image() || usblink_developer(db_dev())));
 }

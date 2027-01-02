@@ -21,6 +21,7 @@
 #include "keyhints.h"
 #include "levels.h"
 #include "zypernet/launcher/link.h"
+#include "zypernet/launcher/ownradio.h"
 #include "linkpanel.h"
 #include "loadstate.h"
 #include "panel.h"
@@ -136,7 +137,9 @@ void sync_tick(app *a, bool home)
 	if (home) syncd_game_over();
 	if (!battery_now(&pct, &charging)) pct = -1;   /* no reading is not 0% */
 	f.radio = g_radio = plat_has_wifi();
-	f.network = g_network = net_internet(NULL) || menu_wifi(NULL, 0) == WIFI_CONNECTED;
+	/* A match's own network is the match's alone: nobody there is one of
+	 * the player's devices, and no PIN keeps a stranger off it */
+	f.network = g_network = !zn_own_radio() && (net_internet(NULL) || menu_wifi(NULL, 0) == WIFI_CONNECTED);
 	f.charging = charging;
 	f.battery = pct;
 	f.hot = g_heat.hot;

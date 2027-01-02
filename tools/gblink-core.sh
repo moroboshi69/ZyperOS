@@ -1,6 +1,6 @@
 #!/bin/sh
 # Gambatte for this computer, for the Link Cable's checks on it
-# (tools/gblink-diatom.py, tools/gblink-loopback.c, tools/link-core-check.py):
+# (tools/gblink-diatom.py, tools/gblink-loopback.c, tools/game-core-check.py):
 # the commit and the source sha256 mk/build-small-cores.sh pins for the
 # handhelds, the same mk/patches/gambatte-*.patch, built with this computer's
 # compiler (platform=osx on a Mac, unix elsewhere: HAVE_NETWORK=1, the network

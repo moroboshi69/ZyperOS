@@ -65,6 +65,13 @@ void lb_fit(const char *src, char *dst, size_t dstn, int maxw,
 int lb_balance(const char *text, int maxw, int cap, lb_width_fn width,
                void *ctx, char lines[][LB_LINE]);
 
+/* A note under a panel's rows or a page's picture, as lb_balance breaks it,
+ * but for two sentences: on two lines each has one of its own, where both fit,
+ * and not a word of the second one at the end of the first. A sentence ends at
+ * . ! or ? with a space after it, or at their full-width marks. */
+int lb_sentences(const char *text, int maxw, int cap, lb_width_fn width,
+                 void *ctx, char lines[][LB_LINE]);
+
 /* `text` in at most `cap` lines, none wider than `maxw`, filled: each line
  * with as many words as fit, the next word on the next line, and a text that
  * fits in no `cap` lines cut at the end of the last, as lb_balance cuts it.

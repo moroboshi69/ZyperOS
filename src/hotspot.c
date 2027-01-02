@@ -54,6 +54,7 @@ int         hotspot_phones(void)   { return g_phones; }
 #define UDHCPD_CONF  DIR "/udhcpd.conf"
 #define CTRL_DIR  "/var/run/hostapd"     /* hostapd.conf's ctrl_interface */
 #define CTRL_ME   DIR "/ctrl"            /* our end of its control socket */
+#define WAS       DIR "/wifi"            /* whether Wi-Fi comes back at the end: hotspot_left's */
 
 /* hostapd brings the driver up in AP mode in about a second; a driver that
  * cannot is usually refused at once, but one that hangs gets this long. */
@@ -71,12 +72,16 @@ static long     g_wifi_off;          /* the supplicant's stop, while it runs */
 static int      g_step;              /* HOTSPOT_STEP_*, while it starts */
 static unsigned g_t0, g_next_ask, g_step_t0;
 
+static bool write_file(const char *path, const char *text);
+static void was_note(void) { write_file(WAS, g_was_on ? "on\n" : "off\n"); }
+
 /* A switch press during an access point changes what comes back at its
  * end. Before wifi_step takes the radio it still follows wifi_turn. */
 bool hotspot_restore_wifi(bool on)
 {
 	if (!hotspot_in_use() || !g_asked) return false;
 	g_was_on = on;
+	was_note();
 	return true;
 }
 
@@ -120,23 +125,30 @@ static bool alive(pid_t pid)
 
 /* A hostapd or udhcpd left from a launcher that died with the screen open:
  * by the PID file this file wrote, and only if /proc says it is still that
- * program, since a PID can be reused. */
-static void reap_stale(const char *pidfile, const char *comm)
+ * program, since a PID can be reused. 0 for none. */
+static pid_t stale(const char *pidfile, const char *comm)
 {
 	char buf[32] = "", path[64], name[32] = "";
 	int fd = open(pidfile, O_RDONLY | O_CLOEXEC);
 	pid_t pid;
 
-	if (fd < 0) return;
+	if (fd < 0) return 0;
 	if (read(fd, buf, sizeof buf - 1) < 0) buf[0] = '\0';
 	close(fd);
 	unlink(pidfile);
-	if ((pid = (pid_t)atoi(buf)) <= 0) return;
+	if ((pid = (pid_t)atoi(buf)) <= 0) return 0;
 	snprintf(path, sizeof path, "/proc/%d/comm", (int)pid);
-	if ((fd = open(path, O_RDONLY | O_CLOEXEC)) < 0) return;
+	if ((fd = open(path, O_RDONLY | O_CLOEXEC)) < 0) return 0;
 	if (read(fd, name, sizeof name - 1) < 0) name[0] = '\0';
 	close(fd);
-	if (strncmp(name, comm, strlen(comm))) return;
+	return strncmp(name, comm, strlen(comm)) ? 0 : pid;
+}
+
+static void reap_stale(const char *pidfile, const char *comm)
+{
+	const pid_t pid = stale(pidfile, comm);
+
+	if (!pid) return;
 	kill(pid, SIGKILL);
 	fprintf(stderr, "hotspot: stopped a %s left running (%d)\n", comm, (int)pid);
 }
@@ -320,6 +332,7 @@ static void wifi_step(unsigned now)
 		g_asked = true;
 		reap_ended();
 		g_was_on = wifi_to_be_on();
+		was_note();
 		g_wifi_off = g_was_on ? wifi_down_begin() : 0;
 		if (g_wifi_off > 0) {
 			fprintf(stderr, "hotspot: the Wi-Fi going off first\n");
@@ -571,6 +584,7 @@ void hotspot_stop(void)
 			if (k < 4) g_ended[k++] = pid;
 		}
 	}
+	unlink(WAS);               /* the job's from here, which outlives this launcher */
 	g_wifi_off = 0;
 	g_hostapd = g_udhcpd = 0;
 	g_radio = g_named = g_asked = g_was_on = false;
@@ -579,6 +593,29 @@ void hotspot_stop(void)
 	g_phones = -1;
 	memset(g_pass, 0, sizeof g_pass);
 	memset(g_qr, 0, sizeof g_qr);
+}
+
+/* No press and no page is there to close it, so all of it is the job's, and the
+ * radio goes off first: nothing here knows how far that launcher came */
+void hotspot_left(void)
+{
+	hotend h = { .script = wifi_script(), .iface = WLAN, .off = true };
+	char was[8];
+
+	if (access(WAS, F_OK)) return;
+	file_head(WAS, was, sizeof was);
+	h.wifi = !strncmp(was, "on", 2);
+	h.hostapd = stale(DIR "/hostapd.pid", "hostapd");
+	h.udhcpd = stale(DIR "/udhcpd.pid", "udhcpd");
+	unlink(HOSTAPD_CONF);
+	fprintf(stderr, "hotspot: one left up by a launcher that died: ended%s\n", h.wifi ? ", Wi-Fi back on next" : "");
+	if (!hotend_start(&h)) {
+		fprintf(stderr, "hotspot: no program to end it: %s\n", strerror(errno));
+		wdog_hold("the hotspot's end");
+		hotend_run(&h, NULL);
+		wdog_release();
+	}
+	unlink(WAS);
 }
 
 #else  /* the host build: no radio, no hotspot */
@@ -590,6 +627,7 @@ bool          hotspot_start(void)     { return false; }
 bool          hotspot_start_named(const char *ssid, const char *pass) { (void)ssid; (void)pass; return false; }
 hotspot_state hotspot_poll(void)      { return g_state; }
 void          hotspot_stop(void)      { g_state = HOTSPOT_OFF; }
+void          hotspot_left(void)      { }
 int           hotspot_step(unsigned *ms) { if (ms) *ms = 0; return HOTSPOT_STEP_WIFI; }
 
 #endif

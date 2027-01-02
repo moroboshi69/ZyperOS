@@ -6,6 +6,9 @@
 #include "sharecable.h"
 
 #include <stdio.h>
+#ifdef ZYPEROS_DESK
+#include <stdlib.h>
+#endif
 #include <string.h>
 
 #include "cablelink.h"
@@ -101,6 +104,9 @@ bool sharecable_port_can(void)
 	unsigned now = plat_now_ms();
 	cable_look l;
 
+#ifdef ZYPEROS_DESK
+	if (getenv("ZYPEROS_DESK_PEER")) return true;     /* src/zypernet/launcher/device.c */
+#endif
 	if (!plat_link_cable()) return false;
 	if (at && now - at < 1000u) return can;
 	at = now ? now : 1;

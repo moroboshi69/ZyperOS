@@ -642,8 +642,8 @@ its own says why beside it.
 | **tile-mark** | 72 | a tile's mark |
 | **tile-mark-sub** | 64 | a tile's mark over a name and a smaller line |
 | **tile-pixel** | 100 | a tile's pixel art is no taller than this without its outline, in whole panel pixels a cell (src/ds/pixelmark.h) |
-| **tile-pixel-mid** | 82 | ...its middle from the tile's top |
-| **tile-pixel-name** | 144 | ...and the top of the name under it, on one line |
+| **tile-pixel-mid** | 91 | ...its middle from the tile's top |
+| **tile-pixel-name** | 160 | ...and the top of the name under it, on one line |
 | **list-mark** | 64 | a list row's mark |
 | **list-row-gap** | 12 | between a list's rows |
 | **list-pad-y** | 14 | a list row's words from its top and foot |
@@ -8458,25 +8458,32 @@ once, still On while the switch is.
 
 ### 11.43 Multiplayer
 
-ZyperNet (`src/zypernet`) owns every connection to another player: the rooms, the ways, the server for a browser, the PIN and the Link Cable's line.
+ZyperNet (`src/zypernet`) owns every connection to another player: the rooms, the ways, the server for a browser, the PIN and the cable between two Game Boys.
 **Multiplayer** is its one menu, and groups the choices by equipment. Each row has one pixel icon.
 A note below the choices describes the selected row. Keep the button hints below this note.
-Nearby Games comes first. The list shows each game's title, system art, system name and room number.
-The title can scroll on the selected row. Guests compare a separate code after they select a room.
+**Two Handhelds, step by step.** The pages and their keys are the same for every system:
+
+1. **Host** or **Join**, over the running game or from its details. **Join** is also in MENU's Connections tab, with no game.
+2. **Wireless** or **USB Cable**. Wireless is a network of the two handhelds' own: the host makes it, whatever Wi-Fi either one is on, and the radio's old network comes back after the match, a stop, a start that failed and a crash (src/zypernet/launcher/ways.c, src/device/radioback.c).
+3. The host waits: "Waiting for the other ZyperOS handheld", with the keys to press on the other one. The guest sees a list, "Choose the handheld to join": each row has the handheld's name, and under it its system with that system's art. A host's own game stands on its page with its art.
+4. **A** on a name is the last press on both handhelds. No code, no PIN and no question follow. **B** cancels at each step, on either one.
+
+The page says what the match does before that press, in the lines under the list and under the host's status: a temporary match, or on GB and GBC each player's own saves (11.72).
+While the two are on their own network, Sync, Share Games, Private Network and SSH over Wi-Fi stop (`zn_own_radio`), so a third handheld on it finds the match and nothing else.
+The room over the internet is in the program and its checks, and no menu shows it.
 
 The lobby uses File Transfer's page header, Zyper, status dots, code cells and key legend (11.16).
 A second handheld or phone lights up when it joins. The DS lobby draws the screensaver preview outline around the game title.
-After two seconds the game starts. A skips the wait. B cancels. No timer can approve a transfer or a pairing code.
+After two seconds the game starts. A skips the wait. B cancels. On Nintendo DS with a browser no timer can approve the transfer of the game.
 
 **The guest’s next step.** The waiting host shows the printed MENU glyph, the Connections tab and the Multiplayer row.
 The next line gives the connection choice in the accent text color.
 **USB Cable** between two handhelds asks to turn SSH over USB off first, where that keeps the port (11.36).
-On the hotspot page the room number sits under the two handhelds.
-The network and password stay together beside them. The guest joins that network first.
+No page between two handhelds shows a network's name or its password: the guest joins it by the name of the handheld.
 
 **A match from the game menu.** Setup keeps the solo game paused.
-The temporary match question uses the same illustrated page and the game’s title and system art.
-A continues setup. B cancels. Only the verified room can replace solo play.
+The page that waits says what the match does to that game: it stays as it is, or it starts again and a line says to save in it first.
+B cancels, and the solo game goes on. Only the verified room can replace solo play.
 
 **A match between two handhelds.** "Starting" stays on both screens until the match's
 first frame: no shelf and no home between the lobby and the game, also when a
@@ -8490,7 +8497,7 @@ Between two handhelds Reset is quiet too, and no Share Screen starts.
 In the Controls tab these are Hotkeys, and Rewind and Speed.
 The Achievements tab has one line instead of its list, as nothing is earned in a match.
 The **Multiplayer** row says who plays, and is quiet.
-Below the rows the Game tab says "Match progress is temporary."
+Below the rows the Game tab says "Match progress is temporary.", and nothing where each player has their own saves.
 The picture, the buttons, the motor and the sound are each player's own, and so are the DS's Screens, Swap Screens and Stylus.
 A change to one is saved as in any game, and the other player does not see it.
 A match on one handheld, with a phone, a USB controller or Take Turns, has the same menu.
@@ -8548,7 +8555,6 @@ the game, its core and the handheld can do (`hub_rows`, src/multiplayer_screen.c
 | **Phone or Computer** | the same systems, and a core in the list of src/zypernet/launcher/seats.c |
 | **USB Controller** | a system in that file's `SAME_SYSTEMS`, Nintendo 64, GB, GBC and GBA, on a handheld that reads a controller |
 | **Take Turns** | a system in `SAME_SYSTEMS` |
-| **Link Cable** | a Game Boy game on a core that links (11.72), in the place of Take Turns |
 
 On NES, SNES and Nintendo 64 the running game goes on with its second controller.
 GB, GBC and GBA use a temporary linked pair for a browser or a USB controller, and the page asks before it ends the game.
@@ -8573,7 +8579,7 @@ Steering and button presses work together. Keep the existing display modes when 
 A Super Nintendo game's pad on the page has Y, X, B and A as a diamond of smaller round keys
 and L and R as bars over the two halves, in the art of the NES's pad
 (design/pixel/pad), and its picture goes to the page whole, color math and
-gradients included (src/zypernet/codec.h's pictures with moves). The Link Cable (11.72) has its own fact, `plat_link_wifi`. Take
+gradients included (src/zypernet/codec.h's pictures with moves). Take
 Turns needs no radio and no cable, so every handheld has it, on a game of
 a system in its list (seats.c's `SAME_SYSTEMS`, by the system's tag, not
 the core: Genesis Plus GX runs the Game Gear too, which had one
@@ -14010,6 +14016,23 @@ press, About's A) and a launcher that dies of a signal, its record at
 longest code and the row, in every language.
 
 ### 11.72 The Link Cable
+
+**In the menu it is Two Handhelds.** *(2027-01-02)* A GB or GBC game has one
+way to another handheld, **Multiplayer > Two Handhelds** (11.43), and its note
+says "The Game Boy's Link Cable. Each player keeps their own save." The row
+**Link Cable**, its page, the four-digit code and the question of the core are
+no longer reached from any menu. What this section says of the emulated cable,
+of a game's own core, of the held game and of the lost link holds in Two
+Handhelds too, with these words:
+
+- The host's page says "Your own saves. What you trade stays.", or, for a game
+  that runs on mGBA, "Your own saves. The game starts again: save in the game
+  first." The match is on Gambatte; the game's own core stays as it was.
+- The guest's list says "Your own copy starts from its save. For another
+  edition, open it first." A guest with no copy gets one for the match, which
+  never has a save beside the player's own.
+- A lost link asks **Link Lost** with **Link Again**, **Keep Playing** and
+  **Quit**.
 
 *(metior on the Discord asked for the link cable, 16 Nov. My pick on the
 mock, 2026-11-18: as drawn, ideas-plan item 10. The Game Boy first; PSP ad

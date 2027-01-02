@@ -43,6 +43,8 @@ EXCEPT = {
         "src/coreopts_page.c:cop_key",          # its Core Settings
         "src/multiplayer_screen.c:hub",         # its Multiplayer
         "src/multiplayer_local.c:held_match",   # the match held for the other handheld
+        "src/linked_screen.c:held",             # a Game Boy's, the same
+        "src/linked_screen.c:lost_ask",         # the other one gone
         "src/link_screen.c:link_page",          # its Link Cable
         "src/link_screen.c:link_held",          # the game held for the other handheld
         "src/link_screen.c:link_lost_ask",      # the link lost
@@ -95,6 +97,8 @@ READS = {
     "src/ingame_screen.c:synopsis_screen": {"X": "close"},
     "src/keyboard.c:kb_prompt_digits": {"X": "types", "Y": "types"},
     "src/keyboard.c:kb_prompt_fields": {"X": "types", "Y": "types"},
+    "src/linked_screen.c:held": {"X": "quit"},
+    "src/linked_screen.c:lost_ask": {"X": "quit"},
     "src/link_screen.c:link_held": {"X": "quit"},
     "src/link_screen.c:link_lost_ask": {"X": "quit"},
     "src/link_screen.c:link_page": {"X": "quit"},
@@ -150,7 +154,7 @@ READS = {
 STAYS = {
     # Waits for its answer, and SELECT is none
     "question": {
-        "src/ingame_screen.c:slot_strip", "src/link_screen.c:link_lost_ask", "src/main.c:confirm_ask_ex",
+        "src/ingame_screen.c:slot_strip", "src/linked_screen.c:lost_ask", "src/link_screen.c:link_lost_ask", "src/main.c:confirm_ask_ex",
         "src/main.c:pick_launch", "src/scraper_screen.c:scp_ask", "src/usbcable_screen.c:usb_cable_ask",
         "src/usbdrive_screen.c:usb_power_ask", "src/xfer_screen.c:xs_ask",
         "src/xfer_screen.c:xs_before_game",
@@ -170,7 +174,7 @@ STAYS = {
     },
     # Two handhelds wait for each other
     "pair": {
-        "src/multiplayer_local.c:held_match",
+        "src/multiplayer_local.c:held_match", "src/linked_screen.c:held",
         "src/link_screen.c:link_held", "src/link_screen.c:link_page", "src/multiplayer_screen.c:input",
         "src/sync_screen.c:away_page",
         "src/sync_screen.c:handheld_page", "src/sync_screen.c:hub_wait_page", "src/sync_screen.c:incoming_page",

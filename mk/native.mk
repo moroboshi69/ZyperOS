@@ -38,7 +38,7 @@ MAIN_SRC := src/saver_choice.c src/main.c src/about_screen.c src/albumkeys.c src
             src/gamern_screen.c src/hometoast.c src/hotkeys_screen.c src/hover_sweep.c src/hudmenu_screen.c src/ingame_screen.c src/coreopts_page.c src/launch_screen.c \
             src/lights_screen.c src/media_screen.c src/menu_panel.c src/menu_runner.c src/menukeys_screen.c src/morelist.c \
             src/mp4_screen.c src/mp4home_screen.c src/mp4browse.c src/music_screen.c src/musicdl.c src/mp4idx.c src/mp4thumb.c src/mpage.c src/video_screen.c src/video_player.c src/vidtape.c \
-             src/vidstate.c src/pathrows.c src/vidsubs.c src/nowplaying_looks.c src/nowplaying_screen.c src/pixtape_small_tex.c src/place.c src/zypernet/launcher/device.c src/zypernet/launcher/hint.c src/multiplayer_screen.c src/multiplayer_panel.c src/multiplayer_local.c src/link_screen.c \
+             src/vidstate.c src/pathrows.c src/vidsubs.c src/nowplaying_looks.c src/nowplaying_screen.c src/pixtape_small_tex.c src/place.c src/zypernet/launcher/device.c src/zypernet/launcher/hint.c src/multiplayer_screen.c src/multiplayer_panel.c src/multiplayer_local.c src/linked_screen.c src/link_screen.c \
             src/portload.c src/loadstate.c src/tapewords.c src/powerask.c src/powerscreens.c src/premap_home.c src/radl_screen.c src/raplaying.c src/raqueue.c \
             src/reccard.c src/offpanel.c src/record.c src/record_begin.c src/corner.c src/recsign.c src/report_screen.c src/reportsend.c src/reportcard.c src/saver_card.c src/saver_screen.c src/putdown.c src/putdown_home.c src/putdown_page.c src/testbuild_screen.c \
             src/scraper_screen.c src/search_page.c src/search_screen.c src/shelf_draw.c src/shelf_keys.c \
@@ -89,6 +89,10 @@ creds: $(CREDS)
 # is newer, so a tree fresh from git builds (Makefile, I18N_SRC)
 $(I18N_TABLES): res/strings $(wildcard res/strings/*.txt) tools/i18n.py
 	@python3 tools/i18n.py
+# It writes src/i18n_ids.h as well. Named here as made with the tables, so make
+# looks at its time again after the script ran (mk/cross.mk): without it the
+# first build after new IDs kept every old object, each with other words.
+src/i18n_ids.h: $(I18N_TABLES) ;
 
 # Written every build and moved into place only when it changed, so the
 # objects that include it are rebuilt only then. A name of its own for each

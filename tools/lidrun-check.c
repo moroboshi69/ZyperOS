@@ -36,10 +36,12 @@ static struct {
 	unsigned power_after;        /* POWER wakes the next one after this long, ms */
 	bool     charging, busy, music, click, started, lit, off, says_yes, refuses;
 	link_state link;
+	bool linked;
 } H;
 
 static unsigned check_boot_ms(void) { return H.now; }
 link_state link_state_now(void) { return H.link; }
+bool linked_on(void) { return H.linked; }
 
 int  plat_lid_event(void) { return H.lid; }
 void plat_lid_suspend(unsigned s, lid_slept *r)
@@ -323,6 +325,11 @@ static void check_off(void)
 	H.lid = LID_CLOSED;
 	for (i = 0; i < 400; i++) look(1500, -1);
 	CK(!H.off && !H.sleeps, "a linked game: off %d, %d sleeps", H.off, H.sleeps);
+	fresh();
+	H.linked = true;
+	H.lid = LID_CLOSED;
+	for (i = 0; i < 400; i++) look(1500, -1);
+	CK(!H.off && !H.sleeps, "a game with Two Handhelds' cable in: off %d, %d sleeps", H.off, H.sleeps);
 
 	/* A game with no state, or a card that takes none: asked once more, kept
 	 * asleep, and never off for the time; the battery's last ends it */

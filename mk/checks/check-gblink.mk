@@ -36,7 +36,7 @@ CHECKS += check-gblink
 #| diatom/build/gblink (skips without the core or SDL2)
 
 # build-native/gblink's, or the one in this user's cache that every worktree
-# shares (tools/gblink-core.sh --path); check-link-core's and check-link-desk's too
+# shares (tools/gblink-core.sh --path); check-game-core's and check-link-desk's too
 GBLINK_CORE_FILE = $(shell sh tools/gblink-core.sh --path)
 
 check-gblink:

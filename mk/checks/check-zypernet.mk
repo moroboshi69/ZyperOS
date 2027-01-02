@@ -1,11 +1,13 @@
 CHECKS += check-zypernet
 #@ skips: mac linux
-#| ZyperNet multiplayer on NES, SNES, Nintendo 64, GB, GBC, GBA and Nintendo DS. Two launchers and their brokers pair over loopback.
-#| Nearby selection and private relay tests cover room membership. DS checks cover cartridge streaming and radio packets.
+#| ZyperNet multiplayer on NES, SNES, Nintendo 64, GB, GBC, GBA and Nintendo DS. Two launchers and their brokers meet over loopback.
+#| The guest picks the host by its name and nothing is asked after it: one that says nothing, one that speaks another
+#| protocol and another version take no seat. Through a private relay both players compare a code.
+#| DS checks cover cartridge streaming and radio packets.
 #| A browser as the guest is `check-zypernet-web`'s and `check-zypernet-stream`'s.
-#| Tests cover matching and missing games, confirmation on both devices, cancellation and private session cleanup.
+#| Tests cover matching and missing games, a copy cut in its middle, cancellation and private session cleanup.
 #| A simulated resident checks the phone, USB controller and Take Turns paths.
-#| The tests check session setup, ROM transfer consent, checksums, controller ports,
+#| The tests check session setup, ROM transfers, checksums, controller ports,
 #| late inputs, lost connections, state differences and video pacing for each guest.
 #| The Link Cable's two ends (`tools/zypernet/cable-check.py`) meet through the program and the launcher's own
 #| code, whoever comes first. A stranger, a silent device, a second host and another version take no seat, and
@@ -32,6 +34,7 @@ ifeq ($(ZN_TLS),yes)
 	@python3 -B $(ZN_LAB)/relay-check.py
 	@python3 -B $(ZN_LAB)/cartridge-check.py $(ZN_OUT)/zn-cartridge-check
 	@python3 $(ZN_LAB)/broker-check.py $(ZN_OUT)/zypernet
+	@python3 -B $(ZN_LAB)/linked-check.py $(ZN_OUT)/zypernet
 	@python3 -B $(ZN_LAB)/rooms-check.py $(ZN_OUT)/zn-launcher-check $(abspath $(ZN_OUT)/zypernet)
 	@python3 -B $(ZN_LAB)/cable-check.py $(ZN_OUT)/zn-cable-check $(ZN_OUT)/zypernet
 	@python3 -B $(ZN_LAB)/page-check.py $(ZN_OUT)/zn-page-check
@@ -51,7 +54,8 @@ $(ZN_OUT)/zn-cartridge-check: $(ZN_LAB)/cartridge-check.c src/zypernet/cartridge
 # A pulse of 1 s and not the handheld's 5 s: three missed ones end a pair, and
 # the check waits for that. At 200 ms an end that a busy computer left alone
 # for 0.6 s ended too, and took the live pair with it.
-$(ZN_OUT)/zn-radio-check: $(ZN_LAB)/radio-check.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/radio.h src/zypernet/peer.h
+$(ZN_OUT)/zn-radio-check: $(ZN_LAB)/radio-check.c src/zypernet/peer.c src/zypernet/heard.c src/cableid.c src/zypernet/radio.c src/zypernet/radio.h \
+                          src/zypernet/peer.h src/zypernet/heard.h
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -DZN_RADIO_PULSE_MS=1000 -o $@ $(filter %.c,$^) $$(pkg-config --cflags --libs openssl)
 
@@ -100,11 +104,11 @@ endif
 .PHONY: zypernet-lab zypernet-core-test
 zypernet-lab: $(ZN_OUT)/zypernet-lab
 
-$(ZN_OUT)/zypernet-lab: $(ZN_LAB)/lab.c src/zypernet/radio.c src/zypernet/peer.c src/zypernet/peer.h $(ZN_LAB)/play.c \
+$(ZN_OUT)/zypernet-lab: $(ZN_LAB)/lab.c src/zypernet/radio.c src/zypernet/peer.c src/zypernet/heard.c src/zypernet/peer.h $(ZN_LAB)/play.c \
                          $(ZN_LAB)/play.h $(ZN_CORE) $(ZN_HEADERS) diatom/src/zip.c FORCE
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -DZN_SDL -Idiatom/include -Idiatom/src -o $@ \
-	      $< src/zypernet/peer.c src/zypernet/radio.c $(ZN_LAB)/play.c $(ZN_CORE) diatom/src/zip.c \
+	      $< src/zypernet/peer.c src/zypernet/heard.c src/zypernet/radio.c $(ZN_LAB)/play.c $(ZN_CORE) diatom/src/zip.c \
 	      $$(pkg-config --cflags --libs openssl liblzma sdl2) -lz -lm $(ZN_DL)
 
 zypernet-core-test:

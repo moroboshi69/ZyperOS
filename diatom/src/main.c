@@ -3515,7 +3515,7 @@ static void bg_report(bool wait, bool apply)
 static void link_turn(bool on)
 {
 	const int fd = diatom_proto_take_fd();
-	const bool can = on && fd >= 0 && !g_temporary && g_hold_sn && g_core && g_core->link_use;
+	const bool can = on && fd >= 0 && g_hold_sn && g_core && g_core->link_use;
 
 	rw_cut();
 	if (can) g_core->link_use(fd);
@@ -6963,7 +6963,10 @@ static int run_session_inner(const diatom_session *sn)
 	 * clock below starts, so nothing is owed for the menu's time. Coming
 	 * back from it is coming back from the menu's: a key still held is not
 	 * a press, and the sound the device played out meanwhile is filled
-	 * again before the first frame (as the frame loop's resume, below). */
+	 * again before the first frame (as the frame loop's resume, below).
+	 * Its Link Cable goes in here too: a copy for one match stands at its
+	 * first frame until it is connected (src/linked_screen.c). */
+	g_hold_sn = sn;
 	if (sn->paused && !stop && diatom_proto_active()) {
 		if (!start_paused(sn)) {
 			stop = true;
@@ -7012,7 +7015,6 @@ static int run_session_inner(const diatom_session *sn)
 		diatom_audio_prime();
 	} else if (!stop && !rewsave_begin(sn, av.timing.fps, resumed)) stop = true;
 	next_us = (double)diatom_port_now_us();
-	g_hold_sn = sn;
 	g_link_held_us = 0;
 	g_link_hold_stop = false;
 	diatom_env_link_hold(link_hold);

@@ -134,6 +134,7 @@
 #include "saver.h"
 #include "saver_pick.h"
 #include "osdbar.h"
+#include "ownnet.h"
 #include "rafetch.h"
 #include "hometoast.h"
 #include "noticeq.h"
@@ -288,6 +289,7 @@
 #include "boardtest.h"
 #include "boardtest_screen.h"
 #include "link_screen.h"
+#include "linked_screen.h"
 #include "tour_screen.h"
 #include "devmode_screen.h"
 #include "signin_screen.h"
@@ -3006,7 +3008,7 @@ int under_sys(app *a)
 {
 	const match_play *m = match_playing();
 
-	return m ? m->sys : shelf_owner(a, a->sys_cursor, a->view[a->sys_cursor].cursor);
+	return m && !m->own_saves ? m->sys : shelf_owner(a, a->sys_cursor, a->view[a->sys_cursor].cursor);
 }
 
 const game_entry *under_game(app *a)
@@ -3014,7 +3016,7 @@ const game_entry *under_game(app *a)
 	const match_play *m = match_playing();
 	const sysview *v = &a->view[a->sys_cursor];
 
-	if (m) return m->game;
+	if (m && !m->own_saves) return m->game;
 	return v->cursor >= 0 && v->cursor < v->list.count ? sv_game(v, v->cursor) : NULL;
 }
 
@@ -8290,7 +8292,8 @@ void pick_launch(app *a)
 			return;
 		}
 		tick_tint(a);
-		render(a);
+		/* One that another handheld waits for: the page that says so stays */
+		if (!linked_starts(NULL)) render(a);
 		ui_frame_rest(8);
 	} while ((int)(until - plat_now_ms()) > 0 && a->running && !want_quit);
 	memset(&a->in, 0, sizeof a->in);
@@ -11542,6 +11545,9 @@ int main(int argc, char *argv[])
 		plat_on_input_wait(dlq_wait);
 		plat_on_display_wait(files_on_their_way);
 		dlq_on_step(downloads_stepped);
+		/* A launcher that died on a network of its own, or another handheld's */
+		hotspot_left();
+		ownnet_left();
 		zn_setup();
 		screenshare_setup();
 		link_setup();

@@ -30,7 +30,7 @@ typedef struct { int id; char text[768]; } quick_question;
 static struct { bool on, cable, phone; int way; } g_xs;
 static struct { int at, failed, mine; } g_wifi;
 static int ap, holds, player, medium, role, radio_turn = WIFI_TURN_ON, stops, watch, page, busy, transfer;
-static bool match, radio = true, switches = true, scanning, sharing, wifi_scan_active;
+static bool match, radio = true, switches = true, scanning, sharing, own, wifi_scan_active;
 #define wifi_scanning() wifi_scan_active
 static unsigned session = 1, adapter = 1, ssh, pref_writes;
 #define wifi_adapter_id() adapter
@@ -72,6 +72,7 @@ static bool mock_switches(void) { return switches; }
 #define screenshare_wifi_watched() watch
 #define screenshare_stop_wifi() (stops |= 4)
 #define share_holds_radio() sharing
+#define zn_own_radio() own
 #define sshlink_running() (ssh ? SSHLINK_NET : 0)
 #define sshlink_sessions() ssh
 #define sshlink_stop() (stops |= 64)
@@ -219,6 +220,9 @@ int main(void)
 	scanning = true;
 	assert(wifi_press(NULL, QUICK_OVER_GAME) == QUICK_DENIED && !stops);
 	scanning = false;
+	own = true;   /* two handhelds' own network, or the look for one */
+	assert(wifi_press(NULL, QUICK_OVER_GAME) == QUICK_DENIED && !stops);
+	own = false;
 	player = ZN_WAY_NETWORK;
 	assert(ask().id == CQ_WIFI_OFF_PLAYER);
 	session++;

@@ -37,5 +37,9 @@ int  ownnet_join_poll(char *addr, unsigned n);
 /* The join over (wifi_join_temp_end: the saved networks back), and the
  * radio down again if the first scan found it down */
 void ownnet_join_end(void);
+/* At the launcher's start, the same for one that died between the two (a
+ * crash): it left word of how it found Wi-Fi, in memory as the supplicant's
+ * own state is, so a power-off takes both */
+void ownnet_left(void);
 
 #endif

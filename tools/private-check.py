@@ -197,7 +197,7 @@ KNOWN = {
     "multiplayer_panel.c:rooms": "see multiplayer_panel.c:multiplayer_panel",
     "multiplayer_panel.c:multiplayer_panel": (
         "const char *code = rows[MP_ART].value;",
-        "if ((look & (MP_PAGE_PRIVATE | MP_PAGE_HOT | MP_PAGE_ROOMS)) || (code && *code)) private_mark();"),
+        "if ((look & (MP_PAGE_PRIVATE | MP_PAGE_ROOMS)) || (code && *code)) private_mark();"),
     # the Link Cable
     "link_screen.c:view_now": "see linkpanel.c:linkpanel_draw",
     # Sync
@@ -309,6 +309,9 @@ KNOWN = {
     "shelf_draw.c:eh_poll": "no: File Transfer's address on the cable",
     "zypernet/launcher/device.c:zn_setup": "no: the cable's, and its page is private with its code",
     "zypernet/launcher/device.c:cable_ready": "no: whether the link is up",
+    "zypernet/launcher/device.c:net_addr": "no: the program of the match listens on it",
+    "zypernet/launcher/device.c:scan_take": "no: handhelds' own networks alone, whose names are no secret",
+    "zypernet/broker.c:greet": "no: it tells the other handheld",
     "link_screen.c:link_setup": "no: it tells the other handheld",
     "devtools_network.c:line": "no: the cable's",
     # Private Network
@@ -418,6 +421,7 @@ FETCHES = {
     "immichvid.c:where": 3,                    # the request itself, not drawn
     "share_screen.c:to_list": 3,               # only a name with Share Games' prefix
     "zypernet/launcher/device.c:zn_way_net": 0,
+    "zypernet/launcher/device.c:scan_take": 2,    # only a name with a match's prefix
     "multiplayer_screen.c:hot_network": 2,
     "sync_screen.c:devices_build": 2,
     "sync_screen.c:page_build": 2,
@@ -686,7 +690,7 @@ fbneo | gamegear | intellivision | msx | ngp | ngpc | odyssey2 | pokemini | scum
 supervision | vectrex | virtualboy | wonderswan | SFC | GB | Game Boy Color | GBC | GBA | NDS | MD | PS1 | N64 | PC Engine | PCE | GENESIS
 Neo Geo Pocket Color | NGPC | Arcade | ARCADE | PSP | Nintendo DS | Super Nintendo | Sega CD | TurboGrafx-16 | Dreamcast""",
     "a service or a catalog everybody has": "Open Road - Demo Library | ScreenScraper | SteamGridDB | Meshnet",
-    "the two handhelds of a Link Cable, by the names it gives them, which are shown": "7F2A | 0C11 | B3E4 | Pixel\\xc2\\xa0 | 2 0C11",
+    "the two handhelds of a Link Cable, by the names it gives them, which are shown": "7F2A | 0C11 | B3E4 | 91D0 | R36H Pro Max | Pixel\\xc2\\xa0 | 2 0C11",
     "what Share Games sends, by its name on the card, which is shown": """
 Lumen Drift | Moss Knight | Moss Knight.gba | Ember Vale | Sky Tide | Harbor Lights | Cave Runner | Pocket Comet | Tin Rocket
 Trip | notes.txt | Manuals | Albums | old.sh | scph5501.bin | pico8_64 | received | roms/Game Boy Advance""",
@@ -747,7 +751,7 @@ insufficient space on disk for database (/mnt/SDCARD/.userdata/pixel2/sync/index
 SHOWN_IN = {
     "share_screen.c": {"Brick 0C11", "Pixel 2 7F2A", "R36S 1A2B"},  # the handhelds of Share Games
     # Fictional game titles. Room numbers and connection details use posename.h.
-    "multiplayer_screen.c": {"Sky Racers", "Pocket Rally", "Star Quest", "River Run and the Lost Lighthouse: Special Edition"},
+    "multiplayer_screen.c": {"Sky Racers", "River Run", "Pocket Rally", "Star Quest", "River Run and the Lost Lighthouse: Special Edition"},
 }
 NOBODYS = {w.strip(): why for why, lines in NOBODYS.items() for line in lines.strip("\n").split("\n") for w in line.split(" | ")}
 

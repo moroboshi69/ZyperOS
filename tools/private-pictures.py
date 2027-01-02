@@ -76,7 +76,7 @@ def secrets(shots):
 # Poses that are here for the name on them: each has to show it, or its green
 # says nothing. A name of Quick Settings stands alone in its own, since one
 # mark hides the frame for two
-NAMED_POSES = ('quick-network', 'quick-headset', 'multiplayer-hot', 'multiplayer-manual')
+NAMED_POSES = ('quick-network', 'quick-headset', 'multiplayer-manual')
 # Drawn as the Pixel 2, but what it has not: Bluetooth's tile, which says the
 # headset's name where it is a wide one, as on the Smart Pro
 DRAWN_AS = {'quick-headset': 'smartpro'}
@@ -230,8 +230,7 @@ def poses(only):
                         'share-hotspot', 'share-hotspot-address', 'share-cable'):
                 check(any(int(f[2], 16) and int(f[1]) == SENSITIVE for f in frames),
                       f'{name}: the synthetic code is present and needs consent')
-            if name in ('multiplayer-full', 'multiplayer-nearby', 'multiplayer-invite', 'multiplayer-pair',
-                        'multiplayer-hot', 'multiplayer-scan', 'multiplayer-manual'):
+            if name in ('multiplayer-invite', 'multiplayer-scan', 'multiplayer-manual'):
                 check(any(int(f[2], 16) & (1 << SECRETS.index(CODE)) and int(f[1]) == SENSITIVE for f in frames),
                       f'{name}: its code is present and needs consent')
             if name in NAMED_POSES:

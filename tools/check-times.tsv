@@ -225,6 +225,7 @@ check-from-rogue	2.9
 check-full-card	12.1
 check-fuzz	83.7
 check-g2d-pan	2.2
+check-game-core	1.6
 check-game-start	22.5
 check-gamedel	6.3
 check-gamefile	3.2
@@ -320,8 +321,6 @@ check-lidrun	3.4
 check-limit-test	59.8
 check-linebreak	1.3
 check-link	4.5
-check-link-code	356.1
-check-link-core	1.6
 check-link-desk	1.1
 check-linksteps	1.2
 check-linux-run	0.9

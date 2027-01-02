@@ -78,7 +78,7 @@ static bool path(char *out, size_t n, const char *root, const char *name)
 
 static bool core_path(char *out, size_t n, const char *root, const mp_profile *p)
 {
-	int k = snprintf(out, n, "%s/cores/%s", root, p->library);
+	int k = snprintf(out, n, "%s/cores/%s_libretro.so", root, zn_match_core(p));
 	return k > 0 && (size_t)k < n;
 }
 
@@ -174,16 +174,16 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
                       const char *self, const char *peer, mp_library write_index, void *ctx, const mp_route *route)
 {
 	int n = 0;
-	char exe[1024], core[1024], cores[1024], library[128], *args[28];
-	*s = (mp_session){ .fd = -1, .stage = MP_ERROR, .host = host, .profile = mp_system(tag) };
-	s->nearby = route && route->nearby;
+	char exe[1024], core[1024], cores[1024], library[128], *args[32];
+	*s = (mp_session){ .fd = -1, .link = -1, .stage = MP_ERROR, .host = host, .own = host ? MP_OWN : MP_COPY, .profile = mp_system(tag) };
 	s->internet = route && route->relay;
 	s->phone = route && route->web;
 	if (s->phone) s->way = route->way;
-	if (s->phone && (!host || s->nearby || s->internet || (peer && *peer) ||
+	if (s->phone && (!host || s->internet || (peer && *peer) ||
 	    !s->profile || s->profile->transport != MP_RADIO)) return false;
-	if (s->internet && (s->nearby || (!host && (!route->invite || strlen(route->invite) != 8 ||
-	    strspn(route->invite, "0123456789") != 8)))) return false;
+	if (!host && !s->internet && !(peer && *peer)) return false;
+	if (s->internet && !host && (!route->invite || strlen(route->invite) != 8 ||
+	    strspn(route->invite, "0123456789") != 8)) return false;
 	if (!self || !*self || (host && !rom) || (rom && !mp_supported(tag, rom)) ||
 	    !path(exe, sizeof exe, root, "zypernet") || !path(cores, sizeof cores, root, "cores") ||
 	    (host && !core_path(core, sizeof core, root, s->profile))) return false;
@@ -194,11 +194,10 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
 	args[n++] = s->phone ? "--browser" : host ? "--host" : "--join";
 	args[n++] = "--bind"; args[n++] = (char *)self;
 	if (peer && *peer) { args[n++] = "--peer"; args[n++] = (char *)peer; }
-	if (s->nearby) { args[n++] = "--nearby"; args[n++] = "1"; }
-	if (host && (s->nearby || s->phone) && route->label && *route->label) {
-		args[n++] = "--label"; args[n++] = (char *)route->label;
-	}
+	if (rom && route && route->label && *route->label) { args[n++] = "--label"; args[n++] = (char *)route->label; }
+	if (!s->phone && route && route->name && *route->name) { args[n++] = "--name"; args[n++] = (char *)route->name; }
 	if (s->internet) { args[n++] = "--relay"; args[n++] = (char *)route->relay; }
+	if (host && !s->phone && route && route->direct) { args[n++] = "--direct"; args[n++] = "1"; }
 	args[n++] = "--dir"; args[n++] = s->dir;
 	if (s->phone) {
 		if (strlen(self) >= sizeof s->ip) return false;
@@ -212,7 +211,7 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
 		if (rom) { args[n++] = "--system"; args[n++] = (char *)tag; }
 	}
 	if (rom) { args[n++] = "--rom"; args[n++] = (char *)rom; }
-	if (!host && !rom && write_index) {
+	if (!host && write_index) {
 		if (!path(library, sizeof library, s->dir, "library")) return false;
 		int file = open(library, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
 		if (file < 0) return false;
@@ -289,6 +288,28 @@ static bool secure_url(mp_session *s, const char *said)
 	return true;
 }
 
+static bool size(const char *from, unsigned most, unsigned *out)
+{
+	char *end;
+	const unsigned long n = strtoul(from, &end, 10);
+
+	if (end == from || *end || n > most) return false;
+	*out = (unsigned)n;
+	return true;
+}
+
+/* What is before the next tab of a line, into `out`, and what follows it: NULL
+ * for a line with no tab, or for more than fits */
+static const char *word(const char *from, char *out, size_t n)
+{
+	const size_t len = strcspn(from, "\t");
+
+	if (!from[len] || len >= n) return NULL;
+	memcpy(out, from, len);
+	out[len] = 0;
+	return from + len + 1;
+}
+
 /* Treat the helper as a finite state machine. No line from a peer can
  * select a file path, start a command or stand in for a player's consent. */
 static void line(mp_session *s, const char *msg)
@@ -300,7 +321,8 @@ static void line(mp_session *s, const char *msg)
 	} else if (!strncmp(msg, "ERROR ", 6)) {
 		const char *why = msg + 6;
 		fail(s, !strcmp(why, "declined") ? MP_DECLINED :
-		        !strcmp(why, "core") || !strcmp(why, "incompatible") || !strcmp(why, "version") ? MP_INCOMPATIBLE :
+		        !strcmp(why, "version") ? MP_VERSION :
+		        !strcmp(why, "core") || !strcmp(why, "incompatible") ? MP_INCOMPATIBLE :
 		        !strcmp(why, "rom") || !strcmp(why, "storage") ? MP_CONTENT : MP_NETWORK);
 	} else if (s->stage == MP_WAIT && !strcmp(msg, "WAIT")) {
 		return;
@@ -355,72 +377,49 @@ static void line(mp_session *s, const char *msg)
 	} else if (s->stage == MP_WAIT && s->host && s->internet && !strncmp(msg, "ROOM ", 5) &&
 	           strlen(msg + 5) == 8 && strspn(msg + 5, "0123456789") == 8) {
 		snprintf(s->code, sizeof s->code, "%.4s %.4s", msg + 5, msg + 9);
-	} else if (s->stage == MP_WAIT && s->host && s->nearby && !strncmp(msg, "NEAR ", 5) &&
-	           strlen(msg + 5) == 4 && strspn(msg + 5, "0123456789") == 4) {
-		memcpy(s->code, msg + 5, 5);
-	} else if (!s->host && s->nearby && (s->stage == MP_WAIT || s->stage == MP_ROOMS) &&
-	           (!strncmp(msg, "FOUND ", 6) || !strncmp(msg, "GONE ", 5))) {
-		if (s->picked) return; /* already in flight at selection */
-		bool found = *msg == 'F';
-		const char *id = msg + (found ? 6 : 5);
-		if (strspn(id, "0123456789") != 3) { fail(s, MP_FAILED); return; }
-		unsigned token = (unsigned)atoi(id);
-		if (!token || token > 255) { fail(s, MP_FAILED); return; }
-		if (found) {
-			if (id[3] != ' ' || strspn(id + 4, "0123456789") != 4 || id[8] != ' ') { fail(s, MP_FAILED); return; }
-			/* Only the text after the tab is a title. The rest of the
-			 * room identity is independent of its display label. */
-			const char *label = strchr(id + 9, '\t');
-			char tag[8];
-			if (!label || (size_t)(label - (id + 9)) >= sizeof tag) { fail(s, MP_FAILED); return; }
-			size_t n = (size_t)(label - (id + 9));
-			memcpy(tag, id + 9, n);
-			tag[n] = 0;
-			const mp_profile *p = mp_system(tag);
-			label++;
-			if (!p || s->count >= 4 || !*label || strlen(label) >= sizeof s->rooms[0].title ||
-			    strpbrk(label, "\t\r/\\")) { fail(s, MP_FAILED); return; }
-			for (unsigned i = 0; i < s->count; i++)
-				if (s->rooms[i].id == token) { fail(s, MP_FAILED); return; }
-			strcpy(s->rooms[s->count].title, label);
-			s->rooms[s->count].profile = p;
-			s->rooms[s->count].id = (uint8_t)token;
-			memcpy(s->rooms[s->count++].number, id + 4, 4);
-			s->stage = MP_ROOMS;
-		} else {
-			unsigned i = 0;
-			while (i < s->count && s->rooms[i].id != token) i++;
-			if (id[3] || i == s->count) { fail(s, MP_FAILED); return; }
-			s->count--;
-			memmove(&s->rooms[i], &s->rooms[i + 1], (s->count - i) * sizeof *s->rooms);
-			if (s->selected && (i < s->selected || s->selected >= s->count)) s->selected--;
-			if (!s->count) s->stage = MP_WAIT;
-		}
-	} else if (!s->phone && s->stage == MP_WAIT && !strncmp(msg, "PAIR ", 5) &&
+	} else if (!s->phone && s->stage <= MP_PAIR && (!strcmp(msg, "VERSION 0") || !strcmp(msg, "VERSION 1"))) {
+		s->version = msg[8] == '1';
+	} else if (s->internet && s->stage == MP_WAIT && !strncmp(msg, "PAIR ", 5) &&
 	           strlen(msg + 5) == 8 && strspn(msg + 5, "0123456789") == 8) {
 		snprintf(s->code, sizeof s->code, "%.4s %.4s", msg + 5, msg + 9);
 		s->stage = MP_PAIR;
-	} else if (!s->phone && (s->stage == MP_LOBBY || s->stage == MP_START) && !strcmp(msg, "SKIP")) {
-		s->skip = true;
-	} else if (!s->host && s->stage == MP_CHECK && !strncmp(msg, "TITLE ", 6) && msg[6]) {
-		snprintf(s->title, sizeof s->title, "%.*s", (int)sizeof s->title - 1, msg + 6);
-	} else if (s->stage == MP_CHECK && !strncmp(msg, s->host ? "SEND " : "TAKE ", 5)) {
-		char *end;
-		unsigned long bytes = strtoul(msg + 5, &end, 10);
-		if (!bytes || bytes > 512u * 1024u * 1024u || *end) { fail(s, MP_CONTENT); return; }
-		s->bytes = (unsigned)bytes;
-		s->stage = s->host ? MP_SEND : MP_TAKE;
+	} else if (!s->phone && s->stage == (s->internet ? MP_CHECK : MP_WAIT) && !*s->other && !strncmp(msg, "PEER ", 5)) {
+		/* The other one is in, by its name. The host's game has its system
+		 * with its title, so a page has the icon from here on and never this
+		 * handheld's own game's. */
+		char tag[8];
+		const char *title = word(msg + 5, s->other, sizeof s->other);
+		if (title) title = word(title, tag, sizeof tag);
+		if (!title || !*s->other) { fail(s, MP_FAILED); return; }
+		if (!s->host) {
+			const mp_profile *p = mp_system(tag);
+			if (!p || !*title || strlen(title) >= sizeof s->title) { fail(s, MP_FAILED); return; }
+			s->profile = p;
+			strcpy(s->title, title);
+		}
+		s->version = false;
+		s->stage = MP_CHECK;
+	} else if (s->stage == MP_CHECK && !strncmp(msg, s->phone ? "SEND " : "COPY ", 5) && (s->phone || *s->other)) {
+		if (!size(msg + 5, 512u * 1024u * 1024u, &s->bytes) || !s->bytes) { fail(s, MP_CONTENT); return; }
+		s->stage = s->phone ? MP_SEND : MP_TRANSFER;
+	} else if (!s->phone && s->stage == MP_TRANSFER && !strncmp(msg, "COPIED ", 7)) {
+		if (!size(msg + 7, s->bytes, &s->copied)) { fail(s, MP_FAILED); return; }
+	} else if (!s->host && s->stage == MP_CHECK && s->profile->cable && s->own == MP_COPY && !strncmp(msg, "OWN ", 4)) {
+		unsigned at;
+		if (!size(msg + 4, 1u << 24, &at)) { fail(s, MP_FAILED); return; }
+		s->own = (int)at;
+	} else if (s->stage == MP_READY && s->up && s->link >= 0 && !strcmp(msg, "LINKED")) {
+		s->stage = MP_CABLED;
 	} else if ((s->stage == MP_CHECK || s->stage == MP_TRANSFER || s->stage == MP_START) &&
 	           (!strncmp(msg, "READY ", 6) || !strncmp(msg, "LOBBY ", 6))) {
 		const mp_profile *p = mp_system(msg + 6);
 		bool lobby = *msg == 'L';
-		if (!p || ((s->host || s->stage == MP_START) && s->profile != p) ||
-		    (lobby && (s->stage == MP_START || p->transport != MP_RADIO)) ||
-		    (!lobby && ((p->transport == MP_RADIO) != (s->stage == MP_START)))) {
+		/* A browser's DS has its lobby before the start. Two handhelds start
+		 * once both have the game. */
+		if (!p || s->profile != p || (s->phone ? lobby == (s->stage == MP_START) : lobby || !*s->other || s->copied != s->bytes)) {
 			fail(s, MP_INCOMPATIBLE);
 			return;
 		}
-		s->profile = p;
 		s->stage = lobby ? MP_LOBBY : MP_READY;
 		/* No other browser comes in from here on */
 		memset(s->pin, 0, sizeof s->pin);
@@ -442,7 +441,7 @@ static ssize_t said(mp_session *s, char *buf, size_t n)
 		int fd;
 		if (c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS || c->cmsg_len != CMSG_LEN(sizeof fd)) continue;
 		memcpy(&fd, CMSG_DATA(c), sizeof fd);
-		if (s->cable && s->link < 0 && !fcntl(fd, F_SETFD, FD_CLOEXEC)) s->link = fd;
+		if ((s->cable || (s->up && s->stage == MP_READY)) && s->link < 0 && !fcntl(fd, F_SETFD, FD_CLOEXEC)) s->link = fd;
 		else close(fd);
 	}
 	return got;
@@ -488,19 +487,38 @@ static bool hear(mp_session *s)
 
 void mp_poll(mp_session *s) { hear(s); }
 
-bool mp_pick(mp_session *s)
+bool mp_up(mp_session *s)
 {
-	if (s->stage != MP_ROOMS || s->selected >= s->count) return false;
-	char pick = (char)s->rooms[s->selected].id;
-	if (!tell(s, &pick, 1)) return false;
-	s->picked = true;
-	s->stage = MP_WAIT;
-	return true;
+	if (s->stage != MP_READY || !s->profile->cable || s->up) return false;
+	return s->up = tell(s, "UP\n", 3);
+}
+
+/* The line that the program named, as it counts them (broker.c's lookup) */
+bool mp_found(const mp_session *s, char *out, size_t n)
+{
+	char library[128], row[4096 + 16];
+	FILE *f = s->own > 0 && path(library, sizeof library, s->dir, "library") ? fopen(library, "r") : NULL;
+	bool found = false;
+	int at = 1;
+
+	if (!f) return false;
+	while (at <= s->own && !found && fgets(row, sizeof row, f)) {
+		const char *tab = strchr(row, '\t');
+		const size_t len = strlen(row);
+		const bool whole = len && row[len - 1] == '\n';
+		if (at == s->own && whole && tab) {
+			row[len - 1] = 0;
+			found = (size_t)snprintf(out, n, "%s", tab + 1) < n;
+		}
+		if (whole) at++;
+	}
+	fclose(f);
+	return found;
 }
 
 bool mp_accept(mp_session *s)
 {
-	if (s->stage != MP_PAIR && s->stage != MP_SEND && s->stage != MP_TAKE && s->stage != MP_LOBBY) return false;
+	if (s->stage != MP_PAIR && s->stage != MP_SEND && s->stage != MP_LOBBY) return false;
 	if (!tell(s, "YES\n", 4)) return false;
 	s->stage = s->stage == MP_PAIR ? MP_CHECK : s->stage == MP_LOBBY ? MP_START : MP_TRANSFER;
 	return true;
@@ -516,7 +534,7 @@ bool mp_counted(mp_session *s, uint32_t now, bool visible, bool press)
 {
 	if (s->stage != MP_LOBBY || !visible) return false;
 	if (!s->counting) { s->since = now; s->counting = true; }
-	return press || s->skip || mp_elapsed(s, now) >= DS_MS_HOLD_DEMO;
+	return press || mp_elapsed(s, now) >= DS_MS_HOLD_DEMO;
 }
 
 bool mp_countdown(mp_session *s, uint32_t now, bool visible, bool press)
@@ -526,11 +544,12 @@ bool mp_countdown(mp_session *s, uint32_t now, bool visible, bool press)
 
 bool mp_command(const mp_session *s, const char *root, mp_launch *run)
 {
-	if (s->stage != MP_READY || !s->profile) return false;
+	if (!s->profile || s->stage != MP_READY || (s->profile->cable && s->own != MP_COPY)) return false;
 	int n = snprintf(run->game, sizeof run->game, "%s/%s", s->dir, s->profile->game);
+	run->socket[0] = 0;
 	return n > 0 && (size_t)n < sizeof run->game &&
 	       core_path(run->core, sizeof run->core, root, s->profile) &&
-	       path(run->socket, sizeof run->socket, s->dir, "play.sock");
+	       (s->profile->cable || path(run->socket, sizeof run->socket, s->dir, "play.sock"));
 }
 
 void mp_leave(mp_session *s)
@@ -579,7 +598,12 @@ void mp_end(mp_session *s)
 	}
 	while (hear(s)) {}
 	if (s->fd >= 0) { close(s->fd); s->fd = -1; }
-	if (s->cable && s->link >= 0) { close(s->link); s->link = -1; }
+	if ((s->cable || s->up) && s->link >= 0) {
+		/* Over for the game here too, whatever became of the program */
+		if (s->up) shutdown(s->link, SHUT_RDWR);
+		close(s->link);
+		s->link = -1;
+	}
 	memset(s->pin, 0, sizeof s->pin);
 	memset(s->url, 0, sizeof s->url);
 	memset(s->secure, 0, sizeof s->secure);

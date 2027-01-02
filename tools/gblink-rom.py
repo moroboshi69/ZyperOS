@@ -31,7 +31,8 @@ The screen (20 x 18 tiles, the counts in hex):
 With a battery (`save`), the game keeps each byte that came in on its
 cartridge too, as it comes: how many at $A000 (16 bits), their sum at $A002,
 and the bytes themselves from $A100 on, 4096 and then round. So its save
-changes with each transfer, and says what the link gave it. The rest of the
+changes with each transfer, and says what the link gave it. A puts an 0xFF
+there each frame, as the game saves with nobody on the link. The rest of the
 save it never touches.
 
 A side whose game clocks with no peer reads 0xFF, as a Game Boy with no
@@ -229,8 +230,12 @@ def code(save=False):
     # START, pressed since the last frame
     a.db(0x3E, 0x10, 0xE0, P1)                  # the buttons' half
     a.db(0xF0, P1, 0xF0, P1, 0xF0, P1, 0xF0, P1)
-    a.db(0x2F, 0xE6, 0x08, 0x47)                # cpl; and START; ld b,a
+    a.db(0x2F, 0x4F, 0xE6, 0x08, 0x47)          # cpl; ld c,a; and START; ld b,a
     a.db(0x3E, 0x30, 0xE0, P1)
+    if save:
+        a.db(0xCB, 0x41); a.rel(0x28, "no_a")   # bit 0,c: A, the game saves
+        a.db(0xC5, 0x06, 0xFF); a.abs(0xCD, "keep"); a.db(0xC1)    # push bc; ld b,$FF; call; pop bc
+        a.label("no_a")
     ld_a_mem(V["PREVJOY"]); a.db(0x4F, 0x78); ld_mem_a(V["PREVJOY"])   # ld c,a; ld a,b
     a.db(0x79, 0x2F, 0xA0); a.rel(0x28, "nostart")                   # ld a,c; cpl; and b
     ld_a_mem(V["STARTED"]); a.db(0xB7); a.rel(0x20, "nostart")
@@ -270,12 +275,7 @@ def code(save=False):
     a.db(0x3E, 1); ld_mem_a(V["HAVERX"])
     a.label("s_store")
     a.db(0x78); ld_mem_a(V["LASTRX"])
-    if save:
-        ld_a_mem(0xA000); a.db(0x5F)            # ld e,a
-        ld_a_mem(0xA001); a.db(0xE6, 0x0F, 0xC6, 0xA1, 0x57)    # and $0F; add $A1; ld d,a
-        a.db(0x78, 0x12)                        # ld a,b; ld (de),a
-        ld_a_mem(0xA002); a.db(0x80); ld_mem_a(0xA002)          # add b
-        ld_hl(0xA000); a.abs(0xCD, "inc16")
+    if save: a.abs(0xCD, "keep")
     a.db(0x3E, 1); ld_mem_a(V["STARTED"])
     ld_hl(V["SEQ"]); a.db(0x34)
     ld_a_mem(V["BLK"]); a.db(0x3C, 0xFE, SWAP_EVERY); a.rel(0x20, "s_keep")
@@ -291,6 +291,13 @@ def code(save=False):
     a.db(0xC9)
 
     # ---- helpers
+    if save:
+        a.label("keep")                         # b on the cartridge
+        ld_a_mem(0xA000); a.db(0x5F)            # ld e,a
+        ld_a_mem(0xA001); a.db(0xE6, 0x0F, 0xC6, 0xA1, 0x57)    # and $0F; add $A1; ld d,a
+        a.db(0x78, 0x12)                        # ld a,b; ld (de),a
+        ld_a_mem(0xA002); a.db(0x80); ld_mem_a(0xA002)          # add b
+        ld_hl(0xA000)                           # and into inc16
     a.label("inc16")                            # (hl) += 1, 16 bits
     a.db(0x34, 0xC0, 0x23, 0x34, 0xC9)          # inc (hl); ret nz; inc hl; inc (hl); ret
     a.label("hex")                              # a as two digits at hl+

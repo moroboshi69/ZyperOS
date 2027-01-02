@@ -21,6 +21,8 @@
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "launcher:%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 #define LOOP "127.0.0.1"
+#define HOST "Pixel 2 7F2A"
+#define GUEST "Brick 0C11"
 #define PRINT "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
 #define KEY "1234567890abcdef1234567890abcdef"
 
@@ -31,8 +33,8 @@ static const struct {
 	const char *tag, *name, *ext, *core;
 } systems[] = {
 	{ "NES", "nes", "nes", "fceumm" }, { "SFC", "snes", "sfc", "snes9x2010" },
-	{ "GBA", "gba", "gba", "mgba_zypernet" }, { "GB", "gb", "gb", "mgba_zypernet" },
-	{ "GBC", "gbc", "gbc", "mgba_zypernet" },
+	{ "GBA", "gba", "gba", "mgba_zypernet" }, { "GB", "gb", "gb", "gambatte" },
+	{ "GBC", "gbc", "gbc", "gambatte" },
 #ifdef __linux__
 	{ "NDS", "nds", "nds", "dsperate_zypernet" },
 	{ "N64", "n64", "z64", "parallel_n64" }
@@ -40,13 +42,13 @@ static const struct {
 };
 static const char *titles[] = { "First choice 星", "Second choice" };
 enum pick { SAME, DIFFERENT, MISSING, WRONG_SYSTEM };
-enum abort_at { PLAY, DISCOVERY, PAIR, SEND, TAKE };
+enum abort_at { PLAY, DISCOVERY, JOINED };
 
 /* Stand in only for the installed executable location and port. The real
  * launcher chooses every other argument, including both selected paths. */
 static int broker(int argc, char **argv)
 {
-	char *args[24];
+	char *args[40];
 	CHECK(argc + 3 <= (int)(sizeof args / sizeof args[0]));
 	args[0] = getenv("ZN_TEST_EXECUTABLE");
 	CHECK(args[0]);
@@ -108,12 +110,12 @@ static void stop(mp_session *s)
 
 static void expect(mp_session *s, mp_stage target)
 {
-	/* Poll the launcher's socket, including EOF. There are at most two
-	 * lines per transition (e.g. TITLE then READY). */
+	/* Poll the launcher's socket, including EOF. A stage that one reading
+	 * goes through is not seen: PEER, COPY and READY can come together. */
 	for (int i = 0; s->stage != target && i < 512; i++) {
 		struct pollfd p = { s->fd, POLLIN, 0 };
 		if (s->stage == MP_ERROR || s->stage == MP_READY ||
-		    (target != MP_ERROR && (s->stage == MP_SEND || s->stage == MP_TAKE))) break;
+		    (target != MP_ERROR && s->stage == MP_SEND)) break;
 		CHECK(poll(&p, 1, 5000) == 1);
 		mp_poll(s);
 	}
@@ -121,6 +123,13 @@ static void expect(mp_session *s, mp_stage target)
 		fprintf(stderr, "launcher: %s at stage %d, expected %d (error %d)\n",
 		        s->host ? "host" : "guest", s->stage, target, s->error);
 	CHECK(s->stage == target);
+}
+
+static void expect_line(mp_session *s)
+{
+	struct pollfd p = { s->fd, POLLIN, 0 };
+	CHECK(poll(&p, 1, 10000) == 1);
+	mp_poll(s);
 }
 
 /* Same length, different final byte: the name and size cannot decide. */
@@ -159,93 +168,78 @@ static void launch(mp_session *s, unsigned i, unsigned char last)
 	fixture(game, last, false);
 }
 
-/* An in-game start has one extra question only once a real peer has
- * answered. No press on that question is sent to the broker. */
+/* A DS for a browser closes the game that runs, which is asked on a page of
+ * its own once the phone is there. Another handheld asks nothing. */
 static void restart_question(mp_session *s)
 {
 	mp_consent c = { .needed = true }, shelf = {0};
-	const mp_stage prompt = s->phone ? MP_SEND : MP_PAIR;
-	CHECK(s->stage == prompt);
-	CHECK(!mp_ask_restart(&shelf, prompt, s->phone, true, true));
+	CHECK(s->stage == MP_SEND);
+	CHECK(!mp_ask_restart(&shelf, MP_SEND, true, true));
 	for (int i = MP_WAIT; i <= MP_ERROR; i++)
-		if (i != (int)prompt) CHECK(!mp_ask_restart(&c, (mp_stage)i, s->phone, true, true));
+		if (i != MP_SEND) CHECK(!mp_ask_restart(&c, (mp_stage)i, true, true));
 	CHECK(c.needed && !c.drawn);
 	/* The transition press and a press during opening do not count. */
-	CHECK(mp_ask_restart(&c, prompt, s->phone, true, true) && c.needed);
-	CHECK(mp_ask_restart(&c, prompt, s->phone, false, true) && c.needed);
-	CHECK(mp_ask_restart(&c, prompt, s->phone, true, false) && c.needed);
-	CHECK(mp_ask_restart(&c, prompt, s->phone, true, true) && !c.needed);
-	CHECK(!mp_ask_restart(&c, prompt, s->phone, true, false));
-	CHECK(!mp_ask_restart(&c, MP_SEND, s->phone, true, true));
-	CHECK(s->stage == prompt && !s->counting);
+	CHECK(mp_ask_restart(&c, MP_SEND, true, true) && c.needed);
+	CHECK(mp_ask_restart(&c, MP_SEND, false, true) && c.needed);
+	CHECK(mp_ask_restart(&c, MP_SEND, true, false) && c.needed);
+	CHECK(mp_ask_restart(&c, MP_SEND, true, true) && !c.needed);
+	CHECK(!mp_ask_restart(&c, MP_SEND, true, true));
+	CHECK(s->stage == MP_SEND && !s->counting);
 }
 
-static void session(unsigned i, enum pick pick, enum abort_at cancel)
+static const mp_route hosts = { .name = HOST }, joins = { .name = GUEST };
+
+/* From both programs' start to both games' with no press: who is there, what
+ * the game is, how far its copy is, and the launch. */
+static void session(unsigned i, enum pick pick, enum abort_at leave)
 {
 	/* Alternate the ROM under the host cursor. Two different filenames
-	 * with the same bytes must skip both transfer questions. */
+	 * with the same bytes need no copy. */
 	const bool reverse = pick == DIFFERENT;
 	const char *local = reverse ? second : first, *other = reverse ? first : second;
 	const char *tag = systems[i].tag;
-	const char *address = reverse ? LOOP : NULL;
+	const char *own = pick == MISSING ? NULL : other;
 	mp_launch run;
 
 	fixture(second, pick == SAME ? 1 : 2, true);
 	choose_port();
-	CHECK(mp_begin(&host, root, true, tag, local, LOOP, address));
-	if (cancel == DISCOVERY) { stop(&host); return; }
-	if (pick == MISSING) CHECK(mp_begin(&guest, root, false, NULL, NULL, LOOP, address));
-	else if (pick == WRONG_SYSTEM) CHECK(mp_begin(&guest, root, false, "SFC", second, LOOP, address));
-	else CHECK(mp_begin(&guest, root, false, tag, other, LOOP, address));
+	CHECK(mp_begin_indexed(&host, root, true, tag, local, LOOP, NULL, NULL, NULL, &hosts));
+	if (leave == DISCOVERY) { stop(&host); return; }
+	CHECK(mp_begin_indexed(&guest, root, false, own ? pick == WRONG_SYSTEM ? "SFC" : tag : NULL, own, LOOP, LOOP,
+	                       NULL, NULL, &joins));
 	CHECK(!mp_command(&guest, root, &run) && !mp_command(&host, root, &run));
-	expect(&host, MP_PAIR);
-	expect(&guest, MP_PAIR);
-	restart_question(&host);
-	restart_question(&guest);
-	CHECK(strlen(host.code) == 9 && host.code[4] == ' ' && !strcmp(host.code, guest.code));
-	if (cancel == PAIR) {
+	CHECK(!mp_accept(&guest) && !mp_accept(&host));
+	if (leave == JOINED) {
+		/* B on one of them, wherever the other one is by then */
+		while (!*guest.other) expect_line(&guest);
 		stop(&host);
 		expect(&guest, MP_ERROR);
+		CHECK(guest.error == MP_NETWORK);
 		stop(&guest);
 		return;
 	}
-	CHECK(mp_accept(&guest) && !mp_accept(&guest));
-	CHECK(mp_accept(&host) && !mp_accept(&host));
-	if (pick != SAME) {
-		expect(&host, MP_SEND);
-		CHECK(host.bytes == 32768 && !mp_command(&host, root, &run));
-		if (cancel == SEND) {
-			stop(&guest);
-			expect(&host, MP_ERROR);
-			stop(&host);
-			return;
+	mp_session *both[] = { &host, &guest };
+	for (int k = 0; k < 2; k++) {
+		mp_session *s = both[k];
+		unsigned at = 0;
+		bool game = false;
+		while (s->stage != MP_READY) {
+			expect_line(s);
+			CHECK(s->stage != MP_ERROR && !mp_accept(s));
+			/* The host's game with its system, before the first byte of it */
+			if (*s->other && !s->host && !game) {
+				game = true;
+				CHECK(!strcmp(s->title, titles[reverse]) && s->profile == mp_system(tag));
+			}
+			if (s->stage == MP_TRANSFER) {
+				CHECK(s->bytes == 32768 && s->copied >= at && s->copied <= s->bytes);
+				at = s->copied;
+			}
 		}
-		CHECK(mp_accept(&host) && !mp_accept(&host));
-		expect(&guest, MP_TAKE);
-		CHECK(!strcmp(guest.title, titles[reverse]));
-		CHECK(guest.bytes == host.bytes && !mp_command(&guest, root, &run));
-		if (cancel == TAKE) {
-			stop(&host);
-			expect(&guest, MP_ERROR);
-			stop(&guest);
-			return;
-		}
-		CHECK(mp_accept(&guest) && !mp_accept(&guest));
+		CHECK(s->copied == (pick == SAME ? 0 : 32768u) && s->copied == s->bytes);
+		CHECK(!strcmp(s->other, k ? HOST : GUEST) && !s->version && !*s->code);
 	}
-	if (!strcmp(tag, "NDS")) {
-		expect(&guest, MP_LOBBY);
-		expect(&host, MP_LOBBY);
-		CHECK(!mp_command(&guest, root, &run));
-		CHECK(mp_countdown(&guest, 40, true, true) && guest.stage == MP_START);
-		CHECK(!mp_accept(&guest));
-		struct pollfd p = { host.fd, POLLIN, 0 };
-		CHECK(poll(&p, 1, 5000) == 1);
-		mp_poll(&host);
-		CHECK(host.skip && mp_countdown(&host, 40, true, false));
-	}
-	expect(&guest, MP_READY);
-	expect(&host, MP_READY);
-	CHECK(!strcmp(guest.title, titles[reverse]));
+	CHECK(!strcmp(guest.title, titles[reverse]) && guest.profile == mp_system(tag));
 	CHECK(strcmp(guest.dir, host.dir));
 	launch(&host, i, reverse ? 2 : 1);
 	launch(&guest, i, reverse ? 2 : 1);
@@ -255,54 +249,163 @@ static void session(unsigned i, enum pick pick, enum abort_at cancel)
 	fixture(second, pick == SAME ? 1 : 2, false);
 }
 
-/* Exercise the same socket/pipe boundaries as the actual launcher.
- * Both room numbers are hints. Neither replaces channel verification. */
-static void room_session(bool nearby)
+/* The launcher's own list. The program takes no path with a link in it, and a
+ * computer's /tmp can be one. */
+static char listed[PATH_MAX];
+static bool list(void *ctx, int fd)
 {
-	mp_route route = { .nearby = nearby, .label = "Room label", .relay = nearby ? NULL : getenv("ZN_TEST_RELAY") };
+	char rows[PATH_MAX + 256];
+	CHECK(realpath(second, listed));
+	const int n = snprintf(rows, sizeof rows, "%s\t%s/none\n%s\t%s\n", (const char *)ctx, root, (const char *)ctx, listed);
+	return write(fd, rows, (size_t)n) == n;
+}
+
+static void up_to(mp_session *s, mp_stage target)
+{
+	while (s->stage != target) {
+		expect_line(s);
+		CHECK(s->stage != MP_ERROR);
+	}
+}
+
+/* Two linked Game Boys: whose game the guest goes on with (one of its own, the
+ * same one as the host's, a copy of it), and no cable before both are up. Its
+ * end of it is the session's: over with it for both. */
+static void linked(unsigned i, int whose, bool direct)
+{
+	const char *tag = systems[i].tag;
+	mp_route here = hosts, there = joins;
+	char word[8], found[256];
+	mp_launch run;
+
+	fixture(second, whose == MP_OWN ? 2 : 1, true);
+	choose_port();
+	here.direct = direct;
+	here.label = "First choice";
+	there.label = whose == MP_OWN ? "My own" : NULL;
+	CHECK(mp_begin_indexed(&host, root, true, tag, first, LOOP, NULL, NULL, NULL, &here));
+	CHECK(mp_begin_indexed(&guest, root, false, whose == MP_OWN ? tag : NULL, whose == MP_OWN ? second : NULL, LOOP, LOOP,
+	                       whose == MP_COPY ? NULL : list, (void *)tag, &there));
+	CHECK(!mp_up(&host) && !mp_up(&guest));
+	up_to(&host, MP_READY);
+	up_to(&guest, MP_READY);
+	CHECK(host.own == MP_OWN && guest.own == (whose > 0 ? 2 : whose) && !strcmp(guest.title, "First choice"));
+	CHECK(mp_found(&guest, found, sizeof found) == (whose > 0) && !mp_found(&host, found, sizeof found));
+	CHECK(whose <= 0 || !strcmp(found, listed));
+	CHECK(!mp_found(&guest, found, 4));
+	CHECK(host.bytes == (whose == MP_COPY ? 32768u : 0) && host.copied == host.bytes && guest.copied == host.bytes);
+	CHECK(!mp_command(&host, root, &run) && mp_command(&guest, root, &run) == (whose == MP_COPY));
+	if (whose == MP_COPY) {
+		CHECK(!*run.socket && !strcmp(run.core, core));
+		fixture(run.game, 1, false);
+	}
+	CHECK(mp_up(&host) && !mp_up(&host));
+	struct pollfd quiet = { host.fd, POLLIN, 0 };
+	CHECK(!poll(&quiet, 1, 100) && host.link < 0);
+	CHECK(mp_up(&guest));
+	up_to(&host, MP_CABLED);
+	up_to(&guest, MP_CABLED);
+	CHECK(host.link >= 0 && guest.link >= 0);
+	CHECK(write(host.link, "\1\x81", 2) == 2 && recv(guest.link, word, sizeof word, 0) == 2 && !memcmp(word, "\1\x81", 2));
+	CHECK(write(guest.link, "\2\x80", 2) == 2 && recv(host.link, word, sizeof word, 0) == 2 && !memcmp(word, "\2\x80", 2));
+	CHECK(!mp_command(&guest, root, &run) && !mp_command(&host, root, &run));
+	/* The game's copy, as Diatom has it */
+	const int game = dup(guest.link);
+	stop(&guest);
+	CHECK(guest.link < 0 && !recv(game, word, sizeof word, 0));
+	close(game);
+	expect(&host, MP_ERROR);
+	CHECK(host.link >= 0 && !recv(host.link, word, sizeof word, 0));
+	stop(&host);
+	fixture(first, 1, false);
+	fixture(second, whose == MP_OWN ? 2 : 1, false);
+}
+
+/* What the program says out of turn, or of somebody who is not there, is the
+ * end and no launch. */
+static void wrong_words(void)
+{
+	static const struct { bool host; const char *says; } bad[] = {
+		{ true, "READY NES\n" }, { true, "COPY 9\n" }, { true, "PAIR 12345678\n" }, { true, "SEND 9\n" }, { true, "LOBBY NES\n" },
+		{ true, "PEER a\t\t\nREADY SFC\n" }, { true, "PEER a\t\t\nPEER b\t\t\n" }, { true, "PEER \t\t\n" }, { true, "PEER a\t\n" },
+		{ true, "PEER a\t\t\nCOPY 9\nREADY NES\n" }, { true, "PEER a\t\t\nCOPY 9\nCOPIED 10\n" }, { true, "PEER a\t\t\nCOPY 0\n" },
+		{ true, "PEER a\t\t\nCOPY 9\nCOPIED x\n" }, { true, "PEER a\t\t\nCOPIED 1\n" }, { true, "PEER a\t\t\nLOBBY NES\n" },
+		{ false, "PEER a\t\tgame\n" }, { false, "PEER a\tPSP\tgame\n" }, { false, "PEER a\tNES\t\n" },
+		{ false, "PEER a\tNES\tgame\nOWN 0\n" }, { false, "PEER a\tGB\tgame\nOWN x\n" }, { false, "PEER a\tGB\tgame\nOWN 1\nOWN 2\n" },
+		{ false, "PEER a\tGB\tgame\nOWN 0\nREADY GB\nLINKED\n" }, { true, "PEER a\t\t\nREADY NES\nLINKED\n" },
+		{ false, "PEER a\tNES\tgame\nREADY SFC\n" }, { false, "FOUND 001 NES\ta\n" }, { false, "VERSION 2\n" },
+	};
+	for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+		int pair[2];
+		CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
+		mp_session s = { .host = bad[i].host, .fd = pair[0], .profile = mp_system("NES") };
+		CHECK(write(pair[1], bad[i].says, strlen(bad[i].says)) == (ssize_t)strlen(bad[i].says));
+		mp_poll(&s);
+		if (s.stage != MP_ERROR) fprintf(stderr, "launcher: taken: %s", bad[i].says);
+		CHECK(s.stage == MP_ERROR);
+		close(pair[1]);
+		mp_end(&s);
+	}
+	/* Another version near, until the right one is in */
+	int pair[2];
+	CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
+	mp_session s = { .host = true, .fd = pair[0], .profile = mp_system("NES") };
+	CHECK(write(pair[1], "WAIT\nVERSION 1\n", 15) == 15);
+	mp_poll(&s);
+	CHECK(s.version && s.stage == MP_WAIT);
+	CHECK(write(pair[1], "PEER a\t\t\n", 9) == 9);
+	mp_poll(&s);
+	CHECK(!s.version && s.stage == MP_CHECK && !strcmp(s.other, "a"));
+	CHECK(write(pair[1], "ERROR version\n", 14) == 14);
+	mp_poll(&s);
+	CHECK(s.stage == MP_ERROR && s.error == MP_VERSION);
+	close(pair[1]);
+	mp_end(&s);
+}
+
+/* A guest that is there first waits for its host, and one with no address to
+ * go to is no session. */
+static void guest_first(void)
+{
+	static const mp_route named = { .label = "Room label", .name = HOST };
+	choose_port();
+	CHECK(!mp_begin_indexed(&guest, root, false, "NES", first, LOOP, NULL, NULL, NULL, &joins) && guest.stage == MP_ERROR);
+	CHECK(mp_begin_indexed(&guest, root, false, "NES", first, LOOP, LOOP, NULL, NULL, &joins));
+	/* It has said that it waits, and it asks twice more while nobody is there */
+	while (guest.stage == MP_WAIT && poll(&(struct pollfd){ guest.fd, POLLIN, 0 }, 1, 1500)) mp_poll(&guest);
+	CHECK(guest.stage == MP_WAIT && !*guest.other && !*guest.title && !mp_accept(&guest));
+	CHECK(mp_begin_indexed(&host, root, true, "NES", first, LOOP, NULL, NULL, NULL, &named));
+	expect(&host, MP_READY);
+	expect(&guest, MP_READY);
+	CHECK(!strcmp(host.other, GUEST) && !strcmp(guest.other, HOST) && !strcmp(guest.title, "Room label"));
+	launch(&host, 0, 1);
+	launch(&guest, 0, 1);
+	stop(&guest);
+	stop(&host);
+}
+
+/* Through a relay, which others run, the two codes are compared. */
+static void relayed(void)
+{
+	mp_route route = { .label = "Room label", .name = HOST, .relay = getenv("ZN_TEST_RELAY") };
 	char code[9] = {0};
-	CHECK(nearby || route.relay);
+	CHECK(route.relay);
 	choose_port();
 	CHECK(mp_begin_indexed(&host, root, true, "NES", first, LOOP, NULL, NULL, NULL, &route));
-	for (int i = 0; !host.code[0] && i < 4; i++) {
-		struct pollfd p = { host.fd, POLLIN, 0 };
-		CHECK(poll(&p, 1, 5000) == 1);
-		mp_poll(&host);
-		CHECK(host.stage == MP_WAIT);
-	}
-	CHECK(!mp_accept(&host) && strlen(host.code) == (nearby ? 4u : 9u));
-	if (!nearby) {
-		memcpy(code, host.code, 4);
-		memcpy(code + 4, host.code + 5, 4);
-		route.invite = code;
-	}
+	while (!host.code[0]) expect_line(&host);
+	CHECK(host.stage == MP_WAIT && !mp_accept(&host) && strlen(host.code) == 9);
+	memcpy(code, host.code, 4);
+	memcpy(code + 4, host.code + 5, 4);
+	route.invite = code;
+	route.name = GUEST;
 	CHECK(mp_begin_indexed(&guest, root, false, "NES", first, LOOP, NULL, NULL, NULL, &route));
-	if (nearby) {
-		expect(&guest, MP_ROOMS);
-		CHECK(guest.count == 1 && guest.rooms[0].profile == mp_system("NES"));
-		CHECK(!strcmp(host.code, guest.rooms[0].number) && !mp_accept(&guest));
-		CHECK(!strcmp(guest.rooms[0].title, "Room label") && !guest.title[0]);
-		mp_launch unpaired;
-		CHECK(!mp_command(&guest, root, &unpaired) && !mp_command(&host, root, &unpaired));
-		uint8_t first_id = guest.rooms[0].id;
-		stop(&host);
-		expect(&guest, MP_WAIT);
-		CHECK(!guest.count && !mp_pick(&guest));
-		CHECK(mp_begin_indexed(&host, root, true, "NES", first, LOOP, NULL, NULL, NULL, &route));
-		expect(&guest, MP_ROOMS);
-		CHECK(guest.count == 1 && guest.rooms[0].id != first_id);
-		CHECK(!strcmp(guest.rooms[0].title, "Room label") && !guest.title[0]);
-		guest.selected = 1;
-		CHECK(!mp_pick(&guest));
-		guest.selected = 0;
-		CHECK(mp_pick(&guest) && !mp_pick(&guest));
-	}
 	expect(&host, MP_PAIR);
 	expect(&guest, MP_PAIR);
 	CHECK(!strcmp(host.code, guest.code));
 	CHECK(mp_accept(&host) && mp_accept(&guest));
 	expect(&host, MP_READY);
 	expect(&guest, MP_READY);
+	CHECK(!strcmp(host.other, GUEST) && !strcmp(guest.other, HOST) && !strcmp(guest.title, "Room label"));
 	launch(&host, 0, 1);
 	launch(&guest, 0, 1);
 	stop(&guest);
@@ -553,6 +656,7 @@ int main(int argc, char **argv)
 	phone_lobby();
 	session_id();
 	secure_code();
+	wrong_words();
 	snprintf(cores, sizeof cores, "%s/cores", root);
 	snprintf(helper, sizeof helper, "%s/zypernet", root);
 	CHECK(!mkdir(cores, 0700) && !symlink(self, helper));
@@ -564,19 +668,24 @@ int main(int argc, char **argv)
 		snprintf(core, sizeof core, "%s/%s_libretro.so", cores, systems[i].core);
 		snprintf(first, sizeof first, "%s/%s.%s", root, titles[0], systems[i].ext);
 		snprintf(second, sizeof second, "%s/%s.%s", root, titles[1],
-		         !strcmp(systems[i].tag, "GB") ? "sfc" : systems[i].ext);
+		         !strcmp(systems[i].tag, "GBA") ? "sfc" : systems[i].ext);
 		fixture(core, 3, true);
 		fixture(first, 1, true);
-		if (!strcmp(systems[i].tag, "GB")) {
+		if (mp_system(systems[i].tag)->cable) {
+			for (int whose = MP_COPY; whose <= MP_OWN + 1; whose++) linked(i, whose, whose == MP_OWN);
+			CHECK(!unlink(first) && !unlink(second) && !unlink(core));
+			continue;
+		}
+		if (!strcmp(systems[i].tag, "GBA")) {
 			session(i, WRONG_SYSTEM, PLAY);
 			CHECK(!unlink(second));
-			snprintf(second, sizeof second, "%s/%s.gb", root, titles[1]);
+			snprintf(second, sizeof second, "%s/%s.gba", root, titles[1]);
 		}
 		session(i, SAME, PLAY);
 		session(i, DIFFERENT, PLAY);
 		session(i, MISSING, PLAY);
-		if (!i) { room_session(true); room_session(false); }
-		if (!i) for (int step = DISCOVERY; step <= TAKE; step++) session(i, DIFFERENT, (enum abort_at)step);
+		if (!i) { guest_first(); relayed(); }
+		if (!i) for (int step = DISCOVERY; step <= JOINED; step++) session(i, DIFFERENT, (enum abort_at)step);
 		CHECK(!unlink(first) && !unlink(second) && !unlink(core));
 	}
 	puts("zypernet launcher: ok");

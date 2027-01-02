@@ -13,7 +13,6 @@
 
 #include "menu.h"
 #include "library.h"
-#include "zypernet/launcher/link.h"
 #include "zypernet/launcher/seats.h"
 #include "rahash.h"
 
@@ -270,11 +269,6 @@ typedef enum {
 	 * display has a table: its value the look, and A opens MENU >
 	 * Display's own page over the paused game (1.1.0) */
 	GM_SCREEN_COLORS,
-	/* Link Cable (src/zypernet/launcher/link.h, DESIGN.md 11.72), a Game Boy or Game Boy
-	 * Color game's on Gambatte, on the Game tab after Multiplayer's place:
-	 * Off, Waiting, Linked or Lost, and A opens its page; quiet, Needs
-	 * Wi-Fi, with no adapter in */
-	GM_LINK,
 	/* Share Screen (src/screenshare.h), the Display tab's last row: MENU >
 	 * Connections' own, so a share can start in the middle of a game. Its
 	 * value the state (Off, On, 2 watching), and A opens its screen; quiet,
@@ -297,10 +291,6 @@ typedef enum { GM_NET_NONE, GM_NET_OFF, GM_NET_DOWN } gm_app_net;
  * the name of Multiplayer's own row for it, or a browser's state (`st`).
  * Off for nobody, a start that failed too. */
 const char *gm_multiplayer_value(zn_seat c, zn_browser_state st);
-
-/* The Link Cable row's value for its state (src/zypernet/launcher/link.h): Waiting while this
- * handheld hosts, Linked, Lost after the other one went; Off otherwise */
-const char *gm_link_value(link_state st);
 
 /* The layouts Diatom's SETSCREENS takes, in the Screens row's order, and how
  * the row says them. */
@@ -396,12 +386,6 @@ typedef struct {
 	/* A match: the same tabs and rows, the ones gm_row_rests names quiet */
 	gm_match    match;
 	bool        own_saves;  /* ...played with the player's own in-game saves, not with temporary ones */
-	/* The Link Cable is offered on this game's core (link_offered), its
-	 * row's value (gm_link_value), and whether it is quiet: no Wi-Fi
-	 * adapter in, the value then Needs Wi-Fi */
-	bool        link;
-	const char *link_value;
-	bool        link_quiet;
 	/* Share Screen's row: its value, NULL for no row (an image without its
 	 * sender), and quiet on no network */
 	const char *screenshare;

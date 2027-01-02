@@ -17,6 +17,7 @@
 #include "gridcovers.h"
 #include "lstick.h"
 #include "link_screen.h"
+#include "linked_screen.h"
 
 #include "album_read.h"
 #include "albummend.h"
@@ -2027,7 +2028,7 @@ static void launch_on_run(app *a, bool *clean_stop)
 	char set[LIB_PATH * 2];
 	int  console = 0;
 	bool first_play = false;
-	bool resident = false, want_menu, link_open = false;
+	bool resident = false, want_menu, link_open = false, linked = false;
 	/* The game ended before its first frame, not by the player's hand: Diatom
 	 * refused it or died with it before RUNNING, and so did a new one. Then,
 	 * with picks of the player's for its core, the shelf asks once whether to
@@ -2218,6 +2219,8 @@ static void launch_on_run(app *a, bool *clean_stop)
 	want_menu = a->resume_menu;
 	a->resume_menu = false;
 	link_open = link_page_next_take(romfile) && !want_menu && link_on_core(s->core);
+	/* ...and one that another handheld waits for, until the cable is in it */
+	linked = linked_starts(rom);
 	/* Its battery save's folder: its system's in Saves/ where it has one
 	 * there or Sync syncs saves (src/syncd.h), else Saves/ as always, which
 	 * an older Diatom keeps */
@@ -2522,7 +2525,7 @@ static void launch_on_run(app *a, bool *clean_stop)
 		 * was left on that did it. Not one that died on Vulkan, or with a
 		 * file that has been written again since. */
 		game_hand_over(a, o, s, romfile, sv_game(v, v->cursor), save, saves_dir, gba_use,
-		               want_menu || link_open, cheats_without,
+		               want_menu || link_open || linked, cheats_without,
 		               g_ctl_fresh || (tries && died && !vk_died && files != FILES_REPAIRED), NULL);
 		if (plat_resident_send(&(plat_game_run){
 		        .tag = s->tag, .core = core, .rom = rom,
@@ -2606,7 +2609,7 @@ static void launch_on_run(app *a, bool *clean_stop)
 			 * with the game: with RUN's paused=1 it is their end, and the
 			 * game's first frame on the panel is the one it is paused at,
 			 * in the display mode and the border sent above. */
-			if (want_menu || link_open) plat_resident_line("PAUSE");
+			if (want_menu || link_open || linked) plat_resident_line("PAUSE");
 			g_menu_unasked = want_menu;
 			/* "2 cheats on" over the first frames, so none is forgotten */
 			if (!want_menu) cheats_game_started();
@@ -2650,9 +2653,10 @@ static void launch_on_run(app *a, bool *clean_stop)
 					else if (!strcmp(why, "lid")) game_lid(a);
 					/* The other linked handheld's menu: this game is
 					 * held until it goes on (DESIGN.md 11.72) */
-					else if (!strcmp(why, "link")) game_link_held(a);
+					else if (!strcmp(why, "link")) linked_on() ? linked_held(a) : game_link_held(a);
 					/* ...and its game gone: held, and asked what next */
-					else if (!strcmp(why, "linklost")) game_link_lost(a);
+					else if (!strcmp(why, "linklost")) linked_on() ? linked_lost(a) : game_link_lost(a);
+					else if (linked_starts(rom)) linked_open(a);
 					else if (link_open) game_link_open(a);
 					else game_menu(a);
 					link_open = false;
@@ -2710,6 +2714,7 @@ static void launch_on_run(app *a, bool *clean_stop)
 			/* And the Link Cable: bye to the other handheld, and this
 			 * one's Wi-Fi back as it was */
 			link_game_end(a);
+			linked_end(a);
 
 			/* The Auto card's picture, written ONLY here - at the same moment
 			 * Diatom wrote the state it belongs to, so the two cannot drift.

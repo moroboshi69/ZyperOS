@@ -3,6 +3,7 @@
 #include "codepage.h"
 #include "design.h"
 #include "ds/layout.h"
+#include "ds/mark.h"
 #include "ds/panel.h"
 #include "ds/sysart.h"
 #include "home.h"
@@ -30,9 +31,9 @@ static float cursor(unsigned now)
 	return t >= 1 ? (float)focus.sel : focus.from + (focus.sel - focus.from) * ds_out(t);
 }
 
-static void title_line(SDL_Renderer *r, const char *s, int x, int y, int w, bool active, unsigned since, SDL_Color ink)
+static void title_line(SDL_Renderer *r, int face, const char *s, int x, int y, int w, bool active, unsigned since, SDL_Color ink)
 {
-	TTF_Font *f = ui_font(UI_F_MENU);
+	TTF_Font *f = ui_font(face);
 	char buf[512];
 	if (active && ui_text_width(f, s) > w) {
 		ui_text_marquee(r, f, s, x, ui_cap_y(f, y), w, since, ink);
@@ -42,43 +43,71 @@ static void title_line(SDL_Renderer *r, const char *s, int x, int y, int w, bool
 	}
 }
 
-/* Two rows per host in the snapshot: title and short room number, then
- * the trusted local system tag and name. The remote text selects no art. */
-static void rooms(SDL_Renderer *r, const ds_page_frame *f, const menu_row *rows, int n, int sel, unsigned now)
+/* The page's instruction and its supporting line, fitted with the same line
+ * breaker as File Transfer */
+typedef struct { char lines[2][3][LB_LINE]; int count[2], gap, height; } page_note;
+
+static page_note note_fit(const menu_row *note, int w)
+{
+	const char *text[] = { note->label, note->value };
+	page_note n = {0};
+	for (int i = 0; i < 2; i++)
+		if (text[i] && *text[i]) n.count[i] = ui_sentence_lines(ui_font(UI_F_META), text[i], w, 3, n.lines[i]);
+	n.gap = n.count[0] && n.count[1] ? DS_GRID : 0;
+	n.height = (n.count[0] + n.count[1]) * DS_LINE_META + n.gap;
+	return n;
+}
+
+static void note_draw(SDL_Renderer *r, const menu_row *note, page_note *n, int y)
+{
+	for (int i = 0; i < 2; i++) {
+		for (int j = 0; j < n->count[i]; j++, y += DS_LINE_META)
+			ui_text(r, ui_font(UI_F_META), n->lines[i][j], ZYPEROS_SCREEN_W / 2, ui_line_y(UI_F_META, y), 0,
+			        i ? UI_TEXT_DIM : UI_TEXT_SOFT);
+		if (n->count[i] > 1) ui_fit_drawn(i ? note->value : note->label);
+		if (!i) y += n->gap;
+	}
+}
+
+/* Two rows per host in the snapshot: its name, then the trusted local system
+ * tag and its game's title. The remote text selects no art. */
+static void rooms(SDL_Renderer *r, const ds_page_frame *f, const menu_row *rows, int n, int sel, const menu_row *note, unsigned now)
 {
 	const ds_theme *th = theme();
-	int h = ui_font_line(UI_F_MENU) + ui_font_line(UI_F_META) + 2 * DS_GRID;
-	int top = f->body_y, available = f->foot_y - HOT_FOOT - top;
+	page_note under = note_fit(note, f->body.w);
+	const int h = ui_font_line(UI_F_MENU) + ui_font_line(UI_F_META) + 2 * DS_GRID;
+	int top = f->body_y, end = f->foot_y - HOT_FOOT + DS_GRID - under.height, available = end - 2 * DS_GRID - top;
 	int gap = DS_LIST_ROW_GAP;
-	if (n < 1 || n > 4 || sel < 0 || sel >= n) return;
-	if (n * h + (n - 1) * gap > available) h = (available - (n - 1) * gap) / n;
-	int pitch = h + gap;
+	if (n < 1 || sel < 0 || sel >= n) return;
+	/* As many rows as fit, and the one under the cursor among them */
+	const int pitch = h + gap, fit = (available + gap) / pitch;
+	const int shown = n < fit ? n : fit, from = sel < shown ? 0 : sel - shown + 1;
 	if (sel != focus.sel) {
 		focus.from = focus.sel < 0 || focus.sel >= n ? (float)sel : cursor(now);
 		focus.sel = sel;
 		focus.at = now;
 	}
 	SDL_Rect row = { f->x0, top, f->body.w, h };
-	for (int i = 0; i < n; i++) {
+	for (int i = 0; i < shown; i++) {
 		row.y = top + pitch * i;
 		ui_round_rect(r, &row, DS_RADIUS_ROW, ui_col(th->raised, 255));
 	}
-	row.y = top + (int)(cursor(now) * pitch + 0.5f);
+	float at = cursor(now) - from;
+	if (at < 0 || at > shown - 1) at = at < 0 ? 0 : shown - 1;
+	row.y = top + (int)(at * pitch + 0.5f);
 	ui_round_rect(r, &row, DS_RADIUS_ROW, ui_col(th->accent, 255));
-	for (int i = 0; i < n; i++) {
-		const menu_row *game = rows + 2 * i, *system = game + 1;
-		const int cy = top + pitch * i + h / 2, inset = 3 * DS_GRID;
+	for (int i = from; i < from + shown; i++) {
+		const menu_row *host = rows + 2 * i, *game = host + 1;
+		const int cy = top + pitch * (i - from) + h / 2, inset = 3 * DS_GRID;
 		const int art = h - 2 * DS_GRID, x = row.x + inset + art + inset;
-		const int right = f->x1 - inset;
-		const int digits = ui_text_tabular_width(ui_font(UI_F_MENU), "8888");
-		const int width = right - digits - DS_SECTION - x;
+		const int width = f->x1 - inset - x;
 		const SDL_Color ink = i == sel ? ui_col(th->on_accent, 255) : UI_TEXT;
-		ds_sysart_draw(r, home_art_key(system->label), row.x + inset, cy, art, 255);
-		title_line(r, game->label, x, cy - DS_LINE_META / 2, width, i == sel, now - focus.at, ink);
-		ui_text(r, ui_font(UI_F_META), system->value, x, ui_cap_y(ui_font(UI_F_META), cy + DS_LINE_MENU / 2),
-		        -1, i == sel ? ink : UI_TEXT_DIM);
-		ui_text_tabular(r, ui_font(UI_F_MENU), game->value, right, ui_cap_y(ui_font(UI_F_MENU), cy), 1, ink);
+		ds_sysart_draw(r, home_art_key(game->label), row.x + inset, cy, art, 255);
+		title_line(r, UI_F_MENU, host->label, x, cy - DS_LINE_META / 2, width, false, 0, ink);
+		title_line(r, UI_F_META, game->value, x, cy + DS_LINE_MENU / 2 - DS_GRID / 2, width, i == sel, now - focus.at,
+		           i == sel ? ink : UI_TEXT_DIM);
 	}
+	note_draw(r, note, &under, end);
 }
 
 static void path_draw(SDL_Renderer *r, int x, int end, int cy, bool live, unsigned now)
@@ -123,7 +152,7 @@ static void game_line(SDL_Renderer *r, const ds_page_frame *f, const menu_row *g
 		tour_demo_ring(r, &ring, DS_RADIUS_ROW, 0.0f, 0.0f, line);
 	}
 	if (art) ds_sysart_draw(r, art, x, cy, 7 * DS_GRID, 255);
-	title_line(r, game->label, x + inset, cy, w - inset, true, now, UI_TEXT);
+	title_line(r, UI_F_MENU, game->label, x + inset, cy, w - inset, true, now, UI_TEXT);
 }
 
 static void digits(SDL_Renderer *r, const char *code, int cx, int y)
@@ -162,24 +191,6 @@ static void detail(SDL_Renderer *r, const ds_page_frame *f, const menu_row *rows
 	const int cx = ZYPEROS_SCREEN_W / 2, top = f->body_y;
 	const int end = guest_path(r, f, &rows[MP_GUEST], f->foot_y - HOT_FOOT);
 	const int mid = (top + end) / 2;
-	if (look & MP_PAGE_HOT) {
-		const int side = hotfit_tile(ZYPEROS_SCREEN_W, f->foot_y);
-		const int x = f->x0 + side + HOT_GAP;
-		codepage network = { .part = {
-			{ CODEPAGE_NAME, T(S_HOTPANEL_NETWORK), rows[MP_NET].label, NULL },
-			{ CODEPAGE_NAME, T(S_PANEL_PASSWORD), rows[MP_NET].value, NULL },
-		}, .n = 2 };
-		const int center = f->x0 + side / 2;
-		pair_art(r, art, center, top + 9 * DS_GRID, 19 * DS_GRID, look, now);
-		const int code_y = end - HOT_CELL_H - DS_GRID;
-		ui_text(r, ui_font(UI_F_META), T(S_MULTIPLAYER_INVITE), center,
-		        ui_line_y(UI_F_META, code_y - DS_LINE_META - DS_GRID), 0, UI_TEXT_DIM);
-		digits(r, code, center, code_y);
-		int height = 2 * (DS_LINE_META + DS_LINE_MENU) + DS_SECTION;
-		if (height > end - top) height = end - top;
-		codepage_column(r, &network, x, mid - height / 2, f->x1 - x, height, now);
-		return;
-	}
 	const bool number = code && *code, game = rows[MP_GAME].label && *rows[MP_GAME].label;
 	const bool guide = rows[MP_GUEST].label != NULL;
 	const int art_y = (number || game) ? top + (guide ? 8 : 11) * DS_GRID : mid - 6 * DS_GRID;
@@ -195,23 +206,16 @@ static void detail(SDL_Renderer *r, const ds_page_frame *f, const menu_row *rows
 	} else if (game) {
 		game_line(r, f, rows + MP_GAME, body + 5 * DS_GRID, now, look);
 		y = body + 10 * DS_GRID;
+		if (look & MP_PAGE_BAR) {
+			const int w = f->body.w - 2 * DS_SECTION;
+			y += DS_GRID;
+			ds_bar(r, f->x0 + DS_SECTION, y, w, (int)((long)w * (look >> MP_TIME_SHIFT) / MP_BAR_FULL), 255);
+			y += DS_BAR + DS_GRID;
+		}
 	} else y = body;
-	/* Keep the instruction and its supporting line under the illustration.
-	 * Fit long translations with the same line breaker as File Transfer. */
-	const char *note[] = { rows[MP_NOTE].label, rows[MP_NOTE].value };
-	char lines[2][3][LB_LINE];
-	int count[2] = {0};
-	for (int i = 0; i < 2; i++)
-		if (note[i] && *note[i]) count[i] = ui_balance_lines(ui_font(UI_F_META), note[i], f->body.w, 3, lines[i]);
-	int gap = count[0] && count[1] ? DS_GRID : 0;
-	int height = (count[0] + count[1]) * DS_LINE_META + gap;
-	y += (end - y - height) / 2;
-	for (int i = 0; i < 2; i++) {
-		for (int j = 0; j < count[i]; j++, y += DS_LINE_META)
-			ui_text(r, ui_font(UI_F_META), lines[i][j], cx, ui_line_y(UI_F_META, y), 0, i ? UI_TEXT_DIM : UI_TEXT_SOFT);
-		if (count[i] > 1) ui_fit_drawn(note[i]);
-		if (!i) y += gap;
-	}
+	/* Under the illustration */
+	page_note under = note_fit(&rows[MP_NOTE], f->body.w);
+	note_draw(r, &rows[MP_NOTE], &under, y + (end - y - under.height) / 2);
 }
 
 void multiplayer_panel(app *a, const char *heading, const menu_row *rows, int n, int sel, unsigned look, mm_pose pose)
@@ -221,13 +225,13 @@ void multiplayer_panel(app *a, const char *heading, const menu_row *rows, int n,
 	if (n < MP_FIRST) return;
 	bool posed = (pose.scale != 1.0f || pose.alpha != 1.0f) && panel_pass_begin(a);
 	/* Apply the same rule to the live rows and the closing snapshot.
-	 * Nearby rooms show their numbers even before one is selected. */
+	 * The list has the other handhelds' names. */
 	const char *code = rows[MP_ART].value;
-	if ((look & (MP_PAGE_PRIVATE | MP_PAGE_HOT | MP_PAGE_ROOMS)) || (code && *code)) private_mark();
+	if ((look & (MP_PAGE_PRIVATE | MP_PAGE_ROOMS)) || (code && *code)) private_mark();
 	codepage_state st = look & MP_PAGE_WARN ? CODEPAGE_WARN : look & MP_PAGE_WAIT ? CODEPAGE_WAITS :
 	                    look & MP_PAGE_LIVE ? CODEPAGE_HERE : CODEPAGE_STILL;
 	ds_page_frame f = codepage_page(a, heading, rows[MP_HEAD].label, st, now);
-	if (look & MP_PAGE_ROOMS) rooms(a->r, &f, rows + MP_FIRST, (n - MP_FIRST) / 2, sel, now);
+	if (look & MP_PAGE_ROOMS) rooms(a->r, &f, rows + MP_FIRST, (n - MP_FIRST) / 2, sel, &rows[MP_NOTE], now);
 	else detail(a->r, &f, rows, look, now);
 	ds_panel_legend(a->r, rows[MP_HEAD].value, f.x0, f.x1, f.foot_y);
 	if (posed) panel_pass_end(a, &screen, pose);

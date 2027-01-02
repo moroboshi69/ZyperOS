@@ -6,6 +6,7 @@
 #include "usbport.h"
 #include "aout_route.h"
 #include "card2_shelf.h"
+#include "ctl_channel.h"
 #include "devmode_screen.h"
 #include "ds/pixelmark.h"
 #include "keyhints.h"
@@ -13,6 +14,7 @@
 #include "game_menu.h"
 #include "mp4c.h"
 #include "multiplayer_flow.h"
+#include "linked_screen.h"
 #include "multiplayer_local.h"
 #include "panel.h"
 #include "platform.h"
@@ -91,7 +93,7 @@ static void backdrop(app *a, float k)
 
 static void over(app *a, SDL_Texture *bg, float k)
 {
-	if (bg || g_in_game_menu) paused_backdrop(a, bg, k);
+	if (bg || g_in_game_menu || g_ctl_game.paused) paused_backdrop(a, bg, k);
 	else backdrop(a, k);
 }
 
@@ -104,38 +106,49 @@ static void show(app *a)
 
 /* The two handhelds in the system's pixel art carry the role, and the
  * cable's data direction never changes who controls player one. */
-static void choices(app *a, SDL_Texture *bg, bool connection, bool host, bool phone, int sel, float k)
+static int ways(bool phone)
+{
+	return phone ? 3 : 2 + MP_INTERNET_ROOM;
+}
+
+/* `line`: what a match does to the games that are there. The press that
+ * follows a connection is the host's last one. */
+static void choices(app *a, SDL_Texture *bg, bool connection, bool host, bool phone, const char *line, int sel, float k)
 {
 	static const int roles[] = { DS_PIXELMARK_SEND, DS_PIXELMARK_RECEIVE };
-	menu_row rows[6];
+	enum { WAYS_MAX = 3, NOTES_MAX = 3 };   /* `line`, the way's own and the keys */
+	menu_row rows[WAYS_MAX + NOTES_MAX];
 	over(a, bg, k);
 	if (connection) {
 		const int marks[] = { QUICKART_MARK + quickart_at("wifi-3"), QUICKART_MARK + quickart_at("cable"),
-		                      QUICKART_MARK + quickart_at(host ? "hotspot" : "globe"), QUICKART_MARK + quickart_at("globe") };
-		int count = host && !phone ? 4 : 3;
-		rows[0] = (menu_row){ T(phone ? S_MENU_WIFI : S_MULTIPLAYER_NEARBY), T(phone ? S_MULTIPLAYER_TRUSTED : host ? S_MULTIPLAYER_VISIBLE : S_MULTIPLAYER_NETWORK), true };
-		rows[1] = (menu_row){ T(S_QUICKRADIO_USB_CABLE), T(phone ? S_MULTIPLAYER_WEB_CABLE : S_MULTIPLAYER_CABLE), true };
-		if (host) rows[2] = (menu_row){ T(S_SYSMENU_HOTSPOT), T(S_SCREENSHARE_WAY_HOT), true };
-		if (!phone) rows[count - 1] = (menu_row){ T(S_MULTIPLAYER_INTERNET), T(S_MULTIPLAYER_PRIVATE), true };
+		                      QUICKART_MARK + quickart_at(phone ? "hotspot" : "globe") };
+		const int count = ways(phone);
+		int n = count;
+		rows[0] = (menu_row){ T(phone ? S_MENU_WIFI : S_MULTIPLAYER_WIRELESS), phone ? T(S_MULTIPLAYER_TRUSTED) : NULL, true };
+		rows[1] = (menu_row){ T(S_QUICKRADIO_USB_CABLE), phone ? T(S_MULTIPLAYER_WEB_CABLE) : NULL, true };
+		rows[2] = phone ? (menu_row){ T(S_SYSMENU_HOTSPOT), T(S_SCREENSHARE_WAY_HOT), true }
+		                : (menu_row){ T(S_MULTIPLAYER_INTERNET), T(S_MULTIPLAYER_PRIVATE), true };
 		const char *note = rows[sel].value;
 		for (int i = 0; i < count; i++) rows[i].value = NULL;
-		rows[count] = MENU_NOTE(note);
-		rows[count + 1] = MENU_NOTE(list_hints(T(S_KEYHINT_CLOSE)));
-		tiles_show(a, PANEL_LIST, T(phone ? S_MULTIPLAYER_PHONE : host ? S_LINK_HOST : S_LINK_JOIN), rows, count + 2, marks, count, sel);
+		if (line) rows[n++] = MENU_NOTE(line);
+		if (note || line) rows[n++] = MENU_NOTE(note ? note : "");
+		rows[n++] = MENU_NOTE(list_hints(T(S_KEYHINT_CLOSE)));
+		tiles_show(a, PANEL_LIST, T(phone ? S_MULTIPLAYER_PHONE : host ? S_LINK_HOST : S_LINK_JOIN), rows, n, marks, count, sel);
 	} else {
 		rows[0] = (menu_row){ T(S_LINK_HOST), NULL, true };
 		rows[1] = (menu_row){ T(S_LINK_JOIN), NULL, true };
 		rows[2] = MENU_NOTE(T(sel ? S_MULTIPLAYER_JOIN : S_MULTIPLAYER_HOST));
-		rows[3] = MENU_NOTE(T(S_MULTIPLAYER_GAMES));
+		rows[3] = MENU_NOTE(line ? line : T(S_MULTIPLAYER_GAMES));
 		rows[4] = MENU_NOTE(tiles_hints(T(S_KEYHINT_CLOSE_TILES)));
 		tiles_show(a, PANEL_TILES, T(S_MULTIPLAYER_ROW), rows, 5, roles, 2, sel);
 	}
 #ifdef ZYPEROS_DESK
 	desk_note_focus(T(S_MULTIPLAYER_ROW), sel, rows[sel].label);
+	desk_note_line(line);
 #endif
 }
 
-static int choose(app *a, SDL_Texture *bg, bool connection, bool host, bool phone, int sel, bool *power)
+static int choose(app *a, SDL_Texture *bg, bool connection, bool host, bool phone, const char *line, int sel, bool *power)
 {
 	int lv = panel_open(), result = -1;
 	bool shown = false;
@@ -147,7 +160,7 @@ static int choose(app *a, SDL_Texture *bg, bool connection, bool host, bool phon
 		const in_button down = connection ? IN_DOWN : IN_RIGHT;
 		int d = in_repeat_axis(&a->in, up, down);
 		if (d) {
-			int count = connection ? (host && !phone ? 4 : 3) : 2;
+			const int count = connection ? ways(phone) : 2;
 			int next = sel + d;
 			if (connection && a->in.pressed[d < 0 ? up : down]) next = (next + count) % count;
 			if (next < 0 || next >= count) next = sel;
@@ -161,7 +174,7 @@ static int choose(app *a, SDL_Texture *bg, bool connection, bool host, bool phon
 		}
 		if (!panel_frame(a, lv, &k)) continue;
 		tick_theme(a);
-		choices(a, bg, connection, host, phone, sel, k);
+		choices(a, bg, connection, host, phone, line, sel, k);
 		show(a);
 		shown = snap_shown() == lv;
 	}
@@ -173,12 +186,20 @@ static const char *failure(mp_error err)
 {
 	switch (err) {
 	case MP_INCOMPATIBLE: return T(S_MULTIPLAYER_CORE);
+	case MP_VERSION: return T(S_MULTIPLAYER_VERSION);
 	case MP_NETWORK: return T(S_MULTIPLAYER_FAILED);
+	case MP_NO_OWN: return T(S_MULTIPLAYER_NO_OWN);
 	case MP_CONTENT: return T(S_MULTIPLAYER_CONTENT);
 	case MP_DECLINED: return T(S_MULTIPLAYER_CLOSED);
 	default: return T(S_SYNC_START_FAILED);
 	}
 }
+
+/* The game that a match between two handhelds finds here. `over`: it runs,
+ * held under the page. `link`: two Game Boys can join with it, each with its
+ * own save, and `here` once it is on the core with the cable, where it goes on
+ * as it is. On another core it starts again from its save. */
+typedef struct { bool over, link, here; } mp_solo;
 
 /* How the page reaches the other device, beside the session itself. */
 typedef struct {
@@ -187,8 +208,14 @@ typedef struct {
 	bool network;      /* ...whose network the phone joins first */
 	bool cable, numeric;
 	bool playing;      /* the game already runs with this player in it */
-	const char *name;  /* the handheld's ready name on it, NULL for none */
+	mp_solo solo;      /* what a match does to the game that is here */
+	const char *name;  /* the handheld's ready name on it, NULL for none. To another handheld its own
+	                    * name, as that one's list has it */
 	const char *joins; /* the Wi-Fi network that comes back after the hotspot */
+	/* Two handhelds over Wi-Fi */
+	const zn_near *near;  /* a guest that has picked nobody yet: who it can join */
+	const char *picked, *kind;   /* the one it picked, and match_kind's words for it */
+	bool own;             /* the host's own network, for this match */
 } mp_way;
 
 /* The hotspot's network and its password, or a shot's */
@@ -261,52 +288,82 @@ static void phone_code(app *a, const mp_session *s, const mp_way *w)
 	codepage_show(a, &page);
 }
 
+/* What a match between two handhelds does to the games and the saves there
+ * are. `with`: the host's system, NULL while a guest knows none. */
+static const char *match_kind(const mp_solo *g, const mp_profile *with)
+{
+	if (with ? with->cable != NULL : g->link)
+		return T(!g->link ? S_MULTIPLAYER_OWN_COPY : g->here ? S_MULTIPLAYER_OWN_SAVES : S_MULTIPLAYER_OWN_AGAIN);
+	if (g->over) return T(with ? S_MULTIPLAYER_CLOSES : S_MULTIPLAYER_CLOSES_FIRST);
+	return T(with ? S_MULTIPLAYER_MATCH : S_MULTIPLAYER_EITHER);
+}
+
+/* The same once the two have met: of this session */
+static const char *session_kind(const mp_solo *g, const mp_session *s)
+{
+	if (!s->profile || !s->profile->cable) return match_kind(g, s->profile);
+	/* A guest that is still looking for the game among its own */
+	if (s->own == MP_COPY && s->stage == MP_CHECK) return NULL;
+	if (s->own == MP_COPY) return T(g->over ? S_MULTIPLAYER_CLOSES : S_MULTIPLAYER_MATCH);
+	return T(s->own == MP_OWN && g->link && !g->here ? S_MULTIPLAYER_OWN_AGAIN : S_MULTIPLAYER_OWN_SAVES);
+}
+
 static void status(app *a, SDL_Texture *bg, const mp_session *s, const mp_way *w, float k)
 {
 	const bool hot = w->hot, radio = by_radio(s);
-	menu_row rows[MP_FIRST + 8] = {0};
+	menu_row rows[MP_FIRST + 2 * ZN_NEAR_MAX] = {0};     /* two for each handheld of the list (multiplayer_panel.h) */
 	const char *heading = T(S_MULTIPLAYER_ROW), *sub = NULL, *one = NULL, *two = NULL;
 	const char *art = s->internet ? "globe" : "wifi-3";
 	const char *code = NULL, *game = NULL, *tag = s->profile ? s->profile->tag : NULL;
 	unsigned look = s->phone ? MP_PAGE_PHONE : 0;
 	key_hint keys[2];
-	char size[48], countdown[160], path[384], step[192], joins[160];
+	char size[48], all[48], countdown[160], path[384], step[192], joins[160], with[96];
 	int n = 0, used = MP_FIRST;
 
 	over(a, bg, k);
 	if (s->stage == MP_SCAN) { phone_code(a, s, w); return; }
 	/* Connections opens Join directly. Use the actual translated tab and
 	 * row names, including the physical MENU glyph on each handheld. */
-	if (s->stage == MP_WAIT && s->host && !s->phone && (!w->waits || !hot)) {
-		snprintf(path, sizeof path, "MENU > %s > %s", T(S_SYSMENU_TAB_CONNECTIONS), T(S_MULTIPLAYER_ROW));
-		const char *dest = T(s->internet ? S_MULTIPLAYER_INTERNET :
-		                     hot || s->nearby ? S_MULTIPLAYER_NEARBY : S_QUICKRADIO_USB_CABLE);
+	if (s->stage == MP_WAIT && s->host && !s->phone && (!w->waits || w->cable)) {
+		char menu[160];
+		snprintf(menu, sizeof menu, "MENU > %s > %s", T(S_SYSMENU_TAB_CONNECTIONS), T(S_MULTIPLAYER_ROW));
+		snprintf(path, sizeof path, T(S_MULTIPLAYER_OTHER), menu);
+		const char *dest = T(s->internet ? S_MULTIPLAYER_INTERNET : w->cable ? S_QUICKRADIO_USB_CABLE : S_MULTIPLAYER_WIRELESS);
 		snprintf(step, sizeof step, T(S_MULTIPLAYER_NEXT), dest);
 		rows[MP_GUEST] = (menu_row){ path, step, false };
 	}
-	if (w->waits && w->joins) {
+	const bool list = w->near && w->near->count && s->stage < MP_ERROR;
+	if (list) {
+		heading = T(S_MULTIPLAYER_WIRELESS);
+		sub = T(S_LINK_PICK);
+		one = match_kind(&w->solo, w->near->host[w->near->selected].profile);
+		look = MP_PAGE_ROOMS | MP_PAGE_WAIT;
+		for (unsigned i = 0; i < w->near->count && i < ZN_NEAR_MAX; i++) {
+			const zn_host *h = &w->near->host[i];
+			const int owner = sys_at_tag(a, h->profile->tag);
+			rows[used++] = (menu_row){ h->name, NULL, true };
+			/* It says its game once it is joined */
+			rows[used++] = (menu_row){ h->profile->tag, owner >= 0 ? a->sys.systems[owner].name : h->profile->tag, false };
+		}
+		keys[n++] = (key_hint){ "A", T(S_LINK_JOIN) };
+	} else if (w->picked && s->stage == MP_WAIT) {
+		snprintf(with, sizeof with, T(S_LINK_JOINING), w->picked);
+		sub = with;
+		look |= MP_PAGE_WAIT;
+		one = w->kind;
+	} else if (w->waits && w->own) {
+		sub = T(S_LINK_STARTING);
+		look |= MP_PAGE_WAIT;
+		game = w->name, tag = NULL;
+	} else if (w->waits && w->joins) {
 		snprintf(joins, sizeof joins, T(S_MULTIPLAYER_JOINING), w->joins);
 		sub = *w->joins ? joins : T(S_MULTIPLAYER_NETWORK);
 		look |= MP_PAGE_WAIT;
 	} else if (w->waits) {
 		sub = T(hot ? S_XFER_STARTING_HOTSPOT : s->phone ? S_MULTIPLAYER_WEB_CABLE : S_MULTIPLAYER_CABLE);
 		art = hot ? "hotspot" : "cable";
-		if (s->host && !s->phone && !hot) one = T(S_MULTIPLAYER_WAIT);
 		look |= MP_PAGE_WAIT;
 	} else switch (s->stage) {
-	case MP_ROOMS:
-		heading = T(S_MULTIPLAYER_NEARBY);
-		sub = T(S_MULTIPLAYER_PICK);
-		look = MP_PAGE_ROOMS | MP_PAGE_WAIT;
-		for (unsigned i = 0; i < s->count; i++) {
-			const mp_profile *p = s->rooms[i].profile;
-			int owner = sys_at_tag(a, p->tag);
-			const char *system = owner >= 0 ? a->sys.systems[owner].name : p->tag;
-			rows[used++] = (menu_row){ s->rooms[i].title, s->rooms[i].number, true };
-			rows[used++] = (menu_row){ p->tag, system, false };
-		}
-		keys[n++] = (key_hint){ "A", T(S_LINK_JOIN) };
-		break;
 	case MP_SCAN: break;
 	case MP_WAIT:
 		look |= MP_PAGE_WAIT;
@@ -314,24 +371,21 @@ static void status(app *a, SDL_Texture *bg, const mp_session *s, const mp_way *w
 			sub = T(S_SHARE_CHECKING);
 			game = s->title;
 			art = "chip";
-		} else if (s->host && *s->code) {
-			heading = T(s->internet ? S_MULTIPLAYER_INVITE : S_MULTIPLAYER_NEARBY);
-			sub = T(s->internet ? S_MULTIPLAYER_TELL : S_LINK_WAITING);
+		} else if (s->host && s->internet && *s->code) {
+			heading = T(S_MULTIPLAYER_INVITE);
+			sub = T(S_MULTIPLAYER_TELL);
 			code = s->code;
-			one = T(S_MULTIPLAYER_WAIT);
 			look |= MP_PAGE_PRIVATE;
-			if (hot) {
-				art = "hotspot";
-				look |= MP_PAGE_HOT;
-				sub = T(S_MULTIPLAYER_GUEST_WIFI);
-				one = NULL;
-				rows[MP_NET] = hot_network();
-			}
+		} else if (s->host) {
+			sub = T(S_MULTIPLAYER_WAITS);
+			game = w->name, tag = NULL;
+			if (w->cable) art = "cable";
 		} else {
-			sub = T(s->host ? S_LINK_WAITING : S_LINK_LOOKING);
-			if (!s->nearby && !s->internet) art = "cable";
-			one = T(s->host ? S_MULTIPLAYER_WAIT : S_MULTIPLAYER_JOIN_WAIT);
+			sub = T(S_MULTIPLAYER_LOOKING);
+			if (w->cable) art = "cable";
+			one = T(S_MULTIPLAYER_JOIN_WAIT);
 		}
+		if (s->version) two = T(S_MULTIPLAYER_VERSION);
 		break;
 	case MP_PAIR:
 		sub = T(S_MULTIPLAYER_PAIR);
@@ -343,20 +397,18 @@ static void status(app *a, SDL_Texture *bg, const mp_session *s, const mp_way *w
 		keys[n++] = (key_hint){ "A", T(S_SYNC_HINT_SAME) };
 		break;
 	case MP_SEND:
-	case MP_TAKE:
-		sub = T(s->stage == MP_SEND ? S_MULTIPLAYER_SEND : S_MULTIPLAYER_TAKE);
+		sub = T(S_MULTIPLAYER_SEND);
 		sys_menu_bytes(s->bytes, size, sizeof size);
 		game = s->title;
-		if (!s->host) tag = NULL; /* the guest may have selected another game */
 		art = "share-games";
 		look |= MP_PAGE_LIVE;
 		one = size;
-		two = T(s->phone ? S_MULTIPLAYER_WEB_COPY : S_MULTIPLAYER_TEMPORARY);
-		keys[n++] = (key_hint){ "A", T(s->stage == MP_SEND ? S_SHARE_SEND : S_SHARE_RECEIVE) };
+		two = T(S_MULTIPLAYER_WEB_COPY);
+		keys[n++] = (key_hint){ "A", T(S_SHARE_SEND) };
 		break;
 	case MP_LOBBY:
 	case MP_START:
-		sub = T(s->stage == MP_LOBBY ? S_MULTIPLAYER_LOBBY : S_SYNC_STARTING);
+		sub = T(s->stage == MP_LOBBY ? S_MULTIPLAYER_LOBBY : S_MULTIPLAYER_STARTING);
 		game = s->title;
 		art = radio || !(hot || w->cable) ? "wifi-3" : hot ? "hotspot" : "cable";
 		look |= MP_PAGE_LIVE;
@@ -374,13 +426,24 @@ static void status(app *a, SDL_Texture *bg, const mp_session *s, const mp_way *w
 	case MP_CHECK:
 	case MP_TRANSFER:
 	case MP_READY:
-		sub = T(s->stage == MP_CHECK ? S_SHARE_CHECKING : s->stage == MP_TRANSFER ? S_MULTIPLAYER_TRANSFER : S_SYNC_STARTING);
+	case MP_CABLED:
+		sub = T(s->stage == MP_CHECK ? S_SHARE_CHECKING : s->stage == MP_TRANSFER ? S_MULTIPLAYER_TRANSFER : S_MULTIPLAYER_STARTING);
+		if (!s->phone && s->stage == MP_CHECK && *s->other) {
+			snprintf(with, sizeof with, T(S_MULTIPLAYER_WITH), s->other);
+			sub = with;
+		}
 		look |= MP_PAGE_WAIT | MP_PAGE_LIVE;
-		art = s->stage == MP_READY ? (s->profile->transport == MP_RADIO ? "wifi-3" : "check") : "transfer";
+		art = s->stage >= MP_READY ? radio ? "wifi-3" : "check" : "transfer";
 		game = s->title;
-		if (!s->host && s->stage != MP_READY) tag = NULL;
-		if (s->phone && s->stage == MP_CHECK) one = T(S_MULTIPLAYER_TEMPORARY);
-		if (s->stage == MP_READY) one = T(s->profile->transport == MP_RADIO ? S_MULTIPLAYER_RADIO : S_MULTIPLAYER_TEMPORARY);
+		if (radio && s->stage == MP_READY) one = T(S_MULTIPLAYER_RADIO);
+		else one = s->phone ? T(S_MULTIPLAYER_TEMPORARY) : session_kind(&w->solo, s);
+		if (!s->phone && s->stage == MP_TRANSFER) {
+			sys_menu_bytes(s->copied, size, sizeof size);
+			sys_menu_bytes(s->bytes, all, sizeof all);
+			snprintf(with, sizeof with, T(S_SHARE_OF), size, all);
+			two = with;
+			look |= MP_PAGE_BAR | (unsigned)((uint64_t)MP_BAR_FULL * s->copied / s->bytes) << MP_TIME_SHIFT;
+		}
 		break;
 	case MP_IDLE:   /* nothing could start */
 	case MP_ERROR:
@@ -390,14 +453,15 @@ static void status(app *a, SDL_Texture *bg, const mp_session *s, const mp_way *w
 		one = T(S_MULTIPLAYER_TEMPORARY);
 		break;
 	}
-	keys[n++] = (key_hint){ "B", T(s->stage >= MP_ERROR || s->stage == MP_ROOMS ? S_KEYHINT_CLOSE : s->stage == MP_LOBBY && !w->playing ? S_PANEL_CANCEL : S_KEYHINT_STOP) };
+	keys[n++] = (key_hint){ "B", T(s->stage >= MP_ERROR ? S_KEYHINT_CLOSE : s->stage == MP_LOBBY && !w->playing ? S_PANEL_CANCEL : S_KEYHINT_STOP) };
 	rows[MP_HEAD] = (menu_row){ sub, keyhints_legend(keys, n), false };
 	rows[MP_GAME] = (menu_row){ game, tag, false };
 	rows[MP_NOTE] = (menu_row){ one, two, false };
 	rows[MP_ART] = (menu_row){ art, code, false };
-	panel_show(a, PANEL_MULTIPLAYER, heading, rows, used, s->selected, 0, look, NULL, false, 0, NULL);
+	panel_show(a, PANEL_MULTIPLAYER, heading, rows, used, list ? (int)w->near->selected : 0, 0, look, NULL, false, 0, NULL);
 #ifdef ZYPEROS_DESK
-	desk_note_focus(heading, s->stage == MP_ROOMS ? (int)s->selected : -1, sub);
+	desk_note_focus(heading, list ? (int)w->near->selected : -1, sub);
+	desk_note_line(one);
 #endif
 }
 
@@ -429,37 +493,58 @@ static bool library_index(void *ctx, int fd)
 	return fclose(out) == 0 && ok;
 }
 
-/* Only this object owns a live broker and its network. A solo game
- * stays paused through setup. Its clean STOP transfers play, never a
- * second connection, a second copy of the cartridge or a second prompt. */
-typedef struct {
-	mp_session session;
-	zn_path path;
-} mp_room;
-
-static void room_close(mp_room *room)
+/* Only one room owns a live broker and its network. A solo game stays paused
+ * through setup. Its clean STOP transfers play, never a second connection, a
+ * second copy of the cartridge or a second prompt. */
+void multiplayer_room_close(app *a, mp_room *room)
 {
 	mp_end(&room->session);
+	/* The saved networks back on the guest's Wi-Fi: programs to wait for */
+	if (room->path.way == ZN_WAY_OWN && !room->path.host) wait_panel(a, T(S_MULTIPLAYER_ROW), T(S_LINK_STOPPING));
 	zn_path_close(&room->path);
-	*room = (mp_room){0};
+	*room = MP_NO_ROOM;
+}
+
+/* A session as it is asked for: this handheld's game, none for a guest that
+ * brings no Game Boy's, and how the other one is reached */
+typedef struct {
+	bool host;
+	const char *tag, *rom;
+	const game_entry *game;    /* the host's, on the shelf */
+	mp_solo solo;
+	const mp_route *route;
+	const char *back;          /* the one that a guest joins by itself once it is there */
+} mp_plan;
+
+/* Nothing of this handheld's is held under the page, or all of it is over: the
+ * match, or for two Game Boys the player's own game. */
+static void room_start(app *a, mp_room *room, const game_entry *game, const char *rom)
+{
+	char found[LIB_PATH * 3];
+
+	if (!room->session.profile->cable || room->session.own == MP_COPY) multiplayer_wireless(a, room, game);
+	else if (room->session.own == MP_OWN) linked_start(a, room, rom);
+	else if (mp_found(&room->session, found, sizeof found)) linked_start(a, room, found);
+	else result_message(a, T(S_MULTIPLAYER_ROW), T(S_MULTIPLAYER_CONTENT));
 }
 
 static void fresh_draw(app *a, SDL_Texture *bg, bool restart, mp_action mode,
                        const char *title, const char *tag, float k);
 
-/* These are local capabilities. Room creation, device discovery and QR
- * invitations start only after the player chooses that connection. */
-static const char *link_error(int way, bool phone)
+/* Why this way cannot be taken, NULL when it can: a browser's (`phone`), or
+ * another handheld's. Nothing starts before the player has chosen it. */
+static const char *link_error(zn_way way, bool phone)
 {
 	char ip[16];
 	if (share_busy() || g_xs.on) return g_xs.on ? T(S_SHARE_BUSY_TRANSFER) : share_busy_text();
-	if (way == 1) {
+	if (way == ZN_WAY_CABLE) {
 		if (phone ? !shareusb_available() : !sharecable_port_can()) return T(S_MULTIPLAYER_NO_USB);
-	} else if (way == 2) {
+	} else if (way == ZN_WAY_HOTSPOT) {
 		if (link_holds_radio() || share_holds_radio() || screenshare_running() ||
 		    (sshlink_running() == SSHLINK_NET && sshlink_sessions() > 0)) return T(S_MULTIPLAYER_BUSY);
 		if (!hotspot_available()) return T(S_XFER_HOTSPOT_FAILED);
-	} else if (!webway_net_addr(ip, sizeof ip)) return T(S_MULTIPLAYER_NETWORK);
+	} else if (way == ZN_WAY_OWN) return zn_own_problem();
+	else if (!webway_net_addr(ip, sizeof ip)) return T(S_MULTIPLAYER_NETWORK);
 	return NULL;
 }
 
@@ -484,25 +569,63 @@ static void code_keys(app *a, const mp_session *s, mp_way *w, bool shown)
 	}
 }
 
-static bool session(app *a, const mp_under *under, mp_room *keep, bool host, const char *tag, const char *rom, const game_entry *game,
-                    const mp_route *route, bool *power)
+/* Two handhelds over Wireless, beside the session itself. The host makes a
+ * network of its own for the match, whatever Wi-Fi either of them is on, and
+ * the guest looks for such networks until it has picked one. */
+typedef struct {
+	bool on, looks;
+	char picked[24];
+	const char *kind;          /* match_kind's words for that one */
+	zn_near near;
+} wireless_way;
+
+static mp_session session_new(bool host, const mp_route *route)
 {
+	return (mp_session){ .host = host, .fd = -1, .phone = route->web != NULL, .internet = route->relay != NULL };
+}
+
+static bool host_own(zn_path *path, const char *tag)
+{
+	zn_own net;
+	return zn_own_name(mp_system(tag), link_self_name(), &net) && zn_path_own(path, &net, true, plat_now_ms());
+}
+
+/* The handheld under the cursor: its network is joined */
+static void guest_pick(wireless_way *air, zn_path *path, const mp_plan *plan)
+{
+	const zn_host h = air->near.host[air->near.selected];
+	zn_path_own(path, &h.own, false, plat_now_ms());    /* a failure is the page's to say */
+	air->looks = false;
+	air->kind = match_kind(&plan->solo, h.profile);
+	snprintf(air->picked, sizeof air->picked, "%s", h.name);
+}
+
+/* `keep`: the room goes there, at MP_READY with a game to end first and at
+ * MP_CABLED with the game that is here in it. Without it the match is over as
+ * this returns. */
+static bool session(app *a, const mp_under *under, mp_room *keep, const mp_plan *plan, bool *power)
+{
+	const mp_route *route = plan->route;
+	const bool host = plan->host;
+	const char *tag = plan->tag;
 	SDL_Texture *bg = under->bg;
-	mp_session s = { .host = host, .fd = -1, .phone = route->web != NULL,
-	                 .internet = route->relay != NULL, .nearby = route->nearby };
+	mp_session s = session_new(host, route);
 	const bool phone = s.phone;
-	zn_path path;
-	bool launched = false, started = false, shown = false;
+	zn_path path = { .way = ZN_WAY_NONE };
+	wireless_way air = { .on = route->way == ZN_WAY_OWN, .looks = route->way == ZN_WAY_OWN && !host };
+	bool launched = false, started = false, shown = false, listed = false;
+	const char *back = plan->back;
 	float k;
 	int lv = panel_open();
-	mp_consent consent = { .needed = keep != NULL };
+	mp_consent consent = { .needed = phone && keep != NULL };
 
 	mp_way w = { .hot = route->way == ZN_WAY_HOTSPOT, .cable = route->way == ZN_WAY_CABLE,
-	             .network = phone && route->way == ZN_WAY_HOTSPOT };
-	if (!zn_path_open(&path, route->way, !phone, plat_now_ms())) {
+	             .network = phone && route->way == ZN_WAY_HOTSPOT, .solo = plan->solo,
+	             .name = phone ? NULL : route->name };
+	if (!(air.looks || (air.on ? host_own(&path, tag) : zn_path_open(&path, route->way, !phone, plat_now_ms())))) {
 		zn_path_close(&path);
 		panel_close(a, lv, true);
-		connection_problem(a, under, T(w.hot ? S_XFER_HOTSPOT_FAILED : S_MULTIPLAYER_NO_USB));
+		connection_problem(a, under, T(w.hot ? S_XFER_HOTSPOT_FAILED : air.on ? S_MULTIPLAYER_NO_OWN : S_MULTIPLAYER_NO_USB));
 		return false;
 	}
 	zn_match_way(&path);
@@ -512,19 +635,26 @@ static bool session(app *a, const mp_under *under, mp_room *keep, bool host, con
 		if (!panel_frame(a, lv, &k)) continue;
 		tick_theme(a);          /* the way with it (zn_tick) */
 		mp_stage before = s.stage;
-		uint8_t cursor = s.count ? s.rooms[s.selected].id : 0;
+		const zn_host cursor = listed ? air.near.host[air.near.selected] : (zn_host){0};
+		if (air.looks) zn_path_look(&path, &air.near, plat_now_ms());
 		const zn_path_state way = path.state;
 		if (way == ZN_PATH_LOST) {
 			s.stage = MP_ERROR;
-			s.error = MP_NETWORK;
+			s.error = air.on && host && !started ? MP_NO_OWN : MP_NETWORK;
 		} else if (way == ZN_PATH_UP && !started) {
 			started = true;
-			if (mp_begin_indexed(&s, P_ROOT, host, tag, rom, path.self, path.other, library_index, a, route) && host) {
-				snprintf(s.title, sizeof s.title, "%s", game->title);
+			if (mp_begin_indexed(&s, P_ROOT, host, tag, plan->rom, path.self, path.other, library_index, a, route) && host) {
+				snprintf(s.title, sizeof s.title, "%s", route->label);
 				if (phone && route->way == ZN_WAY_NETWORK) mp_page_ask(s.dir);
 			}
 		}
 		mp_poll(&s);
+		for (unsigned i = 0; air.looks && back && i < air.near.count; i++)
+			if (air.near.host[i].profile->cable && !strcmp(air.near.host[i].name, back)) {
+				air.near.selected = i;
+				guest_pick(&air, &path, plan);
+				back = NULL;
+			}
 		if (s.stage > MP_SCAN) mp_page_end();
 		else if (mp_page_there()) s.there = true;
 		if (s.again[0]) {
@@ -533,10 +663,10 @@ static bool session(app *a, const mp_under *under, mp_room *keep, bool host, con
 		}
 		/* Only a live peer can reach this question. Keep processing link
 		 * loss and cancellation while the player reads it. Never apply
-		 * the same A press to the following Pair or Send prompt. */
-		if (mp_ask_restart(&consent, s.stage, phone, shown, a->in.pressed[IN_ACCEPT])) {
+		 * the same A press to the Send prompt that follows. */
+		if (mp_ask_restart(&consent, s.stage, shown, a->in.pressed[IN_ACCEPT])) {
 			if (!consent.needed) uisound_play(DS_SOUND_ACCEPT);
-			fresh_draw(a, bg, true, phone ? MP_WEB : MP_HANDHELDS, game->title, tag, k);
+			fresh_draw(a, bg, true, MP_WEB, route->label, tag, k);
 			show(a);
 			shown = consent.needed && snap_shown() == lv;
 			continue;
@@ -545,57 +675,77 @@ static bool session(app *a, const mp_under *under, mp_room *keep, bool host, con
 			w.name = zn_path_name(&path);
 			code_keys(a, &s, &w, shown && before == MP_SCAN);
 		}
-		if (before == MP_ROOMS && s.stage == MP_ROOMS) {
-			int step = in_repeat_axis(&a->in, IN_UP, IN_DOWN);
+		if (listed && air.near.count && s.stage < MP_ERROR) {
+			const int count = (int)air.near.count, sel = (int)air.near.selected;
+			const int step = in_repeat_axis(&a->in, IN_UP, IN_DOWN);
 			if (step) {
-				int next = (int)s.selected + step;
-				if (a->in.pressed[step < 0 ? IN_UP : IN_DOWN]) next = (next + (int)s.count) % (int)s.count;
-				else if (next < 0 || next >= (int)s.count) next = (int)s.selected;
-				step_sound(a, step < 0 ? IN_UP : IN_DOWN, s.selected, next);
-				s.selected = (unsigned)next;
-			} else if (shown && cursor == s.rooms[s.selected].id && a->in.pressed[IN_ACCEPT] && mp_pick(&s)) uisound_play(DS_SOUND_ACCEPT);
+				int next = sel + step;
+				if (a->in.pressed[step < 0 ? IN_UP : IN_DOWN]) next = (next + count) % count;
+				else if (next < 0 || next >= count) next = sel;
+				step_sound(a, step < 0 ? IN_UP : IN_DOWN, sel, next);
+				air.near.selected = (unsigned)next;
+			} else if (shown && a->in.pressed[IN_ACCEPT] && zn_near_same(&cursor, &air.near.host[sel])) {
+				guest_pick(&air, &path, plan);
+				uisound_play(DS_SOUND_ACCEPT);
+			}
 		}
 		/* Only a fresh press on a question the player saw can accept it.
 		 * Comparing codes never accepts the following game transfer. */
 		if (shown && before == s.stage && a->in.pressed[IN_ACCEPT] &&
-		    (s.stage == MP_PAIR || s.stage == MP_SEND || s.stage == MP_TAKE)) {
+		    (s.stage == MP_PAIR || s.stage == MP_SEND)) {
 			if (mp_accept(&s)) uisound_play(DS_SOUND_ACCEPT);
 		}
 		/* Input has already handled B, POWER and HOME. Start timing only
 		 * after the verified lobby, never on a transfer or pairing prompt. */
 		if (mp_countdown(&s, plat_now_ms(), shown && before == MP_LOBBY, a->in.pressed[IN_ACCEPT]))
 			uisound_play(DS_SOUND_ACCEPT);
-		w.waits = way == ZN_PATH_COMING;
-		w.joins = route->way == ZN_WAY_NETWORK ? zn_way_net() : NULL;
+		w.waits = path.state == ZN_PATH_COMING;
+		w.joins = !air.on && route->way == ZN_WAY_NETWORK ? zn_way_net() : NULL;
+		if (air.on) {
+			w.near = air.looks ? &air.near : NULL;
+			w.picked = *air.picked ? air.picked : NULL;
+			w.kind = air.kind;
+			w.own = path.way == ZN_WAY_OWN;
+		}
+		listed = air.looks && air.near.count;
 		status(a, bg, &s, &w, k);
 		show(a);
 		shown = snap_shown() == lv;
-		if (s.stage == MP_READY) {
+		if (s.stage == MP_READY || s.stage == MP_CABLED) {
 			/* Even a malformed broker sequence cannot stop a solo game
 			 * without explicit consent and a verified session. */
 			if (consent.needed) break;
-			mp_poll(&s);
-			if (s.stage != MP_READY) continue;
+			/* Two Game Boys, and the game under this page is one of
+			 * them: it goes on, with the cable */
+			if (keep && plan->solo.here && s.profile->cable && s.own == MP_OWN) {
+				if (!s.up) mp_up(&s);
+				if (s.stage != MP_CABLED) continue;
+			} else {
+				mp_poll(&s);
+				if (s.stage != MP_READY) continue;
+			}
 			launched = true;
-			/* The page stays as it is until the match's first frame
-			 * is over it. With a solo game there, the game stops under
-			 * it first (multiplayer_next). */
-			if (!keep) multiplayer_wireless(a, &s, &path, game);
 			break;
 		}
 	}
-	zn_match_way(NULL);
 	mp_page_end();
 	mp_room room = { .session = s, .path = path };
+	if (launched && !keep) {
+		/* The page stays as it is until the match's first frame is over
+		 * it. With a solo game there, the game stops under it first
+		 * (multiplayer_next). */
+		zn_match_way(&room.path);
+		room_start(a, &room, plan->game, plan->rom);
+	}
+	zn_match_way(NULL);
 	if (launched && keep) *keep = room;  /* move the open session across STOP */
-	else room_close(&room);
+	else multiplayer_room_close(a, &room);
 	panel_close(a, lv, !a->running || launched);
 	return launched;
 }
 
-/* The rows of the ways. The last one is the Internet Room's, whose way out is
- * the network that the handheld has joined. */
-static const zn_way WAYS[] = { ZN_WAY_NETWORK, ZN_WAY_CABLE, ZN_WAY_HOTSPOT, ZN_WAY_NETWORK };
+/* The rows of a browser's ways */
+static const zn_way WAYS[] = { ZN_WAY_NETWORK, ZN_WAY_CABLE, ZN_WAY_HOTSPOT };
 
 /* How the browser reaches this handheld, asked again until the way can be
  * taken: 0 Wi-Fi, 1 the cable, 2 the hotspot, -1 for back. It opens on the
@@ -604,8 +754,8 @@ static int browser_way(app *a, const mp_under *under, bool *power)
 {
 	static const int at[] = { [ZN_WAY_HOTSPOT] = 2, [ZN_WAY_CABLE] = 1, [ZN_WAY_NETWORK] = 0, [ZN_WAY_NONE] = 0 };
 	int way = at[zn_way_first()];
-	while ((way = choose(a, under->bg, true, true, true, way, power)) >= 0) {
-		const char *why = link_error(way, true);
+	while ((way = choose(a, under->bg, true, true, true, NULL, way, power)) >= 0) {
+		const char *why = link_error(WAYS[way], true);
 		/* Wi-Fi on its way back from the hotspot is waited for on the page */
 		if (!why || (way == 0 && zn_wifi_returns() && !share_busy() && !g_xs.on)) break;
 		connection_problem(a, under, why);
@@ -614,18 +764,34 @@ static int browser_way(app *a, const mp_under *under, bool *power)
 	return way;
 }
 
+static bool game_path(const system_cfg *s, const game_entry *g, char *out, size_t n)
+{
+	const int len = snprintf(out, n, "%s/%s/%s", game_roms_root(s, g), game_folder(s, g), g->file);
+	return len > 0 && (size_t)len < n;
+}
+
+/* Whether two Game Boys can join with this game, and whether it is on the core
+ * with the cable: the one that runs, or the one it would start on */
+static mp_solo solo_here(const system_cfg *sys, const game_entry *g, bool over)
+{
+	const mp_profile *p = g && mp_supported(sys->tag, g->file) ? mp_system(sys->tag) : NULL;
+	char own[CFG_STR];
+	const char *runs = over ? g_ctl_game.core : g && core_game_get(sys, g->file, own, sizeof own) ? own : sys ? sys->core : "";
+
+	return (mp_solo){ .over = over, .link = p && p->cable, .here = p && p->cable && !strcmp(runs, p->cable) };
+}
+
 static bool handhelds(app *a, const mp_under *under, mp_room *keep, const system_cfg *system, const game_entry *game, bool phone)
 {
+	/* Wireless, USB Cable, and the Internet Room over the joined network */
+	static const zn_way between[] = { ZN_WAY_OWN, ZN_WAY_CABLE, ZN_WAY_NETWORK };
 	SDL_Texture *bg = under->bg;
 	char rom[LIB_PATH * 3];
 	bool launched = false, power = false;
 	int role = game ? 0 : 1, way = 0;
 	const char *tag = game ? system->tag : NULL;
-	if (game) {
-		int n = snprintf(rom, sizeof rom, "%s/%s/%s", game_roms_root(system, game),
-		                 game_folder(system, game), game->file);
-		if (n < 1 || (size_t)n >= sizeof rom || !mp_supported(tag, game->file)) return false;
-	}
+	const mp_solo solo = solo_here(system, game, keep != NULL);
+	if (game && (!game_path(system, game, rom, sizeof rom) || !mp_supported(tag, game->file))) return false;
 	if (share_busy() || g_xs.on) {
 		connection_problem(a, under, g_xs.on ? T(S_SHARE_BUSY_TRANSFER) : share_busy_text());
 		return false;
@@ -634,7 +800,7 @@ static bool handhelds(app *a, const mp_under *under, mp_room *keep, const system
 	bool select_role = game && !phone;
 	while (a->running && !g_menu_closing && !want_quit) {
 		if (select_role) {
-			role = choose(a, bg, false, true, false, role, &power);
+			role = choose(a, bg, false, true, false, solo.link ? T(S_MULTIPLAYER_OWN_SAVES) : NULL, role, &power);
 			if (role < 0) break;
 		}
 		select_role = false;
@@ -643,14 +809,14 @@ static bool handhelds(app *a, const mp_under *under, mp_room *keep, const system
 			if (way < 0) break;
 			zn_way_keep(WAYS[way]);
 		} else {
-			int pick = choose(a, bg, true, !role, false, role && way == 2 ? 0 : role && way == 3 ? 2 : way, &power);
+			const int pick = choose(a, bg, true, !role, false, match_kind(&solo, role ? NULL : mp_system(tag)), way, &power);
 			if (pick < 0) {
 				if (!game || power) break;
 				select_role = true;
 				continue;
 			}
-			way = role && pick == 2 ? 3 : pick;
-			const char *reason = link_error(way, false);
+			way = pick;
+			const char *reason = link_error(between[way], false);
 			if (reason) {
 				connection_problem(a, under, reason);
 				if (plat_run_power_pressed()) break;
@@ -663,10 +829,12 @@ static bool handhelds(app *a, const mp_under *under, mp_room *keep, const system
 			continue;
 		}
 		char endpoint[22] = {0}, invite[9] = {0};
-		mp_route route = { .nearby = !phone && (way == 0 || way == 2),
-		                   .label = game ? game->title : NULL,
-		                   .web = phone ? P_WEB : NULL, .lang = lang_code(i18n_lang()), .way = WAYS[way] };
-		if (way == 3) {
+		/* A guest brings its own game to another Game Boy alone */
+		const bool brings = game && (!role || solo.link);
+		mp_route route = { .label = brings ? game->title : NULL, .name = link_self_name(), .direct = !role && way == 1 && !phone,
+		                   .web = phone ? P_WEB : NULL, .lang = lang_code(i18n_lang()),
+		                   .way = phone ? WAYS[way] : between[way] };
+		if (!phone && way == 2) {
 			/* No public service or automatic outgoing connections. A private
 			 * server may be preconfigured for the two test devices. */
 			const char *preset = getenv("ZYPERNET_RELAY");
@@ -682,7 +850,9 @@ static bool handhelds(app *a, const mp_under *under, mp_room *keep, const system
 				route.invite = invite;
 			}
 		}
-		launched = session(a, under, keep, !role, tag, game ? rom : NULL, game, &route, &power);
+		const mp_plan plan = { .host = !role, .tag = brings ? tag : NULL, .rom = brings ? rom : NULL,
+		                       .game = role ? NULL : game, .solo = solo, .route = &route };
+		launched = session(a, under, keep, &plan, &power);
 		wipe(invite, sizeof invite);
 		if (launched || power || keep) break;
 	}
@@ -693,6 +863,54 @@ static bool handhelds(app *a, const mp_under *under, mp_room *keep, const system
 		else power_off(a);
 	}
 	return launched;
+}
+
+cable_end multiplayer_cable(app *a, SDL_Texture *bg, mp_room *room)
+{
+	mp_session *s = &room->session;
+	const mp_way w = { .cable = room->path.way == ZN_WAY_CABLE };
+	const int lv = panel_open();
+	bool power = false;
+	float k;
+
+	flush_buttons(a);
+	mp_poll(s);
+	mp_up(s);
+	while (s->stage == MP_READY && input(a, &power, false)) {
+		mp_poll(s);
+		if (s->stage != MP_READY || !panel_frame(a, lv, &k)) continue;
+		tick_theme(a);
+		status(a, bg, s, &w, k);
+		show(a);
+	}
+	panel_close(a, lv, s->stage == MP_CABLED);
+	flush_buttons(a);
+	g_menu_closing = false;
+	if (power) plat_note_power_pressed();
+	return s->stage == MP_CABLED ? CABLE_HERE : s->stage == MP_READY ? CABLE_LEFT : CABLE_GONE;
+}
+
+bool multiplayer_again(app *a, SDL_Texture *bg, const mp_again *to, mp_room *room)
+{
+	const mp_under under = { .bg = bg };
+	const mp_route route = { .label = to->title, .name = link_self_name(), .lang = lang_code(i18n_lang()),
+	                         .way = to->cable ? ZN_WAY_CABLE : ZN_WAY_OWN, .direct = to->host && to->cable };
+	const mp_plan plan = { .host = to->host, .tag = to->tag, .rom = to->rom, .solo = { true, true, true },
+	                       .route = &route, .back = to->host ? NULL : to->other };
+	const char *reason = link_error(route.way, false);
+	bool power = false, there = false;
+
+	if (reason) connection_problem(a, &under, reason);
+	else there = session(a, &under, room, &plan, &power);
+	/* Another host was picked, and it plays something else */
+	if (there && room->session.stage != MP_CABLED) {
+		multiplayer_room_close(a, room);
+		there = false;
+	}
+	flush_buttons(a);
+	g_menu_closing = false;
+	if (power) plat_note_power_pressed();
+	return there;
 }
 
 /* A multiplayer action on an existing game cannot replace the core under
@@ -730,15 +948,14 @@ static bool pads_here(void)
 	return multiplayer_preview ? plat_profile()->usb_port.pads : plat_usb_pad() >= 0;
 }
 
-static int hub_rows(const char *tag, const char *core, bool session, bool link, mp_action out[HUB_ROWS])
+static int hub_rows(const char *tag, const char *core, bool session, mp_action out[HUB_ROWS])
 {
 	int n = 0;
 
 	if (session) out[n++] = MP_HANDHELDS;
 	if (session || zn_browser_offered(core, plat_guests() || multiplayer_preview)) out[n++] = MP_WEB;
 	if (session ? !wireless(tag) : zn_usb_offered(tag) && pads_here()) out[n++] = MP_PAD;
-	if (link) out[n++] = MP_LINK;
-	else if (zn_same_offered(tag)) out[n++] = MP_PASS;
+	if (zn_same_offered(tag)) out[n++] = MP_PASS;
 	return n;
 }
 
@@ -755,18 +972,19 @@ static mp_action playing_now(void)
 }
 
 static const char *const HUB_MARKS[] = {
-	[MP_HANDHELDS] = "two-handhelds", [MP_WEB] = "share-screen", [MP_PAD] = "pad", [MP_LINK] = "link", [MP_PASS] = "take-turns"
+	[MP_HANDHELDS] = "two-handhelds", [MP_WEB] = "share-screen", [MP_PAD] = "pad", [MP_PASS] = "take-turns"
 };
 
 static menu_row hub_row(mp_action action, const char *tag)
 {
 	const bool together = shared_console(tag);
+	const mp_profile *p = mp_system(tag);
+	const bool cable = p && p->cable;      /* each plays a game of their own: the console's own cable */
 
 	switch (action) {
-	case MP_HANDHELDS: return (menu_row){ T(S_MULTIPLAYER_TWO), T(together ? S_MULTIPLAYER_SAME : S_MULTIPLAYER_PAIRED), true };
+	case MP_HANDHELDS: return (menu_row){ T(S_MULTIPLAYER_TWO), T(together ? S_MULTIPLAYER_SAME : cable ? S_MULTIPLAYER_CABLE_GAME : S_MULTIPLAYER_PAIRED), true };
 	case MP_WEB:       return (menu_row){ T(S_MULTIPLAYER_PHONE), T(wireless(tag) ? S_MULTIPLAYER_REMOTE_DS : S_MULTIPLAYER_BROWSER), true };
 	case MP_PAD:       return (menu_row){ T(S_MULTIPLAYER_CONTROLLER), T(together ? S_MULTIPLAYER_USB_HOW : S_MULTIPLAYER_SPLIT), true };
-	case MP_LINK:      return (menu_row){ T(S_LINK_ROW), T(S_MULTIPLAYER_LINK_NOTE), true };
 	default:           return (menu_row){ T(S_MULTIPLAYER_TURNS), T(S_MULTIPLAYER_TURNS_HOW), true };
 	}
 }
@@ -907,7 +1125,7 @@ static const char *resources(const system_cfg *sys, mp_action action)
 	const mp_profile *p = mp_system(sys->tag);
 	bool radio = p && p->transport == MP_RADIO;
 	if (action == MP_PAD && plat_usb_pad() <= 0) return T(S_MULTIPLAYER_USB_NONE);
-	if (!p || !core_ready(sys, p->core) || !plat_resident_temporary() ||
+	if (!p || !core_ready(sys, action == MP_HANDHELDS ? zn_match_core(p) : p->core) || !plat_resident_temporary() ||
 	    ((action == MP_HANDHELDS || action == MP_WEB || radio) && !installed(P_ROOT, "zypernet", X_OK)) ||
 	    (radio ? !plat_resident_radio() : action == MP_HANDHELDS && !plat_resident_match()))
 		return T(S_MULTIPLAYER_UNAVAILABLE);
@@ -1087,11 +1305,11 @@ static bool browser_match(app *a, const mp_under *under, const system_cfg *sys, 
 }
 
 mp_action multiplayer_ingame(app *a, SDL_Texture *bg, const menu_style *style, void *ctx, const system_cfg *sys,
-                             const game_entry *g, bool link)
+                             const game_entry *g)
 {
 	const mp_under under = { bg, style, ctx };
 	mp_action act[HUB_ROWS];
-	const int n = hub_rows(sys->tag, sys->core, mp_supported(sys->tag, g->file), link, act);
+	const int n = hub_rows(sys->tag, sys->core, mp_supported(sys->tag, g->file), act);
 	bool power = false, ready = false;
 	int at = 0;
 
@@ -1099,7 +1317,7 @@ mp_action multiplayer_ingame(app *a, SDL_Texture *bg, const menu_style *style, v
 		if (act[i] == playing_now()) at = i;
 	mp_action mode = hub(a, bg, sys->tag, act, n, &at, &power);
 	if (power) { plat_note_power_pressed(); return MP_QUIT; }
-	if (mode == MP_BACK || mode == MP_QUIT || mode == MP_LINK) return mode;
+	if (mode == MP_BACK || mode == MP_QUIT) return mode;
 	/* A second player on a shared console never closes the game. */
 	if (shared_console(sys->tag) && mode != MP_HANDHELDS) {
 		together(a, &under, sys, g, mode, &power);
@@ -1118,6 +1336,12 @@ mp_action multiplayer_ingame(app *a, SDL_Texture *bg, const menu_style *style, v
 	}
 	if (power) plat_note_power_pressed();
 	if (!ready) return power || plat_run_power_pressed() ? MP_QUIT : MP_BACK;
+	if (mode == MP_HANDHELDS && next_game.room.session.stage == MP_CABLED) {
+		/* Its cable is here, and the game goes on as the menu closes */
+		linked_join(a, &next_game.room);
+		g_menu_closing = true;
+		return MP_BACK;
+	}
 	next_game.game = *g;
 	snprintf(next_game.tag, sizeof next_game.tag, "%s", sys->tag);
 	next_game.mode = mode;
@@ -1151,7 +1375,9 @@ void multiplayer_after_game(app *a, bool clean_stop)
 	g_menu_closing = false;
 	if (connected) {
 		mp_poll(&room->session);
-		if (room->session.stage == MP_READY) multiplayer_wireless(a, &room->session, &room->path, &next_game.game);
+		char rom[LIB_PATH * 3];
+		if (room->session.stage == MP_READY && game_path(s, &next_game.game, rom, sizeof rom))
+			room_start(a, room, &next_game.game, rom);
 		else result_message(a, T(S_MULTIPLAYER_ROW), T(S_MULTIPLAYER_CLOSED));
 	} else if (mode == MP_WEB && !way_is_up(&next_game.path))
 		result_message(a, T(S_MULTIPLAYER_ROW), T(S_MULTIPLAYER_FAILED));
@@ -1159,7 +1385,7 @@ void multiplayer_after_game(app *a, bool clean_stop)
 done:
 	zn_path_close(&next_game.path);
 	if (connected) {
-		room_close(room);
+		multiplayer_room_close(a, room);
 		/* POWER in the match, as in the session that starts one from
 		 * the shelf */
 		if (a->running && !want_quit && plat_run_power_pressed()) {
@@ -1178,7 +1404,7 @@ bool multiplayer_page(app *a, const system_cfg *system, const game_entry *game)
 	int at = 0;
 
 	if (!game) return handhelds(a, &shelf, NULL, NULL, NULL, false);
-	const int n = hub_rows(system->tag, system->core, true, false, act);
+	const int n = hub_rows(system->tag, system->core, true, act);
 	while (a->running && !want_quit && !g_menu_closing && !power) {
 		mp_action mode = hub(a, NULL, system->tag, act, n, &at, &power);
 		zn_path way = {0};
@@ -1203,16 +1429,20 @@ bool multiplayer_page(app *a, const system_cfg *system, const game_entry *game)
 
 void multiplayer_shot(app *a, const char *kind)
 {
+	/* long-: with the longest name that a handheld has */
+	const bool longest = !strncmp(kind, "long-", 5);
+	const char *model = longest ? "R36H Pro Max" : plat_profile()->short_name;
+	if (longest) kind += 5;
 	mp_session s = { .host = true, .profile = mp_system("NDS"), .title = "Sky Racers", .bytes = 4194304 };
 	snprintf(s.code, sizeof s.code, "%.4s %.4s", pose_code("4268"), pose_code("1093"));
-	/* Match the result panels from play_result, connection_problem and
-	 * the in-game Link Cable path, without starting a connection. */
+	/* The result panels of play_result and connection_problem, without a
+	 * connection. */
 	static const struct { const char *kind; str_id title, reason; } results[] = {
 		{ "sync",        S_MULTIPLAYER_ROW, S_MULTIPLAYER_SYNC },
 		{ "no-usb",      S_MULTIPLAYER_ROW, S_MULTIPLAYER_NO_USB },
 		{ "busy",        S_MULTIPLAYER_ROW, S_MULTIPLAYER_BUSY },
 		{ "unavailable", S_MULTIPLAYER_ROW, S_MULTIPLAYER_UNAVAILABLE },
-		{ "no-link",     S_LINK_ROW,        S_MULTIPLAYER_NO_LINK },
+		{ "no-wifi",     S_MULTIPLAYER_ROW, S_MULTIPLAYER_NO_WIFI },
 	};
 	for (size_t i = 0; i < sizeof results / sizeof *results; i++)
 		if (!strcmp(kind, results[i].kind)) {
@@ -1226,70 +1456,79 @@ void multiplayer_shot(app *a, const char *kind)
 	}
 	if (!strncmp(kind, "hub", 3)) {
 		const char *tag = strstr(kind, "n64") ? "N64" : strstr(kind, "ds") ? "NDS" : strstr(kind, "md") ? "MD" : strstr(kind, "gba") ? "GBA" : strstr(kind, "gb") ? "GBC" : "NES";
-		const mp_action want = strstr(kind, "phone") ? MP_WEB : strstr(kind, "pad") ? MP_PAD : strstr(kind, "link") ? MP_LINK :
+		const mp_action want = strstr(kind, "phone") ? MP_WEB : strstr(kind, "pad") ? MP_PAD :
 		                       strstr(kind, "turns") ? MP_PASS : MP_HANDHELDS;
 		mp_action act[HUB_ROWS];
-		int n = hub_rows(tag, "", mp_system(tag) != NULL, !strncmp(kind, "hub-gb", 6) && strncmp(kind, "hub-gba", 7), act), item = 0;
+		int n = hub_rows(tag, "", mp_system(tag) != NULL, act), item = 0;
 		for (int i = 0; i < n; i++)
 			if (act[i] == want) item = i;
 		hub_draw(a, NULL, tag, act, n, item, 1);
 		return;
 	}
-	if (!strcmp(kind, "host") || !strcmp(kind, "join")) {
-		choices(a, NULL, false, true, false, !strcmp(kind, "join"), 1);
+	/* gb- and gb-again-: a Game Boy's game on the core with the cable, and on the other one */
+	const mp_solo mine = { .link = !strncmp(kind, "gb-", 3), .here = strncmp(kind, "gb-again-", 9) != 0, .over = !strcmp(kind, "closes") };
+	const char *way = mine.link ? strrchr(kind, '-') + 1 : kind;
+	if (!strcmp(way, "host") || !strcmp(way, "join")) {
+		choices(a, NULL, false, true, false, mine.link ? T(S_MULTIPLAYER_OWN_SAVES) : NULL, !strcmp(way, "join"), 1);
 		return;
 	}
-	if (!strcmp(kind, "wifi") || !strcmp(kind, "usb")) {
-		choices(a, NULL, true, true, false, !strcmp(kind, "usb"), 1);
+	if (!strcmp(way, "wifi") || !strcmp(way, "usb") || !strcmp(way, "closes")) {
+		choices(a, NULL, true, true, false, match_kind(&mine, mp_system(mine.link ? "GB" : "NES")), !strcmp(way, "usb"), 1);
 		return;
 	}
+	char self[32], other[32];
+	link_name(model, "7F2A", self, sizeof self);
+	link_name(model, "0C11", other, sizeof other);
 #ifdef ZYPEROS_DESK
 	if (!strcmp(kind, "held")) { multiplayer_held_shot(a); return; }
+	if (!strncmp(kind, "linked-", 7)) { linked_shot(a, kind + 7, other); return; }
 #endif
 	if (!strncmp(kind, "restart", 7) || !strcmp(kind, "fresh")) {
-		mp_action action = strstr(kind, "phone") ? MP_WEB : strstr(kind, "pad") ? MP_PAD : MP_HANDHELDS;
+		mp_action action = strstr(kind, "pad") ? MP_PAD : MP_WEB;
 		fresh_draw(a, NULL, strcmp(kind, "fresh") != 0, action, s.title, action == MP_PAD ? "GBA" : "NDS", 1);
 		return;
 	}
-	if (!strcmp(kind, "webcable")) { choices(a, NULL, true, true, true, 1, 1); return; }
-	if (!strcmp(kind, "guest")) { choices(a, NULL, true, false, false, 0, 1); return; }
-	if (!strcmp(kind, "internet")) { choices(a, NULL, true, true, false, 3, 1); return; }
-	if (!strcmp(kind, "webway")) { choices(a, NULL, true, true, true, 0, 1); return; }
-	if (!strcmp(kind, "rooms") || !strcmp(kind, "full")) {
-		s.stage = MP_ROOMS;
-		s.count = !strcmp(kind, "full") ? 4 : 3;
-		strcpy(s.rooms[0].title, "Sky Racers");
-		strcpy(s.rooms[1].title, "Pocket Rally");
-		strcpy(s.rooms[2].title, "Star Quest");
-		strcpy(s.rooms[3].title, "River Run and the Lost Lighthouse: Special Edition");
-		s.rooms[0].profile = mp_system("NDS");
-		s.rooms[1].profile = mp_system("GBA");
-		s.rooms[2].profile = mp_system("SFC");
-		s.rooms[3].profile = mp_system("GB");
-		const char *numbers[] = { pose_code("4268"), pose_code("7180"), pose_code("9136"), pose_code("1067") };
-		for (unsigned i = 0; i < s.count; i++)
-			snprintf(s.rooms[i].number, sizeof s.rooms[i].number, "%.4s", numbers[i]);
+	if (!strcmp(kind, "webcable")) { choices(a, NULL, true, true, true, NULL, 1, 1); return; }
+	if (!strcmp(way, "guest")) { choices(a, NULL, true, false, false, match_kind(&mine, NULL), 0, 1); return; }
+	if (!strcmp(kind, "webway")) { choices(a, NULL, true, true, true, NULL, 0, 1); return; }
+	zn_near near = {0};
+	if (!strcmp(way, "rooms") || !strcmp(kind, "full") || !strcmp(kind, "crowd")) {
+		static const struct { const char *tag, *tail; } hosts[] = { { "NDS", "0C11" }, { "GBA", "7F2A" }, { "SFC", "B3E4" }, { "GB", "91D0" } };
+		near.count = !strcmp(kind, "crowd") ? ZN_NEAR_MAX : !strcmp(kind, "full") ? 4 : mine.link ? 1 : 3;
+		near.selected = near.count >= 4 ? near.count - 1 : 0;
+		for (unsigned i = 0; i < near.count; i++) {
+			near.host[i].profile = mp_system(mine.link ? "GB" : hosts[i % 4].tag);
+			link_name(model, hosts[i % 4].tail, near.host[i].name, sizeof near.host[i].name);
+		}
 	}
 	if (!strcmp(kind, "lobby")) s.stage = MP_LOBBY;
 	if (!strcmp(kind, "online")) { s.stage = MP_LOBBY; s.internet = true; }
 	if (!strcmp(kind, "invite")) s.internet = true;
-	if (!strcmp(kind, "pair")) s.stage = MP_PAIR;
 	if (!strcmp(kind, "internet-pair")) { s.stage = MP_PAIR; s.internet = true; }
-	if (!strcmp(kind, "send")) s.stage = MP_SEND;
-	if (!strcmp(kind, "take")) s.stage = MP_TAKE;
-	if (!strcmp(kind, "transfer")) s.stage = MP_TRANSFER;
+	if (mine.link) { s.profile = mp_system("GB"); strcpy(s.title, "River Run"); }
+	if (!strcmp(way, "joined") || !strcmp(kind, "transfer")) {
+		s.stage = *way == 'j' ? MP_CHECK : MP_TRANSFER;
+		s.host = false;
+		s.copied = s.bytes / 8 * 3;
+		strcpy(s.other, other);
+	}
 	if (!strcmp(kind, "closed")) { s.stage = MP_ERROR; s.error = MP_DECLINED; }
 	if (!strcmp(kind, "content")) { s.stage = MP_ERROR; s.error = MP_CONTENT; }
 	if (!strcmp(kind, "core")) { s.stage = MP_ERROR; s.error = MP_INCOMPATIBLE; }
-	if (!strcmp(kind, "ready")) { s.stage = MP_READY; s.profile = mp_system("NES"); }
-	if (!strcmp(kind, "hot")) s.code[4] = 0;
+	if (!strcmp(way, "ready")) s.stage = MP_READY;
+	if (!strcmp(kind, "ready")) s.profile = mp_system("NES");
+	if (!strcmp(kind, "no-own")) { s.stage = MP_ERROR; s.error = MP_NO_OWN; }
+	if (!strcmp(kind, "version")) { s.stage = MP_ERROR; s.error = MP_VERSION; }
+	if (!strcmp(kind, "older")) s.version = true;
 	if (!strcmp(kind, "lost")) { s.stage = MP_ERROR; s.error = MP_NETWORK; }
-	if (!strcmp(kind, "looking")) s.host = false;
-	if (!strcmp(kind, "waiting")) s.code[0] = 0;
-	if (!strcmp(kind, "nearby")) { s.nearby = true; s.code[4] = 0; }
-	mp_way w = { .waits = !strcmp(kind, "cable"), .hot = !strcmp(kind, "hot"), .name = "zyperos.local" };
+	if (!strcmp(kind, "looking") || !strcmp(kind, "joining")) s.host = false;
+	mp_way w = { .waits = !strcmp(kind, "cable") || !strcmp(kind, "own"), .cable = !strcmp(kind, "cable"), .own = !strcmp(kind, "own"),
+	             .name = self, .near = near.count || !strcmp(kind, "looking") ? &near : NULL, .solo = mine,
+	             .picked = !strcmp(kind, "joining") ? other : NULL };
+	if (w.picked) w.kind = match_kind(&mine, mp_system("NES"));
 	const bool pinless = !strcmp(kind, "pinless");
 	if (pinless || !strcmp(kind, "scan") || !strcmp(kind, "manual") || !strcmp(kind, "iphone")) {
+		w.name = "zyperos.local";
 		s.phone = true; s.stage = MP_SCAN;
 		s.asked = !strcmp(kind, "iphone");
 		s.there = true;
@@ -1309,6 +1548,7 @@ void multiplayer_shot(app *a, const char *kind)
 		s.phone = true;
 		s.stage = MP_SCAN;
 		s.port = 80;
+		w.name = "zyperos.local";
 		if (!ds) s.profile = mp_system("N64");
 		w.cable = !strncmp(step, "cable", 5);
 		w.hot = !strncmp(step, "hot", 3);

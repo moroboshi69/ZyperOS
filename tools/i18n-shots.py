@@ -2818,8 +2818,7 @@ SHOT_SETTINGS["hud-pick-corner-bottom-right"] = {"hud": "1"}
 for _kind in ("alone", "saved", "loaded", "save_failed", "srm_failed", "load_failed", "slot_empty", "no_states", "dslang",
               "corestate", "savechanged", "bios", "bios_from", "battsave", "battblind", "stick_on", "stick_off", "seat_joined", "seat_left",
               "seat_stopped", "seat_turns", "seat_off", "seat_turns_off", "seat_usb_off",
-              "seat_waiting", "seat_hint", "multiplayer_radio", "shot", "shader", "display", "cheats", "cheats_one",
-              "link_linked", "link_lost", "link_left"):
+              "seat_waiting", "seat_hint", "multiplayer_radio", "shot", "shader", "display", "cheats", "cheats_one"):
     EXTRA.setdefault("popup-" + _kind, ("demo", "PS1", ["--popup", _kind]))
 # A Famicom Disk System game's disk as L1 and R1 move it (src/diskpopup.h)
 for _kind in ("disk_side", "disk_in", "disk_out", "disk_first"):
@@ -2906,16 +2905,16 @@ EXTRA.setdefault("hotkeys-ff-capture", ("demo", "PS1", ["--hotkeys", "9", "--hk-
 # one browser's steps on each way, on a system of each kind: where the browser
 # runs the second DS, and where it is sent the game's picture.
 MULTIPLAYER_STEPS = ("wifi number hotspot hotspot-wait hotcode cable cable-wait joined lost").split()
-for _kind in ("hub hub-n64 hub-n64phone hub-n64pad hub-gb hub-gba hub-gbpad hub-gblink hub-phone hub-turns hub-dsphone hub-md "
-              "host join wifi usb guest internet webway "
-              "webcable scan manual pinless iphone full nearby invite hot "
-              "lobby webready websend pair send take fresh "
-              "restart restart-phone restart-pad waiting cable held looking transfer ready lost closed content "
+for _kind in ("hub hub-n64 hub-n64phone hub-n64pad hub-gb hub-gba hub-gbpad hub-phone hub-turns hub-dsphone hub-md "
+              "host join wifi usb guest webway "
+              "webcable scan manual pinless iphone full crowd long-crowd invite "
+              "lobby webready websend fresh restart-phone restart-pad closes own joining "
+              "waiting cable rooms joined transfer ready held looking lost closed content no-own no-wifi version older gb-host gb-join long-waiting long-rooms long-joining long-joined long-linked-held "
+              "gb-wifi gb-usb gb-again-wifi gb-guest gb-rooms gb-joined gb-ready linked-held linked-lost linked-lost-copy "
               "playing-turns playing-pad playing-nopad n64-playing n64-returns "
-              "core sync no-usb busy unavailable server internet-pair no-link").split() + \
+              "core sync no-usb busy unavailable server internet-pair").split() + \
              [_s + _k for _s in ("ds-", "n64-") for _k in MULTIPLAYER_STEPS]:
-    _tag = "GB" if _kind == "no-link" else "NES"
-    EXTRA.setdefault("multiplayer-" + _kind, ("demo", _tag, ["--screen", "games", "--multiplayer", _kind]))
+    EXTRA.setdefault("multiplayer-" + _kind, ("demo", "NES", ["--screen", "games", "--multiplayer", _kind]))
 
 # The in-game menu's Multiplayer row (--seat): a browser waited for and
 # connected, the turns, the USB controller, and systems with no session
@@ -2935,69 +2934,22 @@ EXTRA.setdefault("quick-match", ("demo", "SFC", ["--quick", "2", "game", "--matc
 # A game that only one can play: the Multiplayer tile says so
 for _k in range(3):
     EXTRA.setdefault("quick-one-player-%d" % (_k + 1), ("all", "WS", ["--quick", str(_k), "game"]))
-# The Game Boy's Link Cable (src/zypernet/launcher/link.h, DESIGN.md 11.72): its page over a
-# paused Game Boy game in every state (--link), Host and Join, the host's
-# network starting and waiting, the joiner looking and the hosts found, joining,
-# linked, after a lost link and each failure, the Wi-Fi coming back, this
-# game held while the other one's menu is open, and the question over it once
-# the other one's game went; and the in-game menu on its row on Gambatte,
-# linked, waiting, lost and with no adapter in
-for _kind in ("tiles", "starting", "waiting", "looking", "found", "joining", "linked", "lost",
-              "failed", "stopping", "failed-network", "failed-join", "failed-version", "failed-game",
-              "failed-code", "cable-tiles", "cable-waiting", "cable-joining", "failed-cable",
-              "cable-tiles-host", "failed-cable-join", "held", "lost-ask"):
-    EXTRA.setdefault("link-" + _kind, ("demo", "GB", ["--screen", "games", "--link", _kind]))
-# ...and the joiner's number pad asking for the code the host shows (DESIGN.md
-# 11.5): its four places empty and the focus on 1, as it opens; two digits
-# typed and the focus on the 8 just typed; all four, on done; and three,
-# on delete
-EXTRA.setdefault("keypad-link", ("demo", "PS1", ["--keypad", "4", "--kb-link"]))
-EXTRA.setdefault("keypad-link-typed", ("demo", "PS1", ["--keypad", "4", "48", "--kpsel", "2", "1",
-                                                       "--kb-link"]))
-EXTRA.setdefault("keypad-link-full", ("demo", "PS1", ["--keypad", "4", "4821", "--kpsel", "3", "2",
-                                                      "--kb-link"]))
-EXTRA.setdefault("keypad-link-delete", ("demo", "PS1", ["--keypad", "4", "482", "--kpsel", "3", "0",
-                                                        "--kb-link"]))
-for _name, _kind in (("gamemenu-link", "linked"), ("gamemenu-link-waiting", "waiting"),
-                     ("gamemenu-link-lost", "lost"), ("gamemenu-link-no-adapter", "no-adapter")):
-    EXTRA.setdefault(_name, ("demo", "GB", ["--screen", "games", "--gamemenu", "4", "--link", _kind]))
-    SHOT_SETTINGS[_name] = {"core.GB": "gambatte"}
-
-# The same Link Cable status belongs on the shared Multiplayer row on
-# Game Boy Color too. Use a real supported cartridge extension for ZyperNet.
-for _kind in ("linked", "lost"):
-    _name = "gamemenu-link-gbc-" + _kind
-    EXTRA.setdefault(_name, ("demo", "GBC", ["--screen", "games", "--gamemenu", "4", "--link", _kind]))
-    SHOT_SETTINGS[_name] = {"core.GBC": "gambatte"}
-    SHOT_FILES[_name] = _FRAME_GBC
-
 # Check each status in its own shot. An unrelated "Waiting" elsewhere
 # cannot prove that the shared Multiplayer row kept the Link Cable value.
 MULTIPLAYER_TEXT = {
-    "gamemenu-link": "link.value_linked",
-    "gamemenu-link-waiting": "link.value_waiting",
-    "gamemenu-link-lost": "link.value_lost",
-    "gamemenu-link-gbc-linked": "link.value_linked",
-    "gamemenu-link-gbc-lost": "link.value_lost",
     "gamemenu-seat-connected": "multiplayer.connected",
     "gamemenu-seat-waiting": "multiplayer.waiting",
     "multiplayer-sync": "multiplayer.sync",
     "multiplayer-no-usb": "multiplayer.no_usb",
     "multiplayer-busy": "multiplayer.busy",
     "multiplayer-unavailable": "multiplayer.unavailable",
-    "multiplayer-no-link": "multiplayer.no_link",
     "multiplayer-server": "multiplayer.server",
     "multiplayer-internet-pair": "multiplayer.lag",
     "multiplayer-pinless": "multiplayer.pin_over",
 }
 
-# On mGBA (my decision, 2026-11-27): the Link Cable row on a Game Boy
-# game running on mgba, and a game's own core on its details page, on a
-# card with both cores (stand-ins, gbcores_card): the shelf's ("mgba
-# (Shelf's)") and its own (gambatte, as the Link Cable's restart leaves it)
-EXTRA.setdefault("gamemenu-link-mgba", ("gbcores", "GB", ["--screen", "games", "--gamemenu", "4",
-                                                          "--link", "tiles"]))
-SHOT_SETTINGS["gamemenu-link-mgba"] = {"core.GB": "mgba"}
+# A game's own core on its details page, on a card with both cores (stand-ins,
+# gbcores_card): the shelf's ("mgba (Shelf's)") and its own (gambatte)
 EXTRA.setdefault("info-core-shelf", ("gbcores", "GB", ["--screen", "games", "--info"]))
 EXTRA.setdefault("info-core-own", ("gbcores", "GB", ["--screen", "games", "--info"]))
 SHOT_SETTINGS["info-core-own"] = {"core.GB.Pokemon - Red Version (USA, Europe).gb": "gambatte"}
