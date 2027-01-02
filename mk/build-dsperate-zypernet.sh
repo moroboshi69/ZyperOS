@@ -7,7 +7,7 @@ root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd)
 probe=$root/tools/zypernet/ds
 vendor=${ZYPEROS_VENDOR:-$root/vendor}
 image=${ZYPERNET_DS_IMAGE:-zyperos-ubuntu-ci:e1f89d9ab0ee}
-SHA=6ad7efe01cea52177ec88cc5e27dd906aff47fa705f43bfd0775971d5626fdb5
+SHA=fb0e5bebe79bef6eee6dff2a9204a894f4a19dca9c62edd85c3c86ca90c23fc9
 missing=
 if [ "${1:-}" = --missing ]; then missing=1; shift; fi
 out=${1:-"$vendor/cores/dsperate_zypernet_libretro.so"}
@@ -48,6 +48,7 @@ tar -xzf "$work/ds.tgz" -C "$work/src/DSperate" --strip-components 1
     done
     git apply "$probe/wrapper.patch"
     cp "$probe/radio.h" src/
+    python3 -B "$probe/web/prepare.py" --radio DSperate
 )
 
 # Native ARM64 GCC 13.3, including the original profile. The regular

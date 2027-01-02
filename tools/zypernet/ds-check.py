@@ -147,7 +147,23 @@ def recv(s):
         assert n <= 65536
         data = exact(s, n)
         if flags == 137: send(s, data, 10)
+        elif flags == 130 and not data: continue        # a sign that the handheld is there
         else: return data.decode() if flags == 129 else data
+
+
+def still(s):
+    """A link with nothing to say: the browser answers a ping, of which its
+    page hears nothing, and the page gets an empty record"""
+    start, seen = time.monotonic(), []
+    s.settimeout(8)
+    while len(seen) < 4:
+        flags, n = exact(s, 2)
+        assert flags in (130, 137) and not n
+        if flags == 137: send(s, b'', 10)
+        seen.append(flags)
+    took = time.monotonic() - start
+    assert sorted(seen) == [130, 130, 137, 137] and 9 < took < 12, (seen, took)
+    s.settimeout(5)
 
 
 def enter(s, secret, key=None):
@@ -427,7 +443,7 @@ def room(zipped=False, decline=False, corrupt=False):
             local.connect(str(d/'play.sock'))
             assert recv(s) == 'GO'
             for length in (0, 1, 109, 110, 1024, 2048):
-                packet = struct.pack('!2sBBBBHQ', b'DS', 2, 0 if length else 4, 1, 255, 0, 9001) + bytes(length)
+                packet = struct.pack('!2sBBBBHQ', b'DS', 3, 0 if length else 4, 1, 255, 0, 9001) + bytes(length)
                 send(s, packet, 2)
                 assert local.recv(4096) == packet
                 back = packet[:4] + b'\0' + packet[5:]
@@ -435,9 +451,9 @@ def room(zipped=False, decline=False, corrupt=False):
                 assert recv(s) == back
             # A partially received WebSocket packet and an ordinary
             # HTTP visitor must not block the other radio direction.
-            cmd = bytes([68, 83, 2, 1, 0, 255, 9, 0]) + bytes(48)
-            reply = bytes([68, 83, 2, 2, 1, 0, 9, 1]) + bytes(48)
-            ack = bytes([68, 83, 2, 3, 0, 255, 9, 0]) + bytes(48)
+            cmd = bytes([68, 83, 3, 1, 0, 255, 9, 0]) + bytes(48)
+            reply = bytes([68, 83, 3, 2, 1, 0, 9, 1]) + bytes(48)
+            ack = bytes([68, 83, 3, 3, 0, 255, 9, 0]) + bytes(48)
             chunk = record(reply, 2)
             s.sendall(chunk[:5])
             local.sendall(cmd)
@@ -450,6 +466,7 @@ def room(zipped=False, decline=False, corrupt=False):
             local.sendall(ack)
             assert recv(s) == ack
             if zipped:
+                still(s)
                 send(s, back, 2)  # A web player may not claim the handheld's seat.
                 assert recv(s) == 'ERROR protocol'
                 assert not local.recv(4096)

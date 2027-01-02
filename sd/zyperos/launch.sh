@@ -1032,26 +1032,45 @@ pm_zips() {
 # the kernel's own again until the next start, and a port killed halfway left
 # the CPU at its top clock.
 #
+# The same for the GPU's and the memory's (every devfreq device). Some ports
+# hold both at their tops for their run, and their script lets go of them
+# after the game, behind its other steps (a swap on zram turned off). It gets
+# 2 s for all of it once MENU or POWER ends the port (port_end), and a script
+# ended before that left the GPU's lowest clock at its top until the next
+# start.
+#
 # The highest clock goes back to the most the CPU has, not to what was read:
 # scaling_max_freq shows the limit after the kernel's own cut on a hot chip,
 # and that, written back once it has cooled, would hold the CPU down until the
-# next start. Nothing of ZyperOS lowers it outside a game.
+# next start. Nothing of ZyperOS lowers it outside a game, nor the GPU's and
+# the memory's, whose most is the highest of available_frequencies.
 #
 # The governor first, as its settings are there only under it, and the highest
 # clock before the lowest, which a kernel may refuse over the highest. Only
 # what differs is written, and only what the kernel took is said
 CPUFREQ=/sys/devices/system/cpu/cpufreq
+DEVFREQ=/sys/class/devfreq
 cpu_kept=
 cpu_put() { echo "$2" > "$1"; } 2> /dev/null
 cpu_keep() {
-	local f v from
+	local f v from w
 	cpu_kept=
 	for f in "$CPUFREQ"/policy*/scaling_governor "$CPUFREQ"/policy*/scaling_max_freq \
-		"$CPUFREQ"/policy*/scaling_min_freq "$CPUFREQ"/ondemand/* "$CPUFREQ"/policy*/ondemand/*; do
+		"$CPUFREQ"/policy*/scaling_min_freq "$CPUFREQ"/ondemand/* "$CPUFREQ"/policy*/ondemand/* \
+		"$DEVFREQ"/*/governor "$DEVFREQ"/*/max_freq "$DEVFREQ"/*/min_freq; do
 		from=$f
-		case $f in */scaling_max_freq) from=${f%/*}/cpuinfo_max_freq ;; esac
+		case $f in
+		*/scaling_max_freq) from=${f%/*}/cpuinfo_max_freq ;;
+		*/max_freq) from=${f%/*}/available_frequencies ;;
+		esac
 		v=
 		[ -f "$from" ] && { read -r v < "$from"; } 2> /dev/null
+		case $f in */max_freq)
+			from=$v v=
+			for w in $from; do
+				[ "$w" -gt "${v:-0}" ] && v=$w
+			done ;;
+		esac
 		[ -n "$v" ] && cpu_kept="$cpu_kept$f $v
 "
 	done
@@ -1066,11 +1085,12 @@ cpu_back() {
 		cpu_put "$f" "$v"
 		now=
 		{ read -r now < "$f"; } 2> /dev/null
-		[ "$now" = "$v" ] && back="$back ${f#"$CPUFREQ"/} $was to $v,"
+		f=${f#"$CPUFREQ"/}
+		[ "$now" = "$v" ] && back="$back ${f#"$DEVFREQ"/} $was to $v,"
 	done <<- EOF
 	$cpu_kept
 	EOF
-	[ -n "$back" ] && echo "port: the CPU's settings put back:${back%,}" >> "$LOG"
+	[ -n "$back" ] && echo "port: the clocks' settings put back:${back%,}" >> "$LOG"
 }
 
 # The parts of a hand-over that a port and an app share (run_port, run_app).

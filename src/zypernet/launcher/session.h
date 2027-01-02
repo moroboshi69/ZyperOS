@@ -25,7 +25,7 @@
 #ifndef MP_PAGE
 #define MP_PAGE "https://zyperos.com/play/#"
 #endif
-#define MP_PAGE_VERSION 1
+#define MP_PAGE_VERSION 2
 
 /* How the other player reaches us: the Wi-Fi network that the handheld has
  * joined, its own hotspot, or the USB cable. The numbers are in that code. */

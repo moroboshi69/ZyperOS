@@ -16,7 +16,7 @@ typedef struct {
 	bool (*valid)(const uint8_t *packet, size_t size, unsigned from, unsigned to);
 } zn_radio_profile;
 
-enum { ZN_DS_VERSION = 2, ZN_DS_HEADER = 16, ZN_DS_MAX = ZN_DS_HEADER + 2048 };
+enum { ZN_DS_VERSION = 3, ZN_DS_HEADER = 16, ZN_DS_MAX = ZN_DS_HEADER + 2048 };
 extern const zn_radio_profile zn_ds_radio;
 /* Linux normal-class latency hint for the one-shot DS broker only.
  * The protocol and all deadlines are identical without it. */

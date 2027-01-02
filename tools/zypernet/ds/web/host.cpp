@@ -14,7 +14,6 @@ EM_JS(void, browser_send, (const unsigned char* p, int n), {
     if (Module['onRadio']) Module['onRadio'](p, n);
 });
 
-static void browser_pause(double ms);
 #include "../radio.h"
 
 namespace {
@@ -57,12 +56,6 @@ void apply_pad(unsigned pad, int x, int y, bool blow) {
 }
 } // namespace
 
-static double wait_ms;
-static void browser_pause(double ms) {
-    wait_ms = ms;
-    board->sched.yield_for_reply = true;
-}
-
 extern "C" {
 void ds_stop() {
     if (board) board->io.wifi.set_transport(nullptr);
@@ -84,6 +77,11 @@ int ds_start(uint8_t* rom, unsigned length) {
     ds::set_thread_layout(false);
     noise = 1;
     radio = std::make_unique<ds::net::ZyperRadio>();
+    radio->state = [] {
+        const auto& w = board->io.wifi;
+        return ds::net::ZyperRadio::Console{w.clock(), w.is_client(), w.listens()};
+    };
+    radio->pause = [] { board->sched.stop_for_radio(); };
     board = std::make_unique<ds::NDS>();
     ds::bios::UserSettings user{};
     user.nickname = "Player 2";
@@ -100,14 +98,17 @@ int ds_start(uint8_t* rom, unsigned length) {
     return 1;
 }
 
-double ds_wait_ms() { return wait_ms; }
+// This DS stands still for the other one, and the other one for this.
+int ds_holds() { return radio && radio->holds(); }
+int ds_owes() { return radio && radio->owes(); }
 
 int ds_receive(const uint8_t* p, unsigned n) {
     return radio && p && radio->accept(p, n);
 }
 
-// Return to JavaScript at most one emulated millisecond later, so the
-// worker can handle WebSocket messages without a synchronous host wait.
+// Return to JavaScript at most one emulated millisecond later, so the worker
+// can handle the link's messages. 1: a frame is complete. 2: the DS stands
+// still, and the same slice goes on with the next call, once ds_holds() is 0.
 int ds_slice(unsigned pad, int x, int y, int blow) {
     if (!board) return -1;
     if (!midframe) {
@@ -118,10 +119,11 @@ int ds_slice(unsigned pad, int x, int y, int blow) {
     if (remaining) {
         const auto before = board->sched.now();
         completed = board->run_frame_slice(remaining);
-        if (board->sched.yield_for_reply) {
+        radio->settle();
+        if (board->sched.yield_for_radio) {
             // Keep the same input sample and finish this exact slice on
             // the next call. A CMD may coincide with a frame boundary.
-            board->sched.yield_for_reply = false;
+            board->sched.yield_for_radio = false;
             const auto spent = board->sched.now() - before;
             remaining = !completed && spent < remaining ? remaining - spent : 0;
             return 2;
@@ -156,9 +158,10 @@ double ds_fps() { return double(ds::ARM9_CLOCK_HZ) / ds::CYCLES_PER_FRAME; }
 
 #ifdef ZN_DS_TEST
 // Test executable only. The original radio cartridge's ARM7 writes
-// peer button, packet count and local button to these three words.
+// peer button, packet count and local button to the first three words, and
+// match.s what it counts to the four after the first.
 unsigned ds_probe(unsigned index) {
-    if (!board || index > 2) return 0;
+    if (!board || index > 4) return 0;
     uint32_t word;
     std::memcpy(&word, board->bus.main_ram.get() + 0x100000 + index * 4, sizeof word);
     return word;

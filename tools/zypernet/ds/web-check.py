@@ -116,7 +116,7 @@ self.addEventListener('message', e => {
             link.send = send;
         }
     };
-    held |= 256;
+    down |= 256;
     port.postMessage('ready');
 });
 """
@@ -356,7 +356,7 @@ def radio_button(peer, value):
     until = time.monotonic() + 5
     while time.monotonic() < until:
         frame = peer.recv(2065)
-        assert frame[:3] == b'DS\x02' and frame[4] == 1 and len(frame) <= 2064
+        assert frame[:3] == b'DS\x03' and frame[4] == 1 and len(frame) <= 2064
         if frame[3] == 0 and frame[52] == value:
             return
     raise AssertionError(f'no DS radio packet carrying {value}')
@@ -415,7 +415,7 @@ def session(tmp, args, browser, mode):
         assert page.js("!document.querySelector('#dstitle *') && !document.querySelector('input[type=file]')")
         # The tab keeps what let it in, and nothing else, until the match ends
         assert page.js('!location.hash && !localStorage.length && sessionStorage.length === 1')
-        assert play.kept(page) == (pin if mode == 'decline' else key)
+        assert play.kept(page) == key
         assert page.js('playStats.frame === 0')
         if lcd:
             assert page.until("document.getElementById('dsjoin').dataset.stage === 'request'", 4)

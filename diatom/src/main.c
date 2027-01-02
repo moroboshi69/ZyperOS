@@ -427,6 +427,15 @@ static bool pair_lost(void)
  * the launcher shows why, and this game goes on as that one does. */
 static bool g_match_on, g_match_held;
 
+/* Whether the other one is paused. A match is told. A DS's radio stands still
+ * for that one's frames, and a second of it is longer than any answer of a
+ * game that can be played: paused, or its network is gone. */
+#define RADIO_AWAY_US 1000000
+static bool other_away(void)
+{
+	return g_radio ? g_core->zn_radio_held() >= RADIO_AWAY_US : diatom_match_away();
+}
+
 /* The pause preview's path while a game with two screens is paused, so a
  * layout changed from the launcher's menu can be shown there at once: the
  * preview of a layout is that layout's picture (write_preview), and the
@@ -2340,7 +2349,7 @@ static bool menu_pause_inner(const diatom_session *sn, bool in_frame, int link_f
 		if (g_match) diatom_proto_watch_fd(diatom_match_fd());
 		k = diatom_proto_poll(&m, g_pair ? PAIR_LOOK_MS : -1, false);
 		if (k != DIATOM_MSG_STOP && k != DIATOM_MSG_QUIT && pair_lost()) return false;
-		if (g_match_held && !link_back && !diatom_match_away()) {
+		if (g_match_held && !link_back && !other_away()) {
 			link_back = true;
 			diatom_proto_send("LINKBACK");
 		}
@@ -2422,7 +2431,7 @@ static bool menu_pause_inner(const diatom_session *sn, bool in_frame, int link_f
 		case DIATOM_MSG_PAUSE:
 			if (!g_match_held) break;
 			g_match_held = false;
-			diatom_match_pause(true);
+			if (g_match_on) diatom_match_pause(true);
 			break;
 		/* The game's verbs and the whole state plane, by falling through
 		 * rather than by a list. This enumerated five of the seven, so
@@ -7196,6 +7205,7 @@ static int run_session_inner(const diatom_session *sn)
 		}
 		if (rw_wanted() != g_rw_has) rewind_open(av.timing.fps);
 		g_frame_fresh = false;
+		if (g_radio && (away = other_away())) goto picture;
 		if (g_match) {
 			bool waited;
 			const diatom_match_turn t = match_turn(&waited);
@@ -7341,6 +7351,9 @@ static int run_session_inner(const diatom_session *sn)
 			rw_frame_end(g_frame_pic && shown ? frame_px() : NULL, g_frame_w, g_frame_h, g_frame_pitch,
 			             g_policy.pixfmt == DIATOM_PIX_RGB565 ? 2 : 4);
 			diatom_audio_tape_frame();
+			/* The DS stands still for the other one in the middle of its
+			 * frame: the next turn's call goes on with it */
+			if (g_radio && !g_frame_pic) break;
 			frames++;
 			ran++;
 			/* A picture is one the panel gets: FPS is those (emumeter.h). A
@@ -8147,8 +8160,12 @@ keys:
 		if (next_us > (double)now) {
 			double d = next_us - (double)now;
 
+			/* A DS whose frame the other one stands still for is late, and
+			 * its schedule goes on from here: else it rests for the time it
+			 * made up and is as late the next time */
 			if (menu_down) menu_up = menu_sleep(next_us);
-			else           diatom_port_sleep_us(d);
+			else if (!g_radio) diatom_port_sleep_us(d);
+			else if (g_core->zn_radio_rest((unsigned)d)) next_us = (double)diatom_port_now_us();
 			step_sleep.us += d;
 			if (turn_short) step_sleep.short_us += d;
 		} else if (fast) {

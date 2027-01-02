@@ -56,6 +56,20 @@ vi = Không thể bắt đầu trò chơi. Hãy xin chủ phòng mã mới.
 ko = 게임을 시작할 수 없습니다. 호스트에게 새 코드를 요청하세요.
 ru = Не удалось запустить игру. Попросите у ведущего новый код.
 
+[play.ds.held]
+note = In the place of "Player 2" while this DS stands still for the other one, whose menu is open. The words of multiplayer.held. No full stop.
+en = The other player paused
+zh-Hans = 对方暂停了游戏
+es = El otro jugador pausó el juego
+pt-BR = O outro jogador pausou o jogo
+fr = L'autre joueur a mis en pause
+de = Der andere Spieler hat pausiert
+ja = 相手が一時停止しました
+it = L'altro giocatore ha messo in pausa
+vi = Người chơi kia đã tạm dừng
+ko = 상대방이 일시 정지했습니다
+ru = Другой игрок поставил на паузу
+
 [play.ds.blow]
 note = Accessible name for the virtual MIC button. It generates a blow while held. No device microphone.
 en = Hold to blow
