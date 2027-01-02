@@ -222,7 +222,10 @@ class Run:
         return [x for i, x in enumerate(w) if not i or x != w[i - 1]]
 
     def light(self, name='red:status'):
-        return (self.sys / 'class' / 'leds' / name / 'brightness').read_text().strip()
+        """Its last word, as high() has a line's. The file itself is a plain one
+        here, empty for a moment at each rewrite, which one of /sys never is."""
+        words = [w for w in self.writes() if w.startswith(f'class/leds/{name}/brightness ')]
+        return words[-1].split()[-1] if words else (self.sys / 'class' / 'leds' / name / 'brightness').read_text().strip()
 
     def restart(self):
         """Whether the run's folder says that only a restart puts all back"""

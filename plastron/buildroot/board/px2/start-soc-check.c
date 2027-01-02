@@ -196,6 +196,7 @@ struct rk817_charger {
 	bool battery_present, plugged_in, held;
 	const int (*ocv_table)[2];
 	int ocv_table_size, r_uohm, empty_run, ruled_run, follow_run;
+	int max_chg_volt_uv;
 	u8 nv_flags, nv_ruled_out;
 	u8 recorded;		/* RK817_GAS_GAUGE_DATA2 */
 };
@@ -205,6 +206,12 @@ struct device_node {
 };
 
 static char logged[400];
+
+/* RK817_PMIC_CHRG_TERM, the one register the lines read */
+#define RK817_CHRG_TERM_ANA_SEL 0x03
+static unsigned int chip_term;
+static int chip_error;
+#define regmap_read(map, reg, val) (*(val) = chip_term, chip_error)
 
 static bool of_property_read_bool(const struct device_node *node, const char *name)
 {
@@ -224,6 +231,7 @@ static void rk817_record_battery_nvram_values(struct rk817_charger *charger)
 #define power_supply_ocv2cap_simple(table, size, uv) table2cap(table, size, uv)
 #define power_supply_changed(psy) ((void)0)
 #define dev_info(dev, ...) ((void)snprintf(logged, sizeof(logged), __VA_ARGS__))
+#define dev_err(dev, ...) dev_info(dev, __VA_ARGS__)
 
 #include "driver.c"
 
@@ -470,6 +478,58 @@ static void ruled_out_saves(void)
 	CHECK(high < 30, "an empty battery reads low on its charger from the fourth update on, for 20 minutes (%d%% at the most)", high);
 	printf("start-soc-check: an empty battery with a wrong high level, played to its end in %d trees: saved %d of %d, %d without the rule\n",
 	       N_TREES, all_after, n, all_before);
+}
+
+/* The RK817's own charger at the end of a charge: what the log says of it
+ * before the level becomes 100% */
+static void charge_end(void)
+{
+	static const int TERM_MA[] = { 150, 200, 300, 400 };
+	static const struct {
+		const char *what, *want;
+		int soc, mv, ma, charge_mv, fcc;
+	} r[] = {
+		{ "a clone whose charge ends at 37%",
+		  "battery full, the charge ended: 37% from the counter, set to 100%; read 4193 mV at 287 mA; "
+		  "charge voltage 4200 mV, end current 300 mA; full charge 3124 mAh\n",
+		  37200, 4193, 287, 4200, 3124 },
+		{ "a Pixel 2 at the end of a full charge",
+		  "battery full, the charge ended: 99% from the counter, set to 100%; read 4341 mV at -3 mA; "
+		  "charge voltage 4350 mV, end current 300 mA; full charge 1730 mAh\n",
+		  98700, 4341, -3, 4350, 1730 },
+	};
+	unsigned int i;
+
+	for (i = 0; i < sizeof(r) / sizeof(r[0]); i++) {
+		struct rk817_charger g = {
+			.soc = r[i].soc, .volt_avg_uv = r[i].mv * 1000, .cur_avg_ua = r[i].ma * 1000,
+			.max_chg_volt_uv = r[i].charge_mv * 1000, .fcc_mah = r[i].fcc,
+		};
+
+		chip_term = 2;
+		logged[0] = 0;
+		rk817_charge_end(&g);
+		CHECK(!strcmp(logged, r[i].want) && g.soc == 100000, "%s says so, and then reads 100%%: %s", r[i].what, logged);
+	}
+	/* The digital end's bit beside it is not the current's */
+	for (i = 0; i < 8; i++) {
+		struct rk817_charger g = { .soc = 50000, .max_chg_volt_uv = 4200000, .fcc_mah = 3000 };
+		char want[40];
+
+		chip_term = i;
+		snprintf(want, sizeof(want), "end current %d mA;", TERM_MA[i & 3]);
+		rk817_charge_end(&g);
+		CHECK(strstr(logged, want), "the chip's end current %u is %d mA", i, TERM_MA[i & 3]);
+	}
+	{
+		struct rk817_charger g = { .soc = 50000, .max_chg_volt_uv = 4200000, .fcc_mah = 3000 };
+
+		chip_error = -5;
+		rk817_charge_end(&g);
+		chip_error = 0;
+		CHECK(!strcmp(logged, "battery full, the charge ended: its end current can't be read: -5\n") && g.soc == 100000,
+		      "a register that cannot be read is said, and the level is as before: %s", logged);
+	}
 }
 
 static void ruled_out(void)
@@ -1135,6 +1195,7 @@ int main(void)
 	      "a Pixel 2 charged full rests under the level kept: no charge while off");
 
 	ruled_out();
+	charge_end();
 
 	printf("start-soc-check: %d checks, %d failed\n", checks, fails);
 	return fails ? 1 : 0;

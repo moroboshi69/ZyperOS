@@ -843,8 +843,6 @@ bool sshlink_start_cable_keys(const char *addr, const char *keydir)
 	return start(SSHLINK_CABLE_KEYS, addr, NULL, keydir);
 }
 
-int sshlink_log_fd(void) { return g_st == ST_ON ? g_fd : -1; }
-
 bool sshlink_if_addr(const char *ifname, char *addr, size_t n)
 {
 	struct ifaddrs *all, *p;
@@ -1002,7 +1000,6 @@ bool sshlink_start_cable_keys(const char *addr, const char *keydir)
 	(void)addr; (void)keydir;
 	return false;
 }
-int sshlink_log_fd(void) { return -1; }
 bool sshlink_if_addr(const char *ifname, char *addr, size_t n)
 {
 	(void)ifname;

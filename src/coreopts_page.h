@@ -63,9 +63,6 @@ void coreopts_ui_finish(coreopts_ui *ui);
  * empty-state note). The count. */
 int coreopts_ui_rows(coreopts_ui *ui, menu_row *rows, int max);
 
-/* How many option rows the cursor can rest on (0 when empty). */
-int coreopts_ui_count(const coreopts_ui *ui);
-
 /* Left / Right cycles the value at `sel` and saves. True if handled. */
 bool coreopts_ui_key(coreopts_ui *ui, in_button key, int sel);
 

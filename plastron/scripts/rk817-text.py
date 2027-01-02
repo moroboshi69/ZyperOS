@@ -15,7 +15,9 @@ new piece, its context with it. Out come:
   does to the flags;
 - rk817_start_flags: what a start makes of the flags;
 - rk817_probe_marks: whether the board's device tree asks for a level the
-  voltage rules out.
+  voltage rules out;
+- rk817_log_charge_end, whole, and rk817_charge_end: its call with the level's
+  set to 100% that comes right after it.
 
 A line that is not found is a failure, never an empty function.
 """
@@ -123,6 +125,12 @@ def main():
             break
     else:
         fail("the board that asks for it (charger->nv_ruled_out)")
+
+    out += last(pieces, r"static void rk817_log_charge_end\(", r"^}", "rk817_log_charge_end") + [""]
+    end = last(pieces, r"\t\trk817_log_charge_end\(charger\);", r"^\t\tcharger->soc = ", "the charge's end in the log")
+    if [line.strip() for line in end if line.strip()] != ["rk817_log_charge_end(charger);", "charger->soc = 100000;"]:
+        fail("the charge's end in the log right before its 100%")
+    out += function("static void rk817_charge_end(struct rk817_charger *charger)", end)
 
     print("\n".join(out), end="")
 

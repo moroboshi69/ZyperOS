@@ -137,10 +137,8 @@ TTF_Font *ui_face_at(int pt, bool semibold);
 /* The faces ui_font answers with from now: `l`'s (src/i18n.h). Called with
  * i18n_set. The Chinese set opens the first time and is kept. */
 void ui_fonts_for(lang l);
-/* Whether ui_font answers with a set other than Lexend's, and which set:
- * 0 Lexend's, 1 Chinese's, 2 Japanese's, 3 Korean's, 4 Russian's */
+/* The set ui_font answers with: 0 Lexend's, 1 Chinese's, 2 Japanese's, 3 Korean's, 4 Russian's */
 #define UI_FONT_SETS 5
-bool ui_fonts_cjk(void);
 int ui_font_set(void);
 /* The face's file of the set that is on (Chinese's while Lexend's is),
  * beside menu.ttf: the title's or the rest's */
@@ -456,31 +454,6 @@ void ui_scrim(SDL_Renderer *r, int game);
  * a menu's panel as the first one opens or the last one closes (DESIGN.md
  * 8.2), which comes and goes with it. ui_scrim is this at 1. */
 void ui_scrim_k(SDL_Renderer *r, int game, float k);
-
-/* The color of item `index` on a rail, so its marker can be a window onto a
- * strip of every item's color rather than a bar that changes all at once. */
-typedef unsigned (*ui_rail_hue)(void *ctx, int index);
-
-/* The position rail across the bottom: a full-width line of **track** with a
- * segment of the system's color showing where the shelf sits in a list of
- * `count` (DESIGN.md 11.2).
- *
- * The segment is a MARK, so the rail draws each color through ui_sys_mark
- * itself: a caller passes the color as systems.cfg has it, CFG_NO_COLOR
- * included, in both themes, and does not mix it first.
- *
- * `index` is a FLOAT and wants cf.pos, the shelf's own continuous position -
- * not the cursor, which is already at the destination on the frame of the
- * press. Whole values give the resting positions exactly. See rail_at.
- *
- * `hue` is optional and wins where it is given: the marker is then colored by
- * what it is OVER rather than by `rgb`, so a move carries one system's color
- * into the next instead of swapping it. Pass NULL, and `rgb` alone, for a list
- * whose items all share a color - every games rail, since a game is drawn in
- * its system's accent. */
-void ui_rail(SDL_Renderer *r, int screen_w, int screen_h, float index, int count,
-             unsigned rgb, ui_rail_hue hue, void *ctx);
-
 
 /* A filled rounded rectangle. SDL has no such primitive; this is the middle as
  * one rect and the two caps as one inset row each, so a panel costs a few

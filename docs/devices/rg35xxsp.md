@@ -27,7 +27,7 @@ and reset line, and the button pads and codes were read from its tree.
 | Part | What was seen |
 | --- | --- |
 | The boot chain under ROCKNIX | about 2.9 s from the power press to ROCKNIX's first frame, over three cold starts; the two inner edges from dmesg and the front end's log (below) |
-| The panel | 640x480, the "plus" panel; a black screen means the other panel or a wrong tree, not a dead unit |
+| The panel | 640x480, the "plus" panel; a black or white screen means the other panel or a wrong tree, not a dead unit |
 | The panel bus | not `spi0`: a bit-banged `spi-gpio` bus on PI8 (CS), PI9 (SCK), PI10 (MOSI), panel reset on PI14 active-low, from the unit's decompiled tree |
 | The buttons | 17 GPIO keys in the vendor joypad node; its X and Y pads are labelled the other way round from the caps (below, "The face buttons' codes") |
 | The card slots | two, TF1 and TF2; only TF1 was used for the port's cards |
@@ -178,7 +178,7 @@ written from; "chosen" means a value ZyperOS's tree or code sets, not a reading.
 
 | Part | The fact | Source | Measured? |
 | --- | --- | --- | --- |
-| Panel | 640x480, RGB/DPI from tcon-lcd0; mode and init over a 3-wire SPI bus | `dts/README`; 2024.dts, from ROCKNIX's 0111 | the "plus" panel shows a picture on the unit; the "v2" panel is unverified |
+| Panel | 640x480, RGB/DPI from tcon-lcd0; mode and init over a 3-wire SPI bus | `dts/README`; 2024.dts, from ROCKNIX's 0111 | the "plus" panel shows a picture on the unit; the "v2" panel is reported to work by one owner (1.1.3-rc.2, no log) |
 | Panel bus | not `spi0`: `spi_lcd` is a bit-banged SPI-GPIO bus on PI8 (CS), PI9 (SCK), PI10 (MOSI); panel reset PI14 active-low, 3.125 MHz | the unit's decompiled tree; `dts/README` | yes, node by node against the unit's tree |
 | Display engine | DE33: display-engine, mixer0, mixer1, tcon_top, tcon_lcd0 | `sun50i-h616.dtsi` plus the board's patch 0002 | the nodes match the unit's tree; no frame timed |
 | GPU | Mali-G31 over Panfrost, the Pixel 2's path (KMS/DRM, GBM, EGL) | `src/device/rg35xxsp.c` header | no: GPU steps and their cost are unmeasured |
@@ -449,7 +449,7 @@ few minutes.
 SP units come with one of two panels, and the card cannot tell which one a
 unit has. With nothing set, it drives the "plus" panel, the one most units
 have (and the port's own). ZyperOS Installer asks which one on its Board
-step: keep **Plus panel**, and if the screen stays black, install again with
+step: keep **Plus panel**, and if the screen stays black or white, install again with
 **V2 panel**. The installer writes `zy_panel=v2` into `rg35xxsp-boot.txt` on
 the boot partition for you, and an Update keeps the panel the card already
 has. The line it writes is the one under the file's example:
@@ -458,9 +458,11 @@ has. The line it writes is the one under the file's example:
 
 The two names are `plus` and `v2`; anything else is the plus panel. The v2 tree
 differs in the panel's first compatible string
-(`anbernic,rg35xx-sp-v2-panel`); it is unverified on hardware, and a wrong
-compatible loads a different panel firmware blob and gives a garbled screen
-(`dts/README`).
+(`anbernic,rg35xx-sp-v2-panel`), and a wrong compatible loads a different
+panel firmware blob (`dts/README`). One owner reports that the v2 panel gives a
+right picture on their unit on 1.1.3-rc.2. On the same unit, the plus tree gave
+a white picture with a dark strip at the right, and sound and buttons worked.
+This is one report, without a log.
 
 ### The headphone jack
 
@@ -543,7 +545,7 @@ calipers for the photos; nothing here writes to the device's own firmware.
 ### 1. Build and start the card
 
 Build the test card (above, "A test card"), write it to TF1, and leave TF2
-empty. Start the unit; if the screen stays black, install again with the V2
+empty. Start the unit; if the screen stays black or white, install again with the V2
 panel first (above, "Switching panels") before reporting anything.
 
 ### 2. The panel
@@ -641,8 +643,8 @@ On a card with SSH, `R=$(ls -d /sys/kernel/debug/regmap/*lcd-controller* | head 
 
 ## What only a real RG35XX SP can answer
 
-- Which panel each unit has and how the two are told apart beyond a black
-  screen; whether the v2 tree is right at all.
+- Which panel each unit has and how the two are told apart before the screen
+  shows it; whether the v2 tree is right on more units than the one reported.
 - Whether the kernel's codes match the caps under ZyperOS (above, "The face
   buttons' codes"), and whether every one of the 17 keys and the two volume
   keys arrives.

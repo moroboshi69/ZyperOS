@@ -273,11 +273,10 @@ cp "$VENDOR_DIR/beehive" "$P/beehive"
 # ScummVM's engine data and GUI theme, from mk/build-scummvm.sh with its core.
 # The core reads them from Bios/scummvm, which launch.sh fills from here: a
 # payload cannot write Bios/ over a player's card, and a ZyperOS update brings
-# them along with the core they belong to.
+# them along with the core they belong to. Less what only ScummVM's OpenGL and
+# SDL screens read.
 if [ -f "$P/cores/scummvm_libretro.so" ]; then
-	[ -f "$VENDOR_DIR/scummvm/.pin" ] ||
-		{ echo "payload: scummvm's data is missing; run mk/build-scummvm.sh" >&2; exit 1; }
-	cp -R "$VENDOR_DIR/scummvm" "$P/scummvm"
+	sh "$ROOT/mk/scummvm-data.sh" "$P/cores/scummvm_libretro.so" "$VENDOR_DIR/scummvm" "$P/scummvm"
 fi
 
 # PrBoom's base settings (config/prboom.cfg): launch.sh copies them to

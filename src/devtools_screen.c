@@ -306,15 +306,6 @@ int dt_list(app *a, const SDL_Rect *box, const dt_row *rows, int n, int sel, int
 	return top;
 }
 
-int dt_figure(app *a, int x, int y, const char *big, const char *small)
-{
-	const int line = ui_font_line(UI_F_TITLE);
-
-	ui_text_tabular(a->r, ui_font(UI_F_TITLE), big, x, ui_line_y(UI_F_TITLE, y), -1, dt_col(theme()->text));
-	if (small && *small) dt_line_draw(a, x, y + line + DS_GRID, small, theme()->text_soft, -1);
-	return line + (small && *small ? DS_GRID + ui_font_line(UI_F_META) : 0);
-}
-
 void dt_spark(app *a, int x, int y, int w, int h, const float *v, int n, float lo, float hi)
 {
 	const SDL_Color c = dt_col(theme()->accent_ink);

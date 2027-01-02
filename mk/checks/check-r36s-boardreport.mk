@@ -6,7 +6,8 @@ CHECKS += check-r36s-boardreport
 #| name, address or file name; a start that mounts the boot partition read-only and writes it for
 #| a new pick alone; nothing to read, a read-only card and a busy boot partition no
 #| failure; a write that is stopped leaving no half file; setuplog saving it before the copy and
-#| each start running it after the home, never beside the launcher's load; and no
+#| each start running it after the home, never beside the launcher's load; the
+#| setup's record with the battery's voltage from `voltage_avg`, the file the RK817's driver has; and no
 #| R36S tree or kernel patch reading the panel's ID, which leaves a silent panel dark. Host
 #| shell, no device
 

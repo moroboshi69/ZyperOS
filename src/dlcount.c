@@ -358,7 +358,6 @@ void dl_count_stale(void)
 	g_stale = true;
 	g_one_ok = false;
 }
-bool dl_count_is_stale(void) { return g_stale || !g_lib_ok; }
 
 /* ---- the switches ---------------------------------------------------------------- */
 

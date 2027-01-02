@@ -125,7 +125,7 @@ Setup is one page of numbered steps. Choosing in one opens the next, and
    *Not sure*, for the R36S, keeps the card's default. The answer goes in a file on the
    image's boot partition on its way to the card (`zy_panel=<panel>` in
    `r36s-boot.txt`, for the R36S: `src-tauri/src/r36s.rs`,
-   `src-tauri/src/panels.rs`). If the screen stays black, pick another and
+   `src-tauri/src/panels.rs`). If the screen stays black or white, pick another and
    install again. For an R36S board that can take one, a window then asks
    whether a rumble motor was added. An update keeps two of the card's own
    lines whatever the board, once each: `zy_start=plain` (its last line) and
