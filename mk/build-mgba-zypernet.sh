@@ -5,7 +5,7 @@
 # Usage: sh mk/build-mgba-zypernet.sh [--missing] [destination.so]
 set -eu
 root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd)
-SHA=f645ebae0c535e3a6ece699a09428d36e46d9f0d9658f0156714c464978ed1ac
+SHA=db5992381ce633c34d355ecafb8ca5bc644457984b002ce3f2a88ffe216974e0
 vendor=${ZYPEROS_VENDOR:-$root/vendor}
 missing=
 if [ "${1:-}" = --missing ]; then missing=1; shift; fi
