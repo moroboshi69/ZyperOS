@@ -9,7 +9,7 @@ In a build with **Multiplayer**, select a game and press **X** for **Details**. 
 | System | Two Handhelds | Phone or Computer | USB Controller | Take Turns |
 |---|---|---|---|---|
 | NES · SNES | Each handheld runs the same console. The two exchange controller inputs. | The browser controls P2 and can receive the shared picture and sound. | The second controller operates P2. | Both players use the same buttons in turn. |
-| Nintendo 64 | Both handhelds use ParallelN64 with software rendering. They exchange buttons and stick positions. | A running game can keep hardware rendering. If video stops, use the phone as a controller. | The second controller operates P2. | Unavailable |
+| Nintendo 64 | Both handhelds use ParallelN64. They exchange buttons and stick positions. | A running game can keep hardware rendering. If video stops, use the phone as a controller. | The second controller operates P2. | Unavailable |
 | GB · GBC · GBA | Each handheld runs two linked consoles and shows its player's screen. | The handheld runs both consoles. The browser receives the second picture and sound. | The handheld shows both screens. The controller operates P2. | Unavailable |
 | Nintendo DS | Each handheld runs one DS. The two exchange local wireless packets. | The browser runs a second DS in WebAssembly after the host approves a game copy. | Unavailable | Unavailable |
 

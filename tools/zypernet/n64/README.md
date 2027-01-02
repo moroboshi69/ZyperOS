@@ -1,7 +1,8 @@
 # Nintendo 64 multiplayer checks
 
 Use the ARM64 ParallelN64 binary from `mk/build-parallel-n64.sh`.
-The matching core uses Angrylion software video and the cxd4 RSP.
+The lab and the desktop Diatom have no GPU. There the match uses Angrylion
+software video and the cxd4 RSP. Handhelds draw with Glide64 on their GPU.
 Both players use the same fixed options in `src/zypernet/n64.h`.
 The session enables two controllers and disconnects ports 3 and 4.
 N64 uses input delay. It does not allocate rollback snapshots.
@@ -26,6 +27,11 @@ Q and W control the shoulders. I, J, K and L control the C buttons.
 The arrow keys move the stick. Hold Shift for the N64 D-pad.
 To leave the lab, press Escape.
 
+The match on two GPUs is checked where the core is built.
+`mk/n64-start-check.sh` plays `tools/n64-drawtest.py --reads-back`, a
+cartridge that draws with its own picture, on two GPUs that give random
+pixels. The console's memory must come out the same on both.
+
 These tests check a synthetic cartridge. Real games can depend on clock
-hardware and require more CPU for software video. The checks do not
-establish game compatibility or performance on a physical handheld.
+hardware. The checks do not establish game compatibility or performance on
+a physical handheld.

@@ -14,7 +14,13 @@ Glide64 by the sum of the microcode's first 3 KB, GLideN64 by the name in its
 data. The program gives them that sum and that name. It draws nothing on a
 real Nintendo 64.
 
-    python3 tools/n64-drawtest.py OUT.z64 [--fp-delay]
+    python3 tools/n64-drawtest.py OUT.z64 [--fp-delay | --reads-back]
+
+With --reads-back each picture has a piece of itself in its corner, drawn from
+the memory the picture is in, and the program copies a line of it with the
+CPU: the two ways a game looks at what was drawn. Glide64 reads a picture back
+only for the games it knows by the name in the ROM, so this one carries one of
+those names.
 """
 import struct
 import sys
@@ -188,7 +194,28 @@ high:
 """
 
 
-def display_list(screen):
+# The CPU's own look at the picture just drawn: 64 pixels of the triangle on
+# the right, at 200,150, to 0x7000
+LOOK = f"""
+    sll t2, s6, 17
+    sll t3, s6, 16
+    addu t2, t2, t3
+    li t1, {(0xa0000000 | SCREEN) + 150 * 640 + 400}
+    addu t1, t1, t2
+    li t2, 0xa0007000
+    addiu t3, zero, 32
+looking:
+    lw t0, 0(t1)
+    sw t0, 0(t2)
+    addiu t1, t1, 4
+    addiu t2, t2, 4
+    addiu t3, t3, -1
+    bne t3, zero, looking
+    nop
+"""
+
+
+def display_list(screen, reads_back=False):
     c = []
 
     def w(a, b=0):
@@ -202,6 +229,8 @@ def display_list(screen):
     w(0xE7000000)
     w(0xED000000, 0x005003C0)                 # scissor: all of it
     w(0xFF10013F, screen)                     # draw there
+    if reads_back:
+        w(0xFD100000, TEXTURE)                # Glide64 measures the picture here, if nothing is drawn yet
     w(0xEF300000)                             # fill: the background, dark blue
     w(0xF7000000, 0x000D000D)
     w(0xF64FC3BC)
@@ -233,6 +262,22 @@ def display_list(screen):
     w(0xEF300000)                             # a green bar, filled
     w(0xF7000000, 0x07C107C1)
     w(0xF6000000 | (299 * 4) << 12 | 219 * 4, (20 * 4) << 12 | 210 * 4)
+    if reads_back:
+        # 64x32 of this picture as a texture, the triangle on the right from
+        # 200,130 on, and a rectangle of it
+        box = (200 * 4) << 12 | 130 * 4, (263 * 4) << 12 | 161 * 4
+        one_cycle((0xFCFFFFFF, 0xFFFCF279))
+        w(0xFD10013F, screen)
+        w(0xF5102000, 0x07000000)
+        w(0xE6000000)
+        w(0xF4000000 | box[0], 0x07000000 | box[1])
+        w(0xE7000000)
+        w(0xF5102000, 0x00080200)
+        w(0xF2000000 | box[0], box[1])
+        w(0xE4000000 | (300 * 4) << 12 | 42 * 4, (236 * 4) << 12 | 10 * 4)
+        w(0xE1000000, (200 * 32) << 16 | 130 * 32)
+        w(0xF1000000, 0x04000400)
+        w(0xE7000000)
     w(0xE9000000)
     w(0xDF000000)
     return b"".join(struct.pack(">II", *x) for x in c)
@@ -249,16 +294,19 @@ def vertex(x, y, s, t, r, g, b):
     return struct.pack(">hhhHhhBBBB", x, y, 0, 0, s * 32, t * 32, r, g, b, 255)
 
 
-def rom(fp_delay=False):
+def rom(fp_delay=False, reads_back=False):
     f = bytearray(0x100000)
     f[0:16] = struct.pack(">IIII", 0x80371240, 0x0000000F, 0x80000400, 0x00001444)
     f[0x20:0x34] = b"ZYPER DRAW TEST     "
     f[0x3B:0x40] = b"NZDE\0"
+    if reads_back:
+        f[0x20:0x34] = b"ZYPER extremeg TEST "
 
     def put(at, data):
         f[at + 0xC00:at + 0xC00 + len(data)] = data
 
-    boot, main = assemble(BOOT, 0xA4000040), assemble(MAIN, 0x80000400)
+    text = MAIN.replace("low:\n", LOOK + "low:\n", 1) if reads_back else MAIN
+    boot, main = assemble(BOOT, 0xA4000040), assemble(text, 0x80000400)
     if fp_delay:
         # Also copy the exception vector (ROM 0xd80 -> RDRAM 0x180).
         # COP1 is off. The branch at 0x8000040c takes a COP1 exception
@@ -279,7 +327,7 @@ def rom(fp_delay=False):
     f[0x40:0x40 + len(boot)] = boot
     put(CODE, main)
     for i in 0, 1:
-        d = display_list(SCREEN + i * 0x30000)
+        d = display_list(SCREEN + i * 0x30000, reads_back)
         assert len(d) <= 0x400
         put(LISTS + i * 0x400, d)
     put(VIEW, struct.pack(">8h", 640, 480, 511, 0, 640, 480, 511, 0))
@@ -295,7 +343,7 @@ def rom(fp_delay=False):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 and sys.argv[2:] != ["--fp-delay"]:
+    if len(sys.argv) != 2 and sys.argv[2:] not in (["--fp-delay"], ["--reads-back"]):
         sys.exit(__doc__)
     with open(sys.argv[1], "wb") as o:
-        o.write(rom(len(sys.argv) == 3))
+        o.write(rom("--fp-delay" in sys.argv, "--reads-back" in sys.argv))

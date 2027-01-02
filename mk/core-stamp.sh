@@ -92,8 +92,11 @@ ONLY='yabasanshiro-two-threads yabasanshiro'
 # have for it. Diatom starts a PlayStation game whose file is no memory card
 # with the card in the core's memory, so the core must format that card for
 # each game. A core without the patch is stale by its stamp; this is for a
-# tree that has Diatom's part and not the patch.
-NEEDS='diatom/src/save.c no_card( pcsx_rearmed-memcard-fresh.patch'
+# tree that has Diatom's part and not the patch. And a Nintendo 64 match of two
+# handhelds needs the core's switch that keeps the GPU's pixels out of the
+# console.
+NEEDS='diatom/src/save.c no_card( pcsx_rearmed-memcard-fresh.patch
+diatom/src/netplay.c zn_same_memory( parallel-n64-same-memory.patch'
 
 die() { echo "core-stamp: $*" >&2; exit 1; }
 

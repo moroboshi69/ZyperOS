@@ -32,10 +32,11 @@ typedef enum {
 
 /* The system's word in RUN, for a check of a line before anything is opened */
 bool diatom_match_system(const char *system);
-/* The other handheld found, and the core and the game agreed on. It waits for
- * that handheld to get here, up to two minutes, asking `leave` meanwhile. */
+/* The other handheld found, and the core and the game agreed on, and the way
+ * of drawing: `gpu`, this device gives a core one. It waits for that handheld
+ * to get here, up to two minutes, asking `leave` meanwhile. */
 bool diatom_match_open(const char *system, unsigned seat, const char *socket, const char *library,
-                       const char *game, bool (*leave)(void));
+                       const char *game, bool gpu, bool (*leave)(void));
 /* The agreed game to `core`, and its pads, its ports and its options */
 bool diatom_match_start(diatom_core *core);
 /* Both games are in, and stand at the same first frame. Waits as above. */

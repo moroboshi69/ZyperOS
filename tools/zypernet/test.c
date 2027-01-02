@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* A scripted peer and a small deterministic core. No sockets or game files. */
 #include "zypernet.h"
+#include "compare.h"
 #include "framepace.h"
 #include "capture.h"
 #include "cableid.h"
@@ -229,6 +230,37 @@ static bool sticks(const zn_pad pad[2], bool replay)
 		TEST(!pad[i].buttons && !pad[i].x && !pad[i].y && !pad[i].rx && !pad[i].ry);
 	live.tick++;
 	return true;
+}
+
+/* The sum of two consoles' memories, whole and a part a frame: any bit of it
+ * shows, wherever it is and however long the memory */
+static void compare(void)
+{
+	static const size_t sizes[] = { 1, 31, 32, 33, 128, 256, 2047, 2048, 8192 };
+	static uint8_t ram[8192];
+	for (size_t i = 0; i < sizeof ram; i++) ram[i] = (uint8_t)(i * 7 + (i >> 8));
+	for (size_t k = 0; k < sizeof sizes / sizeof *sizes; k++) {
+		const size_t n = sizes[k];
+		zn_sum whole = {0}, parts = {0};
+		zn_sum_add(&whole, ram, n);
+		for (unsigned p = 0; p < ZN_INTERVAL; p++) zn_sum_part(&parts, ram, n, p, ZN_INTERVAL);
+		TEST(!memcmp(&whole, &parts, sizeof whole)); /* every byte, once, in order */
+		for (size_t i = 0; i < n; i++) {
+			zn_sum other = {0};
+			ram[i] ^= 1u << (i % 8);
+			zn_sum_add(&other, ram, n);
+			ram[i] ^= 1u << (i % 8);
+			TEST(memcmp(&whole, &other, sizeof whole));
+		}
+		/* A difference that is gone again by the next look is still one */
+		zn_sum gone = {0};
+		ram[n - 1] ^= 0x80;
+		zn_sum_add(&gone, ram, n);
+		ram[n - 1] ^= 0x80;
+		zn_sum_add(&gone, ram, n);
+		zn_sum_add(&whole, ram, n);
+		TEST(memcmp(&whole, &gone, sizeof whole));
+	}
 }
 
 static void n64(void)
@@ -480,6 +512,7 @@ int main(void)
 	pacing();
 	cableid_sha256(rom, sizeof rom, sha);
 	profiles();
+	compare();
 	n64();
 	negotiation();
 	fresh(true, ZN_DELAY); open_game(false, ZN_OK); TEST(zn_step(session, 0) == ZN_INVALID);
