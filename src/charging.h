@@ -53,11 +53,14 @@ typedef struct ch_reading {
 	/* `ma` was read: false where the gauge has no current file (it then
 	 * reads 0, which is no answer), so the corner does not wait on one */
 	bool    ma_known;
+	/* The gauge says Charging */
+	bool    charging;
 } ch_reading;
 
 /* The fake gauge's line (plat_charge_read), "PCT MA MV [wall|computer|unknown
  * [ONLINE [HELD]]]", into `r` as a 3000 mAh battery: false when it is not
- * one. HELD 1 is held at the charge limit. */
+ * one. HELD 1 is held at the charge limit; 100% with a current still going in
+ * is Charging, as a gauge at 100% says it, and without one Full. */
 bool ch_fake_parse(const char *line, ch_reading *r);
 
 /* The charger's kind, once it is sure. The PHY names it a moment after the
@@ -106,6 +109,15 @@ void ch_eta_note(ch_eta *e, unsigned now, const ch_reading *r);
  * to CH_MA_TERM with the charge left: the last CH_CV_SHARE takes longer than
  * the current alone says. */
 int ch_eta_minutes(const ch_eta *e, unsigned now, const ch_reading *r);
+
+/* Whether the charge is over: the gauge says Full, or is at 100% with nothing
+ * going in. The level alone does not say it: it is at 100% while the charger
+ * still fills the battery, the last of its CV phase (a Brick took 490 mA at
+ * 99%, and its charger ends at 128). Where the gauge has no current, its
+ * Charging is the answer; where it has one, under CH_MA_OVER is over, as a
+ * charger that the handheld's own draw keeps from ending says Charging for
+ * good. */
+bool ch_full(const ch_reading *r);
 
 /* The screen's two lines: `speed` "Charging · 7.4 W · wall charger" (or
  * "Plugged in · ..." with nothing going in, "Charged · ..." full, and ""
