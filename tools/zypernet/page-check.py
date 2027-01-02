@@ -41,6 +41,7 @@ def site(status=200, where=None, wait=0, cert=None):
     s = Server(('127.0.0.1', 0), Handler)
     if cert:
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.minimum_version = ssl.TLSVersion.TLSv1_2
         tls.load_cert_chain(cert)
         s.socket = tls.wrap_socket(s.socket, server_side=True)
     threading.Thread(target=s.serve_forever, daemon=True).start()

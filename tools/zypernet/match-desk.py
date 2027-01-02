@@ -18,6 +18,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import secrets
 import shutil
 import signal
 import socket
@@ -36,18 +37,20 @@ ROM = b'NES\x1a' + bytes(16380)
 
 
 def port():
-    """Free for the broker's TCP and for its discovery. The system picks one
-    for TCP, and another program can have its number for UDP: then the next one,
-    with this one held until it is found"""
-    with socket.socket() as tcp, socket.socket(type=socket.SOCK_DGRAM) as udp:
-        tcp.bind(('127.0.0.1', 0))
-        number = tcp.getsockname()[1]
-        try:
-            udp.bind(('', number))
-        except OSError as e:
-            if e.errno != errno.EADDRINUSE: raise
-            return port()
-        return number
+    """Free for the broker's TCP, on loopback, and for its discovery, which the
+    broker opens on every address. So it is one below those that macOS and Linux
+    give out (from 49152 and 32768): a connection of another program never has it
+    on an address that is not asked here"""
+    while True:
+        number = secrets.choice(range(20000, 32768))
+        with socket.socket() as tcp, socket.socket(type=socket.SOCK_DGRAM) as udp:
+            try:
+                tcp.bind(('127.0.0.1', number))
+                udp.bind(('127.0.0.1', number))
+            except OSError as e:
+                if e.errno != errno.EADDRINUSE: raise
+                continue
+            return number
 
 
 class Handheld:

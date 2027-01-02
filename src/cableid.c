@@ -433,32 +433,28 @@ static void parents_of(const char *path)
 	mkdir(dir, 0755);
 }
 
-/* `value` kept at `path` unless a file is there already: written beside
- * it, then renamed in under a lock on the folder, so two at once keep one.
- * Never link(): FAT32 and exFAT, the card's file systems, have none, and a
- * value the card never kept was another one at each start. What `path`
- * holds after, into `out`; false when it holds nothing. */
+/* `value` kept at `path` unless the file there says something already. The
+ * file is opened, or made, in one step, locked and looked at, and all of it
+ * through that one descriptor: two at once keep one, and nothing that comes
+ * there in between is written over. A power cut can leave an empty one, and
+ * it is filled. Never link(): FAT32 and exFAT, the card's file
+ * systems, have none, and a value the card never kept was another one at each
+ * start. What `path` holds after, into `out`; false when it holds nothing. */
 static bool keep_at(const char *path, const char *value, char *out, size_t n)
 {
-	char tmp[320], line[24], dir[300];
-	char *slash;
-	int fd, lock = -1;
+	char line[24];
+	struct stat st;
+	int fd;
 
 	parents_of(path);
-	snprintf(tmp, sizeof tmp, "%s.%ld", path, (long)getpid());
 	snprintf(line, sizeof line, "%s\n", value);
-	if ((fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644)) >= 0) {
-		bool whole = write(fd, line, strlen(line)) == (ssize_t)strlen(line) && fsync(fd) == 0;
+	if ((fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0644)) >= 0) {
+		if (flock(fd, LOCK_EX) == 0 && fstat(fd, &st) == 0 && st.st_size == 0) {
+			bool whole = write(fd, line, strlen(line)) == (ssize_t)strlen(line) && fsync(fd) == 0;
 
-		close(fd);
-		snprintf(dir, sizeof dir, "%s", path);
-		if ((slash = strrchr(dir, '/')) && slash != dir) {
-			*slash = '\0';
-			if ((lock = open(dir, O_RDONLY | O_CLOEXEC)) >= 0) flock(lock, LOCK_EX);
+			if (!whole && ftruncate(fd, 0) != 0) fprintf(stderr, "cable: %s holds a part of a value\n", path);
 		}
-		/* Taken already: the one there is read back below */
-		if (!whole || access(path, F_OK) == 0 || rename(tmp, path) != 0) unlink(tmp);
-		if (lock >= 0) close(lock);
+		close(fd);
 	}
 	return read_word(path, out, n) && made_ok(out);
 }

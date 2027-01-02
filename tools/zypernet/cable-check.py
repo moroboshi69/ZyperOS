@@ -24,7 +24,7 @@ VERSION, HEAD, SIZE = 1, 8, 128
 
 def port():
     with socket.socket() as s:
-        s.bind(('', 0))
+        s.bind((HERE, 0))
         return s.getsockname()[1]
 
 
