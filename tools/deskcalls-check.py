@@ -9,8 +9,7 @@ shared file has to sit inside `#ifdef ZYPEROS_DESK`, or in a file's part that
 `#ifndef ZYPEROS_DESK` leaves through its `#else`.
 
 The desk's functions are the ones its own headers declare (src/device/desk*.h).
-A file's own function of such a name (src/link_screen.c's desk_cable, with
-its stand-in for a handheld) is that file's, and no call into the desk."""
+A file's own function of such a name is that file's, and no call into the desk."""
 import re
 import sys
 from pathlib import Path

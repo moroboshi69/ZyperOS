@@ -20,7 +20,7 @@
 #include "i18n.h"
 #include "keyhints.h"
 #include "levels.h"
-#include "zypernet/launcher/link.h"
+#include "handname.h"
 #include "zypernet/launcher/ownradio.h"
 #include "linkpanel.h"
 #include "loadstate.h"
@@ -78,7 +78,7 @@ void sync_start(app *a)
 			n++;
 		}
 	}
-	syncd_init(link_self_name(), plat_system_has("syncthing"), names, cores, n);
+	syncd_init(handname(), plat_system_has("syncthing"), names, cores, n);
 	syncd_set_model(plat_profile() ? plat_profile()->id : "");
 	/* What Syncs' BIOS group judges Bios/'s files by (src/syncbios.h) */
 	syncd_bios_sizes(a->sys.firmware, a->sys.nfirmware);
@@ -202,7 +202,7 @@ static bool engine_up(app *a, const char *heading)
 	return false;
 }
 
-/* ---- the pairing pages (the Link Cable's panel) ------------------------- */
+/* ---- the pairing pages (linkpanel.h) ------------------------- */
 
 typedef struct {
 	const char *big, *lines[LINKPANEL_LINES], *code, *legend;

@@ -35,7 +35,6 @@
 #include "mp4c.h"
 #include "zypernet/launcher/browser.h"
 #include "linebreak.h"  /* lb_breaks_at: where Chinese and Japanese may break */
-#include "link_screen.h"
 #include "multiplayer_local.h"
 #include "multiplayer_screen.h"
 #include "zypernet/launcher/device.h"
@@ -3380,84 +3379,6 @@ void game_reset_ask(app *a)
 	if (c.bg) SDL_DestroyTexture(c.bg);
 }
 
-/* The Link Cable's page over a game that just started on Gambatte for it
- * (link_restart_on_core): over the paused frame as Reset Game's question
- * is, then the game goes on, linked or not */
-void game_link_open(app *a)
-{
-	gm_ctx c = { 0 };
-	link_page_end end;
-
-	c.a = a;
-	c.bg = load_paused(a->r);
-	gm_preview_frame(c.bg);
-	end = link_page(a, c.bg);
-	gm_preview_frame(NULL);
-	/* X on the page is Quit here too, as on the in-game menu's rows */
-	if (end == LINK_PAGE_QUIT) {
-		gm_quit();
-		if (c.bg) SDL_DestroyTexture(c.bg);
-		return;
-	}
-	if (plat_run_power_pressed() || want_quit || !a->running) {
-		if (!plat_run_power_pressed()) plat_resident_line("STOP");
-		if (c.bg) SDL_DestroyTexture(c.bg);
-		return;
-	}
-	gm_resume(a, c.bg);
-	if (c.bg) SDL_DestroyTexture(c.bg);
-}
-
-/* A menu on one linked handheld pauses both games (DESIGN.md 11.72): Diatom
- * holds this one inside its frame while the other's menu is open (PAUSED
- * for=link), and link_held says so over the paused frame until Diatom says
- * LINKBACK; then the game goes on as from the menu */
-void game_link_held(app *a)
-{
-	gm_ctx c = { 0 };
-	link_held_end end;
-
-	c.a = a;
-	c.bg = load_paused(a->r);
-	gm_preview_frame(c.bg);
-	end = link_held(a, c.bg);
-	gm_preview_frame(NULL);
-	if (end == LINK_HELD_QUIT) gm_quit();
-	if (end != LINK_HELD_ON || want_quit || !a->running) {
-		if (end == LINK_HELD_ON) plat_resident_line("STOP");
-		if (c.bg) SDL_DestroyTexture(c.bg);
-		return;
-	}
-	gm_resume(a, c.bg);
-	if (c.bg) SDL_DestroyTexture(c.bg);
-}
-
-/* The other linked handheld's game went (DESIGN.md 11.72): Diatom holds this
- * one, inside its frame or before it, rather than let it read 0xFF from a
- * partner that is gone (PAUSED for=linklost); link_lost_ask asks what next
- * over the paused frame. Linked again (the core's link as it was, or as the
- * page set it) or alone (the core's link off), the game goes on as from the
- * menu, and the core reads its link's options then */
-void game_link_lost(app *a)
-{
-	gm_ctx c = { 0 };
-	link_lost_end end;
-
-	c.a = a;
-	c.bg = load_paused(a->r);
-	gm_preview_frame(c.bg);
-	end = link_lost_ask(a, c.bg);
-	gm_preview_frame(NULL);
-	if (end == LINK_LOST_QUIT) gm_quit();
-	if (end == LINK_LOST_QUIT || end == LINK_LOST_STOPPED || want_quit || !a->running) {
-		if (end != LINK_LOST_QUIT && end != LINK_LOST_STOPPED) plat_resident_line("STOP");
-		if (c.bg) SDL_DestroyTexture(c.bg);
-		return;
-	}
-	gm_resume(a, c.bg);
-	if (c.bg) SDL_DestroyTexture(c.bg);
-}
-
 /* MENU+SELECT in a game: Diatom paused it for that (PAUSED for=quick), and
  * Quick Settings opens over the paused frame. The game goes on as the sheet
  * closes, whatever closed it but POWER and the launcher's own end. */
@@ -3530,10 +3451,9 @@ void game_lid(app *a)
 	paused_backdrop(a, frame, 0.0f);
 	plat_present();
 	while (!want_quit && a->running) {
-		/* As every screen over a paused game: the Link Cable's beat goes
-		 * on, and a transfer or Sync at work says so (task_note), which
-		 * is what keeps the shut handheld awake for it. Before the poll,
-		 * whose lid frame asks. */
+		/* As every screen over a paused game: a transfer or Sync at work
+		 * says so (task_note), which is what keeps the shut handheld awake
+		 * for it. Before the poll, whose lid frame asks. */
 		tick_theme(a);
 		plat_input_poll(&a->in);
 		mp4_poll();

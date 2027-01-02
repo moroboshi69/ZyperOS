@@ -140,7 +140,7 @@ SIGN = [
     ("src/zypernet/launcher/session.c", "start", "if (s->phone && mp_sys.free_port) mp_sys.free_port();", "before its program starts for a browser"),
     ("src/ownnet.c", "scan_begin", "if (hotspot_in_use()) return false;", "a scan for a game cannot take over a browser hotspot"),
     ("src/share_screen.c", "share_private_network", "return G.hot || G.joined;", "a Share Games scan leaves the joined network available"),
-    ("src/shareview_screen.c", "op_net_addr", "if (link_private_network() || zn_own_network() || share_private_network()) return false;", "private game networks cannot serve a Wi-Fi share"),
+    ("src/shareview_screen.c", "op_net_addr", "if (zn_own_network() || share_private_network()) return false;", "private game networks cannot serve a Wi-Fi share"),
     ("src/hotspot.c", "ap_begin", "if (!write_file(UDHCPD_CONF,", "a missing DHCP configuration stops startup"),
     ("src/menu_runner.c", "wifi_key", "if (hotspot_in_use()) return MENU_DONE;", "a Wi-Fi page left under Quick Settings closes before changing the hotspot"),
     ("src/hotspot.c", "hotspot_poll", 'if (!alive(g_udhcpd)) { g_udhcpd = 0; fail("udhcpd stopped"); break; }', "a failed DHCP child ends the hotspot"),
@@ -444,18 +444,14 @@ beside = body("spawn.c", "child")
 check(not [x for x in files[SESSION] if PROGRAM.search(x)] and
       re.findall(r"\bspawn_talk\b|\bspawn\w*\s*\(", "\n".join(files[SESSION])) == ["spawn_talk", "spawn("] and
       at(body(SESSION, "start"), "mp_sys.spawn(args, &s->fd)") >= 0 and
-      len(re.findall(r"\bstart\(s, args, n\)", "\n".join(files[SESSION]))) == 3,
+      len(re.findall(r"\bstart\(s, args, n\)", "\n".join(files[SESSION]))) == 2,
       "session.c starts its program in one place, by spawn_talk")
 check(-1 < at(pair, '!path(exe, sizeof exe, root, "zypernet")') < at(pair, "args[n++] = exe;") and
       at(body(SESSION, "mp_begin_stream"), "args[n++] = (char *)to->exe;") >= 0 and
       at(body("zypernet/launcher/browser.c", "serve"), ".exe = zn_calls->zypernet,") >= 0 and
-      at(body(SESSION, "mp_begin_cable"), "args[n++] = (char *)to->exe;") >= 0 and
-      at(body("zypernet/launcher/linkway.c", "linkway_meet"), "return mp_begin_cable(&g.s, &(mp_cable){ g.exe,") >= 0 and
-      -1 < at(body("link_screen.c", "link_setup"), 'snprintf(program, sizeof program, "%s/zypernet", P_ROOT);') <
-      at(body("link_screen.c", "link_setup"), "linkway_use(program, desk_port());") and
       -1 < at(body("zypernet/launcher/device.c", "zn_setup"), 'snprintf(g_program, sizeof g_program, "%s/zypernet", P_ROOT);') <
       at(body("zypernet/launcher/device.c", "zn_setup"), "g_seats.zypernet = g_program;"),
-      "and that program is ZyperNet's, for two handhelds, for a browser and for the Link Cable")
+      "and that program is ZyperNet's, for two handhelds and for a browser")
 check(-1 < at(beside, "pid = fork();") < at(beside, "if (pid > 0) return (long)pid;") < at(beside, "execv(argv[0], argv);") and
       "_exit(127);" in beside[at(beside, "execv(argv[0], argv);") + 1] and at(body("spawn.c", "spawn_talk"), "pid = child(argv, -1, pair[1]);") >= 0,
       "spawn_talk's program runs in a child, and the launcher stays on the screen")

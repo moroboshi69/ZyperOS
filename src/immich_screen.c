@@ -17,7 +17,7 @@
 #include "immichd.h"
 #include "keyboard.h"
 #include "levels.h"
-#include "zypernet/launcher/link.h"
+#include "handname.h"
 #include "mesh_screen.h"
 #include "meshd.h"
 #include "panel.h"
@@ -95,7 +95,7 @@ void immich_start(app *a)
 		for (int k = 0; n < 128 && (f = lib_shelf_folder(a->sys.systems[i].home, a->sys.systems[i].folder, k, NULL)); k++)
 			if (f[0]) sys[n++] = (immichd_system){ f, a->sys.systems[i].name };
 	immichd_private_network(&(immichd_private){ mesh_carries, private_named, mesh_network, private_devices });
-	immichd_init(link_self_name(), sys, n);
+	immichd_init(handname(), sys, n);
 	if (!shot_immich) farvid_init();
 	if (shot_immich) {
 		const char *k = shot_immich;

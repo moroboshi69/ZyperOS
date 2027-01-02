@@ -6,6 +6,12 @@
 #include <stdio.h>
 #include <string.h>
 
+sharecable_end sharecable_end_of(bool asks, bool host, bool fed)
+{
+	if (asks || host) return SHARECABLE_END_GIVES;
+	return fed ? SHARECABLE_END_FED : SHARECABLE_END_NONE;
+}
+
 void sharecable_use(sharecable *c, const sharecable_ops *ops)
 {
 	memset(c, 0, sizeof *c);

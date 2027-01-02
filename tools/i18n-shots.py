@@ -1106,9 +1106,9 @@ CONFIRM_QUESTIONS = (
     "album-swap", "album-forever", "album-forever-stays", "album-full", "album-full-stays", "media-video-delete", "sgdb-unlink", "ss-unlink", "snaps-delete-all",
     "reset-buttons-game", "reset-buttons-all", "usb-offer", "dl-sign-out", "dl-delete-videos",
     "dl-delete-cheats", "dl-delete-sets", "dl-sys-videos", "dl-sys-sets", "dl-sys-cheats", "bt-forget",
-    "link-gambatte", "update-test", "phone-net", "iphone-net", "card2-ask", "game-delete-sync", "sync-stop",
+    "update-test", "phone-net", "iphone-net", "card2-ask", "game-delete-sync", "sync-stop",
     "mesh-sign-out", "coreopts-reset", "report-metered", "dl-metered", "report-wifi", "test-start", "test-done", "test-done-off",
-    "wifi-stop-users", "wifi-off-player", "wifi-off-link", "hot-off-player", "hot-off-link", "hot-off-xfer", "hot-off-share",
+    "wifi-stop-users", "wifi-off-player", "hot-off-player", "hot-off-xfer", "hot-off-share",
     "boardtest-stop", "boardtest-early", "boardtest-done",
     "coreopts-reset-shelf", "coreopts-start", "immich-disconnect", "immich-card", "immich-new-card", "immich-net", "immich-gone", "drive-ssh", "cable-ssh", "cable-ssh-in",
     "power-off", "wifi-off-xfer", "wifi-off-ssh", "wifi-off-share", "share-show-all")

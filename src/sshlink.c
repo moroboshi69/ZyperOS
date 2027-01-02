@@ -121,7 +121,7 @@ sshlink_mode sshlink_step(sshlink_plan *p, const sshlink_facts *f, sshlink_mode 
 	const bool cable = f->cable && !f->cable_off;
 	sshlink_mode want;
 
-	/* The Link Cable's network: nothing of ours listens on it */
+	/* Two handhelds' own network: nothing of ours listens on it */
 	if (g.link) g.radio = g.over_wifi = false;
 	if (!cable) p->spent = false;               /* the next plug is a fresh one */
 	/* The cable's ended by itself, the cable still in: a lockout or a

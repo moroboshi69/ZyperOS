@@ -486,9 +486,9 @@ int main(void)
 		CHECK(m == SSHLINK_OFF, "the radio gone, SSH over Wi-Fi went on: %d", (int)m);
 	}
 
-	printf("  the Link Cable's network (src/zypernet/launcher/link.h: link_holds_radio):\n");
+	printf("  two handhelds' own network (src/zypernet/launcher/ownradio.h: zn_own_radio):\n");
 	{
-		/* Its code is four digits: no SSH over Wi-Fi while the link holds
+		/* A handheld near can join it: no SSH over Wi-Fi while two hold
 		 * the radio, one running ended, and back after; the cable's own,
 		 * on the cable's address, as without a radio */
 		sshlink_plan p = { SSHLINK_NET, false };
@@ -498,17 +498,17 @@ int main(void)
 		sshlink_mode m;
 
 		m = sshlink_step(&p, &link, SSHLINK_NET);
-		CHECK(m == SSHLINK_OFF, "SSH over Wi-Fi went on over the Link Cable's network: %d", (int)m);
+		CHECK(m == SSHLINK_OFF, "SSH over Wi-Fi went on over two handhelds' network: %d", (int)m);
 		p.mode = SSHLINK_OFF;
 		m = sshlink_step(&p, &link, SSHLINK_OFF);
-		CHECK(m == SSHLINK_OFF, "SSH over Wi-Fi started on the Link Cable's network: %d", (int)m);
+		CHECK(m == SSHLINK_OFF, "SSH over Wi-Fi started on two handhelds' network: %d", (int)m);
 		m = sshlink_step(&p, &link_cable, SSHLINK_OFF);
-		CHECK(m == SSHLINK_CABLE, "the cable's SSH, with the link holding the radio: %d", (int)m);
+		CHECK(m == SSHLINK_CABLE, "the cable's SSH, with two handhelds holding the radio: %d", (int)m);
 		p.mode = SSHLINK_OFF;
 		p.spent = false;
 		m = sshlink_step(&p, &wifi, SSHLINK_OFF);
-		CHECK(m == SSHLINK_NET, "SSH over Wi-Fi not back after the link: %d", (int)m);
-		CHECK(sshlink_want_port(&link, true) == SSHLINK_OFF, "a port's SSH over the Link Cable's network");
+		CHECK(m == SSHLINK_NET, "SSH over Wi-Fi not back after the match: %d", (int)m);
+		CHECK(sshlink_want_port(&link, true) == SSHLINK_OFF, "a port's SSH over two handhelds' network");
 	}
 
 	printf("  what dropbear is started with (sshlink_argv):\n");

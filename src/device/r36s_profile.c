@@ -82,12 +82,12 @@ extern const dev_default dev_coreopts_r36s[];
 	 * computer on the cable, the port held for it as File Transfer holds it \
 	 * (src/usbport.h). Not tried on an R36S yet */ \
 	.guests = true, \
-	/* The Game Boy's Link Cable: the in-game row (link_wifi, which also \
-	 * lets a USB Wi-Fi adapter carry it, as the Pixel 2's) and one USB-C \
+	/* Two handhelds in one game: over a USB Wi-Fi adapter's own network \
+	 * (link_wifi, as the Pixel 2's) and one USB-C \
 	 * cable with a Pixel 2 (link_cable). Its OTG port is a host from the \
 	 * boot on (ROLE=host), so on the cable it always gives the power and \
 	 * joins, and the Pixel 2 is the gadget that hosts at its own cable \
-	 * address (link.h). Tried with a Pixel 2 on the cable (2026-12-02: two \
+	 * address (sharecable.h). Tried with a Pixel 2 on the cable (2026-12-02: two \
 	 * games of 5 and 15 minutes); over an adapter's Wi-Fi not yet. Two \
 	 * R36Ses have no cable link: neither port is ever the gadget. */ \
 	.link_wifi = true, \

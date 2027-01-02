@@ -403,15 +403,6 @@ bool ctl_poll(app *a, int at)
 	return false;
 }
 
-void ctl_open_after(const char *path, const char *core)
-{
-	memset(&g_ctl_next, 0, sizeof g_ctl_next);
-	g_ctl_next.verb = CTL_OPEN;
-	snprintf(g_ctl_next.path, sizeof g_ctl_next.path, "%s", path);
-	snprintf(g_ctl_next.core, sizeof g_ctl_next.core, "%s", core ? core : "");
-	g_ctl_next_on = true;
-}
-
 /* The shelf's turn: an open waiting for the game it quit, else a command */
 bool ctl_shelf_turn(app *a)
 {

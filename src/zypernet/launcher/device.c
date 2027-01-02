@@ -20,7 +20,6 @@
 #include "../../webtheme.h"
 #include "../gameshare.h"
 #include "../../ownnet.h"
-#include "link.h"
 #include "ownradio.h"
 
 #ifdef ZYPEROS_DESK
@@ -340,7 +339,7 @@ static const char *desk_addr(bool host) { (void)host; return ""; }
 
 const char *zn_own_problem(void)
 {
-	if (link_holds_radio() || share_holds_radio() || screenshare_running() ||
+	if (share_holds_radio() || screenshare_running() ||
 	    (sshlink_running() == SSHLINK_NET && sshlink_sessions() > 0)) return T(S_MULTIPLAYER_BUSY);
 	return desk_air() || hotspot_available() ? NULL : T(S_MULTIPLAYER_NO_WIFI);
 }

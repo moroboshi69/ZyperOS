@@ -436,7 +436,7 @@ ko = 다른 ZyperOS 기기와 함께해요. 플레이어마다 화면이 따로�
 ru = С другим устройством ZyperOS. У каждого свой экран.
 
 [multiplayer.cable_game]
-note = Under Multiplayer's list on a Game Boy or Game Boy Color game, with the cursor on Two Handhelds, in multiplayer.paired's place: what this is for a player who knows the console's own cable. Link Cable is that cable's name (link.row). Two sentences, a line each.
+note = Under Multiplayer's list on a Game Boy or Game Boy Color game, with the cursor on Two Handhelds, in multiplayer.paired's place: what this is for a player who knows the console's own cable. Link Cable is that cable's name, as Nintendo wrote it in this language. Two sentences, a line each.
 en = The Game Boy's Link Cable. Each player keeps their own save.
 zh-Hans = Game Boy 的联机线。每位玩家保留自己的存档。
 es = El Cable Link de Game Boy. Cada jugador conserva su partida guardada.

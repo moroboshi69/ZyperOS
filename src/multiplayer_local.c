@@ -10,7 +10,7 @@
 #include "ctl_channel.h"
 #include "dlq.h"
 #include "levels.h"
-#include "link_screen.h"
+#include "linkpanel.h"
 #include "linked_screen.h"
 #include "ingame_screen.h"
 #include "launch_screen.h"
@@ -87,7 +87,7 @@ void multiplayer_match_tick(void)
 static void held_panel(app *a, SDL_Texture *bg, float k)
 {
 	paused_backdrop(a, bg, k);
-	link_held_match(a);
+	linkpanel_held(a, T(S_MULTIPLAYER_HELD));     /* a match says no name of the other handheld's */
 #ifdef ZYPEROS_DESK
 	desk_note_focus(T(S_MULTIPLAYER_ROW), -1, T(S_MULTIPLAYER_HELD));
 #endif
@@ -108,7 +108,7 @@ void multiplayer_match_shot(int sys, const game_entry *game, gm_match match)
 
 /* Over the game while the other handheld's menu is open, until that one goes
  * on. MENU opens this one's own menu, and from there this player says when
- * it goes on; X is Quit, as on the Link Cable's same panel. */
+ * it goes on; X is Quit, as in a linked game. */
 typedef enum { HELD_ON, HELD_MENU, HELD_QUIT } held_end;
 
 static held_end held_match(app *a, SDL_Texture *bg)

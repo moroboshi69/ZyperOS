@@ -3,19 +3,19 @@
 #define ZYPEROS_CABLELINK_H
 
 /* One USB-C cable between two handhelds, as each end's port makes it a
- * network: the Link Cable's Host and Join on the cable (src/zypernet/launcher/link.h, where
- * the cable's two ends are told whole; src/link_screen.c) and Share Games'
- * cable (src/sharecable.h, src/share_screen.c). The end that gives power is
+ * network: Two Handhelds' way on the cable (src/zypernet/launcher/device.c) and Share
+ * Games' (src/share_screen.c); the cable's two ends are told whole in
+ * src/sharecable.h. The end that gives power is
  * the USB host: usbrole makes its port one for the plug on it, and it meets
  * the other's network gadget as it meets a phone's, with the one address
  * the other's udhcpd gives. The end that is fed binds that gadget, as USB
  * File Transfer does, at its own address (src/cableid.h). Each end's start,
  * its look and its end are here, over the platform's hooks, so both features
  * do the same on the port; which end does what, and when, is the feature's.
- * One at a time in the launcher: the Link Cable's is in a game, Share
+ * One at a time in the launcher: Two Handhelds' is in a game, Share
  * Games' on the home.
  *
- * `who` begins each line these say in the log: "link" for the Link Cable,
+ * `who` begins each line these say in the log: "link" for Two Handhelds,
  * "share" for Share Games. */
 
 #include <stdbool.h>

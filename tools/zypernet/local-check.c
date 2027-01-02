@@ -130,7 +130,7 @@ void game_match_keys(const system_cfg *s, const char *file, char *keys, size_t n
 	snprintf(map, mapn, "%s", n64 ? MAP : "");
 }
 void game_look_send(app *a, int o) { match_is(a); CHECK(t.run == 1 && !t.waits); t.looked = true; }
-void link_held_match(app *a) { CHECK(t.pair && t.paused); t.helds++; }
+void linkpanel_held(app *a, const char *big) { (void)big; CHECK(t.pair && t.paused); t.helds++; }
 bool plat_resident_radio(void) { return t.test != NO_SUPPORT; }
 bool plat_resident_temporary(void) { return t.test != NO_SUPPORT; }
 void plat_resident_run_keys(const char *keys) { snprintf(t.keys, sizeof t.keys, "%s", keys); }

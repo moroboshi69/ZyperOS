@@ -23,7 +23,7 @@
 #include "i18n.h"
 #include "keyboard.h"
 #include "levels.h"
-#include "zypernet/launcher/link.h"
+#include "handname.h"
 #include "zypernet/launcher/ownradio.h"
 #include "meshart.h"
 #include "localaddress.h"
@@ -86,7 +86,7 @@ static void shot_network(const char *kind);
 
 void mesh_start(void)
 {
-	meshd_init(link_self_name(), plat_system_has);
+	meshd_init(handname(), plat_system_has);
 	httpd_on_close(meshd_note_closed);
 	if (g_shot_kind) shot_network(g_shot_kind);
 }
@@ -175,7 +175,7 @@ static const char *own_name(const mesh_view *v)
 {
 	/* Private, unlike in Sync: a service can make it from the account's
 	 * name */
-	return private_name(v->st.name[0] ? v->st.name : link_self_name());
+	return private_name(v->st.name[0] ? v->st.name : handname());
 }
 
 static const char *dev_name(const mesh_device *d)
@@ -816,7 +816,7 @@ static void code_name(mesh_view *v, unsigned now)
 	}
 	v->name_seen = now ? now : 1;
 	v->local[0] = 0;
-	if (link_holds_radio() || zn_own_radio() || share_holds_radio() || !webway_net_addr(wifi, sizeof wifi) ||
+	if (zn_own_radio() || share_holds_radio() || !webway_net_addr(wifi, sizeof wifi) ||
 	    strlen(wifi) != strcspn(v->typed, ":/") || strncmp(wifi, v->typed, strlen(wifi))) {
 		mdns_drop_idle(v->name_claim);
 		v->name_claim = 0;

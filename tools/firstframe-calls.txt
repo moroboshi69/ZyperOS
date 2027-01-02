@@ -124,6 +124,7 @@ games_moved_finish a move from the File Transfer page that did not end, ended be
 games_reset
 games_select
 getenv
+handname_start the name that other handhelds list this one by, which Sync and the private network begin with: one small file of /sys
 heat_init
 heat_watch
 home_pack_open the home's pictures, read with one read
@@ -159,9 +160,6 @@ lib_read_again
 lib_read_step
 lib_saves_at the scan picks the copy of a game that has its save by these two folders' names: two strings copied, nothing read
 lid_init a launcher that starts again with the lid shut is dark from its first picture: the profile, and one small file in /tmp
-link_desk_holds_idle
-link_setup
-link_shot_parse
 logcap_start
 long_task_busy
 look_bar_colors

@@ -76,10 +76,10 @@ void plat_iphone_pair(bool on);   /* optional: nothing */
 int plat_iphone_answered(void);        /* optional: -1 */
 void plat_iphone_answer(bool yes);     /* optional: nothing */
 /* The device the port powers is another ZyperOS handheld (phonelink.h's
- * phonelink_is_handheld): the Link Cable's other end, never asked about as
+ * phonelink_is_handheld): the other end of a cable between two, never asked about as
  * a phone */
 bool plat_usb_handheld(void);   /* optional: false */
-/* The Link Cable's joiner on the USB-C cable (src/zypernet/launcher/link.h): while `on`, this
+/* The joiner of two on the USB-C cable (src/cablelink.h): while `on`, this
  * handheld's own cable address (plat_cable_addr, USB File Transfer's
  * gadget's, which a development image's Developer Mode binds at boot and
  * which stays on usb0 after any File Transfer) is taken off and not put

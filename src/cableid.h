@@ -166,8 +166,7 @@ bool cableid_if_peer(const char *ifname, char *own, size_t on, char *peer, size_
 /* Whether `other` is on the network of `own`, as this handheld's interfaces
  * are now: one that is up has `own`, and `other` is inside its mask. `own` for
  * both asks whether the address is here. IPv4, in network order. ZyperNet asks
- * it of each end of a Link Cable, at the start and while it is linked
- * (src/zypernet/cable.h). */
+ * it of the two ends of a match while it goes on (src/zypernet/heard.c). */
 bool cableid_near(uint32_t own, uint32_t other);
 
 /* udhcpd's file for `id`: usb0, the computer's one address, the /30, the

@@ -574,7 +574,6 @@ bool core_offered_at(const system_cfg *s, int i, char *out, int cap);
  * round them */
 #define GAME_CORES 8
 bool core_game_get(const system_cfg *s, const char *file, char *out, int cap);
-void core_game_set(const system_cfg *s, const char *file, const char *core);
 int  core_game_choices(const system_cfg *s, const char *file, char (*out)[CFG_STR], int max, int *at);
 void core_game_step(const system_cfg *s, const char *file, int d, char *out, int cap);
 /* The cores Diatom maps ahead, the home's (src/premap.h, src/premap_home.c):

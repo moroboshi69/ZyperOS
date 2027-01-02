@@ -288,7 +288,8 @@
 #include "testbuild_screen.h"
 #include "boardtest.h"
 #include "boardtest_screen.h"
-#include "link_screen.h"
+#include "handname.h"
+#include "linkpanel.h"
 #include "linked_screen.h"
 #include "tour_screen.h"
 #include "devmode_screen.h"
@@ -1035,11 +1036,11 @@ void core_load(app *a)
 
 /* ---------- a game's own core (2026-11-27) -------------------------------
  *
- * My decision with the Link Cable: a game can run on a core of its own
- * among its shelf's, over the shelf's Core row. Kept as core.<TAG>.<file>
- * (as a game's own buttons are map.<tag>.<file>); none, the shelf's choice.
- * The Link Cable's question on mGBA sets it to Gambatte for that game
- * alone; its details page's Core row steps it, Shelf's Choice first. */
+ * My decision: a game can run on a core of its own among its shelf's, over the
+ * shelf's Core row. Kept as core.<TAG>.<file> (as a game's own buttons are
+ * map.<tag>.<file>); none, the shelf's choice. Its details page's Core row
+ * steps it, Shelf's Choice first. A match lends a core for one start and
+ * changes nothing here (src/linked_screen.c). */
 static void core_game_key(const system_cfg *s, const char *file, char *key, size_t n)
 {
 	snprintf(key, n, "core.%s.%s", s->tag, file);
@@ -1124,7 +1125,7 @@ bool core_game_get(const system_cfg *s, const char *file, char *out, int cap)
 	return false;
 }
 
-void core_game_set(const system_cfg *s, const char *file, const char *core)
+static void core_game_set(const system_cfg *s, const char *file, const char *core)
 {
 	char key[CFG_STR + LIB_PATH + 16];
 
@@ -4269,9 +4270,6 @@ static void on_game_tick(void)
 	/* Share Screen's, the same: who watches is told over the game too */
 	screenshare_poll_game();
 	late_work_look();
-	/* The Game Boy's Link Cable (src/zypernet/launcher/link.h): the beat to the other
-	 * handheld, and a lost link said over the game. Bounded. */
-	link_tick(plat_now_ms());
 	/* The chip's temperature, every HEAT_POLL_MS; "Getting hot" over the
 	 * game when it passes the trip, ahead of any pop-up waiting */
 	heat_tick();
@@ -5705,7 +5703,7 @@ void snap_draw(app *a, mm_pose pose)
 		return;
 	}
 	if (s->kind == PANEL_LINK) {
-		link_panel(a, s->heading, s->rows, s->n, s->sel, s->accent, pose);
+		linkpanel_rows(a, s->heading, s->rows, s->n, s->sel, s->accent, pose);
 		return;
 	}
 	if (s->kind == PANEL_CODE) {
@@ -5831,7 +5829,7 @@ void panel_show(app *a, int kind, const char *heading,
 	if (g_menu_secret) private_mark();
 	if (panel_is_tiles(kind)) tiles_panel(a, kind, heading, rows, g_snap->marks, n, sel, f.panel);
 	else if (kind == PANEL_HOT) hot_panel(a, heading, rows, n, f.panel);
-	else if (kind == PANEL_LINK) link_panel(a, heading, rows, n, sel, accent, f.panel);
+	else if (kind == PANEL_LINK) linkpanel_rows(a, heading, rows, n, sel, accent, f.panel);
 	else if (kind == PANEL_CODE) codepage_panel(a, heading, rows, n, f.panel);
 	else if (kind == PANEL_MULTIPLAYER) multiplayer_panel(a, heading, rows, n, sel, accent, f.panel);
 	else if (kind == PANEL_SHARE) screenshare_panel(a, heading, rows, n, sel, accent, f.panel);
@@ -10822,19 +10820,6 @@ int main(int argc, char *argv[])
 				return 2;
 			}
 		}
-		/* --link KIND: the Link Cable's page over a paused Game Boy game
-		 * (src/link_screen.h's kinds: tiles, no-adapter, starting,
-		 * waiting, looking, found, joining, linked, lost, failed,
-		 * stopping, failed-network, -join, -busy, -game, -code); with --gamemenu the in-game menu, its row saying it;
-		 * this handheld named by its profile ("Brick 7F2A"), the other one
-		 * by --link-peer MODEL ("Smart Pro 0C11"), else by this one's model */
-		else if (!strcmp(argv[i], "--link") && i + 1 < argc) {
-			if (!link_shot_parse(argv[++i])) {
-				fprintf(stderr, "--link: no such kind %s\n", argv[i]);
-				return 2;
-			}
-		}
-		else if (!strcmp(argv[i], "--link-peer") && i + 1 < argc) g_shot_link_peer = argv[++i];
 		else if (!strcmp(argv[i], "--hotspot")) {
 			shot_hot = 1;
 			if (i + 1 < argc && argv[i + 1][0] != '-') shot_hot_ssid   = argv[++i];
@@ -11550,10 +11535,16 @@ int main(int argc, char *argv[])
 		ownnet_left();
 		zn_setup();
 		screenshare_setup();
-		link_setup();
 		/* This handheld's own name (cableid.h), answered beside
 		 * zyperos.local on the USB cable alone (mdns.h) */
 		mdns_use_own(plat_cable_id()->name);
+		/* ...and how another handheld lists it; a computer in desk mode
+		 * has no name on the cable */
+#ifdef ZYPEROS_DESK
+		handname_start(plat_profile()->short_name, NULL);
+#else
+		handname_start(plat_profile()->short_name, plat_cable_id()->name);
+#endif
 		heat_init(&g_heat);
 
 		/* Without this every HTTPS request fails verification, because the
@@ -12364,7 +12355,7 @@ int main(int argc, char *argv[])
 				 * with the handheld on: off, as the charging screen does
 				 * in the dark. Not under a job, a File Transfer or
 				 * Developer Mode's link */
-				if (on_charger() && charge_dark_over(&a, long_task_busy() || g_xs.on || link_desk_holds_idle() ||
+				if (on_charger() && charge_dark_over(&a, long_task_busy() || g_xs.on ||
 				                         usblink_dev_image() || usblink_developer(db_dev()))) continue;
 				/* ...and the Downloads lanes go on: the dark is the
 				 * screen's, not the jobs'. A pass here draws nothing, so
