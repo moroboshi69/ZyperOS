@@ -38,7 +38,9 @@ CHECKS += check-portlibs
 #| of which that port carries an old one, and an SDL2_mixer that loads FluidSynth on it alone, and one without FFmpeg 4's five libraries on those five, and an MP4,
 #| a Diatom or an SDL2_mixer that loads them, which are for ports alone, on each, and 1.1.2-rc.1's without ICU (libicuuc, libicui18n and
 #| libicudata, for the .NET ports) on those three and with BusyBox's grep, which has neither --line-buffered nor -P,
-#| on grep alone, where GNU grep's is asked for, and 1.1.2's without stat and 7-Zip and with BusyBox's unzip,
+#| on grep alone, where GNU grep's is asked for; and ICU's data goes into the image without what .NET never
+#| reads (old character sets, word lists, unit names: `patches/icu/icu-data.sh`, over a made-up data file), keeps all
+#| else, and a new ICU that stores those some other way stops the build; and 1.1.2's without stat and 7-Zip and with BusyBox's unzip,
 #| which the port stores' installers run, on those; and the 32-bit ARM libraries PortMaster's 32-bit ports load
 #| (`board/zyperos/ports-libs-armhf.txt`, plastron's lib32: SDL2, Mesa's OpenGL ES and GBM, OpenAL and the rest
 #| box86 and the armhf-only ports ask for), each option set in `configs/lib32_defconfig`, taken by the RK3326

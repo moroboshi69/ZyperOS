@@ -306,6 +306,20 @@ endef
 TARGET_FINALIZE_HOOKS += PLASTRON_NO_VULKAN_REGISTRY
 endif
 
+# Three packages the image has for their libraries bring more, 1.2 MiB of the
+# packed root: HarfBuzz its programs, its font cutter (libharfbuzz-subset) and
+# its tie to Cairo, GLib the library and the programs of GObject's
+# introspection, PCRE2 its test program. No program of the image loads them but
+# those programs themselves, and no port asks the system for one
+# (board/zyperos/ports-libs.txt, ports-asked.txt).
+define PLASTRON_NO_UNASKED_TOOLS
+	rm -f $(addprefix $(TARGET_DIR)/usr/bin/,hb-info hb-shape hb-subset hb-view \
+		gi-compile-repository gi-decompile-typelib gi-inspect-typelib pcre2test)
+	rm -f $(TARGET_DIR)/usr/lib/libharfbuzz-subset.so* $(TARGET_DIR)/usr/lib/libharfbuzz-cairo.so*
+	rm -f $(TARGET_DIR)/usr/lib/libgirepository-2.0.so*
+endef
+TARGET_FINALIZE_HOOKS += PLASTRON_NO_UNASKED_TOOLS
+
 # ICU is here for the .NET ports, which open libicuuc, libicui18n and
 # libicudata (board/zyperos/ports.config). Its two programs that pack data for
 # a build, and the libraries of its tools and of its own tests, are nothing's
@@ -316,6 +330,18 @@ define PLASTRON_NO_ICU_TOOLS
 	rm -f $(TARGET_DIR)/usr/lib/libicutu.so* $(TARGET_DIR)/usr/lib/libicutest.so*
 endef
 TARGET_FINALIZE_HOOKS += PLASTRON_NO_ICU_TOOLS
+# Nor are the parts of its data that .NET never reads, half of the packed
+# size (icu-data.sh says which, and how that is known). Before ICU is
+# configured: its tools, host-icu's, are there by then
+ICU_DATA_SH = $(BR2_EXTERNAL_PX2_PATH)/board/zyperos/patches/icu/icu-data.sh
+define PLASTRON_ICU_DATA
+	sh $(ICU_DATA_SH) $(HOST_DIR)/sbin/icupkg $(HOST_DIR)/bin/derb $(HOST_DIR)/bin/genrb \
+		$(@D)/source/data/in/icudt*l.dat
+endef
+ICU_PRE_CONFIGURE_HOOKS += PLASTRON_ICU_DATA
+# derb, which writes a compiled resource as text, is built with ICU's icuio
+# alone (its tools/genrb/Makefile.in), and Buildroot's host-icu is without
+HOST_ICU_CONF_OPTS += --enable-icuio
 endif
 
 # The 32-bit ARM (armhf) libraries of an aarch64 system (configs/
