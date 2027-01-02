@@ -109,6 +109,9 @@ with tempfile.TemporaryDirectory(prefix='d-radio-') as tmp:
                     ask('STOP', 'EXIT\treason=user')
                     launcher.sendall(b'QUIT\n')
             assert p.wait(timeout=5) == 0
+            if not cartridge:
+                # What a core says of a match as it ends, once for each of the three
+                assert log.read_text().count('zypernet: DS: the match') == 3, 'the match is not in the log'
             assert save.read_bytes() == b'keep'
             print('Diatom DS radio: setup, seat, isolation, a hold, the clock of the CPU, stylus, stop and disconnect passed')
         except Exception:

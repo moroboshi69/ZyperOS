@@ -8293,6 +8293,10 @@ keys:
 		diatom_env_core_log_summary();
 	}
 
+	/* The play is over: what the core says as it closes is a few lines and
+	 * goes to the log again (a linked DS says there how long it waited for the
+	 * other one's answers; no log had that line before 2027-01-02) */
+	diatom_env_core_log_quiet(false);
 	diatom_core_stop(g_core);
 	/* No dlclose here: only the core that runs one game per load is
 	 * unloaded, by diatom_core_stop itself (core.c). */
