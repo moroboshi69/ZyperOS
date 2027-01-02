@@ -545,6 +545,8 @@ static void make_card(void)
 	put("shared/.zyperos/Game Boy/Tetris (World).gb.1.bmp", "bmp");   /* and one from before: src/picname.h */
 	put("shared/.zyperos/Game Boy/Tetris (World).gb.auto.rew", "rew");              /* a saved rewind */
 	put("shared/.zyperos/Game Boy/Tetris (World).gb.1.rew", "rew");
+	put("shared/.zyperos/Game Boy/Tetris (World).gb.card.png", "pic");   /* the picture its card shows */
+	put("shared/.zyperos/Game Boy/Tetris (World).gb.card.bmp", "pic");
 	put("shared/.zyperos/Game Boy/Tetris (World).gb.undo.state", "state");   /* Undo Load's */
 
 	put("Roms/Game Boy/Tetris (World) (Rev 1).gb", "tetris 1.1");
@@ -803,6 +805,7 @@ int main(void)
 			"shared/.zyperos/Game Boy/Tetris (World).gb.1.png",
 			"shared/.zyperos/Game Boy/Tetris (World).gb.1.bmp",
 			"shared/.zyperos/Game Boy/Tetris (World).gb.1.rew",
+			"shared/.zyperos/Game Boy/Tetris (World).gb.card.png", "shared/.zyperos/Game Boy/Tetris (World).gb.card.bmp",
 			"shared/.zyperos/Game Boy/Tetris (World).gb.undo.state",
 			"Cheats/Game Boy/Tetris (World).cht",
 			"Cheats/Game Boy/Tetris (World).gb.cht",
@@ -812,7 +815,7 @@ int main(void)
 			NULL
 		};
 		deleted("a cartridge: Tetris (World).gb, and not its Rev 1 beside it:",
-		        GB, "Tetris (World).gb", "Tetris (World)", gone, 22);
+		        GB, "Tetris (World).gb", "Tetris (World)", gone, 24);
 		rows_there("the cartridge's neighbour", GB, "Tetris (World) (Rev 1).gb", true);
 	}
 	{
