@@ -179,7 +179,7 @@ class End(Handheld):
         return dict(GBLINK_TOLD=str(self.told), DIATOM_CORE_LOG='1')
 
     def wired(self, env):
-        env['ZYPEROS_DESK_CABLE'] = str(self.home.parent / 'cable')
+        env['ZYPEROS_DESK_PEER'] = str(self.home.parent / 'cable')
 
     def open(self, *how):
         """As A on it at the home"""
