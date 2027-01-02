@@ -100,6 +100,7 @@ check-cheevos	1.5
 check-cjkface	13.3
 check-cli	0.8
 check-clients	1.0
+check-clipkeep	30.0
 check-clock	1.9
 check-clockscene	101.0
 check-closedpic	1.6
@@ -396,7 +397,6 @@ check-outmode	2.5
 check-outpad	3.1
 check-ownfile	1.0
 check-ownkeys	6.0
-check-zypernet-seats	2.1
 check-p8fx	16.4
 check-p8fx-gl	25.7
 check-pace	1.1
@@ -410,6 +410,7 @@ check-pathat	1.6
 check-pathmove	3.2
 check-pathrows	7.6
 check-pcmmix	26.8
+check-phone-walk	22.0
 check-phoneclient	1.6
 check-phonelink	0.8
 check-pico8	3.2
@@ -418,6 +419,7 @@ check-pico8-keys	19.7
 check-pico8-mp4	21.9
 check-pico8-quit	2.8
 check-pico8-wget	0.8
+check-picture-walk	35.0
 check-pixelart	27.9
 check-pixelgate-langs	1.4
 check-pixtape-small	1.3
@@ -669,6 +671,7 @@ check-sysrq	4.0
 check-system-pack	30.2
 check-systemart	84.9
 check-sysupdate	1.1
+check-tapeface	3.0
 check-tapewords	21.5
 check-targets	1.7
 check-taskhold	2.5
@@ -762,6 +765,7 @@ check-zyperhead	15.1
 check-zypernet-codec	2.1
 check-zypernet-pad	2.3
 check-zypernet-picture	3.0
+check-zypernet-seats	2.1
 check-zypernet-share	1.4
 check-zypernet-sound	4.3
 check-zypernet-stream	32.5

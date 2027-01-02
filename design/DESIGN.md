@@ -13081,8 +13081,10 @@ OpenBOR's and a `Pictures/` file's name has none, so its file's.
 
 **The page.** The clock, the tabs and the battery on one line at the top;
 the grid's window under it; then the line about the focused picture and the
-keys. Two tabs, **Library** and **Albums**, L1 and R1 turning them round,
-each keeping its place. A third, **Immich**, comes with the player's own photo
+keys (11.93's bottom line, src/footline.h). Five tabs *(2027-01-02; Library and
+Albums before)*: **All**, **Screenshots**, **Clips**, **Pictures** and
+**Albums**, L1 and R1 turning them round,
+each keeping its place. One more, **Immich**, comes with the player's own photo
 server, once one is connected, and not before *(my pick: the tab after the
 connection)*; "Immich", below. The row is the top bar's, so the tabs have
 the room its clock and its marks leave (`topbar_room`), 24 clear of each: in
@@ -13092,10 +13094,11 @@ and last the open tab stands alone between L1 and R1 (`alb_tabs_fit`). An open
 album's name has the same room, and slides where it is longer *(2026-12-28:
 with the time left on, the icons stood on "Immich" on a 4:3 screen)*.
 
-- **Library**: every picture, the newest first, **five a row** as it ships on a 1024
-  canvas (`album-tile` 174, `album-gap` 6; a wider canvas has as many of
-  about that size as fill it), each **cut square** from its middle *(my
-  picks: 5, square)*. A picture read smaller than its tile is scaled by the
+- **All**: every picture, the newest first, **three a row** as it ships on a 1024
+  canvas (`album-tile-near` 294, `album-gap` 6; a wider canvas has as many of
+  about that size as fill it), each **whole** on its tile, never cut
+  *(2027-01-02; five a row, cut square, before)*. Screenshots, Clips and
+  Pictures are the same grid with one kind in it. A picture read smaller than its tile is scaled by the
   nearest pixel, so a Game Boy shot keeps its pixels; a larger one is read
   small, to 256 on its long side, its pixels averaged (src/albumfit.h).
   A favorite has its heart at its corner. **A heading a day** for the last
@@ -13104,17 +13107,21 @@ with the time left on, the icons stood on "Immich" on a 4:3 screen)*.
   calendar's days, as the times are kept. A heading scrolled off the
   window's top is said by a pill at the window's top left, so the day is
   always in sight.
-  A recording has a pill at its tile's lower right, a play mark and how long
-  it is ("0:34"), the mark alone on the smallest tiles.
-- **Albums**: **Favorites**, **Pictures** (the card's `Pictures/`),
-  **Videos** once there is a recording or a clip, an
+  A pill at the tile's lower right says what it is *(2027-01-02)*: a camera for a
+  screenshot, a game pad for a clip of a rewind, which can be played on from, a film for a
+  recording and a print for a photo (`album_mark`), and how long a clip or a recording is
+  ("0:34"), the mark alone on the smallest tiles. Where a list has one kind only, as Screenshots
+  has, a screenshot and a photo have no pill. A heading has how many are under it.
+- **Albums**: **Favorites**, an
   album a game, the game with the newest picture first, and **Recently
-  Deleted** last, always. Four a row on a 1024 canvas (`album-card-w` 206 by
+  Deleted** last, always. Pictures and Videos were albums here, and are the tabs
+  Pictures and Clips *(2027-01-02)*. An album with more than one kind in it has
+  All, Screenshots and Clips for L1 and R1. Four a row on a 1024 canvas (`album-card-w` 206 by
   `album-card-h` 154, the Grid view's cell). An album shows its newest
   picture, its count in a pill at the lower right, and a game's own cover
-  small at the lower left, where it has one. Favorites and Pictures with
+  small at the lower left, where it has one. Favorites with
   none, and Recently Deleted always, show their pixel art instead: a heart,
-  a print, a bin (`design/pixel/things/album-*.txt`, in src/pixelart.h by
+  a bin (`design/pixel/things/album-*.txt`, in src/pixelart.h by
   `make design`), a cell a whole number of the panel's pixels. **A** opens
   an album: its name and count in the tabs' place, its pictures in the
   Library's grid with no headings, **B** back to the albums.
@@ -13134,12 +13141,12 @@ with the days grouped more as it goes out, as a phone's photo app does)*:
 **L2** out and **R2** in, four steps, kept on the handheld (`album.zoom`),
 and each says how the headings group the days (src/album.h's `alb_group`):
 
-| Zoom | A row on 1024 | A heading |
+| Step | A row on 1024 | A heading |
 |---|---|---|
-| Every Day | 3 (`album-tile-near` 294) | each day, whatever its age, with the year for another year's |
-| Recent Days, as it ships | 5 (`album-tile` 174) | each day for 30 days, then the months of this year, then the years |
-| Months | 7 (`album-tile-far` 122) | each month, with the year for another year's |
-| Years | 10 (`album-tile-farthest` 84) | each year |
+| the largest, as it ships | 3 (`album-tile-near` 294) | each day, whatever its age, with the year for another year's |
+| the second | 5 (`album-tile` 174) | each day for 30 days, then the months of this year, then the years |
+| the third | 7 (`album-tile-far` 122) | each month, with the year for another year's |
+| the smallest | 10 (`album-tile-farthest` 84) | each year |
 
 The focus stays on its picture, and the picture about where it is on the
 screen: the cells grow or shrink about it in **move**, and the new headings
@@ -13148,8 +13155,8 @@ smaller than its new tile is read again larger, and shows meanwhile. At an
 end, and on the albums, **edge**. An album's grid zooms too, with no
 headings to group.
 
-The keys on a picture: **A** View, **X** Details, **B** Systems (Back in an
-album), MENU the page's menu. X is a picture's details here as it is a game's
+The keys on a picture: **A** View, or Play on a clip, **X** Details, **B** Back,
+**START** the slideshow and MENU the page's menu. X is a picture's details here as it is a game's
 on a shelf (11.1) *(2026-12-23; until then X deleted and Y made a favorite,
 which no other page does)*. X opens the picture with its
 sheet up, and is back on the page once the sheet closes or a row of it is done.
@@ -13173,7 +13180,8 @@ mark. **A** picks the focused one or lets it go, **START** picks all in the list
 none where all are; the directions, the headings and the zoom are as ever. **X** is the
 bottom menu for all of them, dead with none: **Add to Favorites**, or Remove from
 Favorites where all are favorites, and **Delete**; in Recently Deleted **Restore** and **Delete
-Forever**, which asks once with how many; on Immich's photos **Save to Handheld**. **B** leaves it.
+Forever**, which asks once with how many and shows them *(2027-01-02)*: the first five in a row
+in the question (11.3, `DS_CONFIRM_PICS`), and "+7" after them for the rest; on Immich's photos **Save to Handheld**. **B** leaves it.
 What is done takes their place in one go, with "3 / 12" in the keys' row while it runs,
 and is said once. Delete writes every line of `.album/deleted.txt` before it moves the
 first file, so a cut at any step leaves each picture whole in one place, and a line
@@ -13216,18 +13224,38 @@ read from the file's first bytes, so such a file is never decoded.
   held moves the picture, both ways at once, 1100 units a second, never past
   its edge; **B** is the whole of it again. L2 on the whole of it goes back
   to the grid, as B does.
-- **X**, Details, opens the picture's sheet, the bottom menu (11.3; MENU
-  too, and either closes it as B does): a line
+- **MENU** is Help *(2027-01-02)*.
+- **X**, Details, opens the picture's sheet, the bottom menu (11.3): a line
   that says where the picture is ("On this card", or "In Recently Deleted,
   26 days left"), then its rows. **Play Game**, for a screenshot of a game
-  on the card: the page closes and the game starts as from its shelf. For a
+  on the card: the page closes and the game starts as from its shelf, or asks from
+  where ("Play from This Picture", below). For a
   game whose system is turned off the home (11.48) the row is dead: the
   home has no shelf to start it from. **Use
   as Cover**, for the same: the picture becomes the game's cover as the
   Cover and Video page's own choice does (11.34, `mf_file_use_own`), the cover
   there was kept as Before, and a pop-up says "Now the cover of Super
-  Metroid". **Add to Favorites** or **Remove from Favorites**. **Delete**. In
-  Recently Deleted the rows are **Restore** and **Delete Forever**.
+  Metroid". **Show All from This Game** *(2027-01-02)*, with a mark and a count for each
+  kind there is: its album, and B the list it was asked from. **Add to Favorites** or
+  **Remove from Favorites**. **Send to Phone** (below), for a picture or a recording.
+  **Delete**. In Recently Deleted the rows are **Restore** and **Delete Forever**.
+
+**Play from This Picture** *(2027-01-02)*. The hotkey's screenshot has the game's state in a
+chunk of its own (`zySt`, diatom/src/clipfile.h), where the core's state is 3 MB at most as it
+is, so a PlayStation's and a 3DO's have none. Play Game then asks from where, each of the two with
+its picture: **Play from This Picture** and **Play from Where You Left Off**, or **Play from the
+Start** for a game with no place kept. The first grows from its small picture in the
+menu to the game's own place on the screen, in **move**, and the game begins at that frame under it.
+It is a practice run, as a clip's below. One made by another
+version of the core, and one whose data is damaged, say so and stay a picture.
+
+**Send to Phone** *(2027-01-02)* is a page with a code (11.16): the picture small at the side,
+the three steps, and one line that says how far it is, "Waiting for your phone", "Sending to your
+phone", "Opened on your phone". The code is an address that gives this one file and nothing else
+(src/filelink.h): 16 letters drawn anew each time, GET alone, on a port of its own, and
+nothing listens once the page closes. So there is no PIN and no app. File Transfer
+makes way for it, as for any page that serves. With no Wi-Fi the page says so, and A opens the list of networks.
+A clip of a rewind has no such row: a phone cannot play it.
 
 **A recording in the viewer** *(2026-12-22)* is its still, at the shape the
 game was shown at, with a play mark in the middle, and its length at the
@@ -13238,10 +13266,9 @@ again, on the one last shown. L1 and R1 go to the video before and after, of
 those in sight. What MP4 was playing makes way, and is back at its second as
 the recording stops, playing if it played, paused if it was paused. A file that
 will not play closes the player and says "Cannot play" and its name. Details
-has only what can be done with this one: Save This Frame, Trim and Name are for
-a recording on the card, and not for one in Recently Deleted. VHS Effect is off
-for a recording until it is turned on, as for a film, and on for a clip of a
-rewind until it is turned off; each of the three keeps its own. The still and the
+has only what can be done with this one: Save Options are for
+a recording on the card, and not for one in Recently Deleted, nor is Loop and Trim's new clip.
+VHS Effect is Album's one setting (below); a film in MP4 keeps its own. The still and the
 length are read from the file's own boxes on the art worker and as the card is
 read (src/vidstill.h), some twenty reads of a few bytes and one of the picture,
 so there is no cache of them; and a still is decoded only when it is a PNG or a
@@ -13273,8 +13300,8 @@ where less was played, in one file beside the game's screenshots,
 tape's piece in chunks of its own (diatom/src/clipfile.h), so it is a picture
 wherever pictures are read, and no video: Diatom plays it with the game's own
 core, from its states and its pad. People read "clip", never "rewind". Its tile
-has a recording's pill, and it is in the Library, its game's album and
-Videos, where it is looked for *(2027-01-01)*; the slideshow and Immich's backup pass it by, and in Recently Deleted it
+has a game pad, and it is in All, Clips and its game's album; the slideshow and
+Immich's backup pass it by, and in Recently Deleted it
 is its picture alone. **A** in the viewer plays it (src/clip_screen.h):
 
 | Key | In the clip |
@@ -13283,8 +13310,10 @@ is its picture alone. **A** in the viewer plays it (src/clip_screen.h):
 | L2, R2 held | back and ahead at 4x, with sound |
 | Left, Right | 5 seconds, or a picture while held still; kept down, end to end in 2 seconds, silent |
 | Y | slow motion |
-| L1, R1 | the clip before and after |
-| X | its menu |
+| L1 | its start, and in its first 3 seconds the clip before |
+| R1 | the clip after |
+| X | its Details |
+| MENU | its Help |
 | B | the viewer, on the clip last shown |
 
 Its controls are a film's (11.93) *(2027-01-01)*: the line at the top, the play
@@ -13297,18 +13326,43 @@ draws it over a film, as the clip starts, in the theme, the language and the siz
 of the screen that are on (src/clipcontrols.c), and Diatom puts the parts
 together (diatom/src/clipfoot.c). With VHS Effect on one code draws them for both
 (diatom/src/tapelook.c, `deck_draw`). `make check-clipcontrols` holds the two
-beside each other, dot for dot. The menu is the bottom
-menu (11.3): **Play from Here**, the game played on from that moment; **Loop**, Off, Whole Clip or Part; **Save This Frame**;
-**Trim**, A at its start and A at its end, a new clip; **Name**, kept in the
-file and not in its name; **Export as Video**, an MP4 beside it. What it saves
-is in the list as Album comes back. MENU in a game played on from a clip is a
-bottom menu of two rows *(2027-01-01)*: **Continue** and **Back to Clip**. It is a
-practice run and nothing of it is kept: there is no Save, the quick slot's keys
-are off, and Diatom writes no state while a clip is open. A clip runs with a save folder of its own
+beside each other, dot for dot. Details is the bottom
+menu (11.3) *(2027-01-02)*: **Play from Here**, the game played on from that moment;
+**Speed**, as MP4's; **Loop and Trim**; **VHS Effect**; **Sleep Timer**; and **Save Options**, a
+menu of its own with **Save Frame to Screenshots**, **Rename Clip**, kept in the file and not in
+its name, and **Export Clip as Video**, an MP4 beside it. What it saves
+is in the list as Album comes back.
+
+*Loop and Trim* is one screen for both (diatom/src/clipcut.h has its rules, src/cutpanel.h its
+panel), the same over a clip and a recording. The clip is held, and a panel at the top asks for one
+thing at a time: "1. Where should it start?", then "2. Where should it end?", then "3. Ready: 0:06.84
+to 0:20.52", with the time it stands at, to the hundredth. The d-pad's sides move a frame, L1 and R1 a
+second, L2 and R2 fast; **Up** sets the start, **Down** the end, each an amber mark on the bar, and the part
+between is drawn in the bar's color. **A** plays the part round and round, and holds it again;
+**X** saves it as a new clip; **B** ends it. With no end set A plays the whole clip round. A part is a
+second at least.
+
+MENU in a game played on from a clip or a picture is a
+bottom menu of three rows: **Continue**, **Save** and **Back to Clip** (or **Back to Picture**). It is a
+practice run: **Save** writes the slot that is picked on the game's own Save page, and is the
+one thing that is kept. The quick slot's keys
+are off, and Diatom writes no other state while it is open. A clip runs with a save folder of its own
 that is emptied after it: the game's save, its states, its tape, its time played,
 Recents and its achievements are as they were. A clip whose game is not on the
-card, one of another version of its core, and one cut short are not played, and
-a message says which. No clip is made while cheats are on, as a clip could not
+card, one of a version of its core that is not here, and one cut short are not played, and
+a message says which.
+
+*An emulator that an update replaced* *(2027-01-02)*. A clip plays on the very build it was made
+with alone. A System Update leaves the folder of before as `ZyperOS.prev/` until the next one, so after
+each start `diatom --keep-cores` (diatom/src/keepcores.h) looks at what the card's clips
+need: a core that only the folder of before has is copied to `userdata/clipcores/`, with what it
+loads, and one that no clip needs any more goes. The clip plays from there, and a
+game's own shelf never uses it. Album says it once: "Your Clips Still Play", with how many, and **Save
+Videos**, which makes an MP4 of each. A save in a practice run on a kept core is
+refused, with why, where the game's own core could not load it. A core is not kept for a
+screenshot's state.
+
+ No clip is made while cheats are on, as a clip could not
 play them back. Nor is one made in an emulator that does not play it back as the
 game was played: X says **NO CLIP / IN THIS GAME** *(2027-01-01)*, in the place
 of NO CLIP / WITH CHEATS. Which do is measured on the emulator's own file
@@ -13403,10 +13457,26 @@ Favorites, Shuffle All, Playlists, Albums, Off), **Each Picture** (3, 6 or 10 se
 right: the foot is the picture's card. Each is kept on the handheld (`album.show_music`,
 `album.show_each`, `album.show_shuffled`, `album.show_names`).
 
-**Its menu** (MENU on the page) has six rows under its name: **Play
-Slideshow** and **Select Several**, dead with no picture in sight; **Sort By** and
-**Zoom**, the orders and the zooms above by name; **Shortcuts**; and **Controls**, MENU >
-Controls on Album's tab. No View: the page has one.
+**Its menu** (MENU on the page, Options in the keys' row) has five rows under its name
+*(2027-01-02)*: **Album Help**; **Play Slideshow** and **Select Several**, dead with no picture in sight;
+**Search**; and **Album Settings**, with **VHS Effect**, **Shortcuts** and, once connected, **Immich**.
+Sort By is Y's and the zoom L2's and R2's, as the keys' row says, and the buttons are in Help, so none
+of the three has a row. Y on any row of these menus opens the page of Help that tells of it.
+
+**Help** *(2027-01-02)* is a page of its own (src/albumhelp.h), MENU's in the viewer, the slideshow and a
+clip: a list of subjects, twelve for Album and nine for a clip, and a page for each, L1 and R1
+turning them. A page has steps with the keys drawn in them as they are on this handheld, and the
+handheld itself beside them, turned to where the key is, with the key of the line that is in hand lit on it, and
+pressed. A subject that a row of a menu has is named as the row is, by the same string.
+
+**Search** finds a game's name, a folder's, a photo's file name and the name a clip was given, in the
+keyboard of Search Games, with what it finds as tiles under it.
+
+**VHS Effect** *(2027-01-02)* is one setting for Album, kept on the handheld (`album.vhs`): **Off** as it ships,
+**Clips Only**, and **All Album**. A clip that plays is a tape as a rewind is (11.61), with its words, its bar
+and its menus drawn by diatom/src/tapelook.c in the recorder's letters (design/fonts/tape.ttf). With All
+Album the page, the viewer, the slideshow and their menus are drawn to a texture first
+and go through the same lines and jumps (src/tapeglass.h). No file is changed by it.
 
 **Shortcuts** *(2026-12-22)* is a row an action with its button at the right,
 as the Hotkeys list is (11.61): Zoom Out **L2**, Zoom In **R2**, Previous Tab or Day **L1**, Next Tab or Day **R1**

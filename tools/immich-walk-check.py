@@ -169,7 +169,7 @@ def under_viewer(binary, desk, rs, dw, fake, tmp):
             ok = w.step('a', 'Album Library') and w.step('l1', 'Album Immich', 'Lisbon 2026') and w.step('a', 'Album Lisbon 2026', photo(0)) and to_last(9, 0) \
                 and w.step('a', 'Album Viewer', photo(9))
             if how == 'menu':
-                ok = ok and w.step('menu', 'Album Sheet')
+                ok = ok and w.step('x', 'Album Sheet')
             if how == 'slideshow':
                 ok = ok and w.step('start', 'Album Slideshow')
             check(ok, f'{how}: with no network, on the tenth of those seen before')
@@ -294,7 +294,7 @@ def server_video(binary, desk, rs, dw, aw, fake, tmp):
             check(len(d.got) == 3, f'a jump a press: {d.got}')
             # Details: what this one has, and no more
             rows = aw.details_rows(w, dw)
-            check({'Speed', 'Loop', 'Picture', 'Sleep Timer'} <= set(rows) and not {'Save This Frame', 'Trim', 'Name', 'Subtitles', 'Audio'} & set(rows), f'with no row for what cannot be done with it: {rows}')
+            check({'Speed', 'Loop and Trim', 'Picture', 'Sleep Timer'} <= set(rows) and not {'Save Options', 'Subtitles', 'Audio'} & set(rows), f'with no row for what cannot be done with it: {rows}')
             check(w.at('Now Playing') and verbs() == ['SEEK'] * 3, 'B: the player, which played on')
             # It plays: near the end of what is here
             reads(f, (3 << 20) - 1000)
@@ -543,7 +543,7 @@ def new_card(binary, desk, rs, dw, aw, fake, tmp):
     ask = 'New card, not backed up'
     waits = lambda ok: dw.until(lambda: proc.poll() is not None or ok()) and proc.poll() is None
     try:
-        check(w.up('systems') and w.step('a', 'Album Library') and w.step('menu', 'Album') and w.to('down', 'Immich', 'Album') and w.step('a', 'Immich', 'Account'),
+        check(w.up('systems') and w.step('a', 'Album Library') and w.step('menu', 'Album') and w.to('down', 'Album Settings', 'Album') and w.step('a', 'Album Settings') and w.to('down', 'Immich', 'Album Settings') and w.step('a', 'Immich', 'Account'),
               'a new card: Album, its menu, Immich')
         check(w.to('down', 'Status', 'Immich') and not sent() and not W.asked, f'nothing of it went, and the server was asked nothing: {W.asked[:3]}')
         w.press('a')
@@ -698,7 +698,7 @@ def main():
     waits = lambda ok: dw.until(lambda: ended() or ok()) and not ended()
     try:
         check(w.up('systems'), 'the home is up, on Album')
-        check(w.step('a', 'Album Library', shot[0]) and w.step('r1', 'Album Albums') and w.step('r1', 'Album Library'),
+        check(w.step('a', 'Album Library', shot[0]) and w.step('l1', 'Album Albums') and w.step('r1', 'Album Library'),
               'before a connection Album has two tabs')
         check(w.step('b', 'systems') and not asked(), 'and the server was asked nothing')
 
@@ -771,7 +771,7 @@ def main():
         check(w.step('a', 'Immich', 'Account'), 'A: its settings')
         check(w.step('b', 'Connections', 'Immich') and w.step('b', 'systems'), 'B, B: the home')
 
-        check(w.step('a', 'Album Library', shot[0]) and w.step('r1', 'Album Albums') and w.step('r1', 'Album Immich', 'Lisbon 2026'), 'Album has the third tab, on the album chosen')
+        check(w.step('a', 'Album Library', shot[0]) and w.step('l1', 'Album Immich', 'Lisbon 2026'), 'Album has the last tab, on the album chosen')
         w.press('right')
         w.state()
         w.state()
@@ -788,7 +788,7 @@ def main():
         w.press('a')
         saved = lambda: sorted(p.name for p in (card / 'Pictures').glob('Immich *.jpg'))
         check(waits(lambda: len(saved()) == 1) and saved() == ['Immich 2026-11-20 12.00.00.jpg'], f'Save to Handheld: {saved()}')
-        check(waits(lambda: w.at('Album Viewer')) and w.step('menu', 'Album Sheet'), 'again')
+        check(waits(lambda: w.at('Album Viewer')) and w.step('x', 'Album Sheet'), 'again')
         w.press('a')
         check(waits(lambda: len(saved()) == 2) and saved()[0].endswith('(2).jpg'), f'over nothing: {saved()}')
         # Select Several: two at once, each to a file of its own
@@ -798,7 +798,7 @@ def main():
         check(waits(lambda: len(saved()) == 4) and len(set(saved())) == 4 and len(fake.W.assets) == n, f'both are in Pictures, and nothing there has changed: {saved()}')
         check(w.step('b', 'Album Immich', 'Lisbon 2026'), 'B: the tab')
 
-        check(w.step('menu', 'Album') and w.to('down', 'Immich', 'Album') and w.step('a', 'Immich', 'Account'), 'Album\'s menu has Immich')
+        check(w.step('menu', 'Album') and w.to('down', 'Album Settings', 'Album') and w.step('a', 'Album Settings') and w.to('down', 'Immich', 'Album Settings') and w.step('a', 'Immich', 'Account'), 'Album\'s menu has Immich')
         check(w.to('down', 'Photos Here', 'Immich') and w.step('a', 'Immich Show', 'some'), 'Photos Here: What to Show Here, on what is on')
         kept = list(fake.W.keys)
         check(w.step('a', 'Immich Pick') and w.step('b', 'Immich Show', 'some'), 'its albums, and B')
@@ -806,12 +806,12 @@ def main():
         check(w.step('select', dw.SHEET) and w.step('b', 'Immich Show', 'some'), 'SELECT opens Quick Settings over it, and B closes it')
         check(w.step('a', 'Immich Pick') and w.to('down', 'Lisbon 2026', 'Immich Pick') and w.press('a') and w.to('down', 'Family', 'Immich Pick') and w.press('a')
               and w.step('select', dw.SHEET) and w.step('b', 'Immich Pick', 'Family'), 'another album ticked for the one that was, SELECT, and B: the albums, on the same one')
-        check(w.step('start', 'Immich', 'Photos Here') and w.step('b', 'Album') and w.step('b', 'Album Immich', 'Family'), 'the ticks are as they were: the tab has that album')
-        check(w.step('menu', 'Album') and w.to('down', 'Immich', 'Album') and w.step('a', 'Immich', 'Account') and w.to('down', 'Photos Here', 'Immich')
+        check(w.step('start', 'Immich', 'Photos Here') and w.step('b', 'Album Settings') and w.step('b', 'Album') and w.step('b', 'Album Immich', 'Family'), 'the ticks are as they were: the tab has that album')
+        check(w.step('menu', 'Album') and w.to('down', 'Album Settings', 'Album') and w.step('a', 'Album Settings') and w.to('down', 'Immich', 'Album Settings') and w.step('a', 'Immich', 'Account') and w.to('down', 'Photos Here', 'Immich')
               and w.step('a', 'Immich Show', 'some'), 'Photos Here again')
         check(w.step('left', 'Immich Show', 'all') and w.step('a', 'Immich', 'Photos Here'), 'All Photos')
         check(list(fake.W.keys) == kept, 'and the account\'s own key is as it was')
-        check(w.step('b', 'Album') and w.step('b', 'Album Immich', 'All Photos'), 'the tab has All Photos')
+        check(w.step('b', 'Album Settings') and w.step('b', 'Album') and w.step('b', 'Album Immich', 'All Photos'), 'the tab has All Photos')
         newest = max((a for a in fake.W.assets.values()), key=lambda a: a['at'])
         check(w.step('a', 'Album All Photos') and waits(lambda: w.state().get('focus', '').startswith('immich/')), f'A opens it: {newest["name"]}')
         top = w.state().get('focus')
@@ -833,12 +833,12 @@ def main():
         check(w.step('b', 'Album Immich'), 'B: the tab')
         net.write_text('')
 
-        check(w.step('menu', 'Album') and w.to('down', 'Immich', 'Album') and w.step('a', 'Immich', 'Account') and w.to('up', 'Disconnect', 'Immich'), 'its settings again, Disconnect')
+        check(w.step('menu', 'Album') and w.to('down', 'Album Settings', 'Album') and w.step('a', 'Album Settings') and w.to('down', 'Immich', 'Album Settings') and w.step('a', 'Immich', 'Account') and w.to('up', 'Disconnect', 'Immich'), 'its settings again, Disconnect')
         w.press('a')
         check(waits(lambda: w.at('Disconnect')) and w.press('right') and w.press('a'), 'asked first')
         check(waits(lambda: not fake.W.keys), 'the key is off the server')
-        check(waits(lambda: w.at('Album')) and w.step('b', 'Album Library'), 'and Album is on its Library, its two tabs')
-        check(w.step('l1', 'Album Albums') and w.step('l1', 'Album Library'), 'L1: Albums, and round again')
+        check(waits(lambda: w.at('Album Settings')) and w.step('b', 'Album') and w.step('b', 'Album Library'), 'and Album is on its Library, with no Immich beside it')
+        check(w.step('l1', 'Album Albums') and w.step('r1', 'Album Library'), 'L1: Albums, and R1 round again')
         check(not (card / 'userdata/album/immich').exists() and len(mine()) == 6, 'its pictures are off the handheld, and every one stays in Immich')
         check(w.step('b', 'systems'), 'B: the home')
     finally:

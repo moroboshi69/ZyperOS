@@ -184,6 +184,12 @@ places with `ZyperOS.prev/` when that one runs on it, as for a Roll Back, so
 nothing in it is lost (`update/result` says `failed <version>`). When it does
 not, or there is none, the image's own folder goes in, as a new system's does.
 
+`ZyperOS.prev/` is also where the emulators of old clips come from. A clip of a
+rewind plays only on the very build that made it, so after each start
+`diatom --keep-cores` (`diatom/src/keepcores.h`) copies a core that a clip needs,
+and that only `ZyperOS.prev/` has, to `userdata/clipcores/`. A core there that no
+clip needs any more is deleted. Updates do not touch the folder.
+
 **Roll Back** (one step) asks the next start to swap `ZyperOS/` and
 `ZyperOS.prev/`, so a step forward is the same again. Refused when the
 previous version is older than the image's own ZyperOS, which the init

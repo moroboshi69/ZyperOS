@@ -687,7 +687,7 @@ handheld prints it (the Pixel 2's round SE and ST keys, the Brick's square and
 play keys), with "+" for buttons held together and "," for one press after the
 other.
 **L1** and **R1**, or Left and Right, change the tab. The tabs cover movement, the shelf, games, hotkeys, MP4, Album, a clip, and common controls.
-**Controls** in MP4's MENU and in Album's opens their own tab.
+**Controls** in MP4's MENU opens its own tab. Album has Help in its place.
 The shelf always runs horizontally.
 
 **Changing a button.** The in-game menu's **Controls** tab (MENU in a game, then
@@ -1555,32 +1555,99 @@ It holds every screenshot you take (MENU+L1, under
 Hotkeys above), every recording of a game, every clip you save from a rewind, and every picture you put in the card's **`Pictures`**
 folder, PNG or JPEG, in folders of your own if you like. **A** opens it.
 
-- **Library** is every picture, the newest first, under a heading for each
-  day: Today, Yesterday, the weekday, then the date, then the month and the
-  year for older ones.
-- **Albums** (L1 and R1 change the tab) sorts them: **Favorites**,
-  **Pictures** (your own), **Videos** (your recordings and clips, once you have one),
-  one album for each game, and **Recently Deleted**. A opens an album and B
-  goes back.
+**L1** and **R1** change the tab:
 
-On a picture, **A** opens it on the whole screen and **X** opens **Details**,
-where you make it a favorite, delete it and the rest (below). MENU > Home
-Systems can hide Album.
+- **All** is everything, the newest first, under a heading for each day:
+  Today, Yesterday, the weekday, then the date, then the month and the year
+  for older ones.
+- **Screenshots**, **Clips** and **Pictures** (your own) each show one kind.
+- **Albums** has **Favorites**, one album for each game, and **Recently
+  Deleted**. A opens an album and B goes back.
 
-**L2** zooms out and **R2** zooms in. Zoomed in, three large pictures fill a
-row and every day has its heading. Zoomed out, the pictures are grouped by
-month, then by year. Album remembers the zoom.
+A small icon on each tile says what it is: a screenshot, a clip saved from a
+rewind, a recording or a photo. The bottom line lists the buttons that work
+on the screen you are on. MENU > Home Systems can hide Album.
 
-**Y** sorts the Library: `Newest First`, `Oldest First`, `Game Name`, `System` or
-`Largest First`.
+| Button | In the lists |
+|---|---|
+| **A** | opens a picture, or plays a clip |
+| **X** | **Details** (below) |
+| **Y** | sorts: `Newest First`, `Oldest First`, `Game Name`, `System` or `Largest First` |
+| **L2** and **R2** | smaller or larger pictures. The smallest are grouped by month, then by year. Album remembers the size |
+| **START** | a slideshow from the picture you are on |
+| **MENU** | Album's menu |
+| **B** | the home |
 
-**Select Several**, in MENU, is for many pictures at once. **A** picks one,
-**START** picks all, and **X** has what you can do with them: add them to your favorites,
-delete them, bring them back from Recently Deleted, or save your Immich photos to
-the handheld. **B** leaves it.
+**MENU** has five rows:
 
-**START** with a picture open plays a slideshow from there, with music from your card.
-A song that already plays goes on. With none, your favorite songs play.
+| Row | What it does |
+|---|---|
+| **Album Help** | twelve short pages about Album. Each step that names a button lights the button on a drawing of your handheld |
+| **Play Slideshow** | the same as START |
+| **Search** | finds games, folders, photos and clips you named |
+| **Select Several** | many at once. **A** selects one, **START** selects all, and **X** has what you can do with them: add them to your favorites, delete them, bring them back from Recently Deleted, or save your Immich photos to the handheld. **B** leaves it |
+| **Album Settings** | **VHS Effect** (below), **Shortcuts** and, once connected, [Immich](#immich) |
+
+**Shortcuts** chooses which button zooms, and which changes the tab or the
+day. Press A on one, then the button you want for it: L1, R1, L2, R2 or START.
+If another shortcut has that button, Album asks to swap them. **Reset
+Shortcuts** puts them all back.
+
+**VHS Effect** makes Album look like an old video tape: the picture, the
+words and the menus. It is `Off` until you turn it on. `Clips Only` is for
+clips and their menus, `All Album` for the lists, pictures and slideshow too.
+Your files do not change.
+
+#### A picture
+
+Left and Right step through the pictures, and L1 and R1 go to the day before
+and the day after. **A** hides the name and the strip of pictures, and shows
+them again. **R2** zooms in, up to four times, and the d-pad then moves the
+picture; **L2** zooms out, and B shows the whole picture again. **MENU** is
+Help. B goes back.
+
+**X** opens **Details**, here and in the lists. It has the rows that fit what
+you are on:
+
+| Row | What it does |
+|---|---|
+| **Play Game** | starts the game the picture is of. Where the screenshot has the game's state, it asks from where: **Play from This Picture**, or **Play from Where You Left Off** (**Play from the Start** for a game with no place kept). Not for a system you turned off in Home Systems |
+| **Use as Cover** | makes the screenshot the game's cover (not for a recording). The cover you had is kept as **Before**. **Change Cover** in a game's own details has that game's screenshots, and the way back ([a game's details](#where-covers-names-and-videos-come-from)) |
+| **Show All from This Game** | only what comes from that game. B shows everything again |
+| **Add to Favorites** | or **Remove from Favorites** |
+| **Send to Phone** | shows a code for your phone's camera (below) |
+| **Delete** | moves it to Recently Deleted |
+
+**Play from This Picture** starts the game at the very moment of the
+screenshot. It is a practice run: your save, your resume point and your play
+time are as they were, unless you choose **Save**. **MENU** there has
+**Continue**, **Save**, which asks for a slot, and **Back to Picture**. A
+screenshot needs the game's state in it to do this: older screenshots have
+none, nor do those of systems whose states are large, such as PlayStation and
+3DO. A screenshot does not keep an old emulator, as a clip does (below): after
+an update that changes the emulator, Album says that the game cannot start
+from it.
+
+**Send to Phone** sends one picture or one recording. Connect your phone to
+the same Wi-Fi as the handheld, choose the row, and point your phone's camera
+at the code. The picture opens in your phone's browser, and you save it there.
+Your phone needs no app and no PIN. The link works only while the page with
+the code is open. For many at once, use
+[File Transfer](#the-file-transfer-page).
+
+**Delete does not ask** (only on a card with no room left, where the picture
+would go for good), because nothing is lost: the picture goes to
+**Recently Deleted** and stays there 30 days, each one showing the days it
+has left. There, **X** has **Restore**, which puts it back where it was, and
+**Delete Forever**, which takes it off the card after asking. For several at
+once the question shows the first five pictures and how many more there are.
+After 30 days a picture goes by itself. The game always stays. Album stays on
+the home while Recently Deleted holds a picture, even with no other left.
+
+#### The slideshow
+
+**START** plays a slideshow from there, with music from your card. A song
+that already plays goes on. With none, your favorite songs play.
 
 | Button | What it does |
 |---|---|
@@ -1588,70 +1655,54 @@ A song that already plays goes on. With none, your favorite songs play.
 | **Left** and **Right** | the picture before and the next one |
 | **L1** and **R1** | the song before and the next one |
 | **X** | **Music** (your favorites, all songs, a playlist, an album or `Off`), **Each Picture** (3, 6 or 10 seconds), **Order** and **Song Names** |
+| **MENU** | Help |
 | **B** | ends it |
 
 MP4 keeps its own place: after the slideshow, its song is where it was.
 
-**MENU** in Album also has **Play Slideshow**, **Sort By**, **Zoom**, **Controls**
-(every button of Album), and **Shortcuts**: which button zooms, and which
-changes the tab or the day. Press A on one, then the button you
-want for it: L1, R1, L2, R2 or START. If another shortcut has that
-button, Album asks to swap them. **Reset Shortcuts** puts them all back.
+#### Clips
 
-With a picture open, Left and Right step through them, and L1 and R1 go to
-the day before and the day after. **A** hides the name and the strip of
-pictures so nothing covers the picture. They stay hidden while you step
-through the others, until you press A again.
-**R2** zooms in, up to four times, and the d-pad then moves the picture;
-**L2** zooms out, and B shows the whole picture again. B goes back.
-A recording has a play mark: there **A** plays it over the whole screen, as
-MP4 plays a video. The buttons are a clip's (below), but **Left** and
-**Right** go ten seconds back or ahead a tap, further the longer you hold
-them, and one picture while it is paused. The controls go away while it
-plays, and any button brings them back. Music that was playing in MP4 waits,
-and goes on when you leave the recording. A recording does not zoom.
+There are two kinds. Both play with the same buttons:
 
-A **clip** has a play mark too. It is the last 30 seconds of a game, saved
-with X while you hold Rewind (Rewind, below). It is not a video: the game
-itself plays it, so it is sharp and small. **A** plays it, and then:
+- A clip **saved from a rewind** is the last 30 seconds of a game, kept with X
+  while you hold Rewind (Rewind, below). It is not a video: the game itself
+  plays it, so it is sharp and small, and you can play on from it.
+- A **recording** is a video of the game, as long as you like. Hold MENU and
+  L1 until the red dot shows (Hotkeys, above).
 
 | Button | What it does |
 |---|---|
 | **A** | pauses, and plays on |
 | **L2** and **R2**, held | rewind and fast forward, with sound |
-| **Left** and **Right** | a tap goes 5 seconds back or ahead, or one picture while it is paused. Held, they run through the whole clip in about 2 seconds, with no sound |
+| **Left** and **Right** | a tap goes 5 seconds back or ahead (10 in a recording), or one picture while it is paused. Held, they go on |
 | **Y** | slow motion |
-| **L1** and **R1** | the clip before and the clip after |
-| **X** | the clip's menu |
+| **L1** | the clip from its start, and in its first 3 seconds the clip before |
+| **R1** | the clip after |
+| **X** | **Details** |
+| **MENU** | Help |
 | **B** | back to Album |
 
-The menu has **Play from Here**, which lets you play the game from that
-moment. It is a practice run: nothing you do there is saved. MENU there has
-**Continue** and **Back to Clip**. The menu also has **Loop** (`Off`, `Whole
-Clip` or `Section`); **Save This Frame**, a screenshot of it; **Trim**, which
-saves a part as a new clip; **Name**; and **Export as Video**, which makes an
-MP4 to share and keeps the clip. Your save, your resume point and your play
-time are never touched. A clip needs its game on the card, and the emulator it
-was made with: after an update that changes that emulator, Album says so and
-the clip shows only its picture. Clips do not go to [Immich](#immich); export
-one as a video for that.
-
-**X** opens **Details**, here and on the page:
+Details of a clip has:
 
 | Row | What it does |
 |---|---|
-| **Play Game** | starts the game the screenshot or the recording is of. Not for a system you turned off in Home Systems |
-| **Use as Cover** | makes the screenshot the game's cover (not for a recording). The cover you had is kept as **Before**. **Change Cover** in a game's own details has that game's screenshots, and the way back ([a game's details](#where-covers-names-and-videos-come-from)) |
-| **Add to Favorites** | or **Remove from Favorites** |
-| **Delete** | moves it to Recently Deleted |
+| **Play from Here** | play the game from that moment (a clip from a rewind). It is a practice run, as Play from This Picture is: **MENU** has **Continue**, **Save** and **Back to Clip** |
+| **Speed** | how fast the clip plays |
+| **Loop and Trim** | plays a part over and over, or saves the part as a new clip. Move to where the part starts and press **Up**, then to where the part ends and press **Down**. **A** plays the loop, **X** saves the new clip and **B** stops the loop. Left and Right move one picture, L1 and R1 one second, L2 and R2 fast. With no start and no end set, A loops the whole clip |
+| **VHS Effect** | as in Album Settings |
+| **Sleep Timer** | pauses after 15, 30 or 60 minutes |
+| **Save Options** | **Save Frame to Screenshots**, **Rename Clip** and, for a clip from a rewind, **Export Clip as Video**, which makes an MP4 to share and keeps the clip |
 
-**Delete does not ask** (only on a card with no room left, where the picture
-would go for good), because nothing is lost: the picture goes to
-**Recently Deleted** and stays there 30 days, each one showing the days it
-has left. There, **X** has **Restore**, which puts it back where it was, and
-**Delete Forever**, which takes it off the card after asking. After 30 days a
-picture goes by itself. The game always stays. Album stays on the home
-while Recently Deleted holds a picture, even with no other left.
+A clip from a rewind needs its game on the card, and the emulator it was made
+with. When an update replaces that emulator, ZyperOS keeps the old one on the
+card for as long as a clip needs it, so the clip still plays. Album says so
+once, and **Save Videos** there makes a video of each of those clips. These
+clips do not go to [Immich](#immich), to a phone or to a computer as they are;
+export one as a video for that.
+
+Music that was playing in MP4 waits, and goes on when you leave the clip.
+
+#### The files
 
 A photo over 25 megapixels is too large for the handheld's memory: Album
 lists it and says it cannot be shown. A phone's usual 12 or 24 megapixels
@@ -1720,7 +1771,7 @@ your cover art: "Screenshots backed up" is about screenshots and recordings
 only. Nothing is sent while you play, while the screen is recorded, while
 somebody watches your Share Screen, or under 10% of battery with no charger.
 
-**Album** has a third tab, **Immich**, with your photos and albums. The
+**Album** has one more tab, **Immich**, with your photos and albums. The
 pictures you have seen stay on the handheld (200 MB at most, and less when
 the card is almost full: 200 MB stay free for your own files), so they show
 with no Wi-Fi too. **X** on a photo has **Save to Handheld**, which puts a
