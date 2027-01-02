@@ -24,6 +24,7 @@ GBLINK_CORE is Gambatte for this computer (tools/gblink-core.sh --path). It stan
 in for mGBA too, so that only the launcher's own rules keep the two's states apart.
 Usage: link-desk.py [PICTURES-FOLDER] [CASE...]"""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import importlib.util
 import os
 from pathlib import Path
@@ -33,6 +34,7 @@ import runpy
 import select
 import signal
 import socket
+import sqlite3
 import struct
 import sys
 import tempfile
@@ -185,6 +187,13 @@ class End(Handheld):
         assert said.startswith('ok'), said
         self.wait(lambda: self.state()['game'], 'the game')
         self.runs()
+
+    def for_two(self, yes):
+        """Whether the library says that two can play its game"""
+        with closing(sqlite3.connect(self.card / 'shared/.zyperos/library.db', timeout=10)) as db, db:
+            db.execute("delete from games where folder='GB'")
+            if yes:
+                db.execute("insert into games(folder, file, players) values('GB', ?, '2')", (self.rom.name,))
 
     def frames(self):
         return struct.unpack_from('<I', self.told.read_bytes(), 4)[0] if self.told.exists() else 0
@@ -526,6 +535,10 @@ def one_link(tmp, devices, cores, places, has, way, end, lines):
         guest.page(way, lines[1], places[1])
         if end is quit_menu:
             met_in_parts(host, guest, wire, lines)
+        # Two can play each game, and a linked one does not say so (A friend can play)
+        for h in hs:
+            h.for_two(True)
+        hints = [h.state()['multiplayer_hints'] for h in hs]
         if lines[2]:
             pick(guest, lines[2])
         guest.blank = has == 'other'
@@ -540,6 +553,9 @@ def one_link(tmp, devices, cores, places, has, way, end, lines):
         host.tap('start')
         for h in hs:
             h.links()
+        assert hints == [h.state()['multiplayer_hints'] for h in hs], 'a linked game suggests Multiplayer'
+        for h in hs:
+            h.for_two(False)
         end(*hs, wire)
         for h in hs:
             if h.launcher.poll() is None:
