@@ -2973,6 +2973,7 @@ bool plat_charge_read(ch_reading *r)
 		close(fd);
 		st[n > 0 ? n : 0] = '\0';
 		r->full = !strncmp(st, "Full", 4);
+		r->charging = !strncmp(st, "Charging", 8);
 		/* A limit's hold: the battery says Not charging with the cable
 		 * still in. The AXP717's driver has no end threshold, so its
 		 * Charge Limit row is hidden (plat_charge_limit_supported) and

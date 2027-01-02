@@ -239,7 +239,7 @@ typedef enum {
 	CORNER_CALC,   /* nothing yet: a time is coming */
 	CORNER_TIME,   /* the time, `minutes` of it */
 	CORNER_HELD,   /* "On hold": the cable in and held at the charge limit */
-	CORNER_FULL,   /* "Charged": the cable in and the battery full */
+	CORNER_FULL,   /* "Charged": the cable in and the charge over (ch_full) */
 } corner_kind;
 
 typedef struct {

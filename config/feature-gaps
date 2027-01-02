@@ -706,6 +706,7 @@ r36pro | Vulkan for ports | untried | nobody has started a port with it on the R
 rx6h | Vulkan for ports | untried | nobody has started a port with it on the RX6H yet // the R36S image includes both FNA3D and Vulkan for other ports
 k36 | Vulkan for ports | untried | nobody has started a port with it on the K36 yet // the R36S image includes both FNA3D and Vulkan for other ports
 r36xx | Vulkan for ports | untried | nobody has started a port with it on the R36XX yet // the R36S image includes both FNA3D and Vulkan for other ports
+smartpros | Vulkan for ports | untried | nobody has started a game made with FNA with it on a Smart Pro S yet // `BR2_PACKAGE_FNA3D=y` and `BR2_PACKAGE_VULKAN_LOADER=y` in its image's defconfig, over the Vulkan half of the maker's driver | board/95
 * | Vulkan for ports | unbuilt | its image does not have the parts that these ports draw with // `BR2_PACKAGE_FNA3D` and `BR2_PACKAGE_MESA3D_VULKAN`, and a Vulkan driver for its graphics chip
 brick | Vulkan for ports | unbuilt | the graphics driver of its chip's maker has no Vulkan // `package/pvr-ge8300` installs no Vulkan library and no loader file | board/95
 brickpro | Vulkan for ports | unbuilt | the graphics driver of its chip's maker has no Vulkan // `package/pvr-ge8300` installs no Vulkan library and no loader file | board/95
@@ -909,7 +910,7 @@ rg35xxsp | OpenGL ES | unread | nobody has read it from one yet
 * | Vulkan | unbuilt | its graphics driver is built with no Vulkan part yet | board/95
 brick | Vulkan | unbuilt | the maker's driver as ZyperOS carries it has no Vulkan part
 smartpro | Vulkan | unbuilt | the maker's driver as ZyperOS carries it has no Vulkan part
-smartpros | Vulkan | unbuilt | ZyperOS sets up no Vulkan for its maker's driver yet // its library is also there under the name a Vulkan loader asks for (`libmali.so.1`), and no loader file is installed
+smartpros | Vulkan | untried | nobody has started a program with it on a Smart Pro S yet // the maker's library answers a Vulkan loader, and its loader file (`package/mali-g57/vulkan.json`) is in its image for games made with FNA | board/95
 
 # The video player that MP4 and Album share, rewind clips, and Album's new parts
 pixel2 | Album: Select Several, Sort By and slideshow music | untried | it is the same on every handheld, and nobody has tried these on it yet | board/638

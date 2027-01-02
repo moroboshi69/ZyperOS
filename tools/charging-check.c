@@ -21,7 +21,7 @@ static int failures;
 
 static ch_reading rd(int pct, int ma, int mv, int now_mah, int full_mah)
 {
-	ch_reading r = { pct, ma, mv, now_mah, full_mah, CH_WALL, true, false, false, 0, true };
+	ch_reading r = { pct, ma, mv, now_mah, full_mah, CH_WALL, true, false, false, 0, true, false };
 	return r;
 }
 
@@ -323,7 +323,8 @@ int main(int argc, char **argv)
 	CHECK(ch_fake_parse("85 0 4100 wall 1 1", &r) && r.held && r.online, "held at the limit");
 	CHECK(ch_fake_parse("85 0 4100 wall 0 1", &r) && !r.held, "not held with the cable out");
 	CHECK(ch_fake_parse("85 0 4100 wall 1", &r) && !r.held, "held left out: not held");
-	CHECK(ch_fake_parse("100 20 4340 wall", &r) && r.full, "100% is full");
+	CHECK(ch_fake_parse("100 20 4340 wall", &r) && r.full && !r.charging, "100% and nothing going in is full");
+	CHECK(ch_fake_parse("100 490 4187 wall", &r) && !r.full && r.charging, "100% and still going in is charging");
 	CHECK(!ch_fake_parse("62 1480", &r) && !ch_fake_parse("", &r) && !ch_fake_parse(NULL, &r) &&
 	      !ch_fake_parse("120 1 1", &r), "not a line");
 
@@ -376,6 +377,28 @@ int main(int argc, char **argv)
 	r.kind = CH_PENDING;
 	words_are(&r, 0, false, "", "Fully charged", __LINE__);
 
+	printf("charging: 100%% by the level, the charger not done\n");
+	/* A Brick at 99%, its charger in the CV phase: the level went up 3% of
+	 * 3000 mAh in 11 minutes, 490 mA, and that charger ends at 128 mA. Its
+	 * driver has no current file */
+	r = rd(100, 0, 4187, -1, 3000);
+	r.kind = CH_UNKNOWN;
+	r.ma_known = false;
+	r.charging = true;
+	words_are(&r, 0, false, "Plugged in · charger", "Almost full", __LINE__);
+	r = rd(100, 490, 4187, 3000, 3000);
+	r.charging = true;
+	words_are(&r, 0, false, "Charging · 2.1 W · wall charger", "Almost full", __LINE__);
+	/* At the charge limit's hold, and where the gauge has no word for it */
+	r.charging = false;
+	r.held = true;
+	r.ma = -5;
+	words_are(&r, 0, false, "Charged · wall charger", "Fully charged", __LINE__);
+	/* A charger that ends no charge with the handheld on: what goes in says so */
+	r = rd(100, 60, 4187, 3000, 3000);
+	r.charging = true;
+	words_are(&r, 0, false, "Charged · wall charger", "Fully charged", __LINE__);
+
 	printf("charging: the time to full\n");
 	r = rd(50, 1500, 3900, 1500, 3000);
 	CHECK(eta_after(&r, 0, CH_SETTLE_MS - 1000) == -1, "nothing said while it settles");
@@ -419,7 +442,7 @@ int main(int argc, char **argv)
 		for (t = 0; t <= 60000; t += 1000) ch_eta_note(&e, t, &a);
 		for (; t <= 60000 + CH_SMOOTH_MS; t += 1000) ch_eta_note(&e, t, &c);
 		CHECK(e.ma > 750 + 750 * 0.30 && e.ma < 750 + 750 * 0.45, "one time constant: about 37% left");
-		ch_eta_note(&e, t, &(ch_reading){ 50, 0, 3900, 1500, 3000, CH_WALL, true, false, false, 0, true });
+		ch_eta_note(&e, t, &(ch_reading){ 50, 0, 3900, 1500, 3000, CH_WALL, true, false, false, 0, true, false });
 		CHECK(!e.primed, "the current gone: start over");
 	}
 

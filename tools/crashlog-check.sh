@@ -278,6 +278,7 @@ usb_reset() {   # what, the summary's wifi= line or none, the console's lines af
 }
 UP='[    4.700000] wifi: a USB adapter comes up\n[    4.924275] RTW: Invalid Channel 0 of Band 0\n'
 usb_reset "a reset as it comes up" wifi=usb "$UP"
+usb_reset "a reset as it came up, the battery's line ahead of it" wifi=usb "[    4.690000] battery: 3862 mV, -412 mA as a USB adapter's Wi-Fi comes up\n$UP"
 usb_reset "a reset once it was up for its time" "" "$UP"'[   34.700000] wifi: a USB adapter up for 30 s\n'
 usb_reset "a reset after it went down" "" "$UP"'[   20.000000] wifi: a USB adapter goes down\n'
 usb_reset "a reset as it comes up a second time" wifi=usb \

@@ -5229,7 +5229,7 @@ static corner_view corner_view_now(const status_marks *m)
 			int quick = batt_gauge_to_full(r.now_mah, r.full_mah, r.limit, r.ma);
 			int slow = ch_eta_minutes(&eta, now, &r);
 
-			in.full = r.full || r.pct >= 100;
+			in.full = ch_full(&r);
 			in.held = r.held;
 			in.minutes = batt_eta_blend(quick > 0 ? quick : -1, slow > 0 ? slow : -1,
 			                            batt_ramp(now - eta.first_at, CH_SETTLE_MS, CH_SETTLE_MS));

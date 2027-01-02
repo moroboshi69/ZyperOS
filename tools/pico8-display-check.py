@@ -122,6 +122,7 @@ def launch_sh(tmp):
                 .replace('/usr/share/zyperos/card', str(d / 'seed')).replace('/dev/kmsg', str(d / 'kmsg'))
                 .replace('/usr/lib/zyperos/portroot', str(d / 'sys/portroot'))
                 .replace('/usr/lib/fna3d/libFNA3D.so.0', str(d / 'sys/libFNA3D.so.0'))
+                .replace('/usr/lib/fna3d/vulkan.json', str(d / 'sys/fna3d-vulkan.json'))
                 .replace('/usr/lib/zyperos/vulkan', str(d / 'sys/vulkan'))
                 .replace('/usr/lib/zyperos/splash', str(d / 'sys/still'))
                 .replace('/usr/lib/zyperos/portstate', str(d / 'sys/portstate')).replace('/run/zyperos', str(d / 'run')))
@@ -136,13 +137,16 @@ def launch_sh(tmp):
         """launch.sh with `request`; `keys` is portkeys's stand-in's doing
         once the program has started (a shell snippet); `system` is what
         the image has of a port's own root ('portroot'), ZyperOS's
-        FNA3D ('fna3d') and the second Mesa ('vulkan', and with Zink in it
+        FNA3D ('fna3d'), the driver file of its GPU's maker for it
+        ('maker') and the second Mesa ('vulkan', and with Zink in it
         'zink'), none unless named"""
         shutil.rmtree(d, ignore_errors=True)
         if 'portroot' in system:
             put(d / 'sys/portroot', f'#!/bin/sh\necho portroot >> "{calls}"\nexec "$@"\n')
         if 'fna3d' in system:
             put(d / 'sys/libFNA3D.so.0', 'so', False)
+        if 'maker' in system:
+            put(d / 'sys/fna3d-vulkan.json', '{}', False)
         if 'theirs' in system:
             put(card / 'Roms/Ports/celeste/libs/libFNA3D.so.0', 'theirs', False)
         for word, name in (('vulkan', 'vulkan.json'), ('zink', 'egl.json')):
@@ -522,6 +526,22 @@ exit 0
     check(gfx == ['graphics 1 Vulkan 1'], f'the game is told Vulkan, and PanVK to start ({gfx})')
     check('killall -TERM mp4d' in lines, 'its empty fifth field is not "mp4": MP4 is stopped')
     check(any(l.startswith('portkeys ') and 'PRT' in l for l in lines), 'the menu\'s tag is still the third')
+    # A GPU whose Vulkan driver is its maker's: the loader finds it only by
+    # the two variables, and only in a start with Vulkan
+    maker = {f'{v}={d}/sys/fna3d-vulkan.json' for v in ('VK_DRIVER_FILES', 'VK_ICD_FILENAMES')}
+
+    def drivers(system, request=port, keys='kill -USR2 $PPID'):
+        vulkan(system, request, keys)
+        return [{l for l in (d / f'env{i}').read_text().splitlines() if l.startswith('VK_')} if (d / f'env{i}').exists() else None
+                for i in (1, 2)]
+    got = drivers(('portroot', 'fna3d', 'theirs', 'maker', 'draws'))
+    check(got == [maker, None], f'with the GPU maker\'s driver file in the system: the loader told of it ({got})')
+    got = drivers(('portroot', 'fna3d', 'theirs', 'draws'))
+    check(got == [set(), None], f'without one: told nothing, and it finds the system\'s driver itself ({got})')
+    got = drivers(('portroot', 'fna3d', 'theirs', 'maker'), tab.join((f'{zy}/pico8/PICO-8.sh', '', 'PRT', 'stretch')))
+    check(got == [set(), None], f'a start with OpenGL: no driver file named ({got})')
+    got = drivers(('portroot', 'fna3d', 'theirs', 'maker', 'note', 'crashes'), keys=':')
+    check(got == [maker, set()], f'a crash before the first picture: the second start, with OpenGL, has none of it ({got})')
     lines, log, gfx, mounts = vulkan(('fna3d', 'theirs'))
     check(mounts == [f'mount --bind {ours} {theirs}'] and gfx == ['graphics 1 Vulkan 1'],
           f'the same on an image without a root of its own for the port ({gfx})')
