@@ -14,6 +14,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
+REPO=$(cd .. && pwd)
 VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' src-tauri/Cargo.toml | head -1)
 DIST=dist/$VERSION
 NAME=ZyperOS-Installer-$VERSION
@@ -32,8 +33,8 @@ if cargo tauri --version >/dev/null 2>&1; then TAURI="cargo tauri"; else TAURI="
 say "ZyperOS's design"
 tools/check-design.sh
 # The page's fonts, marks and 3D handhelds, from design/, res/web and site/
-# (tools/design-files.py): here, before the Docker builds, which see only
-# this folder
+# (tools/design-files.py): here, before the Docker builds, as the Linux image
+# has no Python
 python3 tools/design-files.py
 
 # THIRD-PARTY.md names what the apps are built from: made again from
@@ -80,20 +81,22 @@ APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/ZyperOS Instal
 # ditto keeps the app's links and permissions, as Finder's own zip does
 ditto -c -k --keepParent "$APP" "$DIST/$NAME-macOS.zip"
 
+# Both Docker builds see the whole repository: the code takes the list of
+# systems from config/ as it compiles
 say "Windows: a portable exe, cross-built with cargo-xwin"
-docker run --rm --platform linux/amd64 -v "$ROOT":/src \
+docker run --rm --platform linux/amd64 -v "$REPO":/src \
 	-v zyperos-installer-cargo:/usr/local/cargo/registry \
 	-v zyperos-installer-xwin:/root/.cache/cargo-xwin \
 	-v zyperos-installer-rustup:/usr/local/rustup \
-	-w /src/src-tauri -e CARGO_TARGET_DIR=/src/src-tauri/target/xwin \
+	-w /src/installer/src-tauri -e CARGO_TARGET_DIR=/src/installer/src-tauri/target/xwin \
 	messense/cargo-xwin cargo xwin build --release --target x86_64-pc-windows-msvc
 cp src-tauri/target/xwin/x86_64-pc-windows-msvc/release/zyperos-installer.exe "$DIST/$NAME-Windows.exe"
 
 say "Linux: a .deb and an .rpm, built on Ubuntu 22.04"
-# Its files are in ui/ already (above): the image has no Python, and no
-# design/ to take them from, so tauri.conf.json's beforeBuildCommand is off
-docker run --rm -v "$ROOT":/src -v zyperos-installer-cargo-linux:/root/.cargo/registry \
-	-w /src/src-tauri -e CARGO_TARGET_DIR=target/linux \
+# Its files are in ui/ already (above), and the image has no Python to make
+# them with, so tauri.conf.json's beforeBuildCommand is off
+docker run --rm -v "$REPO":/src -v zyperos-installer-cargo-linux:/root/.cargo/registry \
+	-w /src/installer/src-tauri -e CARGO_TARGET_DIR=target/linux \
 	"$IMAGE" cargo tauri build --bundles deb,rpm --config '{"build":{"beforeBuildCommand":""}}'
 BUNDLE=src-tauri/target/linux/release/bundle
 # Named zyperos-installer by tauri.linux.conf.json: Tauri makes the package's
