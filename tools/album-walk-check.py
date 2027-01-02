@@ -15,19 +15,20 @@ Pictures/. The home starts on Album's group. Then:
     .album/deleted under its own path, .album/deleted.txt has its line, and
     the viewer is on the picture that took its place;
   - B goes back to the Library, on that picture;
-  - R1 turns to Albums, on Favorites; A on Recently Deleted (the last
+  - L1 turns to the last tab, Albums, on Favorites; A on Recently Deleted (the last
     album) opens it on the deleted picture; Y there restores it: the file
     is back, and the album is empty;
   - B, then B again, and the home is back, Album right after MP4;
-  - A again: L2 zooms the Library out to months, then years, where it ends,
-    and R2 back in, the focus on the same picture all along;
+  - A again: L2 zooms the Library out to smaller pictures, months, then years,
+    where it ends, and R2 back in, the focus on the same picture all along;
   - A, R2 twice and the d-pad: the picture zoomed and moved, still that one;
     B is the whole of it; START is the slideshow, which goes on to the next
     in its time, and B the viewer on that one; L2 there is the page again;
   - Y opens Sort By: Oldest First, and the focus is on the oldest picture; Newest
     First again;
-  - MENU, Shortcuts: Zoom Out put on START, which then zooms, and L2 does not;
-  - MENU, Controls: its page on Album's tab, and B is Album.
+  - MENU has its five rows: Album Help, which opens on its pages, and Album
+    Settings, with VHS Effect and Shortcuts: Zoom Out put on START, which then
+    zooms, and L2 does not.
 
 Delete reads the card no second time: the page reads it once, as it opens.
 
@@ -599,46 +600,51 @@ def recording(binary, desk, rs, dw, tmp):
         # Details, and the picture that is out as a screenshot beside it
         w.press('x')
         check(dw.until(lambda: w.state().get('focus') == 'Speed'), 'X: Details, a clip\'s')
-        check(w.to('down', 'Save This Frame', w.state().get('screen')), 'with Save This Frame')
+        more = lambda row: dw.until(lambda: w.state().get('focus') == 'Speed') and w.to('down', row, w.state().get('screen'))
+        check(more('Save Options') and w.step('a', 'Save Options', 'Save Frame to Screenshots'), 'with Save Options, on Save Frame to Screenshots')
         w.press('a')
         shots = lambda: [p for p in (card / 'Screenshots/SNES').glob('Super Metroid (USA) *.png') if p.stat().st_size and str(p.relative_to(card)) not in names]
         check(dw.until(lambda: len(shots()) == 1) and struct.unpack('>II', shots()[0].read_bytes()[16:24]) == (299, 224),
               'which is a screenshot of its game, at its own size')
-        # Loop is a clip's own: MP4's Repeat One is not it, and it is not MP4's
+        # Loop and Trim: with no end set the whole of it goes round, and MP4's Repeat is not it
         w.press('x')
-        check(dw.until(lambda: w.state().get('focus') == 'Speed') and w.to('down', 'Loop', w.state().get('screen')), 'Loop in Details')
-        w.press('right')
-        w.press('b')
-        check(dw.until(lambda: w.at('Now Playing')), 'Right: the whole of it, from Off, and B')
+        check(more('Loop and Trim'), 'Loop and Trim in Details')
+        d.got.clear()
+        w.press('a')
+        check(dw.until(lambda: d.got and d.got[-1] == 'PAUSE'), 'A: it stands, for the start of the part')
+        w.press('a')
+        check(dw.until(lambda: d.got and d.got[-1] == 'RESUME'), 'A, with no end set: it plays')
         d.got.clear()
         d.at = 34.2
         d.end()
-        check(asked([play]), 'it goes round')
+        check(asked([play]), 'the whole of it, which goes round')
         with closing(sqlite3.connect(card / 'userdata/zyperos.db')) as db:
             check(db.execute("SELECT value FROM settings WHERE key='video.mode'").fetchone() == ('repeat one',), "and MP4's Repeat is as it was")
-        # Trim: a start and an end, too near each other first
+        w.press('b')
+        check(dw.until(lambda: d.got and d.got[-1] == 'PAUSE') and w.at('Now Playing'), 'B stops the loop, and it is a clip on its frame again')
+        # A start and an end, too near each other first
         w.press('x')
-        check(dw.until(lambda: w.state().get('focus') == 'Speed') and w.to('down', 'Trim', w.state().get('screen')), 'Trim in Details')
-        w.press('a')
-        check(dw.until(lambda: d.got and d.got[-1] == 'PAUSE'), 'it waits, for the start of the new clip')
-        w.press('a')
-        w.press('a')
-        check(dw.until(lambda: 'The new clip must be at least 1 second long.' in w.text()) and not trims.exists(), 'an end on its start: said, and none is made')
+        check(more('Loop and Trim') and w.press('a') and dw.until(lambda: w.at('Now Playing')), 'Loop and Trim again')
+        w.press('up')
+        w.press('down')
+        check(dw.until(lambda: 'must be at least 1 second' in w.text()) and not trims.exists(), 'Up, and Down on the same place: an end on its start, said')
         for _ in range(3):
             n = len(d.got)
-            w.press('right')
-            check(dw.until(lambda: len(d.got) > n), 'Right: a second on')
-        w.press('a')
-        check(dw.until(trims.exists), 'A: the new clip is made')
+            w.press('r1')
+            check(dw.until(lambda: len(d.got) > n), 'R1: a second on')
+        w.press('down')
+        w.press('x')
+        check(dw.until(trims.exists), 'Down, and X: the new clip is made')
         ask = trims.read_text().split('\n')
         check(ask[0] == str(card / names[0]) and int(ask[2]) - int(ask[1]) == 3000 and
               ask[3].startswith(str(card / 'Screenshots/SNES/Super Metroid (USA) ')) and ask[3].endswith('.mp4'), 'of its three seconds, under its game')
         check(dw.until(lambda: 'Clip saved' in w.text()), 'and said, once it is there')
-        # Name: typed, and said in the file
+        w.press('b')
+        # Rename Clip: typed, and said in the file
         w.press('x')
-        check(dw.until(lambda: w.state().get('focus') == 'Speed') and w.to('down', 'Name', w.state().get('screen')), 'Name in Details')
+        check(more('Save Options') and w.step('a', 'Save Options') and w.step('down', 'Save Options', 'Rename Clip'), 'Save Options, Rename Clip')
         w.press('a')
-        check(dw.until(lambda: not w.at('Now Playing')), 'A: the keyboard')
+        check(dw.until(lambda: not w.at('Save Options')), 'A: the keyboard')
         w.press('a')
         w.press('start')
         check(dw.until(lambda: b'\xa9nam' in (card / names[0]).read_bytes()), 'a letter, and START: the file says it')
@@ -659,13 +665,13 @@ def recording(binary, desk, rs, dw, tmp):
         # Deleted, it is only looked at
         check(w.step('a', 'Album Viewer', names[0]) and w.step('x', 'Album Sheet') and w.to('down', 'Delete', 'Album Sheet') and w.step('a', 'Album Viewer'),
               'Delete in its Details')
-        check(w.step('b', 'Album Library') and w.step('r1', 'Album Albums', 'Favorites') and to_deleted(w, dw) and
+        check(w.step('b', 'Album Library') and w.step('l1', 'Album Albums', 'Favorites') and to_deleted(w, dw) and
               w.step('a', 'Album Recently Deleted', names[0]) and w.step('a', 'Album Viewer', names[0]), 'it is in Recently Deleted')
         d.got.clear()
         w.press('a')
         check(asked(['PLAY ' + str(card / '.album/deleted' / names[0])]) and dw.until(lambda: w.at('Now Playing')), 'where A plays it too')
         rows = details_rows(w, dw)
-        check({'Speed', 'Loop'} <= set(rows) and not {'Save This Frame', 'Trim', 'Name', 'Picture'} & set(rows), f'with nothing in Details that would make a file or change one: {rows}')
+        check({'Speed', 'Loop and Trim'} <= set(rows) and 'Save Options' not in rows, f'with nothing in Details that would make a file or change one: {rows}')
         check(w.step('b', 'Album Viewer', names[0]) and w.step('b', 'Album Recently Deleted', names[0]) and w.step('b', 'Album Albums') and w.step('b', 'systems'), 'B: the home')
     finally:
         if proc.poll() is None:
@@ -834,10 +840,8 @@ def kept_ways(binary, desk, rs, dw, tmp):
         check(w.step('a', 'Album Viewer', kept) and sheet('Album Viewer'), 'the viewer, and its Details there')
         check(w.step('right', 'Album Viewer', shot) and w.step('left', 'Album Viewer', kept), 'from the picture beside it')
         check(w.step('start', 'Album Slideshow', kept) and w.step('b', 'Album Viewer', kept), 'the slideshow on it')
-        check(w.step('b', 'Album Library', kept) and w.step('r1', 'Album Albums', 'Favorites') and w.to('right', 'Pictures', 'Album Albums'),
-              'Albums, on Pictures')
-        w.press('a')
-        check(dw.until(lambda: proc.poll() is not None or w.state().get('focus') == kept) and w.state().get('focus') == kept, 'the album Pictures has it')
+        check(w.step('b', 'Album Library', kept) and w.step('l1', 'Album Albums', 'Favorites') and w.step('l1', 'Album Pictures', kept),
+              'L1, L1: the tab Pictures has it')
         at = w.state().get('screen')
         check(sheet(at) and w.step('a', 'Album Viewer', kept) and w.step('x', 'Album Sheet') and w.to('down', 'Use as Cover', 'Album Sheet'),
               'its Details and the viewer from there')
@@ -1021,7 +1025,7 @@ def several(binary, desk, rs, dw, tmp):
         check([l.split('\t')[-1] for l in lst] == names[1::-1] and all((card / f).is_file() for f in names[2:]), 'the list has their lines, and no other is gone')
         check(favorites(card) == [], 'and a deleted picture is no favorite')
         check(w.text().count('album: read the card') == 1, 'the card is read no second time')
-        ok = w.step('r1', 'Album Albums')
+        ok = w.step('l1', 'Album Albums')
         for _ in range(12):
             if not ok or w.at('Album Albums', 'Recently Deleted'):
                 break
@@ -1037,7 +1041,7 @@ def several(binary, desk, rs, dw, tmp):
         w.press('start')
         check(w.step('x', '2 ', 'Restore') and w.step('a', 'Album Recently Deleted', ''), 'Restore: the album is empty')
         check(all(whole(card / names[k], k) and not bins[k].exists() for k in (0, 1)), 'and both are back where they were')
-        check(w.step('b', 'Album Albums') and w.step('l1', 'Album Library') and pick(), 'the page, and Select Several')
+        check(w.step('b', 'Album Albums') and w.step('r1', 'Album Library') and pick(), 'the page, and Select Several')
         w.press('a')
         check(picked(1), 'one picked')
         at = w.state().get('focus')
@@ -1136,27 +1140,8 @@ def show_music(binary, desk, rs, dw, tmp):
     return tmp / 'pixel2-music.log'
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--binary', default=str(ROOT / 'build-native/zyperos'))
-    ap.add_argument('--cover', action='store_true', help='the four of covers alone')
-    ap.add_argument('--several', action='store_true', help="Select Several and the slideshow's music alone")
-    args = ap.parse_args()
-    binary = Path(args.binary)
-    if not binary.is_file():
-        print(f'check-album-walk: {binary} missing (make native)')
-        return 1
-    desk = module('desk', ROOT / 'tools/desk')
-    rs = module('readme_shots', ROOT / 'tools/readme-shots.py')
-    dw = module('deskwalk', ROOT / 'tools/deskwalk.py')
-    tmp = Path(scratch.folder('zyperos-album-walk-'))
-    if args.cover:
-        print(f'logs {own_cover(binary, desk, rs, dw, tmp)}, {album_cover(binary, desk, rs, dw, tmp)}, '
-              f'{two_folders(binary, desk, rs, dw, tmp)}, {kept_ways(binary, desk, rs, dw, tmp)}')
-        return 1 if fails else 0
-    if args.several:
-        print(f'logs {several(binary, desk, rs, dw, tmp)}, {show_music(binary, desk, rs, dw, tmp)}')
-        return 1 if fails else 0
+def by_keys(binary, desk, rs, dw, tmp):
+    """The first card: the Library, the viewer, the tabs, the zoom and the menu"""
     card = tmp / 'card'
     rs.demo_card(card, None, {'artwork': {}})
     desk.card_sounds(card)
@@ -1197,7 +1182,7 @@ def main():
         lst = card / '.album/deleted.txt'
         check(lst.is_file() and lst.read_text().rstrip('\n').endswith('\t' + shot[2]), 'and the list has its line')
         check(w.step('b', 'Album Library', shot[3]), 'B: the Library, on that picture')
-        check(w.step('r1', 'Album Albums', 'Favorites'), 'R1: Albums, on Favorites')
+        check(w.step('l1', 'Album Albums', 'Favorites'), 'L1: Albums, the last tab, on Favorites')
         check(to_deleted(w, dw), 'Recently Deleted is the last album')
         check(w.step('a', 'Album Recently Deleted', shot[2]), 'A opens it, on the deleted picture')
         check(w.step('x', 'Album Sheet', 'Restore') and w.step('a', 'Album Recently Deleted', ''), 'X, Restore: back, and the album is empty')
@@ -1228,15 +1213,14 @@ def main():
         check(w.step('x', 'Album Sheet') and w.to('down', 'Add to Favorites', 'Album Sheet') and w.step('a', 'Album Library', shot[1])
               and w.step('x', 'Album Sheet') and w.to('down', 'Remove from Favorites', 'Album Sheet') and w.step('x', 'Album Library', shot[1]),
               'Add to Favorites in it: the page, with the picture a favorite; X closes it too')
-        w.press('l2')
-        check(said('album: zoom 2', 1) and w.at('Album Library', shot[1]), 'L2: the months, on the same picture')
-        w.press('l2')
-        check(said('album: zoom 3', 1) and w.at('Album Library', shot[1]), 'L2: the years, on the same picture')
+        for z, what in ((1, 'smaller pictures'), (2, 'the months'), (3, 'the years')):
+            w.press('l2')
+            check(said(f'album: zoom {z}', 1) and w.at('Album Library', shot[1]), f'L2: {what}, on the same picture')
         w.press('l2')
         w.press('r2')
         check(said('album: zoom 2', 2) and w.text().count('album: zoom 3') == 1, 'L2 at the end does nothing, and R2 zooms in')
         w.press('r2')
-        check(said('album: zoom 1', 1) and w.at('Album Library', shot[1]), 'R2: as it ships')
+        check(said('album: zoom 1', 2) and w.at('Album Library', shot[1]), 'R2: the days again')
         check(w.step('a', 'Album Viewer', shot[1]), 'A: the viewer')
         check(zoom(2) and said('album: picture at 2x', 1), 'R2: the picture at twice its size')
         zoom(3)
@@ -1271,16 +1255,21 @@ def main():
         check(w.step('b', 'Album Viewer', shot[2]), 'B: the viewer, on the picture it was on')
         check(w.step('left', 'Album Viewer', shot[1]), 'Left: the one before')
         check(w.step('l2', 'Album Library', shot[1]), 'L2 there: the page')
-        check(w.step('menu', 'Album', 'Play Slideshow') and w.step('a', 'Album Slideshow', shot[1]), 'Play Slideshow in the menu')
+        check(w.step('menu', 'Album', 'Album Help') and w.to('down', 'Play Slideshow', 'Album') and w.step('a', 'Album Slideshow', shot[1]), 'Play Slideshow in the menu')
         check(w.step('b', 'Album Library', shot[1]), 'B: the page')
-        check(w.step('menu', 'Album') and w.to('down', 'Controls', 'Album') and w.step('a', 'Controls', 'In Album'), 'MENU: Controls, on Album\'s page')
-        check(w.step('r1', 'Controls', 'In a clip') and w.step('b', 'Album') and w.step('b', 'Album Library', shot[1]), 'R1: a clip\'s beside it; B, B: Album')
-        check(w.step('menu', 'Album') and w.to('down', 'Shortcuts', 'Album') and w.step('a', 'Shortcuts', 'Zoom Out'), 'MENU: Shortcuts')
+        check(w.step('menu', 'Album', 'Album Help') and w.step('a', 'Album Help', 'Buttons') and w.step('a', 'Album Help / Buttons'), 'MENU: Album Help, and its page of Buttons')
+        check(w.step('b', 'Album Help', 'Buttons') and w.step('b', 'Album', 'Album Help'), 'B, B: the menu')
+        rows = w.rows()
+        check(rows == ['Album Help', 'Play Slideshow', 'Search', 'Select Several', 'Album Settings'], f'its five rows ({rows})')
+        check(w.to('down', 'Album Settings', 'Album') and w.step('a', 'Album Settings', 'VHS Effect'), 'Album Settings, on VHS Effect')
+        rows = w.rows()
+        check(rows == ['VHS Effect', 'Shortcuts'], f'with Shortcuts, and no Immich where no server is set up ({rows})')
+        check(w.to('down', 'Shortcuts', 'Album Settings') and w.step('a', 'Shortcuts', 'Zoom Out'), 'Shortcuts')
         w.press('a')
         check(dw.until(lambda: 'Press a button' in w.text()) and True, 'A on Zoom Out waits for a button')
         w.press('start')
         check(said('album: shortcuts START R2 L1 R1', 1), 'START is Zoom Out')
-        check(w.step('b', 'Album') and w.step('b', 'Album Library', shot[1]), 'B, B: the page')
+        check(w.step('b', 'Album Settings') and w.step('b', 'Album') and w.step('b', 'Album Library', shot[1]), 'B, B, B: the page')
         w.press('l2')
         w.press('start')
         check(said('album: zoom 2', 3), 'START zooms out, and L2 does nothing')
@@ -1290,6 +1279,31 @@ def main():
             proc.kill()
         proc.wait()
         sock.unlink(missing_ok=True)
+    return log
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--binary', default=str(ROOT / 'build-native/zyperos'))
+    ap.add_argument('--cover', action='store_true', help='the four of covers alone')
+    ap.add_argument('--several', action='store_true', help="Select Several and the slideshow's music alone")
+    args = ap.parse_args()
+    binary = Path(args.binary)
+    if not binary.is_file():
+        print(f'check-album-walk: {binary} missing (make native)')
+        return 1
+    desk = module('desk', ROOT / 'tools/desk')
+    rs = module('readme_shots', ROOT / 'tools/readme-shots.py')
+    dw = module('deskwalk', ROOT / 'tools/deskwalk.py')
+    tmp = Path(scratch.folder('zyperos-album-walk-'))
+    if args.cover:
+        print(f'logs {own_cover(binary, desk, rs, dw, tmp)}, {album_cover(binary, desk, rs, dw, tmp)}, '
+              f'{two_folders(binary, desk, rs, dw, tmp)}, {kept_ways(binary, desk, rs, dw, tmp)}')
+        return 1 if fails else 0
+    if args.several:
+        print(f'logs {several(binary, desk, rs, dw, tmp)}, {show_music(binary, desk, rs, dw, tmp)}')
+        return 1 if fails else 0
+    log = by_keys(binary, desk, rs, dw, tmp)
     log2 = under_menu(binary, desk, rs, dw, tmp)
     log3 = recording(binary, desk, rs, dw, tmp)
     log4 = album_cover(binary, desk, rs, dw, tmp)
