@@ -31,6 +31,11 @@ bool zn_wifi_returns(void);
 /* The handheld's ready name on the way, NULL for none */
 const char *zn_path_name(const zn_path *p);
 
+/* ---- two handhelds on a network of their own (near.h) ---------------------- */
+
+/* The radio can be taken for one, or to look for one: NULL, or why not */
+const char *zn_own_problem(void);
+
 /* --seat KIND: what the row says in a shot. False for an unknown one. */
 bool zn_shot_parse(const char *kind);
 extern bool g_shot_seat;

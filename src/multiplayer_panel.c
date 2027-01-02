@@ -191,23 +191,6 @@ static void detail(SDL_Renderer *r, const ds_page_frame *f, const menu_row *rows
 	const int cx = ZYPEROS_SCREEN_W / 2, top = f->body_y;
 	const int end = guest_path(r, f, &rows[MP_GUEST], f->foot_y - HOT_FOOT);
 	const int mid = (top + end) / 2;
-	if (look & MP_PAGE_HOT) {
-		const int side = hotfit_tile(ZYPEROS_SCREEN_W, f->foot_y);
-		const int x = f->x0 + side + HOT_GAP;
-		codepage network = { .part = {
-			{ CODEPAGE_NAME, T(S_HOTPANEL_NETWORK), rows[MP_NET].label, NULL },
-			{ CODEPAGE_NAME, T(S_PANEL_PASSWORD), rows[MP_NET].value, NULL },
-		}, .n = 2 };
-		const int center = f->x0 + side / 2;
-		pair_art(r, art, center, top + 9 * DS_GRID, 19 * DS_GRID, look, now);
-		const int code_y = end - HOT_CELL_H - DS_GRID;
-		if (rows[MP_GAME].label)
-			title_line(r, UI_F_MENU, rows[MP_GAME].label, f->x0, code_y, side, false, 0, UI_TEXT);
-		int height = 2 * (DS_LINE_META + DS_LINE_MENU) + DS_SECTION;
-		if (height > end - top) height = end - top;
-		codepage_column(r, &network, x, mid - height / 2, f->x1 - x, height, now);
-		return;
-	}
 	const bool number = code && *code, game = rows[MP_GAME].label && *rows[MP_GAME].label;
 	const bool guide = rows[MP_GUEST].label != NULL;
 	const int art_y = (number || game) ? top + (guide ? 8 : 11) * DS_GRID : mid - 6 * DS_GRID;
@@ -244,7 +227,7 @@ void multiplayer_panel(app *a, const char *heading, const menu_row *rows, int n,
 	/* Apply the same rule to the live rows and the closing snapshot.
 	 * The list has the other handhelds' names. */
 	const char *code = rows[MP_ART].value;
-	if ((look & (MP_PAGE_PRIVATE | MP_PAGE_HOT | MP_PAGE_ROOMS)) || (code && *code)) private_mark();
+	if ((look & (MP_PAGE_PRIVATE | MP_PAGE_ROOMS)) || (code && *code)) private_mark();
 	codepage_state st = look & MP_PAGE_WARN ? CODEPAGE_WARN : look & MP_PAGE_WAIT ? CODEPAGE_WAITS :
 	                    look & MP_PAGE_LIVE ? CODEPAGE_HERE : CODEPAGE_STILL;
 	ds_page_frame f = codepage_page(a, heading, rows[MP_HEAD].label, st, now);

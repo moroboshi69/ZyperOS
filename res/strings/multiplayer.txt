@@ -179,17 +179,7 @@ ko = 게임 복사 중
 ru = Копирование игры
 
 [multiplayer.cable]
-en = Connect the handhelds with a USB cable.
-zh-Hans = 用 USB 线连接两台掌机。
-es = Une las consolas con un cable USB.
-pt-BR = Conecte os portáteis com um cabo USB.
-fr = Reliez les consoles par câble USB.
-de = Handhelds per USB-Kabel verbinden.
-ja = 本体同士を USB ケーブルで接続してください。
-it = Collega le console con un cavo USB.
-vi = Nối hai máy bằng cáp USB.
-ko = USB 케이블로 두 기기를 연결하세요.
-ru = Соедините устройства кабелем USB.
+en = Connect the two ZyperOS handhelds with a USB cable.
 
 [multiplayer.closed]
 en = The other player left.
@@ -218,31 +208,8 @@ vi = Người chơi kia đã tạm dừng
 ko = 상대방이 일시 정지했습니다
 ru = Другой игрок поставил на паузу
 
-[multiplayer.wait]
-en = On the other handheld
-zh-Hans = 在另一台掌机上
-es = En la otra consola
-pt-BR = No outro portátil
-fr = Sur l’autre console
-de = Auf dem anderen Gerät
-ja = もう一方の本体で
-it = Sull’altra console
-vi = Trên máy còn lại
-ko = 다른 기기에서
-ru = На другой консоли
-
 [multiplayer.join_wait]
-en = Choose Host on the other handheld.
-zh-Hans = 在另一台掌机上选择“主持”。
-es = Elige Anfitrión en la otra consola.
-pt-BR = Escolha Hospedar no outro portátil.
-fr = Choisissez Héberger sur l'autre console.
-de = Am anderen Gerät Hosten wählen.
-ja = もう一台で「ホスト」を選んでください。
-it = Scegli Ospita sull'altra console.
-vi = Chọn Tạo phòng trên máy kia.
-ko = 다른 기기에서 방 만들기를 선택하세요.
-ru = На другом устройстве выберите Хост.
+en = On the other ZyperOS handheld, choose Host.
 
 [multiplayer.no_usb]
 en = USB play is unavailable. Use Wi-Fi.
@@ -336,30 +303,10 @@ ko = 새 게임을 시작할까요?
 ru = Начать новую игру?
 
 [multiplayer.paired]
-en = One screen for each player.
-zh-Hans = 每人一个屏幕。
-es = Una pantalla por jugador.
-pt-BR = Uma tela para cada jogador.
-fr = Un écran par joueur.
-de = Ein Bildschirm pro Person.
-ja = プレイヤーごとに別の画面。
-it = Uno schermo per giocatore.
-vi = Mỗi người một màn hình.
-ko = 플레이어마다 별도 화면이 표시됩니다.
-ru = У каждого свой экран.
+en = With another ZyperOS handheld. One screen for each player.
 
 [multiplayer.same]
-en = Both players see the same game.
-zh-Hans = 两人看到相同的游戏画面。
-es = Ambos ven la misma partida.
-pt-BR = Os dois veem o mesmo jogo.
-fr = Les deux voient le même jeu.
-de = Beide sehen dasselbe Spiel.
-ja = 2人で同じ画面を見ます。
-it = Entrambi vedono lo stesso gioco.
-vi = Cả hai xem cùng một trò chơi.
-ko = 두 플레이어가 같은 게임을 봅니다.
-ru = Оба видят одну игру.
+en = With another ZyperOS handheld. Both players see the same game.
 
 [multiplayer.split]
 en = Both screens on this handheld.
@@ -400,31 +347,49 @@ vi = Liên kết hai trò chơi tương thích.
 ko = 호환 게임 두 개를 연결하세요.
 ru = Соедините две совместимые игры.
 
-[multiplayer.guest_wifi]
-en = Join this network on the other handheld.
-zh-Hans = 请用另一台掌机加入此网络。
-es = Conecta la otra consola a esta red.
-pt-BR = Conecte o outro portátil a esta rede.
-fr = Reliez l’autre console à ce réseau.
-de = Anderes Gerät mit diesem WLAN verbinden.
-ja = もう1台をこのネットワークに接続します。
-it = Connetti l’altra console a questa rete.
-vi = Kết nối máy kia với mạng này.
-ko = 다른 기기를 이 네트워크에 연결하세요.
-ru = Подключите вторую консоль к этой сети.
+[multiplayer.wireless]
+note = A row after Host or Join on two handhelds, and the heading of the list of handhelds that wait: over Wi-Fi, on a network that both have or on one that the host makes. Beside quickradio.usb_cable. A row's name, short.
+en = Wireless
 
-[multiplayer.nearby]
-en = Nearby Games
-zh-Hans = 附近的游戏
-es = Partidas cercanas
-pt-BR = Partidas próximas
-fr = Parties à proximité
-de = Spiele in der Nähe
-ja = 近くのゲーム
-it = Partite vicine
-vi = Trò chơi ở gần
-ko = 주변 게임
-ru = Игры рядом
+[multiplayer.find]
+note = The line under the list with multiplayer.wireless under the cursor, on the handheld that joins. One short sentence.
+en = Finds the other ZyperOS handheld.
+
+[multiplayer.waits]
+note = The line at the top of the host's page while nobody has joined. ZyperOS stays as it is. No full stop: a heading-like line.
+en = Waiting for the other ZyperOS handheld
+
+[multiplayer.looking]
+note = The line at the top of the joining handheld's page while no host is found. No full stop: a heading-like line.
+en = Looking for ZyperOS handhelds
+
+[multiplayer.here]
+note = On the host's page under its name: %s is the Wi-Fi network it waits on, MyHome. X makes a network of this handheld's own (multiplayer.own_key). Two lines at most.
+en = On the network %s. If the other one is not on it, press X.
+
+[multiplayer.only]
+note = multiplayer.here where this handheld can make no network of its own.
+en = On the network %s. The other one must be on it too.
+
+[multiplayer.own]
+note = On the host's page under its name, on the network that it made for this match: the handheld's own Wi-Fi was left for it and comes back with its end. Short: one line in English.
+en = On its own network. Your Wi-Fi comes back.
+
+[multiplayer.own_key]
+note = A key's hint beside X on the host's page: it leaves the Wi-Fi network and makes one for the two handhelds. Two words at most, Title Case.
+en = Own Network
+
+[multiplayer.other]
+note = On the host's page: where the other player goes. %s is the path through that handheld's menu, MENU > Connections > Multiplayer. Under it stands multiplayer.next.
+en = On the other one: %s
+
+[multiplayer.not_here]
+note = On the joining handheld's page while no host is found: the host waits on a Wi-Fi network that this one is not on, and X there makes one that both can use (multiplayer.own_key).
+en = Not here? Press X on the other handheld.
+
+[multiplayer.no_wifi]
+note = After A on multiplayer.wireless with no Wi-Fi adapter in: what to do.
+en = Wireless needs Wi-Fi. Use a USB cable.
 
 [multiplayer.internet]
 en = Internet Room
@@ -544,17 +509,7 @@ ko = 브라우저에서 두 번째 DS를 실행합니다.
 ru = В браузере работает вторая DS.
 
 [multiplayer.visible]
-en = Nearby players will see the game title.
-zh-Hans = 附近的玩家会看到游戏名称。
-es = Los jugadores cercanos verán el título.
-pt-BR = Quem estiver perto verá o título.
-fr = Les joueurs proches verront le titre.
-de = Spieler in der Nähe sehen den Titel.
-ja = 近くの人にゲーム名が表示されます。
-it = I giocatori vicini vedranno il titolo.
-vi = Người ở gần sẽ thấy tên trò chơi.
-ko = 주변 플레이어에게 게임 이름이 보여요.
-ru = Игроки рядом увидят название игры.
+en = The other ZyperOS handheld sees this one and its game.
 
 [multiplayer.trusted]
 en = Use a trusted network only.

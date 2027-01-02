@@ -4,6 +4,10 @@
 
 #include "zypernet/launcher/session.h"
 
+/* The Internet Room, two handhelds through a relay that the players have: its
+ * row is not on the list, its pages, its program and their tests stay. */
+enum { MP_INTERNET_ROOM = 0 };
+
 /* A DS browser's SEND follows authentication and the request for a game, and
  * the game that runs here closes for it: asked there. Another handheld is
  * picked on a page that says so, and nothing is asked after it.

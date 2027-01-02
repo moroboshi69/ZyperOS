@@ -28,8 +28,10 @@
 #define MP_PAGE_VERSION 1
 
 /* How the other player reaches us: the Wi-Fi network that the handheld has
- * joined, its own hotspot, or the USB cable. The numbers are in that code. */
-typedef enum { ZN_WAY_NETWORK, ZN_WAY_HOTSPOT, ZN_WAY_CABLE, ZN_WAY_NONE } zn_way;
+ * joined, its own hotspot, or the USB cable. The numbers are in that code.
+ * ZN_WAY_OWN is between two handhelds alone: a network that the host makes
+ * for the guest (near.h). */
+typedef enum { ZN_WAY_NETWORK, ZN_WAY_HOTSPOT, ZN_WAY_CABLE, ZN_WAY_NONE, ZN_WAY_OWN } zn_way;
 
 /* Two handhelds: MP_WAIT, MP_ROOMS on a guest that has hosts to pick from,
  * MP_CHECK once the other one is in, MP_TRANSFER while the game is copied and

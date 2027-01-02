@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "devmode_screen.h"
 #include "zypernet/launcher/link.h"
+#include "zypernet/launcher/ownradio.h"
 
 #include "aout_route.h"
 #include "app.h"
@@ -149,7 +150,7 @@ static void dev_image_name(unsigned now)
 	wip[0] = '\0';
 	/* Not on the Link Cable's network, nor on one Share Games made or
 	 * joined: no name there (src/zypernet/launcher/link.h, src/share_screen.h) */
-	if (!g_xs.on && !link_holds_radio() && !share_holds_radio()) sshlink_radio(ifn, sizeof ifn, wip, sizeof wip);
+	if (!g_xs.on && !link_holds_radio() && !zn_own_radio() && !share_holds_radio()) sshlink_radio(ifn, sizeof ifn, wip, sizeof wip);
 	if (!sshlink_dev_image_name(true, g_xs.on, wip)) {
 		/* File Transfer's now, or no address: ours stops, and File
 		 * Transfer's stays its own */
@@ -252,7 +253,7 @@ void dev_ssh_tick(void)
 	/* The Link Cable's network is the game's alone, and Share Games' is
 	 * the games' on their way: SSH over Wi-Fi and its name end while either
 	 * holds the radio, and come back after */
-	f.link = link_holds_radio() || share_holds_radio();
+	f.link = link_holds_radio() || zn_own_radio() || share_holds_radio();
 	if (f.link) wip[0] = '\0';
 	{
 		sshlink_plan p = { g_dv.run ? (sshlink_mode)g_dv.mode : SSHLINK_OFF, g_dv.spent };

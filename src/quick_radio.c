@@ -22,6 +22,7 @@
 #include "devmode_screen.h"
 #include "hotspotuse.h"
 #include "zypernet/launcher/link.h"
+#include "zypernet/launcher/ownradio.h"
 #include "zypernet/launcher/browser.h"
 #include "mesh_screen.h"
 #include "meshd.h"
@@ -241,7 +242,7 @@ static bool wifi_busy(unsigned users)
 	const hotspot_state hs = hotspot_now();
 	const wifi_turn_state turn = wifi_turn_now(NULL);
 
-	if (!plat_has_wifi() || dev_usb_keeps_wifi_off() || wifi_scanning() || share_holds_radio() ||
+	if (!plat_has_wifi() || dev_usb_keeps_wifi_off() || wifi_scanning() || share_holds_radio() || zn_own_radio() ||
 	    (link_holds_radio() && !(users & WU_LINK)) ||
 	    hs == HOTSPOT_STARTING || hs == HOTSPOT_FAILED ||
 	    turn == WIFI_TURN_UP || turn == WIFI_TURN_DOWN) return true;

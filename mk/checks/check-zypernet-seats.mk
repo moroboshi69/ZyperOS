@@ -52,7 +52,7 @@ CHECKS += check-zypernet-seats
 check-zypernet-seats: build-native/zn-seats-check
 	@./build-native/zn-seats-check
 
-ZN_SEATS := $(addprefix src/zypernet/launcher/,seats.c browser.c ways.c session.c) src/captive.c src/spawn.c
+ZN_SEATS := $(addprefix src/zypernet/launcher/,seats.c browser.c ways.c near.c session.c) src/captive.c src/spawn.c
 build-native/zn-seats-check: tools/zypernet/seats-check.c $(ZN_SEATS) $(wildcard src/zypernet/launcher/*.h) \
                              src/hotspot.h src/webtheme.h src/zypernet/gameshare.h src/zypernet/door.h FORCE
 	@mkdir -p build-native

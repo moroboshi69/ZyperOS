@@ -3,7 +3,9 @@ CHECKS += check-match-desk
 #| a match between two launchers in desk mode's dummy window, each with its own Diatom, stub core,
 #| card and ZyperNet broker, over loopback (`tools/zypernet/match-desk.py`): a Pixel 2 with an R36S
 #| and with a Brick that has no copy of the game, each side from the shelf and over a running game.
-#| The guest picks the host by its name, the last press on either side.
+#| The guest picks the host by its name, the last press on either side. They meet on a Wi-Fi network
+#| that both have, on the host's own where neither has one, and, where only the host has one, on its
+#| own after X; that network is gone with the match, and with B before it.
 #| The panel goes from the page that says Starting to the match's first frame with nothing between,
 #| as desk mode writes down each screen it presents (`ZYPEROS_DESK_SHOWN`). MENU on one shows its
 #| menu there and "The other player paused" on the other one, no game runs under either, the volume

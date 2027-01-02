@@ -24,6 +24,7 @@
 #include "keyboard.h"
 #include "levels.h"
 #include "zypernet/launcher/link.h"
+#include "zypernet/launcher/ownradio.h"
 #include "meshart.h"
 #include "localaddress.h"
 #include "share_screen.h"
@@ -814,7 +815,7 @@ static void code_name(mesh_view *v, unsigned now)
 	}
 	v->name_seen = now ? now : 1;
 	v->local[0] = 0;
-	if (link_holds_radio() || share_holds_radio() || !webway_net_addr(wifi, sizeof wifi) ||
+	if (link_holds_radio() || zn_own_radio() || share_holds_radio() || !webway_net_addr(wifi, sizeof wifi) ||
 	    strlen(wifi) != strcspn(v->typed, ":/") || strncmp(wifi, v->typed, strlen(wifi))) {
 		mdns_drop_idle(v->name_claim);
 		v->name_claim = 0;

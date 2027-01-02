@@ -178,7 +178,7 @@ static void tile_sub_lay(const char *label, const char *value, int w, tile_sub *
 static void choice_list_panel(SDL_Renderer *r, const ds_pass *pass, const char *heading,
                               const menu_row *rows, const int *marks,
                               void (*art)(SDL_Renderer *r, int mark, int cx, int cy, bool lit),
-                              int n, int sel, const char *legend, const char *focus, bool hints_on, mm_pose pose)
+                              int n, int sel, const char *legend, const char *every, const char *focus, bool hints_on, mm_pose pose)
 {
 	const ds_theme *thm = theme();
 	TTF_Font *fh = ui_font(UI_F_LABEL), *fm = ui_font(UI_F_MENU), *fs = ui_font(UI_F_META);
@@ -191,7 +191,7 @@ static void choice_list_panel(SDL_Renderer *r, const ds_pass *pass, const char *
 	SDL_Rect panel, rule;
 	/* A list with a separate explanation keeps the rows at fixed
 	 * heights. Leave room for two lines even for a one-line note. */
-	tile_note note = {0};
+	tile_note note = {0}, rule_note = {0};
 	const int pad_y = focus ? 16 : 32, gap = focus ? 8 : CHOICE_ROW_GAP;
 	const int space = focus ? 12 : 24;
 
@@ -201,6 +201,8 @@ static void choice_list_panel(SDL_Renderer *r, const ds_pass *pass, const char *
 	panel.w = ZYPEROS_SCREEN_W - 2 * 40;
 	inner = panel.w - 2 * pad;
 	if (focus) tile_note_set(fs, focus, inner, &note);
+	if (every) tile_note_set(fs, every, inner, &rule_note);
+	const int under = every ? pad_y + rule_note.n * ls : 0;
 	nhead = ui_balance_lines(fh, heading, inner, 2, head);
 	if (nhead < 1) nhead = 1;
 	for (i = 0; i < n; i++) {
@@ -213,7 +215,7 @@ static void choice_list_panel(SDL_Renderer *r, const ds_pass *pass, const char *
 		else if (rh[i] < 100) rh[i] = 100;
 		total += rh[i] + (i ? gap : 0);
 	}
-	panel.h = pad_y + nhead * lh + space + DS_RULE + pad_y + total + space +
+	panel.h = pad_y + nhead * lh + space + DS_RULE + under + pad_y + total + space +
 	          (focus ? DS_RULE + 2 * ls + 16 : 0) +
 	          (nh ? keyhints_height(hints, nh, inner) : ls) + pad_y;
 	panel.x = (ZYPEROS_SCREEN_W - panel.w) / 2;
@@ -228,7 +230,11 @@ static void choice_list_panel(SDL_Renderer *r, const ds_pass *pass, const char *
 	if (nhead > 1) ui_fit_drawn(heading);
 	rule = (SDL_Rect){ panel.x + pad, y + nhead * lh + space, inner, DS_RULE };
 	ds_panel_rule(r, rule.x, rule.y, rule.w, ui_col(thm->edge, 255));
-	y = rule.y + DS_RULE + pad_y;
+	for (k = 0; k < rule_note.n; k++)
+		ui_text(r, fs, rule_note.l[k], panel.x + panel.w / 2,
+		        ui_line_y(UI_F_META, rule.y + DS_RULE + pad_y + k * ls), 0, UI_TEXT_DIM);
+	if (rule_note.n > 1 && rule_note.fits) ui_fit_drawn(every);
+	y = rule.y + DS_RULE + under + pad_y;
 	for (i = 0; i < n; i++) {
 		SDL_Rect t = { panel.x + pad, y, inner, rh[i] };
 		bool on = i == sel;
@@ -306,7 +312,7 @@ static void tiles_panel(SDL_Renderer *r, const ds_pass *pass, ds_tiles_style kin
 	}
 	if (n < 1) return;
 	if (kind == DS_TILES_LIST) {
-		choice_list_panel(r, pass, heading, tiles, marks, art, n, sel, legend, all - n == 2 ? what : NULL, hints_on, pose);
+		choice_list_panel(r, pass, heading, tiles, marks, art, n, sel, legend, sub, what, hints_on, pose);
 		return;
 	}
 	/* The legend: button hints (keyhints.h), or a line of text as before */
