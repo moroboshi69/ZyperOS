@@ -271,7 +271,9 @@ if proc:
     os.mkdir(proc)
     open(proc + '/cmdline', 'w').write('exe\0--audio-mix\0')
     open(proc + '/environ', 'w').write('A=1\0ZYPEROS_MIX_V1=' + os.environ['ZYPEROS_MIX_V1'] + '\0')
-open(f'{d}/worker.up', 'w').close()
+with open(f'{d}/worker.new', 'w') as f:
+    f.write(str(os.getpid()))
+os.rename(f'{d}/worker.new', f'{d}/worker.up')
 end = time.time() + 20
 while time.time() < end and (how == 'stays' or os.path.exists(f'{d}/up.mp4d')):
     time.sleep(0.02)
@@ -314,6 +316,10 @@ LEVEL = ROOT / 'build-native/zyrun-level'
 # handheld, and opens none, without a word: an image opens with its APPS_OPEN
 # and with this list, together
 OPEN = ('brick', 'g350', 'pixel2', 'r36s', 'rg35xxsp', 'smartpro', 'smartpros')
+# And where an app plays beside MP4 (APP_MIX): the handhelds on the mainline
+# kernel. By hand too: another comes here once a song and an app were heard
+# together on it
+BESIDE = ('g350', 'pixel2', 'r36s', 'rg35xxsp')
 NO_FILTER = 'zyrun: no box on this system: its kernel takes no system call filter (seccomp, CONFIG_SECCOMP_FILTER): Invalid argument'
 
 
@@ -325,7 +331,8 @@ def run(tmp, shell, signal_name, mode='runs', has_apps=True, zyapp=True, request
         on_card=True, store=None, said=None, eq=False, card2=False, picker='a', keys=True, probe=None,
         image=IMAGE, fb=False, pipe=True, comm=None, left=(), group=False, kernel=KERNEL, kept=None,
         device='pixel2', asks=1, opened='1', ca=False, first=None, sums=True, books=None, files=None, gap=False,
-        worker=None, more_packs=None, ports=True, box=2, usb_bt=None):
+        worker=None, more_packs=None, ports=True, box=2, usb_bt=None,
+        song=False, mix=None, no_door=False):
     """launch.sh with one app request; portkeys's stand-in sends
     `signal_name` (None: nothing) once the app runs. `store` is zystore's
     stand-in in the system image: None for an image with none, else gate's
@@ -369,6 +376,10 @@ def run(tmp, shell, signal_name, mode='runs', has_apps=True, zyapp=True, request
     its ports' files, whole or not, where a real one reads its own.
     `usb_bt`: the image has a USB Bluetooth adapter's service, and this is
     in its file of the headset's sound (None: an image with none).
+    `song`: the system has the shared output for every program (the card's
+    mark and the plugin) and the launcher's worker of it is up as it ends.
+    `mix` is device.sh's APP_MIX (None: what the file says itself).
+    `no_door`: eq-port.sh cannot write an app's PCMs into it.
     The stand-ins' lines, the launcher's log, and the scratch folder"""
     # A handheld's image names it: one device.sh can be two handhelds'
     image = image.replace('device pixel2\n', f'device {device}\n')
@@ -404,6 +415,7 @@ def run(tmp, shell, signal_name, mode='runs', has_apps=True, zyapp=True, request
         return (text.replace('/mnt/SDCARD', str(card))
                 .replace('/usr/share/zyperos/card', str(d / 'seed')).replace('/dev/kmsg', str(d / 'kmsg'))
                 .replace('/usr/lib/zyperos/', f'{lib}/').replace('/usr/lib/ladspa/', f'{d}/ladspa/')
+                .replace('/usr/lib/alsa-lib/', f'{d}/alsa-lib/').replace('/usr/lib32', f'{d}/lib32')
                 .replace('/etc/zyperos/', f'{d}/etc/')
                 .replace('/run/usb-bt', f'{d}/usb-bt')
                 .replace('/run/zyperos/', f'{d}/run/').replace('/run/cardslot/', f'{d}/cardslot/')
@@ -455,7 +467,7 @@ def run(tmp, shell, signal_name, mode='runs', has_apps=True, zyapp=True, request
     put(zy / 'device.sh', script + '\ndevice_radios() { :; }\n' +
         ('' if asks is None else f'APPS_KERNEL={asks}\n') + ('' if opened is None else f'APPS_OPEN={opened}\n') +
         ('' if has_apps else 'HAS_APPS=0\n') + ('' if keys else 'HAS_PORTKEYS=0\n') +
-        ('APP_FB=1\n' if fb else '') + ('HAS_PORT_TURN=0\n' if gap else ''), False)
+        ('APP_FB=1\n' if fb else '') + ('' if mix is None else f'APP_MIX={mix}\n') + ('HAS_PORT_TURN=0\n' if gap else ''), False)
     put(d / 'etc/system', image, False)
     put(d / 'kernel-line', kernel + '\n', False)
     if kept is not None:
@@ -490,6 +502,13 @@ def run(tmp, shell, signal_name, mode='runs', has_apps=True, zyapp=True, request
     put(bin_ / 'pidof', f'#!/bin/sh\n[ -e "{d}/up.$1" ]\n')
     for n in left:
         (d / f'up.{n}').write_text('up\n')
+    if song:
+        worker = 'stays'
+        put(d / 'alsa-lib/libasound_module_pcm_zymix.so', 'the plugin\n', False)
+        put(d / 'tmp/zyperos_mp4_queue', 'a queue\n', False)
+        if no_door:
+            own = (zy / 'eq-port.sh').read_text()
+            put(zy / 'eq-port.sh', '[ "$1" != --door ] || exit 1\n' + own, False)
     if worker:
         put(zy / 'mix-v1', '', False)
         put(d / 'worker', WORKER, False)
@@ -553,6 +572,10 @@ case $1 in
 --kernel-follow) exit 0 ;;
 --port-menu) exit 10 ;;
 --port-played) echo "played" >> "{calls}"; exit 0 ;;
+--mp4-follow)
+	trap 'echo "follower TERM" >> "{calls}"; exit 0' TERM
+	echo "follower $$" >> "{calls}"
+	while :; do sleep 0.02; done ;;
 esac
 if [ "$1" = --pick-folder ]; then
 	echo "picker $2 $3" >> "{calls}"
@@ -583,6 +606,9 @@ if [ $n = 1 ]; then
 	printf '%s\\n' '{request}' > "{d}/tmp/zyperos_app"
 	{f'python3 "{d}/worker" "{d}" "{calls}" {worker} --audio-mix & while [ ! -e "{d}/worker.up" ]; do sleep 0.02; done' if worker else ':'}
 else
+	[ ! -e "{d}/tmp/zyperos_mp4_queue" ] || echo "queue there" >> "{calls}"
+	# The worker, still there after the app: said, and ended
+	[ ! -e "{d}/worker.up" ] || ! kill "$(cat "{d}/worker.up")" 2> /dev/null || echo "worker there" >> "{calls}"
 	: > "{d}/tmp/zyperos_poweroff"
 fi
 exit 0
@@ -1395,6 +1421,23 @@ def launcher(tmp):
               all(v.startswith('/usr/share/zyperos/') for k, v in got.items() if k in ('ZY_FACTS', 'ZY_SOUNDS')),
               'every line is one of the names zyapp takes; no second card named where there is none; '
               'a file named only under the system image\'s own folder')
+        # The same, where launch.sh said that an app plays beside MP4
+        # (ZYPEROS_MIX_APP, with a shared output that is there)
+        for f in (dsock, request):
+            if f.exists():
+                f.unlink()
+        log.close()
+        log = open(tmp / 'launcher-beside.log', 'w')
+        p = subprocess.Popen([str(BINARY), '--device', 'pixel2'],
+                             env=dict(env, ZYPEROS_MIX_V1=f'app-run-{os.getpid()}', ZYPEROS_MIX_PCM='1',
+                                      ZYPEROS_MIX_APP='1', ZYPEROS_EQ_FILE=str(tmp / 'eq')),
+                             stdout=log, stderr=subprocess.STDOUT)
+        w = dw.Walk(dsock, p, tmp / 'launcher-beside.log')
+        check(dw.until(lambda: w.sock.exists() and w.state().get('ok')), 'the launcher started, an app beside MP4')
+        said = ask(f'open\tpath={card}/Apps/block-drop')
+        check(said.startswith('ok') and w.ends() == 0, 'the launcher ends for the app')
+        beside = request.read_text() if request.exists() else ''
+        check(beside == mode[:-1] + '\tmp4\n', f'its request says that MP4 stays, third ({beside!r})')
         # The same card, a start whose kernel holds no box
         for f in (dsock, request):
             if f.exists():
@@ -1430,7 +1473,9 @@ def menu_sounds(tmp):
     """The in-game menu, the real launcher started as portkeys starts it
     (--port-menu, the tag, the game): over an app it starts no UI sounds, so
     it never opens the sound's device, whose mix the stopped app shares;
-    over a port it sounds as ever"""
+    over a port it sounds as ever, and over an app beside MP4, which has no
+    way to that mix. With the queue there and no word of launch.sh's for
+    such an app, and the other way round, it is silent"""
     desk = module('desk', ROOT / 'tools/desk')
     rs = module('readme_shots', ROOT / 'tools/readme-shots.py')
     card = tmp / 'menu-card'
@@ -1441,14 +1486,23 @@ def menu_sounds(tmp):
     (card / 'Apps/block-drop/app.zyper').write_bytes(b'a pack')
     env.update(SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy', SDL_RENDER_DRIVER='software', ZYPEROS_HEADLESS='1')
     said = {}
-    for tag, game in (('APPS', card / 'Apps/block-drop'), ('PRT', card / 'Roms/Ports/x.sh')):
-        p = subprocess.Popen([str(BINARY), '--port-menu', tag, str(game)], env=env, stdin=subprocess.DEVNULL,
+    flags = tmp / 'menu-flags'
+    flags.mkdir()
+    mix = dict(ZYPEROS_FLAG_DIR=str(flags), ZYPEROS_MIX_V1=f'menu-sounds-{os.getpid()}', ZYPEROS_MIX_PCM='1',
+               ZYPEROS_EQ_FILE=str(tmp / 'menu-eq'))
+    for key, more, queue in (('APPS', {}, False), ('PRT', {}, False), ('beside', dict(mix, ZYPEROS_MIX_APP='1'), True),
+                             ('no word', mix, True), ('no queue', dict(mix, ZYPEROS_MIX_APP='1'), False)):
+        tag, game = ('PRT', card / 'Roms/Ports/x.sh') if key == 'PRT' else ('APPS', card / 'Apps/block-drop')
+        (flags / 'zyperos_mp4_queue').unlink(missing_ok=True)
+        if queue:
+            (flags / 'zyperos_mp4_queue').write_text('')
+        p = subprocess.Popen([str(BINARY), '--port-menu', tag, str(game)], env=dict(env, **more), stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         try:
-            said[tag] = p.communicate(timeout=20)[0].decode(errors='replace').splitlines()
+            said[key] = p.communicate(timeout=20)[0].decode(errors='replace').splitlines()
         except subprocess.TimeoutExpired:
             p.kill()
-            said[tag] = p.communicate()[0].decode(errors='replace').splitlines()
+            said[key] = p.communicate()[0].decode(errors='replace').splitlines()
     print('the in-game menu over an app and over a port, the real launcher:')
     quiet = 'port menu: over an app, no UI sounds'
     ready = [i for i, l in enumerate(said['APPS']) if 'ready in' in l]
@@ -1457,6 +1511,11 @@ def menu_sounds(tmp):
           'up, so the sound\'s device is not opened by a program outside the box while an app has the mix')
     check(quiet not in said['PRT'] and any('ready in' in l for l in said['PRT']),
           'over a port the menu starts its sounds as ever')
+    check(quiet not in said['beside'] and any('ready in' in l for l in said['beside']),
+          'and over an app beside MP4, whose box has no way to the mix')
+    for key, what in (('no word', 'a queue, and a launch.sh that said no word of such an app'),
+                      ('no queue', 'such an app, and no queue')):
+        check(quiet in said[key] and any('ready in' in l for l in said[key]), f'{what}: silent')
 
 
 def picker(tmp):
@@ -1536,6 +1595,83 @@ def picker(tmp):
             sock.unlink()
 
 
+def songs(tmp, shell, name):
+    """An app beside MP4 (APP_MIX, and the image's word for it), and each way
+    in which it has the sound card for itself instead"""
+    print(f'launch.sh run by {name}, an app beside MP4:')
+    card, d = tmp / 'sh/card', tmp / 'sh'
+    image, asks = IMAGE.replace(' store', ' store app-sound'), 'block-drop\taspect\tmp4'
+    start = (f'zyapp start {card}/Apps block-drop {card} --kernel 1 --picker --rumble {d}/run/app_rumble '
+             f'--lights {d}/run/app_lights')
+    door = f' --sound {d}/run/eq {d}/run/app_eq.conf {d}/run/app_eq.hook'
+    mp4 = dict(left=('mp4d', 'syncthing'), eq=True, song=True)
+
+    def follower(lines):
+        return [l.split()[1] for l in lines if re.fullmatch(r'follower \d+', l)]
+
+    lines, log, _ = run(tmp, shell, None, mode='ends', image=image, request=asks, **mp4)
+    check('killall -TERM mp4d' not in lines and 'killall -TERM syncthing' in lines and 'worker there' in lines and
+          "the shared output's worker did not end" not in log,
+          'MP4\'s player and the shared output\'s worker are left as they are; a Sync left behind is ended as ever')
+    check(start + door in lines and not any(' --eq ' in l for l in lines),
+          'zyapp is given the door to that output (--sound, the three files) in place of the equalizer\'s own')
+    check('zyapp sweep --groups before block-drop' in lines and 'zyapp sweep --groups after block-drop' in lines and
+          sum(1 for l in lines if l.startswith('zyapp sweep')) == 2,
+          'no System V memory is removed while the worker plays from it: the sweeps are of the groups alone')
+    check(any(l.startswith(f'program alsa /usr/share/alsa/alsa.conf:{d}/tmp/zyperos_port_eq.hook ') for l in lines),
+          'the app\'s ALSA_CONFIG_PATH names the hook, where the box has it')
+    pid = follower(lines)
+    keys = [l for l in lines if l.startswith('portkeys ')]
+    check(len(pid) == 1 and len(keys) == 1 and
+          keys[0].startswith(f'portkeys --app --rumble {d}/run/app_rumble/ask --lights {d}/run/app_lights/ask '
+                             f'--follow {pid[0]} --menu '),
+          f'one follower for the queue, named to portkeys before the menu\'s words ({keys})')
+    check('follower TERM' in lines and lines.index('follower TERM') > lines.index('zyapp sweep --groups after block-drop') and
+          lines.index('follower TERM') < lines.index('launcher 2') and 'queue there' in lines and back(lines),
+          'it ends after the app and before the launcher comes back, which finds the queue')
+    check('app: block-drop, beside MP4' in log, 'the log says so')
+    conf = d / 'door.conf'
+    subprocess.run(['sh', str(ROOT / 'sd/zyperos/eq-port.sh'), '--door', '3'], stdout=open(conf, 'w'), check=True)
+    fd = re.search(r'#define ZYRUN_SOUND_FD\s+(\d+)', (ROOT / 'src/zyrun.h').read_text())
+    own = re.search(r'(?m)^APP_DOOR=(\d+)$', (ROOT / 'sd/zyperos/launch.sh').read_text())
+    check(fd and own and fd.group(1) == own.group(1) and 'type zymix' in conf.read_text() and
+          re.search(r'door "?' + fd.group(1) + r'\b', conf.read_text()),
+          'the number of the door is the box\'s own (ZYRUN_SOUND_FD), in launch.sh and in the PCM it writes')
+
+    lines, log, _ = run(tmp, shell, None, mode='pick', image=image, request=asks, **mp4)
+    pid = follower(lines)
+    keys = [l for l in lines if l.startswith('portkeys ')]
+    check(len(pid) == 1 and len(keys) == 2 and all(f' --follow {pid[0]} ' in l for l in keys) and
+          lines.count(start + door) == 2 and lines.count('follower TERM') == 1 and
+          lines.index('follower TERM') > max(i for i, l in enumerate(lines) if l == start + door) and back(lines),
+          'an app that asks for the folder picker: the song goes on through it, with the one follower')
+
+    # Each of these has the card for itself, word for word as ever
+    for what, more in (
+            ('a handheld without APP_MIX', dict(image=image, request=asks, mix='')),
+            ('an image without the word', dict(request=asks)),
+            ('an image with a longer word', dict(image=image.replace('app-sound', 'app-sounds'), request=asks)),
+            ('a launcher that kept no song', dict(image=image)),
+            ('a system with no shared output for every program', dict(image=image, request=asks, song=False)),
+            ('a door that cannot be written', dict(image=image, request=asks, no_door=True))):
+        lines, log, _ = run(tmp, shell, None, mode='ends', **{**mp4, **more})
+        check('killall -TERM mp4d' in lines and not follower(lines) and not any('--follow' in l for l in lines) and
+              'zyapp sweep before block-drop' in lines and 'zyapp sweep after block-drop' in lines and
+              start + door.replace('--sound', '--eq') in lines and not any('--sound' in l for l in lines) and
+              'worker there' not in lines and 'beside MP4' not in log and back(lines),
+              what + ': MP4 ends, the mix is swept, the app has its own equalizer, and no door')
+        if 'no_door' in more:
+            check('queue there' not in lines and 'MP4 ends for block-drop' in log,
+                  'and then the queue that was handed over is gone, and the log says why')
+
+    print('each handheld\'s own APP_MIX:')
+    for dev in OPEN:
+        own = [l.split('#')[0].strip() for l in (ROOT / 'sd' / dev / 'device.sh').read_text().split('\n')
+               if l.startswith('APP_MIX=')]
+        check(own == (['APP_MIX=1'] if dev in BESIDE else []),
+              f'{dev}: ' + ('an app plays beside MP4' if dev in BESIDE else 'an app has the sound card for itself'))
+
+
 def gaps(tmp, shell, name):
     """What the panel shows between two programs (src/kernelfb.h)"""
     print(f'launch.sh run by {name}, the kernel\'s frame buffer between two programs:')
@@ -1584,6 +1720,7 @@ def main():
         scratch.programs()
         for shell, name in shells:
             one_shell(Path(t), shell, name)
+            songs(Path(t), shell, name)
             gaps(Path(t), shell, name)
             gates(Path(t), shell, name)
         print('the launcher, an app opened on its command channel, and a kernel that holds no box:')

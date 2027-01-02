@@ -54,6 +54,13 @@ SDCARD=/mnt/SDCARD
 # app's box then has that node, read (run_app's --fb; src/zyrun.h, "The
 # device nodes"). Unset, a box has none.
 #
+# APP_MIX=1, where an app plays beside MP4 (src/zyrun.h, "The sound beside a
+# song"): its sound goes into the shared output through the system's own
+# keeper, as a port's goes there by itself, and MP4 plays on. Unset, an app
+# has the sound card for itself and MP4 stops as it starts. It is on where a
+# handheld runs the mainline kernel, and comes to another once somebody has
+# heard a song and an app together there.
+#
 # EQ_SLAVE, the dmix a port mixes into, for the equalizer over a port's
 # sound (eq-port.sh): unset, a port plays as it always did. EQ_SLAVE_USB,
 # the PCM in /etc/asound.conf your PICO-8 plays into instead while a USB-C
@@ -77,6 +84,7 @@ BACKLIGHT=
 WIFI_DOWN="it did not come up"
 APPS_KERNEL=
 APPS_OPEN=
+APP_MIX=
 
 # The handheld's part. Tested first: `.` on a missing file ends a
 # non-interactive shell, and this one ending would leave no ZyperOS, the boot
@@ -502,7 +510,17 @@ diatom_running() {
 # A complete set of matching audio clients, checked at packaging time.
 # The listener belongs to this session across launcher restarts. Nothing
 # opens a device or waits for the worker here.
-unset ZYPEROS_MIX_V1 ZYPEROS_MIX_PCM ZYPEROS_EARLY_MIX
+unset ZYPEROS_MIX_V1 ZYPEROS_MIX_PCM ZYPEROS_MIX_APP ZYPEROS_EARLY_MIX
+# Whether the image's zyapp, zyrun and plugin give an app that output
+# (run_app): its own word for it (plastron's zyperos.mk). No program
+image_has_app_sound() {
+	local line
+	[ -f /etc/zyperos/system ] || return 1
+	while IFS= read -r line || [ -n "$line" ]; do
+		case "$line " in "has "*" app-sound "*) return 0 ;; esac
+	done < /etc/zyperos/system
+	return 1
+}
 if [ -f "$ZYPEROS_DIR/mix-v1" ]; then
 	# Keep the first launcher's session for the full life of this shell,
 	# including ports, a failed first launcher and later replacements.
@@ -524,6 +542,11 @@ if [ -f "$ZYPEROS_DIR/mix-v1" ]; then
 		   cp /tmp/zyperos_port_eq.hook /tmp/zyperos_port_bt.hook &&
 		   { [ -z "$EARLY" ] || : > /dev/early.mix-pcm; }; then
 			export ZYPEROS_MIX_PCM=1
+			# And an app, on a handheld where it does (APP_MIX): said to
+			# the launcher, which hands MP4 over with it then, as with a port
+			if [ "$APP_MIX" = 1 ] && image_has_app_sound && { [ -z "$EARLY" ] || : > /dev/early.mix-app; }; then
+				export ZYPEROS_MIX_APP=1
+			fi
 		else
 			echo "audio: cannot configure the shared ALSA output" >> "$LOG"
 		fi
@@ -1066,6 +1089,27 @@ resident_stop() {
 		diatom_running && kill -9 "$pid"
 	fi
 }
+# MP4 plays on over the program: its queue handed to a process of its own,
+# into `follow`, the next track at each end (zyperos.elf --mp4-follow,
+# src/mp4hand.h); and that process ended, its queue written for the launcher
+# that comes next (a stopped one goes on to take the TERM), and waited for,
+# 2 s at most
+mp4_follow() {
+	"$ZYPEROS_DIR/zyperos.elf" --mp4-follow >> "$LOG" 2>&1 &
+	follow=$!
+}
+mp4_follow_end() {
+	local i=0
+	[ -n "$follow" ] || return 0
+	kill -TERM "$follow" 2> /dev/null
+	kill -CONT "$follow" 2> /dev/null
+	while [ $i -lt 20 ] && kill -0 "$follow" 2> /dev/null; do
+		sleep 0.1
+		i=$((i + 1))
+	done
+	kill -KILL "$follow" 2> /dev/null
+	wait "$follow" 2> /dev/null
+}
 # Whether the panel is one mounted turned, into `turn`. The Pixel 2's panel
 # is a 480x640 portrait one mounted turned (run_port), and the Smart Pro S's
 # a 720x1280 one, turned the same way. A landscape display is QEMU's
@@ -1244,10 +1288,7 @@ run_port() {
 	# (zyperos.elf --mp4-follow, src/mp4hand.h), which does what the
 	# launcher does beside a Diatom game, and which portkeys stops while the
 	# in-game menu is up (--follow), the menu's MP4 being the one then
-	if [ "$5" = mp4 ]; then
-		"$ZYPEROS_DIR/zyperos.elf" --mp4-follow >> "$LOG" 2>&1 &
-		follow=$!
-	fi
+	[ "$5" != mp4 ] || mp4_follow
 	# A port with save states: the launcher left a hand-over
 	# (src/portstates.h), and the image's helper starts the script in the
 	# place of this shell, with the state to go on from when there is one.
@@ -1577,20 +1618,7 @@ run_port() {
 	# and the launcher cannot take the display until that copy is gone
 	port_keys_end
 	port_back
-	# The follower ends, its queue written for the launcher that comes next
-	# (a stopped one goes on to take the TERM), and is waited for, 2 s at
-	# most
-	if [ -n "$follow" ]; then
-		kill -TERM "$follow" 2> /dev/null
-		kill -CONT "$follow" 2> /dev/null
-		i=0
-		while [ $i -lt 20 ] && kill -0 "$follow" 2> /dev/null; do
-			sleep 0.1
-			i=$((i + 1))
-		done
-		kill -KILL "$follow" 2> /dev/null
-		wait "$follow" 2> /dev/null
-	fi
+	mp4_follow_end
 	port_screen_end
 	rm -f "$PORT_STATES_FILE"
 	# A helper left behind would keep the buttons typing keys under the
@@ -1617,7 +1645,8 @@ run_port() {
 # a program, not a script.
 #
 # The request is one line, a tab between its fields: the id, then the Display
-# word, as a port's request has it.
+# word, as a port's request has it, then "mp4" where the launcher handed its
+# music over with the app (src/portmenu.h, app_keeps_mp4).
 APP_REQUEST=/tmp/zyperos_app
 ZYRUN=/usr/lib/zyperos/zyrun
 ZYAPP=/usr/lib/zyperos/zyapp
@@ -1651,6 +1680,9 @@ APP_ENV=/tmp/zyperos_app_env
 APP_EQ_CONF=/run/zyperos/app_eq.conf
 APP_EQ_HOOK=/run/zyperos/app_eq.hook
 APP_EQ_IN_BOX=/tmp/zyperos_port_eq.hook
+# The number an app's box has its door to the shared output under
+# (src/zyrun.h, ZYRUN_SOUND_FD), which its PCM asks at (eq-port.sh --door)
+APP_DOOR=3
 # An app's pipe to portkeys, in a folder made new for each run: portkeys
 # reads it (--rumble), and zyapp hands the folder on to every app's box
 # (src/zyrun.h, "The motor"). Two words go over it. The motor: an app's box
@@ -2101,13 +2133,14 @@ app_group_kill() {
 # the system removed (zyapp sweep, tools/zyapp.c); $1 says when, for the
 # log. The system's own programs make them only for the sound's mix, and
 # none of them plays where this is called: before an app's start, and after
-# its end.
+# its end. Beside MP4 (run_app's `mix`) one does, and the app's box can make
+# none of them: there the empty groups of processes alone are taken.
 app_sweep() {
-	"$ZYAPP" sweep "$1" >> "$LOG" 2>&1 ||
+	"$ZYAPP" sweep ${mix:+--groups} "$1" >> "$LOG" 2>&1 ||
 		echo "app: zyapp sweep ended $? $1; what there is of System V memory and semaphores stays" >> "$LOG"
 }
 run_app() {
-	local id=$1 disp=$2 dir=$APPS_PATH/$1 rc keys= still= turn= sout= slater= logger= out= left why picks=0 prc said_no=
+	local id=$1 disp=$2 music=$3 mix= follow= dir=$APPS_PATH/$1 rc keys= still= turn= sout= slater= logger= out= left why picks=0 prc said_no=
 	local rumble=
 	local lights=
 	APP_ENDED=
@@ -2161,9 +2194,25 @@ run_app() {
 	# internet permission would reach it. Both waited for, as Diatom is:
 	# no program of the system's is in the sound's mix, and none listens
 	# for the launcher alone, by the time the app starts.
-	gone mp4d
+	#
+	# Unless the launcher handed MP4 over with the app, as with a port: it
+	# does where ZYPEROS_MIX_APP is set. Then MP4 and the shared output's
+	# worker stay, the app's sound goes to that worker through zyapp's keeper
+	# (--sound), and its box has no way to the card or to the mix. Its PCMs
+	# are written first: with none the app starts as on any other handheld,
+	# and MP4 ends, its handed queue too (the in-game menu asks by it)
+	if [ "$music" = mp4 ] && [ -n "${ZYPEROS_MIX_APP:-}" ]; then
+		if sh "$ZYPEROS_DIR/eq-port.sh" --door "$APP_DOOR" > "$APP_EQ_CONF" &&
+		   sh "$ZYPEROS_DIR/eq-port.sh" --after "${APP_EQ_IN_BOX%.hook}.conf" > "$APP_EQ_HOOK"; then
+			mix=1
+		else
+			echo "app: cannot write the shared output's settings; MP4 ends for $id" >> "$LOG"
+			rm -f /tmp/zyperos_mp4_queue
+		fi
+	fi
+	[ -n "$mix" ] || gone mp4d
 	gone syncthing
-	mix_gone
+	[ -n "$mix" ] || mix_gone
 	# No System V shared memory or semaphore from before the app: the
 	# sound's mix is made of them (alsa-lib's dmix), they are the whole
 	# system's, and an app that joined one a program of the system's made
@@ -2172,7 +2221,7 @@ run_app() {
 	# app made, held or changed is gone before the folder picker, the
 	# launcher or a game opens the sound again.
 	app_sweep "before $id"
-	echo "app: $id" >> "$LOG"
+	echo "app: $id${mix:+, beside MP4}" >> "$LOG"
 	trap app_power USR1
 	trap app_quit USR2
 	port_turn
@@ -2187,9 +2236,10 @@ run_app() {
 	# The equalizer over its sound, where a port has it: the launcher's
 	# bands are there and the system has the plugin (run_port says why it is
 	# on for every program). Into the mix (EQ_SLAVE): no app is given the USB
-	# DAC's chain, which run_port opens for your PICO-8 alone
+	# DAC's chain, which run_port opens for your PICO-8 alone. Beside MP4
+	# zyapp's keeper puts the bands on it, outside the box
 	local eq=
-	if [ -n "${EQ_SLAVE:-}" ] && [ -s /usr/lib/ladspa/zyperos_eq.so ] &&
+	if [ -z "$mix" ] && [ -n "${EQ_SLAVE:-}" ] && [ -s /usr/lib/ladspa/zyperos_eq.so ] &&
 	   sh "$ZYPEROS_DIR/eq-port.sh" --on; then
 		if sh "$ZYPEROS_DIR/eq-port.sh" "$EQ_SLAVE" > "$APP_EQ_CONF" &&
 		   sh "$ZYPEROS_DIR/eq-port.sh" --after "${APP_EQ_IN_BOX%.hook}.conf" > "$APP_EQ_HOOK"; then
@@ -2230,10 +2280,17 @@ run_app() {
 	[ -s "$ZYPEROS_DIR/cacert.pem" ] && set -- "$@" --ca "$ZYPEROS_DIR/cacert.pem"
 	[ -f "$APP_ENV" ] && set -- "$@" --env "$APP_ENV"
 	[ -n "$eq" ] && set -- "$@" --eq "${ZYPEROS_EQ_FILE:-/run/zyperos/eq}" "$APP_EQ_CONF" "$APP_EQ_HOOK"
+	[ -n "$mix" ] && set -- "$@" --sound "${ZYPEROS_EQ_FILE:-/run/zyperos/eq}" "$APP_EQ_CONF" "$APP_EQ_HOOK"
 	[ -f "$APP_CARD2" ] && set -- "$@" --card2 "$APP_CARD2"
 	# The frame buffer's node, where this handheld's SDL asks it for the
 	# screen's size (APP_FB, device.sh's)
 	[ "$APP_FB" = 1 ] && set -- "$@" --fb
+	# MP4's queue, in a follower's hands until the app has ended for good,
+	# the folder picker too; the CPU's clocks before it, as for a port
+	if [ -n "$mix" ]; then
+		cpu_keep
+		mp4_follow
+	fi
 	# Started, and started again for as long as it asks for the folder picker
 	while :; do
 		# The volume and brightness keys, POWER and the in-game menu, as over
@@ -2245,7 +2302,7 @@ run_app() {
 		keys=
 		if [ "$HAS_PORTKEYS" = 1 ] && [ -x "$ZYPEROS_DIR/portkeys" ]; then
 			"$ZYPEROS_DIR/portkeys" --app ${rumble:+--rumble "$rumble"} ${lights:+--lights "$lights"} \
-				--menu "$ZYPEROS_DIR/zyperos.elf" APPS "$dir" \
+				${follow:+--follow "$follow"} --menu "$ZYPEROS_DIR/zyperos.elf" APPS "$dir" \
 				"$USERDATA_PATH/zyperos.db" \
 				"$SHARED_USERDATA_PATH/.zyperos/library.db" 2>> "$LOG" &
 			keys=$!
@@ -2282,7 +2339,7 @@ run_app() {
 		# the box refuses.
 		( if [ -n "$turn" ]; then export SDL_KMSDRM_ROTATION=$turn; fi &&
 		  unset ALSA_CONFIG_PATH &&
-		  if [ -n "$eq" ]; then
+		  if [ -n "$eq$mix" ]; then
 			export ALSA_CONFIG_PATH=/usr/share/alsa/alsa.conf:$APP_EQ_IN_BOX
 		  fi &&
 		  ZYPEROS_DISPLAY=$disp SDL_RENDER_DRIVER=opengles2 \
@@ -2370,6 +2427,10 @@ run_app() {
 		port_still
 	done
 	rm -f "$dir/data/$APP_PICK_FILE"
+	if [ -n "$mix" ]; then
+		mp4_follow_end
+		cpu_back
+	fi
 	port_screen_end
 	rm -rf "$APP_MENU_DIR" /tmp/zyperos_app_out "$APP_RUMBLE" "$APP_LIGHTS"
 	rm -f "$APP_RUNNING" "$APP_ENV" "$APP_EQ_CONF" "$APP_EQ_HOOK"
@@ -2676,10 +2737,15 @@ while : ; do
 		TAB=$(printf '\t')
 		IFS= read -r REQ < "$APP_REQUEST"
 		rm -f "$APP_REQUEST"
-		APP=${REQ%%"$TAB"*}; DISP=
+		APP=${REQ%%"$TAB"*}; DISP=; MUSIC=
 		case $REQ in *"$TAB"*)
-			DISP=${REQ#*"$TAB"}
-			DISP=${DISP%%"$TAB"*}
+			REQ=${REQ#*"$TAB"}
+			DISP=${REQ%%"$TAB"*}
+			case $REQ in *"$TAB"*)
+				MUSIC=${REQ#*"$TAB"}
+				MUSIC=${MUSIC%%"$TAB"*}
+				;;
+			esac
 			;;
 		esac
 		# What a Remove App that was cut short left, and the kernel's
@@ -2689,7 +2755,7 @@ while : ; do
 		rm -f "$APP_NO"
 		[ "$APPS_CAN" != ask ] || apps_probe
 		if [ "$APPS_CAN" = 1 ]; then
-			run_app "$APP" "$DISP"
+			run_app "$APP" "$DISP" "$MUSIC"
 			# Its play time, closed as a port's is (src/stats.h, "a
 			# program of its own"): the launcher handed the session over
 			# with the app, and this ends it, before a power-off below

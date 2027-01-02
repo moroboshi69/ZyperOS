@@ -83,7 +83,13 @@ CHECKS += check-app-run
 #| never the launcher's own. Quit over an app that names its process with a new line, a `) ` and
 #| numbers, or brackets: ended as any other, by the kernel's own word for its parent; a line of
 #| `/proc` that cannot be read said in the log, the end going on. And the real launcher started
-#| as the in-game menu over an app starts no UI sounds, and over a port does. An app's group of
+#| as the in-game menu over an app starts no UI sounds, and over a port does. An app beside MP4
+#| (`APP_MIX`, and the image's word for it): MP4's player, the shared output's worker and its
+#| memory left as they are, the app given the door (`--sound`) in place of its own equalizer, one
+#| follower for the queue through the folder picker too, ended before the launcher is back; and with
+#| any part of it missing MP4 ends and the app has the sound card, word for word as before. Each
+#| handheld's own `APP_MIX`. The launcher's request says that MP4 stays only where launch.sh said
+#| such an app can, and the menu over that app sounds as over a port. An app's group of
 #| processes: its `cgroup.kill` written beside the signals where the kernel has that file, at
 #| the kill after a TERM and after every end; nothing made or written under `/sys/fs/cgroup`
 #| where it has none; and no group named by a port's start or end. What the panel shows between two

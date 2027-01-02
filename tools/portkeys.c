@@ -4661,6 +4661,11 @@ static int screenshare_hold_tick(long now)
 	return SHARESIGN_SOON_MS;
 }
 
+/* An app that has the sound card for itself: what plays into the card's mix
+ * shares it with the app (shot_feel). One beside MP4 has no way to that mix
+ * (src/zyrun.h, "The sound beside a song"), and the system's sounds go over
+ * it as over a port. */
+static bool app_has_card(void) { return app_mode && !shared_pcm; }
 /* The shutter of every voice, read now so a shot reads no card
  * (shot_feel): res/sounds beside this program, as the launcher's; once */
 static void shutter_load(void)
@@ -4701,8 +4706,9 @@ static void keys_load(void)
 	}
 	if (!menu_tag || !port_hotkeys(menu_tag)) {
 		run[0] = '\0';
-		/* No shutter is read for an app: none is played over one (shot_feel) */
-		if (shots[0] && !app_mode) shutter_load();
+		/* No shutter is read for an app with the sound card: none is
+		 * played over one (shot_feel) */
+		if (shots[0] && !app_has_card()) shutter_load();
 		/* Over an app, the launcher's MENU > Auto Off (idle_tick): an app
 		 * is told to leave and has its moment to save, where a port has
 		 * none; one that the player only watches holds it (awake_look) */
@@ -4801,8 +4807,8 @@ static void viewer_sound(bool join)
 {
 	pk_feel f;
 
-	if (app_mode) return;
-	pk_shot_feel(db, access("/proc/asound/card1/usbid", F_OK) == 0, jack_in() == 1, app_mode, &f);
+	if (app_has_card()) return;
+	pk_shot_feel(db, access("/proc/asound/card1/usbid", F_OK) == 0, jack_in() == 1, false, &f);
 	if (f.voice < 0 || f.voice >= DS_VOICES) return;
 	if (!pkshutter_cue(viewer_pcm[f.voice][join], viewer_frames[f.voice][join], f.device, f.left, f.right))
 		fprintf(stderr, "portkeys: viewer sound dropped\n");
@@ -4815,20 +4821,21 @@ static void viewer_sound(bool join)
  * beside it. Neither stops PICO-8 nor touches its sound, nor the frame
  * picked. The settings are read now: the in-game menu can change them.
  *
- * Over an app the shutter is silent, and the pop-up with the shot in it
- * says alone that the picture was taken (shot_take). The mix is shared
- * memory that every program playing into it writes (alsa-lib's dmix), an
- * app in its box too, and a program that joins the mix takes the sound's
- * format and its channels from that memory as it finds them. So this
+ * Over an app with the sound card the shutter is silent, and the pop-up
+ * with the shot in it says alone that the picture was taken (shot_take).
+ * The mix is shared memory that every program playing into it writes
+ * (alsa-lib's dmix), an app in its box too, and a program that joins the
+ * mix takes the sound's format and its channels from that memory as it
+ * finds them. So this
  * process, which has every right, never opens the sound's device while an
  * app runs: pk_shot_feel gives no voice there. */
 static void shot_feel(void)
 {
 	pk_feel f;
 
-	pk_shot_feel(db, access("/proc/asound/card1/usbid", F_OK) == 0, jack_in() == 1, app_mode, &f);
+	pk_shot_feel(db, access("/proc/asound/card1/usbid", F_OK) == 0, jack_in() == 1, app_has_card(), &f);
 	buzz(f.buzz_pct, "screenshot");
-	if (app_mode)
+	if (app_has_card())
 		fprintf(stderr, "portkeys: no shutter over an app\n");
 	else if (f.voice < 0)
 		fprintf(stderr, "portkeys: no shutter (UI Sounds Off)\n");
@@ -6540,6 +6547,9 @@ static bool batt_save_note(bool ok, int pct, bool charging)
  * then launch.sh ends this process. */
 static void idle_tick(long now)
 {
+	/* A song beside an app holds Auto Off, as it does in the launcher
+	 * (idle_ask, src/zyperdraw.c): somebody listens and presses nothing */
+	if (app_mode && shared_pcm && pk_mp4_heard(&BO)) idle_input = true;
 	if (idle_check(&idle_c, (unsigned)now, idle_input, idle_charging || P.on) && !idle_fired) {
 		idle_fired = true;
 		fprintf(stderr, "portkeys: no key for %d s (Auto Off); the %s ends\n", idle_c.seconds,
@@ -7107,6 +7117,7 @@ int main(int argc, char **argv)
 		argv += 2;
 		argc -= 2;
 	}
+	shared_pcm = follow_pid > 0 && getenv("ZYPEROS_MIX_PCM");
 	/* --menu ELF TAG GAME next, from launch.sh for a port with the in-game
 	 * menu (OpenBOR, a port, PortMaster): the launcher to show it, the system's tag and the
 	 * game, for menu_show */
@@ -7189,7 +7200,6 @@ int main(int argc, char **argv)
 	/* And the headset at the level saved, or silent under the switch, before
 	 * the port's first sound */
 	headset = getenv("ZYPEROS_PORT_HEADSET");
-	shared_pcm = !app_mode && follow_pid > 0 && getenv("ZYPEROS_MIX_PCM");
 	if (headset && !headset[0]) headset = NULL;
 	headset_volume();
 	pkset_zone_load(argc > 2 ? argv[2] : NULL);

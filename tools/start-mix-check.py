@@ -53,6 +53,7 @@ def build(tmp, profile):
 #define SHADERS CARD "/cache"
 #define MIX_CARD_MARKER ZYPEROS "/mix-v1"
 #define MIX_PCM_READY CARD "/pcm-ready"
+#define MIX_APP_READY CARD "/app-ready"
 #include "mixsession.h"
 #include <errno.h>
 #define P_ROOT ZYPEROS
@@ -120,8 +121,8 @@ int main(int argc, char **argv) {
     }
     const bool quiet=aout_game_quiet(false);
     song=true;
-    printf("route %s %d %d %d %d %s\n",mix_name()?mix_name():"-",mix_pcm_enabled(),
-           quiet,gamevol_has(NULL,QUICK_OVER_GAME),aout_game_quiet(true),word("ALSA_CONFIG_PATH"));
+    printf("route %s %d %d %d %d %d %s\n",mix_name()?mix_name():"-",mix_pcm_enabled(),
+           quiet,gamevol_has(NULL,QUICK_OVER_GAME),aout_game_quiet(true),mix_app_enabled(),word("ALSA_CONFIG_PATH"));
     if (argc==1) diatom_spawn(argv,NULL);
     return 0;
 }
@@ -137,7 +138,8 @@ int main(int argc, char **argv) {
 def shell(tmp, env, early, gone):
     code = LAUNCH[LAUNCH.index('# A complete set of matching audio clients'):LAUNCH.index('# A port from the Ports shelf.')]
     code = code.replace('/tmp/',str(tmp/'tmp')+'/').replace('/usr/lib',str(tmp/'usr/lib'))
-    code = code.replace('/dev/early.mix-pcm',str(tmp/'pcm-ready'))
+    code = code.replace('/dev/early.mix-pcm',str(tmp/'pcm-ready')).replace('/dev/early.mix-app',str(tmp/'app-ready'))
+    code = code.replace('/etc/zyperos/system',str(tmp/'system'))
     code = 'diatom_running() { return 1; }\n'+code+'''
 start_resident
 wait
@@ -148,7 +150,7 @@ EARLY=
     log = tmp/'resident.log'
     normal = sp.check_output(['/bin/sh','-c',code],cwd=tmp,text=True,timeout=8,
             env=dict(env, EARLY=early, GONE=gone, ZYPEROS_DIR=str(tmp/'ZyperOS'), LOG=str(log),
-                     USERDATA_PATH=str(tmp/'user')))
+                     USERDATA_PATH=str(tmp/'user'), APP_MIX='' if tmp.name.endswith('-app-off') else '1'))
     return log.read_text().split('route ')[-1].split(), normal
 
 
@@ -166,8 +168,13 @@ def trial(tmp, profile, case):
             plugin=tmp/'usr'/abi/'alsa-lib/libasound_module_pcm_zymix.so'
             plugin.parent.mkdir(parents=True)
             if abi!='lib32' or case!='missing32': plugin.write_text('synthetic\n')
+    # Every card here but one asks for an app's sound in the shared output
+    # (APP_MIX); this is the image's own word for it
+    if case!='app-none':
+        word='app-sound' if case in ('app','app-off','app-gone','no-plugin') else 'app-sounds'
+        (tmp/'system').write_text('version 9.9.9\ndevice x\nhas hostapd '+word+'\n')
     exe=build(tmp,profile)
-    env=dict(PATH='/usr/bin:/bin',HOME=str(tmp),ZYPEROS_MIX_V1='stale',ZYPEROS_MIX_PCM='1',
+    env=dict(PATH='/usr/bin:/bin',HOME=str(tmp),ZYPEROS_MIX_V1='stale',ZYPEROS_MIX_PCM='1',ZYPEROS_MIX_APP='1',
              ZYPEROS_EARLY_MIX='obsolete',ALSA_CONFIG_PATH='base:headset')
     os.mkfifo(tmp/'gate')
     rd,send=os.pipe()
@@ -187,7 +194,7 @@ def trial(tmp, profile, case):
     before=os.read(rd,1)
     os.close(rd)
     os.close(gate)
-    gone=case=='gone'
+    gone=case in ('gone','app-gone')
     def release():
         os.write(wr,b'1')
         os.close(wr)
@@ -197,15 +204,17 @@ def trial(tmp, profile, case):
     if not gone: release()
     early=(user/'logs/zyperos.log').read_text()
     name='zyperos-mix-early-'+pid if marker else '-'
-    pcm=case in ('both','only64','gone')
-    expected=[name,str(int(pcm)), '0', str(int(marker)), str(int(not marker))]
+    app=case in ('app','app-gone')
+    pcm=app or case in ('both','only64','gone','app-off','app-none')
+    expected=[name,str(int(pcm)), '0', str(int(marker)), str(int(not marker)), str(int(app))]
     hook=str(tmp/'tmp/zyperos_game.hook')
     expected_alsa='base:headset'+(':'+hook if pcm else '')
     for role,line in [('first',early),('replacement',normal)]:
         got=line.split('route ')[-1].splitlines()[0].split()
         # A launcher that ended before setup could not have had the hook.
         ready=pcm and not (role=='first' and gone)
-        assert got==[name,str(int(ready))]+expected[2:]+['base:headset'], (profile.name,case,role,got)
+        assert got==[name,str(int(ready))]+expected[2:5]+[str(int(app and ready)),'base:headset'], \
+               (profile.name,case,role,got)
         restart=line.split('restart ')[-1].strip()
         want='ZYPEROS_MIX_PCM=1 ALSA_CONFIG_PATH=base:headset:/tmp/zyperos_game.hook' if ready else '- -'
         assert restart==want,(role,restart,want)
@@ -219,7 +228,7 @@ def trial(tmp, profile, case):
     own='zyperos-mix-'+later.split('shell ')[1].splitlines()[0] if marker else '-'
     assert other==[own]+expected[1:]+[expected_alsa],(other,own)
     assert later.split('route ')[1].splitlines()[0].split()==[own]+expected[1:]+['base:headset']
-    print('ok',profile.stem,case,'launcher and resident',name,'PCM',pcm,'ordinary',own)
+    print('ok',profile.stem,case,'launcher and resident',name,'PCM',pcm,'app',app,'ordinary',own)
 
 
 def main():
@@ -227,7 +236,8 @@ def main():
     assert profiles
     with tempfile.TemporaryDirectory(prefix='early-audio-') as d:
         for profile in profiles:
-            for case in ('no-plugin','absent','both','only64','missing32','bad-config','gone'):
+            for case in ('no-plugin','absent','both','only64','missing32','bad-config','gone',
+                         'app','app-off','app-none','app-gone'):
                 tmp=Path(d)/(profile.stem+'-'+case)
                 tmp.mkdir()
                 trial(tmp,profile,case)
