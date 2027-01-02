@@ -17,6 +17,7 @@
 #include "panel.h"
 #include "platform.h"
 #include "posename.h"
+#include "private.h"
 #include "share_screen.h"
 #include "sharecable.h"
 #include "sys_menu.h"
@@ -1318,7 +1319,7 @@ void multiplayer_shot(app *a, const char *kind)
 		if (w.waits) s.stage = MP_WAIT;
 		if (strstr(step, "joined") || strstr(step, "playing")) s.stage = MP_LOBBY;
 		w.playing = strstr(step, "playing") != NULL;
-		if (!strcmp(step, "returns")) { s.stage = MP_WAIT; w.waits = true; w.joins = pose_name("MyHome"); }
+		if (!strcmp(step, "returns")) { s.stage = MP_WAIT; w.waits = true; w.joins = private_name(pose_name("MyHome")); }
 		if (!strcmp(step, "lost")) { s.stage = MP_ERROR; s.error = MP_NETWORK; }
 		/* A PIN on Wi-Fi alone (src/zypernet/door.h) */
 		snprintf(s.ip, sizeof s.ip, "%.15s", w.hot ? pose_name(ZN_HOTSPOT_ADDR) : w.cable ? plat_cable_addr() : pose_name("192.168.1.42"));
