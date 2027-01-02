@@ -1862,11 +1862,18 @@ void diatom_port_input_poll(void)
 	g_pressed = 0;
 	g_menu_up = 0;
 	while (g_pad_fd >= 0 && (n = read(g_pad_fd, ev, sizeof ev)) > 0) {
+		bool past = false;
+
 		for (i = 0; i < (size_t)n / sizeof ev[0]; i++) {
+			/* The keys read along with it are from before the resync, which
+			 * has the kernel let go of those it still had: one down here
+			 * would stay down, its release never to come */
 			if (ev[i].type == EV_SYN && ev[i].code == SYN_DROPPED) {
 				pad_resync();
+				past = true;
 				continue;
 			}
+			if (past && ev[i].type == EV_KEY) continue;
 			if (ev[i].type == EV_ABS) {
 				for (k = 0; g_sticks > 0 && k < 4; k++)
 					if (ev[i].code == stick_codes[k]) stick_seen((int)k, ev[i].value);
