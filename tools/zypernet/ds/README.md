@@ -81,6 +81,7 @@ A slow network or a slow console makes the game slow. It does not make the game 
   The adapter sends an empty one if the DS does not hear the command, looks for the next frame instead, or does not answer before the last slot ends.
 * A hold ends with the record, with the other radio's off, or with the link. It has no time limit.
   The broker ends a link with no sign of the other side for 15 seconds.
+  A browser tells its page nothing about a WebSocket whose network is gone. So the broker sends an empty record after 5 seconds with no other, and the page ends its match after three of those with nothing heard.
 
 An earlier version gave the sender 25 ms and did not hold the client.
 A client's clock then ran ahead of the host's. Each command came after the client's game stopped to listen, and the game reported a communication error.
@@ -95,6 +96,7 @@ Mario Kart DS ends the match when that goes on. `match.s` writes VCOUNT once and
 Byte 6 is the command number, which binds a command, its answer and its acknowledgement.
 The number wraps from 255 to 1. Power changes clear the pending requests and retain the counter.
 Update the adapters and broker together. The radio rejects frames of another version.
+Two handhelds compare their adapters' SHA-256 before the game. For a guest's page from a secure address, a new radio version is a new version of the code on the handheld's screen (`MP_PAGE_VERSION`), which an older page cannot read: it gets the newer page, or it says that it is too old.
 
 Diatom controls presentation speed. The core checks the radio between 1 ms slices of emulated time while the radio runs.
 If a hold is longer than a video frame, `retro_run` returns with no picture (`NULL`) and the next call continues the same frame.

@@ -4,6 +4,7 @@
 Usage: zypernet-ds.py ZN_PROBE BROKER DS_ADAPTER GENERATED_RADIO_NDS"""
 from contextlib import ExitStack
 import os
+import re
 from pathlib import Path
 import select
 import socket
@@ -12,6 +13,11 @@ import subprocess
 import sys
 import tempfile
 import time
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / 'tools/zypernet'), str(ROOT / 'tools/zypernet/ds')]
+import air      # noqa: E402
+import rom      # noqa: E402
 
 probe, broker, adapter, cartridge = [Path(arg).resolve(strict=True) for arg in sys.argv[1:]]
 
@@ -48,12 +54,41 @@ def stop(p):
     p.wait()
 
 
-def check(root, stack, remote, missing):
+def gone(network, panels, controls, streams, logs):
+    """The network between the two goes away in a match. Each DS stands still
+    for the other one, each player is told so after a second, and the brokers
+    end the match by their own rule: 15 seconds with nothing heard."""
+    for i, (client, seen) in enumerate(zip(controls, panels)):
+        client.settimeout(25)
+        wait_for(lambda: frames(seen) >= 300, f'seat {i} has no match')
+    start = network.cut()
+    for stream in streams:
+        assert 'for=link' in receive(stream, 'PAUSED')
+    told = time.monotonic() - start
+    assert told < 4, told
+    for stream in streams:
+        receive(stream, 'EXIT\treason=linklost')
+    end = time.monotonic() - start
+    assert 10 < end < 17, end
+    (_, answered, missed), (_, heard, acks) = [
+        map(int, re.search(r'^PROBE (\d+) (\d+) (\d+)$', log.read_text(), re.M).groups()) for log in logs]
+    counts = answered, missed, heard, acks
+    assert answered > 200 and not missed and 0 <= heard - answered <= 1 and 0 <= answered - acks <= 1, counts
+    print(f'DS: no network: both players told after {told:.1f} s, both matches over after {end:.1f} s')
+
+
+def frames(path):
+    with path.open('rb') as f:
+        return struct.unpack_from('<I', f.read(32), 28)[0]
+
+
+def check(root, stack, remote, missing, network=None):
+    own, space = (network.own, network.space) if network else (('127.0.0.1',) * 2, ((), ()))
     sides = [root / 'host', root / 'join']
     brokers, games, controls, streams, panels, logs = [], [], [], [], [], []
     room = None
     if remote:
-        script = Path(__file__).resolve().parents[2] / 'tools/zypernet/relay.py'
+        script = ROOT / 'tools/zypernet/relay.py'
         relay = subprocess.Popen([sys.executable, '-B', script, '--port', '0'], stdout=subprocess.PIPE)
         stack.callback(stop, relay)
         endpoint = ['--relay', '127.0.0.1:' + line(relay, 'LISTENING ').split()[1]]
@@ -67,11 +102,11 @@ def check(root, stack, remote, missing):
         (side / 'net').mkdir(mode=0o700)
         game = side / 'radio.nds'
         if not (missing and seat):
-            game.write_bytes(cartridge.read_bytes())
+            game.write_bytes(rom.match(1) if network else cartridge.read_bytes())
         args = ['--join', '--cores', adapter.parent] if seat else ['--host', '--core', adapter]
         if game.exists():
             args += ['--system', 'NDS', '--rom', game]
-        process = subprocess.Popen([broker, *args, '--bind', '127.0.0.1',
+        process = subprocess.Popen([*space[seat], broker, *args, '--bind', own[seat],
                                     *endpoint, '--dir', side / 'net'], stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, bufsize=0)
         stack.callback(stop, process)
@@ -109,8 +144,11 @@ def check(root, stack, remote, missing):
         panels.append(panel)
         log = side / 'log'
         logs.append(log)
+        # The match's cartridge asks for A in its fifth frame, and no game has
+        # a button that was down as it came up, after three frames.
+        script = '8:b' if seat else '5:a' if network else '8:a'
         env = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_RENDER_DRIVER='software', SDL_AUDIODRIVER='dummy',
-                   DIATOM_DESKFB=str(panel), DIATOM_INPUT_SCRIPT='8:b' if seat else '8:a', DIATOM_TEST_RADIO='1')
+                   DIATOM_DESKFB=str(panel), DIATOM_INPUT_SCRIPT=script, DIATOM_TEST_RADIO='1')
         out = stack.enter_context(log.open('w'))
         process = subprocess.Popen([probe, '--socket', control], cwd=side, env=env, stdout=out, stderr=out,
                                    stdin=subprocess.DEVNULL)
@@ -126,10 +164,12 @@ def check(root, stack, remote, missing):
         ready = receive(stream, 'READY')
         assert 'temporary=1' in ready and 'radio=1' in ready
     for seat, (client, side) in enumerate(zip(controls, sides)):
-        client.sendall((f'RUN\tcore={adapter}\trom={side}/net/game.nds\tpaused=1\ttemporary=1\tsaves={side}/tmp'
+        client.sendall((f'RUN\tcore={adapter}\trom={side}/net/game.nds\tpaused={int(not network)}\ttemporary=1\tsaves={side}/tmp'
                         f'\tscreens=2\tradio={side}/net/play.sock\tseat={seat}\n').encode())
     for stream in streams:
         receive(stream, 'RUNNING')
+    if network:
+        return gone(network, panels, controls, streams, logs)
     for client in controls:
         client.sendall(b'PAUSE\n')
     for stream in streams:
@@ -144,9 +184,6 @@ def check(root, stack, remote, missing):
     for stream in streams:
         receive(stream, 'RUNNING')
 
-    def frames(path):
-        with path.open('rb') as f:
-            return struct.unpack_from('<I', f.read(32), 28)[0]
     wait_for(lambda: min(map(frames, panels)) >= 50, 'the DS pictures stopped')
     controls[0].sendall(b'STOP\n')
     receive(streams[0], 'EXIT\treason=user')
@@ -170,7 +207,12 @@ def check(root, stack, remote, missing):
 
 
 if __name__ == '__main__':
-    for remote, missing in ((False, False), (True, False), (True, True)):
+    for remote, missing in () if os.environ.get('ZN_AIR') else ((False, False), (True, False), (True, True)):
         print('Private relay' if remote else 'Direct discovery', 'with transfer' if missing else 'matching games', flush=True)
         with tempfile.TemporaryDirectory(prefix='ds-') as tmp, ExitStack() as stack:
             check(Path(tmp), stack, remote, missing)
+    if not air.alone():
+        print('skipped: a network that goes away, a Linux network namespace required')
+        sys.exit()
+    with tempfile.TemporaryDirectory(prefix='ds-') as tmp, air.Air() as network, ExitStack() as stack:
+        check(Path(tmp), stack, False, False, network)

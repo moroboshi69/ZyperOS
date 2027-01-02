@@ -110,6 +110,14 @@ The test uses `ZYPERNET_WASM_DIR`, then `ZYPEROS_VENDOR/zypernet` if set.
 Otherwise it looks in this worktree's `vendor/zypernet` and then in the
 first worktree's vendor directory.
 
+`gone-check.py` takes the network away in the middle of a match, for the handheld's page over its WebSocket and for the page from a
+secure address. Chrome and the broker each have a network of their own, so it needs `ip` and `unshare` too.
+Each side has to say that the other player paused, and then that the game ended.
+
+```sh
+python3 -B tools/zypernet/ds/gone-check.py --broker /path/to/zypernet --native /path/to/test-host
+```
+
 ## Worker interface
 
 Load `ds.js` and call `DSCore({onRadio})`. The factory loads `ds.wasm`.

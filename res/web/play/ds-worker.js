@@ -210,9 +210,21 @@ function receive(bytes) {
 	step();
 }
 
+/* A network that goes away closes no WebSocket. The handheld says an empty
+ * record after each PULSE_MS with no other, and takes this page for gone
+ * after three with nothing heard (src/zypernet/ds.c). So does this page. It
+ * counts its own turns: a phone that slept has had none. */
+const PULSE_MS = 5000;
+let quiet = 0;
+function listen() {
+	setInterval(() => { if (++quiet > 3) lost(); }, PULSE_MS);
+}
+
 function packet(data) {
+	quiet = 0;
 	if (typeof data !== 'string') {
 		const n = data.byteLength;
+		if (!n) return;
 		if (stage === 'playing') {
 			if (n < 16 || n > PACKET) return end('error');
 			receive(new Uint8Array(data));
@@ -244,6 +256,7 @@ function packet(data) {
 		if (size < 4096 || size > 512 * 1024 * 1024) return end('error');
 		expected = game[2];
 		gameTitle = game[3] || '';
+		if (!straight) listen();        // WebRTC's own check ends a dead one
 		request();
 	} else if (stage === 'verified' && data === 'OK') {
 		stage = 'ready';
