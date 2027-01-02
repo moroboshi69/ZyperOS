@@ -23,7 +23,7 @@
 #include "i18n.h"
 #include "keyboard.h"
 #include "levels.h"
-#include "link.h"
+#include "zypernet/launcher/link.h"
 #include "meshart.h"
 #include "localaddress.h"
 #include "share_screen.h"

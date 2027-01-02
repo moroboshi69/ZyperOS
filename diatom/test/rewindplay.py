@@ -29,7 +29,7 @@ def read(path):
 
 class Play:
     """One game in `folder`: what it ran and said, and its files after"""
-    def __init__(self, folder, frames, script="", words="", refuse="", apart=False, save=None, then=(), cut=None, link=False, own="", core=STUB, clip=None, most=60):
+    def __init__(self, folder, frames, script="", words="", refuse="", apart=False, save=None, then=(), cut=None, own="", core=STUB, clip=None, most=60):
         self.dir = f"{TMP}/{folder}"
         os.makedirs(self.dir, exist_ok=True)
         rom = f"{self.dir}/game.gb"
@@ -41,7 +41,6 @@ class Play:
                    STUBCORE_GIVEN_LOG=given, STUBCORE_REFUSE_STATE=refuse)
         if apart: env["STUBCORE_SAVE_APART"] = "1"
         if save: env["STUBCORE_SAVE_WRITE"] = save
-        if link: env["STUBCORE_LINK"] = "1"
         # A core by this name that keeps the save to itself, in game.own
         if clip: os.makedirs(f"{self.dir}/clipsaves", exist_ok=True)
         if own: env.update(STUBCORE_NAME=own, STUBCORE_SAVE_OWN=f"{self.dir}/game.own")
@@ -75,7 +74,9 @@ class Play:
             self.heard, now = said, ran()
             for t in [t for t in then if t[0](self, now, out)]:
                 then = [u for u in then if u is not t]
-                s.setblocking(True); s.sendall(t[1]); s.setblocking(False)
+                s.setblocking(True)
+                socket.send_fds(s, [t[1]], t[2:]) if t[2:] else s.sendall(t[1])
+                s.setblocking(False)
             if cut and cut in said: break
             if not cut and not then and len(now) > frames or len(now) > FAR: break
             time.sleep(0.005)

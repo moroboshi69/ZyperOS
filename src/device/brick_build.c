@@ -6,7 +6,7 @@
  * script, board/zyperos/bootstate.cmd), and the games partition datapart
  * adds after it at the first start, at 5. Its payload carries System
  * Update's program, Home (MENU+START held, tools/zyhome.c, its MENU
- * and START from src/device/brick_input.h), p2d for NES Player 2, and
+ * and START from src/device/brick_input.h), and
  * what ports need of ZyperOS's, as the Pixel 2's does: PortMaster's
  * files, OpenBOR, your PICO-8's scripts and its Shader and Border's
  * library (plastron's board/zyperos/ports.config is the system's part),
@@ -28,8 +28,7 @@ const dev_build device_build_brick = {
 	.part_root_b = 4,
 	.part_games = 5,
 	.helpers = DEV_HELPER_PORTKEYS | DEV_HELPER_ZYHOME | DEV_HELPER_UPDATE | DEV_HELPER_TESTS | DEV_HELPER_BTPLAYER | DEV_HELPER_BTALSA |
-	           DEV_HELPER_P2D | DEV_HELPER_PORTS | DEV_HELPER_P8FX |
-	           DEV_HELPER_ZYCAP | DEV_HELPER_ZYSTREAM | DEV_SHARE_TV | DEV_HELPER_APPS | DEV_HELPER_STORE,
+	           DEV_HELPER_PORTS | DEV_HELPER_P8FX | DEV_HELPER_ZYCAP | DEV_HELPER_ZYSTREAM | DEV_SHARE_TV | DEV_HELPER_APPS | DEV_HELPER_STORE,
 	/* The Brick Pro's sticks, which its image carries: brick-pad's gain for
 	 * each direction in sysfs, as the R36S's joypad has them (kernel patch
 	 * 0057); a Brick's brick-pad has no sticks and no gain files, so none */

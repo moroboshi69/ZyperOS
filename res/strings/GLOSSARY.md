@@ -160,8 +160,8 @@ then everywhere it is used.
 | folder | 文件夹 | carpeta | pasta | dossier | Ordner | フォルダ | cartella | thư mục | 폴더 | папка |
 | phone / computer | 手机 / 电脑 | celular / computadora | celular / computador | téléphone / ordinateur | Handy / Computer | スマホ / パソコン | telefono / computer | điện thoại / máy tính | 휴대폰 / 컴퓨터 | телефон / компьютер |
 | download / upload | 下载 / 上传 | descargar / subir | baixar / enviar | télécharger / envoyer | herunterladen / hochladen | ダウンロード / アップロード | scaricare / caricare | tải về / tải lên | 다운로드 / 업로드 | скачать / загрузить |
-| Player 2 (who plays the game's second player: a friend in a browser, or the handheld's own buttons; Player %d for 3 and 4; the one name, never Multiplayer) | 玩家 2 | Jugador 2 | Jogador 2 | Joueur 2 | Spieler 2 | プレイヤー 2 | Giocatore 2 | Người chơi 2 | 플레이어 2 | Игрок 2 |
-| Same Buttons (Player 2's choice: the handheld's buttons are both players') | 共用按键 | Mismos botones | Mesmos botões | Mêmes boutons | Gleiche Tasten | 同じボタン | Stessi tasti | Dùng chung nút | 같은 버튼 | Общие кнопки |
+| Player 2 (who plays the game's second player: a friend in a browser, or the handheld's own buttons; Player %d for 3 and 4; the page and its row are Multiplayer, the player is Player 2) | 玩家 2 | Jugador 2 | Jogador 2 | Joueur 2 | Spieler 2 | プレイヤー 2 | Giocatore 2 | Người chơi 2 | 플레이어 2 | Игрок 2 |
+| Take Turns (Multiplayer's choice: the handheld's buttons are both players') | 轮流玩 | Por turnos | Jogar por turnos | À tour de rôle | Abwechselnd spielen | 交代で遊ぶ | A turno | Chơi luân phiên | 번갈아 플레이 | По очереди |
 | Play Time | 游戏时间 | Tiempo de juego | Tempo de jogo | Temps de jeu | Spielzeit | プレイ時間 | Tempo di gioco | Thời gian chơi | 플레이 시간 | Время игры |
 | Search Games | 搜索游戏 | Buscar juegos | Buscar jogos | Rechercher un jeu | Spiele suchen | ゲームを検索 | Cerca giochi | Tìm trò chơi | 게임 검색 | Поиск игр |
 | Random Game | 随机游戏 | Juego al azar | Jogo aleatório | Jeu au hasard | Zufallsspiel | ランダムゲーム | Gioco a caso | Trò chơi ngẫu nhiên | 무작위 게임 | Случайная игра |

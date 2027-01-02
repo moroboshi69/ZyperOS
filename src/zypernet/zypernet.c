@@ -8,6 +8,12 @@
 enum { HAVE = 1, NEED, OFFER, ACCEPT, DECLINE, VERIFIED };
 enum phase { SETUP, PLAY, DONE };
 
+/* The inputs of the other end that can be here while this one stands at frame
+ * f. This end's own are sent up to f + ZN_WINDOW, so the other end stands at
+ * the frame after that one at most, and its own go ZN_WINDOW past it: from f
+ * to f + 2 * ZN_WINDOW + 1. */
+enum { INPUT_MAX = 48, AHEAD = 2 * ZN_WINDOW + 2 };
+
 struct zn_session {
 	zn_link link;
 	zn_core core;
@@ -20,6 +26,10 @@ struct zn_session {
 	uint32_t frame, next; /* next local simulation, next remote input to read */
 	zn_pad pads[ZN_WINDOW + 1][ZN_PORTS];
 	uint8_t digest[32], *snapshots, *received;
+	uint8_t ahead[AHEAD][INPUT_MAX]; /* taken off the stream, in order from first */
+	unsigned first, count;
+	uint8_t type;                    /* a message's first byte, the rest still to come */
+	bool offered, away;
 };
 
 static void put32(uint8_t *p, uint32_t v)
@@ -40,7 +50,7 @@ const char *zn_message(enum zn_result r)
 	static const char *const messages[] = {
 		"OK", "Invalid session", "Connection lost", "Incompatible game settings or core",
 		"Transfer declined", "Invalid ROM or checksum", "Core error", "Game states differ",
-		"Invalid controller input", "Insufficient memory"
+		"Invalid controller input", "Insufficient memory", "Waiting", "Paused there"
 	};
 	return (unsigned)r < sizeof messages / sizeof *messages ? messages[r] : "Unknown error";
 }
@@ -167,7 +177,11 @@ static enum zn_result check(zn_session *s, uint8_t type, uint32_t value)
 	local[0] = type;
 	put32(local + 1, value);
 	if (!s->core.digest(local + 5)) return ZN_CORE_ERROR;
-	if (!s->link.send(local, sizeof local) || !s->link.recv(remote, sizeof remote)) return ZN_IO;
+	remote[0] = s->type;
+	bool begun = s->type != 0;
+	s->type = 0;
+	if (!s->link.send(local, sizeof local) ||
+	    !s->link.recv(remote + begun, sizeof remote - begun)) return ZN_IO;
 	if (memcmp(local, remote, 5)) return ZN_INCOMPATIBLE;
 	return memcmp(local + 5, remote + 5, 32) ? ZN_DESYNC : ZN_OK;
 }
@@ -236,15 +250,58 @@ static bool predict(zn_session *s, uint32_t f, bool replay)
 	return s->core.save(snapshot(s, f), s->core.state_size) && simulate(s, f, replay);
 }
 
+/* One more message's first byte, which `wait` says to wait for. Its state is
+ * taken here. Any other byte is the caller's. 0 with ZN_OK: none has come. */
+static enum zn_result next_type(zn_session *s, bool wait)
+{
+	while (!s->type) {
+		if (!wait && !s->link.readable(1)) return ZN_OK;
+		if (!s->link.recv(&s->type, 1)) return ZN_IO;
+		if (s->type != 'P' && s->type != 'G') break;
+		s->away = s->type == 'P';
+		s->type = 0;
+	}
+	return ZN_OK;
+}
+
+/* Everything that is here, kept in order until its frame. An input's length
+ * is known from its frame alone, so a part of one stays in the stream. */
+static enum zn_result listen(zn_session *s)
+{
+	for (;;) {
+		enum zn_result r = next_type(s, false);
+		/* A final check is zn_finish's to read */
+		if (r != ZN_OK || !s->type || s->type == 'F') return r;
+		if (s->type != 'I' || s->count == AHEAD) return ZN_BAD_INPUT;
+		size_t n = input_size(s, s->next + s->count);
+		if (!s->link.readable(n - 1)) return ZN_OK;
+		uint8_t *in = s->ahead[(s->first + s->count) % AHEAD];
+		if (!s->link.recv(in + 1, n - 1)) return ZN_IO;
+		in[0] = s->type;
+		s->type = 0;
+		s->count++;
+	}
+}
+
 /* Confirm exactly one input, in order. All later guesses used the old
  * held value. Replace their snapshots too, before another correction. */
 static enum zn_result receive(zn_session *s)
 {
-	uint8_t in[48];
+	uint8_t in[INPUT_MAX];
 	unsigned remote = 1 - s->mine;
 	uint32_t f = s->next;
 	size_t n = input_size(s, f), base = s->analog ? 16 : 8;
-	if (!s->link.recv(in, n)) return ZN_IO;
+	if (s->count) {
+		memcpy(in, s->ahead[s->first], n);
+		s->first = (s->first + 1) % AHEAD;
+		s->count--;
+	} else {
+		enum zn_result r = next_type(s, true);
+		if (r != ZN_OK) return r;
+		in[0] = s->type;
+		s->type = 0;
+		if (!s->link.recv(in + 1, n - 1)) return ZN_IO;
+	}
 	uint16_t mask = (uint16_t)in[6] << 8 | in[7];
 	if (in[0] != 'I' || in[1] != remote || get32(in + 2) != f || (mask & ~s->allowed))
 		return ZN_BAD_INPUT;
@@ -278,15 +335,14 @@ enum zn_result zn_step(zn_session *s, uint16_t local)
 	return zn_step_pad(s, (zn_pad){ .buttons = local });
 }
 
-enum zn_result zn_step_pad(zn_session *s, zn_pad local)
+/* This end's input for one frame, sent before anything is waited for. */
+static enum zn_result offer(zn_session *s, zn_pad local)
 {
-	if (!s || s->phase != PLAY) return ZN_INVALID;
-	s->phase = DONE;
 	if (!s->analog && (local.x || local.y || local.rx || local.ry)) return ZN_BAD_INPUT;
 	if ((local.buttons & ~s->allowed) || s->frame >= UINT32_MAX - ZN_WINDOW) return ZN_BAD_INPUT;
-	uint32_t now = s->frame, target = now + s->delay;
+	uint32_t target = s->frame + s->delay;
 	size_t n = input_size(s, target), base = s->analog ? 16 : 8;
-	uint8_t out[48] = { 'I', s->mine, 0, 0, 0, 0, local.buttons >> 8, local.buttons & 255 };
+	uint8_t out[INPUT_MAX] = { 'I', s->mine, 0, 0, 0, 0, local.buttons >> 8, local.buttons & 255 };
 	if (s->analog) {
 		put_axis(out + 8, local.x = axis(local.x));
 		put_axis(out + 10, local.y = axis(local.y));
@@ -296,11 +352,19 @@ enum zn_result zn_step_pad(zn_session *s, zn_pad local)
 	put32(out + 2, target);
 	pads(s, target)[s->mine] = local;
 	if (n > base) memcpy(out + base, s->digest, 32);
-	if (!s->link.send(out, n)) return ZN_IO;
+	return s->link.send(out, n) ? ZN_OK : ZN_IO;
+}
 
+enum zn_result zn_step_pad(zn_session *s, zn_pad local)
+{
+	if (!s || s->phase != PLAY || s->offered) return ZN_INVALID;
+	s->phase = DONE;
+	enum zn_result r = offer(s, local);
+	if (r != ZN_OK) return r;
+	uint32_t now = s->frame;
 	while (s->next <= now && (s->delay || now - s->next >= ZN_WINDOW ||
-	       (s->link.readable && s->link.readable(input_size(s, s->next))))) {
-		enum zn_result r = receive(s);
+	       (s->link.readable && s->link.readable(input_size(s, s->next) - (s->type != 0))))) {
+		r = receive(s);
 		if (r != ZN_OK) return r;
 	}
 	bool ran = s->next <= now ? predict(s, now, false) : simulate(s, now, false);
@@ -310,9 +374,57 @@ enum zn_result zn_step_pad(zn_session *s, zn_pad local)
 	return ZN_OK;
 }
 
+/* Any failure is the session's end. */
+static enum zn_result judged(zn_session *s, enum zn_result r)
+{
+	if (r != ZN_OK) s->phase = DONE;
+	return r;
+}
+
+static bool in_parts(const zn_session *s)
+{
+	return s && s->phase == PLAY && s->delay && s->link.readable;
+}
+
+enum zn_result zn_offer(zn_session *s, zn_pad local)
+{
+	if (!in_parts(s) || s->offered) return ZN_INVALID;
+	s->offered = true;
+	return judged(s, offer(s, local));
+}
+
+enum zn_result zn_turn(zn_session *s)
+{
+	if (!in_parts(s)) return ZN_INVALID;
+	enum zn_result r = judged(s, listen(s));
+	if (r != ZN_OK) return r;
+	while (s->next <= s->frame) {
+		if (!s->count) return s->away ? ZN_AWAY : ZN_WAITING;
+		r = judged(s, receive(s));
+		if (r != ZN_OK) return r;
+	}
+	return ZN_OK;
+}
+
+enum zn_result zn_frame(zn_session *s)
+{
+	if (!in_parts(s) || !s->offered || s->next <= s->frame) return ZN_INVALID;
+	if (!simulate(s, s->frame, false)) return judged(s, ZN_CORE_ERROR);
+	s->frame++;
+	s->offered = false;
+	return ZN_OK;
+}
+
+enum zn_result zn_say(zn_session *s, bool paused)
+{
+	uint8_t state = paused ? 'P' : 'G';
+	if (!in_parts(s)) return ZN_INVALID;
+	return judged(s, s->link.send(&state, 1) ? ZN_OK : ZN_IO);
+}
+
 enum zn_result zn_finish(zn_session *s)
 {
-	if (!s || s->phase != PLAY) return ZN_INVALID;
+	if (!s || s->phase != PLAY || s->offered) return ZN_INVALID;
 	s->phase = DONE;
 	while (s->next < s->frame + s->delay) {
 		enum zn_result r = receive(s);

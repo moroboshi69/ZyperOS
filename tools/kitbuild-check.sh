@@ -7,6 +7,8 @@
 #      ZYPEROS_KIT_BUILD and links no src/device/<id>_kit.c; a kit's VERSION
 #      adds the define and its platform layer's kit file, where it has one, and
 #      nothing else to the line or the sources.
+#      And a test's guest page (the Makefile's PLAY_URL) builds in a test's
+#      version alone, never in a release's, a candidate's or a kit's.
 #   2. The files with a kit's hooks, compiled on the host without the define
 #      and with it: without, no kit symbol or string in their objects and the
 #      Brick's profile with its GPU shaders and frames off; with, all of it
@@ -49,10 +51,10 @@ KIT_STRINGS='PMIC registers|LED facts|diatom-present'
 KIT_SYMBOLS='kit_hw_facts|kit_present_seed'
 
 # ---- 1. the device build's line and sources ---------------------------------
-vars() { # DEVICE VERSION: "CFLAGS=..." then "SRC=...", a space between words
+vars() { # DEVICE VERSION [VARIABLE=...]: "CFLAGS=..." then "SRC=...", a space between words
 	printf 'kitbuild-vars:\n\t@:$(info CFLAGS=$(CFLAGS))$(info SRC=$(SRC))\n' |
 		make -s --no-print-directory -f mk/cross.mk -f - DEVICE="$1" VERSION="$2" \
-			BUILD="$T/cross" kitbuild-vars | sed 's/  */ /g; s/ $//'
+			BUILD="$T/cross" ${3:+"$3"} kitbuild-vars | sed 's/  */ /g; s/ $//'
 }
 for d in $(ls config/device/*.mk | sed 's|.*/||; s|\.mk$||'); do
 	vars "$d" 9.9.9 > "$T/vars-rel" 2>&1 || { ck 1 "$d: mk/cross.mk's line for a release: $(head -3 "$T/vars-rel")"; continue; }
@@ -71,6 +73,25 @@ for d in $(ls config/device/*.mk | sed 's|.*/||; s|\.mk$||'); do
 	cmp -s "$T/vars-rel" "$T/vars-kit-less" && grep -q -- '-DZYPEROS_KIT_BUILD$' "$T/vars-kit" &&
 		{ [ -z "$kitfile" ] || grep -q -- "^SRC=.*${kitfile}\$" "$T/vars-kit"; }
 	ck $? "$d: a kit adds ZYPEROS_KIT_BUILD${kitfile:+ and$kitfile} to a release's build, and nothing else"
+done
+
+# ---- 1b. a test's guest page (the Makefile's PLAY_URL) -----------------------
+for v in 9.9.9 9.9.9-rc.1 9.9.9-kit.1; do
+	vars pixel2 "$v" PLAY_URL=https://a.example/play/ > "$T/vars-play" 2>&1
+	grep -q "no test's version" "$T/vars-play" && ! grep -q '^CFLAGS=' "$T/vars-play"
+	ck $? "$v never builds with a test's guest page"
+done
+vars pixel2 9.9.9-play.1 PLAY_URL=https://a.example/play/ 2>&1 | grep -q "[-]DMP_PAGE='\"https://a.example/play/#\"'"
+ck $? "a test's version builds with its guest page"
+! vars pixel2 9.9.9-play.1 2>&1 | grep -q 'MP_PAGE'
+ck $? "a test's version that names no guest page has zyperos.com's"
+[ "$(sed -n 's/^PLAY_URL ?=//p' Makefile | tr -d ' ')" = "" ]
+ck $? "the Makefile names no test's guest page"
+# A call that does not say its version is 0.0 to mk/cross.mk, which stops there in a test's build too
+for f in plastron/buildroot/package/zyperos/zyperos.mk mk/px2-sdk-build.sh; do
+	sed -e ':a' -e '/\\$/{N;s/\\\n//;ba' -e '}' "$f" | grep 'f mk/cross\.mk' > "$T/calls"
+	[ -s "$T/calls" ] && ! grep -v 'VERSION=' "$T/calls"
+	ck $? "$f: each call of mk/cross.mk says which version it builds"
 done
 
 # ---- 2. the hooks' files, without the define and with it ---------------------

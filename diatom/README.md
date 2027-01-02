@@ -48,39 +48,53 @@ alone is a stricter test than designing for one embedder.
 
 ## ZyperNet
 
-The launcher starts a fresh process after both players approve the connection.
+The resident runs a match between two handhelds, as it runs every other game.
 The broker supplies a verified, uncompressed game file and a private Unix socket.
-Diatom checks the game bytes, core binary, mode, settings, frame rate and initial RAM again.
+Only a resident that advertises `match=1` in `READY` accepts this mode.
+Use tab separators between the fields below.
 
-    diatom --core /cores/fceumm_libretro.so --rom DIR/game.nes --zypernet host nes delay DIR/play.sock
+    RUN	core=/cores/fceumm_libretro.so	rom=DIR/game.nes	paused=1	temporary=1	match=DIR/play.sock	system=nes	seat=0	saves=DIR/saves
 
-Replace `DIR` with the path to the private session directory.
-Use `join` for player 2.
+Replace `DIR` with the path to the private session directory. Give it mode 0700 and the socket mode 0600.
+Use seat 0 for the host and 1 for the guest.
 The host controls port 0 and the guest controls port 1 on both machines.
+Diatom checks the game bytes, core binary, settings, frame rate and initial RAM with the other machine.
+It loads the core again before and after a match, so no memory of another game comes into it.
+Save states, cheats, rewind, speed changes and reset are off.
+Volume, brightness, mute, MENU, POWER and the lid work as in any game.
 Hold MENU and START together for one second to end play.
 
-| System | Core | Game file | Timing |
-|---|---|---|---|
-| `nes` | FCEUmm | `game.nes` | `delay` or `rollback` |
-| `snes` | Snes9x 2010 | `game.sfc` | `delay` or `rollback` |
-| `gb` | mGBA ZyperNet | `game.gb` | `delay` |
-| `gbc` | mGBA ZyperNet | `game.gbc` | `delay` |
-| `gba` | mGBA ZyperNet | `game.gba` | `delay` |
-| `n64` | ParallelN64 | `game.z64` | `delay` |
+A frame runs when the pads of both players are here. Without the other pad, Diatom still reads its keys and the launcher's lines.
+A pause on one machine holds the other one too.
+
+| Line | What it means |
+|---|---|
+| `PAUSED` | This player's pause. `RESUME` ends it. |
+| `PAUSED for=link` | The other player paused. |
+| `LINKBACK` | The other player continued. The launcher sends `RESUME`. |
+| `EXIT reason=linklost` | The other machine left, or said nothing for five seconds. |
+| `EXIT reason=differs` | The two games are not in the same state any more. |
+| `ERROR code=linklost`, `differs`, `left`, `match` or `temporary` | The match did not start. The launcher still has the display. |
+
+| System | Core | Game file |
+|---|---|---|
+| `nes` | FCEUmm | `game.nes` |
+| `snes` | Snes9x 2010 | `game.sfc` |
+| `gb` | mGBA ZyperNet | `game.gb` |
+| `gbc` | mGBA ZyperNet | `game.gbc` |
+| `gba` | mGBA ZyperNet | `game.gba` |
+| `n64` | ParallelN64 | `game.z64` |
 
 The linked mGBA core runs both consoles on each machine. Each player sees their own screen.
 All three warmup frames use neutral controllers and count as network ticks.
-Each new tick reads the local controller once. Replays produce no extra sound or pictures.
+Each new tick reads the local controller once.
 Matches use empty system and save directories.
 N64 uses the fixed [ParallelN64 profile](../src/zypernet/n64.h) and two independent controllers.
 The N64 input sample includes four signed axes. The broker supplies a big-endian cartridge.
 N64 phone sessions support game-only capture from the GPU. Controls remain available if video capture fails.
-It cannot load or write the player's saves, resume states, cheats or achievements.
-The program accepts display, filter, strength, audio channel and left stick options.
-The two peers must use the same `--frames` limit if specified. It excludes warmup.
-Exit status 0 means local exit or completion. Status 5 indicates connection loss.
-Status 6 indicates incompatible peers, invalid protocol data or different checksums.
-Other failures include setup or core errors (4). RAM checks cannot detect every CPU or clock difference.
+A match cannot load or write the player's saves, resume states, cheats or achievements.
+Display, filter, strength, audio channel and left stick settings are each player's own.
+RAM checks cannot detect every CPU or clock difference.
 
 ### Local multiplayer requests
 
@@ -104,7 +118,8 @@ The resident protocol advertises `temporary=1` in `READY`.
 The launcher checks this field before it sends `RUN` with `temporary=1`, `paused=1` and `saves` set to a private directory.
 Diatom uses this directory for both core paths. It bypasses battery and state files.
 The launcher sends `PAUSE` after its startup commands. Diatom then replies `PAUSED`.
-Use `SETPLAYER2` for a browser or `SETUSB2` for a controller. Send `RESUME` to play.
+Use `SETGUEST` with a session ID for a browser or `SETUSB2` for a controller. Send `RESUME` to play.
+Diatom answers `GUEST` with the same `id=`. The shared file holds it too, so a late answer or an old file is never taken for another session.
 The launcher owns the private directory and removes it after `EXIT`.
 
 For a linked mGBA game, the browser receives only the second screen and its sound at 32,768 Hz.
@@ -156,7 +171,9 @@ Set `ZN_CORES` to the directory with that file, `fceumm_libretro.so` and `snes9x
     make check-zypernet-cores ZN_CORES=/cores
 
 The check verifies local USB and browser output with zipped GB, GBC and GBA cartridges.
-It also runs two brokers and two Diatom processes on loopback with original test games.
+It also runs two brokers and two resident Diatom processes on loopback with original test games.
+One of the two played other games before the match, and the same game with a save. The heap of that one holds no zeros.
+The match must be the same on both, and the save, the state and the game played alone after it must be as before.
 It repeats each match with a test executable that checks the controllers, GBA serial replies and local GBA screen.
 The ZyperNet runtime links the GPL-3.0-only protocol and checksum sources from ZyperOS.
 

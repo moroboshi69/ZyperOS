@@ -29,7 +29,7 @@ run on a tester's unit from 1.1.2's release candidates.
 | LED Lights (the sticks' rings and the middle light) | built, never run |
 | Power levels (CPU and GPU ceilings for a game) | built, never run |
 | Screen Colors, Night Mode (the display's gamma table) | built, never run |
-| NES Player 2 (its hotspot, the USB cable), Link Cable over Wi-Fi | built, never run |
+| A friend's browser in a game (its hotspot, the USB cable), Link Cable over Wi-Fi | built, never run |
 | Ports (PortMaster), portkeys, your PICO-8's Shader and Border | built, never run |
 | Share Screen, Record Anywhere (the sign on a free overlay plane over the frame, as the driver has no cursor window; over a port there is no sign yet, so a share says there that the port cannot be shown) | built, never run |
 | Flash Drive (the card as a USB drive) | Not tried yet: built, never run |
@@ -95,8 +95,8 @@ run on a tester's unit from 1.1.2's release candidates.
   fills a table at the CRTC's own size (the code values' table on the
   entries that fall on one, a straight line between), and the Pixel 2's
   256 come out as they did.
-- **NES Player 2 and the Link Cable over Wi-Fi**, as on the Smart Pro: p2d
-  in its payload, on its own radio's hotspot (the AIC8800 as an access
+- **A friend's browser in a game and the Link Cable over Wi-Fi**, as on the Smart Pro: the payload's
+  `zypernet`, on its own radio's hotspot (the AIC8800 as an access
   point, its Wi-Fi script's `radio`) and on the USB cable to a computer.
   Not the Link Cable on a USB cable: it has two USB-C ports, and the role of
   the bottom one, where it charges and a computer goes, is its Type-C chip's
@@ -291,7 +291,7 @@ the file first.
 7. The power levels on a unit: a light and a medium system at full speed
    under their ceilings (On-Screen Stats, the log's "power up" lines), and
    the battery they save against FULL.
-8. Player 2 from a phone on its hotspot and from a computer on the cable;
+8. A game with a phone on its hotspot and from a computer on the cable;
    the Link Cable between it and another handheld over Wi-Fi.
 9. Ports on a unit: a port that draws with OpenGL ES (and one with SDL's
     renderer) turned onto the panel, a Westonpack port, a runtime's mount,

@@ -78,7 +78,7 @@
 #    charging screen's restart does it (/tmp/zyperos_restart, then TERM:
 #    launch.sh starts it again at once and counts no failure).
 #  - diatom or a core: Diatom too (stopped first, so launch.sh starts the new
-#    one before the launcher). mp4d, p2d: that program, which the launcher
+#    one before the launcher). mp4d, zypernet: that program, which the launcher
 #    starts again when it needs it. gauge: gauge, which init starts again.
 #    /etc/asound.conf: what plays sound.
 #  - eq-port.sh, portstates.txt, portvulkan.txt, portkeys, pico8/, openbor/,
@@ -395,13 +395,13 @@ EOF
 # The restart a set of changed paths needs ($W/changed: ZyperOS/ paths and
 # the system's /paths, one a line): words in $W/plan
 plan() {
-	reboot= diatom= mp4d= p2d= gauge= launcher= later=
+	reboot= diatom= mp4d= zypernet= gauge= launcher= later=
 	while IFS= read -r p; do
 		case $p in
 		launch.sh | device.sh | zyhome | scummvm/* | ppsspp/* | freej2me/* | bluemsx/* | prboom/*) reboot=1 ;;
 		diatom | cores/*) diatom=1 launcher=1 ;;
 		mp4d) mp4d=1 ;;
-		p2d) p2d=1 ;;
+		zypernet) zypernet=1 ;;
 		eq-port.sh | portstates.txt | portvulkan.txt | portkeys | zyperos-update | zyperos-tests | zyrec | zycap | zystream | zycast | bt-alsa.sh | pico8/* | openbor/* | portmaster/* | .files) later="$later $p" ;;
 		/etc/asound.conf) diatom=1 mp4d=1 launcher=1 ;;
 		/usr/sbin/gauge) gauge=1 ;;
@@ -414,7 +414,7 @@ plan() {
 		else
 			[ -n "$diatom" ] && echo diatom
 			[ -n "$mp4d" ] && echo mp4d
-			[ -n "$p2d" ] && echo p2d
+			[ -n "$zypernet" ] && echo zypernet
 			[ -n "$gauge" ] && echo gauge
 			[ -n "$launcher" ] && echo launcher
 		fi
@@ -450,7 +450,7 @@ case " $PLAN " in *" diatom "*)
 	[ -n "$p" ] && [ "$(cat "$PROC/$p/comm" 2> /dev/null)" = diatom ] && stop_wait "$p" ;;
 esac
 case " $PLAN " in *" mp4d "*) stop_wait $(pidof mp4d 2> /dev/null) ;; esac
-case " $PLAN " in *" p2d "*) stop_wait $(pidof p2d 2> /dev/null) ;; esac
+case " $PLAN " in *" zypernet "*) stop_wait $(pidof zypernet 2> /dev/null) ;; esac
 case " $PLAN " in *" gauge "*) stop_wait $(pidof gauge 2> /dev/null) ;; esac
 case " $PLAN " in *" launcher "*)
 	: > "$FLAGS/zyperos_restart"

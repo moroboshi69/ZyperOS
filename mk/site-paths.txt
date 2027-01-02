@@ -80,9 +80,12 @@ res/readme/*
 res/web/icon.svg
 res/web/zyper.svg
 
-# The Player 2 page in the demo phone, and its words (mk/site_play.py)
+# The Player 2 page in the demo phone (mk/site_play.py), the Nintendo DS
+# guest's page (mk/site_guest.py), and their words
 res/web/play/*
 res/web/i18n/*
+# The sums of the emulator in site/play
+mk/build-dsperate-wasm.sh
 
 # The handhelds' boards, as the installer lists them (mk/site_devices.py)
 android/app/src/main/assets/installer-data.json

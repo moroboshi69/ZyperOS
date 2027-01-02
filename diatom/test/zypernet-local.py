@@ -33,7 +33,7 @@ def wait_for(test):
 
 def run(tmp, system, usb):
     home = Path(tmp)
-    save, scratch, sock, fb, share = (home / p for p in ('saves', 'scratch', 'sock', 'panel', 'p2'))
+    save, scratch, sock, fb, share = (home / p for p in ('saves', 'scratch', 'sock', 'panel', 'guest'))
     save.mkdir()
     scratch.mkdir(mode=0o700)
     (save / 'local.srm').write_bytes(b'original')
@@ -43,7 +43,7 @@ def run(tmp, system, usb):
     with zipfile.ZipFile(rom, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('folder/test.' + system, cart)
     env = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy', SDL_RENDER_DRIVER='software',
-               DIATOM_P2_SHARE=str(share), DIATOM_DESKFB=str(fb), DIATOM_SURFACE='640x480',
+               DIATOM_GUEST_SHARE=str(share), DIATOM_DESKFB=str(fb), DIATOM_SURFACE='640x480',
                DIATOM_INPUT_SCRIPT='8:a+u.b' if usb else '8:a')
     with (home / 'log').open('w') as log:
         p = sp.Popen([binary, '--socket', sock, '--save', save, '--system', save],
@@ -74,7 +74,11 @@ def run(tmp, system, usb):
                         ask('SETUSB2\ton=1', 'USB2\ton=1')
                     else:
                         mask = '0x0DFD' if gba else '0x01FD'
-                        ask('SETPLAYER2\ton=1\tbuttons=' + mask + '\tplayers=2', 'PLAYER2\ton=1\tbuttons=' + mask)
+                        ask('SETGUEST\tid=0123456789abcdef\ton=1\tbuttons=' + mask + '\tplayers=2',
+                            'GUEST\tid=0123456789abcdef\ton=1\tbuttons=' + mask)
+                        # A guest that looks and listens, and holds B from the first frame
+                        with share.open('r+b') as f, mmap.mmap(f.fileno(), 0) as m:
+                            struct.pack_into('<II', m, 104, 6, 1)
                     before = number(fb.read_bytes(), 28)
                     ask('RESUME', 'RUNNING')
                     with fb.open('rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as panel:
@@ -88,18 +92,17 @@ def run(tmp, system, usb):
                                 assert 0 < left >> 16 & 255 < right >> 16 & 255, (hex(left), hex(right))
                         else:
                             with share.open('r+b') as f, mmap.mmap(f.fileno(), 0) as m:
-                                struct.pack_into('<II', m, 100, 3, 1)
                                 def pictures():
-                                    struct.pack_into('<I', m, 36, number(m, 36) + 1)
-                                    return number(m, 12) >= 20
+                                    struct.pack_into('<I', m, 40, number(m, 40) + 1)
+                                    return number(m, 28) >= 20
                                 wait_for(pictures)
                                 ask('PAUSE', 'PAUSED')
-                                frame = number(m, 12)
-                                slot = number(m, 8)
-                                size = struct.unpack_from('<II', m, 48 + slot * 16)
+                                frame = number(m, 28)
+                                slot = number(m, 24)
+                                size = struct.unpack_from('<II', m, 52 + slot * 16)
                                 assert size == ((240, 160) if gba else (160, 144)), size
-                                assert number(m, 92) == 32768
-                                assert 450 * frame < number(m, 96) < 620 * frame
+                                assert number(m, 96) == 32768
+                                assert 450 * frame < number(m, 100) < 620 * frame
                                 if gba:
                                     right = number(m, 4096 + slot * 640 * 480 * 4)
                                     left = number(panel, 64 + (240 * 640 + 320) * 4)

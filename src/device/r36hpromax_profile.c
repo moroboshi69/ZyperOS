@@ -72,7 +72,7 @@ const device_profile device_profile_r36hpromax = {
 	 * vibration at any strength: on once one is felt */
 	.rumble = false,
 	.stick_gains = true,
-	.player2 = true,
+	.guests = true,
 	.link_wifi = true,
 	.link_cable = true,
 	/* OTG and DC, each a USB-C port of its own on its bottom edge, as the

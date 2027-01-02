@@ -109,9 +109,6 @@ void dt_split(const SDL_Rect *r, int readout_w, int readout_h, SDL_Rect *readout
  * shown (kept in view of the cursor), with the more marks where rows are
  * above or below; the first shown */
 int dt_list(app *a, const SDL_Rect *box, const dt_row *rows, int n, int sel, int top);
-/* A large figure (**title**) at its top-left (x, y), its line under it in
- * 37-unit **text-soft**; the figure's height */
-int dt_figure(app *a, int x, int y, const char *big, const char *small);
 /* A line through `n` values from `lo` to `hi`, `w` by `h` at (x, y), in
  * **accent-ink**: the last seconds of a value */
 void dt_spark(app *a, int x, int y, int w, int h, const float *v, int n, float lo, float hi);

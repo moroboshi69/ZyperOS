@@ -114,7 +114,7 @@ BR2_PACKAGE_ZYPER_MESHNET=y
 BR2_PACKAGE_ZYPER_TAILSCALE=y
 # The XR829's firmware, closed, from outside the repository (see its package)
 BR2_PACKAGE_XR829_FIRMWARE=y
-# Wi-Fi File Transfer's hotspot, NES Player 2's and the Link Cable's
+# The hotspot of Wi-Fi File Transfer and of ZyperNet
 # (src/hotspot.c), as on the Pixel 2 (board/zyperos/zyperos.config): hostapd
 # makes the XR829 an access point over nl80211, busybox's udhcpd (the
 # fragment) gives the addresses. The XR829's driver has an access point:

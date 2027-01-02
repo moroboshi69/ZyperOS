@@ -106,7 +106,7 @@
     <string name="zy_board_not_sure_desc">N\'écrit rien : la carte pilote la dalle %1$s, sa valeur par défaut.</string>
     <string name="zy_board_hint_black">Si l\'écran reste noir, choisissez une autre carte mère et réinstallez.</string>
     <string name="zy_panel_title">Quel panneau d\'écran a votre %1$s ?</string>
-    <string name="zy_panel_sub">Les appareils sont livrés avec l\'un de deux panneaux, et la carte ne peut pas savoir lequel est le vôtre. Si l\'écran reste noir, réinstallez avec l\'autre.</string>
+    <string name="zy_panel_sub">Les appareils sont livrés avec l\'un de deux panneaux, et la carte ne peut pas savoir lequel est le vôtre. Si l\'écran reste noir ou blanc, réinstallez avec l\'autre.</string>
 
     <!-- Which ZyperOS -->
     <string name="zy_source_title">Quel ZyperOS ?</string>
@@ -213,7 +213,7 @@
     <string name="zy_finished_update_what">Mettez-la dans %1$s et allumez-le. Les jeux, la musique et les sauvegardes sont comme avant.</string>
     <string name="zy_finished_put_in">Mettez-la dans votre console et allumez-la.</string>
     <string name="zy_finished_board">Si l\'écran reste noir, choisissez une autre carte mère et réinstallez.</string>
-    <string name="zy_finished_panel">Si l\'écran reste noir, réinstallez avec l\'autre panneau d\'écran.</string>
+    <string name="zy_finished_panel">Si l\'écran reste noir ou blanc, réinstallez avec l\'autre panneau d\'écran.</string>
     <string name="zy_done">Terminé</string>
     <string name="zy_stopped">Arrêté</string>
     <string name="zy_stopped_nothing">Rien n\'a été écrit.</string>

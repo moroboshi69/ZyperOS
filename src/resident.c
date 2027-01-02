@@ -117,7 +117,7 @@ bool plat_resident_has_picture(void) { return d_has_picture; }
  * beside this launcher in a folder whose copy was cut short, never does: its
  * RUNNING is taken instead, or a recording would keep the game black. */
 static bool d_says_shown;
-static bool d_temporary, d_radio;
+static bool d_temporary, d_radio, d_match;
 static bool d_begins;                 /* READY's begins=1 (plat_resident_begins) */
 static bool d_left_none;         /* its EXIT said state=none */
 static bool d_stylus, d_swap;
@@ -352,6 +352,8 @@ static bool dconnect(void)
 			d_temporary = temp && (temp[12] == 0 || temp[12] == '\t');
 			const char *radio = strstr(l, "\tradio=1");
 			d_radio = radio && (radio[8] == 0 || radio[8] == '\t');
+			const char *match = strstr(l, "\tmatch=1");
+			d_match = match && (match[8] == 0 || match[8] == '\t');
 			d_begins = strstr(l, "\tbegins=1") != NULL;
 			if (strstr(l, "state=running")) {
 				unsigned t0 = plat_now_ms();
@@ -437,13 +439,13 @@ static bool d_starting(void)
 /* Like launch.sh's start_resident, including the hook after the base
  * ALSA setup. Keep that hook out of the launcher and the output worker.
  * Make the environment for this child only, before its fork. */
-static long diatom_spawn(char *const argv[], const char *dir)
+static long diatom_spawn(char *const argv[])
 {
 	const char *base = getenv("ALSA_CONFIG_PATH");
 	const char *extra[3] = { "ZYPEROS_MIX_PCM=1" };
 	char path[1024];
 
-	if (!mix_pcm_enabled()) return dir ? plat_run(argv, NULL, dir) : plat_spawn_detached_pid(argv, NULL, P_ROOT);
+	if (!mix_pcm_enabled()) return plat_spawn_detached_pid(argv, NULL, P_ROOT);
 	int n = snprintf(path, sizeof path, "ALSA_CONFIG_PATH=%s:/tmp/zyperos_game.hook",
 	                 base && *base ? base : "/usr/share/alsa/alsa.conf");
 	if (n < 0 || (size_t)n >= sizeof path) {
@@ -451,7 +453,7 @@ static long diatom_spawn(char *const argv[], const char *dir)
 		return -1;
 	}
 	extra[1] = path;
-	return dir ? plat_run(argv, extra, dir) : plat_spawn_detached_pid(argv, extra, P_ROOT);
+	return plat_spawn_detached_pid(argv, extra, P_ROOT);
 }
 
 /* Only the validated, idle resident can own these display resources. */
@@ -467,18 +469,6 @@ static bool resident_stop(void)
 	return plat_resident_wait_gone(1000);
 }
 
-int plat_multiplayer_run(char *const argv[], const char *dir)
-{
-	bool restart = diatom_pid(NULL) > 0;
-	if (!resident_stop()) return -1;
-	device_display_release();
-	int status = (int)diatom_spawn(argv, dir);
-	device_display_take();
-	device_levels_forget();
-	if (restart && !plat_run_power_pressed() && !plat_terminating()) plat_resident_restart();
-	return status;
-}
-
 void plat_resident_restart(void)
 {
 	char elf[512], save[512], bios[512], cores[512];
@@ -487,8 +477,7 @@ void plat_resident_restart(void)
 	const char *sock;
 
 	/* One that the card holds in the kernel ends late, even killed: a new
-	 * one starts all the same, for the game that waits for it. Only a match
-	 * needs the display free of it (plat_multiplayer_run). */
+	 * one starts all the same, for the game that waits for it. */
 	if (!resident_stop())
 		fprintf(stderr, "resident emulator: one is still there; another is started\n");
 	snprintf(elf, sizeof elf, "%s/diatom", P_ROOT);
@@ -507,7 +496,7 @@ void plat_resident_restart(void)
 	argv[9] = (char *)"--language";
 	argv[10] = (char *)lang_code(i18n_lang());
 	argv[11] = NULL;
-	started = diatom_spawn(argv, NULL);
+	started = diatom_spawn(argv);
 	d_started = started;
 	d_started_at = plat_now_ms();
 	if (started <= 0)
@@ -804,7 +793,7 @@ const char *plat_resident_error(void) { return d_errcode; }
  * (bad_option) - and the game goes on. */
 static bool d_ends_start(const char *code)
 {
-	static const char *const ends[] = { "core_load", "core_missing", "bios_missing", "rom_unreadable", "temporary", "radio", "crash" };
+	static const char *const ends[] = { "core_load", "core_missing", "bios_missing", "rom_unreadable", "temporary", "radio", "match", "linklost", "differs", "left", "crash" };
 	size_t i;
 
 	for (i = 0; i < sizeof ends / sizeof ends[0]; i++)
@@ -1334,6 +1323,7 @@ bool plat_resident_refused(char *out, size_t n)
 }
 
 bool plat_resident_radio(void) { return dsock >= 0 && d_radio; }
+bool plat_resident_match(void) { return dsock >= 0 && d_match; }
 bool plat_resident_temporary(void) { return dsock >= 0 && d_temporary; }
 bool plat_resident_begins(void) { return d_begins; }
 long plat_resident_rec_ms(void) { return d_rec_ms; }
@@ -1439,8 +1429,8 @@ bool plat_resident_sync_line(const char *prefix, char *out, size_t n, int timeou
 	if (dsock < 0) return false;
 	for (;;) {
 		/* Past the time, and with 0 from the start, only the lines that are
-		 * waiting already: Player 2's start reads an old answer away so
-		 * (p2.c). A paused Diatom says nothing unasked, so they are few; the
+		 * waiting already: SETSAME's start reads an old answer away so
+		 * (seats.c). A paused Diatom says nothing unasked, so they are few; the
 		 * count only bounds the loop. */
 		left = timeout_ms - (int)(SDL_GetTicks() - t0);
 		if (left <= 0 && ++late > 64) break;
@@ -1467,6 +1457,20 @@ bool plat_resident_sync_line(const char *prefix, char *out, size_t n, int timeou
 		else if (strncmp(l, "RATE\tfps=", 9) == 0) d_note_rate(l);
 	}
 	return false;
+}
+
+match_word plat_resident_match_word(void)
+{
+	char line[16];
+	const char *next;
+	bool back = false;
+
+	/* Both in one look: a second reader after this one could take the line
+	 * that came in between for its own */
+	while (plat_resident_sync_line("LINKBACK", line, sizeof line, 0)) back = true;
+	next = dpeek(0);
+	if (dsock < 0 || (next && !strncmp(next, "EXIT", 4))) return MATCH_OVER;
+	return back ? MATCH_BACK : MATCH_STANDS;
 }
 
 bool plat_resident_options(void (*fn)(const char *line, void *ctx), void *ctx,
@@ -1584,8 +1588,9 @@ static void d_power_hold(bool done)
 }
 
 /* The last game's EXIT said reason=crash: the resident died with it */
-static bool d_crashed, d_linklost;
+static bool d_crashed, d_linklost, d_differs;
 bool plat_resident_linklost(void) { return d_linklost; }
+bool plat_resident_differs(void) { return d_differs; }
 
 bool plat_resident_crashed(void) { return d_crashed; }
 
@@ -1644,6 +1649,26 @@ bool plat_resident_flush(unsigned timeout_ms)
 	return dsend("FLUSH") && d_answer("FLUSHED", "ERROR\tcode=flush_failed", timeout_ms) == 1;
 }
 
+/* The descriptor goes with the line that says it: one sendmsg. 500 ms is
+ * thirty frames, and Diatom answers between two of them. */
+bool plat_resident_link(int fd)
+{
+	static char on[] = "SETLINK\ton=1\n";
+	union { struct cmsghdr head; char room[CMSG_SPACE(sizeof(int))]; } ctl = { 0 };
+	struct iovec v = { on, sizeof on - 1 };
+	struct msghdr m = { .msg_iov = &v, .msg_iovlen = 1, .msg_control = ctl.room, .msg_controllen = sizeof ctl.room };
+	struct cmsghdr *c = CMSG_FIRSTHDR(&m);
+
+	if (fd < 0) return plat_resident_line("SETLINK\ton=0") && d_answer("LINK\ton=0", NULL, 500) == 1;
+	if (dsock < 0) return false;   /* no resident, no game */
+	c->cmsg_level = SOL_SOCKET;
+	c->cmsg_type = SCM_RIGHTS;
+	c->cmsg_len = CMSG_LEN(sizeof fd);
+	memcpy(CMSG_DATA(c), &fd, sizeof fd);
+	if (sendmsg(dsock, &m, MSG_NOSIGNAL) != (ssize_t)v.iov_len) { dgone(); return false; }
+	return d_answer("LINK\ton=1", "LINK\ton=0", 500) == 1;
+}
+
 bool plat_resident_save(const char *path, unsigned timeout_ms)
 {
 	char yes[1100], no[1100];
@@ -1671,7 +1696,7 @@ static int diatom_wait(void)
 
 	d_hold_told = false;
 	d_power_hold(power);
-	d_crashed = d_linklost = false;
+	d_crashed = d_linklost = d_differs = false;
 	gamestall_begin(&stall);
 
 	for (;;) {
@@ -1899,6 +1924,7 @@ static int diatom_wait(void)
 				if (strncmp(l, "EXIT\treason=user", 16) != 0)
 					fprintf(stderr, "diatom: %s\n", l);
 				d_linklost = strstr(l, "reason=linklost") != NULL;
+				d_differs = strstr(l, "reason=differs") != NULL;
 				d_crashed = strstr(l, "reason=crash") != NULL;
 				if (d_crashed) d_note_vulkan(l);
 				d_left_none = strstr(l, "\tstate=none") != NULL;

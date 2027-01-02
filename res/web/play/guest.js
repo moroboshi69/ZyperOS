@@ -3,22 +3,25 @@
  * Sound switch and audio permission. The worker owns the game and socket. */
 'use strict';
 
-window.DSGuest = function ({ invite, canvas, game, t, stats, place, start, end }) {
+window.DSGuest = function ({ canvas, game, t, stats, place, secret, keep, atDoor, start, end }) {
 	const get = id => document.getElementById(id);
-	const join = get('dsjoin'), code = get('dscode'), mic = get('blow');
+	const panel = get('dsjoin'), mic = get('blow');
 	const view = DSView.create(canvas);
-	const loader = DSLoading.create(join, t);
+	const loader = DSLoading.create(panel, t);
+	const direct = window.DSDirect;         // this page is from zyperos.com (site/play)
 	let mode = 'stacked', swapped = false;
 	let worker, running = false, audio = null, next = 0, drawing;
 	let pad = 0, pen = null, blowing = null, key = false, x = -1, y = -1;
 
-	function say(state, percent, info) {
-		loader.show(state, info || { percent });
+	function say(state, info) {
+		FRAME.gate.down();
+		loader.show(state, info);
 	}
 
 	function stop() {
 		if (worker) worker.terminate();
 		worker = null;
+		if (direct) direct.close();
 		if (running) {
 			running = false;
 			end();
@@ -47,6 +50,9 @@ window.DSGuest = function ({ invite, canvas, game, t, stats, place, start, end }
 	}
 
 	function receive({ data: m }) {
+		// The page has all its files, or it asks for no more of them: now a
+		// newer one may come, also in place of one that was kept broken.
+		if (direct && (m.state === 'ready' || m.state === 'error')) direct.keep();
 		if (m.pixels) {
 			if (!document.hidden) {
 				view.draw(m.pixels);
@@ -55,36 +61,49 @@ window.DSGuest = function ({ invite, canvas, game, t, stats, place, start, end }
 			}
 			worker.postMessage({ recycle: m.pixels }, [m.pixels.buffer]);
 		} else if (m.state === 'playing') {
-			join.hidden = true;
+			panel.hidden = true;
 			running = true;
 			start();
-		} else if (m.state === 'ended' || m.state === 'error' || m.state === 'declined' || m.state === 'auth' || m.state === 'full') {
+		} else if (m.state === 'ready') {
+			if (direct && !secret()) return say('scan');
+			say('connecting');
+			join();
+		} else if (m.state === 'in') {
+			keep(m.key);
+		} else if (m.state === 'pin' || m.state === 'wrong' || m.state === 'closed' ||
+		           (m.state === 'lost' && FRAME.gate.busy())) {
+			panel.hidden = true;
+			atDoor(m.state, m.left);
+		} else if (m.state === 'lost') {
+			stop();
+			say('error');
+		} else if (m.state === 'ended' || m.state === 'error' || m.state === 'declined' || m.state === 'full' || m.state === 'unreachable') {
 			const played = running;
 			stop();
-			if (!played) say(m.state, m.percent, m);
-		} else say(m.state, m.percent, m);
+			if (!played) say(m.state, m);
+		} else if (m.state === 'slow') {
+			stop();
+			slow();
+		} else say(m.state, m);
 	}
 
-	function connect(token) {
-		if (worker) return;
-		say('connecting');
-		try {
-			worker = new Worker('ds-worker.js');
-			worker.onmessage = receive;
-			worker.onerror = () => receive({ data: { state: 'error' } });
-			worker.postMessage({ join: token });
-		} catch (err) { stop(); say('error'); }
+	/* An iPhone or iPad is fast on a page from a secure address (Safari on
+	 * iOS 27, ds-worker.js). The handheld then shows the code for that page.
+	 * Another device, or a handheld without that code, has to change. */
+	function slow() {
+		const phone = navigator.maxTouchPoints > 1 && /^Apple/.test(navigator.vendor);
+		if (!phone || location.protocol !== 'http:') return say('slow');
+		fetch('/play/slow', { method: 'POST' }).then(r => r.text()).then(way => say(way === 'scan' ? way : 'slow'), () => say('slow'));
 	}
 
-	code.oninput = () => {
-		code.value = code.value.replace(/[^0-9]/g, '');
-		if (code.value.length === 8) {
-			const token = code.value;
-			code.value = '';
-			code.blur();
-			connect(token);
-		}
-	};
+	/* With the code's key or the typed PIN, or with neither: where nobody is
+	 * asked who comes, and where the gate asks next */
+	function join() {
+		const tell = (data, parts) => { if (worker) worker.postMessage(data, parts); };
+		// A page from a secure address has its own way to the handheld.
+		if (direct) direct.open(channel => tell({ join: secret(), channel }, [channel]), () => tell({ lost: true }), () => say('rejoin'));
+		else tell({ join: secret() });
+	}
 
 	function input(release = false) {
 		const blow = blowing !== null || key;
@@ -146,12 +165,15 @@ window.DSGuest = function ({ invite, canvas, game, t, stats, place, start, end }
 		if (key !== down) { key = down; input(); }
 	});
 
-	if (/^[a-f0-9]{32}$/.test(invite)) connect(invite);
-	else say('code');
-	invite = '';
+	say('preparing', { title: '' });
+	try {
+		worker = new Worker('ds-worker.js');
+		worker.onmessage = receive;
+		worker.onerror = () => receive({ data: { state: 'error' } });
+	} catch (err) { receive({ data: { state: 'error' } }); }
 
 	return {
-		stop, layout, releasePen,
+		stop, layout, releasePen, join,
 		output(context, visible) {
 			if (audio === context && drawing === visible) return;
 			drawing = visible;

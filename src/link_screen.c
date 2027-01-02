@@ -14,7 +14,6 @@
 #include "ingame_screen.h"
 #include "keyhints.h"
 #include "levels.h"
-#include "linknet.h"
 #include "linkpanel.h"
 #include "ownnet.h"
 #include "panel.h"
@@ -22,6 +21,7 @@
 #include "wifi.h"
 #include "usbpeer.h"
 #include "zyperdraw.h"
+#include "zypernet/launcher/linkway.h"
 #ifdef ZYPEROS_DESK
 #include "device/desk.h"
 #endif
@@ -33,17 +33,15 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
-#ifdef ZYPEROS_DESK
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <stdlib.h>
 #include <sys/socket.h>
-#endif
 
 /* ---------- the Game Boy's Link Cable --------------------------------------
  *
  * The in-game menu's Link Cable row on a Game Boy or Game Boy Color game on
- * Gambatte opens this page over the paused game (src/link.h, DESIGN.md
+ * Gambatte opens this page over the paused game (src/zypernet/launcher/link.h, DESIGN.md
  * 11.72). Off, it asks Host or Join in tiles, as the USB question does. Host
  * makes this handheld's own network and waits for the other one; Join looks
  * for a host and lists what it finds. Linked, the page closes and the game
@@ -62,7 +60,7 @@ const char *g_shot_link_peer;
 static const char *const SHOT_NAMES[LINK_SHOT_KINDS] = {
 	"tiles", "no-adapter", "starting", "waiting", "looking", "found", "joining",
 	"linked", "lost", "failed", "stopping",
-	"failed-network", "failed-join", "failed-busy", "failed-game", "failed-code",
+	"failed-network", "failed-join", "failed-version", "failed-game", "failed-code",
 	"cable-tiles", "cable-waiting", "cable-joining", "failed-cable",
 	"cable-tiles-host", "failed-cable-join", "held", "lost-ask",
 };
@@ -80,7 +78,7 @@ bool link_shot_parse(const char *kind)
 	return false;
 }
 
-/* What the page shows, gathered from src/link.c or made up by a shot */
+/* What the page shows, gathered from the link or made up by a shot */
 typedef struct {
 	link_state   st;
 	link_failure why;
@@ -101,14 +99,19 @@ typedef struct {
  * (USB File Transfer's, this end the lease beside the Pixel 2's address),
  * is the other end of the cable. Its port is no USB host and has no
  * usbrole: the join takes this computer's address on that network and the
- * Pixel 2's as the other end of it, and the rest is src/link.c's own, the
- * hello, the beat, the options to Diatom. It cannot host (it has no
- * gadget). */
+ * Pixel 2's as the other end of it, and the rest is as on a handheld. With
+ * =host it is the end that hosts, at ZYPEROS_DESK_LINK_HOST, for two of desk
+ * mode's launchers linked on one computer (tools/zypernet/link-desk.py). */
 static bool desk_cable(void)
 {
 	const char *e = getenv("ZYPEROS_DESK_LINK_CABLE");
 
-	return e && *e == '1';
+	return e && *e;
+}
+
+static bool desk_hosts(void)
+{
+	return desk_cable() && !strcmp(getenv("ZYPEROS_DESK_LINK_CABLE"), "host");
 }
 
 /* Desk mode as the Wi-Fi's joiner, for a check of the Join page and the
@@ -133,52 +136,14 @@ static const char *desk_cable_host(void)
 	return e && *e ? e : NULL;
 }
 
-/* The joiner's beat socket, on ZYPEROS_DESK_LINK_PORT instead of 56399 for
- * a stand-in host on this same computer (two sockets cannot both have one
- * address's 56399); the stand-in answers there. Never on a handheld. */
-static int lop_udp_open(const char *addr, int port)
+/* A port in place of ZyperNet's own, for two launchers on one computer. A
+ * check picks a free one for each run, so two runs at once (two worktrees'
+ * gates) never meet each other's host. Never on a handheld. */
+static const char *desk_port(void)
 {
 	const char *e = getenv("ZYPEROS_DESK_LINK_PORT");
 
-	/* Desk mode never hosts (lop_cable_host_up): a 56399 here is the joiner's */
-	if (desk_cable() && e && *e && port == LINK_BEAT_PORT)
-		port = atoi(e);
-	return linknet_open(addr, port);
-}
-
-/* A stand-in host's own ports, on this same computer: its beat socket
- * (ZYPEROS_DESK_LINK_HOST_PORT, where the hello goes in place of 56399) and
- * its core's (ZYPEROS_DESK_LINK_GAME_PORT in place of 56400). A check picks
- * free ones for each run, so two runs at once (two worktrees' gates) never
- * meet each other's host: with the handheld's own numbers one run's joiner
- * linked with the other run's host, and its own host could not bind.
- * Never on a handheld, where each end has its own address. */
-static int desk_port(const char *name, int port)
-{
-	const char *e = getenv(name);
-
-	return desk_cable() && e && *e ? atoi(e) : port;
-}
-
-static bool lop_udp_send(int s, const char *addr, int port, const char *buf, unsigned len)
-{
-	/* Desk mode only joins: every datagram to 56399 is to its host */
-	if (port == LINK_BEAT_PORT) port = desk_port("ZYPEROS_DESK_LINK_HOST_PORT", port);
-	return linknet_send(s, addr, port, buf, len);
-}
-
-static bool lop_resident(const char *line)
-{
-	static const char PORT_KEY[] = "SETOPT\tkey=gambatte_gb_link_network_port\tvalue=";
-	char moved[96];
-
-	if (!strncmp(line, PORT_KEY, sizeof PORT_KEY - 1)) {
-		int port = desk_port("ZYPEROS_DESK_LINK_GAME_PORT", atoi(line + sizeof PORT_KEY - 1));
-
-		snprintf(moved, sizeof moved, "%s%d", PORT_KEY, port);
-		line = moved;
-	}
-	return plat_resident_line("%s", line);
+	return desk_cable() && e && *e ? e : NULL;
 }
 
 static int desk_cable_addr(char *addr, unsigned n, char *host, unsigned hn)
@@ -193,7 +158,7 @@ static int desk_cable_addr(char *addr, unsigned n, char *host, unsigned hn)
 	if ((s = socket(AF_INET, SOCK_DGRAM, 0)) < 0) return -1;
 	memset(&a, 0, sizeof a);
 	a.sin_family = AF_INET;
-	a.sin_port = htons(LINK_BEAT_PORT);
+	a.sin_port = htons(9);
 	inet_pton(AF_INET, desk_cable_host(), &a.sin_addr);
 	/* No datagram goes: a connect only picks the route and its address */
 	ok = connect(s, (struct sockaddr *)&a, sizeof a) == 0 &&
@@ -203,10 +168,9 @@ static int desk_cable_addr(char *addr, unsigned n, char *host, unsigned hn)
 	return ok ? 1 : 0;
 }
 #else
-#define lop_udp_open linknet_open
-#define lop_udp_send linknet_send
-static bool lop_resident(const char *line) { return plat_resident_line("%s", line); }
+static const char *desk_port(void) { return NULL; }
 static bool desk_cable(void) { return false; }
+static bool desk_hosts(void) { return false; }
 static const char *desk_wifi(void) { return NULL; }
 static int desk_cable_addr(char *addr, unsigned n, char *host, unsigned hn)
 {
@@ -223,7 +187,7 @@ bool link_desk_holds_idle(void) { return desk_cable(); }
  * data takes it, and hosts; a Pixel 2 waiting to be fed sees nothing.
  * Looked at five times a second at most: two small files. Each change is
  * said in the log with usbrole's state, for a test on two Pixel 2s. Desk
- * mode is the cable's joiner, so it gives. */
+ * mode's joiner gives, and its host takes. */
 static link_side cable_side(void)
 {
 	static unsigned at;
@@ -236,7 +200,7 @@ static link_side cable_side(void)
 	bool known;
 	char line[96];
 
-	if (desk_cable()) return LINK_SIDE_GIVES;
+	if (desk_cable()) return desk_hosts() ? LINK_SIDE_TAKES : LINK_SIDE_GIVES;
 	if (at && now - at < 200u) return was;
 	at = now ? now : 1;
 	cablelink_look(&look);
@@ -329,7 +293,7 @@ static void view_shot(link_view *v)
 	case LINK_SHOT_FAILED_NETWORK: v->st = LINK_FAILED; v->why = LINK_FAIL_NETWORK; break;
 	case LINK_SHOT_FAILED_JOIN:    v->st = LINK_FAILED; v->why = LINK_FAIL_JOIN; break;
 	case LINK_SHOT_FAILED_CODE:    v->st = LINK_FAILED; v->why = LINK_FAIL_CODE; break;
-	case LINK_SHOT_FAILED_BUSY:    v->st = LINK_FAILED; v->why = LINK_FAIL_BUSY; break;
+	case LINK_SHOT_FAILED_VERSION:    v->st = LINK_FAILED; v->why = LINK_FAIL_VERSION; break;
 	case LINK_SHOT_FAILED_GAME:    v->st = LINK_FAILED; v->why = LINK_FAIL_GAME; break;
 	case LINK_SHOT_CABLE_TILES:    v->medium = LINK_CABLE; v->side = LINK_SIDE_GIVES; v->st = LINK_OFF; break;
 	case LINK_SHOT_CABLE_WAITING:  v->medium = LINK_CABLE; v->st = LINK_HOST_WAITING; v->code = ""; break;
@@ -381,7 +345,7 @@ static const char *tiles_line(const link_view *v)
 		case LINK_FAIL_JOIN:   return T(S_LINK_FAIL_JOIN);
 		case LINK_FAIL_CODE:   return T(S_LINK_FAIL_CODE);
 		case LINK_FAIL_ANSWER: return T(S_LINK_FAIL_ANSWER);
-		case LINK_FAIL_BUSY:   return T(S_LINK_FAIL_BUSY);
+		case LINK_FAIL_VERSION: return T(S_LINK_FAIL_VERSION);
 		case LINK_FAIL_GAME:   return T(S_LINK_FAIL_GAME);
 		/* The order again, as this end of the cable needs it */
 		case LINK_FAIL_CABLE:  return T(v->side == LINK_SIDE_GIVES ? S_LINK_FAIL_CABLE_JOIN : S_LINK_FAIL_CABLE);
@@ -409,6 +373,33 @@ static int tiles_rows(const link_view *v, menu_row *rows, link_bufs *b)
 	rows[3] = MENU_NOTE(tiles_line(v));
 	rows[4] = MENU_NOTE(b->legend);
 	return 5;
+}
+
+/* The other one's menu is open: this game is held until that one goes on
+ * (link_held); X quits it meanwhile */
+static int held_rows(menu_row *rows, link_bufs *b)
+{
+	key_hint hh[1] = { { "X", T(S_GAMEMENU_QUIT) } };
+	int n = 0;
+
+	keyhints_pack(hh, 1, b->legend, sizeof b->legend);
+	rows[n++] = (menu_row){ b->big, NULL, false };
+	rows[n++] = (menu_row){ T(S_LINK_HELD_LINE), NULL, false };
+	while (n <= LINKPANEL_LINES) rows[n++] = (menu_row){ 0 };
+	rows[n++] = (menu_row){ "...", NULL, false };
+	rows[n++] = (menu_row){ 0 };
+	rows[n++] = MENU_NOTE(b->legend);
+	return n;
+}
+
+void link_held_match(app *a)
+{
+	menu_row rows[LINKPANEL_ROWS];
+	link_bufs b;
+
+	/* A match says no name of the other handheld's */
+	snprintf(b.big, sizeof b.big, "%s", T(S_MULTIPLAYER_HELD));
+	panel_show(a, PANEL_LINK, T(S_MULTIPLAYER_ROW), rows, held_rows(rows, &b), 0, 0, a->tint, NULL, false, 0, NULL);
 }
 
 /* The panel's rows (PANEL_LINK, link_panel reads them back): the large
@@ -458,14 +449,8 @@ static int panel_rows(const link_view *v, menu_row *rows, link_bufs *b)
 		dots = true;
 		snprintf(b->legend, sizeof b->legend, "%s", b_legend(S_KEYHINT_STOP));
 	} else if (v->held) {
-		/* The other one's menu is open: this game is held until that one
-		 * goes on (link_held); X quits it meanwhile */
-		key_hint hh[1] = { { "X", T(S_GAMEMENU_QUIT) } };
-
 		snprintf(b->big, sizeof b->big, T(S_LINK_HELD), v->peer);
-		lines[0] = T(S_LINK_HELD_LINE);
-		dots = true;
-		keyhints_pack(hh, 1, b->legend, sizeof b->legend);
+		return held_rows(rows, b);
 	} else if (v->st == LINK_LINKED) {
 		key_hint hh[2] = { { "A", T(S_KEYHINT_STOP) }, { "B", T(S_KEYHINT_CLOSE) } };
 
@@ -552,6 +537,7 @@ static void page_frame(app *a, SDL_Texture *bg, const link_view *v, int sel)
 {
 	paused_backdrop(a, bg, 1.0f);
 	show(a, v, sel);
+	plat_draw_osd(a->r);
 	plat_present();
 }
 
@@ -616,6 +602,7 @@ link_page_end link_page(app *a, SDL_Texture *bg)
 	int lv, sel = 0, host_sel = 0;
 	bool done = false, linked = false, quit = false;
 	link_state was = link_state_now();
+	link_side end = LINK_SIDE_NONE;
 	float k;
 
 	name_from_adapter();
@@ -625,6 +612,7 @@ link_page_end link_page(app *a, SDL_Texture *bg)
 		link_side side = m == LINK_CABLE ? cable_side() : LINK_SIDE_NONE;
 
 		if (side == LINK_SIDE_GIVES) sel = 1;
+		end = side;
 		/* Which tile the page opens on, and why: the log a test reads
 		 * (tools/gblink-desk.py) and a report from two Pixel 2s says */
 		fprintf(stderr, "link: the page opens on %s (%s)\n", sel ? "Join" : "Host",
@@ -672,6 +660,13 @@ link_page_end link_page(app *a, SDL_Texture *bg)
 			uisound_play(DS_SOUND_ACCEPT);
 			quit = done = true;
 			break;
+		}
+		/* The cable's end read with the tiles up (the port a host again
+		 * once SSH over USB gave it back, a cable plugged in): the cursor
+		 * on the one choice this end has, as the page opens on it */
+		if (v.side != end) {
+			end = v.side;
+			if (view_tiles(&v) && end != LINK_SIDE_NONE) sel = end == LINK_SIDE_GIVES;
 		}
 		if (!done && view_tiles(&v)) {
 			bool left = in_repeat(&a->in, IN_LEFT), right = in_repeat(&a->in, IN_RIGHT);
@@ -773,8 +768,10 @@ link_page_end link_page(app *a, SDL_Texture *bg)
 		show(a, &v, view_tiles(&v) ? sel : host_sel);
 #ifdef ZYPEROS_DESK
 		/* tools/desk's `state`: the page's heading, as a menu says its own */
-		desk_note_focus(T(S_LINK_ROW), view_tiles(&v) ? sel : host_sel, "");
+		desk_note_focus(T(S_LINK_ROW), view_tiles(&v) ? sel : host_sel,
+		                !view_tiles(&v) ? "" : T(sel == 0 ? S_LINK_HOST : S_LINK_JOIN));
 #endif
+		plat_draw_osd(a->r);
 		plat_present();
 		ui_frame_rest(8);
 	}
@@ -808,9 +805,8 @@ link_held_end link_held(app *a, SDL_Texture *bg)
 		plat_input_poll(&a->in);
 		ui_sounds_follow();
 		levels_keys(&a->in, BOOST_HIDE);
-		/* The other one's game goes on, or the link ended (its socket
-		 * cut, src/link.c's lost()): Diatom says so, and the game here
-		 * goes on with it */
+		/* The other one's game goes on, or the link ended: Diatom says
+		 * so, and the game here goes on with it */
 		if (plat_resident_sync_line("LINKBACK", said, sizeof said, 0)) {
 			fprintf(stderr, "link: held %u ms, and the game goes on\n", plat_now_ms() - t0);
 			done = true;
@@ -832,15 +828,16 @@ link_held_end link_held(app *a, SDL_Texture *bg)
 			break;
 		}
 		if (!panel_frame(a, lv, &k)) continue;
-		/* The link's tick (link_tick) is in it: the beats go on */
+		/* The link's tick (link_tick) is in it: a lost link */
 		tick_theme(a);
 		paused_backdrop(a, bg, k);
 		view_now(&v, false);
 		v.held = true;
 		show(a, &v, 0);
 #ifdef ZYPEROS_DESK
-		desk_note_focus(T(S_LINK_ROW), 0, "");
+		desk_note_focus(T(S_LINK_ROW), 0, T(S_LINK_HELD_LINE));
 #endif
+		plat_draw_osd(a->r);
 		plat_present();
 		ui_frame_rest(8);
 	}
@@ -878,8 +875,8 @@ link_lost_end link_lost_ask(app *a, SDL_Texture *bg)
 	unsigned t0 = plat_now_ms();
 	int sel = LOST_AGAIN;
 
-	fprintf(stderr, "link: %s's game went (the link %s): this one is held, asking what next\n",
-	        link_peer_name(), link_state_now() == LINK_LOST ? "lost" : "still up here");
+	link_ended();
+	fprintf(stderr, "link: %s's game went: this one is held, asking what next\n", link_peer_name());
 	for (;;) {
 		usbpower_guard guard;
 		int choice = -1, lv;
@@ -928,13 +925,15 @@ link_lost_end link_lost_ask(app *a, SDL_Texture *bg)
 				choice = LOST_QUIT;
 			}
 			if (choice >= 0 || !panel_frame(a, lv, &k)) continue;
-			/* The link's tick (link_tick) is in it: the beats, a bye */
+			/* The link's tick (link_tick) is in it */
 			tick_theme(a);
 			paused_backdrop(a, bg, k);
 			lost_show(a, sel);
 #ifdef ZYPEROS_DESK
-			desk_note_focus(T(S_LINK_LOST_HEADING), sel, "");
+			desk_note_focus(T(S_LINK_LOST_HEADING), sel, T(sel == LOST_AGAIN ? S_LINK_AGAIN :
+			                                               sel == LOST_ALONE ? S_LINK_ALONE : S_GAMEMENU_QUIT));
 #endif
+			plat_draw_osd(a->r);
 			plat_present();
 			ui_frame_rest(8);
 		}
@@ -955,12 +954,6 @@ link_lost_end link_lost_ask(app *a, SDL_Texture *bg)
 			fprintf(stderr, "link: Keep Playing: the link off, the game goes on alone\n");
 			stop_shown(a, bg);
 			return LINK_LOST_ALONE;
-		}
-		/* Link Again: at once while the link is still up here (the other
-		 * one's game went, its launcher did not), else the page */
-		if (link_state_now() == LINK_LINKED) {
-			fprintf(stderr, "link: Link Again with the link up: the game goes on\n");
-			return LINK_LOST_LINKED;
 		}
 		fprintf(stderr, "link: Link Again: the page\n");
 		switch (link_page(a, bg)) {
@@ -1104,20 +1097,23 @@ static unsigned lop_now(void) { return plat_now_ms(); }
 
 /* The cable's two ends on the port are src/cablelink.h's, Share Games'
  * too: the host's network gadget bound and let go, the joiner's port the
- * host, its lease and its end, and the cable out. Desk mode is the cable's
- * joiner on a computer's network: it never hosts, its port is asked
- * nothing, and its cable is never pulled. */
+ * host, its lease and its end, and the cable out. Desk mode is on a
+ * computer's network: its port is asked nothing, and its cable is never
+ * pulled. */
 static bool lop_cable_host_up(void)
 {
-	if (desk_cable()) return false;
+	if (desk_cable()) return desk_hosts();
 	return cablelink_host_up();
 }
 
-static void lop_cable_host_down(void) { cablelink_host_down(); }
+static void lop_cable_host_down(void)
+{
+	if (!desk_cable()) cablelink_host_down();
+}
 
 static bool lop_cable_join_start(void)
 {
-	if (desk_cable()) return true;
+	if (desk_cable()) return !desk_hosts();
 	return cablelink_join_start("link");
 }
 
@@ -1138,21 +1134,14 @@ static bool lop_cable_out(bool host)
 	return cablelink_out("link", host);
 }
 
-/* The game's own link socket cut (link_ops's cut): on Gambatte's port, or
- * desk mode's stand-in's, with the other handheld */
-static int lop_cut(bool server, const char *peer)
-{
-#ifdef ZYPEROS_DESK
-	int port = desk_port("ZYPEROS_DESK_LINK_GAME_PORT", atoi(LINK_GAME_PORT));
-#else
-	int port = atoi(LINK_GAME_PORT);
-#endif
-	int n = linknet_cut(port, server, peer);
+/* Diatom gets a copy of the connection, and keeps none once there is none */
+static bool lop_core(bool on) { return plat_resident_link(on ? linkway_fd() : -1); }
 
-	if (n < 0)
-		fprintf(stderr, "link: the game's link on port %d with %s could not be cut: %s\n", port,
-		        peer ? peer : "?", strerror(errno));
-	return n;
+static bool lop_here(const char *addr)
+{
+	struct in_addr a;
+
+	return inet_pton(AF_INET, addr, &a) == 1 && cableid_near(a.s_addr, a.s_addr);
 }
 
 /* "Linked with Pixel 2 0C11" over the game, in the queue with the other
@@ -1173,25 +1162,29 @@ static void lop_notice(link_news what, const char *peer)
 }
 
 static const link_ops g_link_ops = {
-	lop_resident, linknet_code, lop_hs_start, lop_hs_poll, lop_hs_stop,
+	ownnet_code, lop_hs_start, lop_hs_poll, lop_hs_stop,
 	lop_scan_start, lop_scan_poll, lop_scan_take,
 	lop_join_start, lop_join_poll, lop_join_end,
-	lop_udp_open, lop_udp_send, linknet_recv, linknet_close,
+	linkway_meet, linkway_poll, lop_core, linkway_heard, linkway_cut,
 	lop_cable_host_up, lop_cable_host_down, lop_cable_join_start, lop_cable_join_poll, lop_cable_join_end,
-	lop_now, lop_notice, lop_cable_out, lop_cut,
+	lop_now, lop_notice, lop_cable_out, lop_here,
 };
 
 void link_setup(void)
 {
+	static char program[1024];
 	char mac[32] = "";
 
 	self_address(mac, sizeof mac);
 	/* "Pixel 2 7F2A", "Brick 0C11": the model the other one lists */
 	link_use_model(plat_profile()->short_name);
 	link_use(&g_link_ops, mac);
+	snprintf(program, sizeof program, "%s/zypernet", P_ROOT);
+	linkway_use(program, desk_port());
 	/* Its own address on the cable, where it hosts (plat_cable_id) */
 	link_use_cable_self(plat_cable_addr());
 #ifdef ZYPEROS_DESK
-	if (desk_cable()) link_use_cable_host(desk_cable_host());
+	if (desk_hosts()) link_use_cable_self(desk_cable_host());
+	else if (desk_cable()) link_use_cable_host(desk_cable_host());
 #endif
 }

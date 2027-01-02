@@ -49,9 +49,12 @@ void desk_present(SDL_Renderer *ren);
 bool desk_event(const SDL_Event *e, in_state *st);
 
 /* What `quick`, `lock` and `pin` of the control socket call (quick_ask,
- * mk_lock_now, hare_pin): said by main.c, so this file links without the
- * launcher's screens, as the checks link it (mk/native.mk, CHECK_OBJS) */
-void desk_asks(void (*quick)(void), bool (*lock)(void), const char *(*pin)(void));
+ * mk_lock_now, hare_pin), and what `state` asks of the panel: whether it takes
+ * an A, with its first row in `front` (desk_panel). Said by main.c, so this
+ * file links without the launcher's screens, as the checks link it
+ * (mk/native.mk, CHECK_OBJS) */
+void desk_asks(void (*quick)(void), bool (*lock)(void), const char *(*pin)(void),
+               bool (*panel)(char *front, size_t n));
 
 /* Once a poll, before the events: the wheel's taps let go */
 void desk_poll_begin(in_state *st);
@@ -97,10 +100,10 @@ void desk_note_cover_looks(unsigned n);
  * waits for it to go (tools/lockground-check.py) */
 void desk_note_songpop(bool up);
 /* A message that goes by itself is up, or has gone (src/menu_runner.c,
- * timed_message): `state`'s "message", and "messages", how many came since
- * the start. A walk waits for one to come and go by these: a press closes
+ * timed_message; its text's first line, NULL for gone): `state`'s "message",
+ * and "messages", how many came since the start. A walk waits for one to come and go by these: a press closes
  * a message, and the same press after it has gone is the screen's under it */
-void desk_note_message(bool up);
+void desk_note_message(const char *text);
 /* The emulator accepted the suggestion overlay for this launch. */
 void desk_note_multiplayer_hint(void);
 

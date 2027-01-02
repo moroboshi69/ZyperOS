@@ -13,7 +13,7 @@ In a build with **Multiplayer**, select a game and press **X** for **Details**. 
 | GB · GBC · GBA | Each handheld runs two linked consoles and shows its player's screen. | The handheld runs both consoles. The browser receives the second picture and sound. | The handheld shows both screens. The controller operates P2. | Unavailable |
 | Nintendo DS | Each handheld runs one DS. The two exchange local wireless packets. | The browser runs a second DS in WebAssembly after the host approves a game copy. | Unavailable | Unavailable |
 
-For a compatible GB or GBC game with existing saves, use **Link Cable**. This separate mode uses Gambatte. Save in the game before you change cores.
+For a compatible GB or GBC game with existing saves, use **Link Cable**. This separate mode uses Gambatte, and both handhelds need the same ZyperOS version. Save in the game before you change cores.
 
 ## Connect two handhelds
 
@@ -29,12 +29,16 @@ For a wired match, select **USB Cable** on both handhelds. Use a data cable. The
 
 ## Join from a browser
 
-Choose **Phone or Computer**. Follow the connection steps on the host screen. On DS, scan the game QR code or enter the address and Game PIN. If the DS host shows a name, press **Y** for the IP address.
+Choose **Phone or Computer**. Follow the connection steps on the host screen. Scan the QR code, or enter the address that the screen shows. On Wi-Fi the address also asks for the **Game PIN**, which has four digits. The handheld's hotspot and the USB cable ask for no PIN. If the screen shows a name, press **Y** for the IP address.
+
+On Wi-Fi, the DS code opens `zyperos.com/play`. The handheld first asks for that page once, as it does for a download, and sends nothing about you, the game or the match. If the network has no internet, the code opens the handheld's own page. The address and the Game PIN under the code need no internet. Most phones go straight on to the handheld's page. An iPhone with iOS 27 stays there, because Safari runs a page from a plain HTTP address without its compiler. The page connects directly to the handheld with an encrypted WebRTC channel. The website receives neither the game nor the code. After the first visit, the page also opens without internet.
+
+On the handheld's hotspot, this iPhone scans three codes: the network, the handheld's page and then the code for the other page. The phone must have mobile data for its first visit. After the last scan, the iPhone leaves the hotspot for a moment and joins it again. Until the match ends, the other apps on that iPhone have no internet. If the page cannot reach the handheld, turn off mobile data.
 
 On the six streaming systems, the phone needs no game file. When available, the guest can switch **Picture** and **Sound** independently. **Share Screen** lets a spectator watch without controlling the game. On NES, SNES, N64, GB, GBC and GBA, a match between two handhelds stops any active screen share.
 
 > [!WARNING]
-> Use the DS browser guest only on a trusted network. This connection uses unencrypted HTTP and WebSocket. A guest can keep a copy of the game.
+> Use the DS browser guest only on a trusted network. The handheld's own page uses unencrypted HTTP and WebSocket. A guest can keep a copy of the game.
 
 For DS, **Devices Connected** means the link is ready. After verification, the game starts in two seconds. **A** starts it immediately. **B** cancels. Open local wireless inside the game on both devices. Use a two-cartridge mode. Download Play and Nintendo online services are unavailable.
 
@@ -42,10 +46,11 @@ For DS, **Devices Connected** means the link is ready. After verification, the g
 
 A new ZyperNet match uses temporary saves. The launcher keeps a running solo game paused during setup. Cancel to return to the game menu. On NES, SNES and N64, a phone or controller can also join a running game.
 
-To leave a two-handheld match, hold **MENU** and **START** for one second. On DS, press **MENU** and select **Quit**. The broker removes temporary files when the session ends.
+In a two-handheld match, press **MENU** for **Continue** and **Quit**. On NES, SNES, N64, GB, GBC and GBA, a pause stops both games, because each one needs the buttons of both players. The other handheld shows **The other player paused** until you continue. Hold **MENU** and **START** for one second to leave at once. The broker removes temporary files when the session ends.
 
 ## Trace a session
 
+- [ZyperNet](../../src/zypernet) owns every multiplayer connection: the rooms, the ways, the browser server, the PIN and the Link Cable's line. `make check-zypernet` fails when another file opens one.
 - [System profiles](../../src/zypernet/profiles.h) map system tags to cores and transports. The [launcher](../../src/multiplayer_screen.c) selects a route and checks its requirements.
 - The [broker](../../src/zypernet/broker.c) handles pairing, game checks and transfers. [Diatom](../../diatom/src/netplay.c) runs the game. The [standalone lab](../../tools/zypernet/README.md) runs separately.
 - See the [mode map](../../tools/zypernet/MULTIPLAYER.md), [room lifecycle](../../tools/zypernet/ROOMS.md), [streaming protocol](../../tools/zypernet/STREAMING.md) and [DS browser adapter](../../tools/zypernet/ds/web/README.md).

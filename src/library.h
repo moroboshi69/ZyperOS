@@ -280,7 +280,6 @@ const char *lib_folder_home(const char *folder, char *out, size_t n);
  * (MENU > Downloads, a game's Cover and Video page). `home` NULL forgets
  * every one: the library's second card listing changed. */
 void lib_folder_also(const char *home, const char *folder);
-void lib_folder_reset(void);
 /* THE FOLDERS OF ONE SHELF. A card another system filled can keep one
  * system's games in several folders (Knulli's cps1, cps2 and cps3 are all
  * Arcade's), and one shelf shows them all: the folder it reads as its own

@@ -105,6 +105,7 @@
 #include "ui.h"
 #include "uisound.h"
 #include "update_screen.h"
+#include "zypernet/launcher/browser.h"
 #include "zyperdraw.h"
 #include "levels.h"
 #include "lidrun.h"
@@ -1792,9 +1793,9 @@ static void game_hand_over(app *a, int o, const system_cfg *s, const char *romfi
 		snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%sframerate=30",
 		         keys[0] ? "\t" : "");
 	/* Who a pad on the USB port plays as from the start (src/outpad.h's
-	 * OUTPAD_PLAYER, src/p2.h's p2_usb_run_key) */
+	 * OUTPAD_PLAYER, src/zypernet/launcher/seats.h's zn_usb_run_key) */
 	{
-		const char *up = p2_usb_run_key(s->tag);
+		const char *up = zn_usb_run_key(s->tag);
 
 		if (up[0] && strlen(keys) + strlen(up) + 2 <= sizeof keys)
 			snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%s%s",
@@ -2671,12 +2672,12 @@ static void launch_on_run(app *a, bool *clean_stop)
 			cheats_game_end(died);
 			/* The game is over, and however it ended it ended here: Quit,
 			 * a crash (EXIT reason=crash) or Diatom gone (RES_DEAD), POWER,
-			 * the battery, Auto Off, px2-open's next game, a TERM. NES
-			 * Player 2 goes with it: p2d, Diatom's share, and the hotspot,
+			 * the battery, Auto Off, px2-open's next game, a TERM. A
+			 * browser guest goes with it: ZyperNet, Diatom's share, and the hotspot,
 			 * with the Wi-Fi the player had on its way back (hotend.h), or
 			 * the cable's link as it was. */
-			p2_game_over();          /* before the panel's tick: nothing more is said */
-			p2_stop();
+			zn_game_over();          /* before the panel's tick: nothing more is said */
+			zn_browser_stop();
 			/* And the Link Cable: bye to the other handheld, and this
 			 * one's Wi-Fi back as it was */
 			link_game_end(a);
@@ -2827,7 +2828,9 @@ static void launch_on_run(app *a, bool *clean_stop)
 	}
 
 	t_back0 = plat_now_ms();
-	present_ground(a);
+	/* The way to a match is no way back to the shelf: the page that said
+	 * Starting stays, over this game's end, until the match's first frame */
+	if (!multiplayer_next() || !resident || died) present_ground(a);
 	/* The language its auto state was just written in, if it was: before
 	 * Sync goes on, so the file is the game's whole as Syncthing sees it */
 	ds_resume_record(st, ds_lang, &ds_before, ds_had);
@@ -2957,7 +2960,7 @@ static void launch_on_run(app *a, bool *clean_stop)
 	g_ctl_shelf_pass = true;
 	tick_theme(a);
 	g_ctl_shelf_pass = false;
-	render(a);
+	if (!*clean_stop || !multiplayer_next()) render(a);
 	fprintf(stderr, "exit: back in %u ms\n", plat_now_ms() - t_back0);
 }
 
@@ -3064,8 +3067,8 @@ static clip_end launch_clip_run(app *a, int own, const game_entry *g, const char
 		}
 		dlq_game(false);
 		screen_shader_apply();
-		p2_game_over();
-		p2_stop();
+		zn_game_over();
+		zn_browser_stop();
 	}
 	died = sent && (plat_resident_crashed() || !plat_resident_ready());
 	if (died && !plat_run_power_pressed() && !plat_terminating()) {

@@ -16,7 +16,7 @@
  *
  *     src/quick_tiles.c    the song, the levels, Game Volume, Night Mode, Rumble, LED
  *                          Lights, Record Screen, Lock Screen, Power Off,
- *                          Appearance, Auto Off, Player 2
+ *                          Appearance, Auto Off, Multiplayer
  *     src/quick_radio.c    Wi-Fi, Bluetooth, USB Cable, File Transfer,
  *                          Private Network, Share Games, Share Screen, SSH
  *
@@ -47,7 +47,7 @@
 int quick_word_w(const char *s);
 
 /* Where the sheet is open: what stands under it decides which tiles show
- * (Player 2 over a game alone) and what some do (the Private Network rests
+ * (Multiplayer over a game alone) and what some do (the Private Network rests
  * in a game) */
 typedef enum {
 	QUICK_AT_HOME,      /* the home, a shelf, a page of MENU, an app */
@@ -145,8 +145,8 @@ typedef struct quick_tile {
 	/* ...and where they are made and not strings (Auto Off's times): the
 	 * longest of them in units, measured with quick_word_w. NULL none. */
 	int (*says_w)(app *a);
-	/* A line of its state that says two things at once ("Phone ·
-	 * Connected"), at its longest, in units. Its tile has a wide place for
+	/* A line of its state that may be longer than a word of a tile (a
+	 * network's name, "Abwechselnd spielen"), at its longest, in units. Its tile has a wide place for
 	 * it, and where that is still too narrow the line slides while the
 	 * cursor is on the tile, as a name does. NULL none. */
 	int (*slides_w)(app *a);
@@ -196,7 +196,7 @@ extern const quick_tile *const quick_tiles[QUICK_TILES];
 /* src/quick_tiles.c */
 extern const quick_tile quick_tile_song, quick_tile_brightness, quick_tile_volume, quick_tile_night,
        quick_tile_rumble, quick_tile_lights, quick_tile_lock, quick_tile_power, quick_tile_appearance,
-       quick_tile_auto_off, quick_tile_record, quick_tile_player2, quick_tile_gamevol;
+       quick_tile_auto_off, quick_tile_record, quick_tile_multiplayer, quick_tile_gamevol;
 /* src/quick_radio.c */
 extern const quick_tile quick_tile_wifi, quick_tile_bluetooth, quick_tile_transfer, quick_tile_ssh, quick_tile_cable,
        quick_tile_network, quick_tile_share_games, quick_tile_share_screen;

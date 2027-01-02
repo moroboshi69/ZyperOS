@@ -30,7 +30,7 @@
 # (wpa_supplicant_deinit, os_daemonize_terminate): the first one's. stop
 # finds the supplicant by that file, so from then on nothing stopped it. My
 # Pixel 2's wifi.log (1.1.1-rc.10) has the two starts 89 ms apart, and then:
-# Player 2's hotspot started hostapd beside that supplicant, which joined the
+# A game's hotspot started hostapd beside that supplicant, which joined the
 # home network again a second later and so took the adapter back from the
 # access point, and no network showed; Wi-Fi On found it answering, skipped
 # this start and left wlan0 as hostapd left it, down and with no DHCP

@@ -63,8 +63,7 @@ Each of these runs only while its screen or its setting needs it.
 | Program | For | Where its code is |
 |---|---|---|
 | `mp4d` | MP4, the player of music and video: the half that plays. | `src/mp4d/` |
-| `zypernet` | Pairs two handhelds for a [ZyperNet](zypernet.md) match or serves the Nintendo DS guest page. | `src/zypernet/broker.c`, `src/zypernet/phone.c` |
-| `p2d` | Serves the Player 2 page and receives browser input for supported games. The handheld profile must enable `player2`. | `src/p2d/` |
+| `zypernet` | Every game with another player: it pairs two handhelds for a [ZyperNet](zypernet.md) match, makes the Link Cable's connection, and is the server of the page for a player in a browser. The handheld profile must enable `guests` for the page. | `src/zypernet/broker.c`, `src/zypernet/web.c` |
 | `zystream` | Share Screen, to a browser on the same network. It is not on every handheld. | `src/zystream/` |
 | `syncthing` | Sync, while the player has it on. The launcher stops it while a game runs, so that it takes no processor time, and lets it go on after. | `src/syncd.c` starts it |
 | `zyper-meshnet` | Private Network with Meshnet: it joins the handheld to the player's own Meshnet. The launcher talks to it on a Unix socket, and stops it while a game runs. | `meshnet/`, in Rust; `src/mesh_screen.c` is its screen |
@@ -72,8 +71,8 @@ Each of these runs only while its screen or its setting needs it.
 | `zyperos-update` | System Update: it checks, fetches and stages an update. | `update/` |
 | `dropbear` | SSH, when File Transfer or Developer Mode asks for it. A release has no SSH running otherwise. | The system image |
 
-For Nintendo DS, the resident Diatom process handles wireless play.
-For other matches between handhelds, `src/resident.c` stops the resident and starts Diatom with `--zypernet`.
+The resident Diatom process also runs a match between two handhelds, on every system that has one.
+For this it loads the core again before and after the match, and it uses a temporary folder for the saves.
 
 ## While a port runs
 

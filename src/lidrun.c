@@ -6,7 +6,7 @@
 #include "db.h"
 #include "device/profile.h"
 #include "lid.h"
-#include "link.h"
+#include "zypernet/launcher/link.h"
 #include "link_screen.h"
 #include "menukeys_screen.h"
 #include "mixbus.h"

@@ -29,11 +29,6 @@ static void key_all(hks_scope scope, const char *tag, const char *file, char *ou
 	key_named("hotkeys2", scope, tag, file, out, n);
 }
 
-void hks_game_key(const char *tag, const char *file, char *out, int n)
-{
-	key_of(HKS_GAME, tag, file, out, n > 0 ? (size_t)n : 0);
-}
-
 /* The whole table beside the scope's own, `kept`, where it was written with
  * it; else an older release has changed that one since */
 static bool whole(hks_scope scope, const char *tag, const char *file, const char *kept, hk_table *out)

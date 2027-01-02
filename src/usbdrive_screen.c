@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "putdown_home.h"
+#include "levels.h"
 #include "usbdrive_screen.h"
 #include "saver_screen.h"
 
@@ -785,6 +786,7 @@ void usb_power_ask(app *a, unsigned plug)
 		plat_input_poll(&a->in);
 		ask_settle(a, &guard);
 		ui_sounds_follow();
+		levels_keys(&a->in, BOOST_HIDE);
 		if (a->in.quit_requested) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { panel_close(a, lv, true); power_off(a); return; }
 		if (menu_leaving(a)) choice = UP_COMPUTER;

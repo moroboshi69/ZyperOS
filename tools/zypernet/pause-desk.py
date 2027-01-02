@@ -31,7 +31,7 @@ def test(tmp):
     rom.write_bytes(b'W')
     # Let resource checks succeed. Neither executable may actually start.
     marker = tmp / 'started'
-    for name in ('zypernet', 'p2d'):
+    for name in ('zypernet',):
         exe = card / 'ZyperOS' / name
         exe.write_text('#!/bin/sh\necho started >> "$ZN_TEST_STARTED"\nexit 1\n')
         exe.chmod(0o700)
@@ -106,6 +106,12 @@ def test(tmp):
             tap('menu', 'Multiplayer', 'Game')
             paused = frame()
             tap('a', 'Two Handhelds')
+            # The level keys are the paused game's on every page here. The
+            # host's volume is at its top, so VOL+ held opens the boost.
+            cmd('press volup')
+            wait(lambda: 'levels: the volume boost open' in (tmp / 'launch.log').read_text(errors='replace'))
+            cmd('release volup')
+            intact()
             tap('a', 'Host')
             tap('right', 'Join')
             tap('a', 'Nearby Games')
@@ -123,7 +129,8 @@ def test(tmp):
             tap('a', 'Two Handhelds')
             tap('down', 'Phone or Computer')
             tap('a', 'Wi-Fi')
-            denied()
+            denied('Wi-Fi', 'Multiplayer')
+            tap('b', 'Multiplayer', 'Game')
             tap('a', 'Two Handhelds')
             tap('down', 'Phone or Computer')
             tap('down', 'USB Controller')
@@ -153,4 +160,4 @@ def test(tmp):
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='zn-pause-') as scratch:
         test(Path(scratch))
-    print('Multiplayer desk: role, cancellation, unavailable Wi-Fi and USB, same game resumed')
+    print('Multiplayer desk: volume keys, role, cancellation, unavailable Wi-Fi and USB, same game resumed')

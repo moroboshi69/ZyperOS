@@ -578,7 +578,7 @@ each asks a caller for:
 | Addresses for the cable (udhcpd, port 67) | A computer on the cable in Developer Mode | Nothing. It hands the computer its address. |
 
 Nothing else of the system listens while an app runs. File Transfer and its
-PIN, Sync and its page, Player 2 and the launcher's own socket end with
+PIN, Sync and its page, ZyperNet and the launcher's own socket end with
 the launcher, before an app starts, and `run_app` ends a Sync that a
 launcher which crashed left behind, since Sync's page is on the handheld's
 own address with no login. No service of the system takes a caller for

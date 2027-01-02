@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* A panel's slab, rule and legend (src/ds/panel.h): what the menus, the
- * tiles, the list and Player 2's panel each drew with the same lines. */
+ * tiles, the list and Multiplayer's panel each drew with the same lines. */
 #include "ds/panel.h"
 
 #include "design.h"

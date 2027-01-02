@@ -66,6 +66,7 @@ check-building-doc	0.9
 check-buttonrule	86.4
 check-cable-menu	26.9
 check-cableid	6.3
+check-cablessh	120.0
 check-cableway	12.4
 check-canvasfit	2.0
 check-capjoin	4.9
@@ -296,6 +297,7 @@ check-latework	6.8
 check-launch-start	91.5
 check-layout-ratchet	13.7
 check-layout-shots	16.1
+check-levelkeys	15.0
 check-levels	2.0
 check-libco	0.9
 check-libpop	23.5
@@ -308,7 +310,6 @@ check-linebreak	2.6
 check-link	2.4
 check-link-code	245.2
 check-link-core	1.2
-check-link-cut	3.9
 check-linksteps	1.0
 check-linux-run	1.1
 check-listbox	4.7
@@ -395,15 +396,7 @@ check-outmode	2.5
 check-outpad	3.1
 check-ownfile	1.0
 check-ownkeys	6.0
-check-p2	2.1
-check-p2codec	2.1
-check-p2d	32.5
-check-p2pad	2.3
-check-p2page	1.7
-check-p2picture	3.0
-check-p2share	1.4
-check-p2sound	4.3
-check-p2ws	1.2
+check-zypernet-seats	2.1
 check-p8fx	16.4
 check-p8fx-gl	25.7
 check-pace	1.1
@@ -766,6 +759,14 @@ check-zyhome-grab	1.1
 check-zypack	3.0
 check-zyper	41.2
 check-zyperhead	15.1
+check-zypernet-codec	2.1
+check-zypernet-pad	2.3
+check-zypernet-picture	3.0
+check-zypernet-share	1.4
+check-zypernet-sound	4.3
+check-zypernet-stream	32.5
+check-zypernet-web	14.0
+check-zypernet-ws	1.2
 check-zyperrig	0.8
 check-zyrec	0.6
 check-zyrun	13.4

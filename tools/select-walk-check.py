@@ -16,8 +16,8 @@ page; on Downloads B on the sheet is too:
   - File Transfer over the cable (desk mode's stand-in gadget): it answers a
     browser while MP4 is up and while the handheld is locked over its page, and
     is not closed;
-  - Player 2 over a paused game, with a stand-in Diatom: the game is told
-    nothing;
+  - Multiplayer over a paused game, with a stand-in Diatom: its list is the one
+    the tile opens, the game is told nothing, and X on it is Quit;
   - the sheet alone over a paused game: X opens no page there, and a new Auto
     Off is told to the game;
   - Report a Bug's code, and its What It Sends, whose logs still go;
@@ -908,10 +908,10 @@ class Checks:
             check(w.step('select', dw.SHEET) and find(w, CABLE), 'SELECT: the sheet, the USB Cable tile in it')
             check(w.step('select', 'Storage') or w.step('b', 'Storage'), f'and back on the page ("{w.state().get("screen")}")')
 
-    def player2(self):
-        print('Player 2:')
+    def multiplayer(self):
+        print('Multiplayer:')
         g = module('ingame_colors', ROOT / 'tools/ingame-colors-check.py')
-        card = self.card('player2')
+        card = self.card('multiplayer')
         folder, tag = 'NES', 'NES'
         rom = sorted(p for p in (card / 'Roms' / folder).iterdir() if p.is_file())[0].name
         g.GAME_TAG, g.GAME_FOLDER, g.GAME = tag, folder, rom
@@ -920,20 +920,19 @@ class Checks:
         dsock.unlink(missing_ok=True)
         diatom = g.Diatom(dsock)
         try:
-            with Run(self, 'player2', {'ZYPEROS_DIATOM_SOCKET': dsock,
-                                       'ZYPEROS_DIATOM_PIDFILE': self.tmp / 'player2/diatom.pid'}, card) as r:
+            with Run(self, 'multiplayer', {'ZYPEROS_DIATOM_SOCKET': dsock,
+                                           'ZYPEROS_DIATOM_PIDFILE': self.tmp / 'multiplayer/diatom.pid'}, card) as r:
                 w = r.w
                 ok = w.up() and dw.until(lambda: 'PAUSE' in diatom.words() and w.state().get('focus'))
-                if not check(ok and w.to('down', 'Multiplayer') and w.step('a', 'Multiplayer', 'Two Handhelds') and
-                             w.to('down', 'Take Turns') and w.step('a', 'Player 2'),
-                             "the in-game menu's Multiplayer, and Take Turns: Player 2"):
+                if not check(ok and w.to('down', 'Multiplayer') and w.step('a', 'Multiplayer', 'Two Handhelds'),
+                             "the in-game menu's Multiplayer: its list"):
                     return
                 told = diatom.words()
-                r.there_and_back('Player 2')
-                check(diatom.words() == told and r.proc.poll() is None, 'the paused game is told nothing')
-                # The same page from Quick Settings' tile: X on it is Quit too
-                w.press('b')
-                if check(w.step('select', dw.SHEET) and find(w, 'Player 2') and w.step('a', 'Player 2'), 'its tile opens the same page'):
+                check(w.step('b', 'Game', 'Multiplayer') and diatom.words() == told and r.proc.poll() is None,
+                      'B: the menu again, and the paused game is told nothing')
+                # The same list from Quick Settings' tile: X on it is Quit too
+                if check(w.step('select', dw.SHEET) and find(w, 'Multiplayer') and w.step('a', 'Multiplayer', 'Two Handhelds'),
+                         'its tile opens the same list'):
                     w.press('x')
                     check(dw.until(lambda: 'STOP' in diatom.words()) and 'RESUME' not in diatom.words(),
                           'X there quits the game, which does not go on first')
@@ -980,8 +979,8 @@ class Checks:
                     w.press('a')
                     check(dw.until(lambda: diatom.words()[len(told):] == ['SETIDLE']), 'Auto Off changed: the game is told')
                 told = diatom.words()
-                if check(find(w, 'Player 2') and w.step('a', 'Player 2'), 'A on Player 2: its page, over the game'):
-                    check(w.step('b', dw.SHEET, 'Player 2') and diatom.words() == told, 'B: the sheet again, on its tile')
+                if check(find(w, 'Multiplayer') and w.step('a', 'Multiplayer', 'Two Handhelds'), 'A on Multiplayer: its list, over the game'):
+                    check(w.step('b', dw.SHEET, 'Multiplayer') and diatom.words() == told, 'B: the sheet again, on its tile')
                 check(w.step('b', menu) and 'RESUME' not in diatom.words(), "B: the game's menu, the game still paused")
                 if check(w.step('select', dw.SHEET) and find(w, 'Record Screen'), 'the cursor on Record Screen'):
                     told = diatom.words()
@@ -1066,7 +1065,7 @@ class Checks:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--binary', default=str(ROOT / 'build-native/zyperos'))
-    ap.add_argument('--only', help='one page: menuquick, downloads, inmp4, nomusic, nogames, scraper, media, favorite, transfer, addtransfer, tiletransfer, renamed, cable, player2, tiles, share, sharegames, sendover, overgame, report, mesh')
+    ap.add_argument('--only', help='one page: menuquick, downloads, inmp4, nomusic, nogames, scraper, media, favorite, transfer, addtransfer, tiletransfer, renamed, cable, multiplayer, tiles, share, sharegames, sendover, overgame, report, mesh')
     args = ap.parse_args()
     binary = Path(args.binary)
     if not binary.is_file():
@@ -1074,7 +1073,7 @@ def main():
         return 1
     tmp = Path(scratch.folder('zysw-'))
     c = Checks(binary, tmp)
-    for page in ('menuquick', 'downloads', 'inmp4', 'nomusic', 'nogames', 'scraper', 'media', 'favorite', 'transfer', 'addtransfer', 'tiletransfer', 'renamed', 'cable', 'player2', 'tiles', 'share', 'sharegames', 'sendover', 'overgame', 'report', 'mesh'):
+    for page in ('menuquick', 'downloads', 'inmp4', 'nomusic', 'nogames', 'scraper', 'media', 'favorite', 'transfer', 'addtransfer', 'tiletransfer', 'renamed', 'cable', 'multiplayer', 'tiles', 'share', 'sharegames', 'sendover', 'overgame', 'report', 'mesh'):
         if not args.only or args.only == page:
             getattr(c, page)()
     print('check-select-walk: ' + (f'{len(fails)} FAILED' if fails else 'ok'))

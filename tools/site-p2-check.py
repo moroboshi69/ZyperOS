@@ -121,8 +121,8 @@ class Before(Quiet):
         if self.path.split('?')[0] != '/play-demo/play.js':
             super().do_GET()
             return
-        body = (b'{ const P2PAD = self.P2PAD;\n' + (Path(self.directory) / 'play-demo/play.js').read_bytes()
-                + b'\n}\nself.P2PAD = { ...self.P2PAD, KEYS: undefined };\n')
+        body = (b'{ const PlayPad = self.PlayPad;\n' + (Path(self.directory) / 'play-demo/play.js').read_bytes()
+                + b'\n}\nself.PlayPad = { ...self.PlayPad, KEYS: undefined };\n')
         self.send_response(200)
         self.send_header('Content-Type', 'text/javascript')
         self.send_header('Content-Length', str(len(body)))
@@ -259,7 +259,7 @@ def to_section(tab):
     middle = f"{SECTION}.querySelector('.p2-phone').scrollIntoView({{ block: 'center', behavior: 'instant' }})"
     tab.js(middle)
     ok = tab.until(f"{SECTION}.dataset.p2Demo === 'ready' && window.p2fetch && {INSIDE}.P2DEMO.open"
-                   f" && {INSIDE}.p2.frame > 0", 30)
+                   f" && {INSIDE}.playStats.frame > 0", 30)
     top = None
     for _ in range(40):
         tab.js(middle)
@@ -464,7 +464,7 @@ def before(tab, base):
             now = tab.js(room)
             tab.shot(f'now-{width}', clip_of(tab, '.p2-stage', 8))
             tab.open(old + '/index.html')
-            check(to_section(tab) and tab.js(f"!{INSIDE}.P2PAD.KEYS"), f'{width} wide: the demo plays with the old files')
+            check(to_section(tab) and tab.js(f"!{INSIDE}.PlayPad.KEYS"), f'{width} wide: the demo plays with the old files')
             was = tab.js(room)
             tab.shot(f'before-{width}', clip_of(tab, '.p2-stage', 8))
             check(now['guide'] and not was['guide'], f'{width} wide: the guide with its keys, and none without')
@@ -536,7 +536,7 @@ def guide(tab, base):
     lamp = lambda: tab.js(f"{SECTION}.querySelector('[data-p2-lamp]').textContent")
     # Lit: the cap in the guide, its own middle in the accent, and the button on the phone's pad
     lit = lambda button: tab.js(f"""new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {{
-        const cap = {SECTION}.querySelector('[data-p2-cap="{button}"]'), at = {INSIDE}, bit = at.P2PAD.BIT[{json.dumps(button)}];
+        const cap = {SECTION}.querySelector('[data-p2-cap="{button}"]'), at = {INSIDE}, bit = at.PlayPad.BIT[{json.dumps(button)}];
         const p = cap.getContext('2d').getImageData(cap.width * .2, cap.height * .5, 1, 1).data;
         done([cap.dataset.held === 'yes' && p[0] === 190 && p[1] === 242, (at.P2DEMO.mask & bit) !== 0].join()); }})))""")
     # And the cap beside the button in the phone, drawn by the play page

@@ -4,7 +4,7 @@ CHECKS += check-hotfit
 #| keys, a whole number of units a module; the column beside it from the tile's top to its foot for Share
 #| Screen's page and File Transfer's three, and one tight group in its middle, no void between two of its
 #| parts, for both What You Need, both sign-ins, Report a Bug, Suggest an Idea, Test
-#| This Build and Pair From Away, and in Player 2's panel up to three friends, its longest address 255.255.255.255:83 whole, on one
+#| This Build, Pair From Away and Multiplayer with no PIN, the longest address whole, on one
 #| line or broken after the host, a sign-in's link broken after a slash or left out, no word cut and no two
 #| parts touching; the line under the title with its dots, with the widths of the fonts themselves; and
 #| nothing in the code that draws them that cuts or slides. And the line under the title of the list of

@@ -116,7 +116,7 @@ ROWS = {
     "pads": ("usb_has", ["USB pads and keyboards"], field("pads", "true")),
     "phonenet": ("usb_has", ["A phone's internet over USB"], field("pads", "true")),
     "network": ("mesh_row_here", ["Private Network with Meshnet", "Private Network with Tailscale"], None),
-    "player2": ("plat_player2", ["NES Player 2"], field("player2", "true")),
+    "guest": ("plat_guests", ["NES in a friend's browser"], field("guests", "true")),
     "immich": (None, ["Album backup to Immich"], None),
     "help": (None, None, None),
     "power": ("power_has", ["How long POWER is held to turn it on"], field("pwron", "PWRON_")),
@@ -141,7 +141,7 @@ def table(root, more):
 
 # What lives in a game or in a list, so that A has nowhere to go; and what has
 # no row of MENU by its own name: the rows that A goes to
-INSIDE = ("psp", "player2", "cover", "pads")
+INSIDE = ("psp", "guest", "cover", "pads")
 UNDER = {"phonenet": ("PM_USB", "PM_WIFI")}
 
 
@@ -152,8 +152,8 @@ UNDER = {"phonenet": ("PM_USB", "PM_WIFI")}
 SAYS = {
     "share": [("Send games", "src/sys_menu.c", r"full\[PM_SHARE\]")],
     "immich": [("Immich server", "src/immich*.c", r"\bimmich_row_open\(")],
-    "player2": [("on a phone", "src/p2.c", r'\{ "fceumm",'),
-                ("SNES", "src/p2.c", r'\{ "snes9x2010",')],
+    "guest": [("on a phone", "src/zypernet/launcher/seats.c", r'\{ "fceumm",'),
+                ("SNES", "src/zypernet/launcher/seats.c", r'\{ "snes9x2010",')],
     "saver": [("clock", "src/panel.h", r"\bSAVER_SHOWS_CLOCK\b"),
               ("game videos", "src/panel.h", r"\bSAVER_SHOWS_GAMES\b"),
               ("or your %s", "src/panel.h", r"\bSAVER_SHOWS_ALBUM\b")],

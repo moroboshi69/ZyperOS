@@ -161,29 +161,29 @@
    "how": [{"on": ["brick","smartpro","rg35xxsp","smartpros","r36splus","brickpro","r36hpromax","r36ultrax","r36ultra","r36xx"],"text": "its Wi-Fi is built in, so nothing has been made for an adapter (`usb_bluetooth` in its profile)"}]
   },
   {
-   "id": "nes-player-2",
+   "id": "nes-in-a-friends-browser",
    "group": "Connections",
-   "name": "NES Player 2",
-   "rule": "Yes where the profile's `player2` is true (built and tried on it)",
+   "name": "NES in a friend's browser",
+   "rule": "Yes where the profile's `guests` is true (built and tried on it)",
    "cells": [{"on": ["pixel2","brick","smartpro","r36s","smartpros","r36splus","r36h","rgb20s","brickpro"],"state": "works"},{"on": ["rg35xxsp"],"state": "untried","why": "nobody has played it on an RG35XX SP yet","links": ["board/449","pull/1593"]},{"on": ["g350"],"state": "untried","why": "nobody has played it on a G350 yet"},{"on": ["r36hpromax"],"state": "untried","why": "on, and nobody has played it on one"},{"on": ["r36ultrax"],"state": "untried","why": "nobody has played it on an R36 Ultra X yet","links": ["board/272"]},{"on": ["r36ultra"],"state": "untried","why": "nobody has played it on the R36 Ultra yet"},{"on": ["r36pro"],"state": "untried","why": "nobody has played it on the R36 Pro yet"},{"on": ["rx6h"],"state": "untried","why": "nobody has played it on the RX6H yet"},{"on": ["k36"],"state": "untried","why": "nobody has played it on the K36 yet"},{"on": ["r36xx"],"state": "untried","why": "nobody has played it on the R36XX yet"}],
-   "how": [{"on": ["rg35xxsp"],"text": "`player2` is on in `rg35xxsp_profile.c`, and `hostapd` is in its image"},{"on": ["g350"],"text": "`player2` is on in `g350_profile.c`, and `hostapd` is in its image"}]
+   "how": [{"on": ["rg35xxsp"],"text": "`guests` is on in `rg35xxsp_profile.c`, and `hostapd` is in its image"},{"on": ["g350"],"text": "`guests` is on in `g350_profile.c`, and `hostapd` is in its image"}]
   },
   {
-   "id": "super-nintendo-player-2",
+   "id": "super-nintendo-in-a-friends-browser",
    "group": "Connections",
-   "name": "Super Nintendo Player 2",
-   "rule": "Yes where NES Player 2 is (the profile's `player2`) and a Super Nintendo game was played with a phone on it",
+   "name": "Super Nintendo in a friend's browser",
+   "rule": "Yes where a Nintendo game is (the profile's `guests`) and a Super Nintendo game was played with a phone on it",
    "since": "1.1.3",
    "cells": [{"on": ["pixel2"],"state": "works"},{"on": ["brick"],"state": "untried","why": "it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on a Brick yet","links": ["board/394","pull/1425"]},{"on": ["smartpro"],"state": "untried","why": "it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on a Smart Pro yet","links": ["board/394","pull/1425"]},{"on": ["r36s"],"state": "untried","why": "it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on an R36S yet","links": ["board/394","pull/1425"]},{"on": ["rg35xxsp"],"state": "untried","why": "it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on an RG35XX SP yet","links": ["board/394","board/449","pull/1425","pull/1593"]},{"on": ["g350"],"state": "untried","why": "it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on a G350 yet","links": ["board/394","pull/1425"]},{"on": ["smartpros"],"state": "untried","why": "it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on a Smart Pro S yet","links": ["board/394","pull/1425"]},{"on": ["r36splus"],"state": "untried","why": "it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on an R36S Plus yet","links": ["board/394","pull/1425"]},{"on": ["r36h"],"state": "untried","why": "it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on an R36H yet","links": ["board/394","pull/1425"]},{"on": ["rgb20s"],"state": "untried","why": "it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on an RGB20S yet","links": ["board/394","pull/1425"]},{"on": ["brickpro"],"state": "untried","why": "it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on a Brick Pro yet","links": ["board/394","pull/1425"]},{"on": ["r36hpromax"],"state": "untried","why": "it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on an R36H Pro Max yet","links": ["board/394","pull/1425"]},{"on": ["r36ultrax"],"state": "untried","why": "it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on an R36 Ultra X yet","links": ["board/272","board/394","pull/1425"]},{"on": ["r36ultra"],"state": "untried","why": "it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on the R36 Ultra yet","links": ["board/272","board/394","pull/1425"]},{"on": ["r36pro"],"state": "untried","why": "it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on the R36 Pro yet","links": ["board/272","board/394","pull/1425"]},{"on": ["rx6h"],"state": "untried","why": "it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on the RX6H yet","links": ["board/272","board/394","pull/1425"]},{"on": ["k36"],"state": "untried","why": "it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on the K36 yet","links": ["board/272","board/394","pull/1425"]},{"on": ["r36xx"],"state": "untried","why": "it is the same as in NES games, and nobody has played a Super Nintendo game with a phone on the R36XX yet","links": ["board/272","board/394","pull/1425"]}],
-   "how": [{"on": ["brick","smartpro","r36s","rg35xxsp","g350","smartpros","r36splus","r36h","rgb20s","brickpro","r36hpromax","r36ultrax","r36ultra","r36pro","rx6h","k36","r36xx"],"text": "`player2` is on in its profile, and `src/p2.c` has both of the console's cores"}]
+   "how": [{"on": ["brick","smartpro","r36s","rg35xxsp","g350","smartpros","r36splus","r36h","rgb20s","brickpro","r36hpromax","r36ultrax","r36ultra","r36pro","rx6h","k36","r36xx"],"text": "`guests` is on in its profile, and `src/zypernet/launcher/browser.c` has both of the console's cores"}]
   },
   {
-   "id": "nintendo-64-player-2-video",
+   "id": "nintendo-64-video-in-a-friends-browser",
    "group": "Connections",
-   "name": "Nintendo 64 Player 2 video",
+   "name": "Nintendo 64 video in a friend's browser",
    "rule": "The image includes GPU frame capture and the phone controller server. Video requires a game frame up to 640 × 480",
    "cells": [{"on": ["pixel2","brick","smartpro","r36s","rg35xxsp","g350","smartpros","r36splus","r36h","rgb20s","brickpro","r36hpromax","r36ultrax","r36ultra","r36pro","rx6h","k36","r36xx"],"state": "untried","why": "the full path needs a game with a phone on this handheld"}],
-   "how": [{"on": ["pixel2","brick","smartpro","r36s","rg35xxsp","g350","smartpros","r36splus","r36h","rgb20s","brickpro","r36hpromax","r36ultrax","r36ultra","r36pro","rx6h","k36","r36xx"],"text": "Diatom can copy GPU frames for `p2d`"}]
+   "how": [{"on": ["pixel2","brick","smartpro","r36s","rg35xxsp","g350","smartpros","r36splus","r36h","rgb20s","brickpro","r36hpromax","r36ultrax","r36ultra","r36pro","rx6h","k36","r36xx"],"text": "Diatom can copy GPU frames for `zypernet`"}]
   },
   {
    "id": "link-cable-over-wi-fi",

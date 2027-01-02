@@ -326,6 +326,7 @@ void store_list_reload(app *a, void (*draw)(app *a))
 	while (!S.list_read && plat_now_ms() - t0 < 2000 && a->running) {
 		store_pump(a);
 		plat_input_poll(&a->in);
+		levels_keys(&a->in, BOOST_HIDE);
 		if (a->in.quit_requested) a->running = false;
 		if (S.list_read) break;
 		if (draw) draw(a);
@@ -1237,6 +1238,7 @@ bool store_stopped_ask(app *a, const app_item *it)
 	for (unsigned t0 = plat_now_ms(); !S.list_read && plat_now_ms() - t0 < 2000 && a->running;) {
 		store_pump(a);
 		plat_input_poll(&a->in);
+		levels_keys(&a->in, BOOST_HIDE);
 		if (a->in.quit_requested) a->running = false;
 		draw_shelf(a);
 		plat_draw_osd(a->r);

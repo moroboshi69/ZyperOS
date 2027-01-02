@@ -69,6 +69,7 @@ static struct peer { long pid; unsigned long long born; } g_peer;   /* who made 
 static int  g_wake   = -1;   /* see diatom_proto_wake_fd */
 static int  g_watch  = -1;   /* see diatom_proto_watch_fd */
 static bool g_watch_ready;
+static int  g_given  = -1;   /* see diatom_proto_take_fd */
 static char g_path[256];
 static char g_in[4096];      /* accumulates until a newline arrives */
 static size_t g_used;
@@ -265,8 +266,9 @@ static void parse_line(char *line, diatom_msg *out)
 	else if (!strcmp(field, "SETLSTICK"))  out->kind = DIATOM_MSG_SETLSTICK;
 	else if (!strcmp(field, "SETHOTKEYS")) out->kind = DIATOM_MSG_SETHOTKEYS;
 	else if (!strcmp(field, "SETMENU"))    out->kind = DIATOM_MSG_SETMENU;
-	else if (!strcmp(field, "PLAYER2"))    out->kind = DIATOM_MSG_PLAYER2;
-	else if (!strcmp(field, "SETPLAYER2")) out->kind = DIATOM_MSG_SETPLAYER2;
+	else if (!strcmp(field, "GUEST"))    out->kind = DIATOM_MSG_GUEST;
+	else if (!strcmp(field, "SETGUEST")) out->kind = DIATOM_MSG_SETGUEST;
+	else if (!strcmp(field, "SETLINK")) out->kind = DIATOM_MSG_SETLINK;
 	else if (!strcmp(field, "SAME"))       out->kind = DIATOM_MSG_SAME;
 	else if (!strcmp(field, "SETSAME"))    out->kind = DIATOM_MSG_SETSAME;
 	else if (!strcmp(field, "USB2"))       out->kind = DIATOM_MSG_USB2;
@@ -305,12 +307,14 @@ static void parse_line(char *line, diatom_msg *out)
 		/* SETLOWBATTERY's second flag: the battery is critical, and the
 		 * disc blinks. "1" or not, as `on`. */
 		else if (!strcmp(field, "blink")) out->blink = (strcmp(v, "1") == 0);
-		/* SETPLAYER2's. A mask reads best in hex and a launcher may well
+		/* SETGUEST's: the launcher's session, and what its guest gets.
+		 * A mask reads best in hex and a launcher may well
 		 * send it so; anything else is decimal, never octal, so 0100 is a
-		 * hundred. Nothing readable is 0, the NES's (player2.h). */
+		 * hundred. Nothing readable is 0, the NES's (guest.h). */
 		else if (!strcmp(field, "buttons"))
 			out->buttons = (uint32_t)(v[0] == '0' && (v[1] == 'x' || v[1] == 'X')
 			                          ? strtoul(v + 2, NULL, 16) : strtoul(v, NULL, 10));
+		else if (!strcmp(field, "id")) snprintf(out->id, sizeof out->id, "%s", v);
 		else if (!strcmp(field, "players")) out->players = strtol(v, NULL, 10);
 		else if (!strcmp(field, "core")) snprintf(out->core, sizeof out->core, "%s", v);
 		/* PREMAP's: the cores to map ahead, by name (core.c) */
@@ -442,6 +446,10 @@ static void parse_line(char *line, diatom_msg *out)
 			if (out->seat != -1 || (strcmp(v, "0") && strcmp(v, "1"))) out->seat = -2;
 			else out->seat = *v - '0';
 		}
+		else if (!strcmp(field, "match")) {
+			if (out->match[0] || !*v || strlen(v) >= sizeof out->match) out->seat = -2;
+			else strcpy(out->match, v);
+		} else if (!strcmp(field, "system")) snprintf(out->system, sizeof out->system, "%s", v);
 		else if (!strcmp(field, "temporary")) out->temporary = !strcmp(v, "1") ? 1 : !strcmp(v, "0") ? 0 : -1;
 		else if (!strcmp(field, "novulkan")) out->novulkan = (strcmp(v, "1") == 0);
 		else if (!strcmp(field, "firstdisc")) out->firstdisc = (strcmp(v, "1") == 0);
@@ -500,6 +508,40 @@ static bool take_line(diatom_msg *out)
 	return true;
 }
 
+/* More of the launcher's bytes, and the descriptor that one of its lines
+ * has (SETLINK's, the Link Cable's connection). It comes no later than its
+ * line. Nobody else sends one, and one that nobody took makes place for the
+ * next. */
+static ssize_t take_bytes(int flags)
+{
+	union { struct cmsghdr head; char room[CMSG_SPACE(sizeof(int))]; } ctl;
+	struct iovec v = { g_in + g_used, sizeof g_in - g_used - 1 };
+	struct msghdr m = { .msg_iov = &v, .msg_iovlen = 1, .msg_control = ctl.room, .msg_controllen = sizeof ctl.room };
+	struct cmsghdr *c;
+	ssize_t got;
+
+#ifdef MSG_CMSG_CLOEXEC
+	flags |= MSG_CMSG_CLOEXEC;
+#endif
+	got = recvmsg(g_conn, &m, flags);
+	if (got < 0) return got;
+	for (c = CMSG_FIRSTHDR(&m); c; c = CMSG_NXTHDR(&m, c)) {
+		if (c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS || c->cmsg_len != CMSG_LEN(sizeof g_given)) continue;
+		if (g_given >= 0) close(g_given);
+		memcpy(&g_given, CMSG_DATA(c), sizeof g_given);
+		fcntl(g_given, F_SETFD, FD_CLOEXEC);
+	}
+	return got;
+}
+
+int diatom_proto_take_fd(void)
+{
+	const int fd = g_given;
+
+	g_given = -1;
+	return fd;
+}
+
 /* Whether the launcher has asked for the game's end among the lines not taken
  * yet, STOP or QUIT, without taking any: the others are for the frame loop,
  * in their order. Never blocks. */
@@ -510,7 +552,7 @@ bool diatom_proto_stop_waiting(void)
 
 	if (g_conn < 0) return false;
 	if (g_used < sizeof g_in - 1) {
-		got = recv(g_conn, g_in + g_used, sizeof g_in - g_used - 1, MSG_DONTWAIT);
+		got = take_bytes(MSG_DONTWAIT);
 		if (got > 0) g_used += (size_t)got;     /* an end or an error is diatom_proto_poll's to meet */
 	}
 	while ((nl = memchr(p, '\n', g_used - (size_t)(p - g_in))) != NULL) {
@@ -838,20 +880,28 @@ diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running)
 		 * and a SAVE or LOAD while the game runs is answered when its file
 		 * is done, SAVE taking preview= too. A launcher that sees proto=12
 		 * knows the hotkeys are not there to promise. */
-		/* proto=14 adds NES player 2: SETPLAYER2 on=1 while a game runs puts
-		 * its frames in a file p2d maps too and reads port 1 from it
-		 * (player2.h), answered PLAYER2. Additive: an old Diatom ignores
-		 * SETPLAYER2 and never answers it, so the launcher's start waits
-		 * out its half second for PLAYER2 and fails cleanly, telling it
-		 * off in case it answers late (ZyperOS's src/p2.c); the launcher
-		 * does not read proto= for it. Its on=1 takes buttons= (the
-		 * system's RetroPad bits) and players= (2 to 4, the guests ports 1
-		 * to players-1), the NES's 0x01FD and 2 when not said, and PLAYER2
-		 * says both while it is on. */
+		/* proto=14 adds a guest in a browser, SETGUEST id= on=1: while a game
+		 * runs it puts its frames in a file ZyperNet maps too and reads port
+		 * 1 from it (guest.h), answered GUEST with the same id=, the
+		 * launcher's session (ZyperOS's src/zypernet/launcher/browser.c),
+		 * which the file says too. Its on=1 takes buttons= (the system's
+		 * RetroPad bits) and players= (2 to 4, the guests ports 1 to
+		 * players-1), the NES's 0x01FD and 2 when not said, and GUEST says
+		 * both while it is on. An on with another id takes the place of the
+		 * one before; an off with another id does nothing. A Diatom that does
+		 * not know the verb ignores it and never answers, so the launcher's
+		 * start waits out its half second and fails cleanly; the launcher
+		 * does not read proto= for it. */
+		/* SETLINK on=1|0: the Link Cable, on=1 with the connection to the
+		 * other handheld's game as a descriptor on the line (SCM_RIGHTS),
+		 * which ZyperNet made and the core has from its next frame, answered
+		 * LINK on=1, or on=0 where the game has no such cable. While it is
+		 * on, no rewind and no slow motion. It was Gambatte's own options,
+		 * which are gone. The two ship together. */
 		/* SETSAME on=1|0: Same Buttons, the handheld's own buttons player
 		 * 2's too (port 1 answers as port 0), for a game played in turns,
 		 * answered SAME on=1|0; on only while a game runs and no guest of
-		 * SETPLAYER2 has port 1, which an on=1 there turns off. Additive,
+		 * SETGUEST has port 1, which an on=1 there turns off. Additive,
 		 * so proto stays 14: an old Diatom ignores the verb and never
 		 * answers, so the launcher's ask waits out its half second and
 		 * says it did not turn on. */
@@ -915,15 +965,13 @@ diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running)
 		 * as for MENU, PREVIEW first, until the link has something; then
 		 * LINKBACK, and the launcher hands the display back as from its
 		 * menu (RESUMING, RESUME). STOP and QUIT end the game meanwhile;
-		 * SAVE, LOAD and RESET are refused (inside a frame). Additive, so
-		 * proto stays 14: an old launcher says no "pause" in its hello or
-		 * welcome, so neither linked core sends HOLD (src/link.c). */
+		 * SAVE, LOAD and RESET are refused (inside a frame). */
 		/* PAUSED for=linklost, the Link Cable's other hold (main.c's
 		 * link_hold): the other handheld's game went (the cable out, its
 		 * game ended), and Gambatte asked this one's to be held rather
 		 * than read 0xFF from it. Paused as for MENU, PREVIEW first, no
-		 * socket watched; the launcher asks the player, sets the link's
-		 * options for the answer and resumes (RESUMING, RESUME), or ends
+		 * socket watched; the launcher asks the player, says SETLINK for
+		 * the answer and resumes (RESUMING, RESUME), or ends
 		 * the game (STOP, QUIT). SAVE, LOAD and RESET are refused, as in
 		 * the other hold. Additive, so proto stays 14: an old launcher
 		 * shows its menu for a pause it does not know. */
@@ -942,7 +990,7 @@ diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running)
 		 * it. An old launcher ignores the key and the line. */
 		/* A launcher must see the capability before it starts a temporary
 		 * session. Older versions ignore unknown RUN fields. */
-		diatom_proto_send("READY\tproto=14\tstate=%s\tshown=1\tbegins=1\ttemporary=1\tradio=1", running ? "running" : "idle");
+		diatom_proto_send("READY\tproto=14\tstate=%s\tshown=1\tbegins=1\ttemporary=1\tradio=1\tmatch=1", running ? "running" : "idle");
 		/* A displaced launcher is a vanished one, and every loop already
 		 * knows what that means - the in-game menu resumes the game. Said
 		 * after READY, so the new launcher hears where things stand first. */
@@ -950,7 +998,7 @@ diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running)
 	}
 
 	if (ci >= 0 && (p[ci].revents & (POLLIN | POLLHUP | POLLERR))) {
-		got = read(g_conn, g_in + g_used, sizeof g_in - g_used - 1);
+		got = take_bytes(0);
 		if (got > 0) {
 			g_used += (size_t)got;
 			if (take_line(out)) return out->kind;

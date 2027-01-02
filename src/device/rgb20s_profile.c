@@ -73,7 +73,7 @@ const device_profile device_profile_rgb20s = {
 	 * unit (Diatom, a Game Boy Color game that rumbles) */
 	.rumble = true,
 	.stick_gains = true,
-	.player2 = true,
+	.guests = true,
 	.link_wifi = true,
 	.link_cable = true,
 	/* DC and OTG, each a USB-C port of its own on its bottom edge, the

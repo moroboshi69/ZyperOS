@@ -2,8 +2,8 @@
 /* The launcher's reader of Diatom's answers (src/resident.c), the device
  * stubbed, against a made-up Diatom on a socket of its own: a forked child
  * that says READY and answers each command it is sent with lines it was
- * given. What it holds: plat_resident_sync_line, which the in-game menu's
- * Player 2 page waits on for SETPLAYER2's answer, takes the line it asked
+ * given. What it holds: plat_resident_sync_line, which Multiplayer's
+ * pages wait on for SETGUEST's answer, takes the line it asked
  * for and notes the picture on the way; and a game that ended meanwhile (an
  * EXIT before the answer: px2-open's quit, a crash) is not eaten, but left
  * for the wait loop, whose plat_resident_wait then says the game is over.
@@ -211,12 +211,12 @@ static void heard_overlay(bool ok) { overlay_answers = overlay_answers * 10 + (o
 
 /* What it says to the Nth command line it reads, after READY */
 static const char *const ANSWERS[] = {
-	/* SETPLAYER2 on=1: a picture first, a state the core refused (REFUSED,
+	/* SETGUEST on=1: a picture first, a state the core refused (REFUSED,
 	 * as a game starts), its first frame on the panel (SHOWN), then an early
 	 * multiplayer event and the answer */
 	("PREVIEW\tpath=/tmp/resident-check.png\nREFUSED\tpath=/tmp/Game One.auto.state\nSHOWN\nMULTIPLAYER\n"
-	"PLAYER2\ton=1\tbuttons=0x01FD\tplayers=2\n"),
-	/* SETPLAYER2 on=1 again: the game ended first */
+	"GUEST\tid=0123456789abcdef\ton=1\tbuttons=0x01FD\tplayers=2\n"),
+	/* SETGUEST on=1 again: the game ended first */
 	"EXIT\treason=user\tstate=none\n",
 	/* the third: nothing at all */
 	"",
@@ -229,6 +229,10 @@ static const char *const ANSWERS[] = {
 	 * line it waits for, said after it; then RESUME and R2's turn */
 	"STICK\ton=0\nNOPE\tthere\n",
 	"STICK\ton=1\nPAUSED\n",
+	/* a match paused here: the other handheld's player goes on; goes on
+	 * and is gone at once */
+	"LINKBACK\n",
+	"LEVEL\tkind=volume\tindex=3\tcount=21\tboost=0\nLINKBACK\nEXIT\treason=linklost\n",
 	/* RESUME, and the core crashes as the game ends: the EXIT comes from
 	 * the signal handler, and the socket stays open while it finishes */
 	"EXIT\treason=crash\tsignal=SIGSEGV\n",
@@ -941,6 +945,16 @@ static void check_one_diatom(void)
 }
 #endif
 
+/* The first word there is, as a page that looks at each frame has it */
+static match_word match_said(void)
+{
+	match_word w;
+	unsigned t0 = plat_now_ms();
+
+	while ((w = plat_resident_match_word()) == MATCH_STANDS && plat_now_ms() - t0 < SYNC_MS) SDL_Delay(1);
+	return w;
+}
+
 int main(int argc, char **argv)
 {
 	char path[64], out[256];
@@ -967,10 +981,10 @@ int main(int argc, char **argv)
 	close(listener);
 	setenv("ZYPEROS_DIATOM_SOCKET", path, 1);
 
-	printf("Diatom's answer to SETPLAYER2, read while paused:\n");
-	CHECK(plat_resident_line("SETPLAYER2\ton=1\tbuttons=0x01FD\tplayers=2"), "the line goes");
-	CHECK(plat_resident_sync_line("PLAYER2\t", out, sizeof out, SYNC_MS) &&
-	      !strcmp(out, "PLAYER2\ton=1\tbuttons=0x01FD\tplayers=2"), "the answer is the line asked for");
+	printf("Diatom's answer to SETGUEST, read while paused:\n");
+	CHECK(plat_resident_line("SETGUEST\tid=0123456789abcdef\ton=1\tbuttons=0x01FD\tplayers=2"), "the line goes");
+	CHECK(plat_resident_sync_line("GUEST\t", out, sizeof out, SYNC_MS) &&
+	      !strcmp(out, "GUEST\tid=0123456789abcdef\ton=1\tbuttons=0x01FD\tplayers=2"), "the answer is the line asked for");
 	CHECK(!plat_resident_multiplayer(), "an event before RUNNING leaves the synchronous answer intact");
 	CHECK(!strcmp(plat_resident_last_preview(), "/tmp/resident-check.png"),
 	      "and the picture on the way is noted, as the other readers note it");
@@ -981,9 +995,9 @@ int main(int argc, char **argv)
 	      "and the game's first frame on the panel (SHOWN), once too");
 
 	printf("a game that ended before the answer:\n");
-	CHECK(plat_resident_line("SETPLAYER2\ton=1\tbuttons=0x01FD\tplayers=2"), "the line goes");
+	CHECK(plat_resident_line("SETGUEST\tid=0123456789abcdef\ton=1\tbuttons=0x01FD\tplayers=2"), "the line goes");
 	t0 = plat_now_ms();
-	CHECK(!plat_resident_sync_line("PLAYER2\t", out, sizeof out, SYNC_MS), "no answer is taken past its EXIT");
+	CHECK(!plat_resident_sync_line("GUEST\t", out, sizeof out, SYNC_MS), "no answer is taken past its EXIT");
 	/* Against the time it was given, not the time it should take: a reader
 	 * that waits it out takes all 30 s, one that stops at the EXIT takes the
 	 * time of a line on a socket, and no load closes that gap. It was under
@@ -993,9 +1007,9 @@ int main(int argc, char **argv)
 	CHECK(plat_resident_left_none(), "and it says that the game left no state (state=none)");
 
 	printf("nothing at all:\n");
-	CHECK(plat_resident_line("SETPLAYER2\ton=0"), "the line goes");
+	CHECK(plat_resident_line("SETGUEST\tid=0123456789abcdef\ton=0"), "the line goes");
 	t0 = plat_now_ms();
-	CHECK(!plat_resident_sync_line("PLAYER2\t", out, sizeof out, 150), "no answer");
+	CHECK(!plat_resident_sync_line("GUEST\t", out, sizeof out, 150), "no answer");
 	CHECK(plat_now_ms() - t0 >= 140, "after the time it was given");
 
 	printf("the Controls tab's SETSTICK, and R2's turn in the game:\n");
@@ -1024,6 +1038,14 @@ int main(int argc, char **argv)
 	      "and kept by the wait loop too, never taken as a line");
 	plat_resident_on_quick(NULL);
 	plat_resident_on_stick(NULL);
+
+	printf("a match under its pause, by what Diatom says unasked:\n");
+	CHECK(plat_resident_match_word() == MATCH_STANDS, "nothing said: it stands");
+	CHECK(plat_resident_line("SETMUTE\ton=0") && match_said() == MATCH_BACK, "LINKBACK: the other player goes on");
+	CHECK(plat_resident_match_word() == MATCH_STANDS, "  ...said once");
+	CHECK(plat_resident_line("SETMUTE\ton=0") && match_said() == MATCH_OVER, "LINKBACK and then EXIT: over, not back");
+	CHECK(plat_resident_match_word() == MATCH_OVER && plat_resident_wait() == RES_EXIT && plat_resident_linklost(),
+	      "  ...and the EXIT is left for the wait loop, which says the link was lost");
 
 	printf("a game whose emulator crashed on the way out:\n");
 	CHECK(plat_resident_line("RESUME"), "RESUME");

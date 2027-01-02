@@ -267,7 +267,7 @@ def fields_of(body, prefix=""):
     comment is the one on its own line after it, else the one over it; a
     field with neither, right after one with a comment over it and no blank
     line between, has that one where it speaks of the field (a comment over
-    two or three fields: the G350's Player 2 and Link Cable)."""
+    two or three fields: the G350's browser guest and Link Cable)."""
     out = {}
     i, n = 0, len(body)
     pending, group, last_line_end = None, None, 0
@@ -793,8 +793,8 @@ def quick_settings(h):
                   "has been seen on a real one")
 
 
-def player2(h):
-    return yes() if h.v("player2") else lacks(h, "player2", "not built and tried on it")
+def guests(h):
+    return yes() if h.v("guests") else lacks(h, "guests", "not built and tried on it")
 
 
 def link_wifi(h):
@@ -1707,7 +1707,7 @@ ROWS = [
         hotspot, ["part:hostapd", "pkg:HOSTAPD", "pkg:RTL8188EU"],
         add="`hostapd` with nl80211 in its image (`board/zyperos/zyperos.config` has it for the Rockchip "
             "images; an A133 image's defconfig names it)",
-        check="`make check-captive`, `make check-p2page`",
+        check="`make check-captive`, `make check-zypernet-seats`",
         guide="wi-fi-file-transfer-with-no-network"),
     row("Connections", "Bluetooth",
         "Yes where the profile's `bluetooth` is true",
@@ -1727,39 +1727,37 @@ ROWS = [
         check="`make check-devices`, `make check-bt`", since="1.1.3",
         guide="bluetooth",
         needs=[("usb_bluetooth", needs_pkg("BLUEZ5_UTILS"), "Bluetooth from an adapter, and no `bluez5_utils` in its image")]),
-    row("Connections", "NES Player 2",
-        "Yes where the profile's `player2` is true (built and tried on it)",
-        player2, ["player2", "DEV_HELPER_P2D"],
-        add="the profile's `player2` once it is tried; `DEV_HELPER_P2D` in its build",
-        check="`make check-p2`, `make check-p2d`, `make check-p2page`",
-        guide="player-2",
-        needs=[("player2", lambda h: h.helper("DEV_HELPER_P2D"),
-                "Player 2, and no `DEV_HELPER_P2D` (its server) in its image's build")]),
-    row("Connections", "Super Nintendo Player 2",
-        "Yes where NES Player 2 is (the profile's `player2`) and a Super Nintendo game was played with a phone on it",
-        player2, ["player2"],
-        add="nothing beside NES Player 2: both of its cores are in `src/p2.c`'s list; a game played with a phone on it",
-        check="`make check-p2`, `make check-p2d`, `make check-play`",
+    row("Connections", "NES in a friend's browser",
+        "Yes where the profile's `guests` is true (built and tried on it)",
+        guests, ["guests"],
+        add="the profile's `guests` once it is tried",
+        check="`make check-zypernet-seats`, `make check-zypernet-stream`",
+        guide="player-2"),
+    row("Connections", "Super Nintendo in a friend's browser",
+        "Yes where a Nintendo game is (the profile's `guests`) and a Super Nintendo game was played with a phone on it",
+        guests, ["guests"],
+        add="nothing beside the Nintendo's: both of its cores are in `src/zypernet/launcher/seats.c`'s list; a game played with a phone on it",
+        check="`make check-zypernet-seats`, `make check-zypernet-stream`, `make check-play`",
         guide="player-2", since="1.1.3"),
-    row("Connections", "Nintendo 64 Player 2 video",
+    row("Connections", "Nintendo 64 video in a friend's browser",
         "The image includes GPU frame capture and the phone controller server. Video requires a game frame up to 640 × 480",
-        lambda h: player2(h) if h.v("gpu_frames") else gpu_frames(h),
-        ["player2", "gpu_frames", "DEV_HELPER_P2D"],
-        add="GPU frames and Player 2 for the handheld",
+        lambda h: guests(h) if h.v("gpu_frames") else gpu_frames(h),
+        ["guests", "gpu_frames"],
+        add="GPU frames and the profile's `guests` for the handheld",
         check="`make check-zypernet`, `make check-play` and `make -C diatom check-gpu-stream`",
         guide="nintendo-64-multiplayer"),
     row("Connections", "Link Cable over Wi-Fi",
         "Yes where the profile's `link_wifi` is true",
         link_wifi, ["link_wifi"],
         add="the profile's `link_wifi` once it is tried",
-        check="`make check-link`, `make check-link-cut`",
+        check="`make check-link`",
         guide="link-cable",
         needs=[("link_wifi", has_wifi, "the Link Cable over Wi-Fi, and no Wi-Fi (`wifi`)")]),
     row("Connections", "Link Cable over one USB-C cable",
         "Yes where the profile's `link_cable` is true: a port that can be the host for the other one",
         link_cable, ["link_cable", "pkg:USBROLE"],
         add="the profile's `link_cable`; `usbrole` in its image, and its board's `etc/default/usbrole`",
-        check="`make check-link`, `make check-usbrole`, `make check-link-cut`",
+        check="`make check-link`, `make check-usbrole`",
         guide="link-cable",
         needs=[("link_cable", needs_pkg("USBROLE"), "the Link Cable over a cable, and no `usbrole` in its image")]),
     row("Connections", "Sync",
@@ -2979,8 +2977,8 @@ SITE = {
     "Hotspot (Wi-Fi File Transfer with no network)": ("Wi-Fi File Transfer with no network around", False),
     "Bluetooth": ("Bluetooth", False),
     "Bluetooth from a USB adapter": None,
-    "NES Player 2": ("NES Player 2 on a phone", False),
-    "Super Nintendo Player 2": ("Super Nintendo Player 2 on a phone", False),
+    "NES in a friend's browser": ("NES Player 2 on a phone", False),
+    "Super Nintendo in a friend's browser": ("Super Nintendo Player 2 on a phone", False),
     "Link Cable over Wi-Fi": ("Link Cable over Wi-Fi", False),
     "Link Cable over one USB-C cable": ("Link Cable over one USB-C cable", False),
     "Sync": ("Sync with your other handhelds, phone and computer", False),
@@ -3067,7 +3065,7 @@ SITE = {
     "Recording the whole screen": None,
     "Clock screensaver": None,
     "A screenshot as a game's cover": None,
-    "Nintendo 64 Player 2 video": None,
+    "Nintendo 64 video in a friend's browser": None,
     "Lossless Share Screen": None,
     "Share Screen": None,
     "Share Screen on a TV": None,

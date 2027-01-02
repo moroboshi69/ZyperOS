@@ -6,5 +6,5 @@ ZYDEV_MCPU = cortex-a53
 ZYDEV_CPU = cortex-a35
 ZYDEV_BACKEND = pixel2
 ZYDEV_DIATOM_PORT = pixel2
-ZYDEV_HELPERS = portkeys zyhome update p2d ports btplayer btalsa p8fx zycap zystream zycast apps store tests
+ZYDEV_HELPERS = portkeys zyhome update ports btplayer btalsa p8fx zycap zystream zycast apps store tests
 ZYDEV_SHADERDEMO = 640x480

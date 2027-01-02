@@ -4,7 +4,7 @@
 python3 video/footage/phone-presses.py
 
 The Reddit cut's Player 2 story shows the friend's phone playing: the play
-page (res/web/play) served by the real p2d, in Chrome as tools/readme-shots.py
+page (res/web/play) served by the real ZyperNet, in Chrome as tools/readme-shots.py
 takes play-phone.png, with a touch on the d-pad and the A button, each picture
 taken while the finger is down, so the page lights the keys itself. Writes
 video/public/img/play-phone-<press>.png at the size of res/readme/play-phone.png;
@@ -36,12 +36,12 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='zyperos-phone-') as temporary:
         base = Path(temporary)
-        web, profile, share, log = base / 'web', base / 'chrome', base / 'share', base / 'p2d.log'
+        web, profile, share, log = base / 'web', base / 'chrome', base / 'share', base / 'zypernet.log'
         rs.web_dir(web)
         for font in ['menu.ttf', 'title.ttf']:
             shutil.copyfile(ROOT / 'design/fonts' / font, web / 'play' / font)
-        subprocess.run(['make', '-s', 'build-native/p2d', 'build-native/p2d-feed'], cwd=ROOT, check=True)
-        feed = subprocess.Popen([str(ROOT / 'build-native/p2d-feed'), '--share', str(share), '--fps', '60',
+        subprocess.run(['make', '-s', 'build-native/zypernet', 'build-native/zn-feed'], cwd=ROOT, check=True)
+        feed = subprocess.Popen([str(ROOT / 'build-native/zn-feed'), '--share', str(share), '--fps', '60',
                                  '--frames', str(rs.PLAY_FRAMES)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         server = browser = None
         try:
@@ -54,16 +54,11 @@ def main():
                     break
                 time.sleep(0.05)
             with open(log, 'wb') as out:
-                server = subprocess.Popen([str(ROOT / 'build-native/p2d'), '--root', str(web), '--share', str(share),
-                                           '--addr', '127.0.0.1', '--port', '0', '--lang', 'en'], stdout=out, stderr=out)
-            port = None
-            for _ in range(100):
-                for line in log.read_text(errors='replace').splitlines():
-                    if line.startswith('p2d: http on port '):
-                        port = line.split()[-1]
-                if port:
-                    break
-                time.sleep(0.1)
+                # Its input stays open: the end of it says the launcher is gone
+                server = subprocess.Popen([str(ROOT / 'build-native/zypernet'), '--browser', '--bind', '127.0.0.1', '--port', '0',
+                                           '--share', str(share), '--web', str(web), '--lang', 'en', '--open', '1'],
+                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=out, text=True)
+            port = server.stdout.readline().strip().removeprefix('PORT ')
             browser = subprocess.Popen([rs.CHROME, '--headless=new', '--remote-debugging-port=0', f'--user-data-dir={profile}',
                                         '--no-first-run', '--no-default-browser-check', '--hide-scrollbars',
                                         '--disable-background-networking', '--disable-component-update', '--disable-sync',

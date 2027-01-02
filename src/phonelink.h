@@ -72,7 +72,7 @@ bool phonelink_iphone_again(unsigned since, bool online);
 
 /* The device on the bus is another ZyperOS handheld, by its manufacturer
  * string as read from sysfs ("ZyperOS", plastron's S40usbgadget): the Link
- * Cable's other end, whose USB network is no phone's tethering (src/link.h
+ * Cable's other end, whose USB network is no phone's tethering (src/zypernet/launcher/link.h
  * takes its lease itself) */
 bool phonelink_is_handheld(const char *manufacturer);
 

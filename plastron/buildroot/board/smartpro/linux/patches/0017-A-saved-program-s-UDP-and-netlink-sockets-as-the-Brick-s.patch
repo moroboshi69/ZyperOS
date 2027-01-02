@@ -10,12 +10,11 @@ diff --git a/arch/arm64/configs/smartpro_defconfig b/arch/arm64/configs/smartpro
 index e98dea0..ee5fbbb 100644
 --- a/arch/arm64/configs/smartpro_defconfig
 +++ b/arch/arm64/configs/smartpro_defconfig
-@@ -83,7 +83,9 @@ CONFIG_SYN_COOKIES=y
+@@ -83,6 +83,8 @@ CONFIG_SYN_COOKIES=y
  # CONFIG_INET_XFRM_MODE_BEET is not set
  CONFIG_INET_DIAG=y
  CONFIG_INET_TCP_DIAG=y
 +CONFIG_INET_UDP_DIAG=y
- CONFIG_INET_DIAG_DESTROY=y
 +CONFIG_NETLINK_DIAG=y
  CONFIG_TCP_CONG_ADVANCED=y
  # CONFIG_TCP_CONG_BIC is not set

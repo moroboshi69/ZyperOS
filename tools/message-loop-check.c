@@ -48,7 +48,7 @@ static bool g_menu_close;
 static bool g_snap_drawing;
 static mm_frame g_pframe;
 #define PANEL_REST ((mm_frame){ {1,0}, {1,1}, 1, false })
-enum { PANEL_MENU, PANEL_HOT, PANEL_TILES, PANEL_P2, PANEL_MOVE, PANEL_TILES_GRID, PANEL_LIST, PANEL_LINK,
+enum { PANEL_MENU, PANEL_HOT, PANEL_TILES, PANEL_MOVE, PANEL_TILES_GRID, PANEL_LIST, PANEL_LINK,
        PANEL_CONFIRM, PANEL_CODE, PANEL_SHARE, PANEL_MULTIPLAYER,
        VCOL_MESSAGE };
 /* A tiles panel's marks (src/ds/glyph.h's ui_glyph): none here */
@@ -120,9 +120,6 @@ static void hot_panel(app *a, const char *heading, const menu_row *rows, int n,
 static void tiles_panel(app *a, int kind, const char *heading, const menu_row *tiles,
                         const int *marks, int n, int sel, mm_pose pose)
 { (void)a; (void)kind; (void)heading; (void)tiles; (void)marks; (void)n; (void)sel; (void)pose; assert(0); }
-static void p2_panel(app *a, const char *heading, const menu_row *rows, int n, int sel,
-                     unsigned accent, mm_pose pose)
-{ (void)a; (void)heading; (void)rows; (void)n; (void)sel; (void)accent; (void)pose; assert(0); }
 static void move_page(app *a, const char *heading, const menu_row *rows, int n, mm_pose pose)
 { (void)a; (void)heading; (void)rows; (void)n; (void)pose; assert(0); }
 static void link_panel(app *a, const char *heading, const menu_row *rows, int n, int sel,

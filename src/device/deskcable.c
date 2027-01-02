@@ -147,4 +147,12 @@ void deskcable_reconnect(void)
 
 bool deskcable_no_radio(void) { return file_is("radio", "none"); }
 
+bool deskcable_power(usb_power *out)
+{
+	char run[600];
+
+	snprintf(run, sizeof run, "%s/usbrole", root());
+	return usbpower_read(run, out);
+}
+
 bool deskcable_own_addr(void) { return !file_is("own", "0"); }

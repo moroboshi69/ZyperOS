@@ -75,7 +75,7 @@ extern const dev_default dev_coreopts_r36s[];
 	 * the motor fitted, its owners say */ \
 	.rumble = true, \
 	.stick_gains = true, \
-	.player2 = true, \
+	.guests = true, \
 	.link_wifi = true, \
 	.link_cable = true, \
 	/* OTG and DC, each a USB-C port of its own on its bottom edge, as the \

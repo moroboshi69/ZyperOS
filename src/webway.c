@@ -3,6 +3,7 @@
 #include "webway.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "captive.h"
@@ -63,6 +64,15 @@ bool webway_net_addr(char *out, size_t n)
 
 	if (!n) return false;
 	out[0] = '\0';
+#ifdef ZYPEROS_DESK
+	/* A computer's check of two launchers: the address they meet at, on
+	 * loopback (tools/zypernet/match-desk.py) */
+	const char *desk = getenv("ZYPEROS_DESK_WIFI");
+	if (desk && *desk) {
+		snprintf(out, n, "%s", desk);
+		return true;
+	}
+#endif
 	if (!sshlink_if_addr("wlan0", ip, sizeof ip) || !ip[0] || !strcmp(ip, "0.0.0.0") || !strcmp(ip, hotspot_addr())) return false;
 	snprintf(out, n, "%s", ip);
 	return true;

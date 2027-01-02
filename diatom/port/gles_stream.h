@@ -35,7 +35,7 @@ static void stream_fail(void)
 {
 	gs.failed = true;
 	gs.sink.frame(gs.sink.target, NULL, 0, 0);
-	diatom_port_log(DIATOM_LOG_WARN, "GPU capture failed. Player 2 keeps controls and audio.");
+	diatom_port_log(DIATOM_LOG_WARN, "GPU capture failed. The guest keeps controls and audio.");
 }
 
 static void *stream_reader(void *unused)

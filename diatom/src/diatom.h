@@ -112,8 +112,11 @@ typedef struct {
 	void   (*cheat_set)(unsigned, bool, const char *);
 	/* Gambatte's own for the Link Cable (mk/patches/gambatte-link.patch):
 	 * this game paused (true) or going on (false), said to the other
-	 * handheld's core. NULL for every other core. */
+	 * handheld's core; and the connection with that one's game, or -1 for
+	 * none, which the core takes before its next frame and closes. NULL for
+	 * every other core. */
 	void   (*link_pause)(bool);
+	void   (*link_use)(int fd);
 	/* Ordinary mGBA and DSperate only. Read on the retro_run thread. */
 	bool (*multiplayer_started)(void);
 	/* The linked mGBA core emulates both consoles on this device.
@@ -175,6 +178,9 @@ bool diatom_core_replays(const diatom_core *c);
  * the save folder since it was opened: the next game opens it anew. Before the
  * folder changes, as it may write to the one it heard of until it is closed */
 void diatom_core_close_heard(const char *path);
+/* The same for a core that may have heard nothing: what it keeps from one
+ * game to the next goes with its library */
+void diatom_core_close(const char *path);
 /* The save folder changed under a core that kept the pointer it was given (env.c) */
 void diatom_env_save_dir_now(void);
 /* How many cores the registry holds open now */
@@ -312,11 +318,11 @@ void     diatom_env_pad_forget(void);
  * screens.h, in the whole frame's -0x7fff..0x7fff. See env.c. */
 void diatom_env_pointer(bool down, int16_t x, int16_t y);
 
-/* Every guest's pad as ports 1 to 3 answered it this frame (player2.h),
- * ORed: the system's bits, 0 while player 2 is off or p2d's beat has
+/* Every guest's pad as ports 1 to 3 answered it this frame (guest.h),
+ * ORed: the system's bits, 0 while no guest is on or ZyperNet's beat has
  * stopped. For the idle timer, since a guest pressing is somebody being
  * there too. */
-uint32_t diatom_env_p2_pad(void);
+uint32_t diatom_env_guest_pad(void);
 
 /* Silence a core's DEBUG/INFO chatter once a game is running, and log each of
  * its warnings only the first time. See core_log in env.c for the measurements
@@ -461,13 +467,17 @@ typedef enum {
 	 * = dpad | plain | toggle | toggle-stick | off; answered STICK on=1|0 */
 	DIATOM_MSG_SETLSTICK,  /* the left stick as the d-pad too, from now:
 	 * `lstick` = dpad, or anything else for off (RUN's key); no answer */
-	/* Guest players, NES player 2 first (player2.h): the frames out and
-	 * the guests' buttons in, through a file p2d maps too. Only while a
+	/* Guest players (guest.h): the frames out and
+	 * the guests' buttons in, through a file ZyperNet maps too. Only while a
 	 * game is loaded. */
-	DIATOM_MSG_PLAYER2,    /* report whether it is on, and what it gives */
-	DIATOM_MSG_SETPLAYER2, /* turn it on or off: `on` = 1 | 0; for an on,
-	                        * `buttons` and `players` */
-	/* Same Buttons (ZyperOS's in-game Player 2 row): the handheld's own
+	DIATOM_MSG_GUEST,    /* report whether it is on, and what it gives */
+	DIATOM_MSG_SETGUEST, /* turn it on or off: `on` = 1 | 0 for the
+	                        * session `id`; for an on, `buttons` and `players` */
+	/* The Link Cable: `on` = 1 with the connection to the other handheld's
+	 * game on the line (diatom_proto_take_fd), 0 for none. Only while a game
+	 * is loaded. */
+	DIATOM_MSG_SETLINK,
+	/* Same Buttons (ZyperOS's in-game Multiplayer row): the handheld's own
 	 * buttons are player 2's too, port 1 answering as port 0, for a game
 	 * played in turns on one handheld. Only while a game is loaded, and
 	 * never while a guest has port 1 (env.c's diatom_input_set_same). */
@@ -655,6 +665,11 @@ typedef struct {
 	int  paused;
 	int  temporary; /* RUN temporary=1: no save, state, achievement or cheat I/O */
 	char radio[108]; /* absolute path to the launcher's private SOCK_SEQPACKET */
+	/* A match with another handheld (netplay.h): the launcher's private
+	 * SOCK_STREAM, and the game's system ("nes", "n64"). temporary=1 and
+	 * seat= too, and no radio */
+	char match[108];
+	char system[8];
 	int seat;        /* 0 host, 1 guest, -1 absent, -2 malformed */
 	/* RUN novulkan=1: this game's Vulkan start crashed Diatom before
 	 * (crashline.h, draw=vulkan), so it draws with OpenGL ES */
@@ -756,10 +771,12 @@ typedef struct {
 	/* SETHUD: what On-Screen Stats shows and how, as the launcher keeps
 	 * the words (diatom_port_hud_style reads them), and its clock */
 	diatom_hud_words hud;
-	/* SETPLAYER2 on=1: what the system gives a guest, from the launcher's
+	/* SETGUEST: the launcher's session (ZN_SHARE_ID characters in
+	 * src/zypernet/gameshare.h), and for an on what the system gives a guest, from the launcher's
 	 * system table: its RetroPad bits (`buttons=`, hex 0x... or decimal) and
-	 * how many play at once (`players=`). 0 when not said, which player2.h
+	 * how many play at once (`players=`). 0 when not said, which guest.h
 	 * reads as the NES's. */
+	char     id[20];
 	uint32_t buttons;
 	long     players;
 	/* SETAUDIO. An output device named the way the PORT names one, passed
@@ -823,8 +840,8 @@ uint32_t diatom_env_menu_as(void);
 /* Same Buttons: port 1 answers as port 0, its joypad and its sticks, read
  * through the same map, turbo and SELECT chords, so a game played in turns
  * hears the same pad as player 2 (my pick in the Take Turns lab, 2026-12-10:
- * both controllers at once). Port 1 is a guest's while player 2 is on
- * (player2.h): a guest wins over this, whatever it says. Off at every RUN
+ * both controllers at once). Port 1 is a guest's while SETGUEST is on
+ * (guest.h): a guest wins over this, whatever it says. Off at every RUN
  * and every end of a game (main.c), and until said. */
 void diatom_input_set_same(bool on);
 bool diatom_input_same(void);
@@ -833,7 +850,7 @@ bool diatom_input_same(void);
  * 1 is the handheld's own alone; its MENU stays Diatom's. Off, the pad plays
  * as player 1 beside the handheld's buttons. Off at every RUN that does not
  * say usbpad=2 and at every end of a game (main.c); never with Same Buttons
- * or a guest of player 2, who have port 1 then. */
+ * or a guest, who have port 1 then. */
 void diatom_input_set_usb2(bool on);
 bool diatom_input_usb2(void);
 /* A hand on a stick, the handheld's (diatom_port_input_sticks_pushed) or a
@@ -907,6 +924,10 @@ void diatom_proto_wake_fd(int fd);
  * it. -1 to unregister; each call starts it again. */
 void diatom_proto_watch_fd(int fd);
 bool diatom_proto_watch_ready(void);
+
+/* The descriptor that came with the launcher's last SETLINK line, the
+ * caller's from here, or -1 */
+int diatom_proto_take_fd(void);
 
 /* Async-signal-safe, for the crash handler. `line` must be a complete constant
  * with its own newline: nothing that formats a string is callable from there. */

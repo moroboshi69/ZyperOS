@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The frame of a page the handheld serves to a friend's browser, the script
- * half of frame.css: NES Player 2's play page (play.js), and any other page
+ * half of frame.css: ZyperNet's page for a guest (play.js), and any other page
  * that loads this file before its own. It gives window.FRAME:
  *
  *   t(id, ...args), tn(id, n, ...args)   the handheld's words

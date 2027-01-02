@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "../src/i18n.h"
+#include "../src/levels.h"
 #include "../src/loadstate.h"
 #include "../src/panel.h"
 #include "../src/platform.h"
@@ -65,6 +66,7 @@ static int  rejoined_at;     /* the frame at which the supplicant is back, 0 nev
 static int  thinks;          /* so many looks go by before its answer to a drop */
 static int  anews;           /* starts that gave up an answer still on its way */
 static bool saw_wifi_first;  /* Sync asked only after the join */
+static int  levels, osds;    /* the volume and brightness keys looked at, and their level drawn */
 
 /* The clock of all that is built into this check (-Dclock_gettime=held_clock
  * in its .mk): it stands still, and wifi_now_later alone moves the look's, a frame
@@ -94,6 +96,8 @@ bool net_beside_wifi(void) { return beside; }
 bool net_internet(bool *metered) { if (metered) *metered = false; return true; }
 void sync_tick(app *a, bool home) { (void)a; (void)home; }
 void plat_present(void) { }
+bool levels_keys(in_state *st, int where) { (void)st; (void)where; levels++; return false; }
+void plat_draw_osd(SDL_Renderer *r) { (void)r; osds++; }
 void plat_input_flush(void) { }
 void uisound_play(ds_sound s) { (void)s; }
 void ui_frame_rest(Uint32 ms)
@@ -189,6 +193,7 @@ static void shelf(const char *now)
 	drops_at = drop_wifi = lost_at = 0;
 	thinks = anews = 0;
 	save_calls = save_for = drawn_wifi = drawn_save = drawn = rejoined_at = 0;
+	levels = osds = 0;
 	beside = coming_back = back_no_address = press_b = saw_wifi_first = false;
 	radio = true;
 }
@@ -244,6 +249,7 @@ int main(int argc, char *argv[])
 	start();
 	ck(drawn_wifi >= 3, "a drop just before A: the start waits for Wi-Fi, whatever the shelf held");
 	ck(saw_wifi_first && drawn_save == 2, "and for the newer save that it brings, not the older one's start");
+	ck(levels >= drawn && osds == drawn, "the volume and brightness keys answer all the while, their level on each picture");
 
 	shelf("SCANNING");
 	coming_back = true;

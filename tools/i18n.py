@@ -57,7 +57,7 @@ Writes, from those files alone:
                       open pull request that touched a string conflicted
                       with every other after each merge.
   res/web/i18n/LANG.js  the File Transfer page's strings (IDs under web.) and
-                      NES player 2's play page's (play.), a file a language
+                      the guest's page's (play.), a file a language
                       that each page loads as it is
 
 The pseudo-locale (code "xx", host builds only, with -DI18N_PSEUDO) is every

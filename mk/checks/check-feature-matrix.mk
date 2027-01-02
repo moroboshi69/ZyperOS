@@ -11,7 +11,7 @@ CHECKS += check-feature-matrix
 #| its line in `config/feature-gaps` names the report of an owner who saw a picture on it (a Board
 #| item or a pull request), and stands whole in In work until then;
 #| and no handheld's profile says it has what its image lacks the part for (a network and no
-#| Syncthing, Bluetooth and no bluez5_utils, Player 2 and no server, a second card slot and no
+#| Syncthing, Bluetooth and no bluez5_utils, a browser guest and no server, a second card slot and no
 #| cardslot, side lights and no gauge)
 
 check-feature-matrix:

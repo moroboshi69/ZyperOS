@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The Player 2 bar and the layout choices reuse genpad's cells. Separate
+/* The page's bar and the layout choices reuse genpad's cells. Separate
  * canvases keep the bar opaque even when the game covers the pad canvas.
  * Draw only on a change of theme, device scale or button state. */
 (() => {
 	'use strict';
-	const art = window.P2ART;
+	const art = window.PlayArt;
 	const items = [];
 	const rows = new Map();
 	function sprite(name) {

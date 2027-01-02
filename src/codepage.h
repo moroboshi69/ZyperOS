@@ -71,9 +71,6 @@ void codepage_tile(SDL_Renderer *r, const codepage *p, int x, int y, int side);
 void codepage_column(SDL_Renderer *r, const codepage *p, int x, int top, int room, int tall, unsigned now);
 /* How that column stands (hotfit_column_of), before it is drawn */
 void codepage_column_of(const codepage *p, int room, int tall, hotfit_column *c);
-/* The page's first name on one line with its value where the column is too
- * full (hotfit_close_up) */
-void codepage_close_up(codepage *p, int room, int tall);
 
 /* A PIN, a key a digit, from (x, y): **raised** in an **edge** frame, the digit
  * in **title** **text**, as the browser's four boxes take it (its size, and
