@@ -7,4 +7,5 @@ CHECKS += check-kitbuild
 #| where the kit seeds it and Diatom's Brick port reads it, is the handheld's own settings folder
 #| (`USERDATA_PATH`, `.userdata/smartpro` on a Smart Pro), the Brick's with none
 #| (`diatom/port/present_file.h`). And the address of a test's guest page (the Makefile's `PLAY_URL`)
-#| builds in a test's version alone: never in a release's, a candidate's or a kit's
+#| builds in a test's version alone: never in a release's, a candidate's or a kit's; and each build
+#| script's call of `mk/cross.mk` says the version, which is 0.0 there without it

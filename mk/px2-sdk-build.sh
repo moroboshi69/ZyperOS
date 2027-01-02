@@ -53,7 +53,7 @@ cp "$MANIFEST" "$B/sdk-manifest"
 # neither (mk/cross.mk, creds)
 SS_DEVID="$(sed -n 's/^SS_DEVID=//p' /zyperos-ss.env 2> /dev/null | head -1)" \
 SS_DEVPASS="$(sed -n 's/^SS_DEVPASS=//p' /zyperos-ss.env 2> /dev/null | head -1)" \
-	make -s -f mk/cross.mk BUILD=$B creds
+	make -s -f mk/cross.mk BUILD=$B VERSION="$VERSION" creds
 # The Pixel 2's programs (mk/cross.mk's device-programs: the launcher, MP4
 # and the helpers config/device/pixel2.mk lists), and Diatom for its port
 make -j"$JOBS" -f mk/cross.mk CC="$CC" SYSROOT="$SYSROOT" DEVICE=pixel2 BUILD=$B \

@@ -87,6 +87,12 @@ ck $? "a test's version builds with its guest page"
 ck $? "a test's version that names no guest page has zyperos.com's"
 [ "$(sed -n 's/^PLAY_URL ?=//p' Makefile | tr -d ' ')" = "" ]
 ck $? "the Makefile names no test's guest page"
+# A call that does not say its version is 0.0 to mk/cross.mk, which stops there in a test's build too
+for f in plastron/buildroot/package/zyperos/zyperos.mk mk/px2-sdk-build.sh; do
+	sed -e ':a' -e '/\\$/{N;s/\\\n//;ba' -e '}' "$f" | grep 'f mk/cross\.mk' > "$T/calls"
+	[ -s "$T/calls" ] && ! grep -v 'VERSION=' "$T/calls"
+	ck $? "$f: each call of mk/cross.mk says which version it builds"
+done
 
 # ---- 2. the hooks' files, without the define and with it ---------------------
 # The shared files as the device build compiles them (warnings are not

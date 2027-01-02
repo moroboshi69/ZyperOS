@@ -65,7 +65,8 @@ ZYPEROS_VERSION_NUMBER = $$(sed -n 's/^VERSION ?= //p' $(@D)/Makefile)
 define ZYPEROS_BUILD_CMDS
 	SS_DEVID="$$(sed -n 's/^SS_DEVID=//p' $(ZYPEROS_SS_ENV) 2>/dev/null | head -1)" \
 	SS_DEVPASS="$$(sed -n 's/^SS_DEVPASS=//p' $(ZYPEROS_SS_ENV) 2>/dev/null | head -1)" \
-		$(TARGET_MAKE_ENV) $(MAKE) -C $(@D) -f mk/cross.mk BUILD=$(ZYPEROS_BUILD_DIR) creds
+		$(TARGET_MAKE_ENV) $(MAKE) -C $(@D) -f mk/cross.mk BUILD=$(ZYPEROS_BUILD_DIR) \
+		VERSION="$(ZYPEROS_VERSION_NUMBER)" creds
 	$(TARGET_MAKE_ENV) $(MAKE) -C $(@D) -f mk/cross.mk \
 		CC="$(TARGET_CC)" SYSROOT="$(STAGING_DIR)" DEVICE=$(ZYPEROS_DEVICE) \
 		BUILD=$(ZYPEROS_BUILD_DIR) VERSION="$(ZYPEROS_VERSION_NUMBER)" \
