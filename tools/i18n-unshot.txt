@@ -406,6 +406,10 @@ mp4.track_n  # the name of a track that says neither its language nor a name, wh
 mp4.vid_search_none  # after typing, as mp4.search_none
 mp4.all_search_none  # after typing, as mp4.search_none
 
+# multiplayer: the Internet Room's row
+multiplayer.internet  # the row is not on the list (MP_INTERNET_ROOM, src/multiplayer_flow.h): a shot of it once it is
+multiplayer.private  # the line under that row, as multiplayer.internet
+
 # musiclib: no shot draws it yet
 musiclib.art_busy  # beside art_no_network: why a run of Album Art stopped, which no shot waits for
 musiclib.sort_artist

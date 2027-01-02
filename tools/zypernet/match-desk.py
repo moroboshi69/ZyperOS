@@ -35,7 +35,6 @@ from types import SimpleNamespace
 
 helpers = runpy.run_path(str(Path(__file__).with_name('hint-desk.py')))
 root, request = helpers['root'], helpers['request']
-png_pixels = runpy.run_path(str(root / 'tools/loadstate-check.py'))['png_pixels']
 pictures = Path(sys.argv[1]).resolve() if sys.argv[1:] and __name__ == '__main__' else None
 LOST = '(message)|Link lost'
 SHELVES = ('systems', 'games')
@@ -261,12 +260,18 @@ def chosen(h):
 
 
 def accent(h):
-    picture = h.home / 'list.png'
+    """Its top and its height, in the one column of the picture that no name reaches"""
+    picture = h.home / 'list.bmp'
     h.cmd(f'shot {picture}')
     h.wait(picture.exists, 'its picture')
-    wide, _, lines = png_pixels(picture)
+    bmp = picture.read_bytes()
     picture.unlink()
-    rows = [y for y, line in enumerate(lines) if line[wide * 7 // 8] == ACCENT]
+    at, wide, tall, size = (int.from_bytes(bmp[i:i + n], 'little') for i, n in ((10, 4), (18, 4), (22, 4), (28, 2)))
+    size //= 8
+    line = -(-wide * size // 4) * 4         # a row ends on a fourth byte, and the last row is first
+    column = [bmp[i:i + 3] for i in range(at + wide * 7 // 8 * size, at + tall * line, line)][::-1]
+    assert len(column) == tall and size in (3, 4), (h.name, 'not the picture asked for', wide, tall, size)
+    rows = [y for y, pixel in enumerate(column) if pixel == bytes(ACCENT[::-1])]
     assert rows and rows == list(range(rows[0], rows[0] + len(rows))), (h.name, 'no whole row under the cursor', rows)
     return rows[0], len(rows)
 
@@ -413,6 +418,10 @@ ENDS = {'Quit': quit_menu, 'Quit where it waits': quit_held, 'POWER': power, 'th
 
 
 def one_match(tmp, devices, host_over, guest_over, end, wifi):
+    def reached(what):
+        """Said as it happens: a match takes a minute, more on a slow computer,
+        and check-run.py takes a check that says nothing for one that hangs"""
+        print(f"match desk: {' and '.join(devices)}, {end}: {what}", flush=True)
     number = port()
     hs = []
     try:
@@ -424,12 +433,14 @@ def one_match(tmp, devices, host_over, guest_over, end, wifi):
         open_page(host, True, host_over)
         open_page(guest, False, guest_over)
         meet(host, guest, host_over)
+        reached('met')
         for h, over in ((host, host_over), (guest, guest_over)):
             h.runs()
             started(h, over)
         kept = [saves(h) for h in hs]
         for (h, over), own in zip(((host, host_over), (guest, guest_over)), kept):
             assert over == any(p.name.endswith('.auto.state') for p in own), (h.name, list(own))
+        reached('plays')
         # MENU on one: its menu, and why on the other one; each has its levels
         host.tap('menu')
         host.over('Game', 'Continue')
@@ -443,6 +454,7 @@ def one_match(tmp, devices, host_over, guest_over, end, wifi):
         host.tap('a')
         for h in hs:
             h.runs()
+        reached('one menu')
         # The other way, and both menus at once: each player says when to go on
         guest.tap('menu')
         guest.over('Game', 'Continue')
@@ -455,7 +467,9 @@ def one_match(tmp, devices, host_over, guest_over, end, wifi):
         host.tap('a')
         for h in hs:
             h.runs()
+        reached('both menus')
         ENDS[end](host, guest)
+        reached('ended')
         for h, was in zip(hs, kept):
             if h.launcher.poll() is None:
                 h.wait(lambda: not h.state()['game'] and not h.state()['message'], 'the shelf')
@@ -489,7 +503,7 @@ def main():
             what = ', '.join(f'{d} {"over a game" if over else "from the shelf"}'
                              for d, over in zip(devices, (host_over, guest_over)))
             error = job.exception()
-            print(f'match desk: {what}, {' and '.join(wifi) or 'neither'} on Wi-Fi, ended by {end}: {"FAILED, " + str(error) if error else "passed"}')
+            print(f'match desk: {what}, {' and '.join(wifi) or 'neither'} on Wi-Fi, ended by {end}: {"FAILED, " + str(error) if error else "passed"}', flush=True)
             failed += bool(error)
     sys.exit(failed > 0)
 
