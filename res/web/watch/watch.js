@@ -171,7 +171,12 @@ function gateDown() { if (gateShown) F.gate.down(); gateShown = false; }
 /* ---- the link -------------------------------------------------------------- */
 /* A negotiated, ordered channel shares the authenticated WebRTC session.
  * One bounded LZ4 block per picture. A new first chunk replaces a partial
- * picture after a privacy or visibility change. No delta chain or queue. */
+ * picture after a privacy or visibility change. No delta chain or queue.
+ *
+ * A link that does not carry such pictures gets H.264, and back (zystream's
+ * way.h). Nothing says so here: every picture of both ways has its time on one
+ * clock, and the newest one shows. The one before stands until then, so a
+ * change shows no black and no older picture, in whatever order they come. */
 function unpack(block, dest) {
 	let i = 0, out = 0;
 	function length(n) {
@@ -204,42 +209,81 @@ function unpack(block, dest) {
 }
 
 const canvas = $('pixels');
+let shown = null, under = null;     /* the newest one's time; an iPhone's second video (onCanvas) */
+function newest(time) {
+	if (shown !== null && ((time - shown) | 0) <= 0) return false;
+	shown = time;
+	return true;
+}
+/* Each picture of the video track as it comes to the screen; `mine` and no
+ * later link's. It lies under the canvas of the exact ones all the time. */
+function follow(track, mine, came) {
+	track.requestVideoFrameCallback((now, frame) => {
+		if (mine !== pc) return;
+		follow(track, mine, came);
+		if (frame.rtpTimestamp !== undefined && newest(frame.rtpTimestamp)) came();
+	});
+}
 function pixels(mine) {
-	if (!mine.createDataChannel || !canvas || (fullWay === 'video' && !canvas.captureStream)) return;
+	if (!mine.createDataChannel || !canvas || !video.requestVideoFrameCallback || (fullWay === 'video' && !canvas.captureStream)) return;
 	let channel;
 	try {
 		channel = mine.createDataChannel('pixels', { negotiated: true, id: 0, ordered: true });
 	} catch (e) { return; } // The ordinary WebRTC video track is always offered.
 	channel.binaryType = 'arraybuffer';
 	let frame, packed, rgba, pen, native;
+	function paper(w, h) {
+		page.style.setProperty('--shape', String(w / h));
+		if (pen && w === canvas.width && h === canvas.height) return;
+		canvas.width = w;
+		canvas.height = h;
+		pen = canvas.getContext('2d', { alpha: false });
+		rgba = pen.createImageData(w, h);
+	}
+	follow(video, mine, () => {
+		page.classList.remove('exact');
+		shape();
+	});
+	/* An iPhone's own player shows one video element. From the first exact
+	 * picture on that one shows the canvas, and the H.264 is drawn there too. */
+	function onCanvas() {
+		under = document.createElement('video');
+		under.muted = under.playsInline = under.autoplay = true;
+		under.srcObject = video.srcObject;
+		view.prepend(under);
+		const track = under;
+		follow(track, mine, () => {
+			paper(track.videoWidth, track.videoHeight);
+			pen.drawImage(track, 0, 0);
+		});
+		native = canvas.captureStream();
+		video.srcObject = native;
+	}
 	channel.onmessage = (event) => {
 		if (mine !== pc) return;
 		try {
 			const msg = new DataView(event.data);
-			if (msg.byteLength <= 16 || msg.byteLength > 16384) throw Error('chunk size');
+			if (msg.byteLength <= 20 || msg.byteLength > 16384) throw Error('chunk size');
 			const id = msg.getUint32(0, true), size = msg.getUint32(4, true), offset = msg.getUint32(8, true);
 			const w = msg.getUint16(12, true), h = msg.getUint16(14, true);
-			const bytes = w * h * 4;
-			if (!id || !w || !h || w > 1280 || h > 960 || !size || size > bytes + Math.floor(bytes / 255) + 16)
+			const time = msg.getUint32(16, true), bytes = w * h * 4;
+			/* With no width and height: the start of a picture, sent to measure the link */
+			const most = w || h ? bytes : 1280 * 960 * 4;
+			if (!id || !w !== !h || w > 1280 || h > 960 || !size || size > most + Math.floor(most / 255) + 16)
 				throw Error('image size');
 			if (!offset) {
 				if (!packed || packed.length < size) packed = new Uint8Array(size);
 				frame = { id, size, w, h, got: 0 };
 			}
-			const chunk = new Uint8Array(event.data, 16);
+			const chunk = new Uint8Array(event.data, 20);
 			if (!frame || frame.id !== id || frame.got !== offset || frame.size !== size ||
 			    frame.w !== w || frame.h !== h || offset + chunk.length > size) throw Error('chunk order');
 			packed.set(chunk, offset);
 			frame.got += chunk.length;
 			if (frame.got !== size) return;
 			frame = null;
-			if (!document.hidden) {
-				if (!rgba || w !== canvas.width || h !== canvas.height) {
-					canvas.width = w;
-					canvas.height = h;
-					pen = canvas.getContext('2d', { alpha: false });
-					rgba = pen.createImageData(w, h);
-				}
+			if (w && !document.hidden && newest(time)) {
+				paper(w, h);
 				const data = rgba.data;
 				unpack(packed.subarray(0, size), data);
 				for (let i = 0; i < bytes; i += 4) {
@@ -249,12 +293,8 @@ function pixels(mine) {
 					data[i + 3] = 255;
 				}
 				pen.putImageData(rgba, 0, 0);
-				page.style.setProperty('--shape', String(w / h));
 				page.classList.add('exact');
-				if (fullWay === 'video' && !native) {
-					native = canvas.captureStream();
-					video.srcObject = native;
-				}
+				if (fullWay === 'video' && !native) onCanvas();
 				if (state !== 'live') show('live');
 				receivedAt = performance.now();
 			}
@@ -270,6 +310,9 @@ function hangUp() {
 	page.classList.remove('exact');
 	if (canvas) canvas.width = 0;
 	viewer = null;
+	shown = null;
+	if (under) under.remove();
+	under = null;
 	received = -1;
 	receivedAt = performance.now();
 	if (video.srcObject) {
