@@ -19,7 +19,8 @@ T=$(mktemp -d) || exit 1
 trap 'rm -rf "$T"' EXIT
 S=$T/src
 BR=$T/work/buildroot-$(sed -n 's/^BUILDROOT_VERSION=//p' plastron/scripts/build.sh)
-mkdir -p "$S" "$T/bin" "$BR/support/kconfig" "$BR/package/rtl8188eu"
+mkdir -p "$S" "$T/bin" "$BR/support/kconfig" "$BR/support/scripts" "$BR/package/rtl8188eu"
+echo 'TARGET_EXCLUDEPATHS="/lib/firmware"' > "$BR/support/scripts/fix-rpath"
 cp -R plastron/scripts "$S/scripts"
 cp -R plastron/buildroot "$S/buildroot"
 for f in build.sh flavor.sh lock.sh; do
