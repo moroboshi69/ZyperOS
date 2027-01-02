@@ -3,8 +3,9 @@
 // for 30 days: the reporter does that, a maintainer, or one who shares it (who
 // voted or commented), and those hear the reason with the way back. Two cases
 // stay an ask that a maintainer decides: somebody works on it (a close takes the
-// work from them, and opening it again does not give it back), and one of them
-// opened it again already, so two people do not agree.
+// work from them, and opening it again does not give it back), and a shared one
+// that was opened again already, so each who shares it hears of one close, not of
+// each turn.
 import { html, redirect, done } from "./http.js";
 import { now, requestById, setStatus, addEvent } from "./db.js";
 import { currentPerson } from "./auth/session.js";
@@ -25,14 +26,15 @@ const words = (r, k) => (WHY[r.kind][k] || WHY.bug[k] || WHY.idea[k] || ["", k])
 export { words as closeWords };
 
 // shared: someone else is in it (a vote, a comment, a claim, or a request merged
-// into it). asks: a maintainer decides, for someone works on it or opened it again
+// into it). asks: a maintainer decides, for someone works on it, or it is shared
+// and was opened again
 async function others(env, r) {
   const o = await env.DB.prepare(`SELECT EXISTS (SELECT 1 FROM claim_people WHERE request_id = ?1) AS works,
-    EXISTS (SELECT 1 FROM events WHERE request_id = ?1 AND person_id != ?2 AND text LIKE '% opened it again') AS again,
+    EXISTS (SELECT 1 FROM events WHERE request_id = ?1 AND text LIKE '% opened it again') AS again,
     (EXISTS (SELECT 1 FROM votes WHERE request_id = ?1 AND person_id != ?2)
     OR EXISTS (SELECT 1 FROM comments WHERE request_id = ?1 AND person_id != ?2 AND hidden = 0)
     OR EXISTS (SELECT 1 FROM requests WHERE merged_into = ?1)) AS too`).bind(r.id, r.person_id).first();
-  return { asks: !!(o.works || o.again), shared: !!(o.works || o.again || o.too) };
+  return { asks: !!(o.works || (o.too && o.again)), shared: !!(o.works || o.too) };
 }
 // Taken down in the last 30 days, and p is its reporter, a maintainer, or one who shares it
 async function mayOpen(env, r, p) {

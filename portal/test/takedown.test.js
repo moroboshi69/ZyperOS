@@ -151,14 +151,14 @@ describe("when others share it", () => {
     await env.DB.prepare("UPDATE requests SET close_ask = 'works', close_ask_at = 1 WHERE id = ?").bind(id).run();
     expect(await text(call(`/board/${id}`))).not.toContain("The reporter asks to close it");
   });
-  it("its own reporter's opening again is no such case", async () => {
+  it("closed and opened again in turn, it sends its voters no message each time", async () => {
     const [c, p] = await signedIn("sami");
     const id = await request({ status: "accepted", kind: "bug", person_id: p });
-    await VOTE(id);
-    await down(id, c, "works");
-    await again(id, c);
-    await down(id, c, "works");
-    expect(await one("SELECT status, close_ask FROM requests WHERE id = ?", id)).toEqual({ status: "closed", close_ask: null });
+    const [, v] = await VOTE(id);
+    for (let i = 0; i < 4; i++) { await down(id, c, "works"); await again(id, c); }
+    // The close, and the ask that the second one is
+    expect((await one("SELECT COUNT(*) AS n FROM updates WHERE person_id = ?", v)).n).toBe(2);
+    expect(await one("SELECT status, close_ask FROM requests WHERE id = ?", id)).toEqual({ status: "accepted", close_ask: "works" });
   });
   it("while somebody works on it, it is an ask: closing would take the work from them, and no Undo gives it back", async () => {
     const [c, p] = await signedIn("sami");

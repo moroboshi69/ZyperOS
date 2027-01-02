@@ -1389,7 +1389,7 @@ for the lane:
 | `session-<id>` | a session on one of their machines that waits for a person, with its `ask`, `answers` and `blocked`, or that stopped after a refused step; after one minute of waiting (`ALARM.rowMin`), so a permission given at once is no row; not while a decision it posted says the same | in the session |
 | `item-<id>`, `draft-<id>` | their tools' drafts, one row an item, a new post's by itself | on the row, as on `/board/inbox/sessions` |
 | `post-<id>` | a New post that is ready for a maintainer; a draft of theirs on it is in the same row, as its first answer | on the row: accept, merge, close, hide, and block after 3 posts in 10 minutes |
-| `close-<id>` | a reporter who asks to close what somebody works on, or what one who shares it opened again (any other take-down closes at once, `src/takedown.js`) | on the row, as on the item's page |
+| `close-<id>` | a reporter who asks to close what somebody works on, or what others share and was opened again (any other take-down closes at once, `src/takedown.js`) | on the row, as on the item's page |
 | `claim-<id>` | somebody who asks to work on an item whose design is agreed | on the row, as on the item's page |
 | `prlink-<number>` | a contributor's pull request with no Board item (`unlinked_prs`) | on the row: Link, Make an item, Not needed |
 | `report-<id>` | a test report without logs of its build that ZyperBot did not count, with its line | on the report's own page, or with `check_report` |
