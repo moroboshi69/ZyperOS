@@ -45,10 +45,11 @@ enum { HKR_SCOPE = 100, HKR_HOME, HKR_FOOT_RULE, HKR_RESET, HKR_ALL,
 /* ...and the room for them, a glyph and the grid's eight above and below */
 #define HK_CAPTURE_H     (HK_CAPTURE_GLYPH + DS_GRID * 8)
 
-/* Rewind and Speed's rows, every one a choice of a few words */
-enum { HKR_FF_SPEED = 120, HKR_FF_SOUND, HKR_REWIND, HKR_LENGTH, HKR_SLOW, HKR_VHS, HKR_ALONE, HKR_LAST, HKR_SAVES,
+/* Rewind and Speed's rows, every one a choice of a few words (123 was Rewind
+ * Length, Rewind's own choice now) */
+enum { HKR_FF_SPEED = 120, HKR_FF_SOUND, HKR_REWIND, HKR_SLOW = HKR_REWIND + 2, HKR_VHS, HKR_ALONE, HKR_LAST, HKR_SAVES,
        HKR_GUIDE };
-#define SPD_ROWS 9
+#define SPD_ROWS 8
 
 /* The Button Guide's rows: what every button does as a game is played, and
  * then with Rewind held */
@@ -241,9 +242,21 @@ static str_id foot_id(int id)
 	return S_COUNT;
 }
 
+/* Whether the scope shown rewinds from the start: Every Game's says it for the
+ * systems that do, over a heavier one's game too */
+static bool by_system(const hk_page *p)
+{
+	return !p->s || p->scope == HKS_EVERY || p->s->rewind_on;
+}
+
+static bool scope_rewinds(const hk_page *p, const hk_table *t)
+{
+	return hk_rewinds(t, by_system(p));
+}
+
 /* The same for Rewind and Speed's rows: what a choice does, and for Rewind
- * what Auto is, or that a system it is not on for from the start may
- * stutter with it */
+ * that the heavier systems are Off from the start, or may stutter with it; for
+ * a row that waits for another, which one to turn on */
 static str_id speed_foot_id(const hk_page *p, int id)
 {
 	hk_table t, back;
@@ -252,9 +265,8 @@ static str_id speed_foot_id(const hk_page *p, int id)
 	shown(p, &t, &back, NULL);
 	switch (id) {
 	case HKR_REWIND:
-		if (!p->s) return t.rewind == HK_RW_AUTO ? S_SPEED_REWIND_AUTO_NOTE : S_SPEED_REWIND_NOTE;
-		return p->s->rewind_on ? S_SPEED_REWIND_NOTE : S_SPEED_REWIND_HEAVY_NOTE;
-	case HKR_LENGTH:   return S_SPEED_LENGTH_NOTE;
+		if (!p->s || p->scope == HKS_EVERY) return S_SPEED_REWIND_EVERY_NOTE;
+		return by_system(p) ? S_SPEED_REWIND_NOTE : S_SPEED_REWIND_HEAVY_NOTE;
 	case HKR_FF_SPEED: return S_HOTKEYS_FFWD_NOTE;
 	case HKR_SLOW:     return S_SPEED_SLOW_NOTE;
 	case HKR_FF_SOUND: return S_SPEED_SOUND_NOTE;
@@ -265,7 +277,7 @@ static str_id speed_foot_id(const hk_page *p, int id)
 		free_triggers(p->s, p->file, HK_RW_AUTO, &l2, &r2);
 		return (l2 && r2) || ctl_spare_triggers(p->s->tag) ? S_SPEED_ALONE_NOTE : S_SPEED_ALONE_USED_NOTE;
 	case HKR_LAST:
-		return S_SPEED_LAST_NOTE;
+		return !scope_rewinds(p, &t) ? S_SPEED_NEEDS_REWIND : t.saves ? S_SPEED_LAST_NOTE : S_SPEED_NEEDS_SAVES;
 	case HKR_GUIDE:    return S_SPEED_GUIDE_NOTE;
 	case HKR_G_REWIND: return S_SPEED_G_REWIND_NOTE;
 	case HKR_G_SLOW:
@@ -276,10 +288,12 @@ static str_id speed_foot_id(const hk_page *p, int id)
 	case HKR_G_MARK:   return S_SPEED_G_MARK_NOTE;
 	case HKR_G_RETRY:  return S_SPEED_G_RETRY_NOTE;
 	case HKR_G_JUMP:   return S_SPEED_G_JUMP_NOTE;
-	case HKR_G_CLIP:   return S_SPEED_G_CLIP_NOTE;
+	case HKR_G_CLIP:   return scope_rewinds(p, &t) ? S_SPEED_G_CLIP_NOTE : S_SPEED_NEEDS_REWIND;
 	case HKR_G_UNDO:   return S_SPEED_G_UNDO_NOTE;
 	case HKR_G_CUT:    return S_SPEED_G_CUT_NOTE;
-	case HKR_SAVES:    return (p->s ? p->s->rewind_on : t.saves != HK_RW_ON) ? S_SPEED_SAVES_NOTE : S_SPEED_SAVES_BIG_NOTE;
+	case HKR_SAVES:
+		if (!scope_rewinds(p, &t)) return S_SPEED_NEEDS_REWIND;
+		return by_system(p) ? S_SPEED_SAVES_NOTE : S_SPEED_SAVES_BIG_NOTE;
 	default:           return S_COUNT;
 	}
 }
@@ -288,7 +302,15 @@ static void foot_for(hk_page *p, int id)
 {
 	const str_id f = p->speed ? speed_foot_id(p, id) : foot_id(id);
 
-	snprintf(p->foot, sizeof p->foot, "%s", f < S_COUNT ? T(f) : "");
+	if (f == S_SPEED_G_CLIP_NOTE) {
+		hk_table t, back;
+
+		/* X keeps as much as the tape does */
+		shown(p, &t, &back, NULL);
+		snprintf(p->foot, sizeof p->foot, T(f), hk_seconds(t.length));
+	} else {
+		snprintf(p->foot, sizeof p->foot, "%s", f < S_COUNT ? T(f) : "");
+	}
 	/* Said as it changes, for check-menukeys: the line each row has */
 	{
 		static char said[160] = "-";
@@ -315,7 +337,7 @@ static void at_row(app *a, void *ctx, int sel)
  * only says something), `cur` the one on and `was` the one the scope under
  * this has. Returns the row's name. */
 static const int SPD_ORDER[SPD_ROWS] = {
-	HKR_REWIND, HKR_LENGTH, HKR_FF_SPEED, HKR_SLOW, HKR_FF_SOUND, HKR_VHS, HKR_ALONE,
+	HKR_REWIND, HKR_FF_SPEED, HKR_SLOW, HKR_FF_SOUND, HKR_VHS, HKR_ALONE,
 	HKR_LAST, HKR_SAVES
 };
 
@@ -336,25 +358,14 @@ static str_id speed_row(hk_page *p, int id, const hk_table *t, const hk_table *b
 		if (gpu) {
 			*count = 1;
 			snprintf(txt[0], sizeof txt[0], "%s", T(S_SPEED_NOT_HERE));
-		} else if (p->s) {
-			/* A system's or a game's: On or Off, whatever says so */
-			*cur = hk_rewinds(t, p->s->rewind_on);
-			*was = hk_rewinds(back, p->s->rewind_on);
 		} else {
-			*count = HK_RW_STATES;
-			*cur = t->rewind;
-			*was = back->rewind;
-			snprintf(txt[HK_RW_AUTO], sizeof txt[0], "%s", T(S_SLOTS_AUTO));
-			snprintf(txt[HK_RW_ON], sizeof txt[0], "%s", T(S_MENU_ON_TITLE));
-			snprintf(txt[HK_RW_OFF], sizeof txt[0], "%s", T(S_MENU_OFF_TITLE));
+			/* One choice, round: a time, or Off */
+			*count = HK_TIME_OFF + 1;
+			*cur = hk_time(t, by_system(p));
+			*was = hk_time(back, by_system(p));
+			for (k = 0; k < HK_TIME_OFF; k++) snprintf(txt[k], sizeof txt[k], T(S_SPEED_SECONDS), hk_seconds(k));
+			snprintf(txt[HK_TIME_OFF], sizeof txt[0], "%s", T(S_MENU_OFF_TITLE));
 		}
-		break;
-	case HKR_LENGTH:
-		name = S_SPEED_LENGTH;
-		*count = gpu ? 0 : HK_RL_STEPS;
-		*cur = t->length;
-		*was = back->length;
-		for (k = 0; k < HK_RL_STEPS; k++) snprintf(txt[k], sizeof txt[k], T(S_SPEED_SECONDS), hk_seconds(k));
 		break;
 	case HKR_FF_SPEED:
 		name = S_HOTKEYS_FF_SPEED;
@@ -385,9 +396,9 @@ static str_id speed_row(hk_page *p, int id, const hk_table *t, const hk_table *b
 		/* Nothing to play where no rewind is saved */
 		name = S_SPEED_LAST;
 		if (gpu) *count = 0;
-		else if (!hk_saves(t, !p->s || p->s->rewind_on)) {
+		else if (!hk_saves(t, by_system(p))) {
 			*count = 1;
-			snprintf(txt[0], sizeof txt[0], "%s", T(S_SPEED_NEEDS_SAVES));
+			snprintf(txt[0], sizeof txt[0], "%s", T(S_MENU_OFF_TITLE));
 			break;
 		} else *count = HK_LT_STEPS;
 		*cur = t->last;
@@ -398,19 +409,14 @@ static str_id speed_row(hk_page *p, int id, const hk_table *t, const hk_table *b
 		break;
 	case HKR_SAVES:
 		name = S_SPEED_SAVES;
-		if (gpu) {
-			*count = 0;
-		} else if (p->s) {
-			*cur = hk_saves(t, p->s->rewind_on);
-			*was = hk_saves(back, p->s->rewind_on);
-		} else {
-			*count = HK_RW_STATES;
-			*cur = t->saves;
-			*was = back->saves;
-			snprintf(txt[HK_RW_AUTO], sizeof txt[0], "%s", T(S_SLOTS_AUTO));
-			snprintf(txt[HK_RW_ON], sizeof txt[0], "%s", T(S_MENU_ON_TITLE));
-			snprintf(txt[HK_RW_OFF], sizeof txt[0], "%s", T(S_MENU_OFF_TITLE));
+		if (gpu) *count = 0;
+		else if (!scope_rewinds(p, t)) {
+			*count = 1;
+			snprintf(txt[0], sizeof txt[0], "%s", T(S_MENU_OFF_TITLE));
+			break;
 		}
+		*cur = t->saves;
+		*was = back->saves;
 		break;
 	default:
 		name = S_SPEED_ALONE;
@@ -461,23 +467,19 @@ static bool speed_step(hk_page *p, int id, int d)
 	cur = (cur + count + d) % count;
 	switch (id) {
 	case HKR_REWIND:
-		if (!p->s) t.rewind = (signed char)cur;
 		/* What the scope under it says already is that scope's, so a
-		 * system set back to Auto's answer keeps nothing of its own */
-		else if (cur == was) t.rewind = back.rewind;
-		else t.rewind = cur ? HK_RW_ON : HK_RW_OFF;
+		 * system set back to it keeps nothing of its own */
+		if (cur == was) {
+			t.rewind = back.rewind;
+			t.length = back.length;
+		} else hk_time_set(&t, cur, p->s && p->scope != HKS_EVERY);
 		break;
-	case HKR_LENGTH:   t.length = (signed char)cur; break;
 	case HKR_FF_SPEED: t.ff = (signed char)cur; break;
 	case HKR_SLOW:     t.slow = (signed char)cur; break;
 	case HKR_FF_SOUND: t.ff_mute = !cur; break;
 	case HKR_VHS:      t.vhs = cur; break;
 	case HKR_LAST:     t.last = (signed char)cur; break;
-	case HKR_SAVES:
-		if (!p->s) t.saves = (signed char)cur;
-		else if (cur == was) t.saves = back.saves;
-		else t.saves = cur ? HK_RW_ON : HK_RW_OFF;
-		break;
+	case HKR_SAVES:    t.saves = cur; break;
 	default:           t.alone = (signed char)cur; break;
 	}
 	hks_put(p->scope, p->s ? p->s->tag : NULL, p->file, &t);
@@ -590,8 +592,11 @@ static int build(void *ctx, menu_row *rows, int max, const char **heading)
 			int count, cur, was;
 			const str_id name = speed_row(p, SPD_ORDER[j], &t, &back, j, &count, &cur, &was);
 
+			/* One that waits for another row is stopped at, for its line */
+			const bool waits = count == 1 && (SPD_ORDER[j] == HKR_LAST || SPD_ORDER[j] == HKR_SAVES);
+
 			if (!count) continue;
-			ROW(SPD_ORDER[j], ((menu_row){ T(name), p->spd_txt[j][cur], count > 1 }),
+			ROW(SPD_ORDER[j], ((menu_row){ T(name), p->spd_txt[j][cur], count > 1 || waits }),
 			    cur != was ? 1u : 0u, count > 1 ? MENU_SND_RING : MENU_SND_NO_A);
 			if (count > 1) CHOICES(count, cur, p->spd_lab[j]);
 		}

@@ -44,6 +44,13 @@ static bool whole(hks_scope scope, const char *tag, const char *file, const char
 	return true;
 }
 
+/* Every Game's Rewind was On for the heavier systems too until 1.1.3. It is a
+ * time now, and they have one of their own or none (hk_time_set) */
+static void every_time(hks_scope scope, hk_table *t)
+{
+	if (scope == HKS_EVERY && t->rewind == HK_RW_ON) t->rewind = HK_RW_AUTO;
+}
+
 /* The scope's own table; false, out untouched, with no key or one this
  * release cannot read (said once, and read as no key) */
 static bool own(hks_scope scope, const char *tag, const char *file, hk_table *out)
@@ -53,7 +60,10 @@ static bool own(hks_scope scope, const char *tag, const char *file, hk_table *ou
 
 	key_of(scope, tag, file, key, sizeof key);
 	if (!db_get_str(db_lib(), key, v, sizeof v, NULL)) return false;
-	if (whole(scope, tag, file, v, out)) return true;
+	if (whole(scope, tag, file, v, out)) {
+		every_time(scope, out);
+		return true;
+	}
 	if (!hk_load(v, &t)) {
 		static char said[KEY_MAX];
 

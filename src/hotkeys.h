@@ -55,10 +55,11 @@ extern const hk_act hk_order[HK_ACTS];
 enum { HK_FF_15, HK_FF_2, HK_FF_3, HK_FF_MAX, HK_FF_STEPS };
 #define HK_FF_DEFAULT HK_FF_2
 
-/* Rewind: by the system (config/systems.cfg's rewind| lines), or the
- * player's own On or Off */
+/* L2 and R2 alone: by the system, or the player's own On or Off. Rewind has
+ * the same three: for every game it is by the system (config/systems.cfg's
+ * rewind| lines) or Off, and a system's or a game's own time is On */
 enum { HK_RW_AUTO, HK_RW_ON, HK_RW_OFF, HK_RW_STATES };
-/* How far back it can go, in seconds: 10, 30 or 60 */
+/* Rewind's time, and a clip's, in seconds: 10, 30 or 60 */
 enum { HK_RL_10, HK_RL_30, HK_RL_60, HK_RL_STEPS };
 /* Slow motion's speed: 3/4x, 1/2x or 1/4x */
 /* Last Time On...: a game's last seconds played as it goes on from a save,
@@ -84,7 +85,7 @@ typedef struct {
 	bool        vhs;              /* a video tape's picture and words */
 	signed char alone;            /* L2 and R2 with no SELECT: HK_RW_*, by the system as Rewind is */
 	signed char last;             /* Last Time On..., HK_LT_* */
-	signed char saves;            /* Rewind Saves: HK_RW_*, by the system as Rewind is */
+	bool        saves;            /* Save Rewind Data, wherever Rewind is on */
 } hk_table;
 
 /* ZyperOS's own: the four with their shoulders, the Microphone on Y, the
@@ -119,9 +120,18 @@ const char *hk_slow_word(int slow);
 int hk_slow_quarters(int slow);
 int hk_seconds(int length);
 
-/* Whether a game rewinds: the player's On or Off, else its system's own */
+/* Whether a game rewinds: the player's own time or Off, else its system's own;
+ * and whether the tape's end is kept beside its saves */
 bool hk_rewinds(const hk_table *t, bool system_on);
 bool hk_saves(const hk_table *t, bool system_on);
+
+/* The Rewind row's choice, one for both halves of it: HK_RL_*, or HK_TIME_OFF.
+ * hk_time_set gives t that choice, `own` for a system's or a game's table,
+ * where a time is on whatever the system says. Every Game's is by the system
+ * still: the heavier ones are Off until they have a time of their own. */
+#define HK_TIME_OFF HK_RL_STEPS
+int hk_time(const hk_table *t, bool system_on);
+void hk_time_set(hk_table *t, int time, bool own);
 
 /* Everything of t Diatom is told but the keys, the RUN fields after
  * hotkeys= and SETHOTKEYS's after keys=, tabs between: "ffspeed=2\trewind=30

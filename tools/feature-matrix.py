@@ -2029,7 +2029,7 @@ ROWS = [
                         "`mk/clipcores-check.sh`",
         check="`make -C diatom check-rewind`, `make check-hotkeys`, `make check-clipcores`", guide="in-a-game"),
     row("Sound", "Clips from a rewind",
-        "Yes on every handheld: X while you hold Rewind saves the last 30 seconds, Album plays it and the game can be "
+        "Yes on every handheld: X while you hold Rewind saves the last 10, 30 or 60 seconds, Album plays it and the game can be "
         "played on from any moment. Only with an emulator that was measured to play one back "
         "(`diatom/src/clipcores.h`)",
         everywhere, add="nothing. A new or changed core is measured first (`mk/clipcores-check.sh`)",

@@ -4,7 +4,7 @@
  *
  *   clipcore CORE GAME SYSTEM FOLDER [PICTURES]
  *
- * A clip is the last 30 seconds of a game's rewind: a state a second and the
+ * A clip is as much of a game's rewind as the player keeps: a state a second and the
  * buttons between them, run again by the core (diatom/src/rewind.h). So it is
  * the game only in a core that does the same from the same state twice, which
  * no core says of itself. Here with Diatom's own rewind.c:

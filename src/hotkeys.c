@@ -50,7 +50,7 @@ void hk_default(hk_table *t)
 	t->vhs = true;
 	t->alone = HK_RW_AUTO;
 	t->last = HK_LT_DAY;
-	t->saves = HK_RW_AUTO;
+	t->saves = true;
 }
 
 /* The keys as they were before Rewind, which a "1;" table's pairs differ
@@ -141,7 +141,22 @@ bool hk_rewinds(const hk_table *t, bool system_on)
 
 bool hk_saves(const hk_table *t, bool system_on)
 {
-	return t->saves == HK_RW_AUTO ? system_on : t->saves == HK_RW_ON;
+	return t->saves && hk_rewinds(t, system_on);
+}
+
+int hk_time(const hk_table *t, bool system_on)
+{
+	return hk_rewinds(t, system_on) ? t->length : HK_TIME_OFF;
+}
+
+void hk_time_set(hk_table *t, int time, bool own)
+{
+	if (time < 0 || time >= HK_TIME_OFF) {
+		t->rewind = HK_RW_OFF;
+		return;
+	}
+	t->rewind = own ? HK_RW_ON : HK_RW_AUTO;
+	t->length = (signed char)time;
 }
 
 void hk_run_speed(const hk_table *t, bool system_on, bool free_l2, bool free_r2, char *out, size_t n)
@@ -235,7 +250,7 @@ void hk_store(const hk_table *t, char *out, size_t n)
 	if (t->vhs != def.vhs) pair_add(out, n, &at, "vhs", YES_NO[t->vhs]);
 	if (t->alone != def.alone) pair_add(out, n, &at, "alone", YES_NO[t->alone == HK_RW_ON]);
 	if (t->last != def.last) pair_add(out, n, &at, "lasttime", LAST_WORD[t->last]);
-	if (t->saves != def.saves) pair_add(out, n, &at, "rwsaves", YES_NO[t->saves == HK_RW_ON]);
+	if (t->saves != def.saves) pair_add(out, n, &at, "rwsaves", YES_NO[t->saves]);
 }
 
 /* The speed's four as ZyperOS has them today, nobody's own */
@@ -289,7 +304,7 @@ static int pair_read(hk_table *t, const char *name, size_t nl, const char *value
 	case 5: t->vhs = v; break;
 	case 6: t->alone = v ? HK_RW_ON : HK_RW_OFF; break;
 	case 7: t->last = (signed char)v; break;
-	case 8: t->saves = v ? HK_RW_ON : HK_RW_OFF; break;
+	case 8: t->saves = v; break;
 	}
 	return 1;
 }

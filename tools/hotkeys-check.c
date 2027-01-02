@@ -235,13 +235,33 @@ static void speeds(void)
 	ck(!strcmp(s, "2;ffmute:1,rwon:1,rwsecs:60,slow:0.25,vhs:0,alone:0") && hk_load(s, &t) && hk_equal(&t, &u),
 	   "all of it kept and read back");
 	hk_run_speed(&u, false, true, true, s, sizeof s);
-	ck(!strcmp(s, "ffspeed=2\tslow=0.25\tffmute=1\trewind=60"), "and told: On over the system's Off, no look, no L2 and R2 alone");
+	ck(!strcmp(s, "ffspeed=2\tslow=0.25\tffmute=1\trewind=60\trewsave=1\tlasttime=day"), "and told: On over the system's Off, no look, no L2 and R2 alone, its tape kept beside its saves");
 	u.alone = HK_RW_ON;
 	hk_store(&u, s, sizeof s);
 	ck(strstr(s, ",alone:1") && hk_load(s, &t) && t.alone == HK_RW_ON, "On kept beside Auto, and read back");
 	u.alone = HK_RW_OFF;
 	u.rewind = HK_RW_OFF;
 	ck(!hk_rewinds(&u, true), "Off over the system's On");
+	ck(!hk_saves(&u, true), "and nothing of a tape to keep");
+	/* The row's one choice: 10, 30, 60 Seconds or Off */
+	hk_default(&u);
+	ck(hk_time(&u, true) == HK_RL_30 && hk_time(&u, false) == HK_TIME_OFF, "30 Seconds from the start, a heavier system's Off");
+	hk_time_set(&u, HK_RL_60, false);
+	ck(hk_time(&u, true) == HK_RL_60 && hk_time(&u, false) == HK_TIME_OFF, "60 for every game: a heavier system's stays Off");
+	hk_time_set(&u, HK_TIME_OFF, false);
+	ck(hk_time(&u, true) == HK_TIME_OFF, "Off for every game");
+	hk_time_set(&u, HK_RL_10, true);
+	ck(hk_time(&u, false) == HK_RL_10 && hk_saves(&u, false), "a heavier system's own 10 is on, and its saves keep the tape");
+	u.saves = false;
+	hk_store(&u, s, sizeof s);
+	ck(!strcmp(s, "2;rwon:1,rwsecs:10,rwsaves:0") && hk_load(s, &t) && hk_equal(&t, &u), "kept in the words of before, and read back");
+	ck(hk_load("2;rwsaves:1", &t) && t.saves, "Rewind Saves that was On is On");
+	u.ff_mute = true;
+	u.length = HK_RL_60;
+	u.slow = HK_SM_14;
+	u.vhs = false;
+	u.alone = HK_RW_OFF;
+	u.rewind = HK_RW_OFF;
 	for (i = 0; i < sizeof BAD / sizeof BAD[0]; i++) ck(!hk_load(BAD[i], &t), BAD[i]);
 	/* The longest a table can be, held by what keeps it */
 	for (i = 0; i < HK_ACTS; i++) u.key[i] = i < HK_KEYS ? (signed char)((i + 3) % HK_KEYS) : HK_NONE;
@@ -290,6 +310,17 @@ static void scopes(void)
 	hks_reset(HKS_EVERY, NULL, NULL);
 	ck(!db_has(db_lib(), "hotkeys.NES") && !db_has(db_lib(), "hotkeys") && !db_has(db_lib(), "hotkeys2") &&
 	   !hks_get(HKS_GAME, "NES", "a.nes", &t) && hk_equal(&t, &def), "Reset Hotkeys: ZyperOS's own again");
+	/* On for every game, as it was until 1.1.3: a time for the simpler
+	 * systems, and a heavier one that was given it stays on */
+	db_set_str(db_lib(), "hotkeys", "1;");
+	db_set_str(db_lib(), "hotkeys2", "2;rwon:1,rwsecs:60");
+	ck(hks_get(HKS_EVERY, NULL, NULL, &t) && hk_time(&t, true) == HK_RL_60 && !hk_rewinds(&t, false), "Every Game's On is its time");
+	ck(!hks_get(HKS_GAME, "PS1", "a.cue", &t) && hk_time(&t, false) == HK_TIME_OFF, "and a heavier system is Off");
+	db_set_str(db_lib(), "hotkeys.PS1", "1;");
+	db_set_str(db_lib(), "hotkeys2.PS1", "2;rwon:1");
+	ck(!hks_get(HKS_GAME, "PS1", "a.cue", &t) && hk_time(&t, false) == HK_RL_30, "but for its own On");
+	hks_reset(HKS_SYSTEM, "PS1", NULL);
+	hks_reset(HKS_EVERY, NULL, NULL);
 	/* a system set to Every Game's own keeps no key */
 	hks_put(HKS_SYSTEM, "NES", NULL, &def);
 	ck(!db_has(db_lib(), "hotkeys.NES"), "a scope equal to its fallback keeps no key");

@@ -20,7 +20,7 @@ ko = 되감기 및 속도
 ru = Перемотка и скорость
 
 [speed.rewind]
-note = A row: whether a game can be rewound. Its value is slots.auto (by the system), menu.on_title or menu.off_title, or speed.not_here. As hotkeys.rewind, as a noun where the language writes a switch so.
+note = A row: how far back a game can be rewound, and how long a clip is. Its value is speed.seconds, menu.off_title or speed.not_here. As hotkeys.rewind, as a noun where the language writes a switch so.
 en = Rewind
 zh-Hans = 倒带
 es = Rebobinar
@@ -47,22 +47,8 @@ vi = Không có
 ko = 사용 불가
 ru = Недоступно
 
-[speed.length]
-note = A row: how far back a game can be rewound. Its value is speed.seconds.
-en = Rewind Length
-zh-Hans = 倒带时长
-es = Tiempo atrás
-pt-BR = Tempo de retrocesso
-fr = Durée de retour
-de = Rückspuldauer
-ja = 巻き戻しの長さ
-it = Durata riavvolgi
-vi = Độ dài tua lại
-ko = 되감기 길이
-ru = Глубина перемотки
-
 [speed.seconds]
-note = A value of speed.length: %d is 10, 30 or 60.
+note = A value of speed.rewind: %d is 10, 30 or 60.
 en = %d Seconds
 zh-Hans = %d 秒
 es = %d segundos
@@ -132,7 +118,7 @@ ko = L2·R2만으로 조작
 ru = Только L2 и R2
 
 [speed.rewind_note]
-note = The line under the list on speed.rewind where it is On or Off.
+note = The line under the list on speed.rewind for a simpler system or a game of one (NES, SNES, Game Boy).
 en = Goes back in the game.
 zh-Hans = 在游戏中往回倒。
 es = Vuelve atrás en el juego.
@@ -145,23 +131,23 @@ vi = Quay ngược lại trò chơi.
 ko = 게임을 뒤로 되돌립니다.
 ru = Возвращает игру назад.
 
-[speed.rewind_auto_note]
-note = The line under the list on speed.rewind where it is slots.auto, which is on for the simpler systems (NES, SNES, Game Boy) and off for the heavier ones (PlayStation, arcade games).
-en = Auto: on for simpler systems.
-zh-Hans = 自动：较简单的系统开启。
-es = Auto: sí en sistemas sencillos.
-pt-BR = Auto: sim em sistemas simples.
-fr = Auto : systèmes simples.
-de = Auto: an bei einfachen Systemen.
-ja = 自動：軽いシステムでオン。
-it = Auto: sui sistemi più semplici.
-vi = Tự động: hệ máy đơn giản.
-ko = 자동: 가벼운 시스템만 켜짐
-ru = Авто: вкл. для простых систем.
+[speed.rewind_every_note]
+note = The line under the list on speed.rewind for every game: the heavier systems (PlayStation, Nintendo DS, arcade games) do not take this time, they are Off until the player sets one for them.
+en = Heavier systems start at Off.
+zh-Hans = 较重的系统默认关闭。
+es = Sistemas pesados: desactivado.
+pt-BR = Sistemas pesados: desativado.
+fr = Systèmes lourds : désactivé.
+de = Schwere Systeme: anfangs aus.
+ja = 重いシステムは最初はオフ。
+it = Sistemi pesanti: disattivo.
+vi = Hệ máy nặng: ban đầu tắt.
+ko = 무거운 시스템은 처음엔 꺼짐
+ru = Тяжёлые системы: сначала выкл.
 
 [speed.rewind_heavy_note]
 note = The line under the list on speed.rewind for a system it is off for from the start (PlayStation, arcade games).
-en = Games may stutter with it on.
+en = Games may stutter with Rewind on.
 zh-Hans = 开启后游戏可能会卡顿。
 es = El juego puede dar tirones.
 pt-BR = O jogo pode engasgar.
@@ -172,20 +158,6 @@ it = Il gioco può andare a scatti.
 vi = Trò chơi có thể bị giật.
 ko = 켜면 끊길 수 있습니다.
 ru = Игра может подтормаживать.
-
-[speed.length_note]
-note = The line under the list on speed.length.
-en = How far back a game can go.
-zh-Hans = 最多可以倒回多久。
-es = Hasta dónde puede volver.
-pt-BR = Até onde o jogo pode voltar.
-fr = Jusqu'où le jeu peut revenir.
-de = Wie weit es zurückgeht.
-ja = どこまで戻れるか。
-it = Fin dove può tornare.
-vi = Tua lại được bao xa.
-ko = 얼마나 되돌릴 수 있는지
-ru = Насколько назад можно уйти.
 
 [speed.slow_note]
 note = The line under the list on speed.slow. Rewind is hotkeys.rewind, the hotkey.
@@ -328,17 +300,17 @@ ko = 항상
 ru = Всегда
 
 [speed.saves]
-note = A row: a save keeps its last 10 seconds of rewind in a file beside it. Title Case where English writes one.
-en = Rewind Saves
-zh-Hans = 保存倒带
+note = A switch: a save keeps the last 10 seconds of rewind in a file beside it, so the game can be rewound right after the player returns to it. Title Case where English writes one.
+en = Save Rewind Data
+zh-Hans = 保存倒带数据
 es = Guardar rebobinado
 pt-BR = Salvar rebobinagem
 fr = Garder le rembobinage
-de = Rückspulen sichern
+de = Rückspuldaten sichern
 ja = 巻き戻しを保存
 it = Salva riavvolgimento
-vi = Lưu tua lại
-ko = 되감기 저장
+vi = Lưu dữ liệu tua lại
+ko = 되감기 데이터 저장
 ru = Перемотка для сохранений
 
 [speed.last_note]
@@ -356,32 +328,32 @@ ko = 마지막 10초를 보여 줍니다.
 ru = Показывает последние 10 с.
 
 [speed.saves_note]
-note = The line under the list on speed.saves, for a system whose files are small.
-en = Up to 0.3 MB a save. It adds up.
-zh-Hans = 每个存档最多 0.3 MB。
-es = Hasta 0,3 MB por guardado.
-pt-BR = Até 0,3 MB por save.
-fr = Jusqu'à 0,3 Mo par sauvegarde.
-de = Bis zu 0,3 MB je Spielstand.
-ja = セーブ1つにつき最大 0.3 MB。
-it = Fino a 0,3 MB a salvataggio.
-vi = Tối đa 0,3 MB mỗi bản lưu.
-ko = 저장당 최대 0.3 MB
-ru = До 0,3 МБ на сохранение.
+note = The line under the list on speed.saves, for every game and for the simpler systems: 10 seconds of rewind are kept beside each save of a game.
+en = Keeps 10 seconds with each save.
+zh-Hans = 每个存档保留 10 秒倒带。
+es = Guarda 10 s con cada partida.
+pt-BR = Guarda 10 s com cada save.
+fr = 10 s avec chaque sauvegarde.
+de = Behält 10 s zu jedem Spielstand.
+ja = セーブごとに10秒分を残します。
+it = Tiene 10 s con ogni salvataggio.
+vi = Giữ 10 giây cho mỗi bản lưu.
+ko = 저장마다 10초를 함께 보관
+ru = По 10 с к каждому сохранению.
 
 [speed.saves_big_note]
-note = The line under the list on speed.saves, for a system whose files are big.
-en = About 2 MB a save. It adds up.
-zh-Hans = 每个存档约 2 MB。
-es = Unos 2 MB por guardado.
-pt-BR = Cerca de 2 MB por save.
-fr = Environ 2 Mo par sauvegarde.
-de = Etwa 2 MB je Spielstand.
-ja = セーブ1つにつき約 2 MB。
-it = Circa 2 MB a salvataggio.
-vi = Khoảng 2 MB mỗi bản lưu.
-ko = 저장당 약 2 MB
-ru = Около 2 МБ на сохранение.
+note = The line under the list on speed.saves, for a heavier system (PlayStation), whose files are big.
+en = Adds about 2 MB to each save.
+zh-Hans = 每个存档增加约 2 MB。
+es = Suma unos 2 MB a cada guardado.
+pt-BR = Soma cerca de 2 MB a cada save.
+fr = Ajoute environ 2 Mo par sauvegarde.
+de = Etwa 2 MB mehr je Spielstand.
+ja = セーブごとに約 2 MB 増えます。
+it = Aggiunge circa 2 MB a salvataggio.
+vi = Thêm khoảng 2 MB mỗi bản lưu.
+ko = 저장마다 약 2 MB 추가
+ru = Плюс около 2 МБ на сохранение.
 
 [speed.guide]
 note = A row, and the page it opens: every button of rewind and fast forward. Title Case where English writes one.
@@ -706,18 +678,18 @@ ko = 위는 뒤로, 아래는 앞으로
 ru = Вверх — назад, вниз — вперёд.
 
 [speed.g_clip_note]
-note = The line under speed.g_clip. Album is the home's, as album.txt names it.
-en = The last 30 seconds, in Album.
-zh-Hans = 最后 30 秒，存入相册。
-es = Últimos 30 segundos, en Álbum.
-pt-BR = Últimos 30 segundos, no Álbum.
-fr = 30 dernières secondes, Album.
-de = Letzte 30 Sekunden, im Album.
-ja = 最後の30秒をアルバムへ。
-it = Ultimi 30 secondi, in Album.
-vi = 30 giây cuối, trong Album.
-ko = 마지막 30초를 앨범에.
-ru = Последние 30 секунд, в Альбоме.
+note = The line under speed.g_clip. Album is the home's, as album.txt names it. %d is 10, 30 or 60, Rewind's own time.
+en = The last %d seconds, in Album.
+zh-Hans = 最后 %d 秒，存入相册。
+es = Últimos %d segundos, en Álbum.
+pt-BR = Últimos %d segundos, no Álbum.
+fr = %d dernières secondes, Album.
+de = Letzte %d Sekunden, im Album.
+ja = 最後の%d秒をアルバムへ。
+it = Ultimi %d secondi, in Album.
+vi = %d giây cuối, trong Album.
+ko = 마지막 %d초를 앨범에.
+ru = Последние %d секунд, в Альбоме.
 
 [speed.g_undo_note]
 note = The line under speed.g_undo.
@@ -748,15 +720,29 @@ ko = 그 전까지 되감고 놓기
 ru = Отмотайте до события и отпустите.
 
 [speed.needs_saves]
-note = The value of speed.last while speed.saves is off: a quiet row.
-en = No Rewind Saves
-zh-Hans = 未保存倒带
-es = Nada guardado
-pt-BR = Nada salvo
-fr = Rien de gardé
-de = Nichts gesichert
-ja = 保存なし
-it = Nulla salvato
-vi = Không lưu tua
-ko = 저장 안 함
-ru = Не сохраняется
+note = The line under the list on speed.last while speed.saves, named here as its row names it or as the row under this one, is off.
+en = Turn on Save Rewind Data first.
+zh-Hans = 请先开启“保存倒带数据”。
+es = Activa Guardar rebobinado.
+pt-BR = Ligue Salvar rebobinagem.
+fr = Activez Garder le rembobinage.
+de = Erst Rückspuldaten sichern an.
+ja = 先に「巻き戻しを保存」をオン。
+it = Attiva Salva riavvolgimento.
+vi = Hãy bật Lưu dữ liệu tua lại trước.
+ko = 먼저 되감기 데이터 저장을 켜세요.
+ru = Сначала включите строку ниже.
+
+[speed.needs_rewind]
+note = The line under the list on speed.last, speed.saves and speed.g_clip while speed.rewind, named here as its row names it, is off.
+en = Turn on Rewind first.
+zh-Hans = 请先开启“倒带”。
+es = Activa antes Rebobinar.
+pt-BR = Ligue antes Retroceder.
+fr = Activez d'abord Rembobinage.
+de = Erst Zurückspulen einschalten.
+ja = 先に「巻き戻し」をオン。
+it = Attiva prima Riavvolgi.
+vi = Hãy bật Tua lại trước.
+ko = 먼저 되감기를 켜세요.
+ru = Включите перемотку назад.

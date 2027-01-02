@@ -2878,22 +2878,26 @@ EXTRA.setdefault("hotkeys-ff-set", ("demo", "PS1", ["--hotkeys", "8"]))
 SHOT_LIB["hotkeys-ff-set"] = {"hotkeys": "2;ffwd:y,mic:none"}
 # Rewind and Speed (src/hotkeys_screen.h), the cursor on each row in turn for
 # its footer: MENU > System's (120 Fast Forward Speed, 121 Sound, 122 Rewind,
-# 123 Rewind Length, 124 Slow Motion Speed, 125 VHS Effect, 126 L2 and R2
-# Alone), Rewind On and every row changed; and a game's, on a system that
+# 124 Slow Motion Speed, 125 VHS Effect, 126 L2 and R2
+# Alone), and every row changed; and a game's, on a system that
 # rewinds from the start, on one the player turns it on for, and on one that
 # cannot
-for _name, _row in (("ff", "120"), ("sound", "121"), ("rewind", "122"), ("length", "123"),
+for _name, _row in (("ff", "120"), ("sound", "121"), ("rewind", "122"),
                     ("slow", "124"), ("vhs", "125"), ("alone", "126"), ("last", "127"), ("saves", "128"), ("guide", "129")):
     EXTRA.setdefault("speed-" + _name, ("demo", "PS1", ["--hotkeys", _row]))
 # Last Time On... with nothing kept to play, and the Button Guide, each row's line
-EXTRA.setdefault("speed-last-off", ("demo", "PS1", ["--hotkeys", "128"]))
+EXTRA.setdefault("speed-last-off", ("demo", "PS1", ["--hotkeys", "127"]))
 SHOT_LIB["speed-last-off"] = {"hotkeys": "2;rwsaves:0"}
+# Rewind Off: the two rows that wait for it say so, and so does the clip's line
+for _name, _row in (("last", "127"), ("saves", "128"), ("clip", "151")):
+    EXTRA.setdefault("speed-off-" + _name, ("demo", "PS1", ["--hotkeys", _row]))
+    SHOT_LIB["speed-off-" + _name] = {"hotkeys": "2;rwon:0"}
 EXTRA.setdefault("speed-last-always", ("demo", "PS1", ["--hotkeys", "127"]))
 SHOT_LIB["speed-last-always"] = {"hotkeys": "2;lasttime:always"}
 for _row in (140, 141, 142, 143, 146, 147, 148, 149, 150, 151, 152, 153):
     EXTRA.setdefault("speed-guide-%d" % _row, ("demo", "SFC", ["--screen", "games", "--hk-game", "--hotkeys", str(_row)]))
 EXTRA.setdefault("speed-set", ("demo", "PS1", ["--hotkeys", "122"]))
-SHOT_LIB["speed-set"] = {"hotkeys": "2;ffspeed:max,ffmute:1,rwon:1,rwsecs:60,slow:0.25,vhs:0,alone:0"}
+SHOT_LIB["speed-set"] = {"hotkeys": "2;ffspeed:max,ffmute:1,rwsecs:60,slow:0.25,vhs:0,alone:0"}
 # L2 and R2 Alone on On for every game, which takes the two from PS1 and N64 games
 EXTRA.setdefault("speed-alone-on", ("demo", "PS1", ["--hotkeys", "126"]))
 SHOT_LIB["speed-alone-on"] = {"hotkeys": "2;alone:1"}

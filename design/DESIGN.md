@@ -11599,20 +11599,22 @@ L2 is slow motion while it is held.
 **Rewind and Speed** is their page, the other half of the hotkeys' table, with
 its scopes and its footer: **MENU > System > Rewind and Speed**, and a game's
 Controls tab under Hotkeys. Every row is a choice, round on Left and Right, A
-its list: **Rewind** (Auto, On, Off; a system's and a game's On or Off, what
-Auto comes to there), **Rewind Length** (10, 30, 60 Seconds), **Fast Forward
+its list: **Rewind** (10, 30, 60 Seconds, Off: how far back a game goes, and
+how long a clip is), **Fast Forward
 Speed** (1.5x, 2x, 3x, Max), **Slow Motion Speed** (3/4x, 1/2x, 1/4x),
 **Sound** (Off, Follow Speed), **VHS Effect** and **L2 and R2 Alone** (Auto,
 On, Off; a system's and a game's Auto says what it comes to there: `Auto · On`,
-`Auto · Off`, or the one button that is free), **Last Time On...** (Off, After a Day, Always) and **Rewind Saves** (Auto,
-On, Off). A row that can do nothing here is quiet and says why in its value,
+`Auto · Off`, or the one button that is free), **Last Time On...** (Off, After a Day, Always) and **Save Rewind Data** (On,
+Off). A row that can do nothing here is quiet and says why in its value,
 as everywhere: L2 and R2 Alone **Not Available** where both have a job that
 stays (a DS game's screens and stylus, or one the player gave), or the game is
-a program of its own (OpenBOR), Last Time On... **No Rewind Saves** while those are off. Auto is on for the systems with a `rewind|` line in config/systems.cfg,
-measured on the slowest handheld, and off for the rest, where the footer says
-the games may stutter. A system whose cores draw with the GPU cannot rewind:
-its row is quiet and says **Not Available**, and Rewind Length and VHS Effect
-are not there; slow motion and Fast Forward are. Reset Hotkeys puts the keys
+a program of its own (OpenBOR), Last Time On... and Save Rewind Data are **Off** while what they need is, and
+the cursor stops there for the footer, which says what to turn on. Every Game's
+time is for the systems with a `rewind|` line in config/systems.cfg, measured
+on the slowest handheld. The rest are Off whatever it says, until the system or
+the game has a time of its own; the footer says the games may stutter. A system whose cores draw with the GPU cannot rewind:
+its row is quiet and says **Not Available**, and VHS Effect
+is not there; slow motion and Fast Forward are. Reset Hotkeys puts the keys
 back and leaves these.
 
 **Button Guide**, the list's row under those, opens a list of every button of
@@ -11624,7 +11626,7 @@ It is a list and not a read-only page (11.28) because each row needs its line.
 **While Rewind is held:** R2 goes forward again, Left and Right step a
 picture at a time, A sets a mark and B goes back to it and times the try, Up
 and Down jump to a save or a mark, Y puts the game back where it was, and X saves the
-last 30 seconds as a clip (11.68). A Load or a Reset is on the tape too, so a
+whole tape, as long as Rewind's time, as a clip (11.68). A Load or a Reset is on the tape too, so a
 rewind right after one undoes it. A mark is a place on the tape and goes with
 it, so B only goes where a rewind shows. It writes Undo Load's state first, as
 each load does, and stays where it is when the game's battery save changed
@@ -11638,17 +11640,19 @@ MARK IN THIS GAME there, as a return could put an older save on the card.
 was made: the core's `gambatte_gb_link_mode` says so, which the launcher sets
 for each of them. The keys say NOT WITH A LINK CABLE.
 
-**Rewind Saves** puts the last 10 seconds beside a save state, as
+**Save Rewind Data** puts the last 10 seconds beside a save state, as
 `<state less .state>.rew` (diatom/src/rewsave.h): the changes and the pad, no
 pictures. It is bound to its state's own bytes and left alone beside another;
 the state is the same file with it and without it. It goes with its state in a
 rename, a delete and Sync. **Last Time On...** plays those seconds as a game
-goes on from its save, and any button ends it. Auto Off counts there as in the
+goes on from its save, and any button ends it. Its sound is made as it is heard:
+a turn that is late lowers its speed a little and leaves no gap (`ts_chase_speed`). Auto Off counts there as in the
 game, and 30 seconds after the end with nobody there the game's menu opens.
 
 **How it goes back** is Diatom's (diatom/src/rewind.h): a state of the game a
 few times a second, each kept as what changed, with the pictures and the sound
-between them, in memory and never on the card. **How it looks** is a video
+between them, in memory and never on the card. It takes a quarter of the memory
+that is free as the game starts, and 48 MB where that is less. **How it looks** is a video
 tape's (diatom/src/tapelook.h), from what recorders do and nothing made up:
 bars of noise that move as the head crosses the tracks, a flutter at the
 picture's foot, a jump now and then, and **REW**, **FF** and **SLOW** in a

@@ -1928,13 +1928,14 @@ emulator's own turbo; on gpSP, which has none, they do nothing.
 - **While you hold Rewind:** Left and Right step one picture at a time, Up and
   Down jump to a save or a mark, A sets a mark, and B goes back to it and
   times each try. A mark lasts as long as the
-  tape does (**Rewind Length**). B keeps the game as it was first, for **Undo
+  tape does (**Rewind**'s time in the settings). B keeps the game as it was first, for **Undo
   Load** in the menu, and does not go back past a save the game made since.
   There are no marks where the emulator keeps the save to itself, as ZyperOS
   cannot see it there: Neo Geo Pocket, Atari Lynx, Pokémon Mini, arcade, MAME,
   Neo Geo, MSX2, 3DO and PICO-8.
-- **Save a clip:** press X while you hold Rewind. It saves the last 30
-  seconds of play, wherever on the tape you are, and
+- **Save a clip:** press X while you hold Rewind. It saves the last 10, 30
+  or 60 seconds of play, the time **Rewind** is set to, wherever on the tape you
+  are, and
   [Album](#album) plays it. Clips work for NES, SNES, Game Boy, Game Boy
   Color, Game Boy Advance, Genesis, Sega CD, 32X, Master System, Game
   Gear, SG-1000, TurboGrafx-16, Neo Geo Pocket, WonderSwan, Atari 2600,
@@ -1953,15 +1954,14 @@ system or Every Game:
 
 | | |
 |---|---|
-| **Rewind** | `Auto`, `On` or `Off`. Auto is on for the systems your handheld runs with time to spare (NES, SNES, Genesis, Game Boy, Game Boy Advance and others like them) and off for the heavier ones (PlayStation, Nintendo DS, arcade games), whose games may stutter with it on. Nintendo 64, Dreamcast, NAOMI, Atomiswave, Saturn and PSP games cannot rewind; slow motion and fast forward work there |
-| **Rewind Length** | how far back a game can go: `10`, `30` or `60 Seconds` |
+| **Rewind** | how far back a game can go, and how long a clip is: `10`, `30` or `60 Seconds`, or `Off`. The systems your handheld runs with time to spare (NES, SNES, Genesis, Game Boy, Game Boy Advance and others like them) use this time. The heavier ones (PlayStation, Nintendo DS, arcade games) start at `Off`, as their games may stutter with Rewind on: give one a time of its own in a game's Controls tab. A game with big save states can hold less than 60 seconds where memory is short. Nintendo 64, Dreamcast, NAOMI, Atomiswave, Saturn and PSP games cannot rewind; slow motion and fast forward work there |
 | **Fast Forward Speed** | `1.5x`, `2x`, `3x` or `Max`. Max has no top: the game runs as fast as the handheld can, and On-Screen Stats says the speed it reached |
 | **Slow Motion Speed** | `3/4x`, `1/2x` or `1/4x` |
 | **Sound** | `Follow Speed`, the game's sound faster, slower or backward with the picture, or `Off`, silence at every speed but the normal one |
 | **VHS Effect** | the lines, the jumps and the words of a video tape while a game rewinds, and its words at the other speeds |
 | **L2 and R2 Alone** | whether L2 and R2 work without SELECT: `Auto`, `On` or `Off`. Auto is on where games can spare them, and for a system or a game it says which: `Auto · On` or `Auto · Off`. With On, the game does not get those two buttons. A button you gave another job in the Controls tab keeps it, and one you set to None is free. `Not Available` on Nintendo DS, whose L2 and R2 are the screens and the stylus, and where a game runs without Diatom, such as OpenBOR |
-| **Last Time On...** | your last 10 seconds, played before a game goes on from its save: `Off`, `After a Day` away or `Always`. Any button skips it; with nobody there, the game waits in its menu after half a minute. It needs Rewind Saves |
-| **Rewind Saves** | `Auto`, `On` or `Off`: the last 10 seconds are kept beside each save state, so you can rewind as soon as you go on. Auto is on where Rewind's Auto is. Up to 0.3 MB a save there, about 2 MB on the heavier systems |
+| **Last Time On...** | your last 10 seconds, played before a game goes on from its save: `Off`, `After a Day` away or `Always`. Any button skips it; with nobody there, the game waits in its menu after half a minute. It needs Save Rewind Data |
+| **Save Rewind Data** | `On` or `Off`: the last 10 seconds are kept beside each save state, so you can rewind as soon as you return to a game. It works wherever Rewind is on. Up to 0.3 MB a save on the simpler systems, about 2 MB on the heavier ones |
 
 Achievements go back with the game: the progress toward one is what it was at
 that moment, and one already won stays won.

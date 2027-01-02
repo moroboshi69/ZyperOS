@@ -1133,7 +1133,7 @@ Yes on every handheld: Diatom keeps the game's last moments in memory, and syste
 
 <details><summary>How the table knows</summary>
 
-Yes on every handheld: X while you hold Rewind saves the last 30 seconds, Album plays it and the game can be played on from any moment. Only with an emulator that was measured to play one back (`diatom/src/clipcores.h`).
+Yes on every handheld: X while you hold Rewind saves the last 10, 30 or 60 seconds, Album plays it and the game can be played on from any moment. Only with an emulator that was measured to play one back (`diatom/src/clipcores.h`).
 
 </details>
 

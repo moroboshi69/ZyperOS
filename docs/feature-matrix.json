@@ -570,7 +570,7 @@
    "id": "clips-from-a-rewind",
    "group": "Sound",
    "name": "Clips from a rewind",
-   "rule": "Yes on every handheld: X while you hold Rewind saves the last 30 seconds, Album plays it and the game can be played on from any moment. Only with an emulator that was measured to play one back (`diatom/src/clipcores.h`)",
+   "rule": "Yes on every handheld: X while you hold Rewind saves the last 10, 30 or 60 seconds, Album plays it and the game can be played on from any moment. Only with an emulator that was measured to play one back (`diatom/src/clipcores.h`)",
    "since": "1.1.3",
    "cells": [{"on": ["pixel2","brick","smartpro","r36s","rg35xxsp","g350","smartpros","r36splus","r36h","rgb20s","brickpro","r36hpromax","r36ultrax","r36ultra","r36pro","rx6h","k36","r36xx"],"state": "untried","why": "it is the same on every handheld, and nobody has saved and played a clip on it yet","links": ["board/588","pull/1690"]}],
    "how": []
