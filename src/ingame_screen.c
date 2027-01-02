@@ -403,11 +403,9 @@ static int slot_strip(app *a, SDL_Texture *bg, int saving)
 
 			if (port) port_saves_slot(slot, NULL, 0, pth, sizeof pth);
 			else slot_preview_path(a, o, g, slot, pth, sizeof pth);
-			SDL_Surface *sf = pic_there(pth, sizeof pth) ? IMG_Load(pth) : NULL;
-			if (sf) {
-				sv.thumb[i] = SDL_CreateTextureFromSurface(a->r, sf);
-				SDL_FreeSurface(sf);
-			}
+			/* Convert 24-bit BMPs to ARGB8888 via load_image so opengles2 does not render RGB888 black */
+			if (pic_there(pth, sizeof pth))
+				sv.thumb[i] = load_image(a->r, pth, NULL, NULL, NULL);
 		}
 		/* Loading starts on the newest thing there is to load, which is
 		 * almost always Auto. Saving is decided after the loop, below,
@@ -1998,14 +1996,11 @@ static void qs_draw(void *app_, int k, int x, int y, int w, int h)
 	if (k < 0 || k >= GM_SLOTS) return;
 	if (!g_qs_tried[k] && qs_game(a, &o, &g)) {
 		char pth[LIB_PATH * 2];
-		SDL_Surface *sf;
 
 		g_qs_tried[k] = true;
 		slot_preview_path(a, o, g, k + 1, pth, sizeof pth);
-		if (pic_there(pth, sizeof pth) && (sf = IMG_Load(pth))) {
-			g_qs_tex[k] = SDL_CreateTextureFromSurface(a->r, sf);
-			SDL_FreeSurface(sf);
-		}
+		if (pic_there(pth, sizeof pth))
+			g_qs_tex[k] = load_image(a->r, pth, NULL, NULL, NULL);
 	}
 	in = ds_preview_screen_begin(a->r, &screen);
 	if (g_qs_tex[k]) {
