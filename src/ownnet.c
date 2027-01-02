@@ -1,12 +1,31 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Another handheld's own network, looked for and joined (src/ownnet.h) */
 #include "ownnet.h"
+#include "fileio.h"
 #include "hotspotuse.h"
 
 #include "platform.h"
 #include "wdog.h"
 #include "wifi.h"
 #include "wifinow.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+/* How the first scan found Wi-Fi, from then to the end: ownnet_left's */
+#ifndef OWNNET_WAS
+#define OWNNET_WAS "/tmp/zyperos-ownnet"
+#endif
+
+static void was_note(bool off)
+{
+	FILE *f = fopen(OWNNET_WAS, "we");
+
+	if (!f) return;
+	fputs(off ? "off\n" : "on\n", f);
+	fclose(f);
+}
 
 /* The radio as it was before the first scan: a scan brings the supplicant
  * up, and the end puts it back down if it was */
@@ -32,6 +51,7 @@ bool ownnet_scan_start(void)
 	if (!g_radio_known) {
 		g_radio_was_off = !wifi_to_be_on();
 		g_radio_known = true;
+		was_note(g_radio_was_off);
 	}
 	g_scan_owed = wifi_turn_pid() != 0;
 	return g_scan_owed || scan_begin();
@@ -66,5 +86,17 @@ void ownnet_join_end(void)
 		wifi_down();
 		wdog_release();
 	}
+	if (g_radio_known) unlink(OWNNET_WAS);
 	g_radio_known = g_radio_was_off = g_radio_raised = g_scan_owed = false;
+}
+
+void ownnet_left(void)
+{
+	char was[8];
+
+	if (access(OWNNET_WAS, F_OK)) return;
+	file_head(OWNNET_WAS, was, sizeof was);
+	unlink(OWNNET_WAS);
+	if (!strncmp(was, "off", 3)) wifi_turn(false);
+	else wifi_join_temp_left();
 }

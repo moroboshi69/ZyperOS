@@ -137,6 +137,7 @@ home_zoom_load the Grid's size, which the first home is drawn at
 homesys_load
 homesys_setup
 hotend_main the hotspot's end, run beside the launcher as this program again: a run with its own argument, no home
+hotspot_left a hotspot's end that a launcher that died owes (an access without one), before Sync or a page looks at Wi-Fi
 hw_note_gl
 i18n_lang
 i18n_set
@@ -204,6 +205,7 @@ np_tape_shot
 npl_tape_said
 on_charger
 p8_take_now
+ownnet_left the same for another handheld's network that it joined
 page_fonts_init
 page_select a key of the home, no work
 paths_init

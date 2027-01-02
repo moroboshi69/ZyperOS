@@ -134,6 +134,7 @@
 #include "saver.h"
 #include "saver_pick.h"
 #include "osdbar.h"
+#include "ownnet.h"
 #include "rafetch.h"
 #include "hometoast.h"
 #include "noticeq.h"
@@ -11544,6 +11545,9 @@ int main(int argc, char *argv[])
 		plat_on_input_wait(dlq_wait);
 		plat_on_display_wait(files_on_their_way);
 		dlq_on_step(downloads_stepped);
+		/* A launcher that died on a network of its own, or another handheld's */
+		hotspot_left();
+		ownnet_left();
 		zn_setup();
 		screenshare_setup();
 		link_setup();

@@ -201,11 +201,19 @@ bool wifi_remember(const char *ssid, const char *key_mgmt, const char *psk);
  *                               (a lease for it as it joins), and the
  *                               supplicant down if it was down before. Some
  *                               forks; the lease comes after.
+ *   wifi_join_temp_left()       the same after a launcher that died in
+ *                               between: the supplicant went on, on that
+ *                               network alone, and reads its file again,
+ *                               which has every saved one and not that one
+ *
+ * wifi_remember refuses while one is joined: what it saves would have that
+ * network in it, and every other one off.
  *
  * No-ops returning failure on the host build. */
 bool wifi_join_temp(const char *ssid, const char *bssid, const char *psk);
 int  wifi_join_temp_poll(char *ip, int n);
 void wifi_join_temp_end(void);
+void wifi_join_temp_left(void);
 
 
 /* What wpa_cli's `status` says, read: "" for what it does not have */

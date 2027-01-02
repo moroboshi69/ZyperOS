@@ -78,6 +78,10 @@ int hotspot_step(unsigned *ms);
  * while it comes back (wifi_up), a second or two, and in a start cut short
  * for the step under way to end first. Safe to call in any state. */
 void hotspot_stop(void);
+/* At the launcher's start, the same for one that died with a hotspot up: what
+ * it left running ended, and the Wi-Fi it had found back (hotend.h). Nothing
+ * waited for. */
+void hotspot_left(void);
 
 /* What the screen shows. Empty strings until hotspot_start has run. */
 const char *hotspot_ssid(void);
