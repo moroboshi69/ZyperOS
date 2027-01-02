@@ -12,8 +12,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/utsname.h>
 #include <time.h>
+
+/* The system's own, from mk/cross.mk. A computer's build measures only in a check */
+#ifndef ZYPEROS_VERSION
+#define ZYPEROS_VERSION "none"
+#endif
+#define MODEL "/sys/firmware/devicetree/base/model"
 
 #define FILM_W     640
 #define FILM_H     480
@@ -104,8 +109,12 @@ int zyv__measure(const char *path, const zyv_clock *clock, bool (*show)(void *wi
 
 			if (i == 0) next = clock->now();
 			if (i >= 0) clock->until(next);
-			next += each;
 			begun = clock->now();
+			/* A picture too late to catch up with, or MENU stopped
+			 * the app: no hurry after it, which would be another
+			 * measure, of a CPU that never rests */
+			if (begun > next + each) next = begun;
+			next += each;
 			good = zyv__put(d, film + at[u], at[u + 1] - at[u], u) && zyv__take(d, &f) && show(with, &f);
 			late += i >= 0 && clock->now() - begun > room;
 		}
@@ -124,14 +133,18 @@ bool zyv__measured_can(int measured, zy_codec codec, int w, int h, int fps, bool
 }
 
 /* The file's first line: whose answer it is. A card goes from one handheld to
- * another, a board may begin to wear other facts, and with another system the
- * same board may be faster. */
+ * another, boards with the same facts are of several makers, and with another
+ * system the same board may be faster. */
 static void head_of(char *out, size_t n, const char *facts)
 {
-	struct utsname u;
+	FILE *in = fopen(MODEL, "r");
+	char model[128];
+	size_t got = in ? fread(model, 1, sizeof model - 1, in) : 0, i;
 
-	if (uname(&u) != 0) memset(&u, 0, sizeof u);
-	snprintf(out, n, "# zyvideo 1, measured as %s with %s %s\n", facts, u.release, u.version);
+	if (in) fclose(in);
+	for (i = 0; i < got && (unsigned char)model[i] >= ' '; i++) {}
+	model[i] = 0;
+	snprintf(out, n, "# zyvideo 1, ZyperOS %s on %s, measured as %s\n", ZYPEROS_VERSION, model[0] ? model : "a board with no name", facts);
 }
 
 int zyv__kept(const char *path, const char *facts, bool *sure)

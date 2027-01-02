@@ -32,7 +32,7 @@ the handheld's. `zy_video_can` answers from what was measured on that
 handheld: the `video` lines of its facts file. **A handheld with no such line
 measures itself** the first time an app asks. It plays a short H.264 film,
 640 x 480 in four slices, at 60 and then at 30 pictures a second. That takes
-two to five seconds. The answer stays in the app's cache, so later starts have
+two to seven seconds. The answer stays in the app's cache, so later starts have
 it at once. It is 640 x 480 at 60, at 30, or no, always with
 `ZY_VIDEO_LOW_DELAY`. After a 30 or a no, the next start measures once more,
 and the better answer stays. A new version of ZyperOS measures anew.

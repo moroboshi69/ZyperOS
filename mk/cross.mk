@@ -424,13 +424,15 @@ $(BUILD)/libzyper.so.1: $(SDK_SRC) sdk/src/internal.h sdk/src/looks.h sdk/src/ca
 # libzyvideo, H.264 and HEVC for an app (sdk/video/, zyper/video.h): the
 # system's too, and the one library through which an app reaches the image's
 # FFmpeg, whose own names change with each of its versions. A library beside
-# libzyper, so that an app with no video loads no decoder
+# libzyper, so that an app with no video loads no decoder. It
+# knows the VERSION: what a handheld measured is for the system it was
+# measured with (sdk/video/measure.c)
 SDK_VIDEO_SRC := $(sort $(wildcard sdk/video/*.c))
 $(BUILD)/libzyvideo.so.1: $(SDK_VIDEO_SRC) sdk/video/internal.h sdk/video/zyvideo.map sdk/include/zyper/video.h \
-                          sdk/include/zyper/zyper.h $(BUILD)/libzyper.so.1
+                          sdk/include/zyper/zyper.h $(BUILD)/libzyper.so.1 $(OBJ)/flags
 	mkdir -p $(BUILD)
 	$(CC) -shared -fPIC -fvisibility=hidden -O2 $(MCPU) -Wall -Wextra -Werror -std=gnu11 -fwrapv \
-	      -Isdk/include -I$(SYSROOT)/usr/include -I$(SYSROOT)/usr/include/SDL2 $(LDFLAGS) \
+	      -DZYPEROS_VERSION='"$(VERSION)"' -Isdk/include -I$(SYSROOT)/usr/include -I$(SYSROOT)/usr/include/SDL2 $(LDFLAGS) \
 	      -Wl,-soname,libzyvideo.so.1 -Wl,--version-script=sdk/video/zyvideo.map -Wl,-z,defs \
 	      -o $@ $(SDK_VIDEO_SRC) $(BUILD)/libzyper.so.1 -lavcodec -lswscale -lavutil -lSDL2 -lpthread
 

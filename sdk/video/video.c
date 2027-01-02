@@ -38,7 +38,7 @@ static bool into_texture(void *with, const zyv_frame *f)
 }
 
 /* What this handheld measured itself: on the first question, which then takes
- * two to five seconds, and out of the app's cache from then on. Less than the
+ * two to seven seconds, and out of the app's cache from then on. Less than the
  * best may come from other work that the handheld had just then, so that is
  * measured once more at the next start, and the better one stays. An answer
  * that cannot be kept is an answer all the same. */

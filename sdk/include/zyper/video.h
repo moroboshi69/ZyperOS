@@ -88,7 +88,7 @@ typedef struct {
 /* Whether this handheld plays `codec` at w x h and `fps` pictures a second,
  * opened with the same `flags`. Measured on the handheld itself and never
  * guessed: one nobody has measured measures itself at an app's first question,
- * which then takes two to five seconds, and keeps the answer in the app's
+ * which then takes two to seven seconds, and keeps the answer in the app's
  * cache. Less than 640 x 480 at 60 it measures once more at the next start,
  * and the better answer stays. On a computer with no handheld's facts given it says yes; run as a
  * handheld with no `video` line, it says no. */

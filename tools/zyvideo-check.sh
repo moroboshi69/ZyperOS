@@ -69,6 +69,9 @@ grep -q '$(INSTALL) -m 0644 $(@D)/sdk/video/measure.h264 $(TARGET_DIR)/usr/share
 	plastron/buildroot/package/zyperos/zyperos.mk && grep -q '"/usr/share/zyperos/sdk/measure.h264"' sdk/video/video.c &&
 	ok "and the film a handheld measures itself with, where the library looks for it" ||
 	bad "plastron's package/zyperos does not install sdk/video/measure.h264 where sdk/video/video.c looks for it"
+sed -n '/libzyvideo.so.1: /,/lpthread/p' mk/cross.mk | grep -q "DZYPEROS_VERSION='\"\$(VERSION)\"'" &&
+	ok "and it knows its system's version, which a measured answer is for" ||
+	bad "mk/cross.mk builds libzyvideo.so.1 with no ZYPEROS_VERSION: an answer measured with an older system would stay"
 grep -qx 'libzyvideo.so.1' sdk/abi/needed-1.txt && ! grep -qE '^lib(av|sw)' sdk/abi/needed-1.txt &&
 	ok "the level promises libzyvideo.so.1 and none of FFmpeg's own libraries" ||
 	bad "sdk/abi/needed-1.txt lacks libzyvideo.so.1, or promises a library of FFmpeg's"

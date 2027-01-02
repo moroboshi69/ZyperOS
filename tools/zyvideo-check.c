@@ -266,7 +266,7 @@ static void facts(const char *file)
 }
 
 static int g_shown;
-static double g_now, g_takes, g_waited, g_later;
+static double g_now, g_takes, g_waited, g_later, g_stop;
 
 static double clock_now(void)
 {
@@ -282,12 +282,13 @@ static void clock_until(double ms)
 
 /* The handheld's time for a picture, in a made-up clock: how fast this
  * computer is, and what else it does, decides nothing. From picture 100 on
- * g_later, where that is given */
+ * g_later, where that is given, and after picture 100 a stop of g_stop */
 static bool seen(void *with, const zyv_frame *f)
 {
 	(void)with;
 	g_shown += f->w == 640 && f->h == 480;
 	g_now += g_later > 0 && g_shown > 100 ? g_later : g_takes;
+	if (g_shown == 100) g_now += g_stop;
 	return true;
 }
 
@@ -298,7 +299,7 @@ static bool refuses(void *with, const zyv_frame *f)
 	return false;
 }
 
-static int takes(double ms, double later)
+static int takes(double ms, double later, double stop)
 {
 	static const zyv_clock made_up = { clock_now, clock_until };
 
@@ -307,6 +308,7 @@ static int takes(double ms, double later)
 	g_waited = 0;
 	g_takes = ms;
 	g_later = later;
+	g_stop = stop;
 	return zyv__measure("sdk/video/measure.h264", &made_up, seen, NULL);
 }
 
@@ -316,11 +318,12 @@ static void measures(const char *kept, const char *dir)
 	char junk[600];
 	bool sure = true;
 
-	row(takes(10.7, 0) == 60 && g_shown == 3 * 60 && g_waited > 119 * 5.9 && g_waited < 119 * 6.1,
+	row(takes(10.7, 0, 0) == 60 && g_shown == 3 * 60 && g_waited > 119 * 5.9 && g_waited < 119 * 6.1,
 	    "a handheld that measures itself: 60 a second in three quarters of a picture's time with a stream's work beside it, at the stream's own pace");
-	row(takes(10.9, 0) == 30 && g_shown == 60 + 7 + 120 && takes(21.5, 0) == 30, "...a little slower is 30, and the seventh late picture of 120 tells");
-	row(takes(21.7, 0) == 0 && g_shown == 60 + 7 + 7, "...slower than that is none, and said after seven pictures of each");
-	row(takes(9, 21) == 30, "...and as the CPU's clock comes down, what it does then is what counts");
+	row(takes(10.9, 0, 0) == 30 && g_shown == 60 + 7 + 120 && takes(21.5, 0, 0) == 30, "...a little slower is 30, and the seventh late picture of 120 tells");
+	row(takes(21.7, 0, 0) == 0 && g_shown == 60 + 7 + 7, "...slower than that is none, and said after seven pictures of each");
+	row(takes(9, 21, 0) == 30, "...and as the CPU's clock comes down, what it does then is what counts");
+	row(takes(9, 0, 3000) == 60 && g_waited > 117 * 7.6, "...after a stop it does not hurry: the film goes on at its pace, and the stop is one late picture");
 	row(zyv__measured_can(30, ZY_CODEC_H264, 640, 480, 30, true) && zyv__measured_can(30, ZY_CODEC_H264, 480, 640, 0, true) &&
 	        !zyv__measured_can(30, ZY_CODEC_H264, 642, 480, 30, true) && !zyv__measured_can(30, ZY_CODEC_H264, 640, 480, 31, true) &&
 	        !zyv__measured_can(60, ZY_CODEC_H264, 640, 480, 30, false) && !zyv__measured_can(60, ZY_CODEC_HEVC, 64, 64, 1, true) &&
