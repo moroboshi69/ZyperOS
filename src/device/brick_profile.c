@@ -84,7 +84,7 @@ const device_profile device_profile_brick = {
 	 * takes one side at each plug: where it took the source (a sink on the
 	 * other end), usbrole lets the port be the host for that plug, so this
 	 * one gives the power and joins; where it took the sink, the port is
-	 * fed and this one hosts at its own cable address (link.h). Not tried
+	 * fed and this one hosts at its own cable address (sharecable.h). Not tried
 	 * on a Brick yet */
 	.link_wifi = true,
 	.link_cable = true,

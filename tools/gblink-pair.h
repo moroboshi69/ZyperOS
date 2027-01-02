@@ -4,7 +4,7 @@
 
 /* One connection of a Link Cable with both its ends in this process, for the
  * core's tests (gblink-loopback.c, gblink-pace.c): TCP over 127.0.0.1, as
- * ZyperNet's program makes it between two handhelds (src/zypernet/cable.c)
+ * ZyperNet's program makes it between two handhelds (src/zypernet/broker.c)
  * and their launchers give it to the two games. */
 #include <arpa/inet.h>
 #include <netinet/in.h>

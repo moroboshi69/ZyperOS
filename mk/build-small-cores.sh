@@ -27,7 +27,7 @@
 #                newer than the GLIBCXX it asks for (diatom/CORES.md).
 #                Patched: gambatte-link.patch, the Link Cable over a
 #                connection that the launcher gives it
-#                (src/zypernet/launcher/link.h): its own network Game Link and
+#                (src/linked_screen.c): its own network Game Link and
 #                that one's options are out, the bytes cross whole, a menu on
 #                either handheld holds both games, a lost link frees the game
 #                at once, a transfer made again after Link Again is never taken

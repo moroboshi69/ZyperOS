@@ -5,7 +5,6 @@
 #include "ctl_channel.h"
 #include "game_menu.h"
 #include "ingame_screen.h"
-#include "keyhints.h"
 #include "levels.h"
 #include "linkpanel.h"
 #include "mp4c.h"
@@ -260,17 +259,10 @@ bool linked_copy(app *a, SDL_Texture *bg, mp_room *room, const char *dir)
 
 static void held_show(app *a)
 {
-	char big[96], legend[96];
-	key_hint keys[1] = { { "X", T(S_GAMEMENU_QUIT) } };
-	menu_row rows[LINKPANEL_ROWS] = { { 0 } };
+	char big[96];
 
 	snprintf(big, sizeof big, T(S_LINK_HELD), g.other);
-	keyhints_pack(keys, 1, legend, sizeof legend);
-	rows[0].label = big;
-	rows[1].label = T(S_LINK_HELD_LINE);
-	rows[1 + LINKPANEL_LINES].label = "...";
-	rows[LINKPANEL_ROWS - 1] = MENU_NOTE(legend);
-	panel_show(a, PANEL_LINK, T(S_MULTIPLAYER_ROW), rows, LINKPANEL_ROWS, 0, 0, a->tint, NULL, false, 0, NULL);
+	linkpanel_held(a, big);
 #ifdef ZYPEROS_DESK
 	desk_note_focus(T(S_MULTIPLAYER_ROW), 0, T(S_LINK_HELD_LINE));
 #endif

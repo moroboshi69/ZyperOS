@@ -89,9 +89,8 @@ static void whole(const device_profile *p)
 	   p->boot_label && *p->boot_label && p->buttons && p->n_buttons > 0, what);
 	snprintf(what, sizeof what, "%s: About thanks who made its kernel", p->id);
 	ck(p->kernel && *p->kernel, what);
-	/* The model as another handheld names it (the Link Cable's names):
-	 * within src/zypernet/launcher/link.h's LINK_MODEL_MAX (14) and printable, or the link
-	 * names it ZyperOS */
+	/* The model as another handheld names it: within src/handname.h's
+	 * HANDNAME_MODEL_MAX (14) and printable, or that one reads ZyperOS */
 	snprintf(what, sizeof what, "%s: a short name for the other handheld, 14 bytes at most", p->id);
 	ck(p->short_name && *p->short_name && strlen(p->short_name) <= 14 && !strchr(p->short_name, '\t'), what);
 	/* The canvas follows the panel's shape (src/canvas.h), so a shape is

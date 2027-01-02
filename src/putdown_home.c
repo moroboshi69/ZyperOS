@@ -5,7 +5,6 @@
 #include "db.h"
 #include "heat.h"
 #include "idle.h"
-#include "link_screen.h"
 #include "mp4c.h"
 #include "panel.h"
 #include "platform.h"
@@ -104,7 +103,7 @@ home_step putdown_home(app *a)
 	bool charging = false, woke;
 
 	if (!battery_now(&pct, &charging)) pct = -1;
-	in.hold = screenshare_watched() || record_runs() || link_desk_holds_idle();
+	in.hold = screenshare_watched() || record_runs();
 	in.work = mp4c_playing() || g_xs.on || long_task_busy();
 	in.low = saver_low_battery(pct, in.cable) || saver_spent();
 	in.video = shelf_video_playing();

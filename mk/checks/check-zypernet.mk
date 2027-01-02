@@ -9,11 +9,6 @@ CHECKS += check-zypernet
 #| A simulated resident checks the phone, USB controller and Take Turns paths.
 #| The tests check session setup, ROM transfers, checksums, controller ports,
 #| late inputs, lost connections, state differences and video pacing for each guest.
-#| The Link Cable's two ends (`tools/zypernet/cable-check.py`) meet through the program and the launcher's own
-#| code, whoever comes first. A stranger, a silent device, a second host and another version take no seat, and
-#| the other one's end is known at once. In a Linux network namespace nobody outside the host's network as it is
-#| at that moment comes in, an address that goes ends the wait and the link, and 6 seconds of silence end a link
-#| while 3 do not.
 #| The launcher's one request for the DS guest's page meets a site that is there, is down, sends on to
 #| another one, is silent or has a certificate that nobody signed.
 #| No source outside `src/zypernet` opens a connection between two players, serves the guest's page or makes its
@@ -24,7 +19,7 @@ ZN_HEADERS = src/zypernet/zypernet.h src/zypernet/compare.h src/zypernet/framepa
 ZN_DL = $(if $(filter Linux,$(shell uname -s)),-ldl,)
 
 ZN_SDL := $(shell pkg-config --exists sdl2 SDL2_image SDL2_ttf 2>/dev/null && echo yes)
-check-zypernet: $(ZN_OUT)/zypernet-check $(if $(ZN_TLS),$(ZN_OUT)/zypernet $(ZN_OUT)/zn-launcher-check $(ZN_OUT)/zn-page-check $(ZN_OUT)/zn-radio-check $(ZN_OUT)/zn-cartridge-check $(ZN_OUT)/zn-cable-check) \
+check-zypernet: $(ZN_OUT)/zypernet-check $(if $(ZN_TLS),$(ZN_OUT)/zypernet $(ZN_OUT)/zn-launcher-check $(ZN_OUT)/zn-page-check $(ZN_OUT)/zn-radio-check $(ZN_OUT)/zn-cartridge-check) \
                 $(if $(ZN_SDL),$(ZN_OUT)/zn-local-check)
 	@python3 -B $(ZN_LAB)/owner-check.py
 	@$<
@@ -36,7 +31,6 @@ ifeq ($(ZN_TLS),yes)
 	@python3 $(ZN_LAB)/broker-check.py $(ZN_OUT)/zypernet
 	@python3 -B $(ZN_LAB)/linked-check.py $(ZN_OUT)/zypernet
 	@python3 -B $(ZN_LAB)/rooms-check.py $(ZN_OUT)/zn-launcher-check $(abspath $(ZN_OUT)/zypernet)
-	@python3 -B $(ZN_LAB)/cable-check.py $(ZN_OUT)/zn-cable-check $(ZN_OUT)/zypernet
 	@python3 -B $(ZN_LAB)/page-check.py $(ZN_OUT)/zn-page-check
 else
 	@echo "skipped: ZyperNet broker tests, OpenSSL and liblzma required"
@@ -61,12 +55,6 @@ $(ZN_OUT)/zn-radio-check: $(ZN_LAB)/radio-check.c src/zypernet/peer.c src/zypern
 
 $(ZN_OUT)/zn-launcher-check: $(ZN_LAB)/launcher-check.c src/zypernet/launcher/session.c src/zypernet/launcher/session.h src/zypernet/launcher/ways.h \
                              src/design.h src/zypernet/profiles.h src/spawn.c src/spawn.h FORCE
-	@mkdir -p $(ZN_OUT)
-	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -o $@ $(filter %.c,$^)
-
-$(ZN_OUT)/zn-cable-check: $(ZN_LAB)/cable-check.c src/zypernet/launcher/linkway.c src/zypernet/launcher/linkway.h \
-                          src/zypernet/launcher/link.h src/zypernet/launcher/session.c src/zypernet/launcher/session.h \
-                          src/cableid.c src/spawn.c FORCE
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -o $@ $(filter %.c,$^)
 

@@ -31,7 +31,7 @@
 #include "quickart.h"
 #include "quickart_tex.h"
 #include "levels.h"
-#include "zypernet/launcher/link.h"
+#include "handname.h"
 #include "shareview_screen.h"
 #include "sshlink.h"
 #include "sharetv.h"
@@ -540,7 +540,7 @@ static const char *link_error(zn_way way, bool phone)
 	if (way == ZN_WAY_CABLE) {
 		if (phone ? !shareusb_available() : !sharecable_port_can()) return T(S_MULTIPLAYER_NO_USB);
 	} else if (way == ZN_WAY_HOTSPOT) {
-		if (link_holds_radio() || share_holds_radio() || screenshare_running() ||
+		if (share_holds_radio() || screenshare_running() ||
 		    (sshlink_running() == SSHLINK_NET && sshlink_sessions() > 0)) return T(S_MULTIPLAYER_BUSY);
 		if (!hotspot_available()) return T(S_XFER_HOTSPOT_FAILED);
 	} else if (way == ZN_WAY_OWN) return zn_own_problem();
@@ -587,7 +587,7 @@ static mp_session session_new(bool host, const mp_route *route)
 static bool host_own(zn_path *path, const char *tag)
 {
 	zn_own net;
-	return zn_own_name(mp_system(tag), link_self_name(), &net) && zn_path_own(path, &net, true, plat_now_ms());
+	return zn_own_name(mp_system(tag), handname(), &net) && zn_path_own(path, &net, true, plat_now_ms());
 }
 
 /* The handheld under the cursor: its network is joined */
@@ -831,7 +831,7 @@ static bool handhelds(app *a, const mp_under *under, mp_room *keep, const system
 		char endpoint[22] = {0}, invite[9] = {0};
 		/* A guest brings its own game to another Game Boy alone */
 		const bool brings = game && (!role || solo.link);
-		mp_route route = { .label = brings ? game->title : NULL, .name = link_self_name(), .direct = !role && way == 1 && !phone,
+		mp_route route = { .label = brings ? game->title : NULL, .name = handname(), .direct = !role && way == 1 && !phone,
 		                   .web = phone ? P_WEB : NULL, .lang = lang_code(i18n_lang()),
 		                   .way = phone ? WAYS[way] : between[way] };
 		if (!phone && way == 2) {
@@ -893,7 +893,7 @@ cable_end multiplayer_cable(app *a, SDL_Texture *bg, mp_room *room)
 bool multiplayer_again(app *a, SDL_Texture *bg, const mp_again *to, mp_room *room)
 {
 	const mp_under under = { .bg = bg };
-	const mp_route route = { .label = to->title, .name = link_self_name(), .lang = lang_code(i18n_lang()),
+	const mp_route route = { .label = to->title, .name = handname(), .lang = lang_code(i18n_lang()),
 	                         .way = to->cable ? ZN_WAY_CABLE : ZN_WAY_OWN, .direct = to->host && to->cable };
 	const mp_plan plan = { .host = to->host, .tag = to->tag, .rom = to->rom, .solo = { true, true, true },
 	                       .route = &route, .back = to->host ? NULL : to->other };
@@ -1136,7 +1136,7 @@ static const char *resources(const system_cfg *sys, mp_action action)
 				return T(S_MULTIPLAYER_UNAVAILABLE);
 		} else if (!plat_guests()) return T(S_MULTIPLAYER_UNAVAILABLE);
 	}
-	if (link_medium_now() != LINK_NONE || zn_browser_way() != ZN_WAY_NONE) return T(S_MULTIPLAYER_BUSY);
+	if (zn_browser_way() != ZN_WAY_NONE) return T(S_MULTIPLAYER_BUSY);
 	return NULL;
 }
 
@@ -1477,8 +1477,8 @@ void multiplayer_shot(app *a, const char *kind)
 		return;
 	}
 	char self[32], other[32];
-	link_name(model, "7F2A", self, sizeof self);
-	link_name(model, "0C11", other, sizeof other);
+	handname_make(model, "7F2A", self, sizeof self);
+	handname_make(model, "0C11", other, sizeof other);
 #ifdef ZYPEROS_DESK
 	if (!strcmp(kind, "held")) { multiplayer_held_shot(a); return; }
 	if (!strncmp(kind, "linked-", 7)) { linked_shot(a, kind + 7, other); return; }
@@ -1498,7 +1498,7 @@ void multiplayer_shot(app *a, const char *kind)
 		near.selected = near.count >= 4 ? near.count - 1 : 0;
 		for (unsigned i = 0; i < near.count; i++) {
 			near.host[i].profile = mp_system(mine.link ? "GB" : hosts[i % 4].tag);
-			link_name(model, hosts[i % 4].tail, near.host[i].name, sizeof near.host[i].name);
+			handname_make(model, hosts[i % 4].tail, near.host[i].name, sizeof near.host[i].name);
 		}
 	}
 	if (!strcmp(kind, "lobby")) s.stage = MP_LOBBY;

@@ -2003,7 +2003,7 @@ static void own_names(void)
 	char name[24];
 
 	for (unsigned i = 0; i < sizeof tags / sizeof *tags; i++) {
-		/* The longest name there is (link.h's LINK_MODEL_MAX) */
+		/* The longest name there is (handname.h's HANDNAME_MODEL_MAX) */
 		CHECK(zn_own_name(mp_system(tags[i]), "RG35XX SP Pro2 7F2A", &o) && strlen(o.ssid) <= 32 && !*o.bssid);
 		CHECK(zn_own_read(o.ssid, name, sizeof name) == mp_system(tags[i]) && !strcmp(name, "RG35XX SP Pro2 7F2A"));
 	}

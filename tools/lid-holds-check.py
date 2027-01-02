@@ -66,13 +66,12 @@ for t in ids:
     else:
         check(t in ELSEWHERE, "%s: %s" % (t, ELSEWHERE.get(
             t, "in neither list of this check: does it go on over a paused game, the lid shut?")))
-check("link_tick(" in tick, "tick_theme keeps the Link Cable's beat")
 
 lid = body("ingame_screen.c", "void game_lid(app *a)")
 at, poll = lid.find("tick_theme(a)"), lid.find("plat_input_poll(")
 check(0 <= at < poll, "game_lid calls tick_theme, before the poll whose lid frame asks")
 stay = body("lidrun.c", "static bool lid_stay(void)")
-for what in ("plat_music_plays()", "long_task_busy()", "link_state_now() == LINK_LINKED"):
+for what in ("plat_music_plays()", "long_task_busy()", "linked_on()"):
     check(what in stay, "lid_stay asks " + what)
 print("lid-holds-check: " + ("%d failed" % failed if failed else "ok"))
 sys.exit(failed != 0)

@@ -17,7 +17,7 @@ under both names: the launcher's choice is what is checked (its "launch:"
 line, and Diatom's dlopen), not mGBA itself. Skips without that core or
 SDL2.
 """
-import importlib.util, json, os, shutil, socket, sqlite3, subprocess, sys, tempfile, time
+import importlib.machinery, importlib.util, json, os, shutil, socket, sqlite3, subprocess, sys, tempfile, time
 from contextlib import closing
 from pathlib import Path
 
@@ -26,10 +26,15 @@ import scratch
 scratch.programs()             # those it starts end with it
 
 ROOT = Path(__file__).resolve().parent.parent
-_sp = importlib.util.spec_from_file_location("gblink_desk", ROOT / "tools/gblink-desk.py")
-gk = importlib.util.module_from_spec(_sp)
-_sp.loader.exec_module(gk)
-desk, gbrom = gk.desk, gk.gbrom
+_ld = importlib.machinery.SourceFileLoader("desk", str(ROOT / "tools/desk"))
+desk = importlib.util.module_from_spec(importlib.util.spec_from_loader("desk", _ld))
+_ld.exec_module(desk)
+_sp = importlib.util.spec_from_file_location("gblink_rom", ROOT / "tools/gblink-rom.py")
+gbrom = importlib.util.module_from_spec(_sp)
+_sp.loader.exec_module(gbrom)
+# How long a wait for an event may take before it is called missing: far
+# beyond the slowest runner's answer, reached only when it never comes
+CEILING = 30
 
 fails = []
 
@@ -38,6 +43,32 @@ def ck(ok, what, got=None):
     print(("  ok    " if ok else "  FAIL  ") + what + ("" if ok or got is None else f"  ({got})"))
     if not ok:
         fails.append(what)
+
+
+def start_diatom(card, env, tmp):
+    """The resident emulator as tools/desk's start_diatom starts it, from
+    diatom/build/gamecore and with its files in `tmp`, so a desk window of
+    mine and its card are never touched. ZyperNet's program goes on the card
+    beside it"""
+    binary = Path(os.environ.get("GBLINK_DIATOM") or ROOT / "diatom/build/gamecore/diatom")
+    cores = tmp / "cores"
+    for link, to in ((card / "ZyperOS/diatom", binary), (card / "ZyperOS/cores", cores),
+                     (card / "ZyperOS/zypernet", ROOT / "build-native/zypernet")):
+        if link.is_symlink() or link.exists(): link.unlink()
+        link.symlink_to(to)
+    for d in ("Saves", "Bios"): (card / d).mkdir(exist_ok=True)
+    w, h = desk.PANEL["pixel2"]
+    fb = tmp / "pixel2.fb"
+    dsock = Path(tempfile.gettempdir()) / f"game-core-{os.getpid()}-diatom.sock"
+    pidfile = tmp / "diatom.pid"
+    env.update(ZYPEROS_DIATOM_SOCKET=str(dsock), ZYPEROS_DIATOM_PIDFILE=str(pidfile),
+               ZYPEROS_DESK_FB=str(fb), DIATOM_DESKFB=str(fb), DIATOM_SURFACE=f"{w}x{h}")
+    log = open(tmp / "diatom.log", "w")
+    p = subprocess.Popen([str(binary), "--socket", str(dsock), "--cores", str(cores),
+                          "--save", str(card / "Saves"), "--system", str(card / "Bios")],
+                         env=env, stdout=log, stderr=subprocess.STDOUT)
+    pidfile.write_text(f"{p.pid}\n")
+    return p
 
 
 def main():
@@ -71,11 +102,11 @@ def main():
                    stdout=subprocess.DEVNULL)
     with closing(sqlite3.connect(card / "userdata/zyperos.db")) as d, d:
         d.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('core.GB.Link One.gb','gambatte')")
-    dp = gk.start_diatom(card, env, tmp)
+    dp = start_diatom(card, env, tmp)
     # It answers before the launcher looks for it: the first start of a program
     # that was just built takes this computer a moment, and the launcher then
     # starts one of its own, whose log this is not
-    up = time.time() + gk.CEILING
+    up = time.time() + CEILING
     while "listening on" not in (tmp / "diatom.log").read_text(errors="replace") and dp.poll() is None and time.time() < up:
         time.sleep(0.02)
     sock = Path(tempfile.gettempdir()) / f"game-core-{os.getpid()}.sock"
@@ -125,7 +156,7 @@ def main():
         a next key sent by the clock went to the game when the launcher was
         late with the menu, and the check then pressed A one row up"""
         ask(f"tap {key} 100")
-        end = time.time() + gk.CEILING
+        end = time.time() + CEILING
         while time.time() < end and desk_state().get("held"):
             time.sleep(0.02)
 
@@ -145,7 +176,7 @@ def main():
         heading) and whether the keys go to the game ("game")"""
         return json.loads(ask("state") or "{}")
 
-    def shows(screen, row=None, secs=gk.CEILING):
+    def shows(screen, row=None, secs=CEILING):
         """The panel shows `screen`, the cursor on `row`, and the keys are
         its own; False once `secs` are over"""
         end = time.time() + secs
@@ -160,7 +191,7 @@ def main():
         st = desk_state()
         return f"{st.get('screen')!r}, on {st.get('focus')!r}, the keys the game's: {st.get('game')}"
 
-    def until_game(secs=gk.CEILING):
+    def until_game(secs=CEILING):
         end = time.time() + secs
         while time.time() < end:
             if desk_state().get("game") is True:
@@ -173,7 +204,7 @@ def main():
         line, from which on it reads the keys"""
         return (tmp / "diatom.log").read_text(errors="replace").count("diatom: warmup ")
 
-    def plays(n, secs=gk.CEILING):
+    def plays(n, secs=CEILING):
         """A game after the first `n` runs and has the keys: a press that
         comes sooner is no one's"""
         end = time.time() + secs

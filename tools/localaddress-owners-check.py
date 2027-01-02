@@ -24,10 +24,9 @@ src = r"""
 #include "localaddress.h"
 static struct { bool on; char ifname[16], addr[16]; } g;
 static unsigned g_claim, g_serial;
-static bool ready, link, own, sharing;
+static bool ready, own, sharing;
 static const char *wifi_ip;
 typedef struct { unsigned name_claim, name_seen; char typed[64], local[96]; } mesh_view;
-static bool link_holds_radio(void) { return link; }
 static bool zn_own_radio(void) { return own; }
 static bool share_holds_radio(void) { return sharing; }
 static bool webway_net_addr(char *s, size_t n)
@@ -64,17 +63,11 @@ int main(void)
  code_name(&v,3300);
  assert(!g.on && !v.name_claim && !v.local[0]);
  wifi_ip="192.168.1.42";
- link=true;
+ own=true;
  code_name(&v,4400);
  assert(!g.on && !v.local[0]);
- link=false;
- code_name(&v,5500);
- assert(v.name_claim && v.local[0]);
- own=true;
- code_name(&v,6600);
- assert(!g.on && !v.local[0]);
  own=false;
- code_name(&v,7700);
+ code_name(&v,5500);
  assert(v.name_claim && v.local[0]);
  unsigned prior=v.name_claim;
  assert(mdns_start("wlan0",wifi_ip,true));

@@ -161,11 +161,11 @@ typedef struct {
 	bool cable_off;     /* the player turned SSH over USB off: nothing on
 	                     * the cable alone, and turned on again it is a
 	                     * fresh plug's */
-	bool link;          /* the Game Boy's Link Cable holds the radio for its
-	                     * own network (src/zypernet/launcher/link.h's link_holds_radio): no
-	                     * SSH over Wi-Fi there, as if there were no radio.
-	                     * Its code is four digits, so that network is no
-	                     * place for a login */
+	bool link;          /* two handhelds have the radio for their own network, a
+	                     * game's or Share Games' (zn_own_radio, share_holds_radio):
+	                     * no SSH over Wi-Fi there, as if there were no radio. A
+	                     * handheld near can join it, so it is no place for a
+	                     * login */
 } sshlink_facts;
 
 /* Developer Mode's SSH, for these facts:

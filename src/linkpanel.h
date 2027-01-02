@@ -2,23 +2,20 @@
 #ifndef ZYPEROS_LINKPANEL_H
 #define ZYPEROS_LINKPANEL_H
 
-#include <SDL.h>
-#include <stdbool.h>
+#include "app.h"
+#include "panel.h"
 
-/* The Link Cable's page while it hosts, looks for a host, joins one or is
- * linked (DESIGN.md 11.72), a panel over the paused game as the in-game
- * menu's pages are (11.3) and as its mock draws it: the heading over a rule,
- * one large line in the middle ("Waiting for the other Pixel 2"), the host's
- * code under it while it hosts (the other one types it to join), the lines
- * under it that say what to do, three dots while it waits, the hosts found
- * as rows to choose from, and the key legend at the foot. The Host and Join
- * question before it is the tiles' (src/ds/tiles.h). src/link_screen.c says
- * what it shows, opens and closes it as every panel; this draws it. */
+/* A page of two handhelds that meet (DESIGN.md 11.72): Share Games' and Sync's,
+ * and a linked game's while the other one's menu is open. A panel over what is
+ * behind it, as the in-game menu's pages are (11.3): the heading over a rule,
+ * one large line in the middle, a code under it, the lines under it that say
+ * what to do, three dots while it waits, the handhelds found as rows to choose
+ * from, and the key legend at the foot. */
 
 /* The lines under the large one, at most: Share Games' Send To for an app has
  * five on a handheld with the cable's ends, once it has looked long */
 #define LINKPANEL_LINES 5
-#define LINKPANEL_HOSTS 6         /* LINK_HOSTS_MAX */
+#define LINKPANEL_HOSTS 6
 /* The panel's rows as a page hands them to PANEL_LINK, with no host: the
  * large line, the lines, the dots, the code and the legend */
 #define LINKPANEL_ROWS  (LINKPANEL_LINES + 4)
@@ -48,5 +45,13 @@ int linkpanel_line_w(void);
 /* The panel at rest, its lift included (the caller's pass moves it); the
  * dots at `now_ms` */
 void linkpanel_draw(SDL_Renderer *r, const linkpanel *p, bool lift, unsigned now_ms);
+
+/* PANEL_LINK, drawn from the rows that a page gave panel_show (LINKPANEL_ROWS of
+ * them, and its handhelds before the last one), at `pose` */
+void linkpanel_rows(app *a, const char *heading, const menu_row *rows, int n, int sel,
+                    unsigned accent, mm_pose pose);
+/* The other one's menu is open and this game waits for it: `big` says so, and
+ * X is Quit */
+void linkpanel_held(app *a, const char *big);
 
 #endif

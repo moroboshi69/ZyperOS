@@ -27,7 +27,7 @@ game's own screen (SAVE's preview=, the frame as Diatom has it).
              byte bad (none read as 0xFF, none made twice) and the counts
              go on
           E  the joiner's game ends (STOP): the host's held for the link
-             lost within a second; Keep Playing (SETLINK on=0, as link_stop
+             lost within a second; Keep Playing (SETLINK on=0, as the launcher
              says it, then RESUME): it runs alone, a save works, and it is
              never held again
           F  a connection where there is no game is closed at once (LINK
@@ -35,21 +35,11 @@ game's own screen (SAVE's preview=, the frame as Diatom has it).
         skips (exit 0, "skipped") with no core built for this computer:
         tools/gblink-core.sh builds it
 
-    python3 tools/gblink-diatom.py join HOST [--core C] [--diatom D]
-        this computer as the joiner of a handheld that hosts (Link Cable,
-        Host) on the USB-C cable or its own Wi-Fi: ZyperNet's program
-        (build-native/zypernet) meets it as another handheld's would, and
-        Diatom gets the connection; a menu on the handheld holds the game here
-        until it goes on (PAUSED for=link, LINKBACK, RESUME); the handheld's
-        game gone holds it too (PAUSED for=linklost), and it goes on alone
-        (Keep Playing). In a window: Enter is START, arrows the d-pad, Z
-        and X are B and A. Ctrl-C ends it.
-
 The core is GBLINK_CORE, or build-native/gblink/gambatte_libretro.{dylib,so},
 or the one tools/gblink-core.sh built into this user's cache. Diatom is diatom/build/gblink/diatom (make
 check-gblink builds it there).
 """
-import argparse, os, select, shutil, signal, socket, struct, subprocess, sys, threading, time
+import argparse, os, select, shutil, socket, struct, subprocess, sys, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -61,53 +51,13 @@ _spec.loader.exec_module(gbrom)
 
 def pair():
     """The two ends of one connection, as ZyperNet's program makes it between
-    two handhelds (src/zypernet/cable.c)"""
+    two handhelds (src/zypernet/broker.c)"""
     with socket.create_server(("127.0.0.1", 0)) as l:
         a = socket.create_connection(l.getsockname())
         b, _ = l.accept()
     for s in (a, b):
         s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     return a, b
-
-
-class Meeting:
-    """ZyperNet's program on the Link Cable, as the launcher starts it and
-    reads it (src/zypernet/launcher/session.c, mp_begin_cable): the host at
-    its own address, or the joiner for `host`'s"""
-    def __init__(self, own, host=None, name="Mac 0001", game="", port=None,
-                 program=os.path.join(ROOT, "build-native", "zypernet")):
-        mine, its = socket.socketpair()
-        args = [program, "--join" if host else "--host", "--cable", "1", "--bind", own,
-                "--label", name, "--title", game]
-        if host: args += ["--peer", host]
-        if port: args += ["--port", str(port)]
-        self.p = subprocess.Popen(args, stdin=its, stdout=its)
-        its.close()
-        self.s, self.said, self.fds = mine, b"", []
-
-    def ready(self, timeout):
-        """(the connection, the other one's name, its game), or the program's
-        last words"""
-        end = time.time() + timeout
-        while time.time() < end:
-            for l in self.said.split(b"\n")[:-1]:
-                l = l.decode(errors="replace")
-                if l.startswith("LINKED "):
-                    name, game = l[7:].split("\t", 1)
-                    self.s.close()      # it has it: the program ends
-                    return socket.socket(fileno=self.fds.pop()), name, game
-                if l.startswith("ERROR"): return l
-            if not select.select([self.s], [], [], 0.1)[0]: continue
-            b, fds, _, _ = socket.recv_fds(self.s, 512, 1)
-            self.fds += fds
-            if not b: return f"ended ({self.p.wait()})"
-            self.said += b
-        return None
-
-    def end(self):
-        self.s.close()                  # the launcher gone: it ends by itself
-        try: self.p.wait(5)
-        except subprocess.TimeoutExpired: self.p.kill(); self.p.wait()
 
 
 def default_core():
@@ -156,15 +106,13 @@ def screen(path):
 
 class Diatom:
     """One Diatom on its own socket, a game in it"""
-    def __init__(self, name, binary, tmp, env_extra=None, visible=False):
+    def __init__(self, name, binary, tmp, env_extra=None):
         self.name, self.tmp = name, os.path.join(tmp, name)
         os.makedirs(self.tmp, exist_ok=True)
         # Short: a Unix socket's path is capped near 104 bytes
         self.sock_path = f"/tmp/gblink-{os.getpid()}-{name}.sock"
         if os.path.exists(self.sock_path): os.unlink(self.sock_path)
-        env = dict(os.environ)
-        if not visible:
-            env.update(SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software", SDL_AUDIODRIVER="dummy")
+        env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software", SDL_AUDIODRIVER="dummy")
         env.update(env_extra or {})
         self.log = open(os.path.join(self.tmp, "diatom.log"), "w")
         self.p = subprocess.Popen([binary, "--socket", self.sock_path, "--save", self.tmp,
@@ -427,7 +375,7 @@ def check(args):
            "D  and the transfers go on where they were", (before_s, after_s, before_c, after_c))
 
         # E: the joiner's game ends; the host's is held, and Keep
-        # Playing lets it go on alone (SETLINK on=0, as link_stop says it)
+        # Playing lets it go on alone (SETLINK on=0, as the launcher says it)
         cli.send("STOP")
         t = time.time()
         lost = srv.wait("PAUSED\tfor=linklost", 3)
@@ -461,76 +409,14 @@ def check(args):
     return 0
 
 
-def join(args):
-    """This computer as a joiner, with ZyperNet's own program"""
-    core = args.core or default_core()
-    if not core or not os.path.exists(core):
-        sys.exit("no Gambatte built for this computer: tools/gblink-core.sh")
-    me = args.me
-    if not me:
-        # The address this computer has toward the host. No datagram goes.
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-            probe.connect((args.host, 9))
-            me = probe.getsockname()[0]
-    print(f"gblink: this computer is {me}, and joins {args.host} as {args.name}")
-    rom = args.rom
-    tmp = scratch.folder("gblink-join-")
-    if not rom:
-        rom = os.path.join(tmp, "linktest.gb")
-        with open(rom, "wb") as f: f.write(gbrom.rom())
-    d = Diatom("joiner", args.diatom, tmp, visible=not args.headless)
-    meeting, conn, stop = None, None, []
-    signal.signal(signal.SIGINT, lambda *_: stop.append(1))
-    try:
-        d.wait("READY", 5)
-        if not d.run(core, rom): sys.exit("Diatom did not run the game")
-        meeting = Meeting(me, args.host, args.name, os.path.basename(rom))
-        met = meeting.ready(30)
-        if not isinstance(met, tuple):
-            print(f"gblink: not linked ({met or 'the host did not answer in 30 s'})")
-            return 1
-        conn, peer, game = met
-        print(f"gblink: linked with {peer}, which plays {game}: "
-              f"{'the game has the connection' if d.link(conn) else 'THE GAME TOOK NO CONNECTION'}")
-        # The launcher's part: the game held while the other one's is paused,
-        # and on again when Diatom says LINKBACK
-        while not stop and d.p.poll() is None:
-            for l in d.lines():
-                if l.startswith("PAUSED\tfor=linklost"):
-                    # The launcher's question; here always Keep Playing
-                    d.given(None); d.send("RESUME")
-                    print(f"gblink: {peer}'s game went: this one goes on alone (Keep Playing)")
-                elif l.startswith("PAUSED\tfor=link"): print(f"gblink: {peer} paused its game: this one is held")
-                elif l == "LINKBACK": d.send("RESUME"); print("gblink: it goes on")
-            time.sleep(0.1)
-    finally:
-        if meeting: meeting.end()
-        if conn:
-            try: conn.shutdown(socket.SHUT_RDWR)
-            except OSError: pass
-        d.end()
-        print(f"gblink: Diatom's log in {d.tmp}/diatom.log")
-    return 0
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for n in ("check", "join"):
-        p = sub.add_parser(n)
-        p.add_argument("--core")
-        p.add_argument("--diatom", default=os.path.join(ROOT, "diatom", "build", "gblink", "diatom"))
-        if n == "check":
-            p.add_argument("--keep", help="a folder for each side's last screen and log")
-        else:
-            p.add_argument("host", help="the handheld that hosts: its own address on the cable (its File Transfer "
-                                        "page, tools/cable-host), 10.42.1.1 on its Wi-Fi")
-            p.add_argument("--name", default="Mac 0001", help="how the handheld names this computer")
-            p.add_argument("--rom", help="the game (default: tools/gblink-rom.py's test ROM)")
-            p.add_argument("--me", help="this computer's address toward the host (default: the route's)")
-            p.add_argument("--headless", action="store_true", help="no window, no sound")
-    a = ap.parse_args()
-    return check(a) if a.cmd == "check" else join(a)
+    p = sub.add_parser("check")
+    p.add_argument("--core")
+    p.add_argument("--diatom", default=os.path.join(ROOT, "diatom", "build", "gblink", "diatom"))
+    p.add_argument("--keep", help="a folder for each side's last screen and log")
+    return check(ap.parse_args())
 
 
 if __name__ == "__main__":

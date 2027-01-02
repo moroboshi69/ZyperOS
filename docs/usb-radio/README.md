@@ -34,7 +34,7 @@ Some R36S-V22 boards, the R36XX and R36S Plus put Wi-Fi on the OTG lines. A free
 3. **Driver and firmware.** USB interface matches select drivers. Wi-Fi registers a wireless PHY and network device. The shared [kernel patches](../../plastron/buildroot/board/px2/patches/linux/) include three rtw88 fixes for RTL8821CU power, RX teardown and shutdown, plus DWC2 patch 044 for disconnecting host children on a role change. Turning off one function must leave a sibling function powered.
 4. **Presence and user intent.** [G350](../../src/device/g350.c) and [R36S](../../src/device/r36s.c) reuse [Pixel 2 code](../../src/device/pixel2.c). The adapter path tests `/sys/class/net/wlan0` in `plat_has_wifi()`. The [Pixel 2](../../sd/pixel2/device.sh), [G350](../../sd/g350/device.sh) and [R36S](../../sd/r36s/device.sh) card scripts follow that interface every two seconds. [launch.sh](../../sd/zyperos/launch.sh) rereads the saved `WIFI` setting on arrival and honors the existing `wifi=usb` reset hold. Removal stops the supplicant. This single-name observation can miss a rapid replacement. Verify that risk with event traces.
 5. **Joining and addressing.** The [locked start/stop script](../../plastron/buildroot/board/px2/rootfs-overlay/etc/init.d/wpa_supplicant) runs `wpa_supplicant` on `wlan0` with `-W -D nl80211` and `$USERDATA_PATH/wifi/wpa_supplicant.conf`. `wpa_cli -a` hands join/drop events to [wifi-dhcp](../../plastron/buildroot/board/px2/rootfs-overlay/usr/lib/zyperos/wifi-dhcp), the sole owner of `udhcpc`. [wifi-watch](../../plastron/buildroot/board/px2/rootfs-overlay/usr/lib/zyperos/wifi-watch) already reads `FREQUENCY`. [wifi.c](../../src/wifi.c) uses the control CLI for scan, saved networks and connection state. A completed association and IP address establish a usable connection in the UI.
-6. **Menu and hotspot.** [Wi-Fi menu](../../src/wifi_menu.c) and [menu runner](../../src/menu_runner.c) select a normal network by SSID. [Link](../../src/zypernet/launcher/link.c) can select a specific BSSID for a temporary connection. [hotspot.c](../../src/hotspot.c) takes the interface away from the supplicant, runs hostapd with `hw_mode=g` and `channel=6` plus DHCP service, then restores station use. Changes affect Wi-Fi File Transfer, Player 2 and Link.
+6. **Menu and hotspot.** [Wi-Fi menu](../../src/wifi_menu.c) and [menu runner](../../src/menu_runner.c) select a normal network by SSID. [Another handheld's own network](../../src/ownnet.c) can select a specific BSSID for a temporary connection. [hotspot.c](../../src/hotspot.c) takes the interface away from the supplicant, runs hostapd with `hw_mode=g` and `channel=6` plus DHCP service, then restores station use. Changes affect Wi-Fi File Transfer, Multiplayer and Share Games.
 
 ### What the scan actually loses
 
@@ -150,7 +150,7 @@ Keep the compatible 2.4 GHz default. In [hotspot.c](../../src/hotspot.c) query t
 
 ```sh
 make -j 4 check-kernel-config check-modeswitch check-usbrole check-usbpower \
-  check-wifi-start check-wifi-dhcp check-wifi-watch check-wifi-held check-link \
+  check-wifi-start check-wifi-dhcp check-wifi-watch check-wifi-held check-ownnet \
   check-bt check-audioout check-usbwifi check-usbhold check-logpack check-devices
 ```
 

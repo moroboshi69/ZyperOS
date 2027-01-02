@@ -4,21 +4,18 @@
 
 /* Share Games over one USB-C cable between the two handhelds (src/share.h),
  * beside a shared Wi-Fi and the receiver's own network: the cable's network
- * brought up with nothing to choose. The Link Cable asks Host or Join
- * (src/zypernet/launcher/link.h, where the cable's two ends are told whole); here each end
- * finds its own job from its port, while Send To or Receive is open and for
+ * brought up with nothing to choose. Each end finds its own job from its port, while Send To or Receive is open and for
  * as long as games that began on the cable move:
  *
  *   the port gives power (a plug asks for it, or the port is a USB host
  *   already): it is made the host for that plug, once, and the other
- *   handheld's network gadget is met as the Link Cable's joiner meets it;
+ *   handheld's network gadget is asked for an address (src/cablelink.h);
  *   the other one's address is the other end of the lease it gives. A port
  *   that is a host already, with something else on it (a Wi-Fi adapter, a
  *   DAC) or nothing, is left as it is: nothing is done on it before a
  *   handheld is on its bus.
  *
- *   the port is fed with data: this one's own network gadget is bound, as
- *   the Link Cable's host binds it; its address is its own and the other
+ *   the port is fed with data: this one's own network gadget is bound; its address is its own and the other
  *   one's is its udhcpd's one lease.
  *
  *   nothing on the port: it waits. An end that waits for power sees nothing
@@ -58,6 +55,11 @@ typedef enum {
 
 /* This end of the cable, as the port tells it */
 typedef enum { SHARECABLE_END_NONE, SHARECABLE_END_GIVES, SHARECABLE_END_FED } sharecable_end;
+/* The port that wants to give power (`asks`, a plug that asks for it) or is a
+ * host already gives it, whatever else it reads: once a host, its own 5 V is
+ * what the power reading says. A port that a computer's or another handheld's
+ * host feeds with data (`fed`) is the other end. */
+sharecable_end sharecable_end_of(bool asks, bool host, bool fed);
 
 /* What was done on the port and is still to undo: the giving end's join
  * (join_end), the fed end's gadget (host_down) */

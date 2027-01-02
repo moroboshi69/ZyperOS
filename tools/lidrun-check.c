@@ -35,12 +35,10 @@ static struct {
 	int      wakes_open;         /* the lid open as this sleep ends */
 	unsigned power_after;        /* POWER wakes the next one after this long, ms */
 	bool     charging, busy, music, click, started, lit, off, says_yes, refuses;
-	link_state link;
 	bool linked;
 } H;
 
 static unsigned check_boot_ms(void) { return H.now; }
-link_state link_state_now(void) { return H.link; }
 bool linked_on(void) { return H.linked; }
 
 int  plat_lid_event(void) { return H.lid; }
@@ -78,7 +76,6 @@ void wdog_feed(void) { }
 static void mix_told(void) { H.sounds++; }
 void stats_away(unsigned ms) { H.away += ms; }
 bool long_task_busy(void) { return H.busy; }
-bool link_desk_holds_idle(void) { return false; }
 bool usblink_dev_image(void) { return false; }
 bool usblink_developer(db *dev) { (void)dev; return false; }
 db  *db_dev(void) { return NULL; }
@@ -321,15 +318,10 @@ static void check_off(void)
 	CK(H.off && H.now - t0 >= 290000, "a download after 200 s asleep: off after %u ms more", H.now - t0);
 	/* A game linked to another handheld's */
 	fresh();
-	H.link = LINK_LINKED;
-	H.lid = LID_CLOSED;
-	for (i = 0; i < 400; i++) look(1500, -1);
-	CK(!H.off && !H.sleeps, "a linked game: off %d, %d sleeps", H.off, H.sleeps);
-	fresh();
 	H.linked = true;
 	H.lid = LID_CLOSED;
 	for (i = 0; i < 400; i++) look(1500, -1);
-	CK(!H.off && !H.sleeps, "a game with Two Handhelds' cable in: off %d, %d sleeps", H.off, H.sleeps);
+	CK(!H.off && !H.sleeps, "a linked game: off %d, %d sleeps", H.off, H.sleeps);
 
 	/* A game with no state, or a card that takes none: asked once more, kept
 	 * asleep, and never off for the time; the battery's last ends it */

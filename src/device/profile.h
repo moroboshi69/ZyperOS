@@ -128,10 +128,10 @@ typedef struct device_profile {
 	const char *const *board_models;
 	const char *id;          /* "pixel2": --device, the build's DEVICE */
 	const char *name;        /* "GKD Pixel 2", as people call it */
-	/* "Pixel 2": the model alone, as one handheld names another (the Link
-	 * Cable's "Pixel 2 7F2A") and as About's thanks say whose kernel it is
+	/* "Pixel 2": the model alone, as one handheld names another
+	 * ("Pixel 2 7F2A") and as About's thanks say whose kernel it is
 	 * ("The G350 kernel", where the full name did not fit in every
-	 * language); src/zypernet/launcher/link.h's LINK_MODEL_MAX bytes at most */
+	 * language); src/handname.h's HANDNAME_MODEL_MAX bytes at most */
 	const char *short_name;
 	/* About's thanks for its kernel: who made it ("ROCKNIX"), beside "the
 	 * %s kernel" of its short_name */
@@ -218,9 +218,10 @@ typedef struct device_profile {
 	 * does */
 	bool stick_gains;
 	bool guests;             /* a friend's browser as a player was built and tried on it */
-	bool link_wifi;          /* the Link Cable over Wi-Fi, the same */
+	bool link_wifi;          /* two handhelds in one game on their own network, the same */
 	/* ...and over one USB-C cable between two of it: a port that can be the
-	 * host for the other (usbrole) and the gadget at its own address (link.h) */
+	 * host for the other (usbrole) and the gadget at its own address
+	 * (sharecable.h) */
 	bool link_cable;
 	bool usb_shared_port;    /* one port for the computer and accessories */
 	/* Its card slots: 1, or 2 where a second card holds games beside the
@@ -581,11 +582,11 @@ bool plat_one_light(void);
  * link (the USB network gadget) it was built for, the Pixel 2, the Brick
  * and the Smart Pro. Nothing in a game's menu says it elsewhere. */
 bool plat_guests(void);
-/* Whether the Game Boy's Link Cable over Wi-Fi (src/zypernet/launcher/link.h) is offered here
- * (the profile's link_wifi): its own fact, so a browser guest can come to a device
- * before the link does. The Pixel 2's, the Brick's and the Smart Pro's. */
+/* Whether two handhelds in one game on their own network (src/zypernet/launcher/device.c)
+ * were tried here (the profile's link_wifi): its own fact, so a browser guest can come
+ * to a device before that does. The Pixel 2's, the Brick's and the Smart Pro's. */
 bool plat_link_wifi(void);
-/* Whether the Link Cable can also go over one USB-C cable between two of
+/* Whether they can also go over one USB-C cable between two of
  * these (the profile's link_cable): a port that can be the host for the
  * other one (the Pixel 2's, the R36S's, the Brick's and the Brick Pro's).
  * The G350's port is never read for one, nor the Smart Pro's, whose

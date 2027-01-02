@@ -53,7 +53,6 @@ SECRETS = {
     r"g_xs\.pin\b": None,
     r"g_dv\.pw\b": None,
     r"devmode_password\(": "devmode.c",
-    r"link_code\(": "link.c",
     # Send To's own network, whose password is made from its code
     r"ownnet_code\(": None,
     r"syncd_self_id\(": "syncd.c",
@@ -151,7 +150,7 @@ KNOWN = {
     "main.c:menu_wifi": "no: it hands the name on, and its callers are looked at themselves",
     "main.c:menu_draw_styled": "g_menu_secret = st->secret;",
     "devtools_screen.c:dt_page_draw": "g_menu_secret = ops()->secret;",
-    "link_screen.c:link_panel": "p.secret = rows[2 + LINKPANEL_LINES].live;",
+    "linkpanel.c:linkpanel_rows": "p.secret = rows[2 + LINKPANEL_LINES].live;",
     # Share Games
     "share_screen.c:recv_draw": ("private_name(rv->ssid)", "private_mark();"),
     "share_screen.c:on_network": "see share_screen.c:recv_draw",
@@ -198,8 +197,6 @@ KNOWN = {
     "multiplayer_panel.c:multiplayer_panel": (
         "const char *code = rows[MP_ART].value;",
         "if ((look & (MP_PAGE_PRIVATE | MP_PAGE_ROOMS)) || (code && *code)) private_mark();"),
-    # the Link Cable
-    "link_screen.c:view_now": "see linkpanel.c:linkpanel_draw",
     # Sync
     "sync_screen.c:page_draw_at": "pv->code, NULL, pv->secret }",
     "sync_screen.c:handheld_page": ("pv.code = code;", 2, "private_name(near[i].name)", "who = private_name(name);"),
@@ -240,7 +237,6 @@ KNOWN = {
     "music_screen.c:new_playlist": "no: a playlist's name",
     "music_screen.c:lists_x": "no: a playlist's name",
     # typed, and never shown again
-    "link_screen.c:link_page": "see keyboard.c:kb_draw",
     "mesh_screen.c:type_it": "see keyboard.c:kb_draw",
     "mesh_screen.c:server_typed": "see keyboard.c:kb_draw",
     "signin_screen.c:sgdb_enter": "see keyboard.c:kb_draw",
@@ -312,7 +308,6 @@ KNOWN = {
     "zypernet/launcher/device.c:net_addr": "no: the program of the match listens on it",
     "zypernet/launcher/device.c:scan_take": "no: handhelds' own networks alone, whose names are no secret",
     "zypernet/broker.c:greet": "no: it tells the other handheld",
-    "link_screen.c:link_setup": "no: it tells the other handheld",
     "devtools_network.c:line": "no: the cable's",
     # Private Network
     "mesh_screen.c:own_name": "private_name(v->st.name[0]",
@@ -386,7 +381,6 @@ KNOWN = {
     "hare.c:on_request": "no: the page's own answer, in the browser",
     "hotspot.c:start": "no: it makes the network",
     "hotspot.c:ap_begin": "no: it makes the network",
-    "link_screen.c:lop_scan_take": "no: handhelds' names, which are no secret",
     "btlook.c:btlook_now": "no: it hands the names on, to the menus' rows",
     "sync_screen.c:sync_before_game": "no: a line of the log",
     "wifi.c:wifi_join_temp_poll": "no: the address, handed on to who asked",
