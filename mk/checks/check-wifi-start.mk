@@ -7,7 +7,9 @@ CHECKS += check-wifi-start
 #| module out after); nothing a start leaves running keeps the script's lock, so a stop right after
 #| it returns; two starts at once start one supplicant, both succeed, its PID file names it and a
 #| stop after them ends it (the stand-in, as wpa_supplicant 2.11, removes its -P file as it gives
-#| up on a control socket another one has); on the Brick, a stop while radio loads the chip's
+#| up on a control socket another one has); a USB adapter said in the kernel's log as it comes up
+#| and once it has stayed up, with the battery's voltage and current before it and the lowest over
+#| that time, and no such line with no gauge or for a radio of the handheld's own; on the Brick, a stop while radio loads the chip's
 #| modules waits for it; the XR829 given the unit's own address as its driver loads (macaddr=, the
 #| boot helper's WLAN_MAC from the device tree's serial), the same at the next load, another for
 #| another unit, the Smart Pro's from its own card folder, never from /sys/class/sunxi_info
