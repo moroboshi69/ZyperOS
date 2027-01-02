@@ -27,7 +27,6 @@
 #include "device/desk.h"
 #endif
 
-#include <SDL_image.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -134,8 +133,7 @@ static held_end held_match(app *a, SDL_Texture *bg)
 
 static void held_over_game(app *a)
 {
-	const char *pv = plat_resident_last_preview();
-	SDL_Texture *bg = pv && *pv ? IMG_LoadTexture(a->r, pv) : NULL;
+	SDL_Texture *bg = load_paused(a->r);
 	const held_end end = held_match(a, bg);
 
 	if (end == HELD_ON) game_go_on(a, bg);
