@@ -2021,43 +2021,34 @@ static zn_own air(const char *tag, const char *name, const char *bssid)
 	return o;
 }
 
-/* One list of both kinds. A row stays while its handheld waits, and the
- * cursor goes with it. */
+/* A row stays while its handheld waits, and the cursor goes with it */
 static void near_list(void)
 {
 	zn_near n = {0};
-	mp_session s = { .stage = MP_ROOMS, .count = 2 };
 	zn_own heard[ZN_NEAR_MAX + 1];
 
-	s.rooms[0].id = 7; s.rooms[0].profile = mp_system("NES"); strcpy(s.rooms[0].name, "A 0001"); strcpy(s.rooms[0].title, "One");
-	s.rooms[1].id = 8; s.rooms[1].profile = mp_system("GB"); strcpy(s.rooms[1].name, "B 0002"); strcpy(s.rooms[1].title, "Two");
-	zn_near_rooms(&n, &s);
-	CHECK(n.count == 2 && n.selected == 0 && !strcmp(n.host[1].title, "Two"));
 	heard[0] = air("GBA", "C 0003", "02:00:00:00:00:01");
 	heard[1] = air("GBA", "C 0003", "02:00:00:00:00:02");     /* two handhelds under one name */
 	heard[2] = heard[0];
-	snprintf(heard[3].ssid, sizeof heard[3].ssid, "ZyperOS-4268");
-	zn_near_heard(&n, heard, 4);
-	CHECK(n.count == 4 && !n.host[2].id && n.host[2].profile == mp_system("GBA") && !strcmp(n.host[2].name, "C 0003"));
-	CHECK(!*n.host[2].title && !zn_near_same(&n.host[2], &n.host[3]) && !zn_near_same(&n.host[0], &n.host[2]));
+	heard[3] = air("NES", "A 0001", "02:00:00:00:00:03");
+	snprintf(heard[4].ssid, sizeof heard[4].ssid, "ZyperOS-4268");
+	zn_near_heard(&n, heard, 5);
+	CHECK(n.count == 3 && n.selected == 0 && n.host[0].profile == mp_system("GBA") && !strcmp(n.host[0].name, "C 0003"));
+	CHECK(!zn_near_same(&n.host[0], &n.host[1]) && n.host[2].profile == mp_system("NES") && !strcmp(n.host[2].name, "A 0001"));
 	/* The first one goes, the cursor stays on its handheld */
-	n.selected = 3;
-	s.count = 1;
-	s.rooms[0] = s.rooms[1];
-	zn_near_rooms(&n, &s);
-	CHECK(n.count == 3 && n.selected == 2 && !strcmp(n.host[2].own.bssid, "02:00:00:00:00:02"));
-	/* The scan hears them in another order, and the rows stay */
+	n.selected = 2;
 	heard[0] = n.host[2].own;
 	heard[1] = n.host[1].own;
 	zn_near_heard(&n, heard, 2);
-	CHECK(n.count == 3 && n.host[0].id == 8 && !strcmp(n.host[1].own.bssid, "02:00:00:00:00:01"));
+	CHECK(n.count == 2 && n.selected == 1 && !strcmp(n.host[1].own.bssid, "02:00:00:00:00:03"));
+	/* The scan hears them in another order, and the rows stay; a new one is last */
+	heard[2] = air("GB", "B 0002", "02:00:00:00:00:04");
+	zn_near_heard(&n, heard, 3);
+	CHECK(n.count == 3 && n.selected == 1 && !strcmp(n.host[0].own.bssid, "02:00:00:00:00:02") && !strcmp(n.host[2].name, "B 0002"));
 	/* The one under the cursor goes: the next one, or the last */
-	zn_near_heard(&n, heard + 1, 1);
+	n.selected = 2;
+	zn_near_heard(&n, heard, 2);
 	CHECK(n.count == 2 && n.selected == 1);
-	s.stage = MP_WAIT;
-	s.count = 0;
-	zn_near_rooms(&n, &s);
-	CHECK(n.count == 1 && n.selected == 0 && !n.host[0].id);
 	zn_near_heard(&n, heard, 0);
 	CHECK(!n.count && !n.selected);
 	for (int i = 0; i <= ZN_NEAR_MAX; i++) {
@@ -2100,14 +2091,13 @@ static void own_network(void)
 	zn_path_close(&p);
 	CHECK(g_nlog == 2 && !strcmp(g_log[1], "own_stop"));
 
-	/* A guest looks: a scan at once, another one 3 s after its end, and the
-	 * joined network's address as it comes, changes and goes, never lost */
+	/* A guest looks: a scan at once and another one 3 s after its end, and
+	 * the network that it has joined stays as it is */
 	fresh();
-	g_net[0] = '\0';
 	g_scans = 0;
 	g_scan = 0;
 	t = g_clock;
-	CHECK(zn_path_open(&p, ZN_WAY_NETWORK, true, t) && p.state == ZN_PATH_COMING);
+	p = (zn_path){ .way = ZN_WAY_NONE };
 	zn_path_look(&p, &n, t);
 	zn_path_look(&p, &n, t + 2000);
 	CHECK(g_scans == 1 && !n.count);
@@ -2121,13 +2111,7 @@ static void own_network(void)
 	g_scan = -1;
 	zn_path_look(&p, &n, t + 5200);
 	CHECK(g_scans == 2 && n.count == 1);     /* one that failed heard nothing, and takes nobody off */
-	CHECK(zn_path_tick(&p, t + 90000) == ZN_PATH_COMING);
-	snprintf(g_net, sizeof g_net, "%s", NET_ADDR);
-	CHECK(zn_path_tick(&p, t + 90300) == ZN_PATH_UP && !strcmp(p.self, NET_ADDR));
-	snprintf(g_net, sizeof g_net, "192.168.7.7");
-	CHECK(zn_path_tick(&p, t + 90600) == ZN_PATH_UP && !strcmp(p.self, "192.168.7.7"));
-	g_net[0] = '\0';
-	CHECK(zn_path_tick(&p, t + 90900) == ZN_PATH_COMING);
+	CHECK(!g_nlog && !p.state && !*p.self && !*p.other);
 
 	/* It picks that one: its network, an address on it and no other one's */
 	net = n.host[0].own;
@@ -2158,7 +2142,7 @@ static void own_network(void)
 		fresh();
 		g_join = 0;
 		g_scan = 1;
-		CHECK(zn_path_open(&p, ZN_WAY_NETWORK, true, g_clock));
+		p = (zn_path){ .way = ZN_WAY_NONE };
 		zn_path_look(&p, &n, g_clock);
 		if (i < 2) {
 			g_hotspot_ok = !i;

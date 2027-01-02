@@ -271,49 +271,60 @@ def searching(directory, port, *args):
         p.stdout.close()
 
 
-def nearby_titles():
-    """A host's answer is for the list alone: its name and its game's title
-    cannot act as a command. Another version is told apart by its first bytes."""
-    with tempfile.TemporaryDirectory(prefix='zn-label-') as tmp, socket.socket(type=socket.SOCK_DGRAM) as sock:
+def words(system=0, title=b'', name=GUEST.encode()):
+    """What a handheld says of itself once the two have met"""
+    return b'ZNB4' + bytes([system]) + name.ljust(24, b'\0') + title.ljust(64, b'\0')
+
+
+def no_certificate():
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+    return context
+
+
+def guest_asks():
+    """A guest asks the one address that it has, and no other one, without a
+    word of who it is, and goes in after that one's own answer alone"""
+    with tempfile.TemporaryDirectory(prefix='zn-label-') as tmp, socket.socket(type=socket.SOCK_DGRAM) as sock, \
+         socket.socket(type=socket.SOCK_DGRAM) as another, socket.socket() as door:
         root = Path(tmp).resolve()
         sock.settimeout(3)
         sock.bind(('127.0.0.1', 0))
+        another.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
-        with searching(root, port, '--join', '--nearby', '1', '--cores', root) as guest:
+        door.bind(('127.0.0.1', port))
+        door.listen()
+        for args in ([], ['--nearby', '1'], ['--peer', '8.8.8.8']):      # no address, and one that is not near
+            assert subprocess.run([BIN, '--join', *args, '--bind', '127.0.0.1', '--port', str(port), '--dir', root, '--cores', root],
+                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=5).returncode
+        with searching(root, port, '--join', '--peer', '127.0.0.1', '--name', GUEST, '--cores', root) as guest:
             request, addr = sock.recvfrom(256)
             assert len(request) == 16 and request[:4] == b'ZND4'
-            def host(name, token=b'ab', system=b'\x01'):
-                return b'ZNH4' + request[4:] + token + system + name.ljust(24, b'\0')
-            prefix = host(HOST.encode())
-            for bad in (b'', b'\xf0\x9f', b'\xc0\x80', b'\xed\xa0\x80', b'\xf4\x90\x80\x80',
-                        b'../bad', b'folder\\name', b'x\0y', b'name\tspoof', b'\nREADY NES', b'\r',
-                        b'\x7f', '\u202e'.encode(), '\u2028'.encode(), b'x' * 64, b'x' * 512):
-                sock.sendto(prefix + bad, addr)
-            for bad in (host(b''), host(b'x' * 24), host(b'a\tb'), host(b'a/b'), host(b'x', system=b'\0'), host(b'x', system=b'\x08')):
-                sock.sendto(bad + b'Title', addr)
-            label = 'READY NES 星'
-            for _ in range(3): sock.sendto(prefix + label.encode(), addr)
-            assert line(guest, 'FOUND ') == f'FOUND 001 NES\t{HOST}\t{label}'
-            # The same answer keeps its row. Another title, and the same one
-            # from a wait that began anew, is another row.
-            sock.sendto(prefix + b'New choice', addr)
-            assert line(guest, 'GONE ') == 'GONE 001'
-            assert line(guest, 'FOUND ') == f'FOUND 002 NES\t{HOST}\tNew choice'
-            sock.sendto(host(HOST.encode(), b'cd') + b'New choice', addr)
-            assert line(guest, 'GONE ') == 'GONE 002'
-            assert line(guest, 'FOUND ') == f'FOUND 003 NES\t{HOST}\tNew choice'
-            sock.sendto(b'ZNH5' + secrets.token_bytes(12), addr)     # not to what it asked
-            quiet(guest)
-            sock.sendto(b'ZNH5' + request[4:] + b'whatever that one says', addr)
+            right = b'ZNH4' + request[4:]
+            for bad in (b'', right[:15], right + b'x', b'ZNH4' + bytes(12), b'ZND4' + request[4:], b'XNH4' + request[4:],
+                        b'ZNH5' + secrets.token_bytes(12)):
+                sock.sendto(bad, addr)
+            another.sendto(right, addr)                 # not from where it asked
+            assert not select.select([door, guest.stdout], [], [], 0.3)[0]
+            sock.sendto(b'ZNH5' + request[4:], addr)
             assert line(guest, 'VERSION ') == 'VERSION 1'
-            assert {line(guest, '') for _ in range(2)} == {'GONE 003', 'VERSION 0'}   # both said no more
-            assert not list(root.iterdir()) and not select.select([guest.stdout], [], [], 0.1)[0]
+            assert line(guest, 'VERSION ') == 'VERSION 0'           # that one said no more
+            assert sock.recv(256) == request            # and it still asks, with the same words
+            assert not select.select([door], [], [], 0)[0]
+            sock.sendto(right, addr)
+            assert select.select([door], [], [], 3)[0]
+            door.accept()[0].close()
+            assert not list(root.iterdir())
 
+
+def host_answers():
+    """A host's answer is what it was asked with and nothing of its own. Its
+    name and its game are said in TLS, and cannot act as a command."""
     with tempfile.TemporaryDirectory(prefix='zn-label-') as tmp, socket.socket(type=socket.SOCK_DGRAM) as sock:
         root = Path(tmp).resolve()
         sock.settimeout(3)
         sock.bind(('127.0.0.1', 0))
-        # No ROM or core file exists. Discovery must not open either one.
+        # No ROM or core file exists. The search and the greeting open neither.
         probe = secrets.token_bytes(12)
         for stem, label, expected in (
             ('hidden\\São 星\nTITLE forged', '', 'São 星_TITLE forged'),
@@ -328,22 +339,43 @@ def nearby_titles():
                         '--rom', root / 'private' / (stem + '.zip'), '--core', root / 'not-a-core']
                 with searching(root, number, *args) as waits:
                     to = ('127.0.0.1', number)
+                    for bad in (b'ZND4', b'ZND4' + probe + b'x', b'ZNH4' + probe, b'XXXX' + probe):
+                        sock.sendto(bad, to)
                     sock.sendto(b'ZND4' + probe, to)
-                    said = sock.recv(256)
-                    assert said[:16] == b'ZNH4' + probe and said[18:19] == b'\x01'
-                    assert said[19:43] == seen.encode().ljust(24, b'\0') and said[43:] == expected.encode()
+                    assert sock.recv(256) == b'ZNH4' + probe        # the first answer there is, and all of it
                     assert not list(root.iterdir())
-                    quiet(waits)
                     if seen == HOST and stem == 'file' and label.startswith('My'):
-                        # It answers another version with no more than its own
                         sock.sendto(b'ZND5' + probe, to)
                         assert sock.recv(256) == b'ZNH4' + probe
                         assert line(waits, 'VERSION ') == 'VERSION 1'
                         assert line(waits, 'VERSION ') == 'VERSION 0'
+                    quiet(waits)
+                    with no_certificate().wrap_socket(socket.create_connection(to, timeout=5)) as s:
+                        assert s.recv(200) == words(1, expected.encode(), seen.encode())
+                        s.sendall(words())
+                        assert line(waits, 'PEER ') == f'PEER {GUEST}\t\t'
+
+
+def other_words():
+    """A name or a title that is not one is no session, and no line"""
+    for bad in (words(name=b''), words(name=b'x' * 24), words(name=b'a\tb'), words(name=b'a/b'), words(name=b'a\nREADY NES'),
+                words(name='\u202e'.encode()), words(name=b'\xc0\x80'), words(8), words(1, b'Game'), words(title=b'Game')):
+        with tempfile.TemporaryDirectory(prefix='zn-label-') as tmp:
+            root, number = Path(tmp).resolve(), free_port()
+            args = ['--host', '--name', HOST, '--system', 'NES', '--rom', root / 'a.nes', '--core', root / 'core']
+            with searching(root, number, *args) as waits, \
+                 no_certificate().wrap_socket(socket.create_connection(('127.0.0.1', number), timeout=5)) as s:
+                s.recv(200)
+                s.sendall(bad)
+                let_go(s)
+                said = waits.stdout.read(200) if select.select([waits.stdout], [], [], 0.1)[0] else b''
+                assert b'PEER' not in said and b'READY' not in said, (bad, said)
 
 
 def main():
-    nearby_titles()
+    guest_asks()
+    host_answers()
+    other_words()
     library_lookup('N64', 'swap')
     for system in SYSTEMS:
         library_lookup(system, 'raw')

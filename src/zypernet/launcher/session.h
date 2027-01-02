@@ -29,12 +29,11 @@
 
 /* How the other player reaches us: the Wi-Fi network that the handheld has
  * joined, its own hotspot, or the USB cable. The numbers are in that code.
- * ZN_WAY_OWN is between two handhelds alone: a network that the host makes
- * for the guest (near.h). */
+ * Two handhelds have the cable or ZN_WAY_OWN, which is between them alone: a
+ * network that the host makes for the guest (near.h). */
 typedef enum { ZN_WAY_NETWORK, ZN_WAY_HOTSPOT, ZN_WAY_CABLE, ZN_WAY_NONE, ZN_WAY_OWN } zn_way;
 
-/* Two handhelds: MP_WAIT, MP_ROOMS on a guest that has hosts to pick from,
- * MP_CHECK once the other one is in, MP_TRANSFER while the game is copied and
+/* Two handhelds: MP_WAIT, MP_CHECK once the other one is in, MP_TRANSFER while the game is copied and
  * MP_READY. Nothing is asked on the way, but MP_PAIR through a relay. Two Game
  * Boys go on from MP_READY: mp_up once this one's game is held where it takes
  * the cable, and MP_CABLED when its end of it is here, on both at once. A
@@ -43,14 +42,14 @@ typedef enum { ZN_WAY_NETWORK, ZN_WAY_HOTSPOT, ZN_WAY_CABLE, ZN_WAY_NONE, ZN_WAY
  * served, in MP_SCAN until it comes and in MP_LOBBY while it plays. MP_IDLE: no
  * session. */
 typedef enum {
-	MP_WAIT, MP_SCAN, MP_ROOMS, MP_PAIR, MP_CHECK, MP_SEND, MP_TRANSFER, MP_LOBBY, MP_START, MP_READY, MP_CABLED, MP_ERROR, MP_IDLE
+	MP_WAIT, MP_SCAN, MP_PAIR, MP_CHECK, MP_SEND, MP_TRANSFER, MP_LOBBY, MP_START, MP_READY, MP_CABLED, MP_ERROR, MP_IDLE
 } mp_stage;
-typedef enum { MP_FAILED, MP_NETWORK, MP_CONTENT, MP_DECLINED, MP_INCOMPATIBLE, MP_VERSION } mp_error;
+/* MP_NO_OWN: a host's own network did not start */
+typedef enum { MP_FAILED, MP_NETWORK, MP_NO_OWN, MP_CONTENT, MP_DECLINED, MP_INCOMPATIBLE, MP_VERSION } mp_error;
 typedef struct {
 	const char *relay, *invite; /* invite goes through the launcher socket only */
-	bool nearby;
 	bool direct;       /* a host on a USB cable: two Game Boys have a connection of their own */
-	const char *label; /* the display title of `rom`, for discovery, a paired browser or the one it links with */
+	const char *label; /* the display title of `rom`, for a paired browser or the handheld it meets */
 	const char *name;  /* what the other handheld calls this one */
 	const char *web, *lang; /* a browser as the DS guest: its page's folder and language */
 	zn_way way;             /* a door on the network alone (door.h) */
@@ -77,7 +76,7 @@ typedef struct {
 	long pid;
 	int fd;
 	unsigned left_at;   /* when it was told to go, 0 for not */
-	bool host, nearby, internet, picked, phone;
+	bool host, internet, phone;
 	bool streamed;      /* mp_stream's: the game's share says when it is over */
 	bool cable;         /* mp_cable's. MP_READY has the connection in `link`, the
 	                     * caller's from there (-1 once taken), the other
@@ -93,7 +92,7 @@ typedef struct {
 	char other[32];     /* the other handheld's name, once it is in */
 	bool version;       /* one with another version of ZyperNet is near */
 	char door[DOOR_LINE];  /* streamed, on the network: the door, for the next start */
-	char ip[16], url[112], pin[5]; /* never put these in logs or a discovery packet */
+	char ip[16], url[112], pin[5]; /* never put these in logs */
 	/* The same guest's way in through zyperos.com/play, empty without one,
 	 * and when it is the code on the screen (mp_code). `there`: the network
 	 * that the handheld joined leads to that page (page.h). `asked`: a phone
@@ -105,9 +104,6 @@ typedef struct {
 	unsigned port;
 	bool counting;
 	uint32_t since;
-	unsigned count, selected;
-	/* The hosts' own words, for the screen alone. Never use them for a path. */
-	struct { const mp_profile *profile; char name[24], title[64]; uint8_t id; } rooms[4];
 	mp_stage stage;
 	mp_error error;
 	const mp_profile *profile;
@@ -129,7 +125,6 @@ bool mp_begin_cable(mp_session *s, const mp_cable *to);
 bool mp_new_id(char id[MP_ID + 1]);
 void mp_poll(mp_session *s);
 bool mp_accept(mp_session *s);
-bool mp_pick(mp_session *s);
 /* Two Game Boys at MP_READY: this one's game is here, held, for the cable */
 bool mp_up(mp_session *s);
 /* The player's own game for the match, from this handheld's own list. False

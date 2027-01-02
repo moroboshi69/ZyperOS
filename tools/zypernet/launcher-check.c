@@ -338,7 +338,7 @@ static void wrong_words(void)
 	for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
 		int pair[2];
 		CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
-		mp_session s = { .host = bad[i].host, .fd = pair[0], .nearby = true, .profile = mp_system("NES") };
+		mp_session s = { .host = bad[i].host, .fd = pair[0], .profile = mp_system("NES") };
 		CHECK(write(pair[1], bad[i].says, strlen(bad[i].says)) == (ssize_t)strlen(bad[i].says));
 		mp_poll(&s);
 		if (s.stage != MP_ERROR) fprintf(stderr, "launcher: taken: %s", bad[i].says);
@@ -363,51 +363,46 @@ static void wrong_words(void)
 	mp_end(&s);
 }
 
-/* Exercise the same socket/pipe boundaries as the actual launcher. On one
- * network the guest picks the host by its name, and that is all. Through a
- * relay, which others run, the two codes are compared. */
-static void room_session(bool nearby)
+/* A guest that is there first waits for its host, and one with no address to
+ * go to is no session. */
+static void guest_first(void)
 {
-	mp_route route = { .nearby = nearby, .label = "Room label", .name = HOST, .relay = nearby ? NULL : getenv("ZN_TEST_RELAY") };
+	static const mp_route named = { .label = "Room label", .name = HOST };
+	choose_port();
+	CHECK(!mp_begin_indexed(&guest, root, false, "NES", first, LOOP, NULL, NULL, NULL, &joins) && guest.stage == MP_ERROR);
+	CHECK(mp_begin_indexed(&guest, root, false, "NES", first, LOOP, LOOP, NULL, NULL, &joins));
+	/* It has said that it waits, and it asks twice more while nobody is there */
+	while (guest.stage == MP_WAIT && poll(&(struct pollfd){ guest.fd, POLLIN, 0 }, 1, 1500)) mp_poll(&guest);
+	CHECK(guest.stage == MP_WAIT && !*guest.other && !*guest.title && !mp_accept(&guest));
+	CHECK(mp_begin_indexed(&host, root, true, "NES", first, LOOP, NULL, NULL, NULL, &named));
+	expect(&host, MP_READY);
+	expect(&guest, MP_READY);
+	CHECK(!strcmp(host.other, GUEST) && !strcmp(guest.other, HOST) && !strcmp(guest.title, "Room label"));
+	launch(&host, 0, 1);
+	launch(&guest, 0, 1);
+	stop(&guest);
+	stop(&host);
+}
+
+/* Through a relay, which others run, the two codes are compared. */
+static void relayed(void)
+{
+	mp_route route = { .label = "Room label", .name = HOST, .relay = getenv("ZN_TEST_RELAY") };
 	char code[9] = {0};
-	CHECK(nearby || route.relay);
+	CHECK(route.relay);
 	choose_port();
 	CHECK(mp_begin_indexed(&host, root, true, "NES", first, LOOP, NULL, NULL, NULL, &route));
-	if (!nearby) {
-		while (!host.code[0]) expect_line(&host);
-		CHECK(host.stage == MP_WAIT && !mp_accept(&host) && strlen(host.code) == 9);
-		memcpy(code, host.code, 4);
-		memcpy(code + 4, host.code + 5, 4);
-		route.invite = code;
-	}
+	while (!host.code[0]) expect_line(&host);
+	CHECK(host.stage == MP_WAIT && !mp_accept(&host) && strlen(host.code) == 9);
+	memcpy(code, host.code, 4);
+	memcpy(code + 4, host.code + 5, 4);
+	route.invite = code;
 	route.name = GUEST;
 	CHECK(mp_begin_indexed(&guest, root, false, "NES", first, LOOP, NULL, NULL, NULL, &route));
-	if (nearby) {
-		expect(&guest, MP_ROOMS);
-		CHECK(guest.count == 1 && guest.rooms[0].profile == mp_system("NES"));
-		CHECK(!strcmp(guest.rooms[0].name, HOST) && !*host.code && !mp_accept(&guest));
-		CHECK(!strcmp(guest.rooms[0].title, "Room label") && !guest.title[0]);
-		mp_launch unpaired;
-		CHECK(!mp_command(&guest, root, &unpaired) && !mp_command(&host, root, &unpaired));
-		uint8_t first_id = guest.rooms[0].id;
-		stop(&host);
-		expect(&guest, MP_WAIT);
-		CHECK(!guest.count && !mp_pick(&guest));
-		route.name = HOST;
-		CHECK(mp_begin_indexed(&host, root, true, "NES", first, LOOP, NULL, NULL, NULL, &route));
-		expect(&guest, MP_ROOMS);
-		CHECK(guest.count == 1 && guest.rooms[0].id != first_id);
-		CHECK(!strcmp(guest.rooms[0].title, "Room label") && !guest.title[0]);
-		guest.selected = 1;
-		CHECK(!mp_pick(&guest));
-		guest.selected = 0;
-		CHECK(mp_pick(&guest) && !mp_pick(&guest));
-	} else {
-		expect(&host, MP_PAIR);
-		expect(&guest, MP_PAIR);
-		CHECK(!strcmp(host.code, guest.code));
-		CHECK(mp_accept(&host) && mp_accept(&guest));
-	}
+	expect(&host, MP_PAIR);
+	expect(&guest, MP_PAIR);
+	CHECK(!strcmp(host.code, guest.code));
+	CHECK(mp_accept(&host) && mp_accept(&guest));
 	expect(&host, MP_READY);
 	expect(&guest, MP_READY);
 	CHECK(!strcmp(host.other, GUEST) && !strcmp(guest.other, HOST) && !strcmp(guest.title, "Room label"));
@@ -689,7 +684,7 @@ int main(int argc, char **argv)
 		session(i, SAME, PLAY);
 		session(i, DIFFERENT, PLAY);
 		session(i, MISSING, PLAY);
-		if (!i) { room_session(true); room_session(false); }
+		if (!i) { guest_first(); relayed(); }
 		if (!i) for (int step = DISCOVERY; step <= JOINED; step++) session(i, DIFFERENT, (enum abort_at)step);
 		CHECK(!unlink(first) && !unlink(second) && !unlink(core));
 	}

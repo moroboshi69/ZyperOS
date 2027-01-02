@@ -186,12 +186,6 @@ static zn_path_state net_tick(zn_path *p, unsigned now)
 {
 	char ip[sizeof p->self];
 
-	if (p->seeks) {
-		if (now - p->looked < JOIN_LOOK_MS) return p->state;
-		p->looked = now;
-		if (!g_calls->net_addr(ip, sizeof ip)) return p->state = ZN_PATH_COMING;
-		return up(p, ip);
-	}
 	if (p->state == ZN_PATH_COMING) {
 		if (now - p->looked < JOIN_LOOK_MS) return p->state;
 		p->looked = now;
@@ -273,7 +267,6 @@ void zn_path_look(zn_path *p, zn_near *n, unsigned now)
 {
 	zn_own heard[ZN_NEAR_MAX];
 
-	p->seeks = true;
 	if (p->scanning) {
 		const int r = g_calls->scan_poll();
 		if (!r) return;

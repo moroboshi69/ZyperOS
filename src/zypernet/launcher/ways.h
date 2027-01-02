@@ -66,8 +66,7 @@ typedef struct {
 	bool peer;        /* to another handheld: no page, so no name */
 	char self[48], other[16];   /* `other`: a peer's on the cable, and the host's on its own network */
 	bool host;        /* ZN_WAY_OWN: the network is this handheld's */
-	bool seeks;       /* ZN_WAY_NETWORK: zn_path_look's, a guest that has picked nobody yet */
-	bool heard, scanning;   /* a scan was begun: the Wi-Fi is owed its end. One runs. */
+	bool heard, scanning;   /* a scan was begun: the Wi-Fi is owed its end. One runs now. */
 	unsigned scan_at;
 	const char *why;
 	bool named;       /* zyperos.local is there */
@@ -150,13 +149,11 @@ bool zn_path_open(zn_path *p, zn_way way, bool peer, unsigned now);
  * page comes back by itself when it is in again. */
 zn_path_state zn_path_tick(zn_path *p, unsigned now);
 /* A guest's Wireless, which has picked nobody yet, asked each pass: the
- * networks of their own that wait go into the list, a scan every few seconds.
- * The network that the handheld has joined may come, go and change meanwhile:
- * `state` and `self` say what it is now, and it is never lost. */
+ * networks of hosts that wait go into the list, a scan every few seconds. `p`
+ * is on no way until the pick (zn_path_own), and owes the scan's end. */
 void zn_path_look(zn_path *p, zn_near *n, unsigned now);
-/* From there, or from the network that the host waited on, closed: this
- * handheld's own network (`host`), or the picked handheld's. False when it
- * cannot be; close it then too. */
+/* This handheld's own network (`host`), or from the look the picked
+ * handheld's. False when it cannot be; close it then too. */
 bool zn_path_own(zn_path *p, const zn_own *net, bool host, unsigned now);
 /* Let go. A second call does nothing. */
 void zn_path_close(zn_path *p);

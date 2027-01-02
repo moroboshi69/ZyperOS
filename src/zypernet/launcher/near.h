@@ -2,10 +2,8 @@
 #ifndef ZYPERNET_NEAR_H
 #define ZYPERNET_NEAR_H
 
-/* The handhelds that a guest can join, in one list: those that wait on the
- * Wi-Fi network it has joined (the program's search, session.h's rooms) and
- * those with a network of their own, which a Wi-Fi scan hears. No SDL and no
- * system call here. */
+/* The handhelds that a guest can join: each makes a Wi-Fi network of its own
+ * for the match, and a scan hears them. No SDL and no system call here. */
 
 #include "session.h"
 
@@ -33,10 +31,8 @@ const mp_profile *zn_own_read(const char *ssid, char *name, size_t n);
 
 #define ZN_NEAR_MAX 8
 typedef struct {
-	char name[24], title[64];   /* the other one's words: for the screen alone.
-	                             * No title on a network of its own */
+	char name[24];              /* the other one's word: for the screen alone */
 	const mp_profile *profile;
-	uint8_t id;                 /* the program's number for it, 0 on a network of its own */
 	zn_own own;
 } zn_host;
 typedef struct {
@@ -44,10 +40,9 @@ typedef struct {
 	unsigned count, selected;
 } zn_near;
 
-/* The list follows the program's search, or a scan's networks. One that is
- * still there keeps its row and a new one comes last, so a search never moves
- * another handheld under the cursor; the cursor goes with its handheld. */
-void zn_near_rooms(zn_near *n, const mp_session *s);
+/* The list follows a scan's networks. One that is still there keeps its row
+ * and a new one comes last, so a scan never moves another handheld under the
+ * cursor; the cursor goes with its handheld. */
 void zn_near_heard(zn_near *n, const zn_own *heard, int count);
 bool zn_near_same(const zn_host *a, const zn_host *b);
 

@@ -174,14 +174,14 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
 	int n = 0;
 	char exe[1024], core[1024], cores[1024], library[128], *args[32];
 	*s = (mp_session){ .fd = -1, .link = -1, .stage = MP_ERROR, .host = host, .own = host ? MP_OWN : MP_COPY, .profile = mp_system(tag) };
-	s->nearby = route && route->nearby;
 	s->internet = route && route->relay;
 	s->phone = route && route->web;
 	if (s->phone) s->way = route->way;
-	if (s->phone && (!host || s->nearby || s->internet || (peer && *peer) ||
+	if (s->phone && (!host || s->internet || (peer && *peer) ||
 	    !s->profile || s->profile->transport != MP_RADIO)) return false;
-	if (s->internet && (s->nearby || (!host && (!route->invite || strlen(route->invite) != 8 ||
-	    strspn(route->invite, "0123456789") != 8)))) return false;
+	if (!host && !s->internet && !(peer && *peer)) return false;
+	if (s->internet && !host && (!route->invite || strlen(route->invite) != 8 ||
+	    strspn(route->invite, "0123456789") != 8)) return false;
 	if (!self || !*self || (host && !rom) || (rom && !mp_supported(tag, rom)) ||
 	    !path(exe, sizeof exe, root, "zypernet") || !path(cores, sizeof cores, root, "cores") ||
 	    (host && !core_path(core, sizeof core, root, s->profile))) return false;
@@ -192,7 +192,6 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
 	args[n++] = s->phone ? "--browser" : host ? "--host" : "--join";
 	args[n++] = "--bind"; args[n++] = (char *)self;
 	if (peer && *peer) { args[n++] = "--peer"; args[n++] = (char *)peer; }
-	if (s->nearby && !host) { args[n++] = "--nearby"; args[n++] = "1"; }
 	if (rom && route && route->label && *route->label) { args[n++] = "--label"; args[n++] = (char *)route->label; }
 	if (!s->phone && route && route->name && *route->name) { args[n++] = "--name"; args[n++] = (char *)route->name; }
 	if (s->internet) { args[n++] = "--relay"; args[n++] = (char *)route->relay; }
@@ -377,37 +376,6 @@ static void line(mp_session *s, const char *msg)
 		snprintf(s->code, sizeof s->code, "%.4s %.4s", msg + 5, msg + 9);
 	} else if (!s->phone && s->stage <= MP_PAIR && (!strcmp(msg, "VERSION 0") || !strcmp(msg, "VERSION 1"))) {
 		s->version = msg[8] == '1';
-	} else if (!s->host && s->nearby && (s->stage == MP_WAIT || s->stage == MP_ROOMS) &&
-	           (!strncmp(msg, "FOUND ", 6) || !strncmp(msg, "GONE ", 5))) {
-		if (s->picked) return; /* already in flight at selection */
-		bool found = *msg == 'F';
-		const char *id = msg + (found ? 6 : 5);
-		if (strspn(id, "0123456789") != 3) { fail(s, MP_FAILED); return; }
-		unsigned token = (unsigned)atoi(id);
-		if (!token || token > 255) { fail(s, MP_FAILED); return; }
-		if (found) {
-			char tag[8], name[sizeof s->rooms[0].name];
-			const char *label = id[3] == ' ' ? word(id + 4, tag, sizeof tag) : NULL;
-			if (label) label = word(label, name, sizeof name);
-			const mp_profile *p = label ? mp_system(tag) : NULL;
-			if (!p || s->count >= 4 || !*name || !*label || strlen(label) >= sizeof s->rooms[0].title ||
-			    strpbrk(label, "\t\r/\\")) { fail(s, MP_FAILED); return; }
-			for (unsigned i = 0; i < s->count; i++)
-				if (s->rooms[i].id == token) { fail(s, MP_FAILED); return; }
-			strcpy(s->rooms[s->count].title, label);
-			strcpy(s->rooms[s->count].name, name);
-			s->rooms[s->count].profile = p;
-			s->rooms[s->count++].id = (uint8_t)token;
-			s->stage = MP_ROOMS;
-		} else {
-			unsigned i = 0;
-			while (i < s->count && s->rooms[i].id != token) i++;
-			if (id[3] || i == s->count) { fail(s, MP_FAILED); return; }
-			s->count--;
-			memmove(&s->rooms[i], &s->rooms[i + 1], (s->count - i) * sizeof *s->rooms);
-			if (s->selected && (i < s->selected || s->selected >= s->count)) s->selected--;
-			if (!s->count) s->stage = MP_WAIT;
-		}
 	} else if (s->internet && s->stage == MP_WAIT && !strncmp(msg, "PAIR ", 5) &&
 	           strlen(msg + 5) == 8 && strspn(msg + 5, "0123456789") == 8) {
 		snprintf(s->code, sizeof s->code, "%.4s %.4s", msg + 5, msg + 9);
@@ -515,16 +483,6 @@ static bool hear(mp_session *s)
 }
 
 void mp_poll(mp_session *s) { hear(s); }
-
-bool mp_pick(mp_session *s)
-{
-	if (s->stage != MP_ROOMS || s->selected >= s->count) return false;
-	char pick = (char)s->rooms[s->selected].id;
-	if (!tell(s, &pick, 1)) return false;
-	s->picked = true;
-	s->stage = MP_WAIT;
-	return true;
-}
 
 bool mp_up(mp_session *s)
 {

@@ -276,6 +276,19 @@ static void held_show(app *a)
 #endif
 }
 
+#ifdef ZYPEROS_DESK
+void linked_shot(app *a, const char *kind, const char *other)
+{
+	const bool copy = !strcmp(kind, "lost-copy");
+	const int ids[LOST_ROWS] = { LOST_AGAIN, copy ? LOST_QUIT : LOST_ALONE, LOST_QUIT };
+
+	snprintf(g.other, sizeof g.other, "%s", other);
+	paused_backdrop(a, NULL, 1.0f);
+	if (!strcmp(kind, "held")) held_show(a);
+	else lost_show(a, ids, copy ? 2 : 3, 0);
+}
+#endif
+
 static bool held(app *a, SDL_Texture *bg)
 {
 	const int lv = panel_open();

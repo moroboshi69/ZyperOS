@@ -38,19 +38,18 @@ const mp_profile *zn_own_read(const char *ssid, char *name, size_t n)
 
 bool zn_near_same(const zn_host *a, const zn_host *b)
 {
-	if (a->id || b->id) return a->id == b->id;
 	if (*a->own.bssid || *b->own.bssid) return !strcmp(a->own.bssid, b->own.bssid) && !strcmp(a->own.ssid, b->own.ssid);
 	return !strcmp(a->own.ssid, b->own.ssid);
 }
 
-/* `now`: every one of its kind that is there */
-static void follow(zn_near *n, const zn_host *now, unsigned count, bool own)
+/* `now`: every one that is there */
+static void follow(zn_near *n, const zn_host *now, unsigned count)
 {
 	bool listed[ZN_NEAR_MAX] = {0};
 	unsigned kept = 0, cursor = n->selected;
 
 	for (unsigned i = 0; i < n->count; i++) {
-		bool there = (n->host[i].id == 0) != own;    /* the other kind: not this look's */
+		bool there = false;
 		for (unsigned k = 0; !there && k < count; k++)
 			if (zn_near_same(&n->host[i], &now[k])) there = listed[k] = true;
 		if (!there) {
@@ -65,19 +64,6 @@ static void follow(zn_near *n, const zn_host *now, unsigned count, bool own)
 	n->selected = cursor < kept ? cursor : kept ? kept - 1 : 0;
 }
 
-void zn_near_rooms(zn_near *n, const mp_session *s)
-{
-	zn_host now[sizeof s->rooms / sizeof *s->rooms];
-	const unsigned count = s->stage == MP_ROOMS ? s->count : 0;
-
-	for (unsigned i = 0; i < count; i++) {
-		now[i] = (zn_host){ .profile = s->rooms[i].profile, .id = s->rooms[i].id };
-		snprintf(now[i].name, sizeof now[i].name, "%s", s->rooms[i].name);
-		snprintf(now[i].title, sizeof now[i].title, "%s", s->rooms[i].title);
-	}
-	follow(n, now, count, false);
-}
-
 void zn_near_heard(zn_near *n, const zn_own *heard, int count)
 {
 	zn_host now[ZN_NEAR_MAX];
@@ -90,5 +76,5 @@ void zn_near_heard(zn_near *n, const zn_own *heard, int count)
 		for (unsigned j = 0; j < k; j++) twice |= zn_near_same(&now[j], &h);
 		if (!twice) now[k++] = h;
 	}
-	follow(n, now, k, true);
+	follow(n, now, k);
 }

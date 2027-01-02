@@ -47,7 +47,7 @@ rom = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rom)
 
 ASKED = 'Link Lost'
-STARTING = 'Multiplayer|Starting...'
+STARTING = 'Multiplayer|Starting'
 AHEAD, ROUND = 0x100, 4096      # the save: the count and the sum, then the bytes
 MEETING = 0, 1, 3               # of the five to eight parts that it goes in
 TURN = 32                       # transfers that one side clocks before the other one does
