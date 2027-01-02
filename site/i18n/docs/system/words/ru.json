@@ -47,7 +47,6 @@
  "Multiplayer": "Сетевая игра",
  "The menu where players choose how to connect.": "Меню, в котором игроки выбирают способ подключения.",
  "Player 2": "Игрок 2",
- "The browser page a second player opens on a phone or computer. For Nintendo DS, the browser runs a second console.": "Страница, которую второй игрок открывает на телефоне или компьютере. Для Nintendo DS браузер запускает вторую консоль.",
  "File Transfer": "Передача файлов",
  "The card's folders in a web browser, over Wi-Fi or the USB cable, behind a PIN.": "Папки карты в веб-браузере, через Wi-Fi или USB-кабель, с защитой по PIN-коду.",
  "Flash Drive": "«Флешка»",
@@ -119,5 +118,7 @@
  "Lexend": "Lexend",
  "The typeface of the whole interface.": "Шрифт всего интерфейса.",
  "The pictures at the sizes each part wants, written by <code class=\"nb\">make design</code>. Never change one by hand.": "Набор графики в размерах, нужных каждому элементу интерфейса, сгенерированный командой <code class=\"nb\">make design</code>. Никогда не меняйте эти файлы вручную.",
- "ZyperOS": "ZyperOS"
+ "ZyperNet": "ZyperNet",
+ "Every connection to another player: two handhelds, a browser on a phone or a computer, the Link Cable and the rooms. Its program is <code class=\"nb\">zypernet</code>.": "Все соединения с другими игроками: две консоли, браузер на телефоне или компьютере, кабель связи и комнаты. Его программа — <code class=\"nb\">zypernet</code>.",
+ "The game's second player. On the page that a friend opens in a browser, the name of that player.": "Второй игрок в игре. На странице, которую друг открывает в браузере, — имя этого игрока."
 }

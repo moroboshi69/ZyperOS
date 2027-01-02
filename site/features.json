@@ -302,7 +302,7 @@
    "group": "Connections",
    "name": "NES Player 2 on a phone",
    "cells": {"pixel2": ["works"],"brick": ["works"],"smartpro": ["works"],"r36s": ["works"],"rg35xxsp": ["not"],"g350": ["untried"],"smartpros": ["works"],"r36splus": ["works"],"r36h": ["works"],"rgb20s": ["works"],"brickpro": ["works"]},
-   "untried": {"g350": "player2 is on in g350_profile.c, and hostapd is in its image"}
+   "untried": {"g350": "guests is on in g350_profile.c, and hostapd is in its image"}
   },
   {
    "id": "link-cable-over-wi-fi",

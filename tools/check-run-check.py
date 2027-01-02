@@ -1902,7 +1902,6 @@ LEAVES_NOTHING = {
     'tools/scratch-check.py': "every row on each system; a Mac's process number has its version beside it",
     'tools/sdl-states-check.py': 'the flags to link with, on each system',
     'tools/immich-walk-check.py': 'no Pillow fails it',
-    'tools/linkcut-check.sh': 'its program says it (tools/linkcut-check.c)',
     'tools/pmdevice-check.py': 'no bash or sh fails it',
     'tools/pmdrop-check.py': 'every row on each system; only the wait for the disks is left out',
     'tools/vidjump-check.c': "the thread's own clock, by its name on each system",

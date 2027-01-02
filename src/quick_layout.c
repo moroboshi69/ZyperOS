@@ -20,7 +20,7 @@ static const char *const WORDS[QUICK_TILES] = {
 	[QUICK_NETWORK] = "network", [QUICK_TRANSFER] = "transfer", [QUICK_LOCK] = "lock",
 	[QUICK_POWER] = "power", [QUICK_APPEARANCE] = "appearance", [QUICK_AUTO_OFF] = "auto-off",
 	[QUICK_SSH] = "ssh", [QUICK_SHARE_SCREEN] = "share-screen", [QUICK_SHARE_GAMES] = "share-games",
-	[QUICK_COLORS] = "colors", [QUICK_SAVER] = "screensaver", [QUICK_PLAYER2] = "player-2",
+	[QUICK_COLORS] = "colors", [QUICK_SAVER] = "screensaver", [QUICK_MULTIPLAYER] = "player-2",
 };
 
 const char *quick_id_word(quick_id id)

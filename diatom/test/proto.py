@@ -97,7 +97,7 @@ def main():
         ready = d.line("READY")
         print(f"  READY: {ready}")
         ck(ready is not None and "proto=14" in ready,
-           "READY announces proto=14, so a launcher knows player 2 is there")
+           "READY announces proto=14, so a launcher knows SETGUEST is there")
         ck(ready is not None and "shown=1" in ready.split("\t"),
            "...and shown=1, so a launcher waits for SHOWN only where it comes")
         ck(ready is not None and "begins=1" in ready.split("\t"),

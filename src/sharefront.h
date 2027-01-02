@@ -5,7 +5,7 @@
 /* Share Screen's address as a person types it: a name, and no port number.
  *
  * zystream keeps a port of its own (screenshare.h, SCREENSHARE_PORTS), as port
- * 80 is File Transfer's and Player 2's page's too, and p2d takes no other. A
+ * 80 is File Transfer's and the page's of a browser that plays (ZyperNet). A
  * share on 80 would stand in their way, and one that gave 80 up would lose who
  * watches. So port 80 is only a front door here: the launcher listens on it
  * while a share runs and nobody else needs it, and answers whatever is asked
@@ -22,7 +22,7 @@
  * address to type that the handheld's screen has, not the number the sheet is at.
  *
  * The name is src/mdns.h's, of which there is one for the launcher. File
- * Transfer, Developer Mode's SSH and Player 2 start and stop it for themselves.
+ * Transfer, Developer Mode's SSH and ZyperNet start and stop it for themselves.
  * While one of them has it, it is left as it is, on the link it is on; else the
  * share starts it on Wi-Fi, and stops only what it started.
  *
@@ -33,7 +33,7 @@ typedef struct {
 	const char *addr;       /* the share's address on Wi-Fi or the hotspot; NULL with no share, or over the cable */
 	int         port;       /* zystream's */
 	bool        name_held;  /* somebody else keeps the name */
-	bool        name_off;   /* no name on this network (src/link.h, src/share_screen.h) */
+	bool        name_off;   /* no name on this network (src/zypernet/launcher/link.h, src/share_screen.h) */
 	bool        door_held;  /* somebody else has port 80, or is about to */
 	bool        sheet;      /* the handheld's own hotspot: the page may open in a phone's sign-in sheet */
 } sharefront_facts;

@@ -11,8 +11,7 @@
  * system's start script. Its payload carries System Update, Home (HOME,
  * or MENU+START held, tools/zyhome.c), the Brick's Bluetooth parts (a
  * headset's keys and volume for MP4, tools/btplayer.c, and the headsets'
- * sound, sd/zyperos/bt-alsa.sh), NES Player 2's helper (p2d), on its own
- * radio's hotspot and the USB cable, as the Smart Pro's, and what ports
+ * sound, sd/zyperos/bt-alsa.sh), and what ports
  * need: PortMaster's files and OpenBOR (plastron's board/zyperos/
  * ports.config is the system's part), portkeys on its DRM display, the
  * Pixel 2's (tools/pkdev_smartpros.c), and your PICO-8's Shader and
@@ -36,7 +35,7 @@ const dev_build device_build_smartpros = {
 	.part_root_a = 2,
 	.part_root_b = 4,
 	.part_games = 5,
-	.helpers = DEV_HELPER_PORTKEYS | DEV_HELPER_ZYHOME | DEV_HELPER_UPDATE | DEV_HELPER_TESTS | DEV_HELPER_P2D | DEV_HELPER_PORTS |
+	.helpers = DEV_HELPER_PORTKEYS | DEV_HELPER_ZYHOME | DEV_HELPER_UPDATE | DEV_HELPER_TESTS | DEV_HELPER_PORTS |
 	           DEV_HELPER_BTPLAYER | DEV_HELPER_BTALSA | DEV_HELPER_SPPAD | DEV_HELPER_P8FX |
 	           DEV_HELPER_ZYCAP | DEV_HELPER_ZYSTREAM | DEV_SHARE_TV | DEV_HELPER_APPS | DEV_HELPER_STORE,
 	/* sppad's gain for each direction, on its socket (tools/sppad.h) */

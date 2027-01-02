@@ -55,6 +55,104 @@ vi = Đã xác minh trò chơi. Sắp tự động bắt đầu.
 ko = 게임 확인 완료. 곧 자동으로 시작합니다.
 ru = Игра проверена. Автоматический запуск.
 
+[play.ds.slow]
+note = A terminal state, before the page joins and with nothing sent: the browser runs the emulator at a few frames a second. Seen in Safari on iOS 27, where Chrome for iOS is the same browser inside, so the second sentence names devices where Chrome is fast. Two lines or three of a small phone. review: zh-Hans says 应用 for the browser, as play.old_browser does
+en = This browser is too slow for Nintendo DS games. Use Chrome on a computer or an Android phone.
+zh-Hans = 此应用运行 Nintendo DS 游戏太慢。请在电脑或 Android 手机上使用 Chrome。
+es = Este navegador es demasiado lento para juegos de Nintendo DS. Usa Chrome en una computadora o un celular Android.
+pt-BR = Este navegador é lento demais para jogos de Nintendo DS. Use o Chrome em um computador ou celular Android.
+fr = Ce navigateur est trop lent pour les jeux Nintendo DS. Utilisez Chrome sur un ordinateur ou un téléphone Android.
+de = Dieser Browser ist zu langsam für Nintendo-DS-Spiele. Nutze Chrome auf einem Computer oder Android-Handy.
+ja = このブラウザは遅すぎて、Nintendo DS のゲームを遊べません。パソコンか Android スマホの Chrome をお使いください。
+it = Questo browser è troppo lento per i giochi Nintendo DS. Usa Chrome su un computer o un telefono Android.
+vi = Trình duyệt này quá chậm để chơi trò chơi Nintendo DS. Hãy dùng Chrome trên máy tính hoặc điện thoại Android.
+ko = 이 브라우저는 너무 느려 Nintendo DS 게임을 할 수 없습니다. 컴퓨터나 Android 휴대폰에서 Chrome을 사용하세요.
+ru = Этот браузер слишком медленный для игр Nintendo DS. Используйте Chrome на компьютере или телефоне Android.
+
+[play.ds.scan]
+note = On an iPhone or iPad that runs the emulator too slowly on the handheld's own page: the handheld now shows a code for a page that is fast there. Also on zyperos.com/play when somebody opens it with no code. One or two lines
+en = To play here, scan the code on the handheld's screen.
+zh-Hans = 要在这里玩，请扫描掌机屏幕上的二维码。
+es = Para jugar aquí, escanea el código de la pantalla de la consola.
+pt-BR = Para jogar aqui, escaneie o código na tela do console.
+fr = Pour jouer ici, scannez le code affiché sur l’écran de la console.
+de = Um hier zu spielen, scanne den Code auf dem Bildschirm der Konsole.
+ja = ここで遊ぶには、本体の画面のコードを読み取ってください。
+it = Per giocare qui, scansiona il codice sullo schermo della console.
+vi = Để chơi ở đây, hãy quét mã trên màn hình máy.
+ko = 여기에서 플레이하려면 기기 화면의 코드를 스캔하세요.
+ru = Чтобы играть здесь, отсканируйте код на экране консоли.
+
+[play.ds.private]
+note = Only on zyperos.com/play, small, under the state, while the game loads: the website only gives the page. The game, the code and the wireless data go between the handheld and this device on the local network. True as it stands, so keep both halves
+en = The game comes straight from the handheld. This website gets neither the game nor the code.
+zh-Hans = 游戏直接从掌机传来。本网站既拿不到游戏，也拿不到二维码。
+es = El juego llega directamente desde la consola. Este sitio web no recibe ni el juego ni el código.
+pt-BR = O jogo vem direto do console. Este site não recebe nem o jogo nem o código.
+fr = Le jeu vient directement de la console. Ce site web ne reçoit ni le jeu ni le code.
+de = Das Spiel kommt direkt von der Konsole. Diese Website bekommt weder das Spiel noch den Code.
+ja = ゲームは本体から直接届きます。このウェブサイトには、ゲームもコードも渡りません。
+it = Il gioco arriva direttamente dalla console. Questo sito web non riceve né il gioco né il codice.
+vi = Trò chơi được gửi thẳng từ máy. Trang web này không nhận trò chơi, cũng không nhận mã.
+ko = 게임은 기기에서 바로 옵니다. 이 웹사이트는 게임도 코드도 받지 않습니다.
+ru = Игра поступает прямо с консоли. Этот сайт не получает ни игру, ни код.
+
+[play.ds.unreachable]
+note = Only on zyperos.com/play: no answer from the handheld, which is on a Wi-Fi network of the house
+en = Could not reach the handheld. Join the same Wi-Fi network, then scan the code again.
+zh-Hans = 无法连接到掌机。请加入同一个 Wi-Fi 网络，然后重新扫码。
+es = No se pudo conectar con la consola. Conéctate a la misma red Wi-Fi y escanea el código otra vez.
+pt-BR = Não foi possível falar com o console. Conecte-se à mesma rede Wi-Fi e escaneie o código de novo.
+fr = Impossible de joindre la console. Rejoignez le même réseau Wi-Fi, puis scannez à nouveau le code.
+de = Die Konsole ist nicht erreichbar. Verbinde dich mit demselben WLAN und scanne den Code erneut.
+ja = 本体に接続できませんでした。本体と同じ Wi-Fi ネットワークに接続してから、コードをもう一度読み取ってください。
+it = Impossibile raggiungere la console. Collegati alla stessa rete Wi-Fi, poi scansiona di nuovo il codice.
+vi = Không kết nối được máy. Hãy vào cùng mạng Wi-Fi rồi quét lại mã.
+ko = 기기에 연결하지 못했습니다. 같은 Wi-Fi 네트워크에 접속한 다음 코드를 다시 스캔하세요.
+ru = Не удалось связаться с консолью. Подключитесь к той же сети Wi-Fi и снова отсканируйте код.
+
+[play.ds.unreachable_hotspot]
+note = As play.ds.unreachable, when the handheld is the hotspot: it has no internet, so an iPhone with mobile data on may look for the handheld on the mobile network
+en = Could not reach the handheld. Join its Wi-Fi network, turn off mobile data, then scan the code again.
+zh-Hans = 无法连接到掌机。请加入掌机的 Wi-Fi 网络，关闭蜂窝数据，然后重新扫码。
+es = No se pudo conectar con la consola. Conéctate a su red Wi-Fi, desactiva los datos móviles y escanea el código otra vez.
+pt-BR = Não foi possível falar com o console. Conecte-se à rede Wi-Fi dele, desative os dados celulares e escaneie o código de novo.
+fr = Impossible de joindre la console. Rejoignez son réseau Wi-Fi, désactivez les données cellulaires, puis scannez à nouveau le code.
+de = Die Konsole ist nicht erreichbar. Verbinde dich mit ihrem WLAN, schalte mobile Daten aus und scanne den Code erneut.
+ja = 本体に接続できませんでした。本体の Wi-Fi ネットワークに接続し、モバイルデータ通信をオフにしてから、コードをもう一度読み取ってください。
+it = Impossibile raggiungere la console. Collegati alla sua rete Wi-Fi, disattiva i dati cellulare, poi scansiona di nuovo il codice.
+vi = Không kết nối được máy. Hãy vào mạng Wi-Fi của máy, tắt dữ liệu di động rồi quét lại mã.
+ko = 기기에 연결하지 못했습니다. 기기의 Wi-Fi 네트워크에 접속하고 셀룰러 데이터를 끈 다음 코드를 다시 스캔하세요.
+ru = Не удалось связаться с консолью. Подключитесь к её сети Wi-Fi, выключите сотовые данные и снова отсканируйте код.
+
+[play.ds.rejoin]
+note = Only on zyperos.com/play, when the handheld is the hotspot: it took the phone off its network for a second, so that the phone asks again whether that network has the internet. An iPhone should come back by itself. Settings is the iPhone's app. Up to half a minute
+en = The phone now joins the handheld's Wi-Fi network again. If it does not, pick that network in Settings.
+zh-Hans = 手机正在重新加入掌机的 Wi-Fi 网络。如果没有成功，请在“设置”中选择该网络。
+es = El teléfono se está conectando de nuevo a la red Wi-Fi de la consola. Si no lo hace, elige esa red en Ajustes.
+pt-BR = O celular está se conectando de novo à rede Wi-Fi do console. Se não conectar, escolha essa rede em Ajustes.
+fr = Le téléphone rejoint à nouveau le réseau Wi-Fi de la console. Sinon, choisissez ce réseau dans Réglages.
+de = Das Handy verbindet sich erneut mit dem WLAN der Konsole. Falls nicht, wähle dieses Netzwerk in den Einstellungen.
+ja = スマホが本体の Wi-Fi ネットワークに再接続しています。つながらない場合は、「設定」でそのネットワークを選んでください。
+it = Il telefono si sta ricollegando alla rete Wi-Fi della console. Se non succede, scegli quella rete in Impostazioni.
+vi = Điện thoại đang vào lại mạng Wi-Fi của máy. Nếu không được, hãy chọn mạng đó trong Cài đặt.
+ko = 휴대폰이 기기의 Wi-Fi 네트워크에 다시 접속하는 중입니다. 접속되지 않으면 설정에서 해당 네트워크를 선택하세요.
+ru = Телефон снова подключается к сети Wi-Fi консоли. Если этого не произойдёт, выберите эту сеть в приложении «Настройки».
+
+[play.ds.old_page]
+note = Only on zyperos.com/play, over the whole page: an older copy of the page, kept on the phone for use with no internet, cannot read a newer ZyperOS's code, and no newer page could be loaded
+en = This page is older than the handheld's ZyperOS. Connect to the internet, then scan the code again.
+zh-Hans = 此页面比掌机上的 ZyperOS 旧。请连接互联网，然后重新扫码。
+es = Esta página es más antigua que el ZyperOS de la consola. Conéctate a internet y escanea el código otra vez.
+pt-BR = Esta página é mais antiga que o ZyperOS do console. Conecte-se à internet e escaneie o código de novo.
+fr = Cette page est plus ancienne que le ZyperOS de la console. Connectez-vous à Internet, puis scannez à nouveau le code.
+de = Diese Seite ist älter als ZyperOS auf der Konsole. Verbinde dich mit dem Internet und scanne den Code erneut.
+ja = このページは本体の ZyperOS より古いです。インターネットに接続してから、コードをもう一度読み取ってください。
+it = Questa pagina è più vecchia dello ZyperOS della console. Connettiti a Internet, poi scansiona di nuovo il codice.
+vi = Trang này cũ hơn ZyperOS trên máy. Hãy kết nối internet rồi quét lại mã.
+ko = 이 페이지는 기기의 ZyperOS보다 오래되었습니다. 인터넷에 연결한 다음 코드를 다시 스캔하세요.
+ru = Эта страница старее, чем ZyperOS на консоли. Подключитесь к интернету и снова отсканируйте код.
+
 [play.ds.declined]
 note = The host declined the request for a temporary copy. The guest received no game.
 en = The host declined to share the game.

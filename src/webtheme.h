@@ -3,7 +3,7 @@
 #define ZYPEROS_WEBTHEME_H
 
 /* The handheld's accent and corners as the play page's theme.css
- * (res/web/play, served by p2d's --theme). The page is light or dark by the
+ * (res/web/play, ZyperNet's --theme). The page is light or dark by the
  * friend's own phone (prefers-color-scheme), on its own two grounds, Light's
  * and Dark's; what it takes from the handheld is the player's
  * accent, so a held key, a switch that is on and the status light are the
@@ -24,7 +24,7 @@
 
 #include "design.h"
 
-/* Where the launcher writes it and p2d is told to read it: /tmp, a RAM
+/* Where the launcher writes it and ZyperNet is told to read it: /tmp, a RAM
  * filesystem on the device, a fact about this boot like THEME_FILE */
 #define WEBTHEME_FILE "/tmp/zyperos-webtheme.css"
 
@@ -34,7 +34,7 @@
 size_t webtheme_css(ds_rgb accent, bool square, char *out, size_t cap);
 
 /* The same, into `path` atomically: a temporary beside it and a rename, so
- * p2d, which opens the file at each request, never reads half of one. False
+ * ZyperNet, which opens the file at each request, never reads half of one. False
  * when it could not be written, and then `path` is as it was. */
 bool webtheme_write(const char *path, ds_rgb accent, bool square);
 

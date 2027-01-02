@@ -208,6 +208,13 @@ static const cq_def CQ[CQ_COUNT] = {
 	                          S_PORTSAVE_KEEP_PLAYING, S_PORTSAVE_TURN_OFF, CQ_LOSES },
 	[CQ_DRIVE_SSH] = { "drive-ssh", S_DEVMODE_DRIVE_HEADING, S_DEVMODE_DRIVE_ASK, NONE,
 	                   CANCEL, S_XFER_TILE_USB_DRIVE, 0 },
+	/* The cable is what the player chose, and Quick Settings turns the
+	 * switch back on: the cursor starts on Turn Off. It ends a session that
+	 * is open, so there it starts on Cancel, as Wi-Fi's own does */
+	[CQ_CABLE_SSH] = { "cable-ssh", S_DEVMODE_DRIVE_HEADING, S_DEVMODE_CABLE_ASK, NONE,
+	                   CANCEL, S_KEYHINT_TURN_OFF, CQ_START_RIGHT },
+	[CQ_CABLE_SSH_IN] = { "cable-ssh-in", S_DEVMODE_DRIVE_HEADING, S_DEVMODE_CABLE_ASK, S_QUICKRADIO_WIFI_OFF_SSH,
+	                      CANCEL, S_KEYHINT_TURN_OFF, 0 },
 	/* Only the ticks go, every game is still on its shelf: nothing to warn
 	 * of, and one sentence whatever was picked */
 	[CQ_SHARE_LEAVE] = { "share-leave", S_SHARE_PICK_STOP, S_SHARE_PICK_STOP_ASK, NONE,

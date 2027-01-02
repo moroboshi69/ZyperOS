@@ -1,16 +1,15 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The play page's picture as plain functions: a frame message's parts in,
  * the picture's pixels out, with no document, no socket and no canvas in it,
- * so tools/p2picture-check.js runs it under node on the frames the codec's
- * own check writes (make check-p2picture) and play.js only unpacks a
+ * so tools/zypernet/picture-check.js runs it under node on the frames the codec's
+ * own check writes (make check-zypernet-picture) and play.js only unpacks a
  * message, hands it over and draws what comes back.
  *
- * A frame (src/p2d/codec.h) is the picture's palette indices, XORed with the
- * frame before unless it is a KEY: an NES's, as it always was. A system
- * after it has frames with MOVES, each 16 by 16 block XORed with the frame
- * before moved as the game scrolled it, and WIDE ones, 5-6-5 pixels with no
- * palette, for a picture of more than 256 colors. ZyperNet can also
- * use 0RGB1555 or send an RGB KEY to preserve every color.
+ * A frame (src/zypernet/codec.h) is the picture's palette indices, XORed with
+ * the frame before unless it is a KEY. One with MOVES has each 16 by 16 block
+ * XORed with the frame before moved as the game scrolled it. A WIDE one is
+ * 5-6-5 or 0RGB1555 pixels with no palette, for a picture of more than 256
+ * colors, and an RGB KEY is for colors that neither of those holds.
  */
 (function (root) {
 	'use strict';
@@ -18,7 +17,7 @@
 	const KEY = 1, PAL = 2, WIDE = 4, MOVES = 8, RGB = 16, RGB1555 = 32;
 	const BLOCK = 16, MOST_MOVES = 4;
 
-	/* Expand the native colors as the handheld does (src/p2share.h).
+	/* Expand the native colors as the handheld does (src/zypernet/gameshare.h).
 	 * Make each table only when a frame first needs it. */
 	const wide = {};
 	function wideWords(five) {
@@ -97,7 +96,6 @@
 			}
 			if (d.length !== from + count * (pixels ? 2 : 1)) throw new Error('a frame of the wrong size');
 			if (!pixels && !moves) {
-				/* An NES's frame, as it always was */
 				if (key) p.idx = d;
 				else for (let i = 0; i < d.length; i++) p.idx[i] ^= d[i];
 			} else {
@@ -149,5 +147,5 @@
 
 	const api = { KEY, PAL, WIDE, MOVES, RGB, RGB1555, make, palette, fits, add, words };
 	if (typeof module === 'object' && module.exports) module.exports = api;
-	else root.P2PIC = api;
+	else root.PlayPicture = api;
 })(typeof self !== 'undefined' ? self : this);

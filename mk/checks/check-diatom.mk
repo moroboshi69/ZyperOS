@@ -8,7 +8,7 @@ CHECKS += check-diatom
 #| a picture's rows from one color order to another as the plain loop has them (test/pixrow_test.c),
 #| a zipped .bin, or a kind the core does not know, told to the core as its shelf's kind, and a
 #| Genesis Plus GX state made as the other console refused (test/resident.py), Same Buttons (`SETSAME`: port 1 reads port 0's
-#| buttons and stick through the same map, refused between games, while player 2's guest has
+#| buttons and stick through the same map, refused between games, while a guest has
 #| port 1 and on a core with one port, off at every start), the card's frame of play written once a minute in
 #| and never again, Auto Off in a game played with the sticks alone (test/idlesticks.py: a stick off its dead
 #| middle is somebody there, IDLE only once they rest), a screenshot felt and said as it is taken (test/shotfeel.py, `check-shotfeel`'s

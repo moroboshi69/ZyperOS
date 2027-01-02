@@ -1208,6 +1208,7 @@ static int scp_ask(scp_view *v, int kind, const char *heading, const char *sub, 
 		plat_input_poll(&a->in);
 		scp_test(v, a);
 		ui_sounds_follow();
+		levels_keys(&a->in, BOOST_HIDE);
 		if (a->in.quit_requested) { a->running = false; choice = -1; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { choice = -1; break; }
 		if (menu_leaving(a) || a->in.pressed[IN_BACK]) choice = -1;
@@ -1719,77 +1720,6 @@ void scraper_page(app *a, const char *only)
 	snapshelf_media_changed();
 }
 
-menu_result scraper_screen(app *a)
-{
-	scraper_page(a, NULL);
-	return MENU_STAY;
-}
-
-/* ---- for the Downloads page (src/dl_screen.h) -----------------------------
- * The page's own plan and run, with the kinds the Downloads page has in: a
- * view counted as the page counts it, never drawn. */
-static scp_view *scp_plan_view(app *a, scraper_kinds k)
-{
-	scp_view *v = calloc(1, sizeof *v);
-
-	if (!v) return NULL;
-	v->a = a;
-	v->in_cov = k.covers;
-	v->in_vid = k.videos;
-	v->in_names = k.names;
-	scp_count(v);
-	return v;
-}
-
-static void scp_plan_free(scp_view *v)
-{
-	int i;
-
-	for (i = 0; i < v->n; i++) if (v->s[i].icon) SDL_DestroyTexture(v->s[i].icon);
-	free(v);
-}
-
-void scraper_plan_of(app *a, scraper_kinds k, scraper_counts *out)
-{
-	scp_view *v = scp_plan_view(a, k);
-	scp_need need;
-	int i;
-
-	memset(out, 0, sizeof *out);
-	if (!v) return;
-	scp_needs(v, &need);
-	out->covers = need.covers;
-	out->videos = need.videos;
-	out->names = need.names;
-	out->looks = need.looks;
-	out->bytes = need.bytes;
-	out->secs = need.secs;
-	out->net = v->net;
-	out->ss_in = v->ss_in;
-	out->fits = scp_fits(v, &need);
-	for (i = 0; i < v->n; i++) {
-		if (v->s[i].cov) out->cov_systems++;
-		if (v->s[i].vid) out->vid_systems++;
-	}
-	scp_plan_free(v);
-}
-
-bool scraper_run(app *a, scraper_kinds k)
-{
-	scp_view *v;
-	scp_need need;
-	bool ok;
-
-	if (dlq_running(DLQ_ART)) return true;
-	if (!(v = scp_plan_view(a, k))) return false;
-	scp_needs(v, &need);
-	ok = v->net && scp_fits(v, &need) && (need.covers || need.videos || need.looks);
-	if (ok) scp_start(v);
-	ok = ok && dlq_running(DLQ_ART);
-	scp_plan_free(v);
-	return ok;
-}
-
 /* A run of the Downloads page (scraper_screen.h): scp_start's, with the
  * page's own counts in place of a plan's */
 bool scraper_start_run(app *a, scraper_kinds k, const systems_cfg *cfg, const char *only, int covers,
@@ -1829,11 +1759,6 @@ int scraper_run_total(void)
 
 bool scraper_names_on(void) { return scp_names_on(); }
 void scraper_names_set(bool on) { scp_names_set(on); }
-
-void scraper_time_text(double secs, char *out, size_t n)
-{
-	scp_time(secs, true, out, n);
-}
 
 /* ---- a shot's page (--scraper-page STATE [T]) ------------------------------
  * The real drawing on stand-in systems, without a card or a run: 0 the plan

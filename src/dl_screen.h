@@ -29,9 +29,6 @@ bool downloads_news(char *l1, size_t n1, char *l2, size_t n2);
  * once with no phone */
 bool downloads_phone_ok(app *a);
 
-/* A kind out of Download (dl.off.<kind> in the device's database; absent is
- * in): what the page's Download leaves out */
-bool downloads_kind_in(const char *kind);
 /* --rows-report: the page's rows (menu_rows_print) */
 void downloads_rows_report(app *a);
 /* What a lane's step brought, kept for the page while it is closed (the

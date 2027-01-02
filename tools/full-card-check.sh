@@ -88,12 +88,14 @@ away() {
 	gone=$((gone + 1))
 	mv "$1" "$D/gone/$gone"
 }
-# card VERSION: a card with that version and a game, at its full size
+# card VERSION: a card with that version and a game, at its full size. 1.1.2
+# has a program that a later version has not (zyperos.init's retired)
 card() {
 	away "$CARD"; : > "$D/says"
 	mkdir -p "$CARD/Roms/GB"
 	echo "a game" > "$CARD/Roms/GB/game.gb"
 	version "$CARD/ZyperOS" "$1" 600 1000
+	[ "$1" != 1.1.2 ] || echo "a server $1" > "$CARD/ZyperOS/p2d"
 }
 size() { # KB left free
 	set -- "$1" $(du -sk "$CARD")
@@ -142,6 +144,8 @@ as_image "room for its files, not for a second folder"
 
 card 1.1.2; size 20000; start
 started "room for a second folder" 1.1.3
+as_image "room for a second folder"
+[ -f "$CARD/ZyperOS.prev/p2d" ] || fail "room for a second folder: 1.1.2's own program is kept with it"
 [ "$(cat "$CARD/ZyperOS.prev/VERSION" 2> /dev/null)" = 1.1.2 ] || fail "room for a second folder: 1.1.2 kept for Roll Back"
 
 [ "$(cat "$CARD/ZyperOS/.system" 2> /dev/null)" = 1.1.3 ] || fail "room for a second folder: the folder says which system it came with"

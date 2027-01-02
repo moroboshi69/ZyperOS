@@ -184,7 +184,7 @@ static int said(const char *needle)
 /* One game, as the launcher starts one with the zone it holds now: Date &
  * Time's plat_clock_zone, then resident.c's RUN, and Diatom's answer to it:
  * the core cannot load, so an ERROR, which Diatom sends once it has set the
- * zone and written that to its log. Read as the Player 2 page reads an answer
+ * zone and written that to its log. Read as Multiplayer's pages read an answer
  * (plat_resident_sync_line), so the log is read once the RUN is done with,
  * not after a moment for it: 400 ms was not always enough on a loaded Mac
  * (2026-11-24). */

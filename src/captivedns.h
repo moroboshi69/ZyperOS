@@ -7,8 +7,7 @@
 
 /* The DNS of a network of the handheld's own (captive.h, "Why every name"):
  * one socket, and each question on it answered with the handheld's address.
- * One process has one: the launcher on its hotspot (hotspot.c), p2d on a
- * game's. On the caller's own thread, with no wait anywhere. */
+ * The launcher has the one of its hotspot (hotspot.c). On the caller's own thread, with no wait anywhere. */
 
 /* The socket, on `ip` and `port` (0: any free one). False where it cannot
  * be had, with errno set: the page still works by its address then, only a

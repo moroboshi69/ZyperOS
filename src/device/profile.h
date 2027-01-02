@@ -131,7 +131,7 @@ typedef struct device_profile {
 	/* "Pixel 2": the model alone, as one handheld names another (the Link
 	 * Cable's "Pixel 2 7F2A") and as About's thanks say whose kernel it is
 	 * ("The G350 kernel", where the full name did not fit in every
-	 * language); src/link.h's LINK_MODEL_MAX bytes at most */
+	 * language); src/zypernet/launcher/link.h's LINK_MODEL_MAX bytes at most */
 	const char *short_name;
 	/* About's thanks for its kernel: who made it ("ROCKNIX"), beside "the
 	 * %s kernel" of its short_name */
@@ -217,7 +217,7 @@ typedef struct device_profile {
 	 * reader, reads this, so its shots and desk mode show what the handheld
 	 * does */
 	bool stick_gains;
-	bool player2;            /* NES Player 2 was built and tried on it */
+	bool guests;             /* a friend's browser as a player was built and tried on it */
 	bool link_wifi;          /* the Link Cable over Wi-Fi, the same */
 	/* ...and over one USB-C cable between two of it: a port that can be the
 	 * host for the other (usbrole) and the gadget at its own address (link.h) */
@@ -575,13 +575,13 @@ bool plat_rgb_lights(void);
 const dev_light_zone *plat_light_zones(void);
 /* Whether they are one LED of two colours (the profile's one_light) */
 bool plat_one_light(void);
-/* Whether NES Player 2 (src/p2.h) is offered here: a device whose own
+/* Whether a friend's browser can be player 2 here (src/zypernet/launcher/browser.h): a device whose own
  * hotspot (hostapd on a USB Wi-Fi adapter or the board's radio) and cable
  * link (the USB network gadget) it was built for, the Pixel 2, the Brick
  * and the Smart Pro. Nothing in a game's menu says it elsewhere. */
-bool plat_player2(void);
-/* Whether the Game Boy's Link Cable over Wi-Fi (src/link.h) is offered here
- * (the profile's link_wifi): its own fact, so Player 2 can come to a device
+bool plat_guests(void);
+/* Whether the Game Boy's Link Cable over Wi-Fi (src/zypernet/launcher/link.h) is offered here
+ * (the profile's link_wifi): its own fact, so a browser guest can come to a device
  * before the link does. The Pixel 2's, the Brick's and the Smart Pro's. */
 bool plat_link_wifi(void);
 /* Whether the Link Cable can also go over one USB-C cable between two of

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "devmode_screen.h"
-#include "link.h"
+#include "zypernet/launcher/link.h"
 
 #include "aout_route.h"
 #include "app.h"
@@ -148,7 +148,7 @@ static void dev_image_name(unsigned now)
 	g_dimg.at = now ? now : 1;
 	wip[0] = '\0';
 	/* Not on the Link Cable's network, nor on one Share Games made or
-	 * joined: no name there (src/link.h, src/share_screen.h) */
+	 * joined: no name there (src/zypernet/launcher/link.h, src/share_screen.h) */
 	if (!g_xs.on && !link_holds_radio() && !share_holds_radio()) sshlink_radio(ifn, sizeof ifn, wip, sizeof wip);
 	if (!sshlink_dev_image_name(true, g_xs.on, wip)) {
 		/* File Transfer's now, or no address: ours stops, and File
@@ -479,6 +479,26 @@ bool dev_usb_keeps_wifi_off(void)
 {
 	return g_dev_port_kept_shot ||
 	       (plat_usb_port()->host_default && !plat_has_wifi() && devmode_usb(db_dev()));
+}
+
+bool dev_usb_keeps_cable(void)
+{
+	return plat_link_cable() && usbport_kept();
+}
+
+bool dev_usb_cable_ask(app *a, const menu_style *over, void *ctx)
+{
+	char text[512];
+	cq_id q;
+
+	if (!dev_usb_keeps_cable()) return true;
+	/* A session is the cable's for sure only where SSH listens on the cable
+	 * alone: on every address it may be over Wi-Fi, which goes on */
+	q = sshlink_running() == SSHLINK_CABLE && sshlink_sessions() > 0 ? CQ_CABLE_SSH_IN : CQ_CABLE_SSH;
+	cq_text(q, text, sizeof text);
+	if (!confirm_ask_over(a, q, text, over, ctx)) return false;
+	dev_usb_set(false);
+	return true;
 }
 
 static void dev_wifi_message(app *a)

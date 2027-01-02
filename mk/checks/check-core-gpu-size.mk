@@ -16,4 +16,4 @@ build-native/core-gpu-size-check: tools/core-gpu-size-check.c diatom/src/env.c d
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -Idiatom/src -Idiatom/include -o $@ \
 	      tools/core-gpu-size-check.c diatom/src/env.c diatom/src/hw.c \
-	      diatom/src/stick.c diatom/src/player2.c -lm -lpthread
+	      diatom/src/stick.c diatom/src/guest.c -lm -lpthread

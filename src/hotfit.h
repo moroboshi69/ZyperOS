@@ -50,7 +50,6 @@
 /* A step's number on its disc, and the air after it */
 #define HOT_DISC     DS_LINE_META
 #define HOT_DISC_GAP (3 * DS_GRID / 2)
-#define HOT_ROW_GAP   (2 * DS_GRID)  /* a row's name to its value, at the least */
 
 /* The tile, its side the same whatever its code is and before there is one:
  * all of the body's height the column leaves it, in the middle of what is
@@ -176,8 +175,6 @@ typedef enum {
 	CODEPAGE_WORDS,     /* `value` as words, on as many lines as they need */
 	CODEPAGE_LINK,      /* `name` as words, and under it `value`, a page's address, whole
 	                     * (hotfit_link); neither where it is too long for anybody to type */
-	CODEPAGE_ROW,       /* `name` at the left and `value` at the right margin; rows one after another
-	                     * stand close, as a list */
 } codepage_kind;
 
 typedef struct {
@@ -313,13 +310,6 @@ static inline int hotfit_parts(const codepage_part *q, int n, int room, hotfit_s
 			p->low = low ? k : 0;
 			p->h = (p->n - p->low) * lh + p->low * DS_LINE_SUPPORT;
 			break;
-		case CODEPAGE_ROW:
-			/* A long network label beside the value can require support
-			 * text even when the column has enough vertical room. */
-			if (size != HOT_SUPPORT && f->words(f->ctx, size, q->name) + HOT_ROW_GAP +
-			    f->words(f->ctx, size, q->value) > room) c->whole = false;
-			p->h = lh;
-			break;
 		}
 		sum += p->h;
 	}
@@ -333,7 +323,7 @@ static inline bool hotfit_apart(const codepage_part *q, int n, int i)
 	 * of the same address group. Keep the full gap before the PIN. */
 	if (n > 2 && i == 1 && q[2].kind == CODEPAGE_CELLS && q[0].kind == CODEPAGE_ADDRESS && q[0].more && *q[0].more && q[i].kind == CODEPAGE_WORDS)
 		return false;
-	return i > 0 && !(q[i].kind == CODEPAGE_ROW && q[i - 1].kind == CODEPAGE_ROW);
+	return i > 0;
 }
 
 /* A column that begins with what a person types (an address, a network) goes
@@ -417,13 +407,6 @@ static inline void hotfit_column_of(const codepage_part *q, int n, int room, int
 		k += hotfit_apart(q, n, i);
 		c->part[i].y = y + (gaps ? over * k / gaps : 0);
 	}
-}
-
-/* A panel's column `c` that is too full: its first name and value stand on one
- * line, as a row, where that is what makes it whole */
-static inline void hotfit_close_up(codepage_part *q, int n, const hotfit_column *c)
-{
-	if (n > 0 && !c->whole && q[0].kind == CODEPAGE_NAME) q[0].kind = CODEPAGE_ROW;
 }
 
 /* `say`, a sentence with a TV's `name` at its %s, into `out`, for `most` lines

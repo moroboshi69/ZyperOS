@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Headless Chrome, the real DS Wasm guest and the phone broker on loopback.
+"""Headless Chrome, the real DS Wasm guest and ZyperNet's browser server on loopback.
 
 Needs a Linux broker (Unix SOCK_SEQPACKET), Chrome, generated ds.js and ds.wasm.
 The ARM7 fixture sends A and B in local wireless frames. No user cartridge,
@@ -135,7 +135,7 @@ def loading(tab, args):
     })()""")
     pct, caption, amount, visible = panel
     assert visible and 0 < pct < 100 and str(pct) in caption and amount.strip(), panel
-    assert tab.js("p2.frame === 0 && dsSteps.at(-1)[0] === 'loading'")
+    assert tab.js("playStats.frame === 0 && dsSteps.at(-1)[0] === 'loading'")
     shot(tab, args, 'partial-transfer')
     tab.js('dsTest.postMessage({resumeProbe:true})')
 
@@ -150,7 +150,7 @@ def stages(tab, size):
         if state == 'loading':
             assert total == size and 0 <= received <= size and percent == 100 * received // size, trace
             counts.append(received)
-    assert order[-6:] == ['preparing', 'request', 'loading', 'verifying', 'starting', 'waiting'], order
+    assert order == ['request', 'loading', 'verifying', 'starting', 'waiting'], order
     assert len(counts) >= 3 and counts == sorted(counts) and counts[-1] == size, counts
 
 
@@ -348,6 +348,10 @@ def display_modes(tab, args, width):
     colors(tab, False)
 
 
+# The speed that the guest's page asks of a browser (ds-worker.js).
+ENOUGH, NEVER_ENOUGH = 'const ENOUGH = 20e3', 'const ENOUGH = 1e12'
+
+
 def radio_button(peer, value):
     until = time.monotonic() + 5
     while time.monotonic() < until:
@@ -370,29 +374,49 @@ def session(tmp, args, browser, mode):
         game = cartridge(ASSOCIATION)
     rom.write_bytes(game + bytes(131072))  # multiple WS chunks
     page = browser.tab()
-    proc = subprocess.Popen([args.broker, '--phone', '--bind', '127.0.0.1', '--port', '0', '--dir', room,
+    proc = subprocess.Popen([args.broker, '--browser', '--bind', '127.0.0.1', '--port', '0', '--dir', room,
                              '--rom', rom, '--web', tmp / 'web', '--lang', 'en', *extra],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
     try:
         port = int(line(proc, 'PORT ').split()[1])
-        _, token, pin = line(proc, 'WEB ').split()
-        url = f'http://127.0.0.1:{port}/ds/'
-        target = f'http://zyperos.local:{port}/' if mode == 'decline' else url + '#' + token
+        word = line(proc, '')
+        if word.startswith('DIRECT '):
+            word = line(proc, '')
+        _, key, pin, _ = word.split()
+        url = f'http://127.0.0.1:{port}/play/'
+        target = f'http://zyperos.local:{port}/' if mode == 'decline' else url + '#' + key
         assert page.open(target, before=TRACE)
+        if mode == 'slow':
+            assert page.until("document.getElementById('dsjoin').dataset.stage === 'slow'", 10)
+            assert page.js("document.querySelector('#dsline').textContent === FRAME.t('play.ds.slow') && "
+                           "document.querySelector('#dsactivity').hidden && !playStats.frame && !location.hash")
+            shot(page, args, 'slow')
+            # The guest opens the same invitation in a browser that can play.
+            worker = tmp / 'web/play/ds-worker.js'
+            worker.write_text(worker.read_text().replace(NEVER_ENOUGH, ENOUGH))
+            page.close()
+            page = browser.tab()
+            assert page.open(url + '#' + key, before=TRACE)
+            line(proc, 'JOINED')
+            print('DS: a slow browser says so and leaves the invitation unused')
+            return
         assert page.js('location.href') == url
         if mode == 'decline':
-            assert page.until("document.activeElement.id === 'dscode'")
-            assert page.center('#dscode')[2] >= 200
+            say = play.words('en')
+            play.says_gate(page, '', 'typed by hand, the address shows the gate of every system')
             shot(page, args, 'code')
-            page.dt.call('Input.insertText', text='0' * 8 if int(pin) else '1' * 8)
-            assert page.until("document.querySelector('#dsline').textContent === 'Wrong PIN.'")
-            page.dt.call('Input.insertText', text=pin)
+            play.type_pin(page, '0000' if int(pin) else '1111')
+            line(proc, 'WRONG 1')
+            play.says_gate(page, play.wrong_left(say, 4), 'a wrong PIN')
+            play.type_pin(page, pin)
         line(proc, 'JOINED')
         line(proc, 'SEND ')
         assert page.until(f"document.getElementById('dstitle').textContent === {json.dumps(title)}")
         assert page.js("!document.querySelector('#dstitle *') && !document.querySelector('input[type=file]')")
-        assert page.js('!location.hash && !sessionStorage.length && !localStorage.length')
-        assert page.js('p2.frame === 0')
+        # The tab keeps what let it in, and nothing else, until the match ends
+        assert page.js('!location.hash && !localStorage.length && sessionStorage.length === 1')
+        assert play.kept(page) == (pin if mode == 'decline' else key)
+        assert page.js('playStats.frame === 0')
         if lcd:
             assert page.until("document.getElementById('dsjoin').dataset.stage === 'request'", 4)
             assert page.js("document.getElementById('dsready').hidden")
@@ -401,7 +425,7 @@ def session(tmp, args, browser, mode):
             proc.stdin.write(b'NO\n')
             line(proc, 'ERROR declined')
             assert page.until("document.getElementById('dsjoin').dataset.stage === 'declined'", 6), page.js('dsSteps')
-            assert page.js("!document.getElementById('dsjoin').hidden && !p2.frame && document.querySelector('#dsline').textContent === FRAME.t('play.ds.declined')")
+            assert page.js("!document.getElementById('dsjoin').hidden && !playStats.frame && document.querySelector('#dsline').textContent === FRAME.t('play.ds.declined')")
             print('DS: local redirect, PIN retry, automatic request and host refusal')
             return
         if mode == 'corrupt':
@@ -412,7 +436,7 @@ def session(tmp, args, browser, mode):
                 out.write(b'x')
             proc.stdin.write(b'YES\n')
             assert page.until("document.querySelector('#dsline').textContent === FRAME.t('play.ds.checksum')")
-            assert page.js('p2.frame === 0')
+            assert page.js('playStats.frame === 0')
             line(proc, 'ERROR ')
             print('DS: corrupt transfer never reached the lobby')
             return
@@ -421,12 +445,12 @@ def session(tmp, args, browser, mode):
             loading(page, args)
             stages(page, rom.stat().st_size)
         line(proc, 'LOBBY NDS')
-        assert page.js('p2.frame === 0')
+        assert page.js('playStats.frame === 0')
         if mode == 'cancel':
             proc.stdin.write(b'NO\n')
             line(proc, 'ERROR declined')
             assert page.until("document.querySelector('#dsline').textContent === FRAME.t('play.ds.canceled')", 6)
-            assert page.js("!document.getElementById('dsjoin').hidden && !p2.frame")
+            assert page.js("!document.getElementById('dsjoin').hidden && !playStats.frame")
             print('DS: host canceled after transfer')
             return
         proc.stdin.write(b'YES\n')  # launcher countdown expires
@@ -447,13 +471,13 @@ def session(tmp, args, browser, mode):
             if reverse:
                 page.key('x', False)
                 assert page.until("window.dsHost === 'accepted'", 5), 'no successful browser CMD slot'
-            assert page.js('p2.frame > 0')
-            print('DS: wireless host', 'browser' if reverse else 'native', 'browser frames', page.js('p2.frame'))
+            assert page.js('playStats.frame > 0')
+            print('DS: wireless host', 'browser' if reverse else 'native', 'browser frames', page.js('playStats.frame'))
             return
         with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as peer:
             peer.settimeout(5)
             peer.connect(str(room / 'play.sock'))
-            assert page.until('p2.frame >= 3')
+            assert page.until('playStats.frame >= 3')
             assert page.drawn()[1] == (256, 384)
             if lcd:
                 guidance(page, args)
@@ -461,7 +485,7 @@ def session(tmp, args, browser, mode):
                     controls(page, args, width, height)
                     layouts(page, args, width)
                     display_modes(page, args, width)
-                assert page.until('p2.sound.played >= 2 && p2.acks === 0')
+                assert page.until('playStats.sound.played >= 2 && playStats.acks === 0')
                 print('DS: QR, transfer, 256x384, all layouts and swaps, stylus, MIC, audio')
             else:
                 for key, word in [('x', 1), ('z', 2)]:
@@ -518,8 +542,11 @@ if __name__ == '__main__':
             raise SystemExit(0)
         app = play.Browser(play.rs.CHROME, temp / 'profile')
         try:
-            for name in ['decline', 'corrupt', 'cancel', 'display', 'radio']:
+            for name in ['slow', 'decline', 'corrupt', 'cancel', 'display', 'radio']:
                 worker = temp / 'web/play/ds-worker.js'
+                if name == 'slow':
+                    assert ENOUGH in worker.read_text()
+                    worker.write_text(worker.read_text().replace(ENOUGH, NEVER_ENOUGH))
                 if name == 'display':
                     original = worker.read_text()
                     worker.write_text(HOLD_CHUNKS + original)

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* See spawn.h. The Wi-Fi's wpa_cli and Bluetooth's bluetoothctl, NES
- * Player 2's p2d, and the launcher's detached children (MP4, a resident
+/* See spawn.h. The Wi-Fi's wpa_cli and Bluetooth's bluetoothctl, ZyperNet's
+ * program, and the launcher's detached children (MP4, a resident
  * Diatom started again). */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE   /* pipe2 */
@@ -13,6 +13,7 @@
 #include <signal.h>
 #include <stdbool.h>
 #include <sys/resource.h>
+#include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -91,7 +92,7 @@ int spawn_capture(char *const argv[], char *out, size_t cap, int timeout_s)
 
 /* Between fork and exec only system calls: the launcher has threads, and
  * nothing else is safe in the child of one (sshlink.c's dropbear the same). */
-static long child(char *const argv[], int listener)
+static long child(char *const argv[], int listener, int talk)
 {
 	struct sigaction dfl;
 	struct rlimit lim;
@@ -113,8 +114,12 @@ static long child(char *const argv[], int listener)
 		if (getppid() == 1) _exit(1);
 	}
 #endif
-	null = open("/dev/null", O_RDONLY);
-	if (null >= 0) { dup2(null, 0); if (null > 2) close(null); }
+	if (talk >= 0) {
+		if (dup2(talk, 0) < 0 || dup2(talk, 1) < 0) _exit(127);
+	} else {
+		null = open("/dev/null", O_RDONLY);
+		if (null >= 0) { dup2(null, 0); if (null > 2) close(null); }
+	}
 	/* Pass only the requested listener, never the display or a client
 	 * connection. dup2 to the same descriptor keeps CLOEXEC. */
 	if (listener >= 0) {
@@ -129,12 +134,33 @@ static long child(char *const argv[], int listener)
 	_exit(127);
 }
 
-long spawn_child(char *const argv[]) { return child(argv, -1); }
+long spawn_child(char *const argv[]) { return child(argv, -1, -1); }
+
+long spawn_talk(char *const argv[], int *fd)
+{
+	int pair[2];
+	long pid = -1;
+
+	*fd = -1;
+	if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair)) return -1;
+	if (!fcntl(pair[0], F_SETFD, FD_CLOEXEC) && !fcntl(pair[0], F_SETFL, O_NONBLOCK)) {
+#ifdef SO_NOSIGPIPE
+		const int one = 1;
+
+		setsockopt(pair[0], SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#endif
+		pid = child(argv, -1, pair[1]);
+	}
+	close(pair[1]);
+	if (pid < 0) close(pair[0]);
+	else *fd = pair[0];
+	return pid;
+}
 
 long spawn_server(char *const argv[], int listener)
 {
 	if (listener < 3) { errno = EINVAL; return -1; }
-	return child(argv, listener);
+	return child(argv, listener, -1);
 }
 
 /* All of n bytes, or fewer at end of file: what was read, -1 on an error */

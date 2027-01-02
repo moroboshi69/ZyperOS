@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Same Buttons end to end (DESIGN.md 11.43): the in-game menu's Multiplayer
-row and the Player 2 page on a game of a system in Same Buttons' list, every handheld.
+"""Take Turns end to end (DESIGN.md 11.43): the in-game menu's Multiplayer row
+and its pages on a game of a system in src/zypernet/launcher/seats.c's list, every handheld. On the
+wire and in Diatom it is Same Buttons, both ports on the handheld's own.
 
     make check-samebuttons        (after make native; builds Diatom and its stub)
 
@@ -13,25 +14,23 @@ its page is in check-i18n-shots). An SNES game runs, MENU opens the in-game
 menu:
 
   - the Game tab has a Multiplayer row, on every handheld;
-  - Right on it turns Same Buttons on at once (the launcher says it, Diatom
+  - Right on it turns Take Turns on at once (the launcher says it, Diatom
     puts port 1 on port 0), Left turns it off;
-  - A, and Take Turns on Multiplayer's page, open the Player 2 page with the
-    cursor on Same Buttons: Right goes along every choice and round to it,
-    Left goes round the other way and back to it; A takes it (Diatom says
-    so); B goes back to the menu on the Multiplayer row. The choices are Off and Same Buttons, and Phone where the
-    launcher offers it: on a core in src/p2.c's own list (SYSTEMS, read from
-    there) and on a handheld whose profile has .player2;
-  - Continue: the pop-up over the game says "Player 2" over "Same Buttons";
-  - MENU, Left on the row, Continue: the pop-up says "Player 2" over "Off";
+  - A opens Multiplayer's list: Two Handhelds, Phone or Computer, USB
+    Controller, Take Turns. A on Take Turns turns it on and the game goes on:
+    the pop-up over it says "Multiplayer" over "Take Turns";
+  - MENU and A again: the list opens on Take Turns, whose A opens its page; A
+    there goes on with the game, and B turns it off, back on the row;
+  - Continue: the pop-up says "Multiplayer" over "Off";
   - MENU, Right (on again), Quit; the game again: Right on the row turns it
     on once more, so it was off (this play only);
-  - a Genesis game, a system with no Multiplayer and whose core is not in that
-    list: its row is Player 2, A opens the page with the cursor on the one in
-    force (Off), and it has Off and Same Buttons alone, on every handheld, so a phone offered everywhere is seen.
+  - a Genesis game, a system no two handhelds share and whose core no browser
+    plays: the same row, and a list with Take Turns and, where the handheld's
+    port takes one, the USB Controller, and no other.
 
 Each step reads the screen and focus (desk state) and the launcher's and
-Diatom's logs. Skips without SDL2 or a built launcher. The phone's side (it
-wins, the pop-up when it took player 2 from Same Buttons) is check-p2's, on
+Diatom's logs. Skips without SDL2 or a built launcher. The browser's side (it
+wins, the pop-up when it took player 2 from Take Turns) is check-zypernet-seats's, on
 fakes, and Diatom's port 1 is check-diatom's (test/samebuttons.py).
 """
 import importlib.machinery
@@ -55,11 +54,11 @@ ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / 'build-native/zyperos'
 DIATOM = ROOT / 'diatom/build/desktop/diatom'
 STUB = ROOT / 'diatom/build/desktop/stubcore.so'
-# A system Same Buttons is offered on whose core no phone can play
+# A system Take Turns is offered on whose core no browser plays
 NO_PHONE = 'genesis_plus_gx'
-# The Game tab's row, its page's heading too, and the choice there that is
-# Same Buttons
+# The Game tab's row, which is its pages' heading too, and the list's rows
 HUB, TURNS = 'Multiplayer', 'Take Turns'
+SESSION = ['Two Handhelds', 'Phone or Computer', 'USB Controller', TURNS]
 fails = []
 # Far beyond the slowest runner's answer: reached only when it never comes
 CEILING = 30
@@ -105,19 +104,11 @@ def handhelds():
     return ids()
 
 
-def phone_cores():
-    """The cores the launcher offers a phone on: src/p2.c's own list"""
-    src = (ROOT / 'src/p2.c').read_text()
-    body = re.search(r'p2_system SYSTEMS\[\] = \{(.*?)\n\};', src, re.S)
+def browser_cores():
+    """The cores the launcher offers a browser on: src/zypernet/launcher/seats.c's own list"""
+    src = (ROOT / 'src/zypernet/launcher/seats.c').read_text()
+    body = re.search(r'zn_seats SYSTEMS\[\] = \{(.*?)\n\};', src, re.S)
     return re.findall(r'^\s*\{ "([^"]+)"', body.group(1), re.M) if body else []
-
-
-def phone_handheld(device):
-    """Whether the handheld has a phone's Player 2: its profile's .player2"""
-    m = re.search(r'\.player2\s*=\s*(true|false)\b', (ROOT / f'src/device/{device}_profile.c').read_text())
-    if not m:
-        sys.exit(f'check-samebuttons: src/device/{device}_profile.c says no .player2')
-    return m.group(1) == 'true'
 
 
 def count(path, text):
@@ -182,7 +173,7 @@ def menu_to_row(sock, device, row=HUB):
     # drops what was pressed until then: its frames say that it has
     ask(sock, 'wait-frames 2')
     tap(sock, 'menu')
-    st = wait_state(sock, lambda s: s.get('game') is False and s.get('screen') == 'Game' and s.get('focus'))
+    st = wait_state(sock, lambda s: s.get('game') is False and s.get('screen') == 'Game' and s.get('focus') and s.get('takes'))
     for _ in range(16):
         was = st.get('cursor')
         if st.get('focus') == row:
@@ -193,37 +184,35 @@ def menu_to_row(sock, device, row=HUB):
     return st.get('game') is False and st.get('screen') == 'Game' and st.get('focus') == row
 
 
-def open_page(sock):
-    """A on the row: Multiplayer, Down to Take Turns, and A: the Player 2
-    page, on the choice Take Turns is (Same Buttons). Returns its state"""
+def open_list(sock, first):
+    """A on the row: Multiplayer's list, on `first`. Returns its state. It has
+    the focus from its first frame drawn, and takes an A (`takes`) only once it
+    is the panel on the screen, no more the menu that it came over: an A before
+    that is no answer to it, and did nothing"""
     tap(sock, 'a')
-    st = wait_state(sock, lambda s: s.get('screen') == HUB and s.get('focus') == 'Two Handhelds')
-    for _ in range(8):
-        if st.get('screen') != HUB or st.get('focus') == TURNS:
+    return wait_state(sock, lambda s: s.get('screen') == HUB and s.get('focus') == first and s.get('takes'))
+
+
+def rows_are(sock, want):
+    """Whether the list is `want`, from the row under the cursor: Down goes to
+    each in turn, and from the last to the first. Returns the rows it was on"""
+    was = []
+    for row in want + want[:1]:
+        was.append(wait_state(sock, lambda s: s.get('focus') == row).get('focus'))
+        if was[-1] != row or len(was) > len(want):
             break
-        was = st.get('cursor')
         tap(sock, 'down')
-        st = wait_state(sock, lambda s: s.get('cursor') != was)
-    if st.get('focus') != TURNS:
-        return st
-    tap(sock, 'a')
-    return wait_state(sock, lambda s: s.get('screen') == 'Player 2' and s.get('focus'))
+    return was == want + want[:1], was
 
 
-def walk_choices(sock, device, core, phone, at='Same Buttons'):
-    """On the page, the cursor on `at`: Right along every choice and round to
-    it, then Left round the other way to it, where it ends"""
-    choices = ['Same Buttons'] + (['Phone'] if phone else []) + ['Off']
-    i = choices.index(at)
-    choices = choices[i:] + choices[:i]
-    want = choices[1:] + choices[:1] + choices[::-1]
-    walk = []
-    for key in ['right'] * len(choices) + ['left'] * len(choices):
-        was = ask(sock, 'state').get('cursor')
-        tap(sock, key)
-        walk.append(wait_state(sock, lambda s: s.get('cursor') != was).get('focus', ''))
-    check(walk == want, f'{device}: on {core}, {"a phone too" if phone else "no phone"}: Right and Left go round '
-          f'{", ".join(want)}' + ('' if walk == want else f' (got {", ".join(walk)})'))
+def to_row(sock, row):
+    for _ in range(6):
+        st = ask(sock, 'state')
+        if st.get('focus') == row:
+            return True
+        tap(sock, 'down')
+        wait_state(sock, lambda s: s.get('focus') != st.get('focus'))
+    return False
 
 
 def run(desk, tmp, device):
@@ -273,10 +262,10 @@ def run(desk, tmp, device):
     env.pop('ZYPEROS_HEADLESS', None)
     llog = open(llog_path, 'w')
     p = subprocess.Popen([str(BINARY), '--device', device], env=env, stdout=llog, stderr=subprocess.STDOUT)
-    on_l, off_l = 'player 2: same buttons on', 'player 2: same buttons off'
+    on_l, off_l = 'multiplayer: same buttons on', 'multiplayer: same buttons off'
     on_d, off_d = 'diatom: same buttons on, port 1 is port 0', 'diatom: same buttons off'
-    said_on = 'player 2: said over the game: Player 2 / Same Buttons'
-    said_off = 'player 2: said over the game: Player 2 / Off'
+    said_on = 'multiplayer: said over the game: Multiplayer / Take Turns'
+    said_off = 'multiplayer: said over the game: Multiplayer / Off'
     try:
         end = time.time() + CEILING
         while time.time() < end and not sock.exists() and p.poll() is None:
@@ -286,41 +275,51 @@ def run(desk, tmp, device):
             return
         check(menu_to_row(sock, device), f'{device}: an SNES game\'s Game tab has the Multiplayer row')
 
-        # Right and Left on the row: Same Buttons on and off at once
+        # Right and Left on the row: Take Turns on and off at once
         n_on, n_off, d_on, d_off = (count(llog_path, on_l), count(llog_path, off_l),
                                     count(dlog_path, on_d), count(dlog_path, off_d))
         tap(sock, 'right')
         check(wait_count(llog_path, on_l, n_on) and wait_count(dlog_path, on_d, d_on),
-              f'{device}: Right on the row turns Same Buttons on, port 1 on port 0')
+              f'{device}: Right on the row turns Take Turns on, port 1 on port 0')
         tap(sock, 'left')
         check(wait_count(llog_path, off_l, n_off) and wait_count(dlog_path, off_d, d_off),
               f'{device}: Left turns it off')
 
-        # The page: the choices at its top, the cursor on the one picked
-        st = open_page(sock)
-        check(st.get('screen') == 'Player 2' and st.get('focus') == 'Same Buttons',
-              f'{device}: A, and Multiplayer\'s Take Turns, open the page on Same Buttons (on "{st.get("focus")}")')
-        walk_choices(sock, device, 'snes9x2010', phone_handheld(device) and 'snes9x2010' in phone_cores())
-        n_on, d_on = count(llog_path, on_l), count(dlog_path, on_d)
+        # The list: Take Turns from it, and the game goes on
+        st = open_list(sock, SESSION[0])
+        right, rows = rows_are(sock, SESSION)
+        check(right, f'{device}: A opens Multiplayer\'s list, {", ".join(SESSION)} (got {rows})')
+        n_on, d_on, n = count(llog_path, on_l), count(dlog_path, on_d), count(llog_path, said_on)
+        to_row(sock, TURNS)
         tap(sock, 'a')
         check(wait_count(llog_path, on_l, n_on) and wait_count(dlog_path, on_d, d_on),
-              f'{device}: A takes Same Buttons, at once')
-        tap(sock, 'b')
-        st = wait_state(sock, lambda s: s.get('screen') == 'Game' and s.get('focus') == HUB)
-        check(st.get('focus') == HUB, f'{device}: B goes back to the menu on the Multiplayer row')
+              f'{device}: A on Take Turns turns it on, at once')
+        check(wait_count(llog_path, said_on, n) and wait_state(sock, lambda s: s.get('game') is True).get('game') is True,
+              f'{device}: and the game goes on, the pop-up saying Multiplayer over Take Turns')
 
-        # Continue: the pop-up
-        n = count(llog_path, said_on)
-        tap(sock, 'b')
-        check(wait_count(llog_path, said_on, n),
-              f'{device}: as the game goes on, the pop-up says Player 2 over Same Buttons')
-        n_off, n = count(llog_path, off_l), count(llog_path, said_off)
+        # On, the list opens on it, and A there is its own page
         check(menu_to_row(sock, device), f'{device}: MENU, the Multiplayer row again')
-        tap(sock, 'left')
-        check(wait_count(llog_path, off_l, n_off), f'{device}: Left turns it off')
+        st = open_list(sock, TURNS)
+        check(st.get('focus') == TURNS, f'{device}: the list opens on Take Turns while it is on (on "{st.get("focus")}")')
+        n_off, drawn = count(llog_path, off_l), ask(sock, 'state').get('cursor')
+        tap(sock, 'a')
+        st = wait_state(sock, lambda s: s.get('cursor') == -1 and s.get('takes'))
+        check(st.get('screen') == HUB and st.get('focus') == TURNS and st.get('cursor') != drawn, f'{device}: A opens its page')
+        tap(sock, 'a')
+        check(wait_state(sock, lambda s: s.get('game') is True).get('game') is True and count(llog_path, off_l) == n_off,
+              f'{device}: A there goes on with the game, Take Turns still on')
+        check(menu_to_row(sock, device), f'{device}: MENU once more')
+        open_list(sock, TURNS)
+        tap(sock, 'a')
+        wait_state(sock, lambda s: s.get('cursor') == -1 and s.get('takes'))
+        n, d_off = count(llog_path, said_off), count(dlog_path, off_d)
+        tap(sock, 'b')
+        check(wait_count(llog_path, off_l, n_off) and wait_count(dlog_path, off_d, d_off), f'{device}: B there turns it off')
+        st = wait_state(sock, lambda s: s.get('screen') == 'Game' and s.get('focus') == HUB)
+        check(st.get('focus') == HUB, f'{device}: and is back in the menu on the Multiplayer row')
         tap(sock, 'b')
         check(wait_count(llog_path, said_off, n),
-              f'{device}: as the game goes on, the pop-up says Player 2 over Off')
+              f'{device}: as the game goes on, the pop-up says Multiplayer over Off')
 
         # This play only: on, Quit, the game again, off
         n_on = count(llog_path, on_l)
@@ -337,21 +336,21 @@ def run(desk, tmp, device):
         n_on, n_off = count(llog_path, on_l), count(llog_path, off_l)
         tap(sock, 'right')
         check(wait_count(llog_path, on_l, n_on) and count(llog_path, off_l) == n_off,
-              f'{device}: Right turns it on again: Same Buttons was this play\'s alone')
+              f'{device}: Right turns it on again: Take Turns was this play\'s alone')
         tap(sock, 'x')
         wait_state(sock, lambda s: s.get('screen') in ('games', 'systems'))
 
-        # A core with no phone's Player 2, on the same handheld
+        # A system no two handhelds share, on a core no browser plays
         if not game_runs(ctl, dlog_path, genesis, NO_PHONE, device, 'Genesis'):
             return
-        # and no Multiplayer either: its row is Player 2, and A its page
-        check(menu_to_row(sock, device, 'Player 2'), f'{device}: a Genesis game\'s Game tab has the Player 2 row')
+        check(menu_to_row(sock, device), f'{device}: a Genesis game\'s Game tab has the Multiplayer row')
         tap(sock, 'a')
-        st = wait_state(sock, lambda s: s.get('screen') == 'Player 2' and s.get('focus'))
-        check(st.get('focus') == 'Off', f'{device}: A opens its page on Off, the one in force (on "{st.get("focus")}")')
-        walk_choices(sock, device, NO_PHONE, False, 'Off')
+        st = wait_state(sock, lambda s: s.get('screen') == HUB and s.get('focus'))
+        # A USB controller only where the handheld reads one (usb_port.pads)
+        right, rows = rows_are(sock, [TURNS] if st.get('focus') == TURNS else ['USB Controller', TURNS])
+        check(right, f'{device}: its list has no handheld and no browser ({rows})')
         tap(sock, 'b')
-        wait_state(sock, lambda s: s.get('screen') != 'Player 2')
+        wait_state(sock, lambda s: s.get('screen') != HUB)
         tap(sock, 'x')
         wait_state(sock, lambda s: s.get('screen') in ('games', 'systems'))
     finally:
@@ -379,9 +378,9 @@ def main():
     if not BINARY.is_file() or not DIATOM.is_file() or not STUB.is_file():
         print('check-samebuttons: skipped, no build-native/zyperos or Diatom\'s desktop build and stub')
         return 0
-    cores = phone_cores()
+    cores = browser_cores()
     check('snes9x2010' in cores and NO_PHONE not in cores,
-          f'src/p2.c offers a phone on snes9x2010 and not on {NO_PHONE} ({", ".join(cores) or "no list found"})')
+          f'src/zypernet/launcher/seats.c offers a browser on snes9x2010 and not on {NO_PHONE} ({", ".join(cores) or "no list found"})')
     desk = desk_module()
     tmp = Path(scratch.folder('zyperos-samebuttons-'))
     try:

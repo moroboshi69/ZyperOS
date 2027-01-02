@@ -219,14 +219,16 @@ failed:
 }
 
 bool peer_send(const void *data, size_t len) { return transfer(data, NULL, len); }
+
+/* What peer_readable took off the stream comes first, in parts where a
+ * message's first byte is read by itself. */
 bool peer_recv(void *data, size_t len)
 {
-	if (!have) return transfer(NULL, data, len);
-	if (len < have) return false;
-	size_t prefix = have;
-	memcpy(data, ahead, prefix);
-	have = 0;
-	return transfer(NULL, (unsigned char *)data + prefix, len - prefix);
+	const size_t kept = len < have ? len : have;
+	memcpy(data, ahead, kept);
+	have -= kept;
+	memmove(ahead, ahead + kept, have);
+	return kept == len ? tls != NULL : transfer(NULL, (unsigned char *)data + kept, len - kept);
 }
 
 void peer_close(void)

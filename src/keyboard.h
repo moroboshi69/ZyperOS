@@ -146,7 +146,5 @@ void kb_preview_digits_press(SDL_Renderer *r, const char *title, const char *tex
 void kb_preview_digits_glide(SDL_Renderer *r, const char *title, const char *text,
                              int places, int from_row, int from_col, int row, int col,
                              unsigned elapsed_ms);
-void kb_preview_digits_panel(SDL_Renderer *r, const char *title, const char *text,
-                             int places, int row, int col, kb_pose pose);
 
 #endif

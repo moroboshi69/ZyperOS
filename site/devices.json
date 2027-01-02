@@ -389,7 +389,7 @@
       },
       "hidden_systems": [],
       "missing": {
-        "player2": "not on it yet"
+        "guests": "not on it yet"
       },
       "lines": {
         "p2-adapter": "NES Player 2 is not on the RG35XX SP yet.",

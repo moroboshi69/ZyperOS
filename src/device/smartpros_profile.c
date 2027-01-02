@@ -112,12 +112,12 @@ const device_profile device_profile_smartpros = {
 	/* sppad's gain for each stick direction (tools/sppad.h), given by the
 	 * calibration (src/device/sppad_sticks.c), as on the Smart Pro */
 	.stick_gains = true,
-	/* NES Player 2 on its own radio's hotspot (hostapd on its AIC8800,
+	/* A friend's browser in the game, on its own radio's hotspot (hostapd on its AIC8800,
 	 * plastron's board/smartpros init.d/wpa_supplicant's radio) and on the
 	 * USB cable to a computer (usb0, the Brick's gadget scripts), as on the
-	 * Smart Pro, with p2d in its payload */
-	.player2 = true,
-	/* The Link Cable over its own Wi-Fi, the same hotspot as Player 2's.
+	 * Smart Pro */
+	.guests = true,
+	/* The Link Cable over its own Wi-Fi, the same hotspot as the browser's.
 	 * Not on the USB cable: its port's role is its Type-C chip's (HUSB311),
 	 * which no driver of this system runs yet, so usbrole could never make
 	 * it the host */

@@ -52,7 +52,7 @@ const quick_tile *const quick_tiles[QUICK_TILES] = {
 	[QUICK_SSH]        = &quick_tile_ssh,
 	[QUICK_SHARE_GAMES] = &quick_tile_share_games,
 	[QUICK_SHARE_SCREEN] = &quick_tile_share_screen,
-	[QUICK_PLAYER2]    = &quick_tile_player2,
+	[QUICK_MULTIPLAYER]    = &quick_tile_multiplayer,
 };
 
 static quick_view V;

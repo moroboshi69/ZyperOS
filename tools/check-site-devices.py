@@ -166,7 +166,7 @@ def fakes(count):
         d = copy.deepcopy(brick)
         d.update(id=ident, name=name, short=short, size_mm=size, lines={},
                  hidden_systems=["PSP"], hidden_note="one comes later.",
-                 missing={"player2": None},
+                 missing={"guests": None},
                  home={"line": "Made up, for this check, with a line long enough to wrap"}, test=ident == "testtwo")
         d.pop("page", None)
         real["devices"].append(d)

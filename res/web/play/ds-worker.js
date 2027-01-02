@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* One local DS in a dedicated worker. Only the setup exchange and raw DS
- * radio records use the socket. Host-approved ROM bytes go straight into
- * the core's heap. No persistent game or token. */
+ * radio records use the link, a WebSocket or a data channel. Host-approved
+ * ROM bytes go straight into the core's heap. No persistent game or token. */
 'use strict';
 
 const PIXELS = 256 * 384, PACKET = 16 + 2048;
@@ -32,6 +32,37 @@ function progress() {
 	status('loading', { received, size, percent: Math.floor(received * 100 / size) });
 }
 
+/* A browser that interprets WebAssembly instead of compiling it runs a DS
+ * at about 3 frames a second. Safari on iOS 27 does so for each page from
+ * a plain http address, and nothing in the page names it. So measure, with
+ * the core's own SHA-256: about 7 MB/s interpreted and 250 compiled on one
+ * M3, where a 3D race ran at 3 and 131 frames a second. 20 is about ten
+ * frames a second. A compiler needs a moment before its code is in use. */
+const ENOUGH = 20e3, TRY_MS = 1000, PIECE = 65536;    // ENOUGH: bytes each ms
+function fast() {
+	const data = core._malloc(PIECE), until = performance.now() + TRY_MS;
+	let quick = !data, tries = 0;
+	while (!quick && (tries++ < 8 || performance.now() < until)) {
+		const at = performance.now();
+		core._cableid_sha256(data, PIECE, scratch);
+		quick = PIECE >= ENOUGH * (performance.now() - at);
+	}
+	core._free(data);
+	return quick;
+}
+
+/* Before the socket, so that a guest whose browser cannot play has not taken
+ * the place and can open the page somewhere else. */
+async function prepare() {
+	status('preparing');
+	importScripts('ds.js');
+	core = await DSCore({ onRadio: transmit, onAbort: () => end('error') });
+	scratch = core._malloc(PACKET);
+	if (!scratch) return end('error');
+	if (!fast()) return end('slow');
+	status('ready');
+}
+
 function verify() {
 	status('verifying');
 	core._cableid_sha256(rom, size, scratch);
@@ -50,15 +81,11 @@ function verify() {
 	status('waiting');
 }
 
-async function request() {
+function request() {
 	// Reserve the one cartridge buffer before asking. No separate download
 	// endpoint, intermediate Blob, or user-selected file is involved.
-	importScripts('ds.js');
-	core = await DSCore({ onRadio: transmit, onAbort: () => end('error') });
-	if (stage !== 'loading') return;
-	scratch = core._malloc(PACKET);
 	rom = core._malloc(size);
-	if (!scratch || !rom) return end('error');
+	if (!rom) return end('error');
 	received = 0;
 	stage = 'request';
 	link.send('WANT');
@@ -234,18 +261,22 @@ function packet(data) {
 	}
 	if (data === 'ERROR declined') return end('declined', stage === 'ready' ? 'start' : 'transfer');
 	if (data === 'ERROR checksum') return end('error', 'checksum');
-	if (stage === 'join' && data === 'ERROR auth') return end('auth');
-	if (stage === 'join' && data === 'ERROR busy') return end('full');
+	if (stage === 'join' && data[0] === 'S') {
+		const { state, left, key } = JSON.parse(data.slice(1));
+		if (state === 'in') return status('in', { key });       // for the next time: the page's to keep
+		if (state === 'taken') return end('full');
+		if (state !== 'pin' || !secret) return back(state, left);
+		link.send(new TextEncoder().encode('N' + secret));
+		secret = '';
+		return;
+	}
 	const game = stage === 'join' && /^GAME ([1-9][0-9]{0,8}) ([0-9a-f]{64})(?: ([^\x00-\x1f\x7f]{0,128}))?$/.exec(data);
 	if (game) {
 		size = Number(game[1]);
 		if (size < 4096 || size > 512 * 1024 * 1024) return end('error');
 		expected = game[2];
-		stage = 'loading';
 		gameTitle = game[3] || '';
-		// Display the title before fetching or compiling the emulator.
-		status('preparing', { title: gameTitle, size });
-		request().catch(() => end('error'));
+		request();
 	} else if (stage === 'verified' && data === 'OK') {
 		stage = 'ready';
 	} else if (stage === 'ready' && data === 'GO') {
@@ -258,20 +289,71 @@ function packet(data) {
 	} else end('error');
 }
 
-function join(token) {
-	if (stage || !/^(?:[a-f0-9]{32}|[0-9]{8})$/.test(token)) return end('auth');
+/* The data channel has one kind of message. Its first byte is what the
+ * WebSocket's opcode would be: 1 for words, 2 for bytes. */
+function direct(channel) {
+	const wire = {
+		get bufferedAmount() { return channel.bufferedAmount; },
+		send(data) {
+			const words = typeof data === 'string';
+			const body = words ? new TextEncoder().encode(data) : data, all = new Uint8Array(1 + body.length);
+			all[0] = words ? 1 : 2;
+			all.set(body, 1);
+			channel.send(all);
+		},
+		close() { channel.close(); },
+	};
+	channel.binaryType = 'arraybuffer';
+	channel.onopen = () => wire.onopen();
+	channel.onclose = () => { if (wire.onclose) wire.onclose(); };
+	channel.onmessage = e => {
+		const all = new Uint8Array(e.data), body = all.subarray(1);
+		if (wire.onmessage) wire.onmessage({ data: all[0] === 1 ? new TextDecoder().decode(body) : body });
+	};
+	return wire;
+}
+
+/* The channel closed, or the page's connection under it failed: whichever
+ * is heard first. Before an answer of its own no handheld was there. A channel
+ * that never opened says nothing here: on a hotspot the page makes the next
+ * one (site/play/direct.js), and it says so itself when it makes no more. */
+function lost() {
+	end(stage === 'playing' ? 'ended' : stage === 'join' ? 'unreachable' : 'error');
+}
+
+// Out of the door again. The emulator stays: another try is only another
+// socket.
+function back(state, left) {
+	if (straight) return end('error');      // no gate there: the code's key is all
+	link.onclose = link.onmessage = null;
+	link.close();
+	stage = undefined;
+	status(state, { left });
+}
+
+let secret = '';               // the code's key or the PIN, until it is asked for
+let straight = false;          // over the data channel
+function join(said, channel) {
+	if (stage && !(stage === 'join' && channel)) return end('error');
 	stage = 'join';
-	link = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/dsws');
-	link.binaryType = 'arraybuffer';
-	link.onopen = () => { link.send('JOIN ' + token); token = ''; };
+	secret = said;
+	straight = !!channel;
+	if (channel) {
+		link = direct(channel);
+		link.onopen = () => { link.onclose = lost; };
+	} else {
+		link = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/play/ws');
+		link.binaryType = 'arraybuffer';
+		link.onclose = () => stage === 'join' ? back('lost') : end(stage === 'playing' ? 'ended' : 'error');
+	}
 	link.onmessage = e => {
 		try { packet(e.data); } catch (err) { end('error'); }
 	};
-	link.onclose = () => end(stage === 'playing' ? 'ended' : 'error');
 }
 
 onmessage = ({ data: m }) => {
-	if (m.join) join(m.join);
+	if (m.join !== undefined) join(m.join, m.channel);
+	else if (m.lost) lost();
 	else if (m.recycle) buffers.push(m.recycle);
 	else if (m.output) {
 		visible = m.visible;
@@ -293,3 +375,5 @@ onmessage = ({ data: m }) => {
 		pen = m.x >= 0;
 	}
 };
+
+prepare().catch(() => end('error'));

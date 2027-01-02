@@ -90,7 +90,7 @@ static void whole(const device_profile *p)
 	snprintf(what, sizeof what, "%s: About thanks who made its kernel", p->id);
 	ck(p->kernel && *p->kernel, what);
 	/* The model as another handheld names it (the Link Cable's names):
-	 * within src/link.h's LINK_MODEL_MAX (14) and printable, or the link
+	 * within src/zypernet/launcher/link.h's LINK_MODEL_MAX (14) and printable, or the link
 	 * names it ZyperOS */
 	snprintf(what, sizeof what, "%s: a short name for the other handheld, 14 bytes at most", p->id);
 	ck(p->short_name && *p->short_name && strlen(p->short_name) <= 14 && !strchr(p->short_name, '\t'), what);
@@ -172,9 +172,9 @@ static void pixel2(void)
 	   p->chords.lr2_taps && p->chords.home_chord && p->chords.battery_chord,
 	   "pixel2: brightness on MENU+VOL, MENU on release, L2/R2 taps, Home, battery");
 	ck(p->model == &td_model_pixel2 && !p->model_borrowed && !p->bluetooth && p->gpu_shaders && p->gpu_frames &&
-	   p->speaker_mono && p->player2 && p->link_wifi && p->link_cable && p->usb_shared_port &&
+	   p->speaker_mono && p->guests && p->link_wifi && p->link_cable && p->usb_shared_port &&
 	   p->wifi == DEV_WIFI_ADAPTER,
-	   "pixel2: its own model, USB Bluetooth, GPU shaders and frames, one speaker, Player 2, the Link Cable on "
+	   "pixel2: its own model, USB Bluetooth, GPU shaders and frames, one speaker, a browser guest, the Link Cable on "
 	   "Wi-Fi and the USB cable, a shared port, adapter Wi-Fi");
 	ck(!strcmp(p->short_name, "Pixel 2"), "pixel2: a Pixel 2 to the other handheld (\"Pixel 2 7F2A\")");
 	ck(menu && !strcmp(menu->label, "MENU") && menu->cap == DEV_CAP_ROUND && menu->icon == DEV_ICON_DOTS,
@@ -205,9 +205,9 @@ static void brick(void)
 	   p->chords.lr2_taps && p->chords.home_chord && p->chords.battery_chord,
 	   "brick: brightness on its own keys, Home, and L2+R2 the battery on its LEDs (plastron's gauge)");
 	ck(p->model == &td_model_brick && !p->model_borrowed && p->bluetooth && p->gpu_shaders && p->gpu_frames &&
-	   !p->speaker_mono && p->player2 && p->link_wifi && p->link_cable && !p->usb_shared_port &&
+	   !p->speaker_mono && p->guests && p->link_wifi && p->link_cable && !p->usb_shared_port &&
 	   p->wifi == DEV_WIFI_BUILTIN,
-	   "brick: its own model, Bluetooth, GPU shaders and frames (from 1.1.0), two speakers, Player 2 and "
+	   "brick: its own model, Bluetooth, GPU shaders and frames (from 1.1.0), two speakers, a browser guest and "
 	   "the Link Cable over Wi-Fi (1.1.1) and the USB cable (its USB host), built-in Wi-Fi");
 	ck(!strcmp(p->short_name, "Brick"), "brick: a Brick to the other handheld (\"Brick 0C11\")");
 	ck(p->screen_colors, "brick: Screen Colors, on its display's own gamma table");
@@ -260,9 +260,9 @@ static void smartpro(void)
 	   p->chords.lr2_taps && p->chords.home_chord && p->chords.battery_chord,
 	   "smartpro: brightness on MENU+VOL, MENU on release, Home, L2+R2 the battery on its LEDs (plastron's gauge)");
 	ck(p->model == &td_model_smartpro && !p->model_borrowed && p->bluetooth && p->gpu_shaders && p->gpu_frames &&
-	   !p->speaker_mono && p->player2 && p->link_wifi && !p->link_cable && !p->usb_shared_port &&
+	   !p->speaker_mono && p->guests && p->link_wifi && !p->link_cable && !p->usb_shared_port &&
 	   p->wifi == DEV_WIFI_BUILTIN,
-	   "smartpro: its own drawing, the Brick's board's answers, the GPU path, Player 2 and the Link Cable "
+	   "smartpro: its own drawing, the Brick's board's answers, the GPU path, a browser guest and the Link Cable "
 	   "over Wi-Fi as the Brick's, not on the USB cable (its Type-C logic off: never a host)");
 	ck(p->fn_switch && p->fn_switch_job == FNS_NOTHING,
 	   "smartpro: its switch on the bottom edge (PH19, TrimUI's \"DIP Switch\"), the FN switch, Nothing on a "
@@ -334,8 +334,8 @@ static void smartpros(void)
 	ck(p->rgb_lights && p->light_zones && p->light_zones[0].word && !strcmp(p->light_zones[0].word, "center") &&
 	   !strcmp(p->light_zones[1].word, "left") && !strcmp(p->light_zones[2].word, "right") && !p->light_zones[3].word,
 	   "smartpros: RGB lights in three zones, the middle light and each stick's ring, as the Smart Pro's");
-	ck(p->player2 && p->link_wifi && !p->link_cable,
-	   "smartpros: Player 2 and the Link Cable over Wi-Fi, as the Smart Pro's; not on the USB cable (its Type-C "
+	ck(p->guests && p->link_wifi && !p->link_cable,
+	   "smartpros: a browser guest and the Link Cable over Wi-Fi, as the Smart Pro's; not on the USB cable (its Type-C "
 	   "chip has no driver: never a host)");
 	ck(p->screen_colors, "smartpros: Screen Colors on its display engine's gamma table, as the Pixel 2's");
 	ck(menu && !strcmp(menu->label, "MENU") && menu->icon == DEV_ICON_NONE && home &&
@@ -370,8 +370,8 @@ static void r36s(void)
 	   "r36s: MENU is the round key printed FN");
 	ck(!dev_button_of(p, IN_BRIGHTUP) && !dev_button_of(p, IN_BRIGHTDN), "r36s: no brightness keys of its own");
 	ck(p->model == &td_model_r36s && !p->model_borrowed && !p->bluetooth && !p->rumble && p->speaker_mono &&
-	   p->player2 && p->wifi == DEV_WIFI_ADAPTER, "r36s: its own model, USB Bluetooth, no motor, one speaker, "
-	   "Player 2 (the hotspot on an adapter, or a computer on the held port), Wi-Fi only on an adapter");
+	   p->guests && p->wifi == DEV_WIFI_ADAPTER, "r36s: its own model, USB Bluetooth, no motor, one speaker, "
+	   "a browser guest (the hotspot on an adapter, or a computer on the held port), Wi-Fi only on an adapter");
 	{
 		bool rumble = false, any = false;
 		int i;
@@ -582,8 +582,8 @@ static void rg35xxsp(void)
 	   p->speaker_mono && p->rumble && !p->usb_shared_port && p->wifi == DEV_WIFI_BUILTIN,
 	   "rg35xxsp: its own drawing (rg35xxsp_model.c), no Bluetooth, GPU shaders and frames, one speaker, "
 	   "the joypad's motor, a port of its own and built-in Wi-Fi");
-	ck(p->player2 && p->link_wifi && !p->link_cable,
-	   "rg35xxsp: Player 2 and the Link Cable over its own Wi-Fi; not on the USB cable (usbrole never makes "
+	ck(p->guests && p->link_wifi && !p->link_cable,
+	   "rg35xxsp: a browser guest and the Link Cable over its own Wi-Fi; not on the USB cable (usbrole never makes "
 	   "its port the host)");
 	ck(!p->fn_switch && p->screen_colors && p->batt_empty_mv == 0,
 	   "rg35xxsp: no mute switch, Screen Colors on its LCD timing controller's gamma table, and no "
@@ -717,7 +717,7 @@ static void r36splus(void)
 	   p->speaker_mono == r->speaker_mono && p->boost_vol_cells == r->boost_vol_cells &&
 	   p->fn_switch == r->fn_switch && p->fn_switch_job == r->fn_switch_job &&
 	   p->rumble == r->rumble && p->stick_gains == r->stick_gains &&
-	   p->player2 == r->player2 && p->link_wifi == r->link_wifi && p->link_cable == r->link_cable &&
+	   p->guests == r->guests && p->link_wifi == r->link_wifi && p->link_cable == r->link_cable &&
 	   p->usb_shared_port == r->usb_shared_port && p->no_charge_limit == r->no_charge_limit &&
 	   p->throttle.trip == r->throttle.trip && p->throttle.tree_c == r->throttle.tree_c &&
 	   p->screen_colors == r->screen_colors && p->side_lights == r->side_lights && p->one_light == r->one_light &&
@@ -770,7 +770,7 @@ static void r36max(void)
 	   p->speaker_mono == r->speaker_mono && p->boost_vol_cells == r->boost_vol_cells &&
 	   p->fn_switch == r->fn_switch && p->fn_switch_job == r->fn_switch_job &&
 	   p->rumble == r->rumble && p->stick_gains == r->stick_gains &&
-	   p->player2 == r->player2 && p->link_wifi == r->link_wifi && p->link_cable == r->link_cable &&
+	   p->guests == r->guests && p->link_wifi == r->link_wifi && p->link_cable == r->link_cable &&
 	   p->usb_shared_port == r->usb_shared_port && !memcmp(&p->usb_port, &r->usb_port, sizeof p->usb_port) &&
 	   p->no_charge_limit == r->no_charge_limit &&
 	   p->throttle.trip == r->throttle.trip && p->throttle.tree_c == r->throttle.tree_c &&
@@ -835,7 +835,7 @@ static void r36h(void)
 	   p->speaker_mono == r->speaker_mono && p->boost_vol_cells == r->boost_vol_cells &&
 	   p->fn_switch == r->fn_switch && p->fn_switch_job == r->fn_switch_job &&
 	   p->rumble == r->rumble && p->stick_gains == r->stick_gains &&
-	   p->player2 == r->player2 && p->link_wifi == r->link_wifi && p->link_cable == r->link_cable &&
+	   p->guests == r->guests && p->link_wifi == r->link_wifi && p->link_cable == r->link_cable &&
 	   p->usb_shared_port == r->usb_shared_port && p->no_charge_limit == r->no_charge_limit &&
 	   p->throttle.trip == r->throttle.trip && p->throttle.tree_c == r->throttle.tree_c &&
 	   p->screen_colors == r->screen_colors && p->side_lights == r->side_lights && p->one_light == r->one_light && p->wifi == r->wifi &&
@@ -887,7 +887,7 @@ static void rgb20s(void)
 	   p->bluetooth == r->bluetooth && p->gpu_shaders == r->gpu_shaders && p->gpu_frames == r->gpu_frames &&
 	   p->speaker_mono == r->speaker_mono && p->boost_vol_cells == r->boost_vol_cells &&
 	   p->fn_switch == r->fn_switch && p->fn_switch_job == r->fn_switch_job && p->stick_gains == r->stick_gains &&
-	   p->player2 == r->player2 && p->link_wifi == r->link_wifi && p->link_cable == r->link_cable &&
+	   p->guests == r->guests && p->link_wifi == r->link_wifi && p->link_cable == r->link_cable &&
 	   p->usb_shared_port == r->usb_shared_port && !memcmp(&p->usb_port, &r->usb_port, sizeof p->usb_port) &&
 	   p->no_charge_limit == r->no_charge_limit &&
 	   p->throttle.trip == r->throttle.trip && p->throttle.tree_c == r->throttle.tree_c && p->screen_colors == r->screen_colors &&
@@ -957,7 +957,7 @@ static void r46h(void)
 	   p->bluetooth == r->bluetooth && p->gpu_shaders == r->gpu_shaders && p->gpu_frames == r->gpu_frames &&
 	   p->speaker_mono == r->speaker_mono && p->boost_vol_cells == r->boost_vol_cells &&
 	   p->fn_switch == r->fn_switch && p->fn_switch_job == r->fn_switch_job && p->stick_gains == r->stick_gains &&
-	   p->player2 == r->player2 && p->link_wifi == r->link_wifi && p->link_cable == r->link_cable &&
+	   p->guests == r->guests && p->link_wifi == r->link_wifi && p->link_cable == r->link_cable &&
 	   p->usb_shared_port == r->usb_shared_port && p->no_charge_limit == r->no_charge_limit &&
 	   p->throttle.trip == r->throttle.trip && p->throttle.tree_c == r->throttle.tree_c &&
 	   p->screen_colors == r->screen_colors && p->side_lights == r->side_lights && p->one_light == r->one_light && p->wifi == r->wifi &&
@@ -1025,7 +1025,7 @@ static void r36hpromax(void)
 	   p->bluetooth == r->bluetooth && p->gpu_shaders == r->gpu_shaders && p->gpu_frames == r->gpu_frames &&
 	   p->speaker_mono == r->speaker_mono && p->boost_vol_cells == r->boost_vol_cells &&
 	   p->fn_switch == r->fn_switch && p->fn_switch_job == r->fn_switch_job && p->stick_gains == r->stick_gains &&
-	   p->player2 == r->player2 && p->link_wifi == r->link_wifi && p->link_cable == r->link_cable &&
+	   p->guests == r->guests && p->link_wifi == r->link_wifi && p->link_cable == r->link_cable &&
 	   p->usb_shared_port == r->usb_shared_port && !memcmp(&p->usb_port, &r->usb_port, sizeof p->usb_port) &&
 	   p->throttle.trip == r->throttle.trip && p->throttle.tree_c == r->throttle.tree_c &&
 	   p->no_charge_limit == r->no_charge_limit && p->screen_colors == r->screen_colors &&
@@ -1105,7 +1105,7 @@ static void r36ultrax(void)
 	   p->bluetooth == r->bluetooth && p->gpu_shaders == r->gpu_shaders && p->gpu_frames == r->gpu_frames &&
 	   p->speaker_mono == r->speaker_mono && p->boost_vol_cells == r->boost_vol_cells &&
 	   p->fn_switch == r->fn_switch && p->fn_switch_job == r->fn_switch_job && p->stick_gains == r->stick_gains &&
-	   p->player2 == r->player2 && p->link_wifi == r->link_wifi && p->link_cable == r->link_cable &&
+	   p->guests == r->guests && p->link_wifi == r->link_wifi && p->link_cable == r->link_cable &&
 	   p->usb_shared_port == r->usb_shared_port && !memcmp(&p->usb_port, &r->usb_port, sizeof p->usb_port) &&
 	   p->throttle.trip == r->throttle.trip && p->throttle.tree_c == r->throttle.tree_c &&
 	   p->no_charge_limit == r->no_charge_limit && p->screen_colors == r->screen_colors &&
@@ -1207,7 +1207,7 @@ static void brickpro(void)
 	   p->bluetooth == r->bluetooth && p->gpu_shaders == r->gpu_shaders && p->gpu_frames == r->gpu_frames &&
 	   p->speaker_mono == r->speaker_mono && p->boost_vol_cells == r->boost_vol_cells &&
 	   p->fn_switch == r->fn_switch && p->fn_switch_job == r->fn_switch_job &&
-	   p->rumble == r->rumble && p->player2 == r->player2 &&
+	   p->rumble == r->rumble && p->guests == r->guests &&
 	   p->link_wifi == r->link_wifi && p->link_cable == r->link_cable &&
 	   p->usb_shared_port == r->usb_shared_port && p->no_charge_limit == r->no_charge_limit &&
 	   p->throttle.trip == r->throttle.trip && p->throttle.tree_c == r->throttle.tree_c &&
@@ -1250,11 +1250,11 @@ static void g350(void)
 	   "g350: MENU is the round key printed M");
 	ck(!dev_button_of(p, IN_BRIGHTUP) && !dev_button_of(p, IN_BRIGHTDN), "g350: no brightness keys of its own");
 	ck(p->model == &td_model_g350 && !p->model_borrowed && !p->bluetooth && p->rumble && p->speaker_mono &&
-	   p->stick_gains && p->no_charge_limit && p->player2 && p->link_wifi && p->link_cable &&
+	   p->stick_gains && p->no_charge_limit && p->guests && p->link_wifi && p->link_cable &&
 	   !p->usb_port.host_default && p->usb_port.host_demand && !p->usb_port.udc_peer &&
 	   p->wifi == DEV_WIFI_ADAPTER,
 	   "g350: its own model, PWM0 rumble, stick gains, mono speaker, external charger IC (no charge limit), "
-	   "USB Bluetooth, cold-device / demand-host USB-C port with USB Wi-Fi adapter, Player 2 and Link Cable");
+	   "USB Bluetooth, cold-device / demand-host USB-C port with USB Wi-Fi adapter, a browser guest and Link Cable");
 	{
 		bool rumble = false, any = false;
 		int i;
@@ -1286,7 +1286,7 @@ static void desktop(void)
 		   "desktop: the Brick's chords, but for the battery on its LEDs");
 	}
 	ck(p->model == &td_model_pixel2 && p->model_borrowed && p->bluetooth && p->gpu_shaders && p->gpu_frames &&
-	   !p->speaker_mono && !p->player2 && !p->usb_shared_port && p->wifi == DEV_WIFI_BUILTIN,
+	   !p->speaker_mono && !p->guests && !p->usb_shared_port && p->wifi == DEV_WIFI_BUILTIN,
 	   "desktop: today's host answers (the Pixel 2's art, borrowed, shaders and GPU frames, the Brick's rest)");
 	ck(p->batt_empty_mv == 0, "desktop: no empty voltage, the host's test level alone");
 }
@@ -1310,7 +1310,7 @@ static void answers(void)
 		ck(plat_has_bluetooth() == p->bluetooth && plat_gpu_shaders() == p->gpu_shaders &&
 		   plat_gpu_frames() == p->gpu_frames &&
 		   plat_speaker_mono() == p->speaker_mono && plat_boost_vol_cells() == p->boost_vol_cells &&
-		   plat_player2() == p->player2 &&
+		   plat_guests() == p->guests &&
 		   plat_link_wifi() == p->link_wifi && plat_link_cable() == p->link_cable &&
 		   plat_has_fn_switch() == p->fn_switch && plat_fn_switch_job() == p->fn_switch_job &&
 		   plat_brightness_on_volume() == (p->chords.bright == DEV_BRIGHT_MENU_VOL) &&
@@ -1841,15 +1841,15 @@ static void builds(void)
 	   px->part_games == 3, "pixel2: MBR, boot 1, roots 2 and 4, games 3");
 	ck(!strcmp(br->table, "gpt") && br->part_boot == 1 && br->part_root_a == 2 && br->part_root_b == 4 &&
 	   br->part_games == 5, "brick: GPT, boot 1, roots 2 and 4 (the Pixel 2's numbers), state 3, games 5");
-	ck(px->helpers == (DEV_HELPER_PORTKEYS | DEV_HELPER_ZYHOME | DEV_HELPER_UPDATE | DEV_HELPER_TESTS | DEV_HELPER_P2D |
+	ck(px->helpers == (DEV_HELPER_PORTKEYS | DEV_HELPER_ZYHOME | DEV_HELPER_UPDATE | DEV_HELPER_TESTS |
 	                   DEV_HELPER_PORTS | DEV_HELPER_BTPLAYER | DEV_HELPER_BTALSA | DEV_HELPER_P8FX | DEV_HELPER_ZYCAP | DEV_HELPER_ZYSTREAM | DEV_SHARE_TV | DEV_HELPER_APPS |
 	                   DEV_HELPER_STORE),
-	   "pixel2: portkeys, zyhome, System Update, Tests and Fixes, Bluetooth player and sound, Player 2, ports, your PICO-8's shader library, zycap, "
+	   "pixel2: portkeys, zyhome, System Update, Tests and Fixes, Bluetooth player and sound, ports, your PICO-8's shader library, zycap, "
 	   "Share Screen's senders, apps, the store");
 	ck(br->helpers == (DEV_HELPER_PORTKEYS | DEV_HELPER_ZYHOME | DEV_HELPER_UPDATE | DEV_HELPER_TESTS | DEV_HELPER_BTPLAYER | DEV_HELPER_BTALSA |
-	                   DEV_HELPER_P2D | DEV_HELPER_PORTS | DEV_HELPER_P8FX | DEV_HELPER_ZYCAP | DEV_HELPER_ZYSTREAM | DEV_SHARE_TV |
+	                   DEV_HELPER_PORTS | DEV_HELPER_P8FX | DEV_HELPER_ZYCAP | DEV_HELPER_ZYSTREAM | DEV_SHARE_TV |
 	                   DEV_HELPER_APPS | DEV_HELPER_STORE),
-	   "brick: portkeys, zyhome, System Update, Tests and Fixes, btplayer, Bluetooth sound, Player 2, ports, your PICO-8's shader "
+	   "brick: portkeys, zyhome, System Update, Tests and Fixes, btplayer, Bluetooth sound, ports, your PICO-8's shader "
 	   "library, zycap, Share Screen's senders, and the tools for apps and the store, which its kernel is asked about at each start");
 	/* Home is MENU+START where zyhome runs, and only there: the profile's
 	 * chord and the build's helper say the same on every handheld */
@@ -1883,9 +1883,9 @@ static void builds(void)
 	ck(!strcmp(sp->table, "gpt") && sp->part_boot == 1 && sp->part_root_a == 2 && sp->part_root_b == 4 &&
 	   sp->part_games == 5, "smartpro: the Brick's card layout");
 	ck(sp->helpers == (DEV_HELPER_PORTKEYS | DEV_HELPER_ZYHOME | DEV_HELPER_UPDATE | DEV_HELPER_TESTS | DEV_HELPER_BTPLAYER |
-	                   DEV_HELPER_BTALSA | DEV_HELPER_SPPAD | DEV_HELPER_P2D | DEV_HELPER_PORTS | DEV_HELPER_P8FX |
+	                   DEV_HELPER_BTALSA | DEV_HELPER_SPPAD | DEV_HELPER_PORTS | DEV_HELPER_P8FX |
 	                   DEV_HELPER_ZYCAP | DEV_HELPER_ZYSTREAM | DEV_SHARE_TV | DEV_HELPER_APPS | DEV_HELPER_STORE),
-	   "smartpro: the Brick's helpers (ports, PICO-8's library, Home, portkeys, Player 2's p2d, the tools for "
+	   "smartpro: the Brick's helpers (ports, PICO-8's library, Home, portkeys, the tools for "
 	   "apps and the store), and sppad");
 
 	/* A port that is a host at rest feeds what is in it and takes nothing: a
@@ -1957,7 +1957,7 @@ static void builds(void)
 		ck(!strcmp(r->table, px->table) && r->part_boot == px->part_boot && r->part_root_a == px->part_root_a &&
 		   r->part_root_b == px->part_root_b && r->part_games == px->part_games, "r36s: the Pixel 2's card");
 		ck(r->helpers == px->helpers,
-		   "r36s: the Pixel 2's helpers: portkeys, zyhome, System Update, Player 2, ports, your PICO-8's "
+		   "r36s: the Pixel 2's helpers: portkeys, zyhome, System Update, ZyperNet, ports, your PICO-8's "
 		   "shader library, Share Screen's senders");
 	}
 	{
@@ -1970,7 +1970,7 @@ static void builds(void)
 		ck(!strcmp(g->table, px->table) && g->part_boot == px->part_boot && g->part_root_a == px->part_root_a &&
 		   g->part_root_b == px->part_root_b && g->part_games == px->part_games, "g350: the Pixel 2's card");
 		ck(g->helpers == px->helpers,
-		   "g350: the Pixel 2's helpers: portkeys, zyhome, System Update, Player 2, ports, your PICO-8's "
+		   "g350: the Pixel 2's helpers: portkeys, zyhome, System Update, ZyperNet, ports, your PICO-8's "
 		   "shader library, Share Screen's senders");
 	}
 	/* The Shader list's pictures each payload carries: the panel's

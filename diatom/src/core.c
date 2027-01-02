@@ -189,11 +189,17 @@ static bool bind_core(diatom_core *c)
 		}
 	}
 	/* Gambatte's alone, ZyperOS's patch (mk/patches/gambatte-link.patch):
-	 * a menu on one linked handheld pauses both games */
+	 * the Link Cable, whose connection ZyperNet makes and the launcher
+	 * hands over (SETLINK), and a menu on one linked handheld pauses both
+	 * games */
 	{
 		void *p = dlsym(c->handle, "retro_zyperos_link_pause");
+		void *u = dlsym(c->handle, "retro_zyperos_link_use");
 
-		if (p) memcpy(&c->link_pause, &p, sizeof p);
+		if (p && u) {
+			memcpy(&c->link_pause, &p, sizeof p);
+			memcpy(&c->link_use, &u, sizeof u);
+		}
 	}
 	{
 		void *screen = dlsym(c->handle, "retro_zypernet_screen");
@@ -1032,6 +1038,22 @@ void diatom_core_close_heard(const char *path)
 	pthread_mutex_unlock(&g_resident_lock);
 }
 
+/* One file can be open by more than one name: PREMAP's folder and a RUN's
+ * are two ways to it where one goes through a link. The linker maps it once
+ * and lets go of it at the last close. */
+void diatom_core_close(const char *path)
+{
+	struct stat want, st;
+	int i;
+
+	if (!path || stat(path, &want)) return;
+	pthread_mutex_lock(&g_resident_lock);
+	for (i = 0; i < g_nresident; i++)
+		if (g_resident[i].handle && !g_resident[i].game_loaded && !stat(g_resident_path[i], &st) &&
+		    st.st_dev == want.st_dev && st.st_ino == want.st_ino) close_library(&g_resident[i]);
+	pthread_mutex_unlock(&g_resident_lock);
+}
+
 /* A game whose core could not get its frames shown on Vulkan is loaded once
  * more. The core asks whether Vulkan works here as it loads, hears no
  * (diatom_vk_ready), and draws with OpenGL ES. Put down and initialized again
@@ -1059,8 +1081,8 @@ bool diatom_core_start(diatom_core *c, const char *rom_path)
 	return core_start_once(c, rom_path, NULL, NULL, 0);
 }
 
-/* A single software core in a fresh process. The session keeps this
- * content alive through unload. No archive or GPU fallback pass. */
+/* A match's game (netplay.c), on a library opened for it alone. The match
+ * keeps this content alive through unload. No archive or GPU fallback pass. */
 bool diatom_core_start_verified(diatom_core *c, const struct retro_game_info *game)
 {
 	return !c->zn_radio && core_start_once(c, game->path, game, NULL, 0);

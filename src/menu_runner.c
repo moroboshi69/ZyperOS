@@ -667,7 +667,7 @@ bool timed_message(app *a, const char *heading, const menu_row *rows,
 	snap_record(g_snap_next, PANEL_MENU, heading, rows, n, -1, fixed_w,
 	            accent, n == 1 ? colors : NULL, false, 0, NULL);
 #ifdef ZYPEROS_DESK
-	desk_note_message(true);     /* tools/desk's `state`: up until it has gone */
+	desk_note_message(rows[0].label);     /* tools/desk's `state`: up until it has gone */
 #endif
 	for (;;) {
 		bool press = false, back;
@@ -732,7 +732,7 @@ bool timed_message(app *a, const char *heading, const menu_row *rows,
 	 * frame. Clear held/repeat state too; do not blindly drain a new POWER. */
 	memset(&a->in, 0, sizeof a->in);
 #ifdef ZYPEROS_DESK
-	desk_note_message(false);
+	desk_note_message(NULL);
 #endif
 	/* The owner may return immediately too (Box Art). The result's exit
 	 * already finished; its saved panel must not leave a second time. */
@@ -1142,6 +1142,7 @@ bool wifi_join_saved(app *a)
 	while (plat_now_ms() < until && a->running) {
 		if (wifi_status(NULL, 0, NULL, 0) == WIFI_CONNECTED && net_internet(NULL)) return true;
 		plat_input_poll(&a->in);
+		levels_keys(&a->in, BOOST_HIDE);
 		if (a->in.quit_requested) { a->running = false; return false; }
 		if (a->in.pressed[IN_BACK]) { uisound_play(DS_SOUND_BACK); return false; }
 		wait_panel(a, T(S_MENU_WIFI), T(S_WIFI_CONNECTING));

@@ -193,11 +193,6 @@ static const hotfit_column *column_kept(const codepage *p, int room, int tall)
 	return &kept[k].c;
 }
 
-void codepage_close_up(codepage *p, int room, int tall)
-{
-	hotfit_close_up(p->part, p->n, column_kept(p, room, tall));
-}
-
 void codepage_column_of(const codepage *p, int room, int tall, hotfit_column *c)
 {
 	*c = *column_kept(p, room, tall);
@@ -228,10 +223,6 @@ void codepage_column(SDL_Renderer *r, const codepage *p, int x, int top, int roo
 			break;
 		case CODEPAGE_STEP:
 			ink = step_draw(r, x, y, lh, ++step, p->step_now);
-			break;
-		case CODEPAGE_ROW:
-			k = ui_text(r, fw, q->name, x, ui_cap_y(fw, y + lh / 2), -1, UI_TEXT_SOFT) + HOT_ROW_GAP;
-			value_draw(r, fw, q->value, x + k, ui_cap_y(fw, y + lh / 2), room - k, 1, now, UI_TEXT_DIM);
 			break;
 		case CODEPAGE_WORDS:
 		case CODEPAGE_LINK:

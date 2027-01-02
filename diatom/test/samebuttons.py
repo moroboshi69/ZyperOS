@@ -13,9 +13,9 @@ the presses come from the desktop port's script (DIATOM_INPUT_SCRIPT).
     and from then on port 1's buttons and left stick are port 0's, every
     frame, through the same map (SETMAP a:b: both ports read B for A).
   - SETSAME on=0: SAME on=0, and port 1 reads nothing again.
-  - The phone wins: SETPLAYER2 on=1 turns it off (SAME on=0 asked after),
+  - The phone wins: SETGUEST on=1 turns it off (SAME on=0 asked after),
     port 1 is the guest's then (0 with no guest), and SETSAME on=1 while the
-    guest's player 2 is on is refused, SAME on=0. Player 2 off again does not
+    guest is on is refused, SAME on=0. The guest off again does not
     bring it back.
   - STOP: the next RUN starts with it off.
   - A core that says it has one port (STUBCORE_PORTS=1) cannot have it:
@@ -31,7 +31,7 @@ the presses come from the desktop port's script (DIATOM_INPUT_SCRIPT).
     game's until then; its analog stick is, at once.
 
 Needs build/desktop (diatom and stubcore.so) and SKIPS without it, as
-check-player2 does. SDL's dummy drivers: no window, no sound. Every wait is
+check-guest does. SDL's dummy drivers: no window, no sound. Every wait is
 the wall clock's and only a wait: it ends as soon as what it waits for is
 there, so a busy machine makes it longer, never a check different.
 
@@ -47,6 +47,7 @@ if not (os.path.exists(BIN) and os.path.exists(STUB)):
     sys.exit(0)
 
 TMP = tempfile.mkdtemp(prefix="diatom-same-")
+ID = "0123456789abcdef"     # a guest's session (src/guest.h)
 # The stub reads RETRO_DEVICE_ID_JOYPAD_*: B 0, LEFT 6, RIGHT 7, A 8
 B, LEFT, RIGHT, A = 1 << 0, 1 << 6, 1 << 7, 1 << 8
 JOYPAD, DUALSHOCK = 1, 517
@@ -68,7 +69,7 @@ class Diatom:
         env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software",
                    SDL_AUDIODRIVER="dummy", STUBCORE_INPUT_LOG=self.log,
                    STUBCORE_DEVICE_LOG=self.devlog, STUBCORE_INPUT_ANALOG="1",
-                   DIATOM_INPUT_SCRIPT=script, DIATOM_P2_SHARE=f"{TMP}/{tag}.p2")
+                   DIATOM_INPUT_SCRIPT=script, DIATOM_GUEST_SHARE=f"{TMP}/{tag}.guest")
         env.pop("DIATOM_TEST_CLOCK", None)
         if ports is not None: env["STUBCORE_PORTS"] = str(ports)
         # The script stands at poll `stand` until let_go()
@@ -210,7 +211,7 @@ try:
 
     # The phone wins
     check("on again", d.ask("SETSAME\ton=1", "SAME") == "SAME\ton=1", d.got[-3:])
-    check("SETPLAYER2 on=1 is taken", d.ask("SETPLAYER2\ton=1", "PLAYER2").startswith("PLAYER2\ton=1"),
+    check("SETGUEST on=1 is taken", d.ask(f"SETGUEST\tid={ID}\ton=1", "GUEST").startswith(f"GUEST\tid={ID}\ton=1"),
           d.got[-3:])
     check("and turns Same Buttons off: SAME says on=0", d.ask("SAME", "SAME") == "SAME\ton=0", d.got[-3:])
     n = len(d.rows())
@@ -219,7 +220,7 @@ try:
           len(rows) >= 20 and all(r[0] & A and r[1] == 0 for r in rows), rows[:4])
     check("SETSAME on=1 while the guest's player 2 is on is refused: SAME on=0",
           d.ask("SETSAME\ton=1", "SAME") == "SAME\ton=0", d.got[-3:])
-    check("player 2 off", d.ask("SETPLAYER2\ton=0", "PLAYER2") == "PLAYER2\ton=0", d.got[-3:])
+    check("player 2 off", d.ask(f"SETGUEST\tid={ID}\ton=0", "GUEST") == f"GUEST\tid={ID}\ton=0", d.got[-3:])
     check("does not bring Same Buttons back: SAME on=0", d.ask("SAME", "SAME") == "SAME\ton=0", d.got[-3:])
     n = len(d.rows())
     rows = d.frames_after(n + 1, 20)
@@ -282,11 +283,11 @@ try:
     check("and both ports read both", len(rows) >= 20 and all(r[0] == r[1] == A | RIGHT for r in rows), rows[:4])
     check("SETUSB2 on=1 again", d.ask("SETUSB2\ton=1", "USB2") == "USB2\ton=1", d.got[-3:])
     check("takes it back: SAME on=0", d.ask("SAME", "SAME") == "SAME\ton=0", d.got[-3:])
-    check("a guest's player 2 is taken", d.ask("SETPLAYER2\ton=1", "PLAYER2").startswith("PLAYER2\ton=1"),
+    check("a guest's player 2 is taken", d.ask(f"SETGUEST\tid={ID}\ton=1", "GUEST").startswith(f"GUEST\tid={ID}\ton=1"),
           d.got[-3:])
     check("and the pad is player 1's again: USB2 on=0", d.ask("USB2", "USB2") == "USB2\ton=0", d.got[-3:])
     check("SETUSB2 on=1 is refused while it is on", d.ask("SETUSB2\ton=1", "USB2") == "USB2\ton=0", d.got[-3:])
-    d.ask("SETPLAYER2\ton=0", "PLAYER2")
+    d.ask(f"SETGUEST\tid={ID}\ton=0", "GUEST")
     d.ask("SETUSB2\ton=1", "USB2")
     d.send("STOP")
     check("STOP ends the game", d.until("EXIT") is not None, d.got[-3:])

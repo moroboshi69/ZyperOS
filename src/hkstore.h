@@ -41,7 +41,4 @@ void hks_put(hks_scope scope, const char *tag, const char *file, const hk_table 
 /* Deletes the scope's key: Reset Hotkeys */
 void hks_reset(hks_scope scope, const char *tag, const char *file);
 
-/* The keys of a game's scope, for Rename and Delete Game (src/gamern.c) */
-void hks_game_key(const char *tag, const char *file, char *out, int n);
-
 #endif

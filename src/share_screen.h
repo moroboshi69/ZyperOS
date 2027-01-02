@@ -144,10 +144,12 @@ bool share_shelf_due(void);
  * pictures: page, page-receive (the cursor on Receive), pick-none, pick
  * (three picked, the pill and the badges on the shelf below), to-looking,
  * to-looking-net (on a network that is not Wi-Fi's), to-looking-cable (where
- * a USB-C cable is a way too), to-looking-cable-only (with no Wi-Fi to look
- * on), to-list, to-list-cable (the one at the cable's other end),
+ * a USB-C cable is a way too), to-looking-cable-ssh (the same while SSH over
+ * USB keeps the port), to-looking-cable-only (with no Wi-Fi to look on),
+ * to-list, to-list-cable (the one at the cable's other end),
  * to-joining, asking, said-no, no-answer, busy-there (a try inside the quiet time after Not Now), join-failed, receive, receive-net
  * (on a network that is not Wi-Fi's), receive-own, receive-starting,
+ * receive-ssh and receive-own-ssh (a cable too, once SSH over USB is off),
  * receive-cable (the cable up), receive-cable-wait (no network: the cable
  * asked for), own-failed, offer, offer-cable (it came over the USB-C cable),
  * offer-card (two cards, the cursor on Card), offer-card-more (two cards,
