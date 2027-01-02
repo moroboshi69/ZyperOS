@@ -201,13 +201,16 @@ void sys_menu_ra_value(const char *name, bool again, char *out, size_t n)
 	else snprintf(out, n, "%s", again ? T(S_SYSMENU_SIGN_IN_AGAIN) : T(S_SYSMENU_SIGN_IN));
 }
 
-int sys_menu_ra_rows(const char *account, bool popups, bool playing,
+int sys_menu_ra_rows(const char *account, bool unlocks, bool popups, bool playing,
                      menu_row *out, rap_row *ids)
 {
 	int n = 0;
 
 	ids[n] = RAP_ACCOUNT;
 	out[n++] = (menu_row){ T(S_SYSMENU_SS_ACCOUNT), account, true };
+	ids[n] = RAP_UNLOCKS;
+	out[n++] = (menu_row){ T(S_SYSMENU_UNLOCK_POPUPS),
+	                       unlocks ? T(S_MENU_ON_TITLE) : T(S_MENU_OFF_TITLE), true };
 	ids[n] = RAP_PROGRESS;
 	out[n++] = (menu_row){ T(S_SYSMENU_PROGRESS_POPUPS),
 	                       popups ? T(S_MENU_ON_TITLE) : T(S_MENU_OFF_TITLE), true };
