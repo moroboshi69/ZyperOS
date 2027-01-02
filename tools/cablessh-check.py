@@ -50,6 +50,8 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
+import scratch
+
 ROOT = Path(__file__).resolve().parents[1]
 GBA = 'Game Boy Advance'
 GAME = 'Cable Test'
@@ -402,16 +404,12 @@ def main():
     if not binary.is_file():
         print('check-cablessh: no build-native/zyperos (make native)')
         return 1
-    tmp = Path(tempfile.mkdtemp(prefix='zyperos-cablessh-'))
-    try:
-        for key, walk in WALKS.items():
-            if a.only in (None, key):
-                walk(binary, tmp)
-    finally:
-        if not um.fails:
-            shutil.rmtree(tmp, ignore_errors=True)
+    tmp = Path(scratch.folder('zyperos-cablessh-'))
+    for key, walk in WALKS.items():
+        if a.only in (None, key):
+            walk(binary, tmp)
     if um.fails:
-        print(f'check-cablessh: {len(um.fails)} FAILED (the cards and logs kept in {tmp})')
+        print(f'check-cablessh: {len(um.fails)} FAILED')
         return 1
     print('check-cablessh: ok')
     return 0

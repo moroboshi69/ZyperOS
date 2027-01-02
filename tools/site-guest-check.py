@@ -30,6 +30,7 @@ import threading
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'mk'), str(ROOT / 'tools/zypernet/ds')]
+import scratch                          # noqa: E402
 import site_guest                       # noqa: E402
 from rom import cartridge               # noqa: E402
 
@@ -554,43 +555,42 @@ if __name__ == '__main__':
     opts = cli.parse_args()
     if not Path(play.rs.CHROME).exists():
         print('skipped: zyperos.com/play, Chrome required')
-        raise SystemExit(0)
-    with tempfile.TemporaryDirectory(prefix='site-guest-') as directory:
-        temp = Path(directory).resolve()
-        (temp / 'site').mkdir()
-        build(temp / 'site')
-        play.page_root(temp / 'web')
-        (temp / 'web/ds').mkdir()
-        for name in site_guest.CORE:
-            shutil.copyfile(ROOT / 'site/play' / name, temp / 'web/ds' / name)
-        play.CHROME_FLAGS += ['--allow-loopback-in-peer-connection']
-        site, secrets = Site(temp / 'site'), []
-        make = Broker.__init__
+        sys.exit(0)
+    temp = Path(scratch.folder('site-guest-')).resolve()
+    (temp / 'site').mkdir()
+    build(temp / 'site')
+    play.page_root(temp / 'web')
+    (temp / 'web/ds').mkdir()
+    for name in site_guest.CORE:
+        shutil.copyfile(ROOT / 'site/play' / name, temp / 'web/ds' / name)
+    play.CHROME_FLAGS += ['--allow-loopback-in-peer-connection']
+    site, secrets = Site(temp / 'site'), []
+    make = Broker.__init__
 
-        def noted(self, *args, **more):
-            make(self, *args, **more)
-            secrets.extend([self.key, self.mark, self.code(), str(self.udp), self.title])
-        Broker.__init__ = noted
-        app = play.Browser(play.rs.CHROME, temp / 'profile')
-        try:
-            launcher_code(site, app)
-            nothing(site, app)
-            (temp / 'real').mkdir()
-            addresses(temp / 'real', app)
-            if opts.broker:
-                others(site, app, temp, opts.broker)
-                slow(app, temp, opts.broker)
-                with broker(temp, opts.broker) as first: channel = first.direct
-                if channel:
-                    join(site, app, temp, opts.broker)
-                    hotspot(site, app, temp, opts.broker)
-                else: print('skipped: the page over WebRTC, usrsctp required')
-                kept(site, app, temp, opts.broker)
-            else:
-                print('skipped: the page with a handheld, OpenSSL and liblzma required')
-            (temp / 'parts').mkdir()
-            whole(temp / 'parts', app, temp)
-            private(site, secrets)
-        finally:
-            app.close()
+    def noted(self, *args, **more):
+        make(self, *args, **more)
+        secrets.extend([self.key, self.mark, self.code(), str(self.udp), self.title])
+    Broker.__init__ = noted
+    app = play.Browser(play.rs.CHROME, temp / 'profile')
+    try:
+        launcher_code(site, app)
+        nothing(site, app)
+        (temp / 'real').mkdir()
+        addresses(temp / 'real', app)
+        if opts.broker:
+            others(site, app, temp, opts.broker)
+            slow(app, temp, opts.broker)
+            with broker(temp, opts.broker) as first: channel = first.direct
+            if channel:
+                join(site, app, temp, opts.broker)
+                hotspot(site, app, temp, opts.broker)
+            else: print('skipped: the page over WebRTC, usrsctp required')
+            kept(site, app, temp, opts.broker)
+        else:
+            print('skipped: the page with a handheld, OpenSSL and liblzma required')
+        (temp / 'parts').mkdir()
+        whole(temp / 'parts', app, temp)
+        private(site, secrets)
+    finally:
+        app.close()
     print('site guest: ok')
