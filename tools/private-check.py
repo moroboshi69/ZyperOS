@@ -222,6 +222,10 @@ KNOWN = {
     "search_page.c:page_draw": "no: how long it is",
     "search_page.c:search_page_show": "no: it keeps it for the page",
     "search_screen.c:search_run": "see search_page.c:head_draw",
+    "album_find.c:album_find": "private_name(query)",
+    # Album's Send to Phone: the link, over the handheld's own address
+    "phone_screen.c:look": "see phone_screen.c:draw",
+    "phone_screen.c:draw": "private_mark();",
     "cheats_screen.c:heading_now": "private_name(g_query)",
     "cheats_screen.c:matches": "no: which cheats have it",
     "cheats_screen.c:build": "no: whether there is one",

@@ -18,7 +18,6 @@
 #include "clipfile.h"
 #include "diatom.h"
 
-#define NEEDS 64                       /* cores and versions of a card's clips, at most */
 #define KEPT  "userdata/clipcores"
 #define SHORT 16                       /* of the sum, in a folder's name */
 #define DEEP  4                        /* Screenshots/<system>/, and a little more */
@@ -28,10 +27,11 @@ typedef struct {
 	int clips;
 	char sum[65];                  /* the kept one's, "" for none */
 	unsigned long long size;
+	bool copy;                     /* to be copied from the version before */
 } need;
 
-static need g_need[NEEDS];
-static int  g_needs;
+static need *g_need;                   /* each core and version the card's clips have */
+static int   g_needs, g_need_room;
 
 /* A name this program makes a path of: a core's file, which is what cores/ has */
 static bool plain(const char *s)
@@ -45,25 +45,37 @@ static bool plain(const char *s)
 /* A clip's line in the index is one line of five */
 static bool one_field(const char *s) { return *s && !strpbrk(s, "\t\n\r"); }
 
-static void clip_needs(const char *path)
+/* False where the card did not give the clip, or there is no memory for it: it
+ * may need a core that nobody here knows of then */
+static bool clip_needs(const char *path)
 {
 	char meta[CLIP_META_MOST];
 	need n = { .clips = 1 };
+	const clip_is is = clip_meta_read(path, meta, sizeof meta);
 
-	if (!clip_meta(path, meta, sizeof meta) || !clip_said(meta, "file", n.file, sizeof n.file) ||
+	if (is != CLIP_IS) return is == CLIP_NOT;
+	if (!clip_said(meta, "file", n.file, sizeof n.file) ||
 	    !clip_said(meta, "core", n.core, sizeof n.core) || !clip_said(meta, "version", n.version, sizeof n.version) ||
 	    !plain(n.file) || !one_field(n.core) || !one_field(n.version))
-		return;
+		return true;
 	for (int i = 0; i < g_needs; i++)
 		if (!strcmp(g_need[i].file, n.file) && !strcmp(g_need[i].core, n.core) && !strcmp(g_need[i].version, n.version)) {
 			g_need[i].clips++;
-			return;
+			return true;
 		}
-	if (g_needs < NEEDS) g_need[g_needs++] = n;
-	else fprintf(stderr, "keep: more than %d cores have clips, %s %s is left out\n", NEEDS, n.core, n.version);
+	if (g_needs == g_need_room) {
+		const int room = g_need_room ? g_need_room * 2 : 32;
+		need *more = realloc(g_need, (size_t)room * sizeof *more);
+
+		if (!more) return false;
+		g_need = more;
+		g_need_room = room;
+	}
+	g_need[g_needs++] = n;
+	return true;
 }
 
-/* Each .clip under `dir`. False where a folder that is there cannot be read:
+/* Each .clip under `dir`. False where a folder or a clip that is there cannot be read:
  * then nothing is known of what the clips need, and nothing may be taken away. */
 static bool walk(const char *dir, int deep)
 {
@@ -80,7 +92,7 @@ static bool walk(const char *dir, int deep)
 		if (e->d_name[0] == '.' || snprintf(p, sizeof p, "%s/%s", dir, e->d_name) >= (int)sizeof p) continue;
 		if (lstat(p, &st) != 0) ok = errno == ENOENT;
 		else if (S_ISDIR(st.st_mode)) ok = deep <= 0 || walk(p, deep - 1);
-		else if (S_ISREG(st.st_mode) && n > 5 && !strcmp(e->d_name + n - 5, ".clip")) clip_needs(p);
+		else if (S_ISREG(st.st_mode) && n > 5 && !strcmp(e->d_name + n - 5, ".clip")) ok = clip_needs(p);
 	}
 	if (ok && errno) ok = false;
 	closedir(d);
@@ -114,26 +126,33 @@ static bool listed(const char *root, const char *file, char sum[65], unsigned lo
 	return is && stat(p, &st) == 0 && S_ISREG(st.st_mode) && (unsigned long long)st.st_size == *size;
 }
 
+typedef enum { PLAYS_NOT, PLAYS, PLAYS_UNASKED } playing;
+
 /* Whether the core of `root` plays what `n` says. Asked of the core itself, as
- * a clip's start asks it (diatom_state_fits). */
-static bool plays(const char *root, const need *n)
+ * a clip's start asks it (diatom_state_fits). PLAYS_UNASKED for one that is
+ * there and did not open: it may be another time. */
+static playing plays(const char *root, const need *n)
 {
 	/* A core is opened for good (core.c), and has its path for as long */
-	static struct { char path[PATH_MAX]; diatom_core c; bool ok; } *at[NEEDS * 2];
+	static struct opened { char path[PATH_MAX]; diatom_core c; bool ok; } **at;
 	static int had;
+	struct opened **more;
 	char p[PATH_MAX];
 	int i;
 
-	if (snprintf(p, sizeof p, "%s/cores/%s_libretro.so", root, n->file) >= (int)sizeof p || access(p, R_OK) != 0) return false;
+	if (snprintf(p, sizeof p, "%s/cores/%s_libretro.so", root, n->file) >= (int)sizeof p || access(p, R_OK) != 0) return PLAYS_NOT;
 	for (i = 0; i < had && strcmp(at[i]->path, p); i++)
 		;
 	if (i == had) {
-		if (had == NEEDS * 2 || !(at[i] = calloc(1, sizeof *at[i]))) return false;
+		if (!(more = realloc(at, (size_t)(had + 1) * sizeof *at))) return PLAYS_UNASKED;
+		at = more;
+		if (!(at[i] = calloc(1, sizeof *at[i]))) return PLAYS_UNASKED;
 		memcpy(at[i]->path, p, sizeof p);
 		at[i]->ok = diatom_core_open(&at[i]->c, at[i]->path);
 		had++;
 	}
-	return at[i]->ok && diatom_state_fits(&at[i]->c, n->core, n->version, diatom_core_kind_from_shelf());
+	if (!at[i]->ok) return PLAYS_UNASKED;
+	return diatom_state_fits(&at[i]->c, n->core, n->version, diatom_core_kind_from_shelf()) ? PLAYS : PLAYS_NOT;
 }
 
 static bool sync_dir(const char *p)
@@ -241,6 +260,21 @@ static bool needed(const char *name)
 	return false;
 }
 
+/* Whether the index of the run before has the folder `name` as what `n` needs */
+static bool was_for(const char *kept, const char *name, const need *n)
+{
+	char p[PATH_MAX], line[512], want[512];
+	bool is = false;
+	FILE *f;
+
+	snprintf(p, sizeof p, "%s/index", kept);
+	snprintf(want, sizeof want, "%s\t%s\t%s\t%s\t", name, n->file, n->core, n->version);
+	if (!(f = fopen(p, "r"))) return false;
+	while (!is && fgets(line, sizeof line, f)) is = !strncmp(line, want, strlen(want));
+	fclose(f);
+	return is;
+}
+
 static bool write_index(const char *kept)
 {
 	char p[PATH_MAX], t[PATH_MAX];
@@ -285,36 +319,32 @@ int keepcores_run(const char *card, const char *zyperos)
 		unsigned long long size;
 		bool has = false;
 
-		if (plays(zyperos, n)) continue;
+		if (plays(zyperos, n) == PLAYS) continue;
 		/* One that is kept already */
 		if ((d = opendir(kept))) {
 			while (!has && (e = readdir(d))) {
+				playing is;
+
 				if (strlen(e->d_name) != SHORT || snprintf(p, sizeof p, "%s/%s", kept, e->d_name) >= (int)sizeof p) continue;
-				if (listed(p, n->file, sum, &size) && !strncmp(sum, e->d_name, SHORT) && plays(p, n)) has = true;
+				if (!listed(p, n->file, sum, &size) || strncmp(sum, e->d_name, SHORT)) continue;
+				is = plays(p, n);
+				has = is == PLAYS || (is == PLAYS_UNASKED && was_for(kept, e->d_name, n));
 			}
 			closedir(d);
 		}
-		if (!has && listed(prev, n->file, sum, &size) && plays(prev, n)) {
-			int was;
-
+		if (has) {
+			memcpy(n->sum, sum, sizeof sum);
+		} else if (listed(prev, n->file, sum, &size) && plays(prev, n) == PLAYS) {
 			memcpy(n->sum, sum, sizeof sum);
 			n->size = size;
-			snprintf(p, sizeof p, "%s/userdata", card);
-			if ((mkdir(p, 0755) != 0 && errno != EEXIST) || (mkdir(kept, 0755) != 0 && errno != EEXIST)) was = 1;
-			else was = keep(kept, prev, n);
-			if (was) {
-				n->sum[0] = '\0';
-				said = was;
-			}
-		} else if (has) {
-			memcpy(n->sum, sum, sizeof sum);
+			n->copy = true;
 		} else {
 			printf("keep: %s %s is not on the card, for %d clip(s)\n", n->core, n->version, n->clips);
 		}
 	}
-	if (access(kept, F_OK) != 0) return said;
-	/* The index first: it never names a folder that is gone */
-	if (!write_index(kept)) return 1;
+	/* What no clip needs goes first: its room may be what the others take, and
+	 * the index. Until that is written it has a line for a folder that is gone,
+	 * which a reader looks for (src/clipkeep.c). */
 	if ((d = opendir(kept))) {
 		while ((e = readdir(d))) {
 			if (e->d_name[0] == '.' || needed(e->d_name) || (strlen(e->d_name) != SHORT && strcmp(e->d_name, "part"))) continue;
@@ -324,6 +354,25 @@ int keepcores_run(const char *card, const char *zyperos)
 		}
 		closedir(d);
 	}
+	for (int i = 0; i < g_needs; i++) {
+		need *n = &g_need[i];
+		struct stat st;
+		int was;
+
+		if (!n->copy) continue;
+		/* Two needs can be of one core: the first has brought it */
+		snprintf(p, sizeof p, "%s/%.*s", kept, SHORT, n->sum);
+		if (stat(p, &st) == 0) continue;
+		snprintf(p, sizeof p, "%s/userdata", card);
+		if ((mkdir(p, 0755) != 0 && errno != EEXIST) || (mkdir(kept, 0755) != 0 && errno != EEXIST)) was = 1;
+		else was = keep(kept, prev, n);
+		if (was) {
+			n->sum[0] = '\0';
+			said = was;
+		}
+	}
+	if (access(kept, F_OK) != 0) return said;
+	if (!write_index(kept)) return 1;
 	rmdir(kept);     /* with nothing in it */
 	return said;
 unread:

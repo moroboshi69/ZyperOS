@@ -52,6 +52,7 @@ SOCKETS = {
 # An ioctl() needs a socket of any kind: these ask an interface for its state
 ASKS = ('src/device/', 'src/hotend.c')
 SERVERS = {
+    'src/filelink.c': (1, "Album's Send to Phone"),
     'src/hare.c': (1, 'File Transfer'),
     'src/httpd.c': (4, 'the server itself'),
     'src/httpd.h': (3, 'the server itself'),

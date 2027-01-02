@@ -2018,14 +2018,14 @@ uint8_t *diatom_state_sealed(uint8_t *b, size_t *n)
 	return state_pack(b, n, &t);
 }
 
-bool diatom_state_give(diatom_core *c, const char *name, uint8_t *b, size_t n)
+bool diatom_state_give(diatom_core *c, const char *name, uint8_t *b, size_t n, size_t most)
 {
 	state_cost t = { 0 };
 	sf_state st;
 	bool ok;
 
 	memset(&st, 0, sizeof st);
-	ok = c->unserialize && !ps_active(c) && state_apply(c, name, sf_unpack(b, n, &st), &st, NULL, &t);
+	ok = c->unserialize && !ps_active(c) && sf_payload(b, n) <= most && state_apply(c, name, sf_unpack(b, n, &st), &st, NULL, &t);
 	sf_state_free(&st);
 	free(b);
 	return ok;

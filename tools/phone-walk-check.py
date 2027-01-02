@@ -21,7 +21,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -75,6 +75,9 @@ def main():
     video = shots / 'Two & Half? 2031-01-02 08.00.00.mp4'
     clip = shots / 'Two & Half? 2031-01-01 08.00.00.clip'
     pic.write_bytes(album.PNG)
+    # As long in a link as no request can be
+    long = shots / ('ゼルダの伝説' * 9 + ' 2030-12-31 08.00.00.png')
+    long.write_bytes(album.PNG)
     video.write_bytes(album.mp4(34200, album.PNG) + bytes(range(256)) * 9000)
     clip.write_bytes(album.PNG)
     procs, places = [], []
@@ -173,6 +176,26 @@ def main():
         check(details(v, clip), 'Details of a clip')
         rows = v.rows()
         check(rows and 'Send to Phone' not in rows, f'have no Send to Phone ({rows})')
+        v.press('b')
+        until(lambda: v.state().get('screen') == 'Album Library')
+
+        # Its name is longer than the state's: the last of the four
+        v.press('right')
+        check(until(lambda: 'ゼ' in (v.state().get('focus') or '')) and v.step('x', 'Album Sheet'), 'Details of a picture with a long name')
+        url = page(v)
+        _, head, _ = asked(url)
+        to = head.get('Location', '')
+        status, _, body = asked(url, to)
+        check(status == 200 and body == long.read_bytes() and to.endswith('.png') and unquote(to).split('/')[-1][:-4] in long.name,
+              f'is given too, by as much of its name as a link takes ({status}, {len(to)})')
+
+        # SELECT over the page opens File Transfer, which has the one server then
+        check(v.step('select', dw.SHEET) and dw.sheet_tiles(v, 'Wi-Fi File Transfer') and v.state().get('focus') == 'Wi-Fi File Transfer', 'File Transfer in Quick Settings')
+        v.press('a')
+        until(lambda: v.state().get('screen') not in (dw.SHEET, 'Send to Phone'))
+        check(until(lambda: gone(url) or asked(url)[0] == 404), f'has the server ({v.state().get("screen")})')
+        v.press('b')
+        check(until(lambda: v.state().get('screen') == 'Album Sheet'), 'and B is Details, with no link that is nothing')
         check(proc.poll() is None, 'the launcher is there')
         dw.ask(v.sock, 'quit')
         proc.wait(30)

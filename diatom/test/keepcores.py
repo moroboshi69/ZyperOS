@@ -113,6 +113,23 @@ if os.geteuid() != 0:
     code, said = run(card)
     os.chmod(shots, 0o755)
     check("with a folder it cannot read, nothing is taken away", code == 1 and (kept / old).exists() and index.exists(), (code, said))
+    os.chmod(shots / "Before 3.clip", 0)
+    code, said = run(card)
+    os.chmod(shots / "Before 3.clip", 0o644)
+    check("nor with a clip it cannot read", code == 1 and (kept / old).exists() and index.exists(), (code, said))
+
+for i in range(90): clip(shots / f"Other {i}.clip", f"v{i}")
+code, said = run(card)
+check("however many versions the clips are of", code == 0 and index.read_text() == f"{old}\tstub\tdiatom-stub\told\t1\n", (code, said[-300:]))
+
+# The kept one does not open, as with no memory for it, and the version before is another by now
+shutil.rmtree(card / "ZyperOS.prev")
+so = kept / old / "cores/stub_libretro.so"
+good = so.read_bytes()
+so.write_bytes(bytes(len(good)))
+code, said = run(card)
+check("one that does not open this time stays", code == 0 and so.exists() and index.read_text() == f"{old}\tstub\tdiatom-stub\told\t1\n", (code, said[-300:]))
+so.write_bytes(good)
 
 print(f"keepcores: {'ok' if not fails else f'{fails} failed'}")
 shutil.rmtree(TMP, ignore_errors=True)

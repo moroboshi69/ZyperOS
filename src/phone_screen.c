@@ -14,6 +14,7 @@
 #include "panel.h"
 #include "filelink.h"
 #include "platform.h"
+#include "posename.h"
 #include "private.h"
 #include "taskhold.h"
 #include "uisound.h"
@@ -106,6 +107,7 @@ void phone_screen(app *a, const char *path)
 		if (plat_display_changed()) { display_handoff(a); break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { power_off(a); break; }
 		page_select(a, NULL);
+		if (!filelink_on()) break;              /* File Transfer was opened there, and has the server */
 		levels_keys(&a->in, BOOST_HIDE);
 		if (menu_leaving(a) && menu_closing()) break;
 		if (a->in.pressed[IN_BACK]) { uisound_play(DS_SOUND_BACK); break; }
@@ -142,8 +144,8 @@ void phone_preview(app *a, int state)
 	phone_page p = { .a = a, .sending = state == 1, .sent = state == 2 };
 
 	if (state != 3) {
-		snprintf(p.addr, sizeof p.addr, "192.168.1.20");
-		snprintf(p.url, sizeof p.url, "http://192.168.1.20:8180/to-phone/k7m2qx9dt4hw8pzn");
+		snprintf(p.addr, sizeof p.addr, "%s", pose_name("192.168.1.42"));
+		snprintf(p.url, sizeof p.url, "%s", pose_name("http://192.168.1.42:8180/to-phone/k7m2qx9dt4hw8pzn"));
 	}
 	draw(&p);
 }

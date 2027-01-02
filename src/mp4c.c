@@ -1151,7 +1151,7 @@ static void aside(const char *path, double at, bool held)
 	aside_begin(false);
 	g_video_mode = MUQ_IN_ORDER;
 	g_start_held = held;
-	mp4c_play_videos(&path, 1, 0, at, 1.0, "", "");
+	mp4c_play_videos(&path, 1, 0, at, g_again ? g_speed : 1.0, "", "");     /* and at its speed */
 	g_video_mode = was;
 }
 

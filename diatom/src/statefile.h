@@ -111,6 +111,9 @@ void     sf_seal(uint8_t *file, size_t len);
 /* A state file of either version read back into `st`. Anything but SF_OK
  * leaves nothing to free. */
 sf_error sf_unpack(const uint8_t *file, size_t len, sf_state *st);
+/* What the header says the core's bytes come to, before any room is made for
+ * them; 0 for no state */
+size_t sf_payload(const uint8_t *file, size_t len);
 void     sf_state_free(sf_state *st);
 
 const char *sf_error_text(sf_error e);

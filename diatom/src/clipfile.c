@@ -1,6 +1,7 @@
 /* See clipfile.h. */
 #include "clipfile.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,29 +39,32 @@ uint8_t *clip_packed(const uint8_t *tape, size_t n, size_t *out)
 	return b;
 }
 
-/* The chunk after the header, whose place is the same in every PNG */
-static bool meta_of(FILE *f, char *meta, size_t cap, uint32_t *len)
+/* The chunk after the header, whose place is the same in every PNG. CLIP_UNREAD
+ * where the card did not give the bytes, which says nothing of the file. */
+static clip_is meta_of(FILE *f, char *meta, size_t cap, uint32_t *len)
 {
 	uint8_t h[8 + 25 + 8], sum[4];
 
 	if (fread(h, 1, sizeof h, f) != sizeof h || memcmp(h, SIG, 8) || memcmp(h + 12, "IHDR", 4) ||
 	    memcmp(h + 37, "zyMt", 4) || (*len = u32(h + 33)) >= cap || fread(meta, 1, *len, f) != *len ||
 	    fread(sum, 1, 4, f) != 4)
-		return false;
+		return ferror(f) ? CLIP_UNREAD : CLIP_NOT;
 	meta[*len] = '\0';
-	return u32(sum) == (uint32_t)crc32(crc32(0, h + 37, 4), (const uint8_t *)meta, *len) && strlen(meta) == *len;
+	return u32(sum) == (uint32_t)crc32(crc32(0, h + 37, 4), (const uint8_t *)meta, *len) && strlen(meta) == *len ? CLIP_IS : CLIP_NOT;
 }
 
-bool clip_meta(const char *path, char *meta, size_t cap)
+clip_is clip_meta_read(const char *path, char *meta, size_t cap)
 {
 	FILE *f = fopen(path, "rbe");
 	uint32_t n;
-	const bool ok = f && meta_of(f, meta, cap, &n);
+	const clip_is is = f ? meta_of(f, meta, cap, &n) : errno == ENOENT ? CLIP_NOT : CLIP_UNREAD;
 
 	if (f) fclose(f);
-	if (!ok && cap) meta[0] = '\0';
-	return ok;
+	if (is != CLIP_IS && cap) meta[0] = '\0';
+	return is;
 }
+
+bool clip_meta(const char *path, char *meta, size_t cap) { return clip_meta_read(path, meta, cap) == CLIP_IS; }
 
 static const char *line_of(const char *meta, const char *key, size_t *len)
 {

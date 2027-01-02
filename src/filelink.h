@@ -22,7 +22,9 @@ const char *filelink_type(const char *path, bool *video);
 /* False for a kind of file no phone shows, one that is not there, and where no
  * port could be had */
 bool filelink_open(const char *path);
+/* Also as another page takes the one server: the link is nothing then */
 void filelink_close(void);
+bool filelink_on(void);
 /* The link, with the handheld's address, "192.168.1.20" */
 void filelink_url(const char *address, char *out, size_t n);
 

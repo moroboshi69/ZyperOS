@@ -18,7 +18,9 @@
 #define KEY  "album.clipcores_told"
 #define NAME 16                        /* a kept folder's, of the core's sum */
 
-static struct { bool owed; long pid; } g = { .owed = true };
+/* looked: the index was read for news since the last run ended */
+static struct { bool owed, looked; long pid; } g = { .owed = true };
+static char g_told[32 * 1024];
 
 static void begin(void)
 {
@@ -37,6 +39,7 @@ static void begin(void)
 static void ended(int status)
 {
 	g.pid = 0;
+	g.looked = false;
 	if (status) fprintf(stderr, "clipkeep: ended with %d\n", status);
 }
 
@@ -131,26 +134,26 @@ bool clipkeep_for(const char *path, char *root, size_t n)
 
 int clipkeep_news(void)
 {
-	char told[1024];
 	kept_index x;
 	int clips = 0;
 
-	if (g.pid || g.owed) return 0;
-	db_get_str(db_lib(), KEY, told, sizeof told, "");
+	if (g.pid || g.owed || g.looked) return 0;
+	g.looked = true;
+	db_get_str(db_lib(), KEY, g_told, sizeof g_told, "");
 	x = index_open();
 	while (index_next(&x))
-		if (!strstr(told, x.field[0])) clips += atoi(x.field[4]);
+		if (!strstr(g_told, x.field[0])) clips += atoi(x.field[4]);
 	return clips;
 }
 
 void clipkeep_told(void)
 {
-	char told[1024] = "";
 	size_t n = 0;
 	kept_index x = index_open();
 
+	g_told[0] = '\0';
 	/* Those that are kept now, and no others: one let go and kept again is news */
 	while (index_next(&x))
-		if (!strstr(told, x.field[0]) && n + NAME + 2 < sizeof told) n += (size_t)snprintf(told + n, sizeof told - n, "%s ", x.field[0]);
-	db_set_str(db_lib(), KEY, told);
+		if (!strstr(g_told, x.field[0]) && n + NAME + 2 < sizeof g_told) n += (size_t)snprintf(g_told + n, sizeof g_told - n, "%s ", x.field[0]);
+	if (!db_set_str(db_lib(), KEY, g_told)) fprintf(stderr, "clipkeep: what was said is not written down, and is said again after the next start\n");
 }

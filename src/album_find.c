@@ -85,8 +85,12 @@ static struct {
 	ds_bottom_row *row;
 	SDL_Texture **pic;
 	bool *asked;
-	int want;                      /* which search the workers' pictures are of */
+	int search;                    /* which one the workers' pictures are of: in what is asked of them, over the row */
+	int waits;                     /* asked of them and not here */
 } F;
+
+#define ROWS (1 << 20)             /* more than a card has pictures */
+#define ASK_MAX 8                  /* asked at once: the workers' queue drops its oldest (texload.c), and the page's are in it too */
 
 static void found_free(void)
 {
@@ -102,6 +106,8 @@ static void found_free(void)
 	free(F.asked);
 	F.h = NULL, F.row = NULL, F.pic = NULL, F.asked = NULL, F.n = 0;
 	texload_unwant(ALBUM_FIND_SYS);
+	F.search = (F.search + 1) % 1024;
+	F.waits = 0;
 }
 
 static void add(hit *h, int *n, const alb_item *it, bool album, const char *name, const char *words, const char *end)
@@ -177,7 +183,11 @@ static void find(album_state *st, const names *c, const char *query)
 
 void album_find_got(SDL_Renderer *r, texload_got *g)
 {
-	if (g->surf && F.pic && g->idx >= 0 && g->idx < F.n && !F.pic[g->idx]) F.pic[g->idx] = SDL_CreateTextureFromSurface(r, g->surf);
+	const int i = g->idx % ROWS;
+	const bool ours = g->idx / ROWS == F.search;
+
+	if (ours && F.waits > 0) F.waits--;
+	if (ours && g->surf && F.pic && i < F.n && !F.pic[i]) F.pic[i] = SDL_CreateTextureFromSurface(r, g->surf);
 	if (!g->surf) return;
 	if (g->card) ui_card_free(g->surf);
 	else SDL_FreeSurface(g->surf);
@@ -200,7 +210,7 @@ static void rows_now(bottom_run *b)
 		if (!F.asked[i] && !F.h[i].it->lost) {
 			album_path(F.h[i].it, path, sizeof path);
 			if (!texload_running()) F.pic[i] = album_load_now(F.st->a->r, path, 256, &w, &h), F.asked[i] = true;
-			else F.asked[i] = texload_want_fit(ALBUM_FIND_SYS, i, path, 256);
+			else if (F.waits < ASK_MAX && texload_want_fit(ALBUM_FIND_SYS, F.search * ROWS + i, path, 256)) F.asked[i] = true, F.waits++;
 		}
 		F.row[i].pic = F.pic[i];
 	}

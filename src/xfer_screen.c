@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "album_read.h"
+#include "filelink.h"
 #include "meshd.h"
 #include "mesh_screen.h"
 #include "border_page.h"
@@ -2117,6 +2118,7 @@ static bool xs_open(app *a, int way)
 	/* One server: a private network's sign-in page under this one gives it
 	 * up, or a browser would find the sign-in at File Transfer's address */
 	mesh_code_end();
+	filelink_close();     /* and Album's Send to Phone */
 	memset(&g_xs, 0, sizeof g_xs);
 	g_xs.rescan_due = due;
 	g_xs.cable = cable;

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Private Network's screens (src/mesh_screen.h) */
 #include "mesh_screen.h"
+#include "filelink.h"
 #include "codepage.h"
 
 #include <arpa/inet.h>
@@ -733,6 +734,7 @@ static bool code_start(mesh_view *v)
 
 	if (!ip || !meshseal_key(v->seal)) return false;
 	v->scanned = false;
+	filelink_close();
 	hare_only_mesh(true);
 	hare_set_mesh(phone_token, code_state);
 	g_code = v;

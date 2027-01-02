@@ -17,13 +17,15 @@
 
 #define AT    "/to-phone/"
 #define TOKEN 16                       /* of 32 letters: 80 bits */
+/* A name in the link: httpd.h takes 511 letters of a path */
+#define NAME_MOST 480
 /* httpd_set_tag: a part of a video, and a reply that has the file's end */
 #define PART  1
 #define SENDS 2
 
 static struct {
 	bool on;
-	char path[1536], token[TOKEN + 1], name[800];
+	char path[1536], token[TOKEN + 1], name[NAME_MOST + 1];
 	const char *type;
 	bool video;
 	int sending, sent;
@@ -59,6 +61,25 @@ static bool encoded(const char *s, char *out, size_t n)
 		else k += (size_t)snprintf(out + k, n - k, "%%%02X", c);
 	}
 	out[k] = '\0';
+	return true;
+}
+
+/* A name that is too long in the link (nine letters for one of Japanese) has
+ * its first part there, whole letters, and its end, .png */
+static bool name_make(const char *base)
+{
+	const char *dot = strrchr(base, '.');
+	char stem[256], end[32];
+	size_t n = dot ? (size_t)(dot - base) : 0;
+
+	if (!dot || n >= sizeof stem || !encoded(dot, end, sizeof end)) return false;
+	memcpy(stem, base, n);
+	for (;;) {
+		stem[n] = '\0';
+		if (encoded(stem, g.name, sizeof g.name - strlen(end))) break;
+		do n--; while (n && ((unsigned char)stem[n] & 0xc0) == 0x80);
+	}
+	strcat(g.name, end);
 	return true;
 }
 
@@ -139,13 +160,15 @@ bool filelink_open(const char *path)
 
 	filelink_close();
 	if (snprintf(g.path, sizeof g.path, "%s", path) >= (int)sizeof g.path || !(g.type = filelink_type(path, &g.video)) ||
-	    !encoded(base ? base + 1 : path, g.name, sizeof g.name) || lstat(path, &is) != 0 || !S_ISREG(is.st_mode) || !token_make(g.token))
+	    !name_make(base ? base + 1 : path) || lstat(path, &is) != 0 || !S_ISREG(is.st_mode) || !token_make(g.token))
 		return false;
 	g.sending = g.sent = 0;
 	if (httpd_running() || !httpd_start(PORTS, (int)(sizeof PORTS / sizeof *PORTS))) return false;
 	g.on = true;
 	return true;
 }
+
+bool filelink_on(void) { return g.on; }
 
 void filelink_close(void)
 {

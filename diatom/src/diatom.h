@@ -995,7 +995,7 @@ bool diatom_state_load(diatom_core *c, const char *path);
  * log */
 uint8_t *diatom_state_take(diatom_core *c, size_t most, size_t *n);
 uint8_t *diatom_state_sealed(uint8_t *b, size_t *n);
-bool diatom_state_give(diatom_core *c, const char *name, uint8_t *b, size_t n);
+bool diatom_state_give(diatom_core *c, const char *name, uint8_t *b, size_t n, size_t most);
 
 /* A state saved or loaded while the game runs (SAVE and LOAD outside the
  * menu: the hotkeys' quick slot): the core's half here, on the frame thread,

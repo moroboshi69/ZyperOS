@@ -26,6 +26,9 @@ uint8_t *clip_packed(const uint8_t *tape, size_t n, size_t *out);
 /* What a clip says of itself, without its tape: cheap. False for a file that
  * is no clip. */
 bool clip_meta(const char *path, char *meta, size_t cap);
+/* The same, and whether the card gave the file at all: CLIP_UNREAD where it did not */
+typedef enum { CLIP_NOT, CLIP_IS, CLIP_UNREAD } clip_is;
+clip_is clip_meta_read(const char *path, char *meta, size_t cap);
 /* One of its lines; false (and "") where it is not there */
 bool clip_said(const char *meta, const char *key, char *out, size_t cap);
 /* A line set, or taken out with "": false with no room for it */

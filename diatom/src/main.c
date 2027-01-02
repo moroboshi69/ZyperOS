@@ -5766,6 +5766,7 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 	clip_cut *const cut = &g_clip.cut;
 	double cut_up = 0;              /* how far its panel is down */
 	bool going = false, on = true, menu = false;
+	bool each_done = false, each_made = false;
 	bool stepped = false;           /* a picture at a time: each one as the game drew it */
 	double pos, owed = 0, lead = 0, heard = 0, wound = 1.0;
 	uint64_t side_ms = 0, ctl_until, ctl_at, shown_at = 0;
@@ -5850,7 +5851,9 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 			} else if (down & (UP | DOWN)) {
 				if (!cut_set(cut, (down & UP) != 0, round(pos) - (double)first, CUT_LEAST * fps)) pop_up("TOO SHORT", "", "", 0);
 			} else if ((down & X) && cut_saves(cut)) {
-				pop_up(clip_trim(first + lround(cut->from), first + lround(cut->to), fps) ? "SAVING" : "CLIP", g_clip_state ? "" : "FAILED", "", 0);
+				const bool ok = clip_trim(first + lround(cut->from), first + lround(cut->to), fps);
+
+				pop_up(ok ? "SAVING" : "CLIP", ok ? "" : "FAILED", "", 0);
 				stood = -1;
 				next = (double)diatom_port_now_us();
 			}
@@ -6076,7 +6079,11 @@ static bool clip_show(const diatom_session *sn, double fps, double frame_us, boo
 		}
 		/* One of several that videos are made of, one after another */
 		if (on && g_clip.each[0]) {
-			if (clip_video(fps))
+			if (!each_done) each_made = clip_video(fps);
+			each_done = true;
+			/* A pause that came while it was made is answered first, above */
+			if (!g_quit_requested && g_pause_requested) continue;
+			if (each_made)
 				diatom_proto_send("CLIP\tgo=%s", g_clip_video_is == CLIP_VIDEO_MADE ? "next" : g_clip_video_is == CLIP_VIDEO_STOPPED ? "back" : "failed");
 			on = false;
 			break;
@@ -6352,7 +6359,7 @@ static bool moment_begin(const char *path)
 	if (!b) why = "broken";
 	else if (!diatom_state_fits(g_core, core, ver, shelf[0] == '1')) why = "version";
 	if (why) free(b);
-	else if (!diatom_state_give(g_core, path, b, n)) why = "broken";
+	else if (!diatom_state_give(g_core, path, b, n, SHOT_STATE_MOST)) why = "broken";
 	printf("diatom: moment: %s, by %s %s: %s\n", path, core, ver, why ? why : "the game starts there");
 	fflush(stdout);
 	if (why) diatom_proto_send("ERROR\tcode=clip_refused\twhy=%s", why);
@@ -8762,7 +8769,8 @@ int main(int argc, char **argv)
 			/* Idle: block. Nothing is on screen, so there is nothing to
 			 * pace and no reason to spin. */
 			switch (diatom_proto_poll(&m, -1, false)) {
-			case DIATOM_MSG_RUN:     break;
+			/* A pause is of the game it was asked in, and that one is over */
+			case DIATOM_MSG_RUN:     g_pause_requested = false; break;
 			case DIATOM_MSG_OPTIONS: diatom_options_emit(); continue;
 			case DIATOM_MSG_SETOPT:  diatom_options_set(m.key, m.value); continue;
 			case DIATOM_MSG_SETLINK: link_turn(false); continue;

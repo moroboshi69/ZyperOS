@@ -2412,6 +2412,7 @@ static bool delete_full(album_state *st, int at)
 
 bool album_do_delete(album_state *st, int at)
 {
+	clipkeep_stop();     /* it reads one folder after the other, and the clip goes from one to the other */
 	if (!alb_delete(db_lib(), P_CARD, album_at(st, at), album_now() / 86400)) {
 		if (errno == ENOSPC) return delete_full(st, at);
 		said_failed(st);
@@ -2448,6 +2449,7 @@ bool album_do_restore(album_state *st, int at)
 {
 	alb_item x = *album_at(st, at);
 
+	clipkeep_stop();     /* as album_do_delete */
 	if (!alb_restore(P_CARD, &x)) { said_failed(st); return false; }
 	uisound_play(DS_SOUND_ACCEPT);
 	hometoast_say(TOASTART_CAMERA, TOAST_DONE, T(S_ALBUM_RESTORED), true);
@@ -2617,6 +2619,7 @@ void album_do_all(album_state *st, album_all what)
 	}
 	if (!(p = picks(st, &n))) { said_failed(st); return; }
 	w = work_begin(st, n);
+	if (what == ALBUM_ALL_DELETE || what == ALBUM_ALL_RESTORE) clipkeep_stop();     /* as album_do_delete */
 	switch (what) {
 	case ALBUM_ALL_FAV:
 	case ALBUM_ALL_UNFAV:

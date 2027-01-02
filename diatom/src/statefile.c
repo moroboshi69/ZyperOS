@@ -83,6 +83,16 @@ void sf_seal(uint8_t *file, size_t len)
 	for (i = 0; i < 8; i++) file[len - after + 8 + i] = (uint8_t)(h >> (8 * i));
 }
 
+size_t sf_payload(const uint8_t *file, size_t len)
+{
+	struct header h;
+
+	if (len < HEADER_V1) return 0;
+	memset(&h, 0, sizeof h);
+	memcpy(&h, file, HEADER_V1);
+	return memcmp(h.magic, MAGIC, sizeof h.magic) ? 0 : (size_t)h.payload;
+}
+
 sf_error sf_unpack(const uint8_t *file, size_t len, sf_state *st)
 {
 	struct header h;

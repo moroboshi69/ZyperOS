@@ -28,7 +28,7 @@ bool clipkeep_root(const char *file, const char *core, const char *version, char
 bool clipkeep_for(const char *path, char *root, size_t n);
 
 /* How many clips play on a kept emulator that the player was not told of, 0
- * for none; and that they are told, now */
+ * for none, and 0 when asked again before the next run; and that they are told, now */
 int  clipkeep_news(void);
 void clipkeep_told(void);
 
