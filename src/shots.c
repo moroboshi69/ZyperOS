@@ -192,7 +192,7 @@ static const char *shot_notice_key = "";
 /* --popup saved|loaded|save_failed|srm_failed|load_failed|slot_empty|no_states|dslang|corestate|savechanged|stick_on|stick_off|
  * shot|shader|display|disk_side|disk_in|disk_out|disk_first|speed N|
  * seat_joined|seat_left|seat_stopped|seat_turns|seat_off|seat_turns_off|
- * seat_waiting|alone:
+ * seat_usb_off|seat_waiting|alone:
  * the pop-up of the SELECT hotkeys, as on_quick and on_speed put it over a
  * game (notice_render, no badge, no Zyper), and Multiplayer's pop-ups and
  * notices; N is the step for speed, in quarters (6 is 1.5x) */
@@ -3246,6 +3246,8 @@ static void shot_compose_once(app *a)
 			             : MV[m].on[0] || MV[m].on[1] || m == 7 ? S_KEYHINT_KEEP_GOING_OR_STOP
 			             : S_KEYHINT_CLOSE);
 		}
+	} else if (shot_hot && !strcmp(shot_hot_now, "starting")) {
+		hot_load_preview(a);
 	} else if (shot_hot)
 		hot_preview(a, pose_name(shot_hot_ssid ? shot_hot_ssid : "ZyperOS-7A2B"),
 		            pose_name(shot_hot_pass ? shot_hot_pass : "q7mx-3kpa"), atoi(shot_hot_phones),
@@ -3425,6 +3427,13 @@ static void shot_compose_once(app *a)
 			/* ...a browser took player 2 from Take Turns */
 			shot_notice_head = T(S_MULTIPLAYER_TURNS);
 			snprintf(pbody, sizeof pbody, "%s", T(S_MENU_OFF_TITLE));
+		} else if (!strcmp(shot_popup, "seat_usb_off")) {
+			/* ...and the USB controller, which is player 1's again */
+			char one[48];
+
+			snprintf(one, sizeof one, T(S_MULTIPLAYER_PLAYER), 1);
+			shot_notice_head = T(S_MULTIPLAYER_CONTROLLER);
+			snprintf(pbody, sizeof pbody, "%s", one);
 		} else if (!strcmp(shot_popup, "multiplayer_radio")) {
 			shot_notice_head = T(S_MULTIPLAYER_ROW);
 			snprintf(pbody, sizeof pbody, "%s", T(S_MULTIPLAYER_RADIO_TIP));

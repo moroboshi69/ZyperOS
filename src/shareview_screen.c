@@ -1022,7 +1022,7 @@ static void code_show(app *a, code_at at, const char *code, const char *address,
 		         T((screenshare_show_sensitive() || shot_is("watching-open")) ? S_MENU_OFF_TITLE : S_MENU_ON_TITLE));
 		p.sub = status;
 		p.rows[p.n++] = (menu_row){ code, address, false };
-		if (g_shot_screenshare && !shot_is("code-long")) {
+		if (g_shot_screenshare && !shot_is("code-long") && !on_cable()) {
 			/* The shot has no responder. Supply both display lines together. */
 			if (!on_hotspot()) p.rows[0].value = pose_name("192.168.1.45:81");
 			p.more = pose_name("zyperos-2.local:81");
@@ -1598,6 +1598,12 @@ void screenshare_shot_draw(app *a)
 	if (shot_is("hotspot-address")) {
 		g_via.kind = WEBWAY_HOTSPOT;
 		code_show(a, CODE_ON, pose_name("http://10.42.1.1:81/#Zr8kQ2mXv7Lp4TnB"), pose_name("10.42.1.1:81"), pose_code("4071"), 0, false);
+		g_via.kind = WEBWAY_WIFI;
+		return;
+	}
+	if (shot_is("cable")) {
+		g_via.kind = WEBWAY_CABLE;
+		code_show(a, CODE_ON, pose_name("http://10.42.64.1:81/#Zr8kQ2mXv7Lp4TnB"), pose_name("10.42.64.1:81"), pose_code("4071"), 0, false);
 		g_via.kind = WEBWAY_WIFI;
 		return;
 	}

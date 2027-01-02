@@ -1271,7 +1271,8 @@ EXTRA.setdefault("cable-toast", ("demo", "PS1", ["--cable-toast"]))
 EXTRA.setdefault("cable-toast-no-key", ("demo", "PS1", ["--cable-toast-no-key"]))
 # ...and with Developer Mode's SSH on the cable: what to type
 EXTRA.setdefault("cable-toast-ssh", ("demo", "PS1", ["--cable-toast-ssh"]))
-EXTRA.setdefault("hotspot-waiting", ("demo", "PS1", ["--hotspot", "ZyperOS-7A2B", "q7mx-3kpa", "0 joined", "waiting"]))
+for _v in ("waiting", "starting"):
+    EXTRA.setdefault("hotspot-" + _v, ("demo", "PS1", ["--hotspot", "ZyperOS-7A2B", "q7mx-3kpa", "0 joined", _v]))
 EXTRA.setdefault("gamemenu-dual", ("demo", "PS1", ["--gamemenu", "0", "dual"]))
 # ...and its Display tab, where the screens' three rows are, on the Stylus row
 EXTRA.setdefault("gamemenu-dual-display", ("demo", "PS1", ["--gamemenu", "0", "dual", "--gm-tab", "1"]))
@@ -2350,13 +2351,13 @@ for _name, _kind in (("popup-rec-saved", "rec_saved"), ("popup-rec-failed", "rec
     EXTRA.setdefault(_name, ("demo", "PS1", ["--popup", _kind]))
 # A private screen's first time in a recording, in the launcher's own top bar
 EXTRA.setdefault("rec-bar-hidden", ("demo", "PS1", ["--recording", "1200", "--popup", "rec_bar_hidden"]))
-# Share Screen (src/shareview_screen.c). Its code: nobody yet, two who watch, the
+# Share Screen (src/shareview_screen.c). Its code: nobody yet, on the cable, two who watch, the
 # smaller picture, no PIN to type, the longest address, the code still to come, and
 # each page that says why there is no share. The list of places:
 # two TVs, the search, none found, and two of one name. A TV's page: asked, on,
 # with its sound on both, too slow, the sound on a headset, none at all, the
 # TV alone where headphones go silent too, and each way it ends
-for _kind in ("connections", "connections-off", "connections-wait", "privacy-on", "privacy-off", "watching-open", "hotspot", "hotspot-address", "code", "watching", "smaller", "nopin", "code-long", "starts", "no-wifi", "wifi-gone",
+for _kind in ("connections", "connections-off", "connections-wait", "privacy-on", "privacy-off", "watching-open", "hotspot", "hotspot-address", "cable", "code", "watching", "smaller", "nopin", "code-long", "starts", "no-wifi", "wifi-gone",
               "no-start", "no-picture", "stopped",
               "where", "where-looking", "where-none", "where-twins",
               "tv-asking", "tv", "tv-both", "tv-slow", "tv-headset", "tv-nosound", "tv-all",
@@ -2816,7 +2817,7 @@ SHOT_SETTINGS["hud-pick-corner-bottom-right"] = {"hud": "1"}
 # a game for two starts; and the line before Auto Off
 for _kind in ("alone", "saved", "loaded", "save_failed", "srm_failed", "load_failed", "slot_empty", "no_states", "dslang",
               "corestate", "savechanged", "bios", "bios_from", "battsave", "battblind", "stick_on", "stick_off", "seat_joined", "seat_left",
-              "seat_stopped", "seat_turns", "seat_off", "seat_turns_off",
+              "seat_stopped", "seat_turns", "seat_off", "seat_turns_off", "seat_usb_off",
               "seat_waiting", "seat_hint", "multiplayer_radio", "shot", "shader", "display", "cheats", "cheats_one",
               "link_linked", "link_lost", "link_left"):
     EXTRA.setdefault("popup-" + _kind, ("demo", "PS1", ["--popup", _kind]))
