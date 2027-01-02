@@ -14,6 +14,7 @@
 #include "../captive.h"
 #include "../httpd.h"
 #include "../monoclock.h"
+#include "../wipe.h"
 #include "door.h"
 #include "ws.h"
 
@@ -489,11 +490,11 @@ bool web_open(const web_page *page)
 		for (int i = 0; i < 32; i++) printf("%02x", print[i]);
 		printf(" %s\n", key);
 	}
-	memset(key, 0, sizeof key);
+	wipe(key, sizeof key);
 	if (door_now() == DOOR_ASKS) {
 		door_line(line);
 		printf("DOOR %s\n", line);
-		memset(line, 0, sizeof line);
+		wipe(line, sizeof line);
 	} else puts("OPEN");
 	return true;
 }
