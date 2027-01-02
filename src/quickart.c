@@ -33,7 +33,7 @@ static const quickart ARTS[] = {
 	ART("speaker-off", SPEAKER_OFF), ART("speaker-boost", SPEAKER_BOOST),
 	ART("game-speaker-0", GAME_SPEAKER_0), ART("game-speaker-1", GAME_SPEAKER_1),
 	ART("game-speaker-2", GAME_SPEAKER_2), ART("game-speaker-3", GAME_SPEAKER_3),
-	ART("game-speaker-4", GAME_SPEAKER_4),
+	ART("game-speaker-4", GAME_SPEAKER_4), ART("game-speaker-boost", GAME_SPEAKER_BOOST),
 };
 #define ART_N ((int)(sizeof ARTS / sizeof ARTS[0]))
 
@@ -65,9 +65,8 @@ int quickart_level(const char *name, int level, int max, bool muted, bool boost)
 	if (!top) return -1;
 	if (muted && top == 7) return quickart_at("speaker-off");
 	if (boost) {
-		/* the pad in front of the speaker has none of its own: its loudest */
 		snprintf(full, sizeof full, "%s-boost", name);
-		if ((step = quickart_at(full)) >= 0) return step;
+		return quickart_at(full);
 	}
 	if (level <= 0 || max < 1) step = 0;
 	else if (level >= max) step = top;

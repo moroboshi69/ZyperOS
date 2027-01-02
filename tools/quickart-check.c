@@ -88,8 +88,8 @@ int main(void)
 	ck(quickart_level("speaker", 9, 20, true, false) == quickart_at("speaker-off"), "muted", "speaker", 9);
 	ck(quickart_level("speaker", 20, 20, false, true) == quickart_at("speaker-boost"), "boost", "speaker", 20);
 	ck(quickart_level("sun", 11, 11, false, true) == quickart_at("sun-boost"), "boost", "sun", 11);
-	ck(quickart_level("game-speaker", 20, 20, false, true) == quickart_at("game-speaker-4"),
-	   "a boost with no drawing of its own: the loudest", "game-speaker", 20);
+	ck(quickart_at("game-speaker-boost") >= 0 && quickart_level("game-speaker", 20, 20, false, true) == quickart_at("game-speaker-boost"),
+	   "boost", "game-speaker", 20);
 	ck(quickart_level("night", 1, 2, false, false) == -1, "no level", "night", 1);
 	ck(quickart_cell('8', QUICKART_COLOR, wave) == 0xffbef23cu, "the waves in the color they were given", "speaker", 0);
 	for (i = 0; i < 8; i++) {
