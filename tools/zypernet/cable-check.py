@@ -180,7 +180,10 @@ def strangers():
             assert r.turned_away(), words
         half = Raw(number)
         half.s.sendall(hello(0)[:60])
-        half.s.close()
+        half.s.shutdown(socket.SHUT_WR)
+        # The next one comes once the host has let this one go. It takes one
+        # at a time, and macOS resets who finds another one still waiting.
+        assert half.turned_away()
         # It has all of the joiner's words and never the last byte: not linked
         last = Raw(number)
         last.s.sendall(hello(0))
