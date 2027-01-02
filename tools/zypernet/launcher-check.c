@@ -33,8 +33,8 @@ static const struct {
 	const char *tag, *name, *ext, *core;
 } systems[] = {
 	{ "NES", "nes", "nes", "fceumm" }, { "SFC", "snes", "sfc", "snes9x2010" },
-	{ "GBA", "gba", "gba", "mgba_zypernet" }, { "GB", "gb", "gb", "mgba_zypernet" },
-	{ "GBC", "gbc", "gbc", "mgba_zypernet" },
+	{ "GBA", "gba", "gba", "mgba_zypernet" }, { "GB", "gb", "gb", "gambatte" },
+	{ "GBC", "gbc", "gbc", "gambatte" },
 #ifdef __linux__
 	{ "NDS", "nds", "nds", "dsperate_zypernet" },
 	{ "N64", "n64", "z64", "parallel_n64" }
@@ -48,7 +48,7 @@ enum abort_at { PLAY, DISCOVERY, JOINED };
  * launcher chooses every other argument, including both selected paths. */
 static int broker(int argc, char **argv)
 {
-	char *args[24];
+	char *args[40];
 	CHECK(argc + 3 <= (int)(sizeof args / sizeof args[0]));
 	args[0] = getenv("ZN_TEST_EXECUTABLE");
 	CHECK(args[0]);
@@ -249,6 +249,78 @@ static void session(unsigned i, enum pick pick, enum abort_at leave)
 	fixture(second, pick == SAME ? 1 : 2, false);
 }
 
+/* The launcher's own list. The program takes no path with a link in it, and a
+ * computer's /tmp can be one. */
+static char listed[PATH_MAX];
+static bool list(void *ctx, int fd)
+{
+	char rows[PATH_MAX + 256];
+	CHECK(realpath(second, listed));
+	const int n = snprintf(rows, sizeof rows, "%s\t%s/none\n%s\t%s\n", (const char *)ctx, root, (const char *)ctx, listed);
+	return write(fd, rows, (size_t)n) == n;
+}
+
+static void up_to(mp_session *s, mp_stage target)
+{
+	while (s->stage != target) {
+		expect_line(s);
+		CHECK(s->stage != MP_ERROR);
+	}
+}
+
+/* Two linked Game Boys: whose game the guest goes on with (one of its own, the
+ * same one as the host's, a copy of it), and no cable before both are up. Its
+ * end of it is the session's: over with it for both. */
+static void linked(unsigned i, int whose, bool direct)
+{
+	const char *tag = systems[i].tag;
+	mp_route here = hosts, there = joins;
+	char word[8], found[256];
+	mp_launch run;
+
+	fixture(second, whose == MP_OWN ? 2 : 1, true);
+	choose_port();
+	here.direct = direct;
+	here.label = "First choice";
+	there.label = whose == MP_OWN ? "My own" : NULL;
+	CHECK(mp_begin_indexed(&host, root, true, tag, first, LOOP, NULL, NULL, NULL, &here));
+	CHECK(mp_begin_indexed(&guest, root, false, whose == MP_OWN ? tag : NULL, whose == MP_OWN ? second : NULL, LOOP, LOOP,
+	                       whose == MP_COPY ? NULL : list, (void *)tag, &there));
+	CHECK(!mp_up(&host) && !mp_up(&guest));
+	up_to(&host, MP_READY);
+	up_to(&guest, MP_READY);
+	CHECK(host.own == MP_OWN && guest.own == (whose > 0 ? 2 : whose) && !strcmp(guest.title, "First choice"));
+	CHECK(mp_found(&guest, found, sizeof found) == (whose > 0) && !mp_found(&host, found, sizeof found));
+	CHECK(whose <= 0 || !strcmp(found, listed));
+	CHECK(!mp_found(&guest, found, 4));
+	CHECK(host.bytes == (whose == MP_COPY ? 32768u : 0) && host.copied == host.bytes && guest.copied == host.bytes);
+	CHECK(!mp_command(&host, root, &run) && mp_command(&guest, root, &run) == (whose == MP_COPY));
+	if (whose == MP_COPY) {
+		CHECK(!*run.socket && !strcmp(run.core, core));
+		fixture(run.game, 1, false);
+	}
+	CHECK(mp_up(&host) && !mp_up(&host));
+	struct pollfd quiet = { host.fd, POLLIN, 0 };
+	CHECK(!poll(&quiet, 1, 100) && host.link < 0);
+	CHECK(mp_up(&guest));
+	up_to(&host, MP_CABLED);
+	up_to(&guest, MP_CABLED);
+	CHECK(host.link >= 0 && guest.link >= 0);
+	CHECK(write(host.link, "\1\x81", 2) == 2 && recv(guest.link, word, sizeof word, 0) == 2 && !memcmp(word, "\1\x81", 2));
+	CHECK(write(guest.link, "\2\x80", 2) == 2 && recv(host.link, word, sizeof word, 0) == 2 && !memcmp(word, "\2\x80", 2));
+	CHECK(!mp_command(&guest, root, &run) && !mp_command(&host, root, &run));
+	/* The game's copy, as Diatom has it */
+	const int game = dup(guest.link);
+	stop(&guest);
+	CHECK(guest.link < 0 && !recv(game, word, sizeof word, 0));
+	close(game);
+	expect(&host, MP_ERROR);
+	CHECK(host.link >= 0 && !recv(host.link, word, sizeof word, 0));
+	stop(&host);
+	fixture(first, 1, false);
+	fixture(second, whose == MP_OWN ? 2 : 1, false);
+}
+
 /* What the program says out of turn, or of somebody who is not there, is the
  * end and no launch. */
 static void wrong_words(void)
@@ -259,6 +331,8 @@ static void wrong_words(void)
 		{ true, "PEER a\t\t\nCOPY 9\nREADY NES\n" }, { true, "PEER a\t\t\nCOPY 9\nCOPIED 10\n" }, { true, "PEER a\t\t\nCOPY 0\n" },
 		{ true, "PEER a\t\t\nCOPY 9\nCOPIED x\n" }, { true, "PEER a\t\t\nCOPIED 1\n" }, { true, "PEER a\t\t\nLOBBY NES\n" },
 		{ false, "PEER a\t\tgame\n" }, { false, "PEER a\tPSP\tgame\n" }, { false, "PEER a\tNES\t\n" },
+		{ false, "PEER a\tNES\tgame\nOWN 0\n" }, { false, "PEER a\tGB\tgame\nOWN x\n" }, { false, "PEER a\tGB\tgame\nOWN 1\nOWN 2\n" },
+		{ false, "PEER a\tGB\tgame\nOWN 0\nREADY GB\nLINKED\n" }, { true, "PEER a\t\t\nREADY NES\nLINKED\n" },
 		{ false, "PEER a\tNES\tgame\nREADY SFC\n" }, { false, "FOUND 001 NES\ta\n" }, { false, "VERSION 2\n" },
 	};
 	for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
@@ -599,13 +673,18 @@ int main(int argc, char **argv)
 		snprintf(core, sizeof core, "%s/%s_libretro.so", cores, systems[i].core);
 		snprintf(first, sizeof first, "%s/%s.%s", root, titles[0], systems[i].ext);
 		snprintf(second, sizeof second, "%s/%s.%s", root, titles[1],
-		         !strcmp(systems[i].tag, "GB") ? "sfc" : systems[i].ext);
+		         !strcmp(systems[i].tag, "GBA") ? "sfc" : systems[i].ext);
 		fixture(core, 3, true);
 		fixture(first, 1, true);
-		if (!strcmp(systems[i].tag, "GB")) {
+		if (mp_system(systems[i].tag)->cable) {
+			for (int whose = MP_COPY; whose <= MP_OWN + 1; whose++) linked(i, whose, whose == MP_OWN);
+			CHECK(!unlink(first) && !unlink(second) && !unlink(core));
+			continue;
+		}
+		if (!strcmp(systems[i].tag, "GBA")) {
 			session(i, WRONG_SYSTEM, PLAY);
 			CHECK(!unlink(second));
-			snprintf(second, sizeof second, "%s/%s.gb", root, titles[1]);
+			snprintf(second, sizeof second, "%s/%s.gba", root, titles[1]);
 		}
 		session(i, SAME, PLAY);
 		session(i, DIFFERENT, PLAY);

@@ -10,6 +10,7 @@
 #define _DARWIN_C_SOURCE /* TCP_KEEPALIVE and its like, for the tests */
 #endif
 #include "peer.h"
+#include "heard.h"
 #include "radio.h"
 
 #include <arpa/inet.h>
@@ -388,23 +389,42 @@ int peer_attach(int listener)
 {
 	if (!wait_local(listener, now_ms() + SETUP_MS)) return -1;
 	int local = accept(listener, NULL, NULL);
-	uint8_t attached = 1, other;
-	if (local >= 0 && peer_send(&attached, 1) && peer_recv(&other, 1) && other == attached) return local;
+	if (local >= 0 && peer_both()) return local;
 	if (local >= 0) close(local);
 	return -1;
 }
 
-/* One local Diatom stream, no second network listener or protocol parser.
- * Each write is bounded. Missing inputs and frame deadlines are Diatom's;
- * a paused menu can be quiet. A lost launcher closes stdin. */
-bool peer_relay(int local)
+bool peer_both(void)
+{
+	uint8_t here = 1, other;
+	return peer_send(&here, 1) && peer_recv(&other, 1) && other == here;
+}
+
+bool peer_address(struct sockaddr_in *out)
+{
+	socklen_t n = sizeof *out;
+	return !getpeername(sock, (struct sockaddr *)out, &n) && out->sin_family == AF_INET;
+}
+
+/* One local stream, no second network listener or protocol parser. Each write
+ * is bounded. A lost launcher closes stdin. `there`, for a link, is asked once
+ * a second; without it a quiet peer is for Diatom to judge. */
+static bool relay(int local, heard *there)
 {
 	unsigned char buf[8192];
-	if (!native || !peer_play() || !setup_fd(local)) return false;
+	int64_t next = now_ms();
 	for (;;) {
 		struct pollfd fds[] = { { local, POLLIN, 0 }, { sock, POLLIN, 0 }, { STDIN_FILENO, POLLIN, 0 } };
-		int pending = SSL_pending(tls);
-		int r = poll(fds, 3, pending ? 0 : -1);
+		int pending = SSL_pending(tls), left = -1;
+		if (there) {
+			const int64_t now = now_ms();
+			if (now >= next) {
+				if (!heard_still(there, sock, now)) return false;
+				next = now + HEARD_EACH_MS;
+			}
+			left = (int)(next - now);
+		}
+		int r = poll(fds, 3, pending ? 0 : left);
 		if (r < 0 && errno == EINTR) continue;
 		if (r < 0 || fds[2].revents) return false;
 		if (fds[0].revents) {
@@ -418,6 +438,7 @@ bool peer_relay(int local)
 			enum receive_result result = receive(buf, sizeof buf, &n, now_ms() + PLAY_MS);
 			if (result == WAIT) continue;
 			if (result != DATA) return result == CLOSED;
+			if (local < 0) return false;   /* nothing is said here beside the games' own */
 			int64_t end = now_ms() + PLAY_MS;
 			for (size_t off = 0; off < n;) {
 				ssize_t sent = write(local, buf + off, n - off);
@@ -426,6 +447,19 @@ bool peer_relay(int local)
 			}
 		}
 	}
+}
+
+/* Missing inputs and frame deadlines are Diatom's; a paused menu can be quiet. */
+bool peer_relay(int local)
+{
+	return native && peer_play() && setup_fd(local) && relay(local, NULL);
+}
+
+bool peer_link(int local)
+{
+	heard there;
+	return native && peer_play() && (local < 0 || setup_fd(local)) &&
+	       heard_begin(&there, sock, now_ms()) && relay(local, &there);
 }
 
 /* One message slot per direction. A full slot stops reads from its

@@ -21,6 +21,16 @@ void peer_setup(void);
 bool peer_wait_answer(int64_t end);
 int peer_attach(int listener);
 bool peer_relay(int local);
+/* Both launchers are ready to go on: this one has said so. */
+bool peer_both(void);
+/* The cable between two Game Boys, for as long as both are there (heard.h).
+ * `local` is this program's end of the game's own, and what is said there goes
+ * through. With -1 the two games have a connection of their own beside this
+ * one. True when this side ended it. */
+bool peer_link(int local);
+/* Where the other one is, for a second connection to it */
+struct sockaddr_in;
+bool peer_address(struct sockaddr_in *out);
 
 /* Developer tool, one session per process. Host binds ip, guest connects to
  * ip. Numeric IPv4 only. A host may pass port zero. stderr gets LISTENING

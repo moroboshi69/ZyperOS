@@ -34,6 +34,7 @@ ifeq ($(ZN_TLS),yes)
 	@python3 -B $(ZN_LAB)/relay-check.py
 	@python3 -B $(ZN_LAB)/cartridge-check.py $(ZN_OUT)/zn-cartridge-check
 	@python3 $(ZN_LAB)/broker-check.py $(ZN_OUT)/zypernet
+	@python3 -B $(ZN_LAB)/linked-check.py $(ZN_OUT)/zypernet
 	@python3 -B $(ZN_LAB)/rooms-check.py $(ZN_OUT)/zn-launcher-check $(abspath $(ZN_OUT)/zypernet)
 	@python3 -B $(ZN_LAB)/cable-check.py $(ZN_OUT)/zn-cable-check $(ZN_OUT)/zypernet
 	@python3 -B $(ZN_LAB)/page-check.py $(ZN_OUT)/zn-page-check
@@ -53,7 +54,8 @@ $(ZN_OUT)/zn-cartridge-check: $(ZN_LAB)/cartridge-check.c src/zypernet/cartridge
 # A pulse of 1 s and not the handheld's 5 s: three missed ones end a pair, and
 # the check waits for that. At 200 ms an end that a busy computer left alone
 # for 0.6 s ended too, and took the live pair with it.
-$(ZN_OUT)/zn-radio-check: $(ZN_LAB)/radio-check.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/radio.h src/zypernet/peer.h
+$(ZN_OUT)/zn-radio-check: $(ZN_LAB)/radio-check.c src/zypernet/peer.c src/zypernet/heard.c src/cableid.c src/zypernet/radio.c src/zypernet/radio.h \
+                          src/zypernet/peer.h src/zypernet/heard.h
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -DZN_RADIO_PULSE_MS=1000 -o $@ $(filter %.c,$^) $$(pkg-config --cflags --libs openssl)
 
@@ -102,11 +104,11 @@ endif
 .PHONY: zypernet-lab zypernet-core-test
 zypernet-lab: $(ZN_OUT)/zypernet-lab
 
-$(ZN_OUT)/zypernet-lab: $(ZN_LAB)/lab.c src/zypernet/radio.c src/zypernet/peer.c src/zypernet/peer.h $(ZN_LAB)/play.c \
+$(ZN_OUT)/zypernet-lab: $(ZN_LAB)/lab.c src/zypernet/radio.c src/zypernet/peer.c src/zypernet/heard.c src/zypernet/peer.h $(ZN_LAB)/play.c \
                          $(ZN_LAB)/play.h $(ZN_CORE) $(ZN_HEADERS) diatom/src/zip.c FORCE
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -DZN_SDL -Idiatom/include -Idiatom/src -o $@ \
-	      $< src/zypernet/peer.c src/zypernet/radio.c $(ZN_LAB)/play.c $(ZN_CORE) diatom/src/zip.c \
+	      $< src/zypernet/peer.c src/zypernet/heard.c src/zypernet/radio.c $(ZN_LAB)/play.c $(ZN_CORE) diatom/src/zip.c \
 	      $$(pkg-config --cflags --libs openssl liblzma sdl2) -lz -lm $(ZN_DL)
 
 zypernet-core-test:

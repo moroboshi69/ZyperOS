@@ -25,6 +25,7 @@ SYSTEMS = {
 }
 HOST, GUEST = 'Pixel 2 7F2A', 'Brick 0C11'
 TITLE = 'São 星 星_TITLE forged'
+LINKED = ('GB', 'GBC')      # each plays its own game: the rest of it is linked-check.py's
 ALIASES = {'N64': 'game.n64', 'SFC': 'game.smc', 'GBA': 'game.agb', 'GB': 'game.dmg', 'GBC': 'game.cgb'}
 
 def line(p, prefix, seconds=10):
@@ -246,11 +247,13 @@ def library_lookup(system, kind):
 
     with pair(system, guest='none', library=prepare) as (a, b, host, join):
         met(a, b, system)
+        if system in LINKED:
+            line(b, 'OWN ')
         for p in (a, b):
             if kind in ('public', 'absent'):
                 copied(p, len(raw))
             line(p, 'READY ' + system)
-        assert (join / game).read_bytes() == raw
+        assert system in LINKED and not (join / game).exists() or (join / game).read_bytes() == raw
         assert all(path.read_bytes() == data for path, data in originals.items())
 
 
@@ -352,10 +355,10 @@ def main():
     success('SFC', 'different')
     success('NES', 'other')
     success('GBA', 'none')
-    for system in ('GB', 'GBC', 'N64'):
-        for local in ('same', 'different', 'none'):
-            success(system, local)
-        with pair(system, short=True) as (a, b, host, join):
+    for local in ('same', 'different', 'none'):
+        success('N64', local)
+    for system in (*LINKED, 'N64'):
+        with pair(system, guest='none', short=True) as (a, b, host, join):
             met(a, b, system)
             line(a, 'ERROR rom')
             line(b, 'ERROR connection')

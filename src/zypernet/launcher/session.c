@@ -76,7 +76,7 @@ static bool path(char *out, size_t n, const char *root, const char *name)
 
 static bool core_path(char *out, size_t n, const char *root, const mp_profile *p)
 {
-	int k = snprintf(out, n, "%s/cores/%s", root, p->library);
+	int k = snprintf(out, n, "%s/cores/%s_libretro.so", root, zn_match_core(p));
 	return k > 0 && (size_t)k < n;
 }
 
@@ -172,8 +172,8 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
                       const char *self, const char *peer, mp_library write_index, void *ctx, const mp_route *route)
 {
 	int n = 0;
-	char exe[1024], core[1024], cores[1024], library[128], *args[28];
-	*s = (mp_session){ .fd = -1, .stage = MP_ERROR, .host = host, .profile = mp_system(tag) };
+	char exe[1024], core[1024], cores[1024], library[128], *args[32];
+	*s = (mp_session){ .fd = -1, .link = -1, .stage = MP_ERROR, .host = host, .own = host ? MP_OWN : MP_COPY, .profile = mp_system(tag) };
 	s->nearby = route && route->nearby;
 	s->internet = route && route->relay;
 	s->phone = route && route->web;
@@ -193,9 +193,10 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
 	args[n++] = "--bind"; args[n++] = (char *)self;
 	if (peer && *peer) { args[n++] = "--peer"; args[n++] = (char *)peer; }
 	if (s->nearby && !host) { args[n++] = "--nearby"; args[n++] = "1"; }
-	if (host && route && route->label && *route->label) { args[n++] = "--label"; args[n++] = (char *)route->label; }
+	if (rom && route && route->label && *route->label) { args[n++] = "--label"; args[n++] = (char *)route->label; }
 	if (!s->phone && route && route->name && *route->name) { args[n++] = "--name"; args[n++] = (char *)route->name; }
 	if (s->internet) { args[n++] = "--relay"; args[n++] = (char *)route->relay; }
+	if (host && !s->phone && route && route->direct) { args[n++] = "--direct"; args[n++] = "1"; }
 	args[n++] = "--dir"; args[n++] = s->dir;
 	if (s->phone) {
 		if (strlen(self) >= sizeof s->ip) return false;
@@ -209,7 +210,7 @@ bool mp_begin_indexed(mp_session *s, const char *root, bool host, const char *ta
 		if (rom) { args[n++] = "--system"; args[n++] = (char *)tag; }
 	}
 	if (rom) { args[n++] = "--rom"; args[n++] = (char *)rom; }
-	if (!host && !rom && write_index) {
+	if (!host && write_index) {
 		if (!path(library, sizeof library, s->dir, "library")) return false;
 		int file = open(library, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
 		if (file < 0) return false;
@@ -432,6 +433,12 @@ static void line(mp_session *s, const char *msg)
 		s->stage = s->phone ? MP_SEND : MP_TRANSFER;
 	} else if (!s->phone && s->stage == MP_TRANSFER && !strncmp(msg, "COPIED ", 7)) {
 		if (!size(msg + 7, s->bytes, &s->copied)) { fail(s, MP_FAILED); return; }
+	} else if (!s->host && s->stage == MP_CHECK && s->profile->cable && s->own == MP_COPY && !strncmp(msg, "OWN ", 4)) {
+		unsigned at;
+		if (!size(msg + 4, 1u << 24, &at)) { fail(s, MP_FAILED); return; }
+		s->own = (int)at;
+	} else if (s->stage == MP_READY && s->up && s->link >= 0 && !strcmp(msg, "LINKED")) {
+		s->stage = MP_CABLED;
 	} else if ((s->stage == MP_CHECK || s->stage == MP_TRANSFER || s->stage == MP_START) &&
 	           (!strncmp(msg, "READY ", 6) || !strncmp(msg, "LOBBY ", 6))) {
 		const mp_profile *p = mp_system(msg + 6);
@@ -463,7 +470,7 @@ static ssize_t said(mp_session *s, char *buf, size_t n)
 		int fd;
 		if (c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS || c->cmsg_len != CMSG_LEN(sizeof fd)) continue;
 		memcpy(&fd, CMSG_DATA(c), sizeof fd);
-		if (s->cable && s->link < 0 && !fcntl(fd, F_SETFD, FD_CLOEXEC)) s->link = fd;
+		if ((s->cable || (s->up && s->stage == MP_READY)) && s->link < 0 && !fcntl(fd, F_SETFD, FD_CLOEXEC)) s->link = fd;
 		else close(fd);
 	}
 	return got;
@@ -519,6 +526,35 @@ bool mp_pick(mp_session *s)
 	return true;
 }
 
+bool mp_up(mp_session *s)
+{
+	if (s->stage != MP_READY || !s->profile->cable || s->up) return false;
+	return s->up = tell(s, "UP\n", 3);
+}
+
+/* The line that the program named, as it counts them (broker.c's lookup) */
+bool mp_found(const mp_session *s, char *out, size_t n)
+{
+	char library[128], row[4096 + 16];
+	FILE *f = s->own > 0 && path(library, sizeof library, s->dir, "library") ? fopen(library, "r") : NULL;
+	bool found = false;
+	int at = 1;
+
+	if (!f) return false;
+	while (at <= s->own && !found && fgets(row, sizeof row, f)) {
+		const char *tab = strchr(row, '\t');
+		const size_t len = strlen(row);
+		const bool whole = len && row[len - 1] == '\n';
+		if (at == s->own && whole && tab) {
+			row[len - 1] = 0;
+			found = (size_t)snprintf(out, n, "%s", tab + 1) < n;
+		}
+		if (whole) at++;
+	}
+	fclose(f);
+	return found;
+}
+
 bool mp_accept(mp_session *s)
 {
 	if (s->stage != MP_PAIR && s->stage != MP_SEND && s->stage != MP_LOBBY) return false;
@@ -547,11 +583,12 @@ bool mp_countdown(mp_session *s, uint32_t now, bool visible, bool press)
 
 bool mp_command(const mp_session *s, const char *root, mp_launch *run)
 {
-	if (s->stage != MP_READY || !s->profile) return false;
+	if (!s->profile || s->stage != MP_READY || (s->profile->cable && s->own != MP_COPY)) return false;
 	int n = snprintf(run->game, sizeof run->game, "%s/%s", s->dir, s->profile->game);
+	run->socket[0] = 0;
 	return n > 0 && (size_t)n < sizeof run->game &&
 	       core_path(run->core, sizeof run->core, root, s->profile) &&
-	       path(run->socket, sizeof run->socket, s->dir, "play.sock");
+	       (s->profile->cable || path(run->socket, sizeof run->socket, s->dir, "play.sock"));
 }
 
 void mp_leave(mp_session *s)
@@ -600,7 +637,12 @@ void mp_end(mp_session *s)
 	}
 	while (hear(s)) {}
 	if (s->fd >= 0) { close(s->fd); s->fd = -1; }
-	if (s->cable && s->link >= 0) { close(s->link); s->link = -1; }
+	if ((s->cable || s->up) && s->link >= 0) {
+		/* Over for the game here too, whatever became of the program */
+		if (s->up) shutdown(s->link, SHUT_RDWR);
+		close(s->link);
+		s->link = -1;
+	}
 	memset(s->pin, 0, sizeof s->pin);
 	memset(s->url, 0, sizeof s->url);
 	memset(s->secure, 0, sizeof s->secure);

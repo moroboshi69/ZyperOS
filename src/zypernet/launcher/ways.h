@@ -80,6 +80,13 @@ typedef struct {
 	unsigned name;
 } zn_path;
 
+/* One session and the way it is on: what has it ends both */
+typedef struct {
+	mp_session session;
+	zn_path path;
+} mp_room;
+#define MP_NO_ROOM ((mp_room){ .session = { .fd = -1, .link = -1, .stage = MP_IDLE }, .path = { .way = ZN_WAY_NONE } })
+
 typedef struct {
 	/* The hotspot, which answers a phone's DNS questions; its poll (a
 	 * hotspot_state); and its end, which brings the Wi-Fi back */
