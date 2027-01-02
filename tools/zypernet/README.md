@@ -284,7 +284,7 @@ Diatom keeps the emulator-specific interfaces. The broker owns the connection an
 | Mode | What ZyperNet carries | What the core controls |
 |---|---|---|
 | Shared console | Ordered controller samples and periodic checks | One emulated machine per peer, with the same state and inputs |
-| Linked consoles | Both inputs for the linked pair | Each peer simulates both linked consoles and presents one side |
+| Linked consoles | Both inputs for the linked pair | Each peer simulates both linked consoles and draws one side. Two GBA consoles have [a thread each](MULTIPLAYER.md#two-gba-machines) |
 | Remote controller | Guest input and optional audio and video from the host | Only the host runs the game |
 | Native network | Packets between approved peers | The original console or game's network rules |
 

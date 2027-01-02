@@ -75,6 +75,8 @@ On Nintendo DS, a pause stops only that player's console.
 NES, SNES and N64 map P1 and P2 to one console on each handheld.
 GB, GBC and GBA use the linked mGBA core. Each handheld runs both machines
 and presents its own side. A browser gets P2 video and sound from the host.
+Two GBA machines run at the same time, each on its own thread. In a match, the other player's machine draws no picture.
+See [Two GBA machines](#two-gba-machines).
 Both players use the same game in these fresh sessions.
 No peer video travels between handhelds.
 The launcher uses a two-frame input delay on these six systems.
@@ -89,6 +91,24 @@ It reads no save and no resume point, and it writes none.
 A solo game that was running ends before the match as Quit ends it, with its save and its resume point.
 Both stay as they are, however the match ends. Cancellation and disconnect remove the session files.
 The default single-player cores stay in place. The Link Cable plays from each player's own save, so it is not such a match.
+
+### Two GBA machines
+
+Both handhelds must reach the same memory in both machines, or the match ends. The adapter is [gba/core.c](gba/core.c).
+
+- Each machine has a thread. One handheld's scheduler is not the other's, so nothing in a game may depend on which thread is faster.
+- The two machines share only the words that they say over the emulated cable. Each word has a time on one emulated clock.
+- P1's machine says each serial mode and each transfer. P2's machine waits until all words up to its next step of 1024 cycles are here. It takes each word at its exact cycle.
+- P1's machine waits for P2's word at the end of a transfer. It sees a new serial mode of P2 after 8192 cycles, in its look at every 4096 cycles. mGBA's own cable is 4096 to 12288 cycles late there.
+- No machine looks whether a word is there. It waits for the word. The result is therefore the same at any speed of the threads.
+- Both machines stop at the same cycle at the end of P1's picture. The next buttons and the compare of the memory come there.
+- A machine that nobody sees has mGBA's renderer that draws nothing. This does not change its memory.
+- With a browser or a USB controller, the handheld draws both pictures. The copy for the browser is 75 KB a frame, and ZyperNet's process makes the video.
+
+GB and GBC machines meet at each cycle of a transfer, so both run on one thread.
+
+`sh tools/zypernet/gba/check.sh core.so 20000` compares the memory of both machines over both seats, with and without the second picture, with busy threads beside them and on one CPU.
+Add a real game and a file with its buttons to check a match in it: `sh tools/zypernet/gba/check.sh core.so 20000 Skyland.gba tools/zypernet/gba/skyland.keys`.
 
 ### The Link Cable
 
