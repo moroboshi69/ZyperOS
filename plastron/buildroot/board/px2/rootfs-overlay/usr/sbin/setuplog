@@ -156,7 +156,7 @@ status() {
 	get t0 /sys/class/thermal/thermal_zone0/temp
 	get t1 /sys/class/thermal/thermal_zone1/temp
 	get cap $BAT/capacity
-	get bv $BAT/voltage_now
+	get bv $BAT/voltage_avg
 	get st $BAT/status
 	awk -v up="$up" -v wr="$wr" -v wr0="$WR0" -v cpu="$cpu" -v ddr="$ddr" \
 		-v gpu="$gpu" -v lg="$lg" -v arm="$arm" -v t0="$t0" -v t1="$t1" \
@@ -236,7 +236,7 @@ device() {
 			p { if (match($0, /[^ ]/) > ind) print; else p = 0 }' \
 			/sys/kernel/debug/regulator/regulator_summary
 	fi
-	echo "battery: $(cat $BAT/capacity 2> /dev/null)%, $(cat $BAT/voltage_now 2> /dev/null) uV, $(cat $BAT/status 2> /dev/null)"
+	echo "battery: $(cat $BAT/capacity 2> /dev/null)%, $(cat $BAT/voltage_avg 2> /dev/null) uV, $(cat $BAT/status 2> /dev/null)"
 	for f in /sys/class/power_supply/*/online; do
 		[ -r "$f" ] && echo "power in ${f%/online}: online $(cat $f)"
 	done

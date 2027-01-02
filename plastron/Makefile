@@ -798,6 +798,9 @@ OFF_CHARGE_PATCH := buildroot/board/px2/patches/linux/9-px2-rk817-wear6-off-char
 # and a level the voltage rules out (rk817_ruled_out_due), which needs all
 # eight before it
 RULED_OUT_PATCH := buildroot/board/px2/patches/linux/9-px2-rk817-wear7-ruled-out.patch
+# and what the log says as the RK817's own charger ends a charge
+# (rk817_log_charge_end), right before the level it sets to 100%
+CHARGE_END_PATCH := buildroot/board/px2/patches/linux/9-px2-rk817-wear9-charge-end.patch
 # with the R36S's battery (its design maximum, resistance and the voltage its
 # own OCV table calls 100%) and the clones' design maximum, out of their trees
 R36S_BATTERY_DTSI := buildroot/board/r36s/dts/rk3326-gameconsole-r3xs.dtsi
@@ -807,7 +810,8 @@ R36S_ZYPEROS_DTS := buildroot/board/r36s/dts/rk3326-gameconsole-r36s-zyperos.dts
 CLONE_ZYPEROS_DTS := buildroot/board/r36s/dts/rk3326-gameconsole-r36s-clone-zyperos.dts
 G350_ZYPEROS_DTS := buildroot/board/g350/dts/rk3326-batlexp-g350-zyperos.dts
 RK3326_TREES := $(sort $(wildcard $(foreach b,px2 g350 r36s,$(addprefix buildroot/board/$(b)/,dts/*.dts dts/*.dtsi overlays/*.dts))))
-SOC_PATCHES := $(START_SOC_PATCH) $(WEAR_PATCH) $(EMPTY_PATCH) $(CHARGER_START_PATCH) $(KEPT_LEVEL_PATCH) $(EXTERNAL_PATCH) $(STATUS_PATCH) $(OFF_CHARGE_PATCH) $(RULED_OUT_PATCH)
+SOC_PATCHES := $(START_SOC_PATCH) $(WEAR_PATCH) $(EMPTY_PATCH) $(CHARGER_START_PATCH) $(KEPT_LEVEL_PATCH) $(EXTERNAL_PATCH) $(STATUS_PATCH) $(OFF_CHARGE_PATCH) $(RULED_OUT_PATCH) \
+	$(CHARGE_END_PATCH)
 SOC_PATCH_ORDER := $(notdir $(SOC_PATCHES))
 start-soc-check:
 	@[ "$$(printf '%s\n' $(SOC_PATCH_ORDER) | LC_ALL=C sort | tr '\n' ' ')" = "$(SOC_PATCH_ORDER) " ] || \
