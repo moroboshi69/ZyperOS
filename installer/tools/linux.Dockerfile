@@ -7,7 +7,7 @@
 # from the official image, its toolchain copied to where rustup would put it
 # (release.sh keeps /root/.cargo/registry in a volume), so nothing is
 # downloaded and run here. Its rustc and cargo need only glibc 2.17.
-FROM --platform=linux/amd64 rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a AS rust
+FROM --platform=linux/amd64 rust:1.101.0-slim-bookworm@sha256:caa025454039d15b7ee1b7b546feda744fd691614fb9a9299c92b33459e0d7de AS rust
 
 FROM --platform=linux/amd64 ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
 ENV DEBIAN_FRONTEND=noninteractive
