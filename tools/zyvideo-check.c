@@ -265,6 +265,47 @@ static void facts(const char *file)
 	remove(file);
 }
 
+static int g_shown;
+
+static bool seen(void *with, const zyv_frame *f)
+{
+	(void)with;
+	g_shown += f->w == 640 && f->h == 480;
+	return true;
+}
+
+static bool refuses(void *with, const zyv_frame *f)
+{
+	(void)with;
+	(void)f;
+	return false;
+}
+
+/* A handheld that measures itself (sdk/video/measure.c). How fast this
+ * computer is decides nothing here: what it found and what it wrote agree */
+static void measures(const char *kept, const char *dir)
+{
+	char junk[600];
+	bool good, same;
+
+	row(zyv__rate(8.8) == 60 && zyv__rate(10.7) == 60 && zyv__rate(10.9) == 30 && zyv__rate(21.5) == 30 && zyv__rate(21.7) == 0 && zyv__rate(0) == 0,
+	    "a handheld that measures itself: 60 a second, 30 or none, by three quarters of a picture's time with a stream's work beside it");
+	remove(kept);
+	good = zyv__measure("sdk/video/measure.h264", kept, "/facts/one.txt", seen, NULL);
+	row(g_shown == 6 * 60, "...each picture of its film comes out whole, six rounds of sixty");
+	same = zyv__measured_have(kept, "/facts/one.txt");
+	row(good == same && (!good || (zyv__facts_measured(kept) && zyv__facts_can(kept, ZY_CODEC_H264, 640, 480, 30, true) &&
+	                               !zyv__facts_can(kept, ZY_CODEC_H264, 642, 480, 30, true) && !zyv__facts_can(kept, ZY_CODEC_H264, 640, 480, 30, false))),
+	    "...what it kept up with is a line as the profiles have it, for low delay alone; what it did not leaves none");
+	row(!zyv__measured_have(kept, "/facts/two.txt"), "...and is no answer for another handheld's facts");
+	remove(kept);
+	snprintf(junk, sizeof junk, "%s/make-streams.py", dir);
+	row(!zyv__measure("/nonexistent", kept, "/facts/one.txt", seen, NULL) && !zyv__measure(junk, kept, "/facts/one.txt", seen, NULL) &&
+	        !zyv__measure("sdk/video/measure.h264", kept, "/facts/one.txt", refuses, NULL) &&
+	        !zyv__measure("sdk/video/measure.h264", "/nonexistent/kept", "/facts/one.txt", seen, NULL) && !zyv__measured_have(kept, "/facts/one.txt"),
+	    "...no film, a file that is none, a picture that cannot be shown or nowhere to write: a no, and nothing left behind");
+}
+
 /* Changed copies: whatever they do, the decoder stays within its memory and
  * goes on at the next good key picture */
 static void damaged(const char *dir, const char *name, int copies, bool low_delay)
@@ -512,6 +553,7 @@ int main(int argc, char **argv)
 		units();
 		order();
 		facts("zyvideo-check.facts");
+		measures("zyvideo-check.measured", argv[1]);
 		low(argv[1], "low.h264");
 		low(argv[1], "low.hevc");
 		file(argv[1], "file.h264");

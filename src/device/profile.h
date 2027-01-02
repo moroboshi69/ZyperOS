@@ -294,14 +294,15 @@ typedef struct device_profile {
 	bool one_light;
 	dev_wifi wifi;
 	/* What it plays for an app, ended by a codec of NULL; NULL until the
-	 * handheld was measured, and zy_video_can then says no to everything */
+	 * handheld was measured with the bench. One with none measures itself
+	 * as an app first asks (sdk/video/measure.c) */
 	const dev_video *video;
 	/* The memory it was measured with, where boards of this handheld differ
 	 * in it: the kernel's devfreq folder of the memory's clock, and the rate
 	 * the measured board's ran at, in Hz. A board with no such folder, or
-	 * with a slower memory, plays no video for an app: nobody measured one
-	 * (dev_plays_video). NULL and 0 where every board is as the measured
-	 * one. */
+	 * with a slower memory, is not what `video` was measured on, so it
+	 * measures itself (dev_plays_video). NULL and 0 where every board is as
+	 * the measured one. */
 	struct { const char *devfreq; long hz; } video_memory;
 	/* The chip's thermal zones by their type, as its device tree names
 	 * them, the hottest of them its temperature (src/thermal.h);
@@ -529,8 +530,8 @@ const char *plat_video_big(void);
  * reason for a no, and "" for every other answer. */
 bool dev_plays_video(const device_profile *p, char *why, size_t n);
 /* The same of the profile this one wears, with a line in the log when the
- * reason is a new one. What an app is told of it (src/appenv.h) and what the
- * store offers it (plat_app_needs) are both this answer. On the launcher's
+ * reason is a new one. By a no an app is given the facts without the `video`
+ * lines (src/appenv.h), and libzyvideo measures the board. On the launcher's
  * thread. */
 bool plat_plays_video(void);
 /* What an app may need and this handheld has (src/appneeds.h), by the

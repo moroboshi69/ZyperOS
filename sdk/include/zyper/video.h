@@ -87,8 +87,10 @@ typedef struct {
 
 /* Whether this handheld plays `codec` at w x h and `fps` pictures a second,
  * opened with the same `flags`. Measured on the handheld itself and never
- * guessed: one nobody has measured says no. On a computer with no handheld's
- * facts given it says yes. */
+ * guessed: one nobody has measured measures itself at an app's first question,
+ * which then takes two to four seconds, and keeps the answer in the app's
+ * cache. On a computer with no handheld's facts given it says yes; run as a
+ * handheld with no `video` line, it says no. */
 ZY_PUBLIC bool zy_video_can(zy_app *app, zy_codec codec, int w, int h, int fps, unsigned flags);
 
 /* Open a decoder for pictures of w x h at the most. NULL where it cannot

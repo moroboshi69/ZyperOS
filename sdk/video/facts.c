@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* What this handheld plays, from the `video` lines of its facts (the file's
  * other lines are libzyper's, sdk/src/facts.c). Each line was measured on
- * the handheld; one with none plays no video. */
+ * the handheld; one with none measures itself (measure.c). */
 #include "internal.h"
 
 #include <stdio.h>
@@ -28,4 +28,16 @@ bool zyv__facts_can(const char *path, zy_codec codec, int w, int h, int fps, boo
 	}
 	fclose(in);
 	return can;
+}
+
+bool zyv__facts_measured(const char *path)
+{
+	char line[256];
+	bool has = false;
+	FILE *in = fopen(path, "r");
+
+	if (!in) return false;
+	while (!has && fgets(line, sizeof line, in)) has = !strncmp(line, "video ", 6);
+	fclose(in);
+	return has;
 }

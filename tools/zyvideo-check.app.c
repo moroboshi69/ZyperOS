@@ -134,12 +134,39 @@ static void sizes(zy_app *app, const char *dir)
 	zy_video_close(v);
 }
 
+/* ZY_FACTS has no `video` line, and ZY_CACHE_DIR is the caller's: `first`
+ * measures with ZY_VIDEO_FILM, `again` has no film and the cache of `first` */
+static int measures(const char *which)
+{
+	const zy_config config = { .api = 1, .title = "Video check" };
+	const bool again = !strcmp(which, "again"), none = !strcmp(which, "none");
+	Uint32 begun;
+	zy_app *app;
+	zy_video *v;
+	bool can;
+
+	if (!(app = zy_open(&config))) return 2;
+	begun = SDL_GetTicks();
+	can = zy_video_can(app, ZY_CODEC_H264, 640, 480, 30, ZY_VIDEO_LOW_DELAY);
+	if (none) row(!can, "a handheld with no `video` line and no film to measure itself with says no");
+	else row(can, again ? "...and the next start has the answer with no film" : "a handheld with no `video` line measures itself, and says yes");
+	if (again) row(SDL_GetTicks() - begun < 500, "...at once");
+	row(!zy_video_can(app, ZY_CODEC_H264, 1280, 720, 30, ZY_VIDEO_LOW_DELAY) && !zy_video_can(app, ZY_CODEC_HEVC, 640, 480, 30, ZY_VIDEO_LOW_DELAY),
+	    "...and no to what it did not measure");
+	v = zy_video_open(app, ZY_CODEC_H264, 640, 480, ZY_VIDEO_LOW_DELAY);
+	row((v != NULL) == can, can ? "...and the video opens" : "...and no video opens");
+	zy_video_close(v);
+	zy_close(app);
+	return g_fails != 0;
+}
+
 int main(int argc, char **argv)
 {
 	const zy_config config = { .api = 1, .title = "Video check" };
 	zy_video *one, *two, *three;
 	zy_app *app;
 
+	if (argc == 3 && !strcmp(argv[1], "measure")) return measures(argv[2]);
 	if (argc < 3) return 2;
 	unsetenv("ZY_FACTS");
 	if (!(app = zy_open(&config))) {

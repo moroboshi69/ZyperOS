@@ -65,6 +65,10 @@ grep -q '$(INSTALL) -D -m 0755 $(@D)/$(ZYPEROS_BUILD_DIR)/libzyvideo.so.1 $(TARG
 	plastron/buildroot/package/zyperos/zyperos.mk &&
 	ok "and every image carries it in /usr/lib" || bad "plastron's package/zyperos does not install libzyvideo.so.1"
 python3 tools/ffmpeg-license-check.py || fails=$((fails + 1))
+grep -q '$(INSTALL) -m 0644 $(@D)/sdk/video/measure.h264 $(TARGET_DIR)/usr/share/zyperos/sdk/measure.h264' \
+	plastron/buildroot/package/zyperos/zyperos.mk && grep -q '"/usr/share/zyperos/sdk/measure.h264"' sdk/video/video.c &&
+	ok "and the film a handheld measures itself with, where the library looks for it" ||
+	bad "plastron's package/zyperos does not install sdk/video/measure.h264 where sdk/video/video.c looks for it"
 grep -qx 'libzyvideo.so.1' sdk/abi/needed-1.txt && ! grep -qE '^lib(av|sw)' sdk/abi/needed-1.txt &&
 	ok "the level promises libzyvideo.so.1 and none of FFmpeg's own libraries" ||
 	bad "sdk/abi/needed-1.txt lacks libzyvideo.so.1, or promises a library of FFmpeg's"
@@ -76,7 +80,7 @@ fi
 AV=$(pkg-config --cflags libavcodec libavutil libswscale)
 AVL=$(pkg-config --libs libavcodec libavutil libswscale)
 W="-std=gnu11 -Wall -Wextra -Werror -O1 -g -fwrapv -Isdk/include"
-ALONE="tools/zyvideo-check.c sdk/video/unit.c sdk/video/order.c sdk/video/facts.c sdk/video/decode.c"
+ALONE="tools/zyvideo-check.c sdk/video/unit.c sdk/video/order.c sdk/video/facts.c sdk/video/measure.c sdk/video/decode.c"
 printf 'int main(void) { return 0; }\n' > "$B/san.c"
 
 # 3. Built side by side, then run side by side: each stream's damage has a
@@ -160,6 +164,19 @@ if ${CC:-cc} $W -D_GNU_SOURCE $AV $SDL -o "$B/check-app" tools/zyvideo-check.app
 		SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software SDL_AUDIODRIVER=dummy ZYPEROS_HEADLESS=1 \
 			"$B/check-app" "$S" "$B/facts.txt"
 	) || fails=$((fails + 1))
+	# A handheld nobody has measured
+	rm -rf "$B/measured" "$B/unmeasured"
+	mkdir -p "$B/measured" "$B/unmeasured"
+	grep -v '^video ' sdk/facts/pixel2.txt > "$B/bare.txt"
+	m() {
+		env -u ZY_KEYS -u ZY_SHOT SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software SDL_AUDIODRIVER=dummy ZYPEROS_HEADLESS=1 \
+			ZY_FACTS="$B/bare.txt" ZY_CACHE_DIR="$B/$2" ZY_VIDEO_FILM="$3" "$B/check-app" measure "$1" 2> "$B/measure.err" ||
+			{ fails=$((fails + 1)); cat "$B/measure.err"; }
+	}
+	m first measured sdk/video/measure.h264
+	m again measured /nonexistent
+	m none unmeasured /nonexistent
+	[ -z "$(ls "$B/unmeasured")" ] && ok "...and leaves nothing in the app's cache" || bad "a no left a file in the app's cache"
 else
 	bad "tools/zyvideo-check.app.c does not build: $(cat "$B/app.log")"
 fi

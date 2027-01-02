@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* libzyvideo's own parts. unit.c, order.c and facts.c are plain C and link nothing;
+/* libzyvideo's own parts. unit.c, order.c, facts.c and measure.c are plain C and link nothing;
  * decode.c is the one file that knows FFmpeg; video.c is the one that knows
  * SDL. So the decoder is tested on broken streams with no SDL in the build. */
 #ifndef ZYVIDEO_INTERNAL_H
@@ -60,6 +60,9 @@ bool zyv__follows(zyv_order *o, const uint8_t *unit, size_t bytes, bool key);
  * A line is one measured size at one rate. It covers a picture of no more
  * pixels at no higher a rate, opened the same way. */
 bool zyv__facts_can(const char *path, zy_codec codec, int w, int h, int fps, bool low_delay);
+/* Whether the file has a `video` line at all: with none, nobody measured
+ * that handheld, or it is a board that differs from the measured one */
+bool zyv__facts_measured(const char *path);
 
 /* ---- The decoder (decode.c) ---- */
 
@@ -81,6 +84,18 @@ bool zyv__put(zyv_decoder *d, const uint8_t *unit, size_t bytes, long long pts);
 /* The next picture into `f`, good until the next call here or zyv__close */
 bool zyv__take(zyv_decoder *d, zyv_frame *f);
 void zyv__close(zyv_decoder *d);
+
+/* ---- A handheld that measures itself (measure.c) ---- */
+
+/* Whether `kept` has the lines that this handheld measured as `facts` */
+bool zyv__measured_have(const char *kept, const char *facts);
+/* Decode `film`, each picture given to `show` as an app would have it, and
+ * write what this handheld keeps up with into `kept` as `video` lines. False
+ * where it keeps up with nothing, or there is no film. */
+bool zyv__measure(const char *film, const char *kept, const char *facts, bool (*show)(void *with, const zyv_frame *f), void *with);
+/* The pictures a second for the time 95 units in 100 stayed under, alone:
+ * 60, 30, or 0 */
+int zyv__rate(double ms95);
 
 /* zy_video_error's sentence, printf's way; always false */
 bool zyv__no(const char *format, ...)

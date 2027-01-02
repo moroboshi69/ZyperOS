@@ -1292,8 +1292,6 @@ def apps(h, helper="DEV_HELPER_APPS"):
 
 
 def app_video(h):
-    if not h.v("video"):
-        return no("its profile's `video` is empty until it is measured with `tools/zyvideo-bench.c`")
     return apps(h)
 
 
@@ -2213,10 +2211,11 @@ ROWS = [
         apps, ["DEV_HELPER_APPS", "sh:HAS_APPS"],
         add="nothing of its own, where it starts apps", check="`make check-zyapp`", guide="books", since="1.1.3"),
     row("Games and ports", "Video in apps",
-        "Yes where it starts apps and the profile's `video` lists what it plays for one, measured on that handheld",
+        "Yes where it starts apps: a handheld whose profile has no `video` measures itself at an app's first question "
+        "(`sdk/video/measure.c`)",
         app_video, ["video", "video_memory.devfreq", "video_memory.hz", "DEV_HELPER_APPS", "sh:HAS_APPS"],
-        add="the profile's `video`, from `tools/zyvideo-bench.c` run on one, and its `video_memory` where boards of it "
-            "differ in their memory",
+        add="nothing of its own, where it starts apps. The profile's `video`, from `tools/zyvideo-bench.c` run on one, "
+            "with its `video_memory` where boards of it differ in their memory, saves each app its own measuring",
         check="`make check-zyvideo`, `make check-devices`", since="1.1.3"),
     row("Games and ports", "Save states for Java games",
         "Yes where its image carries CRIU, which writes a running Java game to files and starts it again from them",

@@ -112,7 +112,7 @@ The pack, its names and its addresses in this file are made up.
 | `folder` | One folder at the top of the card that is the player's and that the app uses (`Books`). See Card folders. |
 | `memory` | The most memory it means to use, in MB, 1 to 4096. With none the robot's start check holds it to 256. |
 | `control` | A button and what it does, for the in-game menu's All Controls. The buttons: `a b x y l1 r1 l2 r2 l3 r3 start select up down left right dpad lstick rstick`. |
-| `needs` | What it cannot work without, a line each: `stick`, or `video`, a handheld that was measured to play video for an app (Video, below). The store hides it on a handheld that lacks it, and a word the handheld's ZyperOS does not know is one it lacks. |
+| `needs` | What it cannot work without, a line each: `stick`, or `video`, a ZyperOS that plays video for an app (Video, below). The store hides it on a handheld that lacks it, and a word the handheld's ZyperOS does not know is one it lacks. |
 
 Its words for the store's page (the longer text, what is new in this
 version) are `about.txt` and `news.txt` beside the manifest, plain text, and
@@ -164,7 +164,7 @@ device name to test, which is the launcher's own rule for device code
 | Lists | A list's cursor and window, moved as the system's lists move. | nothing | there |
 | The system's sounds | Move, accept, back, deny, edge and reward, in the player's voice and silent with UI Sounds Off. | nothing | there |
 | Sound | A stream into the system's mix, through the same equalizer and volume boost as ports. The volume of the sound card stays the system's: an app cannot set a control of its mixer. The equalizer, the boost and a volume made in software are steps of the default device, and an app that opens the card's playback node itself plays past them. No microphone: a box has no capture node. | nothing | SDL's audio on its default device goes through them, and how soon a sound is heard is the size of the buffer the app asks SDL for (`sdk/docs/sound.md`); a call of its own is planned |
-| Video | H.264 and HEVC, decoded in the app's own process: units in, a texture out, with a low delay for a stream somebody plays with (Video, below). `zy_video_can` says what this handheld was measured to play, and no where nobody has measured it. | nothing | there |
+| Video | H.264 and HEVC, decoded in the app's own process: units in, a texture out, with a low delay for a stream somebody plays with (Video, below). `zy_video_can` says what this handheld was measured to play; one that nobody has measured measures itself at the first question. | nothing | there |
 | Its folder | Its saves and settings; a write is whole or not at all. | nothing | there |
 | Life | Pause (MENU, the lock), resume, quit: it gets a moment to save. A paused app is stopped whole, so the other end of a connection hears nothing from it and may close it: the app connects again at `ZY_EV_RESUME`. | nothing | there |
 | Battery, keep awake | The level and the charger; holding Auto Off for a timer or a video. | nothing | there |
@@ -201,6 +201,13 @@ Later levels: USB devices, achievements, the Link Cable's link.
 `libzyvideo.so.1` is a system library of its own beside `libzyper`, with its
 own header (`<zyper/video.h>`) and its own list of names
 (`sdk/abi/zyvideo-1.txt`), so an app that shows no video loads no decoder.
+
+What a handheld plays was measured on it: the `video` of its profile, by
+`tools/zyvideo-bench.c`. One with none, or a board whose memory is slower than
+the measured one's, measures itself as an app first asks: `libzyvideo` decodes
+`measure.h264`, one second of the bench's own film, and keeps what it found in
+the app's cache (`sdk/video/measure.c`). So nothing is guessed, and a board
+nobody has seen has its own answer.
 
 The decoder behind it is the image's FFmpeg, on the CPU. An app never links
 FFmpeg itself: its libraries change their names with every major version, so
@@ -429,7 +436,7 @@ and no app is built again for it.
 
 | In the environment | |
 |---|---|
-| `ZY_FACTS` | The facts file of the handheld the launcher wears; on a board of it that plays no video for an app (Video, below), the same file without its `video` lines, `<id>-novideo.txt`. With none, the image's own, `default.txt` there. |
+| `ZY_FACTS` | The facts file of the handheld the launcher wears; on a board of it with a slower memory than the measured one's, the same file without its `video` lines, `<id>-novideo.txt` (Video, below). With none, the image's own, `default.txt` there. |
 | `ZY_APP_DIR`, `ZY_DATA_DIR` | The pack and the app's own folder, as the box has them (`/app`, `/data`). |
 | `ZY_CACHE_DIR` | Its cache (`/cache`). |
 | `ZY_ALLOWED` | What the player allowed it of what it asks for, words with spaces between them. |
