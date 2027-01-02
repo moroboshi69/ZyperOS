@@ -8,7 +8,7 @@ const PIXELS = 256 * 384, PACKET = 16 + 2048;
 const buffers = [new Uint32Array(PIXELS), new Uint32Array(PIXELS)];
 let link, core, rom, scratch, expected, size, received, stage;
 let sound = false, visible = true, rate, frameMs, frameAt, frame = 0, slice = 0;
-let held = 0, pressed = 0, pen = false, tap = false, x, y;
+let down = 0, pressed = 0, pen = false, tap = false, x, y;
 const BLOW = 0x1000;
 let gameTitle, lastProgress;
 
@@ -19,7 +19,6 @@ function status(state, extra) {
 function end(reason, detail) {
 	if (stage === 'end') return;
 	stage = 'end';
-	if (replyTimer !== null) clearTimeout(replyTimer);
 	if (timer !== null) clearTimeout(timer);
 	if (link) link.close();
 	status(reason, { detail });
@@ -94,47 +93,24 @@ function request() {
 
 const early = [];
 let sent = false, powered = false, timer = null, queued = false;
-
-// Estimate the DS radio clock from the last actual reply. The callback
-// occurs within a one-ms slice. This is a scheduling hint only. Neither
-// the DS timestamps nor any packet bytes are changed.
-let radioOffset = 0, priorityEnd = 0, pendingTag = 0;
-const virtualTime = () => frame * frameMs + slice;
-// The phone can also create a wireless game. A partially executed
-// slice keeps its input sample until its actual reply slot closes.
-let replyTimer = null, command = 0, partial = false;
-function resumeCommand() {
-	if (replyTimer === null) return;
-	clearTimeout(replyTimer);
-	replyTimer = null;
-	step();
-}
-function radioTime(bytes) {
-	const v = new DataView(bytes.buffer, bytes.byteOffset, 16);
-	return (v.getUint32(8) * 4294967296 + v.getUint32(12)) / 1000;
-}
-
-function answered(bytes) {
-	// Commands arrive in order. Running toward the newest also services
-	// older ones. A delayed reply must not cancel the newer command.
-	if (bytes[6] && bytes[6] === pendingTag) {
-		pendingTag = 0;
-		priorityEnd = 0;
-	}
+/* The DS stands still in the middle of a slice until a record of the other
+ * one comes (radio.h). The slice keeps its input sample. No timer here: the
+ * link says when the other one is gone. */
+let held = false, partial = false, heldAt, told = false;
+/* The player hears of a hold that is longer than any answer of a game that
+ * can be played: the other one is paused, or its network is gone. */
+const HELD_MS = 1000;
+function tell() {
+	const on = held && performance.now() - heldAt >= HELD_MS;
+	if (on !== told) status('held', { on: told = on });
 }
 
 function transmit(ptr, len) {
 	if (len < 16 || len > PACKET || link.bufferedAmount > 128 * 1024) return end('error');
 	const bytes = core.HEAPU8.subarray(ptr, ptr + len);
-	if (bytes[3] === 1) command = bytes[6];
-	if (bytes[3] === 2) {
-		radioOffset = radioTime(bytes) - virtualTime();
-		answered(bytes);
-	}
-	if (bytes[3] === 4 || bytes[3] === 5) {
-		powered = bytes[3] === 4;
-		pendingTag = priorityEnd = radioOffset = 0;
-	}
+	if (bytes[3] === 4 || bytes[3] === 5) powered = bytes[3] === 4;
+	// The next one says it again. Do not put it behind what still waits.
+	if (bytes[3] === 6 && link.bufferedAmount) return;
 	if (stage === 'playing') {
 		link.send(bytes);
 		sent = true;
@@ -158,50 +134,48 @@ function present() {
 
 /* Yield for radio traffic every two milliseconds of emulated time and
  * after every transmission. A MessageChannel breaks nested timer clamping
- * on plain HTTP. Only one turn or one timer can be pending at a time. */
+ * on plain HTTP. Only one turn or one timer can be pending at a time. A DS
+ * that the other one waits for keeps no pace: it runs to its answer. */
 const turn = new MessageChannel();
 turn.port1.onmessage = () => {
 	queued = false;
-	if (replyTimer !== null) return;
+	if (held) return;
 	// A command may have advanced the DS since this turn was posted.
 	const delay = frameAt + slice - performance.now();
-	if (delay >= 1) timer = setTimeout(step, delay);
+	if (delay >= 1 && !core._ds_owes()) timer = setTimeout(step, delay);
 	else step();
 };
 
 function step() {
-	if (stage !== 'playing' || replyTimer !== null) return;
+	if (stage !== 'playing' || held) return;
 	timer = null;
 	sent = false;
 	let done;
 	try {
-		// Only while late, spend already-due time on the current
-		// command. Always yield on transmission or a frame boundary.
 		do {
-			const bits = held | pressed;
+			const bits = down | pressed;
 			done = core._ds_slice(bits & 0xfff, pen || tap ? x : -1, pen || tap ? y : -1, bits & BLOW ? 1 : 0);
 			if (!slice && !partial) {
 				pressed = 0;
 				tap = false;
 			}
 			partial = done === 2;
-			if (partial) {
-				// Resume on delivery. The timer bounds a silent peer without
-				// blocking the socket, UI input or cancellation.
-				replyTimer = setTimeout(resumeCommand, Math.ceil(core._ds_wait_ms()));
+			if (partial && core._ds_holds()) {
+				held = true;
+				heldAt = performance.now();
 				return;
 			}
+			if (partial) continue;
 			if (done < 0) return end('error');
 			slice++;
-		} while (!done && !sent && (!powered || slice % 2 ||
-			(virtualTime() < priorityEnd && frameAt + slice <= performance.now())));
+		} while (partial || (!done && !sent && (!powered || slice % 2 || core._ds_owes())));
 		if (done) {
 			frame++;
 			present();
 			slice = 0;
 			frameAt += frameMs;
-			// Preserve the DS clock across short browser stalls. Older
-			// records expire in the radio at 128 ms, so bound catch-up there.
+			// Keep the DS's speed across short stalls of the browser and
+			// short holds. Nobody waits for more, so more is not made up.
 			const now = performance.now();
 			if (now - frameAt > 128) frameAt = now - 128;
 		}
@@ -212,32 +186,26 @@ function step() {
 	} catch (err) { end('error'); }
 }
 
+/* The host of the match gives this DS its time. From each record that it
+ * waited for, or is late for, it may be one frame ahead of its own pace: its
+ * work is done then before the next command comes, and the host never waits
+ * for more than the network. */
+function lead() {
+	frameAt = Math.min(frameAt, performance.now() - slice - frameMs);
+}
+
 function receive(bytes) {
 	core.HEAPU8.set(bytes, scratch);
 	// A closed in-game radio drops frames, even while the room stays open.
 	if (!core._ds_receive(scratch, bytes.length)) return;
-	const kind = bytes[3];
-	if (replyTimer !== null) {
-		if ((kind === 2 && bytes[6] === command) || kind === 5) resumeCommand();
-		return;
-	}
-	if (kind === 3) return answered(bytes);
-	const at = virtualTime();
-	if (kind === 0 && bytes[28] === 0x10) {
-		// The association response establishes a new wireless clock.
-		radioOffset = radioTime(bytes) - at;
-		pendingTag = priorityEnd = 0;
-	} else if (kind === 1 && bytes[6]) {
-		// Radio TX header: length in bytes, 4 or 8 us per byte.
-		// Allow one slice of uncertainty and cap the target at the
-		// 128 ms radio queue lifetime. Keep normal pacing when on time.
-		const airtime = (bytes[26] | bytes[27] << 8) * (bytes[24] === 0x14 ? 4 : 8) / 1000;
-		pendingTag = bytes[6];
-		priorityEnd = Math.min(at + 128, radioTime(bytes) + airtime - radioOffset + 1);
-	} else return;
-	// Interrupt an idle timer only for a turn that is already due.
+	if (held) {
+		if (core._ds_holds()) return;
+		held = false;
+		if (told) tell();
+		if (bytes[3] !== 2) lead();     // an answer to its own command makes it no guest
+	} else if (core._ds_owes()) lead();
+	else return;
 	// A pending MessageChannel turn is reused, never duplicated.
-	if (frameAt + slice - performance.now() >= 1) return;
 	if (timer !== null) clearTimeout(timer);
 	step();
 }
@@ -285,6 +253,7 @@ function packet(data) {
 		early.length = 0;
 		status('playing');
 		frameAt = performance.now();
+		setInterval(tell, 250);
 		step();
 	} else end('error');
 }
@@ -359,13 +328,13 @@ onmessage = ({ data: m }) => {
 		visible = m.visible;
 		sound = m.sound;
 	} else if (m.clear) {
-		held = pressed = 0;
+		down = pressed = 0;
 		pen = tap = false;
 	} else if (m.pad !== undefined && stage === 'playing') {
 		// A tap wholly between frame polls must reach one frame.
 		const bits = m.pad | (m.blow ? BLOW : 0);
-		pressed |= bits & ~held;
-		held = bits;
+		pressed |= bits & ~down;
+		down = bits;
 		if (m.release) tap = false;
 		if (m.x >= 0) {
 			x = m.x;

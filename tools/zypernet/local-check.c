@@ -110,7 +110,7 @@ bool plat_resident_send(const plat_game_run *r)
 	CHECK(!r->console && !r->cheevos && !r->option_key && !r->option_value);
 	snprintf(name, sizeof name, "/fake/cores/%s_libretro.so", p->core);
 	CHECK(!strcmp(name, r->core));
-	if (t.pair) {
+	if (t.pair && strcmp(r->tag, "NDS")) {
 		char base[200];
 		snprintf(base, sizeof base, "paused=1\ttemporary=1%s\tmatch=/tmp/zn-test/play.sock\tsystem=%s\tseat=%d\tsaves=",
 		         mapped ? "\tstick=dpad" : "", p->system, t.host ? 0 : 1);
@@ -305,7 +305,7 @@ void plat_present(void) {}
 int menu_std_width(app *a) { return 320; }
 void menu_draw_styled(app *a, const menu_style *st, const char *h, const menu_row *rows, int n, int sel)
 {
-	const bool ds = t.mode == MP_WIRELESS && !t.pair;
+	const bool ds = t.mode == MP_WIRELESS && (!t.pair || t.system == mp_system("NDS"));
 	CHECK(n == (ds ? 7 : 3) && st->close == ds && rows[sel].live);
 	CHECK(ROW_IS_NOTE(rows[n - 1]) && rows[n - 1].label == T(S_MULTIPLAYER_PROGRESS));
 	if (ds) {
@@ -396,7 +396,7 @@ static void with_another(const pair_case *c, const char *tag, bool host)
 	CHECK(ok);
 	/* Each look at the keys is a look at the levels, and everything that the
 	 * game took is given back */
-	CHECK(t.levels == t.input && !t.setup && !t.end && !t.released && !t.off && !t.tips);
+	CHECK(t.levels == t.input && !t.setup && !t.end && !t.released && !t.off && (!t.tips || !strcmp(tag, "NDS")));
 	CHECK(!moved && !t.busy && !t.held && !t.paused && !g_ctl_game.on && !g_ctl_game.paused);
 	CHECK(*t.dir && access(t.dir, F_OK) != 0);
 }
@@ -408,6 +408,12 @@ int main(void)
 		for (unsigned k = 0; k < sizeof pairs / sizeof pairs[0]; k++) {
 			with_another(&pairs[k], two[i], true);
 			with_another(&pairs[k], two[i], false);
+		}
+	/* A DS stands still for the other one's radio: the same panel */
+	for (unsigned k = 0; k < sizeof pairs / sizeof pairs[0]; k++)
+		if (pairs[k].held) {
+			with_another(&pairs[k], "NDS", true);
+			with_another(&pairs[k], "NDS", false);
 		}
 	static const char *const tags[] = { "GB", "GBC", "GBA", "NES", "SFC", "N64" };
 	for (unsigned i = 0; i < sizeof tags / sizeof tags[0]; i++) {

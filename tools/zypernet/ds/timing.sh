@@ -14,9 +14,9 @@ docker run ${ZYPERNET_DS_CPUS:+--cpuset-cpus="$ZYPERNET_DS_CPUS"} --pull=never -
     -v "$root/tools/zypernet:/code/tools/zypernet:ro" -v "$root/src:/code/src:ro" \
     -v "$root/diatom/src:/code/diatom/src:ro" -v "$root/diatom/include:/code/diatom/include:ro" \
     -v "$root/diatom/port:/code/diatom/port:ro" \
-    -v "$root/mk/checks/check-zypernet.mk:/code/zn.mk:ro" \
+    -v "$root/mk/zypernet.mk:/code/mk/zypernet.mk:ro" -v "$root/mk/zypernet-host.mk:/code/mk/zypernet-host.mk:ro" \
     -v "$core:/probe/dsperate_libretro.so:ro" --entrypoint=/bin/sh "$image" -ec '
-        make -s -f zn.mk ZN_OUT=/tmp /tmp/zypernet
+        make -s -f mk/zypernet-host.mk ZN_OUT=/tmp /tmp/zypernet
         cc -std=gnu11 -O2 -Wall -Wextra -Werror -Idiatom/src tools/zypernet/ds/web/native.c \
             /probe/dsperate_libretro.so -pthread -Wl,-rpath,/probe -o /tmp/native
         exec python3 -B tools/zypernet/ds/timing.py --broker /tmp/zypernet \

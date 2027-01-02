@@ -326,7 +326,7 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 		g_ctl_game.paused = true;
 		levels_game_paused(true);
 		bool go = !stopping && a->running && !want_quit && !plat_run_power_pressed() && strcmp(why, "quit");
-		const bool held = pair && !radio && !strcmp(why, "link");
+		const bool held = pair && !strcmp(why, "link");
 		if (go && !played) {
 			if (radio) {
 				bool swap;
@@ -338,7 +338,7 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 			/* Once MENU is pressed here, this player's menu holds the two
 			 * games as the other one's does */
 			held_end end = held_match(a);
-			go = end == HELD_ON || (end == HELD_MENU && plat_resident_line("PAUSE") && continue_match(a, false, NULL));
+			go = end == HELD_ON || (end == HELD_MENU && plat_resident_line("PAUSE") && continue_match(a, false, radio ? &layout : NULL));
 		} else if (go) {
 			go = continue_match(a, !strcmp(why, "lid"), radio ? &layout : NULL);
 		}

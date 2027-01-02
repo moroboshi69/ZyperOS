@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Portable DS core for one Web Worker. Apply only to the pinned source."""
+"""DSperate for a radio that stands still, and as a portable core for one Web
+Worker. Apply only to the pinned source: prepare.py SRC, or --radio SRC for
+the handheld's core, which needs no more than the first part."""
 from pathlib import Path
 import re
 import sys
@@ -17,17 +19,30 @@ def section(s, start, end, value):
     return s[:left] + value + s[s.index(end, left):]
 
 
-def prepare(src):
+def radio(src):
+    """The DS can stop in the middle of a slice, right after the event of its
+    Wi-Fi timer that needs the other console, and says where its radio is.
+    No new lines in a header and nothing in the loop that the ARM64 JIT runs:
+    GCC finds the handheld's committed profile by both."""
     core = src / 'src/core'
-    # The Wi-Fi timer sends the CMD after the preamble. Yield in the
-    # interpreter loop immediately after the event, before the DS timer
-    # can enter the reply window. Browsers cannot block on a socket.
     f = core / 'sched/scheduler.h'
     decl = '  u64 run_until_or_frame(u64 until);'
-    f.write_text(replace(f.read_text(), decl, decl + '\n  bool yield_for_reply = false;'))
+    f.write_text(replace(f.read_text(), decl, decl +
+                         ' bool yield_for_radio = false; void stop_for_radio() { yield_for_radio = true; sl_.until = 0; }'))
     f = core / 'sched/scheduler.cpp'
     f.write_text(replace(f.read_text(), 'while (!done(until, until_frame)) {',
-                         'while (!done(until, until_frame) && !yield_for_reply) {'))
+                         'while (!done(until, until_frame) && !yield_for_radio) {'))
+    f = core / 'io/wifi.h'
+    decl = '  bool mp_active() const { return is_mp_ || is_mp_client_; }'
+    # listens() is the test of check_rx() before it looks for a frame
+    f.write_text(replace(f.read_text(), decl, decl +
+                         ' u64 clock() const { return us_timestamp_; } bool is_client() const { return is_mp_client_; }'
+                         ' bool listens() const { return !(reg(W_PowerState) & 0x0200) && (reg(W_RXCnt) & 0x8000) &&'
+                         ' reg(W_RXBufBegin) != reg(W_RXBufEnd); }'))
+
+
+def browser(src):
+    core = src / 'src/core'
     # Emscripten's <limits.h> has a PAGE_SIZE macro. Rename the internal
     # DS page size, never the host's system header or its value.
     for path in ('mem/page_table.h', 'mem/page_table.cpp', 'mem/bus.cpp', 'mem/bus.h',
@@ -59,4 +74,7 @@ def prepare(src):
 
 
 if __name__ == '__main__':
-    prepare(Path(sys.argv[1]))
+    source = Path(sys.argv[-1])
+    radio(source)
+    if sys.argv[1] != '--radio':
+        browser(source)

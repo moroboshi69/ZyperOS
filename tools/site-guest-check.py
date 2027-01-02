@@ -518,7 +518,7 @@ def hotspot(site, browser, tmp, program):
 def radio(peer, value):
     for _ in range(2000):
         frame = peer.recv(2065)
-        assert frame[:3] == b'DS\x02' and frame[4] == 1 and len(frame) <= 2064
+        assert frame[:3] == b'DS\x03' and frame[4] == 1 and len(frame) <= 2064
         if frame[3] == 0 and frame[52] == value: return
     raise AssertionError(f'no DS radio packet carrying {value}')
 

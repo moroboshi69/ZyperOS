@@ -427,7 +427,7 @@ def room(zipped=False, decline=False, corrupt=False):
             local.connect(str(d/'play.sock'))
             assert recv(s) == 'GO'
             for length in (0, 1, 109, 110, 1024, 2048):
-                packet = struct.pack('!2sBBBBHQ', b'DS', 2, 0 if length else 4, 1, 255, 0, 9001) + bytes(length)
+                packet = struct.pack('!2sBBBBHQ', b'DS', 3, 0 if length else 4, 1, 255, 0, 9001) + bytes(length)
                 send(s, packet, 2)
                 assert local.recv(4096) == packet
                 back = packet[:4] + b'\0' + packet[5:]
@@ -435,9 +435,9 @@ def room(zipped=False, decline=False, corrupt=False):
                 assert recv(s) == back
             # A partially received WebSocket packet and an ordinary
             # HTTP visitor must not block the other radio direction.
-            cmd = bytes([68, 83, 2, 1, 0, 255, 9, 0]) + bytes(48)
-            reply = bytes([68, 83, 2, 2, 1, 0, 9, 1]) + bytes(48)
-            ack = bytes([68, 83, 2, 3, 0, 255, 9, 0]) + bytes(48)
+            cmd = bytes([68, 83, 3, 1, 0, 255, 9, 0]) + bytes(48)
+            reply = bytes([68, 83, 3, 2, 1, 0, 9, 1]) + bytes(48)
+            ack = bytes([68, 83, 3, 3, 0, 255, 9, 0]) + bytes(48)
             chunk = record(reply, 2)
             s.sendall(chunk[:5])
             local.sendall(cmd)

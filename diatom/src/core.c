@@ -212,9 +212,13 @@ static bool bind_core(diatom_core *c)
 	{
 		void *radio = dlsym(c->handle, "retro_zypernet_radio");
 		void *alive = dlsym(c->handle, "retro_zypernet_radio_alive");
-		if (radio && alive) {
+		void *held = dlsym(c->handle, "retro_zypernet_radio_held");
+		void *rest = dlsym(c->handle, "retro_zypernet_radio_rest");
+		if (radio && alive && held && rest) {
 			memcpy(&c->zn_radio, &radio, sizeof radio);
 			memcpy(&c->zn_radio_alive, &alive, sizeof alive);
+			memcpy(&c->zn_radio_held, &held, sizeof held);
+			memcpy(&c->zn_radio_rest, &rest, sizeof rest);
 		}
 	}
 	/* Only the two ordinary, shipped cores implement this optional

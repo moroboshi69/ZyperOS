@@ -29,6 +29,7 @@ window.ZYPEROS_STRINGS = {
   "play.ds.loading": "Đang tải trò chơi",
   "play.ds.waiting": "Đang bắt đầu trò chơi",
   "play.ds.error": "Không thể bắt đầu trò chơi. Hãy xin chủ phòng mã mới.",
+  "play.ds.held": "Người chơi kia đã tạm dừng",
   "play.ds.blow": "Giữ để thổi",
   "play.ds.screens": "Màn hình",
   "play.ds.layout_stacked": "Xếp chồng",

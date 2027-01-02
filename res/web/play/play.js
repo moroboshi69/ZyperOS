@@ -99,6 +99,13 @@ function show(s, player) {
 	keysLamp();
 }
 
+/* A DS match stands still for the other player. It is still the match. */
+function held(on) {
+	if (state !== 'playing') return;
+	$('state').textContent = on ? t('play.ds.held') : document.title;
+	game.dataset.dot = on ? 'wait' : 'on';
+}
+
 /* ---- the picture --------------------------------------------------------- */
 
 const canvas = $('screen');
@@ -1295,7 +1302,7 @@ function play() {
 		$('soundsw').hidden = false;
 		canSound = true;
 		local = window.DSGuest({
-			canvas, game, t, stats: playStats, place, atDoor, secret: () => site ? site.key || '' : pass, keep: keyKeep,
+			canvas, game, t, stats: playStats, place, atDoor, held, secret: () => site ? site.key || '' : pass, keep: keyKeep,
 			start() {
 				game.hidden = false;
 				$('dsready').hidden = false;
