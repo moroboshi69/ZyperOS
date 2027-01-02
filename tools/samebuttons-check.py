@@ -173,7 +173,7 @@ def menu_to_row(sock, device, row=HUB):
     # drops what was pressed until then: its frames say that it has
     ask(sock, 'wait-frames 2')
     tap(sock, 'menu')
-    st = wait_state(sock, lambda s: s.get('game') is False and s.get('screen') == 'Game' and s.get('focus'))
+    st = wait_state(sock, lambda s: s.get('game') is False and s.get('screen') == 'Game' and s.get('focus') and s.get('takes'))
     for _ in range(16):
         was = st.get('cursor')
         if st.get('focus') == row:
@@ -185,9 +185,12 @@ def menu_to_row(sock, device, row=HUB):
 
 
 def open_list(sock, first):
-    """A on the row: Multiplayer's list, on `first`. Returns its state"""
+    """A on the row: Multiplayer's list, on `first`. Returns its state. It has
+    the focus from its first frame drawn, and takes an A (`takes`) only once it
+    is the panel on the screen, no more the menu that it came over: an A before
+    that is no answer to it, and did nothing"""
     tap(sock, 'a')
-    return wait_state(sock, lambda s: s.get('screen') == HUB and s.get('focus') == first)
+    return wait_state(sock, lambda s: s.get('screen') == HUB and s.get('focus') == first and s.get('takes'))
 
 
 def rows_are(sock, want):
@@ -300,7 +303,7 @@ def run(desk, tmp, device):
         check(st.get('focus') == TURNS, f'{device}: the list opens on Take Turns while it is on (on "{st.get("focus")}")')
         n_off, drawn = count(llog_path, off_l), ask(sock, 'state').get('cursor')
         tap(sock, 'a')
-        st = wait_state(sock, lambda s: s.get('cursor') == -1)
+        st = wait_state(sock, lambda s: s.get('cursor') == -1 and s.get('takes'))
         check(st.get('screen') == HUB and st.get('focus') == TURNS and st.get('cursor') != drawn, f'{device}: A opens its page')
         tap(sock, 'a')
         check(wait_state(sock, lambda s: s.get('game') is True).get('game') is True and count(llog_path, off_l) == n_off,
@@ -308,7 +311,7 @@ def run(desk, tmp, device):
         check(menu_to_row(sock, device), f'{device}: MENU once more')
         open_list(sock, TURNS)
         tap(sock, 'a')
-        wait_state(sock, lambda s: s.get('cursor') == -1)
+        wait_state(sock, lambda s: s.get('cursor') == -1 and s.get('takes'))
         n, d_off = count(llog_path, said_off), count(dlog_path, off_d)
         tap(sock, 'b')
         check(wait_count(llog_path, off_l, n_off) and wait_count(dlog_path, off_d, d_off), f'{device}: B there turns it off')
