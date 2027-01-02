@@ -11693,7 +11693,7 @@ function finish(f) {
 		say.title = job.action === "drive" ? tr("ZyperOS is ready to update") : job.action === "fresh" ? tr("ZyperOS Installed") : tr("ZyperOS is updated");
 		if (job.action === "drive") say.notes.push(tr("The games, music and saves are kept."));
 		if (job.action === "fresh" && job.later) say.notes.push(tr("After the first start, insert the card here again and choose Add or manage games."));
-		if (job.board) say.notes.push((PANELS[job.device] ? tr("If the screen stays black, pick another panel and install again.") : tr("If the screen stays black, pick another board and install again.")));
+		if (job.board) say.notes.push((PANELS[job.device] ? tr("If the screen stays black or white, pick another panel and install again.") : tr("If the screen stays black, pick another board and install again.")));
 	} else if (f.cancelled && onlyCopies) {
 		say.title = tr("Stopped");
 		say.head = copiedLine;
@@ -13340,7 +13340,7 @@ function demo() {
 		],
 		"rg35xxsp": [
 			{"id": "rg35xxsp-plus", "name": "Plus panel", "what": "The card's own default, the panel most units have.", "panel": null},
-			{"id": "rg35xxsp-v2", "name": "V2 panel", "what": "If the screen stays black with the plus panel, install again with this one.", "panel": "v2"}
+			{"id": "rg35xxsp-v2", "name": "V2 panel", "what": "If the screen stays black or white with the plus panel, install again with this one.", "panel": "v2"}
 		]
 	}/* /panels */;
 	$("ver").textContent = q.get("ver") || "1.0.6";

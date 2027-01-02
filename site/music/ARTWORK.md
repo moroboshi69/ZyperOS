@@ -1,6 +1,8 @@
 # Music scene artwork
 
-Asset: `site/music/retro-objects.png`.
+Asset: `site/music/retro-objects.webp`, the PNG the tool wrote in lossless WebP:
+every pixel the same, 1.15 MB for 1.89. The PNG, with the content credentials
+the tool put in it, is in the history at e7b758710.
 
 The built-in image generation tool made this transparent still life for the
 landing page. It shows a mix CD, clear case, and wired earbuds. The page

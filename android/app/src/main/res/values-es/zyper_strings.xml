@@ -106,7 +106,7 @@
     <string name="zy_board_not_sure_desc">No se escribe nada: la tarjeta maneja el panel %1$s, su valor predeterminado.</string>
     <string name="zy_board_hint_black">Si la pantalla queda en negro, elige otra placa e instala de nuevo.</string>
     <string name="zy_panel_title">¿Qué panel de pantalla tiene tu %1$s?</string>
-    <string name="zy_panel_sub">Las unidades vienen con uno de dos paneles, y la tarjeta no puede saber cuál tiene la tuya. Si la pantalla queda en negro, instala de nuevo con el otro.</string>
+    <string name="zy_panel_sub">Las unidades vienen con uno de dos paneles, y la tarjeta no puede saber cuál tiene la tuya. Si la pantalla queda en negro o en blanco, instala de nuevo con el otro.</string>
 
     <!-- Which ZyperOS -->
     <string name="zy_source_title">¿Qué ZyperOS?</string>
@@ -213,7 +213,7 @@
     <string name="zy_finished_update_what">Ponla en %1$s y enciéndela. Los juegos, la música y las partidas guardadas están como estaban.</string>
     <string name="zy_finished_put_in">Ponla en tu consola y enciéndela.</string>
     <string name="zy_finished_board">Si la pantalla queda en negro, elige otra placa e instala de nuevo.</string>
-    <string name="zy_finished_panel">Si la pantalla queda en negro, instala de nuevo con el otro panel de pantalla.</string>
+    <string name="zy_finished_panel">Si la pantalla queda en negro o en blanco, instala de nuevo con el otro panel de pantalla.</string>
     <string name="zy_done">Listo</string>
     <string name="zy_stopped">Detenido</string>
     <string name="zy_stopped_nothing">No se escribió nada.</string>
