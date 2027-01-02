@@ -149,7 +149,7 @@ time (it runs only where the card has already failed to boot).
 | Improved Speaker | a tuning made by ear on a unit on 1.1.2, with the line out at 0 dB | `res/speaker/rg35xxsp.tune`, [speaker tuning](../speaker-tuning.md) |
 | The headphone jack | works on one unit (2026-12-24, this change on 1.1.2): the speaker goes quiet as headphones go in, they play, and it returns as they come out, through restarts. Their volume window is the speaker's, walked by ear at both ends with the line out at 0 dB | below, "The hardware" and "The headphone jack" |
 | Wi-Fi, the hotspot | on one unit (2026-12-24) it joined a home network, and the hotspot came up in 1.4 s. On another (2026-12-26, [Board 449](https://zyperos.com/board/449)) a phone joined that hotspot and used Wi-Fi File Transfer on it | `board/rg35xxsp/rg35xxsp.config` |
-| Player 2 (NES and Super Nintendo), the Link Cable over Wi-Fi | built: p2d in the payload, the kernel's `INET_DIAG_DESTROY` for the link's cut; not tried | the profile's `player2` and `link_wifi`; below, "Player 2 and the Link Cable" |
+| A friend's browser in a game (NES and Super Nintendo), the Link Cable over Wi-Fi | built: the payload's `zypernet`; not tried | the profile's `guests` and `link_wifi`; below, "Multiplayer and the Link Cable" |
 | The charging screen, and a power-off with a charger in | built: lastoff reads the AXP717's `axp20x-usb`; not tried | `board/rg35xxsp/rootfs-overlay/etc/default/lastoff` |
 | File Transfer over the USB cable | built: usbrole owns the cable's link (ROLE=device, LINK_GADGET: the kernel has no role switch, its PHY follows the ID pin), binds the gadget at each power-in and tells a computer from a charger in its 3 s probe; the launcher asks it. Not tried | `board/rg35xxsp/rootfs-overlay/etc/default/usbrole`, `src/device/rg35xxsp_usb.h` |
 | Developer Tools' Power and USB page | the port's 5 V is `usb0-vbus` | the profile's `usb_5v` |
@@ -597,7 +597,7 @@ what the kernel sends for it.
   give the median, plus `dmesg | grep 'Run /init'` and the launcher's
   `boot: first frame` line from each.
 
-### 6. Player 2 and the Link Cable
+### 6. Multiplayer and the Link Cable
 
 Both go over the handheld's own Wi-Fi network, so start with that. Each step
 says what to see. Stop at the first one that fails and send the logs.
@@ -605,23 +605,25 @@ says what to see. Stop at the first one that fails and send the logs.
 1. **The hotspot.** MENU > Connections: turn Wi-Fi off. Open **Wi-Fi File
    Transfer**, point a phone's camera at the code and join. The page asks for
    the PIN on the phone. Leave the screen.
-2. **Player 2 on the hotspot.** Start an NES game for two players. MENU >
-   **Player 2** > **Phone**, and join with the phone's camera. The page says
-   `Connected`, and the phone shows the game. Play five minutes: the phone's
-   buttons move player 2, the picture keeps up, and the game's own speed and
-   sound stay as they were. The same in a Super Nintendo game.
-3. **Player 2 on your home Wi-Fi.** The same with both on that network.
-4. **Off again.** **Player 2** > **Off**, then quit the game: Wi-Fi is as it was
-   before, on or off.
+2. **A phone on the hotspot.** Start an NES game for two players. MENU >
+   **Multiplayer** > **Phone or Computer** > **Hotspot**, and join with the
+   phone's camera. The handheld goes back to the game, and the phone shows it.
+   Play five minutes: the phone's buttons move player 2, the picture keeps up,
+   and the game's own speed and sound stay as they were. The same in a Super
+   Nintendo game.
+3. **A phone on your home Wi-Fi.** The same with **Wi-Fi** and both on that
+   network.
+4. **Off again.** MENU > **Multiplayer** > **Phone or Computer**, B, then quit
+   the game: Wi-Fi is as it was before, on or off.
 5. **The Link Cable,** with a second ZyperOS handheld (each one with Wi-Fi) and
    a Game Boy game that links. Set **Core** to gambatte on both. The SP hosts and
    the other joins; then the other hosts and the SP joins. Both say
    `Linked with ...`, and a trade or a match goes through.
-6. **The cut.** While linked, turn the other handheld off. The SP's game goes on
-   after about six seconds: it does not stay frozen.
+6. **The link lost.** While linked, turn the other handheld off. After about six
+   seconds the SP says **Link Lost** and asks what next.
 
 In the logs: the `hotspot:` lines, and for the Link Cable the `link:` lines,
-`link: linked with ...` and, at step 6, `link: the game's link cut`.
+`link: linked with ...` and, at step 6, `link: ... left`.
 
 ### 7. Screen Colors and Night Mode
 

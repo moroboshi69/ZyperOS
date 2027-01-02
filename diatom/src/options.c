@@ -47,8 +47,8 @@
 #define MAX_OPTS    CORE_OPTIONS_MAX    /* the launcher's Core Settings' too */
 /* What a launcher asks for one game. 32 until 2026-11-22: ZyperOS sends
  * every system's options to every game (some 20), and the Game Boy's Link
- * Cable (its src/link.h) adds Gambatte's fourteen, the mode, the port and
- * the server's address a digit a key; the 33rd was refused. 64 until
+ * Cable added fourteen of Gambatte's until ZyperNet made its connection; the
+ * 33rd was refused. 64 until
  * 1.1.3: a player who set more than that for one core lost the rest. 208
  * bytes an entry. */
 #define MAX_PENDING CORE_OPTIONS_MAX

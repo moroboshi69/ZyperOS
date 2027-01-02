@@ -258,7 +258,7 @@ unsigned plat_side_light_parts(void) { return active->side_lights; }
 bool plat_rgb_lights(void)           { return active->side_lights && active->rgb_lights; }
 bool plat_one_light(void)            { return active->side_lights && active->one_light; }
 const dev_light_zone *plat_light_zones(void) { return plat_rgb_lights() ? active->light_zones : NULL; }
-bool plat_player2(void)              { return active->player2; }
+bool plat_guests(void)               { return active->guests; }
 bool plat_link_wifi(void)            { return active->link_wifi; }
 bool plat_link_cable(void)           { return active->link_cable; }
 bool plat_screen_colors_here(void)   { return active->screen_colors; }

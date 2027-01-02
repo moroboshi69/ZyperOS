@@ -249,15 +249,15 @@ live('folders', ('GBA', 'Commercial Owned'),
 live('look', PS1,
      ['menu', 500, 'r1', 400, 'r1', 400, 'l1', 500, 'right', 800, 'down', 'down', 300, 'a', 700,
       'right', 450, 'right', 450, 'right', 900], gap=300)
-# NES Player 2 over Super Mario Bros. 3: the in-game menu down to Player 2, the
+# NES Player 2 over Super Mario Bros. 3: the in-game menu down to Multiplayer, the
 # hotspot starting, its code waiting, and the friend's phone in
 NES_SNAP = '{art}/Nintendo_-_Nintendo_Entertainment_System/Named_Snaps/Super Mario Bros. 3 (USA).png'
 NES = ('NES', 'Super Mario Bros. 3 (USA).nes')
-shots('player2', [(NES, ['--screen', 'games', '--gamemenu', str(r), '--player2', 'off', '--backdrop', NES_SNAP], 200)
+shots('player2', [(NES, ['--screen', 'games', '--gamemenu', str(r), '--seat', 'off', '--backdrop', NES_SNAP], 200)
                   for r in range(5)] +
-      [(NES, ['--screen', 'games', '--player2', 'starting', '--backdrop', NES_SNAP], 600),
-       (NES, ['--screen', 'games', '--player2', 'hotspot', '--backdrop', NES_SNAP], 1600),
-       (NES, ['--screen', 'games', '--player2', 'connected', '--backdrop', NES_SNAP], 3300)])
+      [(NES, ['--screen', 'games', '--multiplayer', 'n64-hotspot-wait', '--backdrop', NES_SNAP], 600),
+       (NES, ['--screen', 'games', '--multiplayer', 'n64-hotspot', '--backdrop', NES_SNAP], 1600),
+       (NES, ['--screen', 'games', '--multiplayer', 'n64-joined', '--backdrop', NES_SNAP], 3300)])
 
 
 # ---- 1.0.5's last features: the in-game menu's tabs, the Scraper page -------
@@ -679,10 +679,10 @@ shots('r36-link', [(PKMN, PKMN_GM + ['--gamemenu', str(r), '--link', 'cable-tile
 # Wi-Fi adapter makes), its start, the code waiting, and the friend's phone
 # in. The strip at the foot of the paused game is Super Mario Bros. 3's own
 # status bar.
-R36_P2 = [(NES, ['--screen', 'games', '--gamemenu', str(r), '--player2', 'off', '--backdrop', NES_SNAP], ms)
+R36_P2 = [(NES, ['--screen', 'games', '--gamemenu', str(r), '--seat', 'off', '--backdrop', NES_SNAP], ms)
           for r, ms in ((0, 500), (1, 220), (2, 220), (3, 220), (4, 800))]
-shots('r36-p2', R36_P2 + [(NES, ['--screen', 'games', '--player2', k, '--backdrop', NES_SNAP], ms)
-                          for k, ms in (('off', 1100), ('starting', 700), ('hotspot', 1700), ('connected', 2400))],
+shots('r36-p2', R36_P2 + [(NES, ['--screen', 'games', '--multiplayer', k, '--backdrop', NES_SNAP], ms)
+                          for k, ms in (('webway', 1100), ('n64-hotspot-wait', 700), ('n64-hotspot', 1700), ('n64-joined', 2400))],
       card=V11, device=R36)
 
 # MENU > System > Sticks: let go, the left stick spun round its edge, the
@@ -1007,13 +1007,13 @@ shots('brick-update', [(PS1, ['--update'], 2000, update_state('1.1.1-rc.11', BRI
       card=V11, device=BRICK)
 
 # NES Player 2 on the Wi-Fi the Smart Pro has joined (1.1.1): the in-game
-# menu down to Player 2, its page on the network before A, then A and the
+# menu down to Multiplayer, the ways before A, then A and the
 # code with the PIN, waiting, and the friend's phone in (r36-p2 makes a
 # hotspot; its code and the phone come at the same moments)
-shots('sp-p2', [(NES, ['--screen', 'games', '--gamemenu', str(r), '--player2', 'network-off', '--backdrop', NES_SNAP], ms)
+shots('sp-p2', [(NES, ['--screen', 'games', '--gamemenu', str(r), '--seat', 'off', '--backdrop', NES_SNAP], ms)
                 for r, ms in ((0, 500), (1, 220), (2, 220), (3, 220), (4, 800))] +
-      [(NES, ['--screen', 'games', '--player2', k, '--backdrop', NES_SNAP], ms)
-       for k, ms in (('network-off', 1800), ('network', 1700), ('network-connected', 2400))],
+      [(NES, ['--screen', 'games', '--multiplayer', k, '--backdrop', NES_SNAP], ms)
+       for k, ms in (('webway', 1800), ('n64-wifi', 1700), ('n64-joined', 2400))],
       card=V11, device=SP)
 
 # MENU > LED Lights on the Smart Pro: MENU on its row, A, then down its six rows

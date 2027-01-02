@@ -70,13 +70,13 @@ const device_profile device_profile_brick = {
 	 * Hardware Check buzz it (a white and a red Brick, 2026-11-20 and 21),
 	 * so games run it, as a duty cycle (diatom/port/brick_motor.h) */
 	.rumble = true,
-	/* NES Player 2 on its own radio's hotspot (hostapd on the XR829,
+	/* A friend's browser in the game, on its own radio's hotspot (hostapd on the XR829,
 	 * plastron's brick_defconfig) and on the USB cable to a computer
 	 * (usb0, its own address, src/cableid.h). Not yet tried on a Brick
 	 * (1.1.1's test images). */
-	.player2 = true,
+	.guests = true,
 	/* The Link Cable over its own Wi-Fi, with a Brick or a Pixel 2, the
-	 * same hotspot as Player 2's; and over one USB-C cable (link_cable).
+	 * same hotspot as the browser's; and over one USB-C cable (link_cable).
 	 * plastron's kernel has its USB host back as TrimUI's firmware has it
 	 * (which powers USB-C sound dongles there: NextUI's issues 485, 715,
 	 * 865): ehci0 and ohci0, the AXP2202's drivevbus, Allwinner's USB

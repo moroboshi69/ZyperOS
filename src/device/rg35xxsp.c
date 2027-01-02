@@ -2884,7 +2884,7 @@ bool plat_has_wifi(void)      { return true; }
 int  plat_wifi_radio_on(void)  { return access("/sys/class/net/wlan0", F_OK) == 0 ? 1 : -1; }
 bool plat_wifi_radio_leave(long *coming) { (void)coming; return false; }
 /* Bluetooth, the GPU's shaders, one speaker, brightness on FUNCTION with a
- * volume key (key_event), the side lights and Player 2: its profile's
+ * volume key (key_event), the side lights and a browser guest: its profile's
  * (src/device/pixel2_profile.c). */
 
 /* ---- the chip's temperature ---- */

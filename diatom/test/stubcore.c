@@ -50,7 +50,7 @@
  * hands them over, STUBCORE_MBC3=mgba or gambatte (see mbc3 below;
  * test/gbclock.py).
  *
- * With STUBCORE_LINK, the Link Cable's option of Gambatte alone.
+ * It has the calls of the Link Cable, and no cable.
  * With STUBCORE_MGBA, a third option too, stubcore_start: start-crash dies in
  * retro_load_game, before RUNNING, as a core's bad setting can.
  *
@@ -89,7 +89,7 @@
  * And its controller ports: STUBCORE_PORTS=N says it has N (each a joypad,
  * SET_CONTROLLER_INFO), and STUBCORE_DEVICE_LOG=path writes down each
  * device the frontend gives a port, a line each, "port device", so
- * test/player2.py can see the guests' ports given a joypad.
+ * test/guest.py can see the guests' ports given a joypad.
  *
  * And a core as slow as a DS game on the Pixel 2: STUBCORE_FRAME_US=N takes
  * N microseconds in each retro_run (a sleep), and STUBCORE_SKIPPABLE=1 offers a
@@ -316,15 +316,15 @@ static struct retro_core_option_v2_definition mgba_defs[] = {
 	{ NULL, NULL, NULL, NULL, NULL, NULL, { { NULL, NULL } }, NULL },
 };
 static struct retro_core_options_v2 mgba_opts = { NULL, mgba_defs };
-/* STUBCORE_LINK: Gambatte's Link Cable option, as mk/patches/gambatte-link.patch
- * leaves it, for test/rewindlimits.py */
-static struct retro_core_option_v2_definition link_defs[] = {
-	{ "gambatte_gb_link_mode", "Game Boy Link Mode", NULL, NULL, NULL, NULL,
-	  { { "Not Connected", NULL }, { "Network Server", NULL }, { "Network Client", NULL }, { NULL, NULL } },
-	  "Not Connected" },
-	{ NULL, NULL, NULL, NULL, NULL, NULL, { { NULL, NULL } }, NULL },
-};
-static struct retro_core_options_v2 link_opts = { NULL, link_defs };
+/* The Link Cable's two calls, as mk/patches/gambatte-link.patch has them, for
+ * test/rewindlimits.py: the connection is kept, and nothing goes over it */
+static int link_fd = -1;
+void retro_zyperos_link_use(int fd)
+{
+	if (link_fd >= 0) close(link_fd);
+	link_fd = fd;
+}
+void retro_zyperos_link_pause(bool paused) { (void)paused; }
 /* STUBCORE_DISPLAY: the probe between two options its value shows and hides
  * (SET_CORE_OPTIONS_DISPLAY): Under while it is probe-default, Above while
  * it is any other, said at each load and in the callback, as PPSSPP says
@@ -374,7 +374,7 @@ void retro_set_environment(retro_environment_t cb)
 	keeps_ask("open");
 	cb(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &no_game);
 	/* As real cores declare theirs, from inside this call */
-	cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, getenv("STUBCORE_MGBA") ? &mgba_opts : getenv("STUBCORE_LINK") ? &link_opts : &probe_opts);
+	cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, getenv("STUBCORE_MGBA") ? &mgba_opts : &probe_opts);
 	if (getenv("STUBCORE_DISPLAY")) {
 		struct retro_core_options_update_display_callback up = { display_update };
 
@@ -1320,7 +1320,7 @@ static bool late_here(void) { return late_at >= 0 && (long)frame >= late_at; }
 /* STUBCORE_INPUT_LOG=path: a line a frame, the frame and the pads as the core
  * read them (1 << each RETRO_DEVICE_ID_JOYPAD_*), ports 0 to 3 in order, so a
  * test can say what the game saw - SELECT given late, a chord's buttons never
- * (test/hotkeys.py), the guests' buttons on ports 1 to 3 (test/player2.py). */
+ * (test/hotkeys.py), the guests' buttons on ports 1 to 3 (test/guest.py). */
 static void input_log(void)
 {
 	static FILE *f;
@@ -1348,7 +1348,7 @@ static void input_log(void)
 		                      RETRO_DEVICE_ID_ANALOG_X),
 		        (int)input_cb(1, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT,
 		                      RETRO_DEVICE_ID_ANALOG_X));
-	if (getenv("STUBCORE_P2_ANALOG"))
+	if (getenv("STUBCORE_GUEST_ANALOG"))
 		for (unsigned i = 0; i < 4; i++)
 			fprintf(f, " %d", (int)input_cb(1, RETRO_DEVICE_ANALOG, i / 2, i % 2));
 	fprintf(f, "\n");

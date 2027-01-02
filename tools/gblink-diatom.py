@@ -1,47 +1,46 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """The Link Cable on two Diatoms: Diatom's desktop build and Gambatte, with
-mk/patches/gambatte-link.patch, built for this computer, each Diatom told
-its side as the launcher tells it (src/link.c's link_opt_lines: the port,
-the server's twelve digits, the pause (both say "pause", so a menu on one
-pauses both), the numbers (both say "numbers", so a transfer made again is
-never taken twice) and the mode, as SETOPT over the paused game),
+mk/patches/gambatte-link.patch, built for this computer, each Diatom given
+its end of one connection as the launcher gives it (SETLINK over the paused
+game, with the connection on the line: src/resident.c's plat_resident_link),
 and tools/gblink-rom.py's test ROM in both. What crossed is read off each
 game's own screen (SAVE's preview=, the frame as Diatom has it).
 
     python3 tools/gblink-diatom.py check [--core C] [--diatom D]
-        both on this computer, over 127.0.0.1; exit 0 when:
-          A  START on the server's side: both screens say PASS (16 good
+        both on this computer, over 127.0.0.1 (the host's game is the one
+        that clocks first); exit 0 when:
+          A  START on the host's side: both screens say PASS (16 good
              bytes on each clock, none bad) within 30 s
           B  each side's count on one clock is the other's on the other
              (the same transfers), and what one sent last is what the
              other got last, give or take the transfer in flight
-          C  the menu open on the client for 3 s (PAUSE, as the launcher's
-             in-game menu): the server's game is held (PAUSED for=link)
+          C  the menu open on the joiner for 3 s (PAUSE, as the launcher's
+             in-game menu): the host's game is held (PAUSED for=link)
              within a second and stays held, says LINKBACK within a second
-             of the client's RESUME and goes on at its own RESUME (this
+             of the joiner's RESUME and goes on at its own RESUME (this
              script the launcher), no byte goes bad, and the counts go on
-          D  the cable pulled (the client's link runs through a stand-in
-             cable on 127.0.0.1 that can be pulled): both games held for
-             the link lost (PAUSED for=linklost) within a second; Link
-             Again on both (the link's options again, as the link screen
-             sends them, then RESUME): both go on where they were, no byte
-             bad (none read as 0xFF, none made twice) and the counts go on
-          E  the client's game ends (STOP): the server's held for the link
-             lost within a second; Keep Playing (the mode off, as
-             link_stop sends it, then RESUME): it runs alone, a save works,
-             and it is never held again
+          D  the cable pulled (the connection runs through a stand-in
+             cable that can be pulled): both games held for the link lost
+             (PAUSED for=linklost) within a second; Link Again on both (a
+             new connection, then RESUME): both go on where they were, no
+             byte bad (none read as 0xFF, none made twice) and the counts
+             go on
+          E  the joiner's game ends (STOP): the host's held for the link
+             lost within a second; Keep Playing (SETLINK on=0, as link_stop
+             says it, then RESUME): it runs alone, a save works, and it is
+             never held again
+          F  a connection where there is no game is closed at once (LINK
+             on=0), and the next game begins with no link
         skips (exit 0, "skipped") with no core built for this computer:
         tools/gblink-core.sh builds it
 
     python3 tools/gblink-diatom.py join HOST [--core C] [--diatom D]
-        this computer as the joiner of a Pixel 2 that hosts (Link Cable,
-        Host): the launchers' hello on port 56399 (src/link.h), saying
-        "pause numbers", Diatom the client of HOST's Gambatte once welcomed
-        (the pause on if the welcome says "pause" too, the numbers if it
-        says "numbers"), a beat every half
-        second, bye at the end; a menu on the Pixel 2 holds the game here
-        until it goes on (PAUSED for=link, LINKBACK, RESUME); the Pixel 2's
+        this computer as the joiner of a handheld that hosts (Link Cable,
+        Host) on the USB-C cable or its own Wi-Fi: ZyperNet's program
+        (build-native/zypernet) meets it as another handheld's would, and
+        Diatom gets the connection; a menu on the handheld holds the game here
+        until it goes on (PAUSED for=link, LINKBACK, RESUME); the handheld's
         game gone holds it too (PAUSED for=linklost), and it goes on alone
         (Keep Playing). In a window: Enter is START, arrows the d-pad, Z
         and X are B and A. Ctrl-C ends it.
@@ -50,7 +49,7 @@ The core is GBLINK_CORE, or build-native/gblink/gambatte_libretro.{dylib,so},
 or the one tools/gblink-core.sh built into this user's cache. Diatom is diatom/build/gblink/diatom (make
 check-gblink builds it there).
 """
-import argparse, os, random, select, shutil, signal, socket, struct, subprocess, sys, threading, time
+import argparse, os, select, shutil, signal, socket, struct, subprocess, sys, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -60,49 +59,55 @@ _spec = importlib.util.spec_from_file_location("gblink_rom", os.path.join(ROOT, 
 gbrom = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gbrom)
 
-GAME_PORT, BEAT_PORT = "56400", 56399          # src/link.h
-MODE = {"off": "Not Connected", "server": "Network Server", "client": "Network Client"}
+def pair():
+    """The two ends of one connection, as ZyperNet's program makes it between
+    two handhelds (src/zypernet/cable.c)"""
+    with socket.create_server(("127.0.0.1", 0)) as l:
+        a = socket.create_connection(l.getsockname())
+        b, _ = l.accept()
+    for s in (a, b):
+        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    return a, b
 
 
-def free_port(but=None):
-    """A game port free on 127.0.0.1 now, for a core's server of this run's:
-    one of the 21 Gambatte offers (56400 to 56420, its option's values,
-    which Diatom holds a SETOPT to), tried in a random order. Gambatte's
-    server listens on the port it is given and says none back, so the port
-    is found first. Two runs at once (two worktrees' gates) then do not
-    share one: with 56400 for both, one run's client met the other's server
-    and its own server could not bind"""
-    ports = [p for p in range(56400, 56421) if p != but]
-    random.shuffle(ports)
-    for port in ports:
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        try:
-            s.bind(("127.0.0.1", port))
-            return port
-        except OSError:
-            continue
-        finally:
-            s.close()
-    sys.exit("gblink: no game port free in 56400 to 56420")
+class Meeting:
+    """ZyperNet's program on the Link Cable, as the launcher starts it and
+    reads it (src/zypernet/launcher/session.c, mp_begin_cable): the host at
+    its own address, or the joiner for `host`'s"""
+    def __init__(self, own, host=None, name="Mac 0001", game="", port=None,
+                 program=os.path.join(ROOT, "build-native", "zypernet")):
+        mine, its = socket.socketpair()
+        args = [program, "--join" if host else "--host", "--cable", "1", "--bind", own,
+                "--label", name, "--title", game]
+        if host: args += ["--peer", host]
+        if port: args += ["--port", str(port)]
+        self.p = subprocess.Popen(args, stdin=its, stdout=its)
+        its.close()
+        self.s, self.said, self.fds = mine, b"", []
 
+    def ready(self, timeout):
+        """(the connection, the other one's name, its game), or the program's
+        last words"""
+        end = time.time() + timeout
+        while time.time() < end:
+            for l in self.said.split(b"\n")[:-1]:
+                l = l.decode(errors="replace")
+                if l.startswith("LINKED "):
+                    name, game = l[7:].split("\t", 1)
+                    self.s.close()      # it has it: the program ends
+                    return socket.socket(fileno=self.fds.pop()), name, game
+                if l.startswith("ERROR"): return l
+            if not select.select([self.s], [], [], 0.1)[0]: continue
+            b, fds, _, _ = socket.recv_fds(self.s, 512, 1)
+            self.fds += fds
+            if not b: return f"ended ({self.p.wait()})"
+            self.said += b
+        return None
 
-def opt_lines(role, addr, port=GAME_PORT, pause=True, numbers=True):
-    """src/link.c's link_opt_lines: the port, the address's twelve digits,
-    the pause (HOLD and GO, when both launchers say "pause"), the numbers
-    (numbered transfers, when both say "numbers") and the mode last; off is
-    the mode alone"""
-    out = []
-    if role != "off":
-        octs = [int(x) for x in addr.split(".")]
-        assert len(octs) == 4 and all(0 <= o <= 255 for o in octs), addr
-        digits = "".join(f"{o:03d}" for o in octs)
-        out.append(f"SETOPT\tkey=gambatte_gb_link_network_port\tvalue={port}")
-        out += [f"SETOPT\tkey=gambatte_gb_link_network_server_ip_{k + 1}\tvalue={d}"
-                for k, d in enumerate(digits)]
-        out.append(f"SETOPT\tkey=gambatte_gb_link_pause\tvalue={'enabled' if pause else 'disabled'}")
-        out.append(f"SETOPT\tkey=gambatte_gb_link_numbers\tvalue={'enabled' if numbers else 'disabled'}")
-    out.append(f"SETOPT\tkey=gambatte_gb_link_mode\tvalue={MODE[role]}")
-    return out
+    def end(self):
+        self.s.close()                  # the launcher gone: it ends by itself
+        try: self.p.wait(5)
+        except subprocess.TimeoutExpired: self.p.kill(); self.p.wait()
 
 
 def default_core():
@@ -213,14 +218,19 @@ class Diatom:
             out.append(l.decode(errors="replace"))
         return out
 
-    def link(self, role, addr, port=GAME_PORT, pause=True, numbers=True):
+    def given(self, conn):
+        """SETLINK with this end of a connection, or None for no link, as
+        src/resident.c's plat_resident_link; the launcher's own copy stays
+        `conn`"""
+        on = int(conn is not None)
+        socket.send_fds(self.s, [f"SETLINK\ton={on}\n".encode()], [conn.fileno()] if on else [])
+        return self.wait("LINK\t", 3) == f"LINK\ton={on}"
+
+    def link(self, conn):
         """As the launcher does it: over the paused game"""
         self.send("PAUSE")
         if not self.wait("PAUSED", 5): return False
-        ok = True
-        for l in opt_lines(role, addr, port, pause, numbers):
-            self.send(l)
-            ok = ok and (self.wait("OPTSET", 3) or "").endswith(l.split("\t")[1][4:])
+        ok = self.given(conn)
         self.send("RESUME")
         return ok
 
@@ -247,81 +257,46 @@ class Diatom:
 
 
 class Cable:
-    """A cable between the client's core and the server's, that can be
-    pulled: on 127.0.0.1:port, each connection passed to the server's core
-    on to_port, the link's two-byte units both ways. A pull passes no new
-    transfer (a unit whose second byte is not 128, the slave's answer) and
-    lets an answer still on its way through, then closes both ends: each
-    core reads the end of its link, as it does once its launcher cuts its
-    socket for the cable out. An answer lost on its way is the one case
-    the hold cannot mend (the transfer is made again, twice for the slave's
-    game); this cable never loses one."""
-    def __init__(self, port, to_port):
-        self.ls = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.ls.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.ls.bind(("127.0.0.1", port))
-        self.ls.listen(4)
-        self.to, self.pairs, self.bufs = to_port, [], {}
-        self.pulling, self.pull_at, self.done = False, None, False
+    """A cable between the two games that can be pulled: a connection at each
+    end (`host`, `joiner`) and the link's two-byte units passed both ways. A
+    pull passes no new transfer (a unit whose second byte is not 128, the
+    answer) and lets an answer still on its way through, then closes both
+    ends: each core reads the end of its link, as it does once its launcher
+    cuts it for the cable out. An answer lost on its way is
+    tools/gblink-loopback.c's --reply-lost."""
+    def __init__(self):
+        self.host, a = pair()
+        self.joiner, b = pair()
+        self.other, self.bufs = {a: b, b: a}, {a: b"", b: b""}
+        self.pull_at, self.done = None, False
         self.pulled = threading.Event()
         self.t = threading.Thread(target=self.loop, daemon=True)
         self.t.start()
 
-    def close_pair(self, pair):
-        for x in pair:
-            self.bufs.pop(x, None)
-            try: x.close()
-            except OSError: pass
-        if pair in self.pairs: self.pairs.remove(pair)
-
     def loop(self):
-        while not self.done:
-            socks = [self.ls] + [x for pair in self.pairs for x in pair]
-            try: r, _, _ = select.select(socks, [], [], 0.02)
-            except (OSError, ValueError): r = []
-            for x in r:
-                if x is self.ls:
-                    c, _ = self.ls.accept()
-                    try: srv = socket.create_connection(("127.0.0.1", self.to), 2)
-                    except OSError:
-                        c.close()
-                        continue
-                    for y in (c, srv):
-                        y.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                        self.bufs[y] = b""
-                    self.pairs.append((c, srv))
-                    continue
-                pair = next((pr for pr in self.pairs if x in pr), None)
-                if not pair: continue
-                other = pair[1] if x is pair[0] else pair[0]
-                try: d = x.recv(4096)
-                except OSError: d = b""
-                if not d:
-                    self.close_pair(pair)
-                    continue
+        while not self.done and not (self.pull_at and time.time() >= self.pull_at):
+            for x in select.select(list(self.other), [], [], 0.02)[0]:
+                d = x.recv(4096)
+                if not d: self.done = True
                 self.bufs[x] += d
                 while len(self.bufs[x]) >= 2:
                     u, self.bufs[x] = self.bufs[x][:2], self.bufs[x][2:]
-                    if self.pulling and u[1] != 128: continue
-                    try: other.sendall(u)
-                    except OSError: pass
-            if self.pull_at and time.time() >= self.pull_at:
-                for pair in list(self.pairs): self.close_pair(pair)
-                self.pulling, self.pull_at = False, None
-                self.pulled.set()
+                    if not self.pull_at or u[1] == 128: self.other[x].sendall(u)
+        for x in self.other:
+            try: x.shutdown(socket.SHUT_RDWR)
+            except OSError: pass
+            x.close()
+        self.pulled.set()
 
     def pull(self):
         """The cable out: no new transfer, the answers on their way through
         in the next 100 ms, then both ends closed"""
-        self.pulled.clear()
-        self.pulling, self.pull_at = True, time.time() + 0.1
+        self.pull_at = time.time() + 0.1
         return self.pulled.wait(2)
 
     def end(self):
         self.done = True
         self.t.join(1)
-        for pair in list(self.pairs): self.close_pair(pair)
-        self.ls.close()
 
 
 fails = []
@@ -346,22 +321,23 @@ def check(args):
     rom = os.path.join(tmp, "linktest.gb")
     with open(rom, "wb") as f: f.write(gbrom.rom())
     print(f"gblink: two Diatoms, {os.path.basename(core)}, the test ROM, over 127.0.0.1")
-    # START on the server's side once the link is surely up: the client
-    # connects within a second of its options (the patch's retry)
-    srv = Diatom("server", binary, tmp, {"DIATOM_INPUT_SCRIPT": "180:start;186:"})
-    cli = Diatom("client", binary, tmp)
+    # START on the host's side once the link is surely up
+    srv = Diatom("host", binary, tmp, {"DIATOM_INPUT_SCRIPT": "180:start;186:"})
+    cli = Diatom("joiner", binary, tmp)
     sides = (srv, cli)
-    cable = None
+    cables = []
     try:
         for d in sides: d.wait("READY", 5)
+        spare = Cable()
+        cables.append(spare)
+        taken = cli.given(spare.joiner)
+        spare.joiner.close()            # the last copy but Diatom's, if it has one
+        ck(not taken and spare.pulled.wait(1), "F  a connection given with no game is closed again (LINK on=0)")
         ck(all(d.run(core, rom) for d in sides), "both games run")
-        # The client's link through a cable that can be pulled (D)
-        port = free_port()
-        cport = free_port(but=port)
-        cable = Cable(cport, port)
-        ck(srv.link("server", "127.0.0.1", port), f"the server's 16 options taken (Network Server, 127.0.0.1:{port})")
-        ck(cli.link("client", "127.0.0.1", cport),
-           f"the client's 16 options taken (Network Client, 127.0.0.1:{cport}, the cable to {port})")
+        # Through a cable that can be pulled (D)
+        cables.append(Cable())
+        ck(srv.link(cables[-1].host), "the host's game has its end of the connection (LINK on=1)")
+        ck(cli.link(cables[-1].joiner), "the joiner's game has its end")
 
         # A
         end, vs, vc = time.time() + 30, None, None
@@ -376,38 +352,38 @@ def check(args):
         ck(passed(vs) and passed(vc), "A  both screens say PASS: bytes cross both ways on both clocks",
            (vs, vc))
 
-        # B: the client's counts, read between two of the server's, lie
+        # B: the joiner's counts, read between two of the host's, lie
         # between them. The games run on between the looks, and a look
         # waits for the last one's save: read one after the other and taken
-        # for the same moment, the client had gone 4 transfers on by its
-        # look on a loaded Mac (its INT TX 31, the server's EXT TX 27). A
+        # for the same moment, the joiner had gone 4 transfers on by its
+        # look on a loaded Mac (its INT TX 31, the host's EXT TX 27). A
         # game held for the link cannot be read (its frame is half run).
         vs2, _ = srv.look()
         if all(v and None not in v.values() for v in (vs, vc, vs2)):
             ck(vs["INT TX"] - 3 <= vc["EXT TX"] <= vs2["INT TX"] + 3
                and vs["EXT TX"] - 3 <= vc["INT TX"] <= vs2["EXT TX"] + 3,
-               "B  the server's INT TX is the client's EXT TX and back (the same transfers)",
+               "B  the host's INT TX is the joiner's EXT TX and back (the same transfers)",
                ((vs["INT TX"], vc["EXT TX"], vs2["INT TX"]), (vs["EXT TX"], vc["INT TX"], vs2["EXT TX"])))
             ck(vs["BAD"] == 0 and vc["BAD"] == 0 and vs2["BAD"] == 0, "B  no byte out of sequence on either side")
         else:
             ck(False, "B  the screens read", (vs, vc, vs2))
 
-        # C: the client's menu holds the server's game; this script is the
-        # server's launcher (src/launch_screen.c's PAUSED for=link)
+        # C: the joiner's menu holds the host's game; this script is the
+        # host's launcher (src/launch_screen.c's PAUSED for=link)
         before_s, _ = srv.look()
         cli.send("PAUSE"); cli.wait("PAUSED", 5)
         t = time.time()
         held = srv.wait("PAUSED\tfor=link", 3)
         ck(held is not None and time.time() - t <= 1.0,
-           "C  the client's menu holds the server's game too (PAUSED for=link within a second)",
+           "C  the joiner's menu holds the host's game too (PAUSED for=link within a second)",
            round(time.time() - t, 2))
         early = srv.wait("LINKBACK", 3)
-        ck(early is None, "C  and it stays held while the client's menu is open (no LINKBACK)")
+        ck(early is None, "C  and it stays held while the joiner's menu is open (no LINKBACK)")
         cli.send("RESUME")
         t = time.time()
         back = srv.wait("LINKBACK", 3)
         ck(back is not None and time.time() - t <= 1.0,
-           "C  the server's game is let go as the client's goes on (LINKBACK within a second)",
+           "C  the host's game is let go as the joiner's goes on (LINKBACK within a second)",
            round(time.time() - t, 2))
         srv.send("RESUME")
         ck(srv.wait("RUNNING", 3) is not None, "C  and it runs again at its launcher's RESUME")
@@ -415,7 +391,7 @@ def check(args):
         after_s, rs = srv.look()
         after_c, rc = cli.look()
         ck(after_s and after_c and after_s["BAD"] == 0 and after_c["BAD"] == 0,
-           "C  the client's menu open 3 s, both held: no byte went bad on either side",
+           "C  the joiner's menu open 3 s, both held: no byte went bad on either side",
            (after_s, after_c))
         ck(after_s and before_s and (after_s["INT TX"] + after_s["EXT TX"])
            > (before_s["INT TX"] + before_s["EXT TX"]) + 20,
@@ -423,25 +399,21 @@ def check(args):
 
         # D: the cable pulled. Each game held for the link lost, never a
         # 0xFF from the other one gone; Link Again on both, as the link
-        # screen does it (the link's options again over the held game,
-        # then RESUME), the client first as its core connects to the
-        # server's, which waits a second for it
+        # screen does it (a new connection to the held game, then RESUME)
         before_s, _ = srv.look()
         before_c, _ = cli.look()
-        ck(cable.pull(), "D  the cable pulled")
+        ck(cables[-1].pull(), "D  the cable pulled")
         t = time.time()
         lost = [d.wait("PAUSED\tfor=linklost", 3) for d in sides]
         took = round(time.time() - t, 2)
         ck(all(lost) and took <= 1.0,
            "D  both games held for the link lost (PAUSED for=linklost within a second)", (lost, took))
-        for d, role, p in ((cli, "client", cport), (srv, "server", port)):
-            ok = True
-            for l in opt_lines(role, "127.0.0.1", p):
-                d.send(l)
-                ok = ok and (d.wait("OPTSET", 3) or "").endswith(l.split("\t")[1][4:])
+        cables.append(Cable())
+        for d, conn in ((cli, cables[-1].joiner), (srv, cables[-1].host)):
+            ok = d.given(conn)
             d.send("RESUME")
             ck(ok and d.wait("RUNNING", 3) is not None,
-               f"D  Link Again on the {role}: its 16 options again, and it goes on")
+               f"D  Link Again on the {d.name}: a new connection, and it goes on")
         time.sleep(3)
         again = [d.wait("PAUSED", 0.1) for d in sides]
         ck(not any(again), "D  neither is held again", again)
@@ -454,18 +426,16 @@ def check(args):
            (after_c["INT TX"] + after_c["EXT TX"]) > (before_c["INT TX"] + before_c["EXT TX"]) + 20,
            "D  and the transfers go on where they were", (before_s, after_s, before_c, after_c))
 
-        # E: the client's game ends; the server's is held, and Keep
-        # Playing lets it go on alone (the mode off, as link_stop sends it)
+        # E: the joiner's game ends; the host's is held, and Keep
+        # Playing lets it go on alone (SETLINK on=0, as link_stop says it)
         cli.send("STOP")
         t = time.time()
         lost = srv.wait("PAUSED\tfor=linklost", 3)
         took = round(time.time() - t, 2)
         ck(lost is not None and took <= 1.0,
-           "E  the client's game ended: the server's held for the link lost within a second", took)
+           "E  the joiner's game ended: the host's held for the link lost within a second", took)
         cli.exited = cli.wait("EXIT", 3) is not None
-        off = opt_lines("off", None)[0]
-        srv.send(off)
-        ok = (srv.wait("OPTSET", 3) or "").endswith("gambatte_gb_link_mode")
+        ok = srv.given(None)
         srv.send("RESUME")
         ck(ok and srv.wait("RUNNING", 3) is not None, "E  Keep Playing: the link off, and it goes on")
         time.sleep(3)
@@ -481,7 +451,7 @@ def check(args):
                             os.path.join(args.keep, f"{d.name}.log"))
     finally:
         for d in sides: d.end()
-        if cable: cable.end()
+        for c in cables: c.end()
         shutil.rmtree(tmp, ignore_errors=True)
     if fails:
         print(f"gblink: {len(fails)} failed")
@@ -491,98 +461,53 @@ def check(args):
     return 0
 
 
-def wire(kind, name, game, words=None):
-    """src/link.c's link_wire: a fifth field, the words (LINK_FEATURES), on
-    hello and welcome"""
-    flat = lambda s: s.replace("\t", " ").replace("\n", " ").replace("\r", " ")
-    tail = f"\t{flat(words)}" if words is not None else ""
-    return f"ZLINK1\t{kind}\t{flat(name)}\t{flat(game)}{tail}".encode()
-
-
-def wire_read(b):
-    f = b.decode(errors="replace").split("\t")
-    return (f[1], f[2]) if len(f) >= 3 and f[0] == "ZLINK1" else (None, None)
-
-
-def wire_words(b):
-    """The words of a hello or welcome, a list; none from an older ZyperOS"""
-    f = b.decode(errors="replace").split("\t")
-    return f[4].split() if len(f) >= 5 and f[0] == "ZLINK1" else []
-
-
 def join(args):
-    """This computer as a joiner: src/link.c's hello, welcome and beat"""
+    """This computer as a joiner, with ZyperNet's own program"""
     core = args.core or default_core()
     if not core or not os.path.exists(core):
         sys.exit("no Gambatte built for this computer: tools/gblink-core.sh")
-    host, name = args.host, args.name
-    # The address this computer has toward the host, for the beat's socket:
-    # the host answers to the hello's address on port 56399 (link.c's say)
     me = args.me
     if not me:
-        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        probe.connect((host, BEAT_PORT))
-        me = probe.getsockname()[0]
-        probe.close()
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    s.bind((me, BEAT_PORT))
-    print(f"gblink: this computer is {me}, saying hello to {host}:{BEAT_PORT} as {name}")
+        # The address this computer has toward the host. No datagram goes.
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect((args.host, 9))
+            me = probe.getsockname()[0]
+    print(f"gblink: this computer is {me}, and joins {args.host} as {args.name}")
     rom = args.rom
     tmp = scratch.folder("gblink-join-")
     if not rom:
         rom = os.path.join(tmp, "linktest.gb")
         with open(rom, "wb") as f: f.write(gbrom.rom())
     d = Diatom("joiner", args.diatom, tmp, visible=not args.headless)
-    stop = []
+    meeting, conn, stop = None, None, []
     signal.signal(signal.SIGINT, lambda *_: stop.append(1))
     try:
         d.wait("READY", 5)
         if not d.run(core, rom): sys.exit("Diatom did not run the game")
-        game = os.path.basename(rom)
-        peer, linked, sent, heard = None, False, 0.0, time.time()
-        t0 = time.time()
-        while not stop:
-            now = time.time()
-            if not linked and now - sent >= 0.5:
-                s.sendto(wire("hello", name, game, "pause numbers"), (host, BEAT_PORT)); sent = now
-                if now - t0 > 30: print("gblink: the host did not answer in 30 s"); break
-            if linked and now - sent >= 0.5:
-                s.sendto(wire("beat", name, game), (host, BEAT_PORT)); sent = now
-            r, _, _ = select.select([s], [], [], 0.1)
-            if r:
-                b, frm = s.recvfrom(512)
-                kind, who = wire_read(b)
-                if frm[0] != host or not kind: continue
-                if not linked and kind == "busy":
-                    print(f"gblink: {who} is linked with another"); break
-                if not linked and kind == "welcome":
-                    peer, linked, heard = who, True, now
-                    pause = "pause" in wire_words(b)
-                    numbers = "numbers" in wire_words(b)
-                    ok = d.link("client", host, pause=pause, numbers=numbers)
-                    print(f"gblink: {who} welcomes us; Diatom the client of {host}:{GAME_PORT}: "
-                          f"{'options taken' if ok else 'OPTIONS REFUSED'}"
-                          f"{'' if pause else '; an older ZyperOS: a menu there pauses nothing here'}")
-                elif linked and kind == "bye":
-                    print(f"gblink: {peer} left the link"); break
-                elif linked:
-                    heard = now
-            # The launcher's part in the hold: the game held while the
-            # Pixel 2's is paused, and on again when Diatom says LINKBACK
-            for l in d.lines() if linked else []:
+        meeting = Meeting(me, args.host, args.name, os.path.basename(rom))
+        met = meeting.ready(30)
+        if not isinstance(met, tuple):
+            print(f"gblink: not linked ({met or 'the host did not answer in 30 s'})")
+            return 1
+        conn, peer, game = met
+        print(f"gblink: linked with {peer}, which plays {game}: "
+              f"{'the game has the connection' if d.link(conn) else 'THE GAME TOOK NO CONNECTION'}")
+        # The launcher's part: the game held while the other one's is paused,
+        # and on again when Diatom says LINKBACK
+        while not stop and d.p.poll() is None:
+            for l in d.lines():
                 if l.startswith("PAUSED\tfor=linklost"):
                     # The launcher's question; here always Keep Playing
-                    d.send(opt_lines("off", None)[0]); d.send("RESUME")
+                    d.given(None); d.send("RESUME")
                     print(f"gblink: {peer}'s game went: this one goes on alone (Keep Playing)")
                 elif l.startswith("PAUSED\tfor=link"): print(f"gblink: {peer} paused its game: this one is held")
                 elif l == "LINKBACK": d.send("RESUME"); print("gblink: it goes on")
-            if linked and now - heard > 6:
-                print(f"gblink: link lost (no beat from {peer} for 6 s)"); break
-            if d.p.poll() is not None: break
+            time.sleep(0.1)
     finally:
-        if linked:
-            for _ in range(2): s.sendto(wire("bye", name, ""), (host, BEAT_PORT))
+        if meeting: meeting.end()
+        if conn:
+            try: conn.shutdown(socket.SHUT_RDWR)
+            except OSError: pass
         d.end()
         print(f"gblink: Diatom's log in {d.tmp}/diatom.log")
     return 0
@@ -598,9 +523,9 @@ def main():
         if n == "check":
             p.add_argument("--keep", help="a folder for each side's last screen and log")
         else:
-            p.add_argument("host", help="the Pixel 2 that hosts: its own address on the cable (its File Transfer "
+            p.add_argument("host", help="the handheld that hosts: its own address on the cable (its File Transfer "
                                         "page, tools/cable-host), 10.42.1.1 on its Wi-Fi")
-            p.add_argument("--name", default="Mac 0001", help="how the Pixel 2 names this computer")
+            p.add_argument("--name", default="Mac 0001", help="how the handheld names this computer")
             p.add_argument("--rom", help="the game (default: tools/gblink-rom.py's test ROM)")
             p.add_argument("--me", help="this computer's address toward the host (default: the route's)")
             p.add_argument("--headless", action="store_true", help="no window, no sound")

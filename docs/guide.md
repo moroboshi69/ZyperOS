@@ -567,7 +567,7 @@ as `chdman createdvd` makes. Achievements do not work for a
 | **F1/F2** | brightness, everywhere, including in game |
 | **MENU** (on the systems row) | the ZyperOS menu - settings that are about the firmware |
 | **MENU** (inside a system) | that system's menu, below |
-| **MENU** (in game) | the in-game menu, in four tabs that L1 and R1 go round: **Game** (Continue, Save, Load, Undo Load after a load, Quick Slot, Disc in a game on more than one disc, Multiplayer on NES, SNES, Nintendo 64, GB, GBC, GBA and Nintendo DS, Player 2 on other supported systems, Core Settings, Cheats, Achievements, Reset, Quit), **Display** (Display, Shader, Strength while the shader is an old screen, a DS game's Screens, Swap Screens and Stylus, and On-Screen Stats), **Controls** (what each button does, Pak in a Nintendo 64 game) and **Achievements** (the game's list, A opening one, or why it has none; A on the Game tab's Achievements row turns to it). See **Changing a button** below and **Player 2**. It opens when you let go, so MENU can be held for brightness, and it opens on the tab and row you left while you play the same game |
+| **MENU** (in game) | the in-game menu, in four tabs that L1 and R1 go round: **Game** (Continue, Save, Load, Undo Load after a load, Quick Slot, Disc in a game on more than one disc, Multiplayer in a game two can play, Core Settings, Cheats, Achievements, Reset, Quit), **Display** (Display, Shader, Strength while the shader is an old screen, a DS game's Screens, Swap Screens and Stylus, and On-Screen Stats), **Controls** (what each button does, Pak in a Nintendo 64 game) and **Achievements** (the game's list, A opening one, or why it has none; A on the Game tab's Achievements row turns to it). See **Changing a button** below and **Player 2**. It opens when you let go, so MENU can be held for brightness, and it opens on the tab and row you left while you play the same game |
 | **X** (in the in-game menu) | Quit, from any row of any tab: the game ends and the shelf comes back, as A on Quit does. The Quit row shows the X button to remind you |
 | **SELECT+R1** (in game) | quick save: a state into the Quick Slot |
 | **SELECT+L1** (in game) | quick load: the state in the Quick Slot |
@@ -1040,7 +1040,7 @@ At the top are the time, the date and the battery. Under them are the song, the 
 - **File Transfer**, **Lock Screen** and **Power Off:** **A** opens it or does it. Power Off asks first.
 - **Record Screen**, over a game that your handheld records, and everywhere where it [records the whole screen](#controls-and-menus): **A** closes Quick Settings and starts a video of the screen, as MENU+L1 held does, over a game or a port too. Its line says Off, or how long the video has run. **A** again stops it.
 - **Private Network**, once you are signed in: **A** turns it on or off, and you stay signed in. **X** opens [its page](#private-network).
-- **Player 2**, over a paused game that can have one: **A** opens [its page](#player-2).
+- **Multiplayer**, over a paused game that can have a second player: **A** opens [its list](#player-2).
 - **Share Games:** **A** opens [its page](#share-games), to send games to another handheld or to receive them. Its line says Sending, Receiving or Waiting while games move. With no Wi-Fi it is there on a handheld that can send over a USB-C cable.
 - **Share Screen:** its line says Off, On, or how many watch. **A** opens [its page](#share-screen), to start a share or to stop one, and **B** there is Quick Settings again. Over a port it is there while a share runs.
 
@@ -2635,7 +2635,12 @@ nothing: no Wi-Fi adapter, DAC or Link Cable on it (it says so as you turn
 it on). Use a USB-A to USB-C cable from the computer. With no Wi-Fi seen
 while it is on, **MENU > Connections > Wi-Fi** and the home of a card with
 no games say **Turn off SSH over USB first**; A on that row opens the switch,
-and B brings you back to Wi-Fi. Developer Mode turned off turns it off too.
+and B brings you back to Wi-Fi. A page that needs the cable to another handheld
+([Share Games](#share-games), [Multiplayer](#multiplayer), the
+[Link Cable](#link-cable)) asks **Turn SSH Off**: **Turn Off** turns the
+switch off and the page goes on, and **B** leaves it on and goes back. It
+stays off after; turn it on again with **SSH** in Quick Settings or on this
+page. Developer Mode turned off turns it off too.
 
 On a development image (one built with the developer's key, whose SSH
 starts at boot), **Developer Mode** (MENU > System) keeps the
@@ -2718,8 +2723,8 @@ PICO-8 the same way, a pad plugged in while they run too. On a handheld with
 no sticks of its own, plug the pad in before you open a port that needs
 sticks: a pad that comes later has its buttons and d-pad at once, its left
 stick is the d-pad, and its sticks work from the port's next start. A friend
-can play player 2 on it: the Player 2 page has it as
-[Controller](#a-controller).
+can play player 2 on it: **Multiplayer** has it as
+[USB Controller](#a-usb-controller).
 
 - **Pads.** Xbox pads and the ones that speak their protocol, PlayStation's
   and most that call themselves a gamepad. **A** is the button with an A on
@@ -2914,13 +2919,20 @@ Read the new game prompt before you leave your current game.
   The guest selects the game and checks the room number.
   If the host starts a hotspot, join it in Wi-Fi settings first.
   For a USB data cable, choose **USB Cable** on both handhelds.
+  If a handheld asks **Turn SSH Off**, choose **Turn Off**: SSH over USB uses the same port.
   Compare the eight digits on both screens. Cancel if they differ.
   Both players must agree before the host sends a temporary game copy.
   Only share games that you have permission to share.
   On NES, SNES, N64, GB, GBC and GBA, a match between two handhelds stops any active screen share.
+  Volume, brightness and mute work on each handheld during the match.
+  Press **MENU** to pause. Both games stop, and the other handheld shows **The other player paused**.
+  Choose **Continue** to go on, or **Quit** to end the match. On the other handheld, **X** ends it too.
+  To leave at once, hold **MENU** and **START** for one second.
 * For Nintendo DS, choose **Two Handhelds** or **Phone or Computer**.
   For a browser, use a trusted Wi-Fi network, a hotspot or a computer on the USB cable.
-  Scan the QR code. Alternatively, open the address on the handheld and enter the Game PIN.
+  Scan the QR code. Alternatively, open the address on the handheld. On Wi-Fi, enter the Game PIN.
+  On Wi-Fi, the code opens a page on `zyperos.com`. The handheld asks once whether it can reach that page.
+  Without internet, the code opens the handheld's own page.
   The usual address is `http://zyperos.local`. Press **Y** for the IP address.
   The host approves a temporary copy. The browser connection uses no encryption.
   The guest can keep the copy. The phone shows the game title, transfer progress and verification status.
@@ -2942,7 +2954,8 @@ Read the new game prompt before you leave your current game.
   The host gives the guest a single-use room code. It expires after 90 seconds.
   After the guest joins, compare the separate pairing codes.
   Slow connections can interrupt DS games. This feature does not connect to Nintendo services.
-* On NES, SNES, Nintendo 64, GB, GBC and GBA, choose a phone or USB controller.
+* On NES, SNES, Nintendo 64, GB, GBC and GBA, choose **Phone or Computer** or **USB Controller**.
+  The pages are the same as for Nintendo DS.
   NES, SNES and Nintendo 64 games use two controllers on one console.
   GB, GBC and GBA games use two linked consoles.
   The phone shows the second screen. A USB controller uses the handheld display.
@@ -2974,10 +2987,15 @@ See the [keyboard and gamepad controls](../tools/zypernet/STREAMING.md#nintendo-
 
 ## Player 2
 
-Who plays the game's second player: nobody, your own buttons (**Same
-Buttons**, for a game played in turns, the players passing the handheld),
+Who plays the game's second player: nobody, your own buttons (**Take
+Turns**, for a game played in turns, the players passing the handheld),
 a friend on a controller plugged into the handheld, or a friend on their
 phone or on a computer, with nothing to install.
+
+All of it is in **MENU > Game > Multiplayer**, on every system. The list has
+only what the game and the handheld can do. The row says who has player 2:
+`Off`, `Take Turns`, `USB Controller`, `Waiting` (a browser can join, nobody
+plays yet) or `Connected`.
 
 ### Invite a friend
 
@@ -3019,14 +3037,9 @@ Press **MENU** on the handheld to see the reminder again.
 On the phone, open **Screens**.
 See [Multiplayer](../tools/zypernet/MULTIPLAYER.md) for connection options and save behavior.
 
-### Player 2 controls
+### Take Turns
 
-When a phone or controller joins on this page, the menu closes and the game resumes.
-A second handheld starts a separate match.
-
-### Same Buttons
-
-<div align="center"><img src="../res/readme/player2-same.png" width="420" alt="The Player 2 page over a paused game: Off, Same Buttons, Controller and Phone at its top, Same Buttons in force. One handheld, two players, in turns. A handheld with 1P and 2P both lit; Your buttons play player 1 and player 2 together. Pass the handheld at each turn; nothing to press."></div>
+<div align="center"><img src="../res/readme/multiplayer-turns.png" width="420" alt="Multiplayer's Take Turns page over a paused game: the game, one handheld for the two players, and the keys to go on with the game or to stop"></div>
 
 On every handheld, in a game of a system that had a second controller (NES,
 SNES, Genesis, Master System, SG-1000, TurboGrafx-16, Atari 2600, 5200 and
@@ -3036,39 +3049,36 @@ be player 1 and player 2 at once. A game that takes turns (Super Mario
 Bros., a golf game, a puzzle game with two players) then hears player 2 on
 the same buttons: pass the handheld at each turn, with nothing to press.
 
-On NES or SNES, open **MENU > Game > Multiplayer > Take Turns**.
-Select **Same Buttons** on the Player 2 page.
-On other systems in the list, highlight **MENU > Game > Player 2**.
-Press Right to select **Same Buttons**.
-Select **Off** to stop sharing the buttons.
-The next game starts with **Same Buttons** off.
+1. Open **MENU > Game > Multiplayer**.
+2. Select **Take Turns**. The game goes on with it at once.
+3. To stop, open **Multiplayer** again, select **Take Turns** and press **B**.
+
+Left and Right on the **Multiplayer** row turn it on and off too. Releases
+before this one named it **Same Buttons**.
+The next game starts with **Take Turns** off.
 
 For GB, GBC and GBA, use two linked consoles.
 For an existing GB or GBC save, see [Link Cable](#link-cable).
 
-### A controller
+### A USB controller
 
 On a handheld that reads [a USB pad or keyboard](#a-usb-pad-or-keyboard), a USB controller normally controls player 1.
-Connect the controller. Follow the instructions for your system.
+Connect the controller. Then open **MENU > Game > Multiplayer > USB Controller**.
 
-- On NES, SNES or Nintendo 64, open **MENU > Game > Multiplayer > USB Controller**.
-  Select **Controller** on the Player 2 page.
-- On GB, GBC or GBA, select **USB Controller** in **Multiplayer** to start a temporary linked match.
+- In a game of a system in the list above, and on Nintendo 64, the controller is player 2 at once and the game goes on.
+- On GB, GBC or GBA, ZyperOS asks first and starts a temporary linked match.
   The handheld shows both screens.
-- On other systems in the **Same Buttons** list, open **MENU > Game > Player 2**.
-  Choose **Controller**.
 
-Nintendo DS offers **Two Handhelds** and **Phone or Computer**.
-The following controller settings apply to the Player 2 page.
-The page detects a controller when you connect it. Without one, it dims **Controller**.
+Nintendo DS has **Two Handhelds** and **Phone or Computer**, and no controller.
+To give the controller back to player 1, open **USB Controller** again and press **B**.
 
 The next game starts with the controller on player 1.
 If you disconnect it during play, ZyperOS keeps your choice.
 A notice says
 **Player 2** left the game, and joined it when the controller is back. A
-friend's phone wins here too: starting it gives the controller back to
-player 1 (a pop-up says **Controller** over **Player 1**), and while the
-phone is on, Controller cannot be chosen. USB controllers only, and a
+friend's browser wins here too: starting it gives the controller back to
+player 1 (a pop-up says **USB Controller** over **Player 1**), and while the
+browser is on, USB Controller cannot be chosen. USB controllers only, and a
 keyboard counts as one; two plugged in are one player.
 
 ### A friend's phone
@@ -3081,7 +3091,7 @@ For Nintendo 64, see [Nintendo 64 multiplayer](#nintendo-64-multiplayer) for pho
 
 <table>
   <tr>
-    <td align="center"><img src="../res/readme/player2-hotspot.png" width="320" alt="Player 2's page over a paused NES game: Off, Same Buttons, Controller and Phone at its top, Phone in force. Scan with your phone's camera; the game opens. A QR code, the network ZyperOS-7A2B and its password, Or open 10.42.1.1/play, and Player 2 waiting"><br><sub>On the handheld: scan to join</sub></td>
+    <td align="center"><img src="../res/readme/multiplayer-hotspot.png" width="320" alt="Multiplayer's Phone or Computer page on the handheld's own network: a QR code, the network's name and its password, and the keys to go on and to stop"><br><sub>On the handheld: scan to join</sub></td>
     <td align="center"><img src="../res/readme/play-phone.png" width="150" alt="The play page on a phone held upright: Player 2, Sound and Picture at the top, the game's picture, SELECT and START under it, then a large d-pad and B and A in pixel art, low on the screen"><br><sub>On the phone</sub></td>
     <td align="center"><img src="../res/readme/play-phone-side.png" width="330" alt="The play page on a phone on its side: the picture the whole height in the middle, SELECT and the d-pad at the left, START, B and A at the right"><br><sub>On its side</sub></td>
   </tr>
@@ -3089,54 +3099,52 @@ For Nintendo 64, see [Nintendo 64 multiplayer](#nintendo-64-multiplayer) for pho
 
 </div>
 
-In an NES or SNES game, open **MENU > Game > Multiplayer > Phone or Computer**.
-The Player 2 page shows the connection state.
-`Off`, `Same Buttons`, `Controller`, `Phone · Waiting` (on, with nobody playing yet),
-`Phone · Connected`, or `Cable · Waiting` and `Cable · Connected` while the
-USB cable is the way. A on the row opens its page over the paused game. Its
-top is the choice: **Off**, **Same Buttons**, **Controller** where the
-handheld reads one, and **Phone** (**Cable** when
-the USB cable is the way), the one in force with a tick. Left and Right move
-along them, the page shows what each one is, and **A** takes the one under
-the cursor. **A** on Phone starts it at once:
+In an NES, SNES or Nintendo 64 game, open **MENU > Game > Multiplayer > Phone or Computer**.
+On GB, GBC and GBA the pages are the same, and ZyperOS asks before it starts a temporary linked match.
+Select how the friend connects:
 
 | | |
 |---|---|
-| **On a Wi-Fi network** (the handheld joined your home Wi-Fi, say) | the page shows a QR code, the network's name and a four-digit **Game PIN**, with the address to open under them (`192.168.1.73/play`, say). The friend's phone or computer is on the same network: the phone's camera on the code opens the game at once, and a browser that opens the address asks for the PIN first. The handheld stays on its network, the internet too. The PIN is new for each game, and the same all game, so the friend's page comes back by itself after you stop and start Player 2 |
-| **With Wi-Fi** (an adapter in, on the Pixel 2 and the R36S; always, on the Brick, the Smart Pro and the RG35XX SP) and no network joined | the handheld makes its own Wi-Fi network, as File Transfer does with no network around, and shows its QR code, the network's name and its password. The friend points the phone's camera at the code and joins; the game opens on the phone by itself, in its sign-in sheet. If it does not, open `10.42.1.1/play` in the phone's browser, which the page says under the password |
-| **With a computer on the USB cable** | the cable's link comes up, as USB File Transfer's does, and the page says to open `zyperos.local/play` on the computer (the handheld's own address with `/play`, as the File Transfer page shows it, works too). Windows 10 has no driver for the link, as for USB File Transfer. The R36S's port cannot tell a computer until it is held for one, so its page offers the cable whenever nothing is plugged into the port, and says to use a USB-A to USB-C cable from the computer: A holds the port, then plug the computer in |
-| **With neither** (a Pixel 2 with no adapter in, or an R36S with an accessory in its port that is no Wi-Fi adapter) | Phone is dim, the page says to plug in a Wi-Fi adapter or a computer, and A on it does nothing until you do. The page sees one plugged in while it is open. Off and Same Buttons still work |
+| **Wi-Fi** (the handheld joined your home Wi-Fi, say) | the page shows a QR code, the address and a four-digit **Game PIN**. The friend's phone or computer is on the same network: the phone's camera on the code opens the game at once, and a browser that opens the address asks for the PIN first. **Y** shows the IP address, for a browser that does not find the name. The handheld stays on its network, the internet too. The PIN is new for each game, and the same all game, so the friend's page comes back by itself after you stop and start it |
+| **Hotspot** (a Wi-Fi adapter in, on the Pixel 2 and the R36S; always, on the Brick, the Smart Pro and the RG35XX SP) | the handheld makes its own Wi-Fi network, as File Transfer does with no network around, and shows its QR code, the network's name and its password. The friend points the phone's camera at the code and joins; the game opens on the phone by itself, in its sign-in sheet. If it does not, the page's next code opens it, or the address beside it. The next code comes once a phone has joined the network, or when you press **A** |
+| **USB Cable** | a computer on the cable: the link comes up, as USB File Transfer's does, and the page shows the address to open on the computer (`http://zyperos.local`, say; **Y** shows the IP address). Windows 10 has no driver for the link, as for USB File Transfer. Use a USB-A to USB-C cable from the computer on an R36S |
 
-The phone wins: starting it turns Same Buttons off (back in the game a
-pop-up says **Same Buttons** over **Off**), and while the phone is on, Same
-Buttons and Controller cannot be chosen, on the page or with Left and Right
+The list starts on the way you last used on that network, and on **USB
+Cable** while a computer is on the cable. A way that cannot be used says
+why, for example with no Wi-Fi adapter in, and you can select another one.
+
+When the friend's browser is in, the page shows both devices for two
+seconds and the game goes on. **A** goes on at once.
+
+- **B** on the code page stops it. The handheld's network goes, and Wi-Fi comes back as it was.
+- **MENU** goes back to the game and leaves it waiting. Your friend can still join while you play.
+
+Each time the menu closes while nobody has joined, a notice over the game
+says **Multiplayer** over **Waiting**, so you never forget that it waits.
+Open **Phone or Computer** again to see the code, or to stop it with **B**.
+
+The browser wins: starting it turns Take Turns off (back in the game a
+pop-up says **Take Turns** over **Off**), and while it is on, Take Turns
+and USB Controller cannot be chosen, on the list or with Left and Right
 on the row.
 
 On a hotel or guest network, phones often cannot reach each other, and the
-friend's page never opens: press **Y** (**Switch Wi-Fi**) for the
-handheld's own Wi-Fi, and your friend scans that code instead. **Y** again
-goes back to the network; while Player 2 is on, Y stops the one and starts
-the other, and the way back waits a few seconds for the handheld to join
-the network again. Next time on that network the page opens on the way you
-last started there.
+friend's page never opens: press **B**, select **Hotspot**, and your friend
+scans that code instead. To go back, press **B** and select **Wi-Fi**; the
+page waits a few seconds for the handheld to join the network again.
 
-Under that, a line for player 2: `Waiting` or `Connected`. **B** closes the
-page and **Continue** goes back to the game with Player 2 on; each time the
-menu closes while nobody has joined, a notice over the game says **Player
-2** over **Phone · Waiting**, so you never forget that it waits. A notice
+A notice
 says **Player 2** over **Joined the game** when the friend's browser starts
 to play, and **Player 2** over **Left the game** once it has been gone five
-seconds, the line saying `Connected` until then. A phone whose link drops
+seconds, the row saying `Connected` until then. A phone whose link drops
 for a moment and comes back by itself was never gone, and nothing is said.
 A phone that just goes quiet (it walked out of range) is let go after five
 seconds of silence, so its notice comes about ten seconds after it went.
-**A** on Phone again (or on Off) stops Player 2, and A on Phone once more
-starts it again. The game's end stops it too, however it ends: quit,
+The game's end stops it too, however it ends: quit,
 POWER, a crash. The handheld's network goes, and Wi-Fi comes back as it
 was. If it stops by itself (the handheld's network, the Wi-Fi network it
-was on or the page's server went away), a notice says **Player 2** over
-**Stopped**, the page says Player 2 had a problem, and A on Phone starts it
-again.
+was on or the page's server went away), a notice says **Multiplayer** over
+**Stopped**, and you can start it again from the list.
 
 **What the friend sees** is the game's picture, as large as the screen
 takes it, and the system's pad under it. An NES game has the d-pad at the
@@ -3162,11 +3170,10 @@ the cable and on a Wi-Fi network it plays again by itself when you start
 Player 2 again. On the hotspot the network's password is
 new each time, so the friend scans the new code first. A browser that
 opened the address by hand on a Wi-Fi network shows four boxes for the PIN
-on the handheld's screen first; five wrong PINs in a row make that browser
-wait 30 seconds. After ten wrong PINs in all for one code, from anyone on
-the network, the handheld takes no PIN for it, and the friend's page says
-so: turn Player 2 off and on again for a new PIN, and the friend scans the
-new code. A friend who is already playing plays on.
+on the handheld's screen first; After five wrong PINs in all, from
+anyone on the network, the handheld takes no PIN, and its own page and the
+friend's say so: the code still works, or stop it with **B** and start it again for a new
+PIN. A friend who is already playing plays on.
 
 On a computer the keyboard is the pad, and the bar names the keys:
 
@@ -3219,6 +3226,10 @@ If you use ordinary mGBA, ZyperOS asks before it restarts the game on Gambatte.
 Save in the game first. A restart loses progress since your last in-game save.
 The separate **Two Handhelds** option starts a temporary linked match.
 
+Both handhelds need the same ZyperOS version. With 1.1.2 or older on one of
+them, the one that joins says that the other one did not answer. Update that
+one first ([System Update](#system-update)).
+
 1. Start the same game on both, or two that link (Pokémon Red and Blue).
 2. On one handheld, open **MENU > Game > Multiplayer > Link Cable**.
    Select **Host**. The handheld starts its own Wi-Fi network.
@@ -3270,8 +3281,7 @@ you pull the cable out.
 The row says `Off`, `Waiting` (hosting, nobody yet), `Linked` or `Lost`.
 With no adapter in a Pixel 2, it says `Needs Wi-Fi`. The two games run in
 step, so while a menu is open on one, the other's game is paused too, a panel
-saying why, and it goes on when that one's does. (With an older ZyperOS on
-the other one, it stands still at its next transfer on the link until then.)
+saying why, and it goes on when that one's does.
 
 If the other one goes (the cable comes out, it goes out of range or turns
 off, or its game ends), a notice says **Link lost**, or that it left, and the
@@ -3663,7 +3673,10 @@ its battery goes down faster. It works between the same handhelds as the
 [Link Cable](#link-cable)'s cable, not on a Smart Pro, a Smart Pro S or an
 RG35XX SP. An R36S can only
 give the power, and one of the two has to take it, so two R36Ses cannot
-share over a cable: use Wi-Fi between them.
+share over a cable: use Wi-Fi between them. With Developer Mode's **SSH over
+USB** on, an R36S keeps that port for a computer: with no Wi-Fi the page asks
+to turn it off first, and on Wi-Fi it says that the cable works once it is
+off.
 
 **What goes.** The game, with every disc and track of it, its cover and its
 video. A BIOS file its system needs goes along when the other handheld

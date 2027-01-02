@@ -76,7 +76,7 @@ def main():
     env = desk.card_env(card, None)
     env.update(ZYPEROS_DESK_FORCE="1", ZYPEROS_DESK_LINK_CABLE="1", SDL_VIDEODRIVER="dummy",
                SDL_AUDIODRIVER="dummy")
-    # A host nobody answers on: nothing in this check says hello
+    # A port nobody answers on: this joiner is alone
     env.update(ZYPEROS_DESK_LINK_HOST="127.0.0.1", ZYPEROS_DESK_LINK_PORT="56397")
     dp = gk.start_diatom(card, env, tmp)
     sock = Path(tempfile.gettempdir()) / f"link-core-{os.getpid()}.sock"

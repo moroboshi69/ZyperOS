@@ -73,6 +73,7 @@
 #include "usb_mode_screen.h"
 #include "usbcable_screen.h"
 #include "usbport.h"
+#include "zypernet/launcher/browser.h"
 #include "zyperdraw.h"
 #include "zypermark.h"
 
@@ -445,9 +446,9 @@ bool tick_theme(app *a)
 	}
 	tick_behind(a);
 	dev_ssh_tick();
-	/* NES Player 2's, in the screens over a paused game (its page, the
+	/* ZyperNet's, in the screens over a paused game (its page, the
 	 * in-game menu): on with the game, nothing on the shelf */
-	p2_tick(plat_now_ms());
+	zn_tick(plat_now_ms());
 	/* Share Screen's: a share that runs is this launcher's, and its news is told */
 	screenshare_poll(a);
 	/* The Link Cable's, the same way: its beat goes on while the game is
@@ -479,8 +480,8 @@ bool tick_theme(app *a)
 		if (theme_refresh()) turned = true;
 	}
 	if (!turned && !g_theme_late) return false;
-	/* A turn the game's tick saw is on Player 2's page already */
-	if (turned) p2_theme_changed();
+	/* A turn the game's tick saw is on the guest's page already */
+	if (turned) zn_browser_theme();
 	theme_changed(a);
 	return true;
 }
@@ -2334,6 +2335,7 @@ static void empty_cheer(app *a)
 		bool any = false;
 
 		plat_input_poll(&a->in);
+		levels_keys(&a->in, BOOST_HIDE);
 		if (a->in.quit_requested) { a->running = false; break; }
 		for (int b = 0; b < IN_COUNT && !any; b++) any = a->in.pressed[b];
 		if (any) break;

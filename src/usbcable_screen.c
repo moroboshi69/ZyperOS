@@ -5,6 +5,7 @@
 #include "confirmq.h"
 #include "db.h"
 #include "devmode_screen.h"
+#include "levels.h"
 #include "platform.h"
 #include "quickart_tex.h"
 #include "shareview_screen.h"
@@ -204,6 +205,7 @@ bool usb_cable_ask(app *a, const menu_style *over)
 
 		plat_input_poll(&a->in);
 		ui_sounds_follow();
+		levels_keys(&a->in, BOOST_HIDE);
 		if (a->in.quit_requested || !a->running) { a->running = false; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) {
 			panel_close(a, lv, true);

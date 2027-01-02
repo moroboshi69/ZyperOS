@@ -2,22 +2,29 @@ CHECKS += check-zypernet
 #@ skips: mac linux
 #| ZyperNet multiplayer on NES, SNES, Nintendo 64, GB, GBC, GBA and Nintendo DS. Two launchers and their brokers pair over loopback.
 #| Nearby selection and private relay tests cover room membership. DS checks cover cartridge streaming and radio packets.
+#| A browser as the guest is `check-zypernet-web`'s and `check-zypernet-stream`'s.
 #| Tests cover matching and missing games, confirmation on both devices, cancellation and private session cleanup.
 #| A simulated resident checks the phone, USB controller and Take Turns paths.
 #| The tests check session setup, ROM transfer consent, checksums, controller ports,
 #| late inputs, lost connections, state differences and video pacing for each guest.
+#| The Link Cable's two ends (`tools/zypernet/cable-check.py`) meet through the program and the launcher's own
+#| code, whoever comes first. A stranger, a silent device, a second host and another version take no seat, and
+#| the other one's end is known at once. In a Linux network namespace nobody outside the host's network as it is
+#| at that moment comes in, an address that goes ends the wait and the link, and 6 seconds of silence end a link
+#| while 3 do not.
+#| The launcher's one request for the DS guest's page meets a site that is there, is down, sends on to
+#| another one, is silent or has a certificate that nobody signed.
+#| No source outside `src/zypernet` opens a connection between two players, serves the guest's page or makes its
+#| PIN (`tools/zypernet/owner-check.py`): the connections and servers that are something else are listed there,
+#| each with what it is for, and one of every kind that is put in must be found.
 
-ZN_SRC = src/zypernet/zypernet.c src/cableid.c
-ZN_HEADERS = src/zypernet/zypernet.h src/zypernet/stream.h src/zypernet/capture.h src/cableid.h
-ZN_FLAGS = -std=gnu11 -Wall -Wextra -Werror -O2 -Isrc -Isrc/zypernet
-ZN_LAB = tools/zypernet
-ZN_OUT ?= build-native
+ZN_HEADERS = src/zypernet/zypernet.h src/zypernet/framepace.h src/zypernet/capture.h src/cableid.h
 ZN_DL = $(if $(filter Linux,$(shell uname -s)),-ldl,)
 
-ZN_TLS := $(shell pkg-config --exists openssl liblzma 2>/dev/null && echo yes)
 ZN_SDL := $(shell pkg-config --exists sdl2 SDL2_image SDL2_ttf 2>/dev/null && echo yes)
-check-zypernet: $(ZN_OUT)/zypernet-check $(if $(ZN_TLS),$(ZN_OUT)/zypernet $(ZN_OUT)/zn-launcher-check $(ZN_OUT)/zn-radio-check $(ZN_OUT)/zn-cartridge-check) \
+check-zypernet: $(ZN_OUT)/zypernet-check $(if $(ZN_TLS),$(ZN_OUT)/zypernet $(ZN_OUT)/zn-launcher-check $(ZN_OUT)/zn-page-check $(ZN_OUT)/zn-radio-check $(ZN_OUT)/zn-cartridge-check $(ZN_OUT)/zn-cable-check) \
                 $(if $(ZN_SDL),$(ZN_OUT)/zn-local-check)
+	@python3 -B $(ZN_LAB)/owner-check.py
 	@$<
 	@if command -v node >/dev/null; then node $(ZN_LAB)/ds/view-check.js; else echo "skipped: DS screen layouts, Node required"; fi
 ifeq ($(ZN_TLS),yes)
@@ -25,8 +32,9 @@ ifeq ($(ZN_TLS),yes)
 	@python3 -B $(ZN_LAB)/relay-check.py
 	@python3 -B $(ZN_LAB)/cartridge-check.py $(ZN_OUT)/zn-cartridge-check
 	@python3 $(ZN_LAB)/broker-check.py $(ZN_OUT)/zypernet
-	@python3 -B $(ZN_LAB)/phone-check.py $(ZN_OUT)/zypernet
 	@python3 -B $(ZN_LAB)/rooms-check.py $(ZN_OUT)/zn-launcher-check $(abspath $(ZN_OUT)/zypernet)
+	@python3 -B $(ZN_LAB)/cable-check.py $(ZN_OUT)/zn-cable-check $(ZN_OUT)/zypernet
+	@python3 -B $(ZN_LAB)/page-check.py $(ZN_OUT)/zn-page-check
 else
 	@echo "skipped: ZyperNet broker tests, OpenSSL and liblzma required"
 endif
@@ -40,30 +48,40 @@ $(ZN_OUT)/zn-cartridge-check: $(ZN_LAB)/cartridge-check.c src/zypernet/cartridge
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -o $@ $(filter %.c,$^) $$(pkg-config --cflags --libs libcrypto) -lz
 
+# A pulse of 1 s and not the handheld's 5 s: three missed ones end a pair, and
+# the check waits for that. At 200 ms an end that a busy computer left alone
+# for 0.6 s ended too, and took the live pair with it.
 $(ZN_OUT)/zn-radio-check: $(ZN_LAB)/radio-check.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/radio.h src/zypernet/peer.h
 	@mkdir -p $(ZN_OUT)
-	$(CC) $(ZN_FLAGS) -DZN_RADIO_PULSE_MS=200 -o $@ $(filter %.c,$^) $$(pkg-config --cflags --libs openssl)
+	$(CC) $(ZN_FLAGS) -DZN_RADIO_PULSE_MS=1000 -o $@ $(filter %.c,$^) $$(pkg-config --cflags --libs openssl)
 
-$(ZN_OUT)/zn-launcher-check: $(ZN_LAB)/launcher-check.c src/multiplayer.c src/multiplayer.h src/design.h src/zypernet/profiles.h src/spawn.c src/spawn.h FORCE
+$(ZN_OUT)/zn-launcher-check: $(ZN_LAB)/launcher-check.c src/zypernet/launcher/session.c src/zypernet/launcher/session.h src/zypernet/launcher/ways.h \
+                             src/design.h src/zypernet/profiles.h src/spawn.c src/spawn.h FORCE
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -o $@ $(filter %.c,$^)
 
-$(ZN_OUT)/zn-local-check: $(ZN_LAB)/local-check.c src/multiplayer_local.c src/multiplayer.c src/multiplayer.h \
-                          src/multiplayer_local.h src/zypernet/profiles.h src/rmtree.c src/spawn.c FORCE
+$(ZN_OUT)/zn-cable-check: $(ZN_LAB)/cable-check.c src/zypernet/launcher/linkway.c src/zypernet/launcher/linkway.h \
+                          src/zypernet/launcher/link.h src/zypernet/launcher/session.c src/zypernet/launcher/session.h \
+                          src/cableid.c src/spawn.c FORCE
+	@mkdir -p $(ZN_OUT)
+	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -o $@ $(filter %.c,$^)
+
+# The launcher's request for the guest's page, with the check as the site
+$(ZN_OUT)/zn-page-check: $(ZN_LAB)/page-check.c src/zypernet/launcher/page.c src/zypernet/launcher/page.h src/zypernet/launcher/session.h \
+                         src/net.c src/net.h src/monoclock.h
+	@mkdir -p $(ZN_OUT)
+	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -DZYPEROS_VERSION='"0.0.0"' -include stdlib.h -DMP_PAGE='getenv("ZN_TEST_PAGE")' -DMP_PAGE_WAIT_S=1 \
+	      -o $@ $(filter %.c,$^)
+
+$(ZN_OUT)/zn-local-check: $(ZN_LAB)/local-check.c src/multiplayer_local.c src/zypernet/launcher/session.c src/zypernet/launcher/session.h \
+                          src/multiplayer_local.h src/zypernet/launcher/seats.h src/zypernet/profiles.h src/rmtree.c src/spawn.c FORCE
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -Wno-unused-parameter -o $@ $(filter %.c,$^) \
 	      $$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf)
 
-$(ZN_OUT)/zypernet-check: $(ZN_LAB)/test.c $(ZN_SRC) $(ZN_HEADERS) src/p2.c src/p2.h FORCE
+$(ZN_OUT)/zypernet-check: $(ZN_LAB)/test.c $(ZN_CORE) $(ZN_HEADERS) $(ZN_SEATS) src/zypernet/launcher/seats.h FORCE
 	@mkdir -p $(ZN_OUT)
-	$(CC) $(ZN_FLAGS) -o $@ $< $(ZN_SRC) src/p2.c
-
-ZN_BROKER = src/zypernet/broker.c src/zypernet/phone.c src/p2d/ws.c src/sha1.c src/httpd.c src/cardwork.c \
-            src/zypernet/room.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/cartridge.c $(ZN_SRC) diatom/src/zip.c
-$(ZN_OUT)/zypernet: $(ZN_BROKER) $(ZN_HEADERS) $(wildcard src/zypernet/*.h) src/p2d/ws.h src/sha1.h src/httpd.h src/cardwork.h
-	@mkdir -p $(ZN_OUT)
-	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -Idiatom/include -Idiatom/src -o $@ $(ZN_BROKER) \
-	      $$(pkg-config --cflags --libs openssl liblzma) -lz -lm -lpthread
+	$(CC) $(ZN_FLAGS) -D_GNU_SOURCE -o $@ $< $(ZN_CORE) $(ZN_SEATS)
 
 # No panel or window. Test the share shader against exact pixel values.
 ifeq ($(shell uname -s),Linux)
@@ -83,10 +101,10 @@ endif
 zypernet-lab: $(ZN_OUT)/zypernet-lab
 
 $(ZN_OUT)/zypernet-lab: $(ZN_LAB)/lab.c src/zypernet/radio.c src/zypernet/peer.c src/zypernet/peer.h $(ZN_LAB)/play.c \
-                         $(ZN_LAB)/play.h $(ZN_SRC) $(ZN_HEADERS) diatom/src/zip.c FORCE
+                         $(ZN_LAB)/play.h $(ZN_CORE) $(ZN_HEADERS) diatom/src/zip.c FORCE
 	@mkdir -p $(ZN_OUT)
 	$(CC) $(ZN_FLAGS) -DZN_SDL -Idiatom/include -Idiatom/src -o $@ \
-	      $< src/zypernet/peer.c src/zypernet/radio.c $(ZN_LAB)/play.c $(ZN_SRC) diatom/src/zip.c \
+	      $< src/zypernet/peer.c src/zypernet/radio.c $(ZN_LAB)/play.c $(ZN_CORE) diatom/src/zip.c \
 	      $$(pkg-config --cflags --libs openssl liblzma sdl2) -lz -lm $(ZN_DL)
 
 zypernet-core-test:

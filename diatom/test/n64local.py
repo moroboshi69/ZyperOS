@@ -24,13 +24,13 @@ pads = runpy.run_path(str(root / 'tools/zypernet/roms.py'))['n64']()
 
 
 def play(tmp, usb, temporary=False):
-    game, share, desk = tmp / 'pads.z64', tmp / 'p2', tmp / 'display'
+    game, share, desk = tmp / 'pads.z64', tmp / 'guest', tmp / 'display'
     game.write_bytes(pads)
     address = str(tmp / 'resident')
     # P1 holds A, Z and stick up. USB P2 has independent B, Z, C-up and stick right.
     script = '8:b+l2+ly=-32767' + ('+u.b+u.l2+u.lx=32767+u.ry=-32767' if usb else '')
     env = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy', SDL_RENDER_DRIVER='software',
-               DIATOM_P2_SHARE=str(share), DIATOM_DESKFB=str(desk), DIATOM_INPUT_SCRIPT=script)
+               DIATOM_GUEST_SHARE=str(share), DIATOM_DESKFB=str(desk), DIATOM_INPUT_SCRIPT=script)
     log = tmp / 'log'
     with log.open('w') as output:
         p = subprocess.Popen([probe, '--socket', address, '--save', tmp, '--system', tmp],
@@ -70,24 +70,25 @@ def play(tmp, usb, temporary=False):
                 send('USB2')
                 expect('USB2\ton=1')
             else:
-                send('SETPLAYER2\ton=1\tbuttons=0xFDFB\tplayers=2')
-                expect('PLAYER2\ton=1\tbuttons=0xFDFB\tplayers=2')
+                send('SETGUEST\tid=0123456789abcdef\ton=1\tbuttons=0xFDFB\tplayers=2')
+                expect('GUEST\tid=0123456789abcdef\ton=1\tbuttons=0xFDFB\tplayers=2')
             # Wait for actual pictures, independent of host scheduling.
             path = desk if usb else share
             with path.open('r+b') as f, mmap.mmap(f.fileno(), 0) as m:
-                offset = 28 if usb else 12
+                # The panel's frame count, or the share's (gameshare.h)
+                offset = 28
                 start = struct.unpack_from('<I', m, offset)[0]
                 if not usb:
-                    assert not struct.unpack_from('<I', m, 128)[0] & 1, 'software picture unavailable'
+                    assert not struct.unpack_from('<I', m, 132)[0] & 1, 'software picture unavailable'
                     # The browser holds A+B+Z, C up/right and stick left.
-                    struct.pack_into('<II', m, 100, 1, 0x9103)
-                    struct.pack_into('<hh', m, 116, -32767, 0)
+                    struct.pack_into('<II', m, 104, 4, 0x9103)
+                    struct.pack_into('<hh', m, 120, -32767, 0)
                 end = time.monotonic() + 20
                 while struct.unpack_from('<I', m, offset)[0] < start + 80:
                     assert p.poll() is None and time.monotonic() < end
                     if not usb:
-                        beat = struct.unpack_from('<I', m, 36)[0]
-                        struct.pack_into('<I', m, 36, beat + 1)
+                        beat = struct.unpack_from('<I', m, 40)[0]
+                        struct.pack_into('<I', m, 40, beat + 1)
                     time.sleep(0.03)
             send('STOP')
             expect('EXIT\treason=user')

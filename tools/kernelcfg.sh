@@ -2,7 +2,7 @@
 # The config a handheld's kernel is built from, found from its plastron
 # flavor (plastron/buildroot/board/<board>/*.flavor with its DEVICE) as
 # plastron's scripts find it, for the checks that read a kernel option of
-# every handheld (check-sysrq, check-linkcut, check-portkernel,
+# every handheld (check-sysrq, check-portkernel,
 # check-udc-pullup), and the image each handheld runs (check-portlibs): its
 # own, or the one config/handhelds says carries it (a line "id image").
 # Sourced from the repository's top, after plastron/scripts/flavor.sh with

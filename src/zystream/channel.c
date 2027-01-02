@@ -17,6 +17,7 @@ struct zs_channel {
 	struct socket *socket;
 	void *ctx;
 	channel_cb output, receive;
+	size_t longest;
 	bool ready, failed;
 	/* AF_CONN addresses are opaque. A timer or an abort from a retired
 	 * association must not reach the next viewer in its place. */
@@ -60,7 +61,7 @@ static int received(struct socket *s, union sctp_sockstore peer, void *p, size_t
 			    a->sac_state == SCTP_COMM_UP && !ch->ready) ch->ready = true;
 			else ch->failed = true;
 		} else if (!ch->ready || !(flags & MSG_EOR) || (info.rcv_flags & SCTP_UNORDERED) ||
-		           info.rcv_sid || ntohl(info.rcv_ppid) != BINARY || !n || n > ZS_REPLY ||
+		           info.rcv_sid || ntohl(info.rcv_ppid) != BINARY || !n || n > ch->longest ||
 		           !ch->receive(ch->ctx, p, n)) ch->failed = true;
 	}
 	free(p);
@@ -96,7 +97,7 @@ void channel_close(zs_channel *ch)
 	}
 }
 
-zs_channel *channel_open(void *ctx, channel_cb output, channel_cb receive)
+zs_channel *channel_open(void *ctx, channel_cb output, channel_cb receive, size_t longest)
 {
 	/* AF_CONN carries only SCTP, inside the existing DTLS transport. The
 	 * path MTU leaves room for DTLS and UDP/IP within the 1200-byte link. */
@@ -130,6 +131,7 @@ zs_channel *channel_open(void *ctx, channel_cb output, channel_cb receive)
 	ch->ctx = ctx;
 	ch->output = output;
 	ch->receive = receive;
+	ch->longest = longest;
 	ch->id = (void *)++serial;
 	ch->next = channels;
 	channels = ch;
@@ -185,10 +187,18 @@ int channel_send(zs_channel *ch, const uint8_t *p, size_t n)
 	return sent == (ssize_t)n ? 1 : -1;
 }
 
-#else
-zs_channel *channel_open(void *ctx, channel_cb output, channel_cb receive)
+bool channel_unsent(const zs_channel *ch)
 {
-	(void)ctx; (void)output; (void)receive;
+	struct sctp_status st = {0};
+	socklen_t n = sizeof st;
+	return channel_ready(ch) && !usrsctp_getsockopt(ch->socket, IPPROTO_SCTP, SCTP_STATUS, &st, &n) &&
+	       (st.sstat_unackdata || st.sstat_penddata);
+}
+
+#else
+zs_channel *channel_open(void *ctx, channel_cb output, channel_cb receive, size_t longest)
+{
+	(void)ctx; (void)output; (void)receive; (void)longest;
 	return NULL;
 }
 void channel_close(zs_channel *ch) { (void)ch; }
@@ -197,4 +207,5 @@ bool channel_input(zs_channel *ch, const uint8_t *p, size_t n) { (void)ch; (void
 bool channel_ready(const zs_channel *ch) { (void)ch; return false; }
 bool channel_failed(const zs_channel *ch) { (void)ch; return false; }
 int channel_send(zs_channel *ch, const uint8_t *p, size_t n) { (void)ch; (void)p; (void)n; return -1; }
+bool channel_unsent(const zs_channel *ch) { (void)ch; return false; }
 #endif

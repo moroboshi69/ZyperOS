@@ -56,8 +56,6 @@
  "For": "用途",
  "Where its code is": "代码位置",
  "MP4, the player of music and video: the half that plays.": "MP4，音乐和视频播放器：负责播放的那一半。",
- "Pairs two handhelds for a <a href=\"/docs/system/zypernet/\">ZyperNet</a> match or serves the Nintendo DS guest page.": "为 <a href=\"/docs/system/zypernet/\">ZyperNet</a> 对局配对两台掌机，或提供 Nintendo DS 客机页面。",
- "Serves the Player 2 page and receives browser input for supported games. The handheld profile must enable <code class=\"nb\">player2</code>.": "提供“玩家 2”页面，并接收浏览器对支持游戏的操作。掌机配置必须启用 <code class=\"nb\">player2</code>。",
  "Sync, while the player has it on. The launcher stops it while a game runs, so that it takes no processor time, and lets it go on after.": "同步，在玩家开启时运行。启动器在游戏运行时暂停它，使它不占用处理器时间，之后让它继续。",
  "<code class=\"nb\">src/syncd.c</code> starts it": "<code class=\"nb\">src/syncd.c</code> 启动它",
  "Private Network with Meshnet: it joins the handheld to the player's own Meshnet. The launcher talks to it on a Unix socket, and stops it while a game runs.": "使用 Meshnet 的专用网络：它把掌机接入玩家自己的 Meshnet。启动器通过一个 Unix 套接字与它通信，并在游戏运行时停止它。",
@@ -67,7 +65,6 @@
  "System Update: it checks, fetches and stages an update.": "系统更新：它检查、下载并暂存更新。",
  "SSH, when File Transfer or Developer Mode asks for it. A release has no SSH running otherwise.": "SSH，在文件传输或开发者模式要求时启动。除此之外，正式版不运行 SSH。",
  "The system image": "系统镜像",
- "For Nintendo DS, the resident Diatom process handles wireless play. For other matches between handhelds, <code class=\"nb\">src/resident.c</code> stops the resident and starts Diatom with <code class=\"nb\">--zypernet</code>.": "对于 Nintendo DS，常驻的 Diatom 进程负责无线联机。对于其他掌机间的对局，<code class=\"nb\">src/resident.c</code> 会停止常驻进程，再用 <code class=\"nb\">--zypernet</code> 启动 Diatom。",
  "A port takes the whole handheld, so the launcher is not running then, and Diatom is stopped. What runs in their place:": "移植游戏占用整台掌机，因此这时启动器不在运行，Diatom 也已停止。代替它们运行的是：",
  "<strong>the port itself,</strong>": "<strong>移植游戏本身，</strong>",
  "<strong><code class=\"nb\">portkeys</code>:</strong> it keeps the volume keys and <kbd class=\"key\">POWER</kbd> working, and shows the bar that says what they did. On <kbd class=\"key\">MENU</kbd> it shows the in-game menu over the port.": "<strong><code class=\"nb\">portkeys</code>：</strong>它让音量键和 <kbd class=\"key\">POWER</kbd> 保持可用，并显示提示条说明它们做了什么。按 <kbd class=\"key\">MENU</kbd> 时，它在移植游戏之上显示游戏内菜单。",
@@ -93,6 +90,10 @@
  "<strong>A new program that the launcher needs</strong> is started by the launcher when it needs it, and stopped after. It is not a new line in <code class=\"nb\">launch.sh</code>.": "<strong>启动器需要的新程序</strong>由启动器在需要时启动，用完后停止。它不是 <code class=\"nb\">launch.sh</code> 中的新行。",
  "<strong>A new program that must run with no launcher,</strong> as <code class=\"nb\">zyhome</code> does, is a line in <code class=\"nb\">launch.sh</code> behind a switch of <code class=\"nb\">device.sh</code>.": "<strong>必须在没有启动器时运行的新程序，</strong>像 <code class=\"nb\">zyhome</code> 那样，是 <code class=\"nb\">launch.sh</code> 中受 <code class=\"nb\">device.sh</code> 某个开关控制的一行。",
  "<strong>A new program of the system</strong> is a package of plastron with a line in the list of <code class=\"nb\">init</code>, and it needs a system update to reach a handheld.": "<strong>系统的新程序</strong>是 plastron 的一个软件包，外加 <code class=\"nb\">init</code> 清单中的一行，并且需要系统更新才能送达掌机。",
- "Pets the chip's hardware watchdog, so that a handheld which stops is reset and not left frozen.": "定时喂芯片的硬件看门狗，使停止响应的掌机被复位，而不是一直卡死。",
- "<code class=\"nb\">sd/pixel2/device.sh</code> has all eight on. <code class=\"nb\">sd/r36s/device.sh</code> has <code class=\"nb\">HAS_PORT_TURN</code> off: its panel is not turned.": "<code class=\"nb\">sd/pixel2/device.sh</code> 开启了全部八项。<code class=\"nb\">sd/r36s/device.sh</code> 关闭了 <code class=\"nb\">HAS_PORT_TURN</code>：它的面板没有旋转。"
+ "Pets the chip's hardware watchdog, so that a handheld which stops is reset and not left frozen. It also turns the handheld off safely when POWER is held through a freeze.": "定时喂芯片的硬件看门狗，使停止响应的掌机被复位，而不是一直卡死。在卡死时按住 POWER，它还会安全地关闭掌机。",
+ "Every game with another player: it pairs two handhelds for a <a href=\"/docs/system/zypernet/\">ZyperNet</a> match, makes the Link Cable's connection, and is the server of the page for a player in a browser. The handheld profile must enable <code class=\"nb\">guests</code> for the page.": "与其他玩家一起玩的每一种游戏：它为 <a href=\"/docs/system/zypernet/\">ZyperNet</a> 对局配对两台掌机，建立联机线的连接，并作为浏览器玩家所用页面的服务器。掌机配置文件必须启用 <code class=\"nb\">guests</code> 才有该页面。",
+ "Share Screen, to a browser on the same network. It is not on every handheld.": "共享屏幕，发给同一网络上的浏览器。并非每台掌机都有。",
+ "The resident Diatom process also runs a match between two handhelds, on every system that has one. For this it loads the core again before and after the match, and it uses a temporary folder for the saves.": "常驻的 Diatom 进程也运行两台掌机之间的对局，支持对局的每个系统都是如此。为此它在对局前后重新加载核心，并使用一个临时文件夹存放存档。",
+ "The CPU's clock goes to its top sooner, and stays there longer, while a port runs.": "移植游戏运行时，CPU 频率更快升到最高，并在那里停留更久。",
+ "<code class=\"nb\">sd/pixel2/device.sh</code> has all nine on. <code class=\"nb\">sd/r36s/device.sh</code> has <code class=\"nb\">HAS_PORT_TURN</code> off: its panel is not turned.": "<code class=\"nb\">sd/pixel2/device.sh</code> 开启了全部九项。<code class=\"nb\">sd/r36s/device.sh</code> 关闭了 <code class=\"nb\">HAS_PORT_TURN</code>：它的面板没有旋转。"
 }

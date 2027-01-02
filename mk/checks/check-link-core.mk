@@ -14,7 +14,10 @@ check-link-core: native
 		echo "check-link-core: skipped, no Gambatte built for this computer (tools/gblink-core.sh)"; \
 	elif ! pkg-config --exists sdl2 2>/dev/null && ! command -v sdl2-config > /dev/null; then \
 		echo "check-link-core: skipped, no SDL2"; \
+	elif [ -z "$(ZN_TLS)" ]; then \
+		echo "check-link-core: skipped, no OpenSSL"; \
 	else \
+		$(MAKE) --no-print-directory $(ZN_OUT)/zypernet >/dev/null && \
 		$(MAKE) --no-print-directory -C diatom $(NATIVE_J) BUILD=build/linkcore all > /dev/null && \
 		GBLINK_CORE=$(GBLINK_CORE_FILE) python3 tools/link-core-check.py; \
 	fi

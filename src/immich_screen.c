@@ -17,7 +17,7 @@
 #include "immichd.h"
 #include "keyboard.h"
 #include "levels.h"
-#include "link.h"
+#include "zypernet/launcher/link.h"
 #include "mesh_screen.h"
 #include "meshd.h"
 #include "panel.h"
@@ -1123,6 +1123,7 @@ static void disconnect(app *a)
 		wifi_tell();
 		wait_panel(a, NAME, T(S_IMMICH_DISCONNECTING));
 		plat_input_poll(&a->in);
+		levels_keys(&a->in, BOOST_HIDE);
 		ui_frame_rest(50);
 	}
 	if (immichd_job_now() == IMMICHD_J_NO_ANSWER) {

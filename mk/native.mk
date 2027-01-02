@@ -15,9 +15,10 @@ DEVICE ?= brick
 # rule is below the first target.
 I18N_TABLES := src/i18n_tables.c
 # src/ds/: the design system's components and marks (DESIGN.md, "Where each part lives")
+# src/zypernet/launcher/: the launcher's side of ZyperNet, which is a program of its own
 # Every device's profile (src/device/profile.h), so --device can wear any;
 # the host's own is desktop's
-SRC := $(I18N_TABLES) $(filter-out $(I18N_TABLES),$(wildcard src/*.c)) $(wildcard src/ds/*.c) src/device/$(DEVICE).c $(wildcard src/device/$(DEVICE)_hw.c) \
+SRC := $(I18N_TABLES) $(filter-out $(I18N_TABLES),$(wildcard src/*.c)) $(wildcard src/ds/*.c) $(wildcard src/zypernet/launcher/*.c) src/device/$(DEVICE).c $(wildcard src/device/$(DEVICE)_hw.c) \
        $(wildcard src/device/*_profile.c) \
        src/device/td_model.c $(filter-out src/device/td_model.c,$(wildcard src/device/*_model.c)) \
        src/device/pixel2_coreopts.c $(filter-out src/device/pixel2_coreopts.c,$(wildcard src/device/*_coreopts.c))
@@ -37,7 +38,7 @@ MAIN_SRC := src/saver_choice.c src/main.c src/about_screen.c src/albumkeys.c src
             src/gamern_screen.c src/hometoast.c src/hotkeys_screen.c src/hover_sweep.c src/hudmenu_screen.c src/ingame_screen.c src/coreopts_page.c src/launch_screen.c \
             src/lights_screen.c src/media_screen.c src/menu_panel.c src/menu_runner.c src/menukeys_screen.c src/morelist.c \
             src/mp4_screen.c src/mp4home_screen.c src/mp4browse.c src/music_screen.c src/musicdl.c src/mp4idx.c src/mp4thumb.c src/mpage.c src/video_screen.c src/video_player.c src/vidtape.c \
-             src/vidstate.c src/pathrows.c src/vidsubs.c src/nowplaying_looks.c src/nowplaying_screen.c src/pixtape_small_tex.c src/place.c src/player2_screen.c src/multiplayer_screen.c src/multiplayer_panel.c src/multiplayer_local.c src/p2panel.c src/link_screen.c \
+             src/vidstate.c src/pathrows.c src/vidsubs.c src/nowplaying_looks.c src/nowplaying_screen.c src/pixtape_small_tex.c src/place.c src/zypernet/launcher/device.c src/zypernet/launcher/hint.c src/multiplayer_screen.c src/multiplayer_panel.c src/multiplayer_local.c src/link_screen.c \
             src/portload.c src/loadstate.c src/tapewords.c src/powerask.c src/powerscreens.c src/premap_home.c src/radl_screen.c src/raplaying.c src/raqueue.c \
             src/reccard.c src/offpanel.c src/record.c src/record_begin.c src/corner.c src/recsign.c src/report_screen.c src/reportsend.c src/reportcard.c src/saver_card.c src/saver_screen.c src/putdown.c src/putdown_home.c src/putdown_page.c src/testbuild_screen.c \
             src/scraper_screen.c src/search_page.c src/search_screen.c src/shelf_draw.c src/shelf_keys.c \
@@ -111,7 +112,7 @@ FORCE:
 # header is a prerequisite of every object: the coarse rule, and the safe one.
 OBJ := $(BUILD)/obj
 OBJS := $(patsubst src/%.c,$(OBJ)/%.o,$(SRC))
-HDRS := $(wildcard src/*.h) $(wildcard src/ds/*.h) $(wildcard src/device/*.h) $(wildcard src/third_party/*.h) src/zycast/castfind.h
+HDRS := $(wildcard src/*.h) $(wildcard src/ds/*.h) $(wildcard src/zypernet/*.h) $(wildcard src/zypernet/launcher/*.h) $(wildcard src/device/*.h) $(wildcard src/third_party/*.h) src/zycast/castfind.h
 
 $(OBJ)/%.o: src/%.c $(HDRS) $(CREDS)
 	@mkdir -p $(dir $@)

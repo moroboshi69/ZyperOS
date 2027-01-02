@@ -47,7 +47,6 @@
  "Multiplayer": "多人游戏",
  "The menu where players choose how to connect.": "玩家选择连接方式的菜单。",
  "Player 2": "玩家 2",
- "The browser page a second player opens on a phone or computer. For Nintendo DS, the browser runs a second console.": "第二名玩家在手机或电脑上打开的网页。玩 Nintendo DS 游戏时，浏览器会运行第二台主机。",
  "File Transfer": "文件传输",
  "The card's folders in a web browser, over Wi-Fi or the USB cable, behind a PIN.": "在网页浏览器中访问存储卡上的文件夹，通过 Wi-Fi 或 USB 线连接，并用 PIN 保护。",
  "Flash Drive": "U 盘",
@@ -119,5 +118,7 @@
  "Lexend": "Lexend",
  "The typeface of the whole interface.": "整个界面使用的字体。",
  "The pictures at the sizes each part wants, written by <code class=\"nb\">make design</code>. Never change one by hand.": "按各处所需尺寸生成的图片，由 <code class=\"nb\">make design</code> 写出。切勿手动修改。",
- "ZyperOS": "ZyperOS"
+ "ZyperNet": "ZyperNet",
+ "Every connection to another player: two handhelds, a browser on a phone or a computer, the Link Cable and the rooms. Its program is <code class=\"nb\">zypernet</code>.": "与其他玩家的每一条连接：两台掌机、手机或电脑上的浏览器、联机线和房间。它的程序是 <code class=\"nb\">zypernet</code>。",
+ "The game's second player. On the page that a friend opens in a browser, the name of that player.": "游戏的第二位玩家。在朋友用浏览器打开的页面上，就是那位玩家的名称。"
 }

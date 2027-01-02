@@ -290,5 +290,5 @@
 
 	const api = { BIT, MASK, DIRECTIONS: KEY.a | KEY.w | KEY.s | KEY.d, buttons, caps, keyBit, axes, keyboard, gamepad, packet, layout, land, pad, draw };
 	if (typeof module === 'object' && module.exports) module.exports = api;
-	else root.P2N64 = api;
+	else root.PlayN64 = api;
 })(typeof self !== 'undefined' ? self : this);

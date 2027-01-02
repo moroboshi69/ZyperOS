@@ -13,8 +13,8 @@
 
 #include "menu.h"
 #include "library.h"
-#include "link.h"
-#include "p2.h"
+#include "zypernet/launcher/link.h"
+#include "zypernet/launcher/seats.h"
 #include "rahash.h"
 
 /* Save slots. Six the player picks from, plus the resume slot the exit funnel
@@ -237,9 +237,9 @@ int gi_foot(menu_row *out, int n, bool can_favorite);
  * rows keep their ids: a DS game's Screens (the layout), Swap Screens and
  * Stylus, on the Display tab after Shader; an N64 game's Pak (2026-11-07,
  * the Rumble Pak or the Controller Pak, kept for the game), which is a row
- * of the Controls tab (src/ctltab.c) and in no tab here; and Player 2
- * (2026-11-13, src/p2.h), an NES game's whose core the system table offers
- * it on, on the Game tab after Quick Slot; and Disc (2026-11-13, issue #102),
+ * of the Controls tab (src/ctltab.c) and in no tab here; and Multiplayer
+ * (2026-11-13, src/zypernet/launcher/seats.h), for a game that a second player can join,
+ * on the Game tab after Quick Slot; and Disc (2026-11-13, issue #102),
  * a game on more than one disc's, on the Game tab after Quick Slot too; and
  * Strength (2026-11-14, src/strength.h), how strongly an old screen's shader
  * is drawn, on the Display tab right under Shader while the shader is one;
@@ -249,7 +249,7 @@ typedef enum {
 	GM_CONTINUE, GM_SAVE, GM_LOAD, GM_QUICK, GM_DISPLAY, GM_SHADER, GM_CONTROLS, GM_CHEEVOS,
 	GM_RESET, GM_QUIT,
 	GM_ROWS,
-	GM_SCREENS = GM_ROWS, GM_SWAP, GM_STYLUS, GM_PAK, GM_PLAYER2, GM_DISC,
+	GM_SCREENS = GM_ROWS, GM_SWAP, GM_STYLUS, GM_PAK, GM_MULTIPLAYER, GM_DISC,
 	GM_STRENGTH, GM_UNDO,
 	/* On-Screen Stats over the game (src/hud.h), on or off, and A opens
 	 * its page (src/hudmenu.h): the Display tab's last row */
@@ -270,8 +270,8 @@ typedef enum {
 	 * display has a table: its value the look, and A opens MENU >
 	 * Display's own page over the paused game (1.1.0) */
 	GM_SCREEN_COLORS,
-	/* Link Cable (src/link.h, DESIGN.md 11.72), a Game Boy or Game Boy
-	 * Color game's on Gambatte, on the Game tab after Player 2's place:
+	/* Link Cable (src/zypernet/launcher/link.h, DESIGN.md 11.72), a Game Boy or Game Boy
+	 * Color game's on Gambatte, on the Game tab after Multiplayer's place:
 	 * Off, Waiting, Linked or Lost, and A opens its page; quiet, Needs
 	 * Wi-Fi, with no adapter in */
 	GM_LINK,
@@ -293,15 +293,12 @@ typedef enum {
  * network joined */
 typedef enum { GM_NET_NONE, GM_NET_OFF, GM_NET_DOWN } gm_app_net;
 
-/* The Player 2 row's value: who plays player 2 (`c`, p2.h's p2_choice) and,
- * for a friend's, the state of the phone's Player 2 (`st`) on its link (`l`):
- * Off (a start that failed too), Same Buttons, Phone · Waiting, Phone ·
- * Connected, or Cable · ... while the USB cable is the way *(my pick in the Player 2 Row
- * lab, 2026-12-10: who and the state)*. The words are kept until the next
- * call. */
-const char *gm_player2_value(p2_choice c, p2_state st, p2_link l);
+/* The Multiplayer row's value: who plays player 2 (`c`), by
+ * the name of Multiplayer's own row for it, or a browser's state (`st`).
+ * Off for nobody, a start that failed too. */
+const char *gm_multiplayer_value(zn_seat c, zn_browser_state st);
 
-/* The Link Cable row's value for its state (src/link.h): Waiting while this
+/* The Link Cable row's value for its state (src/zypernet/launcher/link.h): Waiting while this
  * handheld hosts, Linked, Lost after the other one went; Off otherwise */
 const char *gm_link_value(link_state st);
 
@@ -384,12 +381,10 @@ typedef struct {
 	bool        undo;
 	/* A Nintendo 64 game's Pak, as gm_pak_name says it; NULL for no row */
 	const char *pak;
-	/* Player 2 is offered on this game: Same Buttons on its system
-	 * (p2_same_offered), or a friend's phone on its core (p2_offered); and
-	 * its row's value (gm_player2_value) */
-	bool        multiplayer;  /* one entry for the available multiplayer paths */
-	bool        player2;
-	const char *player2_value;
+	/* More than one can play this game (seat_row_offered), and its row's
+	 * value (gm_multiplayer_value) */
+	bool        multiplayer;
+	const char *multiplayer_value;
 	/* The Link Cable is offered on this game's core (link_offered), its
 	 * row's value (gm_link_value), and whether it is quiet: no Wi-Fi
 	 * adapter in, the value then Needs Wi-Fi */
@@ -435,7 +430,7 @@ int gm_disc_step(int disc, int discs, int d);
  *
  * gm_tab_rows says which rows a tab has, in the order shown:
  *   Game      Continue, Save, Load, Quick Slot (a system that keeps states),
- *             Disc (a game on more than one disc), Player 2 (an NES game),
+ *             Disc (a game on more than one disc), Multiplayer (a game two can play),
  *             Core Settings (A opens src/coreopts_page.c), Cheats,
  *             Achievements, Reset, Quit
  *   Display   Display, Shader, Strength (an old screen's shader), and a DS
@@ -463,7 +458,7 @@ int gm_disc_step(int disc, int discs, int d);
  *   Controls  src/ctltab.c's over your PICO-8 (u->port_buttons); over any
  *             other program All Controls (GM_CONTROLS), its read-only pages
  * What a program cannot do is not there at all, not greyed: Save, Load,
- * Undo Load, Quick Slot, Disc, Player 2, Cheats, Achievements. */
+ * Undo Load, Quick Slot, Disc, Multiplayer, Cheats, Achievements. */
 typedef enum { GT_GAME, GT_DISPLAY, GT_CONTROLS, GT_ACHIEVEMENTS, GT_TABS } gm_tab;
 
 /* How many tabs L1 and R1 go round, from GT_GAME: all of them over a game,

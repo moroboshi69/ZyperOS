@@ -12,7 +12,7 @@ CHECKS += check-cableid
 #| never gives (plastron's U-Boot puts one value in every RK3326 unit's): two units with that one serial
 #| two addresses from the boot helper;
 #| with no serial (or one of zeros or ones) one random value kept on the card and in /run, two at
-#| once keeping one; the built-in Wi-Fi's MAC address from the same value (the TrimUI handhelds'
+#| once keeping one, and an empty file there, as a power cut can leave it, filled; the built-in Wi-Fi's MAC address from the same value (the TrimUI handhelds'
 #| XR829), one serial one address, two serials two, sixteen of one batch sixteen with sixteen last two bytes (the Link Cable
 #| host's name), unicast and locally administered, from SHA-256 of its own prefix and the serial;
 #| and the boot helper (tools/cableid.c) saying what the launcher says

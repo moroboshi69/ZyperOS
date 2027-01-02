@@ -29,7 +29,8 @@ The names you meet in the code, in a pull request and on the Board, each with wh
 | The tutorial | The first thing ZyperOS shows on a new card: Zyper teaches each button. The code calls it the tour (`src/tour.h`). |
 | A port | A game made for Linux itself, which runs as its own program and not in a core. Porting is something else: bringing ZyperOS to a handheld it does not run on yet. |
 | Multiplayer | The menu where players choose how to connect. |
-| Player 2 | The browser page a second player opens on a phone or computer. For Nintendo DS, the browser runs a second console. |
+| ZyperNet | Every connection to another player: two handhelds, a browser on a phone or a computer, the Link Cable and the rooms. Its program is `zypernet`. |
+| Player 2 | The game's second player. On the page that a friend opens in a browser, the name of that player. |
 | File Transfer | The card's folders in a web browser, over Wi-Fi or the USB cable, behind a PIN. |
 | Flash Drive | The card's games drive as a USB drive on a computer. |
 | Developer Mode | How a player turns on SSH on a release, on purpose: hold **L2** and **R2** for five seconds on About's first page. |

@@ -19,6 +19,11 @@
 #define OWNNET_JOIN_MS   30000u
 #define OWNNET_SCAN_REFUSED (-2)   /* link.h's LINK_SCAN_REFUSED */
 
+/* The code of a handheld's own network: four digits from the kernel's random,
+ * 0000 to 9999 each as likely, into `out` (5 bytes at least). False when there
+ * was no randomness. */
+bool ownnet_code(char *out, unsigned n);
+
 /* A scan begun: the supplicant up first if it was down (wifi_up, which can
  * block while the radio comes on), remembered so the end puts it back. With a
  * hotspot's end or a press on the switch at work it begins after that, in its

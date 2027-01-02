@@ -118,6 +118,15 @@ static void drain(int fd, int control, bool guest) {
     CHECK(!guest || off);
 }
 
+static int room(const char *path) {
+    struct sockaddr_un address = { .sun_family = AF_UNIX };
+    CHECK(strlen(path) < sizeof address.sun_path);
+    strcpy(address.sun_path, path);
+    int fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+    CHECK(fd >= 0 && !connect(fd, (const struct sockaddr *)&address, sizeof address));
+    return fd;
+}
+
 int main(int argc, char **argv) {
     int fd[2];
     pthread_t reader;
@@ -135,15 +144,8 @@ int main(int argc, char **argv) {
     }
     const int count = argc >= 4 ? atoi(argv[3]) : 120;
     CHECK(count >= 8 && count <= 36000);
-    if (argc == 2) {
-        CHECK(!socketpair(AF_UNIX, SOCK_SEQPACKET, 0, fd));
-    } else {
-        struct sockaddr_un address = { .sun_family = AF_UNIX };
-        CHECK(strlen(argv[2]) < sizeof address.sun_path);
-        strcpy(address.sun_path, argv[2]);
-        fd[0] = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
-        CHECK(fd[0] >= 0 && !connect(fd[0], (const struct sockaddr *)&address, sizeof address));
-    }
+    if (argc == 2 || browser_host) CHECK(!socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, fd));
+    else fd[0] = room(argv[2]);
     retro_set_environment(environment);
     retro_set_input_poll(poll_pad);
     retro_set_input_state(button);
@@ -153,6 +155,15 @@ int main(int argc, char **argv) {
     CHECK(retro_zypernet_radio(fd[0], seat));
     struct retro_game_info game = { .path=argv[1] };
     CHECK(retro_load_game(&game));
+    if (browser_host) {
+        /* The browser's DS starts as this one comes into the room, and the
+         * parent in association.s calls its client once, in its third frame.
+         * So be ready for it: the game first, then the room. */
+        int in = room(argv[2]);
+        CHECK(!fcntl(in, F_SETFL, O_NONBLOCK) && dup2(in, fd[0]) == fd[0]);
+        close(in);
+        close(fd[1]);
+    }
     if (argc == 2) {
         setvbuf(stdin, NULL, _IONBF, 0);
         CHECK(write(1, "GO", 2) == 2 && getchar() == 'G');

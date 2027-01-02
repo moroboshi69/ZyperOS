@@ -22,9 +22,7 @@ MEASURES = {"hotpanel_code_side", "hotpanel_code_modules"}
 # The code is shown by one of these
 SHOWS = ("codepage_draw(", "codepage_show(", "codepage_tile(")
 # A file that has a code's text and hands it to another, which shows it
-HANDS_ON = {
-    "p2page.c": "player2_screen.c", "player2_screen.c": "p2panel.c",
-}
+HANDS_ON = {}
 
 
 def plain(text):

@@ -611,6 +611,17 @@ void hot_preview(app *a, const char *ssid, const char *pass, int joined, const c
 	panel_show(a, PANEL_HOT, XFER_NAME_WIFI, rows, HOT_ROWS, -1, 0, 0u, NULL, false, 0, NULL);
 }
 
+/* ...and as it starts, its loading bar half way */
+void hot_load_preview(app *a)
+{
+	menu_row rows[4];
+	const int n = xs_hot_load_rows(rows, XFER_NAME_WIFI, b_legend(S_KEYHINT_CLOSE));
+
+	draw_shelf(a);
+	ui_scrim(a->r, 0);
+	xs_load_draw(a, rows, n, 0.5f);
+}
+
 /* The consoles as the transfer page sees their folders: every system the card
  * knows, from systems.cfg itself and not the launcher's shelves, which leave
  * out a system with no games - so an empty Atomiswave folder had no color on
@@ -2136,7 +2147,7 @@ static bool xs_open(app *a, int way)
 		timed_message(a, name, &row, 1, 0, MENU_ZYPEROS);
 		return false;
 	}
-	/* A second opener must not reconnect a live stream or Player 2. */
+	/* A second opener must not reconnect a live stream or a browser guest. */
 	if (g_xs.way.first) plat_cable_reconnect();
 	t_link = plat_now_ms();
 	hare_set_logs(xfer_logs_pack);
@@ -2594,6 +2605,7 @@ static int xs_ask(app *a, const char *heading, const char *const *labels, const 
 		if (!g_xs.on || !xs_moving()) { choice = -2; break; }
 		plat_input_poll(&a->in);
 		ui_sounds_follow();
+		levels_keys(&a->in, BOOST_HIDE);
 		if (a->in.quit_requested) { a->running = false; choice = -1; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) {
 			panel_close(a, lv, true);
@@ -2711,6 +2723,7 @@ bool xs_before_game(app *a)
 			xs_tick(a);
 			plat_input_poll(&a->in);
 			ui_sounds_follow();
+			levels_keys(&a->in, BOOST_HIDE);
 			if (a->in.quit_requested) { a->running = false; break; }
 			if (menu_leaving(a)) break;
 			if (!panel_frame(a, lv, &k)) continue;

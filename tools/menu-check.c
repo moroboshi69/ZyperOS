@@ -757,11 +757,11 @@ static void gm_disc_row_only_with_discs(void)
 	   at + 1 == gm_row_at(&u, GT_GAME, GM_COREOPTS), "with 3 discs: right after Quick Slot");
 	ck(at >= 0 && !strcmp(rows[at].label, "Disc") && !strcmp(val(&rows[at]), "Disc 2 of 3") &&
 	   rows[at].live && b.sound[at], "Disc says Disc 2 of 3, and steps round");
-	u.player2 = true; u.player2_value = "Off";
+	u.multiplayer = true; u.multiplayer_value = "Off";
 	n = gm_rows(&u, GT_GAME, rows, &b);
-	ck(n == 10 && gm_row_at(&u, GT_GAME, GM_PLAYER2) == gm_row_at(&u, GT_GAME, GM_DISC) + 1,
-	   "Player 2 follows Disc");
-	u.player2 = false;
+	ck(n == 10 && gm_row_at(&u, GT_GAME, GM_MULTIPLAYER) == gm_row_at(&u, GT_GAME, GM_DISC) + 1,
+	   "Multiplayer follows Disc");
+	u.multiplayer = false;
 	u.port = true;
 	ck(gm_row_at(&u, GT_GAME, GM_DISC) == -1, "none over a port");
 	ck(gm_row_at(&u, GT_GAME, GM_SAVE) == -1 && gm_row_at(&u, GT_GAME, GM_LOAD) == -1, "no Save and Load over one with no states");
@@ -3240,7 +3240,7 @@ static int row_of(const gm_ui *u, gm_tab t, gm_row id)
 
 static void ingame_rows(void)
 {
-	static const char *const game[] = { "Continue", "Save", "Load", "Quick Slot", "Player 2",
+	static const char *const game[] = { "Continue", "Save", "Load", "Quick Slot", "Multiplayer",
 	                                    "Core Settings", "Achievements", "Reset", "Quit" };
 	static const char *const dsp[] = { "Display", "Shader", "Screens", "Swap Screens", "Stylus",
 	                                   "On-Screen Stats" };
@@ -3265,13 +3265,13 @@ static void ingame_rows(void)
 	ck(!strcmp(gm_tab_name(-1), "Game") && !strcmp(gm_tab_name(GT_TABS), "Game"),
 	   "a tab past the ends reads as the first");
 
-	/* An NES game: its Player 2, and no screens, shader or display on this tab */
-	u.player2 = true; u.player2_value = gm_player2_value(P2_CHOICE_OFF, P2_OFF, P2_NO_LINK);
+	/* An NES game: its Multiplayer, and no screens, shader or display on this tab */
+	u.multiplayer = true; u.multiplayer_value = gm_multiplayer_value(ZN_SEAT_OFF, ZN_BROWSER_OFF);
 	n = gm_rows(&u, GT_GAME, rows, &b);
 	printf("in-game menu, Game tab:\n");
 	ck(labels_are(rows, n, game, 9),
-	   "gm_tabs_game_rows: Continue … Player 2 Core Settings Achievements Reset Quit");
-	ck(gm_tab_rows(&u, GT_GAME, ids) == 9 && ids[0] == GM_CONTINUE && ids[4] == GM_PLAYER2 &&
+	   "gm_tabs_game_rows: Continue … Multiplayer Core Settings Achievements Reset Quit");
+	ck(gm_tab_rows(&u, GT_GAME, ids) == 9 && ids[0] == GM_CONTINUE && ids[4] == GM_MULTIPLAYER &&
 	   ids[5] == GM_COREOPTS && ids[6] == GM_CHEEVOS && ids[8] == GM_QUIT,
 	   "and the ids say the same");
 	ck(!strcmp(val(&rows[3]), "2") && rows[3].live && !strcmp(val(&rows[6]), "12 / 40"),
@@ -3279,7 +3279,7 @@ static void ingame_rows(void)
 	ck(!strcmp(rows[5].label, "Core Settings") && rows[5].live && !rows[5].value,
 	   "Core Settings is a stop that opens its page");
 	ck(!strcmp(val(&rows[4]), "Off") && rows[4].live && b.sound[4] == MENU_SND_OWN,
-	   "Player 2 says off, a stop that plays its own sounds (Same Buttons on Left and Right)");
+	   "Multiplayer says off, a stop that plays its own sounds (Take Turns on Left and Right)");
 	ck(reachable(rows, n, got, GM_MAX_ROWS) == 9, "every row is a stop");
 	/* X from anywhere is Quit's, and Quit alone carries X's glyph */
 	ck(gm_x_row() == GM_QUIT && rows[8].value == MENU_KEY_X, "X is Quit's, and Quit draws X's glyph");
@@ -3288,11 +3288,11 @@ static void ingame_rows(void)
 	ck(k == n, "and no other row does");
 	ck(row_of(&u, GT_GAME, GM_QUIT) == 8 && row_of(&u, GT_GAME, GM_SHADER) == -1,
 	   "gm_row_at is a place on that tab, -1 for a row it has not");
-	u.player2 = false;
+	u.multiplayer = false;
 	n = gm_rows(&u, GT_GAME, rows, &b);
 	ck(n == 8 && !strcmp(rows[4].label, "Core Settings") &&
 	   !strcmp(rows[5].label, "Achievements") && !strcmp(rows[6].label, "Reset"),
-	   "a game with no Player 2 has eight, Reset under Achievements");
+	   "a game with no Multiplayer has eight, Reset under Achievements");
 	u.quick = 0;
 	n = gm_rows(&u, GT_GAME, rows, &b);
 	ck(n == 7 && row_of(&u, GT_GAME, GM_QUICK) == -1 && !strcmp(rows[2].label, "Load") &&
@@ -3393,7 +3393,7 @@ static void ingame_rows(void)
 	/* No GM_CONTROLS row in any tab of a game's menu, and no Pak: the
 	 * Controls tab's rows are src/ctltab.c's, from task 7 */
 	u.pak = gm_pak_name("rumble");
-	u.player2 = true; u.screens = true;
+	u.multiplayer = true; u.screens = true;
 	for (t = 0; t < GT_TABS; t++) {
 		n = gm_tab_rows(&u, (gm_tab)t, ids);
 		for (k = 0; k < n; k++)
@@ -3403,7 +3403,7 @@ static void ingame_rows(void)
 	ck(t == GT_TABS, "gm_no_controls_row: no Controls or Pak row in any tab of a game");
 	ck(gm_tab_rows(&u, GT_CONTROLS, ids) == 0 && gm_rows(&u, GT_CONTROLS, rows, &b) == 0,
 	   "the Controls tab has no rows of this file's until task 7");
-	u.pak = NULL; u.player2 = false; u.screens = false;
+	u.pak = NULL; u.multiplayer = false; u.screens = false;
 
 	/* Over a program of its own (OpenBOR, a port, PortMaster,
 	 * src/portmenu.h): a game's tabs and places, with what a stopped
@@ -3436,7 +3436,7 @@ static void ingame_rows(void)
 	   !strcmp(rows[0].label, "All Controls") && rows[0].live && !b.sound[0],
 	   "the Controls tab: All Controls, a plain stop, its read-only pages");
 	for (t = 0; t < GT_TABS; t++) {
-		static const gm_row none[] = { GM_SAVE, GM_LOAD, GM_UNDO, GM_QUICK, GM_DISC, GM_PLAYER2,
+		static const gm_row none[] = { GM_SAVE, GM_LOAD, GM_UNDO, GM_QUICK, GM_DISC, GM_MULTIPLAYER,
 		                               GM_CHEATS, GM_CHEEVOS, GM_RESET, GM_PAK, GM_DISPLAY,
 		                               GM_SHADER, GM_HUD };
 		size_t z;
@@ -3480,7 +3480,7 @@ static void ingame_rows(void)
 	ck(!strcmp(rows[0].label, "Continue") && !strcmp(rows[1].label, "Quit") && rows[1].value == MENU_KEY_X,
 	   "labeled as over a game, Quit with X's glyph");
 	for (t = 0; t < GT_TABS; t++) {
-		static const gm_row none[] = { GM_SAVE, GM_LOAD, GM_UNDO, GM_QUICK, GM_DISC, GM_PLAYER2,
+		static const gm_row none[] = { GM_SAVE, GM_LOAD, GM_UNDO, GM_QUICK, GM_DISC, GM_MULTIPLAYER,
 		                               GM_CHEATS, GM_CHEEVOS, GM_CONTROLS, GM_PAK, GM_SCREENS,
 		                               GM_SWAP, GM_STYLUS };
 		size_t z;
@@ -3489,7 +3489,7 @@ static void ingame_rows(void)
 			if (gm_row_at(&u, (gm_tab)t, none[z]) >= 0) break;
 		if (z < sizeof none / sizeof none[0]) break;
 	}
-	ck(t == GT_TABS, "no Save, Load, Undo Load, Quick Slot, Disc, Player 2, Cheats, Achievements, "
+	ck(t == GT_TABS, "no Save, Load, Undo Load, Quick Slot, Disc, Multiplayer, Cheats, Achievements, "
 	   "Controls row, Pak or DS row on any tab: hidden, not greyed");
 	n = gm_rows(&u, GT_DISPLAY, rows, &b);
 	ck(n == 2 && gm_tab_rows(&u, GT_DISPLAY, ids) == 2 && ids[0] == GM_DISPLAY && ids[1] == GM_SHADER,
@@ -4245,58 +4245,52 @@ static void ctl_tab(void)
 	}
 }
 
-/* Player 2 (src/p2.h): its row right after Quick Slot, on a game whose
- * system Same Buttons is offered on or whose core the phone's Player 2 is
- * (gm_gather asks p2_same_offered and p2_offered), and on no other game's
- * menu; Left and Right turn Same Buttons and A opens its page, each heard
- * from its handler (MENU_SND_OWN: move, or deny while a phone has player 2).
- * Its value says who plays player 2 and, for a friend's, the state: Off,
- * Same Buttons, Phone · Waiting, Phone · Connected, Cable · ... while the
- * USB cable is the way. */
-static void player2_row_on_nes_only(void)
+/* Multiplayer (src/multiplayer_screen.h): its row right after Quick Slot, on a
+ * game two can play somehow (gm_multiplayer_here), and on no other game's
+ * menu; Left and Right turn Take Turns and A opens its list, each heard from
+ * its handler (MENU_SND_OWN: move, or deny while a browser has player 2). Its
+ * value says who plays player 2 in the list's own words, and a browser's
+ * state: Off, Take Turns, USB Controller, Waiting, Connected. */
+static void multiplayer_row(void)
 {
 	gm_ui u = { 0 };
 	gm_bufs b;
 	menu_row rows[GM_MAX_ROWS];
 	int n, at, i;
 
-	printf("in-game menu, NES Player 2:\n");
+	printf("in-game menu, Multiplayer:\n");
 	u.dmode = "Native"; u.earned = 12; u.total = 40; u.quick = 2;
-	ck(gm_row_at(&u, GT_GAME, GM_PLAYER2) == -1 && gm_tab_rows(&u, GT_GAME, (gm_row[GM_MAX_ROWS]){ 0 }) == 8,
-	   "no Player 2 row where it is not offered");
-	u.player2 = true;
-	u.player2_value = gm_player2_value(P2_CHOICE_OFF, P2_OFF, P2_NO_LINK);
+	ck(gm_row_at(&u, GT_GAME, GM_MULTIPLAYER) == -1 && gm_tab_rows(&u, GT_GAME, (gm_row[GM_MAX_ROWS]){ 0 }) == 8,
+	   "no Multiplayer row where nothing can be played by two");
+	u.multiplayer = true;
+	u.multiplayer_value = gm_multiplayer_value(ZN_SEAT_OFF, ZN_BROWSER_OFF);
 	n = gm_rows(&u, GT_GAME, rows, &b);
-	at = gm_row_at(&u, GT_GAME, GM_PLAYER2);
+	at = gm_row_at(&u, GT_GAME, GM_MULTIPLAYER);
 	ck(n == 9, "nine rows with it");
 	ck(at == gm_row_at(&u, GT_GAME, GM_QUICK) + 1 && at + 1 == gm_row_at(&u, GT_GAME, GM_COREOPTS),
 	   "right after Quick Slot, before Core Settings");
-	ck(at >= 0 && !strcmp(rows[at].label, "Player 2") && !strcmp(val(&rows[at]), "Off"),
-	   "Player 2, off until it is started");
+	ck(at >= 0 && !strcmp(rows[at].label, "Multiplayer") && !strcmp(val(&rows[at]), "Off"),
+	   "Multiplayer, off until it is started");
 	ck(at >= 0 && rows[at].live && b.sound[at] == MENU_SND_OWN,
-	   "a stop whose handler is heard: Left and Right turn Same Buttons (or deny), A opens its page");
-	ck(!strcmp(gm_player2_value(P2_CHOICE_OFF, P2_OFF, P2_NO_LINK), "Off") &&
-	   !strcmp(gm_player2_value(P2_CHOICE_SAME, P2_OFF, P2_NO_LINK), "Same Buttons") &&
-	   !strcmp(gm_player2_value(P2_CHOICE_PHONE, P2_WAITING, P2_HOTSPOT), "Phone · Waiting") &&
-	   !strcmp(gm_player2_value(P2_CHOICE_PHONE, P2_CONNECTED, P2_NETWORK), "Phone · Connected") &&
-	   !strcmp(gm_player2_value(P2_CHOICE_PHONE, P2_WAITING, P2_CABLE), "Cable · Waiting") &&
-	   !strcmp(gm_player2_value(P2_CHOICE_PHONE, P2_CONNECTED, P2_CABLE), "Cable · Connected"),
-	   "its values say who and the state: Off, Same Buttons, Phone · Waiting, Phone · Connected, "
-	   "Cable · ... while the USB cable is the way (it cannot tell a computer from a phone there)");
-	ck(!strcmp(gm_player2_value(P2_CHOICE_OFF, P2_FAILED, P2_HOTSPOT), "Off"),
-	   "and a start that failed reads off");
-	u.player2_value = gm_player2_value(P2_CHOICE_PHONE, P2_CONNECTED, P2_HOTSPOT);
+	   "a stop whose handler is heard: Left and Right turn Take Turns (or deny), A opens its list");
+	ck(!strcmp(gm_multiplayer_value(ZN_SEAT_OFF, ZN_BROWSER_OFF), "Off") &&
+	   !strcmp(gm_multiplayer_value(ZN_SEAT_SAME, ZN_BROWSER_OFF), "Take Turns") &&
+	   !strcmp(gm_multiplayer_value(ZN_SEAT_USB, ZN_BROWSER_OFF), "USB Controller") &&
+	   !strcmp(gm_multiplayer_value(ZN_SEAT_BROWSER, ZN_BROWSER_WAITING), "Waiting") &&
+	   !strcmp(gm_multiplayer_value(ZN_SEAT_BROWSER, ZN_BROWSER_CONNECTED), "Connected"),
+	   "its values are the list's own names, and a browser's state");
+	ck(!strcmp(gm_multiplayer_value(ZN_SEAT_OFF, ZN_BROWSER_FAILED), "Off"), "and a start that failed reads off");
+	u.multiplayer_value = gm_multiplayer_value(ZN_SEAT_BROWSER, ZN_BROWSER_CONNECTED);
 	n = gm_rows(&u, GT_GAME, rows, &b);
-	ck(!strcmp(val(&rows[gm_row_at(&u, GT_GAME, GM_PLAYER2)]), "Phone · Connected"),
-	   "the row says the value it is given");
+	ck(!strcmp(val(&rows[gm_row_at(&u, GT_GAME, GM_MULTIPLAYER)]), "Connected"), "the row says the value it is given");
 	/* Over a port, none */
 	u.port = true;
-	ck(gm_row_at(&u, GT_GAME, GM_PLAYER2) == -1, "and none over a port");
+	ck(gm_row_at(&u, GT_GAME, GM_MULTIPLAYER) == -1, "and none over a port");
 	u.port = false;
-	u.player2 = false;
+	u.multiplayer = false;
 	n = gm_rows(&u, GT_GAME, rows, &b);
 	for (i = 0; i < n; i++)
-		if (!strcmp(lbl(&rows[i]), "Player 2")) break;
+		if (!strcmp(lbl(&rows[i]), "Multiplayer")) break;
 	ck(i == n && n == 8, "without it, every other game keeps its eight");
 }
 
@@ -5450,7 +5444,7 @@ int main(void)
 	quick_slot();
 	n64_pak();
 	ctl_tab();
-	player2_row_on_nes_only();
+	multiplayer_row();
 	gm_disc_row_only_with_discs();
 	gm_undo_row_only_with_undo();
 	gm_display_caption();

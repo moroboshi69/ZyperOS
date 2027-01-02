@@ -79,13 +79,13 @@ int main(void)
 		endpoint *first = &ends[0];
 
 		first->count = 0;
-		first->ch = channel_open(first, packet, acknowledgement);
+		first->ch = channel_open(first, packet, acknowledgement, ZS_REPLY);
 		assert(first->ch);
 		channel_close(first->ch);
 		memset(ends, 0, sizeof ends);
 		for (int i = 0; i < 4; i++) {
 			ends[i].peer = (uint8_t)(i ^ 1);
-			ends[i].ch = channel_open(&ends[i], packet, acknowledgement);
+			ends[i].ch = channel_open(&ends[i], packet, acknowledgement, ZS_REPLY);
 			assert(ends[i].ch && !channel_ready(ends[i].ch));
 		}
 		assert(pump());

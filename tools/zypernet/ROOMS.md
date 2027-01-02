@@ -70,6 +70,7 @@ An idle sender sends a zero length every five seconds. The core never receives t
 Fifteen seconds without a complete record ends the link.
 Each instance uses temporary saves, generated firmware and a separate virtual MAC address.
 **MENU** opens Continue and Quit. A pause on one device can interrupt a time-sensitive game on the other.
+The [six other systems](MULTIPLAYER.md#a-pause) pause both devices together.
 
 A future core can supply its own packet validation and size limits through `zn_radio_profile`.
 Reuse pairing, room selection, transfer approval and cleanup. Implement the console's own wireless semantics in its adapter.
@@ -80,22 +81,23 @@ The existing DS packet rules apply only to DSperate. PSP support needs its own a
 A DS game offers a separate local room for one browser. This mode uses a trusted LAN or USB link.
 The browser runs [DSperate in WebAssembly](ds/web/README.md) on a dedicated worker.
 The handheld runs one DS through Diatom. Only the DS page loads the browser core.
-Six other systems share the Player 2 streaming page. Live N64 games can send the GPU picture to a phone.
+Six other systems use the same page and get the game's picture on it. Live N64 games can send the GPU picture to a phone.
 
 1. Choose **Phone or Computer**. Select Wi-Fi, USB Cable or Hotspot.
 2. Join the same network. On a hotspot, scan the network code first.
-3. Scan the game QR code or open the displayed address and enter the eight-digit PIN.
+3. Scan the game QR code or open the displayed address. On Wi-Fi the address asks for a four-digit PIN.
+   The handheld's hotspot and the USB cable ask for none.
    ZyperOS advertises `http://zyperos.local` when available. A name conflict can add a number.
-   **Y** shows the numeric address. The broker uses port 56396 if port 80 is busy.
+   **Y** shows the numeric address. ZyperNet uses port 56396 if port 80 is busy.
 4. The browser requests the selected game. Approve the copy on the handheld only for a trusted guest.
    Send only games that you have permission to share.
 5. The worker checks the uncompressed cartridge with SHA-256. Both consoles start after the countdown.
    Open the game's local wireless menu on each device.
 
-The common File Transfer component draws the QR code and PIN. The QR URL contains a random 128-bit invite in the fragment.
-The browser removes the fragment before it sends the invite over the WebSocket.
-The local name redirects to the numeric origin. The PIN expires after 90 seconds or five wrong guesses.
-The server accepts one guest and disables both credentials when that guest connects.
+The common File Transfer component draws the QR code and PIN. On Wi-Fi the QR URL contains a random 128-bit key in the fragment.
+The browser removes the fragment before it sends the key over the WebSocket.
+The local name redirects to the numeric origin. Five wrong PINs in all close the PIN, and the key still works.
+The server accepts one guest. From the host's approval on, it shows the page to nobody else.
 The host must still approve the transfer. The game has no HTTP download route.
 
 **Use only trusted networks.** This mode uses HTTP and WebSocket without transport encryption.

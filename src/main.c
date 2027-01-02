@@ -107,9 +107,8 @@
 #include "hotspotuse.h"
 #include "emptyhome.h"
 #include "captive.h"
-#include "p2.h"
-#include "p2panel.h"
-#include "p2share.h"
+#include "zypernet/launcher/browser.h"
+#include "zypernet/gameshare.h"
 #include "spawn.h"
 #include "webtheme.h"
 #include "devmode.h"
@@ -282,7 +281,7 @@
 #include "launch_screen.h"
 #include "saver_screen.h"
 #include "mp4_screen.h"
-#include "player2_screen.h"
+#include "zypernet/launcher/device.h"
 #include "codepage.h"
 #include "report_screen.h"
 #include "testbuild_screen.h"
@@ -4240,13 +4239,14 @@ static void on_game_tick(void)
 	/* A computer on the cable that has not connected: said over the game
 	 * too, until the cable comes out (DESIGN.md 11.36) */
 	replug_game_tick();
-	/* NES Player 2 (src/p2.h): the hotspot coming up and p2d after it, and
-	 * a friend joining or leaving said over the game. Bounded. */
-	p2_tick(plat_now_ms());
+	/* ZyperNet (src/zypernet/launcher/browser.h): the hotspot coming up and its
+	 * program after it, and a friend joining or leaving said over the game.
+	 * Bounded. */
+	zn_tick(plat_now_ms());
 	/* Share Screen's, the same: who watches is told over the game too */
 	screenshare_poll_game();
 	late_work_look();
-	/* The Game Boy's Link Cable (src/link.h): the beat to the other
+	/* The Game Boy's Link Cable (src/zypernet/launcher/link.h): the beat to the other
 	 * handheld, and a lost link said over the game. Bounded. */
 	link_tick(plat_now_ms());
 	/* The chip's temperature, every HEAT_POLL_MS; "Getting hot" over the
@@ -4264,8 +4264,8 @@ static void on_game_tick(void)
 	 * by the next one that asks, through tick_theme: g_theme_late. */
 	if (theme_tick()) {
 		g_theme_late = true;
-		/* and NES Player 2's page, for its next load */
-		p2_theme_changed();
+		/* and the guest's page, for its next load */
+		zn_browser_theme();
 	}
 	/* The low-battery disc over the game, which Diatom draws as this process
 	 * can draw nothing while a game runs, blinking when critical. Sent only
@@ -5678,10 +5678,6 @@ void snap_draw(app *a, mm_pose pose)
 		hot_panel(a, s->heading, s->rows, s->n, pose);
 		return;
 	}
-	if (s->kind == PANEL_P2) {
-		p2_panel(a, s->heading, s->rows, s->n, s->sel, s->accent, pose);
-		return;
-	}
 	if (s->kind == PANEL_LINK) {
 		link_panel(a, s->heading, s->rows, s->n, s->sel, s->accent, pose);
 		return;
@@ -5755,6 +5751,18 @@ int snap_shown(void)
 	return g_snap->ok && g_snap->frame == g_frame_no ? g_snap->level : 0;
 }
 
+#ifdef ZYPEROS_DESK
+/* tools/desk's `state`: the panel in front is its own on the screen, and no
+ * more the one it came over, so it takes an A; and its first row's words */
+static bool desk_panel(char *front, size_t n)
+{
+	const int on = snap_shown();
+
+	snprintf(front, n, "%s", on && !g_snap->secret && g_snap->n && g_snap->rows[0].label ? private_plain(g_snap->rows[0].label) : "");
+	return on && on == mm_depth();
+}
+#endif
+
 /* Level `lv`'s own panel, kept as it waited, is now the one on screen; or,
  * with no copy of it, none is. The level of the panel on screen. */
 static int snap_promote(int lv)
@@ -5797,7 +5805,6 @@ void panel_show(app *a, int kind, const char *heading,
 	if (g_menu_secret) private_mark();
 	if (panel_is_tiles(kind)) tiles_panel(a, kind, heading, rows, g_snap->marks, n, sel, f.panel);
 	else if (kind == PANEL_HOT) hot_panel(a, heading, rows, n, f.panel);
-	else if (kind == PANEL_P2) p2_panel(a, heading, rows, n, sel, accent, f.panel);
 	else if (kind == PANEL_LINK) link_panel(a, heading, rows, n, sel, accent, f.panel);
 	else if (kind == PANEL_CODE) codepage_panel(a, heading, rows, n, f.panel);
 	else if (kind == PANEL_MULTIPLAYER) multiplayer_panel(a, heading, rows, n, sel, accent, f.panel);
@@ -7368,6 +7375,7 @@ int confirm_ask_ex(app *a, cq_id q, const char *text, const menu_style *over, vo
 		plat_input_poll(&a->in);
 		if (guard) ask_settle(a, guard);
 		ui_sounds_follow();
+		levels_keys(&a->in, BOOST_HIDE);
 		/* ...and !running: the handheld turned off under a lock over the
 		 * question (src/menukeys_screen.c), which is no longer asked */
 		if (a->in.quit_requested || !a->running) { a->running = false; answer = CQ_NONE; cut = true; break; }
@@ -8246,6 +8254,7 @@ void pick_launch(app *a)
 	enter_system(a);
 	do {
 		plat_input_poll(&a->in);
+		levels_keys(&a->in, BOOST_HIDE);
 		if (a->in.quit_requested) { a->running = false; return; }
 		if (a->in.pressed[IN_POWER]) { power_off(a); return; }
 		if (a->in.pressed[IN_BACK] || a->in.pressed[IN_MENU]) {
@@ -9599,7 +9608,7 @@ static bool screen_start(app *a, bool early, bool no_menu_key, const char *menu_
 	mk_init(a);
 	lid_init(a);
 #ifdef ZYPEROS_DESK
-	desk_asks(quick_ask, mk_lock_now, hare_pin);
+	desk_asks(quick_ask, mk_lock_now, hare_pin, desk_panel);
 #endif
 	/* ...and a recording of the whole system, which can be older than this
 	 * launcher */
@@ -10759,110 +10768,12 @@ int main(int argc, char *argv[])
 		/* --screen-share KIND: Share Screen's screen with made-up values, and its
 		 * rows saying that state (src/shareview_screen.h) */
 		else if (!strcmp(argv[i], "--screen-share") && i + 1 < argc) g_shot_screenshare = argv[++i];
-		else if (!strcmp(argv[i], "--player2") && i + 1 < argc) {
-			static char qr[160];
-			const char *kind = argv[++i];
-			p2_view *v = &g_shot_p2_view;
-
-			g_shot_p2 = true;
-			memset(v, 0, sizeof *v);
-			v->st = P2_WAITING;
-			v->link = P2_HOTSPOT;
-			/* The phone's states with the cursor on the phone; the kinds
-			 * below move it to Off or Same Buttons */
-			v->phone = true;
-			/* Controller among the choices where this handheld's port takes
-			 * one: its profile's, as a computer's own port says nothing
-			 * without desk mode's cable (plat_usb_port) */
-			v->usb_can = plat_profile()->usb_port.pads;
-			v->cur = P2_CHOICE_PHONE;
-			v->other = P2_NO_LINK;          /* no Y: only the network's kinds have one */
-			v->players = 2;
-			v->ssid = pose_name("ZyperOS-7A2B");
-			v->pass = pose_name("q7mx-3kpa");
-			captive_wifi_qr(qr, sizeof qr, v->ssid, v->pass);
-			v->qr = qr;
-			v->url = pose_name(P2_HOTSPOT_ADDR "/play/");
-			if (!strcmp(kind, "connected"))      { v->st = P2_CONNECTED; v->guests = 1; }
-			else if (!strcmp(kind, "cable"))     { v->link = P2_CABLE; v->url = "zyperos.local/play"; }
-			/* A system with three players, as the page lays out up to
-			 * four (p2.h's p2_system): player 2 in, player 3 waiting */
-			else if (!strcmp(kind, "players3")) { v->st = P2_CONNECTED; v->guests = 1; v->players = 3; }
-			else if (!strcmp(kind, "cable-connected")) {
-				v->st = P2_CONNECTED;
-				v->guests = 1;
-				v->link = P2_CABLE;
-				v->url = "zyperos.local/play";
+		/* --seat KIND: what the Multiplayer row and tile say (src/zypernet/launcher/device.h) */
+		else if (!strcmp(argv[i], "--seat") && i + 1 < argc) {
+			if (!zn_shot_parse(argv[++i])) {
+				fprintf(stderr, "--seat: no such kind %s\n", argv[i]);
+				return 2;
 			}
-			else if (!strcmp(kind, "off"))       v->st = P2_OFF;
-			else if (!strcmp(kind, "off-cable")) { v->st = P2_OFF; v->link = P2_CABLE; }
-			else if (!strcmp(kind, "none"))      { v->st = P2_OFF; v->link = P2_NO_LINK; }
-			/* The choices at the top (my pick in the Player 2 Row lab,
-			 * 2026-12-10): Off under the cursor with nothing on, Same
-			 * Buttons under it before A and once on, each with a friend's
-			 * phone on (Off stops it; Same Buttons cannot be taken), a
-			 * game whose handheld or core has no phone (two choices, Off
-			 * and Same Buttons), and the phone on the cable before A */
-			else if (!strcmp(kind, "pick-off"))  { v->st = P2_OFF; v->cur = P2_CHOICE_OFF; }
-			else if (!strcmp(kind, "pick-same")) { v->st = P2_OFF; v->cur = P2_CHOICE_SAME; }
-			else if (!strcmp(kind, "same"))      { v->st = P2_OFF; v->same = true; v->cur = P2_CHOICE_SAME; }
-			else if (!strcmp(kind, "same-off"))  { v->st = P2_OFF; v->same = true; v->cur = P2_CHOICE_OFF; }
-			else if (!strcmp(kind, "same-phone")) { v->st = P2_OFF; v->same = true; }
-			else if (!strcmp(kind, "taken"))     v->cur = P2_CHOICE_SAME;
-			/* The USB pad, on a handheld that reads one: under the cursor
-			 * before A, once on, with none plugged in, on and pulled out,
-			 * with a friend's phone on, and Off's page with a pad in */
-			else if (!strcmp(kind, "pick-usb"))  { v->st = P2_OFF; v->usb_in = true; v->cur = P2_CHOICE_USB; }
-			else if (!strcmp(kind, "usb"))       { v->st = P2_OFF; v->usb = v->usb_in = true; v->cur = P2_CHOICE_USB; }
-			else if (!strcmp(kind, "no-usb"))    { v->st = P2_OFF; v->cur = P2_CHOICE_USB; }
-			else if (!strcmp(kind, "usb-out"))   { v->st = P2_OFF; v->usb = true; v->cur = P2_CHOICE_USB; }
-			else if (!strcmp(kind, "usb-phone")) { v->usb_in = true; v->cur = P2_CHOICE_USB; }
-			else if (!strcmp(kind, "off-usb"))   { v->st = P2_OFF; v->usb_in = true; v->cur = P2_CHOICE_OFF; }
-			else if (!strcmp(kind, "off-stops")) v->cur = P2_CHOICE_OFF;
-			else if (!strcmp(kind, "nophone"))   { v->st = P2_OFF; v->phone = v->usb_can = false; v->cur = P2_CHOICE_OFF; }
-			else if (!strcmp(kind, "nophone-same")) {
-				v->st = P2_OFF;
-				v->phone = v->usb_can = false;
-				v->same = true;
-				v->cur = P2_CHOICE_SAME;
-			}
-			else if (!strcmp(kind, "failed"))    v->st = P2_FAILED;
-			else if (!strcmp(kind, "starting"))  v->starting = true;
-			else if (!strcmp(kind, "closing"))   v->closing = true;
-			else if (!strcmp(kind, "closing-cable")) {
-				v->closing = true;
-				v->link = P2_CABLE;
-				v->url = "zyperos.local/play";
-			}
-			/* On the Wi-Fi network the handheld has joined: its code with
-			 * the PIN, before A, once a phone is in, coming back from the
-			 * handheld's own Wi-Fi, the handheld's own with Y back to it,
-			 * and a network's name of 32 letters with a long address, for
-			 * the fit */
-			else if (!strncmp(kind, "network", 7) || !strcmp(kind, "joining")) {
-				const bool lng = !strncmp(kind, "network-long", 12);
-
-				v->link = P2_NETWORK;
-				v->other = P2_HOTSPOT;
-				v->net = private_name(pose_name(lng ? "Apartment 4B Guest Network 5 GHz" : "MyHome"));
-				v->pin = pose_code("4071");
-				v->url = pose_name(lng ? "192.168.100.200/play/" : "192.168.1.73/play/");
-				v->qr = pose_name(lng ? "http://192.168.100.200/play/#4071" : "http://192.168.1.73/play/#4071");
-				if (!strcmp(kind, "network-off")) v->st = P2_OFF;
-				else if (!strcmp(kind, "network-connected")) { v->st = P2_CONNECTED; v->guests = 1; }
-				/* The most the panel's column has: the PIN and three friends */
-				else if (!strcmp(kind, "network-players4")) { v->st = P2_CONNECTED; v->guests = 1; v->players = 4; }
-				else if (!strcmp(kind, "joining")) v->joining = true;
-				else if (!strcmp(kind, "network-own")) {
-					v->link = P2_HOTSPOT;
-					v->other = P2_NETWORK;
-					v->url = pose_name(P2_HOTSPOT_ADDR "/play/");
-					v->qr = qr;
-				}
-			}
-			/* ...and its address alone, the local name not up yet */
-			if ((v->link == P2_NETWORK || v->link == P2_HOTSPOT) && !strstr(kind, "-address"))
-				v->local = pose_name("zyperos-2.local/play/");
 		}
 		/* --link KIND: the Link Cable's page over a paused Game Boy game
 		 * (src/link_screen.h's kinds: tiles, no-adapter, starting,
@@ -11587,7 +11498,7 @@ int main(int argc, char *argv[])
 		plat_on_input_wait(dlq_wait);
 		plat_on_display_wait(files_on_their_way);
 		dlq_on_step(downloads_stepped);
-		p2_setup();
+		zn_setup();
 		screenshare_setup();
 		link_setup();
 		/* This handheld's own name (cableid.h), answered beside

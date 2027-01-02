@@ -1,29 +1,26 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""The Link Cable's real joiner (src/link.c, in desk mode) against a host.
+"""The Link Cable's real joiner (the launcher in desk mode) against a handheld.
 
-    python3 tools/gblink-desk.py pixel [--window]
+    python3 tools/gblink-desk.py [--window]
         a Pixel 2 that hosts on the USB-C cable (MENU > Multiplayer > Link Cable > Host,
         tools/gblink-rom.py's test ROM on Gambatte there too): this computer,
         on that Pixel 2's own cable network (the other end of the first /30
         here, src/cableid.h; ZYPEROS_DESK_LINK_HOST names another), joins it
         as another Pixel 2 would
-    python3 tools/gblink-desk.py standin
-        a stand-in host on this computer instead (a Diatom of
-        tools/gblink-diatom.py's as the server, and src/link.c's host word in
-        Python on 127.0.0.1): the same steps end to end, no handheld; exit 0
-        when both sides link and both screens say PASS
 
-Either way: desk mode's launcher (build-native/zyperos) on a card of its own
-in a temporary folder, with ZYPEROS_DESK_LINK_CABLE=1 (src/link_screen.c),
-Diatom's desktop build and Gambatte built for this computer
-(tools/gblink-core.sh); the test ROM opened on gambatte; MENU, Multiplayer,
-Link Cable, Join; then "link: linked" waited for in the launcher's log, START on this
-side, and the counts read off its screen (and the stand-in's). In SDL's dummy
+Two of desk mode's launchers against each other are tools/zypernet/link-desk.py's.
+
+Desk mode's launcher (build-native/zyperos) on a card of its own in a
+temporary folder, with ZYPEROS_DESK_LINK_CABLE=1 (src/link_screen.c),
+ZyperNet's program, Diatom's desktop build and Gambatte built for this
+computer (tools/gblink-core.sh); the test ROM opened on gambatte; MENU,
+Multiplayer, Link Cable, Join; then "link: linked" waited for in the launcher's
+log, START on this side, and the counts read off its screen. In SDL's dummy
 window unless --window. The shots and the log stay in --keep (default a
 folder named in the output).
 """
-import argparse, importlib.machinery, importlib.util, json, os, select, shutil, signal, socket, struct
+import argparse, importlib.machinery, importlib.util, json, os, shutil, signal, socket, struct
 import subprocess, sys, tempfile, time, zlib
 from pathlib import Path
 
@@ -31,12 +28,10 @@ ROOT = Path(__file__).resolve().parent.parent
 _ld = importlib.machinery.SourceFileLoader("desk", str(ROOT / "tools/desk"))
 desk = importlib.util.module_from_spec(importlib.util.spec_from_loader("desk", _ld))
 _ld.exec_module(desk)
-_sp = importlib.util.spec_from_file_location("gblink_diatom", ROOT / "tools/gblink-diatom.py")
-gd = importlib.util.module_from_spec(_sp)
-_sp.loader.exec_module(gd)
-gbrom = gd.gbrom
+_sp = importlib.util.spec_from_file_location("gblink_rom", ROOT / "tools/gblink-rom.py")
+gbrom = importlib.util.module_from_spec(_sp)
+_sp.loader.exec_module(gbrom)
 
-STANDIN_HOST = "127.0.0.1"
 # MENU's Game tab: its first row, and the row the walk goes down to, whose
 # page begins on HUB_FIRST and has the Link Cable
 FIRST_ROW, HUB_ROW, HUB_FIRST, LINK_ROW = "Continue", "Multiplayer", "Two Handhelds", "Link Cable"
@@ -104,59 +99,15 @@ def desk_screen(path):
     return v, got
 
 
-class StandIn:
-    """A host as src/link.c's: its Diatom the server once a hello comes,
-    welcome and beats back to the hello's address and port. Its ports are
-    free ones of this run's, not the handheld's 56399 and 56400: two runs at
-    once (two worktrees' gates) each meet their own host. The beat socket
-    is bound to port 0 and says the one it got (`beat_port`); the core's
-    port is one found free (`game_port`), as Gambatte's server says none"""
-    def __init__(self, tmp, core, rom):
-        self.d = gd.Diatom("standin", str(ROOT / "diatom/build/gblink/diatom"), str(tmp))
-        self.d.wait("READY", 5)
-        assert self.d.run(core, rom), "the stand-in's Diatom did not run the game"
-        self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.s.bind((STANDIN_HOST, 0))
-        self.beat_port = self.s.getsockname()[1]
-        self.game_port = gd.free_port()
-        self.peer, self.sent, self.heard, self.hello_from = None, 0.0, 0.0, None
-
-    def tick(self):
-        r, _, _ = select.select([self.s], [], [], 0)
-        while r:
-            b, frm = self.s.recvfrom(512)
-            kind, who = gd.wire_read(b)
-            if kind == "hello" and not self.peer:
-                self.hello_from = (who, frm)
-                # HOLD and GO when the hello says "pause", numbered
-                # transfers when it says "numbers", as link.c's
-                if not self.d.link("server", STANDIN_HOST, self.game_port,
-                                   pause="pause" in gd.wire_words(b),
-                                   numbers="numbers" in gd.wire_words(b)):
-                    print("standin: its Diatom refused the server's options")
-                self.peer = frm
-                self.s.sendto(gd.wire("welcome", "Pixel 2 5TND", "test", "pause numbers"), self.peer)
-            elif self.peer and frm == self.peer:
-                self.heard = time.time()
-            r, _, _ = select.select([self.s], [], [], 0)
-        if self.peer and time.time() - self.sent > 0.5:
-            self.s.sendto(gd.wire("beat", "Pixel 2 5TND", "test"), self.peer)
-            self.sent = time.time()
-
-    def end(self):
-        if self.peer:
-            for _ in range(2): self.s.sendto(gd.wire("bye", "Pixel 2 5TND", ""), self.peer)
-        self.d.end()
-
-
 def start_diatom(card, env, tmp):
     """The resident emulator as tools/desk's start_diatom starts it, from
     diatom/build/gblink and with its files in `tmp`, so a desk window of
-    mine and its card are never touched"""
+    mine and its card are never touched. ZyperNet's program goes on the card
+    beside it"""
     binary = Path(os.environ.get("GBLINK_DIATOM") or ROOT / "diatom/build/gblink/diatom")
     cores = tmp / "cores"
-    for link, to in ((card / "ZyperOS/diatom", binary), (card / "ZyperOS/cores", cores)):
+    for link, to in ((card / "ZyperOS/diatom", binary), (card / "ZyperOS/cores", cores),
+                     (card / "ZyperOS/zypernet", ROOT / "build-native/zypernet")):
         if link.is_symlink() or link.exists(): link.unlink()
         link.symlink_to(to)
     for d in ("Saves", "Bios"): (card / d).mkdir(exist_ok=True)
@@ -174,13 +125,13 @@ def start_diatom(card, env, tmp):
     return p
 
 
-def ensure_built(build=True):
-    if build and subprocess.run(["make", "-C", str(ROOT), "--no-print-directory", "native"],
-                                stdout=subprocess.DEVNULL).returncode:
+def ensure_built():
+    if subprocess.run(["make", "-C", str(ROOT), "--no-print-directory", "native", "build-native/zypernet"],
+                      stdout=subprocess.DEVNULL).returncode:
         sys.exit("make native failed")
     # Diatom's desktop build in a folder of its own, as check-gblink's
-    if build and subprocess.run(["make", "-C", str(ROOT / "diatom"), "--no-print-directory",
-                                 "BUILD=build/gblink", "all"], stdout=subprocess.DEVNULL).returncode:
+    if subprocess.run(["make", "-C", str(ROOT / "diatom"), "--no-print-directory",
+                       "BUILD=build/gblink", "all"], stdout=subprocess.DEVNULL).returncode:
         sys.exit("Diatom did not build")
     if os.environ.get("GBLINK_CORE"):
         return Path(os.environ["GBLINK_CORE"])
@@ -195,14 +146,12 @@ def ensure_built(build=True):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("mode", choices=("pixel", "standin"))
     ap.add_argument("--window", action="store_true", help="a window to watch, not SDL's dummy one")
     ap.add_argument("--keep", help="a folder for the shots and the log")
     ap.add_argument("--wait", type=float, default=40, help="seconds for the link (40)")
-    ap.add_argument("--no-build", action="store_true", help="the launcher and Diatom as built (check-gblink)")
     a = ap.parse_args()
 
-    core = ensure_built(not a.no_build)
+    core = ensure_built()
     tmp = Path(tempfile.mkdtemp(prefix="gblink-desk-"))
     (tmp / "cores").mkdir()
     shutil.copyfile(core, tmp / "cores/gambatte_libretro.so")
@@ -218,13 +167,6 @@ def main():
     env.update(ZYPEROS_DESK_FORCE="1", ZYPEROS_DESK_LINK_CABLE="1")
     if not a.window:
         env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
-    standin = StandIn(tmp, str(core), str(rom)) if a.mode == "standin" else None
-    if standin:
-        # The joiner's beat socket on any free port (0): the stand-in answers
-        # the port its hello came from
-        env.update(ZYPEROS_DESK_LINK_HOST=STANDIN_HOST, ZYPEROS_DESK_LINK_PORT="0",
-                   ZYPEROS_DESK_LINK_HOST_PORT=str(standin.beat_port),
-                   ZYPEROS_DESK_LINK_GAME_PORT=str(standin.game_port))
 
     dp = start_diatom(card, env, tmp)
     sock = Path(tempfile.gettempdir()) / f"gblink-desk-{os.getpid()}.sock"
@@ -255,26 +197,19 @@ def main():
         log.flush()
         return text in logpath.read_text(errors="replace")
 
-    def idle(secs):
-        end = time.time() + secs
-        while time.time() < end:
-            if standin: standin.tick()
-            time.sleep(0.05)
-
     def wait_for(text, secs):
         end = time.time() + secs
         while time.time() < end:
             if logged(text): return True
-            idle(0.1)
+            time.sleep(0.1)
         return False
 
     def until(ok, secs=CEILING):
-        """True as soon as ok() says so, the stand-in kept going meanwhile;
-        False at `secs`"""
+        """True as soon as ok() says so, False at `secs`"""
         end = time.time() + secs
         while time.time() < end:
             if ok(): return True
-            idle(0.05)
+            time.sleep(0.05)
         return False
 
     def state():
@@ -347,32 +282,24 @@ def main():
         linked = wait_for("link: linked with", a.wait)
         lines = [l for l in logpath.read_text(errors="replace").splitlines() if l.startswith("link:")]
         for l in lines: print("  " + l)
-        if standin and standin.hello_from:
-            print(f"stand-in: hello from {standin.hello_from[0]} at {standin.hello_from[1][0]}")
         if not linked:
             print("not linked")
             return 1
         # The page closed and the game has the keys again
         until(in_game)
         tap("start")          # this side clocks first
-        # Both screens say how it went (the ROM's PASS or FAIL), however
+        # The screen says how it went (the ROM's PASS or FAIL), however
         # long the bytes take on a busy computer
         def said():
             ask(f"shot {keep}/2-linked.png")
             v, _ = desk_screen(keep / "2-linked.png")
-            sv = standin.d.look()[0] if standin else {"STATUS": "PASS"}
-            return all(x and x.get("STATUS") in ("PASS", "FAIL") for x in (v, sv))
+            return v and v.get("STATUS") in ("PASS", "FAIL")
         until(said)
         ask(f"shot {keep}/2-linked.png")
         v, rows = desk_screen(keep / "2-linked.png")
         print("this computer's screen:", v if v else rows)
         ok = bool(v) and v.get("STATUS") == "PASS"
-        if standin:
-            sv, _ = standin.d.look()
-            print("the stand-in's screen: ", sv)
-            ok = ok and bool(sv) and sv.get("STATUS") == "PASS"
-        else:
-            print("the Pixel 2's screen: tools/px2 shot (its counts are the mirror of these)")
+        print("the Pixel 2's screen: tools/px2 shot (its counts are the mirror of these)")
         print("gblink-desk:", "PASS: linked, bytes both ways on both clocks" if ok else "FAIL")
         rc = 0 if ok else 1
     finally:
@@ -381,7 +308,6 @@ def main():
                 p.send_signal(signal.SIGTERM)
                 try: p.wait(5)
                 except subprocess.TimeoutExpired: p.kill()
-        if standin: standin.end()
         shutil.rmtree(ctl, ignore_errors=True)
         try: sock.unlink()
         except OSError: pass

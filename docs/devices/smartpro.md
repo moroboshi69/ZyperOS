@@ -65,7 +65,7 @@ more updates this list.
   charges by, as on the Brick and the Brick Pro (kernel patch 0086, `make
   check-battery-temp`): TrimUI's tree names them, 0 to 50 C with half the
   current under 16 C, and the PMIC keeps them with the handheld off too.
-- NES Player 2 and the Link Cable over Wi-Fi. No Link Cable over a cable:
+- A friend's browser in a game and the Link Cable over Wi-Fi. No Link Cable over a cable:
   the Brick's kernel has the USB host, but its AXP2202's Type-C logic is off
   (`pmu_usb_typec_used` 0 in TrimUI's tree), so usbrole never makes its port
   a host.

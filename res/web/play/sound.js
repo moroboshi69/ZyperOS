@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The game's sound on the phone, as plain functions with no browser in them
- * (tools/p2sound-check.js runs them under node): a message's samples
- * (src/p2d/sound.h), and the queue that says when each piece is played.
+ * (tools/zypernet/sound-check.js runs them under node): a message's samples
+ * (src/zypernet/sound.h), and the queue that says when each piece is played.
  *
  * The page is served over plain http, where a browser gives no AudioWorklet,
  * so play.js plays each piece as a buffer of its own that starts where the
@@ -96,6 +96,6 @@
 		return q;
 	}
 
-	root.P2SND = { unpack, queue, LEAD, FAR };
-	if (typeof module !== 'undefined') module.exports = root.P2SND;
+	root.GameSound = { unpack, queue, LEAD, FAR };
+	if (typeof module !== 'undefined') module.exports = root.GameSound;
 })(typeof window !== 'undefined' ? window : globalThis);

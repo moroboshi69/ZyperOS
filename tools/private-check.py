@@ -40,23 +40,22 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SKIP = ("i18n_tables.c", "shots.c", "third_party/", "p2d/", "mp4d/", "p8fx/", "zyhome/")
+SKIP = ("i18n_tables.c", "shots.c", "third_party/", "mp4d/", "p8fx/", "zyhome/")
 
 # What gives a secret: the call, and the file it lives in (which may use it)
 SECRETS = {
     r"hotspot_password\(": "hotspot.c",
     r"hotspot_qr_text\(": "hotspot.c",
     r"captive_wifi_qr\(": "captive.c",
-    r"p2_pin\(": "p2.c",
-    r"p2_join_code\(": "p2.c",
-    r"\bmp_address\(": "multiplayer.c",
+    r"\bmp_address\(": "zypernet/launcher/session.c",
+    r"\bzn_browser_session\(": "zypernet/launcher/browser.c",
     r"hare_pin\(": "hare.c",
     r"g_xs\.pin\b": None,
     r"g_dv\.pw\b": None,
     r"devmode_password\(": "devmode.c",
     r"link_code\(": "link.c",
     # Send To's own network, whose password is made from its code
-    r"linknet_code\(": None,
+    r"ownnet_code\(": None,
     r"syncd_self_id\(": "syncd.c",
     r"syncd_pair_now\(": "syncd.c",
     r"syncd_incoming\((?!NULL)": "syncd.c",
@@ -139,8 +138,6 @@ KNOWN = {
     "codepage.c:codepage_draw": "if (!p->open) private_mark();",
     "linkpanel.c:linkpanel_draw": "if (p->secret || (p->code && *p->code)) private_mark();",
     "codepage.c:codepage_tile": "if (!p->open) private_mark();",
-    "p2panel.c:p2panel_draw": "codepage_tile(r, &c,",
-    "p2panel.c:code_page": "see p2panel.c:p2panel_draw",
     # the text: a tagged name marks the frame that draws it
     "ui.c:text_get": "s = private_drawn(s);",
     "ui.c:ui_text_surface": "s = private_drawn(s);",
@@ -182,17 +179,19 @@ KNOWN = {
     "devmode_screen.c:dev_rows": "see devmode_screen.c:dev_screen_at",
     "devmode_screen.c:dev_build": "see devmode_screen.c:dev_screen_at",
     "devtools_network.c:read_all": "see devtools_screen.c:dt_page_draw",
-    # Player 2
-    "player2_screen.c:p2_view_now": "private_name(g_p2_net)",
-    "player2_screen.c:p2_net_read": "see player2_screen.c:p2_view_now",
-    "p2page.c:p2_rows": "see p2panel.c:p2panel_draw",
+    # ZyperNet
+    "zypernet/launcher/device.c:zn_way_net": "private_name(net.name)",
+    "zypernet/launcher/device.c:net_read": "see zypernet/launcher/device.c:zn_way_net",
+    "zypernet/launcher/device.c:zn_way_look": "no: whether there is an address, and whether it is another one",
     # Multiplayer. Addresses bind the broker. The phone page shows them
     # under codepage_draw's closed-page mark. The keyboard hides relay input.
-    "multiplayer_screen.c:stream_ready": "no: checks the local interface without drawing any address",
     "multiplayer_screen.c:link_error": "no: checks for Wi-Fi without showing the address",
-    "multiplayer_screen.c:session": "no: checks interfaces and passes addresses to the broker",
     "multiplayer_screen.c:handhelds": "see keyboard.c:kb_draw",
     "multiplayer_screen.c:phone_code": "see codepage.c:codepage_draw",
+    "multiplayer_screen.c:hot_network": "see codepage.c:codepage_draw",
+    "multiplayer_screen.c:hot_code": "see codepage.c:codepage_draw",
+    "multiplayer_screen.c:stream": "see codepage.c:codepage_draw",
+    "multiplayer_screen.c:multiplayer_shot": "no: the cable's own address, in a shot",
     "multiplayer_screen.c:status": "see multiplayer_panel.c:multiplayer_panel",
     "multiplayer_panel.c:detail": "see multiplayer_panel.c:multiplayer_panel",
     "multiplayer_panel.c:rooms": "see multiplayer_panel.c:multiplayer_panel",
@@ -308,8 +307,8 @@ KNOWN = {
     "usbcable_screen.c:usb_cable_face_now": "no: tests whether a host exists, never draws its name",
     "usbcable_screen.c:ssh_may_end": "no: whether SSH runs on the cable",
     "shelf_draw.c:eh_poll": "no: File Transfer's address on the cable",
-    "player2_screen.c:p2_setup": "no: the cable's, and its page is private with its code",
-    "player2_screen.c:p2op_cable_ready": "no: whether the link is up",
+    "zypernet/launcher/device.c:zn_setup": "no: the cable's, and its page is private with its code",
+    "zypernet/launcher/device.c:cable_ready": "no: whether the link is up",
     "link_screen.c:link_setup": "no: it tells the other handheld",
     "devtools_network.c:line": "no: the cable's",
     # Private Network
@@ -375,7 +374,6 @@ KNOWN = {
     # nothing on the screen
     "share_screen.c:to_list": "no: a handheld's own name, a model and four hex digits, which is no secret",
     "diatompid.c:is_by_name": "no: the name of a program that runs, compared and never drawn",
-    "player2_screen.c:p2op_net_addr": "see p2panel.c:p2panel_draw",
     "clients.c:clients_count": "no: how many browsers",
     "syncd.c:syncd_hub_pick": "no: it goes to Syncthing",
     "syncpsp.c:back": "no: a save's own file name, put back on the card",
@@ -419,9 +417,8 @@ FETCHES = {
     "diatompid.c:is_by_name": 2,
     "immichvid.c:where": 3,                    # the request itself, not drawn
     "share_screen.c:to_list": 3,               # only a name with Share Games' prefix
-    "player2_screen.c:p2_view_now": 6,
-    "multiplayer_screen.c:session": 2,
-    "multiplayer_screen.c:stream_ready": 2,
+    "zypernet/launcher/device.c:zn_way_net": 0,
+    "multiplayer_screen.c:hot_network": 2,
     "sync_screen.c:devices_build": 2,
     "sync_screen.c:page_build": 2,
     "sync_screen.c:device_value": 2,
@@ -453,7 +450,7 @@ FETCHES = {
     "mesh_screen.c:shot_network": 6,
     "mesh_screen.c:mesh_shot": 4,
     "meshd.c:meshd_address": 2,
-    "player2_screen.c:p2op_cable_ready": 2,
+    "zypernet/launcher/device.c:cable_ready": 1,
     "shareview_screen.c:op_browser_addr": 2,
     "shareview_screen.c:op_notice": 0,
     "shareview_screen.c:where_show": 3,         # a TV's name, and its model, looked at and shown
@@ -464,7 +461,7 @@ FETCHES = {
     "devmode_screen.c:dev_ssh_tick": 10,
     "hare.c:on_request": 0,
     "store_run.c:start": 0,
-    "main.c:main": 10,
+    "main.c:main": 2,
     "syncgroups.c:syncgroups_merge": 2,
     "sync_screen.c:sync_shot": 13,
     "xfer_screen.c:xfer_logs_gather": 12,

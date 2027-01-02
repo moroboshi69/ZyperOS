@@ -28,9 +28,9 @@ light, over the DevTools protocol. --chrome names the browser; --no-page
 leaves those shots out. The server listens on a port the kernel picks while
 it runs.
 
-NES Player 2's play page (res/web/play) is shot the same way, on a phone held
-upright and on its side: build-native/p2d serves it from res/web as
-mk/payload.sh lays it out, over a share that build-native/p2d-feed fills with
+The guest's page (res/web/play) is shot the same way, on a phone held
+upright and on its side: build-native/zypernet serves it from res/web as
+mk/payload.sh lays it out, over a share that build-native/zn-feed fills with
 its own drawn frames (stripes and a box, no game's picture), and the page
 draws them as a friend's phone would. --no-page leaves these out too.
 """
@@ -196,13 +196,12 @@ SHOTS={
     # reached through it
     'sync':('demo','PS1',['--sync','devices-up-to-date']),
     'hotspot':('demo','PS1',['--hotspot','ZyperOS-7A2B','q7mx-3kpa','1 joined','waiting']),
-    # NES Player 2's page over a paused NES game (src/p2panel.h), on the
-    # handheld's own Wi-Fi: its code, nobody joined yet (the launcher's
-    # made-up frame behind it, not a game's)
-    'player2-hotspot':('demo','NES',['--screen','games','--player2','hotspot']),
-    # ...and Same Buttons in force, the cursor on it: the handheld's own
-    # buttons player 2's too, for a game played in turns
-    'player2-same':('demo','NES',['--screen','games','--player2','same']),
+    # Multiplayer's Phone or Computer (src/multiplayer_screen.c) on the
+    # handheld's own Wi-Fi: the network's code, nobody joined yet
+    'multiplayer-hotspot':('demo','NES',['--screen','games','--multiplayer','n64-hotspot']),
+    # ...and Take Turns on: the handheld's own buttons player 2's too, for a
+    # game played in turns
+    'multiplayer-turns':('demo','NES',['--screen','games','--multiplayer','playing-turns']),
     # What a computer's cable can do, on a release image: Charge Only, Web
     # Portal and Flash Drive, with no development image's Developer (SSH)
     'usb-ask':('demo','PS1',['--usb-cable','1']),
@@ -1062,51 +1061,48 @@ def page_shots(chrome,dest,only,manifest):
             if browser: end_chrome(browser,profile)
             server.stdin.close();server.wait(timeout=10)
 
-# NES Player 2's play page on a phone held upright and on its side, as the
+# The guest's page on a phone held upright and on its side, as the
 # README shows it, at a phone's 390x844 and 844x390 at 3x. Light: the page
-# wears the handheld's theme, which the launcher hands p2d (src/webtheme.h);
+# wears the handheld's theme, which the launcher hands ZyperNet (src/webtheme.h);
 # with none here, it is play.css's own, which is Light's.
 PLAY_PAGES={
     'play-phone':dict(width=390,height=844,scale=3,phone=True),
     'play-phone-side':dict(width=844,height=390,scale=3,phone=True),
 }
-# The frame the picture holds: p2d-feed's 60th, the box near the middle
+# The frame the picture holds: zn-feed's 60th, the box near the middle
 PLAY_FRAMES=60
 
 def play_shots(chrome,dest,only,manifest):
     with tempfile.TemporaryDirectory(prefix='zyperos-play-') as temporary:
-        base=Path(temporary);web=base/'web';profile=base/'chrome';share=base/'share';log=base/'p2d.log'
+        base=Path(temporary);web=base/'web';profile=base/'chrome';share=base/'share';log=base/'zypernet.log'
         dest.mkdir(parents=True,exist_ok=True)
         # res/web as the card has it, the page's faces beside it too
         web_dir(web)
         for font in ['menu.ttf','title.ttf']: shutil.copyfile(ROOT/'design/fonts'/font,web/'play'/font)
-        subprocess.run(['make','-s','build-native/p2d','build-native/p2d-feed'],cwd=ROOT,check=True)
+        subprocess.run(['make','-s','build-native/zypernet','build-native/zn-feed'],cwd=ROOT,check=True)
         # The feed stops after PLAY_FRAMES and holds the share as it is until
         # it is told to go, so every shot shows the same still picture
-        feed=subprocess.Popen([str(ROOT/'build-native/p2d-feed'),'--share',str(share),'--fps','60',
+        feed=subprocess.Popen([str(ROOT/'build-native/zn-feed'),'--share',str(share),'--fps','60',
                                '--frames',str(PLAY_FRAMES)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         server=browser=None
         try:
             def published():
-                # p2s_head's frame, the frames written (src/p2share.h)
+                # zn_share_head's frame, the frames written (src/zypernet/gameshare.h)
                 try:
-                    with open(share,'rb') as f: head=f.read(16)
+                    with open(share,'rb') as f: head=f.read(32)
                 except OSError: return 0
-                return struct.unpack('<I',head[12:16])[0] if len(head)==16 else 0
+                return struct.unpack('<I',head[28:32])[0] if len(head)==32 else 0
             for _ in range(300):
                 if published()>=PLAY_FRAMES: break
                 time.sleep(0.05)
-            else: raise RuntimeError('p2d-feed made no share')
+            else: raise RuntimeError('zn-feed made no share')
             with open(log,'wb') as out:
-                server=subprocess.Popen([str(ROOT/'build-native/p2d'),'--root',str(web),'--share',str(share),
-                                         '--addr','127.0.0.1','--port','0','--lang','en'],stdout=out,stderr=out)
-            port=None
-            for _ in range(100):
-                for line in log.read_text(errors='replace').splitlines():
-                    if line.startswith('p2d: http on port '): port=line.split()[-1]
-                if port: break
-                time.sleep(0.1)
-            if not port: raise RuntimeError(f'p2d never said its port: {log.read_text(errors="replace")!r}')
+                # Its input stays open: the end of it says the launcher is gone
+                server=subprocess.Popen([str(ROOT/'build-native/zypernet'),'--browser','--bind','127.0.0.1','--port','0',
+                                         '--share',str(share),'--web',str(web),'--lang','en','--open','1'],
+                                        stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=out,text=True)
+            port=server.stdout.readline().strip().removeprefix('PORT ')
+            if not port.isdigit(): raise RuntimeError(f'ZyperNet never said its port: {log.read_text(errors="replace")!r}')
             origin=f'http://127.0.0.1:{port}'
             browser=subprocess.Popen([chrome,'--headless=new','--remote-debugging-port=0',f'--user-data-dir={profile}',
                                       '--no-first-run','--no-default-browser-check','--hide-scrollbars',
@@ -1133,26 +1129,26 @@ def play_shots(chrome,dest,only,manifest):
                         deviceScaleFactor=page['scale'],mobile=page['phone'])
                 dt.call('Emulation.setTouchEmulationEnabled',enabled=page['phone'],maxTouchPoints=5)
                 dt.call('Page.navigate',url=origin+'/play/')
-                # Player 2, the picture drawn, the faces in. A page told the
+                # A player, the picture drawn, the faces in. A page told the
                 # game is full while the last one's place frees tries again
                 # every 2 s, so this waits past a few of those.
                 for _ in range(300):
                     ready=dt.call('Runtime.evaluate',returnByValue=True,awaitPromise=True,
                                   expression="document.fonts.ready.then(()=>document.readyState==='complete'"
-                                             " && typeof window.p2==='object' && window.p2.frame>0"
+                                             " && typeof window.playStats==='object' && window.playStats.frame>0"
                                              " && document.getElementById('game').dataset.state==='playing')")
                     if ready.get('result',{}).get('value'): break
                     time.sleep(0.1)
                 else:
                     seen=dt.call('Runtime.evaluate',returnByValue=True,
                                  expression="[location.href, (document.getElementById('game')||{dataset:{}}).dataset.state,"
-                                            " window.p2 && window.p2.frame]").get('result',{}).get('value')
+                                            " window.playStats && window.playStats.frame]").get('result',{}).get('value')
                     raise RuntimeError(f'{name}: the page did not come up as player 2: {seen}, {log.read_text(errors="replace")!r}')
                 time.sleep(0.5)
                 target=dest/(name+'.png')
                 target.write_bytes(base64.b64decode(dt.call('Page.captureScreenshot',format='png')['data']))
                 manifest['screenshots'].append({'file':f'light/{name}.png','card':'play',
-                    'args':dict(page,page='res/web/play/index.html',frames=f'p2d-feed --frames {PLAY_FRAMES}'),
+                    'args':dict(page,page='res/web/play/index.html',frames=f'zn-feed --frames {PLAY_FRAMES}'),
                     'sha256':hashlib.sha256(target.read_bytes()).hexdigest()})
                 print('light/'+name,flush=True)
                 dt.s.close()

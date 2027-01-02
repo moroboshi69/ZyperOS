@@ -18,14 +18,14 @@ test = r"""
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
-typedef int app, quick_where, quick_result, wifi_turn_state, hotspot_state, p2_link, cq_id, str_id;
+typedef int app, quick_where, quick_result, wifi_turn_state, hotspot_state, zn_way, cq_id, str_id;
 enum { QUICK_AT_HOME, QUICK_OVER_GAME, QUICK_OVER_PORT, QUICK_DONE, QUICK_DENIED, QUICK_ASK, QUICK_PAGE,
        WIFI_TURN_ON, WIFI_TURN_OFF, WIFI_TURN_UP, WIFI_TURN_DOWN, WIFI_TURN_FAILED, SSHLINK_NET,
-       P2_HOTSPOT, P2_NETWORK, P2_CABLE, LINK_WIFI, LINK_CABLE, LINK_ROLE_SERVER, LINK_ROLE_CLIENT,
+       ZN_WAY_HOTSPOT, ZN_WAY_NETWORK, ZN_WAY_CABLE, LINK_WIFI, LINK_CABLE, LINK_ROLE_HOST, LINK_ROLE_JOINER,
        HOTSPOT_UP, HOTSPOT_STARTING, HOTSPOT_FAILED, DEV_ROW_USB, S_PANEL_JOIN,
        CQ_WIFI_OFF_PLAYER, CQ_HOT_OFF_PLAYER, CQ_WIFI_OFF_LINK, CQ_HOT_OFF_LINK, CQ_WIFI_OFF_XFER,
-       CQ_HOT_OFF_XFER, CQ_WIFI_OFF_SHARE, CQ_HOT_OFF_SHARE, CQ_WIFI_OFF_SSH, CQ_WIFI_STOP_USERS, S_PLAYER2_ROW, S_LINK_ROW, S_QUICKRADIO_TRANSFER, S_QUICKRADIO_SSH, S_SCREENSHARE_ROW, CQ_COUNT };
-enum { HOT_FILES=1, HOT_PLAYER=2, HOT_WATCH=4 };
+       CQ_HOT_OFF_XFER, CQ_WIFI_OFF_SHARE, CQ_HOT_OFF_SHARE, CQ_WIFI_OFF_SSH, CQ_WIFI_STOP_USERS, S_MULTIPLAYER_ROW, S_LINK_ROW, S_QUICKRADIO_TRANSFER, S_QUICKRADIO_SSH, S_SCREENSHARE_ROW, CQ_COUNT };
+enum { HOT_FILES=1, HOT_ZYPERNET=2, HOT_WATCH=4 };
 typedef struct { int id; char text[768]; } quick_question;
 static struct { bool on, cable, phone; int way; } g_xs;
 static struct { int at, failed, mine; } g_wifi;
@@ -34,15 +34,15 @@ static bool radio = true, switches = true, scanning, sharing, wifi_scan_active;
 #define wifi_scanning() wifi_scan_active
 static unsigned session = 1, adapter = 1, ssh, pref_writes;
 #define wifi_adapter_id() adapter
-#define p2_radio_session() session
+#define zn_browser_radio() session
 #define link_radio_session() session
 #define xs_radio_session() session
 #define screenshare_radio_session() session
 #define sshlink_radio_session() session
 #define screenshare_uses_hotspot() (watch && !!(holds & HOT_WATCH))
-#define p2_starting() false
-#define p2_joining() false
-#define p2_guests() 0
+#define zn_browser_coming() false
+#define zn_browser_coming() false
+#define zn_browser_guests() 0
 #define link_state_now() LINK_LINKED
 #define LINK_LINKED 42
 #define radio_here() radio
@@ -51,8 +51,8 @@ static unsigned session = 1, adapter = 1, ssh, pref_writes;
 #define dev_usb_keeps_wifi_off() false
 static bool mock_switches(void) { return switches; }
 #define plat_tile_switches_wifi() mock_switches()
-#define p2_link_on() player
-#define p2_stop() (stops |= 1)
+#define zn_browser_way() player
+#define zn_browser_stop() (stops |= 1)
 #define link_private_network() (medium == LINK_WIFI && role)
 #define link_medium_now() medium
 #define link_role_now() role
@@ -103,9 +103,9 @@ static void profiles(void)
 		for (int owner = 0; owner < 5; owner++) for (int game = 0; game < 2; game++) {
 			quick_question q = { 0 };
 			quick_where where = game ? QUICK_OVER_GAME : QUICK_AT_HOME;
-			player = owner == 0 ? P2_NETWORK : 0;
+			player = owner == 0 ? ZN_WAY_NETWORK : 0;
 			medium = owner == 1 ? LINK_WIFI : 0;
-			role = owner == 1 ? LINK_ROLE_CLIENT : 0;
+			role = owner == 1 ? LINK_ROLE_JOINER : 0;
 			ssh = owner == 2;
 			watch = owner == 3;
 			g_xs.on = owner == 4;
@@ -134,7 +134,7 @@ static void profiles(void)
 			quick_question q = { 0 };
 			quick_where where = game ? QUICK_OVER_GAME : QUICK_AT_HOME;
 			page = stops = transfer = pref_writes = 0;
-			ap = HOTSPOT_UP; holds = HOT_PLAYER; player = P2_HOTSPOT;
+			ap = HOTSPOT_UP; holds = HOT_ZYPERNET; player = ZN_WAY_HOTSPOT;
 			assert(wifi_press(NULL,where) == QUICK_ASK);
 			wifi_ask(NULL,where,&q);
 			assert(q.id == CQ_HOT_OFF_PLAYER && !page && !stops);
@@ -156,9 +156,9 @@ int main(void)
 	switches = false;
 	assert(wifi_press(NULL, QUICK_OVER_GAME) == QUICK_DENIED && !page);
 	switches = true;
-	holds = HOT_PLAYER | HOT_WATCH;
+	holds = HOT_ZYPERNET | HOT_WATCH;
 	ap = HOTSPOT_UP;
-	player = P2_HOTSPOT;
+	player = ZN_WAY_HOTSPOT;
 	watch = 1;
 	quick_question q = ask();
 	assert(q.id == CQ_HOT_OFF_PLAYER && strstr(q.text, "share"));
@@ -174,7 +174,7 @@ int main(void)
 	/* Cancel calls no confirmed handler. A fresh press must ask again. */
 	ask();
 	watch = 0;
-	holds = HOT_PLAYER;
+	holds = HOT_ZYPERNET;
 	assert(wifi_confirmed(NULL, QUICK_OVER_GAME) == QUICK_ASK && !stops);
 	ask();
 	radio = false;
@@ -196,18 +196,18 @@ int main(void)
 	assert(wifi_confirmed(NULL, QUICK_OVER_GAME) == QUICK_DONE && stops == 4 && transfer == 1);
 	transfer = g_xs.on = g_xs.way = holds = watch = stops = 0;
 	medium = LINK_WIFI;
-	role = LINK_ROLE_SERVER;
+	role = LINK_ROLE_HOST;
 	assert(ask().id == CQ_HOT_OFF_LINK);
 	assert(wifi_confirmed(NULL, QUICK_OVER_GAME) == QUICK_DONE && stops == 2);
 	stops = ap = 0;
-	role = LINK_ROLE_CLIENT;
+	role = LINK_ROLE_JOINER;
 	assert(ask().id == CQ_WIFI_OFF_LINK);
 	assert(wifi_confirmed(NULL, QUICK_OVER_GAME) == QUICK_DONE && stops == 18);
 	stops = role = 0;
 	scanning = true;
 	assert(wifi_press(NULL, QUICK_OVER_GAME) == QUICK_DENIED && !stops);
 	scanning = false;
-	player = P2_NETWORK;
+	player = ZN_WAY_NETWORK;
 	assert(ask().id == CQ_WIFI_OFF_PLAYER);
 	session++;
 	assert(wifi_confirmed(NULL, QUICK_OVER_GAME) == QUICK_ASK && !stops);
@@ -216,7 +216,7 @@ int main(void)
 	assert(wifi_confirmed(NULL, QUICK_OVER_GAME) == QUICK_DENIED && !stops);
 	radio_turn = WIFI_TURN_ON;
 	medium = LINK_CABLE;
-	player = P2_CABLE;
+	player = ZN_WAY_CABLE;
 	g_xs.on = g_xs.cable = true;
 	assert(wifi_press(NULL, QUICK_OVER_GAME) == QUICK_DONE && stops == 16 && !transfer);
 	stops = 0;

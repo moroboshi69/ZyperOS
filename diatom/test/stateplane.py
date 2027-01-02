@@ -64,14 +64,14 @@ def read_line(until):
         buf += d
 def send(m):
     s.sendall((m + "\n").encode()); time.sleep(0.1)
-# What ends a drain: a PLAYER2 sent after the rest, which this test never
+# What ends a drain: a GUEST sent after the rest, which this test never
 # asks otherwise. Diatom answers its messages in the order they came, one a
 # turn while a game runs, and says what a message makes it say as it handles
 # it, so every line in answer to what was sent before is out before the
 # fence's answer. Until 2026-11-24 a drain ended at a quarter of a second
 # with nothing said, which a busy machine's Diatom could take between two
 # lines of one answer, or before the first: an exact list a line short.
-FENCE = "PLAYER2"
+FENCE = "GUEST"
 def drain(t=None):
     """Every line said in answer to what was sent before, up to the fence's
     answer, which is not among them; at most 30 s. `t` is the old quiet's

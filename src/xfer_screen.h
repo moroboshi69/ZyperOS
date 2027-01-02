@@ -79,6 +79,7 @@ int xs_step_rows(app *a, menu_row *out, char lines[3][LB_LINE], char *hint, size
 void hot_panel(app *a, const char *heading, const menu_row *rows, int n,
                mm_pose pose);
 void hot_preview(app *a, const char *ssid, const char *pass, int joined, const char *now);
+void hot_load_preview(app *a);
 void xs_move_set(const xs_flow flow[2], long long got, long long of);
 int xs_page_rows(menu_row *out, const char *who, const char *ssh, const char *now, str_id word);
 void move_page(app *a, const char *heading, const menu_row *rows, int n, mm_pose pose);

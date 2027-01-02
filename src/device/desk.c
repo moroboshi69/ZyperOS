@@ -54,6 +54,7 @@ static bool          g_help;
 static void        (*g_quick)(void);  /* `quick`, `lock` and `pin` (desk_asks) */
 static bool        (*g_lock)(void);
 static const char *(*g_pin)(void);
+static bool        (*g_menu)(char *front, size_t n);  /* ...and what `state` asks of the panel */
 static double        g_hz = 60;
 
 /* The buttons held by desk mode's own ways in (keys, mouse, controller,
@@ -64,6 +65,7 @@ static Uint32 g_held;
  * (diatom_deskfb.h). From the launcher's device_display_release to its
  * device_display_take, as a handheld's panel goes to Diatom and back. */
 static bool           g_game;
+static bool           g_game_up;         /* it has drawn: before, the launcher's last frame stands */
 static diatom_deskfb *g_fb;
 static size_t         g_fb_bytes;
 static SDL_Texture   *g_game_tex;
@@ -73,11 +75,13 @@ static int            g_npower;
 
 /* ---- what this run is ---------------------------------------------------- */
 
-void desk_asks(void (*quick)(void), bool (*lock)(void), const char *(*pin)(void))
+void desk_asks(void (*quick)(void), bool (*lock)(void), const char *(*pin)(void),
+               bool (*panel)(char *front, size_t n))
 {
 	g_quick = quick;
 	g_lock = lock;
 	g_pin = pin;
+	g_menu = panel;
 }
 
 bool desk_on(void)
@@ -325,6 +329,7 @@ static double g_lat[16];
 static unsigned g_nlat;
 
 static void deferred_frame(void);
+static void shown(void);
 
 static bool g_dirty;    /* desk mode's own picture changed: help, lights, zoom */
 
@@ -435,7 +440,7 @@ static void compose(SDL_Renderer *r, bool launcher)
 {
 	Uint8 cr, cg, cb, ca;
 	SDL_BlendMode bm;
-	SDL_Texture *src = g_game && g_game_tex ? g_game_tex : g_screen;
+	SDL_Texture *src = g_game_up ? g_game_tex : g_screen;
 	float ratio = pixel_ratio();
 	SDL_Rect d = { (int)(g_scr.x * ratio + 0.5f), (int)(g_scr.y * ratio + 0.5f),
 	               (int)(g_scr.w * ratio + 0.5f), (int)(g_scr.h * ratio + 0.5f) };
@@ -493,6 +498,7 @@ static void compose(SDL_Renderer *r, bool launcher)
 	if (launcher) {
 		double t = now_ms();
 
+		shown();
 		g_present_ms[g_presents++ % 128] = t;
 		if (g_press_t0 >= 0 && g_press_read) {
 			g_lat[g_nlat++ % 16] = t - g_press_t0;
@@ -625,6 +631,7 @@ void desk_video_quit(void)
 	if (g_screen) { SDL_DestroyTexture(g_screen); g_screen = NULL; }
 	/* It goes with the renderer: kept, the next game drew into freed memory */
 	if (g_game_tex) { SDL_DestroyTexture(g_game_tex); g_game_tex = NULL; }
+	g_game_up = false;
 	g_ren = NULL;
 	g_win = NULL;
 }
@@ -632,7 +639,7 @@ void desk_video_quit(void)
 /* The panel as a PNG: what the window shows, at the panel's own pixels */
 static bool save_panel(const char *path)
 {
-	if (g_game && g_fb) {
+	if (g_game_up) {
 		/* The game's frame, as the window shows it */
 		SDL_Surface *f = SDL_CreateRGBSurfaceWithFormatFrom(g_fb + 1, (int)g_fb->w, (int)g_fb->h, 32,
 		                                                    (int)g_fb->w * 4, SDL_PIXELFORMAT_ARGB8888);
@@ -1219,16 +1226,18 @@ static bool g_songpop_up;
 void desk_note_songpop(bool up) { g_songpop_up = up; }
 
 static bool g_message_up;
+static char g_message_text[256];
 static unsigned g_messages, g_multiplayer_hints;
 void desk_note_multiplayer_hint(void) { g_multiplayer_hints++; }
 
-void desk_note_message(bool up)
-{
-	if (up && !g_message_up) g_messages++;
-	g_message_up = up;
-}
-
 static void json_copy(char *out, size_t cap, const char *in);
+
+void desk_note_message(const char *text)
+{
+	if (text && !g_message_up) g_messages++;
+	g_message_up = text != NULL;
+	if (text) json_copy(g_message_text, sizeof g_message_text, private_plain(text));
+}
 
 /* The library's pop-up as drawn, and the home's row's arrivals */
 static bool     g_libpop_up;
@@ -1343,6 +1352,36 @@ void desk_note_grid(int cells, int empty, size_t bytes, size_t most)
 	g_grid.most = most;
 }
 
+/* ZYPEROS_DESK_SHOWN: a file of what the panel showed, a line each time it
+ * is something else: a screen and its focus as desk_note_focus said them for
+ * that frame, "(message)|" and its text while one that goes by itself is up,
+ * "-" for a frame that said none (the plain ground), "(game)" for Diatom's. For a check that a screen never comes between two others. */
+static bool g_noted;
+
+static void shown(void)
+{
+	static FILE *f;
+	static bool tried;
+	static char last[sizeof g_focus_screen + sizeof g_focus_name + 2];
+	char now[sizeof last] = "-";
+
+	if (!tried) {
+		const char *path = getenv("ZYPEROS_DESK_SHOWN");
+
+		tried = true;
+		if (path && *path) f = fopen(path, "w");
+	}
+	if (g_game_up) snprintf(now, sizeof now, "(game)");
+	else if (g_game) return;      /* the last frame again, for the window's own sake */
+	else if (g_message_up) snprintf(now, sizeof now, "(message)|%s", g_message_text);
+	else if (g_noted) snprintf(now, sizeof now, "%s|%s", g_focus_screen, g_focus_name);
+	g_noted = false;
+	if (!f || !strcmp(now, last)) return;
+	strcpy(last, now);
+	fprintf(f, "%s\n", now);
+	fflush(f);
+}
+
 void desk_note_focus(const char *screen, int cursor, const char *name)
 {
 	char was[sizeof g_focus_screen];
@@ -1353,6 +1392,7 @@ void desk_note_focus(const char *screen, int cursor, const char *name)
 		if (g_ntrail < TRAIL_MAX) g_trail[g_ntrail++] = cursor;
 		else g_trail_lost = true;
 	}
+	g_noted = true;
 	g_focus_cursor = cursor;
 	json_copy(g_focus_name, sizeof g_focus_name, private_plain(name));
 }
@@ -1388,7 +1428,7 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 	sscanf(line, "%31s %511s %63s", verb, a1, a2);
 
 	if (!strcmp(verb, "state")) {
-		char held[256], colors[160], trail[TRAIL_MAX * 7 + 1], gains[128];
+		char held[256], colors[160], trail[TRAIL_MAX * 7 + 1], gains[128], front[sizeof g_focus_name] = "";
 		bool lost = g_trail_lost;
 		int osd_kind, osd_level;
 
@@ -1412,14 +1452,21 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 		 * tiles: a list's covers scaled on the frame, and by the art
 		 * workers (src/covertile.h);
 		 * message, messages: a message that goes by itself is up, and how
-		 * many came since the start (desk_note_message) */
+		 * many came since the start (desk_note_message);
+		 * takes: the panel in front is its own on the screen, and no more
+		 * the one it came over, so it takes an A (src/panel.h);
+		 * front: the first row of the panel that is on the screen */
+		char row[sizeof front] = "";
+		const bool takes = g_menu && g_menu(row, sizeof row);
+
+		json_copy(front, sizeof front, row);
 		reply(fd, "{\"ok\":true,\"device\":\"%s\",\"panel\":[%d,%d],\"zoom\":%.2f,\"frame\":%s,"
 		          "\"hz\":%.0f,\"fps\":%.0f,\"held\":[%s],\"screen\":\"%s\",\"cursor\":%d,\"focus\":\"%s\","
 		          "\"colors\":%s,\"game\":%s,\"lit\":%s,\"dim\":%s,\"trail\":[%s],\"trail_lost\":%s,"
 		          "\"art\":%s,\"songpop\":%s,\"ram_slow\":%s,\"ram_slow_pressed\":%s,\"ram_changes\":%u,"
 		          "\"libpop\":{\"up\":%s,\"ms\":%u,\"head\":\"%s\",\"body\":\"%s\"},"
 		          "\"arrivals\":%u,\"came\":\"%s\",\"stick_gains\":%s,\"osd\":[%d,%d],\"osd_done\":%s,"
-		          "\"every\":[%u,%u],\"tiles\":[%u,%u],\"cover_looks\":%u,\"text_work\":%u,\"message\":%s,\"messages\":%u,\"multiplayer_hints\":%u}",
+		          "\"every\":[%u,%u],\"tiles\":[%u,%u],\"cover_looks\":%u,\"text_work\":%u,\"message\":%s,\"messages\":%u,\"takes\":%s,\"front\":\"%s\",\"multiplayer_hints\":%u}",
 		      plat_profile()->id, g_pw, g_ph, g_zoom * g_ratio, face_on() ? "true" : "false", g_hz,
 		      fps_last_second(), held, g_focus_screen, g_focus_cursor, g_focus_name, colors,
 		      g_game ? "true" : "false", g_lit ? "true" : "false", g_dim ? "true" : "false", trail,
@@ -1429,7 +1476,9 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 		      gains, osd_kind, osd_level, plat_osd_is_done() ? "true" : "false",
 		      (unsigned)st->repeat_every[IN_UP], (unsigned)st->repeat_every[IN_DOWN],
 		      cover_tile_made(true), cover_tile_made(false), g_cover_looks, ui_text_work(),
-		      g_message_up ? "true" : "false", g_messages, g_multiplayer_hints);
+		      g_message_up ? "true" : "false", g_messages,
+		      takes ? "true" : "false",
+		      front, g_multiplayer_hints);
 	} else if (!strcmp(verb, "type")) {
 		/* The rest of the line as typed on a keyboard, spaces and all */
 		const char *text = line + strlen(verb);
@@ -1633,6 +1682,7 @@ void desk_game_begin(void)
 		SDL_SetTextureBlendMode(g_game_tex, SDL_BLENDMODE_NONE);
 	}
 	g_game = true;
+	g_game_up = false;
 	/* The frame already there is the last game's: wait for a new one */
 	g_fb_seq = __atomic_load_n(&g_fb->seq, __ATOMIC_ACQUIRE);
 	fb_buttons();
@@ -1659,7 +1709,7 @@ static void taps_read(uint32_t polled, uint32_t frames)
 void desk_game_end(void)
 {
 	if (!g_game) return;
-	g_game = false;
+	g_game = g_game_up = false;
 	g_game_press = 0;
 	/* Taps the game took away without a frame (MENU's pause): let go here,
 	 * the launcher having never had them down */
@@ -1709,6 +1759,7 @@ unsigned desk_game_wait(unsigned ms)
 		}
 		if (g_tap_unread) taps_read(g_fb->polled, g_fb->frames);
 		g_fb_seq = seq;
+		g_game_up = true;
 		compose(g_ren, true);
 		return 0;
 	}

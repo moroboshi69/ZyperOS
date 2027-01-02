@@ -1,11 +1,11 @@
 CHECKS += check-coreopts-x
 #@ slots: 1
 #@ handhelds
-#| X is Quit on the in-game menu's Core Settings, Player 2 and Link Cable pages, as on its rows
+#| X is Quit on the in-game menu's Core Settings, Multiplayer and Link Cable pages, as on its rows
 #| (DESIGN.md 11.28, 11.43, 11.65, 11.72): the real launcher in desk mode's dummy window with
 #| Diatom's desktop build and its stub core as the NES's and the Game Boy's Gambatte, as every
 #| handheld in config/handhelds, four beside each other, every wait for what a key or a start does
-#| and none for a time (the NES's Same Buttons gives each a Player 2 page, by Multiplayer's Take Turns; the Link Cable as the Pixel 2 alone, the USB-C cable's joiner in desk
+#| and none for a time (the NES has Multiplayer's list on each; the Link Cable as the Pixel 2 alone, the USB-C cable's joiner in desk
 #| mode). Each page opens from the menu, B goes back to the menu with the game still paused, X
 #| closes the page and ends the game as Quit does. Then the NES's own pick of an option with an
 #| every-system default (the stub as mGBA's Super Game Boy borders, ON over OFF): the core runs it and

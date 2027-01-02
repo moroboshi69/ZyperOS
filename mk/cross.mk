@@ -29,7 +29,7 @@ PROFILE_SRC := src/device/$(DEVICE)_profile.c src/device/td_model.c $(wildcard s
 # and what reads its sticks for the stick calibration, where its build names
 # one (ZYDEV_STICKS, src/device/build.h's `sticks`: src/device/<it>_sticks.c).
 # src/zycast/castfind.c reads a TV's answer for Share Screen's list (src/tvfind.c).
-SRC := $(I18N_TABLES) $(filter-out $(I18N_TABLES),$(wildcard src/*.c)) $(wildcard src/ds/*.c) src/device/$(ZYDEV_BACKEND).c \
+SRC := $(I18N_TABLES) $(filter-out $(I18N_TABLES),$(wildcard src/*.c)) $(wildcard src/ds/*.c) $(wildcard src/zypernet/launcher/*.c) src/device/$(ZYDEV_BACKEND).c \
        $(wildcard src/device/$(ZYDEV_BACKEND)_hw.c) $(PROFILE_SRC) src/zycast/castfind.c \
        $(if $(ZYDEV_STICKS),src/device/$(ZYDEV_STICKS)_sticks.c)
 CC ?= aarch64-linux-gnu-gcc
@@ -93,6 +93,18 @@ endif
 # release names none.
 ifneq ($(BOARD_URL),)
 CFLAGS += -DZYPEROS_BOARD_URL='"$(BOARD_URL)"'
+endif
+# The guest's page that Multiplayer's code opens (src/zypernet/launcher/session.h, MP_PAGE)
+# is zyperos.com/play. A test of a page that is not there yet names its own in
+# the Makefile's PLAY_URL, on a branch with a version of its own, such as
+# 1.1.3-play.1 (tools/set-version.sh). A version that people get never builds
+# with one: x.y.z, a candidate (-rc.) or a kit (-kit). make check-kitbuild.
+PLAY_URL ?= $(shell sed -n 's/^PLAY_URL ?= *//p' Makefile)
+ifneq ($(strip $(PLAY_URL)),)
+ifeq ($(if $(findstring -rc,$(VERSION))$(findstring -kit,$(VERSION)),,$(findstring -,$(VERSION))),)
+$(error PLAY_URL is a test's page, and $(VERSION) is no test's version: see mk/cross.mk)
+endif
+CFLAGS += -DMP_PAGE='"$(strip $(PLAY_URL))\#"'
 endif
 
 .PHONY: creds
@@ -211,30 +223,21 @@ $(BUILD)/zycap: src/zypernet/capture.h $(ZYCAP_SRC) $(wildcard src/zycap/*.h src
 	      -I$(SYSROOT)/usr/include -I$(SYSROOT)/usr/include/libdrm $(LDFLAGS) -o $@ $(ZYCAP_SRC) \
 	      $(ZYCAP_LIBS) -lasound -lpthread -lm
 
-# p2d, NES player 2's server (src/p2d/main.c): a program of its own beside
-# the launcher, started by it for a game with a guest, so the network is on
-# neither the game's thread nor the launcher's loop. SRC above does not
-# descend into src/p2d/; the launcher's httpd and captive.c are linked in
-# again, and zlib for the frames.
-P2D_SRC := $(wildcard src/p2d/*.c) src/httpd.c src/cardwork.c src/captive.c src/captivedns.c src/sha1.c
-$(BUILD)/p2d: $(P2D_SRC) $(wildcard src/p2d/*.h) src/zypernet/stream.h src/httpd.h src/captive.h src/captivedns.h src/p2share.h \
-              src/monoclock.h src/xfer.h
+# ZyperNet's program (src/zypernet): the network is on neither the game's
+# thread nor the launcher's loop, and OpenSSL is not in the launcher.
+include mk/zypernet.mk
+# WebRTC's data channel, for Share Screen's lossless picture and for a DS
+# guest's page on zyperos.com. A system without the library still shares as
+# H.264, and its DS guests use the handheld's own page alone.
+SCTP_A ?= $(wildcard $(SYSROOT)/usr/lib/libusrsctp.a)
+$(BUILD)/zypernet: $(SCTP_A) $(ZN_BROKER) $(ZN_BROKER_HEADERS)
 	mkdir -p $(BUILD)
-	$(CC) -O2 $(MCPU) -Wall -Wextra -Wno-unused-parameter -std=gnu11 \
-	      -D_GNU_SOURCE -I$(SYSROOT)/usr/include $(LDFLAGS) -o $@ $(P2D_SRC) -lz -lpthread
-
-# The two-handheld session helper keeps OpenSSL out of the launcher.
-ZN_BROKER = src/zypernet/broker.c src/zypernet/phone.c src/p2d/ws.c src/sha1.c src/httpd.c src/cardwork.c \
-            src/zypernet/room.c src/zypernet/peer.c src/zypernet/radio.c src/zypernet/cartridge.c src/zypernet/zypernet.c src/cableid.c diatom/src/zip.c
-$(BUILD)/zypernet: $(ZN_BROKER) $(wildcard src/zypernet/*.h) src/p2d/ws.h src/sha1.h src/httpd.h src/cardwork.h src/cableid.h
-	mkdir -p $(BUILD)
-	$(CC) -O2 $(MCPU) -Wall -Wextra -std=gnu11 -D_GNU_SOURCE -Isrc -Isrc/zypernet \
-	      -Idiatom/src -Idiatom/include -I$(SYSROOT)/usr/include $(LDFLAGS) -o $@ $(ZN_BROKER) \
-	      -lssl -lcrypto -llzma -lz -lm -lpthread
+	$(CC) -O2 $(MCPU) -Wall -Wextra -std=gnu11 -D_GNU_SOURCE $(ZN_INCLUDES) -I$(SYSROOT)/usr/include $(if $(SCTP_A),-DZS_SCTP) $(LDFLAGS) \
+	      -o $@ $(ZN_BROKER) $(SCTP_A) $(ZN_LIBS)
 
 # Share Screen's two senders, programs of their own beside the launcher, which
 # starts them (src/shareview_screen.c), each with the capture's card (src/zycap/card.c): zystream to browsers (src/zystream/main.c),
-# with the launcher's httpd and p2d's SHA-1, and zycast to a TV
+# with the launcher's httpd and SHA-1, and zycast to a TV
 # (src/zycast/main.c), with zystream's reader of the capture and its encoder.
 # zycast is made only for a handheld whose helpers name it
 # (src/device/build.h, DEV_SHARE_TV); make check-zycast builds and tries it on a computer.
@@ -245,8 +248,6 @@ X264_A ?= $(SYSROOT)/usr/lib/libx264.a
 OPUS_A ?= $(SYSROOT)/usr/lib/libopus.a
 SCREENSHARE_CFLAGS = -O2 $(MCPU) -Wall -Wextra -Wno-unused-parameter -std=gnu11 -D_GNU_SOURCE \
                -I$(SYSROOT)/usr/include -I$(SYSROOT)/usr/include/opus
-# Existing SDKs without SCTP still serve the H.264 compatibility path.
-SCTP_A ?= $(wildcard $(SYSROOT)/usr/lib/libusrsctp.a)
 ZYSTREAM_SRC := $(wildcard src/zystream/*.c) diatom/vendor/lz4/lz4.c src/zycap/card.c src/httpd.c src/cardwork.c src/sha1.c
 $(BUILD)/zystream: $(SCTP_A) src/zypernet/rate.h $(ZYSTREAM_SRC) $(wildcard src/zystream/*.h) src/zycap/card.h src/capshare.h src/httpd.h src/sha1.h \
                    src/monoclock.h src/xfer.h
@@ -514,7 +515,6 @@ $(BUILD)/zyperos-tests: $(TESTS_SRC) boardtest/boardtest.h boardtest/bounds.h bo
 HELPER_ELF_portkeys := $(BUILD)/portkeys
 HELPER_ELF_zyhome := $(BUILD)/zyhome
 HELPER_ELF_update := $(BUILD)/zyperos-update
-HELPER_ELF_p2d := $(BUILD)/p2d
 HELPER_ELF_btplayer := $(BUILD)/btplayer
 HELPER_ELF_p8fx := $(BUILD)/p8fx.so
 HELPER_ELF_sppad := $(BUILD)/sppad

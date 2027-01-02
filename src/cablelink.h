@@ -3,7 +3,7 @@
 #define ZYPEROS_CABLELINK_H
 
 /* One USB-C cable between two handhelds, as each end's port makes it a
- * network: the Link Cable's Host and Join on the cable (src/link.h, where
+ * network: the Link Cable's Host and Join on the cable (src/zypernet/launcher/link.h, where
  * the cable's two ends are told whole; src/link_screen.c) and Share Games'
  * cable (src/sharecable.h, src/share_screen.c). The end that gives power is
  * the USB host: usbrole makes its port one for the plug on it, and it meets

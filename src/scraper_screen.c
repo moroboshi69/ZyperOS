@@ -1208,6 +1208,7 @@ static int scp_ask(scp_view *v, int kind, const char *heading, const char *sub, 
 		plat_input_poll(&a->in);
 		scp_test(v, a);
 		ui_sounds_follow();
+		levels_keys(&a->in, BOOST_HIDE);
 		if (a->in.quit_requested) { a->running = false; choice = -1; break; }
 		if (a->in.pressed[IN_POWER] || idle_due(a)) { choice = -1; break; }
 		if (menu_leaving(a) || a->in.pressed[IN_BACK]) choice = -1;

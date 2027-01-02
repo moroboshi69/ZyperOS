@@ -16,8 +16,8 @@
 #include "private.h"
 #include "ui.h"
 
-/* The panel's air and its gaps, on the grid. As wide as Player 2's page with
- * its code (the screen less a caption's inset a side, 944), from under the
+/* The panel's air and its gaps, on the grid. As wide as Multiplayer's page with
+ * a code (the screen less a caption's inset a side, 944), from under the
  * header's band to a line's gap over the page's foot (576 tall, the mock's
  * 608 less the status corner's room), the same for every page of the link,
  * so nothing jumps as it goes on. */
@@ -155,6 +155,8 @@ void linkpanel_draw(SDL_Renderer *r, const linkpanel *p, bool lift, unsigned now
 		        on ? ui_col(th->on_accent, 255) : UI_TEXT);
 	}
 	ds_panel_rule(r, g.x0, g.rule2_y, g.w, rule);
+	/* More lines than the body holds reach this rule, and no line is cut */
+	ui_fit_mark(&(SDL_Rect){ g.x0, g.rule2_y, g.w, DS_RULE });
 	/* The button hints (DESIGN.md 11.4, keyhints.h), centered at the foot */
 	ds_panel_legend(r, p->legend, g.x0, g.x0 + g.w, g.legend_cy);
 }

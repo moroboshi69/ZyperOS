@@ -53,7 +53,7 @@ static const char *const rg35xxsp_zones[] = { "cpu-thermal", "gpu-thermal", NULL
 const device_profile device_profile_rg35xxsp = {
 	.id = "rg35xxsp",
 	.name = "Anbernic RG35XX SP",
-	/* As another handheld names it down the Link Cable (src/link.h's
+	/* As another handheld names it down the Link Cable (src/zypernet/launcher/link.h's
 	 * LINK_MODEL_MAX) */
 	.short_name = "RG35XX SP",
 	/* Linux 7.2.0 with ROCKNIX's H700 patch stack (plastron's
@@ -112,12 +112,12 @@ const device_profile device_profile_rg35xxsp = {
 	 * FF_RUMBLE device (plastron's dts: pwms "enable"; the kernel builds
 	 * the single-ADC joypad driver). Nobody has felt it on a unit yet */
 	.rumble = true,
-	/* NES Player 2 on its own radio's hotspot (hostapd on its RTL8821CS, the
-	 * network Wi-Fi File Transfer makes) and on the USB cable to a computer,
-	 * with p2d in its payload. No unit has played it yet
-	 * (docs/devices/rg35xxsp.md, "Player 2 and the Link Cable") */
-	.player2 = true,
-	/* The Link Cable over its own Wi-Fi, the same hotspot as Player 2's.
+	/* A friend's browser in the game, on its own radio's hotspot (hostapd on its RTL8821CS, the
+	 * network Wi-Fi File Transfer makes) and on the USB cable to a computer.
+	 * No unit has played it yet
+	 * (docs/devices/rg35xxsp.md, "Multiplayer and the Link Cable") */
+	.guests = true,
+	/* The Link Cable over its own Wi-Fi, the same hotspot as the browser's.
 	 * Not on the USB cable: usbrole never makes its port the host
 	 * (board/rg35xxsp's /etc/default/usbrole, ROLE=device) */
 	.link_wifi = true,

@@ -255,6 +255,17 @@ int main(void)
 	check(cq_of(CQ_REPORT_WIFI)->right == S_REPORT_WIFI_ON && cq_of(CQ_REPORT_WIFI)->left == S_REPORT_NOT_NOW &&
 	      (cq_of(CQ_REPORT_WIFI)->flags & CQ_START_RIGHT) && !(cq_of(CQ_REPORT_WIFI)->flags & (CQ_LOSES | CQ_B_NONE)),
 	      "Report a Bug with Wi-Fi off: A Turn On Wi-Fi, B Not Now, nothing lost", NULL);
+	/* SSH over USB in the way of a cable to another handheld: A turns it off
+	 * (the cursor on Turn Off), which Quick Settings undoes. With a session
+	 * open, which it ends, the cursor is on Cancel and the question says so */
+	check(cq_of(CQ_CABLE_SSH)->right == S_KEYHINT_TURN_OFF && cq_of(CQ_CABLE_SSH)->left == S_PANEL_CANCEL &&
+	      (cq_of(CQ_CABLE_SSH)->flags & CQ_START_RIGHT) && !(cq_of(CQ_CABLE_SSH)->flags & (CQ_LOSES | CQ_B_NONE)),
+	      "SSH over USB in a cable's way: A Turn Off, B Cancel, nothing lost", NULL);
+	check(cq_of(CQ_CABLE_SSH_IN)->right == S_KEYHINT_TURN_OFF && cq_of(CQ_CABLE_SSH_IN)->left == S_PANEL_CANCEL &&
+	      cq_of(CQ_CABLE_SSH_IN)->heading == cq_of(CQ_CABLE_SSH)->heading &&
+	      cq_of(CQ_CABLE_SSH_IN)->text == cq_of(CQ_CABLE_SSH)->text &&
+	      cq_of(CQ_CABLE_SSH_IN)->text2 == S_QUICKRADIO_WIFI_OFF_SSH && !cq_of(CQ_CABLE_SSH_IN)->flags,
+	      "...with a session open: the same question, the session's end said, the cursor on Cancel", NULL);
 	/* Test This Build's three: its first start's Start Testing, I'm Done's
 	 * Send Logs, and with no internet Send Without, each where the cursor
 	 * starts; B Later or Not Yet; nothing lost */
@@ -304,11 +315,12 @@ int main(void)
 				      "why a port closed: Close, and Report a Bug where one helps", d->name);
 		}
 		check(!(d->flags & CQ_START_RIGHT) == (q != CQ_CARD2_ASK && q != CQ_REPORT_METERED && q != CQ_REPORT_WIFI &&
-		                                       q != CQ_DL_METERED &&
+		                                       q != CQ_DL_METERED && q != CQ_CABLE_SSH &&
 		                                       q != CQ_TEST_START && q != CQ_TEST_DONE && q != CQ_TEST_DONE_OFF &&
 		                                       q != CQ_BT_EARLY && q != CQ_BT_DONE),
 		      "the cursor on the left answer but on the second card's question, Report a Bug's two, a "
-		      "download's over a phone, Test This Build's three and a test's answers", d->name);
+		      "download's over a phone, SSH over USB's in a cable's way, Test This Build's three and a test's answers",
+		      d->name);
 		check(cq_start(d, true).sel == !!(d->flags & CQ_START_RIGHT) &&
 		      cq_start(d, false).sel == !!(d->flags & CQ_START_RIGHT), "where the cursor starts", d->name);
 		loses += !!(d->flags & CQ_LOSES);
@@ -394,7 +406,7 @@ int main(void)
 	}
 	if (!fails)
 		printf("check-confirm: %d questions, %d marked as losing something, B the safe answer or "
-		       "none (%d), the second card's, Report a Bug's, Test This Build's, an early-ended test's and "
+		       "none (%d), the second card's, Report a Bug's, a cable's, Test This Build's, an early-ended test's and "
 		       "a done test's starting on their right answer, the keys, "
 		       "and the words in %d "
 		       "languages\n", (int)CQ_COUNT, loses, bnone, LANG_COUNT);
