@@ -43,6 +43,7 @@ const about_person ABOUT_CODE[] = {
 	{ "", "AC1200 Wi-Fi", 0 },                               /* #457 */
 	{ "vibeveloper", "BatleXP G350", 0 },                    /* #695, #932, #1040 */
 	{ "", "USB Bluetooth", 0 },                              /* #1459 */
+	{ "", NULL, S_HOTKEYS_FFWD },                            /* #1653 */
 	{ "Jason3x", "ZyperOS Installer, Android", 0 },          /* #771 */
 	{ "MiSTer Fox", "Powkiddy RGB20S", 0 },                  /* #800 */
 	{ "Krang", "Anbernic RG35XX SP", 0 },                    /* #603 */
@@ -53,12 +54,18 @@ const about_person ABOUT_CODE[] = {
 	{ "", "RG35XX SP ports and HDMI", 0 },                   /* #1592, #955, #1634 */
 	{ "gustavost3", "R36H Pro Max", 0 },                     /* #1027 */
 	{ "moroboshi69", NULL, S_GAMEMENU_RENAME },              /* #1433 */
-	{ "", NULL, S_GAMEMENU_DELETE },                         /* #1433 */
+	{ "", NULL, S_GAMEMENU_DELETE },                         /* #1433, #1734 */
 	{ "", "Beehive", 0 },                                    /* #860 */
+	{ "", "ZyperOS Installer", 0 },                          /* #1655, #1680, #1686 */
+	{ "", NULL, S_SPEED_ALONE },                             /* #1681 */
+	{ "", NULL, S_TRANSFER_ROOT_STATES },                    /* #1684 */
 	{ "itsAllexB", "RG35XX SP sound and charging", 0 },      /* #1656, #1659, #1657 */
 	{ "", NULL, S_SYSMENU_IMPROVED_SPEAKER },                /* #1667 */
 	{ "bruhdeep", NULL, S_SYSMENU_SHOW_PLAYING },            /* #1658 */
+	{ "", NULL, S_SYSMENU_UNLOCK_POPUPS },                   /* #1714 */
 	{ "sleuthy-sloth", "R36Max", 0 },                        /* #1359 */
+	{ "saitamasahil", NULL, S_GAMEMENU_DISPLAY },            /* #1688 */
+	{ "", NULL, S_TRANSFER_ROOT_STATES },                    /* #1729 */
 	{ NULL, NULL, 0 }
 };
 
