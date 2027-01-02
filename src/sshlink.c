@@ -121,7 +121,7 @@ sshlink_mode sshlink_step(sshlink_plan *p, const sshlink_facts *f, sshlink_mode 
 	const bool cable = f->cable && !f->cable_off;
 	sshlink_mode want;
 
-	/* The Link Cable's network: nothing of ours listens on it */
+	/* Two handhelds' own network: nothing of ours listens on it */
 	if (g.link) g.radio = g.over_wifi = false;
 	if (!cable) p->spent = false;               /* the next plug is a fresh one */
 	/* The cable's ended by itself, the cable still in: a lockout or a
@@ -273,6 +273,16 @@ static const char *run_ns(void)
 	if (at && at[0]) return at;
 #endif
 	return "/tmp/zyperos-ssh.ns";
+}
+
+static const char *dropbear(void)
+{
+#ifdef ZYPEROS_DESK
+	const char *at = getenv("ZYPEROS_DESK_DROPBEAR");       /* a check's own (tools/zypernet/reach-check.py) */
+
+	if (at && at[0]) return at;
+#endif
+	return DROPBEAR;
 }
 
 typedef enum { ST_OFF, ST_ON, ST_DEV, ST_LOCKED, ST_FAILED, ST_RADIO, ST_NOKEY } ssh_state;
@@ -528,7 +538,7 @@ static pid_t spawn(sshlink_mode mode, const char *listen, const char *key, int e
 	if (mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0) _exit(3);
 	if (mount(RUN_SHADOW, "/etc/shadow", NULL, MS_BIND, NULL) != 0) _exit(4);
 	if (mount(RUN_HOME, "/root", NULL, MS_BIND, NULL) != 0) _exit(5);
-	execve(DROPBEAR, (char *const *)argv, env);
+	execve(dropbear(), (char *const *)argv, env);
 	_exit(127);
 }
 
@@ -740,8 +750,8 @@ static bool start(sshlink_mode mode, const char *addr, const char *pin, const ch
 	g_ns[0] = '\0';
 	g_radio_at = 0;
 	g_web_bad = 0;
-	if (access(DROPBEAR, X_OK) != 0) {
-		fprintf(stderr, "ssh: no %s in this image\n", DROPBEAR);
+	if (access(dropbear(), X_OK) != 0) {
+		fprintf(stderr, "ssh: no %s in this image\n", dropbear());
 		g_st = ST_FAILED;
 		return false;
 	}

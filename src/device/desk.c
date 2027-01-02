@@ -1355,8 +1355,12 @@ void desk_note_grid(int cells, int empty, size_t bytes, size_t most)
 /* ZYPEROS_DESK_SHOWN: a file of what the panel showed, a line each time it
  * is something else: a screen and its focus as desk_note_focus said them for
  * that frame, "(message)|" and its text while one that goes by itself is up,
- * "-" for a frame that said none (the plain ground), "(game)" for Diatom's. For a check that a screen never comes between two others. */
-static bool g_noted;
+ * "-" for a frame that said none (the plain ground), "(picture)" for the
+ * paused game's alone, which its display is handed back with, and "(game)"
+ * for Diatom's. For a check that a screen never comes between two others. */
+static bool g_noted, g_picture;
+
+void desk_note_picture(void) { g_picture = true; }
 
 static void shown(void)
 {
@@ -1375,7 +1379,8 @@ static void shown(void)
 	else if (g_game) return;      /* the last frame again, for the window's own sake */
 	else if (g_message_up) snprintf(now, sizeof now, "(message)|%s", g_message_text);
 	else if (g_noted) snprintf(now, sizeof now, "%s|%s", g_focus_screen, g_focus_name);
-	g_noted = false;
+	else if (g_picture) snprintf(now, sizeof now, "(picture)");
+	g_noted = g_picture = false;
 	if (!f || !strcmp(now, last)) return;
 	strcpy(last, now);
 	fprintf(f, "%s\n", now);
@@ -1395,6 +1400,13 @@ void desk_note_focus(const char *screen, int cursor, const char *name)
 	g_noted = true;
 	g_focus_cursor = cursor;
 	json_copy(g_focus_name, sizeof g_focus_name, private_plain(name));
+}
+
+static char g_line[256];
+
+void desk_note_line(const char *text)
+{
+	json_copy(g_line, sizeof g_line, text ? text : "");
 }
 
 /* `state`'s trail, emptied as it is said */
@@ -1455,7 +1467,8 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 		 * many came since the start (desk_note_message);
 		 * takes: the panel in front is its own on the screen, and no more
 		 * the one it came over, so it takes an A (src/panel.h);
-		 * front: the first row of the panel that is on the screen */
+		 * front: the first row of the panel that is on the screen;
+		 * line: desk_note_line's */
 		char row[sizeof front] = "";
 		const bool takes = g_menu && g_menu(row, sizeof row);
 
@@ -1466,7 +1479,7 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 		          "\"art\":%s,\"songpop\":%s,\"ram_slow\":%s,\"ram_slow_pressed\":%s,\"ram_changes\":%u,"
 		          "\"libpop\":{\"up\":%s,\"ms\":%u,\"head\":\"%s\",\"body\":\"%s\"},"
 		          "\"arrivals\":%u,\"came\":\"%s\",\"stick_gains\":%s,\"osd\":[%d,%d],\"osd_done\":%s,"
-		          "\"every\":[%u,%u],\"tiles\":[%u,%u],\"cover_looks\":%u,\"text_work\":%u,\"message\":%s,\"messages\":%u,\"takes\":%s,\"front\":\"%s\",\"multiplayer_hints\":%u}",
+		          "\"every\":[%u,%u],\"tiles\":[%u,%u],\"cover_looks\":%u,\"text_work\":%u,\"message\":%s,\"messages\":%u,\"takes\":%s,\"front\":\"%s\",\"line\":\"%s\",\"multiplayer_hints\":%u}",
 		      plat_profile()->id, g_pw, g_ph, g_zoom * g_ratio, face_on() ? "true" : "false", g_hz,
 		      fps_last_second(), held, g_focus_screen, g_focus_cursor, g_focus_name, colors,
 		      g_game ? "true" : "false", g_lit ? "true" : "false", g_dim ? "true" : "false", trail,
@@ -1478,7 +1491,7 @@ static void ctl_event(const SDL_Event *e, in_state *st)
 		      cover_tile_made(true), cover_tile_made(false), g_cover_looks, ui_text_work(),
 		      g_message_up ? "true" : "false", g_messages,
 		      takes ? "true" : "false",
-		      front, g_multiplayer_hints);
+		      front, g_line, g_multiplayer_hints);
 	} else if (!strcmp(verb, "type")) {
 		/* The rest of the line as typed on a keyboard, spaces and all */
 		const char *text = line + strlen(verb);

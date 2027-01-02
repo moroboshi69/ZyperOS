@@ -91,7 +91,7 @@ typedef struct {
 static bool approve(unsigned code)
 {
 	char answer;
-	return write(0, &code, sizeof code) == sizeof code && peer_wait_answer(true, ns()/1000000 + 5000) &&
+	return write(0, &code, sizeof code) == sizeof code && peer_wait_answer(ns()/1000000 + 5000) &&
 	       read(0, &answer, 1) == 1 && answer == 'Y';
 }
 

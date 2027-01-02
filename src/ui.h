@@ -270,6 +270,11 @@ void ui_fit_text(TTF_Font *f, const char *src, char *dst, size_t dstn,
 int ui_balance_lines(TTF_Font *f, const char *text, int maxw, int cap,
                      char lines[][LB_LINE]);
 
+/* The same for a note of two sentences, each on a line of its own where both
+ * fit one (lb_sentences) */
+int ui_sentence_lines(TTF_Font *f, const char *text, int maxw, int cap,
+                      char lines[][LB_LINE]);
+
 /* The same, filled: each line with as many words as fit (lb_fill), for a
  * sentence set left in a list's place, which should reach the panel's right
  * margin rather than stand in a narrow column (the in-game menu's

@@ -3,7 +3,8 @@
 #define ZYPERNET_WAYS_H
 
 /* The ways to the other player, and the one that a session holds: the Wi-Fi
- * network that the handheld has joined, its own hotspot, or the USB cable. One
+ * network that the handheld has joined, its own hotspot, a network that one of
+ * two handhelds makes for the other one, or the USB cable. One
  * place opens it, watches it and lets it go, for a browser and for another
  * handheld.
  *
@@ -16,6 +17,7 @@
 
 #include "../../sharecable.h"
 #include "../../webway.h"
+#include "near.h"
 #include "session.h"
 
 /* ---- which one ---------------------------------------------------------- */
@@ -62,7 +64,10 @@ typedef struct {
 	zn_way way;
 	zn_path_state state;
 	bool peer;        /* to another handheld: no page, so no name */
-	char self[48], other[16];   /* `other`: a peer's on the cable */
+	char self[48], other[16];   /* `other`: a peer's on the cable, and the host's on its own network */
+	bool host;        /* ZN_WAY_OWN: the network is this handheld's */
+	bool heard, scanning;   /* a scan was begun: the Wi-Fi is owed its end. One runs now. */
+	unsigned scan_at;
 	const char *why;
 	bool named;       /* zyperos.local is there */
 	bool held;        /* the hotspot or the cable's link is owed its end */
@@ -73,6 +78,13 @@ typedef struct {
 	sharecable cable;
 	unsigned name;
 } zn_path;
+
+/* One session and the way it is on: what has it ends both */
+typedef struct {
+	mp_session session;
+	zn_path path;
+} mp_room;
+#define MP_NO_ROOM ((mp_room){ .session = { .fd = -1, .link = -1, .stage = MP_IDLE }, .path = { .way = ZN_WAY_NONE } })
 
 typedef struct {
 	/* The hotspot, which answers a phone's DNS questions; its poll (a
@@ -92,6 +104,22 @@ typedef struct {
 	 * with both ends' addresses; and its end */
 	bool (*peer_cable)(zn_path *p, char *self, size_t sn, char *other, size_t on);
 	void (*peer_cable_end)(zn_path *p);
+	/* A network of this handheld's own for the other one: its start, its poll
+	 * (a hotspot_state) and its end, which brings the Wi-Fi back */
+	bool (*own_start)(const zn_own *net);
+	int  (*own_poll)(void);
+	void (*own_stop)(void);
+	/* The guest's part: a Wi-Fi scan for such networks, its poll (1 once it
+	 * is over, 0, and below it when it failed) and what it heard; one of them
+	 * joined, its poll (1 with this end's address) and, after a scan too, the
+	 * Wi-Fi as it was before. `own_addr`: the host's address there. */
+	bool (*scan_start)(void);
+	int  (*scan_poll)(void);
+	int  (*scan_take)(zn_own *out, int max);
+	bool (*join_start)(const zn_own *net);
+	int  (*join_poll)(char *addr, size_t n);
+	void (*join_end)(void);
+	const char *own_addr;
 	/* The network's address, never the hotspot's own; false while there is
 	 * none. No fork (asked a few times a second at most). */
 	bool (*net_addr)(char *addr, size_t n);
@@ -120,6 +148,13 @@ bool zn_path_open(zn_path *p, zn_way way, bool peer, unsigned now);
  * one, and a page cannot follow it. A computer's cable pulled out is none: the
  * page comes back by itself when it is in again. */
 zn_path_state zn_path_tick(zn_path *p, unsigned now);
+/* A guest's Wireless, which has picked nobody yet, asked each pass: the
+ * networks of hosts that wait go into the list, a scan every few seconds. `p`
+ * is on no way until the pick (zn_path_own), and owes the scan's end. */
+void zn_path_look(zn_path *p, zn_near *n, unsigned now);
+/* This handheld's own network (`host`), or from the look the picked
+ * handheld's. False when it cannot be; close it then too. */
+bool zn_path_own(zn_path *p, const zn_own *net, bool host, unsigned now);
 /* Let go. A second call does nothing. */
 void zn_path_close(zn_path *p);
 

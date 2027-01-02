@@ -4,8 +4,8 @@
 SSH over USB off, and goes on (DESIGN.md 11.36, 11.43, 11.72, 11.101). On a
 handheld whose USB port is a host by default (the R36S's), Developer Mode's
 SSH over USB keeps the port for a computer, with no 5 V out, so the other
-handheld never gets its power: Receive, Send To, Multiplayer's USB Cable and
-the Link Cable waited for a cable that could not come up, and said nothing.
+handheld never gets its power: Receive, Send To and Multiplayer's USB Cable
+waited for a cable that could not come up, and said nothing.
 
 The real launcher (build-native/zyperos, make native) in desk mode's dummy
 window as the R36S, with desk mode's stand-in cable and the stand-in usbrole
@@ -27,9 +27,8 @@ on the handheld:
   - a port that is no host by default (the Pixel 2's) with the switch on: no
     question, as usbrole makes that port a host for the plug;
   - over a Game Boy game (with Diatom's desktop build and its stub core):
-    Multiplayer's Link Cable asks over the paused game, B leaves the menu as
-    it was, A opens the page, whose cursor goes to Join once the port gives
-    the power.
+    Multiplayer's USB Cable asks over the paused game, B is back on the ways,
+    A the wait for the cable.
 
 Every wait is for an event (tools/deskwalk.py).
 
@@ -71,7 +70,7 @@ def module(name, path):
 
 
 um = module('usbmode_check', ROOT / 'tools/usbmode-check.py')
-lc = module('linkcode_check', ROOT / 'tools/link-code-check.py')
+DIATOM, STUB = ROOT / 'diatom/build/desktop/diatom', ROOT / 'diatom/build/desktop/stubcore.so'
 dw, check = um.dw, um.check
 
 
@@ -99,6 +98,7 @@ def card(tmp, name, device, usb, lang=None):
     shutil.rmtree(base / 'Roms' / GBA, ignore_errors=True)
     (base / 'Roms' / GBA).mkdir(parents=True)
     (base / 'Roms' / GBA / f'{GAME}.gba').write_bytes(bytes(4096))
+    (base / 'ZyperOS/zypernet').symlink_to(ROOT / 'build-native/zypernet')     # a match's program
     return base
 
 
@@ -257,7 +257,7 @@ def multiplayer(binary, tmp):
         w.press('a')
         if asks(h, name, 'Multiplayer'):
             w.press('a')
-            check(dw.until(lambda: 'Connect the handhelds with a USB cable.' in w.drawn()),
+            check(dw.until(lambda: 'Connect the two ZyperOS handhelds with a USB cable.' in w.drawn()),
                   f'{name}: A: the page waits for the cable')
             check(dw.until(lambda: not h.kept() and h.host()), f'{name}: SSH over USB is off, the port a host again')
             check(dw.until(lambda: h.said(GIVES)), f'{name}: and the page goes on by itself: this port gives the power')
@@ -309,18 +309,27 @@ def no_question(binary, tmp, name, key, device, usb):
         h.stop()
 
 
-def link(binary, tmp):
-    """The Link Cable over a Game Boy game, as tools/link-code-check.py runs it"""
-    name = 'the Link Cable, no Wi-Fi'
+def open_game(ctl, path, core):
+    """px2-open's open (src/ctl.h) on the launcher's channel: the game runs"""
+    with closing(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)) as s:
+        s.settimeout(20)
+        s.connect(str(ctl / 'ctl.sock'))
+        s.sendall(f'open\tpath={path}\tcore={core}\n'.encode())
+        return s.makefile().readline().strip()
+
+
+def over_game(binary, tmp):
+    """The same over a Game Boy game"""
+    name = 'over a Game Boy game'
     print(f'{name}:')
-    if not lc.DIATOM.is_file() or not lc.STUB.is_file():
+    if not DIATOM.is_file() or not STUB.is_file():
         print('  skipped, no desktop build of Diatom and its stub')
         return
     device = 'r36s'
-    work = tmp / 'link'
+    work = tmp / 'over-game'
     cores = work / 'cores'
     cores.mkdir(parents=True)
-    shutil.copy(lc.STUB, cores / 'gambatte_libretro.so')
+    shutil.copy(STUB, cores / 'gambatte_libretro.so')
     w, hh = um.desk.PANEL[device]
     dsock = Path(tempfile.gettempdir()) / f'zcs-{os.getpid()}.sock'
     pidfile, dlog = work / 'diatom.pid', work / 'diatom.log'
@@ -329,7 +338,7 @@ def link(binary, tmp):
                DIATOM_SURFACE=f'{w}x{hh}', SDL_AUDIODRIVER='dummy')
     for d in ('Saves', 'Bios'):
         (work / d).mkdir()
-    dp = subprocess.Popen([str(lc.DIATOM), '--socket', str(dsock), '--cores', str(cores),
+    dp = subprocess.Popen([str(DIATOM), '--socket', str(dsock), '--cores', str(cores),
                            '--save', str(work / 'Saves'), '--system', str(work / 'Bios')],
                           env=dict(os.environ, **env, SDL_VIDEODRIVER='dummy'), stdout=open(dlog, 'w'),
                           stderr=subprocess.STDOUT)
@@ -338,10 +347,10 @@ def link(binary, tmp):
 
     def with_core(base, dev, old):
         made(base, dev, old)
-        gb = base / 'Roms/Game Boy/ZyperOS Link Test.gb'
+        gb = base / 'Roms/Game Boy/Cable Game.gb'
         gb.parent.mkdir(parents=True, exist_ok=True)
-        gb.write_bytes(lc.gb_rom())
-        for p, to in ((base / 'ZyperOS/diatom', lc.DIATOM), (base / 'ZyperOS/cores', cores)):
+        gb.write_bytes(module('gblink_rom', ROOT / 'tools/gblink-rom.py').rom())
+        for p, to in ((base / 'ZyperOS/diatom', DIATOM), (base / 'ZyperOS/cores', cores)):
             if p.is_symlink() or p.is_file():
                 p.unlink()
             elif p.is_dir():
@@ -351,35 +360,30 @@ def link(binary, tmp):
     um.desk.make_card = with_core
     h = None
     try:
-        h = Hand(binary, tmp, 'link-hand', 1, device=device, env=env)
+        h = Hand(binary, tmp, 'gb-hand', 1, device=device, env=env)
         wk = h.w
         if not check_ok(wk.up() and h.kept(), f'{name}: the launcher up, the port kept'):
             return
-        real = tmp / 'ctl-link-hand'
-        game = tmp / 'card-link-hand/Roms/Game Boy/ZyperOS Link Test.gb'
+        real = tmp / 'ctl-gb-hand'
+        game = tmp / 'card-gb-hand/Roms/Game Boy/Cable Game.gb'
         dw.until(lambda: (real / 'ctl.sock').exists())
-        lc.open_game(real, game, 'gambatte')
+        open_game(real, game, 'gambatte')
         if not check_ok(dw.until(lambda: 'diatom: warmup ' in dlog.read_text(errors='replace') and
                                  wk.state().get('game') is True), f'{name}: a Game Boy game runs on the stub core'):
             return
         wk.press('menu')
-        ok = dw.until(lambda: wk.state().get('focus') == 'Continue') and wk.to('down', lc.HUB, most=16) and \
-            wk.step('a', lc.HUB, 'Two Handhelds') and wk.to('down', lc.ROW, lc.HUB)
-        if not check_ok(ok, f"{name}: the in-game menu's Multiplayer, on {lc.ROW} ({wk.state().get('focus')!r})"):
+        ok = dw.until(lambda: wk.state().get('focus') == 'Continue') and wk.to('down', 'Multiplayer', most=16) and \
+            all(wk.step('a', 'Multiplayer', row, lambda: wk.state()['takes'])
+                for row in ('Two Handhelds', 'Host', 'Wireless')) and wk.to('down', 'USB Cable', 'Multiplayer')
+        if not check_ok(ok, f'{name}: Multiplayer, Two Handhelds, Host: the ways {wk.state()}'):
             return
         wk.press('a')
-        if not asks(h, name, lc.ROW):
+        if not asks(h, name, 'Multiplayer'):
             return
-        check(wk.step('b', None, then=lambda: wk.state().get('focus') == lc.HUB) and h.kept(),
-              f'{name}: B: back on the in-game menu, still on ({wk.state().get("focus")!r})')
-        ok = wk.step('a', lc.HUB, 'Two Handhelds') and wk.to('down', lc.ROW, lc.HUB)
+        check(wk.step('b', 'Multiplayer', 'USB Cable') and h.kept(), f'{name}: B: back on the ways, still on')
         wk.press('a')
-        if not (ok and asks(h, name, lc.ROW)):
-            return
-        check(wk.step('a', lc.ROW), f'{name}: A: the page is up ({wk.state().get("screen")!r})')
-        check(dw.until(lambda: not h.kept() and h.host()), f'{name}: SSH over USB is off, the port a host again')
-        check(dw.until(lambda: wk.state().get('cursor') == 1),
-              f'{name}: and the cursor goes to Join, the choice of the end that gives the power')
+        if asks(h, name, 'Multiplayer'):
+            goes_on(h, name, 'Multiplayer')
     finally:
         um.desk.make_card = made
         if h:
@@ -423,7 +427,7 @@ WALKS = {
     'wifi-off': lambda b, t: wifi(b, t, 0),
     'off': lambda b, t: no_question(b, t, 'SSH over USB off from the start', 'off', 'r36s', 0),
     'pixel2': lambda b, t: no_question(b, t, 'a port that is no host by default', 'pixel2', 'pixel2', 1),
-    'link': link,
+    'over-game': over_game,
 }
 
 if __name__ == '__main__':

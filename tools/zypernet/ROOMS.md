@@ -1,29 +1,22 @@
-# Nearby Games and Internet Room
+# Rooms: two handhelds near each other, and over a relay
 
 The launcher uses the same Host and Join controls on seven systems.
 The current room has two seats. The host takes seat zero. The guest takes seat one.
 The USB power role has no effect on those seats.
 
-## Nearby Games
+## Wireless
 
 1. Select a game. Open **Details > Multiplayer**.
 2. Choose **Two Handhelds** if the equipment list opens.
 3. Choose **Host** on the first device. Choose **Join** on the second.
-4. Select **Nearby Games** on both. Choose the title with the host's four-digit room number.
-5. Compare the separate eight-digit codes on both devices. Cancel if the codes differ.
+4. Select **Wireless** on both. On the guest, choose the host by its name and its game's system.
 
-For a hotspot, select **Hotspot** on the host. Join the network in the guest's Wi-Fi settings.
-Then open **Nearby Games** on the guest. For a data cable, select **USB Cable** on both.
-
-The guest sends one UDP probe each second on the local subnet.
-The host replies to the sender with the nonce, room number, system ID and display title.
-Anyone on the same subnet can ask for that title while the host advertises the room.
-The broker removes unsafe characters and limits the title to 63 bytes of UTF-8.
+The host makes a network of its own. Its name says the system and the handheld ([ways.c](../../src/zypernet/launcher/ways.c)), so the guest's list comes from a Wi-Fi scan, before it joins any network.
+The password is the same on every ZyperOS handheld. It keeps other devices from joining by accident and it is no secret, so anyone near can take the guest's place while the host waits. The host sees the name of the one that joined.
+The guest joins the network of the host that it picked and meets its broker there, in TLS. The first guest takes the seat.
 A remote title never selects a file path or replaces the cartridge checksum.
-The launcher lists up to four hosts. A missed refresh removes a room after about four seconds.
-A one-time local ID binds each choice to the displayed host. An expired row cannot select another player.
-The broker accepts a single TCP connection on port 56396. It checks the selected subnet.
-The cable uses the known peer address on the USB network.
+The Wi-Fi that either handheld was on comes back after the room.
+Both brokers use the address of that network alone. The cable uses the known peer address on the USB network.
 
 ## Private internet test
 
@@ -37,6 +30,8 @@ Use `--bind` with the server's private IPv4 address for a network test.
 The default TCP port is 56397. Restrict access to the test devices.
 The relay has no public directory, accounts, operator authentication or abuse controls for a public deployment.
 Run it on a trusted private network or VPN. The project does not supply a hosted service.
+
+The launcher has no row for this room. `make check-zypernet` runs it between two launcher sessions ([rooms-check.py](rooms-check.py)).
 
 1. Choose **Internet Room** on both devices.
 2. Enter the same server IPv4 address. Use `address:port` for a custom port.

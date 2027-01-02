@@ -334,7 +334,7 @@ static enum found find_game(const char *dir, const char *list, const char *title
  * Nothing from a remote device ever supplies a path. */
 static bool say(uint8_t code) { return peer_send(&code, 1); }
 
-static const char *send_game(const char *rom, bool (*approve)(bool, size_t))
+static const char *send_game(const char *rom, bool (*approve)(bool, size_t), void (*moved)(size_t))
 {
 	identity id = {0};
 	enum found have = rom ? source(rom, NULL, &id) : NONE;
@@ -355,6 +355,7 @@ static const char *send_game(const char *rom, bool (*approve)(bool, size_t))
 			unsigned n = id.size - at < BLOCK ? id.size - at : BLOCK;
 			if (!read_at(game, at, block, n)) return "rom";
 			if (!peer_send(block, n)) return "connection";
+			moved(n);
 			at += n;
 		}
 	} else if (reply != 'H') return "connection";
@@ -365,7 +366,7 @@ static const char *send_game(const char *rom, bool (*approve)(bool, size_t))
 }
 
 static const char *take_game(const char *dir, const char *rom, const char *library,
-                             const char *title, bool (*approve)(bool, size_t))
+                             const char *title, bool (*approve)(bool, size_t), void (*moved)(size_t))
 {
 	identity want = {0}, id = {0};
 	uint8_t reply, proof[32];
@@ -391,6 +392,7 @@ static const char *take_game(const char *dir, const char *rom, const char *libra
 			unsigned n = left < BLOCK ? left : BLOCK;
 			if (!peer_recv(block, n)) return "connection";
 			if (!append(block, n)) { say('S'); return "storage"; }
+			moved(n);
 			left -= n;
 		}
 		/* Read the staged file itself. A send that changed in flight or a
@@ -431,7 +433,8 @@ const char *radio_cartridge_local(const char *dir, const char *rom, int *fd,
 }
 
 const char *radio_cartridge(bool host, const char *dir, const char *rom, const char *library,
-                            const char *title, const uint8_t core[32], bool (*approval)(bool, size_t))
+                            const char *title, const uint8_t core[32], bool (*approval)(bool, size_t),
+                            void (*moved)(size_t))
 {
 	uint8_t hello[37] = { 'Z', 'D', 'C', 1, host ? 0 : 1 }, other[37];
 	if (!core || !dir || *dir != '/' || directory >= 0) return "config";
@@ -440,7 +443,7 @@ const char *radio_cartridge(bool host, const char *dir, const char *rom, const c
 	hello[4] ^= 1;
 	if (memcmp(hello, other, sizeof hello)) return "incompatible";
 	if (!open_directory(dir)) return "storage";
-	const char *err = host ? send_game(rom, approval) : take_game(dir, rom, library, title, approval);
+	const char *err = host ? send_game(rom, approval, moved) : take_game(dir, rom, library, title, approval, moved);
 	if (err) radio_cartridge_close();
 	return err;
 }

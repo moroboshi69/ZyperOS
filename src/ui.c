@@ -265,7 +265,7 @@ static void title_path_beside(const char *menu, char *out, size_t n)
 #define MEMO_TEXT  256
 #define MEMO_LINES 3
 
-enum { MEMO_FREE, MEMO_WIDTH, MEMO_FIT, MEMO_BALANCE, MEMO_FILL };
+enum { MEMO_FREE, MEMO_WIDTH, MEMO_FIT, MEMO_BALANCE, MEMO_SENTENCES, MEMO_FILL };
 
 typedef struct {
 	unsigned char kind;
@@ -2777,6 +2777,12 @@ int ui_balance_lines(TTF_Font *f, const char *text, int maxw, int cap,
                      char lines[][LB_LINE])
 {
 	return break_lines(MEMO_BALANCE, lb_balance, f, text, maxw, cap, lines);
+}
+
+int ui_sentence_lines(TTF_Font *f, const char *text, int maxw, int cap,
+                      char lines[][LB_LINE])
+{
+	return break_lines(MEMO_SENTENCES, lb_sentences, f, text, maxw, cap, lines);
 }
 
 int ui_fill_lines(TTF_Font *f, const char *text, int maxw, int cap,

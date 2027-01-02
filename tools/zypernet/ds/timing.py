@@ -109,18 +109,13 @@ def connect(stack, args, route, dirs, rom, cores):
     expect(guest, 'WAIT')
     if route == 'relay':
         guest.stdin.write((invitation + '\n').encode())
-    code = expect(host, 'PAIR ')
-    if code != expect(guest, 'PAIR ') or len(code) != 8 or not code.isdigit():
-        raise RuntimeError('pairing codes differ')
+        code = expect(host, 'PAIR ')
+        if code != expect(guest, 'PAIR ') or len(code) != 8 or not code.isdigit():
+            raise RuntimeError('pairing codes differ')
+        for broker in (host, guest):
+            broker.stdin.write(b'YES\n')
     for broker in (host, guest):
-        broker.stdin.write(b'YES\n')
-    expect(guest, 'TITLE ')
-    for broker in (host, guest):
-        expect(broker, 'LOBBY NDS')  # both started with the same game
-    for broker in (host, guest):
-        broker.stdin.write(b'YES\n')
-    for broker in (host, guest):
-        expect(broker, 'READY NDS', skip=True)
+        expect(broker, 'READY NDS', skip=True)  # both have the same game
     return host, guest
 
 

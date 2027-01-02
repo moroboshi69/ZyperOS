@@ -1,28 +1,12 @@
-# The Game Boy's Link Cable (src/zypernet/launcher/link.c, src/link_screen.c, src/linkpanel.c): the in-game
-# menu's row on a Game Boy or Game Boy Color game on Gambatte, the page it opens over the
-# paused game (Host and Join, waiting for the other handheld, the hosts found, linked), and the
-# notices over the game as the link is made, lost or left; the code the host shows and the
-# joiner types. The two can be a Pixel 2 and a Brick (1.1.1): a line for
-# either says "handheld" in this language's word, never a model. Pixel 2,
-# where a line names it, is the handheld's name and is never translated, and
-# never broken: a no-break space between its two words. Its keys are keyhint.txt's, its Needs Wi-Fi menu.txt's.
-
-[link.row]
-note = The in-game menu's row on a Game Boy or Game Boy Color game on Gambatte, the heading of the page it opens and of its notices: two handhelds linked as by the Game Boy's link cable, over Wi-Fi. A name: as Nintendo's cable, without "Game".
-en = Link Cable
-zh-Hans = 联机线
-es = Cable Link
-pt-BR = Cabo Link
-fr = Câble Link
-de = Link-Kabel
-ja = 通信ケーブル
-it = Cavo Link
-vi = Cáp nối
-ko = 통신 케이블
-ru = Кабель связи
+# Two handhelds in one game (src/linked_screen.c, src/multiplayer_screen.c,
+# src/multiplayer_local.c) and Share Games between two (src/share_screen.c): Host and
+# Join, the other handheld joined, a game held while the other one's menu is open, and the
+# question once the other one is gone. Any handheld can be either of the two: a line
+# says "handheld" in this language's word, never a model. Its keys are keyhint.txt's,
+# its Needs Wi-Fi menu.txt's.
 
 [link.host]
-note = A tile on the Link Cable page: this handheld makes the network and the other one joins it. One word, a tile's name.
+note = A tile of Multiplayer's and of Share Games' page for two handhelds: this handheld makes the network and the other one joins it. One word, a tile's name.
 en = Host
 zh-Hans = 主持
 es = Anfitrión
@@ -35,22 +19,8 @@ vi = Tạo phòng
 ko = 방 만들기
 ru = Хост
 
-[link.host_line]
-note = The small line on the Host tile, under link.host. The other one can be a Pixel 2 or a Brick (1.1.1), so a handheld, never a model.
-en = The other handheld joins this one.
-zh-Hans = 另一台掌机加入这台。
-es = La otra consola se une a esta.
-pt-BR = O outro portátil entra neste.
-fr = L'autre console rejoint celle-ci.
-de = Der andere Handheld verbindet sich mit diesem.
-ja = もう一台の本体がこちらに参加します。
-it = L'altra console si unisce a questa.
-vi = Máy kia sẽ vào máy này.
-ko = 다른 기기가 이 기기로 접속합니다.
-ru = Вторая консоль подключается к этой.
-
 [link.join]
-note = A tile on the Link Cable page: this handheld finds the other one, which hosts, and joins it. One word, a tile's name.
+note = A tile of Multiplayer's and of Share Games' page for two handhelds: this handheld finds the other one, which hosts, and joins it. One word, a tile's name.
 en = Join
 zh-Hans = 加入
 es = Unirse
@@ -62,76 +32,6 @@ it = Unisciti
 vi = Vào phòng
 ko = 참여
 ru = Присоединиться
-
-[link.join_line]
-note = The small line on the Join tile, under link.join.
-en = Find a handheld that hosts.
-zh-Hans = 寻找正在主持的掌机。
-es = Busca una consola anfitriona.
-pt-BR = Encontre um portátil hospedando.
-fr = Trouvez une console qui héberge.
-de = Einen hostenden Handheld finden.
-ja = ホストしている本体を探します。
-it = Trova una console che ospita.
-vi = Tìm máy đang tạo phòng.
-ko = 방을 연 기기를 찾습니다.
-ru = Найти консоль, создавшую игру.
-
-[link.adapters]
-note = The line under the Host and Join tiles: the link is over Wi-Fi, which a Brick has built in and a Pixel 2 has only through a USB Wi-Fi adapter. Pixel 2 is the handheld's name, never translated, with a no-break space. Two lines at most under the tiles.
-en = Each needs Wi-Fi. A Pixel 2 needs a Wi-Fi adapter in.
-zh-Hans = 两台都需要 Wi-Fi。Pixel 2 需要插入 Wi-Fi 适配器。
-es = Cada una necesita Wi-Fi. Un Pixel 2 necesita un adaptador Wi-Fi conectado.
-pt-BR = Cada um precisa de Wi-Fi. Um Pixel 2 precisa de um adaptador Wi-Fi conectado.
-fr = Chacune a besoin du Wi-Fi. Un Pixel 2 doit avoir un adaptateur Wi-Fi branché.
-de = Jeder braucht WLAN. Ein Pixel 2 braucht einen eingesteckten WLAN-Adapter.
-ja = どちらも Wi-Fi が必要です。Pixel 2 には Wi-Fi アダプターが必要です。
-it = Ognuna ha bisogno del Wi-Fi. Un Pixel 2 deve avere un adattatore Wi-Fi inserito.
-vi = Mỗi máy cần Wi-Fi. Pixel 2 cần cắm bộ thu Wi-Fi.
-ko = 양쪽 모두 Wi-Fi가 필요합니다. Pixel 2에는 Wi-Fi 어댑터를 연결하세요.
-ru = Каждой консоли нужен Wi-Fi. Для Pixel\u00a02 нужен подключённый Wi-Fi-адаптер.
-
-[link.waiting]
-note = The large line of the page while this handheld hosts and the other has not joined yet. No full stop: a heading-like line.
-en = Waiting for the other handheld
-zh-Hans = 正在等待另一台掌机
-es = Esperando a la otra consola
-pt-BR = Aguardando o outro portátil
-fr = En attente de l'autre console
-de = Warte auf den anderen Handheld
-ja = もう一台の本体を待っています
-it = In attesa dell'altra console
-vi = Đang chờ máy kia
-ko = 다른 기기 연결 대기
-ru = Ожидание другой консоли
-
-[link.this_one]
-note = Under link.waiting: this handheld's name as the other one lists it, %s "Pixel 2 7F2A".
-en = This one is %s.
-zh-Hans = 这台是 %s。
-es = Este es %s.
-pt-BR = Este é o %s.
-fr = Celui-ci est %s.
-de = Dieser ist %s.
-ja = この本体は %s です。
-it = Questo è %s.
-vi = Máy này là %s.
-ko = 이 기기는 %s입니다.
-ru = Эта консоль — %s.
-
-[link.then_join]
-note = Under link.this_one, over the host's code drawn large: what to do on the other handheld. Link Cable and Join are link.row and link.join as they read in this language; the code is the one on this screen.
-en = On the other one: Link Cable, Join, then this code.
-zh-Hans = 在另一台上：联机线、加入，然后输入这个代码。
-es = En el otro: Cable Link, Unirse y luego este código.
-pt-BR = No outro: Cabo Link, Entrar e depois este código.
-fr = Sur l'autre : Câble Link, Rejoindre, puis ce code.
-de = Auf dem anderen: Link-Kabel, Beitreten, dann dieser Code.
-ja = もう一台で：通信ケーブル、参加、そしてこのコード。
-it = Sull'altro: Cavo Link, Unisciti, poi questo codice.
-vi = Trên máy kia: Cáp nối, Vào phòng, rồi nhập mã này.
-ko = 다른 기기에서 통신 케이블 > 참여를 선택하고 이 코드를 입력하세요.
-ru = На другой консоли: «Кабель\u00a0связи», «Присоединиться», затем этот код.
 
 [link.starting]
 note = The large line while the host's own network comes up, a few seconds. No full stop.
@@ -147,36 +47,8 @@ vi = Đang khởi động mạng
 ko = 네트워크 시작 중
 ru = Запуск сети
 
-[link.looking]
-note = The large line of the Join page while no host is found yet. No full stop.
-en = Looking for a handheld that hosts
-zh-Hans = 正在寻找主持的掌机
-es = Buscando una consola anfitriona
-pt-BR = Procurando um portátil hospedando
-fr = Recherche d'une console qui héberge
-de = Suche einen hostenden Handheld
-ja = ホストしている本体を探しています
-it = Ricerca di una console che ospita
-vi = Đang tìm máy tạo phòng
-ko = 방을 연 기기 검색 중
-ru = Поиск консоли, создавшей игру
-
-[link.then_host]
-note = Under link.looking: what to do on the other handheld first. Link Cable and Host are link.row and link.host as they read in this language.
-en = On the other one: Link Cable, then Host.
-zh-Hans = 在另一台上：联机线，然后主持。
-es = En el otro: Cable Link y luego Anfitrión.
-pt-BR = No outro: Cabo Link e depois Hospedar.
-fr = Sur l'autre : Câble Link, puis Héberger.
-de = Auf dem anderen: Link-Kabel, dann Hosten.
-ja = もう一台で：通信ケーブル、次にホスト。
-it = Sull'altro: Cavo Link, poi Ospita.
-vi = Trên máy kia: Cáp nối, rồi Tạo phòng.
-ko = 다른 기기에서 통신 케이블 > 방 만들기를 선택하세요.
-ru = На другой консоли: «Кабель\u00a0связи», затем «Хост».
-
 [link.pick]
-note = The large line of the Join page once hosts are found, over the list of them. No full stop.
+note = The large line of the page that joins once hosts are found, over the list of them. No full stop.
 en = Choose the handheld to join
 zh-Hans = 选择要加入的掌机
 es = Elige la consola a la que unirte
@@ -190,7 +62,7 @@ ko = 참여할 기기 선택
 ru = Выберите консоль для подключения
 
 [link.joining]
-note = The large line while this handheld joins the host's network and says hello, %s its name "Pixel 2 7F2A". No full stop.
+note = The large line while this handheld joins the host's network, %s the host's name "Pixel 2 7F2A". No full stop.
 en = Joining %s
 zh-Hans = 正在加入 %s
 es = Uniéndose a %s
@@ -204,7 +76,7 @@ ko = %s에 참여 중
 ru = Подключение к %s
 
 [link.linked_with]
-note = The large line of the page while linked, and the notice's line over the game as the link is made, %s the other handheld's name "Pixel 2 7F2A". No full stop.
+note = The notice's line over the game as two handhelds come together in it, %s the other handheld's name "Pixel 2 7F2A". No full stop.
 en = Linked with %s
 zh-Hans = 已与 %s 联机
 es = Enlazado con %s
@@ -216,20 +88,6 @@ it = Collegato a %s
 vi = Đã nối với %s
 ko = %s와 연결됨
 ru = Связь с %s
-
-[link.pause_line]
-note = Under link.linked_with: the two games run in step, so while one handheld's menu is open the other's game is paused too, and goes on when the menu closes (link.held over it meanwhile).
-en = While a menu is open on one, the other one waits.
-zh-Hans = 一台打开菜单时，另一台会等待。
-es = Mientras uno tiene el menú abierto, el otro espera.
-pt-BR = Enquanto um está com o menu aberto, o outro espera.
-fr = Pendant qu'un menu est ouvert sur l'un, l'autre attend.
-de = Ist auf einem das Menü offen, wartet der andere.
-ja = 片方でメニューを開いている間、もう片方は待機します。
-it = Mentre su uno è aperto il menu, l'altro aspetta.
-vi = Khi một máy mở menu, máy kia sẽ chờ.
-ko = 한쪽에서 메뉴를 열면 다른 쪽도 기다립니다.
-ru = Пока меню открыто на одной консоли, другая ждёт.
 
 [link.held]
 note = The large line over this handheld's paused game while the other handheld's menu is open: a menu on one pauses both games, %s the other handheld's name "Pixel 2 7F2A". No full stop.
@@ -259,50 +117,8 @@ vi = Trò chơi này sẽ tiếp tục khi máy kia tiếp tục.
 ko = 상대가 게임을 재개하면 함께 진행됩니다.
 ru = Эта игра продолжится, когда продолжится та.
 
-[link.value_waiting]
-note = A value, begun with a capital: the Link Cable row's while this handheld hosts and the other has not joined.
-en = Waiting
-zh-Hans = 等待中
-es = Esperando
-pt-BR = Aguardando
-fr = En attente
-de = Wartet
-ja = 待機中
-it = In attesa
-vi = Đang chờ
-ko = 대기 중
-ru = Ожидание
-
-[link.value_linked]
-note = A value, begun with a capital: the Link Cable row's while the two are linked.
-en = Linked
-zh-Hans = 已联机
-es = Enlazado
-pt-BR = Conectado
-fr = Relié
-de = Verbunden
-ja = 通信中
-it = Collegato
-vi = Đã nối
-ko = 연결됨
-ru = Связано
-
-[link.value_lost]
-note = A value, begun with a capital: the Link Cable row's after the link was lost or the other one left; A opens the page to start again.
-en = Lost
-zh-Hans = 已断开
-es = Perdido
-pt-BR = Perdido
-fr = Perdu
-de = Getrennt
-ja = 切断
-it = Perso
-vi = Mất kết nối
-ko = 연결 끊김
-ru = Связь потеряна
-
 [link.lost]
-note = The notice's line over the game when the other handheld stopped answering for some seconds (out of range, off); the question link.lost_heading holds the game then. Short, no full stop.
+note = The notice's line over the game when the other handheld stopped answering (out of range, off). Short, no full stop.
 en = Link lost
 zh-Hans = 联机已断开
 es = Enlace perdido
@@ -315,36 +131,8 @@ vi = Mất kết nối
 ko = 통신 연결 끊김
 ru = Связь потеряна
 
-[link.left]
-note = The notice's line over the game, under link.row, when the other handheld ended the link (its game ended, or it chose Stop), %s its name "Pixel 2 7F2A". A notice's line: short, no full stop.
-en = %s left
-zh-Hans = %s 已离开
-es = %s se fue
-pt-BR = %s saiu
-fr = %s est parti
-de = %s ist gegangen
-ja = %s が抜けました
-it = %s è uscito
-vi = %s đã rời đi
-ko = %s 퇴장
-ru = %s вышел
-
-[link.lost_line]
-note = Under the Host and Join tiles after the link was lost or the other one left: either starts it again.
-en = The link was lost. Host or Join again.
-zh-Hans = 联机已断开。请重新主持或加入。
-es = Se perdió el enlace. Vuelve a ser anfitrión o a unirte.
-pt-BR = A conexão caiu. Hospede ou entre de novo.
-fr = La liaison a été perdue. Hébergez ou rejoignez à nouveau.
-de = Die Verbindung ist weg. Hoste oder tritt erneut bei.
-ja = 通信が切れました。もう一度ホストか参加をしてください。
-it = Il collegamento si è perso. Ospita o unisciti di nuovo.
-vi = Đã mất kết nối. Hãy Tạo phòng hoặc Vào phòng lại.
-ko = 연결이 끊겼습니다. 방을 만들거나 다시 참여하세요.
-ru = Связь потеряна. Выберите «Хост» или «Присоединиться» снова.
-
 [link.lost_heading]
-note = The heading of the question over this handheld's held game when the other handheld's game went while linked (the cable out, its game ended, out of range or off), so this game is never fed bytes from nobody: Link Again, Keep Playing and Quit under it. Title Case, never a question.
+note = The heading of the question over this handheld's held game when the other handheld's game went (the cable out, its game ended, out of range or off), so this game is never fed bytes from nobody: Link Again, Keep Playing and Quit under it. Title Case, never a question.
 en = Link Lost
 zh-Hans = 联机已断开
 es = Enlace perdido
@@ -358,7 +146,7 @@ ko = 통신 연결 끊김
 ru = Связь потеряна
 
 [link.again]
-note = A row of link.lost_heading's question, the one the cursor starts on and B's: the Link Cable page opens again over the held game (Host or Join), and once linked the game goes on where it was. A row's name, Title Case.
+note = A row of link.lost_heading's question, the one the cursor starts on and B's: the two handhelds come together again over the held game, and it goes on where it was. A row's name, Title Case.
 en = Link Again
 zh-Hans = 重新联机
 es = Enlazar de nuevo
@@ -427,78 +215,8 @@ vi = Trò chơi kết thúc.
 ko = 게임을 종료합니다.
 ru = Игра завершится.
 
-[link.fail_network]
-note = Under the tiles when the Wi-Fi adapter would not make its network or scan: errors say what happened and what to do.
-en = The Wi-Fi adapter did not start. Try again.
-zh-Hans = Wi-Fi 适配器未能启动。请重试。
-es = El adaptador Wi-Fi no se inició. Inténtalo de nuevo.
-pt-BR = O adaptador Wi-Fi não iniciou. Tente de novo.
-fr = L'adaptateur Wi-Fi n'a pas démarré. Réessayez.
-de = Der WLAN-Adapter ist nicht gestartet. Versuche es erneut.
-ja = Wi-Fi アダプターが起動しませんでした。もう一度お試しください。
-it = L'adattatore Wi-Fi non si è avviato. Riprova.
-vi = Bộ thu Wi-Fi không khởi động được. Hãy thử lại.
-ko = Wi-Fi 어댑터를 시작하지 못했습니다. 다시 시도하세요.
-ru = Wi-Fi-адаптер не запустился. Попробуйте снова.
-
-[link.fail_join]
-note = Under the tiles when this handheld could not join the host's network: most likely the code was typed wrong.
-en = Could not join that handheld. Check the code and try again.
-zh-Hans = 无法加入那台掌机。请检查代码后重试。
-es = No se pudo unir a esa consola. Revisa el código e inténtalo de nuevo.
-pt-BR = Não foi possível entrar nesse portátil. Confira o código e tente de novo.
-fr = Impossible de rejoindre cette console. Vérifiez le code et réessayez.
-de = Beitritt zu diesem Handheld fehlgeschlagen. Prüfe den Code und versuche es erneut.
-ja = その本体に参加できませんでした。コードを確認して、もう一度お試しください。
-it = Impossibile unirsi a quella console. Controlla il codice e riprova.
-vi = Không vào được máy đó. Hãy kiểm tra mã và thử lại.
-ko = 참여하지 못했습니다. 코드를 확인하고 다시 시도하세요.
-ru = Не удалось подключиться к консоли. Проверьте код и попробуйте снова.
-
-[link.fail_answer]
-note = Under the tiles when this handheld joined the host's network and the host did not answer: its Link Cable page is closed, its game is not on Gambatte, it is linked with a third handheld, or its ZyperOS is an older one, which does not know this link. Two lines at most under the tiles.
-en = That handheld did not answer. Keep its page open. Both need the same ZyperOS version.
-zh-Hans = 那台掌机没有回应。请让它的页面保持打开。两台需为相同的 ZyperOS 版本。
-es = Esa consola no respondió. Deja su página abierta. Ambas necesitan el mismo ZyperOS.
-pt-BR = Esse portátil não respondeu. Deixe a página dele aberta. Os dois precisam do mesmo ZyperOS.
-fr = Cette console n'a pas répondu. Laissez sa page ouverte. Il faut le même ZyperOS sur les deux.
-de = Dieser Handheld antwortet nicht. Lass seine Seite offen. Beide brauchen dasselbe ZyperOS.
-ja = その本体が応答しません。画面は開いたままに。ZyperOS は同じバージョンが必要です。
-it = Quella console non ha risposto. Lascia aperta la sua pagina. Serve lo stesso ZyperOS sulle due.
-vi = Máy đó không phản hồi. Hãy giữ trang của nó mở. Hai máy cần cùng bản ZyperOS.
-ko = 상대 응답이 없습니다. 연결 화면을 열어 두세요. ZyperOS 버전을 맞추세요.
-ru = Консоль не ответила. Не закрывайте её страницу. На обеих нужна одна версия ZyperOS.
-
-[link.fail_version]
-note = Under the tiles when the other handheld answered with another version of the link. Two lines at most under the tiles.
-en = The two handhelds have different ZyperOS versions. Update both and try again.
-zh-Hans = 两台掌机的 ZyperOS 版本不同。请将两台都更新后重试。
-es = Las dos consolas tienen versiones distintas de ZyperOS. Actualiza las dos y reintenta.
-pt-BR = Os dois portáteis têm versões diferentes do ZyperOS. Atualize os dois e tente de novo.
-fr = Les deux consoles ont des versions différentes de ZyperOS. Mettez-les à jour, puis réessayez.
-de = Die Handhelds haben verschiedene ZyperOS-Versionen. Aktualisiere beide und versuche es erneut.
-ja = ZyperOS のバージョンが違います。両方をアップデートして再試行してください。
-it = Le due console hanno versioni diverse di ZyperOS. Aggiorna entrambe e riprova.
-vi = Hai máy dùng phiên bản ZyperOS khác nhau. Hãy cập nhật cả hai máy, rồi thử lại.
-ko = 두 기기의 ZyperOS 버전이 다릅니다. 모두 업데이트한 뒤 다시 시도하세요.
-ru = На консолях разные версии ZyperOS. Обновите обе и попробуйте снова.
-
-[link.fail_game]
-note = Under the tiles when the game would not take the link's settings (the emulator refused them).
-en = This game could not start the link. Try again.
-zh-Hans = 这个游戏无法开始联机。请重试。
-es = Este juego no pudo iniciar el enlace. Inténtalo de nuevo.
-pt-BR = Este jogo não conseguiu iniciar a conexão. Tente de novo.
-fr = Ce jeu n'a pas pu démarrer la liaison. Réessayez.
-de = Dieses Spiel konnte die Verbindung nicht starten. Versuche es erneut.
-ja = このゲームでは通信を開始できませんでした。もう一度お試しください。
-it = Questo gioco non ha potuto avviare il collegamento. Riprova.
-vi = Trò chơi này không bắt đầu kết nối được. Hãy thử lại.
-ko = 이 게임의 통신을 시작하지 못했습니다. 다시 시도하세요.
-ru = Не удалось установить связь для этой игры. Попробуйте снова.
-
 [link.stopping]
-note = The large line while the link stops and the Wi-Fi this handheld had comes back, a second or two. No full stop.
+note = The large line while the own network of two handhelds ends and the Wi-Fi this handheld had comes back, a second or two. No full stop.
 en = Bringing the Wi-Fi back
 zh-Hans = 正在恢复 Wi-Fi
 es = Recuperando el Wi-Fi
@@ -512,7 +230,7 @@ ko = Wi-Fi 복원 중
 ru = Восстановление Wi-Fi
 
 [link.code_ask]
-note = The keyboard's title on the joining handheld after a host is chosen: type the code the host's page shows, %s the host's name "Pixel 2 7F2A". A title: no full stop.
+note = The keyboard's title on the handheld that joins in Share Games, after a host is chosen: type the code the host's page shows, %s the host's name "Pixel 2 7F2A". A title: no full stop.
 en = Code shown on %s
 zh-Hans = %s 上显示的代码
 es = Código que muestra %s
@@ -538,157 +256,3 @@ it = Un codice ha quattro cifre, come lo mostra l'altra console.
 vi = Mã gồm bốn chữ số, như máy kia hiển thị.
 ko = 상대 기기에 표시된 숫자 4자리를 입력하세요.
 ru = Код состоит из четырёх цифр, как показано на другой консоли.
-
-[link.cable_line]
-note = Under the Host and Join tiles on the end of the USB-C cable that gives the power (the other one sees nothing on its port until it is fed): the link goes over the cable, with no code, and this one must choose Join before the other one can choose Host. Join and Host are link.join and link.host as they read in this language.
-en = On the USB-C cable: no code. Join here first, then Host on the other.
-zh-Hans = 通过 USB-C 线连接：无需代码。先在这里加入，再在另一台上主持。
-es = Por el cable USB-C: sin código. Primero Unirse aquí, luego Anfitrión en el otro.
-pt-BR = Pelo cabo USB-C: sem código. Primeiro Entrar aqui, depois Hospedar no outro.
-fr = Par le câble USB-C : pas de code. D'abord Rejoindre ici, puis Héberger sur l'autre.
-de = Über das USB-C-Kabel: kein Code. Erst hier Beitreten, dann auf dem anderen Hosten.
-ja = USB-C ケーブルで接続：コード不要。先にこちらで参加し、次にもう一台でホストします。
-it = Con il cavo USB-C: nessun codice. Prima Unisciti qui, poi Ospita sull'altro.
-vi = Trên cáp USB-C: không cần mã. Chọn Vào phòng ở đây trước, rồi Tạo phòng ở máy kia.
-ko = USB-C 연결은 코드가 필요 없습니다. 여기서 참여를 먼저, 상대에서 방 만들기를 선택하세요.
-ru = По кабелю USB-C: без кода. Здесь «Присоединиться», затем «Хост» на другой.
-
-[link.cable_line_host]
-note = Under the Host and Join tiles on the end of the USB-C cable that the other one powers (it chose Join): the link goes over the cable, with no code, and this one hosts. Host is link.host as it reads in this language.
-en = On the USB-C cable: no code. Choose Host here.
-zh-Hans = 通过 USB-C 线连接：无需代码。请在这里选择主持。
-es = Por el cable USB-C: sin código. Elige Anfitrión aquí.
-pt-BR = Pelo cabo USB-C: sem código. Escolha Hospedar aqui.
-fr = Par le câble USB-C : pas de code. Choisissez Héberger ici.
-de = Über das USB-C-Kabel: kein Code. Hier Hosten wählen.
-ja = USB-C ケーブルで接続：コード不要。こちらでホストを選んでください。
-it = Con il cavo USB-C: nessun codice. Scegli Ospita qui.
-vi = Trên cáp USB-C: không cần mã. Chọn Tạo phòng ở đây.
-ko = USB-C 연결은 코드가 필요 없습니다. 여기서 방 만들기를 선택하세요.
-ru = По кабелю USB-C: код не нужен. Выберите «Хост» здесь.
-
-[link.then_join_cable]
-note = Under link.this_one while this handheld hosts on the USB-C cable (no code): what to do on the other. Link Cable and Join are link.row and link.join as they read in this language.
-en = On the other one: Link Cable, then Join.
-zh-Hans = 在另一台上：联机线，然后加入。
-es = En el otro: Cable Link y luego Unirse.
-pt-BR = No outro: Cabo Link e depois Entrar.
-fr = Sur l'autre : Câble Link, puis Rejoindre.
-de = Auf dem anderen: Link-Kabel, dann Beitreten.
-ja = もう一台で：通信ケーブル、次に参加。
-it = Sull'altro: Cavo Link, poi Unisciti.
-vi = Trên máy kia: Cáp nối, rồi Vào phòng.
-ko = 상대에서 통신 케이블 > 참여를 선택하세요.
-ru = На другой консоли: «Кабель\u00a0связи», затем «Присоединиться».
-
-[link.joining_cable]
-note = The large line while this handheld joins the other over the USB-C cable. No full stop.
-en = Joining over the cable
-zh-Hans = 正在通过线缆加入
-es = Uniéndose por el cable
-pt-BR = Entrando pelo cabo
-fr = Connexion par le câble
-de = Verbinde über das Kabel
-ja = ケーブルで参加しています
-it = Connessione tramite cavo
-vi = Đang nối qua cáp
-ko = 케이블로 참여 중
-ru = Подключение по кабелю
-
-[link.power_line]
-note = Under link.joining_cable: the handheld that joins on the cable powers the other one for as long as they are linked (its battery goes down faster).
-en = This one gives the other power while they are linked.
-zh-Hans = 联机时，这台为另一台供电。
-es = Este le da energía al otro mientras estén enlazados.
-pt-BR = Este alimenta o outro enquanto estiverem conectados.
-fr = Celui-ci alimente l'autre tant qu'ils sont reliés.
-de = Dieser versorgt den anderen mit Strom, solange sie verbunden sind.
-ja = 通信中は、この本体がもう一台に給電します。
-it = Questo alimenta l'altro finché sono collegati.
-vi = Máy này cấp điện cho máy kia khi đang nối.
-ko = 연결 중에는 이 기기가 상대 기기에 전원을 공급합니다.
-ru = Эта консоль питает другую, пока они соединены.
-
-[link.fail_cable]
-note = Under the tiles when the link over the USB-C cable did not come, on the end that the other one powers (or with nothing seen on the port): the other one must choose Join first, then this one Host. Join and Host are link.join and link.host as they read in this language. Two lines at most.
-en = No link on the cable. Choose Join on the other Pixel 2, then Host here.
-zh-Hans = 线缆上没有连接。请先在另一台 Pixel 2 上选择加入，再在这里主持。
-es = No hay enlace por el cable. Elige Unirse en el otro Pixel 2 y luego Anfitrión aquí.
-pt-BR = Sem conexão pelo cabo. Escolha Entrar no outro Pixel 2 e depois Hospedar aqui.
-fr = Aucune liaison par le câble. Choisissez Rejoindre sur l'autre Pixel 2, puis Héberger ici.
-de = Keine Verbindung per Kabel. Erst Beitreten auf dem anderen Pixel 2, dann hier Hosten.
-ja = ケーブルで通信できません。もう一台の Pixel 2 で参加を選び、こちらでホストしてください。
-it = Nessun collegamento sul cavo. Scegli Unisciti sull'altro Pixel 2, poi Ospita qui.
-vi = Cáp chưa nối được. Chọn Vào phòng trên Pixel 2 kia, rồi Tạo phòng ở đây.
-ko = 케이블 연결이 없습니다. 상대 Pixel 2에서 참여한 뒤 여기서 방을 만드세요.
-ru = Нет связи по кабелю. «Присоединиться» на другом Pixel 2, затем «Хост» здесь.
-
-[link.fail_cable_join]
-note = Under the tiles when the link over the USB-C cable did not come, on the end that gives the power: this one must choose Join first, then the other one Host. Join and Host are link.join and link.host as they read in this language. Two lines at most.
-en = No link on the cable. Choose Join here, then Host on the other Pixel 2.
-zh-Hans = 线缆上没有连接。请先在这里选择加入，再在另一台 Pixel 2 上主持。
-es = No hay enlace por el cable. Elige Unirse aquí y luego Anfitrión en el otro Pixel 2.
-pt-BR = Sem conexão pelo cabo. Escolha Entrar aqui e depois Hospedar no outro Pixel 2.
-fr = Aucune liaison par le câble. Choisissez Rejoindre ici, puis Héberger sur l'autre Pixel 2.
-de = Keine Verbindung per Kabel. Hier Beitreten, dann Hosten auf dem anderen Pixel 2.
-ja = ケーブルで通信できません。こちらで参加を選び、もう一台の Pixel 2 でホストしてください。
-it = Nessun collegamento sul cavo. Scegli Unisciti qui, poi Ospita sull'altro Pixel 2.
-vi = Cáp chưa nối được. Chọn Vào phòng ở đây, rồi Tạo phòng trên Pixel 2 kia.
-ko = 케이블 연결이 없습니다. 여기서 참여한 뒤 상대 Pixel 2에서 방을 만드세요.
-ru = Нет связи. Здесь — «Присоединиться», на втором Pixel 2 — «Хост».
-
-[link.gambatte_heading]
-note = The heading of the question the Link Cable row asks on a Game Boy or Game Boy Color game running on mGBA (my decision, 2026-11-27): the link runs on Gambatte, so the game starts again on it. A heading in Title Case, the action, never a question. Gambatte is a core's name, never translated.
-en = Restart on Gambatte
-zh-Hans = 在 Gambatte 上重新启动
-es = Reiniciar en Gambatte
-pt-BR = Reiniciar no Gambatte
-fr = Redémarrer sur Gambatte
-de = Auf Gambatte neu starten
-ja = Gambatte で再起動
-it = Riavvia su Gambatte
-vi = Khởi động lại bằng Gambatte
-ko = Gambatte로 다시 시작
-ru = Перезапуск на Gambatte
-
-[link.gambatte_ask]
-note = The first sentence of that question, under link.gambatte_heading; link.gambatte_lost follows it (panel.join). The yes is link.gambatte_yes, the cursor on Cancel. Gambatte is a core's name.
-en = Restart this game on Gambatte for the Link Cable?
-zh-Hans = 要为联机线在 Gambatte 上重新启动这个游戏吗？
-es = ¿Reiniciar este juego en Gambatte para el Cable Link?
-pt-BR = Reiniciar este jogo no Gambatte para o Cabo Link?
-fr = Redémarrer ce jeu sur Gambatte pour le Câble Link ?
-de = Dieses Spiel für das Link-Kabel auf Gambatte neu starten?
-ja = 通信ケーブルのため、このゲームを Gambatte で再起動しますか？
-it = Riavviare questo gioco su Gambatte per il Cavo Link?
-vi = Khởi động lại trò chơi này bằng Gambatte để dùng Cáp nối?
-ko = 통신을 위해 Gambatte로 다시 시작할까요?
-ru = Перезапустить эту игру на Gambatte для Кабеля связи?
-
-[link.gambatte_lost]
-note = Under link.gambatte_ask: what the restart keeps and loses. The battery save (the game's own save) carries over; play since the game's last own save is lost, as save states are each core's; this game alone keeps Gambatte (its shelf and the shelf's other games do not), and the Core row (sysmenu.core) on its details page (X on the game) changes it back. Wrapped to the panel.
-en = Your in-game save carries over, but play since that save is lost. The game stays on Gambatte. Change it under Core in its details.
-zh-Hans = 游戏内存档会保留，但之后的进度会丢失。这个游戏会保持使用 Gambatte，可在其详情的核心中更改。
-es = Tu partida guardada se conserva, pero se pierde lo jugado desde entonces. El juego sigue en Gambatte. Cámbialo en Núcleo, en sus detalles.
-pt-BR = Seu save do jogo continua, mas o que jogou depois dele se perde. O jogo fica no Gambatte. Mude em Núcleo, nos detalhes dele.
-fr = Votre sauvegarde du jeu est conservée, mais la partie depuis est perdue. Le jeu reste sur Gambatte. Changez-le dans Cœur, dans ses détails.
-de = Dein Spielstand im Spiel bleibt, aber alles danach geht verloren. Das Spiel bleibt bei Gambatte. Ändern unter Core in seinen Details.
-ja = ゲーム内のセーブは引き継がれますが、それ以降の進行は失われます。このゲームは Gambatte のままです。詳細のコアで変更できます。
-it = Il salvataggio nel gioco resta, ma quanto giocato dopo si perde. Il gioco resta su Gambatte. Cambialo in Core, nei suoi dettagli.
-vi = Bản lưu trong trò chơi vẫn còn, nhưng tiến trình từ lần lưu đó sẽ mất. Trò chơi sẽ dùng Gambatte. Có thể đổi ở mục Lõi trong phần chi tiết.
-ko = 게임 내 저장은 유지되지만 그 이후 진행은 사라집니다. 이후에도 Gambatte를 사용하며, 게임 정보의 코어에서 바꿀 수 있습니다.
-ru = Внутриигровое сохранение сохранится, но несохранённый прогресс будет утерян. Игра останется на Gambatte. Изменить ядро можно в пункте «Ядро» в её подробностях.
-
-[link.gambatte_yes]
-note = The yes of that question: the game stops and starts again on Gambatte, then the Link Cable page opens. One or two words, an answer's word, in Title Case.
-en = Restart
-zh-Hans = 重新启动
-es = Reiniciar
-pt-BR = Reiniciar
-fr = Redémarrer
-de = Neu starten
-ja = 再起動
-it = Riavvia
-vi = Khởi động lại
-ko = 다시 시작
-ru = Перезапустить

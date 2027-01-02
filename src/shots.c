@@ -79,7 +79,6 @@
 #include "tapeglass.h"
 #include "testbuild_screen.h"
 #include "boardtest_screen.h"
-#include "link_screen.h"
 #include "pminstall.h"
 #include "port_saves.h"
 #include "portload.h"
@@ -797,7 +796,7 @@ int shot_kb_ss_user;
 /* --kb-secret dots|typed|shown: the field is a password's, all dots, its last
  * letter just typed, or shown by SELECT */
 kb_shot_secret shot_kb_secret;
-/* --kb-link: the Link Cable's, the code a host shows, asked of the joiner */
+/* --kb-link: the code of another handheld's network, asked by Share Games */
 int shot_kb_link;
 /* --kb-rename-shown [empty]: Rename's keyboard on a game whose file keeps
  * its name (src/gamern_screen.c), its title and its note, in the shot's
@@ -806,11 +805,11 @@ int shot_kb_link;
 int shot_kb_rename_shown;
 int shot_kb_rename_empty;
 /* --keypad [PLACES [DIGITS]]: the number pad (DESIGN.md 11.5) over the
- * shelf, a field of PLACES digits (4 by default, the Link Cable's code; 0
+ * shelf, a field of PLACES digits (4 by default, a network's code; 0
  * for any number) holding DIGITS, the focus on 1 or on --kpsel ROW COL's
  * key (src/kbnav.h's KP_ rows); with --shot-at MS that key pressed MS
  * ago, or with --kpfrom ROW COL the focus gliding from that key since MS
- * ago. Titled as --keyboard's (--kb-link the Link Cable's). */
+ * ago. Titled as --keyboard's (--kb-link the code's). */
 int shot_kp = -1;
 const char *shot_kp_text = "";
 int shot_kp_row, shot_kp_col;
@@ -1312,18 +1311,6 @@ static void shot_draw_gamemenu(app *a)
 	                 gm_tab_name(tabs.at), rows, n, shot_gamemenu_sel < n ? shot_gamemenu_sel : n - 1);
 	g_menu_side = NULL;
 	g_menu_tabs = NULL;
-	if (bg) SDL_DestroyTexture(bg);
-}
-
-/* --link KIND: the Link Cable's page over a paused game (a made-up frame),
- * in one of its states (src/link_screen.h); with --gamemenu the in-game
- * menu instead, its Link Cable row saying that state */
-static void shot_draw_link(app *a)
-{
-	SDL_Texture *bg = shot_backdrop ? IMG_LoadTexture(a->r, shot_backdrop)
-	                                : fake_frame(a->r, 10.0f / 9);
-
-	link_shot_draw(a, bg);
 	if (bg) SDL_DestroyTexture(bg);
 }
 
@@ -2716,7 +2703,6 @@ static void shot_compose_once(app *a)
 	if (shot_slots) shot_draw_slots(a);
 	if (shot_cheats_crash) cheats_crash_shot(a);
 	if (shot_gamemenu && a->sys.count > 0 && !shot_look_over_game(a)) shot_draw_gamemenu(a);
-	else if (g_shot_link && a->sys.count > 0) shot_draw_link(a);
 	if (shot_gamecontrols >= 0 && a->sys.count > 0) shot_draw_gamecontrols(a);
 	if (shot_controls_fit) controls_fit_report(a);
 	if (shot_ask) shot_ask_draw(a);
@@ -3457,14 +3443,6 @@ static void shot_compose_once(app *a)
 			/* ...and the notice while the browser is waited for */
 			shot_notice_head = T(S_MULTIPLAYER_ROW);
 			snprintf(pbody, sizeof pbody, "%s", T(S_MULTIPLAYER_WAITING));
-		} else if (!strncmp(shot_popup, "link_", 5)) {
-			/* The Link Cable's (lop_notice): linked, lost, the other one
-			 * left */
-			shot_notice_head = T(S_LINK_ROW);
-			if (!strcmp(shot_popup, "link_lost")) snprintf(pbody, sizeof pbody, "%s", T(S_LINK_LOST));
-			else snprintf(pbody, sizeof pbody,
-			              T(!strcmp(shot_popup, "link_left") ? S_LINK_LEFT : S_LINK_LINKED_WITH),
-			              "Pixel\xc2\xa0" "2 0C11");
 		} else if (!strcmp(shot_popup, "alone")) {
 			/* The line before Auto Off, at its widest (alone_tick) */
 			static char ahead[96];

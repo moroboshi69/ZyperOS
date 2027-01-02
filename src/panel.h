@@ -592,7 +592,7 @@ void language_apply(app *a, lang l, bool keep);
  * (Computer Connected), PANEL_LIST rows the panel's width with a line under
  * each name (What did you plug in?, the Scraper's Settings). They were read
  * off the first tile's name before (tile_glyph), which cut "ScreenScraper". */
-/* PANEL_LINK: the Link Cable's page (src/linkpanel.h) */
+/* PANEL_LINK: a page of two handhelds that meet (src/linkpanel.h) */
 /* PANEL_CONFIRM a question with two answers (src/ds/confirm.h): its rows the
  * question, the left answer and the right, its marks theirs (confirm_show). */
 /* PANEL_CODE: a page with a code to scan (src/codepage.h, codepage_show):

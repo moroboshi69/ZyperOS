@@ -135,9 +135,7 @@ def match(host, guest):
         host.tap('b', 'systems')
     desk['open_page'](host, True, False)
     desk['open_page'](guest, False, False)
-    with ThreadPoolExecutor(2) as pool:
-        for job in [pool.submit(desk['answer'], h) for h in (host, guest)]:
-            job.result()
+    desk['meet'](host, guest, False)
     for h in (host, guest):
         h.runs()
         h.began = len(h.sent)

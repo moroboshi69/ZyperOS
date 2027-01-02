@@ -5,7 +5,6 @@
 #include "startword.h"
 #include "boardtest_screen.h"
 #include "ds/hover.h"
-#include "link_screen.h"
 #include "multiplayer_local.h"
 #include "levels.h"
 #include "boost.h"
@@ -452,9 +451,6 @@ bool tick_theme(app *a)
 	zn_tick(plat_now_ms());
 	/* Share Screen's: a share that runs is this launcher's, and its news is told */
 	screenshare_poll(a);
-	/* The Link Cable's, the same way: its beat goes on while the game is
-	 * paused, so a menu open is never a lost link */
-	link_tick(plat_now_ms());
 	if (!g_ctl_shelf_pass) ctl_poll(a, CTL_AT_SCREEN);
 	multiplayer_match_tick();
 	/* A device's own work that can wait, started once (src/latework.h) */

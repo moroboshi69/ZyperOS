@@ -30,12 +30,12 @@
 #include "i18n.h"
 #include "keyhints.h"
 #include "levels.h"
-#include "zypernet/launcher/link.h"
 #include "look.h"
 #include "menukeys_screen.h"
 #include "mp4c.h"
 #include "multiplayer_local.h"
 #include "zypernet/launcher/browser.h"
+#include "zypernet/launcher/ownradio.h"
 #include "panel.h"
 #include "platform.h"
 #include "posename.h"
@@ -184,7 +184,7 @@ static bool op_net_addr(char *addr, unsigned n)
 {
 	if (!n) return false;
 	addr[0] = '\0';
-	if (link_private_network() || share_private_network()) return false;
+	if (zn_own_network() || share_private_network()) return false;
 	return webway_net_addr(addr, n);
 }
 
@@ -201,7 +201,7 @@ static bool hotspot_ok(void)
 {
 	/* Changing the radio must not interrupt a transfer, a game, a TV or
 	 * a joined-network SSH session. An existing browser hotspot is shared. */
-	return hotspot_available() && !link_holds_radio() && !share_holds_radio() &&
+	return hotspot_available() && !zn_own_radio() && !share_holds_radio() &&
 	       tv_now() == TV_OFF && zn_browser_way() != ZN_WAY_NETWORK &&
 	       !(g_xs.on && !webway_hot(&g_xs.way) && !g_xs.cable && !g_xs.phone) &&
 	       !(sshlink_running() == SSHLINK_NET && sshlink_sessions() > 0);
@@ -523,7 +523,7 @@ static void address_look(unsigned now)
 		 * joins asks one of them on port 80. */
 		.addr = screenshare_on() && !g_port_menu && webway_door(&g_via) ? screenshare_host() : NULL, .port = screenshare_port(),
 		.name_held = g_xs.on || with_guest || dev_ssh_has_name(),
-		.name_off = link_holds_radio() || share_holds_radio(),
+		.name_off = zn_own_radio() || share_holds_radio(),
 		.door_held = g_xs.on || with_guest || httpd_running(),
 		.sheet = webway_hot(&g_via) }, now);
 	/* A browser uses the number first on Wi-Fi. The port-80 door, when

@@ -336,7 +336,7 @@ The image includes GPU frame capture and the phone controller server. Video requ
 
 <details><summary>How the table knows</summary>
 
-Yes where the profile's `link_wifi` is true.
+The two make a wireless network of their own (the row Hotspot says where one was seen). Yes where the profile's `link_wifi` is true.
 
 - Anbernic RG35XX SP: `link_wifi` is on in `rg35xxsp_profile.c`
 - BatleXP G350: `link_wifi` is on in `g350_profile.c`

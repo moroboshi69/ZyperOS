@@ -35,7 +35,6 @@
 #include "mp4c.h"
 #include "zypernet/launcher/browser.h"
 #include "linebreak.h"  /* lb_breaks_at: where Chinese and Japanese may break */
-#include "link_screen.h"
 #include "multiplayer_local.h"
 #include "multiplayer_screen.h"
 #include "zypernet/launcher/device.h"
@@ -784,13 +783,6 @@ static bool seat_row_offered(const system_cfg *q)
 	       (zn_usb_offered(q->tag) && plat_usb_pad() >= 0);
 }
 
-/* No adapter in: the Link Cable has no way. A asks about SSH over USB where
- * it keeps the cable away */
-bool gm_link_quiet(void)
-{
-	return !link_row_adapter() && !dev_usb_keeps_cable();
-}
-
 gm_players gm_players_here(app *a)
 {
 	const system_cfg *q = &a->sys.systems[under_sys(a)];
@@ -801,28 +793,15 @@ gm_players gm_players_here(app *a)
 	if (match_playing()) return (gm_players){ .page = true };
 	p.second = seat_row_offered(q);
 	p.page = p.second || (g && mp_supported(q->tag, g->file));
-	/* The Game Boy's Link Cable, on a shelf with Gambatte, on either
-	 * of its cores (on mGBA it asks to start again on Gambatte, my
-	 * decision of 2026-11-27), with Gambatte on the card, on a device
-	 * with the hotspot it is built on (a shot draws it on the host) */
-	p.link = link_offered(q->cores[0] ? q->cores : q->core, plat_link_wifi() || g_shot_link) &&
-	         (g_shot_link || core_ready(q, LINK_CORE));
 	return p;
 }
 
 const char *gm_players_value(const gm_players *p, bool *on)
 {
 	const match_play *m = match_playing();
-	const link_state state = p->link ? link_row_state() : LINK_OFF;
-
 	/* The other handheld is there from a match's start to its end */
 	*on = m && m->match != GM_MATCH_HERE;
 	if (*on) return T(S_MULTIPLAYER_CONNECTED);
-	/* Multiplayer replaces the separate Link Cable row. Keep its
-	 * status there while hosting, linked or disconnected. An idle
-	 * or failed link must not replace a second player's. */
-	*on = state == LINK_HOST_STARTING || state == LINK_HOST_WAITING || state == LINK_LINKED || state == LINK_LOST;
-	if (*on || (p->link && !p->page)) return gm_link_value(state);
 	/* Who plays player 2, on a console with a second controller. */
 	*on = zn_row_seat() != ZN_SEAT_OFF;
 	return m || p->second ? gm_multiplayer_value(zn_row_seat(), zn_row_state()) : NULL;
@@ -899,12 +878,6 @@ void gm_gather(app *a, gm_ui *out)
 		}
 		/* An N64 game's Pak, on either N64 core */
 		if (pak_system(q) && g) u.pak = gm_pak_name(pak_get(q, g->file));
-		/* The Link Cable's own row, where Multiplayer has none */
-		if (p.link) {
-			u.link = true;
-			u.link_value = gm_link_value(link_row_state());
-			u.link_quiet = gm_link_quiet();
-		}
 		/* A translated Multiplayer label and a connection name plus
 		 * status may not fit together. Use the panel's own fit_gap and
 		 * keep both words, with only the value in meta if necessary. */
@@ -938,7 +911,7 @@ void gm_gather(app *a, gm_ui *out)
 	if (!u.port) {
 		u.cheats = true;
 		/* None in a match; what is kept is the game's before it */
-		if (!u.match) {
+		if (!match_temporary()) {
 			u.cheats_on = cheats_game_on();
 			u.cheats_paused = cheats_game_paused();
 		}
@@ -1770,7 +1743,7 @@ void gm_at_facts(at_facts *f)
 {
 	memset(f, 0, sizeof *f);
 	/* What is kept is the game's before the match */
-	f->match = match_playing() != NULL;
+	f->match = match_temporary();
 	if (f->match) return;
 	if (shot_path && shot_achtab >= 0) {
 		f->signed_in = shot_achtab != AT_SIGNED_OUT;
@@ -1841,7 +1814,7 @@ void gm_ctl_game(app *a, gm_ctx *c, ctlscr_game *g)
 	g->pak = pak_system(s) && e ? gm_pak_name(pak_get(s, e->file)) : NULL;
 	/* In a match: the N64 plays without the player's Pak, and the other
 	 * handheld's game is on no shelf here, so its buttons are the system's */
-	g->match = match_playing() != NULL;
+	g->match = match_temporary();
 	g->fixed_sys = g->match && !e;
 	if (g->match && pak_system(s)) g->pak = T(S_MENU_OFF_TITLE);
 	/* Rumble where the handheld has a motor and the game's core asked for
@@ -1911,62 +1884,14 @@ void gm_preview_frame(SDL_Texture *bg)
 	g_gm_frame = bg;
 }
 
-/* The Link Cable's page over the paused game. Linked from it, the game goes on
- * at once, as the mock has it */
-static gm_play_end link_open(app *a, SDL_Texture *bg, const menu_style *over, void *ctx)
-{
-	const system_cfg *q = &a->sys.systems[under_sys(a)];
-	/* No Wi-Fi, and SSH over USB keeps the port from the cable: off
-	 * first, and the cable then comes up as the port is a host again */
-	const bool kept = !link_row_adapter() && dev_usb_keeps_cable();
-
-	if (kept && !dev_usb_cable_ask(a, over, ctx)) return GM_PLAY_BACK;
-
-	/* On mGBA: the Link Cable is Gambatte's, so the game starts again
-	 * on it, asked first (my decision, 2026-11-27) */
-	if (!link_on_core(q->core)) {
-		char text[512];
-		bool ready = core_ready(q, LINK_CORE);
-
-		if (!ready || (!link_row_adapter() && !kept)) {
-			result_message_over(a, T(S_LINK_ROW),
-			                    T(ready ? S_MULTIPLAYER_NO_LINK : S_MULTIPLAYER_UNAVAILABLE), over, ctx);
-			return GM_PLAY_BACK;
-		}
-
-		cq_text(CQ_LINK_GAMBATTE, text, sizeof text);
-		if (!confirm_ask_over(a, CQ_LINK_GAMBATTE, text, over, ctx)) return GM_PLAY_BACK;
-		if (plat_run_power_pressed()) return GM_PLAY_OUT;
-		if (!link_row_adapter() && !kept) {
-			result_message_over(a, T(S_LINK_ROW), T(S_MULTIPLAYER_NO_LINK), over, ctx);
-			return GM_PLAY_BACK;
-		}
-		if (link_restart_on_core(a)) return GM_PLAY_OUT;
-		uisound_play(DS_SOUND_DENY);
-		return GM_PLAY_BACK;
-	}
-	/* X on the page is Quit, as on the in-game menu's rows (gm_x_row) */
-	switch (link_page(a, bg)) {
-	case LINK_PAGE_LINKED: return GM_PLAY_ON;
-	case LINK_PAGE_QUIT:   gm_quit(); return GM_PLAY_OUT;
-	case LINK_PAGE_BACK:   break;
-	}
-	return GM_PLAY_BACK;
-}
-
 gm_play_end gm_players_open(app *a, const gm_players *p, SDL_Texture *bg, const menu_style *over, void *ctx)
 {
-	gm_play_end end = GM_PLAY_BACK;
-	mp_action mode = MP_LINK;
-
 	/* X on the page is Quit, as on the in-game menu's rows (gm_x_row) */
-	if (p->page) mode = multiplayer_ingame(a, bg, over, ctx, &a->sys.systems[under_sys(a)], under_game(a), p->link);
-	if (mode == MP_QUIT) {
+	if (p->page && multiplayer_ingame(a, bg, over, ctx, &a->sys.systems[under_sys(a)], under_game(a)) == MP_QUIT) {
 		if (!plat_resident_stop_asked()) gm_quit();
 		return GM_PLAY_OUT;
 	}
-	if (mode == MP_LINK) end = link_open(a, bg, over, ctx);
-	return plat_run_power_pressed() || plat_resident_stop_asked() ? GM_PLAY_OUT : end;
+	return plat_run_power_pressed() || plat_resident_stop_asked() ? GM_PLAY_OUT : GM_PLAY_BACK;
 }
 
 bool gm_players_sheet(app *a, const gm_players *p, const menu_style *over, void *ctx)
@@ -3019,10 +2944,8 @@ static menu_result gm_key(app *a, void *ctx, in_button key, int sel)
 		break;
 	}
 	/* Multiplayer's accept is the row's own to play (MENU_SND_OWN) */
-	case GM_MULTIPLAYER:
+	case GM_MULTIPLAYER: {
 		uisound_play(DS_SOUND_ACCEPT);
-		/* fall through */
-	case GM_LINK: {
 		const gm_players p = gm_players_here(a);
 
 		switch (gm_players_open(a, &p, c->bg, &c->st, c)) {
@@ -3144,6 +3067,9 @@ static void paused_page(app *a, SDL_Texture *bg)
 	SDL_RenderClear(a->r);
 	SDL_SetRenderDrawBlendMode(a->r, SDL_BLENDMODE_BLEND);
 	draw_paused_frame(a, bg);
+#ifdef ZYPEROS_DESK
+	desk_note_picture();
+#endif
 	plat_present();
 }
 
@@ -3471,84 +3397,6 @@ void game_reset_ask(app *a)
 	if (c.bg) SDL_DestroyTexture(c.bg);
 }
 
-/* The Link Cable's page over a game that just started on Gambatte for it
- * (link_restart_on_core): over the paused frame as Reset Game's question
- * is, then the game goes on, linked or not */
-void game_link_open(app *a)
-{
-	gm_ctx c = { 0 };
-	link_page_end end;
-
-	c.a = a;
-	c.bg = load_paused(a->r);
-	gm_preview_frame(c.bg);
-	end = link_page(a, c.bg);
-	gm_preview_frame(NULL);
-	/* X on the page is Quit here too, as on the in-game menu's rows */
-	if (end == LINK_PAGE_QUIT) {
-		gm_quit();
-		if (c.bg) SDL_DestroyTexture(c.bg);
-		return;
-	}
-	if (plat_run_power_pressed() || want_quit || !a->running) {
-		if (!plat_run_power_pressed()) plat_resident_line("STOP");
-		if (c.bg) SDL_DestroyTexture(c.bg);
-		return;
-	}
-	gm_resume(a, c.bg);
-	if (c.bg) SDL_DestroyTexture(c.bg);
-}
-
-/* A menu on one linked handheld pauses both games (DESIGN.md 11.72): Diatom
- * holds this one inside its frame while the other's menu is open (PAUSED
- * for=link), and link_held says so over the paused frame until Diatom says
- * LINKBACK; then the game goes on as from the menu */
-void game_link_held(app *a)
-{
-	gm_ctx c = { 0 };
-	link_held_end end;
-
-	c.a = a;
-	c.bg = load_paused(a->r);
-	gm_preview_frame(c.bg);
-	end = link_held(a, c.bg);
-	gm_preview_frame(NULL);
-	if (end == LINK_HELD_QUIT) gm_quit();
-	if (end != LINK_HELD_ON || want_quit || !a->running) {
-		if (end == LINK_HELD_ON) plat_resident_line("STOP");
-		if (c.bg) SDL_DestroyTexture(c.bg);
-		return;
-	}
-	gm_resume(a, c.bg);
-	if (c.bg) SDL_DestroyTexture(c.bg);
-}
-
-/* The other linked handheld's game went (DESIGN.md 11.72): Diatom holds this
- * one, inside its frame or before it, rather than let it read 0xFF from a
- * partner that is gone (PAUSED for=linklost); link_lost_ask asks what next
- * over the paused frame. Linked again (the core's link as it was, or as the
- * page set it) or alone (the core's link off), the game goes on as from the
- * menu, and the core reads its link's options then */
-void game_link_lost(app *a)
-{
-	gm_ctx c = { 0 };
-	link_lost_end end;
-
-	c.a = a;
-	c.bg = load_paused(a->r);
-	gm_preview_frame(c.bg);
-	end = link_lost_ask(a, c.bg);
-	gm_preview_frame(NULL);
-	if (end == LINK_LOST_QUIT) gm_quit();
-	if (end == LINK_LOST_QUIT || end == LINK_LOST_STOPPED || want_quit || !a->running) {
-		if (end != LINK_LOST_QUIT && end != LINK_LOST_STOPPED) plat_resident_line("STOP");
-		if (c.bg) SDL_DestroyTexture(c.bg);
-		return;
-	}
-	gm_resume(a, c.bg);
-	if (c.bg) SDL_DestroyTexture(c.bg);
-}
-
 /* MENU+SELECT in a game: Diatom paused it for that (PAUSED for=quick), and
  * Quick Settings opens over the paused frame. The game goes on as the sheet
  * closes, whatever closed it but POWER and the launcher's own end. */
@@ -3621,10 +3469,9 @@ void game_lid(app *a)
 	paused_backdrop(a, frame, 0.0f);
 	plat_present();
 	while (!want_quit && a->running) {
-		/* As every screen over a paused game: the Link Cable's beat goes
-		 * on, and a transfer or Sync at work says so (task_note), which
-		 * is what keeps the shut handheld awake for it. Before the poll,
-		 * whose lid frame asks. */
+		/* As every screen over a paused game: a transfer or Sync at work
+		 * says so (task_note), which is what keeps the shut handheld awake
+		 * for it. Before the poll, whose lid frame asks. */
 		tick_theme(a);
 		plat_input_poll(&a->in);
 		mp4_poll();

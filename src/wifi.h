@@ -109,8 +109,8 @@ int  wifi_scan_poll(void);
 void wifi_scan_tend(void);
 int  wifi_scan_take(wifi_net *out, int max);
 /* The same results, only the networks whose name starts with `prefix`, and
- * one row per radio (BSSID), strongest first: the Link Cable's hosts
- * (src/zypernet/launcher/link.h), where two radios under one name are two handhelds that
+ * one row per radio (BSSID), strongest first: the hosts of a game
+ * for two and of Share Games (src/ownnet.h), where two radios under one name are two handhelds that
  * share a name, never one network's two access points. `known` is not
  * read (no fork of wpa_cli for it). */
 int  wifi_scan_take_named(const char *prefix, wifi_net *out, int max);
@@ -176,8 +176,8 @@ bool wifi_forget(const char *ssid);
  * joined now. False for one saved already, or when the supplicant says no. */
 bool wifi_remember(const char *ssid, const char *key_mgmt, const char *psk);
 
-/* A network joined for a while and never saved: the Game Boy's Link Cable
- * joins the other handheld's own network for a game's time (src/zypernet/launcher/link.h).
+/* A network joined for a while and never saved: a game for
+ * two joins the other handheld's own network for its time (src/ownnet.h).
  *
  *   wifi_join_temp(ssid, bssid, psk)
  *                               the supplicant up if it was not, the network
@@ -201,11 +201,19 @@ bool wifi_remember(const char *ssid, const char *key_mgmt, const char *psk);
  *                               (a lease for it as it joins), and the
  *                               supplicant down if it was down before. Some
  *                               forks; the lease comes after.
+ *   wifi_join_temp_left()       the same after a launcher that died in
+ *                               between: the supplicant went on, on that
+ *                               network alone, and reads its file again,
+ *                               which has every saved one and not that one
+ *
+ * wifi_remember refuses while one is joined: what it saves would have that
+ * network in it, and every other one off.
  *
  * No-ops returning failure on the host build. */
 bool wifi_join_temp(const char *ssid, const char *bssid, const char *psk);
 int  wifi_join_temp_poll(char *ip, int n);
 void wifi_join_temp_end(void);
+void wifi_join_temp_left(void);
 
 
 /* What wpa_cli's `status` says, read: "" for what it does not have */

@@ -79,7 +79,7 @@ in its log with who holds the slot, is said here too, every 5 minutes. CHECK_JOB
 Under that slot and before make check it builds Gambatte for this Mac if
 this user's cache has none for the pinned commit and patches
 (tools/gblink-core.sh; built once, then found by every worktree), so
-check-gblink and check-link-core run in the gate and do not skip; the
+check-gblink and check-game-core run in the gate and do not skip; the
 report names each check that said it skipped (check-run's "skip" lines).
 While it runs it says whether checks that measure time do (tools/calm.py), so
 others' small jobs may run beside the rest of it: the runner says it for this
@@ -1011,7 +1011,7 @@ def tail(path, n=60):
 
 
 def gblink_core(tree, tmp):
-    """Gambatte for this computer, for check-gblink and check-link-core
+    """Gambatte for this computer, for check-gblink and check-game-core
     (tools/gblink-core.sh: nothing to do once this user's cache has it, a
     minute's build and a download when not); the part's (what, ok, s, log)"""
     log = tmp / "gblink-core.log"

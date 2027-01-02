@@ -4306,7 +4306,7 @@ static void multiplayer_row(void)
 static void match_rows(void)
 {
 	static const gm_row off[] = { GM_SAVE, GM_LOAD, GM_UNDO, GM_QUICK, GM_CHEATS, GM_CHEEVOS, GM_COREOPTS, GM_PAK,
-		GM_MULTIPLAYER, GM_LINK };
+		GM_MULTIPLAYER };
 	static const gm_match kinds[] = { GM_MATCH_HERE, GM_MATCH_LINKED, GM_MATCH_RADIO };
 	static const char *const said[] = { "on this handheld", "with another handheld", "by the DS's radio" };
 	gm_ui u = { 0 }, alone;

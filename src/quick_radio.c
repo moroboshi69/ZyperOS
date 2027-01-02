@@ -21,8 +21,8 @@
 #include "devmode.h"
 #include "devmode_screen.h"
 #include "hotspotuse.h"
-#include "zypernet/launcher/link.h"
 #include "multiplayer_local.h"
+#include "zypernet/launcher/ownradio.h"
 #include "zypernet/launcher/browser.h"
 #include "mesh_screen.h"
 #include "meshd.h"
@@ -190,10 +190,10 @@ static unsigned wifi_adapter_id(void)
 /* Capture all affected owners at the question and again before the stop.
  * The high bit distinguishes a host from a guest even for the same owner. */
 enum {
-	WU_PLAYER = 1, WU_LINK = 2, WU_FILES = 4, WU_WATCH = 8, WU_SSH = 16, WU_HOST = 32
+	WU_PLAYER = 1, WU_FILES = 4, WU_WATCH = 8, WU_SSH = 16, WU_HOST = 32
 };
 typedef struct {
-	unsigned owners, adapter, player, guests, link, files, watch, ssh;
+	unsigned owners, adapter, player, guests, files, watch, ssh;
 	quick_where where;
 	bool switches;
 } wifi_prompt;
@@ -205,7 +205,6 @@ static wifi_prompt wifi_snapshot(unsigned users)
 		.owners = users, .adapter = wifi_adapter_id(),
 		.player = users & WU_PLAYER ? zn_browser_radio() : 0,
 		.guests = users & WU_PLAYER ? zn_browser_guests() : 0,
-		.link = users & WU_LINK ? link_radio_session() : 0,
 		.files = users & WU_FILES ? xs_radio_session() : 0,
 		.watch = users & WU_WATCH ? screenshare_radio_session() : 0,
 		.ssh = users & WU_SSH ? sshlink_radio_session() : 0
@@ -222,13 +221,9 @@ static unsigned wifi_used(void)
 		if (hotspot_held(HOT_FILES)) users |= WU_FILES;
 		if (hotspot_held(HOT_ZYPERNET) && p == ZN_WAY_HOTSPOT) users |= WU_PLAYER;
 		if (hotspot_held(HOT_WATCH)) users |= WU_WATCH;
-		if (link_private_network() && link_medium_now() == LINK_WIFI && link_role_now() == LINK_ROLE_HOST)
-			users |= WU_LINK;
 		return users;
 	}
 	if (p == ZN_WAY_NETWORK) users |= WU_PLAYER;
-	if (link_private_network() && link_medium_now() == LINK_WIFI && link_role_now() == LINK_ROLE_JOINER)
-		users |= WU_LINK;
 	if (g_xs.on && !g_xs.cable && !g_xs.phone && !webway_hot(&g_xs.way)) users |= WU_FILES;
 	if (sshlink_running() == SSHLINK_NET && sshlink_sessions() > 0) users |= WU_SSH;
 	if (screenshare_uses_network()) users |= WU_WATCH;
@@ -242,11 +237,9 @@ static bool wifi_busy(unsigned users)
 	const hotspot_state hs = hotspot_now();
 	const wifi_turn_state turn = wifi_turn_now(NULL);
 
-	if (!plat_has_wifi() || dev_usb_keeps_wifi_off() || wifi_scanning() || share_holds_radio() ||
-	    (link_holds_radio() && !(users & WU_LINK)) ||
+	if (!plat_has_wifi() || dev_usb_keeps_wifi_off() || wifi_scanning() || share_holds_radio() || zn_own_radio() ||
 	    hs == HOTSPOT_STARTING || hs == HOTSPOT_FAILED ||
 	    turn == WIFI_TURN_UP || turn == WIFI_TURN_DOWN) return true;
-	if ((users & WU_LINK) && (link_state_now() != LINK_LINKED || (users & ~WU_HOST) != WU_LINK)) return true;
 	if ((users & WU_PLAYER) && zn_browser_coming()) return true;
 	if ((users & WU_FILES) && xs_moving()) return true;
 	if (users & WU_HOST) {
@@ -319,7 +312,6 @@ static void wifi_ask(app *a, quick_where where, quick_question *out)
 {
 	static const struct { unsigned owner; cq_id wifi, hot; str_id label; } questions[] = {
 		{ WU_PLAYER, CQ_WIFI_OFF_PLAYER, CQ_HOT_OFF_PLAYER, S_MULTIPLAYER_ROW },
-		{ WU_LINK,   CQ_WIFI_OFF_LINK,   CQ_HOT_OFF_LINK, S_LINK_ROW },
 		{ WU_FILES,  CQ_WIFI_OFF_XFER,   CQ_HOT_OFF_XFER, S_QUICKRADIO_TRANSFER },
 		{ WU_SSH,    CQ_WIFI_OFF_SSH,    CQ_WIFI_OFF_SSH, S_QUICKRADIO_SSH },
 		{ WU_WATCH,  CQ_WIFI_OFF_SHARE,  CQ_HOT_OFF_SHARE, S_SCREENSHARE_ROW },
@@ -381,14 +373,13 @@ static quick_result wifi_confirmed(app *a, quick_where where)
 	    asked.where != where || asked.switches != plat_tile_switches_wifi() ||
 	    !asked.adapter || now.adapter != asked.adapter) return QUICK_DENIED;
 	if (now.owners != asked.owners || now.player != asked.player || now.guests != asked.guests ||
-	    now.link != asked.link || now.files != asked.files || now.watch != asked.watch || now.ssh != asked.ssh)
+	    now.files != asked.files || now.watch != asked.watch || now.ssh != asked.ssh)
 		return QUICK_ASK;
 	/* File Transfer keeps its own full stop procedure and its moving-file
 	 * question. Never stop another owner if that procedure cannot complete. */
 	if ((users & WU_FILES) && (xs_moving() || !xs_make_way(a))) return QUICK_DENIED;
 	if (users & WU_WATCH) screenshare_stop_wifi();
 	if (users & WU_PLAYER) zn_browser_stop();
-	if (users & WU_LINK) link_stop();
 	/* The last hotspot owner restores the previous Wi-Fi preference.
 	 * Turning off a joined network is a separate, persistent switch. */
 	g_wifi.at = g_wifi.failed = 0;

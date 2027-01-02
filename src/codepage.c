@@ -252,7 +252,7 @@ void codepage_column(SDL_Renderer *r, const codepage *p, int x, int top, int roo
 static void head_lines(SDL_Renderer *r, TTF_Font *f, const char *s, int x, int cy, int step, int room, SDL_Color c)
 {
 	char lines[2][LB_LINE];
-	const int n = ui_balance_lines(f, s, room, 2, lines);
+	const int n = ui_sentence_lines(f, s, room, 2, lines);
 
 	if (n > 1) ui_fit_drawn(private_plain(s));
 	for (int i = 0; i < n; i++) ui_text(r, f, lines[i], x, ui_cap_y(f, cy + (2 * i - (n - 1)) * step / 2), -1, c);

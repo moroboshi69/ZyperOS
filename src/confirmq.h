@@ -78,7 +78,6 @@ typedef enum {
 	CQ_DL_SYS_SETS,          /* ...an Achievements cell */
 	CQ_DL_SYS_CHEATS,        /* ...a Cheats cell */
 	CQ_BT_FORGET,            /* Forget in a paired headset's details (MENU > Bluetooth) */
-	CQ_LINK_GAMBATTE,        /* the Link Cable row on a Game Boy game on mGBA */
 	CQ_STORE_DS_COPIES,      /* Storage's Unpacked DS Games (src/dscache.h) */
 	CQ_UPDATE_TEST,          /* MENU > Update Channel going to Test */
 	CQ_STICKS_RESET,         /* START on Calibrate Sticks, a calibration kept */
@@ -122,9 +121,7 @@ typedef enum {
 	CQ_POWER_OFF,            /* turning the handheld off from the screen (src/powerask.h) */
 	CQ_WIFI_STOP_USERS,       /* A in a paused game on a page-only device */
 	CQ_WIFI_OFF_PLAYER,
-	CQ_WIFI_OFF_LINK,
 	CQ_HOT_OFF_PLAYER,
-	CQ_HOT_OFF_LINK,
 	CQ_HOT_OFF_XFER,
 	CQ_HOT_OFF_SHARE,
 	CQ_WIFI_OFF_XFER,        /* Quick Settings' Wi-Fi off while File Transfer runs over it */

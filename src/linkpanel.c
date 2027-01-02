@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The Link Cable's page. See linkpanel.h; its slab, rules and legend are
+/* A page of two handhelds that meet. See linkpanel.h; its slab, rules and legend are
  * the in-game menu's pages' (DESIGN.md 11.3), its large line and dots the
  * mock's (11.72). */
 #include <stdio.h>
@@ -10,11 +10,13 @@
 #include "ds/layout.h"
 #include "ds/mark.h"
 #include "ds/panel.h"
+#include "keyhints.h"
 #include "linebreak.h"
 #include "linkpanel.h"
 #include "platform.h"
 #include "private.h"
 #include "ui.h"
+#include "zyperdraw.h"
 
 /* The panel's air and its gaps, on the grid. As wide as Multiplayer's page with
  * a code (the screen less a caption's inset a side, 944), from under the
@@ -159,4 +161,50 @@ void linkpanel_draw(SDL_Renderer *r, const linkpanel *p, bool lift, unsigned now
 	ui_fit_mark(&(SDL_Rect){ g.x0, g.rule2_y, g.w, DS_RULE });
 	/* The button hints (DESIGN.md 11.4, keyhints.h), centered at the foot */
 	ds_panel_legend(r, p->legend, g.x0, g.x0 + g.w, g.legend_cy);
+}
+
+void linkpanel_rows(app *a, const char *heading, const menu_row *rows, int n, int sel,
+                unsigned accent, mm_pose pose)
+{
+	bool posed = pose.scale != 1.0f || pose.alpha != 1.0f, lifted = false;
+	linkpanel p;
+	SDL_Rect q;
+	int i;
+
+	if (n < LINKPANEL_ROWS) return;
+	memset(&p, 0, sizeof p);
+	p.heading = heading;
+	p.big = rows[0].label;
+	for (i = 0; i < LINKPANEL_LINES; i++) p.lines[i] = rows[1 + i].label;
+	p.dots = rows[1 + LINKPANEL_LINES].label != NULL;
+	p.code = rows[2 + LINKPANEL_LINES].label;
+	p.secret = rows[2 + LINKPANEL_LINES].live;
+	for (i = LINKPANEL_ROWS - 1; i < n - 1 && p.nhosts < LINKPANEL_HOSTS; i++) p.hosts[p.nhosts++] = rows[i].label;
+	p.sel = sel;
+	p.legend = rows[n - 1].label ? rows[n - 1].label : "";
+	q = linkpanel_rect(&p);
+	if (posed) {
+		SDL_FRect f = panel_scaled(&q, pose.scale);
+		SDL_Rect fq = { (int)(f.x + 0.5f), (int)(f.y + 0.5f), (int)(f.w + 0.5f), (int)(f.h + 0.5f) };
+
+		ui_lift_k(a->r, &fq, accent, UI_LIFT_PANEL, pose.alpha);
+		lifted = true;
+		posed = panel_pass_begin(a);
+	}
+	linkpanel_draw(a->r, &p, !lifted, anim_now());
+	if (posed) panel_pass_end(a, &q, pose);
+}
+
+void linkpanel_held(app *a, const char *big)
+{
+	char legend[96];
+	key_hint keys[1] = { { "X", T(S_GAMEMENU_QUIT) } };
+	menu_row rows[LINKPANEL_ROWS] = { { 0 } };
+
+	keyhints_pack(keys, 1, legend, sizeof legend);
+	rows[0].label = big;
+	rows[1].label = T(S_LINK_HELD_LINE);
+	rows[1 + LINKPANEL_LINES].label = "...";
+	rows[LINKPANEL_ROWS - 1] = MENU_NOTE(legend);
+	panel_show(a, PANEL_LINK, T(S_MULTIPLAYER_ROW), rows, LINKPANEL_ROWS, 0, 0, a->tint, NULL, false, 0, NULL);
 }

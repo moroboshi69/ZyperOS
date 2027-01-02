@@ -20,7 +20,8 @@
 #include "i18n.h"
 #include "keyhints.h"
 #include "levels.h"
-#include "zypernet/launcher/link.h"
+#include "handname.h"
+#include "zypernet/launcher/ownradio.h"
 #include "linkpanel.h"
 #include "loadstate.h"
 #include "panel.h"
@@ -77,7 +78,7 @@ void sync_start(app *a)
 			n++;
 		}
 	}
-	syncd_init(link_self_name(), plat_system_has("syncthing"), names, cores, n);
+	syncd_init(handname(), plat_system_has("syncthing"), names, cores, n);
 	syncd_set_model(plat_profile() ? plat_profile()->id : "");
 	/* What Syncs' BIOS group judges Bios/'s files by (src/syncbios.h) */
 	syncd_bios_sizes(a->sys.firmware, a->sys.nfirmware);
@@ -136,7 +137,9 @@ void sync_tick(app *a, bool home)
 	if (home) syncd_game_over();
 	if (!battery_now(&pct, &charging)) pct = -1;   /* no reading is not 0% */
 	f.radio = g_radio = plat_has_wifi();
-	f.network = g_network = net_internet(NULL) || menu_wifi(NULL, 0) == WIFI_CONNECTED;
+	/* A match's own network is the match's alone: nobody there is one of
+	 * the player's devices, and no PIN keeps a stranger off it */
+	f.network = g_network = !zn_own_radio() && (net_internet(NULL) || menu_wifi(NULL, 0) == WIFI_CONNECTED);
 	f.charging = charging;
 	f.battery = pct;
 	f.hot = g_heat.hot;
@@ -199,7 +202,7 @@ static bool engine_up(app *a, const char *heading)
 	return false;
 }
 
-/* ---- the pairing pages (the Link Cable's panel) ------------------------- */
+/* ---- the pairing pages (linkpanel.h) ------------------------- */
 
 typedef struct {
 	const char *big, *lines[LINKPANEL_LINES], *code, *legend;

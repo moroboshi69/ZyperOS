@@ -145,6 +145,11 @@ int desk_power_edge(void);
  * also says each cursor drawn since its last ask (`trail`), so a held key's
  * every step is read however late the ask comes. */
 void desk_note_focus(const char *screen, int cursor, const char *name);
+/* The line on Multiplayer's pages that says what a match does to the games and
+ * the saves, as last drawn, for `state`'s "line" (tools/zypernet/link-desk.py) */
+void desk_note_line(const char *text);
+/* The frame after this is the paused game's picture and nothing else */
+void desk_note_picture(void);
 
 /* The frame went to the card for a game's video (src/shelf_draw.c): counted
  * for `stats`' "media_reads", which a held list leaves as it was

@@ -141,8 +141,8 @@
 
 #include "sendplan.h"
 
-#define SHARE_PORT        56397   /* beside Sync's 56398 and the Link Cable's 56399 */
-#define SHARE_NAME_MAX    24      /* LINK_NAME_MAX */
+#define SHARE_PORT        56397   /* beside Sync's 56398 */
+#define SHARE_NAME_MAX    24      /* handname.h's HANDNAME_MAX */
 #define SHARE_NEAR        6
 #define SHARE_GAMES       48      /* games in one offer, or plain items */
 #define SHARE_FILES       4096    /* files in one offer, BIOS files with them: a port can have some thousand */
@@ -259,7 +259,7 @@ typedef struct {
 void share_recv_init(const share_recv_cfg *cfg);
 /* Listen or not: on while the home shows on a network (the launcher's
  * pass says so each time), off in a game and while File Transfer has its
- * server. `self` is this handheld's name (link_self_name). Off while an
+ * server. `self` is this handheld's name (handname()). Off while an
  * offer is asked or its files move does nothing: those go on. */
 void share_recv_listen(bool on, const char *self);
 /* One pass: datagrams read, the offer's list parsed, sums compared, the

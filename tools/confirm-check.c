@@ -69,7 +69,7 @@ static const char *const LOSES[] = {
 	"album-forever", "album-forever-stays", "album-full", "album-full-stays", "media-video-delete", "sgdb-unlink", "ss-unlink", "snaps-delete-all",
 	"reset-buttons-game", "reset-buttons-all", "dl-sign-out", "dl-delete-videos", "dl-delete-cheats",
 	"dl-delete-sets", "dl-sys-videos", "dl-sys-sets", "dl-sys-cheats", "bt-forget", "storage-ds-copies",
-	"link-gambatte", "sticks-reset", "storage-both-cards", "storage-repair", "coreopts-reset",
+	"sticks-reset", "storage-both-cards", "storage-repair", "coreopts-reset",
 	"coreopts-reset-shelf", "coreopts-start",
 	/* Sync on, Delete Game still deletes the game (its saves stay) */
 	"game-delete-sync",

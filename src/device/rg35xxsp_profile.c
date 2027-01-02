@@ -53,8 +53,7 @@ static const char *const rg35xxsp_zones[] = { "cpu-thermal", "gpu-thermal", NULL
 const device_profile device_profile_rg35xxsp = {
 	.id = "rg35xxsp",
 	.name = "Anbernic RG35XX SP",
-	/* As another handheld names it down the Link Cable (src/zypernet/launcher/link.h's
-	 * LINK_MODEL_MAX) */
+	/* As another handheld names it (src/handname.h's HANDNAME_MODEL_MAX) */
 	.short_name = "RG35XX SP",
 	/* Linux 7.2.0 with ROCKNIX's H700 patch stack (plastron's
 	 * board/rg35xxsp/patches/linux) */

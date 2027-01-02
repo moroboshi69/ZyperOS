@@ -3,7 +3,6 @@
 #include "startwrites.h"
 #include "boardtest_screen.h"
 #include "zyper.h"
-#include "link_screen.h"
 
 #include "battery_eta.h"
 #include "battempty.h"
@@ -671,9 +670,7 @@ bool long_task_busy(void)
  * music is the screens' own, and is added by idle_due. */
 bool idle_held(void)
 {
-	/* Desk mode as the Link Cable's joiner (ZYPEROS_DESK_LINK_CABLE): a
-	 * test with a Pixel 2 that hosts, nobody at this keyboard for minutes */
-	return on_charger() || long_task_busy() || link_desk_holds_idle();
+	return on_charger() || long_task_busy();
 }
 
 /* Has the player been away long enough to power the device off?

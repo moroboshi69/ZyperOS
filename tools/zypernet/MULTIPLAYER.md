@@ -7,17 +7,15 @@ Diatom runs the game. A browser opens one page for every system (`res/web/play`)
 
 | What the players have | Where to start | How the game runs |
 |---|---|---|
-| Two handhelds and one Wi-Fi network | Host and Join, then Nearby Games | Each runs its own copy. |
-| Two handhelds and no router | Host starts a hotspot. Guest joins it in Wi-Fi settings. | The same nearby session uses that network. |
-| Two handhelds and a USB data cable | Host and Join, then USB | USB power direction does not assign a player. |
+| Two handhelds | Host and Join, then Wireless | The host makes a network for the match, whatever Wi-Fi the two are on. Each runs its own copy. |
+| Two handhelds and a USB data cable | Host and Join, then USB Cable | USB power direction does not assign a player. |
 | A guest without a selected game | MENU > Connections > Multiplayer | The guest checks its library after pairing. |
 | A phone or a computer on NES, SNES, N64, GB, GBC or GBA | Phone or Computer, then Wi-Fi, hotspot or USB | Browser controls P2. Wi-Fi, hotspot and USB network availability depend on the device. |
 | A USB controller on NES, SNES, N64, GB, GBC or GBA | USB Controller | P1 uses the handheld. P2 uses the controller. The handheld must support USB controllers. |
 | One handheld and a game that takes turns | Take Turns, on a system of `SAME_SYSTEMS` in `src/zypernet/launcher/seats.c` | Both ports read the same buttons. |
-| Two existing saves or compatible GB and GBC editions | Link Cable in a supported game | Each handheld runs its own game on Gambatte with its own save. |
+| Two GB or GBC players, with their own saves, in one game or in two editions | Two Handhelds, then Host and Join | Each handheld runs its own game on Gambatte with its own save. |
 | Two handhelds with a Nintendo DS game | Two Handhelds, then Host and Join | Both players open local wireless in the game. |
 | A handheld and a browser for Nintendo DS | Phone or Computer, then Wi-Fi, hotspot or USB | The host approves the game copy. A WebAssembly worker runs the guest DS. |
-| Two handhelds on separate networks | Internet Room and a private relay | The host shares a single-use code. Both players verify a second code. |
 | A spectator | Share Screen | The viewer has no input. |
 
 ## Starting a game
@@ -25,9 +23,8 @@ Diatom runs the game. A browser opens one page for every system (`res/web/play`)
 Open Multiplayer from game details or the Game tab. Choose the equipment first.
 The note under the selected row explains the effect. B returns to the previous choice.
 During solo play, the launcher keeps the running game paused while it checks the selected connection.
-Two handhelds reach the code comparison stage before the launcher asks about a temporary match.
+Two handhelds ask nothing after the guest's pick. Each page says before it what the match does to the game and its saves.
 A DS phone guest must connect and request the game first.
-**Continue** on that question never confirms a code or authorizes a transfer.
 Canceling setup leaves the solo game in the game menu.
 
 The launcher waits for a verified session before it requests a stop.
@@ -38,7 +35,6 @@ The launcher checks for a broker disconnect again after the save.
 The streaming modes for GB, GBC and GBA need the linked core before a browser can join.
 The launcher checks Wi-Fi, starts the selected hotspot or waits for the USB network before it asks about the match.
 It passes that connection to ZyperNet after the save. A USB controller must still be present at confirmation.
-The separate Game Boy Link Cable route checks for its adapter or cable before it offers a core restart.
 For NES, SNES and N64, an extra controller or a phone can join the running game.
 
 On the code page, **B** stops the connection and **MENU** returns to the game and leaves it waiting.
@@ -50,10 +46,9 @@ Five wrong PINs in all close the PIN. The QR code still works, and the next sess
 For two handhelds, follow these steps.
 
 1. The host selects a game. The guest selects a game or joins from Connections.
-2. Follow the host’s guest instructions. From **MENU > Connections > Multiplayer**, choose **Nearby Games**, **USB Cable** or **Internet Room**.
-   Compare the eight digits on both screens. Accept only if both screens match.
+2. Both choose **Wireless** or **USB Cable**. The guest's page lists the handhelds near it. **A** on one joins its network.
 3. The broker checks the core and game. It can find identical bytes under another name.
-4. If the guest needs a copy, the host and guest approve separately.
+4. If the guest has no copy, the host sends one for the match alone.
    Send only games that you have permission to share. No save, BIOS or core travels with the game.
 5. The guest verifies the copy. Both sides must pass the checks before play.
    **Starting** stays on both screens until the first frame of the match.
@@ -90,7 +85,7 @@ The broker stages the selected game in a private directory. A match uses tempora
 It reads no save and no resume point, and it writes none.
 A solo game that was running ends before the match as Quit ends it, with its save and its resume point.
 Both stay as they are, however the match ends. Cancellation and disconnect remove the session files.
-The default single-player cores stay in place. The Link Cable plays from each player's own save, so it is not such a match.
+The default single-player cores stay in place. Two Game Boys on two handhelds play from each player's own save, so they are not such a match.
 
 ### Two GBA machines
 
@@ -110,17 +105,16 @@ GB and GBC machines meet at each cycle of a transfer, so both run on one thread.
 `sh tools/zypernet/gba/check.sh core.so 20000` compares the memory of both machines over both seats, with and without the second picture, with busy threads beside them and on one CPU.
 Add a real game and a file with its buttons to check a match in it: `sh tools/zypernet/gba/check.sh core.so 20000 Skyland.gba tools/zypernet/gba/skyland.keys`.
 
-### The Link Cable
+### Two Game Boys
 
-The Link Cable joins two Game Boy or Game Boy Color games that already run, each on Gambatte with its own save.
-The two games can be two editions. They talk as two Game Boys do, so nothing is compared or sent first.
+Two handhelds join two Game Boy or Game Boy Color games, each on Gambatte with its own save. The players know it as the Link Cable.
+The two games can be two editions. They talk as two Game Boys do.
 
-- ZyperNet's program makes one TCP connection on port 56399 ([cable.c](../../src/zypernet/cable.c)). It gives the connection to the launcher and ends.
-- The launcher gives it to Diatom with `SETLINK`, and Diatom gives it to the core. A byte goes from core to core and through no other program.
+- The two meet as every other match does, in TLS ([broker.c](../../src/zypernet/broker.c)). Once both games are held where they take the cable, each launcher gets its end and gives it to Diatom with `SETLINK`, and Diatom gives it to the core.
+- Over the air a byte goes through ZyperNet's program, in that TLS. On a USB cable the two games have a TCP connection of their own, opened with a key that went through the TLS.
+- A guest who has the host's game plays its own copy from its own save. One who has none gets a copy for the match, with no save beside it.
 - The emulated cable stays in the core ([gambatte-link.patch](../../mk/patches/gambatte-link.patch)): the transfers, a pause on both sides and a transfer made again after a lost link.
-- Each side first says the version of the link, its name and its game. Both handhelds need the same ZyperOS version. If two versions differ, both screens say so. ZyperOS 1.1.2 and before have no such word, and the one that joins says that the other one did not answer.
-- It runs on the host's own hotspot and on the USB cable alone. ZyperNet refuses any address but the handhelds' own (`10.42.0.0/16`), at the start and during play.
-- It has no TLS, on purpose. The players compare no number here, so TLS would not prove who the other one is. The hotspot's password and the cable prove it.
+- Both handhelds need the same ZyperOS version. If two versions differ, the guest's page says so.
 - The two kernels ask each other once a second. After six seconds with no answer the link is lost, also while both games are paused. The launcher then ends the connection, and the core holds the game for **Link Again**, **Keep Playing** or **Quit**.
 - A game that is quit while the link holds it runs no further. No byte that nobody sent reaches it.
 
@@ -134,7 +128,7 @@ Two GPUs do not give the same pixels, so none of them may reach the console's me
 A game that draws with its last picture, for a pause menu or a trail, looks the same as alone.
 A game whose own program reads pixels out of the picture gets dark ones.
 A computer that gives a core no GPU draws in software. It can play with another such computer, and not with a handheld.
-Use Nearby Games over Wi-Fi or a hotspot, USB Cable, or Internet Room with a private relay.
+Use **Wireless** or **USB Cable**.
 Only two controller ports participate. N64 has no **Take Turns** mode.
 
 The broker accepts compatible `.z64`, `.n64` and `.v64` games, including ZIP files.

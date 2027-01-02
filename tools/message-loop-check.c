@@ -122,8 +122,8 @@ static void tiles_panel(app *a, int kind, const char *heading, const menu_row *t
 { (void)a; (void)kind; (void)heading; (void)tiles; (void)marks; (void)n; (void)sel; (void)pose; assert(0); }
 static void move_page(app *a, const char *heading, const menu_row *rows, int n, mm_pose pose)
 { (void)a; (void)heading; (void)rows; (void)n; (void)pose; assert(0); }
-static void link_panel(app *a, const char *heading, const menu_row *rows, int n, int sel,
-                       unsigned accent, mm_pose pose)
+void linkpanel_rows(app *a, const char *heading, const menu_row *rows, int n, int sel,
+                    unsigned accent, mm_pose pose)
 { (void)a; (void)heading; (void)rows; (void)n; (void)sel; (void)accent; (void)pose; assert(0); }
 static void confirm_panel_draw(app *a, const char *heading, const menu_row *rows, const int *marks, int n,
                                int sel, int width, bool live, mm_pose pose)

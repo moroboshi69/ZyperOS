@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Two Gambatte cores linked over loopback, on a computer: the Link Cable's
- * core side (src/zypernet/launcher/link.h, mk/patches/gambatte-link.patch) without two
+ * core side (mk/patches/gambatte-link.patch) without two
  * handhelds.
  *
  *     cc -O2 -o gblink-loopback tools/gblink-loopback.c -Idiatom/src -ldl -lpthread
@@ -23,7 +23,7 @@
  * side answers the core's hold (RETRO_ENVIRONMENT_PRIVATE | 0x5A4C) as
  * Diatom does: the game held until the link's socket has something. And
  * its hold for a link lost (RETRO_ENVIRONMENT_PRIVATE | 0x5A4D) as the
- * launcher's question does (src/link_screen.c's link_lost_ask): Link Again
+ * launcher's question does (src/linked_screen.c's lost_ask): Link Again
  * (a new connection), Keep Playing (none any more) or Quit (the game ends),
  * as the timeline says.
  *
@@ -40,7 +40,7 @@
  *   B   the client is stopped (SIGSTOP), as a handheld gone out of range:
  *       the server's game waits for it in its read, past the ten seconds
  *       the patch used to give up after, until its connection is cut as
- *       its launcher cuts it (src/zypernet/launcher/linkway.c's shutdown
+ *       its launcher cuts it (src/zypernet/launcher/session.c's shutdown
  *       of its own copy). The server's game is held for the link
  *       lost within half a second of the cut, no frame between (never a
  *       0xFF from the partner gone), and answers Link Again
@@ -315,9 +315,9 @@ static bool env(unsigned cmd, void *data)
 		return true;
 	}
 	case ENV_LINK_LOST: {
-		/* As the launcher's question (link_lost_ask): Link Again up to
+		/* As the launcher's question (lost_ask): Link Again up to
 		 * E (a new connection, before the game goes on), Keep Playing in
-		 * E (none, as link_stop says), and Quit in D */
+		 * E (none, as linked_end says), and Quit in D */
 		struct link_hold *lh = data;
 		long long in = now_ms() - g_t0;
 		int k = g_sh->losts[me()], gap;

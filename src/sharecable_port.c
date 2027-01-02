@@ -1,15 +1,17 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Share Games' USB-C cable on the handheld's own port: what
  * src/sharecable.h's machine is done with, over src/cablelink.h, the cable's
- * two ends as the Link Cable has them. Each change of the port, and each
+ * two ends. Each change of the port, and each
  * thing done on it, is said once in the log, for a test on two handhelds. */
 #include "sharecable.h"
 
 #include <stdio.h>
+#ifdef ZYPEROS_DESK
+#include <stdlib.h>
+#endif
 #include <string.h>
 
 #include "cablelink.h"
-#include "zypernet/launcher/link.h"       /* link_cable_side: which end of the cable a port is */
 #include "platform.h"
 
 static const char *peer_word(usb_peer peer)
@@ -32,25 +34,24 @@ static void cop_port(sharecable_port *out)
 		snprintf(line, sizeof line, "no usbrole state, the PHY's %s: no cable here", peer_word(l.peer));
 	} else {
 		const usb_power *p = &l.power;
-		link_side side = link_cable_side(p->plug && p->ask, p->host, l.peer == USB_PEER_COMPUTER);
+		const sharecable_end end = sharecable_end_of(p->plug && p->ask, p->host, l.peer == USB_PEER_COMPUTER);
 
 		out->can = true;
+		out->end = end;
 		out->plug = p->plug;
-		if (side == LINK_SIDE_GIVES) {
-			out->end = SHARECABLE_END_GIVES;
+		if (end == SHARECABLE_END_GIVES) {
 			out->asks = !p->host;
 			out->handheld = plat_usb_handheld();
-		} else if (side == LINK_SIDE_TAKES) {
-			out->end = SHARECABLE_END_FED;
+		} else if (end == SHARECABLE_END_FED) {
 			out->handheld = p->fed != USBPOWER_FED_COMPUTER;
 		}
 		snprintf(line, sizeof line, "%s (plug %u ask=%d host=%d pin=%d vbus=%d fed=%d, the PHY's %s, %s)",
-		         side == LINK_SIDE_GIVES ? "this port gives the power"
-		         : side == LINK_SIDE_TAKES ? "this port is fed with data"
+		         end == SHARECABLE_END_GIVES ? "this port gives the power"
+		         : end == SHARECABLE_END_FED ? "this port is fed with data"
 		         : "nothing on the port (an end that waits for power looks so)",
 		         p->plug, p->ask, p->host, p->pin, p->vbus, p->fed, peer_word(l.peer),
-		         side == LINK_SIDE_GIVES ? (out->handheld ? "a ZyperOS handheld on its bus" : "no ZyperOS handheld on its bus")
-		         : side == LINK_SIDE_TAKES ? (out->handheld ? "no computer said" : "a computer feeds it")
+		         end == SHARECABLE_END_GIVES ? (out->handheld ? "a ZyperOS handheld on its bus" : "no ZyperOS handheld on its bus")
+		         : end == SHARECABLE_END_FED ? (out->handheld ? "no computer said" : "a computer feeds it")
 		         : "nothing to meet");
 	}
 	if (strcmp(line, said)) {
@@ -101,6 +102,9 @@ bool sharecable_port_can(void)
 	unsigned now = plat_now_ms();
 	cable_look l;
 
+#ifdef ZYPEROS_DESK
+	if (getenv("ZYPEROS_DESK_PEER")) return true;     /* src/zypernet/launcher/device.c */
+#endif
 	if (!plat_link_cable()) return false;
 	if (at && now - at < 1000u) return can;
 	at = now ? now : 1;

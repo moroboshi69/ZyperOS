@@ -1,17 +1,26 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* One session: with another handheld (--host, --join, and with --cable the
- * Game Boy's Link Cable alone, cable.h), or with a browser
+/* One session: with another handheld (--host, --join), or with a browser
  * (--browser) that plays the game shared at --share (stream.h) or a DS of its
  * own (ds.h). The launcher supplies only local paths and keeps stdin open.
  * Its first line is SESSION and the ID of --session, which the share of a
- * running game has too. Then WAIT, PAIR digits, TITLE name, SEND/TAKE bytes, READY system. What a browser
- * session says first is in web.h. PAIR and SEND/TAKE require explicit
- * approval. LOBBY is the verified start barrier. The private directory and the
- * Diatom process belong to the launcher. No persistent keys or saves. */
+ * running game has too. What a browser session says next is in web.h.
+ *
+ * Between two handhelds: WAIT; VERSION 1 or 0 as one with another version of
+ * this protocol comes or goes; PEER with the other one's
+ * name, and the host's system and title, once it is in; COPY and COPIED with
+ * the bytes, when the guest has no copy of the game; READY system. Two Game Boys
+ * run a game each: OWN and where the guest's is (below), READY, UP from the
+ * launcher on stdin once its own game is out of the way, and LINKED with the
+ * game's end of the cable between them. The guest picked
+ * the host by its name before this program started, and that is the last thing
+ * that a player is asked: the first ZyperOS handheld that joins is in. Only through a relay, which others run, are two codes compared
+ * first (PAIR).
+ *
+ * The private directory and the Diatom process belong to the launcher. No
+ * persistent keys or saves. */
 #include "profiles.h"
 #include "n64.h"
 #include "peer.h"
-#include "cable.h"
 #include "radio.h"
 #include "door.h"
 #include "ds.h"
@@ -28,6 +37,7 @@
 #include <ifaddrs.h>
 #include <limits.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -44,12 +54,15 @@
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 
-enum { ROOMS = 4, PORT = 56396, SETUP_MS = 120000, FIND_MS = 1000, PROBE = 16, TITLE = 64 };
+enum { WAITING = 4, PORT = 56396, SETUP_MS = 120000, FIND_MS = 1000, SEEN_MS = 3500, PROBE = 16, TITLE = 64, NAME = 24, PIECE = 32768 };
+/* Of what two handhelds say to each other, from the search on. Another one is
+ * told apart by its digit, in the first four bytes of each packet. */
+#define WIRE '4'
+#define FOREVER INT64_MAX
 
 static struct {
-	bool host, nearby, cable, browser, open, hotspot, again, explicit_port;
-	const char *title;
-	const char *web, *lang, *label, *theme, *share, *session;
+	bool host, direct, browser, open, hotspot, again, explicit_port;
+	const char *web, *lang, *label, *name, *theme, *share, *session;
 	const char *relay;
 	const char *dir, *rom, *core, *cores, *library;
 	unsigned system, port;
@@ -64,12 +77,18 @@ static struct {
 	uint8_t sha[32];
 } wanted;
 
+/* A linked Game Boy: the other one goes on with the game it has, and the two
+ * games' own connection, which ends with this program however that ends */
+static bool brings;
+static volatile sig_atomic_t games = -1;
+
 static struct sockaddr_un local = { .sun_family = AF_UNIX };
 static char game_path[PATH_MAX];
 static volatile sig_atomic_t own_game, own_socket;
 
 static void cleanup(void)
 {
+	if (games >= 0) shutdown(games, SHUT_RDWR);
 	radio_cartridge_close();
 	if (own_socket) unlink(local.sun_path);
 	if (own_game) unlink(game_path);
@@ -97,42 +116,92 @@ static int wait_until(int fd, short events, int second, int64_t end)
 	for (;;) {
 		int64_t left = end - now();
 		if (left <= 0) return 0;
-		int n = poll(p, 3, (int)left);
+		int n = poll(p, 3, left > INT_MAX ? -1 : (int)left);
 		if (n < 0 && errno == EINTR) continue;
 		if (n <= 0) return n;
-		if (p[2].revents)
-			return fd == -1 && second >= 0 && cfg.nearby && p[2].revents == POLLIN ? 3 : -1;
+		if (p[2].revents) return -1;
 		if (p[0].revents & events) return 1;
 		return p[1].revents & POLLIN ? 2 : -1;
 	}
 }
 
-static bool ask(const char *prompt, size_t value)
+/* The launcher's next line, `word` and nothing else, while the other one is there */
+static bool launcher_says(const char *word)
 {
-	struct pollfd p = { STDIN_FILENO, POLLIN, 0 };
 	char line[5];
 	size_t used = 0;
 	int64_t end = now() + SETUP_MS;
-	if (poll(&p, 1, 0) != 0) return false;
-	bool pairing = !strcmp(prompt, "PAIR");
-	bool lobby = !strcmp(prompt, "LOBBY");
-	if (lobby) printf("LOBBY %s\n", zn_profiles[value].tag);
-	else if (pairing) printf("PAIR %08zu\n", value);
-	else printf("%s %zu\n", prompt, value);
-	while (used < sizeof line && (lobby ? peer_wait_lobby(end) : peer_wait_answer(pairing, end))) {
+	while (used < sizeof line && peer_wait_answer(end)) {
 		ssize_t n = read(STDIN_FILENO, line + used, sizeof line - used);
 		if (n <= 0) return false;
 		used += (size_t)n;
-		if (memchr(line, '\n', used)) return used == 4 && !memcmp(line, "YES\n", 4);
+		if (memchr(line, '\n', used)) return used == strlen(word) && !memcmp(line, word, used);
 	}
 	return false;
 }
 
-static bool confirm(unsigned code) { return ask("PAIR", code); }
+/* Two codes, for a connection that somebody else carries */
+static bool confirm(unsigned code)
+{
+	struct pollfd p = { STDIN_FILENO, POLLIN, 0 };
+	if (poll(&p, 1, 0) != 0) return false;
+	printf("PAIR %08u\n", code);
+	return launcher_says("YES\n");
+}
+
+/* The game on its way to the guest, as the two pages show it: how much there
+ * is, then how much has gone, ten times a second at most. */
+static struct { size_t total, done; int64_t said; } copy;
+
+static bool copying(size_t n)
+{
+	copy.total = n;
+	copy.done = 0;
+	copy.said = now();
+	printf("COPY %zu\n", n);
+	return true;
+}
+
+static void copied(size_t n)
+{
+	if (!copy.total) return;
+	copy.done += n;
+	if (copy.done < copy.total && now() - copy.said < 100) return;
+	copy.said = now();
+	printf("COPIED %zu\n", copy.done);
+	if (copy.done >= copy.total) copy.total = 0;
+}
+
+/* zn_open has the whole game in one call, and no other message of its size */
+static bool send_game(const void *data, size_t n)
+{
+	const uint8_t *p = data;
+	if (n != copy.total) return peer_send(p, n);
+	for (size_t part; n; p += part, n -= part) {
+		part = n < PIECE ? n : PIECE;
+		if (!peer_send(p, part)) return false;
+		copied(part);
+	}
+	return true;
+}
+
+static bool recv_game(void *data, size_t n)
+{
+	uint8_t *p = data;
+	if (n != copy.total) return peer_recv(p, n);
+	for (size_t part; n; p += part, n -= part) {
+		part = n < PIECE ? n : PIECE;
+		if (!peer_recv(p, part)) return false;
+		copied(part);
+	}
+	return true;
+}
+
+/* The game that the host named, and no other one */
 static bool approve(bool sending, size_t n, const uint8_t hash[32])
 {
-	if (n != wanted.size || memcmp(hash, wanted.sha, sizeof wanted.sha)) return false;
-	return ask(sending ? "SEND" : "TAKE", n);
+	(void)sending;
+	return n == wanted.size && !memcmp(hash, wanted.sha, sizeof wanted.sha) && copying(n);
 }
 
 /* The addresses are IPv4 in network order. Discovery is a hint, never
@@ -194,9 +263,9 @@ static int connect_to(int tcp, struct sockaddr_in *a, int64_t end)
 static size_t character(const uint8_t *b, size_t n);
 static void title(uint8_t out[TITLE], const char *path);
 
-static bool valid_title(const uint8_t *label, size_t n)
+/* One line of text, whole: what a page can show */
+static bool valid(const uint8_t *label, size_t n)
 {
-	if (!n || n >= TITLE) return false;
 	for (size_t i = 0; i < n;) {
 		size_t width = character(label + i, n - i);
 		if (!width) return false;
@@ -210,7 +279,7 @@ static bool valid_title(const uint8_t *label, size_t n)
  * control bytes. Never turn a label into a path. */
 static void display_title(uint8_t out[TITLE])
 {
-	if ((cfg.nearby || cfg.browser) && cfg.label && *cfg.label) {
+	if (cfg.label && *cfg.label) {
 		const uint8_t *label = (const uint8_t *)cfg.label;
 		size_t size = strlen(cfg.label), i = 0, kept = 0;
 		bool visible = false;
@@ -232,134 +301,105 @@ static void display_title(uint8_t out[TITLE])
 	title(out, cfg.rom);
 }
 
-/* Only Nearby uses ZND3. Its 16-byte discovery probe contains no game
- * information. Unicast ZNH3 replies carry the same nonce, two bytes for
- * the room, one for the system and just the UTF-8 stem, without padding.
- * Keep the direct USB ZND1/ZNH1 exchange unchanged. */
-static int find_peer(void)
+/* The search. A guest knows the host's address, from the cable or from the
+ * host's own network, which it just joined, and not when the host is there. So
+ * it asks that address, and no other one, with ZND4 and twelve random bytes,
+ * and the host answers ZNH4 and those bytes. Neither has a word of who it is
+ * or what it plays: that is said once they have met, in TLS. */
+static struct {
+	int tcp, udp;
+	struct sockaddr_in target;
+	uint8_t probe[PROBE];
+	int64_t next, other;   /* other: until when another version was here */
+} find = { .tcp = -1, .udp = -1 };
+
+/* This handheld's own name, with nothing in it that a line cannot have */
+static void own_name(uint8_t out[NAME])
 {
-	struct sockaddr_in target = { .sin_family = AF_INET, .sin_port = htons((uint16_t)cfg.port) };
-	target.sin_addr.s_addr = cfg.other.s_addr ? cfg.other.s_addr : cfg.own.s_addr | ~cfg.mask.s_addr;
-	if (!cfg.other.s_addr && ntohl(cfg.own.s_addr) >> 24 == 127) target.sin_addr = cfg.own;
-	int tcp = bound(SOCK_STREAM, cfg.own, cfg.host ? cfg.port : 0);
-	if (tcp < 0) return -1;
-	int udp = bound(SOCK_DGRAM, cfg.host ? (struct in_addr){0} : cfg.own, cfg.host ? cfg.port : 0);
-	int one = 1, result = -1;
-	uint8_t probe[PROBE] = { 'Z', 'N', 'D', '1' };
-	if (udp < 0 || (cfg.host ? listen(tcp, 1) != 0 :
-	    (setsockopt(udp, SOL_SOCKET, SO_BROADCAST, &one, sizeof one) || RAND_bytes(probe + 4, PROBE - 4) != 1))) goto done;
-	struct {
-		struct sockaddr_in address;
-		uint8_t id;
-		unsigned number, system;
-		int64_t until;
-		char label[TITLE];
-	} rooms[ROOMS] = {0};
-	uint8_t label[TITLE];
-	size_t label_size = 0;
-	unsigned issued = 0;
-	uint16_t room = 0;
-	if (cfg.nearby) {
-		probe[3] = '3';
-		if (cfg.host) {
-			display_title(label);
-			label_size = strlen((const char *)label);
-			if (!label_size) goto done;
-			if (RAND_bytes((uint8_t *)&room, sizeof room) != 1) goto done;
-			room = (uint16_t)(1000 + room % 9000);
-		}
+	const size_t n = cfg.name ? strlen(cfg.name) : 0;
+	strcpy((char *)out, n && n < NAME && valid((const uint8_t *)cfg.name, n) ? cfg.name : "ZyperOS");
+}
+
+static void find_close(void)
+{
+	if (find.udp >= 0) close(find.udp);
+	if (find.tcp >= 0) close(find.tcp);
+	find.udp = find.tcp = -1;
+}
+
+static bool find_open(void)
+{
+	find.target = (struct sockaddr_in){ .sin_family = AF_INET, .sin_port = htons((uint16_t)cfg.port) };
+	find.target.sin_addr = cfg.other;
+	find.udp = bound(SOCK_DGRAM, cfg.own, cfg.host ? cfg.port : 0);
+	if (find.udp < 0) return false;
+	if (cfg.host) {
+		find.tcp = bound(SOCK_STREAM, cfg.own, cfg.port);
+		return find.tcp >= 0 && !listen(find.tcp, WAITING);
 	}
-	puts("WAIT");
-	if (room) printf("NEAR %u\n", room);
-	int64_t end = now() + SETUP_MS, next = 0;
-	while (now() < end) {
-		if (!cfg.host && now() >= next) {
-			for (unsigned i = 0; i < ROOMS; i++) {
-				if (rooms[i].id && now() >= rooms[i].until) {
-					printf("GONE %03u\n", rooms[i].id);
-					rooms[i].id = 0;
-				}
-			}
-			if (sendto(udp, probe, sizeof probe, 0, (struct sockaddr *)&target, sizeof target) < 0) break;
-			next = now() + FIND_MS;
+	memcpy(find.probe, (char[4]){ 'Z', 'N', 'D', WIRE }, 4);
+	return RAND_bytes(find.probe + 4, PROBE - 4) == 1;
+}
+
+/* One that speaks another version is here, or has gone */
+static void other_version(bool here)
+{
+	if (here == (find.other != 0)) {
+		if (here) find.other = now() + SEEN_MS;
+		return;
+	}
+	find.other = here ? now() + SEEN_MS : 0;
+	printf("VERSION %d\n", here);
+}
+
+/* To this address, and only to it: a connection, or -1 */
+static int reach(struct sockaddr_in *to)
+{
+	int tcp = bound(SOCK_STREAM, cfg.own, 0);
+	if (tcp >= 0 && connect_to(tcp, to, now() + 2 * FIND_MS) < 0) { close(tcp); tcp = -1; }
+	return tcp;
+}
+
+/* The next one that may be the other handheld: a connection, or -1 when the
+ * network went or the launcher did. As long as it takes: the player says when
+ * it was long enough. */
+static int find_next(void)
+{
+	for (;;) {
+		const bool asks = !cfg.host;
+		if (find.other && now() >= find.other) other_version(false);
+		if (asks && now() >= find.next) {
+			if (sendto(find.udp, find.probe, sizeof find.probe, 0, (struct sockaddr *)&find.target, sizeof find.target) < 0) return -1;
+			find.next = now() + FIND_MS;
 		}
-		int r = wait_until(cfg.host ? tcp : -1, POLLIN, udp, !cfg.host && next < end ? next : end);
-		if (r < 0) break;
+		const int r = wait_until(find.tcp, POLLIN, find.udp, asks ? find.next : find.other ? find.other : FOREVER);
+		if (r < 0) return -1;
 		if (!r) continue;
-		if (r == 3) {
-			uint8_t pick;
-			/* A disappearing row must never select its replacement. */
-			if (read(STDIN_FILENO, &pick, 1) != 1 || !pick) break;
-			for (unsigned i = 0; i < ROOMS; i++)
-				if (rooms[i].id == pick && now() < rooms[i].until)
-					result = connect_to(tcp, &rooms[i].address, end);
-			if (result >= 0) tcp = -1;
-			break;
-		}
 		struct sockaddr_in from;
 		socklen_t len = sizeof from;
 		if (r == 1) {
-			int fd = accept(tcp, (struct sockaddr *)&from, &len);
-			if (fd < 0) break;
-			if (!eligible(from.sin_addr)) { close(fd); continue; }
-			result = fd;
-			break;
+			const int fd = accept(find.tcp, (struct sockaddr *)&from, &len);
+			if (fd < 0) continue;
+			if (eligible(from.sin_addr)) return fd;
+			close(fd);
+			continue;
 		}
-		/* Extra byte so a truncated oversized packet also fails. */
-		uint8_t b[PROBE + 3 + TITLE];
-		ssize_t n = recvfrom(udp, b, sizeof b, 0, (struct sockaddr *)&from, &len);
-		if (n < PROBE || !eligible(from.sin_addr)) continue;
+		/* Extra byte so an oversized packet also fails. */
+		uint8_t b[PROBE + 1];
+		const ssize_t n = recvfrom(find.udp, b, sizeof b, 0, (struct sockaddr *)&from, &len);
+		if (n != PROBE || !eligible(from.sin_addr) || memcmp(b, cfg.host ? "ZND" : "ZNH", 3)) continue;
 		if (cfg.host) {
-			if (n != PROBE || memcmp(b, cfg.nearby ? "ZND3" : "ZND1", 4)) continue;
-			b[2] = 'H';
-			b[PROBE] = (uint8_t)(room >> 8);
-			b[PROBE + 1] = (uint8_t)room;
-			b[PROBE + 2] = (uint8_t)cfg.system;
-			if (cfg.nearby) memcpy(b + PROBE + 3, label, label_size);
-			(void)sendto(udp, b, cfg.nearby ? PROBE + 3 + label_size : PROBE, 0,
-			             (struct sockaddr *)&from, len);
-		} else if (from.sin_port == target.sin_port && !memcmp(b, cfg.nearby ? "ZNH3" : "ZNH1", 4) &&
-		           !memcmp(b + 4, probe + 4, PROBE - 4)) {
-			if (cfg.nearby) {
-				if (n <= PROBE + 3 || !valid_title(b + PROBE + 3, (size_t)n - PROBE - 3)) continue;
-				b[n] = 0;
-				const char *name = (const char *)b + PROBE + 3;
-				unsigned number = (unsigned)b[PROBE] << 8 | b[PROBE + 1], id = b[PROBE + 2];
-				if (number < 1000 || number > 9999 || !id || id >= ZN_PROFILE_COUNT) continue;
-				unsigned slot = ROOMS;
-				for (unsigned i = 0; i < ROOMS; i++) {
-					if (!rooms[i].id) { slot = i; continue; }
-					if (rooms[i].address.sin_addr.s_addr != from.sin_addr.s_addr) continue;
-					if (rooms[i].number != number || rooms[i].system != id || strcmp(rooms[i].label, name)) {
-						printf("GONE %03u\n", rooms[i].id);
-						rooms[i].id = 0;
-						slot = i;
-						break;
-					}
-					rooms[i].until = now() + 3500;
-					slot = ROOMS;
-					break;
-				}
-				if (slot == ROOMS || issued == UINT8_MAX) continue;
-				rooms[slot].address = from;
-				rooms[slot].number = number;
-				rooms[slot].system = id;
-				rooms[slot].id = (uint8_t)++issued;
-				rooms[slot].until = now() + 3500;
-				strcpy(rooms[slot].label, name);
-				printf("FOUND %03u %u %s\t%s\n", issued, number, zn_profiles[id].tag, name);
-				continue;
-			}
-			if (n != PROBE) continue;
-			result = connect_to(tcp, &from, end);
-			if (result >= 0) tcp = -1;
-			break;
+			/* Another version reads the four bytes and what it asked with */
+			if (b[3] != WIRE) other_version(true);
+			memcpy(b, (char[4]){ 'Z', 'N', 'H', WIRE }, 4);
+			(void)sendto(find.udp, b, PROBE, 0, (struct sockaddr *)&from, len);
+			continue;
 		}
+		if (from.sin_port != find.target.sin_port || memcmp(b + 4, find.probe + 4, PROBE - 4)) continue;
+		if (b[3] != WIRE) { other_version(true); continue; }
+		const int fd = reach(&from);
+		if (fd >= 0) return fd;
 	}
-done:
-	if (udp >= 0) close(udp);
-	if (tcp >= 0) close(tcp);
-	return result;
 }
 
 static bool core_id(const char *path, uint8_t digest[32])
@@ -481,30 +521,48 @@ static void title(uint8_t out[TITLE], const char *path)
 	out[used] = 0;
 }
 
-/* Keep the title display-only. No path, filename or core supplied by a
- * remote peer ever reaches a file operation. */
-static unsigned identify(void)
+/* Whether a guest with a game of `mine` links that one to a host's of `theirs`:
+ * two editions trade, and a Game Boy's with a Game Boy Color's */
+static bool links(unsigned mine, unsigned theirs)
 {
-	uint8_t intro[5 + TITLE] = { 'Z', 'N', 'B', 3 };
-	if (cfg.host) {
-		intro[4] = (uint8_t)cfg.system;
-		display_title(intro + 5);
-		if (!peer_send(intro, sizeof intro)) return 0;
-	} else {
-		if (!peer_recv(intro, sizeof intro) || memcmp(intro, "ZNB\3", 4) ||
-		    intro[4] >= ZN_PROFILE_COUNT || !intro[4] || intro[sizeof intro - 1]) return 0;
-		for (size_t i = 5; i < sizeof intro && intro[i];) {
-			size_t width = character(intro + i, sizeof intro - i);
-			if (!width) return 0;
-			i += width;
-		}
-		memcpy(wanted.title, intro + 5, TITLE);
-		printf("TITLE %s\n", wanted.title);
-	}
-	return intro[4];
+	return zn_profiles[mine].cable && zn_profiles[theirs].cable;
 }
 
-/* ZNB3 retains the uncompressed size and CRC-32 (big-endian), then SHA-256.
+/* The first thing that each one says in the secured connection: the version,
+ * the system, the name and the title. A guest has a system and a title only
+ * where it goes on with a game of its own. All of it is for the screen. No
+ * path, filename or core supplied by a remote peer ever reaches a file
+ * operation. NULL, or why not: the host lets such a one go. */
+static const char *greet(unsigned *system)
+{
+	struct { char magic[4]; uint8_t system, name[NAME], title[TITLE]; } mine = { { 'Z', 'N', 'B', WIRE }, 0, {0}, {0} }, theirs;
+	_Static_assert(sizeof mine == 5 + NAME + TITLE, "no padding in what crosses");
+	own_name(mine.name);
+	if (cfg.host) {
+		mine.system = (uint8_t)cfg.system;
+		display_title(mine.title);
+	}
+	if (cfg.host && !peer_send(&mine, sizeof mine)) return "connection";
+	if (!peer_recv(theirs.magic, sizeof theirs.magic) || memcmp(theirs.magic, "ZNB", 3)) return "connection";
+	if (theirs.magic[3] != WIRE) return "version";
+	if (!peer_recv(&theirs.system, sizeof theirs - sizeof theirs.magic) || theirs.system >= ZN_PROFILE_COUNT) return "connection";
+	if (!cfg.host && cfg.rom && links(cfg.system, theirs.system)) {
+		mine.system = (uint8_t)cfg.system;
+		display_title(mine.title);
+	}
+	brings = cfg.host ? theirs.system != 0 : mine.system != 0;
+	if ((!cfg.host && !peer_send(&mine, sizeof mine)) ||
+	    theirs.name[NAME - 1] || !theirs.name[0] || !valid(theirs.name, strlen((char *)theirs.name)) ||
+	    theirs.title[TITLE - 1] || !valid(theirs.title, strlen((char *)theirs.title)) ||
+	    (theirs.system != 0) != (theirs.title[0] != 0) ||
+	    (cfg.host ? brings && !links(cfg.system, theirs.system) : !theirs.system)) return "connection";
+	if (!cfg.host) memcpy(wanted.title, theirs.title, TITLE);
+	*system = cfg.host ? cfg.system : theirs.system;
+	printf("PEER %s\t%s\t%s\n", theirs.name, zn_profiles[theirs.system].tag ? zn_profiles[theirs.system].tag : "", theirs.title);
+	return NULL;
+}
+
+/* The uncompressed size and CRC-32 (big-endian), then SHA-256.
  * A guest never sends a library list or the hashes of unrelated games. */
 static bool identity(zn_rom rom, unsigned system)
 {
@@ -621,10 +679,12 @@ done:
 /* A local, temporary list of TAG<TAB>absolute path records. Prefer names
  * matching the host's stem, then look for renamed copies. No recursive
  * walk and no list in a network message. Spend at most five seconds on
- * candidates between reads; an incomplete lookup falls back to consent. */
-static zn_rom lookup(unsigned system)
+ * candidates between reads; an incomplete lookup falls back to a copy.
+ * `row`: which of the list's lines it was, from 1. */
+static zn_rom lookup(unsigned system, unsigned *row)
 {
 	zn_rom rom = {0};
+	unsigned at = 0;
 	char expected[PATH_MAX], line[PATH_MAX + 8];
 	struct stat st;
 	int64_t end = now() + 5000;
@@ -640,7 +700,8 @@ static zn_rom lookup(unsigned system)
 	if (!f) { close(fd); return rom; }
 	for (int pass = 0; pass < 2 && !rom.data; pass++) {
 		if (pass) rewind(f);
-		while (now() < end && fgets(line, sizeof line, f)) {
+		for (at = 0; now() < end && fgets(line, sizeof line, f);) {
+			at++;
 			char *eol = strchr(line, '\n'), *path = strchr(line, '\t');
 			if (!eol) {
 				int c;
@@ -657,7 +718,7 @@ static zn_rom lookup(unsigned system)
 			bool same_name = !strcasecmp(label, wanted.title);
 			if (same_name != (pass == 0)) continue;
 			rom.data = candidate(path, system, end);
-			if (rom.data) { rom.size = wanted.size; break; }
+			if (rom.data) { rom.size = wanted.size; *row = at; break; }
 		}
 	}
 	fclose(f);
@@ -697,55 +758,74 @@ static int listen_local(int type)
 
 static bool share_cartridge(bool sending, size_t n)
 {
-	return ask(sending ? "SEND" : "TAKE", n);
+	(void)sending;
+	return copying(n);
 }
 
-static const char *radio_lobby(int *listener, const uint8_t core[32])
+static const char *radio(int *listener, const uint8_t core[32])
 {
 	const char *error = radio_cartridge(cfg.host, cfg.dir, cfg.system == ZN_DS ? cfg.rom : NULL,
-	                                    cfg.library, wanted.title, core, share_cartridge);
+	                                    cfg.library, wanted.title, core, share_cartridge, copied);
 	if (error) return error;
 	*listener = listen_local(SOCK_SEQPACKET);
-	if (*listener < 0) return "storage";
-	/* Both consoles can enter the in-game lobby independently after this
-	 * barrier. No ROM, RAM or emulated clock traffic in the radio loop. */
-	uint8_t yes = ask("LOBBY", ZN_DS), other;
-	if (!peer_send(&yes, 1) || !yes || !peer_recv(&other, 1) || other != 1) return "declined";
-	return NULL;
+	return *listener < 0 ? "storage" : NULL;
 }
 
-static const char *negotiate(int *listener, unsigned *system)
+/* Both have the game, and the other one knows it */
+static const char *settled(const char *error)
 {
-	zn_link link = { peer_send, peer_recv, NULL, approve };
+	uint8_t ready = 'R', reply;
+	if (error) return error;
+	return peer_send(&ready, 1) && peer_recv(&reply, 1) && reply == ready ? NULL : "connection";
+}
+
+/* Two handhelds have the same copy of the system's match core. Two linked
+ * Game Boys do not compare theirs: each runs its own game, and nothing of the
+ * one's state has to be the other's.
+ *
+ * What a linked guest plays is its own wherever it has it, and the launcher
+ * learns which: OWN 0, the game that it said it goes on with; OWN and a line
+ * of its own list, the same game as the host's; nothing said, a copy of the
+ * host's for this match, as for every other system. */
+static const char *negotiate(int *listener, unsigned system)
+{
+	const bool linked = zn_profiles[system].cable != NULL;
+	unsigned row = 0;
+	zn_link link = { send_game, recv_game, NULL, approve };
 	zn_session *s = NULL;
 	zn_config config = { .host = cfg.host, .mode = ZN_DELAY };
 	zn_rom game, rom = {0};
 	char path[PATH_MAX];
-	*system = identify();
-	if (!*system) return "connection";
 	if (!cfg.host) {
-		int n = snprintf(path, sizeof path, "%s/%s", cfg.cores, zn_profiles[*system].library);
+		int n = snprintf(path, sizeof path, "%s/%s", cfg.cores, zn_profiles[system].library);
 		if (n < 0 || n >= (int)sizeof path) return "core";
 		cfg.core = path;
 	}
-	if (!core_id(cfg.core, config.core)) return "core";
-	if (zn_profiles[*system].transport == MP_RADIO) return radio_lobby(listener, config.core);
-	config.system = (enum zn_system)*system;
+	if (linked && brings) {
+		if (!cfg.host) puts("OWN 0");
+		return settled(NULL);
+	}
+	if (!linked && !core_id(cfg.core, config.core)) return "core";
+	if (zn_profiles[system].transport == MP_RADIO) return settled(radio(listener, config.core));
+	config.system = (enum zn_system)system;
 	const char profile[] = "ZyperNet handheld preflight 1";
 	cableid_sha256(profile, sizeof profile - 1, config.settings);
-	if (cfg.rom && cfg.system == *system) {
-		rom.data = load_local(cfg.rom, *system, &rom.size);
+	if (cfg.rom && cfg.system == system) {
+		rom.data = load_local(cfg.rom, system, &rom.size);
 		if (!rom.data) return "rom";
 	}
-	if (!identity(rom, *system)) { free((void *)rom.data); return "connection"; }
-	if (!cfg.host && !cfg.rom) rom = lookup(*system);
-	/* The first zn_open handles selection and consent only. Diatom checks
+	if (!identity(rom, system)) { free((void *)rom.data); return "connection"; }
+	if (!cfg.host && !rom.data) rom = lookup(system, &row);
+	/* The first zn_open handles selection and the copy only. Diatom checks
 	 * the staged file and actual core settings again over the same TLS
 	 * connection, with no approval callback, before the first frame. */
 	enum zn_result r = zn_open(&s, &link, &config, rom, &game);
 	const char *failure = NULL;
-	if (r == ZN_OK) {
-		*listener = stage(*system, game) ? -1 : listen_local(SOCK_STREAM);
+	if (r == ZN_OK && linked) {
+		if (row) printf("OWN %u\n", row);
+		else if (!cfg.host && stage(system, game)) failure = "storage";
+	} else if (r == ZN_OK) {
+		*listener = stage(system, game) ? -1 : listen_local(SOCK_STREAM);
 		if (*listener < 0) failure = "storage";
 	} else if (r == ZN_DECLINED) failure = "declined";
 	else if (r == ZN_INCOMPATIBLE) failure = "incompatible";
@@ -753,10 +833,108 @@ static const char *negotiate(int *listener, unsigned *system)
 	else failure = "connection";
 	zn_close(s);
 	free((void *)rom.data);
-	if (failure) return failure;
-	uint8_t ready = 'R', reply;
-	if (!peer_send(&ready, 1) || !peer_recv(&reply, 1) || reply != ready) return "connection";
-	return NULL;
+	return settled(failure);
+}
+
+/* The line and the connection with it. This program's copy stays open: the
+ * launcher's is a copy of it, and macOS ends the reading side of a socket whose
+ * only copy is still on its way. */
+static bool give(int fd)
+{
+	char line[] = "LINKED\n";
+	union { struct cmsghdr head; char room[CMSG_SPACE(sizeof(int))]; } ctl = { 0 };
+	struct iovec v = { line, sizeof line - 1 };
+	struct msghdr m = { .msg_iov = &v, .msg_iovlen = 1, .msg_control = ctl.room, .msg_controllen = sizeof ctl.room };
+	struct cmsghdr *c = CMSG_FIRSTHDR(&m);
+
+	c->cmsg_level = SOL_SOCKET;
+	c->cmsg_type = SCM_RIGHTS;
+	c->cmsg_len = CMSG_LEN(sizeof fd);
+	memcpy(CMSG_DATA(c), &fd, sizeof fd);
+	fflush(stdout);
+	return sendmsg(STDOUT_FILENO, &m, MSG_NOSIGNAL) == (ssize_t)v.iov_len;
+}
+
+/* Exactly these bytes, as the first ones on `fd`, before `end` */
+static bool opens_with(int fd, const uint8_t *key, size_t n, int64_t end)
+{
+	uint8_t b[32];
+	size_t used = 0;
+	while (used < n) {
+		if (wait_until(fd, POLLIN, -1, end) != 1) return false;
+		const ssize_t k = recv(fd, b + used, n - used, 0);
+		if (k <= 0) return false;
+		used += (size_t)k;
+	}
+	return !CRYPTO_memcmp(b, key, n);
+}
+
+/* On a USB cable the two games have a connection of their own: each transfer
+ * between two Game Boys waits for the other one's byte, and through this
+ * program and its TLS a byte takes three times as long. It is between the same
+ * two addresses as the secured one, and opens with a key that was said there.
+ * Over the air the games' bytes stay in the secured one. */
+enum { KEY = 16, THROUGH = -2 };
+
+/* The connection, -1 for none, or THROUGH */
+static int games_host(void)
+{
+	uint8_t offer[2 + KEY] = {0}, in;      /* the port, big-endian, 0 for none */
+	struct sockaddr_in a, other;
+	socklen_t n = sizeof a;
+	int door, fd = -1;
+
+	if (!cfg.direct) return peer_send(offer, sizeof offer) ? THROUGH : -1;
+	door = bound(SOCK_STREAM, cfg.own, 0);
+	if (door < 0) return -1;
+	if (!listen(door, 1) && !getsockname(door, (struct sockaddr *)&a, &n) && RAND_bytes(offer + 2, KEY) == 1 &&
+	    peer_address(&other) && memcpy(offer, &a.sin_port, 2) && peer_send(offer, sizeof offer)) {
+		const int64_t end = now() + 5 * FIND_MS;
+		while (fd < 0 && wait_until(door, POLLIN, -1, end) == 1) {
+			n = sizeof a;
+			fd = accept(door, (struct sockaddr *)&a, &n);
+			if (fd >= 0 && (a.sin_addr.s_addr != other.sin_addr.s_addr || fcntl(fd, F_SETFL, O_NONBLOCK) ||
+			                !opens_with(fd, offer + 2, KEY, end))) { close(fd); fd = -1; }
+		}
+	}
+	close(door);
+	in = 1;
+	if (fd >= 0 && !peer_send(&in, 1)) { close(fd); fd = -1; }
+	return fd;
+}
+
+static int games_join(void)
+{
+	uint8_t offer[2 + KEY], in;
+	struct sockaddr_in a;
+
+	if (!peer_recv(offer, sizeof offer) || !peer_address(&a)) return -1;
+	memcpy(&a.sin_port, offer, 2);
+	if (!a.sin_port) return THROUGH;
+	const int fd = reach(&a);
+	if (fd < 0 || (send(fd, offer + 2, KEY, MSG_NOSIGNAL) == KEY && peer_recv(&in, 1) && in == 1)) return fd;
+	close(fd);
+	return -1;
+}
+
+/* Two Game Boys and the cable between them. Each launcher says UP once its game
+ * is held, on the core that has the link, where it takes the cable. Then each
+ * has its end of the cable for the core (mk/patches/gambatte-link.patch), and
+ * this program stays and watches the other one, as the core cannot while it
+ * waits in its read. */
+static const char *link_games(void)
+{
+	const int one = 1;
+	int ends[2] = { -1, -1 };
+
+	if (!launcher_says("UP\n") || !peer_both()) return "connection";
+	int fd = cfg.host ? games_host() : games_join();
+	if (fd == THROUGH) fd = socketpair(AF_UNIX, SOCK_STREAM, 0, ends) ? -1 : ends[1];
+	else if (fd >= 0 && setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one)) return "connection";
+	if (fd < 0) return "connection";
+	games = fd;
+	/* Without O_NONBLOCK: the core waits in its read */
+	return !fcntl(fd, F_SETFL, 0) && give(fd) && peer_link(ends[0]) ? NULL : "connection";
 }
 
 static bool arguments(int argc, char **argv)
@@ -770,14 +948,13 @@ static bool arguments(int argc, char **argv)
 	for (int i = 2; i < argc; i += 2) {
 		const char *key = argv[i], *v = argv[i + 1];
 		if (v && !strcmp(key, "--label")) { cfg.label = v; continue; }
-		if (v && !strcmp(key, "--title")) { cfg.title = v; continue; }
+		if (v && !strcmp(key, "--name")) { cfg.name = v; continue; }
 		if (!v || !*v) return false;
 		if (!strcmp(key, "--bind")) {
 			if (inet_pton(AF_INET, v, &cfg.own) != 1) return false;
 		} else if (!strcmp(key, "--peer")) {
 			if (inet_pton(AF_INET, v, &cfg.other) != 1 || !local_ip(cfg.other)) return false;
-		} else if (!strcmp(key, "--nearby") && !strcmp(v, "1")) cfg.nearby = true;
-		else if (!cfg.browser && !strcmp(key, "--cable") && !strcmp(v, "1")) cfg.cable = true;
+		} else if (!cfg.browser && !strcmp(key, "--direct") && !strcmp(v, "1")) cfg.direct = true;
 		else if (!strcmp(key, "--relay")) cfg.relay = v;
 		else if (cfg.browser && !strcmp(key, "--web")) cfg.web = v;
 		else if (cfg.browser && !strcmp(key, "--lang")) cfg.lang = v;
@@ -806,15 +983,14 @@ static bool arguments(int argc, char **argv)
 			cfg.port = (unsigned)port;
 		} else return false;
 	}
-	if (cfg.cable) return cfg.label && *cfg.label && cfg.title && cable_own(cfg.own) && cfg.host == !cfg.other.s_addr &&
-	                      !cfg.relay && !cfg.nearby && !cfg.dir && !cfg.rom && !cfg.core && !cfg.cores &&
-	                      !cfg.library && !cfg.system;
-	if (cfg.title || (cfg.label && !cfg.host && !cfg.browser)) return false;
+	if ((cfg.label && !cfg.rom && !cfg.share) || (cfg.direct && !cfg.host)) return false;
 	if (cfg.browser && (!cfg.web || *cfg.web != '/' || !cfg.rom == !cfg.share || (cfg.open && cfg.again) ||
-	                    cfg.other.s_addr || cfg.relay || cfg.nearby || cfg.library || cfg.system || cfg.core ||
+	                    cfg.other.s_addr || cfg.relay || cfg.library || cfg.system || cfg.core ||
 	                    cfg.cores)) return false;
 	if (cfg.share) return *cfg.share == '/';
-	if ((cfg.relay && (cfg.nearby || cfg.other.s_addr)) || !cfg.dir || cfg.dir[0] != '/' || lstat(cfg.dir, &st) || !S_ISDIR(st.st_mode) ||
+	/* Of two handhelds the guest has the other one's address, or a relay */
+	if (cfg.relay ? cfg.other.s_addr != 0 : !cfg.browser && !cfg.host && !cfg.other.s_addr) return false;
+	if (!cfg.dir || cfg.dir[0] != '/' || lstat(cfg.dir, &st) || !S_ISDIR(st.st_mode) ||
 	    st.st_uid != geteuid() || (st.st_mode & 077) ||
 	    snprintf(local.sun_path, sizeof local.sun_path, "%s/play.sock", cfg.dir) >= (int)sizeof local.sun_path)
 		return false;
@@ -856,19 +1032,44 @@ static const char *browser(void)
 	return ds_serve(page, &game);
 }
 
+/* The other handheld, in TLS and with its name said. On the two's own network
+ * the first one that says what a ZyperOS handheld says is in; any other one,
+ * a silent one too, takes no seat and the host waits on. */
+static const char *meet(unsigned *system)
+{
+	const char *error = "network";
+	int fd;
+
+	if (cfg.relay) {
+		if ((fd = room_open(cfg.own, cfg.relay, cfg.host)) < 0) return error;
+		if (!peer_pair(cfg.host, fd, confirm)) return "pair";
+		error = greet(system);
+	} else if (find_open()) {
+		puts("WAIT");
+		while ((fd = find_next()) >= 0) {
+			error = peer_pair(cfg.host, fd, NULL) ? greet(system) : "connection";
+			if (!error || !cfg.host) break;
+			peer_close();
+			if (!strcmp(error, "version")) other_version(true);
+			error = "network";
+		}
+		find_close();
+	}
+	if (!error) peer_setup();
+	return error;
+}
+
 static const char *run(void)
 {
 	if (!network()) return "network";
 	if (cfg.browser) return browser();
-	if (cfg.cable) return cable_meet(&(cable_end){ cfg.host, cfg.own, cfg.other, cfg.port, cfg.label, cfg.title });
-	int fd = cfg.relay ? room_open(cfg.own, cfg.relay, cfg.host) : find_peer();
-	if (fd < 0) return "network";
-	if (!peer_pair(cfg.host, fd, confirm)) return "pair";
 	int listener = -1;
-	unsigned system;
-	const char *error = negotiate(&listener, &system);
+	unsigned system = 0;
+	const char *error = meet(&system);
+	if (!error) error = negotiate(&listener, system);
 	if (!error) {
 		printf("READY %s\n", zn_profiles[system].tag);
+		if (zn_profiles[system].cable) return link_games();
 		int local_fd = peer_attach(listener);
 		if (local_fd < 0) error = "connection";
 		else if (zn_profiles[system].transport == MP_RADIO) {

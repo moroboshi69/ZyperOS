@@ -91,8 +91,8 @@
 #define DS_TILE_MARK            72
 #define DS_TILE_MARK_SUB        64
 #define DS_TILE_PIXEL           100
-#define DS_TILE_PIXEL_MID       82
-#define DS_TILE_PIXEL_NAME      144
+#define DS_TILE_PIXEL_MID       91
+#define DS_TILE_PIXEL_NAME      160
 #define DS_LIST_MARK            64
 #define DS_LIST_ROW_GAP         12
 #define DS_LIST_PAD_Y           14

@@ -107,7 +107,8 @@ def check(root, stack, remote, missing, network=None):
         if game.exists():
             args += ['--system', 'NDS', '--rom', game]
         process = subprocess.Popen([*space[seat], broker, *args, '--bind', own[seat],
-                                    *endpoint, '--dir', side / 'net'], stdin=subprocess.PIPE,
+                                    *endpoint, *(['--peer', own[0]] if seat and not remote else []),
+                                    '--dir', side / 'net'], stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, bufsize=0)
         stack.callback(stop, process)
         brokers.append(process)
@@ -118,24 +119,20 @@ def check(root, stack, remote, missing, network=None):
             else:
                 room = (line(process, 'ROOM ')[5:] + '\n').encode()
                 assert len(room) == 9 and room[:-1].isdigit()
-    if line(brokers[0], 'PAIR ') != line(brokers[1], 'PAIR '):
-        raise RuntimeError('pairing codes differ')
+    # Through a relay, which others run, both players compare a code. In the
+    # same room nobody is asked anything.
+    if remote:
+        if line(brokers[0], 'PAIR ') != line(brokers[1], 'PAIR '):
+            raise RuntimeError('pairing codes differ')
+        for p in brokers:
+            p.stdin.write(b'YES\n')
     for p in brokers:
-        p.stdin.write(b'YES\n')
-    line(brokers[1], 'TITLE ')
+        line(p, 'PEER ')
     if missing:
-        assert line(brokers[0], 'SEND ') == f'SEND {cartridge.stat().st_size}'
-        brokers[0].stdin.write(b'YES\n')
-        assert line(brokers[1], 'TAKE ') == f'TAKE {cartridge.stat().st_size}'
-        brokers[1].stdin.write(b'YES\n')
-    for p in brokers:
-        line(p, 'LOBBY NDS')
-    # One skip must reach the other launcher. Neither side can enter
-    # the game until both have completed pairing and ROM verification.
-    first = int(remote)
-    brokers[first].stdin.write(b'YES\n')
-    line(brokers[1-first], 'SKIP')
-    brokers[1-first].stdin.write(b'YES\n')
+        for p in brokers:
+            assert line(p, 'COPY ') == f'COPY {cartridge.stat().st_size}'
+            while line(p, 'COPIED ') != f'COPIED {cartridge.stat().st_size}':
+                pass
     for p in brokers:
         line(p, 'READY NDS')
     for seat, side in enumerate(sides):

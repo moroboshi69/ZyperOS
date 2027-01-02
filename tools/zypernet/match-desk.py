@@ -3,8 +3,13 @@
 """A match between two launchers in desk mode, each with its own resident
 Diatom, card and broker, over loopback. No display, no LAN, no game's file.
 
-From A to the match's first frame the panel shows the page that says Starting
-and then the game: never the home, on both sides, started from the shelf and
+The host opens its page, the guest picks it by its name, and no other press is
+made on either one. They meet on the host's own network, whatever Wi-Fi network
+each of them is on, which here has an address that nobody can be met at. That
+network is gone with B, and with the match. The guest's list follows the hosts
+that come and go, and a network that does not start is said and can be tried again.
+Then the panel shows the page that says Starting and the
+game: never the home, on both sides, started from the shelf and
 over a running game. Then MENU on one and what the other one shows, the level
 keys on both, Resume and Quit; and a solo game's save and auto state, byte for
 byte, after a match that closed it.
@@ -30,9 +35,13 @@ from types import SimpleNamespace
 
 helpers = runpy.run_path(str(Path(__file__).with_name('hint-desk.py')))
 root, request = helpers['root'], helpers['request']
+png_pixels = runpy.run_path(str(root / 'tools/loadstate-check.py'))['png_pixels']
 pictures = Path(sys.argv[1]).resolve() if sys.argv[1:] and __name__ == '__main__' else None
 LOST = '(message)|Link lost'
 SHELVES = ('systems', 'games')
+HOME = '192.168.7.7'        # on a Wi-Fi network that no match may use: nothing binds it here
+ACCENT = (0xbe, 0xf2, 0x3c)     # design/mock/tokens.js
+NEAR_MAX = 8                # src/zypernet/launcher/near.h
 ROM = b'NES\x1a' + bytes(16380)
 
 
@@ -54,8 +63,12 @@ def port():
 
 
 class Handheld:
-    def __init__(self, tmp, device, name, number, seconds=60):
+    space = ()                  # before the launcher's command: a network namespace (reach-check.py)
+
+    def __init__(self, tmp, device, name, number, wifi=True, seconds=60):
         self.seconds, self.device, self.name = seconds, device, name
+        self.air = tmp / 'air'      # the handhelds' own networks: one file each, for both launchers
+        self.air.mkdir(exist_ok=True)
         self.home = tmp / name
         self.home.mkdir()
         # Its own copy of tools/desk: the folders are the module's
@@ -78,12 +91,23 @@ class Handheld:
         env.update(SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy', SDL_RENDER_DRIVER='software',
                    ZYPEROS_DESK_FORCE='1', ZYPEROS_DESK_SOCK=str(self.sock), ZYPEROS_FLAG_DIR=str(flags),
                    ZYPEROS_CTL_DIR=str(self.ctl), ZYPEROS_DESK_SHOWN=str(self.shown), **self.games(d.CORES))
+        env['ZYPEROS_DESK_AIR'] = str(self.air)
+        env.pop('ZYPEROS_DESK_WIFI', None)
+        if wifi:
+            env['ZYPEROS_DESK_WIFI'] = HOME
         env.pop('ZYPEROS_HEADLESS', None)
-        self.diatom = d.start_diatom(SimpleNamespace(no_build=True, no_cores=True, device=device), card, env)
+        self.desk, self.env = d, env
+        self.start()
+
+    def start(self):
+        """On, with what is on its card"""
+        for s in (self.sock, self.ctl / 'ctl.sock'):    # of one that ended by no word of its own
+            s.unlink(missing_ok=True)
+        self.diatom = self.desk.start_diatom(SimpleNamespace(no_build=True, no_cores=True, device=self.device), self.card, self.env)
         assert self.diatom, 'Build desktop Diatom first'
-        self.wired(env)
-        with self.log.open('w') as log:
-            self.launcher = subprocess.Popen([root / 'build-native/zyperos', '--device', device], env=env, stdout=log,
+        self.wired(self.env)
+        with self.log.open('a') as log:
+            self.launcher = subprocess.Popen([*self.space, root / 'build-native/zyperos', '--device', self.device], env=self.env, stdout=log,
                                              stderr=log)
         self.wait(lambda: self.sock.exists() and (self.ctl / 'ctl.sock').exists(), 'the launcher')
         self.wait(lambda: self.state()['screen'] == 'systems', 'the home')
@@ -96,7 +120,7 @@ class Handheld:
         shutil.copyfile(root / 'diatom/build/desktop/stubcore.so', cores / 'fceumm_libretro.so')
         (self.card / 'Roms/NES/Duel.nes').write_bytes(ROM)
         (self.card / 'Roms/NES/Solo.nes').write_bytes(ROM[:-1] + b'S')
-        return dict(ZYPEROS_DESK_WIFI='127.0.0.1', STUBCORE_NAME='FCEUmm', STUBCORE_PORTS='2', STUBCORE_SAVE='64',
+        return dict(STUBCORE_NAME='FCEUmm', STUBCORE_PORTS='2', STUBCORE_SAVE='64',
                     STUBCORE_SAVE_WRITE='5:77', STUBCORE_INPUT_LOG=str(self.pads))
 
     def wait(self, test, what):
@@ -181,8 +205,15 @@ class Handheld:
                 p.kill()
 
 
-QUESTIONS = ('Start a temporary match?', 'Do both codes match?', 'Share this game?', 'Play a temporary copy?')
-PAGE = 'Multiplayer|Starting...'
+PAGE = 'Multiplayer|Starting'
+
+
+def choose(h, host):
+    h.tap('a', 'Multiplayer', 'Two Handhelds')
+    h.tap('a', 'Multiplayer', 'Host')
+    if not host:
+        h.tap('right', 'Multiplayer', 'Join')
+    h.tap('a', 'Multiplayer', 'Wireless')
 
 
 def open_page(h, host, over):
@@ -204,26 +235,113 @@ def open_page(h, host, over):
             h.tap('r1', tab)
         h.seek('Multiplayer')
     if over or host:
-        h.tap('a', 'Multiplayer', 'Two Handhelds')
-        h.tap('a', 'Multiplayer', 'Host')
-        if not host:
-            h.tap('right', 'Multiplayer', 'Join')
-    h.tap('a')
-    h.at('Multiplayer', 'Nearby Games')
+        choose(h, host)
+    else:
+        h.tap('a', 'Multiplayer', 'Wireless')
     h.tap('a')
 
 
-def answer(h):
-    """A on each question until the game is there; what the panel showed after the last one"""
-    def step():
-        s = h.state()
-        if s['game']:
-            return True
-        if s['takes'] and (s['focus'] in QUESTIONS or s['screen'] == 'Nearby Games' and s['cursor'] == 0):
-            h.tap('a')
-            h.wait(lambda: h.state()['game'] or h.state()['focus'] != s['focus'], f'answer to {s["focus"]}')
-        return False
-    h.wait(step, 'the match')
+WAITS, LOOKS = 'Waiting for the other ZyperOS handheld', 'Looking for ZyperOS handhelds'
+LIST = 'Wireless', 'Choose the handheld to join'
+NO_NETWORK = '(message)|Wireless did not start.'
+NES_MATCH = 'A temporary match.'
+OWN_COPY = 'Your own copy starts from its save. For another edition, open it first.'
+
+
+def networks(h):
+    return sorted(p.name for p in h.air.iterdir())
+
+
+def chosen(h):
+    """The row in the accent colour once it has glided there: its top and its height"""
+    was, row = None, accent(h)
+    while row != was:
+        was, row = row, accent(h)
+    return row
+
+
+def accent(h):
+    picture = h.home / 'list.png'
+    h.cmd(f'shot {picture}')
+    h.wait(picture.exists, 'its picture')
+    wide, _, lines = png_pixels(picture)
+    picture.unlink()
+    rows = [y for y, line in enumerate(lines) if line[wide * 7 // 8] == ACCENT]
+    assert rows and rows == list(range(rows[0], rows[0] + len(rows))), (h.name, 'no whole row under the cursor', rows)
+    return rows[0], len(rows)
+
+
+def crowd(guest, line):
+    """More handhelds wait than the list takes, each with the longest name: the
+    row under the cursor is always on the page, whole, and a press past the last
+    one is the first"""
+    more = [guest.air / f'ZyperOS-GBC-R36H Pro Max {i:04X}' for i in range(NEAR_MAX + 1)]
+    for p in more:
+        p.touch()
+    row = lambda: guest.state()['cursor']
+    guest.wait(lambda: row() == NEAR_MAX - 1 or guest.tap('up'), 'the last of a full list')
+    guest.tap('down')
+    guest.wait(lambda: row() == 0, 'the first one')
+    first = top, height = chosen(guest)
+    for i in range(1, NEAR_MAX):
+        guest.tap('down')
+        guest.wait(lambda: row() == i, f'row {i + 1} of {NEAR_MAX}')
+        was, (top, tall) = top, chosen(guest)
+        assert tall == height and top >= was, (guest.name, 'row', i, 'at', top, tall, 'after', was, height)
+    assert top > first[0], (guest.name, 'the cursor stayed on one row', top)
+    guest.shot('crowd')
+    guest.tap('down')
+    guest.wait(lambda: row() == 0, 'the first one again')
+    for p in more:
+        p.unlink()
+    guest.wait(lambda: line().startswith(NES_MATCH), 'the host')
+
+
+def meet(host, guest, over):
+    """The guest picks the host by its name, and that is the last press on either side"""
+    def own():
+        return [n for n in networks(host) if n.startswith('ZyperOS-NES-')]
+
+    def again():
+        if over:
+            choose(host, True)
+        host.tap('a')
+    host.at('Multiplayer', WAITS)
+    guest.at(*LIST)
+    assert len(own()) == 1, networks(host)
+    host.shot('waits')
+    # B on that page: the network goes with it, and the guest looks on
+    host.tap('b', *(('Game', 'Multiplayer') if over else ('Multiplayer', 'Wireless')))
+    assert not own(), own()
+    guest.at('Multiplayer', LOOKS)
+    guest.shot('looks')
+    # No network, no wait: it is said, and the next try is as the first one
+    host.air.rename(host.air.with_name('no-air'))
+    again()
+    host.wait(lambda: any(said.startswith(NO_NETWORK) for said in host.shown.read_text().splitlines()[-3:]), 'word of it')
+    host.shot('no-network')
+    host.air.with_name('no-air').rename(host.air)
+    assert not own(), own()
+    host.wait(lambda: not host.state()['message'], 'its end')       # it goes by itself
+    host.at(*(('Game', 'Multiplayer') if over else ('Multiplayer', 'Wireless')))
+    again()
+    host.at('Multiplayer', WAITS)
+    guest.at(*LIST)
+    assert len(own()) == 1, networks(host)
+    # Another one waits near, with a Game Boy game: each row says what its match is
+    other = host.air / 'ZyperOS-GB-Brick 0C11'
+    other.touch()
+    line = lambda: guest.state()['line']
+    guest.wait(lambda: line().startswith(NES_MATCH), 'the host')
+    guest.wait(lambda: line() == OWN_COPY or guest.tap('down'), 'the other one')
+    guest.tap('up')
+    guest.wait(lambda: line().startswith(NES_MATCH), 'the host')
+    guest.shot('list')
+    crowd(guest, line)
+    guest.tap('a')
+    for h in (host, guest):
+        h.wait(lambda: h.state()['game'], 'the match')
+    other.unlink()
 
 
 def saves(h):
@@ -294,20 +412,18 @@ def silence(host, guest):
 ENDS = {'Quit': quit_menu, 'Quit where it waits': quit_held, 'POWER': power, 'the other one gone': silence}
 
 
-def one_match(tmp, devices, host_over, guest_over, end):
+def one_match(tmp, devices, host_over, guest_over, end, wifi):
     number = port()
     hs = []
     try:
         for name, device in zip(('host', 'guest'), devices):
-            hs.append(Handheld(tmp, device, name, number))
+            hs.append(Handheld(tmp, device, name, number, name in wifi))
         host, guest = hs
         if devices[1] == 'brick':
             (guest.card / 'Roms/NES/Duel.nes').unlink()     # copied for the match, and only for it
         open_page(host, True, host_over)
         open_page(guest, False, guest_over)
-        with ThreadPoolExecutor(2) as pool:
-            for job in [pool.submit(answer, h) for h in hs]:
-                job.result()
+        meet(host, guest, host_over)
         for h, over in ((host, host_over), (guest, guest_over)):
             h.runs()
             started(h, over)
@@ -345,6 +461,7 @@ def one_match(tmp, devices, host_over, guest_over, end):
                 h.wait(lambda: not h.state()['game'] and not h.state()['message'], 'the shelf')
             assert saves(h) == was, (h.name, 'a match changed a save')
             if h.launcher.poll() is None:
+                assert not networks(h), (h.name, 'still on', networks(h))
                 h.play('Solo')
     except BaseException:
         for h in hs:
@@ -356,8 +473,8 @@ def one_match(tmp, devices, host_over, guest_over, end):
             h.close()
 
 
-CASES = [(('pixel2', 'r36s'), False, False, 'Quit where it waits'), (('pixel2', 'r36s'), True, True, 'Quit'),
-         (('pixel2', 'brick'), False, True, 'the other one gone'), (('brick', 'pixel2'), True, False, 'POWER')]
+CASES = [(('pixel2', 'r36s'), False, False, 'Quit where it waits', ()), (('pixel2', 'r36s'), True, True, 'Quit', ('host',)),
+         (('pixel2', 'brick'), False, True, 'the other one gone', ('host', 'guest')), (('brick', 'pixel2'), True, False, 'POWER', ('guest',))]
 
 
 def main():
@@ -368,11 +485,11 @@ def main():
             tmp = Path(scratch) / str(i)
             tmp.mkdir()
             jobs.append((case, pool.submit(one_match, tmp, *case)))
-        for (devices, host_over, guest_over, end), job in jobs:
+        for (devices, host_over, guest_over, end, wifi), job in jobs:
             what = ', '.join(f'{d} {"over a game" if over else "from the shelf"}'
                              for d, over in zip(devices, (host_over, guest_over)))
             error = job.exception()
-            print(f'match desk: {what}, ended by {end}: {"FAILED, " + str(error) if error else "passed"}')
+            print(f'match desk: {what}, {' and '.join(wifi) or 'neither'} on Wi-Fi, ended by {end}: {"FAILED, " + str(error) if error else "passed"}')
             failed += bool(error)
     sys.exit(failed > 0)
 

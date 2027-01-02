@@ -665,8 +665,8 @@ typedef struct {
 	 * shape alone */
 	int  panel_h_um;
 	/* RUN paused=1: the game starts paused, as the launcher's start straight
-	 * back into a game and its Link Cable page after a start again on
-	 * Gambatte want it: nothing of it seen or heard before the launcher's
+	 * back into a game and a game that another handheld waits for want
+	 * it: nothing of it seen or heard before the launcher's
 	 * PAUSE, which comes after the lines it sends with the game, then the
 	 * frame it is paused at and PAUSED. Absent or anything but "1", it runs
 	 * at once, as ever */

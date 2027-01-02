@@ -120,10 +120,6 @@ static const cq_def CQ[CQ_COUNT] = {
 	                       S_DOWNLOADS_DELETE_CHEATS_BODY, CANCEL, DEL, CQ_LOSES },
 	/* My call after the lab (2026-11-23): Bluetooth's Forget asks, as Wi-Fi's does */
 	[CQ_BT_FORGET] = { "bt-forget", S_BT_FORGET_HEADING, S_BT_FORGET_ASK, NONE, CANCEL, S_BT_FORGET, CQ_LOSES },
-	/* My decision, 2026-11-27: the link is Gambatte's, so on mGBA the
-	 * game starts again on it; play since its last save is lost */
-	[CQ_LINK_GAMBATTE] = { "link-gambatte", S_LINK_GAMBATTE_HEADING, S_LINK_GAMBATTE_ASK,
-	                       S_LINK_GAMBATTE_LOST, CANCEL, S_LINK_GAMBATTE_YES, CQ_LOSES },
 	/* My call, 2026-11-30, from the Discord: the Test channel says what it
 	 * means before it is on; Stable comes back with no question, so nothing
 	 * is lost */
@@ -289,11 +285,7 @@ static const cq_def CQ[CQ_COUNT] = {
 	[CQ_WIFI_STOP_USERS] = { "wifi-stop-users", S_MENU_WIFI, S_QUICKRADIO_STOP_USERS, NONE, CANCEL, S_KEYHINT_STOP, 0 },
 	[CQ_WIFI_OFF_PLAYER] = { "wifi-off-player", S_FNSWITCH_WIFI_OFF, S_QUICKRADIO_WIFI_OFF_ASK, S_QUICKRADIO_WIFI_OFF_PLAYER,
 	                       CANCEL, S_KEYHINT_TURN_OFF, 0 },
-	[CQ_WIFI_OFF_LINK] = { "wifi-off-link", S_FNSWITCH_WIFI_OFF, S_QUICKRADIO_WIFI_OFF_ASK, S_QUICKRADIO_WIFI_OFF_LINK,
-	                       CANCEL, S_KEYHINT_TURN_OFF, 0 },
 	[CQ_HOT_OFF_PLAYER] = { "hot-off-player", S_SYSMENU_HOTSPOT, S_QUICKRADIO_HOT_OFF_ASK, S_QUICKRADIO_WIFI_OFF_PLAYER,
-	                       CANCEL, S_KEYHINT_TURN_OFF, 0 },
-	[CQ_HOT_OFF_LINK] = { "hot-off-link", S_SYSMENU_HOTSPOT, S_QUICKRADIO_HOT_OFF_ASK, S_QUICKRADIO_WIFI_OFF_LINK,
 	                       CANCEL, S_KEYHINT_TURN_OFF, 0 },
 	[CQ_HOT_OFF_XFER] = { "hot-off-xfer", S_SYSMENU_HOTSPOT, S_QUICKRADIO_HOT_OFF_ASK, S_QUICKRADIO_WIFI_OFF_XFER,
 	                       CANCEL, S_KEYHINT_TURN_OFF, 0 },

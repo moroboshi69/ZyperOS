@@ -58,7 +58,7 @@ static bool screenshare_on(void) { return g_share_on; }
 static const char *screenshare_host(void) { return HOME; }
 static int  screenshare_port(void) { return 81; }
 static bool dev_ssh_has_name(void) { return false; }
-static bool link_holds_radio(void) { return false; }
+static bool zn_own_radio(void) { return false; }
 static bool share_holds_radio(void) { return false; }
 static void screenshare_known_as(const char *name, bool front)
 {

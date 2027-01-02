@@ -6,16 +6,31 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Native broker. Takes ownership of an already connected socket. Compare
- * the TLS channel code on both screens before exchanging any game data.
+/* Native broker. Takes ownership of an already connected socket. With
+ * `confirm` the TLS channel code is compared on both screens before any game
+ * data, for a connection that somebody else carries. With NULL the two are on
+ * one network or one cable: TLS hides what they say from the rest of it, and
+ * one that says nothing for 5 s is not waited for, until peer_setup.
  * Keep the launcher's pipe open until the end of the session. */
 bool peer_pair(bool host, int fd, bool (*confirm)(unsigned code));
+/* Both know who the other one is: what follows has the time of a large game
+ * and of a slow card. */
+void peer_setup(void);
 /* Wait for local input or a remote cancellation during a question.
  * The deadline is in milliseconds on CLOCK_MONOTONIC. */
-bool peer_wait_answer(bool pairing, int64_t end);
-bool peer_wait_lobby(int64_t end);
+bool peer_wait_answer(int64_t end);
 int peer_attach(int listener);
 bool peer_relay(int local);
+/* Both launchers are ready to go on: this one has said so. */
+bool peer_both(void);
+/* The cable between two Game Boys, for as long as both are there (heard.h).
+ * `local` is this program's end of the game's own, and what is said there goes
+ * through. With -1 the two games have a connection of their own beside this
+ * one. True when this side ended it. */
+bool peer_link(int local);
+/* Where the other one is, for a second connection to it */
+struct sockaddr_in;
+bool peer_address(struct sockaddr_in *out);
 
 /* Developer tool, one session per process. Host binds ip, guest connects to
  * ip. Numeric IPv4 only. A host may pass port zero. stderr gets LISTENING

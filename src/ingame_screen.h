@@ -118,20 +118,16 @@ void gm_backdrop(app *a, void *ctx, float k);
  * and a shot's --gm-source */
 void gm_preview_frame(SDL_Texture *bg);
 /* Who else can play the paused game, and by what: the in-game menu's
- * Multiplayer row (Link Cable where that is all there is) and Quick Settings'
- * tile are both made of this, so neither says what the other does not. */
+ * Multiplayer row and Quick Settings' tile are both made of this, so neither says what the other does not. */
 typedef struct {
 	bool page;     /* Multiplayer has a page: a match, or a second player in the game as it is */
 	bool second;   /* ...the second player: a browser, a USB controller, Take Turns */
-	bool link;     /* the Game Boy's Link Cable */
 } gm_players;
 gm_players gm_players_here(app *a);
-/* The Link Cable has no adapter to play over */
-bool gm_link_quiet(void);
 /* How it is now, as the row says it, NULL for no word; `on`: somebody plays or is waited for */
 const char *gm_players_value(const gm_players *p, bool *on);
-/* A on the row and on the tile, over `over` and `ctx`: Multiplayer's page, or
- * the Link Cable's. Back from it, the game goes on with the other player, or
+/* A on the row and on the tile, over `over` and `ctx`: Multiplayer's page.
+ * Back from it, the game goes on with the other player, or
  * it is on its way out, by Quit, by a match of its own or by POWER. */
 typedef enum { GM_PLAY_BACK, GM_PLAY_ON, GM_PLAY_OUT } gm_play_end;
 gm_play_end gm_players_open(app *a, const gm_players *p, SDL_Texture *bg, const menu_style *over, void *ctx);
@@ -206,18 +202,5 @@ const menu_choice *gm_choices(app *a, const gm_ui *u);
 
 /* --rows-report: the in-game menu's Game and Display tabs (menu_rows_print) */
 void gm_rows_report(app *a);
-
-/* The Link Cable's page over a game just started on Gambatte for it (the
- * question on mGBA, link_restart_on_core), then the game goes on */
-void game_link_open(app *a);
-/* The other handheld's menu is open and Diatom holds this game for it
- * (PAUSED for=link): link_held over the paused frame, then the game goes
- * on, or X quits it */
-void game_link_held(app *a);
-/* The other linked handheld's game went (DESIGN.md 11.72): Diatom holds this
- * one rather than let it read bytes from nobody (PAUSED for=linklost), and
- * link_lost_ask asks what next over the paused frame; linked again or alone,
- * the game goes on as from the menu, and Quit ends it as the menu's Quit */
-void game_link_lost(app *a);
 
 #endif

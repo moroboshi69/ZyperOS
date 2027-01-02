@@ -427,6 +427,8 @@ long wifi_down_begin(void)
 	return spawn_child(argv);
 }
 
+static char g_temp_id[16];       /* wifi_join_temp's network, while there is one */
+
 /* Saved networks, so the list can say which ones are already known. */
 static int nets_read(char *text, char list[][WIFI_SSID_MAX], int max)
 {
@@ -1089,7 +1091,7 @@ bool wifi_remember(const char *ssid, const char *key_mgmt, const char *psk)
 	char out[256], id[16];
 	char *nl, *v;
 
-	if (!ssid || !*ssid || saved_id(ssid, id, sizeof id) == 0) return false;
+	if (!ssid || !*ssid || g_temp_id[0] || saved_id(ssid, id, sizeof id) == 0) return false;
 	if (wpa(out, sizeof out, "add_network", NULL, NULL, NULL) != 0) return false;
 	/* the id is the last line, as wifi_connect reads it */
 	v = out;
@@ -1114,7 +1116,6 @@ bool wifi_remember(const char *ssid, const char *key_mgmt, const char *psk)
 
 /* ---- a network for a while (the Link Cable) -------------------------------- */
 
-static char g_temp_id[16];
 static bool g_temp_was_off;
 static unsigned g_temp_asked;    /* the join's last question */
 static bool     g_temp_heard;    /* ...and it was answered */
@@ -1204,6 +1205,15 @@ void wifi_join_temp_end(void)
 	wpa(out, sizeof out, "reassociate", NULL, NULL, NULL);
 }
 
+void wifi_join_temp_left(void)
+{
+	char out[256];
+
+	if (!wpa_running()) return;
+	fprintf(stderr, "wifi: the saved networks back, after a launcher that left another handheld's joined\n");
+	wpa(out, sizeof out, "reconfigure", NULL, NULL, NULL);
+}
+
 #else  /* host build: no radio, and the shelf still has to run */
 
 bool wifi_dual_band(void) { return false; }
@@ -1250,5 +1260,6 @@ bool wifi_join_temp(const char *ssid, const char *bssid, const char *psk)
 }
 int  wifi_join_temp_poll(char *ip, int n) { (void)ip; (void)n; return -1; }
 void wifi_join_temp_end(void) { }
+void wifi_join_temp_left(void) { }
 
 #endif

@@ -40,7 +40,7 @@ bool share_busy(void);
 const char *share_busy_text(void);
 /* It has the radio for itself (its own network, another handheld's, or a
  * scan for one): Developer Mode's SSH over Wi-Fi and the handheld's name
- * end meanwhile, as on the Link Cable's network (link_holds_radio) */
+ * end meanwhile, as on the own network of two in a game (zn_own_radio) */
 bool share_holds_radio(void);
 /* Hosting or joining, not a scan alongside the current Wi-Fi network. */
 bool share_private_network(void);

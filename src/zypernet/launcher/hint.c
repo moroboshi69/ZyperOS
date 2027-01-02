@@ -5,7 +5,7 @@
 
 #include "../../app.h"
 #include "../../card2io.h"
-#include "link.h"
+#include "../../linked_screen.h"
 #include "../../notice.h"
 #include "../../noticeq.h"
 #include "../../panel.h"
@@ -111,7 +111,7 @@ void multiplayer_hint_begin(const system_cfg *q, const char *folder, const char 
 void multiplayer_hint_tick(void)
 {
 	if (!hint.state.armed || !plat_resident_has_picture() || plat_resident_stop_asked()) return;
-	bool together = zn_seat_now() != ZN_SEAT_OFF || link_state_now() != LINK_OFF;
+	bool together = zn_seat_now() != ZN_SEAT_OFF || linked_on();
 	bool busy = g_nq.n || (int32_t)(plat_now_ms() - g_nq.busy_until) < 0;
 	if (!mp_hint_due(&hint.state, plat_resident_started(), plat_resident_multiplayer(), together, busy)) return;
 	nq_item it = { .kind = NQ_MULTIPLAYER, .art = TOASTART_PAD, .ms = MP_HINT_MS };

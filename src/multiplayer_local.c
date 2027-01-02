@@ -10,7 +10,8 @@
 #include "ctl_channel.h"
 #include "dlq.h"
 #include "levels.h"
-#include "link_screen.h"
+#include "linkpanel.h"
+#include "linked_screen.h"
 #include "ingame_screen.h"
 #include "launch_screen.h"
 #include "lidrun.h"
@@ -62,6 +63,16 @@ const match_play *match_playing(void)
 	return g_playing ? &g_play : NULL;
 }
 
+bool match_temporary(void) { return g_playing && !g_play.own_saves; }
+
+void match_linked(bool on, bool own)
+{
+	if (own) {
+		g_play = (match_play){ .sys = -1, .match = GM_MATCH_LINKED, .own_saves = true };
+		g_playing = on;
+	} else if (g_playing) g_play.match = on ? GM_MATCH_LINKED : GM_MATCH_HERE;
+}
+
 void multiplayer_match_tick(void)
 {
 	/* Every menu and page over the match goes, at once and at each pass, as
@@ -76,7 +87,7 @@ void multiplayer_match_tick(void)
 static void held_panel(app *a, SDL_Texture *bg, float k)
 {
 	paused_backdrop(a, bg, k);
-	link_held_match(a);
+	linkpanel_held(a, T(S_MULTIPLAYER_HELD));     /* a match says no name of the other handheld's */
 #ifdef ZYPEROS_DESK
 	desk_note_focus(T(S_MULTIPLAYER_ROW), -1, T(S_MULTIPLAYER_HELD));
 #endif
@@ -97,7 +108,7 @@ void multiplayer_match_shot(int sys, const game_entry *game, gm_match match)
 
 /* Over the game while the other handheld's menu is open, until that one goes
  * on. MENU opens this one's own menu, and from there this player says when
- * it goes on; X is Quit, as on the Link Cable's same panel. */
+ * it goes on; X is Quit, as in a linked game. */
 typedef enum { HELD_ON, HELD_MENU, HELD_QUIT } held_end;
 
 static held_end held_match(app *a, SDL_Texture *bg)
@@ -187,10 +198,11 @@ static const char *ended(int result, bool pair)
 
 /* `pair`: with the other handheld of this session, by the DS's radio or with
  * the same game on both; NULL for a match on this one alone */
-static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mode mode, zn_path *ready, const mp_session *pair)
+static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mode mode, zn_path *ready, mp_room *room)
 {
+	const mp_session *pair = room ? &room->session : NULL;
 	const mp_profile *p = pair ? pair->profile : mp_system(s->tag);
-	const bool radio = pair && p && p->transport == MP_RADIO, dual = g_game_dual;
+	const bool radio = pair && p && p->transport == MP_RADIO, cable = pair && p && p->cable, dual = g_game_dual;
 	char core[1024], rom[LIB_PATH * 2], dir[] = "/tmp/zypernet-local.XXXXXX", keys[1024], map[320], pause[sizeof dir + 16];
 	mp_launch run;
 	int rn, cn, sys, lent = -1;
@@ -217,7 +229,7 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 	if (!plat_resident_await(1000, &waited) && !plat_resident_start()) goto failed;
 	/* An older resident ignores unknown RUN fields. Do not start a match
 	 * unless this one explicitly supports temporary save isolation. */
-	if (!plat_resident_temporary() || (pair && !(radio ? plat_resident_radio() : plat_resident_match()))) { error = T(S_MULTIPLAYER_CORE); goto failed; }
+	if (!plat_resident_temporary() || (pair && !cable && !(radio ? plat_resident_radio() : plat_resident_match()))) { error = T(S_MULTIPLAYER_CORE); goto failed; }
 	if (!mkdtemp(dir)) goto failed;
 
 	/* What the menus over it are about: the game's system here, or for one
@@ -237,7 +249,7 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 	if (radio)
 		snprintf(keys, sizeof keys, "paused=1\ttemporary=1\tscreens=2\tradio=%s\tseat=%d\tsaves=%s",
 		         run.socket, pair->host ? 0 : 1, dir);
-	else if (pair)
+	else if (pair && !cable)
 		snprintf(keys, sizeof keys, "paused=1\ttemporary=1\tmatch=%s\tsystem=%s\tseat=%d\tsaves=%s",
 		         run.socket, p->system, pair->host ? 0 : 1, dir);
 	else snprintf(keys, sizeof keys, "paused=1\ttemporary=1\tsaves=%s", dir);
@@ -258,7 +270,7 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 	}
 	g_ctl_game = (ctl_game_state){ .on = true, .since = (long)time(NULL) };
 	snprintf(g_ctl_game.tag, sizeof g_ctl_game.tag, "%s", p->tag);
-	snprintf(g_ctl_game.core, sizeof g_ctl_game.core, "%s", p->core);
+	snprintf(g_ctl_game.core, sizeof g_ctl_game.core, "%s", cable ? p->cable : p->core);
 	snprintf(g_ctl_game.name, sizeof g_ctl_game.name, "%s", s->name);
 	memcpy(g_ctl_game.path, rom, (size_t)rn + 1);
 	screen_shader_apply();
@@ -282,6 +294,14 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 		if (stopping || !a->running || want_quit || plat_run_power_pressed() || !strcmp(why, "quit")) {
 			stopping = true;
 			if (!plat_resident_stop_asked()) gm_quit();
+		} else if (!played && cable) {
+			/* Its first frame waits for the cable, as the other one's does */
+			SDL_Texture *bg = load_paused(a->r);
+
+			played = linked_copy(a, bg, room, dir) && resume_match();
+			stopping = !played;
+			if (stopping && !plat_resident_stop_asked()) gm_quit();
+			if (bg) SDL_DestroyTexture(bg);
 		} else if (!played) {
 			bool go = pair || setup(a, s, g, p, mode, ready);
 			if (!go && mode != MP_PHONE) error = T(mode == MP_USB ? S_MULTIPLAYER_USB_NONE : S_MULTIPLAYER_FAILED);
@@ -298,12 +318,15 @@ static bool match(app *a, const system_cfg *s, const game_entry *g, mp_local_mod
 		else if (!strcmp(why, "power")) { mk_lock_by_power(); game_lock(a); }
 		else if (!strcmp(why, "quick")) game_sheet(a);
 		else if (!strcmp(why, "lid")) game_lid(a);
+		else if (cable && !strcmp(why, "link")) linked_held(a);
+		else if (cable && !strcmp(why, "linklost")) linked_lost(a);
 		else if (pair && !strcmp(why, "link")) held_over_game(a);
 		else game_menu(a);
 		levels_game_paused(false);
 		g_ctl_game.paused = false;
 	}
 	radio_tip = false;
+	if (cable) linked_end(a);
 	const char *last = ended(result, pair != NULL);
 	if (last) error = last;
 	if (!pair) {
@@ -337,10 +360,10 @@ bool multiplayer_local(app *a, const system_cfg *s, const game_entry *g, mp_loca
 	return mode != MP_WIRELESS && match(a, s, g, mode, ready, NULL);
 }
 
-bool multiplayer_wireless(app *a, const mp_session *session, zn_path *way, const game_entry *game)
+bool multiplayer_wireless(app *a, mp_room *room, const game_entry *game)
 {
-	zn_match_way(way);
-	const bool played = session && match(a, NULL, session->host ? game : NULL, MP_WIRELESS, NULL, session);
+	zn_match_way(&room->path);
+	const bool played = match(a, NULL, room->session.host ? game : NULL, MP_WIRELESS, NULL, room);
 	zn_match_way(NULL);
 	return played;
 }

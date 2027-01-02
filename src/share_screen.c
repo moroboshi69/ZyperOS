@@ -35,7 +35,8 @@
 #include "i18n.h"
 #include "keyhints.h"
 #include "levels.h"
-#include "zypernet/launcher/link.h"
+#include "handname.h"
+#include "zypernet/launcher/ownradio.h"
 #include "linkpanel.h"
 #include "ownnet.h"
 #include "panel.h"
@@ -66,9 +67,8 @@
 #include "xfer.h"
 #include "zyperdraw.h"
 
-/* A handheld's own network for Share Games: this, then its name, as the
- * Link Cable's is LINK_SSID_PREFIX and its name; the code makes the
- * password the same way (link_passphrase) */
+/* A handheld's own network for Share Games: this, then its name. The code makes
+ * the password (ownnet_pass) */
 #define SHARE_SSID_PREFIX "ZyperOS-Share-"
 /* "Going on from 753 MB", after the other one is back, stays this long */
 #define SHARE_NOTE_MS 3000u
@@ -114,7 +114,7 @@ static struct {
 	bool hot;                   /* its own network was started (hotspot_start_named) */
 	bool own;                   /* ...and is up */
 	bool hot_failed;            /* ...or did not come up, or went */
-	char code[LINK_CODE_LEN + 1];
+	char code[OWNNET_CODE_LEN + 1];
 	bool recv_bg;               /* games come behind the shelf: their end is a pop-up */
 	/* Their end, kept as it is first seen: the engine keeps a share that
 	 * is over SHARE_GONE_MS and no longer */
@@ -175,7 +175,7 @@ static const char *desk_net(void)
 static const char *desk_net(void) { return NULL; }
 #endif
 
-static const char *self_name(void) { return link_self_name(); }
+static const char *self_name(void) { return handname(); }
 
 static void bytes_text(unsigned long long n, char *out, size_t on)
 {
@@ -515,11 +515,15 @@ void share_start(app *a)
 
 /* A network this one is on, as Sync judges it (sync_tick): a Wi-Fi network
  * joined, or any other it has a way out on (a phone's tether, a wired link,
- * the Simulator's). `name` is the Wi-Fi network's, and empty on another. */
+ * the Simulator's). Not a match's own network, which is the match's alone: the
+ * shelf has one pass between a game and its match, and nothing takes games
+ * there. `name` is the Wi-Fi network's, and empty on another. */
 static bool on_network(char *name, size_t n)
 {
 	char ssid[WIFI_SSID_MAX] = "";
 
+	if (n) name[0] = '\0';
+	if (zn_own_radio()) return false;
 	if (desk_net()) {
 		snprintf(name, n, "%s", "Wi-Fi");
 		return true;
@@ -528,7 +532,6 @@ static bool on_network(char *name, size_t n)
 		snprintf(name, n, "%s", ssid);
 		return true;
 	}
-	if (n) name[0] = '\0';
 	return net_internet(NULL);
 }
 
@@ -654,7 +657,7 @@ bool share_busy(void)
 /* Share Games has the radio for itself: its own network is up (or
  * starting), it is on another handheld's, or it scans for one. Developer
  * Mode's SSH over Wi-Fi and the handheld's name end meanwhile, as they do
- * on the Link Cable's network (link_holds_radio): that network's password
+ * on a match's network (zn_own_radio): that network's password
  * is four digits, which keeps a stranger's games out only as far as the yes
  * on the offer does - a transfer still needs Take Them, and the server
  * takes only what was taken - so nothing else of the handheld is on it. */
@@ -1036,7 +1039,7 @@ static const char *legend1(const char *key, str_id word)
 	return keyhints_legend(h, 1);
 }
 
-/* A page of the Link Cable's panel (src/linkpanel.h): a large line, the
+/* A page of two handhelds that meet (src/linkpanel.h): a large line, the
  * lines under it, three dots while it waits, a code, and the key legend */
 typedef struct {
 	const char *big, *lines[LINKPANEL_LINES], *code, *legend;
@@ -2294,7 +2297,7 @@ static void recv_draw(app *a, const recv_view *rv, float k)
 static void recv_page(app *a)
 {
 	const char *heading = T(S_SHARE_RECEIVE);
-	char ssid[WIFI_SSID_MAX], pass[LINK_PASS_MAX];
+	char ssid[WIFI_SSID_MAX], pass[OWNNET_PASS_MAX];
 	bool own = false, net, bare;
 	int lv;
 	float k;
@@ -2319,7 +2322,7 @@ static void recv_page(app *a)
 			return;
 		}
 		if (!ownnet_code(G.code, sizeof G.code)) { say(a, heading, T(S_SHARE_OWN_FAILED)); return; }
-		link_passphrase(G.code, pass, sizeof pass);
+		ownnet_pass(G.code, pass, sizeof pass);
 		/* One frame before the start, which stops the supplicant */
 		{
 			recv_view rv = { true, true, self_name(), "", G.code, false, false, false };
@@ -2423,7 +2426,7 @@ typedef struct {
 	bool port;                     /* a port is among the picked games: its whole folder goes */
 	bool app;                      /* an app asked: who asks and what goes, fitted to... */
 	char app_list[LB_LINE];        /* ...the list's panel */
-	char app_page[LB_LINE];        /* ...the Link Cable's panel, looking and asking */
+	char app_page[LB_LINE];        /* ...linkpanel.h's, looking and asking */
 } to_view;
 
 /* "Sending from Files: Trip, notes.txt and 1 more" in `w` units of **meta**: the
@@ -2502,14 +2505,8 @@ static void to_list(to_view *tv, const wifi_net *nets, int nn, const target *hel
 		target *t = &tv->t[tv->n];
 		const char *name = nets[i].ssid + strlen(SHARE_SSID_PREFIX);
 
-		char as_link[LINK_SSID_MAX + 8], checked[SHARE_NAME_MAX];
-
-		/* A handheld's name as the Link Cable's networks carry one: a
-		 * model in plain letters, a space, four hex digits. Any other
-		 * network under the prefix is nobody's Receive page. */
-		if (strncmp(nets[i].ssid, SHARE_SSID_PREFIX, strlen(SHARE_SSID_PREFIX)) || !*name) continue;
-		link_ssid(name, as_link, sizeof as_link);
-		if (!link_name_of_ssid(as_link, checked, sizeof checked) || strcmp(checked, name)) continue;
+		/* Any other network under the prefix is nobody's Receive page */
+		if (strncmp(nets[i].ssid, SHARE_SSID_PREFIX, strlen(SHARE_SSID_PREFIX)) || !handname_ok(name)) continue;
 		memset(t, 0, sizeof *t);
 		snprintf(t->name, sizeof t->name, "%s", name);
 		snprintf(t->ssid, sizeof t->ssid, "%s", nets[i].ssid);
@@ -2789,7 +2786,7 @@ static void wait_draw(app *a, const char *big, const char *line, const char *lin
  * True once it answers there, its address in `t`. */
 static bool own_join(app *a, target *t)
 {
-	char title[96], typed[LINK_CODE_LEN + 4] = "", code[LINK_CODE_LEN + 1], pass[LINK_PASS_MAX], big[96];
+	char title[96], typed[OWNNET_CODE_LEN + 4] = "", code[OWNNET_CODE_LEN + 1], pass[OWNNET_PASS_MAX], big[96];
 	char ip[32];
 	unsigned t0;
 	int lv;
@@ -2797,16 +2794,16 @@ static bool own_join(app *a, target *t)
 	float k;
 
 	snprintf(title, sizeof title, T(S_LINK_CODE_ASK), t->name);
-	if (keyboard_prompt_digits(a, title, typed, (int)sizeof typed, LINK_CODE_LEN) != KB_ACCEPT || !a->running) {
+	if (keyboard_prompt_digits(a, title, typed, (int)sizeof typed, OWNNET_CODE_LEN) != KB_ACCEPT || !a->running) {
 		page_flush(a);
 		return false;
 	}
 	page_flush(a);
-	if (!link_code_typed(typed, code, sizeof code)) {
+	if (!ownnet_code_typed(typed, code, sizeof code)) {
 		say(a, T(S_SHARE_SEND_TO), T(S_LINK_FAIL_CODE));
 		return false;
 	}
-	link_passphrase(code, pass, sizeof pass);
+	ownnet_pass(code, pass, sizeof pass);
 	snprintf(big, sizeof big, T(S_SHARE_JOINING), t->name);
 	G.pages++;
 	page_flush(a);
@@ -2836,7 +2833,7 @@ static bool own_join(app *a, target *t)
 
 			/* An address on its network only: the last network's can
 			 * still be on the adapter while the new lease comes */
-			if (r > 0 && link_same_net(ip, CAPTIVE_ADDR)) {
+			if (r > 0 && ownnet_same(ip, CAPTIVE_ADDR)) {
 				joined = true;
 				share_look(true, self_name(), CAPTIVE_ADDR);
 			}
@@ -2850,7 +2847,7 @@ static bool own_join(app *a, target *t)
 				}
 		}
 		/* A wrong code and a handheld gone look the same to the
-		 * supplicant: given up after the Link Cable's own limit */
+		 * supplicant: given up after a while */
 		if (!there && plat_now_ms() - t0 >= OWNNET_JOIN_MS) break;
 		if (!panel_frame(a, lv, &k)) continue;
 		wait_draw(a, big, NULL, NULL, NULL, S_KEYHINT_STOP, k);

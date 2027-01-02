@@ -183,6 +183,26 @@ static bool f_peer_cable(zn_path *p, char *self, size_t sn, char *other, size_t 
 }
 static void f_peer_cable_end(zn_path *p)  { (void)p; say("peer_cable_end"); }
 
+/* The networks of waiting handhelds: what the next scan hears, how far it
+ * and a join are, and the address that a join has */
+static zn_own   g_air[ZN_NEAR_MAX + 2];
+static int      g_airs, g_scan, g_scans, g_join;
+static const char *g_join_addr;
+static bool f_own_start(const zn_own *n)  { say("own_start %s", n->ssid); return g_hotspot_ok; }
+static int  f_own_poll(void)              { return g_hs; }
+static void f_own_stop(void)              { say("own_stop"); }
+static bool f_scan_start(void)            { g_scans++; return g_scan != -2; }
+static int  f_scan_poll(void)             { return g_scan; }
+static int  f_scan_take(zn_own *out, int max)
+{
+	const int n = g_airs < max ? g_airs : max;
+	memcpy(out, g_air, (size_t)n * sizeof *out);
+	return n;
+}
+static bool f_join_start(const zn_own *n) { say("join %s %s", n->ssid, n->bssid); return g_hotspot_ok; }
+static int  f_join_poll(char *a, size_t n){ snprintf(a, n, "%s", g_join_addr); return g_join; }
+static void f_join_end(void)              { say("join_end"); }
+
 static const char *g_cable_addr = "10.42.0.1";
 
 static bool f_name_start(zn_path *p, const char *addr)
@@ -347,6 +367,9 @@ static zn_way_calls WAYS = {
 	.hotspot_start = f_hotspot_start, .hotspot_poll = f_hotspot_poll, .hotspot_stop = f_hotspot_stop,
 	.cable_up = f_cable_up, .cable_down = f_cable_down, .cable_ready = f_cable_ready,
 	.peer_cable = f_peer_cable, .peer_cable_end = f_peer_cable_end,
+	.own_start = f_own_start, .own_poll = f_own_poll, .own_stop = f_own_stop, .own_addr = ZN_HOTSPOT_ADDR,
+	.scan_start = f_scan_start, .scan_poll = f_scan_poll, .scan_take = f_scan_take,
+	.join_start = f_join_start, .join_poll = f_join_poll, .join_end = f_join_end,
 	.net_addr = f_net_addr, .net_turning = f_net_turning,
 	.name_start = f_name_start, .name_poll = f_name_poll, .name_stop = f_name_stop,
 };
@@ -1969,6 +1992,183 @@ static void other_handheld(void)
 	CHECK(g_nlog == 0);
 }
 
+/* A handheld's own network by its name alone: what goes in comes out, and a
+ * network of another kind is none */
+static void own_names(void)
+{
+	static const char *const bad[] = { "ZyperOS-4268", "ZyperOS-Link-Pixel 2 7F2A", "ZyperOS-Share-Pixel 2 7F2A", "MyHome",
+	                                   "ZyperOS-GB-", "ZyperOS-PSP-Pixel 2 7F2A", "ZyperOS-GB", "ZyperOS-GB-Caf\xc3\xa9", "" };
+	static const char *const tags[] = { "NES", "SFC", "N64", "GB", "GBC", "GBA", "NDS" };
+	zn_own o;
+	char name[24];
+
+	for (unsigned i = 0; i < sizeof tags / sizeof *tags; i++) {
+		/* The longest name there is (handname.h's HANDNAME_MODEL_MAX) */
+		CHECK(zn_own_name(mp_system(tags[i]), "RG35XX SP Pro2 7F2A", &o) && strlen(o.ssid) <= 32 && !*o.bssid);
+		CHECK(zn_own_read(o.ssid, name, sizeof name) == mp_system(tags[i]) && !strcmp(name, "RG35XX SP Pro2 7F2A"));
+	}
+	CHECK(!zn_own_name(NULL, "a", &o) && !zn_own_name(mp_system("GB"), "", &o) && !zn_own_name(mp_system("GB"), "a\tb", &o));
+	CHECK(!zn_own_name(mp_system("GB"), "a name of twenty-four by", &o));
+	for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) CHECK(!zn_own_read(bad[i], name, sizeof name));
+	CHECK(strlen(ZN_OWN_PASS) >= 8 && strlen(ZN_OWN_PASS) <= 15);    /* WPA2's least, hotspot_start_named's most */
+}
+
+static zn_own air(const char *tag, const char *name, const char *bssid)
+{
+	zn_own o;
+	CHECK(zn_own_name(mp_system(tag), name, &o));
+	snprintf(o.bssid, sizeof o.bssid, "%s", bssid);
+	return o;
+}
+
+/* A row stays while its handheld waits, and the cursor goes with it */
+static void near_list(void)
+{
+	zn_near n = {0};
+	zn_own heard[ZN_HEARD_MAX];
+
+	heard[0] = air("GBA", "C 0003", "02:00:00:00:00:01");
+	heard[1] = air("GBA", "C 0003", "02:00:00:00:00:02");     /* two handhelds under one name */
+	heard[2] = heard[0];
+	heard[3] = air("NES", "A 0001", "02:00:00:00:00:03");
+	snprintf(heard[4].ssid, sizeof heard[4].ssid, "ZyperOS-4268");
+	zn_near_heard(&n, heard, 5);
+	CHECK(n.count == 3 && n.selected == 0 && n.host[0].profile == mp_system("GBA") && !strcmp(n.host[0].name, "C 0003"));
+	CHECK(!zn_near_same(&n.host[0], &n.host[1]) && n.host[2].profile == mp_system("NES") && !strcmp(n.host[2].name, "A 0001"));
+	/* The first one goes, the cursor stays on its handheld */
+	n.selected = 2;
+	heard[0] = n.host[2].own;
+	heard[1] = n.host[1].own;
+	zn_near_heard(&n, heard, 2);
+	CHECK(n.count == 2 && n.selected == 1 && !strcmp(n.host[1].own.bssid, "02:00:00:00:00:03"));
+	/* The scan hears them in another order, and the rows stay; a new one is last */
+	heard[2] = air("GB", "B 0002", "02:00:00:00:00:04");
+	zn_near_heard(&n, heard, 3);
+	CHECK(n.count == 3 && n.selected == 1 && !strcmp(n.host[0].own.bssid, "02:00:00:00:00:02") && !strcmp(n.host[2].name, "B 0002"));
+	/* The one under the cursor goes: the next one, or the last */
+	n.selected = 2;
+	zn_near_heard(&n, heard, 2);
+	CHECK(n.count == 2 && n.selected == 1);
+	zn_near_heard(&n, heard, 0);
+	CHECK(!n.count && !n.selected);
+	for (int i = 0; i <= ZN_NEAR_MAX; i++) {
+		char name[12];
+		snprintf(name, sizeof name, "D %04d", i);
+		heard[i] = air("GB", name, "");
+	}
+	zn_near_heard(&n, heard, ZN_NEAR_MAX + 1);
+	CHECK(n.count == ZN_NEAR_MAX && !strcmp(n.host[7].name, "D 0007"));
+	/* As many networks as a scan gives, each name as long as one can be, and
+	 * those of the list last: not one row is another handheld's */
+	n.selected = 7;
+	for (int i = 0; i < ZN_HEARD_MAX - ZN_NEAR_MAX; i++) {
+		snprintf(heard[i].ssid, sizeof heard[i].ssid, "ZyperOS-GB-Nobody in the list %02d", i);
+		CHECK(strlen(heard[i].ssid) == 32);
+	}
+	for (int i = 0; i < ZN_NEAR_MAX; i++) heard[ZN_HEARD_MAX - 1 - i] = n.host[i].own;
+	zn_near_heard(&n, heard, ZN_HEARD_MAX);
+	CHECK(n.count == ZN_NEAR_MAX && n.selected == 7 && !strcmp(n.host[0].name, "D 0000") && !strcmp(n.host[7].name, "D 0007"));
+	/* One goes, and a row is free for one of the others */
+	heard[ZN_HEARD_MAX - 1] = heard[0];
+	zn_near_heard(&n, heard, ZN_HEARD_MAX);
+	CHECK(n.count == ZN_NEAR_MAX && n.selected == 6 && !strcmp(n.host[6].name, "D 0007") &&
+	      !strcmp(n.host[7].name, "Nobody in the list 00"));
+}
+
+/* Wireless between two handhelds: each one's own network, and the Wi-Fi as it
+ * was after it */
+static void own_network(void)
+{
+	zn_path p = {0};
+	zn_near n = {0};
+	zn_own net = air("GB", "A 0001", "");
+	unsigned t;
+
+	/* The host's: up, and gone is lost */
+	fresh();
+	CHECK(zn_path_own(&p, &net, true, g_clock) && p.state == ZN_PATH_COMING && p.peer);
+	CHECK(zn_path_tick(&p, g_clock + 60000) == ZN_PATH_COMING);
+	g_hs = HOTSPOT_UP;
+	CHECK(zn_path_tick(&p, g_clock) == ZN_PATH_UP && !strcmp(p.self, ZN_HOTSPOT_ADDR) && !*p.other && !p.named);
+	CHECK(zn_path_tick(&p, g_clock + 100) == ZN_PATH_UP);
+	g_hs = HOTSPOT_FAILED;
+	CHECK(zn_path_tick(&p, g_clock + 200) == ZN_PATH_LOST);
+	zn_path_close(&p);
+	zn_path_close(&p);
+	{
+		static const char *const want[] = { "own_start ZyperOS-GB-A 0001", "own_stop", NULL };
+		CHECK(log_is(0, want));
+	}
+	fresh();
+	g_hotspot_ok = false;
+	p = (zn_path){0};
+	CHECK(!zn_path_own(&p, &net, true, g_clock));
+	zn_path_close(&p);
+	CHECK(g_nlog == 2 && !strcmp(g_log[1], "own_stop"));
+
+	/* A guest looks: a scan at once and another one 3 s after its end, and
+	 * the network that it has joined stays as it is */
+	fresh();
+	g_scans = 0;
+	g_scan = 0;
+	t = g_clock;
+	p = (zn_path){ .way = ZN_WAY_NONE };
+	zn_path_look(&p, &n, t);
+	zn_path_look(&p, &n, t + 2000);
+	CHECK(g_scans == 1 && !n.count);
+	g_air[0] = air("SFC", "B 0002", "02:00:00:00:00:02");
+	g_airs = g_scan = 1;
+	zn_path_look(&p, &n, t + 2100);
+	CHECK(n.count == 1 && n.host[0].profile == mp_system("SFC"));
+	zn_path_look(&p, &n, t + 5000);
+	CHECK(g_scans == 1);
+	zn_path_look(&p, &n, t + 5100);
+	g_scan = -1;
+	zn_path_look(&p, &n, t + 5200);
+	CHECK(g_scans == 2 && n.count == 1);     /* one that failed heard nothing, and takes nobody off */
+	CHECK(!g_nlog && !p.state && !*p.self && !*p.other);
+
+	/* It picks that one: its network, an address on it and no other one's */
+	net = n.host[0].own;
+	g_join = 0;
+	g_join_addr = "";
+	t = g_clock + 91000;
+	CHECK(zn_path_own(&p, &net, false, t) && p.state == ZN_PATH_COMING && p.peer);
+	CHECK(zn_path_tick(&p, t + 1000) == ZN_PATH_COMING);
+	g_join = 1;
+	g_join_addr = NET_ADDR;
+	CHECK(zn_path_tick(&p, t + 2000) == ZN_PATH_COMING);
+	g_join_addr = "10.42.1.20";
+	snprintf(g_net, sizeof g_net, "10.42.1.20");
+	CHECK(zn_path_tick(&p, t + 3000) == ZN_PATH_UP && !strcmp(p.self, "10.42.1.20") && !strcmp(p.other, ZN_HOTSPOT_ADDR));
+	CHECK(zn_path_tick(&p, t + 5000) == ZN_PATH_UP);
+	g_net[0] = '\0';
+	CHECK(zn_path_tick(&p, t + 7000) == ZN_PATH_LOST);
+	zn_path_close(&p);
+	zn_path_close(&p);
+	{
+		static const char *const want[] = { "join ZyperOS-SFC-B 0002 02:00:00:00:00:02", "join_end", NULL };
+		CHECK(log_is(0, want));      /* one end for the scans and the join */
+	}
+
+	/* A network that does not join, one that would not be asked, and a guest
+	 * that looked alone: the Wi-Fi back each time */
+	for (int i = 0; i < 3; i++) {
+		fresh();
+		g_join = 0;
+		g_scan = 1;
+		p = (zn_path){ .way = ZN_WAY_NONE };
+		zn_path_look(&p, &n, g_clock);
+		if (i < 2) {
+			g_hotspot_ok = !i;
+			CHECK(zn_path_own(&p, &net, false, g_clock) == !i);
+			if (!i) CHECK(zn_path_tick(&p, g_clock + 29999) == ZN_PATH_COMING && zn_path_tick(&p, g_clock + 30000) == ZN_PATH_LOST);
+		}
+		zn_path_close(&p);
+		CHECK(!strcmp(g_log[g_nlog - 1], "join_end") && g_nlog == (i < 2 ? 2 : 1));
+	}
+}
+
 /* The theme file once more when the theme changes, only while it is on */
 static void theme_follows(void)
 {
@@ -2154,6 +2354,9 @@ int main(void)
 	network_joins();
 	network_failures();
 	other_handheld();
+	own_names();
+	near_list();
+	own_network();
 	same_systems();
 	same_buttons();
 	usb_controller();

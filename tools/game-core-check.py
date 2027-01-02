@@ -1,21 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""check-link-core: the Link Cable on a Game Boy game running on mGBA, and a
-game's own core (my decision of 2026-11-27, DESIGN.md 11.72), in desk
-mode's launcher on a card of its own, driven as a person would:
+"""check-game-core: a core of a game's own on a shelf that runs on another one
+(DESIGN.md 11.28), in desk mode's launcher on a card of its own, driven as a
+person would:
 
-  - A game on the Game Boy shelf, which runs on mgba (the shelf's choice),
-    has the Link Cable on its Multiplayer page; A on it asks Restart on
-    Gambatte, Cancel first and B the same: nothing changes, and the menu is
-    back on its Multiplayer row.
-  - Restart: the game stops and starts again on gambatte, and the Link
-    Cable page opens over it at once; the database holds gambatte for that
-    game alone (core.GB.<file>), the shelf's core is still mgba.
-  - On that page, Join and then B: the join stops ("link: off") and the
-    tiles come back, the page still open (DESIGN.md 11.72, "B stops");
-    B on the tiles closes it and the game goes on.
-  - Another Game Boy game still starts on mgba.
-  - The first game starts on gambatte again, on its own core.
+  - A game on the Game Boy shelf starts on mgba, the shelf's choice; the one
+    that has gambatte for its own (core.GB.<file>) starts on gambatte.
   - Its details page (X) says gambatte on its Core row; Right steps it to
     the shelf's ("mgba (Shelf's)"), the key gone, and it starts on mgba.
   - After each quit px2-open's status goes from the game to the shelf with
@@ -27,7 +17,7 @@ under both names: the launcher's choice is what is checked (its "launch:"
 line, and Diatom's dlopen), not mGBA itself. Skips without that core or
 SDL2.
 """
-import importlib.util, json, os, shutil, socket, sqlite3, subprocess, sys, tempfile, time
+import importlib.machinery, importlib.util, json, os, shutil, socket, sqlite3, subprocess, sys, tempfile, time
 from contextlib import closing
 from pathlib import Path
 
@@ -36,10 +26,15 @@ import scratch
 scratch.programs()             # those it starts end with it
 
 ROOT = Path(__file__).resolve().parent.parent
-_sp = importlib.util.spec_from_file_location("gblink_desk", ROOT / "tools/gblink-desk.py")
-gk = importlib.util.module_from_spec(_sp)
-_sp.loader.exec_module(gk)
-desk, gbrom = gk.desk, gk.gbrom
+_ld = importlib.machinery.SourceFileLoader("desk", str(ROOT / "tools/desk"))
+desk = importlib.util.module_from_spec(importlib.util.spec_from_loader("desk", _ld))
+_ld.exec_module(desk)
+_sp = importlib.util.spec_from_file_location("gblink_rom", ROOT / "tools/gblink-rom.py")
+gbrom = importlib.util.module_from_spec(_sp)
+_sp.loader.exec_module(gbrom)
+# How long a wait for an event may take before it is called missing: far
+# beyond the slowest runner's answer, reached only when it never comes
+CEILING = 30
 
 fails = []
 
@@ -50,20 +45,46 @@ def ck(ok, what, got=None):
         fails.append(what)
 
 
+def start_diatom(card, env, tmp):
+    """The resident emulator as tools/desk's start_diatom starts it, from
+    diatom/build/gamecore and with its files in `tmp`, so a desk window of
+    mine and its card are never touched. ZyperNet's program goes on the card
+    beside it"""
+    binary = Path(os.environ.get("GBLINK_DIATOM") or ROOT / "diatom/build/gamecore/diatom")
+    cores = tmp / "cores"
+    for link, to in ((card / "ZyperOS/diatom", binary), (card / "ZyperOS/cores", cores),
+                     (card / "ZyperOS/zypernet", ROOT / "build-native/zypernet")):
+        if link.is_symlink() or link.exists(): link.unlink()
+        link.symlink_to(to)
+    for d in ("Saves", "Bios"): (card / d).mkdir(exist_ok=True)
+    w, h = desk.PANEL["pixel2"]
+    fb = tmp / "pixel2.fb"
+    dsock = Path(tempfile.gettempdir()) / f"game-core-{os.getpid()}-diatom.sock"
+    pidfile = tmp / "diatom.pid"
+    env.update(ZYPEROS_DIATOM_SOCKET=str(dsock), ZYPEROS_DIATOM_PIDFILE=str(pidfile),
+               ZYPEROS_DESK_FB=str(fb), DIATOM_DESKFB=str(fb), DIATOM_SURFACE=f"{w}x{h}")
+    log = open(tmp / "diatom.log", "w")
+    p = subprocess.Popen([str(binary), "--socket", str(dsock), "--cores", str(cores),
+                          "--save", str(card / "Saves"), "--system", str(card / "Bios")],
+                         env=env, stdout=log, stderr=subprocess.STDOUT)
+    pidfile.write_text(f"{p.pid}\n")
+    return p
+
+
 def main():
     # GBLINK_CORE, or build-native/gblink's, or the one in this user's cache
     core = os.environ.get("GBLINK_CORE") or subprocess.run(
         ["sh", str(ROOT / "tools/gblink-core.sh"), "--path"], stdout=subprocess.PIPE, text=True).stdout.strip()
     core = Path(core) if core and Path(core).exists() else None
     if not core:
-        print("check-link-core: skipped, no Gambatte built for this computer (tools/gblink-core.sh)")
+        print("check-game-core: skipped, no Gambatte built for this computer (tools/gblink-core.sh)")
         return 0
-    diatom = Path(os.environ.get("GBLINK_DIATOM") or ROOT / "diatom/build/linkcore/diatom")
+    diatom = Path(os.environ.get("GBLINK_DIATOM") or ROOT / "diatom/build/gamecore/diatom")
     if not (ROOT / "build-native/zyperos").exists() or not diatom.exists():
-        print(f"check-link-core: skipped, no build-native/zyperos or {diatom} (make check-link-core builds it)")
+        print(f"check-game-core: skipped, no build-native/zyperos or {diatom} (make check-game-core builds it)")
         return 0
     os.environ["GBLINK_DIATOM"] = str(diatom)
-    tmp = Path(tempfile.mkdtemp(prefix="link-core-"))
+    tmp = Path(tempfile.mkdtemp(prefix="game-core-"))
     (tmp / "cores").mkdir()
     for name in ("gambatte", "mgba"):
         shutil.copyfile(core, tmp / f"cores/{name}_libretro.so")
@@ -74,13 +95,22 @@ def main():
     for f in ("Link One.gb", "Link Two.gb"):
         (gb / f).write_bytes(gbrom.rom())
     env = desk.card_env(card, None)
-    env.update(ZYPEROS_DESK_FORCE="1", ZYPEROS_DESK_LINK_CABLE="1", SDL_VIDEODRIVER="dummy",
+    env.update(ZYPEROS_DESK_FORCE="1", SDL_VIDEODRIVER="dummy",
                SDL_AUDIODRIVER="dummy")
-    # A port nobody answers on: this joiner is alone
-    env.update(ZYPEROS_DESK_LINK_HOST="127.0.0.1", ZYPEROS_DESK_LINK_PORT="56397")
-    dp = gk.start_diatom(card, env, tmp)
-    sock = Path(tempfile.gettempdir()) / f"link-core-{os.getpid()}.sock"
-    ctl = Path(tempfile.gettempdir()) / f"link-core-{os.getpid()}-ctl"
+    # The launcher's first start makes the card's own list
+    subprocess.run([str(ROOT / "build-native/zyperos"), "--set", "tour.done=1"], env=env, check=True,
+                   stdout=subprocess.DEVNULL)
+    with closing(sqlite3.connect(card / "userdata/zyperos.db")) as d, d:
+        d.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('core.GB.Link One.gb','gambatte')")
+    dp = start_diatom(card, env, tmp)
+    # It answers before the launcher looks for it: the first start of a program
+    # that was just built takes this computer a moment, and the launcher then
+    # starts one of its own, whose log this is not
+    up = time.time() + CEILING
+    while "listening on" not in (tmp / "diatom.log").read_text(errors="replace") and dp.poll() is None and time.time() < up:
+        time.sleep(0.02)
+    sock = Path(tempfile.gettempdir()) / f"game-core-{os.getpid()}.sock"
+    ctl = Path(tempfile.gettempdir()) / f"game-core-{os.getpid()}-ctl"
     ctl.mkdir(mode=0o700)
     (tmp / "flags").mkdir()
     env.update(ZYPEROS_DESK_SOCK=str(sock), ZYPEROS_FLAG_DIR=str(tmp / "flags"), ZYPEROS_CTL_DIR=str(ctl))
@@ -126,7 +156,7 @@ def main():
         a next key sent by the clock went to the game when the launcher was
         late with the menu, and the check then pressed A one row up"""
         ask(f"tap {key} 100")
-        end = time.time() + gk.CEILING
+        end = time.time() + CEILING
         while time.time() < end and desk_state().get("held"):
             time.sleep(0.02)
 
@@ -146,7 +176,7 @@ def main():
         heading) and whether the keys go to the game ("game")"""
         return json.loads(ask("state") or "{}")
 
-    def shows(screen, row=None, secs=gk.CEILING):
+    def shows(screen, row=None, secs=CEILING):
         """The panel shows `screen`, the cursor on `row`, and the keys are
         its own; False once `secs` are over"""
         end = time.time() + secs
@@ -161,7 +191,7 @@ def main():
         st = desk_state()
         return f"{st.get('screen')!r}, on {st.get('focus')!r}, the keys the game's: {st.get('game')}"
 
-    def until_game(secs=gk.CEILING):
+    def until_game(secs=CEILING):
         end = time.time() + secs
         while time.time() < end:
             if desk_state().get("game") is True:
@@ -174,7 +204,7 @@ def main():
         line, from which on it reads the keys"""
         return (tmp / "diatom.log").read_text(errors="replace").count("diatom: warmup ")
 
-    def plays(n, secs=gk.CEILING):
+    def plays(n, secs=CEILING):
         """A game after the first `n` runs and has the keys: a press that
         comes sooner is no one's"""
         end = time.time() + secs
@@ -218,77 +248,8 @@ def main():
         ck(until_shelf()[-1:] == ["shelf"], "the launcher is on its shelf")
         here()
         n = ran()
-        ck(ctlcmd(f"open\tpath={one}").startswith("ok"), "Link One opens")
-        ck(wait_for("launch: Game Boy/Link One.gb on mgba", 8), "it starts on mgba, the shelf's choice",
-           since()[-300:])
-        ck(plays(n), "the game has the keys", drawn())
-        # MENU, Multiplayer (after Quick Slot), Link Cable, A: the question
-        def link_row():
-            """From the menu's Multiplayer row, its page and down to the Link
-            Cable: True once the cursor is there"""
-            tap("a")
-            if not shows(gk.HUB_ROW, gk.HUB_FIRST):
-                return False
-            for row in ("Phone or Computer", "USB Controller", gk.LINK_ROW):
-                tap("down")
-                if not shows(gk.HUB_ROW, row):
-                    return False
-            return True
-
-        tap("menu")
-        ck(shows("Game", gk.FIRST_ROW), "MENU opens its menu", drawn())
-        for row in ("Save", "Load", "Quick Slot", gk.HUB_ROW):
-            tap("down")
-            ck(shows("Game", row), f"Down: {row}", drawn())
-        here()
-        ck(link_row(), "A opens Multiplayer, and Down goes to its Link Cable", drawn())
-        tap("a")
-        ck(shows("Restart on Gambatte", "Cancel") and "now runs on" not in since(),
-           "A asks first, Cancel under the cursor: nothing restarted yet", drawn())
-        ask(f"shot {tmp}/ask.png")
-        tap("b")   # B: Cancel
-        ck(shows("Game", gk.HUB_ROW) and "now runs on" not in since() and db_core("core.GB.Link One.gb") is None,
-           "B on the question: Cancel, nothing kept, no restart", drawn())
-        ck(link_row(), "Multiplayer's Link Cable again", drawn())
-        tap("a")             # the question again, from the row
-        ck(shows("Restart on Gambatte", "Cancel"), "A asks again", drawn())
-        tap("right")
-        ck(shows("Restart on Gambatte", "Restart"), "Right: Restart", drawn())
-        here()
-        tap("a")             # Restart
-        ck(wait_for("link: Link One.gb now runs on gambatte", 6), "Restart: Gambatte this game's own")
-        ck(wait_for("launch: Game Boy/Link One.gb on gambatte", 12), "it starts again on gambatte",
-           since()[-400:])
-        ck(wait_for("On the USB-C cable", 10), "and the Link Cable page opens over it at once",
-           since()[-400:])
-        ck(db_core("core.GB.Link One.gb") == "gambatte", "the database: core.GB.Link One.gb is gambatte",
-           db_core("core.GB.Link One.gb"))
-        ck(db_core("core.GB") in (None, "mgba"), "the shelf's core untouched", db_core("core.GB"))
-        # B while it waits stops what it started and the tiles come back,
-        # the page still open over the paused game (DESIGN.md 11.72, "B
-        # stops"); B on the tiles closes the page. B used to close the page
-        # at once with the join still going, and only the game's end stopped
-        # it ("Bringing the Wi-Fi back" over a game the player had left)
-        ck(shows("Link Cable"), "the page has the keys", drawn())
-        here()
-        tap("a")             # Join: this end of the cable gives the power
-        ck(wait_for("link: joining on the cable", 3), "A on Join: it joins and waits", since()[-300:])
-        here()
-        tap("b")
-        off = wait_for("link: off", 3)
-        st = desk_state()
-        ck(off and st.get("screen") == "Link Cable" and st.get("game") is not True,
-           "B while it waits: the join stops, the page stays open on the tiles",
-           f"screen {st.get('screen')!r}, game {st.get('game')}, log: {since()[-300:]!r}")
-        here()
-        tap("b")             # the page closes, the game goes on
-        ck(until_game() and "link: off" not in since(), "B on the tiles: the page closes, the game goes on",
-           since()[-300:])
-        quit_to_shelf("Link One's")
-        here()
-        n = ran()
         ck(ctlcmd(f"open\tpath={two}").startswith("ok"), "Link Two opens")
-        ck(wait_for("launch: Game Boy/Link Two.gb on mgba", 8), "another Game Boy game still starts on mgba",
+        ck(wait_for("launch: Game Boy/Link Two.gb on mgba", 8), "a game of the shelf's starts on mgba, the shelf's choice",
            since()[-300:])
         ck(plays(n), "the game has the keys", drawn())
         quit_to_shelf("Link Two's")
@@ -298,6 +259,7 @@ def main():
         ck(wait_for("launch: Game Boy/Link One.gb on gambatte", 8), "Link One starts on its own gambatte",
            since()[-300:])
         ck(plays(n), "the game has the keys", drawn())
+        ck(db_core("core.GB") in (None, "mgba"), "the shelf's core untouched", db_core("core.GB"))
         quit_to_shelf("Link One's own gambatte")
         ck(shows("games", "Link One"), "the shelf has the keys, on Link One", drawn())
         here()
@@ -319,10 +281,10 @@ def main():
            since()[-300:])
         ck(plays(n), "the game has the keys", drawn())
         ctlcmd("quit")
-        keep = os.environ.get("LINK_CORE_KEEP")
+        keep = os.environ.get("GAME_CORE_KEEP")
         if keep:
             os.makedirs(keep, exist_ok=True)
-            for f in ("ask.png", "details-own.png", "details-shelf.png", "launcher.log"):
+            for f in ("details-own.png", "details-shelf.png", "launcher.log"):
                 if (tmp / f).exists():
                     shutil.copy(tmp / f, keep)
     finally:
@@ -335,15 +297,13 @@ def main():
                     p.kill()
         shutil.rmtree(ctl, ignore_errors=True)
         if fails:
-            print(f"check-link-core: the launcher's log in {logp}")
+            print(f"check-game-core: the launcher's log in {logp}")
         else:
             shutil.rmtree(tmp, ignore_errors=True)
     if fails:
-        print(f"check-link-core: {len(fails)} failed")
+        print(f"check-game-core: {len(fails)} failed")
         return 1
-    print("check-link-core: the Link Cable on mGBA asks, restarts the game on Gambatte for it alone and "
-          "opens its page, where B stops a join and keeps the page open; the game's Core row takes it "
-          "back to the shelf's")
+    print("check-game-core: a game's own core is its alone, and its Core row takes it back to the shelf's")
     return 0
 
 

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The ways to the other player. See ways.h. */
 #include "ways.h"
+#include "../../ownnet.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -85,9 +86,13 @@ bool zn_way_put(const char *list, const char *net, zn_way way, char *out, size_t
 #define JOIN_LOOK_MS 250
 #define NET_LOOK_MS  1000
 /* The Wi-Fi's join after the hotspot, at most: the supplicant finds the network
- * again and DHCP answers, which takes a few seconds; as long as a Link Cable
- * game gives its own network (src/zypernet/launcher/link.c) */
+ * again and DHCP answers, which takes a few seconds; as long as another
+ * handheld's own network gets (OWNNET_JOIN_MS) */
 #define JOIN_MS 30000
+/* A scan for the networks of waiting handhelds again, this long after the last
+ * one's end, and another handheld's network joined with an address, at most */
+#define SCAN_MS OWNNET_RESCAN_MS
+#define OWN_MS  OWNNET_JOIN_MS
 
 static const zn_way_calls *g_calls;
 
@@ -145,6 +150,38 @@ static zn_path_state hotspot_tick(zn_path *p)
 	return hs == HOTSPOT_UP ? p->state : lost(p, "the hotspot went away");
 }
 
+/* The address is in the host's network, and not one that the network before
+ * left on the adapter while the new one is asked for */
+static bool in_own(const char *addr)
+{
+	const char *dot = strrchr(g_calls->own_addr, '.');
+
+	return !strncmp(addr, g_calls->own_addr, (size_t)(dot - g_calls->own_addr) + 1);
+}
+
+static zn_path_state own_tick(zn_path *p, unsigned now)
+{
+	char ip[sizeof p->self];
+
+	if (p->host) {
+		const int hs = g_calls->own_poll();
+		if (p->state == ZN_PATH_COMING && hs == HOTSPOT_STARTING) return p->state;
+		if (hs != HOTSPOT_UP) return lost(p, "the handheld's own network went away");
+		return p->state == ZN_PATH_COMING ? up(p, g_calls->own_addr) : p->state;
+	}
+	if (p->state == ZN_PATH_COMING) {
+		if (g_calls->join_poll(ip, sizeof ip) > 0 && in_own(ip)) {
+			snprintf(p->other, sizeof p->other, "%s", g_calls->own_addr);
+			p->looked = now;
+			return up(p, ip);
+		}
+		return now - p->since >= OWN_MS ? lost(p, "the other handheld's network did not join") : p->state;
+	}
+	if (now - p->looked < NET_LOOK_MS) return p->state;
+	p->looked = now;
+	return g_calls->net_addr(ip, sizeof ip) && !strcmp(ip, p->self) ? p->state : lost(p, "the other handheld's network went away");
+}
+
 static zn_path_state net_tick(zn_path *p, unsigned now)
 {
 	char ip[sizeof p->self];
@@ -182,6 +219,7 @@ zn_path_state zn_path_tick(zn_path *p, unsigned now)
 	}
 	case ZN_WAY_CABLE:   return cable_tick(p, now);
 	case ZN_WAY_NETWORK: return net_tick(p, now);
+	case ZN_WAY_OWN:     return own_tick(p, now);
 	case ZN_WAY_NONE:    break;
 	}
 	return p->state;
@@ -217,6 +255,7 @@ bool zn_path_open(zn_path *p, zn_way way, bool peer, unsigned now)
 			up(p, ip);
 		}
 		break;
+	case ZN_WAY_OWN:      /* zn_path_own's */
 	case ZN_WAY_NONE:
 		lost(p, "no way");
 		break;
@@ -224,11 +263,42 @@ bool zn_path_open(zn_path *p, zn_way way, bool peer, unsigned now)
 	return p->state != ZN_PATH_LOST;
 }
 
+void zn_path_look(zn_path *p, zn_near *n, unsigned now)
+{
+	zn_own heard[ZN_HEARD_MAX];
+
+	if (p->scanning) {
+		const int r = g_calls->scan_poll();
+		if (!r) return;
+		if (r > 0) zn_near_heard(n, heard, g_calls->scan_take(heard, ZN_HEARD_MAX));
+		p->scanning = false;
+		p->scan_at = now;
+	} else if (!p->heard || now - p->scan_at >= SCAN_MS) {
+		p->heard = true;      /* even one that did not begin owes the end */
+		p->scanning = g_calls->scan_start();
+		p->scan_at = now;
+	}
+}
+
+bool zn_path_own(zn_path *p, const zn_own *net, bool host, unsigned now)
+{
+	const bool heard = p->heard;
+
+	*p = (zn_path){ .way = ZN_WAY_OWN, .state = ZN_PATH_COMING, .peer = true, .host = host, .held = true,
+	                .heard = heard, .since = now };
+	if (!(host ? g_calls->own_start(net) : g_calls->join_start(net)))
+		lost(p, host ? "the handheld's own network did not start" : "the other handheld's network would not join");
+	return p->state != ZN_PATH_LOST;
+}
+
 void zn_path_close(zn_path *p)
 {
 	if (p->named) g_calls->name_stop(p);
+	/* A scan's end is the join's: a guest that heard and joined owes one */
+	if (p->heard || (p->held && p->way == ZN_WAY_OWN && !p->host)) g_calls->join_end();
 	if (p->held) {
-		if (p->way == ZN_WAY_HOTSPOT) g_calls->hotspot_stop(p);
+		if (p->way == ZN_WAY_OWN) { if (p->host) g_calls->own_stop(); }
+		else if (p->way == ZN_WAY_HOTSPOT) g_calls->hotspot_stop(p);
 		else if (p->peer) g_calls->peer_cable_end(p);
 		else g_calls->cable_down(p);
 	}

@@ -10,6 +10,7 @@
 #include "../../noticeq.h"
 #include "../../panel.h"
 #include "../../private.h"
+#include "../../share_screen.h"
 #include "../../sharefront.h"
 #include "../../shareusb.h"
 #include "../../shareview_screen.h"
@@ -18,7 +19,12 @@
 #include "../../usbport.h"
 #include "../../webtheme.h"
 #include "../gameshare.h"
+#include "../../ownnet.h"
+#include "ownradio.h"
 
+#ifdef ZYPEROS_DESK
+#include <dirent.h>
+#endif
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
@@ -258,8 +264,25 @@ static bool cable_ready(void)
 	return shareusb_address(plat_cable_addr(), ip, sizeof ip);
 }
 
+#ifdef ZYPEROS_DESK
+/* A computer's check of two launchers has no port between them: the cable is
+ * in while this file is there, and both ends meet on loopback */
+static const char *desk_cable(void)
+{
+	const char *cable = getenv("ZYPEROS_DESK_PEER");
+	return cable && *cable ? cable : NULL;
+}
+#endif
+
 static bool peer_cable(zn_path *p, char *self, size_t sn, char *other, size_t on)
 {
+#ifdef ZYPEROS_DESK
+	if (desk_cable()) {
+		snprintf(self, sn, "127.0.0.1");
+		snprintf(other, on, "127.0.0.1");
+		return !access(desk_cable(), F_OK);
+	}
+#endif
 	if (!p->cable.ops) sharecable_use(&p->cable, &sharecable_port_ops);
 	sharecable_tick(&p->cable, true);
 	return sharecable_addrs(&p->cable, self, (unsigned)sn, other, (unsigned)on);
@@ -271,6 +294,163 @@ static void peer_cable_end(zn_path *p)
 }
 
 static bool net_turning(void) { return wifi_turn_now(NULL) == WIFI_TURN_UP; }
+
+/* ---- a network of two handhelds' own ------------------------------------- */
+
+static struct { bool hosts, joins, hears; } own;
+
+bool zn_own_network(void) { return own.hosts || own.joins; }
+bool zn_own_radio(void)   { return zn_own_network() || own.hears; }
+
+#ifdef ZYPEROS_DESK
+/* A computer's check of two launchers has no radio: the networks in the air
+ * are files in a folder, and both ends meet on loopback
+ * (tools/zypernet/match-desk.py) */
+static char desk_on[sizeof ((zn_own *)0)->ssid];     /* the one this launcher made or joined */
+
+static const char *desk_air(void)
+{
+	const char *air = getenv("ZYPEROS_DESK_AIR");
+	return air && *air ? air : NULL;
+}
+
+/* Loopback, or the addresses of two that each have a network namespace
+ * (tools/zypernet/reach-check.py) */
+static const char *desk_addr(bool host)
+{
+	const char *at = getenv(host ? "ZYPEROS_DESK_AIR_HOST" : "ZYPEROS_DESK_AIR_SELF");
+	return at && *at ? at : "127.0.0.1";
+}
+
+static bool desk_file(const char *ssid, char *out, size_t n)
+{
+	return *ssid && snprintf(out, n, "%s/%s", desk_air(), ssid) < (int)n;
+}
+
+static bool desk_there(void)
+{
+	char file[CFG_STR * 2];
+	return desk_file(desk_on, file, sizeof file) && !access(file, F_OK);
+}
+#else
+static const char *desk_air(void) { return NULL; }
+static const char *desk_addr(bool host) { (void)host; return ""; }
+#endif
+
+const char *zn_own_problem(void)
+{
+	if (share_holds_radio() || screenshare_running() ||
+	    (sshlink_running() == SSHLINK_NET && sshlink_sessions() > 0)) return T(S_MULTIPLAYER_BUSY);
+	return desk_air() || hotspot_available() ? NULL : T(S_MULTIPLAYER_NO_WIFI);
+}
+
+static bool own_start(const zn_own *net)
+{
+	own.hosts = true;       /* one that failed owes its end too */
+#ifdef ZYPEROS_DESK
+	if (desk_air()) {
+		char file[CFG_STR * 2];
+		snprintf(desk_on, sizeof desk_on, "%s", net->ssid);
+		const int fd = desk_file(desk_on, file, sizeof file) ? open(file, O_CREAT | O_WRONLY | O_CLOEXEC, 0600) : -1;
+		if (fd >= 0) close(fd);
+		return fd >= 0;
+	}
+#endif
+	return hotspot_start_named(net->ssid, ZN_OWN_PASS);
+}
+
+static int own_poll(void)
+{
+#ifdef ZYPEROS_DESK
+	if (desk_air()) return desk_there() ? HOTSPOT_UP : HOTSPOT_FAILED;
+#endif
+	return (int)hotspot_poll();
+}
+
+static void own_stop(void)
+{
+#ifdef ZYPEROS_DESK
+	char file[CFG_STR * 2];
+	if (desk_air() && desk_file(desk_on, file, sizeof file)) unlink(file);
+	desk_on[0] = '\0';
+#endif
+	if (!desk_air()) hotspot_stop();
+	own.hosts = false;
+}
+
+static bool scan_start(void)
+{
+	own.hears = true;
+	return desk_air() || ownnet_scan_start();
+}
+
+static int scan_poll(void) { return desk_air() ? 1 : ownnet_scan_poll(); }
+
+_Static_assert(ZN_HEARD_MAX == WIFI_MAX_NETS, "every network of a scan");
+
+static int scan_take(zn_own *out, int max)
+{
+	wifi_net nets[WIFI_MAX_NETS];
+	int n = 0;
+
+#ifdef ZYPEROS_DESK
+	if (desk_air()) {
+		DIR *d = opendir(desk_air());
+		for (struct dirent *e; d && n < max && (e = readdir(d)); )
+			if (e->d_name[0] != '.') snprintf(out[n++].ssid, sizeof out->ssid, "%.*s", (int)sizeof out->ssid - 1, e->d_name);
+		if (d) closedir(d);
+		for (int i = 0; i < n; i++) out[i].bssid[0] = '\0';
+		return n;
+	}
+#endif
+	const int heard = wifi_scan_take_named(ZN_OWN_PREFIX, nets, WIFI_MAX_NETS);
+	char name[sizeof ((zn_host *)0)->name];
+	for (int i = 0; i < heard && n < max; i++) {
+		/* A phone's hotspot and Share Games' network begin so too */
+		if (!zn_own_read(nets[i].ssid, name, sizeof name)) continue;
+		snprintf(out[n].ssid, sizeof out->ssid, "%.*s", (int)sizeof out->ssid - 1, nets[i].ssid);
+		snprintf(out[n++].bssid, sizeof out->bssid, "%s", nets[i].bssid);
+	}
+	return n;
+}
+
+static bool join_start(const zn_own *net)
+{
+	own.joins = true;
+#ifdef ZYPEROS_DESK
+	if (desk_air()) {
+		snprintf(desk_on, sizeof desk_on, "%s", net->ssid);
+		return desk_there();
+	}
+#endif
+	return wifi_join_temp(net->ssid, net->bssid, ZN_OWN_PASS);
+}
+
+static int join_poll(char *addr, size_t n)
+{
+	if (!desk_air()) return ownnet_join_poll(addr, (unsigned)n);
+	snprintf(addr, n, "%s", desk_addr(false));
+	return 1;
+}
+
+/* The saved networks back, and the radio down again if the first scan found
+ * it down */
+static void join_end(void)
+{
+#ifdef ZYPEROS_DESK
+	desk_on[0] = '\0';
+#endif
+	if (!desk_air()) ownnet_join_end();
+	own.joins = own.hears = false;
+}
+
+static bool net_addr(char *addr, size_t n)
+{
+#ifdef ZYPEROS_DESK
+	if (desk_air() && desk_there()) return snprintf(addr, n, "%s", desk_addr(own.hosts)) > 0;
+#endif
+	return webway_net_addr(addr, n);
+}
 
 /* Idle (mdns.h): Developer Mode's SSH can have the name already, on this link
  * or another, and takes it over when it starts */
@@ -294,7 +474,8 @@ const char *zn_path_name(const zn_path *p)
 static char g_program[CFG_STR * 2];
 static zn_way_calls g_ways = {
 	hot_start, hot_poll, way_stop, cable_up, way_stop, cable_ready, peer_cable, peer_cable_end,
-	webway_net_addr, net_turning, name_start, mdns_poll, name_stop, NULL,
+	own_start, own_poll, own_stop, scan_start, scan_poll, scan_take, join_start, join_poll, join_end, ZN_HOTSPOT_ADDR,
+	net_addr, net_turning, name_start, mdns_poll, name_stop, NULL,
 };
 static zn_seat_calls g_seats = {
 	on_resident, on_answer, on_theme, on_guests, on_unshare, on_notice, on_lang, plat_usb_pad, NULL, NULL,
@@ -308,6 +489,7 @@ void zn_setup(void)
 	g_seats.zypernet = g_program;
 	g_seats.root = P_WEB;
 	g_ways.cable_addr = plat_cable_addr();
+	if (desk_air()) g_ways.own_addr = desk_addr(true);
 	zn_calls = &g_seats;
 	zn_ways_use(&g_ways);
 	mp_sys.free_port = sharefront_let_go;

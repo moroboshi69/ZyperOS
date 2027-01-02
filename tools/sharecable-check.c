@@ -680,8 +680,21 @@ static void pace(void)
 	CHECK(sharecable_now(&M[0]) == SHARECABLE_OFF && no_addrs(0));
 }
 
+/* Which end a port is: the one that wants to give power, or gives it, whatever
+ * else it reads; the one fed with data; or neither yet (two that both wait for
+ * power see nothing) */
+static void which_end(void)
+{
+	CHECK(sharecable_end_of(true, false, false) == SHARECABLE_END_GIVES);
+	CHECK(sharecable_end_of(false, true, false) == SHARECABLE_END_GIVES);
+	CHECK(sharecable_end_of(true, true, true) == SHARECABLE_END_GIVES);
+	CHECK(sharecable_end_of(false, false, true) == SHARECABLE_END_FED);
+	CHECK(sharecable_end_of(false, false, false) == SHARECABLE_END_NONE);
+}
+
 int main(void)
 {
+	which_end();
 	not_wanted();
 	giver_first();
 	fed_first();

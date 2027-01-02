@@ -189,7 +189,7 @@
    "id": "link-cable-over-wi-fi",
    "group": "Connections",
    "name": "Link Cable over Wi-Fi",
-   "rule": "Yes where the profile's `link_wifi` is true",
+   "rule": "The two make a wireless network of their own (the row Hotspot says where one was seen). Yes where the profile's `link_wifi` is true",
    "cells": [{"on": ["pixel2","brick","smartpro","r36s","smartpros","r36splus","r36h","rgb20s","brickpro"],"state": "works"},{"on": ["rg35xxsp"],"state": "untried","why": "nobody has played it on an RG35XX SP yet","links": ["pull/1593"]},{"on": ["g350"],"state": "untried","why": "nobody has played it on a G350 yet"},{"on": ["r36hpromax"],"state": "untried","why": "on, and nobody has played it on one"},{"on": ["r36ultrax"],"state": "untried","why": "nobody has played it on an R36 Ultra X yet","links": ["board/272"]},{"on": ["r36ultra"],"state": "untried","why": "nobody has played it on the R36 Ultra yet"},{"on": ["r36pro"],"state": "untried","why": "nobody has played it on the R36 Pro yet"},{"on": ["rx6h"],"state": "untried","why": "nobody has played it on the RX6H yet"},{"on": ["k36"],"state": "untried","why": "nobody has played it on the K36 yet"},{"on": ["r36xx"],"state": "untried","why": "nobody has played it on the R36XX yet"}],
    "how": [{"on": ["rg35xxsp"],"text": "`link_wifi` is on in `rg35xxsp_profile.c`"},{"on": ["g350"],"text": "`link_wifi` is on in `g350_profile.c`"}]
   },
