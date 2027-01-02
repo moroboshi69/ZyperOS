@@ -4866,6 +4866,9 @@ static bool last_time(const diatom_session *sn, double fps)
 	diatom_rumble_hold(true);
 	diatom_audio_tape_cue(0, g_ff_mute);
 	tape_begin();
+	/* Two frames a refresh, as fast forward: at the top clocks, as it is */
+	diatom_port_power(DIATOM_POWER_FULL);
+	diatom_port_fast_clock(true, true);
 	at = rw_first();
 	end = rw_last();
 	tape_name(sn->rom ? sn->rom : "", name, sizeof name, 24);
@@ -4979,6 +4982,9 @@ static bool last_time(const diatom_session *sn, double fps)
 	printf("diatom: last time on: %s\n", at >= end ? "played" : "skipped");
 	if (turns) printf("diatom: last time on: a turn of %d frames took %.1f ms (%.1f at most) of %.1f, %ld of %ld not drawn\n",
 	                  LAST_SPEED, work_sum / turns / 1000.0, work_most / 1000.0, frame_us / 1000.0, undrawn, turns);
+	diatom_port_fast_clock(false, false);
+	diatom_port_power(g_power_level);
+	g_power_calm_us = diatom_port_now_us() + 1000000;
 	diatom_port_say(NULL);
 	/* The very machine the game was left with; the sound not played is
 	 * silence on the tape, which stays in step */
