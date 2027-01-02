@@ -4315,6 +4315,7 @@ build-native/rahash-check: tools/rahash-check.c $(RAHASH_SRC) src/rahashjob.c sr
 # The pop-ups over a game, one after another (src/noticeq.h)
 check-noticeq: build-native/noticeq-check
 	@./build-native/noticeq-check
+	@python3 tools/startup-trophy-check.py
 
 build-native/noticeq-check: tools/noticeq-check.c src/noticeq.c src/noticeq.h FORCE
 	@mkdir -p build-native

@@ -4181,14 +4181,6 @@ void downloads_page(app *a, const char *only)
 	dl_page(a, only);
 }
 
-bool downloads_kind_in(const char *kind)
-{
-	if (!strcmp(kind, "covers")) return dl_kind_in(DLK_COVERS);
-	if (!strcmp(kind, "videos")) return dl_kind_in(DLK_VIDEOS);
-	if (!strcmp(kind, "ach")) return dl_kind_in(DLK_ACH);
-	return dl_kind_in(DLK_NAMES);
-}
-
 /* MENU's row: how far a run behind the screens has got, else what the last
  * count left to fetch; NULL before any count */
 const char *downloads_menu_value(const char *only, char *out, size_t n)

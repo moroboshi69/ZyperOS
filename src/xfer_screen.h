@@ -49,14 +49,12 @@ bool xfer_logs_pack(char *path, size_t pn, char *name, size_t nn);
  * (MENU > Help > Report a Bug): what goes in, gathered on the screens'
  * thread (the names to hide, about.txt, the kernel's and the system's
  * logs: the launcher's state); then the pack written to `out` from it, on
- * any thread, tar as long as it takes; then freed. The pack's file name is
- * xfer_logs_name's, once it is made. `with_saved`: the pack Report a Bug saved
+ * any thread, tar as long as it takes; then freed. `with_saved`: the pack Report a Bug saved
  * on the card goes in too, if there is one; xfer_logs_has_saved, once made,
  * whether it did. */
 typedef struct xfer_logs_kit xfer_logs_kit;
 xfer_logs_kit *xfer_logs_gather(bool with_saved);
 bool xfer_logs_has_saved(const xfer_logs_kit *k);
-const char *xfer_logs_name(const xfer_logs_kit *k);
 bool xfer_logs_build(xfer_logs_kit *k, const char *out);
 void xfer_logs_free(xfer_logs_kit *k);
 void hare_head(char *out, size_t n, int room, bool cable, const char *name, const char *addr,

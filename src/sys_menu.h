@@ -543,7 +543,7 @@ typedef struct {
 	bool        ra_in, ra_again;
 	const char *ra_name;     /* only read when ra_in */
 	/* The Scraper row's value: "142 missing", "complete", or NULL until a
-	 * count has been taken (art_count_missing, when its screen opens). */
+	 * count has been taken. */
 	const char *scraper;
 	const char *sys_downloads;  /* a console's Downloads row: its count, or NULL */
 	/* System Update (src/sysupdate.h): the row's value, or NULL on a device

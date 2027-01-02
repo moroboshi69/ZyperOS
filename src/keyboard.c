@@ -1155,12 +1155,6 @@ void kb_preview_digits_glide(SDL_Renderer *r, const char *title, const char *tex
 	            false, elapsed_ms, NULL);
 }
 
-void kb_preview_digits_panel(SDL_Renderer *r, const char *title, const char *text,
-                             int places, int row, int col, kb_pose pose)
-{
-	pad_preview(r, title, text, places, row, col, -1, 0, false, 0, &pose);
-}
-
 /* ---------- the loop ------------------------------------------------------ */
 
 /* The sounds (DESIGN.md 9): A types and plays accept, B deletes and plays

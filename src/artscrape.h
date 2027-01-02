@@ -153,11 +153,6 @@ void art_names(bool on);
  * asks about every game, covered or not. For the runs that follow. */
 void art_names_rule(bool (*on)(const char *folder));
 
-/* How many games on these shelves have no cover yet: what MENU > Scraper
- * says it would fetch. One directory read and a stat per game, so for when a
- * screen opens, never per frame. Not while a run is going (art_missing). */
-int art_count_missing(const systems_cfg *sys, const char *roms_dir);
-
 /* EmulationStation's cover and video for a game in Roms/<folder>, `dir`
  * that folder's path (src/esmedia.h): a game with one counts as having a
  * cover, or a video, in the count above and in every pass of a run, so Box
