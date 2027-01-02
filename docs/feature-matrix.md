@@ -22,7 +22,7 @@ The goal is every feature on every handheld, so only the hardware closes a cell:
 
 A handheld another's image carries (the R36S Plus on the R36S's, the R36H on the R36S's, the Powkiddy RGB20S on the R36S's, the TrimUI Brick Pro on the Brick's, the R36H Pro Max on the R36S's, the R36 Ultra X on the R36S's, the R36 Ultra on the R36S's, the R36 Pro on the R36S's, the RX6H on the R36S's, the K36 on the R36S's, the R36XX on the R36S's) has a column of its own: its profile is its own, its image's build and config the other's.
 
-The R36S's column holds for its clone boards too, which wear its profile: R36S-V12 Variant 1 · Panel 3 A, R36S-V12 Variant 1 · Panel 8 A, R36S-V12 Variant 2 · Panel 1, R36S-V12 Variant 2 · Panel 1 A, R36S-V12 Variant 3 · Panel 3, R36S-V12 Variant 3 · Panel A, G80C-MB or G80CA-MB · Panel 8, G80C-MB or G80CA-MB · Panel 9, R36S-V12 EE clone · Panel 1, R36S EE clone · Panel 4, Y3506_V05_20251215 · 2551 (Panel 3), Y3506_V05_20251215 · 2601 (Panel 5), Y3506 · Panel 1, Y3506 · Panel 2, Y3506 · Panel 4, Y3506_V04_20250529 · 2548 (Panel 2), Y3506_V06_20260120 (Panel 2). In one row it does not: Video in apps is for the R36S's own board, as no clone board was measured.
+The R36S's column holds for its clone boards too, which wear its profile: R36S-V12 Variant 1 · Panel 3 A, R36S-V12 Variant 1 · Panel 8 A, R36S-V12 Variant 2 · Panel 1, R36S-V12 Variant 2 · Panel 1 A, R36S-V12 Variant 3 · Panel 3, R36S-V12 Variant 3 · Panel A, G80C-MB or G80CA-MB · Panel 8, G80C-MB or G80CA-MB · Panel 9, R36S-V12 EE clone · Panel 1, R36S EE clone · Panel 4, Y3506_V05_20251215 · 2551 (Panel 3), Y3506_V05_20251215 · 2601 (Panel 5), Y3506 · Panel 1, Y3506 · Panel 2, Y3506 · Panel 4, Y3506_V04_20250529 · 2548 (Panel 2), Y3506_V06_20260120 (Panel 2). In one row it may not: Video in apps was measured on the R36S's own board, and a clone board with a slower memory measures itself as an app first asks.
 
 ## Connections
 
@@ -147,7 +147,7 @@ The R36S's column holds for its clone boards too, which wear its profile: R36S-V
 | Files, with its text editor | Not tried yet | Not tried yet | Not tried yet | Yes | Not tried yet | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Book reader | Not tried yet | Not tried yet | Not tried yet | Yes | Not tried yet | Not tried yet | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Music beside apps | Yes | Not tried yet | Not tried yet | Yes | Yes | Yes | Not tried yet | Yes | Yes | Yes | Not tried yet | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| Video in apps | Not tried yet | Not built yet | Not built yet | Yes | Not built yet | Not built yet | Not built yet | Not built yet | Not built yet | Not built yet | Not built yet | Not built yet | Not built yet | Not built yet | Not built yet | Not built yet | Not built yet | Not built yet |
+| Video in apps | Not tried yet | Not tried yet | Not tried yet | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Save states for Java games | Yes | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet | Not tried yet |
 | Save states in ports | 1 port | Not built yet | Not built yet | Not tried yet (1 port) | Not built yet | Not tried yet (1 port) | Not built yet | Not tried yet (1 port) | Not tried yet (1 port) | Not tried yet (1 port) | Not built yet | Not tried yet (1 port) | Not tried yet (1 port) | Not tried yet (1 port) | Not tried yet (1 port) | Not tried yet (1 port) | Not tried yet (1 port) | Not tried yet (1 port) |
 | PICO-8 Shader and Border | Yes | Yes | Yes | Yes | Not built yet | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -1760,14 +1760,29 @@ Yes where it starts apps and its device.sh says `APP_MIX=1`: MP4 plays on while 
 ### Video in apps
 
 - **GKD Pixel 2** (Not tried yet): it is measured, and nobody has seen an app play video on a Pixel 2 yet. ([pull request #1635](https://github.com/tarikbc/ZyperOS/pull/1635))
-- **TrimUI Brick, TrimUI Smart Pro, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X, R36 Ultra, R36 Pro, RX6H, K36, R36XX** (Not built yet): what it plays for an app is to be measured on one first. ([pull request #1635](https://github.com/tarikbc/ZyperOS/pull/1635))
+- **TrimUI Brick** (Not tried yet): it measures what it plays for an app, and nobody has seen an app play video on a Brick yet. ([pull request #1635](https://github.com/tarikbc/ZyperOS/pull/1635))
+- **TrimUI Smart Pro** (Not tried yet): it measures what it plays for an app, and nobody has seen an app play video on a Smart Pro yet. ([pull request #1635](https://github.com/tarikbc/ZyperOS/pull/1635))
+- **Anbernic RG35XX SP** (Not tried yet): it measures what it plays for an app, and nobody has seen an app play video on an RG35XX SP yet. ([pull request #1635](https://github.com/tarikbc/ZyperOS/pull/1635))
+- **BatleXP G350** (Not tried yet): it measures what it plays for an app, and nobody has seen an app play video on a G350 yet. ([pull request #1635](https://github.com/tarikbc/ZyperOS/pull/1635))
+- **TrimUI Smart Pro S** (Not tried yet): it measures what it plays for an app, and nobody has seen an app play video on a Smart Pro S yet. ([pull request #1635](https://github.com/tarikbc/ZyperOS/pull/1635))
+- **R36S Plus** (Not tried yet): it measures what it plays for an app, and nobody has seen an app play video on an R36S Plus yet. ([pull request #1635](https://github.com/tarikbc/ZyperOS/pull/1635))
+- **R36H** (Not tried yet): it measures what it plays for an app, and nobody has seen an app play video on an R36H yet. ([pull request #1635](https://github.com/tarikbc/ZyperOS/pull/1635))
+- **Powkiddy RGB20S** (Not tried yet): it measures what it plays for an app, and nobody has seen an app play video on an RGB20S yet. ([pull request #1635](https://github.com/tarikbc/ZyperOS/pull/1635))
+- **TrimUI Brick Pro** (Not tried yet): it measures what it plays for an app, and nobody has seen an app play video on a Brick Pro yet. ([pull request #1635](https://github.com/tarikbc/ZyperOS/pull/1635))
+- **R36H Pro Max** (Not tried yet): it measures what it plays for an app, and nobody has seen an app play video on an R36H Pro Max yet. ([pull request #1635](https://github.com/tarikbc/ZyperOS/pull/1635))
+- **R36 Ultra X** (Not tried yet): it measures what it plays for an app, and nobody has seen an app play video on an R36 Ultra X yet. ([pull request #1635](https://github.com/tarikbc/ZyperOS/pull/1635))
+- **R36 Ultra** (Not tried yet): it measures what it plays for an app, and nobody has seen an app play video on an R36 Ultra yet. ([pull request #1635](https://github.com/tarikbc/ZyperOS/pull/1635))
+- **R36 Pro** (Not tried yet): it measures what it plays for an app, and nobody has seen an app play video on an R36 Pro yet. ([pull request #1635](https://github.com/tarikbc/ZyperOS/pull/1635))
+- **RX6H** (Not tried yet): it measures what it plays for an app, and nobody has seen an app play video on an RX6H yet. ([pull request #1635](https://github.com/tarikbc/ZyperOS/pull/1635))
+- **K36** (Not tried yet): it measures what it plays for an app, and nobody has seen an app play video on a K36 yet. ([pull request #1635](https://github.com/tarikbc/ZyperOS/pull/1635))
+- **R36XX** (Not tried yet): it measures what it plays for an app, and nobody has seen an app play video on an R36XX yet. ([pull request #1635](https://github.com/tarikbc/ZyperOS/pull/1635))
 
 <details><summary>How the table knows</summary>
 
-Yes where it starts apps and the profile's `video` lists what it plays for one, measured on that handheld.
+Yes where it starts apps: a handheld whose profile has no `video` measures itself at an app's first question (`sdk/video/measure.c`).
 
 - GKD Pixel 2: `video` is in `pixel2_profile.c`
-- TrimUI Brick, TrimUI Smart Pro, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X, R36 Ultra, R36 Pro, RX6H, K36, R36XX: its profile's `video` is empty until it is measured with `tools/zyvideo-bench.c`
+- TrimUI Brick, TrimUI Smart Pro, Anbernic RG35XX SP, BatleXP G350, TrimUI Smart Pro S, R36S Plus, R36H, Powkiddy RGB20S, TrimUI Brick Pro, R36H Pro Max, R36 Ultra X, R36 Ultra, R36 Pro, RX6H, K36, R36XX: `measure.h264` is in its image
 
 </details>
 

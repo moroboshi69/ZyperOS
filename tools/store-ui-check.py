@@ -777,8 +777,8 @@ def part_sticks(tmp):
             open_store(d)
             check('Night Drive' in rows(d), 'a handheld with sticks is offered the app that needs one')
             profile = base / 'worker-profile'
-            check(until(lambda: profile.exists() and 'refresh stick ' in profile.read_text(), bool, WAIT),
-                  'the R36S refresh worker gets the stick capability')
+            check(until(lambda: profile.exists() and 'refresh stick+video ' in profile.read_text(), bool, WAIT),
+                  'the R36S refresh worker gets what it has, a stick and video')
         d.end()
 
 

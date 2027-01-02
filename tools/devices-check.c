@@ -467,10 +467,10 @@ static void r36s(void)
 static void app_needs(void)
 {
 	static const struct { const char *id, *has; } WANT[] = {
-		{ "pixel2", "video" },   /* measured (its profile's `video`), and no stick */
-		{ "brick", "" },         /* neither */
-		{ "smartpro", "stick" }, /* two sticks, and nobody measured its video */
-		{ "r36s", "stick" },     /* its video too, on a board with the memory clock of the measured one alone */
+		{ "pixel2", "video" },         /* measured (its profile's `video`), and no stick */
+		{ "brick", "video" },          /* no stick, and it measures itself */
+		{ "smartpro", "stick video" }, /* two sticks, and it measures itself */
+		{ "r36s", "stick video" },     /* measured, and a board with another memory measures itself */
 	};
 	const char *was = plat_profile()->id;
 	char text[APPNEEDS_TEXT], what[128];
@@ -510,18 +510,18 @@ static void plays_video(void)
 	static const dev_video ONE[] = { { "h264", 640, 480, 60, true }, { NULL, 0, 0, 0, false } };
 	static const struct { const char *steps, *now, *why, *what; } BOARD[] = {
 		{ "528000000 \n", "528000000\n", "", "the measured board's one step, and the memory at it: it plays" },
-		{ "528000000\n", "333000000\n", "video: off, memory 333 MHz, measured at 528",
+		{ "528000000\n", "333000000\n", "video: measures itself, memory 333 MHz, measured at 528",
 		  "the same step on the list and the memory never moved to it: it does not" },
-		{ "528000000\n", NULL, "video: off, the kernel tells no memory clock, measured at 528 MHz",
+		{ "528000000\n", NULL, "video: measures itself, the kernel tells no memory clock, measured at 528 MHz",
 		  "...nor where the kernel does not tell what it runs at" },
 		{ "194000000 328000000 666000000\n", "194000000\n", "", "the highest of several is above it, whatever it runs at now: it plays" },
 		{ "666000000 194000000\n", "194000000\n", "", "...in any order" },
-		{ "333000000\n", "333000000\n", "video: off, memory 333 MHz, measured at 528", "a slower memory: it does not" },
-		{ "194000000 333000000\n", "333000000\n", "video: off, memory 333 MHz, measured at 528", "...nor one with two slower steps" },
-		{ "", "528000000\n", "video: off, the kernel tells no memory clock, measured at 528 MHz", "an empty list: it does not" },
-		{ "auto 666000000\n", "666000000\n", "video: off, the kernel tells no memory clock, measured at 528 MHz",
+		{ "333000000\n", "333000000\n", "video: measures itself, memory 333 MHz, measured at 528", "a slower memory: it does not" },
+		{ "194000000 333000000\n", "333000000\n", "video: measures itself, memory 333 MHz, measured at 528", "...nor one with two slower steps" },
+		{ "", "528000000\n", "video: measures itself, the kernel tells no memory clock, measured at 528 MHz", "an empty list: it does not" },
+		{ "auto 666000000\n", "666000000\n", "video: measures itself, the kernel tells no memory clock, measured at 528 MHz",
 		  "a list that starts with no number: it does not" },
-		{ NULL, NULL, "video: off, the kernel tells no memory clock, measured at 528 MHz",
+		{ NULL, NULL, "video: measures itself, the kernel tells no memory clock, measured at 528 MHz",
 		  "a board whose kernel moves no memory clock: it does not" },
 	};
 	char dir[] = "/tmp/zy-memory-XXXXXX", why[96];

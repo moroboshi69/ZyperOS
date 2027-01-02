@@ -167,7 +167,8 @@ endef
 # app started with none named. In the image, read only, as zyrun is. Beside
 # each that says what it plays (its `video` lines) the same without them,
 # <id>-novideo.txt, for a board of that handheld whose memory is slower than
-# the measured one's (ZyperOS's src/appenv.h, APPENV_NO_VIDEO)
+# the measured one's (ZyperOS's src/appenv.h, APPENV_NO_VIDEO). One with no
+# such line measures itself, with measure.h264 (sdk/video/measure.c)
 define ZYPEROS_INSTALL_SDK
 	$(INSTALL) -D -m 0755 $(@D)/$(ZYPEROS_BUILD_DIR)/libzyper.so.1 $(TARGET_DIR)/usr/lib/libzyper.so.1
 	$(INSTALL) -D -m 0755 $(@D)/$(ZYPEROS_BUILD_DIR)/libzyvideo.so.1 $(TARGET_DIR)/usr/lib/libzyvideo.so.1
@@ -176,6 +177,7 @@ define ZYPEROS_INSTALL_SDK
 	$(INSTALL) -m 0644 $(@D)/sdk/facts/*.txt $(TARGET_DIR)/usr/share/zyperos/sdk/facts/
 	cd $(TARGET_DIR)/usr/share/zyperos/sdk/facts && for f in $$(grep -l '^video ' *.txt); do \
 		sed '/^video /d' $$f > $${f%.txt}-novideo.txt && chmod 0644 $${f%.txt}-novideo.txt || exit 1; done
+	$(INSTALL) -m 0644 $(@D)/sdk/video/measure.h264 $(TARGET_DIR)/usr/share/zyperos/sdk/measure.h264
 	$(INSTALL) -m 0644 $(@D)/sdk/facts/$(ZYPEROS_DEVICE).txt $(TARGET_DIR)/usr/share/zyperos/sdk/facts/default.txt
 endef
 
