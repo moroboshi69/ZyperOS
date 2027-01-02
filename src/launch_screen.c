@@ -1723,6 +1723,96 @@ static void display_keys(const app *a, int o, char *out, size_t n)
 	         SHADERS[a->view[o].shader].name, strength_clamp(a->view[o].strength));
 }
 
+/* System `o`'s look, for a game on the panel: a solo game's, a clip's and a
+ * match's (src/multiplayer_local.c). Straight after RUN and the levels: the
+ * mode and the shader again, for a Diatom from before RUN's were read
+ * (game_hand_over). It starts each game in its own default, and reads this
+ * line some frames into the game. */
+void game_look_send(app *a, int o)
+{
+	char look[80];
+	hm_state hs;
+
+	display_keys(a, o, look, sizeof look);
+	plat_resident_line("SETDISPLAY\t%s", look);
+	/* Its Border (src/border.h), the system's, after the mode it
+	 * fills around: Diatom drops it at each RUN, so a system with
+	 * none is black around as before. Off sends nothing more. */
+	if (border_load(a, o) != BORDER_OFF) border_send(a, o);
+	/* On-Screen Stats, the player's, the same way: Diatom keeps
+	 * it from game to game, and a new launcher's is the one kept */
+	hm_load(&hs);
+	hm_send(&hs);
+	/* The DS layout, for the same reason and in the same place: the
+	 * layout is Diatom's own global too. */
+	if (g_game_dual) {
+		int lay;
+		bool sw;
+
+		screens_get(a->sys.systems[o].tag, &lay, &sw);
+		plat_resident_line("SETSCREENS\tlayout=%s\tswap=%d", gm_layout_names[lay], sw ? 1 : 0);
+	}
+}
+
+/* RUN's keys, after the ones in `keys`, for the player's buttons in a game of
+ * `s`, and the map that goes beside them, "" for none: a solo game's, a clip's
+ * and a match's. `romfile`: the game, "" for its system's buttons. */
+static void buttons_keys(const system_cfg *s, const char *romfile, char *keys, size_t n, char *map, size_t mapn)
+{
+	const bool stick_on = rms_stick_get(s, romfile);
+	char stick[24];
+	const char *ls;
+	rm_table sent;
+
+	/* The whole table, whatever the card holds for the game or its
+	 * system (rms_sent): Diatom is sent no turbo of its own */
+	rms_sent(s, romfile, stick_on, &sent);
+	/* The d-pad as the stick, a game's own (rms_stick_get): the PSP's
+	 * stick=toggle-stick when it was left on the stick, and a stick
+	 * that is off on the d-pad's side when a button turns it */
+	rms_run_stick(s, stick_on, rm_has_stick(&sent), stick, sizeof stick);
+	if (stick[0] && strlen(keys) + strlen(stick) + 2 <= n)
+		snprintf(keys + strlen(keys), n - strlen(keys), "%s%s", keys[0] ? "\t" : "", stick);
+	/* The left stick as the d-pad too, for a system with no stick of
+	 * its own, while Left Stick as D-pad is on for the game: its own,
+	 * its system's, or the old MENU row's (src/lstick.h) */
+	ls = lstick_run_key(s, lstick_scope(s->tag, romfile));
+	if (ls[0] && strlen(keys) + strlen(ls) + 2 <= n)
+		snprintf(keys + strlen(keys), n - strlen(keys), "%s%s", keys[0] ? "\t" : "", ls);
+	rm_format(&sent, map, mapn);
+	if (!strcmp(map, "identity")) map[0] = '\0';
+}
+
+/* The MENU Button where it is not the handheld's own key (src/menubutton.h):
+ * R3, L3 or SELECT held is MENU in the game too, and the game never sees it.
+ * None where it is the key's own, as before it */
+static void menu_button_key(char *keys, size_t n)
+{
+	if (mb_stand_in(mk_menu_button()) != IN_NONE && strlen(keys) + 16 <= n)
+		snprintf(keys + strlen(keys), n - strlen(keys), "%smenu=%s", keys[0] ? "\t" : "",
+		         mb_word(mk_menu_button()));
+}
+
+/* MENU+SELECT pauses for Quick Settings (PAUSED for=quick, game_sheet),
+ * where it opens over a game */
+static void menu_quick_key(char *keys, size_t n)
+{
+	if (sheet_opens(SHEET_GAME) && strlen(keys) + 13 <= n)
+		snprintf(keys + strlen(keys), n - strlen(keys), "%smenuquick=1", keys[0] ? "\t" : "");
+}
+
+void game_match_keys(const system_cfg *s, const char *romfile, char *keys, size_t n, char *map, size_t mapn)
+{
+	const int motor = rumble_run_pct(s->rumble, rumble_scope(s->tag, romfile));
+
+	/* As cfg_run_keys_at: all of it says nothing */
+	if (motor < 100 && strlen(keys) + 12 <= n)
+		snprintf(keys + strlen(keys), n - strlen(keys), "%srumble=%d", keys[0] ? "\t" : "", motor);
+	buttons_keys(s, romfile, keys, n, map, mapn);
+	menu_quick_key(keys, n);
+	menu_button_key(keys, n);
+}
+
 /* What a game's start hands Diatom of the player's, for the RUN that follows:
  * RUN's keys beyond the usual, the button map and the one option of the
  * game's own. The only place that says so: each start calls it, a second one
@@ -1741,10 +1831,8 @@ static void game_hand_over(app *a, int o, const system_cfg *s, const char *romfi
 	 * screens, the system's clock ceiling, controller type and d-pad
 	 * stick, and its button map (config.h: power, controller, stick,
 	 * map) */
-	char keys[1600] = "", stick[24], shots[CFG_STR * 4];
-	rm_table sent;
+	char keys[1600] = "", shots[CFG_STR * 4];
 	char map[320];
-	bool stick_on = rms_stick_get(s, romfile);
 
 	/* Its display mode and shader, so that its first frame has them however
 	 * late the lines behind RUN are read. An older Diatom ignores them here
@@ -1762,26 +1850,7 @@ static void game_hand_over(app *a, int o, const system_cfg *s, const char *romfi
 	                rumble_run_pct(s->rumble, rumble_scope(s->tag, romfile)),
 	                keys + strlen(keys), (int)(sizeof keys - strlen(keys)));
 	if (keys[0] && keys[strlen(keys) - 1] == '\t') keys[strlen(keys) - 1] = '\0';
-	/* The whole table, whatever the card holds for the game or its
-	 * system (rms_sent): Diatom is sent no turbo of its own */
-	rms_sent(s, romfile, stick_on, &sent);
-	/* The d-pad as the stick, a game's own (rms_stick_get): the PSP's
-	 * stick=toggle-stick when it was left on the stick, and a stick
-	 * that is off on the d-pad's side when a button turns it */
-	rms_run_stick(s, stick_on, rm_has_stick(&sent), stick, sizeof stick);
-	if (stick[0] && strlen(keys) + strlen(stick) + 2 <= sizeof keys)
-		snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%s%s",
-		         keys[0] ? "\t" : "", stick);
-	/* The left stick as the d-pad too, for a system with no stick of
-	 * its own, while Left Stick as D-pad is on for the game: its own,
-	 * its system's, or the old MENU row's (src/lstick.h) */
-	{
-		const char *ls = lstick_run_key(s, lstick_scope(s->tag, romfile));
-
-		if (ls[0] && strlen(keys) + strlen(ls) + 2 <= sizeof keys)
-			snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%s%s",
-			         keys[0] ? "\t" : "", ls);
-	}
+	buttons_keys(s, romfile, keys, sizeof keys, map, sizeof map);
 	/* Where Frame Rate's Auto starts a PSP game (src/gamerate.h):
 	 * nothing for up to 60, Diatom's own */
 	if (s->late_skip && gamerate_start(s->tag, romfile, plat_profile()->rate30) == 30 &&
@@ -1842,20 +1911,11 @@ static void game_hand_over(app *a, int o, const system_cfg *s, const char *romfi
 			snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%smenukeys=%s",
 			         keys[0] ? "\t" : "", mk);
 	}
-	/* MENU+SELECT pauses for Quick Settings (PAUSED for=quick, game_sheet),
-	 * where it opens over a game */
-	if (!clip && sheet_opens(SHEET_GAME) && strlen(keys) + 13 <= sizeof keys)
-		snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%smenuquick=1", keys[0] ? "\t" : "");
+	if (!clip) menu_quick_key(keys, sizeof keys);
 	/* A hold of the screenshot's chord is a recording, on a handheld
 	 * that makes them (src/record.h) */
 	if (!clip) record_run_keys(s, shots, keys, sizeof keys);
-	/* The MENU Button where it is not the handheld's own key
-	 * (src/menubutton.h): R3, L3 or SELECT held is MENU in the game too,
-	 * and the game never sees it. None where it is the key's own, as
-	 * before it */
-	if (mb_stand_in(mk_menu_button()) != IN_NONE && strlen(keys) + 16 <= sizeof keys)
-		snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%smenu=%s",
-		         keys[0] ? "\t" : "", mb_word(mk_menu_button()));
+	menu_button_key(keys, sizeof keys);
 	/* The cheats that are on for this game, handed over as it loads
 	 * (src/cheats_screen.h): cheats= on RUN, none for most games */
 	if (!clip) cheats_game_begin(s, game_system_folder(s, g), romfile, cheats_without, keys, sizeof keys);
@@ -1885,8 +1945,7 @@ static void game_hand_over(app *a, int o, const system_cfg *s, const char *romfi
 		snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%sfirstdisc=1",
 		         keys[0] ? "\t" : "");
 	if (keys[0]) plat_resident_run_keys(keys);
-	rm_format(&sent, map, sizeof map);
-	plat_resident_map(strcmp(map, "identity") ? map : "");
+	plat_resident_map(map);
 	/* And one option of this game's own, over its system's: an N64 game's
 	 * Pak, or mGBA's Use BIOS on every start on it - the one its resume was
 	 * made with where it is not the player's, the player's own otherwise.
@@ -2505,38 +2564,7 @@ static void launch_on_run(app *a, bool *clean_stop)
 			if (!first_play && chv_count() > 0)
 				ra_playing_game(chv_game(), chv_game_hash(), chv_game_title());
 
-			/* Straight after RUN and the levels: the mode and the shader
-			 * again, for a Diatom from before RUN's were read
-			 * (game_hand_over). It starts each game in its own default, and
-			 * reads this line some frames into the game. */
-			{
-				char look[80];
-
-				display_keys(a, o, look, sizeof look);
-				plat_resident_line("SETDISPLAY\t%s", look);
-			}
-			/* Its Border (src/border.h), the system's, after the mode it
-			 * fills around: Diatom drops it at each RUN, so a system with
-			 * none is black around as before. Off sends nothing more. */
-			if (border_load(a, o) != BORDER_OFF) border_send(a, o);
-			/* On-Screen Stats, the player's, the same way: Diatom keeps
-			 * it from game to game, and a new launcher's is the one kept */
-			{
-				hm_state hs;
-
-				hm_load(&hs);
-				hm_send(&hs);
-			}
-			/* The DS layout, for the same reason and in the same place: the
-			 * layout is Diatom's own global too. */
-			if (g_game_dual) {
-				int lay;
-				bool sw;
-
-				screens_get(s->tag, &lay, &sw);
-				plat_resident_line("SETSCREENS\tlayout=%s\tswap=%d",
-				                   gm_layout_names[lay], sw ? 1 : 0);
-			}
+			game_look_send(a, o);
 
 			/* Auto Off. Out here rather than inside the chv_load branch
 			 * above, which is where the first version put it and is the same
@@ -3031,22 +3059,8 @@ static clip_end launch_clip_run(app *a, int own, const game_entry *g, const char
 		        .option_value = n64_framerate(db_lib(), s->tag, s->core, g->file), .preview = pv });
 	}
 	if (sent) {
-		hm_state hs;
-		char look[80];
-
 		screen_shader_apply();
-		display_keys(a, own, look, sizeof look);
-		plat_resident_line("SETDISPLAY\t%s", look);
-		if (border_load(a, own) != BORDER_OFF) border_send(a, own);
-		hm_load(&hs);
-		hm_send(&hs);
-		if (g_game_dual) {
-			int lay;
-			bool sw;
-
-			screens_get(s->tag, &lay, &sw);
-			plat_resident_line("SETSCREENS\tlayout=%s\tswap=%d", gm_layout_names[lay], sw ? 1 : 0);
-		}
+		game_look_send(a, own);
 		game_idle_say(a);
 		dlq_game(true);
 		while (plat_resident_wait() == RES_PAUSED) {

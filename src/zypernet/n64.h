@@ -7,10 +7,6 @@
 #include <stdint.h>
 #include <string.h>
 
-/* Same physical button layout as config/systems.cfg. The stock N64
- * control map uses RetroPad R2 as the C-button modifier. */
-#define ZN_N64_MAP "select:r2,r2:none,a:b,b:y,y:none,select+a:a,select+b:b,select+y:y,select+x:x"
-
 /* Local devices share one renderer. Match the handheld defaults, with
  * both controller ports available and no persistent accessory saves. */
 #define ZN_N64_LOCAL_OPTIONS(X) \

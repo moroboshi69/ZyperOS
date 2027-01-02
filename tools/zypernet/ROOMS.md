@@ -69,7 +69,7 @@ The radio transport keeps one pending frame in each direction. It uses no per-pa
 An idle sender sends a zero length every five seconds. The core never receives this heartbeat.
 Fifteen seconds without a complete record ends the link.
 Each instance uses temporary saves, generated firmware and a separate virtual MAC address.
-**MENU** opens Continue and Quit. A pause on one device can interrupt a time-sensitive game on the other.
+**MENU** opens the in-game menu. A pause on one device can interrupt a time-sensitive game on the other.
 The [six other systems](MULTIPLAYER.md#a-pause) pause both devices together.
 
 A future core can supply its own packet validation and size limits through `zn_radio_profile`.

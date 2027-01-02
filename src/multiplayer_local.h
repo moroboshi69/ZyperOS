@@ -3,6 +3,7 @@
 #define ZYPEROS_MULTIPLAYER_LOCAL_H
 
 #include "app.h"
+#include "game_menu.h"
 #include "zypernet/launcher/ways.h"
 
 typedef enum mp_local_mode { MP_PHONE, MP_USB, MP_TURNS, MP_WIRELESS } mp_local_mode;
@@ -14,14 +15,31 @@ bool multiplayer_local(app *a, const system_cfg *s, const game_entry *g, mp_loca
 /* The same with the other handheld of a session that is ready (MP_READY):
  * the DS's over its own radio, every other one the same game on both. One
  * menu, one way out. It says by itself what went wrong. `way` is the session's,
- * which is moved along until the match is over. */
-bool multiplayer_wireless(app *a, const mp_session *session, zn_path *way);
+ * which is moved along until the match is over; `game` is this handheld's own
+ * that it hosts, which a guest has none of. */
+bool multiplayer_wireless(app *a, const mp_session *session, zn_path *way, const game_entry *game);
+
+/* The match this handheld is in, from its start to its end, NULL for none:
+ * what the in-game menu and Quick Settings are about then (under_sys,
+ * under_game), and what rests in them (gm_row_rests). */
+typedef struct {
+	int sys;                 /* its system's place in sys.systems[] */
+	const game_entry *game;  /* NULL: the other handheld's, a file of this match alone */
+	gm_match match;
+	bool own_saves;          /* the in-game saves are the player's own; none so far */
+} match_play;
+const match_play *match_playing(void);
 
 /* From the game tick while the resident owns the screen. */
 void multiplayer_local_tick(void);
+/* From every screen's (tick_theme): a match that the other handheld ended
+ * closes the menus and the pages over it. */
+void multiplayer_match_tick(void);
 
 #ifdef ZYPEROS_DESK
-void multiplayer_local_shot(app *a, bool ds, bool held);
+void multiplayer_held_shot(app *a);
+/* The match that the shot of a menu is over */
+void multiplayer_match_shot(int sys, const game_entry *game, gm_match match);
 #endif
 
 #endif

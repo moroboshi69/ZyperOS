@@ -392,11 +392,24 @@ void preview_path(app *a, int s, const game_entry *g, char *out, size_t n);
 void card_frame_path(app *a, int s, const game_entry *g, char *out, size_t n);
 void state_path(app *a, int s, const game_entry *g, char *out, size_t n);
 int  shelf_owner(app *a, int sysidx, int item);
+/* What a paused game's screens are about, its menu and Quick Settings among
+ * them: the game's system, by its place in sys.systems[], and its entry, NULL
+ * for none. The shelf's cursor, which stays where the game was started; in a
+ * match the match's own (match_playing), as the other handheld's game can be
+ * on no shelf here. */
+int  under_sys(app *a);
+const game_entry *under_game(app *a);
 /* The system `tag` in sys.systems[] now, the ones off the home too, or -1.
  * A shelf coming or going moves every one after it, so an index or a pointer
  * into sys.systems[] or view[] is good until a shelf can have moved: past a
  * game, a rescan or Sync, the system is found again by its tag. */
 int  sys_at_tag(const app *a, const char *tag);
+/* A system with no game here, so on no shelf: its place past the others' for
+ * as long as the other handheld's game of it runs (src/multiplayer_local.c),
+ * with its look and buttons as a shelf's are. -1: no such system. Given back
+ * before a shelf can move. */
+int  sys_lend(app *a, const char *tag);
+void sys_lent_back(app *a, int at);
 void box_art_path(const char *roms, const char *folder, const char *name, char *out, size_t n);
 /* What game `g` of system `o`'s cover is made from, asked of the workers in
  * this order: its own art's file, EmulationStation's (es_cover_key), and the

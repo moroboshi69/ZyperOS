@@ -2992,9 +2992,23 @@ int shelf_owner(app *a, int sysidx, int item)
  * obvious thing to call. */
 sysview *owner_view(app *a)
 {
-	sysview *v = &a->view[a->sys_cursor];
+	return &a->view[under_sys(a)];
+}
 
-	return &a->view[shelf_owner(a, a->sys_cursor, v->cursor)];
+int under_sys(app *a)
+{
+	const match_play *m = match_playing();
+
+	return m ? m->sys : shelf_owner(a, a->sys_cursor, a->view[a->sys_cursor].cursor);
+}
+
+const game_entry *under_game(app *a)
+{
+	const match_play *m = match_playing();
+	const sysview *v = &a->view[a->sys_cursor];
+
+	if (m) return m->game;
+	return v->cursor >= 0 && v->cursor < v->list.count ? sv_game(v, v->cursor) : NULL;
 }
 
 /* Where a game's box art lives.
@@ -7379,6 +7393,9 @@ int confirm_ask_ex(app *a, cq_id q, const char *text, const menu_style *over, vo
 		/* ...and !running: the handheld turned off under a lock over the
 		 * question (src/menukeys_screen.c), which is no longer asked */
 		if (a->in.quit_requested || !a->running) { a->running = false; answer = CQ_NONE; cut = true; break; }
+		/* ...and the game that it was asked over has ended, by px2-open or
+		 * by the other handheld of a match: every screen over it goes */
+		if (g_ctl_close_menu || g_menu_closing) { answer = CQ_NONE; cut = true; break; }
 		now = anim_now();
 		if (pressing) {
 			/* The answer pressing, then the panel goes: a press ends it at
@@ -10768,6 +10785,20 @@ int main(int argc, char *argv[])
 		/* --screen-share KIND: Share Screen's screen with made-up values, and its
 		 * rows saying that state (src/shareview_screen.h) */
 		else if (!strcmp(argv[i], "--screen-share") && i + 1 < argc) g_shot_screenshare = argv[++i];
+		/* --match KIND: the game under the cursor is a match, for the in-game
+		 * menu and Quick Settings over it: linked, radio (the DS's) or here
+		 * (a phone, a USB controller, Take Turns; --seat says which) */
+		else if (!strcmp(argv[i], "--match") && i + 1 < argc) {
+			const char *k = argv[++i];
+
+			shot_match = !strcmp(k, "linked") ? GM_MATCH_LINKED : !strcmp(k, "radio") ? GM_MATCH_RADIO :
+			             !strcmp(k, "here") ? GM_MATCH_HERE : GM_MATCH_NONE;
+			if (shot_match == GM_MATCH_NONE) {
+				fprintf(stderr, "--match: no such kind %s\n", k);
+				return 2;
+			}
+			g_game_dual |= shot_match == GM_MATCH_RADIO;
+		}
 		/* --seat KIND: what the Multiplayer row and tile say (src/zypernet/launcher/device.h) */
 		else if (!strcmp(argv[i], "--seat") && i + 1 < argc) {
 			if (!zn_shot_parse(argv[++i])) {

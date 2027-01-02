@@ -6225,6 +6225,15 @@ static void load_refused(void)
 	if (diatom_loading_end()) present_stop(DIATOM_PARK_KEEP);
 }
 
+/* `path` names a file right in the folder `dir`: where a temporary game's
+ * pause preview has to be, as it writes nothing anywhere else */
+static bool file_in(const char *dir, const char *path)
+{
+	const size_t n = strlen(dir);
+
+	return !strncmp(path, dir, n) && path[n] == '/' && path[n + 1] && path[n + 1] != '.' && !strchr(path + n + 1, '/');
+}
+
 /* RUN paused=1 (diatom.h): the start of a game the launcher has paused at
  * once, its start straight back into a game with its menu up, and its Link
  * Cable page after a start again on Gambatte. The launcher sent PAUSE after
@@ -8195,8 +8204,9 @@ keys:
 	 * with the exit state so a card that shows a preview always has a state
 	 * to resume, and announced before EXIT so it is on disk before the
 	 * launcher redraws. A state the card did not take leaves the one before
-	 * it, and that one's picture with it. */
-	if (sn->preview && !left_in_boot && !state_lost && write_preview(sn->preview))
+	 * it, and that one's picture with it. A temporary game has no state and
+	 * no card: its picture is for its pauses alone. */
+	if (sn->preview && !sn->temporary && !left_in_boot && !state_lost && write_preview(sn->preview))
 		diatom_proto_send("PREVIEW\tpath=%s", sn->preview);
 	diatom_proto_send("WRITING\ton=0");
 
@@ -8812,7 +8822,8 @@ int main(int argc, char **argv)
 				struct stat st;
 				if (m.temporary < 0 || !sn.saves || sn.saves[0] != '/' || lstat(sn.saves, &st) ||
 				    !S_ISDIR(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 077) ||
-				    sn.state_load || sn.state_exit || sn.preview || sn.card || sn.cheats || sn.cheevos || sn.clip) {
+				    (sn.preview && !file_in(sn.saves, sn.preview)) ||
+				    sn.state_load || sn.state_exit || sn.card || sn.cheats || sn.cheevos || sn.clip) {
 					load_refused();
 					diatom_proto_send("ERROR\tcode=temporary");
 					diatom_options_clear_pending();

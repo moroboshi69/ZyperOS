@@ -484,7 +484,7 @@ static void code_keys(app *a, const mp_session *s, mp_way *w, bool shown)
 	}
 }
 
-static bool session(app *a, const mp_under *under, mp_room *keep, bool host, const char *tag, const char *rom, const char *title,
+static bool session(app *a, const mp_under *under, mp_room *keep, bool host, const char *tag, const char *rom, const game_entry *game,
                     const mp_route *route, bool *power)
 {
 	SDL_Texture *bg = under->bg;
@@ -520,7 +520,7 @@ static bool session(app *a, const mp_under *under, mp_room *keep, bool host, con
 		} else if (way == ZN_PATH_UP && !started) {
 			started = true;
 			if (mp_begin_indexed(&s, P_ROOT, host, tag, rom, path.self, path.other, library_index, a, route) && host) {
-				snprintf(s.title, sizeof s.title, "%s", title);
+				snprintf(s.title, sizeof s.title, "%s", game->title);
 				if (phone && route->way == ZN_WAY_NETWORK) mp_page_ask(s.dir);
 			}
 		}
@@ -536,7 +536,7 @@ static bool session(app *a, const mp_under *under, mp_room *keep, bool host, con
 		 * the same A press to the following Pair or Send prompt. */
 		if (mp_ask_restart(&consent, s.stage, phone, shown, a->in.pressed[IN_ACCEPT])) {
 			if (!consent.needed) uisound_play(DS_SOUND_ACCEPT);
-			fresh_draw(a, bg, true, phone ? MP_WEB : MP_HANDHELDS, title, tag, k);
+			fresh_draw(a, bg, true, phone ? MP_WEB : MP_HANDHELDS, game->title, tag, k);
 			show(a);
 			shown = consent.needed && snap_shown() == lv;
 			continue;
@@ -580,7 +580,7 @@ static bool session(app *a, const mp_under *under, mp_room *keep, bool host, con
 			/* The page stays as it is until the match's first frame
 			 * is over it. With a solo game there, the game stops under
 			 * it first (multiplayer_next). */
-			if (!keep) multiplayer_wireless(a, &s, &path);
+			if (!keep) multiplayer_wireless(a, &s, &path, game);
 			break;
 		}
 	}
@@ -682,7 +682,7 @@ static bool handhelds(app *a, const mp_under *under, mp_room *keep, const system
 				route.invite = invite;
 			}
 		}
-		launched = session(a, under, keep, !role, tag, game ? rom : NULL, game ? game->title : NULL, &route, &power);
+		launched = session(a, under, keep, !role, tag, game ? rom : NULL, game, &route, &power);
 		wipe(invite, sizeof invite);
 		if (launched || power || keep) break;
 	}
@@ -1151,7 +1151,7 @@ void multiplayer_after_game(app *a, bool clean_stop)
 	g_menu_closing = false;
 	if (connected) {
 		mp_poll(&room->session);
-		if (room->session.stage == MP_READY) multiplayer_wireless(a, &room->session, &room->path);
+		if (room->session.stage == MP_READY) multiplayer_wireless(a, &room->session, &room->path, &next_game.game);
 		else result_message(a, T(S_MULTIPLAYER_ROW), T(S_MULTIPLAYER_CLOSED));
 	} else if (mode == MP_WEB && !way_is_up(&next_game.path))
 		result_message(a, T(S_MULTIPLAYER_ROW), T(S_MULTIPLAYER_FAILED));
@@ -1244,8 +1244,7 @@ void multiplayer_shot(app *a, const char *kind)
 		return;
 	}
 #ifdef ZYPEROS_DESK
-	if (!strncmp(kind, "paused", 6)) { multiplayer_local_shot(a, !kind[6], false); return; }
-	if (!strcmp(kind, "held")) { multiplayer_local_shot(a, false, true); return; }
+	if (!strcmp(kind, "held")) { multiplayer_held_shot(a); return; }
 #endif
 	if (!strncmp(kind, "restart", 7) || !strcmp(kind, "fresh")) {
 		mp_action action = strstr(kind, "phone") ? MP_WEB : strstr(kind, "pad") ? MP_PAD : MP_HANDHELDS;
