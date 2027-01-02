@@ -4258,20 +4258,30 @@ def part_of(names, i, n, runs, english):
 # with the most rows, and then those that alone have a tile, a row or a light
 # (2026-12-29). The first part begins with them (first_as)
 LEADS = ("g350", "brickpro", "smartpro", "r36h", "brick", "pixel2", "rgb20s", "r46h", "r36hpromax")
+# A shot of the first part's takes this many times another part's: each of its
+# screens is opened in one language, and not in twelve after each other (2026-12-31:
+# 0.33 to 0.37 s of one processor, where the others' were 0.14 to 0.25; check-run.py)
+DEARER = 1.75
 
 
 def first_as(i, n, runs):
     """The handhelds as which the I-th of N parts shoots every shot in
-    English: none but in the first, and there as many as another part has
-    launches a shot, LEADS before the others. All of them in up to twelve
-    parts. English as every handheld was a quarter more than another part's
+    English: none but in the first, and there all of them in up to twelve
+    parts, where its other shots make the parts even (part_of). In more it has
+    English alone, as many handhelds as take the time of another part's
+    launches a shot (DEARER), LEADS before the others and never fewer than
+    those. English as every handheld was a quarter more than another part's
     share in sixteen, and more in each part added after them, so the first
-    was the one to run out of time (2026-12-29). It is every handheld's in
-    the end: the other parts have their own shots' English as each, and the
-    first shoots the rest of them too when a string is not drawn as these
-    (check)."""
+    was the one to run out of time (2026-12-29); and shared out by the count
+    alone it had twelve in twenty parts and ran past its 50 minutes, where
+    the others took 26 to 44 (2027-01-02). It is every handheld's in the end:
+    the other parts have their own shots' English as each, and the first
+    shoots the rest of them too when a string is not drawn as these (check)."""
     on = sorted((d for d, c in runs if c == "en"), key=lambda d: LEADS.index(d) if d in LEADS else len(LEADS))
-    return on[:max(1, len(runs) // (n - 1))] if i == 1 and n > 1 else on if n == 1 else []
+    if n == 1:
+        return on
+    each = len(runs) / (n - 1)
+    return [] if i > 1 else on if each > len(on) else on[:max(len(LEADS), int(each / DEARER))]
 
 
 def part_takes(names, i, n, runs):

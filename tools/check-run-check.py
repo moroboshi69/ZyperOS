@@ -1646,7 +1646,7 @@ def i18n_parts():
     runs = english * len(s.i18n.CODES + [s.i18n.PSEUDO])
     pairs = [(d, c) for d in s.DEVICES for c in s.i18n.CODES + [s.i18n.PSEUDO]]
     whole = {(d, c, x) for d, c in pairs for x in names}
-    for n in (1, 2, 3, 4, 6, 8, 16, 18):
+    for n in (1, 2, 3, 4, 6, 8, 16, 18, 20):
         parts = [s.part_of(names, i, n, runs, english) for i in range(1, n + 1)]
         check(sorted(x for own, _ in parts for x in own) == sorted(names), f'i18n, {n} parts: every shot in one part, once')
         check(all(set(own) <= set(en) for own, en in parts), f'i18n, {n} parts: each with its shots\' English')
@@ -1657,13 +1657,16 @@ def i18n_parts():
         check(not lone, f'i18n, {n} parts: a part with a screen of ROOM_WHOLE has {s.ROOM_WHOLE_FOOT} too ({lone})')
         takes = [s.part_takes(names, i, n, pairs) for i in range(1, n + 1)]
         launches = [len(t) for t in takes]
-        # The first is not the longest: English in every shot is as many of
-        # the handhelds as fit in a part's share, and its share is that many
-        # whole ones, so it may be up to one handheld's shots under the rest
-        check(max(launches) - min(launches[1:] or launches) <= 2 * runs and
-              min(launches[1:] or launches) - launches[0] <= len(names) + 2 * runs,
-              f'i18n, {n} parts: none longer than the others, the first neither ({min(launches)} to {max(launches)} launches)')
         lead = s.first_as(1, n, pairs)
+        # The first is not the longest: English in every shot is as many of
+        # the handhelds as fit in a part's share of the time (DEARER), and its
+        # share is that many whole ones, so it may be up to one handheld's
+        # shots under the rest. Over them only with the fewest it can have
+        dear = s.DEARER if n > 12 else 1
+        rest, first = launches[1:] or launches, launches[0] * dear
+        check(max(rest) - min(rest) <= 2 * runs and min(rest) - first <= len(names) * dear + 2 * runs and
+              (first - min(rest) <= 2 * runs or n > 12 and len(lead) == len(s.LEADS)),
+              f'i18n, {n} parts: none longer than the others, the first neither ({min(launches)} to {max(launches)} launches)')
         check(set().union(*takes) == whole and not s.parts_problems(names, pairs, takes) and
               {(d, 'en', x) for d in lead for x in names} <= takes[0] and (set(lead) <= set(s.LEADS) or set(s.LEADS) <= set(lead)) and
               (len(lead) == english or n > 12),
